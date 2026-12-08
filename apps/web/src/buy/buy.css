@@ -11,6 +11,8 @@
   --muted: #9aabbe;
   --accent: #2fb5a8;
   --focus: #3fd0c2;
+  /* The reminders box's form (step 87f2) is home.css's, whose focus ring reads `--link`. */
+  --link: var(--focus);
   --on-accent: #04110f;
   --warn: #f2b84b;
   min-height: 100vh;
@@ -70,6 +72,11 @@
 
 .buy__title:focus {
   outline: none;
+}
+
+/* A TV's reminders box (step 87f2), before the offers: its heading, line and `RemindForm`. */
+.buy__remind {
+  margin: 0 0 1rem;
 }
 
 .buy__subtitle {

@@ -1,6 +1,8 @@
 import { randomBytes } from 'node:crypto';
-import type { Page } from '@playwright/test';
-import { LEGAL_CONTACT } from '@lablo/protocol/legal';
+import type { APIRequestContext, Page } from '@playwright/test';
+import { householdKeys, licenceKeys, sealSeatLabel } from '@lablo/crypto';
+import { mailLinkResponseSchema } from '@lablo/protocol';
+import { EMAIL_CONFIRM_HOURS, LEGAL_CONTACT } from '@lablo/protocol/legal';
 import { phoneCsp } from '../next.config';
 import { t } from '../src/phone/catalog';
 import { LANGS } from '../src/phone/lang';
@@ -19,6 +21,11 @@ import { expect, orderPingback, sql, test } from './support';
  * The page's tests make their own rows and sign the link with the e2e server's made-up mail
  * secret; the code mail's test (step 87b1) follows a real order's mail to its one-click stop, and
  * the reminder's (step 87d) a seeded pass's.
+ *
+ * A household's reminders (step 87f2): a scripted TV seated in a new household asks for its
+ * 2-hour link; `/remind?t=` takes an address, the confirmation mail's link opens
+ * `/remind/confirm`, whose button starts the reminders; a link that ended or isn't one; and the
+ * box on the TV's buy page (`/buy?h=&m=`), sent before any payment, the order's body untouched.
  */
 
 const SECRET = E2E_MAIL_ENV.LABLO_MAIL_SECRET;
@@ -274,3 +281,233 @@ test('the mail’s one-click POST (RFC 8058) deletes the address too, whatever i
     await clean(buyer);
   }
 });
+
+interface Home {
+  readonly householdId: string;
+  /** The household's 2-hour mail link, as the TV puts it in its QRs. */
+  readonly link: string;
+}
+
+/** A scripted TV seated in a new household (what its Lablo code makes), then its mail link from `POST /v1/licence/mail-link`. */
+async function tvHome(request: APIRequestContext, address: string): Promise<Home> {
+  const tv = licenceKeys(new Uint8Array(randomBytes(32)));
+  const home = householdKeys(new Uint8Array(randomBytes(32)));
+  const headers = { 'x-forwarded-for': address, origin: 'null' };
+  const seated = await request.post('/v1/licence/household', {
+    headers,
+    data: { tvId: tv.tvId, secret: tv.secret, platform: 'tizen', appVersion: '1.1.0', householdId: home.householdId, auth: home.auth, label: sealSeatLabel('Living room', home.labelKey) },
+  });
+  expect(seated.status()).toBe(200);
+  const asked = await request.post('/v1/licence/mail-link', { headers, data: { tvId: tv.tvId, secret: tv.secret, householdId: home.householdId, auth: home.auth } });
+  expect(asked.status()).toBe(200);
+  const answer = mailLinkResponseSchema.parse(await asked.json());
+  expect(answer.token.startsWith(`${home.householdId}.`)).toBe(true);
+  return { householdId: home.householdId, link: answer.token };
+}
+
+/** The household's rows go, so the daily job's sweeps don't meet them. */
+async function cleanHome(home: Home): Promise<void> {
+  await sql('DELETE FROM "BuyerMail" WHERE "householdId" = $1', [home.householdId]);
+}
+
+/** The mails the e2e server's memory sender holds for `email`, the newest first. */
+async function mailsTo(request: APIRequestContext, email: string): Promise<{ subject: string; text: string }[]> {
+  return ((await (await request.get(`/dev/mail?to=${encodeURIComponent(email)}`)).json()) as { mails: { subject: string; text: string }[] }).mails;
+}
+
+/** The household's rows for `email`: how many, and how many confirmed. */
+async function homeRows(home: Home, email: string): Promise<{ rows: number; confirmed: number }> {
+  return {
+    rows: await sql('SELECT 1 FROM "BuyerMail" WHERE "householdId" = $1 AND "email" = $2', [home.householdId, email]),
+    confirmed: await sql('SELECT 1 FROM "BuyerMail" WHERE "householdId" = $1 AND "email" = $2 AND "confirmedAt" IS NOT NULL', [home.householdId, email]),
+  };
+}
+
+/** The confirmation mail's link to `/remind/confirm`, as a path on this server. */
+function confirmPath(text: string): string {
+  const found = /https?:\/\/[^\s/]+(\/remind\/confirm\?t=[^\s&]+&lang=[a-z]{2})/.exec(text);
+  expect(found, 'the confirmation mail links /remind/confirm').not.toBeNull();
+  return found![1]!;
+}
+
+const askNote = (page: Page, prefix = 'remind') => page.getByTestId(`${prefix}-note`);
+
+for (const lang of LANGS) {
+  test(`${lang}: a TV’s reminders QR: the page asks for an address (nothing sent on load or while empty), the mail’s link opens the confirm page, whose button starts the reminders once`, async ({ page, request, address, requests }) => {
+    const home = await tvHome(request, address);
+    const email = `e2e-remind-${lang}-${hex(6)}@example.com`;
+    try {
+      const answer = await page.goto(`/remind?t=${encodeURIComponent(home.link)}&lang=${lang}`);
+      expect(answer?.status()).toBe(200);
+      expect(answer?.headers()['content-security-policy']).toBe(phoneCsp(null));
+      expect(answer?.headers()['referrer-policy']).toBe('no-referrer');
+      expect(await page.locator('meta[name="robots"]').getAttribute('content')).toBe('noindex, nofollow');
+      await expect(page).toHaveTitle(t(lang, 'remind.ask.meta'));
+      const root = page.getByTestId('remind');
+      await expect(root).toHaveAttribute('lang', lang);
+      await expect(root).toHaveAttribute('dir', lang === 'ar' ? 'rtl' : 'ltr');
+      await expect(page.getByTestId('remind-title')).toHaveText(t(lang, 'remind.ask.title'));
+      await expect(page.getByTestId('remind-line')).toHaveText(t(lang, 'remind.ask.line'));
+      await expect(page.getByTestId('remind-send')).toBeEnabled();
+      await fits(page, '[data-testid=remind]', `remind-ask-${lang}`);
+
+      // An empty address is said at once, with no request.
+      await page.getByTestId('remind-send').click();
+      await expect(page.getByTestId('remind-form')).toHaveAttribute('data-note', 'invalid');
+      await expect(askNote(page)).toHaveText(t(lang, 'sub.invalid'));
+      await expect(page.getByTestId('remind-email')).toBeFocused();
+      expect(buyerCalls(requests)).toEqual([]);
+      await fits(page, '[data-testid=remind]', `remind-invalid-${lang}`);
+
+      // An address the server refuses (400): the form stays, the field takes the focus back.
+      await page.getByTestId('remind-email').fill('not-an-address');
+      await page.getByTestId('remind-send').click();
+      await expect.poll(() => buyerCalls(requests).length).toBe(1);
+      await expect(page.getByTestId('remind-form')).toHaveAttribute('data-note', 'invalid');
+      await expect(askNote(page)).toHaveText(t(lang, 'sub.invalid'));
+      await expect(page.getByTestId('remind-email')).toBeFocused();
+
+      await page.getByTestId('remind-email').fill(email);
+      await page.getByTestId('remind-send').click();
+      await expect(askNote(page)).toHaveText(t(lang, 'remind.ask.sent', { hours: EMAIL_CONFIRM_HOURS }));
+      await expect(askNote(page)).toBeFocused();
+      await expect(page.getByTestId('remind-form')).toHaveCount(0);
+      expect(buyerCalls(requests).map((url) => new URL(url).pathname)).toEqual(['/v1/buyer/remind', '/v1/buyer/remind']);
+      expect(await homeRows(home, email)).toEqual({ rows: 1, confirmed: 0 });
+      expect(await sql('SELECT 1 FROM "BuyerMail" WHERE "householdId" = $1 AND "lang" = $2', [home.householdId, lang])).toBe(1);
+      await fits(page, '[data-testid=remind]', `remind-sent-${lang}`);
+
+      const mails = await mailsTo(request, email);
+      expect(mails).toHaveLength(1);
+      const path = confirmPath(mails[0]!.text);
+      expect(path.endsWith(`&lang=${lang}`)).toBe(true);
+      const opened = await page.goto(path);
+      expect(opened?.status()).toBe(200);
+      expect(opened?.headers()['content-security-policy']).toBe(phoneCsp(null));
+      expect(opened?.headers()['referrer-policy']).toBe('no-referrer');
+      expect(await page.locator('meta[name="robots"]').getAttribute('content')).toBe('noindex, nofollow');
+      await expect(page).toHaveTitle(t(lang, 'remind.confirm.meta'));
+      const confirm = page.getByTestId('remind-confirm');
+      await expect(confirm).toHaveAttribute('lang', lang);
+      await expect(confirm).toHaveAttribute('dir', lang === 'ar' ? 'rtl' : 'ltr');
+      await expect(page.getByTestId('remind-confirm-title')).toHaveText(t(lang, 'remind.confirm.title'));
+      await expect(page.getByTestId('remind-confirm-line')).toHaveText(t(lang, 'remind.confirm.line'));
+      await expect(page.getByTestId('remind-confirm-press')).toHaveText(t(lang, 'remind.confirm.button'));
+      await expect(page.getByTestId('remind-confirm-press')).toBeEnabled();
+      // Opening the link confirms nothing (mail scanners open links).
+      expect(buyerCalls(requests)).toHaveLength(2);
+      expect(await homeRows(home, email)).toEqual({ rows: 1, confirmed: 0 });
+      await fits(page, '[data-testid=remind-confirm]', `remind-confirm-${lang}`);
+
+      await page.getByTestId('remind-confirm-press').click();
+      await expect(confirm).toHaveAttribute('data-view', 'done');
+      await expect(page.getByTestId('remind-confirm-result')).toHaveText(t(lang, 'remind.confirm.done'));
+      await expect(page.getByTestId('remind-confirm-result')).toBeFocused();
+      await expect(page.getByTestId('remind-confirm-press')).toHaveCount(0);
+      expect(await homeRows(home, email)).toEqual({ rows: 1, confirmed: 1 });
+      await fits(page, '[data-testid=remind-confirm]', `remind-confirmed-${lang}`);
+
+      // The same link pressed again says done again, and changes nothing.
+      await page.reload();
+      await page.getByTestId('remind-confirm-press').click();
+      await expect(confirm).toHaveAttribute('data-view', 'done');
+      expect(buyerCalls(requests).map((url) => new URL(url).pathname)).toEqual(['/v1/buyer/remind', '/v1/buyer/remind', '/v1/buyer/confirm', '/v1/buyer/confirm']);
+      expect(await homeRows(home, email)).toEqual({ rows: 1, confirmed: 1 });
+      await page.getByTestId('remind-confirm-home').click();
+      await expect(page).toHaveURL(new RegExp(`/\\?lang=${lang}$`));
+    } finally {
+      await cleanHome(home);
+    }
+  });
+}
+
+test('a TV’s link that isn’t one is dead at once, with no request; a well-shaped one the server didn’t sign is dead after the press; a confirm link likewise', async ({ page, requests }) => {
+  for (const link of ['', 'short', `${'A'.repeat(43)}.1795000000000`]) {
+    await page.goto(`/remind?t=${encodeURIComponent(link)}&lang=ar`);
+    await expect(page.getByTestId('remind')).toHaveAttribute('lang', 'ar');
+    await expect(page.getByTestId('remind-form')).toHaveCount(0);
+    await expect(askNote(page)).toHaveText(t('ar', 'remind.ask.dead'));
+  }
+  await fits(page, '[data-testid=remind]', 'remind-dead-ar');
+  expect(buyerCalls(requests)).toEqual([]);
+
+  await page.goto(`/remind?t=${encodeURIComponent(`${'A'.repeat(43)}.1795000000000.${'B'.repeat(43)}`)}`);
+  await expect(page.getByTestId('remind')).toHaveAttribute('lang', 'en');
+  await page.getByTestId('remind-email').fill(`e2e-remind-dead-${hex(6)}@example.com`);
+  await page.getByTestId('remind-send').click();
+  await expect(askNote(page)).toHaveText(t('en', 'remind.ask.dead'));
+  await expect(askNote(page)).toBeFocused();
+  await expect(page.getByTestId('remind-form')).toHaveCount(0);
+  expect(buyerCalls(requests)).toHaveLength(1);
+
+  for (const token of ['', 'short']) {
+    await page.goto(`/remind/confirm?t=${encodeURIComponent(token)}&lang=es`);
+    await expect(page.getByTestId('remind-confirm')).toHaveAttribute('data-view', 'dead');
+    await expect(page.getByTestId('remind-confirm-press')).toHaveCount(0);
+    await expect(page.getByTestId('remind-confirm-result')).toHaveText(t('es', 'remind.confirm.dead'));
+  }
+  await fits(page, '[data-testid=remind-confirm]', 'remind-confirm-dead-es');
+  expect(buyerCalls(requests)).toHaveLength(1);
+  // A token of the right shape that no row has: dead after the press.
+  await page.goto(`/remind/confirm?t=${'C'.repeat(43)}&lang=fr`);
+  await page.getByTestId('remind-confirm-press').click();
+  await expect(page.getByTestId('remind-confirm')).toHaveAttribute('data-view', 'dead');
+  await expect(page.getByTestId('remind-confirm-result')).toHaveText(t('fr', 'remind.confirm.dead'));
+  await expect(page.getByTestId('remind-confirm-result')).toBeFocused();
+  expect(buyerCalls(requests)).toHaveLength(2);
+});
+
+for (const lang of ['en', 'ar'] as const) {
+  test(`${lang}: the TV’s buy QR with its link (\`/buy?h=&m=\`): the reminders box before the offers sends the address by itself; the order keeps its three keys; another household’s link shows no box`, async ({ page, request, address, requests }) => {
+    const home = await tvHome(request, address);
+    const email = `e2e-buy-remind-${lang}-${hex(6)}@example.com`;
+    try {
+      const other = await tvHome(request, address);
+      await page.goto(`/buy?h=${home.householdId}&m=${encodeURIComponent(other.link)}&lang=${lang}`);
+      await expect(page.getByTestId('buy')).toHaveAttribute('data-view', 'offers');
+      await expect(page.getByTestId('buy-offer-pass')).toBeVisible();
+      await expect(page.getByTestId('buy-remind')).toHaveCount(0);
+
+      await page.goto(`/buy?h=${home.householdId}&m=${encodeURIComponent(home.link)}&lang=${lang}`);
+      const box = page.getByTestId('buy-remind');
+      await expect(box.getByRole('heading', { level: 2 })).toHaveText(t(lang, 'buy.remindTitle'));
+      await expect(page.getByTestId('buy-remind-line')).toHaveText(t(lang, 'buy.remindLine'));
+      await expect(page.getByTestId('buy-remind-send')).toBeEnabled();
+      expect(await page.getByTestId('buy-remind').evaluate((element) => element.compareDocumentPosition(document.querySelector('[data-testid=buy-offer-pass]')!) & Node.DOCUMENT_POSITION_FOLLOWING)).toBeTruthy();
+      await expect(page.getByTestId('buy-privacy')).toHaveText(t(lang, 'buy.privacy'));
+      await fits(page, '[data-testid=buy-remind]', `buy-remind-${lang}`);
+
+      await page.getByTestId('buy-remind-email').fill(email);
+      await page.getByTestId('buy-remind-send').click();
+      await expect(askNote(page, 'buy-remind')).toHaveText(t(lang, 'remind.ask.sent', { hours: EMAIL_CONFIRM_HOURS }));
+      await expect(askNote(page, 'buy-remind')).toBeFocused();
+      await expect(page.getByTestId('buy-remind-form')).toHaveCount(0);
+      expect(buyerCalls(requests).map((url) => new URL(url).pathname)).toEqual(['/v1/buyer/remind']);
+      expect(await homeRows(home, email)).toEqual({ rows: 1, confirmed: 0 });
+      expect(await mailsTo(request, email)).toHaveLength(1);
+      await fits(page, '[data-testid=buy-remind]', `buy-remind-sent-${lang}`);
+
+      // The language links keep the link, so the box is there in the other language too.
+      const to = lang === 'en' ? 'ar' : 'en';
+      await page.getByTestId(`buy-switch-${to}`).click();
+      await expect(page.getByTestId('buy')).toHaveAttribute('lang', to);
+      await expect(page.getByTestId('buy-remind-form')).toBeVisible();
+
+      // Buy still posts the household's order with its three keys, and nothing of the box.
+      let body = '';
+      await page.route(
+        (url) => url.pathname === '/v1/licence/order',
+        async (route) => {
+          body = route.request().postData() ?? '';
+          await route.abort();
+        },
+        { times: 1 },
+      );
+      await page.getByTestId('buy-pass').click();
+      await expect.poll(() => body).not.toBe('');
+      expect(JSON.parse(body)).toStrictEqual({ product: 'pass', lang: to, household: home.householdId });
+    } finally {
+      await cleanHome(home);
+    }
+  });
+}

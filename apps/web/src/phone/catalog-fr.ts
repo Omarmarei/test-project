@@ -421,6 +421,8 @@ export const FR: Readonly<Record<MessageKey, Message>> = {
   'buy.tvLinkTitle': 'Ce lien de votre télé ne fonctionne pas',
   'buy.tvLink': 'Sur la télé, ouvrez de nouveau Acheter et balayez son nouveau code QR. Ou achetez un code ici et entrez-le sur la télé.',
   'buy.tvCode': 'Acheter plutôt un code',
+  'buy.remindTitle': 'Rappels avant la fin d’un passe',
+  'buy.remindLine': 'Facultatif : une adresse de courriel pour cette télé. Nous y écrirons 30 jours, puis 7 jours avant la fin du passe de la télé, et pour rien d’autre. Envoyez-la avant de payer : un premier courriel vous demande de la confirmer.',
 
   // The landing page `/` (RELAY step 83a). What Lablo is and the privacy note are legal.ts's own sentences.
   'home.meta.title': 'Lablo : un lecteur IPTV pour les télés Samsung et LG',
@@ -471,6 +473,19 @@ export const FR: Readonly<Record<MessageKey, Message>> = {
   'remind.stop.button': 'Arrêter les envois',
   'remind.stop.done': 'C’est fait. Votre adresse est supprimée, et nous ne vous écrirons plus.',
   'remind.stop.dead': 'Ce lien n’est pas valide : votre adresse est peut-être déjà supprimée. Utilisez le lien de notre plus récent courriel, ou écrivez-nous :',
+  // A household's reminders (decision 16, step 87f2): `/remind` asks for the address, `/remind/confirm` starts them.
+  'remind.ask.meta': 'Rappels par courriel · Lablo',
+  'remind.ask.title': 'Rappels par courriel',
+  'remind.ask.line': 'Saisissez une adresse de courriel pour le code Lablo de cette télé. Nous y écrirons 30 jours, puis 7 jours avant la fin du passe du code, et pour rien d’autre. Un premier courriel vous demande de confirmer l’adresse : aucun rappel ne part avant.',
+  'remind.ask.send': 'Envoyer',
+  'remind.ask.sent': 'Consultez votre boîte de réception. Ouvrez le lien de notre courriel dans les {hours} heures pour lancer les rappels.',
+  'remind.ask.dead': 'Ce code QR a expiré. Affichez-le de nouveau sur la télé pour en obtenir un autre.',
+  'remind.confirm.meta': 'Confirmez vos rappels · Lablo',
+  'remind.confirm.title': 'Confirmez vos rappels',
+  'remind.confirm.line': 'Appuyez sur le bouton pour lancer les rappels : nous écrirons à cette adresse 30 jours, puis 7 jours avant la fin du passe. Le lien d’arrêt figure dans chaque courriel.',
+  'remind.confirm.button': 'Lancer les rappels',
+  'remind.confirm.done': 'C’est fait. Les rappels sont activés pour cette adresse.',
+  'remind.confirm.dead': 'Ce lien n’est plus valide. Affichez de nouveau le code QR sur la télé pour recevoir un nouveau courriel.',
   // "Lost your code?"’s pages (decision 16, step 87e2): `/buy/lost` asks, `/buy/lost/new` makes the new code.
   'lost.ask.meta': 'Code perdu ? · Lablo',
   'lost.ask.line': 'Entrez l’adresse courriel que vous avez donnée en achetant un code sur ce site. Nous vous écrirons ce que nous savons de chaque code acheté avec elle et, pour un code qu’aucune télé n’a encore utilisé, un lien pour en obtenir un nouveau à sa place.',
