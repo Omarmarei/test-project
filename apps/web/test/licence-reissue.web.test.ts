@@ -62,8 +62,13 @@ function licenceDeps(): LicenceDeps {
   return { db: () => client, limiter, rateSecret: 'r'.repeat(32), now: () => clock, signer: SIGNER, policy: null, production: false, samsung: noSamsung, paymentwall: () => SETUP };
 }
 
+/** An order given without an address never asks for the mail setup (step 87b1). */
+const noMail = (): never => {
+  throw new Error('no mail setup here');
+};
+
 function saleDeps(): SaleDeps {
-  return { db: () => client, limiter, rateSecret: 'r'.repeat(32), now: () => clock, random: (n) => new Uint8Array(randomBytes(n)), prices: () => PRICES, paymentwall: () => SETUP };
+  return { db: () => client, limiter, rateSecret: 'r'.repeat(32), now: () => clock, random: (n) => new Uint8Array(randomBytes(n)), prices: () => PRICES, paymentwall: () => SETUP, mail: noMail };
 }
 
 let addresses = 0;

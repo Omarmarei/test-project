@@ -7,7 +7,7 @@ import { LANGS } from '../src/phone/lang';
 import { BUYER_STOP, recipientHash, signedId } from '../src/server/mail-token';
 import { E2E_MAIL_ENV } from '../test/web-db';
 import { fits } from './link-pages';
-import { expect, sql, test } from './support';
+import { expect, orderPingback, sql, test } from './support';
 
 /**
  * A buyer's stop page against `next start` (decision 16, RELAY step 87a2's "Done when"): the link
@@ -16,8 +16,8 @@ import { expect, sql, test } from './support';
  * POST does the same; links that aren't valid say so. English and Arabic, French and Spanish, no
  * text out of its box and no tap under 48 px at a Pixel 7's width and a 320 px phone's.
  *
- * No mail sends a stop link yet (the code mail is step 87b1), so each test makes its own rows and
- * signs the link with the e2e server's made-up mail secret.
+ * The page's tests make their own rows and sign the link with the e2e server's made-up mail
+ * secret; the code mail's test (step 87b1) follows a real order's mail to its one-click stop.
  */
 
 const SECRET = E2E_MAIL_ENV.LABLO_MAIL_SECRET;
@@ -137,6 +137,44 @@ test('a link of the wrong shape says at once it isn’t valid, with no request; 
   await page.getByTestId('remind-stop-press').click();
   await expect(page.getByTestId('remind-stop')).toHaveAttribute('data-view', 'dead');
   expect(buyerCalls(requests)).toHaveLength(1);
+});
+
+/**
+ * Step 87b1 under `next start`: the pingback's `after()` sends the code mail once the answer has
+ * gone. Its first try is refused (the memory sender's switch for this address only), the claim is
+ * released with a try counted, and the resent pingback sends it; its one-click POST then deletes
+ * the row. The order's row goes in the `finally` (its buyer row with it).
+ */
+test('an order given with an address: the paid pingback answers OK, then mails the code (refused once, sent on the resend); the mail’s stop works', async ({ request, address }) => {
+  const email = `e2e-code-mail-${hex(6)}@example.com`;
+  const made = await request.post('/v1/licence/order', { headers: { 'x-forwarded-for': address }, data: { product: 'lifetime', lang: 'en', email } });
+  expect(made.status()).toBe(201);
+  const { order, code } = (await made.json()) as { order: string; code: string };
+  const tries = () => sql('SELECT 1 FROM "BuyerMail" WHERE "orderId" = $1 AND "mailTries" = 1 AND "mailedAt" IS NULL', [order]);
+  try {
+    const switched = (on: boolean) => request.post(`/dev/mail?to=${encodeURIComponent(email)}&refuse=${on ? 1 : 0}`);
+    expect((await switched(true)).status()).toBe(200);
+    const ref = `e2e-87b1-${hex(6)}`;
+    const paid = await orderPingback(request, address, order, 'LABLO_LIFETIME', '0', ref);
+    expect([paid.status(), await paid.text()]).toEqual([200, 'OK']);
+    await expect.poll(tries, { timeout: 10_000 }).toBe(1);
+    expect((await switched(false)).status()).toBe(200);
+    const again = await orderPingback(request, address, order, 'LABLO_LIFETIME', '0', ref);
+    expect([again.status(), await again.text()]).toEqual([200, 'OK']);
+    const mails = async () => ((await (await request.get(`/dev/mail?to=${encodeURIComponent(email)}`)).json()) as { mails: { text: string; headers: Record<string, string> }[] }).mails;
+    await expect.poll(async () => (await mails()).length, { timeout: 10_000 }).toBe(1);
+    const [mail] = await mails();
+    expect(mail!.text.split('\n')).toContain(`${code.slice(0, 4)} ${code.slice(4, 8)} ${code.slice(8)}`);
+    expect(await sql('SELECT 1 FROM "BuyerMail" WHERE "orderId" = $1 AND "sealedCode" IS NULL AND "mailedAt" IS NOT NULL', [order])).toBe(1);
+    // The one-click POST from the mail's header (on the request's origin: `next start` names it localhost).
+    const oneClick = new URL(/^<(\S+)>$/.exec(mail!.headers['List-Unsubscribe'] ?? '')![1]!);
+    const stopped = await request.post(`${oneClick.pathname}${oneClick.search}`, { headers: { 'x-forwarded-for': address, 'content-type': 'application/x-www-form-urlencoded' }, data: 'List-Unsubscribe=One-Click' });
+    expect([stopped.status(), await stopped.json()]).toEqual([200, { status: 'stopped' }]);
+    expect(await sql('SELECT 1 FROM "BuyerMail" WHERE "email" = $1', [email])).toBe(0);
+  } finally {
+    await sql('DELETE FROM "Voucher" WHERE "codeHash" = (SELECT "codeHash" FROM "WebOrder" WHERE "id" = $1)', [order]);
+    await sql('DELETE FROM "WebOrder" WHERE "id" = $1', [order]);
+  }
 });
 
 test('the mail’s one-click POST (RFC 8058) deletes the address too, whatever its body; then the link answers 404', async ({ request, address }) => {

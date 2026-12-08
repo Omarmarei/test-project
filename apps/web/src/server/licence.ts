@@ -76,6 +76,7 @@ import {
   seatRemoveRequestSchema,
 } from '@lablo/protocol';
 import type { PrismaClient } from '../generated/prisma/client';
+import { codeMailLater } from './buyer-mail';
 import { requestCountry } from './config';
 import { db } from './db';
 import { errorKind } from './health';
@@ -83,6 +84,8 @@ import type { ApiError, BodyResult } from './http';
 import { apiError, clientIp, json, readBody, TV_CORS } from './http';
 import type { LicenceSigner } from './licence-setup';
 import { licenceSetup, LicenceSetupError } from './licence-setup';
+import type { MailSetup } from './mail';
+import { mailSetup } from './mail';
 import type { RateLimiter, RateRule } from './rate-limit';
 import { rateKey, retryAfterSeconds } from './rate-limit';
 import { services } from './services';
@@ -150,6 +153,13 @@ export interface LicenceDeps {
   readonly samsung: () => SamsungCheckout;
   /** Paymentwall's keys for its pingback; throws a `LicenceSetupError` while its env is unset or malformed. */
   readonly paymentwall: () => PaymentwallSetup;
+  /** The mail setup for the code mail after a website order's payment (step 87b1); asked only once a row is claimed. */
+  readonly mail?: () => MailSetup;
+  /**
+   * Runs work after the answer has gone: `after()` from `next/server` in the pingback's route
+   * (step 87b1). Unset (the tests that send no mail), the pingback mails nothing.
+   */
+  readonly later?: (task: () => Promise<void>) => void;
 }
 
 /** Two stored hashes compared in constant time. */
@@ -713,7 +723,7 @@ export async function paymentwallPingback(deps: LicenceDeps, request: Request): 
   }
   const product = productOfStoreId(field('goodsid'));
   const orderId = pingbackOrderId(field('uid'));
-  if (orderId !== null) return orderPingback(deps, query.params, type, product, orderId);
+  if (orderId !== null) return orderPingback(deps, query.params, type, product, orderId, new URL(request.url).origin);
   const householdId = pingbackHouseholdId(field('uid'));
   // A uid that can't be a household id is unknown without a database read.
   const unknown = product === null ? 'product' : !bytes32.safeParse(householdId).success || (await deps.db().household.count({ where: { id: householdId } })) === 0 ? 'household' : null;
@@ -750,15 +760,19 @@ export async function paymentwallPingback(deps: LicenceDeps, request: Request): 
  * - **Type 0**, in one statement: the order takes this `ref`'s hash and its payment time where it
  *   has no `ref` yet, and its code's voucher is written from it (the order's kind, one use). A
  *   resent `ref` writes nothing. Another `ref` for a paid order (a second payment of one order)
- *   writes nothing and is logged: support refunds it in Paymentwall's dashboard.
- * - **Type 2**, in one transaction of three statements: the order takes its refund time (and the
+ *   writes nothing and is logged: support refunds it in Paymentwall's dashboard. Then, after the
+ *   answer (`deps.later`), the code mail to the address given with the order, if any (step 87b1,
+ *   `deliverCodeMail`): a resent `ref` tries it again, and it goes at most once. The answer is
+ *   `OK` whatever the mail does.
+ * - **Type 2**, in one transaction of four statements: the order takes its refund time (and the
  *   `ref`'s hash if its payment never came) where its `ref` is none or this one; its voucher is
- *   closed; then every licence the voucher gave is refunded. The voucher is closed first, so a
- *   redeem waiting on its row finds it used up; the refund is a later statement, so under READ
- *   COMMITTED it sees a redeem that committed while the close waited. A refund of another `ref`
- *   changes nothing; a refund before the payment leaves no voucher, and the late payment adds none.
+ *   closed; then every licence the voucher gave is refunded; then the buyer's row (its address and
+ *   sealed code, step 87b1) is deleted. The voucher is closed first, so a redeem waiting on its
+ *   row finds it used up; the refund is a later statement, so under READ COMMITTED it sees a
+ *   redeem that committed while the close waited. A refund of another `ref` changes nothing; a
+ *   refund before the payment leaves no voucher, and the late payment adds none.
  */
-async function orderPingback(deps: LicenceDeps, params: ReadonlyMap<string, string>, type: '0' | '2', product: LicenceProduct | null, orderId: string): Promise<Response> {
+async function orderPingback(deps: LicenceDeps, params: ReadonlyMap<string, string>, type: '0' | '2', product: LicenceProduct | null, orderId: string, origin: string): Promise<Response> {
   const client = deps.db();
   const order = product === null ? null : await client.webOrder.findUnique({ where: { id: orderId }, select: { kind: true } });
   const unknown = product === null ? 'product' : order === null ? 'order' : order.kind !== product ? 'product' : null;
@@ -784,8 +798,13 @@ async function orderPingback(deps: LicenceDeps, params: ReadonlyMap<string, stri
       RETURNING "codeHash"`;
     if (paid.length === 0) {
       const kept = await client.webOrder.findUnique({ where: { id: orderId }, select: { refHash: true } });
-      if (kept !== null && kept.refHash !== refHash) console.warn('licence: paymentwall order paid twice (refund the second payment in Paymentwall)');
+      if (kept !== null && kept.refHash !== refHash) {
+        console.warn('licence: paymentwall order paid twice (refund the second payment in Paymentwall)');
+        return pingbackOk();
+      }
     }
+    const { later, mail } = deps;
+    if (later !== undefined && mail !== undefined) codeMailLater(later, { db: deps.db, mail, now: deps.now }, orderId, origin);
     return pingbackOk();
   }
   await client.$transaction(async (tx) => {
@@ -800,15 +819,19 @@ async function orderPingback(deps: LicenceDeps, params: ReadonlyMap<string, stri
     const codeHash = closed[0]!.codeHash;
     await tx.$executeRaw`UPDATE "Voucher" SET "uses" = "maxUses" WHERE "codeHash" = ${codeHash}`;
     await tx.$executeRaw`UPDATE "Licence" SET "refundedAt" = ${at}::timestamp(3) WHERE "voucherHash" = ${codeHash} AND "refundedAt" IS NULL`;
+    await tx.buyerMail.deleteMany({ where: { orderId } });
   });
   return pingbackOk();
 }
 
-/** The process's dependencies: the database when asked, the services, the clock, the key, the policy and the stores' setups. */
+/**
+ * The process's dependencies: the database when asked, the services, the clock, the key, the
+ * policy, the stores' setups and the mail setup. `later` is the pingback route's (`after()`).
+ */
 export function licenceDeps(): LicenceDeps {
   const { limiter, rateSecret } = services();
   const { signer, policy, production } = licenceSetup();
-  return { db, limiter, rateSecret, now: Date.now, signer, policy, production, samsung: () => samsungCheckout(), paymentwall: () => paymentwallSetup() };
+  return { db, limiter, rateSecret, now: Date.now, signer, policy, production, samsung: () => samsungCheckout(), paymentwall: () => paymentwallSetup(), mail: () => mailSetup() };
 }
 
 /**

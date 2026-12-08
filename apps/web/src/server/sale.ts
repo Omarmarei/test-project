@@ -16,11 +16,17 @@
  * - **Rate limits** per caller address (through `rateKey`, never the address): orders (each makes a
  *   row) and state reads (the page polls).
  * - Unpaid orders are swept after `ORDER_UNPAID_KEPT_MS` by the next order.
+ * - **The buyer's address, optional** (decision 16, step 87b1): an order given with `email` (and
+ *   `gift`) writes a `BuyerMail` row beside it, the code sealed for the code mail (`seal.ts`,
+ *   `buyer-mail.ts`), in the same statement; Paymentwall's widget then carries the address. The
+ *   order itself still names no buyer: the row goes with the order's sweep, its refund and the
+ *   stop link. Without a mail setup (on Vercel until step 34) such an order answers 503.
  */
 import { randomBytes } from 'node:crypto';
 import type { LicenceProduct } from '@lablo/protocol';
 import { bytes32, LICENCE_PRODUCTS } from '@lablo/protocol';
 import type { PrismaClient } from '../generated/prisma/client';
+import { newBuyerMailId } from './buyer-mail';
 import { requestCountry } from './config';
 import { db } from './db';
 import { errorKind } from './health';
@@ -28,12 +34,16 @@ import type { BodySchema } from './http';
 import { apiError, clientIp, json, readBody } from './http';
 import { newVoucherCode, voucherHash } from './licence';
 import { LicenceSetupError } from './licence-setup';
+import type { MailSetup } from './mail';
+import { mailSetup } from './mail';
 import type { RateLimiter, RateRule } from './rate-limit';
 import { rateKey, retryAfterSeconds } from './rate-limit';
+import { sealCode } from './seal';
 import { services } from './services';
 import type { PaymentwallSetup } from './stores/paymentwall';
 import { householdUid, paymentwallSetup, paymentwallWidgetUrl, pingbackOrderId } from './stores/paymentwall';
 import { STORE_PRODUCT_IDS } from './stores/products';
+import { normalEmail } from './subscribe';
 
 type Env = Readonly<Record<string, string | undefined>>;
 
@@ -46,8 +56,8 @@ export const SALE_PAGE_PATH = '/buy';
 /** How long an order never paid (nor refunded) is kept: the next order deletes older ones. */
 export const ORDER_UNPAID_KEPT_MS = 30 * 86_400_000;
 
-/** An order's body is `{product, lang}`: well under this. */
-export const ORDER_BODY_MAX_BYTES = 256;
+/** An order's body is `{product, lang}`, with an address (254 characters at most) and `gift`: well under this. */
+export const ORDER_BODY_MAX_BYTES = 512;
 
 /** Tries at a new order id and code when the random bytes repeat a kept order's. */
 const ORDER_CREATE_ATTEMPTS = 3;
@@ -217,6 +227,10 @@ export interface OrderRequest {
   readonly lang: SaleLanguage;
   /** The household a TV's QR named (`/buy?h=`), or null for an order of a code. */
   readonly household: string | null;
+  /** The address the code is mailed to (step 87b1), as `normalEmail` keeps it; null when none was given. */
+  readonly email: string | null;
+  /** "It's a gift" (with an address only): the code mail, and never a reminder. */
+  readonly gift: boolean;
 }
 
 const isProduct = (value: unknown): value is LicenceProduct => (LICENCE_PRODUCTS as readonly unknown[]).includes(value);
@@ -224,17 +238,28 @@ const isLanguage = (value: unknown): value is SaleLanguage => (SALE_LANGUAGES as
 /** A household id as the protocol's `bytes32` takes it: 43 base64url characters, the last one canonical (so its hex names it again). */
 const isHousehold = (value: unknown): value is string => bytes32.safeParse(value).success;
 
+/** The keys an order of a code may have (step 87b1): `product` and `lang`, then `email` and `gift` if given. */
+const ORDER_KEYS: ReadonlySet<string> = new Set(['product', 'lang', 'email', 'gift']);
+
 /**
- * The order's body, checked by hand (only our own page sends it): exactly `product` and `lang`,
- * or exactly those and `household` (step 78w4a).
+ * The order's body, checked by hand (only our own page sends it): `product` and `lang`, or exactly
+ * those and `household` (step 78w4a, a TV's QR); for an order of a code, also an optional `email`
+ * (an address `normalEmail` takes) and `gift` (a boolean, with an address only). Nothing else.
  */
 export const orderRequestSchema: BodySchema<OrderRequest> = {
   safeParse(value) {
     if (!isRecord(value)) return { success: false };
-    const { product, lang, household } = value;
-    const size = Object.keys(value).length;
-    const fine = isProduct(product) && isLanguage(lang) && (size === 2 || (size === 3 && isHousehold(household)));
-    return fine ? { success: true, data: { product, lang, household: size === 3 ? (household as string) : null } } : { success: false };
+    const { product, lang, household, email, gift } = value;
+    if (!isProduct(product) || !isLanguage(lang)) return { success: false };
+    const keys = Object.keys(value);
+    if (keys.includes('household')) {
+      return keys.length === 3 && isHousehold(household) ? { success: true, data: { product, lang, household, email: null, gift: false } } : { success: false };
+    }
+    if (!keys.every((key) => ORDER_KEYS.has(key))) return { success: false };
+    const address = typeof email === 'string' ? normalEmail(email) : null;
+    if (email !== undefined && address === null) return { success: false };
+    if (gift !== undefined && (typeof gift !== 'boolean' || address === null)) return { success: false };
+    return { success: true, data: { product, lang, household: null, email: address, gift: gift === true } };
   },
 };
 
@@ -253,6 +278,8 @@ export interface SaleDeps {
   readonly prices: () => SalePrices | null;
   /** Paymentwall's keys; throws a `LicenceSetupError` while its env is unset or malformed. */
   readonly paymentwall: () => PaymentwallSetup;
+  /** The mail setup, asked only for an order given with an address (its code is sealed with the secret); throws on Vercel until step 34. */
+  readonly mail: () => MailSetup;
 }
 
 /** Counts the request against the caller's limit: null to go ahead, else the 429 answer. */
@@ -273,6 +300,10 @@ function isUniqueClash(error: unknown): boolean {
  * `saleRoute`) when the prices, Paymentwall's keys or the database fail. Nothing is written
  * before the prices and the keys hold.
  *
+ * **With `email`** (step 87b1): the order and its `BuyerMail` row (the address, the page's
+ * language, `gift`, the code sealed for the row) in one statement, and the widget carries the
+ * address. 503 while the mail setup fails (on Vercel until step 34), before anything is written.
+ *
  * **For a TV's QR** (`household`, step 78w4a): `{amount, currency, widget}` (201), the widget's
  * `uid` the household (64 hex, the LG's form) and its success URL `/buy?h=<id>&paid=1`; 404 for a
  * household the server doesn't know. No order, no code and nothing written: the pingback's
@@ -283,10 +314,12 @@ export async function createOrder(deps: SaleDeps, request: Request): Promise<Res
   if (refusedHere !== null) return refusedHere;
   const body = await readBody(request, ORDER_BODY_MAX_BYTES, orderRequestSchema);
   if (!body.ok) return body.response;
-  const { product, lang, household } = body.value;
+  const { product, lang, household, email, gift } = body.value;
   const offer = saleOffers(deps.prices(), requestCountry(request.headers)).find((one) => one.product === product);
   if (offer === undefined) return apiError(404, 'not_found');
   const setup = deps.paymentwall();
+  // Before any write: without a mail setup, an order given with an address is refused (503).
+  const secret = email === null ? null : deps.mail().secret;
   const now = deps.now();
   const client = deps.db();
   if (household !== null) {
@@ -309,8 +342,12 @@ export async function createOrder(deps: SaleDeps, request: Request): Promise<Res
   for (let attempt = 1; ; attempt++) {
     const id = newOrderId(deps.random);
     const code = newVoucherCode(deps.random);
+    const at = new Date(now);
+    // The buyer's row is written with the order (a nested create is one statement's work).
+    const buyerId = email === null ? null : newBuyerMailId(deps.random);
+    const buyerMail = buyerId === null ? {} : { buyerMail: { create: { id: buyerId, email: email!, lang, gift, sealedCode: sealCode(code, buyerId, secret!), createdAt: at } } };
     try {
-      await client.webOrder.create({ data: { id, kind: product, codeHash: voucherHash(code), createdAt: new Date(now) } });
+      await client.webOrder.create({ data: { id, kind: product, codeHash: voucherHash(code), createdAt: at, ...buyerMail } });
     } catch (error) {
       // Another order has this id or code: make others.
       if (attempt < ORDER_CREATE_ATTEMPTS && isUniqueClash(error)) continue;
@@ -324,6 +361,7 @@ export async function createOrder(deps: SaleDeps, request: Request): Promise<Res
       currency: offer.currency,
       lang,
       at: now,
+      email,
       // Back in the language the buyer read the page in (step 78w3), whatever the browser's own.
       successUrl: `${pageOrigin(request)}${SALE_PAGE_PATH}?order=${id}&lang=${lang}`,
     });
@@ -346,10 +384,10 @@ export async function orderState(deps: SaleDeps, request: Request, id: string): 
   return json({ state });
 }
 
-/** The process's dependencies: the database when asked, the services, the clock, node's random bytes, the prices and Paymentwall's keys. */
+/** The process's dependencies: the database when asked, the services, the clock, node's random bytes, the prices, Paymentwall's keys and the mail setup. */
 export function saleDeps(): SaleDeps {
   const { limiter, rateSecret } = services();
-  return { db, limiter, rateSecret, now: Date.now, random: (n) => new Uint8Array(randomBytes(n)), prices: () => salePrices(), paymentwall: () => paymentwallSetup() };
+  return { db, limiter, rateSecret, now: Date.now, random: (n) => new Uint8Array(randomBytes(n)), prices: () => salePrices(), paymentwall: () => paymentwallSetup(), mail: () => mailSetup() };
 }
 
 /**
