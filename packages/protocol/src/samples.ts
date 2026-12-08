@@ -43,6 +43,8 @@ export type SampleSchema =
   | 'samsungListResponse'
   | 'paymentStartRequest'
   | 'paymentStartResponse'
+  | 'mailLinkRequest'
+  | 'mailLinkResponse'
   | 'licenceTokenResponse'
   | 'licenceTokenDoc'
   | 'relayOpenResponse'
@@ -501,6 +503,19 @@ export const SAMPLES: readonly ProtocolSample[] = [
   },
   { name: 'licence.payment-started-http', schema: 'paymentStartResponse', input: { url: 'http://api.paymentwall.com/api/subscription?key=k1', exp: T1 }, issues: ['invalid_format@url'] },
   { name: 'licence.payment-started-no-exp', schema: 'paymentStartResponse', input: { url: 'https://api.paymentwall.com/api/subscription?key=k1' }, issues: ['invalid_type@exp'] },
+  // Step 87f1: a household's mail link.
+  { name: 'licence.mail-link', schema: 'mailLinkRequest', input: { ...tv, ...household }, issues: [] },
+  { name: 'licence.mail-link-no-auth', schema: 'mailLinkRequest', input: { ...tv, householdId: KEY_2 }, issues: ['invalid_type@auth'] },
+  { name: 'licence.mail-link-no-tv', schema: 'mailLinkRequest', input: { ...household, tvId: KEY }, issues: ['invalid_type@secret'] },
+  { name: 'licence.mail-link-short-id', schema: 'mailLinkRequest', input: { ...tv, ...household, householdId: ID }, issues: ['invalid_format@householdId'] },
+  { name: 'licence.mail-linked', schema: 'mailLinkResponse', input: { token: `${KEY_2}.${T1}.${KEY}`, exp: T1 }, issues: [] },
+  { name: 'licence.mail-linked-no-exp', schema: 'mailLinkResponse', input: { token: `${KEY_2}.${T1}.${KEY}` }, issues: ['invalid_type@exp'] },
+  { name: 'licence.mail-linked-seconds', schema: 'mailLinkResponse', input: { token: `${KEY_2}.${T1 / 1000}.${KEY}`, exp: T1 }, issues: ['invalid_format@token'] },
+  { name: 'licence.mail-linked-short-id', schema: 'mailLinkResponse', input: { token: `${ID}.${T1}.${KEY}`, exp: T1 }, issues: ['invalid_format@token'] },
+  { name: 'licence.mail-linked-short-mac', schema: 'mailLinkResponse', input: { token: `${KEY_2}.${T1}.${ID}`, exp: T1 }, issues: ['invalid_format@token'] },
+  { name: 'licence.mail-linked-padded', schema: 'mailLinkResponse', input: { token: `${KEY_2}.${T1}.${KEY}=`, exp: T1 }, issues: ['invalid_format@token'] },
+  { name: 'licence.mail-linked-slash', schema: 'mailLinkResponse', input: { token: `${KEY_2}.${T1}.${'x'.repeat(42)}/`, exp: T1 }, issues: ['invalid_format@token'] },
+  { name: 'licence.mail-linked-link', schema: 'mailLinkResponse', input: { token: `https://lablo.example/remind?t=${KEY_2}.${T1}.${KEY}`, exp: T1 }, issues: ['invalid_format@token'] },
   { name: 'licence.token-response', schema: 'licenceTokenResponse', input: { doc: '{"v":1}', sig: SIG }, issues: [] },
   { name: 'licence.token-response-sig-short', schema: 'licenceTokenResponse', input: { doc: '{"v":1}', sig: KEY }, issues: ['invalid_format@sig'] },
   { name: 'licence.token-response-doc-too-long', schema: 'licenceTokenResponse', input: { doc: 'x'.repeat(2049), sig: SIG }, issues: ['too_big@doc'] },

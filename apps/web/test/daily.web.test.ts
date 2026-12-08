@@ -95,6 +95,7 @@ function counts(changes: Partial<DailyCounts> = {}): DailyCounts {
     buyerRows: 0,
     endedRows: 0,
     reminderClaims: 0,
+    unconfirmedRows: 0,
     unpaidOrders: 0,
     subscribers: 0,
     telemetry: 0,
@@ -496,7 +497,8 @@ describe('the reminders (step 87d): 30 and 7 days before a pass bought for onese
     expect(await run()).toStrictEqual(counts({ reminders: mails({ sent: 1 }) }));
     expect([reminders(), reminders(OTHER)]).toStrictEqual([[said('en', 30, END)], [said('ar', 30, END)]]);
     clock = END - 6 * DAY;
-    expect(await run()).toStrictEqual(counts({ reminders: mails({ sent: 3 }) }));
+    // The unconfirmed address got nothing, and went 48 hours after its mail (step 87f1).
+    expect(await run()).toStrictEqual(counts({ reminders: mails({ sent: 3 }), unconfirmedRows: 1 }));
     expect(reminders('third@example.com')).toStrictEqual([said('en', 30, END + 10 * DAY)]);
     // The household's row is the newer: its language, and its stop link.
     expect(reminders()).toStrictEqual([said('en', 30, END), said('es', 7, END)]);
@@ -652,7 +654,7 @@ describe('the reminders (step 87d): 30 and 7 days before a pass bought for onese
     expect(await run({ mail: noMail })).toStrictEqual(counts({ codeMails: null, reminders: null, endedRows: 1 }));
   });
 
-  it('deletes a used pass’s row 30 days after its end, a household’s confirmed row with no licence at once, and claims past their end, each at most `sweep` a run; an unconfirmed row is left to its own sweep', async () => {
+  it('deletes a used pass’s row 30 days after its end, a household’s confirmed row with no licence at once, and claims past their end, each at most `sweep` a run; an unconfirmed row goes by its own sweep, 48 hours after its mail (step 87f1)', async () => {
     const orders = [await ownPass(newTv()), await ownPass(newTv(), { email: OTHER })];
     const home = toBase64Url(new Uint8Array(randomBytes(32)));
     await client.household.create({ data: { id: home, authHash: 'a'.repeat(43) } });
@@ -666,12 +668,13 @@ describe('the reminders (step 87d): 30 and 7 days before a pass bought for onese
     expect(await client.buyerMail.count({ where: { householdId: home } })).toBe(1);
     expect(await run({}, limits)).toStrictEqual(counts({ reminderClaims: 1 }));
     expect(await run({}, limits)).toStrictEqual(counts());
+    expect(await client.buyerMail.findMany({ where: { householdId: home }, select: { id: true } })).toStrictEqual([{ id: unconfirmed }]);
     clock = END + BUYER_ENDED_KEPT_MS - 1;
-    expect(await run({}, limits)).toStrictEqual(counts({ reminderClaims: 1 }));
+    expect(await run({}, limits)).toStrictEqual(counts({ reminderClaims: 1, unconfirmedRows: 1 }));
     clock += 1;
     expect(await run({}, limits)).toStrictEqual(counts({ endedRows: 1 }));
     expect(await run({}, limits)).toStrictEqual(counts({ endedRows: 1 }));
-    expect(await client.buyerMail.findMany({ select: { id: true } })).toStrictEqual([{ id: unconfirmed }]);
+    expect(await client.buyerMail.count()).toBe(0);
     expect(await client.webOrder.count({ where: { id: { in: orders.map((order) => order.order) } } })).toBe(2);
   });
 });
