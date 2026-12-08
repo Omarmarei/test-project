@@ -2,7 +2,8 @@
  * The phone page's requests (RELAY steps 31b and 31d1), all to the page's own origin: relative
  * `/v1/pair/` paths (and the remote page's `/v1/remote/`, step 78a2a; the buy page's
  * `/v1/licence/order`, step 78w3; the email updates' `/v1/subscribe`, step 83c2; a buyer's stop link's
- * `/v1/buyer/stop`, step 87a2; "Lost your code?"'s `/v1/licence/lost`, step 87e2), no redirects followed, no
+ * `/v1/buyer/stop`, step 87a2; "Lost your code?"'s `/v1/licence/lost`, step 87e2; a household's
+ * `/v1/buyer/remind` and `/v1/buyer/confirm`, step 87f2), no redirects followed, no
  * referrer, nothing cached; and the encrypted file's upload, to the presigned URL the server gave
  * (a `/dev/blob/` path on this origin in development and tests; R2's https URL in production,
  * whose host step 34 adds to the page's `connect-src`).
@@ -20,7 +21,8 @@ import type { OrderAnswer, OrderStateAnswer, TvOrderAnswer } from '../buy/order'
 import { isOrderId, isProduct, isVoucherCode, orderAnswerSchema, orderStateSchema, tvOrderAnswerSchema } from '../buy/order';
 import type { LostNewResult } from '../lost/flow';
 import { lostTokenFits } from '../lost/flow';
-import { buyerStopFits } from '../remind/flow';
+import type { RemindResult } from '../remind/flow';
+import { buyerStopFits, mailLinkFits } from '../remind/flow';
 import type { PressResult, SignupResult, SubscribeAction } from '../subscribe/flow';
 import { tokenFits } from '../subscribe/flow';
 import type { Lang } from './lang';
@@ -175,7 +177,7 @@ export interface SubscribeApi {
 const PRESSED: Readonly<Record<SubscribeAction, string>> = { confirm: 'confirmed', stop: 'stopped' };
 
 /** One POST to the page's own origin, privately: the answer, or null when none came. */
-async function postPrivately(fetcher: Fetcher, path: string, body?: { readonly email: string; readonly lang: Lang }): Promise<Response | null> {
+async function postPrivately(fetcher: Fetcher, path: string, body?: { readonly email: string; readonly lang: Lang; readonly t?: string }): Promise<Response | null> {
   const init: RequestInit = { method: 'POST', ...PRIVATE, ...(body === undefined ? {} : { headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }) };
   try {
     return await fetcher(path, init);
@@ -201,7 +203,11 @@ async function press(fetcher: Fetcher, path: string, pressed: string): Promise<P
 
 /** An address and the page's language, POSTed to `path`, whose 202 never says what it found: `sent`, `invalid` on 400 or 413, `limited` on 429, else `unavailable`. */
 async function askBlind(fetcher: Fetcher, path: string, email: string, lang: Lang): Promise<SignupResult> {
-  const response = await postPrivately(fetcher, path, { email, lang });
+  return blindResult(await postPrivately(fetcher, path, { email, lang }));
+}
+
+/** An ask whose 202 never says what it found, read: `sent`, `invalid` on 400 or 413, `limited` on 429, else `unavailable`. */
+function blindResult(response: Response | null): SignupResult {
   if (response === null) return 'unavailable';
   if (response.status === 202) return 'sent';
   if (response.status === 400 || response.status === 413) return 'invalid';
@@ -231,6 +237,30 @@ export function createBuyerMailApi(fetcher: Fetcher = (path, init) => fetch(path
       // Only a token of the right shape reaches a URL.
       if (!buyerStopFits(token)) throw new RangeError('not a buyer stop token');
       return press(fetcher, `/v1/buyer/stop?t=${encodeURIComponent(token)}`, 'stopped');
+    },
+  };
+}
+
+/** A household's reminder pages' requests (decision 16, RELAY step 87f2; the routes are step 87f1's `server/household-mail.ts`). */
+export interface RemindApi {
+  /** `POST /v1/buyer/remind` `{email, lang, t}`: `sent` on 202 (which never says whose the address is), `dead` on 404 (the TV's link ended or isn't one), `invalid` on 400 or 413, `limited` on 429, else `unavailable`. */
+  ask(email: string, lang: Lang, link: string): Promise<RemindResult>;
+  /** `POST /v1/buyer/confirm?t=`: `done` on its 200 answer, `dead` on 404, `limited` on 429, else `unavailable`. */
+  confirm(token: string): Promise<PressResult>;
+}
+
+export function createRemindApi(fetcher: Fetcher = (path, init) => fetch(path, init)): RemindApi {
+  return {
+    ask: async (email, lang, link) => {
+      // Only a link of the right shape is posted.
+      if (!mailLinkFits(link)) throw new RangeError('not a mail link');
+      const response = await postPrivately(fetcher, '/v1/buyer/remind', { email, lang, t: link });
+      return response?.status === 404 ? 'dead' : blindResult(response);
+    },
+    confirm: async (token) => {
+      // Only a token of the right shape reaches a URL.
+      if (!tokenFits('confirm', token)) throw new RangeError('not a confirm token');
+      return press(fetcher, `/v1/buyer/confirm?t=${encodeURIComponent(token)}`, 'confirmed');
     },
   };
 }

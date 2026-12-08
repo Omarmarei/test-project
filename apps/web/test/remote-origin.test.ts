@@ -95,7 +95,7 @@ describe("the remote page's policy", () => {
     for (const page of pageHeaders(true, { LABLO_RELAY_ORIGIN: 'https://relay.example.com' }).filter((h) => h.source !== '/r' && h.source !== '/h')) {
       expect(JSON.stringify(page)).not.toContain('relay.example.com');
     }
-    expect(pageHeaders(true, {}).map((h) => h.source)).toEqual(['/p', '/terms', '/privacy', '/buy', '/r', '/h', '/', '/subscribe/confirm', '/subscribe/stop', '/remind/stop', '/buy/lost', '/buy/lost/new']);
+    expect(pageHeaders(true, {}).map((h) => h.source)).toEqual(['/p', '/terms', '/privacy', '/buy', '/r', '/h', '/', '/subscribe/confirm', '/subscribe/stop', '/remind/stop', '/buy/lost', '/buy/lost/new', '/remind', '/remind/confirm']);
     // `next dev` gets none, and reads nothing.
     expect(pageHeaders(false, { LABLO_RELAY_ORIGIN: 'not an origin', VERCEL: '1' })).toEqual([]);
   });
