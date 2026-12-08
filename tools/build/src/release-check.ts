@@ -126,7 +126,10 @@ export function contentProblems(name: string, text: string): string[] {
   return problems;
 }
 
-/** Version of a built package's file name: `<id>_<version>_all.ipk` (webOS). */
+/** Where build:tv puts the packages (tools/build/build-tv.ts's DIST_PACKAGES), not the staged dist/tv (86c). */
+export const PACKAGES_DIR = 'dist/packages';
+
+/** Version of a built package's file name, in PACKAGES_DIR: `<id>_<version>_all.ipk` (webOS). */
 export function packageNameProblems(files: readonly string[], id: string, version: string): string[] {
-  return files.indexOf(`${id}_${version}_all.ipk`) === -1 ? [`dist/tv has no ${id}_${version}_all.ipk (the webOS package of this version)`] : [];
+  return files.indexOf(`${id}_${version}_all.ipk`) === -1 ? [`${PACKAGES_DIR} has no ${id}_${version}_all.ipk (the webOS package of this version)`] : [];
 }

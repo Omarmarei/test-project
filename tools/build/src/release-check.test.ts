@@ -1,7 +1,10 @@
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import {
   contentProblems,
   FORM_ONLY_PLACEHOLDERS,
+  PACKAGES_DIR,
   packageNameProblems,
   STORE_PLACEHOLDERS,
   storePlaceholderProblems,
@@ -100,11 +103,12 @@ describe('trackedFileProblems', () => {
 });
 
 describe('contentProblems', () => {
+  // Each sample is put together at run time, so this file never trips the check it tests (86c).
   it('finds a private key, a token and a LAN address', () => {
-    expect(contentProblems('k', '-----BEGIN RSA PRIVATE KEY-----')).toHaveLength(1);
+    expect(contentProblems('k', '-----BEGIN RSA ' + 'PRIVATE KEY-----')).toHaveLength(1);
     expect(contentProblems('t', 'ghp_' + 'a'.repeat(36))).toHaveLength(1);
-    expect(contentProblems('l', 'http://10.50.231.153:8001')).toHaveLength(1);
-    expect(contentProblems('s', 'LABLO_RATE_SECRET=abcdefghijklmnop')).toHaveLength(1);
+    expect(contentProblems('l', 'http://' + ['10', '50', '231', '153'].join('.') + ':8001')).toHaveLength(1);
+    expect(contentProblems('s', 'LABLO_RATE_' + 'SECRET=abcdefghijklmnop')).toHaveLength(1);
   });
   it('passes plain text and an empty secret', () => {
     expect(contentProblems('ok', 'LABLO_RATE_SECRET= is set in Vercel; 127.0.0.1')).toEqual([]);
@@ -115,5 +119,10 @@ describe('packageNameProblems', () => {
   it('wants the ipk of this version', () => {
     expect(packageNameProblems(['com.x_1.0.0_all.ipk'], 'com.x', '1.0.0')).toEqual([]);
     expect(packageNameProblems(['com.x_0.9.0_all.ipk'], 'com.x', '1.0.0')).toHaveLength(1);
+  });
+  it('names the folder build:tv packages into, not the staged dist/tv (86c)', () => {
+    const buildScript = readFileSync(path.resolve(import.meta.dirname, '../build-tv.ts'), 'utf8');
+    expect(buildScript).toContain(`const DIST_PACKAGES = path.join(ROOT, '${PACKAGES_DIR}');`);
+    expect(packageNameProblems([], 'com.x', '1.0.0')).toEqual(['dist/packages has no com.x_1.0.0_all.ipk (the webOS package of this version)']);
   });
 });

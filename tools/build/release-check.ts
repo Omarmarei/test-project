@@ -9,8 +9,8 @@
  *      values go in the store's form only; no voucher code in them (step 85b)
  *   4. no keys, packages, env files, big files, secrets or LAN addresses are tracked in git
  *   5. unless --no-build: `build:tv --release` (ES2016/CSS gates, bundle budgets, packages),
- *      then the webOS .ipk of this version exists; the Tizen .wgt is reported (it needs the
- *      Tizen CLI and TIZEN_SIGNING_PROFILE, which are Omar's)
+ *      then the webOS .ipk of this version exists in dist/packages; the Tizen .wgt is reported
+ *      (it needs the Tizen CLI on PATH and TIZEN_SIGNING_PROFILE, Omar's certificate profile)
  *
  * It lists every problem, then exits 1 if any. Nothing is deployed or submitted.
  */
@@ -25,6 +25,7 @@ import { checkAppinfo, fillTemplate } from './src/platform-files';
 import {
   MAX_TRACKED_BYTES,
   contentProblems,
+  PACKAGES_DIR,
   packageNameProblems,
   storePlaceholderProblems,
   trackedFileProblems,
@@ -72,13 +73,17 @@ function main(): void {
 
   if (!values['no-build']) {
     console.log('build:tv --release ...');
+    const started = Date.now();
     const build = spawnSync('pnpm', ['build:tv', '--release'], { cwd: ROOT, stdio: 'inherit', shell: true });
     if (build.status !== 0) problems.push('pnpm build:tv --release failed (see its output above)');
     else {
       const { id } = checkAppinfo(fillTemplate(webos, version), version);
-      const dist = path.join(ROOT, 'dist', 'tv');
+      const dist = path.join(ROOT, PACKAGES_DIR);
       problems.push(...packageNameProblems(existsSync(dist) ? readdirSync(dist) : [], id, version));
-      notes.push(existsSync(path.join(dist, 'Lablo.wgt')) ? 'Tizen Lablo.wgt built' : 'Tizen Lablo.wgt not built here (needs the Tizen CLI and TIZEN_SIGNING_PROFILE: Omar)');
+      // The .wgt's name carries no version: only one this build wrote counts.
+      const wgt = path.join(dist, 'Lablo.wgt');
+      const fresh = existsSync(wgt) && statSync(wgt).mtimeMs >= started;
+      notes.push(fresh ? `Tizen Lablo.wgt built in ${PACKAGES_DIR}` : 'Tizen Lablo.wgt not built by this run (needs the Tizen CLI on PATH and TIZEN_SIGNING_PROFILE)');
     }
   } else notes.push('build skipped (--no-build): budgets and packages not checked');
 
