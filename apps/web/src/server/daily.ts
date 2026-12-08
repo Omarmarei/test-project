@@ -14,7 +14,7 @@
  * 3. **The codes never mailed** within 7 days of the payment are erased (`expireCodeMails`).
  * 4. **The sweeps**, each capped: the buyers' rows no longer needed (`sweepBuyerMails`, and step
  *    87d's `sweepEndedRows` 30 days after a pass's end), the reminders' claims past their end, the
- *    unpaid orders and their rows (`sweepUnpaidOrders`), and the database-only sweeps the routes
+ *    households' addresses never confirmed within 48 hours (step 87f1), the unpaid orders and their rows (`sweepUnpaidOrders`), and the database-only sweeps the routes
  *    run as they go (unconfirmed subscribers, telemetry, diagnostics reports, remote codes), so
  *    that a quiet site keeps no row past its time either.
  *
@@ -28,6 +28,7 @@ import { deliverCodeMail, dueCodeMails, expireCodeMails, sweepBuyerMails } from 
 import { db } from './db';
 import { sweepDiag } from './diag';
 import { errorKind } from './health';
+import { sweepUnconfirmedMails } from './household-mail';
 import { apiError, json } from './http';
 import type { MailSetup } from './mail';
 import { mailOffered, mailSetup } from './mail';
@@ -79,6 +80,8 @@ export interface DailyCounts {
   readonly endedRows: number;
   /** Reminders' claims deleted once their end passed. */
   readonly reminderClaims: number;
+  /** Households' addresses never confirmed, deleted 48 hours after their latest confirmation mail (step 87f1). */
+  readonly unconfirmedRows: number;
   readonly unpaidOrders: number;
   readonly subscribers: number;
   readonly telemetry: number;
@@ -131,12 +134,13 @@ export async function dailyJob(deps: DailyDeps, origin: string, limits: DailyLim
   const buyerRows = await sweepBuyerMails(client, start, limits.sweep);
   const endedRows = await sweepEndedRows(client, rows, ends, start, limits.sweep);
   const reminderClaims = await sweepReminderClaims(client, start, limits.sweep);
+  const unconfirmedRows = await sweepUnconfirmedMails(client, start, limits.sweep);
   const unpaidOrders = await sweepUnpaidOrders(client, start, limits.sweep);
   const subscribers = await sweepSubscribers(deps, start, limits.sweep);
   const telemetry = await sweepTelemetry(deps, start, limits.sweep);
   const diag = await sweepDiag(deps, start, limits.sweep);
   const remoteCodes = await sweepRemoteCodes({ db: client }, start);
-  return { codeMails, reminders, codesExpired, buyerRows, endedRows, reminderClaims, unpaidOrders, subscribers, telemetry, diag, remoteCodes };
+  return { codeMails, reminders, codesExpired, buyerRows, endedRows, reminderClaims, unconfirmedRows, unpaidOrders, subscribers, telemetry, diag, remoteCodes };
 }
 
 type Env = Readonly<Record<string, string | undefined>>;

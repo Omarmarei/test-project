@@ -243,6 +243,27 @@ Relay leg 390, at Omar's word ("Lg tv is on, do pending lg steps"), on the store
 - **Seen, not a fault:** each switch restarts the page, which drops mute.js's hold. Once, channel 1 played for about 4 s before the mute was run again.
 - **Left on the TV:** Lablo on the live list (group "Test News"), muted, English, picture Fit. The source تجربة now points at this PC's current address, port 8080. One viewer. The phone remote's session ended when the relay stopped. The dev config is cached.
 
+## From the LG TV (2026-12-08, leg 411)
+
+Relay leg 411, at Omar's word of 2026-12-08 ("lg tv is on when the relay want to finish its steps"): the LG halves of steps 41 and 42. Store build 1.1.0 of `1c59297` (main's TV code after 87e1), installed in place over leg 395's `e385b69`. Driven from this PC with nobody at the TV (`pnpm tv --webos` through `ares-inspect`; Lablo muted after each launch); the mock at 192.168.1.x:8080 with its log stamped in µs. Scripts in the gitignored `artifacts/411-tools/`.
+
+- **Update in place (42): pass.** Before and after, a fingerprint of the stored data (counts and hashes, no values; `data.js`): the profile's four rows (current and three snapshots) with the same hash, `kv` 13 rows, the source's meta, `localStorage`. Only the catalog (generation 5 → 6) and the guide (45 → 56 buckets) changed, refreshed from the mock.
+- **Cold start to the last channel (41): pass, within S6's 3 s.** Six launches (`ares-launch --close`, then launch; mute at once; marks read 12 s later):
+
+  | Mark | Median | Range |
+  |---|---|---|
+  | `lablo:start-paint` | 906 ms | 843–991 ms |
+  | `lablo:live-ready` | 1,070 ms | 1,012–1,113 ms |
+  | `lablo:resume-frame` | 2.30 s | 2.06–2.46 s |
+
+  The first launch after the update (no code cache yet): start-paint 1,393 ms, resume-frame 2.04 s. All from `navigationStart`; `ares-launch` adds about 1.1 s of its own before the TV acts (leg 171).
+- **The guide two days back (41): pass.** A recorder (`presstime.js`) timed each key to the first frame that showed a change. 58 LEFT presses on channel 1 (`101`, seven days of archive) from now to Sun 6 Dec 12:00: median 13 ms, p90 19 ms, max 53 ms (the limit is 150). The header's details settle about 208 ms after each key. Archive marks drawn on both catch-up channels. Not run: holding LEFT, and a large guide (this source has 4 channels).
+- **Catch-up on webOS (41, from 25d): pass.** The programme from the guide played `/timeshift/…/60/2026-12-06:10-00/101.ts` (the panel's UTC; 12:00 in Cairo) 0.86 s after Watch, "Aired at 12:00" at 0:20. FF eleven times sent one request after the last press (`/5/…:10-55`: "55:03 · Aired at 12:55"); RIGHT four times reached `/1/…:10-59` (59:02). **The end card from a real archive:** at 59:59 the `<video>` paused and "The programme has ended", the title, "Watch live" and "Back to the guide" took the focus; "Watch live" played live `101.ts` 0.84 s after OK.
+- **Network drop (42): pass for the provider side.** The mock killed for 34 s under live `101.ts`: the buffer ran out 6 s later ("Reconnecting…"), the ladder asked `.ts`, `.m3u8`, `.ts` about 10 s apart, and the picture came back 0.2 s after the mock answered again. The TV's own network can't be cut from the PC (Dev Mode can't change settings).
+- **Soak, 60 min (42): pass for the app.** Live `101.ts` from 22:42 to 23:42 (`pnpm tv soak watch --webos --minutes 60`): played throughout, `navigationStart` the same before and after (no page restart), the heap after a forced GC 2.22 MB before and 2.25 MB after (CDP `getHeapUsage`; `performance.memory` sat at 9.54 MB). 13 stalls of 9.2–9.6 s, none over 10 s, each a `waiting` then `playing` with no new request.
+- **The stalls are the mock's.** Its live TS is paced one chunk per 300 ms `setInterval` tick with no clock correction, and on this PC the ticks come late: 120.06 s of wall time brought 122.2 s of video where real time plus the 6 s burst is 126 s (3.2% slow). The TV's 6 s lead drains about 1 s every 31 s; at empty webOS rebuffers about 9 s at a 1x inflow, then the lead drains again (a stall every 4.5–5 min, the first at 100 s). Leg 217's "9 s buffering 100–130 s after open" was this. RELAY step 42 holds the fix (pace from the clock) for before the next soak.
+- **Left on the TV:** Lablo closed (`ares-launch --close`) after the checks, its data as before plus the refreshed catalog and guide; the test source still points at this PC's mock (192.168.1.x:8080), which is stopped.
+
 ## Still to run (step 16, closed in step 60)
 
 Step 16 closed on 2026-11-28 (relay step 60, leg 173). Samsung starts at 2020 since [ADR-015](../adr/ADR-015-samsung-minimum-tizen55.md), so the 2018 set and the Remote Test Lab are no longer needed. Each row below is **run**, **moved** to the step that now owns it, or **not needed**.

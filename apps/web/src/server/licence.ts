@@ -59,7 +59,7 @@
  */
 import { randomBytes, timingSafeEqual } from 'node:crypto';
 import { sha256, signLicenceToken, toBase64Url, tokenHash, utf8 } from '@lablo/crypto';
-import type { Licence, LicencePolicy, LicenceProduct, LicenceTokenDoc, LicenceTokenResponse, RuleInput, Seat, SeatRemoveRefusal } from '@lablo/protocol';
+import type { Licence, LicencePolicy, LicenceProduct, LicenceTokenDoc, LicenceTokenResponse, MailLinkResponse, RuleInput, Seat, SeatRemoveRefusal } from '@lablo/protocol';
 import {
   bytes32,
   householdSeatRequestSchema,
@@ -67,6 +67,8 @@ import {
   licenceCheckRequestSchema,
   licenceRedeemRequestSchema,
   licenceRuleFor,
+  MAIL_LINK_MINUTES,
+  mailLinkRequestSchema,
   purchaseRequestSchema,
   RULE_DAY_MS,
   samsungListRequestSchema,
@@ -86,6 +88,7 @@ import type { LicenceSigner } from './licence-setup';
 import { licenceSetup, LicenceSetupError } from './licence-setup';
 import type { MailSetup } from './mail';
 import { mailSetup } from './mail';
+import { householdLink } from './mail-token';
 import type { RateLimiter, RateRule } from './rate-limit';
 import { rateKey, retryAfterSeconds } from './rate-limit';
 import { services } from './services';
@@ -127,9 +130,10 @@ export const LICENCE_BODY_MAX_BYTES = 2048;
  * share one address. New TVs are counted again, per day: each makes a row that is never deleted.
  * A voucher is 60 bits, so redeems are few; the household's writes (create, join, removal) share
  * one limit, and its seat list has its own. A purchase reads Samsung's list, so it has its own too;
- * so do Samsung's CheckValues (a shelf asks one, a restore one per page of its purchase list).
+ * so do Samsung's CheckValues (a shelf asks one, a restore one per page of its purchase list), and
+ * a household's mail links (step 87f1: the reminders' screen and the buy QR ask one each).
  */
-export const LICENCE_LIMITS: Readonly<Record<'check' | 'register' | 'redeem' | 'household' | 'seats' | 'purchase' | 'store', { readonly scope: string; readonly rule: RateRule }>> = {
+export const LICENCE_LIMITS: Readonly<Record<'check' | 'register' | 'redeem' | 'household' | 'seats' | 'purchase' | 'store' | 'mail', { readonly scope: string; readonly rule: RateRule }>> = {
   check: { scope: 'licence-check', rule: { limit: 120, windowMs: 600_000 } },
   register: { scope: 'licence-register', rule: { limit: 100, windowMs: 86_400_000 } },
   redeem: { scope: 'licence-redeem', rule: { limit: 10, windowMs: 3_600_000 } },
@@ -137,6 +141,7 @@ export const LICENCE_LIMITS: Readonly<Record<'check' | 'register' | 'redeem' | '
   seats: { scope: 'licence-seats', rule: { limit: 60, windowMs: 600_000 } },
   purchase: { scope: 'licence-purchase', rule: { limit: 20, windowMs: 600_000 } },
   store: { scope: 'licence-store', rule: { limit: 60, windowMs: 600_000 } },
+  mail: { scope: 'licence-mail-link', rule: { limit: 30, windowMs: 600_000 } },
 };
 
 export interface LicenceDeps {
@@ -679,6 +684,33 @@ export async function samsungList(deps: LicenceDeps, request: Request): Promise<
   if (home === null) return refusedBy('unknown');
   if (!sameHash(home.authHash, tokenHash(ask.auth)!)) return refusedBy('unauthorized');
   return json(samsung.purchasesKey(ask.householdId, ask.country, ask.page), 200, TV_CORS);
+}
+
+/** How long a household's mail link holds (`MAIL_LINK_MINUTES`). */
+export const MAIL_LINK_MS = MAIL_LINK_MINUTES * 60_000;
+
+/**
+ * `POST /v1/licence/mail-link` (decision 16, step 87f1): a signed link for the household's email
+ * address (`MailLinkResponse`: the link and its end, `MAIL_LINK_MS` from now), to a TV that holds
+ * the Lablo code, as the seat list: 401 for an unknown TV or another auth, 404 for no household.
+ * 503 while the mail setup fails (on Vercel until step 34), before the database. Nothing is
+ * written: the link is the household's id and its end, signed with the mail secret.
+ */
+export async function mailLink(deps: LicenceDeps, request: Request): Promise<Response> {
+  const refused = await limited(deps, request, 'mail');
+  if (refused !== null) return refused;
+  const body = await readBody(request, LICENCE_BODY_MAX_BYTES, mailLinkRequestSchema, TV_CORS);
+  if (!body.ok) return body.response;
+  if (deps.mail === undefined) throw new LicenceSetupError('no mail setup');
+  const { secret } = deps.mail();
+  const tvIdHash = await knownTv(deps, body.value);
+  if (tvIdHash instanceof Response) return tvIdHash;
+  const home = await deps.db().household.findUnique({ where: { id: body.value.householdId }, select: { authHash: true } });
+  if (home === null) return refusedBy('unknown');
+  if (!sameHash(home.authHash, tokenHash(body.value.auth)!)) return refusedBy('unauthorized');
+  const exp = deps.now() + MAIL_LINK_MS;
+  const answer: MailLinkResponse = { token: householdLink(body.value.householdId, exp, secret), exp };
+  return json(answer, 200, TV_CORS);
 }
 
 /** The pingback's answer: `OK`, as plain text. Paymentwall resends anything else every 30 minutes. */

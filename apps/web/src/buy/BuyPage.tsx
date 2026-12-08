@@ -51,6 +51,12 @@ export interface BuyPageProps {
   readonly paid?: boolean;
   /** Whether the server can mail (step 87b2, `mailOffered`): the address box and "Lost your code?" show only then. */
   readonly mail?: boolean;
+  /**
+   * A TV's QR with `&m=` (step 87f1): the household's mail link, already checked by the server for
+   * that household (`householdMailLink`), else null. Step 87f2's address box for the reminders
+   * shows with it.
+   */
+  readonly mailLink?: string | null;
   /** Support's address, for a lost code. */
   readonly contact: string;
   /** The legal pages' titles in `lang`, or in `legalLang` where the text isn't in `lang` (French and Spanish until step 84e3; none since). */

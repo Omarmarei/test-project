@@ -319,7 +319,7 @@ export function codeMailLater(later: (task: () => Promise<void>) => void, deps: 
   });
 }
 
-export const BUYER_MAIL_LIMITS: Readonly<Record<'stop' | 'lost' | 'lostMail' | 'lostPress', { readonly scope: string; readonly rule: RateRule }>> = {
+export const BUYER_MAIL_LIMITS: Readonly<Record<'stop' | 'lost' | 'lostMail' | 'lostPress' | 'remind' | 'remindMail' | 'confirm', { readonly scope: string; readonly rule: RateRule }>> = {
   /** Stop presses per caller address, as the email updates' presses. */
   stop: { scope: 'buyer-stop', rule: { limit: 30, windowMs: 3_600_000 } },
   /** "Lost your code?" asks per caller address (step 87e1), as the email updates' sign-ups. */
@@ -328,6 +328,12 @@ export const BUYER_MAIL_LIMITS: Readonly<Record<'stop' | 'lost' | 'lostMail' | '
   lostMail: { scope: 'buyer-lost-mail', rule: { limit: 3, windowMs: 86_400_000 } },
   /** Presses of a lost-code link's button per caller address. */
   lostPress: { scope: 'buyer-lost-press', rule: { limit: 30, windowMs: 3_600_000 } },
+  /** A household's addresses given per caller address (step 87f1), as the email updates' sign-ups. */
+  remind: { scope: 'buyer-remind', rule: { limit: 10, windowMs: 3_600_000 } },
+  /** A household's confirmation mails per email address. */
+  remindMail: { scope: 'buyer-remind-mail', rule: { limit: 3, windowMs: 86_400_000 } },
+  /** Confirm presses per caller address. */
+  confirm: { scope: 'buyer-confirm', rule: { limit: 30, windowMs: 3_600_000 } },
 };
 
 export interface BuyerMailDeps {

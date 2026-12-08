@@ -208,6 +208,29 @@ export type PaymentStartRequest = z.infer<typeof paymentStartRequestSchema>;
 export const paymentStartResponseSchema = z.object({ url: httpsLink, exp: epochMs });
 export type PaymentStartResponse = z.infer<typeof paymentStartResponseSchema>;
 
+/** How long a household's mail link holds (decision 16, RELAY step 87f1). */
+export const MAIL_LINK_MINUTES = 120;
+
+/**
+ * A household's mail link (step 87f1): `<householdId>.<end>.<HMAC>`, the household's id, the
+ * server's time it ends at (ms since 1970: 13 digits), and the server's HMAC-SHA256 of both under
+ * its mail secret, in base64url. Only the server can make or check one; the TV just carries it.
+ */
+export const MAIL_LINK_TOKEN = /^([A-Za-z0-9_-]{43}\.[0-9]{13})\.([A-Za-z0-9_-]{43})$/;
+
+/**
+ * `POST /v1/licence/mail-link` (decision 16, step 87f1): a TV that holds the Lablo code asks for a
+ * link that lets a phone give the household an email address for the reminders. The TV shows it as
+ * a QR to `/remind?t=`, and adds it to its buy QR as `&m=`. The household id alone is half public
+ * (the buy QR shows it), so the link proves the household's `auth` without carrying it.
+ */
+export const mailLinkRequestSchema = z.object({ ...tvFields, ...householdFields });
+export type MailLinkRequest = z.infer<typeof mailLinkRequestSchema>;
+
+/** The link, and when it ends (the server's time). */
+export const mailLinkResponseSchema = z.object({ token: z.string().check(z.regex(MAIL_LINK_TOKEN)), exp: epochMs });
+export type MailLinkResponse = z.infer<typeof mailLinkResponseSchema>;
+
 /** The token: the doc's exact text and its signature (check, redeem, household, seat and purchase answer it). */
 export const licenceTokenResponseSchema = z.object({
   doc: z.string().check(z.minLength(2), z.maxLength(LICENCE_TOKEN_MAX_CHARS)),
