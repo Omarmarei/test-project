@@ -32,7 +32,7 @@ export function formatMarks(value: unknown): string {
 }
 
 /**
- * The start's User Timing marks (`lablo:resume`, `lablo:live-ready`, `lablo:resume-frame`) in ms
+ * The start's User Timing marks (`lablo:start-paint` since step 86b, `lablo:resume`, `lablo:live-ready`, `lablo:resume-frame`) in ms
  * from the page's navigation start, and `DOMContentLoaded` on the same clock (RELAY step 39s4).
  */
 export const MARKS_EXPRESSION = `(function () {

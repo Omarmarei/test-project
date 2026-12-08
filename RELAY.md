@@ -475,6 +475,7 @@ Omar has **one LG TV and no Samsung TV** (2026-11-01). Testing relies on several
 - [ ] 41. **[needs TV] Performance.** **Rewritten 2026-11-28 (phase 2, Samsung 2020 and up, ADR-015):** a performance and memory pass against the S6 thresholds on the oldest supported sets. That is Omar's 2020 Samsung (UA32T5300AUXEG, Tizen 5.5, Chromium 69) and the LG, with the phase 2 build (all features in).
   - Since ADR-015 no `low` tier by year remains. **Decided in step 60 (ADR-015): no memory signal.** The 32" Samsung reports `deviceMemory` 1 and passed every tier-gated S6 check in `full`, and an unknown year and engine now give `full`. A lighter tier comes back only if this step measures a TV failing a tier-gated check (the guide's window, the duty cycle, posters, motion).
   - Measure cold start to the last channel with the phase 2 main.js, the licence check off the start path, and the alert host and extras worker idle.
+    - **From step 86b (leg 401):** `pnpm tv marks` now lists `lablo:start-paint` (the start's first frame) too. On the desktop the resumed stream's request waits for the live screen's catalog reads (about 45 ms after `lablo:live-ready`), and the extras worker (with "Remind me of all"'s scan), the helpers' listener and the licence worker start in that wait. Time the first frame on the Samsung with a followed text on "Remind me of all" and without one. If the first frame comes later with it, make those three wait for the resumed channel's first frame, with a cap.
   - From step 25c (architecture.md §4, "Built in step 25c"): the guide's two days back with archive marks, each press within 150 ms over channels with catch-up; the marks drawn; holding LEFT across a day; two past days of a large guide with catch-up channels within the tier's memory.
   - From step 25d (architecture.md §1.2, "Built in step 25d"), on each TV: a catch-up's position (an HLS archive's and a TS timeshift's media time must start at 0 at the URL's start, or "Aired at" is off); RIGHT inside an HLS archive (AVPlay `seekTo`, webOS's `<video>`); a seek by URL's reconnect time; the remote's PLAY and PAUSE keys (webOS maps both to one toggle); a programme's end card from a real archive.
 - [ ] 42. **[needs TV] Resilience.** 8 h soaks, network-drop tests, update-in-place data survival on both platforms.
@@ -4913,6 +4914,36 @@ Omar has **one LG TV and no Samsung TV** (2026-11-01). Testing relies on several
         - So 32 of 32 killable mutants were killed.
   - [ ] 86b. **Start-up with everything in.** Cold start to the last channel on the desktop (throttled), against step 41's numbers. Nothing new runs on the start path before the first frame.
     - **Done when:** standard done.
+    - **Leg 401 (2026-12-08):** `e2e/start-throttled.spec.ts` (project `throttled`) and a new User Timing mark, `lablo:start-paint`.
+      - **What already measured start-up:** the start's marks (`lablo:resume`, `lablo:resume-frame`, `lablo:live-ready`, step 20c1), whose order resume.spec.ts checks on the dev server, and the lab's S6 cold start (`pnpm lab:scale`). Neither ran the store build with phase 2's settings, so the spec is new.
+      - **"The first frame" here is the start's first frame:** the frame `afterPaint` waits for, which config (30b2), extras (62b), the licence (72a) and the helpers (79b3b) already start after. The last channel's first frame is the TVs' (the placeholder streams never play on the desktop): step 41.
+      - **The mark:** `lablo:start-paint`, the first `afterPaint` in `startWith`, so it runs before every task that waits for that frame. `pnpm tv marks` lists it on a TV too.
+      - **The run:** the store webOS build from file://, onboarded by keys with the mock's M3U, a channel played. Then 5 cold starts per profile, in turn, each a new page throttled 4x before it navigates:
+        - "bare": the source and the last channel;
+        - "everything": phase 2's settings on top: prayer times (Makkah, every alert), the Hijri date, 5 reminders, two followed texts (one with "Remind me of all"), a favourites list, the contrast theme.
+        - Each start logs every worker the page makes (with its first RPC calls) and every request, on the page's clock.
+      - **The numbers** (this PC; 4x asked, 6.2-6.8x measured; medians of 5 starts; ms from navigation start; 3 clean runs):
+
+        | Profile | DOMContentLoaded | Start's first frame | Last channel's stream opened | Live screen's categories |
+        |---|---|---|---|---|
+        | bare | 260-289 | 462-477 | 452-475 | 611-657 |
+        | everything | 246-287 | 428-459 | 402-456 | 588-684 |
+
+        - Everything in costs the start nothing measurable.
+        - Step 41's thresholds are the TVs': cached cold start to usable ≤ 3 s (S6), and launch to the last channel's first frame ≤ 4 s (step 21: the LG passed at 1.9-2.3 s from navigation start; the Samsung's was 6.7 s after 39s4).
+      - **Before the start's first frame only the query worker starts** (the profile, then the last channel's check). The resume itself (`lablo:resume`) comes 0-3 ms before the mark. After it, in order:
+        1. the config worker;
+        2. the extras worker (with "Remind me of all"'s guide scan when a followed text has it);
+        3. the helpers' listener (a relay worker: `listen`, then `stopListening` with no trusted phone);
+        4. the licence worker.
+
+        No request to the API (127.0.0.1:3100) or the relay (8790) comes before the mark.
+      - **The spec's checks:**
+        - only the query worker before `lablo:start-paint`, and no API or relay request;
+        - the theme, so the profile's settings reached the start;
+        - everything in at most 1.25x + 50 ms of bare, on the paint's and the resume's medians (this PC's medians differed by up to 50 ms).
+        - Mutants: the extras worker started before the paint fails the worker check. 300 ms of work on the start path with prayer times set fails the budget (773 against 627.5).
+      - **Found for step 41 (not a failure here):** the resumed stream's request comes about 45 ms after `lablo:live-ready`, in both profiles: the query worker answers the live screen's reads before the stream's checks. The extras worker's scan, the helpers' listener and the licence worker start during that wait. On the desktop they cost nothing; step 41 checks on the Samsung whether they delay the first frame.
   - [ ] 86c. **The release build.**
     - Version 1.1.0 (Omar's decision 9: v1 is the tag; this build is Lablo 1.1) and both packages.
     - `release:check` fails only on counsel's text, the domain and the test server.

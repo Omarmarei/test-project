@@ -34,6 +34,7 @@ import { createLazyFile } from './lazy/lazy-file';
 import type { LoadedSettings } from './settings/settings';
 import type { SettingsOptions } from './settings/settings-state';
 import { afterPaint } from './data/after-paint';
+import { mark } from './marks';
 import { createAppDataEngine } from './data/workers';
 import type { Languages } from './i18n';
 import { appI18n, hasLanguage, loadLanguage } from './i18n';
@@ -1472,6 +1473,10 @@ function showOnboarding(into: Element, language: Language | null, noted: boolean
  * The worker's view says when that viewer is a kids viewer (step 81e2, `kids`).
  */
 function startWith(into: Element, profile: LoadedProfile | null, restored: boolean, toSources = false, toGuides = false, asked = false): void {
+  // The start's first frame (step 86b), asked for before anything else waits for it, so the mark
+  // comes first in that frame's tasks: start-throttled.spec.ts checks that nothing new started before it.
+  // (After "Who's watching?", `asked`, the start's first frame was the picker's.)
+  if (!asked) afterPaint(() => mark('lablo:start-paint'));
   memory.load(profile);
   appearance.setCaptionBackground(memory.captionBackground());
   appearance.setCaptionColor(memory.captionColor());
