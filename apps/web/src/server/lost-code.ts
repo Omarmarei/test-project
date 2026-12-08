@@ -1,6 +1,7 @@
 /**
  * "Lost your code?" (decision 16, RELAY step 87e1): a website buyer who gave an address gets a
- * new code without writing to support. The pages are step 87e2's (`/buy/lost`, `/buy/lost/new`).
+ * new code without writing to support. The pages are step 87e2's (`/buy/lost`, `/buy/lost/new`,
+ * in `src/lost/`).
  *
  * - `POST /v1/licence/lost` `{ email, lang }` answers 202 with an empty body before it looks
  *   anything up: the work runs after the answer (`deps.later`, `after()` in the route), so
@@ -29,6 +30,7 @@
 import { createHash, randomBytes } from 'node:crypto';
 import type { LicenceProduct } from '@lablo/protocol';
 import type { PrismaClient } from '../generated/prisma/client';
+import { LOST_LINK_MINUTES, LOST_TOKEN } from '../lost/flow';
 import { t } from '../phone/catalog';
 import type { Lang } from '../phone/lang';
 import type { BuyerLinks, BuyerMailDeps } from './buyer-mail';
@@ -44,13 +46,11 @@ import { endDate } from './reminders';
 import type { SubscribeRequest } from './subscribe';
 import { SUBSCRIBE_BODY_MAX_BYTES, subscribeRequestSchema } from './subscribe';
 
-/** How long a lost-code link is good after its mail. */
-export const LOST_LINK_MINUTES = 60;
+// The link's token shape and how long it works: the pages' module holds them (step 87e2), so the browser checks a link as this does.
+export { LOST_LINK_MINUTES, LOST_TOKEN };
 export const LOST_LINK_MS = LOST_LINK_MINUTES * 60_000;
 /** The most orders one mail tells about: the newest paid. */
 export const LOST_ORDERS_MAX = 5;
-/** A lost-code link's token: 32 random bytes in base64url. */
-export const LOST_TOKEN = /^[A-Za-z0-9_-]{43}$/;
 
 /** b64url(SHA-256) of a lost-code token: what the row keeps. */
 export function lostTokenHash(token: string): string {
