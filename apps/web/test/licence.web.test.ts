@@ -9,7 +9,20 @@ import { leaks } from '../../../e2e/no-plaintext';
 import * as checkRouteModule from '../src/app/v1/licence/check/route';
 import type { PrismaClient } from '../src/generated/prisma/client';
 import type { LicenceDeps } from '../src/server/licence';
-import { checkLicence, countingLicence, LICENCE_BODY_MAX_BYTES, LICENCE_LIMITS, LICENCE_TOKEN_LIFE_MS, licenceRoute, LOCK_VOUCHER_BACK_MS, redeemLicence, voucherHash } from '../src/server/licence';
+import {
+  checkLicence,
+  countingLicence,
+  LICENCE_BODY_MAX_BYTES,
+  LICENCE_LIMITS,
+  LICENCE_TOKEN_LIFE_MS,
+  licenceAt,
+  licenceRoute,
+  LOCK_VOUCHER_BACK_MS,
+  ownerLicence,
+  redeemLicence,
+  stackedLicence,
+  voucherHash,
+} from '../src/server/licence';
 import { LicenceSetupError, resetLicenceSetup } from '../src/server/licence-setup';
 import { createDb } from '../src/server/db';
 import { MemoryRateLimiter, rateKey } from '../src/server/rate-limit';
@@ -686,6 +699,49 @@ describe('a licence', () => {
     // One that wasn't refunded, beside them.
     await licence({ tv }, 'pass', T0 + 60 * DAY);
     expect(await state(tv, {}, d)).toMatchObject({ state: 'licensed', licence: { kind: 'pass', until: T0 + 60 * DAY } });
+  });
+
+  it('of an owner adds up whatever the date, so a reminder sees a stack past its end, while the token counts it as none (step 87a1)', async () => {
+    const pass = (from: number, until: number) => ({ kind: 'pass', createdAt: new Date(from), until: new Date(until) });
+    expect(stackedLicence([])).toBeNull();
+    expect(stackedLicence([pass(T0 - 3 * YEAR, T0 - 2 * YEAR)])).toStrictEqual({ kind: 'pass', until: T0 - 2 * YEAR });
+    expect(stackedLicence([{ kind: 'reviewer', createdAt: new Date(T0), until: null }])).toBeNull();
+    expect(licenceAt({ kind: 'pass', until: T0 }, T0)).toBeNull();
+    expect(licenceAt({ kind: 'pass', until: T0 + 1 }, T0)).toStrictEqual({ kind: 'pass', until: T0 + 1 });
+    expect(licenceAt({ kind: 'lifetime' }, T0 + 100 * YEAR)).toStrictEqual({ kind: 'lifetime' });
+    expect(licenceAt(null, T0)).toBeNull();
+
+    const tv = newTv();
+    const d = locked();
+    await check(tv, {}, d);
+    const home = await household();
+    await seat(tv, home);
+    // Two passes a day apart, and a third refunded: two years from the first.
+    await licence({ householdId: home }, 'pass', T0 + YEAR);
+    clock = T0 + DAY;
+    await licence({ householdId: home }, 'pass', T0 + DAY + YEAR);
+    await licence({ householdId: home }, 'pass', T0 + DAY + YEAR, T0 + 2 * DAY);
+    const end = T0 + 2 * YEAR;
+    expect(await ownerLicence(client, [{ householdId: home }])).toStrictEqual({ kind: 'pass', until: end });
+    expect(await state(tv, {}, d)).toMatchObject({ state: 'licensed', licence: { kind: 'pass', until: end } });
+    // Past the end: the owner's stack still says when it ended; the TV's token says none.
+    clock = end + 40 * DAY;
+    expect(await ownerLicence(client, [{ householdId: home }])).toStrictEqual({ kind: 'pass', until: end });
+    expect(await state(tv, {}, d)).toMatchObject({ state: 'locked' });
+    // The TV's own rows are another owner's: it has none. Nor has an owner whose only pass was refunded.
+    expect(await ownerLicence(client, [{ tvIdHash: tv.tvIdHash }])).toBeNull();
+    const refunded = await household();
+    await licence({ householdId: refunded }, 'pass', clock + YEAR, clock);
+    expect(await ownerLicence(client, [{ householdId: refunded }])).toBeNull();
+    // A stack that ended before today's real date too: still its end.
+    const lapsed = await household();
+    clock = T0 - 2 * YEAR;
+    await licence({ householdId: lapsed }, 'pass', T0 - YEAR);
+    expect(await ownerLicence(client, [{ householdId: lapsed }])).toStrictEqual({ kind: 'pass', until: T0 - YEAR });
+    // Lifetime is lifetime at any date.
+    await licence({ tv }, 'lifetime');
+    expect(await ownerLicence(client, [{ tvIdHash: tv.tvIdHash }])).toStrictEqual({ kind: 'lifetime' });
+    expect(await ownerLicence(client, [{ tvIdHash: tv.tvIdHash }, { householdId: home }])).toStrictEqual({ kind: 'lifetime' });
   });
 
   it('of another TV, or of a household the TV has no seat in, changes nothing', async () => {

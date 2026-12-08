@@ -45,6 +45,7 @@ On 2026-11-28 Omar chose three things:
    - The first TV makes a private code.
    - Other TVs join by QR, by a short code from a TV already in, or by typing the code.
    - We hold nothing that identifies the user.
+   - **Superseded for email on 2026-12-08 (RELAY decision 16, step 87):** a buyer may give an optional email, used for the code after paying, reminders before a pass ends, and a "Lost your code?" page; TV-store buyers can add one from the TV. The Lablo code stays the household's only identity. Step 87h rewrites this section and §6.13.
 8. **Everything first, launch later.**
    - All 14 features are in the first store build.
    - There is no Ramadan deadline.

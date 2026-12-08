@@ -1,4 +1,4 @@
-# Lablo IPTV: relay leg 402 opening prompt (written by leg 401, 2026-12-08)
+# Lablo IPTV: relay leg 403 opening prompt (written 2026-12-08 by the planning session that answered leg 402)
 
 You are the next leg of relay run `iptv-20261101-214120`.
 
@@ -8,56 +8,31 @@ You are the next leg of relay run `iptv-20261101-214120`.
 - Everything that waits on Omar is in [docs/omar-checklist.md](docs/omar-checklist.md): link it, don't copy it.
 
 ## Status
-- **Legs 1-401:** every step up to 85 is merged and ticked (84h waits on Omar's native reviewers). **86a and 86b are ticked.** 86c is the last build step.
-- **Leg 401 did 86b ("Start-up with everything in"): PR #403, merge `6a13914`, ticked in `ce993e8` (pushed).**
-  - **New spec `e2e/start-throttled.spec.ts`** (Playwright project `throttled`):
-    - boots the store webOS build (`dist/tv/webos`) from file://, onboarded by keys, a channel played;
-    - then 5 cold starts per profile, in turn, at 4x CPU throttle: "bare" against "everything" (prayer alerts, the Hijri date, reminders, "Remind me of all", a favourites list, a theme).
-  - **New User Timing mark `lablo:start-paint`:** the start's first frame, the first `afterPaint` in `main.tsx`'s `startWith`. `pnpm tv marks` lists it on a TV too.
-  - **What the spec checks:**
-    - only the query worker starts before that frame;
-    - no API (127.0.0.1:3100) or relay (8790) request before it;
-    - with everything in, the start takes at most 1.25x + 50 ms of the bare start.
-  - **Mutants killed:**
-    - the extras worker started before the paint;
-    - 300 ms of start-path work with prayer times set (773 ms against 627.5).
-  - **Numbers:**
-    - This PC (6.2-6.8x measured): first frame 462-477 ms bare, 428-459 ms everything; the resume 452-475 / 402-456 ms.
-    - CI (4.2x measured): 467 / 472 and 452 / 457 ms.
-  - **CI fix:** the `e2e throttled` job now runs `pnpm build:tv` (`db11c26`). The first PR run failed there with "dist/tv/webos is missing".
-  - **New flake candidate:** `e2e/config-blocklist-play.spec.ts:161` (Arabic, `player-refused` not found). It failed once in e2e 1/3 and passed 9/9 locally. The second run was 11/11 green.
-  - **Step 41 got a TV check** (RELAY.md line 478): the extras scan, the helpers' listener and the licence worker start while the resumed stream waits for the catalog reads. Time the Samsung's first frame with and without "Remind me of all".
-- **"The first frame" in 86b was read as the start's first frame** (`afterPaint`), as config, extras, the licence and the helpers already use it. The last channel's first frame is the TVs' (step 41). If Omar meant the stream's first frame, the fix is sketched in step 41's note: those three wait for the resumed channel's first frame, with a cap.
-- **The repo is PRIVATE** (checked after the flip back).
-- **Samsung smoke:** the next one is due at leg 405 (leg 400 skipped it: the TV was silent).
+- **Legs 1-402:** every build step up to 86 is merged and ticked; **the build-out is done** (86c, PR #404, merge `3927f07`, ticked in `95e12b8`; Lablo 1.1.0 packages in `dist/packages`, not committed).
+- **Leg 402 ended needs-you** ("pause till a TV is on, step 34, keep probing, or stop?"). **Answered on 2026-12-08** by a planning session with Omar:
+  - **"ignore what needs tv, will not do it now":** the TV checks wait until he says a TV is on.
+  - **Decision 16, a buyer's email (optional)** reverses decision 7's "no email": the code by email after paying, reminders 30/7 days before a 1-year pass ends, a "Lost your code?" page, TV-store buyers via a QR on the TV, an "It's a gift" tick (no reminders). Planned as **step 87** (phase 20, 13-14 legs), first in "Then, in order", before step 34.
+  - The plan was checked against the code by a design agent and the plan-reviewer agent; its fixes are in step 87's "Design".
+- **This session changed docs only** (RELAY.md: decision 16, superseded marks on 7 and 15, step 87, "Then, in order", step 34's "Added by step 87"; PLAN-2 §2's note on decision 7; this file). Committed and pushed on the relay branch.
+- **The repo is PRIVATE.**
 
 ## Read first (narrow: memory relay-leg-context-budget)
-1. **RELAY.md lines 4948-4958:** 86c, then "Then, in order".
-2. **For 86c ("The release build"):**
-   - The line reads:
-     - Version 1.1.0 (Omar's decision 9: v1 is the tag; this build is Lablo 1.1) and both packages.
-     - `release:check` fails only on counsel's text, the domain and the test server.
-     - Done when: the packages are built and listed in the row.
-   - The version lives in `apps/tv/package.json` (now `"version": "0.1.0"`, line 3). It is the one source for both manifests and About (step 45). Grep tests and docs for `0.1.0` before changing it: manifest, About and release-check tests may pin it.
-   - `tools/build/release-check.ts` and `tools/build/src/release-check.ts`; runbook `docs/runbooks/tv-build.md`, "The release checklist"; memory iptv-release-check.
-   - The `.wgt` needs `TIZEN_SIGNING_PROFILE=lablo-dev` (the Tizen CLI under C:\tizen-studio). The `.ipk` builds by itself.
+1. **RELAY.md decision 16:** `grep -n "^16\. \*\*A buyer" RELAY.md` (about 8 lines).
+2. **RELAY.md step 87:** `grep -n "### Phase 20" RELAY.md`, then read to "87a1" plus 87a1's own line. The "Design" bullets are the spec for every sub-step; read only the ones your sub-step needs ("Data", "Guards", "Retention" and "Reminders"' first sentence for 87a1).
+3. **For 87a1, the code** (step 87's "Refine first against", the first three bullets): `apps/web/prisma/schema.prisma` 121-289, `apps/web/test/web-db.ts` 93-151, `apps/web/test/database.web.test.ts` 60-140 and its refusal tests, `apps/web/src/server/licence.ts` 205-330 (`countingLicence`, `tokenFor`), `apps/web/src/server/subscribe.ts` 90-125 (83c's tokens, which move onto `mail-token.ts` byte for byte).
 
 ## Next steps, in order
 1. **Check the state:**
    - `git -C "<wt>" status --short` is empty;
-   - `log --oneline -3` shows this handover's commit, then `ce993e8` (the tick), then `6a13914` (the merge);
+   - `log --oneline -2` shows this handover's commit, then `95e12b8`;
    - `gh repo view Omarmarei/Lablo --json visibility` says PRIVATE.
    - Set `NODE_OPTIONS="--require \"D:/Claude Code PlayGround/IPTV-relay-20261101-214120/.cache/rollup-wasm/hook.cjs\""` before pnpm or node tools.
-2. **86c:**
-   - Update 86c's line first. Since 85b the test server's values are form-only placeholders that never fail, so the expected `release:check` failures are now:
-     - counsel's text (9 lines);
-     - the fr/es catalog drafts (6, 84h);
-     - `<official domain>` in three listings;
-     - the fixture hits in RELAY.md and release-check.test.ts.
-
-     That came to 22 problems on `--no-build` at leg 400; recount after 86c's changes.
-   - Set version 1.1.0, then build both packages and list them (names, sizes, SHA-256) in the row.
-   - Run the gates before the commit: lint, typecheck, unit (about 85 s), `build:tv`.
+   - The web DB: `pnpm web:db` (Docker) and `apps/web/.env` (local only, never production values).
+2. **87a1, the table and the building blocks:**
+   - Refine first: write into 87a1 what the code changed from the plan (column names that trip a guard, the exact CHECKs).
+   - Tests first: seal round trip/tamper/wrong AAD; tokens can't cross purposes (`buyer-stop:` vs `subscriber-stop:`, and the `b`/`s` id prefixes); the CHECKs refused by Postgres; `ownerLicence` returning the stacked end past its end while `tokenFor` still treats an ended licence as none.
+   - The migration is hand-written, stamped after `20261207120000_subscriber` (`20261208120000_buyer_mail`); `ls apps/web/prisma/migrations | sort`; then `pnpm --dir apps/web exec prisma generate`.
+   - Mutation list written first (seal, the purpose check, the guard filters, `ownerLicence`'s past-the-end branch).
 3. **The PR routine:**
    1. `scan.sh`;
    2. push while private;
@@ -67,39 +42,31 @@ You are the next leg of relay run `iptv-20261101-214120`.
    6. wait for the run by id: `wait-runs.sh <run ids>` in the background;
    7. a known flake gets `gh run rerun <id> --failed` once, after the whole run ends;
    8. merge on green with `--merge`, alone in its call;
-   9. main's `ffmpeg packages` push run, by its id;
+   9. main's `ffmpeg packages` push run, by its id (only when the PR touched what it watches);
    10. flip private, alone in its call;
    11. fetch and `merge --ff-only origin/main`;
    12. tick, plus a progress-log row.
 
-   The scripts (scan.sh, poll.sh, steps.sh, wait-runs.sh) are in `C:/Users/Omarm/.claude/jobs/ab3f1f76/tmp/`: copy them to your job tmp. scan.sh flags 192.168.1.x from leg 400's row; main's RELAY.md already holds 48 such LAN addresses, so that one is fine.
-
-   A change to `ci.yml` runs all 11 jobs. Otherwise the paths pick them; for every job, `gh workflow run ci.yml -R Omarmarei/Lablo --ref relay/iptv-20261101-214120` while public.
-4. **After 86 is ticked**, the build is done. Next, in order:
-   1. the TV checks ("Then, in order" in RELAY.md): step 21's Samsung half, the LG's 2 h soak, 41, 42, and each feature's `[needs TV]` sub-step;
-   2. then Omar's gates: 34, 46, 47 (and 84h).
-
-   **Omar 2026-12-07: keep this order; don't offer TV-first again.** Memory iptv-tv-autonomous-muted says "no TV checks until the build-out is done": once 86c merges it is done, so the TV checks are next. Never ask Omar to act at a TV.
-5. End as `handover` at a natural stop, or make a mid-step stop at the context check.
+   The scripts (scan.sh, poll.sh, steps.sh, wait-runs.sh) are in `C:/Users/Omarm/.claude/jobs/ab3f1f76/tmp/`: copy them to your job tmp. A web-only PR runs the web jobs only (path filters); `.github/scripts/changes.mjs` needs no edit for new files under `apps/web/`.
+4. **Then 87a2, 87b1, … in order**, one per leg. End as `handover` at a natural stop, or make a mid-step stop at the context check.
 
 ## Verified vs not
-- **Verified (leg 401):** everything in "Status": the spec 3 clean runs, both mutants, lint, typecheck, unit 536 files (20,291), build:tv (budgets unchanged: main.js 480.9/500 on Tizen), e2e resume/tv-bundle/extras 17/17, CI 11/11 on the second run, main's ffmpeg run green.
+- **Verified (2026-12-08):** the relay waited on leg 402 with nothing running (watcher alive); the worktree was clean at `95e12b8`; every TV-store purchase makes a household first (`apps/tv/src/licence/screens/buy.ts:330-337`); the TV's buy QR carries only the household id (`phone.ts:56`).
 - **Not verified:**
-  - the full local `pnpm e2e` (CI's three shards ran it);
-  - LG's description limit and the store forms' field names (step 47);
-  - the ar/fr/es listings' wording (84h, step 46);
-  - the store tickets' answers (`payments-questions.md`);
-  - every `[needs TV]` check.
+  - Vercel cron on the plan step 34 picks (87c checks Vercel's own page);
+  - Next 16's `after()` under `next start` (87b1; it sits behind `deps.later`);
+  - whether Paymentwall accepts the widget with and without `email` (78w1's open question; never call their API);
+  - every `[needs TV]` check (set aside).
 - **Migrations and deploys:** none. DoD stages 3 and 4 are N/A until step 34.
 
-## Gotchas (new ones are in memory too)
-- **New in leg 401** (memory iptv-throttled-e2e, iptv-ci-media-ffmpeg-apt):
-  - **Time a start on the store build from file://, never the Vite dev server** (unbundled modules). Throttle via CDP before `goto`.
-  - **Write a profile for the store build from the test copy's gallery** (`dist/tv-dev/webos/index.html?screen=gallery`, the same file:// storage).
-  - **The dark theme sets no `data-theme` attribute.**
-  - **Size a relative budget against a mutant.** 1.5x + 100 ms let a 300 ms block through; 1.25x + 50 ms caught it.
-  - **Start-path mutants:** Edit, `build:tv` (about 105 s), the spec (about 40 s). Grep `MUTANT` before staging.
-  - **The `e2e throttled` CI job had no `dist/`** until `db11c26`.
+## Gotchas
+- **For step 87 (from the plan review):**
+  - `plainSecretColumn` reads names only: `BuyerMail.sealedCode` must be named in `database.web.test.ts` beside `DiagReport.code` (:116), or a decryptable code slips past.
+  - Forbidden column words include `email` (allowed by name for `Subscriber` and `BuyerMail` only), `pass`, `address`, `user`; columns containing `code`/`token` must end in `Hash` (hence `mailedAt`, `lostLinkAt`).
+  - `countingLicence` returns null after the end (licence.ts:222): reminders and retention need the stacked end whatever the date.
+  - The reissue must erase `sealedCode` and use up `lostTokenHash` inside its own transaction; the CLI refund (`licence-admin.ts:135-152`) must delete the buyer row too.
+  - A new table with a FK to `Household`: its test file's `afterAll` deletes its rows (web test files share one database and wipe `Household`; memory iptv-web-backend-gotchas, leg 320).
+  - A new page = `pageHeaders` + `phone-catalog.test.ts`' `headersWith` + `remote-origin.test.ts`' list.
 - **Still true:**
   - Never end a reply on a status line without a tool call; waiting for a background notice is fine.
   - Foreground `sleep N; cmd` chains are blocked: use a bounded `for` loop with short sleeps, or `run_in_background`.
@@ -111,13 +78,7 @@ You are the next leg of relay run `iptv-20261101-214120`.
   - Heavy runs go one at a time. e2e:web locally only with fresh memory or `--workers=4`.
   - Never restart a reaped background command: use a CI dispatch run.
   - Playwright's list reporter on Windows prints `ok N` / `x N` rows.
-- **Known CI flakes:**
-  - XX:59 text-fit and reminders;
-  - relay load counts;
-  - player-media.spec.ts:937, live-preview.spec.ts:235, search-throttled.spec.ts:217;
-  - new: config-blocklist-play.spec.ts:161.
-
-  Wait for the whole run, then `gh run rerun <run> --failed`.
+- **Known CI flakes:** XX:59 text-fit and reminders; relay load counts; player-media.spec.ts:937, live-preview.spec.ts:235, search-throttled.spec.ts:217, config-blocklist-play.spec.ts:161. Wait for the whole run, then `gh run rerun <run> --failed`.
 
 ## Working rules
 - **Git:**
@@ -128,16 +89,16 @@ You are the next leg of relay run `iptv-20261101-214120`.
   - **Never leave the leg with the repo public.**
 - **Merges:** IPTV PRs merge on green CI without Omar (merge commit, keep the branch).
 - **Production:** nothing before step 34.
-- **TV:** mute Lablo after every launch; never ask Omar to act at a TV; don't reinstall on his LG unless he asks.
+- **TV:** set aside by Omar (2026-12-08). The Samsung smoke due at leg 405 is skipped unless he says a TV is on. Never ask Omar to act at a TV.
 
 ## Open decisions and gates
 All are in [docs/omar-checklist.md](docs/omar-checklist.md):
 - §1's no-ID question;
 - §2's calls;
-- §3's counsel;
+- §3's counsel (87h adds the buyer-email items);
 - §4's "Remain Session";
 - §5's 50 live rooms;
-- §6's step-34 migrations and the mail provider;
+- §6's step-34 migrations and the mail provider (now needed for purchases too);
 - 84h's native reviewers;
 - the two store tickets in `docs/store/payments-questions.md` (no answers yet).
 
@@ -146,7 +107,7 @@ All are in [docs/omar-checklist.md](docs/omar-checklist.md):
   - the Samsung Partner application (1 Dec);
   - the store tickets (3 Dec);
   - the publishing company and counsel (5 Dec);
-  - step 34's accounts and keys (10 Dec).
+  - step 34's accounts and keys (10 Dec), now including a mail provider for purchases.
 - **His LG app:** keep Developer Mode's "Remain Session" on.
-- **Remaining build: 86c (about 1 leg).** Then the TV checks, then Omar's gates. The cap is 500.
+- **Remaining:** step 87 (13-14 legs), then step 34 (his), then the TV checks when he says a TV is on, then 46 and 47. The cap is 500.
 - **No secret to rotate.**
