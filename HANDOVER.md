@@ -37,7 +37,7 @@ You are the next leg of relay run `iptv-20261101-214120`.
 ## Next steps, in order
 1. **Check the state:**
    - `git -C "<wt>" status --short` is empty;
-   - `log --oneline -3` shows `7ee0aac` (the tick), `89eba00` (the merge), `46fec37`;
+   - `log --oneline -4` shows this handover's commit (`docs: leg 404 handover…`, or a fixup of it), then `7ee0aac` (the tick), then `89eba00` (the merge);
    - `gh repo view Omarmarei/Lablo --json visibility` says PRIVATE.
    - Set `NODE_OPTIONS="--require \"D:/Claude Code PlayGround/IPTV-relay-20261101-214120/.cache/rollup-wasm/hook.cjs\""` before pnpm or node tools.
    - The web DB containers (`lablo-web-postgres-1` and the rest) were up; `pnpm web:db` if not.
