@@ -481,6 +481,11 @@ describe('the reminders (step 87d): 30 and 7 days before a pass bought for onese
   it('follows the licence to the household its TV joined: the household’s own row with the same address sends no second mail, its other address gets its own', async () => {
     const tv = newTv();
     await ownPass(tv);
+    // Another household, whose pass ends 10 days later: each owner's end is its own.
+    clock += 10 * DAY;
+    const neighbour = newTv();
+    await ownPass(neighbour, { email: 'third@example.com' });
+    const next = await joinHousehold(neighbour);
     clock = END - 29 * DAY;
     expect(await run()).toStrictEqual(counts({ reminders: mails({ sent: 1 }) }));
     const home = await joinHousehold(tv);
@@ -491,7 +496,8 @@ describe('the reminders (step 87d): 30 and 7 days before a pass bought for onese
     expect(await run()).toStrictEqual(counts({ reminders: mails({ sent: 1 }) }));
     expect([reminders(), reminders(OTHER)]).toStrictEqual([[said('en', 30, END)], [said('ar', 30, END)]]);
     clock = END - 6 * DAY;
-    expect(await run()).toStrictEqual(counts({ reminders: mails({ sent: 2 }) }));
+    expect(await run()).toStrictEqual(counts({ reminders: mails({ sent: 3 }) }));
+    expect(reminders('third@example.com')).toStrictEqual([said('en', 30, END + 10 * DAY)]);
     // The household's row is the newer: its language, and its stop link.
     expect(reminders()).toStrictEqual([said('en', 30, END), said('es', 7, END)]);
     expect(sender.sentTo(BUYER)[0]!.text.split('\n')).toContain(buyerLinks(ORIGIN, 'es', buyerStopToken(own, MAIL_SECRET)).stop);
@@ -500,10 +506,21 @@ describe('the reminders (step 87d): 30 and 7 days before a pass bought for onese
     const claims = await client.buyerReminder.findMany({ select: { owner: true, recipientHash: true, stage: true } });
     const tvIdHash = tokenHash(tv.tvId)!;
     const hash = (email: string): string => recipientHash(email, MAIL_SECRET);
-    expect(claims.map((claim) => `${claim.owner === tvIdHash ? 'tv' : claim.owner === home ? 'home' : '?'} ${claim.recipientHash === hash(BUYER) ? 'buyer' : claim.recipientHash === hash(OTHER) ? 'other' : '?'} ${claim.stage}`).sort()).toStrictEqual(['home buyer 7', 'home other 30', 'home other 7', 'tv buyer 30']);
+    const owners: Record<string, string> = { [tvIdHash]: 'tv', [home]: 'home', [next]: 'next' };
+    const names: Record<string, string> = { [hash(BUYER)]: 'buyer', [hash(OTHER)]: 'other', [hash('third@example.com')]: 'third' };
+    expect(claims.map((claim) => `${owners[claim.owner] ?? '?'} ${names[claim.recipientHash] ?? '?'} ${claim.stage}`).sort()).toStrictEqual(['home buyer 7', 'home other 30', 'home other 7', 'next third 30', 'tv buyer 30']);
   });
 
-  it('sends nothing about a gift, a lifetime code, a refunded order, a code no TV used, or a pass on a TV with a lifetime licence; the sweeps take what is no longer needed', async () => {
+  it('sends nothing about a pass on a TV with a lifetime licence, a gift, a lifetime code, a refunded order or a code no TV used; the sweeps take what is no longer needed', async () => {
+    const both = newTv();
+    const pass = await ownPass(both, { email: 'both@example.com' });
+    const life = await made({ product: 'lifetime', lang: 'en', email: 'both@example.com' });
+    await pay(life.order, 'lifetime');
+    await redeem(life.code, both);
+    clock += DAY;
+    // The pass on the TV with a lifetime licence, and the lifetime code's row (used and mailed).
+    expect(await run()).toStrictEqual(counts({ buyerRows: 1, endedRows: 1 }));
+    expect(await rowOf(pass.order)).toBeNull();
     await ownPass(newTv(), { email: 'gift@example.com', gift: true });
     const lifetime = await made({ product: 'lifetime', lang: 'en', email: 'lifetime@example.com' });
     await pay(lifetime.order, 'lifetime');
@@ -512,23 +529,34 @@ describe('the reminders (step 87d): 30 and 7 days before a pass bought for onese
     await pay(refunded.order, 'pass', '2');
     const unused = await made({ product: 'pass', lang: 'en', email: 'unused@example.com' });
     await pay(unused.order);
-    const both = newTv();
-    const pass = await ownPass(both, { email: 'both@example.com' });
-    const life = await made({ product: 'lifetime', lang: 'en', email: 'both@example.com' });
-    await pay(life.order, 'lifetime');
-    await redeem(life.code, both);
     expect(await rowOf(refunded.order)).toBeNull();
-    clock += DAY;
-    // The gift's and the lifetime codes' rows (used and mailed); the pass on the TV with a lifetime licence.
-    expect(await run()).toStrictEqual(counts({ buyerRows: 3, endedRows: 1 }));
-    expect(await rowOf(pass.order)).toBeNull();
+    // No run until the gift has 30 days left (the cron stopped for a year): the gift's and the
+    // lifetime code's rows go in the same run, and neither gets a reminder.
+    clock = END + DAY - 30 * DAY;
+    expect(await run()).toStrictEqual(counts({ buyerRows: 2 }));
     expect(await rowOf(unused.order)).not.toBeNull();
-    clock = END - 29 * DAY;
-    expect(await run()).toStrictEqual(counts());
     clock = END - 3 * DAY;
     expect(await run()).toStrictEqual(counts());
     expect(['gift', 'lifetime', 'refunded', 'unused', 'both'].flatMap((name) => reminders(`${name}@example.com`))).toStrictEqual([]);
     expect(await client.buyerReminder.count()).toBe(0);
+  });
+
+  it('keeps a row on a TV with a lifetime licence until its code mail went', async () => {
+    const tv = newTv();
+    const life = await made({ product: 'lifetime', lang: 'en', email: 'life@example.com' });
+    await pay(life.order, 'lifetime');
+    await redeem(life.code, tv);
+    const order = await refusedAtPayment();
+    await redeem(order.code, tv);
+    sender.refuse(BUYER, true);
+    clock += DAY;
+    expect(await run()).toStrictEqual(counts({ codeMails: mails({ failed: 1 }), buyerRows: 1 }));
+    expect(await rowOf(order.order)).not.toBeNull();
+    sender.refuse(BUYER, false);
+    clock += DAY;
+    expect(await run()).toStrictEqual(counts({ codeMails: mails({ sent: 1 }), endedRows: 1 }));
+    expect(mailedCodes()).toStrictEqual([groupVoucher(order.code)]);
+    expect(await rowOf(order.order)).toBeNull();
   });
 
   it('catches up the days the cron missed in the stage it is in then, never both', async () => {
@@ -558,7 +586,8 @@ describe('the reminders (step 87d): 30 and 7 days before a pass bought for onese
     expect(await run()).toStrictEqual(counts());
     clock = renewed - 29 * DAY;
     expect(await run()).toStrictEqual(counts({ reminders: mails({ sent: 1 }), reminderClaims: 2 }));
-    clock = renewed - 7 * DAY;
+    // The 7-day mail on the last day (the cron missed the six before), when the renewal's own end has passed.
+    clock = renewed - DAY;
     expect(await run()).toStrictEqual(counts({ reminders: mails({ sent: 1 }) }));
     expect(reminders()).toStrictEqual([said('en', 30, END), said('en', 7, END), said('ar', 30, renewed), said('ar', 7, renewed)]);
   });
@@ -631,11 +660,13 @@ describe('the reminders (step 87d): 30 and 7 days before a pass bought for onese
     const unconfirmed = await householdRow(home, 'unconfirmed@example.com', 'en', false);
     const claim = (stage: number, endsAt: number) => ({ owner: home, recipientHash: recipientHash('home@example.com', MAIL_SECRET), endsAt: new Date(endsAt), stage });
     await client.buyerReminder.createMany({ data: [claim(30, T0 + DAY), claim(7, T0 + DAY), claim(7, T0 + 2 * DAY)] });
-    clock = T0 + DAY;
-    expect(await run()).toStrictEqual(counts({ endedRows: 1, reminderClaims: 2 }));
-    expect(await client.buyerMail.count({ where: { householdId: home } })).toBe(1);
-    clock = END + BUYER_ENDED_KEPT_MS - 1;
     const limits = { ...DAILY_LIMITS, sweep: 1 };
+    clock = T0 + DAY;
+    expect(await run({}, limits)).toStrictEqual(counts({ endedRows: 1, reminderClaims: 1 }));
+    expect(await client.buyerMail.count({ where: { householdId: home } })).toBe(1);
+    expect(await run({}, limits)).toStrictEqual(counts({ reminderClaims: 1 }));
+    expect(await run({}, limits)).toStrictEqual(counts());
+    clock = END + BUYER_ENDED_KEPT_MS - 1;
     expect(await run({}, limits)).toStrictEqual(counts({ reminderClaims: 1 }));
     clock += 1;
     expect(await run({}, limits)).toStrictEqual(counts({ endedRows: 1 }));

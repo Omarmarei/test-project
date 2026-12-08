@@ -21,8 +21,9 @@
  *   address; the mail carries that row's stop link and says to delete it if it isn't yours.
  *
  * The sweeps (decision 16's retention): those rows go 30 days after the owner's stacked end, or at
- * once when the owner has a lifetime licence or none left (no reminder will be sent about them);
- * the claims go once their end has passed. A household's unconfirmed rows are step 87f's.
+ * once when the owner has a lifetime licence or none left (no reminder will be sent about them),
+ * but never before the row's code mail went; the claims go once their end has passed. A
+ * household's unconfirmed rows are step 87f's.
  */
 import type { Licence } from '@lablo/protocol';
 import type { PrismaClient } from '../generated/prisma/client';
@@ -274,7 +275,7 @@ export async function sendReminder(deps: ReminderDeps, setup: MailSetup, due: Du
 /**
  * Deletes at most `max` of `rows` no reminder will be sent about any more: 30 days after the
  * owner's stacked end (`BUYER_ENDED_KEPT_MS`), or at once when the owner has a lifetime licence or
- * none left. How many went.
+ * none left; never while the row's code mail is still due (its sealed code kept). How many went.
  */
 export async function sweepEndedRows(client: PrismaClient, rows: readonly OwnedRow[], ends: ReadonlyMap<string, Licence | null>, now: number, max: number): Promise<number> {
   const ended = rows.filter((row) => {
@@ -282,7 +283,7 @@ export async function sweepEndedRows(client: PrismaClient, rows: readonly OwnedR
     return licence === null || licence.kind !== 'pass' || licence.until + BUYER_ENDED_KEPT_MS <= now;
   });
   if (ended.length === 0) return 0;
-  return (await client.buyerMail.deleteMany({ where: { id: { in: ended.slice(0, max).map((row) => row.id) } } })).count;
+  return (await client.buyerMail.deleteMany({ where: { id: { in: ended.slice(0, max).map((row) => row.id) }, sealedCode: null } })).count;
 }
 
 /** Deletes at most `max` claims whose end has passed: no reminder is sent about an end that has come. How many went. */
