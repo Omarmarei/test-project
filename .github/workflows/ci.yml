@@ -275,7 +275,9 @@ jobs:
     if: needs.changes.outputs.web == 'true'
     runs-on: ubuntu-24.04
     # (Step 80h3: `pnpm e2e:web` alone took 13 minutes before its third sync test, about 4 more.)
-    timeout-minutes: 25
+    # Step 87a2: 35, as `verify`'s e2e shards: e2e:web takes ~15 min and the browser's install
+    # 5-12 (leg 403's run took 21.8 of 25; leg 404's install alone took 11.6 and the run was cut).
+    timeout-minutes: 35
     services:
       postgres:
         image: postgres:17-alpine

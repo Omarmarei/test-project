@@ -461,6 +461,15 @@ export const EN = {
   'sub.pressLimited': 'Too many tries from this network. Try again later.',
   'sub.pressUnavailable': 'That didn’t work just now. Try again in a few minutes.',
   'sub.home': 'Go to Lablo’s page',
+  // A buyer's stop page (decision 16, RELAY step 87a2), and the name of "Lost your code?" (steps 87b2, 87e2).
+  'lost.name': 'Lost your code?',
+  'remind.stop.meta': 'Stop emails about your purchases · Lablo',
+  'remind.stop.title': 'Stop emails about your purchases',
+  'remind.stop.line': 'Press the button to delete your address. Lablo won’t mail you about your purchases again, and you’ll get no reminder before a pass ends.',
+  'remind.stop.lost': '“Lost your code?” then stops working for this address. Keep your code somewhere safe. If you lose it, write to us.',
+  'remind.stop.button': 'Stop the emails',
+  'remind.stop.done': 'Done. Your address is deleted, and we won’t mail you again.',
+  'remind.stop.dead': 'This link isn’t valid: your address may be deleted already. Use the link in our latest mail, or write to us:',
 } as const satisfies Readonly<Record<string, Message>>;
 
 export type MessageKey = keyof typeof EN;
@@ -901,6 +910,15 @@ export const AR: Readonly<Record<MessageKey, Message>> = {
   'sub.pressLimited': 'محاولات كثيرة من هذه الشبكة. حاول مرة أخرى لاحقًا.',
   'sub.pressUnavailable': 'لم ينجح ذلك الآن. حاول مرة أخرى بعد دقائق.',
   'sub.home': 'اذهب إلى صفحة لابلو',
+  // A buyer's stop page (decision 16, RELAY step 87a2), and the name of "Lost your code?" (steps 87b2, 87e2).
+  'lost.name': 'هل فقدت رمزك؟',
+  'remind.stop.meta': 'إيقاف رسائل مشترياتك · لابلو',
+  'remind.stop.title': 'أوقف رسائل مشترياتك',
+  'remind.stop.line': 'اضغط الزر لحذف عنوانك. لن تراسلك لابلو بعد ذلك بشأن مشترياتك، ولن يصلك تذكير قبل انتهاء ترخيصك.',
+  'remind.stop.lost': 'وبعدها لا تعمل «هل فقدت رمزك؟» لهذا العنوان. احفظ رمزك في مكان آمن، وإن فقدته فراسلنا.',
+  'remind.stop.button': 'إيقاف الرسائل',
+  'remind.stop.done': 'تم. حُذف عنوانك، ولن نراسلك مرة أخرى.',
+  'remind.stop.dead': 'هذا الرابط غير صالح: ربما حُذف عنوانك بالفعل. استخدم الرابط في آخر رسالة منّا، أو راسلنا:',
 };
 
 export const CATALOGS: Readonly<Record<Lang, Readonly<Record<MessageKey, Message>>>> = { en: EN, ar: AR, fr: FR, es: ES };
