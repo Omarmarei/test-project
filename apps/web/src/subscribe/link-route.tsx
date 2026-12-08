@@ -21,12 +21,13 @@ export interface LinkPageProps {
 
 const META: Readonly<Record<SubscribeAction, MessageKey>> = { confirm: 'sub.confirm.meta', stop: 'sub.stop.meta' };
 
-async function langOf({ searchParams }: LinkPageProps): Promise<Lang> {
+/** A link page's language (also a buyer's stop page's, step 87a2). */
+export async function langOf({ searchParams }: LinkPageProps): Promise<Lang> {
   return pickLang((await searchParams).lang, (await headers()).get('accept-language'));
 }
 
 /** A query value as given: the first of several, or null. */
-function first(value: string | string[] | undefined): string | null {
+export function first(value: string | string[] | undefined): string | null {
   return Array.isArray(value) ? (value[0] ?? null) : (value ?? null);
 }
 

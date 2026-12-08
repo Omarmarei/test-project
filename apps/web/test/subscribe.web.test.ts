@@ -1,14 +1,15 @@
 import pg from 'pg';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, inject, it, vi } from 'vitest';
+import * as devMailRouteModule from '../src/app/dev/mail/route';
 import * as confirmRouteModule from '../src/app/v1/subscribe/confirm/route';
 import * as subscribeRouteModule from '../src/app/v1/subscribe/route';
 import * as stopRouteModule from '../src/app/v1/subscribe/stop/route';
 import type { PrismaClient } from '../src/generated/prisma/client';
 import { LANGS } from '../src/phone/lang';
 import { createDb } from '../src/server/db';
-import { devMail } from '../src/server/dev-mail';
+import { devMail, devMailRefuse } from '../src/server/dev-mail';
 import type { Mail, MailSender, MailSetup } from '../src/server/mail';
-import { createMailSetup, MemoryMailSender, OUTBOX_MAX, resetMailSetup } from '../src/server/mail';
+import { createMailSetup, mailSetup, MemoryMailSender, OUTBOX_MAX, resetMailSetup } from '../src/server/mail';
 import { MemoryRateLimiter } from '../src/server/rate-limit';
 import { resetServices } from '../src/server/services';
 import type { SubscribeDeps } from '../src/server/subscribe';
@@ -520,6 +521,78 @@ describe('the mail setup', () => {
     const kept = memory.sentTo('viewer@example.com');
     expect(kept).toHaveLength(OUTBOX_MAX);
     expect([kept[0]!.subject, kept[kept.length - 1]!.subject]).toStrictEqual([String(OUTBOX_MAX), '1']);
+  });
+
+  it('refuses every mail to an address while told to, as a provider that is down would, keeping none; then sends again (step 87a2)', async () => {
+    const memory = new MemoryMailSender();
+    const mail = { to: 'viewer@example.com', subject: 'one', text: '', headers: {} };
+    const other = { ...mail, to: 'other@example.com' };
+    expect(memory.refusing('viewer@example.com')).toBe(false);
+    memory.refuse('viewer@example.com', true);
+    expect([memory.refusing('viewer@example.com'), memory.refusing('other@example.com')]).toStrictEqual([true, false]);
+    await expect(memory.send(mail)).rejects.toMatchObject({ code: 'MAIL_REFUSED' });
+    await expect(memory.send(mail)).rejects.toThrow('the memory sender refuses mails to this address (POST /dev/mail?refuse=1)');
+    // Another address's mails still go: e2e:web's specs share one server.
+    await memory.send(other);
+    expect(memory.sentTo('viewer@example.com')).toStrictEqual([]);
+    expect(memory.sentTo('other@example.com')).toStrictEqual([other]);
+    memory.refuse('viewer@example.com', false);
+    expect(memory.refusing('viewer@example.com')).toBe(false);
+    await memory.send(mail);
+    expect(memory.sentTo('viewer@example.com')).toStrictEqual([mail]);
+  });
+});
+
+describe('POST /dev/mail?to=&refuse= (step 87a2)', () => {
+  const memory = (): MailSetup => setup();
+  const post = (query: string): Request => new Request(`http://localhost:3100/dev/mail${query}`, { method: 'POST' });
+
+  it('makes the memory sender refuse one address’s mails with 1 and send them again with 0, answering what it does now', async () => {
+    expect(await answer(devMailRefuse(post('?to=Viewer@Example.com&refuse=1'), {}, memory))).toStrictEqual({ status: 200, body: { refusing: true }, ...SAME_ORIGIN });
+    expect([sender.refusing('viewer@example.com'), sender.refusing('other@example.com')]).toStrictEqual([true, false]);
+    // A sign-up while it refuses: the route's 503, as with a provider that is down; another address still signs up.
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const refused = await answer(subscribeRoute('sign-up', (d) => postSubscribe(d, request('/v1/subscribe', { email: 'viewer@example.com', lang: 'en' })), () => deps()));
+    expect(refused.status).toBe(503);
+    vi.restoreAllMocks();
+    expect((await signUp('other@example.com')).status).toBe(202);
+    expect(sender.sentTo('other@example.com')).toHaveLength(1);
+    expect(await answer(devMailRefuse(post('?to=viewer@example.com&refuse=1'), {}, memory))).toStrictEqual({ status: 200, body: { refusing: true }, ...SAME_ORIGIN });
+    expect(await answer(devMailRefuse(post('?to=viewer@example.com&refuse=0'), {}, memory))).toStrictEqual({ status: 200, body: { refusing: false }, ...SAME_ORIGIN });
+    expect(sender.refusing('viewer@example.com')).toBe(false);
+    expect((await signUp('viewer@example.com')).status).toBe(202);
+    expect(sender.sentTo('viewer@example.com')).toHaveLength(1);
+  });
+
+  it('answers 400 without an address, or for anything but 1 or 0, and changes nothing', async () => {
+    for (const query of ['', '?refuse=1', '?to=&refuse=1', '?to=not-an-address&refuse=1', '?to=viewer@example.com', '?to=viewer@example.com&refuse=', '?to=viewer@example.com&refuse=true', '?to=viewer@example.com&refuse=2', '?to=viewer@example.com&refuse=%201']) {
+      expect(await answer(devMailRefuse(post(query), {}, memory)), query).toStrictEqual({ status: 400, body: { error: 'bad_request' }, ...SAME_ORIGIN });
+    }
+    expect(sender.refusing('viewer@example.com')).toBe(false);
+  });
+
+  it('answers 404 on Vercel before the mail setup is asked, and wherever the sender isn’t the memory one', async () => {
+    const throwing = (): MailSetup => {
+      throw new Error('no mail setup on Vercel');
+    };
+    const query = '?to=viewer@example.com&refuse=1';
+    expect((await answer(devMailRefuse(post(query), { VERCEL: '1' }, throwing))).status).toBe(404);
+    expect((await answer(devMailRefuse(post(query), { VERCEL: '1' }, memory))).status).toBe(404);
+    expect(sender.refusing('viewer@example.com')).toBe(false);
+    expect((await answer(devMailRefuse(post(query), {}, () => setup({ sender: { send: () => Promise.resolve() } })))).status).toBe(404);
+  });
+
+  it('is the dev route’s POST, on the process’s own sender', async () => {
+    resetMailSetup();
+    const saved = process.env.VERCEL;
+    delete process.env.VERCEL;
+    try {
+      expect(await answer(devMailRouteModule.POST(post('?to=viewer@example.com&refuse=1')))).toStrictEqual({ status: 200, body: { refusing: true }, ...SAME_ORIGIN });
+      expect((mailSetup().sender as MemoryMailSender).refusing('viewer@example.com')).toBe(true);
+    } finally {
+      if (saved !== undefined) process.env.VERCEL = saved;
+      resetMailSetup();
+    }
   });
 });
 

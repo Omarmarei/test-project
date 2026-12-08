@@ -31,11 +31,29 @@ export interface MailSender {
 /** The most mails the memory outbox keeps: the oldest go first. */
 export const OUTBOX_MAX = 200;
 
-/** The development and test sender: the mails stay in memory, the newest last. */
+/**
+ * The development and test sender: the mails stay in memory, the newest last. Its refuse switch
+ * (step 87a2; `POST /dev/mail?to=&refuse=1`) makes it reject every mail to one address, as a
+ * provider that is down would, so the tests see what a refused mail does. One address at a time:
+ * e2e:web's specs run side by side on one server, and another spec's mails still go.
+ */
 export class MemoryMailSender implements MailSender {
   readonly #outbox: Mail[] = [];
+  readonly #refused = new Set<string>();
+
+  /** Whether it refuses the mails to `to` now. */
+  refusing(to: string): boolean {
+    return this.#refused.has(to);
+  }
+
+  /** Refuses every mail to `to` from now on (`true`), or sends them again (`false`). */
+  refuse(to: string, on: boolean): void {
+    if (on) this.#refused.add(to);
+    else this.#refused.delete(to);
+  }
 
   send(mail: Mail): Promise<void> {
+    if (this.#refused.has(mail.to)) return Promise.reject(Object.assign(new Error('the memory sender refuses mails to this address (POST /dev/mail?refuse=1)'), { code: 'MAIL_REFUSED' }));
     this.#outbox.push(mail);
     if (this.#outbox.length > OUTBOX_MAX) this.#outbox.shift();
     return Promise.resolve();

@@ -453,4 +453,13 @@ export const ES: Readonly<Record<MessageKey, Message>> = {
   'sub.pressLimited': 'Demasiados intentos desde esta red. Inténtelo de nuevo más tarde.',
   'sub.pressUnavailable': 'No funcionó esta vez. Inténtelo de nuevo en unos minutos.',
   'sub.home': 'Ir a la página de Lablo',
+  // A buyer's stop page (decision 16, RELAY step 87a2), and the name of "Lost your code?" (steps 87b2, 87e2).
+  'lost.name': '¿Perdió su código?',
+  'remind.stop.meta': 'Cancelar los avisos por correo electrónico sobre sus compras · Lablo',
+  'remind.stop.title': 'Cancelar los avisos por correo electrónico sobre sus compras',
+  'remind.stop.line': 'Presione el botón para eliminar su dirección. Lablo no volverá a escribirle sobre sus compras y no recibirá ningún recordatorio antes de que termine un pase.',
+  'remind.stop.lost': '“¿Perdió su código?” dejará de funcionar para esta dirección. Guarde su código en un lugar seguro. Si lo pierde, escríbanos.',
+  'remind.stop.button': 'Cancelar los avisos',
+  'remind.stop.done': 'Listo. Su dirección se eliminó y no volveremos a escribirle.',
+  'remind.stop.dead': 'Este enlace no es válido: es posible que su dirección ya se haya eliminado. Use el enlace de nuestro correo más reciente o escríbanos:',
 };

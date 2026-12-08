@@ -39,6 +39,12 @@ export const E2E_STORE_ENV = {
 } as const;
 
 /**
+ * The mail secret on the `pnpm e2e:web` server (RELAY step 87a2), so the e2e can sign a buyer's
+ * stop link for rows it makes itself. Made up for the tests; never a real one.
+ */
+export const E2E_MAIL_ENV = { LABLO_MAIL_SECRET: 'e2e-mail-secret-made-up-for-the-tests' } as const;
+
+/**
  * Samsung Checkout's env on the `pnpm e2e:web` run's second server (RELAY step 76a3), so the e2e
  * recomputes the CheckValues the real `POST /v1/licence/samsung` makes. Made up for the tests;
  * never a real DPI key or app. Only that server has it: on it a Samsung purchase would call

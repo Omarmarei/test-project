@@ -1,13 +1,13 @@
 import { randomBytes } from 'node:crypto';
 import type { APIRequestContext, Page } from '@playwright/test';
 import { EMAIL_CONFIRM_HOURS, LEGAL_CONTACT } from '@lablo/protocol/legal';
-import { misfits } from '../../../e2e/text-fit';
 import { phoneCsp } from '../next.config';
 import type { MessageKey } from '../src/phone/catalog';
 import { t } from '../src/phone/catalog';
 import type { Lang } from '../src/phone/lang';
 import { LANGS } from '../src/phone/lang';
-import { expect, shot, sql, test } from './support';
+import { fits } from './link-pages';
+import { expect, sql, test } from './support';
 
 /**
  * The email updates' pages against `next start` (RELAY step 83c2's "Done when"): the sign-up on
@@ -70,40 +70,6 @@ async function signUp(request: APIRequestContext, address: string, email: string
 async function row(email: string): Promise<'none' | 'unconfirmed' | 'confirmed'> {
   if ((await sql('SELECT 1 FROM "Subscriber" WHERE "email" = $1 AND "confirmedAt" IS NOT NULL', [email])) === 1) return 'confirmed';
   return (await sql('SELECT 1 FROM "Subscriber" WHERE "email" = $1', [email])) === 1 ? 'unconfirmed' : 'none';
-}
-
-/** The taps under 48 px either way in `root`: buttons, fields and the links on a line of their own (not one inside a sentence). */
-function smallTaps(page: Page, root: string): Promise<string[]> {
-  return page
-    .locator(root)
-    .locator('button, input, a:not(.home__note a)')
-    .evaluateAll((elements) =>
-      elements.flatMap((element) => {
-        const box = element.getBoundingClientRect();
-        if (box.width === 0 && box.height === 0) return [];
-        if (box.height >= 47.5 && (element.tagName === 'A' || box.width >= 47.5)) return [];
-        return [`${element.getAttribute('data-testid') ?? element.tagName} ${Math.round(box.width)}x${Math.round(box.height)}`];
-      }),
-    );
-}
-
-/** No text out of its box, no small tap and no sideways scroll at a Pixel 7's width and a 320 px phone's, with a shot of each. */
-async function fits(page: Page, root: string, name: string): Promise<void> {
-  const size = page.viewportSize()!;
-  const found: Record<string, unknown> = {};
-  for (const width of [412, 320]) {
-    await page.setViewportSize({ width, height: size.height });
-    await page.evaluate(() => document.fonts.ready.then(() => undefined));
-    const list = await misfits(page, root);
-    if (list.length > 0) found[`${name}-${width}`] = list;
-    const small = await smallTaps(page, root);
-    if (small.length > 0) found[`${name}-${width}-taps`] = small;
-    const wide = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
-    if (wide > 0) found[`${name}-${width}-scroll`] = wide;
-    await shot(page, `${name}-${width}`);
-  }
-  await page.setViewportSize(size);
-  expect(found).toEqual({});
 }
 
 const note = (page: Page) => page.getByTestId('home-subscribe-note');

@@ -1,7 +1,8 @@
 /**
  * The phone page's requests (RELAY steps 31b and 31d1), all to the page's own origin: relative
  * `/v1/pair/` paths (and the remote page's `/v1/remote/`, step 78a2a; the buy page's
- * `/v1/licence/order`, step 78w3; the email updates' `/v1/subscribe`, step 83c2), no redirects followed, no
+ * `/v1/licence/order`, step 78w3; the email updates' `/v1/subscribe`, step 83c2; a buyer's stop link's
+ * `/v1/buyer/stop`, step 87a2), no redirects followed, no
  * referrer, nothing cached; and the encrypted file's upload, to the presigned URL the server gave
  * (a `/dev/blob/` path on this origin in development and tests; R2's https URL in production,
  * whose host step 34 adds to the page's `connect-src`).
@@ -17,6 +18,7 @@ import type { RemoteTargetResponse } from '@lablo/protocol/relay';
 import { remoteTargetResponseSchema } from '@lablo/protocol/relay';
 import type { OrderAnswer, OrderStateAnswer, TvOrderAnswer } from '../buy/order';
 import { isOrderId, orderAnswerSchema, orderStateSchema, tvOrderAnswerSchema } from '../buy/order';
+import { buyerStopFits } from '../remind/flow';
 import type { PressResult, SignupResult, SubscribeAction } from '../subscribe/flow';
 import { tokenFits } from '../subscribe/flow';
 import type { Lang } from './lang';
@@ -169,19 +171,35 @@ export interface SubscribeApi {
 /** Each press's answer, as the route gives it on 200. */
 const PRESSED: Readonly<Record<SubscribeAction, string>> = { confirm: 'confirmed', stop: 'stopped' };
 
-export function createSubscribeApi(fetcher: Fetcher = (path, init) => fetch(path, init)): SubscribeApi {
-  /** One POST: the status, or null when no answer came. */
-  async function post(path: string, body?: { readonly email: string; readonly lang: Lang }): Promise<Response | null> {
-    const init: RequestInit = { method: 'POST', ...PRIVATE, ...(body === undefined ? {} : { headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }) };
-    try {
-      return await fetcher(path, init);
-    } catch {
-      return null;
-    }
+/** One POST to the page's own origin, privately: the answer, or null when none came. */
+async function postPrivately(fetcher: Fetcher, path: string, body?: { readonly email: string; readonly lang: Lang }): Promise<Response | null> {
+  const init: RequestInit = { method: 'POST', ...PRIVATE, ...(body === undefined ? {} : { headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }) };
+  try {
+    return await fetcher(path, init);
+  } catch {
+    return null;
   }
+}
+
+/** A link page's press (steps 83c2 and 87a2): `done` when a 200 answer's `status` is `pressed`, `dead` on 404, `limited` on 429, else `unavailable`. */
+async function press(fetcher: Fetcher, path: string, pressed: string): Promise<PressResult> {
+  const response = await postPrivately(fetcher, path);
+  if (response === null) return 'unavailable';
+  if (response.status === 404) return 'dead';
+  if (response.status === 429) return 'limited';
+  if (response.status !== 200) return 'unavailable';
+  try {
+    const answer: unknown = await response.json();
+    return typeof answer === 'object' && answer !== null && (answer as { status?: unknown }).status === pressed ? 'done' : 'unavailable';
+  } catch {
+    return 'unavailable';
+  }
+}
+
+export function createSubscribeApi(fetcher: Fetcher = (path, init) => fetch(path, init)): SubscribeApi {
   return {
     signup: async (email, lang) => {
-      const response = await post('/v1/subscribe', { email, lang });
+      const response = await postPrivately(fetcher, '/v1/subscribe', { email, lang });
       if (response === null) return 'unavailable';
       if (response.status === 202) return 'sent';
       if (response.status === 400 || response.status === 413) return 'invalid';
@@ -190,17 +208,23 @@ export function createSubscribeApi(fetcher: Fetcher = (path, init) => fetch(path
     press: async (action, token) => {
       // Only a token of the right shape reaches a URL.
       if (!tokenFits(action, token)) throw new RangeError(`not a ${action} token`);
-      const response = await post(`/v1/subscribe/${action}?t=${encodeURIComponent(token)}`);
-      if (response === null) return 'unavailable';
-      if (response.status === 404) return 'dead';
-      if (response.status === 429) return 'limited';
-      if (response.status !== 200) return 'unavailable';
-      try {
-        const answer: unknown = await response.json();
-        return typeof answer === 'object' && answer !== null && (answer as { status?: unknown }).status === PRESSED[action] ? 'done' : 'unavailable';
-      } catch {
-        return 'unavailable';
-      }
+      return press(fetcher, `/v1/subscribe/${action}?t=${encodeURIComponent(token)}`, PRESSED[action]);
+    },
+  };
+}
+
+/** A buyer's stop page's request (decision 16, RELAY step 87a2; the route is `server/buyer-mail.ts`). */
+export interface BuyerMailApi {
+  /** `POST /v1/buyer/stop?t=`: `done` on its 200 answer, `dead` on 404, `limited` on 429, else `unavailable`. */
+  stop(token: string): Promise<PressResult>;
+}
+
+export function createBuyerMailApi(fetcher: Fetcher = (path, init) => fetch(path, init)): BuyerMailApi {
+  return {
+    stop: async (token) => {
+      // Only a token of the right shape reaches a URL.
+      if (!buyerStopFits(token)) throw new RangeError('not a buyer stop token');
+      return press(fetcher, `/v1/buyer/stop?t=${encodeURIComponent(token)}`, 'stopped');
     },
   };
 }

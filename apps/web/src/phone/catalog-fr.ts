@@ -453,4 +453,13 @@ export const FR: Readonly<Record<MessageKey, Message>> = {
   'sub.pressLimited': 'Trop de tentatives depuis ce réseau. Réessayez plus tard.',
   'sub.pressUnavailable': 'Cela n’a pas fonctionné. Réessayez dans quelques minutes.',
   'sub.home': 'Aller à la page de Lablo',
+  // A buyer's stop page (decision 16, RELAY step 87a2), and the name of "Lost your code?" (steps 87b2, 87e2).
+  'lost.name': 'Code perdu ?',
+  'remind.stop.meta': 'Arrêter les courriels sur vos achats · Lablo',
+  'remind.stop.title': 'Arrêter les courriels sur vos achats',
+  'remind.stop.line': 'Appuyez sur le bouton pour supprimer votre adresse. Lablo ne vous écrira plus au sujet de vos achats, et vous ne recevrez aucun rappel avant la fin d’une passe.',
+  'remind.stop.lost': '« Code perdu ? » ne fonctionnera plus pour cette adresse. Conservez votre code en lieu sûr. Si vous le perdez, écrivez-nous.',
+  'remind.stop.button': 'Arrêter les envois',
+  'remind.stop.done': 'C’est fait. Votre adresse est supprimée, et nous ne vous écrirons plus.',
+  'remind.stop.dead': 'Ce lien n’est pas valide : votre adresse est peut-être déjà supprimée. Utilisez le lien de notre plus récent courriel, ou écrivez-nous :',
 };
