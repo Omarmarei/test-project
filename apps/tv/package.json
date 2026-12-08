@@ -1,6 +1,6 @@
 {
   "name": "@lablo/app-tv",
-  "version": "0.1.0",
+  "version": "1.1.0",
   "private": true,
   "type": "module",
   "description": "TV app composition root: screens, router and wiring. One platform per build, chosen by the __PLATFORM__ define.",

@@ -100,17 +100,17 @@ Already settled: `requiredACG` (step 16a, build-checked). The LG listing declare
 
 `pnpm release:check` lists everything that still blocks a release and exits 1 if anything does; `--no-build` skips the build. It checks:
 
-1. the legal text is final (`LEGAL_DRAFT` false, no counsel placeholders: the same check as `build:tv --release`);
+1. the legal text is final (`LEGAL_DRAFT` false, no counsel placeholders) and no catalog is still a draft for native review (`CATALOG_DRAFT`, step 84h): the same checks as `build:tv --release`;
 2. one version: `apps/tv/package.json` feeds both manifests (`{{version}}`) and About (`__APP_VERSION__`); it must be `major.minor.patch`, not `0.0.0`;
-3. `docs/store/*.md` hold no `<official domain>`, `<test server address>`, `<tester username>` or `<tester password>`;
+3. `docs/store/*.md` hold no `<official domain>`, still hold the form-only placeholders (the test server's accounts, the reviewers' vouchers, Samsung's test buyer: their values go in the store's form only, step 85b), and no voucher code;
 4. git tracks no key, certificate, package or env file, nothing over 5 MB, no secret pattern, and not the Samsung test TV's hotspot address;
-5. without `--no-build`: `pnpm build:tv --release` (ES2019 and CSS gates, bundle budgets, packages), then the webOS `.ipk` of this version exists. The Tizen `.wgt` is only reported: it needs the Tizen CLI and `TIZEN_SIGNING_PROFILE` (Omar's).
+5. without `--no-build`: `pnpm build:tv --release` (ES2019 and CSS gates, bundle budgets, packages), then the webOS `.ipk` of this version exists in `dist/packages/`. The Tizen `.wgt` is only reported: it needs the Tizen CLI on PATH and `TIZEN_SIGNING_PROFILE` (Omar's certificate profile).
 
-To release: raise `version` in `apps/tv/package.json`, run the check, fix what it lists. Until counsel's text, the domain and the test server exist, it fails on exactly those; that is intended. Logic and tests: `tools/build/src/release-check.ts`.
+To release: raise `version` in `apps/tv/package.json`, run the check, fix what it lists. Until counsel's text, the native reviewers' pass (84h) and the domain exist, it fails on exactly those (18 problems at version 1.1.0, step 86c); that is intended. `build:tv --release` refuses the draft legal text, so until then the release packages come from the plain store build (`pnpm build:tv`). Logic and tests: `tools/build/src/release-check.ts`.
 
-## Tizen `.wgt` (manual until the Tizen CLI is installed)
+## Tizen `.wgt`
 
-The Tizen Studio CLI is not installed on the build machine, and GUI tools are never installed unattended. To build a signed `.wgt` by hand:
+The Tizen SDK 10 CLI is at `C:\tizen-studio` on the build PC (since 2026-11-23; Omar runs its installers, GUI tools are never installed unattended), with the Samsung certificate profile `lablo-dev`. In Git Bash, put `/c/tizen-studio/tools/ide/bin:/c/tizen-studio/tools` on PATH first. On another machine:
 
 1. Install the Tizen CLI: the Tizen SDK 10 CLI installer, or Tizen Studio 6.1 with the **TV Extensions** ([tv-setup.md](tv-setup.md) 3.1; `<sdk>/tools/ide/bin` on PATH, plus `<sdk>/tools` for `sdb`).
 2. Create a **Samsung certificate profile** in Certificate Manager, with the Samsung Certificate Extension 2.0.74 or newer ([tv-setup.md](tv-setup.md) 3.2; Samsung, not Tizen, for TVs; it needs a Samsung account and the TV's DUID for a distributor certificate). Name it, e.g. `lablo-dev`. Never commit `*.p12` files (`.gitignore` blocks them).
