@@ -203,23 +203,48 @@ function ruleInput(request: Request, body: { readonly platform: string; readonly
   return { platform: body.platform, version: body.appVersion, country: requestCountry(request.headers) };
 }
 
+type LicenceRow = { readonly kind: string; readonly until: Date | null; readonly createdAt: Date };
+
 /**
- * The licence that counts among `rows` (not refunded) at `now`, or null: lifetime if there is
- * one, else the passes stacked (step 71c1): in the order they were given, each starts at the later
- * of its own start and the previous end and lasts its own length (`until − createdAt`), so a
- * second pass adds a year to the latest end and a refunded one takes its year back. The stack
- * counts when it ends after now. A kind this server doesn't know counts by its dates.
+ * The licence `rows` (not refunded) add up to, whatever the date, or null with no row: lifetime if
+ * there is one, else the passes stacked (step 71c1): in the order they were given, each starts at
+ * the later of its own start and the previous end and lasts its own length (`until − createdAt`),
+ * so a second pass adds a year to the latest end and a refunded one takes its year back. A kind
+ * this server doesn't know counts by its dates.
  */
-export function countingLicence(rows: readonly { readonly kind: string; readonly until: Date | null; readonly createdAt: Date }[], now: number): Licence | null {
+export function stackedLicence(rows: readonly LicenceRow[]): Licence | null {
   const passes: { readonly from: number; readonly length: number }[] = [];
   for (const row of rows) {
     if (row.kind === 'lifetime') return { kind: 'lifetime' };
     if (row.until !== null) passes.push({ from: row.createdAt.getTime(), length: Math.max(0, row.until.getTime() - row.createdAt.getTime()) });
   }
+  if (passes.length === 0) return null;
   passes.sort((a, b) => a.from - b.from);
   let end = Number.NEGATIVE_INFINITY;
   for (const pass of passes) end = Math.max(end, pass.from) + pass.length;
-  return end > now ? { kind: 'pass', until: end } : null;
+  return { kind: 'pass', until: end };
+}
+
+/** `licence` if it counts at `now` (lifetime, or a stack that ends after now), else null: an ended pass is none. */
+export function licenceAt(licence: Licence | null, now: number): Licence | null {
+  return licence !== null && (licence.kind === 'lifetime' || licence.until > now) ? licence : null;
+}
+
+/** The licence that counts among `rows` (not refunded) at `now`, or null (`stackedLicence`, then `licenceAt`). */
+export function countingLicence(rows: readonly LicenceRow[], now: number): Licence | null {
+  return licenceAt(stackedLicence(rows), now);
+}
+
+/** Whose licences: a TV's own (`tvIdHash`) or a household's. */
+export type LicenceOwner = { readonly tvIdHash: string } | { readonly householdId: string };
+
+/**
+ * What the owners' licences, refunded ones left out, add up to whatever the date (step 87a1):
+ * `stackedLicence` of their rows, so a reminder or a sweep sees the end of a pass that has ended.
+ * The token's path takes it through `licenceAt`.
+ */
+export async function ownerLicence(client: PrismaClient, owners: readonly LicenceOwner[]): Promise<Licence | null> {
+  return stackedLicence(await client.licence.findMany({ where: { refundedAt: null, OR: [...owners] }, select: { kind: true, until: true, createdAt: true } }));
 }
 
 /** The TV a request proved it is: its row's key and what the trial counts from. */
@@ -304,8 +329,8 @@ export async function tokenFor(deps: LicenceDeps, tv: KnownTv, input: RuleInput,
   const seated = await client.seat.updateManyAndReturn({ where: { tvIdHash: tv.tvIdHash }, data: { seenAt: new Date(now) }, select: { householdId: true } });
   const householdId = seated.length === 0 ? null : seated[0]!.householdId;
   const seats = householdId === null ? 0 : Math.min(LICENCE_SEATS_MAX, await client.seat.count({ where: { householdId } }));
-  const owners = householdId === null ? [{ tvIdHash: tv.tvIdHash }] : [{ tvIdHash: tv.tvIdHash }, { householdId }];
-  const licence = countingLicence(await client.licence.findMany({ where: { refundedAt: null, OR: owners }, select: { kind: true, until: true, createdAt: true } }), now);
+  const owners: LicenceOwner[] = householdId === null ? [{ tvIdHash: tv.tvIdHash }] : [{ tvIdHash: tv.tvIdHash }, { householdId }];
+  const licence = licenceAt(await ownerLicence(client, owners), now);
 
   const base = { v: 1 as const, tvIdHash: tv.tvIdHash, seats, serverNow: now, expiresAt: now + LICENCE_TOKEN_LIFE_MS };
   let doc: LicenceTokenDoc;

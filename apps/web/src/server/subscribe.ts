@@ -17,7 +17,7 @@
  * the rate limit, through `rateKey`. Same origin only: our pages call these routes, so they send
  * no CORS header. Every answer has `cache-control: no-store`.
  */
-import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import { EMAIL_CONFIRM_HOURS } from '@lablo/protocol/legal';
 import type { PrismaClient } from '../generated/prisma/client';
 import type { Lang } from '../phone/lang';
@@ -29,6 +29,7 @@ import type { BodySchema } from './http';
 import { apiError, clientIp, json, readBody } from './http';
 import type { Mail, MailSetup } from './mail';
 import { mailSetup } from './mail';
+import { signedId, signedIdOf, SUBSCRIBER_STOP } from './mail-token';
 import type { RateLimiter, RateRule } from './rate-limit';
 import { rateKey, retryAfterSeconds } from './rate-limit';
 import { services } from './services';
@@ -101,23 +102,14 @@ export function newSubscriberId(bytes: Uint8Array): string {
   return `s${Buffer.from(bytes).toString('hex')}`;
 }
 
-function stopSignature(id: string, secret: string): string {
-  return createHmac('sha256', secret).update(`subscriber-stop:${id}`, 'utf8').digest('base64url');
-}
-
-/** The unsubscribe token of a row: `<id>.<HMAC-SHA256(secret, "subscriber-stop:" + id)>`. */
+/** The unsubscribe token of a row: `<id>.<HMAC-SHA256(secret, "subscriber-stop:" + id)>` (`mail-token.ts`, step 87a1). */
 export function stopToken(id: string, secret: string): string {
-  return `${id}.${stopSignature(id, secret)}`;
+  return signedId(SUBSCRIBER_STOP, id, secret);
 }
 
 /** The row id an unsubscribe token names, when its signature is right; null otherwise. */
 export function stopTokenId(token: string, secret: string): string | null {
-  const match = STOP_TOKEN.exec(token);
-  if (match === null) return null;
-  const [, id = '', signature = ''] = match;
-  const expected = Buffer.from(stopSignature(id, secret), 'utf8');
-  const given = Buffer.from(signature, 'utf8');
-  return expected.length === given.length && timingSafeEqual(expected, given) ? id : null;
+  return signedIdOf(SUBSCRIBER_STOP, token, secret);
 }
 
 interface MailWords {

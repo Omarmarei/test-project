@@ -160,6 +160,7 @@ model Household {
   seats     Seat[]
   licences  Licence[]
   syncSlots SyncSlot[]
+  buyerMails BuyerMail[]
 }
 
 /// A TV's seat in a household: at most 5 (the route's check, step 71b), and one household per TV.
@@ -251,6 +252,7 @@ model Voucher {
 /// An order on our website (RELAY step 78w2): a paid code, sold through Paymentwall's web widget.
 /// No buyer field: Paymentwall keeps the buyer's details, the server keeps what it sold and the
 /// hashes. Its `Voucher` row (the same `codeHash`, `maxUses` 1) is written when the payment comes.
+/// An address the buyer chose to give is in `BuyerMail`, apart (decision 16, step 87).
 model WebOrder {
   /// `o` and 32 lowercase hex characters: Paymentwall's `uid` for this order.
   id         String    @id
@@ -265,6 +267,7 @@ model WebOrder {
   paidAt     DateTime?
   /// When it was refunded or charged back (Paymentwall's type 2): its code is closed.
   refundedAt DateTime?
+  buyerMail  BuyerMail?
 
   @@index([createdAt])
 }
@@ -286,4 +289,63 @@ model Subscriber {
   confirmedAt      DateTime?
 
   @@index([createdAt])
+}
+
+/// A buyer's email, given by choice (decision 16, RELAY step 87): the code by mail after paying,
+/// reminders before a pass ends, and "Lost your code?". Exactly one owner (CHECK
+/// `BuyerMail_one_owner`): a website order (its buy page's box), or a household (a TV-store buyer,
+/// through the TV's QR, confirmed by a mail before any reminder). Unlinked from `Subscriber`.
+model BuyerMail {
+  /// `b` and 32 lowercase hex characters (16 random bytes); the stop token signs it (`buyer-stop:`).
+  id               String     @id
+  /// Trimmed and lower-cased (CHECK `BuyerMail_email_lower`).
+  email            String
+  /// The language its mails are in: the page's (en, ar, fr or es; CHECK `BuyerMail_lang`).
+  lang             String
+  /// The order it was given with; the order's sweep takes it along.
+  orderId          String?    @unique
+  order            WebOrder?  @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  /// The household of a TV-store buyer.
+  householdId      String?
+  household        Household? @relation(fields: [householdId], references: [id], onDelete: Restrict)
+  /// "It's a gift": the code mail and "Lost your code?" only, never a reminder. An order's only.
+  gift             Boolean    @default(false)
+  /// The order's code until it is mailed: AES-256-GCM under a key from `LABLO_MAIL_SECRET`, the
+  /// row's id as AAD (`server/seal.ts`). Erased once mailed, after 7 failed days, on a refund and
+  /// when the code is reissued. An order's only (CHECK `BuyerMail_order_fields`).
+  sealedCode       String?
+  /// b64url(SHA-256) of the token in its latest confirmation mail. A household's only (CHECK
+  /// `BuyerMail_household_fields`), as is `confirmedAt`.
+  confirmTokenHash String?    @unique
+  confirmedAt      DateTime?
+  /// When the row was made, or for a household, its latest confirmation mail.
+  createdAt        DateTime   @default(now())
+  /// When the code mail went, or was claimed by the delivery under way.
+  mailedAt         DateTime?
+  /// The code mail's failed tries (CHECK `BuyerMail_mailTries`).
+  mailTries        Int        @default(0)
+  /// b64url(SHA-256) of the token in its latest "Lost your code?" link, until it is used.
+  lostTokenHash    String?    @unique
+  /// When that link was mailed: it lasts 60 minutes.
+  lostLinkAt       DateTime?
+
+  @@unique([householdId, email])
+  @@index([email])
+}
+
+/// A reminder claimed before it is sent (RELAY step 87d): one per licence owner, address, end and
+/// stage, so two `BuyerMail` rows about one owner send one mail. No address: its keyed hash.
+model BuyerReminder {
+  /// The licence's owner: its `householdId`, or the `tvIdHash` of a TV with no household.
+  owner         String
+  /// b64url(HMAC-SHA256(LABLO_MAIL_SECRET, "buyer-recipient:" + email)) (`server/mail-token.ts`).
+  recipientHash String
+  /// The stacked end the reminder was about: a renewal moves it, and the stages start again.
+  endsAt        DateTime
+  /// Days before the end: 30 or 7 (CHECK `BuyerReminder_stage`).
+  stage         Int
+  sentAt        DateTime   @default(now())
+
+  @@id([owner, recipientHash, endsAt, stage])
+  @@index([endsAt])
 }

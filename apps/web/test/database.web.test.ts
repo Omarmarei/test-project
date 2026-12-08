@@ -65,12 +65,14 @@ describe('the migrations', () => {
 });
 
 describe('the tables', () => {
-  it('are the four of architecture.md §3.2, the licence’s five (ADR-016 §G), the remote’s codes (ADR-017), the website’s orders (step 78w2), sync’s slots (ADR-018) and the email updates’ subscribers (step 83c), plus Prisma’s own', async () => {
+  it('are the four of architecture.md §3.2, the licence’s five (ADR-016 §G), the remote’s codes (ADR-017), the website’s orders (step 78w2), sync’s slots (ADR-018), the email updates’ subscribers (step 83c) and the buyer’s mails and reminders (step 87a1), plus Prisma’s own', async () => {
     const { rows } = await raw.query<{ table_name: string }>(
       "SELECT table_name FROM information_schema.tables WHERE table_schema = 'public' ORDER BY table_name",
     );
     expect(rows.map((row) => row.table_name)).toStrictEqual([
       'Backup',
+      'BuyerMail',
+      'BuyerReminder',
       'DiagReport',
       'Household',
       'Licence',
@@ -91,8 +93,8 @@ describe('the tables', () => {
     const { rows } = await raw.query<{ table_name: string; column_name: string }>(
       "SELECT table_name, column_name FROM information_schema.columns WHERE table_schema = 'public' AND table_name <> '_prisma_migrations'",
     );
-    // The query reads every table's columns (28 in step 29a, 30 since step 31a, 29 since step 33d1, 30 since step 38c4, 60 since step 71a, 72 since step 78w2, 78 since step 80b2, 85 since step 83c).
-    expect(rows.length).toBeGreaterThanOrEqual(85);
+    // The query reads every table's columns (28 in step 29a, 30 since step 31a, 29 since step 33d1, 30 since step 38c4, 60 since step 71a, 72 since step 78w2, 78 since step 80b2, 85 since step 83c, 104 since step 87a1).
+    expect(rows.length).toBeGreaterThanOrEqual(104);
     expect(rows.filter((row) => row.table_name === 'SyncSlot').map((row) => row.column_name).sort()).toStrictEqual(['blob', 'householdId', 'rev', 'size', 'slot', 'updatedAt']);
     expect(rows).toContainEqual({ table_name: 'WebOrder', column_name: 'codeHash' });
     expect(rows).toContainEqual({ table_name: 'TelemetryEvent', column_name: 'installId' });
@@ -102,18 +104,26 @@ describe('the tables', () => {
     expect(rows).toContainEqual({ table_name: 'PairSession', column_name: 'fileId' });
     // The TV's platform for the phone's "Rate Lablo" (step 83b): the platform alone, nothing that names the TV.
     expect(rows).toContainEqual({ table_name: 'PairSession', column_name: 'platform' });
-    // The one exception: the email updates keep the address someone gave for them, in a table of
-    // its own with nothing else about them (step 83c). Every other table stays free of `email`.
+    // The two exceptions: the email updates keep the address someone gave for them, in a table of
+    // its own with nothing else about them (step 83c); a buyer's mails keep the address the buyer
+    // chose to give (decision 16, step 87a1). Every other table stays free of `email`: the
+    // reminders' claims keep a keyed hash of it.
     expect(rows.filter((row) => row.table_name === 'Subscriber').map((row) => row.column_name).sort()).toStrictEqual(['confirmTokenHash', 'confirmedAt', 'createdAt', 'email', 'id', 'lang']);
-    expect(rows.filter((row) => forbiddenColumn(row.column_name))).toStrictEqual([{ table_name: 'Subscriber', column_name: 'email' }]);
+    expect(rows.filter((row) => row.table_name === 'BuyerMail').map((row) => row.column_name).sort()).toStrictEqual(
+      ['id', 'email', 'lang', 'orderId', 'householdId', 'gift', 'sealedCode', 'confirmTokenHash', 'confirmedAt', 'createdAt', 'mailedAt', 'mailTries', 'lostTokenHash', 'lostLinkAt'].sort(),
+    );
+    expect(rows.filter((row) => row.table_name === 'BuyerReminder').map((row) => row.column_name).sort()).toStrictEqual(['endsAt', 'owner', 'recipientHash', 'sentAt', 'stage']);
+    expect(rows.filter((row) => forbiddenColumn(row.column_name)).map((row) => `${row.table_name}.${row.column_name}`).sort()).toStrictEqual(['BuyerMail.email', 'Subscriber.email']);
   });
 
   it('keep a secret only as its hash: no tvId, secret, auth, token, receipt or code as it was sent', async () => {
     const { rows } = await raw.query<{ table_name: string; column_name: string }>(
       "SELECT table_name, column_name FROM information_schema.columns WHERE table_schema = 'public' AND table_name <> '_prisma_migrations'",
     );
-    // The one exception: a support code, which the TV shows on screen (step 33d1).
-    expect(rows.filter((row) => plainSecretColumn(row.column_name)).map((row) => `${row.table_name}.${row.column_name}`)).toStrictEqual(['DiagReport.code']);
+    // The two exceptions: a support code, which the TV shows on screen (step 33d1); a buyer's code
+    // until its mail goes, sealed with a key from the mail secret (step 87a1, `server/seal.ts`).
+    // The guard reads names only, so each one that can be read back is named here.
+    expect(rows.filter((row) => plainSecretColumn(row.column_name)).map((row) => `${row.table_name}.${row.column_name}`).sort()).toStrictEqual(['BuyerMail.sealedCode', 'DiagReport.code']);
   });
 
   it('give the licence’s five exactly the columns ADR-016 §G lists (RELAY step 71a)', async () => {
@@ -388,6 +398,134 @@ describe('the email updates’ subscribers (RELAY step 83c)', () => {
     expect(row.confirmedAt).toBeNull();
     expect(row.createdAt).toBeInstanceOf(Date);
     await raw.query('DELETE FROM "Subscriber"');
+  });
+});
+
+describe('a buyer’s mails and reminders (decision 16, RELAY step 87a1)', () => {
+  const hash = (letter: string): string => letter.repeat(43);
+  const id = (letter: string): string => `b${letter.repeat(32)}`;
+  const ORDER_ID = `o${'7'.repeat(32)}`;
+  const HOME = hash('q');
+  const COLUMNS = ['id', 'email', 'lang', 'orderId', 'householdId', 'gift', 'sealedCode', 'confirmTokenHash', 'confirmedAt', 'mailedAt', 'mailTries', 'lostTokenHash', 'lostLinkAt'] as const;
+  type Row = Partial<Record<(typeof COLUMNS)[number], unknown>>;
+  const at = new Date('2026-12-08T10:00:00.000Z');
+
+  async function refusal(sql: string, values: unknown[] = []): Promise<{ code?: string; constraint?: string }> {
+    try {
+      await raw.query(sql, values);
+    } catch (error) {
+      const { code, constraint } = error as { code?: string; constraint?: string };
+      return { code, constraint };
+    }
+    return {};
+  }
+
+  /** Inserts a row: an order's by default, with the given columns changed. */
+  function insert(row: Row): Promise<{ code?: string; constraint?: string }> {
+    const full: Row = { email: 'buyer@example.com', lang: 'en', orderId: ORDER_ID, householdId: null, gift: false, mailTries: 0, ...row };
+    const names = COLUMNS.filter((name) => name in full);
+    const sql = `INSERT INTO "BuyerMail" (${names.map((name) => `"${name}"`).join(', ')}) VALUES (${names.map((_, i) => `$${i + 1}`).join(', ')})`;
+    return refusal(sql, names.map((name) => full[name]));
+  }
+
+  const REMINDER = 'INSERT INTO "BuyerReminder" ("owner", "recipientHash", "endsAt", "stage") VALUES ($1, $2, $3, $4)';
+
+  beforeAll(async () => {
+    await client.webOrder.create({ data: { id: ORDER_ID, kind: 'pass', codeHash: hash('7') } });
+    await client.household.create({ data: { id: HOME, authHash: hash('a') } });
+  });
+
+  afterEach(async () => {
+    await raw.query('DELETE FROM "BuyerMail"');
+    await raw.query('DELETE FROM "BuyerReminder"');
+  });
+
+  // Web test files share one database, and others wipe `Household` (memory: iptv-web-backend-gotchas).
+  afterAll(async () => {
+    await raw.query('DELETE FROM "BuyerMail"');
+    await raw.query('DELETE FROM "WebOrder" WHERE "id" = ANY($1)', [[ORDER_ID, `o${'9'.repeat(32)}`]]);
+    await raw.query('DELETE FROM "Household" WHERE "id" = $1', [HOME]);
+  });
+
+  it('keep an order’s address with its sealed code, and a household’s with its confirmation', async () => {
+    expect(await insert({ id: id('a'), gift: true, sealedCode: 'sealed', mailedAt: at, mailTries: 2, lostTokenHash: hash('l'), lostLinkAt: at })).toStrictEqual({});
+    expect(await insert({ id: id('b'), orderId: null, householdId: HOME, confirmTokenHash: hash('c'), confirmedAt: at })).toStrictEqual({});
+    const order = await client.buyerMail.findUniqueOrThrow({ where: { orderId: ORDER_ID } });
+    expect(order).toMatchObject({ id: id('a'), email: 'buyer@example.com', householdId: null, gift: true, confirmTokenHash: null, confirmedAt: null });
+    expect(order.createdAt).toBeInstanceOf(Date);
+    // Prisma's defaults: not a gift, no tries.
+    const made = await client.buyerMail.create({ data: { id: id('c'), email: 'other@example.com', lang: 'ar', householdId: HOME } });
+    expect(made).toMatchObject({ gift: false, mailTries: 0, sealedCode: null, mailedAt: null });
+  });
+
+  it('refuse a row with no owner or with two', async () => {
+    expect(await insert({ id: id('a'), orderId: null })).toStrictEqual({ code: '23514', constraint: 'BuyerMail_one_owner' });
+    expect(await insert({ id: id('a'), householdId: HOME })).toStrictEqual({ code: '23514', constraint: 'BuyerMail_one_owner' });
+    expect(await insert({ id: id('a'), orderId: `o${'8'.repeat(32)}` })).toStrictEqual({ code: '23503', constraint: 'BuyerMail_orderId_fkey' });
+    expect(await insert({ id: id('a'), orderId: null, householdId: hash('z') })).toStrictEqual({ code: '23503', constraint: 'BuyerMail_householdId_fkey' });
+  });
+
+  it('keep an address trimmed and lower-cased, in one of the four languages', async () => {
+    expect(await insert({ id: id('a'), email: 'Buyer@Example.com' })).toStrictEqual({ code: '23514', constraint: 'BuyerMail_email_lower' });
+    expect(await insert({ id: id('a'), email: 'buyer@example.com ' })).toStrictEqual({ code: '23514', constraint: 'BuyerMail_email_lower' });
+    expect(await insert({ id: id('a'), lang: 'de' })).toStrictEqual({ code: '23514', constraint: 'BuyerMail_lang' });
+    expect(await insert({ id: id('a'), mailTries: -1 })).toStrictEqual({ code: '23514', constraint: 'BuyerMail_mailTries' });
+    for (const lang of ['ar', 'fr', 'es']) {
+      expect(await insert({ id: id('a'), lang }), lang).toStrictEqual({});
+      await raw.query('DELETE FROM "BuyerMail"');
+    }
+  });
+
+  it('give a household’s row none of an order’s fields, and an order’s row no confirmation', async () => {
+    const home = { orderId: null, householdId: HOME };
+    for (const [field, value] of [['gift', true], ['sealedCode', 'sealed'], ['mailedAt', at], ['mailTries', 1], ['lostTokenHash', hash('l')], ['lostLinkAt', at]] as const) {
+      expect(await insert({ id: id('a'), ...home, [field]: value }), field).toStrictEqual({ code: '23514', constraint: 'BuyerMail_order_fields' });
+    }
+    expect(await insert({ id: id('a'), confirmTokenHash: hash('c') })).toStrictEqual({ code: '23514', constraint: 'BuyerMail_household_fields' });
+    expect(await insert({ id: id('a'), confirmedAt: at })).toStrictEqual({ code: '23514', constraint: 'BuyerMail_household_fields' });
+  });
+
+  it('keep one row per order, one per household and address, and each token’s hash once', async () => {
+    expect(await insert({ id: id('a') })).toStrictEqual({});
+    expect(await insert({ id: id('b'), email: 'other@example.com' })).toStrictEqual({ code: '23505', constraint: 'BuyerMail_orderId_key' });
+    expect(await insert({ id: id('c'), orderId: null, householdId: HOME, confirmTokenHash: hash('c') })).toStrictEqual({});
+    expect(await insert({ id: id('d'), orderId: null, householdId: HOME, confirmTokenHash: hash('d') })).toStrictEqual({ code: '23505', constraint: 'BuyerMail_householdId_email_key' });
+    expect(await insert({ id: id('d'), orderId: null, householdId: HOME, email: 'other@example.com', confirmTokenHash: hash('c') })).toStrictEqual({
+      code: '23505',
+      constraint: 'BuyerMail_confirmTokenHash_key',
+    });
+    await raw.query('DELETE FROM "BuyerMail"');
+    expect(await insert({ id: id('a'), lostTokenHash: hash('l') })).toStrictEqual({});
+    await client.webOrder.create({ data: { id: `o${'9'.repeat(32)}`, kind: 'lifetime', codeHash: hash('9') } });
+    expect(await insert({ id: id('b'), orderId: `o${'9'.repeat(32)}`, lostTokenHash: hash('l') })).toStrictEqual({ code: '23505', constraint: 'BuyerMail_lostTokenHash_key' });
+    // The order's sweep (30 days unpaid) takes its address along.
+    expect(await insert({ id: id('b'), orderId: `o${'9'.repeat(32)}` })).toStrictEqual({});
+    await raw.query('DELETE FROM "WebOrder" WHERE "id" = $1', [`o${'9'.repeat(32)}`]);
+    expect((await client.buyerMail.findMany({ select: { id: true } })).map((row) => row.id)).toStrictEqual([id('a')]);
+  });
+
+  it('refuse to delete a household a buyer’s address stands on', async () => {
+    expect(await insert({ id: id('a'), orderId: null, householdId: HOME })).toStrictEqual({});
+    expect(await refusal('DELETE FROM "Household" WHERE "id" = $1', [HOME])).toStrictEqual({ code: '23503', constraint: 'BuyerMail_householdId_fkey' });
+  });
+
+  it('claim a reminder once per owner, address, end and stage, at 30 or 7 days', async () => {
+    // A string, as the column keeps UTC with no zone: `pg` would write a Date in the machine's zone.
+    const end = '2027-12-08 10:00:00';
+    expect(await refusal(REMINDER, [HOME, hash('r'), end, 30])).toStrictEqual({});
+    expect(await refusal(REMINDER, [HOME, hash('r'), end, 30])).toStrictEqual({ code: '23505', constraint: 'BuyerReminder_pkey' });
+    expect(await refusal(REMINDER, [HOME, hash('r'), end, 7])).toStrictEqual({});
+    // Another address, another end (a renewal), another owner: each its own claim.
+    expect(await refusal(REMINDER, [HOME, hash('s'), end, 30])).toStrictEqual({});
+    expect(await refusal(REMINDER, [HOME, hash('r'), '2027-12-08 10:00:00.001', 30])).toStrictEqual({});
+    expect(await refusal(REMINDER, [hash('t'), hash('r'), end, 30])).toStrictEqual({});
+    for (const stage of [0, 1, 14, 31]) {
+      expect(await refusal(REMINDER, [HOME, hash('r'), end, stage]), String(stage)).toStrictEqual({ code: '23514', constraint: 'BuyerReminder_stage' });
+    }
+    const claim = await client.buyerReminder.findUniqueOrThrow({
+      where: { owner_recipientHash_endsAt_stage: { owner: HOME, recipientHash: hash('r'), endsAt: new Date('2027-12-08T10:00:00.000Z'), stage: 7 } },
+    });
+    expect(claim.sentAt).toBeInstanceOf(Date);
   });
 });
 
