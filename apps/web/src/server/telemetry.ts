@@ -55,7 +55,7 @@ export function eventData(event: TelemetryEvent): Prisma.InputJsonObject {
  * Deletes at most `max` events received `TELEMETRY_TTL_MS` or more ago, the oldest first. How many
  * went.
  */
-export async function sweepTelemetry(deps: TelemetryDeps, now: number, max: number = TELEMETRY_SWEEP_MAX): Promise<number> {
+export async function sweepTelemetry(deps: Pick<TelemetryDeps, 'db'>, now: number, max: number = TELEMETRY_SWEEP_MAX): Promise<number> {
   const cutoff = new Date(now - TELEMETRY_TTL_MS);
   return deps.db().$executeRaw`
     DELETE FROM "TelemetryEvent" WHERE "id" IN (

@@ -57,7 +57,7 @@ async function limited(deps: RemoteCodeDeps, request: Request, which: keyof type
 }
 
 /** Deletes the codes that have ended. How many went. */
-export async function sweepRemoteCodes(deps: RemoteCodeDeps, now: number): Promise<number> {
+export async function sweepRemoteCodes(deps: Pick<RemoteCodeDeps, 'db'>, now: number): Promise<number> {
   const { count } = await deps.db.remoteCode.deleteMany({ where: { expiresAt: { lte: new Date(now) } } });
   return count;
 }

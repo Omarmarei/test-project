@@ -184,7 +184,7 @@ export interface SubscribeDeps {
 }
 
 /** Deletes at most `max` unconfirmed rows whose latest mail went `SUBSCRIBE_CONFIRM_MS` or more ago, the oldest first. How many went. */
-export async function sweepSubscribers(deps: SubscribeDeps, now: number, max: number = SUBSCRIBE_SWEEP_MAX): Promise<number> {
+export async function sweepSubscribers(deps: Pick<SubscribeDeps, 'db'>, now: number, max: number = SUBSCRIBE_SWEEP_MAX): Promise<number> {
   const cutoff = new Date(now - SUBSCRIBE_CONFIRM_MS);
   return deps.db().$executeRaw`
     DELETE FROM "Subscriber" WHERE "id" IN (

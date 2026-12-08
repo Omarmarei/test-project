@@ -253,6 +253,50 @@ export function expireCodeMails(client: PrismaClient, now: number): Promise<numb
 }
 
 /**
+ * The orders whose code mail is due again (the daily job's, step 87c): the code still sealed, no
+ * delivery holding it, the order paid, not refunded, less than `CODE_MAIL_RETRY_MS` ago. At most
+ * `max`, the earliest paid first. `deliverCodeMail` claims each one again, so two runs at once
+ * mail it once.
+ */
+export async function dueCodeMails(client: PrismaClient, now: number, max: number): Promise<string[]> {
+  const rows = await client.$queryRaw<{ orderId: string }[]>`
+    SELECT b."orderId" FROM "BuyerMail" AS b JOIN "WebOrder" AS o ON o."id" = b."orderId"
+    WHERE b."sealedCode" IS NOT NULL
+      AND (b."mailedAt" IS NULL OR b."mailedAt" <= ${new Date(now - CODE_MAIL_CLAIM_MS)}::timestamp(3))
+      AND o."paidAt" IS NOT NULL AND o."refundedAt" IS NULL
+      AND o."paidAt" > ${new Date(now - CODE_MAIL_RETRY_MS)}::timestamp(3)
+    ORDER BY o."paidAt", b."id" LIMIT ${max}`;
+  return rows.map((row) => row.orderId);
+}
+
+/** How long a paid order's row is kept while its code is unused: then "Lost your code?" ends for it (support's reissue still works). */
+export const BUYER_UNUSED_KEPT_MS = 365 * 86_400_000;
+
+/**
+ * Deletes at most `max` order rows (the daily job's, step 87c) that are no longer needed:
+ * - a code still **unused** `BUYER_UNUSED_KEPT_MS` after its payment;
+ * - a **used** code that is a lifetime or a gift, once its mail went (or its 7 days ended): no
+ *   reminder will be sent about it.
+ *
+ * "Used" is a licence given by the order's code (a reissue moves the order to its new code). A used
+ * pass bought for oneself stays for its reminders (step 87d sweeps it 30 days after the end); an
+ * unpaid order's row goes with the order (`sweepUnpaidOrders`); a refund deletes its row in its
+ * own transaction. How many went.
+ */
+export function sweepBuyerMails(client: PrismaClient, now: number, max: number): Promise<number> {
+  return client.$executeRaw`
+    DELETE FROM "BuyerMail" WHERE "id" IN (
+      SELECT b."id" FROM "BuyerMail" AS b JOIN "WebOrder" AS o ON o."id" = b."orderId"
+      WHERE o."paidAt" IS NOT NULL AND (
+        (o."paidAt" <= ${new Date(now - BUYER_UNUSED_KEPT_MS)}::timestamp(3)
+          AND NOT EXISTS (SELECT 1 FROM "Licence" AS l WHERE l."voucherHash" = o."codeHash"))
+        OR ((o."kind" = 'lifetime' OR b."gift") AND b."sealedCode" IS NULL
+          AND EXISTS (SELECT 1 FROM "Licence" AS l WHERE l."voucherHash" = o."codeHash")))
+      ORDER BY o."paidAt", b."id" LIMIT ${max}
+    )`;
+}
+
+/**
  * Runs the code mail's delivery after the pingback has answered (`later`: `after()` in the route),
  * never throwing: a failure there is logged by its kind only.
  */
