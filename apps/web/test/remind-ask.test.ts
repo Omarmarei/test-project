@@ -8,7 +8,7 @@ import { createRemindApi } from '../src/phone/api';
 import { t } from '../src/phone/catalog';
 import type { Lang } from '../src/phone/lang';
 import { LANGS } from '../src/phone/lang';
-import { ConfirmPage } from '../src/remind/ConfirmPage';
+import { ConfirmPage, confirmResultKey } from '../src/remind/ConfirmPage';
 import { firstConfirmView, firstRemindNote, mailLinkFits, remindFormShown } from '../src/remind/flow';
 import type { RemindNote } from '../src/remind/flow';
 import { RemindFormBody, remindNote } from '../src/remind/RemindForm';
@@ -132,8 +132,8 @@ const draw = (element: Parameters<typeof renderToStaticMarkup>[0], id: string): 
 const drawRemind = (lang: Lang, link: string | null, mail = true): El => draw(createElement(RemindPage, { lang, link, mail }), 'remind');
 const drawConfirm = (lang: Lang, token: string | null): El => draw(createElement(ConfirmPage, { lang, token }), 'remind-confirm');
 const noop = (): void => undefined;
-const drawForm = (lang: Lang, note: RemindNote): El =>
-  parse(`<div data-testid="root">${renderToStaticMarkup(createElement(RemindFormBody, { lang, prefix: 'remind', note, email: '', ready: true, onEmail: noop, onSubmit: noop }))}</div>`).querySelector(testId('root'))!;
+const drawForm = (lang: Lang, note: RemindNote, prefix = 'remind'): El =>
+  parse(`<div data-testid="root">${renderToStaticMarkup(createElement(RemindFormBody, { lang, prefix, note, email: '', ready: true, onEmail: noop, onSubmit: noop }))}</div>`).querySelector(testId('root'))!;
 
 describe('the reminders page', () => {
   for (const lang of LANGS) {
@@ -187,6 +187,22 @@ describe('the reminders page', () => {
     expect(classes).toStrictEqual(['home__note', 'home__note', 'home__note home__note--warn', 'home__note home__note--warn', 'home__note home__note--warn']);
     expect(byId(drawForm('en', 'sending'), 'remind-send')!.getAttribute('disabled')).toBe('');
   });
+
+  it('points the field at the note line only once there is one', () => {
+    expect(byId(drawForm('en', 'none'), 'remind-email')!.getAttribute('aria-describedby')).toBeNull();
+    expect(byId(drawForm('en', 'sending'), 'remind-email')!.getAttribute('aria-describedby')).toBe('remind-note');
+  });
+
+  it('names its ids and test ids by the prefix (the buy page’s box draws it as `buy-remind`)', () => {
+    const box = drawForm('ar', 'invalid', 'buy-remind');
+    expect(box.querySelector(tag('form'))!.getAttribute('data-testid')).toBe('buy-remind-form');
+    const input = byId(box, 'buy-remind-email')!;
+    expect([input.getAttribute('id'), input.getAttribute('aria-describedby')]).toStrictEqual(['buy-remind-email', 'buy-remind-note']);
+    expect(box.querySelector((e) => e.tag === 'label')!.getAttribute('for')).toBe('buy-remind-email');
+    expect(byId(box, 'buy-remind-note')!.getAttribute('id')).toBe('buy-remind-note');
+    expect(byId(box, 'buy-remind-send')).not.toBeNull();
+    expect(box.querySelectorAll((e) => (e.attrs.id ?? '').startsWith('remind-') || (e.attrs['data-testid'] ?? '').startsWith('remind-'))).toEqual([]);
+  });
 });
 
 describe('the confirmation page', () => {
@@ -215,6 +231,11 @@ describe('the confirmation page', () => {
       }
     });
   }
+
+  it('says, after the press, the words of each answer (none before it)', () => {
+    const keys = (['ready', 'pressing', 'done', 'dead', 'limited', 'unavailable'] as const).map(confirmResultKey);
+    expect(keys).toStrictEqual([null, 'sub.pressing', 'remind.confirm.done', 'remind.confirm.dead', 'sub.pressLimited', 'sub.pressUnavailable']);
+  });
 });
 
 describe('the words', () => {

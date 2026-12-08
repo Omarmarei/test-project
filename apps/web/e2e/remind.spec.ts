@@ -359,12 +359,20 @@ for (const lang of LANGS) {
       expect(buyerCalls(requests)).toEqual([]);
       await fits(page, '[data-testid=remind]', `remind-invalid-${lang}`);
 
+      // An address the server refuses (400): the form stays, the field takes the focus back.
+      await page.getByTestId('remind-email').fill('not-an-address');
+      await page.getByTestId('remind-send').click();
+      await expect.poll(() => buyerCalls(requests).length).toBe(1);
+      await expect(page.getByTestId('remind-form')).toHaveAttribute('data-note', 'invalid');
+      await expect(askNote(page)).toHaveText(t(lang, 'sub.invalid'));
+      await expect(page.getByTestId('remind-email')).toBeFocused();
+
       await page.getByTestId('remind-email').fill(email);
       await page.getByTestId('remind-send').click();
       await expect(askNote(page)).toHaveText(t(lang, 'remind.ask.sent', { hours: EMAIL_CONFIRM_HOURS }));
       await expect(askNote(page)).toBeFocused();
       await expect(page.getByTestId('remind-form')).toHaveCount(0);
-      expect(buyerCalls(requests).map((url) => new URL(url).pathname)).toEqual(['/v1/buyer/remind']);
+      expect(buyerCalls(requests).map((url) => new URL(url).pathname)).toEqual(['/v1/buyer/remind', '/v1/buyer/remind']);
       expect(await homeRows(home, email)).toEqual({ rows: 1, confirmed: 0 });
       expect(await sql('SELECT 1 FROM "BuyerMail" WHERE "householdId" = $1 AND "lang" = $2', [home.householdId, lang])).toBe(1);
       await fits(page, '[data-testid=remind]', `remind-sent-${lang}`);
@@ -387,7 +395,7 @@ for (const lang of LANGS) {
       await expect(page.getByTestId('remind-confirm-press')).toHaveText(t(lang, 'remind.confirm.button'));
       await expect(page.getByTestId('remind-confirm-press')).toBeEnabled();
       // Opening the link confirms nothing (mail scanners open links).
-      expect(buyerCalls(requests)).toHaveLength(1);
+      expect(buyerCalls(requests)).toHaveLength(2);
       expect(await homeRows(home, email)).toEqual({ rows: 1, confirmed: 0 });
       await fits(page, '[data-testid=remind-confirm]', `remind-confirm-${lang}`);
 
@@ -403,7 +411,7 @@ for (const lang of LANGS) {
       await page.reload();
       await page.getByTestId('remind-confirm-press').click();
       await expect(confirm).toHaveAttribute('data-view', 'done');
-      expect(buyerCalls(requests).map((url) => new URL(url).pathname)).toEqual(['/v1/buyer/remind', '/v1/buyer/confirm', '/v1/buyer/confirm']);
+      expect(buyerCalls(requests).map((url) => new URL(url).pathname)).toEqual(['/v1/buyer/remind', '/v1/buyer/remind', '/v1/buyer/confirm', '/v1/buyer/confirm']);
       expect(await homeRows(home, email)).toEqual({ rows: 1, confirmed: 1 });
       await page.getByTestId('remind-confirm-home').click();
       await expect(page).toHaveURL(new RegExp(`/\\?lang=${lang}$`));
