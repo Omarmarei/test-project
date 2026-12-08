@@ -618,8 +618,9 @@ export class LicenceService {
    */
   private async householdBody(db: IDBDatabase, typed: string | null | undefined): Promise<{ body: string; household: HouseholdKeys } | null> {
     const master = readLicenceMaster(await kvValue(db, LICENCE_MASTER_KEY));
-    const named = master === null ? null : await this.named(db, typed);
-    if (master === null || named === null) return null;
+    if (master === null) return null;
+    const named = await this.named(db, typed);
+    if (named === null) return null;
     const keys = licenceKeys(master);
     const household = householdKeys(named);
     return { body: '{"tvId":"' + keys.tvId + '","secret":"' + keys.secret + '","householdId":"' + household.householdId + '","auth":"' + household.auth + '"', household };
