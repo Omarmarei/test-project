@@ -51,8 +51,8 @@ describe('vercel.json', () => {
     expect(DAILY_LIMITS.budgetMs).toBeLessThanOrEqual((dailyRouteModule.maxDuration - 15) * 1000);
   });
 
-  it('keeps the limits the plan set: about 200 mails and a 40 s budget a run, 1000 rows a sweep', () => {
-    expect(DAILY_LIMITS).toStrictEqual({ mails: 200, budgetMs: 40_000, sweep: 1000 });
+  it('keeps the limits the plan set: about 200 code mails and 200 reminders in one 40 s budget a run, 1000 rows a sweep', () => {
+    expect(DAILY_LIMITS).toStrictEqual({ mails: 200, reminders: 200, budgetMs: 40_000, sweep: 1000 });
   });
 });
 

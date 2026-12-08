@@ -17,7 +17,8 @@ import { expect, orderPingback, sql, test } from './support';
  * text out of its box and no tap under 48 px at a Pixel 7's width and a 320 px phone's.
  *
  * The page's tests make their own rows and sign the link with the e2e server's made-up mail
- * secret; the code mail's test (step 87b1) follows a real order's mail to its one-click stop.
+ * secret; the code mail's test (step 87b1) follows a real order's mail to its one-click stop, and
+ * the reminder's (step 87d) a seeded pass's.
  */
 
 const SECRET = E2E_MAIL_ENV.LABLO_MAIL_SECRET;
@@ -140,53 +141,123 @@ test('a link of the wrong shape says at once it isn’t valid, with no request; 
 });
 
 /**
- * Step 87b1 under `next start`: the pingback's `after()` sends the code mail once the answer has
- * gone. Its first try is refused (the memory sender's switch for this address only), the claim is
- * released with a try counted; step 87c's daily route (with the cron's bearer only) tries again,
- * refused once more, and its next run sends it. Its one-click POST then deletes the row. The
- * order's row goes in the `finally` (its buyer row with it).
+ * The daily route (Vercel’s cron, steps 87c and 87d) acts on the whole e2e database: it mails every
+ * code and reminder due and runs every sweep. Only this group calls it, one test after the other,
+ * so one run can’t take the other test’s rows half way.
  */
-test('an order given with an address: the paid pingback answers OK, then mails the code (refused there and by the daily job, sent by its next run); the mail’s stop works', async ({ request, address }) => {
-  const email = `e2e-code-mail-${hex(6)}@example.com`;
-  const made = await request.post('/v1/licence/order', { headers: { 'x-forwarded-for': address }, data: { product: 'lifetime', lang: 'en', email } });
-  expect(made.status()).toBe(201);
-  const { order, code } = (await made.json()) as { order: string; code: string };
-  const tries = (n: number) => sql('SELECT 1 FROM "BuyerMail" WHERE "orderId" = $1 AND "mailTries" = $2 AND "mailedAt" IS NULL', [order, n]);
-  // Vercel's cron (step 87c): the only spec that calls it, as it mails every code still due.
-  const daily = (authorization?: string) => request.get('/v1/cron/daily', { headers: authorization === undefined ? {} : { authorization } });
-  const bearer = `Bearer ${E2E_CRON_ENV.CRON_SECRET}`;
-  try {
-    const switched = (on: boolean) => request.post(`/dev/mail?to=${encodeURIComponent(email)}&refuse=${on ? 1 : 0}`);
-    expect((await switched(true)).status()).toBe(200);
-    const ref = `e2e-87b1-${hex(6)}`;
-    const paid = await orderPingback(request, address, order, 'LABLO_LIFETIME', '0', ref);
-    expect([paid.status(), await paid.text()]).toEqual([200, 'OK']);
-    await expect.poll(() => tries(1), { timeout: 10_000 }).toBe(1);
-    expect((await daily()).status()).toBe(401);
-    expect((await daily(`Bearer ${E2E_CRON_ENV.CRON_SECRET}x`)).status()).toBe(401);
-    expect(await tries(1)).toBe(1);
-    const refusedAgain = await daily(bearer);
-    expect(refusedAgain.status()).toBe(200);
-    expect(((await refusedAgain.json()) as { codeMails: { failed: number } }).codeMails.failed).toBeGreaterThanOrEqual(1);
-    expect(await tries(2)).toBe(1);
-    expect((await switched(false)).status()).toBe(200);
-    const sent = await daily(bearer);
-    expect([sent.status(), sent.headers()['cache-control']]).toEqual([200, 'no-store']);
-    expect(((await sent.json()) as { codeMails: { sent: number } }).codeMails.sent).toBeGreaterThanOrEqual(1);
-    const mails = async () => ((await (await request.get(`/dev/mail?to=${encodeURIComponent(email)}`)).json()) as { mails: { text: string; headers: Record<string, string> }[] }).mails;
-    await expect.poll(async () => (await mails()).length, { timeout: 10_000 }).toBe(1);
-    const [mail] = await mails();
-    expect(mail!.text.split('\n')).toContain(`${code.slice(0, 4)} ${code.slice(4, 8)} ${code.slice(8)}`);
-    expect(await sql('SELECT 1 FROM "BuyerMail" WHERE "orderId" = $1 AND "sealedCode" IS NULL AND "mailedAt" IS NOT NULL', [order])).toBe(1);
-    // The one-click POST from the mail's header (on the request's origin: `next start` names it localhost).
-    const oneClick = new URL(/^<(\S+)>$/.exec(mail!.headers['List-Unsubscribe'] ?? '')![1]!);
-    const stopped = await request.post(`${oneClick.pathname}${oneClick.search}`, { headers: { 'x-forwarded-for': address, 'content-type': 'application/x-www-form-urlencoded' }, data: 'List-Unsubscribe=One-Click' });
-    expect([stopped.status(), await stopped.json()]).toEqual([200, { status: 'stopped' }]);
-    expect(await sql('SELECT 1 FROM "BuyerMail" WHERE "email" = $1', [email])).toBe(0);
-  } finally {
-    await sql('DELETE FROM "Voucher" WHERE "codeHash" = (SELECT "codeHash" FROM "WebOrder" WHERE "id" = $1)', [order]);
-    await sql('DELETE FROM "WebOrder" WHERE "id" = $1', [order]);
-  }
+test.describe('the daily job (Vercel’s cron)', () => {
+  test.describe.configure({ mode: 'serial' });
+
+  /**
+   * Step 87b1 under `next start`: the pingback's `after()` sends the code mail once the answer has
+   * gone. Its first try is refused (the memory sender's switch for this address only), the claim is
+   * released with a try counted; step 87c's daily route (with the cron's bearer only) tries again,
+   * refused once more, and its next run sends it. Its one-click POST then deletes the row. The
+   * order's row goes in the `finally` (its buyer row with it).
+   */
+  test('an order given with an address: the paid pingback answers OK, then mails the code (refused there and by the daily job, sent by its next run); the mail’s stop works', async ({ request, address }) => {
+    const email = `e2e-code-mail-${hex(6)}@example.com`;
+    const made = await request.post('/v1/licence/order', { headers: { 'x-forwarded-for': address }, data: { product: 'lifetime', lang: 'en', email } });
+    expect(made.status()).toBe(201);
+    const { order, code } = (await made.json()) as { order: string; code: string };
+    const tries = (n: number) => sql('SELECT 1 FROM "BuyerMail" WHERE "orderId" = $1 AND "mailTries" = $2 AND "mailedAt" IS NULL', [order, n]);
+    // Vercel's cron (step 87c): the only spec that calls it, as it mails every code still due.
+    const daily = (authorization?: string) => request.get('/v1/cron/daily', { headers: authorization === undefined ? {} : { authorization } });
+    const bearer = `Bearer ${E2E_CRON_ENV.CRON_SECRET}`;
+    try {
+      const switched = (on: boolean) => request.post(`/dev/mail?to=${encodeURIComponent(email)}&refuse=${on ? 1 : 0}`);
+      expect((await switched(true)).status()).toBe(200);
+      const ref = `e2e-87b1-${hex(6)}`;
+      const paid = await orderPingback(request, address, order, 'LABLO_LIFETIME', '0', ref);
+      expect([paid.status(), await paid.text()]).toEqual([200, 'OK']);
+      await expect.poll(() => tries(1), { timeout: 10_000 }).toBe(1);
+      expect((await daily()).status()).toBe(401);
+      expect((await daily(`Bearer ${E2E_CRON_ENV.CRON_SECRET}x`)).status()).toBe(401);
+      expect(await tries(1)).toBe(1);
+      const refusedAgain = await daily(bearer);
+      expect(refusedAgain.status()).toBe(200);
+      expect(((await refusedAgain.json()) as { codeMails: { failed: number } }).codeMails.failed).toBeGreaterThanOrEqual(1);
+      expect(await tries(2)).toBe(1);
+      expect((await switched(false)).status()).toBe(200);
+      const sent = await daily(bearer);
+      expect([sent.status(), sent.headers()['cache-control']]).toEqual([200, 'no-store']);
+      expect(((await sent.json()) as { codeMails: { sent: number } }).codeMails.sent).toBeGreaterThanOrEqual(1);
+      const mails = async () => ((await (await request.get(`/dev/mail?to=${encodeURIComponent(email)}`)).json()) as { mails: { text: string; headers: Record<string, string> }[] }).mails;
+      await expect.poll(async () => (await mails()).length, { timeout: 10_000 }).toBe(1);
+      const [mail] = await mails();
+      expect(mail!.text.split('\n')).toContain(`${code.slice(0, 4)} ${code.slice(4, 8)} ${code.slice(8)}`);
+      expect(await sql('SELECT 1 FROM "BuyerMail" WHERE "orderId" = $1 AND "sealedCode" IS NULL AND "mailedAt" IS NOT NULL', [order])).toBe(1);
+      // The one-click POST from the mail's header (on the request's origin: `next start` names it localhost).
+      const oneClick = new URL(/^<(\S+)>$/.exec(mail!.headers['List-Unsubscribe'] ?? '')![1]!);
+      const stopped = await request.post(`${oneClick.pathname}${oneClick.search}`, { headers: { 'x-forwarded-for': address, 'content-type': 'application/x-www-form-urlencoded' }, data: 'List-Unsubscribe=One-Click' });
+      expect([stopped.status(), await stopped.json()]).toEqual([200, { status: 'stopped' }]);
+      expect(await sql('SELECT 1 FROM "BuyerMail" WHERE "email" = $1', [email])).toBe(0);
+    } finally {
+      await sql('DELETE FROM "Voucher" WHERE "codeHash" = (SELECT "codeHash" FROM "WebOrder" WHERE "id" = $1)', [order]);
+      await sql('DELETE FROM "WebOrder" WHERE "id" = $1', [order]);
+    }
+  });
+
+  /**
+   * Step 87d under `next start`: a pass bought for oneself, used by a TV, whose end is 20 days away
+   * gets its 30-day reminder from the daily route (with the cron's bearer), once: the next run
+   * sends nothing more. It is in the row's language (Arabic), dated in UTC, with the buy page's
+   * link; its one-click stop deletes the row and the reminder's claim.
+   */
+  test('a pass that ends in 20 days: the daily route mails its 30-day reminder once, in the row’s language; its stop deletes the row and the claim', async ({ request, address }) => {
+    const DAY = 86_400_000;
+    const email = `e2e-reminder-${hex(6)}@example.com`;
+    const tv = `e2e-tv-${hex(12)}`.padEnd(43, 't');
+    const order = `o${hex(16)}`;
+    const codeHash = `e2e-code-${hex(12)}`.padEnd(43, 'c');
+    const row = `b${hex(16)}`;
+    // UTC text: a `timestamp` column ignores the zone, so it keeps that UTC time.
+    const now = Date.now();
+    const at = (ms: number): string => new Date(ms).toISOString();
+    const end = now + 20 * DAY;
+    const bought = at(now - 345 * DAY);
+    const daily = () => request.get('/v1/cron/daily', { headers: { authorization: `Bearer ${E2E_CRON_ENV.CRON_SECRET}` } });
+    const mails = async () => ((await (await request.get(`/dev/mail?to=${encodeURIComponent(email)}`)).json()) as { mails: { subject: string; text: string; headers: Record<string, string> }[] }).mails;
+    const claims = () => sql('SELECT 1 FROM "BuyerReminder" WHERE "owner" = $1 AND "recipientHash" = $2 AND "stage" = 30', [tv, recipientHash(email, SECRET)]);
+    try {
+      expect(await sql('INSERT INTO "Trial" ("tvIdHash", "secretHash", "platform") VALUES ($1, $2, $3)', [tv, 's'.repeat(43), 'webos'])).toBe(1);
+      expect(await sql('INSERT INTO "WebOrder" ("id", "kind", "codeHash", "refHash", "createdAt", "paidAt") VALUES ($1, $2, $3, $4, $5::timestamp, $5::timestamp)', [order, 'pass', codeHash, `e2e-ref-${hex(12)}`, bought])).toBe(1);
+      expect(await sql('INSERT INTO "Voucher" ("codeHash", "kind", "maxUses", "uses") VALUES ($1, $2, 1, 1)', [codeHash, 'pass'])).toBe(1);
+      const licence = 'INSERT INTO "Licence" ("tvIdHash", "kind", "until", "store", "receiptHash", "voucherHash", "createdAt") VALUES ($1, $2, $3::timestamp, $4, $5, $6, $7::timestamp)';
+      expect(await sql(licence, [tv, 'pass', at(end), 'voucher', `e2e-receipt-${hex(12)}`, codeHash, bought])).toBe(1);
+      const buyerRow = 'INSERT INTO "BuyerMail" ("id", "email", "lang", "orderId", "gift", "mailTries", "createdAt", "mailedAt") VALUES ($1, $2, $3, $4, false, 0, $5::timestamp, $5::timestamp)';
+      expect(await sql(buyerRow, [row, email, 'ar', order, bought])).toBe(1);
+
+      const first = await daily();
+      expect([first.status(), first.headers()['cache-control']]).toEqual([200, 'no-store']);
+      expect(((await first.json()) as { reminders: { sent: number } }).reminders.sent).toBeGreaterThanOrEqual(1);
+      await expect.poll(async () => (await mails()).length, { timeout: 10_000 }).toBe(1);
+      const [mail] = await mails();
+      const date = new Intl.DateTimeFormat('ar-u-nu-latn', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' }).format(end);
+      expect(mail!.subject).toContain(date);
+      const lines = mail!.text.split('\n');
+      expect(lines.filter((line) => line.includes('://')).map((line) => new URL(line).pathname + new URL(line).search)).toEqual([
+        '/buy?lang=ar',
+        `/remind/stop?t=${encodeURIComponent(signedId(BUYER_STOP, row, SECRET))}&lang=ar`,
+      ]);
+      expect(await claims()).toBe(1);
+
+      expect((await daily()).status()).toBe(200);
+      expect((await mails()).length).toBe(1);
+
+      const oneClick = new URL(/^<(\S+)>$/.exec(mail!.headers['List-Unsubscribe'] ?? '')![1]!);
+      const stopped = await request.post(`${oneClick.pathname}${oneClick.search}`, { headers: { 'x-forwarded-for': address, 'content-type': 'application/x-www-form-urlencoded' }, data: 'List-Unsubscribe=One-Click' });
+      expect([stopped.status(), await stopped.json()]).toEqual([200, { status: 'stopped' }]);
+      expect([await sql('SELECT 1 FROM "BuyerMail" WHERE "email" = $1', [email]), await claims()]).toEqual([0, 0]);
+    } finally {
+      await sql('DELETE FROM "BuyerReminder" WHERE "owner" = $1', [tv]);
+      await sql('DELETE FROM "BuyerMail" WHERE "id" = $1', [row]);
+      await sql('DELETE FROM "Licence" WHERE "voucherHash" = $1', [codeHash]);
+      await sql('DELETE FROM "Voucher" WHERE "codeHash" = $1', [codeHash]);
+      await sql('DELETE FROM "WebOrder" WHERE "id" = $1', [order]);
+      await sql('DELETE FROM "Trial" WHERE "tvIdHash" = $1', [tv]);
+    }
+  });
 });
 
 test('the mail’s one-click POST (RFC 8058) deletes the address too, whatever its body; then the link answers 404', async ({ request, address }) => {

@@ -8,16 +8,20 @@
  * 1. **The code mails still due** (`dueCodeMails`): each claimed and sent again by
  *    `deliverCodeMail`, at most `mails` a run and only while the run is within `budgetMs`. None is
  *    tried while the server has no mail setup (on Vercel until step 34): it would only count a try.
- * 2. **The codes never mailed** within 7 days of the payment are erased (`expireCodeMails`).
- * 3. **The sweeps**, each capped: the buyers' rows no longer needed (`sweepBuyerMails`), the unpaid
- *    orders and their rows (`sweepUnpaidOrders`), and the database-only sweeps the routes run as
- *    they go (unconfirmed subscribers, telemetry, diagnostics reports, remote codes), so that a
- *    quiet site keeps no row past its time either.
+ * 2. **The reminders** (step 87d, `reminders.ts`): 30 and 7 days before a pass bought for oneself
+ *    ends, each claimed first, so it goes once. At most `reminders` a run, within the same budget
+ *    (the code mails go first); none without a mail setup.
+ * 3. **The codes never mailed** within 7 days of the payment are erased (`expireCodeMails`).
+ * 4. **The sweeps**, each capped: the buyers' rows no longer needed (`sweepBuyerMails`, and step
+ *    87d's `sweepEndedRows` 30 days after a pass's end), the reminders' claims past their end, the
+ *    unpaid orders and their rows (`sweepUnpaidOrders`), and the database-only sweeps the routes
+ *    run as they go (unconfirmed subscribers, telemetry, diagnostics reports, remote codes), so
+ *    that a quiet site keeps no row past its time either.
  *
- * Step 87d adds the reminders and the used-pass sweep. The route answers the counts; the log gets
- * an error's kind only.
+ * The route answers the counts; the log gets an error's kind only.
  */
 import { createHash, timingSafeEqual } from 'node:crypto';
+import type { Licence } from '@lablo/protocol';
 import type { PrismaClient } from '../generated/prisma/client';
 import type { CodeMailOutcome } from './buyer-mail';
 import { deliverCodeMail, dueCodeMails, expireCodeMails, sweepBuyerMails } from './buyer-mail';
@@ -27,6 +31,8 @@ import { errorKind } from './health';
 import { apiError, json } from './http';
 import type { MailSetup } from './mail';
 import { mailOffered, mailSetup } from './mail';
+import type { OwnedRow, ReminderOutcome } from './reminders';
+import { dueReminders, ownedRows, ownerEnds, sendReminder, sweepEndedRows, sweepReminderClaims } from './reminders';
 import { sweepRemoteCodes } from './remote-code';
 import { sweepUnpaidOrders } from './sale';
 import { sweepSubscribers } from './subscribe';
@@ -44,13 +50,15 @@ export const CRON_SECRET_MIN = 16;
 export interface DailyLimits {
   /** The code mails one run tries at most. */
   readonly mails: number;
-  /** No mail is started after the run has taken this long (the route may run 60 s). */
+  /** The reminders one run tries at most. */
+  readonly reminders: number;
+  /** No mail is started after the run has taken this long (the route may run 60 s): code mails and reminders together. */
   readonly budgetMs: number;
   /** The rows each sweep deletes at most. */
   readonly sweep: number;
 }
 
-export const DAILY_LIMITS: DailyLimits = { mails: 200, budgetMs: 40_000, sweep: 1000 };
+export const DAILY_LIMITS: DailyLimits = { mails: 200, reminders: 200, budgetMs: 40_000, sweep: 1000 };
 
 /** What the job needs: the database, the mail setup (asked only when a mail is due) and the clock. */
 export interface DailyDeps {
@@ -63,8 +71,14 @@ export interface DailyDeps {
 export interface DailyCounts {
   /** The code mails: sent, failed (tried again tomorrow), none (taken by another delivery), left (due, not tried: the budget ran out); null with no mail setup. */
   readonly codeMails: { readonly sent: number; readonly failed: number; readonly none: number; readonly left: number } | null;
+  /** The reminders: sent, failed (tried again tomorrow), none (claimed first by another run), left (due, not tried: the cap or the budget); null with no mail setup. */
+  readonly reminders: { readonly sent: number; readonly failed: number; readonly none: number; readonly left: number } | null;
   readonly codesExpired: number;
   readonly buyerRows: number;
+  /** Rows about a pass deleted 30 days after its end, or with a lifetime licence or none (step 87d). */
+  readonly endedRows: number;
+  /** Reminders' claims deleted once their end passed. */
+  readonly reminderClaims: number;
   readonly unpaidOrders: number;
   readonly subscribers: number;
   readonly telemetry: number;
@@ -86,6 +100,21 @@ async function retryCodeMails(deps: DailyDeps, client: PrismaClient, start: numb
   return { ...counts, left: due.length - tried };
 }
 
+/** The reminders due now (`rows` and their owners' `ends`), sent in turn while the run is within its cap and budget. */
+async function sendReminders(deps: DailyDeps, client: PrismaClient, rows: readonly OwnedRow[], ends: ReadonlyMap<string, Licence | null>, start: number, origin: string, limits: DailyLimits): Promise<DailyCounts['reminders']> {
+  if (!mailOffered(deps.mail)) return null;
+  const setup = deps.mail();
+  const due = await dueReminders(client, rows, ends, start, setup.secret);
+  const counts: Record<ReminderOutcome, number> = { sent: 0, failed: 0, none: 0 };
+  let tried = 0;
+  for (const reminder of due.slice(0, limits.reminders)) {
+    if (deps.now() - start >= limits.budgetMs) break;
+    counts[await sendReminder(deps, setup, reminder, origin)] += 1;
+    tried += 1;
+  }
+  return { ...counts, left: due.length - tried };
+}
+
 /**
  * Runs the day's work at `deps.now()`; the mails' links are on the mail setup's origin, else
  * `origin` (the request's own, in development). A database error ends the run: what was done stays
@@ -95,14 +124,19 @@ export async function dailyJob(deps: DailyDeps, origin: string, limits: DailyLim
   const client = deps.db();
   const start = deps.now();
   const codeMails = await retryCodeMails(deps, client, start, origin, limits);
+  const rows = await ownedRows(client, start);
+  const ends = await ownerEnds(client, rows);
+  const reminders = await sendReminders(deps, client, rows, ends, start, origin, limits);
   const codesExpired = await expireCodeMails(client, start);
   const buyerRows = await sweepBuyerMails(client, start, limits.sweep);
+  const endedRows = await sweepEndedRows(client, rows, ends, start, limits.sweep);
+  const reminderClaims = await sweepReminderClaims(client, start, limits.sweep);
   const unpaidOrders = await sweepUnpaidOrders(client, start, limits.sweep);
   const subscribers = await sweepSubscribers(deps, start, limits.sweep);
   const telemetry = await sweepTelemetry(deps, start, limits.sweep);
   const diag = await sweepDiag(deps, start, limits.sweep);
   const remoteCodes = await sweepRemoteCodes({ db: client }, start);
-  return { codeMails, codesExpired, buyerRows, unpaidOrders, subscribers, telemetry, diag, remoteCodes };
+  return { codeMails, reminders, codesExpired, buyerRows, endedRows, reminderClaims, unpaidOrders, subscribers, telemetry, diag, remoteCodes };
 }
 
 type Env = Readonly<Record<string, string | undefined>>;
