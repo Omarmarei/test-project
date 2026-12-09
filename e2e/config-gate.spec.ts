@@ -1,11 +1,10 @@
-import { existsSync, mkdirSync, readFileSync } from 'node:fs';
+import { existsSync, mkdirSync } from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import type { Page } from '@playwright/test';
 import { expect, test } from '@playwright/test';
 import type { MockServer } from '../apps/mock-provider/src/server';
 import { P, U, listen, mock } from '../apps/mock-provider/test/helpers';
-import { stripIsolates } from '../packages/core/src/bidi';
 import { devSignedAnswer } from '../tools/engines/src/config';
 import type { ConfigServer } from './config-server';
 import { doc, startConfigServer } from './config-server';
@@ -20,13 +19,12 @@ import { RemoteDriver } from './remote-driver';
  * - `disable-app` arriving through `refreshConfig()` while a channel plays: the player closes,
  *   the keys go to the gate alone, Back asks to leave, and the next refresh, without the rule,
  *   gives the live screen back;
- * - the "update Lablo" screen, in the built webOS bundle from `file://` (the desktop dev app has
- *   no `minVersion`).
+ * - the built webOS bundle from `file://` refusing that dev-signed config since step 34 (it
+ *   trusts only the production keys), so a `minVersion` above it shows no "update Lablo" screen.
  * Screenshots in English and Arabic go to artifacts/screenshots.
  */
 const SHOTS = path.resolve(import.meta.dirname, '../artifacts/screenshots');
 const DIST = path.resolve(import.meta.dirname, '../dist/tv');
-const VERSION = (JSON.parse(readFileSync(path.resolve(import.meta.dirname, '../apps/tv/package.json'), 'utf8')) as { version: string }).version;
 
 const NEWS = { en: 'Lablo 1.0.4 fixes playback on this TV. Update it from the store.', ar: 'يصلح لابلو 1.0.4 التشغيل على هذا التلفاز. حدّثه من المتجر.' };
 const SECOND = { en: 'Our support page has moved.', ar: 'انتقلت صفحة الدعم.' };
@@ -243,35 +241,35 @@ test('disable-app arriving while a channel plays: the player closes, the keys ar
   });
 });
 
-for (const locale of ['en-US', 'ar-SA'] as const) {
-  test(`the webOS bundle below its minVersion asks for an update (${locale})`, async ({ browser }) => {
-    const index = path.join(DIST, 'webos', 'index.html');
-    expect(existsSync(index), `${index} is missing: run pnpm build:tv before pnpm e2e`).toBe(true);
-    // The webOS adapter takes the TV's language from the browser's.
-    const context = await browser.newContext({ locale, viewport: { width: 1920, height: 1080 } });
-    const page = await context.newPage();
-    const errors: string[] = [];
-    page.on('pageerror', (error) => errors.push(`pageerror: ${error.message}`));
-    try {
-      await withServer(devSignedAnswer(doc({ minVersion: { webos: '99.0.0' }, kill: [notices[1]] })), async (server) => {
-        await page.goto(`${pathToFileURL(index).href}?api=${encodeURIComponent(server.origin)}`);
-        await expect(page.getByTestId('onboarding')).toHaveAttribute('data-ready', 'true');
-        const gate = page.getByTestId('gate');
-        // Before the notice: the update.
-        await expect(gate).toHaveAttribute('data-kind', 'update', { timeout: 10_000 });
-        expect(await page.evaluate(() => window.__LABLO_TEST__?.config()?.updateRequired ?? null)).toBe(true);
-        const ar = locale === 'ar-SA';
-        await expect(gate.locator('.gate__title')).toHaveText(ar ? 'حدّث لابلو' : 'Update Lablo');
-        const versions = stripIsolates((await page.getByTestId('gate-versions').textContent()) ?? '');
-        expect(versions).toBe(ar ? `هذا الإصدار: ${VERSION}. المطلوب: 99.0.0 أو أحدث.` : `This version: ${VERSION}. Needed: 99.0.0 or later.`);
-        await page.keyboard.press('ArrowDown');
-        await expect(gate).toHaveAttribute('data-kind', 'update');
-        await page.evaluate(() => document.fonts.ready.then(() => undefined));
-        await page.screenshot({ path: path.join(SHOTS, `gate-update-${ar ? 'ar' : 'en'}.png`), animations: 'disabled' });
-        expect(errors).toEqual([]);
-      });
-    } finally {
-      await context.close();
-    }
-  });
-}
+/**
+ * Since step 34, `config/keys.json` lists production keys, so every TV build (the store bundle and
+ * its test copy) trusts only those, and the dev-signed doc this spec serves is refused like a forged
+ * one: no update screen, no notice, the defaults. The engines hello walk checks the same
+ * (`configCheck(trustsDevKey)`). The update screen itself is covered by gate-state.test.ts and
+ * gate-screen.test.ts: the desktop dev app, which still trusts the dev key, has no `minVersion`
+ * (its platform is `browser`).
+ */
+test('the webOS store bundle refuses a dev-signed doc below its minVersion: no update screen', async ({ browser }) => {
+  const index = path.join(DIST, 'webos', 'index.html');
+  expect(existsSync(index), `${index} is missing: run pnpm build:tv before pnpm e2e`).toBe(true);
+  const context = await browser.newContext({ locale: 'en-US', viewport: { width: 1920, height: 1080 } });
+  const page = await context.newPage();
+  const errors: string[] = [];
+  page.on('pageerror', (error) => errors.push(`pageerror: ${error.message}`));
+  try {
+    await withServer(devSignedAnswer(doc({ minVersion: { webos: '99.0.0' }, kill: [notices[1]] })), async (server) => {
+      await page.goto(`${pathToFileURL(index).href}?api=${encodeURIComponent(server.origin)}`);
+      await expect(page.getByTestId('onboarding')).toHaveAttribute('data-ready', 'true');
+      // The doc was fetched from this server, and refused for its signature.
+      await expect
+        .poll(() => page.evaluate(() => window.__LABLO_TEST__?.config() ?? null), { timeout: 10_000 })
+        .toEqual({ status: 'none', failure: 'bad-signature', issuedAt: null, kill: null, notices: [], updateRequired: false });
+      expect(server.requests()).toBeGreaterThanOrEqual(1);
+      await expect(page.getByTestId('gate')).toHaveCount(0);
+      await expect(page.getByTestId('onboarding')).toHaveAttribute('data-ready', 'true');
+      expect(errors).toEqual([]);
+    });
+  } finally {
+    await context.close();
+  }
+});

@@ -29,7 +29,7 @@ import {
   simLookupId,
   stageWebosSim,
 } from './backup-walk';
-import { LIVE_TEXT } from './live';
+import { LIVE_TEXT, TRIAL_DAYS } from './live';
 import type { WalkCheck, WalkLanguage, WalkState } from './onboarding';
 import { PHONE_NAMES, pairSteps } from './pairing';
 import { SAFE_AREA } from './gallery';
@@ -278,6 +278,13 @@ describe('the walk', () => {
     expect(restoredFailures(liveState({ railSide: 'right' }), CATEGORIES, 'en')).toEqual(['the rail is on the right, expected on the left (the inline start)']);
     expect(restoredFailures(liveState({ liveCount: 1 }), CATEGORIES, 'en')).toEqual(['the header counts 1 channels, expected 2']);
     expect(restoredFailures(liveState({ liveCount: null }), CATEGORIES, 'en')).toEqual(['the header counts no channels, expected 2']);
+    // A store build's never-online trial (step 34, 78x2) holds the header's slot: the group and its count are the rail's selected chip's.
+    const trial = { heading: null, liveCount: null, licence: { kind: 'trial', days: TRIAL_DAYS } };
+    expect(restoredFailures(liveState(trial), CATEGORIES, 'en')).toEqual([]);
+    expect(restoredFailures(liveState(trial, 'ar'), CATEGORIES, 'ar')).toEqual([]);
+    const miscounted = liveState({ ...trial, chips: liveState().chips.map((chip) => (chip.i === 0 ? { ...chip, count: '3' } : chip)) });
+    expect(restoredFailures(miscounted, CATEGORIES, 'en')).toEqual(['rail: chip 0: count "3", expected 2', 'the header counts 3 channels, expected 2']);
+    expect(restoredFailures(liveState({ ...trial, licence: { kind: 'trial', days: 1 } }), CATEGORIES, 'en')).toEqual([`the header's licence countdown is trial at 1 days, expected the trial at ${TRIAL_DAYS}`]);
     const swapped = liveState({ rows: [liveState().rows[0]!, { i: 1, number: '2', name: 'Sport', now: null, nowText: LIVE_TEXT.en.noGuide, next: null }] });
     expect(restoredFailures(swapped, CATEGORIES, 'en')).toEqual(['1 of 2 rows wrong: row 1 (Films): name "Sport"']);
     // In the other language's placeholder.

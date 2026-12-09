@@ -39,7 +39,7 @@ import type { Engine } from './engines';
 import { chromeMajor } from './engines';
 import type { DataCheck } from './fixture';
 import { SAFE_AREA } from './gallery';
-import { listedEntry, railFailures, rowFailures, rowsFilled, unfilledRows } from './live';
+import { listedEntry, railFailures, rowFailures, rowsFilled, shownCount, unfilledRows } from './live';
 import type { Expectation, StoredProfile, WalkCheck, WalkLanguage, WalkState } from './onboarding';
 import {
   KEY,
@@ -314,7 +314,8 @@ export function restoredLanded(state: WalkState, language: WalkLanguage): boolea
 export function restoredFailures(state: WalkState, categories: WalkCheck['categories'], language: WalkLanguage): string[] {
   const failures = railFailures(state, categories, language);
   const entry = state.category === null ? null : listedEntry(categories, state.category);
-  if (entry !== null && state.liveCount !== entry.channels.length) failures.push(`the header counts ${state.liveCount ?? 'no'} channels, expected ${entry.channels.length}`);
+  const count = shownCount(state, state.liveCount);
+  if (entry !== null && count !== entry.channels.length) failures.push(`the header counts ${count ?? 'no'} channels, expected ${entry.channels.length}`);
   failures.push(...rowFailures(state, categories, language));
   return failures;
 }

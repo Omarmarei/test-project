@@ -7,7 +7,7 @@ import type { GridCell } from './guide';
 import { GUIDE_COMPACT_SHAPE } from './guide';
 import { drawnGrid } from './guide-drawn';
 import type { LiveView } from './live';
-import { CHANNELS_VISIBLE, LIVE_CATEGORY, LIVE_TEXT, PLATFORM_BACK_STUB, TV_KEYS, listedEntry, programmeTitle } from './live';
+import { CHANNELS_VISIBLE, LIVE_CATEGORY, LIVE_TEXT, PLATFORM_BACK_STUB, TRIAL_DAYS, TV_KEYS, listedEntry, programmeTitle } from './live';
 import { LOOKS, THEME_COLOURS, lookOf } from './looks';
 import { drawnLook } from './looks-drawn';
 import { drawnMovies } from './movies-drawn';
@@ -914,6 +914,18 @@ describe('evaluateWalk', () => {
     expect(evaluateWalk(stoppedAt('en', 'relaunch', { liveIdle: false }), CHECK)[0]).toMatch(/^the relaunch: .*; saw the live screen, its data requests still running, live · channels 0/);
     expect(evaluateWalk(changedAt('en', 'start-watching', () => ({ liveCount: 2399 })), CHECK)).toEqual(['OK on "Start watching": the live screen lists 2399 channels, expected 2400']);
     expect(evaluateWalk(changedAt('en', 'relaunch', () => ({ liveCount: 2399 })), CHECK)).toEqual(['the relaunch: the header counts 2399 channels, expected 2400']);
+  });
+
+  it("takes a store build's never-online trial in the header's slot (step 34, 78x2): the group and its count are then the rail's chip's", () => {
+    const trial = (): Partial<WalkState> => ({ heading: null, liveCount: null, licence: { kind: 'trial', days: TRIAL_DAYS } });
+    for (const id of ['start-watching', 'relaunch', 'live-category']) expect(evaluateWalk(changedAt('en', id, trial), CHECK), id).toEqual([]);
+    expect(evaluateWalk(changedAt('ar', 'relaunch', trial), CHECK)).toEqual([]);
+    const miscounted = (there: WalkState): Partial<WalkState> => ({ ...trial(), chips: there.chips.map((chip) => (chip.i === 0 ? { ...chip, count: '2,399' } : chip)) });
+    expect(evaluateWalk(changedAt('en', 'start-watching', miscounted), CHECK)).toContain('OK on "Start watching": the live screen lists 2399 channels, expected 2400');
+    expect(evaluateWalk(changedAt('en', 'relaunch', miscounted), CHECK)).toEqual(['the relaunch: rail: chip 0: count "2,399", expected 2400', 'the relaunch: the header counts 2399 channels, expected 2400']);
+    expect(evaluateWalk(changedAt('en', 'relaunch', () => ({ ...trial(), licence: { kind: 'pass', days: 30 } })), CHECK)).toEqual([
+      `the relaunch: the header's licence countdown is pass at 30 days, expected the trial at ${TRIAL_DAYS}`,
+    ]);
   });
 
   it('reports a failed load with its code, and a language that did not switch', () => {

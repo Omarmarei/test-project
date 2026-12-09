@@ -85,14 +85,29 @@ export interface LiveChipView {
   readonly selected: boolean;
 }
 
+/**
+ * The never-online trial's length (step 78x2, `neverOnlinePolicy()`). Since step 34 every store
+ * build trusts only the production keys and counts it, and no build in a test ever verifies a
+ * config, so the walks' TVs show its countdown from this, its first day.
+ */
+export const TRIAL_DAYS = 42;
+
+/** The licence's countdown in the live header (`[data-testid=live-licence]`, step 72b): its `data-kind` and `data-days`. */
+export interface LiveLicenceView {
+  readonly kind: string | null;
+  readonly days: number | null;
+}
+
 /** The live screen as the walk's probe reads it (`LIVE_VIEW_FUNCTION`). */
 export interface LiveView {
   /** The rail entry on show (`data-category`; null off the live screen). */
   readonly category: number | null;
   /** The first row the list draws (`data-top`). */
   readonly top: number | null;
-  /** The header's category label. */
+  /** The header's category label (none while the licence's countdown holds the meta slot). */
   readonly heading: string | null;
+  /** The licence's countdown, which takes the meta line's slot (`headerSlot`) while it shows. Absent or null: none. */
+  readonly licence?: LiveLicenceView | null;
   readonly chips: readonly LiveChipView[];
   readonly rows: readonly LiveRowView[];
   /** Which side of the list the rail is on: `left`, `right`, or `overlap` (null: not both drawn). */
@@ -117,6 +132,7 @@ export const LIVE_VIEW_FUNCTION = `function liveView(live) {
     var channels = live ? live.querySelector('[data-testid="channels"]') : null;
     var info = live ? live.querySelector('[data-testid="live-preview-info"]') : null;
     var rail = live ? live.querySelector('[data-testid="rail"]') : null;
+    var licence = live ? live.querySelector('[data-testid="live-licence"]') : null;
     var side = null;
     if (channels && rail) {
       var r = rail.getBoundingClientRect();
@@ -127,6 +143,7 @@ export const LIVE_VIEW_FUNCTION = `function liveView(live) {
       category: live && live.hasAttribute('data-category') ? Number(live.getAttribute('data-category')) : null,
       top: channels ? Number(channels.getAttribute('data-top')) : null,
       heading: live ? text(live, '.live__category') : null,
+      licence: licence ? { kind: licence.getAttribute('data-kind'), days: licence.hasAttribute('data-days') ? Number(licence.getAttribute('data-days')) : null } : null,
       chips: items(rail).map(function (item) {
         var chip = item.querySelector('.z-chip');
         return {
@@ -297,6 +314,35 @@ export function railFailures(view: LiveView, categories: readonly ListedCategory
   if (selected.join() !== String(view.category)) failures.push(`rail: chips ${span(selected)} selected, expected ${view.category ?? '-'}`);
   const shown = view.category === null ? null : listedEntry(categories, view.category);
   const heading = shown === null ? null : (shown.name ?? LIVE_TEXT[language].all);
-  if (heading !== null && plain(view.heading) !== heading) failures.push(`the header names "${plain(view.heading) ?? ''}", expected "${heading}"`);
+  if (view.licence != null) failures.push(...licenceFailures(view));
+  else if (heading !== null && plain(view.heading) !== heading) failures.push(`the header names "${plain(view.heading) ?? ''}", expected "${heading}"`);
   return failures;
+}
+
+/**
+ * The licence's countdown in the header's meta slot: the never-online trial on its first day,
+ * alone in the slot (the group and its count are then the rail's selected chip's, which
+ * `railFailures` checks).
+ */
+function licenceFailures(view: Pick<LiveView, 'licence' | 'heading'>): string[] {
+  const failures: string[] = [];
+  const licence = view.licence;
+  if (licence == null) return failures;
+  if (licence.kind !== 'trial' || licence.days !== TRIAL_DAYS) {
+    failures.push(`the header's licence countdown is ${licence.kind ?? 'unnamed'} at ${licence.days ?? 'no'} days, expected the trial at ${TRIAL_DAYS}`);
+  }
+  if (view.heading !== null) failures.push(`the header names "${plain(view.heading) ?? ''}" beside the licence countdown, which holds its slot alone`);
+  return failures;
+}
+
+/**
+ * The channel count the live screen gives the group on show: the header's meta line
+ * (`liveCount`, its `data-n`), or, while the licence's countdown holds that slot, the rail's
+ * selected chip, which names the group and its count.
+ */
+export function shownCount(view: Pick<LiveView, 'licence' | 'chips' | 'category'>, liveCount: number | null): number | null {
+  if (view.licence == null) return liveCount;
+  const chip = view.chips.find((c) => c.selected && c.i === view.category);
+  const n = chip === undefined ? '' : digits(chip.count);
+  return n === '' ? null : Number(n);
 }

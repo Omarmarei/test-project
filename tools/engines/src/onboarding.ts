@@ -68,7 +68,7 @@ import type { LookId, LookView } from './looks';
 import { LOOKS, LOOK_VIEW_FUNCTION, SEED_RESULT, lookFailures, lookOf, seedExpression } from './looks';
 import type { MoviesView } from './movies';
 import { MOVIES_BOXES, MOVIES_LABELS, MOVIES_VIEW_FUNCTION, moviesFailures } from './movies';
-import { CHANNELS_VISIBLE, LIVE_BOXES, LIVE_CATEGORY, LIVE_LABELS, LIVE_VIEW_FUNCTION, PLATFORM_BACK_STUB, TV_KEYS, listedEntry, railFailures, rowFailures, rowsFilled, unfilledRows } from './live';
+import { CHANNELS_VISIBLE, LIVE_BOXES, LIVE_CATEGORY, LIVE_LABELS, LIVE_VIEW_FUNCTION, PLATFORM_BACK_STUB, TV_KEYS, listedEntry, railFailures, rowFailures, rowsFilled, shownCount, unfilledRows } from './live';
 import type { FontScript, RunOptions, TvPlatform } from './scenario';
 import { FONT_FACES_FUNCTION, delay, evaluateFonts, fontsSettled, pressKey, readProbe, waitForProbe, watchErrors } from './scenario';
 
@@ -124,7 +124,10 @@ export interface WalkState extends LiveView {
   readonly live: boolean;
   /** The live screen has no data request in flight (`data-pending="0"`): its workers are done with the database. */
   readonly liveIdle: boolean;
-  /** The live screen's channel count for the category on show (its header's `data-n`; null elsewhere). */
+  /**
+   * The live screen's channel count for the category on show (its header's `data-n`; null elsewhere,
+   * and while the licence's countdown holds the header's slot: `shownCount` reads the rail's chip then).
+   */
   readonly liveCount: number | null;
   /** `[data-testid=guide-screen][data-ready=true]`: the grid guide shows (RELAY step 23e). */
   readonly guide: boolean;
@@ -270,6 +273,7 @@ export const WALK_EXPRESSION = `(function () {
     category: view.category,
     top: view.top,
     heading: view.heading,
+    licence: view.licence,
     chips: view.chips,
     rows: view.rows,
     railSide: view.railSide,
@@ -1187,8 +1191,9 @@ function liveFailures(step: WalkStep, state: WalkState, check: WalkCheck, langua
   if (step.rail === true) {
     failures.push(...railFailures(state, check.categories, language));
     const entry = state.category === null ? null : listedEntry(check.categories, state.category);
-    if (entry !== null && state.liveCount !== entry.channels.length) {
-      failures.push(`the header counts ${state.liveCount ?? 'no'} channels, expected ${entry.channels.length}`);
+    const count = shownCount(state, state.liveCount);
+    if (entry !== null && count !== entry.channels.length) {
+      failures.push(`the header counts ${count ?? 'no'} channels, expected ${entry.channels.length}`);
     }
   }
   if (step.rows === true) failures.push(...rowFailures(state, check.categories, language));
@@ -1266,8 +1271,9 @@ export function evaluateWalk(walk: Walk, check: WalkCheck): string[] {
       }
       failures.push(...profileFailures(walk.profile, language));
     }
-    if (step.id === 'start-watching' && step.state !== null && step.state.liveCount !== check.live) {
-      failures.push(`${step.label}: the live screen lists ${step.state.liveCount ?? 'no'} channels, expected ${check.live}`);
+    const listed = step.state === null ? null : shownCount(step.state, step.state.liveCount);
+    if (step.id === 'start-watching' && step.state !== null && listed !== check.live) {
+      failures.push(`${step.label}: the live screen lists ${listed ?? 'no'} channels, expected ${check.live}`);
     }
   }
   if (walk.steps.length < steps.length) failures.push(`only ${walk.steps.length} of ${steps.length} steps ran`);
