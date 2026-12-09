@@ -23,6 +23,7 @@ const BUTTONS: Readonly<Record<LicenceAction, readonly [MessageKey, string, 'pri
   join: ['licence.have', 'licence-join', undefined],
   show: ['licence.show', 'licence-show', undefined],
   tvs: ['licence.tvs', 'licence-tvs', undefined],
+  mail: ['licence.mail', 'licence-mail', undefined],
   buy: ['licence.buy', 'licence-buy', undefined],
   close: ['action.close', 'licence-close', undefined],
 };
@@ -71,7 +72,7 @@ export function checkLine(i18n: AppI18n, check: LicenceCheck): string | null {
 /**
  * The page as drawn, hook-free. `household`: the page has the Lablo code's button (a host, step
  * 73a); `making`: how "Make a Lablo code" went; `buy`: it has a Buy screen, `bought`: a purchase
- * or a voucher worked (step 74a3).
+ * or a voucher worked (step 74a3); `mail`: it has "Get reminders by email" (step 87g2).
  */
 export function LicencePageView({
   i18n,
@@ -84,6 +85,7 @@ export function LicencePageView({
   adding = false,
   buy = false,
   bought = false,
+  mail = false,
 }: {
   i18n: AppI18n;
   view: LicenceView | null;
@@ -95,12 +97,13 @@ export function LicencePageView({
   adding?: boolean;
   buy?: boolean;
   bought?: boolean;
+  mail?: boolean;
 }) {
   const { t } = i18n;
   const text = licenceText(i18n, view, clock);
   const line = checkLine(i18n, check);
   const home = household ? householdLine(i18n, view, making, adding) : null;
-  const actions = licenceActions(view, household, buy);
+  const actions = licenceActions(view, household, buy, mail);
   return (
     <div class="licence__page" data-testid="licence" data-state={view === null ? 'unknown' : view.state} data-reason={view === null || view.reason === null ? '' : view.reason} data-check={check}>
       <header class="licence__header">
@@ -170,7 +173,7 @@ export function LicenceScreen({ page, i18n, binding, focus }: { page: LicencePag
       data-pointer={String(focus.pointer)}
       data-dir={focus.dir}
     >
-      <LicencePageView i18n={i18n} view={page.view.value} check={page.check.value} clock={Date.now()} button={(i) => buttons.item(i)} household={page.household} making={page.making.value} adding={page.adding.value} buy={page.buy !== null} bought={page.bought.value} />
+      <LicencePageView i18n={i18n} view={page.view.value} check={page.check.value} clock={Date.now()} button={(i) => buttons.item(i)} household={page.household} making={page.making.value} adding={page.adding.value} buy={page.buy !== null} bought={page.bought.value} mail={page.mail !== null} />
     </main>
   );
 }

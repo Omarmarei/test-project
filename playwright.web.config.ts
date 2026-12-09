@@ -53,7 +53,7 @@ export default defineConfig({
       // and "Buy on your phone" with the QR's link opened on a phone (step 78w4b2b), and a code bought on the website typed on a TV (step 78w5),
       // and "Not now"'s row with no trial (step 78x1b), and sync's two routes with sealed sections (step 80b2, no TV page),
       // and sync across real TVs (step 80h).
-      testMatch: /(pairing-api|no-plaintext|backup-api|backup-logins|licence-voucher-api|licence-household-api|licence-seats-api|licence-link-api|licence-add-tv-api|licence-two-tvs-api|licence-buy-api|licence-reinstall-api|licence-paymentwall-api|licence-samsung-api|licence-phone-api|licence-website-api|licence-no-trial-api|phone-remote-api|relay-no-plaintext|sync-api|sync-tvs-api)\.spec\.ts$/,
+      testMatch: /(pairing-api|no-plaintext|backup-api|backup-logins|licence-voucher-api|licence-household-api|licence-seats-api|licence-link-api|licence-add-tv-api|licence-two-tvs-api|licence-buy-api|licence-reinstall-api|licence-paymentwall-api|licence-samsung-api|licence-phone-api|licence-mail-api|licence-website-api|licence-no-trial-api|phone-remote-api|relay-no-plaintext|sync-api|sync-tvs-api)\.spec\.ts$/,
     },
     { name: 'remote', testDir: 'e2e', testMatch: /remote-page-api\.spec\.ts$/, use: { ...devices['Pixel 7'], baseURL: `http://127.0.0.1:${PORT}` } },
   ],

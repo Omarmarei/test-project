@@ -11,6 +11,8 @@ import type { HouseholdHost, HouseholdMaking } from './household';
 import { LICENCE_CODE_SCREEN, householdActions, seatLabel } from './household';
 import type { LinkScreen } from './link';
 import { createLink } from './link';
+import type { MailScreen } from './mail';
+import { createMail, mailOffered } from './mail';
 import type { Seats } from './seats';
 import { createSeats } from './seats';
 
@@ -30,7 +32,9 @@ import { createSeats } from './seats';
  * Step 73b1 adds "Type a Lablo code" (no seat, or a seat and no code kept), "Add this TV" (no seat
  * and a code kept, in place of "Make") and "Your TVs" (a seat and a code kept): household.ts.
  * Step 74a3 adds "Buy a licence" before "Close" (a trial, a lock or a pass: buy.ts) with a host
- * that names the household, and the thanks after a purchase or a voucher.
+ * that names the household, and the thanks after a purchase or a voucher. Step 87g2 adds "Get
+ * reminders by email" after "Your TVs" (a TV on a Lablo code with a pass, a host with the mail
+ * link: mail.ts).
  *
  * licence.js code (a lazy file): main-safe as the settings are.
  */
@@ -38,7 +42,7 @@ import { createSeats } from './seats';
 export const LICENCE_SCREEN = 'licence';
 
 /** The page's buttons, in order (the household's when it has one: `licenceActions`). */
-export const LICENCE_ACTIONS = ['check', 'make', 'add', 'join', 'show', 'tvs', 'buy', 'close'] as const;
+export const LICENCE_ACTIONS = ['check', 'make', 'add', 'join', 'show', 'tvs', 'mail', 'buy', 'close'] as const;
 export type LicenceAction = (typeof LICENCE_ACTIONS)[number];
 
 /** The TVs a licence holds (`LICENCE_SEATS_MAX` in `@lablo/protocol/licence`, which licence.js doesn't load: a test pins them equal). */
@@ -106,15 +110,17 @@ export function createLicenceCheck(licence: LicenceSource): LicenceChecker {
 }
 
 /**
- * The page's buttons for `view`: "Check now", the household's (with a host), "Buy a licence" (with
- * a Buy screen, step 74a3, when one can be bought), "Close".
+ * The page's buttons for `view`: "Check now", the household's (with a host), "Get reminders by
+ * email" (with a mail screen, step 87g2, for a TV on a Lablo code with a pass), "Buy a licence"
+ * (with a Buy screen, step 74a3, when one can be bought), "Close".
  */
-export function licenceActions(view: LicenceView | null, household: boolean, buy = false): LicenceAction[] {
+export function licenceActions(view: LicenceView | null, household: boolean, buy = false, mail = false): LicenceAction[] {
   const actions: LicenceAction[] = ['check'];
   if (household) {
     const own = householdActions(view);
     for (let i = 0; i < own.length; i++) actions.push(own[i]!);
   }
+  if (mail && mailOffered(view)) actions.push('mail');
   if (buy && buyable(view)) actions.push('buy');
   actions.push('close');
   return actions;
@@ -138,6 +144,8 @@ export interface LicencePage {
   readonly link: LinkScreen | null;
   /** The Buy screen (step 74a3; `null` without a host that names the household). */
   readonly buy: BuyScreen | null;
+  /** "Get reminders by email" (step 87g2; `null` without a host with the mail link and the API's base). */
+  readonly mail: MailScreen | null;
   /** A purchase or a voucher worked since the page opened: it thanks. */
   readonly bought: ReadonlySignal<boolean>;
   /** Opens the page on "Check now". */
@@ -284,7 +292,21 @@ export function createLicencePage(options: LicencePageOptions): LicencePage {
           done: thank,
         });
 
-  const actions = (): LicenceAction[] => licenceActions(licence.view.peek(), host !== undefined, buy !== null);
+  // "Get reminders by email" (step 87g2): the household's mail link, the website on the API's base.
+  const mail =
+    host === undefined || host.mailLink === undefined || host.base === undefined
+      ? null
+      : createMail({
+          nav,
+          host: {
+            mailLink: () => host.mailLink!(),
+            base: host.base,
+            ...(host.lang === undefined ? {} : { lang: () => host.lang!() }),
+          },
+          timers: options.timers,
+        });
+
+  const actions = (): LicenceAction[] => licenceActions(licence.view.peek(), host !== undefined, buy !== null, mail !== null);
   const zone = (): ZoneSpec => ({ kind: 'list', id: 'actions', axis: 'horizontal', count: actions().length });
 
   const show = (): void => {
@@ -308,6 +330,7 @@ export function createLicencePage(options: LicencePageOptions): LicencePage {
     seats,
     link,
     buy,
+    mail,
     bought,
     open() {
       // A check from an earlier opening still running shows as such; a finished one's line is gone.
@@ -332,6 +355,7 @@ export function createLicencePage(options: LicencePageOptions): LicencePage {
             else seats?.join.open();
           }
           else if (action === 'tvs') seats?.tvs.open(null);
+          else if (action === 'mail') mail?.open();
           else if (action === 'buy') buy?.open();
           else nav.pop();
         },

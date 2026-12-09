@@ -145,6 +145,10 @@ const LONG_LABEL = { en: LATIN_LABEL, ar: 'تلفاز غرفة المعيشة ا
 
 /** The live header's meta line's spare room with Larger text, in px (step 84f: Spanish's clock is up to 25 px wider). */
 const HEADER_ROOM = 40;
+/** A household's mail link of the server's shape (`MAIL_LINK_TOKEN`, step 87g1), answered on the page's route (step 87g2). */
+const MAIL_TOKEN = 'aGgaGgaGgaGgaGgaGgaGgaGgaGgaGgaGgaGgaGgaGgY.1799999999999.bWFjbWFjbWFjbWFjbWFjbWFjbWFjbWFjbWFjbWFjbWE';
+/** The TV's ask for it (the stand-in has no such route). */
+const MAIL_LINK = '**/v1/licence/mail-link';
 
 for (const { locale, tag } of [
   { locale: 'en-US', tag: 'en' },
@@ -880,6 +884,32 @@ for (const { locale, tag } of [
             await remote.go(back, 'licence/actions/1');
             config.licence.household = null;
             await remote.go(back, 'licence/actions/0');
+            // "Get reminders by email" (step 87g2): a pass on the code kept here gives the row after Your TVs; its QR,
+            // then no QR: the longest of its three lines written in, "Try again" first.
+            config.licence.next = { state: 'licensed', licence: { kind: 'pass', until: Date.now() + 200 * 86_400_000 }, seats: 5 };
+            await remote.press('OK');
+            await expect(page.getByTestId('licence-mail')).toBeVisible({ timeout: 15_000 });
+            await look('settings-licence-mail-row');
+            await page.route(MAIL_LINK, (route) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ token: MAIL_TOKEN, exp: Date.now() + 7_200_000 }) }));
+            for (let i = 1; i <= 3; i += 1) await remote.go(next, `licence/actions/${i}`);
+            await remote.go('OK', 'licence-mail/actions/0');
+            await expect(page.getByTestId('licence-mail')).toHaveAttribute('data-phase', 'ready', { timeout: 15_000 });
+            await look('licence-mail');
+            await remote.go('OK', 'licence/actions/3');
+            await page.unroute(MAIL_LINK);
+            await page.route(MAIL_LINK, (route) => route.fulfill({ status: 503, contentType: 'application/json', body: '{"error":"unavailable"}' }));
+            await remote.press('OK');
+            await expect(page.getByTestId('licence-mail')).toHaveAttribute('data-phase', 'failed', { timeout: 15_000 });
+            await remote.expectFocus('licence-mail/actions/0');
+            const troubles = [CATALOG[tag]['licence.mailCode'], CATALOG[tag]['licence.mailNetwork'], CATALOG[tag]['licence.mailUnavailable']];
+            await page.evaluate((line) => {
+              document.querySelector('[data-testid=licence-mail-error]')!.textContent = line;
+            }, troubles.reduce((longest, line) => (line.length > longest.length ? line : longest)));
+            await look('licence-mail-failed');
+            await page.unroute(MAIL_LINK);
+            await remote.go(next, 'licence-mail/actions/1');
+            await remote.go('OK', 'licence/actions/3');
+            for (let i = 2; i >= 0; i -= 1) await remote.go(back, `licence/actions/${i}`);
             // The lock card (step 72c): the server says locked; Back out of Settings meets the card. Then "Check now"
             // failing, "Exit Lablo?" over it, and the longer line of a TV not checked for too long; a trial lifts it again.
             config.licence.next = { state: 'locked' };
