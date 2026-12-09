@@ -349,7 +349,8 @@ licence's setup refuses a missing or dev `LABLO_LICENCE_KEY` the same way, for i
 3. **The public files** (config.md, `speedTest` and `testStream`):
    - **the speed test file:** `head -c 25000000 /dev/urandom > speed-25mb.bin`, then
      `npx wrangler r2 object put <public bucket>/test/speed-25mb.bin --file speed-25mb.bin
-     --content-type application/octet-stream --remote`;
+     --content-type application/octet-stream --cache-control no-store --remote` (`no-store` reaches
+     the TV, so its browser never keeps 25 MB; the Cache Rule below still caches it at the edge);
    - **the test stream** (a 60 s test card with a 1 kHz tone, H.264 720p and AAC, 4 s segments;
      checked with ffmpeg 7 in leg 182):
      `ffmpeg -f lavfi -i "testsrc2=size=1280x720:rate=25" -f lavfi -i
@@ -360,7 +361,10 @@ licence's setup refuses a missing or dev `LABLO_LICENCE_KEY` the same way, for i
      application/vnd.apple.mpegurl` for the playlist, `video/mp2t` for the segments);
    - **a Cache Rule** on the public host's `/test/*`: eligible for cache, the cache key's query
      string set to "Ignore query string" (the TV adds `?t=<time>` to the speed link so its own cache
-     never answers), and an Edge TTL that caches the file at the edge. Then check: `curl -sI
+     never answers), an Edge TTL of "Ignore cache-control header and use this TTL" (the speed
+     file's `no-store` would otherwise keep it out of the edge), and the Browser TTL left at
+     "Respect origin TTL" (so `no-store` still reaches the TV). wrangler's login can't make it
+     (its scopes read zones only): the dashboard, Caching › Cache Rules. Then check: `curl -sI
      "https://media.<domain>/test/speed-25mb.bin?t=1"` and again with `?t=2`: the second says
      `cf-cache-status: HIT`; with `-H "Origin: https://example.com"` the answer carries
      `access-control-allow-origin: *`.

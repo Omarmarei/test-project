@@ -1,4 +1,4 @@
 {
-  "doc": "{\"v\":1,\"issuedAt\":1796832638419,\"expiresAt\":1812384638419,\"minVersion\":{},\"kill\":[],\"blocklist\":{\"salt\":\"QtHj17D-F3HxhSWwfvhERM83_Cu0K5lHS7cQ_PczpBA\",\"hashes\":[]},\"flags\":{},\"tunables\":{},\"licence\":{\"rules\":[],\"trialDays\":42,\"graceDays\":7,\"tokenKeys\":[\"bnD_KQ-9CR7uhghFsEOpqQxbdoskR8SHZQKr5oBjG8s\"]}}",
-  "sig": "DM9JA8YIt6I7posQFad25nv_kOxBCN_g8J2SY7CntXbHWiprpk-2766qkPDBLmiL23lbe1RITdALrfEncfXLAg"
+  "doc": "{\"v\":1,\"issuedAt\":1796845521040,\"expiresAt\":1812397521040,\"minVersion\":{},\"kill\":[],\"blocklist\":{\"salt\":\"QtHj17D-F3HxhSWwfvhERM83_Cu0K5lHS7cQ_PczpBA\",\"hashes\":[]},\"flags\":{},\"tunables\":{},\"testStream\":{\"url\":\"https://media.lablo.net/test/pattern.m3u8\"},\"speedTest\":{\"url\":\"https://media.lablo.net/test/speed-25mb.bin\",\"bytes\":25000000},\"licence\":{\"rules\":[],\"trialDays\":42,\"graceDays\":7,\"tokenKeys\":[\"bnD_KQ-9CR7uhghFsEOpqQxbdoskR8SHZQKr5oBjG8s\"]}}",
+  "sig": "LhZr6T3a0Wsg-arrUCP_KKjnSYzWgW2gq9fMpkJHvfcmACqVFtAePupkUsU2Wnqbss0TyH_RrSObADgduF7eAQ"
 }
