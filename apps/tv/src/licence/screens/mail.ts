@@ -117,11 +117,12 @@ export function createMail(options: MailOptions): MailScreen {
   const onTop = (): boolean => screen !== null && nav.top === screen;
   /** The screen is on the stack (perhaps under another): its answers still count. */
   const shown = (): boolean => screen !== null && screen.open;
-  /** The buttons follow the phase; the focus goes to the first (on top only). */
+  /**
+   * The buttons follow the phase, under another screen too (so they are right when it closes). The
+   * focus is on the first already: each phase change comes from a one-button phase or "Try again".
+   */
   const show = (): void => {
-    if (!onTop()) return;
-    for (const one of zones()) screen!.update(one);
-    screen!.focus('actions', 0);
+    if (screen !== null) for (const one of zones()) screen.update(one);
   };
   const stop = (): void => {
     asking += 1;

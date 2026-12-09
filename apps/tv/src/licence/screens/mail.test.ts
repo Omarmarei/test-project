@@ -247,14 +247,70 @@ describe('"Get reminders by email" on the navigator', () => {
     expect([long.mail.phase.value, long.mail.trouble.value, long.mail.code.value]).toEqual(['failed', 'unavailable', null]);
   });
 
-  it('an answer still counts under another screen; the focus stays with that one', async () => {
+  it('an answer still counts under another screen; the focus stays with that one, and the buttons are right when it closes', async () => {
     const { nav, mail, asks } = setup();
     mail.open();
     nav.push({ id: 'over', zones: [{ kind: 'list', id: 'buttons', axis: 'horizontal', count: 1 }] });
+    asks[0]!.resolve({ ok: false, failure: 'network' });
+    await settle();
+    expect([mail.phase.value, mail.trouble.value]).toEqual(['failed', 'network']);
+    expect(nav.snapshot()).toMatchObject({ screen: 'over' });
+    nav.pop();
+    expect(nav.snapshot()).toMatchObject({ screen: LICENCE_MAIL_SCREEN, zone: 'actions', index: 0 });
+    expect(nav.top.zone('actions')).toMatchObject({ count: 2 });
+    nav.handle('RIGHT');
+    expect(nav.snapshot()).toMatchObject({ screen: LICENCE_MAIL_SCREEN, index: 1 });
+  });
+
+  it('an answer from before Back and an open again is dropped, a throw too; the new ask\'s answer counts', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const { nav, mail, asks, timers } = setup();
+    mail.open();
+    nav.handle('BACK');
+    mail.open();
+    expect(asks).toHaveLength(2);
+    asks[0]!.resolve(ok(TOKEN.replace('1799999999999', '1700000000000')));
+    await settle();
+    expect([mail.phase.value, mail.code.value, timers.length]).toEqual(['asking', null, 0]);
+    asks[1]!.resolve(ok());
+    await settle();
+    expect([mail.phase.value, mail.code.value?.link]).toEqual(['ready', LINK]);
+    nav.handle('BACK');
+    mail.open();
+    nav.handle('BACK');
+    mail.open();
+    asks[2]!.reject(new Error('worker gone'));
+    await settle();
+    expect([mail.phase.value, mail.trouble.value]).toEqual(['asking', null]);
+    asks[3]!.resolve({ ok: false, failure: 'refused' });
+    await settle();
+    expect([mail.phase.value, mail.trouble.value]).toEqual(['failed', 'code']);
+    warn.mockRestore();
+  });
+
+  it('popped without Close or Back (the lock pops every screen): a late answer or a throw changes nothing, its refresh asks nothing', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const { nav, mail, asks, timers } = setup();
+    mail.open();
+    nav.pop();
+    expect(nav.top.id).toBe(LICENCE_SCREEN);
     asks[0]!.resolve(ok());
     await settle();
+    expect([mail.phase.value, mail.code.value, timers.length]).toEqual(['asking', null, 0]);
+    mail.open();
+    nav.pop();
+    asks[1]!.reject(new Error('worker gone'));
+    await settle();
+    expect([mail.phase.value, mail.trouble.value]).toEqual(['asking', null]);
+    // Ready, then popped: the refresh, when it runs, asks nothing.
+    mail.open();
+    asks[2]!.resolve(ok());
+    await settle();
     expect(mail.phase.value).toBe('ready');
-    expect(nav.snapshot()).toMatchObject({ screen: 'over' });
+    nav.pop();
+    timers[0]!.run();
+    expect(asks).toHaveLength(3);
+    warn.mockRestore();
   });
 
   it('opening it while it shows does nothing', () => {
