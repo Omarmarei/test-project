@@ -168,6 +168,8 @@ const RELAY_RULES = {
  *   constants in that file and chosen by `SAMSUNG_DPI_ZONE`; service-request.ts checks the origin.
  * - **The mail provider** (step 88a, decision 17): `apps/web/src/server/resend-sender.ts`, at
  *   Resend's `api.resend.com` only, a constant in that file; service-request.ts checks the origin.
+ * - **The mail warning's push** (step 88b): `apps/web/src/server/ntfy-alert.ts`, at `ntfy.sh` only,
+ *   a constant in that file (the topic URL from env must be on it); service-request.ts checks the origin.
  * - **The helper page's requests to the relay** (step 79c1, ADR-017 "The family helper"):
  *   `apps/web/src/remote/relay-http.ts` runs in the phone's browser and opens a room and knocks on
  *   a TV's door at the build's relay origin only (checked before `fetch`, with only a door's and a
@@ -417,13 +419,14 @@ export default defineConfig(
     rules: NO_OUTBOUND_RULES,
   },
   {
-    // ... except the phone page's requests, the R2 and Upstash adapters, Samsung's DPI client, the Resend sender and the helper page's relay requests (FETCH_ALLOWED_RULES).
+    // ... except the phone page's requests, the R2 and Upstash adapters, Samsung's DPI client, the Resend sender, the mail warning's push and the helper page's relay requests (FETCH_ALLOWED_RULES).
     files: [
       'apps/web/src/phone/api.ts',
       'apps/web/src/server/r2-blob-store.ts',
       'apps/web/src/server/upstash-rate-limiter.ts',
       'apps/web/src/server/stores/samsung-dpi.ts',
       'apps/web/src/server/resend-sender.ts',
+      'apps/web/src/server/ntfy-alert.ts',
       'apps/web/src/remote/relay-http.ts',
     ],
     rules: FETCH_ALLOWED_RULES,

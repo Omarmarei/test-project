@@ -286,6 +286,36 @@ describe('the Resend sender (RELAY step 88a, decision 17)', () => {
   });
 });
 
+describe('the mail warning’s push (RELAY step 88b, decision 17)', () => {
+  const NTFY = 'apps/web/src/server/ntfy-alert.ts';
+
+  it('lets the push call fetch: ntfy.sh, pinned in the file', async () => {
+    expect(await lint(NTFY, "export const a = (url: string) => fetch(url, { method: 'POST' });\n")).toEqual([]);
+  });
+
+  it.each([
+    ['export const a = new XMLHttpRequest();\n', 'no-restricted-globals'],
+    ["export const a = new WebSocket('wss://ntfy.sh/x/ws');\n", 'no-restricted-globals'],
+    ["export const a = new EventSource('https://ntfy.sh/x/sse');\n", 'no-restricted-globals'],
+    ["import https from 'node:https';\nexport const a = https;\n", 'no-restricted-imports'],
+    ["import { request } from 'undici';\nexport const a = request;\n", 'no-restricted-imports'],
+    ["export const a = import('node:http');\n", 'no-restricted-syntax'],
+  ])('still refuses the rest there: %s', async (code, rule) => {
+    expect(await rejected(NTFY, code)).toBe(rule);
+  });
+
+  it.each([
+    'apps/web/src/server/mail-meter.ts',
+    'apps/web/src/server/mail.ts',
+    'apps/web/src/server/daily.ts',
+    'apps/web/src/server/ntfy-alert.tsx',
+    'apps/web/src/server/ntfy/alert.ts',
+    'apps/web/src/app/ntfy-alert.ts',
+  ])('refuses fetch in every other file: %s', async (file) => {
+    expect(await rejected(file, "export const a = () => fetch('https://ntfy.sh/x', { method: 'POST' });\n")).toBe('no-restricted-globals');
+  });
+});
+
 describe('the remote page’s socket (RELAY step 77d2, ADR-017)', () => {
   const SOCKET = 'apps/web/src/remote/socket.ts';
 

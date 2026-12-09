@@ -1,8 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Mail } from '../src/server/mail';
 import { createMailSetup, isMemorySender, MAIL_ENV, mailOffered, MemoryMailSender } from '../src/server/mail';
+import type { QuotaWatch } from '../src/server/mail-meter';
+import { MailMeter, warningText } from '../src/server/mail-meter';
 import type { ResendOptions, ResendSetup } from '../src/server/resend-sender';
-import { MailRefusal, RESEND_RETRY_DEFAULT_MS, RESEND_RETRY_MAX_MS, RESEND_SPACING_MS, RESEND_TIMEOUT_MS, ResendMailSender, resendSetupFrom } from '../src/server/resend-sender';
+import { resetServices } from '../src/server/services';
+import { MailRefusal, quotaFrom, RESEND_ORIGIN, RESEND_RETRY_DEFAULT_MS, RESEND_RETRY_MAX_MS, RESEND_SPACING_MS, RESEND_TIMEOUT_MS, ResendMailSender, resendSetupFrom } from '../src/server/resend-sender';
 
 /**
  * The Resend sender (decision 17, RELAY step 88a), against a fake `fetch` only: nothing here
@@ -272,6 +275,72 @@ describe('the spacing between calls', () => {
   });
 });
 
+describe('what it tells its watch (step 88b)', () => {
+  const takenWith =
+    (headers: Record<string, string>): (() => Response) =>
+    () =>
+      new Response(JSON.stringify({ id: '49a3999c-0ce1-4ea6-ab68-afcd6dc2e794' }), { status: 200, headers: { 'content-type': 'application/json', ...headers } });
+
+  /** A watch that writes down what it was told, and then resolves, rejects or throws. */
+  function watching(how: 'resolve' | 'reject' | 'throw' = 'resolve'): { readonly watch: QuotaWatch; readonly told: string[] } {
+    const told: string[] = [];
+    const end = (): Promise<void> => {
+      if (how === 'throw') throw new Error('the watch broke');
+      return how === 'reject' ? Promise.reject(new Error('the watch broke')) : Promise.resolve();
+    };
+    const watch: QuotaWatch = {
+      taken: (quota) => {
+        told.push(`taken ${String(quota.day)} ${String(quota.month)}`);
+        return end();
+      },
+      capped: (cap) => {
+        told.push(`capped ${cap}`);
+        return end();
+      },
+    };
+    return { watch, told };
+  }
+
+  it('tells each taken mail’s used counts, from Resend’s two headers', async () => {
+    const { watch, told } = watching();
+    const post = answering(takenWith({ 'x-resend-daily-quota': '80', 'x-resend-monthly-quota': ' 2400 ' }), takenWith({ 'x-resend-monthly-quota': '0' }), takenWith({}));
+    const resend = sender(post, { watch });
+    for (let i = 0; i < 3; i++) await resend.send(MAIL);
+    expect(told).toStrictEqual(['taken 80 2400', 'taken null 0', 'taken null null']);
+  });
+
+  it.each(['80/100', '80 100', '-1', '+80', '8e1', '0x50', '80.0', '1234567890', '', 'eighty'])('reads digits only: %j is no count', (value) => {
+    expect(quotaFrom(new Headers({ 'x-resend-daily-quota': value, 'x-resend-monthly-quota': value }))).toStrictEqual({ day: null, month: null });
+  });
+
+  it('reads up to 9 digits, each header for its own count', () => {
+    expect(quotaFrom(new Headers({ 'x-resend-daily-quota': '123456789' }))).toStrictEqual({ day: 123_456_789, month: null });
+    expect(quotaFrom(new Headers({ 'x-resend-monthly-quota': '007' }))).toStrictEqual({ day: null, month: 7 });
+  });
+
+  it('tells a quota refusal which cap it met, and no other refusal', async () => {
+    const { watch, told } = watching();
+    for (const [status, name] of [
+      [429, 'daily_quota_exceeded'],
+      [429, 'monthly_quota_exceeded'],
+      [429, 'rate_limit_exceeded'],
+      [403, 'daily_quota_exceeded'],
+      [500, 'monthly_quota_exceeded'],
+    ] as const) {
+      await refused(sender(answering(refusal(status, name)), { watch }).send(MAIL));
+    }
+    expect(told).toStrictEqual(['capped day', 'capped month']);
+  });
+
+  it.each(['reject', 'throw'] as const)('never lets the watch change a mail’s outcome: a watch that fails (%s) is one line', async (how) => {
+    const { watch, told } = watching(how);
+    await expect(sender(answering(takenWith({ 'x-resend-daily-quota': '81' })), { watch }).send(MAIL)).resolves.toBeUndefined();
+    expect((await refused(sender(answering(refusal(429, 'daily_quota_exceeded')), { watch }).send(MAIL))).code).toBe('MAIL_QUOTA');
+    expect(told).toStrictEqual(['taken 81 null', 'capped day']);
+    expect(warned).toStrictEqual(['warn: mail: the quota watch failed', 'warn: mail: the quota watch failed', 'warn: mail: Resend refused a mail: MAIL_QUOTA (429 daily_quota_exceeded)']);
+  });
+});
+
 describe('the mail setup on Vercel (step 88a)', () => {
   const SECRET = 'mail-secret-88a-made-up-for-the-tests';
   const ORIGIN = 'https://lablo.example';
@@ -306,6 +375,38 @@ describe('the mail setup on Vercel (step 88a)', () => {
       const setup = createMailSetup(env);
       expect(setup.sender).toBeInstanceOf(MemoryMailSender);
       expect(isMemorySender(setup.sender)).toBe(true);
+      expect(setup.meter).toBeUndefined();
+    }
+  });
+
+  it('gives Resend its meter (step 88b), and the meter’s own settings never stop the mail', () => {
+    expect(createMailSetup(ALL).meter).toBeInstanceOf(MailMeter);
+    expect(warned).toStrictEqual([]);
+    const odd = createMailSetup({ ...ALL, LABLO_MAIL_WARN_AT: '800', LABLO_ALERT_NTFY_URL: 'https://example.com/made_up_topic_88b' });
+    expect(odd.sender).toBeInstanceOf(ResendMailSender);
+    expect(odd.meter).toBeInstanceOf(MailMeter);
+    expect(warned).toStrictEqual(['warn: mail: LABLO_MAIL_WARN_AT is not a whole number from 1 to 99: the warning comes at 80']);
+  });
+
+  it('wires the meter end to end: Resend’s count, LABLO_MAIL_WARN_AT, the push to LABLO_ALERT_NTFY_URL, the services’ limiter (step 88b)', async () => {
+    const posted: [string, string][] = [];
+    const ntfy = 'https://ntfy.sh/made_up_topic_88b';
+    vi.stubGlobal('fetch', ((input: RequestInfo | URL, init?: RequestInit) => {
+      posted.push([String(input), String(init?.body)]);
+      const resend = String(input).startsWith(RESEND_ORIGIN);
+      return Promise.resolve(new Response('{"id":"x"}', { status: 200, headers: resend ? { 'x-resend-daily-quota': '50' } : {} }));
+    }) as typeof fetch);
+    try {
+      const setup = createMailSetup({ ...ALL, LABLO_MAIL_WARN_AT: '50', LABLO_ALERT_NTFY_URL: ntfy });
+      await setup.sender.send(MAIL);
+      expect(posted.map(([url]) => url)).toStrictEqual([`${RESEND_ORIGIN}/emails`, ntfy]);
+      expect(posted[1]![1]).toBe(warningText.day(50));
+      expect(setup.meter?.today()).toBe(50);
+      // No services on Vercel here: the limiter throws, so the month goes uncounted and this process warns alone.
+      expect(warned).toStrictEqual(['warn: mail: the count failed (Error)', "warn: mail: the warning's check failed (Error)", `warn: mail: ${warningText.day(50)} (pushed)`]);
+    } finally {
+      vi.unstubAllGlobals();
+      resetServices();
     }
   });
 
