@@ -264,6 +264,32 @@ Relay leg 411, at Omar's word of 2026-12-08 ("lg tv is on when the relay want to
 - **The stalls are the mock's.** Its live TS is paced one chunk per 300 ms `setInterval` tick with no clock correction, and on this PC the ticks come late: 120.06 s of wall time brought 122.2 s of video where real time plus the 6 s burst is 126 s (3.2% slow). The TV's 6 s lead drains about 1 s every 31 s; at empty webOS rebuffers about 9 s at a 1x inflow, then the lead drains again (a stall every 4.5–5 min, the first at 100 s). Leg 217's "9 s buffering 100–130 s after open" was this. RELAY step 42 holds the fix (pace from the clock) for before the next soak.
 - **Left on the TV:** Lablo closed (`ares-launch --close`) after the checks, its data as before plus the refreshed catalog and guide; the test source still points at this PC's mock (192.168.1.x:8080), which is stopped.
 
+## From the LG TV (2026-12-09, leg 424)
+
+Relay leg 424, at Omar's word of 2026-12-09 14:42 ("i opened lg tv"): the LG's open parts of steps 41 and 42. Store build 1.1.0 of `4b2f7b1` (main after step 88) installed in place over leg 411's `1c59297`. The TV at 192.168.1.x, the mock at 192.168.1.x:8080 with its log stamped in µs; driven from this PC through `ares-inspect` with nobody at the TV, Lablo muted after each launch. Scripts in the gitignored `artifacts/424-tools/`.
+
+- **Holding LEFT across a day (41): pass.** A held key sent as a remote sends it: one `rawKeyDown`, then `autoRepeat` keydowns at a fixed rate on a timer, then one `keyUp` (`hold.mjs`). A recorder in the page (`holdrec.js`) logged each keydown and every frame's focused minute. Channel 1 (`101`, seven days of archive, mostly 30-minute programmes):
+
+  | Hold | Keys reached the page | Focus moved | Key to the frame that moved | Frames |
+  |---|---|---|---|---|
+  | LEFT, 20 a second | 60 of 60, a median 43 ms apart | from now (Wed 9 Dec 14:47) to Tue 8 Dec 01:00, across midnight | median 25 ms, p90 47, max 115 | median 17 ms, max 133, 2 over 100 ms; one 62 ms long task |
+  | LEFT, 10 a second | 100 of 100 | every key one cell, to Sat 5 Dec 10:30, across three midnights | median 7 ms, p90 31, max 60 | max 67 ms |
+  | RIGHT, 20 a second | 160 of 160 | back past now to Thu 10 Dec 13:00 | median 13 ms, p90 32, max 80 | max 84 ms |
+
+  At 20 a second two keys sometimes land in one frame (the focus then jumps two cells in that frame); no key is lost and the focus stops on the last key's frame. The inspector's own acks came up to 2.6 s late at that rate, but the page's key timestamps show the keys arriving at the rate sent: the lag is the inspector's, not the app's.
+- **A large guide (41): pass, and S6 at scale on the LG.** The scale fixtures (`pnpm fixtures`): the catalog of 20,000 channels, 120,000 films and 3,000 series, and the 150 MB XMLTV (672,680 programmes for 2,500 guide channels) with every time moved 38 days (`shift_xmltv.py`) so its fixed window (1 Nov ± 7 days) covers 2–16 Dec. Lablo has no "update now": the test source's last check was set 13 h back in its stored meta (`meta.js`) and Lablo relaunched, so its own 12-hour schedule refreshed it 15 s after the live screen (hiding with Home and showing again started no check within 90 s).
+
+  | | The LG (this leg) | The 2020 Samsung (S6 `scyp`, above) | S6's limit |
+  |---|---|---|---|
+  | The catalog's refresh | 31 s (first request to commit) | 69.7 s | ≤ 90 s |
+  | The 150 MB guide | 165 s (request to commit; the mock took 36 s to send it) | 202.8 s | ≤ 4 min |
+  | Cold start to the last channel's first frame, 5 launches | median 2.74 s (2.65–2.89 s) | 4.2 s (fail) | ≤ 3 s |
+  | Storage with both in | 38.6 MB of a 433 MB quota | within 88 MB | |
+
+  The cold start's other marks: `lablo:start-paint` median 757 ms (728–836), `lablo:live-ready` median 1,679 ms (1,546–1,700); with the small catalog (leg 411) the first frame came at 2.30 s. **Memory:** the JS heaps after a forced GC (CDP `Runtime.getHeapUsage` in the page and in each dedicated worker through `Target.setAutoAttach`, `heaps.mjs`): the page 2.5 MB, the two workers alive 6.45 MB and 0.49 MB, 9.4 MB in all. **The guide two days back with catch-up:** channel 757 (five days of archive, `default` catch-up, 2-hour programmes), the ninth row of its 168-channel group (the guide's rows follow the live list's group). 50 RIGHT presses from Sat 5 Dec to now: each press's first frame in a median 16 ms, p90 19, max 27; then 25 LEFT presses to Mon 7 Dec 12:00: median 16 ms, p90 20, max 22 (limit 150); the details settle about 207 ms after each key; archive marks drawn on the catch-up rows. **Holding LEFT there** at 20 a second from Mon 7 Dec to Fri 4 Dec 19:30: 39 of 40 keydowns reached the page and each moved the focus; key to move median 44 ms, p90 69, max 133; frames median 17 ms, max 150 (4 over 100 ms) while the guide read Fri 4 Dec in the background (its cells drawn as 30-minute placeholders until the day was read).
+- **Afterwards:** the small catalog put back the same way (15:10: 12 channels, 6 films, 2 series, the guide's generation 7).
+- **The TV's own network cut (42): not doable unattended.** Dev Mode can't change the TV's settings, the PC can only cut the provider (leg 411 did, and passed), and a Wi-Fi cut made on the TV itself would also cut the only link to it (SSH and the inspector) with no way back without a person at the TV. It stays open for a check with someone at the TV.
+
 ## Still to run (step 16, closed in step 60)
 
 Step 16 closed on 2026-11-28 (relay step 60, leg 173). Samsung starts at 2020 since [ADR-015](../adr/ADR-015-samsung-minimum-tizen55.md), so the 2018 set and the Remote Test Lab are no longer needed. Each row below is **run**, **moved** to the step that now owns it, or **not needed**.
@@ -273,7 +299,7 @@ Step 16 closed on 2026-11-28 (relay step 60, leg 173). Samsung starts at 2020 si
 | S10 keys, Magic Remote pointer, the TV keyboard (en and ar) | LG TV | **Moved to step 86's TV checks.** Partly covered: leg 171 drove the keys the player uses (100 zaps, BACK, OK, the arrows) through the inspector; our own keyboard (step 40e) replaced the TV's for typing, in English and Arabic; the pointer was built in step 11b. The S10 key tester, the pointer and the keyboard by hand still need a person at the TV |
 | S11 reading by ear (focus and `aria-live`), lifecycle (Home and back) | LG TV | **Reading by ear: moved to step 86's TV checks**, on an LG that offers Audio Guidance (Omar's OLED55A1PVA doesn't; Tizen's Voice Guide read focus and `aria-live`, 2026-11-25). **Lifecycle: moved to step 42** |
 | S5 suspend (Home while playing) and the 60-minute soak | LG TV | **The soak: run** ("From the LG TV (2026-11-27)": 86 minutes with 60 outages, each stall ended 1.0–1.2 s after the stream came back). **Suspend: moved to step 42**, with the lifecycle |
-| S6 at scale (200k items, the 150 MB guide) | LG TV, ~~then the 2018 Samsung~~ | **The 2020 Samsung: run** (above; search's first query and the cold start failed, step 41). **The 2018 Samsung: not needed** (ADR-015). **The LG at scale: moved to step 41**, with the phase 2 build |
+| S6 at scale (200k items, the 150 MB guide) | LG TV, ~~then the 2018 Samsung~~ | **The 2020 Samsung: run** (above; search's first query and the cold start failed, step 41). **The 2018 Samsung: not needed** (ADR-015). **The LG at scale: run in step 41** (leg 424, "From the LG TV (2026-12-09, leg 424)": all pass, the cold start at 2.74 s) |
 | Step 21's soak with stalls that reach the app's watchdog | the Samsung (the LG: run) | **Moved to step 21** (its Samsung half: the 2 h soak on today's main). The 39s7 runs on 2026-11-26 passed (8 TS outages, the picture back about 1 s after each) |
 | S2 across a **store** update | LG and Samsung | **Moved to step 42** (update in place: the Samsung passed by developer install on 2026-11-26, the LG on 2026-11-04) and to the release checklist for the first real store update |
 | Everything on Samsung: S0–S11 with S4 and S8 on AVPlay | ~~Remote Test Lab (2019–2026) and the used 2018 set~~ | **The 2020 Samsung: run** (above). **The 2018 set and the Remote Test Lab: not needed** (ADR-015). 2021+ Samsung sets: the closed beta (step 46) and Samsung's Beta Test |
