@@ -41,11 +41,14 @@ On 2026-11-28 Omar chose three things:
 5. **Samsung minimum: 2020** (Tizen 5.5, Chromium 69). 2018–2019 Samsung sets are dropped. ADR-015 (step 60) records it.
 6. **Retarget the build from Chromium 53 to Chromium 68 first, before any feature.**
    - This changes CLAUDE.md's Chromium 53 rules. Omar gave his word by choosing this option.
-7. **"These TVs are mine" is a Lablo code, with no email.**
+7. **"These TVs are mine" is a Lablo code, with no account.**
    - The first TV makes a private code.
    - Other TVs join by QR, by a short code from a TV already in, or by typing the code.
-   - We hold nothing that identifies the user.
-   - **Superseded for email on 2026-12-08 (RELAY decision 16, step 87):** a buyer may give an optional email, used for the code after paying, reminders before a pass ends, and a "Lost your code?" page; TV-store buyers can add one from the TV. The Lablo code stays the household's only identity. Step 87h rewrites this section and §6.13.
+   - The Lablo code is the household's only identity: nobody signs in, and nothing we hold identifies a TV's user.
+   - **A buyer's optional email** (RELAY decision 16, 2026-12-08, step 87; [ADR-019](adr/ADR-019-buyer-email.md)):
+     - A website buyer may give one on the buy page, for the code after paying, reminders 30 and 7 days before a 1-year pass ends (none for a gift) and a "Lost your code?" page.
+     - A TV-store buyer can add one from the TV (Settings › Licence › "Get reminders by email", confirmed by a mail).
+     - It reaches a buyer, never signs anyone in. It lives in its own table (`BuyerMail`), apart from the licence's, and the stop link in every mail deletes it.
 8. **Everything first, launch later.**
    - All 14 features are in the first store build.
    - There is no Ramadan deadline.
@@ -427,8 +430,9 @@ The rough estimate was 4–6. The two-language assumption is in the runtime, `fo
 - An email opt-in:
   - a `Subscriber` table, apart from every TV and household record;
   - double opt-in and unsubscribe;
-  - the guard tests allow `email` in that table only;
+  - the guard tests allowed `email` in that table only, until step 87;
   - `legal.ts` says it.
+- **A buyer's optional email** (step 87, [ADR-019](adr/ADR-019-buyer-email.md)): `BuyerMail` is the second table with an address. It holds mails about a purchase only (the code, the reminders, "Lost your code?"), never the opt-in's news, and the two tables share nothing. The guard test (`apps/web/test/database.web.test.ts`) allows exactly `Subscriber.email` and `BuyerMail.email`.
 - The email provider is Omar's (step 34).
 
 ### 6.14 Setup-funnel telemetry (#14): 2 legs
