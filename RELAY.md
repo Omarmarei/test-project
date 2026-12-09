@@ -5278,7 +5278,7 @@ Omar has **one LG TV and no Samsung TV** (2026-11-01). Testing relies on several
       - lablo.net's DMARC `p=none` covers it.
     - `mail.lablo.net` has no inbox, so Reply-To is info@lablo.net (Zoho).
     - The key is in Omar's file outside the repo. It reaches Vercel at step 34, and never the repo or a chat.
-  - [ ] 88a. **`ResendMailSender`** (`apps/web/src/server/resend-sender.ts`), 1 leg.
+  - [x] 88a. **`ResendMailSender`** (`apps/web/src/server/resend-sender.ts`), 1 leg. **Done (legs 421-422): PR #419, merged `4042c97`.**
     - **`send(mail)`:**
       - `POST https://api.resend.com/emails`. The origin is a constant in the file, and service-request.ts checks it.
       - Header `Authorization: Bearer <RESEND_API_KEY>`.
@@ -5319,7 +5319,7 @@ Omar has **one LG TV and no Samsung TV** (2026-11-01). Testing relies on several
       - **Resend's docs, read on the day** (memory iptv-mail-provider-resend, "API facts"): a `User-Agent` is required (403 without); success 200 `{ id }`; `reply_to`; error body `{ statusCode, message, name }`; 10 calls a second per team; the quota day is a UTC day; `x-resend-daily-quota` and `-monthly-quota` carry the **used** count (88b).
       - **Choices:** spacing 200 ms a process (5/s, half the account's 10); a rate refusal is retried once, after `retry-after` of up to 5 s (1 s when unreadable); the sender logs one line with the status and Resend's error name, never its `message`; no `Idempotency-Key` (only a 429 rate refusal is retried, which never sent).
       - **Verified locally:** `resend-sender.test.ts` 34, `daily.web` 31 and `subscribe.web` 40 (Postgres), `lint-web-outbound` 175, `buy.test`, `daily.test`, typecheck, lint, the full unit suite. Mutation 59/59 (`artifacts/mutate88a.py`; u 49, d 8, l 2), the three controls survived.
-      - **Left, in order:** the scan, the public flip, the PR (body draft in the handover), CI, the merge, the private flip, `git merge origin/main`, then tick 88a with a progress row. Then 88b.
+      - **Finished in leg 422:** the scan (fakes only), PR #419 11/11 on the first run (web 17 min, e2e 3/3 22 min), merged `4042c97`, main's `ffmpeg packages` green, the repo private again.
   - [ ] 88b. **The day's count and the warning at 80**, 1 leg.
     - **Why:** Omar's words were "we track usage when we reach 80 per day we change to zoho".
     - **The count:** every mail the provider took, per day.
@@ -5354,6 +5354,15 @@ Omar has **one LG TV and no Samsung TV** (2026-11-01). Testing relies on several
       - the URL unset.
     - **Mutation:** as in 88a.
     - **Done when:** standard done. Nothing is deployed.
+    - **Leg 422 (2026-12-09): built and verified locally; its PR is next.**
+      - `mail-meter.ts` (`MailMeter`, `warnAtFrom`, `warningText`), `ntfy-alert.ts` (`NtfyAlert`, `alertFrom`), the sender's `watch` and `quotaFrom` (resend-sender.ts), the meter wired in `createMailSetup` on Vercel (`MailSetup.meter`), `DailyCounts.mailsToday`, `'NTFY'` in `ServiceName`, the ntfy file in `FETCH_ALLOWED_RULES`; runbook web.md (the env rows, "The count and the warnings", "Switching mail provider"), architecture.md "Built in step 88b", omar-checklist §1's names.
+      - **Choices:**
+        - The count is Resend's headers (digits only, up to 9); a missing one is counted in the services' limiter (`mail-sent:<UTC date>`, 2 days; `mail-sent-month:<UTC month>`, 32 days), so no new Upstash code and no new outbound file for it.
+        - "Exactly once": the limiter's `limit(mail-warned:<line>, 1)` lets one instance in; a per-process set stops repeats, so with the limiter down each instance warns once.
+        - Four lines: the day at `LABLO_MAIL_WARN_AT` (1-99, default 80), the day's cap of 100, 2,400 a month, the month's cap. A `MAIL_QUOTA` refusal warns for its cap too.
+        - The push is awaited inside `send` after Resend took the mail (5 s cap), so it survives on Vercel; the meter never throws. A bad `LABLO_MAIL_WARN_AT` or ntfy URL never stops the mail setup (80, or a log line with no push).
+        - `mailsToday` is the count as the daily run's process last saw it (null when it sent none).
+      - **Verified locally:** mail-meter 31, ntfy-alert 28, resend-sender 51 (+17, an end-to-end wiring test with a stubbed `fetch`), lint-web-outbound 188, daily.web 32, the Postgres web suite (596), full unit 548 files (20,822), typecheck, lint. Mutation 86/86 (`artifacts/mutate88b.py`; logs `mutate88b-run1-*.log`): `m-cap-ge` and `n-drain` survived the first run and were killed after two test fixes; the five controls survived.
 
 ## Omar's parallel track (not relay steps; see PLAN.md section 7)
 - **Week 0–1:**
@@ -5679,3 +5688,4 @@ Omar has **one LG TV and no Samsung TV** (2026-11-01). Testing relies on several
 | 419 | 2026-12-09 | **87h done; step 87 done** | Part 3b: PLAN-2 §2 decision 7 and §6.13, architecture "Built in step 87" and §3.2 retention, runbooks web.md (mail env, never rotate `LABLO_MAIL_SECRET`, `CRON_SECRET`, "A buyer's email") and licence.md (`forget-email`, self-service lost code), checklist §6's TV line. remind.spec's reminder test extended (a TV in a household with its own rows: one mail per address; a gift: none). Done-when on local servers: remind 15/15, buy + lost-code 21/21, tv licence-mail/website 4/4; full unit 545 files (20,678); typecheck, lint, rights-names, scan; PR #417 11/11 first run, merged; private again | `2357c27`, merge `6dfcb2b` |
 | 420 | 2026-12-09 | **Step 42's mock fix** (step 42 stays open: its TV parts) | `livePacer` paces `FileMedia` and `PlaceholderMedia` live TS from a monotonic clock (a late tick sends what's due, at most 6 s; a longer stall drops its lag); `paceClock` for tests. Two unit tests with ticks 30% late failed on the old code (7.5 segments vs 9+, 101 chunks vs 131); 7 mutants killed. Real timers over 120 s: new -0.24%, old -2.30%. Mock 245/245, full unit 545 files (20,680), typecheck, lint, rights-names, scan; PR #418 11/11 (e2e 1/3's known `config-blocklist-play.spec.ts:161` flake passed on its one rerun), merged; private again. The LG didn't answer at 05:02 (no TV on the /24): needs-you | `0dd14f4`, merge `add183c` |
 | 421 | 2026-12-09 | **88a, partial** (a mid-step stop at the context check) | `ResendMailSender` (one fetch POST to api.resend.com, refusal codes, one retry after a rate refusal, 200 ms spacing), `createMailSetup` gives it on Vercel once `MAIL_ENV` is set, the daily job stops mailing at the quota, the lint's exception and the refused `resend` client; runbook and architecture. Resend's docs read on the day. resend-sender 34, daily.web 31, subscribe.web 40, lint-web-outbound 175, full unit 546 files (20,733), typecheck, lint, rights-names. Mutation 59/59. Left: scan, PR, CI, merge, tick. Nothing deployed | `aa005e5` |
+| 422 | 2026-12-09 | **88a done; 88b built** (88b stays open until its PR merges) | 88a: scan (fakes only), PR #419 11/11 first run, merged `4042c97`, private again. 88b: `MailMeter` (Resend's quota headers, else the limiter's count by UTC day and month; ntfy warnings at 80 and 100 a day, 2,400 a month and on a cap refusal, each once), `NtfyAlert` (ntfy.sh pinned), the sender's `watch`, `mailsToday`; runbook "Switching mail provider". mail-meter 31, ntfy-alert 28, resend-sender 51, lint-web-outbound 188, daily.web 32, Postgres web suite 596, full unit 548 files (20,822), typecheck, lint, rights-names. Mutation 86/86. Nothing deployed | `dde1477` |
