@@ -17,6 +17,10 @@ import type { LegalChrome, LegalDoc, LegalFacts, LegalText } from './legal-commo
 
 /** U+00A0, the no-break space, as `${NB}` in a template (lint refuses it raw there). */
 const NB = String.fromCharCode(0xa0);
+/** U+202F, the narrow no-break space before a question mark (step 87h's «${NB}Code perdu${NNB}?${NB}», as the website writes it). */
+const NNB = String.fromCharCode(0x202f);
+/** The website's "Lost your code?" page, quoted. */
+const LOST = `«${NB}Code perdu${NNB}?${NB}»`;
 
 /**
  * GeoNames' credit (RELAY step 69c2): the city list for prayer times (cities.js) is GeoNames' data
@@ -55,6 +59,7 @@ function terms(k: LegalFacts): LegalDoc {
         paragraphs: [
           `Une licence est un achat unique${NB}: une passe d’un an ou une licence à vie. La boutique affiche son prix pour votre pays avant que vous payiez. Rien ne se renouvelle automatiquement${NB}: à la fin d’une passe, le compte à rebours réapparaît.`,
           'Vous l’achetez dans la boutique de votre télé (Samsung Checkout sur Samsung, Paymentwall sur LG) ou, là où c’est offert, sur notre site Web par Paymentwall. Un bon que nous remettons aux bêta-testeurs débloque une licence à vie.',
+          `Sur notre site Web, un courriel facultatif reçoit votre code, et un rappel avant la fin d’une passe sauf si vous cochez «${NB}C’est un cadeau${NB}».`,
         ],
       },
       {
@@ -111,7 +116,7 @@ function privacy(k: LegalFacts): LegalDoc {
         heading: 'En bref',
         paragraphs: [
           'Vos listes de lecture, identifiants, favoris et ce que vous regardez restent sur votre télé. Nous n’avons aucun compte à votre nom, aucune publicité et aucun suivi de ce que vous regardez.',
-          `Quelques éléments facultatifs quittent votre télé${NB}: une sauvegarde chiffrée, la synchronisation entre vos télés, le jumelage ou la télécommande d’un téléphone, et des rapports d’utilisation anonymes. Un essai ou une licence a aussi un dossier sur notre serveur de licences, sans nom, courriel ni carte. Cette page indique ce que chacun envoie et combien de temps il est conservé.`,
+          `Quelques éléments facultatifs quittent votre télé${NB}: une sauvegarde chiffrée, la synchronisation entre vos télés, le jumelage ou la télécommande d’un téléphone, et des rapports d’utilisation anonymes. Un essai ou une licence a aussi un dossier sur notre serveur de licences, sans nom ni carte, et un courriel seulement si vous en donnez un. Cette page indique ce que chacun envoie et combien de temps il est conservé.`,
         ],
       },
       {
@@ -180,8 +185,23 @@ function privacy(k: LegalFacts): LegalDoc {
       {
         heading: 'Vos achats',
         paragraphs: [
-          `Pour chaque licence, nous conservons son type, sa date de fin, la boutique, un hachage du reçu ou de la commande et la date d’un éventuel remboursement. La boutique traite le paiement${NB}: nous ne conservons aucun nom, courriel, carte ni adresse.`,
+          `Pour chaque licence, nous conservons son type, sa date de fin, la boutique, un hachage du reçu ou de la commande et la date d’un éventuel remboursement. La boutique traite le paiement${NB}: nous ne conservons aucun nom, carte ni adresse postale, et un courriel seulement si vous en donnez un (ci-dessous).`,
           'Ces dossiers sont conservés tant que Lablo exploite le service de licences, afin qu’un essai ne puisse pas recommencer. Écrivez-nous pour poser une question sur les vôtres.',
+        ],
+      },
+      {
+        heading: 'Courriels au sujet de votre achat',
+        paragraphs: [
+          `Si vous donnez un courriel en achetant sur notre site Web ou sur la page qu’ouvre le code QR de votre télé, nous le conservons avec sa langue. Nous n’y écrivons qu’au sujet de votre licence${NB}: le code, ${LOST} et des rappels ${k.buyerMail.remindDays[0]}${NB}jours puis ${k.buyerMail.remindDays[1]}${NB}jours avant la fin d’une passe d’un an (aucun pour un cadeau).`,
+          'Une adresse donnée à l’achat va aussi à Paymentwall, pour son propre reçu. Celle donnée depuis une télé ne reçoit rien avant d’être confirmée. Nous gardons une copie chiffrée de votre code seulement jusqu’à l’envoi de son courriel.',
+        ],
+      },
+      {
+        heading: 'Durée de conservation d’un courriel',
+        paragraphs: [
+          `Avec une passe d’un an, jusqu’à ${k.buyerMail.keptAfterEndDays}${NB}jours après sa fin. Avec une licence à vie ou un cadeau, jusqu’à ce que le code soit utilisé et son courriel envoyé (nous essayons pendant ${k.buyerMail.codeRetryDays}${NB}jours). Avec un code qu’aucune télé n’a utilisé, au plus ${k.buyerMail.unusedKeptDays}${NB}jours après le paiement.`,
+          `Une adresse donnée depuis une télé et jamais confirmée est supprimée après ${k.confirmHours}${NB}heures. Un remboursement supprime aussitôt l’adresse de sa commande, et le lien d’arrêt de chaque courriel la supprime aussitôt partout où nous la conservons.`,
+          `Un lien ${LOST} fonctionne une seule fois, pendant ${k.buyerMail.lostLinkMinutes}${NB}minutes.`,
         ],
       },
       {
@@ -194,7 +214,7 @@ function privacy(k: LegalFacts): LegalDoc {
       {
         heading: 'Vos droits, contact',
         paragraphs: [
-          `Vous pouvez supprimer votre sauvegarde dans les Paramètres et désactiver les rapports en tout temps. Comme nous ne détenons aucun compte ni aucune donnée lisible à votre sujet, la plupart des demandes ne nécessitent rien de notre part. Pour toute question sur vos données, écrivez à ${k.contact}.`,
+          `Vous pouvez supprimer votre sauvegarde dans les Paramètres, désactiver les rapports en tout temps et supprimer une adresse courriel avec le lien d’arrêt de nos courriels. Nous n’avons aucun compte à votre nom, donc la plupart des demandes ne nécessitent rien de notre part. Pour toute question sur vos données, écrivez à ${k.contact}.`,
           'Le conseiller juridique ajoutera avant le lancement les fondements juridiques et les droits prévus par les lois des pays où Lablo est offert.',
         ],
       },

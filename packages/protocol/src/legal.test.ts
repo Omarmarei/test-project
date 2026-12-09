@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import type { LegalChrome, LegalDocId, LegalFacts, LegalLang, LegalTexts } from './legal';
-import { EMAIL_CONFIRM_HOURS, LEGAL_CHROME, LEGAL_CONTACT, LEGAL_DOCS, LEGAL_DRAFT, LEGAL_DRAFT_MARK, LEGAL_FACTS, LEGAL_LANGS, LEGAL_UPDATED, LICENCE_TERMS, RELAY_ROOM_LIMITS, RETENTION_DAYS, legalDoc } from './legal';
+import { BUYER_MAIL_FACTS, EMAIL_CONFIRM_HOURS, LEGAL_CHROME, LEGAL_CONTACT, LEGAL_DOCS, LEGAL_DRAFT, LEGAL_DRAFT_MARK, LEGAL_FACTS, LEGAL_LANGS, LEGAL_UPDATED, LICENCE_TERMS, RELAY_ROOM_LIMITS, RETENTION_DAYS, legalDoc } from './legal';
 import { arabicLegal } from './legal-ar';
 import { englishLegal } from './legal-en';
 import { spanishLegal } from './legal-es';
@@ -81,8 +81,9 @@ describe('the legal text (RELAY step 40d)', () => {
     }
     // 10 since step 85a1's trial, licence, TVs and refunds.
     expect(LEGAL_DOCS.en.terms.sections.length).toBe(10);
-    // 8 since step 83c's "Email updates"; 13 since step 85a1's sync, phone remote, setup steps, licence record and purchases.
-    expect(LEGAL_DOCS.en.privacy.sections.length).toBe(13);
+    // 8 since step 83c's "Email updates"; 13 since step 85a1's sync, phone remote, setup steps, licence record and purchases;
+    // 15 since step 87h's buyer's email: what it is for, and how long it is kept.
+    expect(LEGAL_DOCS.en.privacy.sections.length).toBe(15);
   });
 
   it('credits GeoNames in About and in the terms, in every language, as CC BY 4.0 asks (step 69c2)', () => {
@@ -217,11 +218,11 @@ describe('the legal text (RELAY step 40d)', () => {
     for (const lang of LANGS) expect(legalDoc(lang, 'privacy').sections[7]!.paragraphs.join(' '), lang).toMatch(new RegExp(`(^|\\D)${RETENTION_DAYS.telemetry}(\\D|$)`));
   });
 
-  it('says what a paid app must: one-time purchases with no renewal, the TVs on a Lablo code, the refund, and a licence record with no name, email or card (step 85a1)', () => {
+  it('says what a paid app must: one-time purchases with no renewal, the TVs on a Lablo code, the refund, and a licence record with no name or card (step 85a1; an email only if given since step 87h)', () => {
     const terms = allText('en', 'terms');
     for (const phrase of ['one-time purchase', 'Nothing renews by itself', 'a 1-year pass, or a lifetime licence', 'A licence belongs to a Lablo code', 'remove one and add the new TV with the code', 'so keep it private', 'ask the store you bought from', 'its licence no longer counts', 'has no free trial', 'Settings, diagnostics, support and backup stay open']) expect(terms, phrase).toContain(phrase);
     const privacy = allText('en', 'privacy');
-    for (const phrase of ['with no name, email or card', 'cannot be linked to its backup or its device ID', 'we keep no name, email, card or address', 'kept while Lablo runs the licence service', 'encrypted end to end', 'stores nothing', 'so we cannot read them', 'never sync', "to make the TV's licence ID"]) expect(privacy, phrase).toContain(phrase);
+    for (const phrase of ['with no name or card, and an email only if you give one', 'cannot be linked to its backup or its device ID', 'we keep no name, card or postal address, and an email only if you give one', 'kept while Lablo runs the licence service', 'encrypted end to end', 'stores nothing', 'so we cannot read them', 'never sync', "to make the TV's licence ID"]) expect(privacy, phrase).toContain(phrase);
     // The app is no longer free of charge, in any language (the free trial aside).
     const warranty = (lang: LegalLang): string => legalDoc(lang, 'terms').sections[9]!.paragraphs[0]!;
     expect(warranty('en')).not.toContain('free');
@@ -230,11 +231,56 @@ describe('the legal text (RELAY step 40d)', () => {
     expect(warranty('es')).not.toContain('sin costo');
     // The same claims in French and Spanish.
     for (const phrase of ['achat unique', 'Rien ne se renouvelle automatiquement', 'Une licence appartient à un code Lablo', 'gardez-le pour vous', 'sa licence ne compte plus']) expect(allText('fr', 'terms'), phrase).toContain(phrase);
-    for (const phrase of ['sans nom, courriel ni carte', 'chiffré de bout en bout', 'ne conserve rien', 'nous ne conservons aucun nom, courriel, carte ni adresse']) expect(allText('fr', 'privacy'), phrase).toContain(phrase);
+    for (const phrase of ['sans nom ni carte, et un courriel seulement si vous en donnez un', 'chiffré de bout en bout', 'ne conserve rien', 'nous ne conservons aucun nom, carte ni adresse postale']) expect(allText('fr', 'privacy'), phrase).toContain(phrase);
     for (const phrase of ['compra única', 'Nada se renueva solo', 'Una licencia pertenece a un código Lablo', 'así que no lo comparta', 'su licencia deja de contar']) expect(allText('es', 'terms'), phrase).toContain(phrase);
-    for (const phrase of ['sin nombre, correo ni tarjeta', 'se cifra de extremo a extremo', 'no guarda nada', 'no guardamos ningún nombre, correo, tarjeta ni dirección']) expect(allText('es', 'privacy'), phrase).toContain(phrase);
+    for (const phrase of ['sin nombre ni tarjeta, y un correo solo si nos da uno', 'se cifra de extremo a extremo', 'no guarda nada', 'no guardamos ningún nombre, tarjeta ni dirección postal']) expect(allText('es', 'privacy'), phrase).toContain(phrase);
     for (const phrase of ['شراء لمرة واحدة', 'لا شيء يتجدد تلقائيًا', 'ينتمي الترخيص إلى رمز لابلو', 'فاحتفظ به لنفسك']) expect(allText('ar', 'terms'), phrase).toContain(phrase);
-    for (const phrase of ['دون اسم أو بريد إلكتروني أو بطاقة', 'مشفّر من طرف إلى طرف', 'ولا يحفظ شيئًا']) expect(allText('ar', 'privacy'), phrase).toContain(phrase);
+    for (const phrase of ['دون اسم أو بطاقة، ولا بريد إلكتروني إلا إن أعطيته', 'مشفّر من طرف إلى طرف', 'ولا يحفظ شيئًا']) expect(allText('ar', 'privacy'), phrase).toContain(phrase);
+  });
+
+  it("says what a buyer's optional email is for and how long it is kept, with the server's numbers (decision 16, step 87h)", () => {
+    expect(BUYER_MAIL_FACTS).toEqual({ remindDays: [30, 7], keptAfterEndDays: 30, lostLinkMinutes: 60, codeRetryDays: 7, unusedKeptDays: 365 });
+    expect(LEGAL_FACTS.buyerMail).toBe(BUYER_MAIL_FACTS);
+    // (apps/web/test/legal-page.test.ts pins these to the web server's constants.)
+    const n = (x: number): RegExp => new RegExp(`(^|\\D)${x}(\\D|$)`);
+    const HEADINGS: Readonly<Record<LegalLang, readonly [string, string]>> = {
+      en: ['Emails about your purchase', 'How long we keep an email'],
+      ar: ['رسائل عن مشترياتك', 'مدة الاحتفاظ ببريدك الإلكتروني'],
+      fr: ['Courriels au sujet de votre achat', 'Durée de conservation d’un courriel'],
+      es: ['Correos sobre su compra', 'Cuánto tiempo guardamos un correo'],
+    };
+    for (const lang of LANGS) {
+      const sections = legalDoc(lang, 'privacy').sections;
+      // Right after "Your purchases", before the email updates (which stay apart: no TV, no purchase).
+      expect(sections.slice(11, 13).map((s) => s.heading), lang).toEqual(HEADINGS[lang]);
+      const kept = sections[11]!.paragraphs.join(' ');
+      for (const x of BUYER_MAIL_FACTS.remindDays) expect(kept, `${lang} ${x}`).toMatch(n(x));
+      expect(kept, lang).toContain('Paymentwall');
+      expect(kept, lang).toContain('QR');
+      const howLong = sections[12]!.paragraphs.join(' ');
+      for (const x of [BUYER_MAIL_FACTS.keptAfterEndDays, BUYER_MAIL_FACTS.codeRetryDays, BUYER_MAIL_FACTS.unusedKeptDays, BUYER_MAIL_FACTS.lostLinkMinutes, EMAIL_CONFIRM_HOURS]) expect(howLong, `${lang} ${x}`).toMatch(n(x));
+      // "Your rights" says how to delete an address, and no longer that nothing readable is held.
+      expect(sections[14]!.paragraphs[0], lang).toContain(LEGAL_CONTACT);
+    }
+    const en = legalDoc('en', 'privacy').sections;
+    expect(en[11]!.paragraphs.join(' ')).toContain('none for a gift');
+    expect(en[11]!.paragraphs.join(' ')).toContain('One given from a TV gets nothing until you confirm it');
+    expect(en[11]!.paragraphs.join(' ')).toContain('encrypted copy of your code only until its mail has gone');
+    expect(en[12]!.paragraphs.join(' ')).toContain('A refund deletes the address of its order at once');
+    expect(en[12]!.paragraphs.join(' ')).toContain('the stop link in every mail deletes the address everywhere we keep it');
+    expect(en[14]!.paragraphs[0]).toContain('delete an email address with the stop link in our mails');
+    expect(en[14]!.paragraphs[0]).not.toContain('no readable data');
+    expect(legalDoc('fr', 'privacy').sections[14]!.paragraphs[0]).not.toContain('aucune donnée lisible');
+    expect(legalDoc('es', 'privacy').sections[14]!.paragraphs[0]).not.toContain('datos legibles');
+    expect(legalDoc('ar', 'privacy').sections[14]!.paragraphs[0]).not.toContain('بيانات مقروءة');
+    // The terms' "Buying a licence" names the optional email and the buy page's gift tick, in every language.
+    const GIFT: Readonly<Record<LegalLang, string>> = { en: '"It\'s a gift"', ar: '«إنه هدية»', fr: `«${NB}C’est un cadeau${NB}»`, es: '“Es un regalo”' };
+    for (const lang of LANGS) {
+      const buying = legalDoc(lang, 'terms').sections[3]!;
+      expect(buying.paragraphs, lang).toHaveLength(3);
+      expect(buying.paragraphs[2], lang).toContain(GIFT[lang]);
+    }
+    expect(legalDoc('en', 'terms').sections[3]!.paragraphs[2]).toContain('On our website an email is optional');
   });
 
   it('says what the email updates keep: the address alone, gone 48 hours unconfirmed, deleted by the link in every mail (step 83c)', () => {
@@ -337,6 +383,8 @@ describe('the legal text (RELAY step 40d)', () => {
       confirmHours: 23,
       licence: { tvs: 7, removals: 8, removalDays: 29, trialDays: 31, refundDays: 37 },
       room: { hours: 41, idleMinutes: 43 },
+      // Step 87h.
+      buyerMail: { remindDays: [47, 53], keptAfterEndDays: 59, lostLinkMinutes: 61, codeRetryDays: 67, unusedKeptDays: 71 },
     };
     const has = (text: string, n: number | string): boolean => new RegExp(`(^|\\D)${n}(\\D|$)`).test(text);
     expect(WRITERS.map(([lang]) => lang)).toEqual(LANGS);
@@ -345,9 +393,10 @@ describe('the legal text (RELAY step 40d)', () => {
       expect(text.lang).toBe(lang);
       const privacy = text.docs.privacy.sections.map((s) => s.paragraphs.join(' ')).join(' ');
       const terms = text.docs.terms.sections.map((s) => s.paragraphs.join(' ')).join(' ');
-      for (const n of [11, 13, 17, 19, 23, 41, 43]) expect(has(privacy, n), `${lang} privacy ${n}`).toBe(true);
+      for (const n of [11, 13, 17, 19, 23, 41, 43, 47, 53, 59, 61, 67, 71]) expect(has(privacy, n), `${lang} privacy ${n}`).toBe(true);
       for (const n of [7, 8, 29, 31, 37]) expect(has(terms, n), `${lang} terms ${n}`).toBe(true);
-      for (const n of [RETENTION_DAYS.backup, RETENTION_DAYS.telemetry, RETENTION_DAYS.report, RETENTION_DAYS.sync, EMAIL_CONFIRM_HOURS, RELAY_ROOM_LIMITS.hours, RELAY_ROOM_LIMITS.idleMinutes]) {
+      const mail = BUYER_MAIL_FACTS;
+      for (const n of [RETENTION_DAYS.backup, RETENTION_DAYS.telemetry, RETENTION_DAYS.report, RETENTION_DAYS.sync, EMAIL_CONFIRM_HOURS, RELAY_ROOM_LIMITS.hours, RELAY_ROOM_LIMITS.idleMinutes, ...mail.remindDays, mail.keptAfterEndDays, mail.lostLinkMinutes, mail.codeRetryDays, mail.unusedKeptDays]) {
         expect(has(privacy, n), `${lang} privacy ${n}`).toBe(false);
       }
       for (const n of [LICENCE_TERMS.tvs, LICENCE_TERMS.removals, LICENCE_TERMS.removalDays, LICENCE_TERMS.trialDays, LICENCE_TERMS.refundDays]) {
@@ -360,6 +409,6 @@ describe('the legal text (RELAY step 40d)', () => {
       // legal.ts's are written from LEGAL_FACTS.
       expect(write(LEGAL_FACTS).docs).toEqual(LEGAL_DOCS[lang]);
     }
-    expect(LEGAL_FACTS).toEqual({ contact: LEGAL_CONTACT, retention: RETENTION_DAYS, confirmHours: EMAIL_CONFIRM_HOURS, licence: LICENCE_TERMS, room: RELAY_ROOM_LIMITS });
+    expect(LEGAL_FACTS).toEqual({ contact: LEGAL_CONTACT, retention: RETENTION_DAYS, confirmHours: EMAIL_CONFIRM_HOURS, licence: LICENCE_TERMS, room: RELAY_ROOM_LIMITS, buyerMail: BUYER_MAIL_FACTS });
   });
 });

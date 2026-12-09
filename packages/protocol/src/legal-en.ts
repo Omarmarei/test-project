@@ -48,6 +48,7 @@ function terms(k: LegalFacts): LegalDoc {
         paragraphs: [
           'A licence is a one-time purchase: a 1-year pass, or a lifetime licence. The store shows its price for your country before you pay. Nothing renews by itself: when a pass ends, the countdown shows again.',
           "You buy it in your TV's store (Samsung Checkout on Samsung, Paymentwall on LG) or, where it is offered, on our website through Paymentwall. A voucher we give to beta testers unlocks a lifetime licence.",
+          "On our website an email is optional: it gets your code, and a reminder before a pass ends unless you tick \"It's a gift\".",
         ],
       },
       {
@@ -104,7 +105,7 @@ function privacy(k: LegalFacts): LegalDoc {
         heading: 'In short',
         paragraphs: [
           'Your playlists, logins, favourites and viewing stay on your TV. We have no account for you, no advertising and no tracking of what you watch.',
-          'A few optional things leave your TV: an encrypted backup, sync between your TVs, a phone pairing or remote, and anonymous usage reports. A trial or a licence also has a record on our licence server, with no name, email or card. This page says what each sends and how long it is kept.',
+          'A few optional things leave your TV: an encrypted backup, sync between your TVs, a phone pairing or remote, and anonymous usage reports. A trial or a licence also has a record on our licence server, with no name or card, and an email only if you give one. This page says what each sends and how long it is kept.',
         ],
       },
       {
@@ -173,8 +174,23 @@ function privacy(k: LegalFacts): LegalDoc {
       {
         heading: 'Your purchases',
         paragraphs: [
-          'For each licence we keep its kind, its end date, the store, a hash of the receipt or order, and the date of any refund. The store handles the payment: we keep no name, email, card or address.',
+          'For each licence we keep its kind, its end date, the store, a hash of the receipt or order, and the date of any refund. The store handles the payment: we keep no name, card or postal address, and an email only if you give one (below).',
           'These records are kept while Lablo runs the licence service, so a trial cannot start again. Write to us to ask about yours.',
+        ],
+      },
+      {
+        heading: 'Emails about your purchase',
+        paragraphs: [
+          `If you give an email when buying on our website, or on the page your TV's QR code opens, we keep it with its language. We mail it only about your licence: the code, "Lost your code?", and reminders ${k.buyerMail.remindDays[0]} and ${k.buyerMail.remindDays[1]} days before a 1-year pass ends (none for a gift).`,
+          'An address given when buying also goes to Paymentwall, for its own receipt. One given from a TV gets nothing until you confirm it. We keep an encrypted copy of your code only until its mail has gone.',
+        ],
+      },
+      {
+        heading: 'How long we keep an email',
+        paragraphs: [
+          `With a 1-year pass, until ${k.buyerMail.keptAfterEndDays} days after it ends. With a lifetime licence or a gift, until the code is in use and its mail has gone (we try for ${k.buyerMail.codeRetryDays} days). With a code no TV has used, at most ${k.buyerMail.unusedKeptDays} days after payment.`,
+          `An address from a TV that is never confirmed goes after ${k.confirmHours} hours. A refund deletes the address of its order at once, and the stop link in every mail deletes the address everywhere we keep it.`,
+          `A "Lost your code?" link works once, for ${k.buyerMail.lostLinkMinutes} minutes.`,
         ],
       },
       {
@@ -187,7 +203,7 @@ function privacy(k: LegalFacts): LegalDoc {
       {
         heading: 'Your rights, contact',
         paragraphs: [
-          'You can delete your backup from Settings, and turn off reports at any time. Because we hold no account and no readable data about you, most requests need nothing from us. If you want to ask about your data, write to ' + k.contact + '.',
+          'You can delete your backup from Settings, turn off reports at any time, and delete an email address with the stop link in our mails. We hold no account for you, so most requests need nothing from us. If you want to ask about your data, write to ' + k.contact + '.',
           'Counsel will add the legal bases and the rights under the laws of the countries where Lablo is offered before launch.',
         ],
       },
