@@ -3,7 +3,8 @@
 // bytes, so the mock works with a partial cache, a scale catalog or no cache at all.
 //
 // - Live TS: the channel's 60 s loop, placed on the epoch timeline (ts-rewrite.ts) and paced
-//   at real-time speed after a one-segment burst, like a restreamer's initial buffer. Endless.
+//   at real-time speed from the clock after a one-segment burst, like a restreamer's initial
+//   buffer. Endless.
 // - HLS segment `seq`: the same bytes the TS carries for epoch seconds [seq × 6, seq × 6 + 6).
 // - Catch-up: the segments of the window, back to back, unpaced (a download, like an archive).
 // - VOD and episodes: the generated file when the requested extension matches it.
@@ -11,8 +12,8 @@
 import { createReadStream, existsSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { Readable } from 'node:stream';
-import type { MediaFile, MediaSource } from './media';
-import { HLS_SEGMENT_SECONDS, PlaceholderMedia, contentTypeFor } from './media';
+import type { MediaFile, MediaSource, PaceClock } from './media';
+import { HLS_SEGMENT_SECONDS, PlaceholderMedia, contentTypeFor, livePacer, performanceClock } from './media';
 import { LoopChannel } from './ts-rewrite';
 
 export const MANIFEST_FILE = 'manifest.json';
@@ -72,6 +73,8 @@ export interface FileMediaOptions {
   now?: () => number;
   /** Live pacing multiplier: 1 = real time (default); tests speed it up. */
   liveSpeed?: number;
+  /** The clock that paces live (default `performance.now`); `now` only places it on the timeline. */
+  paceClock?: PaceClock;
   /** Ends live streams after this many bytes (tests); endless when unset. */
   liveLimitBytes?: number;
   /** Serves everything the manifest lacks (default: PlaceholderMedia). */
@@ -88,6 +91,7 @@ export class FileMedia implements MediaSource {
   private readonly dir: string;
   private readonly now: () => number;
   private readonly liveSpeed: number;
+  private readonly paceClock: PaceClock;
   private readonly liveLimit: number | undefined;
   private readonly fallback: MediaSource;
   private readonly loops = new Map<string, LoopChannel>();
@@ -101,8 +105,9 @@ export class FileMedia implements MediaSource {
     this.openMovies = existsSync(openPath) ? (JSON.parse(readFileSync(openPath, 'utf8')) as OpenMoviesManifest) : {};
     this.now = options.now ?? Date.now;
     this.liveSpeed = options.liveSpeed ?? 1;
+    this.paceClock = options.paceClock ?? performanceClock;
     this.liveLimit = options.liveLimitBytes;
-    this.fallback = options.fallback ?? new PlaceholderMedia({ liveLimitBytes: options.liveLimitBytes });
+    this.fallback = options.fallback ?? new PlaceholderMedia({ liveLimitBytes: options.liveLimitBytes, paceClock: this.paceClock });
   }
 
   /** A FileMedia for `dir`, or undefined when it has no manifest (media never generated). */
@@ -130,6 +135,7 @@ export class FileMedia implements MediaSource {
     if (!loop) return this.fallback.liveTs(channelId);
     let seq = Math.floor(this.now() / 1000 / HLS_SEGMENT_SECONDS);
     const limit = this.liveLimit;
+    const paceClock = this.paceClock;
     const tickMs = (loop.segmentSeconds * 1000) / LIVE_CHUNKS_PER_SEGMENT / this.liveSpeed;
     let sent = 0;
     let pending: Buffer[] = [];
@@ -137,9 +143,13 @@ export class FileMedia implements MediaSource {
     const stream = new Readable({
       read() {
         if (timer) return;
-        // A one-segment burst (the restreamer's initial buffer), then real-time pacing.
+        // A one-segment burst (the restreamer's initial buffer), then real-time pacing from the
+        // clock: a late tick sends every chunk due since the burst, up to one segment.
+        const pace = livePacer(paceClock, tickMs, LIVE_CHUNKS_PER_SEGMENT);
         pushBytes(loop.segment(seq++));
-        timer = setInterval(tick, tickMs);
+        timer = setInterval(() => {
+          for (let n = pace(); n > 0 && !ended(); n--) tick();
+        }, tickMs);
         timer.unref();
       },
       destroy(error, callback) {
@@ -147,12 +157,15 @@ export class FileMedia implements MediaSource {
         callback(error);
       },
     });
+    function ended(): boolean {
+      return limit !== undefined && sent >= limit;
+    }
     function pushBytes(buf: Buffer): void {
-      if (limit !== undefined && sent >= limit) return;
+      if (ended()) return;
       const part = limit === undefined ? buf : buf.subarray(0, Math.min(buf.length, limit - sent));
       sent += part.length;
       stream.push(part);
-      if (limit !== undefined && sent >= limit) {
+      if (ended()) {
         clearInterval(timer);
         stream.push(null);
       }
