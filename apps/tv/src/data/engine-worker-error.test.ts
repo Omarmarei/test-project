@@ -207,6 +207,28 @@ describe('the data engine: checkLicence (RELAY step 72a)', () => {
     await expect(t.engine.licenceRemoveSeat({ base: 'http://x', seat: 'AAAAAAAAAAAAAAAAAAAAAA' })).rejects.toThrow('This data engine has no licence worker');
     await expect(t.engine.licenceLink({ base: 'http://x', pairCode: 'ABCDEFGH' })).rejects.toThrow('This data engine has no licence worker');
     await expect(t.engine.licenceLinkProgress({ base: 'http://x', pairCode: 'ABCDEFGH' })).rejects.toThrow('This data engine has no licence worker');
+    await expect(t.engine.licenceMailLink({ base: 'http://x' })).rejects.toThrow('This data engine has no licence worker');
+  });
+
+  it('asks for the household’s mail link in a licence worker of its own (step 87g1), which ends after', async () => {
+    const asked: unknown[] = [];
+    const link = { ok: true, token: 'T', exp: 2 };
+    const t = setup({
+      startLicenceWorker: () => {
+        const worker = fakeWorker({
+          mailLink: (request: unknown) => {
+            asked.push(request);
+            return link;
+          },
+        } as unknown as RpcHandlers);
+        t.started.licence.push(worker);
+        return worker;
+      },
+    });
+    expect(await t.engine.licenceMailLink({ base: 'http://x' })).toEqual(link);
+    expect(asked).toEqual([{ base: 'http://x' }]);
+    expect(t.started.licence).toHaveLength(1);
+    expect(t.started.licence[0]!.terminated).toBe(true);
   });
 
   it('sends the Lablo code to a new TV and reads how far it got, in a licence worker of its own each (step 73b2b2), which ends after', async () => {

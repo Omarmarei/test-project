@@ -1,4 +1,4 @@
-import type { LicenceLinkProgress, LicenceLinkResult, LicenceSamsungResult, LicenceSeatsResult } from '@lablo/data/client';
+import type { LicenceLinkProgress, LicenceLinkResult, LicenceMailLinkResult, LicenceSamsungResult, LicenceSeatsResult } from '@lablo/data/client';
 import type { DeviceInfo } from '@lablo/platform-api';
 import type { SamsungAsk } from '@lablo/platform-tizen/checkout';
 import type { PairSession } from '../../data/engine';
@@ -84,6 +84,11 @@ export interface HouseholdHost {
    * `samsungList` on the API's base). licence.js makes the Samsung store with it; without it, none.
    */
   samsungList?(ask: SamsungAsk): Promise<LicenceSamsungResult>;
+  /**
+   * The kept household's mail link (decision 16, step 87g1: the licence worker's `mailLink` on the
+   * API's base): "Buy on your phone" adds it to its QR. Without it, the QR goes without one.
+   */
+  mailLink?(): Promise<LicenceMailLinkResult>;
   /**
    * The sync with the household (step 80f3: main's schedule, `sync/sync-schedule.ts`): its last
    * answer and when it came, whether a run is in progress, and "Keep this TV in sync". Without it,

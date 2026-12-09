@@ -174,6 +174,8 @@ import type {
   LicenceLinkProgress,
   LicenceLinkRequest,
   LicenceLinkResult,
+  LicenceMailLinkRequest,
+  LicenceMailLinkResult,
   LicenceRemoveRequest,
   LicenceResult,
   LicenceRunRequest,
@@ -1072,6 +1074,16 @@ export class DataEngine {
     const start = this.options.startLicenceWorker;
     if (start === undefined) return Promise.reject(new Error('This data engine has no licence worker'));
     return this.withWorker('licence', start, createLicenceClient, (client) => client.call('samsungList', request));
+  }
+
+  /**
+   * The kept household's mail link (decision 16, step 87g1), from a licence worker of its own: the
+   * buy QR carries its token as `&m=`, so the phone's page can take an address for the reminders.
+   */
+  licenceMailLink(request: LicenceMailLinkRequest): Promise<LicenceMailLinkResult> {
+    const start = this.options.startLicenceWorker;
+    if (start === undefined) return Promise.reject(new Error('This data engine has no licence worker'));
+    return this.withWorker('licence', start, createLicenceClient, (client) => client.call('mailLink', request));
   }
 
   /** Frees a seat of the household (step 73b1), in a licence worker of its own; answers the TVs left. */

@@ -64,6 +64,10 @@ describe('"Buy on your phone": its link, its address, its checks', () => {
     expect(phoneLink('https://api.lablo.test', HOUSEHOLD_ID, 'en')).toBe(LINK);
     expect(phoneLink('http://127.0.0.1:8787', 'AbC-_1', 'ar')).toBe('http://127.0.0.1:8787/buy?h=AbC-_1&lang=ar');
     expect(phoneLink('http://127.0.0.1:8787', 'AbC-_1', 'fr')).toBe('http://127.0.0.1:8787/buy?h=AbC-_1&lang=fr');
+    // The household's mail link (step 87g1) last, as `&m=`, as the server signed it; none: nothing.
+    const mail = HOUSEHOLD_ID + '.1765281600000.' + 'S'.repeat(43);
+    expect(phoneLink('https://api.lablo.test', HOUSEHOLD_ID, 'es', mail)).toBe('https://api.lablo.test/buy?h=' + HOUSEHOLD_ID + '&lang=es&m=' + mail);
+    expect(phoneLink('https://api.lablo.test', HOUSEHOLD_ID, 'en', null)).toBe(LINK);
     const tags = ['ar-SA', 'ar', 'AR-EG', 'en-US', 'en', 'fr-CA', 'fr-FR', 'FR', 'es-US', 'es-419', 'de-DE', 'arn', 'esp', ''];
     expect(tags.map(pageLang)).toEqual(['ar', 'ar', 'ar', 'en', 'en', 'fr', 'fr', 'fr', 'es', 'es', 'en', 'en', 'en', 'en']);
     // The website has the app's languages (its LANGS, pinned to the same list in apps/web's tests).

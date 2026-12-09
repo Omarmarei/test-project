@@ -271,7 +271,14 @@ export function createLicencePage(options: LicencePageOptions): LicencePage {
       : createBuy({
           nav,
           licence,
-          host: { info: () => host.info(), id: () => host.id!(), ...(host.base === undefined ? {} : { base: host.base }), ...(host.lang === undefined ? {} : { lang: () => host.lang!() }) },
+          host: {
+            info: () => host.info(),
+            id: () => host.id!(),
+            ...(host.base === undefined ? {} : { base: host.base }),
+            ...(host.lang === undefined ? {} : { lang: () => host.lang!() }),
+            // The household's mail link for the QR (step 87g1).
+            ...(host.mailLink === undefined ? {} : { mailLink: () => host.mailLink!() }),
+          },
           store: options.store,
           editor: options.editor ?? { open: () => false },
           done: thank,
