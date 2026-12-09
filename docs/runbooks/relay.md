@@ -131,7 +131,7 @@ So the limits are a first line, not a wall. A TV opens rooms from its home's add
 Cloudflare's WAF stops an address before the Worker runs:
 1. In the relay's zone: Security › WAF › Custom rules. Add a rule on an IP list (the address, or an IPv6 /64), with the action Block. "For IP-based blocking, use an IP list in the custom rule expression"; the Free plan has 5 custom rules ([custom rules](https://developers.cloudflare.com/waf/custom-rules/), [IP Access rules](https://developers.cloudflare.com/waf/tools/ip-access-rules/)).
 2. A blocked request never reaches the Worker: "Requests blocked by WAF or other security features will not count" ([metrics](https://developers.cloudflare.com/workers/observability/metrics-and-analytics/)); "Only requests that hit a Worker will count against your limits and your bill" ([pricing](https://developers.cloudflare.com/workers/platform/pricing/)).
-3. **The relay must be on a route or custom domain of the zone**, not on `workers.dev`. Custom rules filter "requests to a zone", and Cloudflare says "It's recommended to run production Workers on a Workers route or custom domain". At step 34, `wrangler.json` gets the route and `"workers_dev": false`, with `src/config.test.ts` updated.
+3. **The relay must be on a route or custom domain of the zone**, not on `workers.dev`. Custom rules filter "requests to a zone", and Cloudflare says "It's recommended to run production Workers on a Workers route or custom domain". Since step 34, `wrangler.json` has the custom domain `relay.lablo.net` (in lablo.net's zone) and `"workers_dev": false`, both pinned in `src/config.test.ts`. `wrangler.e2e.json` has neither, so a deploy from it by mistake can't take the domain.
 4. A block stops new connections. Sockets already open stay until they close or their room ends (12 h at most). To drop every live socket at once, deploy with an `immediate` code update: "A forced code update disconnects WebSockets attached to the running instance". Everyone else's clients reconnect by themselves.
 
 **There is no "block a room".** The relay logs no room id, so nobody could name one. A room's harm is bounded by its socket limits and its 12 h.
@@ -196,7 +196,7 @@ Cloudflare: "Cloudflare will close a WebSocket connection when no data is transm
 These need Omar's word:
 - a Cloudflare account on the **Workers Paid plan** (the Free plan's daily limits are one abuser's: "Abuse and load"), with billing notifications and the US$15 spending limit ("What abuse could cost");
 - step 78y3's cost guard, merged before the first deploy, and its secret set before it: `wrangler secret put LABLO_RELAY_ADDRESS_KEY` from `apps/relay`, given 32 random bytes as base64 (`openssl rand -base64 32`), kept nowhere else. Without it every open answers 500. A new key only restarts the counts (each address's old object is never asked again; its rooms' releases still reach it);
-- a custom domain or route for the relay, in a zone with "Pseudo IPv4" off; `wrangler.json` gets the route and `"workers_dev": false`;
+- a custom domain or route for the relay, in a zone with "Pseudo IPv4" off; `wrangler.json` gets the route and `"workers_dev": false` (done in leg 428: the custom domain `relay.lablo.net`; Omar turned "Pseudo IPv4" off on lablo.net on 2026-12-09);
 - checking the rate-limit namespace ids;
 - `wrangler deploy` from `apps/relay`;
 - a live check of `GET /v1/health` and of one room end to end, then "Still to check on Cloudflare" above.
