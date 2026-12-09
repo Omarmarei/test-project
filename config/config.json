@@ -8,6 +8,13 @@
   },
   "flags": {},
   "tunables": {},
+  "testStream": {
+    "url": "https://media.lablo.net/test/pattern.m3u8"
+  },
+  "speedTest": {
+    "url": "https://media.lablo.net/test/speed-25mb.bin",
+    "bytes": 25000000
+  },
   "licence": {
     "rules": [],
     "trialDays": 42,
