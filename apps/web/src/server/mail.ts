@@ -4,14 +4,15 @@
  *
  * - **Development and tests:** `MemoryMailSender` keeps each mail in memory. Nothing leaves the
  *   machine; the development route `/dev/mail` (dev-mail.ts) reads the outbox, as e2e:web does.
- * - **On Vercel:** no provider is chosen yet. Step 34 picks one and sets its keys,
- *   `LABLO_MAIL_SECRET` and `LABLO_SITE_ORIGIN`; until then `mailSetup` throws there, so the
- *   subscribe routes answer 503 and no other route is touched (the mail setup is apart from
- *   services.ts on purpose).
+ * - **On Vercel:** Resend (decision 17, step 88a: resend-sender.ts), once `MAIL_ENV` is all set
+ *   (step 34). Until then `mailSetup` throws there, naming what is missing, so the mail routes
+ *   answer 503 and no other route is touched (the mail setup is apart from services.ts on
+ *   purpose). Development has no switch to Resend: its live check is step 34's.
  *
  * One setup per process, kept on `globalThis` like the services (Next's dev reloads).
  */
 import { randomBytes } from 'node:crypto';
+import { ResendMailSender, resendSetupFrom } from './resend-sender';
 
 export interface Mail {
   /** One address, as the subscriber table keeps it. */
@@ -92,15 +93,27 @@ function isOrigin(value: string): boolean {
   }
 }
 
-/** The setup for `env`: the memory sender, and on Vercel an error until step 34 adds a provider. An error names variables, never a value. */
+/** What the mail needs on Vercel (step 88a); `LABLO_MAIL_REPLY_TO` is optional. */
+export const MAIL_ENV = ['RESEND_API_KEY', 'LABLO_MAIL_FROM', 'LABLO_MAIL_SECRET', 'LABLO_SITE_ORIGIN'] as const;
+
+/** `a`, `a and b`, `a, b and c`. */
+const listed = (names: readonly string[]): string => (names.length < 2 ? names.join('') : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`);
+
+/**
+ * The setup for `env`: off Vercel the memory sender, whatever else is set; on Vercel Resend, or an
+ * error naming every name of `MAIL_ENV` that is missing. An error names variables, never a value.
+ */
 export function createMailSetup(env: Env): MailSetup {
-  if (isSet(env, 'VERCEL')) throw new Error('on Vercel the email updates need a mail provider, LABLO_MAIL_SECRET and LABLO_SITE_ORIGIN (RELAY step 34)');
+  const vercel = isSet(env, 'VERCEL');
+  const missing = MAIL_ENV.filter((name) => !isSet(env, name));
+  if (vercel && missing.length > 0) throw new Error(`on Vercel the mail needs ${listed(missing)} (RELAY step 34)`);
   const secret = env.LABLO_MAIL_SECRET;
   if (isSet(env, 'LABLO_MAIL_SECRET') && secret!.length < 32) throw new Error('LABLO_MAIL_SECRET is shorter than 32 characters');
   const origin = env.LABLO_SITE_ORIGIN;
   if (isSet(env, 'LABLO_SITE_ORIGIN') && !isOrigin(origin!)) throw new Error('LABLO_SITE_ORIGIN must be an http(s) origin, such as https://lablo.example (no path, no trailing slash)');
+  if (vercel && !origin!.startsWith('https:')) throw new Error('LABLO_SITE_ORIGIN must be https on Vercel');
   return {
-    sender: new MemoryMailSender(),
+    sender: vercel ? new ResendMailSender(resendSetupFrom(env)) : new MemoryMailSender(),
     secret: isSet(env, 'LABLO_MAIL_SECRET') ? secret! : randomBytes(32).toString('base64url'),
     origin: isSet(env, 'LABLO_SITE_ORIGIN') ? origin! : null,
   };
@@ -116,7 +129,7 @@ export function mailSetup(env: Env = process.env): MailSetup {
 
 /**
  * Whether this server can mail (step 87b2): false while the setup throws (on Vercel until step 34
- * adds a provider). The buy page shows its address box only then, so no buyer types an address
+ * sets `MAIL_ENV`). The buy page shows its address box only then, so no buyer types an address
  * the order would refuse with 503. Says nothing more: the routes log the setup's error when asked.
  */
 export function mailOffered(setup: () => MailSetup = mailSetup): boolean {

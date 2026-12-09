@@ -86,6 +86,13 @@ UI steps also end with a short "press these keys" checklist that Omar can run in
     - **Gift codes:** an "It's a gift" tick box on the buy page. Ticked: the code mail and "Lost your code?" still work, no reminders.
     - **Kept apart from 83c's "Email updates"** (the `Subscriber` table stays unlinked and unchanged).
     - **Built as relay legs** (13-14), before step 34. No production change until step 34 (the migration, the cron and the mail provider each need his word there).
+17. **The domain and the mail provider** (Omar, 2026-12-09, in a planning session; answers through AskUserQuestion; memories iptv-domain-and-inbox, iptv-mail-provider-resend). Step 88.
+    - **The domain is lablo.net** (Cloudflare Registrar, on the same Cloudflare account). It serves the site, the API base (51 characters or fewer), the relay's custom domain and the sending domain. The support inbox is info@lablo.net (Zoho Mail Free; mail-tester 10/10).
+    - **Mail goes through Resend's free plan** from `mail.lablo.net`: 3,000 a month, at most 100 a day.
+      - When a day nears 80, Omar switches to Zoho ZeptoMail **by hand**.
+      - Declined: an automatic fallback (both providers set up now) and Resend Pro (US$20 a month).
+      - So step 88 builds the Resend sender and a warning at 80 a day. No ZeptoMail code until he switches.
+    - Omar may hold the Resend account as an individual for now; billing moves to the company later.
 
 Not planned: faster zapping, multiview, USB recording, new platforms, B2B, DRM, white-label.
 
@@ -370,6 +377,16 @@ Omar has **one LG TV and no Samsung TV** (2026-11-01). Testing relies on several
     - **The cron:** `apps/web/vercel.json`'s daily job runs only on production; confirm the plan allows it.
     - **The migration** `20261208120000_buyer_mail` with the others, each with Omar's word.
     - **Live checks after the deploy:** a real code mail after a test payment; one cron run (its counts); the one-click stop from a real mail client; a lost-code link.
+  - **Decided 2026-12-09 (decision 17):**
+    - **The domain** is lablo.net, and the support inbox info@lablo.net is live.
+    - **The mail provider** is Resend, built in step 88. Done by Omar on 2026-12-09:
+      - the account;
+      - `mail.lablo.net` verified, records checked live;
+      - the API key, kept in his file outside the repo.
+    - **Left for step 34:**
+      - step 88's Vercel names: `RESEND_API_KEY`, the sender's from and reply-to, and the ntfy URL for the warning;
+      - the live checks above, sent through Resend;
+      - one mail-tester score on a real code mail.
 
 ### Phase 9: Personalization
 - [x] 35. **Favourites and groups.** PR #150), 35b (PR #151, PR #152) and 35d (PR #153. Detail: docs/relay-archive.md, "Step 35".
@@ -506,6 +523,7 @@ Omar has **one LG TV and no Samsung TV** (2026-11-01). Testing relies on several
     - **Network drop: pass.** The provider (the mock) gone for 34 s under live `101.ts`: the buffer ran out 6 s later, "Reconnecting…", the ladder tried `.ts`, `.m3u8`, `.ts`; the picture came back 0.2 s after the mock answered. The TV's own network can't be cut from the PC (Dev Mode can't change settings): that part stays open.
     - **Soak, 60 min (live `101.ts`, 22:42–23:42): pass.** Played throughout; `navigationStart` the same before and after (no page restart); the heap after a forced GC 2.22 MB before, 2.25 MB after (CDP `getHeapUsage`). 13 stalls, 9.2–9.6 s each, none over 10 s, no reconnect: all from the mock (next bullet). The 8 h soak stays open (on a fixed mock, and the Samsung's).
     - **Found by the soak: the mock's live TS runs 3.2% slow on this PC.** A soak on a healthy mock showed a 9.2–9.4 s `waiting` → `playing` every ~5 min (first at 100 s of play; no reconnect, the app's ladder untouched; leg 217's "9 s buffering 100–130 s after open" was this). `pnpm mock --port 8081` measured: 120.06 s of wall time brought 122.2 s of video, where real time plus the 6 s burst is 126 s. Cause: `FileMedia.liveTs` (`apps/mock-provider/src/file-media.ts:128-145`) pushes one chunk per `setInterval` tick (300 ms) with no clock correction, and Windows timers fire late; the TV's 6 s lead drains, then webOS rebuffers about 9 s at a 1x inflow. **Before the next soak (either TV):** pace from the clock (send the chunks due since the stream's start each tick; `PlaceholderMedia`'s `liveIntervalMs` loop in `media.ts` too), with a unit test on a fake clock whose ticks come late; then soak again. Not a Lablo fault.
+    - **Fixed in leg 420 (2026-12-09, `0dd14f4`, PR #418):** `livePacer` (`apps/mock-provider/src/media.ts`) paces both `FileMedia.liveTs` and `PlaceholderMedia`'s live loop from a monotonic clock (`performance.now`; `paceClock` in tests): each tick sends the chunks due since the burst, and catches up at most 6 s (a longer stall drops the rest of its lag). Two unit tests in `file-media.test.ts` with ticks 30% late and a minute's stall failed on the old code (7.5 segments instead of 9+, 101 chunks instead of 131); 7 mutants killed. Real timers on this PC over 120 s: new -0.24% (within one chunk), old -2.30%. **Still open:** the 8 h soak on the fixed mock (LG, then the Samsung), holding LEFT and a large guide (41), the TV's own network cut. The LG didn't answer at 05:02 (no TV on 192.168.1.0/24).
 - [x] 43. **Accessibility.** Leg 162 (Omar chose option 1: lazy budget 150 to 200 KB). Settings › Player rows 9-11: Caption background (Dark/None/Solid), Caption colour (White/Yellow/Cyan/Green), Larger text (+25% via tokens.css `html[data-large-text]`), kept in `player.options` (`captionBg`, `captionColor`, `largeText`); `player/appearance.ts`. Voice Guide on Tizen needs nothing more (S11 evidence); Magic Remote pointer was built in step 11b. The LG's Audio Guidance is still unrun (`[needs TV]`).
 - [x] 44. **Store documents.** Leg 162: drafts in `docs/store/` (README index; en/ar listings, screenshot rules and method, LG UX scenario + self-checklist answers, Samsung UI Description outline + tester notes, test-server runbook). The real screenshots, the PPTX, LG's current checklist re-map and the test-server deploy wait for step 47 / Omar.
   - en/ar store copy, test-pattern screenshots, LG UX scenario + self-checklist, Samsung UI Description PPTX + tester notes.
@@ -4992,11 +5010,15 @@ Omar has **one LG TV and no Samsung TV** (2026-11-01). Testing relies on several
   - **Omar 2026-12-07 (leg 387's tab):** asked when the app is finished for LG Dev Mode; offered "TV first" (84f, a regression and build pass, then the LG checks, before the web, legal and store steps), he answered **2: keep this order**. The TV checks below wait until 86 is done; don't offer TV-first again unless he asks.
   - **Omar 2026-12-08:** "ignore what needs tv, will not do it now" (memory iptv-seller-company-egypt), then decision 16 (the buyer's email) as step 87, first. This answers leg 402's needs-you ("pause till a TV is on, step 34, keep probing, or stop?").
   1. **Step 87** (phase 20 below): the buyer's email, 87a1 to 87h. **Done in leg 419** (PR #417, merge `6dfcb2b`).
-  2. Step 34 (it gains 87's mail provider, cron and live checks).
+  2. **Step 88** (phase 21 below; decision 17, 2026-12-09): the Resend sender and the 80-a-day warning, about 2 legs.
+     - It is code only, so legs build it while step 34 waits.
+     - The needs-you about step 34's accounts comes after 88 is done (or after the LG's parts below, while the LG answers).
+  3. Step 34 (it gains 87's mail provider, cron and live checks).
      - **Leg 419 (2026-12-09):** step 34 still waits for Omar's word that the accounts and keys are ready, so legs skip it. The work a leg can do alone meanwhile, in order: (a) step 42's mock fix ("Before the next soak": pace `FileMedia.liveTs` and `PlaceholderMedia`'s live loop from the clock, a unit test whose fake ticks come late; code only, no TV; one PR); (b) the LG's open parts of 41 and 42 while it answers (Omar 2026-12-08 22:25 above): holding LEFT, a large guide, then the 8 h soak on the fixed mock. When neither is left, or the LG doesn't answer after (a), end the leg as needs-you: step 34's accounts and keys (docs/omar-checklist.md §1/§6), or pause the run.
-  3. The TV checks: step 21's Samsung half, the LG's 2 h soak after 59, 41, 42, and each feature's `[needs TV]` sub-step not yet run. Only when Omar says a TV is on.
-  4. Step 46.
-  5. Step 47.
+     - **Leg 420 (2026-12-09):** (a) done (PR #418, `0dd14f4`). (b) waits: the LG didn't answer at 05:02 (no TV on the /24). The leg ended as needs-you with leg 419's question.
+  4. The TV checks: step 21's Samsung half, the LG's 2 h soak after 59, 41, 42, and each feature's `[needs TV]` sub-step not yet run. Only when Omar says a TV is on.
+  5. Step 46.
+  6. Step 47.
 
 ### Phase 20: the buyer's email (decision 16)
 - [x] 87. **A buyer's email, optional (decision 16).** 13-14 legs. (Done: legs 403-419, 87a1 to 87h; the last PR #417, merge `6dfcb2b`. Production waits for step 34: the `buyer_mail` migration, the mail provider, `LABLO_MAIL_SECRET`, `LABLO_SITE_ORIGIN`, `CRON_SECRET`.) Planned on 2026-12-08 against `95e12b8` (a design agent, then the plan-reviewer agent; plan file `~/.claude/plans/implment-the-email-feature-nested-gizmo.md`, summarised here so legs need only this step).
@@ -5230,6 +5252,108 @@ Omar has **one LG TV and no Samsung TV** (2026-11-01). Testing relies on several
     - **Leg 419 (2026-12-09): done.** Part 3b (`2357c27`): PLAN-2 §2 decision 7 ("a Lablo code, with no account", plus the buyer's optional email) and §6.13 (`BuyerMail` beside `Subscriber`); architecture.md "Built in step 87" and §3.2's retention; runbooks web.md (the mail env in step 34's list and Vercel's table, never rotate `LABLO_MAIL_SECRET`, a new "A buyer's email" section) and licence.md (`forget-email`, self-service lost code, support cases 8 and 9); omar-checklist §6's real-TV line gets "Get reminders by email" (Settings › Licence › RIGHT ×3 › OK) and the buy QR's `&m=`.
       - **The Done-when on local servers** (`build:web`, then e2e:web): buy with an email → the code mail holds the page's code (`buy.spec.ts:448`, `remind.spec.ts:165`); a gift → no reminder and the cron 20 days before a redeemed pass's end → one 30-day mail even with the household's own row of that address (`remind.spec.ts:218`, **extended this leg**: the TV in a household with two confirmed rows, a gift ending the same day); lost code → a new code, the old closed (`lost-code.spec.ts:47`; no stale mail: `buyer-code-mail.web.test.ts:401`); the TV's QR → `/remind` → the confirm mail (`e2e/licence-mail-api.spec.ts:103`, `remind.spec.ts:366`) → a reminder (`:218`'s household address); the stop link deletes every row (`remind.spec.ts:86`, `:218`, `:300`). remind 15/15, buy + lost-code 21/21, tv-project licence-mail-api + licence-website-api 4/4.
       - Full unit 545 files (20,678 tests), typecheck, lint, rights-names, scan clean. PR #417 11/11 on the first run (web 21 m, e2e 3/3 23 m), merged; main's ffmpeg run green; private again.
+
+### Phase 21: the mail provider (decision 17)
+- [ ] 88. **The Resend sender and the 80-a-day warning (decision 17).** About 2 legs.
+  - **Code only:** no account is needed to build it, so legs build it while step 34 waits.
+  - **No live calls:** tests and CI never call Resend or ntfy (a fake `fetch`), and e2e:web keeps the memory sender.
+  - Planned on 2026-12-09 in a planning session, against `79a22d0`.
+  - **Refine first against:**
+    - `apps/web/src/server/mail.ts`:
+      - `Mail` is plain text plus headers;
+      - `createMailSetup` throws on Vercel;
+      - `mailOffered`;
+      - `isMemorySender` (never `instanceof`: 87b2's bug).
+    - The six `sender.send` callers, and what each does when a send is refused: `buyer-mail.ts:241`, `household-mail.ts:198`, `lost-code.ts:222` and `:282`, `reminders.ts:266`, `subscribe.ts:228`.
+    - `daily.ts`: `DAILY_LIMITS.mails` (200 a run, in a 40 s budget) and `DailyCounts`.
+    - `service-request.ts` and `services.ts`: the origin is pinned before `fetch`.
+    - `FETCH_ALLOWED_RULES` in `eslint.config.js`, and `test/lint-web-outbound.test.ts`.
+    - Runbook web.md's mail env.
+    - Resend's own docs, read on the day, never from memory: sending an email, errors, rate limits, account quotas.
+  - **Facts as of 2026-12-09** (memory iptv-mail-provider-resend):
+    - Resend's free plan: 3,000 mails a month, at most 100 a day.
+    - Omar's account (login info@lablo.net) has `mail.lablo.net` verified:
+      - MX and SPF on `send.mail.lablo.net`;
+      - DKIM at `resend._domainkey.mail.lablo.net`;
+      - lablo.net's DMARC `p=none` covers it.
+    - `mail.lablo.net` has no inbox, so Reply-To is info@lablo.net (Zoho).
+    - The key is in Omar's file outside the repo. It reaches Vercel at step 34, and never the repo or a chat.
+  - [ ] 88a. **`ResendMailSender`** (`apps/web/src/server/resend-sender.ts`), 1 leg.
+    - **`send(mail)`:**
+      - `POST https://api.resend.com/emails`. The origin is a constant in the file, and service-request.ts checks it.
+      - Header `Authorization: Bearer <RESEND_API_KEY>`.
+      - Body JSON `{ from, to: [mail.to], reply_to, subject, text, headers }`, with `mail.headers` as given (List-Unsubscribe and -Post).
+      - Resolves on a 2xx. Otherwise it rejects with a `code`:
+        - `MAIL_QUOTA`: the day's or month's cap (Resend's error name, from its docs);
+        - `MAIL_RATE`: too many a second;
+        - `MAIL_REFUSED`: any other 4xx;
+        - `MAIL_DOWN`: a 5xx, a network error or a 10 s timeout.
+      - An error names the status and Resend's error name, never the key, the address or the text.
+    - **Env** (`createMailSetup`):
+      - **On Vercel**, it gives the Resend sender when all of these are set:
+        - `RESEND_API_KEY`: starts with `re_`, printable, no spaces;
+        - `LABLO_MAIL_FROM`, e.g. `Lablo <hello@mail.lablo.net>`: checked for shape only;
+        - `LABLO_MAIL_SECRET`: 32 characters or more;
+        - `LABLO_SITE_ORIGIN`;
+        - `LABLO_MAIL_REPLY_TO` (info@lablo.net) is optional.
+      - If any required one is missing, it throws as today, naming every missing variable, so the routes still answer 503.
+      - **Off Vercel**, it always gives the memory sender. Development has no switch to Resend: the live check is step 34's.
+    - **Rate:**
+      - Resend caps requests a second per account (check its docs on the day).
+      - The sender spaces its own calls within a process, and retries a rate refusal once after `retry-after`.
+      - The daily job (up to 200 mails in 40 s) must stay under the cap.
+    - **Callers:**
+      - A `MAIL_QUOTA` refusal ends the daily job's sending for that run. The rest count as `left` and are retried tomorrow, as now.
+      - The order, lost-code and confirm routes keep their current answer to a refused send.
+    - **fetch allowlist:** the file joins `FETCH_ALLOWED_RULES` and `lint-web-outbound.test.ts`.
+    - **Tests**, all with a fake `fetch`:
+      - the request byte for byte: method, URL, headers, JSON;
+      - the key never in an error or a log;
+      - each status mapped to its code, and the timeout;
+      - the spacing between calls;
+      - the env table: every missing name listed; never Resend off Vercel; `mailOffered` true on Vercel when all are set.
+    - **Mutation:** write the list first (memory mutation-script-windows).
+    - **Done when:** standard done. Nothing is deployed.
+    - **Leg 421 (2026-12-09), a mid-step stop at the context check. Done, committed on the branch (not yet in a PR):**
+      - `resend-sender.ts` (`ResendMailSender`, `MailRefusal`, `resendSetupFrom`), `mail.ts`' `createMailSetup` on Vercel (`MAIL_ENV`; https origin there), `daily.ts`' `watchQuota` (the run's quota stop), `service-request.ts`' `'RESEND'`, the lint's exception and the refused `resend` client; runbook web.md and architecture.md "Built in step 88a".
+      - **Resend's docs, read on the day** (memory iptv-mail-provider-resend, "API facts"): a `User-Agent` is required (403 without); success 200 `{ id }`; `reply_to`; error body `{ statusCode, message, name }`; 10 calls a second per team; the quota day is a UTC day; `x-resend-daily-quota` and `-monthly-quota` carry the **used** count (88b).
+      - **Choices:** spacing 200 ms a process (5/s, half the account's 10); a rate refusal is retried once, after `retry-after` of up to 5 s (1 s when unreadable); the sender logs one line with the status and Resend's error name, never its `message`; no `Idempotency-Key` (only a 429 rate refusal is retried, which never sent).
+      - **Verified locally:** `resend-sender.test.ts` 34, `daily.web` 31 and `subscribe.web` 40 (Postgres), `lint-web-outbound` 175, `buy.test`, `daily.test`, typecheck, lint, the full unit suite. Mutation 59/59 (`artifacts/mutate88a.py`; u 49, d 8, l 2), the three controls survived.
+      - **Left, in order:** the scan, the public flip, the PR (body draft in the handover), CI, the merge, the private flip, `git merge origin/main`, then tick 88a with a progress row. Then 88b.
+  - [ ] 88b. **The day's count and the warning at 80**, 1 leg.
+    - **Why:** Omar's words were "we track usage when we reach 80 per day we change to zoho".
+    - **The count:** every mail the provider took, per day.
+      - First check whether Resend's answers carry its own count (docs "Account quotas": response headers such as `x-resend-daily-quota`). If they do, use it: it also counts mails sent from Resend's dashboard.
+      - If not, count in Upstash: `INCR` on `mail-sent:<UTC date>` with a 2-day expiry, and a memory counter off Vercel.
+      - Check in Resend's docs whether its day is a UTC day or a rolling 24 hours, and say which in the runbook.
+    - **The warnings:**
+      - once a day when the count reaches 80 (`LABLO_MAIL_WARN_AT`, default 80);
+      - once a day when it reaches 100: mails now fail and wait for tomorrow's retry;
+      - once a month at 2,400 of the 3,000.
+      - Each is sent exactly once, even when two sends land at the same moment: the counter's own answer decides which one warns.
+    - **Where the warning goes:**
+      - A push to Omar's phone through ntfy: a `POST` to `LABLO_ALERT_NTFY_URL`.
+        - The URL is a whole https URL on ntfy.sh, with a topic only Omar knows.
+        - The topic is a secret and is never logged.
+        - The ntfy origin is pinned like Resend's.
+      - Never through the mail provider: it may be the very thing at its cap.
+      - If the URL is unset: one `console.warn` line, and no push.
+      - A failed push never fails the mail.
+      - The words: "Lablo mail: 80 of 100 sent today. Plan the switch to ZeptoMail (runbook web.md)."
+    - **The daily job's counts** gain the day's sent count.
+    - **Runbook web.md, a new section "Switching mail provider":** Omar's manual switch to Zoho ZeptoMail (decision 17).
+      - Its account review takes about 2 working days and asks for business details.
+      - It needs its own DNS records on `mail.lablo.net`. Keep one `v=spf1` per name: check against Resend's on `send.mail`.
+      - It needs a `ZeptoMailSender`. That is not built now, by Omar's choice: it becomes a short code leg when he switches.
+      - Prices come from ZeptoMail's page on the day.
+    - **Tests:**
+      - each threshold warns exactly once, including with two sends at the same moment;
+      - the month's line;
+      - the URL never logged;
+      - a failed push;
+      - the URL unset.
+    - **Mutation:** as in 88a.
+    - **Done when:** standard done. Nothing is deployed.
 
 ## Omar's parallel track (not relay steps; see PLAN.md section 7)
 - **Week 0–1:**
@@ -5553,3 +5677,5 @@ Omar has **one LG TV and no Samsung TV** (2026-11-01). Testing relies on several
 | 417 | 2026-12-09 | **87h part 1** (partial: a clean stop before the legal texts) | `licence.about` "with no account" x4; store listings x4 and the two store docs name the optional email; omar-checklist §1/§3/§6 (mail names, the 51-character domain, counsel's buyer-email items, `buyer_mail` and its CHECKs); licence/i18n/lazy unit 9275, store-listings, e2e licence-household + text-fit 10/10, rights-names, lint. Left: legal x4 and `LEGAL_FACTS.buyerMail`, the docs, the local flow, one PR | `fc8d09e` |
 | 418 | 2026-12-09 | **87h parts 2 and 3a** (partial: stopped at the context check) | Privacy x4: two sections on a buyer's email (13 -> 15; French ran over 620 in one), "In short", "Your purchases", "Your rights"; terms' "Buying a licence" names the email and the gift tick; `BUYER_MAIL_FACTS` pinned to the server's constants in a web test. Unit (legal, about-page, legal-page, legal-gate, home), `build:tv` budgets, e2e about 5/5 and web legal 13/13, typecheck, lint, rights-names. ADR-019 and ADR-016's amendments. Left: PLAN-2, architecture, runbooks, the local flow, one PR | `1d8c0e6`, `fcc6c68` |
 | 419 | 2026-12-09 | **87h done; step 87 done** | Part 3b: PLAN-2 §2 decision 7 and §6.13, architecture "Built in step 87" and §3.2 retention, runbooks web.md (mail env, never rotate `LABLO_MAIL_SECRET`, `CRON_SECRET`, "A buyer's email") and licence.md (`forget-email`, self-service lost code), checklist §6's TV line. remind.spec's reminder test extended (a TV in a household with its own rows: one mail per address; a gift: none). Done-when on local servers: remind 15/15, buy + lost-code 21/21, tv licence-mail/website 4/4; full unit 545 files (20,678); typecheck, lint, rights-names, scan; PR #417 11/11 first run, merged; private again | `2357c27`, merge `6dfcb2b` |
+| 420 | 2026-12-09 | **Step 42's mock fix** (step 42 stays open: its TV parts) | `livePacer` paces `FileMedia` and `PlaceholderMedia` live TS from a monotonic clock (a late tick sends what's due, at most 6 s; a longer stall drops its lag); `paceClock` for tests. Two unit tests with ticks 30% late failed on the old code (7.5 segments vs 9+, 101 chunks vs 131); 7 mutants killed. Real timers over 120 s: new -0.24%, old -2.30%. Mock 245/245, full unit 545 files (20,680), typecheck, lint, rights-names, scan; PR #418 11/11 (e2e 1/3's known `config-blocklist-play.spec.ts:161` flake passed on its one rerun), merged; private again. The LG didn't answer at 05:02 (no TV on the /24): needs-you | `0dd14f4`, merge `add183c` |
+| 421 | 2026-12-09 | **88a, partial** (a mid-step stop at the context check) | `ResendMailSender` (one fetch POST to api.resend.com, refusal codes, one retry after a rate refusal, 200 ms spacing), `createMailSetup` gives it on Vercel once `MAIL_ENV` is set, the daily job stops mailing at the quota, the lint's exception and the refused `resend` client; runbook and architecture. Resend's docs read on the day. resend-sender 34, daily.web 31, subscribe.web 40, lint-web-outbound 175, full unit 546 files (20,733), typecheck, lint, rights-names. Mutation 59/59. Left: scan, PR, CI, merge, tick. Nothing deployed | `aa005e5` |

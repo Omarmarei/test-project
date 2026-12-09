@@ -118,7 +118,7 @@ specs:
 The database connection goes through Prisma and node-postgres, which the lint doesn't see (they
 are libraries, and the URL is ours).
 
-**Four files may call `fetch`** (`FETCH_ALLOWED_RULES`: everything else in the block still holds
+**Six files may call `fetch`** (`FETCH_ALLOWED_RULES`: everything else in the block still holds
 there):
 
 - `apps/web/src/phone/api.ts` (step 31b), the phone page's requests: it runs in the phone's browser
@@ -136,12 +136,17 @@ there):
   `sbox-checkoutapi.samsungcheckout.com` (`DEV`), held as constants in that file and chosen by
   `SAMSUNG_DPI_ZONE`, never by a request; `service-request.ts` checks the origin before `fetch`.
   The rest of `stores/` may not call it.
+- `apps/web/src/server/resend-sender.ts` (step 88a, decision 17), the mail provider: only
+  `api.resend.com`, a constant in that file; `service-request.ts` checks the origin before `fetch`.
+  Resend's own client (`resend`) is refused everywhere, like the other request libraries.
+- `apps/web/src/remote/relay-http.ts` (step 79c1), the helper page's requests to the relay, in
+  the phone's browser, at the build's relay origin only (`/h`'s `connect-src`).
 
 **One file may open a `WebSocket`:** `apps/web/src/remote/socket.ts` (step 77d2, `WEBSOCKET_ALLOWED_RULES`), the
 remote page's socket, in the phone's browser, to the relay's origin the build names (`/r`'s `connect-src`).
 
 `test/lint-web-outbound.test.ts` proves each form is rejected in `apps/web`, that `fetch` passes in
-those four files and fails beside them, that `WebSocket` passes in the socket file alone, and that the TV app, the mock, the tools and the tests are
+those six files and fails beside them, that `WebSocket` passes in the socket file alone, and that the TV app, the mock, the tools and the tests are
 left as they are.
 
 ## The blob store and the rate limiter (step 29b2a)
@@ -279,8 +284,9 @@ Vercel and a gitignored `apps/web/.env` by Omar himself, never into the repo or 
    **The website sale** (step 78w2) uses the same project and keys until Paymentwall answers
    RELAY 78w1's questions; it starts only once `LABLO_WEB_PRICES` is set (below, and "The
    website sale").
-9. **The mails** (steps 83c1 and 87; "A buyer's email" below): a mail provider (step 34 picks
-   it and adds its adapter), **`LABLO_MAIL_SECRET`** (32 or more random characters, the same
+9. **The mails** (steps 83c1, 87 and 88; "A buyer's email" below): Resend (decision 17: the
+   account and `mail.lablo.net` are set up; its API key, `LABLO_MAIL_FROM` and
+   `LABLO_MAIL_REPLY_TO` in the table below), **`LABLO_MAIL_SECRET`** (32 or more random characters, the same
    Node line as item 5, kept in his password manager: **never rotate it**), `LABLO_SITE_ORIGIN`
    (`https://<domain>`) and **`CRON_SECRET`** (16 or more random characters) for the daily job.
 10. The config keys (config.md, "The keys") and the later steps' keys (RELAY step 34's list).
@@ -303,8 +309,11 @@ they answer 503).
 | `PAYMENTWALL_PROJECT_KEY`, `PAYMENTWALL_SECRET_KEY` | the runtime (Paymentwall's pingback; the website's widget URL, step 78w2) | Both or none. Unset or malformed: the pingback and the website's orders answer 503 (Paymentwall resends a pingback every 30 minutes) and the log names the variables; every other route goes on. |
 | `LABLO_WEB_PRICES` | the runtime (the website sale, step 78w2) | **Unset or empty: the website sale is off** (`POST /v1/licence/order` answers 404). Set: JSON prices by country, for example `{"*": {"currency": "USD", "pass": "19.99", "lifetime": "49.99"}, "SA": {"currency": "SAR", "pass": "75.00", "lifetime": "185.00"}}` ("The website sale"). The prices are Omar's; none is chosen yet. Malformed: the order route answers 503 and the log names the variable, never the value. Read once per process: a change needs a new deploy. |
 | `LABLO_STORE_TIZEN`, `LABLO_STORE_WEBOS` | the runtime (the landing page `/`, step 83a; the phone page's "Rate Lablo", step 83b) | Each store's https page for Lablo, set once that store lists the app (no store ID exists before). Unset, empty or anything but an `https:` URL with a host: that TV shows "Coming soon" with no link, never an error (`src/server/store-pages.ts`). Read per request. |
-| `LABLO_MAIL_SECRET` | the runtime (every mail: steps 83c1 and 87) | At least 32 characters. **Never rotate it:** it signs every stop link and confirm link already mailed, and seals the codes still waiting for their code mail; a new value breaks those links and makes those codes unreadable ([ADR-019](../adr/ADR-019-buyer-email.md), Consequences). Until step 34 adds a provider, this and `LABLO_SITE_ORIGIN`, `mailSetup()` throws on Vercel: the subscribe routes, every buyer-mail route and `/v1/licence/mail-link` answer 503, the buy page hides its email box and the TV's "Get reminders by email" says they aren't available. |
-| `LABLO_SITE_ORIGIN` | the runtime (every mail's links) | `https://<domain>`: no path, no trailing slash. Mail links never use the request's Host. |
+| `LABLO_MAIL_SECRET` | the runtime (every mail: steps 83c1 and 87) | At least 32 characters. **Never rotate it:** it signs every stop link and confirm link already mailed, and seals the codes still waiting for their code mail; a new value breaks those links and makes those codes unreadable ([ADR-019](../adr/ADR-019-buyer-email.md), Consequences). Until this and `RESEND_API_KEY`, `LABLO_MAIL_FROM` and `LABLO_SITE_ORIGIN` are set, `mailSetup()` throws on Vercel and the log names the missing ones: the subscribe routes, every buyer-mail route and `/v1/licence/mail-link` answer 503, the buy page hides its email box and the TV's "Get reminders by email" says they aren't available. |
+| `LABLO_SITE_ORIGIN` | the runtime (every mail's links) | `https://<domain>`: no path, no trailing slash; https on Vercel. Mail links never use the request's Host. |
+| `RESEND_API_KEY` | the runtime (every mail, step 88a) | Resend's key (`re_…`), from Omar's file outside the repo, never a chat. A sending-only key is enough. Malformed: `mailSetup()` throws, naming the variable. Off Vercel it is never read: development always uses the memory sender. |
+| `LABLO_MAIL_FROM` | the runtime (every mail) | The sender on the domain Resend verified, for example `Lablo <hello@mail.lablo.net>`: plain ASCII, no quotes. |
+| `LABLO_MAIL_REPLY_TO` | the runtime (every mail) | Optional: `info@lablo.net`, since `mail.lablo.net` has no inbox. Unset: no Reply-To. |
 | `CRON_SECRET` | the runtime (`GET /v1/cron/daily`, step 87c) | At least 16 characters. Vercel's cron sends it as `Authorization: Bearer <CRON_SECRET>`. Unset or shorter: the route answers 503 and logs `daily: CRON_SECRET is not set`; another header: 401. |
 
 `VERCEL` is Vercel's own. With it set, `createServices` refuses a missing name (the routes answer
@@ -1415,7 +1424,12 @@ policy's "Emails about your purchase" and "How long we keep an email" say the sa
 | `POST /v1/buyer/remind` `{email, lang, t}`, `POST /v1/buyer/confirm?t=` | `/remind`, `/remind/confirm`'s button | the household's address and its confirm mail |
 | `POST /v1/buyer/stop?t=` | `/remind/stop`'s button, and a mail app's one-click POST (RFC 8058) | `{status: 'stopped'}`: every row of the address and its claimed reminders gone; 404 a bad signature |
 
-- **Until step 34** (no mail provider on Vercel) every buyer-mail route and `mail-link` answer
+- **Resend's free plan** (decision 17) takes 100 mails a UTC day and 3,000 a month. A mail past
+  either is refused (`MAIL_QUOTA` in the log, with `429 daily_quota_exceeded`): a code mail or a
+  reminder is tried again by the next day's run, which starts no other mail once it meets the
+  quota itself. A mail a page asked for (a lost code, a confirmation) is not retried: a
+  confirmation's page answers 503, and the person asks again later.
+- **Until step 34** (no Resend key on Vercel) every buyer-mail route and `mail-link` answer
   503: the buy page hides the box, and the TV's "Get reminders by email" says they aren't
   available. An order with no `email` works as before, and the cron runs its sweeps and tries no
   mail.
