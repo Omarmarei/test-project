@@ -4991,8 +4991,9 @@ Omar has **one LG TV and no Samsung TV** (2026-11-01). Testing relies on several
 - **Then, in order:**
   - **Omar 2026-12-07 (leg 387's tab):** asked when the app is finished for LG Dev Mode; offered "TV first" (84f, a regression and build pass, then the LG checks, before the web, legal and store steps), he answered **2: keep this order**. The TV checks below wait until 86 is done; don't offer TV-first again unless he asks.
   - **Omar 2026-12-08:** "ignore what needs tv, will not do it now" (memory iptv-seller-company-egypt), then decision 16 (the buyer's email) as step 87, first. This answers leg 402's needs-you ("pause till a TV is on, step 34, keep probing, or stop?").
-  1. **Step 87** (phase 20 below): the buyer's email, 87a1 to 87h.
+  1. **Step 87** (phase 20 below): the buyer's email, 87a1 to 87h. **Done in leg 419** (PR #417, merge `6dfcb2b`).
   2. Step 34 (it gains 87's mail provider, cron and live checks).
+     - **Leg 419 (2026-12-09):** step 34 still waits for Omar's word that the accounts and keys are ready, so legs skip it. The work a leg can do alone meanwhile, in order: (a) step 42's mock fix ("Before the next soak": pace `FileMedia.liveTs` and `PlaceholderMedia`'s live loop from the clock, a unit test whose fake ticks come late; code only, no TV; one PR); (b) the LG's open parts of 41 and 42 while it answers (Omar 2026-12-08 22:25 above): holding LEFT, a large guide, then the 8 h soak on the fixed mock. When neither is left, or the LG doesn't answer after (a), end the leg as needs-you: step 34's accounts and keys (docs/omar-checklist.md §1/§6), or pause the run.
   3. The TV checks: step 21's Samsung half, the LG's 2 h soak after 59, 41, 42, and each feature's `[needs TV]` sub-step not yet run. Only when Omar says a TV is on.
   4. Step 46.
   5. Step 47.
