@@ -1,7 +1,7 @@
 /**
  * The legal text's shared part (RELAY steps 40d and 84e1): the types, the draft's flag and mark,
  * and the facts every language quotes (the contact address, the retention numbers, the licence's and
- * the relay's numbers since step 85a1). The words are
+ * the relay's numbers since step 85a1, a buyer's email since step 87h). The words are
  * in ./legal-en.ts, ./legal-ar.ts, ./legal-fr.ts and ./legal-es.ts (step 84e3), one file per language, each a function of `LEGAL_FACTS` that
  * imports only types from here. ./legal.ts puts them together for the web app (`/terms`, `/privacy`,
  * the home and buy pages); the TV takes each language's text with its language's file (Settings ›
@@ -29,7 +29,7 @@ export const LEGAL_DRAFT = true;
 export const LEGAL_DRAFT_MARK: Readonly<Record<LegalLang, string>> = { en: 'Draft for counsel', ar: 'مسودة للمراجعة القانونية', fr: 'Ébauche pour révision juridique', es: 'Borrador para revisión legal' };
 
 /** The day this text was last written (ISO date), shown on the web pages. */
-export const LEGAL_UPDATED = '2026-12-07';
+export const LEGAL_UPDATED = '2026-12-09';
 
 /** Where to write about the terms, the privacy policy or an infringement notice (public on purpose). */
 export const LEGAL_CONTACT = 'lablo.iptv@gmail.com';
@@ -60,6 +60,30 @@ export const LICENCE_TERMS = { tvs: 5, removals: 5, removalDays: 30, trialDays: 
  */
 export const RELAY_ROOM_LIMITS = { hours: 12, idleMinutes: 10 } as const;
 
+/** A buyer's optional email, as the privacy text tells it (`BUYER_MAIL_FACTS`). */
+export interface BuyerMailFacts {
+  /** The reminders, by the days before a 1-year pass ends: the first, then the second. */
+  readonly remindDays: readonly [number, number];
+  /** How long an address about a pass is kept after the pass ends, in days. */
+  readonly keptAfterEndDays: number;
+  /** How long a "Lost your code?" link works, in minutes. */
+  readonly lostLinkMinutes: number;
+  /** How long the code mail is tried after the payment, in days; then the code's sealed copy is erased unsent. */
+  readonly codeRetryDays: number;
+  /** How long an order's address is kept while no TV has used its code, in days after the payment. */
+  readonly unusedKeptDays: number;
+}
+
+/**
+ * A buyer's optional email (decision 16, RELAY step 87h): the reminders' days, how long an address
+ * is kept, the lost-code link's minutes and the code mail's days of tries. Copies, since this
+ * module imports nothing: apps/web/test/legal-page.test.ts pins them to the web server's
+ * `REMINDER_STAGES` and `BUYER_ENDED_KEPT_MS` (reminders.ts), `LOST_LINK_MINUTES` (lost/flow.ts),
+ * `CODE_MAIL_RETRY_MS` and `BUYER_UNUSED_KEPT_MS` (buyer-mail.ts). An address given from a TV and
+ * not confirmed goes after `EMAIL_CONFIRM_HOURS`, as the email updates' do.
+ */
+export const BUYER_MAIL_FACTS: BuyerMailFacts = { remindDays: [30, 7], keptAfterEndDays: 30, lostLinkMinutes: 60, codeRetryDays: 7, unusedKeptDays: 365 };
+
 /** The facts the texts quote, which each language's text is written from (./legal-en.ts and the others). */
 export interface LegalFacts {
   readonly contact: string;
@@ -67,9 +91,11 @@ export interface LegalFacts {
   readonly confirmHours: number;
   readonly licence: { readonly [K in keyof typeof LICENCE_TERMS]: number };
   readonly room: { readonly [K in keyof typeof RELAY_ROOM_LIMITS]: number };
+  /** Since step 87h. */
+  readonly buyerMail: BuyerMailFacts;
 }
 
-export const LEGAL_FACTS: LegalFacts = { contact: LEGAL_CONTACT, retention: RETENTION_DAYS, confirmHours: EMAIL_CONFIRM_HOURS, licence: LICENCE_TERMS, room: RELAY_ROOM_LIMITS };
+export const LEGAL_FACTS: LegalFacts = { contact: LEGAL_CONTACT, retention: RETENTION_DAYS, confirmHours: EMAIL_CONFIRM_HOURS, licence: LICENCE_TERMS, room: RELAY_ROOM_LIMITS, buyerMail: BUYER_MAIL_FACTS };
 
 export interface LegalSection {
   readonly heading: string;

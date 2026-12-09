@@ -15,8 +15,8 @@ import { englishLegal } from './legal-en';
 import { spanishLegal } from './legal-es';
 import { frenchLegal } from './legal-fr';
 
-export type { LegalChrome, LegalDoc, LegalDocId, LegalFacts, LegalLang, LegalSection, LegalText, LegalTexts } from './legal-common';
-export { EMAIL_CONFIRM_HOURS, LEGAL_CONTACT, LEGAL_DRAFT, LEGAL_DRAFT_MARK, LEGAL_FACTS, LEGAL_UPDATED, LICENCE_TERMS, RELAY_ROOM_LIMITS, RETENTION_DAYS } from './legal-common';
+export type { BuyerMailFacts, LegalChrome, LegalDoc, LegalDocId, LegalFacts, LegalLang, LegalSection, LegalText, LegalTexts } from './legal-common';
+export { BUYER_MAIL_FACTS, EMAIL_CONFIRM_HOURS, LEGAL_CONTACT, LEGAL_DRAFT, LEGAL_DRAFT_MARK, LEGAL_FACTS, LEGAL_UPDATED, LICENCE_TERMS, RELAY_ROOM_LIMITS, RETENTION_DAYS } from './legal-common';
 
 const TEXTS: Readonly<Record<LegalLang, LegalText>> = {
   en: englishLegal(LEGAL_FACTS),

@@ -206,63 +206,93 @@ test.describe('the daily job (Vercel’s cron)', () => {
   });
 
   /**
-   * Step 87d under `next start`: a pass bought for oneself, used by a TV, whose end is 20 days away
-   * gets its 30-day reminder from the daily route (with the cron's bearer), once: the next run
-   * sends nothing more. It is in the row's language (Arabic), dated in UTC, with the buy page's
-   * link; its one-click stop deletes the row and the reminder's claim.
+   * Step 87d under `next start`, with step 87f's household rows (87h's "Done when"): a pass bought
+   * for oneself, used by a TV that then joined a household, whose end is 20 days away. The daily
+   * route (with the cron's bearer) mails its 30-day reminder to the order's address once, though
+   * the household has its own confirmed row with that address too: in the newer row's language (the
+   * order's Arabic), dated in UTC, with the buy page's link. The household's other confirmed
+   * address (a TV-store buyer's, given from the TV's QR) gets its own, in its language. A gift whose
+   * pass ends the same day gets none. The next run sends nothing more. The one-click stop deletes
+   * every row of its address and its claim, and leaves the other address's.
    */
-  test('a pass that ends in 20 days: the daily route mails its 30-day reminder once, in the row’s language; its stop deletes the row and the claim', async ({ request, address }) => {
+  test('a pass that ends in 20 days, on a TV in a household: the daily route mails one 30-day reminder to each address, in the newer row’s language, none for a gift; a stop deletes its address’s rows and claim', async ({ request, address }) => {
     const DAY = 86_400_000;
     const email = `e2e-reminder-${hex(6)}@example.com`;
+    const homeEmail = `e2e-reminder-home-${hex(6)}@example.com`;
+    const giftEmail = `e2e-reminder-gift-${hex(6)}@example.com`;
     const tv = `e2e-tv-${hex(12)}`.padEnd(43, 't');
+    const giftTv = `e2e-tv-${hex(12)}`.padEnd(43, 't');
+    const home = `e2e-household-${hex(12)}`.padEnd(43, 'h');
     const order = `o${hex(16)}`;
+    const giftOrder = `o${hex(16)}`;
     const codeHash = `e2e-code-${hex(12)}`.padEnd(43, 'c');
+    const giftCodeHash = `e2e-code-${hex(12)}`.padEnd(43, 'c');
     const row = `b${hex(16)}`;
+    const giftRow = `b${hex(16)}`;
+    const homeRows = [`b${hex(16)}`, `b${hex(16)}`] as const;
     // UTC text: a `timestamp` column ignores the zone, so it keeps that UTC time.
     const now = Date.now();
     const at = (ms: number): string => new Date(ms).toISOString();
     const end = now + 20 * DAY;
     const bought = at(now - 345 * DAY);
+    // The household's rows are older than the order's, so the order's row is the newer one.
+    const confirmed = at(now - 346 * DAY);
     const daily = () => request.get('/v1/cron/daily', { headers: { authorization: `Bearer ${E2E_CRON_ENV.CRON_SECRET}` } });
-    const mails = async () => ((await (await request.get(`/dev/mail?to=${encodeURIComponent(email)}`)).json()) as { mails: { subject: string; text: string; headers: Record<string, string> }[] }).mails;
-    const claims = () => sql('SELECT 1 FROM "BuyerReminder" WHERE "owner" = $1 AND "recipientHash" = $2 AND "stage" = 30', [tv, recipientHash(email, SECRET)]);
+    const mails = async (to: string) => ((await (await request.get(`/dev/mail?to=${encodeURIComponent(to)}`)).json()) as { mails: { subject: string; text: string; headers: Record<string, string> }[] }).mails;
+    const claims = (to: string) => sql('SELECT 1 FROM "BuyerReminder" WHERE "owner" = $1 AND "recipientHash" = $2 AND "stage" = 30', [home, recipientHash(to, SECRET)]);
+    const links = (text: string) => text.split('\n').filter((line) => line.includes('://')).map((line) => new URL(line).pathname + new URL(line).search);
     try {
-      expect(await sql('INSERT INTO "Trial" ("tvIdHash", "secretHash", "platform") VALUES ($1, $2, $3)', [tv, 's'.repeat(43), 'webos'])).toBe(1);
-      expect(await sql('INSERT INTO "WebOrder" ("id", "kind", "codeHash", "refHash", "createdAt", "paidAt") VALUES ($1, $2, $3, $4, $5::timestamp, $5::timestamp)', [order, 'pass', codeHash, `e2e-ref-${hex(12)}`, bought])).toBe(1);
-      expect(await sql('INSERT INTO "Voucher" ("codeHash", "kind", "maxUses", "uses") VALUES ($1, $2, 1, 1)', [codeHash, 'pass'])).toBe(1);
-      const licence = 'INSERT INTO "Licence" ("tvIdHash", "kind", "until", "store", "receiptHash", "voucherHash", "createdAt") VALUES ($1, $2, $3::timestamp, $4, $5, $6, $7::timestamp)';
-      expect(await sql(licence, [tv, 'pass', at(end), 'voucher', `e2e-receipt-${hex(12)}`, codeHash, bought])).toBe(1);
-      const buyerRow = 'INSERT INTO "BuyerMail" ("id", "email", "lang", "orderId", "gift", "mailTries", "createdAt", "mailedAt") VALUES ($1, $2, $3, $4, false, 0, $5::timestamp, $5::timestamp)';
-      expect(await sql(buyerRow, [row, email, 'ar', order, bought])).toBe(1);
+      for (const id of [tv, giftTv]) expect(await sql('INSERT INTO "Trial" ("tvIdHash", "secretHash", "platform") VALUES ($1, $2, $3)', [id, 's'.repeat(43), 'webos'])).toBe(1);
+      expect(await sql('INSERT INTO "Household" ("id", "authHash") VALUES ($1, $2)', [home, 'a'.repeat(43)])).toBe(1);
+      expect(await sql('INSERT INTO "Seat" ("id", "householdId", "tvIdHash", "labelNonce", "labelCt") VALUES ($1, $2, $3, $4, $5)', [`seat-${hex(8)}`, home, tv, 'nonce', 'ct'])).toBe(1);
+      const webOrder = 'INSERT INTO "WebOrder" ("id", "kind", "codeHash", "refHash", "createdAt", "paidAt") VALUES ($1, $2, $3, $4, $5::timestamp, $5::timestamp)';
+      const voucher = 'INSERT INTO "Voucher" ("codeHash", "kind", "maxUses", "uses") VALUES ($1, $2, 1, 1)';
+      const licence = 'INSERT INTO "Licence" ("householdId", "tvIdHash", "kind", "until", "store", "receiptHash", "voucherHash", "createdAt") VALUES ($1, $2, $3, $4::timestamp, $5, $6, $7, $8::timestamp)';
+      for (const [id, hash] of [[order, codeHash], [giftOrder, giftCodeHash]] as const) {
+        expect(await sql(webOrder, [id, 'pass', hash, `e2e-ref-${hex(12)}`, bought])).toBe(1);
+        expect(await sql(voucher, [hash, 'pass'])).toBe(1);
+      }
+      // The TV joined the household after using the code, so its licence is the household's (as `seatIn` moves it).
+      expect(await sql(licence, [home, null, 'pass', at(end), 'voucher', `e2e-receipt-${hex(12)}`, codeHash, bought])).toBe(1);
+      expect(await sql(licence, [null, giftTv, 'pass', at(end), 'voucher', `e2e-receipt-${hex(12)}`, giftCodeHash, bought])).toBe(1);
+      const buyerRow = 'INSERT INTO "BuyerMail" ("id", "email", "lang", "orderId", "gift", "mailTries", "createdAt", "mailedAt") VALUES ($1, $2, $3, $4, $5, 0, $6::timestamp, $6::timestamp)';
+      expect(await sql(buyerRow, [row, email, 'ar', order, false, bought])).toBe(1);
+      expect(await sql(buyerRow, [giftRow, giftEmail, 'en', giftOrder, true, bought])).toBe(1);
+      const homeRow = 'INSERT INTO "BuyerMail" ("id", "email", "lang", "householdId", "createdAt", "confirmedAt") VALUES ($1, $2, $3, $4, $5::timestamp, $5::timestamp)';
+      expect(await sql(homeRow, [homeRows[0], email, 'fr', home, confirmed])).toBe(1);
+      expect(await sql(homeRow, [homeRows[1], homeEmail, 'es', home, confirmed])).toBe(1);
 
       const first = await daily();
       expect([first.status(), first.headers()['cache-control']]).toEqual([200, 'no-store']);
-      expect(((await first.json()) as { reminders: { sent: number } }).reminders.sent).toBeGreaterThanOrEqual(1);
-      await expect.poll(async () => (await mails()).length, { timeout: 10_000 }).toBe(1);
-      const [mail] = await mails();
+      expect(((await first.json()) as { reminders: { sent: number } }).reminders.sent).toBeGreaterThanOrEqual(2);
+      await expect.poll(async () => [(await mails(email)).length, (await mails(homeEmail)).length], { timeout: 10_000 }).toEqual([1, 1]);
+      const [mail] = await mails(email);
       const date = new Intl.DateTimeFormat('ar-u-nu-latn', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' }).format(end);
       expect(mail!.subject).toContain(date);
-      const lines = mail!.text.split('\n');
-      expect(lines.filter((line) => line.includes('://')).map((line) => new URL(line).pathname + new URL(line).search)).toEqual([
-        '/buy?lang=ar',
-        `/remind/stop?t=${encodeURIComponent(signedId(BUYER_STOP, row, SECRET))}&lang=ar`,
-      ]);
-      expect(await claims()).toBe(1);
+      expect(links(mail!.text)).toEqual(['/buy?lang=ar', `/remind/stop?t=${encodeURIComponent(signedId(BUYER_STOP, row, SECRET))}&lang=ar`]);
+      const [homeMail] = await mails(homeEmail);
+      expect(links(homeMail!.text)).toEqual(['/buy?lang=es', `/remind/stop?t=${encodeURIComponent(signedId(BUYER_STOP, homeRows[1], SECRET))}&lang=es`]);
+      expect([await claims(email), await claims(homeEmail)]).toEqual([1, 1]);
+      expect(await mails(giftEmail)).toEqual([]);
+      expect(await sql('SELECT 1 FROM "BuyerReminder" WHERE "recipientHash" = $1', [recipientHash(giftEmail, SECRET)])).toBe(0);
 
       expect((await daily()).status()).toBe(200);
-      expect((await mails()).length).toBe(1);
+      expect([(await mails(email)).length, (await mails(homeEmail)).length, (await mails(giftEmail)).length]).toEqual([1, 1, 0]);
 
       const oneClick = new URL(/^<(\S+)>$/.exec(mail!.headers['List-Unsubscribe'] ?? '')![1]!);
       const stopped = await request.post(`${oneClick.pathname}${oneClick.search}`, { headers: { 'x-forwarded-for': address, 'content-type': 'application/x-www-form-urlencoded' }, data: 'List-Unsubscribe=One-Click' });
       expect([stopped.status(), await stopped.json()]).toEqual([200, { status: 'stopped' }]);
-      expect([await sql('SELECT 1 FROM "BuyerMail" WHERE "email" = $1', [email]), await claims()]).toEqual([0, 0]);
+      expect([await sql('SELECT 1 FROM "BuyerMail" WHERE "email" = $1', [email]), await claims(email)]).toEqual([0, 0]);
+      expect([await sql('SELECT 1 FROM "BuyerMail" WHERE "email" = $1', [homeEmail]), await claims(homeEmail)]).toEqual([1, 1]);
     } finally {
-      await sql('DELETE FROM "BuyerReminder" WHERE "owner" = $1', [tv]);
-      await sql('DELETE FROM "BuyerMail" WHERE "id" = $1', [row]);
-      await sql('DELETE FROM "Licence" WHERE "voucherHash" = $1', [codeHash]);
-      await sql('DELETE FROM "Voucher" WHERE "codeHash" = $1', [codeHash]);
-      await sql('DELETE FROM "WebOrder" WHERE "id" = $1', [order]);
-      await sql('DELETE FROM "Trial" WHERE "tvIdHash" = $1', [tv]);
+      await sql('DELETE FROM "BuyerReminder" WHERE "owner" = ANY($1)', [[home, tv, giftTv]]);
+      await sql('DELETE FROM "BuyerMail" WHERE "id" = ANY($1)', [[row, giftRow, ...homeRows]]);
+      await sql('DELETE FROM "Licence" WHERE "voucherHash" = ANY($1)', [[codeHash, giftCodeHash]]);
+      await sql('DELETE FROM "Voucher" WHERE "codeHash" = ANY($1)', [[codeHash, giftCodeHash]]);
+      await sql('DELETE FROM "WebOrder" WHERE "id" = ANY($1)', [[order, giftOrder]]);
+      await sql('DELETE FROM "Seat" WHERE "householdId" = $1', [home]);
+      await sql('DELETE FROM "Household" WHERE "id" = $1', [home]);
+      await sql('DELETE FROM "Trial" WHERE "tvIdHash" = ANY($1)', [[tv, giftTv]]);
     }
   });
 });

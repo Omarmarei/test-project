@@ -50,6 +50,7 @@ function terms(k: LegalFacts): LegalDoc {
         paragraphs: [
           'Una licencia es una compra única: un pase de 1 año o una licencia de por vida. La tienda muestra su precio para su país antes de que pague. Nada se renueva solo: cuando termina un pase, la cuenta regresiva vuelve a aparecer.',
           'Se compra en la tienda de su televisor (Samsung Checkout en Samsung, Paymentwall en LG) o, donde se ofrece, en nuestro sitio web mediante Paymentwall. Un cupón que damos a quienes prueban la beta desbloquea una licencia de por vida.',
+          'En nuestro sitio web, un correo opcional recibe su código, y un recordatorio antes del fin de un pase si no marca “Es un regalo”.',
         ],
       },
       {
@@ -106,7 +107,7 @@ function privacy(k: LegalFacts): LegalDoc {
         heading: 'En resumen',
         paragraphs: [
           'Sus listas de reproducción, credenciales, favoritos y lo que ve se quedan en su televisor. No tenemos ninguna cuenta suya, ni publicidad, ni seguimiento de lo que ve.',
-          'Algunas cosas opcionales salen de su televisor: una copia de seguridad cifrada, la sincronización entre sus televisores, la vinculación o el control por teléfono e informes de uso anónimos. Una prueba o una licencia también tiene un registro en nuestro servidor de licencias, sin nombre, correo ni tarjeta. Esta página explica qué envía cada una y por cuánto tiempo se conserva.',
+          'Algunas cosas opcionales salen de su televisor: una copia de seguridad cifrada, la sincronización entre sus televisores, la vinculación o el control por teléfono e informes de uso anónimos. Una prueba o una licencia también tiene un registro en nuestro servidor de licencias, sin nombre ni tarjeta, y un correo solo si nos da uno. Esta página explica qué envía cada una y por cuánto tiempo se conserva.',
         ],
       },
       {
@@ -175,8 +176,23 @@ function privacy(k: LegalFacts): LegalDoc {
       {
         heading: 'Sus compras',
         paragraphs: [
-          'Por cada licencia guardamos su tipo, su fecha de fin, la tienda, un hash del recibo o del pedido y la fecha de un posible reembolso. La tienda se encarga del pago: no guardamos ningún nombre, correo, tarjeta ni dirección.',
+          'Por cada licencia guardamos su tipo, su fecha de fin, la tienda, un hash del recibo o del pedido y la fecha de un posible reembolso. La tienda se encarga del pago: no guardamos ningún nombre, tarjeta ni dirección postal, y un correo solo si nos da uno (abajo).',
           'Estos registros se conservan mientras Lablo ofrezca el servicio de licencias, para que una prueba no pueda empezar de nuevo. Escríbanos para preguntar por los suyos.',
+        ],
+      },
+      {
+        heading: 'Correos sobre su compra',
+        paragraphs: [
+          `Si nos da un correo al comprar en nuestro sitio web o en la página que abre el código QR de su televisor, lo guardamos con su idioma. Solo le escribimos sobre su licencia: el código, “¿Perdió su código?” y recordatorios ${k.buyerMail.remindDays[0]} y ${k.buyerMail.remindDays[1]} días antes de que termine un pase de 1 año (ninguno para un regalo).`,
+          'Una dirección dada al comprar también llega a Paymentwall, para su propio recibo. Una dada desde un televisor no recibe nada hasta que la confirme. Guardamos una copia cifrada de su código solo hasta que se envíe su correo.',
+        ],
+      },
+      {
+        heading: 'Cuánto tiempo guardamos un correo',
+        paragraphs: [
+          `Con un pase de 1 año, hasta ${k.buyerMail.keptAfterEndDays} días después de que termine. Con una licencia de por vida o un regalo, hasta que el código esté en uso y su correo se haya enviado (lo intentamos durante ${k.buyerMail.codeRetryDays} días). Con un código que ningún televisor ha usado, como mucho ${k.buyerMail.unusedKeptDays} días después del pago.`,
+          `Una dirección dada desde un televisor y nunca confirmada se elimina después de ${k.confirmHours} horas. Un reembolso elimina de inmediato la dirección de su pedido, y el enlace para dejar de recibir correos, que va en cada uno, la elimina de todo lo que guardamos.`,
+          `Un enlace de “¿Perdió su código?” funciona una sola vez, durante ${k.buyerMail.lostLinkMinutes} minutos.`,
         ],
       },
       {
@@ -189,7 +205,7 @@ function privacy(k: LegalFacts): LegalDoc {
       {
         heading: 'Sus derechos, contacto',
         paragraphs: [
-          `Puede eliminar su copia de seguridad desde Configuración y desactivar los informes en cualquier momento. Como no tenemos ninguna cuenta ni datos legibles sobre usted, la mayoría de las solicitudes no requieren nada de nuestra parte. Si desea preguntar sobre sus datos, escriba a ${k.contact}.`,
+          `Puede eliminar su copia de seguridad desde Configuración, desactivar los informes en cualquier momento y eliminar una dirección de correo con el enlace de nuestros correos para dejar de recibirlos. No tenemos ninguna cuenta suya, así que la mayoría de las solicitudes no requieren nada de nuestra parte. Si desea preguntar sobre sus datos, escriba a ${k.contact}.`,
           'El asesor legal agregará antes del lanzamiento las bases legales y los derechos según las leyes de los países donde se ofrece Lablo.',
         ],
       },

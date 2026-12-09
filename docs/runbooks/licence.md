@@ -12,7 +12,7 @@ database work); the routes the TVs call are in [web.md](web.md) "The licence rou
 - **Every run's first line names it:** `database: <host>:<port>/<name>`, never the user or the
   password, with `(not local)` for any host but `localhost`, `127.0.0.1` or `[::1]`. Read it
   before anything else.
-- **Writes are dry runs until `--yes`.** `voucher`, `refund`, `reissue`, `seat-remove` and `removals-reset` print what they
+- **Writes are dry runs until `--yes`.** `voucher`, `refund`, `reissue`, `seat-remove`, `removals-reset` and `forget-email` print what they
   would change, with counts, and write nothing. `lookup` only reads.
 - **A production write is Omar's word, each time** (global CLAUDE.md). Run the dry run, show him
   its output, and rerun with `--yes` only after his yes. Nothing is in production before step 34.
@@ -37,6 +37,7 @@ database work); the routes the TVs call are in [web.md](web.md) "The licence rou
 | `pnpm licence lookup --voucher <code>` | the voucher: kind, uses, made, its licences | no |
 | `pnpm licence lookup --store … --ref …` or `--licence <number>` | the licence, and its household's seat count | no |
 | `pnpm licence lookup --code` or `--household <id>` | the household: its seats, its licences, and what counts now | no |
+| `pnpm licence forget-email [--yes]` | deletes every buyer row with an email address (asked for at a prompt, never printed) and the reminders claimed for it (step 87e1) | with `--yes` |
 
 `pnpm licence` alone (or `--help`) prints the usage.
 
@@ -97,6 +98,12 @@ database work); the routes the TVs call are in [web.md](web.md) "The licence rou
 - **Who it's for:** a buyer on the website (`/buy`) who paid but no longer has the code (another
   browser or device, storage cleared, 30 days past, "I've saved it" tapped), and no TV has used
   it. The server keeps only the code's hash, so it can't show the code again: it replaces it.
+- **A buyer who gave an email does it alone** (decision 16, steps 87e1 and 87e2): the code mail
+  holds the code, and "Lost your code?" (`/buy/lost`, linked from the buy page) mails a one-time
+  link, good for 60 minutes, whose page button makes the same reissue (below) and shows and mails
+  the new code. It works for 365 days after the payment, while the address is kept
+  ([ADR-019](../adr/ADR-019-buyer-email.md) §E and §H). Support's reissue is for the rest: no
+  address, the address deleted, or past those days.
 - **Find the order:** the buyer writes with the reference on Paymentwall's receipt (`ref`), or the
   order id in the page's address (`/buy?order=o…`). `pnpm licence lookup --store paymentwall --ref
   <ref>` prints `website order <id>: …`.
@@ -127,6 +134,26 @@ database work); the routes the TVs call are in [web.md](web.md) "The licence rou
   - a later refund or chargeback closes the new code and refunds what it gave;
   - `lookup` shows `its code’s voucher: …, reissued <date>`.
   A second loss is reissued the same way: only the newest code works.
+
+### A buyer's email (decision 16, step 87e1)
+- **What the server keeps:** an address a buyer typed on the buy page (with its order), or one a
+  household confirmed from its TV's QR (Settings › Licence › "Get reminders by email"), in
+  `BuyerMail`, apart from the licence's tables. How long: [ADR-019](../adr/ADR-019-buyer-email.md)
+  §H (the privacy policy quotes the same numbers).
+- **Every mail carries a stop link** that deletes every row of its address at once. Point a buyer
+  there first.
+- **`pnpm licence forget-email`** is for a deletion request that comes to support:
+  1. It asks `Email address: ` (never on the command line, so the shell's history doesn't keep
+     it) and prints how many buyer rows have it, never the address. `No buyer rows with this
+     address.` (exit 1): nothing to delete; a typo, or the address already went.
+  2. The dry run says what `--yes` would delete. With `--yes`, one transaction deletes those rows
+     and the reminders claimed for the address: `Deleted <n> buyer rows and the reminders claimed
+     for this address.`
+  3. `--yes` needs the site's `LABLO_MAIL_SECRET` (32 characters or more), from the environment
+     or `apps/web/.env`, since a reminder's claim keeps only the address's keyed hash. Without it:
+     `Refused: forget-email --yes needs the site’s LABLO_MAIL_SECRET …` and nothing is written.
+  - After it, that address's links stop working and "Lost your code?" ends for it; its codes and
+    licences are untouched.
 
 ### Seat resets
 - **The household is named by its Lablo code** (`--code`): the user reads it off any of their TVs
@@ -199,9 +226,11 @@ database work); the routes the TVs call are in [web.md](web.md) "The licence rou
    paymentwall --ref <ref>`). A refund or a chargeback goes through Paymentwall's dashboard: its
    type 2 pingback closes the code and refunds its licence by itself. The log's `order paid twice`
    means one order was paid twice: refund the second payment in Paymentwall's dashboard (the
-   code stays good). **"I lost my code"** before redeeming it: `pnpm licence reissue --order <id>`
-   (the dry run first, then `--yes`; "Reissues" above), and send the buyer the new code. After the
-   redeem, the licence is on the TV (and its household): nothing to re-send, and `reissue` refuses.
+   code stays good). **"I lost my code"** before redeeming it: if the buyer gave an email, point
+   them to the code mail or "Lost your code?" (`/buy/lost`), which makes a new code by itself;
+   otherwise `pnpm licence reissue --order <id>` (the dry run first, then `--yes`; "Reissues"
+   above), and send the buyer the new code. After the redeem, the licence is on the TV (and its
+   household): nothing to re-send, and `reissue` refuses.
 6. **A voucher code leaked:** `pnpm licence refund --voucher <code>`, then `--yes`.
 7. **"I moved country and my TV still counts down (or is locked)"** (step 78x3): by design. Once a
    TV's trial began under a rule that locks, the rules are matched with the country it began in
@@ -211,7 +240,12 @@ database work); the routes the TVs call are in [web.md](web.md) "The licence rou
 8. **A request to delete a household's data** (if counsel's text offers one): the CLI deletes
    seats only. By hand, in one transaction and with Omar's word: the household's licences, then
    its seats, then the household (every foreign key refuses a delete out of order). A TV's
-   `Trial` row stays: deleting it would start that TV's trial again (counsel's text says so).
+   `Trial` row stays: deleting it would start that TV's trial again (counsel's text says so). A
+   household's confirmed email goes first: `pnpm licence forget-email` (its `BuyerMail` row
+   refuses the household's delete).
+9. **"Delete my email"** (decision 16): the stop link in any of our mails does it at once. If the
+   buyer can't use it: `pnpm licence forget-email` (the dry run first, then `--yes`; "A buyer's
+   email" above). It deletes the address only; the codes and licences stay.
 
 ## By hand (locally)
 1. `pnpm web:db`, then `pnpm web:dev`.
@@ -236,4 +270,7 @@ database work); the routes the TVs call are in [web.md](web.md) "The licence rou
   transaction, the old code used up and the new one licensing a TV, a pass order's kind kept, a
   refund after a reissue, each refusal writing nothing even with `--yes`, a failed write rolled
   back, and three races held from a second connection: a redeem, a refund, and a refund during a
-  reissue).
+  reissue);
+  `apps/web/test/lost-code.web.test.ts` (step 87e1: "Lost your code?" end to end against
+  Postgres, and `forget-email` through the CLI: the dry run, every row and claim of the address
+  and nobody else's, `--yes` without the mail secret, an address that isn't one or has no rows).

@@ -52,7 +52,7 @@ Samsung asks for a PowerPoint. The content below is the slide outline; building 
 |---|---|
 | Return key goes back one page; exit confirmation popup on the home screen; Exit key unregistered | `rootBackPolicy()` is `exit-dialog` on Tizen (architecture.md §1.1); the app does not register Exit |
 | Network-drop and multitasking tests | Reconnect ladder; hidden app saves position (step 40h). The 2020 TV ends a hidden app: the next start resumes (step 40h) |
-| Privacy policy URL when personal data is collected | Yes: device ID with consent screen; policy on the site |
+| Privacy policy URL when personal data is collected | Yes: device ID with consent screen, and a buyer's optional email on our website (receipts and pass reminders, decision 16; never on the TV, never sent to Samsung); policy on the site |
 | Caption and TTS on FCC model groups | Step 43 |
 | No proxy or bandwidth-sharing SDK | None |
 | Test account usable by the testers | `samsung-tester-notes.md` and `test-server.md` |

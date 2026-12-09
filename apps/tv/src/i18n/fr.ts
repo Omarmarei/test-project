@@ -1023,7 +1023,7 @@ export const FR: Readonly<Record<MessageKey, string>> = {
 
   'licence.make': 'Créer un code Lablo',
   'licence.show': 'Afficher le code Lablo',
-  'licence.about': "Un code Lablo atteste que ces télés sont à vous, sans adresse courriel. Jusqu'à 5 télés peuvent partager une même licence.",
+  'licence.about': "Un code Lablo atteste que ces télés sont à vous, sans créer de compte. Jusqu'à 5 télés peuvent partager une même licence.",
   'licence.codeElsewhere': "Le code Lablo de cette télé n'y est pas conservé. Vous le trouverez sur vos autres télés, dans Paramètres › Licence.",
   'licence.making': 'Création de votre code Lablo…',
   'licence.makeFailed': "Lablo n'a pas pu créer le code. Réessayez plus tard.",

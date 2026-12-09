@@ -279,7 +279,11 @@ Vercel and a gitignored `apps/web/.env` by Omar himself, never into the repo or 
    **The website sale** (step 78w2) uses the same project and keys until Paymentwall answers
    RELAY 78w1's questions; it starts only once `LABLO_WEB_PRICES` is set (below, and "The
    website sale").
-9. The config keys (config.md, "The keys") and the later steps' keys (RELAY step 34's list).
+9. **The mails** (steps 83c1 and 87; "A buyer's email" below): a mail provider (step 34 picks
+   it and adds its adapter), **`LABLO_MAIL_SECRET`** (32 or more random characters, the same
+   Node line as item 5, kept in his password manager: **never rotate it**), `LABLO_SITE_ORIGIN`
+   (`https://<domain>`) and **`CRON_SECRET`** (16 or more random characters) for the daily job.
+10. The config keys (config.md, "The keys") and the later steps' keys (RELAY step 34's list).
 
 ### Vercel's environment
 
@@ -299,6 +303,9 @@ they answer 503).
 | `PAYMENTWALL_PROJECT_KEY`, `PAYMENTWALL_SECRET_KEY` | the runtime (Paymentwall's pingback; the website's widget URL, step 78w2) | Both or none. Unset or malformed: the pingback and the website's orders answer 503 (Paymentwall resends a pingback every 30 minutes) and the log names the variables; every other route goes on. |
 | `LABLO_WEB_PRICES` | the runtime (the website sale, step 78w2) | **Unset or empty: the website sale is off** (`POST /v1/licence/order` answers 404). Set: JSON prices by country, for example `{"*": {"currency": "USD", "pass": "19.99", "lifetime": "49.99"}, "SA": {"currency": "SAR", "pass": "75.00", "lifetime": "185.00"}}` ("The website sale"). The prices are Omar's; none is chosen yet. Malformed: the order route answers 503 and the log names the variable, never the value. Read once per process: a change needs a new deploy. |
 | `LABLO_STORE_TIZEN`, `LABLO_STORE_WEBOS` | the runtime (the landing page `/`, step 83a; the phone page's "Rate Lablo", step 83b) | Each store's https page for Lablo, set once that store lists the app (no store ID exists before). Unset, empty or anything but an `https:` URL with a host: that TV shows "Coming soon" with no link, never an error (`src/server/store-pages.ts`). Read per request. |
+| `LABLO_MAIL_SECRET` | the runtime (every mail: steps 83c1 and 87) | At least 32 characters. **Never rotate it:** it signs every stop link and confirm link already mailed, and seals the codes still waiting for their code mail; a new value breaks those links and makes those codes unreadable ([ADR-019](../adr/ADR-019-buyer-email.md), Consequences). Until step 34 adds a provider, this and `LABLO_SITE_ORIGIN`, `mailSetup()` throws on Vercel: the subscribe routes, every buyer-mail route and `/v1/licence/mail-link` answer 503, the buy page hides its email box and the TV's "Get reminders by email" says they aren't available. |
+| `LABLO_SITE_ORIGIN` | the runtime (every mail's links) | `https://<domain>`: no path, no trailing slash. Mail links never use the request's Host. |
+| `CRON_SECRET` | the runtime (`GET /v1/cron/daily`, step 87c) | At least 16 characters. Vercel's cron sends it as `Authorization: Bearer <CRON_SECRET>`. Unset or shorter: the route answers 503 and logs `daily: CRON_SECRET is not set`; another header: 401. |
 
 `VERCEL` is Vercel's own. With it set, `createServices` refuses a missing name (the routes answer
 503 and health says which part is down), and the build refuses a missing `R2_ACCOUNT_ID`. The
@@ -1303,8 +1310,9 @@ ADR-016 §F's and §G's "Built in step 78w2" and §F's "Built in step 78w3";
 - **The order** makes the order id (`o` and 32 hex characters: Paymentwall's `uid`), a voucher
   code (12 characters, answered once; the `WebOrder` row keeps its hash) and the widget URL,
   signed with `PAYMENTWALL_SECRET_KEY` for the price of the geo header's country (`*` when it has
-  no entry). The server never calls Paymentwall: the buyer's browser opens the URL. It sends no
-  email and nothing else about the buyer.
+  no entry). The server never calls Paymentwall: the buyer's browser opens the URL. It sends
+  nothing about the buyer but the optional `email` a buyer typed (step 87: "A buyer's email"
+  below), so Paymentwall mails its own receipt there too.
 - **The code is no voucher until the payment:** the type 0 pingback for the order writes its
   `Voucher` row (one use), and a TV then redeems it on the Licence page as any voucher. A type 2
   (refund, chargeback) closes the code and refunds the licence it gave; the TV locks at its next
@@ -1364,7 +1372,8 @@ ADR-016 §F's and §G's "Built in step 78w2" and §F's "Built in step 78w3";
   `localhost`, and a buyer sent back to another origin finds no code. Check it once on the first
   deploy (step 34): an order's widget URL holds `success_url`.
 - **"This browser doesn't have the code"** (another browser or device, storage cleared, 30 days
-  past, or "I've saved it" tapped): the buyer
+  past, or "I've saved it" tapped): a buyer who gave an email has the code mail, and "Lost your
+  code?" (`/buy/lost`, step 87e) makes a new code by themselves. Without an email, the buyer
   writes to the contact address with the reference on Paymentwall's receipt. The server keeps only
   the code's hash; support replaces the code with `pnpm licence reissue --order <id>` (step 78w3b,
   [licence.md](licence.md) "Reissues"), which closes the lost one. It refuses when a TV used the
@@ -1390,6 +1399,46 @@ ADR-016 §F's and §G's "Built in step 78w2" and §F's "Built in step 78w3";
   `apps/web/e2e/buy.spec.ts` (phone project, `pnpm e2e:web apps/web/e2e/buy.spec.ts
   --project=phone`), which stands in for Paymentwall's host with `page.route`; screenshots in
   `artifacts/screenshots/buy-*.png`.
+
+## A buyer's email (decision 16, step 87)
+
+[ADR-019](../adr/ADR-019-buyer-email.md) has the design, the files and every number; the privacy
+policy's "Emails about your purchase" and "How long we keep an email" say the same to buyers.
+
+| Route | Who calls it | Answer |
+|---|---|---|
+| `POST /v1/licence/order` with `email` (and `gift`) | the buy page's optional box | 201 as before; the order's `BuyerMail` row and the sealed code in the same statement |
+| `GET /v1/cron/daily` | Vercel's cron, 06:00 UTC (`apps/web/vercel.json`), `Authorization: Bearer <CRON_SECRET>` | 200 with the counts (`codeMails`, `reminders`, each sweep's), `no-store`; 401 another header; 503 no `CRON_SECRET` or the job failed |
+| `POST /v1/licence/lost` `{email, lang}` | `/buy/lost` | 202 `{}` before any lookup, whoever bought |
+| `POST /v1/licence/lost/new?t=` | `/buy/lost/new`'s button | 200 `{code, product}`; 409 used or refunded; 404 a dead link |
+| `POST /v1/licence/mail-link` | a TV with the Lablo code | a signed 2-hour link for `/remind` (and the buy QR's `&m=`) |
+| `POST /v1/buyer/remind` `{email, lang, t}`, `POST /v1/buyer/confirm?t=` | `/remind`, `/remind/confirm`'s button | the household's address and its confirm mail |
+| `POST /v1/buyer/stop?t=` | `/remind/stop`'s button, and a mail app's one-click POST (RFC 8058) | `{status: 'stopped'}`: every row of the address and its claimed reminders gone; 404 a bad signature |
+
+- **Until step 34** (no mail provider on Vercel) every buyer-mail route and `mail-link` answer
+  503: the buy page hides the box, and the TV's "Get reminders by email" says they aren't
+  available. An order with no `email` works as before, and the cron runs its sweeps and tries no
+  mail.
+- **`LABLO_MAIL_SECRET` is never rotated** ("Vercel's environment" above). If it ever leaks:
+  that is a decision for Omar, since a new one breaks every link already mailed and every code
+  still waiting for its mail (those buyers then need "Lost your code?" or support's reissue).
+- **The cron** may run late within its hour, twice, or not at all for a day: every part is safe
+  to run again, and a missed day is caught up by the next. To run it by hand (locally, or once on
+  production after step 34 to check it): `curl -H "Authorization: Bearer <CRON_SECRET>"
+  https://<domain>/v1/cron/daily`. Its log names counts and error kinds only, never an address.
+- **Locally:** `pnpm web:dev` uses the memory sender; `GET /dev/mail?to=<address>` lists what
+  was sent there (404 on Vercel), and `POST /dev/mail?to=&refuse=1` makes the sender refuse that
+  address (the retry tests).
+- **Support's side:** "Lost your code?" replaces most reissues; `pnpm licence forget-email`
+  deletes an address ([licence.md](licence.md), "A buyer's email").
+- **Tests:** unit `buyer-code-mail`, `daily`, `reminders`, `lost-code`, `lost-pages`,
+  `household-mail`, `remind-ask`, `remind-pages` (`apps/web/test/*.test.ts`); Postgres
+  `buyer-mail`, `buyer-code-mail`, `buyer-stop`, `daily`, `lost-code`, `household-mail`
+  (`*.web.test.ts`); e2e `apps/web/e2e/buy.spec.ts` (the box, the code mail, a gift),
+  `remind.spec.ts` (the stop page, the cron's code mail and reminders, `/remind`, `/buy?h=&m=`),
+  `lost-code.spec.ts`, and the root `e2e/licence-mail-api.spec.ts` (the TV's QR to a confirmed
+  address).
+- **The migration** `20261208120000_buyer_mail` joins step 34's first `prisma migrate deploy`.
 
 ## The wipe restored from the real API (step 32d1)
 
