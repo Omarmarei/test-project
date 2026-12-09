@@ -1,4 +1,4 @@
-# Lablo IPTV: relay leg 427 opening prompt (written 2026-12-09 by leg 426)
+# Lablo IPTV: relay leg 428 opening prompt (written 2026-12-09 by leg 427)
 
 You are the next leg of relay run `iptv-20261101-214120`. Worktree `D:/Claude Code PlayGround/IPTV-relay-20261101-214120`, branch `relay/iptv-20261101-214120`.
 
@@ -6,79 +6,82 @@ You are the next leg of relay run `iptv-20261101-214120`. Worktree `D:/Claude Co
 - **Phase 2** ([docs/PLAN-2.md](docs/PLAN-2.md)) builds **Lablo 1.1**. **v1** is git tag `v1` at `daa8d58`: never move or delete it.
 - Everything that waits on Omar is in [docs/omar-checklist.md](docs/omar-checklist.md): link it, don't copy it.
 
-## Status (step 34, "Ready" block)
-- **Item 1, the migration: done** (leg 426, on Omar's word "2 don't ask me proceed", 19:13 Cairo). All 15 migrations are on production Neon; DoD 3 queried: 16 tables, 18 CHECKs with omar-checklist §6's 12.
-- **Item 2, the code values: done.**
-  - PR #422 merged as `d775123`. Its Vercel deploy failed: the cached install ran no `postinstall`, so there was no Prisma client.
-  - PR #423 fixed that (`build` = `prisma generate && next build`), merged as `9dc8181`. **Its production deploy succeeded.**
-  - **Not checked live yet:** every `*.vercel.app` address sits behind Vercel's login until a custom domain is attached. Check `/v1/config`'s `sig` against `config/config.signed.json` and `/v1/health` at item 4.
-- **Item 3, the buckets: yours now.** `wrangler login` is done: Omar clicked Allow in leg 426, and `wrangler whoami` shows his account.
-- **Omar's answers (2026-12-09 ~20:35 Cairo, RELAY.md step 34):**
-  - **"Log in, do both":** you apply the buckets' settings and later deploy the relay without stopping for his word. Stop needs-you only if Workers Free refuses the `ratelimits` binding.
-  - **"Pseudo IPv4 off" and the US$10 budget alert: "Not yet".** The relay's `wrangler deploy` waits until he confirms both.
-- **Nothing pending in git.** The repo is PRIVATE.
+## Status (step 34, "Ready" block in RELAY.md)
+- **Item 1, the migration: done** (leg 426). All 15 migrations on production Neon; DoD 3 queried.
+- **Item 2, the code values: done** (PRs #422, #423; Vercel's production deploy good).
+- **Item 3, the buckets: done** (leg 427).
+  - `lablo-pair`: lifecycle (`pair/`, `contract/` after a day) and CORS (PUT from https://lablo.net; GET from `*`, `content-length` exposed). `lablo-media`: CORS GET/HEAD from `*`. All read back with `wrangler r2 bucket … list`.
+  - `lablo-media/test/`: `speed-25mb.bin` (stored `no-store`), `pattern.m3u8` and `pattern-000…014.ts`, answering 200 with CORS at `https://media.lablo.net/test/`.
+  - **The Cache Rule** "media test files" (Omar, in leg 427's tab): GETs give MISS then HIT across different `?t=`.
+  - The config signed again with config-1 and both links (`testStream`, `speedTest`), valid to 2027-06-07: PR #424 merged as `8b5ef6e`; Vercel's production deploy succeeded.
+  - **One loose end:** the edge sends `cache-control: max-age=14400` on the speed file instead of `no-store` (the Edge TTL override drops it). The fix is Omar's click, the rule's Browser TTL → "Bypass cache". He was told in the tab, as optional.
+- **Omar's answers (2026-12-09 ~22:45 Cairo, leg 427's tab):** "Pseudo IPv4" **Off** on lablo.net, and the US$10 budget alert **"set"**.
+  - With his earlier "do both" (20:35), **item 5, the relay deploy, goes ahead without asking him.**
+  - Stop needs-you only if Workers Free refuses the `ratelimits` binding, or wrangler's login can't make the custom domain.
+- **Item 4, lablo.net on Vercel: his, not done.** He adds the domain in Vercel (Production) and its A record for `@` in Cloudflare, DNS only. lablo.net has no A or `www` record today, only Zoho's MX.
+- **Git:** nothing pending. The repo is PRIVATE.
 
 ## Next steps, in order
 1. **Check the state:**
    - `git -C "<wt>" status --short` is empty;
-   - `log --oneline -3` shows this handover's commit, then `ec637bb`, `bbab55f`;
-   - `origin/main` is `9dc8181`;
+   - `log --oneline -3` shows this handover's commit, then `5799430`, `cf3dbba`;
+   - `origin/main` is `8b5ef6e`;
    - `gh repo view Omarmarei/Lablo --json visibility` says PRIVATE;
-   - `pnpm --dir "<wt>/apps/relay" exec wrangler whoami` says logged in (mask the email and account id in what you print);
+   - `pnpm --dir "<wt>/apps/relay" exec wrangler whoami` says logged in. Mask the email and account id in what you print: `sed -E 's/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+/<email>/g; s/[0-9a-f]{32}/<id>/g'`;
    - set `NODE_OPTIONS="--require \"D:/Claude Code PlayGround/IPTV-relay-20261101-214120/.cache/rollup-wasm/hook.cjs\""` before pnpm or node tools.
 2. **Read:**
-   - RELAY.md: grep `Omar's answers, 2026-12-09` and read that block; also the "The order, adapted" list (~line 421-458);
-   - docs/runbooks/web.md 325-372 ("The order": the buckets' settings, the public files, the Cache Rule);
-   - docs/runbooks/config.md (signing again with the media links);
-   - `apps/web/deploy/r2-bucket.ts` and `r2-config.ts`.
-3. **The buckets' settings** (his OK is given):
-   - `pnpm web:r2-config --origin https://lablo.net --out artifacts/r2 --bucket lablo-pair --public-bucket lablo-media`;
-   - check the three files, run the printed commands, then the printed `list` commands to read back each bucket's lifecycle and CORS. Write what each says in RELAY.md.
-   - `R2_BUCKET` in his `vercel.env` should be `lablo-pair`: check the name only, never print values.
-4. **The public files:**
-   - the 25 MB speed file and the HLS test stream (the runbook's exact `head`/`ffmpeg` lines), put under `lablo-media/test/` with `--remote`;
-   - then the Cache Rule on `media.lablo.net/test/*`. wrangler's OAuth scopes may not cover Cache Rules. If not, stop needs-you with click-by-click dashboard steps; check with the runbook's two `curl -sI` calls (`?t=1` then `?t=2` gives `cf-cache-status: HIT`; `access-control-allow-origin: *`).
-5. **Sign the config again with the media links** (`speedTest`, `testStream`):
-   - `pnpm sign-config sign --key "D:/My Secrets/Lablo/keys/lablo-config-1.seed"`, then `verify`;
-   - PR, CI, merge (it deploys);
-   - check Vercel's status on the merge commit (a good deploy takes ~66 s).
-   - Then tell Omar that `lablo-config-1.seed` may be deleted from the PC (the USB copies stay).
+   - RELAY.md: grep `Item 5 for the next leg` and read that bullet, plus the `Omar's answers in leg 427's tab` bullet above it;
+   - docs/runbooks/relay.md: 21-51 (trying it by hand, the routes) and 184-209 ("Still to check on Cloudflare", "Step 34");
+   - `apps/relay/wrangler.json` (25 lines);
+   - `apps/relay/src/config.test.ts`, which imports wrangler.json.
+3. **The route, as one PR:**
+   - `apps/relay/wrangler.json` gets `"routes": [{ "pattern": "relay.lablo.net", "custom_domain": true }]` and `"workers_dev": false`;
+   - leave `wrangler.e2e.json` alone;
+   - extend config.test.ts if it pins the keys; relay.md: the route is in;
+   - Local gates: `pnpm test:relay`, `pnpm exec vitest run apps/relay test/ci-changes`, lint, typecheck;
+   - then "CI and the merge" below. The relay, engines, web and code jobs run for this path (test/ci-changes.test.ts:121).
+4. **Deploy, from `apps/relay` on the merged tree:**
+   - `wrangler deploy`. If it refuses `ratelimits` on Free, or the custom domain: needs-you with the exact error.
+   - Then the secret: take `LABLO_RELAY_ADDRESS_KEY` from `D:\My Secrets\Lablo\production.env` (under its "Cloudflare only" comment) and pipe it into `wrangler secret put LABLO_RELAY_ADDRESS_KEY` with no echo. Check its shape first by printing only its length (base64 of 32 bytes is 44 characters).
+   - Order: deploy first, then the secret (a `secret put` on a missing Worker asks to create one). Until the secret is in, every open answers 500. No client uses relay.lablo.net yet (no store build is out).
+5. **Live checks:**
+   - `curl -s https://relay.lablo.net/v1/health` gives 200 `{"ok":true}`;
+   - one room end to end (relay.md "Trying it by hand");
+   - whatever of "Still to check on Cloudflare" fits in the leg: a client can't set its own `cf-connecting-ip`; the open limit from one address; idle-socket life if time allows. Write the results in RELAY.md and relay.md.
+   - Also read the speed file's header again: `curl -s -o /dev/null -D - "https://media.lablo.net/test/speed-25mb.bin?t=<n>"`. If it still has `max-age=14400`, keep the Browser TTL click as a reminder for Omar.
 6. **End the leg as needs-you:**
-   - (1) he confirms Pseudo IPv4 off and the US$10 alert, so the relay deploys (item 5: `wrangler secret put LABLO_RELAY_ADDRESS_KEY` through stdin, the custom domain `relay.lablo.net`, `wrangler deploy`);
-   - (2) item 4: he adds lablo.net in Vercel, plus DNS-only records in Cloudflare;
-   - (3) pause.
-   - If the leg runs long, hand over after step 5 instead.
+   - (1) item 4: he adds lablo.net in Vercel and the A record in Cloudflare (DNS only). Then a leg checks `/v1/health`, `/v1/config`'s `sig` (= `config/config.signed.json`'s, `LhZr6T3…`), and the runbook's checks (web.md "The order" 6, step 87's mail checks, one cron run);
+   - (2) pause.
+   - If the leg runs long, hand over after step 4 or 5 instead.
 
 ## Decisions taken (don't re-argue)
 - **Decision 18:**
   - every merge to `main` deploys production; a PR with a migration gets `migrate deploy` first, and migrations stay additive;
-  - Workers Free until launch, Vercel Hobby until the first paid sale;
+  - Workers Free until launch (relay.md still says Paid: decision 18 wins), Vercel Hobby until the first paid sale;
   - Frankfurt; Paymentwall alone; no USDT;
   - info@lablo.net is the contact address everywhere.
-- **Store builds trust only the production keys** (since `e9ef200`):
-  - the engines walks read the trial chip through `shownCount` / `LiveView.licence` (`TRIAL_DAYS` 42);
-  - `config-gate.spec.ts` asserts the store bundle's refusal of a dev-signed doc. The update screen is unit-tested only (gate-state, gate-screen).
-- **The dev licence key outside Vercel is allowed** even when the config doesn't list it (leg 425).
-- Decision 16 (optional buyer email) and 17 (lablo.net, Resend) stand. Never use or mention lablo.stream.
+- **Store builds trust only the production keys** (since `e9ef200`). The engines walks read the trial chip (`TRIAL_DAYS` 42), and `config-gate.spec.ts` asserts the store bundle's refusal of a dev-signed doc.
+- **The speed file is stored `no-store`** (config.md's zero browser lifetime). The rule's Edge TTL ignores that header, and its Browser TTL should be "Bypass cache" (web.md).
+- Decisions 16 (optional buyer email) and 17 (lablo.net, Resend) stand. Never use or mention lablo.stream.
 - The TVs: the LG's 8 h soak and the Samsung halves of 41/42 wait until he says a TV is on.
 
 ## Gotchas
 - **Secret files:**
   - `D:\My Secrets\Lablo\production.env` (19 names), `vercel.env` (17), `keys\*.seed` (3) and `SenederApi.txt`: read them only inside commands that print names and shapes.
-  - Helpers in `C:/Users/Omarm/.claude/jobs/c7c944b8/tmp/` (copy them to your job folder):
-    - `prisma-prod.mjs <wt> <prisma args>` and `schema-prod.mjs <wt>` (DoD 3's query) use `DATABASE_URL_DIRECT`;
-    - `vercel-build.mjs <wt>` builds the web app with vercel.env's names, masking values;
-    - `scan.sh`, `poll9.sh`, `wait-runs.sh`.
-  - `DATABASE_URL_DIRECT` and `LABLO_RELAY_ADDRESS_KEY` never go to Vercel; the relay's secret goes to `wrangler secret put` through stdin.
+  - Helpers in `C:/Users/Omarm/.claude/jobs/353f54d4/tmp/` (copy them to your job folder): `scan.sh`, `wait-runs.sh`, `poll9.sh`, `prisma-prod.mjs`, `schema-prod.mjs`, `vercel-build.mjs`.
+  - `DATABASE_URL_DIRECT` and `LABLO_RELAY_ADDRESS_KEY` never go to Vercel.
+- **wrangler** (memory iptv-wrangler-oauth-scopes):
+  - use the repo's 4.163: `pnpm --dir "<wt>/apps/relay" exec wrangler …`. Its cwd is apps/relay, so pass absolute file paths;
+  - the OAuth login covers Workers, R2 and `workers_routes`, but zones only for reading: Cache Rules and DNS edits are Omar's dashboard;
+  - `--force` skips confirms on R2 set commands.
+- **Cloudflare cache checks use GETs:** a HEAD (`curl -sI`) on media.lablo.net always says `DYNAMIC`.
 - **Vercel** (memory iptv-vercel-deploy-check):
-  - check `gh api repos/Omarmarei/Lablo/commits/<sha>/status` and `.../statuses` for the timestamps;
-  - this PC has no Vercel CLI login, so a failed deploy's log needs Omar (he can paste it);
-  - a failed deploy leaves the last good one serving.
-  - A local build never shows a missing generated client (`apps/web/src/generated` exists here): move it aside to reproduce.
-- **CI runs on `pull_request` only:** a docs push with no PR open starts nothing. PR checks: 11 from CI, plus "Vercel" ("Canceled by Ignored Build Step") and "Vercel Preview Comments". A web-only PR skips engines, media and relay (path filter).
-- **The leg's Cursor tab doesn't run `!` lines** (memory relay-tab-bang-and-cli-logins). Run a CLI login yourself in the foreground while Omar clicks Allow; wrangler times out at ~2 min.
-- **Hobby limits:** one function region; the cron runs once a day, up to 59 min late; 1 h of runtime logs. Builds run in iad1 whatever the function region.
-- **A peer session may relay Omar's word:** check it in that session's transcript (`~/.claude/projects/<proj>/<session>.jsonl`) before a production action, and act only on the scope he answered (memory relay-peer-session-decisions).
+  - check `gh api repos/Omarmarei/Lablo/commits/<sha>/status` and `/statuses`; #424's deploy took 31 s;
+  - every `*.vercel.app` address sits behind Vercel's login, so production is checked live only once lablo.net is attached;
+  - no Vercel CLI login on this PC.
+- **CI runs on `pull_request` only.** PR checks: 11 from CI, plus "Vercel" and "Vercel Preview Comments". A docs push with no PR starts nothing.
+- **The leg's Cursor tab doesn't run `!` lines.** Run any CLI login yourself in the foreground while Omar clicks Allow.
+- **A peer session may relay Omar's word:** check it in that session's transcript before a production action (memory relay-peer-session-decisions).
 - **Still true:**
   - Never end a reply on a status line without a tool call. Never run prettier.
   - Commit through `git commit -F`; edit with Edit/Write.
@@ -103,12 +106,16 @@ You are the next leg of relay run `iptv-20261101-214120`. Worktree `D:/Claude Co
   - Never call EnterWorktree. Use a scoped `git add`, then check `git diff --cached --name-only`.
   - The merge and each visibility flip run alone in their Bash call. **Never leave the leg with the repo public.**
 - **Merges:** IPTV PRs merge on green CI without Omar (merge commit, keep the branch); each merge deploys (decision 18).
-- **Production:** the buckets go ahead on his "do both". The relay deploy waits for his Pseudo IPv4 / US$10 confirmation. Any migration needs his word. DoD 3 and 4 apply.
+- **Production:**
+  - the relay deploy goes ahead on his "do both" plus "set";
+  - any migration needs his word;
+  - DoD 3 and 4 apply.
 
 ## Carry-forward reminders for Omar
 - **Secrets:** the Lablo secrets from 9 Dec were not rotated; he accepted the risk. Remind him in one line until he says "rotated" or "stop reminding" (memory iptv-secrets-note).
-- **Keep `D:\My Secrets\Lablo\keys\lablo-config-1.seed` on the PC** until the config is signed again with the media links (step 5 above). After that it may go, keeping the USB copies.
-- **Cloudflare, not set yet:** "Pseudo IPv4" off on lablo.net and a US$10 budget alert.
+- **`lablo-config-1.seed` may now leave the PC** (told in leg 427; the USB copies stay). It is still there until he deletes it.
+- **The Cache Rule's Browser TTL → "Bypass cache"** (optional), if the header still shows `max-age=14400`.
+- **Item 4:** lablo.net in Vercel plus the A record in Cloudflare, DNS only.
 - **Waiting on others:** the Samsung and LG ticket answers, and Paymentwall's reply. When they come, he pastes them into a session.
 - **His next manual items** (omar-checklist):
   - brief the lawyer (who signs for the company, the Gulf VAT, Paymentwall Crypto and Art. 206);
@@ -117,5 +124,5 @@ You are the next leg of relay run `iptv-20261101-214120`. Worktree `D:/Claude Co
   - French and Spanish reviewers;
   - beta testers.
 - **At the first paid sale:** Vercel Pro, Workers Paid with the spend limits, and Neon Launch if needed.
-- **The config expires on 2027-06-07;** step 5's signing renews it.
+- **The config expires on 2027-06-07.**
 - The cap is 500.
