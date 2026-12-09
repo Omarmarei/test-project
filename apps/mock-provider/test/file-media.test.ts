@@ -6,7 +6,7 @@ import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { Readable } from 'node:stream';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import type { MediaManifest } from '../src/file-media';
 import { FileMedia } from '../src/file-media';
 import { PlaceholderMedia } from '../src/media';
@@ -82,6 +82,9 @@ function collect(stream: Readable, maxMs = 5000): Promise<Buffer> {
   });
 }
 
+/** Lets a stream's pushes reach its 'data' listener (setImmediate stays real under the fake timers). */
+const settle = (): Promise<void> => new Promise((resolve) => setImmediate(resolve));
+
 const seqNow = Math.floor(NOW / 1000 / 6);
 const firstPcr = (buf: Buffer): number => timestamps(buf).find((t) => t.pcr !== undefined)!.pcr!;
 
@@ -110,6 +113,79 @@ describe('FileMedia', () => {
     expect(Date.now() - started).toBeGreaterThanOrEqual(270);
     const pts = timestamps(body).filter((t) => t.pid === VIDEO_PID && t.pts !== undefined);
     expect(pts.at(-1)!.dts! - pts[0]!.dts!).toBe(11 * 90_000);
+  });
+
+  it('paces live from the clock: late timer ticks catch up, and a long stall sends one segment, not the backlog (RELAY step 42)', async () => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+    try {
+      let t = 0;
+      const m = media({ paceClock: () => t });
+      const loop = m.loop(101)!;
+      /** The burst and the next `n` segments, in bytes. */
+      const through = (n: number): number => Array.from({ length: n + 1 }, (_, i) => loop.segmentSize(seqNow + i)).reduce((a, b) => a + b, 0);
+      const stream = m.liveTs(101);
+      let bytes = 0;
+      stream.on('data', (chunk: Buffer) => (bytes += chunk.length));
+      await settle();
+      expect(bytes).toBe(through(0));
+      // 150 ticks of the 300 ms timer, each 30% late: 58.5 s of wall time. One chunk a tick
+      // would bring 45 s (7.5 segments); the clock says 9 whole segments and part of the tenth.
+      for (let i = 0; i < 150; i++) {
+        t += 390;
+        vi.advanceTimersByTime(300);
+      }
+      await settle();
+      expect(bytes).toBeGreaterThanOrEqual(through(9));
+      expect(bytes).toBeLessThan(through(10));
+      // A minute's stall (a sleep, a blocked event loop): one segment, then real time again.
+      const beforeStall = bytes;
+      t += 60_000;
+      vi.advanceTimersByTime(300);
+      await settle();
+      expect(bytes - beforeStall).toBe(loop.segmentSize(seqNow)); // the synthetic segments are one size
+      const afterStall = bytes;
+      t += 300;
+      vi.advanceTimersByTime(300);
+      await settle();
+      expect(bytes - afterStall).toBeGreaterThan(0);
+      expect(bytes - afterStall).toBeLessThanOrEqual(2 * 188); // one chunk: 1 or 2 of the 26 packets
+      stream.destroy();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("paces the placeholder's live from the clock too (RELAY step 42)", async () => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+    try {
+      let t = 0;
+      const p = new PlaceholderMedia({ liveIntervalMs: 100, paceClock: () => t });
+      const chunk = p.liveBytesPerSecond(101) / 10;
+      const stream = p.liveTs(101);
+      let bytes = 0;
+      stream.on('data', (c: Buffer) => (bytes += c.length));
+      await settle();
+      expect(bytes).toBe(chunk);
+      // 100 ticks, each 30% late: 13 s of wall time is 130 chunks after the first (not 100).
+      for (let i = 0; i < 100; i++) {
+        t += 130;
+        vi.advanceTimersByTime(100);
+      }
+      await settle();
+      expect(bytes).toBe(131 * chunk);
+      // A minute's stall catches up 6 s at most, then one chunk a tick again.
+      t += 60_000;
+      vi.advanceTimersByTime(100);
+      await settle();
+      expect(bytes).toBe(191 * chunk);
+      t += 100;
+      vi.advanceTimersByTime(100);
+      await settle();
+      expect(bytes).toBe(192 * chunk);
+      stream.destroy();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('is endless without a limit', async () => {

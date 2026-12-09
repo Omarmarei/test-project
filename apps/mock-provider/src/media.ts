@@ -66,9 +66,38 @@ export function tsPackets(count: number, label: string): Buffer {
   return buf;
 }
 
+/** The clock live pacing reads: monotonic milliseconds. Tests pass a fake one. */
+export type PaceClock = () => number;
+
+export const performanceClock: PaceClock = () => performance.now();
+
+/**
+ * How many chunks a live stream sends on each tick of its timer, read from the clock rather
+ * than one a tick: timers fire late (on Windows by a few ms a tick), and one chunk a tick ran
+ * the mock's live TS 3.2% slow, which made the LG rebuffer about 9 s every ~5 min (RELAY step
+ * 42, leg 411). A tick catches up at most `maxChunks`; a longer stall (a sleep, a blocked event
+ * loop) drops the rest of its lag instead of flooding the client. The clock starts at the call.
+ */
+export function livePacer(clock: PaceClock, chunkMs: number, maxChunks: number): () => number {
+  let origin = clock();
+  let sent = 0;
+  return () => {
+    let due = Math.floor((clock() - origin) / chunkMs) - sent;
+    if (due > maxChunks) {
+      origin += (due - maxChunks) * chunkMs;
+      due = maxChunks;
+    }
+    if (due <= 0) return 0;
+    sent += due;
+    return due;
+  };
+}
+
 export interface PlaceholderOptions {
   /** Live pacing: one chunk every `liveIntervalMs` (default 100 ms, about 1 Mbit/s). */
   liveIntervalMs?: number;
+  /** The clock that paces live (default `performance.now`). */
+  paceClock?: PaceClock;
   livePacketsPerChunk?: number;
   /** Ends live streams after this many bytes (tests); endless when unset. */
   liveLimitBytes?: number;
@@ -80,6 +109,7 @@ export interface PlaceholderOptions {
 export class PlaceholderMedia implements MediaSource {
   readonly kind = 'placeholder';
   private readonly intervalMs: number;
+  private readonly paceClock: PaceClock;
   private readonly packetsPerChunk: number;
   private readonly limit: number | undefined;
   private readonly packetsPerSegment: number;
@@ -87,6 +117,7 @@ export class PlaceholderMedia implements MediaSource {
 
   constructor(options: PlaceholderOptions = {}) {
     this.intervalMs = options.liveIntervalMs ?? 100;
+    this.paceClock = options.paceClock ?? performanceClock;
     this.packetsPerChunk = options.livePacketsPerChunk ?? 70;
     this.limit = options.liveLimitBytes;
     this.packetsPerSegment = options.packetsPerSegment ?? 64;
@@ -95,15 +126,19 @@ export class PlaceholderMedia implements MediaSource {
 
   liveTs(channelId: number): Readable {
     const chunk = tsPackets(this.packetsPerChunk, `LABLO MOCK LIVE ch=${channelId}`);
-    const { limit, intervalMs } = this;
+    const { limit, intervalMs, paceClock } = this;
     let sent = 0;
+    let ended = false;
     let timer: NodeJS.Timeout | undefined;
     const stream = new Readable({
-      // Paced by the timer, not by demand: a live channel keeps its own clock.
+      // Paced by the clock, not by demand: a live channel keeps its own time.
       read() {
         if (timer) return;
+        const pace = livePacer(paceClock, intervalMs, Math.ceil((HLS_SEGMENT_SECONDS * 1000) / intervalMs));
         push();
-        timer = setInterval(push, intervalMs);
+        timer = setInterval(() => {
+          for (let n = pace(); n > 0 && !ended; n--) push();
+        }, intervalMs);
         timer.unref();
       },
       destroy(error, callback) {
@@ -113,6 +148,7 @@ export class PlaceholderMedia implements MediaSource {
     });
     function push(): void {
       if (limit !== undefined && sent >= limit) {
+        ended = true;
         clearInterval(timer);
         stream.push(null);
         return;

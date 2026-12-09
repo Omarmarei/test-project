@@ -114,6 +114,9 @@ Each live channel is a 60 s loop of ten 6 s MPEG-TS segments. The burned-in labe
 
 How each form is sent:
 - **Live TS:** starts at the current segment and sends it at once, like a restreamer's initial buffer, then paces at real time.
+  - The pace comes from the clock (`performance.now`), not from counting timer ticks: a late tick sends every chunk due since the burst. Before RELAY step 42's fix, one chunk a tick ran live 2-3% slow on Windows, and the LG rebuffered about 9 s every ~5 min in a soak.
+  - A tick catches up at most one segment (6 s). A longer stall (a sleep, a blocked event loop) drops the rest of its lag instead of flooding the player.
+  - Tests pass `paceClock` (to `FileMedia` or `PlaceholderMedia`) to drive the pace with a fake clock.
 - **Catch-up:** sends the window's segments without pacing.
 
 Looped audio stops 100 ms before the lap ends. AAC can't end exactly on a 60 s boundary, so full-length audio would overlap the next lap and the timestamps would go backwards once a minute.
