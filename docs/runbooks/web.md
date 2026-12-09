@@ -362,12 +362,14 @@ licence's setup refuses a missing or dev `LABLO_LICENCE_KEY` the same way, for i
    - **a Cache Rule** on the public host's `/test/*`: eligible for cache, the cache key's query
      string set to "Ignore query string" (the TV adds `?t=<time>` to the speed link so its own cache
      never answers), an Edge TTL of "Ignore cache-control header and use this TTL" (the speed
-     file's `no-store` would otherwise keep it out of the edge), and the Browser TTL left at
-     "Respect origin TTL" (so `no-store` still reaches the TV). wrangler's login can't make it
-     (its scopes read zones only): the dashboard, Caching › Cache Rules. Then check: `curl -sI
-     "https://media.<domain>/test/speed-25mb.bin?t=1"` and again with `?t=2`: the second says
-     `cf-cache-status: HIT`; with `-H "Origin: https://example.com"` the answer carries
-     `access-control-allow-origin: *`.
+     file's `no-store` would otherwise keep it out of the edge), and a Browser TTL of "Bypass
+     cache". Not "Respect origin TTL": with the Edge TTL overriding, the edge drops the file's
+     `no-store` and sends the zone's default `cache-control: max-age=14400` instead (seen in leg
+     427). wrangler's login can't make the rule (its scopes read zones only): the dashboard,
+     Caching › Cache Rules. Then check with GETs, since a `curl -I` (HEAD) always says `DYNAMIC`
+     here: `curl -s -o /dev/null -D - "https://media.<domain>/test/speed-25mb.bin?t=1"` and again
+     with `?t=2`: the second says `cf-cache-status: HIT`; with `-H "Origin: https://example.com"`
+     the answer carries `access-control-allow-origin: *`.
    - The config doc then names both links, and Omar signs it (config.md).
 4. **The first migration** (Omar's OK): `pnpm --filter @lablo/web exec prisma migrate deploy` with
    Neon's URL, then a schema query (RELAY "Definition of done", item 3).
