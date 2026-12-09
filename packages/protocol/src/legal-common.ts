@@ -32,7 +32,7 @@ export const LEGAL_DRAFT_MARK: Readonly<Record<LegalLang, string>> = { en: 'Draf
 export const LEGAL_UPDATED = '2026-12-09';
 
 /** Where to write about the terms, the privacy policy or an infringement notice (public on purpose). */
-export const LEGAL_CONTACT = 'lablo.iptv@gmail.com';
+export const LEGAL_CONTACT = 'info@lablo.net';
 
 /**
  * How long the servers keep what they keep, in days (architecture.md §3.2 "Retention"); the privacy text says the same numbers.

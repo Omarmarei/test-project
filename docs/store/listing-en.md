@@ -43,7 +43,7 @@ Used by both stores (LG Seller Lounge, Samsung Seller Office). Draft written in 
 **Six weeks to try it all.** Every TV gets the whole of Lablo for 6 weeks from its install, with the days left on screen from the first day. To keep watching after that, buy a licence in the app: a 1-year pass or a lifetime licence, each paid once. There is no subscription, and nothing renews by itself. One licence covers up to 5 of your TVs, joined with a Lablo code, no account needed. You can ask for a refund within 14 days.
 
 ### Important
-Lablo does not provide, sell, host or link to any channels, streams, playlists or subscriptions, and it is not affiliated with any content provider. You are responsible for having the right to watch what you add. Support and notices: lablo.iptv@gmail.com
+Lablo does not provide, sell, host or link to any channels, streams, playlists or subscriptions, and it is not affiliated with any content provider. You are responsible for having the right to watch what you add. Support and notices: info@lablo.net
 
 ## The paid paragraph (step 85b)
 - **Lablo is a paid app** (PLAN-2 §2, decisions 1–3): no listing calls it free, in any language. The paragraph "Six weeks to try it all" holds the facts, quoted from the app's Buy screen and the terms (sections 2–5; `LICENCE_TERMS` in `packages/protocol/src/legal-common.ts`): 6 weeks per TV (the signed config's `licence.trialDays`, 42), a 1-year pass or lifetime, each paid once with no renewal, up to 5 TVs on a Lablo code, a refund asked for within 14 days. `test/store-listings.test.ts` pins these numbers in all four listings.
@@ -73,7 +73,7 @@ Answer the stores' questionnaires as **a general-purpose player with no content 
 > First release. Add your own M3U or Xtream playlist, browse the guide, and watch in English, Arabic, French or Spanish.
 
 ## Links to give the store
-- Privacy policy: `https://<official domain>/privacy` (apps/web serves `/privacy` and `/terms` from `packages/protocol/src/legal.ts`; the domain is step 34 and Omar's)
-- Terms of service: `https://<official domain>/terms`
-- Support: lablo.iptv@gmail.com
+- Privacy policy: `https://lablo.net/privacy` (apps/web serves `/privacy` and `/terms` from `packages/protocol/src/legal.ts`; lablo.net is the official domain since step 34, decision 17)
+- Terms of service: `https://lablo.net/terms`
+- Support: info@lablo.net
 - **Blocked until counsel's text is in** (`LEGAL_DRAFT` false): do not submit with the draft mark on the pages.

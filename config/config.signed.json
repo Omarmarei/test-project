@@ -1,4 +1,4 @@
 {
-  "doc": "{\"v\":1,\"issuedAt\":1796068799341,\"expiresAt\":1811620799341,\"minVersion\":{},\"kill\":[],\"blocklist\":{\"salt\":\"QtHj17D-F3HxhSWwfvhERM83_Cu0K5lHS7cQ_PczpBA\",\"hashes\":[]},\"flags\":{},\"tunables\":{},\"licence\":{\"rules\":[],\"trialDays\":42,\"graceDays\":7,\"tokenKeys\":[\"c_8rcVjpCzxLV6y0PHmZI1R60164-8En0aNTuXXuiV4\"]}}",
-  "sig": "Q98C78KopO-zMeR-O-LLTeRHFfv3J5YV6JpIBn2XyaCwmbuGlFUSWENQlLQkBnqH-pzA9Mrb4n7gyeoW3QMqDw"
+  "doc": "{\"v\":1,\"issuedAt\":1796832638419,\"expiresAt\":1812384638419,\"minVersion\":{},\"kill\":[],\"blocklist\":{\"salt\":\"QtHj17D-F3HxhSWwfvhERM83_Cu0K5lHS7cQ_PczpBA\",\"hashes\":[]},\"flags\":{},\"tunables\":{},\"licence\":{\"rules\":[],\"trialDays\":42,\"graceDays\":7,\"tokenKeys\":[\"bnD_KQ-9CR7uhghFsEOpqQxbdoskR8SHZQKr5oBjG8s\"]}}",
+  "sig": "DM9JA8YIt6I7posQFad25nv_kOxBCN_g8J2SY7CntXbHWiprpk-2766qkPDBLmiL23lbe1RITdALrfEncfXLAg"
 }

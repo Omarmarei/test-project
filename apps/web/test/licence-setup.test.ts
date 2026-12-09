@@ -15,8 +15,11 @@ import { LICENCE_KEY_ENV, LicenceSetupError, licenceDevSeed, licencePolicyFrom, 
 /** The dev licence key's public key, as `packages/crypto/test/vectors.json` has it (`licenceToken[1]`). */
 const DEV_PUBLIC_KEY = 'c_8rcVjpCzxLV6y0PHmZI1R60164-8En0aNTuXXuiV4';
 
-/** The committed dev config's licence block (step 72a): no rule, the trial's and grace's days, the dev key. */
-const DEV_BLOCK = { rules: [], trialDays: 42, graceDays: 7, tokenKeys: [DEV_PUBLIC_KEY] };
+/** `LABLO_LICENCE_KEY`'s public key on Vercel: Omar's licence-1 (step 34's key ceremony, 2026-12-09). */
+const PRODUCTION_PUBLIC_KEY = 'bnD_KQ-9CR7uhghFsEOpqQxbdoskR8SHZQKr5oBjG8s';
+
+/** The committed production config's licence block (step 34): no rule, the trial's and grace's days, licence-1 alone. */
+const PRODUCTION_BLOCK = { rules: [], trialDays: 42, graceDays: 7, tokenKeys: [PRODUCTION_PUBLIC_KEY] };
 
 const SEED = Uint8Array.from({ length: 32 }, (_, i) => i + 1);
 const SEED_TEXT = toBase64Url(SEED);
@@ -134,7 +137,7 @@ describe('the policy', () => {
     const { doc } = signedFile as { doc: string };
     expect(() => licencePolicyFrom({ doc })).toThrow();
     expect(() => licencePolicyFrom({ doc, sig: 'AAAA' })).toThrow();
-    expect(licencePolicyFrom({ doc, sig: (signedFile as { sig: string }).sig })).toStrictEqual(DEV_BLOCK);
+    expect(licencePolicyFrom({ doc, sig: (signedFile as { sig: string }).sig })).toStrictEqual(PRODUCTION_BLOCK);
     expect(() => licencePolicyFrom({ doc: 'not json', sig: (signedFile as { sig: string }).sig })).toThrow();
     expect(() => licencePolicyFrom(signedWith({ ...policy([DEV_PUBLIC_KEY]), trialDays: 0 }))).toThrow();
   });
@@ -172,19 +175,36 @@ describe('the setup', () => {
       expect(error, keys.join()).toBeInstanceOf(LicenceSetupError);
       expect((error as Error).message).toBe('the config’s licence.tokenKeys do not list the licence key’s public key');
     }
-    // The dev key against a config that lists only another key.
-    expect(thrown(() => licenceSetupFrom({}, signedWith(policy([other]))))).toBeInstanceOf(LicenceSetupError);
+    // On Vercel the same: a real key is checked wherever it runs (only the dev key, below, isn't).
+    expect(thrown(() => licenceSetupFrom({ VERCEL: '1', LABLO_LICENCE_KEY: SEED_TEXT }, signedWith(policy([other]))))).toBeInstanceOf(LicenceSetupError);
   });
 
-  it('today: the bundled (dev) config’s licence block has no rule, so the lock is off on every TV, and lists the dev key (step 72a)', () => {
-    expect(licencePolicyFrom(signedFile)).toStrictEqual(DEV_BLOCK);
-    expect(licenceSetup({})).toMatchObject({ policy: DEV_BLOCK, signer: { publicKey: DEV_PUBLIC_KEY } });
-    // Step 34's production config lists the production key instead: this one refuses it.
+  it('outside Vercel takes the dev key even where the config does not list it (step 34: the dev and e2e servers bundle the production config)', () => {
+    const other = nodePublicKey(new Uint8Array(32).fill(9));
+    const dev = toBase64Url(licenceDevSeed());
+    for (const env of [{}, { LABLO_LICENCE_KEY: '' }, { VERCEL: '' }, { LABLO_LICENCE_KEY: dev }]) {
+      const setup = licenceSetupFrom(env, signedWith(policy([other])));
+      expect(setup.signer.publicKey, JSON.stringify(env)).toBe(DEV_PUBLIC_KEY);
+      // The policy stays the config's: the dev key isn't added to what the TVs are told to trust.
+      expect(setup.policy).toStrictEqual(policy([other]));
+      expect(setup.production).toBe(false);
+    }
+    // On Vercel the dev key is refused before any list is read.
+    const error = thrown(() => licenceSetupFrom({ VERCEL: '1', LABLO_LICENCE_KEY: dev }, signedWith(policy([other]))));
+    expect((error as Error).message).toBe('LABLO_LICENCE_KEY is the dev key, which is public');
+  });
+
+  it('today: the bundled production config’s licence block has no rule, so the lock is off on every TV, and lists licence-1 alone (step 34)', () => {
+    expect(licencePolicyFrom(signedFile)).toStrictEqual(PRODUCTION_BLOCK);
+    // Outside Vercel the dev key still signs (the dev app and the e2e's configs list it themselves).
+    expect(licenceSetup({})).toMatchObject({ policy: PRODUCTION_BLOCK, signer: { publicKey: DEV_PUBLIC_KEY }, production: false });
+    // Any other key is refused, on Vercel or not.
     expect(thrown(() => licenceSetupFrom({ LABLO_LICENCE_KEY: SEED_TEXT }, signedFile))).toBeInstanceOf(LicenceSetupError);
+    expect(thrown(() => licenceSetupFrom({ VERCEL: '1', LABLO_LICENCE_KEY: SEED_TEXT }, signedFile))).toBeInstanceOf(LicenceSetupError);
   });
 
   it('is made once per process, from the env at its first use, until it is reset', () => {
-    // (The bundled dev config lists only the dev key: another key is refused, step 72a.)
+    // (The bundled production config lists only licence-1: another real key is refused, step 34.)
     const first = licenceSetup({});
     expect(first.signer.publicKey).toBe(DEV_PUBLIC_KEY);
     expect(licenceSetup({ LABLO_LICENCE_KEY: SEED_TEXT })).toBe(first);

@@ -9,6 +9,7 @@ import {
   LIVE_TEXT,
   LIVE_VIEW_FUNCTION,
   PLATFORM_BACK_STUB,
+  TRIAL_DAYS,
   TV_KEYS,
   listedEntry,
   nowHours,
@@ -16,6 +17,7 @@ import {
   railFailures,
   rowFailures,
   rowsFilled,
+  shownCount,
   unfilledRows,
 } from './live';
 
@@ -62,7 +64,7 @@ describe('the live probes', () => {
   });
 
   it('read the rows and chips the virtual lists draw, and the exit dialog', () => {
-    for (const mark of ['[data-testid="channels"]', '[data-testid="rail"]', '.z-vlist__item', "getAttribute('data-top')", "getAttribute('data-category')", '[data-testid="exit-dialog"]', ' is-selected ', "getAttribute('data-state')", '[data-testid="live-preview-info"]', '.live__info-name', '[data-testid="live-preview-next"] .live__info-title']) {
+    for (const mark of ['[data-testid="channels"]', '[data-testid="rail"]', '.z-vlist__item', "getAttribute('data-top')", "getAttribute('data-category')", '[data-testid="exit-dialog"]', ' is-selected ', "getAttribute('data-state')", '[data-testid="live-preview-info"]', '.live__info-name', '[data-testid="live-preview-next"] .live__info-title', '[data-testid="live-licence"]', "getAttribute('data-kind')", "getAttribute('data-days')"]) {
       expect(LIVE_VIEW_FUNCTION).toContain(mark);
     }
   });
@@ -285,5 +287,42 @@ describe('railFailures', () => {
   it('wants only the category on show selected', () => {
     const drawn = view(LIVE_CATEGORY, 0);
     expect(railFailures({ ...drawn, chips: drawn.chips.map((chip) => ({ ...chip, selected: false })) }, CATEGORIES, 'en')).toEqual(['rail: chips none selected, expected 5']);
+  });
+
+  // Since step 34 every store build counts the never-online trial (78x2), and its countdown holds the meta slot: no group in the header.
+  it("takes the trial's countdown on its first day in the header's place: the rail's selected chip names the group", () => {
+    const trial = { ...view(LIVE_CATEGORY, 0), heading: null, licence: { kind: 'trial', days: TRIAL_DAYS } };
+    expect(railFailures(trial, CATEGORIES, 'en')).toEqual([]);
+    expect(railFailures({ ...view(0, 0, { language: 'ar' }), heading: null, licence: { kind: 'trial', days: TRIAL_DAYS } }, CATEGORIES, 'ar')).toEqual([]);
+    // The group comes from the rail then, so a wrong chip still shows.
+    expect(railFailures({ ...trial, chips: trial.chips.map((chip) => ({ ...chip, selected: chip.i === 0 })) }, CATEGORIES, 'en')).toEqual(['rail: chips 0 selected, expected 5']);
+    // Absent or null: the header names the group, as before.
+    expect(railFailures({ ...view(LIVE_CATEGORY, 0), licence: null }, CATEGORIES, 'en')).toEqual([]);
+    expect(railFailures({ ...view(LIVE_CATEGORY, 0), heading: null }, CATEGORIES, 'en')).toEqual(['the header names "", expected "Group 5"']);
+  });
+
+  it("reports a countdown that isn't the trial's first day, and the group beside it", () => {
+    const at = (licence: { kind: string | null; days: number | null }, heading: string | null = null): string[] => railFailures({ ...view(LIVE_CATEGORY, 0), heading, licence }, CATEGORIES, 'en');
+    expect(at({ kind: 'trial', days: 41 })).toEqual([`the header's licence countdown is trial at 41 days, expected the trial at ${TRIAL_DAYS}`]);
+    expect(at({ kind: 'pass', days: 30 })).toEqual([`the header's licence countdown is pass at 30 days, expected the trial at ${TRIAL_DAYS}`]);
+    expect(at({ kind: null, days: null })).toEqual([`the header's licence countdown is unnamed at no days, expected the trial at ${TRIAL_DAYS}`]);
+    expect(at({ kind: 'trial', days: TRIAL_DAYS }, 'Group 5')).toEqual(['the header names "Group 5" beside the licence countdown, which holds its slot alone']);
+  });
+});
+
+describe('shownCount', () => {
+  it("is the header's count, or the rail's selected chip's while the licence's countdown holds the header's slot", () => {
+    const drawn = view(LIVE_CATEGORY, 0);
+    const shown = listedEntry(CATEGORIES, LIVE_CATEGORY)!.channels.length;
+    expect(shownCount(drawn, 17)).toBe(17);
+    expect(shownCount({ ...drawn, licence: null }, null)).toBeNull();
+    const trial = { ...drawn, licence: { kind: 'trial', days: TRIAL_DAYS } };
+    expect(shownCount(trial, null)).toBe(shown);
+    expect(shownCount(view(0, 0), null)).toBeNull();
+    expect(shownCount({ ...view(0, 0), licence: { kind: 'trial', days: TRIAL_DAYS } }, null)).toBe(2400);
+    // Its count as the locale writes it, and none: no chip selected, or a chip without a count.
+    expect(shownCount({ ...trial, chips: trial.chips.map((chip) => (chip.i === LIVE_CATEGORY ? { ...chip, count: '1٬234' } : chip)) }, null)).toBe(1234);
+    expect(shownCount({ ...trial, chips: trial.chips.map((chip) => ({ ...chip, selected: false })) }, null)).toBeNull();
+    expect(shownCount({ ...trial, chips: trial.chips.map((chip) => (chip.i === LIVE_CATEGORY ? { ...chip, count: null } : chip)) }, null)).toBeNull();
   });
 });

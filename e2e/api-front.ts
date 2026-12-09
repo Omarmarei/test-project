@@ -9,7 +9,8 @@ import type { AddressInfo } from 'node:net';
  * their preflights; the front adds none of its own. It does two things more:
  * - it gives the API the test's own caller address (`x-forwarded-for`), so the per-address rate
  *   limits never meet across tests;
- * - `GET /v1/config` goes on to the real route (the committed, dev-signed config) until the test
+ * - `GET /v1/config` goes on to the real route (the committed config: production-signed since step
+ *   34, which the dev app trusts, listing only the production licence key) until the test
  *   sets an answer of its own (`serve`): the route bundles the committed file at build time, and
  *   the blocklist and refusal cases need another config;
  * - a test can hold some requests back (`hold`) to look at a state they would end (step 31d2b2b:

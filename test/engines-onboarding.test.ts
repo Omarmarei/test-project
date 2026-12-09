@@ -15,6 +15,7 @@ import { AR } from '../apps/tv/src/i18n/ar';
 import { EN } from '../apps/tv/src/i18n/en';
 import { FORM_FIELDS, checkForm } from '../apps/tv/src/onboarding/form';
 import { SETTINGS_ITEMS } from '../apps/tv/src/settings/settings-items';
+import { NEVER_ONLINE_TRIAL_DAYS } from '../packages/data/src/config-policy';
 import { DB_NAME, STORE } from '../packages/data/src/schema';
 import { buildTizenKeyMap } from '../packages/platform-tizen/src/keys';
 import { webosKeyToIntent } from '../packages/platform-webos/src/index';
@@ -36,7 +37,7 @@ import {
   MARK_SIZE,
   guideWidth as harnessWidth,
 } from '../tools/engines/src/guide';
-import { CHANNELS_VISIBLE, LIVE_BOXES, LIVE_LABELS, LIVE_TEXT, LIVE_VIEW_FUNCTION, PLATFORM_BACK_STUB, TV_KEYS } from '../tools/engines/src/live';
+import { CHANNELS_VISIBLE, LIVE_BOXES, LIVE_LABELS, LIVE_TEXT, LIVE_VIEW_FUNCTION, PLATFORM_BACK_STUB, TRIAL_DAYS, TV_KEYS } from '../tools/engines/src/live';
 import { MOVIES_BOXES, MOVIES_GRID_SIZE, MOVIES_LABELS, MOVIES_LAYOUT, MOVIES_TEXT, MOVIES_VIEW_FUNCTION } from '../tools/engines/src/movies';
 import {
   APP_DATABASE,
@@ -153,7 +154,7 @@ describe('the live screen of the old-engine harness (RELAY step 14c)', () => {
 
   it('reads the marks the live screen, its virtual lists, rows and chips draw', () => {
     const marks: Array<[string, string[]]> = [
-      ['apps/tv/src/live/LiveApp.tsx', ['data-category={shown}', 'testId="rail"', 'testId="channels"', '<span class="live__category"', 'testId="exit-dialog"', 'data-testid="live-preview-info"', '<p class="live__info-name"', 'data-testid="live-preview-next"', '<span class="live__info-title"']],
+      ['apps/tv/src/live/LiveApp.tsx', ['data-category={shown}', 'testId="rail"', 'testId="channels"', '<span class="live__category"', 'testId="exit-dialog"', 'data-testid="live-preview-info"', '<p class="live__info-name"', 'data-testid="live-preview-next"', '<span class="live__info-title"', 'data-testid="live-licence" data-kind={chip.kind} data-days={chip.days}']],
       ['packages/ui/src/components/VirtualList.tsx', ['<div key={i} class="z-vlist__item" data-index={i}', 'data-top={from}']],
       ['packages/ui/src/components/ListRow.tsx', ['<span class="z-row__number">', '<span class="z-row__name"', '<div class="z-row__now">', '<span class="z-row__title"', '<div class="z-row__next">', "data-state={state ?? 'idle'}"]],
       ['packages/ui/src/components/Chip.tsx', ["selected ? ' is-selected' : ''", '<span class="z-chip__label"', '<span class="z-chip__count">']],
@@ -166,6 +167,13 @@ describe('the live screen of the old-engine harness (RELAY step 14c)', () => {
     }
     expect(LIVE_VIEW_FUNCTION).toContain('.z-row__now .z-row__title');
     expect(WALK_EXPRESSION).toContain('hook.focusPath()');
+  });
+
+  it("expects the store build's never-online trial on its first day in the header's slot (step 34, 78x2)", () => {
+    expect(TRIAL_DAYS).toBe(NEVER_ONLINE_TRIAL_DAYS);
+    expect(LIVE_VIEW_FUNCTION).toContain('[data-testid="live-licence"]');
+    expect(WALK_EXPRESSION).toContain('licence: view.licence,');
+    expect(read('apps/tv/src/live/header-slot.ts')).toContain("if (licence) return 'licence';");
   });
 
   it("leaves webOS through PalmSystem.platformBack(), read when Back is pressed, and Tizen through its exit dialog", () => {

@@ -1141,7 +1141,9 @@ wrapper.
     public on purpose).
   - **On Vercel** an unset key, a malformed one and the dev key are refused.
   - **A key the config's `licence.tokenKeys` don't list is refused everywhere:** every TV would
-    drop its token.
+    drop its token. **The one exception** (step 34): the dev key outside Vercel, since the
+    committed config lists only the production key (lablo-licence-1) and the dev and e2e servers
+    still sign with the dev key (config.md, "The licence block").
   - A refusal answers 503 on the licence routes only, and the log says why, for example
     `licence: check failed (LicenceSetupError: on Vercel the licence needs LABLO_LICENCE_KEY (RELAY step 34))`.
 - **Making the key** (Omar, at step 34; never in the repo or a chat):

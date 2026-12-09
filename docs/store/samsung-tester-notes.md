@@ -45,7 +45,7 @@ Paste into the store's test-information field at submission. The values in angle
 
 Use the lock voucher first: a TV that has a licence stays open. If you chose "Not now" at the first launch, the TV is locked from the start: the lifetime voucher opens it.
 
-**Contact.** lablo.iptv@gmail.com
+**Contact.** info@lablo.net
 
 ---
 Channel names in the mock catalog are generic test names. If a tester sees a real brand on screen, that is a bug in our catalog: tell us.

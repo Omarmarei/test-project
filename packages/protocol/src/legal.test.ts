@@ -59,7 +59,7 @@ describe('the legal text (RELAY step 40d)', () => {
     expect(LEGAL_DRAFT_MARK.fr).toBe('Ébauche pour révision juridique');
     expect(LEGAL_DRAFT_MARK.es).toBe('Borrador para revisión legal');
     expect(LEGAL_UPDATED).toMatch(/^\d{4}-\d{2}-\d{2}$/);
-    expect(LEGAL_CONTACT).toBe('lablo.iptv@gmail.com');
+    expect(LEGAL_CONTACT).toBe('info@lablo.net');
   });
 
   it('has the same sections in every language, each with a heading and one to three paragraphs that fit a page', () => {

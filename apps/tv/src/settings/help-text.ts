@@ -18,8 +18,8 @@ import { HELP } from '../i18n/loaded';
  * from here, and an import reaching `@lablo/ui` breaks root tsc).
  */
 
-/** The support address, public on purpose (Omar's answer, step 40's refinement). */
-export const SUPPORT_EMAIL = 'lablo.iptv@gmail.com';
+/** The support address, public on purpose (Omar, step 40; info@lablo.net since step 34, decision 18). */
+export const SUPPORT_EMAIL = 'info@lablo.net';
 
 export type HelpTopic = 'add' | 'play' | 'account' | 'stream' | 'other' | 'keys' | 'support';
 

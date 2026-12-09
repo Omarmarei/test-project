@@ -48,7 +48,7 @@ It is in the app's own Quebec French (`apps/tv/src/i18n/fr.ts`): « télé », N
 **Six semaines pour tout essayer.** Chaque télé a tout Lablo pendant 6 semaines à partir de son installation, avec les jours qui restent affichés dès le premier jour. Pour continuer à regarder ensuite, achetez une licence dans l'application : une passe d'un an ou une licence à vie, chacune payée une seule fois. Il n'y a aucun abonnement, et rien ne se renouvelle automatiquement. Une licence couvre jusqu'à 5 de vos télés, réunies par un code Lablo, sans créer de compte. Vous pouvez demander un remboursement dans les 14 jours.
 
 ### Important
-Lablo ne fournit, ne vend, n'héberge et ne propose de lien vers aucune chaîne, aucun flux, aucune liste de lecture ni aucun abonnement, et n'est affilié à aucun fournisseur de contenu. Vous êtes responsable d'avoir le droit de regarder ce que vous ajoutez. Soutien et avis : lablo.iptv@gmail.com
+Lablo ne fournit, ne vend, n'héberge et ne propose de lien vers aucune chaîne, aucun flux, aucune liste de lecture ni aucun abonnement, et n'est affilié à aucun fournisseur de contenu. Vous êtes responsable d'avoir le droit de regarder ce que vous ajoutez. Soutien et avis : info@lablo.net
 
 ## Keywords (LG and Samsung search tags)
 lecteur, liste de lecture, m3u, xtream, guide télé, epg, français, télé en direct, films, séries, favoris, heures de prière
@@ -62,7 +62,7 @@ As `listing-en.md`.
 > Première version. Ajoutez votre propre liste M3U ou Xtream, parcourez le guide et regardez en français, en anglais, en arabe ou en espagnol.
 
 ## Links to give the store
-- Privacy policy: `https://<official domain>/privacy?lang=fr` (the French draft, step 84e3)
-- Terms of service: `https://<official domain>/terms?lang=fr`
-- Support: lablo.iptv@gmail.com
+- Privacy policy: `https://lablo.net/privacy?lang=fr` (the French draft, step 84e3)
+- Terms of service: `https://lablo.net/terms?lang=fr`
+- Support: info@lablo.net
 - **Blocked until counsel's text is in**, as `listing-en.md`.

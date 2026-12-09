@@ -16,7 +16,8 @@ describe('LicenceStandIn', () => {
   it('names its path and the dev licence key, as the dev server signs with', () => {
     expect(LICENCE_CHECK_PATH).toBe('/v1/licence/check');
     expect(devLicenceTokenKey()).toBe(toBase64Url(signKeyPairFromSeed(sha256(utf8(LICENCE_DEV_SEED_LABEL))).publicKey));
-    // The key the bundled dev config lists (config/config.json, step 72a).
+    // The dev licence key, as packages/crypto's vectors have it (the committed config listed it until
+    // step 34; the e2e's configs list it themselves).
     expect(devLicenceTokenKey()).toBe('c_8rcVjpCzxLV6y0PHmZI1R60164-8En0aNTuXXuiV4');
   });
 

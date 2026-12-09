@@ -47,7 +47,7 @@ It is in the app's own US Spanish (`apps/tv/src/i18n/es.ts`): "televisor", "list
 **Seis semanas para probarlo todo.** Cada televisor tiene todo Lablo durante 6 semanas desde su instalación, con los días que quedan en pantalla desde el primer día. Para seguir viendo después, compre una licencia en la aplicación: un pase de 1 año o una licencia de por vida, cada uno con un solo pago. No hay suscripción y nada se renueva automáticamente. Una licencia sirve para hasta 5 de sus televisores, unidos con un código Lablo, sin crear una cuenta. Puede pedir un reembolso en un plazo de 14 días.
 
 ### Importante
-Lablo no ofrece, vende, aloja ni enlaza canales, transmisiones, listas de reproducción ni suscripciones, y no está afiliado a ningún proveedor de contenido. Usted es responsable de tener derecho a ver lo que agrega. Soporte y avisos: lablo.iptv@gmail.com
+Lablo no ofrece, vende, aloja ni enlaza canales, transmisiones, listas de reproducción ni suscripciones, y no está afiliado a ningún proveedor de contenido. Usted es responsable de tener derecho a ver lo que agrega. Soporte y avisos: info@lablo.net
 
 ## Keywords (LG and Samsung search tags)
 reproductor, lista de reproducción, m3u, xtream, guía de tv, epg, español, tv en vivo, películas, series, favoritos, horarios de oración
@@ -61,7 +61,7 @@ As `listing-en.md`.
 > Primera versión. Agregue su propia lista M3U o Xtream, explore la guía y vea en español, inglés, árabe o francés.
 
 ## Links to give the store
-- Privacy policy: `https://<official domain>/privacy?lang=es` (the Spanish draft, step 84e3)
-- Terms of service: `https://<official domain>/terms?lang=es`
-- Support: lablo.iptv@gmail.com
+- Privacy policy: `https://lablo.net/privacy?lang=es` (the Spanish draft, step 84e3)
+- Terms of service: `https://lablo.net/terms?lang=es`
+- Support: info@lablo.net
 - **Blocked until counsel's text is in**, as `listing-en.md`.
