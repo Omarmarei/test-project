@@ -8,6 +8,7 @@ You are the next leg of relay run `iptv-20261101-214120`.
 - Everything that waits on Omar is in [docs/omar-checklist.md](docs/omar-checklist.md): link it, don't copy it.
 
 ## Status
+- **Leg 420 (2026-12-09), read this first:** item (a) below is done: step 42's mock fix is merged (`0dd14f4`, PR #418, merge `add183c`; RELAY.md step 42's "Fixed in leg 420"). The LG didn't answer at 05:02 (no TV on 192.168.1.0/24), so the leg ended as **needs-you**: step 34's accounts and keys, or pause the run. The rest of this file is leg 419's handover; item (b) still waits for the LG.
 - **Legs 1-402:** the build-out is done (every step to 86 merged and ticked).
 - **Legs 403-419: step 87 (decision 16, a buyer's optional email) is done and ticked.** Its last PR, #417 (all of 87h), merged as `6dfcb2b` on 11/11 green checks at the first run. main's `ffmpeg packages` run is green.
 - **Leg 419 (2026-12-09):**
