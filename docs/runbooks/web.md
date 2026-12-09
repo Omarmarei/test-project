@@ -139,6 +139,9 @@ there):
 - `apps/web/src/server/resend-sender.ts` (step 88a, decision 17), the mail provider: only
   `api.resend.com`, a constant in that file; `service-request.ts` checks the origin before `fetch`.
   Resend's own client (`resend`) is refused everywhere, like the other request libraries.
+- `apps/web/src/server/ntfy-alert.ts` (step 88b), the mail warning's push to Omar's phone: only
+  `ntfy.sh`, a constant in that file (`LABLO_ALERT_NTFY_URL` must be a topic URL on it);
+  `service-request.ts` checks the origin before `fetch`.
 - `apps/web/src/remote/relay-http.ts` (step 79c1), the helper page's requests to the relay, in
   the phone's browser, at the build's relay origin only (`/h`'s `connect-src`).
 
@@ -146,7 +149,7 @@ there):
 remote page's socket, in the phone's browser, to the relay's origin the build names (`/r`'s `connect-src`).
 
 `test/lint-web-outbound.test.ts` proves each form is rejected in `apps/web`, that `fetch` passes in
-those six files and fails beside them, that `WebSocket` passes in the socket file alone, and that the TV app, the mock, the tools and the tests are
+those seven files and fails beside them, that `WebSocket` passes in the socket file alone, and that the TV app, the mock, the tools and the tests are
 left as they are.
 
 ## The blob store and the rate limiter (step 29b2a)
@@ -314,6 +317,8 @@ they answer 503).
 | `RESEND_API_KEY` | the runtime (every mail, step 88a) | Resend's key (`re_…`), from Omar's file outside the repo, never a chat. A sending-only key is enough. Malformed: `mailSetup()` throws, naming the variable. Off Vercel it is never read: development always uses the memory sender. |
 | `LABLO_MAIL_FROM` | the runtime (every mail) | The sender on the domain Resend verified, for example `Lablo <hello@mail.lablo.net>`: plain ASCII, no quotes. |
 | `LABLO_MAIL_REPLY_TO` | the runtime (every mail) | Optional: `info@lablo.net`, since `mail.lablo.net` has no inbox. Unset: no Reply-To. |
+| `LABLO_ALERT_NTFY_URL` | the runtime (the mail warnings, step 88b) | `https://ntfy.sh/<topic>`: a topic of letters, digits, `_` and `-` (64 at most) that only Omar knows, since whoever knows it can read and post. Never logged. Unset or another shape: each warning is one log line with no push; the mail goes on ("A buyer's email", the count and the warnings). |
+| `LABLO_MAIL_WARN_AT` | the runtime (the mail warnings, step 88b) | Optional: the day's count that warns, 1 to 99. Unset: 80. Anything else: 80, and one log line naming the variable. |
 | `CRON_SECRET` | the runtime (`GET /v1/cron/daily`, step 87c) | At least 16 characters. Vercel's cron sends it as `Authorization: Bearer <CRON_SECRET>`. Unset or shorter: the route answers 503 and logs `daily: CRON_SECRET is not set`; another header: 401. |
 
 `VERCEL` is Vercel's own. With it set, `createServices` refuses a missing name (the routes answer
@@ -1417,7 +1422,7 @@ policy's "Emails about your purchase" and "How long we keep an email" say the sa
 | Route | Who calls it | Answer |
 |---|---|---|
 | `POST /v1/licence/order` with `email` (and `gift`) | the buy page's optional box | 201 as before; the order's `BuyerMail` row and the sealed code in the same statement |
-| `GET /v1/cron/daily` | Vercel's cron, 06:00 UTC (`apps/web/vercel.json`), `Authorization: Bearer <CRON_SECRET>` | 200 with the counts (`codeMails`, `reminders`, each sweep's), `no-store`; 401 another header; 503 no `CRON_SECRET` or the job failed |
+| `GET /v1/cron/daily` | Vercel's cron, 06:00 UTC (`apps/web/vercel.json`), `Authorization: Bearer <CRON_SECRET>` | 200 with the counts (`codeMails`, `reminders`, `mailsToday`, each sweep's), `no-store`; 401 another header; 503 no `CRON_SECRET` or the job failed |
 | `POST /v1/licence/lost` `{email, lang}` | `/buy/lost` | 202 `{}` before any lookup, whoever bought |
 | `POST /v1/licence/lost/new?t=` | `/buy/lost/new`'s button | 200 `{code, product}`; 409 used or refunded; 404 a dead link |
 | `POST /v1/licence/mail-link` | a TV with the Lablo code | a signed 2-hour link for `/remind` (and the buy QR's `&m=`) |
@@ -1429,6 +1434,25 @@ policy's "Emails about your purchase" and "How long we keep an email" say the sa
   reminder is tried again by the next day's run, which starts no other mail once it meets the
   quota itself. A mail a page asked for (a lost code, a confirmation) is not retried: a
   confirmation's page answers 503, and the person asks again later.
+- **The count and the warnings** (step 88b, `apps/web/src/server/mail-meter.ts`):
+  - Resend's day is a **UTC calendar day** (it resets at 00:00 UTC: 02:00 in Cairo, 03:00 in its summer time), and its
+    month a UTC calendar month. Each recipient counts, and so does a mail sent from Resend's
+    dashboard.
+  - The count is Resend's own: the answer to each mail it takes carries the used counts
+    (`x-resend-daily-quota`, on the free plan only, and `x-resend-monthly-quota`; digits only are
+    read). A count the answer lacks is kept in the services' limiter instead (Upstash on Vercel:
+    keys `mail-sent:<UTC date>`, two days, and `mail-sent-month:<UTC month>`).
+  - A push to Omar's phone through ntfy (`LABLO_ALERT_NTFY_URL`), **never through the mail
+    provider**, once each: at 80 a day (`LABLO_MAIL_WARN_AT`): "Lablo mail: 80 of 100 sent today.
+    Plan the switch to ZeptoMail (runbook web.md)."; at the day's cap of 100 (mails fail until
+    00:00 UTC; the daily job sends code mails and reminders again the next day); at 2,400 of the
+    month's 3,000; and at the month's cap. A refusal for a cap warns too. Whichever server instance
+    sees a line first warns: the limiter's key `mail-warned:<line>` lets one in.
+  - The same words go to the log with "(pushed)", "(no push: …)" or "(the push failed: NTFY_…)".
+    Nothing here ever fails or holds back a mail beyond the push's 5 s.
+  - The daily job's counts carry `mailsToday`: the day's count as the run last saw it (null when
+    it sent no mail).
+  - What to do then: "Switching mail provider" below.
 - **Until step 34** (no Resend key on Vercel) every buyer-mail route and `mail-link` answer
   503: the buy page hides the box, and the TV's "Get reminders by email" says they aren't
   available. An order with no `email` works as before, and the cron runs its sweeps and tries no
@@ -1453,6 +1477,30 @@ policy's "Emails about your purchase" and "How long we keep an email" say the sa
   `lost-code.spec.ts`, and the root `e2e/licence-mail-api.spec.ts` (the TV's QR to a confirmed
   address).
 - **The migration** `20261208120000_buyer_mail` joins step 34's first `prisma migrate deploy`.
+
+## Switching mail provider (decision 17)
+
+Omar moves the mail from Resend to **Zoho ZeptoMail** by hand when the days near Resend's 100 (the
+80-a-day push above). There is no automatic fallback, by his choice (2026-12-09). In order:
+
+1. **Start ZeptoMail's account early:** its review takes about 2 working days and asks for
+   business details (the company's registration). Until it passes, ZeptoMail also allows about 100
+   mails a day. ZeptoMail sends transactional mail only, which is all Lablo sends (codes,
+   reminders, confirmations, lost-code links). Its prices come from its own page on the day (read
+   2026-12-09: credits of 10,000 mails for $2.50, each valid 6 months; the first one free for a
+   month).
+2. **Add `mail.lablo.net` there** and create the records its setup page gives in Cloudflare
+   (DKIM, and its bounce domain). Keep **one `v=spf1` record per name**: Resend's SPF is on
+   `send.mail.lablo.net`, so if ZeptoMail asks for an SPF TXT on a name that already has one,
+   merge the two into one record instead of adding a second.
+3. **The code:** a `ZeptoMailSender` is not built yet (Omar's choice): it becomes a short relay
+   leg when he switches. What that leg needs, read 2026-12-09: `POST https://cpaas.zoho.com/v1.1/email`
+   with `Authorization: Zoho-enczapikey <key>`, the custom headers (List-Unsubscribe) in
+   `mime_headers`; the file joins `FETCH_ALLOWED_RULES` like resend-sender.ts; `createMailSetup`
+   chooses it by its env; its own counts and the warnings above are checked against its docs on
+   the day.
+4. **Then:** its key into Vercel, a deploy, one test mail scored on mail-tester, and Resend's key
+   kept for a while as the way back.
 
 ## The wipe restored from the real API (step 32d1)
 

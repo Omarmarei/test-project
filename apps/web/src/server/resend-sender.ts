@@ -23,8 +23,12 @@
  * - **Spacing:** one process starts at most a call every `RESEND_SPACING_MS` (5 a second, half the
  *   account's 10), in the order the mails came, so the daily job (a mail at most every 200 ms
  *   through its 40 s budget) and a route sending beside it in another process stay under the cap.
+ * - **The count** (step 88b): a taken mail's answer carries the used counts (`quotaFrom`), and a
+ *   `MAIL_QUOTA` refusal names its cap; both go to the `watch` (mail-meter.ts), which warns Omar.
+ *   Whatever the watch does, the mail's outcome stays the same.
  */
 import type { Mail, MailSender } from './mail';
+import type { MailQuota, QuotaWatch } from './mail-meter';
 import { drain, serviceRequest, ServiceError } from './service-request';
 
 export const RESEND_ORIGIN = 'https://api.resend.com';
@@ -74,6 +78,19 @@ export interface ResendOptions {
   readonly sleep?: (ms: number) => Promise<void>;
   readonly timeoutMs?: number;
   readonly spacingMs?: number;
+  /** Told of each taken mail's counts and each cap refusal (step 88b); none in the tests that leave it out. */
+  readonly watch?: QuotaWatch;
+}
+
+/** The used count in one of Resend's quota headers: digits only, else null (the format is in no spec). */
+function usedCount(headers: Headers, name: string): number | null {
+  const value = headers.get(name)?.trim() ?? '';
+  return /^\d{1,9}$/.test(value) ? Number(value) : null;
+}
+
+/** The used counts a taken mail's answer carries: `x-resend-daily-quota` (the free plan only) and `x-resend-monthly-quota`. */
+export function quotaFrom(headers: Headers): MailQuota {
+  return { day: usedCount(headers, 'x-resend-daily-quota'), month: usedCount(headers, 'x-resend-monthly-quota') };
 }
 
 const realSleep = (ms: number): Promise<void> =>
@@ -110,6 +127,7 @@ export class ResendMailSender implements MailSender {
   private readonly sleep: (ms: number) => Promise<void>;
   private readonly timeoutMs: number;
   private readonly spacingMs: number;
+  private readonly watch: QuotaWatch | null;
   /** When the next call may start. */
   private nextStart = 0;
 
@@ -120,6 +138,17 @@ export class ResendMailSender implements MailSender {
     this.sleep = options.sleep ?? realSleep;
     this.timeoutMs = options.timeoutMs ?? RESEND_TIMEOUT_MS;
     this.spacingMs = options.spacingMs ?? RESEND_SPACING_MS;
+    this.watch = options.watch ?? null;
+  }
+
+  /** Tells the watch, if any, and never lets it change the mail's outcome. */
+  private async tell(what: (watch: QuotaWatch) => Promise<void>): Promise<void> {
+    if (this.watch === null) return;
+    try {
+      await what(this.watch);
+    } catch {
+      console.warn('mail: the quota watch failed');
+    }
   }
 
   /** Takes the next start in turn (at once, before any wait, so calls keep their order) and waits for it. */
@@ -140,14 +169,19 @@ export class ResendMailSender implements MailSender {
       return { ok: false, refusal: new MailRefusal('MAIL_DOWN', error instanceof ServiceError ? error.code : 'RESEND_NETWORK'), retryMs: null };
     }
     if (response.ok) {
+      const quota = quotaFrom(response.headers);
       await drain(response);
+      await this.tell((watch) => watch.taken(quota));
       return { ok: true };
     }
     const { status } = response;
     const retryMs = status === 429 ? retryWait(response) : null;
     const name = await errorNameOf(response);
     const detail = name === null ? String(status) : `${status} ${name}`;
-    if (status === 429 && name !== null && QUOTA_NAMES.has(name)) return { ok: false, refusal: new MailRefusal('MAIL_QUOTA', detail), retryMs: null };
+    if (status === 429 && name !== null && QUOTA_NAMES.has(name)) {
+      await this.tell((watch) => watch.capped(name === 'daily_quota_exceeded' ? 'day' : 'month'));
+      return { ok: false, refusal: new MailRefusal('MAIL_QUOTA', detail), retryMs: null };
+    }
     if (status === 429) return { ok: false, refusal: new MailRefusal('MAIL_RATE', detail), retryMs };
     return { ok: false, refusal: new MailRefusal(status >= 400 && status < 500 ? 'MAIL_REFUSED' : 'MAIL_DOWN', detail), retryMs: null };
   }

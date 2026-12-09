@@ -11,7 +11,8 @@
  * 2. **The reminders** (step 87d, `reminders.ts`): 30 and 7 days before a pass bought for oneself
  *    ends, each claimed first, so it goes once. At most `reminders` a run, within the same budget
  *    (the code mails go first); none without a mail setup. Once the provider refuses a mail for its
- *    quota (`MAIL_QUOTA`, step 88a), the run starts no other mail of either kind.
+ *    quota (`MAIL_QUOTA`, step 88a), the run starts no other mail of either kind. The counts say
+ *    how many mails Resend counted today (step 88b, mail-meter.ts).
  * 3. **The codes never mailed** within 7 days of the payment are erased (`expireCodeMails`).
  * 4. **The sweeps**, each capped: the buyers' rows no longer needed (`sweepBuyerMails`, and step
  *    87d's `sweepEndedRows` 30 days after a pass's end), the reminders' claims past their end, the
@@ -75,6 +76,8 @@ export interface DailyCounts {
   readonly codeMails: { readonly sent: number; readonly failed: number; readonly none: number; readonly left: number } | null;
   /** The reminders: sent, failed (tried again tomorrow), none (claimed first by another run), left (due, not tried: the cap or the budget); null with no mail setup. */
   readonly reminders: { readonly sent: number; readonly failed: number; readonly none: number; readonly left: number } | null;
+  /** The mails Resend counted today (UTC) as this process last saw them (step 88b); null when it sent none today, or without Resend. */
+  readonly mailsToday: number | null;
   readonly codesExpired: number;
   readonly buyerRows: number;
   /** Rows about a pass deleted 30 days after its end, or with a lifetime licence or none (step 87d). */
@@ -161,6 +164,7 @@ export async function dailyJob(deps: DailyDeps, origin: string, limits: DailyLim
   const rows = await ownedRows(client, start);
   const ends = await ownerEnds(client, rows);
   const reminders = await sendReminders(mailing, client, rows, ends, start, origin, limits);
+  const mailsToday = mailOffered(deps.mail) ? (deps.mail().meter?.today() ?? null) : null;
   const codesExpired = await expireCodeMails(client, start);
   const buyerRows = await sweepBuyerMails(client, start, limits.sweep);
   const endedRows = await sweepEndedRows(client, rows, ends, start, limits.sweep);
@@ -171,7 +175,7 @@ export async function dailyJob(deps: DailyDeps, origin: string, limits: DailyLim
   const telemetry = await sweepTelemetry(deps, start, limits.sweep);
   const diag = await sweepDiag(deps, start, limits.sweep);
   const remoteCodes = await sweepRemoteCodes({ db: client }, start);
-  return { codeMails, reminders, codesExpired, buyerRows, endedRows, reminderClaims, unconfirmedRows, unpaidOrders, subscribers, telemetry, diag, remoteCodes };
+  return { codeMails, reminders, mailsToday, codesExpired, buyerRows, endedRows, reminderClaims, unconfirmedRows, unpaidOrders, subscribers, telemetry, diag, remoteCodes };
 }
 
 type Env = Readonly<Record<string, string | undefined>>;

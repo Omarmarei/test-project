@@ -2961,6 +2961,11 @@ export type PlayRequest = { key: ContentKey; src: string; mode: 'live'|'vod'|'ca
 - **The daily job** starts no other mail, code mail or reminder, once a send meets the quota: that one counts as failed, the rest as left, for the next run. The routes keep their answers to a refused send.
 - **Env:** on Vercel `RESEND_API_KEY`, `LABLO_MAIL_FROM`, `LABLO_MAIL_SECRET` and `LABLO_SITE_ORIGIN` (https), `LABLO_MAIL_REPLY_TO` optional; a missing one is named and the routes answer 503 as before. Off Vercel it is always the memory sender.
 
+**Built in step 88b: the day's count and the warnings** (decision 17; `apps/web/src/server/mail-meter.ts`, `ntfy-alert.ts`, the sender's `watch`; RELAY 88b):
+- **The count** is Resend's: each taken mail's answer carries the used counts (`x-resend-daily-quota` on the free plan, `x-resend-monthly-quota`; digits only). A count the answer lacks is kept in the services' limiter (Upstash on Vercel) under the UTC day or month. Resend's day is a UTC calendar day.
+- **The warnings** go to Omar's phone through ntfy (`LABLO_ALERT_NTFY_URL`, an `ntfy.sh` topic URL; the host is pinned like Resend's), never through the mail provider: at `LABLO_MAIL_WARN_AT` (80) a day, at the day's cap of 100, at 2,400 a month and at the month's cap. A `MAIL_QUOTA` refusal warns for its cap too. Each warns once: the limiter lets one entry in under the warning's key, so of two instances at the same moment one warns; with the limiter down each instance warns once.
+- **Never in a mail's way:** the meter never throws; a failed or missing push is one log line naming no URL. The daily job's counts carry `mailsToday`.
+
 ### 3.3 Encryption and key scheme
 
 All primitives come from **tweetnacl** (X25519, XSalsa20-Poly1305, Ed25519) and **@noble/hashes** (SHA-256, HMAC, HKDF, scrypt). Both are pure JavaScript, so they work on Chromium 53 and on `file://`, where WebCrypto `subtle` may not be available. The phone page uses the same `packages/crypto`, and test vectors are shared between TV and web.

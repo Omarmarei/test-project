@@ -7,12 +7,17 @@
  * - **On Vercel:** Resend (decision 17, step 88a: resend-sender.ts), once `MAIL_ENV` is all set
  *   (step 34). Until then `mailSetup` throws there, naming what is missing, so the mail routes
  *   answer 503 and no other route is touched (the mail setup is apart from services.ts on
- *   purpose). Development has no switch to Resend: its live check is step 34's.
+ *   purpose). Development has no switch to Resend: its live check is step 34's. Its meter
+ *   (step 88b, mail-meter.ts) counts the day's mails and warns Omar through ntfy; it asks the
+ *   services' limiter only when it needs it, and nothing it lacks stops a mail.
  *
  * One setup per process, kept on `globalThis` like the services (Next's dev reloads).
  */
 import { randomBytes } from 'node:crypto';
+import { MailMeter, warnAtFrom } from './mail-meter';
+import { alertFrom } from './ntfy-alert';
 import { ResendMailSender, resendSetupFrom } from './resend-sender';
+import { services } from './services';
 
 export interface Mail {
   /** One address, as the subscriber table keeps it. */
@@ -77,6 +82,8 @@ export interface MailSetup {
   readonly secret: string;
   /** The site's origin for a mail's links (`LABLO_SITE_ORIGIN`); null when unset: the request's own (development). */
   readonly origin: string | null;
+  /** Resend's count and warnings (step 88b): on Vercel only. */
+  readonly meter?: MailMeter;
 }
 
 type Env = Readonly<Record<string, string | undefined>>;
@@ -112,11 +119,14 @@ export function createMailSetup(env: Env): MailSetup {
   const origin = env.LABLO_SITE_ORIGIN;
   if (isSet(env, 'LABLO_SITE_ORIGIN') && !isOrigin(origin!)) throw new Error('LABLO_SITE_ORIGIN must be an http(s) origin, such as https://lablo.example (no path, no trailing slash)');
   if (vercel && !origin!.startsWith('https:')) throw new Error('LABLO_SITE_ORIGIN must be https on Vercel');
-  return {
-    sender: vercel ? new ResendMailSender(resendSetupFrom(env)) : new MemoryMailSender(),
+  const base = {
     secret: isSet(env, 'LABLO_MAIL_SECRET') ? secret! : randomBytes(32).toString('base64url'),
     origin: isSet(env, 'LABLO_SITE_ORIGIN') ? origin! : null,
   };
+  if (!vercel) return { ...base, sender: new MemoryMailSender() };
+  const resend = resendSetupFrom(env);
+  const meter = new MailMeter({ limiter: () => services(env).limiter, alert: alertFrom(env), warnAt: warnAtFrom(env), now: Date.now });
+  return { ...base, sender: new ResendMailSender(resend, { watch: meter }), meter };
 }
 
 const kept = globalThis as typeof globalThis & { labloMail?: MailSetup };

@@ -15,6 +15,7 @@ import type { LicenceDeps } from '../src/server/licence';
 import { LICENCE_PASS_MS, licenceRoute, paymentwallPingback, redeemLicence } from '../src/server/licence';
 import type { Mail, MailSetup } from '../src/server/mail';
 import { MemoryMailSender, resetMailSetup } from '../src/server/mail';
+import { MailMeter } from '../src/server/mail-meter';
 import { recipientHash } from '../src/server/mail-token';
 import { MemoryRateLimiter } from '../src/server/rate-limit';
 import { BUYER_ENDED_KEPT_MS, endDate, REMINDER_WORDS } from '../src/server/reminders';
@@ -92,6 +93,7 @@ function counts(changes: Partial<DailyCounts> = {}): DailyCounts {
   return {
     codeMails: { sent: 0, failed: 0, none: 0, left: 0 },
     reminders: { sent: 0, failed: 0, none: 0, left: 0 },
+    mailsToday: null,
     codesExpired: 0,
     buyerRows: 0,
     endedRows: 0,
@@ -322,6 +324,20 @@ describe('the code mails still due', () => {
     expect(await rowOf(orders[2]!.order)).toMatchObject({ mailedAt: null, mailTries: 1 });
     expect(await run()).toStrictEqual(counts({ codeMails: mails({ sent: 2 }) }));
     expect(mailedCodes()).toStrictEqual(orders.map((order) => groupVoucher(order.code)));
+  });
+
+  it('says how many mails Resend counted today, as the meter last saw them (step 88b)', async () => {
+    await refusedAtPayment();
+    clock += DAY;
+    const meter = new MailMeter({ limiter: () => new MemoryRateLimiter(), alert: 'no push in these tests', warnAt: 80, now: () => clock });
+    const send = async (mail: Mail): Promise<void> => {
+      await sender.send(mail);
+      await meter.taken({ day: 57, month: 300 });
+    };
+    expect(await run({ mail: () => ({ ...mailSetup(), sender: { send }, meter }) })).toStrictEqual(counts({ codeMails: mails({ sent: 1 }), mailsToday: 57 }));
+    expect(await run({ mail: () => ({ ...mailSetup(), meter }) })).toStrictEqual(counts({ mailsToday: 57 }));
+    clock += DAY;
+    expect(await run({ mail: () => ({ ...mailSetup(), meter }) })).toStrictEqual(counts({ mailsToday: null }));
   });
 
   it('goes on after any other refusal: a rate refusal, a refused mail or a provider down stops nothing', async () => {
