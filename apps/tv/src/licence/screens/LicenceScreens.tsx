@@ -12,6 +12,8 @@ import type { LicenceFile } from './licence';
 import { LICENCE_LINK_SCREEN } from './link';
 import { LinkScreen } from './LinkScreen';
 import { LockScreen } from './LockCard';
+import { LICENCE_MAIL_SCREEN } from './mail';
+import { MailScreenOn } from './MailScreen';
 import { LICENCE_PHONE_SCREEN } from './phone';
 import { LICENCE_JOIN_SCREEN, LICENCE_REMOVE_SCREEN, LICENCE_TVS_SCREEN } from './seats';
 import { JoinScreen, TvsScreen } from './SeatsScreens';
@@ -21,7 +23,8 @@ import { LICENCE_VOUCHER_SCREEN } from './voucher';
  * licence.js's screens as the live screen paints them (RELAY step 72c): the Licence page, the
  * Lablo code (step 73a), the link screen (step 73b2a), "Type a Lablo code" and Your TVs with its
  * dialog (step 73b1), Your TVs › "Add a TV" (step 73b2b2), the Buy screen and "I have a voucher"
- * (step 74a3), "Buy on your phone" (step 78w4b2a), or the lock card with its exit dialog.
+ * (step 74a3), "Buy on your phone" (step 78w4b2a), "Get reminders by email" (step 87g2), or the lock
+ * card with its exit dialog.
  */
 export function LicenceScreens({ file, i18n, binding, focus }: { file: Pick<LicenceFile, 'page' | 'lock' | 'editor'>; i18n: AppI18n; binding: FocusBinding; focus: Focus }) {
   const seats = file.page.seats;
@@ -35,5 +38,6 @@ export function LicenceScreens({ file, i18n, binding, focus }: { file: Pick<Lice
   if (buy !== null && focus.screen === LICENCE_BUY_SCREEN) return <BuyScreenOn buy={buy} i18n={i18n} binding={binding} focus={focus} />;
   if (buy !== null && focus.screen === LICENCE_VOUCHER_SCREEN) return <VoucherScreenOn voucher={buy.voucher} editor={file.editor} i18n={i18n} binding={binding} focus={focus} />;
   if (buy !== null && focus.screen === LICENCE_PHONE_SCREEN) return <PhoneScreenOn phone={buy.phone} i18n={i18n} binding={binding} focus={focus} />;
+  if (file.page.mail !== null && focus.screen === LICENCE_MAIL_SCREEN) return <MailScreenOn mail={file.page.mail} i18n={i18n} binding={binding} focus={focus} />;
   return <LockScreen lock={file.lock} i18n={i18n} binding={binding} focus={focus} />;
 }
