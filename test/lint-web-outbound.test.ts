@@ -72,6 +72,8 @@ describe('apps/web makes no outbound requests', () => {
     'needle',
     'phin',
     'ws',
+    'resend',
+    'resend/dist/index.mjs',
   ])('rejects importing %s', async (name) => {
     expect(await rejected(WEB, `import * as m from '${name}';\nexport { m };\n`)).toBe('no-restricted-imports');
   });
@@ -247,6 +249,40 @@ describe('Samsung Checkout’s DPI client (RELAY step 71c1, ADR-016 §G)', () =>
     'apps/web/src/app/v1/licence/samsung/route.ts',
   ])('refuses fetch in every other file, the stores’ folder included: %s', async (file) => {
     expect(await rejected(file, "export const a = () => fetch('https://checkoutapi.samsungcheckout.com/openapi/invoice/list');\n")).toBe('no-restricted-globals');
+  });
+});
+
+describe('the Resend sender (RELAY step 88a, decision 17)', () => {
+  const RESEND = 'apps/web/src/server/resend-sender.ts';
+
+  it('lets the sender call fetch: Resend’s one host, pinned in the file', async () => {
+    expect(await lint(RESEND, "export const a = (url: string) => fetch(url, { method: 'POST' });\n")).toEqual([]);
+  });
+
+  it.each([
+    ['export const a = new XMLHttpRequest();\n', 'no-restricted-globals'],
+    ["export const a = new WebSocket('wss://x.example');\n", 'no-restricted-globals'],
+    ["export const a = new EventSource('https://x.example');\n", 'no-restricted-globals'],
+    ["import https from 'node:https';\nexport const a = https;\n", 'no-restricted-imports'],
+    ["import { Resend } from 'resend';\nexport const a = Resend;\n", 'no-restricted-imports'],
+    ["import { request } from 'undici';\nexport const a = request;\n", 'no-restricted-imports'],
+    ["export const a = import('node:http');\n", 'no-restricted-syntax'],
+    ["const r = require;\nexport const a = r('node:https');\n", 'no-restricted-globals'],
+  ])('still refuses the rest there: %s', async (code, rule) => {
+    expect(await rejected(RESEND, code)).toBe(rule);
+  });
+
+  it.each([
+    'apps/web/src/server/mail.ts',
+    'apps/web/src/server/buyer-mail.ts',
+    'apps/web/src/server/daily.ts',
+    'apps/web/src/server/dev-mail.ts',
+    'apps/web/src/server/resend-sender.tsx',
+    'apps/web/src/server/resend/sender.ts',
+    'apps/web/src/server/stores/resend-sender.ts',
+    'apps/web/src/app/resend-sender.ts',
+  ])('refuses fetch in every other file: %s', async (file) => {
+    expect(await rejected(file, "export const a = () => fetch('https://api.resend.com/emails');\n")).toBe('no-restricted-globals');
   });
 });
 

@@ -18,6 +18,7 @@ import { MemoryMailSender, resetMailSetup } from '../src/server/mail';
 import { recipientHash } from '../src/server/mail-token';
 import { MemoryRateLimiter } from '../src/server/rate-limit';
 import { BUYER_ENDED_KEPT_MS, endDate, REMINDER_WORDS } from '../src/server/reminders';
+import { MailRefusal } from '../src/server/resend-sender';
 import type { SaleDeps } from '../src/server/sale';
 import { createOrder, ORDER_UNPAID_KEPT_MS, saleRoute, salePricesFrom } from '../src/server/sale';
 import type { PaymentwallSetup } from '../src/server/stores/paymentwall';
@@ -294,6 +295,47 @@ describe('the code mails still due', () => {
     expect(mailedCodes()).toStrictEqual(orders.map((order) => groupVoucher(order.code)));
   });
 
+  /** A setup whose sender refuses its `nth` mail with `refusal` and sends the others; `tries()` counts what it was asked. */
+  function refusingNth(nth: number, refusal: Error): { readonly setup: MailSetup; readonly tries: () => number } {
+    let tries = 0;
+    const send = async (mail: Mail): Promise<void> => {
+      tries += 1;
+      if (tries === nth) throw refusal;
+      await sender.send(mail);
+    };
+    return { setup: { ...mailSetup(), sender: { send } }, tries: () => tries };
+  }
+
+  it('starts no other mail once the provider refuses one for its quota: that one failed, the rest left for the next run (step 88a)', async () => {
+    const orders: Made[] = [];
+    for (let i = 0; i < 3; i++) {
+      orders.push(await refusedAtPayment());
+      clock += 60_000;
+    }
+    clock += DAY;
+    const capped = refusingNth(2, new MailRefusal('MAIL_QUOTA', '429 daily_quota_exceeded'));
+    logged = [];
+    expect(await run({ mail: () => capped.setup })).toStrictEqual(counts({ codeMails: mails({ sent: 1, failed: 1, left: 1 }) }));
+    expect(capped.tries()).toBe(2);
+    expect(logged).toStrictEqual(['warn: buyer mail: the code mail failed (MAIL_QUOTA); it is tried again']);
+    expect(await rowOf(orders[1]!.order)).toMatchObject({ mailedAt: null, mailTries: 2 });
+    expect(await rowOf(orders[2]!.order)).toMatchObject({ mailedAt: null, mailTries: 1 });
+    expect(await run()).toStrictEqual(counts({ codeMails: mails({ sent: 2 }) }));
+    expect(mailedCodes()).toStrictEqual(orders.map((order) => groupVoucher(order.code)));
+  });
+
+  it('goes on after any other refusal: a rate refusal, a refused mail or a provider down stops nothing', async () => {
+    for (const code of ['MAIL_RATE', 'MAIL_REFUSED', 'MAIL_DOWN'] as const) {
+      await wipe();
+      const orders: Made[] = [];
+      for (let i = 0; i < 3; i++) orders.push(await refusedAtPayment());
+      clock += DAY;
+      const refusing = refusingNth(1, new MailRefusal(code, '500 application_error'));
+      expect(await run({ mail: () => refusing.setup }), code).toStrictEqual(counts({ codeMails: mails({ sent: 2, failed: 1 }) }));
+      expect(refusing.tries(), code).toBe(3);
+    }
+  });
+
   it('tries no mail without a mail setup (on Vercel until step 34), so no try is counted; the sweeps still run', async () => {
     const order = await refusedAtPayment();
     const unpaid = await made({ product: 'lifetime', lang: 'fr', email: 'other@example.com' });
@@ -464,6 +506,29 @@ describe('the reminders (step 87d): 30 and 7 days before a pass bought for onese
     expect(await run()).toStrictEqual(counts({ reminderClaims: 2 }));
     expect(await client.buyerReminder.count()).toBe(2);
     expect([reminders().length, reminders(OTHER).length]).toStrictEqual([2, 2]);
+  });
+
+  it('sends no reminder in a run whose code mail met the provider’s quota; the next run sends both (step 88a)', async () => {
+    await ownPass(newTv());
+    clock = END - 29 * DAY;
+    const order = await refusedAtPayment();
+    clock += 60_000;
+    let tries = 0;
+    const quota: MailSetup = {
+      ...mailSetup(),
+      sender: {
+        send: () => {
+          tries += 1;
+          return Promise.reject(new MailRefusal('MAIL_QUOTA', '429 daily_quota_exceeded'));
+        },
+      },
+    };
+    expect(await run({ mail: () => quota })).toStrictEqual(counts({ codeMails: mails({ failed: 1 }), reminders: mails({ left: 1 }) }));
+    expect(tries).toBe(1);
+    expect(await client.buyerReminder.count()).toBe(0);
+    expect(await run()).toStrictEqual(counts({ codeMails: mails({ sent: 1 }), reminders: mails({ sent: 1 }) }));
+    expect(reminders()).toStrictEqual([said('en', 30, END)]);
+    expect(mailedCodes()).toContain(groupVoucher(order.code));
   });
 
   it('counts a second pass stacked on the same TV: nothing before the first one’s own end, one mail (in the newer row’s language) before the stack’s', async () => {

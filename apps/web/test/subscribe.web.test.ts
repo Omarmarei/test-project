@@ -512,7 +512,7 @@ describe('the mail setup', () => {
     for (const origin of ['https://site.example/', 'https://site.example/path', 'site.example', 'ftp://site.example']) {
       expect(() => createMailSetup({ LABLO_SITE_ORIGIN: origin }), origin).toThrow(/^LABLO_SITE_ORIGIN must be an http\(s\) origin/);
     }
-    expect(() => createMailSetup({ VERCEL: '1', LABLO_MAIL_SECRET: SECRET, LABLO_SITE_ORIGIN: ORIGIN })).toThrow('on Vercel the email updates need a mail provider, LABLO_MAIL_SECRET and LABLO_SITE_ORIGIN (RELAY step 34)');
+    expect(() => createMailSetup({ VERCEL: '1', LABLO_MAIL_SECRET: SECRET, LABLO_SITE_ORIGIN: ORIGIN })).toThrow('on Vercel the mail needs RESEND_API_KEY and LABLO_MAIL_FROM (RELAY step 34)');
   });
 
   it('keeps at most OUTBOX_MAX mails, the oldest going first', async () => {

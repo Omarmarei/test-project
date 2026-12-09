@@ -84,7 +84,8 @@ const WEBOS_GLOBALS = ['webOS', 'PalmSystem', 'PalmServiceBridge'];
  * No outbound network from the backend (RELAY step 29a; PLAN.md "Backend", ADR-005): our servers
  * never fetch a user-supplied URL and never relay, proxy or transcode streams. `apps/web` talks
  * only to its own database (through Prisma), the R2 and Upstash adapters to their own origins
- * (FETCH_ALLOWED_RULES, step 65a), and the purchase to Samsung Checkout's DPI hosts (step 71c1).
+ * (FETCH_ALLOWED_RULES, step 65a), the purchase to Samsung Checkout's DPI hosts (step 71c1), and
+ * the mail to Resend (step 88a).
  * Proven by test/lint-web-outbound.test.ts.
  */
 const OUTBOUND_MESSAGE =
@@ -105,6 +106,8 @@ const OUTBOUND_LIBRARIES = [
   'needle',
   'phin',
   'ws',
+  // Mail providers' clients (step 88a): resend-sender.ts calls Resend with fetch, in the lint's sight.
+  'resend',
 ];
 /** A module name or any path inside it (`axios/lib/adapters/http`), builtins with or without `node:`. */
 const OUTBOUND_MODULE = `^((node:)?(${OUTBOUND_BUILTINS.join('|')})|${OUTBOUND_LIBRARIES.join('|')})(/.*)?$`;
@@ -163,6 +166,8 @@ const RELAY_RULES = {
  * - **Samsung Checkout's DPI client** (step 71c1, ADR-016 §G): `apps/web/src/server/stores/samsung-dpi.ts`,
  *   at Samsung's two hosts only (`checkoutapi` and `sbox-checkoutapi.samsungcheckout.com`), held as
  *   constants in that file and chosen by `SAMSUNG_DPI_ZONE`; service-request.ts checks the origin.
+ * - **The mail provider** (step 88a, decision 17): `apps/web/src/server/resend-sender.ts`, at
+ *   Resend's `api.resend.com` only, a constant in that file; service-request.ts checks the origin.
  * - **The helper page's requests to the relay** (step 79c1, ADR-017 "The family helper"):
  *   `apps/web/src/remote/relay-http.ts` runs in the phone's browser and opens a room and knocks on
  *   a TV's door at the build's relay origin only (checked before `fetch`, with only a door's and a
@@ -412,12 +417,13 @@ export default defineConfig(
     rules: NO_OUTBOUND_RULES,
   },
   {
-    // ... except the phone page's requests, the R2 and Upstash adapters, Samsung's DPI client and the helper page's relay requests (FETCH_ALLOWED_RULES).
+    // ... except the phone page's requests, the R2 and Upstash adapters, Samsung's DPI client, the Resend sender and the helper page's relay requests (FETCH_ALLOWED_RULES).
     files: [
       'apps/web/src/phone/api.ts',
       'apps/web/src/server/r2-blob-store.ts',
       'apps/web/src/server/upstash-rate-limiter.ts',
       'apps/web/src/server/stores/samsung-dpi.ts',
+      'apps/web/src/server/resend-sender.ts',
       'apps/web/src/remote/relay-http.ts',
     ],
     rules: FETCH_ALLOWED_RULES,

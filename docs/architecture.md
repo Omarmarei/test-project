@@ -2954,6 +2954,13 @@ export type PlayRequest = { key: ContentKey; src: string; mode: 'live'|'vod'|'ca
 - **Stopping:** every mail carries a signed stop link (`/remind/stop`, `POST /v1/buyer/stop`, with RFC 8058's one-click header) that deletes every row of that address and its claimed reminders. Support's `pnpm licence forget-email` does the same (docs/runbooks/licence.md).
 - **Until step 34:** on Vercel `mailSetup()` throws, so every buyer-mail route and `mail-link` answer 503, the buy page hides the box and the TV's row says reminders aren't available. `LABLO_MAIL_SECRET` is never rotated (docs/runbooks/web.md).
 
+**Built in step 88a: the Resend sender** (decision 17; `apps/web/src/server/resend-sender.ts`, `mail.ts`' `createMailSetup`, `daily.ts`' `watchQuota`; `eslint.config.js` `FETCH_ALLOWED_RULES`; RELAY 88a):
+- **No SDK** (`resend` is on the lint's refused libraries): one `POST https://api.resend.com/emails` a mail, with a Bearer key and a `User-Agent`, the body `{ from, to, reply_to, subject, text, headers }`. The host is a constant; `service-request.ts` checks it before `fetch`. 10 s a call.
+- **Refusals** carry a code the callers log: `MAIL_QUOTA` (429 `daily_quota_exceeded` or `monthly_quota_exceeded`), `MAIL_RATE` (any other 429, after one retry once its `retry-after` of up to 5 s has passed), `MAIL_REFUSED` (any other 4xx), `MAIL_DOWN` (5xx, network, timeout). The sender's one log line adds the status and Resend's error name, never its message (it can quote an address).
+- **Spacing:** a process starts a call at most every 200 ms (5 a second, half the account's 10).
+- **The daily job** starts no other mail, code mail or reminder, once a send meets the quota: that one counts as failed, the rest as left, for the next run. The routes keep their answers to a refused send.
+- **Env:** on Vercel `RESEND_API_KEY`, `LABLO_MAIL_FROM`, `LABLO_MAIL_SECRET` and `LABLO_SITE_ORIGIN` (https), `LABLO_MAIL_REPLY_TO` optional; a missing one is named and the routes answer 503 as before. Off Vercel it is always the memory sender.
+
 ### 3.3 Encryption and key scheme
 
 All primitives come from **tweetnacl** (X25519, XSalsa20-Poly1305, Ed25519) and **@noble/hashes** (SHA-256, HMAC, HKDF, scrypt). Both are pure JavaScript, so they work on Chromium 53 and on `file://`, where WebCrypto `subtle` may not be available. The phone page uses the same `packages/crypto`, and test vectors are shared between TV and web.

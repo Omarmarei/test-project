@@ -9,7 +9,7 @@
  * and R2's host names the account), a token or a body.
  */
 
-export type ServiceName = 'R2' | 'UPSTASH' | 'SAMSUNG';
+export type ServiceName = 'R2' | 'UPSTASH' | 'SAMSUNG' | 'RESEND';
 
 export class ServiceError extends Error {
   /** `R2_HTTP_503`, `UPSTASH_TIMEOUT`, … */

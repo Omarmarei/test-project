@@ -10,7 +10,8 @@
  *    tried while the server has no mail setup (on Vercel until step 34): it would only count a try.
  * 2. **The reminders** (step 87d, `reminders.ts`): 30 and 7 days before a pass bought for oneself
  *    ends, each claimed first, so it goes once. At most `reminders` a run, within the same budget
- *    (the code mails go first); none without a mail setup.
+ *    (the code mails go first); none without a mail setup. Once the provider refuses a mail for its
+ *    quota (`MAIL_QUOTA`, step 88a), the run starts no other mail of either kind.
  * 3. **The codes never mailed** within 7 days of the payment are erased (`expireCodeMails`).
  * 4. **The sweeps**, each capped: the buyers' rows no longer needed (`sweepBuyerMails`, and step
  *    87d's `sweepEndedRows` 30 days after a pass's end), the reminders' claims past their end, the
@@ -30,7 +31,7 @@ import { sweepDiag } from './diag';
 import { errorKind } from './health';
 import { sweepUnconfirmedMails } from './household-mail';
 import { apiError, json } from './http';
-import type { MailSetup } from './mail';
+import type { Mail, MailSetup } from './mail';
 import { mailOffered, mailSetup } from './mail';
 import type { OwnedRow, ReminderOutcome } from './reminders';
 import { dueReminders, ownedRows, ownerEnds, sendReminder, sweepEndedRows, sweepReminderClaims } from './reminders';
@@ -89,29 +90,58 @@ export interface DailyCounts {
   readonly remoteCodes: number;
 }
 
-/** The code mails due now, tried in turn while the run is within its budget. */
-async function retryCodeMails(deps: DailyDeps, client: PrismaClient, start: number, origin: string, limits: DailyLimits): Promise<DailyCounts['codeMails']> {
+/** One run's mailing: its dependencies with the watched mail setup (`watchQuota`), and when it starts no other mail. */
+interface Mailing {
+  readonly deps: DailyDeps;
+  /** True once the run is past its budget, or the provider refused one of its mails for its quota. */
+  readonly stop: () => boolean;
+}
+
+/**
+ * The run's mailing (step 88a): its sender is watched, and once the provider refuses a mail with
+ * `MAIL_QUOTA` (the day's or the month's cap) the run starts no other mail, code mail or reminder:
+ * it would only be refused too. That one counts as failed, the rest as left, and the next run
+ * tries them again.
+ */
+function watchQuota(deps: DailyDeps, start: number, limits: DailyLimits): Mailing {
+  let capped = false;
+  const mail = (): MailSetup => {
+    const setup = deps.mail();
+    const send = (got: Mail): Promise<void> =>
+      setup.sender.send(got).catch((error: unknown) => {
+        if (errorKind(error) === 'MAIL_QUOTA') capped = true;
+        throw error;
+      });
+    return { ...setup, sender: { send } };
+  };
+  return { deps: { ...deps, mail }, stop: () => capped || deps.now() - start >= limits.budgetMs };
+}
+
+/** The code mails due now, tried in turn until the run stops mailing. */
+async function retryCodeMails(mailing: Mailing, client: PrismaClient, start: number, origin: string, limits: DailyLimits): Promise<DailyCounts['codeMails']> {
+  const { deps } = mailing;
   if (!mailOffered(deps.mail)) return null;
   const due = await dueCodeMails(client, start, limits.mails);
   const counts: Record<CodeMailOutcome, number> = { sent: 0, failed: 0, none: 0 };
   let tried = 0;
   for (const orderId of due) {
-    if (deps.now() - start >= limits.budgetMs) break;
+    if (mailing.stop()) break;
     counts[await deliverCodeMail(deps, orderId, origin)] += 1;
     tried += 1;
   }
   return { ...counts, left: due.length - tried };
 }
 
-/** The reminders due now (`rows` and their owners' `ends`), sent in turn while the run is within its cap and budget. */
-async function sendReminders(deps: DailyDeps, client: PrismaClient, rows: readonly OwnedRow[], ends: ReadonlyMap<string, Licence | null>, start: number, origin: string, limits: DailyLimits): Promise<DailyCounts['reminders']> {
+/** The reminders due now (`rows` and their owners' `ends`), sent in turn within the run's cap, until it stops mailing. */
+async function sendReminders(mailing: Mailing, client: PrismaClient, rows: readonly OwnedRow[], ends: ReadonlyMap<string, Licence | null>, start: number, origin: string, limits: DailyLimits): Promise<DailyCounts['reminders']> {
+  const { deps } = mailing;
   if (!mailOffered(deps.mail)) return null;
   const setup = deps.mail();
   const due = await dueReminders(client, rows, ends, start, setup.secret);
   const counts: Record<ReminderOutcome, number> = { sent: 0, failed: 0, none: 0 };
   let tried = 0;
   for (const reminder of due.slice(0, limits.reminders)) {
-    if (deps.now() - start >= limits.budgetMs) break;
+    if (mailing.stop()) break;
     counts[await sendReminder(deps, setup, reminder, origin)] += 1;
     tried += 1;
   }
@@ -126,10 +156,11 @@ async function sendReminders(deps: DailyDeps, client: PrismaClient, rows: readon
 export async function dailyJob(deps: DailyDeps, origin: string, limits: DailyLimits = DAILY_LIMITS): Promise<DailyCounts> {
   const client = deps.db();
   const start = deps.now();
-  const codeMails = await retryCodeMails(deps, client, start, origin, limits);
+  const mailing = watchQuota(deps, start, limits);
+  const codeMails = await retryCodeMails(mailing, client, start, origin, limits);
   const rows = await ownedRows(client, start);
   const ends = await ownerEnds(client, rows);
-  const reminders = await sendReminders(deps, client, rows, ends, start, origin, limits);
+  const reminders = await sendReminders(mailing, client, rows, ends, start, origin, limits);
   const codesExpired = await expireCodeMails(client, start);
   const buyerRows = await sweepBuyerMails(client, start, limits.sweep);
   const endedRows = await sweepEndedRows(client, rows, ends, start, limits.sweep);
