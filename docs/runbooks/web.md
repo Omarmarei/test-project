@@ -40,6 +40,8 @@ database: `apps/web/test/*.test.ts`, and `test/lint-web-outbound.test.ts`).
 
 1. `pnpm install`. The app's postinstall runs `prisma generate` into `apps/web/src/generated/prisma`
    (gitignored). Run `pnpm --filter @lablo/web exec prisma generate` by hand after a schema change.
+   The app's `build` script runs `prisma generate` too: Vercel restores `node_modules` from its
+   cache, so its install runs no postinstall (the deploy of d775123 failed on the missing client).
 2. `pnpm web:db`.
 3. Copy `apps/web/.env.example` to `apps/web/.env` (gitignored). It holds only
    `DATABASE_URL=postgresql://lablo@127.0.0.1:54329/lablo`.
