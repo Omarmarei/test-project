@@ -4,9 +4,9 @@
  * for the app in apps/tv/src/env.d.ts.
  *
  * - `__API_BASE__`: the backend's origin the config client asks (`GET <base>/v1/config`).
- *   `http://127.0.0.1:3100` (the local `pnpm web:dev` / `next start`) until step 34 gives the
- *   production domain. On a TV, 127.0.0.1 is the TV itself: the fetch fails, and the cached copy
- *   or the defaults (nothing killed) stay in force.
+ *   A TV build asks `PRODUCTION_API_BASE`, `https://lablo.net` since step 34; the desktop dev app
+ *   `http://127.0.0.1:3100` (the local `pnpm web:dev` / `next start`). Before step 34 a TV build
+ *   asked 127.0.0.1, the TV itself, so the fetch failed and the defaults stayed in force.
  * - `__APP_VERSION__`: `apps/tv/package.json`'s version (the policy's `minVersion`).
  * - `__APP_ID__` (step 32b, `appIdFor`): the app's id on its platform, from its manifest; part of
  *   the backup's scrypt salt (architecture.md §3.3 B), so it can't change once a TV has a backup.
@@ -25,22 +25,26 @@
  *   `sso.partner` privileges (tools/build's `fillCheckout`); off, neither. The desktop's is `false`:
  *   it takes Samsung's store with `?store=samsung` (step 76a3's fake `webapis`).
  * - `__RELAY_BASE__` (step 77c2a): the relay's origin (apps/relay, ADR-017) the phone remote opens its
- *   rooms on (`POST <base>/v1/rooms`, then a WebSocket). `http://127.0.0.1:8790` (`pnpm relay:dev`)
- *   until step 34 gives the relay's production host (`PRODUCTION_RELAY_BASE`, Omar's Cloudflare
- *   account); on a TV, 127.0.0.1 is the TV itself, so the open fails as the config's fetch does.
+ *   rooms on (`POST <base>/v1/rooms`, then a WebSocket). A TV build takes `PRODUCTION_RELAY_BASE`,
+ *   `https://relay.lablo.net` since step 34 (Omar's Cloudflare account); the desktop dev app
+ *   `http://127.0.0.1:8790` (`pnpm relay:dev`).
  * - `__NEVER_ONLINE_LOCK__` (step 78x2, decision 11): a TV that has never had a verified config
  *   counts 42 days from its first start, then locks (`unchecked`). On only in a TV build with a
- *   production API (`PRODUCTION_API_BASE`, step 34): until then a TV build asks 127.0.0.1, which
- *   never answers on a TV, so every test TV would count and lock. Off in the desktop dev app and
- *   the e2e tests (no config server unless a test starts one), which take `?never-online=1`.
+ *   production API (`PRODUCTION_API_BASE`), so in every TV build since step 34: a test TV that
+ *   never reaches lablo.net counts too. Before step 34 a TV build asked 127.0.0.1, which never
+ *   answers on a TV, so every test TV would have counted and locked. Off in the desktop dev app
+ *   and the e2e tests (no config server unless a test starts one), which take `?never-online=1`.
  */
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 /** The backend in development (apps/web on port 3100). */
 export const DEV_API_BASE = 'http://127.0.0.1:3100';
-/** The production API's origin: none until step 34. */
-export const PRODUCTION_API_BASE: string | null = null;
+/**
+ * The production API's origin (step 34, decision 17: lablo.net on Vercel). At most 51 characters:
+ * the buy QR's link is the base + 162 of its 213 bytes (leg 415).
+ */
+export const PRODUCTION_API_BASE: string | null = 'https://lablo.net';
 /** Paymentwall's public project key for the LG's store (step 75a2): none until step 34. */
 export const PAYMENTWALL_PROJECT_KEY: string | null = null;
 /** A made-up project key for the desktop's `?store=paymentwall` (e2e serve a fake SDK that takes any key). */
@@ -49,8 +53,8 @@ export const DEV_PAYMENTWALL_KEY = 'lablo_dev_paymentwall_key';
 export const SAMSUNG_CHECKOUT = false;
 /** The relay in development (`pnpm relay:dev`, apps/relay on port 8790; step 77c2a). */
 export const DEV_RELAY_BASE = 'http://127.0.0.1:8790';
-/** The relay's production origin: none until step 34 (Omar's Cloudflare account and `wrangler deploy`). */
-export const PRODUCTION_RELAY_BASE: string | null = null;
+/** The relay's production origin (step 34: Omar's Cloudflare account, `relay.lablo.net`, and `wrangler deploy`). */
+export const PRODUCTION_RELAY_BASE: string | null = 'https://relay.lablo.net';
 
 /** `package`: a TV build (tools/build); `dev`: the desktop dev app (`pnpm dev`, the e2e tests). */
 export type TvBuildKind = 'package' | 'dev';

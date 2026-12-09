@@ -35,9 +35,15 @@ describe('tvDefines', () => {
     expect(keys.dev).toBe(DEV);
     expect(tvDefines('dev')).toEqual({ apiBase: DEV_API_BASE, version, configKeys: [...keys.production, DEV], paymentwallKey: DEV_PAYMENTWALL_KEY, samsungCheckout: false, relayBase: DEV_RELAY_BASE, neverOnlineLock: false });
     expect(tvDefines('package').version).toBe(version);
-    // No production domain before step 34: the TV build asks the dev address (on a TV, itself).
-    expect(PRODUCTION_API_BASE).toBeNull();
-    expect(tvDefines('package').apiBase).toBe('http://127.0.0.1:3100');
+    // Step 34's key ceremony (Omar, 2026-12-09): the two production config keys, current first.
+    expect(keys.production).toEqual(['7VhW8kO5fxcmTl3uENFvHWDD9X0nlDQsE7fpm-Ld7Fg', 'wORCglTk7Vw47tEpM0CkpqCHNZqZuzAx4r8ayKqjL8E']);
+    expect(tvDefines('package').configKeys).toEqual(keys.production);
+    // The production domain since step 34 (decision 17): a TV build asks lablo.net. The buy QR's
+    // link is the base + 162 of its 213 bytes, so the base stays at 51 characters or fewer (leg 415).
+    expect(PRODUCTION_API_BASE).toBe('https://lablo.net');
+    expect(tvDefines('package').apiBase).toBe('https://lablo.net');
+    expect(tvDefines('package').apiBase.length).toBeLessThanOrEqual(51);
+    expect(tvDefines('dev').apiBase).toBe('http://127.0.0.1:3100');
     // Nor a Paymentwall project before step 34 (step 75a2): no store on the LG; the dev app's made-up key.
     expect(PAYMENTWALL_PROJECT_KEY).toBeNull();
     expect(tvDefines('package').paymentwallKey).toBeNull();
@@ -45,12 +51,15 @@ describe('tvDefines', () => {
     // Nor Samsung Checkout before Samsung's Q1 answer (step 76a2): the Public Seller build.
     expect(SAMSUNG_CHECKOUT).toBe(false);
     expect(tvDefines('package').samsungCheckout).toBe(false);
-    // Nor a relay host before step 34 (step 77c2a): the TV build asks `pnpm relay:dev`'s address.
-    expect(PRODUCTION_RELAY_BASE).toBeNull();
+    // The relay's host since step 34 (step 77c2a); the dev app asks `pnpm relay:dev`'s address.
+    expect(PRODUCTION_RELAY_BASE).toBe('https://relay.lablo.net');
     expect(DEV_RELAY_BASE).toBe('http://127.0.0.1:8790');
-    expect(tvDefines('package').relayBase).toBe('http://127.0.0.1:8790');
-    // Nor the never-online count before step 34 (step 78x2): a test TV asks itself and would lock.
-    expect(tvDefines('package').neverOnlineLock).toBe(false);
+    expect(tvDefines('package').relayBase).toBe('https://relay.lablo.net');
+    expect(tvDefines('dev').relayBase).toBe('http://127.0.0.1:8790');
+    // The never-online count is on in a TV build since step 34 (step 78x2): a store build that
+    // never reaches lablo.net locks after the 42 days; the dev app never counts.
+    expect(tvDefines('package').neverOnlineLock).toBe(true);
+    expect(tvDefines('dev').neverOnlineLock).toBe(false);
   });
 
   it('turns the never-online count on only in a TV build with a production API (step 78x2)', () => {
@@ -62,7 +71,7 @@ describe('tvDefines', () => {
 
   it('gives a TV build the dev key while there are no production keys', () => {
     const dir = repo({ production: [], dev: DEV });
-    expect(tvDefines('package', dir)).toEqual({ apiBase: DEV_API_BASE, version: '1.2.3', configKeys: [DEV], paymentwallKey: null, samsungCheckout: false, relayBase: DEV_RELAY_BASE, neverOnlineLock: false });
+    expect(tvDefines('package', dir)).toEqual({ apiBase: PRODUCTION_API_BASE, version: '1.2.3', configKeys: [DEV], paymentwallKey: null, samsungCheckout: false, relayBase: PRODUCTION_RELAY_BASE, neverOnlineLock: true });
     expect(tvDefines('dev', dir).configKeys).toEqual([DEV]);
   });
 

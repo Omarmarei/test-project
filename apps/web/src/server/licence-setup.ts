@@ -10,7 +10,10 @@
  *   (`config/config.signed.json`, the file `GET /v1/config` serves), or none: then the lock is off
  *   on every TV.
  * - **The key must be one the TVs trust.** A TV verifies a token against the config's `tokenKeys`,
- *   so a signing key they don't list would have every TV drop its token. That is refused here.
+ *   so a signing key they don't list would have every TV drop its token. That is refused here,
+ *   except for the dev key outside Vercel (RELAY step 34): the committed config is the production
+ *   one, which lists only `LABLO_LICENCE_KEY`'s public key, while the dev and e2e servers sign with
+ *   the dev key for TVs whose test configs list it. On Vercel the dev key is refused before this.
  *
  * An error's message names the variable or the config field, never a value.
  */
@@ -109,14 +112,19 @@ export function licencePolicyFrom(signed: unknown): LicencePolicy | null {
   return doc.licence ?? null;
 }
 
-/** The key and the policy, refused when the policy's `tokenKeys` don't list the key; and whether this is production. */
+/**
+ * The key and the policy, refused when the policy's `tokenKeys` don't list the key (the dev key
+ * outside Vercel excepted, step 34); and whether this is production.
+ */
 export function licenceSetupFrom(env: Env, signed: unknown): LicenceSetup {
   const signer = licenceSignerFrom(env);
   const policy = licencePolicyFrom(signed);
-  if (policy !== null && !policy.tokenKeys.includes(signer.publicKey)) {
+  const production = isSet(env, 'VERCEL');
+  const devOutsideVercel = !production && signer.publicKey === toBase64Url(signKeyPairFromSeed(licenceDevSeed()).publicKey);
+  if (policy !== null && !devOutsideVercel && !policy.tokenKeys.includes(signer.publicKey)) {
     throw new LicenceSetupError('the config’s licence.tokenKeys do not list the licence key’s public key');
   }
-  return { signer, policy, production: isSet(env, 'VERCEL') };
+  return { signer, policy, production };
 }
 
 const kept = globalThis as typeof globalThis & { labloLicenceSetup?: LicenceSetup };

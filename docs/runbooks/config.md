@@ -15,12 +15,12 @@ Built in RELAY step 30a: the files, `pnpm sign-config` (`tools/sign-config`), th
 |---|---|
 | `config/config.json` | The doc **without its dates**. People edit this one (or `pnpm sign-config block`). |
 | `config/config.signed.json` | `{doc, sig}`: the dated doc's exact text and its Ed25519 signature (base64url). Written only by `pnpm sign-config sign`. The backend serves it. |
-| `config/keys.json` | `{production: [...], dev}`: the public keys. `production` holds the current key and the next one (rotation), **empty until step 34's key ceremony**; `dev` is the dev key's public key. |
+| `config/keys.json` | `{production: [...], dev}`: the public keys. `production` holds the current key and the next one (rotation): **Omar's lablo-config-1 and lablo-config-2 since step 34's key ceremony (2026-12-09)**; `dev` is the dev key's public key. |
 
 Both config files are committed, so git history is the audit trail. `pnpm test` fails when
 `config.signed.json` isn't `config.json` signed by a trusted key (`tools/sign-config/test/committed.test.ts`).
 
-**The licence block** (RELAY step 72a): the committed config has `licence` with no rule (the lock off on every TV), a 42-day trial, 7 days' grace and the dev licence key as its only `tokenKeys` entry, so the dev server's tokens verify on TVs in development and e2e. Step 34's production config replaces that key with `LABLO_LICENCE_KEY`'s public key (`pnpm sign-config pubkey`): `sign --key` refuses the dev licence key, and a server refuses a key the block doesn't list.
+**The licence block** (RELAY step 72a): the committed config has `licence` with no rule (the lock off on every TV), a 42-day trial and 7 days' grace. **Since step 34 its only `tokenKeys` entry is `LABLO_LICENCE_KEY`'s public key** (Omar's lablo-licence-1, `bnD_KQ…`; until then it was the dev licence key): `sign --key` refuses the dev licence key, and a server refuses a key the block doesn't list, **except the dev key outside Vercel** (`licenceSetupFrom`), so `pnpm web:dev` and e2e:web's `next start` still sign with the dev key. Their TVs verify those tokens only under a config that lists the dev key: the e2e's own (`lockingLicence`, `webEveryTv`, served through the front or the config server); under the committed config a dev token is dropped and the TV goes on as `exempt` (no rule).
 
 **The LG's lock rule** (RELAY step 75a1; Omar's decision 3): add it only once LG has answered the ticket (`docs/store/payments-questions.md`) and Paymentwall's project is live with `REVENUE_PAYMENT` in its custom pingback parameters (web.md, "Paymentwall"). Until then no rule names `webos`, so every LG is `exempt`. The rule, first in `rules` (the first that matches decides), with the countries LG and Paymentwall cover:
 

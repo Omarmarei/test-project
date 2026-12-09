@@ -94,7 +94,7 @@ select report from "DiagReport" where code = '<CODE>';
 ```
 
 ## The invitation
-Send it from the support address (`lablo.iptv@gmail.com`) or Omar's own. Fill the braces; keep "Lablo provides no content" and the line about links and logins in every copy. `{voucher}` is the tester's own `lifetime` code, one use (PLAN-2 decision 4; runbook `licence.md`, "Vouchers": `pnpm licence voucher --kind lifetime --count <testers> --yes`). It goes in that tester's message only, never in this repo or a shared list; a leaked one is closed with `pnpm licence refund --voucher <code>`. The redeem needs step 34's server, as the rest of the beta. The Arabic text needs the native read of step 46 before it goes out.
+Send it from the support address (`info@lablo.net`) or Omar's own. Fill the braces; keep "Lablo provides no content" and the line about links and logins in every copy. `{voucher}` is the tester's own `lifetime` code, one use (PLAN-2 decision 4; runbook `licence.md`, "Vouchers": `pnpm licence voucher --kind lifetime --count <testers> --yes`). It goes in that tester's message only, never in this repo or a shared list; a leaked one is closed with `pnpm licence refund --voucher <code>`. The redeem needs step 34's server, as the rest of the beta. The Arabic text needs the native read of step 46 before it goes out.
 
 ### English
 > **Subject:** Try Lablo on your TV before it launches
@@ -112,7 +112,7 @@ Send it from the support address (`lablo.iptv@gmail.com`) or Omar's own. Fill th
 >
 > **Your licence:** Lablo is a paid app. Your voucher code is {voucher}. On the TV, open Settings › Licence › "Buy a licence" › "I have a voucher", type the code and choose Redeem. It works once; your other TVs get the licence through your Lablo code (Settings › Licence › Your TVs). Please don't share the code.
 >
-> **What the test version sends:** anonymous usage and crash reports: the app version and kind of TV, how often playback starts, stalls or fails (as rough counts), and the kind of error. Never your links, logins or channel names. You can turn them off in Settings › "Usage and crash reports". If something goes wrong, Settings › "Send a report to support" gives you a short code: send it to lablo.iptv@gmail.com with what happened.
+> **What the test version sends:** anonymous usage and crash reports: the app version and kind of TV, how often playback starts, stalls or fails (as rough counts), and the kind of error. Never your links, logins or channel names. You can turn them off in Settings › "Usage and crash reports". If something goes wrong, Settings › "Send a report to support" gives you a short code: send it to info@lablo.net with what happened.
 >
 > It's a test version, so expect some rough edges. When Lablo is in your TV's app store, install that one instead.
 >
@@ -137,7 +137,7 @@ Send it from the support address (`lablo.iptv@gmail.com`) or Omar's own. Fill th
 >
 > **ترخيصك:** لابلو تطبيق مدفوع. رمز قسيمتك هو {القسيمة}. على التلفاز، افتح الإعدادات › الترخيص › «شراء ترخيص» › «لديّ قسيمة»، واكتب الرمز ثم اختر «استخدام». يعمل الرمز مرة واحدة؛ وتحصل أجهزتك الأخرى على الترخيص عبر رمز لابلو (الإعدادات › الترخيص › «أجهزة التلفاز لديك»). من فضلك لا تشارك الرمز مع أحد.
 >
-> **ما ترسله النسخة التجريبية:** تقارير استخدام وأعطال مجهولة الهوية: إصدار التطبيق ونوع التلفاز، وكم مرة يبدأ التشغيل أو يتوقف أو يفشل (بأرقام تقريبية)، ونوع الخطأ. لا تتضمن أبداً روابطك أو بيانات دخولك أو أسماء قنواتك. يمكنك إيقافها من الإعدادات › «تقارير الاستخدام والأعطال». وإذا حدثت مشكلة، يعطيك «إرسال تقرير إلى الدعم» في الإعدادات رمزاً قصيراً: أرسله إلى lablo.iptv@gmail.com مع وصف ما حدث.
+> **ما ترسله النسخة التجريبية:** تقارير استخدام وأعطال مجهولة الهوية: إصدار التطبيق ونوع التلفاز، وكم مرة يبدأ التشغيل أو يتوقف أو يفشل (بأرقام تقريبية)، ونوع الخطأ. لا تتضمن أبداً روابطك أو بيانات دخولك أو أسماء قنواتك. يمكنك إيقافها من الإعدادات › «تقارير الاستخدام والأعطال». وإذا حدثت مشكلة، يعطيك «إرسال تقرير إلى الدعم» في الإعدادات رمزاً قصيراً: أرسله إلى info@lablo.net مع وصف ما حدث.
 >
 > هذه نسخة تجريبية، فقد تواجه بعض الأخطاء. عندما يصل لابلو إلى متجر تطبيقات تلفازك، ثبّت تلك النسخة بدلاً منها.
 >
@@ -190,7 +190,7 @@ For a form Omar makes (any form tool; the answers are his, not the repo's). Ask 
 - [ ] **Testers:** 10 to 30, in the GCC and North America; both brands; TV years spread from 2020 (both brands) to now, at least one 2020 Samsung among them; at least five who read Arabic natively (one of them also does step 46's read of `listing-ar.md` and this invitation); every one with their own provider.
 - [ ] **The form** made from the questions above, in English and Arabic, and its link added to the invitation.
 - [ ] **One `lifetime` voucher per tester** (`pnpm licence voucher --kind lifetime --count <testers> --yes` against production, after step 34): the codes print once, so paste each into its tester's invitation straight away and keep the list only where the store accounts are kept. A tester who must see the lock also gets a `lock` code, redeemed before the lifetime one.
-- [ ] **The support inbox** (`lablo.iptv@gmail.com`) watched daily during the beta.
+- [ ] **The support inbox** (`info@lablo.net`) watched daily during the beta.
 
 **During the two weeks**
 - [ ] Each support code looked up (`DiagReport`) and answered.

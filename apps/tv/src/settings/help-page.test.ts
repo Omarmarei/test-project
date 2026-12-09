@@ -145,8 +145,8 @@ describe('the help words', () => {
     }
   });
 
-  it("gives Omar's support address, public on purpose", () => {
-    expect(SUPPORT_EMAIL).toBe('lablo.iptv@gmail.com');
+  it("gives Lablo's support address, public on purpose (info@lablo.net since step 34)", () => {
+    expect(SUPPORT_EMAIL).toBe('info@lablo.net');
   });
 
   it('writes the Arabic in Arabic', () => {
