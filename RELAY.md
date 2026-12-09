@@ -94,6 +94,13 @@ UI steps also end with a short "press these keys" checklist that Omar can run in
       - Declined: an automatic fallback (both providers set up now) and Resend Pro (US$20 a month).
       - So step 88 builds the Resend sender and a warning at 80 a day. No ZeptoMail code until he switches.
     - Omar may hold the Resend account as an individual for now; billing moves to the company later.
+18. **The seller, payments, store accounts and step 34's setup** (Omar, 2026-12-08/09, a guided session working through his checklist; answers by numbered choice; memories iptv-seller-company-egypt, iptv-step34-choices).
+    - **The seller is Anboba for Technology Solutions**, an Egyptian company. Its registration number is still being issued: never mention that outside. Who signs contracts and payouts for it is a counsel question. info@lablo.net is the contact address everywhere.
+    - **Payments: Paymentwall alone** (the LG's on-TV screens and the website), PayPal only if Paymentwall refuses. Samsung US sells through the website's QR (Seller Office's "3rd Party Billing") until Samsung Checkout comes with the Partner contract. **No USDT**: Egypt's Law 194/2020 Art. 206 bans crypto dealings without a CBE licence. Researched by three agents on 2026-12-08 (Stripe, Checkout.com and Tap take no Egyptian company; Paddle, Creem, Dodo, Gumroad, FastSpring, Lemon Squeezy and Polar ban IPTV players). Paymentwall's pre-sales email (8 questions) went out on 2026-12-09.
+    - **Store accounts, 2026-12-09:** Samsung TV Seller Office (group "Anboba for Technology Solutions", Public, account type Individual until the number; bank details left empty) and LG Seller Lounge (as omar@lablo.net, country Egypt). Both tickets sent that day, each with a new question: may the app sell only through the website's QR? (`docs/store/payments-questions.md`).
+    - **Step 34's infrastructure:** everything in **Frankfurt** (Vercel `fra1`, Neon and Upstash eu-central-1). **Vercel Hobby and Cloudflare Workers Free until the first paid sale**, then Vercel Pro, Workers Paid with spend limits (Workers US$5, Durable Objects US$10, block usage on; this amends decision 13 for the time before launch) and Neon Launch if its free hours run out.
+    - **Every merge to `main` goes live:** Vercel's Git integration deploys production on each merge. Omar chose this over "deploy only on my word" after the pros and cons. The safeguard he kept: a PR that carries a Prisma migration gets `prisma migrate deploy` first, with his one word, and migrations stay additive.
+    - **He has a lawyer** (the brief is still to write).
 
 Not planned: faster zapping, multiview, USB recording, new platforms, B2B, DRM, white-label.
 
@@ -349,7 +356,7 @@ Omar has **one LG TV and no Samsung TV** (2026-11-01). Testing relies on several
 - [x] 33d. **The diagnostics report and its support code** Detail: docs/relay-archive.md, "Step 33d".
 - [x] 33d1. **The report's schema and `POST /v1/diag`** PR #148. Detail: docs/relay-archive.md, "Step 33d1".
 - [x] 33d2. **The TV's "Send a report"** Detail: docs/relay-archive.md, "Step 33d2".
-- [ ] 34. **[needs Omar] Production infrastructure.** **Deferred by Omar on 2026-11-19 (after leg 120): the relay goes on with step 35; step 34 waits until he says the accounts and keys are ready.** Legs skip it until then.
+- [ ] 34. **[needs Omar] Production infrastructure.** **Deferred by Omar on 2026-11-19 (after leg 120): the relay goes on with step 35; step 34 waits until he says the accounts and keys are ready.** **Ready since 2026-12-09 (decision 18): legs do step 34 now; start with "Ready (2026-12-09)" at the end of this step.**
   - **Omar:** creates the Vercel/Neon/R2/Upstash accounts and the domain, and puts the keys in `.env` himself.
   - **The API base's length (leg 415, 87g1):** `PRODUCTION_API_BASE` (`https://<domain>`) must be 51 characters or fewer: the TV's buy QR holds 213 bytes, and its link with the household's mail link is the base + 162, so a longer base drops `&m=` and the buy page never offers the reminders box.
   - **Exactly what Omar creates** (step 65b; runbook web.md "Deploying" holds the order and the checks):
@@ -388,6 +395,40 @@ Omar has **one LG TV and no Samsung TV** (2026-11-01). Testing relies on several
       - step 88's Vercel names: `RESEND_API_KEY`, the sender's from and reply-to, and the ntfy URL for the warning;
       - the live checks above, sent through Resend;
       - one mail-tester score on a real code mail.
+  - **Ready (2026-12-09, Omar's guided session; decision 18).** Read this before the runbook.
+    - **The accounts, all made by Omar that day:**
+      - **Vercel:** Hobby, in his personal scope "Omar Marei". He is also a member of work teams: never use those. The project is `lablo` on `Omarmarei/Lablo`, root `apps/web`, Next.js, with 17 Production names pasted from his `vercel.env` and the function region `fra1` (Hobby allows one region). The first deploy built and served the landing page at a `*.vercel.app` address. No domain yet, and the database is empty, so the API fails until the migration. **The Git integration is on: every merge to `main` deploys production**, and PRs probably get Vercel preview statuses beside CI's 11 checks.
+      - **Neon:** Free plan, project `lablo`, Postgres 17, AWS eu-central-1, database `neondb`. Vercel has the pooled `DATABASE_URL`. The direct `DATABASE_URL_DIRECT` (no `-pooler`) is only in his file, for `prisma migrate deploy` from this PC.
+      - **Upstash:** Free plan, eu-central-1.
+      - **Cloudflare R2** (subscription added, free tier):
+        - `lablo-pair`: private, Western Europe, Standard class. Its account token is "Object Read & Write", scoped to `lablo-pair` only, with no IP filter;
+        - `lablo-media`: custom domain `media.lablo.net`, answering 404 while empty.
+      - **Cloudflare Workers:** the Free plan until launch. The relay's Durable Objects are all `new_sqlite_classes`, which Free allows. Whether the `ratelimits` binding (7701, 7702) deploys on Free is unknown: if refused, ask him to switch to Workers Paid with the spend limits.
+      - **Asked but not confirmed by him:** "Pseudo IPv4" off on lablo.net, and a US$10 budget alert. Check before the relay deploy.
+    - **The values.** They live only in his files. Read them inside commands that print names and shapes only, and never print them, put them in a chat or put them in the repo:
+      - `D:\My Secrets\Lablo\production.env`: 19 names, with `DATABASE_URL_DIRECT` and, under a "Cloudflare only" comment, `LABLO_RELAY_ADDRESS_KEY`;
+      - `D:\My Secrets\Lablo\vercel.env`: the 17 names Vercel has;
+      - `D:\My Secrets\Lablo\keys\`: the seeds `lablo-config-1.seed`, `lablo-config-2.seed` and `lablo-licence-1.seed`;
+      - `D:\My Secrets\Lablo\SenederApi.txt`: the Resend key;
+      - the fixed values: `LABLO_SITE_ORIGIN=https://lablo.net`, `LABLO_RELAY_ORIGIN=https://relay.lablo.net`, `LABLO_MAIL_FROM=Lablo <hello@mail.lablo.net>`, `LABLO_MAIL_REPLY_TO=info@lablo.net`;
+      - **not yet:** the Paymentwall and Samsung keys, `LABLO_WEB_PRICES` and `LABLO_STORE_*`, so purchases stay off and vouchers work.
+    - **The public keys** (safe to commit):
+      - config 1 (current): `7VhW8kO5fxcmTl3uENFvHWDD9X0nlDQsE7fpm-Ld7Fg`;
+      - config 2 (next): `wORCglTk7Vw47tEpM0CkpqCHNZqZuzAx4r8ayKqjL8E`;
+      - licence 1: `bnD_KQ-9CR7uhghFsEOpqQxbdoskR8SHZQKr5oBjG8s`.
+
+      They go into `config/keys.json` (current first) and `config.json`'s `licence.tokenKeys`. Then sign on this PC with `pnpm sign-config sign --key "D:/My Secrets/Lablo/keys/lablo-config-1.seed"`, run `verify`, and commit `config.signed.json` with `keys.json`. The seeds are backed up on two USB sticks. Tell him when config-1's file may be deleted.
+    - **The order, adapted to deploys on merge** (runbook web.md "The order"):
+      1. **The migration first, with his one word:** `prisma migrate deploy` over `DATABASE_URL_DIRECT`, then the schema query (DoD 3). It goes before any merge, because every merge now deploys.
+      2. **The code values, as one PR:** the keys, the signed config, and the TV's production values (`PRODUCTION_API_BASE` `https://lablo.net`, `PRODUCTION_RELAY_BASE` `https://relay.lablo.net`).
+         - **The contact address becomes info@lablo.net everywhere** (Omar, 2026-12-09): `SUPPORT_EMAIL` (`apps/tv/src/settings/help-text.ts`) and `LEGAL_CONTACT` (`packages/protocol/src/legal-common.ts`), which the TV's Help and About and the website's buy, home, legal and reminder pages read; the tests that pin the old address (`help-page.test.ts`, `legal.test.ts`); and `docs/store/listing-{en,ar,fr,es}.md`, `beta.md` and `samsung-tester-notes.md`.
+         - It replaces lablo.iptv@gmail.com, which is shorter, so text fit holds. RELAY's and the archive's history and the tickets' signatures stay as written.
+         - **`<official domain>` becomes `lablo.net`** in `docs/store/listing-{en,fr,es}.md` (the privacy and terms links). That clears release:check's 3 domain findings; recount them in the row. After merging, check Vercel's deploy (`gh api repos/Omarmarei/Lablo/commits/<sha>/status`).
+      3. **The buckets:** `npx wrangler login` (his browser click), then the buckets' settings (`pnpm web:r2-config`, with his OK), then the public files and the Cache Rule.
+      4. **lablo.net on Vercel:** the domain in Vercel, plus DNS-only records in Cloudflare (he adds them in the dashboard, or the `vercel` CLI after his login). Then `/v1/health` and the runbook's checks.
+      5. **The relay:** `wrangler secret put LABLO_RELAY_ADDRESS_KEY` (from his file through stdin), the custom domain `relay.lablo.net`, then `wrangler deploy` with his OK.
+      6. **The live checks:** the runbook's, step 87's mail checks and one cron run.
+    - **At the first paid sale** (when `LABLO_WEB_PRICES` is set or a store's lock goes on), remind him: Vercel Pro, Workers Paid with the spend limits, and Neon Launch if needed.
 
 ### Phase 9: Personalization
 - [x] 35. **Favourites and groups.** PR #150), 35b (PR #151, PR #152) and 35d (PR #153. Detail: docs/relay-archive.md, "Step 35".
@@ -5697,3 +5738,4 @@ Omar has **one LG TV and no Samsung TV** (2026-11-01). Testing relies on several
 | 422 | 2026-12-09 | **88b done; step 88 done** | PR #420 11/11 (e2e 1/3's known config-blocklist-play.spec.ts:161 flake passed on its one rerun), merged `4b2f7b1`, private again. The LG answered at about 13:55 (OLED55A1PVA, 03.60.96): its open parts of 41 and 42 go to the next leg. Nothing deployed | merge `4b2f7b1` |
 | 423 | 2026-12-09 | **No step work: the LG gone; stopped for Omar at step 34** | At 14:39 `ares-device --system-info --device tv` timed out and two scans of 192.168.1.0/24 (9922/3001/8001/26101) found no TV, so 41's and 42's LG parts stay open. Every ordered step up to 34 is done; 34 waits for Omar's word (accounts and keys, omar-checklist §1/§6). No PR (the tick commits ride the next one). Nothing deployed | this row |
 | 424 | 2026-12-09 | **Steps 41 and 42, the LG's open parts** (both stay open: the Samsung halves; 42's LG 8 h soak) | At Omar's "i opened lg tv": store build of `4b2f7b1` installed in place on the LG (192.168.1.x). 41: holding LEFT/RIGHT at 10 and 20 keys a second, no key lost, each move drawn within 115 ms; the 200k catalog and the 150 MB guide (moved 38 days to today) on the LG: refresh 31 s, guide 165 s, cold start 2.74 s (limit 3 s), 38.6 MB stored, 9.4 MB of JS heap; two days back on a catch-up row max 27 ms a press. **The LG half of 41 is done.** 42: 38 min of live play on the fixed mock with no stall and no page restart (the soak's background jobs reaped for low memory at minute 12, not restarted); the TV's own network cut not doable unattended. Lablo closed, the small catalog back. Docs PR #421 (6/6: `changes` passed, the rest path-skipped), merged `51537d2`, main's ffmpeg packages green, private again. Stopped for Omar at step 34 (his answer is still open). Nothing deployed | `71e7b1d`, `9d8c972`, merge `51537d2` |
+| guided | 2026-12-09 | **Omar's guided session: decision 18, step 34 ready** | Not a leg: Omar worked through his checklist with a guided session (2026-12-08/09). Seller Anboba for Technology Solutions (Egypt); payments Paymentwall alone, no USDT (three research agents); Samsung Seller Office and LG Seller Lounge opened, both tickets sent (new Q: website-only sales); Paymentwall pre-sales email sent; step 34's accounts made (Vercel Hobby `lablo` in fra1, first build OK on a vercel.app address; Neon and Upstash in Frankfurt; R2 `lablo-pair` + `lablo-media` on media.lablo.net; Workers Free until launch); secrets and 3 signing keys made on his PC (public keys in step 34's "Ready" block); every merge to `main` now deploys production; info@lablo.net becomes the contact address. Docs only: RELAY (decision 18, step 34), omar-checklist, payments-questions, HANDOVER. Nothing migrated; the relay not deployed | this commit |
