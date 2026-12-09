@@ -34,7 +34,7 @@ export const EN_LICENCE = {
   // The Lablo code (step 73a): made from the Licence page, shown once, then after the PIN.
   'licence.make': 'Make a Lablo code',
   'licence.show': 'Show the Lablo code',
-  'licence.about': 'A Lablo code says these TVs are yours, with no email. Up to 5 TVs share one licence.',
+  'licence.about': 'A Lablo code says these TVs are yours, with no account. Up to 5 TVs share one licence.',
   'licence.codeElsewhere': "This TV's Lablo code isn't kept on it. You'll find it on your other TVs, in Settings › Licence.",
   'licence.making': 'Making your Lablo code…',
   'licence.makeFailed': "Lablo couldn't make the code. Try again later.",

@@ -8,7 +8,8 @@ import type { LicenceView } from '../licence-schedule';
 
 /**
  * The Lablo code on the Licence page (RELAY step 73a, ADR-016 §B; PLAN-2 §6.2): "these TVs are
- * mine", with no email. licence.js code (a lazy file).
+ * mine", with no account (an email is optional, for a buyer's receipts and reminders: decision 16).
+ * licence.js code (a lazy file).
  *
  * - **"Make a Lablo code"** (no seat): a licence run that makes the household and seats this TV
  *   under its label (the brand and the model), in place of the check: main's schedule

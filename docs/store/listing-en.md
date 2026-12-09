@@ -40,7 +40,7 @@ Used by both stores (LG Seller Lounge, Samsung Seller Office). Draft written in 
 
 **Your TVs in sync.** TVs on one Lablo code keep the same favourites, lists, channel changes and settings, sent encrypted. Logins and links go only if you choose.
 
-**Six weeks to try it all.** Every TV gets the whole of Lablo for 6 weeks from its install, with the days left on screen from the first day. To keep watching after that, buy a licence in the app: a 1-year pass or a lifetime licence, each paid once. There is no subscription, and nothing renews by itself. One licence covers up to 5 of your TVs, joined with a Lablo code instead of an email. You can ask for a refund within 14 days.
+**Six weeks to try it all.** Every TV gets the whole of Lablo for 6 weeks from its install, with the days left on screen from the first day. To keep watching after that, buy a licence in the app: a 1-year pass or a lifetime licence, each paid once. There is no subscription, and nothing renews by itself. One licence covers up to 5 of your TVs, joined with a Lablo code, no account needed. You can ask for a refund within 14 days.
 
 ### Important
 Lablo does not provide, sell, host or link to any channels, streams, playlists or subscriptions, and it is not affiliated with any content provider. You are responsible for having the right to watch what you add. Support and notices: lablo.iptv@gmail.com

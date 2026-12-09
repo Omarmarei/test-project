@@ -1062,7 +1062,7 @@ export const ES: Readonly<Record<MessageKey, string>> = {
 
   'licence.make': 'Crear un código Lablo',
   'licence.show': 'Mostrar el código Lablo',
-  'licence.about': 'Un código Lablo demuestra que estos televisores son suyos, sin usar correo electrónico. Hasta 5 televisores comparten una licencia.',
+  'licence.about': 'Un código Lablo demuestra que estos televisores son suyos, sin crear una cuenta. Hasta 5 televisores comparten una licencia.',
   'licence.codeElsewhere': 'El código Lablo de este televisor no está guardado en él. Lo encontrará en sus otros televisores, en Configuración › Licencia.',
   'licence.making': 'Creando su código Lablo…',
   'licence.makeFailed': 'Lablo no pudo crear el código. Inténtelo de nuevo más tarde.',

@@ -363,7 +363,7 @@ describe('the page’s zone follows the buttons', () => {
 
 describe('the household’s words and the code screen as drawn', () => {
   it('says what the code is for with no seat, that it isn’t kept here with a seat and none, and how making went', () => {
-    expect(householdLine(en, view(), 'idle')).toEqual({ text: 'A Lablo code says these TVs are yours, with no email. Up to 5 TVs share one licence.', tone: null });
+    expect(householdLine(en, view(), 'idle')).toEqual({ text: 'A Lablo code says these TVs are yours, with no account. Up to 5 TVs share one licence.', tone: null });
     expect(householdLine(en, view({ seats: 2 }), 'idle')).toEqual({ text: "This TV's Lablo code isn't kept on it. You'll find it on your other TVs, in Settings › Licence.", tone: null });
     expect(householdLine(en, view({ seats: 2, household: true }), 'idle')).toBeNull();
     expect(householdLine(en, null, 'idle')).toBeNull();
@@ -397,7 +397,7 @@ describe('the household’s words and the code screen as drawn', () => {
     ]);
     const add = LicencePageView({ i18n: en, view: view({ household: true }), check: 'idle', clock: T0, button: () => idle, household: true, making: 'idle' });
     expect(buttonsOf(add).map((b) => b[1])).toEqual(['Check now', 'Add this TV', 'I have a Lablo code', 'Close']);
-    expect(textOf(byTestId(tree, 'licence-household-line'))).toBe('A Lablo code says these TVs are yours, with no email. Up to 5 TVs share one licence.');
+    expect(textOf(byTestId(tree, 'licence-household-line'))).toBe('A Lablo code says these TVs are yours, with no account. Up to 5 TVs share one licence.');
     const making = LicencePageView({ i18n: en, view: view(), check: 'idle', clock: T0, button: () => idle, household: true, making: 'failed' });
     expect(propsOf(byTestId(making, 'licence-household-line')[0])['data-tone']).toBe('warn');
     expect(propsOf(byTestId(making, 'licence-household-line')[0])['role']).toBe('status');
