@@ -2,11 +2,11 @@
 
 You are the next leg of relay run `iptv-20261101-214120`. Worktree `D:/Claude Code PlayGround/IPTV-relay-20261101-214120` (`<wt>` below), branch `relay/iptv-20261101-214120`.
 
-**The run was PAUSED after leg 442** (Omar's word in side session iptv-34, ~12:50 UTC 2026-12-10, checked in its transcript `708ebb84-…`). iptv-34 is adding repo guards (a secrets-scan pre-push hook and CI job, a CI gate job, a ruleset on `main`, Issues and Wiki off) and may move private docs (`docs/research/`, `docs/omar-checklist.md`, `docs/store/payments-questions.md`) out of the repo. **iptv-34 resumes the run.** Before anything else, read what iptv-34 changed (`git -C "<wt>" fetch`, `git log --oneline origin/main -10`), and follow its notes on the new push and PR rules.
+**The run was PAUSED after leg 442** (Omar's word in side session iptv-34, ~12:50 UTC 2026-12-10, checked in its transcript `708ebb84-…`). iptv-34 is adding repo guards (a secrets-scan pre-push hook and CI job, a CI gate job, a ruleset on `main`, Issues and Wiki off) and may move private docs (`Lablo-docs/research/`, `Lablo-docs/omar-checklist.md`, `Lablo-docs/store/payments-questions.md`) out of the repo. **iptv-34 resumes the run.** Before anything else, read what iptv-34 changed (`git -C "<wt>" fetch`, `git log --oneline origin/main -10`), and follow its notes on the new push and PR rules.
 
 **Lablo** is a content-free IPTV player (M3U and Xtream only) for Samsung Tizen and LG webOS TVs, in English, Arabic (RTL), French and Spanish, launching in the GCC and North America.
 - **Phase 2** ([docs/PLAN-2.md](docs/PLAN-2.md)) builds **Lablo 1.1**. **v1** is git tag `v1` at `daa8d58`: never move or delete it.
-- Everything that waits on Omar is in [docs/omar-checklist.md](docs/omar-checklist.md) (or wherever iptv-34 moved it): link it, don't copy it.
+- Everything that waits on Omar is in [Lablo-docs/omar-checklist.md](https://github.com/Omarmarei/Lablo-docs/blob/main/omar-checklist.md) (or wherever iptv-34 moved it): link it, don't copy it.
 - **Your step: 89h** (step 89, the website's look "Afterglow", decision 19), then the **third PR** (89g+89h), which merges only on Omar's word. RELAY.md: search "89h. **The whole site checked" (one line), and read the 89g1/89g2 blocks above it only where 89h needs them.
 
 ## What leg 442 did
@@ -18,9 +18,9 @@ You are the next leg of relay run `iptv-20261101-214120`. Worktree `D:/Claude Co
   - **green:** eslint, typecheck, `pnpm test` 554 files, `build:web`, e2e:web remote 59, phone 110, tv-helpers 18, tv 15; mutation 15/15 plus a passing control (`artifacts/442-tools/`);
   - `web-design-guidelines` found two missing hovers (OK and the colour keys), both fixed.
 - **Samsung's ticket answer recorded** (relayed by leg 440's tab on Omar's behalf):
-  - the verbatim nine answers and their check are in `docs/store/payments-questions.md` under "Answers". Answer 5's DEV host `checkoutapi-dev…` is NXDOMAIN (leg 442 repeated the lookup); the code keeps `sbox-checkoutapi`;
-  - `docs/omar-checklist.md`: both answers received 2026-12-10; Omar posts a follow-up on the reopened ticket (Q3, and the DEV host).
-- **PR #428** (peer iptv-97's docs-only pricing study, `docs/research/06-pricing.md`) was **merged on Omar's word** as `e653130` on `main`. It is not yet in the relay branch: merge `origin/main` before the third PR (a new file, no conflict).
+  - the verbatim nine answers and their check are in `Lablo-docs/store/payments-questions.md` under "Answers". Answer 5's DEV host `checkoutapi-dev…` is NXDOMAIN (leg 442 repeated the lookup); the code keeps `sbox-checkoutapi`;
+  - `Lablo-docs/omar-checklist.md`: both answers received 2026-12-10; Omar posts a follow-up on the reopened ticket (Q3, and the DEV host).
+- **PR #428** (peer iptv-97's docs-only pricing study, `Lablo-docs/research/06-pricing.md`) was **merged on Omar's word** as `e653130` on `main`. It is not yet in the relay branch: merge `origin/main` before the third PR (a new file, no conflict).
 - **Git:** `<wt>` is clean at the handover commit, on top of `dc1d211`. The repo is **PRIVATE**. No PR of ours is open.
 
 ## Next steps, in order
@@ -129,7 +129,7 @@ You are the next leg of relay run `iptv-20261101-214120`. Worktree `D:/Claude Co
 
 ## Carry-forward reminders for Omar
 - **Secrets:** the Lablo secrets from 9 Dec were not rotated; he accepted the risk. Remind him in one line until he says "rotated" or "stop reminding".
-- **Samsung follow-up:** he posts it on the reopened ticket (Q3 yes/no with Checkout present; confirm `sbox-checkoutapi` as DEV). Record its answer in `docs/store/payments-questions.md`.
+- **Samsung follow-up:** he posts it on the reopened ticket (Q3 yes/no with Checkout present; confirm `sbox-checkoutapi` as DEV). Record its answer in `Lablo-docs/store/payments-questions.md`.
 - **Step 42's 8 h LG soak** stays open: it needs a TV that stays awake (lost twice to the LG's standby).
 - **Pricing (decision 20) is step 90.** He enters the prices in Samsung DPI, Paymentwall and production's `LABLO_WEB_PRICES`. The study's suggestions wait for his answers when step 90 needs them.
 - **Step 89:**
