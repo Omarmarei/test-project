@@ -384,7 +384,8 @@ licence's setup refuses a missing or dev `LABLO_LICENCE_KEY` the same way, for i
    - the contract against the real services from this PC: the `R2_*` and `UPSTASH_*` names set in
      the shell, then `pnpm exec vitest run apps/web/test/contract.test.ts` (keys under
      `contract/<run>/`; the lifecycle sweeps what a failed run leaves). It also settles whether R2
-     refuses a PUT of another length than the signed `content-length` (versitygw does).
+     refuses a PUT of another length than the signed `content-length` (versitygw does). **Settled
+     on 2026-12-10 (RELAY step 34, leg 429): R2 refuses it too**; the run passed 28/28.
 
 ### What Cloudflare's docs say (read 2026-11-29, leg 182)
 

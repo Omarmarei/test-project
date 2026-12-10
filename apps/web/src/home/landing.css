@@ -1,0 +1,788 @@
+/*
+ * The landing page `/` in the new look, "Afterglow" (RELAY step 89d; docs/design/site-redesign.md
+ * "The home page, top to bottom"), on tokens.css' values: a dark room where the TV is the light.
+ * Logical properties, so the Arabic page needs no copy of its own. Every link and button one taps
+ * is at least 48 px tall on a phone (the e2e fit check). Hover and press move named properties
+ * only; nothing loops and nothing moves under "reduce motion" (base.css).
+ *
+ * The email updates' form keeps its `home__*` classes (the link pages share them until 89e); its
+ * look here is the `.landing .home__*` rules at the end.
+ */
+.landing {
+  overflow-x: hidden;
+  overflow-x: clip;
+}
+
+/* The skip link's target takes the focus only to move the reading point: no ring round the whole page. */
+.landing-main:focus {
+  outline: none;
+}
+
+/* A section a link leads to (#features, #updates…) stops a little below the window's top edge, not flush against it. */
+.landing [id] {
+  scroll-margin-top: var(--space-24);
+}
+
+/* The header's section links and "Get Lablo" (SiteHeader's `children`); the button goes last, after the languages. */
+.landing-nav {
+  flex: 1 1 auto;
+}
+
+.landing-nav__list {
+  display: flex;
+  flex-wrap: wrap;
+  column-gap: 28px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.landing-nav__link {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--tap);
+  color: var(--color-muted);
+  font-size: var(--text-small);
+  text-decoration: none;
+  transition: color var(--duration-press) var(--ease-out);
+}
+
+/* Buttons: the main one in the accent, the quiet one on a hairline; pills either way. */
+.landing-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: var(--button-height);
+  padding: 0 28px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-pill);
+  background: var(--color-accent);
+  color: var(--color-on-accent);
+  font-size: var(--text-body);
+  font-weight: 700;
+  line-height: 1.2;
+  text-align: center;
+  text-decoration: none;
+  transition:
+    transform var(--duration-press) var(--ease-out),
+    border-color var(--duration-press) var(--ease-out),
+    background-color var(--duration-press) var(--ease-out);
+}
+
+.landing-button--quiet {
+  border-color: var(--color-line-strong);
+  background: var(--color-quiet-fill);
+  color: var(--color-text);
+}
+
+.landing-button--small {
+  order: 1;
+  min-height: 44px;
+  padding: 0 20px;
+  font-size: var(--text-small);
+}
+
+/* The hero: the chip, the tagline, the paragraph, the buttons, the TV in its glow, the facts. */
+.landing-hero {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-24);
+  max-width: var(--container);
+  margin: 0 auto;
+  padding: 72px var(--gutter) 0;
+  text-align: center;
+}
+
+.landing-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  margin: 0;
+  padding: 7px 16px;
+  border: 1px solid var(--color-line);
+  border-radius: var(--radius-pill);
+  background: var(--color-quiet-fill);
+  color: var(--color-text-soft);
+  font-size: 0.875rem;
+  line-height: 1.4;
+}
+
+.landing-dot {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--color-accent);
+}
+
+.landing-title {
+  max-width: 14em;
+  margin: 0;
+  font-size: var(--text-display);
+  font-weight: 700;
+  line-height: var(--leading-display);
+  letter-spacing: var(--tracking-display);
+}
+
+.landing-title__accent {
+  color: var(--color-accent);
+}
+
+.landing-lead {
+  max-width: 660px;
+  margin: 0;
+  color: var(--color-muted);
+  font-size: 1.25rem;
+  line-height: 1.55;
+}
+
+.landing-actions,
+.landing-stores {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 14px;
+}
+
+.landing-actions {
+  margin-block-start: 12px;
+}
+
+.landing-stores {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.landing-store {
+  display: flex;
+}
+
+/* A store with no page yet: its TV and "Coming soon", on a dashed hairline, no link. */
+.landing-store--soon {
+  flex-direction: column;
+  justify-content: center;
+  min-height: var(--button-height);
+  padding: 6px 28px;
+  border: 1px dashed var(--color-line-strong);
+  border-radius: var(--radius-pill);
+}
+
+.landing-store__name {
+  color: var(--color-text);
+  font-weight: 700;
+  line-height: 1.25;
+}
+
+.landing-store__soon {
+  color: var(--color-muted);
+  font-size: 0.8125rem;
+  line-height: 1.25;
+}
+
+.landing-note {
+  margin: 0;
+  color: var(--color-muted);
+  font-size: var(--text-small);
+}
+
+/* The app on a TV: a bezel round the capture, and the light it throws on the wall behind (static, never under text). */
+.landing-tv {
+  position: relative;
+  width: 100%;
+  max-width: 960px;
+  margin-block-start: 40px;
+}
+
+.landing-glow {
+  position: absolute;
+  top: -12%;
+  right: -10%;
+  bottom: -12%;
+  left: -10%;
+  background:
+    radial-gradient(closest-side at 32% 55%, var(--color-glow-teal), transparent 72%),
+    radial-gradient(closest-side at 70% 42%, var(--color-glow-violet), transparent 72%);
+  filter: blur(48px);
+  pointer-events: none;
+}
+
+/* The bezel: a dark plastic gradient and a hairline, the TV's own colours rather than the page's tokens. */
+.landing-tv__frame {
+  position: relative;
+  padding: 10px;
+  border-radius: 22px;
+  background: linear-gradient(180deg, #1a222c, #0c1016);
+  box-shadow:
+    0 0 0 1px rgba(255, 255, 255, 0.08),
+    0 40px 120px -30px rgba(0, 0, 0, 0.9);
+}
+
+.landing-tv__frame picture {
+  display: block;
+}
+
+.landing-tv__picture {
+  display: block;
+  width: 100%;
+  height: auto;
+  border-radius: 14px;
+}
+
+/* The facts strip: frosted glass over the glow where the browser blurs, the solid panel elsewhere. */
+.landing-facts {
+  position: relative;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  width: 100%;
+  margin: 16px 0 0;
+  padding: 0;
+  border: 1px solid var(--color-line);
+  border-radius: var(--radius-strip);
+  background: var(--color-panel);
+  list-style: none;
+  text-align: start;
+}
+
+@supports (backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px)) {
+  .landing-facts {
+    background: var(--color-panel-glass);
+    -webkit-backdrop-filter: var(--glass-blur);
+    backdrop-filter: var(--glass-blur);
+  }
+}
+
+.landing-fact {
+  display: flex;
+  flex-direction: column;
+  padding: 24px 28px;
+}
+
+.landing-fact__title {
+  font-weight: 700;
+  line-height: 1.3;
+}
+
+.landing-fact__text {
+  color: var(--color-muted);
+  font-size: 0.875rem;
+  line-height: 1.4;
+}
+
+/* The sections: 120 px apart on a desktop, 64 px on a phone (tokens.css). */
+.landing-section {
+  max-width: var(--container);
+  margin: 0 auto;
+  padding: var(--space-section) var(--gutter) 0;
+}
+
+.landing-section--reading {
+  max-width: var(--container-reading);
+}
+
+.landing-what {
+  text-align: center;
+}
+
+.landing-eyebrow {
+  margin: 0;
+  color: var(--color-accent);
+  font-family: var(--font-text);
+  font-size: 0.875rem;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+}
+
+.landing-statement {
+  margin: 20px 0 0;
+  font-size: clamp(1.375rem, 3vw, 2rem);
+  font-weight: 500;
+  line-height: 1.35;
+  letter-spacing: -0.015em;
+}
+
+.landing-statement__rest {
+  color: var(--color-muted);
+}
+
+.landing-h2 {
+  margin: 0 0 40px;
+  font-size: var(--text-h2);
+  font-weight: 700;
+  line-height: 1.1;
+  letter-spacing: var(--tracking-h2);
+}
+
+.landing-h2--panel {
+  margin: 0;
+  font-size: 2rem;
+  line-height: 1.2;
+}
+
+.landing-h3 {
+  margin: 0;
+  font-size: var(--text-h3);
+  font-weight: 700;
+  line-height: 1.25;
+  letter-spacing: -0.015em;
+}
+
+/* Arabic: no letter-spacing and taller lines (the spec). */
+.landing-eyebrow:lang(ar),
+.landing-statement:lang(ar),
+.landing-h3:lang(ar) {
+  letter-spacing: 0;
+}
+
+.landing-h2:lang(ar),
+.landing-h3:lang(ar),
+.landing-statement:lang(ar) {
+  line-height: 1.5;
+}
+
+/* What it does: two large tiles, then the small ones, three to a row. */
+.landing-tiles {
+  display: grid;
+  grid-template-columns: repeat(12, minmax(0, 1fr));
+  gap: 20px;
+}
+
+.landing-tile {
+  display: flex;
+  flex-direction: column;
+  grid-column: span 4;
+  gap: 12px;
+  padding: 28px;
+  border: 1px solid var(--color-line);
+  border-radius: var(--radius-card);
+  background: var(--color-panel);
+}
+
+.landing-tile--large {
+  grid-column: span 6;
+  gap: 16px;
+  padding: 32px;
+  background: linear-gradient(160deg, var(--color-accent-soft), var(--color-panel) 55%);
+}
+
+/* The second large tile in the glow's violet (its soft tint, as the accent's). */
+.landing-tile--large + .landing-tile--large {
+  background: linear-gradient(200deg, rgba(124, 108, 255, 0.14), var(--color-panel) 55%);
+}
+
+.landing-tile__text {
+  margin: 0;
+  color: var(--color-muted);
+  font-size: 1rem;
+  line-height: 1.55;
+}
+
+/* How it works: three numbered cards (the numbers are CSS counters, so each step's text stays its own). */
+.landing-steps {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 20px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  counter-reset: landing-step;
+}
+
+.landing-step {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  padding: 28px;
+  border: 1px solid var(--color-line);
+  border-radius: var(--radius-card);
+  background: var(--color-panel);
+  counter-increment: landing-step;
+}
+
+.landing-step::before {
+  content: counter(landing-step);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  border: 1.5px solid var(--color-accent);
+  border-radius: 50%;
+  color: var(--color-accent);
+  font-family: var(--font-heading);
+  font-size: 1.25rem;
+  font-weight: 700;
+  line-height: 1;
+}
+
+/* The licence (only with prices): its points, then the link to the visitor's prices on /buy. */
+.landing-points {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  max-width: 780px;
+  margin: 0 0 32px;
+  padding: 0;
+  list-style: none;
+}
+
+.landing-point {
+  position: relative;
+  padding-inline-start: 22px;
+  color: var(--color-text-soft);
+}
+
+.landing-point::before {
+  content: '';
+  position: absolute;
+  top: calc(0.8em - 4px);
+  inset-inline-start: 0;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--color-accent);
+}
+
+/* On a wide screen the title and the link take the start column and the points a card beside them (the board's two columns). */
+@media (min-width: 961px) {
+  .landing-licence {
+    display: grid;
+    grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
+    grid-template-rows: auto 1fr;
+    column-gap: 48px;
+    align-items: start;
+  }
+
+  .landing-licence > .landing-h2 {
+    grid-column: 1;
+    grid-row: 1;
+  }
+
+  .landing-licence > .landing-button {
+    grid-column: 1;
+    grid-row: 2;
+    justify-self: start;
+  }
+
+  .landing-licence > .landing-points {
+    grid-column: 2;
+    grid-row: 1 / span 2;
+    gap: 16px;
+    max-width: none;
+    margin: 0;
+    padding: 32px;
+    border: 1px solid var(--color-line);
+    border-radius: var(--radius-card);
+    background: var(--color-panel);
+  }
+}
+
+/* Your privacy: a large panel, the policy's sentence and its link. */
+.landing-panel {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 14px;
+  padding: 48px;
+  border: 1px solid var(--color-line);
+  border-radius: var(--radius-panel);
+  background: var(--color-panel);
+}
+
+.landing-panel__text {
+  max-width: 780px;
+  margin: 0;
+  color: var(--color-text-soft);
+  font-size: 1.25rem;
+  line-height: 1.5;
+}
+
+.landing-link {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--tap);
+  color: var(--color-accent);
+  font-weight: 700;
+  text-underline-offset: 4px;
+}
+
+/* The questions: each a <details>, opened by its question; a plus that turns to a cross. */
+.landing-questions {
+  border-block-start: 1px solid var(--color-line);
+}
+
+.landing-question {
+  border-block-end: 1px solid var(--color-line);
+}
+
+.landing-question__q {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  min-height: 64px;
+  padding: 12px 0;
+  font-size: 1.1875rem;
+  font-weight: 700;
+  line-height: 1.35;
+  list-style: none;
+  cursor: pointer;
+}
+
+.landing-question__q::-webkit-details-marker {
+  display: none;
+}
+
+/* The "+" lives in an aria-hidden span, so a screen reader doesn't read it after each question. */
+.landing-question__mark {
+  flex: none;
+  color: var(--color-accent);
+  font-size: 1.5rem;
+  font-weight: 400;
+  line-height: 1;
+  transition: transform var(--duration-press) var(--ease-out);
+}
+
+.landing-question__mark::after {
+  content: '+';
+}
+
+.landing-question[open] > .landing-question__q > .landing-question__mark {
+  transform: rotate(45deg);
+}
+
+.landing-question__a {
+  max-width: 720px;
+  margin: 0 0 24px;
+  color: var(--color-muted);
+}
+
+/* The email updates: SubscribeForm's own classes, in a panel with the violet tint. */
+.landing .home__section {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin: 0;
+  padding: 48px;
+  border: 1px solid var(--color-line);
+  border-radius: var(--radius-panel);
+  background: linear-gradient(160deg, rgba(124, 108, 255, 0.12), var(--color-panel) 60%);
+}
+
+.landing .home__heading {
+  margin: 0;
+  font-size: 2rem;
+  font-weight: 700;
+  line-height: 1.2;
+  letter-spacing: -0.02em;
+}
+
+.landing .home__heading:lang(ar) {
+  line-height: 1.5;
+  letter-spacing: 0;
+}
+
+.landing .home__p {
+  margin: 0;
+  color: var(--color-muted);
+}
+
+.landing .home__form {
+  margin: 12px 0 0;
+}
+
+.landing .home__label {
+  display: block;
+  margin: 0 0 8px;
+  font-size: var(--text-small);
+  font-weight: 700;
+}
+
+.landing .home__row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+
+.landing .home__input {
+  flex: 1 1 14rem;
+  min-width: 0;
+  min-height: 52px;
+  padding: 0 18px;
+  border: 1px solid var(--color-line-strong);
+  border-radius: var(--radius-pill);
+  background: var(--color-bg);
+  color: var(--color-text);
+  font: inherit;
+  text-align: start;
+}
+
+.landing .home__input[aria-invalid='true'] {
+  border-color: var(--color-warn);
+}
+
+.landing .home__button {
+  flex: 0 0 auto;
+  min-height: 52px;
+  padding: 0 26px;
+  border: 0;
+  border-radius: var(--radius-pill);
+  background: var(--color-accent);
+  color: var(--color-on-accent);
+  font: inherit;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.landing .home__button:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
+/* home.css' own focus rules read the old page's colours, which aren't set here: the accent ring again. */
+.landing .home__input:focus-visible,
+.landing .home__button:focus-visible,
+.landing .home__note:focus-visible {
+  outline: 2px solid var(--color-accent);
+  outline-offset: 3px;
+}
+
+.landing .home__note {
+  min-height: 1.6em;
+  margin: 12px 0 0;
+  color: var(--color-text);
+}
+
+.landing .home__note--warn {
+  color: var(--color-warn);
+}
+
+.landing .home__back {
+  display: inline-flex;
+  align-items: center;
+  align-self: flex-start;
+  min-height: var(--tap);
+  color: var(--color-accent);
+}
+
+/* Narrower screens: the section links go (the skip link and the sections stay), the cards take more of the row. */
+@media (max-width: 960px) {
+  .landing-nav {
+    display: none;
+  }
+
+  .landing-tile,
+  .landing-tile--large {
+    grid-column: span 6;
+  }
+}
+
+@media (max-width: 760px) {
+  .landing-steps {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* A phone, or any touch screen: every target 48 px. */
+@media (max-width: 640px), (pointer: coarse) {
+  .landing-button--small {
+    min-height: var(--tap);
+  }
+}
+
+@media (max-width: 640px) {
+  /* On a phone the hero's buttons are the first thing under the header: "Get Lablo" would only repeat them on a row of its own. */
+  .landing-button--small {
+    display: none;
+  }
+
+  .landing-hero {
+    gap: 20px;
+    padding-block-start: 40px;
+  }
+
+  .landing-lead {
+    font-size: var(--text-body);
+  }
+
+  .landing-actions,
+  .landing-stores {
+    flex-direction: column;
+    align-items: stretch;
+    width: 100%;
+  }
+
+  .landing-actions > .landing-button,
+  .landing-store > .landing-button {
+    flex: 1 1 auto;
+  }
+
+  .landing-tv {
+    margin-block-start: 16px;
+  }
+
+  .landing-tv__frame {
+    padding: 6px;
+    border-radius: 14px;
+  }
+
+  .landing-tv__picture {
+    border-radius: 9px;
+  }
+
+  .landing-fact {
+    padding: 16px 20px;
+  }
+
+  .landing-h2 {
+    margin-block-end: 24px;
+  }
+
+  .landing-tiles {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .landing-tile,
+  .landing-tile--large {
+    grid-column: auto;
+    padding: 24px;
+  }
+
+  .landing-panel,
+  .landing .home__section {
+    padding: 28px 24px;
+  }
+
+  .landing-panel__text {
+    font-size: var(--text-body);
+  }
+}
+
+@media (hover: hover) {
+  .landing-nav__link:hover {
+    color: var(--color-text);
+  }
+
+  .landing-button:hover {
+    transform: translateY(-1px);
+  }
+
+  .landing-button--quiet:hover {
+    border-color: var(--color-accent);
+    background: var(--color-accent-soft);
+  }
+
+  .landing-link:hover {
+    text-decoration-thickness: 2px;
+  }
+
+  .landing-question__q:hover > .landing-question__mark {
+    transform: scale(1.15);
+  }
+
+  .landing-question[open] > .landing-question__q:hover > .landing-question__mark {
+    transform: rotate(45deg) scale(1.15);
+  }
+}

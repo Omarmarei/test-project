@@ -181,20 +181,31 @@ Cloudflare: "Cloudflare will close a WebSocket connection when no data is transm
 - Cloudflare's own releases: "we may restart servers, which terminates WebSockets connections."
 - The TV's client and the phone's both reconnect after a drop (steps 77c1 and 77d1). Keep Cloudflare's default (deferred) updates for the relay.
 
+### Checked on Cloudflare (step 34, leg 428, 2026-12-09)
+
+The relay runs as the Worker `lablo-relay` on the custom domain `relay.lablo.net`, on Workers Free (decision 18). Checked from one home address (IPv4, Cloudflare location MXP):
+- **The routes:** `GET /v1/health` 200 `{"ok":true}`, `no-store` and `*` as above; elsewhere 404; a join without the upgrade 426.
+- **One room end to end:** open 201 with `exp` 12 h ahead; both seats' `state` notices; 64 bytes one way and 65,536 the other, unchanged; `ping` → `pong` (248 ms), reaching nobody; 65,537 bytes close the sender with 1009.
+- **A client can't set its own `cf-connecting-ip`:** Cloudflare's edge refuses a request that carries it, with 403 `error code: 1000`, before the Worker runs (so it costs nothing either).
+- **The cap of 50 live rooms is exact:** the 51st open got 429 with `Retry-After: 60`. **A room's end frees its place:** opens got 429 until 23:21:36 (Cairo), then 201 at 23:21:47, about 10 min after the first room's last socket left (its idle time).
+- **An idle socket lives at least 10 minutes:** a seated socket that sent and received nothing for 10 min (its peer pinged every 30 s, answered by the runtime) was still open after it, and a frame then reached it. The pinging socket too (20 pongs).
+- **The replacement's close (4001), as locally:** to a socket that had pinged, the close frame came in 257 and 752 ms and the close event in 501 and 959 ms (two runs); to one that never pinged, the frame in 1.4 s but the close event only after 11.7 s (the room's hibernation, "Known behaviour" below). Both clients ping as each socket opens, so they get theirs at once. A seat keeps its first key for the room's life: another key on it gets 4409, live too.
+- **The per-minute limits are approximate.** 47 opens in about 75 s from one address all passed until the cap stopped them. Cloudflare: "Rate limits are approximate and apply separately in each Cloudflare location", and "Counts are eventually consistent: each check uses a local count, and updates reach other running instances in the background" ([rate-limit binding](https://developers.cloudflare.com/workers/runtime-apis/bindings/rate-limit/)). So the cap is what bounds an address's rooms: 50 at once, and since a room lives at least 10 min (its idle time with no socket), about 5 new rooms a minute after the first 50. The join limit (60 a minute) is the same kind of binding, so a client reconnecting in a loop is bounded only roughly; Workers Free's daily request limit bounds what it costs until Workers Paid.
+
 ### Still to check on Cloudflare (step 34)
 
-- How long an idle socket lives (no number in the docs). Run a 10-minute idle session against the deployed relay, with and without the heartbeat.
-- The close timing: the room's 4000 and a replacement's 4001 to a client that pinged, and to one that didn't.
-- The limits from one address over a real network, and the load run's numbers against the deployed relay (from this PC: the round trip includes the internet).
-- That a client can't set its own `cf-connecting-ip`.
+- How long an idle socket lives past 10 minutes (an hour's run, with and without the heartbeat).
+- The close timing of the room's 4000 at its end (12 h after the open).
+- The load run's numbers against the deployed relay (from this PC: the round trip includes the internet).
 - In the billing page, after a day: requests and GB-s for a few test sessions, and whether pings count as requests; the rows written per room (about 4 for the cost guard, "What abuse could cost").
-- The cap (step 78y3): 50 rooms from one address (5 minutes at the open limit), the 51st refused with 429, and a room's end freeing its place.
 - The spending limit, on Cloudflare's own pages: what the Workers and Durable Objects limits cover, what reaching them stops, and the email alerts.
 
 ## Step 34 (with Omar)
 
-These need Omar's word:
-- a Cloudflare account on the **Workers Paid plan** (the Free plan's daily limits are one abuser's: "Abuse and load"), with billing notifications and the US$15 spending limit ("What abuse could cost");
+**Done in leg 428 (2026-12-09), on Workers Free:** the route, the namespace ids (the account had no other Worker), `wrangler deploy` (version `03b43f12`), the secret, and the live checks ("Checked on Cloudflare" above). Decision 18 keeps Workers Free until the first paid sale; the Paid plan and its spending limit below come then. `LABLO_RELAY_ORIGIN` was already `https://relay.lablo.net` in Vercel.
+
+These needed Omar's word:
+- a Cloudflare account on the **Workers Paid plan** (from the first paid sale, decision 18) (the Free plan's daily limits are one abuser's: "Abuse and load"), with billing notifications and the US$15 spending limit ("What abuse could cost");
 - step 78y3's cost guard, merged before the first deploy, and its secret set before it: `wrangler secret put LABLO_RELAY_ADDRESS_KEY` from `apps/relay`, given 32 random bytes as base64 (`openssl rand -base64 32`), kept nowhere else. Without it every open answers 500. A new key only restarts the counts (each address's old object is never asked again; its rooms' releases still reach it);
 - a custom domain or route for the relay, in a zone with "Pseudo IPv4" off; `wrangler.json` gets the route and `"workers_dev": false` (done in leg 428: the custom domain `relay.lablo.net`; Omar turned "Pseudo IPv4" off on lablo.net on 2026-12-09);
 - checking the rate-limit namespace ids;

@@ -1,12 +1,14 @@
 /**
  * `/`, the landing page (RELAY step 83a): the language from `?lang=en|ar|fr|es`, else the browser's
  * `Accept-Language`, else English, as the legal pages. Unlike the phone page it may be found and
- * indexed. The stores' links are the server's env (`storePages`), read per request.
+ * indexed. The stores' links are the server's env (`storePages`), read per request, and so is the
+ * sale's switch (`homeHasPrices`, step 89d): the page's two states.
  */
 import type { Metadata } from 'next';
 import { headers } from 'next/headers';
 import type { ReactNode } from 'react';
 import { HomePage } from '../home/HomePage';
+import { homeHasPrices } from '../home/home-words';
 import { t } from '../phone/catalog';
 import type { Lang } from '../phone/lang';
 import { pickLang } from '../phone/lang';
@@ -26,5 +28,5 @@ export async function generateMetadata(props: PageProps): Promise<Metadata> {
 }
 
 export default async function Page(props: PageProps): Promise<ReactNode> {
-  return <HomePage lang={await langOf(props)} stores={storePages()} />;
+  return <HomePage lang={await langOf(props)} stores={storePages()} prices={homeHasPrices()} />;
 }

@@ -1,5 +1,10 @@
-import type { LegalLang } from '@lablo/protocol/legal';
+import type { LegalDocId, LegalLang } from '@lablo/protocol/legal';
 import type { Lang } from '../phone/lang';
+
+/** The path of a document (here since step 89a, so the site's footer links it without the legal page's styles). */
+export function legalPath(id: LegalDocId): string {
+  return id === 'terms' ? '/terms' : '/privacy';
+}
 
 /**
  * The legal text's language for a page in `lang` (RELAY step 84e2): since step 84e3 every language

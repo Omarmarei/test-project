@@ -1,0 +1,60 @@
+/*
+ * The new look's base (RELAY step 89a, docs/design/site-redesign.md), loaded once by the root
+ * layout after tokens.css. Everything below `body` applies inside `.site`, the class a page's root
+ * takes when it moves to the new look (89d-89g): a page that hasn't moved yet looks as it did.
+ */
+html {
+  color-scheme: dark;
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+}
+
+body {
+  margin: 0;
+  background: var(--color-bg);
+}
+
+.site {
+  min-height: 100vh;
+  background: var(--color-bg);
+  color: var(--color-text);
+  font-family: var(--font-text);
+  font-size: var(--text-body);
+  line-height: var(--leading-text);
+}
+
+.site *,
+.site *::before,
+.site *::after {
+  box-sizing: border-box;
+}
+
+/* Headings in the display face, balanced over their lines. */
+.site :where(h1, h2, h3) {
+  font-family: var(--font-heading);
+  text-wrap: balance;
+}
+
+/* One focus ring for everything one can reach by keyboard, in the accent (about 10:1 on the ground). */
+.site :focus-visible {
+  outline: 2px solid var(--color-accent);
+  outline-offset: 3px;
+}
+
+/* A tap answers at once: no grey flash, no double-tap zoom wait. */
+.site :where(a, button, summary, label, input, select, textarea) {
+  -webkit-tap-highlight-color: transparent;
+  touch-action: manipulation;
+}
+
+/* Under "reduce motion", nothing moves: entrances and hovers end at once. */
+@media (prefers-reduced-motion: reduce) {
+  .site *,
+  .site *::before,
+  .site *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
