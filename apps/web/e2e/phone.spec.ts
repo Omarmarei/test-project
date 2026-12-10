@@ -110,6 +110,8 @@ test.describe('in Arabic', () => {
     await set.report('auth_failed');
     await expect(page.getByTestId('result')).toHaveAttribute('data-status', 'auth_failed');
     await expect(page.getByTestId('result')).toHaveText(AR['done.auth_failed'] as string);
+    // A failure's chip in the danger colour (RELAY step 89g1).
+    expect(await resultColour(page)).toBe(await colourOf(page, '--color-danger'));
     await shot(page, 'phone-done-failed-ar');
 
     // "Fix and send again": a new code, the values kept.
@@ -393,6 +395,69 @@ test('the language toggle keeps what was typed', async ({ page, tv }) => {
   expect(new URL(page.url()).hash).toBe('');
 });
 
+/** A token's colour as the page computes it (`rgb(…)`), read through a probe, so a check compares like with like. */
+async function colourOf(page: Page, token: string): Promise<string> {
+  return page.evaluate((name) => {
+    const probe = document.createElement('i');
+    probe.style.color = `var(${name})`;
+    document.body.append(probe);
+    const colour = getComputedStyle(probe).color;
+    probe.remove();
+    return colour;
+  }, token);
+}
+
+/** The result line's colour: a good outcome's chip in the success colour, a failed one's in the danger colour. */
+async function resultColour(page: Page): Promise<string> {
+  return page.getByTestId('result').evaluate((element) => getComputedStyle(element).color);
+}
+
+test('the frame in the new look on /p and /r: the mark and the name, the languages as pills on its line, the note with no side border (RELAY step 89g1)', async ({ page, tv }) => {
+  const set = await tv();
+  const pages = [
+    { path: set.qrPath, root: 'phone', ready: page.locator('#server') },
+    { path: '/r?lang=en', root: 'remote', ready: page.getByTestId('code') },
+  ];
+  for (const { path, root, ready } of pages) {
+    await page.goto(path);
+    await expect(ready).toBeVisible();
+    for (const lang of ['en', 'ar'] as const) {
+      if (lang === 'ar') await page.getByTestId('lang-ar').click();
+      await expect(page.getByTestId(root)).toHaveAttribute('lang', lang);
+      await page.evaluate(() => document.fonts.ready);
+      const frame = await page.getByTestId(root).evaluate((element) => {
+        const middle = (box: DOMRect | undefined): number => (box === undefined ? NaN : box.top + box.height / 2);
+        const brand = element.querySelector('.phone__brand');
+        const note = element.querySelector('.phone__private');
+        const style = note === null ? null : getComputedStyle(note);
+        const title = element.querySelector('h1.phone__title');
+        return {
+          root: element.className,
+          // A TV's or a source's name can be one long word (step 89h).
+          titleWrap: title === null ? null : getComputedStyle(title).overflowWrap,
+          mark: brand?.querySelector('svg.site-mark')?.getAttribute('aria-hidden') ?? null,
+          name: brand?.querySelector('[translate="no"]')?.textContent ?? null,
+          brand: middle(brand?.getBoundingClientRect()),
+          pills: [...element.querySelectorAll('[data-testid="lang"] > button')].map((pill) => ({ name: pill.className, height: pill.getBoundingClientRect().height, middle: middle(pill.getBoundingClientRect()) })),
+          note: style === null ? null : { start: style.borderInlineStartWidth, align: style.textAlign },
+        };
+      });
+      const where = `${path} ${lang}`;
+      expect(frame.root, where).toBe('site phone');
+      expect(frame.titleWrap, where).toBe('anywhere');
+      expect(frame.mark, where).toBe('true');
+      expect(frame.name, where).toBe(t(lang, 'app.name'));
+      expect(frame.pills.map((pill) => pill.name), where).toEqual(['site-lang phone__lang', 'site-lang phone__lang', 'site-lang phone__lang']);
+      for (const pill of frame.pills) {
+        expect(pill.height, where).toBeGreaterThanOrEqual(47.5);
+        // At 412 px the three share the brand's line.
+        expect(Math.abs(pill.middle - frame.brand), where).toBeLessThan(2);
+      }
+      expect(frame.note, where).toEqual({ start: '0px', align: 'center' });
+    }
+  }
+});
+
 test('the server renders the language before any script runs', async ({ request, address }) => {
   const html = async (path: string, acceptLanguage: string): Promise<string> => {
     const answer = await request.get(path, { headers: { 'accept-language': acceptLanguage, 'x-forwarded-for': address } });
@@ -401,23 +466,24 @@ test('the server renders the language before any script runs', async ({ request,
   };
   const arabic = await html('/p', 'ar-SA,ar;q=0.9,en;q=0.8');
   expect(arabic).toContain('<html lang="ar" dir="rtl"');
-  expect(arabic).toContain('<div class="phone" lang="ar" dir="rtl" data-testid="phone" data-view="starting">');
+  // `site` beside `phone` since the new look (RELAY step 89g1): base.css acts only inside `.site`.
+  expect(arabic).toContain('<div class="site phone" lang="ar" dir="rtl" data-testid="phone" data-view="starting">');
   expect(arabic).toContain(`<title>${AR['meta.title'] as string}</title>`);
   expect(arabic).toContain('<meta name="robots" content="noindex, nofollow"/>');
 
   // `?lang` wins for the page; the document follows once the page runs.
   const asked = await html('/p?lang=ar', 'en-US,en;q=0.9');
   expect(asked).toContain('<html lang="en" dir="ltr"');
-  expect(asked).toContain('<div class="phone" lang="ar" dir="rtl"');
+  expect(asked).toContain('<div class="site phone" lang="ar" dir="rtl"');
   expect(asked).toContain(`<title>${AR['meta.title'] as string}</title>`);
 
   const english = await html('/p?lang=en', 'ar');
-  expect(english).toContain('<div class="phone" lang="en" dir="ltr"');
+  expect(english).toContain('<div class="site phone" lang="en" dir="ltr"');
   expect(english).toContain(`<title>${EN['meta.title']}</title>`);
   // A language the site doesn't have is passed over for one it has (French and Spanish since step 84e2), else English.
-  expect(await html('/p', 'de-DE,fr;q=0.5')).toContain('<div class="phone" lang="fr" dir="ltr"');
-  expect(await html('/p', 'de-DE,es;q=0.5')).toContain('<div class="phone" lang="es" dir="ltr"');
-  expect(await html('/p', 'de-DE')).toContain('<div class="phone" lang="en" dir="ltr"');
+  expect(await html('/p', 'de-DE,fr;q=0.5')).toContain('<div class="site phone" lang="fr" dir="ltr"');
+  expect(await html('/p', 'de-DE,es;q=0.5')).toContain('<div class="site phone" lang="es" dir="ltr"');
+  expect(await html('/p', 'de-DE')).toContain('<div class="site phone" lang="en" dir="ltr"');
 });
 
 test.describe('the link to a Lablo code (RELAY step 73b2a)', () => {
@@ -458,6 +524,8 @@ test.describe('the link to a Lablo code (RELAY step 73b2a)', () => {
     await expect(page.locator('h1')).toHaveText(EN['done.joinedTitle']);
     // The TV takes it from here: nothing to press, and no new code needed.
     await expect(page.getByTestId('result')).toHaveClass('phone__result');
+    // A good outcome's chip in the success colour (RELAY step 89g1).
+    expect(await resultColour(page)).toBe(await colourOf(page, '--color-success'));
     await expect(page.getByText(EN['done.newCode'])).toHaveCount(0);
     await expect(phone(page).getByRole('button', { name: EN['done.fix'] })).toHaveCount(0);
     await expect(phone(page).getByRole('button', { name: EN['done.another'] })).toHaveCount(0);

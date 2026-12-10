@@ -295,6 +295,57 @@ const typeInput = (page: Page) => page.getByTestId('type-input');
 const typeLabel = (page: Page) => page.getByTestId('type-label');
 const grouped = (sas: string): string => `${sas.slice(0, 3)} ${sas.slice(3)}`;
 
+/**
+ * The remote's controls in the site's look (step 89g2, the artboard `A-Remote.dc.html`), at 412 and
+ * 320 px: the tabs one pill track, the chosen tab a light pill; "Done" in the soft accent; the keys
+ * pills; the arrows 64 px round keys on a 248 px round disc, OK 84 px in the accent with its glow,
+ * in the disc's middle; the colour keys in the remote's colours; the glow behind the pad, never
+ * wider than the page.
+ */
+async function padLooks(page: Page): Promise<void> {
+  const size = page.viewportSize()!;
+  for (const width of WIDTHS) {
+    await page.setViewportSize({ width, height: size.height });
+    const look = await page.evaluate(() => {
+      const of = (selector: string): HTMLElement => document.querySelector<HTMLElement>(selector)!;
+      const style = (selector: string) => getComputedStyle(of(selector));
+      const box = (selector: string) => of(selector).getBoundingClientRect();
+      const glow = getComputedStyle(of('[data-testid="pad"]'), '::before');
+      const centre = (r: DOMRect) => ({ x: r.x + r.width / 2, y: r.y + r.height / 2 });
+      return {
+        track: style('[data-testid="tabs"]').borderRadius,
+        chosen: [style('[role="tab"][aria-selected="true"]').backgroundColor, style('[role="tab"][aria-selected="true"]').color],
+        other: style('[role="tab"][aria-selected="false"]').backgroundColor,
+        done: [style('[data-testid="type-done"]').backgroundColor, style('[data-testid="type-done"]').color],
+        keys: ['BACK', 'PLAY_PAUSE', 'CH_UP', 'RED'].map((key) => style(`[data-key="${key}"]`).borderRadius),
+        colours: ['RED', 'GREEN', 'YELLOW', 'BLUE'].map((key) => style(`[data-key="${key}"]`).backgroundColor),
+        disc: { w: box('.phone__dpad').width, h: box('.phone__dpad').height, radius: style('.phone__dpad').borderRadius, centre: centre(box('.phone__dpad')) },
+        arrows: ['UP', 'LEFT', 'RIGHT', 'DOWN'].map((key) => [box(`[data-key="${key}"]`).width, box(`[data-key="${key}"]`).height, style(`[data-key="${key}"]`).borderRadius]),
+        ok: { w: box('[data-key="OK"]').width, h: box('[data-key="OK"]').height, bg: style('[data-key="OK"]').backgroundColor, shadow: style('[data-key="OK"]').boxShadow, centre: centre(box('[data-key="OK"]')) },
+        glow: { z: glow.zIndex, filter: glow.filter, width: parseFloat(glow.width) },
+        scroll: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+      };
+    });
+    expect(look.track).toBe('999px');
+    // The chosen tab #EEF2F7 with #07090D words; the others on the track's own fill.
+    expect(look.chosen).toEqual(['rgb(238, 242, 247)', 'rgb(7, 9, 13)']);
+    expect(look.other).toBe('rgba(0, 0, 0, 0)');
+    expect(look.done).toEqual(['rgba(63, 208, 194, 0.14)', 'rgb(63, 208, 194)']);
+    expect(look.keys).toEqual(['999px', '999px', '999px', '999px']);
+    expect(look.colours).toEqual(['rgb(210, 63, 63)', 'rgb(47, 158, 87)', 'rgb(216, 176, 44)', 'rgb(52, 112, 212)']);
+    expect([look.disc.w, look.disc.h, look.disc.radius]).toEqual([248, 248, '50%']);
+    for (const arrow of look.arrows) expect(arrow).toEqual([64, 64, '50%']);
+    expect([look.ok.w, look.ok.h, look.ok.bg]).toEqual([84, 84, 'rgb(63, 208, 194)']);
+    expect(look.ok.shadow).toContain('rgba(63, 208, 194, 0.5)');
+    expect(Math.abs(look.ok.centre.x - look.disc.centre.x)).toBeLessThan(0.5);
+    expect(Math.abs(look.ok.centre.y - look.disc.centre.y)).toBeLessThan(0.5);
+    expect([look.glow.z, look.glow.filter]).toEqual(['-1', 'blur(30px)']);
+    expect(look.glow.width).toBeLessThanOrEqual(width);
+    expect(look.scroll).toBe(0);
+  }
+  await page.setViewportSize(size);
+}
+
 /** This page's seat key for `room` in its `localStorage`, or null. */
 function seatOf(page: Page, room: string): Promise<string | null> {
   return page.evaluate(
@@ -527,7 +578,14 @@ async function tabsFit(page: Page): Promise<void> {
 
 /** `tabsFit`'s checks; `wider`: a tab must be wider than a third. Whether one is. */
 async function tabsShare(page: Page, wider: boolean): Promise<boolean> {
-  const row = (await page.getByTestId('tabs').boundingBox())!;
+  // The row inside its track's hairline and padding (step 89g2: one pill track round the tabs).
+  const row = await page.getByTestId('tabs').evaluate((track) => {
+    const box = track.getBoundingClientRect();
+    const style = getComputedStyle(track);
+    const start = parseFloat(style.borderLeftWidth) + parseFloat(style.paddingLeft);
+    const end = parseFloat(style.borderRightWidth) + parseFloat(style.paddingRight);
+    return { x: box.x + start, width: box.width - start - end };
+  });
   const tabs = await page
     .getByTestId('tabs')
     .locator('[role="tab"]')
@@ -1837,6 +1895,7 @@ test('the QR link: waiting for the TV, the six digits on both, connected, the TV
   await expect.poll(() => tv.keys).toEqual(['UP', 'OK', 'BACK', 'CH_UP', 'DIGIT_7', 'DIGIT_0', 'RED', 'PLAY_PAUSE']);
   await expect(keyNote(page)).toHaveCount(0);
   await fits(page, 'remote-pad-en');
+  await padLooks(page);
   // A key the TV refuses: the line says so until the TV takes one.
   tv.refusing = true;
   await padKey(page, 'DOWN').click();
@@ -2358,6 +2417,7 @@ test.describe('in Arabic', () => {
     await padKey(page, 'RIGHT').click();
     await expect.poll(() => tv.keys).toEqual(['RIGHT']);
     await fits(page, 'remote-pad-ar');
+    await padLooks(page);
     tv.refusing = true;
     await padKey(page, 'OK').click();
     await expect(keyNote(page)).toHaveText(AR['remote.keyRefused'] as string);

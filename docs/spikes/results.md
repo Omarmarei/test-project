@@ -326,6 +326,13 @@ Relay leg 430, at Omar's word of 2026-12-10 ~04:30 Cairo ("Tv is on."): the LG's
   - **Removal:** Settings › Trusted phones › "Test helper" › Remove; then the phone's Connect read "Couldn't connect to LG TV. Lablo isn't open on that TV" after about 2.4 s. The TV doesn't answer a removed phone, so the phone can't tell removal from a closed app.
   - **The network:** the phone's requests went only to `lablo.net` (to be kept: 11) and `relay.lablo.net` (2 for each session): nothing to the home network, so a phone network changes only the round trip. Not run: a real phone on mobile data, "Allow" with the parental PIN (this TV has none), and a source added through `/h` (it would put a third test source on Omar's TV; the e2e of 79e2 covers it).
 
+## From the LG TV (2026-12-10, legs 434-441): the 8 h soak, lost to the TV's standby
+
+- **Started 09:55:45 Cairo** (leg 434) on the store build of `cbaab20`: live `101.ts` from the fixed mock, muted, with the media-event recorder; readings every 60 min (`artifacts/434-tools/readings.log`).
+- **Hour 1: pass.** Same `navigationStart`, one 5 s stall (during a mutation run's builds on the PC), heaps after GC flat: the page 1.99 → 2.02 MB, the workers 0.47 and 0.69 MB.
+- **Hours 2-4: the TV silent** (no ping, the inspector refused) from between 10:56 and 11:56: most likely the LG's own standby. Leg 441 stopped the reader and the mock at 13:58. Lablo couldn't be closed, because the TV didn't answer.
+- **The 8 h soak stays open (step 42).** It needs a TV that stays awake for 8 hours. Dev Mode can't change the LG's standby settings.
+
 ## Still to run (step 16, closed in step 60)
 
 Step 16 closed on 2026-11-28 (relay step 60, leg 173). Samsung starts at 2020 since [ADR-015](../adr/ADR-015-samsung-minimum-tizen55.md), so the 2018 set and the Remote Test Lab are no longer needed. Each row below is **run**, **moved** to the step that now owns it, or **not needed**.

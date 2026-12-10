@@ -1,79 +1,103 @@
 /*
- * The phone page (RELAY steps 31b and 31d1): one column on the TV's colours (packages/ui tokens.css).
+ * The phone pages `/p`, `/r` and `/h` (RELAY steps 31b, 31d1, 77d2, 79c2), in the site's look
+ * "Afterglow" since step 89g (docs/design/site-redesign.md, the artboard `A-Remote.dc.html`): one
+ * column straight on the page's ground, no card around it, pill fields and buttons. The root is
+ * `site phone`, so base.css gives it the site's ground, text, fonts, focus ring and taps; the names
+ * below are the site's tokens (tokens.css) under this file's older short names.
  * Modern phone browsers only (Next 16's floor: Chrome 111, Safari 16.4), so directions are
- * logical properties and flexbox follows `dir`: no right-to-left copy to generate. System fonts:
- * the page loads nothing from another host. Every tap target is at least 48 px tall, and 48 px wide
- * unless it spans its row (step 78h1).
+ * logical properties and flexbox follows `dir`: no right-to-left copy to generate. Every tap
+ * target is at least 48 px tall, and 48 px wide unless it spans its row (step 78h1).
  */
 .phone {
-  --bg: #0b0f14;
-  --surface: #141b24;
-  --surface-raised: #1d2733;
-  --border: #2a3644;
-  --text: #e8eef5;
-  --muted: #9aabbe;
-  --accent: #2fb5a8;
-  --focus: #3fd0c2;
-  --on-accent: #04110f;
-  --danger: #ff6b63;
-  --success: #5cc98d;
-  min-height: 100vh;
-  background: var(--bg);
-  color: var(--text);
-  font-family: system-ui, -apple-system, 'Segoe UI', Roboto, 'Noto Sans', 'Noto Sans Arabic', Tahoma, sans-serif;
+  --bg: var(--color-bg);
+  --surface: var(--color-panel);
+  --surface-raised: var(--color-quiet-fill);
+  --border: var(--color-line-strong);
+  --text: var(--color-text);
+  --muted: var(--color-muted);
+  --accent: var(--color-accent);
+  --focus: var(--color-accent);
+  --on-accent: var(--color-on-accent);
+  --danger: var(--color-danger);
+  --success: var(--color-success);
+}
+
+/* Over base.css' `.site` (two classes, so whichever file loads last): the pages' sizes were set at 16 px. */
+.site.phone {
   font-size: 1rem;
   line-height: 1.5;
 }
 
-.phone *,
-.phone *::before,
-.phone *::after {
-  box-sizing: border-box;
-}
-
+/* The mark and the name, then the other three languages as the site header's pills. */
 .phone__header {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
+  gap: var(--space-8) 12px;
   max-width: 34rem;
+  min-height: 64px;
   margin: 0 auto;
-  padding: 1rem;
+  padding: var(--space-8) 20px;
 }
 
 .phone__brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  color: var(--color-text);
+  font-family: var(--font-heading);
+  font-size: 1.3125rem;
   font-weight: 700;
-  font-size: 1.25rem;
-  color: var(--accent);
+  letter-spacing: -0.02em;
 }
 
-/* The other three languages (step 84e2), shared with /r: apart, and wrapping beside the brand on a narrow phone. */
+/* The other three languages (step 84e2), shared with /r: wrapping beside the brand on a narrow phone. */
 .phone__langs {
   display: flex;
   flex-wrap: wrap;
   justify-content: flex-end;
-  gap: 0 1rem;
+  gap: var(--space-8);
+  margin-inline-start: auto;
+}
+
+/* `site-lang` drawn on a button: its font and height, as the site's links; a little narrower, so the three share the brand's line at 412 px. */
+.phone__langs .phone__lang {
+  min-height: var(--tap);
+  padding: 0 12px;
+  font-family: inherit;
+  cursor: pointer;
 }
 
 .phone__main {
   max-width: 34rem;
   margin: 0 auto;
-  padding: 0 1rem 2rem;
+  padding: var(--space-8) 20px var(--space-48);
 }
 
+/* A view: straight on the ground, as the artboard (no frame, so a 320 px phone keeps 280 px for the words). */
 .phone__card {
-  background: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: 0.75rem;
-  padding: 1.25rem 1rem;
+  padding: var(--space-8) 0 0;
 }
 
 .phone__title {
-  margin: 0 0 0.5rem;
-  font-size: 1.375rem;
-  line-height: 1.3;
+  margin: 0 0 var(--space-8);
+  font-size: 1.75rem;
+  font-weight: 700;
+  line-height: 1.15;
+  letter-spacing: var(--tracking-h2);
+  /* It can carry a TV's or a source's name, which may be one long word (89h). */
+  overflow-wrap: anywhere;
 }
 
-.phone__title:focus {
+.phone__title:lang(ar) {
+  line-height: 1.45;
+}
+
+/* A title takes the focus only to move the reading point: no ring round it (over base.css' ring). */
+.phone .phone__title:focus,
+.phone .phone__shelf-title:focus,
+.phone .phone__pick-title:focus {
   outline: none;
 }
 
@@ -98,21 +122,27 @@
 
 .phone__label {
   display: block;
-  margin: 0 0 0.25rem;
-  font-weight: 600;
+  margin: 0 0 6px;
+  font-size: 0.875rem;
+  font-weight: 700;
 }
 
+/* A field: a pill on the ground with a hairline, as the site's email field. */
 .phone__input {
   display: block;
   width: 100%;
-  min-height: 3rem;
-  padding: 0.5rem 0.75rem;
+  min-height: 52px;
+  padding: 0.5rem 18px;
   border: 1px solid var(--border);
-  border-radius: 0.5rem;
+  border-radius: var(--radius-pill);
   background: var(--surface-raised);
   color: var(--text);
   font: inherit;
   text-align: start;
+}
+
+.phone__input::placeholder {
+  color: var(--muted);
 }
 
 .phone__input--code {
@@ -149,15 +179,22 @@
   margin: 1rem 0 0;
 }
 
-/* After `.phone__button` in weight: "Done" sits beside the input, not under it. */
+/* The artboard's box: a 48 px pill field (its text stays at 16 px, so a phone doesn't zoom in on it). */
+.phone__type .phone__input {
+  min-height: var(--tap);
+}
+
+/* After `.phone__button` in weight: "Done" sits beside the input, not under it, in the soft accent (step 89g2). */
 .phone__type .phone__type-done {
   flex: 0 0 auto;
   width: auto;
   min-width: 3rem;
-  min-height: 3rem;
+  min-height: var(--tap);
   margin: 0;
-  margin-inline-start: 0.5rem;
-  padding: 0 1rem;
+  margin-inline-start: 10px;
+  padding: 0 20px;
+  background: var(--color-accent-soft);
+  color: var(--accent);
 }
 
 /* One line kept when the hint is empty: the pad doesn't move as the TV's field comes and goes. */
@@ -171,12 +208,18 @@
  * Three to a row (step 78e2): a third each while the words fit. A label a third can't hold (a 320 px
  * phone's own font: CI's Linux one gave "Channels" and "جهاز التحكم" more than a third) takes its own
  * width and the others share the rest, so no label spills or wraps. Narrow sides leave the words room.
+ * Since step 89g2 one pill track, as the artboard: the chosen tab a light pill on it. The tabs are
+ * 48 px (the artboard's 44 is under the phone pages' tap size), all in one weight, so a label keeps
+ * its width as it is chosen.
  */
 .phone__tabs {
   display: grid;
   grid-template-columns: repeat(3, minmax(max-content, 1fr));
   margin: 1rem 0 0;
-  border-bottom: 1px solid var(--border);
+  padding: var(--space-4);
+  border: 1px solid var(--color-line);
+  border-radius: var(--radius-pill);
+  background: var(--color-quiet-fill);
 }
 
 /* A helper's two tabs (RELAY step 79d2): the lineup and the TV's settings, half each. */
@@ -186,25 +229,26 @@
 
 .phone__tab {
   min-width: 0;
-  min-height: 3rem;
-  padding: 0.5rem 0.25rem;
+  min-height: var(--tap);
+  padding: 0 0.375rem;
   border: 0;
-  border-bottom: 3px solid transparent;
+  border-radius: var(--radius-pill);
   background: none;
   color: var(--muted);
   font: inherit;
   font-weight: 600;
+  cursor: pointer;
 }
 
 .phone__tab[aria-selected='true'] {
-  border-bottom-color: var(--accent);
-  color: var(--text);
+  background: var(--color-text);
+  color: var(--color-bg);
 }
 
 .phone__tab:focus-visible,
 .phone__hit:focus-visible {
   outline: 2px solid var(--focus);
-  outline-offset: -2px;
+  outline-offset: 2px;
 }
 
 /* The search (step 78d): the field, its line (kept when empty), then the hits as full-width buttons. */
@@ -223,19 +267,25 @@
   list-style: none;
 }
 
+/* A hit or a lineup row: a panel with a hairline, as the site's cards (step 89g2). */
 .phone__hit {
   display: block;
   width: 100%;
   min-height: 3.25rem;
   margin: 0 0 0.5rem;
-  padding: 0.5rem 0.75rem;
-  border: 1px solid var(--border);
-  border-radius: 0.5rem;
-  background: var(--surface-raised);
+  padding: 0.5rem 14px;
+  border: 1px solid var(--color-line);
+  border-radius: var(--radius-sm);
+  background: var(--color-panel);
   color: var(--text);
   font: inherit;
   text-align: start;
   overflow-wrap: anywhere;
+}
+
+/* Only a row that does something looks it: a helper's channel rows are plain `div`s (89h). */
+button.phone__hit {
+  cursor: pointer;
 }
 
 .phone__hit:disabled {
@@ -271,10 +321,8 @@
   margin: 0 0 0.5rem;
   font-size: 1.125rem;
   line-height: 1.3;
-}
-
-.phone__shelf-title:focus {
-  outline: none;
+  /* A group's, a list's or a source's name, as the provider wrote it (89h). */
+  overflow-wrap: anywhere;
 }
 
 /* A row: a channel's number, then its name and its meta; the way into a source, a list or a group at the end. */
@@ -356,10 +404,11 @@
   margin: 0;
   margin-inline-start: 0.5rem;
   padding: 0;
-  border: 1px solid var(--border);
-  border-radius: 0.5rem;
-  background: transparent;
+  border: 1px solid var(--color-line);
+  border-radius: var(--radius-sm);
+  background: var(--color-panel);
   color: var(--muted);
+  cursor: pointer;
 }
 
 .phone__edit[aria-expanded='true'] {
@@ -380,25 +429,27 @@
 .phone__acts {
   margin: 0.5rem 0 0;
   padding: 0.5rem;
-  border: 1px solid var(--border);
-  border-radius: 0.5rem;
-  background: var(--surface);
+  border: 1px solid var(--color-line);
+  border-radius: var(--radius-sm);
+  background: var(--color-panel);
 }
 
+/* The quiet button: a pill on a hairline, as the site's quiet one. */
 .phone__act {
   display: block;
   width: 100%;
-  min-height: 3rem;
+  min-height: 52px;
   margin: 0 0 0.5rem;
-  padding: 0.5rem 0.75rem;
+  padding: 0.5rem 20px;
   border: 1px solid var(--border);
-  border-radius: 0.5rem;
+  border-radius: var(--radius-pill);
   background: var(--surface-raised);
   color: var(--text);
   font: inherit;
-  font-weight: 600;
-  text-align: start;
+  font-weight: 700;
+  text-align: center;
   overflow-wrap: anywhere;
+  cursor: pointer;
 }
 
 .phone__act:disabled {
@@ -452,12 +503,13 @@
   list-style: none;
 }
 
+/* A TV's frame (step 89g2): a panel with a hairline, as the site's cards. */
 .phone__tv {
   margin: 0 0 0.75rem;
-  padding: 0.75rem;
-  border: 1px solid var(--border);
-  border-radius: 0.5rem;
-  background: var(--surface);
+  padding: 16px;
+  border: 1px solid var(--color-line);
+  border-radius: var(--radius-card);
+  background: var(--color-panel);
 }
 
 .phone .phone__tv-name {
@@ -511,10 +563,6 @@ a.phone__act {
   margin: 0 0 0.5rem;
 }
 
-.phone__pick-title:focus {
-  outline: none;
-}
-
 .phone__pick .phone__hit-meta {
   font-weight: 400;
 }
@@ -535,7 +583,7 @@ a.phone__act {
   height: 3rem;
   margin-inline-start: 0.5rem;
   border: 1px solid var(--border);
-  border-radius: 0.5rem;
+  border-radius: 50%;
   background: transparent;
   color: var(--muted);
   font-size: 1.25rem;
@@ -565,7 +613,7 @@ a.phone__act {
   margin: 0.25rem;
   padding: 0.5rem 0.75rem;
   border: 1px solid var(--border);
-  border-radius: 0.5rem;
+  border-radius: var(--radius-pill);
   background: var(--surface-raised);
   color: var(--text);
   font: inherit;
@@ -586,19 +634,22 @@ a.phone__act {
   outline-offset: 2px;
 }
 
+/* A source type to pick: a card with a hairline; the chosen one in the accent's border and tint. */
 .phone__choice {
   display: flex;
   align-items: center;
-  min-height: 3rem;
+  min-height: 52px;
   margin: 0 0 0.5rem;
-  padding: 0.5rem 0.75rem;
-  border: 1px solid var(--border);
-  border-radius: 0.5rem;
+  padding: 0.5rem 18px;
+  border: 1px solid var(--color-line);
+  border-radius: var(--radius-sm);
   background: var(--surface-raised);
+  cursor: pointer;
 }
 
 .phone__choice[data-checked='true'] {
   border-color: var(--accent);
+  background: var(--color-accent-soft);
 }
 
 .phone__choice input,
@@ -616,17 +667,20 @@ a.phone__act {
   color: var(--muted);
 }
 
+/* The main button: a pill in the accent, the row's width, as the site's buttons on a phone. */
 .phone__button {
   display: block;
   width: 100%;
-  min-height: 3rem;
+  min-height: var(--button-height);
   margin: 1.25rem 0 0;
+  padding: 0.5rem 24px;
   border: 0;
-  border-radius: 0.5rem;
+  border-radius: var(--radius-pill);
   background: var(--accent);
   color: var(--on-accent);
   font: inherit;
   font-weight: 700;
+  cursor: pointer;
 }
 
 .phone__button:disabled {
@@ -646,7 +700,10 @@ a.phone__act {
   background: none;
   color: var(--focus);
   font: inherit;
+  font-weight: 700;
   text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
 }
 
 .phone__problem,
@@ -663,13 +720,12 @@ a.phone__act {
   margin: 1rem 0 0;
 }
 
-.phone__private {
+/* What this page keeps private: a quiet centred line, as the artboard's (no border at its side any more). */
+.phone .phone__private {
   margin: 1.25rem 0 0;
-  padding: 0.75rem;
-  border-inline-start: 3px solid var(--accent);
-  background: var(--surface-raised);
-  border-radius: 0.25rem;
-  font-size: 0.9375rem;
+  color: var(--muted);
+  font-size: 0.875rem;
+  text-align: center;
 }
 
 .phone__steps {
@@ -713,12 +769,35 @@ a.phone__act {
   border-color: var(--accent);
 }
 
+/* A good outcome as the artboard's status chip: a pill tinted in the success colour, its dot before the words. */
 .phone__result {
-  font-size: 1.125rem;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-8);
+  max-width: 100%;
+  min-height: 32px;
+  padding: 4px 14px;
+  border: 1px solid color-mix(in srgb, var(--success) 40%, transparent);
+  /* Round ends on one line (32 px tall), a rounded box when the words take two. */
+  border-radius: 18px;
+  background: color-mix(in srgb, var(--success) 10%, transparent);
   color: var(--success);
+  font-size: 0.9375rem;
+  line-height: 1.35;
+}
+
+.phone__result::before {
+  content: '';
+  flex: none;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: currentColor;
 }
 
 .phone__result--failed {
+  border-color: color-mix(in srgb, var(--danger) 40%, transparent);
+  background: color-mix(in srgb, var(--danger) 10%, transparent);
   color: var(--danger);
 }
 
@@ -739,12 +818,13 @@ a.phone__act {
 .phone__file-button {
   display: inline-flex;
   align-items: center;
-  min-height: 3rem;
-  padding: 0.5rem 1rem;
+  min-height: 52px;
+  padding: 0.5rem 20px;
   border: 1px solid var(--accent);
-  border-radius: 0.5rem;
+  border-radius: var(--radius-pill);
+  background: var(--color-accent-soft);
   color: var(--accent);
-  font-weight: 600;
+  font-weight: 700;
   cursor: pointer;
 }
 
@@ -785,10 +865,40 @@ a.phone__act {
 /*
  * The remote's pad (RELAY step 78b1): left to right in both languages, as the TV's remote (the pad
  * sets dir="ltr", so its logical sides are the physical ones). Buttons of at least 48 px, no
- * double-tap zoom on them.
+ * double-tap zoom on them. Since step 89g2 as the artboard `A-Remote.dc.html`: pill keys, the
+ * arrows on a round glass disc with one static glow behind it, OK in the accent with its own glow.
  */
 .phone__pad {
+  position: relative;
+  isolation: isolate;
   margin-top: 1rem;
+}
+
+/*
+ * The glow (the artboard's 320 px, teal into violet, blurred), behind the disc in the pad's own
+ * stack: centred on the disc, whose middle is 204 px down (the top row's 12 px and 52 px key, the
+ * disc's 16 px and half its 248 px), so its top is 204 - 160. Never wider than the page (the pad
+ * plus its 20 px sides), so it can't make the page scroll sideways.
+ */
+.phone__pad::before {
+  content: '';
+  position: absolute;
+  z-index: -1;
+  top: 44px;
+  left: 50%;
+  width: 320px;
+  max-width: calc(100% + 40px);
+  height: 320px;
+  transform: translateX(-50%);
+  /* The artboard's 0.32 teal and 0.18 violet, from the tokens' 0.5 and 0.45. */
+  background: radial-gradient(
+    closest-side,
+    color-mix(in srgb, var(--color-glow-teal) 64%, transparent),
+    color-mix(in srgb, var(--color-glow-violet) 40%, transparent) 60%,
+    transparent 78%
+  );
+  filter: blur(30px);
+  pointer-events: none;
 }
 
 .phone__pad-row {
@@ -802,18 +912,20 @@ a.phone__act {
   min-width: 0;
 }
 
+/* A key: a pill on a hairline (Back, play/pause, the channels), as the site's quiet button. */
 .phone__key {
   display: flex;
   align-items: center;
   justify-content: center;
   min-height: 3.25rem;
   padding: 0 0.5rem;
-  border: 1px solid var(--border);
-  border-radius: 0.75rem;
-  background: var(--surface-raised);
+  border: 1px solid var(--color-line);
+  border-radius: var(--radius-pill);
+  background: var(--color-quiet-fill);
   color: var(--text);
   font: inherit;
   font-weight: 700;
+  cursor: pointer;
   touch-action: manipulation;
   user-select: none;
   -webkit-user-select: none;
@@ -822,7 +934,7 @@ a.phone__act {
 }
 
 .phone__key:active:not(:disabled) {
-  background: var(--border);
+  background: var(--color-line-strong);
 }
 
 .phone__key:disabled {
@@ -834,18 +946,45 @@ a.phone__act {
   outline-offset: 2px;
 }
 
+/* The disc: 248 px of glass where the browser blurs, the solid panel elsewhere; each key centred in its third. */
 .phone__dpad {
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  grid-template-rows: repeat(3, 1fr);
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-rows: repeat(3, minmax(0, 1fr));
   grid-template-areas:
     '. up .'
     'left ok right'
     '. down .';
-  gap: 0.5rem;
-  max-width: 16rem;
-  aspect-ratio: 1;
+  place-items: center;
+  width: 248px;
+  height: 248px;
   margin: 1rem auto 0;
+  border: 1px solid var(--color-line-strong);
+  border-radius: 50%;
+  background: var(--color-panel);
+}
+
+@supports (backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px)) {
+  .phone__dpad {
+    background: var(--color-panel-glass);
+    -webkit-backdrop-filter: var(--glass-blur);
+    backdrop-filter: var(--glass-blur);
+  }
+}
+
+/* The arrows: 64 px round keys with no fill of their own on the disc; a press fills them. */
+.phone__dpad > .phone__key {
+  width: 64px;
+  height: 64px;
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: none;
+}
+
+.phone__dpad > .phone__key:active:not(:disabled) {
+  background: var(--color-line-strong);
 }
 
 .phone__key--up {
@@ -856,16 +995,19 @@ a.phone__act {
   grid-area: left;
 }
 
-.phone__key--ok {
+/* OK: 84 px in the accent, with its glow (after the arrows' rule, which it overrides). */
+.phone__dpad > .phone__key--ok {
   grid-area: ok;
-  border-radius: 50%;
-  border-color: var(--accent);
+  width: 84px;
+  height: 84px;
   background: var(--accent);
   color: var(--on-accent);
+  font-size: 1.125rem;
+  box-shadow: 0 0 40px var(--color-glow-teal);
 }
 
-.phone__key--ok:active:not(:disabled) {
-  background: var(--focus);
+.phone__dpad > .phone__key--ok:active:not(:disabled) {
+  background: color-mix(in srgb, var(--accent) 80%, white);
 }
 
 .phone__key--right {
@@ -903,31 +1045,43 @@ a.phone__act {
   transform: rotate(180deg);
 }
 
+/* The colour keys: 48 px pills in the remote's own colours, no hairline. */
 .phone__pad-row--colours > .phone__key {
-  min-height: 3rem;
+  min-height: var(--tap);
+  border: 0;
 }
 
 .phone__key--red {
-  background: #d23f3f;
+  background: var(--color-key-red);
 }
 
 .phone__key--green {
-  background: #2f9e57;
+  background: var(--color-key-green);
 }
 
 .phone__key--yellow {
-  background: #d8b02c;
+  background: var(--color-key-yellow);
 }
 
 .phone__key--blue {
-  background: #3470d4;
+  background: var(--color-key-blue);
 }
 
+/*
+ * The digits: 48 px keys with the small radius, as the artboard's, but still 1 to 9 in three rows
+ * and 0 under 8 (step 78b1: as a phone's keypad and the TV's remote), not its two rows of five.
+ */
 .phone__digits {
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  gap: 0.5rem;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
   margin-top: 0.75rem;
+}
+
+.phone__digits > .phone__key {
+  min-height: var(--tap);
+  border-radius: var(--radius-sm);
+  font-size: 1.125rem;
 }
 
 .phone__key--zero {
@@ -948,4 +1102,66 @@ a.phone__act {
   border: 0;
   white-space: nowrap;
   clip-path: inset(50%);
+}
+
+/* Under a pointer (a desktop browser): the buttons answer as the site's do. Phones have no hover. */
+@media (hover: hover) {
+  .phone__button,
+  .phone__act,
+  .phone__option,
+  .phone__choice,
+  .phone__file-button,
+  .phone__tab,
+  .phone__hit,
+  .phone__edit {
+    transition:
+      border-color var(--duration-press) var(--ease-out),
+      background-color var(--duration-press) var(--ease-out),
+      color var(--duration-press) var(--ease-out);
+  }
+
+  .phone__button:not(:disabled):not(.phone__button--danger):hover {
+    background: color-mix(in srgb, var(--accent) 88%, white);
+  }
+
+  /* Delete and Forget lighten the same way (89h). */
+  .phone__button--danger:not(:disabled):hover {
+    background: color-mix(in srgb, var(--danger) 88%, white);
+  }
+
+  /* "Done" stays in the soft accent, a little stronger (after the rule above, of the same weight). */
+  .phone__type .phone__type-done:not(:disabled):hover {
+    background: color-mix(in srgb, var(--accent) 25%, transparent);
+  }
+
+  .phone__act:not(:disabled):hover,
+  .phone__option:not(:disabled):hover,
+  .phone__choice:hover,
+  .phone__remove:not(:disabled):hover,
+  .phone__file-input:not(:disabled) + .phone__file-button:hover,
+  button.phone__hit:not(:disabled):hover,
+  .phone__edit:not(:disabled):hover,
+  .phone__pad-row:not(.phone__pad-row--colours) > .phone__key:not(:disabled):hover,
+  .phone__digits > .phone__key:not(:disabled):hover {
+    border-color: var(--accent);
+  }
+
+  .phone__tab[aria-selected='false']:hover,
+  .phone__dpad > .phone__key:not(.phone__key--ok):not(:disabled):hover {
+    color: var(--color-text);
+    background: var(--color-quiet-fill);
+  }
+
+  .phone__dpad > .phone__key--ok:not(:disabled):hover {
+    background: color-mix(in srgb, var(--accent) 88%, white);
+  }
+
+  /* A colour key keeps its colour, a little lighter. */
+  .phone__key--colour:not(:disabled):hover {
+    background-image: linear-gradient(var(--color-quiet-fill), var(--color-quiet-fill));
+  }
+
+  .phone__link:not(:disabled):hover {
+    text-decoration-thickness: 2px;
+  }
 }
