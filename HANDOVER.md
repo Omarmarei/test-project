@@ -2,11 +2,13 @@
 
 You are the next leg of relay run `iptv-20261101-214120`. Worktree `D:/Claude Code PlayGround/IPTV-relay-20261101-214120` (`<wt>` below), branch `relay/iptv-20261101-214120`.
 
-**The run was paused after leg 443 for side session iptv-34's history rewrite** (Omar's answer "Fresh repo (Recommended)" in iptv-34, ~16:30 Cairo 2026-12-10; leg 443 checked it in that session's transcript `708ebb84`):
-- today's `Omarmarei/Lablo` becomes the private archive `Omarmarei/Lablo-archive`; the cleaned history goes to a **new** `Omarmarei/Lablo`;
-- **every commit ID changes**: IDs quoted in RELAY.md, this file and the memory notes stop matching; iptv-34 saves an old-to-new map in Lablo-docs;
-- tag `v1` moves with the rewrite (its old ID `daa8d58` will be different);
-- **iptv-34 resumes the run**, so read whatever it wrote at the top of `next.md` or in RELAY first: it overrides this file where they differ (the remote's URL, the branch's new base, the worktree).
+**The run was paused after leg 443 for side session iptv-34's history rewrite** (Omar's "Fresh repo", then "Go", 2026-12-10). **Done by iptv-34; it resumed the run.** What changed for you:
+- **The repo is `Omarmarei/test-project`** (Omar renamed the fresh repo from `Lablo` so the public page doesn't name the product; About and README say "test project"). `origin` is `https://github.com/Omarmarei/test-project.git`. **Flip with** `gh repo edit Omarmarei/test-project --visibility public|private --accept-visibility-change-consequences` (the exact allow rules; never the old name). Never create a repo named `Lablo`.
+- **The old repo is `Omarmarei/Lablo-archive`**: private, archived (read-only), with PRs #1 to #429. **PR numbers restart at #1 here** (#1: the history guard and the media fix; #2: the rename; both merged).
+- **Every commit ID changed** (every commit kept): the 8 moved docs are gone from history, Markdown's private LAN addresses are masked (`192.168.1.x`), the Gmail commits have the no-reply address. IDs written before today (RELAY.md, this file, notes) are the archive's: map one with `grep ^<old id> "D:/Claude Code PlayGround/Lablo-docs/rewrite/commit-map.txt"`. Leg 443's `2095396` is the archive's ID. Tag `v1` moved to `e67c6e1` (same code).
+- **Your branch**: rebuilt on the new history, with the new `main` merged in (`48b2754`, typecheck and `pnpm test` 555 files green); pushed. `main`'s ruleset (PR only, merge commits, `gate` required) is active.
+- **Vercel** follows the new repo (Omar reconnected it; `af1c9db` and `440f395` deployed, lablo.net 200).
+- **A worse flake:** `e2e/config-blocklist-play.spec.ts:161` (Arabic, the blocked-server card never appears; the play was asked) failed 4 times on 2026-12-10 (the old repo's PR #429, then twice in a row on this repo's PR #1) and passed on reruns; `e2e/reminders.spec.ts:90` (ar-SA, focus) once. `gh run rerun <run> --failed` gets past them for now; **add a RELAY step to make the blocklist card test deterministic** after the third PR.
 
 **Lablo** is a content-free IPTV player (M3U and Xtream only) for Samsung Tizen and LG webOS TVs, in English, Arabic (RTL), French and Spanish, launching in the GCC and North America.
 - **Phase 2** ([docs/PLAN-2.md](docs/PLAN-2.md)) builds **Lablo 1.1**. **v1** is git tag `v1`: never move or delete it (outside iptv-34's rewrite).
@@ -26,8 +28,8 @@ You are the next leg of relay run `iptv-20261101-214120`. Worktree `D:/Claude Co
 
 ## Next steps, in order
 1. **Check the state after iptv-34's switch:**
-   - `git -C "<wt>" remote -v` points at the new `Omarmarei/Lablo`; `git -C "<wt>" status --short` is empty; `log --oneline -5` shows this handover's commit and leg 443's "feat(web): step 89h, the whole site checked" (new IDs);
-   - `gh repo view Omarmarei/Lablo --json visibility` says PRIVATE; `git -C "D:/Claude Code PlayGround/Lablo-docs" status --short` is empty;
+   - `git -C "<wt>" remote -v` points at the new `Omarmarei/test-project`; `git -C "<wt>" status --short` is empty; `log --oneline -5` shows this handover's commit and leg 443's "feat(web): step 89h, the whole site checked" (new IDs);
+   - `gh repo view Omarmarei/test-project --json visibility` says PRIVATE; `git -C "D:/Claude Code PlayGround/Lablo-docs" status --short` is empty;
    - the pre-push hook is on (`git -C "<wt>" config core.hooksPath` says `.githooks`; set it once if the clone is new);
    - before pnpm or node tools: `export NODE_OPTIONS="--require \"D:/Claude Code PlayGround/IPTV-relay-20261101-214120/.cache/rollup-wasm/hook.cjs\""`. If the worktree was recreated, `pnpm install` first, and the gitignored `artifacts/` and `.cache/` may be gone (then `pnpm build:web` and the specs below rebuild the shots).
 2. **Merge `origin/main`** into the branch (`git -C "<wt>" fetch`, then `merge origin/main`, a merge commit), unless iptv-34 already rebuilt the branch on the new main.
@@ -74,8 +76,8 @@ You are the next leg of relay run `iptv-20261101-214120`. Worktree `D:/Claude Co
 - The pre-push hook scans every push; CI's `gate` decides the merge (`main`'s ruleset: pull requests only, merge commits only, no force-push, `gate` must pass). iptv-34 may have changed these for the new repo: check its note.
 1. **Scan first:** `node "<wt>/.github/scripts/secrets-scan.mjs" --remotes --not origin/main` (no output and exit 0 = clean); anything it prints: fix it as `docs/runbooks/repo-guards.md` says.
 2. **Open the PR:** push while private; flip the repo public alone in its Bash call; `gh pr create --body-file`; wait ~20 s, then confirm the Actions checks (13) plus Vercel's 2; poll with `gh pr checks <N> --json name,bucket --jq …` in bounded loops.
-3. **When CI is green:** check no peer run is queued (`gh run list -R Omarmarei/Lablo --limit 5`); flip private, alone in its call; end the leg as needs-you with step 3's screenshot paths, the 3 riskiest changes and the open point.
-4. **Merge only on his word:** `gh pr merge <N> -R Omarmarei/Lablo --merge`, alone in its call; `gh api repos/Omarmarei/Lablo/commits/<sha>/status` (about 40–66 s); check `/p`, `/r`, `/h` and the home page live on lablo.net (the new phone.css: `site phone` root, the tab track, the disc).
+3. **When CI is green:** check no peer run is queued (`gh run list -R Omarmarei/test-project --limit 5`); flip private, alone in its call; end the leg as needs-you with step 3's screenshot paths, the 3 riskiest changes and the open point.
+4. **Merge only on his word:** `gh pr merge <N> -R Omarmarei/test-project --merge`, alone in its call; `gh api repos/Omarmarei/test-project/commits/<sha>/status` (about 40–66 s); check `/p`, `/r`, `/h` and the home page live on lablo.net (the new phone.css: `site phone` root, the tab track, the disc).
 5. **After the merge:** fetch, then `merge --ff-only origin/main`; tick 89g1, 89g2, 89h and 89g (and 89 when its Definition of Done holds); commit and push while private.
 
 ## Working rules
