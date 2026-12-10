@@ -49,3 +49,7 @@ A value `main` already holds, in a file or a commit message, passes: it is no ne
 The relay merges with `gh pr merge --merge` once CI is green, which the ruleset allows. If GitHub refuses a merge, read the PR's `gate` check first. Squash and rebase merges are off (the relay's long-lived branch must stay mergeable).
 
 To change the ruleset, Omar can use Settings → Rules → Rulesets → `main`, or `gh api repos/Omarmarei/Lablo/rulesets`.
+
+## Private docs
+
+The research reports, Omar's checklist and the store payment tickets moved to the private repo `Omarmarei/Lablo-docs` on 2026-12-10, cloned at `D:/Claude Code PlayGround/Lablo-docs` (`research/`, `omar-checklist.md`, `store/payments-questions.md`). Edit them there and push to its `main` directly; it has no CI. In this repo, write a reference as `Lablo-docs/<path>`, and a Markdown link as `https://github.com/Omarmarei/Lablo-docs/blob/main/<path>` (it opens for Omar only). `.gitignore` refuses the old paths, so a copy can't come back by accident. Their old versions stay in this repo's history.

@@ -292,10 +292,10 @@ secret     = b64url(HMAC-SHA256(licenceKey, "secret"))
 - **No request field takes free text.** Every string is base64url bytes, an enum, a version, a voucher code or a store reference (1–128 characters, no `/`, `.`, `:` or space). A sample test puts a URL, a name and an email in each field and checks each is refused.
 
 ### G. The store hosts (step 71c builds the calls)
-- **The server's only outbound host is Samsung Checkout's DPI API,** `checkoutapi.samsungcheckout.com` (under `/openapi`: verify, apply, the purchase list), plus Samsung's staging host `sbox-checkoutapi.samsungcheckout.com`, which only Samsung's official sample names (payments-questions.md still asks).
+- **The server's only outbound host is Samsung Checkout's DPI API,** `checkoutapi.samsungcheckout.com` (under `/openapi`: verify, apply, the purchase list), plus Samsung's staging host `sbox-checkoutapi.samsungcheckout.com`, which only Samsung's official sample names (Lablo-docs/store/payments-questions.md still asks).
   - The DPI key stays on the server.
   - These are constants in `apps/web/src/server/stores/`, the one place the outbound lint will allow them. The hosts never come from a request, and they are never a provider's.
-- **Built in step 71c1** (`apps/web/src/server/stores/samsung-dpi.ts`; docs/research/04-store-server-apis.md Part 1):
+- **Built in step 71c1** (`apps/web/src/server/stores/samsung-dpi.ts`; Lablo-docs/research/04-store-server-apis.md Part 1):
   - **The two hosts are constants by zone** (`SAMSUNG_DPI_ZONE`: `PRD` or `DEV`; `DEV` is refused where `VERCEL_ENV` is `production`), each under `/openapi/invoice/`. The file is the one in `stores/` the outbound lint lets call `fetch`, and every call goes through `serviceRequest`, which checks the origin, follows no redirect and gives up after 5 s.
   - **`CustomID` is the household id** (43 characters; Samsung allows 100; its FAQ: "If you have a Unique ID, use it"). The TV passes it as `OrderCustomID` to `buyItem` (step 74). The server lists `invoice/list` for the household the request proved, so a TV can claim only an invoice bought for its own household.
   - **The order:** the list (the invoice there, not cancelled, of the product asked for), verify, the licence row, then apply when the list says it is unapplied. Verify answers no product, so the list is what tells pass from lifetime. A failed apply keeps the row; the TV's retry applies it.
@@ -306,7 +306,7 @@ secret     = b64url(HMAC-SHA256(licenceKey, "secret"))
   - **The product list's** (`AppID + CountryCode`) for any TV the server knows (`knownTv`: it checked once), the country being the TV's own. It is the same for every TV in a country and opens only the product list.
   - **The household's purchase list's** (`AppID + CustomID + CountryCode + "2" + PageNumber`, the household id as `CustomID`, as the server's own list keys it) for a TV the server knows that proves the household (`householdId` and `auth`, as the seat list asks), one page (1 to 20) per ask.
   - **The answer carries the server's `SAMSUNG_APP_ID` and `SAMSUNG_DPI_ZONE`** with the value, so the TV buys in the zone and app the server verifies in. 503 while Samsung's env is unset (before the database); its own rate limit (`licence-store`, 60 in 10 minutes per address); nothing written or registered.
-  - **Not chosen:** the key in the app; the server reading both lists for the TV (a call to Samsung per shelf, prices passed on); the CheckValues in the signed config (the key where the config is signed, and no purchase list). Samsung's ticket gets the question (payments-questions.md, Samsung Q7).
+  - **Not chosen:** the key in the app; the server reading both lists for the TV (a call to Samsung per shelf, prices passed on); the CheckValues in the signed config (the key where the config is signed, and no purchase list). Samsung's ticket gets the question (Lablo-docs/store/payments-questions.md, Samsung Q7).
 - **Built in step 76a2: the Samsung store on the TV** (architecture.md "Built in step 76a2"; RELAY 76a2's "Refined in leg 243"; reversible until step 34):
   - **The store loads with licence.js** (platform-tizen's `@lablo/platform-tizen/checkout`), made there on a Partner build (`SAMSUNG_CHECKOUT`, off until Samsung's Q1 answer) with the licence worker's keys; the Public Seller build holds none of it and declares neither `billing` nor `sso.partner`.
   - **The receipt is the invoice id;** a `SUCCESS` without a readable one takes the household's unapplied invoice of that product from the purchase list, so a payment that went through never reads as failed. A purchase with no answer in 15 minutes is failed; its invoice, unapplied, comes back by restore.
@@ -317,7 +317,7 @@ secret     = b64url(HMAC-SHA256(licenceKey, "secret"))
   - It answers `OK`. Type 0 adds the licence to the household named by `uid` (the `householdId`); type 2 marks it refunded.
   - The source range `216.127.71.0/24` is a second check, never the only one.
   - ~~The widget link the TV opens is built and signed on our server.~~ Dropped in step 75a1: the LG opens Paymentwall's Smart TV SDK with the public project key, and the pingback says what was paid.
-- **Built in step 71c2** (`apps/web/src/server/stores/paymentwall.ts`; docs/research/04-store-server-apis.md Part 2):
+- **Built in step 71c2** (`apps/web/src/server/stores/paymentwall.ts`; Lablo-docs/research/04-store-server-apis.md Part 2):
   - **The checks come before any database work, cheapest first:** the query; the source on Vercel; the env; the signature. Each must pass.
   - **The query:** at most 4096 characters; parameter names a letter then letters, digits or underscores, each once (PHP's `$_GET` renames `.` and spaces, nests `a[b]` and sorts digit names as numbers, so only plain names sort the same at both ends); `uid`, `goodsid`, `type` (1 to 3 digits), `ref` (1 to 256 characters) and `sig`; `sign_version` `3`.
   - **The signature (version 3 only):** SHA-256 in lowercase hex over every parameter but `sig`, sorted by name, `name=value` joined with nothing between (empty values kept), the secret key appended; compared in constant time. Checked against vectors from Python's hashlib with a made-up secret.
@@ -365,4 +365,4 @@ secret     = b64url(HMAC-SHA256(licenceKey, "secret"))
   - Samsung's go through a Samsung ticket (no refund API), and the admin CLI marks the licence refunded;
   - Paymentwall's arrive as type 2 pingbacks, a website order's included (it closes the order's code and refunds the licence the code gave, step 78w2);
   - either way the TV locks at its next check.
-- **The store tickets can change steps 72–76** (docs/store/payments-questions.md). Until both stores answer, the config's rules keep the lock off.
+- **The store tickets can change steps 72–76** (Lablo-docs/store/payments-questions.md). Until both stores answer, the config's rules keep the lock off.

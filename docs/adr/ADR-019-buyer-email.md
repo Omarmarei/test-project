@@ -1,6 +1,6 @@
 # ADR-019: A buyer's optional email: one table apart from the licence, mails about a purchase only, and a stop link that deletes it
 
-- **Status:** Accepted (RELAY step 87h, leg 418). Omar's decision 16 (2026-12-08). Calls the relay made are reversible until step 34; what counsel must see is in docs/omar-checklist.md §3 ("A buyer's optional email").
+- **Status:** Accepted (RELAY step 87h, leg 418). Omar's decision 16 (2026-12-08). Calls the relay made are reversible until step 34; what counsel must see is in Lablo-docs/omar-checklist.md §3 ("A buyer's optional email").
 - **Date:** 2026-12-09
 - **Source:** RELAY step 87 ("A buyer's email, optional (decision 16)") and its "Design"; docs/PLAN-2.md §2 decision 7, as amended.
 - **Amends:** [ADR-016](ADR-016-licence-trial-token-household.md):

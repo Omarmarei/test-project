@@ -1,6 +1,6 @@
 # ADR-018: Sync across TVs: seven sealed sections per household, a revision check on the server, and a merge on each TV
 
-- **Status:** Accepted (RELAY step 80a, leg 318). Calls the relay made, reversible until step 34; the ones a user would notice are in docs/omar-checklist.md §2 for Omar.
+- **Status:** Accepted (RELAY step 80a, leg 318). Calls the relay made, reversible until step 34; the ones a user would notice are in Lablo-docs/omar-checklist.md §2 for Omar.
 - **Date:** 2026-12-05
 - **Source:** docs/PLAN-2.md §6.2 ("Sync"), RELAY step 80 and its "Refined in leg 318".
 - **Builds on:** [ADR-016](ADR-016-licence-trial-token-household.md) §B (the household key, its seats and its `auth`), [ADR-006](ADR-006-e2e-pairing-backup-crypto.md) and [ADR-013](ADR-013-logins-on-the-tv-unsealed.md) (everything that leaves the TV is sealed), [ADR-005](ADR-005-servers-never-touch-provider-urls.md) (our servers never see a provider's links, logins or channel names).

@@ -3,6 +3,7 @@
 Lablo IPTV is a content-free IPTV player (M3U and Xtream only) for Samsung Tizen and LG webOS TVs. v1 is free, launches in the GCC and North America, and ships Arabic (RTL) and English from day one.
 
 - **Plan:** [docs/PLAN.md](docs/PLAN.md) (wins on any conflict). **Design:** [docs/architecture.md](docs/architecture.md). **Decisions:** [docs/adr/](docs/adr/). **Session checklist:** [RELAY.md](RELAY.md).
+- **Private docs:** the research (`research/`), Omar's checklist (`omar-checklist.md`) and the store payment tickets (`store/payments-questions.md`) are in the private repo `Omarmarei/Lablo-docs`, cloned at `D:/Claude Code PlayGround/Lablo-docs`. Edit and push them there (no CI); never copy them back here ([docs/runbooks/repo-guards.md](docs/runbooks/repo-guards.md)).
 - Repo: private `Omarmarei/Lablo`, default branch `main`. Claude makes it public only while a PR's CI runs (after a secrets scan), then private again right after.
 
 ## Commands
