@@ -1,78 +1,93 @@
-# Lablo IPTV: relay leg 442 opening prompt (written 2026-12-10 ~14:15 Cairo by leg 441)
+# Lablo IPTV: relay leg 443 opening prompt (written 2026-12-10 ~15:50 Cairo by leg 442)
 
 You are the next leg of relay run `iptv-20261101-214120`. Worktree `D:/Claude Code PlayGround/IPTV-relay-20261101-214120` (`<wt>` below), branch `relay/iptv-20261101-214120`.
 
+**The run was PAUSED after leg 442** (Omar's word in side session iptv-34, ~12:50 UTC 2026-12-10, checked in its transcript `708ebb84-…`). iptv-34 is adding repo guards (a secrets-scan pre-push hook and CI job, a CI gate job, a ruleset on `main`, Issues and Wiki off) and may move private docs (`docs/research/`, `docs/omar-checklist.md`, `docs/store/payments-questions.md`) out of the repo. **iptv-34 resumes the run.** Before anything else, read what iptv-34 changed (`git -C "<wt>" fetch`, `git log --oneline origin/main -10`), and follow its notes on the new push and PR rules.
+
 **Lablo** is a content-free IPTV player (M3U and Xtream only) for Samsung Tizen and LG webOS TVs, in English, Arabic (RTL), French and Spanish, launching in the GCC and North America.
 - **Phase 2** ([docs/PLAN-2.md](docs/PLAN-2.md)) builds **Lablo 1.1**. **v1** is git tag `v1` at `daa8d58`: never move or delete it.
-- Everything that waits on Omar is in [docs/omar-checklist.md](docs/omar-checklist.md): link it, don't copy it.
-- **Your step: finish 89g1, then 89g2** (step 89, the website's look "Afterglow", decision 19). Leg 441 split 89g into 89g1 (the phone pages' frame and forms) and 89g2 (the remote's controls). Read RELAY.md's 89g block: search "89g1. **The frame and the forms".
-- **89a–89f are done and live.** The third PR (89g+89h) merges only on Omar's word.
+- Everything that waits on Omar is in [docs/omar-checklist.md](docs/omar-checklist.md) (or wherever iptv-34 moved it): link it, don't copy it.
+- **Your step: 89h** (step 89, the website's look "Afterglow", decision 19), then the **third PR** (89g+89h), which merges only on Omar's word. RELAY.md: search "89h. **The whole site checked" (one line), and read the 89g1/89g2 blocks above it only where 89h needs them.
 
-## What leg 441 did
-- **89g1 built and green, one spec left** (`adb3e87`, pushed). The details are under 89g1 in RELAY.md. In short:
-  - the roots are `site phone`, so base.css acts. `phone.spec.ts`' pinned root tags now read `class="site phone"`; the reason is written in RELAY;
-  - the header has the mark, the name with `translate="no"`, and the language buttons as `site-lang phone__lang` pills;
-  - phone.css' colour block names the site's tokens. The views are frameless (the artboard has no card). Fields, buttons and `phone__act` are pills. `phone__result` is a status chip, in the success colour or, with `--failed`, the danger colour. The encryption note is centred and muted, with no side border. Hover states sit under `(hover: hover)`;
-  - a new e2e test, "the frame in the new look on /p and /r", plus colour pins on the result chip.
-  - **Green:** eslint, `pnpm typecheck`, `pnpm test` (554 files, 21,010 tests), `build:web`, rights-names; e2e:web `--project=phone` 22/22 and `--project=remote` 59/59.
-  - **Mutation 9/9** killed by the named checks; the control passed (`artifacts/441-tools/mutate89g1.py`, its list in `mutants-89g1.md`).
-- **The LG soak (step 42) is stopped.** Chunk 4 (13:57) was silent, so the leg stopped the reader and the mock at 13:58 (nothing of `434-tools` or `430-tools` runs; port 8080 is free). The TV answered no ping, so Lablo stays open on it. It is written as lost at hour 1 to the TV's standby, in RELAY step 42 and `docs/spikes/results.md`. **Step 42's 8 h soak stays open. The TV suite and ports 8080/9998 are free again.**
-- **Decision 20 and step 90 added** (Omar's pricing decisions, relayed by the peer session iptv-97; leg 441 checked each answer in that session's transcript): **One** (1 TV, US$12.99) and **Home** (5 TVs, US$24.99), paid once, replacing the pass and the lifetime; the local prices; the 6-week trial kept; the upgrade at the difference. Step 90 starts after step 89 is merged, with 90a planning it against the code. Search RELAY for "Phase 23".
-- **Git:** `<wt>` is clean at this handover's commit, on top of `adb3e87`. The repo is **PRIVATE**. No PR of ours is open.
+## What leg 442 did
+- **89g1's last gates green:** `build:web`, e2e:web `tv-helpers` 16/16 and `tv` phone-remote-api 15/15, the `/h` shots looked at. Unticked until Omar's merge.
+- **89g2 built and green** (`dc1d211`, pushed while private). All in `apps/web/src/phone/phone.css`, no TSX change:
+  - the tabs one pill track (the chosen tab a light pill), "Done" in the soft accent, pill keys, a 248 px glass disc with 64 px round arrows and an 84 px glowing OK, one static glow (`.phone__pad::before`), colour keys from the `--color-key-*` tokens, 48 px digits, rows and `/h`'s TV frames as panels, hover states;
+  - **deviations with reasons** (in RELAY's 89g2 block): 48 px tabs (not 44), one weight for all tabs, a 16 px field text (iOS zoom), the digits kept as a 3×4 keypad;
+  - `e2e/remote-page-api.spec.ts`: `tabsShare` measures inside the track's hairline and padding (the reason is in RELAY), plus a new `padLooks` check (en and ar, 412 and 320);
+  - **green:** eslint, typecheck, `pnpm test` 554 files, `build:web`, e2e:web remote 59, phone 110, tv-helpers 18, tv 15; mutation 15/15 plus a passing control (`artifacts/442-tools/`);
+  - `web-design-guidelines` found two missing hovers (OK and the colour keys), both fixed.
+- **Samsung's ticket answer recorded** (relayed by leg 440's tab on Omar's behalf):
+  - the verbatim nine answers and their check are in `docs/store/payments-questions.md` under "Answers". Answer 5's DEV host `checkoutapi-dev…` is NXDOMAIN (leg 442 repeated the lookup); the code keeps `sbox-checkoutapi`;
+  - `docs/omar-checklist.md`: both answers received 2026-12-10; Omar posts a follow-up on the reopened ticket (Q3, and the DEV host).
+- **PR #428** (peer iptv-97's docs-only pricing study, `docs/research/06-pricing.md`) was **merged on Omar's word** as `e653130` on `main`. It is not yet in the relay branch: merge `origin/main` before the third PR (a new file, no conflict).
+- **Git:** `<wt>` is clean at the handover commit, on top of `dc1d211`. The repo is **PRIVATE**. No PR of ours is open.
 
 ## Next steps, in order
 1. **Check the state:**
-   - `git -C "<wt>" status --short` is empty;
-   - `log --oneline -3` shows this handover, `adb3e87`, `0f19775`;
+   - `git -C "<wt>" status --short` is empty; `log --oneline -3` shows this handover and `dc1d211`;
    - `gh repo view Omarmarei/Lablo --json visibility` says PRIVATE;
+   - iptv-34's changes on `main` (guards, moved docs): read its notes first;
    - before pnpm or node tools: `export NODE_OPTIONS="--require \"D:/Claude Code PlayGround/IPTV-relay-20261101-214120/.cache/rollup-wasm/hook.cjs\""`.
-2. **Finish 89g1:**
-   - `pnpm --dir "<wt>" build:web` (the mutation control's build is still in `.next`);
-   - then `pnpm --dir "<wt>" exec playwright test -c playwright.web.config.ts --project=tv-helpers phone-remote-api.spec.ts`, then `--project=tv phone-remote-api.spec.ts`. Both need Docker's `lablo-web-*` stand-ins (up) and start the TV app on vite 5393;
-   - look at the `/h` shots: `python artifacts/441-tools/sheets.py artifacts/screenshots artifacts/441-tools/sheets h1-helper`;
-   - write the result under 89g1. **Leave 89g1 unticked** until Omar's merge.
-3. **Then 89g2** (the remote's controls, on `/r` and `/h`). Its list and "Done when" are in RELAY. Read:
-   - `<wt>/artifacts/site-redesign/A-Remote.dc.html` (8 KB; sizes in its inline styles: the tab track a 999 px pill with 4 px padding and 44 px tabs, the white selected tab; the type field 48 px pill and "Done" in `rgba(63,208,194,.25)`; the keys 52 px pills; the pad a 248 px glass disc with 64 px round arrows and an 84 px accent OK with `box-shadow: 0 0 40px rgba(63,208,194,.55)`; the colour keys 48 px pills; the digits 48 px, radius 16; one glow at `top: 300px`, 320 px, `blur(30px)`);
-   - `<wt>/apps/web/src/phone/phone.css` from "The connected card's tabs" (about line 190) to the end of the pad's keys (about line 960). Grep, don't read the whole file;
-   - the layout checks in `<wt>/e2e/remote-page-api.spec.ts` (grep "thirds", "6 px", "48", "move").
-   - Gates: lint, typecheck, `pnpm test`, `build:web`, e2e:web `remote`, `tv-helpers`, `tv` (phone-remote-api), the shots, `web-design-guidelines`, mutation with the list written first.
-4. **Then 89h**, and the third PR (see "CI and the merge").
+2. **89h** (RELAY's one line):
+   - `web-design-guidelines` over all of `apps/web/src`;
+   - `ui-ux-pro-max`'s quick reference, sections 1–3;
+   - the pages' weight against the spec's baseline (`docs/design/site-redesign.md`);
+   - the four copied token blocks gone (phone.css' block already names the tokens since 89g1; grep for `#07090D`/`#0C1118`-style copies in the other CSS files);
+   - runbook `docs/runbooks/web.md`'s and `docs/architecture.md`'s notes.
+3. **Merge `origin/main`** into the branch (`git -C "<wt>" merge origin/main`, a merge commit).
+4. **The third PR** (89g+89h), as in "CI and the merge" below.
 
 ## Decisions taken (don't re-argue)
+- **Leg 442:**
+  - the digits stay 1–9 in three rows and 0 under 8 (step 78b1), not the artboard's two rows of five;
+  - the tabs are 48 px and all one weight;
+  - the glow sits on the pad's `::before`, the pad `isolation: isolate` (`backdrop-filter` makes the disc its own stacking context).
 - **Leg 441:**
-  - the phone pages' views are frameless, as the artboard (a 320 px phone keeps 280 px for the words);
-  - the root is `site phone`, not a wrapper element; the pinned tags changed with the reason in RELAY;
-  - the pills share the brand's line at 412 in en and ar (12 px sides; pinned by the frame test);
-  - the brand on the phone pages is not a link (leaving `/p` or `/r` would lose the QR's state).
+  - frameless phone views;
+  - the root is `site phone`;
+  - the pills share the brand's line at 412;
+  - the brand on the phone pages is not a link.
 - **Leg 440:**
-  - a step-89 sub-step that ships in a PR stays unticked until Omar's merge and the live check;
-  - the legal pages keep the document's own "Contact:" line above the footer's.
-- **Leg 438:** **no "Draft for counsel" on the website** (Omar's word); the TV keeps it.
+  - a step-89 sub-step in a PR stays unticked until Omar's merge and the live check;
+  - the legal pages keep the document's own "Contact:" line.
+- **Leg 438:** no "Draft for counsel" on the website; the TV keeps it.
 - **Leg 436 accepted deviations:** sentence case; `outline: none` on a focus-taking title; no `overscroll-behavior` and no safe-area padding.
-- **Decision 19:** "Afterglow" on every page, in three PRs. The first two are merged (#426, #427); 89g+89h is the third. Each merges only on Omar's word. **Vercel skips PR previews**, so give him screenshot paths.
-- **Decision 20 (2026-12-10):** One and Home, paid once (RELAY "Phase 23"). The study's own suggestions are not his decisions: ask him where a step depends on one.
+- **Decision 19:** "Afterglow" in three PRs. #426 and #427 are merged; 89g+89h is the third, merged on Omar's word only. **Vercel skips PR previews:** give him screenshot paths.
+- **Decision 20 (2026-12-10):** One and Home, paid once (RELAY "Phase 23", step 90 after step 89). The study's suggestions aren't his decisions.
 - **Decision 18:**
-  - every merge to `main` deploys production; migrations stay additive and each needs his word;
+  - every merge to `main` deploys production;
+  - migrations stay additive and each needs his word;
   - free tiers until the first paid sale; Frankfurt; Paymentwall alone; info@lablo.net.
 - **Domains:** `lablo.net`; the relay is `https://relay.lablo.net`. Never use or mention lablo.stream.
 
 ## Gotchas
-- **Context:** leg 441 hit the check at 271k while finishing 89g1 (the reading plus the shots are heavy). Look at contact sheets, not single shots, and filter e2e output (`grep -v "^\[WebServer\]" | grep -v "^  ok "`).
-- **CSS weight against base.css:** the two files load in no fixed order. A rule that must beat `.site …` needs two classes (`.site.phone`, `.phone .phone__title:focus`).
-- **The remote's specs live in the root `e2e/`**, run by e2e:web's projects `remote` (remote-page-api), `tv-helpers` and `tv` (phone-remote-api). Project names go as `--project=<name>`, with file names after.
-- **Look at the screenshots, not only the fit checks.** Sheets: `python artifacts/441-tools/sheets.py <shots> <out> [group…]`; add groups in its dict.
+- **Context:** leg 442 hit the check at 279k. Look at shots through `artifacts/440-tools/crops.py <out> <top> <bottom> <shots…>` (tops of tall pages; a top of 2200–2600 px shows a phone's first screen at DPR 2.6), not the full sheets.
+- **Shot sheets:** `artifacts/442-tools/sheets.py <shots> <out> [group…]` has groups g1-pad … g5-helper.
+- **CSS weight against base.css:** the two files load in no fixed order. A rule that must beat `.site …` needs two classes.
+- **The remote's specs live in the root `e2e/`:**
+  - e2e:web's `remote` project runs remote-page-api;
+  - `tv-helpers` and `tv` run phone-remote-api;
+  - pass project names as `--project=<name>`, with file names after.
+- **The `phone` project runs all of `apps/web/e2e` at Pixel 7** (110 tests, under a minute).
+- **Mutation:**
+  - a spec-only mutant runs on the last CSS mutant's build, so read each kill's own failing line;
+  - save clean copies before a background run (`artifacts/442-tools/backup.py`);
+  - `build:web` after the last mutant (done by leg 442).
 - **Desktop shots:** copy `artifacts/440-tools/zz-desktop-440.spec.ts` into `apps/web/e2e/`, run it, then delete it. **Never commit it.**
 - **No `jq` in Git Bash:** use `gh … --jq`.
-- **Mutant find-texts must be unique.** Each web mutant needs `pnpm build:web`; build again after the run.
-- **`SiteFooter` never goes into a `'use client'` page.** The phone pages import `ui/Mark` and `ui/site.css` only.
+- **`SiteFooter` never goes into a `'use client'` page.**
 - **Production has no `LABLO_WEB_PRICES` and no `LABLO_STORE_*`:** `/buy` is a 404 there.
 - **Words:** a new word needs a key in four languages through `t()`; French needs U+00A0 before a colon.
-- **The website's tests:** test ids and class strings are read whole (`phone__result`, `phone__muted`, `phone__tabs`); one `<h1>` a page; the tap check's selector is in `apps/web/e2e/support.ts:205`.
 - **Before every commit:**
   - the whole `pnpm test` and `pnpm typecheck` pass;
   - eslint on the touched files;
   - rights-names after `git add`;
   - check `git diff --cached --name-only`.
+- **Known flakes:**
+  - XX:59 text-fit;
+  - player-media.spec.ts:937, live-preview.spec.ts:235, search-throttled.spec.ts:217, config-blocklist-play.spec.ts:161;
+  - under load: phone-remote-api.spec.ts:2203, remote-page-api.spec.ts:2449, and **licence-phone-api.spec.ts:107** (onboarding's backup lookup past 5 s beside other specs; passes alone).
 - **Still true:**
   - never end a reply on a status line without a tool call (or a background task running);
   - never run prettier;
@@ -81,25 +96,31 @@ You are the next leg of relay run `iptv-20261101-214120`. Worktree `D:/Claude Co
   - no `cd X && …` compounds.
 - **The LG:** it goes to standby without warning. Mute Lablo after every launch. Run ares tools as `pnpm --dir "<wt>/tools/device" exec ares-*`.
 - **Secret files:** `D:\My Secrets\Lablo\production.env` and `vercel.env`. Read them only in commands that print names and shapes.
-- **Known flakes:** XX:59 text-fit; player-media.spec.ts:937, live-preview.spec.ts:235, search-throttled.spec.ts:217, config-blocklist-play.spec.ts:161; under load, phone-remote-api.spec.ts:2203 and remote-page-api.spec.ts:2449.
 
-## CI and the merge (the third PR, after 89g and 89h)
-1. **Scan first:** `bash C:/Users/Omarm/.claude/jobs/60cc8ba1/tmp/scan.sh <wt>`. Accepted findings:
+## CI and the merge (the third PR, after 89h)
+- **iptv-34 may have changed this** (a pre-push secrets hook, a CI gate job, a ruleset on `main`). Follow its notes where they differ.
+1. **Scan first:** `bash C:/Users/Omarm/.claude/jobs/60cc8ba1/tmp/scan.sh <wt>` (or iptv-34's new scan). Accepted findings:
    - 192.168.1.x LAN addresses; Vercel's A records 216.198.79.1 and 64.29.17.1;
    - omar@lablo.net, bizdev@paymentwall.com, hello@mail.lablo.net, info@lablo.net, lablo.iptv@gmail.com;
    - the public keys, the config signature, test tokens.
-2. **Open the PR:** push while private, flip the repo public alone in its Bash call, `gh pr create --body-file`, then confirm 11 Actions checks plus Vercel's 2. Poll with `gh pr checks <N> --json name,bucket --jq …`.
+2. **Open the PR:**
+   - push while private;
+   - flip the repo public alone in its Bash call;
+   - `gh pr create --body-file`;
+   - confirm the Actions checks plus Vercel's 2;
+   - poll with `gh pr checks <N> --json name,bucket --jq …`.
 3. **When CI is green:**
-   - **before flipping private, run `gh run list -R Omarmarei/Lablo --branch docs/pricing-study`**: the peer session's docs PR may have a run queued or in progress. If so, wait for it;
+   - check that no peer run is queued (`gh run list -R Omarmarei/Lablo --limit 5`);
    - flip private, alone in its call;
    - end the leg as needs-you with the screenshot paths and the 3 riskiest changes.
 4. **Merge only on his word:**
-   - cancel a queued docs-only run first;
    - `gh pr merge <N> -R Omarmarei/Lablo --merge`, alone in its call;
    - `gh api repos/Omarmarei/Lablo/commits/<sha>/status` (about 40–66 s);
-   - check the pages live.
-5. **After the merge:** fetch, `merge --ff-only origin/main`, tick, then commit and push while private.
-- **Don't create `docs/research/06-pricing.md`:** the peer session's PR (branch `docs/pricing-study`) brings it.
+   - check `/p`, `/r`, `/h` and the home page live on lablo.net.
+5. **After the merge:**
+   - fetch, then `merge --ff-only origin/main`;
+   - tick 89g1, 89g2, 89h and 89g;
+   - commit and push while private.
 
 ## Working rules
 - **Never call EnterWorktree. Never leave the leg with the repo public.**
@@ -108,15 +129,20 @@ You are the next leg of relay run `iptv-20261101-214120`. Worktree `D:/Claude Co
 
 ## Carry-forward reminders for Omar
 - **Secrets:** the Lablo secrets from 9 Dec were not rotated; he accepted the risk. Remind him in one line until he says "rotated" or "stop reminding".
-- **The LG soak was lost again to the TV's standby** (stopped at 13:58). Step 42's 8 h soak needs a TV that stays awake. Lablo is still open on the LG until it wakes.
-- **Pricing (decision 20) is in RELAY as step 90.** Prices in Samsung DPI, Paymentwall and production's `LABLO_WEB_PRICES` are his to enter. The study's suggestions (pass as a voucher, the trial-ended screen, beta vouchers, a fallback) wait for his answers when step 90 needs them.
+- **Samsung follow-up:** he posts it on the reopened ticket (Q3 yes/no with Checkout present; confirm `sbox-checkoutapi` as DEV). Record its answer in `docs/store/payments-questions.md`.
+- **Step 42's 8 h LG soak** stays open: it needs a TV that stays awake (lost twice to the LG's standby).
+- **Pricing (decision 20) is step 90.** He enters the prices in Samsung DPI, Paymentwall and production's `LABLO_WEB_PRICES`. The study's suggestions wait for his answers when step 90 needs them.
 - **Step 89:**
   - the mark is provisional until he gives a logo;
   - the French and Spanish words are drafts for the reviewers;
   - Vercel skips PR previews (his setting).
 - **"Get reminders by email" on the TV** still needs a Lablo code, which means a Paymentwall purchase.
-- **Waiting on others:** Samsung's ticket answer and Paymentwall's reply. When Paymentwall answers, ask whether it covers LG apps sold in the US and the Gulf.
-- **His next manual items** (omar-checklist): brief the lawyer; the Samsung Partner application and DPI bank details once the registration number arrives; French and Spanish reviewers; beta testers.
+- **Waiting on others:** Paymentwall's reply. When it answers, ask whether it covers LG apps sold in the US and the Gulf.
+- **His next manual items** (omar-checklist):
+  - brief the lawyer;
+  - the Samsung Partner application and DPI bank details once the registration number arrives;
+  - French and Spanish reviewers;
+  - beta testers.
 - **At the first paid sale:** Vercel Pro, Workers Paid with the spend limits, Neon Launch if needed.
 - **The config expires on 2027-06-07.**
-- **The cap is 500:** leg 442 is next, 59 left.
+- **The cap is 500:** leg 443 is next, 58 left.
