@@ -1,7 +1,7 @@
 import type { ReadonlySignal } from '@preact/signals';
 import { batch, signal } from '@preact/signals';
 import { qrFits } from '@lablo/core/qr';
-import type { LicenceMailLinkResult, LicencePurchase, LicenceResult } from '@lablo/data/client';
+import type { LicenceMailLinkResult, LicencePaymentStartResult, LicencePurchase, LicenceResult } from '@lablo/data/client';
 import type { DeviceInfo, Store, StoreOffer, StoreProduct, StoreReceipt, StoreShelf } from '@lablo/platform-api';
 import { PAYMENTWALL_STORE } from '@lablo/platform-api';
 import type { Navigator, Screen, TextEditor, ZoneSpec } from '@lablo/ui';
@@ -116,6 +116,12 @@ export interface BuyHost {
    * the website's page needs for its reminders box. None: the QR goes without one.
    */
   mailLink?(): Promise<LicenceMailLinkResult>;
+  /**
+   * Tells the server this TV is about to pay at Paymentwall (decision 20, step 90b1: the licence
+   * worker's `paymentStart`), before its form opens or "Buy on your phone"'s QR shows, so the One
+   * paid covers this TV. None, or a failure: the purchase goes on all the same.
+   */
+  paymentStart?(): Promise<LicencePaymentStartResult>;
 }
 
 export interface BuyOptions {
@@ -324,6 +330,21 @@ export function createBuy(options: BuyOptions): BuyScreen {
     confirm(CONFIRM_CHECKS);
   };
 
+  /**
+   * This TV as the household's payment start (step 90b1), awaited before Paymentwall's form opens
+   * or the QR shows, so the server has it before any payment. A failure, a throw or no host member
+   * changes nothing: the purchase goes on.
+   */
+  const startPayment = (): Promise<void> =>
+    host.paymentStart === undefined
+      ? Promise.resolve()
+      : host.paymentStart().then(
+          (got) => {
+            if (!got.ok) console.warn('The payment start failed', got.failure);
+          },
+          (error: unknown) => console.warn('The payment start failed', error),
+        );
+
   const buy = async (offer: StoreOffer, index: number): Promise<void> => {
     const sold = shelf.peek();
     if (store === undefined || sold === null || phase.peek() !== 'ready') return;
@@ -350,6 +371,7 @@ export function createBuy(options: BuyOptions): BuyScreen {
         return;
       }
       if (store.id === PAYMENTWALL_STORE) {
+        await startPayment();
         // Its own screens take the keys until they close.
         phase.value = 'paying';
         show('actions', 0);
@@ -420,8 +442,8 @@ export function createBuy(options: BuyOptions): BuyScreen {
         );
 
   /**
-   * "Buy on your phone" (step 78w4b2a): the create run, as an offer's, then the household's id and
-   * its mail link (step 87g1), then the QR screen with the website's page for it, awaiting the
+   * "Buy on your phone" (step 78w4b2a): the create run, as an offer's, then the household's id, this
+   * TV as its payment start (step 90b1) and its mail link (step 87g1), then the QR screen with the website's page for it, awaiting the
    * licence a payment there gives (lifetime, or a pass ending later than the one held now:
    * `paidArrived` as a pass's).
    */
@@ -449,6 +471,7 @@ export function createBuy(options: BuyOptions): BuyScreen {
         return;
       }
       const lang = pageLang(host.lang === undefined ? 'en' : host.lang());
+      await startPayment();
       const mail = await mailLink();
       phase.value = 'ready';
       show('actions', index);

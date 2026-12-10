@@ -241,8 +241,9 @@ model Licence {
 }
 
 /// The TV that last asked to pay for its household's One where the payment itself won't name it
-/// (decision 20, RELAY step 90b1): LG's payment start and the phone QR's household order write it,
-/// and Paymentwall's household pingback reads it as the One's `coveredTvIdHash`. One row a
+/// (decision 20, RELAY step 90b1): the TV writes it (`POST /v1/licence/payment`) as it opens LG's
+/// form or shows "Buy on your phone"'s QR, and Paymentwall's household pingback reads it as the
+/// licence's `coveredTvIdHash`. One row a
 /// household, the latest start; it counts for `PAYMENT_START_MS`.
 model PaymentStart {
   householdId String   @id

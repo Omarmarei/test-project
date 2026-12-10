@@ -95,9 +95,6 @@ export const voucherCode = z.string().check(z.regex(/^[0-9A-HJKMNP-TV-Z]{12}$/))
  */
 export const storeRef = z.string().check(z.regex(/^[A-Za-z0-9_-]{1,128}$/));
 
-/** An https link the server made (Paymentwall's hosted form). */
-const httpsLink = z.string().check(z.maxLength(2048), z.regex(/^https:\/\/\S+$/));
-
 /** A seat's label, sealed on the TV under a key from the household key: `secretbox(label, nonce, key)`. */
 export const sealedLabelSchema = z.object({
   nonce: nonce24,
@@ -215,20 +212,13 @@ export const samsungListResponseSchema = z.object({
 export type SamsungListResponse = z.infer<typeof samsungListResponseSchema>;
 
 /**
- * `POST /v1/licence/payment`: Paymentwall's hosted form for the household, signed on the server
- * with the project's secret key. The TV opens it, or shows it as a QR code to pay on a phone;
- * Paymentwall's pingback to the server adds the licence, and the TV's next check sees it.
+ * `POST /v1/licence/payment` (decision 20, RELAY step 90b1, Omar's Q1): a TV seated in the
+ * household is about to pay at Paymentwall (LG's form, or "Buy on your phone"'s QR), whose
+ * pingback names only the household. The server keeps this TV as the household's payment start,
+ * and the One the pingback brings covers it. The answer is 204, with no body.
  */
-export const paymentStartRequestSchema = z.object({
-  ...tvFields,
-  ...householdFields,
-  store: z.literal('paymentwall'),
-  product: z.enum(LICENCE_PRODUCTS),
-});
+export const paymentStartRequestSchema = z.object({ ...tvFields, ...householdFields });
 export type PaymentStartRequest = z.infer<typeof paymentStartRequestSchema>;
-
-export const paymentStartResponseSchema = z.object({ url: httpsLink, exp: epochMs });
-export type PaymentStartResponse = z.infer<typeof paymentStartResponseSchema>;
 
 /** How long a household's mail link holds (decision 16, RELAY step 87f1). */
 export const MAIL_LINK_MINUTES = 120;

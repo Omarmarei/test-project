@@ -1,6 +1,6 @@
 import type { VNode } from 'preact';
 import { signal } from '@preact/signals';
-import type { LicenceMailLinkResult, LicenceResult } from '@lablo/data/client';
+import type { LicenceMailLinkResult, LicencePaymentStartResult, LicenceResult } from '@lablo/data/client';
 import type { PingbackStore, Store, StoreBuy, StorePaid, StoreProduct, StoreReceipt, StoreShelf } from '@lablo/platform-api';
 import type { ItemBinding } from '@lablo/ui';
 import { createNavigator } from '@lablo/ui';
@@ -99,7 +99,7 @@ const BASE = 'https://api.lablo.test';
  * `web` (step 78w4b2a): the licence's `web` switch with that value, and a host with the API's base
  * and the app's language (`base: false`: none).
  */
-function setup(options: { initial?: LicenceView | null; store?: Store | null; id?: boolean; shelf?: StoreShelf | null; restoring?: boolean; web?: boolean; base?: boolean | string; mail?: boolean } = {}) {
+function setup(options: { initial?: LicenceView | null; store?: Store | null; id?: boolean; shelf?: StoreShelf | null; restoring?: boolean; web?: boolean; base?: boolean | string; mail?: boolean; start?: boolean } = {}) {
   const nav = createNavigator({
     root: { id: 'live', zones: [{ kind: 'list', id: 'channels', axis: 'vertical', count: 3 }] },
     rootBack: 'exit-dialog',
@@ -114,7 +114,8 @@ function setup(options: { initial?: LicenceView | null; store?: Store | null; id
   const ids: Pending<string | null>[] = [];
   const restores: Pending<readonly StoreReceipt[]>[] = [];
   const mails: Pending<LicenceMailLinkResult>[] = [];
-  const pending = <T,>(list: Pending<T>[], args: unknown[]): Promise<T> => new Promise<T>((resolve, reject) => list.push({ args, resolve, reject }));
+  const starts: Pending<LicencePaymentStartResult>[] = [];
+  const pending =<T,>(list: Pending<T>[], args: unknown[]): Promise<T> => new Promise<T>((resolve, reject) => list.push({ args, resolve, reject }));
   const store: Store = {
     id: 'fake',
     products: () => pending(shelves, []),
@@ -133,6 +134,8 @@ function setup(options: { initial?: LicenceView | null; store?: Store | null; id
     ...(options.web === undefined || options.base === false ? {} : { base: typeof options.base === 'string' ? options.base : BASE, lang: () => lang.value }),
     // The household's mail link (step 87g1), held for the test.
     ...(options.mail === true ? { mailLink: () => pending(mails, []) } : {}),
+    // The payment start (step 90b1), held for the test.
+    ...(options.start === true ? { paymentStart: () => pending(starts, []) } : {}),
   };
   const web = signal(options.web === true);
   const lang = signal('en-US');
@@ -173,7 +176,7 @@ function setup(options: { initial?: LicenceView | null; store?: Store | null; id
     asks.at(-1)!.resolve(create);
     await settle();
   };
-  return { nav, shown, asks, shelves, buys, ids, restores, mails, page, store, web, lang, openBuy, buyOffer };
+  return { nav, shown, asks, shelves, buys, ids, restores, mails, starts, page, store, web, lang, openBuy, buyOffer };
 }
 
 describe('the Buy screen: ids, buttons, who offers it', () => {
@@ -787,6 +790,53 @@ describe('the Buy screen: a store that tells the server itself (step 75a2)', () 
     expect(t.asks).toHaveLength(1);
   });
 
+  it('tells the server this TV is about to pay (step 90b1) after the id and before its screens open', async () => {
+    const pw = pingbackStore();
+    const t = setup({ store: pw.store, start: true });
+    await t.openBuy('pending');
+    pw.shelves[0]!.resolve(PW_SHELF);
+    await settle();
+    await t.buyOffer(1);
+    expect(t.starts).toHaveLength(0);
+    t.ids[0]!.resolve(HOUSEHOLD_ID);
+    await settle();
+    // The start awaited: no form yet, the screen still buying.
+    expect([t.starts.length, pw.buys.length, t.page.buy!.phase.value]).toEqual([1, 0, 'buying']);
+    t.starts[0]!.resolve({ ok: true });
+    await settle();
+    expect(pw.buys.map((b) => b.args)).toEqual([['lifetime', HOUSEHOLD_ID]]);
+    expect(t.page.buy!.phase.value).toBe('paying');
+    expect(t.starts).toHaveLength(1);
+  });
+
+  it('opens its screens all the same when the start fails or throws', async () => {
+    for (const ending of ['failed', 'thrown'] as const) {
+      const pw = pingbackStore();
+      const t = setup({ store: pw.store, start: true });
+      await t.openBuy('pending');
+      pw.shelves[0]!.resolve(PW_SHELF);
+      await settle();
+      await t.buyOffer(0);
+      t.ids[0]!.resolve(HOUSEHOLD_ID);
+      await settle();
+      if (ending === 'failed') t.starts[0]!.resolve({ ok: false, failure: 'conflict' });
+      else t.starts[0]!.reject(new Error('worker gone'));
+      await settle();
+      expect(pw.buys.map((b) => b.args), ending).toEqual([['pass', HOUSEHOLD_ID]]);
+      expect(t.page.buy!.phase.value, ending).toBe('paying');
+    }
+  });
+
+  it('a receipt store’s purchase tells the server nothing before it (its receipt names the TV)', async () => {
+    const t = setup({ start: true });
+    await t.openBuy();
+    await t.buyOffer(1);
+    t.ids.at(-1)!.resolve(HOUSEHOLD_ID);
+    await settle();
+    expect(t.buys.map((b) => b.args)).toEqual([['lifetime', HOUSEHOLD_ID]]);
+    expect(t.starts).toHaveLength(0);
+  });
+
   it('the viewer leaving its screens: quietly back on the offer; its failure: the line; no check', async () => {
     const left = await paying(1);
     left.pw.buys[0]!.resolve({ ok: false, failure: 'cancelled' });
@@ -1077,6 +1127,25 @@ describe('the Buy screen: "Buy on your phone" (step 78w4b2a)', () => {
     expect(t.page.buy!.notice.value).toBeNull();
     expect(t.buys).toHaveLength(0);
     expect(t.asks.map((a) => a.ask)).toEqual([{ label: 'Samsung UA32T5300AUXEG' }, undefined]);
+  });
+
+  it('tells the server this TV is about to pay (step 90b1) after the id and before the QR shows; a failed or thrown start shows it all the same, its link unchanged', async () => {
+    for (const ending of ['ok', 'failed', 'thrown'] as const) {
+      const t = setup({ web: true, start: true });
+      await t.openBuy();
+      await phoneOk(t);
+      expect(t.starts, ending).toHaveLength(0);
+      t.ids.at(-1)!.resolve(HOUSEHOLD_ID);
+      await settle();
+      expect([t.starts.length, t.nav.top.id], ending).toEqual([1, LICENCE_BUY_SCREEN]);
+      if (ending === 'ok') t.starts[0]!.resolve({ ok: true });
+      else if (ending === 'failed') t.starts[0]!.resolve({ ok: false, failure: 'network' });
+      else t.starts[0]!.reject(new Error('worker gone'));
+      await settle();
+      expect(t.nav.top.id, ending).toBe(LICENCE_PHONE_SCREEN);
+      expect(t.page.buy!.phone.code.value!.link, ending).toBe(LINK);
+      expect(t.starts, ending).toHaveLength(1);
+    }
   });
 
   it('names the page\'s language from the app\'s: its own when the site has it (French and Spanish since step 84e2), else English', async () => {

@@ -1,6 +1,6 @@
 /**
  * The licence service (ADR-016; RELAY steps 71b1, 71b2 and 71c1): `POST /v1/licence/check`,
- * `redeem`, `household`, `seat`, `seats`, `seat/remove`, `purchase` and `samsung`. A TV proves who it is with `tvId` and `secret`,
+ * `redeem`, `household`, `seat`, `seats`, `seat/remove`, `purchase`, `samsung` and `payment`. A TV proves who it is with `tvId` and `secret`,
  * and gets back a token the server signed: its state today (`trial`, `licensed`, `locked` or
  * `exempt`), the server's time, and how long the token holds.
  *
@@ -70,6 +70,7 @@ import {
   licenceRuleFor,
   MAIL_LINK_MINUTES,
   mailLinkRequestSchema,
+  paymentStartRequestSchema,
   purchaseRequestSchema,
   RULE_DAY_MS,
   samsungListRequestSchema,
@@ -108,6 +109,13 @@ export const LICENCE_TOKEN_LIFE_MS = 7 * RULE_DAY_MS;
 
 /** A pass: a year from when it was given (a voucher of kind `pass`; a purchase, step 71c1). Passes stack. */
 export const LICENCE_PASS_MS = 365 * RULE_DAY_MS;
+
+/**
+ * How long a household's payment start (`POST /v1/licence/payment`, step 90b1) names the TV that
+ * Paymentwall's next purchase for the household covers. An older one names none: the One then
+ * covers the code's earliest-added TV that no licence covers (`codeCover`).
+ */
+export const PAYMENT_START_MS = 7 * RULE_DAY_MS;
 
 /**
  * What a voucher gives (step 71d; the admin CLI makes them): `lifetime` (a beta tester's, a
@@ -776,6 +784,42 @@ export async function samsungList(deps: LicenceDeps, request: Request): Promise<
   return json(samsung.purchasesKey(ask.householdId, ask.country, ask.page), 200, TV_CORS);
 }
 
+/**
+ * `POST /v1/licence/payment` (decision 20, step 90b1, Omar's Q1): a TV seated in the household is
+ * about to pay at Paymentwall (LG's form, or "Buy on your phone"'s QR), whose pingback names only
+ * the household. The TV becomes the household's payment start (one row per household, the latest
+ * start's), which the pingback reads while it is under `PAYMENT_START_MS` old: the licence it
+ * writes covers that TV. 204 with no body; 401 for an unknown TV or another auth, 404 for no
+ * household, 409 for a TV not seated there. The purchase rate limit.
+ */
+export async function startPayment(deps: LicenceDeps, request: Request): Promise<Response> {
+  const refused = await limited(deps, request, 'purchase');
+  if (refused !== null) return refused;
+  const body = await readBody(request, LICENCE_BODY_MAX_BYTES, paymentStartRequestSchema, TV_CORS);
+  if (!body.ok) return body.response;
+  const tvIdHash = await knownTv(deps, body.value);
+  if (tvIdHash instanceof Response) return tvIdHash;
+  const { householdId, auth } = body.value;
+  const client = deps.db();
+  const home = await client.household.findUnique({ where: { id: householdId }, select: { authHash: true } });
+  if (home === null) return refusedBy('unknown');
+  if (!sameHash(home.authHash, tokenHash(auth)!)) return refusedBy('unauthorized');
+  const seat = await client.seat.findUnique({ where: { tvIdHash }, select: { householdId: true } });
+  if (seat?.householdId !== householdId) return refusedBy('elsewhere');
+  const at = new Date(deps.now());
+  // One statement, so two starts at once leave one row: the later write's.
+  await client.$executeRaw`
+    INSERT INTO "PaymentStart" ("householdId", "tvIdHash", "createdAt") VALUES (${householdId}, ${tvIdHash}, ${at}::timestamp(3))
+    ON CONFLICT ("householdId") DO UPDATE SET "tvIdHash" = EXCLUDED."tvIdHash", "createdAt" = EXCLUDED."createdAt"`;
+  return new Response(null, { status: 204, headers: { ...TV_CORS, 'cache-control': 'no-store' } });
+}
+
+/** The TV a household's payment start names at `now` (`null`: none, or `PAYMENT_START_MS` old or more). */
+async function paymentStartAt(client: PrismaClient, householdId: string, now: number): Promise<string | null> {
+  const start = await client.paymentStart.findUnique({ where: { householdId }, select: { tvIdHash: true, createdAt: true } });
+  return start !== null && now - start.createdAt.getTime() < PAYMENT_START_MS ? start.tvIdHash : null;
+}
+
 /** How long a household's mail link holds (`MAIL_LINK_MINUTES`). */
 export const MAIL_LINK_MS = MAIL_LINK_MINUTES * 60_000;
 
@@ -820,8 +864,9 @@ function pingbackRefused(status: number, error: ApiError, why: string): Response
  * Paymentwall's range), the env (503 via `licenceRoute`) and the version 3 signature (401).
  *
  * - **Type 0** gives the household `uid` names (its id, or its 64 hex characters: the LG's, step
- *   75a1) the licence `goodsid` names, kept with `ref`'s hash (a pass a year from now); a repeat
- *   `ref` writes nothing. **It must carry what was paid:** `REVENUE_PAYMENT` at or above the
+ *   75a1) the licence `goodsid` names, kept with `ref`'s hash (a pass a year from now) and the TV
+ *   of the household's payment start, if under `PAYMENT_START_MS` old (`startPayment`, step 90b1:
+ *   the TV a One covers); a repeat `ref` writes nothing. **It must carry what was paid:** `REVENUE_PAYMENT` at or above the
  *   product's floor, otherwise 400 and nothing written (the price comes from the TV unsigned).
  * - **Type 2** marks it refunded in one statement, writing it refunded if its purchase never came,
  *   so the purchase arriving later adds nothing; a second refund keeps the first date.
@@ -862,8 +907,10 @@ export async function paymentwallPingback(deps: LicenceDeps, request: Request): 
   const receiptHash = storeRefHash(field('ref'));
   const client = deps.db();
   if (type === '0') {
+    // The TV that started the payment is the one a One covers (decision 20, Omar's Q1).
+    const coveredTvIdHash = await paymentStartAt(client, householdId, now);
     // ON CONFLICT DO NOTHING: a resent purchase, or one its refund came before, adds nothing.
-    await client.licence.createMany({ data: [{ householdId, kind: product!, until, store: 'paymentwall', receiptHash, createdAt: at }], skipDuplicates: true });
+    await client.licence.createMany({ data: [{ householdId, kind: product!, until, store: 'paymentwall', receiptHash, coveredTvIdHash, createdAt: at }], skipDuplicates: true });
   } else {
     // The adapter sends a date as UTC text with no zone, so `::timestamp(3)` is that UTC time.
     await client.$executeRaw`

@@ -42,7 +42,6 @@ export type SampleSchema =
   | 'samsungListRequest'
   | 'samsungListResponse'
   | 'paymentStartRequest'
-  | 'paymentStartResponse'
   | 'mailLinkRequest'
   | 'mailLinkResponse'
   | 'licenceTokenResponse'
@@ -493,16 +492,18 @@ export const SAMPLES: readonly ProtocolSample[] = [
   { name: 'licence.samsung-key-app-id-host', schema: 'samsungListResponse', input: { appId: 'panel.example/app', zone: 'PRD', checkValue: 'R4dBBjAxbWOuFba0Yya4dSg1VBCby9XHeoff8NtaEuA=' }, issues: ['invalid_format@appId'] },
   { name: 'licence.samsung-key-base64url', schema: 'samsungListResponse', input: { appId: '3201911019876', zone: 'PRD', checkValue: 'R4dBBjAxbWOuFba0Yya4dSg1VBCby9XHeoff8NtaEuA' }, issues: ['invalid_format@checkValue'] },
   { name: 'licence.samsung-key-64-bytes', schema: 'samsungListResponse', input: { appId: '3201911019876', zone: 'PRD', checkValue: `${'A'.repeat(86)}==` }, issues: ['invalid_format@checkValue'] },
-  { name: 'licence.payment-start', schema: 'paymentStartRequest', input: { ...tv, ...household, store: 'paymentwall', product: 'lifetime' }, issues: [] },
-  { name: 'licence.payment-start-samsung', schema: 'paymentStartRequest', input: { ...tv, ...household, store: 'samsung', product: 'lifetime' }, issues: ['invalid_value@store'] },
+  // Step 90b1: the TV that is about to pay at Paymentwall, for its household (no store, no product: the pingback names them).
+  { name: 'licence.payment-start', schema: 'paymentStartRequest', input: { ...tv, ...household }, issues: [] },
   {
-    name: 'licence.payment-started',
-    schema: 'paymentStartResponse',
-    input: { url: 'https://api.paymentwall.com/api/subscription?key=k1&uid=u1&widget=p1_1&sign_version=3&sign=ab', exp: T1 },
+    name: 'licence.payment-start-fields-dropped',
+    schema: 'paymentStartRequest',
+    input: { ...tv, ...household, ...client, store: 'paymentwall', product: 'lifetime' },
     issues: [],
+    output: { ...tv, ...household },
   },
-  { name: 'licence.payment-started-http', schema: 'paymentStartResponse', input: { url: 'http://api.paymentwall.com/api/subscription?key=k1', exp: T1 }, issues: ['invalid_format@url'] },
-  { name: 'licence.payment-started-no-exp', schema: 'paymentStartResponse', input: { url: 'https://api.paymentwall.com/api/subscription?key=k1' }, issues: ['invalid_type@exp'] },
+  { name: 'licence.payment-start-no-auth', schema: 'paymentStartRequest', input: { ...tv, householdId: KEY_2 }, issues: ['invalid_type@auth'] },
+  { name: 'licence.payment-start-no-tv', schema: 'paymentStartRequest', input: { ...household, tvId: KEY }, issues: ['invalid_type@secret'] },
+  { name: 'licence.payment-start-short-id', schema: 'paymentStartRequest', input: { ...tv, ...household, householdId: ID }, issues: ['invalid_format@householdId'] },
   // Step 87f1: a household's mail link.
   { name: 'licence.mail-link', schema: 'mailLinkRequest', input: { ...tv, ...household }, issues: [] },
   { name: 'licence.mail-link-no-auth', schema: 'mailLinkRequest', input: { ...tv, householdId: KEY_2 }, issues: ['invalid_type@auth'] },
