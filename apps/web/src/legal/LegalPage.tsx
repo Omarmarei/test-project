@@ -12,13 +12,11 @@ import { t } from '../phone/catalog';
 import type { Lang } from '../phone/lang';
 import { dirOf } from '../phone/lang';
 import { LangLinks } from '../phone/LangSwitch';
-import { legalLangOf } from './legal-lang';
+import { legalLangOf, legalPath } from './legal-lang';
 import './legal.css';
 
-/** The path of a document. */
-export function legalPath(id: LegalDocId): string {
-  return id === 'terms' ? '/terms' : '/privacy';
-}
+// The path of a document lives in legal-lang.ts since step 89a (the site's footer links it without this page's styles).
+export { legalPath };
 
 /** A paragraph with the contact address as a link: the address is left to right in both languages. */
 function paragraph(text: string, n: number): ReactNode {

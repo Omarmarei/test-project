@@ -1,0 +1,175 @@
+/*
+ * The site's header, footer and mark in the new look (RELAY step 89a, docs/design/site-redesign.md
+ * "Shared pieces"), on tokens.css' values. Logical properties, so the Arabic pages need no copy of
+ * their own. Every link one taps is at least 48 px tall on a phone (the e2e fit check).
+ */
+.site-mark {
+  flex: none;
+}
+
+.site-mark__dot {
+  fill: var(--color-accent);
+}
+
+.site-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  column-gap: 36px;
+  row-gap: var(--space-8);
+  max-width: var(--container);
+  min-height: 76px;
+  margin: 0 auto;
+  padding: var(--space-8) var(--gutter);
+}
+
+.site-header__home {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  min-height: var(--tap);
+  color: var(--color-text);
+  font-family: var(--font-heading);
+  font-size: 1.375rem;
+  font-weight: 700;
+  letter-spacing: calc(var(--tracking-h2) * 0.8);
+  text-decoration: none;
+}
+
+/* The other three languages, as small pills that wrap on a narrow phone and keep to the end of the row. */
+.site-header__langs {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: var(--space-8);
+  margin-inline-start: auto;
+}
+
+.site-lang {
+  display: inline-flex;
+  align-items: center;
+  min-height: 40px;
+  padding: 0 14px;
+  border: 1px solid var(--color-line-strong);
+  border-radius: var(--radius-pill);
+  background: var(--color-quiet-fill);
+  color: var(--color-text-soft);
+  font-size: var(--text-small);
+  line-height: 1.2;
+  text-decoration: none;
+  transition:
+    color var(--duration-press) var(--ease-out),
+    border-color var(--duration-press) var(--ease-out),
+    background-color var(--duration-press) var(--ease-out);
+}
+
+.site-footer {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: var(--space-24) 40px;
+  max-width: var(--container);
+  margin: var(--space-section) auto 0;
+  padding: 40px var(--gutter) 56px;
+  border-top: 1px solid var(--color-line);
+  color: var(--color-muted);
+  font-size: var(--text-small);
+}
+
+.site-footer__about {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  max-width: 540px;
+}
+
+.site-footer__name {
+  color: var(--color-text);
+  font-family: var(--font-heading);
+  font-size: 1.25rem;
+  font-weight: 700;
+  line-height: 1.2;
+}
+
+.site-footer__note {
+  margin: 0;
+  font-size: 0.875rem;
+}
+
+.site-footer__links {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  column-gap: 28px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.site-footer__contact {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+}
+
+.site-footer__link {
+  display: inline-flex;
+  align-items: center;
+  min-height: 40px;
+  color: var(--color-muted);
+  text-decoration-line: underline;
+  text-decoration-color: var(--color-line-strong);
+  text-underline-offset: 4px;
+  transition:
+    color var(--duration-press) var(--ease-out),
+    text-decoration-color var(--duration-press) var(--ease-out);
+}
+
+/* An address breaks anywhere rather than run off a 320 px phone. */
+.site-footer__mail {
+  color: var(--color-accent);
+  overflow-wrap: anywhere;
+  unicode-bidi: isolate;
+}
+
+.site-footer__draft {
+  flex-basis: 100%;
+  margin: 0;
+  color: var(--color-warn);
+}
+
+/* A phone, or any touch screen: every target 48 px, the footer one column. */
+@media (max-width: 640px), (pointer: coarse) {
+  .site-lang,
+  .site-footer__link {
+    min-height: var(--tap);
+  }
+}
+
+@media (max-width: 640px) {
+  .site-header {
+    min-height: 64px;
+    column-gap: var(--space-24);
+  }
+
+  .site-footer {
+    flex-direction: column;
+  }
+}
+
+@media (hover: hover) {
+  .site-lang:hover {
+    border-color: var(--color-accent);
+    background: var(--color-accent-soft);
+    color: var(--color-text);
+  }
+
+  .site-footer__link:hover {
+    color: var(--color-text);
+    text-decoration-color: currentColor;
+  }
+
+  .site-footer__mail:hover {
+    color: var(--color-accent);
+  }
+}

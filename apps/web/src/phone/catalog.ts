@@ -444,6 +444,8 @@ export const EN = {
   'home.storeSoon': 'Coming soon',
   'home.privacyTitle': 'Your privacy',
   'home.privacyMore': 'Read the privacy policy',
+  // The site's footer (RELAY step 89a): the store listing's "Important" sentence, word for word (test/site.test.ts reads the listing).
+  'site.important': 'Lablo does not provide, sell, host or link to any channels, streams, playlists or subscriptions, and it is not affiliated with any content provider.',
 
   // The email updates (RELAY step 83c2): the landing page's form, and the two pages its mail links to.
   'sub.title': 'Email updates',
@@ -933,6 +935,7 @@ export const AR: Readonly<Record<MessageKey, Message>> = {
   'home.storeSoon': 'قريبًا',
   'home.privacyTitle': 'خصوصيتك',
   'home.privacyMore': 'اقرأ سياسة الخصوصية',
+  'site.important': 'لابلو لا يوفّر ولا يبيع ولا يستضيف ولا يربط بأي قنوات أو بث أو قوائم تشغيل أو اشتراكات، وليس تابعاً لأي مزوّد محتوى.',
 
   'sub.title': 'التحديثات بالبريد الإلكتروني',
   'sub.line': 'أخبار لابلو بالبريد الإلكتروني، مثل تلفاز جديد أو لغة جديدة. في كل رسالة رابط للإيقاف، وهو يحذف عنوانك.',

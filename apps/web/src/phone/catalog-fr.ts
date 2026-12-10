@@ -436,6 +436,7 @@ export const FR: Readonly<Record<MessageKey, Message>> = {
   'home.storeSoon': 'Bientôt disponible',
   'home.privacyTitle': 'Votre vie privée',
   'home.privacyMore': 'Lire la politique de confidentialité',
+  'site.important': 'Lablo ne fournit, ne vend, n’héberge et ne propose de lien vers aucune chaîne, aucun flux, aucune liste de lecture ni aucun abonnement, et n’est affilié à aucun fournisseur de contenu.',
 
   // The email updates (RELAY step 83c2): the landing page's form, and the two pages its mail links to.
   'sub.title': 'Nouvelles par courriel',

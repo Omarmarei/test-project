@@ -1,0 +1,107 @@
+/*
+ * The website's tokens, "Afterglow" (RELAY step 89a, decision 19): every value the spec
+ * docs/design/site-redesign.md names, on `:root`, loaded once by the root layout. The pages take
+ * them as they move to the new look (89d-89g); until then nothing reads them. `test/site.test.ts`
+ * checks this file against the spec's table, and `theme.ts` (the values code needs) against this
+ * file. Dark only, as the site has always been.
+ */
+:root {
+  /* Colour */
+  --color-bg: #07090D;
+  --color-panel: #0C1118;
+  --color-panel-glass: rgba(13, 18, 25, 0.72);
+  --glass-blur: blur(16px);
+  --color-line: rgba(255, 255, 255, 0.10);
+  --color-line-strong: rgba(255, 255, 255, 0.18);
+  --color-quiet-fill: rgba(255, 255, 255, 0.06);
+  --color-text: #EEF2F7;
+  --color-text-soft: #C9D3DF;
+  --color-muted: #A6B3C3;
+  --color-accent: #3FD0C2;
+  --color-on-accent: #04110F;
+  --color-accent-soft: rgba(63, 208, 194, 0.14);
+  --color-glow-teal: rgba(63, 208, 194, 0.5);
+  --color-glow-violet: rgba(124, 108, 255, 0.45);
+  --color-warn: #F2B84B;
+  --color-danger: #FF6B63;
+  --color-success: #5CC98D;
+  /* The remote's colour keys, as today. */
+  --color-key-red: #D23F3F;
+  --color-key-green: #2F9E57;
+  --color-key-yellow: #D8B02C;
+  --color-key-blue: #3470D4;
+
+  /*
+   * Type. The families are the root layout's `next/font/local` variables (`ui/fonts.ts`): Space
+   * Grotesk for headings, DM Sans for text, Readex Pro for Arabic letters, which fall through to it
+   * from either stack (each file holds one script, by its `unicode-range`). Codes keep the monospace
+   * stack the site has always had.
+   */
+  --font-heading: var(--font-face-display), var(--font-face-arabic), sans-serif;
+  --font-text: var(--font-face-text), var(--font-face-arabic), sans-serif;
+  --font-code: ui-monospace, 'Cascadia Mono', 'Segoe UI Mono', Menlo, Consolas, monospace;
+  --text-display: clamp(2.125rem, 6.2vw, 4.75rem);
+  --text-h2: clamp(1.875rem, 4vw, 2.75rem);
+  --text-h3: clamp(1.3125rem, 2vw, 1.5rem);
+  --text-body: 1.0625rem;
+  --text-small: 0.9375rem;
+  --leading-display: 1.02;
+  --leading-text: 1.6;
+  --tracking-display: -0.035em;
+  --tracking-h2: -0.025em;
+
+  /* Space: the steps, and between sections 120 px on a desktop, 64 px on a phone. */
+  --space-4: 4px;
+  --space-8: 8px;
+  --space-24: 24px;
+  --space-32: 32px;
+  --space-48: 48px;
+  --space-64: 64px;
+  --space-96: 96px;
+  --space-section: 120px;
+  --gutter: 40px;
+  --container: 1200px;
+  --container-reading: 880px;
+  --container-legal: 44rem;
+
+  /* Shape: hairline borders, no shadows on cards. */
+  --radius-sm: 16px;
+  --radius-strip: 20px;
+  --radius-card: 24px;
+  --radius-panel: 28px;
+  --radius-pill: 999px;
+  --button-height: 56px;
+  --tap: 48px;
+
+  /* Motion: one entrance a view (opacity and a 12 px rise), hover and press on named properties. */
+  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+  --duration-enter: 400ms;
+  --duration-press: 180ms;
+  --rise: 12px;
+}
+
+@media (max-width: 640px) {
+  :root {
+    --space-section: 64px;
+    --gutter: 16px;
+  }
+}
+
+/*
+ * Arabic has no letter-spacing and a taller line (the spec). Set on whatever element carries a
+ * language, so a phrase in another language inside a page gets its own script's values back.
+ */
+[lang] {
+  --tracking-display: -0.035em;
+  --tracking-h2: -0.025em;
+  --leading-display: 1.02;
+  --leading-text: 1.6;
+}
+
+/* Arabic's tall letters and marks need room even at the display size. */
+[lang|='ar'] {
+  --tracking-display: 0;
+  --tracking-h2: 0;
+  --leading-display: 1.3;
+  --leading-text: 1.7;
+}
