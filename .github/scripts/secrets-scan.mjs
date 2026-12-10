@@ -6,7 +6,8 @@
 // - an IPv4 address outside loopback, TEST-NET and multicast (write a LAN address as 192.168.1.x),
 // - an email address outside the example and test domains, lablo.net and GitHub's no-reply,
 // - an author or committer address other than GitHub's no-reply,
-// - a new `.env` or key file.
+// - a new `.env` or key file,
+// - a doc moved to the private repo Lablo-docs (so the old history can't be pushed back).
 // An address, email or assignment that `main` already holds (its files or its commit messages) is
 // no new exposure and passes; so does a value listed in `.github/secrets-scan-allow.txt`.
 //
@@ -75,6 +76,12 @@ const COMMIT_ADDRESS = /@users\.noreply\.github\.com$|^noreply@github\.com$/i;
 
 /** Files that never belong in the repo (tools/build's release check has the full list). */
 const SECRET_FILE = /(?:^|\/)\.env(?:\.(?!example$)[^/]*)?$|\.(?:p12|pfx|pem|key|jks|keystore)$/i;
+
+/**
+ * The docs moved to the private repo Lablo-docs and cut from this history (2026-12-10): a commit
+ * that adds one is a copy, or the old history (Lablo-archive) pushed back.
+ */
+const MOVED_DOC = /^(?:docs\/research\/|docs\/omar-checklist\.md$|docs\/store\/payments-questions\.md$)/;
 
 /** Whether an address is one nobody can reach from outside: loopback, documentation, multicast, unspecified. */
 export function isHarmlessIp(/** @type {readonly number[]} */ [a = 0, b = 0, c = 0]) {
@@ -288,7 +295,11 @@ export function scan(revs, { cwd, base, secretsFile }) {
     for (const added of commit.lines) problems.push(...lineProblems(added, ctx));
   }
   const files = git(['log', '--no-merges', '--diff-filter=AR', '--name-only', '--format=', ...revs], cwd).split('\n');
-  for (const file of files) if (SECRET_FILE.test(file.replace(/^"(.*)"$/, '$1'))) problems.push(`${file}: an env or key file must not be tracked`);
+  for (const quoted of files) {
+    const file = quoted.replace(/^"(.*)"$/, '$1');
+    if (SECRET_FILE.test(file)) problems.push(`${file}: an env or key file must not be tracked`);
+    if (MOVED_DOC.test(file)) problems.push(`${file}: this doc lives in the private repo Lablo-docs, and old history must not come back (docs/runbooks/repo-guards.md)`);
+  }
   return problems;
 }
 

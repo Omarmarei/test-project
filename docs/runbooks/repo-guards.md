@@ -32,7 +32,8 @@ The second line is optional: with it the hook also refuses any line that holds a
 - an IPv4 address outside loopback, TEST-NET (192.0.2.0/24, 198.51.100.0/24, 203.0.113.0/24) and multicast (in tests only LAN-range ones: tests make up public addresses);
 - an email address outside example.com/.net/.org, `.example`, `.test`, lablo.net and GitHub's no-reply (in tests only personal mailboxes such as Gmail);
 - an author or committer address other than GitHub's no-reply (`git config user.email`);
-- a new `.env` or key file.
+- a new `.env` or key file;
+- a doc moved to Lablo-docs (see "Private docs").
 
 A value `main` already holds, in a file or a commit message, passes: it is no new exposure.
 
@@ -48,8 +49,20 @@ A value `main` already holds, in a file or a commit message, passes: it is no ne
 
 The relay merges with `gh pr merge --merge` once CI is green, which the ruleset allows. If GitHub refuses a merge, read the PR's `gate` check first. Squash and rebase merges are off (the relay's long-lived branch must stay mergeable).
 
-To change the ruleset, Omar can use Settings → Rules → Rulesets → `main`, or `gh api repos/Omarmarei/Lablo/rulesets`.
+To change the ruleset, Omar can use Settings → Rules → Rulesets → `main`, or `gh api repos/Omarmarei/test-project/rulesets`.
 
 ## Private docs
 
-The research reports, Omar's checklist and the store payment tickets moved to the private repo `Omarmarei/Lablo-docs` on 2026-12-10, cloned at `D:/Claude Code PlayGround/Lablo-docs` (`research/`, `omar-checklist.md`, `store/payments-questions.md`). Edit them there and push to its `main` directly; it has no CI. In this repo, write a reference as `Lablo-docs/<path>`, and a Markdown link as `https://github.com/Omarmarei/Lablo-docs/blob/main/<path>` (it opens for Omar only). `.gitignore` refuses the old paths, so a copy can't come back by accident. Their old versions stay in this repo's history.
+The research reports, Omar's checklist and the store payment tickets moved to the private repo `Omarmarei/Lablo-docs` on 2026-12-10, cloned at `D:/Claude Code PlayGround/Lablo-docs` (`research/`, `omar-checklist.md`, `store/payments-questions.md`). Edit them there and push to its `main` directly; it has no CI. In this repo, write a reference as `Lablo-docs/<path>`, and a Markdown link as `https://github.com/Omarmarei/Lablo-docs/blob/main/<path>` (it opens for Omar only). `.gitignore` refuses the old paths, and the scan refuses a commit that adds one.
+
+## The history rewrite (2026-12-10)
+
+Omar had the history rewritten into a fresh repo: the old one is `Omarmarei/Lablo-archive` (private, read-only, with PRs #1 to #429), and this repo, created as `Omarmarei/Lablo` and renamed `Omarmarei/test-project` the same day, holds the rewritten history. Every commit was kept, but:
+
+- every version of the moved docs is gone;
+- in Markdown, the last part of private LAN addresses is masked (`192.168.1.x`); tests and code are unchanged;
+- the commits that carried Omar's Gmail have the no-reply address.
+
+So every commit ID changed, and tag `v1` points at the rewritten copy of the same code. **Commit IDs and PR numbers written before 2026-12-10** (RELAY.md, handovers, ADRs, notes) are the archive's: look an old ID up in `Lablo-docs/rewrite/commit-map.txt` (`old new` per line), or read it in the archive. PR numbers in this repo start again at #1.
+
+**Never push the old history back:** a clone made before the rewrite holds it. The scan refuses its commits (they add the moved docs), and a clone from before 2026-12-10 should be cloned again rather than pushed.
