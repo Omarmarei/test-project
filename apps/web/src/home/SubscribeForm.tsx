@@ -65,7 +65,7 @@ export function SubscribeForm({ lang, hours, privacy, api: givenApi }: Subscribe
   const sending = note === 'sending';
   const bad = note === 'invalid';
   return (
-    <section className="home__section" data-testid="home-subscribe">
+    <section className="home__section" id="updates" data-testid="home-subscribe">
       <h2 className="home__heading">{t(lang, 'sub.title')}</h2>
       <p className="home__p" id="home-subscribe-line">
         {t(lang, 'sub.line')}

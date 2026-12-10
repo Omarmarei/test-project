@@ -23,6 +23,31 @@
   padding: var(--space-8) var(--gutter);
 }
 
+/*
+ * The skip link (step 89d): out of sight and out of the layout until it has the focus, then a pill
+ * at the top of the page's start corner, above everything.
+ */
+.site-skip {
+  position: absolute;
+  top: var(--space-8);
+  inset-inline-start: var(--space-8);
+  z-index: 10;
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--tap);
+  padding: 0 20px;
+  border-radius: var(--radius-pill);
+  background: var(--color-accent);
+  color: var(--color-on-accent);
+  font-weight: 700;
+  text-decoration: none;
+  transform: translateY(calc(-100% - 2 * var(--space-8)));
+}
+
+.site-skip:focus {
+  transform: none;
+}
+
 .site-header__home {
   display: inline-flex;
   align-items: center;

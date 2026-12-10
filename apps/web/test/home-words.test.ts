@@ -30,6 +30,8 @@ const LABELS: readonly MessageKey[] = [
   'home.does.title',
   'home.licence.buy',
   'home.faq.title',
+  // The hero picture's `alt` (step 89d): it names what the capture shows.
+  'home.hero.alt',
   // A count, whose number is `HOME_PARAMS.langs`; the languages' names are `home.fact.langsLine`, checked.
   'home.fact.langs',
   // The questions: each answer is checked.

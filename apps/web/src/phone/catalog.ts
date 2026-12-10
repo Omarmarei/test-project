@@ -455,6 +455,7 @@ export const EN = {
   'home.hero.chip': 'IPTV player for Samsung and LG TVs',
   'home.hero.title': 'Your playlist. Your TV. Nothing in between.',
   'home.hero.note': 'No ads and no sign-up.',
+  'home.hero.alt': 'Lablo’s live channels on a TV, with what’s on now and next',
   'home.fact.ads': 'No ads',
   'home.fact.adsLine': 'And no tracking of what you watch',
   'home.fact.signup': 'No sign-up',
@@ -506,6 +507,8 @@ export const EN = {
   'home.faq.safeA': 'Your playlist and login leave the TV only encrypted, and our servers cannot read them. An encrypted backup brings your favourites and settings back after a reinstall.',
   // The site's footer (RELAY step 89a): the store listing's "Important" sentence, word for word (test/site.test.ts reads the listing).
   'site.important': 'Lablo does not provide, sell, host or link to any channels, streams, playlists or subscriptions, and it is not affiliated with any content provider.',
+  // The skip link at the top of a page whose header carries section links (RELAY step 89d): hidden until it has the focus.
+  'site.skip': 'Skip to the content',
 
   // The email updates (RELAY step 83c2): the landing page's form, and the two pages its mail links to.
   'sub.title': 'Email updates',
@@ -1003,6 +1006,7 @@ export const AR: Readonly<Record<MessageKey, Message>> = {
   'home.hero.chip': 'مشغّل IPTV لتلفاز سامسونج وLG',
   'home.hero.title': 'قائمتك. تلفازك. بلا وسطاء.',
   'home.hero.note': 'بلا إعلانات وبلا تسجيل.',
+  'home.hero.alt': 'القنوات المباشرة في لابلو على التلفاز، مع ما يُعرض الآن وما يليه',
   'home.fact.ads': 'بلا إعلانات',
   'home.fact.adsLine': 'ولا تتبّع لما تشاهده',
   'home.fact.signup': 'بلا تسجيل',
@@ -1053,6 +1057,7 @@ export const AR: Readonly<Record<MessageKey, Message>> = {
   'home.faq.safe': 'هل قائمتي في أمان؟',
   'home.faq.safeA': 'قائمتك وبيانات دخولك لا تغادر التلفاز إلا مشفّرة، ولا تستطيع خوادمنا قراءتها. ونسخة احتياطية مشفّرة تعيد مفضلتك وإعداداتك بعد إعادة التثبيت.',
   'site.important': 'لابلو لا يوفّر ولا يبيع ولا يستضيف ولا يربط بأي قنوات أو بث أو قوائم تشغيل أو اشتراكات، وليس تابعاً لأي مزوّد محتوى.',
+  'site.skip': 'انتقل إلى المحتوى',
 
   'sub.title': 'التحديثات بالبريد الإلكتروني',
   'sub.line': 'أخبار لابلو بالبريد الإلكتروني، مثل تلفاز جديد أو لغة جديدة. في كل رسالة رابط للإيقاف، وهو يحذف عنوانك.',

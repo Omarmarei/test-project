@@ -19,12 +19,23 @@ export interface SiteHeaderProps {
   readonly switchTestId: string;
   /** The page's address in another language. */
   readonly switchHref: (other: Lang) => string;
+  /**
+   * The id of the page's `<main>`, for a skip link before everything else (step 89d): only on a page
+   * whose header carries section links, so a keyboard needn't pass them on every visit. It stays out
+   * of sight until it has the focus.
+   */
+  readonly skipTo?: string;
   readonly children?: ReactNode;
 }
 
-export function SiteHeader({ lang, switchTestId, switchHref, children }: SiteHeaderProps): ReactNode {
+export function SiteHeader({ lang, switchTestId, switchHref, skipTo, children }: SiteHeaderProps): ReactNode {
   return (
     <header className="site-header" data-testid="site-header">
+      {skipTo === undefined ? null : (
+        <a className="site-skip" href={`#${skipTo}`} data-testid="site-skip">
+          {t(lang, 'site.skip')}
+        </a>
+      )}
       <a className="site-header__home" href={`/?lang=${lang}`} data-testid="site-home">
         <Mark />
         <span translate="no">{t(lang, 'app.name')}</span>

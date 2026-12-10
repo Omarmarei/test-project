@@ -444,6 +444,7 @@ export const FR: Readonly<Record<MessageKey, Message>> = {
   'home.hero.chip': 'Lecteur IPTV pour les télés Samsung et LG',
   'home.hero.title': 'Votre liste. Votre télé. Rien entre les deux.',
   'home.hero.note': 'Aucune publicité, aucune inscription.',
+  'home.hero.alt': 'Les chaînes en direct de Lablo sur une télé, avec le programme en cours et le suivant',
   'home.fact.ads': 'Aucune publicité',
   'home.fact.adsLine': 'Et aucun suivi de ce que vous regardez',
   'home.fact.signup': 'Aucune inscription',
@@ -494,6 +495,7 @@ export const FR: Readonly<Record<MessageKey, Message>> = {
   'home.faq.safe': 'Ma liste est-elle en sécurité?',
   'home.faq.safeA': 'Votre liste de lecture et vos identifiants ne quittent la télé que chiffrés, et nos serveurs ne peuvent pas les lire. Une sauvegarde chiffrée ramène vos favoris et paramètres après une réinstallation.',
   'site.important': 'Lablo ne fournit, ne vend, n’héberge et ne propose de lien vers aucune chaîne, aucun flux, aucune liste de lecture ni aucun abonnement, et n’est affilié à aucun fournisseur de contenu.',
+  'site.skip': 'Aller au contenu',
 
   // The email updates (RELAY step 83c2): the landing page's form, and the two pages its mail links to.
   'sub.title': 'Nouvelles par courriel',

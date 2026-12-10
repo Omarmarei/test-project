@@ -1,12 +1,15 @@
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
-import { LEGAL_CHROME, LEGAL_CONTACT, LEGAL_DRAFT, LEGAL_DRAFT_MARK, legalDoc } from '@lablo/protocol/legal';
-import { HomePage, homeQuotes } from '../src/home/HomePage';
+import { LEGAL_CHROME, LEGAL_CONTACT, LEGAL_DRAFT, LEGAL_DRAFT_MARK, legalDoc, LICENCE_TERMS } from '@lablo/protocol/legal';
+import { HomePage, homeQuotes, splitSentence } from '../src/home/HomePage';
+import { HOME_FACTS, HOME_HERO, HOME_LICENCE, HOME_NAV, HOME_PARAMS, HOME_PRICES_ENV, HOME_QUESTIONS, HOME_TILES, HOME_TILES_LARGE, homeHasPrices, homeItems } from '../src/home/home-words';
+import type { MessageKey } from '../src/phone/catalog';
 import { t } from '../src/phone/catalog';
 import type { Lang } from '../src/phone/lang';
 import { LANG_NAMES, LANGS, otherLangs } from '../src/phone/lang';
 import type { StorePages } from '../src/server/store-pages';
+import { SALE_PRICES_ENV } from '../src/server/sale';
 import { STORE_ENV, storePage, storePages } from '../src/server/store-pages';
 import type { El } from './markup';
 import { parse, tag, testId } from './markup';
@@ -52,9 +55,9 @@ describe('the stores’ pages', () => {
   });
 });
 
-function draw(lang: Lang, stores: StorePages): El {
+function draw(lang: Lang, stores: StorePages, prices = false): El {
   // (React marks the seam between two pieces of text with an empty comment, which the reader would keep as text.)
-  return parse(renderToStaticMarkup(createElement(HomePage, { lang, stores })).split('<!-- -->').join('')).querySelector(testId('home'))!;
+  return parse(renderToStaticMarkup(createElement(HomePage, { lang, stores, prices })).split('<!-- -->').join('')).querySelector(testId('home'))!;
 }
 
 const byId = (root: El, id: string): El => root.querySelector(testId(id))!;
@@ -69,8 +72,11 @@ describe('the landing page', () => {
       const root = draw(lang, { tizen: null, webos: null });
       expect(root.getAttribute('lang')).toBe(lang);
       expect(root.getAttribute('dir')).toBe(lang === 'ar' ? 'rtl' : 'ltr');
-      expect(byId(root, 'home-title').textContent).toBe(t(lang, 'app.name'));
-      expect(byId(root, 'home-tagline').textContent).toBe(t(lang, 'home.tagline'));
+      // Changed on purpose in step 89d: the `<h1>` is the listing's tagline and the paragraph under it the page's description; "Lablo" is the header's mark.
+      expect(byId(root, 'home-title').textContent).toBe(t(lang, 'home.hero.title'));
+      expect(root.querySelectorAll(tag('h1'))).toHaveLength(1);
+      expect(byId(root, 'home-tagline').textContent).toBe(t(lang, 'home.meta.description'));
+      expect(byId(root, 'site-home').textContent).toBe(t(lang, 'app.name'));
       // legal.ts's own sentences, so the page claims nothing the legal text doesn't.
       const terms = legalDoc(legal, 'terms').sections[0]!;
       expect(byId(root, 'home-what').querySelector(tag('h2'))!.textContent).toBe(terms.heading);
@@ -118,17 +124,30 @@ describe('the landing page', () => {
     const link = stores[0]!.querySelector(tag('a'))!;
     expect(link.getAttribute('href')).toBe(TIZEN);
     expect(link.getAttribute('rel')).toBe('noopener');
-    expect(link.textContent).toBe(t('en', 'helper.tvs.tizen'));
+    // Changed on purpose in step 89d: the button says "Get it on Samsung TV", the listing's store button.
+    expect(link.textContent).toBe(t('en', 'home.store.tizen'));
+    expect(link.getAttribute('class')).toBe('landing-button');
     expect(stores[1]!.querySelector(tag('a'))).toBeNull();
     expect(stores[1]!.textContent).toBe(t('en', 'helper.tvs.webos') + t('en', 'home.storeSoon'));
+    // A store has a page: "Get Lablo" leads to the hero's buttons, and no button leads to the email updates.
+    expect(byId(root, 'home-get').getAttribute('href')).toBe('#get');
+    expect(root.querySelector(testId('home-updates-link'))).toBeNull();
+  });
+
+  it('makes the first store with a page the main button and the next a quiet one', () => {
+    const root = draw('fr', { tizen: TIZEN, webos: WEBOS });
+    expect(root.querySelectorAll(testId('home-store')).map((store) => store.querySelector(tag('a'))!.getAttribute('class'))).toEqual(['landing-button', 'landing-button landing-button--quiet']);
+    const onlyLg = draw('fr', { tizen: null, webos: WEBOS });
+    expect(onlyLg.querySelectorAll(testId('home-store')).map((store) => store.querySelector(tag('a'))?.getAttribute('class') ?? null)).toEqual([null, 'landing-button']);
+    expect(onlyLg.querySelectorAll(testId('home-store'))[1]!.textContent).toBe(t('fr', 'home.store.webos'));
   });
 
   it('links both stores once both have pages, in Arabic too', () => {
     const root = draw('ar', { tizen: TIZEN, webos: WEBOS });
     const links = root.querySelectorAll(testId('home-store')).map((store) => store.querySelector(tag('a')));
     expect(links.map((a) => [a?.getAttribute('href'), a?.textContent])).toEqual([
-      [TIZEN, t('ar', 'helper.tvs.tizen')],
-      [WEBOS, t('ar', 'helper.tvs.webos')],
+      [TIZEN, t('ar', 'home.store.tizen')],
+      [WEBOS, t('ar', 'home.store.webos')],
     ]);
     expect(root.querySelector((e) => e.attrs['data-soon'] === 'true')).toBeNull();
   });
@@ -140,6 +159,12 @@ describe('the landing page', () => {
       ['webos', t('ar', 'helper.tvs.webos') + t('ar', 'home.storeSoon')],
     ]);
     expect(byId(root, 'home-stores').querySelector(tag('a'))).toBeNull();
+    // No store has a page: the main button and "Get Lablo" lead to the email updates, in `sub.title`'s words.
+    const updates = byId(root, 'home-updates-link');
+    expect([updates.getAttribute('href'), updates.getAttribute('class'), updates.textContent]).toEqual(['#updates', 'landing-button', t('ar', 'sub.title')]);
+    expect(byId(root, 'home-get').getAttribute('href')).toBe('#updates');
+    expect(byId(root, 'home-get').textContent).toBe(t('ar', 'home.storesTitle'));
+    expect(byId(root, 'home-subscribe').getAttribute('id')).toBe('updates');
   });
 
   it('quotes the terms’ first section and the privacy policy’s “In short”', () => {
@@ -149,5 +174,93 @@ describe('the landing page', () => {
     });
     expect(homeQuotes('en').privacy).toContain('stay on your TV');
     expect(homeQuotes('ar').what.heading).toBe(legalDoc('ar', 'terms').sections[0]!.heading);
+  });
+});
+
+/** The texts of the elements under `root` that `select` picks, in order. */
+const texts = (root: El, select: (e: El) => boolean): string[] => root.querySelectorAll(select).map((e) => e.textContent);
+const byClass = (name: string) => (e: El): boolean => (e.getAttribute('class') ?? '').split(' ').includes(name);
+
+describe('the landing page in the new look (step 89d)', () => {
+  for (const lang of LANGS) {
+    for (const prices of [false, true]) {
+      it(`draws home-words.ts' words in its order in ${lang}, ${prices ? 'with' : 'without'} prices`, () => {
+        const root = draw(lang, { tizen: TIZEN, webos: null }, prices);
+        const say = (key: MessageKey): string => t(lang, key, HOME_PARAMS);
+        const pick = <T extends { readonly withPrices?: boolean }>(items: readonly T[]): T[] => homeItems(items, prices);
+        expect(byId(root, 'home-chip').textContent).toBe(say(HOME_HERO.chip));
+        expect(byId(root, 'home-note').textContent).toBe(say(HOME_HERO.note));
+        expect(root.querySelector(tag('img'))!.getAttribute('alt')).toBe(say(HOME_HERO.alt));
+        expect(texts(byId(root, 'home-facts'), byClass('landing-fact__title'))).toEqual(pick(HOME_FACTS).map((f) => say(f.title)));
+        expect(texts(byId(root, 'home-facts'), byClass('landing-fact__text'))).toEqual(pick(HOME_FACTS).map((f) => say(f.text)));
+        expect(byId(root, 'home-features').querySelector(tag('h2'))!.textContent).toBe(say('home.does.title'));
+        expect(texts(root, testId('home-tile-large'))).toEqual(HOME_TILES_LARGE.map((tile) => say(tile.title) + say(tile.text)));
+        expect(texts(root, testId('home-tile'))).toEqual(pick(HOME_TILES).map((tile) => say(tile.title) + say(tile.text)));
+        expect(texts(root, testId('home-question'))).toEqual(pick(HOME_QUESTIONS).map((q) => say(q.title) + say(q.text)));
+        // Each question opens by its <summary>, with no script.
+        for (const item of root.querySelectorAll(testId('home-question'))) {
+          expect(item.tag).toBe('details');
+          expect(item.querySelector(tag('summary'))).not.toBeNull();
+        }
+        const nav = byId(root, 'home-nav');
+        expect(nav.getAttribute('aria-label')).toBe(say('home.nav.label'));
+        expect(nav.querySelectorAll(tag('a')).map((a) => [a.getAttribute('href'), a.textContent])).toEqual(pick(HOME_NAV).map((link) => [`#${link.section}`, say(link.label)]));
+        // Every section a link leads to is on the page.
+        for (const link of pick(HOME_NAV)) expect(root.querySelector((e) => e.getAttribute('id') === link.section), link.section).not.toBeNull();
+        // No number typed in a sentence: each placeholder is filled.
+        expect(root.textContent).not.toMatch(/\{\w+\}/);
+      });
+    }
+
+    it(`shows the licence section only with prices, its numbers from LICENCE_TERMS and its link to /buy, in ${lang}`, () => {
+      expect(draw(lang, { tizen: null, webos: null }, false).querySelector(testId('home-licence'))).toBeNull();
+      const root = draw(lang, { tizen: null, webos: null }, true);
+      const licence = byId(root, 'home-licence');
+      expect(licence.getAttribute('id')).toBe('licence');
+      expect(licence.querySelector(tag('h2'))!.textContent).toBe(t(lang, HOME_LICENCE.title));
+      expect(licence.querySelectorAll(tag('li')).map((li) => li.textContent)).toEqual(HOME_LICENCE.lines.map((line) => t(lang, line, HOME_PARAMS)));
+      expect(licence.textContent).toContain(String(LICENCE_TERMS.refundDays));
+      expect(licence.textContent).toContain(String(LICENCE_TERMS.tvs));
+      expect(byId(root, 'home-buy').getAttribute('href')).toBe(`/buy?lang=${lang}`);
+      expect(byId(root, 'home-buy').textContent).toBe(t(lang, HOME_LICENCE.buy));
+      // No price on the home page: /buy shows the visitor's.
+      expect(root.querySelectorAll((e) => e.tag === 'section').map((e) => e.getAttribute('data-testid'))).toEqual(['home-hero', 'home-what', 'home-features', 'home-how', 'home-licence', 'home-privacy', 'home-questions', 'home-subscribe']);
+    });
+
+    it(`puts the skip link first, to <main>, and the TV picture in the hero, in ${lang}`, () => {
+      const root = draw(lang, { tizen: null, webos: null });
+      const first = root.querySelector(tag('a'))!;
+      expect([first.getAttribute('data-testid'), first.getAttribute('href'), first.textContent]).toEqual(['site-skip', '#main', t(lang, 'site.skip')]);
+      expect(root.querySelectorAll(tag('main')).map((m) => [m.getAttribute('id'), m.getAttribute('tabIndex') ?? m.getAttribute('tabindex')])).toEqual([['main', '-1']]);
+      const hero = byId(root, 'home-hero');
+      const img = hero.querySelector(tag('img'))!;
+      expect([img.getAttribute('src'), img.getAttribute('class'), img.getAttribute('alt')]).toEqual([`/home/tv-${lang}.webp`, 'landing-tv__picture', t(lang, 'home.hero.alt')]);
+      // The header and the footer are the site's, inside the page's root (its language and direction).
+      expect(root.querySelectorAll(testId('site-header'))).toHaveLength(1);
+      expect(root.querySelectorAll(testId('site-footer'))).toHaveLength(1);
+      expect(root.getAttribute('class')).toBe('site landing');
+    });
+  }
+
+  it('cuts a text at a sentence end for the look, keeping it whole', () => {
+    expect(splitSentence('Your playlist. Your TV. Nothing in between.', true)).toEqual(['Your playlist. Your TV.', 'Nothing in between.']);
+    expect(splitSentence('Your playlist. Your TV. Nothing in between.', false)).toEqual(['Your playlist.', 'Your TV. Nothing in between.']);
+    expect(splitSentence('One sentence only.', true)).toEqual(['One sentence only.', '']);
+    expect(splitSentence('No end', false)).toEqual(['No end', '']);
+    for (const lang of LANGS) {
+      const title = t(lang, 'home.hero.title');
+      const [head, rest] = splitSentence(title, true);
+      expect(`${head} ${rest}`, lang).toBe(title);
+      expect(rest, lang).not.toBe('');
+    }
+  });
+
+  it('reads the sale’s switch as /buy does: LABLO_WEB_PRICES set and not empty', () => {
+    expect(HOME_PRICES_ENV).toBe(SALE_PRICES_ENV);
+    expect(homeHasPrices({})).toBe(false);
+    expect(homeHasPrices({ LABLO_WEB_PRICES: '' })).toBe(false);
+    expect(homeHasPrices({ LABLO_WEB_PRICES: '{"*":{"pass":"19.99 USD"}}' })).toBe(true);
+    expect(homeHasPrices({ LABLO_WEB_PRICES: 'not json' })).toBe(true);
+    expect(homeHasPrices({ LABLO_STORE_TIZEN: TIZEN })).toBe(false);
   });
 });

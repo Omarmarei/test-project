@@ -1,7 +1,7 @@
 /**
  * The new home page's words (RELAY step 89b): the catalog keys each section of
  * docs/design/site-redesign.md's "The home page, top to bottom" draws, in order, and the numbers
- * they take. Step 89d draws them; no page does yet.
+ * they take. `HomePage.tsx` draws them in this order (step 89d).
  *
  * Every sentence is the store listing's (`docs/store/listing-<lang>.md`), the legal text's or
  * `home.meta.*`'s own, in its language, and test/home-words.test.ts fails one that isn't. The
@@ -31,8 +31,24 @@ export interface HomeItem {
   readonly withPrices?: boolean;
 }
 
-/** The hero: a chip, the `<h1>` (the listing's tagline), the paragraph (`home.meta.description`) and the note under the buttons. */
-export const HOME_HERO = { chip: 'home.hero.chip', title: 'home.hero.title', text: 'home.meta.description', note: 'home.hero.note' } as const satisfies Record<string, MessageKey>;
+/**
+ * The hero: a chip, the `<h1>` (the listing's tagline), the paragraph (`home.meta.description`),
+ * the note under the buttons, and the TV picture's `alt` (a label, step 89d).
+ */
+export const HOME_HERO = { chip: 'home.hero.chip', title: 'home.hero.title', text: 'home.meta.description', note: 'home.hero.note', alt: 'home.hero.alt' } as const satisfies Record<string, MessageKey>;
+
+/** The env name that switches the sale on (`server/sale.ts`' `SALE_PRICES_ENV`; home-words.test.ts pins them equal). */
+export const HOME_PRICES_ENV = 'LABLO_WEB_PRICES';
+
+/**
+ * Whether the page is in its "with prices" state: `LABLO_WEB_PRICES` set and not empty, as `/buy`
+ * reads the sale's switch. Only the switch: the prices themselves are `/buy`'s, per visitor, so a
+ * malformed value shows the licence section and leaves the error to `/buy`.
+ */
+export function homeHasPrices(env: Readonly<Record<string, string | undefined>> = process.env): boolean {
+  const value = env[HOME_PRICES_ENV];
+  return value !== undefined && value !== '';
+}
 
 /** The facts strip under the hero. */
 export const HOME_FACTS: readonly HomeItem[] = [
