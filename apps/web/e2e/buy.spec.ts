@@ -40,10 +40,24 @@ function buyRoot(page: Page) {
   return page.getByTestId('buy');
 }
 
-/** The page's buttons, stand-alone links, address field and gift tick (step 87b2) under a 48 px tap either way, each as `testid-or-class w×h`. */
+/** tokens.css' accent (`--color-accent`) and hairline (`--color-line`) as the browser computes them. */
+const ACCENT = 'rgb(63, 208, 194)';
+const HAIRLINE = 'rgba(255, 255, 255, 0.1)';
+
+/** An element's top border colour, by test id. */
+function borderColor(page: Page, testId: string): Promise<string> {
+  return page.getByTestId(testId).evaluate((element) => getComputedStyle(element).borderTopColor);
+}
+
+/**
+ * The page's buttons, stand-alone links, address field and gift tick (step 87b2) under a 48 px tap
+ * either way, each as `testid-or-class w×h`. Since step 89e the language links, the way home and
+ * the footer's links are the site header's and footer's (`site-lang`, `site-header__home`,
+ * `site-footer__link`), and a link drawn as a button is `site-page__button`.
+ */
 function smallTaps(page: Page): Promise<string[]> {
   return buyRoot(page)
-    .locator('button, .buy__button, .buy__switch, .buy__footer a, .buy__input, .buy__tick')
+    .locator('button, .site-page__button, .site-lang, .site-header__home, .site-footer__link, .buy__input, .buy__tick')
     .evaluateAll((elements) =>
       elements.flatMap((element) => {
         const box = element.getBoundingClientRect();
@@ -54,7 +68,7 @@ function smallTaps(page: Page): Promise<string[]> {
     );
 }
 
-/** No text out of its box and no small tap at a Pixel 7's width and a 320 px phone's (then back), with a shot of each. */
+/** No text out of its box, no small tap and no sideways scroll at a Pixel 7's width and a 320 px phone's (then back), with a shot of each. */
 async function fits(page: Page, name: string): Promise<void> {
   const size = page.viewportSize()!;
   const found: Record<string, unknown> = {};
@@ -65,6 +79,8 @@ async function fits(page: Page, name: string): Promise<void> {
     if (list.length > 0) found[`${name}-${width}`] = list;
     const small = await smallTaps(page);
     if (small.length > 0) found[`${name}-${width}-taps`] = small;
+    const wide = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+    if (wide > 0) found[`${name}-${width}-scroll`] = wide;
     await shot(page, `${name}-${width}`);
   }
   await page.setViewportSize(size);
@@ -173,6 +189,16 @@ test('/buy in English: the default prices, the policy headers, the legal links, 
   await expect(page.getByTestId('buy-privacy-link')).toHaveAttribute('href', '/privacy?lang=en');
   expect(await hrefsOf(page)).toStrictEqual(switchHrefs('en'));
   await expect(page.getByTestId('buy-switch').locator('a')).toHaveText(otherLangs('en').map((other) => LANG_NAMES[other]));
+  // The new look (step 89e): the site's header and footer around one <main>, the lifetime card marked by the accent's border.
+  await expect(root.getByTestId('site-header')).toHaveCount(1);
+  await expect(root.getByTestId('site-footer')).toHaveCount(1);
+  await expect(root.locator('main')).toHaveCount(1);
+  await expect(root.locator('main h1')).toHaveCount(1);
+  await expect(page.getByTestId('site-home')).toHaveAttribute('href', '/?lang=en');
+  await expect(page.getByTestId('buy-contact')).toHaveAttribute('href', `mailto:${LEGAL_CONTACT}`);
+  expect(await borderColor(page, 'buy-offer-lifetime')).toBe(ACCENT);
+  expect(await borderColor(page, 'buy-offer-pass')).toBe(HAIRLINE);
+  expect(await page.getByTestId('buy-lifetime').evaluate((button) => getComputedStyle(button).backgroundColor)).toBe(ACCENT);
   // Not for search engines yet (the layout's).
   expect(await page.locator('meta[name="robots"]').getAttribute('content')).toContain('noindex');
   await fits(page, 'buy-offers-en');

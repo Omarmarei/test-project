@@ -1,5 +1,7 @@
 import type { Page } from '@playwright/test';
 import { misfits } from '../../../e2e/text-fit';
+import type { Lang } from '../src/phone/lang';
+import { otherLangs } from '../src/phone/lang';
 import { expect, shot } from './support';
 
 /**
@@ -39,4 +41,29 @@ export async function fits(page: Page, root: string, name: string): Promise<void
   }
   await page.setViewportSize(size);
   expect(found).toEqual({});
+}
+
+/**
+ * A page in the new look (RELAY step 89e): the site's header and footer inside the page's root,
+ * one `<main>` with one `<h1>`, the header's language links to the same page in each other
+ * language with the page's own query values kept (a mail link's token: `query`), and the footer's
+ * legal links in the page's language (test ids `<foot>-terms`, `<foot>-privacy-link`).
+ */
+export async function siteChrome(page: Page, root: string, ids: { readonly switch: string; readonly foot: string }, lang: Lang, path: string, query: Readonly<Record<string, string>> = {}): Promise<void> {
+  const box = page.locator(root);
+  await expect(box.getByTestId('site-header')).toHaveCount(1);
+  await expect(box.getByTestId('site-footer')).toHaveCount(1);
+  await expect(box.locator('main')).toHaveCount(1);
+  await expect(box.locator('main h1')).toHaveCount(1);
+  await expect(box.getByTestId('site-home')).toHaveAttribute('href', `/?lang=${lang}`);
+  const kept = Object.entries(query)
+    .map(([name, value]) => `&${name}=${encodeURIComponent(value)}`)
+    .join('');
+  const hrefs = await box
+    .getByTestId(ids.switch)
+    .locator('a')
+    .evaluateAll((links) => links.map((link) => link.getAttribute('href')));
+  expect(hrefs).toStrictEqual(otherLangs(lang).map((other) => `${path}?lang=${other}${kept}`));
+  await expect(box.getByTestId(`${ids.foot}-terms`)).toHaveAttribute('href', `/terms?lang=${lang}`);
+  await expect(box.getByTestId(`${ids.foot}-privacy-link`)).toHaveAttribute('href', `/privacy?lang=${lang}`);
 }

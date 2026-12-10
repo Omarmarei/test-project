@@ -15,7 +15,7 @@ import type { MessageKey } from '../phone/catalog';
 import { t } from '../phone/catalog';
 import type { Lang } from '../phone/lang';
 import type { SignupNote } from '../subscribe/flow';
-import './home.css';
+import '../ui/form.css';
 
 /** The longest address the server takes (RFC 5321's path, as `server/subscribe.ts`'s `EMAIL_MAX`). */
 export const EMAIL_INPUT_MAX = 254;

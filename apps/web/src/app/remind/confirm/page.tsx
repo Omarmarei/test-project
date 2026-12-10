@@ -10,6 +10,7 @@ import { t } from '../../../phone/catalog';
 import { ConfirmPage } from '../../../remind/ConfirmPage';
 import type { LinkPageProps } from '../../../subscribe/link-route';
 import { first, langOf } from '../../../subscribe/link-route';
+import { SiteFooter } from '../../../ui/SiteFooter';
 
 export async function generateMetadata(props: LinkPageProps): Promise<Metadata> {
   const lang = await langOf(props);
@@ -18,5 +19,5 @@ export async function generateMetadata(props: LinkPageProps): Promise<Metadata> 
 
 export default async function Page(props: LinkPageProps): Promise<ReactNode> {
   const lang = await langOf(props);
-  return <ConfirmPage lang={lang} token={first((await props.searchParams).t)} />;
+  return <ConfirmPage lang={lang} token={first((await props.searchParams).t)} footer={<SiteFooter lang={lang} testPrefix="remind-confirm-foot" />} />;
 }

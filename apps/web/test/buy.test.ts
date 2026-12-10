@@ -602,7 +602,7 @@ describe('the page’s address box (step 87b2)', () => {
     ],
   };
   const page = (props: Partial<BuyPageProps> = {}) =>
-    parse(renderToStaticMarkup(createElement(BuyPage, { lang: 'en' as Lang, model: OFFERS, order: null, contact: LEGAL_CONTACT, terms: 'Terms', privacy: 'Privacy', ...props }))).querySelector(testId('buy'))!;
+    parse(renderToStaticMarkup(createElement(BuyPage, { lang: 'en' as Lang, model: OFFERS, order: null, contact: LEGAL_CONTACT, ...props }))).querySelector(testId('buy'))!;
 
   it.each(LANGS)('in %s where the server can mail: before the offers, empty, its label, line and gift tick (unticked); the privacy line says the address is optional', (lang) => {
     const root = page({ lang, mail: true });
@@ -666,7 +666,7 @@ describe('a TV’s reminders box on `/buy?h=&m=` (step 87f2)', () => {
   // The household's mail link as the server passes it on (`householdMailLink`: the shape of `MAIL_LINK_TOKEN`).
   const LINK = `${HOME}.1795000000000.${'C'.repeat(43)}`;
   const page = (props: Partial<BuyPageProps> = {}) =>
-    parse(renderToStaticMarkup(createElement(BuyPage, { lang: 'en' as Lang, model: OFFERS, order: null, contact: LEGAL_CONTACT, terms: 'Terms', privacy: 'Privacy', mail: true, household: HOME, mailLink: LINK, ...props }))).querySelector(testId('buy'))!;
+    parse(renderToStaticMarkup(createElement(BuyPage, { lang: 'en' as Lang, model: OFFERS, order: null, contact: LEGAL_CONTACT, mail: true, household: HOME, mailLink: LINK, ...props }))).querySelector(testId('buy'))!;
 
   it.each(LANGS)('in %s: before the offers, its own heading and line, then the reminders form (empty, its button waiting for the script); the order’s box isn’t there', (lang) => {
     const root = page({ lang });

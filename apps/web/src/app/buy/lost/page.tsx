@@ -15,6 +15,7 @@ import { t } from '../../../phone/catalog';
 import { mailOffered } from '../../../server/mail';
 import type { LinkPageProps } from '../../../subscribe/link-route';
 import { langOf } from '../../../subscribe/link-route';
+import { SiteFooter } from '../../../ui/SiteFooter';
 
 export async function generateMetadata(props: LinkPageProps): Promise<Metadata> {
   const lang = await langOf(props);
@@ -23,5 +24,5 @@ export async function generateMetadata(props: LinkPageProps): Promise<Metadata> 
 
 export default async function Page(props: LinkPageProps): Promise<ReactNode> {
   const lang = await langOf(props);
-  return <LostPage lang={lang} mail={mailOffered()} contact={LEGAL_CONTACT} minutes={LOST_LINK_MINUTES} />;
+  return <LostPage lang={lang} mail={mailOffered()} contact={LEGAL_CONTACT} minutes={LOST_LINK_MINUTES} footer={<SiteFooter lang={lang} testPrefix="lost-foot" />} />;
 }

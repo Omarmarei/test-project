@@ -3,6 +3,7 @@
  * and `app/subscribe/stop` are this, each with its action. The language from `?lang=en|ar|fr|es` (the
  * mail's), else the browser's `Accept-Language`, else English; `?t=` as given. Never indexed, and
  * no referrer even under `next dev` (the production headers say it again): the token is in the URL.
+ * The site's footer is drawn here, on the server (step 89e), and passed to the page.
  */
 import type { Metadata } from 'next';
 import { headers } from 'next/headers';
@@ -12,6 +13,7 @@ import type { MessageKey } from '../phone/catalog';
 import { t } from '../phone/catalog';
 import type { Lang } from '../phone/lang';
 import { pickLang } from '../phone/lang';
+import { SiteFooter } from '../ui/SiteFooter';
 import type { SubscribeAction } from './flow';
 import { SubscribePage } from './SubscribePage';
 
@@ -39,5 +41,5 @@ export async function linkMetadata(action: SubscribeAction, props: LinkPageProps
 export async function linkPage(action: SubscribeAction, props: LinkPageProps): Promise<ReactNode> {
   const lang = await langOf(props);
   const token = first((await props.searchParams).t);
-  return <SubscribePage lang={lang} action={action} token={token} hours={EMAIL_CONFIRM_HOURS} contact={LEGAL_CONTACT} />;
+  return <SubscribePage lang={lang} action={action} token={token} hours={EMAIL_CONFIRM_HOURS} contact={LEGAL_CONTACT} footer={<SiteFooter lang={lang} testPrefix="subscribe-foot" />} />;
 }

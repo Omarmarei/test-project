@@ -11,6 +11,7 @@ import { t } from '../../../phone/catalog';
 import { StopPage } from '../../../remind/StopPage';
 import type { LinkPageProps } from '../../../subscribe/link-route';
 import { first, langOf } from '../../../subscribe/link-route';
+import { SiteFooter } from '../../../ui/SiteFooter';
 
 export async function generateMetadata(props: LinkPageProps): Promise<Metadata> {
   const lang = await langOf(props);
@@ -19,5 +20,5 @@ export async function generateMetadata(props: LinkPageProps): Promise<Metadata> 
 
 export default async function Page(props: LinkPageProps): Promise<ReactNode> {
   const lang = await langOf(props);
-  return <StopPage lang={lang} token={first((await props.searchParams).t)} contact={LEGAL_CONTACT} />;
+  return <StopPage lang={lang} token={first((await props.searchParams).t)} contact={LEGAL_CONTACT} footer={<SiteFooter lang={lang} testPrefix="remind-stop-foot" />} />;
 }

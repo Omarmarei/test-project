@@ -12,6 +12,7 @@ import { RemindPage } from '../../remind/RemindPage';
 import { mailOffered } from '../../server/mail';
 import type { LinkPageProps } from '../../subscribe/link-route';
 import { first, langOf } from '../../subscribe/link-route';
+import { SiteFooter } from '../../ui/SiteFooter';
 
 export async function generateMetadata(props: LinkPageProps): Promise<Metadata> {
   const lang = await langOf(props);
@@ -20,5 +21,5 @@ export async function generateMetadata(props: LinkPageProps): Promise<Metadata> 
 
 export default async function Page(props: LinkPageProps): Promise<ReactNode> {
   const lang = await langOf(props);
-  return <RemindPage lang={lang} link={first((await props.searchParams).t)} mail={mailOffered()} />;
+  return <RemindPage lang={lang} link={first((await props.searchParams).t)} mail={mailOffered()} footer={<SiteFooter lang={lang} testPrefix="remind-foot" />} />;
 }

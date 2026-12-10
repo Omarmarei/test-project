@@ -5,8 +5,8 @@
  * is at least 48 px tall on a phone (the e2e fit check). Hover and press move named properties
  * only; nothing loops and nothing moves under "reduce motion" (base.css).
  *
- * The email updates' form keeps its `home__*` classes (the link pages share them until 89e); its
- * look here is the `.landing .home__*` rules at the end.
+ * The email updates' form keeps its `home__*` classes: the form itself is ui/form.css' (step 89e,
+ * shared with the reminders and lost-code forms), its panel the `.landing .home__*` rules at the end.
  */
 .landing {
   overflow-x: hidden;
@@ -587,76 +587,6 @@
 .landing .home__p {
   margin: 0;
   color: var(--color-muted);
-}
-
-.landing .home__form {
-  margin: 12px 0 0;
-}
-
-.landing .home__label {
-  display: block;
-  margin: 0 0 8px;
-  font-size: var(--text-small);
-  font-weight: 700;
-}
-
-.landing .home__row {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 12px;
-}
-
-.landing .home__input {
-  flex: 1 1 14rem;
-  min-width: 0;
-  min-height: 52px;
-  padding: 0 18px;
-  border: 1px solid var(--color-line-strong);
-  border-radius: var(--radius-pill);
-  background: var(--color-bg);
-  color: var(--color-text);
-  font: inherit;
-  text-align: start;
-}
-
-.landing .home__input[aria-invalid='true'] {
-  border-color: var(--color-warn);
-}
-
-.landing .home__button {
-  flex: 0 0 auto;
-  min-height: 52px;
-  padding: 0 26px;
-  border: 0;
-  border-radius: var(--radius-pill);
-  background: var(--color-accent);
-  color: var(--color-on-accent);
-  font: inherit;
-  font-weight: 700;
-  cursor: pointer;
-}
-
-.landing .home__button:disabled {
-  opacity: 0.6;
-  cursor: default;
-}
-
-/* home.css' own focus rules read the old page's colours, which aren't set here: the accent ring again. */
-.landing .home__input:focus-visible,
-.landing .home__button:focus-visible,
-.landing .home__note:focus-visible {
-  outline: 2px solid var(--color-accent);
-  outline-offset: 3px;
-}
-
-.landing .home__note {
-  min-height: 1.6em;
-  margin: 12px 0 0;
-  color: var(--color-text);
-}
-
-.landing .home__note--warn {
-  color: var(--color-warn);
 }
 
 .landing .home__back {

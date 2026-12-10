@@ -6,7 +6,7 @@ import type { MessageKey } from '../src/phone/catalog';
 import { t } from '../src/phone/catalog';
 import type { Lang } from '../src/phone/lang';
 import { LANGS } from '../src/phone/lang';
-import { fits } from './link-pages';
+import { fits, siteChrome } from './link-pages';
 import { expect, sql, test } from './support';
 
 /**
@@ -122,6 +122,17 @@ for (const lang of LANGS) {
     expect(subscribeCalls(requests)).toHaveLength(before);
     expect(await row(email)).toBe('unconfirmed');
     await fits(page, '[data-testid=subscribe]', `subscribe-confirm-${lang}`);
+    // The new look (step 89e): the header's language links keep the token, so the page works in the other language too.
+    const token = new URL(links.confirm, baseURL).searchParams.get('t')!;
+    await siteChrome(page, '[data-testid=subscribe]', { switch: 'subscribe-switch', foot: 'subscribe-foot' }, lang, '/subscribe/confirm', { t: token });
+    const other = lang === 'en' ? 'ar' : 'en';
+    await page.getByTestId(`subscribe-switch-${other}`).click();
+    await expect(root).toHaveAttribute('lang', other);
+    await expect(page.getByTestId('subscribe-title')).toHaveText(t(other, 'sub.confirm.title'));
+    await expect(page.getByTestId('subscribe-press')).toBeEnabled();
+    expect(subscribeCalls(requests)).toHaveLength(before);
+    await page.goto(links.confirm);
+    await expect(root).toHaveAttribute('lang', lang);
 
     await page.getByTestId('subscribe-press').click();
     await expect(root).toHaveAttribute('data-view', 'done');

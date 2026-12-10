@@ -20,8 +20,11 @@ import type { Lang } from '../phone/lang';
 import { dirOf } from '../phone/lang';
 import type { PressView } from '../subscribe/flow';
 import { pressShown } from '../subscribe/flow';
+import { SiteHeader } from '../ui/SiteHeader';
+import { switchHref } from '../ui/switch-href';
 import { firstStopView } from './flow';
-import '../home/home.css';
+import '../ui/form.css';
+import '../ui/page.css';
 
 /** The words under the button for each view after the press (none before it). */
 function resultKey(view: PressView): MessageKey | null {
@@ -49,9 +52,11 @@ export interface StopPageProps {
   readonly contact: string;
   /** Tests may pass their own API; the page's own calls its origin. */
   readonly api?: BuyerMailApi;
+  /** The site's footer, drawn by the server (step 89e): its legal titles stay out of the page's script. */
+  readonly footer?: ReactNode;
 }
 
-export function StopPage({ lang, token, contact, api: givenApi }: StopPageProps): ReactNode {
+export function StopPage({ lang, token, contact, api: givenApi, footer }: StopPageProps): ReactNode {
   const api = useMemo(() => givenApi ?? createBuyerMailApi(), [givenApi]);
   const [ready, setReady] = useState(false);
   const [view, setView] = useState<PressView>(() => firstStopView(token));
@@ -69,20 +74,21 @@ export function StopPage({ lang, token, contact, api: givenApi }: StopPageProps)
   const key = resultKey(view);
   const warn = view === 'dead' || view === 'limited' || view === 'unavailable';
   return (
-    <main className="home" lang={lang} dir={dirOf(lang)} data-testid="remind-stop" data-lang={lang} data-view={view}>
-      <div className="home__column">
-        <h1 className="home__title home__title--page" data-testid="remind-stop-title">
+    <div className="site site-page" lang={lang} dir={dirOf(lang)} data-testid="remind-stop" data-lang={lang} data-view={view}>
+      <SiteHeader lang={lang} switchTestId="remind-stop-switch" switchHref={switchHref('/remind/stop', { t: token })} />
+      <main className="site-page__main">
+        <h1 className="site-page__title" data-testid="remind-stop-title">
           {t(lang, 'remind.stop.title')}
         </h1>
         {pressShown(view) ? (
           <>
-            <p className="home__p" data-testid="remind-stop-line">
+            <p className="site-page__p" data-testid="remind-stop-line">
               {t(lang, 'remind.stop.line')}
             </p>
             <p className="home__note home__note--warn" data-testid="remind-stop-lost">
               {t(lang, 'remind.stop.lost')}
             </p>
-            <button className="home__button" type="button" disabled={!ready || view === 'pressing'} onClick={() => void press()} data-testid="remind-stop-press">
+            <button className="site-page__button" type="button" disabled={!ready || view === 'pressing'} onClick={() => void press()} data-testid="remind-stop-press">
               {t(lang, 'remind.stop.button')}
             </button>
           </>
@@ -98,12 +104,11 @@ export function StopPage({ lang, token, contact, api: givenApi }: StopPageProps)
             </>
           ) : null}
         </p>
-        <p className="home__p">
-          <a className="home__back" href={`/?lang=${lang}`} data-testid="remind-stop-home">
-            {t(lang, 'sub.home')}
-          </a>
-        </p>
-      </div>
-    </main>
+        <a className="site-page__back" href={`/?lang=${lang}`} data-testid="remind-stop-home">
+          {t(lang, 'sub.home')}
+        </a>
+      </main>
+      {footer}
+    </div>
   );
 }

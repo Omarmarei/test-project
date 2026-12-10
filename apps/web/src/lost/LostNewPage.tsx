@@ -22,8 +22,11 @@ import { t } from '../phone/catalog';
 import type { Lang } from '../phone/lang';
 import { dirOf } from '../phone/lang';
 import type { LostNewView } from './flow';
+import { SiteHeader } from '../ui/SiteHeader';
+import { switchHref } from '../ui/switch-href';
 import { firstLostNewView, lostPressShown } from './flow';
-import '../home/home.css';
+import '../ui/form.css';
+import '../ui/page.css';
 
 /** The words under the title for each view after the press (none before it). */
 export function resultKey(view: LostNewView): MessageKey | null {
@@ -61,9 +64,11 @@ export interface LostNewPageProps {
   readonly token: string | null;
   /** Tests may pass their own API; the page's own calls its origin. */
   readonly api?: LostApi;
+  /** The site's footer, drawn by the server (step 89e): its legal titles stay out of the page's script. */
+  readonly footer?: ReactNode;
 }
 
-export function LostNewPage({ lang, token, api: givenApi }: LostNewPageProps): ReactNode {
+export function LostNewPage({ lang, token, api: givenApi, footer }: LostNewPageProps): ReactNode {
   const api = useMemo(() => givenApi ?? createLostApi(), [givenApi]);
   const [ready, setReady] = useState(false);
   const [view, setView] = useState<LostNewView>(() => firstLostNewView(token));
@@ -81,11 +86,13 @@ export function LostNewPage({ lang, token, api: givenApi }: LostNewPageProps): R
     result.current?.focus();
   }
 
-  return <LostNewBody lang={lang} view={view} made={made} ready={ready} onPress={() => void press()} resultRef={result} />;
+  return <LostNewBody lang={lang} token={token} view={view} made={made} ready={ready} onPress={() => void press()} resultRef={result} footer={footer} />;
 }
 
 export interface LostNewBodyProps {
   readonly lang: Lang;
+  /** `?t=` as given, or null: the header's language links keep it. */
+  readonly token?: string | null;
   readonly view: LostNewView;
   /** The new code, in the `code` view. */
   readonly made: MadeCode | null;
@@ -94,24 +101,26 @@ export interface LostNewBodyProps {
   readonly onPress: () => void;
   /** The result line, focused after the press. */
   readonly resultRef?: Ref<HTMLParagraphElement>;
+  readonly footer?: ReactNode;
 }
 
 /** What the page draws for a view: no state of its own, so tests draw each view to markup. */
-export function LostNewBody({ lang, view, made, ready, onPress, resultRef }: LostNewBodyProps): ReactNode {
+export function LostNewBody({ lang, token = null, view, made, ready, onPress, resultRef, footer }: LostNewBodyProps): ReactNode {
   const key = resultKey(view);
   const warn = view !== 'ready' && view !== 'pressing' && view !== 'code';
   return (
-    <main className="home" lang={lang} dir={dirOf(lang)} data-testid="lost-new" data-lang={lang} data-view={view}>
-      <div className="home__column">
-        <h1 className="home__title home__title--page" data-testid="lost-new-title">
+    <div className="site site-page" lang={lang} dir={dirOf(lang)} data-testid="lost-new" data-lang={lang} data-view={view}>
+      <SiteHeader lang={lang} switchTestId="lost-new-switch" switchHref={switchHref('/buy/lost/new', { t: token })} />
+      <main className="site-page__main">
+        <h1 className="site-page__title" data-testid="lost-new-title">
           {t(lang, view === 'code' ? 'lost.new.doneTitle' : 'lost.new.title')}
         </h1>
         {lostPressShown(view) ? (
           <>
-            <p className="home__p" data-testid="lost-new-line">
+            <p className="site-page__p" data-testid="lost-new-line">
               {t(lang, 'lost.new.line')}
             </p>
-            <button className="home__button" type="button" disabled={!ready || view === 'pressing'} onClick={onPress} data-testid="lost-new-press">
+            <button className="site-page__button" type="button" disabled={!ready || view === 'pressing'} onClick={onPress} data-testid="lost-new-press">
               {t(lang, 'lost.new.button')}
             </button>
           </>
@@ -129,34 +138,33 @@ export function LostNewBody({ lang, view, made, ready, onPress, resultRef }: Los
         </p>
         {view === 'code' && made !== null ? (
           <>
-            <p className="home__p home__muted" data-testid="lost-new-product">
+            <p className="site-page__p site-page__muted" data-testid="lost-new-product">
               {t(lang, PRODUCT[made.product])}
             </p>
-            <div className="home__code-box">
-              <p className="home__code-label" id="lost-new-code-label">
+            <div className="site-page__code-box">
+              <p className="site-page__code-label" id="lost-new-code-label">
                 {t(lang, 'buy.codeLabel')}
               </p>
-              <p className="home__code" dir="ltr" aria-labelledby="lost-new-code-label" data-testid="lost-new-code">
+              <p className="site-page__code" dir="ltr" aria-labelledby="lost-new-code-label" data-testid="lost-new-code">
                 {groupVoucher(made.code)}
               </p>
             </div>
-            <p className="home__p" data-testid="lost-new-use">
+            <p className="site-page__p" data-testid="lost-new-use">
               {t(lang, 'buy.use')}
             </p>
-            <p className="home__p">{t(lang, 'buy.useLocked')}</p>
+            <p className="site-page__p">{t(lang, 'buy.useLocked')}</p>
             {made.product === 'pass' ? (
-              <p className="home__p" data-testid="lost-new-pass">
+              <p className="site-page__p" data-testid="lost-new-pass">
                 {t(lang, 'buy.passStarts')}
               </p>
             ) : null}
           </>
         ) : null}
-        <p className="home__p">
-          <a className="home__back" href={`/?lang=${lang}`} data-testid="lost-new-home">
-            {t(lang, 'sub.home')}
-          </a>
-        </p>
-      </div>
-    </main>
+        <a className="site-page__back" href={`/?lang=${lang}`} data-testid="lost-new-home">
+          {t(lang, 'sub.home')}
+        </a>
+      </main>
+      {footer}
+    </div>
   );
 }

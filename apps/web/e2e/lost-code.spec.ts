@@ -3,7 +3,7 @@ import type { APIRequestContext, Page } from '@playwright/test';
 import { phoneCsp } from '../next.config';
 import { t } from '../src/phone/catalog';
 import type { Lang } from '../src/phone/lang';
-import { fits } from './link-pages';
+import { fits, siteChrome } from './link-pages';
 import { expect, orderPingback, sql, test } from './support';
 
 /**
@@ -74,6 +74,7 @@ for (const lang of ['en', 'ar'] as const satisfies readonly Lang[]) {
       await expect(page.getByTestId('lost-send')).toBeEnabled();
       expect(lostCalls(requests)).toEqual([]);
       await fits(page, '[data-testid=lost]', `lost-ask-${lang}`);
+      await siteChrome(page, '[data-testid=lost]', { switch: 'lost-switch', foot: 'lost-foot' }, lang, '/buy/lost');
 
       // Nothing typed: the page says so itself, with no request.
       await page.getByTestId('lost-send').click();
@@ -123,6 +124,7 @@ for (const lang of ['en', 'ar'] as const satisfies readonly Lang[]) {
       expect(lostCalls(requests)).toHaveLength(3);
       expect(await sql('SELECT 1 FROM "WebOrder" WHERE "id" = $1 AND "codeHash" = $2', [order, hashOf(code)])).toBe(1);
       await fits(page, '[data-testid=lost-new]', `lost-new-${lang}`);
+      await siteChrome(page, '[data-testid=lost-new]', { switch: 'lost-new-switch', foot: 'lost-new-foot' }, lang, '/buy/lost/new', { t: link.searchParams.get('t')! });
 
       // The press: the old code closed, the new one shown once, left to right, with the TV's steps.
       await page.getByTestId('lost-new-press').click();
