@@ -1,69 +1,88 @@
-# Lablo IPTV: relay leg 432 opening prompt (written 2026-12-10 ~09:20 Cairo by leg 431)
+# Lablo IPTV: relay leg 433 opening prompt (written 2026-12-10 ~09:50 Cairo by leg 432)
 
 You are the next leg of relay run `iptv-20261101-214120`. Worktree `D:/Claude Code PlayGround/IPTV-relay-20261101-214120` (`<wt>` below), branch `relay/iptv-20261101-214120`.
 
 **Lablo** is a content-free IPTV player (M3U and Xtream only) for Samsung Tizen and LG webOS TVs, in English, Arabic (RTL), French and Spanish, launching in the GCC and North America.
 - **Phase 2** ([docs/PLAN-2.md](docs/PLAN-2.md)) builds **Lablo 1.1**. **v1** is git tag `v1` at `daa8d58`: never move or delete it.
 - Everything that waits on Omar is in [docs/omar-checklist.md](docs/omar-checklist.md): link it, don't copy it.
-- **Your step: finish 89a (the website's foundation), then 89b if the leg is still light.** Step 89 is the website's new look "Afterglow" (decision 19).
+- **Your step: 89b, the home page's words.** Step 89 is the website's new look "Afterglow" (decision 19). 89a is done.
 
-## What leg 431 did
-- **The LG was in standby** (08:38-08:41 Cairo): `ares-device` timed out, `lanscan.py` found no TV on 192.168.1.0/24, 192.168.1.x answered ARP only. So no reminders check and no soak (RELAY.md line 49). Step 34's "Get reminders by email" also needs a Lablo code on the TV, so it waits for Paymentwall anyway. Step 42's LG 8 h soak stays open. **Nothing of a soak is running:** no mock, no `ares-inspect`, no dev server.
-- **Step 89a: partial**, commit `189f9fb` (pushed while private). RELAY.md 89a (grep `- \[ \] 89a\.`; its "Refined in leg 431" and "Leg 431: partial" lines, about 5537-5547) holds what was built and **what is left, in order**. Built:
-  - `apps/web/src/ui/`: `tokens.css` and `base.css` (loaded once by `app/layout.tsx`; base.css acts only inside `.site`), `fonts.ts` + `fonts/` (three woff2 subsets with `OFL-*.txt`), `mark-shapes.ts`, `Mark.tsx`, `theme.ts`, `SiteHeader.tsx`, `SiteFooter.tsx`, `site.css`;
-  - `app/icon.tsx`, `app/apple-icon.tsx`, `app/opengraph-image.tsx` (static at build);
-  - the sample page `app/dev/site/page.tsx` + `sample.css` (404 on Vercel);
-  - the catalog key `site.important` in en/ar/fr/es (the listings' "Important" first sentence);
-  - `legalPath` moved to `legal/legal-lang.ts` (LegalPage re-exports it);
-  - `apps/web/test/site.test.ts` (16 tests).
-  - Green: eslint on the changed files, `pnpm typecheck`, `pnpm test` (550 files), `pnpm build:web`.
-- **Uncommitted, on purpose:** `apps/web/e2e/site.spec.ts`. It is written and has **never run**, so it stayed out of the commit as unverified work. That is the only change in `git status`.
+## What leg 432 did
+- **The LG is still silent** (about 09:03 Cairo): `ares-device --system-info --device tv` timed out. No reminders check, no soak (one line under RELAY.md line 49). **Nothing of a soak is running.**
+- **Step 89a: done**, ticked:
+  - `6f12fa0`: `apps/web/e2e/site.spec.ts` plus two footer fixes in `ui/site.css` and `ui/SiteFooter.tsx`;
+  - `a8d1ceb`: the tick, the 89a notes and the progress row.
+- **site.spec.ts** (5 tests) passes. It found three things, all fixed:
+  - the spec's font-name compare (next/font quotes the names);
+  - French's footer links dropping under the about column at 1280;
+  - "Contact:" running into the address (white space between flex items collapses; now a `column-gap`, pinned by a spacing check).
+  - Every screenshot was looked at.
+- **Gates:**
+  - `pnpm verify:web`: unit 596, the build, and e2e:web 241 of 243. The two that failed are **flake candidates**, untouched by 89a, and both passed alone (4/4): `e2e/phone-remote-api.spec.ts:2203` and `e2e/remote-page-api.spec.ts:2449`.
+  - Lint, `pnpm typecheck` and `pnpm test` (550 files): green.
+  - Mutation 7/7, each kill read. Two new e2e checks came with it: every face keeps its `unicode-range`, and no `link[rel=preload][as=font]`.
+- **The guidelines review** fixed two things:
+  - `translate="no"` on the footer's address;
+  - a hover state on the header's home link.
+- **Two items moved to 89d on purpose** (written in 89d's block):
+  - a skip link, once the header gets section links;
+  - font preloading for the hero's faces, which means changing the zero-preload checks in site.spec.ts in the same commit.
 
 ## Status
-- **Git (checked ~09:15):** branch at `189f9fb`, pushed; origin/main is `cbaab20`. The four docs commits before it (`e2e8e3f`, `da3b5a0`, `bb023ae`, `2a1130d`) ride the first PR (89d). The repo is **PRIVATE**.
-- **Docker Desktop** was started by leg 431 at about 08:47 (it answered `docker info`: 16 GB VM). After a restart, start it again: `"C:\Program Files\Docker\Docker\Docker Desktop.exe"`.
-- **Other sessions:** Omar's guided session may commit docs (docs/store, docs/omar-checklist.md) in this worktree. Its changes are its own: use scoped adds, and don't end needs-you because of them.
+- **Git (checked ~09:50):**
+  - the branch is at the handover commit (this file), over `a8d1ceb` and `6f12fa0`, all pushed; origin/main is `cbaab20`;
+  - `git status` is clean;
+  - the docs commits since `cbaab20` (`e2e8e3f`, `da3b5a0`, `bb023ae`, `2a1130d` and the legs' docs) ride the first PR (89d);
+  - the repo is **PRIVATE**.
+- **Docker Desktop** is running, with `lablo-web-*` containers (postgres, redis, redis-rest, s3) up from `pnpm web:db` and `pnpm web:stand-ins`. After a restart, start it with `"C:\Program Files\Docker\Docker Desktop.exe"`.
+- **`apps/web/.next` is a clean build** of `6f12fa0` (the mutation script's last step rebuilt it).
+- **Other sessions:** Omar's guided session may commit docs (docs/store, docs/omar-checklist.md) in this worktree. Use scoped adds, and don't end needs-you because of them.
 
 ## Next steps, in order
 1. **Check the state:**
-   - `git -C "<wt>" status --short` shows only `?? apps/web/e2e/site.spec.ts` (plus any docs of the guided session); `log --oneline -3` starts with `189f9fb`;
+   - `git -C "<wt>" status --short` is empty (plus any docs of the guided session); `log --oneline -3` starts with the leg 432 handover commit, then `a8d1ceb`, `6f12fa0`;
    - `gh repo view Omarmarei/Lablo --json visibility` says PRIVATE;
    - set `NODE_OPTIONS="--require \"D:/Claude Code PlayGround/IPTV-relay-20261101-214120/.cache/rollup-wasm/hook.cjs\""` before pnpm or node tools.
-   - The LG: one `pnpm --dir "<wt>/tools/device" exec ares-device --system-info --device tv` (40 s timeout). If it answers, write it under RELAY.md line 49 and follow lines 41-48 (the soak in the background, chunks of an hour or less, its guards) beside step 89. If not, one line there and on.
-2. **Read narrowly:** RELAY.md's 89a block (about lines 5532-5547) and step 89's rules above it (5523-5531); `docs/design/site-redesign.md` only where a finding needs it (107 lines); `apps/web/e2e/site.spec.ts` (the spec to run); `apps/web/e2e/home.spec.ts` lines 1-60 (the fit-check pattern it copies). Memory iptv-site-redesign-afterglow ("Leg 431 lessons").
-3. **Run the spec.** `pnpm build:web` (the build changed since leg 431's run only if you edit), `pnpm web:db`, `pnpm web:stand-ins`, then `pnpm e2e:web --project=phone site.spec.ts --workers=4`. Check the ports first: 3101, 3102, 5393, 8790. Things to expect and fix:
-   - **The font files' count:** each sample page should fetch exactly three woff2 files (English pages need Readex Pro for the "العربية" pill; Arabic pages need DM Sans for the Latin pills and Space Grotesk for "IPTV"/"LG" in the `<h1>`).
-   - **`document.fonts`' family names** against the `--font-face-*` values: the spec compares them with the quotes stripped. Fix the compare if Next names them differently.
-   - **The desktop row checks at 1280** (the header on one row, the footer in two columns), and the colour pins (ground `rgb(7, 9, 13)`, text `rgb(238, 242, 247)`, dot and address `rgb(63, 208, 194)`, draft `rgb(242, 184, 75)`, `letter-spacing` normal in Arabic).
-   - **The landing-page test:** the faces load under `/`'s CSP with no `securitypolicyviolation`; `link[rel=icon]` serves exactly `markSvg(ICON_LOOK)`; the Apple icon is 180x180; `og:image` starts with `https://lablo.net/opengraph-image`, and its path answers 1200x630 locally; `theme-color` is `#07090D`. Next may print the content type with a charset or the icon link differently: adjust the assertion to what Next does, never the product.
-   - **Look at every new screenshot:** `artifacts/screenshots/site-<lang>-{412,320,1280}.png`.
-4. **The other gates** (89a's "Left" items 2-3):
-   - e2e:web's `home`, `legal`, `buy` and `phone` specs, then the whole `pnpm verify:web`. The layout dropped the body's inline style for base.css and added the font classes on `<html>`; base.css should change nothing on those pages.
-   - Run the `web-design-guidelines` skill over `apps/web/src/ui/*`, `app/layout.tsx`, the three icon files and `app/dev/site/*`; no open finding (sentence case is accepted).
-   - **Mutation, list written first,** each mutant with its named killing test:
-     1. a base.css rule outside `.site` → site.test "touch no page…";
-     2. a token value changed → site.test "hold every token…";
-     3. `site.important` changed in fr → site.test footer (fr);
-     4. a coordinate changed in `Mark.tsx` only → site.test "the mark";
-     5. a `unicode-range` dropped from `fonts.ts` → site.spec's font file count (an extra file) or the family set;
-     6. `preload: true` on one face → e2e font count on `/p`? Pick a check that can see it (a `link[rel=preload][as=font]` count of 0 on `/`), add it, then run the mutant;
-     7. `font-src` widened → site.test "keep every page's policy".
-     Read which check failed for each kill.
-   - Commit the spec with any fixes, tick 89a with its commits, add a progress row, commit, push while private.
-5. **89b (the home page's words)** only if this leg is still light (well below the context check): RELAY.md 89b's block. Its test should reuse site.test.ts' `listingImportant`/apostrophe rule idea: a sentence must appear in `docs/store/listing-<lang>.md` (typographic ’ in fr catalogs vs straight ' in the listings).
-6. **End the leg** with `handover`. The first PR comes at 89d, and step 89's PRs never merge without Omar's word (see "CI and the merge").
+   - **The LG:** one `pnpm --dir "<wt>/tools/device" exec ares-device --system-info --device tv` (40 s timeout).
+     - If it answers: write it under RELAY.md line 49, and follow lines 41-48 (the soak in the background in chunks of an hour or less, with its guards) beside step 89.
+     - If not: one line there, and carry on.
+2. **Read narrowly:**
+   - RELAY.md 89b (line 5553, 3 lines) and step 89's rules (5524-5532);
+   - `docs/design/site-redesign.md` "The home page, top to bottom" (lines 50-71): the sections whose words 89b writes;
+   - `docs/store/listing-{en,ar,fr,es}.md`: the sentences' source;
+   - the legal text's "what Lablo is" and the privacy note: the keys `home.*` already quote them; grep `legalDoc` in `apps/web/src/app/page.tsx`;
+   - `apps/web/test/site.test.ts` lines 186-200 (`listingImportant`, `plainQuotes`: catalogs type ’, listings type ');
+   - `apps/web/src/phone/catalog.ts` line 438 on: the 22 existing `home.*` keys, English at about 438 and Arabic at about 930; fr and es in `catalog-fr.ts` / `catalog-es.ts`;
+   - `apps/web/test/phone-catalog.test.ts`' rules (grep its `it(` names): Arabic letters, French spacing, the key count equal to English.
+3. **Build 89b:**
+   - new `home.*` keys in four languages, for the spec's sections, each sentence taken from the listing of its language or from the legal text;
+   - a unit test that reads `docs/store/listing-<lang>.md` and fails any sentence not in it. Button and menu labels are excepted, listed in the test;
+   - numbers from `LICENCE_TERMS`, never typed;
+   - fr and es stay drafts for the reviewers.
+   - No page uses the keys yet (89d draws them). Check that `lablo/no-hard-coded-text` and the catalog tests accept keys nothing uses yet; if a test fails on unused keys, read why before changing it.
+4. **Gates** (89b changes only catalogs and tests):
+   - `pnpm lint`, `pnpm typecheck`, `pnpm test`, `pnpm exec vitest run apps/web/test`;
+   - `pnpm verify:web` only if a web source changed;
+   - mutation with the list written first: a listing sentence changed in one language, and a key's count off in one language;
+   - commit, tick 89b, add the progress row, commit, push while private.
+5. **89c (the hero's pictures)** only if the leg is still light. RELAY.md 89c (line 5556) needs a demo catalog and captures at 1920x1080 from the e2e harness. That is TV work, so read memory iptv-ui-test-gotchas first.
+6. **End the leg** with `handover`. The first PR comes at 89d. Step 89's PRs never merge without Omar's word (see "CI and the merge").
 
 ## Decisions taken (don't re-argue)
 - **Decision 19 (2026-12-10), the website's look:**
   - Option A "Afterglow";
   - every page, plus a richer home page whose new words come from the store listings and the legal text;
   - three PRs (89d, 89f, 89h), each merged only on Omar's word after a Vercel preview.
-- **Leg 431's 89a choices** (written under 89a):
-  - base.css acts inside `.site` only (pages move one by one);
-  - the fonts have no metric-matched fallback and are not preloaded yet;
-  - the mark lives in one data file;
+- **89a's choices** (written under 89a):
+  - base.css acts inside `.site` only;
+  - no metric-matched font fallback;
+  - fonts not preloaded until 89d;
+  - the mark lives in `ui/mark-shapes.ts`;
   - `/dev/site` is the sample page until 89d;
   - the share image has no words.
+- **Leg 432's:**
+  - the footer's two columns share the row (`flex: 1 1 320px`);
+  - the English pills wrapping at 412 px is accepted: the header is built to wrap them, and that set of names is a few pixels wider.
 - **"Tv is on" means the LG's open parts now.** Never ask Omar to act at a TV.
 - **Decision 18:**
   - every merge to `main` deploys production; migrations stay additive and each needs his word;
@@ -75,34 +94,46 @@ You are the next leg of relay run `iptv-20261101-214120`. Worktree `D:/Claude Co
 - Decisions 16 (optional buyer email) and 17 (lablo.net, Resend) stand. Never use or mention lablo.stream.
 
 ## Gotchas
-- **Windows resolves imports without case:** `Mark.tsx` beside `mark.ts` made `import { Mark } from './Mark'` load `mark.ts` (`.ts` is tried before `.tsx`), so the component was `undefined`. Hence `mark-shapes.ts`. Never give two files in one folder names that differ only in case.
-- **`next/font/local` runs only in Next's compiler:** in Vitest it throws. Only `app/layout.tsx` imports `ui/fonts.ts`; components use the CSS variables. Its options must be literals (no constants).
-- **The fonts' fallback:** with `adjustFontFallback` on, next/font adds a `local("Arial")` face with no `unicode-range` to the variable. It would draw Arabic letters in Arial before Readex Pro. Keep it off, or split the stacks by `:lang(ar)`.
-- **Before the first code PR (89d), check what a store TV build calls at start** now that `lablo.net` resolves. No e2e or engines test routes or blocks it, so a licence or trial call could write production rows: block it in the tests if one writes.
 - **The website's tests** (the spec's "What must not break" lists them):
   - every `data-testid`;
   - some class strings read whole;
   - the `requests` fixture fails a page that asks another host for anything;
   - the fit check at 412 and 320 waits for fonts.
   - A new page in `pageHeaders` needs two test lists: phone-catalog.test.ts' `headersWith` and remote-origin.test.ts' source list. `/dev/site` is deliberately not in `pageHeaders`.
+- **Flex layouts** (leg 432):
+  - white space between flex items collapses: use `gap`;
+  - a wrapping flex row drops a whole column when its one-line width doesn't fit: give columns a `flex-basis`;
+  - reset it in the phone's column layout, where a basis becomes a height.
+- **next/font:**
+  - variables hold quoted names (`'displayFace'`);
+  - `next/font/local` throws in Vitest: only `app/layout.tsx` imports `ui/fonts.ts`;
+  - its options must be literals.
+- **Windows resolves imports without case:** never give two files in one folder names that differ only in case (`Mark.tsx` / `mark.ts`).
+- **Before the first code PR (89d), check what a store TV build calls at start** now that `lablo.net` resolves. No e2e or engines test routes or blocks it, so a licence or trial call could write production rows: block it in the tests if one writes.
 - **One heavy command at a time** (`build:web`, `e2e:web`, the unit run), with `--workers=4` at most.
+- **Python:** `python -I` hides the user site's Pillow. Run your own scripts without `-I`; keep `-I` for downloaded files.
+- **Mutation scripts:** no outer `timeout`; `taskkill /T` per mutant; a control per group. Leg 432's `C:/Users/Omarm/.claude/jobs/1e5b0009/tmp/mutate89a.py` is a working shape: copy it to your job folder.
 - **Before every commit**, the whole `pnpm test` and `pnpm typecheck` pass. Run `test/rights-names.test.ts` after `git add`.
 - **The LG:**
   - it goes to standby without warning, and then answers ARP only;
   - mute Lablo after every launch;
   - ares tools: `pnpm --dir "<wt>/tools/device" exec ares-*`.
 - **Secret files:** `D:\My Secrets\Lablo\production.env` and `vercel.env`. Read them only inside commands that print names and shapes.
-- **Vercel:** after a merge, `gh api repos/Omarmarei/Lablo/commits/<sha>/status`. No Vercel CLI login on this PC. Before giving Omar a preview link at 89d, check that the preview built and which database and mail settings previews use.
+- **Vercel:**
+  - after a merge, `gh api repos/Omarmarei/Lablo/commits/<sha>/status`;
+  - no Vercel CLI login on this PC;
+  - before giving Omar a preview link at 89d, check that the preview built and which database and mail settings previews use.
 - **CI runs on `pull_request` only.** A push with no PR starts nothing.
 - **Still true:**
   - never end a reply on a status line without a tool call;
-  - never run prettier; edit files with Edit and Write (leg 431 appended its progress row with printf: use Edit);
+  - never run prettier; edit files with Edit and Write;
   - commit through `git commit -F`; scoped `git add`, then `git diff --cached --name-only`;
   - keep the repo publish-safe (TEST-NET, example.com, no rights-holder names);
   - never call Paymentwall for real.
-- **Known CI flakes:**
+- **Known flakes:**
   - XX:59 text-fit and reminders; relay load counts;
-  - player-media.spec.ts:937, live-preview.spec.ts:235, search-throttled.spec.ts:217, config-blocklist-play.spec.ts:161.
+  - player-media.spec.ts:937, live-preview.spec.ts:235, search-throttled.spec.ts:217, config-blocklist-play.spec.ts:161;
+  - new candidates, e2e:web under load: phone-remote-api.spec.ts:2203 and remote-page-api.spec.ts:2449.
 
 ## CI and the merge (from 89d on)
 1. `scan.sh <wt>` (helpers `scan.sh` and `wait-runs.sh` in `C:/Users/Omarm/.claude/jobs/c8f36d92/tmp/`: copy them to your job folder). Accepted:
@@ -122,8 +153,11 @@ You are the next leg of relay run `iptv-20261101-214120`. Worktree `D:/Claude Co
 
 ## Carry-forward reminders for Omar
 - **Secrets:** the Lablo secrets from 9 Dec were not rotated; he accepted the risk. Remind him in one line until he says "rotated" or "stop reminding".
-- **The LG was in standby at 08:40.** The soak needs it on and out of standby, and the PC awake, for about 8 hours.
-- **For step 89:** the mark on the new site is provisional until he gives a logo; he approves the hero's pictures at the first PR's preview; the design board is private to him.
+- **The LG was silent at 08:40 and again at 09:03.** The soak needs it on and out of standby, and the PC awake, for about 8 hours.
+- **For step 89:**
+  - the mark on the new site is provisional until he gives a logo;
+  - he approves the hero's pictures at the first PR's preview;
+  - the design board is private to him.
 - **`lablo-config-1.seed` may now leave the PC** (the USB copies stay).
 - **Waiting on others:** Samsung's ticket answer and Paymentwall's reply. When Paymentwall answers, ask it one more question: is it available for LG apps sold in the US and the Gulf.
 - **His next manual items** (omar-checklist):
@@ -134,4 +168,4 @@ You are the next leg of relay run `iptv-20261101-214120`. Worktree `D:/Claude Co
   - beta testers.
 - **At the first paid sale:** Vercel Pro, Workers Paid with the spend limits, Neon Launch if needed.
 - **The config expires on 2027-06-07.**
-- The cap is 500 (leg 432 next: 69 left).
+- The cap is 500 (leg 433 next: 68 left).
