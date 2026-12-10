@@ -19,7 +19,10 @@ import type { Lang } from '../phone/lang';
 import { dirOf } from '../phone/lang';
 import type { PressView, SubscribeAction } from './flow';
 import { firstPressView, pressShown } from './flow';
-import '../home/home.css';
+import { SiteHeader } from '../ui/SiteHeader';
+import { switchHref } from '../ui/switch-href';
+import '../ui/form.css';
+import '../ui/page.css';
 
 interface ActionWords {
   readonly title: MessageKey;
@@ -63,9 +66,11 @@ export interface SubscribePageProps {
   readonly contact: string;
   /** Tests may pass their own API; the page's own calls its origin. */
   readonly api?: SubscribeApi;
+  /** The site's footer, drawn by the server (step 89e): its legal titles stay out of the page's script. */
+  readonly footer?: ReactNode;
 }
 
-export function SubscribePage({ lang, action, token, hours, contact, api: givenApi }: SubscribePageProps): ReactNode {
+export function SubscribePage({ lang, action, token, hours, contact, api: givenApi, footer }: SubscribePageProps): ReactNode {
   const api = useMemo(() => givenApi ?? createSubscribeApi(), [givenApi]);
   const [ready, setReady] = useState(false);
   const [view, setView] = useState<PressView>(() => firstPressView(action, token));
@@ -85,17 +90,18 @@ export function SubscribePage({ lang, action, token, hours, contact, api: givenA
   const key = resultKey(action, view);
   const warn = view === 'dead' || view === 'limited' || view === 'unavailable';
   return (
-    <main className="home" lang={lang} dir={dirOf(lang)} data-testid="subscribe" data-action={action} data-lang={lang} data-view={view}>
-      <div className="home__column">
-        <h1 className="home__title home__title--page" data-testid="subscribe-title">
+    <div className="site site-page" lang={lang} dir={dirOf(lang)} data-testid="subscribe" data-action={action} data-lang={lang} data-view={view}>
+      <SiteHeader lang={lang} switchTestId="subscribe-switch" switchHref={switchHref(`/subscribe/${action}`, { t: token })} />
+      <main className="site-page__main">
+        <h1 className="site-page__title" data-testid="subscribe-title">
           {t(lang, words.title)}
         </h1>
         {pressShown(view) ? (
           <>
-            <p className="home__p" data-testid="subscribe-line">
+            <p className="site-page__p" data-testid="subscribe-line">
               {t(lang, words.line)}
             </p>
-            <button className="home__button" type="button" disabled={!ready || view === 'pressing'} onClick={() => void press()} data-testid="subscribe-press">
+            <button className="site-page__button" type="button" disabled={!ready || view === 'pressing'} onClick={() => void press()} data-testid="subscribe-press">
               {t(lang, words.button)}
             </button>
           </>
@@ -105,18 +111,17 @@ export function SubscribePage({ lang, action, token, hours, contact, api: givenA
           {view === 'dead' && action === 'stop' ? (
             <>
               {' '}
-              <a href={`mailto:${contact}`} dir="ltr" data-testid="subscribe-contact">
+              <a href={`mailto:${contact}`} dir="ltr" translate="no" data-testid="subscribe-contact">
                 {contact}
               </a>
             </>
           ) : null}
         </p>
-        <p className="home__p">
-          <a className="home__back" href={`/?lang=${lang}`} data-testid="subscribe-home">
-            {t(lang, 'sub.home')}
-          </a>
-        </p>
-      </div>
-    </main>
+        <a className="site-page__back" href={`/?lang=${lang}`} data-testid="subscribe-home">
+          {t(lang, 'sub.home')}
+        </a>
+      </main>
+      {footer}
+    </div>
   );
 }

@@ -1,7 +1,7 @@
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
-import { LEGAL_CHROME, LEGAL_CONTACT, LEGAL_DRAFT, LEGAL_DRAFT_MARK, legalDoc, LICENCE_TERMS } from '@lablo/protocol/legal';
+import { LEGAL_CHROME, LEGAL_CONTACT, LEGAL_DRAFT_MARK, legalDoc, LICENCE_TERMS } from '@lablo/protocol/legal';
 import { HomePage, homeQuotes, splitSentence } from '../src/home/HomePage';
 import { HOME_FACTS, HOME_HERO, HOME_LICENCE, HOME_NAV, HOME_PARAMS, HOME_PRICES_ENV, HOME_QUESTIONS, HOME_TILES, HOME_TILES_LARGE, homeHasPrices, homeItems } from '../src/home/home-words';
 import type { MessageKey } from '../src/phone/catalog';
@@ -102,8 +102,8 @@ describe('the landing page', () => {
       const contactLine = root.querySelectorAll(tag('li')).find((li) => li.querySelector(testId('home-contact')) !== null)!;
       expect(contactLine.textContent).toBe(`${LEGAL_CHROME[lang].contact}${LEGAL_CHROME[lang].colon} ${LEGAL_CONTACT}`);
       if (lang === 'fr') expect(contactLine.textContent).toBe(`Contact${String.fromCharCode(0xa0)}: ${LEGAL_CONTACT}`);
-      expect(byId(root, 'home-draft')?.textContent ?? null).toBe(LEGAL_DRAFT ? LEGAL_DRAFT_MARK[legal] : null);
-      expect(byId(root, 'home-draft')?.getAttribute('lang') ?? null).toBe(LEGAL_DRAFT ? legalTag : null);
+      // No "Draft for counsel" on the website (Omar, 2026-12-10), though the text is still the draft.
+      expect(root.textContent).not.toContain(LEGAL_DRAFT_MARK[legal]);
       // The switch: the other three, each a link in its own name, language and direction.
       const group = byId(root, 'home-switch');
       expect(group.getAttribute('aria-label')).toBe(t(lang, 'lang.switch'));

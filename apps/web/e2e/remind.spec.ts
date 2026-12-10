@@ -8,7 +8,7 @@ import { t } from '../src/phone/catalog';
 import { LANGS } from '../src/phone/lang';
 import { BUYER_STOP, recipientHash, signedId } from '../src/server/mail-token';
 import { E2E_CRON_ENV, E2E_MAIL_ENV } from '../test/web-db';
-import { fits } from './link-pages';
+import { fits, siteChrome } from './link-pages';
 import { expect, orderPingback, sql, test } from './support';
 
 /**
@@ -104,6 +104,7 @@ for (const lang of LANGS) {
       expect(buyerCalls(requests)).toEqual([]);
       expect(await kept(buyer.email)).toEqual({ rows: 3, claims: 1 });
       await fits(page, '[data-testid=remind-stop]', `remind-stop-${lang}`);
+      await siteChrome(page, '[data-testid=remind-stop]', { switch: 'remind-stop-switch', foot: 'remind-stop-foot' }, lang, '/remind/stop', { t: buyer.token });
 
       await page.getByTestId('remind-stop-press').click();
       await expect(root).toHaveAttribute('data-view', 'done');
@@ -380,6 +381,7 @@ for (const lang of LANGS) {
       await expect(page.getByTestId('remind-line')).toHaveText(t(lang, 'remind.ask.line'));
       await expect(page.getByTestId('remind-send')).toBeEnabled();
       await fits(page, '[data-testid=remind]', `remind-ask-${lang}`);
+      await siteChrome(page, '[data-testid=remind]', { switch: 'remind-switch', foot: 'remind-foot' }, lang, '/remind', { t: home.link });
 
       // An empty address is said at once, with no request.
       await page.getByTestId('remind-send').click();
@@ -428,6 +430,7 @@ for (const lang of LANGS) {
       expect(buyerCalls(requests)).toHaveLength(2);
       expect(await homeRows(home, email)).toEqual({ rows: 1, confirmed: 0 });
       await fits(page, '[data-testid=remind-confirm]', `remind-confirm-${lang}`);
+      await siteChrome(page, '[data-testid=remind-confirm]', { switch: 'remind-confirm-switch', foot: 'remind-confirm-foot' }, lang, '/remind/confirm', { t: new URL(path, 'http://127.0.0.1').searchParams.get('t')! });
 
       await page.getByTestId('remind-confirm-press').click();
       await expect(confirm).toHaveAttribute('data-view', 'done');

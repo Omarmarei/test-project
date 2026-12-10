@@ -14,8 +14,10 @@ import type { RemindApi } from '../phone/api';
 import { t } from '../phone/catalog';
 import type { Lang } from '../phone/lang';
 import { dirOf } from '../phone/lang';
+import { SiteHeader } from '../ui/SiteHeader';
+import { switchHref } from '../ui/switch-href';
 import { RemindForm } from './RemindForm';
-import '../home/home.css';
+import '../ui/page.css';
 
 export interface RemindPageProps {
   readonly lang: Lang;
@@ -25,16 +27,19 @@ export interface RemindPageProps {
   readonly mail: boolean;
   /** Tests may pass their own API; the page's own calls its origin. */
   readonly api?: RemindApi;
+  /** The site's footer, drawn by the server (step 89e): its legal titles stay out of the page's script. */
+  readonly footer?: ReactNode;
 }
 
-export function RemindPage({ lang, link, mail, api }: RemindPageProps): ReactNode {
+export function RemindPage({ lang, link, mail, api, footer }: RemindPageProps): ReactNode {
   return (
-    <main className="home" lang={lang} dir={dirOf(lang)} data-testid="remind" data-lang={lang}>
-      <div className="home__column">
-        <h1 className="home__title home__title--page" data-testid="remind-title">
+    <div className="site site-page" lang={lang} dir={dirOf(lang)} data-testid="remind" data-lang={lang}>
+      <SiteHeader lang={lang} switchTestId="remind-switch" switchHref={switchHref('/remind', { t: link })} />
+      <main className="site-page__main">
+        <h1 className="site-page__title" data-testid="remind-title">
           {t(lang, 'remind.ask.title')}
         </h1>
-        <p className="home__p" data-testid="remind-line">
+        <p className="site-page__p" data-testid="remind-line">
           {t(lang, 'remind.ask.line')}
         </p>
         {mail ? (
@@ -44,12 +49,11 @@ export function RemindPage({ lang, link, mail, api }: RemindPageProps): ReactNod
             {t(lang, 'sub.pressUnavailable')}
           </p>
         )}
-        <p className="home__p">
-          <a className="home__back" href={`/?lang=${lang}`} data-testid="remind-home">
-            {t(lang, 'sub.home')}
-          </a>
-        </p>
-      </div>
-    </main>
+        <a className="site-page__back" href={`/?lang=${lang}`} data-testid="remind-home">
+          {t(lang, 'sub.home')}
+        </a>
+      </main>
+      {footer}
+    </div>
   );
 }

@@ -167,12 +167,6 @@
   unicode-bidi: isolate;
 }
 
-.site-footer__draft {
-  flex-basis: 100%;
-  margin: 0;
-  color: var(--color-warn);
-}
-
 /* A phone, or any touch screen: every target 48 px, the footer one column. */
 @media (max-width: 640px), (pointer: coarse) {
   .site-lang,

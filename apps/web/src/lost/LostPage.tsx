@@ -20,7 +20,10 @@ import { t } from '../phone/catalog';
 import type { Lang } from '../phone/lang';
 import { dirOf } from '../phone/lang';
 import type { SignupNote } from '../subscribe/flow';
-import '../home/home.css';
+import { SiteHeader } from '../ui/SiteHeader';
+import { switchHref } from '../ui/switch-href';
+import '../ui/form.css';
+import '../ui/page.css';
 
 /** The line under the button for each note: the sign-up's words, but for "sent". */
 const NOTE: Readonly<Record<Exclude<SignupNote, 'none'>, MessageKey>> = {
@@ -51,9 +54,11 @@ export interface LostPageProps {
   readonly minutes: number;
   /** Tests may pass their own API; the page's own calls its origin. */
   readonly api?: LostApi;
+  /** The site's footer, drawn by the server (step 89e): its legal titles stay out of the page's script. */
+  readonly footer?: ReactNode;
 }
 
-export function LostPage({ lang, mail, contact, minutes, api: givenApi }: LostPageProps): ReactNode {
+export function LostPage({ lang, mail, contact, minutes, api: givenApi, footer }: LostPageProps): ReactNode {
   const api = useMemo(() => givenApi ?? createLostApi(), [givenApi]);
   const [ready, setReady] = useState(false);
   const [email, setEmail] = useState('');
@@ -81,25 +86,24 @@ export function LostPage({ lang, mail, contact, minutes, api: givenApi }: LostPa
   const bad = note === 'invalid';
   const write = (key: MessageKey) => (
     <>
-      <p className="home__p" data-testid="lost-write">
+      <p className="site-page__p" data-testid="lost-write">
         {t(lang, key)}
       </p>
-      <p className="home__p">
-        <a className="home__back" href={`mailto:${contact}`} dir="ltr" data-testid="lost-contact">
-          {contact}
-        </a>
-      </p>
+      <a className="site-page__back site-page__mail" href={`mailto:${contact}`} dir="ltr" translate="no" data-testid="lost-contact">
+        {contact}
+      </a>
     </>
   );
   return (
-    <main className="home" lang={lang} dir={dirOf(lang)} data-testid="lost" data-lang={lang} data-note={note}>
-      <div className="home__column">
-        <h1 className="home__title home__title--page" data-testid="lost-title">
+    <div className="site site-page" lang={lang} dir={dirOf(lang)} data-testid="lost" data-lang={lang} data-note={note}>
+      <SiteHeader lang={lang} switchTestId="lost-switch" switchHref={switchHref('/buy/lost')} />
+      <main className="site-page__main">
+        <h1 className="site-page__title" data-testid="lost-title">
           {t(lang, 'lost.name')}
         </h1>
         {mail ? (
           <>
-            <p className="home__p" id="lost-line" data-testid="lost-line">
+            <p className="site-page__p" id="lost-line" data-testid="lost-line">
               {t(lang, 'lost.ask.line')}
             </p>
             <form className="home__form" method="post" noValidate onSubmit={(event) => void submit(event)} data-testid="lost-form">
@@ -138,12 +142,11 @@ export function LostPage({ lang, mail, contact, minutes, api: givenApi }: LostPa
         ) : (
           write('buy.lostWrite')
         )}
-        <p className="home__p">
-          <a className="home__back" href={`/?lang=${lang}`} data-testid="lost-home">
-            {t(lang, 'sub.home')}
-          </a>
-        </p>
-      </div>
-    </main>
+        <a className="site-page__back" href={`/?lang=${lang}`} data-testid="lost-home">
+          {t(lang, 'sub.home')}
+        </a>
+      </main>
+      {footer}
+    </div>
   );
 }

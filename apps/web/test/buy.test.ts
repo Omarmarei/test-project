@@ -20,6 +20,7 @@ import { ORDER_UNPAID_KEPT_MS } from '../src/server/sale';
 import { pingbackOrderId, PAYMENTWALL_WIDGET_URL } from '../src/server/stores/paymentwall';
 import * as server from '../src/server/subscribe';
 import { EMAIL_MAX, normalEmail } from '../src/subscribe/email';
+import type { El } from './markup';
 import { parse, tag, testId } from './markup';
 
 /**
@@ -602,7 +603,7 @@ describe('the page’s address box (step 87b2)', () => {
     ],
   };
   const page = (props: Partial<BuyPageProps> = {}) =>
-    parse(renderToStaticMarkup(createElement(BuyPage, { lang: 'en' as Lang, model: OFFERS, order: null, contact: LEGAL_CONTACT, terms: 'Terms', privacy: 'Privacy', ...props }))).querySelector(testId('buy'))!;
+    parse(renderToStaticMarkup(createElement(BuyPage, { lang: 'en' as Lang, model: OFFERS, order: null, contact: LEGAL_CONTACT, ...props }))).querySelector(testId('buy'))!;
 
   it.each(LANGS)('in %s where the server can mail: before the offers, empty, its label, line and gift tick (unticked); the privacy line says the address is optional', (lang) => {
     const root = page({ lang, mail: true });
@@ -643,6 +644,32 @@ describe('the page’s address box (step 87b2)', () => {
     expect(page({ mail: true, household: 'x' }).querySelector(testId('buy-email-box'))).toBeNull();
   });
 
+  it.each(LANGS)('in %s (step 89e): the title, then the one status line every view keeps, empty on the offers and with its words while confirming; the offers a list, each Buy described by its card’s name; support’s address left untranslated', (lang) => {
+    const mainOf = (root: El) => root.querySelector(tag('main'))!.children.filter((child): child is El => typeof child !== 'string');
+    const offers = mainOf(page({ lang }));
+    expect(offers.slice(0, 2).map((e) => [e.tag, e.attrs['data-testid'], e.getAttribute('role'), e.textContent])).toStrictEqual([
+      ['h1', 'buy-title', null, t(lang, 'buy.title')],
+      ['p', 'buy-status', 'status', ''],
+    ]);
+    expect(mainOf(page({ lang, order: ORDER })).map((e) => [e.tag, e.attrs['data-testid'], e.getAttribute('role'), e.textContent])).toStrictEqual([
+      ['h1', 'buy-title', null, t(lang, 'buy.title')],
+      ['p', 'buy-status', 'status', t(lang, 'buy.confirming')],
+    ]);
+    const root = page({ lang });
+    expect(root.querySelector((e) => e.tag === 'ul' && e.getAttribute('class') === 'buy__offers')?.getAttribute('role')).toBe('list');
+    for (const product of ['pass', 'lifetime'] as const) {
+      const card = root.querySelector(testId(`buy-offer-${product}`))!;
+      const name = card.querySelector(tag('h2'))!;
+      expect([name.getAttribute('id'), name.textContent]).toStrictEqual([`buy-name-${product}`, t(lang, product === 'pass' ? 'buy.pass' : 'buy.lifetime')]);
+      expect(card.querySelector(testId(`buy-${product}`))!.getAttribute('aria-describedby')).toBe(`buy-name-${product}`);
+    }
+    // A TV's licence paid: support's address, as a mail link the browser's translator leaves alone.
+    const paid = page({ lang, household: HOME, paid: true });
+    expect(paid.getAttribute('data-view')).toBe('tvPaid');
+    const mail = paid.querySelector((e) => e.tag === 'a' && e.getAttribute('href') === `mailto:${LEGAL_CONTACT}`)!;
+    expect([mail.getAttribute('dir'), mail.getAttribute('translate'), mail.textContent]).toStrictEqual(['ltr', 'no', LEGAL_CONTACT]);
+  });
+
   it('checks an address with the order’s route’s own rule', () => {
     expect(server.normalEmail).toBe(normalEmail);
     expect(server.EMAIL_MAX).toBe(EMAIL_MAX);
@@ -666,7 +693,7 @@ describe('a TV’s reminders box on `/buy?h=&m=` (step 87f2)', () => {
   // The household's mail link as the server passes it on (`householdMailLink`: the shape of `MAIL_LINK_TOKEN`).
   const LINK = `${HOME}.1795000000000.${'C'.repeat(43)}`;
   const page = (props: Partial<BuyPageProps> = {}) =>
-    parse(renderToStaticMarkup(createElement(BuyPage, { lang: 'en' as Lang, model: OFFERS, order: null, contact: LEGAL_CONTACT, terms: 'Terms', privacy: 'Privacy', mail: true, household: HOME, mailLink: LINK, ...props }))).querySelector(testId('buy'))!;
+    parse(renderToStaticMarkup(createElement(BuyPage, { lang: 'en' as Lang, model: OFFERS, order: null, contact: LEGAL_CONTACT, mail: true, household: HOME, mailLink: LINK, ...props }))).querySelector(testId('buy'))!;
 
   it.each(LANGS)('in %s: before the offers, its own heading and line, then the reminders form (empty, its button waiting for the script); the order’s box isn’t there', (lang) => {
     const root = page({ lang });

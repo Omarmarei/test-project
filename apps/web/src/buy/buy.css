@@ -1,256 +1,108 @@
 /*
- * The buy page `/buy` (RELAY step 78w3): one reading column on the phone page's colours, as the
- * legal pages. System fonts only (the page loads nothing from another host); logical properties,
- * so the Arabic page needs no copy of its own. Every button is at least 48 px either way.
+ * The buy page `/buy` in the new look (RELAY step 89e; docs/design/site-redesign.md "The other
+ * pages"): ui/page.css' reading page, plus what only this page has. The two licences as cards side
+ * by side where they fit (lifetime marked with the accent's border), the address box and its gift
+ * tick, the TV's reminders box, the steps. Logical properties, so the Arabic page needs no copy of
+ * its own. Every button, field and tick is at least 48 px either way (the e2e fit check).
  */
-.buy {
-  --bg: #0b0f14;
-  --surface: #141b24;
-  --border: #2a3644;
-  --text: #e8eef5;
-  --muted: #9aabbe;
-  --accent: #2fb5a8;
-  --focus: #3fd0c2;
-  /* The reminders box's form (step 87f2) is home.css's, whose focus ring reads `--link`. */
-  --link: var(--focus);
-  --on-accent: #04110f;
-  --warn: #f2b84b;
-  min-height: 100vh;
-  background: var(--bg);
-  color: var(--text);
-  font-family: system-ui, -apple-system, 'Segoe UI', Roboto, 'Noto Sans', 'Noto Sans Arabic', Tahoma, sans-serif;
-  font-size: 1rem;
-  line-height: 1.55;
-}
-
-.buy *,
-.buy *::before,
-.buy *::after {
-  box-sizing: border-box;
-}
-
-.buy__column {
-  max-width: 36rem;
-  margin: 0 auto;
-  padding: 1rem 1rem 3rem;
-}
-
-.buy__top {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  margin: 0 0 1rem;
-}
-
-.buy__brand {
-  font-weight: 700;
-  font-size: 1.125rem;
-}
-
-/* The other three languages (step 84e2), beside the brand: they wrap rather than run off the page. */
-.buy__langs {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: flex-end;
-  gap: 0 0.5rem;
-}
-
-.buy__switch {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  min-width: 3rem;
-  min-height: 3rem;
-  padding: 0 0.5rem;
-}
-
-.buy__title {
-  margin: 0 0 0.75rem;
-  font-size: 1.5rem;
-  line-height: 1.3;
-}
-
-.buy__title:focus {
-  outline: none;
-}
-
-/* A TV's reminders box (step 87f2), before the offers: its heading, line and `RemindForm`. */
-.buy__remind {
-  margin: 0 0 1rem;
-}
-
-.buy__subtitle {
-  margin: 1.5rem 0 0.5rem;
-  font-size: 1.125rem;
-}
-
-.buy__p {
-  margin: 0 0 0.75rem;
-}
-
-.buy__muted {
-  color: var(--muted);
-}
-
-.buy__strong {
-  font-weight: 700;
-}
-
-.buy__status {
-  margin: 1rem 0;
-  color: var(--focus);
-}
-
 .buy__offers {
-  margin: 1rem 0;
+  display: grid;
+  /* `min()`: a column never wider than the room, so a 320 px phone at 125% zoom keeps both cards inside. */
+  grid-template-columns: repeat(auto-fit, minmax(min(16rem, 100%), 1fr));
+  gap: 16px;
+  margin: var(--space-24) 0;
   padding: 0;
   list-style: none;
 }
 
+/* A card's button sits at its foot, so the two cards' buttons line up whatever their lines' length. */
 .buy__offer {
-  margin: 0 0 1rem;
-  padding: 1rem;
-  border: 1px solid var(--border);
-  border-radius: 0.5rem;
-  background: var(--surface);
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+}
+
+/* Lifetime: the offer that never ends, marked by the accent's border (pinned by the e2e's computed-style check). */
+.buy__offer--lifetime {
+  border-color: var(--color-accent);
 }
 
 .buy__name {
-  margin: 0 0 0.25rem;
-  font-size: 1.25rem;
+  margin: 0 0 var(--space-8);
+  font-size: var(--text-h3);
+  font-weight: 700;
+  line-height: 1.25;
+  letter-spacing: -0.015em;
+}
+
+.buy__name:lang(ar) {
+  line-height: 1.5;
+  letter-spacing: 0;
+}
+
+.buy__offer-button {
+  display: flex;
+  width: 100%;
+  margin: auto 0 0;
+}
+
+.buy__card-title {
+  margin: 0 0 var(--space-8);
+  font-size: var(--text-h3);
+  font-weight: 700;
+  line-height: 1.25;
+}
+
+.buy__card-title:lang(ar) {
+  line-height: 1.5;
 }
 
 .buy__steps {
-  margin: 0 0 1rem;
+  margin: 0 0 var(--space-24);
   padding-inline-start: 1.5rem;
 }
 
 .buy__steps li {
-  margin: 0 0 0.25rem;
+  margin: 0 0 var(--space-8);
+  padding-inline-start: var(--space-4);
 }
 
-.buy__button {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 100%;
-  min-height: 3rem;
-  margin: 0.75rem 0 0;
-  padding: 0.5rem 1rem;
-  border: 0;
-  border-radius: 0.5rem;
-  background: var(--accent);
-  color: var(--on-accent);
-  font: inherit;
+.buy__steps li::marker {
+  color: var(--color-accent);
   font-weight: 700;
-  text-align: center;
-  text-decoration: none;
-}
-
-.buy__button:disabled {
-  opacity: 0.6;
-}
-
-/* After `.buy__button`, which it overrides (same weight). */
-.buy__button--quiet {
-  border: 1px solid var(--border);
-  background: none;
-  color: var(--focus);
-}
-
-.buy__button--link {
-  margin: 1rem 0;
-}
-
-/* A button with text after it ("I've saved it", "Show the code again"): `.buy__p` has no top margin. */
-.buy__button--spaced {
-  margin-bottom: 1.25rem;
-}
-
-.buy__code-box {
-  margin: 1rem 0;
-  padding: 1rem;
-  border: 2px solid var(--accent);
-  border-radius: 0.5rem;
-  background: var(--surface);
-}
-
-.buy__label {
-  margin: 0 0 0.25rem;
-  color: var(--muted);
-}
-
-.buy__code {
-  margin: 0;
-  font-family: ui-monospace, 'Cascadia Mono', 'Segoe UI Mono', Menlo, Consolas, monospace;
-  font-size: 1.5rem;
-  font-weight: 700;
-  letter-spacing: 0.06em;
-  text-align: center;
-  white-space: nowrap;
-}
-
-.buy a {
-  color: var(--focus);
-  unicode-bidi: isolate;
-}
-
-.buy .buy__button--link {
-  color: var(--on-accent);
-}
-
-.buy__mail {
-  overflow-wrap: anywhere;
 }
 
 /* The optional address box (step 87b2), above the offers: the field, its line, the address shown back, the gift tick. */
-.buy__email {
-  margin: 1rem 0;
-  padding: 1rem;
-  border: 1px solid var(--border);
-  border-radius: 0.5rem;
-  background: var(--surface);
-}
-
 .buy__field {
   display: block;
-  margin: 0 0 0.375rem;
+  margin: 0 0 var(--space-8);
+  font-size: var(--text-small);
   font-weight: 700;
 }
 
 .buy__input {
   display: block;
   width: 100%;
-  min-height: 3rem;
-  margin: 0 0 0.75rem;
-  padding: 0 0.75rem;
-  border: 1px solid var(--border);
-  border-radius: 0.5rem;
-  background: var(--bg);
-  color: var(--text);
+  min-height: 52px;
+  margin: 0 0 12px;
+  padding: 0 18px;
+  border: 1px solid var(--color-line-strong);
+  border-radius: var(--radius-pill);
+  background: var(--color-bg);
+  color: var(--color-text);
   font: inherit;
+  text-align: start;
 }
 
 .buy__input[aria-invalid='true'] {
-  border-color: var(--warn);
-}
-
-.buy__warn {
-  color: var(--warn);
-}
-
-/* The address on a line of its own, in the page's direction; the address itself reads left to right (its `bdi`). */
-.buy__address {
-  display: block;
-  font-weight: 700;
-  overflow-wrap: anywhere;
+  border-color: var(--color-warn);
 }
 
 .buy__tick {
   display: flex;
   align-items: center;
-  gap: 0.75rem;
-  min-height: 3rem;
+  gap: 12px;
+  min-height: var(--tap);
   cursor: pointer;
 }
 
@@ -259,29 +111,5 @@
   width: 1.5rem;
   height: 1.5rem;
   margin: 0;
-  accent-color: var(--accent);
-}
-
-.buy__footer {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0 1.5rem;
-  margin: 2rem 0 0;
-  padding: 1rem 0 0;
-  border-block-start: 1px solid var(--border);
-  list-style: none;
-}
-
-.buy__footer a {
-  display: inline-flex;
-  align-items: center;
-  min-height: 3rem;
-}
-
-.buy__button:focus-visible,
-.buy__input:focus-visible,
-.buy__check:focus-visible,
-.buy a:focus-visible {
-  outline: 2px solid var(--focus);
-  outline-offset: 2px;
+  accent-color: var(--color-accent);
 }

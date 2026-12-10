@@ -7,15 +7,15 @@
  * widget; the rest happens in the browser (`BuyPage`). The optional address box (step 87b2) shows
  * only where this server can mail (`mailOffered`: not on Vercel until step 34). A TV's QR may
  * carry `&m=`, the household's mail link (step 87f1): passed on only when it names that household
- * and is still live (`householdMailLink`).
+ * and is still live (`householdMailLink`). The site's footer is drawn here, on the server (step
+ * 89e), and passed to the page.
  */
 import type { Metadata } from 'next';
 import { headers } from 'next/headers';
 import { notFound } from 'next/navigation';
 import type { ReactNode } from 'react';
-import { LEGAL_CONTACT, legalDoc } from '@lablo/protocol/legal';
+import { LEGAL_CONTACT } from '@lablo/protocol/legal';
 import { BuyPage } from '../../buy/BuyPage';
-import { legalLangOf } from '../../legal/legal-lang';
 import { t } from '../../phone/catalog';
 import type { Lang } from '../../phone/lang';
 import { pickLang } from '../../phone/lang';
@@ -23,6 +23,7 @@ import { requestCountry } from '../../server/config';
 import { householdMailLink } from '../../server/household-mail';
 import { mailOffered } from '../../server/mail';
 import { saleModel, salePrices } from '../../server/sale';
+import { SiteFooter } from '../../ui/SiteFooter';
 
 interface PageProps {
   readonly searchParams: Promise<Readonly<Record<string, string | string[] | undefined>>>;
@@ -52,9 +53,7 @@ export default async function Page(props: PageProps): Promise<ReactNode> {
       mail={mailOffered()}
       mailLink={householdMailLink(first(query.h), first(query.m), Date.now())}
       contact={LEGAL_CONTACT}
-      terms={legalDoc(legalLangOf(lang), 'terms').title}
-      privacy={legalDoc(legalLangOf(lang), 'privacy').title}
-      legalLang={legalLangOf(lang)}
+      footer={<SiteFooter lang={lang} testPrefix="buy" />}
     />
   );
 }

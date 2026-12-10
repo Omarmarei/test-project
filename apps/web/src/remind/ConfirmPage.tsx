@@ -19,8 +19,11 @@ import type { Lang } from '../phone/lang';
 import { dirOf } from '../phone/lang';
 import type { PressView } from '../subscribe/flow';
 import { pressShown } from '../subscribe/flow';
+import { SiteHeader } from '../ui/SiteHeader';
+import { switchHref } from '../ui/switch-href';
 import { firstConfirmView } from './flow';
-import '../home/home.css';
+import '../ui/form.css';
+import '../ui/page.css';
 
 /** The words under the button for each view after the press (none before it). */
 export function confirmResultKey(view: PressView): MessageKey | null {
@@ -46,9 +49,11 @@ export interface ConfirmPageProps {
   readonly token: string | null;
   /** Tests may pass their own API; the page's own calls its origin. */
   readonly api?: RemindApi;
+  /** The site's footer, drawn by the server (step 89e): its legal titles stay out of the page's script. */
+  readonly footer?: ReactNode;
 }
 
-export function ConfirmPage({ lang, token, api: givenApi }: ConfirmPageProps): ReactNode {
+export function ConfirmPage({ lang, token, api: givenApi, footer }: ConfirmPageProps): ReactNode {
   const api = useMemo(() => givenApi ?? createRemindApi(), [givenApi]);
   const [ready, setReady] = useState(false);
   const [view, setView] = useState<PressView>(() => firstConfirmView(token));
@@ -66,17 +71,18 @@ export function ConfirmPage({ lang, token, api: givenApi }: ConfirmPageProps): R
   const key = confirmResultKey(view);
   const warn = view === 'dead' || view === 'limited' || view === 'unavailable';
   return (
-    <main className="home" lang={lang} dir={dirOf(lang)} data-testid="remind-confirm" data-lang={lang} data-view={view}>
-      <div className="home__column">
-        <h1 className="home__title home__title--page" data-testid="remind-confirm-title">
+    <div className="site site-page" lang={lang} dir={dirOf(lang)} data-testid="remind-confirm" data-lang={lang} data-view={view}>
+      <SiteHeader lang={lang} switchTestId="remind-confirm-switch" switchHref={switchHref('/remind/confirm', { t: token })} />
+      <main className="site-page__main">
+        <h1 className="site-page__title" data-testid="remind-confirm-title">
           {t(lang, 'remind.confirm.title')}
         </h1>
         {pressShown(view) ? (
           <>
-            <p className="home__p" data-testid="remind-confirm-line">
+            <p className="site-page__p" data-testid="remind-confirm-line">
               {t(lang, 'remind.confirm.line')}
             </p>
-            <button className="home__button" type="button" disabled={!ready || view === 'pressing'} onClick={() => void press()} data-testid="remind-confirm-press">
+            <button className="site-page__button" type="button" disabled={!ready || view === 'pressing'} onClick={() => void press()} data-testid="remind-confirm-press">
               {t(lang, 'remind.confirm.button')}
             </button>
           </>
@@ -84,12 +90,11 @@ export function ConfirmPage({ lang, token, api: givenApi }: ConfirmPageProps): R
         <p ref={result} tabIndex={-1} className={`home__note${warn ? ' home__note--warn' : ''}`} role="status" data-testid="remind-confirm-result">
           {key === null ? '' : t(lang, key)}
         </p>
-        <p className="home__p">
-          <a className="home__back" href={`/?lang=${lang}`} data-testid="remind-confirm-home">
-            {t(lang, 'sub.home')}
-          </a>
-        </p>
-      </div>
-    </main>
+        <a className="site-page__back" href={`/?lang=${lang}`} data-testid="remind-confirm-home">
+          {t(lang, 'sub.home')}
+        </a>
+      </main>
+      {footer}
+    </div>
   );
 }

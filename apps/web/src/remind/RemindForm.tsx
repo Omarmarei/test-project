@@ -20,6 +20,7 @@ import { t } from '../phone/catalog';
 import type { Lang } from '../phone/lang';
 import type { RemindNote } from './flow';
 import { firstRemindNote, remindFormShown } from './flow';
+import '../ui/form.css';
 
 /** The line under the button for each note. */
 const NOTE: Readonly<Record<Exclude<RemindNote, 'none'>, MessageKey>> = {

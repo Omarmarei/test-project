@@ -253,7 +253,10 @@ describe('the new-code page', () => {
       expect([result.textContent, result.getAttribute('class')]).toEqual([t(lang, 'lost.new.done'), 'home__note']);
       expect(byId(page, 'lost-new-product')!.textContent).toBe(t(lang, 'buy.pass'));
       const code = byId(page, 'lost-new-code')!;
-      expect([code.textContent, code.getAttribute('dir'), code.getAttribute('aria-labelledby')]).toEqual(['ABCD 2345 EFGH', 'ltr', 'lost-new-code-label']);
+      // The code reads left to right and isn't translated; its box is a group named by the label (a paragraph can't be named).
+      expect([code.textContent, code.getAttribute('dir'), code.getAttribute('translate'), code.getAttribute('aria-labelledby')]).toEqual(['ABCD 2345 EFGH', 'ltr', 'no', null]);
+      const box = byId(page, 'lost-new-code-box')!;
+      expect([box.getAttribute('role'), box.getAttribute('aria-labelledby')]).toEqual(['group', 'lost-new-code-label']);
       expect(page.querySelector((e) => e.attrs.id === 'lost-new-code-label')!.textContent).toBe(t(lang, 'buy.codeLabel'));
       expect(byId(page, 'lost-new-use')!.textContent).toBe(t(lang, 'buy.use'));
       expect(page.querySelectorAll((e) => e.textContent === t(lang, 'buy.useLocked'))).toHaveLength(1);

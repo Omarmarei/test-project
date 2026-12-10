@@ -31,9 +31,9 @@ import type { MessageKey, Params } from '../phone/catalog';
 import { t as translate } from '../phone/catalog';
 import type { Lang } from '../phone/lang';
 import { dirOf } from '../phone/lang';
-import { LangLinks } from '../phone/LangSwitch';
 import { RemindForm } from '../remind/RemindForm';
 import { EMAIL_MAX, normalEmail } from '../subscribe/email';
+import { SiteHeader } from '../ui/SiteHeader';
 import type { BuyView } from './flow';
 import { firstView, pollOrder, startOrder, startTvOrder, viewAfterPoll } from './flow';
 import { codeMailHref, groupVoucher, priceText } from './format';
@@ -41,7 +41,7 @@ import type { KeptOrder, StorageOf } from './keep';
 import { forgetOrder, keepOrder, keptOrder, purgeKept } from './keep';
 import type { BuyOffer } from './order';
 import { isHouseholdId, isOrderId } from './order';
-import '../home/home.css';
+import '../ui/page.css';
 import './buy.css';
 
 export interface BuyPageProps {
@@ -64,10 +64,8 @@ export interface BuyPageProps {
   readonly mailLink?: string | null;
   /** Support's address, for a lost code. */
   readonly contact: string;
-  /** The legal pages' titles in `lang`, or in `legalLang` where the text isn't in `lang` (French and Spanish until step 84e3; none since). */
-  readonly terms: string;
-  readonly privacy: string;
-  readonly legalLang?: string;
+  /** The site's footer with the legal pages' links, drawn by the server (step 89e): the legal text stays out of the page's script. */
+  readonly footer?: ReactNode;
   /** Tests may pass their own API; the page's own calls its origin. */
   readonly api?: BuyApi;
   /** The reminders box's API, for tests likewise. */
@@ -80,7 +78,7 @@ const LINE: Readonly<Record<LicenceProduct, MessageKey>> = { pass: 'buy.passLine
 const localStore: StorageOf = () => window.localStorage;
 const wait = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
 
-export function BuyPage({ lang, model, order: givenOrder, household = null, paid = false, mail = false, mailLink = null, contact, terms, privacy, legalLang, api: givenApi, remindApi }: BuyPageProps): ReactNode {
+export function BuyPage({ lang, model, order: givenOrder, household = null, paid = false, mail = false, mailLink = null, contact, footer, api: givenApi, remindApi }: BuyPageProps): ReactNode {
   const api = useMemo(() => givenApi ?? createBuyApi(), [givenApi]);
   // A TV's QR (step 78w4a) wins over an order: no code, no poll.
   const tv = household !== null && isHouseholdId(household) ? household : null;
@@ -161,6 +159,8 @@ export function BuyPage({ lang, model, order: givenOrder, household = null, paid
   function showAgain(kept: KeptOrder): void {
     if (order === null) return;
     keepOrder(localStore, order, kept);
+    // The copy button starts again from "Copy", not from the press before "I've saved it".
+    setCopied(false);
     setView({ kind: 'paid', kept });
   }
 
@@ -175,24 +175,47 @@ export function BuyPage({ lang, model, order: givenOrder, household = null, paid
 
   const keptQuery = tv !== null ? `&h=${tv}${paid ? '&paid=1' : ''}${remindLink === null ? '' : `&m=${encodeURIComponent(remindLink)}`}` : order !== null && isOrderId(order) ? `&order=${order}` : '';
 
-  const heading = (key: MessageKey) => (
-    <h1 className="buy__title" ref={title} tabIndex={-1} data-testid="buy-title">
-      {t(key)}
-    </h1>
-  );
+  // Each view's title: the page's one `<h1>`, the same element in every view (it takes the focus as the view changes).
+  function titleKey(): MessageKey {
+    switch (view.kind) {
+      case 'offers':
+      case 'ordering':
+        return tv === null || model.kind === 'unavailable' ? 'buy.title' : 'buy.tvTitle';
+      case 'leaving':
+      case 'limited':
+      case 'failed':
+      case 'confirming':
+      case 'late':
+        return 'buy.title';
+      case 'storage':
+        return 'buy.storageTitle';
+      case 'paid':
+        return 'buy.paidTitle';
+      case 'saved':
+        return 'buy.savedTitle';
+      case 'lost':
+        return 'buy.lostTitle';
+      case 'refunded':
+        return 'buy.refundedTitle';
+      case 'unknown':
+        return 'buy.unknownTitle';
+      case 'tvPaid':
+        return 'buy.tvPaidTitle';
+      case 'tvLink':
+        return 'buy.tvLinkTitle';
+    }
+  }
+  // What the page is doing, in one status line that every view keeps, under the title (step 89e): a
+  // live region added together with its words is read out unreliably, so only its words change.
+  const statusKey: MessageKey | null = view.kind === 'ordering' ? 'buy.ordering' : view.kind === 'leaving' ? 'buy.leaving' : view.kind === 'confirming' ? 'buy.confirming' : null;
   const again = (label: MessageKey, onClick: () => void, testId: string) => (
-    <button type="button" className="buy__button" onClick={onClick} data-testid={testId}>
+    <button type="button" className="site-page__button" onClick={onClick} data-testid={testId}>
       {t(label)}
     </button>
   );
-  const status = (key: MessageKey) => (
-    <p className="buy__status" role="status" data-testid="buy-status">
-      {t(key)}
-    </p>
-  );
   // A lost code: where the server can mail, "Lost your code?" (step 87b2: `/buy/lost`, a new code for an address given at the order), then support.
   const support = (
-    <p className="buy__p" data-testid="buy-support">
+    <p className="site-page__p" data-testid="buy-support">
       {mail ? (
         <>
           <a href={`/buy/lost?lang=${lang}`} data-testid="buy-lost-link">
@@ -203,7 +226,7 @@ export function BuyPage({ lang, model, order: givenOrder, household = null, paid
       ) : (
         t('buy.lostWrite')
       )}{' '}
-      <a href={`mailto:${contact}`} dir="ltr" className="buy__mail">
+      <a href={`mailto:${contact}`} dir="ltr" translate="no" className="site-page__mail">
         {contact}
       </a>
     </p>
@@ -211,7 +234,7 @@ export function BuyPage({ lang, model, order: givenOrder, household = null, paid
 
   function emailBox(busy: boolean): ReactNode {
     return (
-      <div className="buy__email" data-testid="buy-email-box">
+      <div className="site-page__card buy__email" data-testid="buy-email-box">
         <label className="buy__field" htmlFor="buy-email">
           {t('buy.emailLabel')}
         </label>
@@ -237,19 +260,19 @@ export function BuyPage({ lang, model, order: givenOrder, household = null, paid
           aria-invalid={emailBad ? true : undefined}
           data-testid="buy-email"
         />
-        <p className="buy__p buy__muted" id="buy-email-line">
+        <p className="site-page__p site-page__muted" id="buy-email-line">
           {t('buy.emailLine')}
         </p>
         {emailBad ? (
-          <p className="buy__p buy__warn" id="buy-email-bad" role="alert" data-testid="buy-email-bad">
+          <p className="site-page__p site-page__warn" id="buy-email-bad" role="alert" data-testid="buy-email-bad">
             {t('buy.emailBad')}
           </p>
         ) : null}
         {address === null ? null : (
-          <p className="buy__p" data-testid="buy-email-to">
+          <p className="site-page__p" data-testid="buy-email-to">
             {t('buy.emailTo')}
-            <span className="buy__address">
-              <bdi dir="ltr" data-testid="buy-email-shown">
+            <span className="site-page__address">
+              <bdi dir="ltr" translate="no" data-testid="buy-email-shown">
                 {address}
               </bdi>
             </span>
@@ -265,11 +288,11 @@ export function BuyPage({ lang, model, order: givenOrder, household = null, paid
 
   // The household's reminders (step 87f2): a request of its own, so it's sent before Buy leaves the page.
   const remindBox = (link: string) => (
-    <section className="buy__remind" aria-labelledby="buy-remind-title" data-testid="buy-remind">
-      <h2 className="buy__subtitle" id="buy-remind-title">
+    <section className="site-page__card buy__remind" aria-labelledby="buy-remind-title" data-testid="buy-remind">
+      <h2 className="buy__card-title" id="buy-remind-title">
         {t('buy.remindTitle')}
       </h2>
-      <p className="buy__p buy__muted" data-testid="buy-remind-line">
+      <p className="site-page__p site-page__muted" data-testid="buy-remind-line">
         {t('buy.remindLine')}
       </p>
       <RemindForm lang={lang} link={link} prefix="buy-remind" api={remindApi} />
@@ -279,12 +302,9 @@ export function BuyPage({ lang, model, order: givenOrder, household = null, paid
   function offers(): ReactNode {
     if (model.kind === 'unavailable') {
       return (
-        <>
-          {heading('buy.title')}
-          <p className="buy__p" data-testid="buy-unavailable">
-            {t('buy.unavailable')}
-          </p>
-        </>
+        <p className="site-page__p" data-testid="buy-unavailable">
+          {t('buy.unavailable')}
+        </p>
       );
     }
     const busy = view.kind === 'ordering';
@@ -292,37 +312,38 @@ export function BuyPage({ lang, model, order: givenOrder, household = null, paid
     const line = (product: LicenceProduct): MessageKey => (tv !== null && product === 'pass' ? 'buy.tvPassLine' : LINE[product]);
     return (
       <>
-        {heading(tv === null ? 'buy.title' : 'buy.tvTitle')}
         {model.offers.length === 0 ? (
-          <p className="buy__p" data-testid="buy-none">
+          <p className="site-page__p" data-testid="buy-none">
             {t('buy.none')}
           </p>
         ) : (
           <>
             {tv === null ? null : (
-              <p className="buy__p buy__strong" data-testid="buy-tv">
+              <p className="site-page__p site-page__strong" data-testid="buy-tv">
                 {t('buy.tvBody')}
               </p>
             )}
-            <p className="buy__p">{t('buy.body')}</p>
+            <p className="site-page__p">{t('buy.body')}</p>
             {box ? emailBox(busy) : null}
             {remindLink === null ? null : remindBox(remindLink)}
-            <ul className="buy__offers">
+            {/* `role="list"`: Safari drops the list's role along with its bullets. Each button ("Buy for …") is described by its card's name. */}
+            <ul className="buy__offers" role="list">
               {model.offers.map((offer) => (
-                <li key={offer.product} className="buy__offer" data-testid={`buy-offer-${offer.product}`}>
-                  <h2 className="buy__name">{t(NAME[offer.product])}</h2>
-                  <p className="buy__p buy__muted">{t(line(offer.product))}</p>
-                  <button type="button" className="buy__button" disabled={busy} onClick={() => void buy(offer.product)} data-testid={`buy-${offer.product}`}>
+                <li key={offer.product} className={`site-page__card buy__offer${offer.product === 'lifetime' ? ' buy__offer--lifetime' : ''}`} data-testid={`buy-offer-${offer.product}`}>
+                  <h2 className="buy__name" id={`buy-name-${offer.product}`}>
+                    {t(NAME[offer.product])}
+                  </h2>
+                  <p className="site-page__p site-page__muted">{t(line(offer.product))}</p>
+                  <button type="button" className="site-page__button buy__offer-button" disabled={busy} onClick={() => void buy(offer.product)} aria-describedby={`buy-name-${offer.product}`} data-testid={`buy-${offer.product}`}>
                     {t('buy.buy', { price: priceText(lang, offer.amount, offer.currency) })}
                   </button>
                 </li>
               ))}
             </ul>
-            {busy ? status('buy.ordering') : null}
-            <p className="buy__p buy__muted">{t('buy.refund')}</p>
+            <p className="site-page__p site-page__muted">{t('buy.refund')}</p>
             {tv === null ? (
               <>
-                <h2 className="buy__subtitle">{t('buy.howTitle')}</h2>
+                <h2 className="site-page__h2">{t('buy.howTitle')}</h2>
                 <ol className="buy__steps">
                   <li>{t('buy.how1')}</li>
                   <li>{t('buy.how2')}</li>
@@ -332,7 +353,7 @@ export function BuyPage({ lang, model, order: givenOrder, household = null, paid
             ) : null}
           </>
         )}
-        <p className="buy__p buy__muted" data-testid="buy-privacy">
+        <p className="site-page__p site-page__muted" data-testid="buy-privacy">
           {t((box || remindLink !== null) && model.offers.length > 0 ? 'buy.privacy' : 'buy.privacyNoEmail')}
         </p>
       </>
@@ -344,18 +365,14 @@ export function BuyPage({ lang, model, order: givenOrder, household = null, paid
       case 'offers':
       case 'ordering':
         return offers();
+      // Leaving for the payment, and waiting for it: the status line under the title says it.
       case 'leaving':
-        return (
-          <>
-            {heading('buy.title')}
-            {status('buy.leaving')}
-          </>
-        );
+      case 'confirming':
+        return null;
       case 'storage':
         return (
           <>
-            {heading('buy.storageTitle')}
-            <p className="buy__p">{t('buy.storage')}</p>
+            <p className="site-page__p">{t('buy.storage')}</p>
             {again('buy.tryAgain', () => setView({ kind: 'offers' }), 'buy-retry')}
           </>
         );
@@ -363,25 +380,16 @@ export function BuyPage({ lang, model, order: givenOrder, household = null, paid
       case 'failed':
         return (
           <>
-            {heading('buy.title')}
-            <p className="buy__p" role="alert">
+            <p className="site-page__p" role="alert">
               {t(view.kind === 'limited' ? 'buy.limited' : 'buy.failed')}
             </p>
             {again('buy.tryAgain', () => setView({ kind: 'offers' }), 'buy-retry')}
           </>
         );
-      case 'confirming':
-        return (
-          <>
-            {heading('buy.title')}
-            {status('buy.confirming')}
-          </>
-        );
       case 'late':
         return (
           <>
-            {heading('buy.title')}
-            <p className="buy__p" data-testid="buy-late">
+            <p className="site-page__p" data-testid="buy-late">
               {t('buy.late')}
             </p>
             {again('buy.checkAgain', checkAgain, 'buy-check')}
@@ -390,57 +398,60 @@ export function BuyPage({ lang, model, order: givenOrder, household = null, paid
       case 'paid':
         return (
           <>
-            {heading('buy.paidTitle')}
-            <p className="buy__p buy__muted" data-testid="buy-product">
+            <p className="site-page__p site-page__muted" data-testid="buy-product">
               {t(NAME[view.kept.product])}
             </p>
-            <div className="buy__code-box">
-              <p className="buy__label" id="buy-code-label">
+            {/* The box is a group named by its label ("Your code"): a paragraph can't be named. */}
+            <div className="site-page__code-box" role="group" aria-labelledby="buy-code-label" data-testid="buy-code-box">
+              <p className="site-page__code-label" id="buy-code-label">
                 {t('buy.codeLabel')}
               </p>
-              <p className="buy__code" dir="ltr" aria-labelledby="buy-code-label" data-testid="buy-code">
+              <p className="site-page__code" dir="ltr" translate="no" data-testid="buy-code">
                 {groupVoucher(view.kept.code)}
               </p>
-              {canCopy ? (
-                <button type="button" className="buy__button buy__button--quiet" onClick={() => void copy(view.kept.code)} data-testid="buy-copy">
-                  {t(copied ? 'buy.copied' : 'buy.copy')}
-                </button>
-              ) : null}
-              {/* Mailed by us (step 87b2), or the buyer's own mail app's "Email this code to myself". */}
-              {view.kept.email === undefined ? (
-                <a className="buy__button buy__button--quiet" href={codeMailHref(lang, view.kept.code, view.kept.product)} data-testid="buy-mail">
-                  {t('buy.mail')}
-                </a>
+              {canCopy || view.kept.email === undefined ? (
+                <div className="site-page__actions">
+                  {canCopy ? (
+                    <button type="button" className="site-page__button site-page__button--quiet" onClick={() => void copy(view.kept.code)} data-testid="buy-copy">
+                      {t(copied ? 'buy.copied' : 'buy.copy')}
+                    </button>
+                  ) : null}
+                  {/* Mailed by us (step 87b2), or the buyer's own mail app's "Email this code to myself". */}
+                  {view.kept.email === undefined ? (
+                    <a className="site-page__button site-page__button--quiet" href={codeMailHref(lang, view.kept.code, view.kept.product)} data-testid="buy-mail">
+                      {t('buy.mail')}
+                    </a>
+                  ) : null}
+                </div>
               ) : null}
             </div>
             {view.kept.email === undefined ? null : (
-              <p className="buy__p" data-testid="buy-mailed">
+              <p className="site-page__p" data-testid="buy-mailed">
                 {t('buy.mailedTo')}
-                <span className="buy__address">
-                  <bdi dir="ltr" data-testid="buy-mailed-to">
+                <span className="site-page__address">
+                  <bdi dir="ltr" translate="no" data-testid="buy-mailed-to">
                     {view.kept.email}
                   </bdi>
                 </span>
               </p>
             )}
-            <p className="buy__p buy__strong" data-testid="buy-keep">
+            <p className="site-page__p site-page__strong" data-testid="buy-keep">
               {t(view.kept.email === undefined ? 'buy.keep' : 'buy.keepMailed')}
             </p>
-            <button type="button" className="buy__button buy__button--spaced" onClick={() => saved(view.kept)} data-testid="buy-saved">
+            <button type="button" className="site-page__button" onClick={() => saved(view.kept)} data-testid="buy-saved">
               {t('buy.saved')}
             </button>
-            <p className="buy__p">{t('buy.use')}</p>
-            <p className="buy__p">{t('buy.useLocked')}</p>
-            {view.kept.product === 'pass' ? <p className="buy__p">{t('buy.passStarts')}</p> : null}
+            <p className="site-page__p">{t('buy.use')}</p>
+            <p className="site-page__p">{t('buy.useLocked')}</p>
+            {view.kept.product === 'pass' ? <p className="site-page__p">{t('buy.passStarts')}</p> : null}
           </>
         );
       case 'saved':
         return (
           <>
-            {heading('buy.savedTitle')}
-            <p className="buy__p">{t('buy.savedBody')}</p>
-            <p className="buy__p">{t('buy.use')}</p>
-            <button type="button" className="buy__button buy__button--quiet buy__button--spaced" onClick={() => showAgain(view.kept)} data-testid="buy-show">
+            <p className="site-page__p">{t('buy.savedBody')}</p>
+            <p className="site-page__p">{t('buy.use')}</p>
+            <button type="button" className="site-page__button site-page__button--quiet" onClick={() => showAgain(view.kept)} data-testid="buy-show">
               {t('buy.showAgain')}
             </button>
             {support}
@@ -449,24 +460,17 @@ export function BuyPage({ lang, model, order: givenOrder, household = null, paid
       case 'lost':
         return (
           <>
-            {heading('buy.lostTitle')}
-            <p className="buy__p">{t('buy.lost')}</p>
+            <p className="site-page__p">{t('buy.lost')}</p>
             {support}
           </>
         );
       case 'refunded':
-        return (
-          <>
-            {heading('buy.refundedTitle')}
-            <p className="buy__p">{t('buy.refunded')}</p>
-          </>
-        );
+        return <p className="site-page__p">{t('buy.refunded')}</p>;
       case 'unknown':
         return (
           <>
-            {heading('buy.unknownTitle')}
-            <p className="buy__p">{t('buy.unknown')}</p>
-            <a className="buy__button buy__button--link" href={`/buy?lang=${lang}`} data-testid="buy-again">
+            <p className="site-page__p">{t('buy.unknown')}</p>
+            <a className="site-page__button" href={`/buy?lang=${lang}`} data-testid="buy-again">
               {t('buy.again')}
             </a>
           </>
@@ -474,14 +478,13 @@ export function BuyPage({ lang, model, order: givenOrder, household = null, paid
       case 'tvPaid':
         return (
           <>
-            {heading('buy.tvPaidTitle')}
-            <p className="buy__p buy__strong" data-testid="buy-tv-paid">
+            <p className="site-page__p site-page__strong" data-testid="buy-tv-paid">
               {t('buy.tvPaid')}
             </p>
-            <p className="buy__p">{t('buy.tvPaidLate')}</p>
-            <p className="buy__p" data-testid="buy-support">
+            <p className="site-page__p">{t('buy.tvPaidLate')}</p>
+            <p className="site-page__p" data-testid="buy-support">
               {t('buy.tvHelp')}{' '}
-              <a href={`mailto:${contact}`} dir="ltr" className="buy__mail">
+              <a href={`mailto:${contact}`} dir="ltr" translate="no" className="site-page__mail">
                 {contact}
               </a>
             </p>
@@ -490,9 +493,8 @@ export function BuyPage({ lang, model, order: givenOrder, household = null, paid
       case 'tvLink':
         return (
           <>
-            {heading('buy.tvLinkTitle')}
-            <p className="buy__p">{t('buy.tvLink')}</p>
-            <a className="buy__button buy__button--link" href={`/buy?lang=${lang}`} data-testid="buy-again">
+            <p className="site-page__p">{t('buy.tvLink')}</p>
+            <a className="site-page__button" href={`/buy?lang=${lang}`} data-testid="buy-again">
               {t('buy.tvCode')}
             </a>
           </>
@@ -501,26 +503,18 @@ export function BuyPage({ lang, model, order: givenOrder, household = null, paid
   }
 
   return (
-    <main className="buy" lang={lang} dir={dirOf(lang)} data-testid="buy" data-view={view.kind} data-lang={lang}>
-      <div className="buy__column">
-        <div className="buy__top">
-          <span className="buy__brand">{t('app.name')}</span>
-          <LangLinks lang={lang} label={t('lang.switch')} className="buy__langs" itemClassName="buy__switch" testId="buy-switch" href={(other) => `/buy?lang=${other}${keptQuery}`} />
-        </div>
+    <div className="site site-page buy" lang={lang} dir={dirOf(lang)} data-testid="buy" data-view={view.kind} data-lang={lang}>
+      <SiteHeader lang={lang} switchTestId="buy-switch" switchHref={(other) => `/buy?lang=${other}${keptQuery}`} />
+      <main className="site-page__main">
+        <h1 className="site-page__title" ref={title} tabIndex={-1} data-testid="buy-title">
+          {t(titleKey())}
+        </h1>
+        <p className="site-page__status" role="status" data-testid="buy-status">
+          {statusKey === null ? null : t(statusKey)}
+        </p>
         {body()}
-        <ul className="buy__footer">
-          <li lang={legalLang === lang ? undefined : legalLang}>
-            <a href={`/terms?lang=${lang}`} data-testid="buy-terms">
-              {terms}
-            </a>
-          </li>
-          <li lang={legalLang === lang ? undefined : legalLang}>
-            <a href={`/privacy?lang=${lang}`} data-testid="buy-privacy-link">
-              {privacy}
-            </a>
-          </li>
-        </ul>
-      </div>
-    </main>
+      </main>
+      {footer}
+    </div>
   );
 }

@@ -13,6 +13,7 @@ import { t } from '../src/phone/catalog';
 import type { Lang } from '../src/phone/lang';
 import { LANG_NAMES, otherLangs } from '../src/phone/lang';
 import { E2E_SAMSUNG_PORT } from '../test/web-db';
+import { narrowButtons, sharedLines } from './link-pages';
 import { expect, orderPingback, shot, sql, test } from './support';
 
 /**
@@ -40,10 +41,24 @@ function buyRoot(page: Page) {
   return page.getByTestId('buy');
 }
 
-/** The page's buttons, stand-alone links, address field and gift tick (step 87b2) under a 48 px tap either way, each as `testid-or-class w×h`. */
+/** tokens.css' accent (`--color-accent`) and hairline (`--color-line`) as the browser computes them. */
+const ACCENT = 'rgb(63, 208, 194)';
+const HAIRLINE = 'rgba(255, 255, 255, 0.1)';
+
+/** An element's top border colour, by test id. */
+function borderColor(page: Page, testId: string): Promise<string> {
+  return page.getByTestId(testId).evaluate((element) => getComputedStyle(element).borderTopColor);
+}
+
+/**
+ * The page's buttons, stand-alone links, address field and gift tick (step 87b2) under a 48 px tap
+ * either way, each as `testid-or-class w×h`. Since step 89e the language links, the way home and
+ * the footer's links are the site header's and footer's (`site-lang`, `site-header__home`,
+ * `site-footer__link`), and a link drawn as a button is `site-page__button`.
+ */
 function smallTaps(page: Page): Promise<string[]> {
   return buyRoot(page)
-    .locator('button, .buy__button, .buy__switch, .buy__footer a, .buy__input, .buy__tick')
+    .locator('button, .site-page__button, .site-lang, .site-header__home, .site-footer__link, .buy__input, .buy__tick')
     .evaluateAll((elements) =>
       elements.flatMap((element) => {
         const box = element.getBoundingClientRect();
@@ -54,7 +69,7 @@ function smallTaps(page: Page): Promise<string[]> {
     );
 }
 
-/** No text out of its box and no small tap at a Pixel 7's width and a 320 px phone's (then back), with a shot of each. */
+/** No text out of its box, no small tap and no sideways scroll at a Pixel 7's width and a 320 px phone's (then back), with a shot of each. */
 async function fits(page: Page, name: string): Promise<void> {
   const size = page.viewportSize()!;
   const found: Record<string, unknown> = {};
@@ -65,6 +80,12 @@ async function fits(page: Page, name: string): Promise<void> {
     if (list.length > 0) found[`${name}-${width}`] = list;
     const small = await smallTaps(page);
     if (small.length > 0) found[`${name}-${width}-taps`] = small;
+    const narrow = await narrowButtons(page, '[data-testid=buy]');
+    if (narrow.length > 0) found[`${name}-${width}-narrow`] = narrow;
+    const shared = await sharedLines(page, '[data-testid=buy]');
+    if (shared.length > 0) found[`${name}-${width}-shared`] = shared;
+    const wide = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+    if (wide > 0) found[`${name}-${width}-scroll`] = wide;
     await shot(page, `${name}-${width}`);
   }
   await page.setViewportSize(size);
@@ -173,6 +194,16 @@ test('/buy in English: the default prices, the policy headers, the legal links, 
   await expect(page.getByTestId('buy-privacy-link')).toHaveAttribute('href', '/privacy?lang=en');
   expect(await hrefsOf(page)).toStrictEqual(switchHrefs('en'));
   await expect(page.getByTestId('buy-switch').locator('a')).toHaveText(otherLangs('en').map((other) => LANG_NAMES[other]));
+  // The new look (step 89e): the site's header and footer around one <main>, the lifetime card marked by the accent's border.
+  await expect(root.getByTestId('site-header')).toHaveCount(1);
+  await expect(root.getByTestId('site-footer')).toHaveCount(1);
+  await expect(root.locator('main')).toHaveCount(1);
+  await expect(root.locator('main h1')).toHaveCount(1);
+  await expect(page.getByTestId('site-home')).toHaveAttribute('href', '/?lang=en');
+  await expect(page.getByTestId('buy-contact')).toHaveAttribute('href', `mailto:${LEGAL_CONTACT}`);
+  expect(await borderColor(page, 'buy-offer-lifetime')).toBe(ACCENT);
+  expect(await borderColor(page, 'buy-offer-pass')).toBe(HAIRLINE);
+  expect(await page.getByTestId('buy-lifetime').evaluate((button) => getComputedStyle(button).backgroundColor)).toBe(ACCENT);
   // Not for search engines yet (the layout's).
   expect(await page.locator('meta[name="robots"]').getAttribute('content')).toContain('noindex');
   await fits(page, 'buy-offers-en');
@@ -261,6 +292,15 @@ test('buying a lifetime licence: the code kept in this browser, Paymentwall’s 
   // The code works on a TV, once.
   expect(await redeem(page, address, bought.code)).toBe(200);
 
+  // The code box is a group named by its label; the code isn't for a translator. "Copy" says it copied (step 89e: and starts again from "Copy" after the undo below).
+  await expect(page.getByTestId('buy-code-box')).toHaveAttribute('role', 'group');
+  await expect(page.getByTestId('buy-code-box')).toHaveAttribute('aria-labelledby', 'buy-code-label');
+  await expect(page.locator('#buy-code-label')).toHaveText(t('en', 'buy.codeLabel'));
+  await expect(page.getByTestId('buy-code')).toHaveAttribute('translate', 'no');
+  await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
+  await page.getByTestId('buy-copy').click();
+  await expect(page.getByTestId('buy-copy')).toHaveText(t('en', 'buy.copied'));
+
   // "I've saved it": the code leaves this browser and the page; "Show the code again" undoes it while the page is open.
   await page.getByTestId('buy-saved').click();
   await expect(buyRoot(page)).toHaveAttribute('data-view', 'saved');
@@ -278,6 +318,7 @@ test('buying a lifetime licence: the code kept in this browser, Paymentwall’s 
   await page.getByTestId('buy-show').click();
   await expect(buyRoot(page)).toHaveAttribute('data-view', 'paid');
   await expect(page.getByTestId('buy-code')).toHaveText(groupVoucher(bought.code));
+  await expect(page.getByTestId('buy-copy')).toHaveText(t('en', 'buy.copy'));
   // Kept again as it was: the same 30 days.
   expect(await page.evaluate((name) => localStorage.getItem(name), key)).toBe(stored);
   await page.getByTestId('buy-saved').click();
@@ -485,10 +526,57 @@ test('a payment late to reach Lablo: 20 reads 3 s apart, then "Check again" read
   await fits(page, 'buy-late-en');
 
   expect((await orderPingback(request, address, bought.order, 'LABLO_PASS_1Y', '0', refOf(bought.order))).status()).toBe(200);
+  // The status line is the same element through late, confirming and paid (step 89e): a mark set on it now stays.
+  const status = page.getByTestId('buy-status');
+  await expect(status).toHaveText('');
+  await status.evaluate((el) => {
+    (el as Marked).marked = true;
+  });
   await page.getByTestId('buy-check').click();
   await expect(root).toHaveAttribute('data-view', 'paid', { timeout: 10_000 });
   expect(reads).toBe(21);
   await expect(page.getByTestId('buy-code')).toHaveText(groupVoucher(bought.code));
+  await expect(status).toHaveText('');
+  expect(await status.evaluate((el) => (el as Marked).marked === true)).toBe(true);
+  forgetStandIn(requests);
+});
+
+/** A status element marked by a test: the mark stays while the page keeps the element. */
+type Marked = HTMLElement & { marked?: boolean };
+
+test('pressing Buy changes the status line’s words under the title (step 89e): the line was there, empty, before the press, so a screen reader says “Starting your payment…”', async ({ page, requests }) => {
+  await standIn(page);
+  // The order's answer waits until the test has read the page's "starting" view.
+  let release: () => void = () => undefined;
+  const held = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await page.route(
+    (url) => url.pathname === '/v1/licence/order',
+    async (route) => {
+      await held;
+      await route.continue();
+    },
+    { times: 1 },
+  );
+  await page.goto('/buy?lang=en');
+  const status = page.getByTestId('buy-status');
+  await expect(status).toHaveText('');
+  await expect(status).toHaveAttribute('role', 'status');
+  expect(await page.getByTestId('buy-title').evaluate((el) => el.nextElementSibling?.getAttribute('data-testid'))).toBe('buy-status');
+  await status.evaluate((el) => {
+    (el as Marked).marked = true;
+  });
+
+  await page.getByTestId('buy-pass').click();
+  await expect(buyRoot(page)).toHaveAttribute('data-view', 'ordering');
+  await expect(status).toHaveText(t('en', 'buy.ordering'));
+  expect(await status.evaluate((el) => (el as Marked).marked === true)).toBe(true);
+  await expect(page.getByTestId('buy-title')).toBeFocused();
+  await expect(page.getByTestId('buy-pass')).toBeDisabled();
+
+  release();
+  await page.waitForURL((url) => url.origin === PAYMENTWALL);
   forgetStandIn(requests);
 });
 
