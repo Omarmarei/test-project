@@ -292,6 +292,40 @@ Relay leg 424, at Omar's word of 2026-12-09 14:42 ("i opened lg tv"): the LG's o
 - **Soak on the fixed mock (42): 38 minutes, no stall at all; the 8 h soak stays open.** Live `101.ts` on the mock with leg 420's `livePacer`, 15:12–15:50: not one `waiting` event (the media-event recorder, `21L-tools/evrec.js`), the video's clock at 2,277 s after 2,277 s of wall time, `navigationStart` the same throughout (no page restart), the JS heaps after a forced GC flat (the page 2.31 → 2.37 MB, the two workers 0.70 and 0.49 MB both times). On the old mock the same play stalled 9 s first at 100 s, then every 4.5–5 min (leg 411): the pacing fix holds on the TV. Claude Code's low-memory reaper stopped this leg's background jobs at minute 12 (the soak runner, the mock's log pipe, the inspector's shell); the mock and inspector processes lived on, so the TV kept playing and the last 26 minutes come from the recorder, read in the foreground at the end. The soak was not started again (the standing rule after a reap). Storage read 61.9 MB right after the large catalog went out and 33.1 MB 37 minutes later (4.1 MB before it came in): the store frees the old generations as it compacts.
 - **Left on the TV:** Lablo closed (`ares-launch --close`) at 15:50, with the small catalog and guide as before the leg; the test source still points at this PC's mock (192.168.1.x:8080), which is stopped.
 
+## From the LG TV (2026-12-10, leg 430): production
+
+Relay leg 430, at Omar's word of 2026-12-10 ~04:30 Cairo ("Tv is on."): the LG's first checks as a **production client**. The TV at 192.168.1.x, this PC at 192.168.1.x; driven through `ares-inspect` with nobody at the TV, Lablo muted after each launch. The "phone" is Chromium on this PC (Playwright), on the real pages at `https://lablo.net`. Scripts in the gitignored `artifacts/430-tools/`.
+
+- **The install: store build 1.1.0 of main `cbaab20`** (PR #425, the relay on `relay.lablo.net`), `pnpm build:tv --platform webos --target app`, then `pnpm device install webos tv` in place over leg 424's `4b2f7b1` (data kept: the test source and its catalog were there after). Launched 04:27:32, muted 11 s later (the player sat on "Connecting…" with the mock stopped, so no sound). **The signed config: `fresh`**, issued 2026-12-09 19:45 UTC: the store build trusts production keys only, so it was read from `https://lablo.net` and verified. The build's only addresses are `https://lablo.net` and `https://relay.lablo.net`.
+- **Step 34's TV check, a phone sends an M3U file: pass.** Settings › Sources › "Add from your phone": the TV asked production for a code and showed `lablo.net/p`. Its QR, read from the page (the SVG path decoded with jsQR), is `https://lablo.net/p#c=<the code on show>&k=<the TV's key>`. The phone opened it (the form 4.2 s after the start, the page load included), picked a 6.4 KB playlist (the mock's own `m3u_plus`: 12 channels, 6 films, 7 series, all at 192.168.1.x:8080), named it "Phone test" and pressed Send:
+
+  | After Send | The phone | Requests |
+  |---|---|---|
+  | 0.4 s | | `POST lablo.net/v1/pair/<code>/upload-url` 200 |
+  | 1.0 s | | `PUT <account>.r2.cloudflarestorage.com/lablo-pair/pair/<id>/<id>` (2xx: the page posts the payload only after one; Playwright marks it `ERR_ABORTED` because nothing reads its body) |
+  | 1.1 s | | `POST lablo.net/v1/pair/<code>/payload` 200 |
+  | 1.3 s | "sent" | |
+  | 3.2 s | "received" | the TV fetched the file from R2 and opened it |
+  | 5.2 s | "ok": "Your TV is loading the source now." | |
+
+  The TV: "You're all set. Phone test is ready. 12 channels, 6 films, 7 series", then the adult lock's "Set a PIN / Later"; the profile keeps `{ id: 's2', type: 'm3u-file', name: 'Phone test' }`. No page error on the phone. "Phone test" stays on the TV (Omar can delete it in Settings › Sources).
+- **The phone remote over `relay.lablo.net`: pass, with one 17 s gap.** Settings › Phone remote showed `lablo.net/r` and a code; the phone opened the screen's link (`https://lablo.net/r#r=…&k=…`) and read "Your phone is connected to your TV". Each press timed from the phone's click to the TV's focus move (the TV's rAF loop on `focusPath()`, the clocks aligned by the fastest of 15 CDP evals, ±24 ms), and to the TV's answer on the phone:
+
+  | Batch | Presses | Press → the TV's focus moves | Press → the TV's answer on the phone |
+  |---|---|---|---|
+  | 2 | 24 arrows on Settings | 24 of 24: median 91 ms, max 111 | median 181 ms, max 225 |
+  | 3 | 22 (OK, arrows on the remote screen, then Settings) | 22 of 22: median 92 ms, max 101 | median 180 ms, max 186 |
+  | 1 | 26 | the first 4: 80–129 ms; then none for 17 s | the first 4: 184–268 ms |
+
+  Over the LAN relay (leg 390) the same move took a median 40 ms: Cloudflare's round trip (colo MXP from this PC) adds about 50 ms. **Batch 1's gap:** from its 5th press (OK) the phone kept sending (its link said `up`) and nothing came back; about 17 s later the pad went disabled, about 17 s after that it worked again in the same session (the answers back, BACK moved the TV). That fits a socket gone quiet without a close: the next heartbeat (every 30 s), its 10 s pong wait, then the reconnect's waits (1, 2, 4, 8 s). Which side's socket went quiet is unknown. It did not happen again in the 46 presses after, nor in the four helper sessions below.
+- **79f, a helper editing the LG through production: pass, but not from a phone network.** The connected phone asked to stay as "Test helper"; the TV asked "Keep Test helper as a helper?" 276 ms later; "Allow" (OK on the TV) and the phone read "This phone now helps your TV" 204 ms later; `/h` listed "LG TV". On `/h`, over four sessions:
+  - **Connect:** the phone connected in 1.4–2.4 s; the TV's mark "Test helper is connected" came with it.
+  - **A new list** "Helper test": in the TV's profile 169 ms after Save. **Deleted** from the phone: gone 139 ms after "Delete".
+  - **Larger text on:** on the TV in 151–188 ms (5 times). **Off:** 139–184 ms 5 times of 6. **Once the off never arrived**: clicked 1.5 s after an on that had landed, it hadn't reached the TV 20 s later, and the phone gave no sign. Three more on-and-off pairs at the same pace all landed. Cause unknown; the TV was put back to normal text from the phone.
+  - **Disconnect:** the TV's mark gone in 114–137 ms.
+  - **Removal:** Settings › Trusted phones › "Test helper" › Remove; then the phone's Connect read "Couldn't connect to LG TV. Lablo isn't open on that TV" after about 2.4 s. The TV doesn't answer a removed phone, so the phone can't tell removal from a closed app.
+  - **The network:** the phone's requests went only to `lablo.net` (to be kept: 11) and `relay.lablo.net` (2 for each session): nothing to the home network, so a phone network changes only the round trip. Not run: a real phone on mobile data, "Allow" with the parental PIN (this TV has none), and a source added through `/h` (it would put a third test source on Omar's TV; the e2e of 79e2 covers it).
+
 ## Still to run (step 16, closed in step 60)
 
 Step 16 closed on 2026-11-28 (relay step 60, leg 173). Samsung starts at 2020 since [ADR-015](../adr/ADR-015-samsung-minimum-tizen55.md), so the 2018 set and the Remote Test Lab are no longer needed. Each row below is **run**, **moved** to the step that now owns it, or **not needed**.
