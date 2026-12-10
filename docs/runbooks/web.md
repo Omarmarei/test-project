@@ -1533,6 +1533,33 @@ Omar moves the mail from Resend to **Zoho ZeptoMail** by hand when the days near
 - **Only this spec:** `pnpm build:web`, `pnpm web:db`, then
   `pnpm e2e:web --project=tv backup-api` (about 20 s).
 
+## The site's look, "Afterglow" (step 89)
+
+The spec is [docs/design/site-redesign.md](../design/site-redesign.md); the design notes are in
+architecture.md's "Built in step 89".
+
+- **A page in the look:** its root is `<div class="site <page>" lang dir>`, then `SiteHeader`,
+  `<main>` and `SiteFooter`. The footer's words come from `@lablo/protocol/legal`, so it renders
+  only in a server component: a `'use client'` page takes it as a `footer` prop. Every word, `alt`
+  and `aria-label` goes through `t()` in the four languages.
+- **Colours** only as `var(--color-…)` from `ui/tokens.css`. `test/site.test.ts` refuses a custom
+  property with a colour of its own in any other stylesheet. A value code needs (an icon, the share
+  image) also goes in `ui/theme.ts`, and the test keeps the two equal.
+- **CSS order:** base.css and a page's stylesheet load in no fixed order. A rule that must beat
+  base.css' `.site …` needs two classes (`.site.phone`, `.landing .home__back`).
+- **Hover** only under `@media (hover: hover)`, the focus ring from base.css (`.site
+  :focus-visible`), transitions on named properties, and nothing that moves under
+  `prefers-reduced-motion` (base.css).
+- **The checks:** `e2e/site.spec.ts` (the fonts from this origin, the fit); `e2e/link-pages.ts`'
+  `siteChrome` (the footer ends the page) and `fits` (no sideways scroll, 48 px taps,
+  `sharedLines`); the per-page specs' screenshots in `artifacts/screenshots/`. Look at the shots at
+  412 and 320 px in English and Arabic. A desktop shot comes from a temporary spec copied into
+  `apps/web/e2e/` and deleted after the run: never commit it.
+- **Weight:** measure against `next start` (`pnpm build:web`, then `pnpm --dir apps/web start`,
+  port 3100) by following the page's `<link>`s, `<script>`s, `<img>`s and its CSS's `url()`s. The
+  spec's aims: the hero picture under 300 KB, each font file under 60 KB, no new script. The
+  numbers of 2026-12-10 are in architecture.md.
+
 ## CI
 
 The `web` job runs when a pull request changes `apps/web/`, `packages/protocol/`,

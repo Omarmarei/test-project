@@ -1,4 +1,4 @@
-import { readFileSync, statSync } from 'node:fs';
+import { readdirSync, readFileSync, statSync } from 'node:fs';
 import path from 'node:path';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
@@ -117,6 +117,20 @@ describe('the tokens (tokens.css)', () => {
     expect(selectors.length).toBeGreaterThan(5);
     // (A comma inside `:where(…)` doesn't part two selectors.)
     for (const list of selectors) for (const selector of list.split(/,(?![^(]*\))/).map((s) => s.trim())) expect(['html', 'body'].includes(selector) || selector.startsWith('.site'), selector).toBe(true);
+  });
+
+  it('are declared here only: no other stylesheet gives a custom property a colour of its own (step 89h)', () => {
+    const src = path.join(import.meta.dirname, '..', 'src');
+    const sheets = readdirSync(src, { recursive: true, encoding: 'utf8' })
+      .map((file) => file.split(path.sep).join('/'))
+      .filter((file) => file.endsWith('.css') && file !== 'ui/tokens.css');
+    // Before step 89 these four each copied a colour block of their own (`--bg: #0b0f14` and on).
+    expect(sheets).toEqual(expect.arrayContaining(['buy/buy.css', 'home/landing.css', 'legal/legal.css', 'phone/phone.css']));
+    const colour = /#[0-9a-f]{3,8}\b|\b(?:rgba?|hsla?|hwb|lab|lch|oklab|oklch|color)\(/i;
+    for (const file of sheets) {
+      const css = read(path.join(src, file)).replace(/\/\*[\s\S]*?\*\//g, '');
+      for (const [, name, value] of css.matchAll(/(--[\w-]+)\s*:\s*([^;}]+)/g)) expect(colour.test(value!), `${file} ${name}: ${value!.trim()}`).toBe(false);
+    }
   });
 });
 

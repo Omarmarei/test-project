@@ -430,8 +430,11 @@ test('the frame in the new look on /p and /r: the mark and the name, the languag
         const brand = element.querySelector('.phone__brand');
         const note = element.querySelector('.phone__private');
         const style = note === null ? null : getComputedStyle(note);
+        const title = element.querySelector('h1.phone__title');
         return {
           root: element.className,
+          // A TV's or a source's name can be one long word (step 89h).
+          titleWrap: title === null ? null : getComputedStyle(title).overflowWrap,
           mark: brand?.querySelector('svg.site-mark')?.getAttribute('aria-hidden') ?? null,
           name: brand?.querySelector('[translate="no"]')?.textContent ?? null,
           brand: middle(brand?.getBoundingClientRect()),
@@ -441,6 +444,7 @@ test('the frame in the new look on /p and /r: the mark and the name, the languag
       });
       const where = `${path} ${lang}`;
       expect(frame.root, where).toBe('site phone');
+      expect(frame.titleWrap, where).toBe('anywhere');
       expect(frame.mark, where).toBe('true');
       expect(frame.name, where).toBe(t(lang, 'app.name'));
       expect(frame.pills.map((pill) => pill.name), where).toEqual(['site-lang phone__lang', 'site-lang phone__lang', 'site-lang phone__lang']);

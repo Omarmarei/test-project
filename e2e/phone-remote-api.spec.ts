@@ -2718,6 +2718,12 @@ for (const { locale, tag, n } of [
           await expect(phone.locator('#add-playlist-problem')).toHaveText(phoneSay(tag, 'field.required'));
           await expect(phone.getByTestId('add-form').locator('[data-error="problems"]')).toHaveText(phoneSay(tag, 'form.check'));
           await expect(status).toHaveAttribute('data-end', '');
+          // The refused send takes the focus to its first problem, as /p (step 89h); typing elsewhere keeps it there.
+          await expect(phone.getByTestId('add-playlist')).toBeFocused();
+          await phone.getByTestId('add-name').click();
+          await phone.keyboard.type('x');
+          await expect(phone.getByTestId('add-name')).toBeFocused();
+          await expect(phone.getByTestId('add-name')).toHaveValue('x');
           await phoneFits(phone, `helper-add-${tag}-problem`, found);
         });
 

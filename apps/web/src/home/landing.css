@@ -704,7 +704,8 @@
     background: var(--color-accent-soft);
   }
 
-  .landing-link:hover {
+  .landing-link:hover,
+  .landing .home__back:hover {
     text-decoration-thickness: 2px;
   }
 

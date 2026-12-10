@@ -86,6 +86,8 @@
   font-weight: 700;
   line-height: 1.15;
   letter-spacing: var(--tracking-h2);
+  /* It can carry a TV's or a source's name, which may be one long word (89h). */
+  overflow-wrap: anywhere;
 }
 
 .phone__title:lang(ar) {
@@ -279,6 +281,10 @@
   font: inherit;
   text-align: start;
   overflow-wrap: anywhere;
+}
+
+/* Only a row that does something looks it: a helper's channel rows are plain `div`s (89h). */
+button.phone__hit {
   cursor: pointer;
 }
 
@@ -315,6 +321,8 @@
   margin: 0 0 0.5rem;
   font-size: 1.125rem;
   line-height: 1.3;
+  /* A group's, a list's or a source's name, as the provider wrote it (89h). */
+  overflow-wrap: anywhere;
 }
 
 /* A row: a channel's number, then its name and its meta; the way into a source, a list or a group at the end. */
@@ -1116,6 +1124,11 @@ a.phone__act {
     background: color-mix(in srgb, var(--accent) 88%, white);
   }
 
+  /* Delete and Forget lighten the same way (89h). */
+  .phone__button--danger:not(:disabled):hover {
+    background: color-mix(in srgb, var(--danger) 88%, white);
+  }
+
   /* "Done" stays in the soft accent, a little stronger (after the rule above, of the same weight). */
   .phone__type .phone__type-done:not(:disabled):hover {
     background: color-mix(in srgb, var(--accent) 25%, transparent);
@@ -1126,7 +1139,7 @@ a.phone__act {
   .phone__choice:hover,
   .phone__remove:not(:disabled):hover,
   .phone__file-input:not(:disabled) + .phone__file-button:hover,
-  .phone__hit:not(:disabled):hover,
+  button.phone__hit:not(:disabled):hover,
   .phone__edit:not(:disabled):hover,
   .phone__pad-row:not(.phone__pad-row--colours) > .phone__key:not(:disabled):hover,
   .phone__digits > .phone__key:not(:disabled):hover {
