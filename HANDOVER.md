@@ -1,95 +1,91 @@
-# Lablo IPTV: relay leg 440 opening prompt (written 2026-12-10 ~12:35 Cairo by leg 439)
+# Lablo IPTV: relay leg 441 opening prompt (written 2026-12-10 ~13:40 Cairo by leg 440)
 
 You are the next leg of relay run `iptv-20261101-214120`. Worktree `D:/Claude Code PlayGround/IPTV-relay-20261101-214120` (`<wt>` below), branch `relay/iptv-20261101-214120`.
 
 **Lablo** is a content-free IPTV player (M3U and Xtream only) for Samsung Tizen and LG webOS TVs, in English, Arabic (RTL), French and Spanish, launching in the GCC and North America.
 - **Phase 2** ([docs/PLAN-2.md](docs/PLAN-2.md)) builds **Lablo 1.1**. **v1** is git tag `v1` at `daa8d58`: never move or delete it.
 - Everything that waits on Omar is in [docs/omar-checklist.md](docs/omar-checklist.md): link it, don't copy it.
-- **Your step: 89f** (terms and privacy in the new look "Afterglow"; step 89, decision 19). It is drafted, not tested. Then **the second PR** (89e+89f), which ends the leg as needs-you.
-- **89e is done** (`208000d`): no PR of its own; it ships in that second PR.
-- **The LG's 8 h soak (step 42) runs outside any Claude session.** Read its new chunks first.
+- **Your step: 89g**, the phone pages `/p`, `/r` and `/h` in the new look "Afterglow" (step 89, decision 19). It is planned at 2 legs. **89a–89f are done and live.** The third PR (89g+89h) merges only on Omar's word.
+- **First, the LG's 8 h soak (step 42):** its chunk 4 (about 13:56) decides whether to stop it. See Next steps 2.
 
-## What leg 439 did
-- **89e's mutation** (`artifacts/438-tools/mutate89e.py`): 12 of 13 mutants killed by their named checks, each failing assertion read; both controls passed. m5 is equivalent: form.css also arrives through `home/SubscribeForm`, which RemindForm imports for `EMAIL_INPUT_MAX`.
-- **89e's guidelines review, acted on:**
-  - **The fix:** BuyPage now draws its `<h1>` and one `role="status"` line (`buy-status`) once, above every view's body. Only the line's words change, so a screen reader says "Starting your payment…".
-  - **The minor ones:**
-    - the code box is a `role="group"` named by its label (Buy, LostNew);
-    - `translate="no"` on the codes, the addresses and the mail links;
-    - the offers' `<ul>` has `role="list"`, and each button is described by its card's `<h2>`;
-    - "Copy" resets after "Show the code again";
-    - `minmax(min(16rem,100%),1fr)` and `align-items: safe center`;
-    - hover states on links and on the form button.
-  - **Accepted, with its reason in RELAY:** the copy button's feedback.
-- **New checks:** buy.test.ts, lost-pages.test.ts, and a new buy.spec test that holds the order's answer. Their red run (`artifacts/439-tools/mutate439.py`, 5 mutants) was all killed by the named tests.
-- **Green:** `pnpm test` 554 files, typecheck, eslint; the touched specs plus legal 80/80. **`.next` still holds mutant s3's build: run `pnpm build:web` before any e2e:web.**
-- **89f drafted** at the context check, then parked: `artifacts/439-tools/89f/LegalPage.tsx` and `legal.css` (gitignored). `apps/web/src/legal/` is unchanged in git.
-- **Soak:** at 12:29 the TV still gave no ping. The ares-inspect tunnel has died too (see Next steps 2).
-- **Git:** `<wt>` is clean at this handover's commit, on top of `0d12eb5` and `208000d`, all pushed. The repo is **PRIVATE**. No PR is open.
+## What leg 440 did
+- **89f done** (`f1531e3`):
+  - terms and privacy now use the site's header (its pills replace the page's own language links), the 44rem reading column with a hairline above each section, and the footer, which LegalPage draws itself (a server component);
+  - every mail link has `translate="no"`;
+  - new unit test per page and language in `legal-page.test.ts`;
+  - `siteChrome` (`apps/web/e2e/link-pages.ts`) now checks "the footer ends the page" (`bottom + scrollY` = `max(innerHeight, scrollHeight)`), because the legal pages are taller than its 2400 px window;
+  - legal.spec calls `siteChrome`, and its own `fits` checks taps, shared lines and the hairline by computed style.
+  - **Mutation 7/7** killed by the named checks; the control passed (`artifacts/440-tools/mutate89f.py`).
+- **PR #427 (89e+89f) merged on Omar's "1"** as `b5ed3bc`. CI was 11/11 on `389e777`; the docs-only head's private run was cancelled, as with PR #426. Vercel's production deploy succeeded at 13:36.
+- **Checked live on lablo.net:** `/terms` and `/privacy` in all four languages are in the new look with **no draft mark in any language**; `/buy/lost` and `/subscribe/stop` have the site's header and footer; the home page still serves its email form.
+- **Soak:** chunks 2 (11:56) and 3 (12:56) were silent, and the TV gave no ping at 13:14.
+- **Git:** `<wt>` is clean at this handover's commit, on top of `4b94d0c` (the 89f tick) and `b5ed3bc` (the merge), all pushed. **The relay branch equals `origin/main` plus the docs commits.** The repo is **PRIVATE**. No PR is open.
 
 ## Next steps, in order
 1. **Check the state:**
    - `git -C "<wt>" status --short` is empty;
-   - `log --oneline -3` shows this handover, `0d12eb5`, `208000d`;
+   - `log --oneline -3` shows this handover, `4b94d0c`, `b5ed3bc`;
    - `gh repo view Omarmarei/Lablo --json visibility` says PRIVATE;
    - before pnpm or node tools: `export NODE_OPTIONS="--require \"D:/Claude Code PlayGround/IPTV-relay-20261101-214120/.cache/rollup-wasm/hook.cjs\""`.
-2. **The soak:** read `artifacts/434-tools/readings.log` from "chunk 3 of 8" on (hourly, about 12:56 … 17:56). Write each chunk in RELAY.md under the "Leg 439 (12:29)" line (search "Chunk 2 of 8").
-   - **The tunnel is dead:** port 9998 stays refused, so expect no heaps. `pnpm tv eval` makes its own connection, so `page:` can still show `navigationStart` (1796889345213 = the same run).
-   - **Gone for good** (decide it yourself, never ask Omar to act at the TV): silent through chunk 4 (about 13:56), or a different `navigationStart`. Then stop the soak:
-     - find its pids: `powershell -NoProfile -Command "Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -like '*434-tools*' -or $_.CommandLine -like '*430-tools/mock.sh*' } | Select ProcessId,ParentProcessId,CommandLine"` (leg 439 saw the soak-loop at pids 4512/9000 and mock.sh at 35168/32444/18116);
-     - stop each with `taskkill //PID <pid> //T //F`, plus the node children on 8080;
-     - if the TV answers, close Lablo: `pnpm --dir "<wt>/tools/device" exec ares-launch --device tv --close com.lablo.iptv`;
-     - write it under step 42 and in `docs/results.md`: the soak was lost at hour 1, to the TV's standby; step 42 stays open.
-3. **Read narrowly:** RELAY.md's 89f block (search "Leg 439: drafted only"), which has the "Left" list. Then the two drafts in `artifacts/439-tools/89f/`.
-4. **89f, per that list:**
-   - **(1)** Copy both drafts into `apps/web/src/legal/`. Add the legal-page.test.ts checks.
-   - **(2)** e2e:
-     - change `siteChrome`'s footer check in `e2e/link-pages.ts`: `bottom` equals `max(innerHeight, scrollHeight)`, because the legal pages are taller than 2400 px;
-     - call `siteChrome` from legal.spec;
-     - add `sharedLines` and a 48 px tap check on `legal-other` to legal.spec's own `fits`. Don't use link-pages' `fits`: its `linkTaps` flags links inside sentences.
-   - **(3)** lint, typecheck, `pnpm test`, `build:web`, then legal plus the touched specs (`buy`, `subscribe`, `remind`, `lost-code`, `home`, `site`). Look at the `legal-*` shots and a 1440 desktop shot in en and ar.
-   - **(4)** Mutation, list written first. **(5)** Tick 89f with a progress row.
-5. **The second PR** (89e+89f): see "CI and the merge". It ends needs-you with:
-   - the screenshot paths (412 and 320, en and ar, plus 1440 desktop);
-   - the 3 riskiest changes;
-   - the line "the website no longer shows 'Draft for counsel'".
+2. **The soak:** read `<wt>/artifacts/434-tools/readings.log` from "chunk 4 of 8" on.
+   - **If chunk 4 is `tv: SILENT`, or `navigationStart` is not 1796889345213, stop the soak.** Decide it yourself; never ask Omar to act at the TV.
+     - Find the pids: `powershell -NoProfile -Command "Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -like '*434-tools*' -or $_.CommandLine -like '*430-tools/mock.sh*' } | Select ProcessId,ParentProcessId,CommandLine"`. Leg 439 saw the soak loop at pids 4512/9000 and mock.sh at 35168/32444/18116.
+     - Stop each with `taskkill //PID <pid> //T //F`, plus the node children on port 8080.
+     - If the TV answers, close Lablo: `pnpm --dir "<wt>/tools/device" exec ares-launch --device tv --close com.lablo.iptv`.
+     - Write it under step 42 in RELAY.md (search "Chunk 3 of 8 (12:56, leg 440)") and in `docs/results.md`: the soak was lost at hour 1 to the TV's standby; step 42 stays open.
+   - **If the TV is back** (same `navigationStart`), write each chunk under that line and let the soak run.
+3. **Plan 89g before editing.** Read narrowly:
+   - `<wt>/docs/design/site-redesign.md` lines 72–98 ("The other pages" and "What must not break"), and its line 6 on the artboards;
+   - `<wt>/artifacts/site-redesign/A-Remote.dc.html` (8 KB, the remote's artboard; read its inline styles for sizes);
+   - RELAY.md's 89g line (search "89g. **The phone pages") and the redesign memory note;
+   - the files themselves are large (`apps/web/src/phone/PhonePage.tsx` 614 lines, `phone/phone.css` 951, `remote/RemotePage.tsx` 1818, `remote/HelperTvs.tsx` 444): grep them by class and section, never read them whole.
+   - **Split 89g in RELAY first**, e.g. 89g1 `/p` (the frame, the status chip and the tabs in thirds) and 89g2 `/r` and `/h` (the pill keys, the round glass pad with OK in the accent, the colour keys). Write a "Done when" for each.
+4. **The open technical point for 89g** (yours to settle, not Omar's): base.css acts only inside `.site`, but `/p`'s root is pinned whole as the server sends it: `<div class="phone" lang="ar" dir="rtl" data-testid="phone" data-view="starting">` (`apps/web/e2e/phone.spec.ts:404-418`). Either wrap that root in a `.site` element, or change the pinned string in the same commit with a reason written in RELAY. Also keep:
+   - `phone__result`, `phone__muted` and `phone__tabs` as whole class strings;
+   - the tap checks' selector in `apps/web/e2e/support.ts:205`;
+   - `/r`'s layout checks in `e2e/remote-page-api.spec.ts` (the tabs' thirds, the rows' 6 px gaps mirrored in Arabic, the 48 px Edit square, the pad not moving when the typing box appears);
+   - the pad stays left to right in Arabic;
+   - the encryption note loses its left border.
+5. **Then build 89g1** under the usual gates: lint, typecheck, `pnpm test`, `build:web`, the touched e2e:web specs (`phone`, `licence-phone*`, `parental-phone`, `phone-remote-api`, `remote-page-api`), then look at the shots, run the `web-design-guidelines` review, and mutation with the list written first.
 
 ## Decisions taken (don't re-argue)
-- **Leg 439:**
-  - the buy page's status line sits under the title in every view; during "ordering" it moved there from under the cards;
-  - the code box, not the code's `<p>`, carries the label.
+- **Leg 440:**
+  - a step-89 sub-step that ships in a PR stays unticked until Omar's merge and the live check;
+  - the legal pages keep the document's own "Contact:" line above the footer's.
+- **Leg 439:** the buy page's status line sits under the title in every view; the code box, not the code's `<p>`, carries the label.
 - **Leg 438:**
-  - on a phone the email forms' field and button each take the row;
+  - on a phone, the email forms' field and button each take the row;
   - the way-home links are blocks as wide as their words;
-  - **no "Draft for counsel" on the website** (Omar's word), while the TV keeps it, and `build:tv --release` still refuses the draft.
+  - **no "Draft for counsel" on the website** (Omar's word), while the TV keeps it and `build:tv --release` still refuses the draft.
 - **Leg 437:**
   - the reading column is 44rem; buttons are full width at ≤ 640 px;
   - the lifetime card has the accent border;
-  - the code box has the accent hairline, the code `clamp(1.5rem, 7vw, 2.5rem)` with no wrap;
-  - footer test ids `<page>-foot` (`buy` on /buy); the `*-home` links stay.
+  - footer test ids are `<page>-foot`.
 - **Leg 436:**
   - all three fonts are preloaded; `/dev/site` stays until 89h;
-  - accepted deviations: sentence case; `outline: none` on a focus-taking title; "we" in sentences; no `overscroll-behavior` or safe-area padding; the form's button disabled until hydrated.
-- **Decision 19:** "Afterglow" on every page, in three PRs (89d done; 89e+89f next; then 89g+89h). Each merges only on Omar's word. **Vercel skips PR previews**, so give him screenshot paths.
+  - accepted deviations: sentence case; `outline: none` on a focus-taking title; "we" in sentences; no `overscroll-behavior` and no safe-area padding; the form's button disabled until hydrated.
+- **Decision 19:** "Afterglow" on every page, in three PRs. The first two are merged (#426, #427); 89g+89h is the third. Each merges only on Omar's word. **Vercel skips PR previews**, so give him screenshot paths.
 - **Decision 18:**
   - every merge to `main` deploys production; migrations stay additive and each needs his word;
   - free tiers until the first paid sale; Frankfurt; Paymentwall alone; info@lablo.net.
 - **Domains:** `lablo.net` (`www` redirects to it); the relay is `https://relay.lablo.net`. Never use or mention lablo.stream.
 
 ## Gotchas
-- **A usage-limit stop can leave a background run alive.** The new session gets no completion notice, so check `Get-CimInstance Win32_Process` for it before restoring any mutant. Wait for it with a background `until grep -q "==== summary" <out> || ! tasklist //FI "PID eq <pid>" | grep -q python; do sleep 20; done`. Never edit sources or e2e files while it runs.
-- **Mutant find-texts must be unique:** an indented line can also match a deeper-indented copy. Anchor on a comment line.
-- **Look at the screenshots, not only the fit checks:** leg 438's three layout bugs all passed them. Contact sheets: `artifacts/438-tools/sheets.py <shots dir> <out dir>`.
-- **`SiteFooter` never goes into a `'use client'` page** (it imports the whole legal text). LegalPage is a server component, so it may draw the footer itself.
-- **Footer `testPrefix` collisions:** `subscribe-contact`, `lost-contact` and `remind-stop-contact` exist already; `legal-foot` is free.
+- **Look at the screenshots, not only the fit checks:** leg 438's three layout bugs all passed them.
+  - Contact sheets: `python artifacts/438-tools/sheets.py <shots dir> <out dir>`.
+  - Tall full-page shots: `python artifacts/440-tools/crops.py <out.png> <top px> <bottom px> <shots…>` (a top and a bottom crop side by side).
+- **Desktop shots:** copy `artifacts/440-tools/zz-desktop-440.spec.ts` (or leg 438's) into `apps/web/e2e/`, run it with the e2e:web config, then delete it. **Never commit it.**
+- **No `jq` in Git Bash:** use `gh … --jq`. Leg 440's check watcher piped into `jq` and stayed silent for 30 min.
+- **A usage-limit stop can leave a background run alive.** Check `Get-CimInstance Win32_Process` for it before restoring any mutant.
+- **Mutant find-texts must be unique:** anchor on a comment line. Each web mutant needs `pnpm build:web`, and the last mutant's build stays in `.next`, so build again after the run.
+- **`SiteFooter` never goes into a `'use client'` page** (it imports the whole legal text): pass it in from the server route as the `footer` prop. A server component may draw it itself.
 - **Flex layouts:** a column with `align-items: center` shrinks a child to its content, and so do `margin: 0 auto` children. Two `inline-flex` links side by side share a line.
-- **Desktop shots:** copy `artifacts/438-tools/zz-desktop-438.spec.ts` into `apps/web/e2e/`, run it with the e2e:web config, delete it after. **Never commit it.**
 - **Production has no `LABLO_WEB_PRICES` and no `LABLO_STORE_*`:** `/buy` is a 404 there. The e2e server on 3101 has prices; the one on 3102 has neither.
-- **e2e:web needs Docker's stand-ins** (`lablo-web-*` containers, up since this morning). Each web mutant needs `pnpm build:web`, and the last mutant's build stays in `.next`.
+- **e2e:web needs Docker's stand-ins** (the `lablo-web-*` containers, up since this morning).
 - **Words:** a new word needs a key in four languages through `t()`; French needs U+00A0 before a colon; catalog apostrophes are ’.
 - **The website's tests:**
-  - test ids and class strings are read whole (`legal__meta` ×2);
-  - the legal pages keep one `<h2>` and their exact paragraph count per section;
+  - test ids and class strings are read whole;
+  - one `<h1>` a page (`/p` and `/r` read `page.locator('h1')`);
   - base.css acts only inside `.site`; next/font only in `app/layout.tsx`;
   - never two files whose names differ only in case.
 - **Before every commit:**
@@ -102,8 +98,8 @@ You are the next leg of relay run `iptv-20261101-214120`. Worktree `D:/Claude Co
   - never run prettier;
   - `git commit -F`;
   - never call Paymentwall for real;
-  - no `cd X && …` compounds (a `cd` moves the session's folder; leg 439 slipped twice, harmlessly);
-  - one heavy command at a time while the soak runs: no local `pnpm e2e` (the TV suite), no TV rebuild, don't touch ports 8080 and 9998 (e2e:web is fine).
+  - no `cd X && …` compounds (a `cd` moves the session's folder);
+  - while the soak runs: no local `pnpm e2e` (the TV suite), no TV rebuild, don't touch ports 8080 and 9998.
 - **The LG:**
   - it goes to standby without warning;
   - mute Lablo after every launch (`artifacts/21L-tools/mute.js`);
@@ -114,18 +110,22 @@ You are the next leg of relay run `iptv-20261101-214120`. Worktree `D:/Claude Co
   - player-media.spec.ts:937, live-preview.spec.ts:235, search-throttled.spec.ts:217, config-blocklist-play.spec.ts:161;
   - under load: phone-remote-api.spec.ts:2203 and remote-page-api.spec.ts:2449.
 
-## CI and the merge (the second PR)
-1. **Scan first:** `scan.sh <wt>` and `wait-runs.sh` are in `C:/Users/Omarm/.claude/jobs/60cc8ba1/tmp/`. Accepted findings:
+## CI and the merge (the third PR, after 89g and 89h)
+1. **Scan first:** `bash C:/Users/Omarm/.claude/jobs/60cc8ba1/tmp/scan.sh <wt>`. Accepted findings:
    - 192.168.1.x LAN addresses;
    - Vercel's A records 216.198.79.1 and 64.29.17.1;
    - omar@lablo.net, bizdev@paymentwall.com, hello@mail.lablo.net, info@lablo.net, lablo.iptv@gmail.com;
-   - the public keys and the config signature.
-2. **Open the PR:** flip the repo public, alone in its Bash call. Push, then `gh pr create --body-file`, then confirm 11 checks.
-3. **Wait for CI**, flip private (alone in its call), then end the leg as needs-you.
+   - the public keys and the config signature;
+   - test tokens.
+2. **Open the PR:** push while private, flip the repo public alone in its Bash call, `gh pr create --body-file`, then confirm 11 Actions checks plus Vercel's 2. Poll with `gh pr checks <N> --json name,bucket --jq …`.
+3. **When CI is green,** flip private (alone in its call) and end the leg as needs-you with:
+   - the screenshot paths;
+   - the 3 riskiest changes.
 4. **Merge only on his word:**
+   - cancel a queued docs-only run first;
    - `gh pr merge <N> -R Omarmarei/Lablo --merge`, alone in its call;
-   - `gh api repos/Omarmarei/Lablo/commits/<sha>/status` (about 66 s);
-   - `curl` the live `/terms`, `/privacy` and the footer and check that "Draft for counsel" is gone.
+   - `gh api repos/Omarmarei/Lablo/commits/<sha>/status` (about 40–66 s);
+   - check the pages live.
 5. **After the merge:** fetch, `merge --ff-only origin/main`, tick, then commit and push while private.
 
 ## Working rules
@@ -135,8 +135,8 @@ You are the next leg of relay run `iptv-20261101-214120`. Worktree `D:/Claude Co
 
 ## Carry-forward reminders for Omar
 - **Secrets:** the Lablo secrets from 9 Dec were not rotated; he accepted the risk. Remind him in one line until he says "rotated" or "stop reminding".
-- **The website's draft mark is removed in the branch only.** It goes live with the second PR, on his word. The legal text itself is still the draft for counsel.
-- **The LG soak:** chunks 2 and on were silent so far. If the TV stays away, the 8 h soak is lost again and step 42 stays open.
+- **The website's draft mark is gone live** (PR #427). The legal text itself is still the draft for counsel, and the TV still marks it.
+- **The LG soak:** probably lost again to the TV's standby (silent since 11:56). If so, step 42 stays open.
 - **Step 89:**
   - the mark is provisional until he gives a logo;
   - the French and Spanish words are drafts for the reviewers;
@@ -146,9 +146,9 @@ You are the next leg of relay run `iptv-20261101-214120`. Worktree `D:/Claude Co
 - **His next manual items** (omar-checklist):
   - brief the lawyer;
   - the Samsung Partner application and DPI bank details once the registration number arrives;
-  - prices per country;
+  - prices per country (the pricing study in `docs/research/pricing-2026-12/` recommends One and Home, paid once);
   - French and Spanish reviewers;
   - beta testers.
 - **At the first paid sale:** Vercel Pro, Workers Paid with the spend limits, Neon Launch if needed.
 - **The config expires on 2027-06-07.**
-- **The cap is 500:** leg 440 is next, 61 left.
+- **The cap is 500:** leg 441 is next, 60 left.
