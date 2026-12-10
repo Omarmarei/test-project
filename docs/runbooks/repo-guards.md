@@ -1,0 +1,55 @@
+# Runbook: the repo's guards
+
+The repo is private, and public only while CI runs (Omar, 2026-11-27: CI minutes are free on a public repo). Anything pushed may be read while it is public, so these guards keep secrets and personal data out of it, and keep `main` from being changed by anyone else or outside a green pull request (Omar, 2026-12-10).
+
+| Guard | Where | Catches |
+|---|---|---|
+| The pre-push hook | `.githooks/pre-push`, on this PC | What a push's new commits add: see "The scan" below, plus the values of the local secrets file |
+| CI's `secrets` job | `.github/workflows/ci.yml` | The same scan on a pull request's own commits (no secrets file in CI) |
+| CI's `gate` job | `.github/workflows/ci.yml` | Fails when any job failed or was cancelled; the one check `main` requires |
+| `main`'s ruleset | GitHub: Settings → Rules | No deletion or force-push; changes only by pull request, merged with a merge commit, after `gate` passes |
+| Secret scanning and push protection | GitHub: Settings → Advanced Security | Known token formats at push time (enabled while public; GitHub Free scans public repos only) |
+| Pull requests by collaborators only; outside pull requests need approval to run CI; Issues and Wiki off | GitHub: Settings → General and Actions | Strangers' pull requests, issues and CI runs |
+
+On GitHub Free the ruleset and the secret scanning work only while the repo is public. That covers every merge, since merges happen in the CI windows. A merge while private is not checked.
+
+## Setup on a clone
+
+Once per clone (worktrees share it):
+
+```bash
+git config core.hooksPath .githooks
+git config lablo.secretsFile "D:/My Secrets/Lablo/production.env"
+```
+
+The second line is optional: with it the hook also refuses any line that holds a value from that file, and names the variable, never the value. Only values with letters and digits, 12 characters or more, count (not the site's own URLs).
+
+## The scan
+
+`node .github/scripts/secrets-scan.mjs [--base <rev>] <revisions>` reads the lines the commits add, their messages and their author and committer addresses, and refuses:
+
+- a key in a known format (a private key, a GitHub, AWS, Google, Slack or Resend key, `sk-…`), a database URL with a password to a host that isn't local, or a filled `…SECRET=`/`…TOKEN=`/`…KEY=`/`…PASSWORD=` (not in tests, where keys are made up; a value saying `test`, `fake`, `example` or `not-a-real` passes);
+- an IPv4 address outside loopback, TEST-NET (192.0.2.0/24, 198.51.100.0/24, 203.0.113.0/24) and multicast (in tests only LAN-range ones: tests make up public addresses);
+- an email address outside example.com/.net/.org, `.example`, `.test`, lablo.net and GitHub's no-reply (in tests only personal mailboxes such as Gmail);
+- an author or committer address other than GitHub's no-reply (`git config user.email`);
+- a new `.env` or key file.
+
+A value `main` already holds, in a file or a commit message, passes: it is no new exposure.
+
+## When it refuses
+
+- **A LAN address** (the TV, the PC, the phone): write it as `192.168.1.x`. An example address comes from 192.0.2.0/24.
+- **An email:** use one at example.com.
+- **Unpushed commits:** fix the file, then `git commit --amend` (the last commit), or `git reset --soft <base>` and commit again (several). Never `--no-verify`.
+- **A value that is public on purpose** (a vendor's published IP range): add it to `.github/secrets-scan-allow.txt` with a comment saying why. An entry ending in `*` is a prefix.
+- **Already pushed to a branch** (the hook was off): don't force-push `main`. Mask the value in the next commit, and tell Omar if it was a real secret: it needs rotating.
+
+## The ruleset and the merge
+
+The relay merges with `gh pr merge --merge` once CI is green, which the ruleset allows. If GitHub refuses a merge, read the PR's `gate` check first. Squash and rebase merges are off (the relay's long-lived branch must stay mergeable).
+
+To change the ruleset, Omar can use Settings → Rules → Rulesets → `main`, or `gh api repos/Omarmarei/Lablo/rulesets`.
+
+## Private docs
+
+The research reports, Omar's checklist and the store payment tickets moved to the private repo `Omarmarei/Lablo-docs` on 2026-12-10, cloned at `D:/Claude Code PlayGround/Lablo-docs` (`research/`, `omar-checklist.md`, `store/payments-questions.md`). Edit them there and push to its `main` directly; it has no CI. In this repo, write a reference as `Lablo-docs/<path>`, and a Markdown link as `https://github.com/Omarmarei/Lablo-docs/blob/main/<path>` (it opens for Omar only). `.gitignore` refuses the old paths, so a copy can't come back by accident. Their old versions stay in this repo's history.

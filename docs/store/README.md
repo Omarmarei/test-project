@@ -11,7 +11,7 @@ The submission pack of PLAN.md §7, drafted from what the app does today. Store 
 | `samsung-submission.md` | UI Description outline (for the PPTX), package fields, self-checks | Draft; PPTX built at step 47 |
 | `samsung-tester-notes.md` | Test info for both stores, with the licence's vouchers and Samsung's test buyer (step 85b) | Template; its angle-bracket values go in the store's form only, never here (`release:check` refuses a copy that lost one, or any voucher-shaped code in `docs/store/`) |
 | `test-server.md` | Public test server runbook | `[needs Omar]`, nothing done |
-| `payments-questions.md` | The two tickets on paid features (Samsung Checkout, LG and Paymentwall), ready to paste; the answers go under them | Ready (step 70a). Omar sends them by 3 Dec |
+| `Lablo-docs/store/payments-questions.md` | The two tickets on paid features (Samsung Checkout, LG and Paymentwall), ready to paste; the answers go under them | Ready (step 70a). Omar sends them by 3 Dec |
 | `beta.md` | Step 46's closed beta: how testers get a build on LG and Samsung (from the stores' own pages), the invitation (en/ar), the feedback questions, what Lablo collects meanwhile, Omar's checklist | Draft (step 52). The route per store is Omar's choice; the Arabic needs the native read (step 46) |
 
 ## Listing lines that depend on other steps

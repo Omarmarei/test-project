@@ -1,6 +1,6 @@
 /**
  * Paymentwall's pingback, the parts that need no database (RELAY step 71c2; ADR-016 §G;
- * docs/research/04-store-server-apis.md Part 2): its query, its source and its signature.
+ * Lablo-docs/research/04-store-server-apis.md Part 2): its query, its source and its signature.
  * Paymentwall only calls in, so this file has no `fetch` (the outbound lint refuses one here).
  *
  * - **The query** is a GET's: at most `PINGBACK_QUERY_MAX_CHARS`, with `uid`, `goodsid`, `type`,
@@ -138,7 +138,7 @@ export function pingbackOrderId(uid: string): string | null {
   return ORDER_UID.test(uid) ? uid : null;
 }
 
-/** Paymentwall's widget call (docs/research/04 Part 2 §4): the browser opens it; the server never calls it. */
+/** Paymentwall's widget call (Lablo-docs/research/04 Part 2 §4): the browser opens it; the server never calls it. */
 export const PAYMENTWALL_WIDGET_URL = 'https://api.paymentwall.com/api/subscription';
 
 /**

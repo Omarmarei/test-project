@@ -17,7 +17,7 @@ import {
 import { productOfStoreId, STORE_PRODUCT_IDS, storeRefHash } from '../src/server/stores/products';
 
 /**
- * Samsung Checkout's DPI calls from the server (RELAY step 71c1, docs/research/04-store-server-apis.md
+ * Samsung Checkout's DPI calls from the server (RELAY step 71c1, Lablo-docs/research/04-store-server-apis.md
  * Part 1): `invoice/list` keyed with `CheckValue`, `invoice/verify` and `invoice/apply`, at the two
  * hosts Samsung's sample names, and the env that sets them. `fetch` is a script here: nothing
  * leaves the machine.

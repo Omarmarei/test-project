@@ -1,6 +1,6 @@
 /**
  * Samsung Checkout's DPI calls from our server (RELAY step 71c1; ADR-016 §G;
- * docs/research/04-store-server-apis.md Part 1): the purchase list, verify and apply.
+ * Lablo-docs/research/04-store-server-apis.md Part 1): the purchase list, verify and apply.
  *
  * - **The hosts are Samsung's two**, chosen by zone and never by a request: `PRD`
  *   `checkoutapi.samsungcheckout.com` and `DEV` `sbox-checkoutapi.samsungcheckout.com` (the

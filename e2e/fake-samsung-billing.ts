@@ -5,7 +5,7 @@ import type { Page } from '@playwright/test';
  * `?store=samsung` makes licence.js take platform-tizen's Samsung store over `window.webapis`
  * (`samsungBilling(window)`). Installed by `addInitScript` before the first load, so every page of
  * the test has it. It plays Samsung Checkout where the app meets it (Samsung's Billing API
- * reference and its sample's `checkout.js`, docs/research/04-store-server-apis.md §3 and §10):
+ * reference and its sample's `checkout.js`, Lablo-docs/research/04-store-server-apis.md §3 and §10):
  *
  * - `productinfo.getSystemConfig(ProductInfoConfigKey.CONFIG_KEY_SERVICE_COUNTRY)` gives the
  *   country the test sets, exactly as set;

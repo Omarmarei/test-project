@@ -385,7 +385,7 @@ Each session ends with `pnpm verify` green (lint, typecheck, tests, both TV buil
 
 | Phase | Goal | Sessions | Weeks | Exit criteria |
 |---|---|---|---|---|
-| **0 Foundations** | Repo, CI, build pipeline, CLAUDE.md, research saved to `docs/research/` | 2 | 1 | CI green; "hello" app installs on all 4 test TVs with one command |
+| **0 Foundations** | Repo, CI, build pipeline, CLAUDE.md, research saved to `Lablo-docs/research/` | 2 | 1 | CI green; "hello" app installs on all 4 test TVs with one command |
 | **1 Lab & hardware spikes** | Remove unknowns before building (spikes S0–S11 below) | 4 | 1–2 | Every spike recorded per TV; plan adjusted |
 | **2 Mock provider & fixtures** | Legal test bed (Blender open movies, ffmpeg test channels, multi-audio Arabic/English/5.1, HEVC 4K, fault injection), 200k-item and 300 MB EPG fixtures | 2 | 2 | Every endpoint and fault reproducible |
 | **3 Data engine** | Parsers, IDB, workers, search, EPG matcher | 5 | 3–4 | 200k items on webOS 4 in ≤ 90 s with no crash; search ≤ 200 ms |
@@ -481,6 +481,6 @@ Each session ends with `pnpm verify` green (lint, typecheck, tests, both TV buil
 
 ## First steps after you approve
 1. Create the project in `d:\Claude Code PlayGround\IPTV`: `git init`, private GitHub repo `Lablo` (I'll confirm the GitHub owner), and the Phase 0.1 scaffold.
-2. Save the full research reports into `docs/research/` and the architecture detail into `docs/architecture.md` and ADRs, so future sessions don't redo the research.
+2. Save the full research reports into `Lablo-docs/research/` and the architecture detail into `docs/architecture.md` and ADRs, so future sessions don't redo the research.
 3. Write `ROADMAP.md` with one checkbox per session, ready for `/relay` or manual sessions.
 4. You start the business track: test TVs, seller accounts, the Samsung Partner application, trademark check.

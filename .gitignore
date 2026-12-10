@@ -22,3 +22,8 @@ distributor*.p12
 .DS_Store
 .vscode/
 .idea/
+
+# Moved to the private repo Omarmarei/Lablo-docs on 2026-12-10 (docs/runbooks/repo-guards.md): never back here.
+/docs/research/
+/docs/omar-checklist.md
+/docs/store/payments-questions.md

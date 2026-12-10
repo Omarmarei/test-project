@@ -23,7 +23,7 @@ import type { WidgetOrder } from '../src/server/stores/paymentwall';
 
 /**
  * Paymentwall's pingback, the parts that need no database (RELAY step 71c2,
- * docs/research/04-store-server-apis.md Part 2): the query it may carry, its source range, its
+ * Lablo-docs/research/04-store-server-apis.md Part 2): the query it may carry, its source range, its
  * version 3 signature and the env. The signatures were computed by Python's hashlib from a
  * made-up secret (never the SDK's test secret).
  */
