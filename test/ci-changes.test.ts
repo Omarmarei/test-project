@@ -304,6 +304,19 @@ describe('the changes job', () => {
     expect([...loaded].filter((file) => !jobs([file]).web)).toEqual([]);
   });
 
+  it("gate, the one check main's ruleset requires, waits for every other job and fails on any failure or cancel", () => {
+    const workflow = readFileSync(join(root, '.github', 'workflows', 'ci.yml'), 'utf8');
+    const ids = [...(workflow.split(/^jobs:\n/m)[1] ?? '').matchAll(/^ {2}([\w-]+):$/gm)].map((m) => m[1]);
+    expect(ids).toContain('gate');
+    const gate = /\n {2}gate:\n([\s\S]*?)(?=\n {2}[\w-]+:\n|$)/.exec(workflow)?.[1] ?? '';
+    const needs = /^ {4}needs: \[(.*)\]$/m.exec(gate)?.[1]?.split(', ') ?? [];
+    expect([...needs].sort()).toEqual(ids.filter((id) => id !== 'gate').sort());
+    // It runs whatever the others did (a skipped one included), but not for the nightly run.
+    expect(gate).toMatch(/^ {4}if: always\(\) && github\.event_name != 'schedule'$/m);
+    expect(gate).toContain("RESULTS: ${{ join(needs.*.result, ' ') }}");
+    expect(gate).toContain('*" failure "* | *" cancelled "*) echo "A job failed or was cancelled."; exit 1 ;;');
+  });
+
   it("names each of the job's outputs in the workflow, and gates only the TV e2e parts on tv (step 78ci)", () => {
     const workflow = readFileSync(join(root, '.github', 'workflows', 'ci.yml'), 'utf8');
     const keys = Object.keys(jobs([]));
