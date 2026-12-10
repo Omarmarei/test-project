@@ -221,19 +221,21 @@ describe('the bundled licence worker', () => {
     const client = createLicenceClient(startWorker(code, tv, devServer(posts, NOW), NOW));
     expect(await client.call('householdId')).toBe(keys.householdId);
     client.close();
-    const purchase = { country: 'SA', store: 'fake' as const, product: 'lifetime' as const, receipt: 'fake-' + '0a'.repeat(16) };
+    const purchase = { country: 'SA', store: 'fake' as const, product: 'home' as const, receipt: 'fake-' + '0a'.repeat(16) };
     const bought = await run(code, tv, posts, { ...REQUEST, purchase });
     const redeemed = await run(code, tv, posts, { ...REQUEST, voucher: '0123456789AB' });
     for (const answered of [bought, redeemed]) expect([answered.result.failure, answered.result.token, answered.result.household]).toEqual([null, 'fresh', true]);
     expect(posts.map((p) => p.url)).toEqual(['http://api.test:8091/v1/licence/purchase', 'http://api.test:8091/v1/licence/redeem']);
     const body = JSON.parse(posts[0]!.body) as Record<string, unknown>;
     expect(purchaseRequestSchema.safeParse(body).success).toBe(true);
-    expect([body.householdId, body.auth, body.country, body.store, body.product, body.receipt]).toEqual([keys.householdId, keys.auth, 'SA', 'fake', 'lifetime', purchase.receipt]);
+    expect([body.householdId, body.auth, body.country, body.store, body.product, body.receipt]).toEqual([keys.householdId, keys.auth, 'SA', 'fake', 'home', purchase.receipt]);
     expect(posts[0]!.body).not.toContain(lablo);
     expect(licenceRedeemRequestSchema.safeParse(JSON.parse(posts[1]!.body)).success).toBe(true);
     // A purchase that isn't one is refused in the bundle before anything is sent.
     const refused = createLicenceClient(startWorker(code, tv, devServer(posts, NOW), NOW));
     await expect(refused.call('run', { ...REQUEST, purchase: { ...purchase, receipt: 'a/b' } })).rejects.toThrow("A purchase is the store's country, store, product and receipt");
+    // A product no store sells any more (decision 20: the pass is a voucher only, `lifetime` is Home's old name).
+    for (const product of ['pass', 'lifetime']) await expect(refused.call('run', { ...REQUEST, purchase: { ...purchase, product: product as 'home' } }), product).rejects.toThrow("A purchase is the store's country, store, product and receipt");
     refused.close();
     expect(posts).toHaveLength(2);
   }, 120_000);

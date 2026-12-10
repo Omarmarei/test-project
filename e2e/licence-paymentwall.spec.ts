@@ -26,14 +26,15 @@ import { misfits } from './text-fit';
  * stand-in, whose `licensed()` plays Paymentwall's pingback (the server's licence for the
  * household).
  *
- * - **Lifetime bought on Paymentwall's screens** (en and ar): the Buy screen with Paymentwall's
- *   prices (in Arabic, the line that its screens are in English); a create, then its form, opened
- *   with the household id's 64 hex digits; while it is open the app's navigator takes no key;
+ * - **A Home bought on Paymentwall's screens** (en and ar): the Buy screen with Paymentwall's
+ *   prices, a One then a Home (in Arabic, the line that its screens are in English); a create,
+ *   then its form, opened with the household id's 64 hex digits; while it is open the app's
+ *   navigator takes no key;
  *   paid and closed: "Confirming your payment…" and plain checks until the pingback's licence
  *   shows: the code it made, the thanks. Nothing posted to the purchase route; Google Analytics
  *   off (nothing fetched from it); Paymentwall's stylesheet off once its form is closed.
- * - **The viewer leaving, then a pass whose licence comes late** (en): Back in its form, quietly
- *   back on the offer; a pass paid for, 12 checks with no licence, "Check again" after the
+ * - **The viewer leaving, then a One whose licence comes late** (en): Back in its form, quietly
+ *   back on the offer; a One paid for, 12 checks with no licence, "Check again" after the
  *   pingback: the thanks.
  * - **The lines fit** at both text sizes (`misfits`), in en and ar.
  */
@@ -126,7 +127,7 @@ for (const { locale, tag } of [
   const words = tag === 'ar' ? AR : ENGLISH;
   const next = tag === 'ar' ? 'LEFT' : 'RIGHT';
 
-  test(`buys lifetime on Paymentwall's screens; the pingback's licence ends the wait: the code it made, the thanks (${locale})`, async ({ page }) => {
+  test(`buys a Home on Paymentwall's screens; the pingback's licence ends the wait: the code it made, the thanks (${locale})`, async ({ page }) => {
     test.setTimeout(240_000);
     const errors = trackErrors(page);
     const traffic = await servePaymentwall(page);
@@ -137,8 +138,8 @@ for (const { locale, tag } of [
     await test.step("the Buy screen: Paymentwall's prices; in Arabic, that its screens are in English", async () => {
       await openBuy(page, remote, next);
       expect(await offers(page)).toEqual([
-        [words['licence.pass'], '$19.99'],
-        [words['licence.lifetime'], '$49.99'],
+        [words['licence.one'], '$12.99'],
+        [words['licence.home'], '$24.99'],
       ]);
       if (tag === 'ar') expect(await text(page, 'licence-buy-english')).toBe(AR['licence.paymentEnglish']);
       else await expect(page.getByTestId('licence-buy-english')).toHaveCount(0);
@@ -149,13 +150,13 @@ for (const { locale, tag } of [
       await page.screenshot({ path: path.join(SHOTS, `licence-paymentwall-${tag}-offers.png`) });
     });
 
-    await test.step('lifetime: a create, then its form with the household id in hex; every key is the form\'s', async () => {
+    await test.step('a Home: a create, then its form with the household id in hex; every key is the form\'s', async () => {
       config.licence.household = { state: 'trial', trialEnds: Date.now() + 40 * DAY };
       config.licence.next = { state: 'trial', trialEnds: Date.now() + 40 * DAY };
       await remote.go('DOWN', 'licence-buy/offers/1');
       await toForm(page, remote);
       const id = household();
-      expect((await paymentwallRecord(page))?.forms).toEqual([{ productId: 'LABLO_LIFETIME', userId: Buffer.from(id, 'base64url').toString('hex') }]);
+      expect((await paymentwallRecord(page))?.forms).toEqual([{ productId: 'LABLO_HOME', userId: Buffer.from(id, 'base64url').toString('hex') }]);
       expect(await text(page, 'licence-buy-line')).toBe(words['licence.paying']);
       expect(await testIds(page, '.licence__buttons [data-testid]')).toEqual([]);
       expect(await paymentwallStyles(page)).toEqual({ disabled: [false], shown: true });
@@ -180,12 +181,12 @@ for (const { locale, tag } of [
       // Two checks with no licence (5 s apart), then Paymentwall's pingback.
       await expect.poll(checks, { timeout: 30_000 }).toBeGreaterThanOrEqual(before + 2);
       await expect(buy).toHaveAttribute('data-phase', 'confirming');
-      config.licence.licensed(household(), { kind: 'lifetime' });
+      config.licence.licensed(household(), { kind: 'home' });
       await expect.poll(() => focus(page), { timeout: 30_000 }).toBe('licence-code/actions/0');
       expect((await page.getByTestId('licence-code-value').getAttribute('data-code')) ?? '').toMatch(CODE);
     });
 
-    await test.step('"Done": the page says lifetime and thanks', async () => {
+    await test.step('"Done": the page says licensed with no end, and thanks', async () => {
       await remote.press('OK');
       await expect.poll(() => focus(page)).toMatch(/^licence\/actions\//);
       expect(await text(page, 'licence-heading')).toBe(words['licence.lifetime']);
@@ -238,7 +239,7 @@ for (const { locale, tag } of [
   });
 }
 
-test('the viewer leaves Paymentwall\'s form; a pass whose licence comes late: "Check again" (en-US)', async ({ page }) => {
+test('the viewer leaves Paymentwall\'s form; a One whose licence comes late: "Check again" (en-US)', async ({ page }) => {
   test.setTimeout(240_000);
   const errors = trackErrors(page);
   const traffic = await servePaymentwall(page);
@@ -260,10 +261,10 @@ test('the viewer leaves Paymentwall\'s form; a pass whose licence comes late: "C
     expect(checks()).toBe(before);
   });
 
-  await test.step('a pass paid for: 12 checks with no licence, then "Check again"', async () => {
+  await test.step('a One paid for: 12 checks with no licence, then "Check again"', async () => {
     const before = checks();
     await toForm(page, remote);
-    expect((await paymentwallRecord(page))?.forms.map((f) => f.productId)).toEqual(['LABLO_PASS_1Y', 'LABLO_PASS_1Y']);
+    expect((await paymentwallRecord(page))?.forms.map((f) => f.productId)).toEqual(['LABLO_ONE', 'LABLO_ONE']);
     await remote.press('OK');
     await remote.press('OK');
     await expect(buy).toHaveAttribute('data-phase', 'confirming');
@@ -277,13 +278,14 @@ test('the viewer leaves Paymentwall\'s form; a pass whose licence comes late: "C
     await page.screenshot({ path: path.join(SHOTS, 'licence-paymentwall-en-late.png') });
   });
 
-  await test.step('the pingback\'s pass, then "Check again": the Buy screen closes (the first try made the code), the thanks', async () => {
-    config.licence.licensed(household(), { kind: 'pass', until: Date.now() + 365 * DAY });
+  await test.step('the pingback\'s One, then "Check again": the Buy screen closes (the first try made the code), the thanks', async () => {
+    config.licence.licensed(household(), { kind: 'one' });
     await remote.press('OK');
     await expect.poll(() => focus(page), { timeout: 30_000 }).toMatch(/^licence\/actions\//);
     expect(await text(page, 'licence-bought-line')).toBe(ENGLISH['licence.thanks']);
-    expect(await licence(page)).toMatchObject({ state: 'licensed', seats: 1, household: true });
-    expect((await licence(page))?.ends).toBeGreaterThan(Date.now() + 300 * DAY);
+    // A One has no end: the page's heading for a licence with no end.
+    expect(await licence(page)).toMatchObject({ state: 'licensed', ends: null, seats: 1, household: true });
+    expect(await text(page, 'licence-heading')).toBe(ENGLISH['licence.lifetime']);
   });
 
   expect(config.licence.requests.filter((r) => r.path === LICENCE_PURCHASE_PATH)).toEqual([]);

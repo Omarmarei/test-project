@@ -576,7 +576,7 @@ describe('createLicenceSchedule', () => {
     t.schedule.start();
     t.paint();
     await settle();
-    const purchase = { country: 'SA', store: 'fake' as const, product: 'lifetime' as const, receipt: 'fake-0123' };
+    const purchase = { country: 'SA', store: 'fake' as const, product: 'home' as const, receipt: 'fake-0123' };
     const bought = t.schedule.checkNow({ purchase });
     // The run in progress first: no second worker meanwhile.
     expect(t.engine.runs).toHaveLength(1);

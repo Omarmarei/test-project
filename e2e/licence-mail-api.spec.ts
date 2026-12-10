@@ -1,17 +1,21 @@
-import { createHash } from 'node:crypto';
+import { spawnSync } from 'node:child_process';
+import { readFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
+import path from 'node:path';
 import type { Page } from '@playwright/test';
 import { devices, expect, test } from '@playwright/test';
-import { deriveHouseholdKey, householdKeys, toBase64Url } from '@lablo/crypto';
+import { deriveBackupMaster, deriveHouseholdKey, householdKeys, licenceKeys, toBase64Url } from '@lablo/crypto';
 import { EMAIL_CONFIRM_HOURS } from '@lablo/protocol/legal';
 import type { MockServer } from '../apps/mock-provider/src/server';
 import { P, U, listen, mock } from '../apps/mock-provider/test/helpers';
 import { AR } from '../apps/tv/src/i18n/ar';
 import { ENGLISH } from '../apps/tv/src/i18n/english';
 import { t as phoneSay } from '../apps/web/src/phone/catalog';
-import { E2E_PAYMENTWALL_ENV } from '../apps/web/test/web-db';
+import { E2E_DATABASE, serverUrl, withDatabase } from '../apps/web/test/web-db';
 import { stripIsolates } from '../packages/core/src/bidi';
 import { devSignedAnswer } from '../tools/engines/src/config';
 import { lockingLicence } from '../tools/engines/src/licence-stand-in';
+import { appIdFor } from '../tv-defines.config';
 import type { ApiFront } from './api-front';
 import { startApiFront } from './api-front';
 import { doc } from './config-server';
@@ -25,7 +29,9 @@ import { openSettings, settingsRow, toSettingsRow } from './settings-rows';
  * (`next start` and `lablo_e2e`, through the test front), its QR's link opened on a phone.
  *
  * - **The TV:** "Make a Lablo code" (the real household route), then a pass for the household
- *   (Paymentwall's pingback, signed version 3 with the e2e server's made-up secret) and "Check now":
+ *   (support's pass voucher, `pnpm licence voucher --kind pass`, redeemed with the TV's own id on
+ *   the real route: since decision 20 a pass is a voucher's only, and the reminders are for a
+ *   licence that ends) and "Check now":
  *   the page gets the row after Your TVs. A server that can't mail (a 503, answered on the page's
  *   route) says so, and "Try again" asks the real route: the QR of `<API>/remind?t=<the household's
  *   mail link>&lang=<the TV's language>`.
@@ -38,23 +44,36 @@ import { openSettings, settingsRow, toSettingsRow } from './settings-rows';
 
 /** The real API (`next start`), as playwright.web.config.ts starts it. */
 const API = `http://127.0.0.1:${Number(process.env.LABLO_WEB_E2E_PORT ?? 3101)}`;
+const ROOT = path.resolve(import.meta.dirname, '..');
+const BUILD = { platform: 'browser', appId: appIdFor('webos') } as const;
+/** The dev app's version (`__APP_VERSION__`: apps/tv/package.json's). */
+const APP_VERSION = (JSON.parse(readFileSync(path.join(ROOT, 'apps/tv/package.json'), 'utf8')) as { version: string }).version;
 const DAY = 86_400_000;
 /** The TV's licence check, on the front's origin. */
 const CHECK = '**/v1/licence/check';
 /** The TV's ask for the household's mail link. */
 const MAIL_LINK = '**/v1/licence/mail-link';
-/** An address in Paymentwall's pingback range (the server checks it in production only). */
-const PAYMENTWALL_ADDRESS = '216.127.71.12';
 
-/** Paymentwall's pingback as its server sends one: a GET to the real API, signed (version 3) with the e2e server's secret. */
-async function pingback(values: Readonly<Record<string, string>>): Promise<{ status: number; body: string }> {
-  const base = Object.keys(values)
-    .sort()
-    .map((name) => `${name}=${values[name]}`)
-    .join('');
-  const sig = createHash('sha256').update(base + E2E_PAYMENTWALL_ENV.PAYMENTWALL_SECRET_KEY, 'utf8').digest('hex');
-  const answer = await fetch(`${API}/v1/licence/paymentwall?${new URLSearchParams({ ...values, sig }).toString()}`, { headers: { 'x-forwarded-for': PAYMENTWALL_ADDRESS } });
-  return { status: answer.status, body: await answer.text() };
+/** One pass voucher, made as support makes one: `pnpm licence voucher --kind pass --yes` on `lablo_e2e`. */
+function makePassVoucher(): string {
+  const tsx = createRequire(path.join(ROOT, 'package.json')).resolve('tsx/cli');
+  const result = spawnSync(process.execPath, [tsx, 'apps/web/admin/licence.ts', 'voucher', '--kind', 'pass', '--yes'], {
+    cwd: ROOT,
+    env: { ...process.env, DATABASE_URL: withDatabase(serverUrl(), E2E_DATABASE) },
+    encoding: 'utf8',
+    timeout: 120_000,
+  });
+  const output = `${result.stdout}${result.stderr}`;
+  expect(result.status, output).toBe(0);
+  const code = /^\s+([0-9A-HJKMNP-TV-Z]{12})\s*$/m.exec(result.stdout)?.[1];
+  expect(code, output).toBeDefined();
+  return code!;
+}
+
+/** A POST to the API through the front, as a TV sends it; its status and parsed answer. */
+async function post(front: ApiFront, route: string, body: unknown): Promise<{ status: number; body: unknown }> {
+  const answer = await fetch(`${front.origin}${route}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+  return { status: answer.status, body: await answer.json() };
 }
 
 /** The mails the e2e server's memory sender holds for `email`, the newest first. */
@@ -106,12 +125,13 @@ for (const { locale, tag } of [
     const remote = new RemoteDriver(page);
     const phone = await browser.newContext({ ...devices['Pixel 7'] });
     const email = `tv-remind-${tag}-${Date.now()}@example.com`;
+    const device = `e2e-api-87g2-${tag}-${Date.now()}`;
     try {
       await withFront(async (front) => {
         // Every TV locked after its trial; the checks can't reach the server yet, so the TV counts its own.
         front.serve(devSignedAnswer(doc({ licence: lockingLicence(42, Date.now() - DAY) })));
         await page.route(CHECK, (route) => route.abort());
-        const live = await addXtreamAndWatch(remote, { host, username: U, password: P }, `device=e2e-api-87g2-${tag}-${Date.now()}&api=${encodeURIComponent(front.origin)}&locale=${locale}`);
+        const live = await addXtreamAndWatch(remote, { host, username: U, password: P }, `device=${device}&api=${encodeURIComponent(front.origin)}&locale=${locale}`);
         await settled(live);
         await expect.poll(() => licence(page).then((v) => (v === null ? null : [v.state, v.seats, v.household])), { timeout: 20_000 }).toEqual(['trial', 0, false]);
         const posts = (to: string) => front.forwarded.filter((f) => f.path === to && f.method === 'POST');
@@ -131,18 +151,14 @@ for (const { locale, tag } of [
           expect(await testIds(page, '.licence__buttons [data-testid]')).toEqual(['licence-check', 'licence-show', 'licence-tvs', 'licence-close']);
         });
 
-        await test.step('a pass for the household (the pingback), then "Check now": the row after Your TVs', async () => {
-          const paid = await pingback({
-            uid: Buffer.from(householdId, 'base64url').toString('hex'),
-            goodsid: 'LABLO_PASS_1Y',
-            slength: '',
-            speriod: '',
-            type: '0',
-            ref: `m${tag}${String(Date.now()).slice(-9)}`,
-            sign_version: '3',
-            REVENUE_PAYMENT: '19.99',
-          });
-          expect(paid).toEqual({ status: 200, body: 'OK' });
+        await test.step('a pass for the household (a pass voucher redeemed with the TV\'s own id), then "Check now": the row after Your TVs', async () => {
+          // The TV's own id and secret, from its device ID (as the app derives them).
+          const tv = licenceKeys(await deriveBackupMaster(device, BUILD.platform, BUILD.appId));
+          const redeemed = await post(front, '/v1/licence/redeem', { tvId: tv.tvId, secret: tv.secret, platform: BUILD.platform, appVersion: APP_VERSION, code: makePassVoucher() });
+          // The TV has a seat: the pass is its household's.
+          expect(redeemed.status).toBe(200);
+          const token = JSON.parse((redeemed.body as { doc: string }).doc) as Record<string, unknown>;
+          expect(token).toMatchObject({ state: 'licensed', licence: { kind: 'pass' }, seats: 1, codeLicence: { kind: 'pass' } });
           await page.unroute(CHECK);
           await remote.go(back, 'licence/actions/0');
           await remote.press('OK');

@@ -2,7 +2,7 @@
  * `pnpm licence <command>` (RELAY step 71d, docs/runbooks/licence.md): the licence's admin CLI,
  * run by hand against the database `DATABASE_URL` names (ADR-016's support path).
  *
- *   voucher --kind lifetime|pass|lock [--uses N] [--count M] [--yes]
+ *   voucher --kind one|home|pass|lock [--uses N] [--count M] [--yes]
  *   refund (--store samsung|paymentwall|fake --ref <ref> | --voucher <code> | --licence <number>) [--yes]
  *   reissue --order <id> [--yes]
  *   seat-remove (--code | --household <id>) (--seat <id> | --all) [--yes]
@@ -50,7 +50,7 @@ import {
 } from './licence-admin';
 
 export const LICENCE_USAGE: string[] = [
-  'pnpm licence voucher --kind lifetime|pass|lock [--uses N] [--count M] [--yes]',
+  'pnpm licence voucher --kind one|home|pass|lock [--uses N] [--count M] [--yes]',
   '    makes M codes (1 to 500, default 1) of N uses each (1 to 1000, default 1); each code is printed once',
   'pnpm licence refund (--store samsung|paymentwall|fake --ref <ref> | --voucher <code> | --licence <number>) [--yes]',
   '    refunds a licence (its TVs lock at their next check); --voucher refunds all it gave and closes it',
@@ -228,7 +228,7 @@ export function parseLicenceArgs(argv: readonly string[]): LicenceCommand | Refu
 
   if (command === 'voucher') {
     const kind = (VOUCHER_KINDS as readonly string[]).includes(values.kind ?? '') ? (values.kind as VoucherKind) : null;
-    if (kind === null) return { error: 'voucher needs --kind lifetime, pass or lock' };
+    if (kind === null) return { error: 'voucher needs --kind one, home, pass or lock' };
     const uses = wholeNumber(values.uses, USES_MAX);
     if (uses === null) return { error: '--uses is a whole number from 1 to 1000' };
     const count = wholeNumber(values.count, COUNT_MAX);

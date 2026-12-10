@@ -350,7 +350,7 @@ describe('"Get reminders by email" on the Licence page', () => {
     expect(licenceActions(view(), true, false, true)).toEqual(['check', 'show', 'tvs', 'mail', 'close']);
     expect(licenceActions(view(), true, true, true)).toEqual(['check', 'show', 'tvs', 'mail', 'buy', 'close']);
     expect(licenceActions(view(), true, true)).toEqual(['check', 'show', 'tvs', 'buy', 'close']);
-    // A trial, lifetime, no code kept here: no row.
+    // A trial, a licence with no end (a One, a Home), no code kept here: no row.
     expect(licenceActions(view({ state: 'trial' }), true, false, true)).toEqual(['check', 'show', 'tvs', 'close']);
     expect(licenceActions(view({ ends: null }), true, false, true)).toEqual(['check', 'show', 'tvs', 'close']);
     expect(licenceActions(view({ household: false }), true, false, true)).toEqual(['check', 'join', 'close']);

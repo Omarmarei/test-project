@@ -30,7 +30,7 @@ afterEach(() => {
 
 describe('jsonText (paymentDetails, written by hand)', () => {
   it('writes a JSON string that reads back as the text, in printable ASCII only', () => {
-    expect(jsonText('LABLO_PASS_1Y')).toBe('"LABLO_PASS_1Y"');
+    expect(jsonText('LABLO_ONE')).toBe('"LABLO_ONE"');
     expect(jsonText('')).toBe('""');
     expect(jsonText('a"b' + String.fromCharCode(92) + 'c')).toBe('"a' + String.fromCharCode(92) + '"b' + String.fromCharCode(92, 92) + 'c"');
     expect(jsonText(String.fromCharCode(10))).toBe('"' + String.fromCharCode(92) + 'u000a"');
@@ -89,8 +89,8 @@ interface Item {
   readonly CurrencyID?: unknown;
 }
 
-const PASS: Item = { ItemID: 'LABLO_PASS_1Y', ItemTitle: 'Lablo 1-year pass', Price: 19.99, CurrencyID: 'USD' };
-const LIFETIME: Item = { ItemID: 'LABLO_LIFETIME', ItemTitle: 'Lablo lifetime', Price: 49.99, CurrencyID: 'USD' };
+const ONE: Item = { ItemID: 'LABLO_ONE', ItemTitle: 'Lablo One', Price: 12.99, CurrencyID: 'USD' };
+const HOME: Item = { ItemID: 'LABLO_HOME', ItemTitle: 'Lablo Home', Price: 24.99, CurrencyID: 'USD' };
 
 /** A product list's answer as `getProductsList` gives it: `apiResult`, a JSON string. */
 function productList(items: readonly Item[], fields: Record<string, unknown> = {}): SamsungListData {
@@ -131,7 +131,7 @@ function fakeBilling(options: { country?: unknown | 'throw'; products?: Answer<S
     },
     getProductsList(appId, countryCode, pageSize, pageNumber, checkValue, serverType, onsuccess, onerror) {
       calls.push({ call: 'getProductsList', args: [appId, countryCode, pageSize, pageNumber, checkValue, serverType] });
-      settle(options.products ?? productList([LIFETIME, PASS]), onsuccess, onerror);
+      settle(options.products ?? productList([HOME, ONE]), onsuccess, onerror);
     },
     getUserPurchaseList(appId, customId, countryCode, pageNumber, checkValue, serverType, onsuccess, onerror) {
       calls.push({ call: 'getUserPurchaseList', args: [appId, customId, countryCode, pageNumber, checkValue, serverType] });
@@ -158,29 +158,29 @@ function fakeKeys(answer: (ask: SamsungAsk) => SamsungKey | null | 'throw' = (as
 
 describe('the Samsung store: the shelf', () => {
   it('asks the server for the product list’s key in the TV’s country, then lists the products in our order at English prices', async () => {
-    const fake = fakeBilling({ products: productList([LIFETIME, { ItemID: 'OTHER', ItemTitle: 'x', Price: 1, CurrencyID: 'USD' }, PASS]) });
+    const fake = fakeBilling({ products: productList([HOME, { ItemID: 'OTHER', ItemTitle: 'x', Price: 1, CurrencyID: 'USD' }, ONE]) });
     const server = fakeKeys();
     const store = createSamsungStore({ billing: fake.billing, keys: server.keys });
     expect(store.id).toBe('samsung');
-    expect(await store.products()).toEqual({ country: 'AE', offers: [{ product: 'pass', price: '$19.99' }, { product: 'lifetime', price: '$49.99' }] });
+    expect(await store.products()).toEqual({ country: 'AE', offers: [{ product: 'one', price: '$12.99' }, { product: 'home', price: '$24.99' }] });
     expect(server.asks).toEqual([{ list: 'products', country: 'AE' }]);
     expect(fake.named('getProductsList')).toEqual([[KEY.appId, 'AE', SAMSUNG_PAGE_SIZE, 1, KEY.checkValue, 'DEV']]);
     expect(SAMSUNG_PAGE_SIZE).toBe(100);
-    expect(SAMSUNG_PRODUCT_IDS).toEqual({ pass: 'LABLO_PASS_1Y', lifetime: 'LABLO_LIFETIME' });
+    expect(SAMSUNG_PRODUCT_IDS).toEqual({ one: 'LABLO_ONE', home: 'LABLO_HOME' });
   });
 
   it('reads an answer given as an object, and a status given as a number', async () => {
-    const fake = fakeBilling({ products: { apiResult: { CPStatus: 100000, ItemDetails: [{ ...PASS, Price: '73.49', CurrencyID: 'AED' }] } } });
+    const fake = fakeBilling({ products: { apiResult: { CPStatus: 100000, ItemDetails: [{ ...ONE, Price: '73.49', CurrencyID: 'AED' }] } } });
     const store = createSamsungStore({ billing: fake.billing, keys: fakeKeys().keys });
-    expect(await store.products()).toEqual({ country: 'AE', offers: [{ product: 'pass', price: 'AED' + NBSP + '73.49' }] });
+    expect(await store.products()).toEqual({ country: 'AE', offers: [{ product: 'one', price: 'AED' + NBSP + '73.49' }] });
   });
 
   it('leaves out an item without a price above zero or a currency code', async () => {
-    const fake = fakeBilling({ products: productList([{ ...PASS, Price: 0 }, LIFETIME]) });
+    const fake = fakeBilling({ products: productList([{ ...ONE, Price: 0 }, HOME]) });
     const store = createSamsungStore({ billing: fake.billing, keys: fakeKeys().keys });
-    expect(await store.products()).toEqual({ country: 'AE', offers: [{ product: 'lifetime', price: '$49.99' }] });
-    const other = createSamsungStore({ billing: fakeBilling({ products: productList([PASS, { ...LIFETIME, CurrencyID: 'usd' }]) }).billing, keys: fakeKeys().keys });
-    expect(await other.products()).toEqual({ country: 'AE', offers: [{ product: 'pass', price: '$19.99' }] });
+    expect(await store.products()).toEqual({ country: 'AE', offers: [{ product: 'home', price: '$24.99' }] });
+    const other = createSamsungStore({ billing: fakeBilling({ products: productList([ONE, { ...HOME, CurrencyID: 'usd' }]) }).billing, keys: fakeKeys().keys });
+    expect(await other.products()).toEqual({ country: 'AE', offers: [{ product: 'one', price: '$12.99' }] });
   });
 
   it('has no shelf without the TV’s two-letter country, and asks nothing then', async () => {
@@ -207,12 +207,14 @@ describe('the Samsung store: the shelf', () => {
     const answers: Array<Answer<SamsungListData>> = [
       'error',
       'throw',
-      productList([PASS, LIFETIME], { CPStatus: '400111' }),
-      productList([PASS, LIFETIME], { CPStatus: undefined }),
-      productList([PASS, LIFETIME], { ItemDetails: undefined }),
-      productList([PASS, LIFETIME], { ItemDetails: { 0: PASS } }),
+      productList([ONE, HOME], { CPStatus: '400111' }),
+      productList([ONE, HOME], { CPStatus: undefined }),
+      productList([ONE, HOME], { ItemDetails: undefined }),
+      productList([ONE, HOME], { ItemDetails: { 0: ONE } }),
       productList([]),
-      productList([{ ...PASS, ItemID: 'lablo_pass_1y' }]),
+      productList([{ ...ONE, ItemID: 'lablo_one' }]),
+      // The old products' ids (before decision 20) are no longer ours.
+      productList([{ ...ONE, ItemID: 'LABLO_PASS_1Y' }, { ...HOME, ItemID: 'LABLO_LIFETIME' }]),
       { apiResult: '{"CPStatus":"100000",' },
       { apiResult: '"100000"' },
       { apiResult: 'null' },
@@ -255,89 +257,89 @@ async function shelved(options: Parameters<typeof fakeBilling>[0] = {}, key: Sam
 describe('the Samsung store: a purchase', () => {
   it('buys the shelf’s item for the household: the order’s five fields, then the invoice id as the receipt', async () => {
     const t = await shelved();
-    expect(await t.store.buy('lifetime', ID)).toEqual({ ok: true, receipt: 'DP0001' });
+    expect(await t.store.buy('home', ID)).toEqual({ ok: true, receipt: 'DP0001' });
     const [args] = t.named('buyItem');
     expect(args!.slice(0, 2)).toEqual([KEY.appId, 'DEV']);
     const details = args![2] as string;
-    expect(JSON.parse(details)).toEqual({ OrderItemID: 'LABLO_LIFETIME', OrderTitle: 'Lablo lifetime', OrderTotal: '49.99', OrderCurrencyID: 'USD', OrderCustomID: ID });
+    expect(JSON.parse(details)).toEqual({ OrderItemID: 'LABLO_HOME', OrderTitle: 'Lablo Home', OrderTotal: '24.99', OrderCurrencyID: 'USD', OrderCustomID: ID });
     expect(Object.keys(JSON.parse(details) as object)).toEqual(['OrderItemID', 'OrderTitle', 'OrderTotal', 'OrderCurrencyID', 'OrderCustomID']);
-    const pass = await shelved({ buy: { payResult: 'SUCCESS', payDetail: { InvoiceID: 'DP0002' } } });
-    expect(await pass.store.buy('pass', ID)).toEqual({ ok: true, receipt: 'DP0002' });
-    expect(JSON.parse(pass.named('buyItem')[0]![2] as string)).toMatchObject({ OrderItemID: 'LABLO_PASS_1Y', OrderTotal: '19.99' });
+    const one = await shelved({ buy: { payResult: 'SUCCESS', payDetail: { InvoiceID: 'DP0002' } } });
+    expect(await one.store.buy('one', ID)).toEqual({ ok: true, receipt: 'DP0002' });
+    expect(JSON.parse(one.named('buyItem')[0]![2] as string)).toMatchObject({ OrderItemID: 'LABLO_ONE', OrderTitle: 'Lablo One', OrderTotal: '12.99' });
   });
 
   it('uses the shelf’s app id and zone', async () => {
     const t = await shelved({}, { appId: '3209999999999', zone: 'PRD', checkValue: 'c' });
-    await t.store.buy('pass', ID);
+    await t.store.buy('one', ID);
     expect(t.named('buyItem')[0]!.slice(0, 2)).toEqual(['3209999999999', 'PRD']);
   });
 
   it('writes the total as Samsung’s sample does (`Price.toString()`), and the title cut to SAMSUNG_TITLE_MAX', async () => {
     const title = '"Lablo" ' + 'ل'.repeat(150);
-    const t = await shelved({ products: productList([{ ...PASS, Price: 20, ItemTitle: title }, { ...LIFETIME, Price: '49.90' }]) });
-    await t.store.buy('pass', ID);
-    await t.store.buy('lifetime', ID);
-    const [pass, lifetime] = t.named('buyItem').map((args) => JSON.parse(args[2] as string) as Record<string, string>);
-    expect(pass!.OrderTotal).toBe('20');
-    expect(pass!.OrderTitle).toBe(title.slice(0, SAMSUNG_TITLE_MAX));
-    expect(lifetime!.OrderTotal).toBe('49.90');
+    const t = await shelved({ products: productList([{ ...ONE, Price: 20, ItemTitle: title }, { ...HOME, Price: '49.90' }]) });
+    await t.store.buy('one', ID);
+    await t.store.buy('home', ID);
+    const [one, home] = t.named('buyItem').map((args) => JSON.parse(args[2] as string) as Record<string, string>);
+    expect(one!.OrderTotal).toBe('20');
+    expect(one!.OrderTitle).toBe(title.slice(0, SAMSUNG_TITLE_MAX));
+    expect(home!.OrderTotal).toBe('49.90');
     expect(SAMSUNG_TITLE_MAX).toBe(100);
   });
 
   it('names the item by its id when it has no title', async () => {
-    const t = await shelved({ products: productList([{ ...PASS, ItemTitle: undefined }, { ...LIFETIME, ItemTitle: '' }]) });
-    await t.store.buy('pass', ID);
-    await t.store.buy('lifetime', ID);
-    expect(t.named('buyItem').map((args) => (JSON.parse(args[2] as string) as Record<string, string>).OrderTitle)).toEqual(['LABLO_PASS_1Y', 'LABLO_LIFETIME']);
+    const t = await shelved({ products: productList([{ ...ONE, ItemTitle: undefined }, { ...HOME, ItemTitle: '' }]) });
+    await t.store.buy('one', ID);
+    await t.store.buy('home', ID);
+    expect(t.named('buyItem').map((args) => (JSON.parse(args[2] as string) as Record<string, string>).OrderTitle)).toEqual(['LABLO_ONE', 'LABLO_HOME']);
   });
 
   it('is cancelled on CANCEL, and fails on anything else', async () => {
-    expect(await (await shelved({ buy: { payResult: 'CANCEL' } })).store.buy('pass', ID)).toEqual({ ok: false, failure: 'cancelled' });
+    expect(await (await shelved({ buy: { payResult: 'CANCEL' } })).store.buy('one', ID)).toEqual({ ok: false, failure: 'cancelled' });
     for (const buy of [{ payResult: 'FAILED' }, { payResult: 'cancel' }, { payResult: '' }, {}, 'error', 'throw'] as Array<Answer<SamsungBuyData>>) {
-      expect(await (await shelved({ buy })).store.buy('pass', ID), JSON.stringify(buy)).toEqual({ ok: false, failure: 'failed' });
+      expect(await (await shelved({ buy })).store.buy('one', ID), JSON.stringify(buy)).toEqual({ ok: false, failure: 'failed' });
     }
   });
 
   it('fails with no call before a shelf, for a product not on it, or a custom ID out of 1..SAMSUNG_CUSTOM_ID_MAX', async () => {
     const none = fakeBilling();
-    expect(await createSamsungStore({ billing: none.billing, keys: fakeKeys().keys }).buy('pass', ID)).toEqual({ ok: false, failure: 'failed' });
+    expect(await createSamsungStore({ billing: none.billing, keys: fakeKeys().keys }).buy('one', ID)).toEqual({ ok: false, failure: 'failed' });
     expect(none.named('buyItem')).toEqual([]);
-    const pass = await shelved({ products: productList([PASS]) });
-    expect(await pass.store.buy('lifetime', ID)).toEqual({ ok: false, failure: 'failed' });
-    for (const id of ['', 'a'.repeat(SAMSUNG_CUSTOM_ID_MAX + 1)]) expect(await pass.store.buy('pass', id)).toEqual({ ok: false, failure: 'failed' });
-    expect(pass.named('buyItem')).toEqual([]);
-    expect(await pass.store.buy('pass', 'a'.repeat(SAMSUNG_CUSTOM_ID_MAX))).toEqual({ ok: true, receipt: 'DP0001' });
+    const one = await shelved({ products: productList([ONE]) });
+    expect(await one.store.buy('home', ID)).toEqual({ ok: false, failure: 'failed' });
+    for (const id of ['', 'a'.repeat(SAMSUNG_CUSTOM_ID_MAX + 1)]) expect(await one.store.buy('one', id)).toEqual({ ok: false, failure: 'failed' });
+    expect(one.named('buyItem')).toEqual([]);
+    expect(await one.store.buy('one', 'a'.repeat(SAMSUNG_CUSTOM_ID_MAX))).toEqual({ ok: true, receipt: 'DP0001' });
     expect(SAMSUNG_CUSTOM_ID_MAX).toBe(100);
   });
 
   it('sells nothing after a shelf read that found none', async () => {
     const fake = fakeBilling();
-    let products: Answer<SamsungListData> = productList([PASS, LIFETIME]);
+    let products: Answer<SamsungListData> = productList([ONE, HOME]);
     const billing: SamsungBilling = { ...fake.billing, getProductsList: (...args) => (products === 'error' ? args[7]({}) : args[6](products as SamsungListData)) };
     const store = createSamsungStore({ billing, keys: fakeKeys().keys });
     expect(await store.products()).not.toBeNull();
     products = 'error';
     expect(await store.products()).toBeNull();
-    expect(await store.buy('pass', ID)).toEqual({ ok: false, failure: 'failed' });
+    expect(await store.buy('one', ID)).toEqual({ ok: false, failure: 'failed' });
     expect(fake.named('buyItem')).toEqual([]);
   });
 
   it('paid without a readable invoice id: the purchase list’s unapplied invoice of that product', async () => {
-    const pages = [purchaseList([invoice('DP-old', 'LABLO_PASS_1Y', false, true), invoice('DP-other', 'LABLO_PASS_1Y'), invoice('DP-new', 'LABLO_LIFETIME')], false)];
+    const pages = [purchaseList([invoice('DP-old', 'LABLO_ONE', false, true), invoice('DP-other', 'LABLO_ONE'), invoice('DP-new', 'LABLO_HOME')], false)];
     for (const payDetail of [undefined, '', 'DP-new', '{"InvoiceID":"DP new"}', '{"InvoiceID":7}', '{', { InvoiceID: 'x'.repeat(129) }, null]) {
       const t = await shelved({ buy: { payResult: 'SUCCESS', payDetail }, pages });
-      expect(await t.store.buy('lifetime', ID), String(payDetail)).toEqual({ ok: true, receipt: 'DP-new' });
+      expect(await t.store.buy('home', ID), String(payDetail)).toEqual({ ok: true, receipt: 'DP-new' });
       expect(t.asks.slice(1)).toEqual([{ list: 'purchases', country: 'AE', page: 1 }]);
     }
-    const none = await shelved({ buy: { payResult: 'SUCCESS' }, pages: [purchaseList([invoice('DP-other', 'LABLO_PASS_1Y')], false)] });
-    expect(await none.store.buy('lifetime', ID)).toEqual({ ok: false, failure: 'failed' });
+    const none = await shelved({ buy: { payResult: 'SUCCESS' }, pages: [purchaseList([invoice('DP-other', 'LABLO_ONE')], false)] });
+    expect(await none.store.buy('home', ID)).toEqual({ ok: false, failure: 'failed' });
   });
 
   it('fails a purchase with no answer after SAMSUNG_BUY_MS (its invoice comes back by restore)', async () => {
     vi.useFakeTimers();
     const t = await shelved({ buy: 'never' });
     let bought: unknown = 'pending';
-    void t.store.buy('pass', ID).then((answer) => {
+    void t.store.buy('one', ID).then((answer) => {
       bought = answer;
     });
     await vi.advanceTimersByTimeAsync(SAMSUNG_BUY_MS - 1);
@@ -353,15 +355,15 @@ describe('the Samsung store: restore', () => {
   it('reads the household’s purchase list page by page, a key for each, and gives our unapplied, uncancelled invoices', async () => {
     const fake = fakeBilling({
       pages: [
-        purchaseList([invoice('DP1', 'LABLO_PASS_1Y'), invoice('DP2', 'LABLO_LIFETIME', true), invoice('DP3', 'LABLO_LIFETIME', false, true), invoice('DP4', 'OTHER')], true),
-        purchaseList([invoice('DP5', 'LABLO_LIFETIME', 'false', 'false'), invoice('DP6', 'LABLO_PASS_1Y', 'true'), invoice('DP7', 'LABLO_PASS_1Y', false, 'true'), invoice('DP1', 'LABLO_PASS_1Y')], false),
+        purchaseList([invoice('DP1', 'LABLO_ONE'), invoice('DP2', 'LABLO_HOME', true), invoice('DP3', 'LABLO_HOME', false, true), invoice('DP4', 'OTHER')], true),
+        purchaseList([invoice('DP5', 'LABLO_HOME', 'false', 'false'), invoice('DP6', 'LABLO_ONE', 'true'), invoice('DP7', 'LABLO_ONE', false, 'true'), invoice('DP1', 'LABLO_ONE')], false),
       ],
     });
     const server = fakeKeys();
     const store = createSamsungStore({ billing: fake.billing, keys: server.keys });
     expect(await store.restore(ID)).toEqual([
-      { product: 'pass', receipt: 'DP1' },
-      { product: 'lifetime', receipt: 'DP5' },
+      { product: 'one', receipt: 'DP1' },
+      { product: 'home', receipt: 'DP5' },
     ]);
     expect(server.asks).toEqual([
       { list: 'purchases', country: 'AE', page: 1 },
@@ -375,13 +377,13 @@ describe('the Samsung store: restore', () => {
 
   it('leaves out an invoice id the server wouldn’t take (protocol’s storeRef)', async () => {
     const ids: unknown[] = ['DP 1', 'DP.1', '', 'x'.repeat(129), 7, null, undefined];
-    const fake = fakeBilling({ pages: [purchaseList([...ids.map((id) => ({ InvoiceID: id, ItemID: 'LABLO_PASS_1Y', CancelStatus: false, AppliedStatus: false })), invoice('x'.repeat(128), 'LABLO_PASS_1Y')], false)] });
-    expect(await createSamsungStore({ billing: fake.billing, keys: fakeKeys().keys }).restore(ID)).toEqual([{ product: 'pass', receipt: 'x'.repeat(128) }]);
+    const fake = fakeBilling({ pages: [purchaseList([...ids.map((id) => ({ InvoiceID: id, ItemID: 'LABLO_ONE', CancelStatus: false, AppliedStatus: false })), invoice('x'.repeat(128), 'LABLO_ONE')], false)] });
+    expect(await createSamsungStore({ billing: fake.billing, keys: fakeKeys().keys }).restore(ID)).toEqual([{ product: 'one', receipt: 'x'.repeat(128) }]);
     expect(SAMSUNG_INVOICE.test('a-Z_9')).toBe(true);
   });
 
   it('stops after SAMSUNG_PAGES_MAX pages', async () => {
-    const pages = Array.from({ length: SAMSUNG_PAGES_MAX + 2 }, (_, i) => purchaseList([invoice('DP' + (i + 1), 'LABLO_PASS_1Y')], true));
+    const pages = Array.from({ length: SAMSUNG_PAGES_MAX + 2 }, (_, i) => purchaseList([invoice('DP' + (i + 1), 'LABLO_ONE')], true));
     const fake = fakeBilling({ pages });
     const found = await createSamsungStore({ billing: fake.billing, keys: fakeKeys().keys }).restore(ID);
     expect(found).toHaveLength(SAMSUNG_PAGES_MAX);
@@ -390,29 +392,29 @@ describe('the Samsung store: restore', () => {
   });
 
   it('gives none for "Your Invoice Not Found", after one page', async () => {
-    const fake = fakeBilling({ pages: [{ apiResult: JSON.stringify({ CPStatus: '100000', CPResult: 'Your Invoice Not Found', TotalCount: 0 }) }, purchaseList([invoice('DP9', 'LABLO_PASS_1Y')], false)] });
+    const fake = fakeBilling({ pages: [{ apiResult: JSON.stringify({ CPStatus: '100000', CPResult: 'Your Invoice Not Found', TotalCount: 0 }) }, purchaseList([invoice('DP9', 'LABLO_ONE')], false)] });
     expect(await createSamsungStore({ billing: fake.billing, keys: fakeKeys().keys }).restore(ID)).toEqual([]);
     expect(fake.named('getUserPurchaseList')).toHaveLength(1);
   });
 
   it('stops at a failure with what it found before', async () => {
-    const first = purchaseList([invoice('DP1', 'LABLO_PASS_1Y')], true);
-    const third = purchaseList([invoice('DP3', 'LABLO_PASS_1Y')], false);
-    for (const second of ['error', 'throw', purchaseList([invoice('DP2', 'LABLO_PASS_1Y')], true, { CPStatus: '400111' }), { apiResult: '{' }] as Array<Answer<SamsungListData>>) {
+    const first = purchaseList([invoice('DP1', 'LABLO_ONE')], true);
+    const third = purchaseList([invoice('DP3', 'LABLO_ONE')], false);
+    for (const second of ['error', 'throw', purchaseList([invoice('DP2', 'LABLO_ONE')], true, { CPStatus: '400111' }), { apiResult: '{' }] as Array<Answer<SamsungListData>>) {
       const fake = fakeBilling({ pages: [first, second, third] });
-      expect(await createSamsungStore({ billing: fake.billing, keys: fakeKeys().keys }).restore(ID), JSON.stringify(second)).toEqual([{ product: 'pass', receipt: 'DP1' }]);
+      expect(await createSamsungStore({ billing: fake.billing, keys: fakeKeys().keys }).restore(ID), JSON.stringify(second)).toEqual([{ product: 'one', receipt: 'DP1' }]);
     }
     for (const answer of [null, 'throw'] as const) {
       const fake = fakeBilling({ pages: [first, third] });
       const keys = fakeKeys((ask) => (ask.list === 'purchases' && ask.page === 2 ? answer : KEY));
-      expect(await createSamsungStore({ billing: fake.billing, keys: keys.keys }).restore(ID)).toEqual([{ product: 'pass', receipt: 'DP1' }]);
+      expect(await createSamsungStore({ billing: fake.billing, keys: keys.keys }).restore(ID)).toEqual([{ product: 'one', receipt: 'DP1' }]);
       expect(fake.named('getUserPurchaseList')).toHaveLength(1);
     }
   });
 
   it('stops at a page with no answer after SAMSUNG_CALL_MS', async () => {
     vi.useFakeTimers();
-    const fake = fakeBilling({ pages: [purchaseList([invoice('DP1', 'LABLO_PASS_1Y')], true), 'never'] });
+    const fake = fakeBilling({ pages: [purchaseList([invoice('DP1', 'LABLO_ONE')], true), 'never'] });
     let found: unknown = 'pending';
     void createSamsungStore({ billing: fake.billing, keys: fakeKeys().keys })
       .restore(ID)
@@ -422,12 +424,12 @@ describe('the Samsung store: restore', () => {
     await vi.advanceTimersByTimeAsync(SAMSUNG_CALL_MS - 1);
     expect(found).toBe('pending');
     await vi.advanceTimersByTimeAsync(1);
-    expect(found).toEqual([{ product: 'pass', receipt: 'DP1' }]);
+    expect(found).toEqual([{ product: 'one', receipt: 'DP1' }]);
   });
 
   it('asks nothing without the TV’s country or with a custom ID out of 1..SAMSUNG_CUSTOM_ID_MAX', async () => {
     for (const [country, id] of [['USA', ID], ['throw', ID], ['ae', ''], ['ae', 'a'.repeat(SAMSUNG_CUSTOM_ID_MAX + 1)]] as const) {
-      const fake = fakeBilling({ country, pages: [purchaseList([invoice('DP1', 'LABLO_PASS_1Y')], false)] });
+      const fake = fakeBilling({ country, pages: [purchaseList([invoice('DP1', 'LABLO_ONE')], false)] });
       const server = fakeKeys();
       expect(await createSamsungStore({ billing: fake.billing, keys: server.keys }).restore(id), country + ' ' + id.length).toEqual([]);
       expect(server.asks).toEqual([]);

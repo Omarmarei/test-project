@@ -20,10 +20,10 @@ import './licence.css';
 
 type Translate = AppI18n['t'];
 
-/** Each product's name (72b's words) and its line. */
+/** Each product's name and its line (decision 20; drafts until RELAY step 90b3). */
 const PRODUCTS: Readonly<Record<StoreProduct, readonly [MessageKey, MessageKey]>> = {
-  pass: ['licence.pass', 'licence.buyPassLine'],
-  lifetime: ['licence.lifetime', 'licence.buyLifetimeLine'],
+  one: ['licence.one', 'licence.buyOneLine'],
+  home: ['licence.home', 'licence.buyHomeLine'],
 };
 
 const BUY_BUTTONS: Readonly<Record<BuyAction, readonly [MessageKey, string, 'primary' | undefined]>> = {

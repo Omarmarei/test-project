@@ -16,8 +16,9 @@ const FIRST = 10 * DAY;
 
 const base = { v: 1 as const, tvIdHash: HASH, seats: 2, serverNow: 20 * DAY, expiresAt: 27 * DAY };
 const trial = (trialEnds: number): LicenceTokenDoc => ({ ...base, state: 'trial', trialEnds });
+/** A pass voucher's licence (decision 20: the pass is a voucher only). */
 const pass = (until: number): LicenceTokenDoc => ({ ...base, state: 'licensed', licence: { kind: 'pass', until } });
-const lifetime: LicenceTokenDoc = { ...base, state: 'licensed', licence: { kind: 'lifetime' } };
+const home: LicenceTokenDoc = { ...base, state: 'licensed', licence: { kind: 'home' } };
 const locked: LicenceTokenDoc = { ...base, state: 'locked' };
 const exempt: LicenceTokenDoc = { ...base, state: 'exempt' };
 /** The token above holds until its expiry plus the 7 days' grace: day 34. */
@@ -65,8 +66,8 @@ describe('licenceStatus', () => {
       expect(at(31 * DAY - 1, trial(31 * DAY))).toEqual(view('trial', 31 * DAY, null, 2, 31 * DAY - 1, 31 * DAY));
     });
 
-    it('lifetime: licensed with no end, changing when the hold ends', () => {
-      expect(at(21 * DAY, lifetime)).toEqual(view('licensed', null, null, 2, 21 * DAY, HOLDS));
+    it('a Home: licensed with no end, changing when the hold ends', () => {
+      expect(at(21 * DAY, home)).toEqual(view('licensed', null, null, 2, 21 * DAY, HOLDS));
     });
 
     it('a One and a Home (decision 20): licensed with no end, whatever the code holds', () => {
@@ -91,11 +92,11 @@ describe('licenceStatus', () => {
     });
 
     it("past the hold, the TV's own rule: locked (it couldn't check) where it locks; where it doesn't, exempt after a licence's or an exempt token", () => {
-      for (const token of [trial(50 * DAY), lifetime, pass(400 * DAY), locked, exempt]) {
+      for (const token of [trial(50 * DAY), home, pass(400 * DAY), locked, exempt]) {
         expect(at(HOLDS, token), token.state).toEqual(view('locked', null, 'unchecked', 2, HOLDS, null));
         expect(at(HOLDS - 1, token).reason, token.state).not.toBe('unchecked');
       }
-      for (const token of [lifetime, pass(400 * DAY), pass(30 * DAY), exempt]) {
+      for (const token of [home, pass(400 * DAY), pass(30 * DAY), exempt]) {
         expect(at(HOLDS, token, OFF), JSON.stringify(token)).toEqual(view('exempt', null, null, 2, HOLDS, null));
       }
     });
@@ -112,8 +113,8 @@ describe('licenceStatus', () => {
 
     it('with no grace, the hold ends at the expiry', () => {
       const noGrace = { ...ON, graceDays: 0 };
-      expect(at(27 * DAY, lifetime, noGrace)).toEqual(view('locked', null, 'unchecked', 2, 27 * DAY, null));
-      expect(at(27 * DAY - 1, lifetime, noGrace)).toEqual(view('licensed', null, null, 2, 27 * DAY - 1, 27 * DAY));
+      expect(at(27 * DAY, home, noGrace)).toEqual(view('locked', null, 'unchecked', 2, 27 * DAY, null));
+      expect(at(27 * DAY - 1, home, noGrace)).toEqual(view('licensed', null, null, 2, 27 * DAY - 1, 27 * DAY));
     });
   });
 
@@ -141,7 +142,7 @@ describe('licenceStatus', () => {
     });
 
     it('follows a token as any TV: the server answered it', () => {
-      for (const token of [trial(50 * DAY), lifetime, pass(400 * DAY), locked, exempt]) {
+      for (const token of [trial(50 * DAY), home, pass(400 * DAY), locked, exempt]) {
         expect(noTrial(HOLDS, token), token.state).toEqual(at(HOLDS, token));
         if (token !== locked) expect(noTrial(21 * DAY, token), token.state).toEqual(at(21 * DAY, token));
       }

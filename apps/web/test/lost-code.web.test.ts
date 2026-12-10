@@ -8,6 +8,7 @@ import { databaseLine, runLicenceCli } from '../admin/licence-cli';
 import { groupVoucher } from '../src/buy/format';
 import type { PrismaClient } from '../src/generated/prisma/client';
 import { BUYER_MAIL_LIMITS, BUYER_UNUSED_KEPT_MS, buyerStopTokenId, CODE_MAIL_WORDS } from '../src/server/buyer-mail';
+import { t } from '../src/phone/catalog';
 import { createDb } from '../src/server/db';
 import type { LicenceDeps } from '../src/server/licence';
 import { checkLicence, licenceRoute, paymentwallPingback, redeemLicence, voucherHash, voucherReceiptHash } from '../src/server/licence';
@@ -50,7 +51,7 @@ const SECRET = 'test-pingback-secret-87e1';
 const SETUP: PaymentwallSetup = { projectKey: 'test-project-key-87e1', secretKey: SECRET };
 const MAIL_SECRET = 'mail-secret-87e1-made-up-for-the-tests';
 const PAYMENTWALL = '216.127.71.40';
-const PRICES = salePricesFrom({ LABLO_WEB_PRICES: JSON.stringify({ '*': { currency: 'USD', pass: '19.99', lifetime: '49.99' } }) });
+const PRICES = salePricesFrom({ LABLO_WEB_PRICES: JSON.stringify({ '*': { currency: 'USD', one: '12.99', home: '24.99' } }) });
 const BUYER = 'buyer@example.com';
 const OTHER = 'other@example.com';
 const ORIGIN = 'https://lablo.example';
@@ -90,7 +91,7 @@ interface Made {
 }
 
 /** An order through the order route, given with `email` (none: no address). */
-async function made(product: 'pass' | 'lifetime' = 'pass', email: string | null = BUYER, gift = false): Promise<Made> {
+async function made(product: 'one' | 'home' = 'one', email: string | null = BUYER, gift = false): Promise<Made> {
   const body = { product, lang: 'en', ...(email === null ? {} : { email }), ...(gift ? { gift: true } : {}) };
   const request = new Request(`${ORIGIN}/v1/licence/order`, { method: 'POST', headers: { 'x-forwarded-for': caller(), 'content-type': 'application/json' }, body: JSON.stringify(body) });
   const response = await saleRoute('order', (got) => createOrder(got, request), () => saleDeps());
@@ -98,11 +99,11 @@ async function made(product: 'pass' | 'lifetime' = 'pass', email: string | null 
   return (await response.json()) as Made;
 }
 
-const PRODUCT_IDS = { pass: 'LABLO_PASS_1Y', lifetime: 'LABLO_LIFETIME' } as const;
-const PAID = { pass: '19.99', lifetime: '49.99' } as const;
+const PRODUCT_IDS = { one: 'LABLO_ONE', home: 'LABLO_HOME' } as const;
+const PAID = { one: '12.99', home: '24.99' } as const;
 
 /** Paymentwall's signed pingback for an order: type 0 pays it, type 2 refunds it. */
-async function pingback(uid: string, ref: string, type: '0' | '2' = '0', product: 'pass' | 'lifetime' = 'pass'): Promise<string> {
+async function pingback(uid: string, ref: string, type: '0' | '2' = '0', product: 'one' | 'home' = 'one'): Promise<string> {
   const values: Record<string, string> = { uid, goodsid: PRODUCT_IDS[product], slength: '', speriod: '', type, ref, sign_version: '3', ...(type === '0' ? { REVENUE_PAYMENT: PAID[product] } : { reason: '1' }) };
   const base = Object.keys(values)
     .sort()
@@ -115,7 +116,7 @@ async function pingback(uid: string, ref: string, type: '0' | '2' = '0', product
 
 let refs = 0;
 /** A paid order given with `email`; its code mail sent. */
-async function paid(product: 'pass' | 'lifetime' = 'pass', email: string = BUYER, gift = false): Promise<Made> {
+async function paid(product: 'one' | 'home' = 'one', email: string = BUYER, gift = false): Promise<Made> {
   const order = await made(product, email, gift);
   expect(await pingback(order.order, `b87e1-${++refs}`, '0', product)).toBe('OK');
   await settle();
@@ -243,7 +244,7 @@ afterEach(() => {
 describe('POST /v1/licence/lost', () => {
   it('answers 202 and {} before it reads anything, the same whoever asks', async () => {
     const unused = await paid();
-    const used = await paid('lifetime', OTHER);
+    const used = await paid('home', OTHER);
     expect(await redeem(newTv(), used.code)).toBe(200);
     sender = new MemoryMailSender();
     const answers = [await ask(BUYER), await ask(OTHER), await ask('nobody@example.com'), await ask('BUYER@Example.com ')];
@@ -278,15 +279,15 @@ describe('POST /v1/licence/lost', () => {
   });
 
   it('tells, newest paid first, of an unused code (a link), a used one (its day) and a closed one, in the asker’s language', async () => {
-    const closed = await paid('pass');
+    const closed = await paid('one');
     await raw.query(`UPDATE "Voucher" SET "uses" = "maxUses" WHERE "codeHash" = $1`, [voucherHash(closed.code)]);
     clock += DAY;
-    const used = await paid('lifetime');
+    const used = await paid('home');
     clock += DAY;
     expect(await redeem(newTv(), used.code)).toBe(200);
     const usedOn = clock;
     clock += DAY;
-    const unused = await paid('pass', BUYER, true);
+    const unused = await paid('one', BUYER, true);
     clock += 10 * 60_000;
     expect((await ask(BUYER, 'ar')).status).toBe(202);
     await settle();
@@ -301,6 +302,9 @@ describe('POST /v1/licence/lost', () => {
     // Newest first: the unused (a gift: still told), the used, the closed.
     expect(at(`${ORIGIN}/buy/lost/new?t=${token!}&lang=ar`)).toBeLessThan(at(words.used.replace('{date}', new Intl.DateTimeFormat('ar-u-nu-latn', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' }).format(usedOn))));
     expect(at(words.closed)).toBeGreaterThan(at(lines.find((line) => line.startsWith(words.used.slice(0, 10)))!));
+    // Each order's first line names its product, in the same order: the unused One, the used Home, the closed One.
+    const boughtOn = words.bought.slice('{product}'.length, words.bought.indexOf('{date}'));
+    expect(lines.filter((line) => line.includes(boughtOn)).map((line) => line.slice(0, line.indexOf(boughtOn)))).toStrictEqual([t('ar', 'buy.one'), t('ar', 'buy.home'), t('ar', 'buy.one')]);
     // The link's row keeps the token's hash and the time; the others keep none.
     expect(await rowOf(unused.order)).toMatchObject({ lostTokenHash: lostTokenHash(token!), lostLinkAt: new Date(clock) });
     expect((await rowOf(used.order))!.lostTokenHash).toBeNull();
@@ -311,32 +315,32 @@ describe('POST /v1/licence/lost', () => {
   });
 
   it('leaves out other addresses, unpaid and refunded orders, and an unused code past its year; tells of the newest five', async () => {
-    const usedYearOld = await paid('lifetime');
+    const usedYearOld = await paid('home');
     expect(await redeem(newTv(), usedYearOld.code)).toBe(200);
     clock += 60_000;
-    const yearOld = await paid('pass');
+    const yearOld = await paid('one');
     clock += BUYER_UNUSED_KEPT_MS;
-    await made('pass');
-    const refunded = await paid('pass');
+    await made('one');
+    const refunded = await paid('one');
     expect(await pingback(refunded.order, `b87e1-${refs}`, '2')).toBe('OK');
-    await paid('pass', OTHER);
+    await paid('one', OTHER);
     const shown: Made[] = [];
     for (let i = 0; i < 4; i++) {
       clock += 60_000;
-      shown.push(await paid('pass'));
+      shown.push(await paid('one'));
     }
     expect((await ask(BUYER)).status).toBe(202);
     await settle();
     const lines = latest()!.text.split('\n');
-    // Four unused codes, then the lifetime a TV used a year ago: five orders.
+    // Four unused codes, then the Home a TV used a year ago: five orders.
     expect(tokensOf(latest()!)).toHaveLength(4);
     expect(lines.filter((line) => line.endsWith(':') && line.includes(', bought on '))).toHaveLength(5);
     expect(lines.some((line) => line.startsWith('A TV used this code on '))).toBe(true);
     for (const order of shown) expect((await rowOf(order.order))!.lostTokenHash).not.toBeNull();
     expect((await rowOf(yearOld.order))!.lostTokenHash).toBeNull();
-    // A sixth newer order pushes the oldest (the used lifetime) out.
+    // A sixth newer order pushes the oldest (the used Home) out.
     clock += 60_000;
-    await paid('pass');
+    await paid('one');
     clock += 60_000;
     expect((await ask(BUYER)).status).toBe(202);
     await settle();
@@ -344,9 +348,20 @@ describe('POST /v1/licence/lost', () => {
     expect(latest()!.text).not.toContain('A TV used this code on ');
   });
 
+  it('leaves out an order from before decision 20 (a pass, which the site has no words for), and still tells of the rest', async () => {
+    await paid('one');
+    const old = await paid('home');
+    await client.$executeRaw`UPDATE "WebOrder" SET "kind" = 'pass' WHERE "id" = ${old.order}`;
+    expect((await ask(BUYER)).status).toBe(202);
+    await settle();
+    const mail = latest();
+    expect(mail).toBeDefined();
+    expect(tokensOf(mail!)).toHaveLength(1);
+  });
+
   it('mails an address three times a day at most; a fourth ask mails nothing and the third mail’s link stays good', async () => {
     const order = await paid();
-    await paid('pass', OTHER);
+    await paid('one', OTHER);
     expect(BUYER_MAIL_LIMITS.lostMail.rule).toStrictEqual({ limit: 3, windowMs: 86_400_000 });
     const first = await linkFor();
     await linkFor();
@@ -376,7 +391,7 @@ describe('POST /v1/licence/lost', () => {
 
 describe('POST /v1/licence/lost/new', () => {
   it('replaces the code: the new one shown once and mailed, the old one closed, the link spent', async () => {
-    const order = await paid('pass', BUYER, true);
+    const order = await paid('one', BUYER, true);
     const token = await linkFor();
     await raw.query(`UPDATE "BuyerMail" SET "lang" = 'fr' WHERE "orderId" = $1`, [order.order]);
     clock += LOST_LINK_MS - 1;
@@ -384,7 +399,7 @@ describe('POST /v1/licence/lost/new', () => {
     expect(pressed.status).toBe(200);
     const { code, product } = pressed.body as { code: string; product: string };
     expect(code).toMatch(CODE_PATTERN);
-    expect(product).toBe('pass');
+    expect(product).toBe('one');
     expect(new Headers(pressed.headers).get('cache-control')).toBe('no-store');
     // The order points at the new code; the old one is closed and the new one works once.
     expect((await client.webOrder.findUnique({ where: { id: order.order } }))!.codeHash).toBe(voucherHash(code));
@@ -396,10 +411,14 @@ describe('POST /v1/licence/lost/new', () => {
     const lines = mail.text.split('\n');
     expect(lines[2]).toBe(CODE_MAIL_WORDS.fr.replaced);
     expect(lines).toContain(groupVoucher(code));
+    expect(lines).toContain(t('fr', 'buy.one'));
     expect(lines).not.toContain(CODE_MAIL_WORDS.fr.reminders);
     expect(await rowOf(order.order)).toMatchObject({ lostTokenHash: null, lostLinkAt: null, sealedCode: null });
     expect((await press(token)).status).toBe(404);
-    expect(await redeem(newTv(), code)).toBe(200);
+    // The new code gives the order's One, which covers the TV that typed it.
+    const tv = newTv();
+    expect(await redeem(tv, code)).toBe(200);
+    expect(await client.licence.findFirst({ where: { voucherHash: voucherHash(code) }, select: { kind: true, tvIdHash: true, coveredTvIdHash: true } })).toStrictEqual({ kind: 'one', tvIdHash: tv.tvIdHash, coveredTvIdHash: tv.tvIdHash });
   });
 
   it('answers 404 for a malformed token, an unknown one, and one 60 minutes old', async () => {
@@ -417,7 +436,7 @@ describe('POST /v1/licence/lost/new', () => {
     const refundedLink = await linkFor();
     expect(await pingback(refunded.order, `b87e1-${refs}`, '2')).toBe('OK');
     expect((await press(refundedLink)).status).toBe(404);
-    const used = await paid('lifetime', OTHER);
+    const used = await paid('home', OTHER);
     const usedLink = await linkFor(OTHER);
     expect(await redeem(newTv(), used.code)).toBe(200);
     expect(await press(usedLink)).toMatchObject({ status: 409, body: { error: 'conflict', reason: 'used' } });
@@ -427,7 +446,7 @@ describe('POST /v1/licence/lost/new', () => {
   });
 
   it('makes one code for a double press: the other answers 409', async () => {
-    const order = await paid('lifetime');
+    const order = await paid('home');
     const token = await linkFor();
     const both = await whileHeld(
       async (held) => {
@@ -439,7 +458,7 @@ describe('POST /v1/licence/lost/new', () => {
     expect(both.map((answer) => answer.status).sort()).toStrictEqual([200, 409]);
     expect(both.find((answer) => answer.status === 409)!.body).toStrictEqual({ error: 'conflict', reason: 'used' });
     const { code, product } = both.find((answer) => answer.status === 200)!.body as { code: string; product: string };
-    expect(product).toBe('lifetime');
+    expect(product).toBe('home');
     expect(await client.voucher.count()).toBe(2);
     expect((await client.webOrder.findUnique({ where: { id: order.order } }))!.codeHash).toBe(voucherHash(code));
     await settle();
@@ -447,7 +466,7 @@ describe('POST /v1/licence/lost/new', () => {
   });
 
   it('waits for a redeem that holds the code’s voucher, then answers 409: the TV keeps its licence', async () => {
-    const order = await paid('lifetime');
+    const order = await paid('home');
     const token = await linkFor();
     const tvIdHash = await trialOf(newTv());
     const codeHash = voucherHash(order.code);
@@ -455,7 +474,7 @@ describe('POST /v1/licence/lost/new', () => {
       async (redeeming) => {
         // A redeem in flight, as useVoucher's statements leave it before its commit.
         await redeeming.query('UPDATE "Voucher" SET "uses" = "uses" + 1 WHERE "codeHash" = $1', [codeHash]);
-        await redeeming.query(`INSERT INTO "Licence" ("tvIdHash", "kind", "store", "receiptHash", "voucherHash", "createdAt") VALUES ($1, 'lifetime', 'voucher', $2, $3, now())`, [tvIdHash, voucherReceiptHash(codeHash, tvIdHash), codeHash]);
+        await redeeming.query(`INSERT INTO "Licence" ("tvIdHash", "kind", "store", "receiptHash", "voucherHash", "coveredTvIdHash", "createdAt") VALUES ($1, 'home', 'voucher', $2, $3, $1, now())`, [tvIdHash, voucherReceiptHash(codeHash, tvIdHash), codeHash]);
       },
       () => press(token),
     );
@@ -532,7 +551,7 @@ describe('pnpm licence forget-email', () => {
 
   it('asks for the address, shows how many rows have it, and writes nothing without --yes', async () => {
     await paid();
-    await paid('lifetime');
+    await paid('home');
     const ran = await run(['forget-email'], ' Buyer@Example.com ');
     expect(ran).toStrictEqual({
       status: 0,
@@ -545,8 +564,8 @@ describe('pnpm licence forget-email', () => {
 
   it('deletes every row with the address and its reminders’ claims, and nobody else’s', async () => {
     await paid();
-    await paid('lifetime');
-    await paid('pass', OTHER);
+    await paid('home');
+    await paid('one', OTHER);
     await claim(BUYER);
     await claim(OTHER);
     const ran = await run(['forget-email', '--yes'], BUYER);

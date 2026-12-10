@@ -1,6 +1,8 @@
 import { createHash, randomBytes } from 'node:crypto';
 import type { HouseholdKeys, LicenceKeys } from '@lablo/crypto';
-import { householdKeys, licenceKeys, sealSeatLabel, signKeyPairFromSeed, toBase64Url } from '@lablo/crypto';
+import { householdKeys, licenceKeys, sealSeatLabel, signKeyPairFromSeed, toBase64Url, verifyLicenceToken } from '@lablo/crypto';
+import type { LicencePolicy } from '@lablo/protocol';
+import { licenceTokenDocSchema, licenceTokenResponseSchema } from '@lablo/protocol';
 import pg from 'pg';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, inject, it, vi } from 'vitest';
 import * as paymentRouteModule from '../src/app/v1/licence/payment/route';
@@ -17,8 +19,9 @@ import type { PaymentwallSetup } from '../src/server/stores/paymentwall';
  * The payment start (decision 20, RELAY step 90b1, Omar's Q1), against a real Postgres: a TV seated
  * in its household says it is about to pay at Paymentwall (LG's form, or "Buy on your phone"'s QR),
  * whose pingback names only the household; the licence that pingback writes covers that TV
- * (`coveredTvIdHash`) while the start is under `PAYMENT_START_MS` old. Which TVs a One then
- * licenses is licence-cover.web.test.ts's.
+ * (`coveredTvIdHash`) while the start is under `PAYMENT_START_MS` old. The pingbacks here sell a
+ * One, so each test also reads every TV's token: the TV a One covers is licensed, the others keep
+ * their trial. The rest of what a One licenses is licence-cover.web.test.ts's.
  */
 
 const url = inject('databaseUrl');
@@ -43,6 +46,10 @@ const noSamsung = (): never => {
 function deps(changes: Partial<LicenceDeps> = {}): LicenceDeps {
   return { db: () => client, limiter, rateSecret: 'r'.repeat(32), now: () => clock, signer: SIGNER, policy: null, production: false, samsung: noSamsung, paymentwall: () => SETUP, ...changes };
 }
+
+type Rule = LicencePolicy['rules'][number];
+/** Every TV locks after a 42-day trial that began the day before T0: a TV no licence covers is in its trial. */
+const locking = (): LicenceDeps => deps({ policy: { rules: [{ id: 'all', match: {}, lock: true, from: T0 - DAY } satisfies Rule], trialDays: 42, graceDays: 14, tokenKeys: [SIGNER.publicKey] } });
 
 const newTv = (): LicenceKeys => licenceKeys(new Uint8Array(randomBytes(32)));
 const newHome = (): HouseholdKeys => householdKeys(new Uint8Array(randomBytes(32)));
@@ -88,9 +95,9 @@ const start = (tv: LicenceKeys, home: HouseholdKeys, d: LicenceDeps = deps(), ip
 
 const starts = () => client.paymentStart.findMany({ orderBy: { householdId: 'asc' }, select: { householdId: true, tvIdHash: true, createdAt: true } });
 
-/** A signed type 0 pingback for the household's 64 hex characters (the LG's and the QR's `uid`), paid at a real price. */
+/** A signed type 0 pingback of a One for the household's 64 hex characters (the LG's and the QR's `uid`), paid at a real price. */
 async function paid(home: HouseholdKeys, ref: string): Promise<void> {
-  const values: Record<string, string> = { uid: Buffer.from(home.householdId, 'base64url').toString('hex'), goodsid: 'LABLO_LIFETIME', slength: '', speriod: '', type: '0', ref, sign_version: '3', REVENUE_PAYMENT: '24.99' };
+  const values: Record<string, string> = { uid: Buffer.from(home.householdId, 'base64url').toString('hex'), goodsid: 'LABLO_ONE', slength: '', speriod: '', type: '0', ref, sign_version: '3', REVENUE_PAYMENT: '12.99' };
   const base = Object.keys(values)
     .sort()
     .map((name) => `${name}=${values[name]}`)
@@ -103,6 +110,24 @@ async function paid(home: HouseholdKeys, ref: string): Promise<void> {
 /** The TV each of the household's licences covers, by `ref` order. */
 const covered = async (home: HouseholdKeys): Promise<(string | null)[]> =>
   (await client.licence.findMany({ where: { householdId: home.householdId }, orderBy: { id: 'asc' }, select: { coveredTvIdHash: true } })).map((row) => row.coveredTvIdHash);
+
+/** What each TV's check answers under the trial's rule: its state, its licence's kind (or none) and what its code holds. */
+async function states(tvs: readonly LicenceKeys[]): Promise<{ state: string; kind: string | null; code: unknown }[]> {
+  const out = [];
+  for (const tv of tvs) {
+    const response = await checkLicence(locking(), request('check', { tvId: tv.tvId, secret: tv.secret, ...APP }));
+    expect(response.status).toBe(200);
+    const token = licenceTokenResponseSchema.parse(await response.json());
+    expect(verifyLicenceToken(token, [SIGNER.publicKey])).toBe(true);
+    const doc = licenceTokenDocSchema.parse(JSON.parse(token.doc));
+    out.push({ state: doc.state, kind: doc.state === 'licensed' ? doc.licence.kind : null, code: doc.codeLicence ?? null });
+  }
+  return out;
+}
+
+const trial = (code: unknown = null) => ({ state: 'trial', kind: null, code });
+const licensed = (kind: string, code: unknown) => ({ state: 'licensed', kind, code });
+const ones = (n: number) => ({ kind: 'one', ones: n });
 
 async function wipe(): Promise<void> {
   for (const table of ['Licence', 'PaymentStart', 'Seat', 'Household', 'Voucher', 'Trial']) await raw.query(`DELETE FROM "${table}"`);
@@ -186,7 +211,7 @@ describe('a start', () => {
     expect(await answer(startPayment(deps(), request('payment', { tvId: tv.tvId, secret: tv.secret, householdId: home.householdId })))).toStrictEqual(refused(400, 'bad_request'));
     expect(await answer(startPayment(deps(), request('payment', '{"tvId":')))).toStrictEqual(refused(400, 'bad_request'));
     expect(await starts()).toStrictEqual([]);
-    expect(await answer(startPayment(deps(), request('payment', { ...startBody(tv, home), store: 'paymentwall', product: 'lifetime' })))).toStrictEqual(STARTED);
+    expect(await answer(startPayment(deps(), request('payment', { ...startBody(tv, home), store: 'paymentwall', product: 'one' })))).toStrictEqual(STARTED);
   });
 
   it('shares the purchase rate limit: 20 in 10 minutes from one address, counted before the body is read', async () => {
@@ -200,13 +225,15 @@ describe('a start', () => {
 });
 
 describe('the pingback', () => {
-  it('writes the started TV as the licence’s covered TV: a later TV of the code, not the first', async () => {
+  it('writes the started TV as the One’s covered TV: a later TV of the code, licensed, while the first two keep their trial', async () => {
     const [first, second, third] = [newTv(), newTv(), newTv()];
     const home = await code([first, second, third]);
+    expect(await states([first, second, third])).toStrictEqual([trial(), trial(), trial()]);
     expect(await start(third, home)).toStrictEqual(STARTED);
     clock += 10 * MINUTE;
     await paid(home, 'b-90b1-1');
     expect(await covered(home)).toStrictEqual([third.tvIdHash]);
+    expect(await states([first, second, third])).toStrictEqual([trial(ones(1)), trial(ones(1)), licensed('one', ones(1))]);
   });
 
   it('takes a start just under PAYMENT_START_MS old; at that age or with none, names no TV', async () => {
@@ -214,12 +241,17 @@ describe('the pingback', () => {
     const [first, second] = [newTv(), newTv()];
     const home = await code([first, second]);
     await paid(home, 'b-none');
+    // A One that names no TV covers the earliest-added one.
+    expect(await states([first, second])).toStrictEqual([licensed('one', ones(1)), trial(ones(1))]);
     expect(await start(second, home)).toStrictEqual(STARTED);
     clock += PAYMENT_START_MS - 1;
     await paid(home, 'b-young');
+    expect(await states([first, second])).toStrictEqual([licensed('one', ones(2)), licensed('one', ones(2))]);
     clock += 1;
     await paid(home, 'b-old');
     expect(await covered(home)).toStrictEqual([null, second.tvIdHash, null]);
+    // Three Ones, two TVs: the third covers no one.
+    expect(await states([first, second])).toStrictEqual([licensed('one', ones(3)), licensed('one', ones(3))]);
   });
 
   it('reads only its own household’s start', async () => {
@@ -228,6 +260,8 @@ describe('the pingback', () => {
     expect(await start(b, homeB)).toStrictEqual(STARTED);
     await paid(homeA, 'b-a');
     expect(await covered(homeA)).toStrictEqual([null]);
+    // homeA's One covers its own TV; homeB, which started a payment, got nothing.
+    expect(await states([a, b])).toStrictEqual([licensed('one', ones(1)), trial()]);
   });
 
   it('keeps a resent purchase’s TV when another TV started since', async () => {
@@ -235,10 +269,12 @@ describe('the pingback', () => {
     const home = await code([first, second]);
     expect(await start(second, home)).toStrictEqual(STARTED);
     await paid(home, 'b-resent');
+    expect(await states([first, second])).toStrictEqual([trial(ones(1)), licensed('one', ones(1))]);
     clock += MINUTE;
     expect(await start(first, home)).toStrictEqual(STARTED);
     await paid(home, 'b-resent');
     expect(await covered(home)).toStrictEqual([second.tvIdHash]);
+    expect(await states([first, second])).toStrictEqual([trial(ones(1)), licensed('one', ones(1))]);
   });
 });
 

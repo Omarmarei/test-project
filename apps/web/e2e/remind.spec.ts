@@ -5,7 +5,7 @@ import { mailLinkResponseSchema } from '@lablo/protocol';
 import { EMAIL_CONFIRM_HOURS, LEGAL_CONTACT } from '@lablo/protocol/legal';
 import { phoneCsp } from '../next.config';
 import { t } from '../src/phone/catalog';
-import { LANGS } from '../src/phone/lang';
+import { LANGS, LOCALES } from '../src/phone/lang';
 import { BUYER_STOP, recipientHash, signedId } from '../src/server/mail-token';
 import { E2E_CRON_ENV, E2E_MAIL_ENV } from '../test/web-db';
 import { fits, siteChrome } from './link-pages';
@@ -20,7 +20,7 @@ import { expect, orderPingback, sql, test } from './support';
  *
  * The page's tests make their own rows and sign the link with the e2e server's made-up mail
  * secret; the code mail's test (step 87b1) follows a real order's mail to its one-click stop, and
- * the reminder's (step 87d) a seeded pass's.
+ * the reminder's (step 87d) a seeded pass voucher's (decision 20: no product sold is a pass).
  *
  * A household's reminders (step 87f2): a scripted TV seated in a new household asks for its
  * 2-hour link; `/remind?t=` takes an address, the confirmation mail's link opens
@@ -48,7 +48,8 @@ async function seed(label: string): Promise<Buyer> {
   const orders = [`o${hex(16)}`, `o${hex(16)}`];
   const household = `e2e-household-${hex(12)}`.padEnd(43, 'h');
   const rows = [`b${hex(16)}`, `b${hex(16)}`, `b${hex(16)}`, `b${hex(16)}`];
-  for (const order of orders) expect(await sql('INSERT INTO "WebOrder" ("id", "kind", "codeHash") VALUES ($1, $2, $3)', [order, 'pass', `e2e-code-${hex(12)}`.padEnd(43, 'c')])).toBe(1);
+  // Decision 20: the website's products, a One and a Home.
+  for (const [i, order] of orders.entries()) expect(await sql('INSERT INTO "WebOrder" ("id", "kind", "codeHash") VALUES ($1, $2, $3)', [order, i === 0 ? 'one' : 'home', `e2e-code-${hex(12)}`.padEnd(43, 'c')])).toBe(1);
   expect(await sql('INSERT INTO "Household" ("id", "authHash") VALUES ($1, $2)', [household, 'a'.repeat(43)])).toBe(1);
   const insert = 'INSERT INTO "BuyerMail" ("id", "email", "lang", "orderId", "householdId", "gift", "mailTries") VALUES ($1, $2, $3, $4, $5, $6, 0)';
   expect(await sql(insert, [rows[0], email, 'en', orders[0], null, false])).toBe(1);
@@ -165,7 +166,7 @@ test.describe('the daily job (Vercel’s cron)', () => {
    */
   test('an order given with an address: the paid pingback answers OK, then mails the code (refused there and by the daily job, sent by its next run); the mail’s stop works', async ({ request, address }) => {
     const email = `e2e-code-mail-${hex(6)}@example.com`;
-    const made = await request.post('/v1/licence/order', { headers: { 'x-forwarded-for': address }, data: { product: 'lifetime', lang: 'en', email } });
+    const made = await request.post('/v1/licence/order', { headers: { 'x-forwarded-for': address }, data: { product: 'home', lang: 'en', email } });
     expect(made.status()).toBe(201);
     const { order, code } = (await made.json()) as { order: string; code: string };
     const tries = (n: number) => sql('SELECT 1 FROM "BuyerMail" WHERE "orderId" = $1 AND "mailTries" = $2 AND "mailedAt" IS NULL', [order, n]);
@@ -176,7 +177,7 @@ test.describe('the daily job (Vercel’s cron)', () => {
       const switched = (on: boolean) => request.post(`/dev/mail?to=${encodeURIComponent(email)}&refuse=${on ? 1 : 0}`);
       expect((await switched(true)).status()).toBe(200);
       const ref = `e2e-87b1-${hex(6)}`;
-      const paid = await orderPingback(request, address, order, 'LABLO_LIFETIME', '0', ref);
+      const paid = await orderPingback(request, address, order, 'LABLO_HOME', '0', ref);
       expect([paid.status(), await paid.text()]).toEqual([200, 'OK']);
       await expect.poll(() => tries(1), { timeout: 10_000 }).toBe(1);
       expect((await daily()).status()).toBe(401);
@@ -207,25 +208,28 @@ test.describe('the daily job (Vercel’s cron)', () => {
   });
 
   /**
-   * Step 87d under `next start`, with step 87f's household rows (87h's "Done when"): a pass bought
-   * for oneself, used by a TV that then joined a household, whose end is 20 days away. The daily
-   * route (with the cron's bearer) mails its 30-day reminder to the order's address once, though
-   * the household has its own confirmed row with that address too: in the newer row's language (the
-   * order's Arabic), dated in UTC, with the buy page's link. The household's other confirmed
-   * address (a TV-store buyer's, given from the TV's QR) gets its own, in its language. A gift whose
-   * pass ends the same day gets none. The next run sends nothing more. The one-click stop deletes
+   * Step 87d under `next start`, with step 87f's household rows (87h's "Done when"), in decision
+   * 20's kinds (step 90b1): no product sold is a pass any more, so the pass is a pass voucher's (a
+   * beta tester's or a reviewer's) on a household, its end 20 days away. The daily route (with the
+   * cron's bearer) mails its 30-day reminder once to each of the household's confirmed addresses,
+   * in that row's language, dated in UTC, with the buy page's link. One of them also has a newer
+   * row, of a One it bought for itself: a One never ends, so that row calls for no reminder and
+   * doesn't set the language. A gift One's address gets none. Both Ones' rows (used codes whose
+   * mail went) go in that run's sweep. The next run sends nothing more. The one-click stop deletes
    * every row of its address and its claim, and leaves the other address's.
    */
-  test('a pass that ends in 20 days, on a TV in a household: the daily route mails one 30-day reminder to each address, in the newer row’s language, none for a gift; a stop deletes its address’s rows and claim', async ({ request, address }) => {
+  test('a pass voucher’s licence that ends in 20 days, on a household: the daily route mails one 30-day reminder to each confirmed address, in its row’s language; none about a One bought for oneself or a gift (their rows swept); a stop deletes its address’s rows and claim', async ({ request, address }) => {
     const DAY = 86_400_000;
     const email = `e2e-reminder-${hex(6)}@example.com`;
     const homeEmail = `e2e-reminder-home-${hex(6)}@example.com`;
     const giftEmail = `e2e-reminder-gift-${hex(6)}@example.com`;
     const tv = `e2e-tv-${hex(12)}`.padEnd(43, 't');
+    const oneTv = `e2e-tv-${hex(12)}`.padEnd(43, 't');
     const giftTv = `e2e-tv-${hex(12)}`.padEnd(43, 't');
     const home = `e2e-household-${hex(12)}`.padEnd(43, 'h');
     const order = `o${hex(16)}`;
     const giftOrder = `o${hex(16)}`;
+    const passHash = `e2e-code-${hex(12)}`.padEnd(43, 'c');
     const codeHash = `e2e-code-${hex(12)}`.padEnd(43, 'c');
     const giftCodeHash = `e2e-code-${hex(12)}`.padEnd(43, 'c');
     const row = `b${hex(16)}`;
@@ -236,26 +240,29 @@ test.describe('the daily job (Vercel’s cron)', () => {
     const at = (ms: number): string => new Date(ms).toISOString();
     const end = now + 20 * DAY;
     const bought = at(now - 345 * DAY);
-    // The household's rows are older than the order's, so the order's row is the newer one.
+    // The household's rows are older than the One's order row, so that one is the address's newer row.
     const confirmed = at(now - 346 * DAY);
     const daily = () => request.get('/v1/cron/daily', { headers: { authorization: `Bearer ${E2E_CRON_ENV.CRON_SECRET}` } });
     const mails = async (to: string) => ((await (await request.get(`/dev/mail?to=${encodeURIComponent(to)}`)).json()) as { mails: { subject: string; text: string; headers: Record<string, string> }[] }).mails;
     const claims = (to: string) => sql('SELECT 1 FROM "BuyerReminder" WHERE "owner" = $1 AND "recipientHash" = $2 AND "stage" = 30', [home, recipientHash(to, SECRET)]);
     const links = (text: string) => text.split('\n').filter((line) => line.includes('://')).map((line) => new URL(line).pathname + new URL(line).search);
     try {
-      for (const id of [tv, giftTv]) expect(await sql('INSERT INTO "Trial" ("tvIdHash", "secretHash", "platform") VALUES ($1, $2, $3)', [id, 's'.repeat(43), 'webos'])).toBe(1);
+      for (const id of [tv, oneTv, giftTv]) expect(await sql('INSERT INTO "Trial" ("tvIdHash", "secretHash", "platform") VALUES ($1, $2, $3)', [id, 's'.repeat(43), 'webos'])).toBe(1);
       expect(await sql('INSERT INTO "Household" ("id", "authHash") VALUES ($1, $2)', [home, 'a'.repeat(43)])).toBe(1);
       expect(await sql('INSERT INTO "Seat" ("id", "householdId", "tvIdHash", "labelNonce", "labelCt") VALUES ($1, $2, $3, $4, $5)', [`seat-${hex(8)}`, home, tv, 'nonce', 'ct'])).toBe(1);
       const webOrder = 'INSERT INTO "WebOrder" ("id", "kind", "codeHash", "refHash", "createdAt", "paidAt") VALUES ($1, $2, $3, $4, $5::timestamp, $5::timestamp)';
       const voucher = 'INSERT INTO "Voucher" ("codeHash", "kind", "maxUses", "uses") VALUES ($1, $2, 1, 1)';
       const licence = 'INSERT INTO "Licence" ("householdId", "tvIdHash", "kind", "until", "store", "receiptHash", "voucherHash", "createdAt") VALUES ($1, $2, $3, $4::timestamp, $5, $6, $7, $8::timestamp)';
+      // The household's pass: a pass voucher's, used on the household's TV (no order).
+      expect(await sql(voucher, [passHash, 'pass'])).toBe(1);
+      expect(await sql(licence, [home, null, 'pass', at(end), 'voucher', `e2e-receipt-${hex(12)}`, passHash, bought])).toBe(1);
+      // A One bought for oneself and a gift One, each used by a TV on no Lablo code: no end.
       for (const [id, hash] of [[order, codeHash], [giftOrder, giftCodeHash]] as const) {
-        expect(await sql(webOrder, [id, 'pass', hash, `e2e-ref-${hex(12)}`, bought])).toBe(1);
-        expect(await sql(voucher, [hash, 'pass'])).toBe(1);
+        expect(await sql(webOrder, [id, 'one', hash, `e2e-ref-${hex(12)}`, bought])).toBe(1);
+        expect(await sql(voucher, [hash, 'one'])).toBe(1);
       }
-      // The TV joined the household after using the code, so its licence is the household's (as `seatIn` moves it).
-      expect(await sql(licence, [home, null, 'pass', at(end), 'voucher', `e2e-receipt-${hex(12)}`, codeHash, bought])).toBe(1);
-      expect(await sql(licence, [null, giftTv, 'pass', at(end), 'voucher', `e2e-receipt-${hex(12)}`, giftCodeHash, bought])).toBe(1);
+      expect(await sql(licence, [null, oneTv, 'one', null, 'voucher', `e2e-receipt-${hex(12)}`, codeHash, bought])).toBe(1);
+      expect(await sql(licence, [null, giftTv, 'one', null, 'voucher', `e2e-receipt-${hex(12)}`, giftCodeHash, bought])).toBe(1);
       const buyerRow = 'INSERT INTO "BuyerMail" ("id", "email", "lang", "orderId", "gift", "mailTries", "createdAt", "mailedAt") VALUES ($1, $2, $3, $4, $5, 0, $6::timestamp, $6::timestamp)';
       expect(await sql(buyerRow, [row, email, 'ar', order, false, bought])).toBe(1);
       expect(await sql(buyerRow, [giftRow, giftEmail, 'en', giftOrder, true, bought])).toBe(1);
@@ -267,15 +274,18 @@ test.describe('the daily job (Vercel’s cron)', () => {
       expect([first.status(), first.headers()['cache-control']]).toEqual([200, 'no-store']);
       expect(((await first.json()) as { reminders: { sent: number } }).reminders.sent).toBeGreaterThanOrEqual(2);
       await expect.poll(async () => [(await mails(email)).length, (await mails(homeEmail)).length], { timeout: 10_000 }).toEqual([1, 1]);
+      // In the household row's French, not the One's newer Arabic row's.
       const [mail] = await mails(email);
-      const date = new Intl.DateTimeFormat('ar-u-nu-latn', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' }).format(end);
+      const date = new Intl.DateTimeFormat(LOCALES.fr, { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' }).format(end);
       expect(mail!.subject).toContain(date);
-      expect(links(mail!.text)).toEqual(['/buy?lang=ar', `/remind/stop?t=${encodeURIComponent(signedId(BUYER_STOP, row, SECRET))}&lang=ar`]);
+      expect(links(mail!.text)).toEqual(['/buy?lang=fr', `/remind/stop?t=${encodeURIComponent(signedId(BUYER_STOP, homeRows[0], SECRET))}&lang=fr`]);
       const [homeMail] = await mails(homeEmail);
       expect(links(homeMail!.text)).toEqual(['/buy?lang=es', `/remind/stop?t=${encodeURIComponent(signedId(BUYER_STOP, homeRows[1], SECRET))}&lang=es`]);
       expect([await claims(email), await claims(homeEmail)]).toEqual([1, 1]);
       expect(await mails(giftEmail)).toEqual([]);
       expect(await sql('SELECT 1 FROM "BuyerReminder" WHERE "recipientHash" = $1', [recipientHash(giftEmail, SECRET)])).toBe(0);
+      // The Ones' rows: used codes whose mail went, so the run's sweep took them (decision 20: any kind but a pass).
+      expect(await sql('SELECT 1 FROM "BuyerMail" WHERE "id" = ANY($1)', [[row, giftRow]])).toBe(0);
 
       expect((await daily()).status()).toBe(200);
       expect([(await mails(email)).length, (await mails(homeEmail)).length, (await mails(giftEmail)).length]).toEqual([1, 1, 0]);
@@ -286,14 +296,14 @@ test.describe('the daily job (Vercel’s cron)', () => {
       expect([await sql('SELECT 1 FROM "BuyerMail" WHERE "email" = $1', [email]), await claims(email)]).toEqual([0, 0]);
       expect([await sql('SELECT 1 FROM "BuyerMail" WHERE "email" = $1', [homeEmail]), await claims(homeEmail)]).toEqual([1, 1]);
     } finally {
-      await sql('DELETE FROM "BuyerReminder" WHERE "owner" = ANY($1)', [[home, tv, giftTv]]);
+      await sql('DELETE FROM "BuyerReminder" WHERE "owner" = ANY($1)', [[home, tv, oneTv, giftTv]]);
       await sql('DELETE FROM "BuyerMail" WHERE "id" = ANY($1)', [[row, giftRow, ...homeRows]]);
-      await sql('DELETE FROM "Licence" WHERE "voucherHash" = ANY($1)', [[codeHash, giftCodeHash]]);
-      await sql('DELETE FROM "Voucher" WHERE "codeHash" = ANY($1)', [[codeHash, giftCodeHash]]);
+      await sql('DELETE FROM "Licence" WHERE "voucherHash" = ANY($1)', [[passHash, codeHash, giftCodeHash]]);
+      await sql('DELETE FROM "Voucher" WHERE "codeHash" = ANY($1)', [[passHash, codeHash, giftCodeHash]]);
       await sql('DELETE FROM "WebOrder" WHERE "id" = ANY($1)', [[order, giftOrder]]);
       await sql('DELETE FROM "Seat" WHERE "householdId" = $1', [home]);
       await sql('DELETE FROM "Household" WHERE "id" = $1', [home]);
-      await sql('DELETE FROM "Trial" WHERE "tvIdHash" = ANY($1)', [[tv, giftTv]]);
+      await sql('DELETE FROM "Trial" WHERE "tvIdHash" = ANY($1)', [[tv, oneTv, giftTv]]);
     }
   });
 });
@@ -498,7 +508,7 @@ for (const lang of ['en', 'ar'] as const) {
       const other = await tvHome(request, address);
       await page.goto(`/buy?h=${home.householdId}&m=${encodeURIComponent(other.link)}&lang=${lang}`);
       await expect(page.getByTestId('buy')).toHaveAttribute('data-view', 'offers');
-      await expect(page.getByTestId('buy-offer-pass')).toBeVisible();
+      await expect(page.getByTestId('buy-offer-one')).toBeVisible();
       await expect(page.getByTestId('buy-remind')).toHaveCount(0);
 
       await page.goto(`/buy?h=${home.householdId}&m=${encodeURIComponent(home.link)}&lang=${lang}`);
@@ -506,7 +516,7 @@ for (const lang of ['en', 'ar'] as const) {
       await expect(box.getByRole('heading', { level: 2 })).toHaveText(t(lang, 'buy.remindTitle'));
       await expect(page.getByTestId('buy-remind-line')).toHaveText(t(lang, 'buy.remindLine'));
       await expect(page.getByTestId('buy-remind-send')).toBeEnabled();
-      expect(await page.getByTestId('buy-remind').evaluate((element) => element.compareDocumentPosition(document.querySelector('[data-testid=buy-offer-pass]')!) & Node.DOCUMENT_POSITION_FOLLOWING)).toBeTruthy();
+      expect(await page.getByTestId('buy-remind').evaluate((element) => element.compareDocumentPosition(document.querySelector('[data-testid=buy-offer-one]')!) & Node.DOCUMENT_POSITION_FOLLOWING)).toBeTruthy();
       await expect(page.getByTestId('buy-privacy')).toHaveText(t(lang, 'buy.privacy'));
       await fits(page, '[data-testid=buy-remind]', `buy-remind-${lang}`);
 
@@ -536,9 +546,9 @@ for (const lang of ['en', 'ar'] as const) {
         },
         { times: 1 },
       );
-      await page.getByTestId('buy-pass').click();
+      await page.getByTestId('buy-one').click();
       await expect.poll(() => body).not.toBe('');
-      expect(JSON.parse(body)).toStrictEqual({ product: 'pass', lang: to, household: home.householdId });
+      expect(JSON.parse(body)).toStrictEqual({ product: 'one', lang: to, household: home.householdId });
     } finally {
       await cleanHome(home);
     }

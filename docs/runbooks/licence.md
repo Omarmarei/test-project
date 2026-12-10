@@ -27,7 +27,7 @@ database work); the routes the TVs call are in [web.md](web.md) "The licence rou
 ## The commands
 | Command | Does | Writes |
 |---|---|---|
-| `pnpm licence voucher --kind lifetime\|pass\|lock [--uses N] [--count M] [--yes]` | makes M codes (1–500, default 1) of N uses each (1–1000, default 1) | with `--yes` |
+| `pnpm licence voucher --kind one\|home\|pass\|lock [--uses N] [--count M] [--yes]` | makes M codes (1–500, default 1) of N uses each (1–1000, default 1) | with `--yes` |
 | `pnpm licence refund --store samsung\|paymentwall\|fake --ref <ref> [--yes]` | refunds the licence of that purchase | with `--yes` |
 | `pnpm licence refund --licence <number> [--yes]` | refunds that licence | with `--yes` |
 | `pnpm licence refund --voucher <code> [--yes]` | refunds every licence the voucher gave and closes it | with `--yes` |
@@ -62,7 +62,7 @@ database work); the routes the TVs call are in [web.md](web.md) "The licence rou
   decides. Where the signed config keeps the lock off for that store and country, the TV stays
   `exempt`; a licence still wins (`licensed`). A TV whose trial a `lock` code ended stays past its
   trial: if the lock comes on there later, it is locked at once. Redeem it before a full-app code.
-- **Beta testers:** one `lifetime` code each, one use: `pnpm licence voucher --kind lifetime --count 20 --yes`.
+- **Beta testers:** one `home` code each, one use (step 90's Q3): `pnpm licence voucher --kind home --count 20 --yes`.
   The licence goes to the tester's household, so their other TVs share it.
 - **Store reviewers** (the tickets promise "a voucher code that unlocks the full app, and another
   that shows the locked state"): for each submission, a `lock` code and a `lifetime` code, a few
@@ -249,7 +249,7 @@ database work); the routes the TVs call are in [web.md](web.md) "The licence rou
 
 ## By hand (locally)
 1. `pnpm web:db`, then `pnpm web:dev`.
-2. `pnpm licence voucher --kind lifetime --yes`: note the code.
+2. `pnpm licence voucher --kind home --yes`: note the code.
 3. Redeem it: `curl -s -X POST http://localhost:3100/v1/licence/redeem -H "content-type: application/json" -d "{\"tvId\":\"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA\",\"secret\":\"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA\",\"platform\":\"webos\",\"appVersion\":\"1.1.0\",\"code\":\"<code>\"}"`:
    the token's doc says `"state":"licensed"`.
 4. `pnpm licence lookup --voucher <code>`: `uses 1 of 1`, one licence, `a TV with no household`.

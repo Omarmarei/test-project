@@ -37,13 +37,14 @@ import { openSettings, settingsRow, toSettingsRow } from './settings-rows';
  * - **The phone** (a Pixel 7) opens that link: the household's offers in the TV's language and the
  *   reminders box, which takes an address; an offer's order goes to Paymentwall's widget with the
  *   household id's 64 hex digits as `uid`.
- * - **The payment:** the pingback for the household; the TV's next check (one every 10 s) is
- *   licensed: the QR screen goes by itself, the code the create made, the page's thanks. Back
- *   from the widget, the phone's page thanks too.
+ * - **The payment:** the pingback for the household, its licence covering the TV that showed the
+ *   QR; the TV's next check (one every 10 s) is licensed: the QR screen goes by itself, the code
+ *   the create made, the page's licence with no end and thanks; the real server's token for the TV
+ *   says the product covers it. Back from the widget, the phone's page thanks too.
  * - **Nothing else:** no post to the purchase route; the code and the household key in no request
  *   the API received.
  *
- * In English a lifetime licence, in Arabic a pass.
+ * In English a Home, in Arabic a One.
  */
 
 /** The real API (`next start`), as playwright.web.config.ts starts it. */
@@ -118,8 +119,8 @@ const text = async (page: Page, id: string): Promise<string> => stripIsolates((a
 const testIds = (page: Page, selector: string): Promise<string[]> => page.locator(selector).evaluateAll((nodes) => nodes.map((n) => n.getAttribute('data-testid') ?? ''));
 
 for (const { locale, tag, product, goodsid } of [
-  { locale: 'en-US', tag: 'en', product: 'lifetime', goodsid: 'LABLO_LIFETIME' },
-  { locale: 'ar-SA', tag: 'ar', product: 'pass', goodsid: 'LABLO_PASS_1Y' },
+  { locale: 'en-US', tag: 'en', product: 'home', goodsid: 'LABLO_HOME' },
+  { locale: 'ar-SA', tag: 'ar', product: 'one', goodsid: 'LABLO_ONE' },
 ] as const) {
   const words = tag === 'ar' ? AR : ENGLISH;
   const next = tag === 'ar' ? 'LEFT' : 'RIGHT';
@@ -141,6 +142,8 @@ for (const { locale, tag, product, goodsid } of [
 
         let householdId = '';
         let tvIdHash = '';
+        /** This TV's own check fields, as its create sent them. */
+        let tvCheck: Record<string, unknown> = {};
         let link = '';
         await test.step('"Buy on your phone": the real household route, this TV as the payment start, then the QR of the household\'s page on the API\'s origin', async () => {
           await openSettings(remote, next);
@@ -157,6 +160,7 @@ for (const { locale, tag, product, goodsid } of [
           const made = JSON.parse(front.received.find((r) => r.path === '/v1/licence/household' && r.method === 'POST')!.body.toString('utf8')) as Record<string, unknown>;
           householdId = String(made.householdId);
           tvIdHash = tokenHash(String(made.tvId))!;
+          tvCheck = { tvId: made.tvId, secret: made.secret, platform: made.platform, appVersion: made.appVersion };
           expect(householdId).toMatch(/^[A-Za-z0-9_-]{43}$/);
           // Step 90b1: the payment start after the create and before the QR (the QR names no TV), kept by the real server.
           expect(front.forwarded.filter((f) => f.method === 'POST' && f.path !== '/v1/licence/check').map((f) => [f.path, f.status])).toEqual([
@@ -224,7 +228,7 @@ for (const { locale, tag, product, goodsid } of [
             REVENUE_PAYMENT: amount,
           });
           expect(paid).toEqual({ status: 200, body: 'OK' });
-          // The TV that showed the QR is the one the licence covers (step 90b1).
+          // The TV that showed the QR is the one the licence names (step 90b1): a One covers it.
           expect(await rows<{ kind: string; coveredTvIdHash: string | null }>('SELECT "kind", "coveredTvIdHash" FROM "Licence" WHERE "householdId" = $1', [householdId])).toEqual([{ kind: product, coveredTvIdHash: tvIdHash }]);
           await expect.poll(() => focus(page), { timeout: 30_000 }).toBe('licence-code/actions/0');
           await expect(page.getByTestId('licence-phone')).toHaveCount(0);
@@ -233,16 +237,18 @@ for (const { locale, tag, product, goodsid } of [
           expect(householdKeys(await deriveHouseholdKey(code)).householdId).toBe(householdId);
         });
 
-        await test.step('"Done": the page thanks; the TV licensed', async () => {
+        await test.step('"Done": the page thanks; the TV licensed with no end, as the real server\'s token says', async () => {
           await remote.press('OK');
           await expect.poll(() => focus(page)).toMatch(/^licence\/actions\//);
           expect(await text(page, 'licence-bought-line')).toBe(words['licence.thanks']);
-          const view = await licence(page);
-          expect(view).toMatchObject({ state: 'licensed', seats: 1, household: true });
-          if (product === 'lifetime') expect(view?.ends).toBeNull();
-          else expect(view?.ends ?? 0).toBeGreaterThan(Date.now() + 360 * DAY);
-          // (A pass's page still offers "Buy a licence", in Close's place for a lifetime: Back.)
+          expect(await text(page, 'licence-heading')).toBe(words['licence.lifetime']);
+          expect(await licence(page)).toMatchObject({ state: 'licensed', ends: null, seats: 1, household: true });
           await remote.go('BACK', settingsRow('licence'));
+          // The real server's token for this TV: the product covers it, and the code holds it.
+          const answer = await fetch(`${front.origin}/v1/licence/check`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(tvCheck) });
+          expect(answer.status).toBe(200);
+          const token = JSON.parse(((await answer.json()) as { doc: string }).doc) as Record<string, unknown>;
+          expect(token).toMatchObject({ tvIdHash, state: 'licensed', licence: { kind: product }, seats: 1, codeLicence: product === 'one' ? { kind: 'one', ones: 1 } : { kind: 'home' } });
         });
 
         await test.step("back from the widget: the phone's page thanks", async () => {

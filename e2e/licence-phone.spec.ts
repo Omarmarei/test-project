@@ -30,8 +30,8 @@ import { misfits } from './text-fit';
  *   right, the waiting line, a check at once. Close goes back to "Buy on your phone" and the
  *   checks go on; OK again runs the create run again (the same household) and shows the same
  *   page. The licence paid on the
- *   phone: the QR screen goes by itself, the code the create made, then the page's lifetime and
- *   thanks. Nothing posted to the purchase route.
+ *   phone (a Home): the QR screen goes by itself, the code the create made, then the page's
+ *   licence with no end and thanks. Nothing posted to the purchase route.
  * - **The switch off** (a rule that says off; no rule at all is licence-buy.spec.ts's config):
  *   today's Buy screen, "I have a voucher" and Close.
  */
@@ -166,7 +166,7 @@ for (const { locale, tag } of [
       expect(creates()).toEqual([200, 200]);
       expect(config.licence.requests.filter((r) => r.path === LICENCE_HOUSEHOLD_PATH).map((r) => (r.body as Record<string, unknown>).householdId)).toEqual([id, id]);
       expect(household()).toBe(id);
-      config.licence.licensed(id, { kind: 'lifetime' });
+      config.licence.licensed(id, { kind: 'home' });
       await expect.poll(() => focus(page), { timeout: 30_000 }).toBe('licence-code/actions/0');
       await expect(phone).toHaveCount(0);
       const code = (await page.getByTestId('licence-code-value').getAttribute('data-code')) ?? '';
@@ -174,7 +174,7 @@ for (const { locale, tag } of [
       expect(householdKeys(await deriveHouseholdKey(code)).householdId).toBe(id);
     });
 
-    await test.step('"Done": the page says lifetime and thanks', async () => {
+    await test.step('"Done": the page says licensed with no end, and thanks', async () => {
       await remote.press('OK');
       await expect.poll(() => focus(page)).toMatch(/^licence\/actions\//);
       expect(await text(page, 'licence-heading')).toBe(words['licence.lifetime']);

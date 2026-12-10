@@ -22,7 +22,7 @@
  * Until step 34 picks a mail provider, `mailSetup()` throws on Vercel and every route here
  * answers 503.
  */
-import type { LicenceProduct } from '@lablo/protocol';
+import type { WebProduct } from '@lablo/protocol';
 import { groupVoucher } from '../buy/format';
 import type { PrismaClient } from '../generated/prisma/client';
 import { t } from '../phone/catalog';
@@ -143,7 +143,7 @@ export function buyerLinks(origin: string, lang: Lang, stop: string): BuyerLinks
 /** What a code mail says: the code, its product, and whether it was bought as a gift. */
 export interface CodeMailOrder {
   readonly code: string;
-  readonly product: LicenceProduct;
+  readonly product: WebProduct;
   readonly gift: boolean;
   /** A new code in place of a lost one (step 87e1): it opens with that, not with the thanks. */
   readonly replaced?: boolean;
@@ -152,22 +152,19 @@ export interface CodeMailOrder {
 /** The code mail to `to`. */
 export function codeMail(to: string, lang: Lang, order: CodeMailOrder, links: BuyerLinks): Mail {
   const words = CODE_MAIL_WORDS[lang];
-  const pass = order.product === 'pass';
   const text = [
     words.hello,
     '',
     order.replaced === true ? words.replaced : order.gift ? words.gift : words.thanks,
-    t(lang, pass ? 'buy.pass' : 'buy.lifetime'),
+    t(lang, `buy.${order.product}`),
     '',
     t(lang, 'buy.mailIntro'),
     groupVoucher(order.code),
     '',
     t(lang, 'buy.use'),
     t(lang, 'buy.useLocked'),
-    ...(pass ? [t(lang, 'buy.passStarts')] : []),
     '',
     words.keep,
-    ...(pass && !order.gift ? [words.reminders] : []),
     '',
     words.notYou,
     '',
@@ -201,7 +198,7 @@ interface ClaimedRow {
   readonly lang: Lang;
   readonly gift: boolean;
   readonly sealedCode: string;
-  readonly kind: LicenceProduct;
+  readonly kind: WebProduct;
 }
 
 /**
@@ -231,6 +228,7 @@ export async function deliverCodeMail(deps: CodeMailDeps, orderId: string, origi
       AND (b."mailedAt" IS NULL OR b."mailedAt" <= ${new Date(now - CODE_MAIL_CLAIM_MS)}::timestamp(3))
       AND o."paidAt" IS NOT NULL AND o."refundedAt" IS NULL
       AND o."paidAt" > ${new Date(now - CODE_MAIL_RETRY_MS)}::timestamp(3)
+      AND o."kind" IN ('one', 'home')
     RETURNING b."id", b."email", b."lang", b."gift", b."sealedCode", o."kind"`;
   if (row === undefined) return 'none';
   try {
@@ -284,7 +282,7 @@ export const BUYER_UNUSED_KEPT_MS = 365 * 86_400_000;
 /**
  * Deletes at most `max` order rows (the daily job's, step 87c) that are no longer needed:
  * - a code still **unused** `BUYER_UNUSED_KEPT_MS` after its payment;
- * - a **used** code that is a lifetime or a gift, once its mail went (or its 7 days ended): no
+ * - a **used** code that is not a pass (a One or a Home, which never end) or a gift, once its mail went (or its 7 days ended): no
  *   reminder will be sent about it.
  *
  * "Used" is a licence given by the order's code (a reissue moves the order to its new code). A used
@@ -299,7 +297,7 @@ export function sweepBuyerMails(client: PrismaClient, now: number, max: number):
       WHERE o."paidAt" IS NOT NULL AND (
         (o."paidAt" <= ${new Date(now - BUYER_UNUSED_KEPT_MS)}::timestamp(3)
           AND NOT EXISTS (SELECT 1 FROM "Licence" AS l WHERE l."voucherHash" = o."codeHash"))
-        OR ((o."kind" = 'lifetime' OR b."gift") AND b."sealedCode" IS NULL
+        OR ((o."kind" <> 'pass' OR b."gift") AND b."sealedCode" IS NULL
           AND EXISTS (SELECT 1 FROM "Licence" AS l WHERE l."voucherHash" = o."codeHash")))
       ORDER BY o."paidAt", b."id" LIMIT ${max}
     )`;

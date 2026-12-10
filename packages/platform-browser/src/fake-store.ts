@@ -3,13 +3,13 @@
  * receipts as they come (store `fake`), outside production only.
  *
  * The page's query steers it:
- * - `?store-pass=<text>` and `?store-lifetime=<text>`: each product's price text (default
+ * - `?store-one=<text>` and `?store-home=<text>`: each product's price text (default
  *   `FAKE_STORE_PRICES`); an empty one leaves that product out, as a store that doesn't sell it here;
  * - `?country=XX`: the country it sells in (two capital letters; otherwise `US`), the same override
  *   as the device info's;
  * - `?store=cancel`: the viewer cancels each purchase; `?store=fail`: the store fails it;
  *   `?store=none`: it can't sell here (no shelf, and a purchase fails);
- * - `?store-held=pass` or `lifetime` (step 76a2): it holds a purchase of that product the server
+ * - `?store-held=one` or `home` (step 76a2): it holds a purchase of that product the server
  *   doesn't have yet (as Samsung's unapplied invoice), which the first `restore()` gives.
  *
  * A purchase gives a receipt `fake-` and 32 hex digits. `restore()` gives nothing else: a purchase
@@ -19,7 +19,7 @@ import type { ReceiptStore, StoreBuy, StoreOffer, StoreProduct, StoreReceipt, St
 import { STORE_PRODUCTS } from '@lablo/platform-api';
 
 /** Made-up price text, for a store whose query names none. */
-export const FAKE_STORE_PRICES: Readonly<Record<StoreProduct, string>> = { pass: 'US$19.99', lifetime: 'US$49.99' };
+export const FAKE_STORE_PRICES: Readonly<Record<StoreProduct, string>> = { one: 'US$12.99', home: 'US$24.99' };
 
 /** Samsung's `OrderCustomID` is at most 100 characters; the fake holds the app to it. */
 const CUSTOM_ID_MAX = 100;

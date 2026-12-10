@@ -87,6 +87,7 @@ export {
   seatSchema,
   storeRef,
   voucherCode,
+  WEB_PRODUCTS,
 } from './licence';
 export type {
   CodeLicence,
@@ -114,6 +115,7 @@ export type {
   SeatListResponse,
   SeatRemoveRefusal,
   SeatRemoveRequest,
+  WebProduct,
 } from './licence';
 
 export { compareVersions, licenceRuleFor, matchesRule, RULE_DAY_MS, trialEndsAt, versionParts } from './rules';

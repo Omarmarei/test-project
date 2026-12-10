@@ -89,10 +89,10 @@ describe('createBrowserPlatform', () => {
     const steered = createBrowserPlatform(fakeEnv({ search: '?store=cancel&country=SA' }));
     expect(steered.store!.id).toBe('fake');
     expect((await steered.store!.products())!.country).toBe('SA');
-    expect(await steered.store!.buy('pass', 'A'.repeat(43))).toEqual({ ok: false, failure: 'cancelled' });
-    const platform = createBrowserPlatform(fakeEnv({ search: '?store-held=lifetime' }));
-    expect((await platform.store!.buy('pass', 'A'.repeat(43))).ok).toBe(true);
-    expect(await platform.store!.restore('A'.repeat(43))).toEqual([{ product: 'lifetime', receipt: expect.stringMatching(/^fake-[0-9a-f]{32}$/) as unknown as string }]);
+    expect(await steered.store!.buy('one', 'A'.repeat(43))).toEqual({ ok: false, failure: 'cancelled' });
+    const platform = createBrowserPlatform(fakeEnv({ search: '?store-held=home' }));
+    expect((await platform.store!.buy('one', 'A'.repeat(43))).ok).toBe(true);
+    expect(await platform.store!.restore('A'.repeat(43))).toEqual([{ product: 'home', receipt: expect.stringMatching(/^fake-[0-9a-f]{32}$/) as unknown as string }]);
     expect(await platform.store!.restore('A'.repeat(43))).toEqual([]);
   });
 

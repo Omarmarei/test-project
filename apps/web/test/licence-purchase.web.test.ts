@@ -10,7 +10,7 @@ import * as purchaseRouteModule from '../src/app/v1/licence/purchase/route';
 import type { PrismaClient } from '../src/generated/prisma/client';
 import { createDb } from '../src/server/db';
 import type { LicenceDeps } from '../src/server/licence';
-import { createHousehold, joinHousehold, LICENCE_LIMITS, LICENCE_PASS_MS, licenceRoute, purchaseLicence } from '../src/server/licence';
+import { checkLicence, createHousehold, joinHousehold, LICENCE_LIMITS, licenceRoute, purchaseLicence } from '../src/server/licence';
 import { LicenceSetupError, resetLicenceSetup } from '../src/server/licence-setup';
 import { MemoryRateLimiter } from '../src/server/rate-limit';
 import { ServiceError } from '../src/server/service-request';
@@ -24,6 +24,8 @@ import { checkValue, resetSamsungCheckout } from '../src/server/stores/samsung-d
  * Postgres, with Samsung Checkout played by a fake (the DPI client's own calls are
  * samsung-dpi.test.ts's). The licence joins the household the request proves; the receipt is kept
  * only as a hash; Samsung's invoice is listed for the household, verified, written, then applied.
+ * Decision 20: the products are a One, a Home and the upgrade, none of which ends; the TV that
+ * bought it is the one a One covers (`coveredTvIdHash`).
  */
 
 const url = inject('databaseUrl');
@@ -32,7 +34,6 @@ let raw: pg.Client;
 
 const T0 = Date.UTC(2026, 11, 1, 9, 0, 0);
 const DAY = 86_400_000;
-const YEAR = 365 * DAY;
 let clock: number;
 let limiter: MemoryRateLimiter;
 
@@ -56,7 +57,7 @@ class FakeSamsung implements SamsungCheckout {
   /** Runs inside `apply`, before it marks the invoice applied (the test reads the rows there). */
   onApply: (() => Promise<void>) | null = null;
 
-  buy(invoiceId: string, customId: string, itemId = 'LABLO_PASS_1Y', changes: Partial<Bought> = {}): void {
+  buy(invoiceId: string, customId: string, itemId = 'LABLO_ONE', changes: Partial<Bought> = {}): void {
     this.invoices.set(invoiceId, { customId, itemId, cancelled: false, applied: false, ...changes });
   }
 
@@ -152,18 +153,27 @@ function tokenDoc(got: Answer, key: string = SIGNER.publicKey): LicenceTokenDoc 
   return licenceTokenDocSchema.parse(JSON.parse(token.doc));
 }
 
-const licences = () => client.licence.findMany({ orderBy: { id: 'asc' }, select: { householdId: true, tvIdHash: true, kind: true, until: true, store: true, receiptHash: true, voucherHash: true, refundedAt: true, createdAt: true } });
-const row = (householdId: string, kind: string, store: string, receipt: string, at = T0) => ({
+const licences = () =>
+  client.licence.findMany({ orderBy: { id: 'asc' }, select: { householdId: true, tvIdHash: true, kind: true, until: true, store: true, receiptHash: true, voucherHash: true, coveredTvIdHash: true, refundedAt: true, createdAt: true } });
+/** A purchase's row: no end (no product sold ends), and `buyer`, the TV that bought it, as the TV a One covers. */
+const row = (householdId: string, kind: string, store: string, receipt: string, buyer: LicenceKeys, at = T0) => ({
   householdId,
   tvIdHash: null,
   kind,
-  until: kind === 'lifetime' ? null : new Date(at + LICENCE_PASS_MS),
+  until: null,
   store,
   receiptHash: storeRefHash(receipt),
   voucherHash: null,
+  coveredTvIdHash: buyer.tvIdHash,
   refundedAt: null,
   createdAt: new Date(at),
 });
+
+/** What a TV's check answers now under `d`: its state, its licence's kind (or none) and what its code holds. */
+async function stateOf(tv: LicenceKeys, d: LicenceDeps): Promise<{ state: string; kind: string | null; code: unknown }> {
+  const token = tokenDoc(await call(checkLicence, 'check', tvBody(tv), d));
+  return { state: token.state, kind: token.state === 'licensed' ? token.licence.kind : null, code: token.codeLicence ?? null };
+}
 
 async function wipe(): Promise<void> {
   for (const table of ['Licence', 'Seat', 'Household', 'Voucher', 'Trial']) await raw.query(`DELETE FROM "${table}"`);
@@ -199,60 +209,84 @@ beforeEach(async () => {
 afterEach(() => vi.restoreAllMocks());
 
 describe('a purchase in the fake store', () => {
-  it('gives the household a lifetime licence, kept with the receipt’s hash: the seated TV is licensed', async () => {
+  it('gives the household a Home, kept with the receipt’s hash: the seated TV is licensed', async () => {
     const { tv, home } = await seatedHome(locked());
-    expect(tokenDoc(await buy(tv, home, 'fake', 'lifetime', 'fake-1_A', locked()))).toStrictEqual({
+    expect(tokenDoc(await buy(tv, home, 'fake', 'home', 'fake-1_A', locked()))).toStrictEqual({
       v: 1,
       tvIdHash: tv.tvIdHash,
       state: 'licensed',
-      licence: { kind: 'lifetime' },
+      licence: { kind: 'home' },
       seats: 1,
       serverNow: T0,
       expiresAt: T0 + 7 * DAY,
       codeLicence: { kind: 'home' },
     });
-    expect(await licences()).toStrictEqual([row(home.householdId, 'lifetime', 'fake', 'fake-1_A')]);
     // The TV that bought it (decision 20): the one a One covers.
-    expect(await client.licence.findMany({ select: { coveredTvIdHash: true } })).toStrictEqual([{ coveredTvIdHash: tv.tvIdHash }]);
+    expect(await licences()).toStrictEqual([row(home.householdId, 'home', 'fake', 'fake-1_A', tv)]);
     expect(samsung.calls).toStrictEqual([]);
   });
 
-  it('of a pass gives a year from now', async () => {
-    const { tv, home } = await seatedHome();
+  it('of a One covers the TV that bought it, with no end', async () => {
+    const { tv, home } = await seatedHome(locked());
     clock = T0 + DAY;
-    expect(tokenDoc(await buy(tv, home, 'fake', 'pass', 'fake-2'))).toMatchObject({ state: 'licensed', licence: { kind: 'pass', until: T0 + DAY + YEAR } });
-    expect(await licences()).toStrictEqual([row(home.householdId, 'pass', 'fake', 'fake-2', T0 + DAY)]);
+    expect(tokenDoc(await buy(tv, home, 'fake', 'one', 'fake-2', locked()))).toMatchObject({ state: 'licensed', licence: { kind: 'one' }, codeLicence: { kind: 'one', ones: 1 } });
+    expect(await licences()).toStrictEqual([row(home.householdId, 'one', 'fake', 'fake-2', tv, T0 + DAY)]);
+    // It never ends.
+    clock = T0 + 3 * 365 * DAY;
+    expect(await stateOf(tv, locked())).toStrictEqual({ state: 'licensed', kind: 'one', code: { kind: 'one', ones: 1 } });
+  });
+
+  it('of a One by the code’s second TV covers that TV, not the first: the first stays in its trial', async () => {
+    const [first, second] = [newTv(), newTv()];
+    const home = newHome();
+    expect(tokenDoc(await create(first, home, locked()))).toMatchObject({ state: 'trial', seats: 1 });
+    clock = T0 + 60_000;
+    expect(tokenDoc(await join(second, home, locked()))).toMatchObject({ state: 'trial', seats: 2 });
+    clock = T0 + DAY;
+    expect(tokenDoc(await buy(second, home, 'fake', 'one', 'fake-11', locked()))).toMatchObject({ tvIdHash: second.tvIdHash, state: 'licensed', licence: { kind: 'one' }, seats: 2, codeLicence: { kind: 'one', ones: 1 } });
+    expect(await licences()).toStrictEqual([row(home.householdId, 'one', 'fake', 'fake-11', second, T0 + DAY)]);
+    const ONE = { kind: 'one', ones: 1 };
+    expect([await stateOf(first, locked()), await stateOf(second, locked())]).toStrictEqual([
+      { state: 'trial', kind: null, code: ONE },
+      { state: 'licensed', kind: 'one', code: ONE },
+    ]);
+    // Once the trial is over, the first locks and the second stays licensed.
+    clock = T0 + 45 * DAY;
+    expect([await stateOf(first, locked()), await stateOf(second, locked())]).toStrictEqual([
+      { state: 'locked', kind: null, code: ONE },
+      { state: 'licensed', kind: 'one', code: ONE },
+    ]);
   });
 
   it('sent again (a lost answer) answers the token and writes nothing more, whatever product it names', async () => {
     const { tv, home } = await seatedHome();
-    expect((await buy(tv, home, 'fake', 'pass', 'fake-3')).status).toBe(200);
+    expect((await buy(tv, home, 'fake', 'one', 'fake-3')).status).toBe(200);
     clock = T0 + DAY;
-    expect(tokenDoc(await buy(tv, home, 'fake', 'pass', 'fake-3'))).toMatchObject({ state: 'licensed', licence: { kind: 'pass', until: T0 + YEAR } });
-    expect(tokenDoc(await buy(tv, home, 'fake', 'lifetime', 'fake-3'))).toMatchObject({ state: 'licensed', licence: { kind: 'pass', until: T0 + YEAR } });
-    expect(await licences()).toStrictEqual([row(home.householdId, 'pass', 'fake', 'fake-3')]);
+    expect(tokenDoc(await buy(tv, home, 'fake', 'one', 'fake-3'))).toMatchObject({ state: 'licensed', licence: { kind: 'one' }, codeLicence: { kind: 'one', ones: 1 } });
+    expect(tokenDoc(await buy(tv, home, 'fake', 'home', 'fake-3'))).toMatchObject({ state: 'licensed', licence: { kind: 'one' }, codeLicence: { kind: 'one', ones: 1 } });
+    expect(await licences()).toStrictEqual([row(home.householdId, 'one', 'fake', 'fake-3', tv)]);
   });
 
   it('with a receipt another household holds is refused (409), writing nothing', async () => {
     const one = await seatedHome();
     const two = await seatedHome();
-    expect((await buy(one.tv, one.home, 'fake', 'lifetime', 'fake-4')).status).toBe(200);
-    expect(await buy(two.tv, two.home, 'fake', 'lifetime', 'fake-4')).toStrictEqual(refusal(409, 'conflict'));
-    expect(await licences()).toStrictEqual([row(one.home.householdId, 'lifetime', 'fake', 'fake-4')]);
+    expect((await buy(one.tv, one.home, 'fake', 'home', 'fake-4')).status).toBe(200);
+    expect(await buy(two.tv, two.home, 'fake', 'home', 'fake-4')).toStrictEqual(refusal(409, 'conflict'));
+    expect(await licences()).toStrictEqual([row(one.home.householdId, 'home', 'fake', 'fake-4', one.tv)]);
   });
 
   it('by a TV not seated there: the household’s licence; the TV’s own token shows it once it joins', async () => {
     const { home } = await seatedHome(locked());
     const buyer = newTv();
-    expect(tokenDoc(await buy(buyer, home, 'fake', 'lifetime', 'fake-5', locked()))).toMatchObject({ state: 'trial', seats: 0 });
-    expect(await licences()).toStrictEqual([row(home.householdId, 'lifetime', 'fake', 'fake-5')]);
+    expect(tokenDoc(await buy(buyer, home, 'fake', 'home', 'fake-5', locked()))).toMatchObject({ state: 'trial', seats: 0 });
+    expect(await licences()).toStrictEqual([row(home.householdId, 'home', 'fake', 'fake-5', buyer)]);
     expect(tokenDoc(await join(buyer, home, locked()))).toMatchObject({ state: 'licensed', seats: 2 });
   });
 
   it('registers a TV that never checked, with the platform it names', async () => {
     const { home } = await seatedHome();
     const buyer = newTv();
-    expect((await buy(buyer, home, 'fake', 'pass', 'fake-6')).status).toBe(200);
+    expect((await buy(buyer, home, 'fake', 'one', 'fake-6')).status).toBe(200);
     expect(await client.trial.findUnique({ where: { tvIdHash: buyer.tvIdHash }, select: { platform: true, firstSeen: true } })).toStrictEqual({ platform: 'tizen', firstSeen: new Date(T0) });
   });
 
@@ -260,22 +294,24 @@ describe('a purchase in the fake store', () => {
     const { home } = await seatedHome();
     const buyer = newTv();
     const production = deps({ production: true });
-    expect(await buy(buyer, home, 'fake', 'lifetime', 'fake-7', production)).toStrictEqual(refusal(400, 'bad_request'));
-    expect(await answer(purchaseLicence(production, request('purchase', { ...purchaseBody(buyer, home, 'samsung', 'pass', 'INV-1'), platform: 'browser' })))).toStrictEqual(refusal(400, 'bad_request'));
+    expect(await buy(buyer, home, 'fake', 'home', 'fake-7', production)).toStrictEqual(refusal(400, 'bad_request'));
+    expect(await answer(purchaseLicence(production, request('purchase', { ...purchaseBody(buyer, home, 'samsung', 'one', 'INV-1'), platform: 'browser' })))).toStrictEqual(refusal(400, 'bad_request'));
     expect(await client.trial.count({ where: { tvIdHash: buyer.tvIdHash } })).toBe(0);
     expect(await licences()).toStrictEqual([]);
     expect(samsung.calls).toStrictEqual([]);
     // The browser platform outside production buys from the fake store.
-    expect((await answer(purchaseLicence(deps(), request('purchase', { ...purchaseBody(buyer, home, 'fake', 'pass', 'fake-7'), platform: 'browser' })))).status).toBe(200);
+    expect((await answer(purchaseLicence(deps(), request('purchase', { ...purchaseBody(buyer, home, 'fake', 'one', 'fake-7'), platform: 'browser' })))).status).toBe(200);
   });
 
   it('is refused for an unknown household (404), another auth (401), another secret (401) and a body the protocol refuses (400)', async () => {
     const { tv, home } = await seatedHome();
-    expect(await buy(tv, newHome(), 'fake', 'pass', 'fake-8')).toStrictEqual(refusal(404, 'not_found'));
-    expect(await buy(tv, { ...home, auth: newHome().auth }, 'fake', 'pass', 'fake-8')).toStrictEqual(refusal(401, 'unauthorized'));
-    expect(await buy({ ...tv, secret: newTv().secret }, home, 'fake', 'pass', 'fake-8')).toStrictEqual(refusal(401, 'unauthorized'));
-    expect(await answer(purchaseLicence(deps(), request('purchase', { ...purchaseBody(tv, home, 'fake', 'pass', 'fake-8'), country: 'ae' })))).toStrictEqual(refusal(400, 'bad_request'));
-    expect(await answer(purchaseLicence(deps(), request('purchase', { ...purchaseBody(tv, home, 'paymentwall', 'pass', 'fake-8') })))).toStrictEqual(refusal(400, 'bad_request'));
+    expect(await buy(tv, newHome(), 'fake', 'one', 'fake-8')).toStrictEqual(refusal(404, 'not_found'));
+    expect(await buy(tv, { ...home, auth: newHome().auth }, 'fake', 'one', 'fake-8')).toStrictEqual(refusal(401, 'unauthorized'));
+    expect(await buy({ ...tv, secret: newTv().secret }, home, 'fake', 'one', 'fake-8')).toStrictEqual(refusal(401, 'unauthorized'));
+    expect(await answer(purchaseLicence(deps(), request('purchase', { ...purchaseBody(tv, home, 'fake', 'one', 'fake-8'), country: 'ae' })))).toStrictEqual(refusal(400, 'bad_request'));
+    expect(await answer(purchaseLicence(deps(), request('purchase', { ...purchaseBody(tv, home, 'paymentwall', 'one', 'fake-8') })))).toStrictEqual(refusal(400, 'bad_request'));
+    // The products before decision 20 are sold no more.
+    for (const product of ['pass', 'lifetime']) expect(await buy(tv, home, 'fake', product, 'fake-8'), product).toStrictEqual(refusal(400, 'bad_request'));
     expect(await answer(purchaseLicence(deps(), request('purchase', '{"tvId":')))).toStrictEqual(refusal(400, 'bad_request'));
     expect(await licences()).toStrictEqual([]);
   });
@@ -284,35 +320,46 @@ describe('a purchase in the fake store', () => {
 describe('a purchase at Samsung', () => {
   it('lists the household’s invoices in the TV’s country, verifies, writes the licence, then applies it', async () => {
     const { tv, home } = await seatedHome();
-    samsung.buy('INV-1', home.householdId, 'LABLO_LIFETIME');
+    samsung.buy('INV-1', home.householdId, 'LABLO_HOME');
     samsung.onApply = async () => {
       // Applied only once the licence is written.
-      expect(await licences()).toStrictEqual([row(home.householdId, 'lifetime', 'samsung', 'INV-1')]);
+      expect(await licences()).toStrictEqual([row(home.householdId, 'home', 'samsung', 'INV-1', tv)]);
     };
-    expect(tokenDoc(await buy(tv, home, 'samsung', 'lifetime', 'INV-1', deps(), undefined, 'SA'))).toMatchObject({ state: 'licensed', licence: { kind: 'lifetime' }, seats: 1 });
+    expect(tokenDoc(await buy(tv, home, 'samsung', 'home', 'INV-1', deps(), undefined, 'SA'))).toMatchObject({ state: 'licensed', licence: { kind: 'home' }, seats: 1 });
     expect(samsung.calls).toStrictEqual(['list SA INV-1', 'verify SA INV-1', 'apply SA INV-1']);
     expect(samsung.invoices.get('INV-1')!.applied).toBe(true);
-    expect(await licences()).toStrictEqual([row(home.householdId, 'lifetime', 'samsung', 'INV-1')]);
+    expect(await licences()).toStrictEqual([row(home.householdId, 'home', 'samsung', 'INV-1', tv)]);
   });
 
-  it('of a pass gives a year from now', async () => {
+  it('of a One covers the TV that bought it, with no end', async () => {
     const { tv, home } = await seatedHome();
-    samsung.buy('INV-2', home.householdId, 'LABLO_PASS_1Y');
-    expect(tokenDoc(await buy(tv, home, 'samsung', 'pass', 'INV-2'))).toMatchObject({ state: 'licensed', licence: { kind: 'pass', until: T0 + YEAR } });
+    samsung.buy('INV-2', home.householdId, 'LABLO_ONE');
+    expect(tokenDoc(await buy(tv, home, 'samsung', 'one', 'INV-2'))).toMatchObject({ state: 'licensed', licence: { kind: 'one' }, codeLicence: { kind: 'one', ones: 1 } });
+    expect(await licences()).toStrictEqual([row(home.householdId, 'one', 'samsung', 'INV-2', tv)]);
+  });
+
+  it('of an upgrade beside the household’s One makes it a Home', async () => {
+    const { tv, home } = await seatedHome();
+    samsung.buy('INV-12', home.householdId, 'LABLO_ONE');
+    samsung.buy('INV-13', home.householdId, 'LABLO_HOME_UPGRADE');
+    expect(tokenDoc(await buy(tv, home, 'samsung', 'one', 'INV-12'))).toMatchObject({ licence: { kind: 'one' } });
+    clock = T0 + DAY;
+    expect(tokenDoc(await buy(tv, home, 'samsung', 'upgrade', 'INV-13'))).toMatchObject({ state: 'licensed', licence: { kind: 'home' }, codeLicence: { kind: 'home' } });
+    expect(await licences()).toStrictEqual([row(home.householdId, 'one', 'samsung', 'INV-12', tv), row(home.householdId, 'upgrade', 'samsung', 'INV-13', tv, T0 + DAY)]);
   });
 
   it('leaves an invoice Samsung lists as applied unapplied again', async () => {
     const { tv, home } = await seatedHome();
-    samsung.buy('INV-3', home.householdId, 'LABLO_LIFETIME', { applied: true });
-    expect((await buy(tv, home, 'samsung', 'lifetime', 'INV-3')).status).toBe(200);
+    samsung.buy('INV-3', home.householdId, 'LABLO_HOME', { applied: true });
+    expect((await buy(tv, home, 'samsung', 'home', 'INV-3')).status).toBe(200);
     expect(samsung.calls).toStrictEqual(['list AE INV-3', 'verify AE INV-3']);
   });
 
   it('sent again asks Samsung again, keeps one row and applies once', async () => {
     const { tv, home } = await seatedHome();
-    samsung.buy('INV-4', home.householdId, 'LABLO_LIFETIME');
-    expect((await buy(tv, home, 'samsung', 'lifetime', 'INV-4')).status).toBe(200);
-    expect(tokenDoc(await buy(tv, home, 'samsung', 'lifetime', 'INV-4'))).toMatchObject({ state: 'licensed' });
+    samsung.buy('INV-4', home.householdId, 'LABLO_HOME');
+    expect((await buy(tv, home, 'samsung', 'home', 'INV-4')).status).toBe(200);
+    expect(tokenDoc(await buy(tv, home, 'samsung', 'home', 'INV-4'))).toMatchObject({ state: 'licensed' });
     expect(samsung.calls).toStrictEqual(['list AE INV-4', 'verify AE INV-4', 'apply AE INV-4', 'list AE INV-4', 'verify AE INV-4']);
     expect(await licences()).toHaveLength(1);
   });
@@ -320,18 +367,20 @@ describe('a purchase at Samsung', () => {
   it('is refused when the household’s list has no such invoice (404): another household’s invoice too', async () => {
     const { tv, home } = await seatedHome();
     const other = await seatedHome();
-    samsung.buy('INV-5', other.home.householdId, 'LABLO_LIFETIME');
-    expect(await buy(tv, home, 'samsung', 'lifetime', 'INV-6')).toStrictEqual(refusal(404, 'not_found'));
-    expect(await buy(tv, home, 'samsung', 'lifetime', 'INV-5')).toStrictEqual(refusal(404, 'not_found'));
+    samsung.buy('INV-5', other.home.householdId, 'LABLO_HOME');
+    expect(await buy(tv, home, 'samsung', 'home', 'INV-6')).toStrictEqual(refusal(404, 'not_found'));
+    expect(await buy(tv, home, 'samsung', 'home', 'INV-5')).toStrictEqual(refusal(404, 'not_found'));
     expect(samsung.calls).toStrictEqual(['list AE INV-6 (other customer)', 'list AE INV-5 (other customer)']);
     expect(await licences()).toStrictEqual([]);
   });
 
   it.each([
-    ['cancelled', 'LABLO_LIFETIME', 'lifetime', { cancelled: true }],
-    ['of another product than the request’s', 'LABLO_PASS_1Y', 'lifetime', {}],
-    ['of the other product', 'LABLO_LIFETIME', 'pass', {}],
-    ['of an item that isn’t ours', 'OTHER_APP_ITEM', 'pass', {}],
+    ['cancelled', 'LABLO_HOME', 'home', { cancelled: true }],
+    ['of another product than the request’s', 'LABLO_ONE', 'home', {}],
+    ['of the other product', 'LABLO_HOME', 'one', {}],
+    ['of the upgrade for a One', 'LABLO_HOME_UPGRADE', 'one', {}],
+    ['of an item that isn’t ours', 'OTHER_APP_ITEM', 'one', {}],
+    ['of a product sold before decision 20', 'LABLO_LIFETIME', 'home', {}],
   ])('is refused for an invoice %s (409), unverified, writing nothing', async (_, itemId, product, changes) => {
     const { tv, home } = await seatedHome();
     samsung.buy('INV-7', home.householdId, itemId, changes);
@@ -343,9 +392,9 @@ describe('a purchase at Samsung', () => {
   it('answers 503 when Samsung refuses the verify, writing no licence and logging only the code', async () => {
     const errors = vi.spyOn(console, 'error').mockImplementation(() => undefined);
     const { tv, home } = await seatedHome();
-    samsung.buy('INV-8', home.householdId, 'LABLO_LIFETIME');
+    samsung.buy('INV-8', home.householdId, 'LABLO_HOME');
     samsung.verifyFails = new ServiceError('SAMSUNG_DPI_400111');
-    expect(await buy(tv, home, 'samsung', 'lifetime', 'INV-8')).toStrictEqual(refusal(503, 'unavailable'));
+    expect(await buy(tv, home, 'samsung', 'home', 'INV-8')).toStrictEqual(refusal(503, 'unavailable'));
     expect(await licences()).toStrictEqual([]);
     expect(samsung.calls).toStrictEqual(['list AE INV-8', 'verify AE INV-8']);
     expect(errors.mock.calls).toStrictEqual([['licence: purchase failed (SAMSUNG_DPI_400111)']]);
@@ -354,15 +403,15 @@ describe('a purchase at Samsung', () => {
   it('answers 503 when the apply fails, keeping the licence; the TV’s retry applies it', async () => {
     const errors = vi.spyOn(console, 'error').mockImplementation(() => undefined);
     const { tv, home } = await seatedHome();
-    samsung.buy('INV-9', home.householdId, 'LABLO_PASS_1Y');
+    samsung.buy('INV-9', home.householdId, 'LABLO_ONE');
     samsung.applyFails = new ServiceError('SAMSUNG_TIMEOUT');
-    expect(await buy(tv, home, 'samsung', 'pass', 'INV-9')).toStrictEqual(refusal(503, 'unavailable'));
-    expect(await licences()).toStrictEqual([row(home.householdId, 'pass', 'samsung', 'INV-9')]);
+    expect(await buy(tv, home, 'samsung', 'one', 'INV-9')).toStrictEqual(refusal(503, 'unavailable'));
+    expect(await licences()).toStrictEqual([row(home.householdId, 'one', 'samsung', 'INV-9', tv)]);
     samsung.applyFails = null;
     clock = T0 + DAY;
-    expect(tokenDoc(await buy(tv, home, 'samsung', 'pass', 'INV-9'))).toMatchObject({ state: 'licensed', licence: { kind: 'pass', until: T0 + YEAR } });
+    expect(tokenDoc(await buy(tv, home, 'samsung', 'one', 'INV-9'))).toMatchObject({ state: 'licensed', licence: { kind: 'one' }, codeLicence: { kind: 'one', ones: 1 } });
     expect(samsung.calls).toStrictEqual(['list AE INV-9', 'verify AE INV-9', 'apply AE INV-9', 'list AE INV-9', 'verify AE INV-9', 'apply AE INV-9']);
-    expect(await licences()).toStrictEqual([row(home.householdId, 'pass', 'samsung', 'INV-9')]);
+    expect(await licences()).toStrictEqual([row(home.householdId, 'one', 'samsung', 'INV-9', tv)]);
     expect(errors.mock.calls).toStrictEqual([['licence: purchase failed (SAMSUNG_TIMEOUT)']]);
   });
 
@@ -371,40 +420,33 @@ describe('a purchase at Samsung', () => {
     const { home } = await seatedHome();
     const buyer = newTv();
     const d = deps({ samsung: unset });
-    expect(await buy(buyer, home, 'samsung', 'lifetime', 'INV-10', d)).toStrictEqual(refusal(503, 'unavailable'));
+    expect(await buy(buyer, home, 'samsung', 'home', 'INV-10', d)).toStrictEqual(refusal(503, 'unavailable'));
     expect(await client.trial.count({ where: { tvIdHash: buyer.tvIdHash } })).toBe(0);
     expect(errors.mock.calls).toStrictEqual([['licence: purchase failed (LicenceSetupError: Samsung Checkout needs SAMSUNG_DPI_KEY, SAMSUNG_APP_ID and SAMSUNG_DPI_ZONE (RELAY step 34))']]);
-    expect((await buy(buyer, home, 'fake', 'lifetime', 'fake-10', d)).status).toBe(200);
+    expect((await buy(buyer, home, 'fake', 'home', 'fake-10', d)).status).toBe(200);
   });
 
   it('lets a failure of the list through as a 503', async () => {
     const errors = vi.spyOn(console, 'error').mockImplementation(() => undefined);
     const { tv, home } = await seatedHome();
     vi.spyOn(samsung, 'findInvoice').mockRejectedValue(new ServiceError('SAMSUNG_HTTP_502'));
-    expect(await buy(tv, home, 'samsung', 'lifetime', 'INV-11')).toStrictEqual(refusal(503, 'unavailable'));
+    expect(await buy(tv, home, 'samsung', 'home', 'INV-11')).toStrictEqual(refusal(503, 'unavailable'));
     expect(errors.mock.calls).toStrictEqual([['licence: purchase failed (SAMSUNG_HTTP_502)']]);
   });
 });
 
-describe('passes bought again (step 71c1)', () => {
-  it('add a year to the latest end; a refunded one takes its year back; lifetime beats them', async () => {
+describe('Ones bought again (decision 20)', () => {
+  it('each count one more One on the code, from either store; a refunded one counts no more; a Home beats them', async () => {
     const { tv, home } = await seatedHome();
-    expect((await buy(tv, home, 'fake', 'pass', 'pass-1')).status).toBe(200);
+    expect(tokenDoc(await buy(tv, home, 'fake', 'one', 'one-1'))).toMatchObject({ licence: { kind: 'one' }, codeLicence: { kind: 'one', ones: 1 } });
     clock = T0 + 100 * DAY;
-    expect(tokenDoc(await buy(tv, home, 'fake', 'pass', 'pass-2'))).toMatchObject({ licence: { kind: 'pass', until: T0 + 2 * YEAR } });
-    samsung.buy('INV-12', home.householdId, 'LABLO_PASS_1Y');
+    expect(tokenDoc(await buy(tv, home, 'fake', 'one', 'one-2'))).toMatchObject({ licence: { kind: 'one' }, codeLicence: { kind: 'one', ones: 2 } });
+    samsung.buy('INV-14', home.householdId, 'LABLO_ONE');
     clock = T0 + 200 * DAY;
-    expect(tokenDoc(await buy(tv, home, 'samsung', 'pass', 'INV-12'))).toMatchObject({ licence: { kind: 'pass', until: T0 + 3 * YEAR } });
-    await client.licence.updateMany({ where: { receiptHash: storeRefHash('pass-1') }, data: { refundedAt: new Date(clock) } });
-    expect(tokenDoc(await buy(tv, home, 'fake', 'pass', 'pass-2'))).toMatchObject({ licence: { kind: 'pass', until: T0 + 100 * DAY + 2 * YEAR } });
-    expect(tokenDoc(await buy(tv, home, 'fake', 'lifetime', 'life-1'))).toMatchObject({ licence: { kind: 'lifetime' } });
-  });
-
-  it('after the last one ended start on their own day', async () => {
-    const { tv, home } = await seatedHome();
-    expect((await buy(tv, home, 'fake', 'pass', 'pass-3')).status).toBe(200);
-    clock = T0 + 400 * DAY;
-    expect(tokenDoc(await buy(tv, home, 'fake', 'pass', 'pass-4'))).toMatchObject({ licence: { kind: 'pass', until: T0 + 400 * DAY + YEAR } });
+    expect(tokenDoc(await buy(tv, home, 'samsung', 'one', 'INV-14'))).toMatchObject({ licence: { kind: 'one' }, codeLicence: { kind: 'one', ones: 3 } });
+    await client.licence.updateMany({ where: { receiptHash: storeRefHash('one-1') }, data: { refundedAt: new Date(clock) } });
+    expect(tokenDoc(await buy(tv, home, 'fake', 'one', 'one-2'))).toMatchObject({ licence: { kind: 'one' }, codeLicence: { kind: 'one', ones: 2 } });
+    expect(tokenDoc(await buy(tv, home, 'fake', 'home', 'home-1'))).toMatchObject({ licence: { kind: 'home' }, codeLicence: { kind: 'home' } });
   });
 });
 
@@ -412,11 +454,11 @@ describe('the rate limit', () => {
   it('is 20 purchases in 10 minutes from one address, counted before the body is read', async () => {
     expect(LICENCE_LIMITS.purchase).toStrictEqual({ scope: 'licence-purchase', rule: { limit: 20, windowMs: 600_000 } });
     const { tv, home } = await seatedHome();
-    for (let i = 0; i < 20; i++) expect((await buy(tv, home, 'fake', 'pass', `rate-${i}`, deps(), '192.0.2.7')).status, `purchase ${i}`).toBe(200);
+    for (let i = 0; i < 20; i++) expect((await buy(tv, home, 'fake', 'one', `rate-${i}`, deps(), '192.0.2.7')).status, `purchase ${i}`).toBe(200);
     expect(await answer(purchaseLicence(deps(), request('purchase', '{"tvId":', '192.0.2.7')))).toStrictEqual({ ...refusal(429, 'rate_limited') });
-    expect((await buy(tv, home, 'fake', 'pass', 'rate-other', deps(), '192.0.2.8')).status).toBe(200);
+    expect((await buy(tv, home, 'fake', 'one', 'rate-other', deps(), '192.0.2.8')).status).toBe(200);
     clock = T0 + 600_001;
-    expect((await buy(tv, home, 'fake', 'pass', 'rate-later', deps(), '192.0.2.7')).status).toBe(200);
+    expect((await buy(tv, home, 'fake', 'one', 'rate-later', deps(), '192.0.2.7')).status).toBe(200);
   });
 });
 
@@ -448,14 +490,14 @@ describe('the route', () => {
   it('answers 503 with CORS when the database is missing, naming the route in the log', async () => {
     const errors = vi.spyOn(console, 'error').mockImplementation(() => undefined);
     delete process.env.DATABASE_URL;
-    expect(await answer(purchaseRouteModule.POST(request('purchase', purchaseBody(newTv(), newHome(), 'fake', 'pass', 'fake-1'))))).toStrictEqual(refusal(503, 'unavailable'));
+    expect(await answer(purchaseRouteModule.POST(request('purchase', purchaseBody(newTv(), newHome(), 'fake', 'one', 'fake-1'))))).toStrictEqual(refusal(503, 'unavailable'));
     expect(errors.mock.calls).toStrictEqual([['licence: purchase failed (Error)']]);
   });
 
   it('answers a Samsung purchase 503 while its env is unset, naming the variables', async () => {
     const errors = vi.spyOn(console, 'error').mockImplementation(() => undefined);
     for (const name of Object.keys(SAMSUNG_ENV)) delete process.env[name];
-    expect(await answer(purchaseRouteModule.POST(request('purchase', purchaseBody(newTv(), newHome(), 'samsung', 'pass', 'INV-1'))))).toStrictEqual(refusal(503, 'unavailable'));
+    expect(await answer(purchaseRouteModule.POST(request('purchase', purchaseBody(newTv(), newHome(), 'samsung', 'one', 'INV-1'))))).toStrictEqual(refusal(503, 'unavailable'));
     expect(errors.mock.calls).toStrictEqual([['licence: purchase failed (LicenceSetupError: Samsung Checkout needs SAMSUNG_DPI_KEY, SAMSUNG_APP_ID and SAMSUNG_DPI_ZONE (RELAY step 34))']]);
   });
 
@@ -483,14 +525,14 @@ describe('the route', () => {
       sent.push({ url: String(input), body });
       const ok = { CPStatus: '100000', CPResult: 'SUCCESS' };
       if (String(input).endsWith('/invoice/list')) {
-        return Response.json({ ...ok, CPResult: 'EOF', TotalCount: 1, InvoiceDetails: [{ InvoiceID: invoiceId, ItemID: 'LABLO_LIFETIME', ItemType: 2, CancelStatus: false, AppliedStatus: false }] });
+        return Response.json({ ...ok, CPResult: 'EOF', TotalCount: 1, InvoiceDetails: [{ InvoiceID: invoiceId, ItemID: 'LABLO_HOME', ItemType: 2, CancelStatus: false, AppliedStatus: false }] });
       }
       return Response.json({ ...ok, InvoiceID: invoiceId });
     }) as typeof fetch);
     const post = (body: unknown) => answer(purchaseRouteModule.POST(request('purchase', body)));
     expect((await answer(createHousehold(deps(), request('household', { ...tvBody(tv), ...homeBody(home), label: sealSeatLabel('Living room', home.labelKey) })))).status).toBe(200);
-    expect(tokenDoc(await post(purchaseBody(tv, home, 'fake', 'pass', fakeReceipt)), DEV_PUBLIC_KEY)).toMatchObject({ state: 'licensed' });
-    expect(tokenDoc(await post(purchaseBody(tv, home, 'samsung', 'lifetime', invoiceId, 'US')), DEV_PUBLIC_KEY)).toMatchObject({ state: 'licensed', licence: { kind: 'lifetime' } });
+    expect(tokenDoc(await post(purchaseBody(tv, home, 'fake', 'one', fakeReceipt)), DEV_PUBLIC_KEY)).toMatchObject({ state: 'licensed', licence: { kind: 'one' } });
+    expect(tokenDoc(await post(purchaseBody(tv, home, 'samsung', 'home', invoiceId, 'US')), DEV_PUBLIC_KEY)).toMatchObject({ state: 'licensed', licence: { kind: 'home' } });
     expect(sent.map((s) => s.url)).toStrictEqual(['list', 'verify', 'apply'].map((call) => `https://checkoutapi.samsungcheckout.com/openapi/invoice/${call}`));
     expect(sent[0]!.body).toStrictEqual({ AppID: SAMSUNG_ENV.SAMSUNG_APP_ID, CustomID: home.householdId, CountryCode: 'US', ItemType: '2', PageNumber: 1, CheckValue: checkValue(SAMSUNG_ENV.SAMSUNG_DPI_KEY, [SAMSUNG_ENV.SAMSUNG_APP_ID, home.householdId, 'US', '2', 1]) });
 

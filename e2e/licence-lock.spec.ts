@@ -26,7 +26,7 @@ import { SETTINGS_ROWS, SETTINGS_FIRST, fromSettingsRow, settingsRow } from './s
  *   on Buy. The colour keys open nothing under it. Buy opens the Buy screen (step 74a3), "I
  *   already have a licence" the link screen (73b2a); Settings opens over the card with "Check the connection" and the rest, and
  *   Back returns to the card. Back on the card: "Exit Lablo?" (Stay keeps it). The funnel's
- *   `trial_start` and `locked` (the step and its time only). A check that answers lifetime: the
+ *   `trial_start` and `locked` (the step and its time only). A check that answers a Home: the
  *   card goes, the live list is back.
  * - **Not checked for too long** (a token past its hold, no grace, the check failing): the card
  *   says so, on "Check now"; it fails, then a trial's token lifts the lock.
@@ -166,8 +166,8 @@ for (const { locale, tag } of [
       for (const event of funnel) expect(event.keys).toEqual(['at', 'kind', 'step']);
     });
 
-    await test.step('a check that answers lifetime: the card goes, the live list is back', async () => {
-      config.licence.next = { state: 'licensed', licence: { kind: 'lifetime' }, seats: 1 };
+    await test.step('a check that answers a Home: the card goes, the live list is back', async () => {
+      config.licence.next = { state: 'licensed', licence: { kind: 'home' }, seats: 1 };
       await remote.go(tag === 'ar' ? 'RIGHT' : 'LEFT', 'licence-lock/actions/2');
       await remote.press('OK');
       await expect.poll(() => focus(page), { timeout: 15_000 }).toMatch(/^live\//);

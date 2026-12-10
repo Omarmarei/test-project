@@ -29,15 +29,16 @@ import { openSettings, settingsRow, toSettingsRow } from './settings-rows';
  * Paymentwall's server: its pingback, signed (version 3) with the e2e server's made-up secret,
  * names the household by the `userId` and product the TV gave the form.
  *
- * - **The real create, then Paymentwall's form:** the real household route makes the household
- *   (no code was kept); the form gets `LABLO_LIFETIME` and the household id's 32 bytes as 64 hex
- *   digits.
+ * - **The real create, then Paymentwall's form:** the Buy screen's One (the first offer); the real
+ *   household route makes the household (no code was kept), this TV is its payment start; the
+ *   form gets `LABLO_ONE` and the household id's 32 bytes as 64 hex digits.
  * - **The wait, answered by the real server:** once paid, the TV's checks reach the real API (the
  *   page let them through), which answers `exempt` while the household has no licence (its bundled
- *   config has no locking rule). A pingback that paid less than lifetime's floor is refused (400)
- *   and writes nothing: the TV still waits. The pingback that paid enough writes the household's
- *   lifetime (`store` paymentwall, the `ref`'s hash), and the TV's next check ends the wait: the
- *   code the create made (it names the same household), then the page's lifetime and thanks.
+ *   config has no locking rule). A pingback that paid less than a One's floor (US$3) is refused
+ *   (400) and writes nothing: the TV still waits. The pingback that paid enough writes the
+ *   household's One (no end, `store` paymentwall, the `ref`'s hash), covering the TV that started
+ *   the payment, and the TV's next check ends the wait: the code the create made (it names the
+ *   same household), then the page's licence with no end and thanks.
  * - **Nothing else:** no post to the purchase route (Paymentwall tells the server, not the TV);
  *   nothing fetched from Google; from Paymentwall only the SDK and its stylesheet; the code and the
  *   household key in no request the API received.
@@ -150,7 +151,7 @@ for (const { locale, tag } of [
   const words = tag === 'ar' ? AR : ENGLISH;
   const next = tag === 'ar' ? 'LEFT' : 'RIGHT';
 
-  test(`lifetime bought on Paymentwall's screens; its pingback to the real API ends the wait (${locale})`, async ({ page }) => {
+  test(`a One bought on Paymentwall's screens; its pingback to the real API ends the wait (${locale})`, async ({ page }) => {
     test.setTimeout(300_000);
     const errors = trackErrors(page);
     const traffic = await servePaymentwall(page);
@@ -173,16 +174,18 @@ for (const { locale, tag } of [
         expect(await text(page, 'licence-buy')).toBe(words['licence.buy']);
         await remote.go('OK', 'licence-buy/offers/0');
         expect(await offers(page)).toEqual([
-          [words['licence.pass'], '$19.99'],
-          [words['licence.lifetime'], '$49.99'],
+          [words['licence.one'], '$12.99'],
+          [words['licence.home'], '$24.99'],
         ]);
       });
 
       let householdId = '';
       let tvIdHash = '';
+      /** This TV's own check fields, as its create sent them. */
+      let tvCheck: Record<string, unknown> = {};
       let form = { productId: '', userId: '' };
-      await test.step('lifetime: the real household route, this TV as the payment start, then the form with the household id in hex', async () => {
-        await remote.go('DOWN', 'licence-buy/offers/1');
+      await test.step('a One: the real household route, this TV as the payment start, then the form with the household id in hex', async () => {
+        await remote.expectFocus('licence-buy/offers/0');
         await remote.press('OK');
         await expect(page.locator('#pw_smart_wrapper')).toBeVisible({ timeout: 60_000 });
         await expect(buy).toHaveAttribute('data-phase', 'paying');
@@ -190,6 +193,7 @@ for (const { locale, tag } of [
         const made = JSON.parse(front.received.find((r) => r.path === '/v1/licence/household' && r.method === 'POST')!.body.toString('utf8')) as Record<string, unknown>;
         householdId = String(made.householdId);
         tvIdHash = tokenHash(String(made.tvId))!;
+        tvCheck = { tvId: made.tvId, secret: made.secret, platform: made.platform, appVersion: made.appVersion };
         expect(householdId).toMatch(/^[A-Za-z0-9_-]{43}$/);
         // Step 90b1: the start, after the create and before the form, kept by the real server.
         expect(front.forwarded.filter((f) => f.method === 'POST').map((f) => [f.path, f.status]).filter(([to]) => to !== '/v1/licence/check')).toEqual([
@@ -198,7 +202,7 @@ for (const { locale, tag } of [
         ]);
         expect(await paymentStart(householdId)).toBe(tvIdHash);
         const forms = (await paymentwallRecord(page))?.forms ?? [];
-        expect(forms).toEqual([{ productId: 'LABLO_LIFETIME', userId: Buffer.from(householdId, 'base64url').toString('hex') }]);
+        expect(forms).toEqual([{ productId: 'LABLO_ONE', userId: Buffer.from(householdId, 'base64url').toString('hex') }]);
         form = forms[0]!;
         expect(await licences(householdId)).toEqual([]);
       });
@@ -229,8 +233,8 @@ for (const { locale, tag } of [
         await expect(buy).toHaveAttribute('data-phase', 'confirming');
       });
 
-      await test.step("a pingback under lifetime's floor: refused, nothing written; the TV still waits", async () => {
-        expect(await pingback(paid('9.99'))).toEqual({ status: 400, body: JSON.stringify({ error: 'bad_request' }) });
+      await test.step("a pingback under a One's floor (US$3): refused, nothing written; the TV still waits", async () => {
+        expect(await pingback(paid('2.99'))).toEqual({ status: 400, body: JSON.stringify({ error: 'bad_request' }) });
         expect(await licences(householdId)).toEqual([]);
         const before = posts('/v1/licence/check').length;
         await expect.poll(() => posts('/v1/licence/check').length, { timeout: 30_000 }).toBeGreaterThan(before);
@@ -239,11 +243,11 @@ for (const { locale, tag } of [
       });
 
       let code = '';
-      await test.step("the pingback that paid enough: the household's lifetime; the TV's next check ends the wait with the code it made", async () => {
-        const values = paid('49.99');
+      await test.step("the pingback that paid enough: the household's One; the TV's next check ends the wait with the code it made", async () => {
+        const values = paid('12.99');
         expect(await pingback(values)).toEqual({ status: 200, body: 'OK' });
-        // The TV that started the payment is the one the licence covers (step 90b1).
-        expect((await licences(householdId)).map((l) => [l.kind, l.until, l.store, l.receiptHash, l.refundedAt, l.coveredTvIdHash])).toEqual([['lifetime', null, 'paymentwall', toBase64Url(sha256(utf8(values.ref!))), null, tvIdHash]]);
+        // The TV that started the payment is the one the One covers (step 90b1).
+        expect((await licences(householdId)).map((l) => [l.kind, l.until, l.store, l.receiptHash, l.refundedAt, l.coveredTvIdHash])).toEqual([['one', null, 'paymentwall', toBase64Url(sha256(utf8(values.ref!))), null, tvIdHash]]);
         await expect.poll(() => focus(page), { timeout: 30_000 }).toBe('licence-code/actions/0');
         code = (await page.getByTestId('licence-code-value').getAttribute('data-code')) ?? '';
         expect(code).toMatch(CODE);
@@ -252,7 +256,7 @@ for (const { locale, tag } of [
         expect(answered.map((f) => f.status)).toEqual(answered.map(() => 200));
       });
 
-      await test.step('"Done": the page says lifetime and thanks', async () => {
+      await test.step('"Done": the page says licensed with no end, and thanks', async () => {
         await remote.press('OK');
         await expect.poll(() => focus(page)).toMatch(/^licence\/actions\//);
         expect(await text(page, 'licence-heading')).toBe(words['licence.lifetime']);
@@ -260,6 +264,13 @@ for (const { locale, tag } of [
         expect(await testIds(page, '.licence__buttons [data-testid]')).toEqual(['licence-check', 'licence-show', 'licence-tvs', 'licence-close']);
         expect(await licence(page)).toMatchObject({ state: 'licensed', ends: null, seats: 1, household: true });
         await remote.go('OK', settingsRow('licence'));
+      });
+
+      await test.step("the real server's token for this TV: the One covers it, and the code holds one One", async () => {
+        const answer = await fetch(`${front.origin}/v1/licence/check`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(tvCheck) });
+        expect(answer.status).toBe(200);
+        const token = JSON.parse(((await answer.json()) as { doc: string }).doc) as Record<string, unknown>;
+        expect(token).toMatchObject({ tvIdHash, state: 'licensed', licence: { kind: 'one' }, seats: 1, codeLicence: { kind: 'one', ones: 1 } });
       });
 
       // Paymentwall's pingback, not the TV, told the server; the code and the household key reached no request.

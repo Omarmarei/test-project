@@ -25,13 +25,15 @@ import { openSettings, settingsRow, toSettingsRow } from './settings-rows';
  * (`?device=`) and its backup is on ("Allow"), as a real TV's: its licence key is the device ID's,
  * so a reinstall is the same TV to the server.
  *
- * - **Bought:** Settings › Licence › "Buy a licence" › lifetime: the code it made; lifetime.
+ * - **Bought:** Settings › Licence › "Buy a licence" › a One (the TV that buys it is the one it
+ *   covers: `licence-reinstall-api.spec.ts` proves that on the real server): the code it made;
+ *   licensed with no end.
  * - **Reinstalled:** the backup uploaded, the app's data wiped, the app started again: the backup
  *   comes back with no key pressed, and the code with it; the first check (the checks now say a
- *   TV's own trial is over) comes from the same TV, seated in its household: lifetime, no card.
- *   Settings › Licence: lifetime, "Show the Lablo code" shows the same code.
+ *   TV's own trial is over) comes from the same TV, seated in its household: licensed with no end,
+ *   no card. Settings › Licence: licensed with no end, "Show the Lablo code" shows the same code.
  * - **Refunded:** the household's licence taken back, as the server's refund. The TV's token holds
- *   (still lifetime, no card) until its next check, which says the trial is over: the card over
+ *   (still licensed, no card) until its next check, which says the trial is over: the card over
  *   the live list, its Buy offering the store's two products again.
  */
 const SHOTS = path.resolve(import.meta.dirname, '../artifacts/screenshots');
@@ -118,7 +120,7 @@ for (const { locale, tag } of [
   // The key towards the reading end.
   const next = tag === 'ar' ? 'LEFT' : 'RIGHT';
 
-  test(`bought, then reinstalled: the backup brings the code back and the first check says lifetime; refunded: the next check locks (${locale})`, async ({ page }) => {
+  test(`bought, then reinstalled: the backup brings the code back and the first check says licensed; refunded: the next check locks (${locale})`, async ({ page }) => {
     test.setTimeout(300_000);
     const errors = trackErrors(page);
     const remote = new RemoteDriver(page);
@@ -144,14 +146,14 @@ for (const { locale, tag } of [
 
     let code = '';
     let tvId = '';
-    await test.step('Settings › Licence › "Buy a licence" › lifetime: the code it made; "Done": lifetime', async () => {
+    await test.step('Settings › Licence › "Buy a licence" › a One: the code it made; "Done": licensed with no end', async () => {
       config.licence.household = { state: 'trial', trialEnds: Date.now() + 40 * DAY };
       config.licence.purchase = { state: 'trial', trialEnds: Date.now() + 40 * DAY };
       await openPage();
       for (let i = 1; i <= 3; i++) await remote.go(next, `licence/actions/${i}`);
       expect(await text(page, 'licence-buy')).toBe(words['licence.buy']);
+      // The first offer: a One.
       await remote.go('OK', 'licence-buy/offers/0');
-      await remote.go('DOWN', 'licence-buy/offers/1');
       await remote.press('OK');
       await expect.poll(() => focus(page), { timeout: 60_000 }).toBe('licence-code/actions/0');
       code = (await page.getByTestId('licence-code-value').getAttribute('data-code')) ?? '';
@@ -159,7 +161,7 @@ for (const { locale, tag } of [
       const posts = config.licence.requests.filter((r) => r.path === LICENCE_PURCHASE_PATH);
       expect(posts.map((r) => r.status)).toEqual([200]);
       const body = posts[0]!.body as Record<string, unknown>;
-      expect([body.householdId, body.product, body.store]).toEqual([householdKeys(await deriveHouseholdKey(code)).householdId, 'lifetime', 'fake']);
+      expect([body.householdId, body.product, body.store]).toEqual([householdKeys(await deriveHouseholdKey(code)).householdId, 'one', 'fake']);
       tvId = String(body.tvId);
       await remote.press('OK');
       await expect.poll(() => focus(page)).toMatch(/^licence\/actions\//);
@@ -170,7 +172,7 @@ for (const { locale, tag } of [
       await leave(3);
     });
 
-    await test.step('reinstalled: the backup uploaded, the data wiped; the start restores it with no key pressed, the code with it; the first check says lifetime, no card', async () => {
+    await test.step('reinstalled: the backup uploaded, the data wiped; the start restores it with no key pressed, the code with it; the first check says licensed, no card', async () => {
       expect(['sent', 'same']).toContain(await page.evaluate(() => window.__LABLO_TEST__!.uploadBackup()));
       // From here a check says a TV's own trial is over: a TV the server didn't know would lock.
       config.licence.next = { state: 'locked' };
@@ -189,7 +191,7 @@ for (const { locale, tag } of [
       await expect.poll(() => focus(page)).toMatch(/^live\//);
     });
 
-    await test.step('Settings › Licence: lifetime; "Show the Lablo code" shows the same code', async () => {
+    await test.step('Settings › Licence: licensed with no end; "Show the Lablo code" shows the same code', async () => {
       await openPage();
       await expect(page.getByTestId('licence')).toHaveAttribute('data-state', 'licensed');
       expect(await text(page, 'licence-heading')).toBe(words['licence.lifetime']);
@@ -205,7 +207,7 @@ for (const { locale, tag } of [
 
     await test.step('refunded: the token holds until the next check, which says the trial is over: the card, its Buy offering the store again', async () => {
       config.licence.licensed(householdKeys(await deriveHouseholdKey(code)).householdId, null);
-      // Until the next check, the token holds: still lifetime, no card.
+      // Until the next check, the token holds: still licensed with no end, no card.
       expect(await licence(page)).toMatchObject({ state: 'licensed', ends: null });
       await expect(page.getByTestId('licence-lock-screen')).toHaveCount(0);
       expect(await checkNow(page)).toMatchObject({ state: 'locked', seats: 1, household: true });
@@ -215,8 +217,8 @@ for (const { locale, tag } of [
       await page.screenshot({ path: path.join(SHOTS, `licence-reinstall-${tag}-refunded.png`) });
       await remote.go('OK', 'licence-buy/offers/0');
       expect(await offers(page)).toEqual([
-        [words['licence.pass'], FAKE_STORE_PRICES.pass],
-        [words['licence.lifetime'], FAKE_STORE_PRICES.lifetime],
+        [words['licence.one'], FAKE_STORE_PRICES.one],
+        [words['licence.home'], FAKE_STORE_PRICES.home],
       ]);
       await remote.press('BACK');
       await remote.expectFocus('licence-lock/actions/0');

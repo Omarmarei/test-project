@@ -176,7 +176,7 @@ describe('the Licence page’s words', () => {
     expect(licenceText(en, view('licensed', { ends: T0 - 1 }), T0).line).toBe('Your trial or pass has ended.');
   });
 
-  it('says lifetime has no end', () => {
+  it('says a licence with no end (a One, a Home: `licence.lifetime`’s heading until step 90b3) has none', () => {
     expect(licenceText(en, view('licensed', { seats: 5 }), T0)).toEqual({ heading: 'Lifetime licence', line: 'It has no end date.', seats: 'TVs on this licence: 5 of 5' });
   });
 

@@ -28,11 +28,12 @@ import { SETTINGS_ROWS, openSettings, settingsRow, toSettingsRow } from './setti
  * front serves the TV a config whose rule locks every TV since 60 days ago (the trial 42 days, the dev licence key,
  * which the dev server signs with), the check route can't be reached (the page aborts it), and the
  * TV's kept first start (`licence.first`) moves 43 days back: the card says Lablo couldn't check.
- * Then, as support does (docs/runbooks/licence.md): `pnpm licence voucher --kind lifetime --yes`
- * on `lablo_e2e` makes a code, redeemed through `POST /v1/licence/redeem` with the TV's own `tvId`
- * and secret (from its kept `licence.master`: "Not now", so a seed of its own). The server
- * reachable again, "Check now" on the card gets the real server's lifetime token: the card goes,
- * and Settings › Licence says "Lifetime licence".
+ * Then, as support does (docs/runbooks/licence.md): `pnpm licence voucher --kind home --yes`
+ * (a beta tester's is a Home) on `lablo_e2e` makes a code, redeemed through
+ * `POST /v1/licence/redeem` with the TV's own `tvId` and secret (from its kept `licence.master`:
+ * "Not now", so a seed of its own). The server reachable again, "Check now" on the card gets the
+ * real server's Home token: the card goes, and Settings › Licence has the heading of a licence
+ * with no end.
  */
 
 /** The real API (`next start`), as playwright.web.config.ts starts it. */
@@ -110,10 +111,10 @@ function putKv(page: Page, key: string, value: unknown): Promise<void> {
   );
 }
 
-/** One lifetime voucher, made as support makes one: `pnpm licence voucher --kind lifetime --yes` on `lablo_e2e`. */
+/** One Home voucher, made as support makes one: `pnpm licence voucher --kind home --yes` on `lablo_e2e`. */
 function makeVoucher(): string {
   const tsx = createRequire(path.join(ROOT, 'package.json')).resolve('tsx/cli');
-  const result = spawnSync(process.execPath, [tsx, 'apps/web/admin/licence.ts', 'voucher', '--kind', 'lifetime', '--yes'], {
+  const result = spawnSync(process.execPath, [tsx, 'apps/web/admin/licence.ts', 'voucher', '--kind', 'home', '--yes'], {
     cwd: ROOT,
     env: { ...process.env, DATABASE_URL: withDatabase(serverUrl(), E2E_DATABASE) },
     encoding: 'utf8',
@@ -147,7 +148,7 @@ for (const { locale, tag } of [
   const words = tag === 'ar' ? AR : ENGLISH;
   const next = tag === 'ar' ? 'LEFT' : 'RIGHT';
 
-  test(`a lifetime voucher unlocks a locked TV through the real API (${locale})`, async ({ page }) => {
+  test(`a Home voucher unlocks a locked TV through the real API (${locale})`, async ({ page }) => {
     test.setTimeout(180_000);
     const errors = trackErrors(page);
     const remote = new RemoteDriver(page);
@@ -171,7 +172,7 @@ for (const { locale, tag } of [
         expect(front.forwarded.filter((f) => f.path === '/v1/licence/check' && f.method === 'POST')).toEqual([]);
       });
 
-      await test.step('support makes a lifetime voucher; it is redeemed with the TV\'s own id and secret', async () => {
+      await test.step('support makes a Home voucher; it is redeemed with the TV\'s own id and secret', async () => {
         const code = makeVoucher();
         const record = (await kvValue(page, 'licence.master')) as { source: string; master: string };
         expect(record.source).toBe('seed');
@@ -183,10 +184,10 @@ for (const { locale, tag } of [
         });
         expect(answer.status).toBe(200);
         const token = (await answer.json()) as { doc: string };
-        expect(JSON.parse(token.doc)).toMatchObject({ state: 'licensed', licence: { kind: 'lifetime' } });
+        expect(JSON.parse(token.doc)).toMatchObject({ state: 'licensed', licence: { kind: 'home' } });
       });
 
-      await test.step('the server reachable again, "Check now" on the card: the real server\'s lifetime token lifts the lock', async () => {
+      await test.step('the server reachable again, "Check now" on the card: the real server\'s Home token lifts the lock', async () => {
         await page.unroute(CHECK);
         await remote.press('OK');
         await expect.poll(() => focus(page), { timeout: 20_000 }).toMatch(/^live\//);
@@ -195,7 +196,7 @@ for (const { locale, tag } of [
         await expect(page.getByTestId('live-licence')).toHaveCount(0);
       });
 
-      await test.step('Settings › Licence: "Lifetime licence"', async () => {
+      await test.step('Settings › Licence: the heading of a licence with no end', async () => {
         await openSettings(remote, next);
         await expect(page.locator('.settings__items')).toHaveAttribute('data-count', String(SETTINGS_ROWS.length));
         await toSettingsRow(remote, 'licence');

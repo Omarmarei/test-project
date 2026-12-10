@@ -30,7 +30,7 @@ export interface PaymentwallFakeRecord {
 /** Each product's details as Paymentwall answers them (by its id), for the test's prices. */
 export type PaymentwallPrices = Readonly<Record<string, { readonly amount: number; readonly currency: string }>>;
 
-export const FAKE_PAYMENTWALL_PRICES: PaymentwallPrices = { LABLO_PASS_1Y: { amount: 19.99, currency: 'USD' }, LABLO_LIFETIME: { amount: 49.99, currency: 'USD' } };
+export const FAKE_PAYMENTWALL_PRICES: PaymentwallPrices = { LABLO_ONE: { amount: 12.99, currency: 'USD' }, LABLO_HOME: { amount: 24.99, currency: 'USD' } };
 
 function fakeSdk(prices: PaymentwallPrices): string {
   return `(function () {

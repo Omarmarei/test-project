@@ -1,7 +1,7 @@
 import { createHash, randomBytes } from 'node:crypto';
 import type { LicenceKeys } from '@lablo/crypto';
 import { licenceKeys, signKeyPairFromSeed, toBase64Url, verifyLicenceToken } from '@lablo/crypto';
-import type { LicenceTokenDoc } from '@lablo/protocol';
+import type { LicenceTokenDoc, WebProduct } from '@lablo/protocol';
 import { licenceTokenDocSchema, licenceTokenResponseSchema, voucherCode } from '@lablo/protocol';
 import pg from 'pg';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, inject, it, vi } from 'vitest';
@@ -43,7 +43,7 @@ const SIGNER = { publicKey: toBase64Url(PAIR.publicKey), secretKey: PAIR.secretK
 const SECRET = 'test-pingback-secret-78w3b';
 const SETUP: PaymentwallSetup = { projectKey: 'test-project-key-78w3b', secretKey: SECRET };
 const PAYMENTWALL = '216.127.71.40';
-const PRICES = salePricesFrom({ LABLO_WEB_PRICES: JSON.stringify({ '*': { currency: 'USD', pass: '19.99', lifetime: '49.99' } }) });
+const PRICES = salePricesFrom({ LABLO_WEB_PRICES: JSON.stringify({ '*': { currency: 'USD', one: '12.99', home: '24.99' } }) });
 const DB_LINE = databaseLine(url);
 
 const DRY = 'Nothing written: run again with --yes to write.';
@@ -76,18 +76,18 @@ let addresses = 0;
 const address = (): string => `198.51.100.${++addresses % 250}`;
 
 /** An order through the order route: its id and its code, as the buy page gets them. */
-async function made(product: 'pass' | 'lifetime'): Promise<{ order: string; code: string }> {
+async function made(product: WebProduct): Promise<{ order: string; code: string }> {
   const request = new Request('https://lablo.example/v1/licence/order', { method: 'POST', headers: { 'x-forwarded-for': address(), 'content-type': 'application/json' }, body: JSON.stringify({ product, lang: 'en' }) });
   const response = await saleRoute('order', (got) => createOrder(got, request), () => saleDeps());
   expect(response.status).toBe(201);
   return (await response.json()) as { order: string; code: string };
 }
 
-const PRODUCT_IDS = { pass: 'LABLO_PASS_1Y', lifetime: 'LABLO_LIFETIME' } as const;
-const PAID = { pass: '19.99', lifetime: '49.99' } as const;
+const PRODUCT_IDS = { one: 'LABLO_ONE', home: 'LABLO_HOME' } as const;
+const PAID = { one: '12.99', home: '24.99' } as const;
 
 /** Paymentwall's signed pingback for an order: type 0 pays it, type 2 refunds it. */
-async function pingback(uid: string, product: 'pass' | 'lifetime', ref: string, type: '0' | '2'): Promise<{ status: number; body: string }> {
+async function pingback(uid: string, product: WebProduct, ref: string, type: '0' | '2'): Promise<{ status: number; body: string }> {
   const values: Record<string, string> = { uid, goodsid: PRODUCT_IDS[product], slength: '', speriod: '', type, ref, sign_version: '3', ...(type === '0' ? { REVENUE_PAYMENT: PAID[product] } : { reason: '1' }) };
   const base = Object.keys(values)
     .sort()
@@ -98,8 +98,8 @@ async function pingback(uid: string, product: 'pass' | 'lifetime', ref: string, 
   const response = await licenceRoute('paymentwall', (got) => paymentwallPingback(got, request), () => licenceDeps(), {});
   return { status: response.status, body: await response.text() };
 }
-const pay = (uid: string, product: 'pass' | 'lifetime', ref: string) => pingback(uid, product, ref, '0');
-const refund = (uid: string, product: 'pass' | 'lifetime', ref: string) => pingback(uid, product, ref, '2');
+const pay = (uid: string, product: WebProduct, ref: string) => pingback(uid, product, ref, '0');
+const refund = (uid: string, product: WebProduct, ref: string) => pingback(uid, product, ref, '2');
 const OK = { status: 200, body: 'OK' };
 
 const newTv = (): LicenceKeys => licenceKeys(new Uint8Array(randomBytes(32)));
@@ -220,10 +220,10 @@ afterEach(() => vi.restoreAllMocks());
 
 describe('pnpm licence reissue', () => {
   it('replaces a paid code no TV used: a dry run first, then a new code printed once, the old one closed and the order pointing at the new one', async () => {
-    const { order: id, code: first } = await made('lifetime');
-    expect(await pay(id, 'lifetime', 'b78w3b-1')).toStrictEqual(OK);
+    const { order: id, code: first } = await made('home');
+    expect(await pay(id, 'home', 'b78w3b-1')).toStrictEqual(OK);
     clock += DAY;
-    const order = [DB_LINE, `website order ${id}: lifetime, made ${iso(T0)}, paid ${iso(T0)}`, 'its code’s voucher: uses 0 of 1', 'licences: 0'];
+    const order = [DB_LINE, `website order ${id}: home, made ${iso(T0)}, paid ${iso(T0)}`, 'its code’s voucher: uses 0 of 1', 'licences: 0'];
     const before = await held();
     const dry = await run(['reissue', '--order', id]);
     expect(dry).toStrictEqual({ status: 0, lines: [...order, WOULD, DRY], errors: [] });
@@ -236,17 +236,17 @@ describe('pnpm licence reissue', () => {
     expect(voucherCode.safeParse(second).success).toBe(true);
     expect(second).not.toBe(first);
     // The order stays paid by the same payment; only its code changed.
-    expect(await orderRow(id)).toStrictEqual({ id, kind: 'lifetime', codeHash: voucherHash(second), refHash: storeRefHash('b78w3b-1'), createdAt: new Date(T0), paidAt: new Date(T0), refundedAt: null });
+    expect(await orderRow(id)).toStrictEqual({ id, kind: 'home', codeHash: voucherHash(second), refHash: storeRefHash('b78w3b-1'), createdAt: new Date(T0), paidAt: new Date(T0), refundedAt: null });
     const vouchers = () => client.voucher.findMany({ orderBy: { createdAt: 'asc' }, select: { codeHash: true, kind: true, uses: true, maxUses: true, createdAt: true } });
     expect(await vouchers()).toStrictEqual([
-      { codeHash: voucherHash(first), kind: 'lifetime', uses: 1, maxUses: 1, createdAt: new Date(T0) },
-      { codeHash: voucherHash(second), kind: 'lifetime', uses: 0, maxUses: 1, createdAt: new Date(T0 + DAY) },
+      { codeHash: voucherHash(first), kind: 'home', uses: 1, maxUses: 1, createdAt: new Date(T0) },
+      { codeHash: voucherHash(second), kind: 'home', uses: 0, maxUses: 1, createdAt: new Date(T0 + DAY) },
     ]);
 
     // Lost again: the second code is replaced the same way, and the lookup says when.
     clock += DAY;
     const again = await run(['reissue', '--order', id, '--yes']);
-    expect(again.lines.slice(0, 3)).toStrictEqual([DB_LINE, `website order ${id}: lifetime, made ${iso(T0)}, paid ${iso(T0)}`, `its code’s voucher: uses 0 of 1, reissued ${iso(T0 + DAY)}`]);
+    expect(again.lines.slice(0, 3)).toStrictEqual([DB_LINE, `website order ${id}: home, made ${iso(T0)}, paid ${iso(T0)}`, `its code’s voucher: uses 0 of 1, reissued ${iso(T0 + DAY)}`]);
     const third = newCodeOf(again);
     expect((await vouchers()).map((row) => [row.codeHash, row.uses])).toStrictEqual([
       [voucherHash(first), 1],
@@ -259,9 +259,9 @@ describe('pnpm licence reissue', () => {
     expect(await redeem(newTv(), second)).toBe(409);
     const tv = newTv();
     expect(await redeem(tv, third)).toBe(200);
-    expect((await tvState(tv)).state).toBe('licensed');
+    expect(await tvState(tv)).toMatchObject({ state: 'licensed', licence: { kind: 'home' } });
     const found = await run(['lookup', '--store', 'paymentwall', '--ref', 'b78w3b-1']);
-    expect(found.lines.slice(0, 4)).toStrictEqual([DB_LINE, `website order ${id}: lifetime, made ${iso(T0)}, paid ${iso(T0)}`, `its code’s voucher: uses 1 of 1, reissued ${iso(T0 + 2 * DAY)}`, 'licences: 1']);
+    expect(found.lines.slice(0, 4)).toStrictEqual([DB_LINE, `website order ${id}: home, made ${iso(T0)}, paid ${iso(T0)}`, `its code’s voucher: uses 1 of 1, reissued ${iso(T0 + 2 * DAY)}`, 'licences: 1']);
 
     // Each new code is printed once, by its reissue; no row and no other output holds a code.
     const others = [dry, found, { ...done, lines: done.lines.slice(0, -1) }, { ...again, lines: again.lines.slice(0, -1) }];
@@ -271,38 +271,39 @@ describe('pnpm licence reissue', () => {
     expect(await held()).toContain(voucherHash(third));
   });
 
-  it('keeps the order’s kind: a pass order’s new code gives a pass', async () => {
-    const { order: id } = await made('pass');
-    await pay(id, 'pass', 'b78w3b-pass');
+  it('keeps the order’s kind: a One order’s new code gives a One, which covers the TV that typed it', async () => {
+    const { order: id } = await made('one');
+    await pay(id, 'one', 'b78w3b-one');
     const code = newCodeOf(await run(['reissue', '--order', id, '--yes']));
-    expect(await client.voucher.findUnique({ where: { codeHash: voucherHash(code) }, select: { kind: true, maxUses: true } })).toStrictEqual({ kind: 'pass', maxUses: 1 });
+    expect(await client.voucher.findUnique({ where: { codeHash: voucherHash(code) }, select: { kind: true, maxUses: true } })).toStrictEqual({ kind: 'one', maxUses: 1 });
     const tv = newTv();
     expect(await redeem(tv, code)).toBe(200);
-    const licence = await client.licence.findFirstOrThrow({ select: { kind: true, voucherHash: true } });
-    expect(licence).toStrictEqual({ kind: 'pass', voucherHash: voucherHash(code) });
+    const licence = await client.licence.findFirstOrThrow({ select: { kind: true, until: true, voucherHash: true, coveredTvIdHash: true } });
+    expect(licence).toStrictEqual({ kind: 'one', until: null, voucherHash: voucherHash(code), coveredTvIdHash: tv.tvIdHash });
+    expect(await tvState(tv)).toMatchObject({ state: 'licensed', licence: { kind: 'one' } });
   });
 
   it('leaves a later refund to close the new code, and to refund the licence it gave', async () => {
     // Refunded before any TV used the new code: it is closed.
-    const unused = await made('lifetime');
-    await pay(unused.order, 'lifetime', 'b78w3b-2');
+    const unused = await made('home');
+    await pay(unused.order, 'home', 'b78w3b-2');
     clock += DAY;
     const unusedCode = newCodeOf(await run(['reissue', '--order', unused.order, '--yes']));
     clock += DAY;
-    expect(await refund(unused.order, 'lifetime', 'b78w3b-2')).toStrictEqual(OK);
+    expect(await refund(unused.order, 'home', 'b78w3b-2')).toStrictEqual(OK);
     expect(await client.voucher.findUnique({ where: { codeHash: voucherHash(unusedCode) }, select: { uses: true, maxUses: true } })).toStrictEqual({ uses: 1, maxUses: 1 });
     expect(await redeem(newTv(), unusedCode)).toBe(409);
     expect(await redeem(newTv(), unused.code)).toBe(409);
 
     // Refunded after a TV used it: its licence is refunded and the TV no longer reads licensed.
-    const redeemed = await made('pass');
-    await pay(redeemed.order, 'pass', 'b78w3b-3');
+    const redeemed = await made('one');
+    await pay(redeemed.order, 'one', 'b78w3b-3');
     const redeemedCode = newCodeOf(await run(['reissue', '--order', redeemed.order, '--yes']));
     const tv = newTv();
     expect(await redeem(tv, redeemedCode)).toBe(200);
-    expect((await tvState(tv)).state).toBe('licensed');
+    expect(await tvState(tv)).toMatchObject({ state: 'licensed', licence: { kind: 'one' } });
     clock += DAY;
-    expect(await refund(redeemed.order, 'pass', 'b78w3b-3')).toStrictEqual(OK);
+    expect(await refund(redeemed.order, 'one', 'b78w3b-3')).toStrictEqual(OK);
     expect(await client.licence.findMany({ select: { voucherHash: true, refundedAt: true } })).toStrictEqual([{ voucherHash: voucherHash(redeemedCode), refundedAt: new Date(clock) }]);
     expect((await tvState(tv)).state).not.toBe('licensed');
 
@@ -316,25 +317,25 @@ describe('pnpm licence reissue', () => {
     const unknown = `o${'e'.repeat(32)}`;
     for (const yes of [[], ['--yes']]) expect(await run(['reissue', '--order', unknown, ...yes])).toStrictEqual({ status: 1, lines: [DB_LINE], errors: ['No such order.'] });
 
-    const unpaid = await made('lifetime');
-    const early = await made('pass');
-    expect(await refund(early.order, 'pass', 'b78w3b-early')).toStrictEqual(OK);
-    const used = await made('lifetime');
-    await pay(used.order, 'lifetime', 'b78w3b-used');
+    const unpaid = await made('home');
+    const early = await made('one');
+    expect(await refund(early.order, 'one', 'b78w3b-early')).toStrictEqual(OK);
+    const used = await made('home');
+    await pay(used.order, 'home', 'b78w3b-used');
     const tv = newTv();
     expect(await redeem(tv, used.code)).toBe(200);
     const licence = await client.licence.findFirstOrThrow({ select: { id: true } });
     clock += DAY;
-    const refunded = await made('pass');
-    await pay(refunded.order, 'pass', 'b78w3b-refunded');
+    const refunded = await made('one');
+    await pay(refunded.order, 'one', 'b78w3b-refunded');
     clock += DAY;
-    await refund(refunded.order, 'pass', 'b78w3b-refunded');
+    await refund(refunded.order, 'one', 'b78w3b-refunded');
 
     const cases: [string, string[], string][] = [
-      [unpaid.order, [`website order ${unpaid.order}: lifetime, made ${iso(T0)}, not paid`, 'its code’s voucher: none (no payment came)', 'licences: 0'], UNPAID],
-      [early.order, [`website order ${early.order}: pass, made ${iso(T0)}, not paid, refunded ${iso(T0)}`, 'its code’s voucher: none (no payment came)', 'licences: 0'], REFUNDED],
-      [used.order, [`website order ${used.order}: lifetime, made ${iso(T0)}, paid ${iso(T0)}`, 'its code’s voucher: uses 1 of 1', 'licences: 1', `  licence ${licence.id}: lifetime (voucher), given ${iso(T0)}, a TV with no household`], USED],
-      [refunded.order, [`website order ${refunded.order}: pass, made ${iso(T0 + DAY)}, paid ${iso(T0 + DAY)}, refunded ${iso(T0 + 2 * DAY)}`, 'its code’s voucher: uses 1 of 1, closed by the refund', 'licences: 0'], REFUNDED],
+      [unpaid.order, [`website order ${unpaid.order}: home, made ${iso(T0)}, not paid`, 'its code’s voucher: none (no payment came)', 'licences: 0'], UNPAID],
+      [early.order, [`website order ${early.order}: one, made ${iso(T0)}, not paid, refunded ${iso(T0)}`, 'its code’s voucher: none (no payment came)', 'licences: 0'], REFUNDED],
+      [used.order, [`website order ${used.order}: home, made ${iso(T0)}, paid ${iso(T0)}`, 'its code’s voucher: uses 1 of 1', 'licences: 1', `  licence ${licence.id}: home (voucher), given ${iso(T0)}, a TV with no household`], USED],
+      [refunded.order, [`website order ${refunded.order}: one, made ${iso(T0 + DAY)}, paid ${iso(T0 + DAY)}, refunded ${iso(T0 + 2 * DAY)}`, 'its code’s voucher: uses 1 of 1, closed by the refund', 'licences: 0'], REFUNDED],
     ];
     const before = await held();
     for (const [id, lines, refusal] of cases) {
@@ -345,14 +346,14 @@ describe('pnpm licence reissue', () => {
   });
 
   it('refuses a paid code support closed by hand (`refund --voucher`), as used', async () => {
-    const { order: id, code } = await made('lifetime');
-    await pay(id, 'lifetime', 'b78w3b-closed');
+    const { order: id, code } = await made('home');
+    await pay(id, 'home', 'b78w3b-closed');
     expect(await revokeVoucher(client, code, clock)).toBe(0);
     const before = await held();
     for (const yes of [[], ['--yes']]) {
       expect(await run(['reissue', '--order', id, ...yes])).toStrictEqual({
         status: 1,
-        lines: [DB_LINE, `website order ${id}: lifetime, made ${iso(T0)}, paid ${iso(T0)}`, 'its code’s voucher: uses 1 of 1', 'licences: 0'],
+        lines: [DB_LINE, `website order ${id}: home, made ${iso(T0)}, paid ${iso(T0)}`, 'its code’s voucher: uses 1 of 1', 'licences: 0'],
         errors: [USED],
       });
     }
@@ -362,15 +363,15 @@ describe('pnpm licence reissue', () => {
 
 describe('the reissue’s transaction', () => {
   it('checks the order again under its lock: it alone refuses each case and writes nothing', async () => {
-    const unpaid = await made('lifetime');
-    const refunded = await made('pass');
-    await pay(refunded.order, 'pass', 'b78w3b-t1');
-    await refund(refunded.order, 'pass', 'b78w3b-t1');
-    const used = await made('lifetime');
-    await pay(used.order, 'lifetime', 'b78w3b-t2');
+    const unpaid = await made('home');
+    const refunded = await made('one');
+    await pay(refunded.order, 'one', 'b78w3b-t1');
+    await refund(refunded.order, 'one', 'b78w3b-t1');
+    const used = await made('home');
+    await pay(used.order, 'home', 'b78w3b-t2');
     expect(await redeem(newTv(), used.code)).toBe(200);
-    const closed = await made('pass');
-    await pay(closed.order, 'pass', 'b78w3b-t3');
+    const closed = await made('one');
+    await pay(closed.order, 'one', 'b78w3b-t3');
     await revokeVoucher(client, closed.code, clock);
     const before = await held();
     expect(await reissueOrderCode(client, `o${'e'.repeat(32)}`, CODE, clock)).toBe('none');
@@ -380,18 +381,18 @@ describe('the reissue’s transaction', () => {
     expect(await reissueOrderCode(client, closed.order, CODE, clock)).toBe('used');
     expect(await held()).toBe(before);
 
-    const paid = await made('pass');
-    await pay(paid.order, 'pass', 'b78w3b-t4');
+    const paid = await made('one');
+    await pay(paid.order, 'one', 'b78w3b-t4');
     clock += DAY;
     expect(await reissueOrderCode(client, paid.order, CODE, clock)).toBe('reissued');
     expect((await orderRow(paid.order))!.codeHash).toBe(voucherHash(CODE));
-    expect(await client.voucher.findUnique({ where: { codeHash: voucherHash(CODE) }, select: { kind: true, uses: true, maxUses: true, createdAt: true } })).toStrictEqual({ kind: 'pass', uses: 0, maxUses: 1, createdAt: new Date(clock) });
+    expect(await client.voucher.findUnique({ where: { codeHash: voucherHash(CODE) }, select: { kind: true, uses: true, maxUses: true, createdAt: true } })).toStrictEqual({ kind: 'one', uses: 0, maxUses: 1, createdAt: new Date(clock) });
     expect(await client.voucher.findUnique({ where: { codeHash: voucherHash(paid.code) }, select: { uses: true } })).toStrictEqual({ uses: 1 });
   });
 
   it('writes nothing when the new voucher can’t be written: the old code stays good', async () => {
-    const { order: id, code } = await made('lifetime');
-    await pay(id, 'lifetime', 'b78w3b-clash');
+    const { order: id, code } = await made('home');
+    await pay(id, 'home', 'b78w3b-clash');
     // A voucher row that holds the new code's hash already (60 random bits make this a test-only case).
     await client.voucher.create({ data: { codeHash: voucherHash(CODE), kind: 'lock', maxUses: 1, uses: 0 } });
     const before = await held();
@@ -401,8 +402,8 @@ describe('the reissue’s transaction', () => {
   });
 
   it('waits for a redeem that holds the code’s voucher, then refuses: the TV keeps its licence, nothing is written and no code is printed', async () => {
-    const { order: id, code } = await made('lifetime');
-    await pay(id, 'lifetime', 'b78w3b-race-1');
+    const { order: id, code } = await made('home');
+    await pay(id, 'home', 'b78w3b-race-1');
     const tv = newTv();
     await tvState(tv);
     const tvIdHash = ((await raw.query('SELECT "tvIdHash" FROM "Trial"')).rows as { tvIdHash: string }[])[0]!.tvIdHash;
@@ -412,19 +413,19 @@ describe('the reissue’s transaction', () => {
       async (redeeming) => {
         // A redeem in flight, as useVoucher's statement leaves it before its commit.
         await redeeming.query('UPDATE "Voucher" SET "uses" = "uses" + 1 WHERE "codeHash" = $1', [codeHash]);
-        await redeeming.query(`INSERT INTO "Licence" ("tvIdHash", "kind", "store", "receiptHash", "voucherHash", "createdAt") VALUES ($1, 'lifetime', 'voucher', $2, $3, now())`, [tvIdHash, voucherReceiptHash(codeHash, tvIdHash), codeHash]);
+        await redeeming.query(`INSERT INTO "Licence" ("tvIdHash", "kind", "store", "receiptHash", "voucherHash", "createdAt") VALUES ($1, 'home', 'voucher', $2, $3, now())`, [tvIdHash, voucherReceiptHash(codeHash, tvIdHash), codeHash]);
       },
       () => run(['reissue', '--order', id, '--yes']),
     );
-    expect(ran).toStrictEqual({ status: 1, lines: [DB_LINE, `website order ${id}: lifetime, made ${iso(T0)}, paid ${iso(T0)}`, 'its code’s voucher: uses 0 of 1', 'licences: 0'], errors: [USED] });
+    expect(ran).toStrictEqual({ status: 1, lines: [DB_LINE, `website order ${id}: home, made ${iso(T0)}, paid ${iso(T0)}`, 'its code’s voucher: uses 0 of 1', 'licences: 0'], errors: [USED] });
     expect((await orderRow(id))!.codeHash).toBe(codeHash);
     expect(await client.voucher.count()).toBe(1);
     expect((await tvState(tv)).state).toBe('licensed');
   });
 
   it('waits for a refund that holds the order, then refuses as refunded', async () => {
-    const { order: id, code } = await made('pass');
-    await pay(id, 'pass', 'b78w3b-race-2');
+    const { order: id, code } = await made('one');
+    await pay(id, 'one', 'b78w3b-race-2');
     const outcome = await whileHeld(
       async (refunding) => {
         // The refund's statements before its commit (licence.ts's orderPingback, type 2).
@@ -439,17 +440,17 @@ describe('the reissue’s transaction', () => {
   });
 
   it('makes a refund that comes while a reissue holds the order close the new code', async () => {
-    const { order: id, code } = await made('lifetime');
-    await pay(id, 'lifetime', 'b78w3b-race-3');
+    const { order: id, code } = await made('home');
+    await pay(id, 'home', 'b78w3b-race-3');
     const answer = await whileHeld(
       async (reissuing) => {
         // The reissue's statements before its commit.
         await reissuing.query('SELECT "id" FROM "WebOrder" WHERE "id" = $1 FOR UPDATE', [id]);
         await reissuing.query('UPDATE "Voucher" SET "uses" = "maxUses" WHERE "codeHash" = $1 AND "uses" = 0', [voucherHash(code)]);
-        await reissuing.query(`INSERT INTO "Voucher" ("codeHash", "kind", "maxUses", "uses", "createdAt") VALUES ($1, 'lifetime', 1, 0, now())`, [voucherHash(CODE)]);
+        await reissuing.query(`INSERT INTO "Voucher" ("codeHash", "kind", "maxUses", "uses", "createdAt") VALUES ($1, 'home', 1, 0, now())`, [voucherHash(CODE)]);
         await reissuing.query('UPDATE "WebOrder" SET "codeHash" = $2 WHERE "id" = $1', [id, voucherHash(CODE)]);
       },
-      () => refund(id, 'lifetime', 'b78w3b-race-3'),
+      () => refund(id, 'home', 'b78w3b-race-3'),
     );
     expect(answer).toStrictEqual(OK);
     expect(await client.voucher.findUnique({ where: { codeHash: voucherHash(CODE) }, select: { uses: true, maxUses: true } })).toStrictEqual({ uses: 1, maxUses: 1 });

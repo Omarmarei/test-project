@@ -44,8 +44,8 @@
  * - **the purchase** (`POST /v1/licence/purchase`, the route's exact fields): `purchase` answers it
  *   as `household` answers a create (`null`: 503; a status: that, nothing kept); else 404 for a
  *   household the stand-in doesn't know, 401 for another `auth`, 409 for a receipt another
- *   household paid with; the household's licence (lifetime, or a pass for a year from the
- *   stand-in's clock), once per receipt; the token for a seated TV `licensed` with it;
+ *   household paid with; the household's licence (the product's kind, an upgrade as Home), once
+ *   per receipt; the token for a seated TV `licensed` with it;
  * - **the voucher** (`POST /v1/licence/redeem`): `voucher()` adds one; `redeem` answers it the same
  *   way; 404 for no such voucher, 409 for one used; the voucher's licence becomes the TV's own,
  *   which its answers (and its later checks) say when its household has none. A reviewer's `lock`
@@ -92,8 +92,6 @@ export function samsungCheckValue(key: string, fields: readonly (string | number
 const DAY_MS = 86_400_000;
 /** A token holds a week (the server's, ADR-016 §D). */
 const HOLD_MS = 7 * DAY_MS;
-/** A pass holds a year (the server's `LICENCE_PASS_MS`). */
-const PASS_MS = 365 * DAY_MS;
 
 const DEV_KEYS = signKeyPairFromSeed(sha256(utf8(LICENCE_DEV_SEED_LABEL)));
 
@@ -131,7 +129,7 @@ interface StandInToken {
 /** What the next checks get: a token's state, or a status. */
 export type LicenceStandInNext =
   | (StandInToken & { readonly state: 'trial'; readonly trialEnds: number })
-  | (StandInToken & { readonly state: 'licensed'; readonly licence: { readonly kind: 'pass'; readonly until: number } | { readonly kind: 'lifetime' } })
+  | (StandInToken & { readonly state: 'licensed'; readonly licence: StandInLicence })
   | (StandInToken & { readonly state: 'locked' | 'exempt' })
   | { readonly status: number };
 
@@ -169,8 +167,12 @@ export interface StandInSeat {
   seenAt: number;
 }
 
-/** A household's licence (step 73c). */
-export type StandInLicence = { readonly kind: 'pass'; readonly until: number } | { readonly kind: 'lifetime' };
+/**
+ * A household's licence (step 73c; decision 20): a pass until a time (a voucher's), a One or a
+ * Home. The stand-in gives the household's licence to each of its TVs: it doesn't count which TVs
+ * a One covers (the server's `codeCover` does, proven in apps/web's tests).
+ */
+export type StandInLicence = { readonly kind: 'pass'; readonly until: number } | { readonly kind: 'one' } | { readonly kind: 'home' };
 
 /** A household as the stand-in keeps it: its `auth`'s hash, its seats in the order they came, and its licence. */
 export interface StandInHousehold {
@@ -390,7 +392,9 @@ export class LicenceStandIn {
     if (paid !== undefined && paid !== householdId) return [409, '{"error":"conflict"}'];
     if (paid === undefined) {
       this.receipts.set(receipt, householdId);
-      household.licence = product === 'lifetime' ? { kind: 'lifetime' } : { kind: 'pass', until: this.now() + PASS_MS };
+      // An upgrade is the household's Home (the server holds it to a One first); a One never
+      // takes a Home's place (the server's best licence: Home, then One, then a pass).
+      if (household.licence?.kind !== 'home') household.licence = { kind: product === 'one' ? 'one' : 'home' };
     }
     return this.token(tvId, this.forTv(tvId, next));
   }

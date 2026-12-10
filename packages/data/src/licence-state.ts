@@ -45,7 +45,7 @@ export type LicenceLockReason = 'over' | 'unchecked' | 'no-trial';
 
 export interface LicenceStatus {
   state: LicenceViewState;
-  /** A trial's end, or a pass's (`null` for lifetime and the other states). */
+  /** A trial's end, or a pass voucher's (`null` for a One, a Home and the other states). */
   ends: number | null;
   /** Why `locked`; `null` otherwise. */
   reason: LicenceLockReason | null;

@@ -214,7 +214,7 @@ model Licence {
   household   Household? @relation(fields: [householdId], references: [id], onDelete: Restrict)
   tvIdHash    String?
   trial       Trial?     @relation(fields: [tvIdHash], references: [tvIdHash], onDelete: Restrict)
-  /// one, home, upgrade or pass (the protocol's LICENCE_KINDS; lifetime is home's old name).
+  /// one, home, upgrade or pass (the protocol's LICENCE_KINDS; migration 20261210120000 renamed lifetime to home).
   kind        String
   /// A pass's end; null exactly for the other kinds (CHECK `Licence_until_by_kind`).
   until       DateTime?
@@ -251,11 +251,11 @@ model PaymentStart {
   createdAt   DateTime @default(now())
 }
 
-/// A voucher (a beta tester's lifetime, a reviewer's): only the hash of its code.
+/// A voucher (a website code, a beta tester's Home, a reviewer's): only the hash of its code.
 model Voucher {
   /// b64url(SHA-256) of the 12-character code. The admin CLI shows the code once (step 71d).
   codeHash  String    @id
-  /// What a redemption gives: lifetime, pass or lock (`licence.ts`'s VOUCHER_KINDS, step 71d).
+  /// What a redemption gives: one, home, pass or lock (`licence.ts`'s VOUCHER_KINDS, steps 71d and 90b1).
   kind      String
   /// How many TVs may redeem it, and how many have (CHECK `Voucher_uses_within_max`).
   maxUses   Int
@@ -271,7 +271,7 @@ model Voucher {
 model WebOrder {
   /// `o` and 32 lowercase hex characters: Paymentwall's `uid` for this order.
   id         String    @id
-  /// pass or lifetime (CHECK `WebOrder_kind`).
+  /// one or home; pass for an order from before step 90b1 (CHECK `WebOrder_kind`).
   kind       String
   /// b64url(SHA-256) of the order's 12-character code, shown once to the buyer's page.
   codeHash   String    @unique

@@ -118,11 +118,12 @@ export const LICENCE_PASS_MS = 365 * RULE_DAY_MS;
 export const PAYMENT_START_MS = 7 * RULE_DAY_MS;
 
 /**
- * What a voucher gives (step 71d; the admin CLI makes them): `lifetime` (a beta tester's, a
- * reviewer's full app), `pass` (a year from the redeem), or `lock` (a reviewer's: it shows the
- * lock by ending the TV's trial, and gives no licence).
+ * What a voucher gives (step 71d; the admin CLI makes them; decision 20): `one` (a website code's
+ * One), `home` (a website code's Home, a beta tester's (Q3), a reviewer's full app), `pass` (a year
+ * from the redeem; a voucher kind only, Q2), or `lock` (a reviewer's: it shows the lock by ending
+ * the TV's trial, and gives no licence).
  */
-export const VOUCHER_KINDS = ['lifetime', 'pass', 'lock'] as const;
+export const VOUCHER_KINDS = ['one', 'home', 'pass', 'lock'] as const;
 export type VoucherKind = (typeof VOUCHER_KINDS)[number];
 
 /**
@@ -231,26 +232,25 @@ type LicenceRow = { readonly kind: string; readonly until: Date | null; readonly
 
 /**
  * What one owner's licence `rows` (not refunded) hold, whatever the date (decision 20,
- * `LICENCE_KINDS`): a Home (`home`, the old `lifetime`, or an `upgrade` beside a `one`), how many
- * Ones, and the end of its passes stacked (step 71c1): in the order they were given, each starts at
- * the later of its own start and the previous end and lasts its own length (`until − createdAt`),
- * so a second pass adds a year to the latest end and a refunded one takes its year back. A kind
- * this server doesn't know counts as a pass by its dates, or not at all with none.
+ * `LICENCE_KINDS`): a Home (`home`, or an `upgrade` beside a `one`), how many Ones, and the end of
+ * its passes stacked (step 71c1): in the order they were given, each starts at the later of its
+ * own start and the previous end and lasts its own length (`until − createdAt`), so a second pass
+ * adds a year to the latest end and a refunded one takes its year back. A kind this server doesn't
+ * know counts as a pass by its dates, or not at all with none.
  */
-function holdingOf(rows: readonly LicenceRow[]): { readonly home: 'home' | 'lifetime' | null; readonly ones: number; readonly passUntil: number | null } {
-  let home: 'home' | 'lifetime' | null = null;
+function holdingOf(rows: readonly LicenceRow[]): { readonly home: boolean; readonly ones: number; readonly passUntil: number | null } {
+  let home = false;
   let ones = 0;
   let upgrades = 0;
   const passes: { readonly from: number; readonly length: number }[] = [];
   for (const row of rows) {
-    if (row.kind === 'home') home = 'home';
-    else if (row.kind === 'lifetime') home ??= 'lifetime';
+    if (row.kind === 'home') home = true;
     else if (row.kind === 'one') ones += 1;
     else if (row.kind === 'upgrade') upgrades += 1;
     else if (row.until !== null) passes.push({ from: row.createdAt.getTime(), length: Math.max(0, row.until.getTime() - row.createdAt.getTime()) });
   }
   // An upgrade counts only beside a One of the same owner: a refunded One takes its Home back.
-  if (home === null && upgrades > 0 && ones > 0) home = 'home';
+  if (upgrades > 0 && ones > 0) home = true;
   passes.sort((a, b) => a.from - b.from);
   let end: number | null = null;
   for (const pass of passes) end = Math.max(end ?? Number.NEGATIVE_INFINITY, pass.from) + pass.length;
@@ -263,7 +263,7 @@ function holdingOf(rows: readonly LicenceRow[]): { readonly home: 'home' | 'life
  */
 export function stackedLicence(rows: readonly LicenceRow[]): Licence | null {
   const held = holdingOf(rows);
-  if (held.home !== null) return { kind: held.home };
+  if (held.home) return { kind: 'home' };
   if (held.ones > 0) return { kind: 'one' };
   return held.passUntil === null ? null : { kind: 'pass', until: held.passUntil };
 }
@@ -318,13 +318,13 @@ export function codeCover(seats: readonly string[], householdId: string, rows: r
   const covers = new Map<string, Licence>();
   for (const tv of seats) {
     const own = holdingOf(ownRows(tv));
-    const home = own.home ?? code.home;
+    const home = own.home || code.home;
     const pass = holdingOf([...ownRows(tv), ...codeRows]).passUntil;
-    const licence: Licence | null = home !== null ? { kind: home } : own.ones > 0 || onesFor.has(tv) ? { kind: 'one' } : pass !== null && pass > now ? { kind: 'pass', until: pass } : null;
+    const licence: Licence | null = home ? { kind: 'home' } : own.ones > 0 || onesFor.has(tv) ? { kind: 'one' } : pass !== null && pass > now ? { kind: 'pass', until: pass } : null;
     if (licence !== null) covers.set(tv, licence);
   }
   const held: CodeLicence | null =
-    code.home !== null ? { kind: 'home' } : code.ones > 0 ? { kind: 'one', ones: Math.min(code.ones, LICENCE_SEATS_MAX) } : code.passUntil !== null && code.passUntil > now ? { kind: 'pass', until: code.passUntil } : null;
+    code.home ? { kind: 'home' } : code.ones > 0 ? { kind: 'one', ones: Math.min(code.ones, LICENCE_SEATS_MAX) } : code.passUntil !== null && code.passUntil > now ? { kind: 'pass', until: code.passUntil } : null;
   return { covers, code: held };
 }
 
@@ -751,10 +751,9 @@ export async function purchaseLicence(deps: LicenceDeps, request: Request): Prom
     unapplied = !invoice.applied;
   }
   const receiptHash = storeRefHash(receipt);
-  const until = product === 'pass' ? new Date(now + LICENCE_PASS_MS) : null;
   // ON CONFLICT DO NOTHING: a retry, or two at once, keep the one row; it tells whose it is. The
-  // TV that bought it is the one a One covers (decision 20, Omar's Q1).
-  await client.licence.createMany({ data: [{ householdId, kind: product, until, store, receiptHash, coveredTvIdHash: tv.tvIdHash, createdAt: new Date(now) }], skipDuplicates: true });
+  // TV that bought it is the one a One covers (decision 20, Omar's Q1). No product sold ends.
+  await client.licence.createMany({ data: [{ householdId, kind: product, until: null, store, receiptHash, coveredTvIdHash: tv.tvIdHash, createdAt: new Date(now) }], skipDuplicates: true });
   const kept = await client.licence.findUnique({ where: { store_receiptHash: { store, receiptHash } }, select: { householdId: true } });
   if (kept?.householdId !== householdId) return apiError(409, 'conflict', TV_CORS);
   if (samsung !== null && unapplied) await samsung.apply(householdId, country, receipt);
@@ -864,7 +863,7 @@ function pingbackRefused(status: number, error: ApiError, why: string): Response
  * Paymentwall's range), the env (503 via `licenceRoute`) and the version 3 signature (401).
  *
  * - **Type 0** gives the household `uid` names (its id, or its 64 hex characters: the LG's, step
- *   75a1) the licence `goodsid` names, kept with `ref`'s hash (a pass a year from now) and the TV
+ *   75a1) the licence `goodsid` names, kept with `ref`'s hash (no end: no product ends since decision 20) and the TV
  *   of the household's payment start, if under `PAYMENT_START_MS` old (`startPayment`, step 90b1:
  *   the TV a One covers); a repeat `ref` writes nothing. **It must carry what was paid:** `REVENUE_PAYMENT` at or above the
  *   product's floor, otherwise 400 and nothing written (the price comes from the TV unsigned).
@@ -903,19 +902,19 @@ export async function paymentwallPingback(deps: LicenceDeps, request: Request): 
 
   const now = deps.now();
   const at = new Date(now);
-  const until = product === 'pass' ? new Date(now + LICENCE_PASS_MS) : null;
   const receiptHash = storeRefHash(field('ref'));
   const client = deps.db();
+  // No product sold ends (decision 20): the rows have no `until`.
   if (type === '0') {
     // The TV that started the payment is the one a One covers (decision 20, Omar's Q1).
     const coveredTvIdHash = await paymentStartAt(client, householdId, now);
     // ON CONFLICT DO NOTHING: a resent purchase, or one its refund came before, adds nothing.
-    await client.licence.createMany({ data: [{ householdId, kind: product!, until, store: 'paymentwall', receiptHash, coveredTvIdHash, createdAt: at }], skipDuplicates: true });
+    await client.licence.createMany({ data: [{ householdId, kind: product!, until: null, store: 'paymentwall', receiptHash, coveredTvIdHash, createdAt: at }], skipDuplicates: true });
   } else {
     // The adapter sends a date as UTC text with no zone, so `::timestamp(3)` is that UTC time.
     await client.$executeRaw`
       INSERT INTO "Licence" ("householdId", "kind", "until", "store", "receiptHash", "refundedAt", "createdAt")
-      VALUES (${householdId}, ${product}, ${until}::timestamp(3), 'paymentwall', ${receiptHash}, ${at}::timestamp(3), ${at}::timestamp(3))
+      VALUES (${householdId}, ${product}, NULL, 'paymentwall', ${receiptHash}, ${at}::timestamp(3), ${at}::timestamp(3))
       ON CONFLICT ("store", "receiptHash") DO UPDATE SET "refundedAt" = COALESCE("Licence"."refundedAt", EXCLUDED."refundedAt")`;
   }
   return pingbackOk();

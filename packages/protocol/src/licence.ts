@@ -64,9 +64,19 @@ export const LICENCE_KINDS: { readonly [K in 'one' | 'home' | 'upgrade' | 'pass'
 };
 export type LicenceKind = keyof typeof LICENCE_KINDS;
 
-/** The two one-time products (Omar's decision 2): a 1-year pass and lifetime. */
-export const LICENCE_PRODUCTS = ['pass', 'lifetime'] as const;
+/**
+ * What the stores sell (decision 20), each paid once: a One, a Home, and the upgrade from One to
+ * Home. The pass is a voucher kind only (Q2); a website code is never an upgrade (`sale.ts`).
+ */
+export const LICENCE_PRODUCTS = ['one', 'home', 'upgrade'] as const;
 export type LicenceProduct = (typeof LICENCE_PRODUCTS)[number];
+/**
+ * What the website sells (`/buy`: a code, or the household of a TV's QR), in its order: a One and
+ * a Home. A website code is never an upgrade; the QR's upgrade waits for the server's check that
+ * the household holds a One (RELAY step 90c1).
+ */
+export const WEB_PRODUCTS = ['one', 'home'] as const;
+export type WebProduct = (typeof WEB_PRODUCTS)[number];
 /** Where a licence was bought; `fake` is the browser's store (development and e2e; production refuses it). */
 export const LICENCE_STORES = ['samsung', 'paymentwall', 'fake'] as const;
 export type LicenceStore = (typeof LICENCE_STORES)[number];
@@ -118,7 +128,7 @@ const appFields = { platform: z.enum(LICENCE_PLATFORMS), appVersion, trial: z.op
 export const licenceCheckRequestSchema = z.object({ ...tvFields, ...appFields });
 export type LicenceCheckRequest = z.infer<typeof licenceCheckRequestSchema>;
 
-/** `POST /v1/licence/redeem`: a voucher (a beta tester's lifetime, a reviewer's). */
+/** `POST /v1/licence/redeem`: a voucher (a beta tester's Home, a reviewer's). */
 export const licenceRedeemRequestSchema = z.object({ ...tvFields, ...appFields, code: voucherCode });
 export type LicenceRedeemRequest = z.infer<typeof licenceRedeemRequestSchema>;
 
@@ -252,13 +262,12 @@ export type LicenceTokenResponse = z.infer<typeof licenceTokenResponseSchema>;
 
 /**
  * The licence that covers a TV (`LICENCE_KINDS`): its One, a Home (an upgrade's included), or a
- * pass until a time (passes given again extend it); `lifetime` is the old name of Home.
+ * pass until a time (passes given again extend it).
  */
 export const licenceSchema = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('one') }),
   z.object({ kind: z.literal('home') }),
   z.object({ kind: z.literal('pass'), until: epochMs }),
-  z.object({ kind: z.literal('lifetime') }),
 ]);
 export type Licence = z.infer<typeof licenceSchema>;
 

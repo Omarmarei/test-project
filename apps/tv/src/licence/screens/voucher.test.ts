@@ -223,7 +223,7 @@ describe('"I have a voucher"', () => {
     expect(t.page.bought.value).toBe(false);
   });
 
-  it('a `lock` code, then a `lifetime` code: the page thanks for the second', async () => {
+  it('a `lock` code, then a `home` code: the page thanks for the second', async () => {
     const t = setup();
     await t.open();
     t.submit(VOUCHER);

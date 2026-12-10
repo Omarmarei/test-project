@@ -63,11 +63,12 @@ const dpi = (body: unknown, status = 200): Response => new Response(JSON.stringi
 const invoice = (id: string, changes: Record<string, unknown> = {}) => ({
   Seq: 1,
   InvoiceID: id,
-  ItemID: 'LABLO_PASS_1Y',
-  ItemTitle: 'Lablo 1 year',
-  ItemType: 1,
+  // Step 90b1 (decision 20): a One, a Non-consumable as all three products are in Samsung's portal (Q5).
+  ItemID: 'LABLO_ONE',
+  ItemTitle: 'Lablo One',
+  ItemType: 2,
   OrderTime: '20270110093000',
-  Price: 19.99,
+  Price: 12.99,
   OrderCurrencyID: 'USD',
   CancelStatus: false,
   AppliedStatus: false,
@@ -103,9 +104,9 @@ describe('the hosts', () => {
 
 describe('the purchase list', () => {
   it('asks for every item of the household, page 1, with its CheckValue, and finds the invoice', async () => {
-    const { send, sent } = script(page('EOF', [invoice('INV-1'), invoice('INV-2', { ItemID: 'LABLO_LIFETIME', ItemType: 2, AppliedStatus: true })]));
+    const { send, sent } = script(page('EOF', [invoice('INV-1'), invoice('INV-2', { ItemID: 'LABLO_HOME', ItemTitle: 'Lablo Home', Price: 24.99, AppliedStatus: true })]));
     const client = new SamsungDpiClient(SETUP, { fetch: send });
-    expect(await client.findInvoice(HOUSEHOLD, 'AE', 'INV-2')).toStrictEqual({ invoiceId: 'INV-2', itemId: 'LABLO_LIFETIME', cancelled: false, applied: true });
+    expect(await client.findInvoice(HOUSEHOLD, 'AE', 'INV-2')).toStrictEqual({ invoiceId: 'INV-2', itemId: 'LABLO_HOME', cancelled: false, applied: true });
     expect(sent).toStrictEqual([
       {
         url: 'https://checkoutapi.samsungcheckout.com/openapi/invoice/list',
@@ -128,7 +129,7 @@ describe('the purchase list', () => {
   it('reads the next page while Samsung says there is one, and stops at the invoice', async () => {
     const { send, sent } = script(page('hasNext:TRUE', [invoice('INV-1')]), page('hasNext:TRUE', [invoice('INV-2')]), page('hasNext:TRUE', [invoice('INV-3', { CancelStatus: true })]));
     const found = await new SamsungDpiClient(SETUP, { fetch: send }).findInvoice(HOUSEHOLD, 'AE', 'INV-3');
-    expect(found).toStrictEqual({ invoiceId: 'INV-3', itemId: 'LABLO_PASS_1Y', cancelled: true, applied: false });
+    expect(found).toStrictEqual({ invoiceId: 'INV-3', itemId: 'LABLO_ONE', cancelled: true, applied: false });
     expect(sent.map((s) => (s.body as { PageNumber: number }).PageNumber)).toStrictEqual([1, 2, 3]);
     expect(sent.map((s) => (s.body as { CheckValue: string }).CheckValue)).toStrictEqual([1, 2, 3].map((n) => checkValue(KEY, [APP_ID, HOUSEHOLD, 'AE', '2', n])));
   });
@@ -149,7 +150,7 @@ describe('the purchase list', () => {
 
   it('takes Samsung’s booleans as JSON or as text, and a numeric invoice id', async () => {
     const { send } = script(page('EOF', [invoice('5', { InvoiceID: 5, CancelStatus: 'true', AppliedStatus: 'false' })]));
-    expect(await new SamsungDpiClient(SETUP, { fetch: send }).findInvoice(HOUSEHOLD, 'AE', '5')).toStrictEqual({ invoiceId: '5', itemId: 'LABLO_PASS_1Y', cancelled: true, applied: false });
+    expect(await new SamsungDpiClient(SETUP, { fetch: send }).findInvoice(HOUSEHOLD, 'AE', '5')).toStrictEqual({ invoiceId: '5', itemId: 'LABLO_ONE', cancelled: true, applied: false });
   });
 
   it(`stops after ${SAMSUNG_LIST_PAGES_MAX} pages: a list that long is refused`, async () => {
@@ -167,7 +168,7 @@ describe('the purchase list', () => {
     ['not JSON', () => new Response('<html>busy</html>', { status: 200 })],
     ['no status', () => dpi({ CPResult: 'EOF', InvoiceDetails: [] })],
     ['details not a list', () => dpi({ CPStatus: '100000', CPResult: 'EOF', InvoiceDetails: { InvoiceID: 'I' } })],
-    ['an invoice with no id', () => page('EOF', [{ ItemID: 'LABLO_PASS_1Y', CancelStatus: false, AppliedStatus: false }])],
+    ['an invoice with no id', () => page('EOF', [{ ItemID: 'LABLO_ONE', CancelStatus: false, AppliedStatus: false }])],
     ['an invoice id that is empty', () => page('EOF', [invoice('')])],
     ['an invoice id that is a fraction', () => page('EOF', [invoice('I', { InvoiceID: 1.5 })])],
     ['an invoice with no item', () => page('EOF', [invoice('I', { ItemID: undefined })])],
@@ -312,10 +313,12 @@ describe('the env', () => {
 
 describe('the products', () => {
   it('are the same ids at both stores', () => {
-    expect(STORE_PRODUCT_IDS).toStrictEqual({ pass: 'LABLO_PASS_1Y', lifetime: 'LABLO_LIFETIME' });
-    expect(productOfStoreId('LABLO_PASS_1Y')).toBe('pass');
-    expect(productOfStoreId('LABLO_LIFETIME')).toBe('lifetime');
-    for (const other of ['lablo_pass_1y', 'pass', 'lifetime', 'LABLO_PASS', '', 'toString', '__proto__', 'constructor']) expect(productOfStoreId(other)).toBeNull();
+    // Step 90b1 (decision 20): the One, the Home and the upgrade; the old pass's and lifetime's ids name nothing now.
+    expect(STORE_PRODUCT_IDS).toStrictEqual({ one: 'LABLO_ONE', home: 'LABLO_HOME', upgrade: 'LABLO_HOME_UPGRADE' });
+    expect(productOfStoreId('LABLO_ONE')).toBe('one');
+    expect(productOfStoreId('LABLO_HOME')).toBe('home');
+    expect(productOfStoreId('LABLO_HOME_UPGRADE')).toBe('upgrade');
+    for (const other of ['LABLO_PASS_1Y', 'LABLO_LIFETIME', 'lablo_one', 'one', 'home', 'upgrade', 'pass', 'LABLO_HOME_', 'LABLO_UPGRADE', '', 'toString', '__proto__', 'constructor']) expect(productOfStoreId(other)).toBeNull();
   });
 
   it('keep a store’s reference only as b64url SHA-256 of its text', () => {

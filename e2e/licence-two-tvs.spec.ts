@@ -19,7 +19,7 @@ import { checkNow, focus, licence, linkFromCard, makeCode, openTvs, removeRow, s
  * server's `tokenFor`) and its pairing stand-in. Twice: TV A in English with TV B in Arabic, and
  * the other way round.
  *
- * - **A** makes a Lablo code (73a). Its household gets a lifetime licence and four other TVs (the
+ * - **A** makes a Lablo code (73a). Its household gets a Home licence and four other TVs (the
  *   test seals their labels): five seats. From here the checks say a TV's own trial is over, and A
  *   is licensed by its household.
  * - **B**, its trial over, is on the lock card. "I already have a licence": a link code.
@@ -81,14 +81,14 @@ for (const [localeA, localeB] of [
       let keys = householdKeys(new Uint8Array(32));
       let first = '';
 
-      await test.step('A makes a Lablo code; its household gets a lifetime licence and four other TVs: A licensed, five TVs', async () => {
+      await test.step('A makes a Lablo code; its household gets a Home licence and four other TVs: A licensed, five TVs', async () => {
         const live = await addXtreamAndWatch(a.remote, { host, username: U, password: P }, query(a));
         await settled(live);
         await expect.poll(() => licence(a.page).then((v) => (v === null ? null : [v.state, v.seats, v.household])), { timeout: 20_000 }).toEqual(['trial', 0, false]);
         code = await makeCode(a);
         key = await deriveHouseholdKey(code);
         keys = householdKeys(key);
-        config.licence.licensed(keys.householdId, { kind: 'lifetime' });
+        config.licence.licensed(keys.householdId, { kind: 'home' });
         OTHERS.forEach((label) => config.licence.seat(keys.householdId, keys.auth, sealSeatLabel(label, keys.labelKey)));
         // From here a check says the TV's own trial is over: a TV with no seat is locked.
         config.licence.next = { state: 'locked' };

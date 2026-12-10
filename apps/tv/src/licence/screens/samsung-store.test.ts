@@ -11,8 +11,8 @@ const KEYED: LicenceSamsungResult = { ok: true, appId: '3201234567890', zone: 'P
 function billing(): SamsungBilling & { calls: unknown[][] } {
   const calls: unknown[][] = [];
   const items = [
-    { ItemID: 'LABLO_PASS_1Y', ItemTitle: 'Pass', Price: 19.99, CurrencyID: 'USD' },
-    { ItemID: 'LABLO_LIFETIME', ItemTitle: 'Lifetime', Price: 49.99, CurrencyID: 'USD' },
+    { ItemID: 'LABLO_ONE', ItemTitle: 'Lablo One', Price: 12.99, CurrencyID: 'USD' },
+    { ItemID: 'LABLO_HOME', ItemTitle: 'Lablo Home', Price: 24.99, CurrencyID: 'USD' },
   ];
   return {
     calls,
@@ -45,7 +45,7 @@ describe('checkoutStore', () => {
       return Promise.resolve(KEYED);
     })!;
     expect(store.id).toBe('samsung');
-    expect((await store.products())?.offers.map((offer) => offer.product)).toEqual(['pass', 'lifetime']);
+    expect((await store.products())?.offers.map((offer) => offer.product)).toEqual(['one', 'home']);
     expect(await store.restore('A'.repeat(43))).toEqual([]);
     expect(asks).toEqual([
       { list: 'products', country: 'US' },

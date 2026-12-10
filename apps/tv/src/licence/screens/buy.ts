@@ -2,7 +2,7 @@ import type { ReadonlySignal } from '@preact/signals';
 import { batch, signal } from '@preact/signals';
 import { qrFits } from '@lablo/core/qr';
 import type { LicenceMailLinkResult, LicencePaymentStartResult, LicencePurchase, LicenceResult } from '@lablo/data/client';
-import type { DeviceInfo, Store, StoreOffer, StoreProduct, StoreReceipt, StoreShelf } from '@lablo/platform-api';
+import type { DeviceInfo, Store, StoreOffer, StoreReceipt, StoreShelf } from '@lablo/platform-api';
 import { PAYMENTWALL_STORE } from '@lablo/platform-api';
 import type { Navigator, Screen, TextEditor, ZoneSpec } from '@lablo/ui';
 import type { LicenceView } from '../licence-schedule';
@@ -16,7 +16,7 @@ import { createVoucher } from './voucher';
 /**
  * The Buy screen (RELAY step 74a3, decisions 2 and 3), licence.js's screen over the Licence page
  * ("Buy a licence") or the lock card (Buy): what a licence is for (5 TVs) and the refund (14
- * days), the store's offers (the 1-year pass and lifetime, each at the store's own price text),
+ * days), the store's offers (a One and a Home, each at the store's own price text),
  * then "I have a voucher" (voucher.ts) and "Close".
  *
  * - **The shelf:** read from the platform's store at each opening (loading first). No store (Tizen
@@ -84,17 +84,14 @@ export function buyActions(phase: BuyPhase, phone = false): BuyAction[] {
 }
 
 /**
- * Whether `view` shows the licence a purchase of `product` gives (step 75a2): licensed for life;
- * for a pass, a pass ending later than `before` (the pass held before the purchase; `null`: none)
- * does too.
+ * Whether `view` shows the licence a purchase gives (step 75a2): licensed with no end, as a One
+ * and a Home are (decision 20: neither ends, and a One covers the TV that paid).
  */
-export function paidArrived(product: StoreProduct, before: number | null, view: LicenceView | null): boolean {
-  if (view === null || view.state !== 'licensed') return false;
-  if (view.ends === null) return true;
-  return product === 'pass' && (before === null || view.ends > before);
+export function paidArrived(view: LicenceView | null): boolean {
+  return view !== null && view.state === 'licensed' && view.ends === null;
 }
 
-/** Whether a licence can be bought for `view`: a trial, a lock, or a pass (lifetime has nothing to add). */
+/** Whether a licence can be bought for `view`: a trial, a lock, or a pass (a licence with no end has nothing to add). */
 export function buyable(view: LicenceView | null): boolean {
   if (view === null) return false;
   if (view.state === 'trial' || view.state === 'locked') return true;
@@ -170,8 +167,8 @@ export function createBuy(options: BuyOptions): BuyScreen {
   /** The receipt the server hasn't taken yet, and whether its purchase made the code. */
   let pending: LicencePurchase | null = null;
   let made = false;
-  /** A paid purchase whose licence the screen awaits (step 75a2): the product, and the pass's end before. */
-  let awaited: { readonly product: StoreProduct; readonly before: number | null } | null = null;
+  /** A paid purchase whose licence the screen awaits (step 75a2). */
+  let awaited: true | null = null;
   let timer: ReturnType<typeof setTimeout> | null = null;
   let unwatch: (() => void) | null = null;
 
@@ -321,11 +318,11 @@ export function createBuy(options: BuyOptions): BuyScreen {
   };
 
   /** Paid at a store that tells the server itself: the licence awaited, from these checks or any other. */
-  const awaitLicence = (product: StoreProduct, before: number | null): void => {
-    awaited = { product, before };
+  const awaitLicence = (): void => {
+    awaited = true;
     unwatch = licence.view.subscribe((shown) => {
       // (A microtask later: the subscribe's first call comes before `unwatch` is set.)
-      if (awaited !== null && paidArrived(awaited.product, awaited.before, shown)) void Promise.resolve().then(arrived);
+      if (awaited !== null && paidArrived(shown)) void Promise.resolve().then(arrived);
     });
     confirm(CONFIRM_CHECKS);
   };
@@ -356,8 +353,6 @@ export function createBuy(options: BuyOptions): BuyScreen {
     // A code new to this TV is shown once it is paid for (73a's code screen).
     const held = licence.view.peek();
     const making = !(held?.household ?? false);
-    // A pass held now: the pass bought ends later (step 75a2).
-    const before = held !== null && held.state === 'licensed' ? held.ends : null;
     try {
       const info = await host.info();
       const created = await licence.checkNow({ label: seatLabel(info) });
@@ -381,7 +376,7 @@ export function createBuy(options: BuyOptions): BuyScreen {
           return;
         }
         made = making;
-        awaitLicence(offer.product, before);
+        awaitLicence();
         return;
       }
       const bought = await store.buy(offer.product, id);
@@ -444,8 +439,7 @@ export function createBuy(options: BuyOptions): BuyScreen {
   /**
    * "Buy on your phone" (step 78w4b2a): the create run, as an offer's, then the household's id, this
    * TV as its payment start (step 90b1) and its mail link (step 87g1), then the QR screen with the website's page for it, awaiting the
-   * licence a payment there gives (lifetime, or a pass ending later than the one held now:
-   * `paidArrived` as a pass's).
+   * licence a payment there gives (`paidArrived`).
    */
   const buyOnPhone = async (index: number): Promise<void> => {
     const base = host.base;
@@ -457,7 +451,6 @@ export function createBuy(options: BuyOptions): BuyScreen {
     show('actions', 0);
     const held = licence.view.peek();
     const making = !(held?.household ?? false);
-    const before = held !== null && held.state === 'licensed' ? held.ends : null;
     try {
       const info = await host.info();
       const created = await licence.checkNow({ label: seatLabel(info) });
@@ -478,7 +471,7 @@ export function createBuy(options: BuyOptions): BuyScreen {
       const mailed = phoneLink(base, id, lang, mail);
       // (A base too long for the QR to hold the mail link too: the page without its box.)
       const link = qrFits(mailed) ? mailed : phoneLink(base, id, lang);
-      if (!phone.open(link, phoneAddress(base), (view) => paidArrived('pass', before, view))) {
+      if (!phone.open(link, phoneAddress(base), paidArrived)) {
         phoneBack('failed', index);
         return;
       }

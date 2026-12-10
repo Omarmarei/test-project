@@ -195,10 +195,11 @@ export interface PlatformOptions {
 }
 
 /**
- * The two one-time products (Omar's decision 2): a 1-year pass and lifetime. protocol's
- * `LICENCE_PRODUCTS` (platform-api imports no protocol; test/store-products.test.ts pins the two).
+ * The products the TV's stores offer (decision 20): a One and a Home, each paid once. Each is one of
+ * protocol's `LICENCE_PRODUCTS` (platform-api imports no protocol; test/store-products.test.ts pins
+ * them); its `upgrade` joins here when the TV offers it (RELAY step 90c2).
  */
-export const STORE_PRODUCTS = ['pass', 'lifetime'] as const;
+export const STORE_PRODUCTS = ['one', 'home'] as const;
 export type StoreProduct = (typeof STORE_PRODUCTS)[number];
 
 /**

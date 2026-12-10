@@ -23,7 +23,7 @@ import { SETTINGS_ROWS, fromSettingsRow, settingsRow } from './settings-rows';
  * - **"Not now", then a locking rule:** the lock card from the first start (the check fails, the
  *   TV's own count has 0 days), its reason `no-trial` and its line, on Buy; every check says
  *   `"trial":false`. The server's `locked` keeps that line, and Settings › Licence says it too. A
- *   lifetime answer lifts the lock.
+ *   Home answer lifts the lock.
  * - **"Allow"** (English): the trial's 12 days, and its check says nothing of a trial.
  *
  * `licence-no-trial-api.spec.ts` sends the flag to the real API.
@@ -118,8 +118,8 @@ for (const { locale, tag } of [
       await remote.go('BACK', 'licence-lock/actions/3');
     });
 
-    await test.step('a check that answers lifetime: the card goes, the live list is back', async () => {
-      config.licence.next = { state: 'licensed', licence: { kind: 'lifetime' }, seats: 1 };
+    await test.step('a check that answers a Home: the card goes, the live list is back', async () => {
+      config.licence.next = { state: 'licensed', licence: { kind: 'home' }, seats: 1 };
       await remote.go(back, 'licence-lock/actions/2');
       await remote.press('OK');
       await expect.poll(() => focus(page), { timeout: 15_000 }).toMatch(/^live\//);

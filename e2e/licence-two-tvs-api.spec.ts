@@ -28,8 +28,8 @@ import { checkNow, focus, licence, makeCode, openTvs, removeRow, secondContext, 
  * can't reach the server at first (each page aborts them): each counts its own trial, so Settings
  * shows "Licence". The household's, the pairing's and the link's routes are the real ones.
  *
- * - **A** makes a Lablo code (73a); support's lifetime voucher (`pnpm licence voucher`), redeemed
- *   with A's own id, gives its household the licence; four more TVs, played by the test, join
+ * - **A** makes a Lablo code (73a); support's Home voucher (`pnpm licence voucher --kind home`),
+ *   redeemed with A's own id, gives its household the Home; four more TVs, played by the test, join
  *   through the real `POST /v1/licence/seat` (their labels sealed): five seats, A licensed.
  * - **B:** Settings › Licence › "I have a Lablo code": the link screen's code (a real link
  *   session). A sends the code (the real `/v1/link/…`): B's join is a sixth seat, which the real
@@ -108,7 +108,7 @@ function pairRow(code: string): Promise<PairRow | null> {
 }
 
 /** One voucher of `kind`, made as support makes one: `pnpm licence voucher --kind <kind> --yes` on `lablo_e2e`. */
-function makeVoucher(kind: 'lifetime'): string {
+function makeVoucher(kind: 'home'): string {
   const tsx = createRequire(path.join(ROOT, 'package.json')).resolve('tsx/cli');
   const result = spawnSync(process.execPath, [tsx, 'apps/web/admin/licence.ts', 'voucher', '--kind', kind, '--yes'], {
     cwd: ROOT,
@@ -192,14 +192,14 @@ test('two TVs on the real API: a sixth refused, then linked; removed, its next c
       let second = '';
       const others: LicenceKeys[] = [];
 
-      await test.step('A makes a Lablo code; a lifetime voucher redeemed with its id licenses the household; four more TVs join: five seats', async () => {
+      await test.step('A makes a Lablo code; a Home voucher redeemed with its id licenses the household; four more TVs join: five seats', async () => {
         await start(a, front, devices.a);
         code = await makeCode(a);
         key = await deriveHouseholdKey(code);
         keys = householdKeys(key);
         await a.page.unroute(CHECK);
-        const redeemed = await post(front, '/v1/licence/redeem', { tvId: ids.a.tvId, secret: ids.a.secret, platform: BUILD.platform, appVersion: APP_VERSION, code: makeVoucher('lifetime') });
-        expect([redeemed.status, tokenDoc(redeemed)]).toMatchObject([200, { state: 'licensed', licence: { kind: 'lifetime' }, seats: 1 }]);
+        const redeemed = await post(front, '/v1/licence/redeem', { tvId: ids.a.tvId, secret: ids.a.secret, platform: BUILD.platform, appVersion: APP_VERSION, code: makeVoucher('home') });
+        expect([redeemed.status, tokenDoc(redeemed)]).toMatchObject([200, { state: 'licensed', licence: { kind: 'home' }, seats: 1 }]);
         for (const label of OTHERS) {
           const tv = licenceKeys(new Uint8Array(randomBytes(32)));
           others.push(tv);
@@ -270,7 +270,7 @@ test('two TVs on the real API: a sixth refused, then linked; removed, its next c
         expect(own?.state).not.toBe('licensed');
         // The real server's answers: B's own state (this server's config has no locking rule: exempt); A's household's licence.
         expect(await checkAs(front, ids.b)).toMatchObject({ state: 'exempt', seats: 0 });
-        expect(await checkAs(front, ids.a)).toMatchObject({ state: 'licensed', licence: { kind: 'lifetime' }, seats: 4 });
+        expect(await checkAs(front, ids.a)).toMatchObject({ state: 'licensed', licence: { kind: 'home' }, seats: 4 });
       });
 
       await test.step('no plaintext: the code, its key and its label key in no row and no request; no label in the household’s rows or the licence requests', async () => {

@@ -143,16 +143,23 @@ async function trial(tv: LicenceKeys): Promise<Record<string, unknown> | undefin
 
 let receipts = 0;
 
-/** A licence row, owned by a TV or a household (store `fake`: no voucher row needed). */
-async function licence(owner: { tv: LicenceKeys } | { householdId: string }, kind: 'pass' | 'lifetime', until: number | null = null, refundedAt: number | null = null): Promise<void> {
+/**
+ * A licence row, owned by a TV or a household: a One or a Home as a store's purchase writes it
+ * (store `fake`), or a pass as a pass voucher gives it, with its voucher (no store sells a pass,
+ * decision 20).
+ */
+async function licence(owner: { tv: LicenceKeys } | { householdId: string }, kind: 'pass' | 'one' | 'home', until: number | null = null, refundedAt: number | null = null): Promise<void> {
   receipts += 1;
+  const voucher = kind === 'pass' ? `pass-voucher-${receipts}` : null;
+  if (voucher !== null) await client.voucher.create({ data: { codeHash: voucher, kind: 'pass', maxUses: 1, uses: 1, createdAt: new Date(clock) } });
   await client.licence.create({
     data: {
       ...('tv' in owner ? { tvIdHash: owner.tv.tvIdHash } : { householdId: owner.householdId }),
       kind,
       until: until === null ? null : new Date(until),
-      store: 'fake',
+      store: voucher === null ? 'fake' : 'voucher',
       receiptHash: `receipt-${receipts}`,
+      voucherHash: voucher,
       refundedAt: refundedAt === null ? null : new Date(refundedAt),
       createdAt: new Date(clock),
     },
@@ -399,8 +406,8 @@ describe('a TV with no trial (it said "Not now" to its ID: `trial: false`, step 
   it('is licensed by a licence, as any TV', async () => {
     const tv = newTv();
     expect(await state(tv, { trial: false }, locked())).toMatchObject({ state: 'locked' });
-    await licence({ tv }, 'lifetime');
-    expect(await state(tv, { trial: false }, locked())).toMatchObject({ state: 'licensed', licence: { kind: 'lifetime' } });
+    await licence({ tv }, 'home');
+    expect(await state(tv, { trial: false }, locked())).toMatchObject({ state: 'licensed', licence: { kind: 'home' } });
   });
 
   it('counts only when the row is made: a TV seen before keeps its trial, whatever it sends later', async () => {
@@ -612,22 +619,33 @@ describe('the rule for a check', () => {
 });
 
 describe('a licence', () => {
-  it('counts when it is lifetime, or a pass whose end is after now', () => {
+  it('counts when it is a Home or a One (an upgrade beside a One is a Home), or a pass whose end is after now', () => {
     const now = T0;
     const pass = (from: number, until: number) => ({ kind: 'pass', createdAt: new Date(from), until: new Date(until) });
-    const lifetime = { kind: 'lifetime', createdAt: new Date(now - DAY), until: null };
+    const forGood = (kind: string) => ({ kind, createdAt: new Date(now - DAY), until: null });
+    const [home, one, upgrade] = [forGood('home'), forGood('one'), forGood('upgrade')];
     expect(countingLicence([], now)).toBeNull();
-    expect(countingLicence([lifetime], now)).toStrictEqual({ kind: 'lifetime' });
+    expect(countingLicence([home], now)).toStrictEqual({ kind: 'home' });
+    expect(countingLicence([one], now)).toStrictEqual({ kind: 'one' });
+    // An upgrade counts only beside a One.
+    expect(countingLicence([upgrade], now)).toBeNull();
+    expect(countingLicence([upgrade, one], now)).toStrictEqual({ kind: 'home' });
     expect(countingLicence([pass(now - DAY, now + 1)], now)).toStrictEqual({ kind: 'pass', until: now + 1 });
     expect(countingLicence([pass(now - YEAR, now)], now)).toBeNull();
     expect(countingLicence([pass(now - YEAR - DAY, now - DAY)], now)).toBeNull();
-    // Lifetime beats any pass, wherever it is in the rows.
-    expect(countingLicence([pass(now - DAY, now + DAY), lifetime], now)).toStrictEqual({ kind: 'lifetime' });
-    expect(countingLicence([lifetime, pass(now - DAY, now + DAY)], now)).toStrictEqual({ kind: 'lifetime' });
-    expect(countingLicence([pass(now - 2 * YEAR, now - DAY), lifetime, pass(now - 2 * YEAR, now - 2 * DAY)], now)).toStrictEqual({ kind: 'lifetime' });
-    // A kind this server doesn't know counts by its dates, or not at all without an end.
+    // A Home beats a One and any pass, and a One any pass, wherever they are in the rows.
+    expect(countingLicence([pass(now - DAY, now + DAY), home], now)).toStrictEqual({ kind: 'home' });
+    expect(countingLicence([home, pass(now - DAY, now + DAY)], now)).toStrictEqual({ kind: 'home' });
+    expect(countingLicence([pass(now - 2 * YEAR, now - DAY), home, pass(now - 2 * YEAR, now - 2 * DAY)], now)).toStrictEqual({ kind: 'home' });
+    expect(countingLicence([one, home], now)).toStrictEqual({ kind: 'home' });
+    expect(countingLicence([home, one], now)).toStrictEqual({ kind: 'home' });
+    expect(countingLicence([pass(now - DAY, now + DAY), one], now)).toStrictEqual({ kind: 'one' });
+    expect(countingLicence([one, pass(now - DAY, now + DAY)], now)).toStrictEqual({ kind: 'one' });
+    // A kind this server doesn't know counts by its dates, or not at all without an end: `lifetime`
+    // too, Home's old name (migration 20261210120000 renamed its rows).
     expect(countingLicence([{ kind: 'reviewer', createdAt: new Date(now - DAY), until: new Date(now + DAY) }], now)).toStrictEqual({ kind: 'pass', until: now + DAY });
     expect(countingLicence([{ kind: 'reviewer', createdAt: new Date(now - DAY), until: null }], now)).toBeNull();
+    expect(countingLicence([forGood('lifetime')], now)).toBeNull();
   });
 
   it('of several passes stacks them in the order they were given: each starts at the later of its own start and the last end (step 71c1)', () => {
@@ -662,11 +680,17 @@ describe('a licence', () => {
     const tv = newTv();
     const d = locked();
     await check(tv, {}, d);
-    await licence({ tv }, 'lifetime');
+    await licence({ tv }, 'home');
     clock = T0 + 100 * DAY;
-    expect(await state(tv, {}, d)).toStrictEqual({ v: 1, tvIdHash: tv.tvIdHash, state: 'licensed', seats: 0, serverNow: clock, expiresAt: clock + WEEK, licence: { kind: 'lifetime' } });
+    expect(await state(tv, {}, d)).toStrictEqual({ v: 1, tvIdHash: tv.tvIdHash, state: 'licensed', seats: 0, serverNow: clock, expiresAt: clock + WEEK, licence: { kind: 'home' } });
     // No policy at all: still licensed, so a voucher's answer shows it worked.
-    expect(await state(tv)).toMatchObject({ state: 'licensed', licence: { kind: 'lifetime' } });
+    expect(await state(tv)).toMatchObject({ state: 'licensed', licence: { kind: 'home' } });
+    // A One of its own too, years later.
+    const other = newTv();
+    await check(other, {}, d);
+    await licence({ tv: other }, 'one');
+    clock += 3 * YEAR;
+    expect(await state(other, {}, d)).toStrictEqual({ v: 1, tvIdHash: other.tvIdHash, state: 'licensed', seats: 0, serverNow: clock, expiresAt: clock + WEEK, licence: { kind: 'one' } });
   });
 
   it('that is a pass holds until its end, then the TV is back to its trial or locked', async () => {
@@ -690,7 +714,8 @@ describe('a licence', () => {
     const tv = newTv();
     const d = locked();
     await check(tv, {}, d);
-    await licence({ tv }, 'lifetime', null, T0 + DAY);
+    await licence({ tv }, 'home', null, T0 + DAY);
+    await licence({ tv }, 'one', null, T0 + DAY);
     await licence({ tv }, 'pass', T0 + 365 * DAY, T0 + DAY);
     clock = T0 + 2 * DAY;
     expect(await state(tv, {}, d)).toMatchObject({ state: 'trial' });
@@ -708,7 +733,8 @@ describe('a licence', () => {
     expect(stackedLicence([{ kind: 'reviewer', createdAt: new Date(T0), until: null }])).toBeNull();
     expect(licenceAt({ kind: 'pass', until: T0 }, T0)).toBeNull();
     expect(licenceAt({ kind: 'pass', until: T0 + 1 }, T0)).toStrictEqual({ kind: 'pass', until: T0 + 1 });
-    expect(licenceAt({ kind: 'lifetime' }, T0 + 100 * YEAR)).toStrictEqual({ kind: 'lifetime' });
+    expect(licenceAt({ kind: 'home' }, T0 + 100 * YEAR)).toStrictEqual({ kind: 'home' });
+    expect(licenceAt({ kind: 'one' }, T0 + 100 * YEAR)).toStrictEqual({ kind: 'one' });
     expect(licenceAt(null, T0)).toBeNull();
 
     const tv = newTv();
@@ -738,10 +764,13 @@ describe('a licence', () => {
     clock = T0 - 2 * YEAR;
     await licence({ householdId: lapsed }, 'pass', T0 - YEAR);
     expect(await ownerLicence(client, [{ householdId: lapsed }])).toStrictEqual({ kind: 'pass', until: T0 - YEAR });
-    // Lifetime is lifetime at any date.
-    await licence({ tv }, 'lifetime');
-    expect(await ownerLicence(client, [{ tvIdHash: tv.tvIdHash }])).toStrictEqual({ kind: 'lifetime' });
-    expect(await ownerLicence(client, [{ tvIdHash: tv.tvIdHash }, { householdId: home }])).toStrictEqual({ kind: 'lifetime' });
+    // A One, and a Home, hold at any date: a One beats the passes, a Home beats both.
+    await licence({ tv }, 'one');
+    expect(await ownerLicence(client, [{ tvIdHash: tv.tvIdHash }])).toStrictEqual({ kind: 'one' });
+    expect(await ownerLicence(client, [{ tvIdHash: tv.tvIdHash }, { householdId: home }])).toStrictEqual({ kind: 'one' });
+    await licence({ householdId: home }, 'home');
+    expect(await ownerLicence(client, [{ householdId: home }])).toStrictEqual({ kind: 'home' });
+    expect(await ownerLicence(client, [{ tvIdHash: tv.tvIdHash }, { householdId: home }])).toStrictEqual({ kind: 'home' });
   });
 
   it('of another TV, or of a household the TV has no seat in, changes nothing', async () => {
@@ -750,8 +779,8 @@ describe('a licence', () => {
     const d = locked();
     await check(tv, {}, d);
     await check(other, {}, d);
-    await licence({ tv: other }, 'lifetime');
-    await licence({ householdId: await household() }, 'lifetime');
+    await licence({ tv: other }, 'home');
+    await licence({ householdId: await household() }, 'home');
     expect(await state(tv, {}, d)).toMatchObject({ state: 'trial', seats: 0 });
     expect(await state(other, {}, d)).toMatchObject({ state: 'licensed' });
   });
@@ -784,7 +813,7 @@ describe('a TV with a seat', () => {
     expect(await state(three, {}, d)).toStrictEqual({ v: 1, tvIdHash: three.tvIdHash, state: 'locked', seats: 1, serverNow: clock, expiresAt: clock + WEEK });
   });
 
-  it('counts its own licence beside the household’s: their passes stack (step 71c1), lifetime beats them', async () => {
+  it('counts its own licence beside the household’s: their passes stack (step 71c1), a Home beats them', async () => {
     const d = locked();
     const tv = newTv();
     await check(tv, {}, d);
@@ -793,8 +822,8 @@ describe('a TV with a seat', () => {
     await licence({ householdId: home }, 'pass', T0 + 30 * DAY);
     await licence({ tv }, 'pass', T0 + 90 * DAY);
     expect(await state(tv, {}, d)).toMatchObject({ state: 'licensed', licence: { kind: 'pass', until: T0 + 120 * DAY }, seats: 1 });
-    await licence({ householdId: home }, 'lifetime');
-    expect(await state(tv, {}, d)).toMatchObject({ state: 'licensed', licence: { kind: 'lifetime' } });
+    await licence({ householdId: home }, 'home');
+    expect(await state(tv, {}, d)).toMatchObject({ state: 'licensed', licence: { kind: 'home' }, codeLicence: { kind: 'home' } });
   });
 
   it('moves its seat’s last-seen time at each check, and no other seat’s', async () => {
@@ -964,8 +993,8 @@ describe('the route', () => {
     // A seat and a licence beside the row, so the search reads those tables' rows too.
     const home = await household();
     await seat(tv, home, started);
-    await licence({ householdId: home }, 'lifetime');
-    expect(tokenDoc(await answer(checkRouteModule.POST(request(tv))), DEV_PUBLIC_KEY)).toMatchObject({ state: 'licensed', seats: 1, licence: { kind: 'lifetime' } });
+    await licence({ householdId: home }, 'home');
+    expect(tokenDoc(await answer(checkRouteModule.POST(request(tv))), DEV_PUBLIC_KEY)).toMatchObject({ state: 'licensed', seats: 1, licence: { kind: 'home' } });
     expect((await answer(checkRouteModule.POST(request(tv, { secret: newTv().secret })))).status).toBe(401);
 
     const after = await held();

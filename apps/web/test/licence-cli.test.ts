@@ -23,20 +23,24 @@ describe('the arguments', () => {
   });
 
   it('make vouchers: a kind, then uses and count (1 each by default), a dry run unless --yes', () => {
-    expect(parseLicenceArgs(['voucher', '--kind', 'lifetime'])).toStrictEqual({ command: 'voucher', kind: 'lifetime', uses: 1, count: 1, yes: false });
+    expect(parseLicenceArgs(['voucher', '--kind', 'home'])).toStrictEqual({ command: 'voucher', kind: 'home', uses: 1, count: 1, yes: false });
+    expect(parseLicenceArgs(['voucher', '--kind', 'one', '--count', '3'])).toStrictEqual({ command: 'voucher', kind: 'one', uses: 1, count: 3, yes: false });
     expect(parseLicenceArgs(['voucher', '--kind', 'pass', '--uses', '1000', '--count', '500', '--yes'])).toStrictEqual({ command: 'voucher', kind: 'pass', uses: 1000, count: 500, yes: true });
     expect(parseLicenceArgs(['voucher', '--kind', 'lock', '--uses', '7'])).toStrictEqual({ command: 'voucher', kind: 'lock', uses: 7, count: 1, yes: false });
   });
 
   it('refuse a voucher with no kind, another kind, or uses and counts out of range', () => {
-    const kind = { error: 'voucher needs --kind lifetime, pass or lock' };
+    const kind = { error: 'voucher needs --kind one, home, pass or lock' };
     expect(parseLicenceArgs(['voucher'])).toStrictEqual(kind);
     expect(parseLicenceArgs(['voucher', '--kind', 'reviewer'])).toStrictEqual(kind);
+    // Decision 20: `lifetime` is gone (Home took its place), and an upgrade is never a voucher.
+    expect(parseLicenceArgs(['voucher', '--kind', 'lifetime'])).toStrictEqual(kind);
+    expect(parseLicenceArgs(['voucher', '--kind', 'upgrade'])).toStrictEqual(kind);
     const uses = { error: '--uses is a whole number from 1 to 1000' };
-    for (const value of ['0', '1001', '1.5', '01', '-1', '', 'x']) expect(parseLicenceArgs(['voucher', '--kind', 'lifetime', `--uses=${value}`])).toStrictEqual(uses);
+    for (const value of ['0', '1001', '1.5', '01', '-1', '', 'x']) expect(parseLicenceArgs(['voucher', '--kind', 'home', `--uses=${value}`])).toStrictEqual(uses);
     const count = { error: '--count is a whole number from 1 to 500' };
-    for (const value of ['0', '501', '2e2']) expect(parseLicenceArgs(['voucher', '--kind', 'lifetime', '--count', value])).toStrictEqual(count);
-    expect(parseLicenceArgs(['voucher', '--kind', 'lifetime', '--uses', '999', '--count', '499'])).toMatchObject({ uses: 999, count: 499 });
+    for (const value of ['0', '501', '2e2']) expect(parseLicenceArgs(['voucher', '--kind', 'home', '--count', value])).toStrictEqual(count);
+    expect(parseLicenceArgs(['voucher', '--kind', 'home', '--uses', '999', '--count', '499'])).toMatchObject({ uses: 999, count: 499 });
   });
 
   it('refund by a store’s reference, a voucher or a licence’s number', () => {
@@ -137,7 +141,7 @@ describe('the arguments', () => {
   });
 
   it('refuse an option that doesn’t go with the command, --yes on a lookup included', () => {
-    expect(parseLicenceArgs(['voucher', '--kind', 'lifetime', '--seat', SEAT])).toStrictEqual({ error: '--seat doesn’t go with voucher' });
+    expect(parseLicenceArgs(['voucher', '--kind', 'home', '--seat', SEAT])).toStrictEqual({ error: '--seat doesn’t go with voucher' });
     expect(parseLicenceArgs(['refund', '--licence', '1', '--kind', 'pass'])).toStrictEqual({ error: '--kind doesn’t go with refund' });
     expect(parseLicenceArgs(['refund', '--licence', '1', '--code'])).toStrictEqual({ error: '--code doesn’t go with refund' });
     expect(parseLicenceArgs(['lookup', '--licence', '1', '--yes'])).toStrictEqual({ error: '--yes doesn’t go with lookup' });
@@ -228,7 +232,7 @@ describe('the run', () => {
     const got = io();
     const connect = vi.fn(noConnection);
     expect(await runLicenceCli(['voucher'], got, connect)).toBe(2);
-    expect(got.errors).toStrictEqual(['voucher needs --kind lifetime, pass or lock', '', ...LICENCE_USAGE]);
+    expect(got.errors).toStrictEqual(['voucher needs --kind one, home, pass or lock', '', ...LICENCE_USAGE]);
     expect(got.lines).toStrictEqual([]);
     expect(connect).not.toHaveBeenCalled();
   });
@@ -287,8 +291,9 @@ describe('the run', () => {
 });
 
 describe('the voucher kinds', () => {
-  it('are lifetime, pass and lock', () => {
-    expect(VOUCHER_KINDS).toStrictEqual(['lifetime', 'pass', 'lock']);
+  it('are one, home, pass and lock', () => {
+    expect(VOUCHER_KINDS).toStrictEqual(['one', 'home', 'pass', 'lock']);
+    expect(LICENCE_USAGE[0]).toBe('pnpm licence voucher --kind one|home|pass|lock [--uses N] [--count M] [--yes]');
   });
 
   it('end a trial with `lock` by the config’s largest trialDays, so no rule’s trial outlasts it', () => {

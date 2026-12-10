@@ -141,7 +141,7 @@ for (const { locale, tag } of [
     });
 
     await test.step('a phone sends a code no TVs use: the TV says so and sends `unknown_code`', async () => {
-      config.licence.join = { state: 'licensed', licence: { kind: 'lifetime' }, seats: 3 };
+      config.licence.join = { state: 'licensed', licence: { kind: 'home' }, seats: 3 };
       await phoneLinks(config.origin, first, STRANGER);
       await expect(page.getByTestId('licence-link')).toHaveAttribute('data-notice', 'unknown', { timeout: 60_000 });
       expect(await text(page, 'licence-link-notice')).toBe(words['licence.joinUnknown']);
@@ -156,7 +156,7 @@ for (const { locale, tag } of [
       await remote.press('OK');
       const second = await linkCode(page);
       expect(second).not.toBe(first);
-      config.licence.next = { state: 'licensed', licence: { kind: 'lifetime' }, seats: 3 };
+      config.licence.next = { state: 'licensed', licence: { kind: 'home' }, seats: 3 };
       await phoneLinks(config.origin, second, KNOWN);
       await expect.poll(() => focus(page), { timeout: 60_000 }).toMatch(/^live\//);
       await expect(page.getByTestId('channels')).toBeVisible();

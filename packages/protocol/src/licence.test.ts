@@ -3,8 +3,10 @@ import type { ProtocolSample, SampleSchema } from './check-samples';
 import { SAMPLE_SCHEMAS, SAMPLES } from './check-samples';
 import {
   base64UrlLength,
+  codeLicenceSchema,
   householdSeatRequestSchema,
   LICENCE_DEV_SEED_LABEL,
+  LICENCE_KINDS,
   LICENCE_PLATFORMS,
   LICENCE_PRODUCTS,
   LICENCE_SEATS_MAX,
@@ -17,11 +19,13 @@ import {
   MAIL_LINK_TOKEN,
   pairCode,
   PLATFORMS,
+  purchaseRequestSchema,
   SEAT_LABEL_CT_MAX_CHARS,
   SEAT_LABEL_MAX_BYTES,
   SEAT_REMOVALS_DAYS,
   SEAT_REMOVALS_MAX,
   voucherCode,
+  WEB_PRODUCTS,
 } from './index';
 
 /** The licence's wire (RELAY step 70a, ADR-016). The samples hold each schema's verdicts. */
@@ -61,7 +65,17 @@ describe('the limits and lists', () => {
     expect(LICENCE_SEATS_MAX).toBe(5);
     // Step 78x4: a household's removals; the TV's words say both numbers.
     expect([SEAT_REMOVALS_MAX, SEAT_REMOVALS_DAYS]).toEqual([5, 30]);
-    expect(LICENCE_PRODUCTS).toEqual(['pass', 'lifetime']);
+    expect(LICENCE_PRODUCTS).toEqual(['one', 'home', 'upgrade']);
+    expect(WEB_PRODUCTS).toEqual(['one', 'home']);
+    // Decision 20: the TVs each kind covers on a code, and its days (null: for ever); the pass is a voucher's only.
+    expect(LICENCE_KINDS).toEqual({
+      one: { tvs: 1, days: null },
+      home: { tvs: 5, days: null },
+      upgrade: { tvs: 5, days: null },
+      pass: { tvs: 5, days: 365 },
+    });
+    for (const product of LICENCE_PRODUCTS) expect(Object.keys(LICENCE_KINDS)).toContain(product);
+    for (const product of WEB_PRODUCTS) expect(LICENCE_PRODUCTS).toContain(product);
     expect(LICENCE_STORES).toEqual(['samsung', 'paymentwall', 'fake']);
     expect(LICENCE_STATES).toEqual(['trial', 'licensed', 'locked', 'exempt']);
     expect(LICENCE_TOKEN_MAX_DAYS).toBe(31);
@@ -134,6 +148,12 @@ describe('the requests', () => {
     }
   });
 
+  it('buy each product a store sells, and nothing else: the pass is a voucher only, `lifetime` is Home’s old name (decision 20)', () => {
+    const sample = valid('purchaseRequest')[0]!.input as Record<string, unknown>;
+    for (const product of LICENCE_PRODUCTS) expect([product, purchaseRequestSchema.safeParse({ ...sample, product }).success]).toEqual([product, true]);
+    for (const product of ['pass', 'lifetime', 'One', 'LABLO_ONE', '']) expect([product, purchaseRequestSchema.safeParse({ ...sample, product }).success]).toEqual([product, false]);
+  });
+
   it("carry a seat's label sealed, never as text", () => {
     const sample = valid('householdSeatRequest')[0]!.input as Record<string, unknown>;
     expect(householdSeatRequestSchema.safeParse({ ...sample, label: { text: 'Living room' } }).success).toBe(false);
@@ -159,6 +179,7 @@ describe('the token', () => {
       tvIdHash: 'x'.repeat(42) + 'w',
       state: 'licensed',
       licence: { kind: 'pass', until: 8640000000000000 },
+      codeLicence: { kind: 'pass', until: 8640000000000000 },
       seats: LICENCE_SEATS_MAX,
       serverNow: 8640000000000000,
       expiresAt: 8640000000000000,
@@ -180,5 +201,45 @@ describe('the token', () => {
   it('gives typed states', () => {
     const parsed = licenceTokenDocSchema.parse(valid('licenceTokenDoc').find((s) => s.name === 'licence.token-pass')!.input);
     expect(parsed.state === 'licensed' && parsed.licence.kind === 'pass' && parsed.licence.until).toBeGreaterThan(0);
+    for (const kind of ['one', 'home'] as const) {
+      const sample = valid('licenceTokenDoc').find((s) => s.name === 'licence.token-' + kind)!.input;
+      expect(licenceTokenDocSchema.parse(sample)).toMatchObject({ state: 'licensed', licence: { kind } });
+    }
+  });
+
+  it('carries what the TV’s code holds (`codeLicence`, decision 20) on every state, or none', () => {
+    const trial = valid('licenceTokenDoc').find((s) => s.name === 'licence.token-trial')!.input as Record<string, unknown>;
+    const base = { ...trial };
+    delete base.state;
+    delete base.trialEnds;
+    const states: ReadonlyArray<Record<string, unknown>> = [
+      { ...base, state: 'trial', trialEnds: trial.trialEnds },
+      { ...base, state: 'licensed', licence: { kind: 'one' } },
+      { ...base, state: 'locked' },
+      { ...base, state: 'exempt' },
+    ];
+    const held = [{ kind: 'home' }, { kind: 'one', ones: 1 }, { kind: 'one', ones: LICENCE_SEATS_MAX }, { kind: 'pass', until: trial.serverNow }];
+    const refused = [
+      { kind: 'one' },
+      { kind: 'one', ones: 0 },
+      { kind: 'one', ones: LICENCE_SEATS_MAX + 1 },
+      { kind: 'one', ones: 1.5 },
+      { kind: 'pass' },
+      { kind: 'upgrade' },
+      { kind: 'lifetime' },
+      'home',
+      null,
+    ];
+    for (const state of states) {
+      expect([state.state, licenceTokenDocSchema.safeParse(state).success]).toEqual([state.state, true]);
+      for (const codeLicence of held) {
+        const parsed = licenceTokenDocSchema.safeParse({ ...state, codeLicence });
+        expect([state.state, codeLicence, parsed.success]).toEqual([state.state, codeLicence, true]);
+        expect(parsed.data!.codeLicence).toEqual(codeLicence);
+      }
+      for (const codeLicence of refused) expect([state.state, codeLicence, licenceTokenDocSchema.safeParse({ ...state, codeLicence }).success]).toEqual([state.state, codeLicence, false]);
+    }
+    // A Home's field it doesn't know is dropped, as the licence's own.
+    expect(codeLicenceSchema.parse({ kind: 'home', ones: 2 })).toEqual({ kind: 'home' });
   });
 });

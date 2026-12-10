@@ -4,7 +4,7 @@
  * re-exports both), and what the new-code page shows. Runs in the browser, so it imports nothing
  * from the server.
  */
-import type { LicenceProduct } from '@lablo/protocol';
+import type { WebProduct } from '@lablo/protocol';
 
 /** How long a lost-code link is good after its mail. */
 export const LOST_LINK_MINUTES = 60;
@@ -25,7 +25,7 @@ export type LostNewView = 'ready' | 'pressing' | 'code' | 'used' | 'refunded' | 
 
 /** The server's answer to the press: the new code and its product on 200, else the view it leads to. */
 export type LostNewResult =
-  | { readonly view: 'code'; readonly code: string; readonly product: LicenceProduct }
+  | { readonly view: 'code'; readonly code: string; readonly product: WebProduct }
   | { readonly view: Exclude<LostNewView, 'ready' | 'pressing' | 'code'> };
 
 /** The new-code page's first view: its button, or at once "expired" for a token of the wrong shape (no request). */

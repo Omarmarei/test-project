@@ -36,7 +36,7 @@ export const PAYMENTWALL_ASSETS = 'https://api.paymentwall.com/js/pwsmart/';
 /** The SDK. The Tizen build must never hold it (tools/build's `FOREIGN_MARKERS`: `pwsmart`). */
 export const PAYMENTWALL_SDK_URL = PAYMENTWALL_ASSETS + 'ver/pwsmart.1.4.js';
 /** The products as Paymentwall knows them (its `productId`, the pingback's `goodsid`): apps/web's `STORE_PRODUCT_IDS`. */
-export const PAYMENTWALL_PRODUCT_IDS: Readonly<Record<StoreProduct, string>> = { pass: 'LABLO_PASS_1Y', lifetime: 'LABLO_LIFETIME' };
+export const PAYMENTWALL_PRODUCT_IDS: Readonly<Record<StoreProduct, string>> = { one: 'LABLO_ONE', home: 'LABLO_HOME' };
 /** The SDK's load, and each product's details. */
 export const PAYMENTWALL_LOAD_MS = 20_000;
 /** How long the form may take to show (its session started) before it is closed as failed. */

@@ -49,18 +49,18 @@ export interface SamsungFakeSetup {
 /** One country's prices: the currency, and each item's `Price`. */
 export interface SamsungFakePrice {
   readonly currency: string;
-  readonly pass: number;
-  readonly lifetime: number;
+  readonly one: number;
+  readonly home: number;
 }
 
 /** The prices the fake lists, by country. */
 export const FAKE_SAMSUNG_PRICES: Readonly<Record<string, SamsungFakePrice>> = {
-  US: { currency: 'USD', pass: 19.99, lifetime: 49.99 },
-  SA: { currency: 'SAR', pass: 74.99, lifetime: 189 },
+  US: { currency: 'USD', one: 12.99, home: 24.99 },
+  SA: { currency: 'SAR', one: 49, home: 94 },
 };
 
 /** Our items as Samsung's DPI portal lists them (platform-tizen's `SAMSUNG_PRODUCT_IDS`), and their titles there. */
-export const FAKE_SAMSUNG_ITEMS = { pass: { id: 'LABLO_PASS_1Y', title: 'Lablo 1-year pass' }, lifetime: { id: 'LABLO_LIFETIME', title: 'Lablo lifetime' } } as const;
+export const FAKE_SAMSUNG_ITEMS = { one: { id: 'LABLO_ONE', title: 'Lablo One' }, home: { id: 'LABLO_HOME', title: 'Lablo Home' } } as const;
 /** An item of the product list that isn't ours. */
 export const FAKE_SAMSUNG_OTHER_ITEM = 'OTHER_APP_COINS';
 
@@ -111,9 +111,9 @@ function installFake(args: FakeArgs): void {
             price === undefined
               ? []
               : [
-                  { Seq: 1, ItemID: args.items.pass.id, ItemTitle: args.items.pass.title, ItemType: 2, Price: price.pass, CurrencyID: price.currency },
+                  { Seq: 1, ItemID: args.items.one.id, ItemTitle: args.items.one.title, ItemType: 2, Price: price.one, CurrencyID: price.currency },
                   { Seq: 2, ItemID: args.other, ItemTitle: 'Coins', ItemType: 1, Price: 0.99, CurrencyID: price.currency },
-                  { Seq: 3, ItemID: args.items.lifetime.id, ItemTitle: args.items.lifetime.title, ItemType: 2, Price: price.lifetime, CurrencyID: price.currency },
+                  { Seq: 3, ItemID: args.items.home.id, ItemTitle: args.items.home.title, ItemType: 2, Price: price.home, CurrencyID: price.currency },
                 ];
           onsuccess({ apiResult: JSON.stringify({ CPStatus: '100000', CPResult: 'EOF', TotalCount: items.length, ItemDetails: items }) });
         });

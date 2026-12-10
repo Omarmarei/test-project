@@ -25,14 +25,14 @@ import { openSettings, settingsRow, toSettingsRow } from './settings-rows';
  * browser's fake store (`?store=`, platform-browser's fake-store.ts).
  *
  * - **A purchase from Settings › Licence:** "Buy a licence" before "Close"; the Buy screen: what a
- *   licence is for, the refund, the two offers at the store's price text. Lifetime: a create, the
- *   fake store's receipt, then the purchase, which the server can't answer at first: "not
- *   confirmed", "Try again" posts the same receipt, then the code the purchase made shows; "Done":
- *   the page says lifetime and thanks. The purchase's exact fields, the household the code names,
- *   and nothing of the code in the clear.
+ *   licence is for, the refund, the two offers (a One, then a Home) at the store's price text. A
+ *   Home: a create, the fake store's receipt, then the purchase, which the server can't answer at
+ *   first: "not confirmed", "Try again" posts the same receipt, then the code the purchase made
+ *   shows; "Done": the page says licensed with no end, and thanks. The purchase's exact fields, the
+ *   household the code names, and nothing of the code in the clear.
  * - **A voucher on the lock card:** Buy, "I have a voucher": a voucher too short, one no one has,
- *   one used, then a good one typed in lower case with dashes: the card goes, the live list is
- *   back, the TV licensed for life.
+ *   one used, then a good one (a Home) typed in lower case with dashes: the card goes, the live
+ *   list is back, the TV licensed with no end.
  * - **The store's answers** (English): the viewer cancelling (quietly back on the offer), the
  *   store failing (a line), and a store that can't sell here (no offers, the voucher first).
  */
@@ -115,7 +115,7 @@ for (const { locale, tag } of [
   // The key towards the reading end.
   const next = tag === 'ar' ? 'LEFT' : 'RIGHT';
 
-  test(`buys lifetime from Settings › Licence: not confirmed, then "Try again"; the code it made; the page thanks (${locale})`, async ({ page }) => {
+  test(`buys a Home from Settings › Licence: not confirmed, then "Try again"; the code it made; the page thanks (${locale})`, async ({ page }) => {
     test.setTimeout(240_000);
     const errors = trackErrors(page);
     const remote = new RemoteDriver(page);
@@ -138,8 +138,8 @@ for (const { locale, tag } of [
       expect(await text(page, 'licence-buy-body')).toBe(words['licence.buyBody']);
       expect(await text(page, 'licence-buy-refund')).toBe(words['licence.buyRefund']);
       expect(await offers(page)).toEqual([
-        [words['licence.pass'], FAKE_STORE_PRICES.pass],
-        [words['licence.lifetime'], FAKE_STORE_PRICES.lifetime],
+        [words['licence.one'], FAKE_STORE_PRICES.one],
+        [words['licence.home'], FAKE_STORE_PRICES.home],
       ]);
       expect(await testIds(page, '.licence__buttons [data-testid]')).toEqual(['licence-buy-voucher', 'licence-buy-close']);
       expect(await text(page, 'licence-buy-voucher')).toBe(words['licence.voucher']);
@@ -147,7 +147,7 @@ for (const { locale, tag } of [
     });
 
     let receipt = '';
-    await test.step('lifetime: a create, the store\'s receipt, then a purchase the server can\'t answer: not confirmed, "Try again"', async () => {
+    await test.step('a Home: a create, the store\'s receipt, then a purchase the server can\'t answer: not confirmed, "Try again"', async () => {
       config.licence.household = { state: 'trial', trialEnds: Date.now() + 40 * DAY };
       config.licence.purchase = { status: 503 };
       await remote.go('DOWN', 'licence-buy/offers/1');
@@ -176,14 +176,14 @@ for (const { locale, tag } of [
       for (const post of posts) {
         const body = post.body as Record<string, unknown>;
         expect(Object.keys(body).sort()).toEqual(['appVersion', 'auth', 'country', 'householdId', 'platform', 'product', 'receipt', 'secret', 'store', 'tvId']);
-        expect([body.householdId, body.auth, body.country, body.store, body.product, body.receipt, body.platform]).toEqual([keys.householdId, keys.auth, 'US', 'fake', 'lifetime', receipt, 'browser']);
+        expect([body.householdId, body.auth, body.country, body.store, body.product, body.receipt, body.platform]).toEqual([keys.householdId, keys.auth, 'US', 'fake', 'home', receipt, 'browser']);
       }
       // One create, before the purchase; nothing of the code in the clear.
       expect(config.licence.requests.filter((r) => r.path === LICENCE_HOUSEHOLD_PATH).map((r) => r.status)).toEqual([200]);
       for (const request of config.licence.requests) expect(leaks(JSON.stringify(request.body), [code, toBase64Url(await deriveHouseholdKey(code))]), request.path).toEqual([]);
     });
 
-    await test.step('"Done": the page says lifetime, thanks, and has no "Buy a licence"', async () => {
+    await test.step('"Done": the page says licensed with no end, thanks, and has no "Buy a licence"', async () => {
       await remote.press('OK');
       await expect.poll(() => focus(page)).toMatch(/^licence\/actions\//);
       await expect(page.getByTestId('licence')).toHaveAttribute('data-state', 'licensed');
@@ -234,7 +234,7 @@ for (const { locale, tag } of [
 
     await test.step('one no one has, then one used: each its notice, the focus on the field', async () => {
       config.licence.redeem = { state: 'locked' };
-      config.licence.voucher(VOUCHER, { kind: 'lifetime' });
+      config.licence.voucher(VOUCHER, { kind: 'home' });
       config.licence.vouchers.set(USED, null);
       for (const [typed, notice, key] of [
         [STRANGER, 'unknown', 'licence.voucherUnknown'],
@@ -250,7 +250,7 @@ for (const { locale, tag } of [
       expect(config.licence.requests.filter((r) => r.path === LICENCE_REDEEM_PATH).map((r) => r.status)).toEqual([404, 409]);
     });
 
-    await test.step('the good one, typed in lower case with dashes: the card goes, the live list is back, licensed for life', async () => {
+    await test.step('the good one (a Home), typed in lower case with dashes: the card goes, the live list is back, licensed with no end', async () => {
       await typeVoucher(remote, screen, VOUCHER.toLowerCase().replace(/(.{4})(?=.)/g, '$1-'));
       await expect(page.locator('#licence-voucher-code')).toHaveValue(VOUCHER.replace(/(.{4})(?=.)/g, '$1 '));
       await remote.press('OK');

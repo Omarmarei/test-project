@@ -8,7 +8,7 @@ UPDATE "Licence" SET "kind" = 'home' WHERE "kind" = 'lifetime';
 UPDATE "Voucher" SET "kind" = 'home' WHERE "kind" = 'lifetime';
 UPDATE "WebOrder" SET "kind" = 'home' WHERE "kind" = 'lifetime';
 ALTER TABLE "Licence" ADD CONSTRAINT "Licence_until_by_kind" CHECK (("kind" = 'pass') = ("until" IS NOT NULL));
-ALTER TABLE "WebOrder" ADD CONSTRAINT "WebOrder_kind" CHECK ("kind" IN ('pass', 'one', 'home', 'lifetime'));
+ALTER TABLE "WebOrder" ADD CONSTRAINT "WebOrder_kind" CHECK ("kind" IN ('pass', 'one', 'home'));
 
 -- The TV a One covers (Omar's Q1): the TV that paid for it or typed its code.
 ALTER TABLE "Licence" ADD COLUMN "coveredTvIdHash" TEXT;

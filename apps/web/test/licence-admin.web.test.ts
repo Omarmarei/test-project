@@ -136,10 +136,32 @@ async function household(labels: readonly string[]): Promise<{ code: string; hom
 
 const iso = (ms: number): string => new Date(ms).toISOString();
 
-/** A licence row as a store's purchase writes it (the routes are tested in their own files). */
-async function bought(householdId: string, store: string, ref: string, kind: 'pass' | 'lifetime', at = clock): Promise<bigint> {
-  const row = await client.licence.create({ data: { householdId, kind, until: kind === 'lifetime' ? null : new Date(at + LICENCE_PASS_MS), store, receiptHash: storeRefHash(ref), createdAt: new Date(at) } });
+/**
+ * A licence row as a store's purchase writes it (the routes are tested in their own files): a One
+ * or a Home, with no end; `covered` is the TV that paid, the one a One covers.
+ */
+async function bought(householdId: string, store: string, ref: string, kind: 'one' | 'home', at = clock, covered: LicenceKeys | null = null): Promise<bigint> {
+  const row = await client.licence.create({ data: { householdId, kind, until: null, store, receiptHash: storeRefHash(ref), coveredTvIdHash: covered?.tvIdHash ?? null, createdAt: new Date(at) } });
   return row.id;
+}
+
+/**
+ * A pass from a pass voucher (no store sells one, decision 20): `voucher --kind pass` made and
+ * redeemed at `at` by `tv`, a seated TV, so its household holds a year from `at`. The licence's id.
+ */
+async function passGiven(tv: LicenceKeys, at = clock): Promise<bigint> {
+  const now = clock;
+  clock = at;
+  const [code] = codesOf(await run(['voucher', '--kind', 'pass', '--yes']));
+  tokenDoc(await redeem(tv, code!));
+  clock = now;
+  return (await client.licence.findFirstOrThrow({ where: { voucherHash: voucherHash(code!) }, select: { id: true } })).id;
+}
+
+/** What a TV's check says: its state, its licence's kind (or none) and what its code holds. */
+async function stateOf(tv: LicenceKeys): Promise<{ state: string; kind: string | null; code: unknown }> {
+  const doc = tokenDoc(await check(tv));
+  return { state: doc.state, kind: doc.state === 'licensed' ? doc.licence.kind : null, code: doc.codeLicence ?? null };
 }
 
 async function wipe(): Promise<void> {
@@ -168,23 +190,23 @@ beforeEach(async () => {
 
 describe('voucher', () => {
   it('is a dry run without --yes: it says what it would make, prints no code and writes nothing', async () => {
-    const ran = await run(['voucher', '--kind', 'lifetime', '--uses', '2', '--count', '3']);
-    expect(ran).toStrictEqual({ status: 0, lines: [DB_LINE, 'Dry run: would make 3 lifetime vouchers of 2 uses each.', DRY], errors: [], asked: [] });
+    const ran = await run(['voucher', '--kind', 'home', '--uses', '2', '--count', '3']);
+    expect(ran).toStrictEqual({ status: 0, lines: [DB_LINE, 'Dry run: would make 3 home vouchers of 2 uses each.', DRY], errors: [], asked: [] });
     expect(await counts()).toStrictEqual([0, 0, 0, 0, 0]);
   });
 
-  it('makes the codes with --yes: each printed once, only its hash kept, each one a TV can redeem', async () => {
-    const ran = await run(['voucher', '--kind', 'lifetime', '--uses', '2', '--count', '3', '--yes']);
+  it('makes the codes with --yes: each printed once, only its hash kept, each one a TV can redeem (a beta tester’s Home)', async () => {
+    const ran = await run(['voucher', '--kind', 'home', '--uses', '2', '--count', '3', '--yes']);
     expect(ran.status).toBe(0);
-    expect(ran.lines.slice(0, 2)).toStrictEqual([DB_LINE, 'Made 3 lifetime vouchers of 2 uses each. Shown this once:']);
+    expect(ran.lines.slice(0, 2)).toStrictEqual([DB_LINE, 'Made 3 home vouchers of 2 uses each. Shown this once:']);
     const codes = codesOf(ran);
     expect(codes).toHaveLength(3);
     expect(new Set(codes).size).toBe(3);
     for (const code of codes) expect(voucherCode.safeParse(code).success).toBe(true);
     const rows = await client.voucher.findMany({ orderBy: { codeHash: 'asc' } });
-    expect(rows).toStrictEqual(codes.map((code) => ({ codeHash: voucherHash(code), kind: 'lifetime', maxUses: 2, uses: 0, createdAt: new Date(T0) })).sort((a, b) => (a.codeHash < b.codeHash ? -1 : 1)));
+    expect(rows).toStrictEqual(codes.map((code) => ({ codeHash: voucherHash(code), kind: 'home', maxUses: 2, uses: 0, createdAt: new Date(T0) })).sort((a, b) => (a.codeHash < b.codeHash ? -1 : 1)));
     const tv = newTv();
-    expect(tokenDoc(await redeem(tv, codes[1]!, lockOn()))).toMatchObject({ state: 'licensed', licence: { kind: 'lifetime' } });
+    expect(tokenDoc(await redeem(tv, codes[1]!, lockOn()))).toMatchObject({ state: 'licensed', licence: { kind: 'home' } });
     expect(await client.voucher.findUnique({ where: { codeHash: voucherHash(codes[1]!) } })).toMatchObject({ uses: 1 });
   });
 
@@ -196,11 +218,28 @@ describe('voucher', () => {
     expect((await run(['voucher', '--kind', 'lock', '--uses', '4'])).lines).toStrictEqual([DB_LINE, 'Dry run: would make 1 lock voucher of 4 uses.', DRY]);
   });
 
+  it('makes a One voucher (a website code’s kind): no end, and it covers the TV that redeems it, one of its code', async () => {
+    const ran = await run(['voucher', '--kind', 'one', '--yes']);
+    expect(ran.lines.slice(0, 2)).toStrictEqual([DB_LINE, 'Made 1 one voucher of 1 use. Shown this once:']);
+    const [code] = codesOf(ran);
+    expect(await client.voucher.findUnique({ where: { codeHash: voucherHash(code!) }, select: { kind: true, maxUses: true } })).toStrictEqual({ kind: 'one', maxUses: 1 });
+    const { home, tvs } = await household(['Living room', 'Bedroom']);
+    expect(tokenDoc(await redeem(tvs[1]!, code!))).toMatchObject({ state: 'licensed', licence: { kind: 'one' } });
+    expect(await client.licence.findMany({ select: { householdId: true, tvIdHash: true, kind: true, until: true, coveredTvIdHash: true } })).toStrictEqual([
+      { householdId: home.householdId, tvIdHash: null, kind: 'one', until: null, coveredTvIdHash: tvs[1]!.tvIdHash },
+    ]);
+    // The TV that typed the code, not the earliest added.
+    expect([await stateOf(tvs[0]!), await stateOf(tvs[1]!)]).toStrictEqual([
+      { state: 'exempt', kind: null, code: { kind: 'one', ones: 1 } },
+      { state: 'licensed', kind: 'one', code: { kind: 'one', ones: 1 } },
+    ]);
+  });
+
   it('marks a database that isn’t local on its first line', async () => {
     const lines: string[] = [];
     const remote = 'postgresql://owner:pw@ep-x.neon.tech/neondb';
     const io: CliIo = { out: (line) => lines.push(line), err: (line) => lines.push(line), ask: () => Promise.reject(new Error('no')), now: () => clock, random: (n) => new Uint8Array(n) };
-    expect(await runLicenceCli(['voucher', '--kind', 'lifetime'], io, () => ({ url: remote, client, close: () => Promise.resolve() }))).toBe(0);
+    expect(await runLicenceCli(['voucher', '--kind', 'home'], io, () => ({ url: remote, client, close: () => Promise.resolve() }))).toBe(0);
     expect(lines[0]).toBe('database: ep-x.neon.tech:5432/neondb (not local)');
   });
 });
@@ -234,9 +273,9 @@ describe('a lock voucher (a reviewer’s: it shows the lock)', () => {
 
   it('can’t outrun a licence: a licensed TV stays licensed', async () => {
     const tv = newTv();
-    const [lifetime] = codesOf(await run(['voucher', '--kind', 'lifetime', '--yes']));
-    tokenDoc(await redeem(tv, lifetime!, lockOn()));
-    expect(tokenDoc(await redeem(tv, await lockVoucher(), lockOn()))).toMatchObject({ state: 'licensed', licence: { kind: 'lifetime' } });
+    const [home] = codesOf(await run(['voucher', '--kind', 'home', '--yes']));
+    tokenDoc(await redeem(tv, home!, lockOn()));
+    expect(tokenDoc(await redeem(tv, await lockVoucher(), lockOn()))).toMatchObject({ state: 'licensed', licence: { kind: 'home' } });
   });
 
   it('uses a use at each redeem, the same TV’s too, and refuses past its uses (409) changing nothing', async () => {
@@ -255,8 +294,8 @@ describe('a lock voucher (a reviewer’s: it shows the lock)', () => {
 describe('refund', () => {
   it('by a store’s reference: a dry run lists the licence and changes nothing; --yes refunds it and the TVs’ next check sees it', async () => {
     const { home, tvs } = await household(['Living room']);
-    const id = await bought(home.householdId, 'samsung', 'INV-1', 'lifetime');
-    const line = `  licence ${id}: lifetime (samsung), given ${iso(clock)}, household ${home.householdId}`;
+    const id = await bought(home.householdId, 'samsung', 'INV-1', 'home');
+    const line = `  licence ${id}: home (samsung), given ${iso(clock)}, household ${home.householdId}`;
     expect(tokenDoc(await check(tvs[0]!))).toMatchObject({ state: 'licensed' });
 
     const dry = await run(['refund', '--store', 'samsung', '--ref', 'INV-1']);
@@ -274,34 +313,45 @@ describe('refund', () => {
     const refunded = clock;
     clock += DAY;
     const again = await run(['refund', '--store', 'samsung', '--ref', 'INV-1', '--yes']);
-    expect(again.lines).toStrictEqual([DB_LINE, 'licences: 1', `  licence ${id}: lifetime (samsung), given ${iso(given)}, refunded ${iso(refunded)}, household ${home.householdId}`, 'Refunded 0 licences (1 refunded already keeps the first date).']);
+    expect(again.lines).toStrictEqual([DB_LINE, 'licences: 1', `  licence ${id}: home (samsung), given ${iso(given)}, refunded ${iso(refunded)}, household ${home.householdId}`, 'Refunded 0 licences (1 refunded already keeps the first date).']);
     expect(await client.licence.findUnique({ where: { id }, select: { refundedAt: true } })).toStrictEqual({ refundedAt: new Date(refunded) });
     expect((await run(['refund', '--store', 'samsung', '--ref', 'INV-1'])).lines.slice(-2)).toStrictEqual(['Dry run: would refund 0 licences (1 refunded already keeps the first date).', DRY]);
   });
 
   it('finds Paymentwall’s ref as the pingback keeps it, and only in its own store', async () => {
-    const { home } = await household(['Den']);
-    const id = await bought(home.householdId, 'paymentwall', 'pw ref/1', 'pass');
+    const { home, tvs } = await household(['Den']);
+    const id = await bought(home.householdId, 'paymentwall', 'pw ref/1', 'one', clock, tvs[0]!);
+    expect(await stateOf(tvs[0]!)).toStrictEqual({ state: 'licensed', kind: 'one', code: { kind: 'one', ones: 1 } });
     expect(await run(['refund', '--store', 'samsung', '--ref', 'pw ref/1'])).toStrictEqual({ status: 1, lines: [DB_LINE], errors: ['No licence found.'], asked: [] });
     const done = await run(['refund', '--store', 'paymentwall', '--ref', 'pw ref/1', '--yes']);
-    expect(done.lines[2]).toBe(`  licence ${id}: pass (paymentwall), given ${iso(clock)}, until ${iso(clock + LICENCE_PASS_MS)}, household ${home.householdId}`);
+    expect(done.lines[2]).toBe(`  licence ${id}: one (paymentwall), given ${iso(clock)}, household ${home.householdId}`);
     expect(await client.licence.findUnique({ where: { id }, select: { refundedAt: true } })).toStrictEqual({ refundedAt: new Date(clock) });
+    expect(await stateOf(tvs[0]!)).toStrictEqual({ state: 'exempt', kind: null, code: null });
   });
 
   it('by a licence’s number: that one only', async () => {
-    const { home } = await household(['Den']);
-    const one = await bought(home.householdId, 'fake', 'r1', 'pass');
-    const two = await bought(home.householdId, 'fake', 'r2', 'pass');
+    const { home, tvs } = await household(['Den', 'Kitchen']);
+    const one = await bought(home.householdId, 'fake', 'r1', 'one', clock, tvs[0]!);
+    const two = await bought(home.householdId, 'fake', 'r2', 'one', clock, tvs[1]!);
+    expect([await stateOf(tvs[0]!), await stateOf(tvs[1]!)]).toStrictEqual([
+      { state: 'licensed', kind: 'one', code: { kind: 'one', ones: 2 } },
+      { state: 'licensed', kind: 'one', code: { kind: 'one', ones: 2 } },
+    ]);
     const done = await run(['refund', '--licence', String(two), '--yes']);
     expect(done.status).toBe(0);
     expect(done.lines.slice(1, 2)).toStrictEqual(['licences: 1']);
     const rows = await client.licence.findMany({ orderBy: { id: 'asc' }, select: { id: true, refundedAt: true } });
     expect(rows).toStrictEqual([{ id: one, refundedAt: null }, { id: two, refundedAt: new Date(clock) }]);
+    // The refunded One's TV is no longer covered; the other One's still is.
+    expect([await stateOf(tvs[0]!), await stateOf(tvs[1]!)]).toStrictEqual([
+      { state: 'licensed', kind: 'one', code: { kind: 'one', ones: 1 } },
+      { state: 'exempt', kind: null, code: { kind: 'one', ones: 1 } },
+    ]);
     expect(await run(['refund', '--licence', String(two + 100n)])).toMatchObject({ status: 1, errors: ['No licence found.'] });
   });
 
   it('by a voucher: every licence it gave, and the voucher closed so no TV can redeem it', async () => {
-    const [code] = codesOf(await run(['voucher', '--kind', 'lifetime', '--uses', '5', '--yes']));
+    const [code] = codesOf(await run(['voucher', '--kind', 'home', '--uses', '5', '--yes']));
     const { home, tvs } = await household(['Living room']);
     const loose = newTv();
     tokenDoc(await redeem(tvs[0]!, code!));
@@ -310,10 +360,10 @@ describe('refund', () => {
     const rows = await client.licence.findMany({ orderBy: { id: 'asc' }, select: { id: true, createdAt: true } });
     const lines = [
       DB_LINE,
-      `voucher: lifetime, uses 2 of 5, made ${iso(T0)}`,
+      `voucher: home, uses 2 of 5, made ${iso(T0)}`,
       'licences: 2',
-      `  licence ${rows[0]!.id}: lifetime (voucher), given ${iso(rows[0]!.createdAt.getTime())}, household ${home.householdId}`,
-      `  licence ${rows[1]!.id}: lifetime (voucher), given ${iso(rows[1]!.createdAt.getTime())}, a TV with no household`,
+      `  licence ${rows[0]!.id}: home (voucher), given ${iso(rows[0]!.createdAt.getTime())}, household ${home.householdId}`,
+      `  licence ${rows[1]!.id}: home (voucher), given ${iso(rows[1]!.createdAt.getTime())}, a TV with no household`,
     ];
     expect(await run(['refund', '--voucher', code!.toLowerCase()])).toStrictEqual({ status: 0, lines: [...lines, 'Dry run: would refund 2 licences and close the voucher.', DRY], errors: [], asked: [] });
     expect(await client.voucher.findUnique({ where: { codeHash: voucherHash(code!) }, select: { uses: true } })).toStrictEqual({ uses: 2 });
@@ -328,8 +378,8 @@ describe('refund', () => {
   });
 
   it('by a voucher: only its own licences, and one refunded already keeps its date', async () => {
-    const [a] = codesOf(await run(['voucher', '--kind', 'lifetime', '--uses', '3', '--yes']));
-    const [b] = codesOf(await run(['voucher', '--kind', 'lifetime', '--yes']));
+    const [a] = codesOf(await run(['voucher', '--kind', 'home', '--uses', '3', '--yes']));
+    const [b] = codesOf(await run(['voucher', '--kind', 'home', '--yes']));
     const [one, two, three] = [newTv(), newTv(), newTv()];
     tokenDoc(await redeem(one, a!));
     tokenDoc(await redeem(two, a!));
@@ -341,10 +391,10 @@ describe('refund', () => {
     clock += DAY;
     const lines = [
       DB_LINE,
-      `voucher: lifetime, uses 2 of 3, made ${iso(T0)}`,
+      `voucher: home, uses 2 of 3, made ${iso(T0)}`,
       'licences: 2',
-      `  licence ${ids[0]}: lifetime (voucher), given ${iso(T0)}, refunded ${iso(first)}, a TV with no household`,
-      `  licence ${ids[1]}: lifetime (voucher), given ${iso(T0)}, a TV with no household`,
+      `  licence ${ids[0]}: home (voucher), given ${iso(T0)}, refunded ${iso(first)}, a TV with no household`,
+      `  licence ${ids[1]}: home (voucher), given ${iso(T0)}, a TV with no household`,
     ];
     expect((await run(['refund', '--voucher', a!])).lines).toStrictEqual([...lines, 'Dry run: would refund 1 licence (1 refunded already keeps the first date) and close the voucher.', DRY]);
     expect((await run(['refund', '--voucher', a!, '--yes'])).lines).toStrictEqual([...lines, 'Refunded 1 licence (1 refunded already keeps the first date) and closed the voucher. The TVs lock at their next check.']);
@@ -375,7 +425,7 @@ describe('seat-remove', () => {
 
   it('removes one seat with --yes: the TV keeps its trial, the household its licences', async () => {
     const { code, home, tvs, seats } = await household(['Living room', 'Bedroom', 'Kitchen']);
-    const id = await bought(home.householdId, 'fake', 'r1', 'lifetime');
+    const id = await bought(home.householdId, 'fake', 'r1', 'home');
     const done = await run(['seat-remove', '--code', '--seat', seats[1]!, '--yes'], code);
     expect(done.status).toBe(0);
     expect(done.lines.at(-1)).toBe(`Removed seat ${seats[1]}. Trials and licences stay.`);
@@ -386,7 +436,7 @@ describe('seat-remove', () => {
     expect(await seatRemovals(home)).toStrictEqual([]);
     // The removed TV is outside the household now.
     expect(tokenDoc(await check(tvs[1]!))).toMatchObject({ state: 'exempt', seats: 0 });
-    expect(tokenDoc(await check(tvs[0]!))).toMatchObject({ state: 'licensed', seats: 2 });
+    expect(tokenDoc(await check(tvs[0]!))).toMatchObject({ state: 'licensed', licence: { kind: 'home' }, seats: 2 });
   });
 
   it('removes every seat with --all, by the household’s id too (labels sealed), and the household stays', async () => {
@@ -468,15 +518,16 @@ describe('removals-reset (step 78x4)', () => {
 describe('lookup', () => {
   it('shows a household by its code: its seats with labels, its licences, and what counts now', async () => {
     const other = await household(['Elsewhere']);
-    await bought(other.home.householdId, 'fake', 'o1', 'lifetime');
+    await bought(other.home.householdId, 'fake', 'o1', 'home');
     clock = T0;
-    const { code, home, key, seats } = await household(['Living room']);
+    const { code, home, key, seats, tvs } = await household(['Living room']);
     // A seat whose label was sealed under another key: support sees that it doesn't open.
     const stranger = newTv();
     clock += 1000;
     tokenDoc(await join(stranger, home, 'Hidden', new Uint8Array(randomBytes(32))));
-    const pass = await bought(home.householdId, 'fake', 'p1', 'pass', T0);
-    const second = await bought(home.householdId, 'fake', 'p2', 'pass', T0 + DAY);
+    // Passes come from pass vouchers only (decision 20).
+    const pass = await passGiven(tvs[0]!, T0);
+    const second = await passGiven(tvs[0]!, T0 + DAY);
     const rows = await client.seat.findMany({ where: { householdId: home.householdId }, orderBy: [{ addedAt: 'asc' }] });
     const ran = await run(['lookup', '--code'], code);
     expect(ran).toStrictEqual({
@@ -489,8 +540,8 @@ describe('lookup', () => {
         `  seat ${rows[1]!.id}: (doesn’t open with this code), added ${iso(rows[1]!.addedAt.getTime())}, last seen ${iso(rows[1]!.seenAt.getTime())}`,
         NO_REMOVALS,
         'licences: 2',
-        `  licence ${pass}: pass (fake), given ${iso(T0)}, until ${iso(T0 + LICENCE_PASS_MS)}, household ${home.householdId}`,
-        `  licence ${second}: pass (fake), given ${iso(T0 + DAY)}, until ${iso(T0 + DAY + LICENCE_PASS_MS)}, household ${home.householdId}`,
+        `  licence ${pass}: pass (voucher), given ${iso(T0)}, until ${iso(T0 + LICENCE_PASS_MS)}, household ${home.householdId}`,
+        `  licence ${second}: pass (voucher), given ${iso(T0 + DAY)}, until ${iso(T0 + DAY + LICENCE_PASS_MS)}, household ${home.householdId}`,
         // Passes stack: the second adds its year to the first's end.
         `counts now: a pass until ${iso(T0 + 2 * LICENCE_PASS_MS)}`,
       ],
@@ -500,13 +551,19 @@ describe('lookup', () => {
     expect(key).toHaveLength(32);
   });
 
-  it('says what counts: lifetime over passes, and nothing once all are refunded', async () => {
-    const { home } = await household(['Den']);
-    const pass = await bought(home.householdId, 'fake', 'p1', 'pass');
-    expect((await run(['lookup', '--household', home.householdId])).lines.at(-1)).toBe(`counts now: a pass until ${iso(clock + LICENCE_PASS_MS)}`);
-    const life = await bought(home.householdId, 'fake', 'l1', 'lifetime');
-    expect((await run(['lookup', '--household', home.householdId])).lines.at(-1)).toBe('counts now: lifetime');
-    await run(['refund', '--licence', String(life), '--yes']);
+  it('says what counts: a Home over a One over a pass, and nothing once all are refunded', async () => {
+    const { home, tvs } = await household(['Den']);
+    const counted = async (): Promise<string | undefined> => (await run(['lookup', '--household', home.householdId])).lines.at(-1);
+    const pass = await passGiven(tvs[0]!);
+    expect(await counted()).toBe(`counts now: a pass until ${iso(clock + LICENCE_PASS_MS)}`);
+    const one = await bought(home.householdId, 'fake', 'o1', 'one', clock, tvs[0]!);
+    expect(await counted()).toBe('counts now: one');
+    const homeId = await bought(home.householdId, 'fake', 'h1', 'home');
+    expect(await counted()).toBe('counts now: home');
+    await run(['refund', '--licence', String(homeId), '--yes']);
+    expect(await counted()).toBe('counts now: one');
+    await run(['refund', '--licence', String(one), '--yes']);
+    expect(await counted()).toBe(`counts now: a pass until ${iso(clock + LICENCE_PASS_MS)}`);
     await run(['refund', '--licence', String(pass), '--yes']);
     const ran = await run(['lookup', '--household', home.householdId]);
     expect(ran.lines.at(-1)).toBe('counts now: nothing');
@@ -516,8 +573,8 @@ describe('lookup', () => {
   });
 
   it('a pass past its end counts for nothing', async () => {
-    const { home } = await household(['Den']);
-    await bought(home.householdId, 'fake', 'p1', 'pass', T0 - LICENCE_PASS_MS - DAY);
+    const { home, tvs } = await household(['Den']);
+    await passGiven(tvs[0]!, T0 - LICENCE_PASS_MS - DAY);
     expect((await run(['lookup', '--household', home.householdId])).lines.at(-1)).toBe('counts now: nothing');
   });
 
@@ -539,8 +596,8 @@ describe('lookup', () => {
   it('shows a licence by its store’s reference or its number, with its household’s seat count', async () => {
     await household(['Elsewhere']);
     const { home } = await household(['Living room', 'Bedroom']);
-    const id = await bought(home.householdId, 'samsung', 'INV-9', 'lifetime');
-    const lines = [DB_LINE, 'licences: 1', `  licence ${id}: lifetime (samsung), given ${iso(clock)}, household ${home.householdId}`, `household ${home.householdId}: 2 of 5 seats`];
+    const id = await bought(home.householdId, 'samsung', 'INV-9', 'home');
+    const lines = [DB_LINE, 'licences: 1', `  licence ${id}: home (samsung), given ${iso(clock)}, household ${home.householdId}`, `household ${home.householdId}: 2 of 5 seats`];
     expect(await run(['lookup', '--store', 'samsung', '--ref', 'INV-9'])).toStrictEqual({ status: 0, lines, errors: [], asked: [] });
     expect(await run(['lookup', '--licence', String(id)])).toStrictEqual({ status: 0, lines, errors: [], asked: [] });
     expect(await run(['lookup', '--store', 'samsung', '--ref', 'INV-8'])).toStrictEqual({ status: 1, lines: [DB_LINE], errors: ['No licence found.'], asked: [] });
@@ -549,10 +606,10 @@ describe('lookup', () => {
   it('shows a website order by its Paymentwall ref: its dates, its code’s uses and the licences it gave, never the code (step 78w2)', async () => {
     const code = 'M4X7Q2K9T3ZW';
     const id = `o${'a1'.repeat(16)}`;
-    await client.webOrder.create({ data: { id, kind: 'lifetime', codeHash: voucherHash(code), refHash: storeRefHash('pw-order-1'), createdAt: new Date(T0 - DAY), paidAt: new Date(T0) } });
-    await client.voucher.create({ data: { codeHash: voucherHash(code), kind: 'lifetime', maxUses: 1, uses: 0, createdAt: new Date(T0) } });
+    await client.webOrder.create({ data: { id, kind: 'home', codeHash: voucherHash(code), refHash: storeRefHash('pw-order-1'), createdAt: new Date(T0 - DAY), paidAt: new Date(T0) } });
+    await client.voucher.create({ data: { codeHash: voucherHash(code), kind: 'home', maxUses: 1, uses: 0, createdAt: new Date(T0) } });
     const paid = await run(['lookup', '--store', 'paymentwall', '--ref', 'pw-order-1']);
-    expect(paid).toStrictEqual({ status: 0, lines: [DB_LINE, `website order ${id}: lifetime, made ${iso(T0 - DAY)}, paid ${iso(T0)}`, 'its code’s voucher: uses 0 of 1', 'licences: 0'], errors: [], asked: [] });
+    expect(paid).toStrictEqual({ status: 0, lines: [DB_LINE, `website order ${id}: home, made ${iso(T0 - DAY)}, paid ${iso(T0)}`, 'its code’s voucher: uses 0 of 1', 'licences: 0'], errors: [], asked: [] });
 
     tokenDoc(await redeem(newTv(), code));
     const row = (await client.licence.findFirst())!;
@@ -563,29 +620,29 @@ describe('lookup', () => {
     const refunded = await run(['lookup', '--store', 'paymentwall', '--ref', 'pw-order-1']);
     expect(refunded.lines).toStrictEqual([
       DB_LINE,
-      `website order ${id}: lifetime, made ${iso(T0 - DAY)}, paid ${iso(T0)}, refunded ${iso(T0 + DAY)}`,
+      `website order ${id}: home, made ${iso(T0 - DAY)}, paid ${iso(T0)}, refunded ${iso(T0 + DAY)}`,
       'its code’s voucher: uses 1 of 1, closed by the refund',
       'licences: 1',
-      `  licence ${row.id}: lifetime (voucher), given ${iso(T0)}, refunded ${iso(T0 + DAY)}, a TV with no household`,
+      `  licence ${row.id}: home (voucher), given ${iso(T0)}, refunded ${iso(T0 + DAY)}, a TV with no household`,
     ]);
 
     // Refunded before its payment came: no voucher.
     const early = `o${'b2'.repeat(16)}`;
-    await client.webOrder.create({ data: { id: early, kind: 'pass', codeHash: voucherHash('ZZZZZZZZZZZZ'), refHash: storeRefHash('pw-order-2'), createdAt: new Date(T0), refundedAt: new Date(T0) } });
-    expect((await run(['lookup', '--store', 'paymentwall', '--ref', 'pw-order-2'])).lines).toStrictEqual([DB_LINE, `website order ${early}: pass, made ${iso(T0)}, not paid, refunded ${iso(T0)}`, 'its code’s voucher: none (no payment came)', 'licences: 0']);
+    await client.webOrder.create({ data: { id: early, kind: 'one', codeHash: voucherHash('ZZZZZZZZZZZZ'), refHash: storeRefHash('pw-order-2'), createdAt: new Date(T0), refundedAt: new Date(T0) } });
+    expect((await run(['lookup', '--store', 'paymentwall', '--ref', 'pw-order-2'])).lines).toStrictEqual([DB_LINE, `website order ${early}: one, made ${iso(T0)}, not paid, refunded ${iso(T0)}`, 'its code’s voucher: none (no payment came)', 'licences: 0']);
     expect(await run(['lookup', '--store', 'paymentwall', '--ref', 'pw-order-3'])).toStrictEqual({ status: 1, lines: [DB_LINE], errors: ['No licence or website order found.'], asked: [] });
     // A household's licence by a Paymentwall ref is shown as before.
-    const { home } = await household(['Living room']);
-    const bought1 = await bought(home.householdId, 'paymentwall', 'pw-household-1', 'pass');
-    expect((await run(['lookup', '--store', 'paymentwall', '--ref', 'pw-household-1'])).lines[2]).toBe(`  licence ${bought1}: pass (paymentwall), given ${iso(clock)}, until ${iso(clock + LICENCE_PASS_MS)}, household ${home.householdId}`);
+    const { home, tvs } = await household(['Living room']);
+    const bought1 = await bought(home.householdId, 'paymentwall', 'pw-household-1', 'one', clock, tvs[0]!);
+    expect((await run(['lookup', '--store', 'paymentwall', '--ref', 'pw-household-1'])).lines[2]).toBe(`  licence ${bought1}: one (paymentwall), given ${iso(clock)}, household ${home.householdId}`);
     expect(leaks([...paid.lines, ...refunded.lines].join(' '), [code, 'pw-order-1'])).toStrictEqual([]);
   });
 
   it('shows a TV’s own licence with no household line', async () => {
-    const [code] = codesOf(await run(['voucher', '--kind', 'lifetime', '--yes']));
+    const [code] = codesOf(await run(['voucher', '--kind', 'home', '--yes']));
     tokenDoc(await redeem(newTv(), code!));
     const row = (await client.licence.findFirst())!;
-    expect(await run(['lookup', '--licence', String(row.id)])).toStrictEqual({ status: 0, lines: [DB_LINE, 'licences: 1', `  licence ${row.id}: lifetime (voucher), given ${iso(T0)}, a TV with no household`], errors: [], asked: [] });
+    expect(await run(['lookup', '--licence', String(row.id)])).toStrictEqual({ status: 0, lines: [DB_LINE, 'licences: 1', `  licence ${row.id}: home (voucher), given ${iso(T0)}, a TV with no household`], errors: [], asked: [] });
   });
 });
 
@@ -593,10 +650,10 @@ describe('no plaintext', () => {
   it('prints a voucher’s code only when it makes it, never the Lablo code, its key or auth, and no table holds them', async () => {
     const texts = ['Living room', 'غرفة الجلوس'];
     const { code: lablo, home, key, seats, tvs } = await household(texts);
-    const made = await run(['voucher', '--kind', 'lifetime', '--uses', '2', '--count', '2', '--yes']);
+    const made = await run(['voucher', '--kind', 'home', '--uses', '2', '--count', '2', '--yes']);
     const codes = codesOf(made);
     tokenDoc(await redeem(tvs[0]!, codes[0]!));
-    await bought(home.householdId, 'samsung', 'INV-secret-ref', 'pass');
+    await bought(home.householdId, 'samsung', 'INV-secret-ref', 'one', clock, tvs[1]!);
 
     const byCode = await run(['lookup', '--code'], lablo);
     const rest = [
