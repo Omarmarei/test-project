@@ -89,6 +89,8 @@ import {
   shelfHasMore,
   targetOf,
 } from './state';
+import { Mark } from '../ui/Mark';
+import '../ui/site.css';
 import '../phone/phone.css';
 
 export interface RemotePageProps {
@@ -392,10 +394,13 @@ export function RemotePage({ initialLang, base, entry = 'remote' }: RemotePagePr
   };
 
   return (
-    <div className="phone" lang={lang} dir={dirOf(lang)} data-testid="remote" data-view={view.kind}>
+    <div className="site phone" lang={lang} dir={dirOf(lang)} data-testid="remote" data-view={view.kind}>
       <header className="phone__header">
-        <span className="phone__brand">{t('app.name')}</span>
-        <LangButtons lang={lang} label={t('lang.switch')} className="phone__langs" itemClassName="phone__link" testId="lang" onPick={pickLang} />
+        <span className="phone__brand">
+          <Mark />
+          <span translate="no">{t('app.name')}</span>
+        </span>
+        <LangButtons lang={lang} label={t('lang.switch')} className="phone__langs" itemClassName="site-lang phone__lang" testId="lang" onPick={pickLang} />
       </header>
       <main className="phone__main">{(helperPage === null ? undefined : helperView(view, t, heading, helperPage)) ?? body(view, t, heading, act, coding, pad, typing, searching, lining, editing, helping, dirOf(lang), state.tvLang)}</main>
     </div>

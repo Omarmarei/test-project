@@ -684,6 +684,10 @@ Omar has **one LG TV and no Samsung TV** (2026-11-01). Testing relies on several
       - **Chunk 2 of 8 (11:56, leg 438): `tv: SILENT`.** The inspector port 9998 refused the connection (no page or heap reading), and the TV answered no ping at 192.168.1.x at 11:58: most likely the LG's own standby. The loop and the mock still run; chunk 3 (about 12:56) says whether it is back.
       - **Leg 439 (12:29):** still no ping. The inspector tunnel is gone too: `434-tools/inspect.log` ends with `ares-inspect ERR! … ECONNRESET` and "the tunnel is closed", and no `inspect.sh` process runs. So port 9998 stays refused even if the TV returns: no heap readings. The page reading (`pnpm tv eval`) opens its own inspector, so it can still show `navigationStart`.
       - **Chunk 3 of 8 (12:56, leg 440): `tv: SILENT`**, the page and heap readings refused as in chunk 2; no ping at 13:14 either. Chunk 4 (about 13:56) decides: if it is silent too, stop the soak as leg 439's handover says (the pids, `taskkill //T //F`, close Lablo if the TV answers) and write the soak as lost at hour 1 to the TV's standby, step 42 still open.
+      - **Chunk 4 of 8 (13:57, leg 441): `tv: SILENT`, so leg 441 stopped the soak at 13:58.**
+        - Stopped with `taskkill /T /F`: the reader (`soak-loop.sh`, 4512 and its children) and the mock (`mock.sh` 35168 and its node on 8080, 7624). Nothing of `434-tools` or `430-tools` still runs, and port 8080 is free.
+        - The TV answered no ping, so Lablo could not be closed. It stays open on the TV until the TV wakes.
+        - **Result: the 8 h soak was lost at hour 1 to the LG's own standby.** It played 1 h with one 5 s stall and flat heaps (chunk 1); the TV went silent between 10:56 and 11:56. **Step 42's 8 h soak stays open.** It needs a TV that stays awake (the LG's standby settings can't be changed from Dev Mode).
 - [x] 43. **Accessibility.** Leg 162 (Omar chose option 1: lazy budget 150 to 200 KB). Settings › Player rows 9-11: Caption background (Dark/None/Solid), Caption colour (White/Yellow/Cyan/Green), Larger text (+25% via tokens.css `html[data-large-text]`), kept in `player.options` (`captionBg`, `captionColor`, `largeText`); `player/appearance.ts`. Voice Guide on Tizen needs nothing more (S11 evidence); Magic Remote pointer was built in step 11b. The LG's Audio Guidance is still unrun (`[needs TV]`).
 - [x] 44. **Store documents.** Leg 162: drafts in `docs/store/` (README index; en/ar listings, screenshot rules and method, LG UX scenario + self-checklist answers, Samsung UI Description outline + tester notes, test-server runbook). The real screenshots, the PPTX, LG's current checklist re-map and the test-server deploy wait for step 47 / Omar.
   - en/ar store copy, test-pattern screenshots, LG UX scenario + self-checklist, Samsung UI Description PPTX + tester notes.
@@ -5672,7 +5676,76 @@ Omar has **one LG TV and no Samsung TV** (2026-11-01). Testing relies on several
         - m7 page.css' main not growing (on `/buy/lost`): `bottom 1133` against 2400, so the short-page case still bites.
         - `build:web` again after the last.
   - [ ] 89g. **The phone pages: `/p`, `/r`, `/h`.** 2 legs. The remote as in the artboard. `e2e/remote-page-api.spec.ts`' layout checks (the tabs' thirds, the rows, the 48 px keys) hold, or change with a reason written here.
+    - **Split by leg 441** (the three pages share one stylesheet, `apps/web/src/phone/phone.css`, so the split is by its layers, not by page):
+    - [ ] 89g1. **The frame and the forms, on all three pages.** 1 leg.
+      - **The root becomes `class="site phone"`** so that base.css acts on it (its rules apply only inside `.site`). `phone.spec.ts`' "the server renders the language" pins the root's opening tag whole; its six strings change to `class="site phone"` in the same commit. **Why that and not a wrapper element:** the test is there for `lang` and `dir` on the server's HTML, which still hold, and the other pages' roots already carry `site` beside their own class (`site site-page legal`).
+      - phone.css' own colour block maps onto the site's tokens (`--bg: var(--color-bg)` and so on) and the site's font stacks. That is one of 89h's "four copied token blocks" gone early.
+      - **The header:** the mark and "Lablo" in the display face, and the language buttons as the site header's pills (48 px). The 34rem column stays.
+      - **The card:** no frame, the view straight on the ground as in the artboard, 20 px sides. A 320 px phone keeps 280 px for the words (254 before: page padding plus the card's border and padding). The `<h1>` is in the heading face.
+      - **Fields:** 48 px with `--radius-sm`. **Buttons:** pills; the main one in the accent, `phone__act` quiet.
+      - `phone__result` as a status chip (the success colour, a dot), the steps, the notes, and the encryption note (`phone__private`) **without its left border**.
+      - **Kept whole:** `phone__result`, `phone__muted`, `phone__tabs`, the tap check's selector (`apps/web/e2e/support.ts:205`).
+      - **Done when:**
+        - lint, typecheck, `pnpm test`, `build:web`;
+        - e2e:web's `phone`, `phone-file`, `licence-phone*`, `parental-phone`, `phone-remote-api` and `remote-page-api` green;
+        - the shots at 412 and 320 px in en and ar looked at;
+        - `web-design-guidelines` over the changed files with no open finding;
+        - mutation with the list written first.
+      - **Leg 441: built and green, one spec left** (mid-step stop at the context check). In this commit:
+        - the root `site phone` on `/p` and `/r` (so `/h` too); the header with the mark, `translate="no"` on the name, and the pills (`site-lang phone__lang`, 48 px, 12 px sides so all three share the brand's line at 412 in en and ar);
+        - phone.css' colour block now names the site's tokens, `.site.phone` keeps 16 px, frameless views, a 28 px `<h1>`, pill fields (52 px) and buttons (`--button-height`), the quiet `phone__act` pill, choices as cards tinted when chosen, the round remove key, `phone__result` as a chip (success, or danger for `--failed`), the note centred and muted with no side border, and hover states under `(hover: hover)`;
+        - a new e2e test in phone.spec, "the frame in the new look on /p and /r", plus colour pins on the joined result (success) and the Arabic failed one (danger).
+        - **Green:** eslint, `pnpm typecheck`, `pnpm test` (554 files, 21,010 tests), `build:web`, rights-names; e2e:web `phone` project (phone + phone-file, 22/22) and `remote` project (remote-page-api, 59/59).
+        - **Shots looked at:** `artifacts/441-tools/sheets/p1-p7, r1` (built with `artifacts/441-tools/sheets.py`).
+        - **Guidelines:** `web-design-guidelines` found two missing hover states (`phone__link`, `phone__remove`), both fixed.
+        - **Mutation 9/9** killed by the named checks; the control passed (`artifacts/441-tools/mutate89g1.py`, its list in `mutants-89g1.md`, logs in `mut/`). m1 also failed other tests: without `.site`, a radio `check()` timed out.
+        - **Left:** `pnpm build:web` again (the control's build is in `.next`); then e2e:web `--project=tv-helpers` (phone-remote-api's helper tests, `/h`) and `--project=tv` phone-remote-api. The soak no longer blocks the TV suite. Then 89g1 waits for the third PR (unticked until Omar's merge).
+    - [ ] 89g2. **The remote's controls, on `/r` and `/h`.** 1 leg. As `A-Remote.dc.html`:
+      - the tabs as one pill track in thirds (`phone__tabs` whole, still on one line);
+      - the typing box (a pill field, "Done" in the soft accent);
+      - Back, play/pause and CH as pill keys;
+      - **the pad:** a round glass disc (248 px, `--color-panel-glass` with a solid fallback), the arrows as 64 px round keys, OK 84 px in the accent with its glow; still left to right in Arabic;
+      - the colour keys as pills in today's colours; the digits;
+      - the search and lineup rows as panels with a hairline (their 6 px gaps mirrored in Arabic, the 48 px Edit square);
+      - `/h`'s TV frames;
+      - one static glow behind the pad.
+      - **Done when:** as 89g1, plus `remote-page-api.spec.ts`' layout checks hold (the tabs' thirds, the rows, the Edit square, the pad not moving when the typing box appears), or change with a reason written here.
   - [ ] 89h. **The whole site checked.** 1 leg. **Third PR** (with 89g). `web-design-guidelines` over all of `apps/web/src`; `ui-ux-pro-max`'s quick reference, sections 1-3; the pages' weight against the spec's baseline; the four copied token blocks gone; runbook web.md's and architecture.md's notes. Needs-you with the preview, merged on his word, seen live. Then the handover.
+
+### Phase 23: One and Home, paid once (decision 20)
+- **Decision 20 (Omar, 2026-12-10, the pricing study's session `189b23c4`; relayed by session iptv-97 to leg 441, which checked each answer in that session's transcript).** His six answers, in his option labels:
+  1. **"One + Home, paid once".** Two licences, each paid once after the trial: **One** = 1 TV, **Home** = up to 5 TVs. They replace the 1-year pass and the 5-TV lifetime as the products on sale. No renewal, no free tier.
+  2. **"US$12.99 and US$24.99"** (One / Home), with these local prices:
+     - US $12.99 / $24.99; Canada CA$16.99 / CA$29.99; Egypt EGP 299 / EGP 499;
+     - UAE AED 49 / AED 99; Saudi Arabia SAR 49 / SAR 99; Kuwait KWD 3.900 / KWD 7.900; Qatar QAR 49 / QAR 99; Bahrain BHD 4.500 / BHD 8.900; Oman OMR 4.500 / OMR 8.900.
+     - VAT is inside the price in Egypt, the UAE, Saudi Arabia, Bahrain and Oman. In the US and Canada, tax is added at checkout.
+  3. **"Keep 6 weeks"**: the 42-day trial as built. A 30-day trial is a later test in one country, not a build item.
+  4. **"Local price, TVs first"**: EGP 299 / 499 sell on TVs at launch. The website sells Egypt's price only once a website code is locked to the country it was bought in.
+  5. **"Same price everywhere"**: one price per country on LG, Samsung and the website.
+  6. **"Build it now"**: from launch, a One holder pays the difference and gets Home (US$12.00; CA$13.00; EGP 200; AED 50; SAR 50; KWD 4.000; QAR 50; BHD 4.400; OMR 4.400).
+  - **Stays as built:** the 14-day refund, moving a licence between TVs, the lock that leaves Settings, help, backup and Licence open, gifts on the website, the optional buyer email, no auto-renew.
+  - **The study's suggestions, not his decisions** (ask him where a step depends on one):
+    - the 1-year pass kept as a voucher kind only (a year given in a support case);
+    - the trial-ended screen: Home first, the focus on Home when the code already holds 2 or more TVs, else on One, and "Paid once. Moves to your next TV. Refund within 14 days." beside the price;
+    - a beta tester's free lifetime voucher: One or Home (not asked);
+    - a fallback if this build would move the submission date (pass and lifetime at US$6.99 / US$16.99, One and Home in the first update): not put to him;
+    - Samsung: One and Home as two Non-consumables, the upgrade a third.
+  - **Omar's to enter:** the dashboard prices (Samsung DPI, Paymentwall for LG) and production's `LABLO_WEB_PRICES`.
+  - **Evidence:** `D:\Claude Code PlayGround\IPTV\docs\research\pricing-2026-12\proposal.md` (git-ignored, main checkout only): §4.14 the decisions, §4.6 the trial-ended screen, §4.12 the risks; `sources\00-licence-code-map.md` the code map. A cleaned copy comes to main as `docs/research/06-pricing.md` through the peer session's docs PR (branch `docs/pricing-study`, merged only on Omar's word): **don't create that file here**, and before flipping the repo private, check `gh run list --branch docs/pricing-study` for a run still queued or in progress.
+- [ ] 90. **One and Home (decision 20).** About 14-20 legs by the study's estimate, made at `cbaab20`. Starts after step 89 is merged.
+  - [ ] 90a. **Plan it, 1 leg.**
+    - Check each item of the study's build list against the code: `LICENCE_SEATS_MAX` and `LICENCE_PRODUCTS` in `packages/protocol/src/licence.ts`; `LABLO_PASS_1Y` / `LABLO_LIFETIME` in `apps/web/src/server/stores/products.ts`; the CHECK constraints on Licence and WebOrder; the price floors; the "5 TVs" strings in `apps/tv/src/i18n/*-licence.ts` and `apps/web/src/phone/catalog.ts`; `LICENCE_TERMS` in `packages/protocol/src/legal-common.ts`; the store listings (`test/store-listings.test.ts`); `LABLO_WEB_PRICES`.
+    - Split 90b-90e into leg-sized steps, each with a "Done when". Write here which steps need Omar's word: the migration, his questions on the study's suggestions, the merges.
+    - Also to change with it: PLAN-2 §2 and §6.1, ADR-016 where it names the products, the site's buy pages (step 89), and the pass reminders (30 and 7 days), which lose their purpose for new buyers.
+  - [ ] 90b. **Seats per product** (the study's 8-12 legs):
+    - the seat limit as data on the household, not the constant;
+    - the new product kinds and store ids;
+    - **[needs Omar] the migration** of the CHECK constraints (additive where it can be);
+    - the buy screens with the two offers; every "5 TVs" string in four languages;
+    - `LICENCE_TERMS` and the legal texts; the four store listings; new `LABLO_WEB_PRICES` keys.
+  - [ ] 90c. **The upgrade from One to Home at the difference** (3-4 legs): one more store product shown only to One holders, a server check, the words.
+  - [ ] 90d. **Price floors per product and country** (1 leg): today the server refuses payments under US$5 (pass) and US$15 (lifetime), and Egypt's prices are under both.
+  - [ ] 90e. **A country lock on website codes** (2-3 legs), before Egypt's price sells on the website.
 
 ## Omar's parallel track (not relay steps; see PLAN.md section 7)
 - **Week 0–1:**
@@ -6023,3 +6096,4 @@ Omar has **one LG TV and no Samsung TV** (2026-11-01). Testing relies on several
 | 439 | 2026-12-10 | **Step 89e: done** (the soak's TV still silent) | Mutation 12/13 killed by the named checks, m5 equivalent (form.css also arrives through SubscribeForm), controls passed; the guidelines review acted on: one status line kept in every buy view (its words change, so a screen reader says "Starting your payment…"), the code box a named group, `translate="no"` on codes, addresses and mail links, the offers a list with described buttons, `copied` reset, `min()` columns, `safe center`, hover states; one finding accepted (copy feedback). New unit and e2e checks, red-run by 5 mutants (all killed); touched specs 80/80, `pnpm test` 554 files. **89f: drafted only** (the context check): LegalPage and legal.css in the new look, parked in `artifacts/439-tools/89f/` | `208000d`, this commit |
 | 440 | 2026-12-10 | **Step 89f: the gates green; the second PR (89e+89f) waits for Omar's word** | Terms and privacy in the new look: the site's header and footer, the reading column, a hairline per section, mail links untranslated. New unit test per page and language; e2e `siteChrome` now "the footer ends the page" (the legal pages are taller than the window), legal.spec calls it and checks taps, shared lines and the hairline by computed style. legal 13/13, the touched specs 67/67, `pnpm test` 554 files, typecheck; shots looked at (412, 320, 1440; en and ar). Mutation 7/7 killed by the named checks, control passed | `f1531e3`, this commit |
 | 440 tab | 2026-12-10 | **Step 89f: done** (Omar's "1") | PR #427 (89e+89f) merged as `b5ed3bc` (CI 11/11 on `389e777`; the docs-only head's private run cancelled). Vercel's production deploy succeeded; checked live on lablo.net: terms and privacy in four languages in the new look with no draft mark, `/buy/lost` and `/subscribe/stop` with the site's header and footer, the home page's form served | `b5ed3bc`, this commit |
+| 441 | 2026-12-10 | **Step 89g: split into 89g1/89g2; 89g1 partial**; soak stopped; decision 20 + step 90 added | 89g1 built and green (unit 21,010, typecheck, lint, build:web, e2e:web phone 22/22 and remote 59/59, mutation 9/9 plus control); left: rebuild, then tv-helpers and tv phone-remote-api. Soak chunk 4 silent: stopped at 13:58, lost at hour 1 to the LG standby, step 42 open. Omar's pricing decisions (relayed by session iptv-97, checked in its transcript) written as decision 20 and step 90. | see git log |

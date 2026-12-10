@@ -29,6 +29,8 @@ import type { ShareOutcome } from './share';
 import { growthShown, ratePage, shareLink, shareUrl } from './share';
 import type { PageState, TextField, View } from './state';
 import { initialState, reduce } from './state';
+import { Mark } from '../ui/Mark';
+import '../ui/site.css';
 import './phone.css';
 
 /** A code shaped like the TV's, for the format message. */
@@ -107,10 +109,13 @@ export function PhonePage({ initialLang, stores, api: givenApi }: PhonePageProps
   };
 
   return (
-    <div className="phone" lang={lang} dir={dirOf(lang)} data-testid="phone" data-view={view.kind}>
+    <div className="site phone" lang={lang} dir={dirOf(lang)} data-testid="phone" data-view={view.kind}>
       <header className="phone__header">
-        <span className="phone__brand">{t('app.name')}</span>
-        <LangButtons lang={lang} label={t('lang.switch')} className="phone__langs" itemClassName="phone__link" testId="lang" onPick={pickLang} />
+        <span className="phone__brand">
+          <Mark />
+          <span translate="no">{t('app.name')}</span>
+        </span>
+        <LangButtons lang={lang} label={t('lang.switch')} className="phone__langs" itemClassName="site-lang phone__lang" testId="lang" onPick={pickLang} />
       </header>
       <main className="phone__main">{body(state, view, t, deps, heading)}</main>
     </div>
