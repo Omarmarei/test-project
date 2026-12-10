@@ -2,11 +2,15 @@
 
 You are the next leg of relay run `iptv-20261101-214120`. Worktree `D:/Claude Code PlayGround/IPTV-relay-20261101-214120` (`<wt>` below), branch `relay/iptv-20261101-214120`.
 
-**The run was PAUSED after leg 442** (Omar's word in side session iptv-34, ~12:50 UTC 2026-12-10, checked in its transcript `708ebb84-…`). iptv-34 is adding repo guards (a secrets-scan pre-push hook and CI job, a CI gate job, a ruleset on `main`, Issues and Wiki off) and may move private docs (`Lablo-docs/research/`, `Lablo-docs/omar-checklist.md`, `Lablo-docs/store/payments-questions.md`) out of the repo. **iptv-34 resumes the run.** Before anything else, read what iptv-34 changed (`git -C "<wt>" fetch`, `git log --oneline origin/main -10`), and follow its notes on the new push and PR rules.
+**The run was paused after leg 442 for side session iptv-34** (Omar's word, ~12:50 UTC 2026-12-10), which merged **PR #429** (`48b428e`, on Omar's word) and then `origin/main` into this branch (`1b5667d`, typecheck and `pnpm test` 555 files green). What changed for you (runbook: `docs/runbooks/repo-guards.md`):
+- **Private docs moved** to the private repo `Omarmarei/Lablo-docs`, cloned at `D:/Claude Code PlayGround/Lablo-docs` (an additional directory of the session, with Read/Edit/Write allowed): `omar-checklist.md`, `research/` and `store/payments-questions.md`, leg 442's latest versions. Edit them there, commit with the no-reply address and push its `main` directly (no CI, no PR). In this repo write `Lablo-docs/<path>`; `.gitignore` refuses the old paths. RELAY.md and this file already point there.
+- **Every push is scanned** by the pre-push hook (`.githooks/pre-push`, on for every worktree of this clone, with the production secrets file): a new IP address, a personal email, a key or a non-no-reply author refuses the push. Values already on `main` pass. Fix the commit (a LAN address as `192.168.1.x`); never `--no-verify`; a value public on purpose goes in `.github/secrets-scan-allow.txt`.
+- **CI has two new jobs**, `secrets` and `gate` (13 Actions checks plus Vercel's 2). **`main`'s ruleset** (enforced while public): pull requests only, merge commits only, no force-push, and `gate` must pass. `gate` fails when any job failed or was cancelled (PR #429's run: the known `config-blocklist-play.spec.ts:161` Arabic flake, green on `gh run rerun <run> --failed`).
+- **Repo settings:** pull requests by collaborators only; Issues and Wiki off; squash and rebase merges off; secret scanning and push protection on while public.
 
 **Lablo** is a content-free IPTV player (M3U and Xtream only) for Samsung Tizen and LG webOS TVs, in English, Arabic (RTL), French and Spanish, launching in the GCC and North America.
 - **Phase 2** ([docs/PLAN-2.md](docs/PLAN-2.md)) builds **Lablo 1.1**. **v1** is git tag `v1` at `daa8d58`: never move or delete it.
-- Everything that waits on Omar is in [Lablo-docs/omar-checklist.md](https://github.com/Omarmarei/Lablo-docs/blob/main/omar-checklist.md) (or wherever iptv-34 moved it): link it, don't copy it.
+- Everything that waits on Omar is in [Lablo-docs/omar-checklist.md](https://github.com/Omarmarei/Lablo-docs/blob/main/omar-checklist.md) (local clone `D:/Claude Code PlayGround/Lablo-docs/omar-checklist.md`): link it, don't copy it.
 - **Your step: 89h** (step 89, the website's look "Afterglow", decision 19), then the **third PR** (89g+89h), which merges only on Omar's word. RELAY.md: search "89h. **The whole site checked" (one line), and read the 89g1/89g2 blocks above it only where 89h needs them.
 
 ## What leg 442 did
@@ -20,14 +24,14 @@ You are the next leg of relay run `iptv-20261101-214120`. Worktree `D:/Claude Co
 - **Samsung's ticket answer recorded** (relayed by leg 440's tab on Omar's behalf):
   - the verbatim nine answers and their check are in `Lablo-docs/store/payments-questions.md` under "Answers". Answer 5's DEV host `checkoutapi-dev…` is NXDOMAIN (leg 442 repeated the lookup); the code keeps `sbox-checkoutapi`;
   - `Lablo-docs/omar-checklist.md`: both answers received 2026-12-10; Omar posts a follow-up on the reopened ticket (Q3, and the DEV host).
-- **PR #428** (peer iptv-97's docs-only pricing study, `Lablo-docs/research/06-pricing.md`) was **merged on Omar's word** as `e653130` on `main`. It is not yet in the relay branch: merge `origin/main` before the third PR (a new file, no conflict).
-- **Git:** `<wt>` is clean at the handover commit, on top of `dc1d211`. The repo is **PRIVATE**. No PR of ours is open.
+- **PR #428** (peer iptv-97's docs-only pricing study, `Lablo-docs/research/06-pricing.md`) was **merged on Omar's word** as `e653130` on `main`; it reached this branch with iptv-34's merge of `origin/main` (and the file itself now lives in Lablo-docs).
+- **Git:** `<wt>` is clean at iptv-34's handover commit, on top of `1b5667d` (main merged in) and leg 442's `dc1d211`; pushed. The repo is **PRIVATE**. No PR of ours is open.
 
 ## Next steps, in order
 1. **Check the state:**
-   - `git -C "<wt>" status --short` is empty; `log --oneline -3` shows this handover and `dc1d211`;
+   - `git -C "<wt>" status --short` is empty; `log --oneline -3` shows this handover's commit and `1b5667d` (main merged in);
    - `gh repo view Omarmarei/Lablo --json visibility` says PRIVATE;
-   - iptv-34's changes on `main` (guards, moved docs): read its notes first;
+   - `git -C "D:/Claude Code PlayGround/Lablo-docs" status --short` is empty;
    - before pnpm or node tools: `export NODE_OPTIONS="--require \"D:/Claude Code PlayGround/IPTV-relay-20261101-214120/.cache/rollup-wasm/hook.cjs\""`.
 2. **89h** (RELAY's one line):
    - `web-design-guidelines` over all of `apps/web/src`;
@@ -98,11 +102,8 @@ You are the next leg of relay run `iptv-20261101-214120`. Worktree `D:/Claude Co
 - **Secret files:** `D:\My Secrets\Lablo\production.env` and `vercel.env`. Read them only in commands that print names and shapes.
 
 ## CI and the merge (the third PR, after 89h)
-- **iptv-34 may have changed this** (a pre-push secrets hook, a CI gate job, a ruleset on `main`). Follow its notes where they differ.
-1. **Scan first:** `bash C:/Users/Omarm/.claude/jobs/60cc8ba1/tmp/scan.sh <wt>` (or iptv-34's new scan). Accepted findings:
-   - 192.168.1.x LAN addresses; Vercel's A records 216.198.79.1 and 64.29.17.1;
-   - omar@lablo.net, bizdev@paymentwall.com, hello@mail.lablo.net, info@lablo.net, lablo.iptv@gmail.com;
-   - the public keys, the config signature, test tokens.
+- **Since PR #429** the hook has scanned every push already; `gate` is the check that decides the merge.
+1. **Scan first:** `node "<wt>/.github/scripts/secrets-scan.mjs" --remotes --not origin/main` (every remote branch's commits not on `main`; no output and exit 0 = clean). It passes what `main` already holds; anything it prints is new: fix it as `docs/runbooks/repo-guards.md` says.
 2. **Open the PR:**
    - push while private;
    - flip the repo public alone in its Bash call;
