@@ -912,9 +912,14 @@ for (const { locale, tag } of [
             for (let i = 2; i >= 0; i -= 1) await remote.go(back, `licence/actions/${i}`);
             // The lock card (step 72c): the server says locked; Back out of Settings meets the card. Then "Check now"
             // failing, "Exit Lablo?" over it, and the longer line of a TV not checked for too long; a trial lifts it again.
-            config.licence.next = { state: 'locked' };
+            // From here the code holds a One that covers another TV (step 90b3): the page, the card and the Buy screen add
+            // its line, the longer of the language's two (one One, or several).
+            const ones = CATALOG[tag]['licence.onesElsewhere'].length > CATALOG[tag]['licence.oneElsewhere'].length ? 2 : 1;
+            config.licence.next = { state: 'locked', codeLicence: { kind: 'one', ones } };
             await remote.press('OK');
             await expect(shown).toHaveAttribute('data-state', 'locked', { timeout: 15_000 });
+            await expect(page.getByTestId('licence-elsewhere')).toBeVisible();
+            await look('settings-licence-elsewhere');
             await remote.go('BACK', settingsRow('licence'));
             await remote.press('BACK');
             await expect.poll(() => focus(page), { timeout: 10_000 }).toBe('licence-lock/actions/0');

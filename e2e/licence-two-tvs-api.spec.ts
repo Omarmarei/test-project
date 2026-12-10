@@ -3,9 +3,11 @@ import { randomBytes } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import path from 'node:path';
+import type { Page } from '@playwright/test';
 import { expect, test } from '@playwright/test';
-import { deriveBackupMaster, deriveHouseholdKey, householdKeys, licenceKeys, sealSeatLabel, sha256, toBase64Url, utf8 } from '@lablo/crypto';
+import { deriveBackupMaster, deriveHouseholdKey, householdKeys, licenceKeys, sealSeatLabel, sha256, signKeyPairFromSeed, signLicenceToken, toBase64Url, utf8 } from '@lablo/crypto';
 import type { LicenceKeys } from '@lablo/crypto';
+import { LICENCE_DEV_SEED_LABEL } from '@lablo/protocol';
 import type { MockServer } from '../apps/mock-provider/src/server';
 import { P, U, listen, mock } from '../apps/mock-provider/test/helpers';
 import { E2E_DATABASE, WEB, serverUrl, withDatabase } from '../apps/web/test/web-db';
@@ -17,7 +19,7 @@ import { startApiFront } from './api-front';
 import { doc } from './config-server';
 import { leaks } from './no-plaintext';
 import { addXtreamAndWatch, settled } from './onboard';
-import { openSettings, toSettingsRow } from './settings-rows';
+import { openSettings, settingsRow, toSettingsRow } from './settings-rows';
 import type { Tv } from './two-tvs';
 import { checkNow, focus, licence, makeCode, openTvs, removeRow, secondContext, sendTo, shownLinkCode, text, tvOn, tvRows } from './two-tvs';
 
@@ -108,7 +110,7 @@ function pairRow(code: string): Promise<PairRow | null> {
 }
 
 /** One voucher of `kind`, made as support makes one: `pnpm licence voucher --kind <kind> --yes` on `lablo_e2e`. */
-function makeVoucher(kind: 'home'): string {
+function makeVoucher(kind: 'home' | 'one'): string {
   const tsx = createRequire(path.join(ROOT, 'package.json')).resolve('tsx/cli');
   const result = spawnSync(process.execPath, [tsx, 'apps/web/admin/licence.ts', 'voucher', '--kind', kind, '--yes'], {
     cwd: ROOT,
@@ -137,6 +139,24 @@ async function checkAs(front: ApiFront, tv: LicenceKeys): Promise<Record<string,
   const answer = await post(front, '/v1/licence/check', { tvId: tv.tvId, secret: tv.secret, platform: BUILD.platform, appVersion: APP_VERSION });
   expect(answer.status).toBe(200);
   return tokenDoc(answer);
+}
+
+/** The dev licence key, which signs the real server's tokens here (no `LABLO_LICENCE_KEY`) and which the front's config trusts. */
+const DEV_KEYS = signKeyPairFromSeed(sha256(utf8(LICENCE_DEV_SEED_LABEL)));
+
+/**
+ * `page`'s checks from here go through to the real server, and each answer comes back re-signed with
+ * the dev key as a trial ending at `ends` (past: a trial over), its seats and the code's holding
+ * (`codeLicence`) as the server sent them. The real server's own states go into `states`.
+ */
+async function asTrial(page: Page, ends: number, states: string[]): Promise<void> {
+  await page.unroute(CHECK);
+  await page.route(CHECK, async (route) => {
+    const answer = await route.fetch();
+    const sent = JSON.parse(((await answer.json()) as { doc: string }).doc) as Record<string, unknown>;
+    states.push(String(sent.state));
+    await route.fulfill({ response: answer, json: signLicenceToken(JSON.stringify({ ...sent, state: 'trial', trialEnds: ends }), DEV_KEYS.secretKey) });
+  });
 }
 
 let app: MockServer;
@@ -292,4 +312,77 @@ test('two TVs on the real API: a sixth refused, then linked; removed, its next c
   } finally {
     await context.close();
   }
+});
+
+/**
+ * RELAY step 90b3: a TV on a Lablo code whose One covers another TV (decision 20, Q1: a One covers
+ * the TV that paid for it or typed its code). TV B (en-US, the page) makes the code; TV A, played by
+ * the test, joins it through the real `/seat` and redeems a One voucher there (a seated TV's voucher
+ * goes to its household): A is licensed, B isn't. The real server answers B `exempt` (its bundled
+ * config locks no TV) with the code's holding, one One; B's checks come back re-signed as the trial
+ * the front's locking config would give (`asTrial`), seats and holding as the server sent them. B's
+ * Licence page and its Buy screen (Home focused: two TVs on the code) say the One covers another
+ * TV, and so does its lock card once that trial has ended.
+ */
+test('a TV on a code whose One covers another TV: the Licence page, the Buy screen and the lock card say so (en-US)', async ({ page }) => {
+  test.setTimeout(240_000);
+  const b = tvOn('B', page, 'en-US');
+  const device = `e2e-api-90b3-b-${Date.now()}`;
+  const own = licenceKeys(await deriveBackupMaster(device, BUILD.platform, BUILD.appId));
+  const a = licenceKeys(new Uint8Array(randomBytes(32)));
+  const states: string[] = [];
+  const shots = path.join(ROOT, 'artifacts/screenshots');
+  await withFront(async (front) => {
+    front.serve(devSignedAnswer(doc({ licence: lockingLicence(42, Date.now() - DAY) })));
+
+    await test.step('B makes a Lablo code; A joins it and redeems a One voucher: A licensed, B not (the real server)', async () => {
+      await start(b, front, device);
+      const keys = householdKeys(await deriveHouseholdKey(await makeCode(b)));
+      const joined = await post(front, '/v1/licence/seat', { tvId: a.tvId, secret: a.secret, platform: BUILD.platform, appVersion: APP_VERSION, householdId: keys.householdId, auth: keys.auth, label: sealSeatLabel(OTHERS[0]!, keys.labelKey) });
+      expect([joined.status, tokenDoc(joined)]).toMatchObject([200, { state: 'exempt', seats: 2 }]);
+      const redeemed = await post(front, '/v1/licence/redeem', { tvId: a.tvId, secret: a.secret, platform: BUILD.platform, appVersion: APP_VERSION, code: makeVoucher('one') });
+      expect([redeemed.status, tokenDoc(redeemed)]).toMatchObject([200, { state: 'licensed', licence: { kind: 'one' }, seats: 2, codeLicence: { kind: 'one', ones: 1 } }]);
+      expect(await checkAs(front, own)).toMatchObject({ state: 'exempt', seats: 2, codeLicence: { kind: 'one', ones: 1 } });
+    });
+
+    await test.step('B’s check, as a trial: the Licence page says the code’s One covers another TV', async () => {
+      await asTrial(b.page, Date.now() + 20 * DAY, states);
+      expect(await checkNow(b.page)).toMatchObject({ state: 'trial', seats: 2, household: true, code: { kind: 'one', ones: 1 } });
+      await expect.poll(() => text(b.page, 'licence-elsewhere')).toBe(b.words['licence.oneElsewhere']);
+      expect(await text(b.page, 'licence-heading')).toBe(b.words['licence.trial']);
+      await b.page.screenshot({ path: path.join(shots, 'licence-elsewhere-en-page.png') });
+    });
+
+    await test.step('the Buy screen: on Home (two TVs on the code), the same line above the promise', async () => {
+      // The page's buttons: Check now, Show the Lablo code, Your TVs, Buy a licence, Close.
+      await b.remote.go(b.next, 'licence/actions/2');
+      await b.remote.go(b.next, 'licence/actions/3');
+      expect(await text(b.page, 'licence-buy')).toBe(b.words['licence.buy']);
+      await b.remote.go('OK', 'licence-buy/offers/0');
+      expect(await text(b.page, 'licence-buy-elsewhere')).toBe(b.words['licence.oneElsewhere']);
+      const line = await b.page.getByTestId('licence-buy-elsewhere').boundingBox();
+      const promise = await b.page.getByTestId('licence-buy-promise').boundingBox();
+      expect(line!.y + line!.height).toBeLessThanOrEqual(promise!.y);
+      await b.page.screenshot({ path: path.join(shots, 'licence-elsewhere-en-buy.png') });
+      await b.remote.go('BACK', 'licence/actions/3');
+    });
+
+    await test.step('the trial ends: the lock card says why, and that the code’s One covers another TV', async () => {
+      await asTrial(b.page, Date.now() - 60_000, states);
+      expect(await checkNow(b.page)).toMatchObject({ state: 'locked', reason: 'over', seats: 2, code: { kind: 'one', ones: 1 } });
+      // Settings stays open under a lock; Back out of it meets the card.
+      await b.remote.go('BACK', settingsRow('licence'));
+      await b.remote.press('BACK');
+      await expect.poll(() => focus(b.page), { timeout: 15_000 }).toBe('licence-lock/actions/0');
+      await expect(b.page.getByTestId('licence-lock')).toHaveAttribute('data-reason', 'over');
+      expect(await text(b.page, 'licence-lock-line')).toBe(b.words['lock.over']);
+      expect(await text(b.page, 'licence-lock-elsewhere')).toBe(b.words['licence.oneElsewhere']);
+      await b.page.screenshot({ path: path.join(shots, 'licence-elsewhere-en-lock.png') });
+    });
+
+    // Every answer the page re-signed was the real server's `exempt` (its config locks no TV).
+    expect(states.length).toBeGreaterThan(0);
+    expect(new Set(states)).toEqual(new Set(['exempt']));
+  });
+  expect(b.errors).toEqual([]);
 });
