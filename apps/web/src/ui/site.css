@@ -76,8 +76,14 @@
   font-size: var(--text-small);
 }
 
+/*
+ * Two columns side by side from 680 px of room: each starts at 320 px and grows, the about column
+ * to 540 px, and the links wrap inside their own column (French's titles are the longest) rather
+ * than drop the whole column under the first.
+ */
 .site-footer__about {
   display: flex;
+  flex: 1 1 320px;
   flex-direction: column;
   gap: 14px;
   max-width: 540px;
@@ -98,7 +104,9 @@
 
 .site-footer__links {
   display: flex;
+  flex: 1 1 320px;
   flex-wrap: wrap;
+  justify-content: flex-end;
   align-items: flex-start;
   column-gap: 28px;
   margin: 0;
@@ -106,10 +114,12 @@
   list-style: none;
 }
 
+/* The space after "Contact:" is a gap: white space between flex items collapses. */
 .site-footer__contact {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
+  column-gap: 0.3em;
 }
 
 .site-footer__link {
@@ -155,9 +165,22 @@
   .site-footer {
     flex-direction: column;
   }
+
+  .site-footer__about,
+  .site-footer__links {
+    flex: none;
+    justify-content: flex-start;
+  }
 }
 
 @media (hover: hover) {
+  .site-header__home:hover {
+    text-decoration-line: underline;
+    text-decoration-color: var(--color-accent);
+    text-decoration-thickness: 2px;
+    text-underline-offset: 6px;
+  }
+
   .site-lang:hover {
     border-color: var(--color-accent);
     background: var(--color-accent-soft);

@@ -41,7 +41,7 @@ export function SiteFooter({ lang, testPrefix }: { readonly lang: Lang; readonly
         <li className="site-footer__contact" lang={legalTag}>
           {chrome.contact}
           {chrome.colon}{' '}
-          <a className="site-footer__link site-footer__mail" href={`mailto:${LEGAL_CONTACT}`} dir="ltr" data-testid={`${testPrefix}-contact`}>
+          <a className="site-footer__link site-footer__mail" href={`mailto:${LEGAL_CONTACT}`} dir="ltr" translate="no" data-testid={`${testPrefix}-contact`}>
             {LEGAL_CONTACT}
           </a>
         </li>
