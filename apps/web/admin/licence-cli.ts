@@ -358,7 +358,7 @@ function countsNow(rows: readonly LicenceRow[], now: number): string {
     now,
   );
   if (licence === null) return 'nothing';
-  return licence.kind === 'lifetime' ? 'lifetime' : `a pass until ${iso(new Date(licence.until))}`;
+  return licence.kind === 'pass' ? `a pass until ${iso(new Date(licence.until))}` : licence.kind;
 }
 
 async function makeCommand(command: Extract<LicenceCommand, { command: 'voucher' }>, client: PrismaClient, io: CliIo): Promise<number> {

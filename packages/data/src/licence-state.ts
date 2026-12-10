@@ -97,7 +97,8 @@ function fromToken(token: LicenceTokenDoc, now: number, holds: number, refused: 
   }
   if (token.state === 'licensed') {
     const licence = token.licence;
-    if (licence.kind === 'lifetime') return status('licensed', null, null, seats, now, holds);
+    // Only a pass ends (decision 20: a One and a Home are paid once).
+    if (licence.kind !== 'pass') return status('licensed', null, null, seats, now, holds);
     if (now >= licence.until) return status('locked', null, 'over', seats, now, holds);
     return status('licensed', licence.until, null, seats, now, earlier(holds, licence.until));
   }

@@ -770,7 +770,16 @@ describe('a TV with a seat', () => {
     clock = T0 + 50 * DAY;
     expect(await state(one, {}, d)).toStrictEqual({ v: 1, tvIdHash: one.tvIdHash, state: 'locked', seats: 2, serverNow: clock, expiresAt: clock + WEEK });
     await licence({ householdId: home }, 'pass', T0 + 365 * DAY);
-    expect(await state(one, {}, d)).toStrictEqual({ v: 1, tvIdHash: one.tvIdHash, state: 'licensed', seats: 2, serverNow: clock, expiresAt: clock + WEEK, licence: { kind: 'pass', until: T0 + 365 * DAY } });
+    expect(await state(one, {}, d)).toStrictEqual({
+      v: 1,
+      tvIdHash: one.tvIdHash,
+      state: 'licensed',
+      seats: 2,
+      serverNow: clock,
+      expiresAt: clock + WEEK,
+      licence: { kind: 'pass', until: T0 + 365 * DAY },
+      codeLicence: { kind: 'pass', until: T0 + 365 * DAY },
+    });
     expect(await state(two, {}, d)).toMatchObject({ state: 'licensed', seats: 2 });
     expect(await state(three, {}, d)).toStrictEqual({ v: 1, tvIdHash: three.tvIdHash, state: 'locked', seats: 1, serverNow: clock, expiresAt: clock + WEEK });
   });

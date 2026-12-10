@@ -65,7 +65,7 @@ describe('the migrations', () => {
 });
 
 describe('the tables', () => {
-  it('are the four of architecture.md §3.2, the licence’s five (ADR-016 §G), the remote’s codes (ADR-017), the website’s orders (step 78w2), sync’s slots (ADR-018), the email updates’ subscribers (step 83c) and the buyer’s mails and reminders (step 87a1), plus Prisma’s own', async () => {
+  it('are the four of architecture.md §3.2, the licence’s five (ADR-016 §G), the remote’s codes (ADR-017), the website’s orders (step 78w2), sync’s slots (ADR-018), the email updates’ subscribers (step 83c), the buyer’s mails and reminders (step 87a1) and the payment starts (step 90b1), plus Prisma’s own', async () => {
     const { rows } = await raw.query<{ table_name: string }>(
       "SELECT table_name FROM information_schema.tables WHERE table_schema = 'public' ORDER BY table_name",
     );
@@ -77,6 +77,7 @@ describe('the tables', () => {
       'Household',
       'Licence',
       'PairSession',
+      'PaymentStart',
       'RemoteCode',
       'Seat',
       'Subscriber',
@@ -134,8 +135,10 @@ describe('the tables', () => {
     // `seatRemovals` from step 78x4: the times of its last 30 days' removals. `syncFloor` from step 80e3: the revision its sync slots start above.
     expect(columns('Household')).toStrictEqual(['id', 'authHash', 'createdAt', 'seatRemovals', 'syncFloor'].sort());
     expect(columns('Seat')).toStrictEqual(['id', 'householdId', 'tvIdHash', 'labelNonce', 'labelCt', 'addedAt', 'seenAt'].sort());
-    expect(columns('Licence')).toStrictEqual(['id', 'householdId', 'tvIdHash', 'kind', 'until', 'store', 'receiptHash', 'voucherHash', 'refundedAt', 'createdAt'].sort());
+    // `coveredTvIdHash` from step 90b1 (decision 20): the TV a One covers; `PaymentStart` names it where the payment can't.
+    expect(columns('Licence')).toStrictEqual(['id', 'householdId', 'tvIdHash', 'kind', 'until', 'store', 'receiptHash', 'voucherHash', 'coveredTvIdHash', 'refundedAt', 'createdAt'].sort());
     expect(columns('Voucher')).toStrictEqual(['codeHash', 'kind', 'maxUses', 'uses', 'createdAt'].sort());
+    expect(columns('PaymentStart')).toStrictEqual(['householdId', 'tvIdHash', 'createdAt'].sort());
   });
 
   it('give the website’s orders no buyer field: an id, a kind, two hashes and three dates (RELAY step 78w2)', async () => {
@@ -175,9 +178,9 @@ describe('the website’s orders (RELAY step 78w2)', () => {
     expect(await refusal(ORDER, [`o${'e'.repeat(32)}`, 'lifetime', hash('e'), hash('r'), day, null])).toMatchObject({ code: '23505' });
   });
 
-  it('refuse a kind that is neither a pass nor lifetime', async () => {
-    expect(await refusal(ORDER, [`o${'f'.repeat(32)}`, 'lock', hash('f'), null, null, null])).toStrictEqual({ code: '23514', constraint: 'WebOrder_kind' });
-    expect(await refusal(ORDER, [`o${'f'.repeat(32)}`, 'lifetime', hash('f'), null, null, null])).toStrictEqual({});
+  it('refuse a kind that is not a code’s: a One, a Home or a pass (decision 20; never an upgrade)', async () => {
+    for (const kind of ['lock', 'upgrade']) expect(await refusal(ORDER, [`o${'f'.repeat(32)}`, kind, hash('f'), null, null, null])).toStrictEqual({ code: '23514', constraint: 'WebOrder_kind' });
+    for (const [i, kind] of ['one', 'home', 'pass'].entries()) expect(await refusal(ORDER, [`o${String(i).repeat(32)}`, kind, hash(`f${i}`), null, null, null])).toStrictEqual({});
   });
 
   it('refuse a paid or refunded order with no payment’s reference', async () => {
@@ -332,9 +335,12 @@ describe('the licence tables (RELAY step 71a, ADR-016 §G)', () => {
     expect(await refusal(LICENCE, [null, hash('t'), 'lifetime', null, 'fake', hash('2'), null])).toStrictEqual({});
   });
 
-  it('refuse a pass with no end, and a lifetime licence with one', async () => {
+  it('refuse a pass with no end, and any other kind with one (decision 20: a One, a Home and an upgrade are paid once)', async () => {
     expect(await refusal(LICENCE, [hash('h'), null, 'pass', null, 'fake', hash('3'), null])).toStrictEqual({ code: '23514', constraint: 'Licence_until_by_kind' });
-    expect(await refusal(LICENCE, [hash('h'), null, 'lifetime', day, 'fake', hash('3'), null])).toStrictEqual({ code: '23514', constraint: 'Licence_until_by_kind' });
+    for (const kind of ['one', 'home', 'upgrade', 'lifetime']) {
+      expect(await refusal(LICENCE, [hash('h'), null, kind, day, 'fake', hash('3'), null])).toStrictEqual({ code: '23514', constraint: 'Licence_until_by_kind' });
+      expect(await refusal(LICENCE, [hash('h'), null, kind, null, 'fake', hash(`3${kind}`), null])).toStrictEqual({});
+    }
     expect(await refusal(LICENCE, [hash('h'), null, 'pass', day, 'fake', hash('3'), null])).toStrictEqual({});
   });
 

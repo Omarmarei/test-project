@@ -204,7 +204,8 @@ model SyncSlot {
   @@index([updatedAt])
 }
 
-/// A licence (ADR-016 §D): a pass or lifetime, bought in a store or given by a voucher.
+/// A licence (ADR-016 §D): a One, a Home, an upgrade or a pass (decision 20, the protocol's
+/// LICENCE_KINDS), bought in a store or given by a voucher.
 /// It has exactly one owner (CHECK `Licence_one_owner`): a household, or the TV that redeemed a
 /// voucher before it had a Lablo code; it moves to the household that TV makes or joins.
 model Licence {
@@ -213,10 +214,13 @@ model Licence {
   household   Household? @relation(fields: [householdId], references: [id], onDelete: Restrict)
   tvIdHash    String?
   trial       Trial?     @relation(fields: [tvIdHash], references: [tvIdHash], onDelete: Restrict)
-  /// pass or lifetime (the protocol's LICENCE_PRODUCTS).
+  /// one, home, upgrade or pass (the protocol's LICENCE_KINDS; lifetime is home's old name).
   kind        String
-  /// A pass's end; null exactly for lifetime (CHECK `Licence_until_by_kind`).
+  /// A pass's end; null exactly for the other kinds (CHECK `Licence_until_by_kind`).
   until       DateTime?
+  /// The TV that paid for it or typed its code, when the server knows it (decision 20, RELAY step
+  /// 90b1): a One covers that TV while it is on the code (`codeCover`).
+  coveredTvIdHash String?
   /// samsung, paymentwall or fake (the protocol's LICENCE_STORES), or voucher.
   store       String
   /// b64url(SHA-256) of the store's reference (Samsung's invoice id, Paymentwall's `ref`, the fake
@@ -234,6 +238,16 @@ model Licence {
   @@index([householdId])
   @@index([tvIdHash])
   @@index([voucherHash])
+}
+
+/// The TV that last asked to pay for its household's One where the payment itself won't name it
+/// (decision 20, RELAY step 90b1): LG's payment start and the phone QR's household order write it,
+/// and Paymentwall's household pingback reads it as the One's `coveredTvIdHash`. One row a
+/// household, the latest start; it counts for `PAYMENT_START_MS`.
+model PaymentStart {
+  householdId String   @id
+  tvIdHash    String
+  createdAt   DateTime @default(now())
 }
 
 /// A voucher (a beta tester's lifetime, a reviewer's): only the hash of its code.

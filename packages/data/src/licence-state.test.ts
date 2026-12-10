@@ -69,6 +69,13 @@ describe('licenceStatus', () => {
       expect(at(21 * DAY, lifetime)).toEqual(view('licensed', null, null, 2, 21 * DAY, HOLDS));
     });
 
+    it('a One and a Home (decision 20): licensed with no end, whatever the code holds', () => {
+      for (const kind of ['one', 'home'] as const) {
+        const token: LicenceTokenDoc = { ...base, state: 'licensed', licence: { kind }, codeLicence: { kind: 'one', ones: 1 } };
+        expect(at(21 * DAY, token)).toEqual(view('licensed', null, null, 2, 21 * DAY, HOLDS));
+      }
+    });
+
     it('a pass: licensed until its end, then locked', () => {
       expect(at(21 * DAY, pass(33 * DAY))).toEqual(view('licensed', 33 * DAY, null, 2, 21 * DAY, 33 * DAY));
       expect(at(21 * DAY, pass(400 * DAY))).toEqual(view('licensed', 400 * DAY, null, 2, 21 * DAY, HOLDS));

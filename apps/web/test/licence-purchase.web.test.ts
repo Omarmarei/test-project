@@ -209,8 +209,11 @@ describe('a purchase in the fake store', () => {
       seats: 1,
       serverNow: T0,
       expiresAt: T0 + 7 * DAY,
+      codeLicence: { kind: 'home' },
     });
     expect(await licences()).toStrictEqual([row(home.householdId, 'lifetime', 'fake', 'fake-1_A')]);
+    // The TV that bought it (decision 20): the one a One covers.
+    expect(await client.licence.findMany({ select: { coveredTvIdHash: true } })).toStrictEqual([{ coveredTvIdHash: tv.tvIdHash }]);
     expect(samsung.calls).toStrictEqual([]);
   });
 

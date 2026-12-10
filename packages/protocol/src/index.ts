@@ -49,8 +49,10 @@ export {
 export type { ConfigDoc, ConfigResponse, KillMode, LicencePolicy, SignedConfig } from './config';
 
 export {
+  codeLicenceSchema,
   householdSeatRequestSchema,
   LICENCE_DEV_SEED_LABEL,
+  LICENCE_KINDS,
   LICENCE_PLATFORMS,
   LICENCE_PRODUCTS,
   LICENCE_SEATS_MAX,
@@ -88,9 +90,11 @@ export {
   voucherCode,
 } from './licence';
 export type {
+  CodeLicence,
   HouseholdSeatRequest,
   Licence,
   LicenceCheckRequest,
+  LicenceKind,
   LicencePlatform,
   LicenceProduct,
   LicenceRedeemRequest,
