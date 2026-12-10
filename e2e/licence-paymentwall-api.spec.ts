@@ -3,7 +3,7 @@ import { createRequire } from 'node:module';
 import path from 'node:path';
 import type { Page } from '@playwright/test';
 import { expect, test } from '@playwright/test';
-import { deriveHouseholdKey, householdKeys, sha256, toBase64Url, utf8 } from '@lablo/crypto';
+import { deriveHouseholdKey, householdKeys, sha256, toBase64Url, tokenHash, utf8 } from '@lablo/crypto';
 import type { MockServer } from '../apps/mock-provider/src/server';
 import { P, U, listen, mock } from '../apps/mock-provider/test/helpers';
 import { AR } from '../apps/tv/src/i18n/ar';
@@ -66,6 +66,7 @@ interface LicenceRow {
   store: string;
   receiptHash: string;
   refundedAt: Date | null;
+  coveredTvIdHash: string | null;
 }
 
 /** The licences of the household `householdId`, oldest first. */
@@ -73,7 +74,18 @@ async function licences(householdId: string): Promise<LicenceRow[]> {
   const client = new pg.Client({ connectionString: withDatabase(serverUrl(), E2E_DATABASE) });
   await client.connect();
   try {
-    return (await client.query<LicenceRow>('SELECT "kind", "until", "store", "receiptHash", "refundedAt" FROM "Licence" WHERE "householdId" = $1 ORDER BY "id"', [householdId])).rows;
+    return (await client.query<LicenceRow>('SELECT "kind", "until", "store", "receiptHash", "refundedAt", "coveredTvIdHash" FROM "Licence" WHERE "householdId" = $1 ORDER BY "id"', [householdId])).rows;
+  } finally {
+    await client.end();
+  }
+}
+
+/** The household's payment start (step 90b1): the TV that started it, or none. */
+async function paymentStart(householdId: string): Promise<string | null> {
+  const client = new pg.Client({ connectionString: withDatabase(serverUrl(), E2E_DATABASE) });
+  await client.connect();
+  try {
+    return (await client.query<{ tvIdHash: string }>('SELECT "tvIdHash" FROM "PaymentStart" WHERE "householdId" = $1', [householdId])).rows[0]?.tvIdHash ?? null;
   } finally {
     await client.end();
   }
@@ -167,15 +179,24 @@ for (const { locale, tag } of [
       });
 
       let householdId = '';
+      let tvIdHash = '';
       let form = { productId: '', userId: '' };
-      await test.step('lifetime: the real household route, then the form with the household id in hex', async () => {
+      await test.step('lifetime: the real household route, this TV as the payment start, then the form with the household id in hex', async () => {
         await remote.go('DOWN', 'licence-buy/offers/1');
         await remote.press('OK');
         await expect(page.locator('#pw_smart_wrapper')).toBeVisible({ timeout: 60_000 });
         await expect(buy).toHaveAttribute('data-phase', 'paying');
         expect(posts('/v1/licence/household').map((f) => f.status)).toEqual([200]);
-        householdId = String((JSON.parse(front.received.find((r) => r.path === '/v1/licence/household' && r.method === 'POST')!.body.toString('utf8')) as Record<string, unknown>).householdId);
+        const made = JSON.parse(front.received.find((r) => r.path === '/v1/licence/household' && r.method === 'POST')!.body.toString('utf8')) as Record<string, unknown>;
+        householdId = String(made.householdId);
+        tvIdHash = tokenHash(String(made.tvId))!;
         expect(householdId).toMatch(/^[A-Za-z0-9_-]{43}$/);
+        // Step 90b1: the start, after the create and before the form, kept by the real server.
+        expect(front.forwarded.filter((f) => f.method === 'POST').map((f) => [f.path, f.status]).filter(([to]) => to !== '/v1/licence/check')).toEqual([
+          ['/v1/licence/household', 200],
+          ['/v1/licence/payment', 204],
+        ]);
+        expect(await paymentStart(householdId)).toBe(tvIdHash);
         const forms = (await paymentwallRecord(page))?.forms ?? [];
         expect(forms).toEqual([{ productId: 'LABLO_LIFETIME', userId: Buffer.from(householdId, 'base64url').toString('hex') }]);
         form = forms[0]!;
@@ -221,7 +242,8 @@ for (const { locale, tag } of [
       await test.step("the pingback that paid enough: the household's lifetime; the TV's next check ends the wait with the code it made", async () => {
         const values = paid('49.99');
         expect(await pingback(values)).toEqual({ status: 200, body: 'OK' });
-        expect((await licences(householdId)).map((l) => [l.kind, l.until, l.store, l.receiptHash, l.refundedAt])).toEqual([['lifetime', null, 'paymentwall', toBase64Url(sha256(utf8(values.ref!))), null]]);
+        // The TV that started the payment is the one the licence covers (step 90b1).
+        expect((await licences(householdId)).map((l) => [l.kind, l.until, l.store, l.receiptHash, l.refundedAt, l.coveredTvIdHash])).toEqual([['lifetime', null, 'paymentwall', toBase64Url(sha256(utf8(values.ref!))), null, tvIdHash]]);
         await expect.poll(() => focus(page), { timeout: 30_000 }).toBe('licence-code/actions/0');
         code = (await page.getByTestId('licence-code-value').getAttribute('data-code')) ?? '';
         expect(code).toMatch(CODE);

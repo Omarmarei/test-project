@@ -1,14 +1,16 @@
 import { createHash } from 'node:crypto';
+import { createRequire } from 'node:module';
+import path from 'node:path';
 import type { Page } from '@playwright/test';
 import { devices, expect, test } from '@playwright/test';
-import { deriveHouseholdKey, householdKeys, toBase64Url } from '@lablo/crypto';
+import { deriveHouseholdKey, householdKeys, toBase64Url, tokenHash } from '@lablo/crypto';
 import { EMAIL_CONFIRM_HOURS } from '@lablo/protocol/legal';
 import type { MockServer } from '../apps/mock-provider/src/server';
 import { P, U, listen, mock } from '../apps/mock-provider/test/helpers';
 import { AR } from '../apps/tv/src/i18n/ar';
 import { ENGLISH } from '../apps/tv/src/i18n/english';
 import { t as phoneSay } from '../apps/web/src/phone/catalog';
-import { E2E_PAYMENTWALL_ENV } from '../apps/web/test/web-db';
+import { E2E_DATABASE, E2E_PAYMENTWALL_ENV, WEB, serverUrl, withDatabase } from '../apps/web/test/web-db';
 import { stripIsolates } from '../packages/core/src/bidi';
 import { devSignedAnswer } from '../tools/engines/src/config';
 import { lockingLicence, webEveryTv } from '../tools/engines/src/licence-stand-in';
@@ -67,6 +69,24 @@ async function pingback(values: Readonly<Record<string, string>>): Promise<{ sta
   return { status: answer.status, body: await answer.text() };
 }
 
+interface PgClient {
+  connect(): Promise<void>;
+  query<R>(text: string, values: unknown[]): Promise<{ rows: R[] }>;
+  end(): Promise<void>;
+}
+const pg = createRequire(path.join(WEB, 'package.json'))('pg') as { Client: new (config: { connectionString: string }) => PgClient };
+
+/** One query on `lablo_e2e`, the database the real API runs on. */
+async function rows<R>(text: string, values: unknown[]): Promise<R[]> {
+  const client = new pg.Client({ connectionString: withDatabase(serverUrl(), E2E_DATABASE) });
+  await client.connect();
+  try {
+    return (await client.query<R>(text, values)).rows;
+  } finally {
+    await client.end();
+  }
+}
+
 let app: MockServer;
 let host: string;
 
@@ -120,8 +140,9 @@ for (const { locale, tag, product, goodsid } of [
         const posts = (to: string) => front.forwarded.filter((f) => f.path === to && f.method === 'POST');
 
         let householdId = '';
+        let tvIdHash = '';
         let link = '';
-        await test.step('"Buy on your phone": the real household route, then the QR of the household\'s page on the API\'s origin', async () => {
+        await test.step('"Buy on your phone": the real household route, this TV as the payment start, then the QR of the household\'s page on the API\'s origin', async () => {
           await openSettings(remote, next);
           await toSettingsRow(remote, 'licence');
           await remote.go('OK', 'licence/actions/0');
@@ -133,8 +154,17 @@ for (const { locale, tag, product, goodsid } of [
           await remote.press('OK');
           await expect.poll(() => focus(page), { timeout: 30_000 }).toBe('licence-phone/actions/0');
           expect(posts('/v1/licence/household').map((f) => f.status)).toEqual([200]);
-          householdId = String((JSON.parse(front.received.find((r) => r.path === '/v1/licence/household' && r.method === 'POST')!.body.toString('utf8')) as Record<string, unknown>).householdId);
+          const made = JSON.parse(front.received.find((r) => r.path === '/v1/licence/household' && r.method === 'POST')!.body.toString('utf8')) as Record<string, unknown>;
+          householdId = String(made.householdId);
+          tvIdHash = tokenHash(String(made.tvId))!;
           expect(householdId).toMatch(/^[A-Za-z0-9_-]{43}$/);
+          // Step 90b1: the payment start after the create and before the QR (the QR names no TV), kept by the real server.
+          expect(front.forwarded.filter((f) => f.method === 'POST' && f.path !== '/v1/licence/check').map((f) => [f.path, f.status])).toEqual([
+            ['/v1/licence/household', 200],
+            ['/v1/licence/payment', 204],
+            ['/v1/licence/mail-link', 200],
+          ]);
+          expect(await rows<{ tvIdHash: string }>('SELECT "tvIdHash" FROM "PaymentStart" WHERE "householdId" = $1', [householdId])).toEqual([{ tvIdHash }]);
           // The household's mail link (step 87g1), asked once after the create: the server can mail here, so the QR carries it.
           expect(posts('/v1/licence/mail-link').map((f) => f.status)).toEqual([200]);
           link = (await page.getByTestId('licence-phone').getAttribute('data-link')) ?? '';
@@ -194,6 +224,8 @@ for (const { locale, tag, product, goodsid } of [
             REVENUE_PAYMENT: amount,
           });
           expect(paid).toEqual({ status: 200, body: 'OK' });
+          // The TV that showed the QR is the one the licence covers (step 90b1).
+          expect(await rows<{ kind: string; coveredTvIdHash: string | null }>('SELECT "kind", "coveredTvIdHash" FROM "Licence" WHERE "householdId" = $1', [householdId])).toEqual([{ kind: product, coveredTvIdHash: tvIdHash }]);
           await expect.poll(() => focus(page), { timeout: 30_000 }).toBe('licence-code/actions/0');
           await expect(page.getByTestId('licence-phone')).toHaveCount(0);
           code = (await page.getByTestId('licence-code-value').getAttribute('data-code')) ?? '';
