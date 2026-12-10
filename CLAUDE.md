@@ -5,7 +5,7 @@ Lablo IPTV is a content-free IPTV player (M3U and Xtream only) for Samsung Tizen
 - **Plan:** [docs/PLAN.md](docs/PLAN.md) (wins on any conflict). **Design:** [docs/architecture.md](docs/architecture.md). **Decisions:** [docs/adr/](docs/adr/). **Session checklist:** [RELAY.md](RELAY.md).
 - **Private docs:** the research (`research/`), Omar's checklist (`omar-checklist.md`) and the store payment tickets (`store/payments-questions.md`) are in the private repo `Omarmarei/Lablo-docs`, cloned at `D:/Claude Code PlayGround/Lablo-docs`. Edit and push them there (no CI); never copy them back here ([docs/runbooks/repo-guards.md](docs/runbooks/repo-guards.md)).
 - **History rewritten on 2026-12-10** (Omar): commit IDs and PR numbers written before that day are the old repo's, `Omarmarei/Lablo-archive` (private, read-only). Map an old ID with `Lablo-docs/rewrite/commit-map.txt`; PR numbers here restart at #1. Tag `v1` moved with the rewrite (same code). Never push a clone from before the rewrite.
-- Repo: private `Omarmarei/Lablo`, default branch `main`. Claude makes it public only while a PR's CI runs (after a secrets scan), then private again right after.
+- Repo: private `Omarmarei/test-project` (Omar renamed it from `Lablo` on 2026-12-10 so the public page doesn't name the product: About "test project", README "# test project"; the old name only redirects, so never create a repo named `Lablo`), default branch `main`. Claude makes it public only while a PR's CI runs (after a secrets scan), then private again right after.
 
 ## Commands
 
