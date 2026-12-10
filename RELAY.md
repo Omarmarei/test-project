@@ -501,6 +501,7 @@ Omar has **one LG TV and no Samsung TV** (2026-11-01). Testing relies on several
            - **Vercel's Cron Jobs page** lists `/v1/cron/daily` at 06:00 UTC (no Vercel login on this PC).
            - **With Paymentwall live:** a real code mail after a test payment (and a gift's), a 30-day reminder, a lost-code mail, a stop link from a real mail client, the one mail-tester score on a code mail, and one order's `success_url` origin.
            - **With a TV:** a phone sending an M3U to a TV (the PUT's CORS is checked above), and "Get reminders by email" on a TV with a Lablo code.
+         - **Omar's answer in leg 429's tab (2026-12-10, "1"):** the confirmation mail reached info@lablo.net's **inbox**, and Vercel's Cron Jobs page lists `/v1/cron/daily` at 06:00 UTC. **"vercel done":** `https://www.lablo.net/v1/health` now answers 308 → `https://lablo.net/v1/health` (checked); the apex still 200. The Cache Rule's Browser TTL → "Bypass cache": he asked for the clicks (before it, `speed-25mb.bin?t=101` answered `Cache-Control: max-age=14400`, `HIT`).
     - **At the first paid sale** (when `LABLO_WEB_PRICES` is set or a store's lock goes on), remind him: Vercel Pro, Workers Paid with the spend limits, and Neon Launch if needed.
 
 ### Phase 9: Personalization
