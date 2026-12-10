@@ -49,7 +49,7 @@ A value `main` already holds, in a file or a commit message, passes: it is no ne
 
 The relay merges with `gh pr merge --merge` once CI is green, which the ruleset allows. If GitHub refuses a merge, read the PR's `gate` check first. Squash and rebase merges are off (the relay's long-lived branch must stay mergeable).
 
-To change the ruleset, Omar can use Settings → Rules → Rulesets → `main`, or `gh api repos/Omarmarei/Lablo/rulesets`.
+To change the ruleset, Omar can use Settings → Rules → Rulesets → `main`, or `gh api repos/Omarmarei/test-project/rulesets`.
 
 ## Private docs
 
@@ -57,7 +57,7 @@ The research reports, Omar's checklist and the store payment tickets moved to th
 
 ## The history rewrite (2026-12-10)
 
-Omar had the history rewritten into a fresh repo: the old one is `Omarmarei/Lablo-archive` (private, read-only, with PRs #1 to #429), and this `Omarmarei/Lablo` holds the rewritten history. Every commit was kept, but:
+Omar had the history rewritten into a fresh repo: the old one is `Omarmarei/Lablo-archive` (private, read-only, with PRs #1 to #429), and this repo, created as `Omarmarei/Lablo` and renamed `Omarmarei/test-project` the same day, holds the rewritten history. Every commit was kept, but:
 
 - every version of the moved docs is gone;
 - in Markdown, the last part of private LAN addresses is masked (`192.168.1.x`); tests and code are unchanged;
