@@ -4,6 +4,7 @@ import type { LegalDocId } from '@lablo/protocol/legal';
 import { misfits } from '../../../e2e/text-fit';
 import type { Lang } from '../src/phone/lang';
 import { LANG_NAMES, LANGS, otherLangs } from '../src/phone/lang';
+import { sharedLines, siteChrome } from './link-pages';
 import { BUILT_CSP, expect, shot, test } from './support';
 
 /**
@@ -12,12 +13,32 @@ import { BUILT_CSP, expect, shot, test } from './support';
  * mark (Omar, 2026-12-10; the TV keeps its own), the TV's own words (one source), the policy
  * headers, and nothing asked of another host (the `requests` fixture checks). Each language reads
  * its own text (French and Spanish since step 84e3; English's until then). Each page fits a Pixel
- * 7's width and a 320 px phone's (step 84e2: the switch's three links).
+ * 7's width and a 320 px phone's (step 84e2: the switch's three links). Since step 89f, in the
+ * site's new look: its header and footer, a hairline above each section.
  */
 
 const DOCS: readonly LegalDocId[] = ['terms', 'privacy'];
 
-/** No text out of its box and no sideways scroll at a Pixel 7's width and a 320 px phone's, with a shot of each. */
+/**
+ * The targets on a line of their own under 48 px either way (step 89f): the other document's link,
+ * the header's and the footer's links, as `testid-or-class w×h`. Not the links inside the text's
+ * sentences (the contact address), which are as tall as their line.
+ */
+function smallTaps(page: Page): Promise<string[]> {
+  return page
+    .getByTestId('legal')
+    .locator('.site-page__back, .site-lang, .site-header__home, .site-footer__link')
+    .evaluateAll((elements) =>
+      elements.flatMap((element) => {
+        const box = element.getBoundingClientRect();
+        if (box.width === 0 && box.height === 0) return [];
+        if (box.width >= 47.5 && box.height >= 47.5) return [];
+        return [`${element.getAttribute('data-testid') ?? element.className} ${Math.round(box.width)}x${Math.round(box.height)}`];
+      }),
+    );
+}
+
+/** No text out of its box, no small tap, no own-line link sharing a line and no sideways scroll at a Pixel 7's width and a 320 px phone's, with a shot of each. */
 async function fits(page: Page, name: string): Promise<void> {
   const size = page.viewportSize()!;
   const found: Record<string, unknown> = {};
@@ -26,6 +47,10 @@ async function fits(page: Page, name: string): Promise<void> {
     await page.evaluate(() => document.fonts.ready.then(() => undefined));
     const list = await misfits(page, '[data-testid=legal]');
     if (list.length > 0) found[`${name}-${width}`] = list;
+    const small = await smallTaps(page);
+    if (small.length > 0) found[`${name}-${width}-taps`] = small;
+    const shared = await sharedLines(page, '[data-testid=legal]');
+    if (shared.length > 0) found[`${name}-${width}-shared`] = shared;
     const wide = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
     if (wide > 0) found[`${name}-${width}-scroll`] = wide;
     await shot(page, `${name}-${width}`);
@@ -68,10 +93,27 @@ for (const id of DOCS) {
         for (const paragraph of section.paragraphs) await expect(sections.nth(i)).toContainText(paragraph);
       }
 
-      // The contact address is a left-to-right mail link.
+      // A hairline above each section (legal.css), in the site's line colour.
+      const lines = await sections.evaluateAll((list) =>
+        list.map((section) => {
+          const probe = section.appendChild(document.createElement('i'));
+          probe.style.color = 'var(--color-line)';
+          const line = getComputedStyle(probe).color;
+          probe.remove();
+          const style = getComputedStyle(section);
+          return `${style.borderTopStyle} ${style.borderTopWidth} ${style.borderTopColor === line}`;
+        }),
+      );
+      expect(lines).toEqual(doc.sections.map(() => 'solid 1px true'));
+
+      // The contact address is a left-to-right mail link, not for a translator.
       const mail = root.locator(`a[href="mailto:${LEGAL_CONTACT}"]`).first();
       await expect(mail).toHaveAttribute('dir', 'ltr');
+      await expect(mail).toHaveAttribute('translate', 'no');
       await expect(mail).toHaveText(LEGAL_CONTACT);
+
+      // The site's header and footer (step 89f): the switch keeps this document, the footer ends the page.
+      await siteChrome(page, '[data-testid=legal]', { switch: 'legal-switch', foot: 'legal-foot' }, lang, `/${id}`);
 
       // Found and indexed: the page's own robots tag replaces the layout's noindex.
       const robots = await page.locator('meta[name="robots"]').getAttribute('content');

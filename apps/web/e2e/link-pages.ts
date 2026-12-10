@@ -114,15 +114,24 @@ export async function siteChrome(page: Page, root: string, ids: { readonly switc
   expect(hrefs).toStrictEqual(otherLangs(lang).map((other) => `${path}?lang=${other}${kept}`));
   await expect(box.getByTestId(`${ids.foot}-terms`)).toHaveAttribute('href', `/terms?lang=${lang}`);
   await expect(box.getByTestId(`${ids.foot}-privacy-link`)).toHaveAttribute('href', `/privacy?lang=${lang}`);
-  // In a window taller than the page, the footer sits at the window's foot (page.css' flex column), not under the last line.
+  // The footer ends the page: in a window taller than the page it sits at the window's foot (page.css'
+  // flex column), not under the last line; on a page taller than the window (the legal pages, step
+  // 89f) it is the last thing on it. So its foot, in the page's own coordinates, is the larger of the two.
   const size = page.viewportSize()!;
   await page.setViewportSize({ width: size.width, height: 2400 });
   const foot = await box.evaluate((root) => {
     const width = (testId: string) => Math.round(root.querySelector(`[data-testid=${testId}]`)!.getBoundingClientRect().width);
     const footer = root.querySelector('[data-testid=site-footer]')!;
     // The header and the footer as wide as the page (a flex column would shrink a centred child to its content).
-    return { bottom: Math.round(footer.getBoundingClientRect().bottom), window: innerHeight, header: width('site-header'), footer: width('site-footer'), page: Math.round(root.getBoundingClientRect().width) };
+    return {
+      bottom: Math.round(footer.getBoundingClientRect().bottom + scrollY),
+      end: Math.max(innerHeight, document.documentElement.scrollHeight),
+      window: innerHeight,
+      header: width('site-header'),
+      footer: width('site-footer'),
+      page: Math.round(root.getBoundingClientRect().width),
+    };
   });
   await page.setViewportSize(size);
-  expect(foot).toStrictEqual({ bottom: 2400, window: 2400, header: foot.page, footer: foot.page, page: size.width });
+  expect(foot).toStrictEqual({ bottom: foot.end, end: foot.end, window: 2400, header: foot.page, footer: foot.page, page: size.width });
 }
