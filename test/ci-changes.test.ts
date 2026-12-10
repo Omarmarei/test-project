@@ -364,6 +364,19 @@ describe('the changes job', () => {
   });
 });
 
+describe('pnpm verify:media on a cold cache', () => {
+  it('generates the fixtures and the media before any media test reads them', () => {
+    // A fresh repo's media job starts with no `.cache/media` (Actions cache): scale.media.test.ts
+    // reads its manifest at once while ffprobe.media.test.ts would still be generating it.
+    const scripts = (JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')) as { scripts: Record<string, string> }).scripts;
+    const steps = (scripts['verify:media'] ?? '').split(' && ');
+    expect(steps.indexOf('pnpm fixtures')).toBe(0);
+    expect(steps.indexOf('pnpm mock:media')).toBe(1);
+    expect(steps.indexOf('pnpm test:media')).toBeGreaterThan(1);
+    expect(scripts['mock:media']).toContain('media-cli.ts generate');
+  });
+});
+
 describe("the media job's ffmpeg (step 84ci)", () => {
   const read = (...path: string[]) => readFileSync(join(root, ...path), 'utf8');
   // The job's text, to the next job or the end of the file.
