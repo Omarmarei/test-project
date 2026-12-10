@@ -97,11 +97,15 @@ for (const lang of LANGS) {
     const loaded = await page.evaluate(() => [...document.fonts].filter((face) => face.status === 'loaded').map((face) => face.family));
     expect(new Set(loaded.map(unquote))).toEqual(new Set(Object.values(families)));
     expect(families.display, 'a family name, not an empty variable').toMatch(/\w/);
-    // Each face keeps to its script (its `unicode-range`, not every code point), and none is preloaded until a visitor's page uses it (89d).
+    // Each face keeps to its script (its `unicode-range`, not every code point). Since 89d all three are preloaded (every page
+    // in the new look draws each: the switch names Arabic on a Latin page and the others on the Arabic one), and a preload is
+    // the file the face then uses: the three files above are the only fetches, so no face fetched its file a second time.
     const ranges = await page.evaluate(() => [...document.fonts].map((face) => `${face.family} ${face.unicodeRange}`));
     expect(ranges).toHaveLength(3);
     for (const range of ranges) expect(range).not.toMatch(/U\+0-10FFFF$/i);
-    await expect(page.locator('link[rel=preload][as=font]')).toHaveCount(0);
+    const preloads = await page.locator('link[rel=preload][as=font]').evaluateAll((links) => links.map((link) => [(link as HTMLLinkElement).href, link.getAttribute('type')]));
+    expect(new Set(preloads.map(([href]) => href))).toEqual(new Set(files.map((file) => file.url)));
+    expect(preloads.map(([, type]) => type)).toEqual(['font/woff2', 'font/woff2', 'font/woff2']);
     const used = await page.evaluate(() => ({
       heading: getComputedStyle(document.querySelector('h1')!).fontFamily,
       text: getComputedStyle(document.querySelector('[data-testid=site-sample-text]')!).fontFamily,
@@ -172,7 +176,8 @@ for (const lang of LANGS) {
 test('the landing page: the faces load under its own policy, unchanged; the icons and the share image answer from the site', async ({ page, request }) => {
   const answer = await page.goto('/?lang=ar');
   expect(answer?.headers()['content-security-policy']).toBe(phoneCsp(null));
-  await expect(page.locator('link[rel=preload][as=font]')).toHaveCount(0);
+  // The three faces preloaded (89d), under the same policy.
+  await expect(page.locator('link[rel=preload][as=font]')).toHaveCount(3);
   const families = await faceFamilies(page);
   const result = await page.evaluate(async (faces) => {
     const violations: string[] = [];

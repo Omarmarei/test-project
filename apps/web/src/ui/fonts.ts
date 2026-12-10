@@ -11,8 +11,10 @@
  * would take the Arabic letters before Readex Pro does.
  *
  * Only the root layout imports this module: `next/font` runs in Next's compiler, not in Vitest. The
- * families are offered as CSS variables on `<html>` and preloaded by no page yet: a page asks for
- * them when it moves to the new look (89d on).
+ * families are offered as CSS variables on `<html>`, and since 89d all three are preloaded on every
+ * page (the root layout's import): a page in the new look draws each one (the language switch names
+ * Arabic on a Latin page and the others on the Arabic page), so a preload adds no byte there and
+ * only fetches the file sooner. The pages still in the old look until 89e-89g fetch them unused.
  */
 import localFont from 'next/font/local';
 
@@ -21,7 +23,7 @@ export const displayFace = localFont({
   weight: '700',
   style: 'normal',
   display: 'swap',
-  preload: false,
+  preload: true,
   adjustFontFallback: false,
   variable: '--font-face-display',
   declarations: [
@@ -37,7 +39,7 @@ export const textFace = localFont({
   weight: '400 700',
   style: 'normal',
   display: 'swap',
-  preload: false,
+  preload: true,
   adjustFontFallback: false,
   variable: '--font-face-text',
   declarations: [
@@ -53,7 +55,7 @@ export const arabicFace = localFont({
   weight: '400 700',
   style: 'normal',
   display: 'swap',
-  preload: false,
+  preload: true,
   adjustFontFallback: false,
   variable: '--font-face-arabic',
   declarations: [

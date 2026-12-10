@@ -5,7 +5,7 @@
  *
  * Since step 89a it also carries the new look's foundation: the tokens and the base styles (which
  * act only inside a page that takes the `site` class), the three font families as variables on
- * `<html>` (preloaded by no page yet), the ground's colour, and `metadataBase` for the share
+ * `<html>` (all three preloaded since 89d), the ground's colour, and `metadataBase` for the share
  * image's address (`opengraph-image.tsx`; the icons beside it are this folder's `icon` and
  * `apple-icon`).
  */

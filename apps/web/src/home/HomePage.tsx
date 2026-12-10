@@ -237,7 +237,10 @@ export function HomePage({ lang, stores, prices }: HomePageProps): ReactNode {
           <div className="landing-questions">
             {homeItems(HOME_QUESTIONS, prices).map((item) => (
               <details key={item.title} className="landing-question" data-testid="home-question">
-                <summary className="landing-question__q">{say(item.title)}</summary>
+                <summary className="landing-question__q">
+                  {say(item.title)}
+                  <span className="landing-question__mark" aria-hidden="true" />
+                </summary>
                 <p className="landing-question__a">{say(item.text)}</p>
               </details>
             ))}
