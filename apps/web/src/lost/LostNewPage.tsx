@@ -141,11 +141,12 @@ export function LostNewBody({ lang, token = null, view, made, ready, onPress, re
             <p className="site-page__p site-page__muted" data-testid="lost-new-product">
               {t(lang, PRODUCT[made.product])}
             </p>
-            <div className="site-page__code-box">
+            {/* The box is a group named by its label ("Your code"): a paragraph can't be named. */}
+            <div className="site-page__code-box" role="group" aria-labelledby="lost-new-code-label" data-testid="lost-new-code-box">
               <p className="site-page__code-label" id="lost-new-code-label">
                 {t(lang, 'buy.codeLabel')}
               </p>
-              <p className="site-page__code" dir="ltr" aria-labelledby="lost-new-code-label" data-testid="lost-new-code">
+              <p className="site-page__code" dir="ltr" translate="no" data-testid="lost-new-code">
                 {groupVoucher(made.code)}
               </p>
             </div>

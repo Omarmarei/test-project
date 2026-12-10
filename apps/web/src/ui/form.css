@@ -51,6 +51,7 @@
   font: inherit;
   font-weight: 700;
   cursor: pointer;
+  transition: transform var(--duration-press) var(--ease-out);
 }
 
 .site .home__button:disabled {
@@ -82,4 +83,15 @@
   color: var(--color-accent);
   overflow-wrap: anywhere;
   unicode-bidi: isolate;
+}
+
+/* Under the pointer: the button lifts as the page buttons do, a link's underline thickens. */
+@media (hover: hover) {
+  .site .home__button:not(:disabled):hover {
+    transform: translateY(-1px);
+  }
+
+  .site .home__note a:hover {
+    text-decoration-thickness: 2px;
+  }
 }

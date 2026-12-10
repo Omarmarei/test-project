@@ -98,7 +98,7 @@ export function StopPage({ lang, token, contact, api: givenApi, footer }: StopPa
           {view === 'dead' ? (
             <>
               {' '}
-              <a href={`mailto:${contact}`} dir="ltr" data-testid="remind-stop-contact">
+              <a href={`mailto:${contact}`} dir="ltr" translate="no" data-testid="remind-stop-contact">
                 {contact}
               </a>
             </>

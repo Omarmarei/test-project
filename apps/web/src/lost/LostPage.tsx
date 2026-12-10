@@ -89,7 +89,7 @@ export function LostPage({ lang, mail, contact, minutes, api: givenApi, footer }
       <p className="site-page__p" data-testid="lost-write">
         {t(lang, key)}
       </p>
-      <a className="site-page__back site-page__mail" href={`mailto:${contact}`} dir="ltr" data-testid="lost-contact">
+      <a className="site-page__back site-page__mail" href={`mailto:${contact}`} dir="ltr" translate="no" data-testid="lost-contact">
         {contact}
       </a>
     </>

@@ -292,6 +292,15 @@ test('buying a lifetime licence: the code kept in this browser, Paymentwall’s 
   // The code works on a TV, once.
   expect(await redeem(page, address, bought.code)).toBe(200);
 
+  // The code box is a group named by its label; the code isn't for a translator. "Copy" says it copied (step 89e: and starts again from "Copy" after the undo below).
+  await expect(page.getByTestId('buy-code-box')).toHaveAttribute('role', 'group');
+  await expect(page.getByTestId('buy-code-box')).toHaveAttribute('aria-labelledby', 'buy-code-label');
+  await expect(page.locator('#buy-code-label')).toHaveText(t('en', 'buy.codeLabel'));
+  await expect(page.getByTestId('buy-code')).toHaveAttribute('translate', 'no');
+  await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
+  await page.getByTestId('buy-copy').click();
+  await expect(page.getByTestId('buy-copy')).toHaveText(t('en', 'buy.copied'));
+
   // "I've saved it": the code leaves this browser and the page; "Show the code again" undoes it while the page is open.
   await page.getByTestId('buy-saved').click();
   await expect(buyRoot(page)).toHaveAttribute('data-view', 'saved');
@@ -309,6 +318,7 @@ test('buying a lifetime licence: the code kept in this browser, Paymentwall’s 
   await page.getByTestId('buy-show').click();
   await expect(buyRoot(page)).toHaveAttribute('data-view', 'paid');
   await expect(page.getByTestId('buy-code')).toHaveText(groupVoucher(bought.code));
+  await expect(page.getByTestId('buy-copy')).toHaveText(t('en', 'buy.copy'));
   // Kept again as it was: the same 30 days.
   expect(await page.evaluate((name) => localStorage.getItem(name), key)).toBe(stored);
   await page.getByTestId('buy-saved').click();
@@ -516,10 +526,57 @@ test('a payment late to reach Lablo: 20 reads 3 s apart, then "Check again" read
   await fits(page, 'buy-late-en');
 
   expect((await orderPingback(request, address, bought.order, 'LABLO_PASS_1Y', '0', refOf(bought.order))).status()).toBe(200);
+  // The status line is the same element through late, confirming and paid (step 89e): a mark set on it now stays.
+  const status = page.getByTestId('buy-status');
+  await expect(status).toHaveText('');
+  await status.evaluate((el) => {
+    (el as Marked).marked = true;
+  });
   await page.getByTestId('buy-check').click();
   await expect(root).toHaveAttribute('data-view', 'paid', { timeout: 10_000 });
   expect(reads).toBe(21);
   await expect(page.getByTestId('buy-code')).toHaveText(groupVoucher(bought.code));
+  await expect(status).toHaveText('');
+  expect(await status.evaluate((el) => (el as Marked).marked === true)).toBe(true);
+  forgetStandIn(requests);
+});
+
+/** A status element marked by a test: the mark stays while the page keeps the element. */
+type Marked = HTMLElement & { marked?: boolean };
+
+test('pressing Buy changes the status line’s words under the title (step 89e): the line was there, empty, before the press, so a screen reader says “Starting your payment…”', async ({ page, requests }) => {
+  await standIn(page);
+  // The order's answer waits until the test has read the page's "starting" view.
+  let release: () => void = () => undefined;
+  const held = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await page.route(
+    (url) => url.pathname === '/v1/licence/order',
+    async (route) => {
+      await held;
+      await route.continue();
+    },
+    { times: 1 },
+  );
+  await page.goto('/buy?lang=en');
+  const status = page.getByTestId('buy-status');
+  await expect(status).toHaveText('');
+  await expect(status).toHaveAttribute('role', 'status');
+  expect(await page.getByTestId('buy-title').evaluate((el) => el.nextElementSibling?.getAttribute('data-testid'))).toBe('buy-status');
+  await status.evaluate((el) => {
+    (el as Marked).marked = true;
+  });
+
+  await page.getByTestId('buy-pass').click();
+  await expect(buyRoot(page)).toHaveAttribute('data-view', 'ordering');
+  await expect(status).toHaveText(t('en', 'buy.ordering'));
+  expect(await status.evaluate((el) => (el as Marked).marked === true)).toBe(true);
+  await expect(page.getByTestId('buy-title')).toBeFocused();
+  await expect(page.getByTestId('buy-pass')).toBeDisabled();
+
+  release();
+  await page.waitForURL((url) => url.origin === PAYMENTWALL);
   forgetStandIn(requests);
 });
 

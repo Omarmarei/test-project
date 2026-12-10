@@ -111,7 +111,7 @@ export function SubscribePage({ lang, action, token, hours, contact, api: givenA
           {view === 'dead' && action === 'stop' ? (
             <>
               {' '}
-              <a href={`mailto:${contact}`} dir="ltr" data-testid="subscribe-contact">
+              <a href={`mailto:${contact}`} dir="ltr" translate="no" data-testid="subscribe-contact">
                 {contact}
               </a>
             </>
