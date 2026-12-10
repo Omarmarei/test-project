@@ -11,7 +11,7 @@ import * as stateRouteModule from '../src/app/v1/licence/order/[id]/route';
 import type { PrismaClient } from '../src/generated/prisma/client';
 import { createDb } from '../src/server/db';
 import type { LicenceDeps } from '../src/server/licence';
-import { checkLicence, createHousehold, LICENCE_PASS_MS, licenceRoute, paymentwallPingback, redeemLicence, voucherHash, voucherReceiptHash } from '../src/server/licence';
+import { checkLicence, createHousehold, joinHousehold, licenceRoute, paymentwallPingback, redeemLicence, voucherHash, voucherReceiptHash } from '../src/server/licence';
 import { LicenceSetupError } from '../src/server/licence-setup';
 import { MemoryRateLimiter } from '../src/server/rate-limit';
 import { resetServices } from '../src/server/services';
@@ -43,7 +43,7 @@ const SIGNER = { publicKey: toBase64Url(PAIR.publicKey), secretKey: PAIR.secretK
 const SECRET = 'test-pingback-secret-78w2';
 const SETUP: PaymentwallSetup = { projectKey: 'test-project-key-78w2', secretKey: SECRET };
 const PAYMENTWALL = '216.127.71.40';
-const PRICES = salePricesFrom({ LABLO_WEB_PRICES: JSON.stringify({ '*': { currency: 'USD', pass: '19.99', lifetime: '49.99' }, SA: { currency: 'SAR', pass: '75.00', lifetime: '185.00' }, AE: { currency: 'AED', lifetime: '180.00' } }) });
+const PRICES = salePricesFrom({ LABLO_WEB_PRICES: JSON.stringify({ '*': { currency: 'USD', one: '12.99', home: '24.99' }, SA: { currency: 'SAR', one: '49.00', home: '94.00' }, AE: { currency: 'AED', home: '92.00' } }) });
 
 const noSamsung = (): never => {
   throw new Error('no Samsung purchase here');
@@ -84,11 +84,11 @@ interface Made {
 }
 
 /** An order through `saleRoute`, as the route file runs it. */
-async function order(body: unknown = { product: 'lifetime', lang: 'en' }, country: string | null = null, d: SaleDeps = saleDeps()): Promise<Response> {
+async function order(body: unknown = { product: 'home', lang: 'en' }, country: string | null = null, d: SaleDeps = saleDeps()): Promise<Response> {
   return saleRoute('order', (got) => createOrder(got, orderRequest(body, country)), () => d);
 }
 
-async function made(body: unknown = { product: 'lifetime', lang: 'en' }, country: string | null = null): Promise<Made> {
+async function made(body: unknown = { product: 'home', lang: 'en' }, country: string | null = null): Promise<Made> {
   const response = await order(body, country);
   expect(response.status).toBe(201);
   return (await response.json()) as Made;
@@ -99,10 +99,10 @@ async function stateOf(id: string, d: SaleDeps = saleDeps()): Promise<{ status: 
   return { status: response.status, body: await response.json() };
 }
 
-/** The pingback's fields for an order, as Paymentwall sends a one-time product's. */
-const PRODUCT_IDS = { pass: 'LABLO_PASS_1Y', lifetime: 'LABLO_LIFETIME' } as const;
-const PAID = { pass: '19.99', lifetime: '49.99' } as const;
-const fields = (uid: string, product: 'pass' | 'lifetime', ref: string, type = '0', extra: Record<string, string> = {}): Record<string, string> => ({
+/** The pingback's fields for an order, as Paymentwall sends a one-time product's (the upgrade: a TV's, never a website order's). */
+const PRODUCT_IDS = { one: 'LABLO_ONE', home: 'LABLO_HOME', upgrade: 'LABLO_HOME_UPGRADE' } as const;
+const PAID = { one: '12.99', home: '24.99', upgrade: '12.00' } as const;
+const fields = (uid: string, product: 'one' | 'home' | 'upgrade', ref: string, type = '0', extra: Record<string, string> = {}): Record<string, string> => ({
   uid,
   goodsid: PRODUCT_IDS[product],
   slength: '',
@@ -184,7 +184,7 @@ afterEach(() => vi.restoreAllMocks());
 
 describe('an order (POST /v1/licence/order)', () => {
   it('makes an order and its code, kept as its hash, and answers the signed widget URL', async () => {
-    const response = await order({ product: 'lifetime', lang: 'en' });
+    const response = await order({ product: 'home', lang: 'en' });
     expect(response.status).toBe(201);
     expect(response.headers.get('cache-control')).toBe('no-store');
     // Same origin only: our own page calls it.
@@ -193,7 +193,7 @@ describe('an order (POST /v1/licence/order)', () => {
     expect(Object.keys(answer).sort()).toStrictEqual(['amount', 'code', 'currency', 'order', 'widget']);
     expect(answer.order).toMatch(/^o[0-9a-f]{32}$/);
     expect(answer.code).toMatch(/^[0-9A-HJKMNP-TV-Z]{12}$/);
-    expect(answer).toMatchObject({ amount: '49.99', currency: 'USD' });
+    expect(answer).toMatchObject({ amount: '24.99', currency: 'USD' });
 
     const widget = new URL(answer.widget);
     expect(`${widget.origin}${widget.pathname}`).toBe('https://api.paymentwall.com/api/subscription');
@@ -202,10 +202,10 @@ describe('an order (POST /v1/licence/order)', () => {
       key: SETUP.projectKey,
       uid: answer.order,
       widget: 'pw',
-      ag_external_id: 'LABLO_LIFETIME',
-      ag_name: 'Lablo: Lifetime licence',
+      ag_external_id: 'LABLO_HOME',
+      ag_name: 'Lablo: Home, for up to 5 TVs',
       ag_type: 'fixed',
-      amount: '49.99',
+      amount: '24.99',
       currencyCode: 'USD',
       lang: 'en',
       ts: String(T0 / 1000),
@@ -218,7 +218,7 @@ describe('an order (POST /v1/licence/order)', () => {
     params.delete('sign');
     expect(sign).toBe(widgetSignature(params, SECRET));
 
-    expect(await orderRow(answer.order)).toStrictEqual({ id: answer.order, kind: 'lifetime', codeHash: voucherHash(answer.code), refHash: null, createdAt: new Date(T0), paidAt: null, refundedAt: null });
+    expect(await orderRow(answer.order)).toStrictEqual({ id: answer.order, kind: 'home', codeHash: voucherHash(answer.code), refHash: null, createdAt: new Date(T0), paidAt: null, refundedAt: null });
     // No voucher until the payment: the code is unknown to a TV.
     expect(await client.voucher.count()).toBe(0);
     expect(await redeem(newTv(), answer.code)).toBe(404);
@@ -226,33 +226,43 @@ describe('an order (POST /v1/licence/order)', () => {
   });
 
   it('prices by the buyer’s country, else the default, and names the product in the page’s language', async () => {
-    const sa = await made({ product: 'pass', lang: 'ar' }, 'SA');
-    expect(sa).toMatchObject({ amount: '75.00', currency: 'SAR' });
+    const sa = await made({ product: 'one', lang: 'ar' }, 'SA');
+    expect(sa).toMatchObject({ amount: '49.00', currency: 'SAR' });
     const params = new URL(sa.widget).searchParams;
-    expect(params.get('ag_external_id')).toBe('LABLO_PASS_1Y');
+    expect(params.get('ag_external_id')).toBe('LABLO_ONE');
     expect(params.get('lang')).toBe('ar');
-    expect(params.get('ag_name')).toBe(String.fromCharCode(0x644, 0x627, 0x628, 0x644, 0x648, 0x3a, 0x20, 0x62a, 0x631, 0x62e, 0x64a, 0x635, 0x20, 0x644, 0x645, 0x62f, 0x629, 0x20, 0x633, 0x646, 0x629));
-    expect((await orderRow(sa.order))?.kind).toBe('pass');
-    expect(await made({ product: 'pass', lang: 'en' }, 'US')).toMatchObject({ amount: '19.99', currency: 'USD' });
-    expect(await made({ product: 'lifetime', lang: 'en' }, 'AE')).toMatchObject({ amount: '180.00', currency: 'AED' });
+    // «لابلو: ترخيص لتلفزيون واحد» (a draft until step 90b4).
+    expect(params.get('ag_name')).toBe(String.fromCharCode(0x644, 0x627, 0x628, 0x644, 0x648, 0x3a, 0x20, 0x62a, 0x631, 0x62e, 0x64a, 0x635, 0x20, 0x644, 0x62a, 0x644, 0x641, 0x632, 0x64a, 0x648, 0x646, 0x20, 0x648, 0x627, 0x62d, 0x62f));
+    expect((await orderRow(sa.order))?.kind).toBe('one');
+    expect(await made({ product: 'one', lang: 'en' }, 'US')).toMatchObject({ amount: '12.99', currency: 'USD' });
+    const home = await made({ product: 'home', lang: 'ar' }, 'SA');
+    expect(home).toMatchObject({ amount: '94.00', currency: 'SAR' });
+    // «لابلو: ترخيص لحتى 5 أجهزة تلفزيون» (a draft until step 90b4).
+    expect(new URL(home.widget).searchParams.get('ag_name')).toBe(
+      String.fromCharCode(0x644, 0x627, 0x628, 0x644, 0x648, 0x3a, 0x20, 0x62a, 0x631, 0x62e, 0x64a, 0x635, 0x20, 0x644, 0x62d, 0x62a, 0x649, 0x20, 0x35, 0x20, 0x623, 0x62c, 0x647, 0x632, 0x629, 0x20, 0x62a, 0x644, 0x641, 0x632, 0x64a, 0x648, 0x646),
+    );
+    expect((await orderRow(home.order))?.kind).toBe('home');
+    expect(await made({ product: 'home', lang: 'en' }, 'AE')).toMatchObject({ amount: '92.00', currency: 'AED' });
   });
 
   it('answers 404 while the sale is off, and for a product with no price in the buyer’s country, writing nothing', async () => {
-    expect((await order({ product: 'lifetime', lang: 'en' }, null, saleDeps({ prices: () => null }))).status).toBe(404);
-    // The UAE's entry sells lifetime only.
-    expect((await order({ product: 'pass', lang: 'en' }, 'AE')).status).toBe(404);
-    const onlySaudi = salePricesFrom({ LABLO_WEB_PRICES: JSON.stringify({ SA: { currency: 'SAR', pass: '75.00' } }) });
-    expect((await order({ product: 'pass', lang: 'en' }, 'US', saleDeps({ prices: () => onlySaudi }))).status).toBe(404);
-    expect((await order({ product: 'pass', lang: 'en' }, null, saleDeps({ prices: () => onlySaudi }))).status).toBe(404);
+    expect((await order({ product: 'home', lang: 'en' }, null, saleDeps({ prices: () => null }))).status).toBe(404);
+    // The UAE's entry sells the Home only.
+    expect((await order({ product: 'one', lang: 'en' }, 'AE')).status).toBe(404);
+    const onlySaudi = salePricesFrom({ LABLO_WEB_PRICES: JSON.stringify({ SA: { currency: 'SAR', one: '49.00' } }) });
+    expect((await order({ product: 'one', lang: 'en' }, 'US', saleDeps({ prices: () => onlySaudi }))).status).toBe(404);
+    expect((await order({ product: 'one', lang: 'en' }, null, saleDeps({ prices: () => onlySaudi }))).status).toBe(404);
     expect(await client.webOrder.count()).toBe(0);
   });
 
   it('refuses a body that isn’t a product and a language, with an address and a gift tick at most (400), or too large (413)', async () => {
-    for (const body of [{ product: 'lock', lang: 'en' }, { product: 'pass', lang: 'en', name: 'A buyer' }, { product: 'pass', lang: 'en', email: 'not an address' }, { product: 'pass', lang: 'en', gift: true }, 'not json', ''])
+    // The website sells a One or a Home: never the upgrade, nor the old pass or lifetime.
+    for (const product of ['lock', 'upgrade', 'pass', 'lifetime']) expect((await order({ product, lang: 'en' })).status, product).toBe(400);
+    for (const body of [{ product: 'one', lang: 'en', name: 'A buyer' }, { product: 'one', lang: 'en', email: 'not an address' }, { product: 'one', lang: 'en', gift: true }, 'not json', ''])
       expect((await order(body)).status, JSON.stringify(body)).toBe(400);
     // Step 87b1: the longest address and the gift tick fit under the cap.
-    expect(new TextEncoder().encode(JSON.stringify({ product: 'lifetime', lang: 'en', email: `${'a'.repeat(64)}@${'b'.repeat(63)}.${'c'.repeat(63)}.${'d'.repeat(61)}`, gift: false })).length).toBeLessThan(ORDER_BODY_MAX_BYTES);
-    expect((await order(JSON.stringify({ product: 'pass', lang: 'en', pad: 'x'.repeat(ORDER_BODY_MAX_BYTES) }))).status).toBe(413);
+    expect(new TextEncoder().encode(JSON.stringify({ product: 'home', lang: 'en', email: `${'a'.repeat(64)}@${'b'.repeat(63)}.${'c'.repeat(63)}.${'d'.repeat(61)}`, gift: false })).length).toBeLessThan(ORDER_BODY_MAX_BYTES);
+    expect((await order(JSON.stringify({ product: 'one', lang: 'en', pad: 'x'.repeat(ORDER_BODY_MAX_BYTES) }))).status).toBe(413);
     expect(await client.webOrder.count()).toBe(0);
   });
 
@@ -270,9 +280,24 @@ describe('an order (POST /v1/licence/order)', () => {
     expect(await client.webOrder.count()).toBe(0);
   });
 
+  it('answers 503 for prices with a key other than one and home: the upgrade (never sold here) and the old pass and lifetime', async () => {
+    for (const key of ['upgrade', 'pass', 'lifetime']) {
+      const prices = (): SalePrices | null => salePricesFrom({ LABLO_WEB_PRICES: JSON.stringify({ '*': { currency: 'USD', one: '12.99', home: '24.99', [key]: '12.00' } }) });
+      expect((await order({ product: 'one', lang: 'en' }, null, saleDeps({ prices }))).status, key).toBe(503);
+    }
+    expect(logged).toStrictEqual(Array<string>(3).fill('error: sale: order failed (LicenceSetupError: LABLO_WEB_PRICES has the default entry ("*") with a key other than currency, one and home)'));
+    // A country's entry too: an upgrade beside a Home, and the old keys alone.
+    for (const entry of [{ currency: 'SAR', home: '94.00', upgrade: '45.00' }, { currency: 'SAR', pass: '75.00', lifetime: '185.00' }]) {
+      const prices = (): SalePrices | null => salePricesFrom({ LABLO_WEB_PRICES: JSON.stringify({ '*': { currency: 'USD', one: '12.99' }, SA: entry }) });
+      expect((await order({ product: 'one', lang: 'en' }, 'US', saleDeps({ prices }))).status, JSON.stringify(entry)).toBe(503);
+    }
+    expect(logged.slice(3)).toStrictEqual(Array<string>(2).fill('error: sale: order failed (LicenceSetupError: LABLO_WEB_PRICES has the entry for SA with a key other than currency, one and home)'));
+    expect(await client.webOrder.count()).toBe(0);
+  });
+
   it('limits each address to 30 orders an hour', async () => {
     const address = '198.51.100.250';
-    const once = () => saleRoute('order', (got) => createOrder(got, orderRequest({ product: 'pass', lang: 'en' }, null, address)), () => saleDeps());
+    const once = () => saleRoute('order', (got) => createOrder(got, orderRequest({ product: 'one', lang: 'en' }, null, address)), () => saleDeps());
     for (let i = 0; i < 30; i++) expect((await once()).status).toBe(201);
     const refused = await once();
     expect(refused.status).toBe(429);
@@ -287,11 +312,11 @@ describe('an order (POST /v1/licence/order)', () => {
     let calls = 0;
     // The first order takes 1s; the second's first try repeats them, its second takes 2s.
     const random = (n: number): Uint8Array => bytes(n, calls++ < 4 ? 1 : 2);
-    const firstResponse = await saleRoute('order', (got) => createOrder(got, orderRequest({ product: 'pass', lang: 'en' })), () => saleDeps({ random }));
+    const firstResponse = await saleRoute('order', (got) => createOrder(got, orderRequest({ product: 'one', lang: 'en' })), () => saleDeps({ random }));
     expect(firstResponse.status).toBe(201);
     const first = (await firstResponse.json()) as Made;
     expect(first.order).toBe(`o${'01'.repeat(16)}`);
-    const second = await saleRoute('order', (got) => createOrder(got, orderRequest({ product: 'pass', lang: 'en' })), () => saleDeps({ random }));
+    const second = await saleRoute('order', (got) => createOrder(got, orderRequest({ product: 'one', lang: 'en' })), () => saleDeps({ random }));
     expect(second.status).toBe(201);
     expect(((await second.json()) as Made).order).toBe(`o${'02'.repeat(16)}`);
   });
@@ -300,8 +325,8 @@ describe('an order (POST /v1/licence/order)', () => {
     const old = await made();
     const paid = await made();
     const refunded = await made();
-    expect((await send(fields(paid.order, 'lifetime', 'b-paid'))).status).toBe(200);
-    expect((await send(fields(refunded.order, 'lifetime', 'b-refunded', '2'))).status).toBe(200);
+    expect((await send(fields(paid.order, 'home','b-paid'))).status).toBe(200);
+    expect((await send(fields(refunded.order, 'home','b-refunded', '2'))).status).toBe(200);
     clock = T0 + DAY;
     const newer = await made();
     clock = T0 + ORDER_UNPAID_KEPT_MS;
@@ -328,13 +353,13 @@ describe('a TV’s QR (POST /v1/licence/order with a household, step 78w4a)', ()
 
   it('answers the widget for the household, its uid the LG’s hex form, and writes nothing', async () => {
     const { home } = await seatedHome();
-    const response = await order({ product: 'lifetime', lang: 'en', household: home.householdId });
+    const response = await order({ product: 'home', lang: 'en', household: home.householdId });
     expect(response.status).toBe(201);
     expect(response.headers.get('cache-control')).toBe('no-store');
     expect(response.headers.get('access-control-allow-origin')).toBeNull();
     const answer = (await response.json()) as { amount: string; currency: string; widget: string };
     expect(Object.keys(answer).sort()).toStrictEqual(['amount', 'currency', 'widget']);
-    expect(answer).toMatchObject({ amount: '49.99', currency: 'USD' });
+    expect(answer).toMatchObject({ amount: '24.99', currency: 'USD' });
 
     const widget = new URL(answer.widget);
     expect(`${widget.origin}${widget.pathname}`).toBe('https://api.paymentwall.com/api/subscription');
@@ -346,10 +371,10 @@ describe('a TV’s QR (POST /v1/licence/order with a household, step 78w4a)', ()
       uid: hex,
       widget: 'pw',
       ps: 'all',
-      ag_external_id: 'LABLO_LIFETIME',
-      ag_name: 'Lablo: Lifetime licence',
+      ag_external_id: 'LABLO_HOME',
+      ag_name: 'Lablo: Home, for up to 5 TVs',
       ag_type: 'fixed',
-      amount: '49.99',
+      amount: '24.99',
       currencyCode: 'USD',
       lang: 'en',
       'history[registration_date]': String(T0 / 1000),
@@ -368,53 +393,93 @@ describe('a TV’s QR (POST /v1/licence/order with a household, step 78w4a)', ()
 
   it('prices by the buyer’s country and names the product in the page’s language, as an order', async () => {
     const { home } = await seatedHome();
-    const response = await order({ product: 'pass', lang: 'ar', household: home.householdId }, 'SA');
+    const response = await order({ product: 'one', lang: 'ar', household: home.householdId }, 'SA');
     expect(response.status).toBe(201);
     const answer = (await response.json()) as { amount: string; currency: string; widget: string };
-    expect(answer).toMatchObject({ amount: '75.00', currency: 'SAR' });
+    expect(answer).toMatchObject({ amount: '49.00', currency: 'SAR' });
     const params = new URL(answer.widget).searchParams;
-    expect([params.get('ag_external_id'), params.get('lang'), params.get('currencyCode'), params.get('amount')]).toStrictEqual(['LABLO_PASS_1Y', 'ar', 'SAR', '75.00']);
-    // «لابلو: ترخيص لمدة سنة», the TV's own words.
-    expect(params.get('ag_name')).toBe(String.fromCharCode(0x644, 0x627, 0x628, 0x644, 0x648, 0x3a, 0x20, 0x62a, 0x631, 0x62e, 0x64a, 0x635, 0x20, 0x644, 0x645, 0x62f, 0x629, 0x20, 0x633, 0x646, 0x629));
+    expect([params.get('ag_external_id'), params.get('lang'), params.get('currencyCode'), params.get('amount')]).toStrictEqual(['LABLO_ONE', 'ar', 'SAR', '49.00']);
+    // «لابلو: ترخيص لتلفزيون واحد» (a draft until step 90b4).
+    expect(params.get('ag_name')).toBe(String.fromCharCode(0x644, 0x627, 0x628, 0x644, 0x648, 0x3a, 0x20, 0x62a, 0x631, 0x62e, 0x64a, 0x635, 0x20, 0x644, 0x62a, 0x644, 0x641, 0x632, 0x64a, 0x648, 0x646, 0x20, 0x648, 0x627, 0x62d, 0x62f));
     expect(params.get('success_url')).toBe(`https://lablo.example/buy?h=${home.householdId}&paid=1&lang=ar`);
   });
 
   it('answers 404 for a household the server doesn’t know, while the sale is off, or with no price there; 400 for a malformed one', async () => {
     const { home } = await seatedHome();
     const stranger = householdKeys(new Uint8Array(randomBytes(32))).householdId;
-    expect((await order({ product: 'lifetime', lang: 'en', household: stranger })).status).toBe(404);
-    expect((await order({ product: 'lifetime', lang: 'en', household: home.householdId }, null, saleDeps({ prices: () => null }))).status).toBe(404);
-    expect((await order({ product: 'pass', lang: 'en', household: home.householdId }, 'AE')).status).toBe(404);
+    expect((await order({ product: 'home', lang: 'en', household: stranger })).status).toBe(404);
+    expect((await order({ product: 'home', lang: 'en', household: home.householdId }, null, saleDeps({ prices: () => null }))).status).toBe(404);
+    expect((await order({ product: 'one', lang: 'en', household: home.householdId }, 'AE')).status).toBe(404);
     for (const household of [`${home.householdId.slice(0, 42)}!`, `${home.householdId}A`, home.householdId.slice(1), Buffer.from(home.householdId, 'base64url').toString('hex')])
-      expect((await order({ product: 'lifetime', lang: 'en', household })).status, household).toBe(400);
+      expect((await order({ product: 'home', lang: 'en', household })).status, household).toBe(400);
+    // The QR's upgrade waits for the server's check that the household holds a One (step 90c1).
+    expect((await order({ product: 'upgrade', lang: 'en', household: home.householdId })).status).toBe(400);
     expect(await written()).toStrictEqual([0, 0, 0]);
   });
 
-  it('type 0 with that uid gives the household the licence, which its TV’s next check reads; type 2 refunds it', async () => {
+  /** A second TV joins the household a minute later (so it is the later-added seat). */
+  async function joined(home: HouseholdKeys): Promise<LicenceKeys> {
+    const tv = newTv();
+    clock += 60_000;
+    const response = await joinHousehold(licenceDeps(), tvPost('seat', { tvId: tv.tvId, secret: tv.secret, ...APP, householdId: home.householdId, auth: home.auth, label: sealSeatLabel('Bedroom', home.labelKey) }));
+    expect(response.status).toBe(200);
+    return tv;
+  }
+
+  /** Each TV's check: its state, its licence's kind (or none) and what its code holds. */
+  async function states(tvs: readonly LicenceKeys[]): Promise<{ state: string; kind: string | null; code: unknown }[]> {
+    const out = [];
+    for (const tv of tvs) {
+      const doc = await tvState(tv);
+      out.push({ state: doc.state, kind: doc.state === 'licensed' ? doc.licence.kind : null, code: doc.codeLicence ?? null });
+    }
+    return out;
+  }
+
+  it('type 0 with that uid gives the household the licence, which its TVs’ next checks read; type 2 refunds it', async () => {
     const { tv, home } = await seatedHome();
-    expect((await tvState(tv)).state).toBe('exempt');
-    const widget = new URL(((await (await order({ product: 'lifetime', lang: 'en', household: home.householdId })).json()) as { widget: string }).widget);
-    const uid = widget.searchParams.get('uid')!;
-    expect(await send(fields(uid, 'lifetime', 'qr-ref-1'))).toStrictEqual(OK);
-    expect(await client.licence.findMany({ select: { householdId: true, tvIdHash: true, kind: true, until: true, store: true, receiptHash: true, refundedAt: true } })).toStrictEqual([
-      { householdId: home.householdId, tvIdHash: null, kind: 'lifetime', until: null, store: 'paymentwall', receiptHash: storeRefHash('qr-ref-1'), refundedAt: null },
+    const other = await joined(home);
+    expect(await states([tv, other])).toStrictEqual([
+      { state: 'exempt', kind: null, code: null },
+      { state: 'exempt', kind: null, code: null },
     ]);
-    expect(await tvState(tv)).toMatchObject({ state: 'licensed', licence: { kind: 'lifetime' } });
+    const widget = new URL(((await (await order({ product: 'home', lang: 'en', household: home.householdId })).json()) as { widget: string }).widget);
+    const uid = widget.searchParams.get('uid')!;
+    expect(await send(fields(uid, 'home', 'qr-ref-1'))).toStrictEqual(OK);
+    expect(await client.licence.findMany({ select: { householdId: true, tvIdHash: true, kind: true, until: true, store: true, receiptHash: true, coveredTvIdHash: true, refundedAt: true } })).toStrictEqual([
+      { householdId: home.householdId, tvIdHash: null, kind: 'home', until: null, store: 'paymentwall', receiptHash: storeRefHash('qr-ref-1'), coveredTvIdHash: null, refundedAt: null },
+    ]);
+    // A Home covers every TV of the household.
+    expect(await states([tv, other])).toStrictEqual([
+      { state: 'licensed', kind: 'home', code: { kind: 'home' } },
+      { state: 'licensed', kind: 'home', code: { kind: 'home' } },
+    ]);
     // A resent ref writes nothing; no order and no code came of it.
-    expect(await send(fields(uid, 'lifetime', 'qr-ref-1'))).toStrictEqual(OK);
+    expect(await send(fields(uid, 'home', 'qr-ref-1'))).toStrictEqual(OK);
     expect(await written()).toStrictEqual([0, 0, 1]);
 
     clock += DAY;
-    expect(await send(fields(uid, 'lifetime', 'qr-ref-1', '2'))).toStrictEqual(OK);
-    expect((await client.licence.findFirstOrThrow()).refundedAt).toStrictEqual(new Date(T0 + DAY));
-    expect((await tvState(tv)).state).toBe('exempt');
+    expect(await send(fields(uid, 'home', 'qr-ref-1', '2'))).toStrictEqual(OK);
+    expect((await client.licence.findFirstOrThrow()).refundedAt).toStrictEqual(new Date(clock));
+    expect(await states([tv, other])).toStrictEqual([
+      { state: 'exempt', kind: null, code: null },
+      { state: 'exempt', kind: null, code: null },
+    ]);
   });
 
-  it('type 0 for a pass: a year from the payment, for every TV of the household', async () => {
+  it('type 0 for a One: no end, for one TV of the household (with no payment start, the earliest added)', async () => {
     const { tv, home } = await seatedHome();
-    const widget = new URL(((await (await order({ product: 'pass', lang: 'en', household: home.householdId })).json()) as { widget: string }).widget);
-    expect(await send(fields(widget.searchParams.get('uid')!, 'pass', 'qr-ref-2'))).toStrictEqual(OK);
-    expect(await tvState(tv)).toMatchObject({ state: 'licensed', licence: { kind: 'pass', until: T0 + LICENCE_PASS_MS } });
+    const other = await joined(home);
+    const widget = new URL(((await (await order({ product: 'one', lang: 'en', household: home.householdId })).json()) as { widget: string }).widget);
+    expect(await send(fields(widget.searchParams.get('uid')!, 'one', 'qr-ref-2'))).toStrictEqual(OK);
+    expect(await client.licence.findMany({ select: { householdId: true, kind: true, until: true, coveredTvIdHash: true } })).toStrictEqual([{ householdId: home.householdId, kind: 'one', until: null, coveredTvIdHash: null }]);
+    expect(await states([tv, other])).toStrictEqual([
+      { state: 'licensed', kind: 'one', code: { kind: 'one', ones: 1 } },
+      { state: 'exempt', kind: null, code: { kind: 'one', ones: 1 } },
+    ]);
+    // Years later it still covers that TV.
+    clock += 3 * 365 * DAY;
+    expect((await states([tv]))[0]).toStrictEqual({ state: 'licensed', kind: 'one', code: { kind: 'one', ones: 1 } });
   });
 });
 
@@ -422,9 +487,9 @@ describe('an order’s state (GET /v1/licence/order/<id>)', () => {
   it('is pending, then paid, then refunded', async () => {
     const { order: id } = await made();
     expect(await stateOf(id)).toStrictEqual({ status: 200, body: { state: 'pending' } });
-    expect(await send(fields(id, 'lifetime', 'b78w2-1'))).toStrictEqual(OK);
+    expect(await send(fields(id, 'home','b78w2-1'))).toStrictEqual(OK);
     expect(await stateOf(id)).toStrictEqual({ status: 200, body: { state: 'paid' } });
-    expect(await send(fields(id, 'lifetime', 'b78w2-1', '2', { reason: '9' }))).toStrictEqual(OK);
+    expect(await send(fields(id, 'home','b78w2-1', '2', { reason: '9' }))).toStrictEqual(OK);
     expect(await stateOf(id)).toStrictEqual({ status: 200, body: { state: 'refunded' } });
   });
 
@@ -453,43 +518,50 @@ describe('an order’s state (GET /v1/licence/order/<id>)', () => {
 });
 
 describe('Paymentwall’s pingback for an order', () => {
-  it('type 0: the code becomes a voucher for one TV, which redeems it for life; another TV is refused', async () => {
+  it('type 0: the code becomes a voucher for one TV, which redeems it for good; another TV is refused', async () => {
     const { order: id, code } = await made();
-    expect(await send(fields(id, 'lifetime', 'b78w2-life'))).toStrictEqual(OK);
+    expect(await send(fields(id, 'home', 'b78w2-life'))).toStrictEqual(OK);
     expect(await orderRow(id)).toMatchObject({ refHash: storeRefHash('b78w2-life'), paidAt: new Date(T0), refundedAt: null });
-    expect(await client.voucher.findUnique({ where: { codeHash: voucherHash(code) }, select: { kind: true, maxUses: true, uses: true, createdAt: true } })).toStrictEqual({ kind: 'lifetime', maxUses: 1, uses: 0, createdAt: new Date(T0) });
+    expect(await client.voucher.findUnique({ where: { codeHash: voucherHash(code) }, select: { kind: true, maxUses: true, uses: true, createdAt: true } })).toStrictEqual({ kind: 'home', maxUses: 1, uses: 0, createdAt: new Date(T0) });
     // No licence until a TV redeems it.
     expect(await client.licence.count()).toBe(0);
     const tv = newTv();
     expect(await redeem(tv, code)).toBe(200);
-    expect(await tvState(tv)).toMatchObject({ state: 'licensed', licence: { kind: 'lifetime' } });
+    expect(await tvState(tv)).toMatchObject({ state: 'licensed', licence: { kind: 'home' } });
     // The same TV again is its token; another TV finds it used.
     expect(await redeem(tv, code)).toBe(200);
     expect(await redeem(newTv(), code)).toBe(409);
     expect(logged).toStrictEqual([]);
   });
 
-  it('type 0 for a pass: a year from the redeem', async () => {
-    const { order: id, code } = await made({ product: 'pass', lang: 'en' });
-    expect(await send(fields(id, 'pass', 'b78w2-pass'))).toStrictEqual(OK);
+  it('type 0 for a One: the code’s One has no end and covers the TV that typed it', async () => {
+    const { order: id, code } = await made({ product: 'one', lang: 'en' });
+    expect(await send(fields(id, 'one', 'b78w2-one'))).toStrictEqual(OK);
+    expect(await client.voucher.findUnique({ where: { codeHash: voucherHash(code) }, select: { kind: true, maxUses: true } })).toStrictEqual({ kind: 'one', maxUses: 1 });
     clock = T0 + DAY;
     const tv = newTv();
     expect(await redeem(tv, code)).toBe(200);
-    expect(await tvState(tv)).toMatchObject({ state: 'licensed', licence: { kind: 'pass', until: T0 + DAY + LICENCE_PASS_MS } });
+    expect(await tvState(tv)).toMatchObject({ state: 'licensed', licence: { kind: 'one' } });
+    expect(await client.licence.findMany({ select: { householdId: true, tvIdHash: true, kind: true, until: true, voucherHash: true, coveredTvIdHash: true } })).toStrictEqual([
+      { householdId: null, tvIdHash: tv.tvIdHash, kind: 'one', until: null, voucherHash: voucherHash(code), coveredTvIdHash: tv.tvIdHash },
+    ]);
+    // Years later it still covers that TV.
+    clock += 3 * 365 * DAY;
+    expect(await tvState(tv)).toMatchObject({ state: 'licensed', licence: { kind: 'one' } });
   });
 
   it('writes nothing more for the same ref again, nor for a second payment of a paid order (logged for support)', async () => {
     const { order: id, code } = await made();
-    expect(await send(fields(id, 'lifetime', 'b78w2-a'))).toStrictEqual(OK);
+    expect(await send(fields(id, 'home','b78w2-a'))).toStrictEqual(OK);
     clock = T0 + 60_000;
-    expect(await send(fields(id, 'lifetime', 'b78w2-a'))).toStrictEqual(OK);
+    expect(await send(fields(id, 'home','b78w2-a'))).toStrictEqual(OK);
     expect(logged).toStrictEqual([]);
-    expect(await send(fields(id, 'lifetime', 'b78w2-b'))).toStrictEqual(OK);
+    expect(await send(fields(id, 'home','b78w2-b'))).toStrictEqual(OK);
     expect(logged).toStrictEqual(['warn: licence: paymentwall order paid twice (refund the second payment in Paymentwall)']);
     expect(await orderRow(id)).toMatchObject({ refHash: storeRefHash('b78w2-a'), paidAt: new Date(T0) });
     expect(await client.voucher.count()).toBe(1);
     // The second payment's refund leaves the code alone.
-    expect(await send(fields(id, 'lifetime', 'b78w2-b', '2', { reason: '9' }))).toStrictEqual(OK);
+    expect(await send(fields(id, 'home','b78w2-b', '2', { reason: '9' }))).toStrictEqual(OK);
     expect(logged.at(-1)).toBe('info: licence: paymentwall order refund of another payment changed nothing');
     expect(await orderRow(id)).toMatchObject({ refundedAt: null });
     expect(await redeem(newTv(), code)).toBe(200);
@@ -497,36 +569,36 @@ describe('Paymentwall’s pingback for an order', () => {
 
   it('type 2: closes the code and refunds the licence it gave; the TV is no longer licensed', async () => {
     const { order: id, code } = await made();
-    await send(fields(id, 'lifetime', 'b78w2-r'));
+    await send(fields(id, 'home','b78w2-r'));
     const tv = newTv();
     expect(await redeem(tv, code)).toBe(200);
     clock = T0 + DAY;
-    expect(await send(fields(id, 'lifetime', 'b78w2-r', '2', { reason: '1' }))).toStrictEqual(OK);
+    expect(await send(fields(id, 'home','b78w2-r', '2', { reason: '1' }))).toStrictEqual(OK);
     expect(await orderRow(id)).toMatchObject({ paidAt: new Date(T0), refundedAt: new Date(T0 + DAY) });
     expect(await client.voucher.findUnique({ where: { codeHash: voucherHash(code) }, select: { uses: true, maxUses: true } })).toStrictEqual({ uses: 1, maxUses: 1 });
     expect(await client.licence.findMany({ select: { refundedAt: true, voucherHash: true } })).toStrictEqual([{ refundedAt: new Date(T0 + DAY), voucherHash: voucherHash(code) }]);
     expect((await tvState(tv)).state).toBe('exempt');
     // A second refund keeps the first date.
     clock = T0 + 2 * DAY;
-    expect(await send(fields(id, 'lifetime', 'b78w2-r', '2', { reason: '9' }))).toStrictEqual(OK);
+    expect(await send(fields(id, 'home','b78w2-r', '2', { reason: '9' }))).toStrictEqual(OK);
     expect(await orderRow(id)).toMatchObject({ refundedAt: new Date(T0 + DAY) });
     expect((await client.licence.findFirstOrThrow()).refundedAt).toStrictEqual(new Date(T0 + DAY));
   });
 
   it('type 2 before any redeem: the code is closed, so no TV can use it', async () => {
     const { order: id, code } = await made();
-    await send(fields(id, 'lifetime', 'b78w2-s'));
-    expect(await send(fields(id, 'lifetime', 'b78w2-s', '2', { reason: '9' }))).toStrictEqual(OK);
+    await send(fields(id, 'home','b78w2-s'));
+    expect(await send(fields(id, 'home','b78w2-s', '2', { reason: '9' }))).toStrictEqual(OK);
     expect(await redeem(newTv(), code)).toBe(409);
     expect(await client.licence.count()).toBe(0);
   });
 
   it('type 2 before its type 0: the order is refunded with that ref, and the late payment writes no voucher', async () => {
     const { order: id, code } = await made();
-    expect(await send(fields(id, 'lifetime', 'b78w2-t', '2', { reason: '9' }))).toStrictEqual(OK);
+    expect(await send(fields(id, 'home','b78w2-t', '2', { reason: '9' }))).toStrictEqual(OK);
     expect(await orderRow(id)).toMatchObject({ refHash: storeRefHash('b78w2-t'), paidAt: null, refundedAt: new Date(T0) });
     expect(await stateOf(id)).toStrictEqual({ status: 200, body: { state: 'refunded' } });
-    expect(await send(fields(id, 'lifetime', 'b78w2-t'))).toStrictEqual(OK);
+    expect(await send(fields(id, 'home','b78w2-t'))).toStrictEqual(OK);
     expect(await client.voucher.count()).toBe(0);
     expect(await redeem(newTv(), code)).toBe(404);
     expect(logged).toStrictEqual([]);
@@ -536,9 +608,9 @@ describe('Paymentwall’s pingback for an order', () => {
     for (let round = 0; round < 8; round++) {
       await wipe();
       const { order: id, code } = await made();
-      await send(fields(id, 'lifetime', `b78w2-race-${round}`));
+      await send(fields(id, 'home',`b78w2-race-${round}`));
       const tv = newTv();
-      const [redeemed] = await Promise.all([redeem(tv, code), send(fields(id, 'lifetime', `b78w2-race-${round}`, '2', { reason: '1' }))]);
+      const [redeemed] = await Promise.all([redeem(tv, code), send(fields(id, 'home',`b78w2-race-${round}`, '2', { reason: '1' }))]);
       expect([200, 409]).toContain(redeemed);
       expect(await client.licence.count({ where: { refundedAt: null } }), `round ${round}`).toBe(0);
     }
@@ -546,7 +618,7 @@ describe('Paymentwall’s pingback for an order', () => {
 
   it('refunds the licence of a redeem that holds the voucher’s row while the refund runs: the close waits, then the refund sees it', async () => {
     const { order: id, code } = await made();
-    await send(fields(id, 'lifetime', 'b78w2-held'));
+    await send(fields(id, 'home','b78w2-held'));
     const tv = newTv();
     await tvState(tv);
     const tvIdHash = ((await raw.query('SELECT "tvIdHash" FROM "Trial"')).rows as { tvIdHash: string }[])[0]!.tvIdHash;
@@ -559,8 +631,8 @@ describe('Paymentwall’s pingback for an order', () => {
     try {
       await redeeming.query('BEGIN');
       await redeeming.query('UPDATE "Voucher" SET "uses" = "uses" + 1 WHERE "codeHash" = $1', [codeHash]);
-      await redeeming.query(`INSERT INTO "Licence" ("tvIdHash", "kind", "store", "receiptHash", "voucherHash", "createdAt") VALUES ($1, 'lifetime', 'voucher', $2, $3, now())`, [tvIdHash, voucherReceiptHash(codeHash, tvIdHash), codeHash]);
-      const refund = send(fields(id, 'lifetime', 'b78w2-held', '2', { reason: '1' }));
+      await redeeming.query(`INSERT INTO "Licence" ("tvIdHash", "kind", "store", "receiptHash", "voucherHash", "coveredTvIdHash", "createdAt") VALUES ($1, 'home', 'voucher', $2, $3, $1, now())`, [tvIdHash, voucherReceiptHash(codeHash, tvIdHash), codeHash]);
+      const refund = send(fields(id, 'home','b78w2-held', '2', { reason: '1' }));
       // Until the refund waits on the voucher's row (5 s at most).
       for (let waited = 0; waited < 250; waited++) {
         const { rows } = await watcher.query(`SELECT count(*)::int AS n FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'`);
@@ -579,16 +651,18 @@ describe('Paymentwall’s pingback for an order', () => {
 
   it('answers 404 for an unknown order or another product, and OK with nothing written for a test pingback', async () => {
     const unknown = `o${'e'.repeat(32)}`;
-    expect(await send(fields(unknown, 'lifetime', 'b78w2-u'))).toStrictEqual(notFound);
-    expect(await send(fields(unknown, 'lifetime', 'b78w2-u', '2'))).toStrictEqual(notFound);
+    expect(await send(fields(unknown, 'home','b78w2-u'))).toStrictEqual(notFound);
+    expect(await send(fields(unknown, 'home','b78w2-u', '2'))).toStrictEqual(notFound);
     const { order: id } = await made();
-    // The order is for lifetime; a pingback naming the pass doesn't pay it.
-    expect(await send(fields(id, 'pass', 'b78w2-p'))).toStrictEqual(notFound);
-    expect(await send(fields(unknown, 'lifetime', 'b78w2-u', '0', { is_test: '1' }))).toStrictEqual(OK);
-    expect(await send(fields(id, 'pass', 'b78w2-p', '0', { is_test: '1' }))).toStrictEqual(OK);
+    // The order is for a Home; a pingback naming the One doesn't pay it, nor one naming the upgrade (never a website order's).
+    expect(await send(fields(id, 'one', 'b78w2-p'))).toStrictEqual(notFound);
+    expect(await send(fields(id, 'upgrade', 'b78w2-p'))).toStrictEqual(notFound);
+    expect(await send(fields(unknown, 'home', 'b78w2-u', '0', { is_test: '1' }))).toStrictEqual(OK);
+    expect(await send(fields(id, 'one', 'b78w2-p', '0', { is_test: '1' }))).toStrictEqual(OK);
     expect(logged).toStrictEqual([
       'warn: licence: paymentwall refused (order)',
       'warn: licence: paymentwall refused (order)',
+      'warn: licence: paymentwall refused (product)',
       'warn: licence: paymentwall refused (product)',
       'info: licence: paymentwall test pingback changed nothing (order)',
       'info: licence: paymentwall test pingback changed nothing (product)',
@@ -599,17 +673,18 @@ describe('Paymentwall’s pingback for an order', () => {
 
   it('needs what was paid on a purchase, as the LG’s does', async () => {
     const { order: id } = await made();
-    const values = fields(id, 'lifetime', 'b78w2-price');
+    const values = fields(id, 'home', 'b78w2-price');
     delete values.REVENUE_PAYMENT;
     expect(await send(values)).toStrictEqual({ status: 400, body: JSON.stringify({ error: 'bad_request' }) });
-    expect(await send({ ...values, REVENUE_PAYMENT: '9.99' })).toStrictEqual({ status: 400, body: JSON.stringify({ error: 'bad_request' }) });
+    // Under the Home's floor (US$5).
+    expect(await send({ ...values, REVENUE_PAYMENT: '4.99' })).toStrictEqual({ status: 400, body: JSON.stringify({ error: 'bad_request' }) });
     expect(await orderRow(id)).toMatchObject({ refHash: null });
-    expect(await send({ ...values, REVENUE_PAYMENT: '49.99' })).toStrictEqual(OK);
+    expect(await send({ ...values, REVENUE_PAYMENT: '24.99' })).toStrictEqual(OK);
   });
 
   it('a test pingback for a real order pays it, as a household’s does', async () => {
     const { order: id, code } = await made();
-    expect(await send(fields(id, 'lifetime', 't1796288400', '0', { is_test: '1' }))).toStrictEqual(OK);
+    expect(await send(fields(id, 'home','t1796288400', '0', { is_test: '1' }))).toStrictEqual(OK);
     expect(await redeem(newTv(), code)).toBe(200);
   });
 });
@@ -626,7 +701,7 @@ describe('no plaintext (step 78w2)', () => {
       });
     }
     // Through the route files, with the process's own setup.
-    vi.stubEnv('LABLO_WEB_PRICES', JSON.stringify({ '*': { currency: 'USD', pass: '19.99', lifetime: '49.99' } }));
+    vi.stubEnv('LABLO_WEB_PRICES', JSON.stringify({ '*': { currency: 'USD', one: '12.99', home: '24.99' } }));
     vi.stubEnv('PAYMENTWALL_PROJECT_KEY', SETUP.projectKey);
     vi.stubEnv('PAYMENTWALL_SECRET_KEY', SECRET);
     vi.stubEnv('DATABASE_URL', url);
@@ -637,7 +712,7 @@ describe('no plaintext (step 78w2)', () => {
     };
     resets();
     try {
-      for (const product of ['pass', 'lifetime'] as const) {
+      for (const product of ['one', 'home'] as const) {
         const response = await orderRouteModule.POST(orderRequest({ product, lang: 'en' }) as never);
         expect(response.status).toBe(201);
         const answer = (await response.json()) as Made;
@@ -649,7 +724,7 @@ describe('no plaintext (step 78w2)', () => {
         expect(await state.json()).toStrictEqual({ state: 'paid' });
         expect(await redeem(newTv(), answer.code)).toBe(200);
       }
-      await send(fields((await client.webOrder.findFirstOrThrow({ where: { kind: 'pass' } })).id, 'pass', refs[0]!, '2', { reason: '9' }));
+      await send(fields((await client.webOrder.findFirstOrThrow({ where: { kind: 'one' } })).id, 'one', refs[0]!, '2', { reason: '9' }));
     } finally {
       vi.unstubAllEnvs();
       resets();

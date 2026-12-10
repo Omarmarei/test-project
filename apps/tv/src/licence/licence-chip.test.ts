@@ -57,14 +57,14 @@ describe('licenceChip', () => {
     expect(licenceChip(view('trial', { ends: T0 - DAY }), T0)).toBeNull();
   });
 
-  it('shows a pass’s days only in its last 30', () => {
+  it('shows a pass’s days (a voucher’s: decision 20) only in its last 30', () => {
     expect(licenceChip(view('licensed', { ends: T0 + 30 * DAY }), T0)).toEqual({ kind: 'pass', days: 30 });
     expect(licenceChip(view('licensed', { ends: T0 + 30 * DAY + 1 }), T0)).toBeNull();
     expect(licenceChip(view('licensed', { ends: T0 + 365 * DAY }), T0)).toBeNull();
     expect(licenceChip(view('licensed', { ends: T0 + 2 * DAY }), T0)).toEqual({ kind: 'pass', days: 2 });
   });
 
-  it('shows none for lifetime, locked, exempt or no state yet', () => {
+  it('shows none for a licence with no end (a One, a Home), locked, exempt or no state yet', () => {
     expect(licenceChip(view('licensed'), T0)).toBeNull();
     expect(licenceChip(view('locked', { reason: 'over' }), T0)).toBeNull();
     expect(licenceChip(view('exempt'), T0)).toBeNull();

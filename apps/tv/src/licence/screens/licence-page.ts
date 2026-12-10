@@ -286,6 +286,8 @@ export function createLicencePage(options: LicencePageOptions): LicencePage {
             ...(host.lang === undefined ? {} : { lang: () => host.lang!() }),
             // The household's mail link for the QR (step 87g1).
             ...(host.mailLink === undefined ? {} : { mailLink: () => host.mailLink!() }),
+            // The TV about to pay at Paymentwall, which the One covers (step 90b1).
+            ...(host.paymentStart === undefined ? {} : { paymentStart: () => host.paymentStart!() }),
           },
           store: options.store,
           editor: options.editor ?? { open: () => false },

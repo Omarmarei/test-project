@@ -4,7 +4,7 @@
  * the code in three groups of four, which the TV's voucher field takes as typed (it drops spaces
  * and dashes); the "Email this code to myself" link.
  */
-import type { LicenceProduct } from '@lablo/protocol';
+import type { WebProduct } from '@lablo/protocol';
 import { t } from '../phone/catalog';
 import type { Lang } from '../phone/lang';
 import { LOCALES } from '../phone/lang';
@@ -28,16 +28,7 @@ const CRLF = String.fromCharCode(13, 10);
  * each through `encodeURIComponent`, the body's lines joined by CRLF (RFC 6068). The code stands
  * on its own line, so it reads left to right whatever the mail app's direction.
  */
-export function codeMailHref(lang: Lang, code: string, product: LicenceProduct): string {
-  const lines = [
-    t(lang, 'buy.mailIntro'),
-    groupVoucher(code),
-    '',
-    t(lang, product === 'pass' ? 'buy.pass' : 'buy.lifetime'),
-    '',
-    t(lang, 'buy.use'),
-    t(lang, 'buy.useLocked'),
-    ...(product === 'pass' ? [t(lang, 'buy.passStarts')] : []),
-  ];
+export function codeMailHref(lang: Lang, code: string, product: WebProduct): string {
+  const lines = [t(lang, 'buy.mailIntro'), groupVoucher(code), '', t(lang, `buy.${product}`), '', t(lang, 'buy.use'), t(lang, 'buy.useLocked')];
   return `mailto:?subject=${encodeURIComponent(t(lang, 'buy.mailSubject'))}&body=${encodeURIComponent(lines.join(CRLF))}`;
 }

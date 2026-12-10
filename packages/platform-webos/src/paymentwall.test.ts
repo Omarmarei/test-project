@@ -71,7 +71,7 @@ describe('paymentwallPrice', () => {
 });
 
 /** A gateway as Paymentwall's: its products, and a form whose answers the test gives. */
-function fakeGateway(prices: Partial<Record<string, PaymentwallProduct | 'fail' | 'throw' | 'never'>> = { LABLO_PASS_1Y: { amount: 19.99, currency: 'USD' }, LABLO_LIFETIME: { amount: 49.99, currency: 'USD' } }) {
+function fakeGateway(prices: Partial<Record<string, PaymentwallProduct | 'fail' | 'throw' | 'never'>> = { LABLO_ONE: { amount: 12.99, currency: 'USD' }, LABLO_HOME: { amount: 24.99, currency: 'USD' } }) {
   const calls: string[] = [];
   let form: { params: { productId: string; userId: string; onExit: () => void }; success: () => void; failure: (error: unknown) => void } | null = null;
   const gateway: PaymentwallGateway & { gaAtInit?: unknown; initWith?: unknown; closes: number; throwOnShow: boolean; throwOnClose: boolean } = {
@@ -179,13 +179,13 @@ describe('createPaymentwallStore: the SDK and the shelf', () => {
     expect(page.page.loads).toBe(0);
     const shelf = store.products();
     await vi.advanceTimersByTimeAsync(100);
-    await expect(shelf).resolves.toEqual({ country: null, offers: [{ product: 'pass', price: '$19.99' }, { product: 'lifetime', price: '$49.99' }] });
+    await expect(shelf).resolves.toEqual({ country: null, offers: [{ product: 'one', price: '$12.99' }, { product: 'home', price: '$24.99' }] });
     expect(page.log).toEqual(['load ' + PAYMENTWALL_SDK_URL, 'form off']);
     expect(PAYMENTWALL_SDK_URL).toBe('https://api.paymentwall.com/js/pwsmart/ver/pwsmart.1.4.js');
     expect(PAYMENTWALL_SDK_URL.indexOf(PAYMENTWALL_ASSETS)).toBe(0);
     expect(pw.gateway.gaAtInit).toBe(false);
     expect(pw.gateway.initWith).toEqual({ key: KEY, brand: 'lgtv', lang: 'en', containerId: PAYMENTWALL_CONTAINER });
-    expect(pw.calls).toEqual(['init', 'product LABLO_PASS_1Y', 'product LABLO_LIFETIME']);
+    expect(pw.calls).toEqual(['init', 'product LABLO_ONE', 'product LABLO_HOME']);
     // The next opening reads the shelf again, from the SDK loaded once.
     const again = store.products();
     await vi.advanceTimersByTimeAsync(100);
@@ -194,7 +194,7 @@ describe('createPaymentwallStore: the SDK and the shelf', () => {
   });
 
   it('takes the products by apps/web\'s ids', () => {
-    expect(PAYMENTWALL_PRODUCT_IDS).toEqual({ pass: 'LABLO_PASS_1Y', lifetime: 'LABLO_LIFETIME' });
+    expect(PAYMENTWALL_PRODUCT_IDS).toEqual({ one: 'LABLO_ONE', home: 'LABLO_HOME' });
   });
 
   it('waits for the platform file too, whichever comes first', async () => {
@@ -249,16 +249,16 @@ describe('createPaymentwallStore: the SDK and the shelf', () => {
       await vi.advanceTimersByTimeAsync(PAYMENTWALL_LOAD_MS + 100);
       return shelf;
     };
-    const lifetime = { amount: 49.99, currency: 'USD' };
-    for (const pass of ['fail', 'throw', 'never', { amount: 0, currency: 'USD' }] as const) {
-      expect(await shelfOf({ LABLO_PASS_1Y: pass, LABLO_LIFETIME: lifetime }), JSON.stringify(pass)).toEqual({ country: null, offers: [{ product: 'lifetime', price: '$49.99' }] });
+    const home = { amount: 24.99, currency: 'USD' };
+    for (const one of ['fail', 'throw', 'never', { amount: 0, currency: 'USD' }] as const) {
+      expect(await shelfOf({ LABLO_ONE: one, LABLO_HOME: home }), JSON.stringify(one)).toEqual({ country: null, offers: [{ product: 'home', price: '$24.99' }] });
     }
-    expect(await shelfOf({ LABLO_PASS_1Y: { amount: 19.99, currency: 'USD' }, LABLO_LIFETIME: 'fail' })).toEqual({ country: null, offers: [{ product: 'pass', price: '$19.99' }] });
-    expect(await shelfOf({ LABLO_PASS_1Y: 'fail', LABLO_LIFETIME: 'never' })).toBeNull();
+    expect(await shelfOf({ LABLO_ONE: { amount: 12.99, currency: 'USD' }, LABLO_HOME: 'fail' })).toEqual({ country: null, offers: [{ product: 'one', price: '$12.99' }] });
+    expect(await shelfOf({ LABLO_ONE: 'fail', LABLO_HOME: 'never' })).toBeNull();
   });
 
   it('waits for a product\'s answer up to its time', async () => {
-    const pw = fakeGateway({ LABLO_PASS_1Y: 'never', LABLO_LIFETIME: { amount: 49.99, currency: 'USD' } });
+    const pw = fakeGateway({ LABLO_ONE: 'never', LABLO_HOME: { amount: 24.99, currency: 'USD' } });
     const page = fakePage(pw.gateway);
     let shelf: unknown = 'pending';
     void createPaymentwallStore({ key: KEY, page: page.page }).products().then((found) => (shelf = found));
@@ -267,7 +267,7 @@ describe('createPaymentwallStore: the SDK and the shelf', () => {
     await vi.advanceTimersByTimeAsync(PAYMENTWALL_LOAD_MS - 200);
     expect(shelf).toBe('pending');
     await vi.advanceTimersByTimeAsync(200);
-    expect(shelf).toEqual({ country: null, offers: [{ product: 'lifetime', price: '$49.99' }] });
+    expect(shelf).toEqual({ country: null, offers: [{ product: 'home', price: '$24.99' }] });
   });
 });
 
@@ -288,7 +288,7 @@ describe('createPaymentwallStore: a purchase', () => {
   it('opens the form at the OK key\'s keyup, with the product and the household id in hex', async () => {
     const { pw, page, store } = await loaded();
     let answer: unknown = 'pending';
-    void store.buy('lifetime', ID).then((paid) => (answer = paid));
+    void store.buy('home', ID).then((paid) => (answer = paid));
     await vi.advanceTimersByTimeAsync(PAYMENTWALL_KEYUP_MS - 1);
     expect(pw.calls).toEqual([]);
     expect(page.listening()).toBe(1);
@@ -296,7 +296,7 @@ describe('createPaymentwallStore: a purchase', () => {
     expect(pw.calls).toEqual(['show']);
     expect(page.listening()).toBe(0);
     expect(page.log).toEqual(['form on']);
-    expect(pw.form()!.params.productId).toBe('LABLO_LIFETIME');
+    expect(pw.form()!.params.productId).toBe('LABLO_HOME');
     expect(pw.form()!.params.userId).toBe(HEX);
     // Nothing more at the keyup's time limit.
     await vi.advanceTimersByTimeAsync(PAYMENTWALL_KEYUP_MS);
@@ -313,12 +313,12 @@ describe('createPaymentwallStore: a purchase', () => {
 
   it('opens it after its time limit when no keyup comes, and stops listening', async () => {
     const { pw, page, store } = await loaded();
-    void store.buy('pass', ID);
+    void store.buy('one', ID);
     await vi.advanceTimersByTimeAsync(PAYMENTWALL_KEYUP_MS - 1);
     expect(pw.calls).toEqual([]);
     await vi.advanceTimersByTimeAsync(1);
     expect(pw.calls).toEqual(['show']);
-    expect(pw.form()!.params.productId).toBe('LABLO_PASS_1Y');
+    expect(pw.form()!.params.productId).toBe('LABLO_ONE');
     expect(page.listening()).toBe(0);
     page.keyup();
     expect(pw.calls).toEqual(['show']);
@@ -326,7 +326,7 @@ describe('createPaymentwallStore: a purchase', () => {
 
   it('answers cancelled when the viewer leaves, and its failure after that changes nothing', async () => {
     const { pw, page, store } = await loaded();
-    const answer = store.buy('pass', ID);
+    const answer = store.buy('one', ID);
     await vi.advanceTimersByTimeAsync(0);
     page.keyup();
     pw.leave();
@@ -338,7 +338,7 @@ describe('createPaymentwallStore: a purchase', () => {
   it('closes the form after another failure, or when it throws, and answers failed', async () => {
     for (const error of [{ type: 'error', code: 1001, error: 'Product is not found' }, undefined, 'error', null]) {
       const { pw, page, store } = await loaded();
-      const answer = store.buy('pass', ID);
+      const answer = store.buy('one', ID);
       await vi.advanceTimersByTimeAsync(0);
       page.keyup();
       pw.form()!.failure(error);
@@ -348,7 +348,7 @@ describe('createPaymentwallStore: a purchase', () => {
     }
     const { pw, page, store } = await loaded();
     pw.gateway.throwOnShow = true;
-    const answer = store.buy('pass', ID);
+    const answer = store.buy('one', ID);
     await vi.advanceTimersByTimeAsync(0);
     page.keyup();
     await expect(answer).resolves.toEqual({ ok: false, failure: 'failed' });
@@ -359,7 +359,7 @@ describe('createPaymentwallStore: a purchase', () => {
   it('answers failed even when closing the form throws', async () => {
     const { pw, page, store } = await loaded();
     pw.gateway.throwOnClose = true;
-    const answer = store.buy('pass', ID);
+    const answer = store.buy('one', ID);
     await vi.advanceTimersByTimeAsync(0);
     page.keyup();
     pw.form()!.failure({ type: 'error', code: 1001 });
@@ -370,7 +370,7 @@ describe('createPaymentwallStore: a purchase', () => {
   it('closes a form that isn\'t up in its time, as failed; one that is up stays open', async () => {
     const stuck = await loaded();
     let answer: unknown = 'pending';
-    void stuck.store.buy('pass', ID).then((paid) => (answer = paid));
+    void stuck.store.buy('one', ID).then((paid) => (answer = paid));
     await vi.advanceTimersByTimeAsync(0);
     stuck.page.keyup();
     await vi.advanceTimersByTimeAsync(PAYMENTWALL_SHOW_MS - 1);
@@ -381,7 +381,7 @@ describe('createPaymentwallStore: a purchase', () => {
 
     const up = await loaded();
     let open: unknown = 'pending';
-    void up.store.buy('pass', ID).then((paid) => (open = paid));
+    void up.store.buy('one', ID).then((paid) => (open = paid));
     await vi.advanceTimersByTimeAsync(0);
     up.page.keyup();
     up.page.show();
@@ -395,7 +395,7 @@ describe('createPaymentwallStore: a purchase', () => {
     expect(open).toEqual({ ok: true });
 
     const quick = await loaded();
-    void quick.store.buy('pass', ID);
+    void quick.store.buy('one', ID);
     await vi.advanceTimersByTimeAsync(0);
     quick.page.keyup();
     quick.pw.leave();
@@ -405,12 +405,12 @@ describe('createPaymentwallStore: a purchase', () => {
 
   it('answers failed for an id that isn\'t a household\'s, and when the SDK can\'t load, with no form', async () => {
     const { pw, page, store } = await loaded();
-    await expect(store.buy('pass', 'A'.repeat(42))).resolves.toEqual({ ok: false, failure: 'failed' });
+    await expect(store.buy('one', 'A'.repeat(42))).resolves.toEqual({ ok: false, failure: 'failed' });
     expect(page.listening()).toBe(0);
     expect(pw.calls).toEqual([]);
 
     const failing = fakePage(fakeGateway().gateway, { load: 'error' });
-    await expect(createPaymentwallStore({ key: KEY, page: failing.page }).buy('pass', ID)).resolves.toEqual({ ok: false, failure: 'failed' });
+    await expect(createPaymentwallStore({ key: KEY, page: failing.page }).buy('one', ID)).resolves.toEqual({ ok: false, failure: 'failed' });
     expect(failing.log).toEqual(['load ' + PAYMENTWALL_SDK_URL]);
   });
 
@@ -418,7 +418,7 @@ describe('createPaymentwallStore: a purchase', () => {
     const pw = fakeGateway();
     const page = fakePage(pw.gateway);
     const store = createPaymentwallStore({ key: KEY, page: page.page });
-    const answer = store.buy('lifetime', ID);
+    const answer = store.buy('home', ID);
     await vi.advanceTimersByTimeAsync(100);
     page.keyup();
     expect(pw.calls).toEqual(['init', 'show']);

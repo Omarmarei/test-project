@@ -48,7 +48,7 @@ const SECRET = 'test-pingback-secret-87b1';
 const SETUP: PaymentwallSetup = { projectKey: 'test-project-key-87b1', secretKey: SECRET };
 const MAIL_SECRET = 'mail-secret-87b1-made-up-for-tests';
 const PAYMENTWALL = '216.127.71.40';
-const PRICES = salePricesFrom({ LABLO_WEB_PRICES: JSON.stringify({ '*': { currency: 'USD', pass: '19.99', lifetime: '49.99' } }) });
+const PRICES = salePricesFrom({ LABLO_WEB_PRICES: JSON.stringify({ '*': { currency: 'USD', one: '12.99', home: '24.99' } }) });
 const BUYER = 'buyer@example.com';
 const ORIGIN = 'https://lablo.example';
 
@@ -94,7 +94,7 @@ interface Made {
   readonly widget: string;
 }
 
-async function order(body: Record<string, unknown> = { product: 'pass', lang: 'en', email: BUYER }, d: SaleDeps = saleDeps()): Promise<Response> {
+async function order(body: Record<string, unknown> = { product: 'one', lang: 'en', email: BUYER }, d: SaleDeps = saleDeps()): Promise<Response> {
   addresses += 1;
   const request = new Request(`${ORIGIN}/v1/licence/order`, { method: 'POST', headers: { 'x-forwarded-for': `198.51.100.${addresses % 250}`, 'content-type': 'application/json' }, body: JSON.stringify(body) });
   return saleRoute('order', (got) => createOrder(got, request), () => d);
@@ -106,11 +106,11 @@ async function made(body?: Record<string, unknown>): Promise<Made> {
   return (await response.json()) as Made;
 }
 
-const PRODUCT_IDS = { pass: 'LABLO_PASS_1Y', lifetime: 'LABLO_LIFETIME' } as const;
-const PAID = { pass: '19.99', lifetime: '49.99' } as const;
+const PRODUCT_IDS = { one: 'LABLO_ONE', home: 'LABLO_HOME' } as const;
+const PAID = { one: '12.99', home: '24.99' } as const;
 
 /** Paymentwall's pingback for an order, signed (version 3): type 0 pays it, type 2 refunds it. */
-async function pingback(uid: string, ref: string, type: '0' | '2' = '0', product: 'pass' | 'lifetime' = 'pass', d: LicenceDeps = licenceDeps()): Promise<{ status: number; body: string }> {
+async function pingback(uid: string, ref: string, type: '0' | '2' = '0', product: 'one' | 'home' = 'one', d: LicenceDeps = licenceDeps()): Promise<{ status: number; body: string }> {
   const values: Record<string, string> = { uid, goodsid: PRODUCT_IDS[product], slength: '', speriod: '', type, ref, sign_version: '3', ...(type === '0' ? { REVENUE_PAYMENT: PAID[product] } : { reason: '1' }) };
   const base = Object.keys(values)
     .sort()
@@ -173,7 +173,7 @@ const REFUSED_LOG = 'warn: buyer mail: the code mail failed (MAIL_REFUSED); it i
 
 describe('an order given with an address (POST /v1/licence/order)', () => {
   it('writes its row with the order: the address as kept, the language, the gift tick, the code sealed for the row; the widget carries the address', async () => {
-    const answer = await made({ product: 'pass', lang: 'ar', email: ' Buyer@Example.COM ', gift: true });
+    const answer = await made({ product: 'one', lang: 'ar', email: ' Buyer@Example.COM ', gift: true });
     const row = await rowOf(answer.order);
     expect(row).toMatchObject({ email: BUYER, lang: 'ar', orderId: answer.order, householdId: null, gift: true, confirmTokenHash: null, confirmedAt: null, createdAt: new Date(T0), mailedAt: null, mailTries: 0, lostTokenHash: null, lostLinkAt: null });
     expect(row!.id).toMatch(/^b[0-9a-f]{32}$/);
@@ -188,10 +188,10 @@ describe('an order given with an address (POST /v1/licence/order)', () => {
   });
 
   it('writes no row, and asks no mail setup, without an address', async () => {
-    const answer = await made({ product: 'lifetime', lang: 'en' });
+    const answer = await made({ product: 'home', lang: 'en' });
     expect(await client.buyerMail.count()).toBe(0);
     expect(new URL(answer.widget).searchParams.has('email')).toBe(false);
-    expect((await made({ product: 'lifetime', lang: 'fr', email: BUYER })).order).not.toBe(answer.order);
+    expect((await made({ product: 'home', lang: 'fr', email: BUYER })).order).not.toBe(answer.order);
     expect(await client.buyerMail.count()).toBe(1);
   });
 
@@ -199,7 +199,7 @@ describe('an order given with an address (POST /v1/licence/order)', () => {
     const vercel = (): never => {
       throw new Error('on Vercel the email updates need a mail provider, LABLO_MAIL_SECRET and LABLO_SITE_ORIGIN (RELAY step 34)');
     };
-    expect((await order({ product: 'pass', lang: 'en', email: BUYER }, saleDeps({ mail: vercel }))).status).toBe(503);
+    expect((await order({ product: 'one', lang: 'en', email: BUYER }, saleDeps({ mail: vercel }))).status).toBe(503);
     expect([await client.webOrder.count(), await client.buyerMail.count()]).toStrictEqual([0, 0]);
     expect(logged).toStrictEqual(['error: sale: order failed (Error)']);
   });
@@ -208,7 +208,7 @@ describe('an order given with an address (POST /v1/licence/order)', () => {
     const unpaid = await made();
     expect(await deliverCodeMail(codeMailDeps(), unpaid.order, ORIGIN)).toBe('none');
     clock = T0 + ORDER_UNPAID_KEPT_MS + 1;
-    await made({ product: 'lifetime', lang: 'en' });
+    await made({ product: 'home', lang: 'en' });
     expect(await rowOf(unpaid.order)).toBeNull();
     expect(sender.sentTo(BUYER)).toStrictEqual([]);
   });
@@ -216,7 +216,7 @@ describe('an order given with an address (POST /v1/licence/order)', () => {
 
 describe('the code mail after the paid pingback', () => {
   it('goes after the answer, once: the code, the order’s language, the stop link for its row; the sealed code is then erased', async () => {
-    const answer = await made({ product: 'pass', lang: 'fr', email: BUYER });
+    const answer = await made({ product: 'one', lang: 'fr', email: BUYER });
     expect(await pingback(answer.order, 'b87b1-once')).toStrictEqual(OK);
     // The answer went before any mail.
     expect(sender.sentTo(BUYER)).toStrictEqual([]);
@@ -225,6 +225,8 @@ describe('the code mail after the paid pingback', () => {
     expect(more).toStrictEqual([]);
     const lines = mail!.text.split('\n');
     expect(lines).toContain(groupVoucher(answer.code));
+    // The order's product: a One.
+    expect(lines).toContain(t('fr', 'buy.one'));
     expect(mail!.text).toContain('courriel');
     const row = await rowOf(answer.order);
     const stop = lines.find((line) => line.startsWith(`${ORIGIN}/remind/stop?t=`))!;
@@ -242,16 +244,16 @@ describe('the code mail after the paid pingback', () => {
 
   it('goes once when two deliveries run at once', async () => {
     const answer = await made();
-    expect(await pingback(answer.order, 'b87b1-race', '0', 'pass', licenceDeps({ later: undefined }))).toStrictEqual(OK);
+    expect(await pingback(answer.order, 'b87b1-race', '0', 'one', licenceDeps({ later: undefined }))).toStrictEqual(OK);
     const outcomes = await Promise.all([deliverCodeMail(codeMailDeps(), answer.order, ORIGIN), deliverCodeMail(codeMailDeps(), answer.order, ORIGIN)]);
     expect(outcomes.sort()).toStrictEqual(['none', 'sent']);
     expect(sender.sentTo(BUYER)).toHaveLength(1);
   });
 
   it('a refused send: the pingback still answers OK, the claim is released with a try counted, and a resent pingback sends it', async () => {
-    const answer = await made({ product: 'lifetime', lang: 'es', email: BUYER, gift: true });
+    const answer = await made({ product: 'home', lang: 'es', email: BUYER, gift: true });
     sender.refuse(BUYER, true);
-    expect(await pingback(answer.order, 'b87b1-refused', '0', 'lifetime')).toStrictEqual(OK);
+    expect(await pingback(answer.order, 'b87b1-refused', '0', 'home')).toStrictEqual(OK);
     await settle();
     expect(sender.sentTo(BUYER)).toStrictEqual([]);
     expect(await rowOf(answer.order)).toMatchObject({ mailedAt: null, mailTries: 1 });
@@ -262,18 +264,18 @@ describe('the code mail after the paid pingback', () => {
     expect(await deliverCodeMail(codeMailDeps(), answer.order, ORIGIN)).toBe('failed');
     expect((await rowOf(answer.order))!.mailTries).toBe(2);
     sender.refuse(BUYER, false);
-    expect(await pingback(answer.order, 'b87b1-refused', '0', 'lifetime')).toStrictEqual(OK);
+    expect(await pingback(answer.order, 'b87b1-refused', '0', 'home')).toStrictEqual(OK);
     await settle();
     expect(sender.sentTo(BUYER)).toHaveLength(1);
     // The order's product, language and gift tick.
     const lines = sender.sentTo(BUYER)[0]!.text.split('\n');
-    for (const line of [groupVoucher(answer.code), t('es', 'buy.lifetime'), CODE_MAIL_WORDS.es.gift]) expect(lines).toContain(line);
+    for (const line of [groupVoucher(answer.code), t('es', 'buy.home'), CODE_MAIL_WORDS.es.gift]) expect(lines).toContain(line);
     expect(await rowOf(answer.order)).toMatchObject({ sealedCode: null, mailedAt: new Date(T0 + DAY), mailTries: 2 });
   });
 
   it('a delivery that stopped half way is claimed again after 10 minutes, not before', async () => {
     const answer = await made();
-    expect(await pingback(answer.order, 'b87b1-held', '0', 'pass', licenceDeps({ later: undefined }))).toStrictEqual(OK);
+    expect(await pingback(answer.order, 'b87b1-held', '0', 'one', licenceDeps({ later: undefined }))).toStrictEqual(OK);
     // A claim whose send never finished: `mailedAt` set, the code still kept.
     await client.buyerMail.update({ where: { orderId: answer.order }, data: { mailedAt: new Date(clock) } });
     clock += CODE_MAIL_CLAIM_MS - 1;
@@ -311,7 +313,7 @@ describe('the code mail after the paid pingback', () => {
 
   it('is not sent from a pingback with no `later` (the tests that send none): the next try sends it', async () => {
     const answer = await made();
-    expect(await pingback(answer.order, 'b87b1-later', '0', 'pass', licenceDeps({ later: undefined }))).toStrictEqual(OK);
+    expect(await pingback(answer.order, 'b87b1-later', '0', 'one', licenceDeps({ later: undefined }))).toStrictEqual(OK);
     expect(sender.sentTo(BUYER)).toStrictEqual([]);
     expect(await deliverCodeMail(codeMailDeps(), answer.order, ORIGIN)).toBe('sent');
   });
@@ -339,7 +341,7 @@ describe('a refund and a reissue', () => {
     await settle();
     sender.refuse(BUYER, false);
     const early = await made();
-    const kept = await made({ product: 'pass', lang: 'en', email: 'other@example.com' });
+    const kept = await made({ product: 'one', lang: 'en', email: 'other@example.com' });
     for (const [one, ref] of [
       [mailed, 'b87b1-r1'],
       [unmailed, 'b87b1-r2'],
@@ -358,29 +360,29 @@ describe('a refund and a reissue', () => {
 
   it('a refund of another payment keeps the row', async () => {
     const answer = await made();
-    expect(await pingback(answer.order, 'b87b1-paid', '0', 'pass', licenceDeps({ later: undefined }))).toStrictEqual(OK);
+    expect(await pingback(answer.order, 'b87b1-paid', '0', 'one', licenceDeps({ later: undefined }))).toStrictEqual(OK);
     expect(await pingback(answer.order, 'b87b1-another', '2')).toStrictEqual(OK);
     expect(await rowOf(answer.order)).not.toBeNull();
   });
 
   it('never mails the code of an order marked refunded, should its row outlast the refund', async () => {
     const answer = await made();
-    expect(await pingback(answer.order, 'b87b1-marked', '0', 'pass', licenceDeps({ later: undefined }))).toStrictEqual(OK);
+    expect(await pingback(answer.order, 'b87b1-marked', '0', 'one', licenceDeps({ later: undefined }))).toStrictEqual(OK);
     await client.webOrder.update({ where: { id: answer.order }, data: { refundedAt: new Date(clock) } });
     expect(await deliverCodeMail(codeMailDeps(), answer.order, ORIGIN)).toBe('none');
     expect(sender.sentTo(BUYER)).toStrictEqual([]);
   });
 
   it('the CLI’s refunds delete the row of the order whose code gave the licence: by voucher, and by licence', async () => {
-    const byVoucher = await made({ product: 'lifetime', lang: 'en', email: BUYER });
-    const byLicence = await made({ product: 'lifetime', lang: 'en', email: BUYER });
-    const kept = await made({ product: 'lifetime', lang: 'en', email: BUYER });
+    const byVoucher = await made({ product: 'home', lang: 'en', email: BUYER });
+    const byLicence = await made({ product: 'home', lang: 'en', email: BUYER });
+    const kept = await made({ product: 'home', lang: 'en', email: BUYER });
     for (const [one, ref] of [
       [byVoucher, 'b87b1-c1'],
       [byLicence, 'b87b1-c2'],
       [kept, 'b87b1-c3'],
     ] as const) {
-      expect(await pingback(one.order, ref, '0', 'lifetime')).toStrictEqual(OK);
+      expect(await pingback(one.order, ref, '0', 'home')).toStrictEqual(OK);
       expect(await redeem(newTv(), one.code)).toBe(200);
     }
     await settle();
@@ -391,7 +393,7 @@ describe('a refund and a reissue', () => {
     expect(await rowOf(byLicence.order)).toBeNull();
     expect(await rowOf(kept.order)).not.toBeNull();
     // A licence from support's own voucher (no order's code) deletes nothing.
-    await makeVouchers(client, ['H6Z9S4N3W5YB'], 'lifetime', 1, clock);
+    await makeVouchers(client, ['H6Z9S4N3W5YB'], 'home', 1, clock);
     expect(await redeem(newTv(), 'H6Z9S4N3W5YB')).toBe(200);
     const [other] = await client.licence.findMany({ where: { voucherHash: voucherHash('H6Z9S4N3W5YB') } });
     expect(await refundLicences(client, [other!.id], clock)).toBe(1);
@@ -411,8 +413,11 @@ describe('a refund and a reissue', () => {
     expect(sender.sentTo(BUYER)).toStrictEqual([]);
     // A reissue refused writes nothing to the row.
     const used = await made();
-    expect(await pingback(used.order, 'b87b1-used', '0', 'pass', licenceDeps({ later: undefined }))).toStrictEqual(OK);
-    expect(await redeem(newTv(), used.code)).toBe(200);
+    expect(await pingback(used.order, 'b87b1-used', '0', 'one', licenceDeps({ later: undefined }))).toStrictEqual(OK);
+    const usedBy = newTv();
+    expect(await redeem(usedBy, used.code)).toBe(200);
+    // The One covers the TV that typed its code.
+    expect(await client.licence.findFirst({ where: { voucherHash: voucherHash(used.code) }, select: { kind: true, tvIdHash: true, coveredTvIdHash: true } })).toStrictEqual({ kind: 'one', tvIdHash: usedBy.tvIdHash, coveredTvIdHash: usedBy.tvIdHash });
     expect(await reissueOrderCode(client, used.order, 'N5Y8R3M2V4XA', clock)).toBe('used');
     expect((await rowOf(used.order))!.sealedCode).not.toBeNull();
   });
@@ -422,12 +427,12 @@ describe('no plaintext (step 87b1)', () => {
   it('keeps no code in any row or log line, and the address only in the buyer’s row', async () => {
     const codes: string[] = [];
     for (const [product, lang] of [
-      ['pass', 'ar'],
-      ['lifetime', 'en'],
+      ['one', 'ar'],
+      ['home', 'en'],
     ] as const) {
-      const answer = await made({ product, lang, email: BUYER, gift: product === 'lifetime' });
+      const answer = await made({ product, lang, email: BUYER, gift: product === 'home' });
       codes.push(answer.code);
-      sender.refuse(BUYER, product === 'pass');
+      sender.refuse(BUYER, product === 'one');
       expect(await pingback(answer.order, `b87b1-plain-${product}`, '0', product)).toStrictEqual(OK);
       await settle();
     }

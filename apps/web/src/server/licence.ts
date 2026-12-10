@@ -1,6 +1,6 @@
 /**
  * The licence service (ADR-016; RELAY steps 71b1, 71b2 and 71c1): `POST /v1/licence/check`,
- * `redeem`, `household`, `seat`, `seats`, `seat/remove`, `purchase` and `samsung`. A TV proves who it is with `tvId` and `secret`,
+ * `redeem`, `household`, `seat`, `seats`, `seat/remove`, `purchase`, `samsung` and `payment`. A TV proves who it is with `tvId` and `secret`,
  * and gets back a token the server signed: its state today (`trial`, `licensed`, `locked` or
  * `exempt`), the server's time, and how long the token holds.
  *
@@ -10,8 +10,9 @@
  * sealed on the TV under a key the server never sees.
  *
  * **The state, in this order:**
- * 1. a licence that counts (the TV's own or its household's; not refunded; lifetime, or a pass
- *    whose end is after now) → `licensed`;
+ * 1. a licence that covers the TV (not refunded; a pass only before its end): its own, or one of
+ *    its household's by `codeCover` (decision 20: a Home or a pass covers every TV on the code, a
+ *    One the TV that paid for it or typed its code) → `licensed`, with what the code holds;
  * 2. no licence rule matches the request, or the first that does has the lock off → `exempt`;
  * 3. before the trial's end → `trial`; after it → `locked`.
  *
@@ -59,7 +60,7 @@
  */
 import { randomBytes, timingSafeEqual } from 'node:crypto';
 import { sha256, signLicenceToken, toBase64Url, tokenHash, utf8 } from '@lablo/crypto';
-import type { Licence, LicencePolicy, LicenceProduct, LicenceTokenDoc, LicenceTokenResponse, MailLinkResponse, RuleInput, Seat, SeatRemoveRefusal } from '@lablo/protocol';
+import type { CodeLicence, Licence, LicencePolicy, LicenceProduct, LicenceTokenDoc, LicenceTokenResponse, MailLinkResponse, RuleInput, Seat, SeatRemoveRefusal } from '@lablo/protocol';
 import {
   bytes32,
   householdSeatRequestSchema,
@@ -69,6 +70,7 @@ import {
   licenceRuleFor,
   MAIL_LINK_MINUTES,
   mailLinkRequestSchema,
+  paymentStartRequestSchema,
   purchaseRequestSchema,
   RULE_DAY_MS,
   samsungListRequestSchema,
@@ -109,11 +111,19 @@ export const LICENCE_TOKEN_LIFE_MS = 7 * RULE_DAY_MS;
 export const LICENCE_PASS_MS = 365 * RULE_DAY_MS;
 
 /**
- * What a voucher gives (step 71d; the admin CLI makes them): `lifetime` (a beta tester's, a
- * reviewer's full app), `pass` (a year from the redeem), or `lock` (a reviewer's: it shows the
- * lock by ending the TV's trial, and gives no licence).
+ * How long a household's payment start (`POST /v1/licence/payment`, step 90b1) names the TV that
+ * Paymentwall's next purchase for the household covers. An older one names none: the One then
+ * covers the code's earliest-added TV that no licence covers (`codeCover`).
  */
-export const VOUCHER_KINDS = ['lifetime', 'pass', 'lock'] as const;
+export const PAYMENT_START_MS = 7 * RULE_DAY_MS;
+
+/**
+ * What a voucher gives (step 71d; the admin CLI makes them; decision 20): `one` (a website code's
+ * One), `home` (a website code's Home, a beta tester's (Q3), a reviewer's full app), `pass` (a year
+ * from the redeem; a voucher kind only, Q2), or `lock` (a reviewer's: it shows the lock by ending
+ * the TV's trial, and gives no licence).
+ */
+export const VOUCHER_KINDS = ['one', 'home', 'pass', 'lock'] as const;
 export type VoucherKind = (typeof VOUCHER_KINDS)[number];
 
 /**
@@ -221,28 +231,101 @@ function ruleInput(request: Request, body: { readonly platform: string; readonly
 type LicenceRow = { readonly kind: string; readonly until: Date | null; readonly createdAt: Date };
 
 /**
- * The licence `rows` (not refunded) add up to, whatever the date, or null with no row: lifetime if
- * there is one, else the passes stacked (step 71c1): in the order they were given, each starts at
- * the later of its own start and the previous end and lasts its own length (`until − createdAt`),
- * so a second pass adds a year to the latest end and a refunded one takes its year back. A kind
- * this server doesn't know counts by its dates.
+ * What one owner's licence `rows` (not refunded) hold, whatever the date (decision 20,
+ * `LICENCE_KINDS`): a Home (`home`, or an `upgrade` beside a `one`), how many Ones, and the end of
+ * its passes stacked (step 71c1): in the order they were given, each starts at the later of its
+ * own start and the previous end and lasts its own length (`until − createdAt`), so a second pass
+ * adds a year to the latest end and a refunded one takes its year back. A kind this server doesn't
+ * know counts as a pass by its dates, or not at all with none.
  */
-export function stackedLicence(rows: readonly LicenceRow[]): Licence | null {
+function holdingOf(rows: readonly LicenceRow[]): { readonly home: boolean; readonly ones: number; readonly passUntil: number | null } {
+  let home = false;
+  let ones = 0;
+  let upgrades = 0;
   const passes: { readonly from: number; readonly length: number }[] = [];
   for (const row of rows) {
-    if (row.kind === 'lifetime') return { kind: 'lifetime' };
-    if (row.until !== null) passes.push({ from: row.createdAt.getTime(), length: Math.max(0, row.until.getTime() - row.createdAt.getTime()) });
+    if (row.kind === 'home') home = true;
+    else if (row.kind === 'one') ones += 1;
+    else if (row.kind === 'upgrade') upgrades += 1;
+    else if (row.until !== null) passes.push({ from: row.createdAt.getTime(), length: Math.max(0, row.until.getTime() - row.createdAt.getTime()) });
   }
-  if (passes.length === 0) return null;
+  // An upgrade counts only beside a One of the same owner: a refunded One takes its Home back.
+  if (upgrades > 0 && ones > 0) home = true;
   passes.sort((a, b) => a.from - b.from);
-  let end = Number.NEGATIVE_INFINITY;
-  for (const pass of passes) end = Math.max(end, pass.from) + pass.length;
-  return { kind: 'pass', until: end };
+  let end: number | null = null;
+  for (const pass of passes) end = Math.max(end ?? Number.NEGATIVE_INFINITY, pass.from) + pass.length;
+  return { home, ones, passUntil: end };
 }
 
-/** `licence` if it counts at `now` (lifetime, or a stack that ends after now), else null: an ended pass is none. */
+/**
+ * The licence `rows` (not refunded) add up to for their owner, whatever the date, or null with
+ * none (`holdingOf`): a Home first, then a One, then the passes stacked.
+ */
+export function stackedLicence(rows: readonly LicenceRow[]): Licence | null {
+  const held = holdingOf(rows);
+  if (held.home) return { kind: 'home' };
+  if (held.ones > 0) return { kind: 'one' };
+  return held.passUntil === null ? null : { kind: 'pass', until: held.passUntil };
+}
+
+/** `licence` if it counts at `now` (any kind but a pass, or a stack that ends after now), else null: an ended pass is none. */
 export function licenceAt(licence: Licence | null, now: number): Licence | null {
-  return licence !== null && (licence.kind === 'lifetime' || licence.until > now) ? licence : null;
+  return licence !== null && (licence.kind !== 'pass' || licence.until > now) ? licence : null;
+}
+
+/** A licence row as `codeCover` reads it: whose it is, and the TV that paid for it or typed its code. */
+export type CoverRow = LicenceRow & { readonly id: bigint; readonly householdId: string | null; readonly tvIdHash: string | null; readonly coveredTvIdHash: string | null };
+
+/**
+ * What a Lablo code's licences cover at `now` (decision 20, Omar's Q1), for its TVs (`seats`,
+ * their `tvIdHash`es, earliest added first) and `rows` (not refunded: the code's own, owned by
+ * `householdId`, and its TVs' own):
+ * - a TV's own licences cover it;
+ * - the code's Home (or an upgrade beside a One) covers every TV, and so does its pass while it
+ *   counts (stacked with the TV's own passes, as before);
+ * - each of the code's Ones covers one TV, in the order they were bought: first the TV it names
+ *   (`coveredTvIdHash`) when it is on the code and nothing of its own or an earlier One covers it;
+ *   then each One left takes the earliest-added TV still uncovered. So when a One's TV leaves the
+ *   code, the earliest-added TV no licence covers takes it.
+ * Each TV gets the best that covers it (Home, then One, then a pass) in `covers`; `code` is what
+ * the code itself holds, or null.
+ */
+export function codeCover(seats: readonly string[], householdId: string, rows: readonly CoverRow[], now: number): { readonly covers: ReadonlyMap<string, Licence>; readonly code: CodeLicence | null } {
+  const codeRows = rows.filter((row) => row.householdId === householdId);
+  const ownRows = (tv: string): CoverRow[] => rows.filter((row) => row.householdId === null && row.tvIdHash === tv);
+  const code = holdingOf(codeRows);
+
+  const taken = new Set(seats.filter((tv) => countingLicence(ownRows(tv), now) !== null));
+  const onesFor = new Set<string>();
+  const left: CoverRow[] = [];
+  const ones = codeRows.filter((row) => row.kind === 'one').sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime() || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+  for (const one of ones) {
+    const tv = one.coveredTvIdHash;
+    if (tv !== null && seats.includes(tv) && !taken.has(tv)) {
+      taken.add(tv);
+      onesFor.add(tv);
+    } else {
+      left.push(one);
+    }
+  }
+  for (let i = 0; i < left.length; i++) {
+    const tv = seats.find((seat) => !taken.has(seat));
+    if (tv === undefined) break;
+    taken.add(tv);
+    onesFor.add(tv);
+  }
+
+  const covers = new Map<string, Licence>();
+  for (const tv of seats) {
+    const own = holdingOf(ownRows(tv));
+    const home = own.home || code.home;
+    const pass = holdingOf([...ownRows(tv), ...codeRows]).passUntil;
+    const licence: Licence | null = home ? { kind: 'home' } : own.ones > 0 || onesFor.has(tv) ? { kind: 'one' } : pass !== null && pass > now ? { kind: 'pass', until: pass } : null;
+    if (licence !== null) covers.set(tv, licence);
+  }
+  const held: CodeLicence | null =
+    code.home ? { kind: 'home' } : code.ones > 0 ? { kind: 'one', ones: Math.min(code.ones, LICENCE_SEATS_MAX) } : code.passUntil !== null && code.passUntil > now ? { kind: 'pass', until: code.passUntil } : null;
+  return { covers, code: held };
 }
 
 /** The licence that counts among `rows` (not refunded) at `now`, or null (`stackedLicence`, then `licenceAt`). */
@@ -343,11 +426,25 @@ export async function tokenFor(deps: LicenceDeps, tv: KnownTv, input: RuleInput,
   const client = deps.db();
   const seated = await client.seat.updateManyAndReturn({ where: { tvIdHash: tv.tvIdHash }, data: { seenAt: new Date(now) }, select: { householdId: true } });
   const householdId = seated.length === 0 ? null : seated[0]!.householdId;
-  const seats = householdId === null ? 0 : Math.min(LICENCE_SEATS_MAX, await client.seat.count({ where: { householdId } }));
-  const owners: LicenceOwner[] = householdId === null ? [{ tvIdHash: tv.tvIdHash }] : [{ tvIdHash: tv.tvIdHash }, { householdId }];
-  const licence = licenceAt(await ownerLicence(client, owners), now);
+  let licence: Licence | null;
+  let seats = 0;
+  let codeLicence: CodeLicence | null = null;
+  if (householdId === null) {
+    licence = licenceAt(await ownerLicence(client, [{ tvIdHash: tv.tvIdHash }]), now);
+  } else {
+    // The code's TVs, earliest added first, and every licence of the code or of one of them (decision 20).
+    const tvs = (await client.seat.findMany({ where: { householdId }, select: { tvIdHash: true }, orderBy: [{ addedAt: 'asc' }, { id: 'asc' }] })).map((seat) => seat.tvIdHash);
+    seats = Math.min(LICENCE_SEATS_MAX, tvs.length);
+    const rows = await client.licence.findMany({
+      where: { refundedAt: null, OR: [{ householdId }, { tvIdHash: { in: tvs } }] },
+      select: { id: true, householdId: true, tvIdHash: true, coveredTvIdHash: true, kind: true, until: true, createdAt: true },
+    });
+    const cover = codeCover(tvs, householdId, rows, now);
+    licence = cover.covers.get(tv.tvIdHash) ?? null;
+    codeLicence = cover.code;
+  }
 
-  const base = { v: 1 as const, tvIdHash: tv.tvIdHash, seats, serverNow: now, expiresAt: now + LICENCE_TOKEN_LIFE_MS };
+  const base = { v: 1 as const, tvIdHash: tv.tvIdHash, seats, serverNow: now, expiresAt: now + LICENCE_TOKEN_LIFE_MS, ...(codeLicence === null ? {} : { codeLicence }) };
   let doc: LicenceTokenDoc;
   const rule = deps.policy === null ? null : licenceRuleFor(deps.policy.rules, ruleInputOf(tv, input));
   if (licence !== null) {
@@ -409,12 +506,12 @@ async function useVoucher(client: PrismaClient, tvIdHash: string, codeHash: stri
       ), seated AS (
         SELECT "householdId" FROM "Seat" WHERE "tvIdHash" = ${tvIdHash}
       )
-      INSERT INTO "Licence" ("householdId", "tvIdHash", "kind", "until", "store", "receiptHash", "voucherHash", "createdAt")
+      INSERT INTO "Licence" ("householdId", "tvIdHash", "kind", "until", "store", "receiptHash", "voucherHash", "coveredTvIdHash", "createdAt")
       SELECT (SELECT "householdId" FROM seated),
              CASE WHEN EXISTS (SELECT 1 FROM seated) THEN NULL ELSE ${tvIdHash} END,
              used."kind",
-             CASE WHEN used."kind" = 'lifetime' THEN NULL ELSE ${passEnd}::timestamp(3) END,
-             'voucher', ${receiptHash}, used."codeHash", ${at}::timestamp(3)
+             CASE WHEN used."kind" = 'pass' THEN ${passEnd}::timestamp(3) ELSE NULL END,
+             'voucher', ${receiptHash}, used."codeHash", ${tvIdHash}, ${at}::timestamp(3)
       FROM used
       RETURNING "id"`;
     if (rows.length > 0) return 'given';
@@ -654,9 +751,9 @@ export async function purchaseLicence(deps: LicenceDeps, request: Request): Prom
     unapplied = !invoice.applied;
   }
   const receiptHash = storeRefHash(receipt);
-  const until = product === 'lifetime' ? null : new Date(now + LICENCE_PASS_MS);
-  // ON CONFLICT DO NOTHING: a retry, or two at once, keep the one row; it tells whose it is.
-  await client.licence.createMany({ data: [{ householdId, kind: product, until, store, receiptHash, createdAt: new Date(now) }], skipDuplicates: true });
+  // ON CONFLICT DO NOTHING: a retry, or two at once, keep the one row; it tells whose it is. The
+  // TV that bought it is the one a One covers (decision 20, Omar's Q1). No product sold ends.
+  await client.licence.createMany({ data: [{ householdId, kind: product, until: null, store, receiptHash, coveredTvIdHash: tv.tvIdHash, createdAt: new Date(now) }], skipDuplicates: true });
   const kept = await client.licence.findUnique({ where: { store_receiptHash: { store, receiptHash } }, select: { householdId: true } });
   if (kept?.householdId !== householdId) return apiError(409, 'conflict', TV_CORS);
   if (samsung !== null && unapplied) await samsung.apply(householdId, country, receipt);
@@ -684,6 +781,42 @@ export async function samsungList(deps: LicenceDeps, request: Request): Promise<
   if (home === null) return refusedBy('unknown');
   if (!sameHash(home.authHash, tokenHash(ask.auth)!)) return refusedBy('unauthorized');
   return json(samsung.purchasesKey(ask.householdId, ask.country, ask.page), 200, TV_CORS);
+}
+
+/**
+ * `POST /v1/licence/payment` (decision 20, step 90b1, Omar's Q1): a TV seated in the household is
+ * about to pay at Paymentwall (LG's form, or "Buy on your phone"'s QR), whose pingback names only
+ * the household. The TV becomes the household's payment start (one row per household, the latest
+ * start's), which the pingback reads while it is under `PAYMENT_START_MS` old: the licence it
+ * writes covers that TV. 204 with no body; 401 for an unknown TV or another auth, 404 for no
+ * household, 409 for a TV not seated there. The purchase rate limit.
+ */
+export async function startPayment(deps: LicenceDeps, request: Request): Promise<Response> {
+  const refused = await limited(deps, request, 'purchase');
+  if (refused !== null) return refused;
+  const body = await readBody(request, LICENCE_BODY_MAX_BYTES, paymentStartRequestSchema, TV_CORS);
+  if (!body.ok) return body.response;
+  const tvIdHash = await knownTv(deps, body.value);
+  if (tvIdHash instanceof Response) return tvIdHash;
+  const { householdId, auth } = body.value;
+  const client = deps.db();
+  const home = await client.household.findUnique({ where: { id: householdId }, select: { authHash: true } });
+  if (home === null) return refusedBy('unknown');
+  if (!sameHash(home.authHash, tokenHash(auth)!)) return refusedBy('unauthorized');
+  const seat = await client.seat.findUnique({ where: { tvIdHash }, select: { householdId: true } });
+  if (seat?.householdId !== householdId) return refusedBy('elsewhere');
+  const at = new Date(deps.now());
+  // One statement, so two starts at once leave one row: the later write's.
+  await client.$executeRaw`
+    INSERT INTO "PaymentStart" ("householdId", "tvIdHash", "createdAt") VALUES (${householdId}, ${tvIdHash}, ${at}::timestamp(3))
+    ON CONFLICT ("householdId") DO UPDATE SET "tvIdHash" = EXCLUDED."tvIdHash", "createdAt" = EXCLUDED."createdAt"`;
+  return new Response(null, { status: 204, headers: { ...TV_CORS, 'cache-control': 'no-store' } });
+}
+
+/** The TV a household's payment start names at `now` (`null`: none, or `PAYMENT_START_MS` old or more). */
+async function paymentStartAt(client: PrismaClient, householdId: string, now: number): Promise<string | null> {
+  const start = await client.paymentStart.findUnique({ where: { householdId }, select: { tvIdHash: true, createdAt: true } });
+  return start !== null && now - start.createdAt.getTime() < PAYMENT_START_MS ? start.tvIdHash : null;
 }
 
 /** How long a household's mail link holds (`MAIL_LINK_MINUTES`). */
@@ -730,8 +863,9 @@ function pingbackRefused(status: number, error: ApiError, why: string): Response
  * Paymentwall's range), the env (503 via `licenceRoute`) and the version 3 signature (401).
  *
  * - **Type 0** gives the household `uid` names (its id, or its 64 hex characters: the LG's, step
- *   75a1) the licence `goodsid` names, kept with `ref`'s hash (a pass a year from now); a repeat
- *   `ref` writes nothing. **It must carry what was paid:** `REVENUE_PAYMENT` at or above the
+ *   75a1) the licence `goodsid` names, kept with `ref`'s hash (no end: no product ends since decision 20) and the TV
+ *   of the household's payment start, if under `PAYMENT_START_MS` old (`startPayment`, step 90b1:
+ *   the TV a One covers); a repeat `ref` writes nothing. **It must carry what was paid:** `REVENUE_PAYMENT` at or above the
  *   product's floor, otherwise 400 and nothing written (the price comes from the TV unsigned).
  * - **Type 2** marks it refunded in one statement, writing it refunded if its purchase never came,
  *   so the purchase arriving later adds nothing; a second refund keeps the first date.
@@ -768,17 +902,19 @@ export async function paymentwallPingback(deps: LicenceDeps, request: Request): 
 
   const now = deps.now();
   const at = new Date(now);
-  const until = product === 'lifetime' ? null : new Date(now + LICENCE_PASS_MS);
   const receiptHash = storeRefHash(field('ref'));
   const client = deps.db();
+  // No product sold ends (decision 20): the rows have no `until`.
   if (type === '0') {
+    // The TV that started the payment is the one a One covers (decision 20, Omar's Q1).
+    const coveredTvIdHash = await paymentStartAt(client, householdId, now);
     // ON CONFLICT DO NOTHING: a resent purchase, or one its refund came before, adds nothing.
-    await client.licence.createMany({ data: [{ householdId, kind: product!, until, store: 'paymentwall', receiptHash, createdAt: at }], skipDuplicates: true });
+    await client.licence.createMany({ data: [{ householdId, kind: product!, until: null, store: 'paymentwall', receiptHash, coveredTvIdHash, createdAt: at }], skipDuplicates: true });
   } else {
     // The adapter sends a date as UTC text with no zone, so `::timestamp(3)` is that UTC time.
     await client.$executeRaw`
       INSERT INTO "Licence" ("householdId", "kind", "until", "store", "receiptHash", "refundedAt", "createdAt")
-      VALUES (${householdId}, ${product}, ${until}::timestamp(3), 'paymentwall', ${receiptHash}, ${at}::timestamp(3), ${at}::timestamp(3))
+      VALUES (${householdId}, ${product}, NULL, 'paymentwall', ${receiptHash}, ${at}::timestamp(3), ${at}::timestamp(3))
       ON CONFLICT ("store", "receiptHash") DO UPDATE SET "refundedAt" = COALESCE("Licence"."refundedAt", EXCLUDED."refundedAt")`;
   }
   return pingbackOk();

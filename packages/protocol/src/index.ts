@@ -49,8 +49,10 @@ export {
 export type { ConfigDoc, ConfigResponse, KillMode, LicencePolicy, SignedConfig } from './config';
 
 export {
+  codeLicenceSchema,
   householdSeatRequestSchema,
   LICENCE_DEV_SEED_LABEL,
+  LICENCE_KINDS,
   LICENCE_PLATFORMS,
   LICENCE_PRODUCTS,
   LICENCE_SEATS_MAX,
@@ -68,7 +70,6 @@ export {
   mailLinkRequestSchema,
   mailLinkResponseSchema,
   paymentStartRequestSchema,
-  paymentStartResponseSchema,
   purchaseRequestSchema,
   SAMSUNG_LIST_PAGES_MAX,
   SAMSUNG_ZONES,
@@ -86,11 +87,14 @@ export {
   seatSchema,
   storeRef,
   voucherCode,
+  WEB_PRODUCTS,
 } from './licence';
 export type {
+  CodeLicence,
   HouseholdSeatRequest,
   Licence,
   LicenceCheckRequest,
+  LicenceKind,
   LicencePlatform,
   LicenceProduct,
   LicenceRedeemRequest,
@@ -101,7 +105,6 @@ export type {
   MailLinkRequest,
   MailLinkResponse,
   PaymentStartRequest,
-  PaymentStartResponse,
   PurchaseRequest,
   SamsungListRequest,
   SamsungListResponse,
@@ -112,6 +115,7 @@ export type {
   SeatListResponse,
   SeatRemoveRefusal,
   SeatRemoveRequest,
+  WebProduct,
 } from './licence';
 
 export { compareVersions, licenceRuleFor, matchesRule, RULE_DAY_MS, trialEndsAt, versionParts } from './rules';

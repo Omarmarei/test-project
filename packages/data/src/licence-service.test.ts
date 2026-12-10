@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { backupCodeText, householdKeys, licenceKeys, newBoxKeyPair, openHouseholdLink, openSeatLabel, sealSeatLabel, sha256, signKeyPairFromSeed, signLicenceToken, toBase64Url, utf8 } from '@lablo/crypto';
-import { LICENCE_DEV_SEED_LABEL, SAMSUNG_LIST_PAGES_MAX, householdSeatRequestSchema, licenceCheckRequestSchema, licenceRedeemRequestSchema, mailLinkRequestSchema, purchaseRequestSchema, samsungListRequestSchema, seatListRequestSchema, seatRemoveRequestSchema } from '@lablo/protocol/licence';
+import { LICENCE_DEV_SEED_LABEL, SAMSUNG_LIST_PAGES_MAX, householdSeatRequestSchema, licenceCheckRequestSchema, licenceRedeemRequestSchema, mailLinkRequestSchema, paymentStartRequestSchema, purchaseRequestSchema, samsungListRequestSchema, seatListRequestSchema, seatRemoveRequestSchema } from '@lablo/protocol/licence';
 import type { SealedPayloadWire } from '@lablo/protocol/pairing';
 import { sealedPayloadSchema } from '@lablo/protocol/pairing';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -260,7 +260,7 @@ describe('LicenceService', () => {
   });
 
   it('gives the cached state first (`onCached`), then the check’s', async () => {
-    const t = setup({ respond: () => ({ body: answer({ serverNow: T0 + 1, state: 'licensed', licence: { kind: 'lifetime' } }) }) });
+    const t = setup({ respond: () => ({ body: answer({ serverNow: T0 + 1, state: 'licensed', licence: { kind: 'home' } }) }) });
     await put(t.factory, LICENCE_MASTER_KEY, { source: 'seed', master: toBase64Url(SEED) });
     await put(t.factory, LICENCE_TOKEN_KEY, JSON.parse(answer()));
     const cached: LicenceResult[] = [];
@@ -488,7 +488,7 @@ describe('LicenceService: no free trial after "Not now" (step 78x1a)', () => {
     const t = setup({ respond: lockedAnswer });
     await t.service.run({ ...DECLINED, household: { label: 'LG OLED55A1PVA' } });
     await t.service.run({ ...DECLINED, household: { label: 'LG OLED55A1PVA', code: CODES[1]! } });
-    await t.service.run({ ...DECLINED, purchase: { country: 'SA', store: 'fake', product: 'lifetime', receipt: 'fake-AbC_12-xyz' } });
+    await t.service.run({ ...DECLINED, purchase: { country: 'SA', store: 'fake', product: 'home', receipt: 'fake-AbC_12-xyz' } });
     await t.service.run({ ...DECLINED, voucher: '0123456789AB' });
     expect(t.sent.map((s) => s.url.slice(BASE.length))).toEqual(['/v1/licence/household', '/v1/licence/seat', '/v1/licence/purchase', '/v1/licence/redeem']);
     const schemas = [householdSeatRequestSchema, householdSeatRequestSchema, purchaseRequestSchema, licenceRedeemRequestSchema];
@@ -977,6 +977,86 @@ describe('LicenceService: the household’s mail link (decision 16, step 87g1)',
   });
 });
 
+describe('LicenceService: the payment start (decision 20, step 90b1)', () => {
+  const KEPT_KEY = fakeHouseholdKey(CODES[0]!);
+  const kept = { code: CODES[0], key: toBase64Url(KEPT_KEY) };
+  const master = { source: 'seed', master: toBase64Url(SEED) };
+  const HOUSEHOLD = householdKeys(KEPT_KEY);
+  const started = (): FakeResponse => ({ status: 204 });
+
+  async function ready(respond: () => FakeResponse | 'offline' = started, household: unknown = kept) {
+    const t = setup({ respond });
+    await put(t.factory, LICENCE_MASTER_KEY, master);
+    if (household !== null) await put(t.factory, LICENCE_HOUSEHOLD_KEY, household);
+    return t;
+  }
+
+  it('posts exactly the TV’s and the kept household’s four fields to `/v1/licence/payment`; a 204 is done', async () => {
+    const t = await ready();
+    expect(await t.service.paymentStart({ base: BASE })).toEqual({ ok: true });
+    expect(t.sent.map((s) => [s.url, s.method, s.headers])).toEqual([[BASE + '/v1/licence/payment', 'POST', { 'content-type': 'application/json' }]]);
+    const body = JSON.parse(t.sent[0]!.body!) as Record<string, unknown>;
+    expect(Object.keys(body)).toEqual(['tvId', 'secret', 'householdId', 'auth']);
+    expect(paymentStartRequestSchema.safeParse(body).success).toBe(true);
+    expect(body).toEqual({ tvId: SEED_KEYS.tvId, secret: SEED_KEYS.secret, householdId: HOUSEHOLD.householdId, auth: HOUSEHOLD.auth });
+    expect(t.keyed).toEqual([]);
+    expect(t.sent[0]!.body).not.toContain(CODES[0]!);
+  });
+
+  it('a kept code with no key (a restore’s): its key derived once and kept, then the start posted', async () => {
+    const t = await ready(undefined, { code: CODES[0] });
+    expect(await t.service.paymentStart({ base: BASE })).toEqual({ ok: true });
+    expect(await kv(t.factory, LICENCE_HOUSEHOLD_KEY)).toEqual(kept);
+    expect((JSON.parse(t.sent[0]!.body!) as { householdId: string }).householdId).toBe(HOUSEHOLD.householdId);
+  });
+
+  it('sends nothing without the TV’s kept key or a household (`refused`)', async () => {
+    const none = setup({ respond: started });
+    await put(none.factory, LICENCE_HOUSEHOLD_KEY, kept);
+    expect(await none.service.paymentStart({ base: BASE })).toEqual({ ok: false, failure: 'refused' });
+    const empty = await ready(undefined, null);
+    expect(await empty.service.paymentStart({ base: BASE })).toEqual({ ok: false, failure: 'refused' });
+    expect([none.sent, empty.sent]).toEqual([[], []]);
+  });
+
+  it('says why not: `unknown` for 404, `conflict` for 409 (no seat there), and a 200 is no 204 (`status`)', async () => {
+    const cases: [FakeResponse | 'offline', string][] = [
+      [{ status: 404 }, 'unknown'],
+      [{ status: 409 }, 'conflict'],
+      [{ status: 409, body: JSON.stringify({ error: 'conflict' }) }, 'conflict'],
+      [{ status: 400 }, 'refused'],
+      [{ status: 401 }, 'refused'],
+      [{ status: 429 }, 'rate'],
+      [{ status: 503 }, 'status'],
+      [{ status: 200 }, 'status'],
+      [{ status: 200, body: '{}' }, 'status'],
+      ['offline', 'network'],
+    ];
+    for (const [response, failure] of cases) {
+      const t = await ready(() => response);
+      expect(await t.service.paymentStart({ base: BASE }), JSON.stringify(response)).toEqual({ ok: false, failure });
+    }
+  });
+
+  it('gives up after the time limit (`timeout`)', async () => {
+    let wake = (): void => undefined;
+    const t = await ready(() => ({ body: '{}', beforeChunk: () => new Promise<void>((resolve) => (wake = resolve)) }));
+    const pending = t.service.paymentStart({ base: BASE });
+    for (let i = 0; i < 50 && t.sent.length === 0; i++) await settle();
+    await t.time.advance(LICENCE_TIMEOUT_MS);
+    expect(await pending).toEqual({ ok: false, failure: 'timeout' });
+    wake();
+    await settle();
+    expect(t.cancelled()).toBe(1);
+  });
+
+  it('refuses a base that isn’t the API’s origin, sending nothing', async () => {
+    const t = await ready();
+    for (const base of ['ftp://x', BASE + '/', BASE + '/v1', '']) await expect(t.service.paymentStart({ base }), base).rejects.toThrow(TypeError);
+    expect(t.sent).toEqual([]);
+  });
+});
+
 describe('LicenceService: Samsung’s lists’ CheckValues (step 76a1)', () => {
   const KEPT_KEY = fakeHouseholdKey(CODES[0]!);
   const kept = { code: CODES[0], key: toBase64Url(KEPT_KEY) };
@@ -1264,12 +1344,12 @@ describe('LicenceService: sending the code to a new TV (step 73b2b1)', () => {
 describe('LicenceService: a purchase and a voucher (step 74a2)', () => {
   const KEPT_KEY = fakeHouseholdKey(CODES[0]!);
   const kept = { code: CODES[0], key: toBase64Url(KEPT_KEY) };
-  const PURCHASE: LicencePurchase = { country: 'SA', store: 'fake', product: 'lifetime', receipt: 'fake-AbC_12-xyz' };
+  const PURCHASE: LicencePurchase = { country: 'SA', store: 'fake', product: 'home', receipt: 'fake-AbC_12-xyz' };
   const BUY: LicenceRunRequest = { ...REQUEST, purchase: PURCHASE };
   const VOUCHER = '0123456789AB';
   const REDEEM: LicenceRunRequest = { ...REQUEST, voucher: VOUCHER };
-  /** The answer: this TV licensed for life, in a household of two. */
-  const licensed = (): FakeResponse => ({ body: answer({ state: 'licensed', licence: { kind: 'lifetime' }, seats: 2 }) });
+  /** The answer: this TV licensed by a Home, in a household of two. */
+  const licensed = (): FakeResponse => ({ body: answer({ state: 'licensed', licence: { kind: 'home' }, seats: 2 }) });
 
   async function ready(respond: () => FakeResponse | 'offline' = licensed, household: unknown = kept) {
     const t = setup({ respond });
@@ -1288,7 +1368,7 @@ describe('LicenceService: a purchase and a voucher (step 74a2)', () => {
     expect(Object.keys(body)).toEqual(['tvId', 'secret', 'platform', 'appVersion', 'householdId', 'auth', 'country', 'store', 'product', 'receipt']);
     expect(purchaseRequestSchema.safeParse(body).success).toBe(true);
     const keys = householdKeys(KEPT_KEY);
-    expect(body).toEqual({ tvId: SEED_KEYS.tvId, secret: SEED_KEYS.secret, platform: 'webos', appVersion: '1.1.0', householdId: keys.householdId, auth: keys.auth, country: 'SA', store: 'fake', product: 'lifetime', receipt: PURCHASE.receipt });
+    expect(body).toEqual({ tvId: SEED_KEYS.tvId, secret: SEED_KEYS.secret, platform: 'webos', appVersion: '1.1.0', householdId: keys.householdId, auth: keys.auth, country: 'SA', store: 'fake', product: 'home', receipt: PURCHASE.receipt });
     // The code and its key never cross; no household made, no key derived.
     for (const secret of [CODES[0]!, kept.key]) expect(t.sent[0]!.body).not.toContain(secret);
     expect([t.codes, t.keyed]).toEqual([[], []]);
@@ -1296,11 +1376,13 @@ describe('LicenceService: a purchase and a voucher (step 74a2)', () => {
     expect(await kv(t.factory, LICENCE_HOUSEHOLD_KEY)).toEqual(kept);
   });
 
-  it('buys in Samsung’s store too, and a pass', async () => {
-    const t = await ready();
-    expect((await t.service.run({ ...REQUEST, purchase: { country: 'US', store: 'samsung', product: 'pass', receipt: '1234567890' } })).failure).toBeNull();
-    const body = JSON.parse(t.sent[0]!.body!) as Record<string, unknown>;
-    expect([body.country, body.store, body.product, body.receipt]).toEqual(['US', 'samsung', 'pass', '1234567890']);
+  it('buys in Samsung’s store too, a One, and the upgrade from One to Home', async () => {
+    for (const product of ['one', 'upgrade'] as const) {
+      const t = await ready();
+      expect((await t.service.run({ ...REQUEST, purchase: { country: 'US', store: 'samsung', product, receipt: '1234567890' } })).failure, product).toBeNull();
+      const body = JSON.parse(t.sent[0]!.body!) as Record<string, unknown>;
+      expect([body.country, body.store, body.product, body.receipt], product).toEqual(['US', 'samsung', product, '1234567890']);
+    }
   });
 
   it('buys for a restore’s kept code: its key derived and kept first, no new code', async () => {
@@ -1329,7 +1411,7 @@ describe('LicenceService: a purchase and a voucher (step 74a2)', () => {
       [{ status: 429 }, 'rate'],
       [{ status: 503 }, 'status'],
       ['offline', 'network'],
-      [{ body: answer({ state: 'licensed', licence: { kind: 'lifetime' } }, OTHER) }, 'bad-token'],
+      [{ body: answer({ state: 'licensed', licence: { kind: 'home' } }, OTHER) }, 'bad-token'],
     ];
     for (const [response, failure] of cases) {
       const t = await ready(() => response);
@@ -1341,7 +1423,7 @@ describe('LicenceService: a purchase and a voucher (step 74a2)', () => {
   });
 
   it('takes a purchase’s token only when it is no older than the kept one, as a check’s', async () => {
-    const t = await ready(() => ({ body: answer({ state: 'licensed', licence: { kind: 'lifetime' }, serverNow: T0 - DAY, expiresAt: T0 + DAY }) }));
+    const t = await ready(() => ({ body: answer({ state: 'licensed', licence: { kind: 'home' }, serverNow: T0 - DAY, expiresAt: T0 + DAY }) }));
     const newer = JSON.parse(answer({ serverNow: T0 })) as unknown;
     await put(t.factory, LICENCE_TOKEN_KEY, newer);
     const result = await t.service.run(BUY);
@@ -1375,7 +1457,7 @@ describe('LicenceService: a purchase and a voucher (step 74a2)', () => {
       [{ status: 429 }, 'rate'],
       [{ status: 503 }, 'status'],
       ['offline', 'network'],
-      [{ body: answer({ state: 'licensed', licence: { kind: 'lifetime' } }, OTHER) }, 'bad-token'],
+      [{ body: answer({ state: 'licensed', licence: { kind: 'home' } }, OTHER) }, 'bad-token'],
     ];
     for (const [response, failure] of cases) {
       const t = await ready(() => response, null);
@@ -1419,7 +1501,10 @@ describe('LicenceService: a purchase and a voucher (step 74a2)', () => {
       { ...REQUEST, purchase: { ...PURCHASE, country: 'SAU' } },
       { ...REQUEST, purchase: { ...PURCHASE, country: '' } },
       { ...REQUEST, purchase: { ...PURCHASE, store: 'paymentwall' as 'fake' } },
-      { ...REQUEST, purchase: { ...PURCHASE, product: 'month' as 'pass' } },
+      { ...REQUEST, purchase: { ...PURCHASE, product: 'month' as 'one' } },
+      // The old products (before decision 20): the pass is a voucher only, `lifetime` is Home's old name.
+      { ...REQUEST, purchase: { ...PURCHASE, product: 'pass' as 'one' } },
+      { ...REQUEST, purchase: { ...PURCHASE, product: 'lifetime' as 'home' } },
       { ...REQUEST, purchase: { ...PURCHASE, receipt: '' } },
       { ...REQUEST, purchase: { ...PURCHASE, receipt: 'a/b' } },
       { ...REQUEST, purchase: { ...PURCHASE, receipt: 'a"b' } },
@@ -1506,13 +1591,15 @@ describe('licenceHandlers', () => {
     expect(await client.call('linkProgress', { base: BASE, pairCode: 'ABCD2345' })).toEqual({ state: 'failed', failure: 'status' });
     // `householdId` (step 74a2): the kept household's; a purchase and a voucher are runs.
     expect(await client.call('householdId')).toBe(householdKeys(fakeHouseholdKey(CODES[0]!)).householdId);
-    expect((await client.call('run', { ...REQUEST, purchase: { country: 'SA', store: 'fake', product: 'pass', receipt: 'fake-1' } })).failure).toBeNull();
+    expect((await client.call('run', { ...REQUEST, purchase: { country: 'SA', store: 'fake', product: 'one', receipt: 'fake-1' } })).failure).toBeNull();
     expect((await client.call('run', { ...REQUEST, voucher: '0123456789AB' })).failure).toBeNull();
     // `samsungList` (step 76a1): the answer here is no key (`status`).
     expect(await client.call('samsungList', { base: BASE, list: 'products', country: 'AE' })).toEqual({ ok: false, failure: 'status' });
     expect(await client.call('samsungList', { base: BASE, list: 'purchases', country: 'AE', page: 1 })).toEqual({ ok: false, failure: 'status' });
     // `mailLink` (step 87g1): the answer here is no link (`status`).
     expect(await client.call('mailLink', { base: BASE })).toEqual({ ok: false, failure: 'status' });
+    // `paymentStart` (step 90b1): the answer here is a 200, not its 204 (`status`).
+    expect(await client.call('paymentStart', { base: BASE })).toEqual({ ok: false, failure: 'status' });
     expect(transport.requests.map((r) => r.url)).toEqual([
       BASE + '/v1/licence/check',
       BASE + '/v1/licence/seats',
@@ -1524,6 +1611,7 @@ describe('licenceHandlers', () => {
       BASE + '/v1/licence/samsung',
       BASE + '/v1/licence/samsung',
       BASE + '/v1/licence/mail-link',
+      BASE + '/v1/licence/payment',
     ]);
     client.close();
   });

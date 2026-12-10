@@ -84,7 +84,7 @@ const CASES: readonly Case[] = [
   {
     id: 'buy',
     switchId: 'buy-switch',
-    draw: (lang) => createElement(BuyPage, { lang, model: { kind: 'open', offers: [{ product: 'pass', amount: '19.99', currency: 'USD' }] }, order: null, contact: LEGAL_CONTACT, footer }),
+    draw: (lang) => createElement(BuyPage, { lang, model: { kind: 'open', offers: [{ product: 'one', amount: '12.99', currency: 'USD' }, { product: 'home', amount: '24.99', currency: 'USD' }] }, order: null, contact: LEGAL_CONTACT, footer }),
     href: (other) => `/buy?lang=${other}`,
   },
 ];

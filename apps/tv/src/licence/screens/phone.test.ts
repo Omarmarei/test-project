@@ -143,7 +143,7 @@ describe('"Buy on your phone" as drawn', () => {
   });
 
   it('the Buy screen: "Buy on your phone" first, before "I have a voucher", where it is offered', () => {
-    const shelf = { country: 'AE', offers: [{ product: 'pass' as const, price: 'AED 73.49' }] };
+    const shelf = { country: 'AE', offers: [{ product: 'one' as const, price: 'AED 73.49' }] };
     const on = BuyScreenView({ i18n: en, phase: 'ready', shelf, notice: null, web: true, row: () => idle, button: () => idle });
     const buttons = (tree: unknown) => walk(tree).filter((v) => String(propsOf(v)['testId']).startsWith('licence-buy-') && typeof propsOf(v)['label'] === 'string' && propsOf(v)['name'] === undefined && propsOf(v)['tone'] === undefined);
     expect(buttons(on).map((b) => [propsOf(b)['testId'], propsOf(b)['label']])).toEqual([

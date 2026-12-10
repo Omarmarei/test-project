@@ -33,10 +33,11 @@ import { openSettings, settingsRow, toSettingsRow } from './settings-rows';
  * - **A voucher** (a 1-year pass, made as support makes one: `pnpm licence voucher --kind pass`):
  *   Buy › "I have a voucher", typed with dashes; the real redeem route answers the pass, and the
  *   page says so and thanks. The server keeps it as the TV's own licence (`store` voucher).
- * - **Lifetime, bought on top:** the pass can still become lifetime, so "Buy a licence" stays.
+ * - **A Home, bought on top:** a pass can still become a One or a Home, so "Buy a licence" stays.
  *   The real household route makes the household (no code was kept), the fake store gives a
- *   receipt for its id, and the real purchase route takes it: a Licence row on the household,
- *   `store` fake, the receipt's hash. The code the purchase made shows; "Done": lifetime, thanks.
+ *   receipt for its id, and the real purchase route takes it: a `home` Licence row on the
+ *   household with no end, `store` fake, the receipt's hash. The code the purchase made shows;
+ *   "Done": licensed with no end, thanks.
  * - **No plaintext:** the code and the household key are in no request the API received.
  */
 
@@ -80,7 +81,7 @@ function licences(householdId: string | null, tvIdHash: string): Promise<Licence
 }
 
 /** One voucher of `kind`, made as support makes one: `pnpm licence voucher --kind <kind> --yes` on `lablo_e2e`. */
-function makeVoucher(kind: 'pass' | 'lifetime'): string {
+function makeVoucher(kind: 'one' | 'home' | 'pass'): string {
   const tsx = createRequire(path.join(ROOT, 'package.json')).resolve('tsx/cli');
   const result = spawnSync(process.execPath, [tsx, 'apps/web/admin/licence.ts', 'voucher', '--kind', kind, '--yes'], {
     cwd: ROOT,
@@ -145,7 +146,7 @@ for (const { locale, tag } of [
   const words = tag === 'ar' ? AR : ENGLISH;
   const next = tag === 'ar' ? 'LEFT' : 'RIGHT';
 
-  test(`a pass by voucher, then lifetime bought with the fake store, on the real API (${locale})`, async ({ page }) => {
+  test(`a pass by voucher, then a Home bought with the fake store, on the real API (${locale})`, async ({ page }) => {
     test.setTimeout(240_000);
     const errors = trackErrors(page);
     const remote = new RemoteDriver(page);
@@ -191,7 +192,7 @@ for (const { locale, tag } of [
       });
 
       let code = '';
-      await test.step('lifetime on top: the real household and purchase routes with the fake store\'s receipt; the code it made', async () => {
+      await test.step('a Home on top: the real household and purchase routes with the fake store\'s receipt; the code it made', async () => {
         await openBuy();
         await remote.go('DOWN', 'licence-buy/offers/1');
         await remote.press('OK');
@@ -203,15 +204,15 @@ for (const { locale, tag } of [
         expect(front.forwarded.filter((f) => f.path === '/v1/licence/household' && f.method === 'POST').map((f) => f.status)).toEqual([200]);
         expect(front.forwarded.filter((f) => f.path === '/v1/licence/purchase' && f.method === 'POST').map((f) => f.status)).toEqual([200]);
         const purchase = JSON.parse(front.received.find((r) => r.path === '/v1/licence/purchase' && r.method === 'POST')!.body.toString('utf8')) as Record<string, unknown>;
-        expect([purchase.householdId, purchase.store, purchase.product, purchase.country]).toEqual([keys.householdId, 'fake', 'lifetime', 'US']);
+        expect([purchase.householdId, purchase.store, purchase.product, purchase.country]).toEqual([keys.householdId, 'fake', 'home', 'US']);
         expect(String(purchase.receipt)).toMatch(/^fake-[0-9a-f]{32}$/);
-        // The household's lifetime, from the fake store; the voucher's pass moved to the household with the seat.
+        // The household's Home, from the fake store, with no end; the voucher's pass moved to the household with the seat.
         const kept = await licences(keys.householdId, tokenHash(tv.tvId)!);
-        expect(kept.filter((l) => l.store === 'fake').map((l) => [l.householdId, l.kind, l.until])).toEqual([[keys.householdId, 'lifetime', null]]);
+        expect(kept.filter((l) => l.store === 'fake').map((l) => [l.householdId, l.kind, l.until])).toEqual([[keys.householdId, 'home', null]]);
         for (const received of front.received) expect(leaks(received.body.toString('utf8'), [code, toBase64Url(key), toBase64Url(keys.labelKey)]), received.path).toEqual([]);
       });
 
-      await test.step('"Done": lifetime, thanks, and no "Buy a licence"', async () => {
+      await test.step('"Done": licensed with no end, thanks, and no "Buy a licence"', async () => {
         await remote.press('OK');
         await expect.poll(() => focus(page)).toMatch(/^licence\/actions\//);
         expect(await text(page, 'licence-heading')).toBe(words['licence.lifetime']);

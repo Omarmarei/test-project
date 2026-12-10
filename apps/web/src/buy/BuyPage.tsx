@@ -22,7 +22,7 @@
  * sent by itself (`RemindForm`, `/v1/buyer/remind`) before Buy leaves the page; the order's body
  * stays as it was.
  */
-import type { LicenceProduct } from '@lablo/protocol';
+import type { WebProduct } from '@lablo/protocol';
 import type { ReactNode } from 'react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { BuyApi, RemindApi } from '../phone/api';
@@ -72,8 +72,8 @@ export interface BuyPageProps {
   readonly remindApi?: RemindApi;
 }
 
-const NAME: Readonly<Record<LicenceProduct, MessageKey>> = { pass: 'buy.pass', lifetime: 'buy.lifetime' };
-const LINE: Readonly<Record<LicenceProduct, MessageKey>> = { pass: 'buy.passLine', lifetime: 'buy.lifetimeLine' };
+const NAME: Readonly<Record<WebProduct, MessageKey>> = { one: 'buy.one', home: 'buy.home' };
+const LINE: Readonly<Record<WebProduct, MessageKey>> = { one: 'buy.oneLine', home: 'buy.homeLine' };
 
 const localStore: StorageOf = () => window.localStorage;
 const wait = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
@@ -125,7 +125,7 @@ export function BuyPage({ lang, model, order: givenOrder, household = null, paid
     };
   }, [api, order, polling]);
 
-  async function buy(product: LicenceProduct): Promise<void> {
+  async function buy(product: WebProduct): Promise<void> {
     // An address that isn't one is said here, before any order (the order's route would refuse it).
     // An email field's value never has outer spaces (HTML's value sanitization): spaces alone are ''.
     if (box && email.trim() !== '' && address === null) {
@@ -308,8 +308,8 @@ export function BuyPage({ lang, model, order: givenOrder, household = null, paid
       );
     }
     const busy = view.kind === 'ordering';
-    // A TV's QR (step 78w4a): the licence goes to the TV's code, so a pass counts from the payment and there's no code to type.
-    const line = (product: LicenceProduct): MessageKey => (tv !== null && product === 'pass' ? 'buy.tvPassLine' : LINE[product]);
+    // A TV's QR (step 78w4a): the licence goes to the TV's code, and a One covers the TV that showed the QR (step 90b1).
+    const line = (product: WebProduct): MessageKey => (tv !== null && product === 'one' ? 'buy.tvOneLine' : LINE[product]);
     return (
       <>
         {model.offers.length === 0 ? (
@@ -329,7 +329,7 @@ export function BuyPage({ lang, model, order: givenOrder, household = null, paid
             {/* `role="list"`: Safari drops the list's role along with its bullets. Each button ("Buy for …") is described by its card's name. */}
             <ul className="buy__offers" role="list">
               {model.offers.map((offer) => (
-                <li key={offer.product} className={`site-page__card buy__offer${offer.product === 'lifetime' ? ' buy__offer--lifetime' : ''}`} data-testid={`buy-offer-${offer.product}`}>
+                <li key={offer.product} className={`site-page__card buy__offer${offer.product === 'home' ? ' buy__offer--home' : ''}`} data-testid={`buy-offer-${offer.product}`}>
                   <h2 className="buy__name" id={`buy-name-${offer.product}`}>
                     {t(NAME[offer.product])}
                   </h2>
@@ -443,7 +443,6 @@ export function BuyPage({ lang, model, order: givenOrder, household = null, paid
             </button>
             <p className="site-page__p">{t('buy.use')}</p>
             <p className="site-page__p">{t('buy.useLocked')}</p>
-            {view.kept.product === 'pass' ? <p className="site-page__p">{t('buy.passStarts')}</p> : null}
           </>
         );
       case 'saved':

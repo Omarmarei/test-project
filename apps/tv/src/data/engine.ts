@@ -176,6 +176,8 @@ import type {
   LicenceLinkResult,
   LicenceMailLinkRequest,
   LicenceMailLinkResult,
+  LicencePaymentStartRequest,
+  LicencePaymentStartResult,
   LicenceRemoveRequest,
   LicenceResult,
   LicenceRunRequest,
@@ -1084,6 +1086,16 @@ export class DataEngine {
     const start = this.options.startLicenceWorker;
     if (start === undefined) return Promise.reject(new Error('This data engine has no licence worker'));
     return this.withWorker('licence', start, createLicenceClient, (client) => client.call('mailLink', request));
+  }
+
+  /**
+   * Tells the server this TV is about to pay for the kept household at Paymentwall (decision 20,
+   * step 90b1), from a licence worker of its own: the One the payment brings then covers this TV.
+   */
+  licencePaymentStart(request: LicencePaymentStartRequest): Promise<LicencePaymentStartResult> {
+    const start = this.options.startLicenceWorker;
+    if (start === undefined) return Promise.reject(new Error('This data engine has no licence worker'));
+    return this.withWorker('licence', start, createLicenceClient, (client) => client.call('paymentStart', request));
   }
 
   /** Frees a seat of the household (step 73b1), in a licence worker of its own; answers the TVs left. */

@@ -69,8 +69,8 @@ function newCode(): string {
   return Array.from(randomBytes(12), (byte) => CROCKFORD[byte % 32]).join('');
 }
 
-/** A voucher row: only its code's hash, as the admin CLI will make it. */
-async function voucher(code: string, maxUses = 1, kind = 'lifetime', uses = 0): Promise<void> {
+/** A voucher row: only its code's hash, as the admin CLI will make it; a Home by default (a beta tester's, decision 20). */
+async function voucher(code: string, maxUses = 1, kind = 'home', uses = 0): Promise<void> {
   await client.voucher.create({ data: { codeHash: voucherHash(code), kind, maxUses, uses, createdAt: new Date(T0 - DAY) } });
 }
 
@@ -216,22 +216,22 @@ describe('the platform', () => {
 });
 
 describe('a voucher', () => {
-  it('gives a TV with no household a lifetime licence of its own: the token says licensed, the voucher counts one use', async () => {
+  it('gives a TV with no household a Home licence of its own: the token says licensed, the voucher counts one use', async () => {
     const tv = newTv();
     const code = newCode();
     await voucher(code, 2);
     const doc = tokenDoc(await redeem(tv, code, locked()));
-    expect(doc).toStrictEqual({ v: 1, tvIdHash: tv.tvIdHash, state: 'licensed', seats: 0, serverNow: T0, expiresAt: T0 + WEEK, licence: { kind: 'lifetime' } });
+    expect(doc).toStrictEqual({ v: 1, tvIdHash: tv.tvIdHash, state: 'licensed', seats: 0, serverNow: T0, expiresAt: T0 + WEEK, licence: { kind: 'home' } });
     const codeHash = toBase64Url(sha256(utf8(code)));
     expect(voucherHash(code)).toBe(codeHash);
     expect(voucherReceiptHash(codeHash, tv.tvIdHash)).toBe(toBase64Url(sha256(utf8(`${codeHash}:${tv.tvIdHash}`))));
     expect(await licences()).toStrictEqual([
-      { householdId: null, tvIdHash: tv.tvIdHash, kind: 'lifetime', until: null, store: 'voucher', receiptHash: voucherReceiptHash(codeHash, tv.tvIdHash), voucherHash: codeHash, refundedAt: null, createdAt: new Date(T0) },
+      { householdId: null, tvIdHash: tv.tvIdHash, kind: 'home', until: null, store: 'voucher', receiptHash: voucherReceiptHash(codeHash, tv.tvIdHash), voucherHash: codeHash, refundedAt: null, createdAt: new Date(T0) },
     ]);
     expect(await client.voucher.findUnique({ where: { codeHash } })).toMatchObject({ uses: 1, maxUses: 2 });
     // Its next check sees it.
     clock = T0 + 100 * DAY;
-    expect(tokenDoc(await check(tv, locked()))).toMatchObject({ state: 'licensed', licence: { kind: 'lifetime' } });
+    expect(tokenDoc(await check(tv, locked()))).toMatchObject({ state: 'licensed', licence: { kind: 'home' } });
   });
 
   it('stays the TV’s own while other TVs sit in households', async () => {
@@ -254,7 +254,7 @@ describe('a voucher', () => {
     const lock = newCode();
     await voucher(lock, 1, 'lock');
     await expect(redeemLicence(deps({ db: () => failing }), request('redeem', { ...tvBody(tv), code: lock }))).rejects.toThrow('boom');
-    expect(await client.voucher.findMany({ orderBy: { kind: 'asc' }, select: { kind: true, uses: true } })).toStrictEqual([{ kind: 'lifetime', uses: 0 }, { kind: 'lock', uses: 0 }]);
+    expect(await client.voucher.findMany({ orderBy: { kind: 'asc' }, select: { kind: true, uses: true } })).toStrictEqual([{ kind: 'home', uses: 0 }, { kind: 'lock', uses: 0 }]);
   });
 
   it('registers a TV that never checked, with the platform it names', async () => {
@@ -284,7 +284,7 @@ describe('a voucher', () => {
     expect(tokenDoc(await redeem(tv, code, locked()))).toMatchObject({ state: 'licensed', seats: 2 });
     expect(await licences()).toMatchObject([{ householdId: home.householdId, tvIdHash: null, store: 'voucher' }]);
     clock = T0 + 100 * DAY;
-    expect(tokenDoc(await check(other, locked()))).toMatchObject({ state: 'licensed', seats: 2, licence: { kind: 'lifetime' } });
+    expect(tokenDoc(await check(other, locked()))).toMatchObject({ state: 'licensed', seats: 2, licence: { kind: 'home' }, codeLicence: { kind: 'home' } });
   });
 
   it('redeemed again by the same TV answers its token and uses nothing more', async () => {
@@ -321,7 +321,7 @@ describe('a voucher', () => {
 
   it('with one use left, taken by two TVs at once: one is licensed, the other refused', async () => {
     const code = newCode();
-    await voucher(code, 2, 'lifetime', 1);
+    await voucher(code, 2, 'home', 1);
     const [one, two] = [newTv(), newTv()];
     await check(one);
     await check(two);

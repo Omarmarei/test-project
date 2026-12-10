@@ -259,7 +259,7 @@ describe('the landing page in the new look (step 89d)', () => {
     expect(HOME_PRICES_ENV).toBe(SALE_PRICES_ENV);
     expect(homeHasPrices({})).toBe(false);
     expect(homeHasPrices({ LABLO_WEB_PRICES: '' })).toBe(false);
-    expect(homeHasPrices({ LABLO_WEB_PRICES: '{"*":{"pass":"19.99 USD"}}' })).toBe(true);
+    expect(homeHasPrices({ LABLO_WEB_PRICES: '{"*":{"currency":"USD","one":"12.99","home":"24.99"}}' })).toBe(true);
     expect(homeHasPrices({ LABLO_WEB_PRICES: 'not json' })).toBe(true);
     expect(homeHasPrices({ LABLO_STORE_TIZEN: TIZEN })).toBe(false);
   });

@@ -36,7 +36,7 @@ const params = (fields: Record<string, string>): Map<string, string> => new Map(
 const pingbackUrl = (fields: Record<string, string> | string): string =>
   `https://lablo.example/v1/licence/paymentwall?${typeof fields === 'string' ? fields : new URLSearchParams(fields).toString()}`;
 
-const PURCHASE = { uid: 'u1', goodsid: 'LABLO_LIFETIME', slength: '', speriod: '', type: '0', ref: 'b1493096790', sign_version: '3', sig: 'f'.repeat(64) };
+const PURCHASE = { uid: 'u1', goodsid: 'LABLO_HOME', slength: '', speriod: '', type: '0', ref: 'b1493096790', sign_version: '3', sig: 'f'.repeat(64) };
 
 describe('the signature (version 3)', () => {
   it('is SHA-256 hex over every parameter but sig, sorted, joined with nothing between, the secret appended', () => {
@@ -50,9 +50,10 @@ describe('the signature (version 3)', () => {
   });
 
   it('signs is_test, reason and a custom parameter too', () => {
-    const refund = { uid: 'H'.repeat(43), goodsid: 'LABLO_PASS_1Y', slength: '', speriod: '', type: '2', ref: 'b123', is_test: '1', reason: '9', REVENUE: '9.99', sign_version: '3' };
-    expect(pingbackSignature(params(refund), SECRET)).toBe('a47f6b4d306c7d77dd9d13edbc5e2909cb258e76e3138e2c4a3e8f30faf3b855');
-    expect(pingbackSignature(params(refund), OTHER)).toBe('076771bf615655db8b835328849de47e109467e02c69be7dac8d8640cdae1a17');
+    // Python's hashlib over the same sorted fields (step 90b1: the One's id).
+    const refund = { uid: 'H'.repeat(43), goodsid: 'LABLO_ONE', slength: '', speriod: '', type: '2', ref: 'b123', is_test: '1', reason: '9', REVENUE: '9.99', sign_version: '3' };
+    expect(pingbackSignature(params(refund), SECRET)).toBe('cb9c291fb7e61bcfa9a8fbd786a1f680fb5399897a937112a1c6266d9a48ee1e');
+    expect(pingbackSignature(params(refund), OTHER)).toBe('c426cbda50552fc11f0f457dc8aafea4285325a0796f4f99308053c6315ca78c');
   });
 
   it('sorts by byte order (capitals, the underscore, small letters) and signs the values’ UTF-8', () => {
@@ -77,7 +78,7 @@ describe('the signature (version 3)', () => {
     expect(signedByPaymentwall(params({ ...fields }), SECRET)).toBe(false);
     expect(signedByPaymentwall(params({ ...fields, sig: '' }), SECRET)).toBe(false);
     // A value changed, a parameter added or taken away.
-    expect(signedByPaymentwall(params({ ...fields, goodsid: 'LABLO_PASS_1Y', sig }), SECRET)).toBe(false);
+    expect(signedByPaymentwall(params({ ...fields, goodsid: 'LABLO_ONE', sig }), SECRET)).toBe(false);
     expect(signedByPaymentwall(params({ ...fields, is_test: '1', sig }), SECRET)).toBe(false);
     const fewer = { ...fields, sig };
     delete (fewer as Partial<typeof fewer>).slength;
@@ -89,10 +90,10 @@ describe('the query', () => {
   const read = (fields: Record<string, string> | string) => pingbackQuery(pingbackUrl(fields));
 
   it('gives every parameter, decoded as PHP’s $_GET decodes them', () => {
-    const got = read('uid=u%2B1&goodsid=LABLO_LIFETIME&slength=&speriod=&type=0&ref=b%201+2&sign_version=3&sig=abc&REVENUE=9.99');
+    const got = read('uid=u%2B1&goodsid=LABLO_HOME&slength=&speriod=&type=0&ref=b%201+2&sign_version=3&sig=abc&REVENUE=9.99');
     expect(got.ok && [...got.params]).toStrictEqual([
       ['uid', 'u+1'],
-      ['goodsid', 'LABLO_LIFETIME'],
+      ['goodsid', 'LABLO_HOME'],
       ['slength', ''],
       ['speriod', ''],
       ['type', '0'],
@@ -274,17 +275,22 @@ describe('the uid (step 75a1)', () => {
 
 describe('the price (step 75a1)', () => {
   it('has a floor in US dollars per product, far below a real price', () => {
-    expect(PAYMENTWALL_FLOOR_USD).toStrictEqual({ pass: 5, lifetime: 15 });
+    // Step 90b1 (decision 20): under the lowest local price of each (Egypt's, about US$6, 10 and 4).
+    expect(PAYMENTWALL_FLOOR_USD).toStrictEqual({ one: 3, home: 5, upgrade: 2 });
   });
 
   it('takes a payment in dollars and cents at the floor or above', () => {
     for (const paid of ['5', '5.00', '5.000001', '5.1', '19.99', '1000000', '9999999.999999']) expect(paidAtLeast(paid, 5), paid).toBe(true);
-    expect(paidAtLeast('15', 15)).toBe(true);
-    expect(paidAtLeast('49.99', 15)).toBe(true);
+    expect(paidAtLeast('3', PAYMENTWALL_FLOOR_USD.one)).toBe(true);
+    expect(paidAtLeast('2', PAYMENTWALL_FLOOR_USD.upgrade)).toBe(true);
+    expect(paidAtLeast('12.99', PAYMENTWALL_FLOOR_USD.one)).toBe(true);
+    expect(paidAtLeast('24.99', PAYMENTWALL_FLOOR_USD.home)).toBe(true);
   });
 
   it('refuses one under the floor, none, or one that is not a plain amount', () => {
-    for (const paid of ['4.99', '4.999999', '0', '0.30', '14.99']) expect(paidAtLeast(paid, paid === '14.99' ? 15 : 5), paid).toBe(false);
+    for (const paid of ['4.99', '4.999999', '0', '0.30']) expect(paidAtLeast(paid, 5), paid).toBe(false);
+    expect(paidAtLeast('2.99', PAYMENTWALL_FLOOR_USD.one)).toBe(false);
+    expect(paidAtLeast('1.99', PAYMENTWALL_FLOOR_USD.upgrade)).toBe(false);
     for (const paid of [undefined, '', 'abc', '-50', '+50', '1e3', '49,99', ' 49.99', '49.99 ', '.5', '5.', '0x20', '49.9999999', '10000000', 'Infinity', 'NaN']) expect(paidAtLeast(paid, 5), String(paid)).toBe(false);
   });
 });
@@ -317,10 +323,11 @@ describe('the web widget’s URL (step 78w2)', () => {
   const SETUP = { projectKey: 'test-project-key-71c2', secretKey: SECRET };
   const UID = 'o0123456789abcdef0123456789abcdef';
   const AT = Date.UTC(2026, 11, 3, 9, 0, 0);
-  const ORDER: WidgetOrder = { uid: UID, productId: 'LABLO_LIFETIME', name: 'Lablo: Lifetime licence', amount: '49.99', currency: 'USD', lang: 'en', at: AT, successUrl: `https://lablo.example/buy?order=${UID}` };
-  // «لابلو: ترخيص لمدة سنة», built from its code points.
-  const AR_NAME = String.fromCharCode(0x644, 0x627, 0x628, 0x644, 0x648, 0x3a, 0x20, 0x62a, 0x631, 0x62e, 0x64a, 0x635, 0x20, 0x644, 0x645, 0x62f, 0x629, 0x20, 0x633, 0x646, 0x629);
-  const AR: WidgetOrder = { ...ORDER, productId: 'LABLO_PASS_1Y', name: AR_NAME, amount: '75.00', currency: 'SAR', lang: 'ar' };
+  // Step 90b1 (decision 20): a Home at the default price, and a One in Saudi riyals; the signatures are Python's hashlib's.
+  const ORDER: WidgetOrder = { uid: UID, productId: 'LABLO_HOME', name: 'Lablo: Home, for up to 5 TVs', amount: '24.99', currency: 'USD', lang: 'en', at: AT, successUrl: `https://lablo.example/buy?order=${UID}` };
+  // «لابلو: ترخيص لتلفزيون واحد», built from its code points.
+  const AR_NAME = String.fromCharCode(0x644, 0x627, 0x628, 0x644, 0x648, 0x3a, 0x20, 0x62a, 0x631, 0x62e, 0x64a, 0x635, 0x20, 0x644, 0x62a, 0x644, 0x641, 0x632, 0x64a, 0x648, 0x646, 0x20, 0x648, 0x627, 0x62d, 0x62f);
+  const AR: WidgetOrder = { ...ORDER, productId: 'LABLO_ONE', name: AR_NAME, amount: '49.00', currency: 'SAR', lang: 'ar' };
 
   /** The URL's parameters, decoded as Paymentwall's PHP decodes them. */
   const paramsOf = (url: string): Map<string, string> => new Map(new URL(url).searchParams);
@@ -335,17 +342,17 @@ describe('the web widget’s URL (step 78w2)', () => {
       uid: UID,
       widget: 'pw',
       ps: 'all',
-      ag_external_id: 'LABLO_LIFETIME',
-      ag_name: 'Lablo: Lifetime licence',
+      ag_external_id: 'LABLO_HOME',
+      ag_name: 'Lablo: Home, for up to 5 TVs',
       ag_type: 'fixed',
-      amount: '49.99',
+      amount: '24.99',
       currencyCode: 'USD',
       lang: 'en',
       'history[registration_date]': '1796288400',
       ts: '1796288400',
       success_url: `https://lablo.example/buy?order=${UID}`,
       sign_version: '3',
-      sign: '33c466bf50fe15cdf7066ec5df56be2897c754520e4fffb8fde0d7a1fffc6dcc',
+      sign: '6d77065137801cb8a6d02fa80b59446ba695396da40f6cb7ef28d0eebeca9f9c',
     });
     // The secret never travels.
     expect(url.href).not.toContain(SECRET);
@@ -354,28 +361,29 @@ describe('the web widget’s URL (step 78w2)', () => {
   it('is signed as Python’s hashlib signs it: every parameter sorted, joined, the secret appended, SHA-256', () => {
     const params = paramsOf(paymentwallWidgetUrl(SETUP, ORDER));
     params.delete('sign');
-    expect(widgetSignature(params, SECRET)).toBe('33c466bf50fe15cdf7066ec5df56be2897c754520e4fffb8fde0d7a1fffc6dcc');
-    expect(widgetSignature(params, OTHER)).toBe('83295295af0f861b669aa8364a291c7508b69ed871f4675fd127c97a539505ec');
-    expect(paramsOf(paymentwallWidgetUrl({ ...SETUP, secretKey: OTHER }, ORDER)).get('sign')).toBe('83295295af0f861b669aa8364a291c7508b69ed871f4675fd127c97a539505ec');
+    expect(widgetSignature(params, SECRET)).toBe('6d77065137801cb8a6d02fa80b59446ba695396da40f6cb7ef28d0eebeca9f9c');
+    expect(widgetSignature(params, OTHER)).toBe('d324f71ecbb7a32f4c368cc4de78b93b419f712f1b1dba7c3a8b6221ea53a243');
+    expect(paramsOf(paymentwallWidgetUrl({ ...SETUP, secretKey: OTHER }, ORDER)).get('sign')).toBe('d324f71ecbb7a32f4c368cc4de78b93b419f712f1b1dba7c3a8b6221ea53a243');
   });
 
   // Step 87b1 (decision 16): the address a buyer gave for the code mail, and nothing else about them.
   it('carries the buyer’s email when they gave one, signed with the rest; null or absent adds nothing', () => {
     const params = paramsOf(paymentwallWidgetUrl(SETUP, { ...ORDER, email: 'buyer@example.com' }));
     expect(params.get('email')).toBe('buyer@example.com');
-    // Python's hashlib over the same sorted fields (the control without the address is the pinned 33c466bf… above).
-    expect(params.get('sign')).toBe('32045f27c2d9158d45a6be025bec25eb20992a3e52e593d19243523abd69dbe1');
+    // Python's hashlib over the same sorted fields (the control without the address is the pinned 6d770651… above).
+    expect(params.get('sign')).toBe('fe9eedddf07e54eb4e21f8e648b07e512b7c4d080b5feecdb0040e5e47a9d53e');
     const without = paramsOf(paymentwallWidgetUrl(SETUP, ORDER));
     expect([...params.keys()].filter((name) => !without.has(name))).toStrictEqual(['email']);
     for (const email of [null, undefined]) expect(paramsOf(paymentwallWidgetUrl(SETUP, { ...ORDER, email }))).toStrictEqual(without);
   });
 
-  it('signs an Arabic name’s UTF-8, a pass and another currency', () => {
+  it('signs an Arabic name’s UTF-8, a One and another currency', () => {
     const params = paramsOf(paymentwallWidgetUrl(SETUP, AR));
     expect(params.get('ag_name')).toBe(AR_NAME);
+    expect(params.get('ag_external_id')).toBe('LABLO_ONE');
     expect(params.get('lang')).toBe('ar');
-    expect(params.get('sign')).toBe('33eab309a3a6cd9d048ece9518870b6787cbede8fd3d8a4fc105dc5b35286892');
-    expect(paramsOf(paymentwallWidgetUrl({ ...SETUP, secretKey: OTHER }, AR)).get('sign')).toBe('2780ee3ff404e4f83292499db9ae6920efa0e91240216a9640096c374b6fc9c1');
+    expect(params.get('sign')).toBe('fbd2e327921bb10063becd7f4b52b5ce8235ecd92abc4ebbbc86364f8c91f762');
+    expect(paramsOf(paymentwallWidgetUrl({ ...SETUP, secretKey: OTHER }, AR)).get('sign')).toBe('64fb1b363084c9939bc10f64a6bebe2795b9b033921661b980cf09317fe9c135');
   });
 
   it('counts its time in whole seconds', () => {

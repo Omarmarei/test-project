@@ -248,6 +248,8 @@ export type {
   LicenceLinkResult,
   LicenceMailLinkRequest,
   LicenceMailLinkResult,
+  LicencePaymentStartRequest,
+  LicencePaymentStartResult,
   LicencePurchase,
   LicenceRemoveRequest,
   LicenceResult,

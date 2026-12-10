@@ -189,7 +189,7 @@ For a form Omar makes (any form tool; the answers are his, not the repo's). Ask 
 - [ ] **The remote config's sampling** (`tunables.telemetrySampling`) unset or 1 for every kind while the beta runs.
 - [ ] **Testers:** 10 to 30, in the GCC and North America; both brands; TV years spread from 2020 (both brands) to now, at least one 2020 Samsung among them; at least five who read Arabic natively (one of them also does step 46's read of `listing-ar.md` and this invitation); every one with their own provider.
 - [ ] **The form** made from the questions above, in English and Arabic, and its link added to the invitation.
-- [ ] **One `lifetime` voucher per tester** (`pnpm licence voucher --kind lifetime --count <testers> --yes` against production, after step 34): the codes print once, so paste each into its tester's invitation straight away and keep the list only where the store accounts are kept. A tester who must see the lock also gets a `lock` code, redeemed before the lifetime one.
+- [ ] **One `home` voucher per tester** (step 90's Q3; `pnpm licence voucher --kind home --count <testers> --yes` against production, after step 34): the codes print once, so paste each into its tester's invitation straight away and keep the list only where the store accounts are kept. A tester who must see the lock also gets a `lock` code, redeemed before the home one.
 - [ ] **The support inbox** (`info@lablo.net`) watched daily during the beta.
 
 **During the two weeks**

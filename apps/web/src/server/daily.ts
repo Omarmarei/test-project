@@ -80,7 +80,7 @@ export interface DailyCounts {
   readonly mailsToday: number | null;
   readonly codesExpired: number;
   readonly buyerRows: number;
-  /** Rows about a pass deleted 30 days after its end, or with a lifetime licence or none (step 87d). */
+  /** Rows about a pass deleted 30 days after its end, or with a licence that never ends or none (step 87d). */
   readonly endedRows: number;
   /** Reminders' claims deleted once their end passed. */
   readonly reminderClaims: number;

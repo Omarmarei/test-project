@@ -1,5 +1,6 @@
 import { createHash, randomBytes } from 'node:crypto';
 import type { APIRequestContext, Page } from '@playwright/test';
+import type { WebProduct } from '@lablo/protocol';
 import { phoneCsp } from '../next.config';
 import { t } from '../src/phone/catalog';
 import type { Lang } from '../src/phone/lang';
@@ -43,15 +44,21 @@ async function openWithHeaders(page: Page, path: string): Promise<void> {
   await expect(page.locator('meta[name="referrer"]')).toHaveAttribute('content', 'no-referrer');
 }
 
-for (const lang of ['en', 'ar'] as const satisfies readonly Lang[]) {
-  test(`${lang}: the buy page’s "Lost your code?" asks for the address, the mail’s link makes a new code on the press only, once`, async ({ page, request, address, requests }) => {
+// Decision 20 (step 90b1): a One in English, a Home in Arabic; the new code keeps its order's product.
+const CASES = [
+  { lang: 'en', product: 'one', goodsid: 'LABLO_ONE' },
+  { lang: 'ar', product: 'home', goodsid: 'LABLO_HOME' },
+] as const satisfies readonly { lang: Lang; product: WebProduct; goodsid: string }[];
+
+for (const { lang, product, goodsid } of CASES) {
+  test(`${lang}: the buy page’s "Lost your code?" asks for the address, the mail’s link makes a new code (a ${product === 'one' ? 'One' : 'Home'}) on the press only, once`, async ({ page, request, address, requests }) => {
     const email = `e2e-lost-${lang}-${hex(6)}@example.com`;
-    const made = await request.post('/v1/licence/order', { headers: { 'x-forwarded-for': address }, data: { product: 'pass', lang, email } });
+    const made = await request.post('/v1/licence/order', { headers: { 'x-forwarded-for': address }, data: { product, lang, email } });
     expect(made.status()).toBe(201);
     const { order, code } = (await made.json()) as { order: string; code: string };
     let fresh = '';
     try {
-      const paid = await orderPingback(request, address, order, 'LABLO_PASS_1Y', '0', `e2e-87e2-${hex(6)}`);
+      const paid = await orderPingback(request, address, order, goodsid, '0', `e2e-87e2-${hex(6)}`);
       expect([paid.status(), await paid.text()]).toEqual([200, 'OK']);
       // The code mail (step 87b1) goes after the pingback's answer.
       await expect.poll(async () => (await mails(request, email)).length, { timeout: 10_000 }).toBe(1);
@@ -134,16 +141,17 @@ for (const lang of ['en', 'ar'] as const satisfies readonly Lang[]) {
       await expect(result).toBeFocused();
       await expect(page.getByTestId('lost-new-title')).toHaveText(t(lang, 'lost.new.doneTitle'));
       await expect(page.getByTestId('lost-new-press')).toHaveCount(0);
-      await expect(page.getByTestId('lost-new-product')).toHaveText(t(lang, 'buy.pass'));
+      await expect(page.getByTestId('lost-new-product')).toHaveText(t(lang, product === 'one' ? 'buy.one' : 'buy.home'));
       await expect(page.getByTestId('lost-new-use')).toHaveText(t(lang, 'buy.use'));
-      await expect(page.getByTestId('lost-new-pass')).toHaveText(t(lang, 'buy.passStarts'));
+      // Neither product ends: no line about when a year starts.
+      await expect(page.getByTestId('lost-new-pass')).toHaveCount(0);
       const shown = (await page.getByTestId('lost-new-code').textContent()) ?? '';
       expect(shown).toMatch(/^[0-9A-Z]{4} [0-9A-Z]{4} [0-9A-Z]{4}$/);
       fresh = shown.replaceAll(' ', '');
       expect(fresh).not.toBe(code);
       expect(lostCalls(requests)).toHaveLength(4);
-      expect(await sql('SELECT 1 FROM "Voucher" WHERE "codeHash" = $1 AND "uses" = "maxUses"', [hashOf(code)])).toBe(1);
-      expect(await sql('SELECT 1 FROM "Voucher" WHERE "codeHash" = $1 AND "uses" = 0', [hashOf(fresh)])).toBe(1);
+      expect(await sql('SELECT 1 FROM "Voucher" WHERE "codeHash" = $1 AND "uses" = "maxUses" AND "kind" = $2', [hashOf(code), product])).toBe(1);
+      expect(await sql('SELECT 1 FROM "Voucher" WHERE "codeHash" = $1 AND "uses" = 0 AND "kind" = $2', [hashOf(fresh), product])).toBe(1);
       expect(await sql('SELECT 1 FROM "WebOrder" WHERE "id" = $1 AND "codeHash" = $2', [order, hashOf(fresh)])).toBe(1);
       await fits(page, '[data-testid=lost-new]', `lost-code-${lang}`);
       // Mailed too, after the answer.

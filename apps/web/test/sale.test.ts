@@ -24,7 +24,8 @@ import { householdUid, pingbackHouseholdId, pingbackOrderId } from '../src/serve
  */
 
 const env = (value: string | undefined): Record<string, string | undefined> => ({ [SALE_PRICES_ENV]: value });
-const PRICES = JSON.stringify({ '*': { currency: 'USD', pass: '19.99', lifetime: '49.99' }, SA: { currency: 'SAR', pass: '75.00', lifetime: '185.00' }, AE: { currency: 'AED', lifetime: '180.00' } });
+// Decision 20 (step 90b1): a One and a Home, at the e2e server's prices (web-db.ts), and a country that sells only the Home.
+const PRICES = JSON.stringify({ '*': { currency: 'USD', one: '12.99', home: '24.99' }, SA: { currency: 'SAR', one: '49.00', home: '94.00' }, AE: { currency: 'AED', home: '92.00' } });
 
 describe('the prices and the switch', () => {
   it('are one env value', () => {
@@ -40,31 +41,34 @@ describe('the prices and the switch', () => {
   it('give each country’s offers, in the products’ order, and the default elsewhere', () => {
     const prices = salePricesFrom(env(PRICES));
     expect(saleOffers(prices, 'SA')).toStrictEqual([
-      { product: 'pass', amount: '75.00', currency: 'SAR' },
-      { product: 'lifetime', amount: '185.00', currency: 'SAR' },
+      { product: 'one', amount: '49.00', currency: 'SAR' },
+      { product: 'home', amount: '94.00', currency: 'SAR' },
     ]);
     expect(saleOffers(prices, 'US')).toStrictEqual([
-      { product: 'pass', amount: '19.99', currency: 'USD' },
-      { product: 'lifetime', amount: '49.99', currency: 'USD' },
+      { product: 'one', amount: '12.99', currency: 'USD' },
+      { product: 'home', amount: '24.99', currency: 'USD' },
     ]);
     // No geo header: the default.
     expect(saleOffers(prices, null)).toStrictEqual(saleOffers(prices, 'US'));
     // A product left out of a country's entry isn't sold there, even if the default has it.
-    expect(saleOffers(prices, 'AE')).toStrictEqual([{ product: 'lifetime', amount: '180.00', currency: 'AED' }]);
+    expect(saleOffers(prices, 'AE')).toStrictEqual([{ product: 'home', amount: '92.00', currency: 'AED' }]);
+    // The One first whatever the entry's order.
+    const reversed = salePricesFrom(env(JSON.stringify({ '*': { home: '24.99', currency: 'USD', one: '12.99' } })));
+    expect(saleOffers(reversed, null)).toStrictEqual(saleOffers(prices, 'US'));
   });
 
   it('offer nothing where no entry and no default name the country, and nothing at all while off', () => {
-    const prices = salePricesFrom(env(JSON.stringify({ SA: { currency: 'SAR', pass: '75.00' } })));
+    const prices = salePricesFrom(env(JSON.stringify({ SA: { currency: 'SAR', one: '49.00' } })));
     expect(saleOffers(prices, 'US')).toStrictEqual([]);
     expect(saleOffers(prices, null)).toStrictEqual([]);
-    expect(saleOffers(prices, 'SA')).toStrictEqual([{ product: 'pass', amount: '75.00', currency: 'SAR' }]);
+    expect(saleOffers(prices, 'SA')).toStrictEqual([{ product: 'one', amount: '49.00', currency: 'SAR' }]);
     expect(saleOffers(null, 'SA')).toStrictEqual([]);
   });
 
   it('take an amount of 1 to 6 digits with two decimals, above zero', () => {
     for (const amount of ['0.01', '1.00', '19.99', '999999.99', '000.30']) {
-      const prices = salePricesFrom(env(JSON.stringify({ '*': { currency: 'USD', pass: amount } })));
-      expect(saleOffers(prices, null), amount).toStrictEqual([{ product: 'pass', amount, currency: 'USD' }]);
+      const prices = salePricesFrom(env(JSON.stringify({ '*': { currency: 'USD', one: amount } })));
+      expect(saleOffers(prices, null), amount).toStrictEqual([{ product: 'one', amount, currency: 'USD' }]);
     }
   });
 
@@ -78,23 +82,30 @@ describe('the prices and the switch', () => {
       JSON.stringify({ '*': null }),
       JSON.stringify({ '*': [] }),
       JSON.stringify({ '*': { currency: 'USD' } }),
-      JSON.stringify({ '*': { pass: '19.99' } }),
-      JSON.stringify({ '*': { currency: 'usd', pass: '19.99' } }),
-      JSON.stringify({ '*': { currency: 'USDT', pass: '19.99' } }),
-      JSON.stringify({ '*': { currency: 'USD', pass: 19.99 } }),
-      JSON.stringify({ '*': { currency: 'USD', pass: '19.9' } }),
-      JSON.stringify({ '*': { currency: 'USD', pass: '19' } }),
-      JSON.stringify({ '*': { currency: 'USD', pass: '19.999' } }),
-      JSON.stringify({ '*': { currency: 'USD', pass: '1234567.00' } }),
-      JSON.stringify({ '*': { currency: 'USD', pass: '-1.00' } }),
-      JSON.stringify({ '*': { currency: 'USD', pass: '0.00' } }),
-      JSON.stringify({ '*': { currency: 'USD', pass: ' 19.99' } }),
-      JSON.stringify({ '*': { currency: 'USD', pass: '19.99', lock: '1.00' } }),
-      JSON.stringify({ '*': { currency: 'USD', pass: '19.99', email: 'x' } }),
-      JSON.stringify({ sa: { currency: 'SAR', pass: '75.00' } }),
-      JSON.stringify({ SAU: { currency: 'SAR', pass: '75.00' } }),
-      JSON.stringify({ '**': { currency: 'SAR', pass: '75.00' } }),
-      JSON.stringify({ '': { currency: 'SAR', pass: '75.00' } }),
+      JSON.stringify({ '*': { one: '12.99' } }),
+      JSON.stringify({ '*': { currency: 'usd', one: '12.99' } }),
+      JSON.stringify({ '*': { currency: 'USDT', one: '12.99' } }),
+      JSON.stringify({ '*': { currency: 'USD', one: 12.99 } }),
+      JSON.stringify({ '*': { currency: 'USD', home: 24.99 } }),
+      JSON.stringify({ '*': { currency: 'USD', one: '12.9' } }),
+      JSON.stringify({ '*': { currency: 'USD', one: '12' } }),
+      JSON.stringify({ '*': { currency: 'USD', one: '12.999' } }),
+      JSON.stringify({ '*': { currency: 'USD', one: '1234567.00' } }),
+      JSON.stringify({ '*': { currency: 'USD', one: '-1.00' } }),
+      JSON.stringify({ '*': { currency: 'USD', one: '0.00' } }),
+      JSON.stringify({ '*': { currency: 'USD', home: '0.00' } }),
+      JSON.stringify({ '*': { currency: 'USD', one: ' 12.99' } }),
+      JSON.stringify({ '*': { currency: 'USD', one: '12.99', lock: '1.00' } }),
+      JSON.stringify({ '*': { currency: 'USD', one: '12.99', email: 'x' } }),
+      // Decision 20: the website never sells an upgrade, and the old products' keys are gone.
+      JSON.stringify({ '*': { currency: 'USD', one: '12.99', home: '24.99', upgrade: '12.00' } }),
+      JSON.stringify({ '*': { currency: 'USD', upgrade: '12.00' } }),
+      JSON.stringify({ '*': { currency: 'USD', pass: '19.99', lifetime: '49.99' } }),
+      JSON.stringify({ '*': { currency: 'USD', one: '12.99', lifetime: '49.99' } }),
+      JSON.stringify({ sa: { currency: 'SAR', one: '49.00' } }),
+      JSON.stringify({ SAU: { currency: 'SAR', one: '49.00' } }),
+      JSON.stringify({ '**': { currency: 'SAR', one: '49.00' } }),
+      JSON.stringify({ '': { currency: 'SAR', one: '49.00' } }),
     ];
     for (const value of refused) {
       expect(() => salePricesFrom(env(value)), value).toThrow(LicenceSetupError);
@@ -126,20 +137,22 @@ describe('the prices and the switch', () => {
 
 describe('the order’s request', () => {
   it('takes a product and a language, nothing else', () => {
-    expect(orderRequestSchema.safeParse({ product: 'pass', lang: 'en' })).toStrictEqual({ success: true, data: { product: 'pass', lang: 'en', household: null, email: null, gift: false } });
-    expect(orderRequestSchema.safeParse({ product: 'lifetime', lang: 'ar' })).toStrictEqual({ success: true, data: { product: 'lifetime', lang: 'ar', household: null, email: null, gift: false } });
+    expect(orderRequestSchema.safeParse({ product: 'one', lang: 'en' })).toStrictEqual({ success: true, data: { product: 'one', lang: 'en', household: null, email: null, gift: false } });
+    expect(orderRequestSchema.safeParse({ product: 'home', lang: 'ar' })).toStrictEqual({ success: true, data: { product: 'home', lang: 'ar', household: null, email: null, gift: false } });
   });
 
   // Step 78w4a: a TV's QR names its household.
   const HOME = `${'A'.repeat(42)}w`;
   it('takes a household too, for a TV’s QR: 43 base64url characters, the last one canonical', () => {
-    expect(orderRequestSchema.safeParse({ product: 'pass', lang: 'en', household: HOME })).toStrictEqual({ success: true, data: { product: 'pass', lang: 'en', household: HOME, email: null, gift: false } });
-    expect(orderRequestSchema.safeParse({ household: HOME, lang: 'ar', product: 'lifetime' })).toStrictEqual({ success: true, data: { product: 'lifetime', lang: 'ar', household: HOME, email: null, gift: false } });
+    expect(orderRequestSchema.safeParse({ product: 'one', lang: 'en', household: HOME })).toStrictEqual({ success: true, data: { product: 'one', lang: 'en', household: HOME, email: null, gift: false } });
+    expect(orderRequestSchema.safeParse({ household: HOME, lang: 'ar', product: 'home' })).toStrictEqual({ success: true, data: { product: 'home', lang: 'ar', household: HOME, email: null, gift: false } });
     for (const household of [`${'A'.repeat(42)}B`, `${'A'.repeat(42)}`, `${'A'.repeat(43)}w`, `${'A'.repeat(41)}+w`, `${'A'.repeat(41)}=w`, null, 42, [HOME], ''])
-      expect(orderRequestSchema.safeParse({ product: 'pass', lang: 'en', household }), JSON.stringify(household)).toStrictEqual({ success: false });
+      expect(orderRequestSchema.safeParse({ product: 'one', lang: 'en', household }), JSON.stringify(household)).toStrictEqual({ success: false });
     // Still exactly those keys.
-    expect(orderRequestSchema.safeParse({ product: 'pass', lang: 'en', household: HOME, email: 'buyer@example.com' })).toStrictEqual({ success: false });
-    expect(orderRequestSchema.safeParse({ product: 'pass', household: HOME })).toStrictEqual({ success: false });
+    expect(orderRequestSchema.safeParse({ product: 'one', lang: 'en', household: HOME, email: 'buyer@example.com' })).toStrictEqual({ success: false });
+    expect(orderRequestSchema.safeParse({ product: 'one', household: HOME })).toStrictEqual({ success: false });
+    // Not even a TV's QR orders an upgrade yet (RELAY step 90c1 checks the household holds a One first).
+    expect(orderRequestSchema.safeParse({ product: 'upgrade', lang: 'en', household: HOME })).toStrictEqual({ success: false });
     expect(orderRequestSchema.safeParse({ lang: 'en', household: HOME })).toStrictEqual({ success: false });
   });
 
@@ -156,18 +169,22 @@ describe('the order’s request', () => {
   it('refuses another product or language, a missing one, an extra field, or no object', () => {
     for (const body of [
       { product: 'lock', lang: 'en' },
-      { product: 'LIFETIME', lang: 'en' },
-      { product: 'pass', lang: 'de' },
-      { product: 'pass', lang: 'EN' },
-      { product: 'pass' },
+      { product: 'HOME', lang: 'en' },
+      // Decision 20: the old products, and the upgrade, which a website code never is.
+      { product: 'pass', lang: 'en' },
+      { product: 'lifetime', lang: 'en' },
+      { product: 'upgrade', lang: 'en' },
+      { product: 'one', lang: 'de' },
+      { product: 'one', lang: 'EN' },
+      { product: 'one' },
       { lang: 'en' },
-      { product: 'pass', lang: 'en', name: 'A buyer' },
-      { product: 'pass', lang: 'en', email: 'buyer@example.com', name: 'A buyer' },
-      { product: ['pass'], lang: 'en' },
-      { product: 'pass', lang: null },
+      { product: 'one', lang: 'en', name: 'A buyer' },
+      { product: 'one', lang: 'en', email: 'buyer@example.com', name: 'A buyer' },
+      { product: ['one'], lang: 'en' },
+      { product: 'one', lang: null },
       null,
       [],
-      'pass',
+      'one',
       42,
     ])
       expect(orderRequestSchema.safeParse(body), JSON.stringify(body)).toStrictEqual({ success: false });
@@ -175,10 +192,10 @@ describe('the order’s request', () => {
 
   // Step 87b1 (decision 16): the buyer's address for the code mail, optional, and "It's a gift" with it.
   it('takes an address, kept trimmed and lower-cased, and a gift tick with it', () => {
-    const data = (email: string | null, gift: boolean) => ({ success: true, data: { product: 'pass', lang: 'fr', household: null, email, gift } });
-    expect(orderRequestSchema.safeParse({ product: 'pass', lang: 'fr', email: ' Buyer@Example.COM ' })).toStrictEqual(data('buyer@example.com', false));
-    expect(orderRequestSchema.safeParse({ gift: true, email: 'buyer@example.com', lang: 'fr', product: 'pass' })).toStrictEqual(data('buyer@example.com', true));
-    expect(orderRequestSchema.safeParse({ product: 'pass', lang: 'fr', email: 'buyer@example.com', gift: false })).toStrictEqual(data('buyer@example.com', false));
+    const data = (email: string | null, gift: boolean) => ({ success: true, data: { product: 'one', lang: 'fr', household: null, email, gift } });
+    expect(orderRequestSchema.safeParse({ product: 'one', lang: 'fr', email: ' Buyer@Example.COM ' })).toStrictEqual(data('buyer@example.com', false));
+    expect(orderRequestSchema.safeParse({ gift: true, email: 'buyer@example.com', lang: 'fr', product: 'one' })).toStrictEqual(data('buyer@example.com', true));
+    expect(orderRequestSchema.safeParse({ product: 'one', lang: 'fr', email: 'buyer@example.com', gift: false })).toStrictEqual(data('buyer@example.com', false));
     for (const extra of [
       { email: '' },
       { email: 'no-at-sign.example.com' },
@@ -194,7 +211,7 @@ describe('the order’s request', () => {
       { email: 'buyer@example.com', gift: 1 },
       { email: 'buyer@example.com', gift: null },
     ])
-      expect(orderRequestSchema.safeParse({ product: 'pass', lang: 'fr', ...extra }), JSON.stringify(extra)).toStrictEqual({ success: false });
+      expect(orderRequestSchema.safeParse({ product: 'one', lang: 'fr', ...extra }), JSON.stringify(extra)).toStrictEqual({ success: false });
   });
 });
 
@@ -250,15 +267,15 @@ describe('the buy page’s model (step 78w3)', () => {
   it('gives the country’s offers, else the default’s, else none', () => {
     expect(saleModel(prices, 'SA')).toStrictEqual({ kind: 'open', offers: saleOffers(prices(), 'SA') });
     expect(saleModel(prices, null)).toStrictEqual({ kind: 'open', offers: saleOffers(prices(), null) });
-    expect(saleModel(prices, 'US')).toStrictEqual({ kind: 'open', offers: [{ product: 'pass', amount: '19.99', currency: 'USD' }, { product: 'lifetime', amount: '49.99', currency: 'USD' }] });
-    const noDefault = () => salePricesFrom(env(JSON.stringify({ SA: { currency: 'SAR', pass: '75.00' } })));
+    expect(saleModel(prices, 'US')).toStrictEqual({ kind: 'open', offers: [{ product: 'one', amount: '12.99', currency: 'USD' }, { product: 'home', amount: '24.99', currency: 'USD' }] });
+    const noDefault = () => salePricesFrom(env(JSON.stringify({ SA: { currency: 'SAR', one: '49.00' } })));
     expect(saleModel(noDefault, 'US')).toStrictEqual({ kind: 'open', offers: [] });
   });
 
   it('is unavailable while the prices are refused, and logs the variable, never the value', () => {
     const log = vi.spyOn(console, 'error').mockImplementation(() => undefined);
     try {
-      const secretish = '{"*": {"currency": "usd", "pass": "1.00"}}';
+      const secretish = '{"*": {"currency": "usd", "one": "1.00"}}';
       expect(saleModel(() => salePricesFrom(env(secretish)), 'SA')).toStrictEqual({ kind: 'unavailable' });
       expect(log).toHaveBeenCalledTimes(1);
       const line = String(log.mock.calls[0]![0]);
@@ -280,19 +297,21 @@ describe('the buy page’s model (step 78w3)', () => {
 });
 
 describe('the sale’s constants', () => {
-  it('name each product in the site’s four languages, from the TV’s own words (French and Spanish since step 84e2)', () => {
+  // Decision 20 (step 90b1): the One and the Home, the words drafts until step 90b4. Never an upgrade: the website doesn't sell one.
+  it('name each product in the site’s four languages (French and Spanish since step 84e2)', () => {
     expect(SALE_LANGUAGES).toEqual(['en', 'ar', 'fr', 'es']);
-    expect(SALE_PRODUCT_NAMES.en).toStrictEqual({ pass: 'Lablo: 1-year pass', lifetime: 'Lablo: Lifetime licence' });
+    expect(SALE_PRODUCT_NAMES.en).toStrictEqual({ one: 'Lablo: One, for 1 TV', home: 'Lablo: Home, for up to 5 TVs' });
     const nb = String.fromCharCode(0xa0);
-    expect(SALE_PRODUCT_NAMES.fr).toStrictEqual({ pass: `Lablo${nb}: Passe d’un an`, lifetime: `Lablo${nb}: Licence à vie` });
-    expect(SALE_PRODUCT_NAMES.es).toStrictEqual({ pass: 'Lablo: Pase de 1 año', lifetime: 'Lablo: Licencia de por vida' });
-    // «لابلو: ترخيص لمدة سنة» and «لابلو: ترخيص مدى الحياة», built from their code points.
+    expect(SALE_PRODUCT_NAMES.fr).toStrictEqual({ one: `Lablo${nb}: One, pour 1 téléviseur`, home: `Lablo${nb}: Home, jusqu’à 5 téléviseurs` });
+    expect(SALE_PRODUCT_NAMES.es).toStrictEqual({ one: 'Lablo: One, para 1 televisor', home: 'Lablo: Home, hasta 5 televisores' });
+    // «لابلو: ترخيص لتلفزيون واحد» and «لابلو: ترخيص لحتى 5 أجهزة تلفزيون», built from their code points.
     const word = (...codes: number[]): string => String.fromCharCode(...codes);
     const lablo = word(0x644, 0x627, 0x628, 0x644, 0x648);
     const licence = word(0x62a, 0x631, 0x62e, 0x64a, 0x635);
+    const tv = word(0x62a, 0x644, 0x641, 0x632, 0x64a, 0x648, 0x646);
     expect(SALE_PRODUCT_NAMES.ar).toStrictEqual({
-      pass: `${lablo}: ${licence} ${word(0x644, 0x645, 0x62f, 0x629)} ${word(0x633, 0x646, 0x629)}`,
-      lifetime: `${lablo}: ${licence} ${word(0x645, 0x62f, 0x649)} ${word(0x627, 0x644, 0x62d, 0x64a, 0x627, 0x629)}`,
+      one: `${lablo}: ${licence} ${word(0x644)}${tv} ${word(0x648, 0x627, 0x62d, 0x62f)}`,
+      home: `${lablo}: ${licence} ${word(0x644, 0x62d, 0x62a, 0x649)} 5 ${word(0x623, 0x62c, 0x647, 0x632, 0x629)} ${tv}`,
     });
   });
 

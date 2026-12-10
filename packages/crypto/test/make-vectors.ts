@@ -225,7 +225,7 @@ export function makeVectors(): CryptoVectors {
   const serverNow = Date.UTC(2026, 10, 30, 9, 0, 0);
   const tokenDocs = [
     { v: 1, tvIdHash: licence[0]!.tvIdHash, state: 'trial', seats: 0, serverNow, expiresAt: serverNow + 7 * day, trialEnds: serverNow + 41 * day },
-    { v: 1, tvIdHash: licence[1]!.tvIdHash, state: 'licensed', seats: 2, serverNow, expiresAt: serverNow + 31 * day, licence: { kind: 'lifetime' } },
+    { v: 1, tvIdHash: licence[1]!.tvIdHash, state: 'licensed', seats: 2, serverNow, expiresAt: serverNow + 31 * day, licence: { kind: 'home' } },
   ].map((doc) => JSON.stringify(doc));
   const tokenSeeds = [patternBytes(32, 82), sha256(text('lablo.licence.dev-key.v1'))];
   const licenceToken = tokenSeeds.map((seed, i) => ({

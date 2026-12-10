@@ -204,7 +204,8 @@ model SyncSlot {
   @@index([updatedAt])
 }
 
-/// A licence (ADR-016 §D): a pass or lifetime, bought in a store or given by a voucher.
+/// A licence (ADR-016 §D): a One, a Home, an upgrade or a pass (decision 20, the protocol's
+/// LICENCE_KINDS), bought in a store or given by a voucher.
 /// It has exactly one owner (CHECK `Licence_one_owner`): a household, or the TV that redeemed a
 /// voucher before it had a Lablo code; it moves to the household that TV makes or joins.
 model Licence {
@@ -213,10 +214,13 @@ model Licence {
   household   Household? @relation(fields: [householdId], references: [id], onDelete: Restrict)
   tvIdHash    String?
   trial       Trial?     @relation(fields: [tvIdHash], references: [tvIdHash], onDelete: Restrict)
-  /// pass or lifetime (the protocol's LICENCE_PRODUCTS).
+  /// one, home, upgrade or pass (the protocol's LICENCE_KINDS; migration 20261210120000 renamed lifetime to home).
   kind        String
-  /// A pass's end; null exactly for lifetime (CHECK `Licence_until_by_kind`).
+  /// A pass's end; null exactly for the other kinds (CHECK `Licence_until_by_kind`).
   until       DateTime?
+  /// The TV that paid for it or typed its code, when the server knows it (decision 20, RELAY step
+  /// 90b1): a One covers that TV while it is on the code (`codeCover`).
+  coveredTvIdHash String?
   /// samsung, paymentwall or fake (the protocol's LICENCE_STORES), or voucher.
   store       String
   /// b64url(SHA-256) of the store's reference (Samsung's invoice id, Paymentwall's `ref`, the fake
@@ -236,11 +240,22 @@ model Licence {
   @@index([voucherHash])
 }
 
-/// A voucher (a beta tester's lifetime, a reviewer's): only the hash of its code.
+/// The TV that last asked to pay for its household's One where the payment itself won't name it
+/// (decision 20, RELAY step 90b1): the TV writes it (`POST /v1/licence/payment`) as it opens LG's
+/// form or shows "Buy on your phone"'s QR, and Paymentwall's household pingback reads it as the
+/// licence's `coveredTvIdHash`. One row a
+/// household, the latest start; it counts for `PAYMENT_START_MS`.
+model PaymentStart {
+  householdId String   @id
+  tvIdHash    String
+  createdAt   DateTime @default(now())
+}
+
+/// A voucher (a website code, a beta tester's Home, a reviewer's): only the hash of its code.
 model Voucher {
   /// b64url(SHA-256) of the 12-character code. The admin CLI shows the code once (step 71d).
   codeHash  String    @id
-  /// What a redemption gives: lifetime, pass or lock (`licence.ts`'s VOUCHER_KINDS, step 71d).
+  /// What a redemption gives: one, home, pass or lock (`licence.ts`'s VOUCHER_KINDS, steps 71d and 90b1).
   kind      String
   /// How many TVs may redeem it, and how many have (CHECK `Voucher_uses_within_max`).
   maxUses   Int
@@ -256,7 +271,7 @@ model Voucher {
 model WebOrder {
   /// `o` and 32 lowercase hex characters: Paymentwall's `uid` for this order.
   id         String    @id
-  /// pass or lifetime (CHECK `WebOrder_kind`).
+  /// one or home; pass for an order from before step 90b1 (CHECK `WebOrder_kind`).
   kind       String
   /// b64url(SHA-256) of the order's 12-character code, shown once to the buyer's page.
   codeHash   String    @unique

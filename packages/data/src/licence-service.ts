@@ -69,6 +69,10 @@
  *   fields), with which a phone can give the household an address for the reminders: the buy QR
  *   carries it as `&m=`. No TV key or household kept: `refused`, nothing sent. 404 is `unknown`; a
  *   server that can't mail answers 503 (`status`).
+ * - **A payment start** (decision 20, step 90b1): `paymentStart()` tells the server this TV is
+ *   about to pay for the kept household at Paymentwall (`POST <base>/v1/licence/payment`, the seat
+ *   list's four fields; 204), so the One its pingback brings covers this TV. No TV key or household
+ *   kept: `refused`, nothing sent. 404 is `unknown`, 409 `conflict` (this TV has no seat there).
  *
  * Answers and failures never hold a URL, an id or a secret: the app may log them. The
  * exceptions are `householdId()` and `samsungList()`'s key, which main hands only to the store,
@@ -202,6 +206,18 @@ export interface LicenceMailLinkRequest {
  * sent).
  */
 export type LicenceMailLinkResult = { ok: true; token: string; exp: number } | { ok: false; failure: Exclude<LicenceFailure, 'conflict'> };
+
+/** A payment start's request (decision 20, step 90b1): always this TV's, for the kept household. */
+export interface LicencePaymentStartRequest {
+  /** The API's origin, `http(s)://host[:port]`, no path. */
+  base: string;
+}
+
+/**
+ * Whether the server kept this TV as the household's payment start (step 90b1), or why not
+ * (`refused` too when no TV key or household is kept: nothing sent).
+ */
+export type LicencePaymentStartResult = { ok: true } | { ok: false; failure: LicenceFailure };
 
 /**
  * What Samsung's list needs (step 76a1): the product list's for the TV's country, or the kept
@@ -611,6 +627,25 @@ export class LicenceService {
     }
   }
 
+  /** Tells the server this TV is about to pay for the kept household (decision 20, step 90b1); see the module's comment. */
+  async paymentStart(request: LicencePaymentStartRequest): Promise<LicencePaymentStartResult> {
+    if (ORIGIN.exec(request.base) === null) throw new TypeError("A payment start's base is the API's http(s) origin");
+    const db = await this.options.openDb();
+    let body: string;
+    try {
+      const named = await this.householdBody(db, null);
+      if (named === null) return { ok: false, failure: 'refused' };
+      body = named.body + '}';
+    } finally {
+      db.close();
+    }
+    const answer = await this.post(request.base + '/v1/licence/payment', body);
+    // (The route's only success is a 204, which carries no body: `call` counts it a failure.)
+    if (answer.failure === null) return { ok: false, failure: 'status' };
+    if (answer.status === 204) return { ok: true };
+    return { ok: false, failure: answer.status === 404 ? 'unknown' : answer.failure };
+  }
+
   /**
    * The TV's and the household's four fields, `{"tvId":…,"auth":"…"` with no closing brace, and the
    * household's keys: the kept code's household, or a typed code's. `null`: no TV key or household
@@ -864,7 +899,7 @@ async function kvValue(db: IDBDatabase, key: string): Promise<unknown> {
  * The licence worker's RPC methods (licence.worker.ts): `run` (a check, a create, a join, a
  * purchase or a voucher), with the cached state as the `cached` event first; `code` (step 73a);
  * `seats` and `remove` (step 73b1); `link` and `linkProgress` (step 73b2b1); `householdId` (step 74a2);
- * `samsungList` (step 76a1); `mailLink` (step 87g1).
+ * `samsungList` (step 76a1); `mailLink` (step 87g1); `paymentStart` (step 90b1).
  */
 export function licenceHandlers(options: LicenceServiceOptions) {
   const service = new LicenceService(options);
@@ -878,5 +913,6 @@ export function licenceHandlers(options: LicenceServiceOptions) {
     linkProgress: (request: LicenceLinkRequest): Promise<LicenceLinkProgress> => service.linkProgress(request),
     samsungList: (request: LicenceSamsungRequest): Promise<LicenceSamsungResult> => service.samsungList(request),
     mailLink: (request: LicenceMailLinkRequest): Promise<LicenceMailLinkResult> => service.mailLink(request),
+    paymentStart: (request: LicencePaymentStartRequest): Promise<LicencePaymentStartResult> => service.paymentStart(request),
   };
 }

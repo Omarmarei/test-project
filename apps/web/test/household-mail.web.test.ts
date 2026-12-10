@@ -411,7 +411,10 @@ describe('the address (POST /v1/buyer/remind) and its press (POST /v1/buyer/conf
 });
 
 describe('what follows', () => {
-  /** A pass of the household's, ending at `end`. */
+  /**
+   * A pass of the household's, ending at `end`: since decision 20 only a pass voucher gives one (no
+   * product sold ends), and the reminders read only its kind and end, not its store.
+   */
   async function pass(householdId: string, end: number): Promise<void> {
     await client.licence.create({ data: { householdId, kind: 'pass', until: new Date(end), store: 'fake', receiptHash: toBase64Url(new Uint8Array(randomBytes(32))), createdAt: new Date(end - 365 * DAY) } });
   }
@@ -447,7 +450,7 @@ describe('what follows', () => {
     const orderId = `o${randomBytes(16).toString('hex')}`;
     orders.push(orderId);
     const ordered = { id: `b${randomBytes(16).toString('hex')}`, email: 'order@example.com', lang: 'en', createdAt: new Date(T0 - DAY) };
-    await client.webOrder.create({ data: { id: orderId, kind: 'pass', codeHash: toBase64Url(new Uint8Array(randomBytes(32))), createdAt: new Date(T0 - DAY), buyerMail: { create: ordered } } });
+    await client.webOrder.create({ data: { id: orderId, kind: 'one', codeHash: toBase64Url(new Uint8Array(randomBytes(32))), createdAt: new Date(T0 - DAY), buyerMail: { create: ordered } } });
     const cutoff = T0 + HOUSEHOLD_CONFIRM_MS;
     expect(await sweepUnconfirmedMails(client, cutoff - 1, 10)).toBe(0);
     expect(await sweepUnconfirmedMails(client, cutoff + HOUR, 1)).toBe(1);

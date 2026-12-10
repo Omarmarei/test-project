@@ -5,8 +5,8 @@
  * browser, so it can't import `src/server`: `test/buy.test.ts` holds its order id and widget URL
  * to the server's (`pingbackOrderId`, `PAYMENTWALL_WIDGET_URL`).
  */
-import type { LicenceProduct } from '@lablo/protocol';
-import { bytes32, LICENCE_PRODUCTS, voucherCode } from '@lablo/protocol';
+import type { WebProduct } from '@lablo/protocol';
+import { bytes32, WEB_PRODUCTS, voucherCode } from '@lablo/protocol';
 
 /** An order's id: `o` and 16 bytes in lowercase hex, as the server makes them (Paymentwall's `uid`). */
 const ORDER_ID = /^o[0-9a-f]{32}$/;
@@ -21,8 +21,8 @@ export function isOrderId(value: unknown): value is string {
   return typeof value === 'string' && ORDER_ID.test(value);
 }
 
-export function isProduct(value: unknown): value is LicenceProduct {
-  return (LICENCE_PRODUCTS as readonly unknown[]).includes(value);
+export function isProduct(value: unknown): value is WebProduct {
+  return (WEB_PRODUCTS as readonly unknown[]).includes(value);
 }
 
 export function isVoucherCode(value: unknown): value is string {
@@ -42,7 +42,7 @@ const isRecord = (value: unknown): value is Record<string, unknown> => typeof va
 
 /** One offer as the server gives it to the page (`sale.ts`'s `SaleOffer`). */
 export interface BuyOffer {
-  readonly product: LicenceProduct;
+  readonly product: WebProduct;
   readonly amount: string;
   readonly currency: string;
 }

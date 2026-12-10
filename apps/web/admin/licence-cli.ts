@@ -2,7 +2,7 @@
  * `pnpm licence <command>` (RELAY step 71d, docs/runbooks/licence.md): the licence's admin CLI,
  * run by hand against the database `DATABASE_URL` names (ADR-016's support path).
  *
- *   voucher --kind lifetime|pass|lock [--uses N] [--count M] [--yes]
+ *   voucher --kind one|home|pass|lock [--uses N] [--count M] [--yes]
  *   refund (--store samsung|paymentwall|fake --ref <ref> | --voucher <code> | --licence <number>) [--yes]
  *   reissue --order <id> [--yes]
  *   seat-remove (--code | --household <id>) (--seat <id> | --all) [--yes]
@@ -47,13 +47,15 @@ import {
   resetSeatRemovals,
   revokeVoucher,
   seatCount,
+  upgradesLeftAlone,
 } from './licence-admin';
 
 export const LICENCE_USAGE: string[] = [
-  'pnpm licence voucher --kind lifetime|pass|lock [--uses N] [--count M] [--yes]',
+  'pnpm licence voucher --kind one|home|pass|lock [--uses N] [--count M] [--yes]',
   '    makes M codes (1 to 500, default 1) of N uses each (1 to 1000, default 1); each code is printed once',
   'pnpm licence refund (--store samsung|paymentwall|fake --ref <ref> | --voucher <code> | --licence <number>) [--yes]',
-  '    refunds a licence (its TVs lock at their next check); --voucher refunds all it gave and closes it',
+  '    refunds a licence (its TVs lock at their next check); --voucher refunds all it gave and closes it;',
+  '    an upgrade the refund leaves with no One is named, with the command that refunds it too',
   'pnpm licence reissue --order <id> [--yes]',
   '    replaces a lost code of a paid website order no TV used: the old code closes, the new one is printed once',
   'pnpm licence seat-remove (--code | --household <id>) (--seat <id> | --all) [--yes]',
@@ -228,7 +230,7 @@ export function parseLicenceArgs(argv: readonly string[]): LicenceCommand | Refu
 
   if (command === 'voucher') {
     const kind = (VOUCHER_KINDS as readonly string[]).includes(values.kind ?? '') ? (values.kind as VoucherKind) : null;
-    if (kind === null) return { error: 'voucher needs --kind lifetime, pass or lock' };
+    if (kind === null) return { error: 'voucher needs --kind one, home, pass or lock' };
     const uses = wholeNumber(values.uses, USES_MAX);
     if (uses === null) return { error: '--uses is a whole number from 1 to 1000' };
     const count = wholeNumber(values.count, COUNT_MAX);
@@ -289,18 +291,38 @@ function plural(n: number, word: string): string {
   return `${n} ${word}${n === 1 ? '' : 's'}`;
 }
 
-function licenceLines(rows: readonly LicenceRow[]): string[] {
+/**
+ * The licences, one line each. A One names the TV it covers first while that TV is on its code
+ * (decision 20, Q1): by its seat when `seats` (the household's, by `tvIdHash`) has it, else by its
+ * `tvIdHash`.
+ */
+function licenceLines(rows: readonly LicenceRow[], seats: ReadonlyMap<string, string> = new Map()): string[] {
   return [
     `licences: ${rows.length}`,
     ...rows.map((row) => {
       const parts = [`licence ${row.id}: ${row.kind} (${row.store})`, `given ${iso(row.createdAt)}`];
       if (row.until !== null) parts.push(`until ${iso(row.until)}`);
       if (row.refundedAt !== null) parts.push(`refunded ${iso(row.refundedAt)}`);
+      if (row.kind === 'one' && row.coveredTvIdHash !== null) {
+        const seat = seats.get(row.coveredTvIdHash);
+        parts.push(seat === undefined ? `covers TV ${row.coveredTvIdHash} first` : `covers seat ${seat} first`);
+      }
       parts.push(row.householdId === null ? 'a TV with no household' : `household ${row.householdId}`);
       return `  ${parts.join(', ')}`;
     }),
   ];
 }
+
+/**
+ * After a refund's line: each upgrade it leaves (or would leave) with no One of its owner beside
+ * it, so counting for nothing, and the command that refunds it too.
+ */
+function upgradeLines(rows: readonly LicenceRow[], done: boolean): string[] {
+  return rows.map((row) => `  licence ${row.id}: upgrade (${row.store}) ${done ? 'is' : 'would be'} left with no One, so it counts for nothing: pnpm licence refund --licence ${row.id}`);
+}
+
+/** A voucher kind as the CLI says it: the products by their names (decision 20), the rest as typed. */
+const VOUCHER_NAMES: Readonly<Record<VoucherKind, string>> = { one: 'One', home: 'Home', pass: 'pass', lock: 'lock' };
 
 function voucherLines(found: VoucherFound): string[] {
   return [`voucher: ${found.kind}, uses ${found.uses} of ${found.maxUses}, made ${iso(found.createdAt)}`, ...licenceLines(found.licences)];
@@ -358,11 +380,11 @@ function countsNow(rows: readonly LicenceRow[], now: number): string {
     now,
   );
   if (licence === null) return 'nothing';
-  return licence.kind === 'lifetime' ? 'lifetime' : `a pass until ${iso(new Date(licence.until))}`;
+  return licence.kind === 'pass' ? `a pass until ${iso(new Date(licence.until))}` : licence.kind;
 }
 
 async function makeCommand(command: Extract<LicenceCommand, { command: 'voucher' }>, client: PrismaClient, io: CliIo): Promise<number> {
-  const what = `${plural(command.count, `${command.kind} voucher`)} of ${plural(command.uses, 'use')}${command.count === 1 ? '' : ' each'}`;
+  const what = `${plural(command.count, `${VOUCHER_NAMES[command.kind]} voucher`)} of ${plural(command.uses, 'use')}${command.count === 1 ? '' : ' each'}`;
   if (!command.yes) {
     io.out(`Dry run: would make ${what}.`);
     io.out(DRY_RUN);
@@ -384,14 +406,17 @@ async function refundCommand(command: Extract<LicenceCommand, { command: 'refund
       return 1;
     }
     for (const line of voucherLines(found)) io.out(line);
+    const ids = found.licences.map((row) => row.id);
     const already = found.licences.filter((row) => row.refundedAt !== null).length;
     if (!command.yes) {
       io.out(`Dry run: would refund ${refunds(found.licences.length - already, already)} and close the voucher.`);
+      for (const line of upgradeLines(await upgradesLeftAlone(client, ids), false)) io.out(line);
       io.out(DRY_RUN);
       return 0;
     }
     const refunded = await revokeVoucher(client, target.code, io.now());
     io.out(`Refunded ${refunds(refunded, already)} and closed the voucher.${lockNote(refunded)}`);
+    for (const line of upgradeLines(await upgradesLeftAlone(client, ids), true)) io.out(line);
     return 0;
   }
   const rows = await findLicences(client, target);
@@ -400,18 +425,17 @@ async function refundCommand(command: Extract<LicenceCommand, { command: 'refund
     return 1;
   }
   for (const line of licenceLines(rows)) io.out(line);
+  const ids = rows.map((row) => row.id);
   const already = rows.filter((row) => row.refundedAt !== null).length;
   if (!command.yes) {
     io.out(`Dry run: would refund ${refunds(rows.length - already, already)}.`);
+    for (const line of upgradeLines(await upgradesLeftAlone(client, ids), false)) io.out(line);
     io.out(DRY_RUN);
     return 0;
   }
-  const refunded = await refundLicences(
-    client,
-    rows.map((row) => row.id),
-    io.now(),
-  );
+  const refunded = await refundLicences(client, ids, io.now());
   io.out(`Refunded ${refunds(refunded, already)}.${lockNote(refunded)}`);
+  for (const line of upgradeLines(await upgradesLeftAlone(client, ids), true)) io.out(line);
   return 0;
 }
 
@@ -562,7 +586,8 @@ async function lookupCommand(command: Extract<LicenceCommand, { command: 'lookup
     const home = await householdOf(target, client, io);
     if (typeof home === 'number') return home;
     const licences = await householdLicences(client, home.found.id);
-    for (const line of [...householdLines(home.found, home.labelKey, io.now()), ...licenceLines(licences)]) io.out(line);
+    const seats = new Map(home.found.seats.map((seat) => [seat.tvIdHash, seat.id]));
+    for (const line of [...householdLines(home.found, home.labelKey, io.now()), ...licenceLines(licences, seats)]) io.out(line);
     io.out(`counts now: ${countsNow(licences, io.now())}`);
     return 0;
   }

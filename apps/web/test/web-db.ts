@@ -10,8 +10,18 @@ import path from 'node:path';
 
 export const WEB = path.resolve(import.meta.dirname, '..');
 
-/** The database each `pnpm test:web` run drops, creates and migrates from scratch. */
-export const TEST_DATABASE = 'lablo_test';
+/**
+ * The database each `pnpm test:web` run drops, creates and migrates from scratch:
+ * `LABLO_TEST_DATABASE` gives two runs on one server a database each. Only a `lablo_test_<x>`
+ * name is taken, so a run can never drop the development (`lablo`) or e2e database.
+ */
+export const TEST_DATABASE = testDatabase(process.env.LABLO_TEST_DATABASE);
+
+function testDatabase(name: string | undefined): string {
+  if (name === undefined || name === '') return 'lablo_test';
+  if (!/^lablo_test_[a-z0-9_]{1,30}$/.test(name)) throw new Error(`LABLO_TEST_DATABASE must be lablo_test_ and lower-case letters, digits or _: ${name}`);
+  return name;
+}
 
 /** The same for each `pnpm e2e:web` run (RELAY step 31b; playwright.web.config.ts). */
 export const E2E_DATABASE = 'lablo_e2e';
@@ -27,7 +37,7 @@ export const E2E_PAYMENTWALL_ENV = { PAYMENTWALL_PROJECT_KEY: 'e2e-paymentwall-p
  * dollars and Saudi Arabia's in riyals. Made up for the tests; the real prices are Omar's (step 34).
  */
 export const E2E_SALE_ENV = {
-  LABLO_WEB_PRICES: JSON.stringify({ '*': { currency: 'USD', pass: '19.99', lifetime: '49.99' }, SA: { currency: 'SAR', pass: '75.00', lifetime: '185.00' } }),
+  LABLO_WEB_PRICES: JSON.stringify({ '*': { currency: 'USD', one: '12.99', home: '24.99' }, SA: { currency: 'SAR', one: '49.00', home: '94.00' } }),
 } as const;
 
 /**

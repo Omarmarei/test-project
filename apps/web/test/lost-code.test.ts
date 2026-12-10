@@ -28,10 +28,11 @@ const CODE = 'M4X7Q2K9T3ZW';
 /** An Arabic letter (U+0621 to U+064A), by code: lint refuses the characters in a pattern. */
 const startsArabic = (line: string): boolean => line.charCodeAt(0) >= 0x621 && line.charCodeAt(0) <= 0x64a;
 
+// Decision 20 (step 90b1): the website's two products, a One and a Home.
 const ITEMS: readonly LostItem[] = [
-  { product: 'pass', paidAt: PAID, state: 'unused', link: LINK },
-  { product: 'lifetime', paidAt: PAID - 86_400_000, state: 'used', usedAt: USED },
-  { product: 'pass', paidAt: PAID - 2 * 86_400_000, state: 'closed' },
+  { product: 'one', paidAt: PAID, state: 'unused', link: LINK },
+  { product: 'home', paidAt: PAID - 86_400_000, state: 'used', usedAt: USED },
+  { product: 'one', paidAt: PAID - 2 * 86_400_000, state: 'closed' },
 ];
 
 describe('the lost-code link', () => {
@@ -64,14 +65,14 @@ describe('the lost-code mail', () => {
       '',
       'Someone asked for the Lablo codes bought with this address. This is what we found:',
       '',
-      '1-year pass, bought on December 3, 2026:',
+      'One licence, for 1 TV, bought on December 3, 2026:',
       'No TV has used this code yet. To get a new code in its place (the old one then stops working), open this link within 60 minutes and press the button:',
       LINK,
       '',
-      'Lifetime licence, bought on December 2, 2026:',
+      'Home licence, for up to 5 TVs, bought on December 2, 2026:',
       'A TV used this code on December 5, 2026. The licence is on that TV: Settings › Licence.',
       '',
-      '1-year pass, bought on December 1, 2026:',
+      'One licence, for 1 TV, bought on December 1, 2026:',
       'This code was replaced or refunded.',
       '',
       'If you didn’t ask for this, ignore this mail: nothing changes.',
@@ -95,10 +96,10 @@ describe('the lost-code mail', () => {
       expect(lines.filter((line) => line.includes('://'))).toStrictEqual([LINK, own.stop]);
       expect(lines.indexOf(LINK)).toBe(lines.indexOf(words.unused.replace('{minutes}', '60')) + 1);
       expect(lines.indexOf(own.stop)).toBe(lines.indexOf(shared.stop) + 1);
-      const bought = (product: 'pass' | 'lifetime', at: number): string => words.bought.replace('{product}', t(lang, product === 'pass' ? 'buy.pass' : 'buy.lifetime')).replace('{date}', endDate(lang, at));
-      expect(lines.indexOf(bought('pass', PAID))).toBe(4);
-      expect(lines.indexOf(bought('lifetime', PAID - 86_400_000))).toBe(8);
-      expect(lines.indexOf(bought('pass', PAID - 2 * 86_400_000))).toBe(11);
+      const bought = (product: 'one' | 'home', at: number): string => words.bought.replace('{product}', t(lang, product === 'one' ? 'buy.one' : 'buy.home')).replace('{date}', endDate(lang, at));
+      expect(lines.indexOf(bought('one', PAID))).toBe(4);
+      expect(lines.indexOf(bought('home', PAID - 86_400_000))).toBe(8);
+      expect(lines.indexOf(bought('one', PAID - 2 * 86_400_000))).toBe(11);
       expect(lines[9]).toBe(words.used.replace('{date}', endDate(lang, USED)));
       expect(lines[12]).toBe(words.closed);
       for (const line of [shared.hello, words.found, words.notYou, shared.sign]) expect(lines).toContain(line);
@@ -132,20 +133,22 @@ describe('the lost-code mail', () => {
 
 describe('the code mail of a replaced code', () => {
   for (const lang of LANGS) {
-    it(`in ${lang}: says the old code no longer works instead of the thanks, with the reminders for a pass bought for oneself`, () => {
+    it(`in ${lang}: says the old code no longer works instead of the thanks, then the product; no reminders (decision 20, Q6)`, () => {
       const words = CODE_MAIL_WORDS[lang];
       const links = buyerLinks(ORIGIN, lang, STOP);
-      const lines = codeMail('buyer@example.com', lang, { code: CODE, product: 'pass', gift: false, replaced: true }, links).text.split('\n');
+      const lines = codeMail('buyer@example.com', lang, { code: CODE, product: 'one', gift: false, replaced: true }, links).text.split('\n');
       expect(lines[2]).toBe(words.replaced);
+      expect(lines[3]).toBe(t(lang, 'buy.one'));
       expect(lines).not.toContain(words.thanks);
       expect(lines).toContain(groupVoucher(CODE));
-      expect(lines).toContain(words.reminders);
-      const gift = codeMail('buyer@example.com', lang, { code: CODE, product: 'pass', gift: true, replaced: true }, links).text.split('\n');
+      expect(lines).not.toContain(words.reminders);
+      const gift = codeMail('buyer@example.com', lang, { code: CODE, product: 'home', gift: true, replaced: true }, links).text.split('\n');
       expect(gift[2]).toBe(words.replaced);
+      expect(gift[3]).toBe(t(lang, 'buy.home'));
       expect(gift).not.toContain(words.gift);
       expect(gift).not.toContain(words.reminders);
       // Without `replaced`, the thanks as before.
-      expect(codeMail('buyer@example.com', lang, { code: CODE, product: 'pass', gift: false }, links).text.split('\n')[2]).toBe(words.thanks);
+      expect(codeMail('buyer@example.com', lang, { code: CODE, product: 'one', gift: false }, links).text.split('\n')[2]).toBe(words.thanks);
       if (lang === 'ar') expect(startsArabic(words.replaced)).toBe(true);
     });
   }

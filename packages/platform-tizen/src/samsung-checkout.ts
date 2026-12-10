@@ -28,7 +28,7 @@ import type { ReceiptStore, StoreBuy, StoreNoSale, StoreOffer, StoreProduct, Sto
 import { STORE_PRODUCTS } from '@lablo/platform-api';
 
 /** The products as Samsung's DPI portal lists them (their `ItemID`): apps/web's `STORE_PRODUCT_IDS`. */
-export const SAMSUNG_PRODUCT_IDS: Readonly<Record<StoreProduct, string>> = { pass: 'LABLO_PASS_1Y', lifetime: 'LABLO_LIFETIME' };
+export const SAMSUNG_PRODUCT_IDS: Readonly<Record<StoreProduct, string>> = { one: 'LABLO_ONE', home: 'LABLO_HOME' };
 /** Each list call's time limit. */
 export const SAMSUNG_CALL_MS = 20_000;
 /** A purchase's time limit: Samsung's own screens are open meanwhile. */

@@ -98,16 +98,20 @@ describe('the ask', () => {
 
 describe('the press', () => {
   it('POSTs /v1/licence/lost/new with the token, no body, privately', async () => {
-    const { fetcher, calls } = answering(200, { code: CODE, product: 'pass' });
-    expect(await createLostApi(fetcher).press(TOKEN)).toEqual({ view: 'code', code: CODE, product: 'pass' });
+    const { fetcher, calls } = answering(200, { code: CODE, product: 'one' });
+    expect(await createLostApi(fetcher).press(TOKEN)).toEqual({ view: 'code', code: CODE, product: 'one' });
     expect(calls).toEqual([{ path: `/v1/licence/lost/new?t=${TOKEN}`, init: { method: 'POST', ...PRIVATE } }]);
   });
 
   it.each([
-    [200, { code: CODE, product: 'lifetime' }, { view: 'code', code: CODE, product: 'lifetime' }],
-    [200, { code: 'ABCD2345EFGI', product: 'pass' }, { view: 'unavailable' }],
-    [200, { code: CODE.slice(1), product: 'pass' }, { view: 'unavailable' }],
+    [200, { code: CODE, product: 'home' }, { view: 'code', code: CODE, product: 'home' }],
+    [200, { code: 'ABCD2345EFGI', product: 'one' }, { view: 'unavailable' }],
+    [200, { code: CODE.slice(1), product: 'one' }, { view: 'unavailable' }],
     [200, { code: CODE, product: 'month' }, { view: 'unavailable' }],
+    // Decision 20: the old products, and the upgrade, which a website code never is.
+    [200, { code: CODE, product: 'pass' }, { view: 'unavailable' }],
+    [200, { code: CODE, product: 'lifetime' }, { view: 'unavailable' }],
+    [200, { code: CODE, product: 'upgrade' }, { view: 'unavailable' }],
     [200, { code: CODE }, { view: 'unavailable' }],
     [200, 'not json', { view: 'unavailable' }],
     [200, null, { view: 'unavailable' }],
@@ -117,11 +121,11 @@ describe('the press', () => {
     [409, { error: 'other', reason: 'used' }, { view: 'unavailable' }],
     [409, { reason: 'used' }, { view: 'unavailable' }],
     [409, 'not json', { view: 'unavailable' }],
-    [409, { code: CODE, product: 'pass' }, { view: 'unavailable' }],
+    [409, { code: CODE, product: 'one' }, { view: 'unavailable' }],
     [404, { error: 'not_found' }, { view: 'dead' }],
     [429, { error: 'rate_limited' }, { view: 'limited' }],
     [503, { error: 'unavailable' }, { view: 'unavailable' }],
-    [201, { code: CODE, product: 'pass' }, { view: 'unavailable' }],
+    [201, { code: CODE, product: 'one' }, { view: 'unavailable' }],
     [500, { error: 'conflict', reason: 'used' }, { view: 'unavailable' }],
     [null, {}, { view: 'unavailable' }],
   ] as const)('%s %j reads as %j', async (status, body, result) => {
@@ -129,7 +133,7 @@ describe('the press', () => {
   });
 
   it('never puts a token of the wrong shape in a URL', async () => {
-    const { fetcher, calls } = answering(200, { code: CODE, product: 'pass' });
+    const { fetcher, calls } = answering(200, { code: CODE, product: 'one' });
     const api = createLostApi(fetcher);
     await expect(api.press(TOKEN.slice(1))).rejects.toThrow(new RangeError('not a lost-code token'));
     await expect(api.press(`${TOKEN}&t=x`)).rejects.toThrow(new RangeError('not a lost-code token'));
@@ -201,8 +205,8 @@ describe('the asking page', () => {
   });
 });
 
-const PASS: MadeCode = { code: CODE, product: 'pass' };
-const LIFETIME: MadeCode = { code: CODE, product: 'lifetime' };
+const ONE: MadeCode = { code: CODE, product: 'one' };
+const HOME: MadeCode = { code: CODE, product: 'home' };
 
 function drawNew(lang: Lang, view: LostNewView, made: MadeCode | null = null, ready = true): El {
   return parse(renderToStaticMarkup(createElement(LostNewBody, { lang, view, made, ready, onPress: () => undefined }))).querySelector(testId('lost-new'))!;
@@ -244,14 +248,14 @@ describe('the new-code page', () => {
     });
 
     it(`the new code in ${lang}: shown once in three groups, left to right, with the product, "mailed too" and the TV’s steps; no button`, () => {
-      const page = drawNew(lang, 'code', PASS);
+      const page = drawNew(lang, 'code', ONE);
       expect(page.getAttribute('data-view')).toBe('code');
       expect(byId(page, 'lost-new-title')!.textContent).toBe(t(lang, 'lost.new.doneTitle'));
       expect(byId(page, 'lost-new-press')).toBeNull();
       expect(byId(page, 'lost-new-line')).toBeNull();
       const result = byId(page, 'lost-new-result')!;
       expect([result.textContent, result.getAttribute('class')]).toEqual([t(lang, 'lost.new.done'), 'home__note']);
-      expect(byId(page, 'lost-new-product')!.textContent).toBe(t(lang, 'buy.pass'));
+      expect(byId(page, 'lost-new-product')!.textContent).toBe(t(lang, 'buy.one'));
       const code = byId(page, 'lost-new-code')!;
       // The code reads left to right and isn't translated; its box is a group named by the label (a paragraph can't be named).
       expect([code.textContent, code.getAttribute('dir'), code.getAttribute('translate'), code.getAttribute('aria-labelledby')]).toEqual(['ABCD 2345 EFGH', 'ltr', 'no', null]);
@@ -260,12 +264,13 @@ describe('the new-code page', () => {
       expect(page.querySelector((e) => e.attrs.id === 'lost-new-code-label')!.textContent).toBe(t(lang, 'buy.codeLabel'));
       expect(byId(page, 'lost-new-use')!.textContent).toBe(t(lang, 'buy.use'));
       expect(page.querySelectorAll((e) => e.textContent === t(lang, 'buy.useLocked'))).toHaveLength(1);
-      expect(byId(page, 'lost-new-pass')!.textContent).toBe(t(lang, 'buy.passStarts'));
       expect(byId(page, 'lost-new-again')).toBeNull();
-      // A lifetime licence: no "your year starts" line.
-      const lifetime = drawNew(lang, 'code', LIFETIME);
-      expect(byId(lifetime, 'lost-new-product')!.textContent).toBe(t(lang, 'buy.lifetime'));
-      expect(byId(lifetime, 'lost-new-pass')).toBeNull();
+      // Decision 20: neither product ends, so no "your year starts" line for either.
+      expect(byId(page, 'lost-new-pass')).toBeNull();
+      const home = drawNew(lang, 'code', HOME);
+      expect(byId(home, 'lost-new-product')!.textContent).toBe(t(lang, 'buy.home'));
+      expect(byId(home, 'lost-new-code')!.textContent).toBe('ABCD 2345 EFGH');
+      expect(byId(home, 'lost-new-pass')).toBeNull();
     });
   }
 

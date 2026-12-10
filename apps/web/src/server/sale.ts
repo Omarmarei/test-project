@@ -24,8 +24,8 @@
  *   stop link. Without a mail setup (on Vercel until step 34) such an order answers 503.
  */
 import { randomBytes } from 'node:crypto';
-import type { LicenceProduct } from '@lablo/protocol';
-import { bytes32, LICENCE_PRODUCTS } from '@lablo/protocol';
+import type { WebProduct } from '@lablo/protocol';
+import { bytes32, WEB_PRODUCTS } from '@lablo/protocol';
 import type { PrismaClient } from '../generated/prisma/client';
 import { newBuyerMailId } from './buyer-mail';
 import { requestCountry } from './config';
@@ -95,19 +95,22 @@ export type SaleLanguage = (typeof SALE_LANGUAGES)[number];
 /** French's no-break space before a colon. */
 const NB = String.fromCharCode(0xa0);
 
-/** Each product's name in Paymentwall's widget, in the page's language: the TV's own words. */
-export const SALE_PRODUCT_NAMES: Readonly<Record<SaleLanguage, Readonly<Record<LicenceProduct, string>>>> = {
-  en: { pass: 'Lablo: 1-year pass', lifetime: 'Lablo: Lifetime licence' },
-  ar: { pass: 'لابلو: ترخيص لمدة سنة', lifetime: 'لابلو: ترخيص مدى الحياة' },
-  fr: { pass: `Lablo${NB}: Passe d’un an`, lifetime: `Lablo${NB}: Licence à vie` },
-  es: { pass: 'Lablo: Pase de 1 año', lifetime: 'Lablo: Licencia de por vida' },
+/**
+ * Each product's name in Paymentwall's widget, in the page's language (decision 20). Drafts until
+ * RELAY step 90b4 sets the website's words with the TV's (90b3).
+ */
+export const SALE_PRODUCT_NAMES: Readonly<Record<SaleLanguage, Readonly<Record<WebProduct, string>>>> = {
+  en: { one: 'Lablo: One, for 1 TV', home: 'Lablo: Home, for up to 5 TVs' },
+  ar: { one: 'لابلو: ترخيص لتلفزيون واحد', home: 'لابلو: ترخيص لحتى 5 أجهزة تلفزيون' },
+  fr: { one: `Lablo${NB}: One, pour 1 téléviseur`, home: `Lablo${NB}: Home, jusqu’à 5 téléviseurs` },
+  es: { one: 'Lablo: One, para 1 televisor', home: 'Lablo: Home, hasta 5 televisores' },
 };
 
 /** One country's entry: its currency, and the price of each product sold there. */
 export interface SaleEntry {
   readonly currency: string;
-  readonly pass?: string;
-  readonly lifetime?: string;
+  readonly one?: string;
+  readonly home?: string;
 }
 
 /** The prices by country (two capital letters) and `*`, the default. */
@@ -115,7 +118,7 @@ export type SalePrices = ReadonlyMap<string, SaleEntry>;
 
 /** What a country is offered: a product, its price and its currency. */
 export interface SaleOffer {
-  readonly product: LicenceProduct;
+  readonly product: WebProduct;
   readonly amount: string;
   readonly currency: string;
 }
@@ -124,7 +127,7 @@ const COUNTRY_KEY = /^(?:\*|[A-Z]{2})$/;
 const CURRENCY = /^[A-Z]{3}$/;
 /** An amount: 1 to 6 digits and two decimals (above zero, checked apart). */
 const AMOUNT = /^\d{1,6}\.\d{2}$/;
-const ENTRY_KEYS: ReadonlySet<string> = new Set(['currency', ...LICENCE_PRODUCTS]);
+const ENTRY_KEYS: ReadonlySet<string> = new Set(['currency', ...WEB_PRODUCTS]);
 
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value);
 
@@ -134,17 +137,17 @@ const refused = (why: string): LicenceSetupError => new LicenceSetupError(`${SAL
 function entryOf(key: string, value: unknown): SaleEntry {
   const where = key === '*' ? 'the default entry ("*")' : `the entry for ${key}`;
   if (!isRecord(value)) throw refused(`has ${where} that is not an object`);
-  for (const name of Object.keys(value)) if (!ENTRY_KEYS.has(name)) throw refused(`has ${where} with a key other than currency, pass and lifetime`);
+  for (const name of Object.keys(value)) if (!ENTRY_KEYS.has(name)) throw refused(`has ${where} with a key other than currency, one and home`);
   const { currency } = value;
   if (typeof currency !== 'string' || !CURRENCY.test(currency)) throw refused(`has ${where} without a currency of three capital letters`);
-  const entry: { currency: string; pass?: string; lifetime?: string } = { currency };
-  for (const product of LICENCE_PRODUCTS) {
+  const entry: { currency: string; one?: string; home?: string } = { currency };
+  for (const product of WEB_PRODUCTS) {
     const amount = value[product];
     if (amount === undefined) continue;
     if (typeof amount !== 'string' || !AMOUNT.test(amount) || Number(amount) <= 0) throw refused(`has ${where} with a price that is not 1 to 6 digits and two decimals, above zero, as text`);
     entry[product] = amount;
   }
-  if (entry.pass === undefined && entry.lifetime === undefined) throw refused(`has ${where} with no price for pass or lifetime`);
+  if (entry.one === undefined && entry.home === undefined) throw refused(`has ${where} with no price for one or home`);
   return entry;
 }
 
@@ -185,13 +188,13 @@ export function resetSalePrices(): void {
   delete kept.labloSalePrices;
 }
 
-/** What `country` is offered (its entry, else the default), pass first; nothing while the sale is off. */
+/** What `country` is offered (its entry, else the default), One first; nothing while the sale is off. */
 export function saleOffers(prices: SalePrices | null, country: string | null): SaleOffer[] {
   if (prices === null) return [];
   const entry = (country === null ? undefined : prices.get(country)) ?? prices.get('*');
   if (entry === undefined) return [];
   const offers: SaleOffer[] = [];
-  for (const product of LICENCE_PRODUCTS) {
+  for (const product of WEB_PRODUCTS) {
     const amount = entry[product];
     if (amount !== undefined) offers.push({ product, amount, currency: entry.currency });
   }
@@ -241,7 +244,7 @@ export function pageOrigin(request: Request): string {
 
 /** An order's request: a product and the page's language; for a TV's QR (step 78w4a), its household too. */
 export interface OrderRequest {
-  readonly product: LicenceProduct;
+  readonly product: WebProduct;
   readonly lang: SaleLanguage;
   /** The household a TV's QR named (`/buy?h=`), or null for an order of a code. */
   readonly household: string | null;
@@ -251,7 +254,7 @@ export interface OrderRequest {
   readonly gift: boolean;
 }
 
-const isProduct = (value: unknown): value is LicenceProduct => (LICENCE_PRODUCTS as readonly unknown[]).includes(value);
+const isProduct = (value: unknown): value is WebProduct => (WEB_PRODUCTS as readonly unknown[]).includes(value);
 const isLanguage = (value: unknown): value is SaleLanguage => (SALE_LANGUAGES as readonly unknown[]).includes(value);
 /** A household id as the protocol's `bytes32` takes it: 43 base64url characters, the last one canonical (so its hex names it again). */
 const isHousehold = (value: unknown): value is string => bytes32.safeParse(value).success;

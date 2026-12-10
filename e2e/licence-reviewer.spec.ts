@@ -17,7 +17,7 @@ import { openSettings, settingsRow, toSettingsRow } from './settings-rows';
 
 /**
  * RELAY step 74b: a store reviewer's two vouchers (docs/runbooks/licence.md, "Store reviewers": a
- * `lock` code that shows the locked state, redeemed first, then a `lifetime` code that unlocks the
+ * `lock` code that shows the locked state, redeemed first, then a `home` code that unlocks the
  * full app), in English and Arabic, against the e2e config server (a config whose rule locks every
  * TV; the checks answer 503 until a test says, so the TV counts its own trial) and its licence
  * stand-in.
@@ -26,8 +26,8 @@ import { openSettings, settingsRow, toSettingsRow } from './settings-rows';
  *   voucher": the server takes it and ends the trial (no licence). The voucher and Buy screens
  *   close; the page says Lablo is locked, with no thanks; Settings stays open (decision 1).
  * - **Back out of Settings** meets the lock card.
- * - **The `lifetime` code** from the card's Buy › "I have a voucher": the card goes, the live list
- *   is back, licensed for life; the next check says so too.
+ * - **The `home` code** from the card's Buy › "I have a voucher": the card goes, the live list
+ *   is back, licensed with no end; the next check says so too.
  */
 const SHOTS = path.resolve(import.meta.dirname, '../artifacts/screenshots');
 const DAY = 86_400_000;
@@ -101,7 +101,7 @@ for (const { locale, tag } of [
   // The key towards the reading end.
   const next = tag === 'ar' ? 'LEFT' : 'RIGHT';
 
-  test(`a store reviewer's two codes: the lock code locks the TV with no thanks, then the lifetime code lifts the lock (${locale})`, async ({ page }) => {
+  test(`a store reviewer's two codes: the lock code locks the TV with no thanks, then the Home code lifts the lock (${locale})`, async ({ page }) => {
     test.setTimeout(240_000);
     const errors = trackErrors(page);
     const remote = new RemoteDriver(page);
@@ -148,8 +148,8 @@ for (const { locale, tag } of [
       expect(await text(page, 'licence-lock-title')).toBe(words['licence.locked']);
     });
 
-    await test.step('the lifetime code from the card\'s Buy › "I have a voucher": the card goes, the live list is back, licensed for life', async () => {
-      config.licence.voucher(FULL, { kind: 'lifetime' });
+    await test.step('the Home code from the card\'s Buy › "I have a voucher": the card goes, the live list is back, licensed with no end', async () => {
+      config.licence.voucher(FULL, { kind: 'home' });
       await remote.go('OK', 'licence-buy/offers/0');
       await toVoucher(remote);
       await typeVoucher(remote, screen, FULL.toLowerCase());
@@ -161,7 +161,7 @@ for (const { locale, tag } of [
         [LOCK, 200],
         [FULL, 200],
       ]);
-      // The next check: still lifetime (the TV's own licence).
+      // The next check: still the Home (the TV's own licence).
       expect(await checkNow(page)).toMatchObject({ state: 'licensed', ends: null });
       await expect(page.getByTestId('licence-lock-screen')).toHaveCount(0);
     });

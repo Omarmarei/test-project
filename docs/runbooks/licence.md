@@ -27,7 +27,7 @@ database work); the routes the TVs call are in [web.md](web.md) "The licence rou
 ## The commands
 | Command | Does | Writes |
 |---|---|---|
-| `pnpm licence voucher --kind lifetime\|pass\|lock [--uses N] [--count M] [--yes]` | makes M codes (1–500, default 1) of N uses each (1–1000, default 1) | with `--yes` |
+| `pnpm licence voucher --kind one\|home\|pass\|lock [--uses N] [--count M] [--yes]` | makes M codes (1–500, default 1) of N uses each (1–1000, default 1) | with `--yes` |
 | `pnpm licence refund --store samsung\|paymentwall\|fake --ref <ref> [--yes]` | refunds the licence of that purchase | with `--yes` |
 | `pnpm licence refund --licence <number> [--yes]` | refunds that licence | with `--yes` |
 | `pnpm licence refund --voucher <code> [--yes]` | refunds every licence the voucher gave and closes it | with `--yes` |
@@ -62,7 +62,7 @@ database work); the routes the TVs call are in [web.md](web.md) "The licence rou
   decides. Where the signed config keeps the lock off for that store and country, the TV stays
   `exempt`; a licence still wins (`licensed`). A TV whose trial a `lock` code ended stays past its
   trial: if the lock comes on there later, it is locked at once. Redeem it before a full-app code.
-- **Beta testers:** one `lifetime` code each, one use: `pnpm licence voucher --kind lifetime --count 20 --yes`.
+- **Beta testers:** one `home` code each, one use (step 90's Q3): `pnpm licence voucher --kind home --count 20 --yes`.
   The licence goes to the tester's household, so their other TVs share it.
 - **Store reviewers** (the tickets promise "a voucher code that unlocks the full app, and another
   that shows the locked state"): for each submission, a `lock` code and a `lifetime` code, a few
@@ -89,6 +89,13 @@ database work); the routes the TVs call are in [web.md](web.md) "The licence rou
 - **A voucher's licences:** `--licence <number>` for one TV's (`lookup --voucher` lists them), or
   `--voucher <code>` for all of them, which also closes the voucher (`uses` set to `maxUses`): no
   TV can redeem it after. A refunded TV can't redeem the same voucher again.
+- **An upgrade left alone (decision 20):** an upgrade counts only beside a One of the same owner
+  (the household, or a TV's own). When a refund takes the owner's last One, the dry run and the
+  refund add one line per upgrade it leaves: `licence <n>: upgrade (<store>) would be left` (`is
+  left` after `--yes`) `with no One, so it counts for nothing: pnpm licence refund --licence <n>`.
+  The TVs are right either way (the code reads as if the upgrade weren't there); refund the
+  upgrade too when the buyer paid for it. A Paymentwall pingback that refunds a One names no upgrade:
+  `lookup --household <id>` shows what is left.
 - **A website buyer's address (decision 16, step 87b1):** a refund of a website order's code (its
   type 2 pingback, `--voucher`, or `--licence` for a licence that code gave) also deletes the
   address the buyer gave with the order, and any code still waiting for its mail, in the same
@@ -194,8 +201,13 @@ database work); the routes the TVs call are in [web.md](web.md) "The licence rou
   first), then the licences its code gave. The code itself is never shown (the server has only its hash). Neither found: `No licence
   or website order found.`
 - **`lookup --code` / `--household <id>`:** the household, its seats, its licences and
-  `counts now:` (`lifetime`, `a pass until <date>` with the passes stacked, or `nothing`), as the
-  token would say.
+  `counts now:` (`home`, `one`, `a pass until <date>` with the passes stacked, or `nothing`), as
+  the token would say for the code itself (which TVs a One covers is the token's work, `codeCover`).
+- **A One's line** (decision 20, Q1) adds `covers seat <id> first` when the TV that paid for it or
+  typed its code is one of the household's seats (`lookup --code`/`--household`), else `covers TV
+  <tvIdHash> first` (another lookup, or that TV left the code). While that TV is on the code the One
+  covers it; when it leaves, the earliest-added TV no licence covers takes the One. No such part:
+  the server never learnt the TV (the One goes to the earliest-added uncovered TV).
 - **Dates** are UTC (`2026-12-01T09:00:00.000Z`). A licence's number is its row's `id`.
 
 ## What support does
@@ -249,7 +261,7 @@ database work); the routes the TVs call are in [web.md](web.md) "The licence rou
 
 ## By hand (locally)
 1. `pnpm web:db`, then `pnpm web:dev`.
-2. `pnpm licence voucher --kind lifetime --yes`: note the code.
+2. `pnpm licence voucher --kind home --yes`: note the code.
 3. Redeem it: `curl -s -X POST http://localhost:3100/v1/licence/redeem -H "content-type: application/json" -d "{\"tvId\":\"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA\",\"secret\":\"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA\",\"platform\":\"webos\",\"appVersion\":\"1.1.0\",\"code\":\"<code>\"}"`:
    the token's doc says `"state":"licensed"`.
 4. `pnpm licence lookup --voucher <code>`: `uses 1 of 1`, one licence, `a TV with no household`.

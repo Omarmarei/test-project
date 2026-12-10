@@ -36,9 +36,10 @@ const ORDER = `o${'0123456789abcdef'.repeat(2)}`;
 const OTHER = `o${'f'.repeat(32)}`;
 const CODE = '7K3M9QZT2W4X';
 const WIDGET = `${PAYMENTWALL_WIDGET_URL}?key=k&uid=${ORDER}&sign=abc`;
-const ANSWER: OrderAnswer = { order: ORDER, code: CODE, amount: '185.00', currency: 'SAR', widget: WIDGET };
+// Decision 20 (step 90b1): a Home at the e2e server's Saudi price.
+const ANSWER: OrderAnswer = { order: ORDER, code: CODE, amount: '94.00', currency: 'SAR', widget: WIDGET };
 const NOW = Date.UTC(2026, 11, 3, 12);
-const KEPT: KeptOrder = { code: CODE, product: 'lifetime', expires: NOW + KEPT_FOR_MS };
+const KEPT: KeptOrder = { code: CODE, product: 'home', expires: NOW + KEPT_FOR_MS };
 /** A household id as a TV's QR names it (step 78w4a). */
 const HOME = `${'A'.repeat(42)}w`;
 
@@ -87,10 +88,10 @@ describe('the order’s answer', () => {
     ['a code with a U', { ...ANSWER, code: '7K3M9QZT2W4U' }],
     ['a short code', { ...ANSWER, code: CODE.slice(1) }],
     ['an order id that isn’t one', { ...ANSWER, order: ORDER.toUpperCase() }],
-    ['an amount without decimals', { ...ANSWER, amount: '185' }],
+    ['an amount without decimals', { ...ANSWER, amount: '94' }],
     ['a currency that isn’t three capitals', { ...ANSWER, currency: 'sar' }],
-    ['a missing field', { order: ORDER, code: CODE, amount: '185.00', currency: 'SAR' }],
-    ['a number for text', { ...ANSWER, amount: 185 }],
+    ['a missing field', { order: ORDER, code: CODE, amount: '94.00', currency: 'SAR' }],
+    ['a number for text', { ...ANSWER, amount: 94 }],
     ['no object', 'order'],
     ['null', null],
   ])('refuses %s', (_, value) => {
@@ -122,7 +123,7 @@ describe('the code kept in this browser', () => {
   it('is stored under its order with its expiry, read back, and given back for that order only', () => {
     const storage = memoryStorage();
     expect(keepOrder(() => storage, ORDER, KEPT)).toBe(true);
-    expect([...storage.map.entries()]).toStrictEqual([[`${BUY_KEY_PREFIX}${ORDER}`, JSON.stringify({ code: CODE, product: 'lifetime', expires: NOW + KEPT_FOR_MS })]]);
+    expect([...storage.map.entries()]).toStrictEqual([[`${BUY_KEY_PREFIX}${ORDER}`, JSON.stringify({ code: CODE, product: 'home', expires: NOW + KEPT_FOR_MS })]]);
     expect(BUY_KEY_PREFIX).toBe('lablo.buy.');
     expect(keptOrder(() => storage, ORDER, NOW)).toStrictEqual(KEPT);
     expect(keptOrder(() => storage, OTHER, NOW)).toBeNull();
@@ -132,11 +133,11 @@ describe('the code kept in this browser', () => {
     const storage = memoryStorage();
     const mailed: KeptOrder = { ...KEPT, email: 'buyer@example.com' };
     expect(keepOrder(() => storage, ORDER, mailed)).toBe(true);
-    expect(storage.map.get(`${BUY_KEY_PREFIX}${ORDER}`)).toBe(JSON.stringify({ code: CODE, product: 'lifetime', expires: NOW + KEPT_FOR_MS, email: 'buyer@example.com' }));
+    expect(storage.map.get(`${BUY_KEY_PREFIX}${ORDER}`)).toBe(JSON.stringify({ code: CODE, product: 'home', expires: NOW + KEPT_FOR_MS, email: 'buyer@example.com' }));
     expect(keptOrder(() => storage, ORDER, NOW)).toStrictEqual(mailed);
     // Without an address: no `email` key at all, so an entry reads as it did before.
     keepOrder(() => storage, OTHER, KEPT);
-    expect(storage.map.get(`${BUY_KEY_PREFIX}${OTHER}`)).toBe(JSON.stringify({ code: CODE, product: 'lifetime', expires: NOW + KEPT_FOR_MS }));
+    expect(storage.map.get(`${BUY_KEY_PREFIX}${OTHER}`)).toBe(JSON.stringify({ code: CODE, product: 'home', expires: NOW + KEPT_FOR_MS }));
     expect(keptOrder(() => storage, OTHER, NOW)).toStrictEqual(KEPT);
   });
 
@@ -146,7 +147,7 @@ describe('the code kept in this browser', () => {
     ['not a string', 42],
   ])('drops an address that is %s, never the code', (_, email) => {
     const storage = memoryStorage();
-    storage.setItem(`${BUY_KEY_PREFIX}${ORDER}`, JSON.stringify({ code: CODE, product: 'lifetime', expires: NOW + KEPT_FOR_MS, email }));
+    storage.setItem(`${BUY_KEY_PREFIX}${ORDER}`, JSON.stringify({ code: CODE, product: 'home', expires: NOW + KEPT_FOR_MS, email }));
     expect(keptOrder(() => storage, ORDER, NOW)).toStrictEqual(KEPT);
     purgeKept(() => storage, NOW);
     expect(storage.map.size).toBe(1);
@@ -188,12 +189,16 @@ describe('the code kept in this browser', () => {
   it.each([
     ['nothing', null],
     ['no JSON', '{'],
-    ['another code', JSON.stringify({ code: 'not a code', product: 'pass', expires: NOW + 1 })],
+    ['another code', JSON.stringify({ code: 'not a code', product: 'one', expires: NOW + 1 })],
     ['another product', JSON.stringify({ code: CODE, product: 'month', expires: NOW + 1 })],
+    // Decision 20: the old products, and the upgrade, which a website code never is.
+    ['a pass', JSON.stringify({ code: CODE, product: 'pass', expires: NOW + 1 })],
+    ['a lifetime', JSON.stringify({ code: CODE, product: 'lifetime', expires: NOW + 1 })],
+    ['an upgrade', JSON.stringify({ code: CODE, product: 'upgrade', expires: NOW + 1 })],
     ['a missing product', JSON.stringify({ code: CODE, expires: NOW + 1 })],
-    ['a missing expiry', JSON.stringify({ code: CODE, product: 'pass' })],
-    ['an expiry that isn’t a number', JSON.stringify({ code: CODE, product: 'pass', expires: String(NOW + 1) })],
-    ['no object', JSON.stringify([CODE, 'pass', NOW + 1])],
+    ['a missing expiry', JSON.stringify({ code: CODE, product: 'one' })],
+    ['an expiry that isn’t a number', JSON.stringify({ code: CODE, product: 'one', expires: String(NOW + 1) })],
+    ['no object', JSON.stringify([CODE, 'one', NOW + 1])],
     ['null', 'null'],
   ])('gives nothing back for %s', (_, stored) => {
     const storage = memoryStorage();
@@ -263,22 +268,22 @@ describe('the purge when the page loads', () => {
 
 describe('the price and the code as shown', () => {
   it('give the price in the page’s language with Latin digits', () => {
-    expect(priceText('en', '19.99', 'USD')).toBe('$19.99');
+    expect(priceText('en', '12.99', 'USD')).toBe('$12.99');
     // A no-break space keeps the currency on the amount's line.
-    expect(priceText('en', '185.00', 'SAR')).toBe(`SAR${String.fromCharCode(0xa0)}185.00`);
-    const arabic = priceText('ar', '185.00', 'SAR');
-    expect(arabic).toContain('185.00');
+    expect(priceText('en', '94.00', 'SAR')).toBe(`SAR${String.fromCharCode(0xa0)}94.00`);
+    const arabic = priceText('ar', '94.00', 'SAR');
+    expect(arabic).toContain('94.00');
     expect(arabic).not.toMatch(/[٠-٩]/);
-    expect(arabic).toBe(new Intl.NumberFormat('ar-u-nu-latn', { style: 'currency', currency: 'SAR' }).format(185));
+    expect(arabic).toBe(new Intl.NumberFormat('ar-u-nu-latn', { style: 'currency', currency: 'SAR' }).format(94));
     // A currency's own decimals.
     expect(priceText('en', '1500.00', 'JPY')).toBe('¥1,500');
     // French and Spanish in Lablo's markets' formats (step 84e2): fr-CA's comma and no-break
     // spaces, es-US's commas.
     const nb = String.fromCharCode(0xa0);
     expect(priceText('fr', '1234.50', 'CAD')).toBe(`1${nb}234,50${nb}$`);
-    expect(priceText('fr', '19.99', 'USD')).toBe(`19,99${nb}$${nb}US`);
+    expect(priceText('fr', '24.99', 'USD')).toBe(`24,99${nb}$${nb}US`);
     expect(priceText('es', '1234.50', 'USD')).toBe('$1,234.50');
-    expect(priceText('es', '185.00', 'SAR')).toBe(`SAR${nb}185.00`);
+    expect(priceText('es', '94.00', 'SAR')).toBe(`SAR${nb}94.00`);
   });
 
   it('give the code in three groups of four, as a person copies it down', () => {
@@ -297,10 +302,12 @@ function mailParts(href: string): { address: string; names: string[]; subject: s
 
 describe('the mail to oneself', () => {
   it.each([
-    ['en', 'lifetime'],
-    ['en', 'pass'],
-    ['ar', 'lifetime'],
-    ['ar', 'pass'],
+    ['en', 'home'],
+    ['en', 'one'],
+    ['ar', 'home'],
+    ['ar', 'one'],
+    ['fr', 'one'],
+    ['es', 'home'],
   ] as const)('in %s for a %s: no address, a subject without the code, and the code with the TV’s path in the body', (lang, product) => {
     const href = codeMailHref(lang, CODE, product);
     const { address, names, subject, body } = mailParts(href);
@@ -312,11 +319,11 @@ describe('the mail to oneself', () => {
       t(lang, 'buy.mailIntro'),
       groupVoucher(CODE),
       '',
-      t(lang, product === 'pass' ? 'buy.pass' : 'buy.lifetime'),
+      // The product's name; neither a One nor a Home ends, so no line about when a year starts (decision 20).
+      t(lang, product === 'one' ? 'buy.one' : 'buy.home'),
       '',
       t(lang, 'buy.use'),
       t(lang, 'buy.useLocked'),
-      ...(product === 'pass' ? [t(lang, 'buy.passStarts')] : []),
     ]);
     // Encoded whole: no space, plus, line break or bare colon left in the link after `mailto:`.
     expect(href.slice('mailto:'.length)).not.toMatch(/[ +\r\n:]/);
@@ -325,8 +332,8 @@ describe('the mail to oneself', () => {
   });
 
   it('is the subject and the body each through encodeURIComponent, lines joined by CRLF', () => {
-    const lines = [t('en', 'buy.mailIntro'), '7K3M 9QZT 2W4X', '', t('en', 'buy.lifetime'), '', t('en', 'buy.use'), t('en', 'buy.useLocked')];
-    expect(codeMailHref('en', CODE, 'lifetime')).toBe(`mailto:?subject=${encodeURIComponent(t('en', 'buy.mailSubject'))}&body=${encodeURIComponent(lines.join('\r\n'))}`);
+    const lines = [t('en', 'buy.mailIntro'), '7K3M 9QZT 2W4X', '', t('en', 'buy.home'), '', t('en', 'buy.use'), t('en', 'buy.useLocked')];
+    expect(codeMailHref('en', CODE, 'home')).toBe(`mailto:?subject=${encodeURIComponent(t('en', 'buy.mailSubject'))}&body=${encodeURIComponent(lines.join('\r\n'))}`);
   });
 });
 
@@ -357,20 +364,20 @@ describe('starting an order', () => {
   it('keeps the code for 30 days from the order, then goes to the widget', async () => {
     const storage = memoryStorage();
     const api = scriptedApi([ok(ANSWER)]);
-    expect(await startOrder(api, () => storage, 'lifetime', 'ar', NOW)).toStrictEqual({ kind: 'leave', widget: WIDGET });
-    expect(api.calls).toStrictEqual(['order lifetime ar']);
-    expect(keptOrder(() => storage, ORDER, NOW)).toStrictEqual({ code: CODE, product: 'lifetime', expires: NOW + KEPT_FOR_MS });
+    expect(await startOrder(api, () => storage, 'home', 'ar', NOW)).toStrictEqual({ kind: 'leave', widget: WIDGET });
+    expect(api.calls).toStrictEqual(['order home ar']);
+    expect(keptOrder(() => storage, ORDER, NOW)).toStrictEqual({ code: CODE, product: 'home', expires: NOW + KEPT_FOR_MS });
   });
 
   it('keeps the product it asked for', async () => {
     const storage = memoryStorage();
-    await startOrder(scriptedApi([ok(ANSWER)]), () => storage, 'pass', 'en', NOW);
-    expect(keptOrder(() => storage, ORDER, NOW)?.product).toBe('pass');
+    await startOrder(scriptedApi([ok(ANSWER)]), () => storage, 'one', 'en', NOW);
+    expect(keptOrder(() => storage, ORDER, NOW)?.product).toBe('one');
   });
 
   it('doesn’t start a payment whose code this browser can’t keep', async () => {
-    expect(await startOrder(scriptedApi([ok(ANSWER)]), () => memoryStorage('set'), 'pass', 'en', NOW)).toStrictEqual({ kind: 'storage' });
-    expect(await startOrder(scriptedApi([ok(ANSWER)]), () => memoryStorage('set'), 'pass', 'en', NOW, { email: 'buyer@example.com', gift: false })).toStrictEqual({ kind: 'storage' });
+    expect(await startOrder(scriptedApi([ok(ANSWER)]), () => memoryStorage('set'), 'one', 'en', NOW)).toStrictEqual({ kind: 'storage' });
+    expect(await startOrder(scriptedApi([ok(ANSWER)]), () => memoryStorage('set'), 'one', 'en', NOW, { email: 'buyer@example.com', gift: false })).toStrictEqual({ kind: 'storage' });
   });
 
   it.each([
@@ -379,9 +386,9 @@ describe('starting an order', () => {
   ])('with an address (gift %s): asks for the code mail, and keeps the address beside the code (step 87b2)', async (gift, said) => {
     const storage = memoryStorage();
     const api = scriptedApi([ok(ANSWER)]);
-    expect(await startOrder(api, () => storage, 'pass', 'fr', NOW, { email: 'buyer@example.com', gift })).toStrictEqual({ kind: 'leave', widget: WIDGET });
-    expect(api.calls).toStrictEqual([`order pass fr buyer@example.com ${said}`]);
-    expect(keptOrder(() => storage, ORDER, NOW)).toStrictEqual({ code: CODE, product: 'pass', expires: NOW + KEPT_FOR_MS, email: 'buyer@example.com' });
+    expect(await startOrder(api, () => storage, 'one', 'fr', NOW, { email: 'buyer@example.com', gift })).toStrictEqual({ kind: 'leave', widget: WIDGET });
+    expect(api.calls).toStrictEqual([`order one fr buyer@example.com ${said}`]);
+    expect(keptOrder(() => storage, ORDER, NOW)).toStrictEqual({ code: CODE, product: 'one', expires: NOW + KEPT_FOR_MS, email: 'buyer@example.com' });
   });
 
   it.each([
@@ -391,13 +398,13 @@ describe('starting an order', () => {
     ['no answer', { ok: false, error: 'network' } as const, 'failed'],
   ])('says so on %s, keeping nothing', async (_, answer, kind) => {
     const storage = memoryStorage();
-    expect(await startOrder(scriptedApi([answer]), () => storage, 'pass', 'en', NOW)).toStrictEqual({ kind });
+    expect(await startOrder(scriptedApi([answer]), () => storage, 'one', 'en', NOW)).toStrictEqual({ kind });
     expect(storage.map.size).toBe(0);
   });
 });
 
 describe('a TV’s QR (step 78w4a)', () => {
-  const TV_ANSWER: TvOrderAnswer = { amount: '185.00', currency: 'SAR', widget: `${PAYMENTWALL_WIDGET_URL}?key=k&uid=${'ab'.repeat(32)}&sign=abc` };
+  const TV_ANSWER: TvOrderAnswer = { amount: '94.00', currency: 'SAR', widget:`${PAYMENTWALL_WIDGET_URL}?key=k&uid=${'ab'.repeat(32)}&sign=abc` };
 
   it('names a household as the server takes it: 43 base64url characters, the last one canonical', () => {
     expect(isHouseholdId(HOME)).toBe(true);
@@ -411,10 +418,10 @@ describe('a TV’s QR (step 78w4a)', () => {
     for (const value of [
       { ...TV_ANSWER, widget: 'https://example.com/api/subscription?uid=x' },
       { ...TV_ANSWER, widget: PAYMENTWALL_WIDGET_URL },
-      { ...TV_ANSWER, amount: '185' },
+      { ...TV_ANSWER, amount: '94' },
       { ...TV_ANSWER, currency: 'sar' },
-      { amount: '185.00', currency: 'SAR' },
-      { ...TV_ANSWER, amount: 185 },
+      { amount: '94.00', currency: 'SAR' },
+      { ...TV_ANSWER, amount: 94 },
       null,
       'widget',
     ])
@@ -438,8 +445,8 @@ describe('a TV’s QR (step 78w4a)', () => {
 
   it('asks for the household’s widget and goes to it, keeping nothing', async () => {
     const api = scriptedApi([], [], [ok(TV_ANSWER)]);
-    expect(await startTvOrder(api, 'lifetime', 'ar', HOME)).toStrictEqual({ kind: 'leave', widget: TV_ANSWER.widget });
-    expect(api.calls).toStrictEqual([`tv lifetime ar ${HOME}`]);
+    expect(await startTvOrder(api, 'home', 'ar', HOME)).toStrictEqual({ kind: 'leave', widget: TV_ANSWER.widget });
+    expect(api.calls).toStrictEqual([`tv home ar ${HOME}`]);
   });
 
   it.each([
@@ -448,7 +455,7 @@ describe('a TV’s QR (step 78w4a)', () => {
     ['a conflict', { ok: false, error: 'conflict' } as const, 'failed'],
     ['no answer', { ok: false, error: 'network' } as const, 'failed'],
   ])('says so on %s', async (_, answer, kind) => {
-    expect(await startTvOrder(scriptedApi([], [], [answer]), 'pass', 'en', HOME)).toStrictEqual({ kind });
+    expect(await startTvOrder(scriptedApi([], [], [answer]), 'one', 'en', HOME)).toStrictEqual({ kind });
   });
 });
 
@@ -540,25 +547,25 @@ describe('the page’s requests', () => {
 
   it('post the order to the page’s own origin, privately, with the product and the language only', async () => {
     const { fetcher, calls } = fetcherOf(Response.json(ANSWER, { status: 201 }));
-    expect(await createBuyApi(fetcher).order('lifetime', 'ar')).toStrictEqual({ ok: true, value: ANSWER });
-    expect(calls).toStrictEqual([['/v1/licence/order', { method: 'POST', ...PRIVATE, headers: { 'content-type': 'application/json' }, body: '{"product":"lifetime","lang":"ar"}' }]]);
+    expect(await createBuyApi(fetcher).order('home', 'ar')).toStrictEqual({ ok: true, value: ANSWER });
+    expect(calls).toStrictEqual([['/v1/licence/order', { method: 'POST', ...PRIVATE, headers: { 'content-type': 'application/json' }, body: '{"product":"home","lang":"ar"}' }]]);
   });
 
   it.each([
-    [false, '{"product":"pass","lang":"es","email":"buyer@example.com","gift":false}'],
-    [true, '{"product":"pass","lang":"es","email":"buyer@example.com","gift":true}'],
+    [false, '{"product":"one","lang":"es","email":"buyer@example.com","gift":false}'],
+    [true, '{"product":"one","lang":"es","email":"buyer@example.com","gift":true}'],
   ])('post an order with an address and the gift tick (%s), privately (step 87b2)', async (gift, body) => {
     const { fetcher, calls } = fetcherOf(Response.json(ANSWER, { status: 201 }));
-    expect(await createBuyApi(fetcher).order('pass', 'es', { email: 'buyer@example.com', gift })).toStrictEqual({ ok: true, value: ANSWER });
+    expect(await createBuyApi(fetcher).order('one', 'es', { email: 'buyer@example.com', gift })).toStrictEqual({ ok: true, value: ANSWER });
     expect(calls).toStrictEqual([['/v1/licence/order', { method: 'POST', ...PRIVATE, headers: { 'content-type': 'application/json' }, body }]]);
   });
 
   it('post a TV’s order with its household, privately (step 78w4a)', async () => {
-    const answer = { amount: '49.99', currency: 'USD', widget: WIDGET };
+    const answer = { amount: '12.99', currency: 'USD', widget: WIDGET };
     const { fetcher, calls } = fetcherOf(Response.json(answer, { status: 201 }));
-    expect(await createBuyApi(fetcher).tvOrder('pass', 'en', HOME)).toStrictEqual({ ok: true, value: answer });
-    expect(calls).toStrictEqual([['/v1/licence/order', { method: 'POST', ...PRIVATE, headers: { 'content-type': 'application/json' }, body: `{"product":"pass","lang":"en","household":"${HOME}"}` }]]);
-    expect(await createBuyApi(fetcherOf(new Response('{}', { status: 404 })).fetcher).tvOrder('pass', 'en', HOME)).toStrictEqual({ ok: false, error: 'gone' });
+    expect(await createBuyApi(fetcher).tvOrder('one', 'en', HOME)).toStrictEqual({ ok: true, value: answer });
+    expect(calls).toStrictEqual([['/v1/licence/order', { method: 'POST', ...PRIVATE, headers: { 'content-type': 'application/json' }, body: `{"product":"one","lang":"en","household":"${HOME}"}` }]]);
+    expect(await createBuyApi(fetcherOf(new Response('{}', { status: 404 })).fetcher).tvOrder('one', 'en', HOME)).toStrictEqual({ ok: false, error: 'gone' });
   });
 
   it('read an order’s state, privately', async () => {
@@ -580,7 +587,7 @@ describe('the page’s requests', () => {
     ['an answer the schema refuses', Response.json({ ...ANSWER, widget: 'https://example.com/?x' }, { status: 201 }), { ok: false, error: 'network' }],
     ['no connection', new TypeError('Failed to fetch'), { ok: false, error: 'network' }],
   ])('turn an order’s %s into its failure', async (_, response, expected) => {
-    expect(await createBuyApi(fetcherOf(response).fetcher).order('pass', 'en')).toStrictEqual(expected);
+    expect(await createBuyApi(fetcherOf(response).fetcher).order('one', 'en')).toStrictEqual(expected);
   });
 
   it('use the browser’s fetch by default', async () => {
@@ -595,11 +602,12 @@ describe('the page’s requests', () => {
 });
 
 describe('the page’s address box (step 87b2)', () => {
+  // Decision 20 (step 90b1): a One and a Home, at the e2e server's default prices.
   const OFFERS: BuyPageProps['model'] = {
     kind: 'open',
     offers: [
-      { product: 'pass', amount: '19.99', currency: 'USD' },
-      { product: 'lifetime', amount: '49.99', currency: 'USD' },
+      { product: 'one', amount: '12.99', currency: 'USD' },
+      { product: 'home', amount: '24.99', currency: 'USD' },
     ],
   };
   const page = (props: Partial<BuyPageProps> = {}) =>
@@ -622,8 +630,8 @@ describe('the page’s address box (step 87b2)', () => {
     expect(box.querySelector(testId('buy-email-to'))).toBeNull();
     expect(box.querySelector(testId('buy-email-bad'))).toBeNull();
     // Typed first, then a Buy pressed.
-    const ids = root.querySelectorAll((e) => ['buy-email-box', 'buy-offer-pass', 'buy-offer-lifetime'].includes(e.attrs['data-testid'] ?? '')).map((e) => e.attrs['data-testid']);
-    expect(ids).toStrictEqual(['buy-email-box', 'buy-offer-pass', 'buy-offer-lifetime']);
+    const ids = root.querySelectorAll((e) => ['buy-email-box', 'buy-offer-one', 'buy-offer-home'].includes(e.attrs['data-testid'] ?? '')).map((e) => e.attrs['data-testid']);
+    expect(ids).toStrictEqual(['buy-email-box', 'buy-offer-one', 'buy-offer-home']);
     expect(root.querySelector(testId('buy-privacy'))?.textContent).toBe(t(lang, 'buy.privacy'));
   });
 
@@ -657,11 +665,19 @@ describe('the page’s address box (step 87b2)', () => {
     ]);
     const root = page({ lang });
     expect(root.querySelector((e) => e.tag === 'ul' && e.getAttribute('class') === 'buy__offers')?.getAttribute('role')).toBe('list');
-    for (const product of ['pass', 'lifetime'] as const) {
+    // Decision 20: each card's name and line; only the Home's card carries the accent's class. On a TV's QR the One's line
+    // says it covers the TV that showed the QR (step 90b1); the Home's is the same there.
+    const tvRoot = page({ lang, household: HOME });
+    for (const product of ['one', 'home'] as const) {
       const card = root.querySelector(testId(`buy-offer-${product}`))!;
       const name = card.querySelector(tag('h2'))!;
-      expect([name.getAttribute('id'), name.textContent]).toStrictEqual([`buy-name-${product}`, t(lang, product === 'pass' ? 'buy.pass' : 'buy.lifetime')]);
+      expect([name.getAttribute('id'), name.textContent]).toStrictEqual([`buy-name-${product}`, t(lang, product === 'one' ? 'buy.one' : 'buy.home')]);
       expect(card.querySelector(testId(`buy-${product}`))!.getAttribute('aria-describedby')).toBe(`buy-name-${product}`);
+      expect(card.querySelector(tag('p'))!.textContent).toBe(t(lang, product === 'one' ? 'buy.oneLine' : 'buy.homeLine'));
+      expect(card.getAttribute('class')!.split(' ').includes('buy__offer--home')).toBe(product === 'home');
+      const tvCard = tvRoot.querySelector(testId(`buy-offer-${product}`))!;
+      expect(tvCard.querySelector(tag('h2'))!.textContent).toBe(name.textContent);
+      expect(tvCard.querySelector(tag('p'))!.textContent).toBe(t(lang, product === 'one' ? 'buy.tvOneLine' : 'buy.homeLine'));
     }
     // A TV's licence paid: support's address, as a mail link the browser's translator leaves alone.
     const paid = page({ lang, household: HOME, paid: true });
@@ -686,8 +702,8 @@ describe('a TV’s reminders box on `/buy?h=&m=` (step 87f2)', () => {
   const OFFERS: BuyPageProps['model'] = {
     kind: 'open',
     offers: [
-      { product: 'pass', amount: '19.99', currency: 'USD' },
-      { product: 'lifetime', amount: '49.99', currency: 'USD' },
+      { product: 'one', amount: '12.99', currency: 'USD' },
+      { product: 'home', amount: '24.99', currency: 'USD' },
     ],
   };
   // The household's mail link as the server passes it on (`householdMailLink`: the shape of `MAIL_LINK_TOKEN`).
@@ -713,8 +729,8 @@ describe('a TV’s reminders box on `/buy?h=&m=` (step 87f2)', () => {
     expect([send.textContent, send.getAttribute('disabled')]).toStrictEqual([t(lang, 'remind.ask.send'), '']);
     expect(form.querySelector(testId('buy-remind-note'))?.textContent).toBe('');
     expect(root.querySelector(testId('buy-email-box'))).toBeNull();
-    const ids = root.querySelectorAll((e) => ['buy-tv', 'buy-remind', 'buy-offer-pass', 'buy-offer-lifetime'].includes(e.attrs['data-testid'] ?? '')).map((e) => e.attrs['data-testid']);
-    expect(ids).toStrictEqual(['buy-tv', 'buy-remind', 'buy-offer-pass', 'buy-offer-lifetime']);
+    const ids = root.querySelectorAll((e) => ['buy-tv', 'buy-remind', 'buy-offer-one', 'buy-offer-home'].includes(e.attrs['data-testid'] ?? '')).map((e) => e.attrs['data-testid']);
+    expect(ids).toStrictEqual(['buy-tv', 'buy-remind', 'buy-offer-one', 'buy-offer-home']);
     expect(root.querySelector(testId('buy-privacy'))?.textContent).toBe(t(lang, 'buy.privacy'));
   });
 

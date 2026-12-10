@@ -91,7 +91,7 @@ describe('LicenceStandIn', () => {
     const label = { nonce: toBase64Url(new Uint8Array(24)), ct: toBase64Url(new Uint8Array(20)) };
     expect((await standIn.answer('POST', LICENCE_HOUSEHOLD_PATH, body({ householdId: id, auth: id, label, trial: false }))).status).toBe(200);
     standIn.redeem = { state: 'locked' };
-    standIn.voucher('K7Q2M9XW4HTB', { kind: 'lifetime' });
+    standIn.voucher('K7Q2M9XW4HTB', { kind: 'home' });
     expect((await standIn.answer('POST', LICENCE_REDEEM_PATH, body({ code: 'K7Q2M9XW4HTB', trial: false }))).status).toBe(200);
   });
 
@@ -224,7 +224,7 @@ describe('LicenceStandIn', () => {
     const seatBody = (tvId: string) => new TextEncoder().encode(JSON.stringify({ tvId, secret: SECRET, platform: 'browser', appVersion: '1.1.0', householdId: home, auth, label }));
     const check = (tvId: string) => standIn.answer('POST', LICENCE_CHECK_PATH, body({ tvId }));
     const doc = (answer: { body: unknown }) => JSON.parse((JSON.parse(String(answer.body)) as { doc: string }).doc) as Record<string, unknown>;
-    const lifetime = { kind: 'lifetime' } as const;
+    const homeLicence = { kind: 'home' } as const;
 
     standIn.household = { state: 'trial', trialEnds: NOW + DAY };
     expect((await standIn.answer('POST', LICENCE_HOUSEHOLD_PATH, seatBody(TV_ID))).status).toBe(200);
@@ -233,21 +233,26 @@ describe('LicenceStandIn', () => {
     expect(doc(await check(TV_ID))).toMatchObject({ state: 'locked', seats: 1 });
     expect(standIn.households.get(home)?.licence ?? null).toBeNull();
 
-    standIn.licensed(home, lifetime);
+    standIn.licensed(home, homeLicence);
     // The seated TV: `licensed` with the household's licence, the seats counted, signed as any answer.
-    expect(doc(await check(TV_ID))).toEqual({ v: 1, tvIdHash: tokenHash(TV_ID), state: 'licensed', licence: lifetime, seats: 1, serverNow: NOW, expiresAt: NOW + 7 * DAY });
+    expect(doc(await check(TV_ID))).toEqual({ v: 1, tvIdHash: tokenHash(TV_ID), state: 'licensed', licence: homeLicence, seats: 1, serverNow: NOW, expiresAt: NOW + 7 * DAY });
     // A TV with no seat: `next`, no seats.
     expect(doc(await check(second))).toEqual({ v: 1, tvIdHash: tokenHash(second), state: 'locked', seats: 0, serverNow: NOW, expiresAt: NOW + 7 * DAY });
     // Its join: the household's licence over `join`'s state, two seats.
     standIn.join = { state: 'trial', trialEnds: NOW + DAY };
     const joined = await standIn.answer('POST', LICENCE_SEAT_PATH, seatBody(second));
-    expect([joined.status, doc(joined)]).toEqual([200, { v: 1, tvIdHash: tokenHash(second), state: 'licensed', licence: lifetime, seats: 2, serverNow: NOW, expiresAt: NOW + 7 * DAY }]);
+    expect([joined.status, doc(joined)]).toEqual([200, { v: 1, tvIdHash: tokenHash(second), state: 'licensed', licence: homeLicence, seats: 2, serverNow: NOW, expiresAt: NOW + 7 * DAY }]);
     // A create (the same TV again, its label renewed) too.
-    expect(doc(await standIn.answer('POST', LICENCE_HOUSEHOLD_PATH, seatBody(TV_ID)))).toMatchObject({ state: 'licensed', licence: lifetime, seats: 2 });
+    expect(doc(await standIn.answer('POST', LICENCE_HOUSEHOLD_PATH, seatBody(TV_ID)))).toMatchObject({ state: 'licensed', licence: homeLicence, seats: 2 });
     // The answer's named seats, hold and time stay.
     standIn.next = { state: 'exempt', seats: 4, holdMs: 1000, at: NOW - DAY };
-    expect(doc(await check(second))).toEqual({ v: 1, tvIdHash: tokenHash(second), state: 'licensed', licence: lifetime, seats: 4, serverNow: NOW - DAY, expiresAt: NOW - DAY + 1000 });
-    // A pass.
+    expect(doc(await check(second))).toEqual({ v: 1, tvIdHash: tokenHash(second), state: 'licensed', licence: homeLicence, seats: 4, serverNow: NOW - DAY, expiresAt: NOW - DAY + 1000 });
+    // A One (decision 20): the stand-in gives the household's licence to each seated TV; which TV a
+    // One covers is the server's `codeCover` (apps/web's tests).
+    standIn.licensed(home, { kind: 'one' });
+    standIn.next = { state: 'locked' };
+    for (const tv of [TV_ID, second]) expect(doc(await check(tv)), tv).toEqual({ v: 1, tvIdHash: tokenHash(tv), state: 'licensed', licence: { kind: 'one' }, seats: 2, serverNow: NOW, expiresAt: NOW + 7 * DAY });
+    // A pass (a voucher's).
     const pass = { kind: 'pass', until: NOW + 30 * DAY } as const;
     standIn.licensed(home, pass);
     standIn.next = { state: 'trial', trialEnds: NOW + DAY };
@@ -271,7 +276,7 @@ describe('LicenceStandIn', () => {
     standIn.licensed(home, null);
     expect(doc(await check(TV_ID))).toMatchObject({ state: 'locked', seats: 1 });
     // Only a household it keeps.
-    expect(() => standIn.licensed(toBase64Url(new Uint8Array(32).fill(13)), lifetime)).toThrow(/no such household/);
+    expect(() => standIn.licensed(toBase64Url(new Uint8Array(32).fill(13)), homeLicence)).toThrow(/no such household/);
   });
 
   it('answers a purchase (step 74a3): its exact fields, the household\u2019s licence from its receipt, once per receipt', async () => {
@@ -283,7 +288,7 @@ describe('LicenceStandIn', () => {
     const away = toBase64Url(new Uint8Array(32).fill(5));
     const label = { nonce: toBase64Url(new Uint8Array(24).fill(1)), ct: toBase64Url(new Uint8Array(20).fill(1)) };
     const seatBody = (householdId: string) => new TextEncoder().encode(JSON.stringify({ tvId: TV_ID, secret: SECRET, platform: 'browser', appVersion: '1.1.0', householdId, auth, label }));
-    const buy = (fields: Record<string, unknown> = {}) => standIn.answer('POST', LICENCE_PURCHASE_PATH, body({ householdId: home, auth, country: 'AE', store: 'fake', product: 'lifetime', receipt: 'fake-00', ...fields }));
+    const buy = (fields: Record<string, unknown> = {}) => standIn.answer('POST', LICENCE_PURCHASE_PATH, body({ householdId: home, auth, country: 'AE', store: 'fake', product: 'home', receipt: 'fake-00', ...fields }));
     const doc = (answer: { body: unknown }) => JSON.parse((JSON.parse(String(answer.body)) as { doc: string }).doc) as Record<string, unknown>;
 
     standIn.household = { state: 'trial', trialEnds: NOW + DAY };
@@ -298,26 +303,43 @@ describe('LicenceStandIn', () => {
     expect((await buy({ householdId: away })).status).toBe(404);
     expect((await buy({ auth: away })).status).toBe(401);
     expect(standIn.households.get(home)!.licence).toBeNull();
-    // Lifetime: the seated TV licensed with it, the seats counted.
+    // A Home: the seated TV licensed with it, the seats counted.
     const bought = await buy();
-    expect([bought.status, doc(bought)]).toEqual([200, { v: 1, tvIdHash: tokenHash(TV_ID), state: 'licensed', licence: { kind: 'lifetime' }, seats: 1, serverNow: NOW, expiresAt: NOW + 7 * DAY }]);
-    expect(standIn.households.get(home)!.licence).toEqual({ kind: 'lifetime' });
+    expect([bought.status, doc(bought)]).toEqual([200, { v: 1, tvIdHash: tokenHash(TV_ID), state: 'licensed', licence: { kind: 'home' }, seats: 1, serverNow: NOW, expiresAt: NOW + 7 * DAY }]);
+    expect(standIn.households.get(home)!.licence).toEqual({ kind: 'home' });
     // The same receipt again (a retry): the same answer, nothing new.
     expect((await buy()).status).toBe(200);
     // Another household's receipt: 409.
     standIn.seat(away, auth, label);
     expect((await buy({ householdId: away })).status).toBe(409);
-    // A pass: a year from the stand-in's clock.
-    expect(doc(await buy({ product: 'pass', receipt: 'fake-01' }))).toMatchObject({ state: 'licensed', licence: { kind: 'pass', until: NOW + 365 * DAY } });
-    // A body that isn't exactly a purchase's.
-    for (const bad of [buy({ extra: 1 }), buy({ store: 'paymentwall' }), buy({ receipt: 'a b' }), standIn.answer('POST', LICENCE_PURCHASE_PATH, body())]) expect((await bad).status).toBe(400);
+    // A body that isn't exactly a purchase's; the old products too (decision 20: the pass is a
+    // voucher only, `lifetime` is Home's old name).
+    for (const bad of [buy({ extra: 1 }), buy({ store: 'paymentwall' }), buy({ receipt: 'a b' }), buy({ product: 'pass', receipt: 'fake-09' }), buy({ product: 'lifetime', receipt: 'fake-09' }), standIn.answer('POST', LICENCE_PURCHASE_PATH, body())]) expect((await bad).status).toBe(400);
+    expect(standIn.households.get(home)!.licence).toEqual({ kind: 'home' });
+    // A One bought on top of the Home leaves the Home (the server's best licence: Home, then One).
+    expect((await buy({ product: 'one', receipt: 'fake-10' })).status).toBe(200);
+    expect(standIn.households.get(home)!.licence).toEqual({ kind: 'home' });
+
+    // A One, and the upgrade from One to Home (a Home here: the server holds it to a One, the stand-in doesn't), each in a household of its own.
+    for (const [product, kind] of [
+      ['one', 'one'],
+      ['upgrade', 'home'],
+    ] as const) {
+      const own = new LicenceStandIn(() => NOW);
+      own.household = { state: 'trial', trialEnds: NOW + DAY };
+      own.purchase = { state: 'trial', trialEnds: NOW + DAY };
+      expect((await own.answer('POST', LICENCE_HOUSEHOLD_PATH, seatBody(home))).status).toBe(200);
+      const paid = await own.answer('POST', LICENCE_PURCHASE_PATH, body({ householdId: home, auth, country: 'AE', store: 'fake', product, receipt: 'fake-01' }));
+      expect([product, paid.status, doc(paid)]).toEqual([product, 200, { v: 1, tvIdHash: tokenHash(TV_ID), state: 'licensed', licence: { kind }, seats: 1, serverNow: NOW, expiresAt: NOW + 7 * DAY }]);
+      expect([product, own.households.get(home)!.licence]).toEqual([product, { kind }]);
+    }
   });
 
   it('answers a voucher (step 74a3): the TV\u2019s own licence from a voucher the test gave, once; 404 for no such voucher, 409 for one used', async () => {
     const standIn = new LicenceStandIn(() => NOW);
     const redeem = (code: string, fields: Record<string, unknown> = {}) => standIn.answer('POST', LICENCE_REDEEM_PATH, body({ code, ...fields }));
     const doc = (answer: { body: unknown }) => JSON.parse((JSON.parse(String(answer.body)) as { doc: string }).doc) as Record<string, unknown>;
-    standIn.voucher('K7Q2M9XW4HTB', { kind: 'lifetime' });
+    standIn.voucher('K7Q2M9XW4HTB', { kind: 'home' });
     // 503 until the test gives an answer; a status; neither uses the voucher.
     expect((await redeem('K7Q2M9XW4HTB')).status).toBe(503);
     standIn.redeem = { status: 500 };
@@ -325,13 +347,21 @@ describe('LicenceStandIn', () => {
     standIn.redeem = { state: 'locked' };
     expect((await redeem('AAAAAAAAAAAA')).status).toBe(404);
     const used = await redeem('K7Q2M9XW4HTB');
-    expect([used.status, doc(used)]).toEqual([200, { v: 1, tvIdHash: tokenHash(TV_ID), state: 'licensed', licence: { kind: 'lifetime' }, seats: 0, serverNow: NOW, expiresAt: NOW + 7 * DAY }]);
+    expect([used.status, doc(used)]).toEqual([200, { v: 1, tvIdHash: tokenHash(TV_ID), state: 'licensed', licence: { kind: 'home' }, seats: 0, serverNow: NOW, expiresAt: NOW + 7 * DAY }]);
     expect((await redeem('K7Q2M9XW4HTB')).status).toBe(409);
     // Its next check answers the TV's own licence.
     standIn.next = { state: 'locked' };
-    expect(doc(await standIn.answer('POST', LICENCE_CHECK_PATH, body()))).toMatchObject({ state: 'licensed', licence: { kind: 'lifetime' } });
+    expect(doc(await standIn.answer('POST', LICENCE_CHECK_PATH, body()))).toMatchObject({ state: 'licensed', licence: { kind: 'home' } });
     // Another TV: `next` as it is.
-    expect(doc(await standIn.answer('POST', LICENCE_CHECK_PATH, body({ tvId: toBase64Url(new Uint8Array(32).fill(8)) })))).toMatchObject({ state: 'locked' });
+    const other = toBase64Url(new Uint8Array(32).fill(8));
+    expect(doc(await standIn.answer('POST', LICENCE_CHECK_PATH, body({ tvId: other })))).toMatchObject({ state: 'locked' });
+    // A pass voucher and a One voucher (decision 20's voucher kinds), each its TV's own.
+    standIn.voucher('P4SS2M9XW4HT', { kind: 'pass', until: NOW + 365 * DAY });
+    expect(doc(await redeem('P4SS2M9XW4HT', { tvId: other }))).toEqual({ v: 1, tvIdHash: tokenHash(other), state: 'licensed', licence: { kind: 'pass', until: NOW + 365 * DAY }, seats: 0, serverNow: NOW, expiresAt: NOW + 7 * DAY });
+    const third = toBase64Url(new Uint8Array(32).fill(10));
+    standIn.voucher('0NE2M9XW4HTB', { kind: 'one' });
+    expect(doc(await redeem('0NE2M9XW4HTB', { tvId: third }))).toMatchObject({ tvIdHash: tokenHash(third), state: 'licensed', licence: { kind: 'one' } });
+    expect(doc(await standIn.answer('POST', LICENCE_CHECK_PATH, body()))).toMatchObject({ state: 'licensed', licence: { kind: 'home' } });
     for (const bad of [redeem('k7q2m9xw4htb'), redeem('K7Q2M9XW4HTB', { extra: 1 }), standIn.answer('POST', LICENCE_REDEEM_PATH, body())]) expect((await bad).status).toBe(400);
   });
 
@@ -346,11 +376,11 @@ describe('LicenceStandIn', () => {
     expect(standIn.vouchers.get('M3RB7KXH2QDA')).toBeNull();
     expect(standIn.tvLicences.size).toBe(0);
     expect((await redeem('M3RB7KXH2QDA')).status).toBe(409);
-    // Then a `lifetime` code: licensed, and its next check too.
-    standIn.voucher('K7Q2M9XW4HTB', { kind: 'lifetime' });
-    expect(doc(await redeem('K7Q2M9XW4HTB'))).toMatchObject({ state: 'licensed', licence: { kind: 'lifetime' } });
+    // Then a `home` code: licensed, and its next check too.
+    standIn.voucher('K7Q2M9XW4HTB', { kind: 'home' });
+    expect(doc(await redeem('K7Q2M9XW4HTB'))).toMatchObject({ state: 'licensed', licence: { kind: 'home' } });
     standIn.next = { state: 'locked' };
-    expect(doc(await standIn.answer('POST', LICENCE_CHECK_PATH, body()))).toMatchObject({ state: 'licensed', licence: { kind: 'lifetime' } });
+    expect(doc(await standIn.answer('POST', LICENCE_CHECK_PATH, body()))).toMatchObject({ state: 'licensed', licence: { kind: 'home' } });
   });
 
   it('answers Samsung’s lists’ keys (step 76a3): each list’s exact fields, a TV it knows, the household’s proof; its own made-up key, Samsung’s formula', async () => {

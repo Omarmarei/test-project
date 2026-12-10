@@ -25,8 +25,8 @@ import { SETTINGS_ROWS, openSettings, settingsRow, toSettingsRow } from './setti
  *   in the live header's meta slot, from day 1.
  * - Settings' last row "Licence" opens licence.js's page: "Free trial", its days and end, "Check
  *   now" (it fails: 503), "Close".
- * - A 1-year pass with 3 days left and 2 TVs: the page says so, and the header's chip says
- *   "3 days left" (`data-kind` "pass"). Lifetime: no chip, the meta line back. The lock off for this TV
+ * - A pass (a voucher's) with 3 days left and 2 TVs: the page says so, and the header's chip says
+ *   "3 days left" (`data-kind` "pass"). A Home (no end): no chip, the meta line back. The lock off for this TV
  *   (`exempt`): no chip, and no "Licence" row at the next opening.
  * - Each check carries exactly the four fields (ADR-016 §A: no plaintext).
  */
@@ -77,7 +77,7 @@ for (const { locale, tag } of [
       ? { trial: 'تبقّى 12 يومًا', pass: 'تبقّى 3 أيام', left: 'تبقّى 12 يومًا، حتى ', passLeft: 'تبقّى 3 أيام، حتى ', seats: 'أجهزة التلفاز على هذا الترخيص: 2 من 5' }
       : { trial: '12 days left', pass: '3 days left', left: '12 days left, until ', passLeft: '3 days left, until ', seats: 'TVs on this licence: 2 of 5' };
 
-  test(`the licence's countdown and its page: a trial from day 1, a pass's last days, lifetime, the lock off (${locale})`, async ({ page }) => {
+  test(`the licence's countdown and its page: a trial from day 1, a pass's last days, a Home, the lock off (${locale})`, async ({ page }) => {
     test.setTimeout(180_000);
     const errors = trackErrors(page);
     const remote = new RemoteDriver(page);
@@ -122,7 +122,7 @@ for (const { locale, tag } of [
       expect(config.licence.requests.length).toBeGreaterThan(before);
     });
 
-    await test.step('a 1-year pass with 3 days left on 2 TVs: the page, then the header\'s chip', async () => {
+    await test.step('a pass (a voucher\'s) with 3 days left on 2 TVs: the page, then the header\'s chip', async () => {
       // (Exactly 3 days from now: the page counts on the time it paints, so it reads 3, not 4.)
       config.licence.next = { state: 'licensed', licence: { kind: 'pass', until: Date.now() + 3 * DAY }, seats: 2 };
       await remote.press('OK');
@@ -134,7 +134,7 @@ for (const { locale, tag } of [
       expect(await text(page, 'licence-check-line')).toBe(words['licence.checked']);
       await page.screenshot({ path: path.join(SHOTS, `licence-${tag}-pass.png`) });
       // "Close" back to its row, then the live screen ("Type a Lablo code" between, step 73b1: two TVs, no code kept here;
-      // then "Buy a licence", step 74a3: a pass can still become lifetime).
+      // then "Buy a licence", step 74a3: a pass can still become a One or a Home).
       await remote.go(next, 'licence/actions/1');
       await remote.go(next, 'licence/actions/2');
       expect(await text(page, 'licence-buy')).toBe(words['licence.buy']);
@@ -147,8 +147,8 @@ for (const { locale, tag } of [
       expect(await text(page, 'live-licence')).toBe(says.pass);
     });
 
-    await test.step('lifetime: no chip, the meta line back', async () => {
-      config.licence.next = { state: 'licensed', licence: { kind: 'lifetime' }, seats: 1 };
+    await test.step('a Home: no chip, the meta line back', async () => {
+      config.licence.next = { state: 'licensed', licence: { kind: 'home' }, seats: 1 };
       await expect.poll(() => checkNow(page).then((v) => (v === null ? null : [v.state, v.ends])), { timeout: 15_000 }).toEqual(['licensed', null]);
       await expect(page.getByTestId('live-licence')).toHaveCount(0);
       await expect(page.getByTestId('live-meta')).toBeVisible();

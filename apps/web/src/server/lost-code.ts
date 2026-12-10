@@ -28,7 +28,7 @@
  * reaches the log: never an address, a token or a code.
  */
 import { createHash, randomBytes } from 'node:crypto';
-import type { LicenceProduct } from '@lablo/protocol';
+import type { WebProduct } from '@lablo/protocol';
 import type { PrismaClient } from '../generated/prisma/client';
 import { LOST_LINK_MINUTES, LOST_TOKEN } from '../lost/flow';
 import { t } from '../phone/catalog';
@@ -123,7 +123,7 @@ export const LOST_WORDS: Readonly<Record<Lang, LostWords>> = {
 };
 
 /** What the lost-code mail says about one order. */
-export type LostItem = { readonly product: LicenceProduct; readonly paidAt: number } & (
+export type LostItem = { readonly product: WebProduct; readonly paidAt: number } & (
   | { readonly state: 'unused'; readonly link: string }
   | { readonly state: 'used'; readonly usedAt: number }
   | { readonly state: 'closed' }
@@ -135,7 +135,7 @@ export function lostMail(to: string, lang: Lang, items: readonly LostItem[], lin
   const shared = CODE_MAIL_WORDS[lang];
   const lines = [shared.hello, '', words.found, ''];
   for (const item of items) {
-    lines.push(words.bought.replace('{product}', t(lang, item.product === 'pass' ? 'buy.pass' : 'buy.lifetime')).replace('{date}', endDate(lang, item.paidAt)));
+    lines.push(words.bought.replace('{product}', t(lang, `buy.${item.product}`)).replace('{date}', endDate(lang, item.paidAt)));
     if (item.state === 'unused') lines.push(words.unused.replace('{minutes}', String(LOST_LINK_MINUTES)), item.link);
     else if (item.state === 'used') lines.push(words.used.replace('{date}', endDate(lang, item.usedAt)));
     else lines.push(words.closed);
@@ -154,7 +154,7 @@ export function lostMail(to: string, lang: Lang, items: readonly LostItem[], lin
 export interface LostRow {
   /** Its `BuyerMail` row. */
   readonly id: string;
-  readonly kind: LicenceProduct;
+  readonly kind: WebProduct;
   readonly paidAt: Date;
   /** Its code's voucher's uses: 0 while it is unused. */
   readonly uses: number;
@@ -164,7 +164,8 @@ export interface LostRow {
 
 /**
  * The newest `LOST_ORDERS_MAX` paid, unrefunded orders given with `email`, leaving out an unused
- * code paid `BUYER_UNUSED_KEPT_MS` or more ago (the daily sweep's, `sweepBuyerMails`).
+ * code paid `BUYER_UNUSED_KEPT_MS` or more ago (the daily sweep's, `sweepBuyerMails`), and an order
+ * from before decision 20 (`pass`: the site sells only `WEB_PRODUCTS`, and has no words for it).
  */
 export function lostRows(client: PrismaClient, email: string, now: number): Promise<LostRow[]> {
   // The adapter sends a date as UTC text with no zone, so `::timestamp(3)` is that UTC time.
@@ -175,6 +176,7 @@ export function lostRows(client: PrismaClient, email: string, now: number): Prom
     JOIN "WebOrder" AS o ON o."id" = b."orderId"
     JOIN "Voucher" AS v ON v."codeHash" = o."codeHash"
     WHERE b."email" = ${email} AND o."paidAt" IS NOT NULL AND o."refundedAt" IS NULL
+      AND o."kind" IN ('one', 'home')
       AND (o."paidAt" > ${new Date(now - BUYER_UNUSED_KEPT_MS)}::timestamp(3)
         OR EXISTS (SELECT 1 FROM "Licence" AS l WHERE l."voucherHash" = o."codeHash"))
     ORDER BY o."paidAt" DESC, b."id" LIMIT ${LOST_ORDERS_MAX}`;
@@ -252,7 +254,7 @@ interface LinkRow {
   readonly lang: Lang;
   readonly gift: boolean;
   readonly orderId: string;
-  readonly kind: LicenceProduct;
+  readonly kind: WebProduct;
 }
 
 /** `POST /v1/licence/lost/new?t=`: the new code (200), 409 when it can't be replaced, 404 for a link that isn't a live one. */
@@ -267,7 +269,7 @@ export async function postLostNew(deps: LostDeps, request: Request): Promise<Res
   const [row] = await deps.db().$queryRaw<LinkRow[]>`
     SELECT b."id", b."email", b."lang", b."gift", b."orderId", o."kind"
     FROM "BuyerMail" AS b JOIN "WebOrder" AS o ON o."id" = b."orderId"
-    WHERE b."lostTokenHash" = ${tokenHash} AND b."lostLinkAt" > ${since}::timestamp(3)`;
+    WHERE b."lostTokenHash" = ${tokenHash} AND b."lostLinkAt" > ${since}::timestamp(3) AND o."kind" IN ('one', 'home')`;
   if (row === undefined) return apiError(404, 'not_found');
   const code = newVoucherCode(deps.random);
   const outcome = await reissueLostCode(deps.db(), row.orderId, code, now, { tokenHash, since });

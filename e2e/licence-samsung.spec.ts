@@ -25,13 +25,13 @@ import { openSettings, settingsRow, toSettingsRow } from './settings-rows';
  * own made-up key: each `CheckValue` recomputed here). The config's rule locks every TV and the
  * checks answer 503, so the TV counts its own trial and Settings › Licence has "Buy a licence".
  *
- * - **Lifetime bought** (en in the US, ar in Saudi Arabia, the TV giving its country in lower
- *   case): the offers at Samsung's prices for the country, its product list read with the
- *   stand-in's key; a create, then `buyItem` with our item and the household's id; the invoice
+ * - **A Home bought** (en in the US, ar in Saudi Arabia, the TV giving its country in lower
+ *   case): the offers (a One, then a Home) at Samsung's prices for the country, its product list
+ *   read with the stand-in's key; a create, then `buyItem` with our item and the household's id; the invoice
  *   posted (`store` samsung, the shelf's country); the code it made; the thanks.
  * - **The store's answers** (en): the viewer cancelling (quietly back), Samsung failing (a line),
- *   then a `SUCCESS` without an invoice id: the household's purchase list read, a key per page,
- *   and its new unapplied invoice posted.
+ *   then a `SUCCESS` without an invoice id (a One): the household's purchase list read, a key per
+ *   page, and its new unapplied invoice posted.
  * - **The restore at opening** (en): a code kept and an unapplied invoice in its purchase list
  *   (beside an applied one, a cancelled one, an item not ours, and another household's): "Completing
  *   your purchase…" before the offers, then the thanks; nothing bought.
@@ -134,7 +134,7 @@ for (const { locale, tag, given, country } of [
   const next = tag === 'ar' ? 'LEFT' : 'RIGHT';
   const price = FAKE_SAMSUNG_PRICES[country]!;
 
-  test(`buys lifetime in Samsung's store: its prices, our server's key, the household's id; the invoice posted; the code; the thanks (${locale})`, async ({ page }) => {
+  test(`buys a Home in Samsung's store: its prices, our server's key, the household's id; the invoice posted; the code; the thanks (${locale})`, async ({ page }) => {
     test.setTimeout(240_000);
     const errors = trackErrors(page);
     const remote = new RemoteDriver(page);
@@ -145,8 +145,8 @@ for (const { locale, tag, given, country } of [
       await openLicence(remote, next);
       await toBuy(page, remote, next, 'licence-buy/offers/0', words);
       expect(await offers(page)).toEqual([
-        [words['licence.pass'], await samsungPriceText(page, price.pass, price.currency)],
-        [words['licence.lifetime'], await samsungPriceText(page, price.lifetime, price.currency)],
+        [words['licence.one'], await samsungPriceText(page, price.one, price.currency)],
+        [words['licence.home'], await samsungPriceText(page, price.home, price.currency)],
       ]);
       expect(await testIds(page, '.licence__buttons [data-testid]')).toEqual(['licence-buy-voucher', 'licence-buy-close']);
       const record = await samsungRecord(page);
@@ -158,7 +158,7 @@ for (const { locale, tag, given, country } of [
     });
 
     let code = '';
-    await test.step('lifetime: a create, `buyItem` with our item and the household\'s id, its invoice posted; the code it made', async () => {
+    await test.step('a Home: a create, `buyItem` with our item and the household\'s id, its invoice posted; the code it made', async () => {
       config.licence.household = { state: 'trial', trialEnds: Date.now() + 40 * DAY };
       config.licence.purchase = { state: 'trial', trialEnds: Date.now() + 40 * DAY };
       await remote.go('DOWN', 'licence-buy/offers/1');
@@ -174,21 +174,21 @@ for (const { locale, tag, given, country } of [
         {
           appId: APP_ID,
           zone: ZONE,
-          details: { OrderItemID: FAKE_SAMSUNG_ITEMS.lifetime.id, OrderTitle: FAKE_SAMSUNG_ITEMS.lifetime.title, OrderTotal: String(price.lifetime), OrderCurrencyID: price.currency, OrderCustomID: keys.householdId },
+          details: { OrderItemID: FAKE_SAMSUNG_ITEMS.home.id, OrderTitle: FAKE_SAMSUNG_ITEMS.home.title, OrderTotal: String(price.home), OrderCurrencyID: price.currency, OrderCustomID: keys.householdId },
         },
       ]);
       // The invoice Samsung gave, as the receipt; the create before it.
       const invoices = await samsungInvoices(page);
-      expect(invoices.map((i) => [i.customId, i.ItemID, i.AppliedStatus])).toEqual([[keys.householdId, FAKE_SAMSUNG_ITEMS.lifetime.id, false]]);
+      expect(invoices.map((i) => [i.customId, i.ItemID, i.AppliedStatus])).toEqual([[keys.householdId, FAKE_SAMSUNG_ITEMS.home.id, false]]);
       expect(statuses(LICENCE_HOUSEHOLD_PATH)).toEqual([200]);
       expect(statuses(LICENCE_PURCHASE_PATH)).toEqual([200]);
       const purchase = bodies(LICENCE_PURCHASE_PATH)[0]!;
-      expect([purchase.householdId, purchase.auth, purchase.store, purchase.product, purchase.country, purchase.receipt, purchase.platform]).toEqual([keys.householdId, keys.auth, 'samsung', 'lifetime', country, invoices[0]!.InvoiceID, 'browser']);
+      expect([purchase.householdId, purchase.auth, purchase.store, purchase.product, purchase.country, purchase.receipt, purchase.platform]).toEqual([keys.householdId, keys.auth, 'samsung', 'home', country, invoices[0]!.InvoiceID, 'browser']);
       // Nothing of the code in the clear, in any request.
       for (const request of config.licence.requests) expect(leaks(JSON.stringify(request.body), [code, toBase64Url(key)]), request.path).toEqual([]);
     });
 
-    await test.step('"Done": the page says lifetime, thanks, and has no "Buy a licence"', async () => {
+    await test.step('"Done": the page says licensed with no end, thanks, and has no "Buy a licence"', async () => {
       await remote.press('OK');
       await expect.poll(() => focus(page)).toMatch(/^licence\/actions\//);
       await expect(page.getByTestId('licence')).toHaveAttribute('data-state', 'licensed');
@@ -235,20 +235,21 @@ test("Samsung's answers: the viewer cancels, the purchase fails, then a SUCCESS 
     await expect(buy).toHaveAttribute('data-notice', 'failed', { timeout: 30_000 });
     expect(await text(page, 'licence-buy-notice')).toBe(ENGLISH['licence.buyFailed']);
     await remote.expectFocus('licence-buy/offers/1');
-    expect((await samsungRecord(page)).buys.map((b) => b.details.OrderItemID)).toEqual([FAKE_SAMSUNG_ITEMS.pass.id, FAKE_SAMSUNG_ITEMS.lifetime.id]);
+    expect((await samsungRecord(page)).buys.map((b) => b.details.OrderItemID)).toEqual([FAKE_SAMSUNG_ITEMS.one.id, FAKE_SAMSUNG_ITEMS.home.id]);
     expect(bodies(LICENCE_PURCHASE_PATH)).toEqual([]);
   });
 
-  await test.step('paid with no invoice id: the household\'s purchase list, a key per page; its unapplied invoice posted; the thanks', async () => {
+  await test.step('a One paid with no invoice id: the household\'s purchase list, a key per page; its unapplied invoice posted; the thanks', async () => {
     const home = household();
     // An old, applied invoice on page 1; the new one goes to page 2.
     await setSamsung(page, { buy: 'no-invoice', pageSize: 1 });
-    await addInvoices(page, [{ customId: home, InvoiceID: 'DPIAPPLIED01', ItemID: FAKE_SAMSUNG_ITEMS.pass.id, AppliedStatus: true, CancelStatus: false }]);
+    await addInvoices(page, [{ customId: home, InvoiceID: 'DPIAPPLIED01', ItemID: FAKE_SAMSUNG_ITEMS.one.id, AppliedStatus: true, CancelStatus: false }]);
     config.licence.purchase = { state: 'trial', trialEnds: Date.now() + 40 * DAY };
     await remote.go('UP', 'licence-buy/offers/0');
     await remote.press('OK');
     await expect.poll(() => focus(page), { timeout: 60_000 }).toMatch(/^licence\/actions\//);
-    expect(await text(page, 'licence-heading')).toBe(ENGLISH['licence.pass']);
+    // A One has no end: the page's heading for a licence with no end.
+    expect(await text(page, 'licence-heading')).toBe(ENGLISH['licence.lifetime']);
     expect(await text(page, 'licence-bought-line')).toBe(ENGLISH['licence.thanks']);
     const record = await samsungRecord(page);
     expect(record.purchases).toEqual([1, 2].map((n) => ({ appId: APP_ID, customId: home, country: 'US', page: n, checkValue: purchasesKey(home, 'US', n), zone: ZONE })));
@@ -258,10 +259,10 @@ test("Samsung's answers: the viewer cancels, the purchase fails, then a SUCCESS 
       ['purchases', 2],
     ]);
     const paid = (await samsungInvoices(page)).filter((i) => i.InvoiceID !== 'DPIAPPLIED01');
-    expect(paid.map((i) => [i.customId, i.ItemID])).toEqual([[home, FAKE_SAMSUNG_ITEMS.pass.id]]);
+    expect(paid.map((i) => [i.customId, i.ItemID])).toEqual([[home, FAKE_SAMSUNG_ITEMS.one.id]]);
     expect(statuses(LICENCE_PURCHASE_PATH)).toEqual([200]);
-    expect(bodies(LICENCE_PURCHASE_PATH).map((b) => [b.store, b.product, b.country, b.receipt])).toEqual([['samsung', 'pass', 'US', paid[0]!.InvoiceID]]);
-    expect(await licence(page)).toMatchObject({ state: 'licensed', household: true });
+    expect(bodies(LICENCE_PURCHASE_PATH).map((b) => [b.store, b.product, b.country, b.receipt])).toEqual([['samsung', 'one', 'US', paid[0]!.InvoiceID]]);
+    expect(await licence(page)).toMatchObject({ state: 'licensed', ends: null, household: true });
   });
 
   expect(errors).toEqual([]);
@@ -292,11 +293,11 @@ test('the restore at opening: a code kept, an unapplied invoice in its purchase 
     const other = toBase64Url(new Uint8Array(32).fill(9));
     await setSamsung(page, { pageSize: 2 });
     await addInvoices(page, [
-      { customId: home, InvoiceID: 'DPIAPPLIED01', ItemID: FAKE_SAMSUNG_ITEMS.pass.id, AppliedStatus: true, CancelStatus: false },
-      { customId: other, InvoiceID: 'DPIOTHERS001', ItemID: FAKE_SAMSUNG_ITEMS.lifetime.id, AppliedStatus: false, CancelStatus: false },
-      { customId: home, InvoiceID: 'DPICANCEL001', ItemID: FAKE_SAMSUNG_ITEMS.lifetime.id, AppliedStatus: 'false', CancelStatus: 'true' },
+      { customId: home, InvoiceID: 'DPIAPPLIED01', ItemID: FAKE_SAMSUNG_ITEMS.one.id, AppliedStatus: true, CancelStatus: false },
+      { customId: other, InvoiceID: 'DPIOTHERS001', ItemID: FAKE_SAMSUNG_ITEMS.home.id, AppliedStatus: false, CancelStatus: false },
+      { customId: home, InvoiceID: 'DPICANCEL001', ItemID: FAKE_SAMSUNG_ITEMS.home.id, AppliedStatus: 'false', CancelStatus: 'true' },
       { customId: home, InvoiceID: 'DPICOINS0001', ItemID: FAKE_SAMSUNG_OTHER_ITEM, AppliedStatus: false, CancelStatus: false },
-      { customId: home, InvoiceID: 'DPIHELD00001', ItemID: FAKE_SAMSUNG_ITEMS.lifetime.id, AppliedStatus: 'false', CancelStatus: 'false' },
+      { customId: home, InvoiceID: 'DPIHELD00001', ItemID: FAKE_SAMSUNG_ITEMS.home.id, AppliedStatus: 'false', CancelStatus: 'false' },
     ]);
   });
 
@@ -332,7 +333,7 @@ test('the restore at opening: a code kept, an unapplied invoice in its purchase 
     expect(record.products).toEqual([{ appId: APP_ID, country: 'US', pageSize: 100, page: 1, checkValue: productsKey('US'), zone: ZONE }]);
     expect(record.purchases).toEqual([1, 2].map((n) => ({ appId: APP_ID, customId: home, country: 'US', page: n, checkValue: purchasesKey(home, 'US', n), zone: ZONE })));
     expect(statuses(LICENCE_PURCHASE_PATH)).toEqual([200]);
-    expect(bodies(LICENCE_PURCHASE_PATH).map((b) => [b.householdId, b.store, b.product, b.country, b.receipt])).toEqual([[home, 'samsung', 'lifetime', 'US', 'DPIHELD00001']]);
+    expect(bodies(LICENCE_PURCHASE_PATH).map((b) => [b.householdId, b.store, b.product, b.country, b.receipt])).toEqual([[home, 'samsung', 'home', 'US', 'DPIHELD00001']]);
   });
 
   expect(errors).toEqual([]);

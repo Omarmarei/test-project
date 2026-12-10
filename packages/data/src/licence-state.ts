@@ -45,7 +45,7 @@ export type LicenceLockReason = 'over' | 'unchecked' | 'no-trial';
 
 export interface LicenceStatus {
   state: LicenceViewState;
-  /** A trial's end, or a pass's (`null` for lifetime and the other states). */
+  /** A trial's end, or a pass voucher's (`null` for a One, a Home and the other states). */
   ends: number | null;
   /** Why `locked`; `null` otherwise. */
   reason: LicenceLockReason | null;
@@ -97,7 +97,8 @@ function fromToken(token: LicenceTokenDoc, now: number, holds: number, refused: 
   }
   if (token.state === 'licensed') {
     const licence = token.licence;
-    if (licence.kind === 'lifetime') return status('licensed', null, null, seats, now, holds);
+    // Only a pass ends (decision 20: a One and a Home are paid once).
+    if (licence.kind !== 'pass') return status('licensed', null, null, seats, now, holds);
     if (now >= licence.until) return status('locked', null, 'over', seats, now, holds);
     return status('licensed', licence.until, null, seats, now, earlier(holds, licence.until));
   }

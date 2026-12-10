@@ -36,9 +36,9 @@ describe('the code mail', () => {
   const links = buyerLinks(ORIGIN, 'en', TOKEN);
 
   for (const lang of LANGS) {
-    for (const product of ['pass', 'lifetime'] as const) {
+    for (const product of ['one', 'home'] as const) {
       for (const gift of [false, true]) {
-        it(`in ${lang}, a ${product}${gift ? ' bought as a gift' : ''}`, () => {
+        it(`in ${lang}, a ${product === 'one' ? 'One' : 'Home'}${gift ? ' bought as a gift' : ''}`, () => {
           const mail = codeMail('buyer@example.com', lang, { code: CODE, product, gift }, links);
           const words = CODE_MAIL_WORDS[lang];
           expect(mail.to).toBe('buyer@example.com');
@@ -50,15 +50,16 @@ describe('the code mail', () => {
           expect(lines.filter((line) => line.includes('://'))).toStrictEqual([links.stop]);
           expect(lines.indexOf(links.stop)).toBe(lines.indexOf(words.stop) + 1);
           expect(lines.indexOf(groupVoucher(CODE))).toBe(lines.indexOf(t(lang, 'buy.mailIntro')) + 1);
-          // The buy page's own words for the product and the TV's steps.
-          expect(lines).toContain(t(lang, product === 'pass' ? 'buy.pass' : 'buy.lifetime'));
+          // The buy page's own words for the product (the line after the thanks), never the other's, and the TV's steps.
+          const name = t(lang, product === 'one' ? 'buy.one' : 'buy.home');
+          expect(lines.indexOf(name)).toBe(lines.indexOf(gift ? words.gift : words.thanks) + 1);
+          expect(lines).not.toContain(t(lang, product === 'one' ? 'buy.home' : 'buy.one'));
           expect(lines).toContain(t(lang, 'buy.use'));
           expect(lines).toContain(t(lang, 'buy.useLocked'));
-          expect(lines.includes(t(lang, 'buy.passStarts'))).toBe(product === 'pass');
-          // A gift's thanks; the reminders for a pass bought for oneself only.
+          // A gift's thanks. No reminders (decision 20, Q6): neither a One nor a Home ends.
           expect(lines.includes(words.gift)).toBe(gift);
           expect(lines.includes(words.thanks)).toBe(!gift);
-          expect(lines.includes(words.reminders)).toBe(product === 'pass' && !gift);
+          expect(lines).not.toContain(words.reminders);
           for (const line of [words.hello, words.keep, words.notYou, words.sign]) expect(lines).toContain(line);
           // Plain text: nothing that loads or could be markup.
           expect(mail.text).not.toMatch(/[<>]/);
@@ -71,7 +72,7 @@ describe('the code mail', () => {
   }
 
   it('says “courriel” in French and “correo electrónico” in Spanish, with French’s spaces', () => {
-    const text = (lang: 'fr' | 'es'): string => codeMail('buyer@example.com', lang, { code: CODE, product: 'pass', gift: true }, links).text;
+    const text = (lang: 'fr' | 'es'): string => codeMail('buyer@example.com', lang, { code: CODE, product: 'one', gift: true }, links).text;
     expect(text('fr')).toContain('courriel');
     expect(text('fr')).not.toMatch(/\bmail\b|e-mail/i);
     expect(text('es')).toContain('correo electrónico');

@@ -9,7 +9,7 @@
  * Any failure counts as "not kept" (a blocked site throws even on `window.localStorage`), and a
  * write is read back before the page relies on it.
  */
-import type { LicenceProduct } from '@lablo/protocol';
+import type { WebProduct } from '@lablo/protocol';
 import { normalEmail } from '../subscribe/email';
 import { isOrderId, isProduct, isVoucherCode } from './order';
 
@@ -22,7 +22,7 @@ export const KEPT_FOR_MS = 30 * 86_400_000;
 /** What the browser keeps for an order: the code, the product it buys, when to forget it (ms since 1970), and the address its code is mailed to (step 87b2). */
 export interface KeptOrder {
   readonly code: string;
-  readonly product: LicenceProduct;
+  readonly product: WebProduct;
   readonly expires: number;
   /** Where the code is mailed, as the order gave it (`normalEmail`'s form); absent when no address was given. */
   readonly email?: string;

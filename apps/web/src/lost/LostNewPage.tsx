@@ -13,7 +13,7 @@
  */
 import type { ReactNode, Ref } from 'react';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import type { LicenceProduct } from '@lablo/protocol';
+import type { WebProduct } from '@lablo/protocol';
 import { groupVoucher } from '../buy/format';
 import type { LostApi } from '../phone/api';
 import { createLostApi } from '../phone/api';
@@ -50,12 +50,12 @@ export function resultKey(view: LostNewView): MessageKey | null {
   }
 }
 
-const PRODUCT: Readonly<Record<LicenceProduct, MessageKey>> = { pass: 'buy.pass', lifetime: 'buy.lifetime' };
+const PRODUCT: Readonly<Record<WebProduct, MessageKey>> = { one: 'buy.one', home: 'buy.home' };
 
 /** The new code and its product, once the press made them. */
 export interface MadeCode {
   readonly code: string;
-  readonly product: LicenceProduct;
+  readonly product: WebProduct;
 }
 
 export interface LostNewPageProps {
@@ -154,11 +154,6 @@ export function LostNewBody({ lang, token = null, view, made, ready, onPress, re
               {t(lang, 'buy.use')}
             </p>
             <p className="site-page__p">{t(lang, 'buy.useLocked')}</p>
-            {made.product === 'pass' ? (
-              <p className="site-page__p" data-testid="lost-new-pass">
-                {t(lang, 'buy.passStarts')}
-              </p>
-            ) : null}
           </>
         ) : null}
         <a className="site-page__back" href={`/?lang=${lang}`} data-testid="lost-new-home">

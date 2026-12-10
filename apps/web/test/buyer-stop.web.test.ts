@@ -90,7 +90,7 @@ async function clean(): Promise<void> {
  * row in the same household, and reminders claimed for each address.
  */
 async function seed(): Promise<void> {
-  await client.webOrder.createMany({ data: ORDERS.map((id, i) => ({ id, kind: 'pass', codeHash: `stop-test-code-${i}`.padEnd(43, 'c') })) });
+  await client.webOrder.createMany({ data: ORDERS.map((id, i) => ({ id, kind: i === 0 ? 'one' : 'home', codeHash: `stop-test-code-${i}`.padEnd(43, 'c') })) });
   await client.household.create({ data: { id: HOME, authHash: 'a'.repeat(43) } });
   await client.buyerMail.createMany({
     data: [

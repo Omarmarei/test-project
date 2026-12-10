@@ -18,7 +18,10 @@
 import * as z from 'zod/mini';
 import { appVersion, base64UrlLength, base64UrlRange, bytes16, bytes32, country, epochMs, householdFields, MAC_BYTES, nonce24, signature64, tvFields } from './wire';
 
-/** The TVs one licence covers (Omar's decision 2). */
+/**
+ * The TVs one Lablo code holds (Omar's decision 2): every code keeps 5 seats, for the trial, sync
+ * and joining. Which of them a licence covers is the kind's (`LICENCE_KINDS`, decision 20).
+ */
 export const LICENCE_SEATS_MAX = 5;
 /**
  * A household's removals (step 78x4, decision 15): at most this many in any `SEAT_REMOVALS_DAYS`
@@ -42,9 +45,38 @@ export const SEAT_LABEL_CT_MAX_CHARS = base64UrlLength(SEAT_LABEL_MAX_BYTES + MA
  */
 export const LICENCE_DEV_SEED_LABEL = 'lablo.licence.dev-key.v1';
 
-/** The two one-time products (Omar's decision 2): a 1-year pass and lifetime. */
-export const LICENCE_PRODUCTS = ['pass', 'lifetime'] as const;
+/**
+ * The licence kinds (decision 20, RELAY step 90b1): the TVs on a Lablo code each covers, and how
+ * many days it lasts (null: for ever).
+ * - `one`: one TV, the one that paid for it or typed its code (Omar's Q1); when that TV leaves the
+ *   code, the earliest-added TV no licence covers takes it.
+ * - `home`: every TV on the code.
+ * - `upgrade`: One to Home. It covers like `home` only while a `one` counts on the same owner, so
+ *   a refunded One takes the upgrade's Home back too; with no One it counts for nothing.
+ * - `pass`: every TV on the code for a year; passes stack. A voucher kind only (Q2), no longer sold.
+ * A licence a TV holds before it has a code covers that TV.
+ */
+export const LICENCE_KINDS: { readonly [K in 'one' | 'home' | 'upgrade' | 'pass']: { readonly tvs: number; readonly days: number | null } } = {
+  one: { tvs: 1, days: null },
+  home: { tvs: LICENCE_SEATS_MAX, days: null },
+  upgrade: { tvs: LICENCE_SEATS_MAX, days: null },
+  pass: { tvs: LICENCE_SEATS_MAX, days: 365 },
+};
+export type LicenceKind = keyof typeof LICENCE_KINDS;
+
+/**
+ * What the stores sell (decision 20), each paid once: a One, a Home, and the upgrade from One to
+ * Home. The pass is a voucher kind only (Q2); a website code is never an upgrade (`sale.ts`).
+ */
+export const LICENCE_PRODUCTS = ['one', 'home', 'upgrade'] as const;
 export type LicenceProduct = (typeof LICENCE_PRODUCTS)[number];
+/**
+ * What the website sells (`/buy`: a code, or the household of a TV's QR), in its order: a One and
+ * a Home. A website code is never an upgrade; the QR's upgrade waits for the server's check that
+ * the household holds a One (RELAY step 90c1).
+ */
+export const WEB_PRODUCTS = ['one', 'home'] as const;
+export type WebProduct = (typeof WEB_PRODUCTS)[number];
 /** Where a licence was bought; `fake` is the browser's store (development and e2e; production refuses it). */
 export const LICENCE_STORES = ['samsung', 'paymentwall', 'fake'] as const;
 export type LicenceStore = (typeof LICENCE_STORES)[number];
@@ -73,9 +105,6 @@ export const voucherCode = z.string().check(z.regex(/^[0-9A-HJKMNP-TV-Z]{12}$/))
  */
 export const storeRef = z.string().check(z.regex(/^[A-Za-z0-9_-]{1,128}$/));
 
-/** An https link the server made (Paymentwall's hosted form). */
-const httpsLink = z.string().check(z.maxLength(2048), z.regex(/^https:\/\/\S+$/));
-
 /** A seat's label, sealed on the TV under a key from the household key: `secretbox(label, nonce, key)`. */
 export const sealedLabelSchema = z.object({
   nonce: nonce24,
@@ -99,7 +128,7 @@ const appFields = { platform: z.enum(LICENCE_PLATFORMS), appVersion, trial: z.op
 export const licenceCheckRequestSchema = z.object({ ...tvFields, ...appFields });
 export type LicenceCheckRequest = z.infer<typeof licenceCheckRequestSchema>;
 
-/** `POST /v1/licence/redeem`: a voucher (a beta tester's lifetime, a reviewer's). */
+/** `POST /v1/licence/redeem`: a voucher (a beta tester's Home, a reviewer's). */
 export const licenceRedeemRequestSchema = z.object({ ...tvFields, ...appFields, code: voucherCode });
 export type LicenceRedeemRequest = z.infer<typeof licenceRedeemRequestSchema>;
 
@@ -193,20 +222,13 @@ export const samsungListResponseSchema = z.object({
 export type SamsungListResponse = z.infer<typeof samsungListResponseSchema>;
 
 /**
- * `POST /v1/licence/payment`: Paymentwall's hosted form for the household, signed on the server
- * with the project's secret key. The TV opens it, or shows it as a QR code to pay on a phone;
- * Paymentwall's pingback to the server adds the licence, and the TV's next check sees it.
+ * `POST /v1/licence/payment` (decision 20, RELAY step 90b1, Omar's Q1): a TV seated in the
+ * household is about to pay at Paymentwall (LG's form, or "Buy on your phone"'s QR), whose
+ * pingback names only the household. The server keeps this TV as the household's payment start,
+ * and the One the pingback brings covers it. The answer is 204, with no body.
  */
-export const paymentStartRequestSchema = z.object({
-  ...tvFields,
-  ...householdFields,
-  store: z.literal('paymentwall'),
-  product: z.enum(LICENCE_PRODUCTS),
-});
+export const paymentStartRequestSchema = z.object({ ...tvFields, ...householdFields });
 export type PaymentStartRequest = z.infer<typeof paymentStartRequestSchema>;
-
-export const paymentStartResponseSchema = z.object({ url: httpsLink, exp: epochMs });
-export type PaymentStartResponse = z.infer<typeof paymentStartResponseSchema>;
 
 /** How long a household's mail link holds (decision 16, RELAY step 87f1). */
 export const MAIL_LINK_MINUTES = 120;
@@ -238,9 +260,29 @@ export const licenceTokenResponseSchema = z.object({
 });
 export type LicenceTokenResponse = z.infer<typeof licenceTokenResponseSchema>;
 
-/** A licence: a 1-year pass until a time (passes bought again extend it), or lifetime. */
-export const licenceSchema = z.discriminatedUnion('kind', [z.object({ kind: z.literal('pass'), until: epochMs }), z.object({ kind: z.literal('lifetime') })]);
+/**
+ * The licence that covers a TV (`LICENCE_KINDS`): its One, a Home (an upgrade's included), or a
+ * pass until a time (passes given again extend it).
+ */
+export const licenceSchema = z.discriminatedUnion('kind', [
+  z.object({ kind: z.literal('one') }),
+  z.object({ kind: z.literal('home') }),
+  z.object({ kind: z.literal('pass'), until: epochMs }),
+]);
 export type Licence = z.infer<typeof licenceSchema>;
+
+/**
+ * What the TV's Lablo code holds (decision 20): a Home (an upgrade's included), its Ones (`ones`,
+ * at most the seats), or a pass that still counts. A TV the code's licences don't cover learns
+ * from it that it can join the code's Home, or upgrade the code's One. None when the TV has no
+ * code, or the code holds nothing that counts.
+ */
+export const codeLicenceSchema = z.discriminatedUnion('kind', [
+  z.object({ kind: z.literal('home') }),
+  z.object({ kind: z.literal('one'), ones: z.int().check(z.gte(1), z.lte(LICENCE_SEATS_MAX)) }),
+  z.object({ kind: z.literal('pass'), until: epochMs }),
+]);
+export type CodeLicence = z.infer<typeof codeLicenceSchema>;
 
 const tokenFields = {
   v: z.literal(1),
@@ -252,6 +294,8 @@ const tokenFields = {
   serverNow: epochMs,
   /** The token holds until then; offline, the TV keeps it `graceDays` more. */
   expiresAt: epochMs,
+  /** What the TV's code holds (decision 20, RELAY step 90b1), whether or not it covers this TV. */
+  codeLicence: z.optional(codeLicenceSchema),
 };
 
 const MAX_TOKEN_MS = LICENCE_TOKEN_MAX_DAYS * 86400000;

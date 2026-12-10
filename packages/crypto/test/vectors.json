@@ -425,8 +425,8 @@
     {
       "seed": "d4ee9dea81258e3102414d8041e5bb20a850d913055b04d511dc42385458feff",
       "publicKey": "c_8rcVjpCzxLV6y0PHmZI1R60164-8En0aNTuXXuiV4",
-      "doc": "{\"v\":1,\"tvIdHash\":\"81d97SPxj0iWszR9tev9RjVVFRkxc7N39qkNv3rBO5k\",\"state\":\"licensed\",\"seats\":2,\"serverNow\":1796029200000,\"expiresAt\":1798707600000,\"licence\":{\"kind\":\"lifetime\"}}",
-      "sig": "YIv5CckGhcliQgqSoCtTh9ndYtBuqFUkxcAS_6ewbt_nsfc6Wylx3VgD9IWgf6E_LCYikhVXVo3u-GOwr_0xBw"
+      "doc": "{\"v\":1,\"tvIdHash\":\"81d97SPxj0iWszR9tev9RjVVFRkxc7N39qkNv3rBO5k\",\"state\":\"licensed\",\"seats\":2,\"serverNow\":1796029200000,\"expiresAt\":1798707600000,\"licence\":{\"kind\":\"home\"}}",
+      "sig": "mfrr-5YYIMUZ7FZos9Bqp3fXDeF91R-vilSo15r1EmHXE7e2Hm_P0-D-kdAvxmNI10_tG6wteuZH1bbYmG_4Ag"
     }
   ],
   "licenceVerify": [
@@ -448,8 +448,8 @@
       "valid": true
     },
     {
-      "doc": "{\"v\":1,\"tvIdHash\":\"81d97SPxj0iWszR9tev9RjVVFRkxc7N39qkNv3rBO5k\",\"state\":\"licensed\",\"seats\":2,\"serverNow\":1796029200000,\"expiresAt\":1798707600000,\"licence\":{\"kind\":\"lifetime\"}}",
-      "sig": "YIv5CckGhcliQgqSoCtTh9ndYtBuqFUkxcAS_6ewbt_nsfc6Wylx3VgD9IWgf6E_LCYikhVXVo3u-GOwr_0xBw",
+      "doc": "{\"v\":1,\"tvIdHash\":\"81d97SPxj0iWszR9tev9RjVVFRkxc7N39qkNv3rBO5k\",\"state\":\"licensed\",\"seats\":2,\"serverNow\":1796029200000,\"expiresAt\":1798707600000,\"licence\":{\"kind\":\"home\"}}",
+      "sig": "mfrr-5YYIMUZ7FZos9Bqp3fXDeF91R-vilSo15r1EmHXE7e2Hm_P0-D-kdAvxmNI10_tG6wteuZH1bbYmG_4Ag",
       "tokenKeys": [
         "c_8rcVjpCzxLV6y0PHmZI1R60164-8En0aNTuXXuiV4",
         "snQyYkN5iyJ3bOfaC2KP18S-zqWPKjqJGhka3lpzCHk"

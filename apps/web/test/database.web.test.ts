@@ -7,11 +7,12 @@ import { GET } from '../src/app/v1/health/route';
 import { createDb } from '../src/server/db';
 import { resetServices } from '../src/server/services';
 import type { PrismaClient } from '../src/generated/prisma/client';
-import { forbiddenColumn, plainSecretColumn, prisma, WEB } from './web-db';
+import { forbiddenColumn, plainSecretColumn, prisma, TEST_DATABASE, WEB } from './web-db';
 
 /**
  * The backend against a real Postgres (RELAY step 29a): the migrations, the tables, the health
- * route. The global setup has just migrated a fresh `lablo_test` database (global-setup.web.ts).
+ * route. The global setup has just migrated a fresh `lablo_test` database, or the one
+ * `LABLO_TEST_DATABASE` names (global-setup.web.ts).
  */
 
 const url = inject('databaseUrl');
@@ -31,7 +32,10 @@ afterAll(async () => {
 
 describe('the migrations', () => {
   it('ran on the test database, never on the one for development', () => {
-    expect(new URL(url).pathname).toBe('/lablo_test');
+    // `lablo_test`, or a second run's own beside it (web-db.ts); `lablo` is .env.example's, for development.
+    expect(TEST_DATABASE).toBe(process.env.LABLO_TEST_DATABASE === undefined || process.env.LABLO_TEST_DATABASE === '' ? 'lablo_test' : process.env.LABLO_TEST_DATABASE);
+    expect(new URL(url).pathname).toBe(`/${TEST_DATABASE}`);
+    expect(TEST_DATABASE).not.toBe('lablo');
   });
 
   it('build exactly what schema.prisma says (no drift)', () => {
@@ -65,7 +69,7 @@ describe('the migrations', () => {
 });
 
 describe('the tables', () => {
-  it('are the four of architecture.md §3.2, the licence’s five (ADR-016 §G), the remote’s codes (ADR-017), the website’s orders (step 78w2), sync’s slots (ADR-018), the email updates’ subscribers (step 83c) and the buyer’s mails and reminders (step 87a1), plus Prisma’s own', async () => {
+  it('are the four of architecture.md §3.2, the licence’s five (ADR-016 §G), the remote’s codes (ADR-017), the website’s orders (step 78w2), sync’s slots (ADR-018), the email updates’ subscribers (step 83c), the buyer’s mails and reminders (step 87a1) and the payment starts (step 90b1), plus Prisma’s own', async () => {
     const { rows } = await raw.query<{ table_name: string }>(
       "SELECT table_name FROM information_schema.tables WHERE table_schema = 'public' ORDER BY table_name",
     );
@@ -77,6 +81,7 @@ describe('the tables', () => {
       'Household',
       'Licence',
       'PairSession',
+      'PaymentStart',
       'RemoteCode',
       'Seat',
       'Subscriber',
@@ -134,8 +139,10 @@ describe('the tables', () => {
     // `seatRemovals` from step 78x4: the times of its last 30 days' removals. `syncFloor` from step 80e3: the revision its sync slots start above.
     expect(columns('Household')).toStrictEqual(['id', 'authHash', 'createdAt', 'seatRemovals', 'syncFloor'].sort());
     expect(columns('Seat')).toStrictEqual(['id', 'householdId', 'tvIdHash', 'labelNonce', 'labelCt', 'addedAt', 'seenAt'].sort());
-    expect(columns('Licence')).toStrictEqual(['id', 'householdId', 'tvIdHash', 'kind', 'until', 'store', 'receiptHash', 'voucherHash', 'refundedAt', 'createdAt'].sort());
+    // `coveredTvIdHash` from step 90b1 (decision 20): the TV a One covers; `PaymentStart` names it where the payment can't.
+    expect(columns('Licence')).toStrictEqual(['id', 'householdId', 'tvIdHash', 'kind', 'until', 'store', 'receiptHash', 'voucherHash', 'coveredTvIdHash', 'refundedAt', 'createdAt'].sort());
     expect(columns('Voucher')).toStrictEqual(['codeHash', 'kind', 'maxUses', 'uses', 'createdAt'].sort());
+    expect(columns('PaymentStart')).toStrictEqual(['householdId', 'tvIdHash', 'createdAt'].sort());
   });
 
   it('give the website’s orders no buyer field: an id, a kind, two hashes and three dates (RELAY step 78w2)', async () => {
@@ -162,29 +169,32 @@ describe('the website’s orders (RELAY step 78w2)', () => {
 
   it('keep an order once, unpaid at first, with its code’s hash once', async () => {
     const id = `o${'a'.repeat(32)}`;
-    const row = await client.webOrder.create({ data: { id, kind: 'pass', codeHash: hash('c') } });
-    expect(row).toMatchObject({ id, kind: 'pass', codeHash: hash('c'), refHash: null, paidAt: null, refundedAt: null });
+    const row = await client.webOrder.create({ data: { id, kind: 'one', codeHash: hash('c') } });
+    expect(row).toMatchObject({ id, kind: 'one', codeHash: hash('c'), refHash: null, paidAt: null, refundedAt: null });
     expect(row.createdAt).toBeInstanceOf(Date);
-    await expect(client.webOrder.create({ data: { id, kind: 'lifetime', codeHash: hash('d') } })).rejects.toMatchObject({ code: 'P2002' });
-    await expect(client.webOrder.create({ data: { id: `o${'b'.repeat(32)}`, kind: 'lifetime', codeHash: hash('c') } })).rejects.toMatchObject({ code: 'P2002' });
+    await expect(client.webOrder.create({ data: { id, kind: 'home', codeHash: hash('d') } })).rejects.toMatchObject({ code: 'P2002' });
+    await expect(client.webOrder.create({ data: { id: `o${'b'.repeat(32)}`, kind: 'home', codeHash: hash('c') } })).rejects.toMatchObject({ code: 'P2002' });
     const paid = await client.webOrder.update({ where: { id }, data: { refHash: hash('r'), paidAt: day } });
     expect(paid).toMatchObject({ refHash: hash('r'), paidAt: day, refundedAt: null });
   });
 
   it('take a payment’s reference once across orders', async () => {
-    expect(await refusal(ORDER, [`o${'e'.repeat(32)}`, 'lifetime', hash('e'), hash('r'), day, null])).toMatchObject({ code: '23505' });
+    expect(await refusal(ORDER, [`o${'e'.repeat(32)}`, 'home', hash('e'), hash('r'), day, null])).toMatchObject({ code: '23505' });
   });
 
-  it('refuse a kind that is neither a pass nor lifetime', async () => {
-    expect(await refusal(ORDER, [`o${'f'.repeat(32)}`, 'lock', hash('f'), null, null, null])).toStrictEqual({ code: '23514', constraint: 'WebOrder_kind' });
-    expect(await refusal(ORDER, [`o${'f'.repeat(32)}`, 'lifetime', hash('f'), null, null, null])).toStrictEqual({});
+  it('refuse a kind that is not a code’s: a One, a Home or a pass (decision 20; never an upgrade, and no more `lifetime`, which the migration renamed `home`)', async () => {
+    for (const kind of ['lock', 'upgrade', 'lifetime', 'Home', '']) {
+      expect(await refusal(ORDER, [`o${'f'.repeat(32)}`, kind, hash('f'), null, null, null]), kind).toStrictEqual({ code: '23514', constraint: 'WebOrder_kind' });
+    }
+    // Each accepted kind writes a row: each its own id and code.
+    for (const [i, kind] of ['one', 'home', 'pass'].entries()) expect(await refusal(ORDER, [`o${String(i).repeat(32)}`, kind, hash(`f${i}`), null, null, null]), kind).toStrictEqual({});
   });
 
   it('refuse a paid or refunded order with no payment’s reference', async () => {
-    expect(await refusal(ORDER, [`o${'1'.repeat(32)}`, 'pass', hash('1'), null, day, null])).toStrictEqual({ code: '23514', constraint: 'WebOrder_ref_when_settled' });
-    expect(await refusal(ORDER, [`o${'2'.repeat(32)}`, 'pass', hash('2'), null, null, day])).toStrictEqual({ code: '23514', constraint: 'WebOrder_ref_when_settled' });
+    expect(await refusal(ORDER, [`o${'1'.repeat(32)}`, 'one', hash('1'), null, day, null])).toStrictEqual({ code: '23514', constraint: 'WebOrder_ref_when_settled' });
+    expect(await refusal(ORDER, [`o${'2'.repeat(32)}`, 'home', hash('2'), null, null, day])).toStrictEqual({ code: '23514', constraint: 'WebOrder_ref_when_settled' });
     // A refund before its payment: the reference, refunded, never paid.
-    expect(await refusal(ORDER, [`o${'3'.repeat(32)}`, 'pass', hash('3'), hash('3'), null, day])).toStrictEqual({});
+    expect(await refusal(ORDER, [`o${'3'.repeat(32)}`, 'one', hash('3'), hash('3'), null, day])).toStrictEqual({});
   });
 });
 
@@ -210,7 +220,7 @@ describe('the licence tables (RELAY step 71a, ADR-016 §G)', () => {
     await client.trial.create({ data: { tvIdHash: hash('u'), secretHash: hash('s'), platform: 'webos' } });
     await client.household.create({ data: { id: hash('h'), authHash: hash('a') } });
     await client.household.create({ data: { id: hash('i'), authHash: hash('a') } });
-    await client.voucher.create({ data: { codeHash: hash('v'), kind: 'lifetime', maxUses: 2 } });
+    await client.voucher.create({ data: { codeHash: hash('v'), kind: 'home', maxUses: 2 } });
   });
 
   it('keep a TV once, from its first check, with no lock-on date yet', async () => {
@@ -306,17 +316,17 @@ describe('the licence tables (RELAY step 71a, ADR-016 §G)', () => {
     expect(pass).toMatchObject({ householdId: hash('h'), tvIdHash: null, kind: 'pass', until: day, store: 'samsung', receiptHash: hash('r'), voucherHash: null, refundedAt: null });
     expect(pass.createdAt).toBeInstanceOf(Date);
     // The same receipt from the same store: once. Another store's receipt with the same hash is another purchase.
-    await expect(client.licence.create({ data: { householdId: hash('i'), kind: 'lifetime', store: 'samsung', receiptHash: hash('r') } })).rejects.toMatchObject({ code: 'P2002' });
-    await client.licence.create({ data: { householdId: hash('i'), kind: 'lifetime', store: 'paymentwall', receiptHash: hash('r') } });
+    await expect(client.licence.create({ data: { householdId: hash('i'), kind: 'home', store: 'samsung', receiptHash: hash('r') } })).rejects.toMatchObject({ code: 'P2002' });
+    await client.licence.create({ data: { householdId: hash('i'), kind: 'home', store: 'paymentwall', receiptHash: hash('r') } });
     const refunded = await client.licence.update({ where: { id: pass.id }, data: { refundedAt: day } });
     expect(refunded.refundedAt).toStrictEqual(day);
   });
 
   it('keep a voucher’s licence on the TV that redeemed it, and count the voucher’s uses', async () => {
-    const licence = await client.licence.create({ data: { tvIdHash: hash('u'), kind: 'lifetime', store: 'voucher', receiptHash: hash('w'), voucherHash: hash('v') } });
-    expect(licence).toMatchObject({ householdId: null, tvIdHash: hash('u'), kind: 'lifetime', until: null, store: 'voucher', voucherHash: hash('v') });
+    const licence = await client.licence.create({ data: { tvIdHash: hash('u'), kind: 'home', store: 'voucher', receiptHash: hash('w'), voucherHash: hash('v') } });
+    expect(licence).toMatchObject({ householdId: null, tvIdHash: hash('u'), kind: 'home', until: null, store: 'voucher', voucherHash: hash('v') });
     const used = await client.voucher.update({ where: { codeHash: hash('v') }, data: { uses: { increment: 1 } } });
-    expect(used).toMatchObject({ codeHash: hash('v'), kind: 'lifetime', maxUses: 2, uses: 1 });
+    expect(used).toMatchObject({ codeHash: hash('v'), kind: 'home', maxUses: 2, uses: 1 });
     expect(used.createdAt).toBeInstanceOf(Date);
     // The licence moves to the household the TV makes or joins (step 71b): still one owner.
     const moved = await client.licence.update({ where: { id: licence.id }, data: { householdId: hash('h'), tvIdHash: null } });
@@ -325,25 +335,30 @@ describe('the licence tables (RELAY step 71a, ADR-016 §G)', () => {
   });
 
   it('refuse a licence with no owner, or with two', async () => {
-    expect(await refusal(LICENCE, [null, null, 'lifetime', null, 'fake', hash('1'), null])).toStrictEqual({ code: '23514', constraint: 'Licence_one_owner' });
-    expect(await refusal(LICENCE, [hash('h'), hash('t'), 'lifetime', null, 'fake', hash('1'), null])).toStrictEqual({ code: '23514', constraint: 'Licence_one_owner' });
+    expect(await refusal(LICENCE, [null, null, 'home', null, 'fake', hash('1'), null])).toStrictEqual({ code: '23514', constraint: 'Licence_one_owner' });
+    expect(await refusal(LICENCE, [hash('h'), hash('t'), 'home', null, 'fake', hash('1'), null])).toStrictEqual({ code: '23514', constraint: 'Licence_one_owner' });
     // Either one alone is taken.
-    expect(await refusal(LICENCE, [hash('h'), null, 'lifetime', null, 'fake', hash('1'), null])).toStrictEqual({});
-    expect(await refusal(LICENCE, [null, hash('t'), 'lifetime', null, 'fake', hash('2'), null])).toStrictEqual({});
+    expect(await refusal(LICENCE, [hash('h'), null, 'home', null, 'fake', hash('1'), null])).toStrictEqual({});
+    expect(await refusal(LICENCE, [null, hash('t'), 'home', null, 'fake', hash('2'), null])).toStrictEqual({});
   });
 
-  it('refuse a pass with no end, and a lifetime licence with one', async () => {
+  it('refuse a pass with no end, and any other kind with one (decision 20: a One, a Home and an upgrade are paid once)', async () => {
     expect(await refusal(LICENCE, [hash('h'), null, 'pass', null, 'fake', hash('3'), null])).toStrictEqual({ code: '23514', constraint: 'Licence_until_by_kind' });
-    expect(await refusal(LICENCE, [hash('h'), null, 'lifetime', day, 'fake', hash('3'), null])).toStrictEqual({ code: '23514', constraint: 'Licence_until_by_kind' });
+    // Any kind but a pass, the old `lifetime` too: the CHECK names the pass alone.
+    for (const kind of ['one', 'home', 'upgrade', 'lifetime']) {
+      expect(await refusal(LICENCE, [hash('h'), null, kind, day, 'fake', hash('3'), null]), kind).toStrictEqual({ code: '23514', constraint: 'Licence_until_by_kind' });
+      // Each accepted row is written: each its own receipt.
+      expect(await refusal(LICENCE, [hash('h'), null, kind, null, 'fake', hash(`3${kind}`), null]), kind).toStrictEqual({});
+    }
     expect(await refusal(LICENCE, [hash('h'), null, 'pass', day, 'fake', hash('3'), null])).toStrictEqual({});
   });
 
   it('refuse a voucher’s licence that names no voucher, a store’s that names one, and an owner or a voucher it never saw', async () => {
-    expect(await refusal(LICENCE, [hash('h'), null, 'lifetime', null, 'voucher', hash('4'), null])).toStrictEqual({ code: '23514', constraint: 'Licence_voucher_by_store' });
-    expect(await refusal(LICENCE, [hash('h'), null, 'lifetime', null, 'fake', hash('4'), hash('v')])).toStrictEqual({ code: '23514', constraint: 'Licence_voucher_by_store' });
-    expect(await refusal(LICENCE, [hash('h'), null, 'lifetime', null, 'voucher', hash('4'), hash('z')])).toStrictEqual({ code: '23503', constraint: 'Licence_voucherHash_fkey' });
-    expect(await refusal(LICENCE, [hash('z'), null, 'lifetime', null, 'fake', hash('4'), null])).toStrictEqual({ code: '23503', constraint: 'Licence_householdId_fkey' });
-    expect(await refusal(LICENCE, [null, hash('z'), 'lifetime', null, 'fake', hash('4'), null])).toStrictEqual({ code: '23503', constraint: 'Licence_tvIdHash_fkey' });
+    expect(await refusal(LICENCE, [hash('h'), null, 'home', null, 'voucher', hash('4'), null])).toStrictEqual({ code: '23514', constraint: 'Licence_voucher_by_store' });
+    expect(await refusal(LICENCE, [hash('h'), null, 'home', null, 'fake', hash('4'), hash('v')])).toStrictEqual({ code: '23514', constraint: 'Licence_voucher_by_store' });
+    expect(await refusal(LICENCE, [hash('h'), null, 'home', null, 'voucher', hash('4'), hash('z')])).toStrictEqual({ code: '23503', constraint: 'Licence_voucherHash_fkey' });
+    expect(await refusal(LICENCE, [hash('z'), null, 'home', null, 'fake', hash('4'), null])).toStrictEqual({ code: '23503', constraint: 'Licence_householdId_fkey' });
+    expect(await refusal(LICENCE, [null, hash('z'), 'home', null, 'fake', hash('4'), null])).toStrictEqual({ code: '23503', constraint: 'Licence_tvIdHash_fkey' });
   });
 
   it('refuse a voucher used more often than it allows, fewer times than none, or made for no use', async () => {
@@ -353,10 +368,10 @@ describe('the licence tables (RELAY step 71a, ADR-016 §G)', () => {
     expect(await refusal(USES, [hash('v'), -1])).toStrictEqual({ code: '23514', constraint: 'Voucher_uses_within_max' });
     expect(await refusal(USES, [hash('v'), 0])).toStrictEqual({});
     const VOUCHER = 'INSERT INTO "Voucher" ("codeHash", "kind", "maxUses") VALUES ($1, $2, $3)';
-    expect(await refusal(VOUCHER, [hash('y'), 'lifetime', 0])).toStrictEqual({ code: '23514', constraint: 'Voucher_uses_within_max' });
-    expect(await refusal(VOUCHER, [hash('y'), 'lifetime', 1])).toStrictEqual({});
+    expect(await refusal(VOUCHER, [hash('y'), 'one', 0])).toStrictEqual({ code: '23514', constraint: 'Voucher_uses_within_max' });
+    expect(await refusal(VOUCHER, [hash('y'), 'one', 1])).toStrictEqual({});
     expect((await client.voucher.findUniqueOrThrow({ where: { codeHash: hash('y') } })).uses).toBe(0);
-    await expect(client.voucher.create({ data: { codeHash: hash('y'), kind: 'lifetime', maxUses: 1 } })).rejects.toMatchObject({ code: 'P2002' });
+    await expect(client.voucher.create({ data: { codeHash: hash('y'), kind: 'one', maxUses: 1 } })).rejects.toMatchObject({ code: 'P2002' });
   });
 
   it('refuse to delete a row another one stands on: a seated TV, a household with a seat or a licence, a used voucher', async () => {
@@ -431,7 +446,7 @@ describe('a buyer’s mails and reminders (decision 16, RELAY step 87a1)', () =>
   const REMINDER = 'INSERT INTO "BuyerReminder" ("owner", "recipientHash", "endsAt", "stage") VALUES ($1, $2, $3, $4)';
 
   beforeAll(async () => {
-    await client.webOrder.create({ data: { id: ORDER_ID, kind: 'pass', codeHash: hash('7') } });
+    await client.webOrder.create({ data: { id: ORDER_ID, kind: 'one', codeHash: hash('7') } });
     await client.household.create({ data: { id: HOME, authHash: hash('a') } });
   });
 
@@ -496,7 +511,7 @@ describe('a buyer’s mails and reminders (decision 16, RELAY step 87a1)', () =>
     });
     await raw.query('DELETE FROM "BuyerMail"');
     expect(await insert({ id: id('a'), lostTokenHash: hash('l') })).toStrictEqual({});
-    await client.webOrder.create({ data: { id: `o${'9'.repeat(32)}`, kind: 'lifetime', codeHash: hash('9') } });
+    await client.webOrder.create({ data: { id: `o${'9'.repeat(32)}`, kind: 'home', codeHash: hash('9') } });
     expect(await insert({ id: id('b'), orderId: `o${'9'.repeat(32)}`, lostTokenHash: hash('l') })).toStrictEqual({ code: '23505', constraint: 'BuyerMail_lostTokenHash_key' });
     // The order's sweep (30 days unpaid) takes its address along.
     expect(await insert({ id: id('b'), orderId: `o${'9'.repeat(32)}` })).toStrictEqual({});

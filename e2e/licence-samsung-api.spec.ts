@@ -34,7 +34,7 @@ import { openSettings, settingsRow, toSettingsRow } from './settings-rows';
  * aborts the TV's checks, so the TV counts its own trial and has "Buy a licence". With no check,
  * the server doesn't know the TV until it redeems a voucher. (The real server has no locking rule,
  * so a TV it answers with no licence is `exempt`, with no "Buy a licence": a pass by voucher keeps
- * it, as the pass can become lifetime.)
+ * it, as a pass can become a One or a Home.)
  *
  * - **A TV the server doesn't know:** the product list's key is refused (401): no shelf, no list
  *   read, no purchase list asked. "I have a voucher" redeems a pass (made as support makes one).
@@ -59,7 +59,7 @@ const { SAMSUNG_DPI_KEY: KEY, SAMSUNG_APP_ID: APP_ID, SAMSUNG_DPI_ZONE: ZONE } =
 const ROOT = path.resolve(import.meta.dirname, '..');
 
 /** One voucher of `kind`, made as support makes one: `pnpm licence voucher --kind <kind> --yes` on `lablo_e2e`. */
-function makeVoucher(kind: 'pass' | 'lifetime'): string {
+function makeVoucher(kind: 'one' | 'home' | 'pass'): string {
   const tsx = createRequire(path.join(ROOT, 'package.json')).resolve('tsx/cli');
   const result = spawnSync(process.execPath, [tsx, 'apps/web/admin/licence.ts', 'voucher', '--kind', kind, '--yes'], {
     cwd: ROOT,
@@ -219,8 +219,8 @@ for (const { locale, tag, given, country } of [
         const home = householdKeys(await deriveHouseholdKey(code)).householdId;
         // An applied invoice on page 1, a cancelled one on page 2: nothing to post.
         await addInvoices(page, [
-          { customId: home, InvoiceID: 'DPIAPPLIED76', ItemID: FAKE_SAMSUNG_ITEMS.lifetime.id, AppliedStatus: true, CancelStatus: false },
-          { customId: home, InvoiceID: 'DPICANCEL076', ItemID: FAKE_SAMSUNG_ITEMS.pass.id, AppliedStatus: false, CancelStatus: true },
+          { customId: home, InvoiceID: 'DPIAPPLIED76', ItemID: FAKE_SAMSUNG_ITEMS.home.id, AppliedStatus: true, CancelStatus: false },
+          { customId: home, InvoiceID: 'DPICANCEL076', ItemID: FAKE_SAMSUNG_ITEMS.one.id, AppliedStatus: false, CancelStatus: true },
         ]);
         await openBuy('licence-buy/offers/0', 4);
         await expect(buy).toHaveAttribute('data-count', '2');

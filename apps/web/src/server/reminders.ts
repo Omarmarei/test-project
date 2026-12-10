@@ -7,8 +7,8 @@
  *   licence to its owner as it is that day (`WebOrder.codeHash` → `Licence.voucherHash` → its
  *   `householdId`, else its `tvIdHash`: a TV that joins a household moves its licences there) and
  *   takes what the owner's licences add up to (`ownerLicence`): the end of its passes stacked, so
- *   a second pass moves the end a year on. Nothing for a gift, a lifetime code, a refund or a code
- *   no TV used, nor for an owner with a lifetime licence.
+ *   a second pass moves the end a year on. Nothing for a gift, a One or Home code, a refund or a code
+ *   no TV used, nor for an owner with a licence that never ends.
  * - **When:** 8 to 30 days left, the 30-day mail; 7 days or fewer, the 7-day mail (`reminderStage`).
  *   A day the cron missed is caught up the next day, in the stage it is in then (never both). A
  *   renewal moves the end, so both are due again before the new one. Times and dates are UTC.
@@ -21,7 +21,7 @@
  *   address; the mail carries that row's stop link and says to delete it if it isn't yours.
  *
  * The sweeps (decision 16's retention): those rows go 30 days after the owner's stacked end, or at
- * once when the owner has a lifetime licence or none left (no reminder will be sent about them),
+ * once when the owner has a licence that never ends or none left (no reminder will be sent about them),
  * but never before the row's code mail went; the claims go once their end has passed. A
  * household's unconfirmed rows are step 87f's.
  */
@@ -162,7 +162,7 @@ export interface OwnedRow {
 /**
  * The rows whose owner's licences may call for a reminder now or for the sweep, the newest first:
  * the order rows of used passes bought for oneself and the households' confirmed rows, where the
- * owner has a lifetime licence or none, or its latest pass ends at most 30 days from now (the
+ * owner has a licence that never ends (any kind but a pass) or none, or its latest pass ends at most 30 days from now (the
  * stacked end is never before it) and could still run past now (the stacked end is never after the
  * latest start plus every pass's length). The others can't be due, so their owners aren't read.
  */
@@ -182,7 +182,7 @@ export function ownedRows(client: PrismaClient, now: number): Promise<OwnedRow[]
       WHERE b."householdId" IS NOT NULL AND b."confirmedAt" IS NOT NULL
     ), ends AS (
       SELECT COALESCE(l."householdId", l."tvIdHash") AS "owner",
-             bool_or(l."kind" = 'lifetime') AS "lifetime",
+             bool_or(l."kind" <> 'pass') AS "forever",
              max(l."until") AS "latest",
              max(l."createdAt") + sum(GREATEST(l."until" - l."createdAt", interval '0')) AS "longest"
       FROM "Licence" AS l
@@ -192,7 +192,7 @@ export function ownedRows(client: PrismaClient, now: number): Promise<OwnedRow[]
     )
     SELECT w."id", w."email", w."lang", w."owner", w."household"
     FROM owned AS w LEFT JOIN ends AS e ON e."owner" = w."owner"
-    WHERE e."owner" IS NULL OR e."lifetime"
+    WHERE e."owner" IS NULL OR e."forever"
       OR e."latest" <= ${new Date(now - BUYER_ENDED_KEPT_MS)}::timestamp(3)
       OR (e."latest" <= ${new Date(now + 30 * DAY_MS)}::timestamp(3) AND e."longest" > ${new Date(now)}::timestamp(3))
     ORDER BY w."createdAt" DESC, w."id"`;
@@ -274,7 +274,7 @@ export async function sendReminder(deps: ReminderDeps, setup: MailSetup, due: Du
 
 /**
  * Deletes at most `max` of `rows` no reminder will be sent about any more: 30 days after the
- * owner's stacked end (`BUYER_ENDED_KEPT_MS`), or at once when the owner has a lifetime licence or
+ * owner's stacked end (`BUYER_ENDED_KEPT_MS`), or at once when the owner has a licence that never ends or
  * none left; never while the row's code mail is still due (its sealed code kept). How many went.
  */
 export async function sweepEndedRows(client: PrismaClient, rows: readonly OwnedRow[], ends: ReadonlyMap<string, Licence | null>, now: number, max: number): Promise<number> {

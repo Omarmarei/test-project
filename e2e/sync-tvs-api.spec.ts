@@ -39,8 +39,9 @@ import { everyRow } from './web-rows';
  *
  * **A licensed household:** the real server's bundled config has no licence rule, so the token a
  * make or a join answers says `exempt`, and an exempt TV's Settings list no Licence row. Support's
- * lifetime voucher, redeemed with A's id after the make (as `licence-two-tvs-api.spec.ts` does),
- * licenses the household, so each TV finds Settings › Licence › Your TVs again.
+ * Home voucher, redeemed with A's id after the make (as `licence-two-tvs-api.spec.ts` does),
+ * licenses the household (a Home covers every TV on it), so each TV finds Settings › Licence ›
+ * Your TVs again.
  *
  * - **80h1:** A stars a channel; its push reaches B's On run: B's profile has it and B's player
  *   shows the star. A unstars it and pushes; B, which never pulled that, stars another channel:
@@ -122,10 +123,10 @@ const VIEWERS = [
   { id: 'ivy', name: IVY, colour: 2, kind: 'adult' },
 ];
 
-/** One lifetime voucher, made as support makes one: `pnpm licence voucher --kind lifetime --yes` on `lablo_e2e`. */
+/** One Home voucher, made as support makes one: `pnpm licence voucher --kind home --yes` on `lablo_e2e`. */
 function makeVoucher(): string {
   const tsx = createRequire(path.join(ROOT, 'package.json')).resolve('tsx/cli');
-  const result = spawnSync(process.execPath, [tsx, 'apps/web/admin/licence.ts', 'voucher', '--kind', 'lifetime', '--yes'], {
+  const result = spawnSync(process.execPath, [tsx, 'apps/web/admin/licence.ts', 'voucher', '--kind', 'home', '--yes'], {
     cwd: ROOT,
     env: { ...process.env, DATABASE_URL: withDatabase(serverUrl(), E2E_DATABASE) },
     encoding: 'utf8',
@@ -138,7 +139,7 @@ function makeVoucher(): string {
   return code!;
 }
 
-/** The household licensed: a lifetime voucher redeemed with `device`'s TV id (through `front`), then that TV's check let through. */
+/** The household licensed: a Home voucher redeemed with `device`'s TV id (through `front`), then that TV's check let through. */
 async function license(tv: Tv, front: ApiFront, device: string): Promise<void> {
   const ids = licenceKeys(await deriveBackupMaster(device, BUILD.platform, BUILD.appId));
   const answer = await fetch(`${front.origin}/v1/licence/redeem`, {

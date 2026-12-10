@@ -18,15 +18,19 @@ import { voucherHash } from './licence';
 /** A licence as the CLI shows it. */
 export interface LicenceRow {
   readonly id: bigint;
+  /** Its owner: a household, or (null) the TV `tvIdHash` names. */
   readonly householdId: string | null;
+  readonly tvIdHash: string | null;
   readonly kind: string;
   readonly until: Date | null;
+  /** The TV a One covers first while that TV is on its code (decision 20, Q1), when the server knows it. */
+  readonly coveredTvIdHash: string | null;
   readonly store: string;
   readonly refundedAt: Date | null;
   readonly createdAt: Date;
 }
 
-export const LICENCE_FIELDS = { id: true, householdId: true, kind: true, until: true, store: true, refundedAt: true, createdAt: true } as const;
+export const LICENCE_FIELDS = { id: true, householdId: true, tvIdHash: true, kind: true, until: true, coveredTvIdHash: true, store: true, refundedAt: true, createdAt: true } as const;
 
 /** A website order as the CLI shows it (step 78w2): never its code, only its voucher's uses and the licences it gave. */
 export interface WebOrderFound {

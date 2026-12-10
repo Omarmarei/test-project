@@ -13,7 +13,7 @@
  * Every answer is read with the protocol's schema; anything unexpected counts as no answer.
  */
 import type { SealedPayload } from '@lablo/crypto';
-import type { LicenceProduct, PairProgressResponse, PairTvKeyResponse, PairUploadResponse } from '@lablo/protocol';
+import type { WebProduct, PairProgressResponse, PairTvKeyResponse, PairUploadResponse } from '@lablo/protocol';
 import { pairCode, pairProgressResponseSchema, pairTvKeyResponseSchema, pairUploadResponseSchema, presignedUrlSchema } from '@lablo/protocol';
 import type { RemoteTargetResponse } from '@lablo/protocol/relay';
 import { remoteTargetResponseSchema } from '@lablo/protocol/relay';
@@ -73,7 +73,7 @@ function codePath(code: string, rest = ''): string {
 const PRIVATE: RequestInit = { cache: 'no-store', credentials: 'omit', redirect: 'error', referrerPolicy: 'no-referrer' };
 
 /** One request to the page's own origin, its answer read with `schema`: anything unexpected is `network`. */
-async function call<T>(fetcher: Fetcher, path: string, schema: Schema<T>, body?: SealedPayload | { readonly size: number } | { readonly product: LicenceProduct; readonly lang: Lang; readonly household?: string; readonly email?: string; readonly gift?: boolean }): Promise<ApiResult<T>> {
+async function call<T>(fetcher: Fetcher, path: string, schema: Schema<T>, body?: SealedPayload | { readonly size: number } | { readonly product: WebProduct; readonly lang: Lang; readonly household?: string; readonly email?: string; readonly gift?: boolean }): Promise<ApiResult<T>> {
   const init: RequestInit = {
     method: body === undefined ? 'GET' : 'POST',
     ...PRIVATE,
@@ -141,9 +141,9 @@ export function createRemoteApi(fetcher: Fetcher = (path, init) => fetch(path, i
 /** The buy page's requests (RELAY step 78w3; the routes are step 78w2's). */
 export interface BuyApi {
   /** `POST /v1/licence/order`: an order for `product`, its widget in `lang`; with `mail` (step 87b2), the address its code is mailed to and the gift tick. */
-  order(product: LicenceProduct, lang: Lang, mail?: { readonly email: string; readonly gift: boolean }): Promise<ApiResult<OrderAnswer>>;
+  order(product: WebProduct, lang: Lang, mail?: { readonly email: string; readonly gift: boolean }): Promise<ApiResult<OrderAnswer>>;
   /** `POST /v1/licence/order` for a TV's QR (step 78w4a): the widget for `household`; `gone` for a household the server doesn't know. */
-  tvOrder(product: LicenceProduct, lang: Lang, household: string): Promise<ApiResult<TvOrderAnswer>>;
+  tvOrder(product: WebProduct, lang: Lang, household: string): Promise<ApiResult<TvOrderAnswer>>;
   /** `GET /v1/licence/order/:id`: `pending`, `paid` or `refunded`; `gone` for no such order. */
   state(order: string): Promise<ApiResult<OrderStateAnswer>>;
 }

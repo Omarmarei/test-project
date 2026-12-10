@@ -269,15 +269,15 @@ Vercel and a gitignored `apps/web/.env` by Omar himself, never into the repo or 
 7. **Samsung Checkout** (step 71c1), once Samsung has approved the app's payments, from the DPI
    portal: the DPI security key → `SAMSUNG_DPI_KEY` (Samsung: "Do not expose this key"), the app's
    id there → `SAMSUNG_APP_ID`, and `SAMSUNG_DPI_ZONE` = `PRD` (`DEV` is Samsung's staging zone,
-   refused on Vercel's production). The two products are registered there with the ids
-   `LABLO_PASS_1Y` (a Consumable: a Limited Period item holds 90 days at most) and
-   `LABLO_LIFETIME` (a Non-consumable), "The licence routes" below.
+   refused on Vercel's production). The three products (decision 20) are registered there as
+   Non-consumables (step 90's Q5) with the ids `LABLO_ONE`, `LABLO_HOME` and
+   `LABLO_HOME_UPGRADE` (One to Home), "The licence routes" below.
 8. **Paymentwall** (step 71c2), once its merchant account and project exist, from the project's
    settings: the project key → `PAYMENTWALL_PROJECT_KEY` and the secret key →
    `PAYMENTWALL_SECRET_KEY`. In the same settings: the pingback URL
    `https://<domain>/v1/licence/paymentwall`, **signature version 3** (a version 2 pingback is
-   refused with 400 and the log says `version`), and the two products' ids `LABLO_PASS_1Y` and
-   `LABLO_LIFETIME` (Digital Goods products with their prices per region; the Smart TV SDK's
+   refused with 400 and the log says `version`), and the products' ids `LABLO_ONE`, `LABLO_HOME`
+   and `LABLO_HOME_UPGRADE` (Digital Goods products with their prices per region; the Smart TV SDK's
    `productId`, step 75a2). **Custom Pingback Parameters: add `REVENUE_PAYMENT`** ("End-user
    payment in USD"): without it every purchase is refused with 400 and the log says `price`
    (step 75a1). For the sandbox, Evaluation Mode on (the Smart TV SDK's page). Then send one
@@ -312,7 +312,7 @@ they answer 503).
 | `SAMSUNG_DPI_KEY`, `SAMSUNG_APP_ID`, `SAMSUNG_DPI_ZONE` | the runtime (a Samsung purchase; Samsung's lists' CheckValues, step 76a1) | All three or none. Unset or malformed: a Samsung purchase and `/v1/licence/samsung` answer 503 and the log names the variables; every other route goes on. The app id and zone also go to the TV (step 76a1), so it buys where the server verifies. `SAMSUNG_DPI_ZONE` is `PRD` or `DEV`; `DEV` is refused where `VERCEL_ENV` is `production`. |
 | `LABLO_RELAY_ORIGIN` | **the build** (step 77d2) | The relay's https origin (no path, no trailing slash), from step 34's Cloudflare route. The build fails on Vercel without it: the remote page `/r` connects to it, and its `connect-src` names it. Changing it needs a new deploy. |
 | `PAYMENTWALL_PROJECT_KEY`, `PAYMENTWALL_SECRET_KEY` | the runtime (Paymentwall's pingback; the website's widget URL, step 78w2) | Both or none. Unset or malformed: the pingback and the website's orders answer 503 (Paymentwall resends a pingback every 30 minutes) and the log names the variables; every other route goes on. |
-| `LABLO_WEB_PRICES` | the runtime (the website sale, step 78w2) | **Unset or empty: the website sale is off** (`POST /v1/licence/order` answers 404). Set: JSON prices by country, for example `{"*": {"currency": "USD", "pass": "19.99", "lifetime": "49.99"}, "SA": {"currency": "SAR", "pass": "75.00", "lifetime": "185.00"}}` ("The website sale"). The prices are Omar's; none is chosen yet. Malformed: the order route answers 503 and the log names the variable, never the value. Read once per process: a change needs a new deploy. |
+| `LABLO_WEB_PRICES` | the runtime (the website sale, step 78w2) | **Unset or empty: the website sale is off** (`POST /v1/licence/order` answers 404). Set: JSON prices by country, for example `{"*": {"currency": "USD", "one": "12.99", "home": "24.99"}, "SA": {"currency": "SAR", "one": "49.00", "home": "94.00"}}` ("The website sale"). The prices are Omar's (decision 20: One US$12.99, Home US$24.99; local prices his too). Malformed: the order route answers 503 and the log names the variable, never the value. Read once per process: a change needs a new deploy. |
 | `LABLO_STORE_TIZEN`, `LABLO_STORE_WEBOS` | the runtime (the landing page `/`, step 83a; the phone page's "Rate Lablo", step 83b) | Each store's https page for Lablo, set once that store lists the app (no store ID exists before). Unset, empty or anything but an `https:` URL with a host: that TV shows "Coming soon" with no link, never an error (`src/server/store-pages.ts`). Read per request. |
 | `LABLO_MAIL_SECRET` | the runtime (every mail: steps 83c1 and 87) | At least 32 characters. **Never rotate it:** it signs every stop link and confirm link already mailed, and seals the codes still waiting for their code mail; a new value breaks those links and makes those codes unreadable ([ADR-019](../adr/ADR-019-buyer-email.md), Consequences). Until this and `RESEND_API_KEY`, `LABLO_MAIL_FROM` and `LABLO_SITE_ORIGIN` are set, `mailSetup()` throws on Vercel and the log names the missing ones: the subscribe routes, every buyer-mail route and `/v1/licence/mail-link` answer 503, the buy page hides its email box and the TV's "Get reminders by email" says they aren't available. |
 | `LABLO_SITE_ORIGIN` | the runtime (every mail's links) | `https://<domain>`: no path, no trailing slash; https on Vercel. Mail links never use the request's Host. |
@@ -1129,10 +1129,17 @@ wrapper.
 | `POST /v1/licence/check` | `{tvId, secret, platform, appVersion}` (at most 2 KB; `platform` is `tizen`, `webos`, or the dev app's `browser`, refused on Vercel) | the token `{doc, sig}` |
 
 - **The token's doc** is `{v: 1, tvIdHash, state, seats, serverNow, expiresAt}`, plus `trialEnds`
-  for `trial` and `licence` for `licensed`. It holds 7 days (`LICENCE_TOKEN_LIFE_MS`).
+  for `trial` and `licence` for `licensed`, and `codeLicence` (what the TV's code holds: `home`,
+  `one` with how many, or a pass's end) for a TV on a code that holds something. It holds 7 days
+  (`LICENCE_TOKEN_LIFE_MS`).
 - **The state, in this order:**
-  1. a licence that counts (the TV's own or its household's; not refunded; lifetime, or passes
-     whose stacked end is after now: step 71c1) → `licensed`;
+  1. a licence that covers this TV (step 90b1, decision 20; not refunded): its own One or Home, a
+     pass voucher whose stacked end is after now, or its code's: a Home (or an upgrade beside the
+     code's One) covers every TV on the code; each One covers one TV, first the TV its row names
+     (`coveredTvIdHash`: the TV that paid, typed the code or started the payment) while that TV is
+     on the code and not covered otherwise, else the earliest-added TV no licence covers
+     (`codeCover` in `apps/web/src/server/licence.ts`; computed at every token, never stored) →
+     `licensed`;
   2. no licence rule matches, or the first that does has the lock off → `exempt`;
   3. before the trial's end → `trial`, after it → `locked`.
 - **The rule is today's:** the request's platform and version, and the country from
@@ -1188,8 +1195,9 @@ wrapper.
   | `POST /v1/licence/seat/remove` | the same, plus `seat` | the seats left |
 
   - **A voucher** is a `Voucher` row with the SHA-256 of its code (`voucherHash`):
-    `pnpm licence voucher --kind lifetime|pass|lock --yes` makes them and prints each code once
-    ([licence.md](licence.md)). One TV uses a `lifetime` or `pass` code once; a `lock` code
+    `pnpm licence voucher --kind one|home|pass|lock --yes` makes them and prints each code once
+    ([licence.md](licence.md); a beta tester's is a `home`). One TV uses a `one`, `home` or
+    `pass` code once (a `one` covers the TV that typed it); a `lock` code
     (step 71d) gives no licence and ends the TV's trial, using a use at each redeem. A redeem
     answers 404 for an unknown code and 409 once it is used up.
   - **A household** is made by its first TV's create; the first TV to send a `householdId`
@@ -1219,11 +1227,13 @@ wrapper.
     household (`CustomID` = the household id, the TV's `OrderCustomID` at `buyItem`), `ItemType`
     `"2"`, pages of 100 until `EOF`, keyed by `CheckValue` (Base64 HMAC-SHA256 under the DPI key
     over `AppID + CustomID + CountryCode + ItemType + PageNumber`); the invoice must be there, not
-    cancelled, and of the product asked for (`LABLO_PASS_1Y` or `LABLO_LIFETIME`); then
-    `invoice/verify`, the licence row, and `invoice/apply` when the list says it is unapplied.
-  - **Passes stack:** each pass starts at the later of its own start and the previous pass's
-    end, so a second pass adds a year; a refunded pass takes its year back. A row's `until` is its
-    own end; the token's is the stack's.
+    cancelled, and of the product asked for (`LABLO_ONE`, `LABLO_HOME` or `LABLO_HOME_UPGRADE`);
+    then `invoice/verify`, the licence row, and `invoice/apply` when the list says it is unapplied.
+  - **No product ends** (`until` null); the row names the buying TV (`coveredTvIdHash`), which a
+    One covers first.
+  - **Pass vouchers stack** (the pass is a voucher kind only since decision 20): each pass starts
+    at the later of its own start and the previous pass's end, so a second pass adds a year; a
+    refunded pass takes its year back. A row's `until` is its own end; the token's is the stack's.
   - **A retry** (a lost answer) answers the token and writes nothing more; Samsung's invoice is
     listed and verified again, and applied only if it still isn't.
   - **Its refusals:** 400 a body the protocol refuses (and `fake` or `browser` on Vercel); 413;
@@ -1240,7 +1250,7 @@ wrapper.
     `pnpm test`), the e2e's third test (two passes in the fake store stack; a Samsung purchase
     answers 503 on a server without its env).
   - **By hand** (after `pnpm web:dev`, with a household made as above): the same body with
-    `"country":"US","store":"fake","product":"pass","receipt":"fake-1"` answers a token whose doc
+    `"country":"US","store":"fake","product":"one","receipt":"fake-1"` answers a token whose doc
     says `"state":"licensed"`.
 - **Samsung's lists' CheckValues (step 76a1;** ADR-016 §G's "Built in step 76a1"):
 
@@ -1275,7 +1285,7 @@ wrapper.
     steps 75a–75b), and again every 30 minutes until it gets `OK`. **`uid`** names the household:
     the LG sends the id's 32 bytes as 64 lowercase hex characters (Paymentwall's user id is
     alphanumeric; step 75a1), and a 43-character id is taken too. **`goodsid`** is the product
-    (`LABLO_PASS_1Y` or `LABLO_LIFETIME`), **`ref`** Paymentwall's reference, kept only as its
+    (`LABLO_ONE`, `LABLO_HOME` or `LABLO_HOME_UPGRADE`), **`ref`** Paymentwall's reference, kept only as its
     b64url SHA-256 in `Licence.receiptHash` (store `paymentwall`). **`REVENUE_PAYMENT`** is what
     the buyer paid in US dollars (a custom pingback parameter, set up as in step 8 above).
   - **The checks, before any database work:** the query (at most 4096 characters; plain names,
@@ -1284,9 +1294,10 @@ wrapper.
     SHA-256 hex over every parameter but `sig`, sorted by name, `name=value` joined with nothing
     between, the secret key appended (`apps/web/src/server/stores/paymentwall.ts`). No rate limit:
     an unsigned request costs no database or Upstash call.
-  - **Type 0** gives the household the licence (a pass a year from the pingback; passes stack); a
-    resent `ref` writes nothing. **It must say what was paid** (step 75a1): `REVENUE_PAYMENT` at
-    or above the product's floor (`PAYMENTWALL_FLOOR_USD`: pass US$5, lifetime US$15), because
+  - **Type 0** gives the household the licence (no end; a One's row names the TV of the
+    household's payment start, `POST /v1/licence/payment`, while under 7 days old); a resent
+    `ref` writes nothing. **It must say what was paid** (step 75a1): `REVENUE_PAYMENT` at or above
+    the product's floor (`PAYMENTWALL_FLOOR_USD`: One US$3, Home US$5, upgrade US$2), because
     the Smart TV SDK sends the price from the TV unsigned. Missing, malformed or under it: 400,
     nothing written, the log says `price`. If the log shows `price` for real buyers, check the
     project's custom pingback parameters first; a real purchase refused so can be applied with
@@ -1315,7 +1326,7 @@ wrapper.
     hex `uid`: refused under the floor, licensed, then refunded).
   - **By hand** (after `pnpm web:dev` with made-up `PAYMENTWALL_*` values in `apps/web/.env`, and
     a household made as above): sign the query with those values in Node, for example
-    `node -e "const q={uid:'<householdId>',goodsid:'LABLO_LIFETIME',slength:'',speriod:'',type:'0',ref:'b1',sign_version:'3',REVENUE_PAYMENT:'49.99'};const b=Object.keys(q).sort().map(k=>k+'='+q[k]).join('');q.sig=require('crypto').createHash('sha256').update(b+'<secret key>').digest('hex');console.log(new URLSearchParams(q).toString())"`,
+    `node -e "const q={uid:'<householdId>',goodsid:'LABLO_HOME',slength:'',speriod:'',type:'0',ref:'b1',sign_version:'3',REVENUE_PAYMENT:'24.99'};const b=Object.keys(q).sort().map(k=>k+'='+q[k]).join('');q.sig=require('crypto').createHash('sha256').update(b+'<secret key>').digest('hex');console.log(new URLSearchParams(q).toString())"`,
     then `curl "http://localhost:3100/v1/licence/paymentwall?<that query>"` answers `OK`, and the
     seated TV's check says `"state":"licensed"`.
 - **No migration:** the tables are step 71a's. Nothing here is in production before step 34.
@@ -1327,7 +1338,7 @@ ADR-016 §F's and §G's "Built in step 78w2" and §F's "Built in step 78w3";
 
 | Route | Who calls it | Answer |
 |---|---|---|
-| `POST /v1/licence/order` with `{"product": "pass" \| "lifetime", "lang": "en" \| "ar"}` | our buy page (same origin: no CORS header) | 201 `{order, code, amount, currency, widget}` |
+| `POST /v1/licence/order` with `{"product": "one" \| "home", "lang": "en" \| "ar"}` | our buy page (same origin: no CORS header) | 201 `{order, code, amount, currency, widget}` |
 | the same with `"household": "<43 base64url characters>"` (step 78w4a) | our buy page opened from a TV's QR (`/buy?h=`) | 201 `{amount, currency, widget}`: no order, no code |
 | `GET /v1/licence/order/<id>` | our buy page, polling | `{state}`: `pending`, `paid` or `refunded` |
 | `GET /v1/licence/paymentwall` (the pingback above) with the order id as `uid` | Paymentwall's server | `OK` |
@@ -1343,10 +1354,11 @@ ADR-016 §F's and §G's "Built in step 78w2" and §F's "Built in step 78w3";
   (refund, chargeback) closes the code and refunds the licence it gave; the TV locks at its next
   check.
 - **`LABLO_WEB_PRICES`:** a JSON object whose keys are `*` (the default) or a country's two
-  capital letters; each value has exactly `currency` (three capital letters) and `pass` and/or
-  `lifetime` (text, 1 to 6 digits and two decimals, above zero). A product left out of a
-  country's entry isn't sold there, even if the default has it. **Keep each price above the
-  pingback's floor** (`REVENUE_PAYMENT` in US dollars: pass $5, lifetime $15), or its payments
+  capital letters; each value has exactly `currency` (three capital letters) and `one` and/or
+  `home` (text, 1 to 6 digits and two decimals, above zero; `WEB_PRODUCTS`: a website code is
+  never an upgrade). A product left out of a country's entry isn't sold there, even if the
+  default has it. **Keep each price above the pingback's floor** (`REVENUE_PAYMENT` in US
+  dollars: One $3, Home $5), or its payments
   are refused with 400 (`price`).
 - **Its refusals:** 404 while the sale is off or the product has no price in the buyer's
   country, or (with `household`) a household the server doesn't know; 400 a body other than
@@ -1368,8 +1380,8 @@ ADR-016 §F's and §G's "Built in step 78w2" and §F's "Built in step 78w3";
   on the e2e server).
 - **By hand** (after `pnpm web:dev` with made-up `PAYMENTWALL_*` values and `LABLO_WEB_PRICES` in
   `apps/web/.env`): `curl -X POST http://localhost:3100/v1/licence/order -H "content-type:
-  application/json" -d "{\"product\":\"lifetime\",\"lang\":\"en\"}"` answers 201; sign a type 0
-  pingback with that `order` as `uid` (the Node line above, `goodsid` `LABLO_LIFETIME`); then
+  application/json" -d "{\"product\":\"home\",\"lang\":\"en\"}"` answers 201; sign a type 0
+  pingback with that `order` as `uid` (the Node line above, `goodsid` `LABLO_HOME`); then
   `curl http://localhost:3100/v1/licence/order/<order>` says `paid`. Don't open the widget URL
   with made-up keys.
 - **The migration** `20261203120000_web_orders` joins step 34's first `prisma migrate deploy`.

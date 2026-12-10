@@ -101,9 +101,11 @@ export function signedByPaymentwall(params: ReadonlyMap<string, string>, secretK
  * The least a purchase may have paid, in US dollars (step 75a1): far below any real price, so a
  * price set per country in Paymentwall's dashboard needs no change here. A backstop against an
  * amount changed on the TV; whether Paymentwall holds a registered product to its dashboard
- * price is step 75b's sandbox question.
+ * price is step 75b's sandbox question. Step 90b1: one per product, under the lowest local price
+ * (Egypt's EGP 299, 499 and 200, about US$6, 10 and 4 in December 2026) with room for the pound
+ * to fall by a third; the pingback names no country, so a floor can't be per country.
  */
-export const PAYMENTWALL_FLOOR_USD: Readonly<Record<LicenceProduct, number>> = { pass: 5, lifetime: 15 };
+export const PAYMENTWALL_FLOOR_USD: Readonly<Record<LicenceProduct, number>> = { one: 3, home: 5, upgrade: 2 };
 
 /** An amount: 1 to 7 digits, then at most 6 decimals. */
 const AMOUNT = /^\d{1,7}(?:\.\d{1,6})?$/;
@@ -152,7 +154,7 @@ export const PAYMENTWALL_WEB_WIDGET = 'pw';
 export interface WidgetOrder {
   /** The order's id (`o` and 32 hex characters). */
   readonly uid: string;
-  /** `LABLO_PASS_1Y` or `LABLO_LIFETIME`: the pingback's `goodsid`. */
+  /** `LABLO_ONE` or `LABLO_HOME`: the pingback's `goodsid`. */
   readonly productId: string;
   /** The product's name, in the page's language. */
   readonly name: string;
