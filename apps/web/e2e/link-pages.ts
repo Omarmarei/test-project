@@ -24,6 +24,50 @@ function linkTaps(page: Page, root: string): Promise<string[]> {
     );
 }
 
+/**
+ * On a phone each button takes its row (RELAY step 89e: one thumb, one target): the page's buttons
+ * (`site-page__button`) and the email forms' (`home__button`) narrower than the room inside the box
+ * that holds them, as `testid width/room`. The code box's row of buttons (`site-page__actions`)
+ * counts as the code box, so a row that shrinks to its one button is caught too.
+ */
+export function narrowButtons(page: Page, root: string): Promise<string[]> {
+  return page
+    .locator(root)
+    .locator('.site-page__button, .home__button')
+    .evaluateAll((elements) =>
+      elements.flatMap((element) => {
+        const box = element.getBoundingClientRect();
+        if (box.width === 0 && box.height === 0) return [];
+        let holder = element.parentElement!;
+        if (holder.classList.contains('site-page__actions')) holder = holder.parentElement!;
+        const style = getComputedStyle(holder);
+        const room = holder.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
+        if (box.width >= room - 1) return [];
+        return [`${element.getAttribute('data-testid') ?? element.className} ${Math.round(box.width)}/${Math.round(room)}`];
+      }),
+    );
+}
+
+/** The links on a line of their own (`site-page__back`: the way home, support's address) that share a line with the element before or after them, as `testid+testid`. */
+export function sharedLines(page: Page, root: string): Promise<string[]> {
+  return page
+    .locator(root)
+    .locator('.site-page__back')
+    .evaluateAll((elements) =>
+      elements.flatMap((element) => {
+        const box = element.getBoundingClientRect();
+        if (box.height === 0) return [];
+        const name = (node: Element) => node.getAttribute('data-testid') ?? node.tagName;
+        return [element.previousElementSibling, element.nextElementSibling].flatMap((other) => {
+          if (other === null) return [];
+          const near = other.getBoundingClientRect();
+          if (near.height === 0 || near.bottom <= box.top + 1 || box.bottom <= near.top + 1) return [];
+          return [`${name(element)}+${name(other)}`];
+        });
+      }),
+    );
+}
+
 /** No text out of its box, no small tap and no sideways scroll at a Pixel 7's width and a 320 px phone's, with a shot of each. */
 export async function fits(page: Page, root: string, name: string): Promise<void> {
   const size = page.viewportSize()!;
@@ -35,6 +79,10 @@ export async function fits(page: Page, root: string, name: string): Promise<void
     if (list.length > 0) found[`${name}-${width}`] = list;
     const small = await linkTaps(page, root);
     if (small.length > 0) found[`${name}-${width}-taps`] = small;
+    const narrow = await narrowButtons(page, root);
+    if (narrow.length > 0) found[`${name}-${width}-narrow`] = narrow;
+    const shared = await sharedLines(page, root);
+    if (shared.length > 0) found[`${name}-${width}-shared`] = shared;
     const wide = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
     if (wide > 0) found[`${name}-${width}-scroll`] = wide;
     await shot(page, `${name}-${width}`);
@@ -66,4 +114,15 @@ export async function siteChrome(page: Page, root: string, ids: { readonly switc
   expect(hrefs).toStrictEqual(otherLangs(lang).map((other) => `${path}?lang=${other}${kept}`));
   await expect(box.getByTestId(`${ids.foot}-terms`)).toHaveAttribute('href', `/terms?lang=${lang}`);
   await expect(box.getByTestId(`${ids.foot}-privacy-link`)).toHaveAttribute('href', `/privacy?lang=${lang}`);
+  // In a window taller than the page, the footer sits at the window's foot (page.css' flex column), not under the last line.
+  const size = page.viewportSize()!;
+  await page.setViewportSize({ width: size.width, height: 2400 });
+  const foot = await box.evaluate((root) => {
+    const width = (testId: string) => Math.round(root.querySelector(`[data-testid=${testId}]`)!.getBoundingClientRect().width);
+    const footer = root.querySelector('[data-testid=site-footer]')!;
+    // The header and the footer as wide as the page (a flex column would shrink a centred child to its content).
+    return { bottom: Math.round(footer.getBoundingClientRect().bottom), window: innerHeight, header: width('site-header'), footer: width('site-footer'), page: Math.round(root.getBoundingClientRect().width) };
+  });
+  await page.setViewportSize(size);
+  expect(foot).toStrictEqual({ bottom: 2400, window: 2400, header: foot.page, footer: foot.page, page: size.width });
 }

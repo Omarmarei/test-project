@@ -119,10 +119,15 @@
   cursor: default;
 }
 
-/* The way home, on a line of its own: 48 px tall. */
+/*
+ * The way home (and support's address on "Lost your code?"), each on a line of its own, 48 px tall:
+ * a block as wide as its words, at the line's start, so two in a row stack instead of running together.
+ */
 .site-page__back {
-  display: inline-flex;
+  display: flex;
   align-items: center;
+  width: fit-content;
+  max-width: 100%;
   min-height: var(--tap);
   margin: var(--space-24) 0 0;
   font-weight: 700;
@@ -166,8 +171,12 @@
   unicode-bidi: isolate;
 }
 
-/* The code box's buttons (copy, mail it to myself), side by side where they fit. */
+/*
+ * The code box's buttons (copy, mail it to myself), side by side where they fit. The row takes the
+ * box's width (the box centres its items, which would shrink the row to its one button on a phone).
+ */
 .site-page__actions {
+  align-self: stretch;
   display: flex;
   flex-wrap: wrap;
   justify-content: center;

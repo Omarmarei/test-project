@@ -13,6 +13,7 @@ import { t } from '../src/phone/catalog';
 import type { Lang } from '../src/phone/lang';
 import { LANG_NAMES, otherLangs } from '../src/phone/lang';
 import { E2E_SAMSUNG_PORT } from '../test/web-db';
+import { narrowButtons, sharedLines } from './link-pages';
 import { expect, orderPingback, shot, sql, test } from './support';
 
 /**
@@ -79,6 +80,10 @@ async function fits(page: Page, name: string): Promise<void> {
     if (list.length > 0) found[`${name}-${width}`] = list;
     const small = await smallTaps(page);
     if (small.length > 0) found[`${name}-${width}-taps`] = small;
+    const narrow = await narrowButtons(page, '[data-testid=buy]');
+    if (narrow.length > 0) found[`${name}-${width}-narrow`] = narrow;
+    const shared = await sharedLines(page, '[data-testid=buy]');
+    if (shared.length > 0) found[`${name}-${width}-shared`] = shared;
     const wide = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
     if (wide > 0) found[`${name}-${width}-scroll`] = wide;
     await shot(page, `${name}-${width}`);
