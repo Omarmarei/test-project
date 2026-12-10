@@ -119,8 +119,8 @@ for (const { locale, tag } of [
     });
 
     await test.step('Buy opens the Buy screen (74a3), "I already have a licence" the link screen (73b2a); Back returns to the card', async () => {
-      // (The browser's fake store: its two offers, the focus on the first.)
-      await remote.go('OK', 'licence-buy/offers/0');
+      // (The browser's fake store: its two offers, Home first, the focus on One: no code, step 90b3.)
+      await remote.go('OK', 'licence-buy/offers/1');
       expect(await text(page, 'licence-buy-title')).toBe(words['licence.buyTitle']);
       await expect(page.getByTestId('licence-buy')).toHaveAttribute('data-count', '2');
       await remote.go('BACK', 'licence-lock/actions/0');

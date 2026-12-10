@@ -767,7 +767,7 @@ describe('the household’s screens as drawn', () => {
   it('draws Your TVs: the count, a row per TV (its label as data, "A TV" for one that doesn’t open, "This TV" for its own, the date added)', () => {
     const tree = TvsScreenView({ i18n: en, state: 'ready', seats: [SELF, DEN, LOST], removing: null, remove: 'asking', row: () => idle, button: () => idle, dialogButton: () => idle });
     expect(textOf(byTestId(tree, 'licence-tvs-title'))).toBe('Your TVs');
-    expect(textOf(byTestId(tree, 'licence-tvs-line'))).toBe('TVs on this licence: 3 of 5');
+    expect(textOf(byTestId(tree, 'licence-tvs-line'))).toBe('TVs on your Lablo code: 3 of 5');
     const rows = [0, 1, 2].map((i) => byTestId(tree, 'licence-tv-' + i)[0]);
     expect(rows.map((r) => propsOf(r)['name'])).toEqual(['LG OLED55A1PVA', 'Samsung UA32T5300AUXEG', 'A TV']);
     expect(rows.map((r) => propsOf(r)['badges'] !== undefined)).toEqual([true, false, false]);

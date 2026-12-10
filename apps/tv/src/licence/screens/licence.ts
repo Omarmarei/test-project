@@ -85,6 +85,7 @@ export function openLicence(options: LicenceFileOptions): LicenceFile {
   const lock = createLockCard({
     nav: options.nav,
     locked: options.licence.locked,
+    view: options.licence.view,
     check,
     // Buy: the Buy screen (step 74a3); "I already have a licence": the link screen (step 73b2a).
     page: () => page.open(),

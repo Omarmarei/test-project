@@ -86,9 +86,8 @@ async function typeVoucher(remote: RemoteDriver, screen: Locator, typed: string)
   await remote.expectFocus('licence-voucher/actions/0');
 }
 
-/** From the Buy screen's first offer to "I have a voucher", then its field. */
+/** From the Buy screen's One (its last offer: Home first, step 90b3) to "I have a voucher", then its field. */
 async function toVoucher(remote: RemoteDriver): Promise<void> {
-  await remote.go('DOWN', 'licence-buy/offers/1');
   await remote.go('DOWN', 'licence-buy/actions/0');
   await remote.go('OK', 'licence-voucher/field/0');
 }
@@ -120,7 +119,7 @@ for (const { locale, tag } of [
       await remote.go('OK', 'licence/actions/0');
       for (let i = 1; i <= 3; i++) await remote.go(next, `licence/actions/${i}`);
       expect(await text(page, 'licence-buy')).toBe(words['licence.buy']);
-      await remote.go('OK', 'licence-buy/offers/0');
+      await remote.go('OK', 'licence-buy/offers/1');
       await toVoucher(remote);
       await typeVoucher(remote, screen, LOCK.replace(/(.{4})(?=.)/g, '$1 '));
       await remote.press('OK');
@@ -150,7 +149,7 @@ for (const { locale, tag } of [
 
     await test.step('the Home code from the card\'s Buy › "I have a voucher": the card goes, the live list is back, licensed with no end', async () => {
       config.licence.voucher(FULL, { kind: 'home' });
-      await remote.go('OK', 'licence-buy/offers/0');
+      await remote.go('OK', 'licence-buy/offers/1');
       await toVoucher(remote);
       await typeVoucher(remote, screen, FULL.toLowerCase());
       await remote.press('OK');

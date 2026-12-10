@@ -331,7 +331,7 @@ export {
   LicenceService,
   licenceHandlers,
 } from './licence-service';
-export type { LicenceClock, LicenceLockReason, LicenceStatus, LicenceStatusInput, LicenceViewState } from './licence-state';
+export type { LicenceClock, LicenceHeld, LicenceLockReason, LicenceStatus, LicenceStatusInput, LicenceViewState } from './licence-state';
 export { advanceClock, licenceStatus, readLicenceClock, trustedNow } from './licence-state';
 
 // Telemetry (RELAY step 33b1): the telemetry worker's service.

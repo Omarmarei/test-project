@@ -84,13 +84,13 @@ async function onTrial(page: Page, remote: RemoteDriver, locale: string): Promis
   await expect.poll(() => licence(page).then((v) => (v === null ? null : [v.state, v.seats, v.household])), { timeout: 20_000 }).toEqual(['trial', 0, false]);
 }
 
-/** Settings › Licence › "Buy a licence" (with no seat: after Check now, Make, Type), the focus on the first offer. */
+/** Settings › Licence › "Buy a licence" (with no seat: after Check now, Make, Type), the focus on One (Home first, no code: step 90b3). */
 async function openBuy(remote: RemoteDriver, next: 'LEFT' | 'RIGHT'): Promise<void> {
   await openSettings(remote, next);
   await toSettingsRow(remote, 'licence');
   await remote.go('OK', 'licence/actions/0');
   for (let i = 1; i <= 3; i++) await remote.go(next, `licence/actions/${i}`);
-  await remote.go('OK', 'licence-buy/offers/0');
+  await remote.go('OK', 'licence-buy/offers/1');
 }
 
 /** The household the create made (the stand-in's only one). */
@@ -130,7 +130,6 @@ for (const { locale, tag } of [
       config.licence.household = { state: 'trial', trialEnds: Date.now() + 40 * DAY };
       config.licence.next = { state: 'trial', trialEnds: Date.now() + 40 * DAY };
       const before = checks();
-      await remote.go('DOWN', 'licence-buy/offers/1');
       await remote.go('DOWN', 'licence-buy/actions/0');
       await remote.press('OK');
       await expect.poll(() => focus(page), { timeout: 30_000 }).toBe('licence-phone/actions/0');
@@ -177,7 +176,7 @@ for (const { locale, tag } of [
     await test.step('"Done": the page says licensed with no end, and thanks', async () => {
       await remote.press('OK');
       await expect.poll(() => focus(page)).toMatch(/^licence\/actions\//);
-      expect(await text(page, 'licence-heading')).toBe(words['licence.lifetime']);
+      expect(await text(page, 'licence-heading')).toBe(words['licence.home']);
       expect(await text(page, 'licence-bought-line')).toBe(words['licence.thanks']);
       expect(await licence(page)).toMatchObject({ state: 'licensed', ends: null, seats: 1, household: true });
       await page.screenshot({ path: path.join(SHOTS, `licence-phone-${tag}-thanks.png`) });
@@ -199,7 +198,6 @@ test('the switch off: a rule that says off leaves today\'s Buy screen, "I have a
   await openBuy(remote, 'RIGHT');
   await expect(page.getByTestId('licence-buy')).toHaveAttribute('data-count', '2');
   expect(await testIds(page, '.licence__buttons [data-testid]')).toEqual(['licence-buy-voucher', 'licence-buy-close']);
-  await remote.go('DOWN', 'licence-buy/offers/1');
   await remote.go('DOWN', 'licence-buy/actions/0');
   expect(await text(page, 'licence-buy-voucher')).toBe(ENGLISH['licence.voucher']);
   expect(creates()).toEqual([]);

@@ -152,8 +152,8 @@ for (const { locale, tag } of [
       await openPage();
       for (let i = 1; i <= 3; i++) await remote.go(next, `licence/actions/${i}`);
       expect(await text(page, 'licence-buy')).toBe(words['licence.buy']);
-      // The first offer: a One.
-      await remote.go('OK', 'licence-buy/offers/0');
+      // Home first, the focus on One: no code yet (step 90b3).
+      await remote.go('OK', 'licence-buy/offers/1');
       await remote.press('OK');
       await expect.poll(() => focus(page), { timeout: 60_000 }).toBe('licence-code/actions/0');
       code = (await page.getByTestId('licence-code-value').getAttribute('data-code')) ?? '';
@@ -165,8 +165,8 @@ for (const { locale, tag } of [
       tvId = String(body.tvId);
       await remote.press('OK');
       await expect.poll(() => focus(page)).toMatch(/^licence\/actions\//);
-      expect(await text(page, 'licence-heading')).toBe(words['licence.lifetime']);
-      expect(await licence(page)).toMatchObject({ state: 'licensed', ends: null, seats: 1, household: true });
+      expect(await text(page, 'licence-heading')).toBe(words['licence.one']);
+      expect(await licence(page)).toMatchObject({ state: 'licensed', ends: null, seats: 1, household: true, kind: 'one' });
       // The focus where "Buy a licence" was: "Close" now.
       await remote.expectFocus('licence/actions/3');
       await leave(3);
@@ -194,7 +194,7 @@ for (const { locale, tag } of [
     await test.step('Settings › Licence: licensed with no end; "Show the Lablo code" shows the same code', async () => {
       await openPage();
       await expect(page.getByTestId('licence')).toHaveAttribute('data-state', 'licensed');
-      expect(await text(page, 'licence-heading')).toBe(words['licence.lifetime']);
+      expect(await text(page, 'licence-heading')).toBe(words['licence.one']);
       expect(await testIds(page, '.licence__buttons [data-testid]')).toEqual(['licence-check', 'licence-show', 'licence-tvs', 'licence-close']);
       await remote.go(next, 'licence/actions/1');
       await remote.press('OK');
@@ -215,10 +215,11 @@ for (const { locale, tag } of [
       await expect(page.getByTestId('licence-lock')).toHaveAttribute('data-reason', 'over');
       expect(await text(page, 'licence-lock-title')).toBe(words['licence.locked']);
       await page.screenshot({ path: path.join(SHOTS, `licence-reinstall-${tag}-refunded.png`) });
-      await remote.go('OK', 'licence-buy/offers/0');
+      // (1 TV on the code: the focus on One.)
+      await remote.go('OK', 'licence-buy/offers/1');
       expect(await offers(page)).toEqual([
-        [words['licence.one'], FAKE_STORE_PRICES.one],
         [words['licence.home'], FAKE_STORE_PRICES.home],
+        [words['licence.one'], FAKE_STORE_PRICES.one],
       ]);
       await remote.press('BACK');
       await remote.expectFocus('licence-lock/actions/0');

@@ -3,13 +3,15 @@ import type { LicenceLockReason } from '@lablo/data/client';
 import type { RootBackPolicy } from '@lablo/platform-api';
 import type { Navigator, Screen, ZoneSpec } from '@lablo/ui';
 import { LICENCE_LOCK_SCREEN } from '../licence-lock';
+import type { LicenceView } from '../licence-schedule';
 import type { LicenceCheck, LicenceChecker } from './licence-page';
 
 /**
  * The lock card (RELAY step 72c, decision 1), licence.js's screen right above the live list:
  * main's trigger (`createLicenceLock`) shows it whenever the licence is locked and the live list
- * or a covered screen would show. It says why (the trial or pass ended; or Lablo couldn't check
- * for too long) and what stays open, then four buttons in a row:
+ * or a covered screen would show. It says why (the free trial ended, and from step 90b3 when the
+ * Lablo code's One covers another TV; or Lablo couldn't check for too long) and what stays open,
+ * then four buttons in a row:
  *
  *   Buy                       74a3: the Buy screen (`buy`), else the Licence page;
  *   I already have a licence  73b2a: the link screen (`have`: a QR and a short code), else the Licence page;
@@ -37,6 +39,8 @@ export interface LockCardOptions {
   readonly nav: Navigator;
   /** Why the TV is locked (main's `LicenceSchedule.locked`). */
   readonly locked: ReadonlySignal<LicenceLockReason | null>;
+  /** The licence's state (main's `LicenceSchedule.view`), for what the Lablo code holds (step 90b3). */
+  readonly view?: ReadonlySignal<LicenceView | null>;
   /** The check the Licence page shares. */
   readonly check: LicenceChecker;
   /** The Licence page: Buy without `buy`, and "I already have a licence" without `have`. */
@@ -58,6 +62,8 @@ export interface LockCardOptions {
 export interface LockCard {
   /** Why it is locked. */
   readonly reason: ReadonlySignal<LicenceLockReason | null>;
+  /** The licence's state, when given: the card says when the code's Ones cover other TVs (step 90b3). */
+  readonly view: ReadonlySignal<LicenceView | null> | undefined;
   readonly check: ReadonlySignal<LicenceCheck>;
   /** Whether the fourth button is "Who's watching?" (step 81e2: a kids viewer's card). */
   readonly who: boolean;
@@ -85,6 +91,7 @@ export function createLockCard(options: LockCardOptions): LockCard {
   let card: Screen | null = null;
   return {
     reason: options.locked,
+    view: options.view,
     check: check.check,
     who: options.who !== undefined,
     get screen() {

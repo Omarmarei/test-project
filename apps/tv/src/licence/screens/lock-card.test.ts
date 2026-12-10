@@ -254,8 +254,9 @@ describe('the lock card’s words', () => {
 
   it('words its buttons and what stays open (Arabic with no Latin letters)', () => {
     expect([ENGLISH['lock.buy'], ENGLISH['lock.have'], ENGLISH['lock.open']]).toEqual(['Buy', 'I already have a licence', 'Settings, Check the connection, Help and your backup stay open.']);
-    expect(ENGLISH['lock.over']).toBe('Your trial or pass has ended. Buy a licence to keep watching, or add this TV to a licence you have.');
-    for (const key of ['lock.buy', 'lock.have', 'lock.open', 'lock.over', 'lock.noTrial', 'licence.noTrial'] as const) expect(AR[key], key).not.toMatch(/[A-Za-z]/);
+    // Decision 20 (step 90b3): a TV locked `over` is always past its own free trial.
+    expect(ENGLISH['lock.over']).toBe('Your free trial has ended. Buy a licence to keep watching, or add this TV to a licence you have.');
+    for (const key of ['lock.buy', 'lock.have', 'lock.open', 'lock.over', 'lock.noTrial', 'licence.noTrial', 'licence.oneElsewhere', 'licence.onesElsewhere'] as const) expect(AR[key], key).not.toMatch(/[A-Za-z]/);
   });
 });
 
@@ -271,6 +272,16 @@ describe('the lock card as drawn', () => {
     expect(propsOf(byTestId(v, 'lock-buy')[0])['variant']).toBe('primary');
     expect(byTestId(v, 'exit-dialog')).toHaveLength(0);
     expect(byTestId(v, 'lock-who')).toHaveLength(0);
+    expect(byTestId(v, 'licence-lock-elsewhere')).toHaveLength(0);
+  });
+
+  it('draws that the code’s One covers another TV under the reason (step 90b3), from the card’s view on the live screen', () => {
+    const v = LockCardView({ i18n: ar, reason: 'over', check: 'idle', exit: false, button: () => idle, exitButton: () => idle, elsewhere: AR['licence.oneElsewhere'] });
+    expect(textOf(byTestId(v, 'licence-lock-elsewhere'))).toBe(AR['licence.oneElsewhere']);
+    const order = walk(v)
+      .map((one) => propsOf(one)['data-testid'])
+      .filter((id) => id === 'licence-lock-line' || id === 'licence-lock-elsewhere' || id === 'licence-lock-open');
+    expect(order).toEqual(['licence-lock-line', 'licence-lock-elsewhere', 'licence-lock-open']);
   });
 
   it('draws a kids viewer’s card (step 81e2): "Who’s watching?" last, no Settings and no "what stays open" line', () => {

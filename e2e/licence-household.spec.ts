@@ -147,7 +147,7 @@ for (const { locale, tag } of [
       expect(await text(page, 'licence-show')).toBe(words['licence.show']);
       await expect(page.getByTestId('licence-make')).toHaveCount(0);
       await expect(page.getByTestId('licence-household-line')).toHaveCount(0);
-      expect(await text(page, 'licence-seats')).toBe(tag === 'ar' ? 'أجهزة التلفاز على هذا الترخيص: 1 من 5' : 'TVs on this licence: 1 of 5');
+      expect(await text(page, 'licence-seats')).toBe(tag === 'ar' ? 'أجهزة التلفاز على رمز لابلو: 1 من 5' : 'TVs on your Lablo code: 1 of 5');
       expect(await licence(page)).toMatchObject({ seats: 1, household: true });
       await page.screenshot({ path: path.join(SHOTS, `licence-household-${tag}-show.png`) });
       await remote.press('OK');

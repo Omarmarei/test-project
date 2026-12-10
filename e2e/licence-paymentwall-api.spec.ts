@@ -172,10 +172,11 @@ for (const { locale, tag } of [
         await remote.go('OK', 'licence/actions/0');
         for (let i = 1; i <= 3; i++) await remote.go(next, `licence/actions/${i}`);
         expect(await text(page, 'licence-buy')).toBe(words['licence.buy']);
-        await remote.go('OK', 'licence-buy/offers/0');
+        // Home first, the focus on One: no code yet (RELAY step 90b3).
+        await remote.go('OK', 'licence-buy/offers/1');
         expect(await offers(page)).toEqual([
-          [words['licence.one'], '$12.99'],
           [words['licence.home'], '$24.99'],
+          [words['licence.one'], '$12.99'],
         ]);
       });
 
@@ -185,7 +186,7 @@ for (const { locale, tag } of [
       let tvCheck: Record<string, unknown> = {};
       let form = { productId: '', userId: '' };
       await test.step('a One: the real household route, this TV as the payment start, then the form with the household id in hex', async () => {
-        await remote.expectFocus('licence-buy/offers/0');
+        await remote.expectFocus('licence-buy/offers/1');
         await remote.press('OK');
         await expect(page.locator('#pw_smart_wrapper')).toBeVisible({ timeout: 60_000 });
         await expect(buy).toHaveAttribute('data-phase', 'paying');
@@ -259,7 +260,8 @@ for (const { locale, tag } of [
       await test.step('"Done": the page says licensed with no end, and thanks', async () => {
         await remote.press('OK');
         await expect.poll(() => focus(page)).toMatch(/^licence\/actions\//);
-        expect(await text(page, 'licence-heading')).toBe(words['licence.lifetime']);
+        expect(await text(page, 'licence-heading')).toBe(words['licence.one']);
+        expect(await text(page, 'licence-line')).toBe(words['licence.oneLine']);
         expect(await text(page, 'licence-bought-line')).toBe(words['licence.thanks']);
         expect(await testIds(page, '.licence__buttons [data-testid]')).toEqual(['licence-check', 'licence-show', 'licence-tvs', 'licence-close']);
         expect(await licence(page)).toMatchObject({ state: 'licensed', ends: null, seats: 1, household: true });

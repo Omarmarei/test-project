@@ -25,7 +25,16 @@ const exempt: LicenceTokenDoc = { ...base, state: 'exempt' };
 const HOLDS = 34 * DAY;
 
 const at = (now: number, token: LicenceTokenDoc | null, policy: PolicyLicence | null = ON, first = FIRST): LicenceStatus => licenceStatus({ policy, token, first, now });
-const view = (state: LicenceStatus['state'], ends: number | null, reason: LicenceStatus['reason'], seats: number, now: number, changesAt: number | null): LicenceStatus => ({ state, ends, reason, seats, now, changesAt });
+/** `more`: the licence's kind and the code's holding (step 90b3), absent unless given. */
+const view = (state: LicenceStatus['state'], ends: number | null, reason: LicenceStatus['reason'], seats: number, now: number, changesAt: number | null, more: Pick<LicenceStatus, 'kind' | 'code'> = {}): LicenceStatus => ({
+  state,
+  ends,
+  reason,
+  seats,
+  now,
+  changesAt,
+  ...more,
+});
 
 describe('licenceStatus', () => {
   it('is exempt with no licence policy (no config, or none in it), whatever the token says', () => {
@@ -67,20 +76,33 @@ describe('licenceStatus', () => {
     });
 
     it('a Home: licensed with no end, changing when the hold ends', () => {
-      expect(at(21 * DAY, home)).toEqual(view('licensed', null, null, 2, 21 * DAY, HOLDS));
+      expect(at(21 * DAY, home)).toEqual(view('licensed', null, null, 2, 21 * DAY, HOLDS, { kind: 'home' }));
     });
 
-    it('a One and a Home (decision 20): licensed with no end, whatever the code holds', () => {
+    it('a One and a Home (decision 20): licensed with no end, whatever the code holds; the kind and the holding said (step 90b3)', () => {
       for (const kind of ['one', 'home'] as const) {
         const token: LicenceTokenDoc = { ...base, state: 'licensed', licence: { kind }, codeLicence: { kind: 'one', ones: 1 } };
-        expect(at(21 * DAY, token)).toEqual(view('licensed', null, null, 2, 21 * DAY, HOLDS));
+        expect(at(21 * DAY, token)).toEqual(view('licensed', null, null, 2, 21 * DAY, HOLDS, { kind, code: { kind: 'one', ones: 1 } }));
       }
     });
 
-    it('a pass: licensed until its end, then locked', () => {
-      expect(at(21 * DAY, pass(33 * DAY))).toEqual(view('licensed', 33 * DAY, null, 2, 21 * DAY, 33 * DAY));
-      expect(at(21 * DAY, pass(400 * DAY))).toEqual(view('licensed', 400 * DAY, null, 2, 21 * DAY, HOLDS));
+    it('a pass: licensed until its end, then locked (no kind once locked)', () => {
+      expect(at(21 * DAY, pass(33 * DAY))).toEqual(view('licensed', 33 * DAY, null, 2, 21 * DAY, 33 * DAY, { kind: 'pass' }));
+      expect(at(21 * DAY, pass(400 * DAY))).toEqual(view('licensed', 400 * DAY, null, 2, 21 * DAY, HOLDS, { kind: 'pass' }));
       expect(at(33 * DAY, pass(33 * DAY))).toEqual(view('locked', null, 'over', 2, 33 * DAY, HOLDS));
+    });
+
+    it("the code's holding (step 90b3) in every state while the token holds, and none past the hold or with none", () => {
+      const ones = { kind: 'one', ones: 2 } as const;
+      expect(at(21 * DAY, { ...trial(50 * DAY), codeLicence: ones })).toEqual(view('trial', 50 * DAY, null, 2, 21 * DAY, HOLDS, { code: ones }));
+      // Past the trial's end, before the server's lock: the code still holds its Ones.
+      expect(at(31 * DAY, { ...trial(31 * DAY), codeLicence: ones })).toEqual(view('locked', null, 'over', 2, 31 * DAY, HOLDS, { code: ones }));
+      expect(at(21 * DAY, { ...locked, codeLicence: ones })).toEqual(view('locked', null, 'over', 2, 21 * DAY, HOLDS, { code: ones }));
+      expect(at(33 * DAY, { ...pass(33 * DAY), codeLicence: { kind: 'pass', until: 33 * DAY } })).toEqual(view('locked', null, 'over', 2, 33 * DAY, HOLDS, { code: { kind: 'pass', until: 33 * DAY } }));
+      expect(at(21 * DAY, { ...exempt, codeLicence: { kind: 'home' } })).toEqual(view('exempt', null, null, 2, 21 * DAY, HOLDS, { code: { kind: 'home' } }));
+      expect(at(HOLDS, { ...locked, codeLicence: ones })).toEqual(view('locked', null, 'unchecked', 2, HOLDS, null));
+      expect(at(HOLDS, { ...exempt, codeLicence: ones }, OFF)).toEqual(view('exempt', null, null, 2, HOLDS, null));
+      expect(at(21 * DAY, trial(50 * DAY))).not.toHaveProperty('code');
     });
 
     it("locked and exempt as the server said, with the token's seats", () => {
@@ -114,7 +136,7 @@ describe('licenceStatus', () => {
     it('with no grace, the hold ends at the expiry', () => {
       const noGrace = { ...ON, graceDays: 0 };
       expect(at(27 * DAY, home, noGrace)).toEqual(view('locked', null, 'unchecked', 2, 27 * DAY, null));
-      expect(at(27 * DAY - 1, home, noGrace)).toEqual(view('licensed', null, null, 2, 27 * DAY - 1, 27 * DAY));
+      expect(at(27 * DAY - 1, home, noGrace)).toEqual(view('licensed', null, null, 2, 27 * DAY - 1, 27 * DAY, { kind: 'home' }));
     });
   });
 

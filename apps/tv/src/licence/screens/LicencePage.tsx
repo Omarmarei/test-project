@@ -3,6 +3,7 @@ import { Button, useZone } from '@lablo/ui';
 import type { AppI18n, MessageKey } from '../../i18n';
 import { PASS_NOTICE_DAYS, licenceDaysLeft } from '../licence-chip';
 import type { LicenceView } from '../licence-schedule';
+import { onesElsewhere } from '../licence-schedule';
 import type { HouseholdMaking } from './household';
 import { householdLine } from './household';
 import type { LicenceAction, LicenceCheck, LicencePage } from './licence-page';
@@ -31,17 +32,37 @@ const BUTTONS: Readonly<Record<LicenceAction, readonly [MessageKey, string, 'pri
 export interface LicenceText {
   readonly heading: string;
   readonly line: string;
-  /** "TVs on this licence: 2 of 5", or null with none. */
+  /** "TVs on your Lablo code: 2 of 5", or null with none. */
   readonly seats: string | null;
+  /** That the code's Ones cover other TVs (`elsewhereText`), or null. */
+  readonly elsewhere: string | null;
 }
 
-/** The days left and the end's date, or that it ended (a trial or a pass past its end, before the worker's run locks it). */
-function leftLine(i18n: AppI18n, view: LicenceView, clock: number, ends: number): string {
+/**
+ * That the Lablo code's One covers another TV (or its Ones other TVs) when this TV is in its trial
+ * or locked on a code holding Ones (decision 20, RELAY step 90b3: `onesElsewhere`); null otherwise.
+ * The Licence page, the lock card and the Buy screen say it.
+ */
+export function elsewhereText(i18n: AppI18n, view: LicenceView | null): string | null {
+  const ones = onesElsewhere(view);
+  if (ones === 0) return null;
+  return i18n.t(ones === 1 ? 'licence.oneElsewhere' : 'licence.onesElsewhere');
+}
+
+/**
+ * The days left and the end's date, or that it ended (a trial or a pass past its end, before the
+ * worker's run locks it): `over`, the trial's or the pass's words.
+ */
+function leftLine(i18n: AppI18n, view: LicenceView, clock: number, ends: number, over: MessageKey): string {
   const days = licenceDaysLeft(view, clock);
-  return days === 0 ? i18n.t('licence.over') : i18n.t('licence.left', { n: days, date: i18n.date(new Date(ends), 'full') });
+  return days === 0 ? i18n.t(over) : i18n.t('licence.left', { n: days, date: i18n.date(new Date(ends), 'full') });
 }
 
-/** Why it is locked: not checked for too long, no free trial on this TV (step 78x1b), else the trial or the pass ended. */
+/**
+ * Why it is locked: not checked for too long, no free trial on this TV (step 78x1b), else the
+ * trial ended (decision 20, step 90b3: a pass voucher runs past the trial, and a licence refunded
+ * or moved leaves the TV its own trial, so a TV locked `over` is always past its trial).
+ */
 function lockedLine(i18n: AppI18n, reason: LicenceView['reason']): string {
   if (reason === 'no-trial') return i18n.t('licence.noTrial');
   return reason === 'unchecked' ? i18n.t('licence.unchecked') : i18n.t('licence.over');
@@ -50,16 +71,18 @@ function lockedLine(i18n: AppI18n, reason: LicenceView['reason']): string {
 /** The state in words at `clock` (the TV's: the days count on the trusted clock, as the chip's). */
 export function licenceText(i18n: AppI18n, view: LicenceView | null, clock: number): LicenceText {
   const { t } = i18n;
-  if (view === null) return { heading: t('licence.unknown'), line: t('licence.unknownLine'), seats: null };
+  if (view === null) return { heading: t('licence.unknown'), line: t('licence.unknownLine'), seats: null, elsewhere: null };
   const seats = view.seats > 0 ? t('licence.seats', { n: view.seats, max: LICENCE_SEAT_LIMIT }) : null;
-  if (view.state === 'trial') return { heading: t('licence.trial'), line: view.ends === null ? t('licence.over') : leftLine(i18n, view, clock, view.ends), seats };
+  const elsewhere = elsewhereText(i18n, view);
+  if (view.state === 'trial') return { heading: t('licence.trial'), line: view.ends === null ? t('licence.over') : leftLine(i18n, view, clock, view.ends, 'licence.over'), seats, elsewhere };
   if (view.state === 'licensed') {
-    if (view.ends === null) return { heading: t('licence.lifetime'), line: t('licence.forever'), seats };
+    // Decision 20 (step 90b3): a One or a Home, paid once; a pass voucher ends.
+    if (view.ends === null) return view.kind === 'one' ? { heading: t('licence.one'), line: t('licence.oneLine'), seats, elsewhere } : { heading: t('licence.home'), line: t('licence.homeLine'), seats, elsewhere };
     const days = licenceDaysLeft(view, clock);
-    return { heading: t('licence.pass'), line: days > PASS_NOTICE_DAYS ? t('licence.until', { date: i18n.date(new Date(view.ends), 'full') }) : leftLine(i18n, view, clock, view.ends), seats };
+    return { heading: t('licence.pass'), line: days > PASS_NOTICE_DAYS ? t('licence.until', { date: i18n.date(new Date(view.ends), 'full') }) : leftLine(i18n, view, clock, view.ends, 'licence.passOver'), seats, elsewhere };
   }
-  if (view.state === 'locked') return { heading: t('licence.locked'), line: lockedLine(i18n, view.reason), seats };
-  return { heading: t('licence.exempt'), line: t('licence.exemptLine'), seats };
+  if (view.state === 'locked') return { heading: t('licence.locked'), line: lockedLine(i18n, view.reason), seats, elsewhere };
+  return { heading: t('licence.exempt'), line: t('licence.exemptLine'), seats, elsewhere };
 }
 
 /** "Check now"'s line: none before a check, "Checking…", then how it went. */
@@ -118,6 +141,11 @@ export function LicencePageView({
         <p class="licence__p" data-testid="licence-line">
           {text.line}
         </p>
+        {text.elsewhere !== null && (
+          <p class="licence__p" data-testid="licence-elsewhere">
+            {text.elsewhere}
+          </p>
+        )}
         {text.seats !== null && (
           <p class="licence__p" data-testid="licence-seats">
             {text.seats}

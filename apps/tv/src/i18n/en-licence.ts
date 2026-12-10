@@ -13,20 +13,25 @@ export const EN_LICENCE = {
   // Settings › "Licence" and the lock card (RELAY steps 72b and 72c).
   'licence.trial': 'Free trial',
   'licence.pass': '1-year pass',
-  'licence.lifetime': 'Lifetime licence',
   'licence.locked': 'Lablo is locked',
   'licence.exempt': 'No licence needed',
   'licence.unknown': 'Checking your licence',
   'licence.left': '{n, plural, one {# day left, until {date}.} other {# days left, until {date}.}}',
   'licence.until': 'Until {date}.',
-  'licence.forever': 'It has no end date.',
-  'licence.over': 'Your trial or pass has ended.',
+  // A One's and a Home's line under their name (decision 20, RELAY step 90b3).
+  'licence.oneLine': 'It covers this TV and has no end date.',
+  'licence.homeLine': 'It covers all your TVs, up to 5, and has no end date.',
+  // A TV in its trial or locked on a code whose Ones cover other TVs (step 90b3).
+  'licence.oneElsewhere': "Your Lablo code's One licence covers another TV.",
+  'licence.onesElsewhere': "Your Lablo code's One licences cover other TVs.",
+  'licence.over': 'Your free trial has ended.',
+  'licence.passOver': 'Your pass has ended.',
   'licence.unchecked': "Lablo couldn't check your licence for too long. Connect the TV to the internet, then choose Check now.",
   // A TV with no free trial (RELAY step 78x1b: "Not now" to its ID). Counsel's draft (Lablo-docs/omar-checklist.md §3).
   'licence.noTrial': "This TV has no free trial, as its ID wasn't allowed when Lablo was set up.",
   'licence.exemptLine': 'Lablo needs no licence here for now.',
   'licence.unknownLine': "Lablo hasn't checked your licence yet.",
-  'licence.seats': 'TVs on this licence: {n} of {max}',
+  'licence.seats': 'TVs on your Lablo code: {n} of {max}',
   'licence.check': 'Check now',
   'licence.checking': 'Checking…',
   'licence.checked': 'Checked just now.',
@@ -34,7 +39,7 @@ export const EN_LICENCE = {
   // The Lablo code (step 73a): made from the Licence page, shown once, then after the PIN.
   'licence.make': 'Make a Lablo code',
   'licence.show': 'Show the Lablo code',
-  'licence.about': 'A Lablo code says these TVs are yours, with no account. Up to 5 TVs share one licence.',
+  'licence.about': 'A Lablo code says these TVs are yours, with no account. Up to 5 TVs can share one code.',
   'licence.codeElsewhere': "This TV's Lablo code isn't kept on it. You'll find it on your other TVs, in Settings › Licence.",
   'licence.making': 'Making your Lablo code…',
   'licence.makeFailed': "Lablo couldn't make the code. Try again later.",
@@ -113,7 +118,7 @@ export const EN_LICENCE = {
   'licence.addTvElsewhere': 'The new TV is on another Lablo code. Remove it from that code first.',
   'licence.addTvJoinFailed': "The new TV couldn't join. Check its internet connection, then show a new code on it.",
   // The lock card (RELAY step 72c).
-  'lock.over': 'Your trial or pass has ended. Buy a licence to keep watching, or add this TV to a licence you have.',
+  'lock.over': 'Your free trial has ended. Buy a licence to keep watching, or add this TV to a licence you have.',
   // Step 78x1b, counsel's draft (Lablo-docs/omar-checklist.md §3).
   'lock.noTrial': "This TV has no free trial, as its ID wasn't allowed when Lablo was set up. Buy a licence to watch, or add this TV to a licence you have.",
   'lock.open': 'Settings, Check the connection, Help and your backup stay open.',
@@ -122,12 +127,12 @@ export const EN_LICENCE = {
   // The Buy screen and "I have a voucher" (RELAY step 74a3).
   'licence.buy': 'Buy a licence',
   'licence.buyTitle': 'Buy a licence',
-  'licence.buyBody': 'One licence is for up to 5 of your TVs.',
-  'licence.buyRefund': 'You can ask for a refund within 14 days.',
+  // Decision 20 (RELAY step 90b3, Q4): the promise beside the prices, then Home and One, each with its line.
+  'licence.buyPromise': 'Paid once. Moves to your next TV. Refund within 14 days.',
   'licence.one': 'One licence',
-  'licence.buyOneLine': 'For this TV, yours for good.',
+  'licence.buyOneLine': 'This TV.',
   'licence.home': 'Home licence',
-  'licence.buyHomeLine': 'For all your TVs, up to 5, yours for good.',
+  'licence.buyHomeLine': 'All your TVs, up to 5.',
   'licence.buyLoading': 'Loading the prices…',
   'licence.buyNone': "This TV's store doesn't sell Lablo here. If you have a voucher, you can still use it.",
   'licence.buying': 'Completing your purchase…',

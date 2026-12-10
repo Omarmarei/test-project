@@ -74,8 +74,8 @@ for (const { locale, tag } of [
   const next = tag === 'ar' ? 'LEFT' : 'RIGHT';
   const says =
     tag === 'ar'
-      ? { trial: 'تبقّى 12 يومًا', pass: 'تبقّى 3 أيام', left: 'تبقّى 12 يومًا، حتى ', passLeft: 'تبقّى 3 أيام، حتى ', seats: 'أجهزة التلفاز على هذا الترخيص: 2 من 5' }
-      : { trial: '12 days left', pass: '3 days left', left: '12 days left, until ', passLeft: '3 days left, until ', seats: 'TVs on this licence: 2 of 5' };
+      ? { trial: 'تبقّى 12 يومًا', pass: 'تبقّى 3 أيام', left: 'تبقّى 12 يومًا، حتى ', passLeft: 'تبقّى 3 أيام، حتى ', seats: 'أجهزة التلفاز على رمز لابلو: 2 من 5' }
+      : { trial: '12 days left', pass: '3 days left', left: '12 days left, until ', passLeft: '3 days left, until ', seats: 'TVs on your Lablo code: 2 of 5' };
 
   test(`the licence's countdown and its page: a trial from day 1, a pass's last days, a Home, the lock off (${locale})`, async ({ page }) => {
     test.setTimeout(180_000);

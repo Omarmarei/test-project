@@ -159,20 +159,19 @@ for (const { locale, tag } of [
       await expect.poll(() => licence(page).then((v) => (v === null ? null : [v.state, v.seats, v.household])), { timeout: 20_000 }).toEqual(['trial', 0, false]);
       const tv = licenceKeys(await deriveBackupMaster(device, BUILD.platform, BUILD.appId));
 
-      /** Settings › Licence › "Buy a licence" (the fourth button: no seat yet), on the Buy screen's first offer. */
+      /** Settings › Licence › "Buy a licence" (the fourth button: no seat yet), on the Buy screen's One (Home first, no code: step 90b3). */
       const openBuy = async (): Promise<void> => {
         await openSettings(remote, next);
         await toSettingsRow(remote, 'licence');
         await remote.go('OK', 'licence/actions/0');
         for (let i = 1; i <= 3; i++) await remote.go(next, `licence/actions/${i}`);
         expect(await text(page, 'licence-buy')).toBe(words['licence.buy']);
-        await remote.go('OK', 'licence-buy/offers/0');
+        await remote.go('OK', 'licence-buy/offers/1');
       };
 
       await test.step('a pass voucher through Buy › "I have a voucher": the real redeem route; the page says the pass and thanks', async () => {
         const code = makeVoucher('pass');
         await openBuy();
-        await remote.go('DOWN', 'licence-buy/offers/1');
         await remote.go('DOWN', 'licence-buy/actions/0');
         await remote.go('OK', 'licence-voucher/field/0');
         await typeVoucher(remote, page.getByTestId('licence-voucher-screen'), code.replace(/(.{4})(?=.)/g, '$1-'));
@@ -194,7 +193,7 @@ for (const { locale, tag } of [
       let code = '';
       await test.step('a Home on top: the real household and purchase routes with the fake store\'s receipt; the code it made', async () => {
         await openBuy();
-        await remote.go('DOWN', 'licence-buy/offers/1');
+        await remote.go('UP', 'licence-buy/offers/0');
         await remote.press('OK');
         await expect.poll(() => focus(page), { timeout: 60_000 }).toBe('licence-code/actions/0');
         code = (await page.getByTestId('licence-code-value').getAttribute('data-code')) ?? '';
@@ -215,7 +214,7 @@ for (const { locale, tag } of [
       await test.step('"Done": licensed with no end, thanks, and no "Buy a licence"', async () => {
         await remote.press('OK');
         await expect.poll(() => focus(page)).toMatch(/^licence\/actions\//);
-        expect(await text(page, 'licence-heading')).toBe(words['licence.lifetime']);
+        expect(await text(page, 'licence-heading')).toBe(words['licence.home']);
         expect(await text(page, 'licence-bought-line')).toBe(words['licence.thanks']);
         expect(await testIds(page, '.licence__buttons [data-testid]')).toEqual(['licence-check', 'licence-show', 'licence-tvs', 'licence-close']);
         expect(await licence(page)).toMatchObject({ state: 'licensed', ends: null, seats: 1, household: true });

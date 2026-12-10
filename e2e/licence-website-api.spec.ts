@@ -229,10 +229,10 @@ for (const { locale, tag, product, goodsid, country, amount, currency, revenue }
           await toSettingsRow(remote, 'licence');
           await remote.go('OK', 'licence/actions/0');
           for (let i = 1; i <= 3; i++) await remote.go(next, `licence/actions/${i}`);
-          await remote.go('OK', 'licence-buy/offers/0');
+          // (Home first, the focus on One: no code, step 90b3.)
+          await remote.go('OK', 'licence-buy/offers/1');
           // (No website rule in this config: "Buy on your phone" isn't there.)
           expect(await testIds(page, '.licence__buttons [data-testid]')).toEqual(['licence-buy-voucher', 'licence-buy-close']);
-          await remote.go('DOWN', 'licence-buy/offers/1');
           await remote.go('DOWN', 'licence-buy/actions/0');
           await remote.go('OK', 'licence-voucher/field/0');
           await typeVoucher(remote, page.getByTestId('licence-voucher-screen'), shown);
@@ -240,10 +240,10 @@ for (const { locale, tag, product, goodsid, country, amount, currency, revenue }
           await expect.poll(() => focus(page), { timeout: 60_000 }).toMatch(/^licence\/actions\//);
           expect(posts('/v1/licence/redeem').map((f) => f.status)).toEqual([200]);
           await expect(page.getByTestId('licence')).toHaveAttribute('data-state', 'licensed');
-          // (A One and a Home have no end: the page's heading for a licence with no end.)
-          expect(await text(page, 'licence-heading')).toBe(words['licence.lifetime']);
+          // (A One and a Home have no end: each its own heading, step 90b3.)
+          expect(await text(page, 'licence-heading')).toBe(words[product === 'one' ? 'licence.one' : 'licence.home']);
           expect(await text(page, 'licence-bought-line')).toBe(words['licence.thanks']);
-          expect(await licence(page)).toMatchObject({ state: 'licensed', ends: null, seats: 0, household: false });
+          expect(await licence(page)).toMatchObject({ state: 'licensed', ends: null, seats: 0, household: false, kind: product });
           // The TV's own licence (no household), from the order's code, with no end; the TV that typed the code is the one it covers.
           const kept = await licences(tvIdHash);
           expect(kept.map((l) => [l.householdId, l.kind, l.until, l.store, l.voucherHash, l.refundedAt, l.coveredTvIdHash])).toEqual([[null, product, null, 'voucher', (await order(id))?.codeHash, null, tvIdHash]]);

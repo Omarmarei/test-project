@@ -132,14 +132,15 @@ for (const { locale, tag } of [
       await remote.go(next, 'licence/actions/1');
       await remote.go(next, 'licence/actions/2');
       await remote.go(next, 'licence/actions/3');
-      await remote.go('OK', 'licence-buy/offers/0');
+      // Home first, the focus on One: no code yet (RELAY step 90b3, Q4).
+      await remote.go('OK', 'licence-buy/offers/1');
       await expect(page.getByTestId('licence-buy-screen')).toHaveAttribute('data-language', tag);
       expect(await text(page, 'licence-buy-title')).toBe(words['licence.buyTitle']);
-      expect(await text(page, 'licence-buy-body')).toBe(words['licence.buyBody']);
-      expect(await text(page, 'licence-buy-refund')).toBe(words['licence.buyRefund']);
+      expect(await text(page, 'licence-buy-promise')).toBe(words['licence.buyPromise']);
+      await expect(page.getByTestId('licence-buy-elsewhere')).toHaveCount(0);
       expect(await offers(page)).toEqual([
-        [words['licence.one'], FAKE_STORE_PRICES.one],
         [words['licence.home'], FAKE_STORE_PRICES.home],
+        [words['licence.one'], FAKE_STORE_PRICES.one],
       ]);
       expect(await testIds(page, '.licence__buttons [data-testid]')).toEqual(['licence-buy-voucher', 'licence-buy-close']);
       expect(await text(page, 'licence-buy-voucher')).toBe(words['licence.voucher']);
@@ -150,7 +151,7 @@ for (const { locale, tag } of [
     await test.step('a Home: a create, the store\'s receipt, then a purchase the server can\'t answer: not confirmed, "Try again"', async () => {
       config.licence.household = { state: 'trial', trialEnds: Date.now() + 40 * DAY };
       config.licence.purchase = { status: 503 };
-      await remote.go('DOWN', 'licence-buy/offers/1');
+      await remote.go('UP', 'licence-buy/offers/0');
       await remote.press('OK');
       await expect(page.getByTestId('licence-buy')).toHaveAttribute('data-phase', 'unconfirmed', { timeout: 60_000 });
       expect(await text(page, 'licence-buy-line')).toBe(words['licence.buyUnconfirmed']);
@@ -187,7 +188,7 @@ for (const { locale, tag } of [
       await remote.press('OK');
       await expect.poll(() => focus(page)).toMatch(/^licence\/actions\//);
       await expect(page.getByTestId('licence')).toHaveAttribute('data-state', 'licensed');
-      expect(await text(page, 'licence-heading')).toBe(words['licence.lifetime']);
+      expect(await text(page, 'licence-heading')).toBe(words['licence.home']);
       expect(await text(page, 'licence-bought-line')).toBe(words['licence.thanks']);
       expect(await testIds(page, '.licence__buttons [data-testid]')).toEqual(['licence-check', 'licence-show', 'licence-tvs', 'licence-close']);
       expect(await licence(page)).toMatchObject({ state: 'licensed', ends: null, seats: 1, household: true });
@@ -214,8 +215,7 @@ for (const { locale, tag } of [
       config.licence.next = { state: 'locked' };
       await expect.poll(() => checkNow(page).then((v) => v?.state ?? null), { timeout: 15_000 }).toBe('locked');
       await expect.poll(() => focus(page), { timeout: 15_000 }).toBe('licence-lock/actions/0');
-      await remote.go('OK', 'licence-buy/offers/0');
-      await remote.go('DOWN', 'licence-buy/offers/1');
+      await remote.go('OK', 'licence-buy/offers/1');
       await remote.go('DOWN', 'licence-buy/actions/0');
       await remote.go('OK', 'licence-voucher/field/0');
       expect(await text(page, 'licence-voucher-title')).toBe(words['licence.voucherTitle']);
@@ -293,22 +293,23 @@ test('the store\'s answers: the viewer cancels, the store fails, the store can\'
   };
 
   await test.step('the viewer cancels in the store: quietly back on the offer, nothing posted', async () => {
-    await openBuy('cancel', 'licence-buy/offers/0');
+    await openBuy('cancel', 'licence-buy/offers/1');
     await remote.press('OK');
     await expect.poll(() => config.licence.requests.filter((r) => r.path === LICENCE_HOUSEHOLD_PATH).length, { timeout: 30_000 }).toBe(1);
     await expect(buy).toHaveAttribute('data-phase', 'ready', { timeout: 30_000 });
     await expect(buy).toHaveAttribute('data-notice', '');
-    await remote.expectFocus('licence-buy/offers/0');
+    await remote.expectFocus('licence-buy/offers/1');
     expect(config.licence.requests.filter((r) => r.path === LICENCE_PURCHASE_PATH)).toEqual([]);
   });
 
   await test.step('the store fails: its line, the focus on the offer', async () => {
-    await openBuy('fail', 'licence-buy/offers/0');
-    await remote.go('DOWN', 'licence-buy/offers/1');
+    // (The code the cancelled purchase made has 1 TV: the focus still on One.)
+    await openBuy('fail', 'licence-buy/offers/1');
+    await remote.go('UP', 'licence-buy/offers/0');
     await remote.press('OK');
     await expect(buy).toHaveAttribute('data-notice', 'failed', { timeout: 30_000 });
     expect(await text(page, 'licence-buy-notice')).toBe(ENGLISH['licence.buyFailed']);
-    await remote.expectFocus('licence-buy/offers/1');
+    await remote.expectFocus('licence-buy/offers/0');
     expect(config.licence.requests.filter((r) => r.path === LICENCE_PURCHASE_PATH)).toEqual([]);
   });
 

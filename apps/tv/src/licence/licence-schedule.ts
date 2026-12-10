@@ -1,7 +1,7 @@
 import type { ReadonlySignal } from '@preact/signals';
 import { computed, signal } from '@preact/signals';
 import type { ConfigResult } from '@lablo/data';
-import type { LicenceLockReason, LicencePurchase, LicenceResult, LicenceRunRequest, LicenceViewState, PolicyLicence } from '@lablo/data/client';
+import type { LicenceLockReason, LicencePurchase, LicenceResult, LicenceRunRequest, LicenceStatus, LicenceViewState, PolicyLicence } from '@lablo/data/client';
 import { neverOnlinePolicy } from '@lablo/data/client';
 import type { LifecycleEvent } from '@lablo/platform-api';
 import { afterPaint } from '../data/after-paint';
@@ -77,12 +77,27 @@ export interface LicenceView {
    * a clock set back adds no days.
    */
   readonly ahead: number;
+  /** The licence that covers this TV while `licensed` (RELAY step 90b3): a One, a Home or a pass; absent otherwise. */
+  readonly kind?: LicenceStatus['kind'];
+  /** What the TV's Lablo code holds, whether or not it covers this TV (step 90b3); absent: nothing known. */
+  readonly code?: LicenceStatus['code'];
 }
 
 /** An answer as main shows it at `at` (the TV's clock): its state, and its trusted time as `ahead`. */
 export function licenceViewOf(result: LicenceResult, at: number): LicenceView {
   const s = result.status;
-  return { state: s.state, ends: s.ends, reason: s.reason, seats: s.seats, household: result.household, ahead: s.now - at };
+  return { state: s.state, ends: s.ends, reason: s.reason, seats: s.seats, household: result.household, ahead: s.now - at, kind: s.kind, code: s.code };
+}
+
+/**
+ * How many of the code's Ones cover other TVs when `view` is a TV in its trial or locked on a code
+ * that holds Ones and no Home (decision 20, RELAY step 90b3); 0 otherwise (no view, this TV
+ * licensed or exempt, or a code holding a Home, a pass or nothing).
+ */
+export function onesElsewhere(view: LicenceView | null): number {
+  if (view === null || (view.state !== 'trial' && view.state !== 'locked')) return 0;
+  const code = view.code;
+  return code !== undefined && code.kind === 'one' ? code.ones : 0;
 }
 
 /** The storage the lock's hint is kept in (`localStorage`; tests pass a fake). */

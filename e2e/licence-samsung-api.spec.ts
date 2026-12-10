@@ -189,7 +189,8 @@ for (const { locale, tag, given, country } of [
       });
 
       await test.step("known, with no household: the product list with the real route's key, the env's app id and zone; no purchase list", async () => {
-        await openBuy('licence-buy/offers/0');
+        // Home first, the focus on One: no code yet (step 90b3).
+        await openBuy('licence-buy/offers/1');
         await expect(buy).toHaveAttribute('data-count', '2');
         const record = await samsungRecord(page);
         expect(record.products).toEqual([{ appId: APP_ID, country, pageSize: 100, page: 1, checkValue: checkValue([APP_ID, country]), zone: ZONE }]);
@@ -222,7 +223,8 @@ for (const { locale, tag, given, country } of [
           { customId: home, InvoiceID: 'DPIAPPLIED76', ItemID: FAKE_SAMSUNG_ITEMS.home.id, AppliedStatus: true, CancelStatus: false },
           { customId: home, InvoiceID: 'DPICANCEL076', ItemID: FAKE_SAMSUNG_ITEMS.one.id, AppliedStatus: false, CancelStatus: true },
         ]);
-        await openBuy('licence-buy/offers/0', 4);
+        // (1 TV on the code: the focus still on One.)
+        await openBuy('licence-buy/offers/1', 4);
         await expect(buy).toHaveAttribute('data-count', '2');
         const record = await samsungRecord(page);
         expect(record.products.map((p) => p.checkValue)).toEqual([checkValue([APP_ID, country]), checkValue([APP_ID, country])]);

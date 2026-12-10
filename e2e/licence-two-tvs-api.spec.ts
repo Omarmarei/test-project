@@ -207,7 +207,7 @@ test('two TVs on the real API: a sixth refused, then linked; removed, its next c
           expect([joined.status, tokenDoc(joined).state]).toEqual([200, 'licensed']);
         }
         expect(await checkNow(a.page)).toMatchObject({ state: 'licensed', seats: 5, household: true });
-        await expect.poll(() => text(a.page, 'licence-heading')).toBe(a.words['licence.lifetime']);
+        await expect.poll(() => text(a.page, 'licence-heading')).toBe(a.words['licence.home']);
       });
 
       await test.step('B: Settings › Licence › "I have a Lablo code": a real link session’s code', async () => {

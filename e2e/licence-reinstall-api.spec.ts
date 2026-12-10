@@ -200,8 +200,8 @@ for (const { locale, tag } of [
         await openPage();
         for (let i = 1; i <= 3; i++) await remote.go(next, `licence/actions/${i}`);
         expect(await text(page, 'licence-buy')).toBe(words['licence.buy']);
-        // The first offer: a One.
-        await remote.go('OK', 'licence-buy/offers/0');
+        // Home first, the focus on One: no code yet (step 90b3).
+        await remote.go('OK', 'licence-buy/offers/1');
         await remote.press('OK');
         await expect.poll(() => focus(page), { timeout: 60_000 }).toBe('licence-code/actions/0');
         code = (await page.getByTestId('licence-code-value').getAttribute('data-code')) ?? '';
@@ -243,7 +243,8 @@ for (const { locale, tag } of [
 
       await test.step('Settings › Licence: licensed with no end; "Show the Lablo code" shows the same code', async () => {
         await openPage();
-        expect(await text(page, 'licence-heading')).toBe(words['licence.lifetime']);
+        expect(await text(page, 'licence-heading')).toBe(words['licence.one']);
+        expect(await text(page, 'licence-line')).toBe(words['licence.oneLine']);
         expect(await testIds(page, '.licence__buttons [data-testid]')).toEqual(['licence-check', 'licence-show', 'licence-tvs', 'licence-close']);
         await remote.go(next, 'licence/actions/1');
         await remote.press('OK');
