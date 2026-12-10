@@ -31,6 +31,7 @@
     "lab:scale": "playwright test --project lab-scale",
     "lab:media": "playwright test --project lab-media",
     "e2e:media": "playwright test --project playback-media",
+    "hero:pictures": "playwright test e2e/hero-shots.spec.ts --project chromium",
     "verify": "pnpm lint && pnpm typecheck && pnpm test && pnpm build:tv && pnpm e2e",
     "verify:engines": "tsx tools/engines/verify-engines.ts",
     "verify:media": "pnpm fixtures && pnpm test:media && pnpm lab:media && pnpm e2e:media",
