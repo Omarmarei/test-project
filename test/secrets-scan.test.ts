@@ -4,9 +4,9 @@
 // Every address, mailbox and key below is built at run time, so this file never trips the scan.
 
 import { execFileSync, spawnSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 // A plain ES module for the CI runner; its JSDoc gives the types (the root tsconfig checks JS).
 import { isAllowed, lineProblems, parseLog, readSecrets, scan } from '../.github/scripts/secrets-scan.mjs';
@@ -204,6 +204,21 @@ describe('a repository', () => {
     );
     // Without a base, the old address counts too.
     expect(scan(['origin/main..HEAD'], { cwd: dir }).some((p) => p.includes(LAN))).toBe(true);
+  });
+
+  it('refuses the docs moved to Lablo-docs, so the old history (Lablo-archive) cannot come back', () => {
+    const { dir, git } = repo();
+    const files =['docs/research/01-competitors.md', 'docs/omar-checklist.md', 'docs/store/payments-questions.md', 'docs/store/listing-en.md'];
+    for (const file of files) {
+      const path = join(dir, ...file.split('/'));
+      mkdirSync(dirname(path), { recursive: true });
+      writeFileSync(path, '# notes\n');
+    }
+    git('add', '.');
+    git('commit', '-q', '-m', 'old docs');
+    expect(scan(['origin/main..HEAD'], { cwd: dir, base: 'origin/main' }).sort()).toEqual(
+      files.slice(0, 3).map((file) => `${file}: this doc lives in the private repo Lablo-docs, and old history must not come back (docs/runbooks/repo-guards.md)`).sort(),
+    );
   });
 
   it('exits 1 with the problems on stderr from the command line, and 0 when clean', () => {
