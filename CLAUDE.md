@@ -121,7 +121,7 @@ A step or phase is done only when, in this order:
 2. **PR and CI:** a PR to `main` with green CI, merged with a merge commit (not squash).
    - **Before the PR:** run the e2e specs the change touches (grep `e2e/`, the e2e:web specs included), look at every new screenshot, and pin a colour that carries meaning with a computed-style check.
 3. **Migrations:** none in production until RELAY step 34 (local and CI databases only). After that, each Neon production migration needs Omar's word, and the schema is checked with a query afterwards.
-4. **Deploy:** backend production deploys (Vercel) need Omar's word and a live check afterwards. For the TV app, the "deploy" is a store submission (needs Omar); before that, check the change on a real TV once the test TVs exist.
+4. **Deploy:** a merge to `main` deploys the backend to production (Vercel); it needs no word from Omar (see "Merge policy"), only a live check afterwards. Any other production deploy needs his word. For the TV app, the "deploy" is a store submission (needs Omar); before that, check the change on a real TV once the test TVs exist.
 5. **Handover** last.
 
 UI steps also end with a short "press these keys" checklist Omar can run in the desktop browser (`pnpm dev`) or on a TV.
@@ -129,8 +129,9 @@ UI steps also end with a short "press these keys" checklist Omar can run in the 
 ## Merge policy
 
 - **Standing approval from Omar (2026-11-01):** relay PRs are merged by Claude once CI is green, with a merge commit (`gh pr merge --merge`, never squash, so the long-lived `relay/<run>` branch stays mergeable). The leg's handover lists the 3 riskiest changes that went in.
-- **`main`'s ruleset** (Omar, 2026-12-10; enforced while the repo is public, which covers every merge): pull requests only, merge commits only, no force-push or deletion, and CI's `gate` job must pass. A new CI job goes into `gate`'s `needs`.
-- **Still needs Omar's one-word OK every time:** production deploys, production migrations, production data writes, destructive DB actions.
+- **No exceptions since 2026-12-10** (Omar, on PR #3: "always merge without my confirmation"): every PR merges on green CI without asking him, including the ones whose merge deploys lablo.net. Check the deploy live after the merge.
+- **`main`'s ruleset** (Omar, 2026-12-10; enforced only while the repo is public): pull requests only, merge commits only, no force-push or deletion, and CI's `gate` job must pass. So merge while the repo is still public for CI, then flip it private. A new CI job goes into `gate`'s `needs`.
+- **Still needs Omar's one-word OK every time:** production migrations, production data writes, destructive DB actions, and a production deploy that is not a merge to `main`.
 
 ## Commits
 

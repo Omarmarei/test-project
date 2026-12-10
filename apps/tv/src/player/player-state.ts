@@ -123,7 +123,8 @@ import { DEFAULT_STILL_HOURS, createWatchGuard } from './watch-guard';
  * - **The config's blocklist** (step 30c3b): the controller asks it before each stream opens (and
  *   on Tizen about the redirect probe's answer), and gives up on a blocked server with a `blocked`
  *   failure, which turns into the same refusal card with its own text (`BLOCKLIST_REFUSAL`). Each
- *   config answer (`blocklist`) has the controller ask again about the stream on show. The check
+ *   config answer (`blocklist`) has the controller ask again about the stream on show, in the
+ *   player or in the live list's box (a blocked preview fails there, and OK plays afresh). The check
  *   is asynchronous: a blocked play has already counted in `plays` and become the last channel.
  * - **Favourites** (step 35c, `favourite-menu.ts`): the info bar's last button, a star, opens the
  *   favourites panel for the channel on the bar (the bar hides while it shows, as for the track
@@ -444,7 +445,8 @@ export interface PlayerOptions {
   readonly refusal?: ReadonlySignal<Refusal | null>;
   /**
    * Changes with each config answer (step 30c3b: the blocklist may have changed): while the
-   * player is open, the controller asks about the stream on show again.
+   * player is open, or the live list's box plays a stream (its preview, or one Back kept), the
+   * controller asks about the stream on show again.
    */
   readonly blocklist?: ReadonlySignal<unknown>;
   /** The favourites panel's app side (step 35c; absent: the star does nothing). */
@@ -2144,12 +2146,13 @@ export function createPlayer(options: PlayerOptions): Player {
           else refused.value = rule;
         });
 
-  // A config answer (step 30c3b): the blocklist may have changed, so the stream on show is asked about again.
+  // A config answer (step 30c3b): the blocklist may have changed, so the stream on show is asked about again,
+  // the live list's box's too (RELAY step 91): a blocked preview fails, so OK opens a refused play instead of taking it over.
   const stopBlocklist =
     options.blocklist === undefined
       ? () => undefined
       : options.blocklist.subscribe(() => {
-          if (open.value && controller !== null) controller.checkBlocklist();
+          if ((open.value || previewOpened) && controller !== null) controller.checkBlocklist();
         });
 
   // "Start over" (step 66c): a channel's bar has its seventh button while the programme on air on

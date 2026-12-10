@@ -1880,7 +1880,7 @@ export type PlayRequest = { key: ContentKey; src: string; mode: 'live'|'vod'|'ca
   - **Re-probe:** if AVPlay hasn't prepared within 8 s.
 
   The webOS `<video>` element follows redirects itself, so no probe is needed unless S5 shows otherwise.
-- **The config's blocklist** (step 30c3b, `ControllerOptions.blocked`). Every URL is asked about before the engine opens it, while the old connection closes; on Tizen the probe's answer is asked about too when it differs. A blocked URL gives up at once with the `blocked` failure (`CFG-BLOCKLIST`: no retry, no account check), which the app shows as its refusal card. `checkBlocklist()` asks again about the stream on show after a config refresh. §3.3 "Built in step 30c3b".
+- **The config's blocklist** (step 30c3b, `ControllerOptions.blocked`). Every URL is asked about before the engine opens it, while the old connection closes; on Tizen the probe's answer is asked about too when it differs. A blocked URL gives up at once with the `blocked` failure (`CFG-BLOCKLIST`: no retry, no account check), which the app shows as its refusal card. `checkBlocklist()` asks again about the stream on show after a config refresh: the open player's, and the live list's box's (its preview, or a stream Back kept; RELAY step 91: OK took a preview of a newly blocked server over with no card). §3.3 "Built in step 30c3b".
 - **Watchdog.**
   - **Stall definition, live:** the position hasn't moved for 6 s while playing, or buffering has lasted more than 12 s.
   - **Stall definition, VOD:** buffering has lasted more than 20 s.
