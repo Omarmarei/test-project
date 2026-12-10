@@ -164,10 +164,22 @@ test('in Arabic: the card for a blocked server', async ({ page }) => {
   await withServer(devSignedAnswer(doc()), async (server) => {
     await addXtreamAndWatch(remote, { host, username: U, password: P }, `locale=ar-SA&api=${encodeURIComponent(server.origin)}`);
     await configFresh(page);
-    await serveBlocklist(page, server, BLOCKS_MOCK, 1_000);
-    // OK on the first channel once it holds the focus (CI pressed it before; leg 372), and the
-    // play asked before the card is looked for: a failure says whether the player opened at all.
+    // The focused channel previews in the list's box (step 67b) before the operator blocks its
+    // host. The refresh asks about the preview's stream too: it stops, and OK then opens the
+    // player on a play of its own, which is refused. CI's failures (RELAY step 91) were this order:
+    // the preview starts 600 ms after the focus rests, the refresh left its stream alone, and OK
+    // took the blocked stream over with no card.
     await remote.expectFocus('live/channels/0');
+    const preview = page.getByTestId('live-preview');
+    await expect(preview).toHaveAttribute('data-previews', '1');
+    await expect(preview).toHaveAttribute('data-on', 'true');
+    await expect.poll(() => stageStopped(page)).toBe(false);
+    await serveBlocklist(page, server, BLOCKS_MOCK, 1_000);
+    await expect(preview).toHaveAttribute('data-state', 'failed');
+    await expect(page.getByTestId('live-preview-failed')).toBeVisible();
+    await expect.poll(() => stageStopped(page)).toBe(true);
+    // OK on the first channel, and the play asked before the card is looked for: a failure says
+    // whether the player opened at all.
     await remote.press('OK');
     await expect(page.getByTestId('player')).toHaveAttribute('data-plays', '1');
     await blockedCard(remote, 'ar', 1);

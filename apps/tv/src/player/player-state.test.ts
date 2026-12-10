@@ -4757,7 +4757,7 @@ describe("the player: the config's blocklist (RELAY step 30c3b)", () => {
     expect(t.closed).toEqual([2]);
   });
 
-  it('asks the controller again at each config answer, only while open with a controller, and no more once disposed', () => {
+  it('asks the controller again at each config answer while open with a controller, not once closed, and no more once disposed', () => {
     const t = listed();
     t.answers.value = 1;
     expect(t.controller.checks).toBe(0);
@@ -4778,6 +4778,35 @@ describe("the player: the config's blocklist (RELAY step 30c3b)", () => {
     t.player.show(2);
     t.answers.value = 4;
     expect(t.controller.checks).toBe(1);
+  });
+
+  it("asks again about the live list's box's stream too, its preview or one Back kept (RELAY step 91: OK took a blocked preview over)", async () => {
+    const box: Rect = { x: 1184, y: 134, width: 640, height: 360 };
+    const answers = signal(0);
+    const t = setup('ltr', { blocklist: answers, keep: () => box });
+    // A preview, opening then playing: asked at each answer.
+    t.player.preview(2, box);
+    answers.value = 1;
+    expect(t.controller.checks).toBe(1);
+    t.controller.set('playing');
+    answers.value = 2;
+    expect(t.controller.checks).toBe(2);
+    // Ended: nothing in the box, nothing asked.
+    t.player.endPreview();
+    answers.value = 3;
+    expect(t.controller.checks).toBe(2);
+    // Back from a channel keeps its stream in the box: asked about too.
+    t.player.show(3);
+    t.controller.set('playing');
+    await t.key('BACK');
+    expect(t.player).toMatchObject({ open: { value: false }, previewing: { value: 3 } });
+    answers.value = 4;
+    expect(t.controller.checks).toBe(3);
+    // A preview whose row's chunk is still on its way: no stream yet, nothing asked.
+    t.player.endPreview();
+    t.player.preview(15, box);
+    answers.value = 5;
+    expect(t.controller.checks).toBe(3);
   });
 });
 
