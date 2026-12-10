@@ -1,12 +1,12 @@
 /**
  * The site's footer in the new look (RELAY step 89a, docs/design/site-redesign.md "Shared
  * pieces"): the name, the store listing's "Important" sentence, the terms and the privacy policy
- * by their own titles, the contact address, and the draft mark while the legal text is a draft. The
- * links' test ids are the page's own, as today (`<testPrefix>-terms`, `-privacy-link`, `-contact`,
- * `-draft`).
+ * by their own titles and the contact address. The links' test ids are the page's own, as today
+ * (`<testPrefix>-terms`, `-privacy-link`, `-contact`). No "Draft for counsel" mark on the website
+ * (Omar, 2026-12-10): the TV's "About Lablo" keeps it, and the TV's release gate still reads `LEGAL_DRAFT`.
  */
 import type { ReactNode } from 'react';
-import { LEGAL_CHROME, LEGAL_CONTACT, LEGAL_DRAFT, LEGAL_DRAFT_MARK, legalDoc } from '@lablo/protocol/legal';
+import { LEGAL_CHROME, LEGAL_CONTACT, legalDoc } from '@lablo/protocol/legal';
 import { legalLangOf, legalPath } from '../legal/legal-lang';
 import { t } from '../phone/catalog';
 import type { Lang } from '../phone/lang';
@@ -46,11 +46,6 @@ export function SiteFooter({ lang, testPrefix }: { readonly lang: Lang; readonly
           </a>
         </li>
       </ul>
-      {LEGAL_DRAFT ? (
-        <p className="site-footer__draft" lang={legalTag} data-testid={`${testPrefix}-draft`}>
-          {LEGAL_DRAFT_MARK[legal]}
-        </p>
-      ) : null}
     </footer>
   );
 }

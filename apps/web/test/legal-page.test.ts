@@ -2,7 +2,7 @@ import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import type { LegalDocId } from '@lablo/protocol/legal';
-import { BUYER_MAIL_FACTS, EMAIL_CONFIRM_HOURS, LEGAL_CHROME, LEGAL_CONTACT, LEGAL_DRAFT, LEGAL_DRAFT_MARK, LEGAL_FACTS, LEGAL_UPDATED, legalDoc } from '@lablo/protocol/legal';
+import { BUYER_MAIL_FACTS, EMAIL_CONFIRM_HOURS, LEGAL_CHROME, LEGAL_CONTACT, LEGAL_DRAFT_MARK, LEGAL_FACTS, LEGAL_UPDATED, legalDoc } from '@lablo/protocol/legal';
 import { LegalPage } from '../src/legal/LegalPage';
 import { legalLangOf } from '../src/legal/legal-lang';
 import { LANGS } from '../src/phone/lang';
@@ -15,7 +15,7 @@ import { parse, tag, testId } from './markup';
 
 /**
  * `/terms` and `/privacy`'s page (RELAY steps 40d, 84e2 and 84e3): every language of the site reads
- * the legal text in its own (French and Spanish since 84e3), with its own draft mark, and its labels'
+ * the legal text in its own (French and Spanish since 84e3), with no draft mark (Omar, 2026-12-10), and its labels'
  * colons its own way (French's after a no-break space).
  */
 
@@ -43,7 +43,8 @@ describe('the legal pages in the four languages (step 84e3)', () => {
         expect(root.getAttribute('data-text-lang')).toBe(lang);
         const doc = legalDoc(lang, id);
         expect(root.querySelector(testId('legal-title'))!.textContent).toBe(doc.title);
-        expect(root.querySelector(testId('legal-draft'))?.textContent ?? null).toBe(LEGAL_DRAFT ? LEGAL_DRAFT_MARK[lang] : null);
+        // No "Draft for counsel" on the website (Omar, 2026-12-10), though the text is still the draft.
+        expect(root.textContent).not.toContain(LEGAL_DRAFT_MARK[lang]);
         const sections = root.querySelectorAll(testId('legal-section'));
         expect(sections.map((s) => s.querySelector(tag('h2'))!.textContent)).toEqual(doc.sections.map((s) => s.heading));
         // The other document's link, in the same language.

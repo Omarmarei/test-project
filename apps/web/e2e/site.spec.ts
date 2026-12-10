@@ -1,5 +1,5 @@
 import type { Page } from '@playwright/test';
-import { LEGAL_CONTACT, LEGAL_DRAFT, legalDoc } from '@lablo/protocol/legal';
+import { LEGAL_CONTACT, LEGAL_DRAFT_MARK, legalDoc } from '@lablo/protocol/legal';
 import { misfits } from '../../../e2e/text-fit';
 import { phoneCsp } from '../next.config';
 import { t } from '../src/phone/catalog';
@@ -82,7 +82,8 @@ for (const lang of LANGS) {
     await expect(page.getByTestId('site-terms')).toHaveAttribute('href', `/terms?lang=${lang}`);
     await expect(page.getByTestId('site-privacy-link')).toHaveAttribute('href', `/privacy?lang=${lang}`);
     await expect(page.getByTestId('site-contact')).toHaveAttribute('href', `mailto:${LEGAL_CONTACT}`);
-    await expect(page.getByTestId('site-draft')).toHaveCount(LEGAL_DRAFT ? 1 : 0);
+    // No "Draft for counsel" on the website (Omar, 2026-12-10), though the text is still the draft.
+    await expect(page.locator('body')).not.toContainText(LEGAL_DRAFT_MARK[lang]);
 
     // The fonts: three files, all from this origin's static folder, each under 60 KB, and the faces they hold in use.
     const origin = new URL(baseURL!).origin;
@@ -116,7 +117,7 @@ for (const lang of LANGS) {
     expect(used.heading).toContain(families.arabic);
     expect(used.text).toContain(families.arabic);
 
-    // The colours that carry meaning: the ground, the text, the accent (the mark's dot, the address), the draft mark's warning.
+    // The colours that carry meaning: the ground, the text, the accent (the mark's dot, the address).
     const colours = await page.evaluate(() => {
       const css = (selector: string, property: string): string => getComputedStyle(document.querySelector(selector)!).getPropertyValue(property);
       return {
@@ -124,11 +125,10 @@ for (const lang of LANGS) {
         text: css('[data-testid=site-sample]', 'color'),
         dot: css('.site-mark__dot', 'fill'),
         address: css('[data-testid=site-contact]', 'color'),
-        draft: document.querySelector('[data-testid=site-draft]') === null ? null : css('[data-testid=site-draft]', 'color'),
         letterSpacing: css('h1', 'letter-spacing'),
       };
     });
-    expect(colours).toMatchObject({ ground: 'rgb(7, 9, 13)', text: 'rgb(238, 242, 247)', dot: 'rgb(63, 208, 194)', address: 'rgb(63, 208, 194)', draft: LEGAL_DRAFT ? 'rgb(242, 184, 75)' : null });
+    expect(colours).toMatchObject({ ground: 'rgb(7, 9, 13)', text: 'rgb(238, 242, 247)', dot: 'rgb(63, 208, 194)', address: 'rgb(63, 208, 194)' });
     // No letter-spacing in Arabic; the display size's -0.035em elsewhere.
     if (lang === 'ar') expect(colours.letterSpacing).toBe('normal');
     else expect(colours.letterSpacing).not.toBe('normal');

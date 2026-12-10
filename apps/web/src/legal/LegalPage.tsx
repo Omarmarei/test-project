@@ -2,12 +2,12 @@
  * `/terms` and `/privacy` (RELAY step 40d): the same words as the TV's Settings › "About Lablo"
  * (`@lablo/protocol/legal`, one source), as a plain page: no script, no cookie, nothing loaded
  * from another host. The language is the page's own (`lang` and `dir` on its root, since the
- * layout follows the browser's header alone); a link switches it. While the text is a draft
- * every page carries the mark.
+ * layout follows the browser's header alone); a link switches it. No "Draft for counsel" mark
+ * here (Omar, 2026-12-10): the TV's "About Lablo" keeps it while `LEGAL_DRAFT` is true.
  */
 import type { ReactNode } from 'react';
 import type { LegalDocId } from '@lablo/protocol/legal';
-import { LEGAL_CHROME, LEGAL_CONTACT, LEGAL_DRAFT, LEGAL_DRAFT_MARK, LEGAL_UPDATED, legalDoc } from '@lablo/protocol/legal';
+import { LEGAL_CHROME, LEGAL_CONTACT, LEGAL_UPDATED, legalDoc } from '@lablo/protocol/legal';
 import { t } from '../phone/catalog';
 import type { Lang } from '../phone/lang';
 import { dirOf } from '../phone/lang';
@@ -51,11 +51,6 @@ export function LegalPage({ lang, id }: { readonly lang: Lang; readonly id: Lega
   return (
     <main className="legal" lang={text} dir={dirOf(text)} data-testid="legal" data-doc={id} data-lang={lang} data-text-lang={text}>
       <div className="legal__column">
-        {LEGAL_DRAFT ? (
-          <p className="legal__draft" data-testid="legal-draft">
-            {LEGAL_DRAFT_MARK[text]}
-          </p>
-        ) : null}
         <h1 className="legal__title" data-testid="legal-title">
           {doc.title}
         </h1>

@@ -8,10 +8,10 @@ import { BUILT_CSP, expect, shot, test } from './support';
 
 /**
  * The legal pages `/terms` and `/privacy` against `next start` (RELAY step 40d's "Done when"): each
- * document in each of the site's languages, from `?lang=` and from `Accept-Language`, the draft
- * mark on every page, the TV's own words (one source), the policy headers, and nothing asked of
- * another host (the `requests` fixture checks). Each language reads its own text (French and
- * Spanish since step 84e3; English's until then), with its own draft mark. Each page fits a Pixel
+ * document in each of the site's languages, from `?lang=` and from `Accept-Language`, no draft
+ * mark (Omar, 2026-12-10; the TV keeps its own), the TV's own words (one source), the policy
+ * headers, and nothing asked of another host (the `requests` fixture checks). Each language reads
+ * its own text (French and Spanish since step 84e3; English's until then). Each page fits a Pixel
  * 7's width and a 320 px phone's (step 84e2: the switch's three links).
  */
 
@@ -36,7 +36,7 @@ async function fits(page: Page, name: string): Promise<void> {
 
 for (const id of DOCS) {
   for (const lang of LANGS) {
-    test(`/${id}?lang=${lang}: the whole document, the draft mark, the direction, the headers`, async ({ page }) => {
+    test(`/${id}?lang=${lang}: the whole document, no draft mark, the direction, the headers`, async ({ page }) => {
       const answer = await page.goto(`/${id}?lang=${lang}`);
       expect(answer?.status()).toBe(200);
       expect(answer?.headers()['content-security-policy']).toBe(BUILT_CSP);
@@ -54,7 +54,8 @@ for (const id of DOCS) {
       const doc = legalDoc(text, id);
       await expect(page.getByTestId('legal-title')).toHaveText(doc.title);
       await expect(page).toHaveTitle(`${doc.title} · Lablo`);
-      await expect(page.getByTestId('legal-draft')).toHaveText(LEGAL_DRAFT_MARK[text]);
+      // No "Draft for counsel" on the website (Omar, 2026-12-10), though the text is still the draft.
+      await expect(page.locator('body')).not.toContainText(LEGAL_DRAFT_MARK[text]);
       await expect(root).toContainText(LEGAL_UPDATED);
 
       // Every section, in order, with its words.

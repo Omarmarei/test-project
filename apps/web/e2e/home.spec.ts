@@ -1,5 +1,5 @@
 import type { Page } from '@playwright/test';
-import { LEGAL_CONTACT, LEGAL_DRAFT, LEGAL_DRAFT_MARK, legalDoc } from '@lablo/protocol/legal';
+import { LEGAL_CONTACT, LEGAL_DRAFT_MARK, legalDoc } from '@lablo/protocol/legal';
 import { misfits } from '../../../e2e/text-fit';
 import { phoneCsp } from '../next.config';
 import { HOME_FACTS, HOME_HERO, HOME_NAV, HOME_PARAMS, HOME_QUESTIONS, HOME_TILES, homeItems } from '../src/home/home-words';
@@ -155,7 +155,8 @@ for (const lang of LANGS) {
     const mail = page.getByTestId('home-contact');
     await expect(mail).toHaveAttribute('href', `mailto:${LEGAL_CONTACT}`);
     await expect(mail).toHaveAttribute('dir', 'ltr');
-    if (LEGAL_DRAFT) await expect(page.getByTestId('home-draft')).toHaveText(LEGAL_DRAFT_MARK[legal]);
+    // No "Draft for counsel" on the website (Omar, 2026-12-10), though the text is still the draft.
+    await expect(page.locator('body')).not.toContainText(LEGAL_DRAFT_MARK[legal]);
     await fits(page, `home-${lang}`);
     // The board's phone has no section links and no "Get Lablo" (the hero's buttons are right under the header); a desktop has both.
     await expect(page.getByTestId('home-nav')).toBeHidden();

@@ -3,7 +3,7 @@ import path from 'node:path';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
-import { LEGAL_CHROME, LEGAL_CONTACT, LEGAL_DRAFT, LEGAL_DRAFT_MARK, legalDoc } from '@lablo/protocol/legal';
+import { LEGAL_CHROME, LEGAL_CONTACT, LEGAL_DRAFT_MARK, legalDoc } from '@lablo/protocol/legal';
 import { phoneCsp } from '../next.config';
 import { t } from '../src/phone/catalog';
 import type { Lang } from '../src/phone/lang';
@@ -228,7 +228,7 @@ describe.each(LANGS)('the header and the footer in %s', (lang) => {
     );
   });
 
-  it('footer: the name, the listing’s "Important" sentence, the legal pages by their titles, the contact address, the draft mark', () => {
+  it('footer: the name, the listing’s "Important" sentence, the legal pages by their titles, the contact address, no draft mark', () => {
     const footer = draw(createElement(SiteFooter, { lang, testPrefix: 'page' })).querySelector(testId('site-footer'))!;
     expect(footer.tag).toBe('footer');
     expect(footer.querySelector((e) => e.attrs.translate === 'no')!.textContent).toBe(t(lang, 'app.name'));
@@ -245,7 +245,7 @@ describe.each(LANGS)('the header and the footer in %s', (lang) => {
     expect(footer.querySelector((e) => e.tag === 'li' && e.querySelector(testId('page-contact')) !== null)!.textContent).toBe(
       `${LEGAL_CHROME[lang].contact}${LEGAL_CHROME[lang].colon} ${LEGAL_CONTACT}`,
     );
-    const draft = footer.querySelector(testId('page-draft'));
-    expect(draft?.textContent ?? null).toBe(LEGAL_DRAFT ? LEGAL_DRAFT_MARK[lang] : null);
+    // No "Draft for counsel" on the website (Omar, 2026-12-10), though the text is still the draft.
+    expect(footer.textContent).not.toContain(LEGAL_DRAFT_MARK[lang]);
   });
 });
