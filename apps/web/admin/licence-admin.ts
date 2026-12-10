@@ -59,6 +59,28 @@ export function findLicences(client: PrismaClient, ref: LicenceRef): Promise<Lic
 }
 
 /**
+ * The upgrades that count for nothing once the licences `ids` are refunded (decision 20: an upgrade
+ * counts only beside a One of the same owner, `holdingOf`): for each owner of those licences (a
+ * household, or a TV's own), its upgrades not refunded and not among `ids`, when none of its Ones is
+ * left outside `ids` and not refunded. Oldest first. Run before a refund, it says what the refund
+ * would leave; after it, what it left.
+ */
+export async function upgradesLeftAlone(client: PrismaClient, ids: readonly bigint[]): Promise<LicenceRow[]> {
+  const taken = await client.licence.findMany({ where: { id: { in: [...ids] } }, select: { householdId: true, tvIdHash: true } });
+  const households = [...new Set(taken.flatMap((row) => (row.householdId === null ? [] : [row.householdId])))];
+  const tvs = [...new Set(taken.flatMap((row) => (row.householdId === null && row.tvIdHash !== null ? [row.tvIdHash] : [])))];
+  if (households.length === 0 && tvs.length === 0) return [];
+  const left = await client.licence.findMany({
+    where: { id: { notIn: [...ids] }, refundedAt: null, kind: { in: ['one', 'upgrade'] }, OR: [{ householdId: { in: households } }, { householdId: null, tvIdHash: { in: tvs } }] },
+    orderBy: { id: 'asc' },
+    select: LICENCE_FIELDS,
+  });
+  const ownerOf = (row: LicenceRow): string => (row.householdId === null ? `tv ${row.tvIdHash ?? ''}` : `household ${row.householdId}`);
+  const withOne = new Set(left.filter((row) => row.kind === 'one').map(ownerOf));
+  return left.filter((row) => row.kind === 'upgrade' && !withOne.has(ownerOf(row)));
+}
+
+/**
  * Refunds these licences at `now`; one refunded already keeps its date. In the same transaction,
  * a website order whose code gave one of them loses its buyer's row (step 87b1: the address and
  * any sealed code). Answers how many licences changed.
@@ -92,6 +114,8 @@ export async function revokeVoucher(client: PrismaClient, code: string, now: num
 /** A seat as the server keeps it: its label sealed under a key from the household key. */
 export interface SeatRow {
   readonly id: string;
+  /** The seated TV, as a licence names it (`tvIdHash`, `coveredTvIdHash`). */
+  readonly tvIdHash: string;
   readonly labelNonce: string;
   readonly labelCt: string;
   readonly addedAt: Date;
@@ -112,7 +136,7 @@ export async function findHousehold(client: PrismaClient, householdId: string): 
   const row = await client.household.findUnique({ where: { id: householdId }, select: { createdAt: true, seatRemovals: true } });
   if (row === null) return null;
   const seats = await client.$queryRaw<SeatRow[]>`
-    SELECT "id", "labelNonce", "labelCt", "addedAt", "seenAt" FROM "Seat"
+    SELECT "id", "tvIdHash", "labelNonce", "labelCt", "addedAt", "seenAt" FROM "Seat"
     WHERE "householdId" = ${householdId}
     ORDER BY "addedAt", "id" COLLATE "C"`;
   return { id: householdId, createdAt: row.createdAt, seats, seatRemovals: row.seatRemovals };

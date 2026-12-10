@@ -140,7 +140,7 @@ const iso = (ms: number): string => new Date(ms).toISOString();
  * A licence row as a store's purchase writes it (the routes are tested in their own files): a One
  * or a Home, with no end; `covered` is the TV that paid, the one a One covers.
  */
-async function bought(householdId: string, store: string, ref: string, kind: 'one' | 'home', at = clock, covered: LicenceKeys | null = null): Promise<bigint> {
+async function bought(householdId: string, store: string, ref: string, kind: 'one' | 'home' | 'upgrade', at = clock, covered: LicenceKeys | null = null): Promise<bigint> {
   const row = await client.licence.create({ data: { householdId, kind, until: null, store, receiptHash: storeRefHash(ref), coveredTvIdHash: covered?.tvIdHash ?? null, createdAt: new Date(at) } });
   return row.id;
 }
@@ -191,14 +191,14 @@ beforeEach(async () => {
 describe('voucher', () => {
   it('is a dry run without --yes: it says what it would make, prints no code and writes nothing', async () => {
     const ran = await run(['voucher', '--kind', 'home', '--uses', '2', '--count', '3']);
-    expect(ran).toStrictEqual({ status: 0, lines: [DB_LINE, 'Dry run: would make 3 home vouchers of 2 uses each.', DRY], errors: [], asked: [] });
+    expect(ran).toStrictEqual({ status: 0, lines: [DB_LINE, 'Dry run: would make 3 Home vouchers of 2 uses each.', DRY], errors: [], asked: [] });
     expect(await counts()).toStrictEqual([0, 0, 0, 0, 0]);
   });
 
   it('makes the codes with --yes: each printed once, only its hash kept, each one a TV can redeem (a beta tester’s Home)', async () => {
     const ran = await run(['voucher', '--kind', 'home', '--uses', '2', '--count', '3', '--yes']);
     expect(ran.status).toBe(0);
-    expect(ran.lines.slice(0, 2)).toStrictEqual([DB_LINE, 'Made 3 home vouchers of 2 uses each. Shown this once:']);
+    expect(ran.lines.slice(0, 2)).toStrictEqual([DB_LINE, 'Made 3 Home vouchers of 2 uses each. Shown this once:']);
     const codes = codesOf(ran);
     expect(codes).toHaveLength(3);
     expect(new Set(codes).size).toBe(3);
@@ -220,7 +220,7 @@ describe('voucher', () => {
 
   it('makes a One voucher (a website code’s kind): no end, and it covers the TV that redeems it, one of its code', async () => {
     const ran = await run(['voucher', '--kind', 'one', '--yes']);
-    expect(ran.lines.slice(0, 2)).toStrictEqual([DB_LINE, 'Made 1 one voucher of 1 use. Shown this once:']);
+    expect(ran.lines.slice(0, 2)).toStrictEqual([DB_LINE, 'Made 1 One voucher of 1 use. Shown this once:']);
     const [code] = codesOf(ran);
     expect(await client.voucher.findUnique({ where: { codeHash: voucherHash(code!) }, select: { kind: true, maxUses: true } })).toStrictEqual({ kind: 'one', maxUses: 1 });
     const { home, tvs } = await household(['Living room', 'Bedroom']);
@@ -324,7 +324,7 @@ describe('refund', () => {
     expect(await stateOf(tvs[0]!)).toStrictEqual({ state: 'licensed', kind: 'one', code: { kind: 'one', ones: 1 } });
     expect(await run(['refund', '--store', 'samsung', '--ref', 'pw ref/1'])).toStrictEqual({ status: 1, lines: [DB_LINE], errors: ['No licence found.'], asked: [] });
     const done = await run(['refund', '--store', 'paymentwall', '--ref', 'pw ref/1', '--yes']);
-    expect(done.lines[2]).toBe(`  licence ${id}: one (paymentwall), given ${iso(clock)}, household ${home.householdId}`);
+    expect(done.lines[2]).toBe(`  licence ${id}: one (paymentwall), given ${iso(clock)}, covers TV ${tvs[0]!.tvIdHash} first, household ${home.householdId}`);
     expect(await client.licence.findUnique({ where: { id }, select: { refundedAt: true } })).toStrictEqual({ refundedAt: new Date(clock) });
     expect(await stateOf(tvs[0]!)).toStrictEqual({ state: 'exempt', kind: null, code: null });
   });
@@ -348,6 +348,65 @@ describe('refund', () => {
       { state: 'exempt', kind: null, code: { kind: 'one', ones: 1 } },
     ]);
     expect(await run(['refund', '--licence', String(two + 100n)])).toMatchObject({ status: 1, errors: ['No licence found.'] });
+  });
+
+  /** The line a refund adds for an upgrade it leaves with no One (decision 20). */
+  const leftAlone = (id: bigint, store: string, done: boolean): string => `  licence ${id}: upgrade (${store}) ${done ? 'is' : 'would be'} left with no One, so it counts for nothing: pnpm licence refund --licence ${id}`;
+  const REFUNDED_1 = 'Refunded 1 licence. The TVs lock at their next check.';
+
+  it('names each upgrade a refund leaves with no One beside it (it counts for nothing), in the dry run and with --yes, and none while a One stays', async () => {
+    const { home, tvs } = await household(['Den', 'Kitchen']);
+    const a = await bought(home.householdId, 'fake', 'a', 'one', clock, tvs[0]!);
+    const upgrade = await bought(home.householdId, 'fake', 'u', 'upgrade');
+    const b = await bought(home.householdId, 'fake', 'b', 'one', clock, tvs[1]!);
+    const homes = { state: 'licensed', kind: 'home', code: { kind: 'home' } };
+    expect([await stateOf(tvs[0]!), await stateOf(tvs[1]!)]).toStrictEqual([homes, homes]);
+
+    // Another One stays beside the upgrade: nothing to name.
+    expect((await run(['refund', '--licence', String(a)])).lines.slice(3)).toStrictEqual(['Dry run: would refund 1 licence.', DRY]);
+    expect((await run(['refund', '--licence', String(b), '--yes'])).lines.slice(3)).toStrictEqual([REFUNDED_1]);
+    expect([await stateOf(tvs[0]!), await stateOf(tvs[1]!)]).toStrictEqual([homes, homes]);
+
+    // The last One: the dry run names the upgrade and writes nothing; --yes refunds the One only.
+    expect((await run(['refund', '--licence', String(a)])).lines.slice(3)).toStrictEqual(['Dry run: would refund 1 licence.', leftAlone(upgrade, 'fake', false), DRY]);
+    expect(await client.licence.findUnique({ where: { id: a }, select: { refundedAt: true } })).toStrictEqual({ refundedAt: null });
+    expect((await run(['refund', '--licence', String(a), '--yes'])).lines.slice(3)).toStrictEqual([REFUNDED_1, leftAlone(upgrade, 'fake', true)]);
+    expect(await client.licence.findMany({ orderBy: { id: 'asc' }, select: { id: true, refundedAt: true } })).toStrictEqual([
+      { id: a, refundedAt: new Date(clock) },
+      { id: upgrade, refundedAt: null },
+      { id: b, refundedAt: new Date(clock) },
+    ]);
+    // What the line says: the upgrade alone covers nothing.
+    const none = { state: 'exempt', kind: null, code: null };
+    expect([await stateOf(tvs[0]!), await stateOf(tvs[1]!)]).toStrictEqual([none, none]);
+    // Refunding the upgrade itself names nothing.
+    expect((await run(['refund', '--licence', String(upgrade), '--yes'])).lines.slice(3)).toStrictEqual([REFUNDED_1]);
+  });
+
+  it('counts each owner apart: a voucher’s refund names the household’s upgrade, not a TV’s own beside its own One, and a TV’s own last One names its own', async () => {
+    const { home, tvs } = await household(['Den']);
+    const [code] = codesOf(await run(['voucher', '--kind', 'one', '--uses', '2', '--yes']));
+    tokenDoc(await redeem(tvs[0]!, code!));
+    const own = newTv();
+    tokenDoc(await redeem(own, code!));
+    const homeUpgrade = await bought(home.householdId, 'fake', 'hu', 'upgrade');
+    // The TV with no household bought its own One and an upgrade too.
+    const ownRow = async (kind: string, ref: string): Promise<bigint> =>
+      (await client.licence.create({ data: { householdId: null, tvIdHash: own.tvIdHash, kind, until: null, coveredTvIdHash: own.tvIdHash, store: 'fake', receiptHash: storeRefHash(ref), createdAt: new Date(clock) } })).id;
+    const ownOne = await ownRow('one', 'own-one');
+    const ownUpgrade = await ownRow('upgrade', 'own-upgrade');
+    expect(await stateOf(tvs[0]!)).toStrictEqual({ state: 'licensed', kind: 'home', code: { kind: 'home' } });
+    expect(await stateOf(own)).toStrictEqual({ state: 'licensed', kind: 'home', code: null });
+
+    const dry = await run(['refund', '--voucher', code!]);
+    expect(dry.lines.slice(5)).toStrictEqual(['Dry run: would refund 2 licences and close the voucher.', leftAlone(homeUpgrade, 'fake', false), DRY]);
+    const done = await run(['refund', '--voucher', code!, '--yes']);
+    expect(done.lines.slice(5)).toStrictEqual(['Refunded 2 licences and closed the voucher. The TVs lock at their next check.', leftAlone(homeUpgrade, 'fake', true)]);
+    expect(await stateOf(tvs[0]!)).toStrictEqual({ state: 'exempt', kind: null, code: null });
+    expect(await stateOf(own)).toStrictEqual({ state: 'licensed', kind: 'home', code: null });
+
+    expect((await run(['refund', '--licence', String(ownOne), '--yes'])).lines.slice(3)).toStrictEqual([REFUNDED_1, leftAlone(ownUpgrade, 'fake', true)]);
+    expect(await stateOf(own)).toStrictEqual({ state: 'exempt', kind: null, code: null });
   });
 
   it('by a voucher: every licence it gave, and the voucher closed so no TV can redeem it', async () => {
@@ -572,6 +631,25 @@ describe('lookup', () => {
     expect(await run(['lookup', '--household', 'E'.repeat(43)])).toStrictEqual({ status: 1, lines: [DB_LINE], errors: ['No such household.'], asked: [] });
   });
 
+  it('names the seat a One covers first in a household’s lookup, the TV’s hash elsewhere and once that TV has left the code (decision 20, Q1)', async () => {
+    const { home, tvs, seats } = await household(['Den', 'Kitchen']);
+    const one = await bought(home.householdId, 'paymentwall', 'pw-1', 'one', clock, tvs[1]!);
+    // A One whose TV the server never learnt names none.
+    const unnamed = await bought(home.householdId, 'fake', 'f-1', 'one');
+    const lineOf = (lines: readonly string[], id: bigint): string | undefined => lines.find((line) => line.startsWith(`  licence ${id}:`));
+    const given = `given ${iso(clock)}`;
+    const looked = (await run(['lookup', '--household', home.householdId])).lines;
+    expect(lineOf(looked, one)).toBe(`  licence ${one}: one (paymentwall), ${given}, covers seat ${seats[1]} first, household ${home.householdId}`);
+    expect(lineOf(looked, unnamed)).toBe(`  licence ${unnamed}: one (fake), ${given}, household ${home.householdId}`);
+    const byTv = `  licence ${one}: one (paymentwall), ${given}, covers TV ${tvs[1]!.tvIdHash} first, household ${home.householdId}`;
+    expect((await run(['lookup', '--licence', String(one)])).lines[2]).toBe(byTv);
+
+    // The Kitchen TV leaves: its One stays named by the TV's hash (it covers the Den now, with the other One).
+    expect((await run(['seat-remove', '--household', home.householdId, '--seat', seats[1]!, '--yes'])).status).toBe(0);
+    expect(lineOf((await run(['lookup', '--household', home.householdId])).lines, one)).toBe(byTv);
+    expect(await stateOf(tvs[0]!)).toStrictEqual({ state: 'licensed', kind: 'one', code: { kind: 'one', ones: 2 } });
+  });
+
   it('a pass past its end counts for nothing', async () => {
     const { home, tvs } = await household(['Den']);
     await passGiven(tvs[0]!, T0 - LICENCE_PASS_MS - DAY);
@@ -634,7 +712,7 @@ describe('lookup', () => {
     // A household's licence by a Paymentwall ref is shown as before.
     const { home, tvs } = await household(['Living room']);
     const bought1 = await bought(home.householdId, 'paymentwall', 'pw-household-1', 'one', clock, tvs[0]!);
-    expect((await run(['lookup', '--store', 'paymentwall', '--ref', 'pw-household-1'])).lines[2]).toBe(`  licence ${bought1}: one (paymentwall), given ${iso(clock)}, household ${home.householdId}`);
+    expect((await run(['lookup', '--store', 'paymentwall', '--ref', 'pw-household-1'])).lines[2]).toBe(`  licence ${bought1}: one (paymentwall), given ${iso(clock)}, covers TV ${tvs[0]!.tvIdHash} first, household ${home.householdId}`);
     expect(leaks([...paid.lines, ...refunded.lines].join(' '), [code, 'pw-order-1'])).toStrictEqual([]);
   });
 

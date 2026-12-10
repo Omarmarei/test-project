@@ -89,6 +89,13 @@ database work); the routes the TVs call are in [web.md](web.md) "The licence rou
 - **A voucher's licences:** `--licence <number>` for one TV's (`lookup --voucher` lists them), or
   `--voucher <code>` for all of them, which also closes the voucher (`uses` set to `maxUses`): no
   TV can redeem it after. A refunded TV can't redeem the same voucher again.
+- **An upgrade left alone (decision 20):** an upgrade counts only beside a One of the same owner
+  (the household, or a TV's own). When a refund takes the owner's last One, the dry run and the
+  refund add one line per upgrade it leaves: `licence <n>: upgrade (<store>) would be left` (`is
+  left` after `--yes`) `with no One, so it counts for nothing: pnpm licence refund --licence <n>`.
+  The TVs are right either way (the code reads as if the upgrade weren't there); refund the
+  upgrade too when the buyer paid for it. A Paymentwall pingback that refunds a One names no upgrade:
+  `lookup --household <id>` shows what is left.
 - **A website buyer's address (decision 16, step 87b1):** a refund of a website order's code (its
   type 2 pingback, `--voucher`, or `--licence` for a licence that code gave) also deletes the
   address the buyer gave with the order, and any code still waiting for its mail, in the same
@@ -194,8 +201,13 @@ database work); the routes the TVs call are in [web.md](web.md) "The licence rou
   first), then the licences its code gave. The code itself is never shown (the server has only its hash). Neither found: `No licence
   or website order found.`
 - **`lookup --code` / `--household <id>`:** the household, its seats, its licences and
-  `counts now:` (`lifetime`, `a pass until <date>` with the passes stacked, or `nothing`), as the
-  token would say.
+  `counts now:` (`home`, `one`, `a pass until <date>` with the passes stacked, or `nothing`), as
+  the token would say for the code itself (which TVs a One covers is the token's work, `codeCover`).
+- **A One's line** (decision 20, Q1) adds `covers seat <id> first` when the TV that paid for it or
+  typed its code is one of the household's seats (`lookup --code`/`--household`), else `covers TV
+  <tvIdHash> first` (another lookup, or that TV left the code). While that TV is on the code the One
+  covers it; when it leaves, the earliest-added TV no licence covers takes the One. No such part:
+  the server never learnt the TV (the One goes to the earliest-added uncovered TV).
 - **Dates** are UTC (`2026-12-01T09:00:00.000Z`). A licence's number is its row's `id`.
 
 ## What support does
