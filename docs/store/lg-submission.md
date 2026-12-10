@@ -58,10 +58,10 @@ LG: "To provide paid products or content in your VOD or game app, In-App Purchas
 | Field / question | Our answer | Source |
 |---|---|---|
 | Paid app or in-app purchase | In-app purchase; the download itself has no price. The whole app for 6 weeks per TV, then a licence. Only where the signed config locks Lablo for LG in that country; elsewhere answer "no in-app purchase" | PLAN-2 §2 decisions 1–3; `listing-en.md`, "The paid paragraph" |
-| Payment provider | Paymentwall (the hosted form on the TV, or a QR code to pay on a phone), confirmed to our server by Paymentwall's pingback | PLAN-2 §4; `packages/platform-webos/src/paymentwall.ts`; ticket question 5 (`payments-questions.md`) |
+| Payment provider | Paymentwall (the hosted form on the TV, or a QR code to pay on a phone), confirmed to our server by Paymentwall's pingback | PLAN-2 §4; `packages/platform-webos/src/paymentwall.ts`; ticket question 5 (`Lablo-docs/store/payments-questions.md`) |
 | Products | Two one-time products, priced per country in Paymentwall's dashboard by Omar: `LABLO_PASS_1Y` (a 1-year pass that doesn't renew) and `LABLO_LIFETIME`. No subscription | `PAYMENTWALL_PRODUCT_IDS` |
 | Refunds | Within 14 days, through Paymentwall; the licence then stops counting | terms section 5; runbook `licence.md`, "Refunds" |
-| "Test Account/Password / Voucher Code" | The test server's account (`samsung-tester-notes.md`), and both vouchers in "Voucher Code": the lock code first, then the lifetime code, each saying what it does. Values in the form only, never in this repo | ticket question 4 (`payments-questions.md`); runbook `licence.md`, "Vouchers" |
+| "Test Account/Password / Voucher Code" | The test server's account (`samsung-tester-notes.md`), and both vouchers in "Voucher Code": the lock code first, then the lifetime code, each saying what it does. Values in the form only, never in this repo | ticket question 4 (`Lablo-docs/store/payments-questions.md`); runbook `licence.md`, "Vouchers" |
 | Price in the description | None: the store shows Paymentwall's price per country | `listing-en.md`, "The paid paragraph" |
 
 Until LG answers ticket questions 1, 4 and 5, the config keeps the lock off for LG and the form says "no in-app purchase".

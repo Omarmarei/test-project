@@ -468,3 +468,39 @@ jobs:
           path: artifacts/bench.json
           if-no-files-found: ignore
           retention-days: 3
+
+  # What the pull request's commits add, their messages and their author addresses: no secret, IP
+  # address, personal email or address other than GitHub's no-reply (docs/runbooks/repo-guards.md).
+  # The pre-push hook (.githooks/pre-push) runs the same scan before a push, with the local
+  # secrets file too; this is the check for a push that went round it.
+  secrets:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: node .github/scripts/secrets-scan.mjs --base "$BASE" "$BASE..$HEAD_SHA"
+
+  # The one check main's ruleset requires (docs/runbooks/repo-guards.md): it fails when any job
+  # failed or was cancelled, and passes when the rest passed or were skipped (a pull request of
+  # docs alone skips most of them, and a skipped job's own check never reports a matrix name).
+  # A new job goes in its `needs` (test/ci-changes.test.ts checks it).
+  gate:
+    if: always() && github.event_name != 'schedule'
+    needs: [changes, verify, engines, web, relay, media, secrets]
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          echo "Jobs: $RESULTS"
+          case " $RESULTS " in
+            *" failure "* | *" cancelled "*) echo "A job failed or was cancelled."; exit 1 ;;
+          esac

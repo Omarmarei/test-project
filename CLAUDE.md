@@ -3,6 +3,7 @@
 Lablo IPTV is a content-free IPTV player (M3U and Xtream only) for Samsung Tizen and LG webOS TVs. v1 is free, launches in the GCC and North America, and ships Arabic (RTL) and English from day one.
 
 - **Plan:** [docs/PLAN.md](docs/PLAN.md) (wins on any conflict). **Design:** [docs/architecture.md](docs/architecture.md). **Decisions:** [docs/adr/](docs/adr/). **Session checklist:** [RELAY.md](RELAY.md).
+- **Private docs:** the research (`research/`), Omar's checklist (`omar-checklist.md`) and the store payment tickets (`store/payments-questions.md`) are in the private repo `Omarmarei/Lablo-docs`, cloned at `D:/Claude Code PlayGround/Lablo-docs`. Edit and push them there (no CI); never copy them back here ([docs/runbooks/repo-guards.md](docs/runbooks/repo-guards.md)).
 - Repo: private `Omarmarei/Lablo`, default branch `main`. Claude makes it public only while a PR's CI runs (after a secrets scan), then private again right after.
 
 ## Commands
@@ -49,6 +50,7 @@ Lablo IPTV is a content-free IPTV player (M3U and Xtream only) for Samsung Tizen
 - **One path in:** every new way to add a source, read a catalog or play goes through `refusalFor`, `DataEngine.refresh`/`refreshEpg`, or main's `playPicked`/`watchFound` (into `PlayerController.play`), so the signed config's blocklist applies to it.
 - **Vendors:** no session or test calls a vendor's live API, even with its published test keys. Tests fake the vendor's exact address, and block and count every other request.
 - **Vendor research:** pin the facts that decide eligibility (the seller's country) before ranking, and rank by evidence that a vendor takes businesses like ours (what competitors use), not by a policy's silence.
+- **Repo guards** ([docs/runbooks/repo-guards.md](docs/runbooks/repo-guards.md)): the pre-push hook (`git config core.hooksPath .githooks`, once per clone) and CI's `secrets` job refuse commits that add a secret, an IP address outside TEST-NET, a personal email or a non-no-reply author. Never push with `--no-verify`: fix the commit (a LAN address as `192.168.1.x`), or list a value that is public on purpose in `.github/secrets-scan-allow.txt`.
 
 ## Chromium 68 cheat sheet (the oldest engine: 2020 LG webOS 5; Samsung Tizen 5.5 runs 69)
 
@@ -126,6 +128,7 @@ UI steps also end with a short "press these keys" checklist Omar can run in the 
 ## Merge policy
 
 - **Standing approval from Omar (2026-11-01):** relay PRs are merged by Claude once CI is green, with a merge commit (`gh pr merge --merge`, never squash, so the long-lived `relay/<run>` branch stays mergeable). The leg's handover lists the 3 riskiest changes that went in.
+- **`main`'s ruleset** (Omar, 2026-12-10; enforced while the repo is public, which covers every merge): pull requests only, merge commits only, no force-push or deletion, and CI's `gate` job must pass. A new CI job goes into `gate`'s `needs`.
 - **Still needs Omar's one-word OK every time:** production deploys, production migrations, production data writes, destructive DB actions.
 
 ## Commits

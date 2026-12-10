@@ -20,7 +20,7 @@
  *   takes vouchers); the desktop dev app a made-up key for `?store=paymentwall`, whose e2e serve a
  *   fake SDK. A public key: Paymentwall's secret key stays on the server.
  * - `__SAMSUNG_CHECKOUT__` (step 76a2): a Tizen build that sells through Samsung Checkout, the Partner
- *   build. `SAMSUNG_CHECKOUT` stays `false` until Samsung's Q1 answer (docs/store/payments-questions.md):
+ *   build. `SAMSUNG_CHECKOUT` stays `false` until Samsung's Q1 answer (Lablo-docs/store/payments-questions.md):
  *   on, licence.js makes the Samsung store and the build's config.xml declares the `billing` and
  *   `sso.partner` privileges (tools/build's `fillCheckout`); off, neither. The desktop's is `false`:
  *   it takes Samsung's store with `?store=samsung` (step 76a3's fake `webapis`).

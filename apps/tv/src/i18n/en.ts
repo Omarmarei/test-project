@@ -115,13 +115,13 @@ export const EN = {
   'onboarding.disclaimerAdd': 'To watch, add a playlist or a login from a provider you have the right to use. You are responsible for what you add.',
   'onboarding.understand': 'I understand',
   'onboarding.consentTitle': "Use this TV's ID for your backup?",
-  // Since step 85a2 also the licence ID (step 72a, ADR-016 §A). Counsel's draft (docs/omar-checklist.md §3).
+  // Since step 85a2 also the licence ID (step 72a, ADR-016 §A). Counsel's draft (Lablo-docs/omar-checklist.md §3).
   'onboarding.consentBody':
     "Lablo can use this TV's device ID to find and encrypt a backup of your sources and favourites, so they come back after an app update or a reset, and to make its licence ID. The ID itself never leaves your TV.",
   'onboarding.backupNote':
     "The backup is on by default and is encrypted on your TV before it is sent, so we can't read it. You can turn it off, or leave out your login details, in Settings.",
   'onboarding.consentNo': "If you don't allow it, Settings shows a backup code for you to note down instead.",
-  // After consentNo (RELAY step 78x1b, decision 11). Counsel's draft (docs/omar-checklist.md §3).
+  // After consentNo (RELAY step 78x1b, decision 11). Counsel's draft (Lablo-docs/omar-checklist.md §3).
   'onboarding.consentTrial': 'Without it, this TV also has no free trial where Lablo needs a licence.',
   // Under the consent's buttons (step 33b3): they answer the TV ID only. The setup steps since step 85a2 (`FUNNEL_STEPS`).
   'onboarding.telemetryNote':
