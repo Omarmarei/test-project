@@ -8,12 +8,14 @@
  *   - `favourites` (`src`), `favouriteLists[].keys` (ContentKeys), `hiddenGroups` / `groupOrder` (`src`)
  *   - `channelEdits` (`src`), `parental.groups` (`src`)
  *   - `player`: `last` and `channels` (the item's key), `containers` / `redirects` (by id), `tracks` (keys)
- *   - `progress` and `shows` (keys; a show's last episode's key too), `reminders` (the channel's key, step 68a)
+ *   - `progress` and `shows` (keys; a show's last episode's key too), `watched` (keys, step 92c),
+ *     `reminders` (the channel's key, step 68a)
  *     and `reminderSkips` (the same, step 68e1)
  *   - `epgOffsets` (`<src>:xmltv`, `<src>:tvg<n>` and the typed guide's `u~<src>`), `epgOverrides` (the
  *     channel's key, and a pin into one of the source's guides)
- *   - `viewers` (step 81b1): viewers 2 to 5's `data` (their favourites, lists, places, shows and
- *     channels played last, as the main viewer's above) and a kids viewer's groups (`kids.groups`)
+ *   - `viewers` (step 81b1): viewers 2 to 5's `data` (their favourites, lists, places, shows,
+ *     channels played last and what they watched, as the main viewer's above; their player choices
+ *     stay) and a kids viewer's groups (`kids.groups`)
  *
  * The catalog (items, categories, matches) is the ingest worker's `removeSource`
  * (`deleteSource`); the source's own guides are deleted by the next EPG refresh, which lists none
@@ -98,12 +100,17 @@ function dataWithout(data: ViewerData, src: string): ViewerData | null {
   const progress = withoutKeys(data.progress, (k) => ofSource(k, src));
   const shows = withoutKeys(data.shows, (k) => ofSource(k, src));
   const channels = without(data.channels, (c) => ofSource(c.item.key, src));
+  const watched = without(data.watched, (w) => ofSource(w.key, src));
   let lists = false;
   const kept = data.favouriteLists;
   if (kept !== undefined) for (let i = 0; i < kept.length && !lists; i += 1) for (let k = 0; k < kept[i]!.keys.length; k += 1) if (ofSource(kept[i]!.keys[k]!, src)) lists = true;
-  if (favourites === null && progress === null && shows === null && channels === null && !lists) return null;
+  if (favourites === null && progress === null && shows === null && channels === null && watched === null && !lists) return null;
   const next: ViewerData = { favourites: favourites ?? data.favourites, progress: progress ?? data.progress, shows: shows ?? data.shows, channels: channels ?? data.channels };
   if (kept !== undefined) next.favouriteLists = lists ? kept.map((list) => ({ id: list.id, name: list.name, keys: list.keys.filter((k) => !ofSource(k, src)) })) : kept;
+  // What was watched (step 92c): no field once none is left.
+  const left = watched ?? data.watched;
+  if (left !== undefined && left.length > 0) next.watched = left;
+  if (data.prefs !== undefined) next.prefs = data.prefs;
   return next;
 }
 
@@ -124,6 +131,7 @@ export function removeSourceFromProfile(doc: ProfileDoc, src: string): ProfileDo
   // The main viewer's own fields, then each other viewer's (step 81b1).
   const mainData: ViewerData = { favourites: doc.favourites, progress: doc.progress, shows: doc.shows, channels: doc.channels };
   if (doc.favouriteLists !== undefined) mainData.favouriteLists = doc.favouriteLists;
+  if (doc.watched !== undefined) mainData.watched = doc.watched;
   const main = dataWithout(mainData, src);
   if (main !== null) {
     next.favourites = main.favourites;
@@ -131,6 +139,8 @@ export function removeSourceFromProfile(doc: ProfileDoc, src: string): ProfileDo
     next.shows = main.shows;
     next.channels = main.channels;
     if (main.favouriteLists !== undefined) next.favouriteLists = main.favouriteLists;
+    if (main.watched !== undefined) next.watched = main.watched;
+    else delete next.watched;
   }
   const viewers = eachViewer(doc, (viewer) => {
     const data = viewer.data === undefined ? null : dataWithout(viewer.data, src);

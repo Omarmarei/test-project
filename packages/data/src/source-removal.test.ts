@@ -45,6 +45,12 @@ function full(): ProfileDoc {
     channels: [last('s2', 2), last('s1', 1)],
     progress: { 'x:s1:movie:5': watch, 'x:s2:movie:6': watch, 'x:s2:episode:90': watch },
     shows: { 'x:s2:series:8': { episode: 'x:s2:episode:90', watched: false, updated: 1 }, 'x:s1:series:9': { episode: 'x:s1:episode:91', watched: true, updated: 1 } },
+    // What was watched (step 92c), by key.
+    watched: [
+      { key: 'x:s2:series:8', kind: 'series', updated: 3 },
+      { key: 'x:s1:movie:5', kind: 'movie', updated: 2 },
+      { key: 'm:s2:abc:0', kind: 'movie', updated: 1 },
+    ],
     epgOffsets: { 's1:xmltv': 60, 's2:xmltv': 30, 's2:tvg1': -30, 'u~s2': 90, 'u~g1': 120 },
     epgOverrides: { 'x:s2:live:2': pin, 'x:s1:live:1': { epgSrc: 's2:xmltv', channel: 'q' }, 'x:s1:live:4': { epgSrc: 'u~g1', channel: 'z' }, 'x:s1:live:5': { epgSrc: '', channel: null } },
     reminders: [
@@ -102,6 +108,7 @@ describe('removeSourceFromProfile (step 40f)', () => {
     expect(removed.channels.map((c) => c.item.key)).toEqual(['x:s1:live:1']);
     expect(Object.keys(removed.progress)).toEqual(['x:s1:movie:5']);
     expect(Object.keys(removed.shows)).toEqual(['x:s1:series:9']);
+    expect(removed.watched).toEqual([{ key: 'x:s1:movie:5', kind: 'movie', updated: 2 }]);
     expect(removed.epgOffsets).toEqual({ 's1:xmltv': 60, 'u~g1': 120 });
     expect(Object.keys(removed.epgOverrides!).sort()).toEqual(['x:s1:live:4', 'x:s1:live:5']);
     expect(removed.reminders).toEqual([{ key: 'x:s1:live:1', start: 110, end: 140, title: 'One' }]);
@@ -130,7 +137,7 @@ describe('removeSourceFromProfile (step 40f)', () => {
   });
 
   it('leaves a profile of one source with nothing optional behind, and does not touch the input', () => {
-    const doc: ProfileDoc = { ...emptyProfile(), sources: [source('s1')], favourites: [fav('s1', 1)], hiddenGroups: [{ src: 's1', name: 'X' }], epgOffsets: { 's1:xmltv': 30 }, parental: { groups: [{ src: 's1', kind: 'live', name: 'A', locked: true }] }, reminders: [{ key: 'm:s1:abc:0', start: 1, end: 2, title: '' }], reminderSkips: [{ key: 'x:s1:live:3', start: 5 }] };
+    const doc: ProfileDoc = { ...emptyProfile(), sources: [source('s1')], favourites: [fav('s1', 1)], hiddenGroups: [{ src: 's1', name: 'X' }], epgOffsets: { 's1:xmltv': 30 }, parental: { groups: [{ src: 's1', kind: 'live', name: 'A', locked: true }] }, reminders: [{ key: 'm:s1:abc:0', start: 1, end: 2, title: '' }], reminderSkips: [{ key: 'x:s1:live:3', start: 5 }], watched: [{ key: 'x:s1:movie:2', kind: 'movie', updated: 1 }] };
     const before = JSON.stringify(doc);
     const removed = removeSourceFromProfile(doc, 's1')!;
     expect(removed).toEqual({ ...emptyProfile() });
@@ -177,6 +184,12 @@ describe('removeSourceFromProfile: every viewer (step 81b1)', () => {
     progress: { 'x:s1:movie:5': watch, 'x:s2:movie:6': watch },
     shows: { 'x:s2:series:8': { episode: 'x:s2:episode:90', watched: false, updated: 1 }, 'x:s1:series:9': { episode: 'x:s1:episode:91', watched: true, updated: 1 } },
     channels: [last('s2', 2), last('s1', 1)],
+    watched: [
+      { key: 'x:s1:series:9', kind: 'series', updated: 2 },
+      { key: 'x:s2:movie:6', kind: 'movie', updated: 1 },
+    ],
+    // Its player choices name no source: they stay.
+    prefs: { subtitleSize: 'l', audioLang: 'ar' },
   });
   const kept: ViewerData = {
     favourites: [fav('s1', 1)],
@@ -184,6 +197,8 @@ describe('removeSourceFromProfile: every viewer (step 81b1)', () => {
     progress: { 'x:s1:movie:5': watch },
     shows: { 'x:s1:series:9': { episode: 'x:s1:episode:91', watched: true, updated: 1 } },
     channels: [last('s1', 1)],
+    watched: [{ key: 'x:s1:series:9', kind: 'series', updated: 2 }],
+    prefs: { subtitleSize: 'l', audioLang: 'ar' },
   };
   const kidsGroups = [
     { src: 's2', kind: 'live' as const, name: 'Cartoons' },
@@ -225,6 +240,18 @@ describe('removeSourceFromProfile: every viewer (step 81b1)', () => {
     const removed = removeSourceFromProfile({ ...doc, viewers: [doc.viewers[0]!, onlyGroups, onlyData] }, 's2')!;
     expect(removed.viewers[1]).toEqual({ ...onlyGroups, kids: { lists: ['k'], groups: [kidsGroups[1]] } });
     expect(removed.viewers[2]).toEqual({ ...onlyData, data: kept });
+  });
+
+  it('finds the source in what a viewer watched alone, and leaves no field when none is left (step 92c)', () => {
+    const doc = withViewers();
+    const only: Viewer = { ...doc.viewers[1]!, data: { ...kept, watched: [{ key: 'x:s2:movie:6', kind: 'movie', updated: 1 }] } };
+    const removed = removeSourceFromProfile({ ...doc, viewers: [doc.viewers[0]!, only] }, 's2')!;
+    const { watched: _gone, ...rest } = kept;
+    expect(removed.viewers[1]).toEqual({ ...only, data: rest });
+    expect('watched' in removed.viewers[1]!.data!).toBe(false);
+    // The main viewer's too.
+    const main = removeSourceFromProfile({ ...emptyProfile(), sources: [source('s1'), source('s2')], watched: [{ key: 'm:s2:abc:0', kind: 'movie', updated: 1 }] }, 's2')!;
+    expect('watched' in main).toBe(false);
   });
 
   it('keeps every viewer as stored when none holds the source', () => {

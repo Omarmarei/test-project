@@ -139,6 +139,7 @@ export const profileFor = (types: Record<'s1' | 's2' | 's3', SourceType>): fc.Ar
     progress: fc.uniqueArray(fc.record({ key: keyArb, positionMs: fc.nat(99), lengthMs: fc.option(fc.integer({ min: 1, max: 99 }), { nil: null }), updated: fc.nat(99) }), { selector: (p) => p.key, maxLength: 5 }),
     shows: fc.uniqueArray(fc.record({ src: fc.constantFrom(...SRCS), n: fc.nat(3), epSrc: fc.constantFrom(...SRCS), watched: fc.boolean(), more: fc.option(fc.boolean(), { nil: undefined }), updated: fc.nat(99) }), { selector: (s) => s.src + s.n, maxLength: 4 }),
     channels: fc.uniqueArray(fc.record({ key: keyArb, started: fc.nat(50), list: fc.constantFrom(undefined, 'l1', 'l2'), cat: fc.boolean() }), { selector: (c) => c.key, maxLength: 6 }),
+    watched: fc.uniqueArray(fc.record({ key: keyArb, kind: fc.constantFrom('movie' as const, 'series' as const), updated: fc.nat(99) }), { selector: (w) => w.key, maxLength: 5 }),
     lineup: lineupArb,
     settings: settingsArb,
     parental: parentalArb,
@@ -177,6 +178,8 @@ export const profileFor = (types: Record<'s1' | 's2' | 's3', SourceType>): fc.Ar
       .sort((a, b) => b.started - a.started || (a.item.key < b.item.key ? -1 : 1));
     const out = profile({ favourites, progress, shows, channels });
     if (lists.length > 0) out.favouriteLists = lists;
+    // What was watched (step 92c): newest first, by key on an equal time (as an apply orders it).
+    if (g.watched.length > 0) out.watched = g.watched.slice().sort((a, b) => b.updated - a.updated || (a.key < b.key ? -1 : 1));
     // lineup: each edit changes something, and no two hold one number.
     const taken: number[] = [];
     const channelEdits: ChannelEdit[] = [];
@@ -270,6 +273,7 @@ export function viewerData(p: ProfileDoc, prefs: ViewerPrefs = { audioLang: 'fr'
   const q = sent(p);
   const data: ViewerData = { favourites: q.favourites, progress: q.progress, shows: q.shows, channels: q.channels, prefs };
   if (q.favouriteLists !== undefined) data.favouriteLists = q.favouriteLists;
+  if (q.watched !== undefined) data.watched = q.watched;
   return data;
 }
 

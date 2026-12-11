@@ -385,6 +385,8 @@ describe('QueryService: what a kids viewer may change (step 81e1)', () => {
     { kind: 'favourite', change: { op: 'add', list: 'k1', item: favItem(ch(1)) } },
     { kind: 'progress', key: ch(9).key, progress: { positionMs: 60_000, lengthMs: 600_000, updated: at } },
     { kind: 'episode', show: ch(11).key, last: { episode: 'tv:x:episode:1', watched: false, updated: at }, progress: { positionMs: 1_000, lengthMs: 9_000, updated: at } },
+    // What it watched (step 92c).
+    { kind: 'watched', entry: { key: ch(11).key, kind: 'series', updated: at } },
     { kind: 'player', change: { field: 'option', name: 'buffer', value: 'stable' } },
     { kind: 'reminder', change: { op: 'add', reminder: { key: ch(1).key, start: at / 60_000 + 30, end: at / 60_000 + 60, title: 'Late show' }, now: at } },
     { kind: 'follow', change: { op: 'add', text: 'Clock' } },

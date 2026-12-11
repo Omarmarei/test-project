@@ -12,7 +12,7 @@ import { MAX_LIST_ITEMS } from './favourite-lists';
 import { MAX_FOLLOWS } from './follows';
 import { MAX_GROUP_LOCKS } from './parental';
 import type { LastChannel, ProfileDoc } from './profile';
-import { MAX_CHANNELS, MAX_PROGRESS } from './profile';
+import { MAX_CHANNELS, MAX_PROGRESS, MAX_WATCHED } from './profile';
 import type { SectionName, SectionValues, SyncIds } from './sync-sections';
 import { SECTION_LAYOUTS, applySection, householdGuide, householdKey, localGuide, localKey, representable, sectionValues } from './sync-sections';
 import { GA, GB, GC, IDS, LA, LB, LC, LV2, LV2B, LV3, LV9, MAKKAH, OTHER, OTHER_VIEWERS, SA, SB, SC, SECTIONS, VIEWER_IDS, channel, docOf, edit, fav, item, otherArb, otherViewersArb, profile, profileArb, sent, viewersArb, withViewers } from './sync-test-support';
@@ -345,6 +345,74 @@ describe('watch', () => {
     expect(Object.keys(out.progress).length).toBe(MAX_PROGRESS);
     expect(out.progress['x:s1:movie:0']).toBeUndefined();
     expect(out.progress[`x:s1:movie:${MAX_PROGRESS + 2}`]).toBeDefined();
+  });
+});
+
+describe('watch: what was watched (step 92c)', () => {
+  const start = profile({
+    watched: [
+      { key: 'x:s1:series:4', kind: 'series', updated: 30 },
+      { key: 'x:s3:movie:2', kind: 'movie', updated: 25 },
+      { key: 'm:s2:h1:0', kind: 'movie', updated: 20 },
+    ],
+  });
+
+  it('sends each entry in household ids with its kind and time', () => {
+    expect(sectionValues(start, 'watch', IDS)).toEqual({
+      items: {
+        [`w:x:${SA}:series:4`]: { kind: 'series', updated: 30 },
+        [`w:m:${SB}:h1:0`]: { kind: 'movie', updated: 20 },
+      },
+      registers: {},
+    });
+    expect(representable('watch', `w:x:${SA}:movie:1`, IDS)).toBe(true);
+    expect(representable('watch', 'w:x:SourceC:movie:1', IDS)).toBe(false);
+  });
+
+  it("gives back the same profile from its own values, keeping what this TV can't send in its place by time", () => {
+    expect(applySection(start, 'watch', docOf('watch', sectionValues(start, 'watch', IDS)), IDS).profile).toEqual(start);
+    const emptied = applySection(start, 'watch', docOf('watch', { items: {}, registers: {} }), IDS).profile;
+    expect(emptied.watched).toEqual([{ key: 'x:s3:movie:2', kind: 'movie', updated: 25 }]);
+    // With nothing left, no field.
+    const sendable = profile({ watched: [{ key: 'x:s1:movie:1', kind: 'movie', updated: 1 }] });
+    expect('watched' in applySection(sendable, 'watch', docOf('watch', { items: {}, registers: {} }), IDS).profile).toBe(false);
+  });
+
+  it("takes the household's entries newest first, skipping tombstones, other sources and fields this version doesn't keep", () => {
+    const doc = docOf('watch', {
+      items: {
+        [`w:x:${SB}:movie:7`]: { kind: 'movie', updated: 22 },
+        [`w:x:${SA}:series:8`]: { kind: 'series', updated: 40 },
+        [`w:x:${SA}:movie:9`]: { kind: 'live', updated: 41 },
+        [`w:x:${SA}:movie:10`]: { kind: 'movie' },
+        'w:x:SourceC:movie:1': { kind: 'movie', updated: 50 },
+      },
+      registers: {},
+    });
+    const withGone: SyncDoc = { ...doc, items: { ...doc.items, [`w:x:${SA}:series:11`]: { t: 2, gone: true } } };
+    expect(applySection(start, 'watch', withGone, IDS).profile.watched).toEqual([
+      { key: 'x:s1:series:8', kind: 'series', updated: 40 },
+      { key: 'x:s3:movie:2', kind: 'movie', updated: 25 },
+      { key: 'x:s2:movie:7', kind: 'movie', updated: 22 },
+    ]);
+    // On an equal time, by key.
+    const tie = docOf('watch', { items: { [`w:x:${SB}:movie:7`]: { kind: 'movie', updated: 25 } }, registers: {} });
+    expect(applySection(start, 'watch', tie, IDS).profile.watched!.map((w) => w.key)).toEqual(['x:s2:movie:7', 'x:s3:movie:2']);
+  });
+
+  it(`keeps the ${MAX_WATCHED} played last, and a viewer's ${VIEWER_CAPS.watched}`, () => {
+    const items: Record<string, Record<string, unknown>> = {};
+    for (let i = 0; i < MAX_WATCHED + 3; i += 1) items[`w:x:${SA}:movie:${i}`] = { kind: 'movie', updated: i };
+    for (let i = 0; i < VIEWER_CAPS.watched + 3; i += 1) items[`w:v2/x:${SA}:series:${i}`] = { kind: 'series', updated: i };
+    const blank: ViewerData = { favourites: [], progress: {}, shows: {}, channels: [] };
+    const out = applySection(withViewers(profile(), ['v2', blank], ['v3', blank]), 'watch', docOf('watch', { items, registers: {} }), VIEWER_IDS).profile;
+    expect(out.watched).toHaveLength(MAX_WATCHED);
+    expect(out.watched![0]).toEqual({ key: `x:s1:movie:${MAX_WATCHED + 2}`, kind: 'movie', updated: MAX_WATCHED + 2 });
+    expect(out.watched![MAX_WATCHED - 1]!.key).toBe('x:s1:movie:3');
+    const v2 = out.viewers[1]!.data!.watched!;
+    expect(v2).toHaveLength(VIEWER_CAPS.watched);
+    expect(v2[0]).toEqual({ key: `x:s1:series:${VIEWER_CAPS.watched + 2}`, kind: 'series', updated: VIEWER_CAPS.watched + 2 });
+    expect('watched' in out.viewers[2]!.data!).toBe(false);
   });
 });
 
@@ -895,10 +963,13 @@ describe('SECTION_LAYOUTS', () => {
       caps: [
         { kind: 'p', max: 500 },
         { kind: 's', max: 200 },
+        // What was watched (step 92c).
+        { kind: 'w', max: 200 },
       ],
       scoped: [
         { kind: 'p', max: 250 },
         { kind: 's', max: 100 },
+        { kind: 'w', max: 100 },
       ],
     });
     expect(SECTION_LAYOUTS.recent).toEqual({ caps: [{ kind: 'c', max: 50 }], scoped: [{ kind: 'c', max: 50 }] });
@@ -947,6 +1018,7 @@ describe('viewers 2 to 5 (step 81g3)', () => {
     progress: { 'x:s1:movie:2': { positionMs: 5, lengthMs: 9, updated: 40 } },
     shows: { 'x:s1:series:1': { episode: 'x:s1:episode:2', watched: false, updated: 41 } },
     channels: [channel('x:s2:live:3', 60, { list: 'l1' })],
+    watched: [{ key: 'x:s1:series:1', kind: 'series', updated: 42 }],
     prefs: { audioLang: 'fr', captionColor: 'yellow' },
   };
   const v3: ViewerData = { favourites: [fav('x:s2:live:4')], favouriteLists: [{ id: 'l1', name: null, keys: ['x:s2:live:4'] }], progress: {}, shows: {}, channels: [] };
@@ -991,6 +1063,7 @@ describe('viewers 2 to 5 (step 81g3)', () => {
       items: {
         [`p:v2/x:${SA}:movie:2`]: { positionMs: 5, lengthMs: 9, updated: 40 },
         [`s:v2/x:${SA}:series:1`]: { episode: `x:${SA}:episode:2`, watched: false, updated: 41 },
+        [`w:v2/x:${SA}:series:1`]: { kind: 'series', updated: 42 },
       },
       registers: {},
     });
@@ -1033,6 +1106,7 @@ describe('viewers 2 to 5 (step 81g3)', () => {
       progress: v2.progress,
       shows: v2.shows,
       channels: [channel('x:s2:live:3', 60, { list: LV2 })],
+      watched: v2.watched,
       prefs: { subtitleSize: 'large' },
     });
     expect(now.viewers?.[2]).toEqual({ id: 'v3', name: null, colour: 1, kind: 'kids', kids: { lists: ['l1'], groups: [] }, data: { ...v3, favouriteLists: [{ id: LV3, name: null, keys: ['x:s2:live:4'] }] } });

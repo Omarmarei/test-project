@@ -9,10 +9,11 @@ import { MAX_FOLLOWS } from './follows';
 import { backupDoc } from './logins';
 import { MAX_GROUP_LOCKS } from './parental';
 import type { FavouriteRef, LastChannel, PlayerMemoryDoc, ProfileDoc, ShowProgress, WatchProgress } from './profile';
-import { MAX_CHANNELS, MAX_PROGRESS, MAX_SHOWS, MAX_TRACK_CHOICES, applyProfileEdit, emptyProfile } from './profile';
+import { MAX_CHANNELS, MAX_PROGRESS, MAX_SHOWS, MAX_TRACK_CHOICES, MAX_WATCHED, applyProfileEdit, emptyProfile } from './profile';
 import { MAX_REMINDERS } from './reminders';
 import type { Viewer, ViewerChange, ViewerData, ViewerPrefs } from './viewers';
 import { MAIN_VIEWER, MAX_VIEWERS, VIEWER_CAPS, VIEWER_COLOURS, VIEWER_NAME_MAX, applyViewerChange, asViewer, eachViewer, fromViewer, isViewerId, mainViewer, viewersOf } from './viewers';
+import type { WatchedEntry } from './watched';
 
 /** Longer than `VIEWER_NAME_MAX`, every letter different: a cut from the wrong end shows (step 86a's mutation sample). */
 const LONG_NAME = 'Abcdefghijklmnopqrstuvwxyz';
@@ -23,6 +24,8 @@ const episode = (n: number): ShowProgress => ({ episode: `x:tv:episode:${n}`, wa
 const data = (n: number, lists = false): ViewerData => {
   const d: ViewerData = { favourites: [fav(n)], progress: { [`x:tv:movie:${n}`]: place(n) }, shows: { [`x:tv:series:${n}`]: episode(n) }, channels: [] };
   if (lists) d.favouriteLists = [{ id: `l${n}`, name: `List ${n}`, keys: [fav(n).key] }];
+  // What it watched (step 92c): every viewer with it but viewer 3, so a view with none shows.
+  if (n !== 3) d.watched = [{ key: `x:tv:series:${n}`, kind: 'series', updated: n }];
   return d;
 };
 const viewer = (id: string, n: number, extra: Partial<Viewer> = {}): Viewer => ({ id, name: `Viewer ${n}`, colour: n % VIEWER_COLOURS, kind: 'adult', data: data(n), ...extra });
@@ -327,9 +330,9 @@ const SYLLABLES = ['al', 'ba', 'ce', 'dar', 'el', 'fal', 'gu', 'ha', 'in', 'ja',
 const TAGS = ['HD', 'FHD', '4K', 'SD', '', '', '', '+1', 'HEVC', 'Backup'];
 const SOURCES = ['q7Rk2pX9aB', 'Tz4mW8cN1e', 'H3vLs6Yd0u'];
 
-type Caps = { readonly favourites: number; readonly lists: number; readonly listItems: number; readonly progress: number; readonly shows: number; readonly channels: number };
+type Caps = { readonly favourites: number; readonly lists: number; readonly listItems: number; readonly progress: number; readonly shows: number; readonly channels: number; readonly watched: number };
 /** The main viewer's caps: the profile's own (favourite-lists.ts, profile-caps.ts). */
-const MAIN_CAPS: Caps = { favourites: MAX_FAVOURITES, lists: MAX_FAVOURITE_LISTS, listItems: MAX_LIST_ITEMS, progress: MAX_PROGRESS, shows: MAX_SHOWS, channels: MAX_CHANNELS };
+const MAIN_CAPS: Caps = { favourites: MAX_FAVOURITES, lists: MAX_FAVOURITE_LISTS, listItems: MAX_LIST_ITEMS, progress: MAX_PROGRESS, shows: MAX_SHOWS, channels: MAX_CHANNELS, watched: MAX_WATCHED };
 
 /**
  * A large household in a profile document, every per-viewer part at its cap for each of `viewers`,
@@ -378,7 +381,13 @@ function largeHousehold(viewers: number, caps: Caps = VIEWER_CAPS): ProfileDoc {
     while (Object.keys(shows).length < cap.shows) shows[ref('series').key] = { episode: ref('episode').key, watched: r(2) === 0, updated: 1_764_000_000_000 + r(1e10) };
     const channels: LastChannel[] = [];
     for (let i = 0; i < cap.channels; i += 1) channels.push({ item: item(), number: 1 + r(2000), category: { src: src(), name: groups[r(groups.length)]! }, index: r(500), started: 1_764_000_000_000 + r(1e10) });
-    return { favourites, favouriteLists, progress, shows, channels };
+    // What was watched (step 92c): movies and shows.
+    const watched: WatchedEntry[] = [];
+    for (let i = 0; i < cap.watched; i += 1) {
+      const kind = r(2) === 0 ? 'movie' : 'series';
+      watched.push({ key: ref(kind).key, kind, updated: 1_764_000_000_000 + r(1e10) });
+    }
+    return { favourites, favouriteLists, progress, shows, channels, watched };
   };
   const main = viewerData(MAIN_CAPS);
   const others: Viewer[] = [];
@@ -407,15 +416,15 @@ function largeHousehold(viewers: number, caps: Caps = VIEWER_CAPS): ProfileDoc {
 describe('a large household under the backup’s cap (step 81a)', () => {
   // The caps the fixture fills: raising one makes this check the new size.
   it("fills every per-viewer cap: the main viewer's, and viewers 2 to 5's", () => {
-    expect(MAIN_CAPS).toEqual({ favourites: 1000, lists: 20, listItems: 300, progress: 500, shows: 200, channels: 50 });
-    expect(VIEWER_CAPS).toEqual({ favourites: 500, lists: 10, listItems: 300, progress: 250, shows: 100, channels: 50 });
+    expect(MAIN_CAPS).toEqual({ favourites: 1000, lists: 20, listItems: 300, progress: 500, shows: 200, channels: 50, watched: 200 });
+    expect(VIEWER_CAPS).toEqual({ favourites: 500, lists: 10, listItems: 300, progress: 250, shows: 100, channels: 50, watched: 100 });
     expect([VIEWER_CAPS.listItems, VIEWER_CAPS.channels]).toEqual([MAX_LIST_ITEMS, MAX_CHANNELS]);
     const doc = largeHousehold(MAX_VIEWERS);
     expect(viewersOf(doc)).toHaveLength(MAX_VIEWERS);
     for (const v of viewersOf(doc)) {
       const view = asViewer(doc, v.id)!;
       const caps = v.id === MAIN_VIEWER ? MAIN_CAPS : VIEWER_CAPS;
-      expect([view.favourites.length, view.favouriteLists!.length, view.favouriteLists![0]!.keys.length, Object.keys(view.progress).length, Object.keys(view.shows).length, view.channels.length]).toEqual([caps.favourites, caps.lists, caps.listItems, caps.progress, caps.shows, caps.channels]);
+      expect([view.favourites.length, view.favouriteLists!.length, view.favouriteLists![0]!.keys.length, Object.keys(view.progress).length, Object.keys(view.shows).length, view.channels.length, view.watched!.length]).toEqual([caps.favourites, caps.lists, caps.listItems, caps.progress, caps.shows, caps.channels, caps.watched]);
     }
     expect(viewersOf(doc)[4]!.kind).toBe('kids');
     // The shared parts are a large household's, not at their caps (those are for one TV's edits).
@@ -430,7 +439,7 @@ describe('a large household under the backup’s cap (step 81a)', () => {
   });
 
   it("wouldn't back up five viewers each at the main viewer's caps (why viewers 2 to 5 keep less)", () => {
-    const plain = backupPlain(JSON.stringify(backupDoc(largeHousehold(MAX_VIEWERS, { favourites: MAX_FAVOURITES, lists: MAX_FAVOURITE_LISTS, listItems: MAX_LIST_ITEMS, progress: MAX_PROGRESS, shows: MAX_SHOWS, channels: MAX_CHANNELS }))));
+    const plain = backupPlain(JSON.stringify(backupDoc(largeHousehold(MAX_VIEWERS, MAIN_CAPS))));
     expect(plain.length + 16).toBeGreaterThan(BACKUP_CT_MAX_BYTES);
   });
 });

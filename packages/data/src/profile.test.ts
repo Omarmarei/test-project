@@ -12,6 +12,7 @@ import {
   MAX_PROGRESS,
   MAX_SHOWS,
   MAX_TRACK_CHOICES,
+  MAX_WATCHED,
   PROFILE_MIGRATIONS,
   PROFILE_VERSION,
   ProfileError,
@@ -35,6 +36,9 @@ import {
 } from './profile';
 import { STORE } from './schema';
 import { fillStore, freshFactory } from './test-support';
+import type { ViewerCaps } from './viewers';
+import { VIEWER_CAPS } from './viewers';
+import type { WatchedEntry } from './watched';
 
 const DAY = SNAPSHOT_EVERY_MS;
 const fav = (n: number): ProfileDoc['favourites'][number] => ({ key: `x:tv:live:${n}`, src: 'tv', kind: 'live', normName: `ch ${n}`, added: n, missingSince: null });
@@ -1017,8 +1021,57 @@ describe("applyProfileEdit: a show's last episode (step 27c1)", () => {
   });
 });
 
+describe('applyProfileEdit: what was watched (step 92c)', () => {
+  const movie = (n: number, updated = n): WatchedEntry => ({ key: `x:s1:movie:${n}`, kind: 'movie', updated });
+  const show = (n: number, updated = n): WatchedEntry => ({ key: `x:s1:series:${n}`, kind: 'series', updated });
+  const watch = (doc: ProfileDoc, entry: WatchedEntry, caps?: ViewerCaps): ProfileDoc | null => applyProfileEdit(doc, { kind: 'watched', entry }, caps);
+
+  it('keeps the movies and shows played newest first, each once, in a document without any (no migration)', () => {
+    const doc = withFavs(1);
+    expect(doc.watched).toBeUndefined();
+    const one = watch(doc, movie(1))!;
+    expect(one.watched).toEqual([movie(1)]);
+    expect(one.v).toBe(PROFILE_VERSION);
+    expect(one.favourites).toEqual([fav(1)]);
+    const two = watch(one, show(2))!;
+    expect(two.watched).toEqual([show(2), movie(1)]);
+    // Played again: first, with its new time; the inputs are left alone.
+    const again = watch(two, movie(1, 5))!;
+    expect(again.watched).toEqual([movie(1, 5), show(2)]);
+    expect(two.watched).toEqual([show(2), movie(1)]);
+    expect(doc.watched).toBeUndefined();
+    // The same entry leading again changes nothing.
+    expect(watch(again, movie(1, 5))).toBeNull();
+  });
+
+  it("changes nothing for an entry this version wouldn't keep", () => {
+    for (const bad of [null, {}, { key: '', kind: 'movie', updated: 1 }, { key: 'x:s1:live:1', kind: 'live', updated: 1 }, { key: 'x:s1:movie:1', kind: 'movie', updated: -1 }]) {
+      expect(applyProfileEdit(withFavs(1), { kind: 'watched', entry: bad as WatchedEntry }), JSON.stringify(bad)).toBeNull();
+    }
+  });
+
+  it(`keeps the latest ${MAX_WATCHED} for the main viewer and VIEWER_CAPS' for viewers 2 to 5, dropping the one played longest ago`, () => {
+    let doc: ProfileDoc = withFavs(1);
+    for (let i = 0; i < MAX_WATCHED; i += 1) doc = watch(doc, movie(i))!;
+    expect(doc.watched).toHaveLength(MAX_WATCHED);
+    const next = watch(doc, show(1, 9_999))!;
+    expect(next.watched).toHaveLength(MAX_WATCHED);
+    expect(next.watched![0]).toEqual(show(1, 9_999));
+    expect(next.watched![MAX_WATCHED - 1]).toEqual(movie(1));
+    // A view of viewers 2 to 5 is edited with their caps.
+    const viewer = watch(doc, show(1, 9_999), VIEWER_CAPS)!;
+    expect(viewer.watched).toHaveLength(VIEWER_CAPS.watched);
+    expect(viewer.watched![VIEWER_CAPS.watched - 1]).toEqual(movie(MAX_WATCHED - VIEWER_CAPS.watched + 1));
+  });
+
+  it('leaves out stored entries it cannot read, and a second of a key, at the next write', () => {
+    const stored = { ...withFavs(1), watched: [movie(3), { key: 'x:s1:movie:8', kind: 'live', updated: 8 }, movie(3, 1), show(2)] as WatchedEntry[] };
+    expect(watch(stored, movie(4))!.watched).toEqual([movie(4), movie(3), show(2)]);
+  });
+});
+
 describe('applyProfileEdit: the config notices shown (step 30c2a)', () => {
-  const notice = (doc: ProfileDoc, id: string): ProfileDoc | null => applyProfileEdit(doc, { kind: 'notice', id });
+  const notice =(doc: ProfileDoc, id: string): ProfileDoc | null => applyProfileEdit(doc, { kind: 'notice', id });
 
   it('keeps each notice shown once, in order, in a document without any (no migration)', () => {
     const doc = withFavs(1);

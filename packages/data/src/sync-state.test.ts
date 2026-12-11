@@ -341,6 +341,8 @@ describe('touchedSections (step 80d3b1)', () => {
     expect(touchedSections(p, p)).toEqual([]);
     expect(touchedSections(p, { ...p })).toEqual([]);
     expect(touchedSections(p, { ...p, progress: { ...p.progress } })).toEqual(['watch']);
+    // What was watched (step 92c).
+    expect(touchedSections(p, { ...p, watched: [{ key: K2, kind: 'movie', updated: 1 }] })).toEqual(['watch']);
     expect(touchedSections(p, { ...p, channels: [], favourites: [] })).toEqual(['fav', 'recent']);
     expect(touchedSections(p, { ...p, prayerOff: true, parental: { adult: false }, cleanNames: true })).toEqual(['lineup', 'settings', 'parental']);
     expect(touchedSections(p, { ...p, channelEdits: [] })).toEqual(['lineup']);

@@ -55,7 +55,9 @@ import { channelEditsOf, cleanNamesOn } from './channel-edits';
 import type { ParentalChange, ParentalDoc, ParentalState } from './parental';
 import { applyParentalChange, parentalOf } from './parental';
 import { getValue, onSuccess, transact } from './idb';
-import { MAX_CHANNELS, MAX_PROGRESS, MAX_SHOWS } from './profile-caps';
+import { MAX_CHANNELS, MAX_PROGRESS, MAX_SHOWS, MAX_WATCHED } from './profile-caps';
+import type { WatchedEntry } from './watched';
+import { isWatchedEntry, watchedOf, withWatched } from './watched';
 import { STORE } from './schema';
 import { isQuotaError } from './storage-room';
 import type { StampOptions } from './sync-write';
@@ -402,6 +404,12 @@ export type ProfileV10 = Omit<ProfileV9, 'v'> & {
    * through `viewersOf`, and served one viewer at a time through `asViewer`.
    */
   viewers: Viewer[];
+  /**
+   * The movies and shows watched (step 92c, watched.ts), newest first, each once: the latest
+   * `MAX_WATCHED`. The main viewer's; viewers 2 to 5 keep theirs in `data`. Optional, so version 10
+   * documents written before it need no migration; no field when there are none.
+   */
+  watched?: WatchedEntry[];
 };
 
 /** The current profile shape. */
@@ -410,8 +418,8 @@ export type ProfileDoc = ProfileV10;
 /** Track choices kept; a new content past this drops the one changed longest ago. */
 export const MAX_TRACK_CHOICES = 300;
 
-// MAX_PROGRESS, MAX_SHOWS and MAX_CHANNELS live in profile-caps.ts (outside the sync import cycle).
-export { MAX_CHANNELS, MAX_PROGRESS, MAX_SHOWS };
+// MAX_PROGRESS, MAX_SHOWS, MAX_CHANNELS and MAX_WATCHED live in profile-caps.ts (outside the sync import cycle).
+export { MAX_CHANNELS, MAX_PROGRESS, MAX_SHOWS, MAX_WATCHED };
 
 /** What the main viewer keeps at most: the profile's caps since before viewers (step 81b1). */
 export const PROFILE_CAPS: ViewerCaps = {
@@ -421,6 +429,7 @@ export const PROFILE_CAPS: ViewerCaps = {
   progress: MAX_PROGRESS,
   shows: MAX_SHOWS,
   channels: MAX_CHANNELS,
+  watched: MAX_WATCHED,
 };
 
 /** What viewer `id` keeps at most: the main viewer `PROFILE_CAPS`, the others `VIEWER_CAPS` (step 81b1). */
@@ -578,6 +587,11 @@ export type ProfileEdit =
    * place in `progress` (`null` takes it away), in one write. One that isn't both changes nothing.
    */
   | { kind: 'episode'; show: ContentKey; last: ShowProgress; progress: WatchProgress | null }
+  /**
+   * A movie or a show started playing (step 92c, watched.ts): `entry` leads `watched`, its key's
+   * entry before taken out. One that isn't an entry, or leads it already, changes nothing.
+   */
+  | { kind: 'watched'; entry: WatchedEntry }
   /** A config notice was shown (step 30c2a): its rule id joins `noticesShown`. One that isn't a rule id, or is there already, changes nothing. */
   | { kind: 'notice'; id: string }
   /**
@@ -876,6 +890,12 @@ export function applyProfileEdit(doc: ProfileDoc, edit: ProfileEdit, caps: Viewe
     const shows = withShow(doc.shows, edit.show, edit.last, progress !== null, caps.shows);
     if (progress === null && shows === null) return null;
     return { ...doc, progress: progress ?? doc.progress, shows: shows ?? doc.shows };
+  }
+  if (edit.kind === 'watched') {
+    if (!isWatchedEntry(edit.entry)) return null;
+    // (Read as kept: a stored entry this version can't read goes with the write.)
+    const watched = withWatched(watchedOf(doc.watched), edit.entry, caps.watched);
+    return watched === null ? null : { ...doc, watched };
   }
   if (edit.kind === 'notice') {
     const shown = doc.noticesShown ?? [];

@@ -442,7 +442,7 @@ const SECTION_FIELDS: { readonly [S in SectionName]: readonly string[] } = {
   viewers: ['viewers'],
   fav: ['favourites', 'favouriteLists', 'viewers'],
   lineup: ['channelEdits', 'cleanNames', 'epgOverrides', 'groupOrder', 'hiddenGroups'],
-  watch: ['progress', 'shows', 'viewers'],
+  watch: ['progress', 'shows', 'watched', 'viewers'],
   recent: ['channels', 'viewers'],
   settings: ['follows', 'prayer', 'hijri', 'prayerOff'],
   parental: ['parental'],

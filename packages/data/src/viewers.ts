@@ -1,7 +1,7 @@
 /**
  * Viewer profiles (RELAY step 81a, PLAN-2 §6.9; profile version 10): up to `MAX_VIEWERS` people
  * on one TV, each with a name, a colour and a kind, and with their own favourites, lists, channels
- * played last, movies' places and shows' episodes (`VIEWER_FIELDS`).
+ * played last, movies' places, shows' episodes and what was watched (`VIEWER_FIELDS`).
  *
  * - **The main viewer** is `viewers[0]` (id `MAIN_VIEWER`). Its data are the profile's own fields,
  *   as before version 10, and its player choices `player`'s (`ViewerPrefs`, step 81f), so it keeps
@@ -23,6 +23,7 @@ import type { FavouriteList } from './favourite-lists';
 import type { LockRef } from './parental';
 import { isLockRef, parentalOf } from './parental';
 import type { FavouriteRef, LastChannel, PlayerMemoryDoc, ProfileDoc, ShowProgress, WatchProgress } from './profile';
+import type { WatchedEntry } from './watched';
 
 /** Through this file for startup.js, which carries its own copy of it and of parental.ts: Settings › "Viewers" reads whether a PIN is set (step 81d2a). */
 export { parentalOf };
@@ -51,12 +52,13 @@ export const VIEWER_KEY = 'viewer';
  * shared parts back up in one plaintext with room to spare (viewers.test.ts' large household:
  * about 294 KB of the ciphertext's 383 KB; at the main viewer's caps, five were 452 KB). Step 92b
  * raised the channels played last to 50 for every viewer (the Live screen's "Recently watched"):
- * about 297 KB.
+ * about 297 KB. Step 92c added what was watched, half the main viewer's too: about 307 KB, under
+ * the test's 85 % of the room (326 KB).
  */
-export const VIEWER_CAPS: ViewerCaps = { favourites: 500, lists: 10, listItems: 300, progress: 250, shows: 100, channels: 50 };
+export const VIEWER_CAPS: ViewerCaps = { favourites: 500, lists: 10, listItems: 300, progress: 250, shows: 100, channels: 50, watched: 100 };
 
 /** What a viewer keeps at most of its own (profile.ts' `viewerCaps`: the main viewer's `PROFILE_CAPS`, the others' `VIEWER_CAPS`). */
-export type ViewerCaps = { favourites: number; lists: number; listItems: number; progress: number; shows: number; channels: number };
+export type ViewerCaps = { favourites: number; lists: number; listItems: number; progress: number; shows: number; channels: number; watched: number };
 
 export type ViewerKind = 'adult' | 'kids';
 
@@ -68,6 +70,8 @@ export type ViewerData = {
   progress: Record<string, WatchProgress>;
   shows: Record<string, ShowProgress>;
   channels: LastChannel[];
+  /** What it watched (step 92c, watched.ts). Absent: nothing yet (as the profile's own field). */
+  watched?: WatchedEntry[];
   /** Its player choices (step 81f). Absent: none set. */
   prefs?: ViewerPrefs;
 };
@@ -106,7 +110,7 @@ export type Viewer = {
 };
 
 /** The profile's fields that are each viewer's own, in a stored document's order. */
-export const VIEWER_FIELDS: readonly (keyof ViewerData)[] = ['favourites', 'favouriteLists', 'progress', 'shows', 'channels'];
+export const VIEWER_FIELDS: readonly (keyof ViewerData)[] = ['favourites', 'favouriteLists', 'progress', 'shows', 'channels', 'watched'];
 
 /** The main viewer as version 10's migration adds it: no name yet, the first colour. */
 export function mainViewer(): Viewer {
@@ -151,6 +155,7 @@ function dataOf(value: unknown): ViewerData {
     channels: Array.isArray(stored['channels']) ? (stored['channels'].slice() as LastChannel[]) : [],
   };
   if (Array.isArray(stored['favouriteLists'])) data.favouriteLists = stored['favouriteLists'].slice() as FavouriteList[];
+  if (Array.isArray(stored['watched'])) data.watched = stored['watched'].slice() as WatchedEntry[];
   const prefs = prefsIn(stored['prefs'], false);
   if (prefs !== null) data.prefs = prefs;
   return data;
@@ -411,10 +416,11 @@ function storedIndex(stored: readonly unknown[], id: string): number {
   return -1;
 }
 
-/** `doc`'s own fields of `VIEWER_FIELDS` as a viewer's data (no `favouriteLists` when it has none). */
+/** `doc`'s own fields of `VIEWER_FIELDS` as a viewer's data (no `favouriteLists` or `watched` when it has none). */
 function topData(doc: ProfileDoc): ViewerData {
   const data: ViewerData = { favourites: doc.favourites, progress: doc.progress, shows: doc.shows, channels: doc.channels };
   if (doc.favouriteLists !== undefined) data.favouriteLists = doc.favouriteLists;
+  if (doc.watched !== undefined) data.watched = doc.watched;
   const prefs = prefsIn(doc.player, true);
   if (prefs !== null) data.prefs = prefs;
   return data;
@@ -425,6 +431,8 @@ function withTop(doc: ProfileDoc, data: ViewerData): ProfileDoc {
   const next: ProfileDoc = { ...doc, favourites: data.favourites, progress: data.progress, shows: data.shows, channels: data.channels };
   if (data.favouriteLists === undefined) delete next.favouriteLists;
   else next.favouriteLists = data.favouriteLists;
+  if (data.watched === undefined) delete next.watched;
+  else next.watched = data.watched;
   next.player = withPrefs(doc.player, data.prefs);
   return next;
 }
