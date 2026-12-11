@@ -1354,12 +1354,22 @@ ADR-016 §F's and §G's "Built in step 78w2" and §F's "Built in step 78w3";
   (refund, chargeback) closes the code and refunds the licence it gave; the TV locks at its next
   check.
 - **`LABLO_WEB_PRICES`:** a JSON object whose keys are `*` (the default) or a country's two
-  capital letters; each value has exactly `currency` (three capital letters) and `one` and/or
-  `home` (text, 1 to 6 digits and two decimals, above zero; `WEB_PRODUCTS`: a website code is
-  never an upgrade). A product left out of a country's entry isn't sold there, even if the
-  default has it. **Keep each price above the pingback's floor** (`REVENUE_PAYMENT` in US
-  dollars: One $3, Home $5), or its payments
-  are refused with 400 (`price`).
+  capital letters; each value has `currency` (three capital letters), `one` and/or `home`, and
+  optionally `upgrade` (each price text, 1 to 6 digits and two decimals, above zero). `upgrade`
+  (a One's upgrade to Home, step 90b4) is read and checked but sold nowhere until step 90c1,
+  which sells it only to a TV's QR on a code holding a One; a website code is never an upgrade
+  (`WEB_PRODUCTS`). A product left out of a country's entry isn't sold there, even if the
+  default has it. `/buy` shows Home first, then One (the TV's order, decision 20's Q4).
+  **Keep each price above the pingback's floor** (`REVENUE_PAYMENT` in US dollars: One $3,
+  Home $5, upgrade $2), or its payments are refused with 400 (`price`).
+- **Egypt sells only to a TV's QR** (decision 20's Q7, step 90b4; `HOUSEHOLD_ONLY_COUNTRIES` in
+  `sale.ts`): an `EG` entry prices `/buy?h=` (and its order with `household`) and nothing else.
+  `/buy` without `h=` from Egypt says "not sold in your country", and an order of a code answers
+  404; the default (`*`) doesn't stand in for it, since an Egyptian buys on the TV. Without an
+  `EG` entry, Egypt gets the default on both routes. Step 90e replaces this with codes locked to
+  the country they were bought in (`lock: true`).
+  For example: `{"*": {"currency": "USD", "one": "12.99", "home": "24.99", "upgrade": "12.00"},
+  "EG": {"currency": "EGP", "one": "299.00", "home": "499.00"}}`.
 - **Its refusals:** 404 while the sale is off or the product has no price in the buyer's
   country, or (with `household`) a household the server doesn't know; 400 a body other than
   exactly `product` and `lang`, or those and a well-formed `household`; 413 over 256 bytes; 429 past 30

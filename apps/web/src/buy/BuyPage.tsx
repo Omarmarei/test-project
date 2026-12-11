@@ -323,7 +323,10 @@ export function BuyPage({ lang, model, order: givenOrder, household = null, paid
                 {t('buy.tvBody')}
               </p>
             )}
-            <p className="site-page__p">{t('buy.body')}</p>
+            {/* Q4's promise beside the prices, as the TV's Buy screen (step 90b4); it holds the refund's days. */}
+            <p className="site-page__p" data-testid="buy-promise">
+              {t('buy.promise')}
+            </p>
             {box ? emailBox(busy) : null}
             {remindLink === null ? null : remindBox(remindLink)}
             {/* `role="list"`: Safari drops the list's role along with its bullets. Each button ("Buy for …") is described by its card's name. */}
@@ -340,7 +343,6 @@ export function BuyPage({ lang, model, order: givenOrder, household = null, paid
                 </li>
               ))}
             </ul>
-            <p className="site-page__p site-page__muted">{t('buy.refund')}</p>
             {tv === null ? (
               <>
                 <h2 className="site-page__h2">{t('buy.howTitle')}</h2>

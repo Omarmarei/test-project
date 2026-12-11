@@ -203,7 +203,7 @@ describe('an order (POST /v1/licence/order)', () => {
       uid: answer.order,
       widget: 'pw',
       ag_external_id: 'LABLO_HOME',
-      ag_name: 'Lablo: Home, for up to 5 TVs',
+      ag_name: 'Lablo: Home licence, for up to 5 TVs',
       ag_type: 'fixed',
       amount: '24.99',
       currencyCode: 'USD',
@@ -231,16 +231,12 @@ describe('an order (POST /v1/licence/order)', () => {
     const params = new URL(sa.widget).searchParams;
     expect(params.get('ag_external_id')).toBe('LABLO_ONE');
     expect(params.get('lang')).toBe('ar');
-    // «لابلو: ترخيص لتلفزيون واحد» (a draft until step 90b4).
-    expect(params.get('ag_name')).toBe(String.fromCharCode(0x644, 0x627, 0x628, 0x644, 0x648, 0x3a, 0x20, 0x62a, 0x631, 0x62e, 0x64a, 0x635, 0x20, 0x644, 0x62a, 0x644, 0x641, 0x632, 0x64a, 0x648, 0x646, 0x20, 0x648, 0x627, 0x62d, 0x62f));
+    expect(params.get('ag_name')).toBe('لابلو: ترخيص لتلفاز واحد');
     expect((await orderRow(sa.order))?.kind).toBe('one');
     expect(await made({ product: 'one', lang: 'en' }, 'US')).toMatchObject({ amount: '12.99', currency: 'USD' });
     const home = await made({ product: 'home', lang: 'ar' }, 'SA');
     expect(home).toMatchObject({ amount: '94.00', currency: 'SAR' });
-    // «لابلو: ترخيص لحتى 5 أجهزة تلفزيون» (a draft until step 90b4).
-    expect(new URL(home.widget).searchParams.get('ag_name')).toBe(
-      String.fromCharCode(0x644, 0x627, 0x628, 0x644, 0x648, 0x3a, 0x20, 0x62a, 0x631, 0x62e, 0x64a, 0x635, 0x20, 0x644, 0x62d, 0x62a, 0x649, 0x20, 0x35, 0x20, 0x623, 0x62c, 0x647, 0x632, 0x629, 0x20, 0x62a, 0x644, 0x641, 0x632, 0x64a, 0x648, 0x646),
-    );
+    expect(new URL(home.widget).searchParams.get('ag_name')).toBe('لابلو: ترخيص لكل أجهزة التلفاز، حتى 5');
     expect((await orderRow(home.order))?.kind).toBe('home');
     expect(await made({ product: 'home', lang: 'en' }, 'AE')).toMatchObject({ amount: '92.00', currency: 'AED' });
   });
@@ -280,19 +276,27 @@ describe('an order (POST /v1/licence/order)', () => {
     expect(await client.webOrder.count()).toBe(0);
   });
 
-  it('answers 503 for prices with a key other than one and home: the upgrade (never sold here) and the old pass and lifetime', async () => {
-    for (const key of ['upgrade', 'pass', 'lifetime']) {
+  it('answers 503 for prices with a key other than one, home and upgrade: the old pass and lifetime', async () => {
+    for (const key of ['pass', 'lifetime', 'lock']) {
       const prices = (): SalePrices | null => salePricesFrom({ LABLO_WEB_PRICES: JSON.stringify({ '*': { currency: 'USD', one: '12.99', home: '24.99', [key]: '12.00' } }) });
       expect((await order({ product: 'one', lang: 'en' }, null, saleDeps({ prices }))).status, key).toBe(503);
     }
-    expect(logged).toStrictEqual(Array<string>(3).fill('error: sale: order failed (LicenceSetupError: LABLO_WEB_PRICES has the default entry ("*") with a key other than currency, one and home)'));
-    // A country's entry too: an upgrade beside a Home, and the old keys alone.
-    for (const entry of [{ currency: 'SAR', home: '94.00', upgrade: '45.00' }, { currency: 'SAR', pass: '75.00', lifetime: '185.00' }]) {
-      const prices = (): SalePrices | null => salePricesFrom({ LABLO_WEB_PRICES: JSON.stringify({ '*': { currency: 'USD', one: '12.99' }, SA: entry }) });
-      expect((await order({ product: 'one', lang: 'en' }, 'US', saleDeps({ prices }))).status, JSON.stringify(entry)).toBe(503);
-    }
-    expect(logged.slice(3)).toStrictEqual(Array<string>(2).fill('error: sale: order failed (LicenceSetupError: LABLO_WEB_PRICES has the entry for SA with a key other than currency, one and home)'));
+    expect(logged).toStrictEqual(Array<string>(3).fill('error: sale: order failed (LicenceSetupError: LABLO_WEB_PRICES has the default entry ("*") with a key other than currency, one, home and upgrade)'));
+    // A country's entry too: the old keys alone.
+    const prices = (): SalePrices | null => salePricesFrom({ LABLO_WEB_PRICES: JSON.stringify({ '*': { currency: 'USD', one: '12.99' }, SA: { currency: 'SAR', pass: '75.00', lifetime: '185.00' } }) });
+    expect((await order({ product: 'one', lang: 'en' }, 'US', saleDeps({ prices }))).status).toBe(503);
+    expect(logged.slice(3)).toStrictEqual(['error: sale: order failed (LicenceSetupError: LABLO_WEB_PRICES has the entry for SA with a key other than currency, one, home and upgrade)']);
     expect(await client.webOrder.count()).toBe(0);
+  });
+
+  it('takes an upgrade’s price beside a One or a Home, and sells it to no code (step 90c1 sells it to a TV’s QR)', async () => {
+    const prices = (): SalePrices | null => salePricesFrom({ LABLO_WEB_PRICES: JSON.stringify({ '*': { currency: 'USD', one: '12.99', home: '24.99', upgrade: '12.00' }, SA: { currency: 'SAR', home: '94.00', upgrade: '45.00' } }) });
+    expect((await order({ product: 'upgrade', lang: 'en' }, null, saleDeps({ prices }))).status).toBe(400);
+    const sa = await order({ product: 'home', lang: 'en' }, 'SA', saleDeps({ prices }));
+    expect([sa.status, await sa.json()]).toMatchObject([201, { amount: '94.00', currency: 'SAR' }]);
+    expect((await order({ product: 'one', lang: 'en' }, 'SA', saleDeps({ prices }))).status).toBe(404);
+    expect(logged).toStrictEqual([]);
+    expect(await client.webOrder.count()).toBe(1);
   });
 
   it('limits each address to 30 orders an hour', async () => {
@@ -372,7 +376,7 @@ describe('a TV’s QR (POST /v1/licence/order with a household, step 78w4a)', ()
       widget: 'pw',
       ps: 'all',
       ag_external_id: 'LABLO_HOME',
-      ag_name: 'Lablo: Home, for up to 5 TVs',
+      ag_name: 'Lablo: Home licence, for up to 5 TVs',
       ag_type: 'fixed',
       amount: '24.99',
       currencyCode: 'USD',
@@ -399,9 +403,24 @@ describe('a TV’s QR (POST /v1/licence/order with a household, step 78w4a)', ()
     expect(answer).toMatchObject({ amount: '49.00', currency: 'SAR' });
     const params = new URL(answer.widget).searchParams;
     expect([params.get('ag_external_id'), params.get('lang'), params.get('currencyCode'), params.get('amount')]).toStrictEqual(['LABLO_ONE', 'ar', 'SAR', '49.00']);
-    // «لابلو: ترخيص لتلفزيون واحد» (a draft until step 90b4).
-    expect(params.get('ag_name')).toBe(String.fromCharCode(0x644, 0x627, 0x628, 0x644, 0x648, 0x3a, 0x20, 0x62a, 0x631, 0x62e, 0x64a, 0x635, 0x20, 0x644, 0x62a, 0x644, 0x641, 0x632, 0x64a, 0x648, 0x646, 0x20, 0x648, 0x627, 0x62d, 0x62f));
+    expect(params.get('ag_name')).toBe('لابلو: ترخيص لتلفاز واحد');
     expect(params.get('success_url')).toBe(`https://lablo.example/buy?h=${home.householdId}&paid=1&lang=ar`);
+  });
+
+  it('sells at Egypt’s price to a TV’s QR, and no code at all to Egypt (decision 20’s Q7, step 90b4)', async () => {
+    const { home } = await seatedHome();
+    const prices = (): SalePrices | null => salePricesFrom({ LABLO_WEB_PRICES: JSON.stringify({ '*': { currency: 'USD', one: '12.99', home: '24.99' }, EG: { currency: 'EGP', one: '299.00', home: '499.00' } }) });
+    for (const product of ['one', 'home'] as const) {
+      const response = await order({ product, lang: 'ar', household: home.householdId }, 'EG', saleDeps({ prices }));
+      expect(response.status, product).toBe(201);
+      expect(await response.json(), product).toMatchObject({ amount: product === 'one' ? '299.00' : '499.00', currency: 'EGP' });
+      // An Egyptian code: none, neither at Egypt's price nor at the default's.
+      expect((await order({ product, lang: 'ar' }, 'EG', saleDeps({ prices }))).status, product).toBe(404);
+    }
+    // A Saudi buyer's code still sells, at the default's price.
+    const saudi = await order({ product: 'one', lang: 'en' }, 'SA', saleDeps({ prices }));
+    expect([saudi.status, await saudi.json()]).toMatchObject([201, { amount: '12.99', currency: 'USD' }]);
+    expect(await client.webOrder.count()).toBe(1);
   });
 
   it('answers 404 for a household the server doesn’t know, while the sale is off, or with no price there; 400 for a malformed one', async () => {

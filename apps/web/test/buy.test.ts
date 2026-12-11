@@ -602,12 +602,12 @@ describe('the page’s requests', () => {
 });
 
 describe('the page’s address box (step 87b2)', () => {
-  // Decision 20 (step 90b1): a One and a Home, at the e2e server's default prices.
+  // Decision 20 (step 90b1): a Home and a One, at the e2e server's default prices, in the server's order (Home first, step 90b4).
   const OFFERS: BuyPageProps['model'] = {
     kind: 'open',
     offers: [
-      { product: 'one', amount: '12.99', currency: 'USD' },
       { product: 'home', amount: '24.99', currency: 'USD' },
+      { product: 'one', amount: '12.99', currency: 'USD' },
     ],
   };
   const page = (props: Partial<BuyPageProps> = {}) =>
@@ -631,7 +631,7 @@ describe('the page’s address box (step 87b2)', () => {
     expect(box.querySelector(testId('buy-email-bad'))).toBeNull();
     // Typed first, then a Buy pressed.
     const ids = root.querySelectorAll((e) => ['buy-email-box', 'buy-offer-one', 'buy-offer-home'].includes(e.attrs['data-testid'] ?? '')).map((e) => e.attrs['data-testid']);
-    expect(ids).toStrictEqual(['buy-email-box', 'buy-offer-one', 'buy-offer-home']);
+    expect(ids).toStrictEqual(['buy-email-box', 'buy-offer-home', 'buy-offer-one']);
     expect(root.querySelector(testId('buy-privacy'))?.textContent).toBe(t(lang, 'buy.privacy'));
   });
 
@@ -668,6 +668,14 @@ describe('the page’s address box (step 87b2)', () => {
     // Decision 20: each card's name and line; only the Home's card carries the accent's class. On a TV's QR the One's line
     // says it covers the TV that showed the QR (step 90b1); the Home's is the same there.
     const tvRoot = page({ lang, household: HOME });
+    // Q4's promise (step 90b4; the TV's own words, test/buy-words.test.ts), before the offers on both routes; it holds the refund's
+    // days, so no other line names them.
+    for (const each of [root, tvRoot]) {
+      const ids = each.querySelectorAll((e) => ['buy-promise', 'buy-offer-home', 'buy-offer-one'].includes(e.attrs['data-testid'] ?? '')).map((e) => e.attrs['data-testid']);
+      expect(ids).toStrictEqual(['buy-promise', 'buy-offer-home', 'buy-offer-one']);
+      expect(each.querySelector(testId('buy-promise'))!.textContent).toBe(t(lang, 'buy.promise'));
+      expect(each.querySelectorAll((e) => e.tag === 'p' && (e.textContent ?? '').includes('14'))).toHaveLength(1);
+    }
     for (const product of ['one', 'home'] as const) {
       const card = root.querySelector(testId(`buy-offer-${product}`))!;
       const name = card.querySelector(tag('h2'))!;
