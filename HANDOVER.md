@@ -1,4 +1,4 @@
-# Lablo IPTV: relay leg 475 opening prompt (written 2026-12-11 by leg 474)
+# Lablo IPTV: relay leg 476 opening prompt (written 2026-12-11 by leg 475)
 
 You are the next leg of relay run `iptv-20261101-214120`. Worktree `D:/Claude Code PlayGround/IPTV-relay-20261101-214120` (`<wt>` below), branch `relay/iptv-20261101-214120`, repo **`Omarmarei/test-project`** (private; the old `Omarmarei/Lablo` is the archived `Lablo-archive`; never create a repo named `Lablo`).
 
@@ -7,60 +7,52 @@ You are the next leg of relay run `iptv-20261101-214120`. Worktree `D:/Claude Co
 - Everything that waits on Omar is in `D:/Claude Code PlayGround/Lablo-docs/omar-checklist.md` (private repo `Omarmarei/Lablo-docs`): link it, don't copy it.
 - Commit IDs and PR numbers written before 2026-12-10 are the archive's (`Lablo-docs/rewrite/commit-map.txt`). PR numbers here restart at #1 (**#14 is the latest, merged**; none open).
 
-## What leg 474 did (don't redo)
-- **90c2 partial, commit `b30c546b`** (pushed while private, scan clean). The TV's upgrade code and its unit tests:
-  - `STORE_PRODUCTS` (`packages/platform-api/src/index.ts`) = `one, home, upgrade`. Samsung's `SAMSUNG_PRODUCT_IDS` and Paymentwall's `PAYMENTWALL_PRODUCT_IDS` have `upgrade: 'LABLO_HOME_UPGRADE'`. The desktop fake store (`packages/platform-browser/src/fake-store.ts`) sells it at `US$12.00` by default; `?store-upgrade=` sets or drops it.
-  - `apps/tv/src/licence/screens/buy.ts`:
-    - `upgradeOffered(view)`: the token's `code.kind === 'one'` (a code holding a One and no Home);
-    - `buyable` now also takes it, so a covered TV has a Buy button;
-    - `shelfFor(found, owned, view)`: the upgrade in Home's place, then One. A covered TV (`paidFor`: licensed with no end) sees the upgrade alone, or Home alone when the store doesn't sell the upgrade. Any other code never sees the upgrade;
-    - `OFFER_ORDER` = `upgrade, home, one`; `focusedOffer` treats the upgrade as Home;
-    - `paidArrived(view, before)`: a TV covered before it paid waits for its code's holding to grow (a Home, or one more One). Paymentwall's wait (`awaitLicence(held)`) and the QR's (`phone.open(…, (shown) => paidArrived(shown, held))`) use it;
-    - Paymentwall's upgrade calls `startPayment('upgrade')`. A `conflict` answer stops it (`upgradeGone`): notice `changed`, a check, then `load()`. Other failures still open the form. One and Home name no product; the QR names none (the phone picks).
-  - data's `paymentStart` request takes `product?: LicenceProduct` and sends `,"product":"…"` (a bad one throws a TypeError). main.tsx, licence-page.ts and household.ts pass it through.
-  - The Licence page's Buy button says `licence.upgrade` ("Upgrade to Home") on a covered TV (`LicencePage.tsx`).
-  - Words in en-licence, ar, fr and es:
-    - `licence.upgrade` and `licence.buyUpgradeLine` are the website's `buy.upgrade` and `buy.upgradeLine`, pinned in `test/buy-words.test.ts`;
-    - `licence.upgradeChanged` is the refused start's line.
-  - Unit tests: a new describe "the upgrade (decision 20, RELAY step 90c2)" at the end of buy.test.ts (12 tests), plus the store tests, store-products and buy-words.
-  - Gate green: lint, typecheck, `pnpm test` 21102 + 14 skipped. **No e2e, build:tv or text-fit was run.**
-- RELAY.md: a "Partial (leg 474)" note under 90c2 lists what is left, and a progress row was appended at the end.
+## What leg 475 did (don't redo)
+- **90c2 still partial, commit `b5b1876b`** (pushed while private, scan clean). The e2e and a fix:
+  - `packages/data/src/licence-service.test.ts`: the start's `product` is sent last (three products); five bad ones throw, nothing sent.
+  - The fakes sell the upgrade:
+    - `e2e/fake-samsung-billing.ts`: `FAKE_SAMSUNG_ITEMS.upgrade` = `LABLO_HOME_UPGRADE` / "Lablo One to Home", prices US 12, SA 45;
+    - `e2e/fake-pwsmart.ts`: `FAKE_PAYMENTWALL_PRICES.LABLO_HOME_UPGRADE` = 12 USD.
+  - **A fix in `apps/tv/src/licence/screens/buy.ts` `upgradeGone`:** when the check after a refused upgrade finds the TV covered by a Home (`!buyable`), the Buy screen closes (`options.done(false, screen, false)`). Before, it re-read the shelf and offered Home to a TV a Home covers. Unit test: "the upgrade refused because the code holds a Home now" in buy.test.ts.
+  - e2e, each run green on its own:
+    - `licence-samsung.spec.ts` (stand-in), a new test: uncovered (upgrade + One, focus on the upgrade with 2 TVs); covered after a check ("Upgrade to Home", the upgrade alone); bought (`buyItem` with `LABLO_HOME_UPGRADE`, posted as `upgrade`, Home).
+    - `licence-two-tvs-api.spec.ts`: a new fake-store test (B buys a One, then the upgrade; B and A Home; no Buy button). The 90b3 test now also asserts the upgrade row.
+    - `licence-paymentwall-api.spec.ts`, +2 (en-US):
+      - the upgrade: start `product: 'upgrade'` (204), form `LABLO_HOME_UPGRADE`, the TV waits past its own One, then the pingback ends the wait;
+      - the real 409 when the code holds a Home by then: no form, the Licence page says Home.
+    - `licence-phone-api.spec.ts`, +1: a covered TV's QR stays until the upgrade's pingback.
+    - `text-fit.spec.ts`, all 8 green (en/ar/fr/es x 2 sizes): three new looks (`settings-licence-upgrade`, `licence-buy-home` drawn in, `licence-buy-changed`). The walk's `licence-buy` look now shows the upgrade, because its code holds a One.
+  - `docs/architecture.md`: the 90c2 note under decision 20 (after the 90c1 note).
+  - Gate green: lint, typecheck, `pnpm test` 21104 + 14 skipped. Screenshots looked at.
+  - **Not run yet:** `pnpm build:tv`, `pnpm verify`, `verify:web`, mutants.
+- RELAY.md: a "Partial (leg 475)" note under 90c2 lists what is done and what is left, and leg 475's progress row is appended at the end (in this handover's commit).
 
 ## Your steps, in order
-1. `git -C "<wt>" status`: clean apart from gitignored `artifacts/`. `log --oneline -3`: this handover's commit, `b30c546b`, `7491b3f7`. `origin/main` is `10a9baf2`.
-2. Read RELAY.md lines 5943-5948 (90c2, its "Done when" and leg 474's partial note). Read nothing else in RELAY.md.
+1. `git -C "<wt>" status`: clean apart from gitignored `artifacts/`. `log --oneline -3`: this handover's commit, `b5b1876b`, `450ba7b6`. `origin/main` is `10a9baf2`.
+2. Read RELAY.md's 90c2 block only: grep `90c2. \*\*The upgrade on the TV` and read that line plus the next 6. Read nothing else in RELAY.md.
 3. **Finish 90c2**, in this order:
-   1. `packages/data/src/licence-service.test.ts`: add a `paymentStart` case. `product` is sent in the body, none when absent, and a bad one throws. Grep the existing `paymentStart` tests for the fake fetch's body capture.
-   2. `e2e/fake-samsung-billing.ts`: add the upgrade item, `FAKE_SAMSUNG_ITEMS.upgrade` = `LABLO_HOME_UPGRADE` / "Lablo One to Home". Its price goes in `SamsungFakePrice` (US 12.00, SA 45) and in `getProductsList`'s list. Then grep `e2e/` for `FAKE_SAMSUNG_ITEMS`/`data-count` users: the Samsung shelf counts in `licence-samsung-api.spec.ts:195,229` stay the same only on codes with no One.
-   3. e2e, all `-api` specs (they run under e2e:web's `tv` project: use `e2e-web-one.sh`):
-      - **The fake store**, in `e2e/licence-two-tvs-api.spec.ts`, as a new test beside the 90b3 one at :327. Copy its setup: B makes a code, and the test's TV A joins and redeems a One voucher. Then:
-        - B (a trial via `asTrial`) sees upgrade + One, focused on the upgrade;
-        - B buys a One with the fake store;
-        - B, now covered, sees "Upgrade to Home" on the Licence page and the upgrade alone on the Buy screen;
-        - B buys the upgrade: B's token and A's `checkAs` are `licensed` `home`, `codeLicence` `home`, and B's Licence page has no Buy button.
-        - Also re-run the 90b3 test: B's Buy screen now shows the upgrade, and the focus is still `offers/0`.
-      - **Samsung** (`e2e/licence-samsung-api.spec.ts`): a TV on a One code buys `LABLO_HOME_UPGRADE`. The server's DPI stand-in must verify the invoice's item as `upgrade` (`productOfStoreId`).
-      - **LG Paymentwall** (`e2e/licence-paymentwall-api.spec.ts`):
-        - the start's body has `product: 'upgrade'`;
-        - the pingback with goodsid `LABLO_HOME_UPGRADE` ends the wait once the code is Home;
-        - a 409 start shows `licence-buy-notice` `changed`.
-      - **The QR** (`e2e/licence-phone-api.spec.ts`): a covered TV's QR waits until the code's Home.
-      - **A Home code's TVs:** no Buy button.
-      - Look at every new screenshot.
-   4. `e2e/text-fit.spec.ts`: the Buy screen with the upgrade row and the notice, and the Licence page's "Upgrade to Home", in en, ar, fr and es. Its reminders already use `e2e/reminder-clock.ts`.
-   5. `pnpm build:tv` (budgets: licence.js is a lazy file ≤ 200 KB), then `pnpm verify`. Then `verify:web`, because the `-api` specs and the web job need it.
-   6. Mutants: write the list first (e.g. `upgradeOffered` always false, `shelfFor` keeps Home beside the upgrade, `paidArrived` ignoring `before`, `startPayment` going on after a conflict, no product sent). Copy `artifacts/mutate90c1.py`.
-   7. Docs:
-      - an architecture.md note under decision 20;
-      - runbook licence.md (the TV's upgrade offer and the start's product);
-      - the fake store's `?store-upgrade=` in the runbook that lists the desktop store's query.
-   8. Tick 90c2, then **open the one 90c PR** (90c0+90c1+90c2) and follow "CI and the merge" below.
-4. Then **90e** (line ~5950; its own PR; the migration needs Omar's word; drop `BuyerReminder` and the household columns there), **88** (line 5428; its own PR), then **93** (the admin-panel question: the leg that ticks the last other relay-buildable step ends as needs-you with it).
+   1. Docs:
+      - `docs/runbooks/licence.md` "What support does" (line ~220): a short item on the TV's upgrade offer. Every TV of a One code sees it; the start names `upgrade`; a 409 means the code changed.
+      - `docs/store/screenshots.md` row 14: add `&store-upgrade=<price>` (the desktop fake store's query, `packages/platform-browser/src/fake-store.ts`).
+   2. `pnpm build:tv` (`build.sh`; budget: licence.js is a lazy file ≤ 200 KB), then `pnpm verify`. Then `verify:web` (`verify-web.sh`). It runs every `-api` spec together, including leg 475's four new tests, which so far ran only one by one.
+   3. Mutants. Write the list first, in the format of `artifacts/mutate90c1.py` (copy it). Each mutant and the test that should kill it:
+      - `upgradeOffered` always false: buy.test "is offered on every TV…", e2e two-tvs;
+      - `shelfFor` keeps Home beside the upgrade: buy.test "shelfFor…";
+      - `paidArrived` ignores `before`: buy.test "paidArrived…" and "a covered TV paid for the upgrade waits…";
+      - `startPayment` goes on after a conflict: buy.test "the upgrade's start names it; refused…";
+      - no product sent: licence-service.test's new case, and buy.test;
+      - `upgradeGone` always calls `load()`: buy.test "…holds a Home now";
+      - `LicencePage` always says `licence.buy`: buy.test "the page's Buy button says…".
+      Count a kill only after reading which check failed.
+   4. Tick 90c2, with your row appended at RELAY.md's end. Then **open the one 90c PR** (90c0+90c1+90c2) and follow "CI and the merge" below.
+4. Then **90e** (grep `90e.`; its own PR; the migration needs Omar's word; it drops `BuyerReminder` and the household columns), then **88** (grep `- \[ \] 88.`; its own PR), then **93** (the admin-panel question: the leg that ticks the last other relay-buildable step ends as needs-you with it).
 
 ## Git state to expect
 - `<wt>` on `relay/iptv-20261101-214120` at this handover's commit, over:
-  - `b30c546b` (90c2 partial);
-  - `7491b3f7` (leg 474's opening handover);
+  - `b5b1876b` (90c2 e2e + fix);
+  - `450ba7b6` (leg 475's opening handover);
+  - `b30c546b` (90c2's TV code);
+  - `7491b3f7`;
   - `a7c6fde9` (90c1);
   - `efa47136` (90c0);
   - `a9da74dd`, `42e6bbfe`, `99ce69cb`;
@@ -69,21 +61,22 @@ You are the next leg of relay run `iptv-20261101-214120`. Worktree `D:/Claude Co
 - **Environment:**
   - Before any pnpm or node tool: `export NODE_OPTIONS="--require \"D:/Claude Code PlayGround/IPTV-relay-20261101-214120/.cache/rollup-wasm/hook.cjs\""` (a literal D:/ path).
   - For e2e: `export LABLO_E2E_PORT=5395`.
-  - For web tests on Postgres: `export LABLO_TEST_DATABASE=lablo_test_474` (any `lablo_test_<x>` works).
-  - The Docker containers `lablo-web-*` are up.
-- **Scripts** are in `C:/Users/Omarm/.claude/jobs/f4ae9ad1/tmp/`, with their `T=` pointing there. Copy them into your own job tmp and fix the `T=` with sed or Write:
+  - For web tests on Postgres: `export LABLO_TEST_DATABASE=lablo_test_475` (any `lablo_test_<x>` works).
+  - The Docker containers `lablo-web-*` are up. `apps/web/.next` was built at 15:58 and is current: no `apps/web` change since.
+- **Scripts** are in `C:/Users/Omarm/.claude/jobs/c72343c9/tmp/`, with their `T=` pointing there. Copy them into your own job tmp, then fix the `T=` with `sed -i 's#jobs/c72343c9/tmp#jobs/<yours>/tmp#g'`:
   - `gate.sh`;
-  - `e2e-some.sh <log> <specs> [-g …]`;
-  - `e2e-web-one.sh <log> "<specs> --project=phone|tv|remote" [grep]`;
+  - `e2e-some.sh <log> <specs> [-g …]` (chromium);
+  - `e2e-web-one.sh <log> "<specs> --project=tv" [grep]`;
   - `verify-web.sh`, `build-web.sh`, `build.sh`;
   - `wait-ci.sh <PR>`, `wait-deploy.sh <sha>`.
+- Logs carry colour codes: read them through `sed -e 's/\x1b\[[0-9;]*m//g'`.
 - Web unit tests (`apps/web/test/*.test.ts`) run under the ROOT vitest config.
 
 ## CI and the merge (for the group PR)
 **One `gh` visibility or merge call per Bash call, each in its own message.**
 1. Scan: `node "<wt>/.github/scripts/secrets-scan.mjs" --remotes --not origin/main` and `... origin/main..HEAD` (exit 0 = clean).
 2. Flip public: `gh repo edit Omarmarei/test-project --visibility public --accept-visibility-change-consequences`.
-3. `gh pr create -R Omarmarei/test-project --base main --head relay/iptv-20261101-214120 --title … --body-file …`. The body names 90c0, 90c1 and 90c2.
+3. `gh pr create -R Omarmarei/test-project --base main --head relay/iptv-20261101-214120 --title … --body-file …`. The body names 90c0, 90c1 and 90c2, and the `upgradeGone` fix.
 4. Wait ~20 s, then run `wait-ci.sh <N>` in the background (15 checks with `gate`, ~25-30 min).
 5. **A failure:**
    - `gh pr checks <N> -R … --json name,link`;
@@ -110,10 +103,11 @@ You are the next leg of relay run `iptv-20261101-214120`. Worktree `D:/Claude Co
   - Q3: the beta voucher is Home.
   - Q6: the reminders went.
   - Q7: Egypt's price sells only to a TV's QR until 90e.
-- **Leg 474's engineering choices (Omar can overrule):**
+- **Leg 475's engineering choice (Omar can overrule):** a refused upgrade whose check finds a Home closes the Buy screen with no thanks. The Licence page then says Home, so the "changed" line is never seen in that case; it still shows when the code lost its One.
+- **Leg 474's:**
   - A covered TV is offered the upgrade alone (a One bought there would cover another TV under "This TV").
-  - The start names a product only for the upgrade.
-  - A Samsung upgrade gets no pre-check: the payment start is Paymentwall's, and the server keeps a Samsung upgrade bought with no One (leg 472's choice).
+  - The start names a product only for the upgrade; the QR's names none.
+  - A Samsung upgrade gets no pre-check.
   - A store account that holds the upgrade gets Home instead.
 - **Leg 472's:**
   - The QR page shows the upgrade in Home's place.
@@ -126,23 +120,22 @@ You are the next leg of relay run `iptv-20261101-214120`. Worktree `D:/Claude Co
 - **Omar:** "Always merge without my confirmation." No more secrets reminders. Cap 700. Production migrations stay his word each time. Ask the admin-panel question at the plan's end (step 93).
 
 ## Gotchas
-- **`paidFor` vs `paidArrived`:**
-  - a covered TV is `paidFor` at once, so any new wait (a store's or the QR's) must pass the state from before the purchase, or it ends immediately;
-  - `licence-page.ts` builds the Buy host itself: a new host member must be forwarded there too (as `paymentStart`'s product is).
-- **The `-api` specs run only under e2e:web's `tv` project**, not plain `pnpm e2e`. Use `e2e-web-one.sh`, and `pnpm build:web` first when `.next` is stale or a web mutant ran.
+- **Samsung purchases can't reach the real server in e2e**: its DPI hosts are hard-coded. The Samsung buy flow lives in the stand-in spec. The stand-in sends `codeLicence` only as the test sets it.
+- **Every Buy-screen purchase runs a create first**, so a TV that made its code earlier shows two `/v1/licence/household` POSTs.
+- **Covering a TV by a voucher on the real API:** see `coveredByOne` in `licence-paymentwall-api.spec.ts`. It reads the create's body from `front.received`, POSTs `/redeem`, then `unroute(CHECK)` and `checkNow`.
+- **`paidFor` vs `paidArrived`:** a covered TV is `paidFor` at once, so any wait must pass the state from before the purchase. `licence-page.ts` builds the Buy host itself: a new host member must be forwarded there too.
+- **The `-api` specs run only under e2e:web's `tv` project**, not plain `pnpm e2e`. Use `pnpm build:web` first when `.next` is stale or a web mutant ran.
 - **A new spec that sets a reminder in the guide must use `e2e/reminder-clock.ts`**, or it fails at XX:59.
-- **Removing or adding a TV button breaks the `-api` specs that count buttons:** grep `e2e/*-api.spec.ts`. A covered One TV's Licence page now has 5 buttons (`check, show, tvs, buy, close`).
-- **The buy page reads the database** (`qrUpgradable` on `/buy?h=`).
-- **Mutation runner:** `artifacts/mutate87g1.py`'s, imported by each step's script. Copy `artifacts/mutate90c1.py` for the list format, and set `base.ENV['LABLO_TEST_DATABASE']` for the Postgres groups.
-- **French catalogs put a no-break space (U+00A0) before `:`** (`licence.makeConflict`). Edit/Write turn backslash-u escapes into raw characters: build them with `String.fromCharCode`, or avoid the colon (leg 474 did).
-- **Write patch scripts with Write, never a heredoc** (memory `use-write-tool-for-doc-batches`).
-- **`git commit -F - -- <path>`** commits only that path.
-- **The context check is at 270k.** This leg spent ~170k reading before the first edit. Read only the lines named above, and log test and e2e output to files.
-- **Memory pressure:** "exited unexpectedly (code=3221225794)" means rerun the later specs alone. Run heavy checks one at a time.
+- **Removing or adding a TV button breaks the `-api` specs that count buttons:** grep `e2e/*-api.spec.ts`. A covered One TV's Licence page has 5 buttons (`check, show, tvs, buy, close`); a Home TV's has 4.
+- **Mutation runner:** `artifacts/mutate87g1.py`'s, imported by each step's script. Set `base.ENV['LABLO_TEST_DATABASE']` for the Postgres groups.
+- **French catalogs put a no-break space (U+00A0) before `:`**. Edit/Write turn backslash-u escapes into raw characters.
+- **Write patch scripts with Write, never a heredoc.** `git commit -F - -- <path>` commits only that path.
+- **The context check is at 270k.** Leg 475 hit it after the e2e, with the build, verify and mutants left. Log all test output to files.
+- **Memory pressure:** "exited unexpectedly (code=3221225794)" means rerun the later specs alone. Run heavy checks one at a time (text-fit takes 3.7 min).
 - **Known flakes:**
   - `player-media.spec.ts:937`, `live-preview.spec.ts:235`, `search-throttled.spec.ts`;
   - under load: `phone-remote-api:2203` and `:2500`, `remote-page-api:2449` and `:2509`, `licence-phone-api:107`, `licence-household.spec.ts:131`, `backup-settings.spec.ts:290`, `channel-logos.spec.ts:121`, `backup.spec.ts:106` (ar).
-- **Shell:** foreground `sleep` is refused; no `jq` (use `gh --jq`); never run prettier; no `cd X && …` compounds; never end a reply on a status line without a tool call.
+- **Shell:** foreground `sleep` is refused; no `jq` (use `gh --jq`); never run prettier; no `cd X && …` compounds; never end a reply on a status line without a tool call (with a background command running, ending the turn is fine: its notice resumes the leg).
 
 ## Working rules
 - **Never call EnterWorktree. Never leave the leg with the repo public.**
@@ -156,7 +149,8 @@ You are the next leg of relay run `iptv-20261101-214120`. Worktree `D:/Claude Co
 - **Press these keys (92e, live)**, in `pnpm dev`:
   - Live, a group on the rail, then Search (or BLUE): "In <group>". DOWN goes to "Search everything".
   - Movies: UP to the magnifier.
-- **Seen, not fixed:** in Arabic the website's US price reads `$US 24.99`, because the RTL button doesn't isolate the price (fix: LRI…PDI around it).
+- **Press these keys (90c2, after its PR)**, in `pnpm dev`: there is no desktop way to make a One code without the API. The e2e screenshots `licence-upgrade-en-{page,buy,paymentwall}` and `text-fit/*-licence-buy*` show it.
+- **Seen, not fixed:** in Arabic the website's US price reads `$US 24.99`, because the RTL button doesn't isolate the price (fix: LRI…PDI around it). The TV's Arabic Buy screen reads `US$12.00` correctly.
 - **Samsung follow-up** (reopened ticket):
   - Q3 yes/no with Checkout present;
   - `sbox-checkoutapi` as DEV;
@@ -166,12 +160,12 @@ You are the next leg of relay run `iptv-20261101-214120`. Worktree `D:/Claude Co
 - **Drafts worth a native look:**
   - the French and Spanish words;
   - the Arabic One/Home sentences (website, listings, terms, privacy);
-  - the upgrade's words, on the website and now on the TV.
+  - the upgrade's words, on the website and on the TV.
 - **Waiting on others:** Paymentwall's reply.
 - **His next manual items** (omar-checklist): the lawyer brief; the Samsung Partner application and DPI bank details; French and Spanish reviewers; beta testers.
 - **At the first paid sale:** Vercel Pro, Workers Paid with spend limits, Neon Launch if needed. **The config expires on 2027-06-07.**
-- **Legs:** cap 700; leg 475 is next, 225 left. About 6-8 legs finish the relay-buildable work:
-  - 90c2: 1-2 more, then the group PR;
+- **Legs:** cap 700; leg 476 is next, 224 left. About 6-8 legs finish the relay-buildable work:
+  - 90c2: 1 more, then the group PR;
   - 90e: 2-3, with Omar's word on the migration;
   - 88: about 2;
   - then step 93's question.
