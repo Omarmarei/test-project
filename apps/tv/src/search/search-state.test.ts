@@ -1,12 +1,29 @@
-import type { CatalogItem, ContentKind, SearchHit, SearchResult } from '@lablo/core';
+import type { CatalogItem, ContentKind, DeviceTier, SearchHit, SearchResult } from '@lablo/core';
 import type { CancelToken, ItemRef, LoadedProfile, ProfileDoc, SearchRequest, SourceRecord } from '@lablo/data';
 import { CancelError, emptyProfile } from '@lablo/data';
 import type { Intent, KeyLike, TextKey } from '@lablo/platform-api';
 import type { EditableLike } from '@lablo/ui';
-import { SCREEN, createNavigator } from '@lablo/ui';
+import { LAYOUT, SCREEN, createNavigator } from '@lablo/ui';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import type { Timers } from '../live/live-state';
+import { LIVE } from '../live/live-state';
 import type { SearchEngine } from './search-state';
-import { SEARCH, SEARCH_BODY, SEARCH_FIELD, SEARCH_FIELD_ID, SEARCH_RESULTS, SEARCH_SCREEN, SEARCH_VISIBLE, createSearch } from './search-state';
+import {
+  SEARCH,
+  SEARCH_BODY,
+  SEARCH_FIELD,
+  SEARCH_FIELD_ID,
+  SEARCH_FILTERS,
+  SEARCH_FILTER_ORDER,
+  SEARCH_KINDS,
+  SEARCH_RESULTS,
+  SEARCH_ROWS_SHOWN,
+  SEARCH_ROW_HEIGHT,
+  SEARCH_SCREEN,
+  createSearch,
+  gridRowsShown,
+  tilesAcross,
+} from './search-state';
 
 const S1: SourceRecord = { id: 's1', type: 'm3u', name: 'Home', url: 'http://lists.test/a.m3u', added: 1 };
 const S2: SourceRecord = {
@@ -32,7 +49,7 @@ function catalogItem(i: number): CatalogItem {
     normName: `lablo ${kind} ${i}`,
     group: `Group ${i % 3}`,
     url: kind === 'series' ? '' : `http://panel.test/${i}.ts`,
-    logo: null,
+    logo: `http://img.test/${i}.png`,
     epgId: null,
     tvgName: null,
     matchName: null,
@@ -58,7 +75,7 @@ interface Held {
   readonly reject: (error: unknown) => void;
 }
 
-/** The data engine: the catalog's names searched by their words, each kind held or failed on demand. */
+/** The data engine: the catalog's names searched by their words in the kinds asked, each call held or failed on demand. */
 class FakeEngine implements SearchEngine {
   doc: ProfileDoc = { ...emptyProfile(), sources: [S1, S2] };
   readonly finds: SearchRequest[] = [];
@@ -113,7 +130,10 @@ class FakeEngine implements SearchEngine {
       () => {
         const words = req.query.toLowerCase().split(' ').filter((w) => w !== '');
         const found: SearchHit[] = [];
-        for (const item of CATALOG) if (words.every((w) => item.normName.indexOf(w) !== -1)) found.push(hitOf(CATALOG.indexOf(item)));
+        for (const item of CATALOG) {
+          if (req.kinds !== undefined && req.kinds.indexOf(item.kind) === -1) continue;
+          if (words.every((w) => item.normName.indexOf(w) !== -1)) found.push(hitOf(CATALOG.indexOf(item)));
+        }
         return { query: req.query, hits: found.slice(0, req.limit), total: found.length };
       },
       cancel,
@@ -131,9 +151,36 @@ class FakeEngine implements SearchEngine {
     return this.answer('items', () => refs.map(at));
   }
 
-  /** The first row of each read. */
+  /** The first tile of each read, by its catalog number. */
   pages(): number[] {
     return this.reads.map((r) => r[0]!);
+  }
+
+  /** Lets every held search go. */
+  release(): void {
+    this.held.find.splice(0).forEach((h) => h.resolve());
+  }
+}
+
+/** The images' rest timer: run by hand. */
+class FakeTimers implements Timers {
+  private next = 1;
+  readonly waiting = new Map<number, () => void>();
+
+  set(run: () => void): unknown {
+    const id = this.next++;
+    this.waiting.set(id, run);
+    return id;
+  }
+
+  clear(handle: unknown): void {
+    this.waiting.delete(handle as number);
+  }
+
+  run(): void {
+    const due = Array.from(this.waiting.values());
+    this.waiting.clear();
+    due.forEach((run) => run());
   }
 }
 
@@ -141,7 +188,7 @@ const flush = async (): Promise<void> => {
   for (let i = 0; i < 20; i += 1) await Promise.resolve();
 };
 
-function setup(engine = new FakeEngine()) {
+function setup(engine = new FakeEngine(), tier: DeviceTier = 'full') {
   const nav = createNavigator({
     root: { id: 'live', zones: [{ kind: 'list', id: 'header', axis: 'horizontal', count: 5 }] },
     rootBack: 'exit-dialog',
@@ -176,7 +223,8 @@ function setup(engine = new FakeEngine()) {
     textKey: (event: KeyLike): TextKey | null => (event.key === 'Enter' ? 'done' : event.key === 'Escape' ? 'close' : null),
     onSoftKeyboard: () => () => undefined,
   };
-  const search = createSearch({ nav, engine, select, platform, find, now: () => 10_000 });
+  const timers = new FakeTimers();
+  const search = createSearch({ nav, engine, select, platform, find, now: () => 10_000, tier: () => tier, timers });
   const at = (): string => {
     const f = nav.snapshot();
     return `${f.screen} · ${f.zone} ${f.index}`;
@@ -185,21 +233,30 @@ function setup(engine = new FakeEngine()) {
     for (const key of keys) nav.handle(key);
     await flush();
   };
-  /** The rows `from` to `to - 1` by their catalog numbers (`-` for one not read). */
-  const rows = (from: number, to: number): string[] => {
+  /** Kind `kind`'s tiles `from` to `to - 1` by their catalog numbers (`-` for one not read). */
+  const tiles = (kind: ContentKind, from: number, to: number): string[] => {
     const out: string[] = [];
     for (let i = from; i < to; i += 1) {
-      const row = search.row(i);
-      out.push(row === null ? '-' : row.key.split(':')[3]!);
+      const tile = search.item(kind, i);
+      out.push(tile === null ? '-' : tile.key.split(':')[3]!);
     }
     return out;
   };
-  return { nav, engine, select, input, search, at, press, rows, following: () => following };
+  /** Kind `kind`'s tiles `from` to `to - 1` with an image to draw, by their catalog numbers. */
+  const images = (kind: ContentKind, from: number, to: number): number[] => {
+    const out: number[] = [];
+    for (let i = from; i < to; i += 1) {
+      const url = search.image(kind, i);
+      if (url !== undefined) out.push(Number(url.split('/').pop()!.split('.')[0]));
+    }
+    return out;
+  };
+  return { nav, engine, select, input, search, timers, at, press, tiles, images, following: () => following };
 }
 
 /** Opens the screen and lets the profile's read land. */
-async function opened(engine = new FakeEngine()) {
-  const t = setup(engine);
+async function opened(engine = new FakeEngine(), tier: DeviceTier = 'full') {
+  const t = setup(engine, tier);
   t.search.open();
   await flush();
   return t;
@@ -210,23 +267,48 @@ afterEach(() => {
 });
 
 describe('the search screen’s layout numbers', () => {
-  it('fits 7 rows of 88 px under the header and the search field', () => {
+  it('fits two rows of "All", or a kind’s grid, under the header and the field with its filters', () => {
     expect(SEARCH_BODY).toBe(SCREEN.height - 2 * SCREEN.safeY - 56 - 24 - 150 - 16);
-    expect(SEARCH_VISIBLE).toBe(7);
-    expect(SEARCH_VISIBLE * (SEARCH.rowHeight + SEARCH.rowGap) - SEARCH.rowGap).toBeLessThanOrEqual(SEARCH_BODY);
+    expect(SEARCH_BODY).toBe(726);
+    expect(SEARCH_ROW_HEIGHT).toBe(44 + 12 + LAYOUT.posterHeight);
+    expect(SEARCH_ROWS_SHOWN).toBe(2);
+    // The two tallest rows fit, so any two do (a channel row is shorter).
+    expect(2 * SEARCH_ROW_HEIGHT + SEARCH.rowGap).toBeLessThanOrEqual(SEARCH_BODY);
+    // Six channel tiles or eight posters across; four rows of channels or two of posters down.
+    expect(SEARCH_KINDS.map((kind) => [tilesAcross(kind), gridRowsShown(kind)])).toEqual([
+      [6, 4],
+      [8, 2],
+      [8, 2],
+    ]);
+    expect(6 * LAYOUT.tileWidth + 5 * SEARCH.tileGap).toBeLessThanOrEqual(LIVE.width);
+    expect(8 * LAYOUT.posterWidth + 7 * SEARCH.tileGap).toBeLessThanOrEqual(LIVE.width);
+    expect(4 * LAYOUT.tileHeight + 3 * SEARCH.tileGap).toBeLessThanOrEqual(SEARCH_BODY);
     expect([SEARCH.page, SEARCH.limit]).toEqual([20, 200]);
-    expect([SEARCH_SCREEN, SEARCH_FIELD, SEARCH_RESULTS, SEARCH_FIELD_ID]).toEqual(['search', 'field', 'results', 'search-field']);
+    expect([SEARCH_SCREEN, SEARCH_FIELD, SEARCH_FILTERS, SEARCH_RESULTS, SEARCH_FIELD_ID]).toEqual(['search', 'field', 'filters', 'results', 'search-field']);
+    expect(SEARCH_FILTER_ORDER).toEqual(['all', 'live', 'movie', 'series']);
   });
 });
 
 describe('the search screen', () => {
-  it('opens on the field with nothing typed, and OK there opens the keyboard', async () => {
+  it('opens on the field with nothing typed and "All" chosen, and OK there opens the keyboard', async () => {
     const t = await opened();
     expect(t.at()).toBe('search · field 0');
     expect(t.search.screen.value).not.toBeNull();
-    expect([t.search.status.value, t.search.query.value, t.search.count.value, t.search.total.value]).toEqual(['idle', '', 0, 0]);
+    expect([t.search.status.value, t.search.query.value, t.search.filter.value, t.search.layout.value, t.search.count.value, t.search.total.value]).toEqual(['idle', '', 'all', 'all', 0, 0]);
+    expect(t.search.rows.value).toEqual([]);
     expect(t.engine.profiles).toBe(1);
     expect(t.engine.finds).toEqual([]);
+    // The filters at the field's end, and back; nothing below.
+    await t.press('RIGHT');
+    expect(t.at()).toBe('search · filters 0');
+    await t.press('RIGHT', 'RIGHT', 'RIGHT', 'RIGHT');
+    expect(t.at()).toBe('search · filters 3');
+    await t.press('DOWN');
+    expect(t.at()).toBe('search · filters 3');
+    await t.press('LEFT', 'LEFT', 'LEFT', 'LEFT');
+    expect(t.at()).toBe('search · field 0');
+    await t.press('DOWN');
+    expect(t.at()).toBe('search · field 0');
     await t.press('OK');
     expect(t.input.focused).toBe(1);
     expect(t.search.editor.editing.value).toBe(SEARCH_FIELD_ID);
@@ -235,27 +317,111 @@ describe('the search screen', () => {
     expect(t.engine.profiles).toBe(1);
   });
 
-  it('searches each change of the text over the profile’s sources, and reads only the first pages', async () => {
+  it('searches each change of the text once per kind with "All", each row with its own count, and reads only the first pages', async () => {
     const t = await opened();
-    t.search.setQuery('live');
+    t.search.setQuery('lablo');
     expect(t.search.status.value).toBe('searching');
-    expect(t.search.query.value).toBe('live');
     await flush();
-    expect(t.engine.finds).toEqual([{ query: 'live', sources: ['s1', 's2'], limit: 200 }]);
-    expect([t.search.status.value, t.search.answered.value, t.search.count.value, t.search.total.value]).toEqual(['ready', 'live', 200, 300]);
-    // The window (7 rows) and one window below: the first page alone.
-    expect(t.engine.pages()).toEqual([0]);
-    expect(t.rows(0, 21)).toEqual([...Array.from({ length: 20 }, (_v, i) => String(i)), '-']);
-    expect(t.search.hit(3)).toEqual(hitOf(3));
-    expect(t.search.hit(200)).toBeNull();
-    // Fewer than the limit: every match listed.
+    expect(t.engine.finds).toEqual(SEARCH_KINDS.map((kind) => ({ query: 'lablo', kinds: [kind], sources: ['s1', 's2'], limit: 200 })));
+    // The three asks share one cancel.
+    expect(new Set(t.engine.tokens).size).toBe(1);
+    expect([t.search.status.value, t.search.answered.value, t.search.layout.value, t.search.count.value, t.search.total.value]).toEqual(['ready', 'lablo', 'all', 350, 450]);
+    expect(t.search.rows.value).toEqual(['live', 'movie', 'series']);
+    expect(SEARCH_KINDS.map((kind) => [t.search.listed(kind), t.search.matched(kind), t.search.zoneOf(kind)])).toEqual([
+      [200, 300, 'live'],
+      [100, 100, 'movie'],
+      [50, 50, 'series'],
+    ]);
+    // Each row's window and one window after it: its first page alone.
+    expect(t.engine.pages()).toEqual([0, 300, 400]);
+    expect(t.tiles('live', 0, 21)).toEqual([...Array.from({ length: 20 }, (_v, i) => String(i)), '-']);
+    expect(t.tiles('movie', 0, 2)).toEqual(['300', '301']);
+    expect(t.tiles('series', 19, 21)).toEqual(['419', '-']);
+    expect(t.search.hit('series', 3)).toEqual(hitOf(403));
+    expect(t.search.hit('live', 200)).toBeNull();
+    // A kind with nothing has no row.
     t.search.setQuery('movie 31');
     await flush();
-    expect([t.search.count.value, t.search.total.value]).toEqual([11, 11]);
-    expect(t.rows(0, 3)).toEqual(['310', '311', '312']);
+    expect(t.search.rows.value).toEqual(['movie']);
+    expect([t.search.count.value, t.search.total.value, t.search.listed('live'), t.search.matched('live')]).toEqual([11, 11, 0, 0]);
+    expect(t.tiles('movie', 0, 3)).toEqual(['310', '311', '312']);
   });
 
-  it('keeps the last rows while the next text is searched, and drops older answers', async () => {
+  it('searches the filter’s kind alone as a grid; a refilter keeps the text, and the focus on its button', async () => {
+    const t = await opened();
+    // Nothing typed: a filter searches nothing.
+    t.search.setFilter('series');
+    await flush();
+    expect([t.search.filter.value, t.search.layout.value, t.engine.finds.length]).toEqual(['series', 'series', 0]);
+    t.search.setFilter('all');
+    t.search.setQuery('lablo');
+    await flush();
+    t.engine.finds.length = 0;
+    t.engine.reads.length = 0;
+    await t.press('RIGHT', 'RIGHT', 'RIGHT', 'OK');
+    expect(t.at()).toBe('search · filters 2');
+    expect(t.engine.finds).toEqual([{ query: 'lablo', kinds: ['movie'], sources: ['s1', 's2'], limit: 200 }]);
+    expect([t.search.query.value, t.search.filter.value, t.search.layout.value, t.search.status.value]).toEqual(['lablo', 'movie', 'movie', 'ready']);
+    expect(t.search.rows.value).toEqual(['movie']);
+    expect([t.search.count.value, t.search.total.value, t.search.listed('live'), t.search.zoneOf('movie')]).toEqual([100, 100, 0, SEARCH_RESULTS]);
+    // The grid: 8 across, two rows in view, so its first page (and the second for the window after).
+    expect(t.engine.pages()).toEqual([300, 320]);
+    // DOWN past the empty rows to the grid; DOWN a row; UP to the field, RIGHT to the filter chosen.
+    await t.press('DOWN');
+    expect(t.at()).toBe('search · results 0');
+    await t.press('DOWN', 'RIGHT');
+    expect(t.at()).toBe('search · results 9');
+    await t.press('UP', 'UP');
+    expect(t.at()).toBe('search · field 0');
+    await t.press('RIGHT');
+    expect(t.at()).toBe('search · filters 2');
+    // The same filter again searches nothing; "Series" takes the shows and a playlist's episodes (the worker's `series`).
+    await t.press('OK');
+    expect(t.engine.finds.length).toBe(1);
+    await t.press('RIGHT', 'OK');
+    expect(t.engine.finds.pop()).toEqual({ query: 'lablo', kinds: ['series'], sources: ['s1', 's2'], limit: 200 });
+    expect([t.search.count.value, t.search.listed('series'), t.search.listed('movie')]).toEqual([50, 50, 0]);
+    // Back to "All": a row per kind again, from the start.
+    await t.press('LEFT', 'LEFT', 'LEFT', 'OK');
+    expect(t.at()).toBe('search · filters 0');
+    expect([t.search.layout.value, t.search.count.value]).toEqual(['all', 350]);
+    expect(t.search.rows.value).toEqual(['live', 'movie', 'series']);
+    await t.press('DOWN');
+    expect(t.at()).toBe('search · live 0');
+  });
+
+  it('moves between the filters and the rows: DOWN to the first row with tiles, UP from the rows to the field, Back to the field', async () => {
+    const t = await opened();
+    t.search.setQuery('movie');
+    await flush();
+    await t.press('RIGHT', 'RIGHT', 'DOWN');
+    expect(t.at()).toBe('search · movie 0');
+    await t.press('DOWN');
+    expect(t.at()).toBe('search · movie 0');
+    await t.press('UP');
+    expect(t.at()).toBe('search · field 0');
+    await t.press('RIGHT', 'BACK');
+    expect(t.at()).toBe('search · field 0');
+    expect(t.search.screen.value).not.toBeNull();
+    // "All"'s rows: two in view, the view following the focus.
+    t.search.setQuery('lablo');
+    await flush();
+    await t.press('DOWN');
+    expect([t.at(), t.search.top.value]).toEqual(['search · live 0', 0]);
+    await t.press('RIGHT', 'RIGHT', 'DOWN');
+    expect([t.at(), t.search.top.value]).toEqual(['search · movie 0', 0]);
+    await t.press('DOWN');
+    expect([t.at(), t.search.top.value]).toEqual(['search · series 0', 1]);
+    await t.press('DOWN', 'UP');
+    expect([t.at(), t.search.top.value]).toEqual(['search · movie 0', 1]);
+    // Each row keeps its place.
+    await t.press('UP');
+    expect([t.at(), t.search.top.value]).toEqual(['search · live 2', 0]);
+    await t.press('UP');
+    expect(t.at()).toBe('search · field 0');
+  });
+
+  it('keeps the last tiles while the next text or filter is searched, and drops older answers', async () => {
     const engine = new FakeEngine();
     const t = await opened(engine);
     t.search.setQuery('movie');
@@ -264,21 +430,31 @@ describe('the search screen', () => {
     t.search.setQuery('movie 3');
     t.search.setQuery('movie 31');
     expect(t.search.status.value).toBe('searching');
-    expect(t.search.answered.value).toBe('movie');
-    expect(t.search.count.value).toBe(100);
-    expect(t.rows(0, 2)).toEqual(['300', '301']);
+    expect([t.search.answered.value, t.search.count.value]).toEqual(['movie', 100]);
+    expect(t.tiles('movie', 0, 2)).toEqual(['300', '301']);
     // The search before each new one is cancelled (here before the profile's read let it go; the
     // first had answered: cancelling it does nothing).
     await flush();
-    expect(engine.tokens.map((token) => token.cancelled)).toEqual([true, true, false]);
-    expect(engine.held.find.length).toBe(1);
-    expect(t.search.status.value).toBe('searching');
+    expect(engine.tokens.map((token) => token.cancelled)).toEqual([true, true, true, true, true, true, false, false, false]);
+    expect(engine.held.find.length).toBe(3);
+    // The rows come only once every kind has answered.
+    engine.held.find.shift()!.resolve();
     engine.held.find.shift()!.resolve();
     await flush();
+    expect(t.search.status.value).toBe('searching');
+    engine.release();
+    await flush();
     expect([t.search.answered.value, t.search.count.value]).toEqual(['movie 31', 11]);
+    // A refilter keeps the tiles as laid out until its answer comes.
+    t.search.setFilter('movie');
+    expect([t.search.status.value, t.search.layout.value, t.search.rows.value]).toEqual(['searching', 'all', ['movie']]);
+    await flush();
+    engine.release();
+    await flush();
+    expect([t.search.status.value, t.search.layout.value, t.search.count.value]).toEqual(['ready', 'movie', 11]);
     // An engine that answers a cancelled search anyway: the older answer is dropped.
     engine.honoursCancel = false;
-    t.search.setQuery('series');
+    t.search.setFilter('series');
     await flush();
     t.search.setQuery('series 44');
     await flush();
@@ -290,79 +466,105 @@ describe('the search screen', () => {
     expect([t.search.answered.value, t.search.count.value]).toEqual(['series 44', 10]);
   });
 
-  it('searches nothing for spaces, and clears the rows when the text is gone', async () => {
+  it('searches nothing for spaces, and clears the tiles when the text is gone', async () => {
     const t = await opened();
     t.search.setQuery('live 1');
     await flush();
     expect(t.search.count.value).toBeGreaterThan(0);
-    await t.press('DOWN', 'DOWN');
-    expect(t.at()).toBe('search · results 1');
+    await t.press('DOWN', 'RIGHT');
+    expect(t.at()).toBe('search · live 1');
     t.search.setQuery('   ');
     await flush();
-    expect(t.engine.finds.length).toBe(1);
+    expect(t.engine.finds.length).toBe(3);
     expect([t.search.status.value, t.search.answered.value, t.search.count.value, t.search.total.value]).toEqual(['idle', '', 0, 0]);
-    expect(t.search.row(0)).toBeNull();
-    expect(t.search.hit(0)).toBeNull();
-    // The focus leaves the empty list for the field, and DOWN finds no list.
+    expect(t.search.rows.value).toEqual([]);
+    expect(t.search.item('live', 0)).toBeNull();
+    expect(t.search.hit('live', 0)).toBeNull();
+    // The focus leaves the empty row for the field, and DOWN finds no row.
     expect(t.at()).toBe('search · field 0');
     await t.press('DOWN');
     expect(t.at()).toBe('search · field 0');
   });
 
-  it('starts new text’s rows at the top, and reads the pages around the window as it moves', async () => {
+  it('starts new text’s tiles at the start, and reads the pages around each row’s window as it moves', async () => {
     const engine = new FakeEngine();
     const t = await opened(engine);
     t.search.setQuery('live');
     await flush();
     await t.press('DOWN');
-    expect(t.at()).toBe('search · results 0');
-    // Down to row 13: the window is rows 7–13, so rows 0–20: row 20 is the second page's first.
-    for (let i = 0; i < 13; i += 1) await t.press('DOWN');
-    expect(t.at()).toBe('search · results 13');
+    expect(t.at()).toBe('search · live 0');
+    // To tile 13: the window is tiles 8–13, so tiles 2–19 are wanted: the first page.
+    for (let i = 0; i < 13; i += 1) await t.press('RIGHT');
+    expect(t.at()).toBe('search · live 13');
+    expect(engine.pages()).toEqual([0]);
+    // To tile 15: the window is tiles 10–15, so tiles 4–21: the second page too.
+    await t.press('RIGHT', 'RIGHT');
     expect(engine.pages()).toEqual([0, 20]);
-    // Down to row 15: the window is rows 9–15, so the pages of rows 2–29.
-    for (let i = 0; i < 2; i += 1) await t.press('DOWN');
-    expect(t.at()).toBe('search · results 15');
-    expect(engine.pages()).toEqual([0, 20]);
-    expect(t.rows(19, 22)).toEqual(['19', '20', '21']);
-    // A held page shows its rows once it comes; an answer for older text is dropped.
+    expect(t.tiles('live', 19, 22)).toEqual(['19', '20', '21']);
+    // A held page shows its tiles once it comes; an answer for older text is dropped.
     engine.hold = new Set(['items']);
-    for (let i = 0; i < 20; i += 1) await t.press('DOWN');
-    expect(t.rows(40, 41)).toEqual(['-']);
+    for (let i = 0; i < 20; i += 1) await t.press('RIGHT');
+    expect(t.tiles('live', 40, 41)).toEqual(['-']);
     engine.held.items.shift()!.resolve();
     await flush();
-    expect(t.rows(40, 41)).toEqual(['40']);
-    for (let i = 0; i < 20; i += 1) await t.press('DOWN');
+    expect(t.tiles('live', 40, 41)).toEqual(['40']);
+    for (let i = 0; i < 20; i += 1) await t.press('RIGHT');
     expect(engine.held.items.length).toBe(1);
     t.search.setQuery('live 2');
     await flush();
-    expect(t.at()).toBe('search · results 0');
+    expect(t.at()).toBe('search · live 0');
     engine.held.items.shift()!.resolve();
     await flush();
-    expect(t.search.row(60)).toBeNull();
+    expect(t.search.item('live', 60)).toBeNull();
     // The new text's first page is asked (held), and taken when it comes.
-    expect(t.rows(0, 1)).toEqual(['-']);
+    expect(t.tiles('live', 0, 1)).toEqual(['-']);
     engine.held.items.shift()!.resolve();
     await flush();
-    expect(t.rows(0, 2)).toEqual(['2', '12']);
+    expect(t.tiles('live', 0, 2)).toEqual(['2', '12']);
   });
 
-  it('opens a row’s item with its hit on OK, and nothing for a row not read yet', async () => {
+  it('reads a grid’s window and one window either side, by rows', async () => {
+    const engine = new FakeEngine();
+    const t = await opened(engine);
+    t.search.setFilter('live');
+    t.search.setQuery('live');
+    await flush();
+    // Four rows of six in view: tiles 0–23, and 24–47 after them.
+    expect(engine.pages()).toEqual([0, 20, 40]);
+    await t.press('DOWN');
+    for (let i = 0; i < 5; i += 1) await t.press('DOWN');
+    // Row 5 at the bottom of the view: rows 2–5 (tiles 12–35), so tiles 0–59.
+    expect(t.at()).toBe('search · results 30');
+    expect(engine.pages()).toEqual([0, 20, 40]);
+    await t.press('DOWN');
+    // Rows 3–6 (tiles 18–41): tiles 0–65, the fourth page.
+    expect(engine.pages()).toEqual([0, 20, 40, 60]);
+    expect(t.tiles('live', 60, 62)).toEqual(['60', '61']);
+  });
+
+  it('opens a tile’s item with its hit on OK, in a row or a grid, and nothing for a tile not read yet', async () => {
     const engine = new FakeEngine();
     const t = await opened(engine);
     t.search.setQuery('movie');
     await flush();
-    await t.press('DOWN', 'DOWN', 'OK');
+    await t.press('DOWN', 'RIGHT', 'OK');
     expect(t.select).toHaveBeenCalledTimes(1);
     expect(t.select).toHaveBeenCalledWith(CATALOG[301], hitOf(301));
     // The screen stays on the stack under what opened.
-    expect(t.at()).toBe('search · results 1');
-    engine.hold = new Set(['items']);
-    t.search.setQuery('series');
+    expect(t.at()).toBe('search · movie 1');
+    t.search.setQuery('lablo');
+    t.search.setFilter('series');
     await flush();
-    await t.press('OK');
+    await t.press('DOWN', 'DOWN', 'OK');
+    expect(t.at()).toBe('search · results 8');
+    expect(t.select).toHaveBeenLastCalledWith(CATALOG[408], hitOf(408));
+    engine.hold = new Set(['items']);
+    t.search.setQuery('series 4');
+    await flush();
+    // New text lists from the start, the focus staying in the grid.
     expect(t.at()).toBe('search · results 0');
-    expect(t.select).toHaveBeenCalledTimes(1);
+    await t.press('OK');
+    expect(t.select).toHaveBeenCalledTimes(2);
   });
 
   it('goes from the results to the field on Back, and closes from the field', async () => {
@@ -370,7 +572,7 @@ describe('the search screen', () => {
     const t = await opened(engine);
     t.search.setQuery('live');
     await flush();
-    await t.press('DOWN', 'DOWN', 'BACK');
+    await t.press('DOWN', 'RIGHT', 'BACK');
     expect(t.at()).toBe('search · field 0');
     expect(t.search.screen.value).not.toBeNull();
     // Closed with a search on its way: it is cancelled, and its answer dropped.
@@ -382,63 +584,76 @@ describe('the search screen', () => {
     expect(t.at()).toBe('live · header 0');
     expect(t.search.screen.value).toBeNull();
     expect(engine.tokens.pop()!.cancelled).toBe(true);
-    // Typing after it closed searches nothing (the field shows only with the screen), nor does a catalog swap.
+    // Typing after it closed searches nothing (the field shows only with the screen), nor does a catalog swap or a filter.
     t.search.setQuery('series');
+    t.search.setFilter('series');
     await flush();
-    expect(engine.finds.length).toBe(2);
+    expect(engine.finds.length).toBe(6);
     t.search.catalogChanged();
     await flush();
-    expect(engine.finds.length).toBe(2);
+    expect(engine.finds.length).toBe(6);
     // The live screen's keys go on with the search closed.
     await t.press('RIGHT');
     expect(t.at()).toBe('live · header 1');
-    // Opened again: empty, and a late answer of the last opening changes nothing.
+    // Opened again: empty, "All", and a late answer of the last opening changes nothing.
     t.search.open();
     await flush();
-    expect([t.search.status.value, t.search.query.value, t.search.answered.value, t.search.count.value, t.search.total.value]).toEqual(['idle', '', '', 0, 0]);
-    expect(t.search.row(0)).toBeNull();
-    expect(t.search.hit(0)).toBeNull();
-    engine.held.find.shift()!.resolve();
+    expect([t.search.status.value, t.search.query.value, t.search.filter.value, t.search.answered.value, t.search.count.value, t.search.total.value]).toEqual(['idle', '', 'all', '', 0, 0]);
+    expect(t.search.item('movie', 0)).toBeNull();
+    expect(t.search.hit('movie', 0)).toBeNull();
+    engine.release();
     await flush();
     expect([t.search.status.value, t.search.count.value]).toEqual(['idle', 0]);
     t.search.setQuery('series');
     await flush();
-    engine.held.find.shift()!.resolve();
+    engine.release();
     await flush();
     expect([t.search.answered.value, t.search.count.value]).toEqual(['series', 50]);
   });
 
-  it('says a search failed, keeping no rows; the next text searches again', async () => {
+  it('says a search failed, keeping no tiles, when any kind’s fails; the next text searches again', async () => {
     const engine = new FakeEngine();
     const t = await opened(engine);
     t.search.setQuery('live');
     await flush();
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined);
     engine.fail.add('find');
     t.search.setQuery('live 1');
     await flush();
     expect([t.search.status.value, t.search.answered.value, t.search.count.value, t.search.total.value]).toEqual(['failed', '', 0, 0]);
-    expect(t.search.row(0)).toBeNull();
+    expect(t.search.item('live', 0)).toBeNull();
     engine.fail.delete('find');
     t.search.setQuery('live 12');
     await flush();
     expect([t.search.status.value, t.search.count.value]).toEqual(['ready', 13]);
+    // One kind of three failing fails the search.
+    engine.hold = new Set(['find']);
+    t.search.setQuery('lablo');
+    await flush();
+    engine.held.find.shift()!.resolve();
+    engine.held.find.shift()!.reject(new Error('gone'));
+    engine.release();
+    await flush();
+    expect([t.search.status.value, t.search.count.value]).toEqual(['failed', 0]);
   });
 
-  it('leaves a row empty when its page can’t be read, and asks it again only for new rows', async () => {
+  it('leaves a tile empty when its page can’t be read, and asks it again only for a move', async () => {
     const engine = new FakeEngine();
     const t = await opened(engine);
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined);
     engine.fail.add('items');
     t.search.setQuery('movie');
     await flush();
     expect(t.search.status.value).toBe('ready');
-    expect(t.search.row(0)).toBeNull();
+    expect(t.search.item('movie', 0)).toBeNull();
     engine.fail.delete('items');
     await t.press('DOWN');
-    expect(t.rows(0, 1)).toEqual(['300']);
+    expect(t.tiles('movie', 0, 1)).toEqual(['300']);
   });
 
   it('searches with no source when the profile can’t be read', async () => {
     const engine = new FakeEngine();
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined);
     engine.fail.add('profile');
     const t = await opened(engine);
     t.search.setQuery('live');
@@ -446,7 +661,7 @@ describe('the search screen', () => {
     expect(engine.finds[0]!.sources).toEqual([]);
   });
 
-  it('waits for the profile before the first search, and reads it at each opening', async () => {
+  it('waits for the profile before the first search, reads it at each opening, and counts the rest in `pending`', async () => {
     const engine = new FakeEngine();
     engine.hold = new Set(['profile']);
     const t = await opened(engine);
@@ -456,14 +671,62 @@ describe('the search screen', () => {
     expect(t.search.pending.value).toBe(2);
     engine.held.profile.shift()!.resolve();
     await flush();
-    expect(engine.finds.length).toBe(1);
-    expect(t.search.pending.value).toBe(0);
+    expect(engine.finds.length).toBe(3);
+    // The images wait for the view to rest.
+    expect(t.search.pending.value).toBe(1);
+    t.timers.run();
+    // (No image loads in a test: each one asked stays in flight.)
+    expect(t.search.pending.value).toBe(6);
+    t.search.imageLoaded('http://img.test/0.png');
+    expect(t.search.pending.value).toBe(5);
     await t.press('BACK');
+    expect(t.search.pending.value).toBe(5 - 5);
     t.search.open();
     expect(engine.profiles).toBe(2);
   });
 
-  it('searches the text again after a catalog swap, keeping the focus’s row', async () => {
+  it('draws the images of the tiles in view once the view rests, the focused row’s first, and starts none while the keys go down', async () => {
+    const t = await opened();
+    t.search.setQuery('lablo');
+    await flush();
+    expect(t.images('live', 0, 200)).toEqual([]);
+    t.timers.run();
+    // Six at a time: the channels in view (rows "live" and "movie" are in view; "series" isn't).
+    expect(t.images('live', 0, 200)).toEqual([0, 1, 2, 3, 4, 5]);
+    expect(t.images('movie', 0, 100)).toEqual([]);
+    const drawn = t.search.drawn.value;
+    t.search.imageLoaded('http://img.test/0.png');
+    t.search.imageFailed('http://img.test/1.png');
+    expect(t.search.drawn.value).toBe(drawn + 2);
+    expect(t.images('live', 0, 200)).toEqual([0, 2, 3, 4, 5]);
+    expect(t.images('movie', 0, 100)).toEqual([300, 301]);
+    // Down to the movies: a key starts nothing; once at rest, the movies come first.
+    await t.press('DOWN', 'DOWN');
+    expect(t.at()).toBe('search · movie 0');
+    expect(t.timers.waiting.size).toBe(1);
+    t.timers.run();
+    // (The channels downloading go on: they are still in view.)
+    expect(t.images('movie', 0, 100)).toEqual([300, 301]);
+    ['2', '3', '4', '5'].forEach((n) => t.search.imageLoaded(`http://img.test/${n}.png`));
+    expect(t.images('movie', 0, 100)).toEqual([300, 301, 302, 303, 304, 305]);
+    // The shows below come into view with their row.
+    await t.press('DOWN');
+    t.timers.run();
+    expect(t.search.top.value).toBe(1);
+    ['300', '301', '302', '303', '304', '305'].forEach((n) => t.search.imageLoaded(`http://img.test/${n}.png`));
+    expect(t.images('series', 0, 50)).toEqual([400, 401, 402, 403, 404, 405]);
+    expect(t.images('live', 0, 200)).toEqual([]);
+  });
+
+  it('asks two images at a time on a low tier', async () => {
+    const t = await opened(new FakeEngine(), 'low');
+    t.search.setQuery('movie');
+    await flush();
+    t.timers.run();
+    expect(t.images('movie', 0, 100)).toEqual([300, 301]);
+  });
+
+  it('searches the text again after a catalog swap, keeping the focus’s tile', async () => {
     const engine = new FakeEngine();
     const t = await opened(engine);
     // Nothing typed: nothing to search.
@@ -472,22 +735,22 @@ describe('the search screen', () => {
     expect(engine.finds).toEqual([]);
     t.search.setQuery('movie');
     await flush();
-    await t.press('DOWN', 'DOWN', 'DOWN');
-    expect(t.at()).toBe('search · results 2');
+    await t.press('DOWN', 'RIGHT', 'RIGHT');
+    expect(t.at()).toBe('search · movie 2');
     engine.hold = new Set(['find']);
     t.search.catalogChanged();
     expect(t.search.status.value).toBe('ready');
     await flush();
-    engine.held.find.shift()!.resolve();
+    engine.release();
     await flush();
-    expect(engine.finds.map((f) => f.query)).toEqual(['movie', 'movie']);
-    expect(t.at()).toBe('search · results 2');
+    expect(engine.finds.map((f) => f.query)).toEqual(['movie', 'movie', 'movie', 'movie', 'movie', 'movie']);
+    expect(t.at()).toBe('search · movie 2');
     expect(t.search.status.value).toBe('ready');
-    // The swapped catalog has nothing for the text: the focus leaves the empty list for the field.
+    // The swapped catalog has nothing for the text: the focus leaves the empty row for the field.
     t.search.setQuery('movie 999');
     t.search.catalogChanged();
     await flush();
-    engine.held.find.pop()!.resolve();
+    engine.release();
     await flush();
     expect(t.search.count.value).toBe(0);
     expect(t.at()).toBe('search · field 0');
@@ -499,7 +762,7 @@ describe('the search screen', () => {
     expect(engine.finds.length).toBe(finds);
   });
 
-  it('moves down from the field when the keyboard says done', async () => {
+  it('moves down from the field to the first row with tiles when the keyboard says done', async () => {
     const t = await opened();
     await t.press('OK');
     const field = t.search.editor.field(SEARCH_FIELD_ID);
@@ -508,7 +771,7 @@ describe('the search screen', () => {
     await flush();
     field.onEditKey({ key: 'Enter', keyCode: 13, preventDefault: () => undefined, stopPropagation: () => undefined });
     await flush();
-    expect(t.at()).toBe('search · results 0');
+    expect(t.at()).toBe('search · movie 0');
     expect(t.input.blurred).toBe(1);
   });
 
@@ -522,12 +785,14 @@ describe('the search screen', () => {
     expect(engine.tokens[0]!.cancelled).toBe(true);
     // A cancelled search's rejection changes nothing.
     expect(t.search.status.value).toBe('searching');
+    expect(t.timers.waiting.size).toBe(0);
     engine.honoursCancel = false;
     t.search.open();
     expect(engine.profiles).toBe(1);
     t.search.catalogChanged();
+    t.search.setFilter('movie');
     await flush();
-    expect(engine.finds.length).toBe(1);
+    expect(engine.finds.length).toBe(3);
     // It lets go of the navigator (its editor too).
     expect(t.following()).toBe(0);
     // Closed after the dispose, it opens no more.
@@ -547,19 +812,19 @@ describe('the search screen', () => {
     await flush();
     await t.press('DOWN');
     engine.hold = new Set(['find', 'items']);
-    for (let i = 0; i < 20; i += 1) await t.press('DOWN');
+    for (let i = 0; i < 20; i += 1) await t.press('RIGHT');
     expect(engine.held.items.length).toBe(1);
     t.search.setQuery('live 1');
     await flush();
     t.search.dispose();
-    engine.held.find.shift()!.resolve();
+    engine.release();
     engine.held.items.shift()!.resolve();
     await flush();
     expect([t.search.answered.value, t.search.count.value]).toEqual(['live', 200]);
-    expect(t.search.row(20)).toBeNull();
+    expect(t.search.item('live', 20)).toBeNull();
     engine.hold = new Set();
     const reads = engine.reads.length;
-    for (let i = 0; i < 20; i += 1) await t.press('DOWN');
+    for (let i = 0; i < 20; i += 1) await t.press('RIGHT');
     expect(engine.reads.length).toBe(reads);
   });
 
@@ -569,21 +834,20 @@ describe('the search screen', () => {
     t.search.setQuery('movie');
     await flush();
     await t.press('DOWN');
-    for (let i = 0; i < 30; i += 1) await t.press('DOWN');
-    expect(t.at()).toBe('search · results 30');
+    for (let i = 0; i < 30; i += 1) await t.press('RIGHT');
+    expect(t.at()).toBe('search · movie 30');
     engine.reads.length = 0;
-    // The window is rows 24–30: rows 17–37 are wanted (one window above it, one below), pages 0 and 1.
+    // The window is tiles 23–30: tiles 15–38 are wanted (one window before it, one after), pages 0 and 1.
     t.search.catalogChanged();
     await flush();
     expect(engine.pages()).toEqual([300, 320]);
-    // Down to the last row: the last page, and none after it.
-    for (let i = 30; i < 99; i += 1) await t.press('DOWN');
-    expect(t.at()).toBe('search · results 99');
-    expect(t.rows(98, 100)).toEqual(['398', '399']);
+    // To the last tile: the last page, and none after it.
+    for (let i = 30; i < 99; i += 1) await t.press('RIGHT');
+    expect(t.at()).toBe('search · movie 99');
+    expect(t.tiles('movie', 98, 100)).toEqual(['398', '399']);
     expect(engine.reads.every((r) => r.length > 0)).toBe(true);
-    await t.press('UP', 'UP');
-    for (let i = 0; i < 97; i += 1) await t.press('UP');
-    expect(t.at()).toBe('search · results 0');
+    for (let i = 0; i < 99; i += 1) await t.press('LEFT');
+    expect(t.at()).toBe('search · movie 0');
     await t.press('UP');
     expect(t.at()).toBe('search · field 0');
   });
@@ -602,12 +866,12 @@ describe('the search screen', () => {
     engine.held.items.pop()!.resolve();
     await flush();
     expect(t.search.drawn.value).toBe(drawn + 1);
-    expect(t.rows(0, 1)).toEqual(['300']);
+    expect(t.tiles('movie', 0, 1)).toEqual(['300']);
     // The older answer's page, coming last, is dropped.
     engine.held.items.pop()!.resolve();
     await flush();
     expect(t.search.drawn.value).toBe(drawn + 1);
-    expect(t.rows(0, 1)).toEqual(['300']);
+    expect(t.tiles('movie', 0, 1)).toEqual(['300']);
     // An older answer's page that fails changes nothing either: the new one's isn't asked twice.
     t.search.setQuery('live');
     await flush();

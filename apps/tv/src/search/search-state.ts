@@ -1,64 +1,105 @@
 import type { ReadonlySignal } from '@preact/signals';
 import { signal } from '@preact/signals';
-import type { CatalogItem, SearchHit, SearchResult } from '@lablo/core';
+import type { CatalogItem, ContentKind, DeviceTier, SearchHit, SearchResult } from '@lablo/core';
 import type { CancelToken, ItemRef, LoadedProfile, SearchRequest } from '@lablo/data';
 import { CancelSource } from '@lablo/data/client';
 import type { Platform } from '@lablo/platform-api';
-import type { EditorBinding, Navigator, Screen, TextEditorOptions, ZoneSpec } from '@lablo/ui';
-import { SCREEN, bindEditor, createTextEditor, fits } from '@lablo/ui';
+import type { EditorBinding, Focus, Navigator, Screen, TextEditorOptions, ZoneSpec } from '@lablo/ui';
+import { LAYOUT, SCREEN, bindEditor, createTextEditor, fits } from '@lablo/ui';
+import type { Timers } from '../live/live-state';
+import { LIVE } from '../live/live-state';
+import { POSTER_TIERS, PosterLoader } from '../movies/posters';
 import { storedSources } from '../onboarding/engine-loader';
 
 /**
- * The search screen (RELAY step 28a, architecture.md §1.2 "Built in step 28a"): the live
- * channels, movies and series whose names hold every word typed, across the sources. Pushed on
- * the live navigator by the header's "Search".
+ * The search screen (RELAY step 28a, architecture.md §1.2 "Built in step 28a"; tiles and the
+ * kind filter, step 92d): the live channels, movies and series whose names hold every word
+ * typed, across the sources. Pushed on the live navigator by the header's "Search".
  *
  *   field    (the search field: OK opens the TV's keyboard; each change searches again)
- *   results  (the hits, best first, as the core ranks them: OK opens one, `select`)
+ *   filters  (All, Live, Movies, Series: at the field's end; OK searches the text again in that kind)
+ *   live, movie, series  ("All": a row of tiles per kind, each sideways, its own best first)
+ *   results  (one kind: its tiles in a grid)
  *
- * - **A search per change of the text** (`find`, the query worker's `search` over the sources the
- *   profile holds, in its order), at most `SEARCH.limit` hits: the search before is cancelled,
- *   and an answer for older text, an older opening or a closed screen is dropped. Until the new
- *   answer comes, the rows of the last one stay. Nothing typed (spaces only) searches nothing.
- * - **The rows' items** are read a page at a time (`SEARCH.page` hits, through `items`), only
- *   the pages around the window; every page of the answer on show is kept (at most 10).
- * - **OK on a row** whose item is read calls `select` with the item and its hit; the screen stays
- *   under what opens (the player, the details), and Back there returns to the same row.
- * - **Back** in the results goes to the field; on the field it closes the screen.
- * - **A catalog swap** (`catalogChanged`) searches the text again; the focus keeps its row.
+ * - **A search per change of the text or the filter** (`find`, the query worker's `search` over
+ *   the sources the profile holds, in its order): "All" asks once per kind, so each row has its
+ *   own best `SEARCH.limit` and its own count; a kind asks for that kind alone (a playlist's
+ *   episodes are series). The search before is cancelled, and an answer for older text, an older
+ *   filter, an older opening or a closed screen is dropped. Until the new answer comes, the tiles
+ *   of the last one stay, as they were laid out (`layout`). Nothing typed searches nothing.
+ * - **The tiles' items** are read a page at a time (`SEARCH.page` hits, through `items`), only
+ *   the pages around each row's window; every page of the answer on show is kept.
+ * - **The images** (channel logos, posters: `posters.ts`) are asked once the view has rested.
+ * - **OK on a tile** whose item is read calls `select` with the item and its hit; the screen stays
+ *   under what opens (the player, the details), and Back there returns to the same tile.
+ * - **Back** in the filters or the results goes to the field; on the field it closes the screen.
+ * - **A catalog swap** (`catalogChanged`) searches the text again; the focus keeps its tile.
  */
 
 /** The screen's id on the navigator, and its zones'. */
 export const SEARCH_SCREEN = 'search';
 export const SEARCH_FIELD = 'field';
+export const SEARCH_FILTERS = 'filters';
+/** One kind's grid (a filter other than "All"). "All"'s rows are zones named by their kinds. */
 export const SEARCH_RESULTS = 'results';
 /** The DOM id of the search field's input (the text editor finds it by this). */
 export const SEARCH_FIELD_ID = 'search-field';
+
+/** "All"'s rows, in this order. */
+export const SEARCH_KINDS: readonly ContentKind[] = ['live', 'movie', 'series'];
+export type SearchFilter = 'all' | ContentKind;
+/** The filter buttons, in this order. */
+export const SEARCH_FILTER_ORDER: readonly SearchFilter[] = ['all', 'live', 'movie', 'series'];
 
 /** Sizes, all layout constants (no DOM measuring). search.css uses the same numbers. */
 export const SEARCH = {
   /** The header (as the settings screens'): 56 px and a 24 px gap. */
   headerHeight: 56,
   headerGap: 24,
-  /** The search field: its 32 px label and 8 px gap, its 72 px box, an 8 px gap and its 30 px note (TextField.css). */
+  /**
+   * The search field: its 32 px label and 8 px gap, its 72 px box, an 8 px gap and its 30 px note
+   * (TextField.css). The filter buttons sit at its end, level with its box.
+   */
   fieldHeight: 150,
   fieldGap: 16,
-  /** A row: the item's name, then its kind and group. */
-  rowHeight: 88,
-  rowGap: 8,
+  /** A row's title (a heading line) and its gap to the tiles (as Home's shelves). */
+  titleHeight: 44,
+  titleGap: 12,
+  /** Between two tiles, sideways and down. */
+  tileGap: 24,
+  /** Between two rows of "All". */
+  rowGap: 32,
   /** Hits per read of their items. */
   page: 20,
-  /** The most hits a search lists (core's `SEARCH_LIMIT`). */
+  /** The most hits a search lists, per kind (core's `SEARCH_LIMIT`). */
   limit: 200,
 } as const;
 
 /** Under the header and the field, the results. */
 export const SEARCH_BODY = SCREEN.height - 2 * SCREEN.safeY - SEARCH.headerHeight - SEARCH.headerGap - SEARCH.fieldHeight - SEARCH.fieldGap;
-export const SEARCH_VISIBLE = fits(SEARCH_BODY, SEARCH.rowHeight, SEARCH.rowGap);
+/** A row of "All": its title over a line of tiles (a poster's, the tallest). */
+export const SEARCH_ROW_HEIGHT = SEARCH.titleHeight + SEARCH.titleGap + LAYOUT.posterHeight;
+/** "All"'s rows in view at once. */
+export const SEARCH_ROWS_SHOWN = fits(SEARCH_BODY, SEARCH_ROW_HEIGHT, SEARCH.rowGap);
+
+/** A kind's tile: landscape for a channel (its logo), a poster for a movie or a show. */
+export function tileSize(kind: ContentKind): { readonly width: number; readonly height: number } {
+  return kind === 'live' ? { width: LAYOUT.tileWidth, height: LAYOUT.tileHeight } : { width: LAYOUT.posterWidth, height: LAYOUT.posterHeight };
+}
+
+/** A kind's tiles across the content box: in view on a row of "All", and a row of its grid. */
+export function tilesAcross(kind: ContentKind): number {
+  return fits(LIVE.width, tileSize(kind).width, SEARCH.tileGap);
+}
+
+/** A kind's grid rows in view. */
+export function gridRowsShown(kind: ContentKind): number {
+  return fits(SEARCH_BODY, tileSize(kind).height, SEARCH.tileGap);
+}
 
 /**
- * `idle`: nothing typed; `searching`: the first answer for the text isn't in (the last rows stay);
- * `ready`: the rows are this text's; `failed`: its search failed.
+ * `idle`: nothing typed; `searching`: the first answer for the text and the filter isn't in (the
+ * last tiles stay); `ready`: the tiles are theirs; `failed`: their search failed.
  */
 export type SearchStatus = 'idle' | 'searching' | 'ready' | 'failed';
 
@@ -73,9 +114,13 @@ export interface SearchOptions {
   /** The live screen's navigator: the search is a screen on it. */
   readonly nav: Navigator;
   readonly engine: SearchEngine;
-  /** OK on a row: a channel plays, a movie's or a show's details open. */
+  /** OK on a tile: a channel plays, a movie's or a show's details open. */
   readonly select: (item: CatalogItem, hit: SearchHit) => void;
   readonly platform: Pick<Platform, 'textKey' | 'onSoftKeyboard'>;
+  /** The device tier (the images' pace), read at each opening. Default `full`. */
+  readonly tier?: () => DeviceTier;
+  /** The images' rest timer (tests); default `setTimeout`. */
+  readonly timers?: Timers;
   /** Finds the search field's input (tests); default `document.getElementById`. */
   readonly find?: TextEditorOptions['find'];
   /** The clock (the click pairing in the editor). */
@@ -89,32 +134,80 @@ export interface Search {
   readonly status: ReadonlySignal<SearchStatus>;
   /** What is typed in the field. */
   readonly query: ReadonlySignal<string>;
-  /** The text the rows on show were found for (`''`: none). */
+  /** The filter button chosen. */
+  readonly filter: ReadonlySignal<SearchFilter>;
+  /** The text the tiles on show were found for (`''`: none). */
   readonly answered: ReadonlySignal<string>;
-  /** The rows on show (at most `SEARCH.limit`). */
+  /** The filter the tiles on show were found with: "All" lays them out in rows, a kind in a grid. */
+  readonly layout: ReadonlySignal<SearchFilter>;
+  /** The kinds with tiles on show, in `SEARCH_KINDS` order. */
+  readonly rows: ReadonlySignal<readonly ContentKind[]>;
+  /** "All": the first of `rows` in view. */
+  readonly top: ReadonlySignal<number>;
+  /** The tiles on show, every kind's (at most `SEARCH.limit` each). */
   readonly count: ReadonlySignal<number>;
-  /** How many items matched in all (more than `count` when the list is cut). */
+  /** How many items matched in all (more than `count` when a kind's list is cut). */
   readonly total: ReadonlySignal<number>;
-  /** Bumps when rows come in or go: the list draws again. */
+  /** Bumps when tiles or their images come in or go: the screen draws again. */
   readonly drawn: ReadonlySignal<number>;
-  /** Requests in flight: 0 means the screen is settled (e2e). */
+  /** Requests, a rest and images in flight: 0 means the screen is settled (e2e). */
   readonly pending: ReadonlySignal<number>;
-  /** Row `index`'s item, or `null` while its page isn't read (or the item is gone). */
-  row(index: number): CatalogItem | null;
-  /** Row `index`'s hit (`null`: no such row). */
-  hit(index: number): SearchHit | null;
-  /** Opens the screen on the field, with nothing typed. */
+  /** Kind `kind`'s tiles on show. */
+  listed(kind: ContentKind): number;
+  /** How many items of kind `kind` matched (more than `listed` when its list is cut). */
+  matched(kind: ContentKind): number;
+  /** The zone kind `kind`'s tiles are in: its row with "All", else the grid. */
+  zoneOf(kind: ContentKind): string;
+  /** Tile `index`'s item, or `null` while its page isn't read (or the item is gone). */
+  item(kind: ContentKind, index: number): CatalogItem | null;
+  /** Tile `index`'s hit (`null`: no such tile). */
+  hit(kind: ContentKind, index: number): SearchHit | null;
+  /** Tile `index`'s image to draw (`undefined`: none yet, its name on the tile's background). */
+  image(kind: ContentKind, index: number): string | undefined;
+  imageLoaded(url: string): void;
+  imageFailed(url: string): void;
+  /** Opens the screen on the field, with nothing typed and "All" chosen. */
   open(): void;
   setQuery(value: string): void;
+  /** Chooses a filter: the text typed is searched again in it. */
+  setFilter(filter: SearchFilter): void;
   /** A catalog swapped in: the text is searched again. */
   catalogChanged(): void;
   dispose(): void;
 }
 
-const FIELD_ZONE: ZoneSpec = { kind: 'list', id: SEARCH_FIELD, axis: 'vertical', count: 1, neighbours: { down: SEARCH_RESULTS } };
+/** One kind's answer on show. */
+interface Found {
+  readonly hits: SearchHit[];
+  readonly total: number;
+  /** Its pages read, by page number. */
+  readonly pages: Map<number, (CatalogItem | null)[]>;
+  /** Its pages asked for (a page read stays asked for). */
+  readonly asking: Set<number>;
+}
 
-function resultsZone(count: number): ZoneSpec {
-  return { kind: 'list', id: SEARCH_RESULTS, axis: 'vertical', count, visible: SEARCH_VISIBLE, neighbours: { up: SEARCH_FIELD } };
+const nothing = (hits: SearchHit[] = [], total = 0): Found => ({ hits, total, pages: new Map(), asking: new Set() });
+
+const noAnswer = (): Record<ContentKind, Found> => ({ live: nothing(), movie: nothing(), series: nothing() });
+
+const FIELD_ZONE: ZoneSpec = { kind: 'list', id: SEARCH_FIELD, axis: 'vertical', count: 1, neighbours: { end: SEARCH_FILTERS, down: 'live' } };
+const FILTERS_ZONE: ZoneSpec = { kind: 'list', id: SEARCH_FILTERS, axis: 'horizontal', count: SEARCH_FILTER_ORDER.length, neighbours: { start: SEARCH_FIELD, down: 'live' } };
+
+/** "All"'s row of `kind`: UP to the row above (the field from the first), DOWN to the next (the grid after the last: empty then). */
+function rowZone(kind: ContentKind, count: number): ZoneSpec {
+  const at = SEARCH_KINDS.indexOf(kind);
+  return {
+    kind: 'list',
+    id: kind,
+    axis: 'horizontal',
+    count,
+    visible: tilesAcross(kind),
+    neighbours: { up: SEARCH_KINDS[at - 1] ?? SEARCH_FIELD, down: SEARCH_KINDS[at + 1] ?? SEARCH_RESULTS },
+  };
+}
+
+function gridZone(kind: ContentKind, count: number): ZoneSpec {
+  return { kind: 'grid', id: SEARCH_RESULTS, columns: tilesAcross(kind), count, visibleRows: gridRowsShown(kind), neighbours: { up: SEARCH_FIELD } };
 }
 
 /** Where a hit's item is stored. */
@@ -122,12 +215,23 @@ function refOf(hit: SearchHit): ItemRef {
   return { src: hit.src, kind: hit.kind, gen: hit.gen, catIdx: hit.catIdx, chunk: hit.chunk, slot: hit.slot };
 }
 
+const defaultTimers: Timers = {
+  set: (run, ms) => setTimeout(run, ms),
+  clear: (handle) => clearTimeout(handle as ReturnType<typeof setTimeout>),
+};
+
 export function createSearch(options: SearchOptions): Search {
   const { nav, engine } = options;
+  const tier = options.tier ?? ((): DeviceTier => 'full');
+  const timers = options.timers ?? defaultTimers;
   const screen = signal<Screen | null>(null);
   const status = signal<SearchStatus>('idle');
   const query = signal('');
+  const filter = signal<SearchFilter>('all');
   const answered = signal('');
+  const layout = signal<SearchFilter>('all');
+  const rows = signal<readonly ContentKind[]>([]);
+  const top = signal(0);
   const count = signal(0);
   const total = signal(0);
   const drawn = signal(0);
@@ -139,91 +243,181 @@ export function createSearch(options: SearchOptions): Search {
   let running: CancelSource | null = null;
   /** The profile's sources, in its order, read at each opening. */
   let sources: Promise<string[]> = Promise.resolve([]);
-  /** The answer on show. */
-  let hits: SearchHit[] = [];
-  /** Its pages read, by page number. */
-  let pages = new Map<number, (CatalogItem | null)[]>();
-  /** Its pages asked for and not answered yet. */
-  let asking = new Set<number>();
+  /** The answer on show, by kind (each a new object at each answer: older pages are dropped). */
+  let found = noAnswer();
+  let requests = 0;
+  let restTimer: unknown = null;
+  let placing = false;
+  let posters = new PosterLoader(POSTER_TIERS[tier()].parallel);
+
+  const syncPending = (): void => {
+    pending.value = requests + (restTimer === null ? 0 : 1) + posters.inFlight();
+  };
+
+  const bump = (): void => {
+    drawn.value += 1;
+  };
 
   function track<T>(started: Promise<T>): Promise<T> {
-    pending.value += 1;
+    requests += 1;
+    syncPending();
     const done = (): void => {
-      pending.value -= 1;
+      requests -= 1;
+      syncPending();
     };
     started.then(done, done);
     return started;
   }
 
-  /** The pages the window needs: its rows and one window either side. */
-  const wanted = (shown: Screen): number[] => {
-    const top = shown.position(SEARCH_RESULTS).top;
-    const first = Math.max(0, top - SEARCH_VISIBLE);
-    const last = Math.min(hits.length, top + 2 * SEARCH_VISIBLE) - 1;
-    const out: number[] = [];
-    for (let p = Math.floor(first / SEARCH.page); p * SEARCH.page <= last; p += 1) out.push(p);
-    return out;
+  const zoneOf = (kind: ContentKind): string => (layout.value === 'all' ? kind : SEARCH_RESULTS);
+
+  /** The kind of a results zone's tiles (`null`: the field or the filters). */
+  const kindIn = (zone: string): ContentKind | null => {
+    if (zone === SEARCH_RESULTS) return layout.value === 'all' ? null : layout.value;
+    return SEARCH_KINDS.indexOf(zone as ContentKind) === -1 ? null : (zone as ContentKind);
   };
 
-  /** Asks the pages the window needs that aren't asked for (a page read stays asked for). */
+  /** Kind `kind`'s tiles in view: the first and how many. */
+  const inView = (shown: Screen, kind: ContentKind): { readonly first: number; readonly size: number } => {
+    const at = shown.position(zoneOf(kind)).top;
+    const across = tilesAcross(kind);
+    return layout.value === 'all' ? { first: at, size: across } : { first: at * across, size: gridRowsShown(kind) * across };
+  };
+
+  /** The kinds whose tiles are in view: "All"'s rows from `top`, or the grid's kind. */
+  const kindsInView = (): readonly ContentKind[] => (layout.value === 'all' ? rows.value.slice(top.value, top.value + SEARCH_ROWS_SHOWN) : rows.value);
+
+  /** Asks the pages each kind's window needs (it and one window either side) that aren't asked for. */
   const fill = (): void => {
     const shown = screen.value;
     if (shown === null) return;
-    wanted(shown).forEach((p) => {
-      if (!asking.has(p)) ask(p);
-    });
+    for (const kind of rows.value) {
+      const { hits, asking } = found[kind];
+      const { first, size } = inView(shown, kind);
+      const last = Math.min(hits.length, first + 2 * size) - 1;
+      for (let p = Math.floor(Math.max(0, first - size) / SEARCH.page); p * SEARCH.page <= last; p += 1) if (!asking.has(p)) ask(kind, p);
+    }
   };
 
-  function ask(page: number): void {
-    // (Every answer taken, every clearing and the dispose bring a new array: older pages are dropped.)
-    const from = hits;
-    asking.add(page);
-    track(engine.items(from.slice(page * SEARCH.page, (page + 1) * SEARCH.page).map(refOf))).then(
+  function ask(kind: ContentKind, page: number): void {
+    const from = found[kind];
+    from.asking.add(page);
+    track(engine.items(from.hits.slice(page * SEARCH.page, (page + 1) * SEARCH.page).map(refOf))).then(
       (items) => {
-        if (from !== hits) return;
-        // (Read: `fill` asks it no more; `asking` keeps it until the next answer.)
-        pages.set(page, items);
-        drawn.value += 1;
+        if (from !== found[kind]) return;
+        from.pages.set(page, items);
+        bump();
+        // Its images, once the view rests.
+        if (screen.value !== null) scheduleRest();
       },
       (error: unknown) => {
-        if (from !== hits) return;
-        asking.delete(page);
+        if (from !== found[kind]) return;
+        from.asking.delete(page);
         console.warn('The items found could not be read', error);
       },
     );
   }
 
-  /** No rows: nothing typed (`idle`), or the search failed. */
+  const item = (kind: ContentKind, index: number): CatalogItem | null => found[kind].pages.get(Math.floor(index / SEARCH.page))?.[index % SEARCH.page] ?? null;
+
+  /** The view rested: the images of the tiles in view, the focused row's first. (A close and a dispose stop the wait.) */
+  const rest = (): void => {
+    restTimer = null;
+    const shown = screen.value!;
+    const kinds = kindsInView();
+    const active = kindIn(shown.active);
+    const urls: (string | null)[] = [];
+    // (The focused row comes again among the others: the loader asks an image once.)
+    for (const kind of (active !== null && kinds.indexOf(active) !== -1 ? [active] : []).concat(kinds)) {
+      const { first, size } = inView(shown, kind);
+      for (let i = first; i < first + size; i += 1) urls.push(item(kind, i)?.logo ?? null);
+    }
+    posters.rest(urls);
+    syncPending();
+    bump();
+  };
+
+  function scheduleRest(): void {
+    timers.clear(restTimer);
+    restTimer = timers.set(rest, POSTER_TIERS[tier()].restMs);
+    syncPending();
+  }
+
+  const stopRest = (): void => {
+    timers.clear(restTimer);
+    restTimer = null;
+    syncPending();
+  };
+
+  /** Moves `top` as little as it can to show the focused row of "All". */
+  const syncTop = (shown: Screen): void => {
+    const order = rows.value;
+    const at = layout.value === 'all' ? order.indexOf(shown.active as ContentKind) : -1;
+    let first = top.value;
+    if (at !== -1 && at < first) first = at;
+    else if (at >= first + SEARCH_ROWS_SHOWN) first = at - SEARCH_ROWS_SHOWN + 1;
+    top.value = Math.max(0, Math.min(first, order.length - SEARCH_ROWS_SHOWN));
+  };
+
+  /**
+   * Lays the results zones out for the answer on show (`keep`: each keeps its place). The focus on
+   * a results zone left empty goes to the field.
+   */
+  const place = (shown: Screen, keep: boolean): void => {
+    // (Each change notifies the navigator's listeners: the zones half laid out ask no page.)
+    placing = true;
+    const all = layout.value === 'all';
+    for (const kind of SEARCH_KINDS) {
+      shown.update(rowZone(kind, all ? found[kind].hits.length : 0));
+      if (!keep) shown.reset(kind);
+    }
+    const kind = all ? 'live' : (layout.value as ContentKind);
+    shown.update(gridZone(kind, all ? 0 : found[kind].hits.length));
+    if (!keep) shown.reset(SEARCH_RESULTS);
+    if (!keep) top.value = 0;
+    syncTop(shown);
+    // (Only the results zones can be empty.)
+    const active = shown.zone(shown.active);
+    if ((active.kind === 'list' || active.kind === 'grid') && active.count === 0) shown.focus(SEARCH_FIELD, 0);
+    placing = false;
+  };
+
+  /** No tiles: nothing typed (`idle`), or the search failed. */
   const clear = (shown: Screen, next: SearchStatus): void => {
-    // (No hit: nothing is asked; the next answer starts its own `asking`.)
-    hits = [];
-    pages = new Map();
+    found = noAnswer();
     answered.value = '';
+    layout.value = filter.value;
+    rows.value = [];
     count.value = 0;
     total.value = 0;
     status.value = next;
-    shown.update(resultsZone(0));
-    // (Only a catalog swap's search, or the pointer, finds the focus in the list.)
-    if (shown.active === SEARCH_RESULTS) shown.focus(SEARCH_FIELD, 0);
+    place(shown, false);
   };
 
-  /** Takes a search's answer: its hits replace the rows on show. */
-  const take = (shown: Screen, text: string, result: SearchResult, keep: boolean): void => {
-    hits = result.hits;
-    pages = new Map();
-    asking = new Set();
+  /** Takes a search's answer (one result per kind of `kinds`): it replaces the tiles on show. */
+  const take = (shown: Screen, text: string, using: SearchFilter, kinds: readonly ContentKind[], results: SearchResult[], keep: boolean): void => {
+    found = noAnswer();
+    let listed = 0;
+    let matched = 0;
+    kinds.forEach((kind, i) => {
+      const result = results[i]!;
+      found[kind] = nothing(result.hits, result.total);
+      listed += result.hits.length;
+      matched += result.total;
+    });
     answered.value = text;
-    count.value = hits.length;
-    total.value = result.total;
+    layout.value = using;
+    rows.value = SEARCH_KINDS.filter((kind) => found[kind].hits.length > 0);
+    count.value = listed;
+    total.value = matched;
     status.value = 'ready';
-    // New text lists from the top; a catalog swap keeps the focus's row.
-    if (!keep) shown.reset(SEARCH_RESULTS);
-    shown.update(resultsZone(hits.length));
-    if (hits.length === 0 && shown.active === SEARCH_RESULTS) shown.focus(SEARCH_FIELD, 0);
+    // New text or a new filter lists from the start; a catalog swap keeps each place.
+    place(shown, keep);
     fill();
+    scheduleRest();
   };
 
-  /** Searches `text` (`keep`: the focus keeps its row). */
+  /** Searches `text` with the filter chosen (`keep`: each zone keeps its place). */
   const run = (text: string, keep: boolean): void => {
     searchSeq += 1;
     const seq = searchSeq;
@@ -236,11 +430,13 @@ export function createSearch(options: SearchOptions): Search {
     }
     const cancel = new CancelSource();
     running = cancel;
-    if (status.value !== 'ready' || answered.value !== text) status.value = 'searching';
-    track(sources.then((order) => engine.find({ query: text, sources: order, limit: SEARCH.limit }, cancel.token))).then(
-      (result) => {
+    const using = filter.value;
+    if (status.value !== 'ready' || answered.value !== text || layout.value !== using) status.value = 'searching';
+    const kinds = using === 'all' ? SEARCH_KINDS : [using];
+    track(sources.then((order) => Promise.all(kinds.map((kind) => engine.find({ query: text, kinds: [kind], sources: order, limit: SEARCH.limit }, cancel.token))))).then(
+      (results) => {
         if (seq !== searchSeq) return;
-        take(shown, text, result, keep);
+        take(shown, text, using, kinds, results, keep);
       },
       (error: unknown) => {
         if (seq !== searchSeq) return;
@@ -254,48 +450,95 @@ export function createSearch(options: SearchOptions): Search {
   const close = (): void => {
     searchSeq += 1;
     running?.cancel();
+    // (The images first: `stopRest` counts what is still in flight.)
+    posters.clear();
+    stopRest();
     screen.value = null;
     nav.pop();
   };
 
-  const choose = (index: number): void => {
-    const item = api.row(index);
-    // Its page may still be on its way (a row read is a hit's).
-    if (item !== null) options.select(item, hits[index]!);
+  const setFilter = (next: SearchFilter): void => {
+    if (disposed || screen.value === null || next === filter.value) return;
+    filter.value = next;
+    run(query.value, false);
+  };
+
+  const onSelect = (focus: Focus): void => {
+    if (focus.zone === SEARCH_FIELD) {
+      textEditor.open(SEARCH_FIELD_ID);
+      return;
+    }
+    if (focus.zone === SEARCH_FILTERS) {
+      setFilter(SEARCH_FILTER_ORDER[focus.index]!);
+      return;
+    }
+    const kind = kindIn(focus.zone);
+    const chosen = kind === null ? null : item(kind, focus.index);
+    // Its page may still be on its way (a tile read is a hit's).
+    if (chosen !== null) options.select(chosen, found[kind!].hits[focus.index]!);
   };
 
   const textEditor = createTextEditor({ platform: options.platform, nav, find: options.find, now: options.now });
   const editor = bindEditor(textEditor);
 
-  // (A focus move elsewhere finds the screen closed: fill does nothing then.)
-  const stopFollowing = nav.subscribe(() => fill());
+  // (A focus move elsewhere finds the screen closed, or another screen on top: nothing then.)
+  const stopFollowing = nav.subscribe((focus) => {
+    const shown = screen.value;
+    if (shown === null || placing || focus.screen !== SEARCH_SCREEN) return;
+    syncTop(shown);
+    fill();
+    // No image starts while the keys go down: the ones still waiting wait for the next rest.
+    posters.hold();
+    scheduleRest();
+  });
 
-  const api: Search = {
+  return {
     screen,
     editor,
     status,
     query,
+    filter,
     answered,
+    layout,
+    rows,
+    top,
     count,
     total,
     drawn,
     pending,
-    row(index: number): CatalogItem | null {
-      return pages.get(Math.floor(index / SEARCH.page))?.[index % SEARCH.page] ?? null;
+    listed: (kind) => found[kind].hits.length,
+    matched: (kind) => found[kind].total,
+    zoneOf,
+    item,
+    hit: (kind, index) => found[kind].hits[index] ?? null,
+    image(kind: ContentKind, index: number): string | undefined {
+      const at = item(kind, index);
+      return at === null ? undefined : posters.src(at.logo);
     },
-    hit(index: number): SearchHit | null {
-      return hits[index] ?? null;
+    imageLoaded(url: string): void {
+      posters.loaded(url);
+      syncPending();
+      bump();
+    },
+    imageFailed(url: string): void {
+      posters.failed(url);
+      syncPending();
+      bump();
     },
     open(): void {
       if (disposed || screen.value !== null) return;
       query.value = '';
+      filter.value = 'all';
+      found = noAnswer();
       answered.value = '';
+      layout.value = 'all';
+      rows.value = [];
+      top.value = 0;
       count.value = 0;
       total.value = 0;
       status.value = 'idle';
-      // (The first answer starts its own `asking`.)
-      hits = [];
-      pages = new Map();
+      // (The tier can change from one opening to the next.)
+      posters = new PosterLoader(POSTER_TIERS[tier()].parallel);
       sources = track(engine.profile()).then(
         (profile) => storedSources(profile).map((s) => s.id),
         (error: unknown) => {
@@ -303,19 +546,19 @@ export function createSearch(options: SearchOptions): Search {
           return [];
         },
       );
+      const zones: ZoneSpec[] = [FIELD_ZONE, FILTERS_ZONE];
+      for (const kind of SEARCH_KINDS) zones.push(rowZone(kind, 0));
+      zones.push(gridZone('live', 0));
       screen.value = nav.push({
         id: SEARCH_SCREEN,
-        zones: [FIELD_ZONE, resultsZone(0)],
+        zones,
         onIntent: (intent, focus) => {
           if (intent !== 'BACK') return false;
-          if (focus.zone === SEARCH_RESULTS) screen.value!.focus(SEARCH_FIELD, 0);
+          if (focus.zone !== SEARCH_FIELD) screen.value!.focus(SEARCH_FIELD, 0);
           else close();
           return true;
         },
-        onSelect: (focus) => {
-          if (focus.zone === SEARCH_FIELD) textEditor.open(SEARCH_FIELD_ID);
-          else choose(focus.index);
-        },
+        onSelect,
       });
     },
     setQuery(value: string): void {
@@ -324,6 +567,7 @@ export function createSearch(options: SearchOptions): Search {
       if (screen.value === null) return;
       run(value, false);
     },
+    setFilter,
     catalogChanged(): void {
       // (Nothing typed: `run` clears what is already clear.)
       if (disposed || screen.value === null) return;
@@ -332,12 +576,13 @@ export function createSearch(options: SearchOptions): Search {
     dispose(): void {
       disposed = true;
       searchSeq += 1;
-      hits = [];
+      found = noAnswer();
       running?.cancel();
+      posters.clear();
+      stopRest();
       stopFollowing();
       editor.dispose();
       textEditor.dispose();
     },
   };
-  return api;
 }

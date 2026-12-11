@@ -334,12 +334,15 @@ export const EN = {
   'search.count': '{n, plural, one {# result} other {# results}}',
   // More matched than are listed: the best {n} are listed, of {total} that matched.
   'search.more': 'The best {n} of {total}',
-  // A result's kind.
-  'search.live': 'Channel',
-  'search.movie': 'Movie',
-  'search.series': 'Series',
-  // A playlist's series line: one episode.
-  'search.episode': 'Episode',
+  // The filter buttons at the field's end (step 92d): every kind, or one.
+  'search.filterAll': 'All',
+  'search.filterLive': 'Live',
+  'search.filterMovies': 'Movies',
+  'search.filterSeries': 'Series',
+  // With "All", a row of results per kind, each titled.
+  'search.rowLive': 'Channels',
+  'search.rowMovies': 'Movies',
+  'search.rowSeries': 'Series',
 
   // A show's details (RELAY step 27b): its seasons and episodes, read from the panel.
   'show.reading': "Reading the show's episodes",
