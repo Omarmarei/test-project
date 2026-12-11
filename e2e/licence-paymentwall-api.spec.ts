@@ -259,14 +259,18 @@ for (const { locale, tag } of [
         expect(answered.map((f) => f.status)).toEqual(answered.map(() => 200));
       });
 
-      await test.step('"Done": the page says licensed with no end, and thanks', async () => {
+      await test.step('"Done": the page says licensed with no end, and thanks; its Buy button offers the upgrade (step 90c2)', async () => {
         await remote.press('OK');
         await expect.poll(() => focus(page)).toMatch(/^licence\/actions\//);
         expect(await text(page, 'licence-heading')).toBe(words['licence.one']);
         expect(await text(page, 'licence-line')).toBe(words['licence.oneLine']);
         expect(await text(page, 'licence-bought-line')).toBe(words['licence.thanks']);
-        expect(await testIds(page, '.licence__buttons [data-testid]')).toEqual(['licence-check', 'licence-show', 'licence-tvs', 'licence-close']);
+        expect(await testIds(page, '.licence__buttons [data-testid]')).toEqual(['licence-check', 'licence-show', 'licence-tvs', 'licence-buy', 'licence-close']);
+        expect(await text(page, 'licence-buy')).toBe(words['licence.upgrade']);
         expect(await licence(page)).toMatchObject({ state: 'licensed', ends: null, seats: 1, household: true });
+        // The focus is back on the button it bought from, "Upgrade to Home" now; "Close" is after it.
+        await remote.expectFocus('licence/actions/3');
+        await remote.go(next, 'licence/actions/4');
         await remote.go('OK', settingsRow('licence'));
       });
 
