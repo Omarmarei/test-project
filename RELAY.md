@@ -5425,7 +5425,7 @@ Omar has **one LG TV and no Samsung TV** (2026-11-01). Testing relies on several
       - Full unit 545 files (20,678 tests), typecheck, lint, rights-names, scan clean. PR #417 11/11 on the first run (web 21 m, e2e 3/3 23 m), merged; main's ffmpeg run green; private again.
 
 ### Phase 21: the mail provider (decision 17)
-- [ ] 88. **The Resend sender and the 80-a-day warning (decision 17).** About 2 legs.
+- [x] 88. **The Resend sender and the 80-a-day warning (decision 17).** About 2 legs. **Done in 88a and 88b (legs 421-422, the archive's PRs #419 and #420, merged); checked by leg 479 (2026-12-11): every part and its "Done when" holds, and `resend-sender.ts`, `mail-meter.ts` and `ntfy-alert.ts` are on main.**
   - **Code only:** no account is needed to build it, so legs build it while step 34 waits.
   - **No live calls:** tests and CI never call Resend or ntfy (a fake `fetch`), and e2e:web keeps the memory sender.
   - Planned on 2026-12-09 in a planning session, against `79a22d0`.
@@ -5786,7 +5786,7 @@ Omar has **one LG TV and no Samsung TV** (2026-11-01). Testing relies on several
     - Samsung: One and Home as two Non-consumables, the upgrade a third.
   - **Omar's to enter:** the dashboard prices (Samsung DPI, Paymentwall for LG) and production's `LABLO_WEB_PRICES`.
   - **Evidence:** the study is in the private repo Lablo-docs (clone `D:/Claude Code PlayGround/Lablo-docs`): `research/pricing-2026-12/proposal.md` (§4.14 the decisions, §4.6 the trial-ended screen, §4.12 the risks), `research/pricing-2026-12/sources/00-licence-code-map.md` (the code map) and the cleaned copy `research/06-pricing.md` (the archive's PR #428). Omar's price-entry task, with the One, Home and upgrade prices per country, is the checklist's item "The prices (decision 20)" (`Lablo-docs/omar-checklist.md`).
-- [ ] 90. **One and Home (decision 20).** About 13-17 legs (90a's count after the plan review; the study said 14-20). Starts after step 89 is merged. **Omar answered Q1-Q7 on 2026-12-10 ("1 1 1 1 1 1 1", in leg 446's tab): option 1 each, written under the questions below.**
+- [x] 90. **One and Home (decision 20).** **Done (checked by leg 479, 2026-12-11): 90a-90e are all ticked, merged and live (the last, 90e, is PR #16 at `65ee374e`); 90d was dropped.** About 13-17 legs (90a's count after the plan review; the study said 14-20). Starts after step 89 is merged. **Omar answered Q1-Q7 on 2026-12-10 ("1 1 1 1 1 1 1", in leg 446's tab): option 1 each, written under the questions below.**
   - [x] 90a. **Plan it** (leg 446, 2026-12-10). The study's build list, checked in the code at `e5bf4e9`:
     - **Products:** `LICENCE_PRODUCTS = ['pass', 'lifetime']` (`packages/protocol/src/licence.ts:46`) feeds the purchase, payment-start and token schemas; the token's `licenceSchema` knows only `pass` (with `until`) and `lifetime`. Store ids `LABLO_PASS_1Y` / `LABLO_LIFETIME` (`apps/web/src/server/stores/products.ts:12`), named in ~40 files: the Tizen and webOS adapters and their tests, the fakes (`e2e/fake-*`, `platform-browser`), web tests and e2e, runbook web.md, ADR-016 §G, architecture.md, the store docs, `release-check.test.ts`. Voucher kinds `lifetime`, `pass`, `lock` (`apps/web/src/server/licence.ts:116`). A pass is 365 days and passes stack (`stackedLicence`, :230); a lifetime row wins.
     - **Seats:** `LICENCE_SEATS_MAX = 5` (protocol :22) bounds the seat list and the token's `seats` (:143, :250), the join check (`seatIn`, server :520), `seatsOf`'s `LIMIT` (:546, for `listSeats` :554) and the token's count (`tokenFor`, :346); the TV copies it (`licence-page.ts:48`, pinned by a test). A code's counting licence covers every TV on it: nothing names the TV a licence covers.
@@ -6024,6 +6024,106 @@ Omar has **one LG TV and no Samsung TV** (2026-11-01). Testing relies on several
   - **Every production migration still needs his word**, each time. Claude never operates the panel against production.
 - [ ] 94. **The admin panel (decision 21; spec `docs/design/admin-panel.md`).** About 27-34 legs. Starts after the steps 93 waited for (90b4, 90b5, 90c1, 90c2, 90e, 88). Each group is its own PR and follows the spec's "Verification" (per group, and its required tests, each able to fail on today's code) and "Assumptions to check in the legs". The CLI stays until the panel covers every command.
   - [ ] 94a. **Base and login** (5-6 legs): `apps/admin` (Next 16, own Vercel project), its boundary element (`test/lint-boundaries.test.ts`), the Access JWT check, the admin database, passkey + TOTP + recovery codes, sessions, step-up, audit, the `lablo_admin` role migration (NOLOGIN), CI's `admin` job added to `gate`, deploy. First check the spec's 94a assumptions (the lablo.net zone on Cloudflare; how roles are set up in production Neon). **Its code and tests can be built before Omar's setup; its deploy waits for his actions** (the Vercel project, DNS plus Cloudflare Access for `joudy.lablo.net`, the admin database, the `lablo_admin` password, enrolling his passkeys and TOTP): end that leg as needs-you then.
+    - **The assumptions, checked (leg 479, 2026-12-11):**
+      - **Cloudflare:** lablo.net's nameservers are Cloudflare's (`aragorn` and `vera.ns.cloudflare.com`). `joudy.lablo.net` doesn't resolve yet: the DNS record and the Access app are Omar's.
+      - **Production Neon** (read only, `artifacts/479-tools/prod-roles.cjs`, gitignored): Postgres 17.12. The site logs in as `neondb_owner`, on both its direct and pooled URLs. That role has `CREATEROLE` and is a member of `neon_superuser`, which holds `pg_read_all_data` and `pg_write_all_data`. It owns all 17 tables. Database `neondb` grants CONNECT to PUBLIC. Roles: `cloud_admin`, `neon_service`, `neon_superuser`, `neondb_owner`, `token_roles`.
+      - **What follows:**
+        1. **The admin database is a separate Neon project**, not a second database in the site's project: `neondb_owner`, being in `neon_superuser`, can connect to every database of its own project.
+        2. **`lablo_admin` is created by SQL in a migration**, run as `neondb_owner`. On Postgres 16+, the role that creates a role gets ADMIN on it, so Omar can later run `ALTER ROLE lablo_admin LOGIN PASSWORD …` as `neondb_owner`. **Never create it in Neon's console:** console roles join `neon_superuser`, which can write every table.
+        3. **Roles are cluster-wide**, and local and CI servers hold several test databases. So `CREATE ROLE` sits in a `DO` block that skips a role that already exists.
+    - **94a's parts** (leg 479; one PR for the whole group):
+    - [ ] **94a1. The app's base and the Access check** (1-2 legs).
+      - **The app:** `apps/admin` is `@lablo/admin`, on the same Next 16.4.5 and React 19.3.1 as apps/web. It has its own `tsconfig.json` and `next.config.ts` (`transpilePackages` protocol, crypto and web; the turbopack root), `dev` on port 3200, and `build`.
+      - **The entry into apps/web:** `apps/web/package.json` gets `exports: { "./admin": "./admin/index.ts" }`. `apps/web/admin/index.ts` re-exports `licence-admin.ts`; 94b adds what it ports.
+      - **The boundary:** a new element `app-admin` (`apps/admin`), allowed `protocol`, `crypto` and `app-web`, with the entry-point rule `{ target: ['app-web'], allow: 'admin/index.ts' }`. `test/lint-boundaries.test.ts` proves it:
+        - admin → `@lablo/web/admin` passes;
+        - admin → apps/web's `src/server/*`, `core`, `data` or `ui` fails;
+        - web, tv or relay → admin fails.
+      - **No outbound requests:** apps/admin gets the same rule as apps/web, with one exception, `apps/admin/src/server/access-keys.ts`. It fetches the Access team's `/cdn-cgi/access/certs`, with the origin pinned from `LABLO_ACCESS_TEAM`.
+      - **The env check:** the app refuses to start when its env holds `LABLO_LICENCE_KEY`, Paymentwall's keys or a config seed. On Vercel, a missing variable → 503 for every request (it never fails open).
+      - **`src/proxy.ts`** runs on every request, with no matcher, so static files are covered too. It checks the Access JWT (`Cf-Access-Jwt-Assertion`):
+        - RS256, verified with Web Crypto;
+        - the `kid` must be among the team's keys (cached about 10 minutes; fetched again once for an unknown `kid`);
+        - `aud` contains `LABLO_ACCESS_AUD`;
+        - `iss` is the team's origin;
+        - `exp` and `nbf`, with 60 s of skew;
+        - `email` is `LABLO_ADMIN_EMAIL`;
+        - anything else → 403, with a plain page and no detail.
+      - **Security headers on every answer:**
+        - a CSP with a fresh nonce per request: `default-src 'none'`, `script-src 'nonce-…' 'strict-dynamic'`, `style-src 'self' 'nonce-…'`, `connect-src 'self'`, `img-src 'self' data:`, `form-action 'self'`, `base-uri 'none'`, `frame-ancestors 'none'`;
+        - `X-Frame-Options: DENY`, `Referrer-Policy: no-referrer`, `Cache-Control: no-store`, HSTS, `X-Content-Type-Options: nosniff`, `X-Robots-Tag: noindex`.
+        - Next's own CSP guide is in `node_modules/next/dist/docs/01-app/02-guides/content-security-policy.md`. Proxy runs on Node by default in Next 16 (`proxy.md`).
+      - **Tests:** the root vitest config includes `apps/admin/**/*.test.ts`.
+      - **Done when:** lint (with the boundary cases), typecheck, and `pnpm --filter @lablo/admin build` are green, and the unit tests pass:
+        - no header → 403;
+        - each of these refused: a bad signature, a wrong `aud`, `iss` or email, an expired token, an unknown `kid`, `alg: none`, HS256;
+        - the headers on a 200 and on a 403;
+        - the env check.
+    - [ ] **94a2. The admin database and the `lablo_admin` role** (1 leg).
+      - **The admin database:** `apps/admin/prisma/schema.prisma`, with its client in `apps/admin/src/generated` and its URL in `ADMIN_DATABASE_URL`.
+        - Tables: `AdminPasskey`, `AdminTotp`, `AdminRecovery`, `AdminSession`, `AdminSetup` (the one-time token's hash), `AdminAudit`, and the failure counts.
+        - Migrations go in `apps/admin/prisma/migrations`.
+        - `AdminAudit` gets a trigger that refuses UPDATE, DELETE and TRUNCATE, so even the owner's login can't rewrite it.
+      - **The role, on the main database:** a migration `apps/web/prisma/migrations/2026121x_lablo_admin_role`, plus `reverse.sql`.
+        - It creates `lablo_admin` NOLOGIN, in the `DO` block above.
+        - It grants `CONNECT`, `USAGE` on public, and `SELECT` on every table.
+        - No write grant yet: each later group's migration grants the columns its own actions change, with a test.
+      - **`test:admin`:** `vitest.admin.config.ts` runs `*.admin.test.ts`. Its global setup makes a fresh `lablo_admin_test` from the admin migrations, plus a main database from apps/web's.
+      - **Done when:** both migration sets deploy on fresh databases, `reverse.sql` is tried locally, and these Postgres tests pass:
+        - the trigger refuses UPDATE, DELETE and TRUNCATE on `AdminAudit`, for the owner too;
+        - as `lablo_admin` (`SET ROLE`), SELECT works on every main table, and INSERT, UPDATE and DELETE each fail;
+        - the site's schema and migrations name no `Admin*` table.
+    - [ ] **94a3. Passkeys, TOTP, recovery codes and the setup token** (1-2 legs).
+      - **Passkeys:** `@simplewebauthn/server`, pinned to a version at least two weeks old. It is pure JS; check that it loads under Smart App Control. The RP ID and origin come from `LABLO_ADMIN_ORIGIN` (`https://joudy.lablo.net`), user verification is required, and the algorithms are ES256 and RS256.
+      - **TOTP:** our own code for RFC 6238 (SHA-1, 6 digits, 30 s, ±1 step).
+        - The secret is encrypted with AES-256-GCM under `LABLO_ADMIN_TOTP_KEY`.
+        - The last accepted step is kept, so a code can't be used twice.
+        - 5 failures in a row lock TOTP and recovery logins until a passkey login, with an ntfy alert.
+      - **Recovery codes:** 10 of them, at least 80 bits each, stored hashed. Each works once. A new set needs a factor login first.
+      - **Setup:**
+        - On Omar's PC, `pnpm admin:setup` writes a one-time token's hash (it expires in 1 h) and prints the token once.
+        - `/setup` with that token enrolls the first passkey and TOTP, shows the codes, and deletes the token's row.
+        - Adding or removing a factor later needs a fresh step-up.
+      - **Done when:**
+        - unit tests pass: RFC 6238's vectors, a reused code, the 5-failure lock, a recovery code used twice, an expired or used setup token;
+        - Postgres tests cover the rows;
+        - a passkey registers and logs in, in e2e with Playwright's CDP virtual authenticator (wired in 94a5).
+    - [ ] **94a4. Sessions, step-up, audit and the hardening** (1 leg).
+      - **Sessions:** 32 random bytes in the cookie `__Host-lablo_admin` (httpOnly, Secure, SameSite=Strict, Path=/), stored as SHA-256. They last 8 h at most and end after 30 min idle. A "Sign out everywhere" button.
+      - **Origin:** on every POST, the Origin must equal `LABLO_ADMIN_ORIGIN`. A missing Origin is refused.
+      - **Step-up** (`requireStepUp`): a passkey tap or a TOTP code within the last 5 minutes, before any write or reveal.
+      - **Audit:** `audit(action, target, before, after, reason)` appends a row before the change and another for its outcome; rows are never updated. Logins, failures, factors added or removed, and sign-outs are recorded too.
+      - **Login limits**, kept in the admin database: after 10 failures in an hour for one factor kind, that kind is refused for an hour.
+      - **Alerts:** ntfy on every login, failure and new factor, reusing the ntfy alert through the entry.
+      - **Done when:**
+        - the spec's login tests pass: no Access JWT → 403; no session → the login page; a write without a fresh step-up refused; a cross-origin POST refused; a reused TOTP refused; the lockout after 5; a recovery code works once;
+        - tests cover idle and absolute expiry, "Sign out everywhere" and the audit rows;
+        - the mutation list for the auth, step-up and Origin guards is written before the run.
+    - [ ] **94a5. e2e, CI's `admin` job, the runbook and the PR** (1 leg, then needs-you).
+      - **`e2e:admin`** (`playwright.admin.config.ts`): the built app behind a stand-in Access issuer.
+        - A test key pair, its certs served by a local stand-in; only tests point the team origin at it.
+        - The virtual authenticator, and TOTP.
+        - The walk: setup → login → step-up → sign out. Look at the screenshots.
+      - **CI:**
+        - a new `admin` job: a Postgres service, then `test:admin`, `build:admin`, `e2e:admin`;
+        - `admin` paths in `.github/scripts/changes.mjs`: apps/admin, apps/web/admin, apps/web/src, apps/web/prisma, protocol, crypto;
+        - the job added to `gate`'s `needs`.
+      - **Docs:**
+        - `docs/runbooks/admin.md`, Omar's setup in order:
+          1. a Neon project for the admin database;
+          2. a Vercel project rooted at `apps/admin`, with its env list;
+          3. the DNS record, and a Cloudflare Access app for his email only (its AUD tag goes into the env);
+          4. `ALTER ROLE lablo_admin LOGIN PASSWORD …` on the main database, typed by hand;
+          5. `pnpm admin:setup`;
+          6. enrolling his phone's passkey, a spare key and the authenticator app;
+          7. printing the recovery codes.
+        - Also architecture.md, and CLAUDE.md's boundary table and commands.
+        - Privacy: nothing new, because the panel's own data is Omar's.
+      - **The PR** (one for all of 94a), then **[needs Omar]**:
+        - the role migration on production: a dry run in a rolled-back transaction first, then his word; then the merge;
+        - the admin deploy is his Vercel project, so end the leg as needs-you with his setup list;
+        - once he says it is set up, check `joudy.lablo.net` live: 403 without Access, the login page with it.
+      - **Done when:** the spec's per-group verification holds for 94a, the PR is merged, the migration is checked by a query, and after his setup the live checks pass.
   - [ ] 94b. **Find and support desk** (3-4 legs): search, the household page, the support-report viewer, the CLI's actions ported (reissue re-seals), erase and data requests.
   - [ ] 94c. **TVs, countries, blocking and abuse** (5-6 legs): the TV ID, countries and `TvCountry` (the write-load check), VPN signs and the range list, block and freeze (server refusals, `locked` + `blocked`, the TV screen), abuse counters and the watch list, the legal text. Assumptions: the LG region call and its ACG group; a VPN range list whose licence allows bundling.
   - [ ] 94d. **Activation codes** (3 legs): voucher batches, sealed codes and reveal, key id and rotation, tracking, CSV and cards, redeem-by.
