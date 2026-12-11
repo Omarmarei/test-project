@@ -893,8 +893,6 @@ function showLive(into: Element, language: Language | null, resume: LastChannel 
       id: () => dataEngine().licenceHouseholdId(),
       // Samsung Checkout's lists (step 76a2): the server's key for each, on the API's base.
       samsungList: (ask) => dataEngine().licenceSamsungList({ base: configRequest.base, ...ask }),
-      // "Buy on your phone"'s QR (step 87g1): the household's mail link, for the page's reminders box.
-      mailLink: () => dataEngine().licenceMailLink({ base: configRequest.base }),
       // LG's form and "Buy on your phone" (step 90b1): this TV as the household's payment start.
       paymentStart: () => dataEngine().licencePaymentStart({ base: configRequest.base }),
       // Your TVs' sync row (step 80f3): the schedule's last answer and "Keep this TV in sync".

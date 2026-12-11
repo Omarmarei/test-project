@@ -64,24 +64,18 @@
  *   purchase list (with the household's id and auth, and the page) needs: the app id, the zone and
  *   the `CheckValue`, which only the server can key. No TV key kept, or no household for the
  *   purchase list: `refused`, nothing sent. 404 is `unknown` (no such household).
- * - **The household's mail link** (decision 16, step 87g1): `mailLink()` asks the server for a
- *   signed link to the kept household (`POST <base>/v1/licence/mail-link`, the seat list's four
- *   fields), with which a phone can give the household an address for the reminders: the buy QR
- *   carries it as `&m=`. No TV key or household kept: `refused`, nothing sent. 404 is `unknown`; a
- *   server that can't mail answers 503 (`status`).
  * - **A payment start** (decision 20, step 90b1): `paymentStart()` tells the server this TV is
  *   about to pay for the kept household at Paymentwall (`POST <base>/v1/licence/payment`, the seat
  *   list's four fields; 204), so the One its pingback brings covers this TV. No TV key or household
  *   kept: `refused`, nothing sent. 404 is `unknown`, 409 `conflict` (this TV has no seat there).
  *
  * Answers and failures never hold a URL, an id or a secret: the app may log them. The
- * exceptions are `householdId()` and `samsungList()`'s key, which main hands only to the store,
- * and `mailLink()`'s token (it names the household), which goes only into a QR.
+ * exceptions are `householdId()` and `samsungList()`'s key, which main hands only to the store.
  */
 import { deriveBackupMaster, deriveHouseholdKey, fromBase64Url, householdKeys, licenceKeys, newHouseholdCode, openSeatLabel, randomBytes, sealHouseholdLink, sealSeatLabel, toBase64Url, utf8, verifyLicenceToken } from '@lablo/crypto';
 import type { HouseholdKeys, LicenceKeys } from '@lablo/crypto';
 import type { LicencePlatform, LicenceProduct, LicenceTokenDoc, PurchaseStore, SamsungZone } from '@lablo/protocol/licence';
-import { LICENCE_PLATFORMS, LICENCE_PRODUCTS, PURCHASE_STORES, SAMSUNG_LIST_PAGES_MAX, SEAT_LABEL_MAX_BYTES, licenceTokenDocSchema, licenceTokenResponseSchema, mailLinkResponseSchema, samsungListResponseSchema, seatListResponseSchema, seatRemoveRefusalSchema, storeRef, voucherCode } from '@lablo/protocol/licence';
+import { LICENCE_PLATFORMS, LICENCE_PRODUCTS, PURCHASE_STORES, SAMSUNG_LIST_PAGES_MAX, SEAT_LABEL_MAX_BYTES, licenceTokenDocSchema, licenceTokenResponseSchema, samsungListResponseSchema, seatListResponseSchema, seatRemoveRefusalSchema, storeRef, voucherCode } from '@lablo/protocol/licence';
 import type { PairStatus } from '@lablo/protocol/pairing';
 import { pairCode, pairProgressResponseSchema, pairTvKeyResponseSchema } from '@lablo/protocol/pairing';
 import { versionParts } from '@lablo/protocol/rules';
@@ -193,19 +187,6 @@ export interface LicenceSeat {
  * time when one more is allowed.
  */
 export type LicenceSeatsResult = { ok: true; seats: LicenceSeat[] } | { ok: false; failure: 'conflict'; until: number } | { ok: false; failure: Exclude<LicenceFailure, 'conflict'> };
-
-/** A mail link's request (decision 16, step 87g1): always the kept household's. */
-export interface LicenceMailLinkRequest {
-  /** The API's origin, `http(s)://host[:port]`, no path. */
-  base: string;
-}
-
-/**
- * The kept household's mail link (step 87g1): the server's token (`MAIL_LINK_TOKEN`) and when it
- * ends, the server's time; or why not (`refused` too when no TV key or household is kept: nothing
- * sent).
- */
-export type LicenceMailLinkResult = { ok: true; token: string; exp: number } | { ok: false; failure: Exclude<LicenceFailure, 'conflict'> };
 
 /** A payment start's request (decision 20, step 90b1): always this TV's, for the kept household. */
 export interface LicencePaymentStartRequest {
@@ -610,23 +591,6 @@ export class LicenceService {
     }
   }
 
-  /** The kept household's mail link (decision 16, step 87g1); see the module's comment. */
-  async mailLink(request: LicenceMailLinkRequest): Promise<LicenceMailLinkResult> {
-    if (ORIGIN.exec(request.base) === null) throw new TypeError("A mail link's base is the API's http(s) origin");
-    const db = await this.options.openDb();
-    try {
-      const named = await this.householdBody(db, null);
-      if (named === null) return { ok: false, failure: 'refused' };
-      const answer = await this.post(request.base + '/v1/licence/mail-link', named.body + '}');
-      // (A 409 isn't one of this route's answers.)
-      if (answer.failure !== null) return { ok: false, failure: answer.status === 404 ? 'unknown' : answer.failure === 'conflict' ? 'status' : answer.failure };
-      const link = mailLinkResponseSchema.safeParse(parseJson(answer.text));
-      return link.success ? { ok: true, token: link.data.token, exp: link.data.exp } : { ok: false, failure: 'status' };
-    } finally {
-      db.close();
-    }
-  }
-
   /** Tells the server this TV is about to pay for the kept household (decision 20, step 90b1); see the module's comment. */
   async paymentStart(request: LicencePaymentStartRequest): Promise<LicencePaymentStartResult> {
     if (ORIGIN.exec(request.base) === null) throw new TypeError("A payment start's base is the API's http(s) origin");
@@ -899,7 +863,7 @@ async function kvValue(db: IDBDatabase, key: string): Promise<unknown> {
  * The licence worker's RPC methods (licence.worker.ts): `run` (a check, a create, a join, a
  * purchase or a voucher), with the cached state as the `cached` event first; `code` (step 73a);
  * `seats` and `remove` (step 73b1); `link` and `linkProgress` (step 73b2b1); `householdId` (step 74a2);
- * `samsungList` (step 76a1); `mailLink` (step 87g1); `paymentStart` (step 90b1).
+ * `samsungList` (step 76a1); `paymentStart` (step 90b1).
  */
 export function licenceHandlers(options: LicenceServiceOptions) {
   const service = new LicenceService(options);
@@ -912,7 +876,6 @@ export function licenceHandlers(options: LicenceServiceOptions) {
     link: (request: LicenceLinkRequest): Promise<LicenceLinkResult> => service.link(request),
     linkProgress: (request: LicenceLinkRequest): Promise<LicenceLinkProgress> => service.linkProgress(request),
     samsungList: (request: LicenceSamsungRequest): Promise<LicenceSamsungResult> => service.samsungList(request),
-    mailLink: (request: LicenceMailLinkRequest): Promise<LicenceMailLinkResult> => service.mailLink(request),
     paymentStart: (request: LicencePaymentStartRequest): Promise<LicencePaymentStartResult> => service.paymentStart(request),
   };
 }

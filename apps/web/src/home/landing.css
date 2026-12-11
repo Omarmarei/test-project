@@ -6,7 +6,7 @@
  * only; nothing loops and nothing moves under "reduce motion" (base.css).
  *
  * The email updates' form keeps its `home__*` classes: the form itself is ui/form.css' (step 89e,
- * shared with the reminders and lost-code forms), its panel the `.landing .home__*` rules at the end.
+ * shared with the lost-code form), its panel the `.landing .home__*` rules at the end.
  */
 .landing {
   overflow-x: hidden;

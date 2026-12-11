@@ -1195,13 +1195,6 @@ export const ES: Readonly<Record<MessageKey, string>> = {
   'licence.phoneBody': 'Pague desde su teléfono: este televisor se desbloqueará solo.',
   'licence.phoneTyped': '¿No puede escanearlo? Compre un código en esta dirección y luego, en este televisor, elija Tengo un cupón:',
   'licence.phoneWaiting': 'Esperando su pago…',
-  'licence.mail': 'Avisos por correo electrónico',
-  'licence.mailBody': 'En su teléfono, escriba una dirección de correo electrónico. Lablo le escribirá 30 días y 7 días antes de que termine su pase, y por nada más.',
-  'licence.mailConfirm': 'Primero, un correo le pedirá que confirme la dirección. Este televisor nunca la ve.',
-  'licence.mailAsking': 'Preparando el código QR…',
-  'licence.mailCode': 'Lablo no encontró el código Lablo de este televisor. Elija Verificar ahora y vuelva a intentarlo.',
-  'licence.mailNetwork': 'Lablo no pudo conectarse con su servidor. Revise la conexión a Internet de este televisor y vuelva a intentarlo.',
-  'licence.mailUnavailable': 'Los recordatorios por correo electrónico no están disponibles en este momento. Inténtelo más tarde.',
 
   'remote.title': 'Control por teléfono',
   'remote.what': 'Su teléfono se convierte en un control remoto para este televisor.',

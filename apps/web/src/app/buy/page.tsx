@@ -5,10 +5,8 @@
  * doesn't exist (404), as the order route. `?order=<id>` is where Paymentwall's widget sends the
  * buyer back; `?h=<household>` is a TV's QR (step 78w4a), and `&paid=1` its way back from the
  * widget; the rest happens in the browser (`BuyPage`). The optional address box (step 87b2) shows
- * only where this server can mail (`mailOffered`: not on Vercel until step 34). A TV's QR may
- * carry `&m=`, the household's mail link (step 87f1): passed on only when it names that household
- * and is still live (`householdMailLink`). The site's footer is drawn here, on the server (step
- * 89e), and passed to the page.
+ * only where this server can mail (`mailOffered`: not on Vercel until step 34). The site's footer
+ * is drawn here, on the server (step 89e), and passed to the page.
  */
 import type { Metadata } from 'next';
 import { headers } from 'next/headers';
@@ -20,7 +18,6 @@ import { t } from '../../phone/catalog';
 import type { Lang } from '../../phone/lang';
 import { pickLang } from '../../phone/lang';
 import { requestCountry } from '../../server/config';
-import { householdMailLink } from '../../server/household-mail';
 import { mailOffered } from '../../server/mail';
 import { saleModel, salePrices } from '../../server/sale';
 import { SiteFooter } from '../../ui/SiteFooter';
@@ -52,7 +49,6 @@ export default async function Page(props: PageProps): Promise<ReactNode> {
       household={first(query.h)}
       paid={first(query.paid) === '1'}
       mail={mailOffered()}
-      mailLink={householdMailLink(first(query.h), first(query.m), Date.now())}
       contact={LEGAL_CONTACT}
       footer={<SiteFooter lang={lang} testPrefix="buy" />}
     />

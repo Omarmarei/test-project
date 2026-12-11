@@ -9,8 +9,6 @@ import { LostPage } from '../src/lost/LostPage';
 import { t } from '../src/phone/catalog';
 import type { Lang } from '../src/phone/lang';
 import { LANGS, otherLangs } from '../src/phone/lang';
-import { ConfirmPage } from '../src/remind/ConfirmPage';
-import { RemindPage } from '../src/remind/RemindPage';
 import { StopPage } from '../src/remind/StopPage';
 import { SubscribePage } from '../src/subscribe/SubscribePage';
 import { switchHref } from '../src/ui/switch-href';
@@ -50,18 +48,6 @@ const CASES: readonly Case[] = [
     switchId: 'subscribe-switch',
     draw: (lang) => createElement(SubscribePage, { lang, action: 'stop', token: null, hours: 48, contact: LEGAL_CONTACT, footer }),
     href: (other) => `/subscribe/stop?lang=${other}`,
-  },
-  {
-    id: 'remind',
-    switchId: 'remind-switch',
-    draw: (lang) => createElement(RemindPage, { lang, link: TOKEN, mail: true, footer }),
-    href: (other) => `/remind?lang=${other}&t=${encodeURIComponent(TOKEN)}`,
-  },
-  {
-    id: 'remind-confirm',
-    switchId: 'remind-confirm-switch',
-    draw: (lang) => createElement(ConfirmPage, { lang, token: TOKEN, footer }),
-    href: (other) => `/remind/confirm?lang=${other}&t=${encodeURIComponent(TOKEN)}`,
   },
   {
     id: 'remind-stop',
@@ -116,7 +102,7 @@ describe('the reading pages’ frame (step 89e)', () => {
   }
 
   it('without a footer given (as the unit tests draw a page), nothing stands in its place', () => {
-    const root = parse(renderToStaticMarkup(createElement(ConfirmPage, { lang: 'en', token: TOKEN }))).querySelector(testId('remind-confirm'))!;
+    const root = parse(renderToStaticMarkup(createElement(StopPage, { lang: 'en', token: TOKEN, contact: LEGAL_CONTACT }))).querySelector(testId('remind-stop'))!;
     expect(layout(root)).toEqual(['site-header', 'main']);
   });
 });

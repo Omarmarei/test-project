@@ -72,7 +72,7 @@ describe('the day’s warnings', () => {
     await meter100.taken(quota(99));
     expect(pushed).toStrictEqual([warningText.day(80)]);
     await meter100.taken(quota(100));
-    const both = [warningText.day(80), "Lablo mail: today's cap of 100 is reached. Mails fail until 00:00 UTC; the daily job sends code mails and reminders again tomorrow."];
+    const both = [warningText.day(80), "Lablo mail: today's cap of 100 is reached. Mails fail until 00:00 UTC; the daily job sends the code mails again tomorrow."];
     expect(pushed).toStrictEqual(both);
     await meter100.taken(quota(101));
     expect(pushed).toStrictEqual(both);

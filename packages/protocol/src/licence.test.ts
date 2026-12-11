@@ -15,8 +15,6 @@ import {
   LICENCE_TOKEN_MAX_CHARS,
   LICENCE_TOKEN_MAX_DAYS,
   licenceTokenDocSchema,
-  MAIL_LINK_MINUTES,
-  MAIL_LINK_TOKEN,
   pairCode,
   PLATFORMS,
   purchaseRequestSchema,
@@ -39,7 +37,6 @@ const REQUESTS: readonly SampleSchema[] = [
   'purchaseRequest',
   'samsungListRequest',
   'paymentStartRequest',
-  'mailLinkRequest',
 ];
 
 const valid = (schema: SampleSchema): ProtocolSample[] => SAMPLES.filter((s) => s.schema === schema && s.issues.length === 0);
@@ -83,17 +80,6 @@ describe('the limits and lists', () => {
     expect(SEAT_LABEL_MAX_BYTES).toBe(160);
     expect(SEAT_LABEL_CT_MAX_CHARS).toBe(base64UrlLength(160 + 16));
     expect(LICENCE_DEV_SEED_LABEL).toBe('lablo.licence.dev-key.v1');
-    // Step 87f1 (decision 16): a household's mail link holds 2 hours.
-    expect(MAIL_LINK_MINUTES).toBe(120);
-  });
-
-  it("read a household's mail link as its id and end, then the MAC (step 87f1)", () => {
-    const id = `${'Ab-_'.repeat(10)}AbE`;
-    const mac = `${'x'.repeat(42)}w`;
-    expect(MAIL_LINK_TOKEN.exec(`${id}.1795000000000.${mac}`)?.slice(1)).toEqual([`${id}.1795000000000`, mac]);
-    for (const bad of [`${id}.1795000000000.${mac}.`, `.${id}.1795000000000.${mac}`, `${id}.1795000000000${mac}`, `${id}..${mac}`, `${id}.17950000000000.${mac}`]) {
-      expect([bad, MAIL_LINK_TOKEN.test(bad)]).toEqual([bad, false]);
-    }
   });
 
   it("name the TVs' platforms and the desktop dev app's, while telemetry keeps the TVs' (step 71b2)", () => {

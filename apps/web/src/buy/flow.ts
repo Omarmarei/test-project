@@ -48,7 +48,7 @@ export type BuyView =
   /** A TV's QR whose household the page can't use: a malformed `h`, or one the server doesn't know. */
   | { readonly kind: 'tvLink' };
 
-/** A buyer's address for the code mail (step 87b2), as `normalEmail` gives it, and whether the code is a gift (no reminders). */
+/** A buyer's address for the code mail (step 87b2), as `normalEmail` gives it, and whether the code is a gift (the code mail's opening). */
 export interface BuyerMailChoice {
   readonly email: string;
   readonly gift: boolean;

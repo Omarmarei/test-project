@@ -1156,13 +1156,6 @@ export const FR: Readonly<Record<MessageKey, string>> = {
   'licence.phoneBody': 'Payez sur votre téléphone : cette télé se déverrouillera automatiquement.',
   'licence.phoneTyped': "Impossible de balayer le code? Achetez un code à cette adresse, puis choisissez J'ai un coupon sur cette télé :",
   'licence.phoneWaiting': 'En attente de votre paiement…',
-  'licence.mail': 'Rappels par courriel',
-  'licence.mailBody': "Sur votre téléphone, entrez une adresse courriel. Lablo vous écrira 30 jours et 7 jours avant la fin de votre passe, et pour rien d'autre.",
-  'licence.mailConfirm': "Un courriel vous demandera d'abord de confirmer l'adresse. Cette télé ne la voit jamais.",
-  'licence.mailAsking': 'Préparation du code QR…',
-  'licence.mailCode': "Lablo n'a pas trouvé le code Lablo de cette télé. Choisissez Vérifier, puis réessayez.",
-  'licence.mailNetwork': "Lablo n'a pas pu joindre son serveur. Vérifiez la connexion Internet de cette télé, puis réessayez.",
-  'licence.mailUnavailable': 'Les rappels par courriel ne sont pas offerts pour le moment. Réessayez plus tard.',
 
   'remote.title': 'Télécommande par téléphone',
   'remote.what': 'Votre téléphone devient une télécommande pour cette télé.',

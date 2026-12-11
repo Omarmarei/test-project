@@ -10,8 +10,8 @@ import type { LicenceSource } from './licence-page';
  * "Buy on your phone" (RELAY step 78w4b2a, the website's QR of step 78w4): licence.js's screen over
  * the Buy screen, as "I have a voucher" is. The Buy screen runs the create run and reads the
  * household's id (buy.ts); this screen shows the QR of the website's page for that household
- * (`<API base>/buy?h=<id>&lang=<en|ar|fr|es>`: whoever pays there licenses the household, step 78w4a;
- * with `&m=<the household's mail link>` when the server gave one, step 87g1) and waits for the licence.
+ * (`<API base>/buy?h=<id>&lang=<en|ar|fr|es>`: whoever pays there licenses the household, step 78w4a)
+ * and waits for the licence.
  *
  * - **The QR:** core's `encodeQr` (licence.js's own copy, bundle.ts's `LAZY_COPIES`), drawn by the
  *   pairing screen's `QrCode`, never mirrored. Beside it, the address `<host>/buy` typed for a phone
@@ -54,11 +54,10 @@ export function pageLang(tag: string): PageLang {
 
 /**
  * The website's page for a household (step 78w4a's `?h=` view): `base` is the API's, `household` its
- * id (base64url); `mail`, the household's mail link (decision 16, step 87g1: base64url, dots and
- * digits), goes as `&m=`, and the page then offers its reminders box.
+ * id (base64url).
  */
-export function phoneLink(base: string, household: string, lang: PageLang, mail: string | null = null): string {
-  return base + '/buy?h=' + household + '&lang=' + lang + (mail === null ? '' : '&m=' + mail);
+export function phoneLink(base: string, household: string, lang: PageLang): string {
+  return base + '/buy?h=' + household + '&lang=' + lang;
 }
 
 /** The address typed beside the QR: the API's host and `/buy`, no scheme (as pairing's). */

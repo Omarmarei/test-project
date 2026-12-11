@@ -1,7 +1,6 @@
 /*
  * The site's email forms in the new look (RELAY step 89e, moved from the home page's landing.css):
- * the email updates' sign-up (`SubscribeForm`), the reminders (`RemindForm`, on `/remind` and in
- * the buy page's box) and "Lost your code?" (`LostPage`). They keep their `home__*` classes, and
+ * the email updates' sign-up (`SubscribeForm`) and "Lost your code?" (`LostPage`). They keep their `home__*` classes, and
  * the note's class strings stay whole (`home__note`, `home__note home__note--warn`): tests read
  * them. A pill field, the main button beside it (each on a row of its own on a phone), the note below.
  * The focus ring is base.css' own.

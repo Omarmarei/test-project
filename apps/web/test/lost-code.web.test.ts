@@ -412,7 +412,6 @@ describe('POST /v1/licence/lost/new', () => {
     expect(lines[2]).toBe(CODE_MAIL_WORDS.fr.replaced);
     expect(lines).toContain(groupVoucher(code));
     expect(lines).toContain(t('fr', 'buy.one'));
-    expect(lines).not.toContain(CODE_MAIL_WORDS.fr.reminders);
     expect(await rowOf(order.order)).toMatchObject({ lostTokenHash: null, lostLinkAt: null, sealedCode: null });
     expect((await press(token)).status).toBe(404);
     // The new code gives the order's One, which covers the TV that typed it.

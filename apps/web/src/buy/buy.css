@@ -2,7 +2,7 @@
  * The buy page `/buy` in the new look (RELAY step 89e; docs/design/site-redesign.md "The other
  * pages"): ui/page.css' reading page, plus what only this page has. The two licences as cards side
  * by side where they fit (Home marked with the accent's border), the address box and its gift
- * tick, the TV's reminders box, the steps. Logical properties, so the Arabic page needs no copy of
+ * tick, the steps. Logical properties, so the Arabic page needs no copy of
  * its own. Every button, field and tick is at least 48 px either way (the e2e fit check).
  */
 .buy__offers {

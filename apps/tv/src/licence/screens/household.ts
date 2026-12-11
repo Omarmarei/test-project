@@ -1,4 +1,4 @@
-import type { LicenceLinkProgress, LicenceLinkResult, LicenceMailLinkResult, LicencePaymentStartResult, LicenceSamsungResult, LicenceSeatsResult } from '@lablo/data/client';
+import type { LicenceLinkProgress, LicenceLinkResult, LicencePaymentStartResult, LicenceSamsungResult, LicenceSeatsResult } from '@lablo/data/client';
 import type { DeviceInfo } from '@lablo/platform-api';
 import type { SamsungAsk } from '@lablo/platform-tizen/checkout';
 import type { PairSession } from '../../data/engine';
@@ -8,7 +8,7 @@ import type { LicenceView } from '../licence-schedule';
 
 /**
  * The Lablo code on the Licence page (RELAY step 73a, ADR-016 §B; PLAN-2 §6.2): "these TVs are
- * mine", with no account (an email is optional, for a buyer's receipts and reminders: decision 16).
+ * mine", with no account (an email is optional, for a buyer's code and receipts: decision 16).
  * licence.js code (a lazy file).
  *
  * - **"Make a Lablo code"** (no seat): a licence run that makes the household and seats this TV
@@ -85,11 +85,6 @@ export interface HouseholdHost {
    * `samsungList` on the API's base). licence.js makes the Samsung store with it; without it, none.
    */
   samsungList?(ask: SamsungAsk): Promise<LicenceSamsungResult>;
-  /**
-   * The kept household's mail link (decision 16, step 87g1: the licence worker's `mailLink` on the
-   * API's base): "Buy on your phone" adds it to its QR. Without it, the QR goes without one.
-   */
-  mailLink?(): Promise<LicenceMailLinkResult>;
   /**
    * Tells the server this TV is about to pay at Paymentwall (decision 20, step 90b1: the licence
    * worker's `paymentStart` on the API's base), so the One paid covers this TV. Without it, the

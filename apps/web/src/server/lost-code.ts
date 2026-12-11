@@ -33,6 +33,7 @@ import type { PrismaClient } from '../generated/prisma/client';
 import { LOST_LINK_MINUTES, LOST_TOKEN } from '../lost/flow';
 import { t } from '../phone/catalog';
 import type { Lang } from '../phone/lang';
+import { LOCALES } from '../phone/lang';
 import type { BuyerLinks, BuyerMailDeps } from './buyer-mail';
 import { BUYER_MAIL_LIMITS, BUYER_UNUSED_KEPT_MS, buyerLinks, buyerStopToken, CODE_MAIL_WORDS, codeMail } from './buyer-mail';
 import { errorKind } from './health';
@@ -42,7 +43,6 @@ import type { Mail } from './mail';
 import type { RateLimiter } from './rate-limit';
 import { rateKey, retryAfterSeconds } from './rate-limit';
 import { reissueLostCode } from './reissue';
-import { endDate } from './reminders';
 import type { SubscribeRequest } from './subscribe';
 import { SUBSCRIBE_BODY_MAX_BYTES, subscribeRequestSchema } from './subscribe';
 
@@ -59,6 +59,11 @@ export function lostTokenHash(token: string): string {
 
 /** French's no-break space before a colon. */
 const NB = String.fromCharCode(0xa0);
+
+/** A date in full in the mail's language (its digits are the locale's), in UTC. */
+export function endDate(lang: Lang, at: number): string {
+  return new Intl.DateTimeFormat(LOCALES[lang], { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' }).format(at);
+}
 
 interface LostWords {
   readonly subject: string;
@@ -79,8 +84,8 @@ interface LostWords {
  * The lost-code mail's own words, plain text, per language (decision 16). The greeting, the stop
  * line and the signature are the code mail's (`CODE_MAIL_WORDS`); the products are the buy page's;
  * "Settings › Licence" is the TV's (`settings.title`, `settings.licence`). Each Arabic line starts
- * with an Arabic letter; dates are written as the reminders write them (`endDate`, UTC); the links
- * stand on their own lines.
+ * with an Arabic letter; dates are written in full, in UTC (`endDate`); the links stand on their
+ * own lines.
  */
 export const LOST_WORDS: Readonly<Record<Lang, LostWords>> = {
   en: {

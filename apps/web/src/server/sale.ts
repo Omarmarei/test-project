@@ -284,7 +284,7 @@ export interface OrderRequest {
   readonly household: string | null;
   /** The address the code is mailed to (step 87b1), as `normalEmail` keeps it; null when none was given. */
   readonly email: string | null;
-  /** "It's a gift" (with an address only): the code mail, and never a reminder. */
+  /** "It's a gift" (with an address only): the code mail opens for a gift. */
   readonly gift: boolean;
 }
 

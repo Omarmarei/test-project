@@ -3,13 +3,11 @@
  *
  * A stop token is a row's id, a dot, and HMAC-SHA256(secret, `<purpose>:<id>`) in base64url, so
  * every mail can carry one without the table keeping it. Each purpose has its own label and its
- * own id shape (`s…` for 83c's subscribers, `b…` for a buyer's mails, a household's id and an end
- * for step 87f1's mail link): a token made for one never passes as another's, by its shape or by
- * its signature. 83c's tokens are byte for byte the
+ * own id shape (`s…` for 83c's subscribers, `b…` for a buyer's mails): a token made for one never
+ * passes as another's, by its shape or by its signature. 83c's tokens are byte for byte the
  * ones it sent before this module (a test pins one).
  */
 import { createHmac, timingSafeEqual } from 'node:crypto';
-import { MAIL_LINK_TOKEN } from '@lablo/protocol';
 import { BUYER_STOP_TOKEN } from '../remind/flow';
 import { STOP_TOKEN } from '../subscribe/flow';
 
@@ -47,27 +45,9 @@ export function signedIdOf(purpose: TokenPurpose, token: string, secret: string)
 }
 
 /**
- * A household's mail link (step 87f1, `MAIL_LINK_TOKEN`): the signed id is `<householdId>.<end>`,
- * so the link ends without the table keeping it. Never a stop token's shape, nor one of theirs.
- */
-export const BUYER_HOUSEHOLD: TokenPurpose = { label: 'buyer-household', shape: MAIL_LINK_TOKEN };
-
-/** The mail link of household `householdId`, holding until `end` (ms since 1970, 13 digits). */
-export function householdLink(householdId: string, end: number, secret: string): string {
-  return signedId(BUYER_HOUSEHOLD, `${householdId}.${end}`, secret);
-}
-
-/** The household a mail link names, when it is signed and `now` is before its end; null otherwise. */
-export function householdLinkOf(token: string, secret: string, now: number): string | null {
-  const signed = signedIdOf(BUYER_HOUSEHOLD, token, secret);
-  if (signed === null) return null;
-  const dot = signed.indexOf('.');
-  return now < Number(signed.slice(dot + 1)) ? signed.slice(0, dot) : null;
-}
-
-/**
- * What `BuyerReminder` keeps instead of an address (step 87d): the address keyed with the mail
- * secret, so the claim table never holds it and a list of addresses can't be matched against it.
+ * What `BuyerReminder` kept instead of an address (step 87d; the reminders went with Q6, step
+ * 90b4, and the stop link still deletes a claim left for an address): the address keyed with the
+ * mail secret, so the claim table never held it.
  */
 export function recipientHash(email: string, secret: string): string {
   return keyedHash('buyer-recipient', email, secret);
