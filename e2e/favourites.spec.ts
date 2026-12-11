@@ -167,11 +167,12 @@ for (const locale of ['en-US', 'ar-SA'] as const) {
       });
 
       await test.step('the rail has the list after "All channels", its channels numbered 1 and 2', async () => {
-        await remote.go('BACK', 'live/rail/0');
-        await remote.go('DOWN', 'live/rail/1');
-        expect(await text(page, 'chip-1')).toContain(named);
+        // "Recently watched" leads the rail once a channel played (step 92b): "All channels" is 1.
+        await remote.go('BACK', 'live/rail/1');
+        await remote.go('DOWN', 'live/rail/2');
+        expect(await text(page, 'chip-2')).toContain(named);
         await remote.press('OK');
-        await expect(live).toHaveAttribute('data-category', '1');
+        await expect(live).toHaveAttribute('data-category', '2');
         await settled(live);
         await expect.poll(async () => (await rows(page)).map((r) => [r.number, r.name])).toEqual([
           ['1', ordered[1]!.name],
@@ -204,7 +205,7 @@ for (const locale of ['en-US', 'ar-SA'] as const) {
           const before = m.requests.filter((url) => url.indexOf('action=get_live_streams') !== -1).length;
           const guidesBefore = m.requests.filter((url) => url.indexOf('/xmltv.php') !== -1).length;
           // On the rail meanwhile: no preview of the list's row (step 67b) asks for a stream the panel stops serving.
-          await remote.go('LEFT', 'live/rail/1');
+          await remote.go('LEFT', 'live/rail/2');
           m.app.mockState.catalog = renumbered(catalog, 1000);
           await page.clock.fastForward('12:30:00');
           await expect.poll(() => m.requests.filter((url) => url.indexOf('action=get_live_streams') !== -1).length, { timeout: 20_000 }).toBe(before + 1);
@@ -214,6 +215,8 @@ for (const locale of ['en-US', 'ar-SA'] as const) {
           // old stream id, which the panel no longer serves (CI, PR #158: four 404s).
           await expect.poll(() => m.requests.filter((url) => url.indexOf('/xmltv.php') !== -1).length, { timeout: 20_000 }).toBeGreaterThan(guidesBefore);
           await settled(live, 20_000);
+          // Every stream renumbered: the channels played before are new keys, so "Recently watched"
+          // finds none and goes, as Home's "Recent channels" does (step 92b). The list is 1 again.
           await expect(live).toHaveAttribute('data-category', '1');
           await expect.poll(async () => (await rows(page)).map((r) => [r.number, r.name]), { timeout: 10_000 }).toEqual([
             ['1', ordered[1]!.name],
@@ -266,12 +269,13 @@ test('shows only our strings, bracketed, in the panel, the form and the rail, in
     await expect(player).toHaveAttribute('data-favourite', 'true');
     expect(await untranslated(page, '[data-testid=player-bar]')).toEqual([]);
     await remote.press('BACK');
-    await remote.go('BACK', 'live/rail/0');
-    await remote.go('DOWN', 'live/rail/1');
+    // ("Recently watched" leads the rail now, step 92b.)
+    await remote.go('BACK', 'live/rail/1');
+    await remote.go('DOWN', 'live/rail/2');
     await remote.press('OK');
     await settled(live);
     expect(await untranslated(page, '[data-testid=live]')).toEqual([]);
-    expect(await text(page, 'chip-1')).toBe(`${unnamed}1`);
+    expect(await text(page, 'chip-2')).toBe(`${unnamed}1`);
     await page.screenshot({ path: path.join(SHOTS, 'live-list-en-XA.png'), animations: 'disabled' });
     expect(errors).toEqual([]);
   } finally {

@@ -51,6 +51,11 @@ export interface Screen {
   /** Forgets a zone's position (e.g. a new category): back to its first item. */
   reset(zone: string): void;
   /**
+   * Moves a zone's position to `index` without focusing it: the item it remembered moved, as a
+   * rail entry does when one comes before it (step 92b). The active zone stays active.
+   */
+  remember(zone: string, index: number): void;
+  /**
    * The pointer is over an item: focuses it when this is the top screen and the pointer is
    * in use. Returns whether it was taken.
    */
@@ -207,6 +212,13 @@ class ScreenState implements Screen {
     if (!this.open) return;
     const zone = this.zone(id);
     this.nav.batch(() => this.set(id, initialPosition(zone)));
+  }
+
+  remember(id: string, index: number): void {
+    if (!this.open) return;
+    const zone = this.zone(id);
+    const pos = this.positions.get(id)!;
+    this.nav.batch(() => this.set(id, clampPosition(zone, { ...pos, index })));
   }
 
   hover(id: string, index: number, time?: number): boolean {

@@ -262,6 +262,28 @@ describe('zones and neighbours', () => {
     expect(r.nav.top.active).toBe('grid');
   });
 
+  it('moves a zone’s remembered place without focusing it, and the next move into it lands there (step 92b)', () => {
+    const r = rig();
+    r.press('DOWN', 'DOWN');
+    r.nav.top.remember('grid', 5);
+    // The list keeps the focus; the grid's place changed, heard once.
+    expect(r.at()).toBe('list 2');
+    expect(r.nav.top.active).toBe('list');
+    expect(r.nav.top.position('grid').index).toBe(5);
+    expect(r.seen).toHaveLength(3);
+    // Clamped to the zone; the window follows the index.
+    r.nav.top.remember('list', 20);
+    expect(r.nav.top.position('list')).toMatchObject({ index: 9, top: 6 });
+    expect(r.at()).toBe('list 9');
+    r.nav.top.focus('list', 2);
+    r.press('RIGHT');
+    expect(r.at()).toBe('grid 5');
+    // The same place again: nothing to hear.
+    const heard = r.seen.length;
+    r.nav.top.remember('grid', 5);
+    expect(r.seen).toHaveLength(heard);
+  });
+
   it('refuses malformed screens', () => {
     const make = (root: ScreenSpec) => () =>
       createNavigator({ root, rootBack: 'exit-dialog', exit: () => undefined, exitDialog: () => undefined });

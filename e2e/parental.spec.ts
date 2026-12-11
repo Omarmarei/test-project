@@ -176,7 +176,10 @@ for (const { locale, tag } of [
     });
 
     await test.step('"Lock again": the group out of sight, the focus on "Locked groups"; Home lists no 109', async () => {
-      await toLastEntry(remote, ar, GROUPS.length + 3);
+      // The adult channel played: "Recently watched" leads the rail while it is open (step 92b).
+      expect((await chips(page))[0]).toBe(words['live.recent']);
+      await toLastEntry(remote, ar, GROUPS.length + 4);
+      // Locked again, the entry goes with its one channel: "Locked groups" is where it was.
       await remote.go('OK', `live/rail/${GROUPS.length + 1}`);
       await expect.poll(() => chips(page)).toEqual([words['category.all'], ...GROUPS, `locked ${words['parental.lockedGroups']}`]);
       await expect(live).toHaveAttribute('data-category', '0');
@@ -197,7 +200,8 @@ for (const { locale, tag } of [
       await toLastEntry(remote, ar, GROUPS.length + 2);
       await remote.go('OK', 'pin/pad/0');
       await typePin(remote, PIN);
-      await remote.expectFocus(`live/rail/${GROUPS.length + 1}`);
+      // The group back, and "Recently watched" with its channel before "All channels" (step 92b).
+      await remote.expectFocus(`live/rail/${GROUPS.length + 2}`);
       await setHidden(page, true);
       await setHidden(page, false);
       await remote.expectFocus('pin/pad/0');

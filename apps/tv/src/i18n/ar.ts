@@ -317,6 +317,7 @@ export const AR: Readonly<Record<MessageKey, string>> = {
   'live.title': 'البث المباشر',
   'live.channels': '{n, plural, zero {لا توجد قنوات} one {قناة واحدة} two {قناتان} few {# قنوات} many {# قناةً} other {# قناة}}',
   'live.noGroup': 'قنوات أخرى',
+  'live.recent': 'شوهدت مؤخرًا',
   'live.loading': 'جارٍ تحميل قنواتك',
   'live.empty': 'لا توجد قنوات مباشرة في مصادرك.',
   'live.failed': 'تعذّرت قراءة قنواتك.',

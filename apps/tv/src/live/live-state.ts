@@ -1,7 +1,7 @@
 import type { ReadonlySignal } from '@preact/signals';
 import { signal } from '@preact/signals';
 import type { CatalogItem, ContentKey, ContentKind, DeviceTier } from '@lablo/core';
-import type { CategoryInfo, EpgNowNext, LoadedProfile, ShortEpgNowNext, ShortEpgSource, StoredSource } from '@lablo/data';
+import type { CategoryInfo, EpgNowNext, LastChannel, LoadedProfile, ShortEpgNowNext, ShortEpgSource, StoredSource } from '@lablo/data';
 import type { FavouriteList, GroupRef, KeyItemsRequest, LockState, NumberRequest, NumberedChannel } from '@lablo/data/client';
 import { channelEditsOf, favouriteListsOf, groupId, groupOrderOf, hiddenGroupsOf } from '@lablo/data/client';
 import type { Platform } from '@lablo/platform-api';
@@ -166,12 +166,13 @@ export interface RailEntry {
   /**
    * `all`: every category of every source the rail shows, in its order; `list`: a favourites list
    * (step 35c); `locked`: the last entry while something is locked (step 38b: "Locked groups", or
-   * "Lock again" once unlocked).
+   * "Lock again" once unlocked); `recent`: "Recently watched", the first entry while the channels
+   * played last hold one the catalog still gives (step 92b).
    */
-  readonly kind: 'all' | 'category' | 'list' | 'locked';
-  /** The provider's category name (`''`: the playlist gave none); a list's name (`''`: "Favourites"). Unused for `all`. */
+  readonly kind: 'all' | 'category' | 'list' | 'locked' | 'recent';
+  /** The provider's category name (`''`: the playlist gave none); a list's name (`''`: "Favourites"). Unused for `all` and `recent`. */
   readonly name: string;
-  /** Its channels; a list's size (its keys, found or not). */
+  /** Its channels; a list's size (its keys, found or not); "Recently watched"'s channels found. */
   readonly count: number;
   /** The categories the entry lists (none for a list). */
   readonly parts: readonly ListPart[];
@@ -313,6 +314,11 @@ export interface LiveOptions {
   readonly view?: ChannelView;
   /** The device's tier (default: full): how the logos load (`POSTER_TIERS`). */
   readonly tier?: () => DeviceTier;
+  /**
+   * The channels played last, newest first (the player memory, step 92b): "Recently watched".
+   * Without it the rail has no such entry.
+   */
+  readonly channels?: { recent(): readonly LastChannel[] };
 }
 
 /** Where the search found a channel (step 28a: a `SearchHit`'s place, and the item's key). */
@@ -438,8 +444,12 @@ export interface Live {
    * kept): when its group is hidden, it plays over the list instead (step 35d).
    */
   playKept(ref: RailRef, key: ContentKey, guess: number, kept?: LiveRow): Promise<boolean>;
-  /** The rail entry on show as the profile keeps it (`null`: "All channels", or nothing yet). */
-  shownCategory(): RailRef;
+  /**
+   * The rail entry on show as the profile keeps it (`null`: "All channels", or nothing yet). From
+   * "Recently watched" (step 92b), which the profile doesn't name, channel `item`'s own group
+   * (`null` without it).
+   */
+  shownCategory(item?: CatalogItem): RailRef;
   /** A remote key was pressed (a running refresh pauses; after a preview's rest the focused channel waits again, step 67d2). */
   activity(): void;
   /** Reads the sources and categories again (the failure screen's "Try again"). */
@@ -475,7 +485,17 @@ interface SourcesRead {
   readonly doc: unknown;
   /** Parental control as the rail reads it (step 38b). */
   readonly locks: RailLocks;
+  /** "Recently watched"'s rows (step 92b). */
+  readonly recent: RecentRows;
 }
+
+/** "Recently watched"'s rows (step 92b): the channels played last that the query worker gives, newest first, each with the number its row shows. */
+interface RecentRows {
+  readonly items: CatalogItem[];
+  readonly numbers: number[];
+}
+
+const NO_RECENT: RecentRows = { items: [], numbers: [] };
 
 interface GuideEntry {
   readonly value: EpgNowNext;
@@ -491,10 +511,13 @@ const EXTRA_GUIDES = 4;
 /** The most keys one `itemsByKey` takes (the query worker's `KEY_ITEMS_MAX`, not imported: its module isn't main's). */
 export const KEY_BATCH = 100;
 
-/** A favourites list on show (step 35c): its items the catalog has, in the list's order, each with its place in the list. */
+/**
+ * A favourites list on show (step 35c): its items the catalog has, in the list's order, each with
+ * the number its row shows (its place in the list). "Recently watched" too (step 92b).
+ */
 interface KeyedRows {
   readonly items: CatalogItem[];
-  readonly places: number[];
+  readonly numbers: number[];
   /** Settles once its items are in (or couldn't be read: none). */
   done: Promise<void>;
 }
@@ -566,8 +589,11 @@ function placesOf(groups: readonly GroupRef[]): Record<string, number> {
  * is locked, a category the query worker marks `locked` is left out as a hidden group is (places
  * kept). Unlocked, it is in its place, `opened`. The rail ends with the `locked` entry when
  * `locks.entry` says the kind has something locked.
+ *
+ * "Recently watched" (step 92b) comes first, before "All channels", when `recent` (its channels
+ * the query worker still gives) isn't 0.
  */
-export function railEntries(sources: readonly RailSource[], shape?: RailShape, locks: RailLocks = NO_LOCKS): RailEntry[] {
+export function railEntries(sources: readonly RailSource[], shape?: RailShape, locks: RailLocks = NO_LOCKS, recent = 0): RailEntry[] {
   const hidden = placesOf(shape === undefined ? [] : shape.hidden);
   const order = placesOf(shape === undefined ? [] : shape.order);
   /** The shown groups in the provider's order, and those the user ordered, by their place in `order`. */
@@ -606,7 +632,8 @@ export function railEntries(sources: readonly RailSource[], shape?: RailShape, l
     all.push(groups[i]!.parts[0]!);
     count += groups[i]!.count;
   }
-  const out: RailEntry[] = [{ kind: 'all', name: '', count, parts: all, allStart: 0 }];
+  const out: RailEntry[] = recent > 0 ? [recentEntry(recent)] : [];
+  out.push({ kind: 'all', name: '', count, parts: all, allStart: 0 });
   const lists = shape === undefined ? [] : shape.lists;
   for (let i = 0; i < lists.length; i += 1) {
     const list = lists[i]!;
@@ -615,6 +642,25 @@ export function railEntries(sources: readonly RailSource[], shape?: RailShape, l
   const rail = out.concat(groups);
   if (locks.entry) rail.push({ kind: 'locked', name: '', count: 0, parts: [], allStart: 0, unlocked: locks.unlocked });
   return rail;
+}
+
+/** "Recently watched" (step 92b) with `count` channels. */
+function recentEntry(count: number): RailEntry {
+  return { kind: 'recent', name: '', count, parts: [], allStart: 0 };
+}
+
+/** Where "All channels" is on rail `entries`: after "Recently watched" when it is there (step 92b). */
+export function allEntry(entries: readonly RailEntry[]): number {
+  return entries.length > 0 && entries[0]!.kind === 'recent' ? 1 : 0;
+}
+
+/**
+ * The entry of `entries` that `ref` names (`findEntry`), "All channels" when `ref` is `null` or
+ * names none.
+ */
+export function entryOrAll(entries: readonly RailEntry[], ref: RailRef): number {
+  const at = ref === null ? -1 : findEntry(entries, ref);
+  return at !== -1 ? at : allEntry(entries);
 }
 
 /**
@@ -767,6 +813,8 @@ export function createLive(options: LiveOptions): Live {
   let loaded: Promise<void> = Promise.resolve();
   /** The category the first load that succeeds shows. */
   let wantCategory: RailRef = options.startCategory ?? null;
+  /** No load has succeeded yet. */
+  let first = true;
   let sources = new Map<string, ShortEpgSource>();
   /** The stored sources' ids (a list's items are looked up in them). */
   let srcIds: string[] = [];
@@ -780,8 +828,14 @@ export function createLive(options: LiveOptions): Live {
   /** What never previews (step 67c): the channels the user locked, by key; the groups served adult or locked, by `groupId`. */
   let lockedKeys: Record<string, true> = {};
   let guardedGroups: Record<string, true> = {};
-  /** The favourites list on show (`null`: a category or "All channels", read by chunk through `index`). */
+  /** The favourites list on show, or "Recently watched" (`null`: a category or "All channels", read by chunk through `index`). */
   let keyed: KeyedRows | null = null;
+  /** "Recently watched"'s rows as last read (step 92b). */
+  let recentRows: RecentRows = NO_RECENT;
+  /** The memory's channels as "Recently watched" last read them (`null`: never): read again only once they changed. */
+  let recentRead: readonly LastChannel[] | null = null;
+  /** Bumps on each read of "Recently watched" alone: an older answer is dropped. */
+  let recentSeq = 0;
   /** Loaded chunks, oldest use first (a Map keeps insertion order). */
   const chunks = new Map<string, CatalogItem[]>();
   /** Chunk reads running, with the load they belong to. */
@@ -855,7 +909,7 @@ export function createLive(options: LiveOptions): Live {
   const rowAt = (i: number): LiveRow | null => {
     if (keyed !== null) {
       const item = keyed.items[i];
-      return item === undefined ? null : { item, number: keyed.places[i]! + 1 };
+      return item === undefined ? null : { item, number: keyed.numbers[i]! };
     }
     const at = index.locate(i);
     if (at === null) return null;
@@ -869,7 +923,7 @@ export function createLive(options: LiveOptions): Live {
 
   /** Reads the items of a favourites list's `keys` for load `seq`, `KEY_BATCH` keys a call; the list's zone follows once they are in. */
   const readKeys = (keys: readonly ContentKey[], seq: number): KeyedRows => {
-    const rows: KeyedRows = { items: [], places: [], done: Promise.resolve() };
+    const rows: KeyedRows = { items: [], numbers: [], done: Promise.resolve() };
     const asks: Promise<CatalogItem[]>[] = [];
     for (let i = 0; i < keys.length; i += KEY_BATCH) {
       const req: KeyItemsRequest = { keys: keys.slice(i, i + KEY_BATCH), kind: LIVE_KIND, sources: srcIds, limit: Math.min(KEY_BATCH, keys.length - i) };
@@ -881,7 +935,7 @@ export function createLive(options: LiveOptions): Live {
         for (let b = 0; b < found.length; b += 1) {
           for (let i = 0; i < found[b]!.length; i += 1) {
             rows.items.push(found[b]![i]!);
-            rows.places.push(keys.indexOf(found[b]![i]!.key));
+            rows.numbers.push(keys.indexOf(found[b]![i]!.key) + 1);
           }
         }
         home.update(channelsZone(rows.items.length, shape()));
@@ -896,10 +950,48 @@ export function createLive(options: LiveOptions): Live {
     return rows;
   };
 
-  /** The list rail entry `picked` lists, from its first row: its chunks' index, or its items read by key. */
+  /**
+   * The list rail entry `picked` lists, from its first row: its chunks' index, its items read by
+   * key, or "Recently watched"'s rows as read (step 92b).
+   */
   const setList = (picked: RailEntry): void => {
     index = new ChannelIndex(picked.parts);
-    keyed = picked.list === undefined ? null : readKeys(picked.list.keys, loadSeq);
+    keyed =
+      picked.kind === 'recent'
+        ? { items: recentRows.items, numbers: recentRows.numbers, done: Promise.resolve() }
+        : picked.list === undefined
+          ? null
+          : readKeys(picked.list.keys, loadSeq);
+  };
+
+  /**
+   * "Recently watched"'s rows (step 92b): the memory's channels `kept` from sources `ids` (a
+   * removed source's are left out), each one the query worker still gives (a locked one while
+   * the session is locked, every one a kids viewer may not open, one gone from its catalog: left
+   * out), newest first. Each row shows the provider's number, else the number it played with.
+   */
+  const readRecent = (ids: readonly string[], kept: readonly LastChannel[]): Promise<RecentRows> => {
+    const mine: LastChannel[] = [];
+    const keys: ContentKey[] = [];
+    for (let i = 0; i < kept.length && keys.length < KEY_BATCH; i += 1) {
+      if (ids.indexOf(kept[i]!.item.src) === -1) continue;
+      mine.push(kept[i]!);
+      keys.push(kept[i]!.item.key);
+    }
+    if (keys.length === 0) return Promise.resolve(NO_RECENT);
+    return engine.itemsByKey({ keys, kind: LIVE_KIND, sources: ids.slice(), limit: keys.length }).then((found) => {
+      const given = Object.create(null) as Record<string, CatalogItem>;
+      for (let i = 0; i < found.length; i += 1) given[found[i]!.key] = found[i]!;
+      const rows: RecentRows = { items: [], numbers: [] };
+      for (let i = 0; i < mine.length; i += 1) {
+        // (The worker's item: a renamed channel shows its new name.)
+        const item = given[mine[i]!.item.key];
+        if (item === undefined) continue;
+        rows.items.push(item);
+        rows.numbers.push(item.chno !== null ? item.chno : mine[i]!.number);
+      }
+      return rows;
+    });
   };
 
   /** The rows the window shows, and one window either side of it (read ahead); a grid's rows of tiles count each tile (step 82d). */
@@ -1188,7 +1280,7 @@ export function createLive(options: LiveOptions): Live {
     if (mine !== null) {
       await mine.done;
       if (disposed || seq !== loadSeq || mine !== keyed) return -1;
-      for (let i = 0; i < mine.items.length; i += 1) if (test(mine.items[i]!, mine.places[i]! + 1)) return i;
+      for (let i = 0; i < mine.items.length; i += 1) if (test(mine.items[i]!, mine.numbers[i]!)) return i;
       return -1;
     }
     if (index.count === 0) return -1;
@@ -1332,7 +1424,7 @@ export function createLive(options: LiveOptions): Live {
     if (kept !== undefined && !listHolds(ref, key) && (hiddenGroups[groupId({ src: kept.item.src, name: kept.item.group })] !== undefined || hiddenKeys[key] === true)) {
       return playOver(kept.item, () => kept.number);
     }
-    return playIn(ref === null ? 0 : Math.max(0, findEntry(rail.value, ref)), key, () => guess);
+    return playIn(entryOrAll(rail.value, ref), key, () => guess);
   };
 
   /** Whether `ref` names a list that holds `key` (as last read). */
@@ -1377,7 +1469,7 @@ export function createLive(options: LiveOptions): Live {
 
   const showCategory = (i: number): void => {
     // ("Locked groups" lists nothing: "All channels" instead.)
-    const at = rail.value[i] !== undefined && rail.value[i]!.kind === 'locked' ? 0 : i;
+    const at = rail.value[i] !== undefined && rail.value[i]!.kind === 'locked' ? allEntry(rail.value) : i;
     const picked = rail.value[at];
     if (picked === undefined) return;
     category.value = at;
@@ -1405,12 +1497,37 @@ export function createLive(options: LiveOptions): Live {
     return settle;
   };
 
-  /** The stored sources, each one's live categories, the profile's document (its lists and groups, step 35c) and the locks (step 38b). */
-  const readSources = async (): Promise<SourcesRead> => {
+  /**
+   * The stored sources, each one's live categories, the profile's document (its lists and groups,
+   * step 35c), the locks (step 38b) and "Recently watched" (step 92b; `fresh`: see `recentOf`).
+   */
+  const readSources = async (fresh = true): Promise<SourcesRead> => {
     const profile = await engine.profile();
     const records = storedSources(profile);
-    const read = await Promise.all([Promise.all(records.map((r) => engine.categories(r.id, LIVE_KIND))), readLocks(engine, LIVE_KIND)] as const);
-    return { records, lists: read[0], doc: profile === null ? null : profile.doc, locks: read[1] };
+    const read = await Promise.all([
+      Promise.all(records.map((r) => engine.categories(r.id, LIVE_KIND))),
+      readLocks(engine, LIVE_KIND),
+      recentOf(records.map((r) => r.id), fresh),
+    ] as const);
+    return { records, lists: read[0], doc: profile === null ? null : profile.doc, locks: read[1], recent: read[2] };
+  };
+
+  /**
+   * "Recently watched"'s rows from sources `ids` (step 92b): the memory's channels now when
+   * `fresh` (a load) or never read; else (a refresh while the player may play from the list) the
+   * channels as last read, so the list doesn't move under it. One that can't be read: none, read
+   * again at the next return to the screen.
+   */
+  const recentOf = (ids: readonly string[], fresh: boolean): Promise<RecentRows> => {
+    const memory = options.channels;
+    if (memory === undefined) return Promise.resolve(NO_RECENT);
+    const kept = fresh || recentRead === null ? memory.recent() : recentRead;
+    recentRead = kept;
+    return readRecent(ids, kept).catch((error: unknown) => {
+      if (recentRead === kept) recentRead = null;
+      console.warn('"Recently watched" could not be read', error);
+      return NO_RECENT;
+    });
   };
 
   /** Takes the sources read: their short-EPG logins, the favourites lists and the rail (the list isn't touched). */
@@ -1426,7 +1543,8 @@ export function createLive(options: LiveOptions): Live {
     lists.value = favouriteListsOf(doc);
     const shape: RailShape = { lists: lists.value, hidden: hiddenGroupsOf(doc), order: groupOrderOf(doc) };
     const all: RailSource[] = read.records.map((r, i) => ({ src: r.id, name: r.name, categories: read.lists[i] ?? [] }));
-    const entries = railEntries(all, shape, read.locks);
+    recentRows = read.recent;
+    const entries = railEntries(all, shape, read.locks, recentRows.items.length);
     parts = categoryParts(all);
     hiddenGroups = placesOf(shape.hidden);
     hiddenKeys = Object.create(null) as Record<string, true>;
@@ -1467,8 +1585,10 @@ export function createLive(options: LiveOptions): Live {
         }
         const entries = takeSources(read);
         status.value = entries.length > 0 ? 'ready' : 'empty';
-        if (wantCategory !== null) category.value = Math.max(0, findEntry(entries, wantCategory));
+        // (The first load without one: "All channels", after "Recently watched" when it is there.)
+        if (wantCategory !== null || first) category.value = entryOrAll(entries, wantCategory);
         wantCategory = null;
+        first = false;
         if (entries.length > 0) showCategory(Math.min(category.value, entries.length - 1));
         else home.update(channelsZone(0, shape()));
         mark('lablo:live-ready');
@@ -1483,10 +1603,14 @@ export function createLive(options: LiveOptions): Live {
     );
   };
 
-  /** The rail entry on show as the profile keeps it (`null`: "All channels", or nothing yet). */
-  const shownCategory = (): RailRef => {
+  /**
+   * The rail entry on show as the profile keeps it (`null`: "All channels", or nothing yet). From
+   * "Recently watched" (step 92b): channel `item`'s own group, so the next start shows it there.
+   */
+  const shownCategory = (item?: CatalogItem): RailRef => {
     const shown = entry();
     if (shown === undefined || shown.kind === 'all') return null;
+    if (shown.kind === 'recent') return item === undefined ? null : { src: item.src, name: item.group };
     return shown.list !== undefined ? { list: shown.list.id } : { src: shown.parts[0]!.src, name: shown.name };
   };
 
@@ -1506,7 +1630,9 @@ export function createLive(options: LiveOptions): Live {
     const settle = nextLoad();
     const seq = loadSeq;
     const keep = shownCategory();
-    track(readSources).then(
+    // "Recently watched" on show (step 92b) stays on show while it holds a channel.
+    const keepRecent = entry()?.kind === 'recent';
+    track(() => readSources(false)).then(
       (read) => {
         // (dispose bumps `loadSeq` too.)
         if (seq !== loadSeq) {
@@ -1525,7 +1651,7 @@ export function createLive(options: LiveOptions): Live {
           home.update(channelsZone(0, shape()));
         } else {
           status.value = 'ready';
-          const pick = keep === null ? 0 : Math.max(0, findEntry(entries, keep));
+          const pick = keepRecent && entries[0]!.kind === 'recent' ? 0 : entryOrAll(entries, keep);
           category.value = pick;
           setList(entries[pick]!);
           home.update(channelsZone(rowCount(), shape()));
@@ -1564,6 +1690,73 @@ export function createLive(options: LiveOptions): Live {
       },
     );
     return loaded;
+  };
+
+  /**
+   * "Recently watched" read again (step 92b): the screen is on top again after the channels played
+   * last changed (only the player plays one, so never while the list is browsed). The entry comes,
+   * goes or takes the new rows; the entry on show stays on show, and the category on show and the
+   * rail's focus follow the entries as they move. On "Recently watched" the list's focus follows
+   * its channel (a channel gone keeps its row, the list clamps it); the entry gone, "All channels"
+   * from its first row. As Movies' "Continue watching" (`applyContinued`).
+   */
+  const applyRecent = (rows: RecentRows): void => {
+    const before = rail.value;
+    const had = before.length > 0 && before[0]!.kind === 'recent';
+    const entries: RailEntry[] = rows.items.length > 0 ? [recentEntry(rows.items.length)] : [];
+    for (let i = had ? 1 : 0; i < before.length; i += 1) entries.push(before[i]!);
+    const shift = entries.length - before.length;
+    const active = home.active;
+    const railAt = home.position('rail').index;
+    const place = home.position('channels').index;
+    const onRecent = had && category.value === 0;
+    const followed = onRecent ? rowAt(place) : null;
+    recentRows = rows;
+    rail.value = entries;
+    home.update(railZone(entries.length));
+    if (onRecent && rows.items.length === 0) {
+      // Gone from under the focus: "All channels", now first, from its first row.
+      showCategory(0);
+      if (active !== 'channels') home.focus(active, active === 'rail' ? 0 : home.position(active).index);
+    } else if (onRecent) {
+      let at = place;
+      if (followed !== null) for (let i = 0; i < rows.items.length; i += 1) if (rows.items[i]!.key === followed.item.key) at = i;
+      setList(entries[0]!);
+      home.update(channelsZone(rowCount(), shape()));
+      // (The rail keeps its place: the entry stays first. Elsewhere the list's row waits for the focus.)
+      if (active === 'channels') home.focus('channels', at);
+    } else {
+      category.value += shift;
+      // The rail's focus moves with its entry; elsewhere the focus stays, and the rail's remembered
+      // place moves with its entry, so LEFT from the list and DOWN from the header find it again.
+      if (shift !== 0 && active === 'rail') home.focus('rail', Math.max(0, railAt + shift));
+      else if (shift !== 0) home.remember('rail', Math.max(0, railAt + shift));
+    }
+    bump();
+    afterChange();
+  };
+
+  /** Reads "Recently watched" again when the channels played last changed since its last read (step 92b). */
+  const refreshRecent = (): void => {
+    const memory = options.channels;
+    if (memory === undefined || status.value !== 'ready' || memory.recent() === recentRead) return;
+    const kept = memory.recent();
+    recentRead = kept;
+    recentSeq += 1;
+    const mine = recentSeq;
+    const seq = loadSeq;
+    track(() => readRecent(srcIds, kept)).then(
+      (rows) => {
+        // (A load since reads it too.)
+        if (disposed || mine !== recentSeq || seq !== loadSeq || status.value !== 'ready') return;
+        applyRecent(rows);
+      },
+      (error: unknown) => {
+        // The next return to the screen asks again.
+        if (recentRead === kept) recentRead = null;
+        if (!disposed) console.warn('"Recently watched" could not be read', error);
+      },
+    );
   };
 
   /**
@@ -1661,6 +1854,8 @@ export function createLive(options: LiveOptions): Live {
     // No logo starts while the keys go down: the ones still waiting wait for the next rest.
     logoLoader.hold();
     afterChange();
+    // On top again after a play (step 92b): "Recently watched" again.
+    if (focus.screen === 'live') refreshRecent();
   });
   const binding = bindFocus(nav);
 

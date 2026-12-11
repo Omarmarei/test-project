@@ -299,11 +299,12 @@ test.describe('Home by keys (RELAY step 28b1)', () => {
       await remote.go('OK', 'player/actions/0');
       await expect(name).toHaveText('Lablo Kids Test');
       await remote.go('BACK', 'live/channels/0');
-      await remote.go('BACK', `live/rail/${KIDS}`);
+      // A channel played: "Recently watched" leads the rail now, one before "All channels" (step 92b).
+      await remote.go('BACK', `live/rail/${KIDS + 1}`);
       for (let i = 0; i < KIDS; i += 1) await remote.press('UP');
-      await remote.expectFocus('live/rail/0');
+      await remote.expectFocus('live/rail/1');
       await remote.press('OK');
-      await expect(live).toHaveAttribute('data-category', '0');
+      await expect(live).toHaveAttribute('data-category', '1');
       await remote.go('DOWN', 'live/channels/1');
       await remote.go('OK', 'player/actions/0');
       await expect(name).toHaveText('Lablo Test 2 Clock');
@@ -351,7 +352,7 @@ test.describe('Home by keys (RELAY step 28b1)', () => {
       await expect(page.getByTestId('home-channels-0')).toHaveAttribute('data-state', 'focused');
       // Back closes Home onto "Home"; the live list shows "Kids", on its channel.
       await remote.go('BACK', 'live/header/3');
-      await expect(live).toHaveAttribute('data-category', String(KIDS));
+      await expect(live).toHaveAttribute('data-category', String(KIDS + 1));
       await remote.go('DOWN', 'live/channels/0');
 
       // A relaunch plays the last channel (step 20c1); the list is kept (the profile, version 7).

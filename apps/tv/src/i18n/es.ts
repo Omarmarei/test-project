@@ -242,6 +242,7 @@ export const ES: Readonly<Record<MessageKey, string>> = {
   'live.title': 'En vivo',
   'live.channels': '{n, plural, one {# canal} many {# de canales} other {# canales}}',
   'live.noGroup': 'Otros canales',
+  'live.recent': 'Vistos recientemente',
   'live.loading': 'Cargando sus canales',
   'live.empty': 'Sus fuentes no tienen canales en vivo.',
   'live.failed': 'No se pudieron leer sus canales.',
