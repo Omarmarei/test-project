@@ -228,10 +228,10 @@ export function plain(text: string): string {
  * A pingback for a website order (step 78w2), signed as Paymentwall signs version 3 with the e2e
  * server's made-up secret: type 0 pays it (`REVENUE_PAYMENT` the product's default price in US
  * dollars, above its floor), type 2 refunds it. `ref` is Paymentwall's reference for the payment.
- * Decision 20 (step 90b1): the website sells a One or a Home, never an upgrade.
+ * Decision 20 (step 90b1): a code is a One or a Home; only a TV's QR sells the upgrade (step 90c1).
  */
-export function orderPingback(request: APIRequestContext, address: string, order: string, goodsid: 'LABLO_ONE' | 'LABLO_HOME', type: '0' | '2', ref: string) {
-  const paidUsd = goodsid === 'LABLO_ONE' ? '12.99' : '24.99';
+export function orderPingback(request: APIRequestContext, address: string, order: string, goodsid: 'LABLO_ONE' | 'LABLO_HOME' | 'LABLO_HOME_UPGRADE', type: '0' | '2', ref: string) {
+  const paidUsd = { LABLO_ONE: '12.99', LABLO_HOME: '24.99', LABLO_HOME_UPGRADE: '12.00' }[goodsid];
   const values: Record<string, string> = { uid: order, goodsid, slength: '', speriod: '', type, ref, sign_version: '3', ...(type === '0' ? { REVENUE_PAYMENT: paidUsd } : { reason: '1' }) };
   const base = Object.keys(values)
     .sort()

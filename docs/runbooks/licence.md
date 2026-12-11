@@ -209,6 +209,12 @@ database work); the routes the TVs call are in [web.md](web.md) "The licence rou
   <tvIdHash> first` (another lookup, or that TV left the code). While that TV is on the code the One
   covers it; when it leaves, the earliest-added TV no licence covers takes the One. No such part:
   the server never learnt the TV (the One goes to the earliest-added uncovered TV).
+- **An upgrade's line** (step 90c1, in each of the three lookups: `--household`, `--licence`, the
+  receipt's) ends `no One beside it, so it counts for nothing: pnpm licence refund --licence <n>`
+  when its owner (the household, or the TV that bought it alone) has no One left unrefunded: it
+  was paid with no One to upgrade (Samsung keeps such a purchase rather than refuse it, since its
+  restore would post it again), or its One was refunded. Refund it, or wait: a One bought later
+  turns it into Home. A refunded upgrade has no such end.
 - **Dates** are UTC (`2026-12-01T09:00:00.000Z`). A licence's number is its row's `id`.
 
 ## What support does
