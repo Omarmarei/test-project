@@ -74,7 +74,9 @@ async function withClient<T>(run: (client: PgClient) => Promise<T>): Promise<T> 
 /** Every row of every table as JSON text, one per line, prefixed with its table; `only`: those tables alone. */
 function rows(only?: readonly string[]): Promise<string> {
   return withClient(async (client) => {
-    const tables = await client.query<{ name: string }>("SELECT table_name AS name FROM information_schema.tables WHERE table_schema = 'public' AND table_type = 'BASE TABLE' ORDER BY 1", []);
+    // Not Prisma's `_prisma_migrations`: migration names are code, not data, and
+    // `20261211130000_lablo_admin_role` holds the mock's user name, `lablo` (step 95c).
+    const tables = await client.query<{ name: string }>("SELECT table_name AS name FROM information_schema.tables WHERE table_schema = 'public' AND table_type = 'BASE TABLE' AND table_name <> '_prisma_migrations' ORDER BY 1", []);
     const names = tables.rows.map((t) => t.name);
     expect(names).toEqual(expect.arrayContaining(['Household', 'Seat']));
     const lines: string[] = [];

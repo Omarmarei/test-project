@@ -28,6 +28,8 @@ const base = bigCatalog({ channels: 40, categories: 2 });
 const catalog = { ...base, live: base.live.map((channel, j) => ({ ...channel, logo: j !== 2 })) };
 /** Channel 5's logo (stream id 100004) fails. */
 const FAILING = 100_004;
+/** The list's rest on the full tier: no logo is asked sooner after a key. */
+const LIST_REST_MS = 150;
 
 /** A logo drawn for a dark background: white art on a clear ground. */
 const WHITE_LOGO =
@@ -199,15 +201,37 @@ for (const { locale, tag } of [
 
     await test.step('no logo is asked while a key is held: the new rows\' come once the list rests', async () => {
       const before = asked.length;
-      const started = Date.now();
+      // The page's own times (step 95c): under load a press can reach the page more than the rest
+      // after the one before it, and then the rows in view rightly ask for their logos. So each
+      // logo is judged by when the page started it against the last key the page saw.
+      await page.evaluate(() => {
+        const w = window as unknown as { __logoKeys: number[] };
+        w.__logoKeys = [];
+        window.addEventListener('keydown', () => w.__logoKeys.push(Date.now()), true);
+        performance.setResourceTimingBufferSize(10_000);
+        performance.clearResourceTimings();
+      });
       // A held key: a press each 50 ms, faster than the rest (150 ms).
       for (let i = 0; i < 16; i += 1) {
         await remote.press('DOWN');
         await page.waitForTimeout(50);
       }
-      const stopped = Date.now();
       await remote.expectFocus('live/channels/16');
-      expect(asked.slice(before).filter((a) => a.at >= started && a.at <= stopped)).toEqual([]);
+      const held = await page.evaluate(() => ({
+        keys: (window as unknown as { __logoKeys: number[] }).__logoKeys,
+        logos: performance
+          .getEntriesByType('resource')
+          .filter((e) => /channel-\d+\.png$/.test(e.name))
+          .map((e) => ({ id: Number(/channel-(\d+)\.png$/.exec(e.name)![1]), at: performance.timeOrigin + e.startTime })),
+      }));
+      expect(held.keys).toHaveLength(16);
+      // The hold held: some presses came faster than the rest, or this step checks nothing.
+      expect(held.keys.slice(1).filter((at, i) => at - held.keys[i]! < LIST_REST_MS).length).toBeGreaterThan(0);
+      const early = held.logos.filter((logo) => {
+        const lastKey = held.keys.filter((at) => at <= logo.at).pop();
+        return lastKey !== undefined && logo.at - lastKey < LIST_REST_MS - 10;
+      });
+      expect(early).toEqual([]);
       // Rested: the rows now in view (8-16).
       await expect.poll(() => asked.slice(before).map((a) => a.id).sort(), { timeout: 10_000 }).toEqual([100_009, 100_010, 100_011, 100_012, 100_013, 100_014, 100_015, 100_016]);
       for (let i = 15; i >= 0; i -= 1) await remote.go('UP', `live/channels/${i}`);

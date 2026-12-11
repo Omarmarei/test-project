@@ -711,16 +711,24 @@ test('80h1: an edit on one TV shows on the other, and a removal stays removed (A
         // B hasn't pulled since: its star still shows.
         expect(await favourites(b.page)).toEqual([first]);
         await expect(b.page.getByTestId('player')).toHaveAttribute('data-favourite', 'true');
-        const pushesB = syncs(fb!, 'push').length;
         await b.remote.go('BACK', 'live/channels/1');
         await play(b, 2);
         await star(b, true);
         await b.remote.go('BACK', 'live/channels/2');
-        await expect.poll(() => favourites(b.page)).toHaveLength(2);
+        // B's star is the key that isn't `first`. Under load B's own run can have pulled A's
+        // removal already (step 95c), so `first` may be gone by now: its staying until the run
+        // is checked above.
+        await expect.poll(async () => (await favourites(b.page)).filter((key) => key !== first)).toHaveLength(1);
         second = (await favourites(b.page)).find((key) => key !== first)!;
-        // B's own run: a pull (A's removal, which B hadn't changed: gone) and its push (its star).
-        await pushedAfter(b, fb!, pushesB);
+        // B's run: a pull (A's removal, which B hadn't changed: gone) and its push (its star). Run
+        // from "Your TVs" (step 95c): B's own timer can fire first for its plays, and the star's
+        // push then waits out SYNC_GAP_MS, past A's pull below (4 of 20 under load).
+        await b.remote.go('UP', 'live/channels/1');
+        await b.remote.go('UP', 'live/channels/0');
+        await liveToTvs(b, 2);
+        await syncNow(b, fb!);
         expect(await favourites(b.page)).toEqual([second]);
+        await toLive(b);
         await play(b, 1);
         await expect(b.page.getByTestId('player')).toHaveAttribute('data-favourite', 'false');
         await b.remote.go('BACK', 'live/channels/1');

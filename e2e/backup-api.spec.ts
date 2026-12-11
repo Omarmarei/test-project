@@ -62,7 +62,9 @@ async function withClient<T>(run: (client: PgClient) => Promise<T>): Promise<T> 
 /** Every row of every table in `lablo_e2e`'s public schema, one `<table> <row as JSON>` line each. */
 function everyRow(): Promise<string> {
   return withClient(async (client) => {
-    const tables = await client.query<{ name: string }>("SELECT table_name AS name FROM information_schema.tables WHERE table_schema = 'public' AND table_type = 'BASE TABLE' ORDER BY 1", []);
+    // Not Prisma's `_prisma_migrations`: migration names are code, not data, and
+    // `20261211130000_lablo_admin_role` holds the mock's user name, `lablo` (step 95c).
+    const tables = await client.query<{ name: string }>("SELECT table_name AS name FROM information_schema.tables WHERE table_schema = 'public' AND table_type = 'BASE TABLE' AND table_name <> '_prisma_migrations' ORDER BY 1", []);
     expect(tables.rows.map((t) => t.name)).toContain('Backup');
     const lines: string[] = [];
     for (const { name } of tables.rows) {
@@ -265,7 +267,9 @@ for (const language of ['en', 'ar'] as const) {
     test.setTimeout(150_000);
     const errors = trackErrors(page);
     const remote = new RemoteDriver(page);
-    const device = `e2e-api-32d1-${language}`;
+    // Each attempt its own TV (step 95c): the database lives through the run, so a retry or a
+    // repeat with the same device ID would find the first one's backup and skip onboarding.
+    const device = `e2e-api-32d1-${language}-${Date.now()}`;
     await withFront(async (front) => {
       const query = `device=${device}&api=${encodeURIComponent(front.origin)}&locale=${SAYS[language].locale}`;
       const master = await deriveBackupMaster(device, BUILD.platform, BUILD.appId);
