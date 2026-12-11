@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { LicenceSetupError } from '../src/server/licence-setup';
 import {
+  codeLock,
   HOUSEHOLD_ONLY_COUNTRIES,
   newOrderId,
   pageOrigin,
@@ -124,6 +125,51 @@ describe('the prices and the switch', () => {
     expect(saleOffers(noEgypt, 'EG', 'code')).toStrictEqual(saleOffers(noEgypt, 'US', 'code'));
     expect(saleOffers(noEgypt, 'EG', 'household')).toStrictEqual(saleOffers(noEgypt, 'US', 'household'));
     expect(saleOffers(noEgypt, 'EG', 'code')).toHaveLength(2);
+  });
+
+  it('sell a code locked to its country where the entry says `lock: true`, Egypt’s included (step 90e)', () => {
+    const prices = salePricesFrom(
+      env(
+        JSON.stringify({
+          '*': { currency: 'USD', one: '12.99', home: '24.99' },
+          EG: { currency: 'EGP', one: '299.00', home: '499.00', lock: true },
+          SA: { currency: 'SAR', one: '49.00', home: '94.00', lock: false },
+          IN: { currency: 'INR', one: '499.00', lock: true },
+        }),
+      ),
+    );
+    // `lock` is kept only when true.
+    expect(prices?.get('EG')).toStrictEqual({ currency: 'EGP', one: '299.00', home: '499.00', lock: true });
+    expect(prices?.get('SA')).toStrictEqual({ currency: 'SAR', one: '49.00', home: '94.00' });
+    expect(prices?.get('IN')).toStrictEqual({ currency: 'INR', one: '499.00', lock: true });
+    // Egypt's codes sell at Egypt's price once locked, as its QR does.
+    expect(saleOffers(prices, 'EG', 'code')).toStrictEqual([
+      { product: 'home', amount: '499.00', currency: 'EGP' },
+      { product: 'one', amount: '299.00', currency: 'EGP' },
+    ]);
+    expect(saleOffers(prices, 'EG', 'household')).toStrictEqual(saleOffers(prices, 'EG', 'code'));
+    expect(saleOffers(prices, 'IN', 'code')).toStrictEqual([{ product: 'one', amount: '499.00', currency: 'INR' }]);
+    // The country a code is locked to: the buyer's, where its own entry locks; else none.
+    expect(codeLock(prices, 'EG')).toBe('EG');
+    expect(codeLock(prices, 'IN')).toBe('IN');
+    expect(codeLock(prices, 'SA')).toBeNull();
+    // A country without an entry buys at the default's prices: its codes redeem anywhere.
+    expect(codeLock(prices, 'US')).toBeNull();
+    expect(codeLock(prices, null)).toBeNull();
+    expect(codeLock(null, 'EG')).toBeNull();
+  });
+
+  it('refuse `lock` on the default entry, or a lock that is not true or false (step 90e)', () => {
+    const cases: [string, string][] = [
+      [JSON.stringify({ '*': { currency: 'USD', one: '12.99', lock: true } }), 'LABLO_WEB_PRICES has the default entry ("*") with lock: true'],
+      [JSON.stringify({ '*': { currency: 'USD', one: '12.99' }, EG: { currency: 'EGP', one: '299.00', lock: 'true' } }), 'LABLO_WEB_PRICES has the entry for EG with a lock that is not true or false'],
+      [JSON.stringify({ '*': { currency: 'USD', one: '12.99' }, EG: { currency: 'EGP', one: '299.00', lock: 1 } }), 'LABLO_WEB_PRICES has the entry for EG with a lock that is not true or false'],
+      [JSON.stringify({ '*': { currency: 'USD', one: '12.99' }, EG: { currency: 'EGP', one: '299.00', lock: null } }), 'LABLO_WEB_PRICES has the entry for EG with a lock that is not true or false'],
+      [JSON.stringify({ '*': { currency: 'USD', one: '12.99' }, EG: { currency: 'EGP', one: '299.00', locked: true } }), 'LABLO_WEB_PRICES has the entry for EG with a key other than currency, one, home, upgrade and lock'],
+    ];
+    for (const [value, message] of cases) expect(() => salePricesFrom(env(value)), value).toThrow(new LicenceSetupError(message));
+    // `lock: false` on the default is allowed (nothing locked).
+    expect(salePricesFrom(env(JSON.stringify({ '*': { currency: 'USD', one: '12.99', lock: false } })))?.get('*')).toStrictEqual({ currency: 'USD', one: '12.99' });
   });
 
   it('are refused malformed, naming the variable and never its value', () => {
@@ -324,18 +370,27 @@ describe('the buy page’s model (step 78w3)', () => {
   });
 
   it('gives the country’s offers, else the default’s, else none', () => {
-    expect(saleModel(prices, 'SA', 'code')).toStrictEqual({ kind: 'open', offers: saleOffers(prices(), 'SA', 'code') });
-    expect(saleModel(prices, null, 'code')).toStrictEqual({ kind: 'open', offers: saleOffers(prices(), null, 'code') });
-    expect(saleModel(prices, 'US', 'code')).toStrictEqual({ kind: 'open', offers: [{ product: 'home', amount: '24.99', currency: 'USD' }, { product: 'one', amount: '12.99', currency: 'USD' }] });
+    expect(saleModel(prices, 'SA', 'code')).toStrictEqual({ kind: 'open', offers: saleOffers(prices(), 'SA', 'code'), lockedTo: null });
+    expect(saleModel(prices, null, 'code')).toStrictEqual({ kind: 'open', offers: saleOffers(prices(), null, 'code'), lockedTo: null });
+    expect(saleModel(prices, 'US', 'code')).toStrictEqual({ kind: 'open', offers: [{ product: 'home', amount: '24.99', currency: 'USD' }, { product: 'one', amount: '12.99', currency: 'USD' }], lockedTo: null });
     const noDefault = () => salePricesFrom(env(JSON.stringify({ SA: { currency: 'SAR', one: '49.00' } })));
-    expect(saleModel(noDefault, 'US', 'code')).toStrictEqual({ kind: 'open', offers: [] });
+    expect(saleModel(noDefault, 'US', 'code')).toStrictEqual({ kind: 'open', offers: [], lockedTo: null });
   });
 
   it('gives the route’s offers: Egypt’s only to a TV’s QR (Q7)', () => {
     const withEgypt = () => salePricesFrom(env(JSON.stringify({ '*': { currency: 'USD', one: '12.99', home: '24.99' }, EG: { currency: 'EGP', one: '299.00', home: '499.00' } })));
-    expect(saleModel(withEgypt, 'EG', 'code')).toStrictEqual({ kind: 'open', offers: [] });
-    expect(saleModel(withEgypt, 'EG', 'household')).toStrictEqual({ kind: 'open', offers: saleOffers(withEgypt(), 'EG', 'household') });
+    expect(saleModel(withEgypt, 'EG', 'code')).toStrictEqual({ kind: 'open', offers: [], lockedTo: null });
+    expect(saleModel(withEgypt, 'EG', 'household')).toStrictEqual({ kind: 'open', offers: saleOffers(withEgypt(), 'EG', 'household'), lockedTo: null });
     expect(saleModel(withEgypt, 'EG', 'household')).toMatchObject({ offers: [{ currency: 'EGP' }, { currency: 'EGP' }] });
+  });
+
+  it('names the country a code is locked to, on the code route only (step 90e)', () => {
+    const locked = () => salePricesFrom(env(JSON.stringify({ '*': { currency: 'USD', one: '12.99', home: '24.99' }, EG: { currency: 'EGP', one: '299.00', home: '499.00', lock: true } })));
+    expect(saleModel(locked, 'EG', 'code')).toStrictEqual({ kind: 'open', offers: saleOffers(locked(), 'EG', 'code'), lockedTo: 'EG' });
+    expect(saleModel(locked, 'EG', 'code')).toMatchObject({ offers: [{ currency: 'EGP' }, { currency: 'EGP' }] });
+    // A TV's QR sells no code: nothing to lock.
+    expect(saleModel(locked, 'EG', 'household')).toMatchObject({ kind: 'open', lockedTo: null });
+    expect(saleModel(locked, 'SA', 'code')).toMatchObject({ kind: 'open', lockedTo: null });
   });
 
   it('is unavailable while the prices are refused, and logs the variable, never the value', () => {

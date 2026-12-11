@@ -333,7 +333,8 @@ function voucherLines(found: VoucherFound): string[] {
 
 /**
  * A website order (step 78w2): its kind and dates, its code's voucher (never the code) and the
- * licences it gave. A voucher made after the payment is a reissue's (step 78w3b).
+ * licences it gave. A voucher made after the payment is a reissue's (step 78w3b). A code locked
+ * to a country (step 90e) says so, for the buyer whose TV is refused.
  */
 function webOrderLines(found: WebOrderFound): string[] {
   const dates = [`made ${iso(found.createdAt)}`, found.paidAt === null ? 'not paid' : `paid ${iso(found.paidAt)}`];
@@ -344,7 +345,8 @@ function webOrderLines(found: WebOrderFound): string[] {
     if (found.paidAt !== null && found.voucher.createdAt > found.paidAt) voucher += `, reissued ${iso(found.voucher.createdAt)}`;
     if (found.refundedAt !== null) voucher += ', closed by the refund';
   }
-  return [`website order ${found.id}: ${found.kind}, ${dates.join(', ')}`, `its code’s voucher: ${voucher}`, ...licenceLines(found.licences)];
+  const locked = found.lockedTo === null ? [] : [`its code works only on TVs in ${found.lockedTo}`];
+  return [`website order ${found.id}: ${found.kind}, ${dates.join(', ')}`, `its code’s voucher: ${voucher}`, ...locked, ...licenceLines(found.licences)];
 }
 
 /** How many of the household's removals count at `now`, and when one more is allowed once they are all used (step 78x4). */

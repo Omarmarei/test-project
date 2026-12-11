@@ -1192,6 +1192,7 @@ export const ES: Readonly<Record<MessageKey, string>> = {
   'licence.redeeming': 'Canjeando su cupón…',
   'licence.voucherUnknown': 'Ningún cupón tiene este código. Verifíquelo e inténtelo de nuevo.',
   'licence.voucherUsed': 'Este cupón ya se usó.',
+  'licence.voucherCountry': 'Este código solo funciona en un televisor del país donde se compró.',
   'licence.voucherFailed': 'Lablo no pudo canjearlo. Inténtelo de nuevo más tarde.',
 
   'licence.phone': 'Comprar desde su teléfono',

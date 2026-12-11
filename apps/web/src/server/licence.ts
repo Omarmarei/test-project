@@ -34,7 +34,8 @@
  * **A voucher** is used in one statement: its count goes up and the licence is written together,
  * or neither. The licence belongs to the TV's household if it has a seat, else to the TV, and
  * moves to the household the TV makes or joins later. A `lock` voucher (a reviewer's, step 71d)
- * writes no licence: in one statement it counts a use and ends the TV's trial.
+ * writes no licence: in one statement it counts a use and ends the TV's trial. A website code
+ * whose order is locked to a country (step 90e) is refused (403) on a TV of another country.
  *
  * **A household's seats change under its row's lock** (`SELECT … FOR UPDATE` in a transaction):
  * at most five, whatever the timing of the joins, and at most five removals in any 30 days
@@ -492,12 +493,27 @@ export function uniqueViolation(error: unknown): boolean {
  * (owned by the TV's household if it has a seat, else by the TV). Nothing written: this TV's use
  * exists already (`given`), or the voucher is unknown or used up. A `lock` voucher instead ends
  * the TV's trial (`ended`, with the lock-on date it wrote and the trial's country the row keeps).
+ * **A website code locked to a country** (its order's `lockedTo`, step 90e) is `elsewhere`, with
+ * nothing written, for a TV whose licence country (`where`) is another or unknown, unless this TV
+ * holds its licence already (`given`).
  */
-async function useVoucher(client: PrismaClient, tvIdHash: string, codeHash: string, now: number, country: string | null): Promise<'given' | { readonly ended: Date; readonly country: string | null } | 'unknown' | 'used'> {
+async function useVoucher(
+  client: PrismaClient,
+  tvIdHash: string,
+  codeHash: string,
+  now: number,
+  country: string | null,
+  where: string | null,
+): Promise<'given' | { readonly ended: Date; readonly country: string | null } | 'unknown' | 'used' | 'elsewhere'> {
   const found = await client.voucher.findUnique({ where: { codeHash }, select: { kind: true } });
   if (found === null) return 'unknown';
   if (found.kind === 'lock') return endTrial(client, tvIdHash, codeHash, now, country);
   const receiptHash = voucherReceiptHash(codeHash, tvIdHash);
+  // An order's `lockedTo` is written with it and never changes, so reading it apart is safe.
+  const order = await client.webOrder.findUnique({ where: { codeHash }, select: { lockedTo: true } });
+  if (order !== null && order.lockedTo !== null && order.lockedTo !== where) {
+    return (await client.licence.count({ where: { store: 'voucher', receiptHash } })) > 0 ? 'given' : 'elsewhere';
+  }
   const at = new Date(now);
   const passEnd = new Date(now + LICENCE_PASS_MS);
   try {
@@ -553,7 +569,9 @@ async function endTrial(client: PrismaClient, tvIdHash: string, codeHash: string
 
 /**
  * `POST /v1/licence/redeem`: a voucher's licence for the TV (or its household), then its token.
- * 404 for an unknown voucher, 409 for one used up; the same TV again gets its token.
+ * 404 for an unknown voucher, 409 for one used up, 403 (`other_country`, step 90e) for a website
+ * code locked to a country other than the TV's licence country (`ruleInputOf`'s: its trial's
+ * country once its trial began, else the request's); the same TV again gets its token.
  */
 export async function redeemLicence(deps: LicenceDeps, request: Request): Promise<Response> {
   const refused = await limited(deps, request, 'redeem');
@@ -564,9 +582,10 @@ export async function redeemLicence(deps: LicenceDeps, request: Request): Promis
   const tv = await claimTv(deps, request, body.value, now);
   if (tv instanceof Response) return tv;
   const input = ruleInput(request, body.value);
-  const used = await useVoucher(deps.db(), tv.tvIdHash, voucherHash(body.value.code), now, input.country);
+  const used = await useVoucher(deps.db(), tv.tvIdHash, voucherHash(body.value.code), now, input.country, ruleInputOf(tv, input).country);
   if (used === 'unknown') return apiError(404, 'not_found', TV_CORS);
   if (used === 'used') return apiError(409, 'conflict', TV_CORS);
+  if (used === 'elsewhere') return apiError(403, 'other_country', TV_CORS);
   // A lock voucher moved the lock-on date the TV's row was read with, and may have written its country.
   const known = used === 'given' ? tv : { ...tv, lockFrom: used.ended, lockCountry: used.country };
   return json(await tokenFor(deps, known, input, now), 200, TV_CORS);

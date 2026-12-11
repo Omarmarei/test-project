@@ -140,10 +140,11 @@ describe('the voucher: its text', () => {
     expect(voucherProblem('K7Q2 M9XW 4HT!')).toBe('invalid');
   });
 
-  it('reads a run’s answer: it worked, no such voucher, one used already, anything else', () => {
+  it('reads a run’s answer: it worked, no such voucher, one used already, one for another country’s TVs, anything else', () => {
     expect(voucherNotice(answer(null))).toBeNull();
     expect(voucherNotice(answer('unknown'))).toBe('unknown');
     expect(voucherNotice(answer('used'))).toBe('used');
+    expect(voucherNotice(answer('country'))).toBe('country');
     for (const failure of ['network', 'timeout', 'status', 'rate', 'refused', 'conflict', 'too-large', 'bad-token', 'storage'] as const) expect(voucherNotice(answer(failure)), failure).toBe('failed');
     expect(voucherNotice(null)).toBe('failed');
   });
@@ -244,10 +245,11 @@ describe('"I have a voucher"', () => {
     expect(t.page.bought.value).toBe(true);
   });
 
-  it('no such voucher or one used: its notice, the focus on the field; a failure: its notice, the focus on the button', async () => {
+  it('no such voucher, one used or one for another country: its notice, the focus on the field; a failure: its notice, the focus on the button', async () => {
     for (const [failure, notice, focus] of [
       ['unknown', 'unknown', 'licence-voucher/field/0'],
       ['used', 'used', 'licence-voucher/field/0'],
+      ['country', 'country', 'licence-voucher/field/0'],
       ['network', 'failed', 'licence-voucher/actions/0'],
     ] as const) {
       const t = setup();
@@ -330,6 +332,7 @@ describe('the voucher screen as drawn', () => {
     expect(propsOf(byTestId(draw({ problem: 'length' }), 'licence-voucher-field')[0])['error']).toBe(voucherProblemText(en.t, 'length'));
     expect(textOf(byTestId(draw({ notice: 'unknown' }), 'licence-voucher-notice'))).toBe('No voucher has this code. Check it and try again.');
     expect(textOf(byTestId(draw({ notice: 'used' }), 'licence-voucher-notice'))).toBe('This voucher has been used already.');
+    expect(textOf(byTestId(draw({ notice: 'country' }), 'licence-voucher-notice'))).toBe('This code works only on a TV in the country where it was bought.');
     expect(textOf(byTestId(draw({ notice: 'failed' }), 'licence-voucher-notice'))).toBe("Lablo couldn't redeem it. Try again later.");
     expect(byTestId(draw(), 'licence-voucher-notice')).toHaveLength(0);
   });

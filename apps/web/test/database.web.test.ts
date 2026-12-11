@@ -145,10 +145,10 @@ describe('the tables', () => {
     expect(columns('PaymentStart')).toStrictEqual(['householdId', 'tvIdHash', 'createdAt'].sort());
   });
 
-  it('give the website’s orders no buyer field: an id, a kind, two hashes and three dates (RELAY step 78w2)', async () => {
+  it('give the website’s orders no buyer field: an id, a kind, two hashes, three dates and the country a code is locked to (RELAY steps 78w2, 90e)', async () => {
     const { rows } = await raw.query<{ table_name: string; column_name: string }>("SELECT table_name, column_name FROM information_schema.columns WHERE table_schema = 'public'");
     const columns = rows.filter((row) => row.table_name === 'WebOrder').map((row) => row.column_name).sort();
-    expect(columns).toStrictEqual(['id', 'kind', 'codeHash', 'refHash', 'createdAt', 'paidAt', 'refundedAt'].sort());
+    expect(columns).toStrictEqual(['id', 'kind', 'codeHash', 'refHash', 'createdAt', 'paidAt', 'refundedAt', 'lockedTo'].sort());
   });
 });
 
@@ -195,6 +195,15 @@ describe('the website’s orders (RELAY step 78w2)', () => {
     expect(await refusal(ORDER, [`o${'2'.repeat(32)}`, 'home', hash('2'), null, null, day])).toStrictEqual({ code: '23514', constraint: 'WebOrder_ref_when_settled' });
     // A refund before its payment: the reference, refunded, never paid.
     expect(await refusal(ORDER, [`o${'3'.repeat(32)}`, 'one', hash('3'), hash('3'), null, day])).toStrictEqual({});
+  });
+
+  it('lock a code to two capital letters or to nothing (RELAY step 90e)', async () => {
+    const LOCKED = 'INSERT INTO "WebOrder" ("id", "kind", "codeHash", "lockedTo") VALUES ($1, $2, $3, $4)';
+    for (const country of ['eg', 'Eg', 'EGY', 'E', '', 'E1', 'ÉG']) {
+      expect(await refusal(LOCKED, [`o${'4'.repeat(32)}`, 'one', hash('4'), country]), country).toStrictEqual({ code: '23514', constraint: 'WebOrder_lockedTo_country' });
+    }
+    expect(await refusal(LOCKED, [`o${'5'.repeat(32)}`, 'one', hash('5'), 'EG'])).toStrictEqual({});
+    expect(await refusal(LOCKED, [`o${'6'.repeat(32)}`, 'home', hash('6'), null])).toStrictEqual({});
   });
 });
 

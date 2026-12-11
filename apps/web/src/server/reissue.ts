@@ -39,6 +39,8 @@ export interface WebOrderFound {
   readonly createdAt: Date;
   readonly paidAt: Date | null;
   readonly refundedAt: Date | null;
+  /** The only country whose TVs may redeem its code (step 90e); null: any. A reissued code keeps it. */
+  readonly lockedTo: string | null;
   /**
    * Its code's voucher, written by the payment (`createdAt` then is `paidAt`; later after a
    * reissue, step 78w3b); null when no payment came (a refund came first).
@@ -50,7 +52,7 @@ export interface WebOrderFound {
 
 /** The website order with this id or this `ref` hash, with its voucher and licences; null when none. */
 export async function webOrderWhere(client: PrismaClient, where: { readonly id: string } | { readonly refHash: string }): Promise<WebOrderFound | null> {
-  const row = await client.webOrder.findUnique({ where, select: { id: true, kind: true, codeHash: true, createdAt: true, paidAt: true, refundedAt: true } });
+  const row = await client.webOrder.findUnique({ where, select: { id: true, kind: true, codeHash: true, createdAt: true, paidAt: true, refundedAt: true, lockedTo: true } });
   if (row === null) return null;
   const { codeHash, ...order } = row;
   const voucher = await client.voucher.findUnique({ where: { codeHash }, select: { uses: true, maxUses: true, createdAt: true } });

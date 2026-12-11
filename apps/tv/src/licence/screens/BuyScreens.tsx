@@ -171,6 +171,7 @@ export function voucherProblemText(t: Translate, problem: VoucherProblem | null)
 const VOUCHER_NOTICES: Readonly<Record<VoucherNotice, MessageKey>> = {
   unknown: 'licence.voucherUnknown',
   used: 'licence.voucherUsed',
+  country: 'licence.voucherCountry',
   failed: 'licence.voucherFailed',
 };
 

@@ -160,6 +160,7 @@ export const EN_LICENCE = {
   'licence.redeeming': 'Redeeming your voucher…',
   'licence.voucherUnknown': 'No voucher has this code. Check it and try again.',
   'licence.voucherUsed': 'This voucher has been used already.',
+  'licence.voucherCountry': 'This code works only on a TV in the country where it was bought.',
   'licence.voucherFailed': "Lablo couldn't redeem it. Try again later.",
   // "Buy on your phone" (RELAY step 78w4b2a): the Buy screen's action and the QR screen's title.
   'licence.phone': 'Buy on your phone',
