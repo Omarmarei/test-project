@@ -245,6 +245,8 @@ describe('the changes job', () => {
     for (const file of ['vitest.config.ts', 'vitest.web.config.ts', 'vitest.media.config.ts', 'vitest.relay-load.config.ts', 'playwright.web.config.ts']) {
       expect(jobs([file]).tv, file).toBe(false);
     }
+    // The retry report (step 95b): both Playwright configs load it by path, not by an import the walks below see.
+    expect(jobs(['e2e/retry-summary-reporter.ts'])).toMatchObject({ web: true, tv: true });
     // The admin panel (step 94a): lint and the unit tests only, until 94a5's `admin` job.
     for (const file of ['apps/admin/src/server/totp.ts', 'apps/admin/prisma/schema.prisma', 'vitest.admin.config.ts']) {
       expect(jobs([file]), file).toEqual({ code: true, engines: false, media: false, web: false, relay: false, tv: false });
