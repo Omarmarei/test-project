@@ -282,6 +282,10 @@ model WebOrder {
   paidAt     DateTime?
   /// When it was refunded or charged back (Paymentwall's type 2): its code is closed.
   refundedAt DateTime?
+  /// The only country whose TVs may redeem its code (RELAY step 90e): the buyer's, when that
+  /// country's `LABLO_WEB_PRICES` entry had `lock: true` at the order; null: the code redeems
+  /// anywhere. Written with the row, never changed (CHECK `WebOrder_lockedTo_country`: two capital letters).
+  lockedTo   String?
   buyerMail  BuyerMail?
 
   @@index([createdAt])

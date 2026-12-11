@@ -10,6 +10,7 @@ export type ApiError =
   | 'unauthorized'
   | 'not_found'
   | 'conflict'
+  | 'other_country'
   | 'expired'
   | 'rate_limited'
   | 'unavailable';

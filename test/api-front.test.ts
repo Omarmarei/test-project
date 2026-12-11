@@ -110,6 +110,12 @@ describe('forwardHeaders', () => {
     expect(out).toEqual({ origin: 'http://localhost:5393', authorization: 'Bearer t', 'x-forwarded-for': '10.251.0.7', 'content-type': 'application/json' });
   });
 
+  it('sets the test’s country over a client’s, and leaves the client’s without one (step 90e)', () => {
+    expect(forwardHeaders({ 'x-vercel-ip-country': 'US', accept: '*/*' }, '10.0.0.1', 'EG')).toEqual({ 'x-vercel-ip-country': 'EG', accept: '*/*', 'x-forwarded-for': '10.0.0.1' });
+    expect(forwardHeaders({ 'x-vercel-ip-country': 'US' }, '10.0.0.1')).toEqual({ 'x-vercel-ip-country': 'US', 'x-forwarded-for': '10.0.0.1' });
+    expect(forwardHeaders({ accept: '*/*' }, '10.0.0.1', null)).toEqual({ accept: '*/*', 'x-forwarded-for': '10.0.0.1' });
+  });
+
   it('keeps a header given more than once', () => {
     expect(forwardHeaders({ 'x-many': ['a', 'b'] }, '10.0.0.1')).toEqual({ 'x-many': ['a', 'b'], 'x-forwarded-for': '10.0.0.1' });
   });
@@ -149,6 +155,19 @@ describe('startApiFront', () => {
     // The upstream's own host, not the front's.
     expect(seen!.headers.host).toBe(new URL(up.origin).host);
     expect(made.forwarded).toEqual([{ method: 'POST', path: '/v1/pair?x=1&y=2', status: 201 }]);
+  });
+
+  it('says the test’s country to the API once it sets one, and stops when it sets null (step 90e)', async () => {
+    const up = await upstream((_request, response) => json(response, 200, {}));
+    const made = await front(up.origin);
+    await call(made.origin, '/v1/licence/check');
+    made.setCountry('SA');
+    await call(made.origin, '/v1/licence/redeem', { method: 'POST', body: '{}' });
+    made.setCountry('EG');
+    await call(made.origin, '/v1/licence/redeem', { method: 'POST', body: '{}' });
+    made.setCountry(null);
+    await call(made.origin, '/v1/licence/check');
+    expect(up.seen.map((seen) => seen.headers['x-vercel-ip-country'] ?? null)).toEqual([null, 'SA', 'EG', null]);
   });
 
   it('passes a preflight and its answer through, and every status as it is', async () => {

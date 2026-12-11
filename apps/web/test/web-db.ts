@@ -34,15 +34,15 @@ export const E2E_PAYMENTWALL_ENV = { PAYMENTWALL_PROJECT_KEY: 'e2e-paymentwall-p
 
 /**
  * The website sale's prices on the `pnpm e2e:web` server (RELAY step 78w2): the default in US
- * dollars, Saudi Arabia's in riyals and Egypt's in pounds (a TV's QR only: decision 20's Q7, step
- * 90b4b), each with a One's upgrade to Home (a TV's QR on a code holding a One, step 90c1). Made up
- * for the tests; the real prices are Omar's (step 34).
+ * dollars, Saudi Arabia's in riyals and Egypt's in pounds (a TV's QR, decision 20's Q7, step
+ * 90b4b, and codes locked to Egypt, step 90e), each with a One's upgrade to Home (a TV's QR on a
+ * code holding a One, step 90c1). Made up for the tests; the real prices are Omar's (step 34).
  */
 export const E2E_SALE_ENV = {
   LABLO_WEB_PRICES: JSON.stringify({
     '*': { currency: 'USD', one: '12.99', home: '24.99', upgrade: '12.00' },
     SA: { currency: 'SAR', one: '49.00', home: '94.00', upgrade: '45.00' },
-    EG: { currency: 'EGP', one: '299.00', home: '499.00', upgrade: '200.00' },
+    EG: { currency: 'EGP', one: '299.00', home: '499.00', upgrade: '200.00', lock: true },
   }),
 } as const;
 

@@ -1153,6 +1153,7 @@ export const FR: Readonly<Record<MessageKey, string>> = {
   'licence.redeeming': 'Validation de votre coupon…',
   'licence.voucherUnknown': 'Aucun coupon ne correspond à ce code. Vérifiez-le et réessayez.',
   'licence.voucherUsed': 'Ce coupon a déjà été utilisé.',
+  'licence.voucherCountry': 'Ce code ne fonctionne que sur une télé du pays où il a été acheté.',
   'licence.voucherFailed': "Lablo n'a pas pu utiliser ce coupon. Réessayez plus tard.",
 
   'licence.phone': 'Acheter sur votre téléphone',

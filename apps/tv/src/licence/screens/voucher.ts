@@ -19,7 +19,8 @@ import type { LicenceSource } from './licence-page';
  * - it works: the screen closes (when on top) and `redeemed` closes the Buy screen; the page thanks
  *   when the answer is a licence (step 74b: a reviewer's `lock` code is taken but gives none);
  *   it doesn't: a line under the field, the focus on the field (`unknown`: no such voucher;
- *   `used`: used already) or on the button (`failed`).
+ *   `used`: used already; `country`: a website code locked to another country, step 90e) or on
+ *   the button (`failed`).
  *
  * licence.js code (a lazy file): main-safe.
  */
@@ -34,8 +35,8 @@ export const VOUCHER_LENGTH = 12;
 export type VoucherPhase = 'typing' | 'redeeming';
 /** Why the typed text can't be a voucher. */
 export type VoucherProblem = 'required' | 'length' | 'invalid';
-/** Why a voucher wasn't taken: none has the code, it was used, or the run failed. */
-export type VoucherNotice = 'unknown' | 'used' | 'failed';
+/** Why a voucher wasn't taken: none has the code, it was used, it is for another country's TVs (step 90e), or the run failed. */
+export type VoucherNotice = 'unknown' | 'used' | 'country' | 'failed';
 
 /** 12 of Crockford's base32 (no I, L, O or U). */
 const VOUCHER = /^[0-9A-HJKMNP-TV-Z]{12}$/;
@@ -74,7 +75,7 @@ export function voucherProblem(typed: string): VoucherProblem | null {
 export function voucherNotice(result: LicenceResult | null): VoucherNotice | null {
   if (result === null) return 'failed';
   if (result.failure === null) return null;
-  if (result.failure === 'unknown' || result.failure === 'used') return result.failure;
+  if (result.failure === 'unknown' || result.failure === 'used' || result.failure === 'country') return result.failure;
   return 'failed';
 }
 

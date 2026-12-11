@@ -236,7 +236,7 @@ describe('pnpm licence reissue', () => {
     expect(voucherCode.safeParse(second).success).toBe(true);
     expect(second).not.toBe(first);
     // The order stays paid by the same payment; only its code changed.
-    expect(await orderRow(id)).toStrictEqual({ id, kind: 'home', codeHash: voucherHash(second), refHash: storeRefHash('b78w3b-1'), createdAt: new Date(T0), paidAt: new Date(T0), refundedAt: null });
+    expect(await orderRow(id)).toStrictEqual({ id, kind: 'home', codeHash: voucherHash(second), refHash: storeRefHash('b78w3b-1'), createdAt: new Date(T0), paidAt: new Date(T0), refundedAt: null, lockedTo: null });
     const vouchers = () => client.voucher.findMany({ orderBy: { createdAt: 'asc' }, select: { codeHash: true, kind: true, uses: true, maxUses: true, createdAt: true } });
     expect(await vouchers()).toStrictEqual([
       { codeHash: voucherHash(first), kind: 'home', uses: 1, maxUses: 1, createdAt: new Date(T0) },
@@ -281,6 +281,23 @@ describe('pnpm licence reissue', () => {
     const licence = await client.licence.findFirstOrThrow({ select: { kind: true, until: true, voucherHash: true, coveredTvIdHash: true } });
     expect(licence).toStrictEqual({ kind: 'one', until: null, voucherHash: voucherHash(code), coveredTvIdHash: tv.tvIdHash });
     expect(await tvState(tv)).toMatchObject({ state: 'licensed', licence: { kind: 'one' } });
+  });
+
+  it('keeps a code locked to its country (step 90e): the lookup says so, and the new code too redeems only on a TV there', async () => {
+    const { order: id } = await made('home');
+    // (As an order from a country whose entry locks, `sale.web.test.ts`'s.)
+    await client.webOrder.update({ where: { id }, data: { lockedTo: 'EG' } });
+    await pay(id, 'home', 'b90e-reissue');
+    const done = await run(['reissue', '--order', id, '--yes']);
+    expect(done.lines.slice(1, 4)).toStrictEqual([`website order ${id}: home, made ${iso(T0)}, paid ${iso(T0)}`, 'its code’s voucher: uses 0 of 1', 'its code works only on TVs in EG']);
+    const code = newCodeOf(done);
+    const from = (country: string, tv: LicenceKeys): Request => {
+      const request = tvPost('redeem', { tvId: tv.tvId, secret: tv.secret, ...APP, code });
+      request.headers.set('x-vercel-ip-country', country);
+      return request;
+    };
+    expect((await redeemLicence(licenceDeps(), from('SA', newTv()))).status).toBe(403);
+    expect((await redeemLicence(licenceDeps(), from('EG', newTv()))).status).toBe(200);
   });
 
   it('leaves a later refund to close the new code, and to refund the licence it gave', async () => {

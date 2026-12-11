@@ -4,6 +4,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { LEGAL_CONTACT } from '@lablo/protocol/legal';
 import type { BuyPageProps } from '../src/buy/BuyPage';
 import { BuyPage } from '../src/buy/BuyPage';
+import { countryName } from '../src/buy/country-name';
 import type { ApiResult, BuyApi, Fetcher } from '../src/phone/api';
 import { createBuyApi, DEFAULT_RETRY_AFTER_S } from '../src/phone/api';
 import { firstView, POLL_EVERY_MS, POLL_TRIES, pollOrder, startOrder, startTvOrder, viewAfterPoll } from '../src/buy/flow';
@@ -641,6 +642,33 @@ describe('the page’s address box (step 87b2)', () => {
     expect(root.querySelector(testId('buy-email-box'))).toBeNull();
     expect(root.querySelector(tag('input'))).toBeNull();
     expect(root.querySelector(testId('buy-privacy'))?.textContent).toBe(t('en', 'buy.privacyNoEmail'));
+  });
+
+  it.each(LANGS)('in %s for a code locked to the buyer’s country (step 90e): a line under the promise and one under the gift tick, each naming the country', (lang) => {
+    const name = countryName(lang, 'EG');
+    const root = page({ lang, mail: true, locked: name });
+    expect(root.querySelector(testId('buy-locked'))?.textContent).toBe(t(lang, 'buy.locked', { country: name }));
+    expect(root.querySelector(testId('buy-email-box'))!.querySelector(testId('buy-gift-locked'))?.textContent).toBe(t(lang, 'buy.giftLocked', { country: name }));
+    expect(t(lang, 'buy.locked', { country: name })).toContain(name);
+    expect(t(lang, 'buy.giftLocked', { country: name })).toContain(name);
+    // Under the promise, before the offers.
+    const ids = root.querySelectorAll((e) => ['buy-promise', 'buy-locked', 'buy-offer-home'].includes(e.attrs['data-testid'] ?? '')).map((e) => e.attrs['data-testid']);
+    expect(ids).toStrictEqual(['buy-promise', 'buy-locked', 'buy-offer-home']);
+    // Where the server can't mail, the line alone.
+    const noBox = page({ lang, locked: name });
+    expect([noBox.querySelector(testId('buy-locked'))?.textContent, noBox.querySelector(testId('buy-gift-locked'))]).toStrictEqual([t(lang, 'buy.locked', { country: name }), null]);
+  });
+
+  it('says no lock where none is (null or absent), nor on a TV’s QR, which sells no code (step 90e)', () => {
+    for (const root of [page({ mail: true }), page({ mail: true, locked: null }), page({ mail: true, household: HOME, locked: 'Egypt' })]) {
+      expect([root.querySelector(testId('buy-locked')), root.querySelector(testId('buy-gift-locked'))]).toStrictEqual([null, null]);
+    }
+  });
+
+  it('names a country in the page’s language from the server’s ICU, else gives its code (step 90e)', () => {
+    expect(LANGS.map((lang) => countryName(lang, 'EG'))).toStrictEqual(['Egypt', 'مصر', 'Égypte', 'Egipto']);
+    expect(countryName('en', 'SA')).toBe('Saudi Arabia');
+    expect(countryName('en', 'not a code')).toBe('not a code');
   });
 
   it('not on a TV’s QR (step 87f2 adds it with the TV’s link), nor where nothing is sold', () => {

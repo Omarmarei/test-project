@@ -133,13 +133,20 @@ const notFound = { status: 404, body: JSON.stringify({ error: 'not_found' }) };
 const newTv = (): LicenceKeys => licenceKeys(new Uint8Array(randomBytes(32)));
 const APP = { platform: 'webos', appVersion: '1.1.0' };
 let tvAddresses = 0;
-function tvPost(path: string, body: unknown): Request {
+/** A TV's request, from `country` (the geo header) when given. */
+function tvPost(path: string, body: unknown, country: string | null = null): Request {
   tvAddresses += 1;
-  return new Request(`https://lablo.example/v1/licence/${path}`, { method: 'POST', headers: { 'x-forwarded-for': `203.0.113.${tvAddresses % 250}`, 'content-type': 'application/json' }, body: JSON.stringify(body) });
+  const headers: Record<string, string> = { 'x-forwarded-for': `203.0.113.${tvAddresses % 250}`, 'content-type': 'application/json' };
+  if (country !== null) headers['x-vercel-ip-country'] = country;
+  return new Request(`https://lablo.example/v1/licence/${path}`, { method: 'POST', headers, body: JSON.stringify(body) });
 }
 
-async function redeem(tv: LicenceKeys, code: string): Promise<number> {
-  return (await redeemLicence(licenceDeps(), tvPost('redeem', { tvId: tv.tvId, secret: tv.secret, ...APP, code }))).status;
+async function redeemAnswer(tv: LicenceKeys, code: string, country: string | null = null): Promise<Response> {
+  return redeemLicence(licenceDeps(), tvPost('redeem', { tvId: tv.tvId, secret: tv.secret, ...APP, code }, country));
+}
+
+async function redeem(tv: LicenceKeys, code: string, country: string | null = null): Promise<number> {
+  return (await redeemAnswer(tv, code, country)).status;
 }
 
 async function tvState(tv: LicenceKeys): Promise<LicenceTokenDoc> {
@@ -218,7 +225,7 @@ describe('an order (POST /v1/licence/order)', () => {
     params.delete('sign');
     expect(sign).toBe(widgetSignature(params, SECRET));
 
-    expect(await orderRow(answer.order)).toStrictEqual({ id: answer.order, kind: 'home', codeHash: voucherHash(answer.code), refHash: null, createdAt: new Date(T0), paidAt: null, refundedAt: null });
+    expect(await orderRow(answer.order)).toStrictEqual({ id: answer.order, kind: 'home', codeHash: voucherHash(answer.code), refHash: null, createdAt: new Date(T0), paidAt: null, refundedAt: null, lockedTo: null });
     // No voucher until the payment: the code is unknown to a TV.
     expect(await client.voucher.count()).toBe(0);
     expect(await redeem(newTv(), answer.code)).toBe(404);
@@ -276,16 +283,16 @@ describe('an order (POST /v1/licence/order)', () => {
     expect(await client.webOrder.count()).toBe(0);
   });
 
-  it('answers 503 for prices with a key other than one, home and upgrade: the old pass and lifetime', async () => {
-    for (const key of ['pass', 'lifetime', 'lock']) {
+  it('answers 503 for prices with a key other than one, home, upgrade and lock: the old pass and lifetime', async () => {
+    for (const key of ['pass', 'lifetime', 'locked']) {
       const prices = (): SalePrices | null => salePricesFrom({ LABLO_WEB_PRICES: JSON.stringify({ '*': { currency: 'USD', one: '12.99', home: '24.99', [key]: '12.00' } }) });
       expect((await order({ product: 'one', lang: 'en' }, null, saleDeps({ prices }))).status, key).toBe(503);
     }
-    expect(logged).toStrictEqual(Array<string>(3).fill('error: sale: order failed (LicenceSetupError: LABLO_WEB_PRICES has the default entry ("*") with a key other than currency, one, home and upgrade)'));
+    expect(logged).toStrictEqual(Array<string>(3).fill('error: sale: order failed (LicenceSetupError: LABLO_WEB_PRICES has the default entry ("*") with a key other than currency, one, home, upgrade and lock)'));
     // A country's entry too: the old keys alone.
     const prices = (): SalePrices | null => salePricesFrom({ LABLO_WEB_PRICES: JSON.stringify({ '*': { currency: 'USD', one: '12.99' }, SA: { currency: 'SAR', pass: '75.00', lifetime: '185.00' } }) });
     expect((await order({ product: 'one', lang: 'en' }, 'US', saleDeps({ prices }))).status).toBe(503);
-    expect(logged.slice(3)).toStrictEqual(['error: sale: order failed (LicenceSetupError: LABLO_WEB_PRICES has the entry for SA with a key other than currency, one, home and upgrade)']);
+    expect(logged.slice(3)).toStrictEqual(['error: sale: order failed (LicenceSetupError: LABLO_WEB_PRICES has the entry for SA with a key other than currency, one, home, upgrade and lock)']);
     expect(await client.webOrder.count()).toBe(0);
   });
 
@@ -761,6 +768,82 @@ describe('Paymentwall’s pingback for an order', () => {
     const { order: id, code } = await made();
     expect(await send(fields(id, 'home','t1796288400', '0', { is_test: '1' }))).toStrictEqual(OK);
     expect(await redeem(newTv(), code)).toBe(200);
+  });
+});
+
+describe('a website code locked to its country (step 90e)', () => {
+  // Egypt locks its codes; Saudi Arabia's entry doesn't; other countries buy at the default's prices.
+  const LOCKED = salePricesFrom({
+    LABLO_WEB_PRICES: JSON.stringify({
+      '*': { currency: 'USD', one: '12.99', home: '24.99' },
+      SA: { currency: 'SAR', one: '49.00', home: '94.00' },
+      EG: { currency: 'EGP', one: '299.00', home: '499.00', lock: true },
+    }),
+  });
+  const lockedDeps = (): SaleDeps => saleDeps({ prices: () => LOCKED });
+
+  /** A paid order of `product` bought from `country`: its id and code. */
+  async function paid(product: 'one' | 'home', country: string | null, ref: string): Promise<Made> {
+    const response = await order({ product, lang: 'en' }, country, lockedDeps());
+    expect(response.status).toBe(201);
+    const got = (await response.json()) as Made;
+    expect(await send(fields(got.order, product, ref))).toStrictEqual(OK);
+    return got;
+  }
+
+  it('keeps the country with an order whose entry locks, and none otherwise', async () => {
+    const egypt = await order({ product: 'one', lang: 'ar' }, 'EG', lockedDeps());
+    const egyptOrder = (await egypt.json()) as Made & { amount: string; currency: string };
+    expect([egypt.status, egyptOrder.amount, egyptOrder.currency]).toStrictEqual([201, '299.00', 'EGP']);
+    expect((await orderRow(egyptOrder.order))?.lockedTo).toBe('EG');
+    for (const country of ['SA', 'US', null]) {
+      const other = (await (await order({ product: 'home', lang: 'en' }, country, lockedDeps())).json()) as Made;
+      expect((await orderRow(other.order))?.lockedTo, String(country)).toBeNull();
+    }
+    // Without the lock, Egypt's entry still sells no code (Q7).
+    expect((await order({ product: 'one', lang: 'ar' }, 'EG', saleDeps({ prices: () => salePricesFrom({ LABLO_WEB_PRICES: JSON.stringify({ '*': { currency: 'USD', one: '12.99' }, EG: { currency: 'EGP', one: '299.00' } }) }) }))).status).toBe(404);
+    expect(await client.webOrder.count()).toBe(4);
+  });
+
+  it('an Egyptian code is refused on a Saudi TV and on a TV with no country, writing nothing, and taken on an Egyptian TV', async () => {
+    const { code } = await paid('one', 'EG', 'b90e-eg');
+    const saudi = newTv();
+    const refused = await redeemAnswer(saudi, code, 'SA');
+    expect([refused.status, await refused.json(), refused.headers.get('access-control-allow-origin')]).toStrictEqual([403, { error: 'other_country' }, '*']);
+    expect(await redeem(newTv(), code)).toBe(403);
+    expect(await client.voucher.findUnique({ where: { codeHash: voucherHash(code) }, select: { uses: true } })).toStrictEqual({ uses: 0 });
+    expect(await client.licence.count()).toBe(0);
+    expect(await tvState(saudi)).not.toMatchObject({ state: 'licensed' });
+    const egyptian = newTv();
+    expect(await redeem(egyptian, code, 'EG')).toBe(200);
+    expect(await tvState(egyptian)).toMatchObject({ state: 'licensed', licence: { kind: 'one' } });
+    // That TV again, even from elsewhere (a trip), gets its token; another Egyptian TV finds it used.
+    expect(await redeem(egyptian, code, 'SA')).toBe(200);
+    expect(await redeem(newTv(), code, 'EG')).toBe(409);
+    expect(await client.voucher.findUnique({ where: { codeHash: voucherHash(code) }, select: { uses: true } })).toStrictEqual({ uses: 1 });
+    expect(logged).toStrictEqual([]);
+  });
+
+  it('a code bought at the default’s or an unlocked country’s price is taken anywhere', async () => {
+    const us = await paid('home', 'US', 'b90e-us');
+    expect(await redeem(newTv(), us.code, 'SA')).toBe(200);
+    const saudi = await paid('one', 'SA', 'b90e-sa');
+    expect(await redeem(newTv(), saudi.code, 'EG')).toBe(200);
+    const none = await paid('one', null, 'b90e-none');
+    expect(await redeem(newTv(), none.code)).toBe(200);
+  });
+
+  it('matches the TV’s trial country once its trial began, not the request’s', async () => {
+    const { code } = await paid('home', 'EG', 'b90e-trial');
+    const [inEgypt, inSaudi] = [newTv(), newTv()];
+    for (const tv of [inEgypt, inSaudi]) await tvState(tv);
+    await client.trial.update({ where: { tvIdHash: inEgypt.tvIdHash }, data: { lockFrom: new Date(T0), lockCountry: 'EG' } });
+    await client.trial.update({ where: { tvIdHash: inSaudi.tvIdHash }, data: { lockFrom: new Date(T0), lockCountry: 'SA' } });
+    // A TV whose trial began in Saudi Arabia, through an Egyptian address (a VPN): refused.
+    expect(await redeem(inSaudi, code, 'EG')).toBe(403);
+    // A TV whose trial began in Egypt, now elsewhere: taken.
+    expect(await redeem(inEgypt, code, 'SA')).toBe(200);
+    expect(await tvState(inEgypt)).toMatchObject({ state: 'licensed', licence: { kind: 'home' } });
   });
 });
 

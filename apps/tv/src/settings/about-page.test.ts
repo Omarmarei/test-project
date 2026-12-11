@@ -96,8 +96,8 @@ describe('the about pages (RELAY step 40d)', () => {
       expect(nav.top.zone('actions')).toMatchObject({ count: DOC_BUTTONS.length });
       expect(page.doc.value).toBe(i === 1 ? 'terms' : 'privacy');
       expect(page.page.value).toBe(0);
-      // Privacy: 15 pages since step 87h's two on a buyer's email.
-      expect(page.pages(page.doc.value)).toBe(i === 1 ? 10 : 15);
+      // Privacy: 15 pages since step 87h's two on a buyer's email. Terms: 11 since step 90e's country price.
+      expect(page.pages(page.doc.value)).toBe(i === 1 ? 11 : 15);
     }
   });
 
@@ -178,7 +178,7 @@ describe('the about views', () => {
     expect(textOf(byTestId(view, 'about-page-of')[0])).toBe('Page 3 of 7');
     expect(buttons(view)).toEqual(['about-previous', 'about-next', 'about-close']);
     // The contact address, on the terms' infringement page, is left to right and never translated.
-    const notice = AboutDocView({ i18n: en, doc: 'terms', page: 8, pages: 10, button: () => idle });
+    const notice = AboutDocView({ i18n: en, doc: 'terms', page: 9, pages: 11, button: () => idle });
     const addresses = walk(notice).filter((n) => String(propsOf(n)['class']) === 'help__address');
     expect(addresses.map((n) => [textOf(n), propsOf(n)['dir'], propsOf(n)['translate']])).toEqual([[LEGAL_CONTACT, 'ltr', false]]);
     const arView = AboutDocView({ i18n: ar, doc: 'terms', page: 0, pages: 6, button: () => idle });
@@ -197,7 +197,7 @@ describe('the about views', () => {
   });
 
   it('keeps the contact address whole in en-XA while the words around it are pseudo-localized', () => {
-    const paragraph = legalDoc('en', 'terms').sections[8]!.paragraphs[0]!;
+    const paragraph = legalDoc('en', 'terms').sections[9]!.paragraphs[0]!;
     const pieces = paragraphPieces(xa, paragraph);
     const address = pieces.filter((p) => p.address);
     expect(address).toEqual([{ text: LEGAL_CONTACT, address: true }]);

@@ -79,8 +79,8 @@ describe('the legal text (RELAY step 40d)', () => {
         expect(LEGAL_DOCS[lang][id].sections.map((s) => s.paragraphs.length), `${lang} ${id}`).toEqual(LEGAL_DOCS.en[id].sections.map((s) => s.paragraphs.length));
       }
     }
-    // 10 since step 85a1's trial, licence, TVs and refunds.
-    expect(LEGAL_DOCS.en.terms.sections.length).toBe(10);
+    // 10 since step 85a1's trial, licence, TVs and refunds; 11 since step 90e's codes locked to a country's price.
+    expect(LEGAL_DOCS.en.terms.sections.length).toBe(11);
     // 8 since step 83c's "Email updates"; 13 since step 85a1's sync, phone remote, setup steps, licence record and purchases;
     // 15 since step 87h's buyer's email: what it is for, and how long it is kept.
     expect(LEGAL_DOCS.en.privacy.sections.length).toBe(15);
@@ -186,9 +186,9 @@ describe('the legal text (RELAY step 40d)', () => {
     for (const lang of LANGS) {
       // Each number in the section that says it, in every language: the trial's, the TVs', the refund's.
       expect(sectionOf(lang, 2), lang).toMatch(new RegExp(`(^|\\D)${LICENCE_TERMS.trialDays}(\\D|$)`));
-      for (const n of [LICENCE_TERMS.tvs, LICENCE_TERMS.removals, LICENCE_TERMS.removalDays]) expect(sectionOf(lang, 4), `${lang} ${n}`).toMatch(new RegExp(`(^|\\D)${n}(\\D|$)`));
-      expect(sectionOf(lang, 5), lang).toMatch(new RegExp(`(^|\\D)${LICENCE_TERMS.refundDays}(\\D|$)`));
-      expect(sectionOf(lang, 5), lang).toContain(LEGAL_CONTACT);
+      for (const n of [LICENCE_TERMS.tvs, LICENCE_TERMS.removals, LICENCE_TERMS.removalDays]) expect(sectionOf(lang, 5), `${lang} ${n}`).toMatch(new RegExp(`(^|\\D)${n}(\\D|$)`));
+      expect(sectionOf(lang, 6), lang).toMatch(new RegExp(`(^|\\D)${LICENCE_TERMS.refundDays}(\\D|$)`));
+      expect(sectionOf(lang, 6), lang).toContain(LEGAL_CONTACT);
     }
   });
 
@@ -312,6 +312,17 @@ describe('the legal text (RELAY step 40d)', () => {
       expect(buying.paragraphs.join(' '), lang).not.toContain(GIFT[lang]);
     }
     expect(legalDoc('en', 'terms').sections[3]!.paragraphs[2]).toContain('On our website an email is optional');
+    // Step 90e: a code bought at a country's own price works only on TVs there (the terms), and its order keeps that country (the privacy policy).
+    const LOCKED: Readonly<Record<LegalLang, readonly [string, string]>> = {
+      en: ['works only on TVs in that country', 'any country a code bought on our website is locked to'],
+      ar: ['لا يعمل إلا على أجهزة التلفاز في ذلك البلد', 'والبلد الذي يقتصر عليه رمز طلب من موقعنا'],
+      fr: ['ne fonctionne que sur les télés de ce pays', 'l’éventuel pays auquel est réservé le code d’une commande sur notre site'],
+      es: ['solo funciona en televisores de ese país', 'el país al que se limita el código de un pedido de nuestro sitio web'],
+    };
+    for (const lang of LANGS) {
+      expect(legalDoc(lang, 'terms').sections[4]!.paragraphs.join(' '), lang).toContain(LOCKED[lang][0]);
+      expect(legalDoc(lang, 'privacy').sections[10]!.paragraphs[0], lang).toContain(LOCKED[lang][1]);
+    }
   });
 
   it('says what the email updates keep: the address alone, gone 48 hours unconfirmed, deleted by the link in every mail (step 83c)', () => {

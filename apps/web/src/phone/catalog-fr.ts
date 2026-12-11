@@ -373,6 +373,8 @@ export const FR: Readonly<Record<MessageKey, Message>> = {
   'buy.emailBad': 'Cette adresse courriel ne semble pas valide. Vérifiez-la, ou laissez la case vide.',
   'buy.emailTo': 'Votre code sera envoyé par courriel à :',
   'buy.gift': 'C’est un cadeau',
+  'buy.locked': 'Les codes achetés ici ne fonctionnent que sur les télés de ce pays ({country}).',
+  'buy.giftLocked': 'Un cadeau ne fonctionne que si sa télé est dans ce pays ({country}).',
   'buy.none': 'Lablo n’est pas encore vendu dans votre pays sur ce site Web.',
   'buy.unavailable': 'L’achat n’est pas possible pour le moment. Réessayez plus tard.',
   'buy.ordering': 'Lancement de votre paiement…',

@@ -1357,7 +1357,8 @@ ADR-016 §F's and §G's "Built in step 78w2" and §F's "Built in step 78w3";
   check.
 - **`LABLO_WEB_PRICES`:** a JSON object whose keys are `*` (the default) or a country's two
   capital letters; each value has `currency` (three capital letters), `one` and/or `home`, and
-  optionally `upgrade` (each price text, 1 to 6 digits and two decimals, above zero). `upgrade`
+  optionally `upgrade` (each price text, 1 to 6 digits and two decimals, above zero) and a
+  country's `lock` (below). `upgrade`
   (a One's upgrade to Home, step 90b4) sells only on a TV's QR (`/buy?h=`) whose household holds
   a One and no Home, not refunded (`upgradable`, step 90c1; a TV's own One doesn't count); a
   website code is never an upgrade (`WEB_PRODUCTS`). A product left out of a country's entry
@@ -1374,14 +1375,26 @@ ADR-016 §F's and §G's "Built in step 78w2" and §F's "Built in step 78w3";
   household's licences (<kind>)`.
   **Keep each price above the pingback's floor** (`REVENUE_PAYMENT` in US dollars: One $3,
   Home $5, upgrade $2), or its payments are refused with 400 (`price`).
-- **Egypt sells only to a TV's QR** (decision 20's Q7, step 90b4; `HOUSEHOLD_ONLY_COUNTRIES` in
-  `sale.ts`): an `EG` entry prices `/buy?h=` (and its order with `household`) and nothing else.
-  `/buy` without `h=` from Egypt says "not sold in your country", and an order of a code answers
-  404; the default (`*`) doesn't stand in for it, since an Egyptian buys on the TV. Without an
-  `EG` entry, Egypt gets the default on both routes. Step 90e replaces this with codes locked to
-  the country they were bought in (`lock: true`).
+- **Codes locked to their country** (step 90e; `codeLock` in `sale.ts`): a country's entry may
+  add `"lock": true` (only `true` or `false`; refused on `*`, which has no country to lock to).
+  A code bought on `/buy` at that entry's price then redeems only on a TV in that country: the
+  order keeps the country as `WebOrder.lockedTo` when it is made, so a later price change never
+  locks or frees a code already sold, and a reissue keeps it. `/buy` says so under the promise
+  ("Codes bought here work only on TVs in <country>") and under the gift tick. A TV's country is
+  the one its licence rules are matched with: its trial's country once its trial began under a
+  rule that locks, else the request's geo header (a VPN can pass today; step 94c adds VPN signs).
+  The redeem of a locked code on a TV in another country answers **403 `other_country`** before
+  any write (the TV says "This code works only on a TV in the country where it was bought"); the
+  TV that already holds the code's licence still gets its token. The QR route (`/buy?h=`) sells
+  to a household, not a code, and never locks.
+- **Egypt sells a code only locked to Egypt** (decision 20's Q7, steps 90b4 and 90e;
+  `HOUSEHOLD_ONLY_COUNTRIES` in `sale.ts`): an `EG` entry with `"lock": true` prices `/buy?h=`
+  and codes that redeem only in Egypt. Without the lock it prices `/buy?h=` (and its order with
+  `household`) and nothing else: `/buy` without `h=` from Egypt says "not sold in your country",
+  and an order of a code answers 404. The default (`*`) never stands in for an `EG` entry on the
+  code route. Without an `EG` entry, Egypt gets the default on both routes.
   For example: `{"*": {"currency": "USD", "one": "12.99", "home": "24.99", "upgrade": "12.00"},
-  "EG": {"currency": "EGP", "one": "299.00", "home": "499.00", "upgrade": "200.00"}}`.
+  "EG": {"currency": "EGP", "one": "299.00", "home": "499.00", "upgrade": "200.00", "lock": true}}`.
 - **Its refusals:** 404 while the sale is off or the product has no price in the buyer's
   country, or (with `household`) a household the server doesn't know; 409 an upgrade to a
   household that may not have one; 400 a body other than exactly `product` and `lang`, or those

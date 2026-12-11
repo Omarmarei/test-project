@@ -19,6 +19,9 @@
  * the TV unlocks by itself. A malformed `h`, or one the server doesn't know, says the link doesn't
  * work and offers the code's sale instead. (Step 87f2's reminders box there, from the QR's `&m=`,
  * went with decision 20's Q6, step 90b4: an `m` left in an old QR is ignored.)
+ *
+ * Where the buyer's country locks its codes to it (`locked`, step 90e), a line under the promise
+ * says the codes work only on TVs there, and another under "It's a gift" says so for a gift.
  */
 import type { LicenceProduct } from '@lablo/protocol';
 import type { ReactNode } from 'react';
@@ -53,6 +56,8 @@ export interface BuyPageProps {
   readonly paid?: boolean;
   /** Whether the server can mail (step 87b2, `mailOffered`): the address box and "Lost your code?" show only then. */
   readonly mail?: boolean;
+  /** The name of the country a code bought here is locked to (step 90e), in the page's language; null or absent: none. */
+  readonly locked?: string | null;
   /** Support's address, for a lost code. */
   readonly contact: string;
   /** The site's footer with the legal pages' links, drawn by the server (step 89e): the legal text stays out of the page's script. */
@@ -67,7 +72,7 @@ const LINE: Readonly<Record<LicenceProduct, MessageKey>> = { one: 'buy.oneLine',
 const localStore: StorageOf = () => window.localStorage;
 const wait = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
 
-export function BuyPage({ lang, model, order: givenOrder, household = null, paid = false, mail = false, contact, footer, api: givenApi }: BuyPageProps): ReactNode {
+export function BuyPage({ lang, model, order: givenOrder, household = null, paid = false, mail = false, locked = null, contact, footer, api: givenApi }: BuyPageProps): ReactNode {
   const api = useMemo(() => givenApi ?? createBuyApi(), [givenApi]);
   // A TV's QR (step 78w4a) wins over an order: no code, no poll.
   const tv = household !== null && isHouseholdId(household) ? household : null;
@@ -85,6 +90,8 @@ export function BuyPage({ lang, model, order: givenOrder, household = null, paid
   const emailInput = useRef<HTMLInputElement>(null);
   // The address as the order will keep it, shown back as it's typed; null while it isn't one.
   const address = box ? normalEmail(email) : null;
+  // A code bought here redeems only on a TV in this country (step 90e); a TV's QR sells no code.
+  const lockedTo = household === null ? locked : null;
   const t = (key: MessageKey, params?: Params) => translate(lang, key, params);
   // Each time the view turns to `confirming` (the first view, or "Check again") is one bounded poll.
   const polling = order !== null && isOrderId(order) && view.kind === 'confirming';
@@ -270,6 +277,11 @@ export function BuyPage({ lang, model, order: givenOrder, household = null, paid
           <input type="checkbox" className="buy__check" checked={gift} disabled={busy} onChange={(event) => setGift(event.target.checked)} data-testid="buy-gift" />
           <span>{t('buy.gift')}</span>
         </label>
+        {lockedTo === null ? null : (
+          <p className="site-page__p site-page__muted" data-testid="buy-gift-locked">
+            {t('buy.giftLocked', { country: lockedTo })}
+          </p>
+        )}
       </div>
     );
   }
@@ -302,6 +314,11 @@ export function BuyPage({ lang, model, order: givenOrder, household = null, paid
             <p className="site-page__p" data-testid="buy-promise">
               {t('buy.promise')}
             </p>
+            {lockedTo === null ? null : (
+              <p className="site-page__p site-page__strong" data-testid="buy-locked">
+                {t('buy.locked', { country: lockedTo })}
+              </p>
+            )}
             {box ? emailBox(busy) : null}
             {/* `role="list"`: Safari drops the list's role along with its bullets. Each button ("Buy for …") is described by its card's name. */}
             <ul className="buy__offers" role="list">

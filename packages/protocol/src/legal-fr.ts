@@ -63,6 +63,12 @@ function terms(k: LegalFacts): LegalDoc {
         ],
       },
       {
+        heading: 'Le prix d’un pays sur notre site Web',
+        paragraphs: [
+          `Là où notre site Web vend au prix propre à un pays, la page le dit avant que vous payiez${NB}: un code acheté à ce prix ne fonctionne que sur les télés de ce pays.`,
+        ],
+      },
+      {
         heading: 'Vos télés et le transfert d’une licence',
         paragraphs: [
           `Une licence appartient à un code Lablo, qui compte jusqu’à ${k.licence.tvs}${NB}télés. Home les couvre toutes. One couvre la télé qui l’a achetée ou qui a tapé son code; si cette télé quitte le code, la première télé ajoutée qu’aucune licence ne couvre la reprend. Les autres télés gardent leur propre essai gratuit.`,
@@ -186,7 +192,7 @@ function privacy(k: LegalFacts): LegalDoc {
       {
         heading: 'Vos achats',
         paragraphs: [
-          `Pour chaque licence, nous conservons son type, la télé qu’elle couvre si c’est une One, son éventuelle date de fin, la boutique, un hachage du reçu ou de la commande et la date d’un éventuel remboursement. La boutique traite le paiement${NB}: nous ne conservons aucun nom, carte ni adresse postale, et un courriel seulement si vous en donnez un (ci-dessous).`,
+          `Pour chaque licence, nous conservons son type, la télé qu’elle couvre si c’est une One, son éventuelle date de fin, la boutique, un hachage du reçu ou de la commande, l’éventuel pays auquel est réservé le code d’une commande sur notre site et la date d’un éventuel remboursement. La boutique traite le paiement${NB}: nous ne conservons aucun nom, carte ni adresse postale, et un courriel seulement si vous en donnez un (ci-dessous).`,
           'Ces dossiers sont conservés tant que Lablo exploite le service de licences, afin qu’un essai ne puisse pas recommencer. Écrivez-nous pour poser une question sur les vôtres.',
         ],
       },

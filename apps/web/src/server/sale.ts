@@ -13,8 +13,10 @@
  *   is off (404); else JSON by country (`*` the default), each entry a currency and the price of
  *   one or both products, and of the upgrade (step 90b4: read and checked, sold from step 90c1).
  *   Malformed: a `LicenceSetupError` naming the variable (503).
- * - **Egypt's price sells only to a TV's QR** (decision 20's Q7, step 90b4): `HOUSEHOLD_ONLY_COUNTRIES`
- *   have no website codes, until step 90e locks a code to the country it was bought in.
+ * - **Codes locked to their country** (step 90e): an entry with `lock: true` sells codes that
+ *   redeem only on a TV in that country (`codeLock`; the order keeps it as `lockedTo`, and the
+ *   redeem route refuses other TVs). **Egypt's price sells a code only so locked** (decision 20's
+ *   Q7, step 90b4): `HOUSEHOLD_ONLY_COUNTRIES` without `lock: true` sell only to a TV's QR.
  * - **Same origin only:** our own page calls these routes, so they send no CORS header.
  * - **Rate limits** per caller address (through `rateKey`, never the address): orders (each makes a
  *   row) and state reads (the page polls).
@@ -112,14 +114,16 @@ export const SALE_PRODUCT_NAMES: Readonly<Record<SaleLanguage, Readonly<Record<L
 
 /**
  * One country's entry: its currency, and the price of each product sold there. `upgrade` is the
- * price of a One's upgrade to Home, which only a TV's QR will sell, to a code holding a One (step
- * 90c1): until then it is read and checked, and offered nowhere.
+ * price of a One's upgrade to Home, which only a TV's QR sells, to a code holding a One (step
+ * 90c1). `lock` (step 90e, never on `*`): the codes sold at this entry's price redeem only on a TV
+ * in this country; kept only when true.
  */
 export interface SaleEntry {
   readonly currency: string;
   readonly one?: string;
   readonly home?: string;
   readonly upgrade?: string;
+  readonly lock?: true;
 }
 
 /** The prices by country (two capital letters) and `*`, the default. */
@@ -147,10 +151,11 @@ export const QR_UPGRADE_ORDER: readonly LicenceProduct[] = ['upgrade', 'one'];
 export type SaleRoute = 'code' | 'household';
 
 /**
- * The countries whose entry sells only to a TV's QR (decision 20's Q7, step 90b4): no website code
- * at their price, which could be typed on a TV anywhere, until step 90e locks a code to the
- * country it was bought in. Their buyers get no code offer at all, not the default's: an Egyptian
- * buys on the TV, or from its QR.
+ * The countries whose entry sells a website code only locked to the country (decision 20's Q7,
+ * step 90b4; step 90e): a code at their price, typed on a TV anywhere, would undercut every other
+ * price. Without `lock: true` in their entry they sell only to a TV's QR, and their buyers get no
+ * code offer at all, not the default's: an Egyptian buys on the TV, or from its QR. This rule and
+ * the entries' `lock` are the two country rules (`codeLock` and `saleOffers` read them).
  */
 export const HOUSEHOLD_ONLY_COUNTRIES: ReadonlySet<string> = new Set(['EG']);
 
@@ -158,7 +163,7 @@ const COUNTRY_KEY = /^(?:\*|[A-Z]{2})$/;
 const CURRENCY = /^[A-Z]{3}$/;
 /** An amount: 1 to 6 digits and two decimals (above zero, checked apart). */
 const AMOUNT = /^\d{1,6}\.\d{2}$/;
-const ENTRY_KEYS: ReadonlySet<string> = new Set(['currency', ...LICENCE_PRODUCTS]);
+const ENTRY_KEYS: ReadonlySet<string> = new Set(['currency', 'lock', ...LICENCE_PRODUCTS]);
 
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value);
 
@@ -168,10 +173,13 @@ const refused = (why: string): LicenceSetupError => new LicenceSetupError(`${SAL
 function entryOf(key: string, value: unknown): SaleEntry {
   const where = key === '*' ? 'the default entry ("*")' : `the entry for ${key}`;
   if (!isRecord(value)) throw refused(`has ${where} that is not an object`);
-  for (const name of Object.keys(value)) if (!ENTRY_KEYS.has(name)) throw refused(`has ${where} with a key other than currency, one, home and upgrade`);
-  const { currency } = value;
+  for (const name of Object.keys(value)) if (!ENTRY_KEYS.has(name)) throw refused(`has ${where} with a key other than currency, one, home, upgrade and lock`);
+  const { currency, lock } = value;
   if (typeof currency !== 'string' || !CURRENCY.test(currency)) throw refused(`has ${where} without a currency of three capital letters`);
-  const entry: { currency: string; one?: string; home?: string; upgrade?: string } = { currency };
+  if (lock !== undefined && typeof lock !== 'boolean') throw refused(`has ${where} with a lock that is not true or false`);
+  // A buyer the default prices has no country of its own to lock a code to.
+  if (lock === true && key === '*') throw refused('has the default entry ("*") with lock: true');
+  const entry: { currency: string; one?: string; home?: string; upgrade?: string; lock?: true } = lock === true ? { currency, lock } : { currency };
   for (const product of LICENCE_PRODUCTS) {
     const amount = value[product];
     if (amount === undefined) continue;
@@ -220,16 +228,26 @@ export function resetSalePrices(): void {
 }
 
 /**
+ * The country a code bought from `country` is locked to (step 90e): `country` when its own entry
+ * has `lock: true`, else null (the default's prices, or an entry without the lock: the code
+ * redeems anywhere). The order keeps it (`WebOrder.lockedTo`).
+ */
+export function codeLock(prices: SalePrices | null, country: string | null): string | null {
+  return country !== null && prices?.get(country)?.lock === true ? country : null;
+}
+
+/**
  * What `country` is offered on `route` (its entry, else the default), Home first; nothing while
- * the sale is off. A household-only country's entry offers nothing to a code, and the default
- * doesn't stand in for it (Q7). For a household that may upgrade (`upgrade`: it holds a One and no
- * Home, `upgradable`, step 90c1), a TV's QR offers the upgrade in Home's place when it has a price
- * there: it covers the same TVs for less. A code is never offered the upgrade.
+ * the sale is off. A household-only country's entry offers nothing to a code unless it locks its
+ * codes to the country (`lock: true`, step 90e), and the default doesn't stand in for it (Q7). For
+ * a household that may upgrade (`upgrade`: it holds a One and no Home, `upgradable`, step 90c1), a
+ * TV's QR offers the upgrade in Home's place when it has a price there: it covers the same TVs for
+ * less. A code is never offered the upgrade.
  */
 export function saleOffers(prices: SalePrices | null, country: string | null, route: SaleRoute, upgrade = false): SaleOffer[] {
   if (prices === null) return [];
   const own = country === null ? undefined : prices.get(country);
-  if (own !== undefined && route === 'code' && HOUSEHOLD_ONLY_COUNTRIES.has(country!)) return [];
+  if (own !== undefined && route === 'code' && HOUSEHOLD_ONLY_COUNTRIES.has(country!) && own.lock !== true) return [];
   const entry = own ?? prices.get('*');
   if (entry === undefined) return [];
   const offers: SaleOffer[] = [];
@@ -241,8 +259,12 @@ export function saleOffers(prices: SalePrices | null, country: string | null, ro
   return offers;
 }
 
-/** What the buy page shows (step 78w3): nothing while the sale is off (404), a notice while the prices are refused, else the offers. */
-export type SaleModel = { readonly kind: 'off' } | { readonly kind: 'unavailable' } | { readonly kind: 'open'; readonly offers: SaleOffer[] };
+/**
+ * What the buy page shows (step 78w3): nothing while the sale is off (404), a notice while the
+ * prices are refused, else the offers, with the country a code bought there is locked to (step
+ * 90e; null on a TV's QR, which sells no code).
+ */
+export type SaleModel = { readonly kind: 'off' } | { readonly kind: 'unavailable' } | { readonly kind: 'open'; readonly offers: SaleOffer[]; readonly lockedTo: string | null };
 
 /**
  * Whether the household a TV's QR names (`/buy?h=`) may buy the upgrade (`upgradable`, step 90c1):
@@ -274,7 +296,7 @@ export function saleModel(prices: () => SalePrices | null, country: string | nul
     console.error(`sale: the buy page's prices refused (${error.name}: ${error.message})`);
     return { kind: 'unavailable' };
   }
-  return read === null ? { kind: 'off' } : { kind: 'open', offers: saleOffers(read, country, route, upgrade) };
+  return read === null ? { kind: 'off' } : { kind: 'open', offers: saleOffers(read, country, route, upgrade), lockedTo: route === 'code' ? codeLock(read, country) : null };
 }
 
 /**
@@ -387,10 +409,13 @@ function isUniqueClash(error: unknown): boolean {
 /**
  * `POST /v1/licence/order`: `{product, lang}` in; `{order, code, amount, currency, widget}` out
  * (201), the widget URL signed for the buyer's country's price. 404 while the sale is off or the
- * product has no price there (a household-only country's code included, Q7); 400 or 413 for a
- * body refused; 429 past the limit; 503 (via
+ * product has no price there (a household-only country's code included, unless its entry locks
+ * it: Q7, step 90e); 400 or 413 for a body refused; 429 past the limit; 503 (via
  * `saleRoute`) when the prices, Paymentwall's keys or the database fail. Nothing is written
  * before the prices and the keys hold.
+ *
+ * **The country lock** (step 90e): the order keeps `codeLock`'s country as `lockedTo`, and the
+ * redeem route refuses its code on a TV of another country.
  *
  * **With `email`** (step 87b1): the order and its `BuyerMail` row (the address, the page's
  * language, `gift`, the code sealed for the row) in one statement, and the widget carries the
@@ -408,8 +433,10 @@ export async function createOrder(deps: SaleDeps, request: Request): Promise<Res
   const body = await readBody(request, ORDER_BODY_MAX_BYTES, orderRequestSchema);
   if (!body.ok) return body.response;
   const { product, lang, household, email, gift } = body.value;
+  const prices = deps.prices();
+  const country = requestCountry(request.headers);
   // The upgrade is offered here only to ask its price; whether this household may buy it is read below.
-  const offer = saleOffers(deps.prices(), requestCountry(request.headers), household === null ? 'code' : 'household', product === 'upgrade').find((one) => one.product === product);
+  const offer = saleOffers(prices, country, household === null ? 'code' : 'household', product === 'upgrade').find((one) => one.product === product);
   if (offer === undefined) return apiError(404, 'not_found');
   const setup = deps.paymentwall();
   // Before any write: without a mail setup, an order given with an address is refused (503).
@@ -435,6 +462,8 @@ export async function createOrder(deps: SaleDeps, request: Request): Promise<Res
     return json({ amount: offer.amount, currency: offer.currency, widget }, 201);
   }
   await sweepUnpaidOrders(client, now);
+  // Step 90e: the code redeems only on a TV in the buyer's country when its entry locks it.
+  const lockedTo = codeLock(prices, country);
   for (let attempt = 1; ; attempt++) {
     const id = newOrderId(deps.random);
     const code = newVoucherCode(deps.random);
@@ -443,7 +472,7 @@ export async function createOrder(deps: SaleDeps, request: Request): Promise<Res
     const buyerId = email === null ? null : newBuyerMailId(deps.random);
     const buyerMail = buyerId === null ? {} : { buyerMail: { create: { id: buyerId, email: email!, lang, gift, sealedCode: sealCode(code, buyerId, secret!), createdAt: at } } };
     try {
-      await client.webOrder.create({ data: { id, kind: product, codeHash: voucherHash(code), createdAt: at, ...buyerMail } });
+      await client.webOrder.create({ data: { id, kind: product, codeHash: voucherHash(code), createdAt: at, lockedTo, ...buyerMail } });
     } catch (error) {
       // Another order has this id or code: make others.
       if (attempt < ORDER_CREATE_ATTEMPTS && isUniqueClash(error)) continue;
