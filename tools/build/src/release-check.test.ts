@@ -58,7 +58,7 @@ describe('storePlaceholderProblems', () => {
     '<expired account>',
     '<maxed account>',
     '<lock voucher>',
-    '<lifetime voucher>',
+    '<home voucher>',
     '<test buyer account>',
     '<test buyer password>',
     '<test card>',
@@ -84,7 +84,7 @@ describe('storePlaceholderProblems', () => {
     expect(storePlaceholderProblems([])).toEqual([`${NOTES} is missing (it holds the store forms' placeholders)`]);
   });
   it("flags a voucher code in any store document, but not Crockford's excluded letters or a longer run", () => {
-    const leaked = { name: 'docs/store/lg-submission.md', text: 'Voucher Code: 7KQ2M9XRTW4H (lock), then `<lifetime voucher>`' };
+    const leaked = { name: 'docs/store/lg-submission.md', text: 'Voucher Code: 7KQ2M9XRTW4H (lock), then `<home voucher>`' };
     expect(storePlaceholderProblems([leaked, notes])).toEqual(["docs/store/lg-submission.md has 7KQ2M9XRTW4H, shaped like a voucher code: vouchers go in the store's form only"]);
     const notCodes = { name: 'docs/store/x.md', text: 'LABLO_PASS_1Y 7KQ2M9XRTW4HZ 7KQ2M9XRTW4I lower 7kq2m9xrtw4h' };
     expect(storePlaceholderProblems([notCodes, notes])).toEqual([]);

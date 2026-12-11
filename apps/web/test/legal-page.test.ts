@@ -105,7 +105,7 @@ describe("the privacy text's numbers on a buyer's email (decision 16, RELAY step
   // @lablo/protocol's legal text imports nothing, so it keeps copies: they are the server's own.
   const DAY = 86_400_000;
 
-  // The pass reminders went with decision 20's Q6 (step 90b4); step 90b5 takes their days and the address kept after a pass's end out of the text.
+  // The pass reminders went with decision 20's Q6 (step 90b4), and step 90b5 took their days and the address kept after a pass's end out of the text.
   it('quotes how long an address is kept, as the server sweeps', () => {
     expect(LEGAL_FACTS.buyerMail).toBe(BUYER_MAIL_FACTS);
     expect(BUYER_MAIL_FACTS.unusedKeptDays * DAY).toBe(BUYER_UNUSED_KEPT_MS);

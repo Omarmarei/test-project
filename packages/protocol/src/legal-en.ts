@@ -46,22 +46,23 @@ function terms(k: LegalFacts): LegalDoc {
       {
         heading: 'Buying a licence',
         paragraphs: [
-          'A licence is a one-time purchase: a 1-year pass, or a lifetime licence. The store shows its price for your country before you pay. Nothing renews by itself: when a pass ends, the countdown shows again.',
-          "You buy it in your TV's store (Samsung Checkout on Samsung, Paymentwall on LG) or, where it is offered, on our website through Paymentwall. A voucher we give to beta testers unlocks a lifetime licence.",
-          "On our website an email is optional: it gets your code, and a reminder before a pass ends unless you tick \"It's a gift\".",
+          'A licence is a one-time purchase: One, for one TV, or Home, for all the TVs on your Lablo code. Where it is offered, a One can be upgraded to Home. The store shows its price for your country before you pay. Nothing renews by itself.',
+          "You buy it in your TV's store (Samsung Checkout on Samsung, Paymentwall on LG) or, where it is offered, on our website through Paymentwall. A voucher we give to beta testers unlocks a Home licence.",
+          'On our website an email is optional: it gets your code, and "Lost your code?" can send it again.',
         ],
       },
       {
         heading: 'Your TVs and moving a licence',
         paragraphs: [
-          `A licence belongs to a Lablo code and covers every TV on that code, up to ${k.licence.tvs}. Any TV on the code can remove another. To move the licence to a new TV, remove one and add the new TV with the code. At most ${k.licence.removals} TVs can be removed in any ${k.licence.removalDays} days.`,
+          `A licence belongs to a Lablo code, which holds up to ${k.licence.tvs} TVs. Home covers them all. One covers the TV that bought it or typed its code; if that TV leaves the code, the earliest-added TV that no licence covers takes it. The other TVs keep their own free trial.`,
+          `Any TV on the code can remove another. To move a licence to a new TV, remove one and add the new TV with the code. At most ${k.licence.removals} TVs can be removed in any ${k.licence.removalDays} days.`,
           'Whoever has your Lablo code can use your licence and remove your TVs, so keep it private.',
         ],
       },
       {
         heading: 'Refunds',
         paragraphs: [
-          `You can ask for a refund within ${k.licence.refundDays} days of a purchase: ask the store you bought from, or write to ${k.contact}. Once a purchase is refunded, its licence no longer counts on your TVs.`,
+          `You can ask for a refund within ${k.licence.refundDays} days of a purchase: ask the store you bought from, or write to ${k.contact}. Once a purchase is refunded, its licence no longer counts on your TVs. An upgrade counts only while the One it upgraded does, so refunding that One ends the upgrade too.`,
         ],
       },
       {
@@ -174,22 +175,22 @@ function privacy(k: LegalFacts): LegalDoc {
       {
         heading: 'Your purchases',
         paragraphs: [
-          'For each licence we keep its kind, its end date, the store, a hash of the receipt or order, and the date of any refund. The store handles the payment: we keep no name, card or postal address, and an email only if you give one (below).',
+          'For each licence we keep its kind, the TV it covers if it is a One, any end date, the store, a hash of the receipt or order, and the date of any refund. The store handles the payment: we keep no name, card or postal address, and an email only if you give one (below).',
           'These records are kept while Lablo runs the licence service, so a trial cannot start again. Write to us to ask about yours.',
         ],
       },
       {
         heading: 'Emails about your purchase',
         paragraphs: [
-          `If you give an email when buying on our website, or on the page your TV's QR code opens, we keep it with its language. We mail it only about your licence: the code, "Lost your code?", and reminders ${k.buyerMail.remindDays[0]} and ${k.buyerMail.remindDays[1]} days before a 1-year pass ends (none for a gift).`,
-          'An address given when buying also goes to Paymentwall, for its own receipt. One given from a TV gets nothing until you confirm it. We keep an encrypted copy of your code only until its mail has gone.',
+          'If you give an email when buying a code on our website, we keep it with its language. We mail it only about that code: the code itself, and again when you ask with "Lost your code?".',
+          'The address also goes to Paymentwall, for its own receipt. We keep an encrypted copy of your code only until its mail has gone.',
         ],
       },
       {
         heading: 'How long we keep an email',
         paragraphs: [
-          `With a 1-year pass, until ${k.buyerMail.keptAfterEndDays} days after it ends. With a lifetime licence or a gift, until the code is in use and its mail has gone (we try for ${k.buyerMail.codeRetryDays} days). With a code no TV has used, at most ${k.buyerMail.unusedKeptDays} days after payment.`,
-          `An address from a TV that is never confirmed goes after ${k.confirmHours} hours. A refund deletes the address of its order at once, and the stop link in every mail deletes the address everywhere we keep it.`,
+          `Until the code is in use and its mail has gone (we try for ${k.buyerMail.codeRetryDays} days). With a code no TV has used, at most ${k.buyerMail.unusedKeptDays} days after payment.`,
+          'A refund deletes the address of its order at once, and the stop link in every mail deletes the address everywhere we keep it.',
           `A "Lost your code?" link works once, for ${k.buyerMail.lostLinkMinutes} minutes.`,
         ],
       },

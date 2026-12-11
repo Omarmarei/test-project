@@ -70,7 +70,7 @@ A dark room where the TV is the light. The page is near-black; a soft teal and v
 - The page stays readable with no script: the sign-up form is its only script.
 
 ## The other pages
-- **Buy, lost code, mail links:** the header and footer, one reading column, the two licences as cards (lifetime marked with the accent border), the code in a large monospace box, notes in the note style. All of `/buy`'s 15 views and its TV variant.
+- **Buy, lost code, mail links:** the header and footer, one reading column, the two licences as cards (Home marked with the accent border; lifetime's until decision 20), the code in a large monospace box, notes in the note style. All of `/buy`'s 15 views and its TV variant.
 - **Terms and privacy:** a reading page: 44rem column, the header and footer, hairlines between sections, long addresses still break at 320 px.
 - **Phone pages (`/p`, `/r`, `/h`):** as `A-Remote.dc.html`: a status chip, pill tabs sharing the row in thirds, pill keys, a round glass pad with the OK key in the accent, the colour keys as today. The pad stays left to right in Arabic. The one-line encryption note has no left border (today's has).
 

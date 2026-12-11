@@ -7,7 +7,7 @@ The research covered about 20 competing apps, user reviews from Trustpilot, foru
 
 ## Executive summary
 
-> **Phase 2 changed the business model** ([PLAN-2](PLAN-2.md), Omar's decisions of 2026-11-28; step 85c): Lablo is a paid app, with the whole app for 6 weeks per TV, then a 1-year pass or lifetime for up to 5 TVs. Each line below that calls Lablo free is marked as replaced; the rest of this plan stands.
+> **Phase 2 changed the business model** ([PLAN-2](PLAN-2.md), Omar's decisions of 2026-11-28; step 85c): Lablo is a paid app, with the whole app for 6 weeks per TV, then a 1-year pass or lifetime for up to 5 TVs (decision 20, 2026-12-10: One for 1 TV or Home for up to 5, each paid once; PLAN-2 §2). Each line below that calls Lablo free is marked as replaced; the rest of this plan stands.
 - **The market is weak on trust and quality.** The incumbents score 1.6–2.2 on Trustpilot. Users complain about no support, licences locked to one TV, clone apps, reloading the whole playlist at every launch, no real TV guide, broken audio tracks and clunky remotes. The app everyone praises, **TiviMate**, runs only on Android, and Samsung and LG owners keep asking for it on their TVs.
 - **Lablo's angle:** a TiviMate-class player for Samsung and LG.
   - **Instant start:** the channel list is cached, so the app opens straight to the last channel.
