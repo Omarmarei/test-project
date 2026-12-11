@@ -1,58 +1,62 @@
-# Lablo IPTV: relay leg 483 opening prompt (written 2026-12-11 by leg 482)
+# Lablo IPTV: relay leg 484 opening prompt (written 2026-12-12 by leg 483)
 
-You are the next leg of relay run `iptv-20261101-214120`. Worktree `D:/Claude Code PlayGround/IPTV-relay-20261101-214120` (`<wt>`), branch `relay/iptv-20261101-214120`, repo `Omarmarei/test-project` (private). Lablo: a content-free IPTV player for Samsung/LG TVs; phase 2 builds 1.1 ([docs/PLAN-2.md](docs/PLAN-2.md)). Omar's waiting items: `D:/Claude Code PlayGround/Lablo-docs/omar-checklist.md`.
+You are the next leg of relay run `iptv-20261101-214120`. Worktree `D:/Claude Code PlayGround/IPTV-relay-20261101-214120` (`<wt>`), branch `relay/iptv-20261101-214120`, repo `Omarmarei/test-project` (private). Lablo is a content-free IPTV player for Samsung and LG TVs; phase 2 builds 1.1 ([docs/PLAN-2.md](docs/PLAN-2.md)). Omar's waiting items: `D:/Claude Code PlayGround/Lablo-docs/omar-checklist.md`.
 
 ## Git state to expect
-- `git -C "<wt>" status`: clean apart from gitignored `artifacts/`, `apps/admin/.next`, `apps/admin/.env`, `src/generated`, `dist/`.
-- `log --oneline -3`: this handover's commit, `0d01efb9` (95b partial), `54f78b90` (95a). Pushed; the repo is private; **no PR is open** (step 95 is one PR, opened at 95f).
+- `git -C "<wt>" status`: clean apart from the gitignored `artifacts/`, `apps/admin/.next`, `apps/admin/.env`, `src/generated` and `dist/`.
+- `log --oneline -4`: this handover's commit, then `29260f17` (95c record), `27748dc8` (95c fixes), `e71cfb5c` (archive).
+- Pushed. The repo is private. **No PR is open**: step 95 is one PR, opened at 95f.
 
-## What leg 482 did (don't redo)
-- **95a done** (`54f78b90`; record at RELAY.md lines 3540-3546):
-  - The chromium e2e runs in six parts and e2e:web in two, from `.github/scripts/e2e-parts.mjs`. `test/ci-e2e-parts.test.ts` keeps every spec in exactly one part.
-  - `changes` refuses a private pull request run.
-  - engines runs as a `walks`/`seeds` matrix (new `verify:engines --seeds-only`).
-  - `media-image` (bench and the Docker image) runs beside `media`.
-  - `.github/actions/playwright` restores Chromium, and `ffmpeg-debs.yml` ("main's caches") saves the media and Chromium on main.
-  - **Not tried yet:** `--seeds-only` under Docker, and the workflows on GitHub (they only parsed as YAML). Step 95's PR is their first run.
-- **95b partial** (`0d01efb9`; RELAY.md lines 3547-3549):
-  - Built: `retries: CI ? 1 : 0` in both Playwright configs, `e2e/retry-summary-reporter.ts` writing to the job summary, and CLAUDE.md's rule.
-  - Left: the done-when's scratch-branch run (seeded flaky and always-failing specs). It needs the repo public, so do it beside 95f's PR, or count a real retry seen in 95f's runs.
+## What leg 483 did (don't redo)
+- **95c partial.** The record is at RELAY.md lines 3551-3560:
+  - Six flakes fixed, each green 20/20 under load: relay-check, channel-logos, live-preview:236, sync-tvs-api:666, remote-page-api:2381, and backup-api's device per attempt.
+  - Seven specs were already green as they were.
+  - **A real break, fixed:** backup-api failed every run because the `lablo_admin_role` migration's name sits in `_prisma_migrations`. The seven whole-database leak scans now skip that table.
+- **95c1 filed** (RELAY.md 3561): backup-api:382 showed a `#stage video` after the restore, once in 40. Its trace is kept under `<wt>/artifacts/playwright-web-results/`.
 
 ## Your steps, in order
-1. Read RELAY.md lines 3530-3560 (step 95).
-2. **95c (flake burn-down)**: the specs listed in its line (3550). Run each with `--repeat-each` under CPU load, fix the waits that fail, and give each spec that still fails its own RELAY item. Heavy runs one at a time (memory `bg-watcher-memory-reap`).
-3. **95d**: `tools/build/build-tv.ts` (loop at about lines 323-336), one child process per platform. Both packages must stay byte-identical to a build from before the change. Then the gate script runs lint, typecheck and tests side by side, with a local `eslint --cache`.
-4. **95e**: the rules docs (its line lists the CLAUDE.md sections, the runbooks and the four memory notes).
-5. **95f, the PR** (95a's timing check is in its line 3556):
-   - Before arming: apply the `lablo_admin` role migration (`apps/web/prisma/migrations/20261211130000_lablo_admin_role`) to production, without asking. Do the read-only pre-flight, then a rolled-back dry run, then `prisma migrate deploy` (`DATABASE_URL` from `D:/My Secrets/Lablo/production.env`'s `DATABASE_URL_DIRECT`, exported in the same Bash call, never printed). Then run the role query from 94a5's block.
-   - Get it home: scan, flip public (one `gh` call per Bash call), `gh pr create`, then `python "C:/Users/Omarm/.claude/skills/relay/relay.py" pr --run iptv-20261101-214120 --number <N> --feature "faster CI (step 95) + admin 94a1-94a3" --min-checks 22 --private-after --deploy-status --health-url https://lablo.net/v1/health`.
-   - 22 checks: 19 from ci.yml plus the 3 jobs of "main's caches", which runs because the PR changes it. Later PRs have 19.
-   - If the PR goes red: read the failed job's log first. A part may need a spec it lacks, or `--seeds-only` may hit an ordering issue in the engine harness (`tools/engines/verify-engines.ts` around line 735).
-6. After 95's merge: finish 94a3 from its "Left" list (RELAY.md under 94a3), then 94a4 and 94a5. 94a5 also adds CI's `admin` job (not added in 95a, because `build:admin` without `apps/admin/.env` is untried).
+1. Read RELAY.md lines 3550-3567 (95c to 95f).
+2. **Finish 95c**, from its "Left" line (3560):
+   - **text-fit's licence-check race** (`e2e/text-fit.spec.ts` lines 990-1002). The diagnosis and the fix are on line 3559: wait for the stand-in's check `requests` to grow and for `data-check` to read `checked` before changing `next`. Run that test once (ar-SA, normal text), then the 20 repeats as two `flake.sh tf 8 6 10 e2e/text-fit.spec.ts` runs of about 53 minutes each, in the background.
+   - **search-throttled:** `--project=throttled --no-deps`, 1 worker. Copy `flake.sh` with the project changed.
+   - **player-media:937:** `LABLO_E2E_MEDIA=1`, after `pnpm mock:media`.
+   - **Before 95f's PR:** run once the e2e:web specs whose leak scan changed and that leg 483 didn't run. They are listed on line 3560.
+3. **95c1** if the trace shows the source quickly; otherwise leave it open, since its RELAY item covers the done-when.
+4. **95d, 95e, then 95f.** Leg 482's handover steps are unchanged:
+   - **95d:** `tools/build/build-tv.ts:323-336`, one child process per platform. The packages must stay byte-identical to a build from before the change.
+   - **95e:** the rules docs.
+   - **95f:** the `lablo_admin` production migration first (pre-flight, a rolled-back dry run, then `migrate deploy` with `DATABASE_URL_DIRECT`, never printed, then 94a5's role query). Then the scan and the flip to public, `gh pr create`, and `relay.py pr --run iptv-20261101-214120 --number <N> --feature "faster CI (step 95) + admin 94a1-94a3" --min-checks 22 --private-after --deploy-status --health-url https://lablo.net/v1/health`.
+5. After 95 merges: 94a3's "Left" list, then 94a4 and 94a5 (which adds CI's `admin` job).
 
 ## Environment
-- Before pnpm/node: `export NODE_OPTIONS="--require \"D:/Claude Code PlayGround/IPTV-relay-20261101-214120/.cache/rollup-wasm/hook.cjs\""`.
-- Postgres tests: `LABLO_TEST_DATABASE=lablo_test_483`, `LABLO_ADMIN_TEST_DATABASE=lablo_admin_test_483`.
-- E2E: `LABLO_E2E_PORT=5395`.
-- **Scripts** are in `C:/Users/Omarm/.claude/jobs/3f102e13/tmp/`: `gate.sh`, `build.sh`, `e2e-some.sh`, `e2e-web-one.sh`, `mutants.py`, `durations.py` (per-spec CI durations from job logs), `partition.py`, `list-parts.mjs` (`--list` per part), `yaml-check.cjs`, `ci-reporter-smoke.sh`. Copy them to your job tmp, then `sed -i 's#jobs/3f102e13/tmp#jobs/<yours>/tmp#g'` on the `.sh`, `.py`, `.mjs` and `.cjs` files.
-- Read-only production probes: `<wt>/artifacts/478-tools/prod-90e.cjs`, `<wt>/artifacts/479-tools/prod-roles.cjs <production.env> <wt>/apps/web`.
+- Before pnpm or node: `export NODE_OPTIONS="--require \"D:/Claude Code PlayGround/IPTV-relay-20261101-214120/.cache/rollup-wasm/hook.cjs\""`.
+- Postgres tests: `LABLO_TEST_DATABASE=lablo_test_484`, `LABLO_ADMIN_TEST_DATABASE=lablo_admin_test_484`. E2E: `LABLO_E2E_PORT=5395`.
+- **Scripts:** copy `C:/Users/Omarm/.claude/jobs/6ec739d8/tmp/{*.sh,*.py,*.mjs,*.cjs}` to your job tmp and `sed -i 's#jobs/6ec739d8/tmp#jobs/<yours>/tmp#g'` them.
+  - New this leg: `flake.sh <log> <load threads> <workers> <repeat> <specs…>` (chromium), `flake-web.sh` (e2e:web), `load.cjs` (the busy loop), `rc-loop.sh`.
+  - From leg 482: `gate.sh`, `e2e-some.sh`, `e2e-web-one.sh`, `mutants.py`, `durations.py`, `list-parts.mjs`, `yaml-check.cjs`.
+- Production probes (read-only): `<wt>/artifacts/478-tools/prod-90e.cjs`, `<wt>/artifacts/479-tools/prod-roles.cjs <production.env> <wt>/apps/web`.
+
+## Gotchas found this leg (not yet in memory)
+- **Run e2e:web flake repeats at 2 workers**, CI's number. At 4, copies of one test collide on the relay's per-address limits ("no room: rate", `helperEnded`); leg 483 lost 23 minutes to that.
+- **A `file:line` filter goes stale after an edit above that line in the same file.** Leg 483 lost two runs this way: re-grep `^\s*test(` first, or filter by title with `-g`.
+- **Watch `sync-tvs-api.spec.ts:~983` (80h4):** it has the same `pushedAfter` race that 666 had.
+- **Watch remote-page-api's four other `Tv.open` calls:** they still use 127.0.0.1's shared limit of 10 opens a minute.
 
 ## Decisions taken (don't re-argue)
-- **Omar's CI decisions of 2026-12-11** (RELAY.md lines 3517-3523): the watcher merges on green; only the touched e2e run locally; CI retries once (in force once 95b is merged).
-- **Production migrations run without asking.** Production data writes, destructive DB actions and non-merge deploys still need Omar's word.
-- **Step 95 is one PR** (opened at 95f), so 95a's timing check waits for it.
-- Decision 21 (the admin panel) and leg 481's 94a3 choices: see RELAY.md 94a3 and `docs/design/admin-panel.md`.
+- Omar's CI decisions of 2026-12-11 (RELAY.md lines 3517-3523): the watcher merges on green; only the touched e2e specs run locally; CI retries once.
+- Production migrations run without asking. Production data writes, destructive DB actions and non-merge deploys still need Omar's word.
+- Step 95 is one PR.
 
 ## Carry-forward reminders for Omar
-- Admin panel setup before 94a's deploy (94a5's runbook list).
-- `LABLO_WEB_PRICES` (the live `/buy` is 404 until it is set).
+- The admin panel setup (94a5's list).
+- `LABLO_WEB_PRICES`.
 - The lawyer brief.
 - The Arabic `$US 24.99` display.
 - The Samsung follow-up ticket.
 - Step 42's 8 h LG soak.
-- Native reviews of fr/es and the Arabic One/Home lines.
+- Native reviews of fr/es.
 - Paymentwall's reply.
-- At the first paid sale: Vercel Pro, Workers Paid, Neon Launch.
+- At the first paid sale: Vercel Pro, Workers Paid and Neon Launch.
 - The config expires 2027-06-07.
 - No secret rotation is pending.
-- Legs: cap 700; leg 483 is next.
+- Legs: cap 700; leg 484 is next.
