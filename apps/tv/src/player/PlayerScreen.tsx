@@ -117,6 +117,30 @@ function SeekBar({ player, i18n, span, movie, state, onHover, onPress }: { playe
 }
 
 /**
+ * Under a movie's or an episode's seek bar (step 92a): "1:23:45 left · Ends at 10:41 PM". The time
+ * left is the length less the time watched, both in whole seconds as the bar's ends show them, so
+ * the three add up; it follows a waiting seek's target as the time watched does. The end is `now`
+ * plus the time left, so it moves on while paused. None while the length isn't known.
+ */
+export function TimeLeftView({ i18n, lengthMs, atMs, now }: { i18n: AppI18n; lengthMs: number | null; atMs: number; now: number }): VNode | null {
+  if (lengthMs === null || lengthMs <= 0) return null;
+  const watchedMs = Math.min(lengthMs, Math.max(0, atMs));
+  const left = Math.floor(lengthMs / 1000) - Math.floor(watchedMs / 1000);
+  const end = new Date(now + lengthMs - watchedMs);
+  return (
+    <p class="player__left" data-testid="player-left" data-left={left} data-end={end.getTime()}>
+      {i18n.t('player.timeLeft', { left: i18n.duration(left), end: i18n.time(end) })}
+    </p>
+  );
+}
+
+/** The time left as the position moves (it reads the position itself, as `SeekBar` does). */
+function TimeLeft({ player, i18n, lengthMs }: { player: Player; i18n: AppI18n; lengthMs: number | null }) {
+  const position = player.position.value;
+  return <TimeLeftView i18n={i18n} lengthMs={lengthMs} atMs={position === null ? 0 : position.time} now={Date.now()} />;
+}
+
+/**
  * An episode's line (step 27c1): "S1 E2 · title", the mark in the UI's words and the panel's
  * title in its own direction (none: the mark alone). The next episode's (step 27c2): "Next: S1 E3 · title".
  */
@@ -237,6 +261,7 @@ function InfoBar({ live, player, i18n, screen, binding, row, guide, archive, mov
         </div>
         {episode !== null && <EpisodeLine i18n={i18n} episode={episode} class="player__episode" testId="player-episode" />}
         <SeekBar player={player} i18n={i18n} span={{ start: 0, length: movie.lengthMs }} movie {...seek.item(0)} state={seek.state(0)} />
+        <TimeLeft player={player} i18n={i18n} lengthMs={movie.lengthMs} />
         <div class="player__actions">{buttons}</div>
       </section>
     );

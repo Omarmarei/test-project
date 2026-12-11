@@ -496,6 +496,21 @@ html[data-preview='on'] .player-stage {
   margin: 0 var(--space-4);
 }
 
+/*
+ * The time left under a movie's seek bar (step 92a): centred under the bar, so it reads the same
+ * way in both directions.
+ */
+.player__left {
+  margin: var(--space-1) 0 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  text-align: center;
+  color: var(--color-text-muted);
+  font-size: var(--font-size-label);
+  line-height: var(--line-height-label);
+}
+
 .player__aired {
   flex: none;
   margin-left: var(--space-5);

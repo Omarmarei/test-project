@@ -450,6 +450,7 @@ export const ES: Readonly<Record<MessageKey, string>> = {
   'player.nextIn': 'Empieza en {seconds, number} s',
   'player.playNow': 'Ver ahora',
   'player.moviePosition': 'Posición en la película',
+  'player.timeLeft': 'Quedan {left} · Termina: {end}',
   'player.watchLive': 'Ver en vivo',
   'player.toGuide': 'Volver a la guía',
 

@@ -18,6 +18,8 @@ import { RemoteDriver } from './remote-driver';
  * keeps it. A RIGHT moves it to 5:40, and the app hiding (the page's `visibilitychange`) keeps
  * that place while the player is still open. "Play from the
  * start" asks from 0:00, and leaving before 10 s takes the place away: "Play" again, and no bar.
+ * Under the seek bar (step 92a), "9:56 left · Ends at …" with the page's clock plus the time left,
+ * the end moving on while the movie waits; "4:26 left" at 5:30, "4:16 left" at 5:40.
  *
  * The movies' answers reach the mock but never the page (the route holds them), so the player
  * stays "Connecting…" and the place it was left is the one asked: the mock's media here is
@@ -31,8 +33,8 @@ const LEFT_MS = 330_000;
 const LENGTH_MS = 596_000;
 
 const SAYS = {
-  en: { resume: 'Resume from 5:30', restart: 'Play from the start', play: 'Play', back: 'Back' },
-  ar: { resume: 'استئناف من 5:30', restart: 'التشغيل من البداية', play: 'تشغيل', back: 'رجوع' },
+  en: { resume: 'Resume from 5:30', restart: 'Play from the start', play: 'Play', back: 'Back', left: (left: string, end: string) => `${left} left · Ends at ${end}`, periods: ['AM', 'PM'] },
+  ar: { resume: 'استئناف من 5:30', restart: 'التشغيل من البداية', play: 'تشغيل', back: 'رجوع', left: (left: string, end: string) => `المتبقي ${left} · ينتهي في ${end}`, periods: ['ص', 'م'] },
 } as const;
 
 /** The marks and isolates the i18n runtime puts around a message's arguments (core's `isolateText`). */
@@ -41,6 +43,18 @@ const MARKS = new RegExp(`[${String.fromCharCode(0x200e, 0x200f, 0x2066, 0x2067,
 /** An element's text without them. */
 async function plain(page: Page, testId: string): Promise<string> {
   return ((await page.getByTestId(testId).textContent()) ?? '').replace(MARKS, '');
+}
+
+/** The line under the seek bar (step 92a), read at once: its text without the marks, the seconds left, the end (epoch ms). */
+function timeLeft(page: Page): Promise<{ text: string; left: number; end: number }> {
+  return page.getByTestId('player-left').evaluate((el: HTMLElement) => ({ text: el.textContent ?? '', left: Number(el.dataset['left']), end: Number(el.dataset['end']) })).then((read) => ({ ...read, text: read.text.replace(MARKS, '') }));
+}
+
+/** A time of day as en-US and ar-SA write it (12-hour, the period after). */
+function clockText(at: number, periods: readonly [string, string]): string {
+  const date = new Date(at);
+  const hours = date.getHours();
+  return `${hours % 12 === 0 ? 12 : hours % 12}:${String(date.getMinutes()).padStart(2, '0')} ${periods[hours < 12 ? 0 : 1]}`;
 }
 
 /** The movies' positions the profile holds (`undefined`: none yet). */
@@ -141,6 +155,18 @@ test.describe('resume a movie (RELAY step 26d)', () => {
       await expect(player).toHaveAttribute('data-movie', BBB);
       await expect(player).toHaveAttribute('data-from', '0');
       const seek = page.getByTestId('player-seek');
+      // Under the bar (step 92a): the whole length left, ending that long from now; while the movie waits, the end moves on.
+      const left = page.getByTestId('player-left');
+      await expect(left).toHaveAttribute('data-left', String(LENGTH_MS / 1000));
+      const start = await timeLeft(page);
+      const drawn = (await page.evaluate(() => Date.now())) - (start.end - LENGTH_MS);
+      expect(drawn).toBeGreaterThanOrEqual(0);
+      expect(drawn).toBeLessThan(3_000);
+      expect(start.text).toBe(says.left('9:56', clockText(start.end, says.periods)));
+      await expect.poll(async () => (await timeLeft(page)).end, { timeout: 10_000 }).toBeGreaterThanOrEqual(start.end + 2_000);
+      const later = await timeLeft(page);
+      expect(later.left).toBe(LENGTH_MS / 1000);
+      expect(later.text).toBe(says.left('9:56', clockText(later.end, says.periods)));
       await remote.press('FF');
       await remote.press('RIGHT');
       await remote.press('RIGHT');
@@ -149,6 +175,10 @@ test.describe('resume a movie (RELAY step 26d)', () => {
       await expect(player).toHaveAttribute('data-from', String(LEFT_MS));
       await expect(seek).toHaveAttribute('data-seeking', 'false');
       await expect(player).toHaveAttribute('data-state', 'opening');
+      await expect(left).toHaveAttribute('data-left', String((LENGTH_MS - LEFT_MS) / 1000));
+      const at530 = await timeLeft(page);
+      expect(at530.text).toBe(says.left('4:26', clockText(at530.end, says.periods)));
+      await page.screenshot({ path: path.join(SHOTS, `movie-time-left-${locale}.png`), animations: 'disabled' });
 
       // Back: the details offer "Resume from 5:30" first, focused; the profile holds the place.
       await remote.go('BACK', 'movie/actions/0');
@@ -223,6 +253,9 @@ test.describe('resume a movie (RELAY step 26d)', () => {
       // A RIGHT: 5:40. The app hides with the player open: that place is kept at once.
       await remote.press('RIGHT');
       await expect(player).toHaveAttribute('data-from', String(LEFT_MS + 10_000));
+      await expect(left).toHaveAttribute('data-left', String((LENGTH_MS - LEFT_MS - 10_000) / 1000));
+      const at540 = await timeLeft(page);
+      expect(at540.text).toBe(says.left('4:16', clockText(at540.end, says.periods)));
       const before = await storedProgress(page);
       expect(before?.[BBB]?.positionMs).toBe(LEFT_MS);
       await setHidden(page, true);
