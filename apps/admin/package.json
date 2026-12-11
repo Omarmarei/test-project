@@ -1,0 +1,24 @@
+{
+  "name": "@lablo/admin",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Omar's admin panel at joudy.lablo.net (RELAY step 94, decision 21; docs/design/admin-panel.md): its own Next app and Vercel project, behind Cloudflare Access, a passkey and a step-up for every write. It reaches the licence logic only through @lablo/web/admin.",
+  "scripts": {
+    "dev": "next dev --port 3200",
+    "build": "next build",
+    "start": "next start --port 3200",
+    "typecheck": "tsc --noEmit -p tsconfig.json"
+  },
+  "dependencies": {
+    "@lablo/web": "workspace:*",
+    "next": "16.4.5",
+    "react": "19.3.1",
+    "react-dom": "19.3.1"
+  },
+  "devDependencies": {
+    "@types/node": "^22.20.5",
+    "@types/react": "19.3.0",
+    "@types/react-dom": "19.3.0"
+  }
+}

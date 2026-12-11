@@ -12,6 +12,7 @@ This file replaces the `ROADMAP.md` that PLAN.md mentions: these steps are the p
 2. **PR and CI:** a PR to `main` on private repo `Omarmarei/test-project` with green CI, merged with a merge commit (not squash, so the long-lived `relay/<run>` branch stays mergeable).
    - **Standing approval from Omar (2026-11-01):** the relay merges its own PRs (about one per phase) once CI is green, and lists the 3 riskiest changes in that leg's handover. Production deploys and migrations still need his word. Step 1 copies this rule into CLAUDE.md.
 3. **Migrations:** N/A until step 29. After that, Neon production migrations are applied and the schema is checked with a query. Each one is `[needs Omar]`.
+   - **Omar, 2026-12-11 20:51 Cairo (leg 478's tab, relayed to leg 479 and checked there in session `fae53b99`'s transcript): "even production migration don't ask , proceed auto".** Production migrations need no word from him any more. Once CI is green: the read-only pre-flight, `prisma migrate deploy` with production.env's `DATABASE_URL_DIRECT` (never printed), the schema checked by a query, then the merge and the live check; the handover says what ran. **Still his word:** production data writes, destructive DB actions (a `reverse.sql`, a `DROP`), and a deploy that isn't a merge to `main`. If the auto-mode classifier refuses `migrate deploy` in a background leg (leg 451), that is a tool block: end as needs-you naming it, and it runs in his tab. CLAUDE.md's "Definition of done" item 3 and "Merge policy" say so since leg 479.
 4. **Deploy:**
    - **Backend (Vercel):** each production deploy is `[needs Omar]`; verify the live endpoint afterwards.
    - **TV app:** the "deploy" is a store submission (`[needs Omar]`). Before that, check the change installed on a real TV once the test TVs exist.
@@ -6031,8 +6032,8 @@ Omar has **one LG TV and no Samsung TV** (2026-11-01). Testing relies on several
         1. **The admin database is a separate Neon project**, not a second database in the site's project: `neondb_owner`, being in `neon_superuser`, can connect to every database of its own project.
         2. **`lablo_admin` is created by SQL in a migration**, run as `neondb_owner`. On Postgres 16+, the role that creates a role gets ADMIN on it, so Omar can later run `ALTER ROLE lablo_admin LOGIN PASSWORD …` as `neondb_owner`. **Never create it in Neon's console:** console roles join `neon_superuser`, which can write every table.
         3. **Roles are cluster-wide**, and local and CI servers hold several test databases. So `CREATE ROLE` sits in a `DO` block that skips a role that already exists.
-    - **94a's parts** (leg 479; one PR for the whole group):
-    - [ ] **94a1. The app's base and the Access check** (1-2 legs).
+    - **94a's parts** (leg 479; one PR for the whole group). The `plan-reviewer` pass (leg 479) found 11 gaps; each is folded into its part below as **Review:** lines.
+    - [x] **94a1. The app's base and the Access check** (1-2 legs). **Done (leg 479, not yet in a PR: the 94a PR carries it).** `apps/admin` (`access.ts`, `access-keys.ts`, `env.ts`, `headers.ts`, `gate.ts`, `proxy-handler.ts`, `src/proxy.ts`, a placeholder home page, `ui/words.ts`), `apps/web/admin/index.ts` + the `./admin` export, the `app-admin` element and its entry rule, the admin outbound rule, the root tsconfig path. Tests: `apps/admin/test/` 28 (access 9, access-keys 7, env 6, proxy 6), `test/lint-boundaries.test.ts` (4 admin cases), `test/lint-admin-outbound.test.ts`. Green: lint, typecheck, full `pnpm test` (559 files), `pnpm --filter @lablo/admin build` (the proxy is listed). Found on the way: Node's `importKey` takes a JWK with an empty modulus, so keys need base64url `n`/`e` and 2048 bits. Not yet: mutants for the gate (with 94a4's auth list).
       - **The app:** `apps/admin` is `@lablo/admin`, on the same Next 16.4.5 and React 19.3.1 as apps/web. It has its own `tsconfig.json` and `next.config.ts` (`transpilePackages` protocol, crypto and web; the turbopack root), `dev` on port 3200, and `build`.
       - **The entry into apps/web:** `apps/web/package.json` gets `exports: { "./admin": "./admin/index.ts" }`. `apps/web/admin/index.ts` re-exports `licence-admin.ts`; 94b adds what it ports.
       - **The boundary:** a new element `app-admin` (`apps/admin`), allowed `protocol`, `crypto` and `app-web`, with the entry-point rule `{ target: ['app-web'], allow: 'admin/index.ts' }`. `test/lint-boundaries.test.ts` proves it:
@@ -6053,7 +6054,8 @@ Omar has **one LG TV and no Samsung TV** (2026-11-01). Testing relies on several
         - a CSP with a fresh nonce per request: `default-src 'none'`, `script-src 'nonce-…' 'strict-dynamic'`, `style-src 'self' 'nonce-…'`, `connect-src 'self'`, `img-src 'self' data:`, `form-action 'self'`, `base-uri 'none'`, `frame-ancestors 'none'`;
         - `X-Frame-Options: DENY`, `Referrer-Policy: no-referrer`, `Cache-Control: no-store`, HSTS, `X-Content-Type-Options: nosniff`, `X-Robots-Tag: noindex`.
         - Next's own CSP guide is in `node_modules/next/dist/docs/01-app/02-guides/content-security-policy.md`. Proxy runs on Node by default in Next 16 (`proxy.md`).
-      - **Tests:** the root vitest config includes `apps/admin/**/*.test.ts`.
+      - **Tests:** the root vitest config already includes `apps/*/{src,test}/**/*.test.ts`.
+      - **Review:** `apps/admin/.gitignore` (`.next/`, `src/generated/`, `next-env.d.ts`); `test/lint-admin-outbound.test.ts` proves the outbound rule; the boundary "allows" case is paired with a relative deep import into `apps/web/src/server` that must report `boundaries/entry-point` (an unresolved import also lints clean).
       - **Done when:** lint (with the boundary cases), typecheck, and `pnpm --filter @lablo/admin build` are green, and the unit tests pass:
         - no header → 403;
         - each of these refused: a bad signature, a wrong `aud`, `iss` or email, an expired token, an unknown `kid`, `alg: none`, HS256;
@@ -6069,10 +6071,16 @@ Omar has **one LG TV and no Samsung TV** (2026-11-01). Testing relies on several
         - It grants `CONNECT`, `USAGE` on public, and `SELECT` on every table.
         - No write grant yet: each later group's migration grants the columns its own actions change, with a test.
       - **`test:admin`:** `vitest.admin.config.ts` runs `*.admin.test.ts`. Its global setup makes a fresh `lablo_admin_test` from the admin migrations, plus a main database from apps/web's.
+      - **Review:**
+        - **The owner can always disable or drop a trigger.** So the admin database has two roles: the owner runs the migrations, and the app logs in as a runtime role that owns nothing (`AdminAudit`: INSERT and SELECT only; the other tables as each needs). The trigger stays as a second guard.
+        - **The role migration:** CONNECT granted through `format(…, current_database())` (the names differ between test, e2e and production); the `DO` block catches `duplicate_object OR unique_violation`; `ALTER DEFAULT PRIVILEGES … GRANT SELECT ON TABLES TO lablo_admin`, so later tables stay readable; `reverse.sql` revokes explicitly, then `DROP ROLE` (locally, grants in other databases block it; on PG16+ `DROP OWNED BY` may be refused to `neondb_owner`: check).
+        - **The env check** refuses an `ADMIN_DATABASE_URL` on the same host as `DATABASE_URL`, and a `DATABASE_URL` whose user isn't `lablo_admin` (pasting the owner's URL would silently lift the column grants). This replaces the "no `Admin*` table" test, which can't fail (`apps/web/test/database.web.test.ts:72-95` already pins the site's table list).
+        - **Unit CI has no database:** the root `vitest.config.ts` excludes `**/*.admin.test.ts`.
+        - **The site's Vercel install runs every workspace package's scripts:** an admin `postinstall: prisma generate` must not throw without `ADMIN_DATABASE_URL` (copy `apps/web/prisma.config.ts:9-18`), and the admin `build` generates both clients (its own, and apps/web's, which it reaches through the entry).
       - **Done when:** both migration sets deploy on fresh databases, `reverse.sql` is tried locally, and these Postgres tests pass:
-        - the trigger refuses UPDATE, DELETE and TRUNCATE on `AdminAudit`, for the owner too;
-        - as `lablo_admin` (`SET ROLE`), SELECT works on every main table, and INSERT, UPDATE and DELETE each fail;
-        - the site's schema and migrations name no `Admin*` table.
+        - as the runtime role, UPDATE, DELETE, TRUNCATE, `DISABLE TRIGGER` and `DROP TRIGGER` on `AdminAudit` each fail with SQLSTATE 42501 (or the trigger's error for the DML), while INSERT and SELECT work;
+        - as `lablo_admin` (`SET ROLE`), SELECT works on every main table in the same test, then INSERT, UPDATE and DELETE each fail with 42501; `rolcanlogin`, `rolsuper`, `rolcreaterole` and `rolbypassrls` are false and `pg_auth_members` has no row for it (the same query runs after the production apply);
+        - the env check's two database refusals (unit tests).
     - [ ] **94a3. Passkeys, TOTP, recovery codes and the setup token** (1-2 legs).
       - **Passkeys:** `@simplewebauthn/server`, pinned to a version at least two weeks old. It is pure JS; check that it loads under Smart App Control. The RP ID and origin come from `LABLO_ADMIN_ORIGIN` (`https://joudy.lablo.net`), user verification is required, and the algorithms are ES256 and RS256.
       - **TOTP:** our own code for RFC 6238 (SHA-1, 6 digits, 30 s, ±1 step).
@@ -6084,6 +6092,7 @@ Omar has **one LG TV and no Samsung TV** (2026-11-01). Testing relies on several
         - On Omar's PC, `pnpm admin:setup` writes a one-time token's hash (it expires in 1 h) and prints the token once.
         - `/setup` with that token enrolls the first passkey and TOTP, shows the codes, and deletes the token's row.
         - Adding or removing a factor later needs a fresh step-up.
+      - **Review (ordering):** a login needs a session, a factor change needs step-up, and the lockout sends an ntfy alert. So 94a3 also builds the session's creation and cookie, `requireStepUp`, and the entry's export of apps/web's ntfy alert (`alertFrom`); 94a4 adds the rest.
       - **Done when:**
         - unit tests pass: RFC 6238's vectors, a reused code, the 5-failure lock, a recovery code used twice, an expired or used setup token;
         - Postgres tests cover the rows;
@@ -6095,6 +6104,7 @@ Omar has **one LG TV and no Samsung TV** (2026-11-01). Testing relies on several
       - **Audit:** `audit(action, target, before, after, reason)` appends a row before the change and another for its outcome; rows are never updated. Logins, failures, factors added or removed, and sign-outs are recorded too.
       - **Login limits**, kept in the admin database: after 10 failures in an hour for one factor kind, that kind is refused for an hour.
       - **Alerts:** ntfy on every login, failure and new factor, reusing the ntfy alert through the entry.
+      - **Review (every write path):** one wrapper for every server action and route handler checks the session, the Origin on every method but GET and HEAD, and step-up for writes. A scan test fails for any `'use server'` export or `route.ts` handler that skips it.
       - **Done when:**
         - the spec's login tests pass: no Access JWT → 403; no session → the login page; a write without a fresh step-up refused; a cross-origin POST refused; a reused TOTP refused; the lockout after 5; a recovery code works once;
         - tests cover idle and absolute expiry, "Sign out everywhere" and the audit rows;
@@ -6104,6 +6114,9 @@ Omar has **one LG TV and no Samsung TV** (2026-11-01). Testing relies on several
         - A test key pair, its certs served by a local stand-in; only tests point the team origin at it.
         - The virtual authenticator, and TOTP.
         - The walk: setup → login → step-up → sign out. Look at the screenshots.
+        - **Review:** the walk fails on any `securitypolicyviolation` event; WebAuthn's RP ID there is `localhost` (never `127.0.0.1`).
+      - **Review (CI wiring):** `apps/admin/` goes into `changes.mjs`'s `NOT_TV` (line 69), or every admin-only change runs the TV e2e shards; `ci.yml`'s job outputs and both `printf` lines (36-58) and `test/ci-changes.test.ts:307-341` change with it; the admin paths also take `config/`, `vitest.admin.config.ts` and `playwright.admin.config.ts`.
+      - **Review (Omar's setup):** he sets the password with psql's `\password lablo_admin`, never in Neon's SQL Editor (its history keeps the text). To check: Neon's rule for passwords set by SQL, that the pooled URL takes a role made by SQL, and whether Vercel's certificate behind a proxied Access record needs an Access bypass for `/.well-known/acme-challenge`. The dry run goes on a Neon branch if an API key is at hand, else a rolled-back transaction as for 90b2.
       - **CI:**
         - a new `admin` job: a Postgres service, then `test:admin`, `build:admin`, `e2e:admin`;
         - `admin` paths in `.github/scripts/changes.mjs`: apps/admin, apps/web/admin, apps/web/src, apps/web/prisma, protocol, crypto;
@@ -6120,7 +6133,7 @@ Omar has **one LG TV and no Samsung TV** (2026-11-01). Testing relies on several
         - Also architecture.md, and CLAUDE.md's boundary table and commands.
         - Privacy: nothing new, because the panel's own data is Omar's.
       - **The PR** (one for all of 94a), then **[needs Omar]**:
-        - the role migration on production: a dry run in a rolled-back transaction first, then his word; then the merge;
+        - the role migration on production, **without asking** (Omar, 2026-12-11, below): the read-only pre-flight and a dry run in a rolled-back transaction, then `prisma migrate deploy`, the role checked by a query; then the merge;
         - the admin deploy is his Vercel project, so end the leg as needs-you with his setup list;
         - once he says it is set up, check `joudy.lablo.net` live: 403 without Access, the login page with it.
       - **Done when:** the spec's per-group verification holds for 94a, the PR is merged, the migration is checked by a query, and after his setup the live checks pass.
@@ -6524,3 +6537,4 @@ Omar has **one LG TV and no Samsung TV** (2026-11-01). Testing relies on several
 | 477 | 2026-12-11 | 90e planned (90e1-90e3); 90e1 done; 90e2 partial | The lock kept with the order (`WebOrder.lockedTo`, migration `20261211120000_order_locked_to` + reverse, CHECK `WebOrder_lockedTo_country`), `lock: true` in `LABLO_WEB_PRICES` (refused on `*`), Egypt sells codes only locked, the redeem route answers 403 `other_country` by the TV's licence country (`ruleInputOf`), the TV's `country` failure and `licence.voucherCountry` (four languages), support's order lookup names the lock and a reissue keeps it; `/buy`'s `buy-locked` and `buy-gift-locked` lines. Green: lint, typecheck, `pnpm test` 21115, `test:web` 614, buy + phone-catalog 706. Left: legal sentences, runbooks, e2e, mutants, PR; then the migration on Omar's word | `0c3600dd`, `0ed797c0` |
 | 478 | 2026-12-11 | 90e2 done; the 90e PR open | The terms' section "A country's price on our website" and the privacy policy's locked country (four languages; terms now 11 pages), runbooks web.md and licence.md, the e2e (EG locks in `E2E_SALE_ENV`; buy.spec's Egypt test: 403 from SA, 200 from EG, a default-price code works in EG; licence-website-api's TV walk through `ApiFront.setCountry`). Green: lint, typecheck, `pnpm test` 21125, `test:web` 614, build:tv (main.js 492.0/500 KB), the touched e2e specs; mutants 21/21. Next: CI green, then 90e3 (the migration on Omar's word, then the merge) | `1d1ca115` |
 | 478 | 2026-12-11 | 90e done (merged, PR #16) | Omar's "1": the production migration applied and checked by a query, then PR #16 merged at `65ee374e`; deploy live (health 200, db up; the new terms section on /terms). Next: 88, then 94 | (this commit) |
+| 479 | 2026-12-11 | 88 and 90 ticked (checked); 94a split (94a1-94a5, plan-reviewed); 94a1 done; CI storage trimmed | lablo.net on Cloudflare; production Neon roles read (separate Neon project for the admin db; `lablo_admin` by SQL). 94a1: `apps/admin` with the Access JWT gate, security headers, env check, boundary and outbound rules, 28 + lint tests. Omar's rule "even production migration don't ask" (verified in fae53b99) into CLAUDE.md and RELAY. His GitHub storage alert: 65 CI artifacts deleted on his choice; CI now keeps only failed tests' results for 1 day. Next: 94a2 | (this commit) |

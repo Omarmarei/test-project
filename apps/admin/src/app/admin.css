@@ -1,0 +1,32 @@
+/* The admin panel's styles (RELAY step 94a1). A plain, readable desk: no web fonts, no remote assets. */
+:root {
+  color-scheme: light dark;
+  --admin-bg: #ffffff;
+  --admin-fg: #1b1d21;
+  --admin-muted: #5b6270;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --admin-bg: #15171b;
+    --admin-fg: #e8eaee;
+    --admin-muted: #a3a9b5;
+  }
+}
+
+body {
+  margin: 0;
+  background: var(--admin-bg);
+  color: var(--admin-fg);
+  font: 16px/1.5 system-ui, -apple-system, 'Segoe UI', sans-serif;
+}
+
+.admin-main {
+  max-width: 960px;
+  margin: 0 auto;
+  padding: 24px 16px;
+}
+
+.admin-main p {
+  color: var(--admin-muted);
+}

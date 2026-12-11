@@ -16,6 +16,8 @@
     "allowJs": true,
     "checkJs": true,
     "paths": {
+      // The backend's one entry for the admin panel (RELAY step 94a1).
+      "@lablo/web/admin": ["./apps/web/admin/index.ts"],
       "@lablo/*": ["./packages/*/src/index.ts"]
     }
   },
