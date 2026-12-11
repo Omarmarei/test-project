@@ -24,6 +24,8 @@ export const EN_LICENCE = {
   // A TV in its trial or locked on a code whose Ones cover other TVs (step 90b3).
   'licence.oneElsewhere': "Your Lablo code's One licence covers another TV.",
   'licence.onesElsewhere': "Your Lablo code's One licences cover other TVs.",
+  // The Buy screen when the store account holds a One for the household already, so the shelf has none (step 90b3b).
+  'licence.oneOwned': 'This Samsung account has bought a One licence already.',
   'licence.over': 'Your free trial has ended.',
   'licence.passOver': 'Your pass has ended.',
   'licence.unchecked': "Lablo couldn't check your licence for too long. Connect the TV to the internet, then choose Check now.",

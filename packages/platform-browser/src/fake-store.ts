@@ -10,12 +10,14 @@
  * - `?store=cancel`: the viewer cancels each purchase; `?store=fail`: the store fails it;
  *   `?store=none`: it can't sell here (no shelf, and a purchase fails);
  * - `?store-held=one` or `home` (step 76a2): it holds a purchase of that product the server
- *   doesn't have yet (as Samsung's unapplied invoice), which the first `restore()` gives.
+ *   doesn't have yet (as Samsung's unapplied invoice), which the first `restore()` gives;
+ * - `?store-owned=one` or `home` (step 90b3b): the account holds that product for the household
+ *   already (as Samsung's applied invoice), which every `restore()` names in `owned`.
  *
- * A purchase gives a receipt `fake-` and 32 hex digits. `restore()` gives nothing else: a purchase
- * made here was posted at once (the Buy screen keeps one the server didn't take).
+ * A purchase gives a receipt `fake-` and 32 hex digits. `restore()` gives no other receipt: a
+ * purchase made here was posted at once (the Buy screen keeps one the server didn't take).
  */
-import type { ReceiptStore, StoreBuy, StoreOffer, StoreProduct, StoreReceipt, StoreShelf } from '@lablo/platform-api';
+import type { ReceiptStore, StoreBuy, StoreOffer, StoreProduct, StoreReceipt, StoreRestored, StoreShelf } from '@lablo/platform-api';
 import { STORE_PRODUCTS } from '@lablo/platform-api';
 
 /** Made-up price text, for a store whose query names none. */
@@ -57,6 +59,10 @@ export function createFakeStore(options: FakeStoreOptions): ReceiptStore {
   /** The purchase held for `restore()` (step 76a2), until it gives it. */
   let held: StoreReceipt | null = null;
   for (const product of STORE_PRODUCTS) if (product === heldProduct) held = { product, receipt: 'fake-' + hex(random(16)) };
+  const ownedProduct = params.get('store-owned');
+  /** The product the account holds already (step 90b3b), every `restore()`'s. */
+  const owned: StoreProduct[] = [];
+  for (const product of STORE_PRODUCTS) if (product === ownedProduct) owned.push(product);
 
   return {
     id: 'fake',
@@ -69,11 +75,11 @@ export function createFakeStore(options: FakeStoreOptions): ReceiptStore {
       if (mode === 'cancel') return Promise.resolve({ ok: false, failure: 'cancelled' });
       return Promise.resolve({ ok: true, receipt: 'fake-' + hex(random(16)) });
     },
-    restore(customId: string): Promise<readonly StoreReceipt[]> {
-      if (held === null || mode === 'none' || customId === '' || customId.length > CUSTOM_ID_MAX) return Promise.resolve([]);
+    restore(customId: string): Promise<StoreRestored> {
+      if (mode === 'none' || customId === '' || customId.length > CUSTOM_ID_MAX) return Promise.resolve({ receipts: [], owned: [] });
       const given = held;
       held = null;
-      return Promise.resolve([given]);
+      return Promise.resolve({ receipts: given === null ? [] : [given], owned: owned.slice() });
     },
   };
 }

@@ -931,6 +931,20 @@ for (const { locale, tag } of [
             await remote.go('OK', 'licence-buy/offers/0');
             await expect(page.getByTestId('licence-buy')).toHaveAttribute('data-count', '2');
             await look('licence-buy');
+            // A Samsung account that holds a One for the code already (step 90b3b): One off the shelf, and a line under
+            // the elsewhere one. Drawn in (the fake store's `?store-owned=one` would take One off every Buy screen of this
+            // walk), then undone.
+            await page.evaluate((line) => {
+              const elsewhere = document.querySelector('[data-testid=licence-buy-elsewhere]')!;
+              elsewhere.insertAdjacentHTML('afterend', elsewhere.outerHTML.replace('licence-buy-elsewhere', 'licence-buy-owned'));
+              document.querySelector('[data-testid=licence-buy-owned]')!.textContent = line;
+              (document.querySelector('[data-testid=licence-buy-offer-1]') as HTMLElement).style.display = 'none';
+            }, CATALOG[tag]['licence.oneOwned']);
+            await look('licence-buy-owned');
+            await page.evaluate(() => {
+              document.querySelector('[data-testid=licence-buy-owned]')!.remove();
+              (document.querySelector('[data-testid=licence-buy-offer-1]') as HTMLElement).style.display = '';
+            });
             await remote.go('DOWN', 'licence-buy/offers/1');
             await remote.go('DOWN', 'licence-buy/actions/0');
             await remote.go(next, 'licence-buy/actions/1');

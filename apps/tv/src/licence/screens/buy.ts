@@ -21,7 +21,9 @@ import { createVoucher } from './voucher';
  * - **The offers (decision 20, RELAY step 90b3, Q4):** Home first whatever the store's order
  *   (`homeFirst`); the focus starts on Home when the Lablo code holds 2 or more TVs, else on One
  *   (`focusedOffer`). A TV in its trial or locked on a code whose One covers another TV reads so
- *   above the promise.
+ *   above the promise. A store account holding a One for the household already (`restore`'s
+ *   `owned`, step 90b3b: Samsung sells a Non-consumable once per account) leaves One off the shelf,
+ *   and a line under that one says so.
  *
  * - **The shelf:** read from the platform's store at each opening (loading first). No store (Tizen
  *   and webOS until steps 76a and 75a), or one that can't sell here or doesn't answer: no offers, a
@@ -106,6 +108,17 @@ export function homeFirst(found: StoreShelf): StoreShelf {
   return { country: found.country, offers };
 }
 
+/**
+ * `found` as the screen shows it: Home first (`homeFirst`), without a One that the store account
+ * holds for the household already (`owned`, step 90b3b: Samsung sells a Non-consumable once per
+ * account, decision 20's Q5). Home stays; the upgrade is step 90c2's.
+ */
+export function shelfFor(found: StoreShelf, owned: readonly StoreProduct[]): StoreShelf {
+  const shown = homeFirst(found);
+  if (owned.indexOf('one') < 0) return shown;
+  return { country: shown.country, offers: shown.offers.filter((offer) => offer.product !== 'one') };
+}
+
 /** A Lablo code with this many TVs or more starts the focus on Home (Q4). */
 export const HOME_FOCUS_TVS = 2;
 
@@ -176,6 +189,8 @@ export interface BuyScreen {
   readonly web: ReadonlySignal<boolean>;
   /** The licence's state (the page's): the screen says when the Lablo code's Ones cover other TVs (step 90b3). */
   readonly view: ReadonlySignal<LicenceView | null>;
+  /** The store account holds a One for the household already, so the shelf has none (step 90b3b): a line says so. */
+  readonly oneOwned: ReadonlySignal<boolean>;
   readonly voucher: VoucherScreen;
   /** "Buy on your phone"'s QR screen. */
   readonly phone: PhoneScreen;
@@ -191,6 +206,7 @@ export function createBuy(options: BuyOptions): BuyScreen {
   const shelf = signal<StoreShelf | null>(null);
   const notice = signal<BuyNotice | null>(null);
   const web = signal(false);
+  const oneOwned = signal(false);
   let screen: Screen | null = null;
   /** Bumps with each opening: an earlier opening's shelf is dropped. */
   let loads = 0;
@@ -215,11 +231,20 @@ export function createBuy(options: BuyOptions): BuyScreen {
     if (onTop()) screen.focus(zone, index);
   };
 
-  const shelved = (mine: number, found: StoreShelf | null): void => {
+  /** The shelf as shown, and its line, for what the store account holds already (step 90b3b). */
+  const stock = (found: StoreShelf, owned: readonly StoreProduct[]): void => {
+    batch(() => {
+      shelf.value = shelfFor(found, owned);
+      oneOwned.value = owned.indexOf('one') >= 0;
+    });
+  };
+
+  const shelved = (mine: number, found: StoreShelf | null, owned: readonly StoreProduct[] = []): void => {
     if (mine !== loads) return;
     batch(() => {
       // A receipt's purchase names the country: a receipt store's shelf without one is none.
-      shelf.value = found === null || (found.country === null && store?.id !== PAYMENTWALL_STORE) ? null : homeFirst(found);
+      if (found === null || (found.country === null && store?.id !== PAYMENTWALL_STORE)) shelf.value = null;
+      else stock(found, owned);
       phase.value = 'ready';
     });
     if (offers().length > 0) show('offers', focusedOffer(offers(), licence.view.peek()));
@@ -231,6 +256,7 @@ export function createBuy(options: BuyOptions): BuyScreen {
     batch(() => {
       phase.value = 'loading';
       shelf.value = null;
+      oneOwned.value = false;
     });
     if (store === undefined) {
       shelved(mine, null);
@@ -245,7 +271,10 @@ export function createBuy(options: BuyOptions): BuyScreen {
     );
   };
 
-  /** The receipt store's purchases the server may not have (step 76a2), each posted before the offers show. */
+  /**
+   * The receipt store's purchases the server may not have (step 76a2), each posted before the
+   * offers show, and what its account holds for the household already (step 90b3b).
+   */
   const restored = async (mine: number, found: StoreShelf | null): Promise<void> => {
     const country = found === null ? null : found.country;
     const held = licence.view.peek();
@@ -254,19 +283,24 @@ export function createBuy(options: BuyOptions): BuyScreen {
       return;
     }
     let receipts: readonly StoreReceipt[] = [];
+    let owned: readonly StoreProduct[] = [];
     try {
       const id = await host.id();
-      if (id !== null) receipts = await store.restore(id);
+      if (id !== null) {
+        const kept = await store.restore(id);
+        receipts = kept.receipts;
+        owned = kept.owned;
+      }
     } catch (error) {
       console.warn('The store’s purchases could not be read', error);
     }
     if (mine !== loads) return;
     if (receipts.length === 0) {
-      shelved(mine, found);
+      shelved(mine, found, owned);
       return;
     }
     // The offers once they are posted (the household was there: no code is made).
-    shelf.value = homeFirst(found!);
+    stock(found!, owned);
     made = false;
     for (const one of receipts) {
       pending = { country, store: store.id, product: one.product, receipt: one.receipt };
@@ -519,6 +553,7 @@ export function createBuy(options: BuyOptions): BuyScreen {
     english: store?.id === PAYMENTWALL_STORE,
     web,
     view: licence.view,
+    oneOwned,
     voucher,
     phone,
     get screen() {

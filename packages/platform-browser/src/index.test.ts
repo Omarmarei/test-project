@@ -92,8 +92,8 @@ describe('createBrowserPlatform', () => {
     expect(await steered.store!.buy('one', 'A'.repeat(43))).toEqual({ ok: false, failure: 'cancelled' });
     const platform = createBrowserPlatform(fakeEnv({ search: '?store-held=home' }));
     expect((await platform.store!.buy('one', 'A'.repeat(43))).ok).toBe(true);
-    expect(await platform.store!.restore('A'.repeat(43))).toEqual([{ product: 'home', receipt: expect.stringMatching(/^fake-[0-9a-f]{32}$/) as unknown as string }]);
-    expect(await platform.store!.restore('A'.repeat(43))).toEqual([]);
+    expect(await platform.store!.restore('A'.repeat(43))).toEqual({ receipts: [{ product: 'home', receipt: expect.stringMatching(/^fake-[0-9a-f]{32}$/) as unknown as string }], owned: [] });
+    expect(await platform.store!.restore('A'.repeat(43))).toEqual({ receipts: [], owned: [] });
   });
 
   it('applies the tier, locale and country URL overrides', async () => {

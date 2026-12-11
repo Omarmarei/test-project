@@ -66,6 +66,7 @@ export function BuyScreenView({
   english = false,
   web = false,
   elsewhere = null,
+  oneOwned = false,
   row,
   button,
 }: {
@@ -75,6 +76,8 @@ export function BuyScreenView({
   notice: BuyNotice | null;
   /** That the Lablo code's Ones cover other TVs (step 90b3: `elsewhereText`), or null. */
   elsewhere?: string | null;
+  /** The store account holds a One for the household already, so the shelf has none (step 90b3b). */
+  oneOwned?: boolean;
   /** The store's own screens are in English only (Paymentwall's, step 75a2): said in Arabic. */
   english?: boolean;
   /** "Buy on your phone" is offered (step 78w4b2a). */
@@ -97,6 +100,11 @@ export function BuyScreenView({
         {elsewhere !== null && (
           <p class="licence__p" data-testid="licence-buy-elsewhere">
             {elsewhere}
+          </p>
+        )}
+        {oneOwned && (
+          <p class="licence__p" data-testid="licence-buy-owned">
+            {t('licence.oneOwned')}
           </p>
         )}
         <p class="licence__p" data-testid="licence-buy-promise">
@@ -262,7 +270,7 @@ export function BuyScreenOn({ buy, i18n, binding, focus }: { buy: BuyScreen; i18
     i18n,
     focus,
     'licence-buy-screen',
-    <BuyScreenView i18n={i18n} phase={buy.phase.value} shelf={buy.shelf.value} notice={buy.notice.value} english={buy.english} web={buy.web.value} elsewhere={elsewhereText(i18n, buy.view.value)} row={(i) => rows.item(i)} button={(i) => buttons.item(i)} />,
+    <BuyScreenView i18n={i18n} phase={buy.phase.value} shelf={buy.shelf.value} notice={buy.notice.value} english={buy.english} web={buy.web.value} elsewhere={elsewhereText(i18n, buy.view.value)} oneOwned={buy.oneOwned.value} row={(i) => rows.item(i)} button={(i) => buttons.item(i)} />,
   );
 }
 

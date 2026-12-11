@@ -352,7 +352,7 @@ describe('the Samsung store: a purchase', () => {
 });
 
 describe('the Samsung store: restore', () => {
-  it('reads the household’s purchase list page by page, a key for each, and gives our unapplied, uncancelled invoices', async () => {
+  it('reads the household’s purchase list page by page, a key for each: our unapplied, uncancelled invoices, and the products applied', async () => {
     const fake = fakeBilling({
       pages: [
         purchaseList([invoice('DP1', 'LABLO_ONE'), invoice('DP2', 'LABLO_HOME', true), invoice('DP3', 'LABLO_HOME', false, true), invoice('DP4', 'OTHER')], true),
@@ -361,10 +361,13 @@ describe('the Samsung store: restore', () => {
     });
     const server = fakeKeys();
     const store = createSamsungStore({ billing: fake.billing, keys: server.keys });
-    expect(await store.restore(ID)).toEqual([
-      { product: 'one', receipt: 'DP1' },
-      { product: 'home', receipt: 'DP5' },
-    ]);
+    expect(await store.restore(ID)).toEqual({
+      receipts: [
+        { product: 'one', receipt: 'DP1' },
+        { product: 'home', receipt: 'DP5' },
+      ],
+      owned: ['home', 'one'],
+    });
     expect(server.asks).toEqual([
       { list: 'purchases', country: 'AE', page: 1 },
       { list: 'purchases', country: 'AE', page: 2 },
@@ -378,36 +381,47 @@ describe('the Samsung store: restore', () => {
   it('leaves out an invoice id the server wouldn’t take (protocol’s storeRef)', async () => {
     const ids: unknown[] = ['DP 1', 'DP.1', '', 'x'.repeat(129), 7, null, undefined];
     const fake = fakeBilling({ pages: [purchaseList([...ids.map((id) => ({ InvoiceID: id, ItemID: 'LABLO_ONE', CancelStatus: false, AppliedStatus: false })), invoice('x'.repeat(128), 'LABLO_ONE')], false)] });
-    expect(await createSamsungStore({ billing: fake.billing, keys: fakeKeys().keys }).restore(ID)).toEqual([{ product: 'one', receipt: 'x'.repeat(128) }]);
+    expect(await createSamsungStore({ billing: fake.billing, keys: fakeKeys().keys }).restore(ID)).toEqual({ receipts: [{ product: 'one', receipt: 'x'.repeat(128) }], owned: [] });
     expect(SAMSUNG_INVOICE.test('a-Z_9')).toBe(true);
+  });
+
+  it('names a product as owned once, from an applied invoice not cancelled, whatever its invoice id (step 90b3b)', async () => {
+    const applied = [invoice('DP1', 'LABLO_ONE', false, true), invoice('DP1', 'LABLO_ONE', 'false', 'true'), { InvoiceID: 'DP 2', ItemID: 'LABLO_ONE', CancelStatus: false, AppliedStatus: true }, invoice('DP3', 'OTHER', false, true)];
+    const one = fakeBilling({ pages: [purchaseList(applied, false)] });
+    expect(await createSamsungStore({ billing: one.billing, keys: fakeKeys().keys }).restore(ID)).toEqual({ receipts: [], owned: ['one'] });
+    const cancelled = fakeBilling({ pages: [purchaseList([invoice('DP4', 'LABLO_ONE', true, true), invoice('DP5', 'LABLO_HOME', 'true', 'true'), invoice('DP6', 'LABLO_ONE', true)], false)] });
+    expect(await createSamsungStore({ billing: cancelled.billing, keys: fakeKeys().keys }).restore(ID)).toEqual({ receipts: [], owned: [] });
+    const unapplied = fakeBilling({ pages: [purchaseList([invoice('DP7', 'LABLO_ONE', false, 'false'), invoice('DP8', 'LABLO_HOME', false, true)], false)] });
+    expect(await createSamsungStore({ billing: unapplied.billing, keys: fakeKeys().keys }).restore(ID)).toEqual({ receipts: [{ product: 'one', receipt: 'DP7' }], owned: ['home'] });
   });
 
   it('stops after SAMSUNG_PAGES_MAX pages', async () => {
     const pages = Array.from({ length: SAMSUNG_PAGES_MAX + 2 }, (_, i) => purchaseList([invoice('DP' + (i + 1), 'LABLO_ONE')], true));
     const fake = fakeBilling({ pages });
     const found = await createSamsungStore({ billing: fake.billing, keys: fakeKeys().keys }).restore(ID);
-    expect(found).toHaveLength(SAMSUNG_PAGES_MAX);
+    expect(found.receipts).toHaveLength(SAMSUNG_PAGES_MAX);
     expect(fake.named('getUserPurchaseList')).toHaveLength(SAMSUNG_PAGES_MAX);
     expect(SAMSUNG_PAGES_MAX).toBe(20);
   });
 
   it('gives none for "Your Invoice Not Found", after one page', async () => {
     const fake = fakeBilling({ pages: [{ apiResult: JSON.stringify({ CPStatus: '100000', CPResult: 'Your Invoice Not Found', TotalCount: 0 }) }, purchaseList([invoice('DP9', 'LABLO_ONE')], false)] });
-    expect(await createSamsungStore({ billing: fake.billing, keys: fakeKeys().keys }).restore(ID)).toEqual([]);
+    expect(await createSamsungStore({ billing: fake.billing, keys: fakeKeys().keys }).restore(ID)).toEqual({ receipts: [], owned: [] });
     expect(fake.named('getUserPurchaseList')).toHaveLength(1);
   });
 
   it('stops at a failure with what it found before', async () => {
-    const first = purchaseList([invoice('DP1', 'LABLO_ONE')], true);
-    const third = purchaseList([invoice('DP3', 'LABLO_ONE')], false);
+    const first = purchaseList([invoice('DP1', 'LABLO_ONE'), invoice('DP0', 'LABLO_HOME', false, true)], true);
+    const third = purchaseList([invoice('DP3', 'LABLO_ONE'), invoice('DP4', 'LABLO_ONE', false, true)], false);
+    const before = { receipts: [{ product: 'one', receipt: 'DP1' }], owned: ['home'] };
     for (const second of ['error', 'throw', purchaseList([invoice('DP2', 'LABLO_ONE')], true, { CPStatus: '400111' }), { apiResult: '{' }] as Array<Answer<SamsungListData>>) {
       const fake = fakeBilling({ pages: [first, second, third] });
-      expect(await createSamsungStore({ billing: fake.billing, keys: fakeKeys().keys }).restore(ID), JSON.stringify(second)).toEqual([{ product: 'one', receipt: 'DP1' }]);
+      expect(await createSamsungStore({ billing: fake.billing, keys: fakeKeys().keys }).restore(ID), JSON.stringify(second)).toEqual(before);
     }
     for (const answer of [null, 'throw'] as const) {
       const fake = fakeBilling({ pages: [first, third] });
       const keys = fakeKeys((ask) => (ask.list === 'purchases' && ask.page === 2 ? answer : KEY));
-      expect(await createSamsungStore({ billing: fake.billing, keys: keys.keys }).restore(ID)).toEqual([{ product: 'one', receipt: 'DP1' }]);
+      expect(await createSamsungStore({ billing: fake.billing, keys: keys.keys }).restore(ID)).toEqual(before);
       expect(fake.named('getUserPurchaseList')).toHaveLength(1);
     }
   });
@@ -424,14 +438,14 @@ describe('the Samsung store: restore', () => {
     await vi.advanceTimersByTimeAsync(SAMSUNG_CALL_MS - 1);
     expect(found).toBe('pending');
     await vi.advanceTimersByTimeAsync(1);
-    expect(found).toEqual([{ product: 'one', receipt: 'DP1' }]);
+    expect(found).toEqual({ receipts: [{ product: 'one', receipt: 'DP1' }], owned: [] });
   });
 
   it('asks nothing without the TV’s country or with a custom ID out of 1..SAMSUNG_CUSTOM_ID_MAX', async () => {
     for (const [country, id] of [['USA', ID], ['throw', ID], ['ae', ''], ['ae', 'a'.repeat(SAMSUNG_CUSTOM_ID_MAX + 1)]] as const) {
       const fake = fakeBilling({ country, pages: [purchaseList([invoice('DP1', 'LABLO_ONE')], false)] });
       const server = fakeKeys();
-      expect(await createSamsungStore({ billing: fake.billing, keys: server.keys }).restore(id), country + ' ' + id.length).toEqual([]);
+      expect(await createSamsungStore({ billing: fake.billing, keys: server.keys }).restore(id), country + ' ' + id.length).toEqual({ receipts: [], owned: [] });
       expect(server.asks).toEqual([]);
       expect(fake.named('getUserPurchaseList')).toEqual([]);
     }

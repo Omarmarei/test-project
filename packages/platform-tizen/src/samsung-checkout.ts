@@ -19,12 +19,14 @@
  *   (an invoice paid after that is unapplied: the next restore brings it).
  * - **Restore:** the household's purchase list, a key per page, to its last page (at most
  *   `SAMSUNG_PAGES_MAX`): our products' invoices neither cancelled nor applied (a purchase whose
- *   post never came, or whose apply failed).
+ *   post never came, or whose apply failed) are the receipts; the products of those applied and not
+ *   cancelled are `owned` (step 90b3b: Samsung sells a Non-consumable once per account, so the Buy
+ *   screen leaves a One held off its shelf).
  *
  * Every list call has `SAMSUNG_CALL_MS`. The logic (`createSamsungStore`) works on a
  * `SamsungBilling`; `samsungBilling(window)` is the `webapis` side.
  */
-import type { ReceiptStore, StoreBuy, StoreNoSale, StoreOffer, StoreProduct, StoreReceipt, StoreShelf } from '@lablo/platform-api';
+import type { ReceiptStore, StoreBuy, StoreNoSale, StoreOffer, StoreProduct, StoreReceipt, StoreRestored, StoreShelf } from '@lablo/platform-api';
 import { STORE_PRODUCTS } from '@lablo/platform-api';
 
 /** The products as Samsung's DPI portal lists them (their `ItemID`): apps/web's `STORE_PRODUCT_IDS`. */
@@ -210,11 +212,12 @@ export function createSamsungStore(options: SamsungStoreOptions): ReceiptStore {
       }
     });
 
-  /** The household's unapplied, uncancelled invoices of our products (see the module's comment). */
-  const restore = async (customId: string): Promise<readonly StoreReceipt[]> => {
+  /** The household's unapplied, uncancelled invoices of our products, and the products applied (see the module's comment). */
+  const restore = async (customId: string): Promise<StoreRestored> => {
     const found: StoreReceipt[] = [];
+    const owned: StoreProduct[] = [];
     const where = country();
-    if (where === null || customId.length === 0 || customId.length > SAMSUNG_CUSTOM_ID_MAX) return found;
+    if (where === null || customId.length === 0 || customId.length > SAMSUNG_CUSTOM_ID_MAX) return { receipts: found, owned };
     for (let page = 1; page <= SAMSUNG_PAGES_MAX; page++) {
       const given = await key({ list: 'purchases', country: where, page });
       if (given === null) break;
@@ -225,7 +228,11 @@ export function createSamsungStore(options: SamsungStoreOptions): ReceiptStore {
         for (const one of invoices) {
           const invoice = fieldsOf(one);
           const product = invoice === null ? null : productOf(invoice.ItemID);
-          if (invoice === null || product === null || yes(invoice.CancelStatus) || yes(invoice.AppliedStatus)) continue;
+          if (invoice === null || product === null || yes(invoice.CancelStatus)) continue;
+          if (yes(invoice.AppliedStatus)) {
+            if (owned.indexOf(product) < 0) owned.push(product);
+            continue;
+          }
           const receipt = invoice.InvoiceID;
           if (typeof receipt !== 'string' || !SAMSUNG_INVOICE.test(receipt) || found.some((held) => held.receipt === receipt)) continue;
           found.push({ product, receipt });
@@ -233,7 +240,7 @@ export function createSamsungStore(options: SamsungStoreOptions): ReceiptStore {
       }
       if (answer.CPResult !== SAMSUNG_MORE) break;
     }
-    return found;
+    return { receipts: found, owned };
   };
 
   /** `buyItem`'s answer within `SAMSUNG_BUY_MS`; `null` for an error or none. */
@@ -298,7 +305,7 @@ export function createSamsungStore(options: SamsungStoreOptions): ReceiptStore {
       if (typeof invoice === 'string' && SAMSUNG_INVOICE.test(invoice)) return { ok: true, receipt: invoice };
       // Paid, with no invoice id to read: the purchase list's unapplied invoice of the product.
       const held = await restore(customId);
-      for (const one of held) if (one.product === product) return { ok: true, receipt: one.receipt };
+      for (const one of held.receipts) if (one.product === product) return { ok: true, receipt: one.receipt };
       return FAILED;
     },
     restore,
