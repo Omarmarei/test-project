@@ -6,7 +6,7 @@ import type { LifecycleEvent } from '@lablo/platform-api';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { SchedulerTimers } from '../data/refresh-scheduler';
 import type { HintStorage, LicenceEngine, RunningClock } from './licence-schedule';
-import { LICENCE_CHECK_MS, LICENCE_COUNT_MS, LICENCE_COUNTED_KEY, LICENCE_JUMP_MS, LICENCE_LOCKED_KEY, LICENCE_RETRY_MS, createLicenceSchedule, licencePolicyOf, licenceViewOf, lockReasonOf, readLockHint, runningClock } from './licence-schedule';
+import { LICENCE_CHECK_MS, LICENCE_COUNT_MS, LICENCE_COUNTED_KEY, LICENCE_JUMP_MS, LICENCE_LOCKED_KEY, LICENCE_RETRY_MS, createLicenceSchedule, licencePolicyOf, licenceViewOf, lockReasonOf, onesElsewhere, readLockHint, runningClock } from './licence-schedule';
 
 // RELAY step 72a (ADR-016 §E): when main asks the licence worker, and what it keeps of the answer.
 
@@ -209,6 +209,25 @@ describe('createLicenceSchedule', () => {
   it('makes a view of an answer at a time of the TV’s clock', () => {
     expect(licenceViewOf(result(status('licensed', { ends: T0 + HOUR, seats: 2, now: T0 + 7 })), T0)).toEqual({ state: 'licensed', ends: T0 + HOUR, reason: null, seats: 2, household: false, ahead: 7 });
     expect(licenceViewOf(result(status('exempt', { now: T0 })), T0 + 3).ahead).toBe(-3);
+    // The licence's kind and the code's holding (RELAY step 90b3), when the answer has them.
+    const one = licenceViewOf(result(status('licensed', { kind: 'one', code: { kind: 'one', ones: 2 } })), T0);
+    expect([one.kind, one.code]).toEqual(['one', { kind: 'one', ones: 2 }]);
+    const plain = licenceViewOf(result(status('trial')), T0);
+    expect([plain.kind, plain.code]).toEqual([undefined, undefined]);
+  });
+
+  it('counts the code’s Ones that cover other TVs for a TV in its trial or locked; 0 otherwise (step 90b3)', () => {
+    const at = (state: LicenceStatus['state'], fields: Partial<LicenceStatus> = {}) => onesElsewhere(licenceViewOf(result(status(state, fields)), T0));
+    expect(at('trial', { code: { kind: 'one', ones: 1 } })).toBe(1);
+    expect(at('locked', { reason: 'over', code: { kind: 'one', ones: 3 } })).toBe(3);
+    // This TV covered, or needing none: its own licence speaks.
+    expect(at('licensed', { kind: 'one', code: { kind: 'one', ones: 2 } })).toBe(0);
+    expect(at('exempt', { code: { kind: 'one', ones: 1 } })).toBe(0);
+    // A code holding a Home or a pass, or nothing known.
+    expect(at('trial', { code: { kind: 'home' } })).toBe(0);
+    expect(at('trial', { code: { kind: 'pass', until: T0 + HOUR } })).toBe(0);
+    expect(at('trial')).toBe(0);
+    expect(onesElsewhere(null)).toBe(0);
   });
 
   it('checks again 12 h after a fresh token, 30 minutes after a failure or a dead worker', async () => {

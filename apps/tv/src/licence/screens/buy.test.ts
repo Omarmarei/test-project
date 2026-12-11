@@ -11,11 +11,11 @@ import { FR } from '../../i18n/fr';
 import { LOADED } from '../../i18n/loaded';
 import type { LicenceAsk, LicenceView } from '../licence-schedule';
 import { BuyScreenView } from './BuyScreens';
-import { CONFIRM_CHECKS, CONFIRM_EVERY_MS, LICENCE_BUY_SCREEN, buyActions, buyable, paidArrived } from './buy';
+import { CONFIRM_CHECKS, CONFIRM_EVERY_MS, HOME_FOCUS_TVS, LICENCE_BUY_SCREEN, OFFER_ORDER, buyActions, buyable, focusedOffer, homeFirst, paidArrived } from './buy';
 import type { HouseholdHost } from './household';
 import { LICENCE_CODE_SCREEN } from './household';
 import { LICENCE_SCREEN, createLicencePage, licenceActions } from './licence-page';
-import { LicencePageView } from './LicencePage';
+import { LicencePageView, elsewhereText } from './LicencePage';
 import { LICENCE_VOUCHER_SCREEN } from './voucher';
 import { LICENCE_PHONE_SCREEN, PHONE_CHECKS, PHONE_EVERY_MS } from './phone';
 import { encodeQr } from '@lablo/core/qr';
@@ -33,6 +33,8 @@ const RECEIPT = 'fake-00112233445566778899aabbccddeeff';
 const ARABIC = new RegExp('[' + String.fromCharCode(0x600) + '-' + String.fromCharCode(0x6ff) + ']');
 const idle: ItemBinding = { state: 'idle', onHover: () => undefined, onPress: () => undefined } as unknown as ItemBinding;
 const SHELF: StoreShelf = { country: 'AE', offers: [{ product: 'one', price: 'AED 73.49' }, { product: 'home', price: 'AED 183.49' }] };
+/** SHELF as the Buy screen shows it (decision 20, RELAY step 90b3, Q4): Home first, whatever the store's order. */
+const SHOWN: StoreShelf = { country: 'AE', offers: [{ product: 'home', price: 'AED 183.49' }, { product: 'one', price: 'AED 73.49' }] };
 
 type Props = Record<string, unknown> & { children?: unknown };
 function walk(node: unknown, out: VNode[] = []): VNode[] {
@@ -221,8 +223,47 @@ describe('the Buy screen: ids, buttons, who offers it', () => {
   });
 });
 
+describe('the offers’ order and focus (decision 20, RELAY step 90b3, Q4)', () => {
+  const HOME = { product: 'home', price: 'H' } as const;
+  const ONE = { product: 'one', price: 'O' } as const;
+  /** A product a later store may list (the upgrade, step 90c2): kept, after the known ones. */
+  const LATER = { product: 'later' as StoreProduct, price: 'L' };
+
+  it('keeps its order and threshold by value', () => {
+    expect([OFFER_ORDER, HOME_FOCUS_TVS]).toEqual([['home', 'one'], 2]);
+  });
+
+  it('puts Home first whatever the store’s order; a product it doesn’t know after them, as listed; the country kept', () => {
+    expect(homeFirst({ country: 'AE', offers: [ONE, HOME] })).toEqual({ country: 'AE', offers: [HOME, ONE] });
+    expect(homeFirst({ country: 'US', offers: [HOME, ONE] })).toEqual({ country: 'US', offers: [HOME, ONE] });
+    expect(homeFirst({ country: null, offers: [LATER, ONE, HOME] })).toEqual({ country: null, offers: [HOME, ONE, LATER] });
+    expect(homeFirst({ country: 'SA', offers: [ONE] })).toEqual({ country: 'SA', offers: [ONE] });
+    expect(homeFirst({ country: 'SA', offers: [] })).toEqual({ country: 'SA', offers: [] });
+    // The store's shelf itself is left as it came.
+    const found: StoreShelf = { country: 'AE', offers: [ONE, HOME] };
+    homeFirst(found);
+    expect(found.offers).toEqual([ONE, HOME]);
+  });
+
+  it('focuses One below 2 TVs on the code (none, 1, or no view), Home from 2', () => {
+    const offers = [HOME, ONE];
+    expect([0, 1].map((seats) => focusedOffer(offers, view({ seats })))).toEqual([1, 1]);
+    expect([2, 3, 5].map((seats) => focusedOffer(offers, view({ seats })))).toEqual([0, 0, 0]);
+    expect(focusedOffer(offers, null)).toBe(1);
+    // Wherever the offer stands.
+    expect(focusedOffer([LATER, ONE, HOME], view({ seats: 2 }))).toBe(2);
+    expect(focusedOffer([LATER, ONE, HOME], view({ seats: 0 }))).toBe(1);
+  });
+
+  it('focuses the first offer when the one it wants isn’t on the shelf', () => {
+    expect(focusedOffer([HOME], view({ seats: 0 }))).toBe(0);
+    expect(focusedOffer([LATER, ONE], view({ seats: 2 }))).toBe(0);
+    expect(focusedOffer([], view({ seats: 2 }))).toBe(0);
+  });
+});
+
 describe('the Buy screen: the shelf', () => {
-  it('opens on the page’s button loading, then the store’s offers with the focus on the first', async () => {
+  it('opens on the page’s button loading, then the store’s offers, Home first, with the focus on One (a code with fewer than 2 TVs)', async () => {
     const t = setup();
     await t.openBuy('pending');
     expect(t.nav.top.id).toBe(LICENCE_BUY_SCREEN);
@@ -232,9 +273,31 @@ describe('the Buy screen: the shelf', () => {
     t.shelves[0]!.resolve(SHELF);
     await settle();
     expect(t.page.buy!.phase.value).toBe('ready');
-    expect(t.page.buy!.shelf.value).toEqual(SHELF);
+    expect(t.page.buy!.shelf.value).toEqual(SHOWN);
     expect([countOf(t.nav, 'offers'), countOf(t.nav, 'actions')]).toEqual([2, 2]);
-    expect(focusOf(t.nav)).toBe('licence-buy/offers/0');
+    expect(focusOf(t.nav)).toBe('licence-buy/offers/1');
+  });
+
+  it('starts the focus on Home with 2 TVs or more on the code, on One with 1; the store’s order changes nothing (Q4)', async () => {
+    for (const [seats, focus] of [
+      [1, 'licence-buy/offers/1'],
+      [2, 'licence-buy/offers/0'],
+      [5, 'licence-buy/offers/0'],
+    ] as const) {
+      for (const shelf of [SHELF, SHOWN]) {
+        const t = setup({ initial: view({ seats, household: true }) });
+        await t.openBuy(shelf);
+        expect(t.page.buy!.shelf.value, String(seats)).toEqual(SHOWN);
+        expect(focusOf(t.nav), String(seats)).toBe(focus);
+      }
+    }
+  });
+
+  it('gives the screen the page’s view (the line about the code’s Ones reads it)', () => {
+    const t = setup({ initial: view({ code: { kind: 'one', ones: 1 } }) });
+    expect(t.page.buy!.view.value).toEqual(view({ code: { kind: 'one', ones: 1 } }));
+    t.shown.value = view({ state: 'locked', ends: null, reason: 'over', code: { kind: 'one', ones: 2 } });
+    expect(t.page.buy!.view.value?.code).toEqual({ kind: 'one', ones: 2 });
   });
 
   it('with no store, or a store that can’t sell here or fails to answer: no offers, the focus on "I have a voucher"', async () => {
@@ -291,10 +354,11 @@ describe('the Buy screen: a purchase', () => {
     expect(t.asks[0]!.ask).toEqual({ label: 'Samsung UA32T5300AUXEG' });
     t.ids[0]!.resolve(HOUSEHOLD_ID);
     await settle();
-    expect(t.buys.map((b) => b.args)).toEqual([['home', HOUSEHOLD_ID]]);
+    // (The second offer: One, Home being first.)
+    expect(t.buys.map((b) => b.args)).toEqual([['one', HOUSEHOLD_ID]]);
     t.buys[0]!.resolve({ ok: true, receipt: RECEIPT });
     await settle();
-    expect(t.asks.map((a) => a.ask)).toEqual([{ label: 'Samsung UA32T5300AUXEG' }, { purchase: { country: 'AE', store: 'fake', product: 'home', receipt: RECEIPT } }]);
+    expect(t.asks.map((a) => a.ask)).toEqual([{ label: 'Samsung UA32T5300AUXEG' }, { purchase: { country: 'AE', store: 'fake', product: 'one', receipt: RECEIPT } }]);
   });
 
   it('while buying: no offers, "Close" only; Close leaves and the purchase goes on', async () => {
@@ -312,7 +376,7 @@ describe('the Buy screen: a purchase', () => {
     await settle();
     t.ids[0]!.resolve(HOUSEHOLD_ID);
     await settle();
-    expect(t.buys.map((b) => b.args)).toEqual([['one', HOUSEHOLD_ID]]);
+    expect(t.buys.map((b) => b.args)).toEqual([['home', HOUSEHOLD_ID]]);
   });
 
   it('a purchase that made the code: the code screen in place of the Buy screen, then the page thanks', async () => {
@@ -449,7 +513,7 @@ describe('the Buy screen: a purchase', () => {
     t.nav.handle('OK');
     expect(t.page.buy!.phase.value).toBe('buying');
     await settle();
-    expect(t.asks[2]!.ask).toEqual({ purchase: { country: 'AE', store: 'fake', product: 'home', receipt: RECEIPT } });
+    expect(t.asks[2]!.ask).toEqual({ purchase: { country: 'AE', store: 'fake', product: 'one', receipt: RECEIPT } });
     t.asks[2]!.resolve(null);
     await settle();
     expect(t.page.buy!.phase.value).toBe('unconfirmed');
@@ -491,7 +555,8 @@ describe('the Buy screen: the store’s purchases at its opening (step 76a2)', (
     t.restores[0]!.resolve([]);
     await settle();
     expect(t.page.buy!.phase.value).toBe('ready');
-    expect(t.page.buy!.shelf.value).toEqual(SHELF);
+    expect(t.page.buy!.shelf.value).toEqual(SHOWN);
+    // (2 TVs on the code: the focus on Home.)
     expect(focusOf(t.nav)).toBe('licence-buy/offers/0');
     expect(t.asks).toEqual([]);
   });
@@ -626,17 +691,20 @@ describe('the Buy screen over the lock card', () => {
 
 describe('the Buy screen as drawn', () => {
   const draw = (fields: Partial<Parameters<typeof BuyScreenView>[0]> = {}, i18n = en) =>
-    BuyScreenView({ i18n, phase: 'ready', shelf: SHELF, notice: null, row: () => idle, button: () => idle, ...fields });
+    BuyScreenView({ i18n, phase: 'ready', shelf: SHOWN, notice: null, row: () => idle, button: () => idle, ...fields });
 
-  it('says what a licence is for and the refund, then each offer with the store’s price text, then its buttons', () => {
+  it('says the promise (paid once, moves, the refund), then each offer as the shelf lists it with the store’s price text, then its buttons', () => {
     const tree = draw();
     expect(textOf(byTestId(tree, 'licence-buy-title'))).toBe('Buy a licence');
-    expect(textOf(byTestId(tree, 'licence-buy-body'))).toBe('One licence is for up to 5 of your TVs.');
-    expect(textOf(byTestId(tree, 'licence-buy-refund'))).toBe('You can ask for a refund within 14 days.');
+    expect(textOf(byTestId(tree, 'licence-buy-promise'))).toBe('Paid once. Moves to your next TV. Refund within 14 days.');
+    expect(byTestId(tree, 'licence-buy-elsewhere')).toHaveLength(0);
     const offers = byTestId(tree, 'licence-buy-offer-0').concat(byTestId(tree, 'licence-buy-offer-1'));
-    expect(offers.map((o) => propsOf(o)['name'])).toEqual(['One licence', 'Home licence']);
-    expect(offers.map((o) => propsOf(o)['placeholder'])).toEqual(['For this TV, yours for good.', 'For all your TVs, up to 5, yours for good.']);
-    expect(pricesOf(tree).map((b) => b['label'])).toEqual(['AED 73.49', 'AED 183.49']);
+    expect(offers.map((o) => propsOf(o)['name'])).toEqual(['Home licence', 'One licence']);
+    expect(offers.map((o) => propsOf(o)['placeholder'])).toEqual(['All your TVs, up to 5.', 'This TV.']);
+    expect(pricesOf(tree).map((b) => b['label'])).toEqual(['AED 183.49', 'AED 73.49']);
+    // The view draws the shelf in its own order (buy.ts puts Home first).
+    const asListed = draw({ shelf: SHELF });
+    expect([0, 1].map((i) => propsOf(byTestId(asListed, 'licence-buy-offer-' + i)[0])['name'])).toEqual(['One licence', 'Home licence']);
     // The price is the store's own text: never translated.
     expect(pricesOf(tree).map((b) => [b['data'], b['testId']])).toEqual([
       [true, 'licence-buy-price'],
@@ -647,6 +715,18 @@ describe('the Buy screen as drawn', () => {
       ['licence-buy-close', 'Close'],
     ]);
     expect(byTestId(tree, 'licence-buy')[0]!.props).toMatchObject({ 'data-phase': 'ready', 'data-notice': '', 'data-count': 2 });
+  });
+
+  it('says that the code’s One covers another TV above the promise, when it is given (step 90b3)', () => {
+    const line = elsewhereText(en, view({ code: { kind: 'one', ones: 1 } }));
+    expect(line).toBe("Your Lablo code's One licence covers another TV.");
+    const tree = draw({ elsewhere: line });
+    expect(textOf(byTestId(tree, 'licence-buy-elsewhere'))).toBe(line);
+    const order = walk(tree)
+      .map((v) => propsOf(v)['data-testid'] ?? propsOf(v)['testId'])
+      .filter((id) => id === 'licence-buy-elsewhere' || id === 'licence-buy-promise' || id === 'licence-buy-offer-0');
+    expect(order).toEqual(['licence-buy-elsewhere', 'licence-buy-promise', 'licence-buy-offer-0']);
+    expect(textOf(byTestId(draw({ elsewhere: elsewhereText(en, view({ code: { kind: 'one', ones: 3 } })) }), 'licence-buy-elsewhere'))).toBe("Your Lablo code's One licences cover other TVs.");
   });
 
   it('loading: a spinner and its line; no shelf: the store can’t sell here', () => {
@@ -673,17 +753,17 @@ describe('the Buy screen as drawn', () => {
 
   it('in Arabic: every line in Arabic, the store’s price text as it came', () => {
     for (const fields of [{}, { phase: 'loading' as const, shelf: null }, { shelf: null }, { phase: 'buying' as const }, { phase: 'unconfirmed' as const }, { notice: 'failed' as const }]) {
-      const tree = draw(fields, ar);
-      for (const id of ['licence-buy-title', 'licence-buy-body', 'licence-buy-refund']) expect(textOf(byTestId(tree, id)), id).toMatch(ARABIC);
+      const tree = draw({ elsewhere: elsewhereText(ar, view({ code: { kind: 'one', ones: 1 } })), ...fields }, ar);
+      for (const id of ['licence-buy-title', 'licence-buy-elsewhere', 'licence-buy-promise']) expect(textOf(byTestId(tree, id)), id).toMatch(ARABIC);
       for (const [, label] of buttonsOf(tree)) expect(label).toMatch(ARABIC);
     }
     const tree = draw({}, ar);
-    expect(pricesOf(tree).map((b) => b['label'])).toEqual(['AED 73.49', 'AED 183.49']);
-    // Each offer's name and line, the One's then the Home's, in Arabic.
+    expect(pricesOf(tree).map((b) => b['label'])).toEqual(['AED 183.49', 'AED 73.49']);
+    // Each offer's name and line, the Home's then the One's, in Arabic.
     const offers = ['licence-buy-offer-0', 'licence-buy-offer-1'].map((id) => propsOf(byTestId(tree, id)[0])).map((o) => [String(o['name']), String(o['placeholder'])]);
     expect(offers).toEqual([
-      [ar.t('licence.one'), ar.t('licence.buyOneLine')],
       [ar.t('licence.home'), ar.t('licence.buyHomeLine')],
+      [ar.t('licence.one'), ar.t('licence.buyOneLine')],
     ]);
     for (const text of offers.flat()) expect(text).toMatch(ARABIC);
   });
@@ -737,12 +817,14 @@ function pingbackStore() {
   return { store, shelves, buys };
 }
 const PW_SHELF: StoreShelf = { country: null, offers: [{ product: 'one', price: '$12.99' }, { product: 'home', price: '$24.99' }] };
+/** PW_SHELF as shown: Home first (offer 0), then One (offer 1). */
+const PW_SHOWN: StoreShelf = { country: null, offers: [{ product: 'home', price: '$24.99' }, { product: 'one', price: '$12.99' }] };
 /** What a purchase gives (decision 20): a One or a Home, licensed with no end. */
 const PAID = view({ state: 'licensed', ends: null, seats: 1, household: true });
 
 describe('the Buy screen: a store that tells the server itself (step 75a2)', () => {
-  /** The Buy screen on Paymentwall's shelf, a purchase of `index` paid for up to the store's form. */
-  async function paying(index = 1, initial?: LicenceView) {
+  /** The Buy screen on Paymentwall's shelf, a purchase of `index` (0 Home, 1 One) paid for up to the store's form. */
+  async function paying(index = 0, initial?: LicenceView) {
     const pw = pingbackStore();
     const t = setup({ store: pw.store, ...(initial === undefined ? {} : { initial }) });
     await t.openBuy('pending');
@@ -769,7 +851,7 @@ describe('the Buy screen: a store that tells the server itself (step 75a2)', () 
     await t.openBuy('pending');
     pw.shelves[0]!.resolve(PW_SHELF);
     await settle();
-    expect(t.page.buy!.shelf.value).toEqual(PW_SHELF);
+    expect(t.page.buy!.shelf.value).toEqual(PW_SHOWN);
     expect(countOf(t.nav, 'offers')).toBe(2);
     expect(t.page.buy!.english).toBe(true);
     expect(setup().page.buy!.english).toBe(false);
@@ -794,7 +876,7 @@ describe('the Buy screen: a store that tells the server itself (step 75a2)', () 
     await t.openBuy('pending');
     pw.shelves[0]!.resolve(PW_SHELF);
     await settle();
-    await t.buyOffer(1);
+    await t.buyOffer(0);
     expect(t.starts).toHaveLength(0);
     t.ids[0]!.resolve(HOUSEHOLD_ID);
     await settle();
@@ -814,7 +896,7 @@ describe('the Buy screen: a store that tells the server itself (step 75a2)', () 
       await t.openBuy('pending');
       pw.shelves[0]!.resolve(PW_SHELF);
       await settle();
-      await t.buyOffer(0);
+      await t.buyOffer(1);
       t.ids[0]!.resolve(HOUSEHOLD_ID);
       await settle();
       if (ending === 'failed') t.starts[0]!.resolve({ ok: false, failure: 'conflict' });
@@ -828,7 +910,7 @@ describe('the Buy screen: a store that tells the server itself (step 75a2)', () 
   it('a receipt store’s purchase tells the server nothing before it (its receipt names the TV)', async () => {
     const t = setup({ start: true });
     await t.openBuy();
-    await t.buyOffer(1);
+    await t.buyOffer(0);
     t.ids.at(-1)!.resolve(HOUSEHOLD_ID);
     await settle();
     expect(t.buys.map((b) => b.args)).toEqual([['home', HOUSEHOLD_ID]]);
@@ -940,7 +1022,7 @@ describe('the Buy screen: a store that tells the server itself (step 75a2)', () 
 
   it('a One over a pass (a voucher’s): the pass still shown isn’t it, nor a pass ending later; licensed with no end is', async () => {
     const held = T0 + 30 * DAY;
-    const t = await paying(0, view({ state: 'licensed', ends: held, seats: 2, household: true }));
+    const t = await paying(1, view({ state: 'licensed', ends: held, seats: 2, household: true }));
     expect(t.pw.buys.map((b) => b.args)).toEqual([['one', HOUSEHOLD_ID]]);
     t.pw.buys[0]!.resolve({ ok: true });
     await settle();

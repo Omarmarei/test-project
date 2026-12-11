@@ -178,7 +178,7 @@ for (const { locale, tag } of [
       await remote.go('OK', 'licence-tvs/rows/0');
       await expect(page.getByTestId('licence-tvs')).toHaveAttribute('data-state', 'ready');
       expect(await text(page, 'licence-tvs-title')).toBe(words['licence.tvs']);
-      expect(await text(page, 'licence-tvs-line')).toBe(tag === 'ar' ? 'أجهزة التلفاز على هذا الترخيص: 3 من 5' : 'TVs on this licence: 3 of 5');
+      expect(await text(page, 'licence-tvs-line')).toBe(tag === 'ar' ? 'أجهزة التلفاز على رمز لابلو: 3 من 5' : 'TVs on your Lablo code: 3 of 5');
       expect(await rows(page)).toEqual([
         [ROOMS[0], false],
         [ROOMS[1], false],

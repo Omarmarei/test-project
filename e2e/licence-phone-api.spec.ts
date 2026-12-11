@@ -150,9 +150,9 @@ for (const { locale, tag, product, goodsid } of [
           await toSettingsRow(remote, 'licence');
           await remote.go('OK', 'licence/actions/0');
           for (let i = 1; i <= 3; i++) await remote.go(next, `licence/actions/${i}`);
-          await remote.go('OK', 'licence-buy/offers/0');
+          // Home first, the focus on One: no code yet (step 90b3).
+          await remote.go('OK', 'licence-buy/offers/1');
           expect(await testIds(page, '.licence__buttons [data-testid]')).toEqual(['licence-buy-phone', 'licence-buy-voucher', 'licence-buy-close']);
-          await remote.go('DOWN', 'licence-buy/offers/1');
           await remote.go('DOWN', 'licence-buy/actions/0');
           await remote.press('OK');
           await expect.poll(() => focus(page), { timeout: 30_000 }).toBe('licence-phone/actions/0');
@@ -241,8 +241,8 @@ for (const { locale, tag, product, goodsid } of [
           await remote.press('OK');
           await expect.poll(() => focus(page)).toMatch(/^licence\/actions\//);
           expect(await text(page, 'licence-bought-line')).toBe(words['licence.thanks']);
-          expect(await text(page, 'licence-heading')).toBe(words['licence.lifetime']);
-          expect(await licence(page)).toMatchObject({ state: 'licensed', ends: null, seats: 1, household: true });
+          expect(await text(page, 'licence-heading')).toBe(words[product === 'one' ? 'licence.one' : 'licence.home']);
+          expect(await licence(page)).toMatchObject({ state: 'licensed', ends: null, seats: 1, household: true, kind: product });
           await remote.go('BACK', settingsRow('licence'));
           // The real server's token for this TV: the product covers it, and the code holds it.
           const answer = await fetch(`${front.origin}/v1/licence/check`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(tvCheck) });

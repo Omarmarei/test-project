@@ -2,7 +2,7 @@ import type { ReadonlySignal } from '@preact/signals';
 import { batch, signal } from '@preact/signals';
 import { qrFits } from '@lablo/core/qr';
 import type { LicenceMailLinkResult, LicencePaymentStartResult, LicencePurchase, LicenceResult } from '@lablo/data/client';
-import type { DeviceInfo, Store, StoreOffer, StoreReceipt, StoreShelf } from '@lablo/platform-api';
+import type { DeviceInfo, Store, StoreOffer, StoreProduct, StoreReceipt, StoreShelf } from '@lablo/platform-api';
 import { PAYMENTWALL_STORE } from '@lablo/platform-api';
 import type { Navigator, Screen, TextEditor, ZoneSpec } from '@lablo/ui';
 import type { LicenceView } from '../licence-schedule';
@@ -15,9 +15,13 @@ import { createVoucher } from './voucher';
 
 /**
  * The Buy screen (RELAY step 74a3, decisions 2 and 3), licence.js's screen over the Licence page
- * ("Buy a licence") or the lock card (Buy): what a licence is for (5 TVs) and the refund (14
- * days), the store's offers (a One and a Home, each at the store's own price text),
- * then "I have a voucher" (voucher.ts) and "Close".
+ * ("Buy a licence") or the lock card (Buy): the promise (paid once, moves to the next TV, a refund
+ * within 14 days), the store's offers (a Home and a One, each at the store's own price text), then
+ * "I have a voucher" (voucher.ts) and "Close".
+ * - **The offers (decision 20, RELAY step 90b3, Q4):** Home first whatever the store's order
+ *   (`homeFirst`); the focus starts on Home when the Lablo code holds 2 or more TVs, else on One
+ *   (`focusedOffer`). A TV in its trial or locked on a code whose One covers another TV reads so
+ *   above the promise.
  *
  * - **The shelf:** read from the platform's store at each opening (loading first). No store (Tizen
  *   and webOS until steps 76a and 75a), or one that can't sell here or doesn't answer: no offers, a
@@ -91,6 +95,30 @@ export function paidArrived(view: LicenceView | null): boolean {
   return view !== null && view.state === 'licensed' && view.ends === null;
 }
 
+/** The offers' order (decision 20, RELAY step 90b3, Q4): Home first, then One. */
+export const OFFER_ORDER: readonly StoreProduct[] = ['home', 'one'];
+
+/** `found` with its offers in `OFFER_ORDER`, whatever the store's order (one it doesn't name: after them, as listed). */
+export function homeFirst(found: StoreShelf): StoreShelf {
+  const offers: StoreOffer[] = [];
+  for (const product of OFFER_ORDER) for (const offer of found.offers) if (offer.product === product) offers.push(offer);
+  for (const offer of found.offers) if (OFFER_ORDER.indexOf(offer.product) < 0) offers.push(offer);
+  return { country: found.country, offers };
+}
+
+/** A Lablo code with this many TVs or more starts the focus on Home (Q4). */
+export const HOME_FOCUS_TVS = 2;
+
+/**
+ * The offer the focus starts on (Q4): Home when the Lablo code holds `HOME_FOCUS_TVS` TVs or more
+ * (`view.seats`), otherwise One; the first offer when that one isn't on the shelf.
+ */
+export function focusedOffer(offers: readonly StoreOffer[], view: LicenceView | null): number {
+  const product: StoreProduct = view !== null && view.seats >= HOME_FOCUS_TVS ? 'home' : 'one';
+  for (let i = 0; i < offers.length; i++) if (offers[i]!.product === product) return i;
+  return 0;
+}
+
 /** Whether a licence can be bought for `view`: a trial, a lock, or a pass (a licence with no end has nothing to add). */
 export function buyable(view: LicenceView | null): boolean {
   if (view === null) return false;
@@ -146,6 +174,8 @@ export interface BuyScreen {
   readonly english: boolean;
   /** "Buy on your phone" is offered at this opening (step 78w4b2a). */
   readonly web: ReadonlySignal<boolean>;
+  /** The licence's state (the page's): the screen says when the Lablo code's Ones cover other TVs (step 90b3). */
+  readonly view: ReadonlySignal<LicenceView | null>;
   readonly voucher: VoucherScreen;
   /** "Buy on your phone"'s QR screen. */
   readonly phone: PhoneScreen;
@@ -189,10 +219,10 @@ export function createBuy(options: BuyOptions): BuyScreen {
     if (mine !== loads) return;
     batch(() => {
       // A receipt's purchase names the country: a receipt store's shelf without one is none.
-      shelf.value = found !== null && found.country === null && store?.id !== PAYMENTWALL_STORE ? null : found;
+      shelf.value = found === null || (found.country === null && store?.id !== PAYMENTWALL_STORE) ? null : homeFirst(found);
       phase.value = 'ready';
     });
-    if (offers().length > 0) show('offers', 0);
+    if (offers().length > 0) show('offers', focusedOffer(offers(), licence.view.peek()));
     else show('actions', 0);
   };
 
@@ -236,7 +266,7 @@ export function createBuy(options: BuyOptions): BuyScreen {
       return;
     }
     // The offers once they are posted (the household was there: no code is made).
-    shelf.value = found;
+    shelf.value = homeFirst(found!);
     made = false;
     for (const one of receipts) {
       pending = { country, store: store.id, product: one.product, receipt: one.receipt };
@@ -488,6 +518,7 @@ export function createBuy(options: BuyOptions): BuyScreen {
     notice,
     english: store?.id === PAYMENTWALL_STORE,
     web,
+    view: licence.view,
     voucher,
     phone,
     get screen() {

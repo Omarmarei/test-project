@@ -29,7 +29,7 @@
  *
  * TV code (a worker bundle): no `split`, array destructuring or object spread.
  */
-import type { LicenceTokenDoc } from '@lablo/protocol/licence';
+import type { CodeLicence, Licence, LicenceTokenDoc } from '@lablo/protocol/licence';
 import { RULE_DAY_MS, trialEndsAt } from '@lablo/protocol/rules';
 import type { PolicyLicence } from './config-policy';
 
@@ -55,7 +55,21 @@ export interface LicenceStatus {
   now: number;
   /** When the state changes by itself (trusted time), `null` when only a check changes it. */
   changesAt: number | null;
+  /**
+   * The licence that covers this TV while it is `licensed` (decision 20, RELAY step 90b3): a One, a
+   * Home (an upgrade's included) or a pass. Absent in the other states.
+   */
+  kind?: LicenceHeld;
+  /**
+   * What the TV's Lablo code holds (the token's `codeLicence`), whether or not it covers this TV,
+   * while the token holds: a TV in its trial or locked on a code with a One learns that the One
+   * covers another TV. Absent with no token, past its hold, or a code that holds nothing.
+   */
+  code?: CodeLicence;
 }
+
+/** The kinds of licence that cover a TV (protocol's token `licence`). */
+export type LicenceHeld = Licence['kind'];
 
 export interface LicenceStatusInput {
   policy: PolicyLicence | null;
@@ -88,22 +102,32 @@ function earlier(a: number, b: number | null): number {
   return b !== null && b < a ? b : a;
 }
 
+/** `found` with the code's holding (`code`, step 90b3) when there is one. */
+function withCode(found: LicenceStatus, code: CodeLicence | undefined): LicenceStatus {
+  if (code !== undefined) found.code = code;
+  return found;
+}
+
 /** The state from a token that still holds (`now` before `holds`); `refused`: a `locked` token's reason. */
 function fromToken(token: LicenceTokenDoc, now: number, holds: number, refused: LicenceLockReason): LicenceStatus {
   const seats = token.seats;
+  const code = token.codeLicence;
   if (token.state === 'trial') {
-    if (now >= token.trialEnds) return status('locked', null, 'over', seats, now, holds);
-    return status('trial', token.trialEnds, null, seats, now, earlier(holds, token.trialEnds));
+    if (now >= token.trialEnds) return withCode(status('locked', null, 'over', seats, now, holds), code);
+    return withCode(status('trial', token.trialEnds, null, seats, now, earlier(holds, token.trialEnds)), code);
   }
   if (token.state === 'licensed') {
     const licence = token.licence;
+    let found: LicenceStatus;
     // Only a pass ends (decision 20: a One and a Home are paid once).
-    if (licence.kind !== 'pass') return status('licensed', null, null, seats, now, holds);
-    if (now >= licence.until) return status('locked', null, 'over', seats, now, holds);
-    return status('licensed', licence.until, null, seats, now, earlier(holds, licence.until));
+    if (licence.kind !== 'pass') found = status('licensed', null, null, seats, now, holds);
+    else if (now >= licence.until) return withCode(status('locked', null, 'over', seats, now, holds), code);
+    else found = status('licensed', licence.until, null, seats, now, earlier(holds, licence.until));
+    found.kind = licence.kind;
+    return withCode(found, code);
   }
-  if (token.state === 'locked') return status('locked', null, refused, seats, now, holds);
-  return status('exempt', null, null, seats, now, holds);
+  if (token.state === 'locked') return withCode(status('locked', null, refused, seats, now, holds), code);
+  return withCode(status('exempt', null, null, seats, now, holds), code);
 }
 
 /** The licence's state for the app; see the module's comment. */

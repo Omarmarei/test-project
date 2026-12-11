@@ -1,73 +1,76 @@
-# Lablo IPTV: relay leg 451 opening prompt (written 2026-12-10 ~23:55 Cairo by leg 450)
+# Lablo IPTV: relay leg 454 opening prompt (written 2026-12-11 ~04:30 Cairo by leg 453)
 
 You are the next leg of relay run `iptv-20261101-214120`. Worktree `D:/Claude Code PlayGround/IPTV-relay-20261101-214120` (`<wt>` below), branch `relay/iptv-20261101-214120`, repo **`Omarmarei/test-project`** (private; the old `Omarmarei/Lablo` is the archived `Lablo-archive`; never create a repo named `Lablo`).
 
 **Lablo** is a content-free IPTV player (M3U and Xtream only) for Samsung Tizen and LG webOS TVs, in English, Arabic (RTL), French and Spanish, launching in the GCC and North America.
-- **Phase 2** ([docs/PLAN-2.md](docs/PLAN-2.md)) builds **Lablo 1.1**. **v1** is git tag `v1` (`e67c6e1` since the 2026-12-10 rewrite): never move or delete it.
-- Everything that waits on Omar is in `D:/Claude Code PlayGround/Lablo-docs/omar-checklist.md` (private repo `Omarmarei/Lablo-docs`): link it, don't copy it. Pull before editing, commit with the no-reply address, push its `main` directly.
-- **Commit IDs and PR numbers written before 2026-12-10 are the archive's:** map one with `grep ^<old id> "D:/Claude Code PlayGround/Lablo-docs/rewrite/commit-map.txt"`. PR numbers here restart at #1 (#4 is the latest, merged).
+- **Phase 2** ([docs/PLAN-2.md](docs/PLAN-2.md)) builds **Lablo 1.1**. **v1** is git tag `v1` (`e67c6e1`): never move or delete it.
+- Everything that waits on Omar is in `D:/Claude Code PlayGround/Lablo-docs/omar-checklist.md` (private repo `Omarmarei/Lablo-docs`): link it, don't copy it.
+- Commit IDs and PR numbers written before 2026-12-10 are the archive's (`Lablo-docs/rewrite/commit-map.txt`). PR numbers here restart at #1 (**#5 is the latest, merged**).
 
-## Your step: RELAY step 90b1, continued ("Left in 90b1" item 2a, then 3, then 4)
-Read **RELAY.md lines 5826–5861** (90b1: its Done-when, the progress blocks of legs 447–**450**, and "Left in 90b1") and **5862–5864** (90b2, with **Omar's word given ahead and its conditions**). Only if you need the why: 5769–5788 (decision 20) and 5789–5825 (Omar's Q1–Q7). Nothing else of the plan.
-- **Done:** leg 447 `f82ca3f` (kinds, `codeCover`, the migration `apps/web/prisma/migrations/20261210120000_one_and_home/`, applied nowhere); leg 448 `83be6ad` (`POST /v1/licence/payment`); leg 449 `2c69df26` (the start's e2e); **leg 450 `ef327509`**: the One/Home rename everywhere (source + ~90 test files, crypto vectors regenerated, docs), a mail throw on an old `pass` order fixed, 90b2 rehearsed on local Docker (all as planned; script `<wt>/artifacts/450-tools/rehearse-90b2.mjs`, gitignored). Checks on it: `pnpm test` 21066 passed, `pnpm typecheck` green, `pnpm test:web` 629 passed, eslint on all 120 changed files, rights-names; fake-server TV e2e 39 + text-fit 8 green.
-- **Next, in order:**
-  1. **Item 2a, the e2e not run yet** (`pnpm build:web` was run on this tree before the last small source edits in `lost-code.ts`/`buyer-mail.ts`/`stand-in`: **rebuild first**). With `playwright.web.config.ts` (runbook web.md "e2e"): TV `e2e/licence-{buy,mail,paymentwall,phone,reinstall,samsung,two-tvs,voucher,website}-api.spec.ts`, `e2e/sync-tvs-api.spec.ts`; website `apps/web/e2e/{buy,licence,remind,lost-code}.spec.ts`. Then `pnpm build:tv` and `e2e/crypto-vectors.spec.ts` (the vectors changed). Agents wrote these specs and could not run them: expect fixes. Agent D's notes: three `-api` specs now send an extra licence check from Node (`tvId`, `secret`, `platform`, `appVersion`); `licence-mail-api` now redeems a pass voucher (the reminders row shows only for a licence that ends).
-  2. **Item 3, the admin CLI** (plan in RELAY's "Left in 90b1" item 3): `LicenceRow`/`LICENCE_FIELDS` + `tvIdHash`, `coveredTvIdHash` (`apps/web/src/server/reissue.ts:19-29`); `licenceLines` prints `covers TV <hash> first` for a `one`; `refundCommand` (`apps/web/admin/licence-cli.ts:378-415`, both paths, dry run too) lists each `upgrade` the refund leaves with no `one` and its `pnpm licence refund --licence N`; "Made 1 one voucher" reads "Made 1 One voucher" (`licence-admin.web.test.ts:194, 201, 215, 218, 223`). Tests in `licence-admin.web.test.ts`; exact-row tests may need the two new fields.
-  3. **Item 4:** the PR, CI, 90b2 on production under Omar's conditional word, the merge (below).
-- At the context check, make a mid-step stop: commit only green work, update the progress block under 90b1, hand over.
+## What leg 453 did (don't redo)
+- **Committed 90b3a's source with its unit tests green** (`ef10f3ef`): leg 452's source plus `buy.test.ts` (Home-first shelves `SHOWN`/`PW_SHOWN`; tests of `OFFER_ORDER`, `HOME_FOCUS_TVS`, `homeFirst`, `focusedOffer`; the focus by seats 1/2/5 with either store order; `page.buy.view`; the elsewhere line above the promise in en and ar), `household.test.ts`, `seats.test.ts`, `licence-schedule.test.ts` (`onesElsewhere`, `licenceViewOf` carrying `kind`/`code`). `LabloLicenceView` (`apps/tv/src/env.d.ts`, `e2e/lablo-test.d.ts`) has optional `kind` and `code`. The whole `pnpm test` (21094), `pnpm typecheck`, eslint and rights-names were green.
+- **Edited every licence e2e** for the new Buy screen and headings (same commit). The rule: no code or 1 TV → the Buy screen opens on `licence-buy/offers/1` (One); Home is `UP` to `offers/0`; "I have a voucher" is `DOWN` to `actions/0` straight from One; headings `licence.one`/`licence.home` per the product (`kind` in `toMatchObject` where useful). `text-fit.spec.ts:926` needed no change (its TV's code holds 5 TVs there, so the focus is on Home as before).
+- **The 11 fake-server licence specs ran green** (38 tests, 1.6 min): `licence-buy, -lock, -paymentwall, -phone, -reinstall, -reviewer, -samsung, -seats, -two-tvs, -household, licence.spec`.
+- RELAY.md: progress block "Progress (leg 453 …)" under 90b3 and the log row; commits `67e2b7aa`, `791c9d16`. All pushed.
+
+## Your step: finish 90b3a (RELAY step 90b3), then 90b3b if room
+Read **RELAY.md: grep `Progress (leg 453`** and read from there to the line `**90b3b (next leg):**` (about 6 lines: what's done and the ordered "Left" list (a)–(f)). For the words and the screens table, grep `Leg 452's plan` (about 15 lines above it) only if you need them.
+
+**Next, in order:**
+1. **(a) The `*-api` e2e** (`playwright.web.config.ts`; `pnpm build:web` first; Docker's `lablo-web-*` containers up, else `pnpm web:db` and `pnpm web:stand-ins`): `licence-{buy,paymentwall,phone,reinstall,samsung,voucher,website,two-tvs}-api.spec.ts`. Run them in the background, one run. Fix what fails (the edits follow the rule above; the real server gives a One's TV `kind: 'one'`).
+2. **(b) The new `*-api` e2e of the uncovered TV** (design in RELAY's "Left" (b)): the page is TV B (en-US), front serving `lockingLicence(42, Date.now() - DAY)`, checks aborted then unrouted (copy `licence-two-tvs-api.spec.ts:166-200`); B makes a code (`makeCode`, `e2e/two-tvs.ts`); the test plays TV A (`licenceKeys(random)`, `POST /v1/licence/seat`, then `POST /v1/licence/redeem` with a `--kind one` voucher: a seated TV's voucher licenses the household, covering A); B's `checkNow` → trial, seats 2, `code: { kind: 'one', ones: 1 }`; `licence-elsewhere` on the Licence page; the Buy screen on `offers/0` with `licence-buy-elsewhere`; then end B's trial on `lablo_e2e` only (`UPDATE "Trial" SET "firstSeen"`/`"lockFrom"` back 43 days; trial = lockFrom + 42 days, `apps/web/src/server/licence.ts:398-410, 456`) → the lock card's `licence-lock-elsewhere`. Look at its screenshots.
+3. **(c) Text-fit** of the Licence page, lock card and Buy screen with the elsewhere line in en/ar/fr/es at Larger text (`text-fit.spec.ts` ~:732-1010 has no One code: write the longest line in with `page.evaluate`, as it does for other lines).
+4. **(d) Mutants, listed before the run:** `homeFirst` keeping the store's order; `HOME_FOCUS_TVS` = 3; `onesElsewhere` counting a licensed TV; `withCode` dropped; `ones === 1` choosing the plural; each kill read (which assertion failed).
+5. **(e) 90b3b** (Samsung Q5, RELAY's 90b3b line), **(f)** the PR with CI (below). At the context check: commit only green work, update the progress block under 90b3, hand over.
 
 ## Git state to expect
-- `<wt>` on `relay/iptv-20261101-214120` at this handover's commit, on top of `ef327509` → `0a1b58d6` → `907d08f1` → `2c69df26` …, based on `87f8e15` (main's merge of #4). Pushed. `origin/main` = `87f8e15`. Clean tree.
-- Untracked but gitignored: `artifacts/447-tools/mutate-cover.mjs`, `artifacts/448-tools/mutate-start.mjs`, `artifacts/449-tools/rename-wip.patch` (obsolete now), `artifacts/450-tools/rehearse-90b2.mjs`.
-- The repo **PRIVATE**; no PR open; `core.hooksPath` = `.githooks`. Docker's `lablo-web-*` containers up (postgres healthy). Local databases `lablo_test_a`/`lablo_test_b` exist from the agents' runs (harmless; dropped by their next run).
-- Before pnpm or node tools: `export NODE_OPTIONS="--require \"D:/Claude Code PlayGround/IPTV-relay-20261101-214120/.cache/rollup-wasm/hook.cjs\""`. For e2e, `export LABLO_E2E_PORT=5395`. A single web test file: `pnpm exec vitest run -c vitest.web.config.ts <file>` from `<wt>`.
+- `<wt>` on `relay/iptv-20261101-214120` at this handover's commit, on top of `791c9d16` → `67e2b7aa` → `ef10f3ef` → `41a9462f` → `8bfff404` → … → `5ee686af` (main's merge of #5). Pushed. `origin/main` = `5ee686af`. Working tree clean.
+- Gitignored tools: `artifacts/452-tools/90b3a-wip.patch` (now committed work; ignore it), `artifacts/451-tools/`, older `446-`/`447-`/`448-`/`450-tools`.
+- The repo **PRIVATE**; no PR open; `core.hooksPath` = `.githooks`.
+- Before pnpm or node tools: `export NODE_OPTIONS="--require \"D:/Claude Code PlayGround/IPTV-relay-20261101-214120/.cache/rollup-wasm/hook.cjs\""` (a literal D:/ path: `$PWD` gives `/d/…`, which Node can't load). For e2e, `export LABLO_E2E_PORT=5395`. A single web test file: `pnpm exec vitest run -c vitest.web.config.ts <file>` from `<wt>`.
 
 ## CI and the merge (every PR)
-1. **Scan:** `node "<wt>/.github/scripts/secrets-scan.mjs" --remotes --not origin/main` (no output, exit 0 = clean), after the push too.
-2. Push while private; flip public **alone in its Bash call** (`gh repo edit Omarmarei/test-project --visibility public --accept-visibility-change-consequences`); `gh pr create -R Omarmarei/test-project --base main --head relay/iptv-20261101-214120 --body-file …`; poll `gh pr checks <N> -R Omarmarei/test-project --json name,bucket --jq …` in a bounded background loop (15 checks). PR #4's took ~22 minutes.
-3. **Green:** flip private; then 90b2 on production under Omar's conditional word (dry run with `<wt>/artifacts/446-tools/prod-counts.cjs`, copied and changed; apply; query `pg_constraint` and `information_schema.columns`); then flip public, `gh pr merge <N> -R Omarmarei/test-project --merge` **alone in its call**, confirm `gh api repos/Omarmarei/test-project/pulls/<N> --jq .merged`, flip private alone in its call. **Never merge 90b1 before the migration is applied** (every merge deploys; the code reads the new column and the new table).
-4. `gh api repos/Omarmarei/test-project/commits/<sha>/status` until Vercel is success (~1 minute); a live check on lablo.net (and `POST https://lablo.net/v1/licence/payment` with a bad body answering 400, not 404).
-5. Fetch, `merge --ff-only origin/main`, tick, commit, push while private.
-6. **Step 91's last check rides on this PR:** it ticks when CI passes with no rerun of `config-blocklist-play` or `reminders` (RELAY 5757–5768); a failure there reopens step 91 (read the trace first).
+1. **Scan:** `node "<wt>/.github/scripts/secrets-scan.mjs" --remotes --not origin/main` (exit 0 = clean), after the push too.
+2. Push while private; flip public **alone in its Bash call** (`gh repo edit Omarmarei/test-project --visibility public --accept-visibility-change-consequences`); `gh pr create -R Omarmarei/test-project --base main --head relay/iptv-20261101-214120 --body-file …`; wait with a bounded background loop (write a script: 60 tries × 60 s, break when ≥ 11 checks and none pending). 15 checks, about 22 minutes.
+3. **A failure:** read the failed job's log (`gh run view <run> --log-failed`) first. A text-fit or reminders failure at XX:59 UTC is the known trap: `gh run rerun <run> --failed`.
+4. **Green:** flip private; flip public, `gh pr merge <N> -R Omarmarei/test-project --merge` **alone in its call**, confirm `gh api repos/Omarmarei/test-project/pulls/<N> --jq .merged`, flip private alone in its call. Merges need no word from Omar.
+5. `gh api repos/Omarmarei/test-project/commits/<sha>/status` until Vercel is success (~1 minute); a live check on lablo.net.
+6. Fetch, `merge --ff-only origin/main`, tick, commit, push while private.
 
 ## Decisions taken (don't re-argue)
-- **2026-12-10, Omar, step 90's questions (all option 1):** Q1 a One covers the TV that paid or typed its code; Q2 the pass is a voucher kind only; Q3 beta vouchers are Home; Q4 Home first on the trial-ended screen, focus on Home with 2+ TVs; Q5 One, Home and the upgrade as Samsung Non-consumables; Q6 the pass reminder mails, the TV's "Get reminders by email" and `/remind` go (code mail and "Lost your code?" stay); Q7 "Buy on your phone" from Egypt at Egypt's price from launch (QR route only until 90e).
-- **2026-12-10, Omar:** the 90b2 migration's word given ahead, with conditions (RELAY 90b2: 0 rows in Licence, Voucher and WebOrder on the day's rolled-back dry run, no `LABLO_WEB_PRICES`, no `LABLO_STORE_*`, the migration as planned; after CI green, before the merge; anything else is needs-you with the counts); "always merge without my confirmation"; no more secrets reminders; the history rewrite into `test-project`; cap 700.
-- **Engineering choices (Omar can overrule):** coverage computed at every token, never stored; the TV records its own payment start; `WEB_PRODUCTS` one/home, the TV's `STORE_PRODUCTS` one/home, floors 3/5/2 US$, draft words until 90b3/90b4; **leg 450:** the migration keeps `pass` in `WebOrder_kind` (as planned, so Omar's word holds), and the mail queries skip a `pass` order instead; a TV's own running pass counts as covered, so the code's One goes to another TV (covers more TVs).
+- **2026-12-10, Omar, step 90's questions (all option 1):** Q1 a One covers the TV that paid or typed its code; Q2 the pass is a voucher kind only; Q3 beta vouchers are Home; Q4 Home first on the trial-ended screen, focus on Home with 2+ TVs, the promise line; Q5 One, Home and the upgrade as Samsung Non-consumables; Q6 the pass reminders go (code mail and "Lost your code?" stay); Q7 "Buy on your phone" from Egypt at Egypt's price from launch.
+- **Omar:** "always merge without my confirmation"; no more secrets reminders; cap 700. Production migrations stay his word each time.
+- **Leg 452's engineering choices (Omar can overrule):** a TV locked `over` is always past its own trial, so the lock says "Your free trial has ended"; the One-elsewhere line has two keys (one One / several) instead of an ICU plural; the upgrade offer stays in 90c2; 90b3b hides One on Samsung for an account whose list holds an applied One.
+- Earlier: coverage computed at every token, never stored; `WEB_PRODUCTS` one/home; the TV's `STORE_PRODUCTS` one/home (the upgrade joins in 90c2); a TV's own running pass counts as covered.
 
 ## Gotchas
-- **New (leg 450):** `pnpm typecheck` stops at the root tsc's first failure; `pnpm -r --no-bail --workspace-concurrency=4 run typecheck` lists every package's errors.
-- **New (leg 450):** `| tail` hides eslint's exit code: read its output, not `$?`.
-- **New (leg 450):** `pnpm test:web` takes `LABLO_TEST_DATABASE=lablo_test_<x>` for a second run at once (memory `iptv-web-backend-gotchas.md`, with the migration-rehearsal recipe).
-- **New (leg 450):** any new raw SQL read of `WebOrder.kind` must filter `kind IN ('one','home')` (an old `pass` row has no website words).
-- The e2e config server's licence stand-in answers only its listed paths: `/v1/licence/payment` falls through, the TV's start fails, and the buy goes on. It gives every TV the household's licence (it doesn't model which TV a One covers) and keeps a Home over a later One.
-- The real-API e2e reads `lablo_e2e` through `pg` loaded from `apps/web` (`createRequire(path.join(WEB, 'package.json'))('pg')`), as `licence-paymentwall-api.spec.ts` does. The phone QR's POST order is household 200, payment 204, mail-link 200.
-- The TV licence page still heads a One or a Home "Lifetime licence" (`licence.lifetime`, until 90b3); website words are drafts (90b4); `/remind`, the QR reminders box and `reminders.ts`' pass words stay until Q6's step.
-- The licence worker's `exchange` counts only 200 and 409 as answers: a 204 comes back as `{ failure: 'status', status: 204 }`.
-- A voucher code in a test is 12 Crockford characters (no I, L, O, U). Coverage tests insert licence rows straight into the database; a token carries `codeLicence` for a TV on a code that holds something.
+- **New (leg 453):** after removing a catalog key, tsc misses specs whose `words` is typed loosely (`a.words` in `two-tvs.ts`, `CATALOG[tag]`): also `grep -rn "<key>" e2e apps tools test`, and grep the old sentence (`'TVs on this licence'`) for literal oracles. Saved to memory (iptv-ui-test-gotchas).
+- **New (leg 453):** the licence stand-in counts the household's seats unless `next` names `seats` (`tools/engines/src/licence-stand-in.ts:447-457`): a spec's seat count at a later screen is every `config.licence.seat()` before it. In VNode tests, rows carry `testId`, plain elements `data-testid`.
+- **Leg 452:** the step's context runs out early; commit at each green point. `Edit` on French catalog lines: they hold no-break spaces (`14\u00a0jours`), so copy `old_string` only up to the character before one. A new field on `LicenceStatus` stays optional and set only when present (old `toEqual` literals).
+- The auto-mode classifier refuses `prisma migrate deploy` on production in a background leg even with Omar's word given ahead: stop as needs-you, run it in his tab.
+- `pnpm typecheck` stops at the root tsc's first failure; `pnpm -r --no-bail --workspace-concurrency=4 run typecheck` lists every package's errors; root: `pnpm exec tsc -p tsconfig.json --noEmit`. `| tail` hides eslint's exit code: send output to a log in `$CLAUDE_JOB_DIR/tmp` and echo `$?`.
+- The e2e config server's licence stand-in answers only its listed paths, gives every TV the household's licence, keeps a Home over a later One and never sends `codeLicence`: the elsewhere line is real only in the `*-api` specs. The licence worker's `exchange` counts only 200 and 409 as answers.
+- A voucher code in a test is 12 Crockford characters (no I, L, O, U).
 - Never write `rm` on a path built with `..` or a variable; change files with Edit/Write, never a heredoc script.
-- Read-only production query: `node "<wt>/artifacts/446-tools/prod-counts.cjs" "D:/My Secrets/Lablo/production.env" "<wt>/apps/web"` (`BEGIN READ ONLY … ROLLBACK`). 0 rows in the licence tables on 2026-12-10.
-- Reading a CI trace: `gh api repos/Omarmarei/test-project/actions/artifacts/<id>/zip > a.zip`, unzip, then `trace.zip`; memory `iptv-ui-test-gotchas.md`.
-- GitHub outage probe: `POST repos/Omarmarei/Lablo-docs/pulls -f head=no-such-branch-451 …` (500 down, 422 back). Never leave the repo public while waiting.
-- Foreground `sleep` is refused; `MSYS_NO_PATHCONV=1` for `/path` args; `pnpm --dir apps/web start` survives TaskStop (`taskkill /T /F`).
-- **No `jq`:** `gh … --jq`. Never run prettier; `git commit -F`; no `cd X && …` compounds; never end a reply on a status line without a tool call.
+- Read-only production query: `node "<wt>/artifacts/446-tools/prod-counts.cjs" "D:/My Secrets/Lablo/production.env" "<wt>/apps/web"`.
+- Foreground `sleep` is refused; `MSYS_NO_PATHCONV=1` for `/path` args; `pnpm --dir apps/web start` survives TaskStop (`taskkill /T /F`). **No `jq`:** `gh … --jq`. Never run prettier; `git commit -F`; no `cd X && …` compounds; never end a reply on a status line without a tool call (waiting on a background run's notice is fine).
 - **Before every commit:** whole `pnpm test` and `pnpm typecheck`, eslint on touched files, rights-names after `git add`, `git diff --cached --name-only`.
-- **Known flakes:** XX:59 text-fit; player-media.spec.ts:937, live-preview.spec.ts:235, search-throttled.spec.ts:217; under load phone-remote-api.spec.ts:2203, remote-page-api.spec.ts:2449, licence-phone-api.spec.ts:107.
-- **Production has no `LABLO_WEB_PRICES` and no `LABLO_STORE_*`:** `/buy` is a 404 there.
-- **The LG:** standby without warning; mute after every launch; ares tools via `pnpm --dir "<wt>/tools/device" exec ares-*`.
+- **Known flakes:** XX:59 text-fit and reminders; player-media.spec.ts:937, live-preview.spec.ts:235, search-throttled.spec.ts:217; under load phone-remote-api.spec.ts:2203, remote-page-api.spec.ts:2449, licence-phone-api.spec.ts:107.
+- **TV UI:** never edit TV sources while e2e runs (e2e specs and RELAY.md are fine); text-fit every changed screen in en/ar/fr/es with Larger text; row and list CSS changes run `pnpm verify:engines --self-test` locally (Docker). UI steps end with a "press these keys" checklist for Omar (`pnpm dev`).
+- **The LG:** standby without warning; mute after every launch.
 - **Secret files:** `D:\My Secrets\Lablo\production.env` and `vercel.env`: only in commands that print names and shapes.
 
 ## Working rules
 - **Never call EnterWorktree. Never leave the leg with the repo public.**
-- Production migrations, production data writes and SQL writes need Omar's word; 90b2's is given ahead only under the conditions in RELAY's 90b2.
+- Production migrations, production data writes and SQL writes need Omar's word each time (the `lablo_e2e` test database is not production).
 
 ## Carry-forward reminders for Omar
-- **Samsung follow-up:** he posts it on the reopened ticket (Q3 yes/no with Checkout present; confirm `sbox-checkoutapi` as DEV); record the answer in `Lablo-docs/store/payments-questions.md`.
+- **Prices (decision 20):** the migration no longer blocks `LABLO_WEB_PRICES` or the store keys, but the TV's and the website's words are drafts until 90b3 and 90b4 merge: setting prices earlier opens the sale with the drafts.
+- **Samsung follow-up:** he posts it on the reopened ticket (Q3 yes/no with Checkout present; confirm `sbox-checkoutapi` as DEV); record the answer in `Lablo-docs/store/payments-questions.md`. Worth adding: what `buyItem` answers when an account buys a Non-consumable it already owns.
 - **Step 42's 8 h LG soak** stays open: it needs a TV that stays awake.
-- **Pricing (step 90):** he enters the prices in Samsung DPI, Paymentwall and production's `LABLO_WEB_PRICES` (checklist item "The prices (decision 20)", updated by leg 450 with the ids `LABLO_ONE`, `LABLO_HOME`, `LABLO_HOME_UPGRADE`, the keys `one`/`home` and the floors). **Until 90b2 is applied, he must not set `LABLO_WEB_PRICES` or store keys.**
-- **Step 89:** the mark is provisional until he gives a logo; French and Spanish words are drafts; Vercel skips PR previews (his setting).
+- **Step 89:** the mark is provisional until he gives a logo; French and Spanish words are drafts (90b3's new French, Spanish and Arabic lines too).
 - **Waiting on others:** Paymentwall's reply; when it answers, ask whether it covers LG apps sold in the US and the Gulf.
 - **His next manual items** (omar-checklist): brief the lawyer (terms change with One and Home, 90b5); the Samsung Partner application and DPI bank details once the registration number arrives; French and Spanish reviewers; beta testers.
 - **At the first paid sale:** Vercel Pro, Workers Paid with the spend limits, Neon Launch if needed.
 - **The config expires on 2027-06-07.**
-- **The cap is 700:** leg 451 is next, 250 left.
+- **The cap is 700:** leg 454 is next, 247 left.

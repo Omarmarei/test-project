@@ -97,13 +97,13 @@ async function onPaymentwall(page: Page, remote: RemoteDriver, locale: string): 
   await expect.poll(() => licence(page).then((v) => (v === null ? null : [v.state, v.seats, v.household])), { timeout: 20_000 }).toEqual(['trial', 0, false]);
 }
 
-/** Settings › Licence › "Buy a licence" (with no seat: after Check now, Make, Type), the focus on the first offer. */
+/** Settings › Licence › "Buy a licence" (with no seat: after Check now, Make, Type), the focus on One (Home first, no code: step 90b3). */
 async function openBuy(page: Page, remote: RemoteDriver, next: 'LEFT' | 'RIGHT'): Promise<void> {
   await openSettings(remote, next);
   await toSettingsRow(remote, 'licence');
   await remote.go('OK', 'licence/actions/0');
   for (let i = 1; i <= 3; i++) await remote.go(next, `licence/actions/${i}`);
-  await remote.go('OK', 'licence-buy/offers/0');
+  await remote.go('OK', 'licence-buy/offers/1');
 }
 
 /** OK on the focused offer: the create, then Paymentwall's form open. */
@@ -138,8 +138,8 @@ for (const { locale, tag } of [
     await test.step("the Buy screen: Paymentwall's prices; in Arabic, that its screens are in English", async () => {
       await openBuy(page, remote, next);
       expect(await offers(page)).toEqual([
-        [words['licence.one'], '$12.99'],
         [words['licence.home'], '$24.99'],
+        [words['licence.one'], '$12.99'],
       ]);
       if (tag === 'ar') expect(await text(page, 'licence-buy-english')).toBe(AR['licence.paymentEnglish']);
       else await expect(page.getByTestId('licence-buy-english')).toHaveCount(0);
@@ -153,7 +153,7 @@ for (const { locale, tag } of [
     await test.step('a Home: a create, then its form with the household id in hex; every key is the form\'s', async () => {
       config.licence.household = { state: 'trial', trialEnds: Date.now() + 40 * DAY };
       config.licence.next = { state: 'trial', trialEnds: Date.now() + 40 * DAY };
-      await remote.go('DOWN', 'licence-buy/offers/1');
+      await remote.go('UP', 'licence-buy/offers/0');
       await toForm(page, remote);
       const id = household();
       expect((await paymentwallRecord(page))?.forms).toEqual([{ productId: 'LABLO_HOME', userId: Buffer.from(id, 'base64url').toString('hex') }]);
@@ -189,7 +189,8 @@ for (const { locale, tag } of [
     await test.step('"Done": the page says licensed with no end, and thanks', async () => {
       await remote.press('OK');
       await expect.poll(() => focus(page)).toMatch(/^licence\/actions\//);
-      expect(await text(page, 'licence-heading')).toBe(words['licence.lifetime']);
+      expect(await text(page, 'licence-heading')).toBe(words['licence.home']);
+      expect(await text(page, 'licence-line')).toBe(words['licence.homeLine']);
       expect(await text(page, 'licence-bought-line')).toBe(words['licence.thanks']);
       expect(await licence(page)).toMatchObject({ state: 'licensed', ends: null, seats: 1, household: true });
       await remote.go('BACK', settingsRow('licence'));
@@ -256,7 +257,7 @@ test('the viewer leaves Paymentwall\'s form; a One whose licence comes late: "Ch
     await remote.press('BACK');
     await expect(buy).toHaveAttribute('data-phase', 'ready', { timeout: 15_000 });
     await expect(buy).toHaveAttribute('data-notice', '');
-    await remote.expectFocus('licence-buy/offers/0');
+    await remote.expectFocus('licence-buy/offers/1');
     expect(await paymentwallStyles(page)).toEqual({ disabled: [true], shown: false });
     expect(checks()).toBe(before);
   });
@@ -283,9 +284,9 @@ test('the viewer leaves Paymentwall\'s form; a One whose licence comes late: "Ch
     await remote.press('OK');
     await expect.poll(() => focus(page), { timeout: 30_000 }).toMatch(/^licence\/actions\//);
     expect(await text(page, 'licence-bought-line')).toBe(ENGLISH['licence.thanks']);
-    // A One has no end: the page's heading for a licence with no end.
-    expect(await licence(page)).toMatchObject({ state: 'licensed', ends: null, seats: 1, household: true });
-    expect(await text(page, 'licence-heading')).toBe(ENGLISH['licence.lifetime']);
+    // A One has no end: its own heading (step 90b3).
+    expect(await licence(page)).toMatchObject({ state: 'licensed', ends: null, seats: 1, household: true, kind: 'one' });
+    expect(await text(page, 'licence-heading')).toBe(ENGLISH['licence.one']);
   });
 
   expect(config.licence.requests.filter((r) => r.path === LICENCE_PURCHASE_PATH)).toEqual([]);

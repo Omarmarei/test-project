@@ -6,6 +6,7 @@ import type { AppI18n, MessageKey } from '../../i18n';
 import { QrCode } from '../../pairing/PairPage';
 import type { BuyAction, BuyNotice, BuyPhase, BuyScreen } from './buy';
 import { buyActions } from './buy';
+import { elsewhereText } from './LicencePage';
 import type { PhoneAction, PhoneCode, PhonePhase, PhoneScreen } from './phone';
 import { phoneActions } from './phone';
 import type { VoucherNotice, VoucherPhase, VoucherProblem, VoucherScreen } from './voucher';
@@ -20,7 +21,7 @@ import './licence.css';
 
 type Translate = AppI18n['t'];
 
-/** Each product's name and its line (decision 20; drafts until RELAY step 90b3). */
+/** Each product's name and its line (decision 20, RELAY step 90b3: the pricing study's words). */
 const PRODUCTS: Readonly<Record<StoreProduct, readonly [MessageKey, MessageKey]>> = {
   one: ['licence.one', 'licence.buyOneLine'],
   home: ['licence.home', 'licence.buyHomeLine'],
@@ -64,6 +65,7 @@ export function BuyScreenView({
   notice,
   english = false,
   web = false,
+  elsewhere = null,
   row,
   button,
 }: {
@@ -71,6 +73,8 @@ export function BuyScreenView({
   phase: BuyPhase;
   shelf: StoreShelf | null;
   notice: BuyNotice | null;
+  /** That the Lablo code's Ones cover other TVs (step 90b3: `elsewhereText`), or null. */
+  elsewhere?: string | null;
   /** The store's own screens are in English only (Paymentwall's, step 75a2): said in Arabic. */
   english?: boolean;
   /** "Buy on your phone" is offered (step 78w4b2a). */
@@ -90,11 +94,13 @@ export function BuyScreenView({
         </h1>
       </header>
       <div class="licence__body">
-        <p class="licence__p" data-testid="licence-buy-body">
-          {t('licence.buyBody')}
-        </p>
-        <p class="licence__p licence__check" data-testid="licence-buy-refund">
-          {t('licence.buyRefund')}
+        {elsewhere !== null && (
+          <p class="licence__p" data-testid="licence-buy-elsewhere">
+            {elsewhere}
+          </p>
+        )}
+        <p class="licence__p" data-testid="licence-buy-promise">
+          {t('licence.buyPromise')}
         </p>
         {line !== null && (
           <p class={phase === 'unconfirmed' ? 'licence__p licence__check licence__check--warn' : 'licence__p'} role="status" data-testid="licence-buy-line">
@@ -256,7 +262,7 @@ export function BuyScreenOn({ buy, i18n, binding, focus }: { buy: BuyScreen; i18
     i18n,
     focus,
     'licence-buy-screen',
-    <BuyScreenView i18n={i18n} phase={buy.phase.value} shelf={buy.shelf.value} notice={buy.notice.value} english={buy.english} web={buy.web.value} row={(i) => rows.item(i)} button={(i) => buttons.item(i)} />,
+    <BuyScreenView i18n={i18n} phase={buy.phase.value} shelf={buy.shelf.value} notice={buy.notice.value} english={buy.english} web={buy.web.value} elsewhere={elsewhereText(i18n, buy.view.value)} row={(i) => rows.item(i)} button={(i) => buttons.item(i)} />,
   );
 }
 

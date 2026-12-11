@@ -3,7 +3,7 @@ import type { Focus, FocusBinding, ItemBinding } from '@lablo/ui';
 import { Button, Dialog, useZone } from '@lablo/ui';
 import type { AppI18n } from '../../i18n';
 import type { LicenceCheck } from './licence-page';
-import { checkLine } from './LicencePage';
+import { checkLine, elsewhereText } from './LicencePage';
 import type { LockCard } from './lock-card';
 import { LICENCE_EXIT_SCREEN } from './lock-card';
 import './licence.css';
@@ -17,8 +17,8 @@ import './licence.css';
  */
 
 /**
- * Why it is locked, in words (`null`, known only from the last start's hint: the trial or pass
- * ended); a TV with no free trial says so (step 78x1b).
+ * Why it is locked, in words (`null`, known only from the last start's hint: the trial ended); a
+ * TV with no free trial says so (step 78x1b).
  */
 export function lockLine(i18n: AppI18n, reason: LicenceLockReason | null): string {
   if (reason === 'no-trial') return i18n.t('lock.noTrial');
@@ -34,10 +34,13 @@ export function LockCardView({
   button,
   exitButton,
   who = false,
+  elsewhere = null,
 }: {
   i18n: AppI18n;
   reason: LicenceLockReason | null;
   check: LicenceCheck;
+  /** That the Lablo code's Ones cover other TVs (decision 20, step 90b3: `elsewhereText`), or null. */
+  elsewhere?: string | null;
   /** "Exit Lablo?" over it. */
   exit: boolean;
   /** A kids viewer's card (step 81e2). */
@@ -58,6 +61,11 @@ export function LockCardView({
         <p class="licence__p" data-testid="licence-lock-line">
           {lockLine(i18n, reason)}
         </p>
+        {elsewhere !== null && (
+          <p class="licence__p" data-testid="licence-lock-elsewhere">
+            {elsewhere}
+          </p>
+        )}
         {!who && (
           <p class="licence__p licence__check" data-testid="licence-lock-open">
             {t('lock.open')}
@@ -106,7 +114,7 @@ export function LockScreen({ lock, i18n, binding, focus }: { lock: LockCard; i18
       data-pointer={String(focus.pointer)}
       data-dir={focus.dir}
     >
-      <LockCardView i18n={i18n} reason={lock.reason.value} check={lock.check.value} exit={exit} button={(i) => buttons.item(i)} exitButton={(i) => exitButtons!.item(i)} who={lock.who} />
+      <LockCardView i18n={i18n} reason={lock.reason.value} check={lock.check.value} exit={exit} button={(i) => buttons.item(i)} exitButton={(i) => exitButtons!.item(i)} who={lock.who} elsewhere={lock.view === undefined ? null : elsewhereText(i18n, lock.view.value)} />
     </main>
   );
 }

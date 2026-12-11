@@ -261,7 +261,7 @@ export type {
   LicenceSeatsResult,
   LicenceTokenSource,
 } from './licence-service';
-export type { LicenceLockReason, LicenceStatus, LicenceViewState } from './licence-state';
+export type { LicenceHeld, LicenceLockReason, LicenceStatus, LicenceViewState } from './licence-state';
 export type { PolicyLicence } from './config-policy';
 
 /** The licence worker's RPC methods (licence.worker.ts, RELAY step 72a). */

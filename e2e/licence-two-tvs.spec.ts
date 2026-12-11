@@ -93,7 +93,7 @@ for (const [localeA, localeB] of [
         // From here a check says the TV's own trial is over: a TV with no seat is locked.
         config.licence.next = { state: 'locked' };
         expect(await checkNow(a.page)).toMatchObject({ state: 'licensed', seats: 5, household: true });
-        await expect.poll(() => text(a.page, 'licence-heading')).toBe(a.words['licence.lifetime']);
+        await expect.poll(() => text(a.page, 'licence-heading')).toBe(a.words['licence.home']);
       });
 
       await test.step('B, its trial over, is on the lock card; "I already have a licence": a link code', async () => {

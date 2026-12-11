@@ -56,6 +56,17 @@ describe('LicenceStandIn', () => {
     expect(trial).toEqual({ v: 1, tvIdHash: tokenHash(TV_ID), state: 'trial', trialEnds: NOW + DAY, seats: 0, serverNow: NOW, expiresAt: NOW + 2000 });
   });
 
+  it('sends the code’s holding the test gives (`codeLicence`, step 90b3) in any state, and none by default', async () => {
+    const standIn = new LicenceStandIn(() => NOW);
+    const doc = async () => licenceTokenDocSchema.parse(JSON.parse(JSON.parse(String((await standIn.answer('POST', LICENCE_CHECK_PATH, body())).body)).doc));
+    standIn.next = { state: 'trial', trialEnds: NOW + DAY, seats: 2, codeLicence: { kind: 'one', ones: 2 } };
+    expect(await doc()).toMatchObject({ state: 'trial', seats: 2, codeLicence: { kind: 'one', ones: 2 } });
+    standIn.next = { state: 'locked', codeLicence: { kind: 'one', ones: 1 } };
+    expect(await doc()).toMatchObject({ state: 'locked', codeLicence: { kind: 'one', ones: 1 } });
+    standIn.next = { state: 'locked' };
+    expect(await doc()).not.toHaveProperty('codeLicence');
+  });
+
   it('signs at the server’s time the answer names (step 72d: a token from days ago, or a server whose clock agrees with a TV’s set on), its hold from then', async () => {
     const standIn = new LicenceStandIn(() => NOW);
     const doc = async () => JSON.parse(JSON.parse(String((await standIn.answer('POST', LICENCE_CHECK_PATH, body())).body)).doc) as Record<string, unknown>;

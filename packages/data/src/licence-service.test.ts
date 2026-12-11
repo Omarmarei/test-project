@@ -259,8 +259,8 @@ describe('LicenceService', () => {
     }
   });
 
-  it('gives the cached state first (`onCached`), then the check’s', async () => {
-    const t = setup({ respond: () => ({ body: answer({ serverNow: T0 + 1, state: 'licensed', licence: { kind: 'home' } }) }) });
+  it('gives the cached state first (`onCached`), then the check’s, with the licence’s kind and the code’s holding (step 90b3)', async () => {
+    const t = setup({ respond: () => ({ body: answer({ serverNow: T0 + 1, state: 'licensed', licence: { kind: 'one' }, codeLicence: { kind: 'one', ones: 2 } }) }) });
     await put(t.factory, LICENCE_MASTER_KEY, { source: 'seed', master: toBase64Url(SEED) });
     await put(t.factory, LICENCE_TOKEN_KEY, JSON.parse(answer()));
     const cached: LicenceResult[] = [];
@@ -270,7 +270,7 @@ describe('LicenceService', () => {
       expect(t.sent).toEqual([]);
     });
     expect(cached).toEqual([{ status: trialAt(T0), token: 'cached', failure: null, household: false }]);
-    expect(result).toEqual({ status: { state: 'licensed', ends: null, reason: null, seats: 0, now: T0 + 1, changesAt: T0 + 14 * DAY }, token: 'fresh', failure: null, household: false });
+    expect(result).toEqual({ status: { state: 'licensed', ends: null, reason: null, seats: 0, now: T0 + 1, changesAt: T0 + 14 * DAY, kind: 'one', code: { kind: 'one', ones: 2 } }, token: 'fresh', failure: null, household: false });
   });
 
   it('on any failure keeps the cached token and says why', async () => {

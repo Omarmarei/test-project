@@ -201,8 +201,8 @@ for (const { locale, tag } of [
         await expect(page.locator('.settings__items')).toHaveAttribute('data-count', String(SETTINGS_ROWS.length));
         await toSettingsRow(remote, 'licence');
         await remote.go('OK', 'licence/actions/0');
-        expect(await text(page, 'licence-heading')).toBe(words['licence.lifetime']);
-        expect(await text(page, 'licence-line')).toBe(words['licence.forever']);
+        expect(await text(page, 'licence-heading')).toBe(words['licence.home']);
+        expect(await text(page, 'licence-line')).toBe(words['licence.homeLine']);
         // ("Make a Lablo code" and "Type a Lablo code" between, steps 73a and 73b1: no seat yet.)
         await remote.go(next, 'licence/actions/1');
         await remote.go(next, 'licence/actions/2');

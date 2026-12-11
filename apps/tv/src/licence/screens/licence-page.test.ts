@@ -162,47 +162,77 @@ describe('the Licence page’s words', () => {
     // Counted on the trusted clock (the view's `ahead`).
     expect(licenceText(en, view('trial', { ends: T0 + 12 * DAY, ahead: 2 * DAY }), T0).line).toBe(`10 days left, until ${en.date(new Date(T0 + 12 * DAY), 'full')}.`);
     // Past its end (the worker's run locks it next): ended.
-    expect(licenceText(en, view('trial', { ends: T0 }), T0).line).toBe('Your trial or pass has ended.');
+    expect(licenceText(en, view('trial', { ends: T0 }), T0).line).toBe('Your free trial has ended.');
   });
 
   it('says a pass’s end, with its days in its last 30', () => {
-    const near = licenceText(en, view('licensed', { ends: T0 + 30 * DAY, seats: 2 }), T0);
+    const near = licenceText(en, view('licensed', { ends: T0 + 30 * DAY, seats: 2, kind: 'pass' }), T0);
     expect(near.heading).toBe('1-year pass');
     expect(near.line).toBe(`30 days left, until ${en.date(new Date(T0 + 30 * DAY), 'full')}.`);
-    expect(near.seats).toBe('TVs on this licence: 2 of 5');
-    const far = licenceText(en, view('licensed', { ends: T0 + 30 * DAY + 1, seats: 1 }), T0);
+    expect(near.seats).toBe('TVs on your Lablo code: 2 of 5');
+    const far = licenceText(en, view('licensed', { ends: T0 + 30 * DAY + 1, seats: 1, kind: 'pass' }), T0);
     expect(far.line).toBe(`Until ${en.date(new Date(T0 + 30 * DAY + 1), 'full')}.`);
-    expect(far.seats).toBe('TVs on this licence: 1 of 5');
-    expect(licenceText(en, view('licensed', { ends: T0 - 1 }), T0).line).toBe('Your trial or pass has ended.');
+    expect(far.seats).toBe('TVs on your Lablo code: 1 of 5');
+    // Past its end (the worker's run locks it next): the pass's words, not the trial's.
+    expect(licenceText(en, view('licensed', { ends: T0 - 1, kind: 'pass' }), T0).line).toBe('Your pass has ended.');
   });
 
-  it('says a licence with no end (a One, a Home: `licence.lifetime`’s heading until step 90b3) has none', () => {
-    expect(licenceText(en, view('licensed', { seats: 5 }), T0)).toEqual({ heading: 'Lifetime licence', line: 'It has no end date.', seats: 'TVs on this licence: 5 of 5' });
+  it('names a One and a Home (decision 20, step 90b3): what each covers, with no end', () => {
+    expect(licenceText(en, view('licensed', { seats: 3, kind: 'one', code: { kind: 'one', ones: 1 } }), T0)).toEqual({
+      heading: 'One licence',
+      line: 'It covers this TV and has no end date.',
+      seats: 'TVs on your Lablo code: 3 of 5',
+      elsewhere: null,
+    });
+    expect(licenceText(en, view('licensed', { seats: 5, kind: 'home', code: { kind: 'home' } }), T0)).toEqual({
+      heading: 'Home licence',
+      line: 'It covers all your TVs, up to 5, and has no end date.',
+      seats: 'TVs on your Lablo code: 5 of 5',
+      elsewhere: null,
+    });
+  });
+
+  it('says when the code’s One covers another TV (or its Ones other TVs), in the trial or locked only (step 90b3)', () => {
+    const one = { kind: 'one', ones: 1 } as const;
+    const two = { kind: 'one', ones: 2 } as const;
+    expect(licenceText(en, view('trial', { ends: T0 + DAY, seats: 2, code: one }), T0).elsewhere).toBe("Your Lablo code's One licence covers another TV.");
+    expect(licenceText(en, view('locked', { reason: 'over', seats: 3, code: two }), T0)).toEqual({
+      heading: 'Lablo is locked',
+      line: 'Your free trial has ended.',
+      seats: 'TVs on your Lablo code: 3 of 5',
+      elsewhere: "Your Lablo code's One licences cover other TVs.",
+    });
+    // Licensed (this TV's own One, a Home), exempt, a code holding a Home or a pass, or nothing: none.
+    for (const shown of [view('licensed', { kind: 'one', code: one }), view('exempt', { code: one }), view('trial', { ends: T0 + DAY, code: { kind: 'home' } }), view('locked', { code: { kind: 'pass', until: T0 } }), view('trial', { ends: T0 + DAY })]) {
+      expect(licenceText(en, shown, T0).elsewhere, JSON.stringify(shown)).toBeNull();
+    }
+    expect(licenceText(ar, view('trial', { ends: T0 + DAY, code: one }), T0).elsewhere).toBe('ترخيص التلفاز الواحد على رمز لابلو يغطي تلفازًا آخر.');
   });
 
   it('says why it is locked', () => {
-    expect(licenceText(en, view('locked', { reason: 'over', seats: 3 }), T0)).toEqual({ heading: 'Lablo is locked', line: 'Your trial or pass has ended.', seats: 'TVs on this licence: 3 of 5' });
+    expect(licenceText(en, view('locked', { reason: 'over', seats: 3 }), T0)).toEqual({ heading: 'Lablo is locked', line: 'Your free trial has ended.', seats: 'TVs on your Lablo code: 3 of 5', elsewhere: null });
     expect(licenceText(en, view('locked', { reason: 'unchecked' }), T0)).toEqual({
       heading: 'Lablo is locked',
       line: "Lablo couldn't check your licence for too long. Connect the TV to the internet, then choose Check now.",
       seats: null,
+      elsewhere: null,
     });
     // A TV with no free trial (step 78x1b).
-    expect(licenceText(en, view('locked', { reason: 'no-trial' }), T0)).toEqual({ heading: 'Lablo is locked', line: "This TV has no free trial, as its ID wasn't allowed when Lablo was set up.", seats: null });
+    expect(licenceText(en, view('locked', { reason: 'no-trial' }), T0)).toEqual({ heading: 'Lablo is locked', line: "This TV has no free trial, as its ID wasn't allowed when Lablo was set up.", seats: null, elsewhere: null });
     expect(licenceText(ar, view('locked', { reason: 'no-trial' }), T0).line).toBe('لا توجد فترة تجريبية مجانية لهذا التلفاز، لأن معرّفه لم يُسمح به عند إعداد لابلو.');
   });
 
   it('says the lock is off here, or that it hasn’t checked yet', () => {
-    expect(licenceText(en, view('exempt'), T0)).toEqual({ heading: 'No licence needed', line: 'Lablo needs no licence here for now.', seats: null });
-    expect(licenceText(en, null, T0)).toEqual({ heading: 'Checking your licence', line: "Lablo hasn't checked your licence yet.", seats: null });
+    expect(licenceText(en, view('exempt'), T0)).toEqual({ heading: 'No licence needed', line: 'Lablo needs no licence here for now.', seats: null, elsewhere: null });
+    expect(licenceText(en, null, T0)).toEqual({ heading: 'Checking your licence', line: "Lablo hasn't checked your licence yet.", seats: null, elsewhere: null });
   });
 
   it('speaks Arabic, with its plural forms', () => {
     const when = ar.date(new Date(T0 + 12 * DAY), 'full');
-    expect(licenceText(ar, view('trial', { ends: T0 + 12 * DAY }), T0)).toEqual({ heading: 'الفترة التجريبية المجانية', line: `تبقّى 12 يومًا، حتى ${when}.`, seats: null });
+    expect(licenceText(ar, view('trial', { ends: T0 + 12 * DAY }), T0)).toEqual({ heading: 'الفترة التجريبية المجانية', line: `تبقّى 12 يومًا، حتى ${when}.`, seats: null, elsewhere: null });
     expect(licenceText(ar, view('trial', { ends: T0 + 2 * DAY }), T0).line).toBe(`تبقّى يومان، حتى ${ar.date(new Date(T0 + 2 * DAY), 'full')}.`);
     expect(licenceText(ar, view('trial', { ends: T0 + 3 * DAY }), T0).line).toBe(`تبقّى 3 أيام، حتى ${ar.date(new Date(T0 + 3 * DAY), 'full')}.`);
-    expect(licenceText(ar, view('licensed', { seats: 2 }), T0)).toEqual({ heading: 'ترخيص مدى الحياة', line: 'لا تاريخ لانتهائه.', seats: 'أجهزة التلفاز على هذا الترخيص: 2 من 5' });
+    expect(licenceText(ar, view('licensed', { seats: 2, kind: 'home' }), T0)).toEqual({ heading: 'ترخيص لكل أجهزة التلفاز', line: 'يغطي كل أجهزة التلفاز لديك، حتى 5، ولا تاريخ لانتهائه.', seats: 'أجهزة التلفاز على رمز لابلو: 2 من 5', elsewhere: null });
   });
 
   it('words the header’s chip (main’s catalog: the same for a trial and a pass, short enough for Arabic with Larger text)', () => {
@@ -220,13 +250,14 @@ describe('the Licence page’s words', () => {
 
 describe('the Licence page as drawn', () => {
   it('draws the title, the state, its line, the seats, the check’s line and the two buttons', () => {
-    const tree = LicencePageView({ i18n: en, view: view('licensed', { ends: T0 + 3 * DAY, seats: 2 }), check: 'failed', clock: T0, button: () => idle });
+    const tree = LicencePageView({ i18n: en, view: view('licensed', { ends: T0 + 3 * DAY, seats: 2, kind: 'pass' }), check: 'failed', clock: T0, button: () => idle });
     expect(propsOf(byTestId(tree, 'licence')[0])['data-state']).toBe('licensed');
     expect(propsOf(byTestId(tree, 'licence')[0])['data-check']).toBe('failed');
     expect(textOf(byTestId(tree, 'licence-title'))).toBe('Licence');
     expect(textOf(byTestId(tree, 'licence-heading'))).toBe('1-year pass');
     expect(textOf(byTestId(tree, 'licence-line'))).toBe(`3 days left, until ${en.date(new Date(T0 + 3 * DAY), 'full')}.`);
-    expect(textOf(byTestId(tree, 'licence-seats'))).toBe('TVs on this licence: 2 of 5');
+    expect(textOf(byTestId(tree, 'licence-seats'))).toBe('TVs on your Lablo code: 2 of 5');
+    expect(byTestId(tree, 'licence-elsewhere')).toHaveLength(0);
     expect(textOf(byTestId(tree, 'licence-check-line'))).toBe("Lablo couldn't check it. Try again later.");
     expect(propsOf(byTestId(tree, 'licence-check-line')[0])['data-tone']).toBe('warn');
     // The buttons (their `testId`, which the Button puts on its element).
@@ -235,6 +266,15 @@ describe('the Licence page as drawn', () => {
       ['licence-check', 'Check now', 'primary'],
       ['licence-close', 'Close', undefined],
     ]);
+  });
+
+  it('draws the line that the code’s One covers another TV between the state’s line and the seats (step 90b3)', () => {
+    const tree = LicencePageView({ i18n: en, view: view('trial', { ends: T0 + DAY, seats: 2, code: { kind: 'one', ones: 1 } }), check: 'idle', clock: T0, button: () => idle });
+    expect(textOf(byTestId(tree, 'licence-elsewhere'))).toBe("Your Lablo code's One licence covers another TV.");
+    const order = walk(tree)
+      .map((v) => propsOf(v)['data-testid'])
+      .filter((id) => id === 'licence-line' || id === 'licence-elsewhere' || id === 'licence-seats');
+    expect(order).toEqual(['licence-line', 'licence-elsewhere', 'licence-seats']);
   });
 
   it('draws no seats’ line with none, no check’s line before a check, and the unknown state', () => {
