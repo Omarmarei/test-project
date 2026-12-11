@@ -43,6 +43,12 @@ import { openSettings, settingsRow, toSettingsRow } from './settings-rows';
  *   longer licensed (`exempt`: the real server's bundled config locks no TV).
  *
  * In English a Home at the default prices; in Arabic a One from Saudi Arabia (SAR).
+ *
+ * Step 90e: a One bought from Egypt, whose entry locks its codes to Egypt (`E2E_SALE_ENV`). The
+ * TV's requests reach the server from Saudi Arabia (the front's `setCountry`: the TV's licence
+ * calls come from a worker, which the page's headers don't reach): the redeem answers 403
+ * `other_country`, and the voucher screen says the code works only in the country it was bought
+ * in, the focus on the field. From Egypt, the same code licenses the TV.
  */
 
 /** The real API (`next start`), as playwright.web.config.ts starts it. */
@@ -273,3 +279,82 @@ for (const { locale, tag, product, goodsid, country, amount, currency, revenue }
     expect(errors).toEqual([]);
   });
 }
+
+test('a code bought on the website from Egypt, locked to Egypt: a TV in Saudi Arabia is refused it under the field, the same TV from Egypt is licensed (step 90e)', async ({ page, browser }) => {
+  test.setTimeout(300_000);
+  const errors = trackErrors(page);
+  const remote = new RemoteDriver(page);
+  const device = `e2e-api-90e-${Date.now()}`;
+  const phone = await browser.newContext({ ...devices['Pixel 7'], extraHTTPHeaders: { 'x-vercel-ip-country': 'EG' } });
+  try {
+    await withFront(async (front) => {
+      front.serve(devSignedAnswer(doc({ licence: lockingLicence(42, Date.now() - DAY) })));
+      await page.route(CHECK, (route) => route.abort());
+      const live = await addXtreamAndWatch(remote, { host, username: U, password: P }, `device=${device}&api=${encodeURIComponent(front.origin)}&locale=en-US`);
+      await settled(live);
+      await expect.poll(() => licence(page).then((v) => (v === null ? null : v.state)), { timeout: 20_000 }).toBe('trial');
+      const tvIdHash = tokenHash(licenceKeys(await deriveBackupMaster(device, BUILD.platform, BUILD.appId)).tvId)!;
+      const redeems = () => front.forwarded.filter((f) => f.path === '/v1/licence/redeem' && f.method === 'POST').map((f) => f.status);
+
+      const tab = await phone.newPage();
+      await tab.route(
+        (url) => url.origin === PAYMENTWALL,
+        (route) => route.fulfill({ status: 200, contentType: 'text/html', body: '<!doctype html><title>Paymentwall</title><p>Paymentwall stand-in</p>' }),
+      );
+      let shown = '';
+      await test.step("the phone in Egypt: /buy says its codes work only on TVs in Egypt; a One bought at Egypt's price, paid, its code shown", async () => {
+        await tab.goto(`${front.origin}/buy?lang=en`);
+        await expect(tab.getByTestId('buy')).toHaveAttribute('data-view', 'offers');
+        await expect(tab.getByTestId('buy-locked')).toHaveText(phoneSay('en', 'buy.locked', { country: 'Egypt' }));
+        await tab.getByTestId('buy-one').click();
+        await tab.waitForURL((url) => url.origin === PAYMENTWALL);
+        const params = new URL(tab.url()).searchParams;
+        expect([params.get('ag_external_id'), params.get('amount'), params.get('currencyCode')]).toEqual(['LABLO_ONE', '299.00', 'EGP']);
+        const id = params.get('uid') ?? '';
+        expect(await order(id)).toMatchObject({ kind: 'one', paidAt: null });
+        // (Paymentwall's REVENUE_PAYMENT is in US dollars: EGP 299.00 is about US$6.)
+        expect(await pingback({ uid: id, goodsid: 'LABLO_ONE', slength: '', speriod: '', type: '0', ref: `e${String(Date.now()).slice(-9)}`, sign_version: '3', REVENUE_PAYMENT: '6.05' })).toEqual({ status: 200, body: 'OK' });
+        const success = new URL(params.get('success_url')!);
+        await tab.goto(new URL(`${success.pathname}${success.search}`, front.origin).toString());
+        await expect(tab.getByTestId('buy')).toHaveAttribute('data-view', 'paid', { timeout: 10_000 });
+        shown = (await tab.getByTestId('buy-code').textContent()) ?? '';
+        expect(shown).toMatch(SHOWN);
+      });
+
+      const screen = page.getByTestId('licence-voucher-screen');
+      const voucher = page.getByTestId('licence-voucher');
+      await test.step('the TV in Saudi Arabia types it: 403 other_country, the notice under the field, the focus on the field, no licence', async () => {
+        front.setCountry('SA');
+        await openSettings(remote, 'RIGHT');
+        await toSettingsRow(remote, 'licence');
+        await remote.go('OK', 'licence/actions/0');
+        for (let i = 1; i <= 3; i++) await remote.go('RIGHT', `licence/actions/${i}`);
+        await remote.go('OK', 'licence-buy/offers/1');
+        await remote.go('DOWN', 'licence-buy/actions/0');
+        await remote.go('OK', 'licence-voucher/field/0');
+        await typeVoucher(remote, screen, shown);
+        await remote.press('OK');
+        await expect(voucher).toHaveAttribute('data-notice', 'country', { timeout: 30_000 });
+        expect(await text(page, 'licence-voucher-notice')).toBe(ENGLISH['licence.voucherCountry']);
+        await remote.expectFocus('licence-voucher/field/0');
+        expect(redeems()).toEqual([403]);
+        expect(await licences(tvIdHash)).toEqual([]);
+        await page.screenshot({ path: path.resolve(import.meta.dirname, '../artifacts/screenshots/licence-voucher-en-country.png') });
+      });
+
+      await test.step('the same TV from Egypt, Redeem again: licensed, a One covering it', async () => {
+        front.setCountry('EG');
+        await typeVoucher(remote, screen, shown);
+        await remote.press('OK');
+        await expect.poll(() => focus(page), { timeout: 60_000 }).toMatch(/^licence\/actions\//);
+        expect(redeems()).toEqual([403, 200]);
+        await expect(page.getByTestId('licence')).toHaveAttribute('data-state', 'licensed');
+        expect(await licence(page)).toMatchObject({ state: 'licensed', ends: null, kind: 'one' });
+        expect((await licences(tvIdHash)).map((l) => [l.kind, l.store, l.refundedAt, l.coveredTvIdHash])).toEqual([['one', 'voucher', null, tvIdHash]]);
+      });
+    });
+  } finally {
+    await phone.close();
+  }
+  expect(errors).toEqual([]);
+});

@@ -54,6 +54,12 @@ function terms(k: LegalFacts): LegalDoc {
         ],
       },
       {
+        heading: 'El precio de un país en nuestro sitio web',
+        paragraphs: [
+          'Donde nuestro sitio web vende al precio propio de un país, la página lo indica antes de que pague: un código comprado a ese precio solo funciona en televisores de ese país.',
+        ],
+      },
+      {
         heading: 'Sus televisores y cómo mover una licencia',
         paragraphs: [
           `Una licencia pertenece a un código Lablo, que admite hasta ${k.licence.tvs} televisores. Home los cubre todos. One cubre el televisor que la compró o escribió su código; si ese televisor deja el código, la toma el primer televisor agregado que ninguna licencia cubra. Los demás conservan su propia prueba gratuita.`,
@@ -177,7 +183,7 @@ function privacy(k: LegalFacts): LegalDoc {
       {
         heading: 'Sus compras',
         paragraphs: [
-          'Por cada licencia guardamos su tipo, el televisor que cubre si es una One, su fecha de fin si la tiene, la tienda, un hash del recibo o del pedido y la fecha de un posible reembolso. La tienda se encarga del pago: no guardamos ningún nombre, tarjeta ni dirección postal, y un correo solo si nos da uno (abajo).',
+          'Por cada licencia guardamos su tipo, el televisor que cubre si es una One, su fecha de fin si la tiene, la tienda, un hash del recibo o del pedido, el país al que se limita el código de un pedido de nuestro sitio web, si lo hay, y la fecha de un posible reembolso. La tienda se encarga del pago: no guardamos ningún nombre, tarjeta ni dirección postal, y un correo solo si nos da uno (abajo).',
           'Estos registros se conservan mientras Lablo ofrezca el servicio de licencias, para que una prueba no pueda empezar de nuevo. Escríbanos para preguntar por los suyos.',
         ],
       },

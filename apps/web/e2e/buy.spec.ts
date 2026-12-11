@@ -148,20 +148,25 @@ async function buy(page: Page, product: WebProduct): Promise<Bought> {
   return { order, code, widget: url, back: `${success.pathname}${success.search}` };
 }
 
-/** A new TV (on no Lablo code) redeeming the code as its voucher field sends it: the status, and on a 200 the token's doc. */
-async function redeemed(page: Page, address: string, code: string): Promise<{ status: number; doc: LicenceTokenDoc | null }> {
+/**
+ * A new TV (on no Lablo code) redeeming the code as its voucher field sends it: the status, on a
+ * 200 the token's doc, else the answer's `error`. `country` is the TV's geo header (step 90e),
+ * else the page context's.
+ */
+async function redeemed(page: Page, address: string, code: string, country?: string): Promise<{ status: number; doc: LicenceTokenDoc | null; error: unknown }> {
   const tv = licenceKeys(new Uint8Array(randomBytes(32)));
   const answer = await page.request.post('/v1/licence/redeem', {
-    headers: { 'x-forwarded-for': address, origin: 'null' },
+    headers: { 'x-forwarded-for': address, origin: 'null', ...(country === undefined ? {} : { 'x-vercel-ip-country': country }) },
     data: { tvId: tv.tvId, secret: tv.secret, platform: 'tizen', appVersion: '1.1.0', code },
   });
   const status = answer.status();
-  return { status, doc: status === 200 ? licenceTokenDocSchema.parse(JSON.parse(licenceTokenResponseSchema.parse(await answer.json()).doc)) : null };
+  if (status === 200) return { status, doc: licenceTokenDocSchema.parse(JSON.parse(licenceTokenResponseSchema.parse(await answer.json()).doc)), error: null };
+  return { status, doc: null, error: ((await answer.json().catch(() => ({}))) as { error?: unknown }).error };
 }
 
 /** A TV redeeming the code as its voucher field sends it. */
-async function redeem(page: Page, address: string, code: string): Promise<number> {
-  return (await redeemed(page, address, code)).status;
+async function redeem(page: Page, address: string, code: string, country?: string): Promise<number> {
+  return (await redeemed(page, address, code, country)).status;
 }
 
 const refOf = (order: string): string => `b${order.slice(1, 13)}`;
@@ -900,23 +905,65 @@ function offerOrder(page: Page): Promise<string[]> {
   return page.locator('[data-testid^=buy-offer-]').evaluateAll((cards) => cards.map((card) => card.getAttribute('data-testid') ?? ''));
 }
 
-test('from Egypt: no code on sale, but a TV’s QR sells at Egypt’s price (decision 20’s Q7, step 90b4)', async ({ page, request, address }) => {
-  await page.context().setExtraHTTPHeaders({ 'x-forwarded-for': address, 'x-vercel-ip-country': 'EG' });
-  // `/buy` alone is the code's route: Egypt's entry doesn't serve it, and nothing falls back to the default.
-  await page.goto('/buy?lang=en');
-  await expect(page.getByTestId('buy-none')).toHaveText(t('en', 'buy.none'));
-  await expect(page.getByTestId('buy-one')).toHaveCount(0);
-  // A TV's QR (`?h=`) is the household's route: Egypt's prices.
-  const { householdId } = await tvOnCode(request, address);
-  await page.goto(`/buy?h=${householdId}&lang=en`);
-  await expect(page.getByTestId('buy-title')).toHaveText(t('en', 'buy.tvTitle'));
+/** The page's prices for One and Home contain these amounts. */
+async function pricesAre(page: Page, one: string, home: string): Promise<void> {
   for (const [product, amount] of [
-    ['one', '299.00'],
-    ['home', '499.00'],
+    ['one', one],
+    ['home', home],
   ] as const) {
     expect((await page.getByTestId(`buy-${product}`).textContent()) ?? '', product).toContain(amount);
   }
+}
+
+test('from Egypt (step 90e): codes at Egypt’s price, locked to Egypt and said so; a TV in Saudi Arabia is refused one and a TV in Egypt takes it; a default-price code works on a TV anywhere; a TV’s QR sells at Egypt’s price with no lock', async ({ page, request, address, requests }) => {
+  await page.context().setExtraHTTPHeaders({ 'x-forwarded-for': address, 'x-vercel-ip-country': 'EG' });
+  await standIn(page);
+  // `/buy` alone is the code's route: Egypt's entry locks its codes (`lock: true`), so it sells them, and says where they work under the promise and under the gift tick, by the country's name in the page's language.
+  await page.goto('/buy?lang=en');
   await expect(page.getByTestId('buy-none')).toHaveCount(0);
+  await pricesAre(page, '299.00', '499.00');
+  await expect(page.getByTestId('buy-locked')).toHaveText(t('en', 'buy.locked', { country: 'Egypt' }));
+  await expect(page.getByTestId('buy-gift-locked')).toHaveText(t('en', 'buy.giftLocked', { country: 'Egypt' }));
+  await fits(page, 'buy-locked-en');
+  await page.goto('/buy?lang=ar');
+  await expect(page.getByTestId('buy-locked')).toHaveText(t('ar', 'buy.locked', { country: 'مصر' }));
+  await expect(page.getByTestId('buy-gift-locked')).toHaveText(t('ar', 'buy.giftLocked', { country: 'مصر' }));
+  await fits(page, 'buy-locked-ar');
+
+  // A One bought and paid at Egypt's price.
+  await page.goto('/buy?lang=en');
+  const bought = await buy(page, 'one');
+  const params = bought.widget.searchParams;
+  expect([params.get('ag_external_id'), params.get('amount'), params.get('currencyCode')]).toStrictEqual(['LABLO_ONE', '299.00', 'EGP']);
+  expect((await orderPingback(request, address, bought.order, 'LABLO_ONE', '0', refOf(bought.order))).status()).toBe(200);
+  // A TV in Saudi Arabia is refused it (403 `other_country`), and the refusal used nothing: a TV in Egypt takes it, once.
+  expect(await redeemed(page, address, bought.code, 'SA')).toMatchObject({ status: 403, doc: null, error: 'other_country' });
+  const inEgypt = await redeemed(page, address, bought.code, 'EG');
+  expect(inEgypt.status).toBe(200);
+  expect(inEgypt.doc).toMatchObject({ state: 'licensed', licence: { kind: 'one' } });
+  expect(await redeem(page, address, bought.code, 'EG')).toBe(409);
+
+  // From a country with no entry of its own: the default's price, no lock line, and its code works on a TV in Egypt.
+  await page.context().setExtraHTTPHeaders({ 'x-forwarded-for': address, 'x-vercel-ip-country': 'US' });
+  await page.goto('/buy?lang=en');
+  await pricesAre(page, '12.99', '24.99');
+  await expect(page.getByTestId('buy-locked')).toHaveCount(0);
+  await expect(page.getByTestId('buy-gift-locked')).toHaveCount(0);
+  const anywhere = await buy(page, 'home');
+  expect(anywhere.widget.searchParams.get('currencyCode')).toBe('USD');
+  expect((await orderPingback(request, address, anywhere.order, 'LABLO_HOME', '0', refOf(anywhere.order))).status()).toBe(200);
+  expect(await redeemed(page, address, anywhere.code, 'EG')).toMatchObject({ status: 200, doc: { state: 'licensed', licence: { kind: 'home' } } });
+
+  // A TV's QR (`?h=`) is the household's route: Egypt's prices, and no lock (it sells to that household, not a code).
+  await page.context().setExtraHTTPHeaders({ 'x-forwarded-for': address, 'x-vercel-ip-country': 'EG' });
+  const { householdId } = await tvOnCode(request, address);
+  await page.goto(`/buy?h=${householdId}&lang=en`);
+  await expect(page.getByTestId('buy-title')).toHaveText(t('en', 'buy.tvTitle'));
+  await pricesAre(page, '299.00', '499.00');
+  await expect(page.getByTestId('buy-none')).toHaveCount(0);
+  await expect(page.getByTestId('buy-locked')).toHaveCount(0);
+  await expect(page.getByTestId('buy-gift-locked')).toHaveCount(0);
+  forgetStandIn(requests);
 });
 
 test('a TV’s link that doesn’t work: a malformed household (no request), or one the server doesn’t know (its 404), and the way to the code’s sale', async ({ page, requests }) => {

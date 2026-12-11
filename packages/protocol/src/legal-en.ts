@@ -52,6 +52,12 @@ function terms(k: LegalFacts): LegalDoc {
         ],
       },
       {
+        heading: "A country's price on our website",
+        paragraphs: [
+          "Where our website sells at a country's own price, the page says so before you pay: a code bought at that price works only on TVs in that country.",
+        ],
+      },
+      {
         heading: 'Your TVs and moving a licence',
         paragraphs: [
           `A licence belongs to a Lablo code, which holds up to ${k.licence.tvs} TVs. Home covers them all. One covers the TV that bought it or typed its code; if that TV leaves the code, the earliest-added TV that no licence covers takes it. The other TVs keep their own free trial.`,
@@ -175,7 +181,7 @@ function privacy(k: LegalFacts): LegalDoc {
       {
         heading: 'Your purchases',
         paragraphs: [
-          'For each licence we keep its kind, the TV it covers if it is a One, any end date, the store, a hash of the receipt or order, and the date of any refund. The store handles the payment: we keep no name, card or postal address, and an email only if you give one (below).',
+          'For each licence we keep its kind, the TV it covers if it is a One, any end date, the store, a hash of the receipt or order, any country a code bought on our website is locked to, and the date of any refund. The store handles the payment: we keep no name, card or postal address, and an email only if you give one (below).',
           'These records are kept while Lablo runs the licence service, so a trial cannot start again. Write to us to ask about yours.',
         ],
       },

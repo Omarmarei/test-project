@@ -8,7 +8,9 @@ import type { AddressInfo } from 'node:net';
  * its answer coming back as it is. So the TV meets the real pairing routes, their CORS headers and
  * their preflights; the front adds none of its own. It does two things more:
  * - it gives the API the test's own caller address (`x-forwarded-for`), so the per-address rate
- *   limits never meet across tests;
+ *   limits never meet across tests, and, once a test sets one (`setCountry`, step 90e), the
+ *   caller's country as Vercel's geo header (`x-vercel-ip-country`): the TV's licence calls come
+ *   from a worker, so the page's headers don't reach them;
  * - `GET /v1/config` goes on to the real route (the committed config: production-signed since step
  *   34, which the dev app trusts, listing only the production licence key) until the test
  *   sets an answer of its own (`serve`): the route bundles the committed file at build time, and
@@ -62,6 +64,8 @@ export interface ApiFront {
    * caller gave up meanwhile never goes); `null` holds none from now on.
    */
   hold(rule: HoldRule | null): void;
+  /** From now on, each request passed on says it comes from `country` (`x-vercel-ip-country`); `null`: as the caller sent it. */
+  setCountry(country: string | null): void;
   /** How many config requests the front answered itself. */
   configAnswers(): number;
   /** Every request passed on to the real API, in the order they were answered. */
@@ -78,14 +82,15 @@ export interface FrontOptions {
   readonly address: string;
 }
 
-/** The request's headers to pass on: the hop-by-hop ones dropped, the test's address set. */
-export function forwardHeaders(headers: IncomingHttpHeaders, address: string): OutgoingHttpHeaders {
+/** The request's headers to pass on: the hop-by-hop ones dropped, the test's address set, and its country when it set one. */
+export function forwardHeaders(headers: IncomingHttpHeaders, address: string, country: string | null = null): OutgoingHttpHeaders {
   const out: OutgoingHttpHeaders = {};
   for (const name of Object.keys(headers)) {
     if (HOP_HEADERS.indexOf(name) !== -1) continue;
     out[name] = headers[name];
   }
   out['x-forwarded-for'] = address;
+  if (country !== null) out['x-vercel-ip-country'] = country;
   return out;
 }
 
@@ -109,6 +114,7 @@ export async function startApiFront(options: FrontOptions): Promise<ApiFront> {
   const upstream = new URL(options.upstream);
   let answer: string | null = null;
   let held: HoldRule | null = null;
+  let country: string | null = null;
   let answered = 0;
   const forwarded: Forwarded[] = [];
   const received: Received[] = [];
@@ -116,7 +122,7 @@ export async function startApiFront(options: FrontOptions): Promise<ApiFront> {
   const pass = (request: IncomingMessage, response: ServerResponse): void => {
     const method = request.method ?? 'GET';
     const path = request.url ?? '/';
-    const headers = forwardHeaders(request.headers, options.address);
+    const headers = forwardHeaders(request.headers, options.address, country);
     const outgoing = httpRequest(
       { hostname: upstream.hostname, port: upstream.port, method, path, headers, agent: false },
       (real) => {
@@ -175,6 +181,9 @@ export async function startApiFront(options: FrontOptions): Promise<ApiFront> {
       held = rule;
       // A failed `until` lets its requests go; it is no unhandled rejection meanwhile.
       rule?.until.catch(() => undefined);
+    },
+    setCountry: (next) => {
+      country = next;
     },
     configAnswers: () => answered,
     forwarded,

@@ -272,6 +272,15 @@ database work); the routes the TVs call are in [web.md](web.md) "The licence rou
     **"It said my licence changed"**: the start answered 409, because the code no longer held a One
     with no Home (another TV bought Home, or the One was refunded). Nothing was charged; the TV
     checked again and shows what the code holds now. Look it up with `lookup --code`.
+11. **"My code says it works only in the country it was bought in"** (step 90e): the redeem
+    answered 403 `other_country`. The code was bought on our website at a country's own price
+    (an entry with `lock: true`), and the TV's country differs: its trial's country once its
+    trial began under a rule that locks, else the country the request came from. `lookup --store
+    paymentwall --ref <ref>` prints `its code works only on TVs in <CC>`.
+    By design: there is no command to unlock a code, and a hand edit of `WebOrder.lockedTo`
+    would sell the country's price everywhere. A buyer who moved country, or bought for a TV
+    abroad, gets a refund in Paymentwall's dashboard (its pingback closes the code) and buys at
+    the default price.
 
 ## By hand (locally)
 1. `pnpm web:db`, then `pnpm web:dev`.
