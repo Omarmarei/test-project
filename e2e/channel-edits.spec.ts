@@ -11,6 +11,7 @@ import { rows } from './live-rows';
 import { addM3uAndWatch, settled, trackErrors } from './onboard';
 import { playlistOnly } from './playlist-only';
 import { RemoteDriver } from './remote-driver';
+import { chooseAll } from './search-steps';
 
 /**
  * Channels the user changed (RELAY step 36b): the live screen with changes written to the profile
@@ -290,6 +291,8 @@ for (const locale of ['en-US', 'ar-SA'] as const) {
         for (let i = 1; i <= 4; i += 1) await remote.go(ar ? 'LEFT' : 'RIGHT', `live/header/${i}`);
         await remote.go('OK', 'search/field/0');
         const search = page.getByTestId('search-screen');
+        // Opened from Live on "Live" (step 92e); "All" for the rows.
+        await chooseAll(remote, ar);
         await remote.press('OK');
         await expect(search).toHaveAttribute('data-editing', 'search-field');
         await page.keyboard.type('sports test hd');

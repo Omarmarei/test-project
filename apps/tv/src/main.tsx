@@ -669,7 +669,8 @@ function showLive(into: Element, language: Language | null, resume: LastChannel 
     openGuide: (row) => guide.open(row),
     openMovies: () => movies.open(),
     openSeries: () => series.open(),
-    openSearch: () => search.open(),
+    // On the live channels and the category on show (step 92e).
+    openSearch: (from) => search.open(from),
     // The yellow key (step 78a1): the phone remote, in remote.js.
     openRemote: () => openRemote(),
     openHome: () => home.open(),
@@ -719,7 +720,16 @@ function showLive(into: Element, language: Language | null, resume: LastChannel 
     },
   });
   // The header's "Movies" (step 26a): the poster grid of the sources' movies, each tile with its bar (26d); Back returns to the header.
-  const movies = createMovies({ nav: live.nav, engine: dataEngine(), tier: () => tier, select: (item) => details.open(item), progress, lockEntry: () => lockEntry() });
+  // Its header's "Search" and the blue key (step 92e): the search on the movies and the category on show.
+  const movies = createMovies({
+    nav: live.nav,
+    engine: dataEngine(),
+    tier: () => tier,
+    select: (item) => details.open(item),
+    progress,
+    lockEntry: () => lockEntry(),
+    openSearch: (from) => search.open(from),
+  });
   // OK on a show (step 27b): its details over the series grid, its seasons and episodes read from its panel; Back returns to the grid.
   // OK on an episode (step 27c1): the player over the details, from where it was left; Back returns to the details on the show's last episode.
   // Its end (step 27c2): the next episode in the details' seasons, from where it was left, after a countdown.
@@ -742,6 +752,7 @@ function showLive(into: Element, language: Language | null, resume: LastChannel 
     select: (item) => selectSeries(item, { episode: (episode) => details.open(episode), show: (item) => show.open(item) }),
     progress,
     lockEntry: () => lockEntry(),
+    openSearch: (from) => search.open(from),
   });
   // The header's "Search" (step 28a): OK on a channel plays it from its group (the live list shows it), on a movie or a show opens its details; Back returns to the search.
   // A phone's pick from its search (step 78d) opens the same way, over the screen on show.

@@ -76,7 +76,7 @@
  * in `status().stale`, so the ingest can rebuild it.
  */
 
-import type { CatalogItem, ContentKey, ContentKind, EpgBucket, EpgMatchMethod, EpgOverride, EpgProgramme, EpgSchedule, FavouriteMarks, SearchAliases, SearchResult, XtreamSeriesInfo, XtreamVodInfo } from '@lablo/core';
+import type { CatalogItem, ContentKey, ContentKind, EpgBucket, EpgMatchMethod, EpgOverride, EpgProgramme, EpgSchedule, FavouriteMarks, SearchAliases, SearchCategory, SearchResult, XtreamSeriesInfo, XtreamVodInfo } from '@lablo/core';
 import { CONTENT_KINDS, SearchSegment, combineEpgMatches, epgDay, epgNowNext, epgProgrammeAt, epgSchedule, favouriteMarks, keySource, normalizeName, searchSegments } from '@lablo/core';
 import type { CategoryInfo } from './chunker';
 import type { ChunkKey, SourceMeta } from './catalog-store';
@@ -144,6 +144,8 @@ export interface SearchRequest {
   /** Source order to rank by (and filter to); default: every source, by id. */
   sources?: string[];
   limit?: number;
+  /** Only these categories (step 92e: Search opened on a screen's category); default: all. */
+  categories?: SearchCategory[];
 }
 
 export interface SegmentStatus {
@@ -1495,7 +1497,7 @@ export class QueryService {
       const all = hide;
       if (all !== undefined) hide = picked.map((x) => all[x.i] ?? null);
     }
-    return searchSegments(segments, req.query, { kinds: req.kinds, limit: req.limit, favourites: marks, aliases, hide });
+    return searchSegments(segments, req.query, { kinds: req.kinds, limit: req.limit, favourites: marks, aliases, hide, categories: req.categories });
   }
 
   private activeGen(src: string): number {

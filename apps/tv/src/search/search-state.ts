@@ -34,6 +34,10 @@ import { storedSources } from '../onboarding/engine-loader';
  *   under what opens (the player, the details), and Back there returns to the same tile.
  * - **Back** in the filters or the results goes to the field; on the field it closes the screen.
  * - **A catalog swap** (`catalogChanged`) searches the text again; the focus keeps its tile.
+ * - **Opened from a screen** (step 92e: `open(from)`): its kind is the filter chosen, and the
+ *   category on show there narrows the search (`scope`); a line under the field names it, with one
+ *   button, "Search everything" (`widen`: "All", no category). Another filter drops it too.
+ *   scope    (that button: between the field and the results, only while there is a category)
  */
 
 /** The screen's id on the navigator, and its zones'. */
@@ -42,6 +46,8 @@ export const SEARCH_FIELD = 'field';
 export const SEARCH_FILTERS = 'filters';
 /** One kind's grid (a filter other than "All"). "All"'s rows are zones named by their kinds. */
 export const SEARCH_RESULTS = 'results';
+/** The category's line: its "Search everything" button (step 92e). */
+export const SEARCH_SCOPE = 'scope';
 /** The DOM id of the search field's input (the text editor finds it by this). */
 export const SEARCH_FIELD_ID = 'search-field';
 
@@ -73,7 +79,25 @@ export const SEARCH = {
   page: 20,
   /** The most hits a search lists, per kind (core's `SEARCH_LIMIT`). */
   limit: 200,
+  /** The category's line (a button's height, as the rail's rows) and its gap to the results. */
+  scopeHeight: LAYOUT.railHeight,
+  scopeGap: 16,
 } as const;
+
+/** A category on show where Search was opened: its name and its parts (a source's categories by number). */
+export interface SearchCategoryOnShow {
+  readonly name: string;
+  readonly parts: readonly { readonly src: string; readonly catIdx: number }[];
+}
+
+/**
+ * Where Search was opened (step 92e): the screen's kind, and the category on show there (absent:
+ * a list such as the favourites, "Recently watched" or "Watched", or everything, narrows by kind).
+ */
+export interface SearchFrom {
+  readonly kind: ContentKind;
+  readonly category?: SearchCategoryOnShow;
+}
 
 /** Under the header and the field, the results. */
 export const SEARCH_BODY = SCREEN.height - 2 * SCREEN.safeY - SEARCH.headerHeight - SEARCH.headerGap - SEARCH.fieldHeight - SEARCH.fieldGap;
@@ -92,9 +116,9 @@ export function tilesAcross(kind: ContentKind): number {
   return fits(LIVE.width, tileSize(kind).width, SEARCH.tileGap);
 }
 
-/** A kind's grid rows in view. */
-export function gridRowsShown(kind: ContentKind): number {
-  return fits(SEARCH_BODY, tileSize(kind).height, SEARCH.tileGap);
+/** A kind's grid rows in view (`scoped`: under the category's line). */
+export function gridRowsShown(kind: ContentKind, scoped = false): number {
+  return fits(scoped ? SEARCH_BODY - SEARCH.scopeHeight - SEARCH.scopeGap : SEARCH_BODY, tileSize(kind).height, SEARCH.tileGap);
 }
 
 /**
@@ -152,6 +176,8 @@ export interface Search {
   readonly drawn: ReadonlySignal<number>;
   /** Requests, a rest and images in flight: 0 means the screen is settled (e2e). */
   readonly pending: ReadonlySignal<number>;
+  /** The category searched in (step 92e; `null`: none). */
+  readonly scope: ReadonlySignal<SearchCategoryOnShow | null>;
   /** Kind `kind`'s tiles on show. */
   listed(kind: ContentKind): number;
   /** How many items of kind `kind` matched (more than `listed` when its list is cut). */
@@ -166,11 +192,16 @@ export interface Search {
   image(kind: ContentKind, index: number): string | undefined;
   imageLoaded(url: string): void;
   imageFailed(url: string): void;
-  /** Opens the screen on the field, with nothing typed and "All" chosen. */
-  open(): void;
+  /**
+   * Opens the screen on the field with nothing typed: "All" chosen, or `from`'s kind and the
+   * category on show there (step 92e).
+   */
+  open(from?: SearchFrom): void;
   setQuery(value: string): void;
-  /** Chooses a filter: the text typed is searched again in it. */
+  /** Chooses a filter: the text typed is searched again in it (another filter drops the category). */
   setFilter(filter: SearchFilter): void;
+  /** "Search everything" (step 92e): "All", no category; the text is searched again. */
+  widen(): void;
   /** A catalog swapped in: the text is searched again. */
   catalogChanged(): void;
   dispose(): void;
@@ -190,8 +221,14 @@ const nothing = (hits: SearchHit[] = [], total = 0): Found => ({ hits, total, pa
 
 const noAnswer = (): Record<ContentKind, Found> => ({ live: nothing(), movie: nothing(), series: nothing() });
 
-const FIELD_ZONE: ZoneSpec = { kind: 'list', id: SEARCH_FIELD, axis: 'vertical', count: 1, neighbours: { end: SEARCH_FILTERS, down: 'live' } };
-const FILTERS_ZONE: ZoneSpec = { kind: 'list', id: SEARCH_FILTERS, axis: 'horizontal', count: SEARCH_FILTER_ORDER.length, neighbours: { start: SEARCH_FIELD, down: 'live' } };
+// (DOWN and UP pass the category's line when it is empty: the navigator skips an empty zone.)
+const FIELD_ZONE: ZoneSpec = { kind: 'list', id: SEARCH_FIELD, axis: 'vertical', count: 1, neighbours: { end: SEARCH_FILTERS, down: SEARCH_SCOPE } };
+const FILTERS_ZONE: ZoneSpec = { kind: 'list', id: SEARCH_FILTERS, axis: 'horizontal', count: SEARCH_FILTER_ORDER.length, neighbours: { start: SEARCH_FIELD, down: SEARCH_SCOPE } };
+
+/** The category's line: one button while there is a category. */
+function scopeZone(shown: boolean): ZoneSpec {
+  return { kind: 'list', id: SEARCH_SCOPE, axis: 'horizontal', count: shown ? 1 : 0, neighbours: { up: SEARCH_FIELD, down: 'live' } };
+}
 
 /** "All"'s row of `kind`: UP to the row above (the field from the first), DOWN to the next (the grid after the last: empty then). */
 function rowZone(kind: ContentKind, count: number): ZoneSpec {
@@ -202,12 +239,12 @@ function rowZone(kind: ContentKind, count: number): ZoneSpec {
     axis: 'horizontal',
     count,
     visible: tilesAcross(kind),
-    neighbours: { up: SEARCH_KINDS[at - 1] ?? SEARCH_FIELD, down: SEARCH_KINDS[at + 1] ?? SEARCH_RESULTS },
+    neighbours: { up: SEARCH_KINDS[at - 1] ?? SEARCH_SCOPE, down: SEARCH_KINDS[at + 1] ?? SEARCH_RESULTS },
   };
 }
 
-function gridZone(kind: ContentKind, count: number): ZoneSpec {
-  return { kind: 'grid', id: SEARCH_RESULTS, columns: tilesAcross(kind), count, visibleRows: gridRowsShown(kind), neighbours: { up: SEARCH_FIELD } };
+function gridZone(kind: ContentKind, count: number, scoped: boolean): ZoneSpec {
+  return { kind: 'grid', id: SEARCH_RESULTS, columns: tilesAcross(kind), count, visibleRows: gridRowsShown(kind, scoped), neighbours: { up: SEARCH_SCOPE } };
 }
 
 /** Where a hit's item is stored. */
@@ -236,6 +273,7 @@ export function createSearch(options: SearchOptions): Search {
   const total = signal(0);
   const drawn = signal(0);
   const pending = signal(0);
+  const scope = signal<SearchCategoryOnShow | null>(null);
   let disposed = false;
   /** Bumps at each search, and when the screen closes or is disposed: answers for an older one are dropped. */
   let searchSeq = 0;
@@ -281,7 +319,7 @@ export function createSearch(options: SearchOptions): Search {
   const inView = (shown: Screen, kind: ContentKind): { readonly first: number; readonly size: number } => {
     const at = shown.position(zoneOf(kind)).top;
     const across = tilesAcross(kind);
-    return layout.value === 'all' ? { first: at, size: across } : { first: at * across, size: gridRowsShown(kind) * across };
+    return layout.value === 'all' ? { first: at, size: across } : { first: at * across, size: gridRowsShown(kind, scope.value !== null) * across };
   };
 
   /** The kinds whose tiles are in view: "All"'s rows from `top`, or the grid's kind. */
@@ -371,8 +409,9 @@ export function createSearch(options: SearchOptions): Search {
       shown.update(rowZone(kind, all ? found[kind].hits.length : 0));
       if (!keep) shown.reset(kind);
     }
+    shown.update(scopeZone(scope.value !== null));
     const kind = all ? 'live' : (layout.value as ContentKind);
-    shown.update(gridZone(kind, all ? 0 : found[kind].hits.length));
+    shown.update(gridZone(kind, all ? 0 : found[kind].hits.length, scope.value !== null));
     if (!keep) shown.reset(SEARCH_RESULTS);
     if (!keep) top.value = 0;
     syncTop(shown);
@@ -433,7 +472,14 @@ export function createSearch(options: SearchOptions): Search {
     const using = filter.value;
     if (status.value !== 'ready' || answered.value !== text || layout.value !== using) status.value = 'searching';
     const kinds = using === 'all' ? SEARCH_KINDS : [using];
-    track(sources.then((order) => Promise.all(kinds.map((kind) => engine.find({ query: text, kinds: [kind], sources: order, limit: SEARCH.limit }, cancel.token))))).then(
+    // (The category is its kind's: another filter dropped it.)
+    const within = scope.value;
+    const request = (kind: ContentKind, order: string[]): SearchRequest => {
+      const req: SearchRequest = { query: text, kinds: [kind], sources: order, limit: SEARCH.limit };
+      if (within !== null) req.categories = within.parts.map((part) => ({ src: part.src, kind, catIdx: part.catIdx }));
+      return req;
+    };
+    track(sources.then((order) => Promise.all(kinds.map((kind) => engine.find(request(kind, order), cancel.token))))).then(
       (results) => {
         if (seq !== searchSeq) return;
         take(shown, text, using, kinds, results, keep);
@@ -457,15 +503,38 @@ export function createSearch(options: SearchOptions): Search {
     nav.pop();
   };
 
+  /** Drops the category: its line empties, and the focus on it goes to the field. */
+  const unscope = (shown: Screen): void => {
+    scope.value = null;
+    placing = true;
+    shown.update(scopeZone(false));
+    if (shown.active === SEARCH_SCOPE) shown.focus(SEARCH_FIELD, 0);
+    placing = false;
+  };
+
   const setFilter = (next: SearchFilter): void => {
-    if (disposed || screen.value === null || next === filter.value) return;
+    const shown = screen.value;
+    if (disposed || shown === null || next === filter.value) return;
+    if (scope.value !== null) unscope(shown);
     filter.value = next;
+    run(query.value, false);
+  };
+
+  const widen = (): void => {
+    const shown = screen.value;
+    if (disposed || shown === null || scope.value === null) return;
+    unscope(shown);
+    filter.value = 'all';
     run(query.value, false);
   };
 
   const onSelect = (focus: Focus): void => {
     if (focus.zone === SEARCH_FIELD) {
       textEditor.open(SEARCH_FIELD_ID);
+      return;
+    }
+    if (focus.zone === SEARCH_SCOPE) {
+      widen();
       return;
     }
     if (focus.zone === SEARCH_FILTERS) {
@@ -506,6 +575,7 @@ export function createSearch(options: SearchOptions): Search {
     total,
     drawn,
     pending,
+    scope,
     listed: (kind) => found[kind].hits.length,
     matched: (kind) => found[kind].total,
     zoneOf,
@@ -525,13 +595,16 @@ export function createSearch(options: SearchOptions): Search {
       syncPending();
       bump();
     },
-    open(): void {
+    open(from?: SearchFrom): void {
       if (disposed || screen.value !== null) return;
+      const chosen: SearchFilter = from === undefined ? 'all' : from.kind;
+      const category = from?.category;
       query.value = '';
-      filter.value = 'all';
+      filter.value = chosen;
+      scope.value = category !== undefined && category.parts.length > 0 ? category : null;
       found = noAnswer();
       answered.value = '';
-      layout.value = 'all';
+      layout.value = chosen;
       rows.value = [];
       top.value = 0;
       count.value = 0;
@@ -546,9 +619,9 @@ export function createSearch(options: SearchOptions): Search {
           return [];
         },
       );
-      const zones: ZoneSpec[] = [FIELD_ZONE, FILTERS_ZONE];
+      const zones: ZoneSpec[] = [FIELD_ZONE, FILTERS_ZONE, scopeZone(scope.value !== null)];
       for (const kind of SEARCH_KINDS) zones.push(rowZone(kind, 0));
-      zones.push(gridZone('live', 0));
+      zones.push(gridZone(chosen === 'all' ? 'live' : chosen, 0, scope.value !== null));
       screen.value = nav.push({
         id: SEARCH_SCREEN,
         zones,
@@ -568,6 +641,7 @@ export function createSearch(options: SearchOptions): Search {
       run(value, false);
     },
     setFilter,
+    widen,
     catalogChanged(): void {
       // (Nothing typed: `run` clears what is already clear.)
       if (disposed || screen.value === null) return;

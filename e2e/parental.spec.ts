@@ -12,6 +12,7 @@ import { addXtreamAndWatch, settled, trackErrors } from './onboard';
 import { chips, pad, setHidden, toLastEntry, typePin, untranslated } from './parental-steps';
 import { pinFields, restartWith } from './profile-edit';
 import { RemoteDriver } from './remote-driver';
+import { chooseAll } from './search-steps';
 
 /**
  * Parental control's unlocking (RELAY step 38b) on the mock's panel, whose "18+ Test (lock check)"
@@ -86,6 +87,8 @@ for (const { locale, tag } of [
       for (let i = 1; i <= 4; i += 1) await remote.go(ar ? 'LEFT' : 'RIGHT', `live/header/${i}`);
       await remote.go('OK', 'search/field/0');
       const search = page.getByTestId('search-screen');
+      // Opened from Live on "Live" (step 92e); "All" for the movies' row too.
+      await chooseAll(remote, ar);
       await remote.go('OK', 'search/field/0');
       await expect(search).toHaveAttribute('data-editing', 'search-field');
       // "Test Pattern": the 18+ channel's name, and a movie's ("Lablo Test Pattern 4K HEVC"), which is found alone.

@@ -3,7 +3,8 @@
  * inside the title-safe margins (96 x 54 px), as the settings screens: a 56 px header and a 24 px
  * gap; the search field (150 px) with the filter buttons at its end, level with its box, and a
  * 16 px gap; then the results (726 px): with "All", rows as Home's shelves (a 56 px title line
- * over a line of tiles, 32 px apart: two in view), with a kind, its grid (24 px gaps). The sizes
+ * over a line of tiles, 32 px apart: two in view), with a kind, its grid (24 px gaps), under the
+ * category's line when Search was opened on one (step 92e: 64 px and 16). The sizes
  * are SEARCH's in search-state.ts. Physical properties for LTR: postcss-rtlcss mirrors them.
  */
 .search {
@@ -64,6 +65,37 @@
 
 .search__filters .z-chip + .z-chip {
   margin-left: var(--space-3);
+}
+
+/*
+ * The category's line (step 92e): SEARCH.scopeHeight (a chip's 64 px) under the bar's 16 px gap,
+ * and the results 16 px under it (the grid's own margin). Larger text pushes the field's note past
+ * the bar's 150 px (its label's line and the note's: 62 px, more then), so the line moves down by
+ * as much, keeping 16 px under the note at both sizes.
+ */
+.search__scope {
+  display: flex;
+  flex: none;
+  align-items: center;
+  height: var(--rail-height);
+  margin-top: calc(var(--line-height-label) + var(--line-height-caption) - 62px);
+}
+
+/* Our words around the category's name (isolated): cut before the button is. */
+.search__scope-name {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font-size: var(--font-size-heading);
+  line-height: var(--line-height-heading);
+  font-weight: var(--font-weight-bold);
+}
+
+.search__scope .z-chip {
+  flex: none;
+  margin-left: var(--space-6);
 }
 
 .search__body {

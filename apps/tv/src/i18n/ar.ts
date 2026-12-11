@@ -375,6 +375,8 @@ export const AR: Readonly<Record<MessageKey, string>> = {
   'search.rowLive': 'القنوات',
   'search.rowMovies': 'الأفلام',
   'search.rowSeries': 'المسلسلات',
+  'search.inCategory': 'في {name}',
+  'search.everything': 'ابحث في كل شيء',
 
   'show.reading': 'جارٍ قراءة حلقات المسلسل',
   'show.failed': 'تعذّرت قراءة حلقات هذا المسلسل.',

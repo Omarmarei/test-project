@@ -54,6 +54,19 @@
   font-weight: var(--font-weight-bold);
 }
 
+/* "Search" (step 92e): the live header's icon button, a square as tall as the header, 24 px past the clock. */
+.movies__end {
+  flex: none;
+  align-self: center;
+  margin-left: var(--space-5);
+}
+
+.movies__end .z-button {
+  width: 56px;
+  height: 56px;
+  padding: 0;
+}
+
 .movies__body {
   display: flex;
   flex: 1;

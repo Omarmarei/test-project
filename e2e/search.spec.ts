@@ -6,6 +6,7 @@ import type { MockServer } from '../apps/mock-provider/src/server';
 import { P, U, listen, mock } from '../apps/mock-provider/test/helpers';
 import { addXtreamAndWatch, settled, trackErrors } from './onboard';
 import { RemoteDriver } from './remote-driver';
+import { chooseAll } from './search-steps';
 
 /**
  * The search screen (RELAY step 28a; tiles and the kind filter, step 92d) by keys, in English and
@@ -205,15 +206,21 @@ test.describe('the search screen by keys (RELAY steps 28a and 92d)', () => {
       expect(language === 'ar' ? order.slice().sort((a, b) => b - a) : order.slice().sort((a, b) => a - b)).toEqual(order);
       await shot(page, `search-header-${locale}`);
 
-      // The screen opens on the field, nothing typed, "All" chosen among the filters at the field's end.
+      // The screen opens on the field, nothing typed, "Live" chosen among the filters at the field's end (opened from Live, on
+      // "All channels": the kind alone, no category's line; step 92e). Then "All".
       await remote.go('OK', 'search/field/0');
       const root = page.getByTestId('search-screen');
       await expect(root).toHaveAttribute('data-status', 'idle');
       await expect(root).toHaveAttribute('data-language', language);
-      await expect(root).toHaveAttribute('data-filter', 'all');
+      await expect(root).toHaveAttribute('data-filter', 'live');
+      await expect(root).toHaveAttribute('data-scoped', 'false');
+      await expect(page.getByTestId('search-scope')).toHaveCount(0);
       await expect(root.locator('h1')).toHaveText(says.open);
       await expect(page.getByTestId('search-field').locator('label')).toHaveText(says.field);
       let drawn = await readSearch(page);
+      expect(drawn.filters).toEqual(filters(1));
+      await chooseAll(remote, language === 'ar');
+      drawn = await readSearch(page);
       expect(drawn.hint).toBe(says.hint);
       expect(drawn.rows).toEqual([]);
       expect(drawn.grid).toEqual([]);

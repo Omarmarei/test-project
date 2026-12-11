@@ -4,7 +4,8 @@ import { railIcon } from '../parental/icons';
 import type { AppI18n, MessageKey } from '../i18n';
 import { LIVE } from '../live/live-state';
 import type { MovieEntry, Movies, PosterKind } from './movies-state';
-import { MOVIES, MOVIES_GRID, MOVIES_RAIL, MOVIES_RETRY, episodeLabel } from './movies-state';
+import { SEARCH_ICON } from '../search/icon';
+import { MOVIES, MOVIES_GRID, MOVIES_HEADER, MOVIES_HEADER_SEARCH, MOVIES_RAIL, MOVIES_RETRY, episodeLabel } from './movies-state';
 import './movies.css';
 
 /** A poster screen's own words. */
@@ -100,6 +101,7 @@ export function MoviesScreen({ movies, i18n, binding, focus, clock }: Props) {
   // Read here so the tiles draw again when chunks or posters arrive.
   const version = movies.version.value;
   const retry = useZone(binding, screen, MOVIES_RETRY);
+  const header = useZone(binding, screen, MOVIES_HEADER);
   const heading = entry === undefined ? null : entryLabel(entry, t, words);
 
   return (
@@ -141,6 +143,10 @@ export function MoviesScreen({ movies, i18n, binding, focus, clock }: Props) {
         <p class="movies__clock" data-testid={`${ids.screen}-clock`}>
           {i18n.time(new Date(clock))}
         </p>
+        {/* Step 92e: "Search", as the live header's (the blue key too). */}
+        <div class="movies__end">
+          <Button label={t('search.open')} icon={SEARCH_ICON} iconOnly colourKey="blue" {...header.item(MOVIES_HEADER_SEARCH)} testId={`${ids.screen}-search`} />
+        </div>
       </header>
 
       {status === 'loading' && (

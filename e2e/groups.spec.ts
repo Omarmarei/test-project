@@ -10,6 +10,7 @@ import { stripIsolates } from '../packages/core/src/bidi';
 import { catalog, ordered, rows } from './live-rows';
 import { addXtreamAndWatch, settled, trackErrors } from './onboard';
 import { RemoteDriver } from './remote-driver';
+import { chooseAll } from './search-steps';
 import { SETTINGS_FIRST, settingsRow, toSettingsRow } from './settings-rows';
 
 /**
@@ -271,6 +272,9 @@ for (const locale of ['en-US', 'ar-SA'] as const) {
           await remote.go('LEFT', 'live/header/4');
           await remote.go('OK', 'search/field/0');
           const search = page.getByTestId('search-screen');
+          // Opened from Live on "Live", the list on show leaving it unscoped (step 92e); "All" for the rows.
+          await expect(search).toHaveAttribute('data-scoped', 'false');
+          await chooseAll(remote, false);
           await remote.press('OK');
           await expect(search).toHaveAttribute('data-editing', 'search-field');
           await page.keyboard.type('sports test hd');
