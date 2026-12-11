@@ -987,6 +987,13 @@ for (const { locale, tag } of [
             await remote.go(back, 'licence/actions/0');
             // The lock card (step 72c): the server says locked; Back out of Settings meets the card. Then "Check now"
             // failing, "Exit Lablo?" over it, and the longer line of a TV not checked for too long; a trial lifts it again.
+            // First a TV its code's One covers (step 90c2): the page's Buy button says "Upgrade to Home".
+            config.licence.next = { state: 'licensed', licence: { kind: 'one' }, seats: 2, codeLicence: { kind: 'one', ones: 1 } };
+            await remote.press('OK');
+            await expect(shown).toHaveAttribute('data-state', 'licensed', { timeout: 15_000 });
+            await expect(page.locator('.licence__buttons [data-testid=licence-buy]')).toContainText(CATALOG[tag]['licence.upgrade']);
+            await look('settings-licence-upgrade');
+            await remote.expectFocus('licence/actions/0');
             // From here the code holds a One that covers another TV (step 90b3): the page, the card and the Buy screen add
             // its line, the longer of the language's two (one One, or several).
             const ones = CATALOG[tag]['licence.onesElsewhere'].length > CATALOG[tag]['licence.oneElsewhere'].length ? 2 : 1;
@@ -1005,7 +1012,29 @@ for (const { locale, tag } of [
             // the card stays under it.
             await remote.go('OK', 'licence-buy/offers/0');
             await expect(page.getByTestId('licence-buy')).toHaveAttribute('data-count', '2');
+            // The code holds a One: the upgrade in Home's place (step 90c2), then One.
+            await expect(page.getByTestId('licence-buy-offer-0')).toContainText(CATALOG[tag]['licence.buyUpgradeLine']);
             await look('licence-buy');
+            // Home's row, where a code with no One has it: its words drawn over the upgrade's, then undone.
+            const swapRow = (from: readonly string[], to: readonly string[]): Promise<void> =>
+              page.evaluate(
+                ([was, now]) => {
+                  const row = document.querySelector('[data-testid=licence-buy-offer-0]')!;
+                  const walker = document.createTreeWalker(row, NodeFilter.SHOW_TEXT);
+                  for (let node = walker.nextNode(); node !== null; node = walker.nextNode()) {
+                    let words = node.textContent ?? '';
+                    for (let i = 0; i < was!.length; i++) words = words.split(was![i]!).join(now![i]!);
+                    node.textContent = words;
+                  }
+                },
+                [from, to] as const,
+              );
+            const upgradeWords = [CATALOG[tag]['licence.buyUpgradeLine'], CATALOG[tag]['licence.upgrade'], '12.00'];
+            const homeWords = [CATALOG[tag]['licence.buyHomeLine'], CATALOG[tag]['licence.home'], '24.99'];
+            await swapRow(upgradeWords, homeWords);
+            await expect(page.getByTestId('licence-buy-offer-0')).toContainText(CATALOG[tag]['licence.buyHomeLine']);
+            await look('licence-buy-home');
+            await swapRow(homeWords, upgradeWords);
             // A Samsung account that holds a One for the code already (step 90b3b): One off the shelf, and a line under
             // the elsewhere one. Drawn in (the fake store's `?store-owned=one` would take One off every Buy screen of this
             // walk), then undone.
@@ -1053,6 +1082,11 @@ for (const { locale, tag } of [
             await expect(page.getByTestId('licence-buy')).toHaveAttribute('data-notice', 'conflict', { timeout: 30_000 });
             await remote.expectFocus('licence-buy/offers/1');
             await look('licence-buy-conflict');
+            // The upgrade refused at its start (step 90c2): its line in the notice's place, drawn in.
+            await page.evaluate((line) => {
+              document.querySelector('[data-testid=licence-buy-notice]')!.textContent = line;
+            }, CATALOG[tag]['licence.upgradeChanged']);
+            await look('licence-buy-changed');
             // "Buy on your phone" (step 78w4b2b): the QR screen over Buy, waiting; then its late line and "Check again"
             // written in (its 60 checks take 10 minutes). Close goes back to Buy; its checks go on, answered `locked`.
             config.licence.household = { state: 'locked' };

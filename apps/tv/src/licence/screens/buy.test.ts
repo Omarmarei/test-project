@@ -1628,6 +1628,26 @@ describe('the upgrade (decision 20, RELAY step 90c2)', () => {
     expect(focusOf(t.nav)).toBe('licence-buy/offers/0');
   });
 
+  it('Paymentwall: the upgrade refused because the code holds a Home now: no shelf read again, the screen closes on the Licence page, no thanks', async () => {
+    const pw = pingbackStore();
+    const t = setup({ store: pw.store, start: true, initial: COVERED });
+    await t.openBuy('pending');
+    pw.shelves[0]!.resolve(PW_UP_SHELF);
+    await settle();
+    await t.buyOffer(0);
+    t.ids[0]!.resolve(HOUSEHOLD_ID);
+    await settle();
+    t.starts[0]!.resolve({ ok: false, failure: 'conflict' });
+    await settle();
+    // The check: another TV upgraded the code.
+    t.shown.value = ON_HOME;
+    t.asks.at(-1)!.resolve(answer(null));
+    await settle();
+    expect([pw.shelves.length, pw.buys.length]).toEqual([1, 0]);
+    expect(t.nav.top.id).toBe(LICENCE_SCREEN);
+    expect(t.page.bought.value).toBe(false);
+  });
+
   it('Paymentwall: any other failure of the upgrade’s start opens the form all the same; a Home’s or a One’s start names no product, and its conflict opens it too', async () => {
     for (const failure of ['network', 'refused', 'unknown'] as const) {
       const pw = pingbackStore();

@@ -457,7 +457,8 @@ export function createBuy(options: BuyOptions): BuyScreen {
 
   /**
    * The upgrade refused at its start (step 90c2): its line, then a check, which brings the code's
-   * holding now, and the shelf afresh for it.
+   * holding now, and the shelf afresh for it. A code that holds a Home now (another TV upgraded it)
+   * leaves this TV nothing to buy: the screen closes on the Licence page, which says so.
    */
   const upgradeGone = (): void => {
     notice.value = 'changed';
@@ -465,7 +466,9 @@ export function createBuy(options: BuyOptions): BuyScreen {
       .checkNow()
       .catch((error: unknown) => console.warn('The check after a refused upgrade failed', error))
       .then(() => {
-        if (phase.peek() === 'buying') load();
+        if (phase.peek() !== 'buying') return;
+        if (buyable(licence.view.peek())) load();
+        else options.done(false, screen, false);
       });
   };
 
