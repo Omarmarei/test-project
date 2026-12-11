@@ -146,8 +146,8 @@ test('opens a channel, zaps with the debounce, finds a number, goes back to the 
   // The stream goes on in the live list's box (step 67c): the player's route off, the stage seen through the hole.
   await expect(page.locator('html')).toHaveAttribute('data-preview', 'on');
   expect(await chrome(page)).toMatchObject({ route: 'off', stage: 'visible' });
-  // To the rail: it stops, the stage hidden.
-  await remote.go('LEFT', 'live/rail/0');
+  // To the rail ("All channels", after "Recently watched" since the plays, step 92b): it stops, the stage hidden.
+  await remote.go('LEFT', 'live/rail/1');
   await expect(page.locator('html')).toHaveAttribute('data-preview', 'off');
   expect(await chrome(page)).toMatchObject({ route: 'off', stage: 'hidden' });
   expect(errors).toEqual([]);

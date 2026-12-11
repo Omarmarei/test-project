@@ -152,7 +152,8 @@ for (const [locale, lang] of [
     // preview (nothing goes on playing behind the rail), the connection is free, nothing more is asked.
     await remote.go('DOWN', `live/channels/${paged + 9}`);
     await rest(5);
-    await remote.go(ar ? 'RIGHT' : 'LEFT', 'live/rail/0');
+    // To "All channels", the list's own entry: after the play, "Recently watched" is first (step 92b).
+    await remote.go(ar ? 'RIGHT' : 'LEFT', 'live/rail/1');
     await expect(column).toHaveAttribute('data-on', 'false');
     const behind: (number | null)[] = [];
     for (let i = 0; i < 20; i += 1) {

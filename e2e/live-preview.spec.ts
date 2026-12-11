@@ -206,7 +206,8 @@ for (const [locale, lang] of [
     await expect(page.getByTestId('player')).toHaveAttribute('data-plays', '2');
     await remote.press('BACK');
     await remote.expectFocus('live/channels/3');
-    await remote.go(ar ? 'RIGHT' : 'LEFT', 'live/rail/0');
+    // To "All channels", the list's own entry: after the plays, "Recently watched" is first (step 92b).
+    await remote.go(ar ? 'RIGHT' : 'LEFT', 'live/rail/1');
     await expect(column).toHaveAttribute('data-on', 'false');
     await page.waitForTimeout(1_000);
     await expect(column).toHaveAttribute('data-on', 'false');
