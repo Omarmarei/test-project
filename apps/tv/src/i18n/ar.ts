@@ -956,6 +956,7 @@ export const AR: Readonly<Record<MessageKey, string>> = {
   'player.nextIn': 'تبدأ خلال {seconds, number} ث',
   'player.playNow': 'تشغيل الآن',
   'player.moviePosition': 'الموضع في الفيلم',
+  'player.timeLeft': 'المتبقي {left} · ينتهي في {end}',
   'player.watchLive': 'شاهد البث المباشر',
   'player.toGuide': 'العودة إلى الدليل',
   'player.startOver': 'ابدأ من البداية',

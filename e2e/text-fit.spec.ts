@@ -40,7 +40,8 @@ import { misfits } from './text-fit';
  * (step 67c2: the list at its full width with its next column), the list at "List density: Compact" beside the
  * preview and at full width (step 82c2: one-line rows; the programme on now only at full width), and with Large
  * logos beside the preview (step 82c3: the tightest rows), "Channel view: Grid"'s tiles beside the
- * preview and at full width (step 82d: 2 and 4 columns), movies and a film, series and a
+ * preview and at full width (step 82d: 2 and 4 columns), movies and a film (and its player, the time left under
+ * the seek bar: step 92a), series and a
  * show, home, home's "Coming up for you" and a programme's details over it (step 68e2: three
  * reminders written into the profile, one on a channel with no logo, its name drawn instead; taken
  * out again after the look), search (empty, with results, and the app's own keyboard), the city
@@ -448,6 +449,16 @@ for (const { locale, tag } of [
         await look('movies');
         await moved('OK', /^movie\//);
         await look('movie-details');
+        // "Play": the film's info bar with the time left under its seek bar (step 92a). Its stream is held, so the
+        // player stays "Connecting…" and the bar stays up.
+        await page.route('**/movie/**', async (route) => {
+          await route.fetch().catch(() => undefined);
+        });
+        await moved('OK', /^player\/seek\//);
+        await expect(page.getByTestId('player-left')).toBeVisible();
+        await look('player-movie');
+        await inBar('player-movie');
+        await page.unroute('**/movie/**');
         await fresh();
         await header(2);
         await moved('OK', /^series\//);

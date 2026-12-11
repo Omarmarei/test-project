@@ -489,6 +489,8 @@ export const EN = {
   'player.nextIn': 'Starts in {seconds, number} s',
   'player.playNow': 'Play now',
   'player.moviePosition': 'Position in the movie',
+  // Under a movie's or an episode's seek bar (RELAY step 92a): {left} the time left ("1:23:45"), {end} the time it ends at ("10:41 PM").
+  'player.timeLeft': '{left} left · Ends at {end}',
   'player.watchLive': 'Watch live',
   'player.toGuide': 'Back to the guide',
   // Start over (RELAY step 66c): the programme on air from its start, out of the channel's archive (the info bar, the guide's cell on air).
