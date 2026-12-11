@@ -14,6 +14,7 @@ import { notFound } from 'next/navigation';
 import type { ReactNode } from 'react';
 import { LEGAL_CONTACT } from '@lablo/protocol/legal';
 import { BuyPage } from '../../buy/BuyPage';
+import { countryName } from '../../buy/country-name';
 import { t } from '../../phone/catalog';
 import type { Lang } from '../../phone/lang';
 import { pickLang } from '../../phone/lang';
@@ -45,6 +46,8 @@ export default async function Page(props: PageProps): Promise<ReactNode> {
   const upgrade = household !== null && (await qrUpgradable(db, household));
   const model = saleModel(() => salePrices(), requestCountry(await headers()), household === null ? 'code' : 'household', upgrade);
   if (model.kind === 'off') notFound();
+  // Step 90e: the country a code bought here is locked to, by its name in the page's language.
+  const locked = model.kind === 'open' && model.lockedTo !== null ? countryName(lang, model.lockedTo) : null;
   return (
     <BuyPage
       lang={lang}
@@ -53,6 +56,7 @@ export default async function Page(props: PageProps): Promise<ReactNode> {
       household={household}
       paid={first(query.paid) === '1'}
       mail={mailOffered()}
+      locked={locked}
       contact={LEGAL_CONTACT}
       footer={<SiteFooter lang={lang} testPrefix="buy" />}
     />
