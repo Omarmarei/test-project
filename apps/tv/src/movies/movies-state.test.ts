@@ -1,7 +1,7 @@
 import { effect, signal } from '@preact/signals';
 import type { CatalogItem, ContentKind, DeviceTier } from '@lablo/core';
 import type { CategoryInfo, KeyItemsRequest, LoadedProfile, RecentItem, RecentRequest, SourceRecord } from '@lablo/data';
-import { MAX_WATCHED } from '@lablo/data';
+import { KEY_ITEMS_MAX, MAX_WATCHED } from '@lablo/data';
 import type { LockState } from '@lablo/data/client';
 import type { Intent } from '@lablo/platform-api';
 import { LAYOUT, createNavigator, fits } from '@lablo/ui';
@@ -123,10 +123,11 @@ class FakeEngine implements MoviesEngine {
     return this.failRecent ? Promise.reject(new Error('read failed')) : Promise.resolve(this.newest.slice());
   }
 
-  /** As the query worker: the first `limit` keys known, of the sources asked, in the order asked. */
+  /** As the query worker: the first `limit` keys known, of the sources asked, in the order asked; a limit past its cap refused. */
   itemsByKey(req: KeyItemsRequest): Promise<CatalogItem[]> {
     this.keyCalls.push(req);
     expect(req.kind).toBe(this.kind);
+    if (req.limit > KEY_ITEMS_MAX) return Promise.reject(new RangeError(`A key lookup gives up to ${KEY_ITEMS_MAX} items`));
     const found: CatalogItem[] = [];
     for (const key of req.keys) {
       const item = this.known[key];
@@ -1590,7 +1591,7 @@ describe('the movies screen: "Watched" (RELAY step 92c)', () => {
   }
   const rail = (t: { movies: { rail: { value: readonly { kind: string; name: string; count: number }[] } } }): string[] => t.movies.rail.value.map((e) => `${e.kind}:${e.name}:${e.count}`);
 
-  it('lists what started playing, newest first, right after "Continue watching"; at most 200 (the profile\'s cap), of the stored sources', async () => {
+  it('lists what started playing, newest first, right after "Continue watching"; at most 100 (one key read\'s cap), of the stored sources', async () => {
     const t = await withLists([cw(0)], [w(0), 'x:s9:movie:w-9', w(1), w(2)]);
     expect(rail(t)).toEqual(['continue::1', 'watched::3', 'recent::3', 'all::744', 'category:Action:40', 'category:Drama:700', 'category:Kids:4']);
     expect(t.movies.rail.value[1]!.parts).toEqual([]);
@@ -1598,7 +1599,9 @@ describe('the movies screen: "Watched" (RELAY step 92c)', () => {
     expect(t.movies.category.value).toBe(0);
     expect(t.at()).toBe('movies · grid 0');
     // Asked once each, with every key, of this kind, from the profile's sources.
-    expect(WATCHED_MAX).toBe(MAX_WATCHED);
+    // (The query worker refuses a larger ask, as the fake engine does; the profile keeps more.)
+    expect(WATCHED_MAX).toBe(KEY_ITEMS_MAX);
+    expect(MAX_WATCHED).toBeGreaterThan(WATCHED_MAX);
     expect(t.engine.keyCalls).toEqual([
       { keys: [cw(0)], kind: 'movie', sources: ['s1', 's2'], limit: CONTINUE_MAX },
       { keys: [w(0), 'x:s9:movie:w-9', w(1), w(2)], kind: 'movie', sources: ['s1', 's2'], limit: WATCHED_MAX },

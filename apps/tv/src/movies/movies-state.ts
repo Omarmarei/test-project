@@ -90,8 +90,12 @@ export type MoviesStatus = 'loading' | 'ready' | 'empty' | 'failed';
 
 /** "Continue watching" lists this many at most (step 27d). */
 export const CONTINUE_MAX = 20;
-/** "Watched" lists this many at most (step 92c): all the main viewer's profile keeps (`MAX_WATCHED`, pinned by a test). */
-export const WATCHED_MAX = 200;
+/**
+ * "Watched" lists this many at most (step 92c): the most one `itemsByKey` gives (`KEY_ITEMS_MAX`,
+ * pinned by a test), which bounds the chunks one read takes on an old TV. The profile keeps more
+ * (`MAX_WATCHED`), so one gone from the catalog leaves room for an older one.
+ */
+export const WATCHED_MAX = 100;
 
 /**
  * The rail's "Recently added" (step 26e): the newest movies, "Continue watching" (step 27d): what
