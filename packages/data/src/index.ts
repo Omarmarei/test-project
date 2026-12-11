@@ -49,6 +49,7 @@ export {
   MAX_PROGRESS,
   MAX_SHOWS,
   MAX_TRACK_CHOICES,
+  MAX_WATCHED,
   PROFILE_CAPS,
   PROFILE_MIGRATIONS,
   PROFILE_VERSION,
@@ -149,6 +150,8 @@ export type { AlertedPrayer, PrayerAlert, PrayerAlertKind, PrayerCity, PrayerDoc
 export { ALERTED_PRAYERS, PRAYER_ADJUST_MAX, PRAYER_ALERT_DEFAULT, PRAYER_ALERT_KINDS, PRAYER_ALERT_MINUTES, PRAYER_LABEL_MAX, PRAYER_METHOD_NAMES, applyPrayer, applyPrayerOff, prayerOf, prayerOffOf, samePrayer } from './prayer';
 export type { HijriDoc } from './hijri';
 export { applyHijri, hijriOf, sameHijri } from './hijri';
+export type { WatchedEntry, WatchedKind } from './watched';
+export { isWatchedEntry, watchedOf, withWatched } from './watched';
 export type { LoadedCategories } from './lock-view';
 export { LockView } from './lock-view';
 

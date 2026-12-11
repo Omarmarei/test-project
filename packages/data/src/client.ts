@@ -70,6 +70,9 @@ export { ALERTED_PRAYERS, PRAYER_ADJUST_MAX, PRAYER_ALERT_DEFAULT, PRAYER_ALERT_
 // The Hijri date's settings (step 69f2): hijri.ts imports nothing, so main and settings.js read them as stored.
 export type { HijriDoc } from './hijri';
 export { applyHijri, hijriOf, sameHijri } from './hijri';
+// What was watched (step 92c): watched.ts imports nothing, so main reads it as stored.
+export type { WatchedEntry, WatchedKind } from './watched';
+export { watchedOf } from './watched';
 
 // The signed config's policy as the app keeps and enforces it (steps 30b2 and 30c): config-policy.ts
 // and config-constants.ts import no schema, so main gets none of the config worker's code.

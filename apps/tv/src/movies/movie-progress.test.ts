@@ -1,4 +1,5 @@
 import { effect } from '@preact/signals';
+import type { CatalogItem } from '@lablo/core';
 import type { LoadedProfile, ProfileEdit } from '@lablo/data';
 import { describe, expect, it, vi } from 'vitest';
 import { MIN_RESUME_MS, SAVE_EVERY_MS, WATCHED_SHARE, WATCHED_TAIL_MS, createMovieProgress, isWatched, keptPoint } from './movie-progress';
@@ -383,5 +384,98 @@ describe('"Continue watching": what was left part way (RELAY step 27d)', () => {
     for (let time = 18; time >= 0; time -= 1) for (const k of want.slice().reverse()) if (Math.floor(Number(k.slice(1)) / 2) === time) expected.push(k);
     t.progress.load({ doc: { v: 6, progress, shows: {} }, newer: false, migratedFrom: null });
     expect(t.progress.unfinished()).toEqual(expected);
+  });
+});
+
+describe('"Watched": what started playing (RELAY step 92c)', () => {
+  /** A catalog item of `kind` with key `key` (the rest as the catalogs give it). */
+  const item = (key: string, kind: CatalogItem['kind']): CatalogItem => ({
+    key,
+    src: 's1',
+    kind,
+    name: key,
+    normName: key,
+    group: '',
+    url: 'http://example.test/x',
+    logo: null,
+    epgId: null,
+    tvgName: null,
+    matchName: null,
+    chno: null,
+    tvgShift: 0,
+    catchup: null,
+    radio: false,
+    hints: null,
+  });
+  const MOVIE = 'x:s1:movie:1';
+  const SHOW = 'x:s1:series:301';
+
+  it('reads the start profile, keeping only entries, each key once, by kind', () => {
+    const t = setup();
+    expect(t.progress.watched('movie')).toEqual([]);
+    t.progress.load({
+      doc: {
+        v: 6,
+        watched: [
+          { key: 'm2', kind: 'movie', updated: 9 },
+          { key: SHOW, kind: 'series', updated: 8 },
+          { key: 'm2', kind: 'movie', updated: 7 },
+          { key: 'bad', kind: 'live', updated: 6 },
+          { key: 'm1', kind: 'movie', updated: 5 },
+          'nonsense',
+        ],
+      },
+      newer: false,
+      migratedFrom: null,
+    });
+    expect(t.progress.watched('movie')).toEqual(['m2', 'm1']);
+    expect(t.progress.watched('series')).toEqual([SHOW]);
+    // A profile without the field, or none: nothing.
+    t.progress.load(profile({}));
+    expect(t.progress.watched('movie')).toEqual([]);
+    t.progress.load(null);
+    expect(t.progress.watched('series')).toEqual([]);
+  });
+
+  it('puts what started first, with the time now, in one write each: a movie, an episode by its show, a playlist episode by its own key', async () => {
+    const t = setup();
+    t.progress.load({ doc: { v: 6, watched: [{ key: 'm0', kind: 'movie', updated: 1 }] }, newer: false, migratedFrom: null });
+    const seen: number[] = [];
+    const stop = effect(() => {
+      seen.push(t.progress.version.value);
+    });
+    t.progress.started(item(MOVIE, 'movie'));
+    expect(t.edits).toEqual([{ kind: 'watched', entry: { key: MOVIE, kind: 'movie', updated: 1_000 } }]);
+    expect(t.progress.watched('movie')).toEqual([MOVIE, 'm0']);
+    // An Xtream episode counts its show.
+    t.tick(5);
+    t.progress.started(item('x:s1:episode:3001', 'series'), SHOW);
+    expect(t.edits[1]).toEqual({ kind: 'watched', entry: { key: SHOW, kind: 'series', updated: 1_005 } });
+    expect(t.progress.watched('series')).toEqual([SHOW]);
+    // A playlist's episode (kind `series`, no show): a show by its own key.
+    t.tick(5);
+    t.progress.started(item('x:s1:series:77', 'series'));
+    expect(t.edits[2]).toEqual({ kind: 'watched', entry: { key: 'x:s1:series:77', kind: 'series', updated: 1_010 } });
+    expect(t.progress.watched('series')).toEqual(['x:s1:series:77', SHOW]);
+    // Played again: first again, once, with its new time.
+    t.tick(5);
+    t.progress.started(item('x:s1:episode:3002', 'series'), SHOW);
+    expect(t.progress.watched('series')).toEqual([SHOW, 'x:s1:series:77']);
+    expect(t.edits[3]).toEqual({ kind: 'watched', entry: { key: SHOW, kind: 'series', updated: 1_015 } });
+    expect(t.progress.watched('movie')).toEqual([MOVIE, 'm0']);
+    // The version bumped with each (the load's first).
+    expect(seen).toEqual([1, 2, 3, 4, 5]);
+    stop();
+    await flush();
+  });
+
+  it('keeps the start for the run when the write fails, and says so', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const t = setup(() => Promise.reject(new Error('worker gone')));
+    t.progress.started(item(MOVIE, 'movie'));
+    await flush();
+    expect(warn).toHaveBeenCalledTimes(1);
+    expect(t.progress.watched('movie')).toEqual([MOVIE]);
+    warn.mockRestore();
   });
 });

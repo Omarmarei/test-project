@@ -439,6 +439,12 @@ export interface PlayerOptions {
    * (step 27c1) comes with its show's key, and whether an episode comes after it (step 27d).
    */
   readonly progressed?: (item: CatalogItem, positionMs: number, lengthMs: number | null, ended: boolean, show?: ContentKey, more?: boolean) => void;
+  /**
+   * A movie or an episode started playing (step 92c, "Watched"): once per play from its details or
+   * the next episode, at its first `playing`; a retry of the same one ("Try again", a seek the
+   * stream couldn't make, the app's return) says nothing again. An episode comes with its show's key.
+   */
+  readonly started?: (item: CatalogItem, show?: ContentKey) => void;
   /** The app's visibility (`Platform.onLifecycle`): a movie's position is saved as the app hides. */
   readonly lifecycle?: (listener: (event: LifecycleEvent) => void) => () => void;
   /** The config's rule refusing playback (step 30c2b): read before every play, and followed while the player is open. */
@@ -788,6 +794,8 @@ export function createPlayer(options: PlayerOptions): Player {
   let hintTimer: unknown = null;
   /** The movie's request and where Back goes (step 26c). */
   let film: MoviePlay | null = null;
+  /** The movie on show was said to have started (`started`, step 92c): a new one (`startFilm`) clears it. */
+  let filmStarted = false;
   /** When the movie's position was last saved (`keyClock`, step 26d). */
   let savedAt = 0;
   /** The app is hidden: the engine let the stream go, so its position isn't read (step 26d). */
@@ -904,6 +912,15 @@ export function createPlayer(options: PlayerOptions): Player {
   const onStatus = (s: PlayerStatus): void => {
     status.value = s;
     if (s.state === 'playing') framed = true;
+    // "Watched" (step 92c): a movie or an episode counts once it plays.
+    if (s.state === 'playing' && !filmStarted && movie.value !== null) {
+      filmStarted = true;
+      const shown = movie.value;
+      if (options.started !== undefined) {
+        if (shown.episode === null) options.started(shown.item);
+        else options.started(shown.item, shown.episode.show.key);
+      }
+    }
     // A hold (step 66d) ends when the controller leaves the pause by itself (the app's return reopens the stream live; a failure).
     // With catch-up (step 66f) it outlives its stream: the stream stops, and resume plays the archive from the pause minute.
     if (held !== null && s.state !== 'paused' && s.state !== 'idle') {
@@ -1145,6 +1162,7 @@ export function createPlayer(options: PlayerOptions): Player {
   /** Plays `next` from its `fromMs`: a movie or an episode from its details, or the next episode (step 27c2). */
   const startFilm = (next: MoviePlay): void => {
     film = next;
+    filmStarted = false;
     movie.value = { item: next.item, lengthMs: next.lengthMs, fromMs: 0, episode: next.episode ?? null };
     showInfo();
     playFilm(next.fromMs);

@@ -56,10 +56,12 @@ export const POSTER_TEST_IDS: Readonly<Record<PosterKind, { readonly screen: str
   series: { screen: 'series', tile: 'show' },
 };
 
-/** A rail entry's label: our own words for "Continue watching", "Recently added", "All movies" and a nameless group, else the provider's. */
+/** A rail entry's label: our own words for "Continue watching", "Watched", "Recently added", "All movies" and a nameless group, else the provider's. */
 function entryLabel(entry: MovieEntry, t: AppI18n['t'], words: Words): { label: string; data: boolean } {
   // (Step 27d: the same words for both kinds.)
   if (entry.kind === 'continue') return { label: t('continue.title'), data: false };
+  // (Step 92c: the same word for both kinds.)
+  if (entry.kind === 'watched') return { label: t('watched.title'), data: false };
   if (entry.kind === 'recent') return { label: t(words.recent), data: false };
   if (entry.kind === 'all') return { label: t(words.all), data: false };
   // The rail's last entry (step 38b).

@@ -1158,3 +1158,132 @@ test('resumes an episode within 5 s of where it was left, inside its file, and i
   await expect(row).toHaveAttribute('data-resume', '');
   expect(errors).toEqual([]);
 });
+
+/** The rail's labels of the movies or the series screen, in order. */
+function chips(page: Page, screen: 'movies' | 'series') {
+  return page.locator(`[data-testid^=${screen}-chip-] .z-chip__label`);
+}
+
+/** The profile's "Watched" (step 92c), as stored. */
+function watchedOf(page: Page): Promise<unknown> {
+  return page.evaluate(
+    () =>
+      new Promise<unknown>((resolve, reject) => {
+        const open = indexedDB.open('lablo');
+        open.onerror = () => reject(open.error);
+        open.onsuccess = () => {
+          const db = open.result;
+          const req = db.transaction('profile').objectStore('profile').get('current');
+          req.onsuccess = () => {
+            db.close();
+            resolve((req.result as { doc: { watched?: unknown } } | undefined)?.doc.watched);
+          };
+          req.onerror = () => reject(req.error);
+        };
+      }),
+  );
+}
+
+test('"Watched" (step 92c): a film played is there beside "Continue watching"; finished, it leaves "Continue watching" and stays; a show played is under the series\' "Watched"', async ({ page }) => {
+  test.setTimeout(180_000);
+  const errors = trackErrors(page);
+  const remote = new RemoteDriver(page);
+  await addXtreamAndWatch(remote, { host, username: U, password: P }, 'locale=en-US');
+  const movies = page.getByTestId('movies-screen');
+  const series = page.getByTestId('series-screen');
+  const player = page.getByTestId('player');
+  await remote.go('UP', 'live/header/0');
+  await remote.go('RIGHT', 'live/header/1');
+  await remote.go('OK', 'movies/grid/0');
+  await expect(movies).toHaveAttribute('data-pending', '0', { timeout: 10_000 });
+  // Nothing played: no "Watched".
+  await expect(chips(page, 'movies').nth(0)).toHaveText('Recently added');
+  expect(await watchedOf(page)).toBeUndefined();
+
+  // Big Buck Bunny plays, five minutes on, and is left there: part way.
+  await remote.go('OK', 'movie/actions/0');
+  await expect(page.getByTestId('movie-details')).toHaveAttribute('data-status', 'read');
+  await remote.go('OK', 'player/seek/0');
+  await expect(player).toHaveAttribute('data-movie', /:movie:201$/);
+  await expect(player).toHaveAttribute('data-state', 'playing', { timeout: 30_000 });
+  await remote.press('FF');
+  await expect.poll(async () => (await video(page))!.time, { timeout: 15_000 }).toBeGreaterThan(300);
+  await remote.go('BACK', 'movie/actions/0');
+  await remote.go('BACK', 'movies/grid/0');
+  await expect(movies).toHaveAttribute('data-pending', '0', { timeout: 10_000 });
+  // "Continue watching", then "Watched", above "Recently added", which stays on show.
+  await expect(chips(page, 'movies').nth(0)).toHaveText('Continue watching');
+  await expect(chips(page, 'movies').nth(1)).toHaveText('Watched');
+  await expect(chips(page, 'movies').nth(2)).toHaveText('Recently added');
+  await expect(page.getByTestId('movies-chip-1').locator('.z-chip__count')).toHaveText('1');
+  await expect(movies).toHaveAttribute('data-category', '2');
+  // "Watched": the film.
+  await remote.go('BACK', 'movies/rail/2');
+  await remote.go('UP', 'movies/rail/1');
+  await remote.go('OK', 'movies/grid/0');
+  await expect(movies).toHaveAttribute('data-category', '1');
+  await expect(page.getByTestId('movie-0')).toContainText('Big Buck Bunny');
+  await expect(page.getByTestId('movie-1')).toHaveCount(0);
+  expect(await watchedOf(page)).toEqual([{ key: 'x:s1:movie:201', kind: 'movie', updated: expect.any(Number) }]);
+
+  // Resumed from there, on to its end: "The movie has ended", Back to the details, Back to the grid.
+  await remote.go('OK', 'movie/actions/0');
+  await expect(page.getByTestId('movie-resume')).toHaveAttribute('data-state', 'focused');
+  await remote.go('OK', 'player/seek/0');
+  await expect(player).toHaveAttribute('data-state', 'playing', { timeout: 30_000 });
+  for (let i = 0; i < 4; i += 1) await remote.press('FF');
+  await expect(page.getByTestId('player-ended')).toContainText('The movie has ended', { timeout: 40_000 });
+  await remote.go('OK', 'movie/actions/0');
+  await remote.go('BACK', 'movies/grid/0');
+  await expect(movies).toHaveAttribute('data-pending', '0', { timeout: 10_000 });
+  // "Continue watching" went; "Watched" keeps it, on show, the focus on it.
+  await expect(chips(page, 'movies').nth(0)).toHaveText('Watched');
+  await expect(chips(page, 'movies').nth(1)).toHaveText('Recently added');
+  await expect(movies).toHaveAttribute('data-category', '0');
+  await expect(page.getByTestId('movie-0')).toContainText('Big Buck Bunny');
+  await expect(page.getByTestId('movie-1')).toHaveCount(0);
+  await page.screenshot({ path: path.join(SHOTS, 'watched-movies-en.png'), animations: 'disabled' });
+  await remote.go('BACK', 'movies/rail/0');
+  await remote.go('BACK', 'live/header/1');
+
+  // The series: "Lablo Test Series"' S1 E1 plays, and is left at once.
+  await remote.go('RIGHT', 'live/header/2');
+  await remote.go('OK', 'series/grid/0');
+  await expect(series).toHaveAttribute('data-pending', '0', { timeout: 10_000 });
+  await expect(chips(page, 'series').nth(0)).toHaveText('Recently updated');
+  await remote.go('RIGHT', 'series/grid/1');
+  await remote.press('OK');
+  await expect(page.getByTestId('show-details')).toHaveAttribute('data-status', 'read');
+  await remote.expectFocus('show/episodes/0');
+  await remote.go('OK', 'player/seek/0');
+  await expect(player).toHaveAttribute('data-movie', /:episode:3001$/);
+  await expect(player).toHaveAttribute('data-state', 'playing', { timeout: 30_000 });
+  await remote.go('BACK', 'show/episodes/0');
+  await remote.go('BACK', 'show/seasons/0');
+  await remote.go('BACK', 'series/grid/1');
+  await expect(series).toHaveAttribute('data-pending', '0', { timeout: 10_000 });
+  // The show under the series' "Watched" (the episode counts its show), after "Continue watching".
+  await expect(chips(page, 'series').nth(0)).toHaveText('Continue watching');
+  await expect(chips(page, 'series').nth(1)).toHaveText('Watched');
+  await expect(chips(page, 'series').nth(2)).toHaveText('Recently updated');
+  await expect(series).toHaveAttribute('data-category', '2');
+  await remote.go('BACK', 'series/rail/2');
+  await remote.go('UP', 'series/rail/1');
+  await remote.go('OK', 'series/grid/0');
+  await expect(page.getByTestId('show-0')).toContainText('Lablo Test Series');
+  await expect(page.getByTestId('show-1')).toHaveCount(0);
+  await page.screenshot({ path: path.join(SHOTS, 'watched-series-en.png'), animations: 'disabled' });
+  expect(await watchedOf(page)).toEqual([
+    { key: 'x:s1:series:301', kind: 'series', updated: expect.any(Number) },
+    { key: 'x:s1:movie:201', kind: 'movie', updated: expect.any(Number) },
+  ]);
+  // The movies' "Watched" lists no show.
+  await remote.go('BACK', 'series/rail/1');
+  await remote.go('BACK', 'live/header/2');
+  await remote.go('LEFT', 'live/header/1');
+  await remote.go('OK', 'movies/grid/0');
+  await expect(movies).toHaveAttribute('data-pending', '0', { timeout: 10_000 });
+  await expect(chips(page, 'movies').nth(0)).toHaveText('Watched');
+  await expect(page.getByTestId('movies-chip-0').locator('.z-chip__count')).toHaveText('1');
+  expect(errors).toEqual([]);
+});

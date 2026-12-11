@@ -204,6 +204,11 @@ describe('QueryService: who is watching (step 81b1)', () => {
     // The one saved longest ago went.
     expect(sara['x:a:movie:0']).toBeUndefined();
     expect(sara['x:a:movie:999']).toEqual(at(2_000, 9_999));
+    // What was watched (step 92c): the viewer's own, the main viewer's left alone.
+    const entry = { key: 'x:a:movie:999', kind: 'movie' as const, updated: 9_999 };
+    expect(await svc.editProfile({ kind: 'watched', entry })).toBe(true);
+    expect((await stored(db)).viewers[1]!.data!.watched).toEqual([entry]);
+    expect((await stored(db)).watched).toBeUndefined();
   });
 });
 
@@ -211,7 +216,7 @@ describe('applyProfileEdit with VIEWER_CAPS (step 81b1)', () => {
   const keyed = (i: number): CatalogItem => item('a', 'live', i, `Channel ${i}`);
 
   it('refuses a favourite past the caps, a list item past a list, and a list past the lists', () => {
-    expect(VIEWER_CAPS).toEqual({ favourites: 500, lists: 10, listItems: 300, progress: 250, shows: 100, channels: 50 });
+    expect(VIEWER_CAPS).toEqual({ favourites: 500, lists: 10, listItems: 300, progress: 250, shows: 100, channels: 50, watched: 100 });
     // 500 favourites in two lists (300 and 200).
     const pool = Array.from({ length: VIEWER_CAPS.favourites }, (_, i) => fav(keyed(i)));
     const doc: ProfileDoc = {

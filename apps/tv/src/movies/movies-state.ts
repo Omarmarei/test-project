@@ -35,6 +35,10 @@ import { POSTER_TIERS, PosterLoader } from './posters';
  *   again when the screen is back on top after a save (the details and the player close onto it):
  *   the entry comes, goes or changes in place, the entry on show stays, and in "Continue watching"
  *   the focus follows its item to its new place (or keeps its index once it is gone).
+ * - **"Watched"** (step 92c): every movie (or show) that started playing, finished or not, newest
+ *   first, at most `WATCHED_MAX`: `progress.watched`'s keys of this screen's kind, read as
+ *   "Continue watching" is, and right after it. Never where the screen starts: the first focus,
+ *   and the place the focus goes when "Continue watching" goes from under it, pass it by.
  * - **"Recently added"** (step 26e): the newest movies across the sources, newest first, at most
  *   `RECENT_MAX` (the query worker's `recent`, from the lists the ingest keeps). Its movies are read
  *   with the categories and held while the screen is open: it has no chunks. A playlist's movies
@@ -86,13 +90,19 @@ export type MoviesStatus = 'loading' | 'ready' | 'empty' | 'failed';
 
 /** "Continue watching" lists this many at most (step 27d). */
 export const CONTINUE_MAX = 20;
+/**
+ * "Watched" lists this many at most (step 92c): the most one `itemsByKey` gives (`KEY_ITEMS_MAX`,
+ * pinned by a test), which bounds the chunks one read takes on an old TV. The profile keeps more
+ * (`MAX_WATCHED`), so one gone from the catalog leaves room for an older one.
+ */
+export const WATCHED_MAX = 100;
 
 /**
- * The rail's "Recently added" (step 26e): the newest movies, and "Continue watching" (step 27d):
- * what was left part way; each held by the screen (no parts).
+ * The rail's "Recently added" (step 26e): the newest movies, "Continue watching" (step 27d): what
+ * was left part way, and "Watched" (step 92c): what started playing; each held by the screen (no parts).
  */
 export interface RecentEntry {
-  readonly kind: 'recent' | 'continue';
+  readonly kind: 'recent' | 'continue' | 'watched';
   readonly name: '';
   readonly count: number;
   readonly parts: readonly ListPart[];
@@ -104,11 +114,25 @@ export interface RecentEntry {
   readonly unlocked?: undefined;
 }
 
-/** An entry of the movies rail: "Continue watching", "Recently added", or one of the live rail's kinds. */
+/** An entry of the movies rail: "Continue watching", "Watched", "Recently added", or one of the live rail's kinds. */
 export type MovieEntry = RecentEntry | RailEntry;
 
 /** A rail entry as a catalog swap finds it again (`null`: none shown yet). */
-type MovieRef = 'continue' | 'recent' | 'all' | GroupRef | null;
+type MovieRef = 'continue' | 'watched' | 'recent' | 'all' | GroupRef | null;
+
+/** The entries the profile's lists fill, first on the rail in this order (steps 27d, 92c). */
+type PersonalKind = 'continue' | 'watched';
+
+/** Whether rail entry `entry` is one the profile's lists fill ("Continue watching", "Watched"). */
+function isPersonal(entry: MovieEntry | undefined): entry is RecentEntry & { readonly kind: PersonalKind } {
+  return entry !== undefined && (entry.kind === 'continue' || entry.kind === 'watched');
+}
+
+/** Where the screen starts (step 92c): the first entry but "Watched" (0 when there is none). */
+function startEntry(entries: readonly MovieEntry[]): number {
+  for (let i = 0; i < entries.length; i += 1) if (entries[i]!.kind !== 'watched') return i;
+  return 0;
+}
 
 /** The entry of `entries` that `ref` names (`-1`: none). */
 function findMovieEntry(entries: readonly MovieEntry[], ref: NonNullable<MovieRef>): number {
@@ -119,7 +143,7 @@ function findMovieEntry(entries: readonly MovieEntry[], ref: NonNullable<MovieRe
   return -1;
 }
 
-/** A held entry of `count` items: "Continue watching" or "Recently added". */
+/** A held entry of `count` items: "Continue watching", "Watched" or "Recently added". */
 function heldEntry(kind: RecentEntry['kind'], count: number): RecentEntry {
   return { kind, name: '', count, parts: [], allStart: 0 };
 }
@@ -150,9 +174,9 @@ export interface MoviesOptions {
   readonly select?: (item: CatalogItem) => void;
   /**
    * Where each movie was left (step 26d): a tile's bar (default: none); what was left part way,
-   * "Continue watching" (step 27d).
+   * "Continue watching" (step 27d); what started playing, "Watched" (step 92c).
    */
-  readonly progress?: Pick<MovieShares, 'share' | 'version' | 'unfinished'>;
+  readonly progress?: Pick<MovieShares, 'share' | 'version' | 'unfinished' | 'watched'>;
   /** OK on the rail's last entry (step 38b): "Locked groups" or "Lock again". */
   readonly lockEntry?: () => void;
 }
@@ -241,15 +265,17 @@ export function createMovies(options: MoviesOptions): Movies {
   let recent: CatalogItem[] = [];
   /** "Continue watching"'s items, newest first, as the last read found them (step 27d). */
   let continued: CatalogItem[] = [];
-  /** The stored sources' ids as the last load read them: "Continue watching" reads them again. */
+  /** "Watched"'s items, newest first, as the last read found them (step 92c). */
+  let seen: CatalogItem[] = [];
+  /** The stored sources' ids as the last load read them: "Continue watching" and "Watched" read them again. */
   let sourceIds: string[] = [];
-  /** The places' version "Continue watching" was last read at (-1: never): a newer one reads it again. */
+  /** The places' version "Continue watching" and "Watched" were last read at (-1: never): a newer one reads them again. */
   let readAt = -1;
-  /** Bumps on each read of "Continue watching" alone: answers from before are dropped. */
+  /** Bumps on each read of "Continue watching" and "Watched" alone: answers from before are dropped. */
   let continueSeq = 0;
   /** The playlist sources (M3U) as the last load read them: their series are episodes. */
   let playlists: string[] = [];
-  /** The movies of the entry on show when it has no chunks ("Continue watching", "Recently added"), else `null`. */
+  /** The movies of the entry on show when it has no chunks ("Continue watching", "Watched", "Recently added"), else `null`. */
   let held: CatalogItem[] | null = null;
   /** Loaded chunks, oldest use first (a Map keeps insertion order). */
   const chunks = new Map<string, CatalogItem[]>();
@@ -394,29 +420,39 @@ export function createMovies(options: MoviesOptions): Movies {
     const picked = rail.value[i];
     if (shown === null || picked === undefined) return;
     category.value = i;
-    held = picked.kind === 'recent' ? recent : picked.kind === 'continue' ? continued : null;
+    held = picked.kind === 'recent' ? recent : picked.kind === 'continue' ? continued : picked.kind === 'watched' ? seen : null;
     index = new ChannelIndex(picked.parts);
     shown.update(gridZone(held === null ? index.count : held.length));
     shown.focus(MOVIES_GRID, place);
   };
 
-  /** "Continue watching"'s items from sources `ids` (none without the places), the places' version first taken. */
-  const readContinued = (ids: string[]): Promise<CatalogItem[]> => {
+  /**
+   * "Continue watching"'s and "Watched"'s items from sources `ids` (none without the places), the
+   * places' version first taken.
+   */
+  const readPersonal = (ids: string[]): Promise<readonly [CatalogItem[], CatalogItem[]]> => {
     const kept = options.progress;
-    if (kept === undefined) return Promise.resolve([]);
+    if (kept === undefined) return Promise.resolve([[], []] as const);
     readAt = kept.version.peek();
-    const keys = kept.unfinished();
-    // (Nothing left part way: nothing to ask.)
-    return keys.length === 0 ? Promise.resolve([]) : engine.itemsByKey({ keys, kind, sources: ids, limit: CONTINUE_MAX });
+    const left = kept.unfinished();
+    const watched = kept.watched(kind);
+    // (Nothing kept: nothing to ask.)
+    return Promise.all([
+      left.length === 0 ? Promise.resolve([]) : engine.itemsByKey({ keys: left, kind, sources: ids, limit: CONTINUE_MAX }),
+      watched.length === 0 ? Promise.resolve([]) : engine.itemsByKey({ keys: watched, kind, sources: ids, limit: WATCHED_MAX }),
+    ] as const);
   };
 
-  /** The stored sources, each one's movie categories, the newest movies across them, what was left part way, and the locks (step 38b). */
-  const readSources = async (): Promise<{ records: StoredSource[]; ids: string[]; lists: CategoryInfo[][]; newest: RecentItem[]; left: CatalogItem[]; locks: RailLocks }> => {
+  /**
+   * The stored sources, each one's movie categories, the newest movies across them, what was left
+   * part way and what was watched, and the locks (step 38b).
+   */
+  const readSources = async (): Promise<{ records: StoredSource[]; ids: string[]; lists: CategoryInfo[][]; newest: RecentItem[]; left: CatalogItem[]; watched: CatalogItem[]; locks: RailLocks }> => {
     const records = storedSources(await engine.profile());
     const ids: string[] = [];
     for (const r of records) ids.push(r.id);
-    const read = await Promise.all([Promise.all(records.map((r) => engine.categories(r.id, kind))), engine.recent({ sources: ids, kind }), readContinued(ids), readLocks(engine, kind)] as const);
-    return { records, ids, lists: read[0], newest: read[1], left: read[2], locks: read[3] };
+    const read = await Promise.all([Promise.all(records.map((r) => engine.categories(r.id, kind))), engine.recent({ sources: ids, kind }), readPersonal(ids), readLocks(engine, kind)] as const);
+    return { records, ids, lists: read[0], newest: read[1], left: read[2][0], watched: read[2][1], locks: read[3] };
   };
 
   /** The rail entry on show, as a catalog swap finds it again (`null`: nothing yet). */
@@ -424,7 +460,7 @@ export function createMovies(options: MoviesOptions): Movies {
     const shown = rail.value[category.value];
     if (shown === undefined) return null;
     // (The movies' rail has no favourites list.)
-    if (shown.kind !== 'category') return shown.kind as 'continue' | 'recent' | 'all';
+    if (shown.kind !== 'category') return shown.kind as 'continue' | 'watched' | 'recent' | 'all';
     const part = shown.parts[0];
     return part === undefined ? null : { src: part.src, name: shown.name };
   };
@@ -444,11 +480,12 @@ export function createMovies(options: MoviesOptions): Movies {
       screen.value?.update(retryZone(0));
     }
     track(readSources).then(
-      ({ records, ids, lists, newest, left, locks }) => {
+      ({ records, ids, lists, newest, left, watched, locks }) => {
         const shown = screen.value;
         if (disposed || mine !== seq || shown === null) return;
         const entries: MovieEntry[] = [];
         if (left.length > 0) entries.push(heldEntry('continue', left.length));
+        if (watched.length > 0) entries.push(heldEntry('watched', watched.length));
         if (newest.length > 0) entries.push(heldEntry('recent', newest.length));
         for (const entry of railEntries(
           records.map((r, i) => ({ src: r.id, name: r.name, categories: lists[i] ?? [] })),
@@ -461,6 +498,7 @@ export function createMovies(options: MoviesOptions): Movies {
         recent = [];
         for (const r of newest) recent.push(r.item);
         continued = left;
+        seen = watched;
         sourceIds = ids;
         playlists = [];
         // Playlists: links and files from the phone (step 31d2b1).
@@ -476,8 +514,9 @@ export function createMovies(options: MoviesOptions): Movies {
         }
         status.value = 'ready';
         const ref = keep === undefined ? null : keep.ref;
-        const found = ref === null ? 0 : findMovieEntry(entries, ref);
-        const pick = Math.max(0, found);
+        const found = ref === null ? -1 : findMovieEntry(entries, ref);
+        // (The start, or an entry gone: never "Watched", step 92c.)
+        const pick = found === -1 ? startEntry(entries) : found;
         // The same category: the same place in it (the grid clamps it); another one: its first movie.
         const place = keep !== undefined && found !== -1 ? keep.place : 0;
         // A swap keeps the focus where it was: on the rail it stays there.
@@ -486,6 +525,8 @@ export function createMovies(options: MoviesOptions): Movies {
         // After an unlock or a relock (step 38b): the first group that came back, or "Locked groups".
         const moved = onRail && unlocked !== undefined ? lockFocus(entries, unlocked) : -1;
         if (onRail) shown.focus(MOVIES_RAIL, moved !== -1 ? moved : pick);
+        // From the grid, LEFT and Back go to the entry on show (step 92c: the start may be past "Watched").
+        else shown.remember(MOVIES_RAIL, pick);
         bump();
         // (Its chunks' arrival asks the posters: the load cleared them all. "Continue watching" and
         // "Recently added" have none to wait for: their posters come at the rest.)
@@ -505,26 +546,36 @@ export function createMovies(options: MoviesOptions): Movies {
   };
 
   /**
-   * "Continue watching" read again (step 27d): the screen is back on top after the places changed.
-   * The entry comes, goes or takes the new list; the entry on show stays on show, and the rail's
-   * place follows the entries as they move. In "Continue watching" the grid's focus follows its
-   * item; one gone keeps its index (the grid clamps it); the entry gone, the first entry from its
-   * first item.
+   * "Continue watching" and "Watched" read again (steps 27d, 92c): the screen is back on top after
+   * the places changed. Each entry comes, goes or takes its new list; the entry on show stays on
+   * show, and the rail's place follows the entries as they move. In either one the grid's focus
+   * follows its item; one gone keeps its index (the grid clamps it); the entry gone, the screen's
+   * start (`startEntry`) from its first item.
    */
-  const applyContinued = (items: CatalogItem[]): void => {
+  const applyPersonal = (left: CatalogItem[], watched: CatalogItem[]): void => {
     const shown = screen.value!;
     const before = rail.value;
-    const had = before.length > 0 && before[0]!.kind === 'continue';
+    let lead = 0;
+    while (isPersonal(before[lead])) lead += 1;
     const entries: MovieEntry[] = [];
-    if (items.length > 0) entries.push(heldEntry('continue', items.length));
-    for (let i = had ? 1 : 0; i < before.length; i += 1) entries.push(before[i]!);
+    if (left.length > 0) entries.push(heldEntry('continue', left.length));
+    if (watched.length > 0) entries.push(heldEntry('watched', watched.length));
+    for (let i = lead; i < before.length; i += 1) entries.push(before[i]!);
     const shift = entries.length - before.length;
+    /** Where entry `i` of the rail before is now (one gone: where it was, the navigator clamps it). */
+    const moved = (i: number): number => {
+      if (i >= lead) return i + shift;
+      const at = findMovieEntry(entries, (before[i] as RecentEntry).kind);
+      return at === -1 ? i : at;
+    };
     const active = shown.active;
     const railAt = shown.position(MOVIES_RAIL).index;
     const gridAt = shown.position(MOVIES_GRID).index;
-    const onContinue = had && category.value === 0;
-    const followed = onContinue ? continued[gridAt] : undefined;
-    continued = items;
+    const onShow = before[category.value];
+    const personal = isPersonal(onShow) ? onShow.kind : null;
+    const followed = personal === 'continue' ? continued[gridAt] : personal === 'watched' ? seen[gridAt] : undefined;
+    continued = left;
+    seen = watched;
     rail.value = entries;
     shown.update(railZone(entries.length));
     if (entries.length === 0) {
@@ -534,41 +585,47 @@ export function createMovies(options: MoviesOptions): Movies {
       bump();
       return;
     }
-    if (onContinue && items.length === 0) {
-      // Gone from under the focus: the first entry, from its first item.
-      showCategory(0);
-      if (active === MOVIES_RAIL) shown.focus(MOVIES_RAIL, 0);
-    } else if (onContinue) {
+    const now = personal === null ? -1 : findMovieEntry(entries, personal);
+    /** The rail's place: `index` with the focus on the rail, else remembered (the navigator clamps it); the focus stays in its zone. */
+    const placeRail = (index: number): void => {
+      if (active === MOVIES_RAIL) shown.focus(MOVIES_RAIL, index);
+      else shown.remember(MOVIES_RAIL, index);
+    };
+    if (personal !== null && now === -1) {
+      // Gone from under the focus: the screen's start, from its first item.
+      const start = startEntry(entries);
+      showCategory(start);
+      placeRail(start);
+    } else if (personal !== null) {
+      const items = personal === 'continue' ? left : watched;
       let place = gridAt;
       if (followed !== undefined) for (let i = 0; i < items.length; i += 1) if (items[i]!.key === followed.key) place = i;
-      // The rail keeps its place (the entry stays first); the grid takes the new list.
-      showCategory(0, place);
-      if (active === MOVIES_RAIL) shown.focus(MOVIES_RAIL, railAt);
+      // The grid takes the new list; the rail's place moves with its entries.
+      showCategory(now, place);
+      placeRail(moved(railAt));
     } else {
       category.value += shift;
-      // The rail's place moves with its entries (the navigator clamps it to the first); the focus stays in its zone.
-      shown.focus(MOVIES_RAIL, railAt + shift);
-      if (active === MOVIES_GRID) shown.focus(MOVIES_GRID, gridAt);
+      placeRail(moved(railAt));
     }
     bump();
     // A new list's posters come at the rest: a focus that kept its place told nobody.
     if (held !== null) scheduleRest();
   };
 
-  /** Reads "Continue watching" again when the places changed since its last read (step 27d). */
-  const refreshContinued = (): void => {
+  /** Reads "Continue watching" and "Watched" again when the places changed since their last read (steps 27d, 92c). */
+  const refreshPersonal = (): void => {
     const kept = options.progress;
     if (kept === undefined || status.value !== 'ready' || kept.version.peek() === readAt) return;
     continueSeq += 1;
     const mine = continueSeq;
-    track(() => readContinued(sourceIds)).then(
-      (items) => {
+    track(() => readPersonal(sourceIds)).then(
+      ([left, watched]) => {
         // (A load since, which a new status always comes with, bumped the number.)
         if (disposed || mine !== continueSeq || screen.value === null) return;
-        applyContinued(items);
+        applyPersonal(left, watched);
       },
-      // (The next open reads it again.)
-      (error: unknown) => console.warn('"Continue watching" could not be read', error),
+      // (The next open reads them again.)
+      (error: unknown) => console.warn('"Continue watching" and "Watched" could not be read', error),
     );
   };
 
@@ -614,8 +671,8 @@ export function createMovies(options: MoviesOptions): Movies {
     posters.hold();
     readView();
     scheduleRest();
-    // Back on top after a play (step 27d): "Continue watching" again.
-    refreshContinued();
+    // Back on top after a play (steps 27d, 92c): "Continue watching" and "Watched" again.
+    refreshPersonal();
   });
 
   return {

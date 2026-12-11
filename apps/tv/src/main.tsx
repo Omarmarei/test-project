@@ -1246,6 +1246,8 @@ function showLive(into: Element, language: Language | null, resume: LastChannel 
     // Where a movie is (step 26d): every 10 s while it plays, and when it stops, is left or the app hides; an episode's with its show (step 27c1),
     // and whether one comes after it (step 27d: "Continue watching").
     progressed: (item, positionMs, lengthMs, ended, showKey, more) => progress.save(item.key, positionMs, lengthMs, ended, showKey, more),
+    // "Watched" (step 92c): a movie, or an episode's show, once it starts playing.
+    started: (item, showKey) => progress.started(item, showKey),
     // Held after an unlocked session until the PIN (step 38b), as the controller's is.
     lifecycle: parental.heldLifecycle,
     // The config's disable-playback (step 30c2b). The start's last channel plays before the cached policy arrives, then stops.

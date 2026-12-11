@@ -328,6 +328,7 @@ export const AR: Readonly<Record<MessageKey, string>> = {
   'live.previewSlept': 'انتهى مؤقّت النوم. اضغط أي زر لتشغيلها مجددًا.',
 
   'continue.title': 'متابعة المشاهدة',
+  'watched.title': 'شوهدت',
   'movies.open': 'الأفلام',
   'movies.title': 'الأفلام',
   'movies.all': 'كل الأفلام',

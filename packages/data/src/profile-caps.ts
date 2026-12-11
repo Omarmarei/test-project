@@ -16,3 +16,6 @@ export const MAX_SHOWS = 200;
  * watched": Home's shelf still shows 20); a new one past this drops the one played longest ago.
  */
 export const MAX_CHANNELS = 50;
+
+/** Movies and shows watched that are kept (step 92c, watched.ts); a new one past this drops the one played longest ago. */
+export const MAX_WATCHED = 200;

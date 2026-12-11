@@ -432,10 +432,10 @@ export interface LockState {
 
 /**
  * The edits a kids viewer may make (step 81e1): its own favourites and lists, where it stopped,
- * its player's choices, reminders, teams and notices. Every other one (Settings, the locks, the
- * channels and groups, the viewers) is an adult's, and answers `false`.
+ * what it watched (step 92c), its player's choices, reminders, teams and notices. Every other one
+ * (Settings, the locks, the channels and groups, the viewers) is an adult's, and answers `false`.
  */
-const KIDS_EDITS: readonly ProfileEdit['kind'][] = ['favourite', 'progress', 'episode', 'player', 'reminder', 'follow', 'notice'];
+const KIDS_EDITS: readonly ProfileEdit['kind'][] = ['favourite', 'progress', 'episode', 'watched', 'player', 'reminder', 'follow', 'notice'];
 
 /** Wrong PINs in a row before `unlock` waits (step 38). */
 export const UNLOCK_TRIES = 5;

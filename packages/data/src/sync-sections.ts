@@ -35,7 +35,8 @@
  * - `lineup`: `e:<key>` a changed channel; `h:<sid>:<name>` a hidden group; `o:<key>` a channel's
  *   EPG pin (its guide `u~<guide sid>`, `<sid>:xmltv`, `<sid>:tvg<n>`, or `''` for none); the
  *   registers `groupOrder` (`<sid>:<name>` in order) and `cleanNames`.
- * - `watch`: `p:<key>` a movie's or episode's place; `s:<key>` a show's last episode.
+ * - `watch`: `p:<key>` a movie's or episode's place; `s:<key>` a show's last episode; `w:<key>` a
+ *   movie or show watched (step 92c), its kind and time (the list is newest first by that time).
  * - `recent`: `c:<key>` a channel played last.
  * - `settings`: `w:<text in lower case>` a followed text; the registers `prayer`, `hijri` and
  *   `prayerOff`.
@@ -73,7 +74,9 @@ import { MAX_GROUP_LOCKS, lockId, parentalOf } from './parental';
 import { prayerOf, prayerOffOf } from './prayer';
 import type { FavouriteRef, LastChannel, ProfileDoc, ShowProgress, WatchProgress } from './profile';
 import { PROFILE_CAPS, isShowProgress, isWatchProgress } from './profile';
-import { MAX_CHANNELS, MAX_PROGRESS, MAX_SHOWS } from './profile-caps';
+import { MAX_CHANNELS, MAX_PROGRESS, MAX_SHOWS, MAX_WATCHED } from './profile-caps';
+import type { WatchedEntry } from './watched';
+import { isWatchedEntry, watchedOf } from './watched';
 import type { SectionValues, SyncIds } from './sync-refs';
 import { after, householdGuide, householdKey, invert, liveItems, localGuide, own, put, swapSource, table } from './sync-refs';
 import { applySources, sourcesRepresentable, sourcesValues } from './sync-sources';
@@ -128,10 +131,12 @@ export const SECTION_LAYOUTS: Readonly<Record<SectionName, SyncLayout>> = {
     caps: [
       { kind: 'p', max: MAX_PROGRESS },
       { kind: 's', max: MAX_SHOWS },
+      { kind: 'w', max: MAX_WATCHED },
     ],
     scoped: [
       { kind: 'p', max: VIEWER_CAPS.progress },
       { kind: 's', max: VIEWER_CAPS.shows },
+      { kind: 'w', max: VIEWER_CAPS.watched },
     ],
   },
   recent: { caps: [{ kind: 'c', max: MAX_CHANNELS }], scoped: [{ kind: 'c', max: VIEWER_CAPS.channels }] },
@@ -243,6 +248,7 @@ export function representable(section: SectionName, id: string, ids: SyncIds, it
   }
   if (section === 'watch') {
     if (kind === 'p') return key(after(id, 'p'));
+    if (kind === 'w') return key(after(id, 'w'));
     return kind === 's' && key(after(id, 's')) && (item === undefined || key(item.episode));
   }
   if (section === 'settings') return kind === 'w';
@@ -312,7 +318,7 @@ export function applySection(profile: ProfileDoc, section: SectionName, doc: Syn
 
 /** A view's own fields (a viewer's data) as one text. */
 function dataText(view: ProfileDoc): string {
-  return canonicalJson([view.favourites, view.favouriteLists, view.progress, view.shows, view.channels]);
+  return canonicalJson([view.favourites, view.favouriteLists, view.progress, view.shows, view.channels, view.watched]);
 }
 
 /** One viewer's apply of fav, watch or recent, in its own ids, within its caps. */
@@ -536,7 +542,16 @@ function watchValues(profile: ProfileDoc, ids: SyncIds): SectionValues {
     if (s.more !== undefined) fields.more = s.more;
     put(items, 's:' + key, fields);
   }
+  for (const entry of watchedOf(profile.watched)) {
+    const key = householdKey(entry.key, ids);
+    if (key !== null) put(items, 'w:' + key, { kind: entry.kind, updated: entry.updated });
+  }
   return { items, registers: {} };
+}
+
+/** `watched` newest first by its time, by key on an equal one (in place). */
+function newestWatched(watched: WatchedEntry[]): void {
+  watched.sort((a, b) => b.updated - a.updated || (a.key < b.key ? -1 : a.key > b.key ? 1 : 0));
 }
 
 /** Keeps the `cap` entries saved last (in place). */
@@ -557,9 +572,18 @@ function applyWatch(profile: ProfileDoc, doc: SyncDoc, ids: SyncIds, caps: Viewe
     const s = profile.shows[k] as ShowProgress;
     if (householdKey(k, ids) === null || householdKey(s.episode, ids) === null) put(shows, k, s);
   }
+  const watched: WatchedEntry[] = [];
+  for (const entry of watchedOf(profile.watched)) if (householdKey(entry.key, ids) === null) watched.push(entry);
   for (const id of Object.keys(doc.items)) {
     const item = doc.items[id] as SyncItem;
     if (item.gone === true) continue;
+    const wKey = after(id, 'w');
+    if (wKey !== null) {
+      const key = swapSource(wKey, sources);
+      const entry: unknown = { key, kind: item.kind, updated: item.updated };
+      if (key !== null && isWatchedEntry(entry)) watched.push(entry);
+      continue;
+    }
     const pKey = after(id, 'p');
     if (pKey !== null) {
       const key = swapSource(pKey, sources);
@@ -577,7 +601,12 @@ function applyWatch(profile: ProfileDoc, doc: SyncDoc, ids: SyncIds, caps: Viewe
   }
   keepNewest(progress, caps.progress);
   keepNewest(shows, caps.shows);
-  return { ...profile, progress, shows };
+  const next: ProfileDoc = { ...profile, progress, shows };
+  // (Each key once: the household's item and a local entry it can't send never share one.)
+  newestWatched(watched);
+  if (watched.length > 0) next.watched = watched.slice(0, caps.watched);
+  else delete next.watched;
+  return next;
 }
 
 // ---- recent ----
