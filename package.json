@@ -46,6 +46,7 @@
     "e2e:web": "playwright test -c playwright.web.config.ts",
     "verify:web": "pnpm test:web && pnpm build:web && pnpm e2e:web",
     "build:admin": "pnpm --filter @lablo/admin build",
+    "admin:setup": "tsx apps/admin/scripts/setup.ts",
     "test:admin": "vitest run -c vitest.admin.config.ts",
     "relay:dev": "pnpm --filter @lablo/relay dev",
     "build:relay": "pnpm --filter @lablo/relay build",

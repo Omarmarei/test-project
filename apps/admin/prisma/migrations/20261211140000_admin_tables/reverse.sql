@@ -6,7 +6,7 @@
 -- DROP ROLE refuses while the role holds a privilege in another database of the same server. In
 -- production there is one; on a local or CI server, drop the other test databases first.
 BEGIN;
-DROP TABLE "AdminPasskey", "AdminTotp", "AdminRecovery", "AdminSession", "AdminSetup", "AdminAudit", "AdminFailure", "AdminLock";
+DROP TABLE "AdminPasskey", "AdminTotp", "AdminRecovery", "AdminSession", "AdminSetup", "AdminChallenge", "AdminAudit", "AdminFailure", "AdminLock";
 DROP FUNCTION "AdminAudit_append_only"();
 REVOKE USAGE ON SCHEMA public FROM lablo_admin_app;
 DO $$

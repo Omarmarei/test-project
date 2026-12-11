@@ -82,6 +82,19 @@ model AdminSetup {
   expiresAt DateTime
 }
 
+/// A WebAuthn challenge the panel handed out (RELAY step 94a3), kept until its answer comes back,
+/// once, or for 5 minutes. A setup's challenge also holds the new TOTP secret, sealed, until the
+/// setup ends.
+model AdminChallenge {
+  challenge String   @id
+  /// What it is for: setup, register, login or stepup.
+  purpose   String
+  /// The setup's TOTP secret, sealed as AdminTotp's are (setup only).
+  sealed    Bytes?
+  createdAt DateTime @default(now())
+  expiresAt DateTime
+}
+
 /// The audit log: every write, reveal, login and factor change. Rows are only ever added.
 model AdminAudit {
   id          BigInt   @id @default(autoincrement())

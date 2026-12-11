@@ -63,10 +63,11 @@ describe('the admin migrations', () => {
     expect(diff.status).toBe(0);
   });
 
-  it('make the panel’s eight tables, plus Prisma’s own', async () => {
+  it('make the panel’s nine tables, plus Prisma’s own', async () => {
     const { rows } = await raw.query<{ name: string }>("SELECT t.table_name AS name FROM information_schema.tables AS t WHERE t.table_schema = 'public'");
     expect(rows.map((row) => row.name).sort()).toStrictEqual([
       'AdminAudit',
+      'AdminChallenge',
       'AdminFailure',
       'AdminLock',
       'AdminPasskey',
@@ -122,6 +123,7 @@ describe('the panel’s runtime role, lablo_admin_app', () => {
     const all = ['DELETE', 'INSERT', 'SELECT', 'UPDATE'];
     expect(held).toStrictEqual({
       AdminAudit: ['INSERT', 'SELECT'],
+      AdminChallenge: ['DELETE', 'INSERT', 'SELECT'],
       AdminFailure: ['DELETE', 'INSERT', 'SELECT'],
       AdminLock: ['INSERT', 'SELECT', 'UPDATE'],
       AdminPasskey: all,

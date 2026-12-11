@@ -1,20 +1,27 @@
 import { describe, expect, it } from 'vitest';
-import { ADMIN_ENV, FORBIDDEN_ENV, readAdminEnv, SEED_PREFIX } from '../src/server/env';
+import { ADMIN_ENV, ALERT_ENV, FORBIDDEN_ENV, readAdminEnv, SEED_PREFIX } from '../src/server/env';
 import { AUD, EMAIL, TEAM } from './access-token';
-import { ADMIN_URL, GOOD_ENV as GOOD, MAIN_DIRECT, MAIN_URL } from './good-env';
+import { ADMIN_URL, GOOD_ENV as GOOD, MAIN_DIRECT, MAIN_URL, ORIGIN, TOTP_KEY_HEX } from './good-env';
 
 const problems = (env: Record<string, string | undefined>, onVercel = true): readonly string[] => {
   const read = readAdminEnv(env, onVercel);
   return read.ok ? [] : read.problems;
 };
 
-describe('readAdminEnv (RELAY steps 94a1 and 94a2)', () => {
+describe('readAdminEnv (RELAY steps 94a1, 94a2 and 94a3)', () => {
   it('gives the Access settings when every variable is set', () => {
-    expect(readAdminEnv(GOOD, true)).toEqual({ ok: true, access: { issuer: TEAM, aud: AUD, email: EMAIL }, databases: { main: MAIN_URL, admin: ADMIN_URL } });
+    expect(readAdminEnv(GOOD, true)).toEqual({
+      ok: true,
+      access: { issuer: TEAM, aud: AUD, email: EMAIL },
+      databases: { main: MAIN_URL, admin: ADMIN_URL },
+      site: { origin: ORIGIN, rpID: 'joudy.lablo.example' },
+      totpKey: Uint8Array.from(Buffer.from(TOTP_KEY_HEX, 'hex')),
+    });
   });
 
   it('names every missing variable, empty counting as missing', () => {
-    expect(problems({})).toEqual(ADMIN_ENV.map((name) => `${name} is missing`));
+    expect(problems({})).toEqual([...ADMIN_ENV.map((name) => `${name} is missing`), `${ALERT_ENV} is missing`]);
+    expect(problems({}, false)).toEqual(ADMIN_ENV.map((name) => `${name} is missing`));
     expect(problems({ ...GOOD, LABLO_ADMIN_EMAIL: '' })).toEqual(['LABLO_ADMIN_EMAIL is missing']);
   });
 
@@ -64,6 +71,31 @@ describe('readAdminEnv (RELAY steps 94a1 and 94a2)', () => {
     expect(problems(local, false)).toEqual([]);
   });
 
+  it('takes the panel’s origin as the passkeys’ RP ID: https and a host on Vercel, http://localhost off it, never an IP address (RELAY step 94a3)', () => {
+    const notOrigin = 'LABLO_ADMIN_ORIGIN is not https://<host>';
+    for (const bad of ['http://joudy.lablo.example', 'https://joudy.lablo.example/', 'https://joudy.lablo.example:8443', 'https://joudy.lablo.example/setup', 'https://JOUDY.lablo.example', 'https://203.0.113.7', 'http://localhost:3200']) {
+      expect(problems({ ...GOOD, LABLO_ADMIN_ORIGIN: bad }), bad).toEqual([notOrigin]);
+    }
+    expect(readAdminEnv({ ...GOOD, LABLO_ADMIN_ORIGIN: 'http://localhost:3200' }, false)).toMatchObject({ ok: true, site: { origin: 'http://localhost:3200', rpID: 'localhost' } });
+    expect(problems({ ...GOOD, LABLO_ADMIN_ORIGIN: 'http://127.0.0.1:3200' }, false)).toEqual([`${notOrigin} or http://localhost:<port>`]);
+  });
+
+  it('takes a 64-hex-character TOTP key, and nothing shorter or longer (RELAY step 94a3)', () => {
+    const notKey = ['LABLO_ADMIN_TOTP_KEY is not 64 hex characters'];
+    expect(problems({ ...GOOD, LABLO_ADMIN_TOTP_KEY: TOTP_KEY_HEX.slice(1) })).toEqual(notKey);
+    expect(problems({ ...GOOD, LABLO_ADMIN_TOTP_KEY: `${TOTP_KEY_HEX}0` })).toEqual(notKey);
+    expect(problems({ ...GOOD, LABLO_ADMIN_TOTP_KEY: `${TOTP_KEY_HEX.slice(1)}g` })).toEqual(notKey);
+    expect(problems({ ...GOOD, LABLO_ADMIN_TOTP_KEY: TOTP_KEY_HEX.toUpperCase() })).toEqual([]);
+  });
+
+  it('needs the ntfy topic on Vercel, checks its shape wherever it is set, and runs without it off Vercel (RELAY step 94a3)', () => {
+    const { [ALERT_ENV]: _topic, ...noTopic } = GOOD;
+    expect(problems(noTopic)).toEqual([`${ALERT_ENV} is missing`]);
+    expect(problems(noTopic, false)).toEqual([]);
+    expect(problems({ ...GOOD, [ALERT_ENV]: 'https://ntfy.example/topic' })).toEqual([`${ALERT_ENV} is not a topic URL on ntfy.sh`]);
+    expect(problems({ ...GOOD, [ALERT_ENV]: 'https://ntfy.example/topic' }, false)).toEqual([`${ALERT_ENV} is not a topic URL on ntfy.sh`]);
+  });
+
   it('never puts a value in a problem', () => {
     const all = problems({
       LABLO_ACCESS_TEAM: 'https://secret-team.example',
@@ -73,7 +105,12 @@ describe('readAdminEnv (RELAY steps 94a1 and 94a2)', () => {
       X: `${SEED_PREFIX}private-seed`,
       DATABASE_URL: 'postgresql://private-user:private-password@private-host.test/db',
       ADMIN_DATABASE_URL: 'private-garbage',
+      LABLO_ADMIN_ORIGIN: 'https://private-origin.test/x',
+      LABLO_ADMIN_TOTP_KEY: 'private-totp',
+      LABLO_ALERT_NTFY_URL: 'https://private-ntfy.test/x',
     }).join(' ');
-    for (const value of ['secret-team', 'tiny', 'private-name', 'private-key-value', 'private-seed', 'private-user', 'private-password', 'private-host', 'private-garbage']) expect(all).not.toContain(value);
+    for (const value of ['secret-team', 'tiny', 'private-name', 'private-key-value', 'private-seed', 'private-user', 'private-password', 'private-host', 'private-garbage', 'private-origin', 'private-totp', 'private-ntfy']) {
+      expect(all).not.toContain(value);
+    }
   });
 });

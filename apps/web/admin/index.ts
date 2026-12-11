@@ -6,3 +6,6 @@
  * it ports.
  */
 export * from './licence-admin';
+// The panel's alerts (step 94a3): the site's ntfy push, so the panel makes no request of its own.
+export type { AlertPush } from '../src/server/ntfy-alert';
+export { alertFrom } from '../src/server/ntfy-alert';

@@ -10,12 +10,28 @@
  *
  * Its two database logins (RELAY step 94a2) must be the panel's own roles: a pasted owner's URL
  * would silently lift the main database's column grants, or the audit log's append-only guard.
+ *
+ * The sign-in (RELAY step 94a3) needs the panel's own origin, which is also the passkeys' RP ID,
+ * and the key that seals the authenticator app's secret. On Vercel the ntfy topic is required too:
+ * the code lock and every new factor alert Omar's phone.
  */
+import { alertFrom } from '@lablo/web/admin';
 import { accessIssuer } from './access-keys';
 import type { AccessExpect } from './access';
 
-/** Every variable the panel needs: the Access check's (94a1) and the two databases' (94a2). Later parts add theirs. */
-export const ADMIN_ENV = ['LABLO_ACCESS_TEAM', 'LABLO_ACCESS_AUD', 'LABLO_ADMIN_EMAIL', 'DATABASE_URL', 'ADMIN_DATABASE_URL'] as const;
+/** Every variable the panel needs: the Access check's (94a1), the two databases' (94a2) and the sign-in's (94a3). Later parts add theirs. */
+export const ADMIN_ENV = [
+  'LABLO_ACCESS_TEAM',
+  'LABLO_ACCESS_AUD',
+  'LABLO_ADMIN_EMAIL',
+  'DATABASE_URL',
+  'ADMIN_DATABASE_URL',
+  'LABLO_ADMIN_ORIGIN',
+  'LABLO_ADMIN_TOTP_KEY',
+] as const;
+
+/** The alert topic: required on Vercel only (development and the e2e log the alerts instead). */
+export const ALERT_ENV = 'LABLO_ALERT_NTFY_URL';
 
 /** Variables the panel must not have; `ADMIN_MIGRATE_URL` is the admin database owner's, for Omar's PC only. */
 export const FORBIDDEN_ENV = ['LABLO_LICENCE_KEY', 'PAYMENTWALL_PROJECT_KEY', 'PAYMENTWALL_SECRET_KEY', 'ADMIN_MIGRATE_URL'] as const;
@@ -41,9 +57,43 @@ export interface AdminDatabases {
   readonly admin: string;
 }
 
+/** The panel's own address, which WebAuthn checks (RELAY step 94a3). */
+export interface AdminSite {
+  /** `https://joudy.lablo.net`: what a browser reports as a passkey's origin. */
+  readonly origin: string;
+  /** Its host, the passkeys' relying party id (never an IP address: WebAuthn refuses one). */
+  readonly rpID: string;
+}
+
 export type AdminEnv =
-  | { readonly ok: true; readonly access: AccessExpect; readonly databases: AdminDatabases }
+  | {
+      readonly ok: true;
+      readonly access: AccessExpect;
+      readonly databases: AdminDatabases;
+      readonly site: AdminSite;
+      /** The 32-byte AES-256-GCM key that seals the authenticator app's secret (`LABLO_ADMIN_TOTP_KEY`). */
+      readonly totpKey: Uint8Array;
+    }
   | { readonly ok: false; readonly problems: readonly string[] };
+
+/**
+ * The panel's origin on Vercel: `https://` and a DNS name, no port, path or trailing slash. Off
+ * Vercel, `http://localhost:<port>` passes too (the e2e and development); never `127.0.0.1`,
+ * which WebAuthn can't use as an RP ID.
+ */
+const SITE = /^https:\/\/((?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63})$/;
+const LOCAL_SITE = /^http:\/\/(localhost):[1-9][0-9]{0,4}$/;
+
+/** The site `LABLO_ADMIN_ORIGIN` names, or null when it isn't one. */
+export function adminSite(value: string | undefined, onVercel: boolean): AdminSite | null {
+  if (value === undefined) return null;
+  const match = SITE.exec(value) ?? (onVercel ? null : LOCAL_SITE.exec(value));
+  const rpID = match?.[1];
+  return rpID === undefined ? null : { origin: value, rpID };
+}
+
+/** `LABLO_ADMIN_TOTP_KEY`: 64 hex characters (`openssl rand -hex 32`). */
+const TOTP_KEY = /^[0-9a-f]{64}$/i;
 
 interface DatabaseLogin {
   readonly user: string;
@@ -115,8 +165,17 @@ export function readAdminEnv(env: Env, onVercel: boolean): AdminEnv {
   const email = env.LABLO_ADMIN_EMAIL ?? '';
   if (isSet(env, 'LABLO_ADMIN_EMAIL') && !EMAIL.test(email)) problems.push('LABLO_ADMIN_EMAIL is not an email address');
   problems.push(...databaseProblems(env, onVercel));
+  const site = adminSite(env.LABLO_ADMIN_ORIGIN, onVercel);
+  if (isSet(env, 'LABLO_ADMIN_ORIGIN') && site === null) problems.push(`LABLO_ADMIN_ORIGIN is not https://<host>${onVercel ? '' : ' or http://localhost:<port>'}`);
+  const totpKey = env.LABLO_ADMIN_TOTP_KEY ?? '';
+  if (isSet(env, 'LABLO_ADMIN_TOTP_KEY') && !TOTP_KEY.test(totpKey)) problems.push('LABLO_ADMIN_TOTP_KEY is not 64 hex characters');
+  if (onVercel || isSet(env, ALERT_ENV)) {
+    // The send is never called here: only the URL's shape is checked.
+    const alert = alertFrom(env, () => Promise.reject(new Error('not sent')));
+    if (typeof alert === 'string') problems.push(isSet(env, ALERT_ENV) ? alert : `${ALERT_ENV} is missing`);
+  }
   const main = env.DATABASE_URL;
   const admin = env.ADMIN_DATABASE_URL;
-  if (problems.length > 0 || issuer === null || main === undefined || admin === undefined) return { ok: false, problems };
-  return { ok: true, access: { issuer, aud, email }, databases: { main, admin } };
+  if (problems.length > 0 || issuer === null || main === undefined || admin === undefined || site === null) return { ok: false, problems };
+  return { ok: true, access: { issuer, aud, email }, databases: { main, admin }, site, totpKey: Uint8Array.from(Buffer.from(totpKey, 'hex')) };
 }

@@ -56,6 +56,17 @@ CREATE TABLE "AdminSetup" (
 );
 
 -- CreateTable
+CREATE TABLE "AdminChallenge" (
+    "challenge" TEXT NOT NULL,
+    "purpose" TEXT NOT NULL,
+    "sealed" BYTEA,
+    "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    "expiresAt" TIMESTAMP(3) NOT NULL,
+
+    CONSTRAINT "AdminChallenge_pkey" PRIMARY KEY ("challenge")
+);
+
+-- CreateTable
 CREATE TABLE "AdminAudit" (
     "id" BIGSERIAL NOT NULL,
     "at" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
@@ -140,6 +151,8 @@ GRANT USAGE ON SCHEMA public TO lablo_admin_app;
 GRANT SELECT, INSERT, UPDATE, DELETE ON "AdminPasskey", "AdminTotp", "AdminRecovery", "AdminSession" TO lablo_admin_app;
 -- The setup token: only `pnpm admin:setup` (the owner) writes one; /setup reads and deletes it.
 GRANT SELECT, DELETE ON "AdminSetup" TO lablo_admin_app;
+-- WebAuthn challenges: handed out, then taken back once (never changed).
+GRANT SELECT, INSERT, DELETE ON "AdminChallenge" TO lablo_admin_app;
 -- The audit log: added to and read, nothing else.
 GRANT SELECT, INSERT ON "AdminAudit" TO lablo_admin_app;
 GRANT USAGE ON SEQUENCE "AdminAudit_id_seq" TO lablo_admin_app;
