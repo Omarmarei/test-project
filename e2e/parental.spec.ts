@@ -93,9 +93,11 @@ for (const { locale, tag } of [
       await expect(search).toHaveAttribute('data-answered', 'Test Pattern');
       await expect(search).toHaveAttribute('data-count', '1');
       await settled(search);
-      expect(stripIsolates((await page.getByTestId('result-0').textContent()) ?? '')).not.toContain(ADULT.name);
-      expect(stripIsolates((await page.getByTestId('result-0').textContent()) ?? '')).toContain('Lablo Test Pattern 4K HEVC');
-      await remote.go('OK', 'search/results/0');
+      // (The movies' row alone: no channel.)
+      await expect(search).toHaveAttribute('data-rows', 'movie');
+      expect(stripIsolates((await page.getByTestId('result-movie-0').textContent()) ?? '')).not.toContain(ADULT.name);
+      expect(stripIsolates((await page.getByTestId('result-movie-0').textContent()) ?? '')).toContain('Lablo Test Pattern 4K HEVC');
+      await remote.go('OK', 'search/movie/0');
       await remote.go('BACK', 'search/field/0');
       await remote.go('BACK', 'live/header/4');
       await remote.go('DOWN', 'live/channels/0');

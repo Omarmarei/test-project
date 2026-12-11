@@ -757,7 +757,7 @@ function showLive(into: Element, language: Language | null, resume: LastChannel 
     if (player === null) void live.playFound(found);
     else watchFound(player, (picked) => void live.playFound(picked), found);
   };
-  const search = createSearch({ nav: live.nav, engine: dataEngine(), platform, select: openFound });
+  const search = createSearch({ nav: live.nav, engine: dataEngine(), platform, select: openFound, tier: () => tier });
   // "Remind me" on a programme to come (step 68b1): in the guide's details, over "My teams" (step 68d2) and over Home (step 68e2).
   const detailsReminders: DetailsReminders = {
     has: (target) => reminders.has(target.key, target.start),

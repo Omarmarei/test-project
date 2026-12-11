@@ -301,11 +301,14 @@ export const ES: Readonly<Record<MessageKey, string>> = {
 
   'search.more': 'Los mejores {n} de {total}',
 
-  'search.live': 'Canal',
-  'search.movie': 'Película',
-  'search.series': 'Serie',
+  'search.filterAll': 'Todo',
+  'search.filterLive': 'En directo',
+  'search.filterMovies': 'Películas',
+  'search.filterSeries': 'Series',
 
-  'search.episode': 'Episodio',
+  'search.rowLive': 'Canales',
+  'search.rowMovies': 'Películas',
+  'search.rowSeries': 'Series',
 
   'show.reading': 'Leyendo los episodios de la serie',
   'show.failed': 'No se pudieron leer los episodios de esta serie.',

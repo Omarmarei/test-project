@@ -1,31 +1,29 @@
-import type { CatalogItem } from '@lablo/core';
+import type { ContentKind } from '@lablo/core';
 import type { Focus, FocusBinding, ItemBinding } from '@lablo/ui';
-import { Spinner, TextField, VirtualList, useZone } from '@lablo/ui';
-import type { AppI18n } from '../i18n';
-import type { Search } from './search-state';
-import { SEARCH, SEARCH_FIELD, SEARCH_FIELD_ID, SEARCH_RESULTS } from './search-state';
+import { Chip, Spinner, TextField, Tile, VirtualGrid, VirtualList, useZone } from '@lablo/ui';
+import type { AppI18n, MessageKey } from '../i18n';
+import { episodeLabel } from '../movies/movies-state';
+import type { Search, SearchFilter } from './search-state';
+import { SEARCH, SEARCH_FIELD, SEARCH_FIELD_ID, SEARCH_FILTERS, SEARCH_FILTER_ORDER, SEARCH_RESULTS, SEARCH_ROWS_SHOWN, tileSize } from './search-state';
 import './search.css';
 
 /**
- * The search screen (RELAY step 28a), painted instead of the live screen while it is on top of
- * the live navigator: the header with the count found, the search field, then the results, each
- * the item's name over its kind and group. Names and groups are data (`dir=auto`,
- * `translate=false`); a group the provider didn't name gets our own words.
+ * The search screen (RELAY step 28a; tiles and the kind filter, step 92d), painted instead of the
+ * live screen while it is on top of the live navigator: the header with the count found, the
+ * search field with the filter buttons at its end, then the results as tiles: with "All", a row
+ * per kind (Channels, Movies, Series), each titled with its count; with a kind, its grid. A
+ * channel shows its logo, a movie or a show its poster; until the image is drawn, the name on the
+ * tile's background. Names are data (`dir=auto`, `translate=false`).
  */
 
-/** A row's kind in words: a playlist's series line is one episode (it has its own URL). */
-export function kindText(t: AppI18n['t'], item: CatalogItem): string {
-  if (item.kind === 'live') return t('search.live');
-  if (item.kind === 'movie') return t('search.movie');
-  return item.url === '' ? t('search.series') : t('search.episode');
-}
+const FILTER_WORDS: Readonly<Record<SearchFilter, MessageKey>> = {
+  all: 'search.filterAll',
+  live: 'search.filterLive',
+  movie: 'search.filterMovies',
+  series: 'search.filterSeries',
+};
 
-/** A row's group: the provider's, else our words for a group without a name. */
-export function groupText(t: AppI18n['t'], item: CatalogItem): { readonly text: string; readonly data: boolean } {
-  if (item.group !== '') return { text: item.group, data: true };
-  if (item.kind === 'live') return { text: t('live.noGroup'), data: false };
-  return { text: item.kind === 'movie' ? t('movies.noGroup') : t('series.noGroup'), data: false };
-}
+const ROW_WORDS: Readonly<Record<ContentKind, MessageKey>> = { live: 'search.rowLive', movie: 'search.rowMovies', series: 'search.rowSeries' };
 
 /** The line under the field: what to type, or why nothing is listed. */
 export function searchHint(i18n: AppI18n, search: Pick<Search, 'status' | 'count'>): string {
@@ -39,41 +37,28 @@ export function countText(i18n: AppI18n, search: Pick<Search, 'count' | 'total'>
   return listed < total ? i18n.t('search.more', { n: listed, total }) : i18n.t('search.count', { n: total });
 }
 
-function rowClass(item: ItemBinding): string {
-  const state = item.state === 'focused' ? ' is-focused' : item.state === 'memory' ? ' is-memory' : '';
-  return `search__row${state}`;
-}
-
-export function SearchRow({ i18n, search, index, item }: { i18n: AppI18n; search: Search; index: number; item: ItemBinding }) {
-  const { t } = i18n;
-  const found = search.row(index);
-  const group = found === null ? null : groupText(t, found);
+/** Tile `index` of kind `kind`: a channel's logo over its name, or a poster (a playlist's episode: its "S01 E01" under the name, never cut). */
+export function SearchTile({ search, kind, index, item }: { search: Search; kind: ContentKind; index: number; item: ItemBinding }) {
+  const found = search.item(kind, index);
+  const image = search.image(kind, index);
+  const onImageLoad = image === undefined ? undefined : () => search.imageLoaded(image);
+  const onImageError = image === undefined ? undefined : () => search.imageFailed(image);
+  const testId = `result-${kind}-${index}`;
+  if (kind === 'live') {
+    return <Tile class="search__channel" title={found === null ? '' : found.name} image={image} onImageLoad={onImageLoad} onImageError={onImageError} {...item} testId={testId} />;
+  }
+  const label = found === null ? null : episodeLabel(found.name);
   return (
-    <div
-      class={rowClass(item)}
-      role="option"
-      data-testid={`result-${index}`}
-      data-state={item.state}
-      data-kind={found === null ? '' : found.kind}
-      data-key={found === null ? '' : found.key}
-      onMouseMove={item.onHover}
-      onClick={item.onPress}
-    >
-      {found !== null && group !== null && (
-        <span class="search__text">
-          <span class="search__name" dir="auto" translate={false}>
-            {found.name}
-          </span>
-          <span class="search__where">
-            <span class="search__kind">{kindText(t, found)}</span>
-            {' · '}
-            <span class="search__group" dir={group.data ? 'auto' : undefined} translate={group.data ? false : undefined}>
-              {group.text}
-            </span>
-          </span>
-        </span>
-      )}
-    </div>
+    <Tile
+      poster
+      title={label === null ? '' : label.title}
+      subtitle={label === null || label.mark === null ? undefined : label.mark}
+      image={image}
+      onImageLoad={onImageLoad}
+      onImageError={onImageError}
+      {...item}
+      testId={testId}
+    />
   );
 }
 
@@ -89,10 +74,15 @@ export function SearchScreen({ search, i18n, binding, focus }: Props) {
   const screen = search.screen.value;
   if (screen === null) return null;
   const field = useZone(binding, screen, SEARCH_FIELD);
+  const filters = useZone(binding, screen, SEARCH_FILTERS);
   const status = search.status.value;
   const count = search.count.value;
   const query = search.query.value;
-  // (Read so that new rows draw the list again: the rows come from `row()`.)
+  const filter = search.filter.value;
+  const layout = search.layout.value;
+  const rows = search.rows.value;
+  const top = search.top.value;
+  // (Read so that new tiles and images draw the screen again: they come from `item()` and `image()`.)
   const drawn = search.drawn.value;
   return (
     <main
@@ -102,6 +92,10 @@ export function SearchScreen({ search, i18n, binding, focus }: Props) {
       data-language={i18n.locale.pseudo ? 'pseudo' : i18n.locale.language}
       data-status={status}
       data-answered={search.answered.value}
+      data-filter={filter}
+      data-layout={layout}
+      data-rows={rows.join(' ')}
+      data-top={top}
       data-count={count}
       data-total={search.total.value}
       data-drawn={drawn}
@@ -122,29 +116,62 @@ export function SearchScreen({ search, i18n, binding, focus }: Props) {
           </span>
         )}
       </header>
-      <div class="search__field">
-        <TextField
-          id={SEARCH_FIELD_ID}
-          label={t('search.field')}
-          value={query}
-          hint={searchHint(i18n, search)}
-          error={status === 'failed' ? t('search.failed') : null}
-          onValue={(value) => search.setQuery(value)}
-          edit={search.editor.field(SEARCH_FIELD_ID)}
-          {...field.item(0)}
-          testId="search-field"
-        />
+      <div class="search__bar">
+        <div class="search__field">
+          <TextField
+            id={SEARCH_FIELD_ID}
+            label={t('search.field')}
+            value={query}
+            hint={searchHint(i18n, search)}
+            error={status === 'failed' ? t('search.failed') : null}
+            onValue={(value) => search.setQuery(value)}
+            edit={search.editor.field(SEARCH_FIELD_ID)}
+            {...field.item(0)}
+            testId="search-field"
+          />
+        </div>
+        <div class="search__filters" role="tablist" data-testid="search-filters">
+          {SEARCH_FILTER_ORDER.map((at, i) => (
+            <Chip key={at} label={t(FILTER_WORDS[at])} selected={at === filter} {...filters.item(i)} testId={`search-filter-${at}`} />
+          ))}
+        </div>
       </div>
-      {count > 0 && (
-        <VirtualList
+      {count > 0 && layout === 'all' && (
+        <div class="search__body">
+          {rows.slice(top, top + SEARCH_ROWS_SHOWN).map((kind) => (
+            <section key={kind} class={`search__shelf search__shelf--${kind}`} data-testid={`search-row-${kind}`}>
+              <h2 class="search__shelf-title">
+                <span class="search__shelf-name">{t(ROW_WORDS[kind])}</span>
+                <span class="search__shelf-count" data-testid={`search-row-${kind}-count`} data-n={search.matched(kind)}>
+                  {i18n.number(search.matched(kind))}
+                </span>
+              </h2>
+              <VirtualList
+                binding={binding}
+                screen={screen}
+                zone={kind}
+                itemSize={tileSize(kind).width}
+                gap={SEARCH.tileGap}
+                class={`search__tiles search__tiles--${kind}`}
+                testId={`search-${kind}`}
+                renderItem={(i, item) => <SearchTile search={search} kind={kind} index={i} item={item} />}
+              />
+            </section>
+          ))}
+        </div>
+      )}
+      {count > 0 && layout !== 'all' && (
+        <VirtualGrid
           binding={binding}
           screen={screen}
           zone={SEARCH_RESULTS}
-          itemSize={SEARCH.rowHeight}
-          gap={SEARCH.rowGap}
-          class="search__list"
+          itemWidth={tileSize(layout).width}
+          itemHeight={tileSize(layout).height}
+          columnGap={SEARCH.tileGap}
+          rowGap={SEARCH.tileGap}
+          class={`search__grid search__grid--${layout}`}
           testId="search-results"
-          renderItem={(i, item) => <SearchRow i18n={i18n} search={search} index={i} item={item} />}
+          renderItem={(i, item) => <SearchTile search={search} kind={layout} index={i} item={item} />}
         />
       )}
     </main>

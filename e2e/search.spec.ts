@@ -8,19 +8,23 @@ import { addXtreamAndWatch, settled, trackErrors } from './onboard';
 import { RemoteDriver } from './remote-driver';
 
 /**
- * The search screen (RELAY step 28a) by keys, in English and Arabic, over the mock's panel. The
- * header's "Search" (between "Series" and "Settings") opens it on the field; OK opens the
- * keyboard, and each change of the text searches the live channels, movies and series:
- * - "lablo test": the channels first (names starting with the words, then names holding them as
- *   words), then the movie, then the show; OK on "Lablo Test FR - Mire" plays it, and Back
- *   returns to its row; under the search, the live list now shows its group, on it;
+ * The search screen (RELAY step 28a; tiles and the kind filter, step 92d) by keys, in English and
+ * Arabic, over the mock's panel. The header's "Search" (between "Series" and "Settings") opens it
+ * on the field; OK opens the keyboard, and each change of the text searches each kind on its own:
+ * - "lablo test", with "All": a row per kind, each titled with its count: Channels (8 logos, six
+ *   in view), Movies, Series; two rows in view, the third comes as the focus goes down. OK on
+ *   "Lablo Test FR - Mire" plays it, and Back returns to its tile;
+ * - the filter buttons at the field's end (All, Live, Movies, Series): OK on one searches the
+ *   typed text again in that kind alone, as a grid (6 channels or 8 posters across), the focus
+ *   staying on the button; "All" brings the rows back;
  * - "الاخباريه" (no hamza, a final ه): the Arabic news channel "قناة الاختبار الإخبارية";
- * - "اختبار": the Arabic movie (its name starts with the word) before the channel and the show
- *   (the word inside theirs); OK on the show opens its details, Back returns;
- * - "sintel": the movie; OK opens its details;
+ * - "اختبار": a channel, a movie and a show, a row each; OK on the show opens its details, Back
+ *   returns;
+ * - "sintel": the movie alone; OK opens its details;
  * - "zzzz": nothing, and the field's line says so.
- * Back goes from the results to the field, and from the field to the header's "Search". Every
- * box is inside the title-safe area and no text is cut. Screenshots in artifacts/screenshots.
+ * Back goes from the results or the filters to the field, and from the field to the header's
+ * "Search". Every box is inside the title-safe area and none of our words is cut. Screenshots in
+ * artifacts/screenshots.
  */
 const SHOTS = path.resolve(import.meta.dirname, '../artifacts/screenshots');
 const SAFE = { left: 96, top: 54, right: 1824, bottom: 1026 };
@@ -32,7 +36,8 @@ const SAYS = {
     hint: 'Part of a name, in any language',
     none: 'Nothing has these words.',
     count: (n: number) => `${n} ${n === 1 ? 'result' : 'results'}`,
-    kinds: { live: 'Channel', movie: 'Movie', series: 'Series' },
+    filters: ['All', 'Live', 'Movies', 'Series'],
+    rows: { live: 'Channels', movie: 'Movies', series: 'Series' },
   },
   ar: {
     open: 'البحث',
@@ -40,31 +45,47 @@ const SAYS = {
     hint: 'جزء من الاسم، بأي لغة',
     none: 'لا يوجد ما يحتوي هذه الكلمات.',
     count: (n: number) => (n === 0 ? 'لا توجد نتائج' : n === 1 ? 'نتيجة واحدة' : n === 2 ? 'نتيجتان' : n <= 10 ? `${n} نتائج` : `${n} نتيجة`),
-    kinds: { live: 'قناة', movie: 'فيلم', series: 'مسلسل' },
+    filters: ['الكل', 'مباشر', 'أفلام', 'مسلسلات'],
+    rows: { live: 'القنوات', movie: 'الأفلام', series: 'المسلسلات' },
   },
 } as const;
 
-/** "lablo test", as ranked: the channels whose names start with the words, those holding them as words, the movie, the show. */
-const LABLO_TEST = [
-  ['live', 'Lablo Test 1 SMPTE', 'Test News'],
-  ['live', 'Lablo Test 2 Clock', 'Test News'],
-  ['live', 'Lablo Test FR - Mire', 'Test News'],
-  ['live', 'Lablo Test 1 SMPTE', 'اختبار - أخبار'],
-  ['live', 'Lablo Kids Test', 'Kids Test | أطفال'],
-  ['live', 'Lablo Sports Test HD', 'Sports Test'],
-  ['live', 'Lablo Sports Test FHD', 'Sports Test'],
-  ['live', 'Lablo Radio Test', 'Radio Test'],
-  ['movie', 'Lablo Test Pattern 4K HEVC', 'Test Patterns'],
-  ['series', 'Lablo Test Series', 'Test Series | مسلسلات تجريبية'],
-] as const;
+/** "lablo test"'s channels, as ranked: the names starting with the words, then those holding them as words. */
+const CHANNELS = [
+  'Lablo Test 1 SMPTE',
+  'Lablo Test 2 Clock',
+  'Lablo Test FR - Mire',
+  'Lablo Test 1 SMPTE',
+  'Lablo Kids Test',
+  'Lablo Sports Test HD',
+  'Lablo Sports Test FHD',
+  'Lablo Radio Test',
+];
+const MOVIE = 'Lablo Test Pattern 4K HEVC';
+const SHOW = 'Lablo Test Series';
+
+const WIDE_LOGO = '<svg xmlns="http://www.w3.org/2000/svg" width="400" height="100"><rect width="400" height="100" fill="#d8dee6"/><rect x="12" y="12" width="76" height="76" fill="#2a9d8f"/></svg>';
+const POSTER = '<svg xmlns="http://www.w3.org/2000/svg" width="300" height="450"><rect width="300" height="450" fill="#5b4a8a"/><circle cx="150" cy="170" r="80" fill="#e9c46a"/></svg>';
 
 /** The marks and isolates the i18n runtime puts around a message's arguments (core's `isolateText`). */
 const MARKS = new RegExp(`[${String.fromCharCode(0x200e, 0x200f, 0x2066, 0x2067, 0x2068, 0x2069)}]`, 'g');
 
+interface Row {
+  readonly kind: string;
+  readonly name: string;
+  readonly n: number;
+  readonly tiles: string[];
+}
+
 interface Drawn {
-  readonly rows: { index: number; kind: string; name: string; where: string }[];
+  readonly rows: Row[];
+  /** One kind's grid: its tiles' names, in order. */
+  readonly grid: string[];
+  readonly filters: { name: string; selected: boolean }[];
   readonly count: string;
   readonly hint: string;
+  /** Each tile's image, drawn or not: `<test id>:<natural width>` (0 until drawn, or none). */
+  readonly images: string[];
   readonly outside: string[];
   readonly cut: string[];
 }
@@ -75,23 +96,34 @@ function readSearch(page: Page): Promise<Drawn> {
     ({ safe, marks }) => {
       const strip = new RegExp(marks, 'g');
       const root = document.querySelector('[data-testid=search-screen]')!;
+      const name = (el: Element): string => `${el.className}: ${(el.textContent ?? '').slice(0, 30)}`;
       const outside: string[] = [];
-      root.querySelectorAll('.search__header, .search__title, .search__count, .search__field, .z-field__box, .search__row').forEach((el) => {
+      root.querySelectorAll('.search__header, .search__title, .search__count, .search__field, .z-field__box, .search__filters, .z-chip, .search__shelf, .search__shelf-title, .z-tile').forEach((el) => {
         const r = el.getBoundingClientRect();
-        if (r.left < safe.left - 0.5 || r.top < safe.top - 0.5 || r.right > safe.right + 0.5 || r.bottom > safe.bottom + 0.5) outside.push(`${el.className}: ${(el.textContent ?? '').slice(0, 30)}`);
+        if (r.left < safe.left - 0.5 || r.top < safe.top - 0.5 || r.right > safe.right + 0.5 || r.bottom > safe.bottom + 0.5) outside.push(name(el));
       });
-      const cut = Array.from(root.querySelectorAll('.search__title, .search__count, .z-field__label, .z-field__note, .search__name, .search__where'))
+      const cut = Array.from(root.querySelectorAll('.search__title, .search__count, .z-field__label, .z-field__note, .z-chip__label, .search__shelf-name, .search__shelf-count'))
         .filter((el) => el.scrollWidth > el.clientWidth + 1)
-        .map((el) => `${el.className}: ${(el.textContent ?? '').slice(0, 30)}`);
+        .map(name);
+      const titles = (box: Element): string[] =>
+        Array.from(box.querySelectorAll('.z-tile'))
+          .sort((a, b) => Number(a.closest('[data-index]')?.getAttribute('data-index')) - Number(b.closest('[data-index]')?.getAttribute('data-index')))
+          .map((tile) => tile.querySelector('.z-tile__title')?.textContent ?? '');
       return {
-        rows: Array.from(root.querySelectorAll('.search__row')).map((el) => ({
-          index: Number(el.closest('.z-vlist__item')?.getAttribute('data-index')),
-          kind: el.getAttribute('data-kind') ?? '',
-          name: el.querySelector('.search__name')?.textContent ?? '',
-          where: el.querySelector('.search__where')?.textContent ?? '',
+        rows: Array.from(root.querySelectorAll('.search__shelf')).map((shelf) => ({
+          kind: (shelf.getAttribute('data-testid') ?? '').replace('search-row-', ''),
+          name: shelf.querySelector('.search__shelf-name')?.textContent ?? '',
+          n: Number(shelf.querySelector('.search__shelf-count')?.getAttribute('data-n')),
+          tiles: titles(shelf),
         })),
+        grid: Array.from(root.querySelectorAll('[data-testid=search-results]')).flatMap(titles),
+        filters: Array.from(root.querySelectorAll('.search__filters .z-chip')).map((chip) => ({ name: chip.textContent ?? '', selected: chip.classList.contains('is-selected') })),
         count: (root.querySelector('.search__count')?.textContent ?? '').replace(strip, ''),
         hint: root.querySelector('.z-field__note')?.textContent ?? '',
+        images: Array.from(root.querySelectorAll('.z-tile')).map((tile) => {
+          const img = tile.querySelector<HTMLImageElement>('.z-tile__image');
+          return `${tile.getAttribute('data-testid')}:${img === null ? 'none' : img.naturalWidth}`;
+        }),
         outside,
         cut,
       };
@@ -100,8 +132,8 @@ function readSearch(page: Page): Promise<Drawn> {
   );
 }
 
-/** OK on the field, its text replaced by `text` on the desktop keyboard, the answer in; then OK (the keyboard's done: down to the first result, if any). */
-async function searchFor(remote: RemoteDriver, root: Locator, text: string, results: number): Promise<void> {
+/** OK on the field, its text replaced by `text` on the desktop keyboard, the answer in; then OK (the keyboard's done: down to the first tile, if any). */
+async function searchFor(remote: RemoteDriver, root: Locator, text: string, results: number, first: string): Promise<void> {
   await remote.go('OK', 'search/field/0');
   await expect(root).toHaveAttribute('data-editing', 'search-field');
   await remote.page.keyboard.press('Control+A');
@@ -112,7 +144,7 @@ async function searchFor(remote: RemoteDriver, root: Locator, text: string, resu
   await settled(root);
   await remote.press('OK');
   await expect(root).toHaveAttribute('data-editing', '');
-  await remote.expectFocus(results > 0 ? 'search/results/0' : 'search/field/0');
+  await remote.expectFocus(first);
 }
 
 async function shot(page: Page, name: string): Promise<void> {
@@ -131,17 +163,22 @@ test.afterAll(async () => {
   await app.close();
 });
 
-test.describe('the search screen by keys (RELAY step 28a)', () => {
+test.describe('the search screen by keys (RELAY steps 28a and 92d)', () => {
   for (const [locale, language] of [
     ['en-US', 'en'],
     ['ar-SA', 'ar'],
   ] as const) {
-    test(`a channel played, a show's and a movie's details, nothing found (${locale})`, async ({ page }) => {
-      test.setTimeout(120_000);
+    test(`rows and filters, a channel played, a show's and a movie's details, nothing found (${locale})`, async ({ page }) => {
+      test.setTimeout(150_000);
       const errors = trackErrors(page);
       const says = SAYS[language];
       const forward = language === 'ar' ? 'LEFT' : 'RIGHT';
-      const kind = (k: keyof typeof says.kinds, group: string): string => `${says.kinds[k]} · ${group}`;
+      const back = language === 'ar' ? 'RIGHT' : 'LEFT';
+      const filters = (selected: number) => says.filters.map((name, i) => ({ name, selected: i === selected }));
+      // The images: a wide logo for each channel, a poster for each movie and show (the mock's are 1x1).
+      await page.route('**/images/*.png', (route) =>
+        route.fulfill({ contentType: 'image/svg+xml', body: /\/channel-/.test(route.request().url()) ? WIDE_LOGO : POSTER }),
+      );
       const remote = new RemoteDriver(page);
       const live = await addXtreamAndWatch(remote, { host, username: U, password: P }, `locale=${locale}`);
       await settled(live);
@@ -168,63 +205,161 @@ test.describe('the search screen by keys (RELAY step 28a)', () => {
       expect(language === 'ar' ? order.slice().sort((a, b) => b - a) : order.slice().sort((a, b) => a - b)).toEqual(order);
       await shot(page, `search-header-${locale}`);
 
-      // The screen opens on the field, nothing typed.
+      // The screen opens on the field, nothing typed, "All" chosen among the filters at the field's end.
       await remote.go('OK', 'search/field/0');
       const root = page.getByTestId('search-screen');
       await expect(root).toHaveAttribute('data-status', 'idle');
       await expect(root).toHaveAttribute('data-language', language);
+      await expect(root).toHaveAttribute('data-filter', 'all');
       await expect(root.locator('h1')).toHaveText(says.open);
       await expect(page.getByTestId('search-field').locator('label')).toHaveText(says.field);
       let drawn = await readSearch(page);
       expect(drawn.hint).toBe(says.hint);
       expect(drawn.rows).toEqual([]);
+      expect(drawn.grid).toEqual([]);
+      expect(drawn.filters).toEqual(filters(0));
       expect(drawn.outside).toEqual([]);
       expect(drawn.cut).toEqual([]);
+      // The filters level with the field's box, after it in reading order.
+      const box = (await page.getByTestId('search-field').locator('.z-field__box').boundingBox())!;
+      const chips = await page.locator('.search__filters .z-chip').evaluateAll((els) => els.map((el) => el.getBoundingClientRect().toJSON() as { left: number; right: number; top: number; height: number }));
+      for (const chip of chips) {
+        expect(Math.round(chip.top + chip.height / 2)).toBe(Math.round(box.y + box.height / 2));
+        if (language === 'ar') expect(chip.right).toBeLessThanOrEqual(box.x);
+        else expect(chip.left).toBeGreaterThanOrEqual(box.x + box.width);
+      }
       await shot(page, `search-${locale}`);
 
-      // "lablo test": channels, then the movie, then the show; seven rows in view.
-      await searchFor(remote, root, 'lablo test', LABLO_TEST.length);
-      await expect(root).toHaveAttribute('data-total', String(LABLO_TEST.length));
+      // "lablo test": a row per kind, each with its count; two rows in view (Channels and Movies), six logos across.
+      await searchFor(remote, root, 'lablo test', CHANNELS.length + 2, 'search/live/0');
+      await expect(root).toHaveAttribute('data-total', String(CHANNELS.length + 2));
+      await expect(root).toHaveAttribute('data-rows', 'live movie series');
+      await expect(root).toHaveAttribute('data-top', '0');
       drawn = await readSearch(page);
-      expect(drawn.count).toBe(says.count(LABLO_TEST.length));
-      expect(drawn.rows.map((r) => [r.kind, r.name, r.where])).toEqual(LABLO_TEST.slice(0, 7).map(([k, name, group]) => [k, name, kind(k, group)]));
+      expect(drawn.count).toBe(says.count(CHANNELS.length + 2));
+      expect(drawn.rows).toEqual([
+        { kind: 'live', name: says.rows.live, n: CHANNELS.length, tiles: CHANNELS.slice(0, 6) },
+        { kind: 'movie', name: says.rows.movie, n: 1, tiles: [MOVIE] },
+      ]);
+      expect(drawn.grid).toEqual([]);
       expect(drawn.outside).toEqual([]);
       expect(drawn.cut).toEqual([]);
+      // The logos and the poster drawn (the mock's are 400 and 300 px wide).
+      expect(drawn.images).toEqual([...CHANNELS.slice(0, 6).map((_, i) => `result-live-${i}:400`), 'result-movie-0:300']);
+      // (Western digits in Arabic too, ADR-011.)
+      await expect(page.getByTestId('search-row-live-count')).toHaveText('8');
       await shot(page, `search-results-${locale}`);
-      for (let i = 1; i < LABLO_TEST.length; i += 1) await remote.go('DOWN', `search/results/${i}`);
+      // Along the channels' row: the view follows to the last two.
+      for (let i = 1; i < CHANNELS.length; i += 1) await remote.go(forward, `search/live/${i}`);
       await settled(root);
       drawn = await readSearch(page);
-      expect(drawn.rows.slice(-3).map((r) => [r.index, r.kind, r.name])).toEqual(LABLO_TEST.slice(7).map(([k, name], i) => [7 + i, k, name]));
+      expect(drawn.rows[0]!.tiles.slice(-2)).toEqual(CHANNELS.slice(-2));
       expect(drawn.outside).toEqual([]);
 
-      // OK on "Lablo Test FR - Mire": it plays; Back returns to its row.
-      for (let i = LABLO_TEST.length - 2; i >= 2; i -= 1) await remote.go('UP', `search/results/${i}`);
+      // OK on "Lablo Test FR - Mire": it plays; Back returns to its tile.
+      for (let i = CHANNELS.length - 2; i >= 2; i -= 1) await remote.go(back, `search/live/${i}`);
       await remote.go('OK', 'player/actions/0');
       await expect(page.getByTestId('player-name')).toHaveText('Lablo Test FR - Mire');
-      await remote.go('BACK', 'search/results/2');
+      await remote.go('BACK', 'search/live/2');
       await expect(root).toHaveAttribute('data-answered', 'lablo test');
 
-      // Arabic letter forms folded: no hamza and a final ه find "الإخبارية".
+      // DOWN to the movies, then the series: the rows move up by one; UP back to the channels and the field.
+      await remote.go('DOWN', 'search/movie/0');
+      await expect(root).toHaveAttribute('data-top', '0');
+      await remote.go('DOWN', 'search/series/0');
+      await expect(root).toHaveAttribute('data-top', '1');
+      await settled(root);
+      drawn = await readSearch(page);
+      expect(drawn.rows.map((r) => [r.kind, r.name, r.n, r.tiles])).toEqual([
+        ['movie', says.rows.movie, 1, [MOVIE]],
+        ['series', says.rows.series, 1, [SHOW]],
+      ]);
+      expect(drawn.outside).toEqual([]);
+      expect(drawn.images).toEqual(['result-movie-0:300', 'result-series-0:300']);
+      await shot(page, `search-rows-down-${locale}`);
+      await remote.go('UP', 'search/movie/0');
+      await expect(root).toHaveAttribute('data-top', '1');
+      await remote.go('UP', 'search/live/2');
+      await expect(root).toHaveAttribute('data-top', '0');
+      await remote.go('UP', 'search/field/0');
+
+      // The filters: after the field; OK on "Live" lists the channels alone as a grid, the focus staying on the button.
+      await remote.go(forward, 'search/filters/0');
+      await remote.go(forward, 'search/filters/1');
+      await remote.go('OK', 'search/filters/1');
+      await expect(root).toHaveAttribute('data-filter', 'live');
+      await expect(root).toHaveAttribute('data-layout', 'live');
+      await expect(root).toHaveAttribute('data-count', String(CHANNELS.length));
+      await expect(root).toHaveAttribute('data-answered', 'lablo test');
+      await settled(root);
+      drawn = await readSearch(page);
+      expect(drawn.filters).toEqual(filters(1));
+      expect(drawn.rows).toEqual([]);
+      expect(drawn.grid).toEqual(CHANNELS);
+      expect(drawn.count).toBe(says.count(CHANNELS.length));
+      expect(drawn.outside).toEqual([]);
+      expect(drawn.cut).toEqual([]);
+      await shot(page, `search-live-${locale}`);
+      // DOWN into the grid (six across), down a line, UP twice to the field; Back from the grid also goes to the field.
+      await remote.go('DOWN', 'search/results/0');
+      await remote.go('DOWN', 'search/results/6');
+      await remote.go('UP', 'search/results/0');
+      await remote.go('UP', 'search/field/0');
+      await remote.go('DOWN', 'search/results/0');
       await remote.go('BACK', 'search/field/0');
-      await searchFor(remote, root, 'الاخباريه', 1);
+
+      // "Movies" and "Series": a poster each; "All": the rows again. Back from the filters goes to the field.
+      await remote.go(forward, 'search/filters/1');
+      await remote.go(forward, 'search/filters/2');
+      await remote.go('OK', 'search/filters/2');
+      await expect(root).toHaveAttribute('data-layout', 'movie');
+      await settled(root);
+      drawn = await readSearch(page);
+      expect(drawn.filters).toEqual(filters(2));
+      expect(drawn.grid).toEqual([MOVIE]);
+      expect(drawn.count).toBe(says.count(1));
+      await shot(page, `search-movie-${locale}`);
+      await remote.go(forward, 'search/filters/3');
+      await remote.go('OK', 'search/filters/3');
+      await expect(root).toHaveAttribute('data-layout', 'series');
+      await settled(root);
+      drawn = await readSearch(page);
+      expect(drawn.grid).toEqual([SHOW]);
+      expect(drawn.outside).toEqual([]);
+      await shot(page, `search-series-${locale}`);
+      await remote.go(back, 'search/filters/2');
+      await remote.go(back, 'search/filters/1');
+      await remote.go(back, 'search/filters/0');
+      await remote.go('OK', 'search/filters/0');
+      await expect(root).toHaveAttribute('data-layout', 'all');
+      await expect(root).toHaveAttribute('data-rows', 'live movie series');
+      await settled(root);
+      drawn = await readSearch(page);
+      expect(drawn.filters).toEqual(filters(0));
+      expect(drawn.rows.map((r) => r.kind)).toEqual(['live', 'movie']);
+      await remote.go('BACK', 'search/field/0');
+
+      // Arabic letter forms folded: no hamza and a final ه find "الإخبارية"; the one row.
+      await searchFor(remote, root, 'الاخباريه', 1, 'search/live/0');
+      await expect(root).toHaveAttribute('data-rows', 'live');
       drawn = await readSearch(page);
       expect(drawn.count).toBe(says.count(1));
-      expect(drawn.rows.map((r) => [r.kind, r.name, r.where])).toEqual([['live', 'قناة الاختبار الإخبارية', kind('live', 'اختبار - أخبار')]]);
+      expect(drawn.rows).toEqual([{ kind: 'live', name: says.rows.live, n: 1, tiles: ['قناة الاختبار الإخبارية'] }]);
 
-      // "اختبار": the movie whose name starts with it, before the channel and the show with it inside a word.
+      // "اختبار": a channel, a movie and a show with it, a row each.
       await remote.go('BACK', 'search/field/0');
-      await searchFor(remote, root, 'اختبار', 3);
+      await searchFor(remote, root, 'اختبار', 3, 'search/live/0');
+      await expect(root).toHaveAttribute('data-rows', 'live movie series');
       drawn = await readSearch(page);
-      expect(drawn.rows.map((r) => [r.kind, r.name])).toEqual([
-        ['movie', 'اختبار الصوت المتعدد'],
-        ['live', 'قناة الاختبار الإخبارية'],
-        ['series', 'مسلسل الاختبار'],
+      expect(drawn.rows.map((r) => [r.kind, r.tiles])).toEqual([
+        ['live', ['قناة الاختبار الإخبارية']],
+        ['movie', ['اختبار الصوت المتعدد']],
       ]);
       expect(drawn.cut).toEqual([]);
       await shot(page, `search-arabic-${locale}`);
-      // OK on the show: its details; Back (to its seasons, then out) returns to its row.
-      await remote.go('DOWN', 'search/results/1');
-      await remote.go('DOWN', 'search/results/2');
+      // OK on the show: its details; Back (to its seasons, then out) returns to its tile.
+      await remote.go('DOWN', 'search/movie/0');
+      await remote.go('DOWN', 'search/series/0');
       await remote.press('OK');
       const show = page.getByTestId('show-details');
       await expect(show).toHaveAttribute('data-key', /:series:302$/);
@@ -232,20 +367,21 @@ test.describe('the search screen by keys (RELAY step 28a)', () => {
       await expect(page.getByTestId('show-title')).toHaveText('مسلسل الاختبار');
       await remote.expectFocus('show/episodes/0');
       await remote.go('BACK', 'show/seasons/0');
-      await remote.go('BACK', 'search/results/2');
+      await remote.go('BACK', 'search/series/0');
 
-      // "sintel": the movie; OK opens its details, Back returns.
+      // "sintel": the movie alone; OK opens its details, Back returns.
       await remote.go('BACK', 'search/field/0');
-      await searchFor(remote, root, 'sintel', 1);
+      await searchFor(remote, root, 'sintel', 1, 'search/movie/0');
+      await expect(root).toHaveAttribute('data-rows', 'movie');
       drawn = await readSearch(page);
-      expect(drawn.rows.map((r) => [r.kind, r.name, r.where])).toEqual([['movie', 'Sintel', kind('movie', 'Open Movies | أفلام مفتوحة')]]);
+      expect(drawn.rows.map((r) => [r.kind, r.tiles])).toEqual([['movie', ['Sintel']]]);
       await remote.go('OK', 'movie/actions/0');
       await expect(page.getByTestId('movie-title')).toHaveText('Sintel');
-      await remote.go('BACK', 'search/results/0');
+      await remote.go('BACK', 'search/movie/0');
 
       // Nothing found: the field's line says so, and OK stays on the field.
       await remote.go('BACK', 'search/field/0');
-      await searchFor(remote, root, 'zzzz', 0);
+      await searchFor(remote, root, 'zzzz', 0, 'search/field/0');
       drawn = await readSearch(page);
       expect(drawn.count).toBe(says.count(0));
       expect(drawn.hint).toBe(says.none);

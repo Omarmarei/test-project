@@ -109,7 +109,7 @@ function headerButtons(page: Page): Promise<string[]> {
     .then((all) => all.sort((a, b) => a.left - b.left).map((b) => b.id));
 }
 
-/** OK on the field, its text replaced by `text` on the desktop keyboard, the answer in; then OK (the keyboard's done). */
+/** OK on the field, its text replaced by `text` on the desktop keyboard, the answer in; then OK (the keyboard's done: to the first row's first tile). The tiles' names, row after row. */
 async function searchFor(remote: RemoteDriver, root: Locator, text: string, results: number): Promise<string[]> {
   await remote.go('OK', 'search/field/0');
   await expect(root).toHaveAttribute('data-editing', 'search-field');
@@ -121,9 +121,10 @@ async function searchFor(remote: RemoteDriver, root: Locator, text: string, resu
   await settled(root);
   await remote.press('OK');
   await expect(root).toHaveAttribute('data-editing', '');
-  await remote.expectFocus(results > 0 ? 'search/results/0' : 'search/field/0');
+  const first = ((await root.getAttribute('data-rows')) ?? '').split(' ')[0];
+  await remote.expectFocus(results > 0 ? `search/${first}/0` : 'search/field/0');
   if (results > 0) await remote.go('UP', 'search/field/0');
-  return (await root.locator('.search__row .search__name').allTextContents()).map(stripIsolates);
+  return (await root.locator('.search__shelf .z-tile__title').allTextContents()).map(stripIsolates);
 }
 
 for (const { locale, tag } of [
