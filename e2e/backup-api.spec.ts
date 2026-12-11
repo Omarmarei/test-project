@@ -203,7 +203,7 @@ const FOLLOW_TEXTS = ['Lighthouse keepers weekly', 'Mountain rescue diaries'];
 /** The prayer settings' city (step 69e1): its labels in the clear only on the TV and inside the opened envelope too. */
 const PRAYER = { city: { id: 104515, label: { en: 'Makkah, Saudi Arabia', ar: 'مكة المكرمة، السعودية' }, country: 'SA', latitude: 21.43, longitude: 39.83 }, method: 'ummAlQura' } as const;
 
-function placesFor(now: number): Pick<Doc, 'favourites' | 'progress' | 'shows' | 'reminders' | 'follows' | 'prayer' | 'hijri' | 'prayerOff'> {
+function placesFor(now: number): Pick<Doc, 'favourites' | 'progress' | 'shows' | 'watched' | 'reminders' | 'follows' | 'prayer' | 'hijri' | 'prayerOff'> {
   const channels = [catalog.live[0]!, catalog.live[3]!];
   const movie = catalog.movies[0]!;
   const show = catalog.series[0]!;
@@ -215,6 +215,11 @@ function placesFor(now: number): Pick<Doc, 'favourites' | 'progress' | 'shows' |
       [xtreamKey('s1', 'episode', episode.id)]: { positionMs: 61_000, lengthMs: episode.durationSecs * 1000, updated: now },
     },
     shows: { [xtreamKey('s1', 'series', show.id)]: { episode: xtreamKey('s1', 'episode', episode.id), watched: false, more: true, updated: now } },
+    // "Watched" (step 92c): the show, then the movie.
+    watched: [
+      { key: xtreamKey('s1', 'series', show.id), kind: 'series', updated: now },
+      { key: xtreamKey('s1', 'movie', movie.id), kind: 'movie', updated: now - 60_000 },
+    ],
     // Reminders (step 68a): an hour and two hours on, in epoch minutes, by start.
     reminders: channels.map((ch, i) => {
       const start = Math.floor(now / 60_000) + 60 * (i + 1);
@@ -324,6 +329,7 @@ for (const language of ['en', 'ar'] as const) {
       expect(stored).toEqual(doc);
       if (language === 'en') {
         expect(Object.keys(opened!.progress as object)).toHaveLength(2);
+        expect(opened!.watched).toHaveLength(2);
         expect(opened!.favourites).toHaveLength(2);
         expect((opened!.reminders as Array<{ title: string }>).map((r) => r.title)).toEqual(REMINDER_TITLES);
         expect(opened!.follows).toEqual(FOLLOW_TEXTS.map((text) => ({ text })));
@@ -377,6 +383,7 @@ for (const language of ['en', 'ar'] as const) {
       expect(restored.favourites).toEqual(opened!.favourites);
       expect(restored.progress).toEqual(opened!.progress);
       expect(restored.shows).toEqual(opened!.shows);
+      expect(restored.watched).toEqual(opened!.watched);
       expect(restored.reminders).toEqual(opened!.reminders);
       expect(restored.follows).toEqual(opened!.follows);
       expect(restored.prayer).toEqual(opened!.prayer);

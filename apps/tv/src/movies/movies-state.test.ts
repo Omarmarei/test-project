@@ -1,6 +1,7 @@
 import { effect, signal } from '@preact/signals';
 import type { CatalogItem, ContentKind, DeviceTier } from '@lablo/core';
 import type { CategoryInfo, KeyItemsRequest, LoadedProfile, RecentItem, RecentRequest, SourceRecord } from '@lablo/data';
+import { MAX_WATCHED } from '@lablo/data';
 import type { LockState } from '@lablo/data/client';
 import type { Intent } from '@lablo/platform-api';
 import { LAYOUT, createNavigator, fits } from '@lablo/ui';
@@ -19,6 +20,7 @@ import {
   MOVIES_SCREEN,
   POSTER_SCREENS,
   SERIES_SCREEN,
+  WATCHED_MAX,
   createMovies,
   episodeLabel,
   selectSeries,
@@ -816,6 +818,7 @@ describe("the movies screen: the tiles' bars (RELAY step 26d)", () => {
           return shares[key];
         },
         unfinished: () => [],
+        watched: () => [],
       },
     });
     expect(t.movies.progress(0)).toBeUndefined();
@@ -940,7 +943,7 @@ describe('the movies screen: "Recently added" (RELAY step 26e)', () => {
   it("gives OK on one of its movies to `select`, and draws that movie's bar", async () => {
     const select = vi.fn();
     const version = signal(0);
-    const t = await withNewest(20, { select, progress: { version, share: (key) => (key === 'x:s1:movie:new-1' ? 0.5 : undefined), unfinished: () => [] } });
+    const t = await withNewest(20, { select, progress: { version, share: (key) => (key === 'x:s1:movie:new-1' ? 0.5 : undefined), unfinished: () => [], watched: () => [] } });
     await t.press('RIGHT', 'OK');
     expect(select).toHaveBeenCalledTimes(1);
     expect(select.mock.calls[0]![0]).toMatchObject({ key: 'x:s1:movie:new-1', name: 'Movie new 1' });
@@ -1208,13 +1211,13 @@ describe('the movies screen: "Continue watching" (RELAY step 27d)', () => {
   const CW = [left('s2', 0), left('s1', 1), left('s1', 2)];
   const key = (n: number): string => CW[n]!.key;
 
-  /** The places as `unfinished` gives them; `set` changes them as a save does (the version bumps). */
+  /** The places as `unfinished` gives them; `set` changes them as a save does (the version bumps). Nothing watched (step 92c). */
   function places(keys: string[]) {
     const version = signal(0);
     let list = keys;
     const shares: Record<string, number> = {};
     return {
-      progress: { version, share: (k: string) => shares[k], unfinished: () => list.slice() },
+      progress: { version, share: (k: string) => shares[k], unfinished: () => list.slice(), watched: () => [] },
       shares,
       set(next: string[]): void {
         list = next;
@@ -1525,6 +1528,215 @@ describe('the movies screen: "Continue watching" (RELAY step 27d)', () => {
     await flush();
     expect(engine.keyCalls).toHaveLength(1);
     expect(t.tiles(0, 1)).toEqual(['cw 2']);
+    warn.mockRestore();
+  });
+});
+
+describe('the movies screen: "Watched" (RELAY step 92c)', () => {
+  /** Film `n` left part way. */
+  const left = (n: number): CatalogItem => ({ ...movie('s1', 8, n), key: `x:s1:movie:cw-${n}`, name: `Movie cw ${n}` });
+  /** Film `n` of source `src` played. */
+  const played = (src: string, n: number): CatalogItem => ({ ...movie(src, 8, 10 + n), key: `x:${src}:movie:w-${n}`, name: `Movie w ${n}` });
+  const CW = [left(0), left(1)];
+  const W = [played('s2', 0), played('s1', 1), played('s1', 2)];
+  const cw = (n: number): string => CW[n]!.key;
+  const w = (n: number): string => W[n]!.key;
+
+  /** The places and what was watched, as `unfinished` and `watched` give them; `set` changes them as a save or a play does (the version bumps). */
+  function lists(unfinished: string[], watched: string[]) {
+    const version = signal(0);
+    let parts = unfinished;
+    let seen = watched;
+    const kinds: string[] = [];
+    return {
+      progress: {
+        version,
+        share: () => undefined,
+        unfinished: () => parts.slice(),
+        watched: (kind: PosterKind) => {
+          kinds.push(kind);
+          return seen.slice();
+        },
+      },
+      kinds,
+      set(nextLeft: string[], nextSeen: string[]): void {
+        parts = nextLeft;
+        seen = nextSeen;
+        version.value += 1;
+      },
+    };
+  }
+
+  async function withLists(unfinished: string[], watched: string[], recent = 3, kind?: PosterKind) {
+    const engine = new FakeEngine();
+    if (kind !== undefined) engine.kind = kind;
+    for (const item of [...CW, ...W]) engine.known[item.key] = kind === undefined ? item : { ...item, kind };
+    const dated: RecentItem[] = [];
+    for (let n = 0; n < recent; n += 1) dated.push({ added: 100 - n, item: { ...movie('s2', 9, n), key: `x:s2:movie:new-${n}`, name: `Movie new ${n}` } });
+    engine.newest = dated;
+    const kept = lists(unfinished, watched);
+    const select = vi.fn();
+    const t = await setup({ engine, progress: kept.progress, select, ...(kind === undefined ? {} : { kind }) });
+    /** The details and the player over the screen, then closed onto it: the screen is back on top. */
+    const away = async (nextLeft: string[], nextSeen: string[]): Promise<void> => {
+      t.nav.push({ id: 'movie', zones: [{ kind: 'list', id: 'actions', axis: 'horizontal', count: 2 }] });
+      await flush();
+      kept.set(nextLeft, nextSeen);
+      await flush();
+      t.nav.pop();
+      await flush();
+    };
+    return { ...t, kept, select, away };
+  }
+  const rail = (t: { movies: { rail: { value: readonly { kind: string; name: string; count: number }[] } } }): string[] => t.movies.rail.value.map((e) => `${e.kind}:${e.name}:${e.count}`);
+
+  it('lists what started playing, newest first, right after "Continue watching"; at most 200 (the profile\'s cap), of the stored sources', async () => {
+    const t = await withLists([cw(0)], [w(0), 'x:s9:movie:w-9', w(1), w(2)]);
+    expect(rail(t)).toEqual(['continue::1', 'watched::3', 'recent::3', 'all::744', 'category:Action:40', 'category:Drama:700', 'category:Kids:4']);
+    expect(t.movies.rail.value[1]!.parts).toEqual([]);
+    // The screen starts on "Continue watching".
+    expect(t.movies.category.value).toBe(0);
+    expect(t.at()).toBe('movies · grid 0');
+    // Asked once each, with every key, of this kind, from the profile's sources.
+    expect(WATCHED_MAX).toBe(MAX_WATCHED);
+    expect(t.engine.keyCalls).toEqual([
+      { keys: [cw(0)], kind: 'movie', sources: ['s1', 's2'], limit: CONTINUE_MAX },
+      { keys: [w(0), 'x:s9:movie:w-9', w(1), w(2)], kind: 'movie', sources: ['s1', 's2'], limit: WATCHED_MAX },
+    ]);
+    expect(t.kept.kinds).toEqual(['movie']);
+    // OK on it: its films, newest first, no chunk; their posters at the rest; OK on one to `select`.
+    await t.press('LEFT', 'DOWN', 'OK');
+    expect(t.movies.category.value).toBe(1);
+    expect(t.at()).toBe('movies · grid 0');
+    expect(t.movies.screen.value!.zone(MOVIES_GRID)).toMatchObject({ kind: 'grid', count: 3 });
+    expect(t.tiles(0, 4)).toEqual(['w 0', 'w 1', 'w 2', '…']);
+    expect(t.engine.chunkCalls).toEqual([]);
+    await t.rest();
+    expect(t.withPosters(0, 3)).toEqual([0, 1, 2]);
+    await t.press('RIGHT', 'OK');
+    expect(t.select).toHaveBeenCalledWith(W[1]);
+    // A catalog swap keeps it on show, and the place.
+    t.movies.catalogChanged();
+    await flush();
+    expect(t.movies.category.value).toBe(1);
+    expect(t.at()).toBe('movies · grid 1');
+    expect(t.tiles(0, 1)).toEqual(['w 0']);
+  });
+
+  it('is never where the screen starts: "Recently added" past it, else "All movies"; nor where a swap goes when its entry went', async () => {
+    const t = await withLists([], [w(0)]);
+    expect(rail(t).slice(0, 3)).toEqual(['watched::1', 'recent::3', 'all::744']);
+    expect(t.movies.category.value).toBe(1);
+    expect(t.at()).toBe('movies · grid 0');
+    expect(t.tiles(0, 1)).toEqual(['new 0']);
+    // LEFT: the rail on the entry on show.
+    await t.press('LEFT');
+    expect(t.at()).toBe('movies · rail 1');
+    // "Recently added" gone in a swap: "All movies", past "Watched".
+    await t.press('RIGHT');
+    t.engine.newest = [];
+    t.movies.catalogChanged();
+    await flush();
+    expect(rail(t).slice(0, 2)).toEqual(['watched::1', 'all::744']);
+    expect(t.movies.category.value).toBe(1);
+    const bare = await withLists([], [w(0)], 0);
+    expect(rail(bare).slice(0, 2)).toEqual(['watched::1', 'all::744']);
+    expect(bare.movies.category.value).toBe(1);
+  });
+
+  it('has no entry when nothing was watched, or the catalogs list none of it; asks nothing then; the series screen asks its kind', async () => {
+    const none = await withLists([], []);
+    expect(rail(none)[0]).toBe('recent::3');
+    expect(none.engine.keyCalls).toEqual([]);
+    const gone = await withLists([], ['x:s1:movie:99']);
+    expect(rail(gone)[0]).toBe('recent::3');
+    expect(gone.engine.keyCalls).toHaveLength(1);
+    const shows = await withLists([], [w(2), w(0)], 0, 'series');
+    expect(shows.kept.kinds).toEqual(['series']);
+    expect(shows.engine.keyCalls).toEqual([{ keys: [w(2), w(0)], kind: 'series', sources: ['s1', 's2'], limit: WATCHED_MAX }]);
+    expect(rail(shows)[0]).toBe('watched::2');
+    expect(shows.movies.id).toBe(SERIES_SCREEN);
+  });
+
+  it('comes when the screen is back on top after a play; the entry on show stays, the rail\'s place moves with it; in it the focus follows its item', async () => {
+    const t = await withLists([], []);
+    await t.press('RIGHT');
+    expect(t.at()).toBe('movies · grid 1');
+    // A film played: the entry comes; "Recently added" moves down one, on show, the grid's focus kept.
+    await t.away([], [w(0)]);
+    expect(rail(t).slice(0, 2)).toEqual(['watched::1', 'recent::3']);
+    expect(t.movies.category.value).toBe(1);
+    expect(t.at()).toBe('movies · grid 1');
+    // LEFT, LEFT: the rail on the entry on show (its place moved down too).
+    await t.press('LEFT', 'LEFT');
+    expect(t.at()).toBe('movies · rail 1');
+    // In "Watched": another film played and left part way: both entries change; the focus follows its film.
+    await t.press('UP', 'OK');
+    expect(t.tiles(0, 1)).toEqual(['w 0']);
+    await t.away([cw(0)], [w(1), w(0)]);
+    expect(rail(t).slice(0, 3)).toEqual(['continue::1', 'watched::2', 'recent::3']);
+    expect(t.movies.category.value).toBe(1);
+    expect(t.tiles(0, 2)).toEqual(['w 1', 'w 0']);
+    expect(t.at()).toBe('movies · grid 1');
+    // Its new list's posters at the rest.
+    await t.rest();
+    expect(t.withPosters(0, 2)).toEqual([0, 1]);
+    await t.press('LEFT', 'LEFT');
+    expect(t.at()).toBe('movies · rail 1');
+    // From the rail: "Continue watching" goes, the rail's focus moves up with "Watched".
+    await t.away([], [w(1), w(0)]);
+    expect(rail(t).slice(0, 2)).toEqual(['watched::2', 'recent::3']);
+    expect(t.movies.category.value).toBe(0);
+    expect(t.at()).toBe('movies · rail 0');
+    // Keys with no new play: no read.
+    const calls = t.engine.keyCalls.length;
+    await t.press('DOWN', 'UP');
+    expect(t.engine.keyCalls).toHaveLength(calls);
+  });
+
+  it('"Continue watching" gone from under the focus: the screen\'s start past "Watched", the rail with it', async () => {
+    const t = await withLists([cw(0)], [w(0)]);
+    expect(t.at()).toBe('movies · grid 0');
+    // The film finished: it leaves "Continue watching" (it was played, so "Watched" keeps it).
+    await t.away([], [w(0)]);
+    expect(rail(t).slice(0, 2)).toEqual(['watched::1', 'recent::3']);
+    expect(t.movies.category.value).toBe(1);
+    expect(t.tiles(0, 1)).toEqual(['new 0']);
+    expect(t.at()).toBe('movies · grid 0');
+    await t.press('LEFT');
+    expect(t.at()).toBe('movies · rail 1');
+    // From the rail, the same.
+    await t.away([cw(1)], [w(0)]);
+    await t.press('UP', 'UP', 'OK', 'LEFT');
+    expect(t.at()).toBe('movies · rail 0');
+    await t.away([], [w(0)]);
+    expect(t.movies.category.value).toBe(1);
+    expect(t.at()).toBe('movies · rail 1');
+  });
+
+  it('drops a read of both once a load starts; a failed one leaves both entries', async () => {
+    const t = await withLists([cw(0)], [w(0)]);
+    t.engine.hold = new Set(['keys']);
+    await t.away([cw(1)], [w(1), w(0)]);
+    expect(t.engine.held.keys).toHaveLength(2);
+    t.movies.catalogChanged();
+    await flush();
+    expect(t.engine.held.keys).toHaveLength(4);
+    // The first read's answers: dropped.
+    t.engine.held.keys.shift()!.resolve([CW[0]!]);
+    t.engine.held.keys.shift()!.resolve([W[2]!]);
+    await flush();
+    expect(rail(t).slice(0, 2)).toEqual(['continue::1', 'watched::1']);
+    t.engine.held.keys.shift()!.resolve([CW[1]!]);
+    t.engine.held.keys.shift()!.resolve([W[1]!, W[0]!]);
+    await flush();
+    expect(rail(t).slice(0, 2)).toEqual(['continue::1', 'watched::2']);
+    t.engine.hold = new Set();
+    t.engine.failKeys = true;
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    await t.away([], [w(2)]);
+    expect(warn).toHaveBeenCalledTimes(1);
+    expect(rail(t).slice(0, 2)).toEqual(['continue::1', 'watched::2']);
     warn.mockRestore();
   });
 });

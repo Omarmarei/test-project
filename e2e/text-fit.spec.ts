@@ -42,7 +42,7 @@ import { misfits } from './text-fit';
  * logos beside the preview (step 82c3: the tightest rows), "Channel view: Grid"'s tiles beside the
  * preview and at full width (step 82d: 2 and 4 columns), movies and a film (and its player, the time left under
  * the seek bar: step 92a), series and a
- * show, home, home's "Coming up for you" and a programme's details over it (step 68e2: three
+ * show (both rails with "Watched", step 92c: a film and a show written into the profile), home, home's "Coming up for you" and a programme's details over it (step 68e2: three
  * reminders written into the profile, one on a channel with no logo, its name drawn instead; taken
  * out again after the look), search (empty, with results, and the app's own keyboard), the city
  * picker (step 69c2: empty, its longest rows, and the app's own keyboard), every
@@ -443,6 +443,34 @@ for (const { locale, tag } of [
       });
 
       await test.step('movies and a film, series and a show, home', async () => {
+        // "Watched" on both rails (step 92c): a film and a show played. A stream here never plays (the
+        // mock's placeholder bytes), so the profile says so itself, in one transaction as the worker's.
+        await page.evaluate(
+          (watched) =>
+            new Promise<void>((resolve, reject) => {
+              const open = indexedDB.open('lablo');
+              open.onerror = () => reject(open.error);
+              open.onsuccess = () => {
+                const db = open.result;
+                const tx = db.transaction('profile', 'readwrite');
+                const store = tx.objectStore('profile');
+                const req = store.get('current');
+                req.onsuccess = () => {
+                  const record = req.result as { doc: Record<string, unknown> };
+                  store.put({ ...record, doc: { ...record.doc, watched } });
+                };
+                tx.oncomplete = () => {
+                  db.close();
+                  resolve();
+                };
+                tx.onerror = () => reject(tx.error);
+              };
+            }),
+          [
+            { key: 'x:s1:movie:201', kind: 'movie', updated: 2 },
+            { key: 'x:s1:series:301', kind: 'series', updated: 1 },
+          ],
+        );
         await fresh();
         await header(1);
         await moved('OK', /^movies\//);

@@ -255,6 +255,7 @@ export const ES: Readonly<Record<MessageKey, string>> = {
   'live.previewSlept': 'El temporizador de apagado terminó. Presione cualquier botón para volver a reproducirlo.',
 
   'continue.title': 'Seguir viendo',
+  'watched.title': 'Vistos',
 
   'movies.open': 'Películas',
   'movies.title': 'Películas',

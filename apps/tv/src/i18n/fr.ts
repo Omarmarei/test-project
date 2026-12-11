@@ -243,6 +243,7 @@ export const FR: Readonly<Record<MessageKey, string>> = {
   'live.previewSlept': 'La minuterie de veille a pris fin. Appuyez sur une touche pour reprendre la lecture.',
 
   'continue.title': "Poursuivre l'écoute",
+  'watched.title': 'Déjà vus',
 
   'movies.open': 'Films',
   'movies.title': 'Films',

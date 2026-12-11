@@ -392,6 +392,8 @@ function setup(
   const rested: string[] = [];
   /** Each movie position the player gave the app (step 26d): `key @position /length` and `ended`. */
   const saved: string[] = [];
+  /** Each movie or episode the player said started (step 92c, "Watched"): `key`, ` of <show>` for an episode. */
+  const started: string[] = [];
   /** The app's visibility (step 26d): the listeners the player added, and `emit` to send an event. */
   let lifecycleListeners: ((event: LifecycleEvent) => void)[] = [];
   const emit = (event: LifecycleEvent): void => {
@@ -444,6 +446,7 @@ function setup(
     now: clock.now,
     progressed: (item, positionMs, lengthMs, ended, show, more) =>
       saved.push(`${item.key} @${positionMs} /${String(lengthMs)}${ended ? ' ended' : ''}${show === undefined ? '' : ` of ${show}`}${more === undefined ? '' : more ? ' +next' : ' last'}`),
+    started: (item, show) => started.push(`${item.key}${show === undefined ? '' : ` of ${show}`}`),
     lifecycle: (listener) => {
       lifecycleListeners.push(listener);
       return () => {
@@ -467,7 +470,7 @@ function setup(
     }
     await flush();
   };
-  return { list, controller, clock, nav, player, chrome, closed, backKept, rested, tuned, sized, pictured, watchClocked, stillSet, saved, emit, listening: () => lifecycleListeners.length, press, key, at, made: () => made };
+  return { list, controller, clock, nav, player, chrome, closed, backKept, rested, tuned, sized, pictured, watchClocked, stillSet, saved, started, emit, listening: () => lifecycleListeners.length, press, key, at, made: () => made };
 }
 
 describe('the player: opening and closing (RELAY step 20a)', () => {
@@ -3908,6 +3911,43 @@ describe("the player: a movie's position (RELAY step 26d)", () => {
     expect(u.player.position.value!.time).toBe(0);
   });
 
+  it('says it started at its first picture, once (step 92c, "Watched"); a failure before it and "Try again" count once it plays; never a channel', async () => {
+    const t = watch();
+    expect(t.started).toEqual([]);
+    t.controller.set('buffering');
+    t.controller.set('failed', NOT_FOUND);
+    expect(t.started).toEqual([]);
+    expect(t.at()).toBe('player · card 0');
+    await t.press('OK');
+    expect(t.controller.plays).toEqual([request, request]);
+    expect(t.started).toEqual([]);
+    showing(t, 1_000);
+    expect(t.started).toEqual([film.key]);
+    // Paused, buffering, playing again, a seek the stream couldn't make (it plays again from there): still once.
+    t.controller.set('paused');
+    t.controller.set('playing');
+    t.controller.set('buffering');
+    t.controller.set('playing');
+    t.controller.seekOk = false;
+    await t.press('RIGHT');
+    t.clock.advance(SEEK_DELAY_MS);
+    await flush();
+    expect(t.controller.plays).toHaveLength(3);
+    t.controller.set('playing');
+    expect(t.started).toEqual([film.key]);
+    // Played again from its details: a new play, said again.
+    await t.press('BACK');
+    t.player.playMovie({ item: film, request, lengthMs: 15 * MIN, closed: () => undefined });
+    expect(t.started).toEqual([film.key]);
+    t.controller.set('playing');
+    expect(t.started).toEqual([film.key, film.key]);
+    // A channel: never.
+    const u = setup();
+    u.player.show(2);
+    u.controller.set('playing');
+    expect(u.started).toEqual([]);
+  });
+
   it(`gives the app its position every ${SAVE_EVERY_MS / 1000} s while it plays, never while it opens, buffers or is paused`, async () => {
     const t = watch(300_000);
     // Opening for longer than that: nothing.
@@ -4263,6 +4303,23 @@ describe('the player: the next episode (RELAY step 27c2)', () => {
     expect(u.player.upNext.value).toBeNull();
     const zone = u.player.screen.value!.zone('card');
     expect(zone.kind === 'list' ? zone.count : -1).toBe(1);
+  });
+
+  it('says each episode started, with its show, at its first picture (step 92c): the next one too, not its "Try again"', async () => {
+    const t = watch();
+    expect(t.started).toEqual([]);
+    t.end();
+    expect(t.started).toEqual([`${e2.item.key} of ${show.key}`]);
+    await t.press('OK');
+    expect(t.controller.plays).toEqual([e2.request, e3.request]);
+    expect(t.started).toHaveLength(1);
+    t.controller.set('playing');
+    expect(t.started).toEqual([`${e2.item.key} of ${show.key}`, `${e3.item.key} of ${show.key}`]);
+    t.controller.set('failed', NOT_FOUND);
+    await t.press('OK');
+    expect(t.controller.plays).toEqual([e2.request, e3.request, e3.request]);
+    t.controller.set('playing');
+    expect(t.started).toHaveLength(2);
   });
 
   it('plays it at once on "Play now", and a failure there plays that episode on ("Try again") or closes from it', async () => {

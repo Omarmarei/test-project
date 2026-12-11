@@ -284,6 +284,8 @@ export const EN = {
 
   // What was left part way (RELAY step 27d): first in the movies and series rails when there is any.
   'continue.title': 'Continue watching',
+  // The Movies and Series rails' "Watched" (step 92c): everything that started playing, finished or not.
+  'watched.title': 'Watched',
 
   // The movies screen (RELAY step 26a).
   'movies.open': 'Movies',

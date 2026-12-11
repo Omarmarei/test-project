@@ -1,7 +1,9 @@
 import type { ReadonlySignal } from '@preact/signals';
 import { signal } from '@preact/signals';
-import type { ContentKey } from '@lablo/core';
+import type { CatalogItem, ContentKey } from '@lablo/core';
 import type { LoadedProfile, ProfileEdit } from '@lablo/data';
+import type { WatchedEntry, WatchedKind } from '@lablo/data/client';
+import { watchedOf } from '@lablo/data/client';
 
 /**
  * Where each movie was left (RELAY step 26d, architecture.md §1.3): the profile's `progress`
@@ -24,6 +26,11 @@ import type { LoadedProfile, ProfileEdit } from '@lablo/data';
  *   (resume it, or start it: a next episode left at once still counts), or watched with an episode
  *   after it (`more`, which the player says with each save). A show's tile draws its last
  *   episode's bar (`share`: a watched one keeps no place, so none then).
+ * - **"Watched"** (step 92c, the profile's `watched`, `@lablo/data`'s watched.ts): every movie and
+ *   show that started playing, finished or not, newest first, each once (`watched`). The player
+ *   says when one starts (`started`): a movie by its key, an episode by its show's, a playlist's
+ *   episode (kind `series`, no show) by its own, so it sits with the shows. One start is one write
+ *   (`editProfile` `{ kind: 'watched' }`); the profile caps the list, the copy here keeps the run's.
  *
  * Reads never wait: what the start's profile said, plus every change since. A save equal to what
  * is kept writes nothing. A write that fails is logged and kept for the app's run.
@@ -98,6 +105,8 @@ export interface MovieShares {
    * show whose last episode isn't watched, or is with an episode after it. On an equal time, by key.
    */
   unfinished(): ContentKey[];
+  /** What started playing (step 92c, "Watched"): the movies (`movie`) or the shows (`series`), newest first, each once. */
+  watched(kind: WatchedKind): ContentKey[];
 }
 
 export interface MovieProgress extends MovieShares {
@@ -109,6 +118,11 @@ export interface MovieProgress extends MovieShares {
    * past the watched point; `more` (step 27d): whether an episode comes after it.
    */
   save(key: ContentKey, positionMs: number, lengthMs: number | null, ended: boolean, show?: ContentKey, more?: boolean): void;
+  /**
+   * `item` started playing (step 92c): it leads "Watched" with the time now. An episode of `show`
+   * counts its show; a playlist's episode (kind `series`) counts as a show by its own key.
+   */
+  started(item: CatalogItem, show?: ContentKey): void;
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -182,8 +196,10 @@ export function createMovieProgress(options: MovieProgressOptions): MovieProgres
   /** When each place was saved (step 27d). */
   let times: Record<string, number> = {};
   let shows: Record<string, ShowEntry> = {};
+  /** "Watched" (step 92c), newest first, each key once. */
+  let seen: WatchedEntry[] = [];
 
-  const own = (key: ContentKey): ResumePoint | null => (Object.prototype.hasOwnProperty.call(points, key) ? points[key]! : null);
+  const own =(key: ContentKey): ResumePoint | null => (Object.prototype.hasOwnProperty.call(points, key) ? points[key]! : null);
   const entry = (show: ContentKey): ShowEntry | null => (Object.prototype.hasOwnProperty.call(shows, show) ? shows[show]! : null);
   const last = (show: ContentKey): LastEpisode | null => {
     const kept = entry(show);
@@ -200,7 +216,8 @@ export function createMovieProgress(options: MovieProgressOptions): MovieProgres
   return {
     version,
     load(profile: LoadedProfile | null): void {
-      const doc = profile === null ? undefined : (profile.doc as { progress?: unknown; shows?: unknown });
+      const doc = profile === null ? undefined : (profile.doc as { progress?: unknown; shows?: unknown; watched?: unknown });
+      seen = watchedOf(doc === undefined ? undefined : doc.watched);
       const stored = doc === undefined ? undefined : doc.progress;
       points = {};
       times = {};
@@ -244,6 +261,20 @@ export function createMovieProgress(options: MovieProgressOptions): MovieProgres
       const keys: ContentKey[] = [];
       for (let i = 0; i < ordered.length; i += 1) keys.push(ordered[i]!.key);
       return keys;
+    },
+    watched(kind: WatchedKind): ContentKey[] {
+      const keys: ContentKey[] = [];
+      for (let i = 0; i < seen.length; i += 1) if (seen[i]!.kind === kind) keys.push(seen[i]!.key);
+      return keys;
+    },
+    started(item: CatalogItem, show?: ContentKey): void {
+      const entry: WatchedEntry = { key: show ?? item.key, kind: show !== undefined || item.kind === 'series' ? 'series' : 'movie', updated: now() };
+      // (The profile does the same: the entry first, its key's old one out.)
+      const next: WatchedEntry[] = [entry];
+      for (let i = 0; i < seen.length; i += 1) if (seen[i]!.key !== entry.key) next.push(seen[i]!);
+      seen = next;
+      version.value += 1;
+      options.edit({ kind: 'watched', entry }).catch((error: unknown) => console.warn('What was watched was not saved', error));
     },
     save(key: ContentKey, positionMs: number, lengthMs: number | null, ended: boolean, show?: ContentKey, more?: boolean): void {
       const before = own(key);
