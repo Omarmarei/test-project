@@ -409,15 +409,19 @@ async function typeLogin(tv: Tv, field: 'username' | 'password', value: string):
   await expect(screen).toHaveAttribute('data-editing', '');
 }
 
-/** The session just unlocked (the adult group back in the rail after `lists`' chips and the groups, and focused): "Lock again", then the live list's first channel. */
-async function lockAgain(tv: Tv, lists: readonly string[] = []): Promise<void> {
+/**
+ * The session just unlocked (the adult group back in the rail after `lists`' chips and the groups, and focused): "Lock again", then the live list's first channel.
+ * `recent`: the TV played channels, so "Recently watched" is the rail's first entry (step 92b).
+ */
+async function lockAgain(tv: Tv, lists: readonly string[] = [], recent = false): Promise<void> {
   const { page, remote, words } = tv;
-  const adult = 1 + lists.length + GROUPS.length;
-  await expect.poll(() => chips(page)).toEqual([words['category.all'], ...lists, ...GROUPS, `open ${ADULT_GROUP}`, `locked ${words['parental.lockAgain']}`]);
+  const first = recent ? [words['live.recent'], words['category.all']] : [words['category.all']];
+  const adult = first.length + lists.length + GROUPS.length;
+  await expect.poll(() => chips(page)).toEqual([...first, ...lists, ...GROUPS, `open ${ADULT_GROUP}`, `locked ${words['parental.lockAgain']}`]);
   await remote.expectFocus(`live/rail/${adult}`);
   await remote.go('DOWN', `live/rail/${adult + 1}`);
   await remote.go('OK', `live/rail/${adult}`);
-  await expect.poll(() => chips(page)).toEqual([words['category.all'], ...lists, ...GROUPS, `locked ${words['parental.lockedGroups']}`]);
+  await expect.poll(() => chips(page)).toEqual([...first, ...lists, ...GROUPS, `locked ${words['parental.lockedGroups']}`]);
   await settled(page.getByTestId('live'));
   await remote.go(tv.next, 'live/channels/0');
 }
@@ -1032,17 +1036,17 @@ test('80h3: a third TV joins with a union and takes the household’s PIN; remov
         await expect(c.page.getByTestId('player')).toHaveAttribute('data-favourite', 'true');
         await c.remote.go('BACK', 'live/channels/1');
         await c.remote.go('UP', 'live/channels/0');
-        // The rail: one "Favourites" (the joined list), the groups, "Locked groups".
+        // The rail: "Recently watched" (C played rows 3 and 1, step 92b), one "Favourites" (the joined list), the groups, "Locked groups".
         const lists = [c.words['category.favourites']!];
-        expect(await chips(c.page)).toEqual([c.words['category.all'], ...lists, ...GROUPS, `locked ${c.words['parental.lockedGroups']}`]);
-        await toLastEntry(c.remote, true, 1 + lists.length + GROUPS.length + 1);
+        expect(await chips(c.page)).toEqual([c.words['live.recent'], c.words['category.all'], ...lists, ...GROUPS, `locked ${c.words['parental.lockedGroups']}`]);
+        await toLastEntry(c.remote, true, 2 + lists.length + GROUPS.length + 1);
         await c.remote.go('OK', 'pin/pad/0');
         expect(await pad(c.page)).toEqual({ purpose: 'rail', typed: '0', problem: '' });
         await typePin(c.remote, pinC);
         await expect.poll(() => pad(c.page)).toEqual({ purpose: 'rail', typed: '0', problem: 'wrong' });
         await typePin(c.remote, pinA);
         await expect(c.page.getByTestId('pin')).toHaveCount(0);
-        await lockAgain(c, lists);
+        await lockAgain(c, lists, true);
       });
 
       await test.step('A removes C from Your TVs: C’s On run is refused (401) and its line says `gone`; C keeps its profile', async () => {
