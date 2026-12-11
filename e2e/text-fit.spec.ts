@@ -21,6 +21,7 @@ import { newTv, newTvReads, newTvSays } from './new-tv';
 import { settled, startWatching, toSourceTypes, typeInto } from './onboard';
 import { restartWith } from './profile-edit';
 import { RemoteDriver } from './remote-driver';
+import { chooseAll } from './search-steps';
 import { SETTINGS_ROWS, openSettings, settingsRow, toSettingsRow } from './settings-rows';
 import type { Misfit } from './text-fit';
 import { misfits } from './text-fit';
@@ -540,6 +541,8 @@ for (const { locale, tag } of [
         await fresh();
         await header(4);
         await moved('OK', /^search\//);
+        // Opened from Live on "Live" (step 92e); "All" for the rows' look.
+        await chooseAll(remote, tag === 'ar');
         await look('search-empty');
         const root = page.getByTestId('search-screen');
         await remote.press('OK');
@@ -577,6 +580,39 @@ for (const { locale, tag } of [
           );
           expect(gap).toBeGreaterThanOrEqual(16);
         }
+        // Opened from Movies on its longest category (step 92e): the category's line between the field and the grid,
+        // 16 px under the field's note and 16 px over the grid at both text sizes, its name and button whole.
+        await fresh();
+        await header(1);
+        await moved('OK', /^movies\/grid\//);
+        await settled(page.getByTestId('movies-screen'));
+        await moved(back, /^movies\/rail\//);
+        const labels = await page.locator('[data-testid^=movies-chip-] .z-chip__label').allTextContents();
+        const longest = labels.findIndex((label) => label.indexOf('Open Movies') !== -1);
+        expect(longest).toBeGreaterThan(0);
+        for (let i = Number((await focus(page)).split('/')[2]); i < longest; i += 1) await remote.go('DOWN', `movies/rail/${i + 1}`);
+        await moved('OK', /^movies\/grid\//);
+        await moved('BLUE', /^search\/field\//);
+        await expect(root).toHaveAttribute('data-scoped', 'true');
+        await remote.press('OK');
+        await expect(root).toHaveAttribute('data-editing', 'search-field');
+        await page.keyboard.type('tears');
+        await expect(root).toHaveAttribute('data-answered', 'tears');
+        await expect(root).toHaveAttribute('data-count', '1');
+        await settled(root);
+        // (The keyboard's Done goes DOWN: to "Search everything", drawn focused in the look.)
+        await remote.press('OK');
+        await expect.poll(() => focus(page)).toBe('search/scope/0');
+        await look('search-scoped');
+        const gaps = await page.evaluate(() => {
+          const top = (selector: string): number => document.querySelector(selector)!.getBoundingClientRect().top;
+          const bottom = (selector: string): number => document.querySelector(selector)!.getBoundingClientRect().bottom;
+          return {
+            underNote: Math.round(top('[data-testid=search-scope]') - bottom('[data-testid=search-field] .z-field__note')),
+            overGrid: Math.round(top('[data-testid=search-results]') - bottom('[data-testid=search-scope]')),
+          };
+        });
+        expect(gaps).toEqual({ underNote: 16, overGrid: 16 });
         await fresh('&keyboard=own');
         await header(4);
         await moved('OK', /^search\//);

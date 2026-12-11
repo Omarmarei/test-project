@@ -12,6 +12,7 @@ import { addXtreamAndWatch, settled, trackErrors } from './onboard';
 import { chips, pad, typePin } from './parental-steps';
 import { pinFields, restartWith } from './profile-edit';
 import { RemoteDriver } from './remote-driver';
+import { chooseAll } from './search-steps';
 import { misfits } from './text-fit';
 
 /**
@@ -204,6 +205,8 @@ for (const { locale, tag } of [
       await toHeaderEnd(remote, 4);
       await remote.go('OK', 'search/field/0');
       const root = page.getByTestId('search-screen');
+      // Opened from Live on "Live" (step 92e); "All" for every kind's rows.
+      await chooseAll(remote, ar);
       expect((await searchFor(remote, root, 'lablo', 2)).sort()).toEqual([KIDS_CHANNEL.name, LISTED.name].sort());
       expect(await searchFor(remote, root, 'pattern', 0)).toEqual([]);
       expect(await searchFor(remote, root, HIDDEN.name.split(' ').pop()!, 0)).toEqual([]);

@@ -353,6 +353,24 @@ describe('the search screen opened from a screen (step 92e)', () => {
     expect(t.engine.finds.length).toBe(3);
   });
 
+  it('moves the focus off the emptied line at once, before the wider answer is in', async () => {
+    const t = setup();
+    t.search.open({ kind: 'movie', category: ACTION });
+    await flush();
+    t.search.setQuery('lablo');
+    await flush();
+    t.engine.hold = new Set(['find']);
+    await t.press('DOWN');
+    expect(t.at()).toBe('search · scope 0');
+    await t.press('OK');
+    // (The answer is held: the field has the focus already, not the line's button that is gone.)
+    expect(t.search.scope.value).toBe(null);
+    expect(t.at()).toBe('search · field 0');
+    t.engine.release();
+    await flush();
+    expect([t.search.layout.value, t.at()]).toEqual(['all', 'search · field 0']);
+  });
+
   it('drops the category for another filter, and keeps it for the same one', async () => {
     const t = setup();
     t.search.open({ kind: 'movie', category: ACTION });

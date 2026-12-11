@@ -8,6 +8,7 @@ import { P, U, listen, mock } from '../apps/mock-provider/test/helpers';
 import { bigCatalog, writeBigGuide } from './big-catalog';
 import { addXtreamAndWatch, settled, trackErrors } from './onboard';
 import { RemoteDriver } from './remote-driver';
+import { chooseAll } from './search-steps';
 import type { PressBudget, PressTiming } from './remote-keys';
 import { budgetFailures, summarize } from './remote-keys';
 import { THROTTLE, baseBusyMs, busyMs, throttle } from './throttle';
@@ -242,6 +243,8 @@ test.describe('the search at 4x CPU throttle over 200,000 items', () => {
     await remote.go('RIGHT', 'live/header/4');
     await remote.go('OK', 'search/field/0');
     const root = page.getByTestId('search-screen');
+    // Opened from Live on "Live" (step 92e): "All" keeps the worst case, three asks a change.
+    await chooseAll(remote, false);
     // A first search loads the query worker's segments (the 200,000 names) before the timed run.
     await remote.press('OK');
     await expect(root).toHaveAttribute('data-editing', 'search-field');
