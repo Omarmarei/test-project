@@ -424,7 +424,7 @@ describe('createPaymentwallStore: a purchase', () => {
     expect(pw.calls).toEqual(['init', 'show']);
     pw.leave();
     await expect(answer).resolves.toEqual({ ok: false, failure: 'cancelled' });
-    await expect(store.restore(ID)).resolves.toEqual([]);
+    await expect(store.restore(ID)).resolves.toEqual({ receipts: [], owned: [] });
   });
 
   it('pins its times by value', () => {

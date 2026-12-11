@@ -1011,6 +1011,7 @@ export const FR: Readonly<Record<MessageKey, string>> = {
   'licence.homeLine': "Elle couvre toutes vos télés, jusqu'à 5, et n'a pas de date de fin.",
   'licence.oneElsewhere': 'La licence One de votre code Lablo couvre une autre télé.',
   'licence.onesElsewhere': "Les licences One de votre code Lablo couvrent d'autres télés.",
+  'licence.oneOwned': 'Ce compte Samsung a déjà acheté une licence One.',
   'licence.over': 'Votre essai gratuit a pris fin.',
   'licence.passOver': 'Votre passe a pris fin.',
   'licence.unchecked': "Lablo n'a pas pu vérifier votre licence depuis trop longtemps. Connectez la télé à Internet, puis choisissez Vérifier.",

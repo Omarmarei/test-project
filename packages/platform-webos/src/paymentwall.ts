@@ -28,7 +28,7 @@
  * The logic (`createPaymentwallStore`) works on a `PaymentwallPage`; `paymentwallPage(window)` is
  * the page's DOM side (e2e holds it, with a fake SDK served for its address).
  */
-import type { PingbackStore, StoreNoSale, StoreOffer, StorePaid, StoreProduct, StoreReceipt, StoreShelf } from '@lablo/platform-api';
+import type { PingbackStore, StoreNoSale, StoreOffer, StorePaid, StoreProduct, StoreRestored, StoreShelf } from '@lablo/platform-api';
 import { PAYMENTWALL_STORE, STORE_PRODUCTS } from '@lablo/platform-api';
 
 /** Where Paymentwall's files are (its SDK fetches its platform file, styles and words from here). */
@@ -283,8 +283,8 @@ export function createPaymentwallStore(options: PaymentwallStoreOptions): Pingba
       }
       return pay(gateway, product, userId);
     },
-    // Paymentwall's pingback brings every purchase to the server: the TV holds none.
-    restore: (): Promise<readonly StoreReceipt[]> => Promise.resolve([]),
+    // Paymentwall's pingback brings every purchase to the server: the TV holds none, and knows of none.
+    restore: (): Promise<StoreRestored> => Promise.resolve({ receipts: [], owned: [] }),
   };
 }
 

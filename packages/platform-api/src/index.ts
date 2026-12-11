@@ -251,6 +251,18 @@ export interface StoreReceipt {
   readonly receipt: string;
 }
 
+/** What a store's `restore` finds for a household (RELAY steps 76a2 and 90b3b). */
+export interface StoreRestored {
+  /** The purchases the server may not have: each is posted. */
+  readonly receipts: readonly StoreReceipt[];
+  /**
+   * Our products this store account holds for the household already, the server's (applied) and
+   * not cancelled: Samsung sells a Non-consumable once per account (decision 20, Q5), so the Buy
+   * screen leaves a One held off its shelf. Empty for a store that can't tell.
+   */
+  readonly owned: readonly StoreProduct[];
+}
+
 /**
  * What every TV store does (RELAY step 74a2): the products at its own prices, and the purchases it
  * holds. The app never decides a licence from the store's answer alone: the server's answer does.
@@ -260,9 +272,10 @@ interface StoreShop {
   products(): Promise<StoreShelf | null>;
   /**
    * The purchases it holds for the household `customId` names (its id, as `buy`'s) that the server
-   * may not have: Samsung's unapplied invoices (step 76a2). The Buy screen posts each at its opening.
+   * may not have (Samsung's unapplied invoices, step 76a2), which the Buy screen posts at its
+   * opening, and the products the account holds there already (step 90b3b).
    */
-  restore(customId: string): Promise<readonly StoreReceipt[]>;
+  restore(customId: string): Promise<StoreRestored>;
 }
 
 /**

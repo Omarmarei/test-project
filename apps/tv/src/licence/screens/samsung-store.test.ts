@@ -46,7 +46,7 @@ describe('checkoutStore', () => {
     })!;
     expect(store.id).toBe('samsung');
     expect((await store.products())?.offers.map((offer) => offer.product)).toEqual(['one', 'home']);
-    expect(await store.restore('A'.repeat(43))).toEqual([]);
+    expect(await store.restore('A'.repeat(43))).toEqual({ receipts: [], owned: [] });
     expect(asks).toEqual([
       { list: 'products', country: 'US' },
       { list: 'purchases', country: 'US', page: 1 },

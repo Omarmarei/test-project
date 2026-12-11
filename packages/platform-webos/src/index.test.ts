@@ -339,7 +339,7 @@ describe("the webOS platform's store (RELAY step 75a2)", () => {
     const store = createWebosPlatform({ paymentwallKey: 't_lablo_test_key' }).store;
     expect(store?.id).toBe('paymentwall');
     // (Its page is made, not used, until the Buy screen opens.)
-    await expect(store?.restore('A'.repeat(43))).resolves.toEqual([]);
+    await expect(store?.restore('A'.repeat(43))).resolves.toEqual({ receipts: [], owned: [] });
     vi.unstubAllGlobals();
   });
 });

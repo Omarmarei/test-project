@@ -41,9 +41,10 @@ import { openSettings, settingsRow, toSettingsRow } from './settings-rows';
  * - **Known, with no household:** the product list read with the real route's key for the TV's
  *   country, the env's app id and zone `DEV`; no purchase list asked.
  * - **After "Make a Lablo code"** (the real household route): the household's purchase list read
- *   page by page, each with its own key. Its invoices are an applied one and a cancelled one, so
+ *   page by page, each with its own key. Its invoices are an applied One and a cancelled one, so
  *   nothing is posted: **a Samsung purchase on this server would call Samsung's real staging
- *   host**, and the page aborts and counts any (none).
+ *   host**, and the page aborts and counts any (none). The applied One leaves Home alone on the
+ *   shelf, with the line that says so (step 90b3b).
  * - **No plaintext:** the code and the household key are in no request the API received.
  */
 
@@ -218,14 +219,17 @@ for (const { locale, tag, given, country } of [
 
       await test.step("Buy again: the product list, then the household's purchase list, a key per page; nothing posted", async () => {
         const home = householdKeys(await deriveHouseholdKey(code)).householdId;
-        // An applied invoice on page 1, a cancelled one on page 2: nothing to post.
+        // An applied One on page 1, a cancelled one on page 2: nothing to post. The account holds a One for the
+        // household (step 90b3b: Samsung sells it once per account), so Home alone, the line, the focus on Home.
         await addInvoices(page, [
-          { customId: home, InvoiceID: 'DPIAPPLIED76', ItemID: FAKE_SAMSUNG_ITEMS.home.id, AppliedStatus: true, CancelStatus: false },
+          { customId: home, InvoiceID: 'DPIAPPLIED76', ItemID: FAKE_SAMSUNG_ITEMS.one.id, AppliedStatus: true, CancelStatus: false },
           { customId: home, InvoiceID: 'DPICANCEL076', ItemID: FAKE_SAMSUNG_ITEMS.one.id, AppliedStatus: false, CancelStatus: true },
         ]);
-        // (1 TV on the code: the focus still on One.)
-        await openBuy('licence-buy/offers/1', 4);
-        await expect(buy).toHaveAttribute('data-count', '2');
+        await openBuy('licence-buy/offers/0', 4);
+        await expect(buy).toHaveAttribute('data-count', '1');
+        await expect(page.getByTestId('licence-buy-owned')).toBeVisible();
+        expect(await text(page, 'licence-buy-owned')).toBe(words['licence.oneOwned']);
+        expect(await text(page, 'licence-buy-offer-0')).toContain(words['licence.home']);
         const record = await samsungRecord(page);
         expect(record.products.map((p) => p.checkValue)).toEqual([checkValue([APP_ID, country]), checkValue([APP_ID, country])]);
         expect(record.purchases).toEqual([1, 2].map((n) => ({ appId: APP_ID, customId: home, country, page: n, checkValue: checkValue([APP_ID, home, country, '2', n]), zone: ZONE })));

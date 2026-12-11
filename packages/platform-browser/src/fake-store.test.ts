@@ -64,35 +64,50 @@ describe('createFakeStore', () => {
 
   it('buys: a receipt the purchase route takes, a new one each time; `restore` gives none of them (they were posted)', async () => {
     const store = createFakeStore({ search: '', random: counting() });
-    expect(await store.restore(HOUSEHOLD)).toEqual([]);
+    expect(await store.restore(HOUSEHOLD)).toEqual({ receipts: [], owned: [] });
     const first = await store.buy('home', HOUSEHOLD);
     const second = await store.buy('one', HOUSEHOLD);
     expect(first).toEqual({ ok: true, receipt: 'fake-' + '00'.repeat(16) });
     expect(second).toEqual({ ok: true, receipt: 'fake-' + '01'.repeat(16) });
     for (const bought of [first, second]) expect(STORE_REF.test((bought as { receipt: string }).receipt)).toBe(true);
-    expect(await store.restore(HOUSEHOLD)).toEqual([]);
+    expect(await store.restore(HOUSEHOLD)).toEqual({ receipts: [], owned: [] });
   });
 
   it('?store-held=<product>: holds one purchase the server doesn’t have, which the first `restore` gives (step 76a2)', async () => {
     for (const product of STORE_PRODUCTS) {
       const store = createFakeStore({ search: '?store-held=' + product, random: counting() });
       // (Made with the store: the first random bytes.)
-      expect(await store.restore(HOUSEHOLD)).toEqual([{ product, receipt: 'fake-' + '00'.repeat(16) }]);
-      expect(await store.restore(HOUSEHOLD)).toEqual([]);
+      expect(await store.restore(HOUSEHOLD)).toEqual({ receipts: [{ product, receipt: 'fake-' + '00'.repeat(16) }], owned: [] });
+      expect(await store.restore(HOUSEHOLD)).toEqual({ receipts: [], owned: [] });
       expect(await store.buy(product, HOUSEHOLD)).toEqual({ ok: true, receipt: 'fake-' + '01'.repeat(16) });
     }
     const named = createFakeStore({ search: '?store-held=home&country=SA', random: counting() });
     expect((await named.products())!.country).toBe('SA');
-    expect((await named.restore(HOUSEHOLD))[0]!.receipt).toMatch(STORE_REF);
+    expect((await named.restore(HOUSEHOLD)).receipts[0]!.receipt).toMatch(STORE_REF);
   });
 
   it('holds none for another product name, gives none for no household or a long one, nor where it can’t sell', async () => {
-    for (const held of ['', 'month', 'One', 'LABLO_HOME', 'pass', 'lifetime', 'upgrade']) expect(await createFakeStore({ search: '?store-held=' + held }).restore(HOUSEHOLD), held).toEqual([]);
+    for (const held of ['', 'month', 'One', 'LABLO_HOME', 'pass', 'lifetime', 'upgrade']) expect(await createFakeStore({ search: '?store-held=' + held }).restore(HOUSEHOLD), held).toEqual({ receipts: [], owned: [] });
     const store = createFakeStore({ search: '?store-held=one' });
-    expect(await store.restore('')).toEqual([]);
-    expect(await store.restore('x'.repeat(101))).toEqual([]);
-    expect(await store.restore('x'.repeat(100))).toHaveLength(1);
-    expect(await createFakeStore({ search: '?store-held=one&store=none' }).restore(HOUSEHOLD)).toEqual([]);
+    expect(await store.restore('')).toEqual({ receipts: [], owned: [] });
+    expect(await store.restore('x'.repeat(101))).toEqual({ receipts: [], owned: [] });
+    expect((await store.restore('x'.repeat(100))).receipts).toHaveLength(1);
+    expect(await createFakeStore({ search: '?store-held=one&store=none' }).restore(HOUSEHOLD)).toEqual({ receipts: [], owned: [] });
+  });
+
+  it('?store-owned=<product>: the account holds it for the household already, which every `restore` names (step 90b3b)', async () => {
+    for (const product of STORE_PRODUCTS) {
+      const store = createFakeStore({ search: '?store-owned=' + product, random: counting() });
+      expect(await store.restore(HOUSEHOLD)).toEqual({ receipts: [], owned: [product] });
+      expect(await store.restore(HOUSEHOLD)).toEqual({ receipts: [], owned: [product] });
+    }
+    const both = createFakeStore({ search: '?store-owned=one&store-held=home', random: counting() });
+    expect(await both.restore(HOUSEHOLD)).toEqual({ receipts: [{ product: 'home', receipt: 'fake-' + '00'.repeat(16) }], owned: ['one'] });
+    expect(await both.restore(HOUSEHOLD)).toEqual({ receipts: [], owned: ['one'] });
+    for (const owned of ['', 'One', 'LABLO_ONE', 'pass', 'upgrade']) expect(await createFakeStore({ search: '?store-owned=' + owned }).restore(HOUSEHOLD), owned).toEqual({ receipts: [], owned: [] });
+    const store = createFakeStore({ search: '?store-owned=one' });
+    for (const id of ['', 'x'.repeat(101)]) expect(await store.restore(id), String(id.length)).toEqual({ receipts: [], owned: [] });
+    expect(await createFakeStore({ search: '?store-owned=one&store=none' }).restore(HOUSEHOLD)).toEqual({ receipts: [], owned: [] });
   });
 
   it('draws its receipts from the platform’s CSPRNG by default', async () => {
@@ -109,18 +124,18 @@ describe('createFakeStore', () => {
     const cancel = createFakeStore({ search: '?store=cancel' });
     expect(await cancel.products()).not.toBeNull();
     expect(await cancel.buy('one', HOUSEHOLD)).toEqual({ ok: false, failure: 'cancelled' });
-    expect(await cancel.restore(HOUSEHOLD)).toEqual([]);
+    expect(await cancel.restore(HOUSEHOLD)).toEqual({ receipts: [], owned: [] });
     const fail = createFakeStore({ search: '?store=fail' });
     expect(await fail.products()).not.toBeNull();
     expect(await fail.buy('home', HOUSEHOLD)).toEqual({ ok: false, failure: 'failed' });
-    expect(await fail.restore(HOUSEHOLD)).toEqual([]);
+    expect(await fail.restore(HOUSEHOLD)).toEqual({ receipts: [], owned: [] });
   });
 
   it('?store=none: it can’t sell here (no shelf), and a purchase fails', async () => {
     const store = createFakeStore({ search: '?store=none' });
     expect(await store.products()).toBeNull();
     expect(await store.buy('one', HOUSEHOLD)).toEqual({ ok: false, failure: 'failed' });
-    expect(await store.restore(HOUSEHOLD)).toEqual([]);
+    expect(await store.restore(HOUSEHOLD)).toEqual({ receipts: [], owned: [] });
   });
 
   it('fails a purchase for no household, or one longer than Samsung’s 100 characters, and a product it doesn’t sell', async () => {

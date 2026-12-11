@@ -1,7 +1,7 @@
 import type { VNode } from 'preact';
 import { signal } from '@preact/signals';
 import type { LicenceMailLinkResult, LicencePaymentStartResult, LicenceResult } from '@lablo/data/client';
-import type { PingbackStore, Store, StoreBuy, StorePaid, StoreProduct, StoreReceipt, StoreShelf } from '@lablo/platform-api';
+import type { PingbackStore, Store, StoreBuy, StorePaid, StoreProduct, StoreReceipt, StoreRestored, StoreShelf } from '@lablo/platform-api';
 import type { ItemBinding } from '@lablo/ui';
 import { createNavigator } from '@lablo/ui';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -11,7 +11,7 @@ import { FR } from '../../i18n/fr';
 import { LOADED } from '../../i18n/loaded';
 import type { LicenceAsk, LicenceView } from '../licence-schedule';
 import { BuyScreenView } from './BuyScreens';
-import { CONFIRM_CHECKS, CONFIRM_EVERY_MS, HOME_FOCUS_TVS, LICENCE_BUY_SCREEN, OFFER_ORDER, buyActions, buyable, focusedOffer, homeFirst, paidArrived } from './buy';
+import { CONFIRM_CHECKS, CONFIRM_EVERY_MS, HOME_FOCUS_TVS, LICENCE_BUY_SCREEN, OFFER_ORDER, buyActions, buyable, focusedOffer, homeFirst, paidArrived, shelfFor } from './buy';
 import type { HouseholdHost } from './household';
 import { LICENCE_CODE_SCREEN } from './household';
 import { LICENCE_SCREEN, createLicencePage, licenceActions } from './licence-page';
@@ -35,6 +35,10 @@ const idle: ItemBinding = { state: 'idle', onHover: () => undefined, onPress: ()
 const SHELF: StoreShelf = { country: 'AE', offers: [{ product: 'one', price: 'AED 73.49' }, { product: 'home', price: 'AED 183.49' }] };
 /** SHELF as the Buy screen shows it (decision 20, RELAY step 90b3, Q4): Home first, whatever the store's order. */
 const SHOWN: StoreShelf = { country: 'AE', offers: [{ product: 'home', price: 'AED 183.49' }, { product: 'one', price: 'AED 73.49' }] };
+/** SHELF as shown when the store account holds a One already (step 90b3b): Home alone. */
+const HOME_ONLY: StoreShelf = { country: 'AE', offers: [{ product: 'home', price: 'AED 183.49' }] };
+/** A store's `restore` answer: the purchases to post, and the products the account holds (step 90b3b). */
+const kept = (receipts: readonly StoreReceipt[] = [], owned: readonly StoreProduct[] = []): StoreRestored => ({ receipts, owned });
 
 type Props = Record<string, unknown> & { children?: unknown };
 function walk(node: unknown, out: VNode[] = []): VNode[] {
@@ -114,7 +118,7 @@ function setup(options: { initial?: LicenceView | null; store?: Store | null; id
   const shelves: Pending<StoreShelf | null>[] = [];
   const buys: Pending<StoreBuy>[] = [];
   const ids: Pending<string | null>[] = [];
-  const restores: Pending<readonly StoreReceipt[]>[] = [];
+  const restores: Pending<StoreRestored>[] = [];
   const mails: Pending<LicenceMailLinkResult>[] = [];
   const starts: Pending<LicencePaymentStartResult>[] = [];
   const pending =<T,>(list: Pending<T>[], args: unknown[]): Promise<T> => new Promise<T>((resolve, reject) => list.push({ args, resolve, reject }));
@@ -123,7 +127,7 @@ function setup(options: { initial?: LicenceView | null; store?: Store | null; id
     products: () => pending(shelves, []),
     buy: (product: StoreProduct, customId: string) => pending(buys, [product, customId]),
     // (Step 76a2: `restoring` holds its answers for the test; otherwise none.)
-    restore: (customId: string) => (options.restoring === true ? pending(restores, [customId]) : Promise.resolve([])),
+    restore: (customId: string) => (options.restoring === true ? pending(restores, [customId]) : Promise.resolve(kept())),
   };
   const host: HouseholdHost = {
     code: () => Promise.resolve(CODE),
@@ -259,6 +263,18 @@ describe('the offers’ order and focus (decision 20, RELAY step 90b3, Q4)', () 
     expect(focusedOffer([HOME], view({ seats: 0 }))).toBe(0);
     expect(focusedOffer([LATER, ONE], view({ seats: 2 }))).toBe(0);
     expect(focusedOffer([], view({ seats: 2 }))).toBe(0);
+  });
+
+  it('shelfFor: Home first, and no One when the store account holds one already; a Home held stays (step 90b3b)', () => {
+    expect(shelfFor({ country: 'AE', offers: [ONE, HOME] }, [])).toEqual({ country: 'AE', offers: [HOME, ONE] });
+    expect(shelfFor({ country: 'AE', offers: [ONE, HOME] }, ['one'])).toEqual({ country: 'AE', offers: [HOME] });
+    expect(shelfFor({ country: 'US', offers: [ONE, LATER, HOME] }, ['home', 'one'])).toEqual({ country: 'US', offers: [HOME, LATER] });
+    expect(shelfFor({ country: 'AE', offers: [ONE, HOME] }, ['home'])).toEqual({ country: 'AE', offers: [HOME, ONE] });
+    expect(shelfFor({ country: 'SA', offers: [ONE] }, ['one'])).toEqual({ country: 'SA', offers: [] });
+    // The store's shelf itself is left as it came.
+    const found: StoreShelf = { country: 'AE', offers: [ONE, HOME] };
+    shelfFor(found, ['one']);
+    expect(found.offers).toEqual([ONE, HOME]);
   });
 });
 
@@ -552,7 +568,7 @@ describe('the Buy screen: the store’s purchases at its opening (step 76a2)', (
     await settle();
     expect(t.restores.map((r) => r.args)).toEqual([[HOUSEHOLD_ID]]);
     expect(t.page.buy!.phase.value).toBe('loading');
-    t.restores[0]!.resolve([]);
+    t.restores[0]!.resolve(kept());
     await settle();
     expect(t.page.buy!.phase.value).toBe('ready');
     expect(t.page.buy!.shelf.value).toEqual(SHOWN);
@@ -596,7 +612,7 @@ describe('the Buy screen: the store’s purchases at its opening (step 76a2)', (
     const t = await restoring();
     t.ids[0]!.resolve(HOUSEHOLD_ID);
     await settle();
-    t.restores[0]!.resolve([R1, R2]);
+    t.restores[0]!.resolve(kept([R1, R2]));
     await settle();
     expect(t.page.buy!.phase.value).toBe('buying');
     expect([countOf(t.nav, 'offers'), countOf(t.nav, 'actions')]).toEqual([0, 1]);
@@ -622,7 +638,7 @@ describe('the Buy screen: the store’s purchases at its opening (step 76a2)', (
     const t = await restoring();
     t.ids[0]!.resolve(HOUSEHOLD_ID);
     await settle();
-    t.restores[0]!.resolve([R1, R2]);
+    t.restores[0]!.resolve(kept([R1, R2]));
     await settle();
     t.asks[0]!.resolve(answer('network'));
     await settle();
@@ -646,25 +662,66 @@ describe('the Buy screen: the store’s purchases at its opening (step 76a2)', (
     expect(t.ids).toHaveLength(2);
     t.ids[1]!.resolve(HOUSEHOLD_ID);
     await settle();
-    t.restores[0]!.resolve([]);
+    t.restores[0]!.resolve(kept());
     await settle();
     expect(t.page.buy!.phase.value).toBe('ready');
     t.ids[0]!.resolve(HOUSEHOLD_ID);
     await settle();
-    t.restores[1]!.resolve([R1]);
+    t.restores[1]!.resolve(kept([R1]));
     await settle();
     expect(t.asks).toEqual([]);
     expect(t.page.buy!.phase.value).toBe('ready');
   });
 
   it('a store that tells the server itself: no restore, even with a shelf that names a country', async () => {
-    const restore = vi.fn(() => Promise.resolve([R1]));
+    const restore = vi.fn(() => Promise.resolve(kept([R1])));
     const store: PingbackStore = { id: 'paymentwall', products: () => Promise.resolve(SHELF), buy: () => Promise.resolve({ ok: true }), restore };
     const t = setup({ initial: KEPT, store });
     t.page.open();
     t.page.buy!.open();
     await settle();
     expect([t.page.buy!.phase.value, t.ids.length, restore.mock.calls.length, t.asks.length]).toEqual(['ready', 0, 0, 0]);
+  });
+
+  it('the store account holds a One for the household already (step 90b3b): Home alone, the line, the focus on Home; afresh at each opening', async () => {
+    // (One TV on the code: the focus would start on One.)
+    const t = await restoring(view({ seats: 1, household: true }));
+    expect(t.page.buy!.oneOwned.value).toBe(false);
+    t.ids[0]!.resolve(HOUSEHOLD_ID);
+    await settle();
+    t.restores[0]!.resolve(kept([], ['one']));
+    await settle();
+    expect([t.page.buy!.phase.value, t.page.buy!.shelf.value, t.page.buy!.oneOwned.value]).toEqual(['ready', HOME_ONLY, true]);
+    expect([countOf(t.nav, 'offers'), focusOf(t.nav)]).toEqual([1, 'licence-buy/offers/0']);
+    t.nav.handle('BACK');
+    await t.openBuy();
+    expect([t.page.buy!.phase.value, t.page.buy!.oneOwned.value]).toEqual(['loading', false]);
+    t.ids[1]!.resolve(HOUSEHOLD_ID);
+    await settle();
+    t.restores[1]!.resolve(kept());
+    await settle();
+    expect([t.page.buy!.shelf.value, t.page.buy!.oneOwned.value, focusOf(t.nav)]).toEqual([SHOWN, false, 'licence-buy/offers/1']);
+  });
+
+  it('a Home held leaves the shelf whole and says nothing (the upgrade is step 90c2’s)', async () => {
+    const t = await restoring(view({ seats: 1, household: true }));
+    t.ids[0]!.resolve(HOUSEHOLD_ID);
+    await settle();
+    t.restores[0]!.resolve(kept([], ['home']));
+    await settle();
+    expect([t.page.buy!.shelf.value, t.page.buy!.oneOwned.value, focusOf(t.nav)]).toEqual([SHOWN, false, 'licence-buy/offers/1']);
+  });
+
+  it('a One held with purchases to post: the shelf without it while they post', async () => {
+    const t = await restoring();
+    t.ids[0]!.resolve(HOUSEHOLD_ID);
+    await settle();
+    t.restores[0]!.resolve(kept([R1], ['one']));
+    await settle();
+    expect([t.page.buy!.phase.value, t.page.buy!.shelf.value, t.page.buy!.oneOwned.value]).toEqual(['buying', HOME_ONLY, true]);
+    t.asks[0]!.resolve(answer('network'));
+    await settle();
+    expect([t.page.buy!.phase.value, t.page.buy!.shelf.value]).toEqual(['unconfirmed', HOME_ONLY]);
   });
 });
 
@@ -727,6 +784,23 @@ describe('the Buy screen as drawn', () => {
       .filter((id) => id === 'licence-buy-elsewhere' || id === 'licence-buy-promise' || id === 'licence-buy-offer-0');
     expect(order).toEqual(['licence-buy-elsewhere', 'licence-buy-promise', 'licence-buy-offer-0']);
     expect(textOf(byTestId(draw({ elsewhere: elsewhereText(en, view({ code: { kind: 'one', ones: 3 } })) }), 'licence-buy-elsewhere'))).toBe("Your Lablo code's One licences cover other TVs.");
+  });
+
+  it('says that the store account holds a One already, after the elsewhere line and above the promise, when told (step 90b3b)', () => {
+    expect(byTestId(draw(), 'licence-buy-owned')).toHaveLength(0);
+    expect(byTestId(draw({ oneOwned: false }), 'licence-buy-owned')).toHaveLength(0);
+    const tree = draw({ oneOwned: true, shelf: HOME_ONLY, elsewhere: elsewhereText(en, view({ code: { kind: 'one', ones: 1 } })) });
+    expect(textOf(byTestId(tree, 'licence-buy-owned'))).toBe('This Samsung account has bought a One licence already.');
+    const order = walk(tree)
+      .map((v) => propsOf(v)['data-testid'] ?? propsOf(v)['testId'])
+      .filter((id) => id === 'licence-buy-elsewhere' || id === 'licence-buy-owned' || id === 'licence-buy-promise' || id === 'licence-buy-offer-0');
+    expect(order).toEqual(['licence-buy-elsewhere', 'licence-buy-owned', 'licence-buy-promise', 'licence-buy-offer-0']);
+    expect(byTestId(tree, 'licence-buy')[0]!.props).toMatchObject({ 'data-count': 1 });
+    const arabic = textOf(byTestId(draw({ oneOwned: true, shelf: HOME_ONLY }, ar), 'licence-buy-owned'));
+    expect(arabic).toBe(AR['licence.oneOwned']);
+    expect(arabic).toMatch(ARABIC);
+    expect(arabic).not.toMatch(/[A-Za-z]/);
+    expect(FR['licence.oneOwned']).toBe('Ce compte Samsung a déjà acheté une licence One.');
   });
 
   it('loading: a spinner and its line; no shelf: the store can’t sell here', () => {
@@ -812,7 +886,7 @@ function pingbackStore() {
     id: 'paymentwall',
     products: () => new Promise<StoreShelf | null>((resolve, reject) => shelves.push({ args: [], resolve, reject })),
     buy: (product: StoreProduct, customId: string) => new Promise<StorePaid>((resolve, reject) => buys.push({ args: [product, customId], resolve, reject })),
-    restore: () => Promise.resolve([]),
+    restore: () => Promise.resolve(kept()),
   };
   return { store, shelves, buys };
 }
