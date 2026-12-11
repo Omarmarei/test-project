@@ -1354,12 +1354,22 @@ ADR-016 §F's and §G's "Built in step 78w2" and §F's "Built in step 78w3";
   (refund, chargeback) closes the code and refunds the licence it gave; the TV locks at its next
   check.
 - **`LABLO_WEB_PRICES`:** a JSON object whose keys are `*` (the default) or a country's two
-  capital letters; each value has exactly `currency` (three capital letters) and `one` and/or
-  `home` (text, 1 to 6 digits and two decimals, above zero; `WEB_PRODUCTS`: a website code is
-  never an upgrade). A product left out of a country's entry isn't sold there, even if the
-  default has it. **Keep each price above the pingback's floor** (`REVENUE_PAYMENT` in US
-  dollars: One $3, Home $5), or its payments
-  are refused with 400 (`price`).
+  capital letters; each value has `currency` (three capital letters), `one` and/or `home`, and
+  optionally `upgrade` (each price text, 1 to 6 digits and two decimals, above zero). `upgrade`
+  (a One's upgrade to Home, step 90b4) is read and checked but sold nowhere until step 90c1,
+  which sells it only to a TV's QR on a code holding a One; a website code is never an upgrade
+  (`WEB_PRODUCTS`). A product left out of a country's entry isn't sold there, even if the
+  default has it. `/buy` shows Home first, then One (the TV's order, decision 20's Q4).
+  **Keep each price above the pingback's floor** (`REVENUE_PAYMENT` in US dollars: One $3,
+  Home $5, upgrade $2), or its payments are refused with 400 (`price`).
+- **Egypt sells only to a TV's QR** (decision 20's Q7, step 90b4; `HOUSEHOLD_ONLY_COUNTRIES` in
+  `sale.ts`): an `EG` entry prices `/buy?h=` (and its order with `household`) and nothing else.
+  `/buy` without `h=` from Egypt says "not sold in your country", and an order of a code answers
+  404; the default (`*`) doesn't stand in for it, since an Egyptian buys on the TV. Without an
+  `EG` entry, Egypt gets the default on both routes. Step 90e replaces this with codes locked to
+  the country they were bought in (`lock: true`).
+  For example: `{"*": {"currency": "USD", "one": "12.99", "home": "24.99", "upgrade": "12.00"},
+  "EG": {"currency": "EGP", "one": "299.00", "home": "499.00"}}`.
 - **Its refusals:** 404 while the sale is off or the product has no price in the buyer's
   country, or (with `household`) a household the server doesn't know; 400 a body other than
   exactly `product` and `lang`, or those and a well-formed `household`; 413 over 256 bytes; 429 past 30
@@ -1445,11 +1455,9 @@ policy's "Emails about your purchase" and "How long we keep an email" say the sa
 | Route | Who calls it | Answer |
 |---|---|---|
 | `POST /v1/licence/order` with `email` (and `gift`) | the buy page's optional box | 201 as before; the order's `BuyerMail` row and the sealed code in the same statement |
-| `GET /v1/cron/daily` | Vercel's cron, 06:00 UTC (`apps/web/vercel.json`), `Authorization: Bearer <CRON_SECRET>` | 200 with the counts (`codeMails`, `reminders`, `mailsToday`, each sweep's), `no-store`; 401 another header; 503 no `CRON_SECRET` or the job failed |
+| `GET /v1/cron/daily` | Vercel's cron, 06:00 UTC (`apps/web/vercel.json`), `Authorization: Bearer <CRON_SECRET>` | 200 with the counts (`codeMails`, `mailsToday`, each sweep's, `reminderRows` among them), `no-store`; 401 another header; 503 no `CRON_SECRET` or the job failed |
 | `POST /v1/licence/lost` `{email, lang}` | `/buy/lost` | 202 `{}` before any lookup, whoever bought |
 | `POST /v1/licence/lost/new?t=` | `/buy/lost/new`'s button | 200 `{code, product}`; 409 used or refunded; 404 a dead link |
-| `POST /v1/licence/mail-link` | a TV with the Lablo code | a signed 2-hour link for `/remind` (and the buy QR's `&m=`) |
-| `POST /v1/buyer/remind` `{email, lang, t}`, `POST /v1/buyer/confirm?t=` | `/remind`, `/remind/confirm`'s button | the household's address and its confirm mail |
 | `POST /v1/buyer/stop?t=` | `/remind/stop`'s button, and a mail app's one-click POST (RFC 8058) | `{status: 'stopped'}`: every row of the address and its claimed reminders gone; 404 a bad signature |
 
 - **Resend's free plan** (decision 17) takes 100 mails a UTC day and 3,000 a month. A mail past
@@ -1476,9 +1484,8 @@ policy's "Emails about your purchase" and "How long we keep an email" say the sa
   - The daily job's counts carry `mailsToday`: the day's count as the run last saw it (null when
     it sent no mail).
   - What to do then: "Switching mail provider" below.
-- **Until step 34** (no Resend key on Vercel) every buyer-mail route and `mail-link` answer
-  503: the buy page hides the box, and the TV's "Get reminders by email" says they aren't
-  available. An order with no `email` works as before, and the cron runs its sweeps and tries no
+- **Until step 34** (no Resend key on Vercel) every buyer-mail route answers
+  503 and the buy page hides the box. An order with no `email` works as before, and the cron runs its sweeps and tries no
   mail.
 - **`LABLO_MAIL_SECRET` is never rotated** ("Vercel's environment" above). If it ever leaks:
   that is a decision for Omar, since a new one breaks every link already mailed and every code
@@ -1492,13 +1499,11 @@ policy's "Emails about your purchase" and "How long we keep an email" say the sa
   address (the retry tests).
 - **Support's side:** "Lost your code?" replaces most reissues; `pnpm licence forget-email`
   deletes an address ([licence.md](licence.md), "A buyer's email").
-- **Tests:** unit `buyer-code-mail`, `daily`, `reminders`, `lost-code`, `lost-pages`,
-  `household-mail`, `remind-ask`, `remind-pages` (`apps/web/test/*.test.ts`); Postgres
-  `buyer-mail`, `buyer-code-mail`, `buyer-stop`, `daily`, `lost-code`, `household-mail`
-  (`*.web.test.ts`); e2e `apps/web/e2e/buy.spec.ts` (the box, the code mail, a gift),
-  `remind.spec.ts` (the stop page, the cron's code mail and reminders, `/remind`, `/buy?h=&m=`),
-  `lost-code.spec.ts`, and the root `e2e/licence-mail-api.spec.ts` (the TV's QR to a confirmed
-  address).
+- **Tests:** unit `buyer-code-mail`, `daily`, `lost-code`, `lost-pages`, `remind-pages`
+  (`apps/web/test/*.test.ts`); Postgres `buyer-mail`, `buyer-code-mail`, `buyer-stop`, `daily`,
+  `lost-code` (`*.web.test.ts`); e2e `apps/web/e2e/buy.spec.ts` (the box, the code mail, a gift),
+  `remind.spec.ts` (the stop page, the cron's code mail), `lost-code.spec.ts`. (The pass
+  reminders and the household's address went with Q6, step 90b4b.)
 - **The migration** `20261208120000_buyer_mail` joins step 34's first `prisma migrate deploy`.
 
 ## Switching mail provider (decision 17)

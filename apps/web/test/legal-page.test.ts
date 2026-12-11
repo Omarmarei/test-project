@@ -2,14 +2,12 @@ import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import type { LegalDocId } from '@lablo/protocol/legal';
-import { BUYER_MAIL_FACTS, EMAIL_CONFIRM_HOURS, LEGAL_CHROME, LEGAL_CONTACT, LEGAL_DRAFT_MARK, LEGAL_FACTS, LEGAL_UPDATED, legalDoc } from '@lablo/protocol/legal';
+import { BUYER_MAIL_FACTS, LEGAL_CHROME, LEGAL_CONTACT, LEGAL_DRAFT_MARK, LEGAL_FACTS, LEGAL_UPDATED, legalDoc } from '@lablo/protocol/legal';
 import { LegalPage } from '../src/legal/LegalPage';
 import { legalLangOf } from '../src/legal/legal-lang';
 import { LANGS, otherLangs } from '../src/phone/lang';
 import { BUYER_UNUSED_KEPT_MS, CODE_MAIL_RETRY_MS } from '../src/server/buyer-mail';
-import { HOUSEHOLD_CONFIRM_MS } from '../src/server/household-mail';
 import { LOST_LINK_MINUTES, LOST_LINK_MS } from '../src/server/lost-code';
-import { BUYER_ENDED_KEPT_MS, REMINDER_STAGES } from '../src/server/reminders';
 import type { El } from './markup';
 import { parse, tag, testId } from './markup';
 
@@ -107,17 +105,15 @@ describe("the privacy text's numbers on a buyer's email (decision 16, RELAY step
   // @lablo/protocol's legal text imports nothing, so it keeps copies: they are the server's own.
   const DAY = 86_400_000;
 
-  it("quotes the reminders' days and how long an address is kept, as the server sends and sweeps", () => {
+  // The pass reminders went with decision 20's Q6 (step 90b4); step 90b5 takes their days and the address kept after a pass's end out of the text.
+  it('quotes how long an address is kept, as the server sweeps', () => {
     expect(LEGAL_FACTS.buyerMail).toBe(BUYER_MAIL_FACTS);
-    expect(BUYER_MAIL_FACTS.remindDays).toEqual([...REMINDER_STAGES]);
-    expect(BUYER_MAIL_FACTS.keptAfterEndDays * DAY).toBe(BUYER_ENDED_KEPT_MS);
     expect(BUYER_MAIL_FACTS.unusedKeptDays * DAY).toBe(BUYER_UNUSED_KEPT_MS);
     expect(BUYER_MAIL_FACTS.codeRetryDays * DAY).toBe(CODE_MAIL_RETRY_MS);
   });
 
-  it("quotes the lost-code link's minutes and a TV's unconfirmed address's hours", () => {
+  it("quotes the lost-code link's minutes", () => {
     expect(BUYER_MAIL_FACTS.lostLinkMinutes).toBe(LOST_LINK_MINUTES);
     expect(BUYER_MAIL_FACTS.lostLinkMinutes * 60_000).toBe(LOST_LINK_MS);
-    expect(EMAIL_CONFIRM_HOURS * 3_600_000).toBe(HOUSEHOLD_CONFIRM_MS);
   });
 });

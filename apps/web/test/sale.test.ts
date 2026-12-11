@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { LicenceSetupError } from '../src/server/licence-setup';
 import {
+  HOUSEHOLD_ONLY_COUNTRIES,
   newOrderId,
   pageOrigin,
   ORDER_UNPAID_KEPT_MS,
@@ -8,6 +9,7 @@ import {
   resetSalePrices,
   SALE_LANGUAGES,
   SALE_LIMITS,
+  SALE_OFFER_ORDER,
   SALE_PAGE_PATH,
   SALE_PRICES_ENV,
   SALE_PRODUCT_NAMES,
@@ -38,38 +40,70 @@ describe('the prices and the switch', () => {
     expect(salePricesFrom(env(''))).toBeNull();
   });
 
-  it('give each country’s offers, in the products’ order, and the default elsewhere', () => {
+  it('give each country’s offers, Home first, and the default elsewhere, on both routes', () => {
     const prices = salePricesFrom(env(PRICES));
-    expect(saleOffers(prices, 'SA')).toStrictEqual([
-      { product: 'one', amount: '49.00', currency: 'SAR' },
-      { product: 'home', amount: '94.00', currency: 'SAR' },
-    ]);
-    expect(saleOffers(prices, 'US')).toStrictEqual([
-      { product: 'one', amount: '12.99', currency: 'USD' },
-      { product: 'home', amount: '24.99', currency: 'USD' },
-    ]);
-    // No geo header: the default.
-    expect(saleOffers(prices, null)).toStrictEqual(saleOffers(prices, 'US'));
-    // A product left out of a country's entry isn't sold there, even if the default has it.
-    expect(saleOffers(prices, 'AE')).toStrictEqual([{ product: 'home', amount: '92.00', currency: 'AED' }]);
-    // The One first whatever the entry's order.
-    const reversed = salePricesFrom(env(JSON.stringify({ '*': { home: '24.99', currency: 'USD', one: '12.99' } })));
-    expect(saleOffers(reversed, null)).toStrictEqual(saleOffers(prices, 'US'));
+    for (const route of ['code', 'household'] as const) {
+      expect(saleOffers(prices, 'SA', route), route).toStrictEqual([
+        { product: 'home', amount: '94.00', currency: 'SAR' },
+        { product: 'one', amount: '49.00', currency: 'SAR' },
+      ]);
+      expect(saleOffers(prices, 'US', route), route).toStrictEqual([
+        { product: 'home', amount: '24.99', currency: 'USD' },
+        { product: 'one', amount: '12.99', currency: 'USD' },
+      ]);
+      // No geo header: the default.
+      expect(saleOffers(prices, null, route), route).toStrictEqual(saleOffers(prices, 'US', route));
+      // A product left out of a country's entry isn't sold there, even if the default has it.
+      expect(saleOffers(prices, 'AE', route), route).toStrictEqual([{ product: 'home', amount: '92.00', currency: 'AED' }]);
+    }
+    // Home first whatever the entry's order (the TV's order, decision 20's Q4).
+    expect(SALE_OFFER_ORDER).toStrictEqual(['home', 'one']);
+    const reversed = salePricesFrom(env(JSON.stringify({ '*': { one: '12.99', currency: 'USD', home: '24.99' } })));
+    expect(saleOffers(reversed, null, 'code')).toStrictEqual(saleOffers(prices, 'US', 'code'));
   });
 
   it('offer nothing where no entry and no default name the country, and nothing at all while off', () => {
     const prices = salePricesFrom(env(JSON.stringify({ SA: { currency: 'SAR', one: '49.00' } })));
-    expect(saleOffers(prices, 'US')).toStrictEqual([]);
-    expect(saleOffers(prices, null)).toStrictEqual([]);
-    expect(saleOffers(prices, 'SA')).toStrictEqual([{ product: 'one', amount: '49.00', currency: 'SAR' }]);
-    expect(saleOffers(null, 'SA')).toStrictEqual([]);
+    expect(saleOffers(prices, 'US', 'code')).toStrictEqual([]);
+    expect(saleOffers(prices, null, 'household')).toStrictEqual([]);
+    expect(saleOffers(prices, 'SA', 'code')).toStrictEqual([{ product: 'one', amount: '49.00', currency: 'SAR' }]);
+    expect(saleOffers(null, 'SA', 'household')).toStrictEqual([]);
   });
 
   it('take an amount of 1 to 6 digits with two decimals, above zero', () => {
     for (const amount of ['0.01', '1.00', '19.99', '999999.99', '000.30']) {
       const prices = salePricesFrom(env(JSON.stringify({ '*': { currency: 'USD', one: amount } })));
-      expect(saleOffers(prices, null), amount).toStrictEqual([{ product: 'one', amount, currency: 'USD' }]);
+      expect(saleOffers(prices, null, 'code'), amount).toStrictEqual([{ product: 'one', amount, currency: 'USD' }]);
     }
+  });
+
+  it('read and check the upgrade’s price, and offer it nowhere (step 90c1 sells it, to a TV’s QR)', () => {
+    const prices = salePricesFrom(env(JSON.stringify({ '*': { currency: 'USD', one: '12.99', home: '24.99', upgrade: '12.00' }, CA: { currency: 'CAD', home: '29.99', upgrade: '14.00' } })));
+    expect(prices!.get('*')).toStrictEqual({ currency: 'USD', one: '12.99', home: '24.99', upgrade: '12.00' });
+    expect(prices!.get('CA')).toStrictEqual({ currency: 'CAD', home: '29.99', upgrade: '14.00' });
+    for (const route of ['code', 'household'] as const) {
+      expect(saleOffers(prices, 'US', route).map((offer) => offer.product), route).toStrictEqual(['home', 'one']);
+      expect(saleOffers(prices, 'CA', route).map((offer) => offer.product), route).toStrictEqual(['home']);
+    }
+  });
+
+  it('sell Egypt’s price only to a TV’s QR, with no default for its codes (decision 20’s Q7)', () => {
+    expect([...HOUSEHOLD_ONLY_COUNTRIES]).toStrictEqual(['EG']);
+    const prices = salePricesFrom(env(JSON.stringify({ '*': { currency: 'USD', one: '12.99', home: '24.99' }, EG: { currency: 'EGP', one: '299.00', home: '499.00' } })));
+    expect(saleOffers(prices, 'EG', 'household')).toStrictEqual([
+      { product: 'home', amount: '499.00', currency: 'EGP' },
+      { product: 'one', amount: '299.00', currency: 'EGP' },
+    ]);
+    // No Egyptian code at Egypt's price, nor at the default's.
+    expect(saleOffers(prices, 'EG', 'code')).toStrictEqual([]);
+    // Another country's codes are untouched.
+    expect(saleOffers(prices, 'SA', 'code')).toStrictEqual(saleOffers(prices, 'US', 'code'));
+    expect(saleOffers(prices, 'SA', 'code')).toHaveLength(2);
+    // Without an EG entry, Egypt gets the default on both routes (a code at the default's price can't undercut anyone).
+    const noEgypt = salePricesFrom(env(JSON.stringify({ '*': { currency: 'USD', one: '12.99', home: '24.99' } })));
+    expect(saleOffers(noEgypt, 'EG', 'code')).toStrictEqual(saleOffers(noEgypt, 'US', 'code'));
+    expect(saleOffers(noEgypt, 'EG', 'household')).toStrictEqual(saleOffers(noEgypt, 'US', 'household'));
+    expect(saleOffers(noEgypt, 'EG', 'code')).toHaveLength(2);
   });
 
   it('are refused malformed, naming the variable and never its value', () => {
@@ -97,9 +131,11 @@ describe('the prices and the switch', () => {
       JSON.stringify({ '*': { currency: 'USD', one: ' 12.99' } }),
       JSON.stringify({ '*': { currency: 'USD', one: '12.99', lock: '1.00' } }),
       JSON.stringify({ '*': { currency: 'USD', one: '12.99', email: 'x' } }),
-      // Decision 20: the website never sells an upgrade, and the old products' keys are gone.
-      JSON.stringify({ '*': { currency: 'USD', one: '12.99', home: '24.99', upgrade: '12.00' } }),
+      // Decision 20: an entry sells a One or a Home (an upgrade alone sells nothing), each price as text; the old products' keys are gone.
       JSON.stringify({ '*': { currency: 'USD', upgrade: '12.00' } }),
+      JSON.stringify({ '*': { currency: 'USD', one: '12.99', upgrade: 12 } }),
+      JSON.stringify({ '*': { currency: 'USD', one: '12.99', upgrade: '0.00' } }),
+      JSON.stringify({ '*': { currency: 'USD', one: '12.99', upgrade: '12' } }),
       JSON.stringify({ '*': { currency: 'USD', pass: '19.99', lifetime: '49.99' } }),
       JSON.stringify({ '*': { currency: 'USD', one: '12.99', lifetime: '49.99' } }),
       JSON.stringify({ sa: { currency: 'SAR', one: '49.00' } }),
@@ -261,22 +297,30 @@ describe('the buy page’s model (step 78w3)', () => {
   const prices = () => salePricesFrom(env(PRICES));
 
   it('is off while the sale is off: the page answers 404, as the order route', () => {
-    expect(saleModel(() => null, 'SA')).toStrictEqual({ kind: 'off' });
+    expect(saleModel(() => null, 'SA', 'code')).toStrictEqual({ kind: 'off' });
+    expect(saleModel(() => null, 'EG', 'household')).toStrictEqual({ kind: 'off' });
   });
 
   it('gives the country’s offers, else the default’s, else none', () => {
-    expect(saleModel(prices, 'SA')).toStrictEqual({ kind: 'open', offers: saleOffers(prices(), 'SA') });
-    expect(saleModel(prices, null)).toStrictEqual({ kind: 'open', offers: saleOffers(prices(), null) });
-    expect(saleModel(prices, 'US')).toStrictEqual({ kind: 'open', offers: [{ product: 'one', amount: '12.99', currency: 'USD' }, { product: 'home', amount: '24.99', currency: 'USD' }] });
+    expect(saleModel(prices, 'SA', 'code')).toStrictEqual({ kind: 'open', offers: saleOffers(prices(), 'SA', 'code') });
+    expect(saleModel(prices, null, 'code')).toStrictEqual({ kind: 'open', offers: saleOffers(prices(), null, 'code') });
+    expect(saleModel(prices, 'US', 'code')).toStrictEqual({ kind: 'open', offers: [{ product: 'home', amount: '24.99', currency: 'USD' }, { product: 'one', amount: '12.99', currency: 'USD' }] });
     const noDefault = () => salePricesFrom(env(JSON.stringify({ SA: { currency: 'SAR', one: '49.00' } })));
-    expect(saleModel(noDefault, 'US')).toStrictEqual({ kind: 'open', offers: [] });
+    expect(saleModel(noDefault, 'US', 'code')).toStrictEqual({ kind: 'open', offers: [] });
+  });
+
+  it('gives the route’s offers: Egypt’s only to a TV’s QR (Q7)', () => {
+    const withEgypt = () => salePricesFrom(env(JSON.stringify({ '*': { currency: 'USD', one: '12.99', home: '24.99' }, EG: { currency: 'EGP', one: '299.00', home: '499.00' } })));
+    expect(saleModel(withEgypt, 'EG', 'code')).toStrictEqual({ kind: 'open', offers: [] });
+    expect(saleModel(withEgypt, 'EG', 'household')).toStrictEqual({ kind: 'open', offers: saleOffers(withEgypt(), 'EG', 'household') });
+    expect(saleModel(withEgypt, 'EG', 'household')).toMatchObject({ offers: [{ currency: 'EGP' }, { currency: 'EGP' }] });
   });
 
   it('is unavailable while the prices are refused, and logs the variable, never the value', () => {
     const log = vi.spyOn(console, 'error').mockImplementation(() => undefined);
     try {
       const secretish = '{"*": {"currency": "usd", "one": "1.00"}}';
-      expect(saleModel(() => salePricesFrom(env(secretish)), 'SA')).toStrictEqual({ kind: 'unavailable' });
+      expect(saleModel(() => salePricesFrom(env(secretish)), 'SA', 'code')).toStrictEqual({ kind: 'unavailable' });
       expect(log).toHaveBeenCalledTimes(1);
       const line = String(log.mock.calls[0]![0]);
       expect(line).toMatch(/^sale: the buy page's prices refused \(LicenceSetupError: LABLO_WEB_PRICES /);
@@ -291,7 +335,7 @@ describe('the buy page’s model (step 78w3)', () => {
     expect(() =>
       saleModel(() => {
         throw boom;
-      }, 'SA'),
+      }, 'SA', 'code'),
     ).toThrow(boom);
   });
 });
@@ -300,19 +344,12 @@ describe('the sale’s constants', () => {
   // Decision 20 (step 90b1): the One and the Home, the words drafts until step 90b4. Never an upgrade: the website doesn't sell one.
   it('name each product in the site’s four languages (French and Spanish since step 84e2)', () => {
     expect(SALE_LANGUAGES).toEqual(['en', 'ar', 'fr', 'es']);
-    expect(SALE_PRODUCT_NAMES.en).toStrictEqual({ one: 'Lablo: One, for 1 TV', home: 'Lablo: Home, for up to 5 TVs' });
+    // Step 90b4: the TV's and the buy page's names, and how many TVs each covers.
+    expect(SALE_PRODUCT_NAMES.en).toStrictEqual({ one: 'Lablo: One licence, for 1 TV', home: 'Lablo: Home licence, for up to 5 TVs' });
     const nb = String.fromCharCode(0xa0);
-    expect(SALE_PRODUCT_NAMES.fr).toStrictEqual({ one: `Lablo${nb}: One, pour 1 téléviseur`, home: `Lablo${nb}: Home, jusqu’à 5 téléviseurs` });
-    expect(SALE_PRODUCT_NAMES.es).toStrictEqual({ one: 'Lablo: One, para 1 televisor', home: 'Lablo: Home, hasta 5 televisores' });
-    // «لابلو: ترخيص لتلفزيون واحد» and «لابلو: ترخيص لحتى 5 أجهزة تلفزيون», built from their code points.
-    const word = (...codes: number[]): string => String.fromCharCode(...codes);
-    const lablo = word(0x644, 0x627, 0x628, 0x644, 0x648);
-    const licence = word(0x62a, 0x631, 0x62e, 0x64a, 0x635);
-    const tv = word(0x62a, 0x644, 0x641, 0x632, 0x64a, 0x648, 0x646);
-    expect(SALE_PRODUCT_NAMES.ar).toStrictEqual({
-      one: `${lablo}: ${licence} ${word(0x644)}${tv} ${word(0x648, 0x627, 0x62d, 0x62f)}`,
-      home: `${lablo}: ${licence} ${word(0x644, 0x62d, 0x62a, 0x649)} 5 ${word(0x623, 0x62c, 0x647, 0x632, 0x629)} ${tv}`,
-    });
+    expect(SALE_PRODUCT_NAMES.fr).toStrictEqual({ one: `Lablo${nb}: licence One, pour 1 télé`, home: `Lablo${nb}: licence Home, jusqu’à 5 télés` });
+    expect(SALE_PRODUCT_NAMES.es).toStrictEqual({ one: 'Lablo: licencia One, para 1 televisor', home: 'Lablo: licencia Home, hasta 5 televisores' });
+    expect(SALE_PRODUCT_NAMES.ar).toStrictEqual({ one: 'لابلو: ترخيص لتلفاز واحد', home: 'لابلو: ترخيص لكل أجهزة التلفاز، حتى 5' });
   });
 
   it('send the buyer back to the buy page, keep an unpaid order 30 days, and limit each address', () => {

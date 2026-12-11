@@ -1,6 +1,6 @@
 import type { VNode } from 'preact';
 import { signal } from '@preact/signals';
-import type { LicenceMailLinkResult, LicencePaymentStartResult, LicenceResult } from '@lablo/data/client';
+import type { LicencePaymentStartResult, LicenceResult } from '@lablo/data/client';
 import type { PingbackStore, Store, StoreBuy, StorePaid, StoreProduct, StoreReceipt, StoreRestored, StoreShelf } from '@lablo/platform-api';
 import type { ItemBinding } from '@lablo/ui';
 import { createNavigator } from '@lablo/ui';
@@ -105,7 +105,7 @@ const BASE = 'https://api.lablo.test';
  * `web` (step 78w4b2a): the licence's `web` switch with that value, and a host with the API's base
  * and the app's language (`base: false`: none).
  */
-function setup(options: { initial?: LicenceView | null; store?: Store | null; id?: boolean; shelf?: StoreShelf | null; restoring?: boolean; web?: boolean; base?: boolean | string; mail?: boolean; start?: boolean } = {}) {
+function setup(options: { initial?: LicenceView | null; store?: Store | null; id?: boolean; shelf?: StoreShelf | null; restoring?: boolean; web?: boolean; base?: boolean | string; start?: boolean } = {}) {
   const nav = createNavigator({
     root: { id: 'live', zones: [{ kind: 'list', id: 'channels', axis: 'vertical', count: 3 }] },
     rootBack: 'exit-dialog',
@@ -119,7 +119,6 @@ function setup(options: { initial?: LicenceView | null; store?: Store | null; id
   const buys: Pending<StoreBuy>[] = [];
   const ids: Pending<string | null>[] = [];
   const restores: Pending<StoreRestored>[] = [];
-  const mails: Pending<LicenceMailLinkResult>[] = [];
   const starts: Pending<LicencePaymentStartResult>[] = [];
   const pending =<T,>(list: Pending<T>[], args: unknown[]): Promise<T> => new Promise<T>((resolve, reject) => list.push({ args, resolve, reject }));
   const store: Store = {
@@ -138,8 +137,6 @@ function setup(options: { initial?: LicenceView | null; store?: Store | null; id
     remove: () => Promise.resolve({ ok: true, seats: [] }),
     ...(options.id === false ? {} : { id: () => pending(ids, []) }),
     ...(options.web === undefined || options.base === false ? {} : { base: typeof options.base === 'string' ? options.base : BASE, lang: () => lang.value }),
-    // The household's mail link (step 87g1), held for the test.
-    ...(options.mail === true ? { mailLink: () => pending(mails, []) } : {}),
     // The payment start (step 90b1), held for the test.
     ...(options.start === true ? { paymentStart: () => pending(starts, []) } : {}),
   };
@@ -182,7 +179,7 @@ function setup(options: { initial?: LicenceView | null; store?: Store | null; id
     asks.at(-1)!.resolve(create);
     await settle();
   };
-  return { nav, shown, asks, shelves, buys, ids, restores, mails, starts, page, store, web, lang, openBuy, buyOffer };
+  return { nav, shown, asks, shelves, buys, ids, restores, starts, page, store, web, lang, openBuy, buyOffer };
 }
 
 describe('the Buy screen: ids, buttons, who offers it', () => {
@@ -1316,88 +1313,6 @@ describe('the Buy screen: "Buy on your phone" (step 78w4b2a)', () => {
       await settle();
       expect(t.page.buy!.phone.code.value!.link, tag).toBe(BASE + '/buy?h=' + HOUSEHOLD_ID + '&lang=' + lang);
     }
-  });
-
-  describe("the household's mail link (decision 16, step 87g1)", () => {
-    /** A link as the server signs one: the household's id, its end, the HMAC. */
-    const TOKEN = HOUSEHOLD_ID + '.1765281600000.' + 'S'.repeat(43);
-
-    /** "Buy on your phone" on a host with a mail link, the create and the id answered. */
-    async function asking(base?: string) {
-      const t = setup({ web: true, mail: true, ...(base === undefined ? {} : { base }) });
-      await t.openBuy();
-      await phoneOk(t);
-      t.ids.at(-1)!.resolve(HOUSEHOLD_ID);
-      await settle();
-      return t;
-    }
-
-    it('is asked after the id, the Buy screen busy meanwhile; its token goes on the page\'s link as `&m=`, the QR of that', async () => {
-      const t = setup({ web: true, mail: true });
-      await t.openBuy();
-      await phoneOk(t);
-      // Not before the id: the create made the household the link names.
-      expect(t.mails).toHaveLength(0);
-      t.ids.at(-1)!.resolve(HOUSEHOLD_ID);
-      await settle();
-      expect(t.mails).toHaveLength(1);
-      expect(t.nav.top.id).toBe(LICENCE_BUY_SCREEN);
-      expect(t.page.buy!.phase.value).toBe('buying');
-      expect(t.page.buy!.phone.code.value).toBeNull();
-      t.mails[0]!.resolve({ ok: true, token: TOKEN, exp: 1765281600000 });
-      await settle();
-      expect(t.nav.top.id).toBe(LICENCE_PHONE_SCREEN);
-      const code = t.page.buy!.phone.code.value!;
-      expect(code.link).toBe(LINK + '&m=' + TOKEN);
-      expect(code.qr).toEqual(encodeQr(LINK + '&m=' + TOKEN));
-      // The address typed beside it is the same: the box is the QR's alone.
-      expect(code.typed).toBe('api.lablo.test/buy');
-      expect(t.page.buy!.phase.value).toBe('ready');
-      expect(t.page.buy!.notice.value).toBeNull();
-      // Every showing asks afresh.
-      t.nav.handle('OK');
-      await settle();
-      expect(t.nav.top.id).toBe(LICENCE_BUY_SCREEN);
-      await phoneOk(t);
-      t.ids.at(-1)!.resolve(HOUSEHOLD_ID);
-      await settle();
-      expect(t.mails).toHaveLength(2);
-    });
-
-    it('none (a refusal, a server that can\'t mail, a throw): the page\'s link alone, and the QR all the same, with no line', async () => {
-      const ends: Array<[string, (p: Pending<LicenceMailLinkResult>) => void]> = [
-        ['refused', (p) => p.resolve({ ok: false, failure: 'refused' })],
-        ['503', (p) => p.resolve({ ok: false, failure: 'status' })],
-        ['a throw', (p) => p.reject(new Error('worker gone'))],
-      ];
-      for (const [name, end] of ends) {
-        const t = await asking();
-        end(t.mails[0]!);
-        await settle();
-        expect(t.nav.top.id, name).toBe(LICENCE_PHONE_SCREEN);
-        expect(t.page.buy!.phone.code.value!.link, name).toBe(LINK);
-        expect(t.page.buy!.phone.code.value!.qr, name).toEqual(encodeQr(LINK));
-        expect(t.page.buy!.notice.value, name).toBeNull();
-      }
-    });
-
-    it('a base too long for one QR to hold the mail link too: the page\'s link alone; one just short enough keeps it', async () => {
-      // 51 characters: the link with the mail link is 213 bytes, version 10's most at level M.
-      const fits = 'https://' + 'a'.repeat(38) + '.test';
-      const t = await asking(fits);
-      t.mails[0]!.resolve({ ok: true, token: TOKEN, exp: 1765281600000 });
-      await settle();
-      const kept = fits + '/buy?h=' + HOUSEHOLD_ID + '&lang=en&m=' + TOKEN;
-      expect(kept).toHaveLength(213);
-      expect(t.page.buy!.phone.code.value!.link).toBe(kept);
-      const long = 'https://' + 'a'.repeat(39) + '.test';
-      const u = await asking(long);
-      u.mails[0]!.resolve({ ok: true, token: TOKEN, exp: 1765281600000 });
-      await settle();
-      expect(u.nav.top.id).toBe(LICENCE_PHONE_SCREEN);
-      expect(u.page.buy!.phone.code.value!.link).toBe(long + '/buy?h=' + HOUSEHOLD_ID + '&lang=en');
-      expect(u.page.buy!.notice.value).toBeNull();
-    });
   });
 
   it('a create refused: the conflict line; failing, no answer, no id or a throw: the failure line; no QR, "Buy on your phone" focused', async () => {

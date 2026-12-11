@@ -1,7 +1,7 @@
 /**
- * A buyer's mails (decision 16, RELAY step 87): the code mail (step 87b1), here; the reminders
- * (step 87d, `reminders.ts`) and "Lost your code?" (step 87e1, `lost-code.ts`) build on it. Every
- * one of them carries the stop link this module answers.
+ * A buyer's mails (decision 16, RELAY step 87): the code mail (step 87b1), here; "Lost your code?"
+ * (step 87e1, `lost-code.ts`) builds on it. Both carry the stop link this module answers. (The pass
+ * reminders, step 87d, went with decision 20's Q6, step 90b4.)
  *
  * - **The code mail** (step 87b1): an order given with an address keeps its code sealed
  *   (`sealedCode`, `seal.ts`) until the mail goes. After the paid pingback, `deliverCodeMail`
@@ -12,9 +12,9 @@
  * - `POST /v1/buyer/stop?t=<token>` (step 87a2): the stop page's button (`/remind/stop`), and the
  *   one-click POST of RFC 8058 (`List-Unsubscribe-Post`), whose body is ignored. The token is a
  *   `BuyerMail` row's id signed with the mail secret (`BUYER_STOP`, `mail-token.ts`). The press
- *   deletes **every** row with that row's address (each purchase's and a household's) and the
- *   reminders claimed for it (`BuyerReminder`, by the address's keyed hash), so nothing about any
- *   purchase is mailed to it again, and "Lost your code?" ends for it. 404 for a token that isn't
+ *   deletes **every** row with that row's address (each purchase's) and any reminder claim left
+ *   for it (`BuyerReminder`, by the address's keyed hash), so nothing about any purchase is mailed
+ *   to it again, and "Lost your code?" ends for it. 404 for a token that isn't
  *   signed, and for one whose row is gone: its address can't be known any more, so the page says
  *   to use the latest mail (whose row stands) or to write to support.
  *
@@ -66,8 +66,6 @@ interface CodeMailWords {
   /** A new code in place of a lost one ("Lost your code?", step 87e1). */
   readonly replaced: string;
   readonly keep: string;
-  /** A pass bought for oneself: the reminders (step 87d). */
-  readonly reminders: string;
   readonly notYou: string;
   readonly stop: string;
   readonly sign: string;
@@ -86,7 +84,6 @@ export const CODE_MAIL_WORDS: Readonly<Record<Lang, CodeMailWords>> = {
     gift: 'Thank you for your purchase. You said it’s a gift: pass the code on with the steps below.',
     replaced: 'Here is your new code: the old one no longer works.',
     keep: 'Keep this mail until a TV has used the code.',
-    reminders: 'We will email you 30 days and 7 days before the pass ends.',
     notYou: 'If you didn’t buy this, delete this mail.',
     stop: 'To get no more mail from Lablo at this address, open this link:',
     sign: 'Lablo',
@@ -97,7 +94,6 @@ export const CODE_MAIL_WORDS: Readonly<Record<Lang, CodeMailWords>> = {
     gift: 'شكرًا لشرائك. ذكرتَ أنه هدية: أعطِ الرمز لصاحبه مع الخطوات أدناه.',
     replaced: 'هذا رمزك الجديد: لم يعد الرمز القديم يعمل.',
     keep: 'احتفظ بهذه الرسالة حتى يستخدم تلفاز الرمز.',
-    reminders: 'سنراسلك قبل انتهاء الترخيص بـ 30 يومًا، ثم بـ 7 أيام.',
     notYou: 'إن لم تشترِ هذا، فاحذف هذه الرسالة.',
     stop: 'لإيقاف رسائل لابلو إلى هذا العنوان، افتح هذا الرابط:',
     sign: 'لابلو',
@@ -109,7 +105,6 @@ export const CODE_MAIL_WORDS: Readonly<Record<Lang, CodeMailWords>> = {
     gift: `Merci pour votre achat. Vous avez indiqué que c’est un cadeau${NB}: transmettez le code avec les étapes ci-dessous.`,
     replaced: `Voici votre nouveau code${NB}: l’ancien ne fonctionne plus.`,
     keep: 'Conservez ce courriel jusqu’à ce qu’une télé ait utilisé le code.',
-    reminders: 'Nous vous écrirons 30 jours, puis 7 jours avant la fin du passe.',
     notYou: 'Si vous n’avez rien acheté, supprimez ce courriel.',
     stop: `Pour ne plus recevoir de courriel de Lablo à cette adresse, ouvrez ce lien${NB}:`,
     sign: 'Lablo',
@@ -120,7 +115,6 @@ export const CODE_MAIL_WORDS: Readonly<Record<Lang, CodeMailWords>> = {
     gift: 'Gracias por su compra. Indicó que es un regalo: entregue el código con los pasos de abajo.',
     replaced: 'Este es su nuevo código: el anterior ya no funciona.',
     keep: 'Guarde este correo electrónico hasta que un televisor haya usado el código.',
-    reminders: 'Le escribiremos 30 días y luego 7 días antes de que termine el pase.',
     notYou: 'Si usted no hizo esta compra, elimine este correo electrónico.',
     stop: 'Para no recibir más correos electrónicos de Lablo en esta dirección, abra este enlace:',
     sign: 'Lablo',
@@ -282,11 +276,10 @@ export const BUYER_UNUSED_KEPT_MS = 365 * 86_400_000;
 /**
  * Deletes at most `max` order rows (the daily job's, step 87c) that are no longer needed:
  * - a code still **unused** `BUYER_UNUSED_KEPT_MS` after its payment;
- * - a **used** code that is not a pass (a One or a Home, which never end) or a gift, once its mail went (or its 7 days ended): no
- *   reminder will be sent about it.
+ * - a **used** code's, once its mail went (or its 7 days ended): a TV holds the code, and no other
+ *   mail is sent about it (the pass reminders went with Q6, step 90b4).
  *
- * "Used" is a licence given by the order's code (a reissue moves the order to its new code). A used
- * pass bought for oneself stays for its reminders (step 87d sweeps it 30 days after the end); an
+ * "Used" is a licence given by the order's code (a reissue moves the order to its new code). An
  * unpaid order's row goes with the order (`sweepUnpaidOrders`); a refund deletes its row in its
  * own transaction. How many went.
  */
@@ -297,10 +290,23 @@ export function sweepBuyerMails(client: PrismaClient, now: number, max: number):
       WHERE o."paidAt" IS NOT NULL AND (
         (o."paidAt" <= ${new Date(now - BUYER_UNUSED_KEPT_MS)}::timestamp(3)
           AND NOT EXISTS (SELECT 1 FROM "Licence" AS l WHERE l."voucherHash" = o."codeHash"))
-        OR ((o."kind" <> 'pass' OR b."gift") AND b."sealedCode" IS NULL
+        OR (b."sealedCode" IS NULL
           AND EXISTS (SELECT 1 FROM "Licence" AS l WHERE l."voucherHash" = o."codeHash")))
       ORDER BY o."paidAt", b."id" LIMIT ${max}
     )`;
+}
+
+/**
+ * Deletes at most `max` rows the pass reminders left (decision 20's Q6, step 90b4): households'
+ * addresses (step 87f1's, given only for the reminders) and reminders' claims (step 87d's). A
+ * server before Q6 wrote them; the tables go in a later migration. How many went, both together.
+ */
+export async function sweepReminderLeftovers(client: PrismaClient, max: number): Promise<number> {
+  const households = await client.$executeRaw`
+    DELETE FROM "BuyerMail" WHERE "id" IN (SELECT "id" FROM "BuyerMail" WHERE "householdId" IS NOT NULL ORDER BY "createdAt", "id" LIMIT ${max})`;
+  const claims = await client.$executeRaw`
+    DELETE FROM "BuyerReminder" WHERE ctid IN (SELECT ctid FROM "BuyerReminder" ORDER BY "endsAt" LIMIT ${max})`;
+  return households + claims;
 }
 
 /**
@@ -317,7 +323,7 @@ export function codeMailLater(later: (task: () => Promise<void>) => void, deps: 
   });
 }
 
-export const BUYER_MAIL_LIMITS: Readonly<Record<'stop' | 'lost' | 'lostMail' | 'lostPress' | 'remind' | 'remindMail' | 'confirm', { readonly scope: string; readonly rule: RateRule }>> = {
+export const BUYER_MAIL_LIMITS: Readonly<Record<'stop' | 'lost' | 'lostMail' | 'lostPress', { readonly scope: string; readonly rule: RateRule }>> = {
   /** Stop presses per caller address, as the email updates' presses. */
   stop: { scope: 'buyer-stop', rule: { limit: 30, windowMs: 3_600_000 } },
   /** "Lost your code?" asks per caller address (step 87e1), as the email updates' sign-ups. */
@@ -326,12 +332,6 @@ export const BUYER_MAIL_LIMITS: Readonly<Record<'stop' | 'lost' | 'lostMail' | '
   lostMail: { scope: 'buyer-lost-mail', rule: { limit: 3, windowMs: 86_400_000 } },
   /** Presses of a lost-code link's button per caller address. */
   lostPress: { scope: 'buyer-lost-press', rule: { limit: 30, windowMs: 3_600_000 } },
-  /** A household's addresses given per caller address (step 87f1), as the email updates' sign-ups. */
-  remind: { scope: 'buyer-remind', rule: { limit: 10, windowMs: 3_600_000 } },
-  /** A household's confirmation mails per email address. */
-  remindMail: { scope: 'buyer-remind-mail', rule: { limit: 3, windowMs: 86_400_000 } },
-  /** Confirm presses per caller address. */
-  confirm: { scope: 'buyer-confirm', rule: { limit: 30, windowMs: 3_600_000 } },
 };
 
 export interface BuyerMailDeps {
@@ -352,8 +352,8 @@ export function buyerStopTokenId(token: string, secret: string): string | null {
 }
 
 /**
- * Deletes every `BuyerMail` row with `email` and the reminders claimed for it: the stop link, and
- * support's `forget-email` (step 87e1). How many rows went.
+ * Deletes every `BuyerMail` row with `email` and any reminder claim left for it: the stop link,
+ * and support's `forget-email` (step 87e1). How many rows went.
  */
 export async function forgetBuyerEmail(client: Pick<PrismaClient, 'buyerMail' | 'buyerReminder'>, email: string, secret: string): Promise<number> {
   await client.buyerReminder.deleteMany({ where: { recipientHash: recipientHash(email, secret) } });

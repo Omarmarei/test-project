@@ -826,6 +826,25 @@ test('a TV’s QR in Arabic from Saudi Arabia: SAR prices, the One’s widget, t
   forgetStandIn(requests);
 });
 
+test('from Egypt: no code on sale, but a TV’s QR sells at Egypt’s price (decision 20’s Q7, step 90b4)', async ({ page, request, address }) => {
+  await page.context().setExtraHTTPHeaders({ 'x-forwarded-for': address, 'x-vercel-ip-country': 'EG' });
+  // `/buy` alone is the code's route: Egypt's entry doesn't serve it, and nothing falls back to the default.
+  await page.goto('/buy?lang=en');
+  await expect(page.getByTestId('buy-none')).toHaveText(t('en', 'buy.none'));
+  await expect(page.getByTestId('buy-one')).toHaveCount(0);
+  // A TV's QR (`?h=`) is the household's route: Egypt's prices.
+  const { householdId } = await tvOnCode(request, address);
+  await page.goto(`/buy?h=${householdId}&lang=en`);
+  await expect(page.getByTestId('buy-title')).toHaveText(t('en', 'buy.tvTitle'));
+  for (const [product, amount] of [
+    ['one', '299.00'],
+    ['home', '499.00'],
+  ] as const) {
+    expect((await page.getByTestId(`buy-${product}`).textContent()) ?? '', product).toContain(amount);
+  }
+  await expect(page.getByTestId('buy-none')).toHaveCount(0);
+});
+
 test('a TV’s link that doesn’t work: a malformed household (no request), or one the server doesn’t know (its 404), and the way to the code’s sale', async ({ page, requests }) => {
   const seen = await standIn(page);
   const posts: string[] = [];

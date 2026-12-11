@@ -1,0 +1,43 @@
+import { describe, expect, it } from 'vitest';
+import { AR } from '../apps/tv/src/i18n/ar';
+import { EN } from '../apps/tv/src/i18n/en';
+import { EN_LICENCE } from '../apps/tv/src/i18n/en-licence';
+import { ES } from '../apps/tv/src/i18n/es';
+import { FR } from '../apps/tv/src/i18n/fr';
+import type { MessageKey as WebKey } from '../apps/web/src/phone/catalog';
+import { t } from '../apps/web/src/phone/catalog';
+import type { Lang } from '../apps/web/src/phone/lang';
+
+/**
+ * The website's offers in the TV's words (RELAY step 90b4, decision 20): `/buy` names a One and a
+ * Home as the TV's Buy screen and Licence page do, says the Home's line and Q4's promise in the
+ * same words, in all four languages. A buyer who reads "Home licence" on the phone reads it again
+ * on the TV once the code is typed.
+ */
+
+/** The TV's catalogs; English keeps the licence's words in a file of their own. */
+const TV: Readonly<Record<Lang, Readonly<Record<string, string>>>> = { en: { ...EN, ...EN_LICENCE }, ar: AR, fr: FR, es: ES };
+
+/** Each website key and the TV's key it repeats. */
+const SAME: readonly (readonly [WebKey, string])[] = [
+  ['buy.promise', 'licence.buyPromise'],
+  ['buy.one', 'licence.one'],
+  ['buy.home', 'licence.home'],
+  ['buy.homeLine', 'licence.buyHomeLine'],
+];
+
+describe('the website’s offers in the TV’s words (step 90b4)', () => {
+  it.each(['en', 'ar', 'fr', 'es'] as const)('in %s: the names, the Home’s line and the promise', (lang) => {
+    for (const [web, tv] of SAME) {
+      expect(TV[lang][tv], `${lang} ${tv}`).toBeTypeOf('string');
+      // The website's catalogs type the curly apostrophe (step 84e2), the TV's French the straight one.
+      expect(t(lang, web), `${lang} ${web}`).toBe(TV[lang][tv]!.replace(/'/g, '’'));
+    }
+  });
+
+  it('keeps the One’s line the website’s own: a code covers the TV it is typed on, not "this TV"', () => {
+    for (const lang of ['en', 'ar', 'fr', 'es'] as const) expect(t(lang, 'buy.oneLine'), lang).not.toBe(TV[lang]['licence.buyOneLine']);
+    expect(t('en', 'buy.oneLine')).toBe('One TV: the one you type the code on.');
+    expect(t('en', 'buy.tvOneLine')).toBe('This TV: the one that showed this QR code.');
+  });
+});

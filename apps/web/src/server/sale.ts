@@ -11,7 +11,10 @@
  *   unknown voucher to a TV.
  * - **The switch and the prices are one env value, `LABLO_WEB_PRICES`:** unset or empty, the sale
  *   is off (404); else JSON by country (`*` the default), each entry a currency and the price of
- *   one or both products. Malformed: a `LicenceSetupError` naming the variable (503).
+ *   one or both products, and of the upgrade (step 90b4: read and checked, sold from step 90c1).
+ *   Malformed: a `LicenceSetupError` naming the variable (503).
+ * - **Egypt's price sells only to a TV's QR** (decision 20's Q7, step 90b4): `HOUSEHOLD_ONLY_COUNTRIES`
+ *   have no website codes, until step 90e locks a code to the country it was bought in.
  * - **Same origin only:** our own page calls these routes, so they send no CORS header.
  * - **Rate limits** per caller address (through `rateKey`, never the address): orders (each makes a
  *   row) and state reads (the page polls).
@@ -25,7 +28,7 @@
  */
 import { randomBytes } from 'node:crypto';
 import type { WebProduct } from '@lablo/protocol';
-import { bytes32, WEB_PRODUCTS } from '@lablo/protocol';
+import { bytes32, LICENCE_PRODUCTS, WEB_PRODUCTS } from '@lablo/protocol';
 import type { PrismaClient } from '../generated/prisma/client';
 import { newBuyerMailId } from './buyer-mail';
 import { requestCountry } from './config';
@@ -96,21 +99,27 @@ export type SaleLanguage = (typeof SALE_LANGUAGES)[number];
 const NB = String.fromCharCode(0xa0);
 
 /**
- * Each product's name in Paymentwall's widget, in the page's language (decision 20). Drafts until
- * RELAY step 90b4 sets the website's words with the TV's (90b3).
+ * Each product's name in Paymentwall's widget and on its receipt, in the page's language (decision
+ * 20, step 90b4): the TV's and the buy page's name (`licence.one`, `buy.one`, …) and how many TVs
+ * it covers, as a receipt read alone needs.
  */
 export const SALE_PRODUCT_NAMES: Readonly<Record<SaleLanguage, Readonly<Record<WebProduct, string>>>> = {
-  en: { one: 'Lablo: One, for 1 TV', home: 'Lablo: Home, for up to 5 TVs' },
-  ar: { one: 'لابلو: ترخيص لتلفزيون واحد', home: 'لابلو: ترخيص لحتى 5 أجهزة تلفزيون' },
-  fr: { one: `Lablo${NB}: One, pour 1 téléviseur`, home: `Lablo${NB}: Home, jusqu’à 5 téléviseurs` },
-  es: { one: 'Lablo: One, para 1 televisor', home: 'Lablo: Home, hasta 5 televisores' },
+  en: { one: 'Lablo: One licence, for 1 TV', home: 'Lablo: Home licence, for up to 5 TVs' },
+  ar: { one: 'لابلو: ترخيص لتلفاز واحد', home: 'لابلو: ترخيص لكل أجهزة التلفاز، حتى 5' },
+  fr: { one: `Lablo${NB}: licence One, pour 1 télé`, home: `Lablo${NB}: licence Home, jusqu’à 5 télés` },
+  es: { one: 'Lablo: licencia One, para 1 televisor', home: 'Lablo: licencia Home, hasta 5 televisores' },
 };
 
-/** One country's entry: its currency, and the price of each product sold there. */
+/**
+ * One country's entry: its currency, and the price of each product sold there. `upgrade` is the
+ * price of a One's upgrade to Home, which only a TV's QR will sell, to a code holding a One (step
+ * 90c1): until then it is read and checked, and offered nowhere.
+ */
 export interface SaleEntry {
   readonly currency: string;
   readonly one?: string;
   readonly home?: string;
+  readonly upgrade?: string;
 }
 
 /** The prices by country (two capital letters) and `*`, the default. */
@@ -123,11 +132,30 @@ export interface SaleOffer {
   readonly currency: string;
 }
 
+/**
+ * The offers' order on `/buy`: Home first, as the TV's Buy screen (decision 20's Q4, step 90b3:
+ * the study's anchor, US$24.99 for up to 5 TVs beside US$12.99 for one).
+ */
+export const SALE_OFFER_ORDER: readonly WebProduct[] = ['home', 'one'];
+
+/**
+ * Who buys on the website: a code (`/buy`), or a TV's household (its QR, `/buy?h=`, step 78w4a).
+ */
+export type SaleRoute = 'code' | 'household';
+
+/**
+ * The countries whose entry sells only to a TV's QR (decision 20's Q7, step 90b4): no website code
+ * at their price, which could be typed on a TV anywhere, until step 90e locks a code to the
+ * country it was bought in. Their buyers get no code offer at all, not the default's: an Egyptian
+ * buys on the TV, or from its QR.
+ */
+export const HOUSEHOLD_ONLY_COUNTRIES: ReadonlySet<string> = new Set(['EG']);
+
 const COUNTRY_KEY = /^(?:\*|[A-Z]{2})$/;
 const CURRENCY = /^[A-Z]{3}$/;
 /** An amount: 1 to 6 digits and two decimals (above zero, checked apart). */
 const AMOUNT = /^\d{1,6}\.\d{2}$/;
-const ENTRY_KEYS: ReadonlySet<string> = new Set(['currency', ...WEB_PRODUCTS]);
+const ENTRY_KEYS: ReadonlySet<string> = new Set(['currency', ...LICENCE_PRODUCTS]);
 
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value);
 
@@ -137,11 +165,11 @@ const refused = (why: string): LicenceSetupError => new LicenceSetupError(`${SAL
 function entryOf(key: string, value: unknown): SaleEntry {
   const where = key === '*' ? 'the default entry ("*")' : `the entry for ${key}`;
   if (!isRecord(value)) throw refused(`has ${where} that is not an object`);
-  for (const name of Object.keys(value)) if (!ENTRY_KEYS.has(name)) throw refused(`has ${where} with a key other than currency, one and home`);
+  for (const name of Object.keys(value)) if (!ENTRY_KEYS.has(name)) throw refused(`has ${where} with a key other than currency, one, home and upgrade`);
   const { currency } = value;
   if (typeof currency !== 'string' || !CURRENCY.test(currency)) throw refused(`has ${where} without a currency of three capital letters`);
-  const entry: { currency: string; one?: string; home?: string } = { currency };
-  for (const product of WEB_PRODUCTS) {
+  const entry: { currency: string; one?: string; home?: string; upgrade?: string } = { currency };
+  for (const product of LICENCE_PRODUCTS) {
     const amount = value[product];
     if (amount === undefined) continue;
     if (typeof amount !== 'string' || !AMOUNT.test(amount) || Number(amount) <= 0) throw refused(`has ${where} with a price that is not 1 to 6 digits and two decimals, above zero, as text`);
@@ -188,13 +216,19 @@ export function resetSalePrices(): void {
   delete kept.labloSalePrices;
 }
 
-/** What `country` is offered (its entry, else the default), One first; nothing while the sale is off. */
-export function saleOffers(prices: SalePrices | null, country: string | null): SaleOffer[] {
+/**
+ * What `country` is offered on `route` (its entry, else the default), Home first; nothing while
+ * the sale is off. A household-only country's entry offers nothing to a code, and the default
+ * doesn't stand in for it (Q7).
+ */
+export function saleOffers(prices: SalePrices | null, country: string | null, route: SaleRoute): SaleOffer[] {
   if (prices === null) return [];
-  const entry = (country === null ? undefined : prices.get(country)) ?? prices.get('*');
+  const own = country === null ? undefined : prices.get(country);
+  if (own !== undefined && route === 'code' && HOUSEHOLD_ONLY_COUNTRIES.has(country!)) return [];
+  const entry = own ?? prices.get('*');
   if (entry === undefined) return [];
   const offers: SaleOffer[] = [];
-  for (const product of WEB_PRODUCTS) {
+  for (const product of SALE_OFFER_ORDER) {
     const amount = entry[product];
     if (amount !== undefined) offers.push({ product, amount, currency: entry.currency });
   }
@@ -205,11 +239,11 @@ export function saleOffers(prices: SalePrices | null, country: string | null): S
 export type SaleModel = { readonly kind: 'off' } | { readonly kind: 'unavailable' } | { readonly kind: 'open'; readonly offers: SaleOffer[] };
 
 /**
- * The buy page's model: `country`'s offers (possibly none). A refused `LABLO_WEB_PRICES` makes the
- * page say "try later" and logs the error's message, which names the variable and never its value;
- * any other failure goes on to Next's error page.
+ * The buy page's model: `country`'s offers on `route` (possibly none). A refused `LABLO_WEB_PRICES`
+ * makes the page say "try later" and logs the error's message, which names the variable and never
+ * its value; any other failure goes on to Next's error page.
  */
-export function saleModel(prices: () => SalePrices | null, country: string | null): SaleModel {
+export function saleModel(prices: () => SalePrices | null, country: string | null, route: SaleRoute): SaleModel {
   let read: SalePrices | null;
   try {
     read = prices();
@@ -218,7 +252,7 @@ export function saleModel(prices: () => SalePrices | null, country: string | nul
     console.error(`sale: the buy page's prices refused (${error.name}: ${error.message})`);
     return { kind: 'unavailable' };
   }
-  return read === null ? { kind: 'off' } : { kind: 'open', offers: saleOffers(read, country) };
+  return read === null ? { kind: 'off' } : { kind: 'open', offers: saleOffers(read, country, route) };
 }
 
 /**
@@ -250,7 +284,7 @@ export interface OrderRequest {
   readonly household: string | null;
   /** The address the code is mailed to (step 87b1), as `normalEmail` keeps it; null when none was given. */
   readonly email: string | null;
-  /** "It's a gift" (with an address only): the code mail, and never a reminder. */
+  /** "It's a gift" (with an address only): the code mail opens for a gift. */
   readonly gift: boolean;
 }
 
@@ -317,7 +351,8 @@ function isUniqueClash(error: unknown): boolean {
 /**
  * `POST /v1/licence/order`: `{product, lang}` in; `{order, code, amount, currency, widget}` out
  * (201), the widget URL signed for the buyer's country's price. 404 while the sale is off or the
- * product has no price there; 400 or 413 for a body refused; 429 past the limit; 503 (via
+ * product has no price there (a household-only country's code included, Q7); 400 or 413 for a
+ * body refused; 429 past the limit; 503 (via
  * `saleRoute`) when the prices, Paymentwall's keys or the database fail. Nothing is written
  * before the prices and the keys hold.
  *
@@ -336,7 +371,7 @@ export async function createOrder(deps: SaleDeps, request: Request): Promise<Res
   const body = await readBody(request, ORDER_BODY_MAX_BYTES, orderRequestSchema);
   if (!body.ok) return body.response;
   const { product, lang, household, email, gift } = body.value;
-  const offer = saleOffers(deps.prices(), requestCountry(request.headers)).find((one) => one.product === product);
+  const offer = saleOffers(deps.prices(), requestCountry(request.headers), household === null ? 'code' : 'household').find((one) => one.product === product);
   if (offer === undefined) return apiError(404, 'not_found');
   const setup = deps.paymentwall();
   // Before any write: without a mail setup, an order given with an address is refused (503).

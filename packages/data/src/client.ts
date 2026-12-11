@@ -249,8 +249,6 @@ export type {
   LicenceLinkProgress,
   LicenceLinkRequest,
   LicenceLinkResult,
-  LicenceMailLinkRequest,
-  LicenceMailLinkResult,
   LicencePaymentStartRequest,
   LicencePaymentStartResult,
   LicencePurchase,

@@ -2,6 +2,7 @@
 
 - **Status:** Accepted (RELAY step 87h, leg 418). Omar's decision 16 (2026-12-08). Calls the relay made are reversible until step 34; what counsel must see is in Lablo-docs/omar-checklist.md §3 ("A buyer's optional email").
 - **Date:** 2026-12-09
+- **Amended 2026-12-11** (Omar's decision 20, Q6; RELAY step 90b4b): the pass reminders go, with everything that served only them: `reminders.ts`, the household's address from the TV (`household-mail.ts`, `/remind`, `/remind/confirm`, `POST /v1/licence/mail-link`, the TV's "Get reminders by email", the buy QR's `&m=`) and the buy page's reminders box. The code mail, "Lost your code?", the stop link and `forget-email` stay. `BuyerReminder` and `BuyerMail`'s household columns stay, swept empty daily, until 90e's migration drops them. The sections below describe step 87 as built.
 - **Source:** RELAY step 87 ("A buyer's email, optional (decision 16)") and its "Design"; docs/PLAN-2.md §2 decision 7, as amended.
 - **Amends:** [ADR-016](ADR-016-licence-trial-token-household.md):
   - its Context's decision 7 ("a Lablo code, with no email");

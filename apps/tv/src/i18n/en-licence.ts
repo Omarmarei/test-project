@@ -163,14 +163,6 @@ export const EN_LICENCE = {
   'licence.phoneBody': 'Pay on your phone: this TV unlocks by itself.',
   'licence.phoneTyped': "Can't scan it? Buy a code at this address, then choose I have a voucher on this TV:",
   'licence.phoneWaiting': 'Waiting for your payment…',
-  // Settings › Licence › "Get reminders by email" (decision 16, step 87g2): the household's reminders page.
-  'licence.mail': 'Get reminders by email',
-  'licence.mailBody': 'On your phone, enter an email address. Lablo mails it 30 days and 7 days before your pass ends, and about nothing else.',
-  'licence.mailConfirm': 'First a mail asks you to confirm the address. This TV never sees it.',
-  'licence.mailAsking': 'Getting the QR code…',
-  'licence.mailCode': "Lablo couldn't find this TV's Lablo code. Choose Check now, then try again.",
-  'licence.mailNetwork': "Lablo couldn't reach its server. Check this TV's internet connection, then try again.",
-  'licence.mailUnavailable': "Reminders by email aren't available right now. Try again later.",
 } as const;
 
 /** The keys of licence.js's English words: part of the app's `MessageKey` (./en.ts). */

@@ -69,7 +69,7 @@ const grouped = (count: number): string => count.toLocaleString('en-US');
 /** The words of each warning. */
 export const warningText = {
   day: (count: number): string => `Lablo mail: ${grouped(count)} of ${grouped(MAIL_DAY_CAP)} sent today. Plan the switch to ZeptoMail (runbook web.md).`,
-  dayCap: (): string => `Lablo mail: today's cap of ${grouped(MAIL_DAY_CAP)} is reached. Mails fail until 00:00 UTC; the daily job sends code mails and reminders again tomorrow.`,
+  dayCap: (): string => `Lablo mail: today's cap of ${grouped(MAIL_DAY_CAP)} is reached. Mails fail until 00:00 UTC; the daily job sends the code mails again tomorrow.`,
   month: (count: number): string => `Lablo mail: ${grouped(count)} of ${grouped(MAIL_MONTH_CAP)} sent this month. Plan the switch to ZeptoMail (runbook web.md).`,
   monthCap: (): string => `Lablo mail: this month's cap of ${grouped(MAIL_MONTH_CAP)} is reached. Mails fail until the 1st (UTC): switch to ZeptoMail now (runbook web.md).`,
 };

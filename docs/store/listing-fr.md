@@ -45,7 +45,7 @@ It is in the app's own Quebec French (`apps/tv/src/i18n/fr.ts`): « télé », N
 
 **Vos télés synchronisées.** Les télés d'un même code Lablo gardent les mêmes favoris, listes, modifications de chaînes et paramètres, transmis chiffrés. Vos identifiants et liens ne passent que si vous le choisissez.
 
-**Six semaines pour tout essayer.** Chaque télé a tout Lablo pendant 6 semaines à partir de son installation, avec les jours qui restent affichés dès le premier jour. Pour continuer à regarder ensuite, achetez une licence dans l'application : une passe d'un an ou une licence à vie, chacune payée une seule fois. Il n'y a aucun abonnement, et rien ne se renouvelle automatiquement. Une licence couvre jusqu'à 5 de vos télés, réunies par un code Lablo, sans créer de compte. Vous pouvez demander un remboursement dans les 14 jours.
+**Six semaines pour tout essayer.** Chaque télé a tout Lablo pendant 6 semaines à partir de son installation, avec les jours qui restent affichés dès le premier jour. Pour continuer à regarder ensuite, achetez une licence dans l'application : une licence One pour une télé ou une licence Home pour toutes vos télés, chacune payée une seule fois. Il n'y a aucun abonnement, et rien ne se renouvelle automatiquement. Une licence Home couvre jusqu'à 5 de vos télés, réunies par un code Lablo, sans créer de compte. Vous pouvez demander un remboursement dans les 14 jours.
 
 ### Important
 Lablo ne fournit, ne vend, n'héberge et ne propose de lien vers aucune chaîne, aucun flux, aucune liste de lecture ni aucun abonnement, et n'est affilié à aucun fournisseur de contenu. Vous êtes responsable d'avoir le droit de regarder ce que vous ajoutez. Soutien et avis : info@lablo.net

@@ -17,7 +17,6 @@ import { LicenceScreens } from './LicenceScreens';
 import type { LockCard } from './lock-card';
 import { LICENCE_EXIT_SCREEN, createLockCard } from './lock-card';
 import { LICENCE_LINK_SCREEN } from './link';
-import { LICENCE_MAIL_SCREEN } from './mail';
 import { LICENCE_PHONE_SCREEN } from './phone';
 import { SAMSUNG_QUERY, checkoutStore } from './samsung-store';
 import { LICENCE_JOIN_SCREEN, LICENCE_REMOVE_SCREEN, LICENCE_TVS_SCREEN } from './seats';
@@ -100,7 +99,7 @@ export function openLicence(options: LicenceFileOptions): LicenceFile {
     page,
     lock,
     Screen: LicenceScreens,
-    screens: [LICENCE_SCREEN, LICENCE_CODE_SCREEN, LICENCE_LINK_SCREEN, LICENCE_JOIN_SCREEN, LICENCE_TVS_SCREEN, LICENCE_REMOVE_SCREEN, LICENCE_ADD_TV_SCREEN, LICENCE_BUY_SCREEN, LICENCE_VOUCHER_SCREEN, LICENCE_PHONE_SCREEN, LICENCE_MAIL_SCREEN, LICENCE_LOCK_SCREEN, LICENCE_EXIT_SCREEN],
+    screens: [LICENCE_SCREEN, LICENCE_CODE_SCREEN, LICENCE_LINK_SCREEN, LICENCE_JOIN_SCREEN, LICENCE_TVS_SCREEN, LICENCE_REMOVE_SCREEN, LICENCE_ADD_TV_SCREEN, LICENCE_BUY_SCREEN, LICENCE_VOUCHER_SCREEN, LICENCE_PHONE_SCREEN, LICENCE_LOCK_SCREEN, LICENCE_EXIT_SCREEN],
     editor: bindEditor(textEditor),
   };
 }

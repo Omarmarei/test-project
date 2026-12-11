@@ -46,7 +46,8 @@ database work); the routes the TVs call are in [web.md](web.md) "The licence rou
 
   | Kind | A redeem gives | For |
   |---|---|---|
-  | `lifetime` | a lifetime licence (to the TV's household if it has a seat, else to the TV; it follows the TV into a household later) | beta testers, a reviewer's full app, support's replacement |
+  | `home` | a Home licence, for up to 5 TVs (to the TV's household if it has a seat, else to the TV; it follows the TV into a household later) | beta testers, a reviewer's full app, support's replacement, a website order's code |
+  | `one` | a One licence, for 1 TV: the TV that types it (on a Lablo code, `codeCover` decides which TV it covers) | a website order's code, support's replacement for a One |
   | `pass` | a pass of a year from the redeem (passes stack) | support's replacement for a pass |
   | `lock` | no licence: the TV's trial ends at once (its lock-on date moves 365 days back) | a reviewer, or a beta tester, who must see the lock |
 
@@ -55,7 +56,7 @@ database work); the routes the TVs call are in [web.md](web.md) "The licence rou
   gone: make another and close the old one (`refund --voucher`). A website order's lost code has
   its own command, `reissue` (below). The CLI reads a typed code as the TV does: spaces and dashes
   dropped, lower case as upper, I and L as 1, O as 0.
-- **Uses:** one TV uses a `lifetime` or `pass` code once (the same TV again gets its token and
+- **Uses:** one TV uses a `home`, `one` or `pass` code once (the same TV again gets its token and
   uses nothing more). A `lock` code uses a use at every redeem, the same TV's too, because it
   writes no licence to find again.
 - **A `lock` code shows the lock only where the config locks:** the TV's licence rule still
@@ -65,15 +66,15 @@ database work); the routes the TVs call are in [web.md](web.md) "The licence rou
 - **Beta testers:** one `home` code each, one use (step 90's Q3): `pnpm licence voucher --kind home --count 20 --yes`.
   The licence goes to the tester's household, so their other TVs share it.
 - **Store reviewers** (the tickets promise "a voucher code that unlocks the full app, and another
-  that shows the locked state"): for each submission, a `lock` code and a `lifetime` code, a few
+  that shows the locked state"): for each submission, a `lock` code and a `home` code, a few
   uses each (`--uses 5`). The form's "Voucher Code" field says which is which, and that the lock
   code goes first. If a code leaks, take it back with `refund --voucher`.
 - **Where a TV takes a code** (step 74a3): Settings › Licence › "Buy a licence" › "I have a
   voucher", or the lock card's Buy › "I have a voucher". On a TV with no store yet (Tizen and
-  webOS until steps 76a and 75a) the Buy screen says so and still takes codes. A `lifetime` or
+  webOS until steps 76a and 75a) the Buy screen says so and still takes codes. A `home`, `one` or
   `pass` code thanks ("Thank you. Your licence is on."). A `lock` code doesn't (step 74b): the page
   says Lablo is locked, Settings stays open, and Back out of Settings shows the lock card, where
-  the reviewer then types the `lifetime` code. The redeem route by hand still works ([web.md](web.md)
+  the reviewer then types the `home` code. The redeem route by hand still works ([web.md](web.md)
   "The licence routes").
 
 ### Refunds
@@ -118,7 +119,7 @@ database work); the routes the TVs call are in [web.md](web.md) "The licence rou
   With `--yes`, one transaction:
   1. locks the order's row and checks again that it is paid and not refunded;
   2. closes its code's voucher (`uses` set to `maxUses`), only while no TV has used it;
-  3. writes a new code's voucher of the order's kind (`pass` or `lifetime`), one use;
+  3. writes a new code's voucher of the order's kind (`one` or `home`; an older order's `pass`), one use;
   4. points the order at the new code;
   5. erases the old code if it was still waiting for its code mail (step 87b1), so the replaced code
      is never mailed.

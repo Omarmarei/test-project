@@ -1,7 +1,6 @@
 import type { ReadonlySignal } from '@preact/signals';
 import { batch, signal } from '@preact/signals';
-import { qrFits } from '@lablo/core/qr';
-import type { LicenceMailLinkResult, LicencePaymentStartResult, LicencePurchase, LicenceResult } from '@lablo/data/client';
+import type { LicencePaymentStartResult, LicencePurchase, LicenceResult } from '@lablo/data/client';
 import type { DeviceInfo, Store, StoreOffer, StoreProduct, StoreReceipt, StoreShelf } from '@lablo/platform-api';
 import { PAYMENTWALL_STORE } from '@lablo/platform-api';
 import type { Navigator, Screen, TextEditor, ZoneSpec } from '@lablo/ui';
@@ -52,8 +51,8 @@ import { createVoucher } from './voucher';
  *   (`paidArrived`), from these checks or any other; then `done` as above. After the checks, `late`:
  *   "Check again" runs one more. Close leaves; the wait goes on, and the screen opens on it.
  * - **"Buy on your phone"** (step 78w4b2a, where the config's `licence.web` holds at the opening and
- *   the host has the API's base): the create run as an offer's, the household's id and its mail
- *   link (step 87g1: none on any failure), then the QR screen (phone.ts) over this one, which waits
+ *   the host has the API's base): the create run as an offer's and the household's id, then the
+ *   QR screen (phone.ts) over this one, which waits
  *   for the licence a payment on the website gives; its arrival is `done` as a purchase's. The
  *   create refused or failing, or no id: a line here.
  *
@@ -149,11 +148,6 @@ export interface BuyHost {
   readonly base?: string;
   /** The app's language tag, for the website's page (default English). */
   lang?(): string;
-  /**
-   * The kept household's mail link (decision 16, step 87g1: the licence worker's `mailLink`), which
-   * the website's page needs for its reminders box. None: the QR goes without one.
-   */
-  mailLink?(): Promise<LicenceMailLinkResult>;
   /**
    * Tells the server this TV is about to pay at Paymentwall (decision 20, step 90b1: the licence
    * worker's `paymentStart`), before its form opens or "Buy on your phone"'s QR shows, so the One
@@ -488,22 +482,9 @@ export function createBuy(options: BuyOptions): BuyScreen {
   };
 
   /**
-   * The household's mail link for the website's page (decision 16, step 87g1), or `null` (no host
-   * member, a server that can't mail, a failure): the page then has no reminders box, and the
-   * purchase goes on all the same.
-   */
-  const mailLink = (): Promise<string | null> =>
-    host.mailLink === undefined
-      ? Promise.resolve(null)
-      : host.mailLink().then(
-          (got) => (got.ok ? got.token : null),
-          () => null,
-        );
-
-  /**
-   * "Buy on your phone" (step 78w4b2a): the create run, as an offer's, then the household's id, this
-   * TV as its payment start (step 90b1) and its mail link (step 87g1), then the QR screen with the website's page for it, awaiting the
-   * licence a payment there gives (`paidArrived`).
+   * "Buy on your phone" (step 78w4b2a): the create run, as an offer's, then the household's id and
+   * this TV as its payment start (step 90b1), then the QR screen with the website's page for it,
+   * awaiting the licence a payment there gives (`paidArrived`).
    */
   const buyOnPhone = async (index: number): Promise<void> => {
     const base = host.base;
@@ -529,13 +510,9 @@ export function createBuy(options: BuyOptions): BuyScreen {
       }
       const lang = pageLang(host.lang === undefined ? 'en' : host.lang());
       await startPayment();
-      const mail = await mailLink();
       phase.value = 'ready';
       show('actions', index);
-      const mailed = phoneLink(base, id, lang, mail);
-      // (A base too long for the QR to hold the mail link too: the page without its box.)
-      const link = qrFits(mailed) ? mailed : phoneLink(base, id, lang);
-      if (!phone.open(link, phoneAddress(base), paidArrived)) {
+      if (!phone.open(phoneLink(base, id, lang), phoneAddress(base), paidArrived)) {
         phoneBack('failed', index);
         return;
       }

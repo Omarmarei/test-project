@@ -153,14 +153,14 @@ for (const { locale, tag, given, country } of [
       const answered = (): number[] => front.forwarded.filter((f) => f.path === SAMSUNG_PATH && f.method === 'POST').map((f) => f.status);
 
       /**
-       * Settings › Licence › "Buy a licence" (the fourth button; the fifth with a pass on the code, after "Get reminders by
-       * email", step 87g2), the focus at `at`.
+       * Settings › Licence › "Buy a licence" (the fourth button, after "Your TVs"; step 87g2's "Get reminders by email"
+       * went with the pass reminders, Q6), the focus at `at`.
        */
-      const openBuy = async (at: string, button = 3): Promise<void> => {
+      const openBuy = async (at: string): Promise<void> => {
         await openSettings(remote, next);
         await toSettingsRow(remote, 'licence');
         await remote.go('OK', 'licence/actions/0');
-        for (let i = 1; i <= button; i++) await remote.go(next, `licence/actions/${i}`);
+        for (let i = 1; i <= 3; i++) await remote.go(next, `licence/actions/${i}`);
         expect(await text(page, 'licence-buy')).toBe(words['licence.buy']);
         await remote.go('OK', at);
         await expect(buy).toHaveAttribute('data-phase', 'ready', { timeout: 30_000 });
@@ -225,7 +225,7 @@ for (const { locale, tag, given, country } of [
           { customId: home, InvoiceID: 'DPIAPPLIED76', ItemID: FAKE_SAMSUNG_ITEMS.one.id, AppliedStatus: true, CancelStatus: false },
           { customId: home, InvoiceID: 'DPICANCEL076', ItemID: FAKE_SAMSUNG_ITEMS.one.id, AppliedStatus: false, CancelStatus: true },
         ]);
-        await openBuy('licence-buy/offers/0', 4);
+        await openBuy('licence-buy/offers/0');
         await expect(buy).toHaveAttribute('data-count', '1');
         await expect(page.getByTestId('licence-buy-owned')).toBeVisible();
         expect(await text(page, 'licence-buy-owned')).toBe(words['licence.oneOwned']);

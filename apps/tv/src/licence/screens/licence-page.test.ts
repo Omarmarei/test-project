@@ -76,7 +76,8 @@ const settle = (): Promise<void> => new Promise((resolve) => setTimeout(resolve,
 describe('the Licence page’s state', () => {
   it('keeps its screen, its buttons and the seats’ limit by value', () => {
     expect(LICENCE_SCREEN).toBe('licence');
-    expect(LICENCE_ACTIONS).toEqual(['check', 'make', 'add', 'join', 'show', 'tvs', 'mail', 'buy', 'close']);
+    // (No "Get reminders by email" since Q6, step 90b4b.)
+    expect(LICENCE_ACTIONS).toEqual(['check', 'make', 'add', 'join', 'show', 'tvs', 'buy', 'close']);
     expect(LICENCE_SEAT_LIMIT).toBe(5);
     expect(LICENCE_SEAT_LIMIT).toBe(LICENCE_SEATS_MAX);
   });

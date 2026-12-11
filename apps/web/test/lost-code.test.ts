@@ -5,8 +5,7 @@ import { t } from '../src/phone/catalog';
 import { LANGS } from '../src/phone/lang';
 import { buyerLinks, CODE_MAIL_WORDS, codeMail } from '../src/server/buyer-mail';
 import type { LostItem } from '../src/server/lost-code';
-import { LOST_LINK_MINUTES, LOST_LINK_MS, LOST_ORDERS_MAX, LOST_TOKEN, LOST_WORDS, lostMail, lostTokenHash } from '../src/server/lost-code';
-import { endDate } from '../src/server/reminders';
+import { endDate, LOST_LINK_MINUTES, LOST_LINK_MS, LOST_ORDERS_MAX, LOST_TOKEN, LOST_WORDS, lostMail, lostTokenHash } from '../src/server/lost-code';
 
 /**
  * "Lost your code?"'s words and shape (decision 16, RELAY step 87e1): one plain-text mail in the
@@ -65,14 +64,14 @@ describe('the lost-code mail', () => {
       '',
       'Someone asked for the Lablo codes bought with this address. This is what we found:',
       '',
-      'One licence, for 1 TV, bought on December 3, 2026:',
+      'One licence, bought on December 3, 2026:',
       'No TV has used this code yet. To get a new code in its place (the old one then stops working), open this link within 60 minutes and press the button:',
       LINK,
       '',
-      'Home licence, for up to 5 TVs, bought on December 2, 2026:',
+      'Home licence, bought on December 2, 2026:',
       'A TV used this code on December 5, 2026. The licence is on that TV: Settings › Licence.',
       '',
-      'One licence, for 1 TV, bought on December 1, 2026:',
+      'One licence, bought on December 1, 2026:',
       'This code was replaced or refunded.',
       '',
       'If you didn’t ask for this, ignore this mail: nothing changes.',
@@ -141,12 +140,10 @@ describe('the code mail of a replaced code', () => {
       expect(lines[3]).toBe(t(lang, 'buy.one'));
       expect(lines).not.toContain(words.thanks);
       expect(lines).toContain(groupVoucher(CODE));
-      expect(lines).not.toContain(words.reminders);
       const gift = codeMail('buyer@example.com', lang, { code: CODE, product: 'home', gift: true, replaced: true }, links).text.split('\n');
       expect(gift[2]).toBe(words.replaced);
       expect(gift[3]).toBe(t(lang, 'buy.home'));
       expect(gift).not.toContain(words.gift);
-      expect(gift).not.toContain(words.reminders);
       // Without `replaced`, the thanks as before.
       expect(codeMail('buyer@example.com', lang, { code: CODE, product: 'one', gift: false }, links).text.split('\n')[2]).toBe(words.thanks);
       if (lang === 'ar') expect(startsArabic(words.replaced)).toBe(true);

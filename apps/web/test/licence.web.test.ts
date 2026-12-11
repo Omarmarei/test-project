@@ -869,8 +869,6 @@ describe('the rate limits', () => {
       purchase: { scope: 'licence-purchase', rule: { limit: 20, windowMs: 600_000 } },
       // Step 76a1's Samsung CheckValues (licence-samsung.web.test.ts).
       store: { scope: 'licence-store', rule: { limit: 60, windowMs: 600_000 } },
-      // Step 87f1's mail links (household-mail.web.test.ts).
-      mail: { scope: 'licence-mail-link', rule: { limit: 30, windowMs: 600_000 } },
     });
     const tv = newTv();
     for (let i = 0; i < 119; i++) expect((await check(tv)).status, `check ${i}`).toBe(200);

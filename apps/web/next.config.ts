@@ -75,8 +75,7 @@ type Headers = Awaited<ReturnType<NonNullable<NextConfig['headers']>>>;
  * The pages' headers in a production build (`/p`, `/terms`, `/privacy`, the buy page `/buy`, step
  * 78w3, the remote page `/r`, step 77d2, the helper's page `/h`, step 79c1, the landing page `/`,
  * step 83a, the email updates' `/subscribe/confirm` and `/subscribe/stop`, step 83c2, a buyer's stop page
- * `/remind/stop`, step 87a2, "Lost your code?"'s `/buy/lost` and `/buy/lost/new`, step 87e2, and a household's
- * reminders `/remind` and `/remind/confirm`, step 87f2), from the build's env; `next dev` gets none and reads nothing (its reloads use eval
+ * `/remind/stop`, step 87a2, and "Lost your code?"'s `/buy/lost` and `/buy/lost/new`, step 87e2), from the build's env; `next dev` gets none and reads nothing (its reloads use eval
  * and a websocket). Fixed at build: a changed `R2_ACCOUNT_ID` or `LABLO_RELAY_ORIGIN` needs a new
  * deploy.
  */
@@ -100,15 +99,14 @@ export function pageHeaders(production: boolean, env: Env): Headers {
   // The landing page (step 83a) as the buy page: its own origin only; the stores' links are navigations.
   // The email updates' link pages (step 83c2) too: their token is in the URL, which `no-referrer` keeps from anyone.
   // So is a buyer's stop page (step 87a2), and the lost-code mail's link page `/buy/lost/new` (step 87e2); its asking page
-  // `/buy/lost` goes with it. So are a household's reminders page `/remind` (the TV's link is in its URL) and its
-  // confirmation page `/remind/confirm` (step 87f2). `source` matches one path only: `/buy`'s entry doesn't reach them.
+  // `/buy/lost` goes with it. `source` matches one path only: `/buy`'s entry doesn't reach them.
   return [
     ...['/p', '/terms', '/privacy'].map((source) => page(source, csp)),
     page('/buy', phoneCsp(null)),
     page('/r', remote),
     page('/h', helperCsp(relay)),
     page('/', phoneCsp(null)),
-    ...['/subscribe/confirm', '/subscribe/stop', '/remind/stop', '/buy/lost', '/buy/lost/new', '/remind', '/remind/confirm'].map((source) => page(source, phoneCsp(null))),
+    ...['/subscribe/confirm', '/subscribe/stop', '/remind/stop', '/buy/lost', '/buy/lost/new'].map((source) => page(source, phoneCsp(null))),
   ];
 }
 

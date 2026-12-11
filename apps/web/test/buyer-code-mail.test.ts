@@ -56,10 +56,9 @@ describe('the code mail', () => {
           expect(lines).not.toContain(t(lang, product === 'one' ? 'buy.home' : 'buy.one'));
           expect(lines).toContain(t(lang, 'buy.use'));
           expect(lines).toContain(t(lang, 'buy.useLocked'));
-          // A gift's thanks. No reminders (decision 20, Q6): neither a One nor a Home ends.
+          // A gift's thanks.
           expect(lines.includes(words.gift)).toBe(gift);
           expect(lines.includes(words.thanks)).toBe(!gift);
-          expect(lines).not.toContain(words.reminders);
           for (const line of [words.hello, words.keep, words.notYou, words.sign]) expect(lines).toContain(line);
           // Plain text: nothing that loads or could be markup.
           expect(mail.text).not.toMatch(/[<>]/);
