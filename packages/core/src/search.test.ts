@@ -240,6 +240,106 @@ describe('searchSegments with items never found (step 38: what parental control 
   });
 });
 
+describe('searchSegments within categories (step 92e: Search opened on a screen’s category)', () => {
+  /** A segment whose items sit in the categories given, two items a chunk. */
+  const filed = (src: string, kind: ContentKind, items: [string, number][]): SearchSegment => {
+    const b = new SearchIndexBuilder(src, kind);
+    items.forEach(([name, cat], i) => {
+      if (i === 0 || items[i - 1]![1] !== cat || i % 2 === 0) b.beginChunk(cat, i);
+      b.add(`x:${src}:${kind}:${i}`, normalizeName(name));
+    });
+    return new SearchSegment(b.finish());
+  };
+  const a = filed('a', 'movie', [
+    ['Night Train', 0],
+    ['Night Falls', 3],
+    ['Long Night', 3],
+    ['Night Shift', 3],
+    ['Night Owl', 5],
+  ]);
+  const b = filed('b', 'movie', [
+    ['Night Sky', 3],
+    ['Night Watch', 0],
+  ]);
+  const live = filed('a', 'live', [['Night News', 3]]);
+  const segs = [a, b, live];
+
+  it('finds only the category’s items, and counts only them', () => {
+    const result = searchSegments(segs, 'night', { categories: [{ src: 'a', kind: 'movie', catIdx: 3 }] });
+    expect(brief(result.hits, segs)).toEqual(['movie:night falls:start', 'movie:night shift:start', 'movie:long night:word']);
+    expect(result.hits.every((h) => h.src === 'a' && h.kind === 'movie' && h.catIdx === 3)).toBe(true);
+    expect(result.total).toBe(3);
+    // Everything without the filter.
+    expect(searchSegments(segs, 'night').total).toBe(8);
+  });
+
+  it('applies the limit inside the category: its best items, not the best overall', () => {
+    const result = searchSegments(segs, 'night', { limit: 1, categories: [{ src: 'a', kind: 'movie', catIdx: 3 }] });
+    expect(brief(result.hits, segs)).toEqual(['movie:night falls:start']);
+    expect(result.total).toBe(3);
+    expect(brief(searchSegments(segs, 'night', { limit: 1 }).hits, segs)).toEqual(['live:night news:start']);
+  });
+
+  it('matches the source and the kind too: the same number elsewhere is another category', () => {
+    const inB = searchSegments(segs, 'night', { categories: [{ src: 'b', kind: 'movie', catIdx: 3 }] });
+    expect(brief(inB.hits, segs)).toEqual(['movie:night sky:start']);
+    const liveOnly = searchSegments(segs, 'night', { categories: [{ src: 'a', kind: 'live', catIdx: 3 }] });
+    expect(brief(liveOnly.hits, segs)).toEqual(['live:night news:start']);
+    expect(searchSegments(segs, 'night', { categories: [{ src: 'c', kind: 'movie', catIdx: 3 }] })).toEqual({ query: 'night', hits: [], total: 0 });
+  });
+
+  it('takes several categories (a group in parts), and an empty list finds nothing', () => {
+    const two = searchSegments(segs, 'night', {
+      categories: [
+        { src: 'a', kind: 'movie', catIdx: 5 },
+        { src: 'b', kind: 'movie', catIdx: 0 },
+        { src: 'a', kind: 'movie', catIdx: 5 },
+      ],
+    });
+    expect(brief(two.hits, segs)).toEqual(['movie:night owl:start', 'movie:night watch:start']);
+    expect(two.total).toBe(2);
+    expect(searchSegments(segs, 'night', { categories: [] })).toEqual({ query: 'night', hits: [], total: 0 });
+  });
+
+  it('keeps an item found by its other name inside the filter, and the hidden ones out', () => {
+    const aliases = [searchAliases([{ index: 0, normName: normalizeName('Sleeper Express') }]), null, null];
+    const express = searchSegments(segs, 'sleeper', { aliases, categories: [{ src: 'a', kind: 'movie', catIdx: 3 }] });
+    expect(express.total).toBe(0);
+    expect(searchSegments(segs, 'sleeper', { aliases, categories: [{ src: 'a', kind: 'movie', catIdx: 0 }] }).hits.map((h) => h.index)).toEqual([0]);
+    const hidden = searchSegments(segs, 'night', { hide: [(i: number) => i === 1, null, null], categories: [{ src: 'a', kind: 'movie', catIdx: 3 }] });
+    expect(hidden.total).toBe(2);
+  });
+
+  it('reads an item’s category from its chunk', () => {
+    expect([0, 1, 2, 3, 4].map((i) => a.catIdxOf(i))).toEqual([0, 3, 3, 3, 5]);
+    expect([0, 1, 2, 3, 4].map((i) => a.chunkOf(i).catIdx)).toEqual([0, 3, 3, 3, 5]);
+  });
+
+  it('is the unfiltered search with the other categories’ hits taken out, for any catalogs, query, filter and limit', () => {
+    const letter = fc.constantFrom('a', 'b', 'ab', ' ', 'ا', '1');
+    const word = fc.array(letter, { maxLength: 8 }).map((parts) => parts.join(''));
+    const spec = fc.record({
+      src: fc.constantFrom('s0', 's1'),
+      kind: fc.constantFrom<ContentKind>('live', 'movie', 'series'),
+      items: fc.array(fc.tuple(word, fc.integer({ min: 0, max: 3 })), { maxLength: 20 }),
+    });
+    const category = fc.record({ src: fc.constantFrom('s0', 's1'), kind: fc.constantFrom<ContentKind>('live', 'movie', 'series'), catIdx: fc.integer({ min: 0, max: 3 }) });
+    fc.assert(
+      fc.property(fc.array(spec, { maxLength: 4 }), word, fc.array(category, { maxLength: 3 }), fc.integer({ min: 1, max: 30 }), (specs, q, cats, limit) => {
+        const segments = specs.map((s) => filed(s.src, s.kind, s.items));
+        const inside = (h: SearchHit): boolean => cats.some((c) => c.src === h.src && c.kind === h.kind && c.catIdx === h.catIdx);
+        const all = searchSegments(segments, q, { limit: 1000 });
+        expect(all.hits.length).toBe(all.total);
+        const kept = all.hits.filter(inside);
+        const got = searchSegments(segments, q, { limit, categories: cats });
+        expect(got.total).toBe(kept.length);
+        expect(got.hits).toEqual(kept.slice(0, limit));
+      }),
+      { numRuns: 300 },
+    );
+  });
+});
+
 // ---------------------------------------------------------------------------------------------
 // Oracle: the same ranking computed naively, name by name.
 

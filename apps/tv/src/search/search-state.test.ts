@@ -19,6 +19,7 @@ import {
   SEARCH_RESULTS,
   SEARCH_ROWS_SHOWN,
   SEARCH_ROW_HEIGHT,
+  SEARCH_SCOPE,
   SEARCH_SCREEN,
   createSearch,
   gridRowsShown,
@@ -65,7 +66,8 @@ const CATALOG: CatalogItem[] = [];
 for (let i = 0; i < 450; i += 1) CATALOG.push(catalogItem(i));
 
 function hitOf(i: number): SearchHit {
-  return { src: 's1', kind: kindOf(i), gen: 1, index: i, catIdx: 0, chunk: Math.floor(i / 500), slot: i % 500, match: 'word', favourite: false };
+  // (Its category is its group's: `Group ${i % 3}`.)
+  return { src: 's1', kind: kindOf(i), gen: 1, index: i, catIdx: i % 3, chunk: Math.floor(i / 500), slot: i % 500, match: 'word', favourite: false };
 }
 
 type Kind = 'profile' | 'find' | 'items';
@@ -132,7 +134,9 @@ class FakeEngine implements SearchEngine {
         const found: SearchHit[] = [];
         for (const item of CATALOG) {
           if (req.kinds !== undefined && req.kinds.indexOf(item.kind) === -1) continue;
-          if (words.every((w) => item.normName.indexOf(w) !== -1)) found.push(hitOf(CATALOG.indexOf(item)));
+          const hit = hitOf(CATALOG.indexOf(item));
+          if (req.categories !== undefined && !req.categories.some((c) => c.src === hit.src && c.kind === hit.kind && c.catIdx === hit.catIdx)) continue;
+          if (words.every((w) => item.normName.indexOf(w) !== -1)) found.push(hit);
         }
         return { query: req.query, hits: found.slice(0, req.limit), total: found.length };
       },
@@ -284,8 +288,142 @@ describe('the search screen’s layout numbers', () => {
     expect(8 * LAYOUT.posterWidth + 7 * SEARCH.tileGap).toBeLessThanOrEqual(LIVE.width);
     expect(4 * LAYOUT.tileHeight + 3 * SEARCH.tileGap).toBeLessThanOrEqual(SEARCH_BODY);
     expect([SEARCH.page, SEARCH.limit]).toEqual([20, 200]);
-    expect([SEARCH_SCREEN, SEARCH_FIELD, SEARCH_FILTERS, SEARCH_RESULTS, SEARCH_FIELD_ID]).toEqual(['search', 'field', 'filters', 'results', 'search-field']);
+    expect([SEARCH_SCREEN, SEARCH_FIELD, SEARCH_FILTERS, SEARCH_RESULTS, SEARCH_SCOPE, SEARCH_FIELD_ID]).toEqual(['search', 'field', 'filters', 'results', 'scope', 'search-field']);
     expect(SEARCH_FILTER_ORDER).toEqual(['all', 'live', 'movie', 'series']);
+  });
+
+  it('keeps two rows of posters under a category’s line, and three of channels (step 92e)', () => {
+    expect([SEARCH.scopeHeight, SEARCH.scopeGap]).toEqual([LAYOUT.railHeight, 16]);
+    expect(SEARCH_KINDS.map((kind) => gridRowsShown(kind, true))).toEqual([3, 2, 2]);
+    const under = SEARCH_BODY - SEARCH.scopeHeight - SEARCH.scopeGap;
+    expect(3 * LAYOUT.tileHeight + 2 * SEARCH.tileGap).toBeLessThanOrEqual(under);
+    expect(4 * LAYOUT.tileHeight + 3 * SEARCH.tileGap).toBeGreaterThan(under);
+    expect(2 * LAYOUT.posterHeight + SEARCH.tileGap).toBeLessThanOrEqual(under);
+  });
+});
+
+describe('the search screen opened from a screen (step 92e)', () => {
+  const ACTION = { name: 'Group 1', parts: [{ src: 's1', catIdx: 1 }] };
+
+  it('opens on the screen’s kind inside the category on show, and counts only its items', async () => {
+    const t = setup();
+    t.search.open({ kind: 'movie', category: ACTION });
+    await flush();
+    expect(t.at()).toBe('search · field 0');
+    expect([t.search.filter.value, t.search.layout.value, t.search.scope.value]).toEqual(['movie', 'movie', ACTION]);
+    t.search.setQuery('lablo');
+    await flush();
+    expect(t.engine.finds).toEqual([{ query: 'lablo', kinds: ['movie'], sources: ['s1', 's2'], limit: 200, categories: [{ src: 's1', kind: 'movie', catIdx: 1 }] }]);
+    // The movies 300–399 of group 1: 301, 304, … 397.
+    expect([t.search.count.value, t.search.total.value, t.search.rows.value, t.search.zoneOf('movie')]).toEqual([33, 33, ['movie'], SEARCH_RESULTS]);
+    expect(t.tiles('movie', 0, 3)).toEqual(['301', '304', '307']);
+    // DOWN to the line's button, DOWN to the grid; UP back through it to the field; Back from the button to the field.
+    await t.press('DOWN');
+    expect(t.at()).toBe('search · scope 0');
+    await t.press('DOWN');
+    expect(t.at()).toBe('search · results 0');
+    await t.press('UP');
+    expect(t.at()).toBe('search · scope 0');
+    await t.press('UP');
+    expect(t.at()).toBe('search · field 0');
+    await t.press('RIGHT', 'DOWN');
+    expect(t.at()).toBe('search · scope 0');
+    await t.press('BACK');
+    expect(t.at()).toBe('search · field 0');
+  });
+
+  it('searches everything on the line’s button: "All", no category, the focus on the field', async () => {
+    const t = setup();
+    t.search.open({ kind: 'movie', category: ACTION });
+    await flush();
+    t.search.setQuery('lablo');
+    await flush();
+    t.engine.finds.length = 0;
+    await t.press('DOWN', 'OK');
+    expect(t.at()).toBe('search · field 0');
+    expect([t.search.filter.value, t.search.scope.value]).toEqual(['all', null]);
+    expect(t.engine.finds).toEqual(SEARCH_KINDS.map((kind) => ({ query: 'lablo', kinds: [kind], sources: ['s1', 's2'], limit: 200 })));
+    expect([t.search.layout.value, t.search.count.value, t.search.total.value]).toEqual(['all', 350, 450]);
+    // The line is gone: DOWN goes to the first row.
+    await t.press('DOWN');
+    expect(t.at()).toBe('search · live 0');
+    // A second widen does nothing.
+    t.search.widen();
+    await flush();
+    expect(t.engine.finds.length).toBe(3);
+  });
+
+  it('drops the category for another filter, and keeps it for the same one', async () => {
+    const t = setup();
+    t.search.open({ kind: 'movie', category: ACTION });
+    await flush();
+    t.search.setQuery('lablo');
+    await flush();
+    t.engine.finds.length = 0;
+    t.search.setFilter('movie');
+    await flush();
+    expect([t.engine.finds.length, t.search.scope.value]).toEqual([0, ACTION]);
+    await t.press('RIGHT', 'RIGHT', 'RIGHT', 'RIGHT', 'OK');
+    expect(t.at()).toBe('search · filters 3');
+    expect(t.engine.finds).toEqual([{ query: 'lablo', kinds: ['series'], sources: ['s1', 's2'], limit: 200 }]);
+    expect([t.search.scope.value, t.search.count.value]).toEqual([null, 50]);
+    await t.press('DOWN');
+    expect(t.at()).toBe('search · results 0');
+  });
+
+  it('narrows by kind alone from a list (no category), and reads a scoped grid’s window by its three rows', async () => {
+    const t = setup();
+    t.search.open({ kind: 'live' });
+    await flush();
+    expect([t.search.filter.value, t.search.layout.value, t.search.scope.value]).toEqual(['live', 'live', null]);
+    t.search.setQuery('lablo');
+    await flush();
+    expect(t.engine.finds).toEqual([{ query: 'lablo', kinds: ['live'], sources: ['s1', 's2'], limit: 200 }]);
+    // Four rows of six in view, and a window after: the first three pages.
+    expect(t.engine.pages()).toEqual([0, 20, 40]);
+    await t.press('DOWN');
+    expect(t.at()).toBe('search · results 0');
+
+    const scoped = setup();
+    scoped.search.open({ kind: 'live', category: { name: 'Group 0', parts: [{ src: 's1', catIdx: 0 }] } });
+    await flush();
+    scoped.search.setQuery('lablo');
+    await flush();
+    // Three rows of six under the line, and a window after: two pages (channels 0, 3, … then 60, 63, …).
+    expect(scoped.engine.pages()).toEqual([0, 60]);
+    expect([scoped.search.count.value, scoped.search.total.value]).toEqual([100, 100]);
+  });
+
+  it('takes a category in several parts, and opens with none when it has no part', async () => {
+    const t = setup();
+    t.search.open({ kind: 'series', category: { name: 'Drama', parts: [{ src: 's1', catIdx: 0 }, { src: 's2', catIdx: 4 }] } });
+    await flush();
+    t.search.setQuery('lablo');
+    await flush();
+    expect(t.engine.finds.pop()!.categories).toEqual([
+      { src: 's1', kind: 'series', catIdx: 0 },
+      { src: 's2', kind: 'series', catIdx: 4 },
+    ]);
+    // The shows 400–449 of group 0 (402, 405, … 447); the hits are all the first source's.
+    expect(t.search.count.value).toBe(16);
+
+    const none = setup();
+    none.search.open({ kind: 'movie', category: { name: 'Empty', parts: [] } });
+    await flush();
+    expect([none.search.filter.value, none.search.scope.value]).toEqual(['movie', null]);
+  });
+
+  it('opens without the last opening’s category or kind', async () => {
+    const t = setup();
+    t.search.open({ kind: 'movie', category: ACTION });
+    await flush();
+    await t.press('BACK');
+    expect(t.search.screen.value).toBeNull();
+    t.search.open();
+    await flush();
+    expect([t.search.filter.value, t.search.layout.value, t.search.scope.value]).toEqual(['all', 'all', null]);
+    await t.press('DOWN');
+    expect(t.at()).toBe('search · field 0');
   });
 });
 

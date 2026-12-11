@@ -113,6 +113,19 @@ export interface SearchOptions {
    * the segments (`null`: none). They aren't counted in `total` either.
    */
   hide?: ReadonlyArray<((index: number) => boolean) | null>;
+  /**
+   * Only the items of these categories (RELAY step 92e: Search opened on a screen's category);
+   * default: every category. A segment with none of them is skipped, and `total` and the limit
+   * count only the items inside.
+   */
+  categories?: readonly SearchCategory[];
+}
+
+/** Category `catIdx` of source `src`'s `kind` catalog (`SearchOptions.categories`). */
+export interface SearchCategory {
+  src: string;
+  kind: ContentKind;
+  catIdx: number;
 }
 
 /** Per segment, the item indexes that are favourites (`null`: none). */
@@ -307,6 +320,12 @@ export class SearchSegment {
     return { catIdx: d.chunkCats[c]!, chunk: d.chunkNos[c]!, slot: i - d.chunkStarts[c]! };
   }
 
+  /** The category item `i` is stored in (`chunkOf(i).catIdx`). */
+  catIdxOf(i: number): number {
+    const d = this.data;
+    return d.chunkCats[lastAtMost(d.chunkStarts, i, 0, d.chunkCats.length)]!;
+  }
+
   /** The item index of `key`, or -1. Compares `hash53` values only (see the module comment). */
   indexOfKey(key: ContentKey): number {
     const hashes = this.data.keyHashes;
@@ -378,6 +397,22 @@ export function searchSegments(segments: readonly SearchSegment[], query: string
   const limit = want !== undefined && want >= 1 ? Math.min(SEARCH_LIMIT_MAX, Math.floor(want)) : SEARCH_LIMIT;
   if (terms.length === 0) return { query: phrase, hits: [], total: 0 };
   const kinds = options.kinds;
+  // Per segment, the categories searched (`null`: every one; empty: the segment is skipped).
+  const categories = options.categories;
+  const within: (number[] | null)[] = [];
+  for (let s = 0; s < segments.length; s++) {
+    if (categories === undefined) {
+      within.push(null);
+      continue;
+    }
+    const seg = segments[s]!;
+    const cats: number[] = [];
+    for (let c = 0; c < categories.length; c++) {
+      const cat = categories[c]!;
+      if (cat.src === seg.src && cat.kind === seg.kind && cats.indexOf(cat.catIdx) === -1) cats.push(cat.catIdx);
+    }
+    within.push(cats);
+  }
   // Each bucket holds (segment, item) pairs in scan order, capped at `limit` pairs.
   const buckets: number[][] = [];
   for (let c = 0; c < CLASSES; c++) buckets.push([]);
@@ -403,6 +438,7 @@ export function searchSegments(segments: readonly SearchSegment[], query: string
     const seg = segments[s]!;
     const favs = options.favourites ? options.favourites[s] : null;
     const hide = options.hide ? options.hide[s] : null;
+    const cats = within[s] ?? null;
     const kindRank = KIND_RANK[seg.kind];
     let pos = text.indexOf(scan, 1);
     let at = 0;
@@ -411,7 +447,7 @@ export function searchSegments(segments: readonly SearchSegment[], query: string
       const item = aliasItems === null ? at : aliasItems[at]!;
       const start = starts[at]!;
       const end = starts[at + 1]! - 1; // the separator after the name
-      if ((skip !== null && skip.has(item)) || (hide !== null && hide !== undefined && hide(item))) {
+      if ((skip !== null && skip.has(item)) || (hide !== null && hide !== undefined && hide(item)) || (cats !== null && cats.indexOf(seg.catIdxOf(item)) === -1)) {
         pos = text.indexOf(scan, end + 1);
         continue;
       }
@@ -463,6 +499,8 @@ export function searchSegments(segments: readonly SearchSegment[], query: string
   for (let s = 0; s < segments.length; s++) {
     const seg = segments[s]!;
     if (kinds && kinds.indexOf(seg.kind) === -1) continue;
+    const only = within[s] ?? null;
+    if (only !== null && only.length === 0) continue;
     const aliases = options.aliases ? options.aliases[s] : null;
     // A segment's other names first; an item found by one isn't found again by its own name.
     let byAlias: Set<number> | null = null;

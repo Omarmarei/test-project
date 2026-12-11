@@ -63,6 +63,19 @@ describe('QueryService', () => {
     db.close();
   });
 
+  it('searches inside the categories asked for (step 92e), counting only them', async () => {
+    const { db, svc } = await service();
+    await ingest(db, 'a', catalog('a'), { chunkSize: 2 });
+    await ingest(db, 'b', catalog('b'), { chunkSize: 2 });
+    const everything = await svc.search({ query: 'news' });
+    expect(everything.total).toBe(8);
+    const ski = everything.hits.find((h) => h.src === 'a' && h.kind === 'live' && h.index === 1)!;
+    const inside = await svc.search({ query: 'news', sources: ['b', 'a'], categories: [{ src: 'a', kind: 'live', catIdx: ski.catIdx }] });
+    expect((await svc.items(inside.hits)).map((i) => `${i!.src}:${i!.name}:${i!.group}`)).toEqual(['a:News 24:UK | News', 'a:Ski News:UK | News']);
+    expect(inside.total).toBe(2);
+    db.close();
+  });
+
   it("boosts the profile's favourites, filters kinds, and orders and filters sources", async () => {
     const { db, svc } = await service();
     await ingest(db, 'a', catalog('a'));
