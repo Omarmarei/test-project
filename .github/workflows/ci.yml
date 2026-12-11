@@ -41,6 +41,15 @@ jobs:
       relay: ${{ steps.diff.outputs.relay }}
       tv: ${{ steps.diff.outputs.tv }}
     steps:
+      # A pull request's run on the private repository gets runners of half the cores (run
+      # 48710406393: two jobs cut at their 35 minutes) and billed minutes. Its jobs start only after
+      # this one, so stopping here stops them all. The nightly run may run private (see the top).
+      - name: Refuse a private pull request run
+        if: github.event_name == 'pull_request' && github.event.repository.private
+        run: |
+          echo "::error title=The repository is private::CI runs on pull requests only while the repository is public (CLAUDE.md, docs/runbooks/repo-guards.md). Make it public after the secrets scan, then re-run: gh run rerun ${{ github.run_id }} --failed"
+          exit 1
+
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0
@@ -62,11 +71,11 @@ jobs:
           echo "Changed files:"; cat changed.txt
           node .github/scripts/changes.mjs changed.txt | tee -a "$GITHUB_OUTPUT"
 
-  # `pnpm verify` (lint, typecheck, unit tests, build:tv, e2e) in parallel parts (RELAY step 40ci,
-  # six since step 84f): run one after another it took 17-22 min (e2e alone 12), and it set the
-  # run's length with the engines. Each e2e shard builds the TV apps itself: tv-bundle,
-  # config-gate, lab and crypto-vectors open dist/, and a build beside each shard is quicker than a
-  # build job before them. So the build's gates (syntax, budgets, .ipk) run in every shard.
+  # `pnpm verify` (lint, typecheck, unit tests, build:tv, e2e) in parallel parts (RELAY step 40ci;
+  # since step 95a the chromium e2e in six parts of about equal test time, from the file lists in
+  # .github/scripts/e2e-parts.mjs, which test/ci-e2e-parts.test.ts checks against the specs).
+  # Only the part whose specs open dist/ (tv-bundle, config-gate, lab, crypto-vectors) builds the
+  # TV apps, and the throttled part: a build beside a part is quicker than a build job before them.
   # `pnpm verify` stays the one local command.
   # The e2e parts (`tv: true`) have nothing to do when a pull request changes nothing the TV e2e
   # loads (`tv` false: the backend or the relay alone, e2e:web's specs, unit tests; step 78ci).
@@ -79,7 +88,8 @@ jobs:
     if: needs.changes.outputs.code == 'true'
     name: verify (${{ matrix.part }})
     runs-on: ubuntu-latest
-    # Lint and typecheck about 1 min, the unit tests 2, an e2e shard 9-10 with its build (step 40ci).
+    # Lint and typecheck about 2.5 min, the unit tests 5.5; each e2e part about 9-10 with its
+    # set-up (step 95a's aim: every job under about 14).
     timeout-minutes: ${{ matrix.timeout }}
     env:
       PART_RUNS: ${{ matrix.tv != true || needs.changes.outputs.tv != 'false' }}
@@ -91,24 +101,33 @@ jobs:
             timeout: 10
           - part: unit
             timeout: 15
-          # Only the chromium project is sharded: Playwright never shards a project that another
-          # one depends on (throttled depends on chromium), so a plain --shard ran all of chromium
-          # in every shard.
-          # 35 minutes since step 82c2: shard 2 (text-fit's four runs, about 3 minutes each) took 20
-          # minutes at PR #376 and passed 25 at PR #377 with every test green. Step 84f's French and
-          # Spanish walks add four more runs (about 12 minutes), so a third shard.
-          - part: e2e 1/3
-            shard: 1
+          # Only the chromium project is split: the throttled project depends on it, so
+          # Playwright would run all of chromium before it in every part.
+          - part: e2e 1/4
+            e2e: true
             tv: true
-            timeout: 35
-          - part: e2e 2/3
-            shard: 2
+            timeout: 25
+          - part: e2e 2/4
+            e2e: true
             tv: true
-            timeout: 35
-          - part: e2e 3/3
-            shard: 3
+            timeout: 25
+          - part: e2e 3/4
+            e2e: true
             tv: true
-            timeout: 35
+            timeout: 25
+          - part: e2e 4/4
+            e2e: true
+            tv: true
+            timeout: 25
+          # text-fit's eight runs of about 3 minutes, by locale (two each at a time).
+          - part: text-fit 1/2
+            e2e: true
+            tv: true
+            timeout: 25
+          - part: text-fit 2/2
+            e2e: true
+            tv: true
+            timeout: 25
           # The CPU-throttled timings (about 2.5 min, one worker; since step 86b after a TV build) on a runner of their own: no
           # other browser competes for its CPU, as when they ran after the rest of pnpm e2e.
           - part: e2e throttled
@@ -145,17 +164,19 @@ jobs:
       - if: matrix.part == 'unit'
         run: pnpm test
 
-      # Chromium for the Playwright tests.
-      - if: env.PART_RUNS == 'true' && (matrix.shard || matrix.throttled)
-        run: pnpm exec playwright install --with-deps chromium
+      # Chromium for the Playwright tests (the browser from main's cache, step 95a).
+      - if: env.PART_RUNS == 'true' && (matrix.e2e || matrix.throttled)
+        uses: ./.github/actions/playwright
 
-      # The TV builds (syntax gate, budgets, .ipk), which the dist/ specs open; the throttled job's
-      # start-throttled.spec.ts times the store build's cold starts (step 86b).
-      - if: env.PART_RUNS == 'true' && (matrix.shard || matrix.throttled)
+      # The TV builds (syntax gate, budgets, .ipk): start-throttled.spec.ts times the store build's
+      # cold starts (step 86b). The e2e part whose specs open dist/ builds them in the script below.
+      - if: env.PART_RUNS == 'true' && matrix.throttled
         run: pnpm build:tv
 
-      - if: env.PART_RUNS == 'true' && matrix.shard
-        run: pnpm e2e --project=chromium --shard=${{ matrix.shard }}/3
+      - if: env.PART_RUNS == 'true' && matrix.e2e
+        env:
+          PART: ${{ matrix.part }}
+        run: node .github/scripts/e2e-parts.mjs "$PART"
 
       # The rest build their catalogs in the spec and run on the dev server.
       - if: env.PART_RUNS == 'true' && matrix.throttled
@@ -170,10 +191,10 @@ jobs:
       # screenshots (`retain-on-failure`). The gallery's screenshots are looked at locally before
       # each PR (CLAUDE.md "Before the PR").
       - name: Upload the TV builds
-        if: failure() && env.PART_RUNS == 'true' && matrix.shard == 1
+        if: failure() && env.PART_RUNS == 'true' && (matrix.part == 'e2e 1/4' || matrix.throttled)
         uses: actions/upload-artifact@v7
         with:
-          name: tv-builds
+          name: tv-builds-${{ strategy.job-index }}
           path: |
             dist/tv/
             dist/packages/
@@ -181,10 +202,10 @@ jobs:
           retention-days: 1
 
       - name: Upload the failed tests' results
-        if: failure() && (matrix.shard || matrix.throttled)
+        if: failure() && (matrix.e2e || matrix.throttled)
         uses: actions/upload-artifact@v7
         with:
-          name: playwright-results-${{ matrix.shard || 'throttled' }}
+          name: playwright-results-${{ strategy.job-index }}
           path: artifacts/playwright-results/
           if-no-files-found: ignore
           retention-days: 1
@@ -198,10 +219,13 @@ jobs:
   # supported TV, ADR-012 and ADR-015), and since step 61b the harness has no other engine (53 and
   # 56 fail a 68-targeted build by design). The one-engine matrix keeps the check's name and the
   # snapshot's cache key. A flaky run reruns with `gh run rerun --failed`.
+  # Two runs side by side since step 95a: the walks on the builds themselves, and the self-test's
+  # seeded breakages (`--seeds-only`: the no-polyfill rebuild and about 30 seeds, about 7.5 of the
+  # 13.8 minutes the job took with both).
   engines:
     needs: changes
     if: needs.changes.outputs.engines == 'true'
-    name: engines (${{ matrix.engine }})
+    name: engines (${{ matrix.engine }} ${{ matrix.run }})
     # The engines run inside a pinned Debian 9 container, so the host image barely matters;
     # pinned anyway (ubuntu-latest moves to 26.04).
     runs-on: ubuntu-24.04
@@ -215,6 +239,7 @@ jobs:
       fail-fast: false
       matrix:
         engine: [chrome68]
+        run: [walks, seeds]
     steps:
       - uses: actions/checkout@v7
 
@@ -237,7 +262,7 @@ jobs:
 
       - run: pnpm build:tv --skip-package
 
-      - run: pnpm verify:engines --self-test --engine ${{ matrix.engine }}
+      - run: pnpm verify:engines --engine ${{ matrix.engine }} ${{ matrix.run == 'seeds' && '--seeds-only' || '' }}
 
       # The report, and the component gallery (RELAY step 11c), onboarding's form and done
       # screens (step 13c) and the pairing screen's code and done views (step 31c2b) as the
@@ -246,7 +271,7 @@ jobs:
         if: failure()
         uses: actions/upload-artifact@v7
         with:
-          name: old-engines-report-${{ matrix.engine }}
+          name: old-engines-report-${{ matrix.engine }}-${{ matrix.run }}
           path: |
             artifacts/engines/report.json
             artifacts/engines/gallery-*.png
@@ -264,14 +289,22 @@ jobs:
   # screen in its dev app against the same server (step 31c3), and the remote page `/r` against the
   # relay under `wrangler dev` (step 77d2). Lint, typecheck and the unit tests run in `verify`. The
   # service trusts the runner's connections: no password exists anywhere.
+  # Since step 95a e2e:web runs in two parts (.github/scripts/e2e-parts.mjs), each job with its own
+  # Postgres, servers and relay; the first also runs test:web. Before, it ran whole: 16 minutes of
+  # e2e:web, about 20 with the rest.
   web:
     needs: changes
     if: needs.changes.outputs.web == 'true'
+    name: web (${{ matrix.part }})
     runs-on: ubuntu-24.04
-    # (Step 80h3: `pnpm e2e:web` alone took 13 minutes before its third sync test, about 4 more.)
-    # Step 87a2: 35, as `verify`'s e2e shards: e2e:web takes ~15 min and the browser's install
-    # 5-12 (leg 403's run took 21.8 of 25; leg 404's install alone took 11.6 and the run was cut).
-    timeout-minutes: 35
+    # Each part about 8 minutes of e2e:web, 10 with the rest.
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - part: web 1/2
+          - part: web 2/2
     services:
       postgres:
         image: postgres:17-alpine
@@ -313,7 +346,8 @@ jobs:
       # `stand-ins` profile, without its Postgres: the service container above is that).
       - run: pnpm web:stand-ins
 
-      - run: pnpm test:web
+      - if: matrix.part == 'web 1/2'
+        run: pnpm test:web
 
       # Built as production is (RELAY step 65b): every production env name set, with made-up values
       # that open nothing. `headers()` runs at build time, so the pages' policy names R2's origin.
@@ -331,9 +365,11 @@ jobs:
           LABLO_RELAY_ORIGIN: http://127.0.0.1:8790
 
       # Chromium for the Playwright specs (apps/web/e2e, e2e/pairing-api.spec.ts).
-      - run: pnpm exec playwright install --with-deps chromium
+      - uses: ./.github/actions/playwright
 
-      - run: pnpm e2e:web
+      - env:
+          PART: ${{ matrix.part }}
+        run: node .github/scripts/e2e-parts.mjs "$PART"
 
       # When it fails: only the failed tests' own results, kept 1 day (leg 479; see the verify
       # job's note). The phone, pairing and remote screenshots are looked at locally before a PR.
@@ -341,7 +377,7 @@ jobs:
         if: failure()
         uses: actions/upload-artifact@v7
         with:
-          name: playwright-web-results
+          name: playwright-web-results-${{ strategy.job-index }}
           path: artifacts/playwright-web-results/
           if-no-files-found: ignore
           retention-days: 1
@@ -380,8 +416,8 @@ jobs:
 
   # Legal media set and scale fixtures (RELAY step 4, docs/runbooks/mock-provider.md "Media"):
   # ffmpeg generates the test channels and files, ffprobe validates what the mock serves, and the
-  # 200k catalog plus the 50/150/300 MB XMLTV must generate in under 2 minutes. Then the
-  # benchmark baselines, and the mock's Docker image is built and probed.
+  # 200k catalog plus the 50/150/300 MB XMLTV must generate in under 2 minutes. The benchmark
+  # baselines and the mock's Docker image run beside it in `media-image` (step 95a).
   media:
     needs: changes
     if: needs.changes.outputs.media == 'true'
@@ -411,21 +447,53 @@ jobs:
 
       # Assets are cached by a hash of their ffmpeg arguments, so a restored cache only
       # re-encodes what changed. The ffmpeg is Ubuntu's own build whether its packages came from
-      # the cache or the mirror, so the assets stay valid.
-      - name: Cache the generated media
-        uses: actions/cache@v6
+      # the cache or the mirror, so the assets stay valid. Restored only (step 95a): main's copy,
+      # saved by .github/workflows/ffmpeg-debs.yml after each merge with the same key. A pull
+      # request can't read another's caches, so each run used to encode all 28 files (99 s) and
+      # leave a 186 MB copy no other pull request could use.
+      - name: Restore the generated media
+        uses: actions/cache/restore@v6
         with:
           path: .cache/media
           key: media-${{ hashFiles('apps/mock-provider/src/media-plan.ts', 'apps/mock-provider/src/media-gen.ts', 'apps/mock-provider/fixtures/catalog.yaml') }}
           restore-keys: media-
 
       # Chromium for pnpm lab:media (S5, the lab's <video> battery, on the generated media).
-      - run: pnpm exec playwright install --with-deps chromium
+      - uses: ./.github/actions/playwright
 
       # pnpm fixtures (fails over 2 minutes) + pnpm test:media (ffprobe on everything served)
       # + pnpm lab:media (RELAY step 15c) + pnpm e2e:media (live, VOD and catch-up through
       # Html5Engine and the PlayerController, step 18).
       - run: pnpm verify:media
+
+  # The media job's other half (step 95a): the benchmark baselines over the scale fixtures, and the
+  # mock's Docker image (it encodes its own media inside the build) built and probed with ffprobe.
+  media-image:
+    needs: changes
+    if: needs.changes.outputs.media == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: pnpm/action-setup@v6
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - run: pnpm install --frozen-lockfile
+
+      # ffprobe for the image's probe, from the cached packages as in `media`.
+      - uses: ./.github/actions/ffmpeg-debs
+
+      - name: Install ffmpeg
+        run: |
+          sudo apt-get install -y --no-install-recommends ffmpeg fonts-dejavu-core
+          ffmpeg -hide_banner -version | head -n 1
+
+      - run: pnpm fixtures
 
       - name: Benchmark baselines
         run: pnpm bench --iterations 2 --json artifacts/bench.json
@@ -472,7 +540,7 @@ jobs:
   # A new job goes in its `needs` (test/ci-changes.test.ts checks it).
   gate:
     if: always() && github.event_name != 'schedule'
-    needs: [changes, verify, engines, web, relay, media, secrets]
+    needs: [changes, verify, engines, web, relay, media, media-image, secrets]
     runs-on: ubuntu-latest
     timeout-minutes: 2
     steps:

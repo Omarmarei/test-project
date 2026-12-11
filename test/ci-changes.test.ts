@@ -245,6 +245,10 @@ describe('the changes job', () => {
     for (const file of ['vitest.config.ts', 'vitest.web.config.ts', 'vitest.media.config.ts', 'vitest.relay-load.config.ts', 'playwright.web.config.ts']) {
       expect(jobs([file]).tv, file).toBe(false);
     }
+    // The admin panel (step 94a): lint and the unit tests only, until 94a5's `admin` job.
+    for (const file of ['apps/admin/src/server/totp.ts', 'apps/admin/prisma/schema.prisma', 'vitest.admin.config.ts']) {
+      expect(jobs([file]), file).toEqual({ code: true, engines: false, media: false, web: false, relay: false, tv: false });
+    }
     for (const file of [
       'playwright.config.ts',
       'tv-defines.config.ts',
@@ -317,6 +321,18 @@ describe('the changes job', () => {
     expect(gate).toContain('*" failure "* | *" cancelled "*) echo "A job failed or was cancelled."; exit 1 ;;');
   });
 
+  it('stops a pull request run on the private repository before any other job starts (step 95a)', () => {
+    const workflow = readFileSync(join(root, '.github', 'workflows', 'ci.yml'), 'utf8');
+    const jobsText = workflow.split(/^jobs:\n/m)[1] ?? '';
+    const job = (id: string) => new RegExp(`(?:^|\\n) {2}${id}:\\n([\\s\\S]*?)(?=\\n {2}[\\w-]+:\\n|$)`).exec(jobsText)?.[1] ?? '';
+    const first = job('changes').split(/^ {4}steps:\n/m)[1]?.split(/^ {6}- /m)[1] ?? '';
+    expect(first).toContain("if: github.event_name == 'pull_request' && github.event.repository.private");
+    expect(first).toMatch(/^ {10}exit 1$/m);
+    // Each job but the secrets scan and gate waits for `changes`, so none starts on a private run.
+    const ids = [...jobsText.matchAll(/^ {2}([\w-]+):$/gm)].map((m) => m[1] ?? '');
+    for (const id of ids.filter((id) => !['changes', 'secrets', 'gate'].includes(id))) expect(job(id), id).toMatch(/^ {4}needs: changes$/m);
+  });
+
   it("names each of the job's outputs in the workflow, and gates only the TV e2e parts on tv (step 78ci)", () => {
     const workflow = readFileSync(join(root, '.github', 'workflows', 'ci.yml'), 'utf8');
     const keys = Object.keys(jobs([]));
@@ -327,21 +343,26 @@ describe('the changes job', () => {
     const fixed = [...workflow.matchAll(/printf '([^']*)'/g)].map((m) => m[1]);
     const line = (on: (key: string) => boolean) => keys.map((key) => `${key}=${on(key)}`).join('\\n') + '\\n';
     expect(fixed).toEqual([line((key) => key === 'media'), line(() => true)]);
-    // verify's matrix: the four e2e parts carry `tv: true`, lint and unit don't (three shards since step 84f).
-    const parts = [...workflow.matchAll(/^ {10}- part: (.+)\n((?: {12}\w+: .+\n)*)/gm)].map((m) => [m[1], /^ {12}tv: true$/m.test(m[2] ?? '')]);
+    // verify's matrix: the e2e parts carry `tv: true`, lint and unit don't (the chromium e2e in
+    // six parts from .github/scripts/e2e-parts.mjs since step 95a; test/ci-e2e-parts.test.ts).
+    const verifyJob = /^ {2}verify:\n([\s\S]*?)\n {2}\w+:\n/m.exec(workflow)?.[1] ?? '';
+    const parts = [...verifyJob.matchAll(/^ {10}- part: (.+)\n((?: {12}\w+: .+\n)*)/gm)].map((m) => [m[1], /^ {12}tv: true$/m.test(m[2] ?? '')]);
     expect(parts).toEqual([
       ['lint', false],
       ['unit', false],
-      ['e2e 1/3', true],
-      ['e2e 2/3', true],
-      ['e2e 3/3', true],
+      ['e2e 1/4', true],
+      ['e2e 2/4', true],
+      ['e2e 3/4', true],
+      ['e2e 4/4', true],
+      ['text-fit 1/2', true],
+      ['text-fit 2/2', true],
       ['e2e throttled', true],
     ]);
-    expect(workflow).toContain('--shard=${{ matrix.shard }}/3');
+    expect(workflow).not.toContain('--shard=');
     expect(workflow).toContain("PART_RUNS: ${{ matrix.tv != true || needs.changes.outputs.tv != 'false' }}");
     // Each of verify's steps: the notice when a part has nothing to run, then each step the
     // e2e parts can run only when it has (lint's and unit's own steps, and a failure's report, aside).
-    const verify = /^ {2}verify:\n([\s\S]*?)\n {2}\w+:\n/m.exec(workflow)?.[1] ?? '';
+    const verify = verifyJob;
     const steps = verify.split(/^ {4}steps:\n/m)[1]?.split(/^ {6}- /m).slice(1) ?? [];
     const conditions = steps.map((step) => /^(?: {8})?if: (.+)$/m.exec(step)?.[1] ?? 'none');
     expect(conditions[0]).toBe("env.PART_RUNS != 'true'");
@@ -380,7 +401,10 @@ describe('pnpm verify:media on a cold cache', () => {
 describe("the media job's ffmpeg (step 84ci)", () => {
   const read = (...path: string[]) => readFileSync(join(root, ...path), 'utf8');
   // The job's text, to the next job or the end of the file.
-  const media = /\n {2}media:\n([\s\S]*?)(?=\n {2}[\w-]+:\n|$)/.exec(read('.github', 'workflows', 'ci.yml'))?.[1] ?? '';
+  const jobIn = (workflow: string, id: string) => new RegExp(`\\n {2}${id}:\\n([\\s\\S]*?)(?=\\n {2}[\\w-]+:\\n|$)`).exec(workflow)?.[1] ?? '';
+  const media = jobIn(read('.github', 'workflows', 'ci.yml'), 'media');
+  // Its other half since step 95a: the benchmarks and the Docker image, whose probe needs ffprobe.
+  const mediaImage = jobIn(read('.github', 'workflows', 'ci.yml'), 'media-image');
   const action = read('.github', 'actions', 'ffmpeg-debs', 'action.yml');
   /** The two package names of each `sudo apt-get install` line, its options left out. */
   const packages = (text: string) =>
@@ -393,18 +417,34 @@ describe("the media job's ffmpeg (step 84ci)", () => {
     );
 
   it('installs from the cached packages, fetched before the install', () => {
-    const cached = media.indexOf('- uses: ./.github/actions/ffmpeg-debs');
-    const install = media.indexOf('- name: Install ffmpeg');
-    expect(cached).toBeGreaterThan(0);
-    expect(install).toBeGreaterThan(cached);
-    // The install itself never asks the mirror for a fresh index: the action's plan did.
-    expect(media).not.toContain('apt-get update');
+    for (const job of [media, mediaImage]) {
+      const cached = job.indexOf('- uses: ./.github/actions/ffmpeg-debs');
+      const install = job.indexOf('- name: Install ffmpeg');
+      expect(cached).toBeGreaterThan(0);
+      expect(install).toBeGreaterThan(cached);
+      // The install itself never asks the mirror for a fresh index: the action's plan did.
+      expect(job).not.toContain('apt-get update');
+    }
+    expect(mediaImage).toContain('docker build -f apps/mock-provider/Dockerfile');
+    expect(mediaImage).toContain('pnpm bench');
   });
 
   it('plans, fetches and installs the same packages', () => {
     const planned = packages(action);
     expect(planned).toEqual(['ffmpeg fonts-dejavu-core', 'ffmpeg fonts-dejavu-core']);
     expect(packages(media)).toEqual(planned.slice(0, 1));
+    expect(packages(mediaImage)).toEqual(planned.slice(0, 1));
+  });
+
+  it("restores main's generated media and saves none (step 95a): main's run saves it, with the same key", () => {
+    const key = (text: string) => [...text.matchAll(/^ {10}key: (media-.+)$/gm)].map((m) => m[1]);
+    const main = jobIn(read('.github', 'workflows', 'ffmpeg-debs.yml'), 'media');
+    expect(key(media)).toHaveLength(1);
+    expect(key(main)).toEqual([key(media)[0], key(media)[0]]);
+    expect(media).toContain('uses: actions/cache/restore@v6');
+    expect(media).not.toMatch(/uses: actions\/cache(\/save)?@/);
+    // On main only: a pull request that changes the workflow saves nothing.
+    expect(main).toContain("if: steps.restore.outputs.cache-hit != 'true' && github.ref == 'refs/heads/main'");
   });
 
   it("keeps main's copy fresh: after each merge to main, and by hand", () => {

@@ -1,0 +1,41 @@
+name: Playwright's Chromium, cached
+description: >-
+  Installs the workspace's Playwright Chromium with its system packages, the browser itself from
+  the Actions cache when main's copy has it. RELAY step 95a.
+
+# A pull request can read caches saved on main but not another pull request's, and CI runs on pull
+# requests only, so `.github/workflows/ffmpeg-debs.yml` saves the browser on main after each merge
+# (`save: 'true'`); CI's jobs only restore it. The key is Playwright's version, which names the
+# browser build it installs; `playwright install` downloads only what the restored folder lacks.
+# The system packages still come from apt (`--with-deps`): they are part of the runner, not the cache.
+
+inputs:
+  save:
+    description: "'true' (main's run only): save the browser when the cache lacked it."
+    default: 'false'
+
+runs:
+  using: composite
+  steps:
+    - name: Read Playwright's version
+      id: version
+      shell: bash
+      run: echo "version=$(node -p "require('@playwright/test/package.json').version")" >> "$GITHUB_OUTPUT"
+
+    - name: Restore Playwright's Chromium
+      id: restore
+      uses: actions/cache/restore@v6
+      with:
+        path: ~/.cache/ms-playwright
+        key: playwright-${{ runner.os }}-${{ steps.version.outputs.version }}
+
+    - name: Install Playwright's Chromium
+      shell: bash
+      run: pnpm exec playwright install --with-deps chromium
+
+    - name: Save Playwright's Chromium
+      if: inputs.save == 'true' && steps.restore.outputs.cache-hit != 'true'
+      uses: actions/cache/save@v6
+      with:
+        path: ~/.cache/ms-playwright
+        key: playwright-${{ runner.os }}-${{ steps.version.outputs.version }}
