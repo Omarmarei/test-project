@@ -47,6 +47,7 @@ import {
   resetSeatRemovals,
   revokeVoucher,
   seatCount,
+  upgradesAlone,
   upgradesLeftAlone,
 } from './licence-admin';
 
@@ -294,9 +295,10 @@ function plural(n: number, word: string): string {
 /**
  * The licences, one line each. A One names the TV it covers first while that TV is on its code
  * (decision 20, Q1): by its seat when `seats` (the household's, by `tvIdHash`) has it, else by its
- * `tvIdHash`.
+ * `tvIdHash`. An upgrade in `alone` (`upgradesAlone`, step 90c1) says it counts for nothing, with
+ * the command that refunds it.
  */
-function licenceLines(rows: readonly LicenceRow[], seats: ReadonlyMap<string, string> = new Map()): string[] {
+function licenceLines(rows: readonly LicenceRow[], seats: ReadonlyMap<string, string> = new Map(), alone: ReadonlySet<bigint> = new Set()): string[] {
   return [
     `licences: ${rows.length}`,
     ...rows.map((row) => {
@@ -308,6 +310,7 @@ function licenceLines(rows: readonly LicenceRow[], seats: ReadonlyMap<string, st
         parts.push(seat === undefined ? `covers TV ${row.coveredTvIdHash} first` : `covers seat ${seat} first`);
       }
       parts.push(row.householdId === null ? 'a TV with no household' : `household ${row.householdId}`);
+      if (alone.has(row.id)) parts.push(`no One beside it, so it counts for nothing: pnpm licence refund --licence ${row.id}`);
       return `  ${parts.join(', ')}`;
     }),
   ];
@@ -424,7 +427,7 @@ async function refundCommand(command: Extract<LicenceCommand, { command: 'refund
     io.err('No licence found.');
     return 1;
   }
-  for (const line of licenceLines(rows)) io.out(line);
+  for (const line of licenceLines(rows, new Map(), await upgradesAlone(client, rows))) io.out(line);
   const ids = rows.map((row) => row.id);
   const already = rows.filter((row) => row.refundedAt !== null).length;
   if (!command.yes) {
@@ -587,7 +590,7 @@ async function lookupCommand(command: Extract<LicenceCommand, { command: 'lookup
     if (typeof home === 'number') return home;
     const licences = await householdLicences(client, home.found.id);
     const seats = new Map(home.found.seats.map((seat) => [seat.tvIdHash, seat.id]));
-    for (const line of [...householdLines(home.found, home.labelKey, io.now()), ...licenceLines(licences, seats)]) io.out(line);
+    for (const line of [...householdLines(home.found, home.labelKey, io.now()), ...licenceLines(licences, seats, await upgradesAlone(client, licences))]) io.out(line);
     io.out(`counts now: ${countsNow(licences, io.now())}`);
     return 0;
   }
@@ -611,7 +614,7 @@ async function lookupCommand(command: Extract<LicenceCommand, { command: 'lookup
     io.err(target.by === 'receipt' && target.store === 'paymentwall' ? 'No licence or website order found.' : 'No licence found.');
     return 1;
   }
-  for (const line of licenceLines(rows)) io.out(line);
+  for (const line of licenceLines(rows, new Map(), await upgradesAlone(client, rows))) io.out(line);
   for (const row of rows) {
     if (row.householdId !== null) io.out(`household ${row.householdId}: ${await seatCount(client, row.householdId)} of ${LICENCE_SEATS_MAX} seats`);
   }

@@ -348,6 +348,16 @@ describe('a purchase at Samsung', () => {
     expect(await licences()).toStrictEqual([row(home.householdId, 'one', 'samsung', 'INV-12', tv), row(home.householdId, 'upgrade', 'samsung', 'INV-13', tv, T0 + DAY)]);
   });
 
+  it('of an upgrade with no One on the code keeps it (a refused one, Samsung’s restore would post again) and it counts for nothing until a One comes (step 90c1)', async () => {
+    const { tv, home } = await seatedHome();
+    samsung.buy('INV-14', home.householdId, 'LABLO_HOME_UPGRADE');
+    samsung.buy('INV-15', home.householdId, 'LABLO_ONE');
+    const alone = tokenDoc(await buy(tv, home, 'samsung', 'upgrade', 'INV-14'));
+    expect([alone.state === 'licensed', alone.codeLicence]).toStrictEqual([false, undefined]);
+    expect(await licences()).toStrictEqual([row(home.householdId, 'upgrade', 'samsung', 'INV-14', tv)]);
+    expect(tokenDoc(await buy(tv, home, 'samsung', 'one', 'INV-15'))).toMatchObject({ state: 'licensed', licence: { kind: 'home' }, codeLicence: { kind: 'home' } });
+  });
+
   it('leaves an invoice Samsung lists as applied unapplied again', async () => {
     const { tv, home } = await seatedHome();
     samsung.buy('INV-3', home.householdId, 'LABLO_HOME', { applied: true });

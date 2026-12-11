@@ -77,14 +77,34 @@ describe('the prices and the switch', () => {
     }
   });
 
-  it('read and check the upgrade’s price, and offer it nowhere (step 90c1 sells it, to a TV’s QR)', () => {
-    const prices = salePricesFrom(env(JSON.stringify({ '*': { currency: 'USD', one: '12.99', home: '24.99', upgrade: '12.00' }, CA: { currency: 'CAD', home: '29.99', upgrade: '14.00' } })));
+  it('read and check the upgrade’s price, and offer it only to a TV’s QR for a household that may upgrade, in Home’s place (step 90c1)', () => {
+    const prices = salePricesFrom(env(JSON.stringify({ '*': { currency: 'USD', one: '12.99', home: '24.99', upgrade: '12.00' }, CA: { currency: 'CAD', home: '29.99', upgrade: '14.00' }, GB: { currency: 'GBP', one: '9.99', home: '19.99' } })));
     expect(prices!.get('*')).toStrictEqual({ currency: 'USD', one: '12.99', home: '24.99', upgrade: '12.00' });
     expect(prices!.get('CA')).toStrictEqual({ currency: 'CAD', home: '29.99', upgrade: '14.00' });
+    const products = (country: string, route: 'code' | 'household', upgrade?: boolean) => saleOffers(prices, country, route, upgrade).map((offer) => [offer.product, offer.amount, offer.currency]);
     for (const route of ['code', 'household'] as const) {
-      expect(saleOffers(prices, 'US', route).map((offer) => offer.product), route).toStrictEqual(['home', 'one']);
-      expect(saleOffers(prices, 'CA', route).map((offer) => offer.product), route).toStrictEqual(['home']);
+      expect(products('US', route), route).toStrictEqual([
+        ['home', '24.99', 'USD'],
+        ['one', '12.99', 'USD'],
+      ]);
+      expect(products('CA', route), route).toStrictEqual([['home', '29.99', 'CAD']]);
     }
+    // A household holding a One and no Home: the upgrade in Home's place, then a One.
+    expect(products('US', 'household', true)).toStrictEqual([
+      ['upgrade', '12.00', 'USD'],
+      ['one', '12.99', 'USD'],
+    ]);
+    expect(products('CA', 'household', true)).toStrictEqual([['upgrade', '14.00', 'CAD']]);
+    // No upgrade price there: Home and One, as before.
+    expect(products('GB', 'household', true)).toStrictEqual([
+      ['home', '19.99', 'GBP'],
+      ['one', '9.99', 'GBP'],
+    ]);
+    // A code is never an upgrade.
+    expect(products('US', 'code', true)).toStrictEqual([
+      ['home', '24.99', 'USD'],
+      ['one', '12.99', 'USD'],
+    ]);
   });
 
   it('sell Egypt’s price only to a TV’s QR, with no default for its codes (decision 20’s Q7)', () => {
@@ -187,8 +207,10 @@ describe('the order’s request', () => {
     // Still exactly those keys.
     expect(orderRequestSchema.safeParse({ product: 'one', lang: 'en', household: HOME, email: 'buyer@example.com' })).toStrictEqual({ success: false });
     expect(orderRequestSchema.safeParse({ product: 'one', household: HOME })).toStrictEqual({ success: false });
-    // Not even a TV's QR orders an upgrade yet (RELAY step 90c1 checks the household holds a One first).
-    expect(orderRequestSchema.safeParse({ product: 'upgrade', lang: 'en', household: HOME })).toStrictEqual({ success: false });
+    // A TV's QR may order the upgrade (step 90c1; the route checks the household holds a One), and nothing else a store doesn't sell.
+    expect(orderRequestSchema.safeParse({ product: 'upgrade', lang: 'en', household: HOME })).toStrictEqual({ success: true, data: { product: 'upgrade', lang: 'en', household: HOME, email: null, gift: false } });
+    for (const product of ['pass', 'lifetime', 'lock', 'UPGRADE', null])
+      expect(orderRequestSchema.safeParse({ product, lang: 'en', household: HOME }), String(product)).toStrictEqual({ success: false });
     expect(orderRequestSchema.safeParse({ lang: 'en', household: HOME })).toStrictEqual({ success: false });
   });
 
@@ -341,15 +363,15 @@ describe('the buy page’s model (step 78w3)', () => {
 });
 
 describe('the sale’s constants', () => {
-  // Decision 20 (step 90b1): the One and the Home, the words drafts until step 90b4. Never an upgrade: the website doesn't sell one.
+  // Decision 20 (step 90b1): the One and the Home, the words drafts until step 90b4; the upgrade, which only a TV's QR sells, since step 90c1.
   it('name each product in the site’s four languages (French and Spanish since step 84e2)', () => {
     expect(SALE_LANGUAGES).toEqual(['en', 'ar', 'fr', 'es']);
     // Step 90b4: the TV's and the buy page's names, and how many TVs each covers.
-    expect(SALE_PRODUCT_NAMES.en).toStrictEqual({ one: 'Lablo: One licence, for 1 TV', home: 'Lablo: Home licence, for up to 5 TVs' });
+    expect(SALE_PRODUCT_NAMES.en).toStrictEqual({ one: 'Lablo: One licence, for 1 TV', home: 'Lablo: Home licence, for up to 5 TVs', upgrade: 'Lablo: One to Home upgrade, for up to 5 TVs' });
     const nb = String.fromCharCode(0xa0);
-    expect(SALE_PRODUCT_NAMES.fr).toStrictEqual({ one: `Lablo${nb}: licence One, pour 1 télé`, home: `Lablo${nb}: licence Home, jusqu’à 5 télés` });
-    expect(SALE_PRODUCT_NAMES.es).toStrictEqual({ one: 'Lablo: licencia One, para 1 televisor', home: 'Lablo: licencia Home, hasta 5 televisores' });
-    expect(SALE_PRODUCT_NAMES.ar).toStrictEqual({ one: 'لابلو: ترخيص لتلفاز واحد', home: 'لابلو: ترخيص لكل أجهزة التلفاز، حتى 5' });
+    expect(SALE_PRODUCT_NAMES.fr).toStrictEqual({ one: `Lablo${nb}: licence One, pour 1 télé`, home: `Lablo${nb}: licence Home, jusqu’à 5 télés`, upgrade: `Lablo${nb}: passage de One à Home, jusqu’à 5 télés` });
+    expect(SALE_PRODUCT_NAMES.es).toStrictEqual({ one: 'Lablo: licencia One, para 1 televisor', home: 'Lablo: licencia Home, hasta 5 televisores', upgrade: 'Lablo: paso de One a Home, hasta 5 televisores' });
+    expect(SALE_PRODUCT_NAMES.ar).toStrictEqual({ one: 'لابلو: ترخيص لتلفاز واحد', home: 'لابلو: ترخيص لكل أجهزة التلفاز، حتى 5', upgrade: 'لابلو: ترقية إلى ترخيص لكل أجهزة التلفاز، حتى 5' });
   });
 
   it('send the buyer back to the buy page, keep an unpaid order 30 days, and limit each address', () => {

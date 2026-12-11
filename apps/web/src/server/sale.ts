@@ -27,7 +27,7 @@
  *   stop link. Without a mail setup (on Vercel until step 34) such an order answers 503.
  */
 import { randomBytes } from 'node:crypto';
-import type { WebProduct } from '@lablo/protocol';
+import type { LicenceProduct, WebProduct } from '@lablo/protocol';
 import { bytes32, LICENCE_PRODUCTS, WEB_PRODUCTS } from '@lablo/protocol';
 import type { PrismaClient } from '../generated/prisma/client';
 import { newBuyerMailId } from './buyer-mail';
@@ -36,7 +36,7 @@ import { db } from './db';
 import { errorKind } from './health';
 import type { BodySchema } from './http';
 import { apiError, clientIp, json, readBody } from './http';
-import { newVoucherCode, voucherHash } from './licence';
+import { newVoucherCode, upgradable, voucherHash } from './licence';
 import { LicenceSetupError } from './licence-setup';
 import type { MailSetup } from './mail';
 import { mailSetup } from './mail';
@@ -101,13 +101,13 @@ const NB = String.fromCharCode(0xa0);
 /**
  * Each product's name in Paymentwall's widget and on its receipt, in the page's language (decision
  * 20, step 90b4): the TV's and the buy page's name (`licence.one`, `buy.one`, …) and how many TVs
- * it covers, as a receipt read alone needs.
+ * it covers, as a receipt read alone needs. The upgrade's (step 90c1) only a TV's QR sells.
  */
-export const SALE_PRODUCT_NAMES: Readonly<Record<SaleLanguage, Readonly<Record<WebProduct, string>>>> = {
-  en: { one: 'Lablo: One licence, for 1 TV', home: 'Lablo: Home licence, for up to 5 TVs' },
-  ar: { one: 'لابلو: ترخيص لتلفاز واحد', home: 'لابلو: ترخيص لكل أجهزة التلفاز، حتى 5' },
-  fr: { one: `Lablo${NB}: licence One, pour 1 télé`, home: `Lablo${NB}: licence Home, jusqu’à 5 télés` },
-  es: { one: 'Lablo: licencia One, para 1 televisor', home: 'Lablo: licencia Home, hasta 5 televisores' },
+export const SALE_PRODUCT_NAMES: Readonly<Record<SaleLanguage, Readonly<Record<LicenceProduct, string>>>> = {
+  en: { one: 'Lablo: One licence, for 1 TV', home: 'Lablo: Home licence, for up to 5 TVs', upgrade: 'Lablo: One to Home upgrade, for up to 5 TVs' },
+  ar: { one: 'لابلو: ترخيص لتلفاز واحد', home: 'لابلو: ترخيص لكل أجهزة التلفاز، حتى 5', upgrade: 'لابلو: ترقية إلى ترخيص لكل أجهزة التلفاز، حتى 5' },
+  fr: { one: `Lablo${NB}: licence One, pour 1 télé`, home: `Lablo${NB}: licence Home, jusqu’à 5 télés`, upgrade: `Lablo${NB}: passage de One à Home, jusqu’à 5 télés` },
+  es: { one: 'Lablo: licencia One, para 1 televisor', home: 'Lablo: licencia Home, hasta 5 televisores', upgrade: 'Lablo: paso de One a Home, hasta 5 televisores' },
 };
 
 /**
@@ -127,7 +127,7 @@ export type SalePrices = ReadonlyMap<string, SaleEntry>;
 
 /** What a country is offered: a product, its price and its currency. */
 export interface SaleOffer {
-  readonly product: WebProduct;
+  readonly product: LicenceProduct;
   readonly amount: string;
   readonly currency: string;
 }
@@ -137,6 +137,9 @@ export interface SaleOffer {
  * the study's anchor, US$24.99 for up to 5 TVs beside US$12.99 for one).
  */
 export const SALE_OFFER_ORDER: readonly WebProduct[] = ['home', 'one'];
+
+/** A TV's QR for a household that may upgrade (step 90c1): the upgrade in Home's place, then a One. */
+export const QR_UPGRADE_ORDER: readonly LicenceProduct[] = ['upgrade', 'one'];
 
 /**
  * Who buys on the website: a code (`/buy`), or a TV's household (its QR, `/buy?h=`, step 78w4a).
@@ -219,16 +222,19 @@ export function resetSalePrices(): void {
 /**
  * What `country` is offered on `route` (its entry, else the default), Home first; nothing while
  * the sale is off. A household-only country's entry offers nothing to a code, and the default
- * doesn't stand in for it (Q7).
+ * doesn't stand in for it (Q7). For a household that may upgrade (`upgrade`: it holds a One and no
+ * Home, `upgradable`, step 90c1), a TV's QR offers the upgrade in Home's place when it has a price
+ * there: it covers the same TVs for less. A code is never offered the upgrade.
  */
-export function saleOffers(prices: SalePrices | null, country: string | null, route: SaleRoute): SaleOffer[] {
+export function saleOffers(prices: SalePrices | null, country: string | null, route: SaleRoute, upgrade = false): SaleOffer[] {
   if (prices === null) return [];
   const own = country === null ? undefined : prices.get(country);
   if (own !== undefined && route === 'code' && HOUSEHOLD_ONLY_COUNTRIES.has(country!)) return [];
   const entry = own ?? prices.get('*');
   if (entry === undefined) return [];
   const offers: SaleOffer[] = [];
-  for (const product of SALE_OFFER_ORDER) {
+  const order: readonly LicenceProduct[] = route === 'household' && upgrade && entry.upgrade !== undefined ? QR_UPGRADE_ORDER : SALE_OFFER_ORDER;
+  for (const product of order) {
     const amount = entry[product];
     if (amount !== undefined) offers.push({ product, amount, currency: entry.currency });
   }
@@ -239,11 +245,27 @@ export function saleOffers(prices: SalePrices | null, country: string | null, ro
 export type SaleModel = { readonly kind: 'off' } | { readonly kind: 'unavailable' } | { readonly kind: 'open'; readonly offers: SaleOffer[] };
 
 /**
- * The buy page's model: `country`'s offers on `route` (possibly none). A refused `LABLO_WEB_PRICES`
+ * Whether the household a TV's QR names (`/buy?h=`) may buy the upgrade (`upgradable`, step 90c1):
+ * false for an id that isn't one. A database failure is logged by its kind and offers no upgrade:
+ * Home and One still sell, and the order route reads the household again.
+ */
+export async function qrUpgradable(client: () => PrismaClient, household: string | null): Promise<boolean> {
+  if (household === null || !isHousehold(household)) return false;
+  try {
+    return await upgradable(client(), household);
+  } catch (error) {
+    console.error(`sale: the buy page could not read the household's licences (${errorKind(error)})`);
+    return false;
+  }
+}
+
+/**
+ * The buy page's model: `country`'s offers on `route` (possibly none), the upgrade among them for a
+ * household that may buy it (`upgrade`, step 90c1). A refused `LABLO_WEB_PRICES`
  * makes the page say "try later" and logs the error's message, which names the variable and never
  * its value; any other failure goes on to Next's error page.
  */
-export function saleModel(prices: () => SalePrices | null, country: string | null, route: SaleRoute): SaleModel {
+export function saleModel(prices: () => SalePrices | null, country: string | null, route: SaleRoute, upgrade = false): SaleModel {
   let read: SalePrices | null;
   try {
     read = prices();
@@ -252,7 +274,7 @@ export function saleModel(prices: () => SalePrices | null, country: string | nul
     console.error(`sale: the buy page's prices refused (${error.name}: ${error.message})`);
     return { kind: 'unavailable' };
   }
-  return read === null ? { kind: 'off' } : { kind: 'open', offers: saleOffers(read, country, route) };
+  return read === null ? { kind: 'off' } : { kind: 'open', offers: saleOffers(read, country, route, upgrade) };
 }
 
 /**
@@ -276,19 +298,32 @@ export function pageOrigin(request: Request): string {
   return new URL(request.url).origin;
 }
 
-/** An order's request: a product and the page's language; for a TV's QR (step 78w4a), its household too. */
-export interface OrderRequest {
-  readonly product: WebProduct;
-  readonly lang: SaleLanguage;
-  /** The household a TV's QR named (`/buy?h=`), or null for an order of a code. */
-  readonly household: string | null;
-  /** The address the code is mailed to (step 87b1), as `normalEmail` keeps it; null when none was given. */
-  readonly email: string | null;
-  /** "It's a gift" (with an address only): the code mail opens for a gift. */
-  readonly gift: boolean;
-}
+/**
+ * An order's request: a product and the page's language; for a TV's QR (step 78w4a), its household
+ * too. Only a TV's QR may ask for the upgrade (step 90c1): a code is a One or a Home.
+ */
+export type OrderRequest =
+  | {
+      readonly product: WebProduct;
+      readonly lang: SaleLanguage;
+      /** An order of a code: no household. */
+      readonly household: null;
+      /** The address the code is mailed to (step 87b1), as `normalEmail` keeps it; null when none was given. */
+      readonly email: string | null;
+      /** "It's a gift" (with an address only): the code mail opens for a gift. */
+      readonly gift: boolean;
+    }
+  | {
+      readonly product: LicenceProduct;
+      readonly lang: SaleLanguage;
+      /** The household a TV's QR named (`/buy?h=`). */
+      readonly household: string;
+      readonly email: null;
+      readonly gift: false;
+    };
 
 const isProduct = (value: unknown): value is WebProduct => (WEB_PRODUCTS as readonly unknown[]).includes(value);
+const isQrProduct = (value: unknown): value is LicenceProduct => (LICENCE_PRODUCTS as readonly unknown[]).includes(value);
 const isLanguage = (value: unknown): value is SaleLanguage => (SALE_LANGUAGES as readonly unknown[]).includes(value);
 /** A household id as the protocol's `bytes32` takes it: 43 base64url characters, the last one canonical (so its hex names it again). */
 const isHousehold = (value: unknown): value is string => bytes32.safeParse(value).success;
@@ -298,19 +333,20 @@ const ORDER_KEYS: ReadonlySet<string> = new Set(['product', 'lang', 'email', 'gi
 
 /**
  * The order's body, checked by hand (only our own page sends it): `product` and `lang`, or exactly
- * those and `household` (step 78w4a, a TV's QR); for an order of a code, also an optional `email`
- * (an address `normalEmail` takes) and `gift` (a boolean, with an address only). Nothing else.
+ * those and `household` (step 78w4a, a TV's QR, whose product may also be the upgrade, step 90c1);
+ * for an order of a code, also an optional `email` (an address `normalEmail` takes) and `gift` (a
+ * boolean, with an address only). Nothing else.
  */
 export const orderRequestSchema: BodySchema<OrderRequest> = {
   safeParse(value) {
     if (!isRecord(value)) return { success: false };
     const { product, lang, household, email, gift } = value;
-    if (!isProduct(product) || !isLanguage(lang)) return { success: false };
+    if (!isLanguage(lang)) return { success: false };
     const keys = Object.keys(value);
     if (keys.includes('household')) {
-      return keys.length === 3 && isHousehold(household) ? { success: true, data: { product, lang, household, email: null, gift: false } } : { success: false };
+      return keys.length === 3 && isQrProduct(product) && isHousehold(household) ? { success: true, data: { product, lang, household, email: null, gift: false } } : { success: false };
     }
-    if (!keys.every((key) => ORDER_KEYS.has(key))) return { success: false };
+    if (!isProduct(product) || !keys.every((key) => ORDER_KEYS.has(key))) return { success: false };
     const address = typeof email === 'string' ? normalEmail(email) : null;
     if (email !== undefined && address === null) return { success: false };
     if (gift !== undefined && (typeof gift !== 'boolean' || address === null)) return { success: false };
@@ -362,7 +398,8 @@ function isUniqueClash(error: unknown): boolean {
  *
  * **For a TV's QR** (`household`, step 78w4a): `{amount, currency, widget}` (201), the widget's
  * `uid` the household (64 hex, the LG's form) and its success URL `/buy?h=<id>&paid=1`; 404 for a
- * household the server doesn't know. No order, no code and nothing written: the pingback's
+ * household the server doesn't know, 409 for the upgrade (step 90c1) to a household that holds no
+ * One or holds a Home (`upgradable`). No order, no code and nothing written: the pingback's
  * household branch (71c2) gives the household the licence, which its TVs' next check reads.
  */
 export async function createOrder(deps: SaleDeps, request: Request): Promise<Response> {
@@ -371,7 +408,8 @@ export async function createOrder(deps: SaleDeps, request: Request): Promise<Res
   const body = await readBody(request, ORDER_BODY_MAX_BYTES, orderRequestSchema);
   if (!body.ok) return body.response;
   const { product, lang, household, email, gift } = body.value;
-  const offer = saleOffers(deps.prices(), requestCountry(request.headers), household === null ? 'code' : 'household').find((one) => one.product === product);
+  // The upgrade is offered here only to ask its price; whether this household may buy it is read below.
+  const offer = saleOffers(deps.prices(), requestCountry(request.headers), household === null ? 'code' : 'household', product === 'upgrade').find((one) => one.product === product);
   if (offer === undefined) return apiError(404, 'not_found');
   const setup = deps.paymentwall();
   // Before any write: without a mail setup, an order given with an address is refused (503).
@@ -382,6 +420,8 @@ export async function createOrder(deps: SaleDeps, request: Request): Promise<Res
     // A TV's QR (step 78w4a): Paymentwall's `uid` is the household, as the LG's, so the pingback's
     // household branch gives it the licence. No order, no code: nothing is written here.
     if ((await client.household.count({ where: { id: household } })) === 0) return apiError(404, 'not_found');
+    // Step 90c1: the upgrade only for a household holding a One and no Home.
+    if (product === 'upgrade' && !(await upgradable(client, household))) return apiError(409, 'conflict');
     const widget = paymentwallWidgetUrl(setup, {
       uid: householdUid(household),
       productId: STORE_PRODUCT_IDS[product],

@@ -336,6 +336,16 @@ export type LicenceOwner = { readonly tvIdHash: string } | { readonly householdI
  * `stackedLicence` of their rows, so a reminder or a sweep sees the end of a pass that has ended.
  * The token's path takes it through `licenceAt`.
  */
+/**
+ * Whether a household may buy the upgrade (decision 20, step 90c1): its own licences, not refunded,
+ * hold a One and no Home, as its TVs' tokens say (`codeLicence` `one`). A TV's own One doesn't
+ * count: an upgrade counts only beside a One of the same owner (`holdingOf`).
+ */
+export async function upgradable(client: PrismaClient, householdId: string): Promise<boolean> {
+  const held = holdingOf(await client.licence.findMany({ where: { householdId, refundedAt: null }, select: { kind: true, until: true, createdAt: true } }));
+  return held.ones > 0 && !held.home;
+}
+
 export async function ownerLicence(client: PrismaClient, owners: readonly LicenceOwner[]): Promise<Licence | null> {
   return stackedLicence(await client.licence.findMany({ where: { refundedAt: null, OR: [...owners] }, select: { kind: true, until: true, createdAt: true } }));
 }
@@ -784,7 +794,8 @@ export async function samsungList(deps: LicenceDeps, request: Request): Promise<
  * the household. The TV becomes the household's payment start (one row per household, the latest
  * start's), which the pingback reads while it is under `PAYMENT_START_MS` old: the licence it
  * writes covers that TV. 204 with no body; 401 for an unknown TV or another auth, 404 for no
- * household, 409 for a TV not seated there. The purchase rate limit.
+ * household, 409 for a TV not seated there, and for `product: 'upgrade'` on a household that
+ * holds no One or holds a Home (`upgradable`, step 90c1). The purchase rate limit.
  */
 export async function startPayment(deps: LicenceDeps, request: Request): Promise<Response> {
   const refused = await limited(deps, request, 'purchase');
@@ -800,6 +811,8 @@ export async function startPayment(deps: LicenceDeps, request: Request): Promise
   if (!sameHash(home.authHash, tokenHash(auth)!)) return refusedBy('unauthorized');
   const seat = await client.seat.findUnique({ where: { tvIdHash }, select: { householdId: true } });
   if (seat?.householdId !== householdId) return refusedBy('elsewhere');
+  // Step 90c1: the upgrade starts only for a code holding a One and no Home; nothing written.
+  if (body.value.product === 'upgrade' && !(await upgradable(client, householdId))) return apiError(409, 'conflict', TV_CORS);
   const at = new Date(deps.now());
   // One statement, so two starts at once leave one row: the later write's.
   await client.$executeRaw`

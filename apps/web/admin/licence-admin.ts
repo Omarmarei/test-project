@@ -81,6 +81,25 @@ export async function upgradesLeftAlone(client: PrismaClient, ids: readonly bigi
 }
 
 /**
+ * The upgrades among `rows` that count for nothing now (step 90c1): not refunded, and no One of
+ * their owner (a household, or a TV's own) is left unrefunded, read from the database rather than
+ * from `rows` alone (a receipt's lookup shows one row). For a lookup's lines.
+ */
+export async function upgradesAlone(client: PrismaClient, rows: readonly LicenceRow[]): Promise<ReadonlySet<bigint>> {
+  const upgrades = rows.filter((row) => row.kind === 'upgrade' && row.refundedAt === null);
+  if (upgrades.length === 0) return new Set();
+  const households = [...new Set(upgrades.flatMap((row) => (row.householdId === null ? [] : [row.householdId])))];
+  const tvs = [...new Set(upgrades.flatMap((row) => (row.householdId === null && row.tvIdHash !== null ? [row.tvIdHash] : [])))];
+  const ones = await client.licence.findMany({
+    where: { refundedAt: null, kind: 'one', OR: [{ householdId: { in: households } }, { householdId: null, tvIdHash: { in: tvs } }] },
+    select: { householdId: true, tvIdHash: true },
+  });
+  const ownerOf = (row: { readonly householdId: string | null; readonly tvIdHash: string | null }): string => (row.householdId === null ? `tv ${row.tvIdHash ?? ''}` : `household ${row.householdId}`);
+  const withOne = new Set(ones.map(ownerOf));
+  return new Set(upgrades.filter((row) => !withOne.has(ownerOf(row))).map((row) => row.id));
+}
+
+/**
  * Refunds these licences at `now`; one refunded already keeps its date. In the same transaction,
  * a website order whose code gave one of them loses its buyer's row (step 87b1: the address and
  * any sealed code). Answers how many licences changed.

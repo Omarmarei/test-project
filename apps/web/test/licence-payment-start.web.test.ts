@@ -96,8 +96,8 @@ const start = (tv: LicenceKeys, home: HouseholdKeys, d: LicenceDeps = deps(), ip
 const starts = () => client.paymentStart.findMany({ orderBy: { householdId: 'asc' }, select: { householdId: true, tvIdHash: true, createdAt: true } });
 
 /** A signed type 0 pingback of a One for the household's 64 hex characters (the LG's and the QR's `uid`), paid at a real price. */
-async function paid(home: HouseholdKeys, ref: string): Promise<void> {
-  const values: Record<string, string> = { uid: Buffer.from(home.householdId, 'base64url').toString('hex'), goodsid: 'LABLO_ONE', slength: '', speriod: '', type: '0', ref, sign_version: '3', REVENUE_PAYMENT: '12.99' };
+async function paid(home: HouseholdKeys, ref: string, goodsid = 'LABLO_ONE', revenue = '12.99'): Promise<void> {
+  const values: Record<string, string> = { uid: Buffer.from(home.householdId, 'base64url').toString('hex'), goodsid, slength: '', speriod: '', type: '0', ref, sign_version: '3', REVENUE_PAYMENT: revenue };
   const base = Object.keys(values)
     .sort()
     .map((name) => `${name}=${values[name]}`)
@@ -205,13 +205,41 @@ describe('a start', () => {
     expect(await starts()).toStrictEqual([]);
   });
 
-  it('refuses a body the protocol refuses (400): no auth, a store and product are dropped', async () => {
+  it('refuses a body the protocol refuses (400): no auth, a product no store sells; a store is dropped', async () => {
     const tv = newTv();
     const home = await code([tv]);
     expect(await answer(startPayment(deps(), request('payment', { tvId: tv.tvId, secret: tv.secret, householdId: home.householdId })))).toStrictEqual(refused(400, 'bad_request'));
     expect(await answer(startPayment(deps(), request('payment', '{"tvId":')))).toStrictEqual(refused(400, 'bad_request'));
+    expect(await answer(startPayment(deps(), request('payment', { ...startBody(tv, home), product: 'pass' })))).toStrictEqual(refused(400, 'bad_request'));
     expect(await starts()).toStrictEqual([]);
     expect(await answer(startPayment(deps(), request('payment', { ...startBody(tv, home), store: 'paymentwall', product: 'one' })))).toStrictEqual(STARTED);
+  });
+
+  it('starts the upgrade only for a code holding a One and no Home (409 otherwise, nothing written); a One or Home starts whatever the code holds (step 90c1)', async () => {
+    const [first, second] = [newTv(), newTv()];
+    const home = await code([first, second]);
+    const upgrade = (tv: LicenceKeys) => answer(startPayment(deps(), request('payment', { ...startBody(tv, home), product: 'upgrade' })));
+    // Nothing held: no upgrade; a One and a Home start.
+    expect(await upgrade(second)).toStrictEqual(refused(409, 'conflict'));
+    expect(await starts()).toStrictEqual([]);
+    for (const product of ['one', 'home']) expect(await answer(startPayment(deps(), request('payment', { ...startBody(second, home), product }))), product).toStrictEqual(STARTED);
+    await client.paymentStart.deleteMany();
+    // A TV's own One (not the code's) is not one to upgrade.
+    await client.licence.create({ data: { tvIdHash: first.tvIdHash, kind: 'one', store: 'fake', receiptHash: 'own-one-90c1', createdAt: new Date(clock) } });
+    expect(await upgrade(second)).toStrictEqual(refused(409, 'conflict'));
+    // The code's One: the upgrade starts, from either TV.
+    const one = await client.licence.create({ data: { householdId: home.householdId, kind: 'one', store: 'fake', receiptHash: 'code-one-90c1', coveredTvIdHash: first.tvIdHash, createdAt: new Date(clock) } });
+    expect(await upgrade(second)).toStrictEqual(STARTED);
+    expect(await upgrade(first)).toStrictEqual(STARTED);
+    expect((await starts()).map((row) => row.tvIdHash)).toStrictEqual([first.tvIdHash]);
+    await client.paymentStart.deleteMany();
+    // The One refunded: none to upgrade.
+    await client.licence.update({ where: { id: one.id }, data: { refundedAt: new Date(clock) } });
+    expect(await upgrade(second)).toStrictEqual(refused(409, 'conflict'));
+    // A One and a Home: Home already covers every TV.
+    await client.licence.createMany({ data: [{ householdId: home.householdId, kind: 'one', store: 'fake', receiptHash: 'code-one-90c1-b', createdAt: new Date(clock) }, { householdId: home.householdId, kind: 'home', store: 'fake', receiptHash: 'code-home-90c1', createdAt: new Date(clock) }] });
+    expect(await upgrade(second)).toStrictEqual(refused(409, 'conflict'));
+    expect(await starts()).toStrictEqual([]);
   });
 
   it('shares the purchase rate limit: 20 in 10 minutes from one address, counted before the body is read', async () => {
@@ -275,6 +303,31 @@ describe('the pingback', () => {
     await paid(home, 'b-resent');
     expect(await covered(home)).toStrictEqual([second.tvIdHash]);
     expect(await states([first, second])).toStrictEqual([trial(ones(1)), licensed('one', ones(1))]);
+  });
+
+  it('an upgrade paid beside the code’s One covers every TV; one paid with no One is kept and counts for nothing (step 90c1)', async () => {
+    const [first, second, third] = [newTv(), newTv(), newTv()];
+    const home = await code([first, second, third]);
+    // No One yet: the upgrade (paid anyway, at Paymentwall) is kept, and covers nobody.
+    await paid(home, 'b-upgrade-alone', 'LABLO_HOME_UPGRADE', '9.99');
+    expect(await client.licence.count({ where: { householdId: home.householdId, kind: 'upgrade' } })).toBe(1);
+    expect(await states([first, second, third])).toStrictEqual([trial(), trial(), trial()]);
+    // The code's One, started on the second TV: it covers that TV, and the upgrade kept turns it into Home.
+    expect(await start(second, home)).toStrictEqual(STARTED);
+    await paid(home, 'b-one-then');
+    expect(await states([first, second, third])).toStrictEqual([licensed('home', { kind: 'home' }), licensed('home', { kind: 'home' }), licensed('home', { kind: 'home' })]);
+  });
+
+  it('the upgrade started, then paid: every TV of the code covered, the One’s TV included', async () => {
+    const [first, second] = [newTv(), newTv()];
+    const home = await code([first, second]);
+    await paid(home, 'b-one-first');
+    expect(await states([first, second])).toStrictEqual([licensed('one', ones(1)), trial(ones(1))]);
+    expect(await answer(startPayment(deps(), request('payment', { ...startBody(second, home), product: 'upgrade' })))).toStrictEqual(STARTED);
+    await paid(home, 'b-upgrade', 'LABLO_HOME_UPGRADE', '9.99');
+    expect(await states([first, second])).toStrictEqual([licensed('home', { kind: 'home' }), licensed('home', { kind: 'home' })]);
+    // Upgraded: a second upgrade doesn't start.
+    expect(await answer(startPayment(deps(), request('payment', { ...startBody(first, home), product: 'upgrade' })))).toStrictEqual(refused(409, 'conflict'));
   });
 });
 

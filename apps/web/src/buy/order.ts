@@ -5,7 +5,7 @@
  * browser, so it can't import `src/server`: `test/buy.test.ts` holds its order id and widget URL
  * to the server's (`pingbackOrderId`, `PAYMENTWALL_WIDGET_URL`).
  */
-import type { WebProduct } from '@lablo/protocol';
+import type { LicenceProduct, WebProduct } from '@lablo/protocol';
 import { bytes32, WEB_PRODUCTS, voucherCode } from '@lablo/protocol';
 
 /** An order's id: `o` and 16 bytes in lowercase hex, as the server makes them (Paymentwall's `uid`). */
@@ -40,9 +40,9 @@ interface Schema<T> {
 
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value);
 
-/** One offer as the server gives it to the page (`sale.ts`'s `SaleOffer`). */
+/** One offer as the server gives it to the page (`sale.ts`'s `SaleOffer`): the upgrade only on a TV's QR (step 90c1). */
 export interface BuyOffer {
-  readonly product: WebProduct;
+  readonly product: LicenceProduct;
   readonly amount: string;
   readonly currency: string;
 }
