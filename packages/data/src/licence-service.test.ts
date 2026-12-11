@@ -912,6 +912,22 @@ describe('LicenceService: the payment start (decision 20, step 90b1)', () => {
     expect(t.sent[0]!.body).not.toContain(CODES[0]!);
   });
 
+  it('names the product last when one is given (the upgrade, step 90c2), and refuses an unknown one, sending nothing', async () => {
+    for (const product of ['upgrade', 'home', 'one'] as const) {
+      const t = await ready();
+      expect(await t.service.paymentStart({ base: BASE, product }), product).toEqual({ ok: true });
+      const body = JSON.parse(t.sent[0]!.body!) as Record<string, unknown>;
+      expect(Object.keys(body), product).toEqual(['tvId', 'secret', 'householdId', 'auth', 'product']);
+      expect(body, product).toEqual({ tvId: SEED_KEYS.tvId, secret: SEED_KEYS.secret, householdId: HOUSEHOLD.householdId, auth: HOUSEHOLD.auth, product });
+      expect(paymentStartRequestSchema.safeParse(body).success, product).toBe(true);
+    }
+    const t = await ready();
+    for (const product of ['pass', 'lifetime', 'Upgrade', '', 'upgrade"}']) {
+      await expect(t.service.paymentStart({ base: BASE, product: product as 'one' }), product).rejects.toThrow(TypeError);
+    }
+    expect(t.sent).toEqual([]);
+  });
+
   it('a kept code with no key (a restore’s): its key derived once and kept, then the start posted', async () => {
     const t = await ready(undefined, { code: CODES[0] });
     expect(await t.service.paymentStart({ base: BASE })).toEqual({ ok: true });

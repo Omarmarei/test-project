@@ -2,7 +2,7 @@ import { randomBytes } from 'node:crypto';
 import type { APIRequestContext, Page } from '@playwright/test';
 import type { HouseholdKeys, LicenceKeys } from '@lablo/crypto';
 import { householdKeys, licenceKeys, sealSeatLabel } from '@lablo/crypto';
-import type { LicenceTokenDoc, WebProduct } from '@lablo/protocol';
+import type { LicenceProduct, LicenceTokenDoc, WebProduct } from '@lablo/protocol';
 import { licenceTokenDocSchema, licenceTokenResponseSchema } from '@lablo/protocol';
 import { LEGAL_CONTACT, legalDoc } from '@lablo/protocol/legal';
 import { misfits } from '../../../e2e/text-fit';
@@ -702,7 +702,7 @@ async function tvCheck(request: APIRequestContext, address: string, tv: LicenceK
 }
 
 /** Presses an offer's button on a TV's page and waits for the tab to reach the widget (as `buy`, with no order and no code). */
-async function buyForTv(page: Page, product: WebProduct): Promise<{ widget: URL; back: string; body: string }> {
+async function buyForTv(page: Page, product: LicenceProduct): Promise<{ widget: URL; back: string; body: string }> {
   let answer: { widget: string } | null = null;
   let body = '';
   await page.route(
@@ -823,8 +823,82 @@ test('a TV’s QR in Arabic from Saudi Arabia: SAR prices, the One’s widget, t
   await expect(root).toHaveAttribute('data-view', 'tvPaid');
   await expect(page.getByTestId('buy-title')).toHaveText(t('ar', 'buy.tvPaidTitle'));
   await fits(page, 'buy-tv-paid-ar');
+
+  // Step 90c1: the code holds a One now, so its QR offers the upgrade in Home's place (SAR, Latin digits), then a One.
+  await page.goto(`/buy?h=${householdId}&lang=ar`);
+  await expect(root).toHaveAttribute('data-view', 'offers');
+  expect(await offerOrder(page)).toStrictEqual(['buy-offer-upgrade', 'buy-offer-one']);
+  await expect(page.getByTestId('buy-offer-upgrade')).toContainText(t('ar', 'buy.upgrade'));
+  await expect(page.getByTestId('buy-offer-upgrade')).toContainText(t('ar', 'buy.upgradeLine'));
+  const upgrade = (await page.getByTestId('buy-upgrade').textContent()) ?? '';
+  expect(upgrade).toContain('45.00');
+  expect(upgrade).not.toMatch(ARABIC_DIGITS);
+  await fits(page, 'buy-tv-upgrade-ar');
+  await desktopShot(page, 'buy-tv-upgrade-ar-desktop');
   forgetStandIn(requests);
 });
+
+test('a TV’s QR on a code holding a One (step 90c1): the upgrade in Home’s place, then a One; its widget, and the upgrade covering every TV on the code; the page fits', async ({ page, request, address, requests }) => {
+  await standIn(page);
+  const { tv: first, householdId, home } = await tvOnCode(request, address);
+  const second = await tvJoins(request, address, home);
+  const ref = `qr${householdId.slice(0, 10)}`;
+  // A fresh code: Home and a One, no upgrade.
+  await page.goto(`/buy?h=${householdId}&lang=en`);
+  const root = buyRoot(page);
+  expect(await offerOrder(page)).toStrictEqual(['buy-offer-home', 'buy-offer-one']);
+  // Its One, bought on the QR and paid: it covers one TV of the two.
+  const one = await buyForTv(page, 'one');
+  expect((await orderPingback(request, address, one.widget.searchParams.get('uid')!, 'LABLO_ONE', '0', `${ref}1`)).status()).toBe(200);
+  const ONE = { kind: 'one', ones: 1 };
+  const states = async (): Promise<string[]> => [(await tvCheck(request, address, first)).state, (await tvCheck(request, address, second)).state].sort();
+  expect(await tvCheck(request, address, first)).toMatchObject({ codeLicence: ONE, seats: 2 });
+  expect((await states()).filter((state) => state === 'licensed')).toHaveLength(1);
+
+  // The QR again: the upgrade first, at its own price, then a One; no Home.
+  await page.goto(`/buy?h=${householdId}&lang=en`);
+  await expect(root).toHaveAttribute('data-view', 'offers');
+  expect(await offerOrder(page)).toStrictEqual(['buy-offer-upgrade', 'buy-offer-one']);
+  await expect(page.getByTestId('buy-offer-upgrade')).toContainText(t('en', 'buy.upgrade'));
+  await expect(page.getByTestId('buy-offer-upgrade')).toContainText(t('en', 'buy.upgradeLine'));
+  await expect(page.getByTestId('buy-upgrade')).toHaveText(t('en', 'buy.buy', { price: '$12.00' }));
+  await expect(page.getByTestId('buy-one')).toHaveText(t('en', 'buy.buy', { price: '$12.99' }));
+  // Home's accent on the upgrade's card (it buys Home's cover), the hairline on the One's.
+  expect(await borderColor(page, 'buy-offer-upgrade')).toBe(ACCENT);
+  expect(await borderColor(page, 'buy-offer-one')).toBe(HAIRLINE);
+  await fits(page, 'buy-tv-upgrade-en');
+  await desktopShot(page, 'buy-tv-upgrade-en-desktop');
+
+  // The upgrade's widget: Paymentwall's product LABLO_HOME_UPGRADE at $12.00, for the household.
+  const bought = await buyForTv(page, 'upgrade');
+  expect(bought.body).toBe(`{"product":"upgrade","lang":"en","household":"${householdId}"}`);
+  const hex = Buffer.from(householdId, 'base64url').toString('hex');
+  const params = bought.widget.searchParams;
+  expect([params.get('uid'), params.get('ag_external_id'), params.get('amount'), params.get('currencyCode'), params.get('lang')]).toStrictEqual([hex, 'LABLO_HOME_UPGRADE', '12.00', 'USD', 'en']);
+  expect(bought.back).toBe(`/buy?h=${householdId}&paid=1&lang=en`);
+
+  // Paid: both TVs licensed, the code a Home; its QR offers no upgrade any more.
+  expect((await orderPingback(request, address, hex, 'LABLO_HOME_UPGRADE', '0', `${ref}2`)).status()).toBe(200);
+  expect(await states()).toStrictEqual(['licensed', 'licensed']);
+  expect(await tvCheck(request, address, second)).toMatchObject({ codeLicence: { kind: 'home' } });
+  await page.goto(`/buy?h=${householdId}&lang=en`);
+  expect(await offerOrder(page)).toStrictEqual(['buy-offer-home', 'buy-offer-one']);
+  forgetStandIn(requests);
+});
+
+/** A shot at a desktop's width, its text in its boxes (step 90c1), then back to the phone's. */
+async function desktopShot(page: Page, name: string): Promise<void> {
+  const size = page.viewportSize()!;
+  await page.setViewportSize({ width: 1280, height: 900 });
+  expect(await misfits(page, '[data-testid=buy]')).toEqual([]);
+  await shot(page, name);
+  await page.setViewportSize(size);
+}
+
+/** The offers' cards on the page, in order. */
+function offerOrder(page: Page): Promise<string[]> {
+  return page.locator('[data-testid^=buy-offer-]').evaluateAll((cards) => cards.map((card) => card.getAttribute('data-testid') ?? ''));
+}
 
 test('from Egypt: no code on sale, but a TV’s QR sells at Egypt’s price (decision 20’s Q7, step 90b4)', async ({ page, request, address }) => {
   await page.context().setExtraHTTPHeaders({ 'x-forwarded-for': address, 'x-vercel-ip-country': 'EG' });

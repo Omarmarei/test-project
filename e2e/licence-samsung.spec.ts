@@ -401,6 +401,90 @@ test('a code whose purchase list holds an applied One (Samsung sells it once per
   expect(errors).toEqual([]);
 });
 
+test("a One code on Samsung (step 90c2): an uncovered TV sees the upgrade in Home's place and One; covered, the upgrade alone; it buys the upgrade: `buyItem` with our upgrade item, its invoice posted as `upgrade`; then Home (en-US)", async ({ page }) => {
+  test.setTimeout(240_000);
+  const errors = trackErrors(page);
+  const remote = new RemoteDriver(page);
+  await onSamsung(page, remote, 'en-US', 'US');
+  const buy = page.getByTestId('licence-buy');
+  const price = FAKE_SAMSUNG_PRICES.US!;
+  const one = { kind: 'one', ones: 1 } as const;
+  const upgradeText = await samsungPriceText(page, price.upgrade, price.currency);
+
+  await test.step('"Make a Lablo code" on a code holding a One, two TVs on it, this one uncovered', async () => {
+    config.licence.household = { state: 'trial', trialEnds: Date.now() + 40 * DAY, seats: 2, codeLicence: one };
+    await openLicence(remote, 'RIGHT');
+    await remote.go('RIGHT', 'licence/actions/1');
+    await remote.press('OK');
+    await expect.poll(() => focus(page), { timeout: 30_000 }).toBe('licence-code/actions/0');
+    await remote.press('OK');
+    await expect.poll(() => focus(page)).toBe('licence/actions/1');
+    expect(await licence(page)).toMatchObject({ state: 'trial', household: true, seats: 2, code: one });
+  });
+
+  await test.step('uncovered: "Buy a licence", then the upgrade at its price and One; the focus on the upgrade (two TVs)', async () => {
+    for (let i = 2; i <= 3; i++) await remote.go('RIGHT', `licence/actions/${i}`);
+    expect(await text(page, 'licence-buy')).toBe(ENGLISH['licence.buy']);
+    await remote.press('OK');
+    await expect.poll(() => focus(page), { timeout: 30_000 }).toBe('licence-buy/offers/0');
+    await expect(buy).toHaveAttribute('data-count', '2');
+    expect(await offers(page)).toEqual([
+      [ENGLISH['licence.upgrade'], upgradeText],
+      [ENGLISH['licence.one'], await samsungPriceText(page, price.one, price.currency)],
+    ]);
+    expect(await text(page, 'licence-buy-offer-0')).toContain(ENGLISH['licence.buyUpgradeLine']);
+    await page.screenshot({ path: path.join(SHOTS, 'licence-samsung-en-upgrade-offers.png') });
+    expect((await samsungRecord(page)).buys).toEqual([]);
+    await remote.go('BACK', 'licence/actions/3');
+  });
+
+  await test.step('covered by the One (a check says so): "Upgrade to Home", then the upgrade alone', async () => {
+    config.licence.next = { state: 'licensed', licence: one, seats: 2, codeLicence: one };
+    for (let i = 2; i >= 0; i--) await remote.go('LEFT', `licence/actions/${i}`);
+    expect(await text(page, 'licence-check')).toBe(ENGLISH['licence.check']);
+    await remote.press('OK');
+    await expect.poll(() => licence(page).then((v) => (v === null ? null : [v.state, v.ends])), { timeout: 30_000 }).toEqual(['licensed', null]);
+    await expect(page.getByTestId('licence')).toHaveAttribute('data-state', 'licensed');
+    expect(await testIds(page, '.licence__buttons [data-testid]')).toEqual(['licence-check', 'licence-show', 'licence-tvs', 'licence-buy', 'licence-close']);
+    expect(await text(page, 'licence-buy')).toBe(ENGLISH['licence.upgrade']);
+    await remote.expectFocus('licence/actions/0');
+    for (let i = 1; i <= 3; i++) await remote.go('RIGHT', `licence/actions/${i}`);
+    await remote.press('OK');
+    await expect.poll(() => focus(page), { timeout: 30_000 }).toBe('licence-buy/offers/0');
+    await expect(buy).toHaveAttribute('data-count', '1');
+    expect(await offers(page)).toEqual([[ENGLISH['licence.upgrade'], upgradeText]]);
+    await page.screenshot({ path: path.join(SHOTS, 'licence-samsung-en-upgrade-covered.png') });
+  });
+
+  await test.step("the upgrade bought: `buyItem` with our upgrade item and the household's id, its invoice posted as `upgrade`; Home, no \"Buy a licence\"", async () => {
+    const home = household();
+    config.licence.purchase = { state: 'licensed', licence: { kind: 'home' }, seats: 2, codeLicence: { kind: 'home' } };
+    config.licence.next = { state: 'licensed', licence: { kind: 'home' }, seats: 2, codeLicence: { kind: 'home' } };
+    await remote.press('OK');
+    await expect.poll(() => focus(page), { timeout: 60_000 }).toMatch(/^licence\/actions\//);
+    expect((await samsungRecord(page)).buys).toEqual([
+      {
+        appId: APP_ID,
+        zone: ZONE,
+        details: { OrderItemID: FAKE_SAMSUNG_ITEMS.upgrade.id, OrderTitle: FAKE_SAMSUNG_ITEMS.upgrade.title, OrderTotal: String(price.upgrade), OrderCurrencyID: price.currency, OrderCustomID: home },
+      },
+    ]);
+    const invoices = await samsungInvoices(page);
+    expect(invoices.map((i) => [i.customId, i.ItemID])).toEqual([[home, FAKE_SAMSUNG_ITEMS.upgrade.id]]);
+    // "Make a Lablo code"'s create, then the offer's (harmless with a code: buy.ts).
+    expect(statuses(LICENCE_HOUSEHOLD_PATH)).toEqual([200, 200]);
+    expect(statuses(LICENCE_PURCHASE_PATH)).toEqual([200]);
+    expect(bodies(LICENCE_PURCHASE_PATH).map((b) => [b.householdId, b.store, b.product, b.country, b.receipt])).toEqual([[home, 'samsung', 'upgrade', 'US', invoices[0]!.InvoiceID]]);
+    expect(config.licence.households.get(home)?.licence).toEqual({ kind: 'home' });
+    expect(await text(page, 'licence-heading')).toBe(ENGLISH['licence.home']);
+    expect(await text(page, 'licence-bought-line')).toBe(ENGLISH['licence.thanks']);
+    expect(await testIds(page, '.licence__buttons [data-testid]')).toEqual(['licence-check', 'licence-show', 'licence-tvs', 'licence-close']);
+    expect(await licence(page)).toMatchObject({ state: 'licensed', ends: null, household: true, code: { kind: 'home' } });
+  });
+
+  expect(errors).toEqual([]);
+});
+
 test("no shelf: a TV country that isn't two letters, then no key from the server; the shelf once both are right (en-US)", async ({ page }) => {
   test.setTimeout(180_000);
   const errors = trackErrors(page);

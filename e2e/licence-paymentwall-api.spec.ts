@@ -1,3 +1,4 @@
+import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { createRequire } from 'node:module';
 import path from 'node:path';
@@ -21,6 +22,7 @@ import { leaks } from './no-plaintext';
 import { addXtreamAndWatch, settled, trackErrors } from './onboard';
 import { RemoteDriver } from './remote-driver';
 import { openSettings, settingsRow, toSettingsRow } from './settings-rows';
+import { checkNow, makeCode, tvOn } from './two-tvs';
 
 /**
  * RELAY step 75a2b: the LG's purchase against the real API (`next start` and `lablo_e2e`, through
@@ -257,14 +259,18 @@ for (const { locale, tag } of [
         expect(answered.map((f) => f.status)).toEqual(answered.map(() => 200));
       });
 
-      await test.step('"Done": the page says licensed with no end, and thanks', async () => {
+      await test.step('"Done": the page says licensed with no end, and thanks; its Buy button offers the upgrade (step 90c2)', async () => {
         await remote.press('OK');
         await expect.poll(() => focus(page)).toMatch(/^licence\/actions\//);
         expect(await text(page, 'licence-heading')).toBe(words['licence.one']);
         expect(await text(page, 'licence-line')).toBe(words['licence.oneLine']);
         expect(await text(page, 'licence-bought-line')).toBe(words['licence.thanks']);
-        expect(await testIds(page, '.licence__buttons [data-testid]')).toEqual(['licence-check', 'licence-show', 'licence-tvs', 'licence-close']);
+        expect(await testIds(page, '.licence__buttons [data-testid]')).toEqual(['licence-check', 'licence-show', 'licence-tvs', 'licence-buy', 'licence-close']);
+        expect(await text(page, 'licence-buy')).toBe(words['licence.upgrade']);
         expect(await licence(page)).toMatchObject({ state: 'licensed', ends: null, seats: 1, household: true });
+        // The focus is back on the button it bought from, "Upgrade to Home" now; "Close" is after it.
+        await remote.expectFocus('licence/actions/3');
+        await remote.go(next, 'licence/actions/4');
         await remote.go('OK', settingsRow('licence'));
       });
 
@@ -285,3 +291,130 @@ for (const { locale, tag } of [
     expect(errors).toEqual([]);
   });
 }
+
+const ROOT = path.resolve(import.meta.dirname, '..');
+
+/** One voucher of `kind`, made as support makes one: `pnpm licence voucher --kind <kind> --yes` on `lablo_e2e`. */
+function makeVoucher(kind: 'one' | 'home'): string {
+  const tsx = createRequire(path.join(ROOT, 'package.json')).resolve('tsx/cli');
+  const result = spawnSync(process.execPath, [tsx, 'apps/web/admin/licence.ts', 'voucher', '--kind', kind, '--yes'], {
+    cwd: ROOT,
+    env: { ...process.env, DATABASE_URL: withDatabase(serverUrl(), E2E_DATABASE) },
+    encoding: 'utf8',
+    timeout: 120_000,
+  });
+  const output = `${result.stdout}${result.stderr}`;
+  expect(result.status, output).toBe(0);
+  const code = /^\s+([0-9A-HJKMNP-TV-Z]{12})\s*$/m.exec(result.stdout)?.[1];
+  expect(code, output).toBeDefined();
+  return code!;
+}
+
+/**
+ * RELAY step 90c2, the upgrade on the LG: the TV (en-US, `?store=paymentwall`) makes a Lablo code
+ * on the real routes, and a One voucher typed on it (posted by the test with the TV's own keys, as
+ * its create sent them) goes to the code and covers it. Its checks then reach the real server.
+ */
+async function coveredByOne(page: Page, front: ApiFront, tag: string): Promise<{ tv: ReturnType<typeof tvOn>; householdId: string; tvIdHash: string; redeem: (kind: 'one' | 'home') => Promise<void> }> {
+  const tv = tvOn('B', page, 'en-US');
+  front.serve(devSignedAnswer(doc({ licence: lockingLicence(42, Date.now() - DAY) })));
+  await page.route(CHECK, (route) => route.abort());
+  const live = await addXtreamAndWatch(tv.remote, { host, username: U, password: P }, `device=e2e-api-90c2-${tag}-${Date.now()}&api=${encodeURIComponent(front.origin)}&locale=en-US&store=paymentwall`);
+  await settled(live);
+  await expect.poll(() => licence(page).then((v) => v?.state ?? null), { timeout: 20_000 }).toBe('trial');
+  const householdId = householdKeys(await deriveHouseholdKey(await makeCode(tv))).householdId;
+  const made = JSON.parse(front.received.find((r) => r.path === '/v1/licence/household' && r.method === 'POST')!.body.toString('utf8')) as Record<string, unknown>;
+  const redeem = async (kind: 'one' | 'home'): Promise<void> => {
+    const body = { tvId: made.tvId, secret: made.secret, platform: made.platform, appVersion: made.appVersion, code: makeVoucher(kind) };
+    const answer = await fetch(`${front.origin}/v1/licence/redeem`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+    expect(answer.status, kind).toBe(200);
+  };
+  await redeem('one');
+  await page.unroute(CHECK);
+  expect(await checkNow(page)).toMatchObject({ state: 'licensed', ends: null, kind: 'one', household: true, code: { kind: 'one', ones: 1 } });
+  return { tv, householdId, tvIdHash: tokenHash(String(made.tvId))!, redeem };
+}
+
+/** From the Licence page's second button (where "Make a Lablo code" leaves it) to the fourth: "Upgrade to Home". */
+async function toUpgrade(tv: ReturnType<typeof tvOn>): Promise<void> {
+  await tv.remote.go('RIGHT', 'licence/actions/2');
+  await tv.remote.go('RIGHT', 'licence/actions/3');
+  expect(await text(tv.page, 'licence-buy')).toBe(ENGLISH['licence.upgrade']);
+  await tv.remote.go('OK', 'licence-buy/offers/0');
+  expect(await offers(tv.page)).toEqual([[ENGLISH['licence.upgrade'], '$12.00']]);
+}
+
+test("the upgrade on Paymentwall (step 90c2): a TV its One covers buys it; the start names it; it waits past its own One until the pingback makes the code's Home (en-US)", async ({ page }) => {
+  test.setTimeout(300_000);
+  const traffic = await servePaymentwall(page);
+  const buy = page.getByTestId('licence-buy');
+  await withFront(async (front) => {
+    const { tv, householdId, tvIdHash } = await coveredByOne(page, front, 'pw');
+    const posts = (to: string) => front.forwarded.filter((f) => f.path === to && f.method === 'POST');
+    let form = { productId: '', userId: '' };
+
+    await test.step('"Upgrade to Home": the upgrade alone; the start names it (204); the form sells it', async () => {
+      await toUpgrade(tv);
+      await page.screenshot({ path: path.join(ROOT, 'artifacts/screenshots/licence-upgrade-en-paymentwall.png') });
+      await tv.remote.press('OK');
+      await expect(page.locator('#pw_smart_wrapper')).toBeVisible({ timeout: 60_000 });
+      const starts = front.received.filter((r) => r.path === '/v1/licence/payment' && r.method === 'POST').map((r) => JSON.parse(r.body.toString('utf8')) as Record<string, unknown>);
+      expect(starts.map((s) => [s.householdId, s.product])).toEqual([[householdId, 'upgrade']]);
+      expect(posts('/v1/licence/payment').map((f) => f.status)).toEqual([204]);
+      expect(await paymentStart(householdId)).toBe(tvIdHash);
+      const forms = (await paymentwallRecord(page))?.forms ?? [];
+      expect(forms).toEqual([{ productId: 'LABLO_HOME_UPGRADE', userId: Buffer.from(householdId, 'base64url').toString('hex') }]);
+      form = forms[0]!;
+    });
+
+    await test.step('paid and closed: its checks still say its own One, so it waits', async () => {
+      await tv.remote.press('OK');
+      await expect(page.locator('#pw_smart_wrapper')).toHaveAttribute('data-state', 'paid');
+      await tv.remote.press('OK');
+      await expect(page.locator('#pw_smart_wrapper')).toHaveCount(0);
+      await expect(buy).toHaveAttribute('data-phase', 'confirming');
+      const before = posts('/v1/licence/check').length;
+      await expect.poll(() => posts('/v1/licence/check').length, { timeout: 30_000 }).toBeGreaterThan(before);
+      expect(await licence(page)).toMatchObject({ state: 'licensed', ends: null, kind: 'one', code: { kind: 'one', ones: 1 } });
+      await expect(buy).toHaveAttribute('data-phase', 'confirming');
+    });
+
+    await test.step("the upgrade's pingback: the code holds a Home; the next check ends the wait, with the thanks", async () => {
+      const ref = `u${String(Date.now()).slice(-9)}`;
+      expect(await pingback({ uid: form.userId, goodsid: form.productId, slength: '', speriod: '', type: '0', ref, sign_version: '3', REVENUE_PAYMENT: '12.00' })).toEqual({ status: 200, body: 'OK' });
+      expect((await licences(householdId)).map((l) => l.kind)).toEqual(['one', 'upgrade']);
+      await expect.poll(() => focus(page), { timeout: 30_000 }).toMatch(/^licence\/actions\//);
+      expect(await text(page, 'licence-heading')).toBe(ENGLISH['licence.home']);
+      expect(await text(page, 'licence-bought-line')).toBe(ENGLISH['licence.thanks']);
+      expect(await testIds(page, '.licence__buttons [data-testid]')).toEqual(['licence-check', 'licence-show', 'licence-tvs', 'licence-close']);
+      expect(await licence(page)).toMatchObject({ state: 'licensed', ends: null, kind: 'home', code: { kind: 'home' } });
+    });
+    expect(posts('/v1/licence/purchase')).toEqual([]);
+    expect(tv.errors).toEqual([]);
+  });
+  expect(traffic.google).toEqual([]);
+});
+
+test('the upgrade refused at its start (step 90c2): the code holds a Home by then; the real start answers 409, no form opens, the Licence page says Home (en-US)', async ({ page }) => {
+  test.setTimeout(300_000);
+  await servePaymentwall(page);
+  await withFront(async (front) => {
+    const { tv, householdId, redeem } = await coveredByOne(page, front, 'pw409');
+    // The TV hears nothing more until it buys: a Home voucher (another TV's, as far as it knows) makes the code's Home.
+    await page.route(CHECK, (route) => route.abort());
+    await redeem('home');
+    expect((await licences(householdId)).map((l) => l.kind)).toEqual(['one', 'home']);
+    await toUpgrade(tv);
+    await tv.remote.press('OK');
+    await expect.poll(() => front.forwarded.filter((f) => f.path === '/v1/licence/payment' && f.method === 'POST').map((f) => f.status), { timeout: 60_000 }).toEqual([409]);
+    const starts = front.received.filter((r) => r.path === '/v1/licence/payment' && r.method === 'POST').map((r) => (JSON.parse(r.body.toString('utf8')) as Record<string, unknown>).product);
+    expect(starts).toEqual(['upgrade']);
+    await expect.poll(() => focus(page), { timeout: 30_000 }).toMatch(/^licence\/actions\//);
+    expect(await text(page, 'licence-heading')).toBe(ENGLISH['licence.home']);
+    await expect(page.getByTestId('licence-bought-line')).toHaveCount(0);
+    expect(await testIds(page, '.licence__buttons [data-testid]')).toEqual(['licence-check', 'licence-show', 'licence-tvs', 'licence-close']);
+    expect((await paymentwallRecord(page))?.forms ?? []).toEqual([]);
+    expect(await licence(page)).toMatchObject({ state: 'licensed', kind: 'home', code: { kind: 'home' } });
+    expect(tv.errors).toEqual([]);
+  });
+});

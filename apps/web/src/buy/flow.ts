@@ -5,7 +5,7 @@
  * `/buy?order=<id>`. For a TV's QR (`/buy?h=<household>`, step 78w4a): the widget for that
  * household, nothing kept, and no poll (the TV is where the licence shows).
  */
-import type { WebProduct } from '@lablo/protocol';
+import type { LicenceProduct, WebProduct } from '@lablo/protocol';
 import type { BuyApi } from '../phone/api';
 import type { Lang } from '../phone/lang';
 import type { KeptOrder, StorageOf } from './keep';
@@ -21,7 +21,7 @@ export type BuyView =
   /** The offers, to pick one. */
   | { readonly kind: 'offers' }
   /** The order is being made. */
-  | { readonly kind: 'ordering'; readonly product: WebProduct }
+  | { readonly kind: 'ordering'; readonly product: LicenceProduct }
   /** The code is kept; the tab is on its way to the widget. */
   | { readonly kind: 'leaving' }
   /** This browser can't keep the code, so no payment started. */
@@ -74,7 +74,7 @@ export function firstView(order: string | null, household: string | null, paid: 
  * kept: there's no code, since the licence goes to the household. The server not knowing the
  * household (404) is `tvLink`.
  */
-export async function startTvOrder(api: BuyApi, product: WebProduct, lang: Lang, household: string): Promise<StartResult> {
+export async function startTvOrder(api: BuyApi, product: LicenceProduct, lang: Lang, household: string): Promise<StartResult> {
   const answer = await api.tvOrder(product, lang, household);
   if (answer.ok) return { kind: 'leave', widget: answer.value.widget };
   return { kind: answer.error === 'limited' ? 'limited' : answer.error === 'gone' ? 'tvLink' : 'failed' };

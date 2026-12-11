@@ -185,9 +185,12 @@ for (const { locale, tag } of [
         await toSettingsRow(remote, 'licence');
         await remote.go('OK', 'licence/actions/0');
       };
-      /** From the page's button `at` to "Close" (the fourth), then out of Settings to the live list. */
+      /**
+       * From the page's button `at` to "Close" (the fifth: the One covers this TV, so "Upgrade to
+       * Home" is the fourth, step 90c2), then out of Settings to the live list.
+       */
       const leave = async (at: number): Promise<void> => {
-        for (let i = at + 1; i <= 3; i++) await remote.go(next, `licence/actions/${i}`);
+        for (let i = at + 1; i <= 4; i++) await remote.go(next, `licence/actions/${i}`);
         await remote.go('OK', settingsRow('licence'));
         await remote.press('BACK');
         await expect.poll(() => focus(page)).toMatch(/^live\//);
@@ -245,7 +248,8 @@ for (const { locale, tag } of [
         await openPage();
         expect(await text(page, 'licence-heading')).toBe(words['licence.one']);
         expect(await text(page, 'licence-line')).toBe(words['licence.oneLine']);
-        expect(await testIds(page, '.licence__buttons [data-testid]')).toEqual(['licence-check', 'licence-show', 'licence-tvs', 'licence-close']);
+        expect(await testIds(page, '.licence__buttons [data-testid]')).toEqual(['licence-check', 'licence-show', 'licence-tvs', 'licence-buy', 'licence-close']);
+        expect(await text(page, 'licence-buy')).toBe(words['licence.upgrade']);
         await remote.go(next, 'licence/actions/1');
         await remote.press('OK');
         await expect(page.getByTestId('licence-code-screen')).toBeVisible({ timeout: 30_000 });

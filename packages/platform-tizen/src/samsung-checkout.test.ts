@@ -91,6 +91,8 @@ interface Item {
 
 const ONE: Item = { ItemID: 'LABLO_ONE', ItemTitle: 'Lablo One', Price: 12.99, CurrencyID: 'USD' };
 const HOME: Item = { ItemID: 'LABLO_HOME', ItemTitle: 'Lablo Home', Price: 24.99, CurrencyID: 'USD' };
+/** The upgrade (step 90c2), as the DPI portal lists it. */
+const UPGRADE: Item = { ItemID: 'LABLO_HOME_UPGRADE', ItemTitle: 'Lablo One to Home', Price: 12, CurrencyID: 'USD' };
 
 /** A product list's answer as `getProductsList` gives it: `apiResult`, a JSON string. */
 function productList(items: readonly Item[], fields: Record<string, unknown> = {}): SamsungListData {
@@ -166,7 +168,15 @@ describe('the Samsung store: the shelf', () => {
     expect(server.asks).toEqual([{ list: 'products', country: 'AE' }]);
     expect(fake.named('getProductsList')).toEqual([[KEY.appId, 'AE', SAMSUNG_PAGE_SIZE, 1, KEY.checkValue, 'DEV']]);
     expect(SAMSUNG_PAGE_SIZE).toBe(100);
-    expect(SAMSUNG_PRODUCT_IDS).toEqual({ one: 'LABLO_ONE', home: 'LABLO_HOME' });
+    expect(SAMSUNG_PRODUCT_IDS).toEqual({ one: 'LABLO_ONE', home: 'LABLO_HOME', upgrade: 'LABLO_HOME_UPGRADE' });
+  });
+
+  it('lists the upgrade where Samsung sells it (step 90c2), after One and Home, and buys it by its item', async () => {
+    const fake = fakeBilling({ products: productList([UPGRADE, HOME, ONE]), buy: { payResult: 'SUCCESS', payDetail: JSON.stringify({ InvoiceID: 'DP-up' }) } });
+    const store = createSamsungStore({ billing: fake.billing, keys: fakeKeys().keys });
+    expect(await store.products()).toEqual({ country: 'AE', offers: [{ product: 'one', price: '$12.99' }, { product: 'home', price: '$24.99' }, { product: 'upgrade', price: '$12.00' }] });
+    expect(await store.buy('upgrade', ID)).toEqual({ ok: true, receipt: 'DP-up' });
+    expect(JSON.parse(fake.named('buyItem')[0]![2] as string)).toMatchObject({ OrderItemID: 'LABLO_HOME_UPGRADE', OrderTitle: 'Lablo One to Home', OrderTotal: '12', OrderCurrencyID: 'USD' });
   });
 
   it('reads an answer given as an object, and a status given as a number', async () => {

@@ -9,13 +9,15 @@ import type { Grid } from './guide-grid';
 import { focused, readGrid as readAny } from './guide-grid';
 import { ordered } from './live-rows';
 import { addXtreamAndWatch, settled, trackErrors } from './onboard';
+import { startTime } from './reminder-clock';
 import { RemoteDriver } from './remote-driver';
 import { openSettings, settingsRow, toSettingsRow } from './settings-rows';
 import { misfits } from './text-fit';
 
 /**
  * RELAY step 68b2: Settings › "Reminders", on `page.clock` (installed before the start, so the
- * jumps fire the app's timers), on the mock's panel in English and Arabic:
+ * jumps fire the app's timers; started past a slot's end when one is near, step 90c0's
+ * `startTime`), on the mock's panel in English and Arabic:
  * - two reminders made in the guide (the first channel's next two programmes, as
  *   `reminders.spec.ts` makes them);
  * - the page lists both in order: each title, and under it the channel, the day and the times;
@@ -90,7 +92,7 @@ for (const { locale, tag } of [
   test(`Settings › "Reminders": lists them, Cancel keeps one, "Remove reminder" takes it out and its alert with it (${locale})`, async ({ page }) => {
     test.setTimeout(180_000);
     const errors = trackErrors(page);
-    await page.clock.install();
+    await page.clock.install({ time: startTime(ordered[0]!) });
     const remote = new RemoteDriver(page);
     const live = await addXtreamAndWatch(remote, { host, username: U, password: P }, `locale=${locale}`);
     await settled(live);

@@ -19,7 +19,8 @@ import type { Lang } from '../../phone/lang';
 import { pickLang } from '../../phone/lang';
 import { requestCountry } from '../../server/config';
 import { mailOffered } from '../../server/mail';
-import { saleModel, salePrices } from '../../server/sale';
+import { db } from '../../server/db';
+import { qrUpgradable, saleModel, salePrices } from '../../server/sale';
 import { SiteFooter } from '../../ui/SiteFooter';
 
 interface PageProps {
@@ -38,15 +39,18 @@ export async function generateMetadata(props: PageProps): Promise<Metadata> {
 export default async function Page(props: PageProps): Promise<ReactNode> {
   const lang = await langOf(props);
   const query = await props.searchParams;
-  // A TV's QR (`?h=`) is the household route, whose prices a household-only country sells too (Q7, step 90b4).
-  const model = saleModel(() => salePrices(), requestCountry(await headers()), first(query.h) === null ? 'code' : 'household');
+  // A TV's QR (`?h=`) is the household route, whose prices a household-only country sells too (Q7,
+  // step 90b4), and the upgrade to a household holding a One (step 90c1).
+  const household = first(query.h);
+  const upgrade = household !== null && (await qrUpgradable(db, household));
+  const model = saleModel(() => salePrices(), requestCountry(await headers()), household === null ? 'code' : 'household', upgrade);
   if (model.kind === 'off') notFound();
   return (
     <BuyPage
       lang={lang}
       model={model}
       order={first(query.order)}
-      household={first(query.h)}
+      household={household}
       paid={first(query.paid) === '1'}
       mail={mailOffered()}
       contact={LEGAL_CONTACT}

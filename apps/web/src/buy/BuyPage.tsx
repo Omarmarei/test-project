@@ -20,7 +20,7 @@
  * work and offers the code's sale instead. (Step 87f2's reminders box there, from the QR's `&m=`,
  * went with decision 20's Q6, step 90b4: an `m` left in an old QR is ignored.)
  */
-import type { WebProduct } from '@lablo/protocol';
+import type { LicenceProduct } from '@lablo/protocol';
 import type { ReactNode } from 'react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { BuyApi } from '../phone/api';
@@ -61,8 +61,8 @@ export interface BuyPageProps {
   readonly api?: BuyApi;
 }
 
-const NAME: Readonly<Record<WebProduct, MessageKey>> = { one: 'buy.one', home: 'buy.home' };
-const LINE: Readonly<Record<WebProduct, MessageKey>> = { one: 'buy.oneLine', home: 'buy.homeLine' };
+const NAME: Readonly<Record<LicenceProduct, MessageKey>> = { one: 'buy.one', home: 'buy.home', upgrade: 'buy.upgrade' };
+const LINE: Readonly<Record<LicenceProduct, MessageKey>> = { one: 'buy.oneLine', home: 'buy.homeLine', upgrade: 'buy.upgradeLine' };
 
 const localStore: StorageOf = () => window.localStorage;
 const wait = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
@@ -112,7 +112,7 @@ export function BuyPage({ lang, model, order: givenOrder, household = null, paid
     };
   }, [api, order, polling]);
 
-  async function buy(product: WebProduct): Promise<void> {
+  async function buy(product: LicenceProduct): Promise<void> {
     // An address that isn't one is said here, before any order (the order's route would refuse it).
     // An email field's value never has outer spaces (HTML's value sanitization): spaces alone are ''.
     if (box && email.trim() !== '' && address === null) {
@@ -122,7 +122,8 @@ export function BuyPage({ lang, model, order: givenOrder, household = null, paid
     }
     setView({ kind: 'ordering', product });
     const choice = address === null ? null : { email: address, gift };
-    const started = tv === null ? await startOrder(api, localStore, product, lang, Date.now(), choice) : await startTvOrder(api, product, lang, tv);
+    // Only a TV's QR offers the upgrade (step 90c1); the server refuses it as a code (400).
+    const started = tv !== null ? await startTvOrder(api, product, lang, tv) : product === 'upgrade' ? ({ kind: 'failed' } as const) : await startOrder(api, localStore, product, lang, Date.now(), choice);
     if (started.kind !== 'leave') {
       setView({ kind: started.kind });
       return;
@@ -283,7 +284,7 @@ export function BuyPage({ lang, model, order: givenOrder, household = null, paid
     }
     const busy = view.kind === 'ordering';
     // A TV's QR (step 78w4a): the licence goes to the TV's code, and a One covers the TV that showed the QR (step 90b1).
-    const line = (product: WebProduct): MessageKey => (tv !== null && product === 'one' ? 'buy.tvOneLine' : LINE[product]);
+    const line = (product: LicenceProduct): MessageKey => (tv !== null && product === 'one' ? 'buy.tvOneLine' : LINE[product]);
     return (
       <>
         {model.offers.length === 0 ? (
@@ -305,7 +306,7 @@ export function BuyPage({ lang, model, order: givenOrder, household = null, paid
             {/* `role="list"`: Safari drops the list's role along with its bullets. Each button ("Buy for …") is described by its card's name. */}
             <ul className="buy__offers" role="list">
               {model.offers.map((offer) => (
-                <li key={offer.product} className={`site-page__card buy__offer${offer.product === 'home' ? ' buy__offer--home' : ''}`} data-testid={`buy-offer-${offer.product}`}>
+                <li key={offer.product} className={`site-page__card buy__offer${offer.product === 'one' ? '' : ' buy__offer--home'}`} data-testid={`buy-offer-${offer.product}`}>
                   <h2 className="buy__name" id={`buy-name-${offer.product}`}>
                     {t(NAME[offer.product])}
                   </h2>

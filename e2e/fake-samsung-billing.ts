@@ -10,7 +10,7 @@ import type { Page } from '@playwright/test';
  * - `productinfo.getSystemConfig(ProductInfoConfigKey.CONFIG_KEY_SERVICE_COUNTRY)` gives the
  *   country the test sets, exactly as set;
  * - `billing.getProductsList` answers `apiResult`, a JSON string: `CPStatus` `100000`, `CPResult`
- *   `EOF`, `ItemDetails` with our two items and one that isn't ours, each `Price` and `CurrencyID`
+ *   `EOF`, `ItemDetails` with our three items and one that isn't ours, each `Price` and `CurrencyID`
  *   the country's (`FAKE_SAMSUNG_PRICES`; a country with none lists nothing);
  * - `billing.buyItem` answers as the test sets `buy`: `success` (`SUCCESS`, `payDetail` a JSON
  *   string with the `InvoiceID`), `no-invoice` (`SUCCESS` and no `payDetail`), `cancel` (`CANCEL`),
@@ -51,16 +51,22 @@ export interface SamsungFakePrice {
   readonly currency: string;
   readonly one: number;
   readonly home: number;
+  /** One to Home (step 90c2; test values, leg 473's). */
+  readonly upgrade: number;
 }
 
 /** The prices the fake lists, by country. */
 export const FAKE_SAMSUNG_PRICES: Readonly<Record<string, SamsungFakePrice>> = {
-  US: { currency: 'USD', one: 12.99, home: 24.99 },
-  SA: { currency: 'SAR', one: 49, home: 94 },
+  US: { currency: 'USD', one: 12.99, home: 24.99, upgrade: 12 },
+  SA: { currency: 'SAR', one: 49, home: 94, upgrade: 45 },
 };
 
 /** Our items as Samsung's DPI portal lists them (platform-tizen's `SAMSUNG_PRODUCT_IDS`), and their titles there. */
-export const FAKE_SAMSUNG_ITEMS = { one: { id: 'LABLO_ONE', title: 'Lablo One' }, home: { id: 'LABLO_HOME', title: 'Lablo Home' } } as const;
+export const FAKE_SAMSUNG_ITEMS = {
+  one: { id: 'LABLO_ONE', title: 'Lablo One' },
+  home: { id: 'LABLO_HOME', title: 'Lablo Home' },
+  upgrade: { id: 'LABLO_HOME_UPGRADE', title: 'Lablo One to Home' },
+} as const;
 /** An item of the product list that isn't ours. */
 export const FAKE_SAMSUNG_OTHER_ITEM = 'OTHER_APP_COINS';
 
@@ -114,6 +120,7 @@ function installFake(args: FakeArgs): void {
                   { Seq: 1, ItemID: args.items.one.id, ItemTitle: args.items.one.title, ItemType: 2, Price: price.one, CurrencyID: price.currency },
                   { Seq: 2, ItemID: args.other, ItemTitle: 'Coins', ItemType: 1, Price: 0.99, CurrencyID: price.currency },
                   { Seq: 3, ItemID: args.items.home.id, ItemTitle: args.items.home.title, ItemType: 2, Price: price.home, CurrencyID: price.currency },
+                  { Seq: 4, ItemID: args.items.upgrade.id, ItemTitle: args.items.upgrade.title, ItemType: 2, Price: price.upgrade, CurrencyID: price.currency },
                 ];
           onsuccess({ apiResult: JSON.stringify({ CPStatus: '100000', CPResult: 'EOF', TotalCount: items.length, ItemDetails: items }) });
         });

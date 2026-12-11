@@ -3,13 +3,13 @@ import path from 'node:path';
 import type { Page } from '@playwright/test';
 import { expect, test } from '@playwright/test';
 import type { MockServer } from '../apps/mock-provider/src/server';
-import { slotMinutes } from '../apps/mock-provider/src/epg';
 import { P, U, listen, mock } from '../apps/mock-provider/test/helpers';
 import { expectShown, shownAlert } from './alerts';
 import type { Grid } from './guide-grid';
 import { focused, readGrid as readAny } from './guide-grid';
 import { ordered } from './live-rows';
 import { addXtreamAndWatch, settled, trackErrors } from './onboard';
+import { startTime } from './reminder-clock';
 import { RemoteDriver } from './remote-driver';
 import { misfits } from './text-fit';
 
@@ -71,23 +71,6 @@ function stored(page: Page): Promise<string[]> {
         };
       }),
   );
-}
-
-/** How far the first channel's next programme must start from the page's start (see `startTime`). */
-const CLEAR = 3 * MINUTE;
-
-/**
- * Where the page's clock starts: `now`, unless `channel`'s next programme starts within `CLEAR`.
- * Its reminder, set some 20 s into the test, would then be due at once (CI ran the test at 15:59:
- * the 16:00 programme's reminder went off between the OKs, and BACK left the details open; RELAY
- * step 91). Then the clock
- * starts just after that programme's start, so the next one is a whole slot away. The workers
- * keep the real time, minutes behind; the test's own jumps go an hour ahead of them anyway.
- */
-function startTime(channel: (typeof ordered)[number], now = Date.now()): number {
-  const slot = slotMinutes(channel) * MINUTE;
-  const next = Math.ceil(now / slot) * slot;
-  return next - now < CLEAR ? next + 30_000 : now;
 }
 
 /** Moves the page's clock to one minute before `start` (UTC minutes), and a second on. */

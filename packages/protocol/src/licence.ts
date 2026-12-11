@@ -71,9 +71,9 @@ export type LicenceKind = keyof typeof LICENCE_KINDS;
 export const LICENCE_PRODUCTS = ['one', 'home', 'upgrade'] as const;
 export type LicenceProduct = (typeof LICENCE_PRODUCTS)[number];
 /**
- * What the website sells (`/buy`: a code, or the household of a TV's QR), in its order: a One and
- * a Home. A website code is never an upgrade; the QR's upgrade waits for the server's check that
- * the household holds a One (RELAY step 90c1).
+ * What the website sells as a code (`/buy`): a One and a Home. A website code is never an upgrade:
+ * only a TV's QR (`/buy?h=`) sells the upgrade, to a household holding a One and no Home (RELAY
+ * step 90c1).
  */
 export const WEB_PRODUCTS = ['one', 'home'] as const;
 export type WebProduct = (typeof WEB_PRODUCTS)[number];
@@ -225,9 +225,11 @@ export type SamsungListResponse = z.infer<typeof samsungListResponseSchema>;
  * `POST /v1/licence/payment` (decision 20, RELAY step 90b1, Omar's Q1): a TV seated in the
  * household is about to pay at Paymentwall (LG's form, or "Buy on your phone"'s QR), whose
  * pingback names only the household. The server keeps this TV as the household's payment start,
- * and the One the pingback brings covers it. The answer is 204, with no body.
+ * and the One the pingback brings covers it. The answer is 204, with no body. `product` is optional
+ * (the phone QR's start doesn't know it); `upgrade` starts only for a code holding a One and no
+ * Home, else 409 (RELAY step 90c1).
  */
-export const paymentStartRequestSchema = z.object({ ...tvFields, ...householdFields });
+export const paymentStartRequestSchema = z.object({ ...tvFields, ...householdFields, product: z.optional(z.enum(LICENCE_PRODUCTS)) });
 export type PaymentStartRequest = z.infer<typeof paymentStartRequestSchema>;
 
 /** The token: the doc's exact text and its signature (check, redeem, household, seat and purchase answer it). */

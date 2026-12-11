@@ -16,7 +16,7 @@ import { LicenceSetupError } from '../src/server/licence-setup';
 import { MemoryRateLimiter } from '../src/server/rate-limit';
 import { resetServices } from '../src/server/services';
 import type { SaleDeps, SalePrices } from '../src/server/sale';
-import { createOrder, ORDER_BODY_MAX_BYTES, ORDER_UNPAID_KEPT_MS, orderState, resetSalePrices, saleRoute, salePricesFrom } from '../src/server/sale';
+import { createOrder, ORDER_BODY_MAX_BYTES, ORDER_UNPAID_KEPT_MS, orderState, qrUpgradable, resetSalePrices, saleRoute, salePricesFrom } from '../src/server/sale';
 import type { PaymentwallSetup } from '../src/server/stores/paymentwall';
 import { resetPaymentwallSetup, widgetSignature } from '../src/server/stores/paymentwall';
 import { storeRefHash } from '../src/server/stores/products';
@@ -431,9 +431,65 @@ describe('a TV’s QR (POST /v1/licence/order with a household, step 78w4a)', ()
     expect((await order({ product: 'one', lang: 'en', household: home.householdId }, 'AE')).status).toBe(404);
     for (const household of [`${home.householdId.slice(0, 42)}!`, `${home.householdId}A`, home.householdId.slice(1), Buffer.from(home.householdId, 'base64url').toString('hex')])
       expect((await order({ product: 'home', lang: 'en', household })).status, household).toBe(400);
-    // The QR's upgrade waits for the server's check that the household holds a One (step 90c1).
-    expect((await order({ product: 'upgrade', lang: 'en', household: home.householdId })).status).toBe(400);
+    // No upgrade price (the default prices have none): 404, as any product with no price (step 90c1).
+    expect((await order({ product: 'upgrade', lang: 'en', household: home.householdId })).status).toBe(404);
     expect(await written()).toStrictEqual([0, 0, 0]);
+  });
+
+  // Step 90c1: the upgrade, only for a household holding a One and no Home.
+  const UPGRADE_PRICES = (): SalePrices | null =>
+    salePricesFrom({ LABLO_WEB_PRICES: JSON.stringify({ '*': { currency: 'USD', one: '12.99', home: '24.99', upgrade: '12.00' }, CA: { currency: 'CAD', one: '16.99', home: '32.99' } }) });
+
+  it('sells the upgrade only to a household holding a One and no Home (409 otherwise, nothing written), named in the page’s language (step 90c1)', async () => {
+    const { tv, home } = await seatedHome();
+    const upgrade = (country: string | null = null, lang = 'en') => order({ product: 'upgrade', lang, household: home.householdId }, country, saleDeps({ prices: UPGRADE_PRICES }));
+    const kept = async (kind: string, receiptHash: string, owner: { householdId: string } | { tvIdHash: string }) =>
+      client.licence.create({ data: { ...owner, kind, store: 'paymentwall', receiptHash, createdAt: new Date(clock) } });
+    // Nothing held, then the TV's own One (not the code's): no upgrade.
+    expect((await upgrade()).status).toBe(409);
+    await kept('one', 'own-one-90c1', { tvIdHash: tv.tvIdHash });
+    expect((await upgrade()).status).toBe(409);
+    expect(await qrUpgradable(() => client, home.householdId)).toBe(false);
+    // The code's One: the upgrade's widget, at its price, named in the page's language.
+    const one = await kept('one', 'code-one-90c1', { householdId: home.householdId });
+    expect(await qrUpgradable(() => client, home.householdId)).toBe(true);
+    const response = await upgrade(null, 'fr');
+    expect(response.status).toBe(201);
+    const answer = (await response.json()) as { amount: string; currency: string; widget: string };
+    expect(answer).toMatchObject({ amount: '12.00', currency: 'USD' });
+    const params = new URL(answer.widget).searchParams;
+    expect([params.get('uid'), params.get('ag_external_id'), params.get('ag_name'), params.get('amount')]).toStrictEqual([
+      Buffer.from(home.householdId, 'base64url').toString('hex'),
+      'LABLO_HOME_UPGRADE',
+      `Lablo${String.fromCharCode(0xa0)}: passage de One à Home, jusqu’à 5 télés`,
+      '12.00',
+    ]);
+    // No upgrade price in Canada: 404, as any product with none there.
+    expect((await upgrade('CA')).status).toBe(404);
+    // The One refunded: none to upgrade.
+    await client.licence.update({ where: { id: one.id }, data: { refundedAt: new Date(clock) } });
+    expect((await upgrade()).status).toBe(409);
+    // A One and its upgrade already: Home holds, so no second upgrade; nor beside a Home.
+    await kept('one', 'code-one-90c1-b', { householdId: home.householdId });
+    await kept('upgrade', 'code-upgrade-90c1', { householdId: home.householdId });
+    expect((await upgrade()).status).toBe(409);
+    expect(await qrUpgradable(() => client, home.householdId)).toBe(false);
+    // Only this test's own rows: no order, no voucher.
+    expect([await client.webOrder.count(), await client.voucher.count()]).toStrictEqual([0, 0]);
+    expect(logged).toStrictEqual([]);
+  });
+
+  it('the buy page offers no upgrade for a missing or malformed household, nor when the database fails (logged by its kind only)', async () => {
+    const { home } = await seatedHome();
+    await client.licence.create({ data: { householdId: home.householdId, kind: 'one', store: 'paymentwall', receiptHash: 'code-one-90c1-page', createdAt: new Date(clock) } });
+    expect(await qrUpgradable(() => client, home.householdId)).toBe(true);
+    for (const household of [null, '', `${home.householdId}A`, Buffer.from(home.householdId, 'base64url').toString('hex')]) expect(await qrUpgradable(() => client, household), String(household)).toBe(false);
+    expect(logged).toStrictEqual([]);
+    const failing = (): PrismaClient => {
+      throw Object.assign(new Error(`no database at postgres://user:${home.auth}@db`), { code: 'P1001' });
+    };
+    expect(await qrUpgradable(failing, home.householdId)).toBe(false);
+    expect(logged).toStrictEqual(["error: sale: the buy page could not read the household's licences (P1001)"]);
   });
 
   /** A second TV joins the household a minute later (so it is the later-added seat). */

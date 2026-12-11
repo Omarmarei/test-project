@@ -181,8 +181,9 @@ for (const { locale, tag } of [
     });
 
     await test.step('"Lock again": the group out of sight, the focus on "Locked groups"; Home lists no 109', async () => {
-      // The adult channel played: "Recently watched" leads the rail while it is open (step 92b).
-      expect((await chips(page))[0]).toBe(words['live.recent']);
+      // The adult channel played: "Recently watched" leads the rail while it is open (step 92b). The
+      // rail reads its channels again after the PIN (`locksChanged`), so the entry comes with that read.
+      await expect.poll(async () => (await chips(page))[0]).toBe(words['live.recent']);
       await toLastEntry(remote, ar, GROUPS.length + 4);
       // Locked again, the entry goes with its one channel: "Locked groups" is where it was.
       await remote.go('OK', `live/rail/${GROUPS.length + 1}`);

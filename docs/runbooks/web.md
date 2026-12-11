@@ -1295,7 +1295,9 @@ wrapper.
     between, the secret key appended (`apps/web/src/server/stores/paymentwall.ts`). No rate limit:
     an unsigned request costs no database or Upstash call.
   - **Type 0** gives the household the licence (no end; a One's row names the TV of the
-    household's payment start, `POST /v1/licence/payment`, while under 7 days old); a resent
+    household's payment start, `POST /v1/licence/payment`, while under 7 days old; that start
+    may name its `product`, and answers 409 for `upgrade` on a household holding no One or a
+    Home already, step 90c1, writing nothing); a resent
     `ref` writes nothing. **It must say what was paid** (step 75a1): `REVENUE_PAYMENT` at or above
     the product's floor (`PAYMENTWALL_FLOOR_USD`: One US$3, Home US$5, upgrade US$2), because
     the Smart TV SDK sends the price from the TV unsigned. Missing, malformed or under it: 400,
@@ -1356,10 +1358,20 @@ ADR-016 §F's and §G's "Built in step 78w2" and §F's "Built in step 78w3";
 - **`LABLO_WEB_PRICES`:** a JSON object whose keys are `*` (the default) or a country's two
   capital letters; each value has `currency` (three capital letters), `one` and/or `home`, and
   optionally `upgrade` (each price text, 1 to 6 digits and two decimals, above zero). `upgrade`
-  (a One's upgrade to Home, step 90b4) is read and checked but sold nowhere until step 90c1,
-  which sells it only to a TV's QR on a code holding a One; a website code is never an upgrade
-  (`WEB_PRODUCTS`). A product left out of a country's entry isn't sold there, even if the
-  default has it. `/buy` shows Home first, then One (the TV's order, decision 20's Q4).
+  (a One's upgrade to Home, step 90b4) sells only on a TV's QR (`/buy?h=`) whose household holds
+  a One and no Home, not refunded (`upgradable`, step 90c1; a TV's own One doesn't count); a
+  website code is never an upgrade (`WEB_PRODUCTS`). A product left out of a country's entry
+  isn't sold there, even if the default has it. `/buy` shows Home first, then One (the TV's order,
+  decision 20's Q4).
+- **The QR's upgrade** (step 90c1): for such a household, when its country's entry prices
+  `upgrade`, `/buy?h=` shows the upgrade's card ("Upgrade to Home", Home's accent) in Home's place,
+  then One: it covers the same TVs for less. Without an `upgrade` price it shows Home and One as
+  before. Its Paymentwall product is `LABLO_HOME_UPGRADE`, and the paid upgrade turns the code's
+  One into Home on every TV. The order route still sells Home to such a household (only the page
+  leaves it out), and answers 409 for an upgrade to a household that may not have one (no One, a
+  Home already, the One refunded). The page reads the household's licences; if the database
+  fails there it offers Home and One, and logs `sale: the buy page could not read the
+  household's licences (<kind>)`.
   **Keep each price above the pingback's floor** (`REVENUE_PAYMENT` in US dollars: One $3,
   Home $5, upgrade $2), or its payments are refused with 400 (`price`).
 - **Egypt sells only to a TV's QR** (decision 20's Q7, step 90b4; `HOUSEHOLD_ONLY_COUNTRIES` in
@@ -1369,10 +1381,11 @@ ADR-016 §F's and §G's "Built in step 78w2" and §F's "Built in step 78w3";
   `EG` entry, Egypt gets the default on both routes. Step 90e replaces this with codes locked to
   the country they were bought in (`lock: true`).
   For example: `{"*": {"currency": "USD", "one": "12.99", "home": "24.99", "upgrade": "12.00"},
-  "EG": {"currency": "EGP", "one": "299.00", "home": "499.00"}}`.
+  "EG": {"currency": "EGP", "one": "299.00", "home": "499.00", "upgrade": "200.00"}}`.
 - **Its refusals:** 404 while the sale is off or the product has no price in the buyer's
-  country, or (with `household`) a household the server doesn't know; 400 a body other than
-  exactly `product` and `lang`, or those and a well-formed `household`; 413 over 256 bytes; 429 past 30
+  country, or (with `household`) a household the server doesn't know; 409 an upgrade to a
+  household that may not have one; 400 a body other than exactly `product` and `lang`, or those
+  and a well-formed `household` (only with `household` may `product` be `upgrade`); 413 over 256 bytes; 429 past 30
   orders an hour, or 120 state reads in 10 minutes, per address; 503 when the prices, the
   Paymentwall keys or the database fail (the log: `sale: order failed (<reason>)`).
 - **The log lines** (none holds a code, a `ref` or a key): `licence: paymentwall order paid twice

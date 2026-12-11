@@ -1,3 +1,4 @@
+import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { createRequire } from 'node:module';
 import path from 'node:path';
@@ -20,6 +21,7 @@ import { leaks } from './no-plaintext';
 import { addXtreamAndWatch, settled, trackErrors } from './onboard';
 import { RemoteDriver } from './remote-driver';
 import { openSettings, settingsRow, toSettingsRow } from './settings-rows';
+import { checkNow, makeCode, tvOn } from './two-tvs';
 
 /**
  * RELAY step 78w4b2b: "Buy on your phone" against the real API (`next start` and `lablo_e2e`,
@@ -257,3 +259,110 @@ for (const { locale, tag, product, goodsid } of [
     expect(errors).toEqual([]);
   });
 }
+
+const ROOT = path.resolve(import.meta.dirname, '..');
+
+/** One voucher of `kind`, made as support makes one: `pnpm licence voucher --kind <kind> --yes` on `lablo_e2e`. */
+function makeVoucher(kind: 'one'): string {
+  const tsx = createRequire(path.join(ROOT, 'package.json')).resolve('tsx/cli');
+  const result = spawnSync(process.execPath, [tsx, 'apps/web/admin/licence.ts', 'voucher', '--kind', kind, '--yes'], {
+    cwd: ROOT,
+    env: { ...process.env, DATABASE_URL: withDatabase(serverUrl(), E2E_DATABASE) },
+    encoding: 'utf8',
+    timeout: 120_000,
+  });
+  const output = `${result.stdout}${result.stderr}`;
+  expect(result.status, output).toBe(0);
+  const code = /^\s+([0-9A-HJKMNP-TV-Z]{12})\s*$/m.exec(result.stdout)?.[1];
+  expect(code, output).toBeDefined();
+  return code!;
+}
+
+/**
+ * RELAY step 90c2: "Buy on your phone" from a TV a One covers. The TV makes a Lablo code on the real
+ * routes and a One voucher typed on it (posted by the test with its own keys) covers it. Its QR's
+ * page offers the upgrade in Home's place; while the code holds only that One, the TV's checks say
+ * it is licensed already and the QR stays; the upgrade's pingback makes the code's Home, and the
+ * TV's next check ends the wait with the thanks.
+ */
+test('the QR from a TV its One covers: the phone buys the upgrade; the TV waits past its own One until the code holds a Home (en-US)', async ({ page, browser }) => {
+  test.setTimeout(300_000);
+  const tv = tvOn('B', page, 'en-US');
+  const phone = await browser.newContext({ ...devices['Pixel 7'] });
+  try {
+    await withFront(async (front) => {
+      front.serve(devSignedAnswer(doc({ licence: { ...lockingLicence(42, Date.now() - DAY), web: webEveryTv(true) } })));
+      await page.route(CHECK, (route) => route.abort());
+      const live = await addXtreamAndWatch(tv.remote, { host, username: U, password: P }, `device=e2e-api-90c2-qr-${Date.now()}&api=${encodeURIComponent(front.origin)}&locale=en-US`);
+      await settled(live);
+      await expect.poll(() => licence(page).then((v) => v?.state ?? null), { timeout: 20_000 }).toBe('trial');
+      const householdId = householdKeys(await deriveHouseholdKey(await makeCode(tv))).householdId;
+      const made = JSON.parse(front.received.find((r) => r.path === '/v1/licence/household' && r.method === 'POST')!.body.toString('utf8')) as Record<string, unknown>;
+      const posts = (to: string) => front.forwarded.filter((f) => f.path === to && f.method === 'POST');
+
+      await test.step('a One voucher typed on this TV covers it; "Upgrade to Home", then "Buy on your phone": the QR', async () => {
+        const body = { tvId: made.tvId, secret: made.secret, platform: made.platform, appVersion: made.appVersion, code: makeVoucher('one') };
+        const redeemed = await fetch(`${front.origin}/v1/licence/redeem`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+        expect(redeemed.status).toBe(200);
+        await page.unroute(CHECK);
+        expect(await checkNow(page)).toMatchObject({ state: 'licensed', ends: null, kind: 'one', code: { kind: 'one', ones: 1 } });
+        await tv.remote.go('RIGHT', 'licence/actions/2');
+        await tv.remote.go('RIGHT', 'licence/actions/3');
+        expect(await text(page, 'licence-buy')).toBe(ENGLISH['licence.upgrade']);
+        await tv.remote.go('OK', 'licence-buy/offers/0');
+        expect(await text(page, 'licence-buy-offer-0')).toContain(ENGLISH['licence.upgrade']);
+        await tv.remote.go('DOWN', 'licence-buy/actions/0');
+        await tv.remote.press('OK');
+        await expect.poll(() => focus(page), { timeout: 30_000 }).toBe('licence-phone/actions/0');
+        // The QR's start names no product: the phone picks (step 90c2).
+        const starts = front.received.filter((r) => r.path === '/v1/licence/payment' && r.method === 'POST').map((r) => JSON.parse(r.body.toString('utf8')) as Record<string, unknown>);
+        expect(starts.map((s) => [s.householdId, s.product])).toEqual([[householdId, undefined]]);
+      });
+
+      const link = (await page.getByTestId('licence-phone').getAttribute('data-link')) ?? '';
+      expect(link).toBe(`${front.origin}/buy?h=${householdId}&lang=en`);
+      const tab = await phone.newPage();
+      const widgets: URL[] = [];
+      await tab.route(
+        (url) => url.origin === PAYMENTWALL,
+        async (route) => {
+          widgets.push(new URL(route.request().url()));
+          await route.fulfill({ status: 200, contentType: 'text/html', body: '<!doctype html><title>Paymentwall</title><p>Paymentwall stand-in</p>' });
+        },
+      );
+      await test.step("the phone: the upgrade in Home's place, then One; the upgrade's widget for the household", async () => {
+        await tab.goto(link);
+        await expect(tab.getByTestId('buy')).toHaveAttribute('data-view', 'offers');
+        await expect(tab.getByTestId('buy-offer-upgrade')).toContainText(phoneSay('en', 'buy.upgrade'));
+        await expect(tab.getByTestId('buy-home')).toHaveCount(0);
+        await tab.getByTestId('buy-upgrade').click();
+        await tab.waitForURL((url) => url.origin === PAYMENTWALL);
+        expect([widgets[0]!.searchParams.get('uid'), widgets[0]!.searchParams.get('ag_external_id')]).toEqual([Buffer.from(householdId, 'base64url').toString('hex'), 'LABLO_HOME_UPGRADE']);
+      });
+
+      await test.step('before the pingback: its checks say its own One, and the QR stays', async () => {
+        const before = posts('/v1/licence/check').length;
+        await expect.poll(() => posts('/v1/licence/check').length, { timeout: 30_000 }).toBeGreaterThan(before);
+        expect(await licence(page)).toMatchObject({ state: 'licensed', kind: 'one', code: { kind: 'one', ones: 1 } });
+        expect(await focus(page)).toBe('licence-phone/actions/0');
+      });
+
+      await test.step("the upgrade's pingback: the code holds a Home; the QR goes by itself, the page thanks", async () => {
+        const params = widgets[0]!.searchParams;
+        const paid = await pingback({ uid: params.get('uid')!, goodsid: 'LABLO_HOME_UPGRADE', slength: '', speriod: '', type: '0', ref: `qu${String(Date.now()).slice(-9)}`, sign_version: '3', REVENUE_PAYMENT: params.get('amount') ?? '' });
+        expect(paid).toEqual({ status: 200, body: 'OK' });
+        expect((await rows<{ kind: string }>('SELECT "kind" FROM "Licence" WHERE "householdId" = $1 ORDER BY "id"', [householdId])).map((r) => r.kind)).toEqual(['one', 'upgrade']);
+        await expect.poll(() => focus(page), { timeout: 30_000 }).toMatch(/^licence\/actions\//);
+        await expect(page.getByTestId('licence-phone')).toHaveCount(0);
+        expect(await text(page, 'licence-heading')).toBe(ENGLISH['licence.home']);
+        expect(await text(page, 'licence-bought-line')).toBe(ENGLISH['licence.thanks']);
+        expect(await licence(page)).toMatchObject({ state: 'licensed', ends: null, kind: 'home', code: { kind: 'home' } });
+        expect(await testIds(page, '.licence__buttons [data-testid]')).toEqual(['licence-check', 'licence-show', 'licence-tvs', 'licence-close']);
+      });
+      expect(posts('/v1/licence/purchase')).toEqual([]);
+    });
+  } finally {
+    await phone.close();
+  }
+  expect(tv.errors).toEqual([]);
+});

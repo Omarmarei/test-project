@@ -1,5 +1,5 @@
 import type { LicenceLinkProgress, LicenceLinkResult, LicencePaymentStartResult, LicenceSamsungResult, LicenceSeatsResult } from '@lablo/data/client';
-import type { DeviceInfo } from '@lablo/platform-api';
+import type { DeviceInfo, StoreProduct } from '@lablo/platform-api';
 import type { SamsungAsk } from '@lablo/platform-tizen/checkout';
 import type { PairSession } from '../../data/engine';
 import type { AppI18n } from '../../i18n';
@@ -88,9 +88,10 @@ export interface HouseholdHost {
   /**
    * Tells the server this TV is about to pay at Paymentwall (decision 20, step 90b1: the licence
    * worker's `paymentStart` on the API's base), so the One paid covers this TV. Without it, the
-   * One covers the code's earliest-added TV that no licence covers.
+   * One covers the code's earliest-added TV that no licence covers. `product`: the upgrade, when
+   * that is what Paymentwall's form sells (step 90c2), which the server may refuse (`conflict`).
    */
-  paymentStart?(): Promise<LicencePaymentStartResult>;
+  paymentStart?(product?: StoreProduct): Promise<LicencePaymentStartResult>;
   /**
    * The sync with the household (step 80f3: main's schedule, `sync/sync-schedule.ts`): its last
    * answer and when it came, whether a run is in progress, and "Keep this TV in sync". Without it,

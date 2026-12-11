@@ -185,7 +185,8 @@ describe('createPaymentwallStore: the SDK and the shelf', () => {
     expect(PAYMENTWALL_SDK_URL.indexOf(PAYMENTWALL_ASSETS)).toBe(0);
     expect(pw.gateway.gaAtInit).toBe(false);
     expect(pw.gateway.initWith).toEqual({ key: KEY, brand: 'lgtv', lang: 'en', containerId: PAYMENTWALL_CONTAINER });
-    expect(pw.calls).toEqual(['init', 'product LABLO_ONE', 'product LABLO_HOME']);
+    // (Step 90c2: the upgrade asked too; this gateway doesn't sell it, so it isn't offered.)
+    expect(pw.calls).toEqual(['init', 'product LABLO_ONE', 'product LABLO_HOME', 'product LABLO_HOME_UPGRADE']);
     // The next opening reads the shelf again, from the SDK loaded once.
     const again = store.products();
     await vi.advanceTimersByTimeAsync(100);
@@ -194,7 +195,7 @@ describe('createPaymentwallStore: the SDK and the shelf', () => {
   });
 
   it('takes the products by apps/web\'s ids', () => {
-    expect(PAYMENTWALL_PRODUCT_IDS).toEqual({ one: 'LABLO_ONE', home: 'LABLO_HOME' });
+    expect(PAYMENTWALL_PRODUCT_IDS).toEqual({ one: 'LABLO_ONE', home: 'LABLO_HOME', upgrade: 'LABLO_HOME_UPGRADE' });
   });
 
   it('waits for the platform file too, whichever comes first', async () => {

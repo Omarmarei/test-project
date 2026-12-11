@@ -209,6 +209,12 @@ database work); the routes the TVs call are in [web.md](web.md) "The licence rou
   <tvIdHash> first` (another lookup, or that TV left the code). While that TV is on the code the One
   covers it; when it leaves, the earliest-added TV no licence covers takes the One. No such part:
   the server never learnt the TV (the One goes to the earliest-added uncovered TV).
+- **An upgrade's line** (step 90c1, in each of the three lookups: `--household`, `--licence`, the
+  receipt's) ends `no One beside it, so it counts for nothing: pnpm licence refund --licence <n>`
+  when its owner (the household, or the TV that bought it alone) has no One left unrefunded: it
+  was paid with no One to upgrade (Samsung keeps such a purchase rather than refuse it, since its
+  restore would post it again), or its One was refunded. Refund it, or wait: a One bought later
+  turns it into Home. A refunded upgrade has no such end.
 - **Dates** are UTC (`2026-12-01T09:00:00.000Z`). A licence's number is its row's `id`.
 
 ## What support does
@@ -259,6 +265,13 @@ database work); the routes the TVs call are in [web.md](web.md) "The licence rou
 9. **"Delete my email"** (decision 16): the stop link in any of our mails does it at once. If the
    buyer can't use it: `pnpm licence forget-email` (the dry run first, then `--yes`; "A buyer's
    email" above). It deletes the address only; the codes and licences stay.
+10. **"My TV offers an upgrade"** (step 90c2): by design. Every TV of a code that holds a One and
+    no Home sees "Upgrade to Home" in Settings › Licence, the TV the One covers too; on an uncovered
+    TV the Buy screen lists the upgrade beside a One. Paymentwall's start names `upgrade`; a Samsung
+    purchase is item `LABLO_HOME_UPGRADE`. Once it is paid, every TV of the code is covered (Home).
+    **"It said my licence changed"**: the start answered 409, because the code no longer held a One
+    with no Home (another TV bought Home, or the One was refunded). Nothing was charged; the TV
+    checked again and shows what the code holds now. Look it up with `lookup --code`.
 
 ## By hand (locally)
 1. `pnpm web:db`, then `pnpm web:dev`.

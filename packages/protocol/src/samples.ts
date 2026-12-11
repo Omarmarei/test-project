@@ -494,15 +494,18 @@ export const SAMPLES: readonly ProtocolSample[] = [
   { name: 'licence.samsung-key-app-id-host', schema: 'samsungListResponse', input: { appId: 'panel.example/app', zone: 'PRD', checkValue: 'R4dBBjAxbWOuFba0Yya4dSg1VBCby9XHeoff8NtaEuA=' }, issues: ['invalid_format@appId'] },
   { name: 'licence.samsung-key-base64url', schema: 'samsungListResponse', input: { appId: '3201911019876', zone: 'PRD', checkValue: 'R4dBBjAxbWOuFba0Yya4dSg1VBCby9XHeoff8NtaEuA' }, issues: ['invalid_format@checkValue'] },
   { name: 'licence.samsung-key-64-bytes', schema: 'samsungListResponse', input: { appId: '3201911019876', zone: 'PRD', checkValue: `${'A'.repeat(86)}==` }, issues: ['invalid_format@checkValue'] },
-  // Step 90b1: the TV that is about to pay at Paymentwall, for its household (no store, no product: the pingback names them).
+  // Step 90b1: the TV that is about to pay at Paymentwall, for its household (no store: the pingback names it).
   { name: 'licence.payment-start', schema: 'paymentStartRequest', input: { ...tv, ...household }, issues: [] },
   {
     name: 'licence.payment-start-fields-dropped',
     schema: 'paymentStartRequest',
     input: { ...tv, ...household, ...client, store: 'paymentwall', product: 'home' },
     issues: [],
-    output: { ...tv, ...household },
+    output: { ...tv, ...household, product: 'home' },
   },
+  // Step 90c1: the product, when the TV knows it (the server checks an upgrade's One); a product no store sells is refused.
+  { name: 'licence.payment-start-upgrade', schema: 'paymentStartRequest', input: { ...tv, ...household, product: 'upgrade' }, issues: [] },
+  { name: 'licence.payment-start-pass', schema: 'paymentStartRequest', input: { ...tv, ...household, product: 'pass' }, issues: ['invalid_value@product'] },
   { name: 'licence.payment-start-no-auth', schema: 'paymentStartRequest', input: { ...tv, householdId: KEY_2 }, issues: ['invalid_type@auth'] },
   { name: 'licence.payment-start-no-tv', schema: 'paymentStartRequest', input: { ...household, tvId: KEY }, issues: ['invalid_type@secret'] },
   { name: 'licence.payment-start-short-id', schema: 'paymentStartRequest', input: { ...tv, ...household, householdId: ID }, issues: ['invalid_format@householdId'] },

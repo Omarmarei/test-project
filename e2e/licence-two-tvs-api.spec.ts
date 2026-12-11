@@ -359,6 +359,8 @@ test('a TV on a code whose One covers another TV: the Licence page, the Buy scre
       await b.remote.go(b.next, 'licence/actions/3');
       expect(await text(b.page, 'licence-buy')).toBe(b.words['licence.buy']);
       await b.remote.go('OK', 'licence-buy/offers/0');
+      // The upgrade in Home's place (step 90c2): the code holds a One and no Home.
+      expect(await text(b.page, 'licence-buy-offer-0')).toContain(b.words['licence.upgrade']);
       expect(await text(b.page, 'licence-buy-elsewhere')).toBe(b.words['licence.oneElsewhere']);
       const line = await b.page.getByTestId('licence-buy-elsewhere').boundingBox();
       const promise = await b.page.getByTestId('licence-buy-promise').boundingBox();
@@ -382,6 +384,87 @@ test('a TV on a code whose One covers another TV: the Licence page, the Buy scre
 
     // Every answer the page re-signed was the real server's `exempt` (its config locks no TV).
     expect(states.length).toBeGreaterThan(0);
+    expect(new Set(states)).toEqual(new Set(['exempt']));
+  });
+  expect(b.errors).toEqual([]);
+});
+
+/**
+ * RELAY step 90c2: the upgrade with the desktop's fake store, on the real routes. As above, B (the
+ * page) makes the code and A (the test) joins it and redeems a One voucher. B, a trial (`asTrial`),
+ * sees the upgrade in Home's place and One, the focus on the upgrade (two TVs); it buys a One, which
+ * covers it; covered, its Licence page offers "Upgrade to Home" and its Buy screen the upgrade alone;
+ * it buys the upgrade: the code holds a Home, both TVs are licensed by it, and B has nothing to buy.
+ */
+test('the upgrade with the fake store: a trial TV on a One code buys a One, then the upgrade; every TV on the code is Home (en-US)', async ({ page }) => {
+  test.setTimeout(240_000);
+  const b = tvOn('B', page, 'en-US');
+  const device = `e2e-api-90c2-b-${Date.now()}`;
+  const own = licenceKeys(await deriveBackupMaster(device, BUILD.platform, BUILD.appId));
+  const a = licenceKeys(new Uint8Array(randomBytes(32)));
+  const states: string[] = [];
+  const shots = path.join(ROOT, 'artifacts/screenshots');
+  const buy = b.page.getByTestId('licence-buy');
+  const products = (front: ApiFront): unknown[] => front.received.filter((r) => r.path === '/v1/licence/purchase' && r.method === 'POST').map((r) => (JSON.parse(r.body.toString('utf8')) as { product: unknown }).product);
+  await withFront(async (front) => {
+    front.serve(devSignedAnswer(doc({ licence: lockingLicence(42, Date.now() - DAY) })));
+
+    await test.step('B makes a Lablo code; A joins it and redeems a One voucher', async () => {
+      await start(b, front, device);
+      const keys = householdKeys(await deriveHouseholdKey(await makeCode(b)));
+      const joined = await post(front, '/v1/licence/seat', { tvId: a.tvId, secret: a.secret, platform: BUILD.platform, appVersion: APP_VERSION, householdId: keys.householdId, auth: keys.auth, label: sealSeatLabel(OTHERS[0]!, keys.labelKey) });
+      expect(joined.status).toBe(200);
+      const redeemed = await post(front, '/v1/licence/redeem', { tvId: a.tvId, secret: a.secret, platform: BUILD.platform, appVersion: APP_VERSION, code: makeVoucher('one') });
+      expect([redeemed.status, tokenDoc(redeemed)]).toMatchObject([200, { state: 'licensed', licence: { kind: 'one' }, codeLicence: { kind: 'one', ones: 1 } }]);
+    });
+
+    await test.step('B, a trial: "Buy a licence", then the upgrade and One, the focus on the upgrade (two TVs on the code)', async () => {
+      await asTrial(b.page, Date.now() + 20 * DAY, states);
+      expect(await checkNow(b.page)).toMatchObject({ state: 'trial', seats: 2, household: true, code: { kind: 'one', ones: 1 } });
+      await b.remote.go(b.next, 'licence/actions/2');
+      await b.remote.go(b.next, 'licence/actions/3');
+      expect(await text(b.page, 'licence-buy')).toBe(b.words['licence.buy']);
+      await b.remote.go('OK', 'licence-buy/offers/0');
+      await expect(buy).toHaveAttribute('data-count', '2');
+      expect(await text(b.page, 'licence-buy-offer-0')).toContain(b.words['licence.upgrade']);
+      expect(await text(b.page, 'licence-buy-offer-0')).toContain('$12.00');
+      expect(await text(b.page, 'licence-buy-offer-1')).toContain(b.words['licence.one']);
+    });
+
+    await test.step('B buys a One (the real purchase route): B covered by it, the code holding two', async () => {
+      // B's checks reach the real server as they are from here.
+      await b.page.unroute(CHECK);
+      await b.remote.go('DOWN', 'licence-buy/offers/1');
+      await b.remote.press('OK');
+      await expect.poll(() => focus(b.page), { timeout: 60_000 }).toMatch(/^licence\/actions\//);
+      expect(await text(b.page, 'licence-heading')).toBe(b.words['licence.one']);
+      expect(await licence(b.page)).toMatchObject({ state: 'licensed', ends: null, kind: 'one', code: { kind: 'one', ones: 2 } });
+      expect(products(front)).toEqual(['one']);
+    });
+
+    await test.step('B covered: "Upgrade to Home" on the Licence page; the upgrade alone on the Buy screen', async () => {
+      await b.remote.expectFocus('licence/actions/3');
+      expect(await text(b.page, 'licence-buy')).toBe(b.words['licence.upgrade']);
+      await b.page.screenshot({ path: path.join(shots, 'licence-upgrade-en-page.png') });
+      await b.remote.go('OK', 'licence-buy/offers/0');
+      await expect(buy).toHaveAttribute('data-count', '1');
+      expect(await text(b.page, 'licence-buy-offer-0')).toContain(b.words['licence.upgrade']);
+      expect(await text(b.page, 'licence-buy-offer-0')).toContain(b.words['licence.buyUpgradeLine']);
+      await b.page.screenshot({ path: path.join(shots, 'licence-upgrade-en-buy.png') });
+    });
+
+    await test.step('B buys the upgrade: the code holds a Home; B and A are licensed by it; B has nothing to buy', async () => {
+      await b.remote.press('OK');
+      await expect.poll(() => licence(b.page).then((v) => v?.code ?? null), { timeout: 60_000 }).toEqual({ kind: 'home' });
+      await expect.poll(() => focus(b.page), { timeout: 30_000 }).toMatch(/^licence\/actions\//);
+      expect(products(front)).toEqual(['one', 'upgrade']);
+      expect(await licence(b.page)).toMatchObject({ state: 'licensed', ends: null, kind: 'home', seats: 2 });
+      expect(await text(b.page, 'licence-heading')).toBe(b.words['licence.home']);
+      await expect(buy).toHaveCount(0);
+      expect(await checkAs(front, a)).toMatchObject({ state: 'licensed', licence: { kind: 'home' }, seats: 2, codeLicence: { kind: 'home' } });
+      expect(await checkAs(front, own)).toMatchObject({ state: 'licensed', licence: { kind: 'home' }, seats: 2, codeLicence: { kind: 'home' } });
+    });
+
     expect(new Set(states)).toEqual(new Set(['exempt']));
   });
   expect(b.errors).toEqual([]);

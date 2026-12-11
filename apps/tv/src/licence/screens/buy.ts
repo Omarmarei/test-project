@@ -23,6 +23,12 @@ import { createVoucher } from './voucher';
  *   above the promise. A store account holding a One for the household already (`restore`'s
  *   `owned`, step 90b3b: Samsung sells a Non-consumable once per account) leaves One off the shelf,
  *   and a line under that one says so.
+ * - **The upgrade (decision 20, RELAY step 90c2):** every TV of a code holding a One and no Home
+ *   (the token's `codeLicence`, `upgradeOffered`), covered or not, is offered it in Home's place
+ *   where the store sells it: it covers the same TVs for less. A TV a One or a Home covers already
+ *   sees nothing else (`shelfFor`). Paymentwall's upgrade starts with the product named: the server
+ *   refuses it (`conflict`) when the code no longer may upgrade; then a line, a check, and the
+ *   shelf afresh. A TV covered before it paid waits for its code's holding to grow (`paidArrived`).
  *
  * - **The shelf:** read from the platform's store at each opening (loading first). No store (Tizen
  *   and webOS until steps 76a and 75a), or one that can't sell here or doesn't answer: no offers, a
@@ -67,8 +73,8 @@ export const LICENCE_BUY_SCREEN = 'licence-buy';
  * licence awaited, or not come after the checks.
  */
 export type BuyPhase = 'loading' | 'ready' | 'buying' | 'paying' | 'confirming' | 'late' | 'unconfirmed';
-/** Why a purchase didn't happen: it failed, or the create was refused. */
-export type BuyNotice = 'failed' | 'conflict';
+/** Why a purchase didn't happen: it failed, the create was refused, or the code may no longer upgrade (step 90c2). */
+export type BuyNotice = 'failed' | 'conflict' | 'changed';
 /** The screen's buttons. */
 export type BuyAction = 'phone' | 'voucher' | 'retry' | 'again' | 'close';
 
@@ -88,16 +94,42 @@ export function buyActions(phase: BuyPhase, phone = false): BuyAction[] {
   return phone && phase === 'ready' ? ['phone', 'voucher', 'close'] : ['voucher', 'close'];
 }
 
-/**
- * Whether `view` shows the licence a purchase gives (step 75a2): licensed with no end, as a One
- * and a Home are (decision 20: neither ends, and a One covers the TV that paid).
- */
-export function paidArrived(view: LicenceView | null): boolean {
+/** Whether a One or a Home covers `view`'s TV: licensed with no end (decision 20: neither ends). */
+export function paidFor(view: LicenceView | null): boolean {
   return view !== null && view.state === 'licensed' && view.ends === null;
 }
 
-/** The offers' order (decision 20, RELAY step 90b3, Q4): Home first, then One. */
-export const OFFER_ORDER: readonly StoreProduct[] = ['home', 'one'];
+/** Whether the code's holding went from `was` to `now` by a purchase: a Home where there was none, or more Ones. */
+function grew(was: LicenceView['code'], now: LicenceView['code']): boolean {
+  if (now === undefined || now.kind === 'pass') return false;
+  if (now.kind === 'home') return was === undefined || was.kind !== 'home';
+  return was === undefined || was.kind === 'pass' || (was.kind === 'one' && now.ones > was.ones);
+}
+
+/**
+ * Whether `view` shows the licence a purchase gives (step 75a2): licensed with no end, as a One
+ * and a Home are (`paidFor`; a One covers the TV that paid). For a TV so covered before it paid
+ * (`before`, step 90c2: the upgrade, or on its phone a One for another TV), its code's holding
+ * grew: a Home, or one more One.
+ */
+export function paidArrived(view: LicenceView | null, before: LicenceView | null = null): boolean {
+  if (!paidFor(view)) return false;
+  return !paidFor(before) || grew(before!.code, view!.code);
+}
+
+/**
+ * Whether `view`'s code holds a One and no Home (its token's `codeLicence`, decision 20): every TV
+ * on it, covered or not, is offered the upgrade (RELAY step 90c2), as the server's `upgradable`.
+ */
+export function upgradeOffered(view: LicenceView | null): boolean {
+  return view !== null && view.code !== undefined && view.code.kind === 'one';
+}
+
+/**
+ * The offers' order (decision 20, RELAY step 90b3, Q4): the TVs' all (the upgrade, step 90c2, or
+ * Home; never both: `shelfFor`) first, then One.
+ */
+export const OFFER_ORDER: readonly StoreProduct[] = ['upgrade', 'home', 'one'];
 
 /** `found` with its offers in `OFFER_ORDER`, whatever the store's order (one it doesn't name: after them, as listed). */
 export function homeFirst(found: StoreShelf): StoreShelf {
@@ -108,33 +140,45 @@ export function homeFirst(found: StoreShelf): StoreShelf {
 }
 
 /**
- * `found` as the screen shows it: Home first (`homeFirst`), without a One that the store account
- * holds for the household already (`owned`, step 90b3b: Samsung sells a Non-consumable once per
- * account, decision 20's Q5). Home stays; the upgrade is step 90c2's.
+ * `found` as the screen shows it for `view` (`homeFirst`'s order):
+ * - the upgrade in Home's place on a code holding a One and no Home (`upgradeOffered`, step 90c2)
+ *   when the store sells it here and the account doesn't hold it; otherwise Home, never the upgrade;
+ * - One, unless the store account holds one for the household already (`owned`, step 90b3b:
+ *   Samsung sells a Non-consumable once per account, decision 20's Q5) or a One or a Home covers
+ *   this TV (`paidFor`: it would cover another TV, under "This TV").
  */
-export function shelfFor(found: StoreShelf, owned: readonly StoreProduct[]): StoreShelf {
+export function shelfFor(found: StoreShelf, owned: readonly StoreProduct[], view: LicenceView | null = null): StoreShelf {
   const shown = homeFirst(found);
-  if (owned.indexOf('one') < 0) return shown;
-  return { country: shown.country, offers: shown.offers.filter((offer) => offer.product !== 'one') };
+  const upgrade = upgradeOffered(view) && owned.indexOf('upgrade') < 0 && shown.offers.some((offer) => offer.product === 'upgrade');
+  const one = owned.indexOf('one') < 0 && !paidFor(view);
+  const offers = shown.offers.filter((offer) => (offer.product === 'upgrade' ? upgrade : offer.product === 'home' ? !upgrade : offer.product !== 'one' || one));
+  return { country: shown.country, offers };
 }
 
 /** A Lablo code with this many TVs or more starts the focus on Home (Q4). */
 export const HOME_FOCUS_TVS = 2;
 
 /**
- * The offer the focus starts on (Q4): Home when the Lablo code holds `HOME_FOCUS_TVS` TVs or more
- * (`view.seats`), otherwise One; the first offer when that one isn't on the shelf.
+ * The offer the focus starts on (Q4): Home, or the upgrade in its place (step 90c2), when the Lablo
+ * code holds `HOME_FOCUS_TVS` TVs or more (`view.seats`), otherwise One; the first offer when that
+ * one isn't on the shelf.
  */
 export function focusedOffer(offers: readonly StoreOffer[], view: LicenceView | null): number {
-  const product: StoreProduct = view !== null && view.seats >= HOME_FOCUS_TVS ? 'home' : 'one';
-  for (let i = 0; i < offers.length; i++) if (offers[i]!.product === product) return i;
+  const all = view !== null && view.seats >= HOME_FOCUS_TVS;
+  for (let i = 0; i < offers.length; i++) {
+    const product = offers[i]!.product;
+    if (all ? product === 'home' || product === 'upgrade' : product === 'one') return i;
+  }
   return 0;
 }
 
-/** Whether a licence can be bought for `view`: a trial, a lock, or a pass (a licence with no end has nothing to add). */
+/**
+ * Whether a licence can be bought for `view`: a trial, a lock, or a pass; or the upgrade, on a code
+ * holding a One and no Home (step 90c2). Otherwise a licence with no end has nothing to add.
+ */
 export function buyable(view: LicenceView | null): boolean {
   if (view === null) return false;
-  if (view.state === 'trial' || view.state === 'locked') return true;
+  if (view.state === 'trial' || view.state === 'locked' || upgradeOffered(view)) return true;
   return view.state === 'licensed' && view.ends !== null;
 }
 
@@ -151,9 +195,10 @@ export interface BuyHost {
   /**
    * Tells the server this TV is about to pay at Paymentwall (decision 20, step 90b1: the licence
    * worker's `paymentStart`), before its form opens or "Buy on your phone"'s QR shows, so the One
-   * paid covers this TV. None, or a failure: the purchase goes on all the same.
+   * paid covers this TV. None, or a failure: the purchase goes on all the same. `product`: the
+   * upgrade, when the form sells it (step 90c2), whose `conflict` stops it.
    */
-  paymentStart?(): Promise<LicencePaymentStartResult>;
+  paymentStart?(product?: StoreProduct): Promise<LicencePaymentStartResult>;
 }
 
 export interface BuyOptions {
@@ -225,10 +270,10 @@ export function createBuy(options: BuyOptions): BuyScreen {
     if (onTop()) screen.focus(zone, index);
   };
 
-  /** The shelf as shown, and its line, for what the store account holds already (step 90b3b). */
+  /** The shelf as shown for the licence's state now (step 90c2), and its line, for what the store account holds already (step 90b3b). */
   const stock = (found: StoreShelf, owned: readonly StoreProduct[]): void => {
     batch(() => {
-      shelf.value = shelfFor(found, owned);
+      shelf.value = shelfFor(found, owned, licence.view.peek());
       oneOwned.value = owned.indexOf('one') >= 0;
     });
   };
@@ -375,30 +420,57 @@ export function createBuy(options: BuyOptions): BuyScreen {
       });
   };
 
-  /** Paid at a store that tells the server itself: the licence awaited, from these checks or any other. */
-  const awaitLicence = (): void => {
+  /**
+   * Paid at a store that tells the server itself: the licence awaited, from these checks or any
+   * other; past `before`, the state when the purchase began (step 90c2: a covered TV's upgrade).
+   */
+  const awaitLicence = (before: LicenceView | null): void => {
     awaited = true;
     unwatch = licence.view.subscribe((shown) => {
       // (A microtask later: the subscribe's first call comes before `unwatch` is set.)
-      if (awaited !== null && paidArrived(shown)) void Promise.resolve().then(arrived);
+      if (awaited !== null && paidArrived(shown, before)) void Promise.resolve().then(arrived);
     });
     confirm(CONFIRM_CHECKS);
   };
 
   /**
    * This TV as the household's payment start (step 90b1), awaited before Paymentwall's form opens
-   * or the QR shows, so the server has it before any payment. A failure, a throw or no host member
-   * changes nothing: the purchase goes on.
+   * or the QR shows, so the server has it before any payment; with the upgrade named when that is
+   * what the form sells (step 90c2). `false` only for the upgrade refused (`conflict`: the code may
+   * no longer upgrade). Any other failure, a throw or no host member changes nothing: the purchase
+   * goes on.
    */
-  const startPayment = (): Promise<void> =>
+  const startPayment = (product?: StoreProduct): Promise<boolean> =>
     host.paymentStart === undefined
-      ? Promise.resolve()
-      : host.paymentStart().then(
+      ? Promise.resolve(true)
+      : (product === undefined ? host.paymentStart() : host.paymentStart(product)).then(
           (got) => {
-            if (!got.ok) console.warn('The payment start failed', got.failure);
+            if (got.ok) return true;
+            console.warn('The payment start failed', got.failure);
+            return product !== 'upgrade' || got.failure !== 'conflict';
           },
-          (error: unknown) => console.warn('The payment start failed', error),
+          (error: unknown) => {
+            console.warn('The payment start failed', error);
+            return true;
+          },
         );
+
+  /**
+   * The upgrade refused at its start (step 90c2): its line, then a check, which brings the code's
+   * holding now, and the shelf afresh for it. A code that holds a Home now (another TV upgraded it)
+   * leaves this TV nothing to buy: the screen closes on the Licence page, which says so.
+   */
+  const upgradeGone = (): void => {
+    notice.value = 'changed';
+    licence
+      .checkNow()
+      .catch((error: unknown) => console.warn('The check after a refused upgrade failed', error))
+      .then(() => {
+        if (phase.peek() !== 'buying') return;
+        if (buyable(licence.view.peek())) load();
+        else options.done(false, screen, false);
+      });
+  };
 
   const buy = async (offer: StoreOffer, index: number): Promise<void> => {
     const sold = shelf.peek();
@@ -424,7 +496,10 @@ export function createBuy(options: BuyOptions): BuyScreen {
         return;
       }
       if (store.id === PAYMENTWALL_STORE) {
-        await startPayment();
+        if (!(await startPayment(offer.product === 'upgrade' ? 'upgrade' : undefined))) {
+          upgradeGone();
+          return;
+        }
         // Its own screens take the keys until they close.
         phase.value = 'paying';
         show('actions', 0);
@@ -434,7 +509,7 @@ export function createBuy(options: BuyOptions): BuyScreen {
           return;
         }
         made = making;
-        awaitLicence();
+        awaitLicence(held);
         return;
       }
       const bought = await store.buy(offer.product, id);
@@ -509,10 +584,12 @@ export function createBuy(options: BuyOptions): BuyScreen {
         return;
       }
       const lang = pageLang(host.lang === undefined ? 'en' : host.lang());
+      // (The phone picks the product: none named.)
       await startPayment();
       phase.value = 'ready';
       show('actions', index);
-      if (!phone.open(phoneLink(base, id, lang), phoneAddress(base), paidArrived)) {
+      // A covered TV (step 90c2) waits for its code's holding to grow.
+      if (!phone.open(phoneLink(base, id, lang), phoneAddress(base), (shown) => paidArrived(shown, held))) {
         phoneBack('failed', index);
         return;
       }

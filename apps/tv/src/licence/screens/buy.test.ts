@@ -11,7 +11,7 @@ import { FR } from '../../i18n/fr';
 import { LOADED } from '../../i18n/loaded';
 import type { LicenceAsk, LicenceView } from '../licence-schedule';
 import { BuyScreenView } from './BuyScreens';
-import { CONFIRM_CHECKS, CONFIRM_EVERY_MS, HOME_FOCUS_TVS, LICENCE_BUY_SCREEN, OFFER_ORDER, buyActions, buyable, focusedOffer, homeFirst, paidArrived, shelfFor } from './buy';
+import { CONFIRM_CHECKS, CONFIRM_EVERY_MS, HOME_FOCUS_TVS, LICENCE_BUY_SCREEN, OFFER_ORDER, buyActions, buyable, focusedOffer, homeFirst, paidArrived, paidFor, shelfFor, upgradeOffered } from './buy';
 import type { HouseholdHost } from './household';
 import { LICENCE_CODE_SCREEN } from './household';
 import { LICENCE_SCREEN, createLicencePage, licenceActions } from './licence-page';
@@ -137,8 +137,8 @@ function setup(options: { initial?: LicenceView | null; store?: Store | null; id
     remove: () => Promise.resolve({ ok: true, seats: [] }),
     ...(options.id === false ? {} : { id: () => pending(ids, []) }),
     ...(options.web === undefined || options.base === false ? {} : { base: typeof options.base === 'string' ? options.base : BASE, lang: () => lang.value }),
-    // The payment start (step 90b1), held for the test.
-    ...(options.start === true ? { paymentStart: () => pending(starts, []) } : {}),
+    // The payment start (step 90b1), held for the test; its product, when named (step 90c2), in its args.
+    ...(options.start === true ? { paymentStart: (product?: StoreProduct) => pending(starts, product === undefined ? [] : [product]) } : {}),
   };
   const web = signal(options.web === true);
   const lang = signal('en-US');
@@ -231,7 +231,7 @@ describe('the offers’ order and focus (decision 20, RELAY step 90b3, Q4)', () 
   const LATER = { product: 'later' as StoreProduct, price: 'L' };
 
   it('keeps its order and threshold by value', () => {
-    expect([OFFER_ORDER, HOME_FOCUS_TVS]).toEqual([['home', 'one'], 2]);
+    expect([OFFER_ORDER, HOME_FOCUS_TVS]).toEqual([['upgrade', 'home', 'one'], 2]);
   });
 
   it('puts Home first whatever the store’s order; a product it doesn’t know after them, as listed; the country kept', () => {
@@ -1500,5 +1500,248 @@ describe('the Buy screen: "Buy on your phone" (step 78w4b2a)', () => {
     await settle();
     expect(t.nav.top.id).toBe(LICENCE_SCREEN);
     expect(t.page.bought.value).toBe(true);
+  });
+});
+
+describe('the upgrade (decision 20, RELAY step 90c2)', () => {
+  const HOME = { product: 'home', price: 'H' } as const;
+  const ONE = { product: 'one', price: 'O' } as const;
+  const UP = { product: 'upgrade', price: 'U' } as const;
+  /** A TV in its trial on a code whose One covers another TV. */
+  const ON_ONE = view({ seats: 2, household: true, code: { kind: 'one', ones: 1 } });
+  /** A TV a One covers, on a code holding it. */
+  const COVERED = view({ state: 'licensed', ends: null, seats: 2, household: true, kind: 'one', code: { kind: 'one', ones: 1 } });
+  /** A TV a Home covers. */
+  const ON_HOME = view({ state: 'licensed', ends: null, seats: 2, household: true, kind: 'home', code: { kind: 'home' } });
+  const UP_AE = { product: 'upgrade', price: 'AED 44.07' } as const;
+  const ONE_AE = SHELF.offers[0]!;
+  /** SHELF with the upgrade, as a store that sells it lists it. */
+  const UP_SHELF: StoreShelf = { country: 'AE', offers: [...SHELF.offers, UP_AE] };
+  const PW_UP_SHELF: StoreShelf = { country: null, offers: [...PW_SHELF.offers, { product: 'upgrade', price: '$12.00' }] };
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+  });
+
+  it('is offered on every TV of a code holding a One and no Home, covered or not; never on a Home, a pass or no code', () => {
+    const locked = view({ state: 'locked', ends: null, reason: 'over', seats: 3, household: true, code: { kind: 'one', ones: 2 } });
+    const pass = view({ state: 'licensed', ends: T0 + DAY, seats: 2, household: true, code: { kind: 'one', ones: 1 } });
+    expect([ON_ONE, COVERED, locked, pass].map(upgradeOffered)).toEqual([true, true, true, true]);
+    const passCode = view({ seats: 2, household: true, code: { kind: 'pass', until: T0 + DAY } });
+    expect([ON_HOME, passCode, view({ seats: 1, household: true }), view(), null].map(upgradeOffered)).toEqual([false, false, false, false, false]);
+    // A covered TV may buy it, and only so: the page has its button.
+    expect([buyable(COVERED), buyable(ON_HOME), buyable(view({ ...COVERED, code: { kind: 'pass', until: T0 + DAY } }))]).toEqual([true, false, false]);
+    expect(licenceActions(COVERED, true, true)).toEqual(['check', 'show', 'tvs', 'buy', 'close']);
+    expect(licenceActions(ON_HOME, true, true)).toEqual(['check', 'show', 'tvs', 'close']);
+    expect([paidFor(COVERED), paidFor(ON_HOME), paidFor(ON_ONE), paidFor(pass)]).toEqual([true, true, false, false]);
+  });
+
+  it('shelfFor: the upgrade in Home’s place, then One; a covered TV the upgrade alone; otherwise never the upgrade', () => {
+    expect(shelfFor({ country: 'US', offers: [ONE, HOME, UP] }, [], ON_ONE)).toEqual({ country: 'US', offers: [UP, ONE] });
+    expect(shelfFor({ country: 'US', offers: [UP, ONE, HOME] }, [], COVERED)).toEqual({ country: 'US', offers: [UP] });
+    // A One the store account holds: the upgrade alone.
+    expect(shelfFor({ country: 'US', offers: [ONE, HOME, UP] }, ['one'], ON_ONE)).toEqual({ country: 'US', offers: [UP] });
+    // No upgrade sold here, or one the account holds already: Home, as before (a covered TV: Home alone).
+    expect(shelfFor({ country: 'US', offers: [ONE, HOME] }, [], ON_ONE)).toEqual({ country: 'US', offers: [HOME, ONE] });
+    expect(shelfFor({ country: 'US', offers: [ONE, HOME, UP] }, ['upgrade'], ON_ONE)).toEqual({ country: 'US', offers: [HOME, ONE] });
+    expect(shelfFor({ country: 'US', offers: [ONE, HOME] }, [], COVERED)).toEqual({ country: 'US', offers: [HOME] });
+    for (const other of [view(), view({ seats: 2, household: true, code: { kind: 'pass', until: T0 + DAY } }), view({ seats: 2, household: true, code: { kind: 'home' } }), null]) {
+      expect(shelfFor({ country: 'US', offers: [UP, ONE, HOME] }, [], other), JSON.stringify(other)).toEqual({ country: 'US', offers: [HOME, ONE] });
+    }
+  });
+
+  it('focuses the upgrade where Home would be (2 TVs or more on the code), One below', () => {
+    expect([1, 2, 5].map((seats) => focusedOffer([UP, ONE], view({ seats })))).toEqual([1, 0, 0]);
+    expect(focusedOffer([ONE, UP], view({ seats: 2 }))).toBe(1);
+    expect(focusedOffer([UP], view({ seats: 1 }))).toBe(0);
+  });
+
+  it('paidArrived: a TV covered before it paid waits for its code’s holding to grow, a Home or one more One; any other as before', () => {
+    expect(paidArrived(COVERED, COVERED)).toBe(false);
+    expect(paidArrived(view({ ...COVERED, seats: 3 }), COVERED)).toBe(false);
+    expect(paidArrived(view({ ...COVERED, kind: 'home', code: { kind: 'home' } }), COVERED)).toBe(true);
+    expect(paidArrived(view({ ...COVERED, code: { kind: 'one', ones: 2 } }), COVERED)).toBe(true);
+    expect(paidArrived(view({ ...COVERED, code: { kind: 'pass', until: T0 + DAY } }), COVERED)).toBe(false);
+    expect(paidArrived(ON_HOME, ON_HOME)).toBe(false);
+    // A TV covered by its own One, on no code's holding before: any holding now is new.
+    const own = view({ state: 'licensed', ends: null, seats: 2, household: true, kind: 'one' });
+    expect([paidArrived(own, own), paidArrived(ON_HOME, own)]).toEqual([false, true]);
+    // Not covered before: covered now is enough, whatever the code holds.
+    expect([paidArrived(COVERED, ON_ONE), paidArrived(ON_HOME, ON_ONE), paidArrived(ON_ONE, ON_ONE), paidArrived(COVERED, null)]).toEqual([true, true, false, true]);
+  });
+
+  it('an uncovered TV: the upgrade then One, the focus on the upgrade; bought, its receipt posted as the upgrade’s; the page thanks', async () => {
+    const t = setup({ initial: ON_ONE });
+    await t.openBuy(UP_SHELF);
+    expect(t.page.buy!.shelf.value).toEqual({ country: 'AE', offers: [UP_AE, ONE_AE] });
+    expect([countOf(t.nav, 'offers'), focusOf(t.nav)]).toEqual([2, 'licence-buy/offers/0']);
+    await t.buyOffer(0);
+    t.ids.at(-1)!.resolve(HOUSEHOLD_ID);
+    await settle();
+    expect(t.buys.map((b) => b.args)).toEqual([['upgrade', HOUSEHOLD_ID]]);
+    t.buys[0]!.resolve({ ok: true, receipt: RECEIPT });
+    await settle();
+    expect(t.asks.at(-1)!.ask).toEqual({ purchase: { country: 'AE', store: 'fake', product: 'upgrade', receipt: RECEIPT } });
+    t.asks.at(-1)!.resolve(answer(null, 'licensed'));
+    await settle();
+    expect([t.nav.top.id, t.page.bought.value]).toEqual([LICENCE_SCREEN, true]);
+  });
+
+  it('a covered TV: the upgrade alone, focused; a store that doesn’t sell it: Home alone; a TV a Home covers has no Buy screen to open', async () => {
+    const t = setup({ initial: COVERED });
+    await t.openBuy(UP_SHELF);
+    expect([t.page.buy!.shelf.value, focusOf(t.nav)]).toEqual([{ country: 'AE', offers: [UP_AE] }, 'licence-buy/offers/0']);
+    t.nav.handle('BACK');
+    await t.openBuy(SHELF);
+    expect(t.page.buy!.shelf.value).toEqual(HOME_ONLY);
+    expect(licenceActions(ON_HOME, true, true)).not.toContain('buy');
+  });
+
+  it('Paymentwall: the upgrade’s start names it; refused, no form: the line, a check, then the shelf afresh for the code’s holding now', async () => {
+    const pw = pingbackStore();
+    const t = setup({ store: pw.store, start: true, initial: ON_ONE });
+    await t.openBuy('pending');
+    pw.shelves[0]!.resolve(PW_UP_SHELF);
+    await settle();
+    expect(t.page.buy!.shelf.value!.offers.map((offer) => offer.product)).toEqual(['upgrade', 'one']);
+    await t.buyOffer(0);
+    t.ids[0]!.resolve(HOUSEHOLD_ID);
+    await settle();
+    expect(t.starts.map((start) => start.args)).toEqual([['upgrade']]);
+    t.starts[0]!.resolve({ ok: false, failure: 'conflict' });
+    await settle();
+    expect(pw.buys).toHaveLength(0);
+    expect([t.page.buy!.notice.value, t.page.buy!.phase.value, t.asks.length, t.asks.at(-1)!.ask]).toEqual(['changed', 'buying', 2, undefined]);
+    // The check: the code's One was refunded, so it holds nothing now.
+    t.shown.value = view({ seats: 2, household: true });
+    t.asks.at(-1)!.resolve(answer(null));
+    await settle();
+    expect(t.page.buy!.phase.value).toBe('loading');
+    pw.shelves[1]!.resolve(PW_UP_SHELF);
+    await settle();
+    expect([t.page.buy!.phase.value, t.page.buy!.notice.value, t.page.buy!.shelf.value]).toEqual(['ready', 'changed', PW_SHOWN]);
+    expect(focusOf(t.nav)).toBe('licence-buy/offers/0');
+  });
+
+  it('Paymentwall: the upgrade refused because the code holds a Home now: no shelf read again, the screen closes on the Licence page, no thanks', async () => {
+    const pw = pingbackStore();
+    const t = setup({ store: pw.store, start: true, initial: COVERED });
+    await t.openBuy('pending');
+    pw.shelves[0]!.resolve(PW_UP_SHELF);
+    await settle();
+    await t.buyOffer(0);
+    t.ids[0]!.resolve(HOUSEHOLD_ID);
+    await settle();
+    t.starts[0]!.resolve({ ok: false, failure: 'conflict' });
+    await settle();
+    // The check: another TV upgraded the code.
+    t.shown.value = ON_HOME;
+    t.asks.at(-1)!.resolve(answer(null));
+    await settle();
+    expect([pw.shelves.length, pw.buys.length]).toEqual([1, 0]);
+    expect(t.nav.top.id).toBe(LICENCE_SCREEN);
+    expect(t.page.bought.value).toBe(false);
+  });
+
+  it('Paymentwall: any other failure of the upgrade’s start opens the form all the same; a Home’s or a One’s start names no product, and its conflict opens it too', async () => {
+    for (const failure of ['network', 'refused', 'unknown'] as const) {
+      const pw = pingbackStore();
+      const t = setup({ store: pw.store, start: true, initial: ON_ONE });
+      await t.openBuy('pending');
+      pw.shelves[0]!.resolve(PW_UP_SHELF);
+      await settle();
+      await t.buyOffer(0);
+      t.ids[0]!.resolve(HOUSEHOLD_ID);
+      await settle();
+      t.starts[0]!.resolve({ ok: false, failure });
+      await settle();
+      expect([pw.buys.map((b) => b.args), t.page.buy!.notice.value], failure).toEqual([[['upgrade', HOUSEHOLD_ID]], null]);
+    }
+    for (const index of [0, 1]) {
+      const pw = pingbackStore();
+      const t = setup({ store: pw.store, start: true, initial: view({ seats: 2, household: true }) });
+      await t.openBuy('pending');
+      pw.shelves[0]!.resolve(PW_UP_SHELF);
+      await settle();
+      expect(t.page.buy!.shelf.value).toEqual(PW_SHOWN);
+      await t.buyOffer(index);
+      t.ids[0]!.resolve(HOUSEHOLD_ID);
+      await settle();
+      expect(t.starts.map((start) => start.args)).toEqual([[]]);
+      t.starts[0]!.resolve({ ok: false, failure: 'conflict' });
+      await settle();
+      expect(pw.buys.map((b) => b.args)).toEqual([[index === 0 ? 'home' : 'one', HOUSEHOLD_ID]]);
+    }
+  });
+
+  it('Paymentwall: a covered TV paid for the upgrade waits past its own One for the code’s Home', async () => {
+    const pw = pingbackStore();
+    const t = setup({ store: pw.store, initial: COVERED });
+    await t.openBuy('pending');
+    pw.shelves[0]!.resolve(PW_UP_SHELF);
+    await settle();
+    await t.buyOffer(0);
+    t.ids[0]!.resolve(HOUSEHOLD_ID);
+    await settle();
+    expect(pw.buys.map((b) => b.args)).toEqual([['upgrade', HOUSEHOLD_ID]]);
+    pw.buys[0]!.resolve({ ok: true });
+    await settle();
+    expect(t.page.buy!.phase.value).toBe('confirming');
+    t.asks.at(-1)!.resolve(answer(null, 'licensed'));
+    t.shown.value = view({ ...COVERED });
+    await settle();
+    expect([t.page.buy!.phase.value, t.nav.top.id]).toEqual(['confirming', LICENCE_BUY_SCREEN]);
+    t.shown.value = view({ ...COVERED, kind: 'home', code: { kind: 'home' } });
+    await settle();
+    expect([t.nav.top.id, t.page.bought.value]).toEqual([LICENCE_SCREEN, true]);
+  });
+
+  it('"Buy on your phone" on a covered TV: the wait ends only when the code’s holding grows, a Home or one more One', async () => {
+    const grown: NonNullable<LicenceView['code']>[] = [{ kind: 'home' }, { kind: 'one', ones: 2 }];
+    for (const code of grown) {
+      const t = setup({ web: true, initial: COVERED });
+      await t.openBuy(UP_SHELF);
+      t.nav.top.focus('actions', 0);
+      t.nav.handle('OK');
+      await settle();
+      t.asks.at(-1)!.resolve(answer(null));
+      await settle();
+      t.ids.at(-1)!.resolve(HOUSEHOLD_ID);
+      await settle();
+      expect(t.nav.top.id, code.kind).toBe(LICENCE_PHONE_SCREEN);
+      t.shown.value = view({ ...COVERED });
+      await settle();
+      expect(t.nav.top.id, code.kind).toBe(LICENCE_PHONE_SCREEN);
+      t.shown.value = view({ ...COVERED, code });
+      await settle();
+      expect([t.nav.top.id, t.page.bought.value], code.kind).toEqual([LICENCE_SCREEN, true]);
+    }
+  });
+
+  it('draws the upgrade’s row in its words with the store’s price; the line when the code may no longer upgrade; in Arabic too', () => {
+    const tree = BuyScreenView({ i18n: en, phase: 'ready', shelf: { country: 'AE', offers: [UP_AE, ONE_AE] }, notice: 'changed', row: () => idle, button: () => idle });
+    const offers = [0, 1].map((i) => propsOf(byTestId(tree, 'licence-buy-offer-' + i)[0]));
+    expect(offers.map((o) => [o['name'], o['placeholder']])).toEqual([
+      ['Upgrade to Home', 'Your One licence becomes a Home licence: all your TVs, up to 5.'],
+      ['One licence', 'This TV.'],
+    ]);
+    expect(pricesOf(tree).map((b) => b['label'])).toEqual(['AED 44.07', 'AED 73.49']);
+    expect(textOf(byTestId(tree, 'licence-buy-notice'))).toBe("Your Lablo code has changed: it can't be upgraded to Home now.");
+    expect(byTestId(tree, 'licence-buy-notice')[0]!.props).toMatchObject({ 'data-notice': 'changed' });
+    const arabic = BuyScreenView({ i18n: ar, phase: 'ready', shelf: { country: 'AE', offers: [UP_AE] }, notice: 'changed', row: () => idle, button: () => idle });
+    const row = propsOf(byTestId(arabic, 'licence-buy-offer-0')[0]);
+    expect([row['name'], row['placeholder'], textOf(byTestId(arabic, 'licence-buy-notice'))].every((text) => ARABIC.test(String(text)))).toBe(true);
+  });
+
+  it('the page’s Buy button says "Upgrade to Home" on a covered TV, "Buy a licence" on an uncovered one', () => {
+    const page = (shown: LicenceView, i18n = en) => buttonsOf(LicencePageView({ i18n, view: shown, check: 'idle', clock: T0, button: () => idle, household: true, buy: true })).find(([id]) => id === 'licence-buy');
+    expect(page(COVERED)).toEqual(['licence-buy', 'Upgrade to Home']);
+    expect(page(ON_ONE)).toEqual(['licence-buy', 'Buy a licence']);
+    expect(page(COVERED, ar)![1]).toBe(AR['licence.upgrade']);
   });
 });

@@ -15,9 +15,9 @@ function idsOf(products: readonly (keyof typeof STORE_PRODUCT_IDS)[]): Record<st
 }
 
 describe("platform-api's store lists", () => {
-  it('sells products the server licenses (decision 20), in its order: a One and a Home (the upgrade comes in step 90c2)', () => {
-    expect([...STORE_PRODUCTS]).toEqual(LICENCE_PRODUCTS.filter((product) => (STORE_PRODUCTS as readonly string[]).includes(product)));
-    expect([...STORE_PRODUCTS]).toEqual(['one', 'home']);
+  it('sells every product the server licenses (decision 20), in its order: a One, a Home and the upgrade (step 90c2)', () => {
+    expect([...STORE_PRODUCTS]).toEqual([...LICENCE_PRODUCTS]);
+    expect([...STORE_PRODUCTS]).toEqual(['one', 'home', 'upgrade']);
   });
 
   it('names exactly the stores whose receipt the purchase route takes', () => {

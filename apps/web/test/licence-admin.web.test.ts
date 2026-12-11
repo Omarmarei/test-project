@@ -650,6 +650,40 @@ describe('lookup', () => {
     expect(await stateOf(tvs[0]!)).toStrictEqual({ state: 'licensed', kind: 'one', code: { kind: 'one', ones: 2 } });
   });
 
+  it('marks an upgrade with no One beside it in each lookup (the household’s, its number’s, its receipt’s), none beside its owner’s One (step 90c1)', async () => {
+    const { home, tvs } = await household(['Den']);
+    const upgrade = await bought(home.householdId, 'paymentwall', 'pw-up-90c1', 'upgrade');
+    const lineOf = (lines: readonly string[]): string | undefined => lines.find((line) => line.startsWith(`  licence ${upgrade}:`));
+    const plain = `  licence ${upgrade}: upgrade (paymentwall), given ${iso(clock)}, household ${home.householdId}`;
+    const alone = `${plain}, no One beside it, so it counts for nothing: pnpm licence refund --licence ${upgrade}`;
+    const looked = async (): Promise<(string | undefined)[]> => [
+      lineOf((await run(['lookup', '--household', home.householdId])).lines),
+      lineOf((await run(['lookup', '--licence', String(upgrade)])).lines),
+      lineOf((await run(['lookup', '--store', 'paymentwall', '--ref', 'pw-up-90c1'])).lines),
+    ];
+    expect(await looked()).toStrictEqual([alone, alone, alone]);
+    // A TV's own One is another owner's: still alone.
+    const ownOne = await client.licence.create({ data: { tvIdHash: tvs[0]!.tvIdHash, kind: 'one', store: 'fake', receiptHash: storeRefHash('own-one-90c1'), createdAt: new Date(clock) } });
+    expect(await looked()).toStrictEqual([alone, alone, alone]);
+    // That TV's own upgrade beside its own One counts (the TV is its owner): no mark; that One refunded, marked.
+    const ownUpgrade = await client.licence.create({ data: { tvIdHash: tvs[0]!.tvIdHash, kind: 'upgrade', store: 'fake', receiptHash: storeRefHash('own-up-90c1'), createdAt: new Date(clock) } });
+    const ownLine = async (): Promise<string | undefined> => (await run(['lookup', '--licence', String(ownUpgrade.id)])).lines.find((line) => line.startsWith(`  licence ${ownUpgrade.id}:`));
+    expect(await ownLine()).not.toContain('counts for nothing');
+    await run(['refund', '--licence', String(ownOne.id), '--yes']);
+    expect(await ownLine()).toContain(`no One beside it, so it counts for nothing: pnpm licence refund --licence ${ownUpgrade.id}`);
+    expect(await looked()).toStrictEqual([alone, alone, alone]);
+    // The household's One: the upgrade counts (Home), in every lookup.
+    const one = await bought(home.householdId, 'paymentwall', 'pw-one-90c1', 'one');
+    expect(await looked()).toStrictEqual([plain, plain, plain]);
+    expect((await run(['lookup', '--household', home.householdId])).lines.at(-1)).toBe('counts now: home');
+    // That One refunded: alone again; and refunded itself, it no longer asks for a refund.
+    await run(['refund', '--licence', String(one), '--yes']);
+    expect(await looked()).toStrictEqual([alone, alone, alone]);
+    await run(['refund', '--licence', String(upgrade), '--yes']);
+    const refunded = (await looked())[0];
+    expect(refunded).toMatch(new RegExp(`^  licence ${upgrade}: upgrade \\(paymentwall\\), given [^,]+, refunded [^,]+, household ${home.householdId}$`));
+  });
+
   it('a pass past its end counts for nothing', async () => {
     const { home, tvs } = await household(['Den']);
     await passGiven(tvs[0]!, T0 - LICENCE_PASS_MS - DAY);

@@ -68,6 +68,7 @@
  *   about to pay for the kept household at Paymentwall (`POST <base>/v1/licence/payment`, the seat
  *   list's four fields; 204), so the One its pingback brings covers this TV. No TV key or household
  *   kept: `refused`, nothing sent. 404 is `unknown`, 409 `conflict` (this TV has no seat there).
+ *   With `product` (step 90c2: the upgrade), that too: 409 is then also a code that may not upgrade.
  *
  * Answers and failures never hold a URL, an id or a secret: the app may log them. The
  * exceptions are `householdId()` and `samsungList()`'s key, which main hands only to the store.
@@ -192,6 +193,11 @@ export type LicenceSeatsResult = { ok: true; seats: LicenceSeat[] } | { ok: fals
 export interface LicencePaymentStartRequest {
   /** The API's origin, `http(s)://host[:port]`, no path. */
   base: string;
+  /**
+   * The product about to be paid for (step 90c2: sent only for the upgrade, which the server
+   * refuses with 409, `conflict`, to a code that holds no One or holds a Home). Absent: none sent.
+   */
+  product?: LicenceProduct;
 }
 
 /**
@@ -594,12 +600,15 @@ export class LicenceService {
   /** Tells the server this TV is about to pay for the kept household (decision 20, step 90b1); see the module's comment. */
   async paymentStart(request: LicencePaymentStartRequest): Promise<LicencePaymentStartResult> {
     if (ORIGIN.exec(request.base) === null) throw new TypeError("A payment start's base is the API's http(s) origin");
+    const product = request.product;
+    if (product !== undefined && LICENCE_PRODUCTS.indexOf(product) === -1) throw new TypeError("A payment start's product is one of the licence's products");
     const db = await this.options.openDb();
     let body: string;
     try {
       const named = await this.householdBody(db, null);
       if (named === null) return { ok: false, failure: 'refused' };
-      body = named.body + '}';
+      // (A product is one of `LICENCE_PRODUCTS`' plain words: no escaping.)
+      body = named.body + (product === undefined ? '' : ',"product":"' + product + '"') + '}';
     } finally {
       db.close();
     }

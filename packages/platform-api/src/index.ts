@@ -195,11 +195,12 @@ export interface PlatformOptions {
 }
 
 /**
- * The products the TV's stores offer (decision 20): a One and a Home, each paid once. Each is one of
- * protocol's `LICENCE_PRODUCTS` (platform-api imports no protocol; test/store-products.test.ts pins
- * them); its `upgrade` joins here when the TV offers it (RELAY step 90c2).
+ * The products the TV's stores offer (decision 20): a One and a Home, each paid once, and a One's
+ * upgrade to Home (RELAY step 90c2), which the Buy screen offers only on a code holding a One and
+ * no Home. Protocol's `LICENCE_PRODUCTS`, in its order (platform-api imports no protocol;
+ * test/store-products.test.ts pins them).
  */
-export const STORE_PRODUCTS = ['one', 'home'] as const;
+export const STORE_PRODUCTS = ['one', 'home', 'upgrade'] as const;
 export type StoreProduct = (typeof STORE_PRODUCTS)[number];
 
 /**
