@@ -257,7 +257,8 @@ test.describe('the search screen by keys (RELAY step 28a)', () => {
       await remote.go('BACK', 'live/header/4');
       await expect(page.getByTestId('live-search')).toHaveAttribute('data-state', 'focused');
       await remote.go('DOWN', 'live/channels/2');
-      await expect(live).toHaveAttribute('data-category', '1');
+      // (Second on the rail: "Recently watched" leads it once a channel played, step 92b.)
+      await expect(live).toHaveAttribute('data-category', '2');
       await expect(live).toHaveAttribute('data-selected', /:live:110$/);
       expect(errors.filter((e) => !/Failed to load resource/.test(e))).toEqual([]);
     });

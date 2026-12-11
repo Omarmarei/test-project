@@ -269,6 +269,8 @@ export const EN = {
   'live.title': 'Live TV',
   'live.channels': '{n, plural, one {# channel} other {# channels}}',
   'live.noGroup': 'Other channels',
+  // The rail's first entry (step 92b): the channels played last, newest first.
+  'live.recent': 'Recently watched',
   'live.loading': 'Loading your channels',
   'live.empty': 'Your sources have no live channels.',
   'live.failed': "Couldn't read your channels.",

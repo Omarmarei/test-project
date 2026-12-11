@@ -221,7 +221,8 @@ for (const locale of ['en-US', 'ar-SA'] as const) {
         await expect.poll(async () => (await shownRows(page)).slice(0, 3)).toEqual(['2 UK: Lablo Test 2 Clock', '3 Lablo Test FR - Mire', '4 Lablo Prueba ES - Carta de ajuste']);
         // (One hidden, and the 18+ channel locked by default: step 38.)
         await expect(page.locator('[data-testid=live-meta] [data-n]')).toHaveAttribute('data-n', '10');
-        await expect(page.getByTestId('chip-0')).toContainText('10');
+        // "All channels" is the rail's second entry now, after "Recently watched" (step 92b).
+        await expect(page.getByTestId('chip-1')).toContainText('10');
         await remote.go('OK', 'player/actions/0');
         await expect(player).toHaveAttribute('data-playing', '0');
         expect(await text(page, 'player-name')).toBe('UK: Lablo Test 2 Clock');

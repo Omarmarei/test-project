@@ -210,16 +210,17 @@ test.describe('the live screen by keys (pnpm dev, after onboarding)', () => {
       await remote.go('BACK', 'live/channels/0');
       await expect(root).toHaveAttribute('data-selected', /^x:s1:live:/);
 
-      // Back: the rail on the category on show, then the exit dialog; Stay keeps the screen.
-      await remote.go('BACK', `live/rail/${kids}`);
+      // Back: the rail on the category on show, then the exit dialog; Stay keeps the screen. The
+      // channel played put "Recently watched" first on the rail: the category is one further down (step 92b).
+      await remote.go('BACK', `live/rail/${kids + 1}`);
       await remote.go('BACK', 'exit/buttons/0');
       await expect(page.getByTestId('exit-dialog')).toBeVisible();
-      await remote.go('OK', `live/rail/${kids}`);
+      await remote.go('OK', `live/rail/${kids + 1}`);
       // Back to every channel: the list starts at its top.
       for (let i = 0; i < kids; i++) await remote.press('UP');
-      await remote.expectFocus('live/rail/0');
+      await remote.expectFocus('live/rail/1');
       await remote.press('OK');
-      await expect(root).toHaveAttribute('data-category', '0');
+      await expect(root).toHaveAttribute('data-category', '1');
       await remote.expectFocus('live/channels/0');
       await expect(page.getByTestId('channels')).toHaveAttribute('data-top', '0');
 
@@ -231,7 +232,8 @@ test.describe('the live screen by keys (pnpm dev, after onboarding)', () => {
       await expect(page.getByTestId('player')).toHaveAttribute('data-language', language);
       await remote.go('BACK', 'live/channels/0');
       await expect(page.getByTestId('live')).toHaveAttribute('data-status', 'ready');
-      await expect(page.getByTestId('live')).toHaveAttribute('data-category', String(kids));
+      // (Past "Recently watched", which a relaunch keeps: step 92b.)
+      await expect(page.getByTestId('live')).toHaveAttribute('data-category', String(kids + 1));
       await expect(page.getByTestId('live')).toHaveAttribute('data-language', language);
       await settled(page.getByTestId('live'));
       expect(errors).toEqual([]);

@@ -1,5 +1,5 @@
 import type { CatalogItem, ContentKey, ContentKind, EpgProgramme } from '@lablo/core';
-import type { CategoryInfo, EpgNowNext, LoadedProfile, ShortEpgNowNext, SourceRecord } from '@lablo/data';
+import type { CategoryInfo, EpgNowNext, LastChannel, LoadedProfile, ShortEpgNowNext, SourceRecord } from '@lablo/data';
 import type { KeyItemsRequest, LockState, NumberRequest, NumberedChannel } from '@lablo/data/client';
 import { channelEditsOf } from '@lablo/data/client';
 import type { Intent, RootBackPolicy } from '@lablo/platform-api';
@@ -37,8 +37,10 @@ import {
   RAIL_VISIBLE,
   createLive,
   KEY_BATCH,
+  allEntry,
   categoryKey,
   categoryParts,
+  entryOrAll,
   findEntry,
   groupNameKey,
   lockFocus,
@@ -312,6 +314,7 @@ async function setup(
     logos?: Logos;
     view?: ChannelView;
     tier?: () => 'full' | 'low';
+    channels?: { recent(): readonly LastChannel[] };
   } = {},
 ) {
   const engine = options.engine ?? new FakeEngine();
@@ -343,6 +346,7 @@ async function setup(
     ...(options.logos === undefined ? {} : { logos: options.logos }),
     ...(options.view === undefined ? {} : { view: options.view }),
     ...(options.tier === undefined ? {} : { tier: options.tier }),
+    ...(options.channels === undefined ? {} : { channels: options.channels }),
   });
   if (options.settle !== false) await flush();
   const at = (): string => {
@@ -4299,5 +4303,248 @@ describe('"Channel view" (RELAY step 82d)', () => {
     on.live.setView('list');
     await flush();
     expect(drawn(on, 10)).toEqual([0, 1, 2, 3, 4, 5]);
+  });
+});
+
+describe('"Recently watched" (RELAY step 92b)', () => {
+  /** A channel as the player memory keeps it, played with `number` from `category` (kept with the name it had: the rows show the worker's). */
+  const kept = (src: string, catIdx: number, n: number, number: number, category: RailRef = null): LastChannel =>
+    ({ item: { ...item(src, catIdx, n), name: 'As it was' }, number, category, index: n, started: 1 }) as LastChannel;
+  // (Kept with 2, its place in a list: the row shows the provider's number, 8.)
+  const news1 = kept('s1', 0, 1, 2, null);
+  const sports700 = kept('s1', 2, 700, 701, { src: 's1', name: 'Sports' });
+  const kids0 = kept('s2', 0, 0, 1204);
+  const sports5 = kept('s1', 2, 5, 6, { src: 's1', name: 'Sports' });
+
+  /** The player memory's channels, newest first: a new array after each change, as the memory gives. */
+  function memory(start: LastChannel[]) {
+    let channels: readonly LastChannel[] = start;
+    return {
+      recent: (): readonly LastChannel[] => channels,
+      tuned(channel: LastChannel): void {
+        channels = [channel].concat(channels.filter((c) => c.item.key !== channel.item.key));
+      },
+    };
+  }
+
+  const names = (t: { live: { rail: { value: readonly { kind: string; name: string; count: number }[] } } }): string[] =>
+    t.live.rail.value.map((e) => `${e.kind} ${e.name} ${e.count}`.replace('  ', ' '));
+
+  it('railEntries: first, before "All channels", while it holds a channel; none on a rail without channels', () => {
+    const sources = [
+      { src: 's1', categories: CATEGORIES.s1! },
+      { src: 's2', categories: CATEGORIES.s2! },
+    ];
+    const lists = [{ id: 'l1', name: 'Mine', keys: ['x:s1:live:0-0'] }];
+    expect(railEntries(sources, { lists, hidden: [], order: [] }, { unlocked: false, entry: true }, 3).map((e) => `${e.kind} ${e.count}`)).toEqual([
+      'recent 3',
+      'all 1205',
+      'list 1',
+      'category 3',
+      'category 1200',
+      'category 2',
+      'locked 0',
+    ]);
+    expect(railEntries(sources, undefined, undefined, 0).map((e) => e.kind)).toEqual(['all', 'category', 'category', 'category']);
+    expect(railEntries([{ src: 's1', categories: [info(0, 'Empty', [])] }], undefined, undefined, 3)).toEqual([]);
+    // "All channels" after it; a ref that names nothing (or none) is "All channels".
+    const rail = railEntries(sources, undefined, undefined, 2);
+    expect(allEntry(rail)).toBe(1);
+    expect(allEntry(railEntries(sources))).toBe(0);
+    expect(allEntry([])).toBe(0);
+    expect(entryOrAll(rail, null)).toBe(1);
+    expect(entryOrAll(rail, { src: 's1', name: 'Gone' })).toBe(1);
+    expect(entryOrAll(rail, { src: 's1', name: 'Sports' })).toBe(3);
+  });
+
+  it('lists the channels played last, newest first, each numbered by its provider or as it played; the start stays on "All channels"', async () => {
+    const t = await setup({ channels: memory([sports700, news1, kids0]) });
+    expect(names(t)).toEqual(['recent 3', 'all 1205', 'category News 3', 'category Sports 1200', 'category Kids 2']);
+    // One read, in the memory's order, from the stored sources.
+    expect(t.engine.keyCalls.map((c) => [c.keys, c.sources, c.limit])).toEqual([[['x:s1:live:2-700', 'x:s1:live:0-1', 'x:s2:live:0-0'], ['s1', 's2'], 3]]);
+    expect(t.live.category.value).toBe(1);
+    expect(t.live.list.count()).toBe(1205);
+    await t.press('BACK');
+    expect(t.at()).toBe('live · rail 1');
+    await t.press('UP', 'OK');
+    expect(t.live.category.value).toBe(0);
+    expect(t.rows()).toEqual(['701 Channel s1 2-700', '8 Channel s1 0-1', '1204 Channel s2 0-0']);
+    // Number entry finds its rows by those numbers.
+    expect(await t.live.list.find(8)).toBe(1);
+    expect(await t.live.list.find(2)).toBe(-1);
+  });
+
+  it('has no entry without the memory, with nothing played, or when nothing played is still there (a removed source, a channel gone)', async () => {
+    const none = await setup();
+    expect(none.live.rail.value[0]!.kind).toBe('all');
+    expect(none.engine.keyCalls).toEqual([]);
+    const empty = await setup({ channels: memory([]) });
+    expect(names(empty)[0]).toBe('all 1205');
+    expect(empty.engine.keyCalls).toEqual([]);
+    // A removed source's channel isn't asked; one gone from its catalog isn't given.
+    const gone = await setup({ channels: memory([kept('s9', 0, 1, 1), kept('s1', 0, 99, 99)]) });
+    expect(gone.engine.keyCalls.map((c) => c.keys)).toEqual([['x:s1:live:0-99']]);
+    expect(names(gone)[0]).toBe('all 1205');
+    expect(gone.live.category.value).toBe(0);
+    // A read that fails: no entry, and the list still loads.
+    const engine = new FakeEngine();
+    engine.failKeys = true;
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const failed = await setup({ engine, channels: memory([news1]) });
+    expect(failed.live.status.value).toBe('ready');
+    expect(names(failed)[0]).toBe('all 1205');
+    expect(warn).toHaveBeenCalledWith('"Recently watched" could not be read', expect.any(Error));
+  });
+
+  it('starts on the last channel\'s category, past the entry; "All channels" when it is gone; "Locked groups" lists "All channels"', async () => {
+    const t = await setup({ channels: memory([news1]), startCategory: { src: 's1', name: 'Sports' } });
+    expect(t.live.category.value).toBe(3);
+    const gone = await setup({ channels: memory([news1]), startCategory: { src: 's1', name: 'Gone' } });
+    expect(gone.live.category.value).toBe(1);
+    // A channel played before from "All channels": that entry, past "Recently watched".
+    const play = vi.fn();
+    const kept1 = await setup({ channels: memory([news1]), play });
+    await kept1.press('BACK', 'UP', 'OK');
+    expect(await kept1.live.playKept(null, 'x:s1:live:2-5', 0)).toBe(true);
+    expect(kept1.live.category.value).toBe(1);
+    expect(play).toHaveBeenLastCalledWith(8);
+  });
+
+  it('is read again once the screen is on top after the player, never while another screen is: the entry comes, the list on show stays', async () => {
+    const kept1 = memory([]);
+    const t = await setup({ channels: kept1 });
+    expect(names(t)[0]).toBe('all 1205');
+    await t.press('DOWN', 'DOWN');
+    expect(t.at()).toBe('live · channels 2');
+    t.live.nav.push({ id: 'player', zones: [{ kind: 'list', id: 'actions', axis: 'horizontal', count: 6 }] });
+    kept1.tuned(news1);
+    await t.press('RIGHT');
+    await flush();
+    // Nothing while the player is on top.
+    expect(t.engine.keyCalls).toEqual([]);
+    t.live.nav.pop();
+    await flush();
+    expect(t.engine.keyCalls.map((c) => c.keys)).toEqual([['x:s1:live:0-1']]);
+    expect(names(t)).toEqual(['recent 1', 'all 1205', 'category News 3', 'category Sports 1200', 'category Kids 2']);
+    // "All channels" stays on show, the focus on its row; Back finds it on the rail.
+    expect(t.live.category.value).toBe(1);
+    expect(t.at()).toBe('live · channels 2');
+    // The rail's remembered place moved with "All channels": LEFT finds it too, not the new entry.
+    expect(t.live.nav.top.position('rail').index).toBe(1);
+    await t.press('LEFT');
+    expect(t.at()).toBe('live · rail 1');
+    await t.press('RIGHT');
+    expect(t.at()).toBe('live · channels 2');
+    // Browsing reads nothing more while nothing played.
+    await t.press('DOWN', 'UP', 'BACK');
+    expect(t.at()).toBe('live · rail 1');
+    expect(t.engine.keyCalls.length).toBe(1);
+    // A second play: the same entry takes it first, the rail's focus stays on its entry.
+    t.live.nav.push({ id: 'player', zones: [{ kind: 'list', id: 'actions', axis: 'horizontal', count: 6 }] });
+    kept1.tuned(sports700);
+    t.live.nav.pop();
+    await flush();
+    expect(names(t)[0]).toBe('recent 2');
+    expect(t.at()).toBe('live · rail 1');
+    expect(t.engine.keyCalls.map((c) => c.keys)).toEqual([['x:s1:live:0-1'], ['x:s1:live:2-700', 'x:s1:live:0-1']]);
+  });
+
+  it('moves the rail\'s focus with its entry when the entry comes while the rail has the focus', async () => {
+    const kept1 = memory([]);
+    const t = await setup({ channels: kept1 });
+    await t.press('BACK', 'DOWN', 'DOWN', 'OK');
+    expect(t.live.category.value).toBe(2);
+    await t.press('BACK');
+    expect(t.at()).toBe('live · rail 2');
+    t.live.nav.push({ id: 'player', zones: [{ kind: 'list', id: 'actions', axis: 'horizontal', count: 6 }] });
+    kept1.tuned(kids0);
+    t.live.nav.pop();
+    await flush();
+    expect(t.at()).toBe('live · rail 3');
+    expect(t.live.category.value).toBe(3);
+    expect(t.live.rail.value[3]!.name).toBe('Sports');
+  });
+
+  it('on show: takes the new order after the player, the focus on its channel; stays on show through a catalog refresh', async () => {
+    const kept1 = memory([sports700, news1, kids0]);
+    const play = vi.fn();
+    const t = await setup({ channels: kept1, play });
+    await t.press('BACK', 'UP', 'OK', 'DOWN', 'DOWN');
+    expect(t.at()).toBe('live · channels 2');
+    await t.press('OK');
+    expect(play).toHaveBeenLastCalledWith(2);
+    // From "Recently watched" a channel is kept with its own group.
+    const row = t.live.row(2)!;
+    expect(t.live.shownCategory({ ...row.item, group: 'Kids' })).toEqual({ src: 's2', name: 'Kids' });
+    expect(t.live.shownCategory()).toBeNull();
+    // The player opens on it: the list doesn't move under it (a catalog refresh keeps the rows as read).
+    t.live.nav.push({ id: 'player', zones: [{ kind: 'list', id: 'actions', axis: 'horizontal', count: 6 }] });
+    kept1.tuned(kids0);
+    t.engine.catalog = { ...CATEGORIES };
+    t.live.catalogChanged();
+    await flush();
+    expect(t.live.category.value).toBe(0);
+    expect(t.rows()).toEqual(['701 Channel s1 2-700', '8 Channel s1 0-1', '1204 Channel s2 0-0']);
+    // Back on top: the new order, the focus on the channel that played.
+    t.live.nav.pop();
+    await flush();
+    expect(t.rows()).toEqual(['1204 Channel s2 0-0', '701 Channel s1 2-700', '8 Channel s1 0-1']);
+    expect(t.at()).toBe('live · channels 0');
+    // A fourth channel on top.
+    t.live.nav.push({ id: 'player', zones: [{ kind: 'list', id: 'actions', axis: 'horizontal', count: 6 }] });
+    kept1.tuned(sports5);
+    t.live.nav.pop();
+    await flush();
+    expect(names(t)[0]).toBe('recent 4');
+    expect(t.rows()).toEqual(['6 Channel s1 2-5', '1204 Channel s2 0-0', '701 Channel s1 2-700', '8 Channel s1 0-1']);
+    expect(t.at()).toBe('live · channels 1');
+    // A catalog refresh on top: still "Recently watched".
+    t.live.catalogChanged();
+    await flush();
+    expect(t.live.category.value).toBe(0);
+    expect(t.live.list.count()).toBe(4);
+  });
+
+  it('leaves a locked channel out while the session is locked (the worker gives none), and takes it in after an unlock', async () => {
+    const engine = new FakeEngine();
+    engine.catalog = lockedCatalog();
+    let unlocked = false;
+    engine.lockState = () => Promise.resolve({ pin: true, unlocked, kinds: ['live'] });
+    const give = engine.itemsByKey.bind(engine);
+    // The query worker leaves locked channels out while the session is locked (lock-view.ts).
+    engine.itemsByKey = (req) => give(req).then((found) => (unlocked ? found : found.filter((i) => !i.key.startsWith('x:s1:live:2-'))));
+    const t = await setup({ engine, channels: memory([sports700, news1]) });
+    expect(names(t)).toEqual(['recent 1', 'all 5', 'category News 3', 'category Kids 2', 'locked 0']);
+    await t.press('BACK', 'UP', 'OK');
+    expect(t.rows()).toEqual(['8 Channel s1 0-1']);
+    unlocked = true;
+    await t.live.lockChanged(true);
+    await flush();
+    expect(t.live.category.value).toBe(0);
+    expect(t.rows()).toEqual(['701 Channel s1 2-700', '8 Channel s1 0-1']);
+    // Only locked channels: no entry, "All channels" on show.
+    unlocked = false;
+    const only = await setup({ engine, channels: memory([sports700]) });
+    expect(names(only)[0]).toBe('all 5');
+  });
+
+  it('gone from under the focus after the player: "All channels" from its first row', async () => {
+    const engine = new FakeEngine();
+    const kept1 = memory([news1]);
+    const t = await setup({ engine, channels: kept1 });
+    await t.press('BACK', 'UP', 'OK');
+    expect(t.live.category.value).toBe(0);
+    await t.press('BACK');
+    expect(t.at()).toBe('live · rail 0');
+    t.live.nav.push({ id: 'player', zones: [{ kind: 'list', id: 'actions', axis: 'horizontal', count: 6 }] });
+    // The channel played from there is gone from the catalog meanwhile.
+    kept1.tuned(kept('s1', 0, 99, 99));
+    engine.items = (src, catIdx, chunk) => chunkItems(src, catIdx, chunk).filter((i) => i.key !== 'x:s1:live:0-1');
+    t.live.nav.pop();
+    await flush();
+    expect(names(t)[0]).toBe('all 1205');
+    expect(t.live.category.value).toBe(0);
+    expect(t.at()).toBe('live · rail 0');
+    expect(t.live.list.count()).toBe(1205);
   });
 });

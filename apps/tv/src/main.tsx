@@ -688,6 +688,8 @@ function showLive(into: Element, language: Language | null, resume: LastChannel 
     view: memory.view(),
     // How the logos load (step 82c3: `POSTER_TIERS`).
     tier: () => tier,
+    // "Recently watched" (step 92b): the channels played last, read again when the list is on top after the player.
+    channels: memory,
   });
   // The red key's favourites panel over the list (step 39b): the info bar's panel, on the live screen.
   const listFavourites = createFavouriteMenu({
@@ -1204,7 +1206,8 @@ function showLive(into: Element, language: Language | null, resume: LastChannel 
     },
     // BACK on a live channel (step 67c): its stream goes on in the live list's box, when the player closes onto the list itself, not under the gate, for a channel that may preview.
     keep: (_index, row) => (!gateStopped && live.nav.top === live.home && live.mayPreview(row) ? boxNow(storage.full.peek()) : null),
-    tuned: (row, index) => memory.tuned(row.item, row.number, live.shownCategory(), index),
+    // (From "Recently watched", step 92b, the channel's own group: the profile doesn't name that entry.)
+    tuned: (row, index) => memory.tuned(row.item, row.number, live.shownCategory(row.item), index),
     outputFormats: (src) => sourceFacts.get(src)?.outputFormats ?? null,
     catchupRequest: (row, programme, from) => catchupRequest(row, programme, sourceFacts.get(row.item.src), Date.now(), from),
     // A catch-up playing on past its programme (step 25d): the programme aired then, as the guide shows it.

@@ -305,8 +305,8 @@ for (const locale of ['en-US', 'ar-SA'] as const) {
         await remote.go('BACK', 'search/results/0');
         await remote.go('BACK', 'search/field/0');
         await remote.go('BACK', 'live/header/4');
-        // The list on show stays as it was.
-        await expect(live).toHaveAttribute('data-category', '0');
+        // The list on show stays as it was: "All channels", second on the rail after "Recently watched" (step 92b).
+        await expect(live).toHaveAttribute('data-category', '1');
         await expect.poll(async () => (await shownRows(page)).slice(0, 3)).toEqual([`1 ${renamed}`, '2 Lablo Test 2 Clock', '77 Lablo Prueba ES - Carta de ajuste']);
       });
 

@@ -407,8 +407,8 @@ function largeHousehold(viewers: number, caps: Caps = VIEWER_CAPS): ProfileDoc {
 describe('a large household under the backup’s cap (step 81a)', () => {
   // The caps the fixture fills: raising one makes this check the new size.
   it("fills every per-viewer cap: the main viewer's, and viewers 2 to 5's", () => {
-    expect(MAIN_CAPS).toEqual({ favourites: 1000, lists: 20, listItems: 300, progress: 500, shows: 200, channels: 20 });
-    expect(VIEWER_CAPS).toEqual({ favourites: 500, lists: 10, listItems: 300, progress: 250, shows: 100, channels: 20 });
+    expect(MAIN_CAPS).toEqual({ favourites: 1000, lists: 20, listItems: 300, progress: 500, shows: 200, channels: 50 });
+    expect(VIEWER_CAPS).toEqual({ favourites: 500, lists: 10, listItems: 300, progress: 250, shows: 100, channels: 50 });
     expect([VIEWER_CAPS.listItems, VIEWER_CAPS.channels]).toEqual([MAX_LIST_ITEMS, MAX_CHANNELS]);
     const doc = largeHousehold(MAX_VIEWERS);
     expect(viewersOf(doc)).toHaveLength(MAX_VIEWERS);

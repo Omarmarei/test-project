@@ -1105,6 +1105,11 @@ for (const { locale, tag } of [
         await page.clock.fastForward('04:00:05');
         await expect(page.getByTestId('live-preview-rested')).toHaveAttribute('data-reason', 'idle');
         await look('live-preview-rested');
+        // "Recently watched" (step 92b): the rail's first entry since the player played a channel, focused.
+        await moved('BACK', /^live\/rail\//);
+        await remote.go('UP', 'live/rail/0');
+        await expect(page.getByTestId('chip-0').locator('.z-chip__label')).toHaveText({ en: ENGLISH, ar: AR, fr: FR, es: ES }[tag]['live.recent']);
+        await look('live-recent');
       });
 
       expect(found).toEqual({});

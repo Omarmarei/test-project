@@ -129,8 +129,15 @@ async function makeList(remote: RemoteDriver, next: 'LEFT' | 'RIGHT', more: numb
   await remote.go('BACK', `live/channels/${1 + more}`);
 }
 
-/** From the rail: UP to the header (on the button focused there last), then to its end, "Settings". */
+/**
+ * From any rail entry ("All channels" is the second, after "Recently watched", once a channel
+ * played: step 92b): UP along the rail to its top, UP to the header (on the button focused there
+ * last), then to its end, "Settings".
+ */
 async function toSettingsButton(remote: RemoteDriver, rtl: boolean): Promise<void> {
+  const from = (await remote.focusPath()) ?? '';
+  const at = from.indexOf('live/rail/') === 0 ? Number(from.split('/')[2]) : 0;
+  for (let i = at - 1; i >= 0; i -= 1) await remote.go('UP', `live/rail/${i}`);
   await remote.press('UP');
   for (let i = 0; i < 5; i += 1) await remote.press(rtl ? 'LEFT' : 'RIGHT');
   await remote.expectFocus('live/header/5');
@@ -152,7 +159,7 @@ async function openGroups(remote: RemoteDriver, rtl: boolean, row?: string): Pro
   return root;
 }
 
-/** Back from "Channel groups" to the live screen's rail, its first entry. */
+/** Back from "Channel groups" to the live screen's rail, its first entry (where `toSettingsButton` left it). */
 async function backToRail(remote: RemoteDriver): Promise<void> {
   await remote.go('BACK', settingsRow('groups'));
   await remote.go('BACK', 'live/header/5');
@@ -178,7 +185,9 @@ for (const locale of ['en-US', 'ar-SA'] as const) {
       const next = ar ? 'LEFT' : 'RIGHT';
       const settings = page.getByTestId('settings-screen');
       await makeList(remote, next, 2);
-      await remote.go('BACK', 'live/rail/0');
+      // The channels played: "Recently watched" leads the rail, "All channels" is 1 (step 92b).
+      await remote.go('BACK', 'live/rail/1');
+      const recent = words['live.recent'];
 
       let groups: Locator;
       await test.step('"Channel groups" lists the list, then every group in the rail’s order', async () => {
@@ -242,17 +251,18 @@ for (const locale of ['en-US', 'ar-SA'] as const) {
         expect(await text(page, 'group-4-line')).toContain(words['groups.hidden']);
         await shoot(page, `groups-hidden-${tag}`);
         await backToRail(remote);
-        await expect.poll(() => chips(page)).toEqual([words['category.all'], named, ...GROUPS.filter((g) => g !== GROUPS[3]), words['parental.lockedGroups']]);
+        await expect.poll(() => chips(page)).toEqual([recent, words['category.all'], named, ...GROUPS.filter((g) => g !== GROUPS[3]), words['parental.lockedGroups']]);
       });
 
       await test.step('the list in the rail has its channels in the new order', async () => {
         await remote.go('DOWN', 'live/rail/1');
+        await remote.go('DOWN', 'live/rail/2');
         await remote.press('OK');
-        await expect(live).toHaveAttribute('data-category', '1');
+        await expect(live).toHaveAttribute('data-category', '2');
         await settled(live);
         await expect.poll(async () => (await rows(page)).map((r) => r.name)).toEqual([ordered[2]!.name, ordered[3]!.name, ordered[1]!.name]);
-        await remote.go('BACK', 'live/rail/1');
-        await remote.go('UP', 'live/rail/0');
+        await remote.go('BACK', 'live/rail/2');
+        await remote.go('UP', 'live/rail/1');
       });
 
       if (!ar) {
@@ -290,7 +300,7 @@ for (const locale of ['en-US', 'ar-SA'] as const) {
           await remote.go('BACK', 'home/channels/0');
           await remote.go('BACK', 'live/header/3');
           // The list on show is still the list.
-          await expect(live).toHaveAttribute('data-category', '1');
+          await expect(live).toHaveAttribute('data-category', '2');
           await remote.go('DOWN', 'live/rail/0');
         });
       }
@@ -309,7 +319,7 @@ for (const locale of ['en-US', 'ar-SA'] as const) {
         await remote.go('UP', 'groups/rows/1');
         await remote.go('UP', 'groups/rows/0');
         await backToRail(remote);
-        await expect.poll(() => chips(page)).toEqual([words['category.all'], named, ...GROUPS, words['parental.lockedGroups']]);
+        await expect.poll(() => chips(page)).toEqual([recent, words['category.all'], named, ...GROUPS, words['parental.lockedGroups']]);
       });
 
       await test.step('Delete asks first, "Cancel" focused; Delete takes the list away', async () => {
@@ -332,7 +342,7 @@ for (const locale of ['en-US', 'ar-SA'] as const) {
         await settled(settings);
         expect(await groupRows(page)).toEqual(GROUPS);
         await backToRail(remote);
-        await expect.poll(() => chips(page)).toEqual([words['category.all'], ...GROUPS, words['parental.lockedGroups']]);
+        await expect.poll(() => chips(page)).toEqual([recent, words['category.all'], ...GROUPS, words['parental.lockedGroups']]);
       });
       expect(errors).toEqual([]);
     } finally {
@@ -350,7 +360,8 @@ test('shows only our strings, bracketed, in "Channel groups", its menus, forms a
     const live = await addXtreamAndWatch(remote, { host: m.host, username: U, password: P }, 'locale=en-XA');
     await settled(live);
     await makeList(remote, 'RIGHT', 1);
-    await remote.go('BACK', 'live/rail/0');
+    // ("All channels" is 1, after "Recently watched": step 92b.)
+    await remote.go('BACK', 'live/rail/1');
     await openGroups(remote, false);
     expect(await untranslated(page, '[data-testid=groups]')).toEqual([]);
     // The unnamed list says the catalog's "Favourites", as the panel and the rail do.

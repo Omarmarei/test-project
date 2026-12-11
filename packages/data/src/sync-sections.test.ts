@@ -901,7 +901,7 @@ describe('SECTION_LAYOUTS', () => {
         { kind: 's', max: 100 },
       ],
     });
-    expect(SECTION_LAYOUTS.recent).toEqual({ caps: [{ kind: 'c', max: 20 }], scoped: [{ kind: 'c', max: 20 }] });
+    expect(SECTION_LAYOUTS.recent).toEqual({ caps: [{ kind: 'c', max: 50 }], scoped: [{ kind: 'c', max: 50 }] });
     // Step 81g4: viewers 2 to 5, four at most in the household's document as on each TV.
     expect(SECTION_LAYOUTS.viewers).toEqual({ caps: [{ kind: 'v', max: 4 }] });
     // No scopes where an id may hold `<letters>/` otherwise (settings' followed texts).

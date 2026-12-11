@@ -281,8 +281,10 @@ for (const { locale, tag } of [
       await toLastEntry(remote, ar, GROUPS.length + 1);
       await remote.go('OK', 'pin/pad/0');
       await typePin(remote, NEW_PIN);
-      // (On the first group that came back, once its channels are read.)
-      await remote.expectFocus('live/rail/1');
+      // (On the first group that came back, once its channels are read: past "Recently watched",
+      // back with the channel played and locked, which an unlocked session shows: step 92b.)
+      await remote.expectFocus('live/rail/2');
+      expect((await chips(page))[0]).toBe(words['live.recent']);
       await settled(live);
       await expect(live).toHaveAttribute('data-status', 'ready');
       await remote.go(ar ? 'LEFT' : 'RIGHT', 'live/channels/0');

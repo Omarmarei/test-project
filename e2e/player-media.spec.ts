@@ -183,7 +183,8 @@ test('plays a live channel in the app, zaps to the next, and shows "Reconnecting
   await expect(page.getByTestId('live-preview')).toHaveAttribute('data-on', 'true');
   const src = (): Promise<string | null> => page.evaluate(() => (document.querySelector('#stage video') as HTMLVideoElement).getAttribute('src'));
   expect(await src()).not.toBeNull();
-  await remote.go('LEFT', 'live/rail/0');
+  // "All channels", after "Recently watched" since the plays (step 92b).
+  await remote.go('LEFT', 'live/rail/1');
   await expect.poll(src).toBeNull();
   // The failed segments are logged by the browser.
   expect(errors.filter((e) => e.indexOf('status of 503') === -1)).toEqual([]);
