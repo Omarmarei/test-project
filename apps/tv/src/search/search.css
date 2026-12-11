@@ -52,13 +52,13 @@
   min-width: 0;
 }
 
-/* Level with the field's 72 px box, under its 32 px label and 8 px gap. */
+/* Level with the field's 72 px box, under its label's line (32 px, more with Larger text) and 8 px gap. */
 .search__filters {
   display: flex;
   flex: none;
   align-items: center;
   height: 72px;
-  margin-top: 40px;
+  margin-top: calc(var(--line-height-label) + var(--space-2));
   margin-left: var(--space-6);
 }
 
@@ -124,6 +124,8 @@
   object-fit: contain;
 }
 
+/* 16 px under the field's note, which Larger text pushes past the field's 150 px (the body has room: 680 of 726 px for channels). */
 .search__grid {
   flex: none;
+  margin-top: var(--space-4);
 }

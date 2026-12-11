@@ -18,13 +18,15 @@ import { THROTTLE, baseBusyMs, busyMs, throttle } from './throttle';
  * grid: 30,000 channels, 150,000 movies and 20,000 series from the mock's panel. Text is typed in
  * the search field a character at a time, Latin, then (the field emptied) Arabic, then taken back
  * a character at a time; each change is timed from its `input` event to the end of the first frame that draws its
- * answer with the rows in view read (the screen's `data-answered` is the text, `data-pending` 0,
- * and the first row holds its item), a task after that frame's paint.
+ * answer with the tiles in view read (the screen's `data-answered` is the text and every tile
+ * drawn holds its name: with "All", the first two rows, a search per kind since step 92d), a task
+ * after that frame's paint.
  *
  * The search itself runs in the query worker, which the CDP throttle doesn't slow (measured:
  * `workerBusyMs`, about 1x). So the page also times each change's calls to the worker, `search` and
  * `items`, from their message to their answer (`recordRpc`), and the budget holds for the change
- * as if those had run `THROTTLE` times slower too: its time plus `(THROTTLE - 1)` times theirs.
+ * as if the worker had run `THROTTLE` times slower too: its time plus `(THROTTLE - 1)` times the
+ * worker's busy time (the union of those calls' spans).
  */
 const CHANNELS = 30_000;
 const CATEGORIES = 30;
@@ -140,15 +142,27 @@ function armChange({ expected, timeoutMs }: { expected: string; timeoutMs: numbe
       done = true;
       observer.disconnect();
       input.removeEventListener('input', onInput, true);
+      // The worker's busy time: the union of its calls' spans (one worker, so calls asked together wait their turn: a sum would count the waits).
+      const spans = w.__labloRpc.filter((call) => start !== null && call.start >= start && call.end !== null).sort((a, b) => a.start - b.start);
       let worker = 0;
-      for (const call of w.__labloRpc) if (start !== null && call.start >= start && call.end !== null) worker += call.end - call.start;
+      let open = 0;
+      let close = 0;
+      for (const call of spans) {
+        if (call.start > close) {
+          worker += close - open;
+          open = call.start;
+          close = call.end!;
+        } else if (call.end! > close) close = call.end!;
+      }
+      worker += close - open;
       resolve({ ms, worker, answered: root.getAttribute('data-answered') });
     };
+    // (Not `data-pending`: it also holds the images' rest timer, 150 ms after the names are drawn.)
     const answered = (): boolean => {
-      if (root.getAttribute('data-answered') !== expected || root.getAttribute('data-pending') !== '0') return false;
+      if (root.getAttribute('data-answered') !== expected || root.getAttribute('data-status') !== 'ready') return false;
       if (root.getAttribute('data-count') === '0') return true;
-      const first = root.querySelector('[data-testid=result-0]');
-      return first !== null && (first.getAttribute('data-key') ?? '') !== '';
+      const tiles = Array.from(root.querySelectorAll('.z-tile'));
+      return tiles.length > 0 && tiles.every((tile) => (tile.querySelector('.z-tile__title')?.textContent ?? '') !== '');
     };
     const check = (): void => {
       if (start === null || done || !answered()) return;

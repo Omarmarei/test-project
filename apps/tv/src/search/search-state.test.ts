@@ -523,6 +523,24 @@ describe('the search screen', () => {
     expect(t.tiles('live', 0, 2)).toEqual(['2', '12']);
   });
 
+  it('reads the new text’s first pages alone, never the pages around where the last text’s rows stood', async () => {
+    const t = await opened();
+    t.search.setQuery('lablo');
+    await flush();
+    await t.press('DOWN');
+    for (let i = 0; i < 13; i += 1) await t.press('RIGHT');
+    await t.press('DOWN');
+    for (let i = 0; i < 45; i += 1) await t.press('RIGHT');
+    expect(t.at()).toBe('search · movie 45');
+    t.engine.reads.length = 0;
+    // The movies alone now. The zones are laid out one at a time (the channels' row first, which tells the
+    // navigator's listeners), and none asks a page before all are: not the movies' around tile 45.
+    t.search.setQuery('lablo movie');
+    await flush();
+    expect([t.at(), t.search.rows.value]).toEqual(['search · movie 0', ['movie']]);
+    expect(t.engine.pages()).toEqual([300]);
+  });
+
   it('reads a grid’s window and one window either side, by rows', async () => {
     const engine = new FakeEngine();
     const t = await opened(engine);

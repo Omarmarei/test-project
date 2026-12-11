@@ -296,13 +296,13 @@ for (const locale of ['en-US', 'ar-SA'] as const) {
         await expect(search).toHaveAttribute('data-answered', 'sports test hd');
         await settled(search);
         await remote.press('OK');
-        await remote.expectFocus('search/results/0');
+        await remote.expectFocus('search/live/0');
         await remote.press('OK');
         await remote.expectFocus('player/actions/0');
         expect(await text(page, 'player-name')).toBe('Lablo Sports Test HD');
         expect(await text(page, 'player-number')).toBe('90');
         await shoot(page, `channel-edits-hidden-play-${tag}`);
-        await remote.go('BACK', 'search/results/0');
+        await remote.go('BACK', 'search/live/0');
         await remote.go('BACK', 'search/field/0');
         await remote.go('BACK', 'live/header/4');
         // The list on show stays as it was: "All channels", second on the rail after "Recently watched" (step 92b).

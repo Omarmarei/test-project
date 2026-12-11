@@ -424,7 +424,7 @@ for (const { locale, tag, keyboard } of [
 
         await test.step("Done moves the TV to the results; Back to the field shows its text on the phone again", async () => {
           await box.press('Enter');
-          await remote.expectFocus('search/results/0');
+          await remote.expectFocus('search/live/0');
           await expect(box).toBeDisabled();
           await tap('BACK');
           await remote.expectFocus('search/field/0');

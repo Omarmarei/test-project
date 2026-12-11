@@ -549,6 +549,34 @@ for (const { locale, tag } of [
         await settled(root);
         await remote.press('OK');
         await look('search-results');
+        // The filter buttons level with the field's box at both text sizes (Larger text's label line is 40 px, not 32).
+        const level = await page.evaluate(() => {
+          const box = document.querySelector('[data-testid=search-field] .z-field__box')!.getBoundingClientRect();
+          return Array.from(document.querySelectorAll('.search__filters .z-chip')).map((chip) => {
+            const r = chip.getBoundingClientRect();
+            return Math.round(r.top + r.height / 2 - (box.top + box.height / 2));
+          });
+        });
+        expect(level).toEqual([0, 0, 0, 0]);
+        // Each kind's grid (step 92d): the filter buttons at the field's end, OK on one, the focus staying on it.
+        await moved('UP', /^search\/field\//);
+        await remote.go(next, 'search/filters/0');
+        for (const [at, kind] of [
+          [1, 'live'],
+          [2, 'movie'],
+          [3, 'series'],
+        ] as const) {
+          await remote.go(next, `search/filters/${at}`);
+          await remote.go('OK', `search/filters/${at}`);
+          await expect(root).toHaveAttribute('data-layout', kind);
+          await settled(root);
+          await look(`search-${kind}`);
+          // The grid 16 px or more under the field's note (Larger text pushes the note to 299 px down).
+          const gap = await page.evaluate(
+            () => document.querySelector('[data-testid=search-results]')!.getBoundingClientRect().top - document.querySelector('[data-testid=search-field] .z-field__note')!.getBoundingClientRect().bottom,
+          );
+          expect(gap).toBeGreaterThanOrEqual(16);
+        }
         await fresh('&keyboard=own');
         await header(4);
         await moved('OK', /^search\//);
