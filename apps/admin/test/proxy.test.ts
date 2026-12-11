@@ -5,7 +5,8 @@ import type { GateDeps } from '../src/server/gate';
 import { ADMIN_HEADERS } from '../src/server/headers';
 import { liveGate, proxyWith } from '../src/server/proxy-handler';
 import type { TestTeam } from './access-token';
-import { AUD, EMAIL, goodClaims, newTeam, signToken, TEAM } from './access-token';
+import { EMAIL, goodClaims, newTeam, signToken } from './access-token';
+import { GOOD_ENV } from './good-env';
 
 const NOW = Date.UTC(2026, 11, 11, 12, 0, 0);
 
@@ -22,7 +23,6 @@ function deps(env: Record<string, string>, dev = false): () => GateDeps {
   return () => ({ env: read, keyFor: read.ok ? async (kid) => (kid === team.kid ? team.publicKey : null) : null, now: () => NOW, dev, log: (line) => logs.push(line) });
 }
 
-const GOOD_ENV = { LABLO_ACCESS_TEAM: TEAM, LABLO_ACCESS_AUD: AUD, LABLO_ADMIN_EMAIL: EMAIL };
 
 const request = (path: string, headers: Record<string, string> = {}) => new NextRequest(new URL(path, 'https://joudy.lablo.test'), { headers });
 
