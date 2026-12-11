@@ -4,6 +4,7 @@ import type { AppI18n, MessageKey } from '../../i18n';
 import { PASS_NOTICE_DAYS, licenceDaysLeft } from '../licence-chip';
 import type { LicenceView } from '../licence-schedule';
 import { onesElsewhere } from '../licence-schedule';
+import { paidFor } from './buy';
 import type { HouseholdMaking } from './household';
 import { householdLine } from './household';
 import type { LicenceAction, LicenceCheck, LicencePage } from './licence-page';
@@ -172,7 +173,9 @@ export function LicencePageView({
       <div class="licence__buttons">
         {actions.map((action, i) => {
           const [words, testId, variant] = BUTTONS[action];
-          return <Button key={action} label={t(words)} variant={variant} {...button(i)} testId={testId} />;
+          // A TV a One covers buys only the upgrade (step 90c2): the button says so.
+          const shown = action === 'buy' && paidFor(view) ? 'licence.upgrade' : words;
+          return <Button key={action} label={t(shown)} variant={variant} {...button(i)} testId={testId} />;
         })}
       </div>
     </div>

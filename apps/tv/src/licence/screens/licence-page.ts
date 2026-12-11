@@ -1,7 +1,7 @@
 import type { ReadonlySignal } from '@preact/signals';
 import { batch, signal } from '@preact/signals';
 import type { LicenceResult } from '@lablo/data/client';
-import type { LifecycleEvent, Store } from '@lablo/platform-api';
+import type { LifecycleEvent, Store, StoreProduct } from '@lablo/platform-api';
 import type { Navigator, Screen, TextEditor, ZoneSpec } from '@lablo/ui';
 import type { PairTimers } from '../../pairing/pair-state';
 import type { LicenceAsk, LicenceView } from '../licence-schedule';
@@ -277,8 +277,9 @@ export function createLicencePage(options: LicencePageOptions): LicencePage {
             id: () => host.id!(),
             ...(host.base === undefined ? {} : { base: host.base }),
             ...(host.lang === undefined ? {} : { lang: () => host.lang!() }),
-            // The TV about to pay at Paymentwall, which the One covers (step 90b1).
-            ...(host.paymentStart === undefined ? {} : { paymentStart: () => host.paymentStart!() }),
+            // The TV about to pay at Paymentwall, which the One covers (step 90b1); the upgrade's
+            // start, which the server may refuse (step 90c2).
+            ...(host.paymentStart === undefined ? {} : { paymentStart: (product?: StoreProduct) => (product === undefined ? host.paymentStart!() : host.paymentStart!(product)) }),
           },
           store: options.store,
           editor: options.editor ?? { open: () => false },

@@ -24,6 +24,9 @@ const SAME: readonly (readonly [WebKey, string])[] = [
   ['buy.one', 'licence.one'],
   ['buy.home', 'licence.home'],
   ['buy.homeLine', 'licence.buyHomeLine'],
+  // Step 90c2: the upgrade, on the TV's Buy screen as on a TV's QR page.
+  ['buy.upgrade', 'licence.upgrade'],
+  ['buy.upgradeLine', 'licence.buyUpgradeLine'],
 ];
 
 describe('the website’s offers in the TV’s words (step 90b4)', () => {

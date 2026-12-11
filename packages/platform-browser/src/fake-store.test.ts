@@ -15,10 +15,10 @@ const STORE_REF = /^[A-Za-z0-9_-]{1,128}$/;
 
 describe('createFakeStore', () => {
   it('keeps its made-up prices by value', () => {
-    expect(FAKE_STORE_PRICES).toEqual({ one: 'US$12.99', home: 'US$24.99' });
+    expect(FAKE_STORE_PRICES).toEqual({ one: 'US$12.99', home: 'US$24.99', upgrade: 'US$12.00' });
   });
 
-  it('is the `fake` store, and sells both products at its made-up prices in the US by default', async () => {
+  it('is the `fake` store, and sells every product at its made-up prices in the US by default (the upgrade too: step 90c2)', async () => {
     const store = createFakeStore({ search: '' });
     expect(store.id).toBe('fake');
     expect(await store.products()).toEqual({
@@ -26,17 +26,19 @@ describe('createFakeStore', () => {
       offers: [
         { product: 'one', price: 'US$12.99' },
         { product: 'home', price: 'US$24.99' },
+        { product: 'upgrade', price: 'US$12.00' },
       ],
     });
   });
 
   it('takes the prices and the country from the page’s query, the store’s own text as it is', async () => {
-    const search = '?country=SA&store-one=' + encodeURIComponent('٤٩ ر.س.') + '&store-home=' + encodeURIComponent('SAR 94,00');
+    const search = '?country=SA&store-one=' + encodeURIComponent('٤٩ ر.س.') + '&store-home=' + encodeURIComponent('SAR 94,00') + '&store-upgrade=' + encodeURIComponent('SAR 45,00');
     expect(await createFakeStore({ search }).products()).toEqual({
       country: 'SA',
       offers: [
         { product: 'one', price: '٤٩ ر.س.' },
         { product: 'home', price: 'SAR 94,00' },
+        { product: 'upgrade', price: 'SAR 45,00' },
       ],
     });
     // The old products' names (before decision 20) steer nothing.
@@ -44,18 +46,24 @@ describe('createFakeStore', () => {
     expect((await createFakeStore({ search: old }).products())!.offers).toEqual([
       { product: 'one', price: 'US$12.99' },
       { product: 'home', price: 'US$24.99' },
+      { product: 'upgrade', price: 'US$12.00' },
     ]);
   });
 
   it('leaves out a product whose price is empty (a store that doesn’t sell it here), and can’t buy it', async () => {
-    const store = createFakeStore({ search: '?store-one=', random: counting() });
+    const store = createFakeStore({ search: '?store-one=&store-upgrade=', random: counting() });
     expect(await store.products()).toEqual({ country: 'US', offers: [{ product: 'home', price: 'US$24.99' }] });
     expect(await store.buy('one', HOUSEHOLD)).toEqual({ ok: false, failure: 'failed' });
     expect((await store.buy('home', HOUSEHOLD)).ok).toBe(true);
-    const noHome = createFakeStore({ search: '?store-home=', random: counting() });
+    const noHome = createFakeStore({ search: '?store-home=&store-upgrade=', random: counting() });
     expect(await noHome.products()).toEqual({ country: 'US', offers: [{ product: 'one', price: 'US$12.99' }] });
     expect(await noHome.buy('home', HOUSEHOLD)).toEqual({ ok: false, failure: 'failed' });
     expect((await noHome.buy('one', HOUSEHOLD)).ok).toBe(true);
+    // Step 90c2: the upgrade alike.
+    const noUpgrade = createFakeStore({ search: '?store-upgrade=', random: counting() });
+    expect((await noUpgrade.products())!.offers.map((offer) => offer.product)).toEqual(['one', 'home']);
+    expect(await noUpgrade.buy('upgrade', HOUSEHOLD)).toEqual({ ok: false, failure: 'failed' });
+    expect((await createFakeStore({ search: '', random: counting() }).buy('upgrade', HOUSEHOLD)).ok).toBe(true);
   });
 
   it('sells in the US where the query’s country isn’t two capital letters', async () => {
@@ -87,7 +95,7 @@ describe('createFakeStore', () => {
   });
 
   it('holds none for another product name, gives none for no household or a long one, nor where it can’t sell', async () => {
-    for (const held of ['', 'month', 'One', 'LABLO_HOME', 'pass', 'lifetime', 'upgrade']) expect(await createFakeStore({ search: '?store-held=' + held }).restore(HOUSEHOLD), held).toEqual({ receipts: [], owned: [] });
+    for (const held of ['', 'month', 'One', 'LABLO_HOME', 'pass', 'lifetime', 'LABLO_HOME_UPGRADE']) expect(await createFakeStore({ search: '?store-held=' + held }).restore(HOUSEHOLD), held).toEqual({ receipts: [], owned: [] });
     const store = createFakeStore({ search: '?store-held=one' });
     expect(await store.restore('')).toEqual({ receipts: [], owned: [] });
     expect(await store.restore('x'.repeat(101))).toEqual({ receipts: [], owned: [] });
@@ -104,7 +112,7 @@ describe('createFakeStore', () => {
     const both = createFakeStore({ search: '?store-owned=one&store-held=home', random: counting() });
     expect(await both.restore(HOUSEHOLD)).toEqual({ receipts: [{ product: 'home', receipt: 'fake-' + '00'.repeat(16) }], owned: ['one'] });
     expect(await both.restore(HOUSEHOLD)).toEqual({ receipts: [], owned: ['one'] });
-    for (const owned of ['', 'One', 'LABLO_ONE', 'pass', 'upgrade']) expect(await createFakeStore({ search: '?store-owned=' + owned }).restore(HOUSEHOLD), owned).toEqual({ receipts: [], owned: [] });
+    for (const owned of ['', 'One', 'LABLO_ONE', 'pass', 'Upgrade']) expect(await createFakeStore({ search: '?store-owned=' + owned }).restore(HOUSEHOLD), owned).toEqual({ receipts: [], owned: [] });
     const store = createFakeStore({ search: '?store-owned=one' });
     for (const id of ['', 'x'.repeat(101)]) expect(await store.restore(id), String(id.length)).toEqual({ receipts: [], owned: [] });
     expect(await createFakeStore({ search: '?store-owned=one&store=none' }).restore(HOUSEHOLD)).toEqual({ receipts: [], owned: [] });
@@ -142,7 +150,7 @@ describe('createFakeStore', () => {
     const store = createFakeStore({ search: '', random: counting() });
     expect(await store.buy('one', '')).toEqual({ ok: false, failure: 'failed' });
     expect(await store.buy('one', 'x'.repeat(101))).toEqual({ ok: false, failure: 'failed' });
-    for (const other of ['month', 'pass', 'lifetime', 'upgrade']) expect(await store.buy(other as 'one', HOUSEHOLD), other).toEqual({ ok: false, failure: 'failed' });
+    for (const other of ['month', 'pass', 'lifetime', 'LABLO_HOME_UPGRADE']) expect(await store.buy(other as 'one', HOUSEHOLD), other).toEqual({ ok: false, failure: 'failed' });
     expect((await store.buy('one', 'x'.repeat(100))).ok).toBe(true);
     expect((await store.buy('one', 'x')).ok).toBe(true);
   });

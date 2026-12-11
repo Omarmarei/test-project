@@ -21,10 +21,11 @@ import './licence.css';
 
 type Translate = AppI18n['t'];
 
-/** Each product's name and its line (decision 20, RELAY step 90b3: the pricing study's words). */
+/** Each product's name and its line (decision 20, RELAY step 90b3: the pricing study's words; the upgrade's, step 90c2, the website's). */
 const PRODUCTS: Readonly<Record<StoreProduct, readonly [MessageKey, MessageKey]>> = {
   one: ['licence.one', 'licence.buyOneLine'],
   home: ['licence.home', 'licence.buyHomeLine'],
+  upgrade: ['licence.upgrade', 'licence.buyUpgradeLine'],
 };
 
 const BUY_BUTTONS: Readonly<Record<BuyAction, readonly [MessageKey, string, 'primary' | undefined]>> = {
@@ -38,6 +39,7 @@ const BUY_BUTTONS: Readonly<Record<BuyAction, readonly [MessageKey, string, 'pri
 const BUY_NOTICES: Readonly<Record<BuyNotice, MessageKey>> = {
   failed: 'licence.buyFailed',
   conflict: 'licence.makeConflict',
+  changed: 'licence.upgradeChanged',
 };
 
 /**

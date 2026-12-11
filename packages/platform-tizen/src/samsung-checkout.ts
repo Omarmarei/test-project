@@ -9,8 +9,8 @@
  * server (step 76a1, `keys`), each with the app id and the zone the server's own calls use.
  *
  * - **The shelf:** the TV's service country (`productinfo`, two letters, upper case), the product
- *   list's key for it, then `getProductsList(appId, country, 100, 1, checkValue, zone)`; our two
- *   items (`SAMSUNG_PRODUCT_IDS`), each at `Intl`'s English price text from `Price` and
+ *   list's key for it, then `getProductsList(appId, country, 100, 1, checkValue, zone)`; our
+ *   items (`SAMSUNG_PRODUCT_IDS`, the upgrade's included: step 90c2), each at `Intl`'s English price text from `Price` and
  *   `CurrencyID`. The items and the key's app id and zone are kept for `buy`.
  * - **A purchase:** `buyItem(appId, zone, paymentDetails)` with the shelf's item and the household's
  *   id as `OrderCustomID`. `SUCCESS` gives `payDetail`'s `InvoiceID` as the receipt; without a
@@ -30,12 +30,12 @@ import type { ReceiptStore, StoreBuy, StoreNoSale, StoreOffer, StoreProduct, Sto
 import { STORE_PRODUCTS } from '@lablo/platform-api';
 
 /** The products as Samsung's DPI portal lists them (their `ItemID`): apps/web's `STORE_PRODUCT_IDS`. */
-export const SAMSUNG_PRODUCT_IDS: Readonly<Record<StoreProduct, string>> = { one: 'LABLO_ONE', home: 'LABLO_HOME' };
+export const SAMSUNG_PRODUCT_IDS: Readonly<Record<StoreProduct, string>> = { one: 'LABLO_ONE', home: 'LABLO_HOME', upgrade: 'LABLO_HOME_UPGRADE' };
 /** Each list call's time limit. */
 export const SAMSUNG_CALL_MS = 20_000;
 /** A purchase's time limit: Samsung's own screens are open meanwhile. */
 export const SAMSUNG_BUY_MS = 15 * 60_000;
-/** The product list's page size (Samsung's maximum): our two items fit the first page. */
+/** The product list's page size (Samsung's maximum): our three items fit the first page. */
 export const SAMSUNG_PAGE_SIZE = 100;
 /** The purchase list's pages read at most (protocol's `SAMSUNG_LIST_PAGES_MAX`, the server's limit). */
 export const SAMSUNG_PAGES_MAX = 20;
