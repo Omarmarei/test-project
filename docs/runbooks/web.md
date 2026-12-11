@@ -1461,8 +1461,8 @@ policy's "Emails about your purchase" and "How long we keep an email" say the sa
 | `POST /v1/buyer/stop?t=` | `/remind/stop`'s button, and a mail app's one-click POST (RFC 8058) | `{status: 'stopped'}`: every row of the address and its claimed reminders gone; 404 a bad signature |
 
 - **Resend's free plan** (decision 17) takes 100 mails a UTC day and 3,000 a month. A mail past
-  either is refused (`MAIL_QUOTA` in the log, with `429 daily_quota_exceeded`): a code mail or a
-  reminder is tried again by the next day's run, which starts no other mail once it meets the
+  either is refused (`MAIL_QUOTA` in the log, with `429 daily_quota_exceeded`): a code mail is
+  tried again by the next day's run, which starts no other mail once it meets the
   quota itself. A mail a page asked for (a lost code, a confirmation) is not retried: a
   confirmation's page answers 503, and the person asks again later.
 - **The count and the warnings** (step 88b, `apps/web/src/server/mail-meter.ts`):
@@ -1476,7 +1476,7 @@ policy's "Emails about your purchase" and "How long we keep an email" say the sa
   - A push to Omar's phone through ntfy (`LABLO_ALERT_NTFY_URL`), **never through the mail
     provider**, once each: at 80 a day (`LABLO_MAIL_WARN_AT`): "Lablo mail: 80 of 100 sent today.
     Plan the switch to ZeptoMail (runbook web.md)."; at the day's cap of 100 (mails fail until
-    00:00 UTC; the daily job sends code mails and reminders again the next day); at 2,400 of the
+    00:00 UTC; the daily job sends code mails again the next day); at 2,400 of the
     month's 3,000; and at the month's cap. A refusal for a cap warns too. Whichever server instance
     sees a line first warns: the limiter's key `mail-warned:<line>` lets one in.
   - The same words go to the log with "(pushed)", "(no push: …)" or "(the push failed: NTFY_…)".
@@ -1514,7 +1514,7 @@ Omar moves the mail from Resend to **Zoho ZeptoMail** by hand when the days near
 1. **Start ZeptoMail's account early:** its review takes about 2 working days and asks for
    business details (the company's registration). Until it passes, ZeptoMail also allows about 100
    mails a day. ZeptoMail sends transactional mail only, which is all Lablo sends (codes,
-   reminders, confirmations, lost-code links). Its prices come from its own page on the day (read
+   confirmations, lost-code links). Its prices come from its own page on the day (read
    2026-12-09: credits of 10,000 mails for $2.50, each valid 6 months; the first one free for a
    month).
 2. **Add `mail.lablo.net` there** and create the records its setup page gives in Cloudflare

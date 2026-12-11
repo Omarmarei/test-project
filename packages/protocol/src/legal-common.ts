@@ -29,7 +29,7 @@ export const LEGAL_DRAFT = true;
 export const LEGAL_DRAFT_MARK: Readonly<Record<LegalLang, string>> = { en: 'Draft for counsel', ar: 'مسودة للمراجعة القانونية', fr: 'Ébauche pour révision juridique', es: 'Borrador para revisión legal' };
 
 /** The day this text was last written (ISO date), shown on the web pages. */
-export const LEGAL_UPDATED = '2026-12-09';
+export const LEGAL_UPDATED = '2026-12-11';
 
 /** Where to write about the terms, the privacy policy or an infringement notice (public on purpose). */
 export const LEGAL_CONTACT = 'info@lablo.net';
@@ -44,14 +44,16 @@ export const RETENTION_DAYS = { backup: 180, telemetry: 90, report: 30, sync: 18
 export const EMAIL_CONFIRM_HOURS = 48;
 
 /**
- * The licence's numbers the terms quote (RELAY step 85a1): the TVs a Lablo code's licence covers,
- * the removals allowed in a window of days, the free trial's days and the refund's. Copies, since
- * this module imports nothing: legal.test.ts pins `tvs` to ./licence.ts's `LICENCE_SEATS_MAX`,
+ * The licence's numbers the terms quote (RELAY step 85a1): the TVs a One covers (decision 20; the
+ * texts say "one TV" in words, so legal.test.ts asks for a rewording if it is ever more), the TVs
+ * a Lablo code holds and a Home covers, the removals allowed in a window of days, the free trial's
+ * days and the refund's. Copies, since this module imports nothing: legal.test.ts pins `oneTvs`
+ * and `tvs` to ./licence.ts's `LICENCE_KINDS` and `tvs` to its `LICENCE_SEATS_MAX`,
  * `removals` and `removalDays` to its `SEAT_REMOVALS_MAX` and `SEAT_REMOVALS_DAYS`, `trialDays` to
  * the committed config's `licence.trialDays` (production's is step 34's) and `refundDays` to
  * PLAN-2 §2's "refundable within 14 days".
  */
-export const LICENCE_TERMS = { tvs: 5, removals: 5, removalDays: 30, trialDays: 42, refundDays: 14 } as const;
+export const LICENCE_TERMS = { oneTvs: 1, tvs: 5, removals: 5, removalDays: 30, trialDays: 42, refundDays: 14 } as const;
 
 /**
  * The phone remote's relay rooms (step 85a1): a room ends this many hours after it opened, or after
@@ -62,10 +64,6 @@ export const RELAY_ROOM_LIMITS = { hours: 12, idleMinutes: 10 } as const;
 
 /** A buyer's optional email, as the privacy text tells it (`BUYER_MAIL_FACTS`). */
 export interface BuyerMailFacts {
-  /** The reminders, by the days before a 1-year pass ends: the first, then the second. */
-  readonly remindDays: readonly [number, number];
-  /** How long an address about a pass is kept after the pass ends, in days. */
-  readonly keptAfterEndDays: number;
   /** How long a "Lost your code?" link works, in minutes. */
   readonly lostLinkMinutes: number;
   /** How long the code mail is tried after the payment, in days; then the code's sealed copy is erased unsent. */
@@ -75,14 +73,14 @@ export interface BuyerMailFacts {
 }
 
 /**
- * A buyer's optional email (decision 16, RELAY step 87h): the reminders' days, how long an address
- * is kept, the lost-code link's minutes and the code mail's days of tries. Copies, since this
- * module imports nothing: apps/web/test/legal-page.test.ts pins them to the web server's
- * `REMINDER_STAGES` and `BUYER_ENDED_KEPT_MS` (reminders.ts), `LOST_LINK_MINUTES` (lost/flow.ts),
- * `CODE_MAIL_RETRY_MS` and `BUYER_UNUSED_KEPT_MS` (buyer-mail.ts). An address given from a TV and
- * not confirmed goes after `EMAIL_CONFIRM_HOURS`, as the email updates' do.
+ * A buyer's optional email (decision 16, RELAY step 87h): how long an address is kept, the
+ * lost-code link's minutes and the code mail's days of tries. Copies, since this module imports
+ * nothing: apps/web/test/legal-page.test.ts pins them to the web server's `LOST_LINK_MINUTES`
+ * (lost/flow.ts), `CODE_MAIL_RETRY_MS` and `BUYER_UNUSED_KEPT_MS` (buyer-mail.ts). The pass
+ * reminders' days and the address kept after a pass's end went with them (decision 20's Q6, steps
+ * 90b4 and 90b5): an address now comes only with a website code.
  */
-export const BUYER_MAIL_FACTS: BuyerMailFacts = { remindDays: [30, 7], keptAfterEndDays: 30, lostLinkMinutes: 60, codeRetryDays: 7, unusedKeptDays: 365 };
+export const BUYER_MAIL_FACTS: BuyerMailFacts = { lostLinkMinutes: 60, codeRetryDays: 7, unusedKeptDays: 365 };
 
 /** The facts the texts quote, which each language's text is written from (./legal-en.ts and the others). */
 export interface LegalFacts {

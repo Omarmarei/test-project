@@ -57,22 +57,23 @@ function terms(k: LegalFacts): LegalDoc {
       {
         heading: 'Acheter une licence',
         paragraphs: [
-          `Une licence est un achat unique${NB}: une passe d’un an ou une licence à vie. La boutique affiche son prix pour votre pays avant que vous payiez. Rien ne se renouvelle automatiquement${NB}: à la fin d’une passe, le compte à rebours réapparaît.`,
-          'Vous l’achetez dans la boutique de votre télé (Samsung Checkout sur Samsung, Paymentwall sur LG) ou, là où c’est offert, sur notre site Web par Paymentwall. Un bon que nous remettons aux bêta-testeurs débloque une licence à vie.',
-          `Sur notre site Web, un courriel facultatif reçoit votre code, et un rappel avant la fin d’une passe sauf si vous cochez «${NB}C’est un cadeau${NB}».`,
+          `Une licence est un achat unique${NB}: One, pour une télé, ou Home, pour toutes les télés de votre code Lablo. Là où c’est offert, une One peut passer à Home. La boutique affiche son prix pour votre pays avant que vous payiez. Rien ne se renouvelle automatiquement.`,
+          'Vous l’achetez dans la boutique de votre télé (Samsung Checkout sur Samsung, Paymentwall sur LG) ou, là où c’est offert, sur notre site Web par Paymentwall. Un bon que nous remettons aux bêta-testeurs débloque une licence Home.',
+          `Sur notre site Web, un courriel facultatif reçoit votre code, et ${LOST} peut le lui renvoyer.`,
         ],
       },
       {
         heading: 'Vos télés et le transfert d’une licence',
         paragraphs: [
-          `Une licence appartient à un code Lablo et couvre chaque télé associée à ce code, jusqu’à ${k.licence.tvs}. Toute télé du code peut en retirer une autre. Pour transférer la licence à une nouvelle télé, retirez-en une et ajoutez la nouvelle avec le code. Au plus ${k.licence.removals}${NB}télés peuvent être retirées sur toute période de ${k.licence.removalDays}${NB}jours.`,
+          `Une licence appartient à un code Lablo, qui compte jusqu’à ${k.licence.tvs}${NB}télés. Home les couvre toutes. One couvre la télé qui l’a achetée ou qui a tapé son code; si cette télé quitte le code, la première télé ajoutée qu’aucune licence ne couvre la reprend. Les autres télés gardent leur propre essai gratuit.`,
+          `Toute télé du code peut en retirer une autre. Pour transférer une licence à une nouvelle télé, retirez-en une et ajoutez la nouvelle avec le code. Au plus ${k.licence.removals}${NB}télés peuvent être retirées sur toute période de ${k.licence.removalDays}${NB}jours.`,
           `Quiconque a votre code Lablo peut utiliser votre licence et retirer vos télés${NB}: gardez-le pour vous.`,
         ],
       },
       {
         heading: 'Remboursements',
         paragraphs: [
-          `Vous pouvez demander un remboursement dans les ${k.licence.refundDays}${NB}jours suivant un achat${NB}: adressez-vous à la boutique où vous l’avez fait, ou écrivez à ${k.contact}. Une fois un achat remboursé, sa licence ne compte plus sur vos télés.`,
+          `Vous pouvez demander un remboursement dans les ${k.licence.refundDays}${NB}jours suivant un achat${NB}: adressez-vous à la boutique où vous l’avez fait, ou écrivez à ${k.contact}. Une fois un achat remboursé, sa licence ne compte plus sur vos télés. Une mise à niveau ne compte que tant que la licence One qu’elle a mise à niveau compte${NB}: rembourser cette One met aussi fin à la mise à niveau.`,
         ],
       },
       {
@@ -185,22 +186,22 @@ function privacy(k: LegalFacts): LegalDoc {
       {
         heading: 'Vos achats',
         paragraphs: [
-          `Pour chaque licence, nous conservons son type, sa date de fin, la boutique, un hachage du reçu ou de la commande et la date d’un éventuel remboursement. La boutique traite le paiement${NB}: nous ne conservons aucun nom, carte ni adresse postale, et un courriel seulement si vous en donnez un (ci-dessous).`,
+          `Pour chaque licence, nous conservons son type, la télé qu’elle couvre si c’est une One, son éventuelle date de fin, la boutique, un hachage du reçu ou de la commande et la date d’un éventuel remboursement. La boutique traite le paiement${NB}: nous ne conservons aucun nom, carte ni adresse postale, et un courriel seulement si vous en donnez un (ci-dessous).`,
           'Ces dossiers sont conservés tant que Lablo exploite le service de licences, afin qu’un essai ne puisse pas recommencer. Écrivez-nous pour poser une question sur les vôtres.',
         ],
       },
       {
         heading: 'Courriels au sujet de votre achat',
         paragraphs: [
-          `Si vous donnez un courriel en achetant sur notre site Web ou sur la page qu’ouvre le code QR de votre télé, nous le conservons avec sa langue. Nous n’y écrivons qu’au sujet de votre licence${NB}: le code, ${LOST} et des rappels ${k.buyerMail.remindDays[0]}${NB}jours puis ${k.buyerMail.remindDays[1]}${NB}jours avant la fin d’une passe d’un an (aucun pour un cadeau).`,
-          'Une adresse donnée à l’achat va aussi à Paymentwall, pour son propre reçu. Celle donnée depuis une télé ne reçoit rien avant d’être confirmée. Nous gardons une copie chiffrée de votre code seulement jusqu’à l’envoi de son courriel.',
+          `Si vous donnez un courriel en achetant un code sur notre site Web, nous le conservons avec sa langue. Nous n’y écrivons qu’au sujet de ce code${NB}: le code lui-même, puis de nouveau si vous le demandez par ${LOST}.`,
+          'L’adresse va aussi à Paymentwall, pour son propre reçu. Nous gardons une copie chiffrée de votre code seulement jusqu’à l’envoi de son courriel.',
         ],
       },
       {
         heading: 'Durée de conservation d’un courriel',
         paragraphs: [
-          `Avec une passe d’un an, jusqu’à ${k.buyerMail.keptAfterEndDays}${NB}jours après sa fin. Avec une licence à vie ou un cadeau, jusqu’à ce que le code soit utilisé et son courriel envoyé (nous essayons pendant ${k.buyerMail.codeRetryDays}${NB}jours). Avec un code qu’aucune télé n’a utilisé, au plus ${k.buyerMail.unusedKeptDays}${NB}jours après le paiement.`,
-          `Une adresse donnée depuis une télé et jamais confirmée est supprimée après ${k.confirmHours}${NB}heures. Un remboursement supprime aussitôt l’adresse de sa commande, et le lien d’arrêt de chaque courriel la supprime aussitôt partout où nous la conservons.`,
+          `Jusqu’à ce que le code soit utilisé et son courriel envoyé (nous essayons pendant ${k.buyerMail.codeRetryDays}${NB}jours). Avec un code qu’aucune télé n’a utilisé, au plus ${k.buyerMail.unusedKeptDays}${NB}jours après le paiement.`,
+          'Un remboursement supprime aussitôt l’adresse de sa commande, et le lien d’arrêt de chaque courriel la supprime aussitôt partout où nous la conservons.',
           `Un lien ${LOST} fonctionne une seule fois, pendant ${k.buyerMail.lostLinkMinutes}${NB}minutes.`,
         ],
       },

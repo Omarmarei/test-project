@@ -94,14 +94,14 @@ select report from "DiagReport" where code = '<CODE>';
 ```
 
 ## The invitation
-Send it from the support address (`info@lablo.net`) or Omar's own. Fill the braces; keep "Lablo provides no content" and the line about links and logins in every copy. `{voucher}` is the tester's own `lifetime` code, one use (PLAN-2 decision 4; runbook `licence.md`, "Vouchers": `pnpm licence voucher --kind lifetime --count <testers> --yes`). It goes in that tester's message only, never in this repo or a shared list; a leaked one is closed with `pnpm licence refund --voucher <code>`. The redeem needs step 34's server, as the rest of the beta. The Arabic text needs the native read of step 46 before it goes out.
+Send it from the support address (`info@lablo.net`) or Omar's own. Fill the braces; keep "Lablo provides no content" and the line about links and logins in every copy. `{voucher}` is the tester's own `home` code, one use (PLAN-2 decision 4; a Home since decision 20's Q3; runbook `licence.md`, "Vouchers": `pnpm licence voucher --kind home --count <testers> --yes`). It goes in that tester's message only, never in this repo or a shared list; a leaked one is closed with `pnpm licence refund --voucher <code>`. The redeem needs step 34's server, as the rest of the beta. The Arabic text needs the native read of step 46 before it goes out.
 
 ### English
 > **Subject:** Try Lablo on your TV before it launches
 >
 > Hi {name},
 >
-> We're building Lablo, a player for your own IPTV playlist on Samsung and LG smart TVs, in Arabic, English, French and Spanish. Before it goes into the stores, we're looking for {number} people to use it on their own TV for two weeks and tell us what works and what doesn't. To thank you, you keep Lablo for good: a lifetime licence for up to 5 of your TVs.
+> We're building Lablo, a player for your own IPTV playlist on Samsung and LG smart TVs, in Arabic, English, French and Spanish. Before it goes into the stores, we're looking for {number} people to use it on their own TV for two weeks and tell us what works and what doesn't. To thank you, you keep Lablo for good: a Home licence for up to 5 of your TVs.
 >
 > **You'll need:**
 > - A Samsung smart TV from 2020 or newer (Tizen 5.5 or later), or an LG smart TV from 2020 or newer (webOS 5 or later). Please send us its model: it's on a label on the back, or in the TV's settings under "About this TV".
@@ -126,7 +126,7 @@ Send it from the support address (`info@lablo.net`) or Omar's own. Fill the brac
 >
 > مرحباً {الاسم}،
 >
-> نعمل على لابلو، وهو مشغّل لقائمة IPTV الخاصة بك على تلفزيونات سامسونج وإل جي الذكية، بالعربية والإنجليزية والفرنسية والإسبانية. قبل وصوله إلى المتاجر، نبحث عن {العدد} أشخاص يستخدمونه على تلفازهم مدة أسبوعين ويخبروننا بما يعمل وما لا يعمل. وشكراً لك، يبقى لابلو لك إلى الأبد: ترخيص مدى الحياة لما يصل إلى 5 من أجهزة التلفاز لديك.
+> نعمل على لابلو، وهو مشغّل لقائمة IPTV الخاصة بك على تلفزيونات سامسونج وإل جي الذكية، بالعربية والإنجليزية والفرنسية والإسبانية. قبل وصوله إلى المتاجر، نبحث عن {العدد} أشخاص يستخدمونه على تلفازهم مدة أسبوعين ويخبروننا بما يعمل وما لا يعمل. وشكراً لك، يبقى لابلو لك إلى الأبد: ترخيص لكل أجهزة التلفاز لديك، حتى 5 أجهزة.
 >
 > **ستحتاج إلى:**
 > - تلفاز سامسونج ذكي من عام 2020 أو أحدث (Tizen 5.5 أو أحدث)، أو تلفاز إل جي ذكي من عام 2020 أو أحدث (webOS 5 أو أحدث). أرسل لنا طرازه: تجده على ملصق خلف التلفاز، أو في إعدادات التلفاز تحت «حول هذا التلفاز».

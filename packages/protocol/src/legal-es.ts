@@ -48,22 +48,23 @@ function terms(k: LegalFacts): LegalDoc {
       {
         heading: 'Comprar una licencia',
         paragraphs: [
-          'Una licencia es una compra única: un pase de 1 año o una licencia de por vida. La tienda muestra su precio para su país antes de que pague. Nada se renueva solo: cuando termina un pase, la cuenta regresiva vuelve a aparecer.',
-          'Se compra en la tienda de su televisor (Samsung Checkout en Samsung, Paymentwall en LG) o, donde se ofrece, en nuestro sitio web mediante Paymentwall. Un cupón que damos a quienes prueban la beta desbloquea una licencia de por vida.',
-          'En nuestro sitio web, un correo opcional recibe su código, y un recordatorio antes del fin de un pase si no marca “Es un regalo”.',
+          'Una licencia es una compra única: One, para un televisor, o Home, para todos los televisores de su código Lablo. Donde se ofrece, una One puede pasar a Home. La tienda muestra su precio para su país antes de que pague. Nada se renueva solo.',
+          'Se compra en la tienda de su televisor (Samsung Checkout en Samsung, Paymentwall en LG) o, donde se ofrece, en nuestro sitio web mediante Paymentwall. Un cupón que damos a quienes prueban la beta desbloquea una licencia Home.',
+          'En nuestro sitio web, un correo opcional recibe su código, y “¿Perdió su código?” puede enviárselo de nuevo.',
         ],
       },
       {
         heading: 'Sus televisores y cómo mover una licencia',
         paragraphs: [
-          `Una licencia pertenece a un código Lablo y cubre cada televisor de ese código, hasta ${k.licence.tvs}. Cualquier televisor del código puede quitar otro. Para mover la licencia a un televisor nuevo, quite uno y agregue el nuevo con el código. Se pueden quitar como máximo ${k.licence.removals} televisores en cualquier período de ${k.licence.removalDays} días.`,
+          `Una licencia pertenece a un código Lablo, que admite hasta ${k.licence.tvs} televisores. Home los cubre todos. One cubre el televisor que la compró o escribió su código; si ese televisor deja el código, la toma el primer televisor agregado que ninguna licencia cubra. Los demás conservan su propia prueba gratuita.`,
+          `Cualquier televisor del código puede quitar otro. Para mover una licencia a un televisor nuevo, quite uno y agregue el nuevo con el código. Se pueden quitar como máximo ${k.licence.removals} televisores en cualquier período de ${k.licence.removalDays} días.`,
           'Quien tenga su código Lablo puede usar su licencia y quitar sus televisores, así que no lo comparta.',
         ],
       },
       {
         heading: 'Reembolsos',
         paragraphs: [
-          `Puede pedir un reembolso dentro de los ${k.licence.refundDays} días posteriores a una compra: pídalo a la tienda donde compró o escriba a ${k.contact}. Una vez reembolsada una compra, su licencia deja de contar en sus televisores.`,
+          `Puede pedir un reembolso dentro de los ${k.licence.refundDays} días posteriores a una compra: pídalo a la tienda donde compró o escriba a ${k.contact}. Una vez reembolsada una compra, su licencia deja de contar en sus televisores. Una mejora solo cuenta mientras cuente la licencia One que mejoró, así que reembolsar esa One también termina la mejora.`,
         ],
       },
       {
@@ -176,22 +177,22 @@ function privacy(k: LegalFacts): LegalDoc {
       {
         heading: 'Sus compras',
         paragraphs: [
-          'Por cada licencia guardamos su tipo, su fecha de fin, la tienda, un hash del recibo o del pedido y la fecha de un posible reembolso. La tienda se encarga del pago: no guardamos ningún nombre, tarjeta ni dirección postal, y un correo solo si nos da uno (abajo).',
+          'Por cada licencia guardamos su tipo, el televisor que cubre si es una One, su fecha de fin si la tiene, la tienda, un hash del recibo o del pedido y la fecha de un posible reembolso. La tienda se encarga del pago: no guardamos ningún nombre, tarjeta ni dirección postal, y un correo solo si nos da uno (abajo).',
           'Estos registros se conservan mientras Lablo ofrezca el servicio de licencias, para que una prueba no pueda empezar de nuevo. Escríbanos para preguntar por los suyos.',
         ],
       },
       {
         heading: 'Correos sobre su compra',
         paragraphs: [
-          `Si nos da un correo al comprar en nuestro sitio web o en la página que abre el código QR de su televisor, lo guardamos con su idioma. Solo le escribimos sobre su licencia: el código, “¿Perdió su código?” y recordatorios ${k.buyerMail.remindDays[0]} y ${k.buyerMail.remindDays[1]} días antes de que termine un pase de 1 año (ninguno para un regalo).`,
-          'Una dirección dada al comprar también llega a Paymentwall, para su propio recibo. Una dada desde un televisor no recibe nada hasta que la confirme. Guardamos una copia cifrada de su código solo hasta que se envíe su correo.',
+          'Si nos da un correo al comprar un código en nuestro sitio web, lo guardamos con su idioma. Solo le escribimos sobre ese código: el código mismo, y de nuevo si lo pide con “¿Perdió su código?”.',
+          'La dirección también llega a Paymentwall, para su propio recibo. Guardamos una copia cifrada de su código solo hasta que se envíe su correo.',
         ],
       },
       {
         heading: 'Cuánto tiempo guardamos un correo',
         paragraphs: [
-          `Con un pase de 1 año, hasta ${k.buyerMail.keptAfterEndDays} días después de que termine. Con una licencia de por vida o un regalo, hasta que el código esté en uso y su correo se haya enviado (lo intentamos durante ${k.buyerMail.codeRetryDays} días). Con un código que ningún televisor ha usado, como mucho ${k.buyerMail.unusedKeptDays} días después del pago.`,
-          `Una dirección dada desde un televisor y nunca confirmada se elimina después de ${k.confirmHours} horas. Un reembolso elimina de inmediato la dirección de su pedido, y el enlace para dejar de recibir correos, que va en cada uno, la elimina de todo lo que guardamos.`,
+          `Hasta que el código esté en uso y su correo se haya enviado (lo intentamos durante ${k.buyerMail.codeRetryDays} días). Con un código que ningún televisor ha usado, como mucho ${k.buyerMail.unusedKeptDays} días después del pago.`,
+          'Un reembolso elimina de inmediato la dirección de su pedido, y el enlace para dejar de recibir correos, que va en cada uno, la elimina de todo lo que guardamos.',
           `Un enlace de “¿Perdió su código?” funciona una sola vez, durante ${k.buyerMail.lostLinkMinutes} minutos.`,
         ],
       },

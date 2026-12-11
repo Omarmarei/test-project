@@ -1,6 +1,6 @@
 # ADR-016: The licence: a trial per TV, a signed token, a household of 5 TVs, and the store hosts the server may call
 
-- **Status:** Accepted. Built on Omar's phase 2 decisions 1–4 and 7 (2026-11-28, docs/PLAN-2.md §2). **Amended by [ADR-019](ADR-019-buyer-email.md)** (decision 16, 2026-12-08): a buyer may give an optional email, kept apart from these tables; the Lablo code stays the only identity.
+- **Status:** Accepted. Built on Omar's phase 2 decisions 1–4 and 7 (2026-11-28, docs/PLAN-2.md §2). **Amended by [ADR-019](ADR-019-buyer-email.md)** (decision 16, 2026-12-08): a buyer may give an optional email, kept apart from these tables; the Lablo code stays the only identity. **Amended by decision 20** (Omar, 2026-12-10, RELAY step 90): One and Home replace the pass and lifetime ("Amendment: One and Home" at the end; the sections above keep the first design's words).
 - **Date:** 2026-11-30 (relay step 70a)
 - **Amends:** [ADR-005](ADR-005-servers-never-touch-provider-urls.md)'s list of what the backend handles, and its rule against outbound calls: the backend now also runs the licence service, and it may call fixed store hosts.
 - **Implemented in:**
@@ -366,3 +366,21 @@ secret     = b64url(HMAC-SHA256(licenceKey, "secret"))
   - Paymentwall's arrive as type 2 pingbacks, a website order's included (it closes the order's code and refunds the licence the code gave, step 78w2);
   - either way the TV locks at its next check.
 - **The store tickets can change steps 72–76** (Lablo-docs/store/payments-questions.md). Until both stores answer, the config's rules keep the lock off.
+
+## Amendment: One and Home (decision 20, 2026-12-10)
+
+Omar's answers to step 90's seven questions (RELAY.md step 90, "Omar's answers"; the study is in Lablo-docs `research/`). Built in steps 90b1–90b4; the terms say it since 90b5.
+
+- **The kinds** (`LICENCE_KINDS` in `@lablo/protocol/licence`; the `Licence.kind` CHECK):
+  - `one`: 1 TV, no end;
+  - `home`: every TV on the code (up to `LICENCE_SEATS_MAX`, 5), no end; `lifetime` was renamed `home` everywhere, code, store id and database (migration `20261210120000`), while production held no row;
+  - `upgrade`: counts as Home only while a One counts on the same owner, so refunding the One takes the Home back too; a paid upgrade with no One is kept, counts for nothing, and the admin CLI lists it for a refund;
+  - `pass`: 365 days, every TV, stacking: **a voucher kind only** (Q2), never sold.
+- **Which TVs a licence covers** (Q1): every code keeps its 5 seats (the trial, sync and joining as built). Home, an upgrade or a pass covers every TV on the code; a One covers the TV that paid for it or typed its code (`Licence.coveredTvIdHash`). If that TV leaves the code, the earliest-added TV that no licence covers takes it. The other TVs keep their own trial, then lock. A TV's own licence (no code yet) covers that TV.
+  - Samsung's `/purchase` and a voucher's redeem know the TV. LG's form and the phone QR don't, so the TV writes a `PaymentStart` row (`POST /v1/licence/payment`) as it opens them, and Paymentwall's household pingback reads it.
+- **The token** (§D) gains `codeLicence`: what the code holds, so an uncovered TV can offer the upgrade (90c2). `licence` is `{kind: "one"}`, `{kind: "home"}` (an upgrade's included) or `{kind: "pass", until}`.
+- **The store ids:** `LABLO_ONE`, `LABLO_HOME`, `LABLO_HOME_UPGRADE` (`STORE_PRODUCT_IDS`); on Samsung three Non-consumables (Q5). The upgrade is sold on the TV only (its store, or the phone QR, where the code is known), never as a website code (90c1).
+- **Price floors:** one per product in US dollars, under the lowest local price (Egypt's), since a pingback can't tell the country.
+- **Vouchers:** `one`, `home`, `pass` and `lock` (`pnpm licence voucher --kind …`); the beta testers' is a Home (Q3).
+- **The website** (`LABLO_WEB_PRICES`): entries `one` and `home`, and `upgrade` (read and checked, sold nowhere until 90c1). Egypt's price serves only a TV's QR (Q7, `HOUSEHOLD_ONLY_COUNTRIES`) until 90e locks website codes to their country.
+- **The pass reminders went** (Q6; ADR-019's amendment): the code mail and "Lost your code?" stay.

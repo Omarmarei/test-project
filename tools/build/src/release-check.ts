@@ -57,7 +57,7 @@ export const FORM_ONLY_PLACEHOLDERS: Readonly<Record<string, readonly string[]>>
     '<expired account>',
     '<maxed account>',
     '<lock voucher>',
-    '<lifetime voucher>',
+    '<home voucher>',
     '<test buyer account>',
     '<test buyer password>',
     '<test card>',

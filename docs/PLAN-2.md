@@ -32,12 +32,13 @@ On 2026-11-28 Omar chose three things:
    - 5 TVs, transferable, refundable within 14 days.
    - Two one-time products, each priced per country in the store dashboards: a **1-year pass** and **lifetime**.
    - No auto-renew. When a pass runs out, the countdown shows again.
+   - **Decision 20 (Omar, 2026-12-10; RELAY step 90) replaces the two products:** **One** covers 1 TV (the TV that bought it or typed its code; if it leaves the code, the earliest-added TV no licence covers takes it) and **Home** covers every TV on the code, up to 5. Both are paid once and never end; an upgrade from One to Home is sold on the TV. The 1-year pass is no longer sold and stays only as a support voucher (Q2); `lifetime` was renamed `home`. The terms say so since step 90b5.
 3. **Purchase is in the launch build.**
    - The lock is switched per store and country by the signed config.
    - **On** where that store has approved payments: 6 weeks from install, then the lock.
    - **Off** where the store has not approved them yet: Lablo still launches there, with no countdown and no lock.
    - When the lock is switched on later, each TV there gets 6 weeks from that day.
-4. **Closed-beta testers get a free lifetime licence** (vouchers).
+4. **Closed-beta testers get a free lifetime licence** (vouchers). *Decision 20 (2026-12-10): a free Home licence (Q3).*
 5. **Samsung minimum: 2020** (Tizen 5.5, Chromium 69). 2018–2019 Samsung sets are dropped. ADR-015 (step 60) records it.
 6. **Retarget the build from Chromium 53 to Chromium 68 first, before any feature.**
    - This changes CLAUDE.md's Chromium 53 rules. Omar gave his word by choosing this option.
@@ -48,6 +49,7 @@ On 2026-11-28 Omar chose three things:
    - **A buyer's optional email** (RELAY decision 16, 2026-12-08, step 87; [ADR-019](adr/ADR-019-buyer-email.md)):
      - A website buyer may give one on the buy page, for the code after paying, reminders 30 and 7 days before a 1-year pass ends (none for a gift) and a "Lost your code?" page.
      - A TV-store buyer can add one from the TV (Settings › Licence › "Get reminders by email", confirmed by a mail).
+     - *Decision 20's Q6 (2026-12-10, steps 90b4 and 90b5): the pass reminders went, with "Get reminders by email" and the TV's QR page's address. The code mail and "Lost your code?" stay.*
      - It reaches a buyer, never signs anyone in. It lives in its own table (`BuyerMail`), apart from the licence's, and the stop link in every mail deletes it.
 8. **Everything first, launch later.**
    - All 14 features are in the first store build.
@@ -125,6 +127,7 @@ On 2026-11-28 Omar chose three things:
 - **Samsung purchase most likely needs Partner status.** If so, Samsung US launches with the lock off until the Samsung Gulf contract is signed.
 - **The 1-year pass:** Limited Period stops at 90 days, so the pass becomes a Consumable and our server keeps its year.
 - **Lifetime** is a Non-Consumable.
+- *Decision 20's Q5 (2026-12-10): One, Home and the upgrade are three Non-consumables; the pass is no longer sold.*
 
 ### LG
 **Facts:**
@@ -232,7 +235,7 @@ The rough estimate was 4–6 for the hook plus 6–10 for IAP. This plan adds th
 - `platform-webos`: Paymentwall, through the hosted form or a QR code to the phone.
 - `platform-browser`: a fake store for development and e2e.
 
-**Beta and reviewers:** vouchers for lifetime (testers) and for reviewers. A reviewer voucher can also show the locked state.
+**Beta and reviewers:** vouchers for lifetime (testers; Home since decision 20) and for reviewers. A reviewer voucher can also show the locked state.
 
 **Crosses the server:** the TV hash, the secret's hash, the platform, dates, licence kind and until, seats (with sealed labels) and store receipt references. No provider data.
 
