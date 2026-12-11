@@ -11,5 +11,8 @@ export const MAX_PROGRESS = 500;
 /** Shows whose last episode is kept (step 27c1); a new one past this drops the one saved longest ago. */
 export const MAX_SHOWS = 200;
 
-/** Channels played last that are kept (step 28b2); a new one past this drops the one played longest ago. */
-export const MAX_CHANNELS = 20;
+/**
+ * Channels played last that are kept (step 28b2; 50 since step 92b, for the Live screen's "Recently
+ * watched": Home's shelf still shows 20); a new one past this drops the one played longest ago.
+ */
+export const MAX_CHANNELS = 50;

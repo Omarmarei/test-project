@@ -49,9 +49,11 @@ export const VIEWER_KEY = 'viewer';
  * viewer's favourites, lists, places and shows, as many channels played last (`MAX_CHANNELS`), the
  * same list size (`MAX_LIST_ITEMS`). So five viewers, each at every cap, and a large household's
  * shared parts back up in one plaintext with room to spare (viewers.test.ts' large household:
- * about 294 KB of the ciphertext's 383 KB; at the main viewer's caps, five were 452 KB).
+ * about 294 KB of the ciphertext's 383 KB; at the main viewer's caps, five were 452 KB). Step 92b
+ * raised the channels played last to 50 for every viewer (the Live screen's "Recently watched"):
+ * about 297 KB.
  */
-export const VIEWER_CAPS: ViewerCaps = { favourites: 500, lists: 10, listItems: 300, progress: 250, shows: 100, channels: 20 };
+export const VIEWER_CAPS: ViewerCaps = { favourites: 500, lists: 10, listItems: 300, progress: 250, shows: 100, channels: 50 };
 
 /** What a viewer keeps at most of its own (profile.ts' `viewerCaps`: the main viewer's `PROFILE_CAPS`, the others' `VIEWER_CAPS`). */
 export type ViewerCaps = { favourites: number; lists: number; listItems: number; progress: number; shows: number; channels: number };

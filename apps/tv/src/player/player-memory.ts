@@ -124,7 +124,7 @@ function asStillHours(value: unknown): number | null {
 }
 
 /** The channels played last that are kept (the profile's `MAX_CHANNELS`, step 28b2). */
-export const RECENT_CHANNELS = 20;
+export const RECENT_CHANNELS = 50;
 
 const CONTAINERS: readonly Container[] = ['ts', 'hls', 'mp4', 'mkv', 'other'];
 const SIZES: readonly SubtitleSize[] = ['s', 'm', 'l'];

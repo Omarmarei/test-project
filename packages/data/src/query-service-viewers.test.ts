@@ -211,7 +211,7 @@ describe('applyProfileEdit with VIEWER_CAPS (step 81b1)', () => {
   const keyed = (i: number): CatalogItem => item('a', 'live', i, `Channel ${i}`);
 
   it('refuses a favourite past the caps, a list item past a list, and a list past the lists', () => {
-    expect(VIEWER_CAPS).toEqual({ favourites: 500, lists: 10, listItems: 300, progress: 250, shows: 100, channels: 20 });
+    expect(VIEWER_CAPS).toEqual({ favourites: 500, lists: 10, listItems: 300, progress: 250, shows: 100, channels: 50 });
     // 500 favourites in two lists (300 and 200).
     const pool = Array.from({ length: VIEWER_CAPS.favourites }, (_, i) => fav(keyed(i)));
     const doc: ProfileDoc = {

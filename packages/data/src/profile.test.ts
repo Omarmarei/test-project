@@ -718,7 +718,7 @@ describe('applyProfileEdit: what the player keeps (step 20c1)', () => {
   });
 
   it('keeps the channels played last with the last channel: newest first, each once, at most MAX_CHANNELS (step 28b2)', () => {
-    expect(MAX_CHANNELS).toBe(20);
+    expect(MAX_CHANNELS).toBe(50);
     const doc = emptyProfile();
     const one = player(doc, { field: 'last', last: last(5) })!;
     expect(one.channels).toEqual([last(5)]);
