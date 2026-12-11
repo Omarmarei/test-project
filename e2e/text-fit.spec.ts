@@ -20,6 +20,7 @@ import { doc, startConfigServer } from './config-server';
 import { newTv, newTvReads, newTvSays } from './new-tv';
 import { settled, startWatching, toSourceTypes, typeInto } from './onboard';
 import { restartWith } from './profile-edit';
+import { toRemindable } from './reminder-clock';
 import { RemoteDriver } from './remote-driver';
 import { chooseAll } from './search-steps';
 import { SETTINGS_ROWS, openSettings, settingsRow, toSettingsRow } from './settings-rows';
@@ -278,9 +279,10 @@ for (const { locale, tag } of [
         await look('guide-now-menu');
         // The next programme's details: "Remind me" first (step 68b1), then "Reminder set" with
         // the cap's line as the dialog draws it (100 reminders are too many keys), then taken out
-        // again: no reminder may alert in a later step's clock jump.
+        // again: no reminder may alert in a later step's clock jump. (The one after when the next
+        // starts within 3 minutes: at XX:59 its alert took the OK, step 90c0.)
         await moved('BACK', /^guide\//);
-        await remote.press(next);
+        await toRemindable(page, remote, next);
         await moved('OK', /^programme\//);
         await expect(page.getByTestId('programme-remind')).toBeVisible();
         await expect(page.getByTestId('programme-body')).toHaveAttribute('data-status', 'read', { timeout: 10_000 });
@@ -667,7 +669,7 @@ for (const { locale, tag } of [
             await header(0);
             await moved('OK', /^guide\//);
             await settled(page.getByTestId('guide-screen'));
-            await remote.press(next);
+            await toRemindable(page, remote, next);
             await moved('OK', /^programme\//);
             await expect(page.getByTestId('programme-remind')).toBeVisible();
             await remote.press('OK');
