@@ -343,6 +343,9 @@ export const EN = {
   'search.rowLive': 'Channels',
   'search.rowMovies': 'Movies',
   'search.rowSeries': 'Series',
+  // Opened from a screen showing a category (step 92e): the line naming it, and its one button.
+  'search.inCategory': 'In {name}',
+  'search.everything': 'Search everything',
 
   // A show's details (RELAY step 27b): its seasons and episodes, read from the panel.
   'show.reading': "Reading the show's episodes",

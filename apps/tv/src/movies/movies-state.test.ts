@@ -8,6 +8,7 @@ import { LAYOUT, createNavigator, fits } from '@lablo/ui';
 import { describe, expect, it, vi } from 'vitest';
 import type { Timers } from '../live/live-state';
 import { CHUNK_CACHE, LIVE, LIVE_BODY } from '../live/live-state';
+import type { SearchFrom } from '../search/search-state';
 import type { MoviesEngine, MoviesOptions, PosterKind } from './movies-state';
 import {
   CONTINUE_MAX,
@@ -186,7 +187,7 @@ const flush = async (): Promise<void> => {
 };
 
 async function setup(
-  options: { engine?: FakeEngine; tier?: DeviceTier; select?: (item: CatalogItem) => void; open?: boolean; progress?: MoviesOptions['progress']; kind?: PosterKind; lockEntry?: () => void } = {},
+  options: { engine?: FakeEngine; tier?: DeviceTier; select?: (item: CatalogItem) => void; open?: boolean; progress?: MoviesOptions['progress']; kind?: PosterKind; lockEntry?: () => void; openSearch?: (from: SearchFrom) => void } = {},
 ) {
   const engine = options.engine ?? new FakeEngine();
   const clock = manualTimers();
@@ -207,6 +208,7 @@ async function setup(
     ...(options.progress === undefined ? {} : { progress: options.progress }),
     ...(options.kind === undefined ? {} : { kind: options.kind }),
     ...(options.lockEntry === undefined ? {} : { lockEntry: options.lockEntry }),
+    ...(options.openSearch === undefined ? {} : { openSearch: options.openSearch }),
   });
   if (options.open !== false) {
     movies.open();
@@ -540,8 +542,10 @@ describe('the movies screen (RELAY step 26a)', () => {
     expect(t.at()).toBe('movies · rail 0');
     await t.press('RIGHT');
     expect(t.at()).toBe('movies · grid 0');
-    // UP from the first row goes nowhere.
+    // UP from the first row goes to the header's "Search" (step 92e), DOWN back.
     await t.press('UP');
+    expect(t.at()).toBe('movies · header 0');
+    await t.press('DOWN');
     expect(t.at()).toBe('movies · grid 0');
     await t.press('DOWN', 'BACK');
     expect(t.at()).toBe('movies · rail 0');
@@ -803,6 +807,99 @@ describe('the movies screen (RELAY step 26a)', () => {
     t.movies.open();
     expect(t.nav.snapshot().screen).toBe(MOVIES_SCREEN);
     expect(t.movies.screen.value!.zone(MOVIES_RAIL)).toMatchObject({ kind: 'list', axis: 'vertical' });
+  });
+});
+
+describe('the movies screen: Search (step 92e)', () => {
+  it('opens the search on the movies and the category on show, by the header’s "Search" and by blue', async () => {
+    const openSearch = vi.fn();
+    const t = await setup({ openSearch });
+    // "All movies": the kind alone.
+    await t.press('BLUE');
+    expect(openSearch).toHaveBeenLastCalledWith({ kind: 'movie' });
+    expect(t.at()).toBe('movies · grid 0');
+    // Action: its one part, from the grid, the header and the rail.
+    await t.press('LEFT', 'DOWN', 'OK');
+    expect(t.movies.category.value).toBe(1);
+    const action = { kind: 'movie', category: { name: 'Action', parts: [{ src: 's1', catIdx: 0 }] } };
+    await t.press('BLUE');
+    expect(openSearch).toHaveBeenLastCalledWith(action);
+    await t.press('UP');
+    expect(t.at()).toBe('movies · header 0');
+    await t.press('OK');
+    expect(openSearch).toHaveBeenLastCalledWith(action);
+    expect(t.at()).toBe('movies · header 0');
+    // DOWN goes back to the grid; from the rail, UP at its top and DOWN back to it; Back too.
+    await t.press('DOWN');
+    expect(t.at()).toBe('movies · grid 0');
+    await t.press('LEFT', 'UP', 'UP');
+    expect(t.at()).toBe('movies · header 0');
+    await t.press('DOWN');
+    expect(t.at()).toBe('movies · rail 0');
+    await t.press('UP', 'BLUE', 'BACK');
+    expect(t.at()).toBe('movies · rail 0');
+    expect(openSearch).toHaveBeenLastCalledWith(action);
+    expect(openSearch).toHaveBeenCalledTimes(4);
+    // The second source's Kids.
+    t.movies.screen.value!.focus('rail', 3);
+    await t.press('OK', 'BLUE');
+    expect(openSearch).toHaveBeenLastCalledWith({ kind: 'movie', category: { name: 'Kids', parts: [{ src: 's2', catIdx: 0 }] } });
+  });
+
+  it('opens it on the series and their category on the series screen', async () => {
+    const openSearch = vi.fn();
+    const engine = new FakeEngine();
+    engine.kind = 'series';
+    const t = await setup({ engine, kind: 'series', openSearch });
+    await t.press('UP', 'OK');
+    expect(openSearch).toHaveBeenLastCalledWith({ kind: 'series' });
+    await t.press('DOWN', 'LEFT', 'DOWN', 'OK', 'BLUE');
+    expect(openSearch).toHaveBeenLastCalledWith({ kind: 'series', category: { name: 'Action', parts: [{ src: 's1', catIdx: 0 }] } });
+  });
+
+  it('keeps the focus on "Search" when the categories come in, and reaches it from "Try again"', async () => {
+    const openSearch = vi.fn();
+    const engine = new FakeEngine();
+    engine.hold = new Set(['profile']);
+    const t = await setup({ engine, openSearch });
+    expect(t.movies.status.value).toBe('loading');
+    // While it loads: the kind alone.
+    t.movies.screen.value!.focus('header', 0);
+    await t.press('OK');
+    expect(openSearch).toHaveBeenLastCalledWith({ kind: 'movie' });
+    engine.held.profile.shift()!.resolve(engine.profileDoc);
+    await flush();
+    expect(t.movies.status.value).toBe('ready');
+    expect(t.at()).toBe('movies · header 0');
+    await t.press('DOWN');
+    expect(t.at()).toBe('movies · grid 0');
+    // A failed read: UP from "Try again", DOWN back to it.
+    const failing = new FakeEngine();
+    failing.failProfile = true;
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const f = await setup({ engine: failing, openSearch });
+    expect(f.at()).toBe('movies · retry 0');
+    await f.press('UP');
+    expect(f.at()).toBe('movies · header 0');
+    await f.press('DOWN');
+    expect(f.at()).toBe('movies · retry 0');
+    warn.mockRestore();
+  });
+
+  it('takes blue without a search, and Back from the header of an empty screen closes it', async () => {
+    const t = await setup();
+    await t.press('BLUE', 'UP', 'OK');
+    expect(t.at()).toBe('movies · header 0');
+    const engine = new FakeEngine();
+    engine.catalog = { s1: [info(0, 'Empty', [])] };
+    const e = await setup({ engine });
+    expect(e.movies.status.value).toBe('empty');
+    e.movies.screen.value!.focus('header', 0);
+    await e.press('DOWN');
+    expect(e.at()).toBe('movies · header 0');
+    await e.press('BACK');
+    expect(e.movies.screen.value).toBeNull();
+    expect(e.at()).toBe('live · header 1');
   });
 });
 
@@ -1338,7 +1435,7 @@ describe('the movies screen: "Continue watching" (RELAY step 27d)', () => {
     expect(t.movies.category.value).toBe(0);
     expect(t.at()).toBe('movies · rail 0');
     // From the grid: the grid keeps the focus, the rail its entry.
-    await t.press('UP', 'OK', 'RIGHT');
+    await t.press('OK', 'RIGHT');
     await t.away([key(0)]);
     expect(t.at()).toBe('movies · grid 1');
     await t.press('LEFT', 'LEFT');

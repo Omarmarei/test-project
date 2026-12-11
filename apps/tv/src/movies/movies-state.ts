@@ -8,8 +8,9 @@ import { LAYOUT, fits } from '@lablo/ui';
 import type { ChunkRef, ListPart } from '../live/channel-index';
 import { ChannelIndex, chunkId } from '../live/channel-index';
 import type { RailEntry, RailLocks, Timers } from '../live/live-state';
-import { CHUNK_CACHE, LIVE, LIVE_BODY, RAIL_VISIBLE, lockFocus, railEntries, readLocks } from '../live/live-state';
+import { CHUNK_CACHE, LIVE, LIVE_BODY, RAIL_VISIBLE, lockFocus, railEntries, readLocks, searchFrom } from '../live/live-state';
 import { storedSources } from '../onboarding/engine-loader';
+import type { SearchFrom } from '../search/search-state';
 import type { MovieShares } from './movie-progress';
 import { POSTER_TIERS, PosterLoader } from './posters';
 
@@ -24,6 +25,7 @@ import { POSTER_TIERS, PosterLoader } from './posters';
  *   grid   (the category's movies as poster tiles, `MOVIES.columns` a row filled from the inline
  *          start; only the rows in view are drawn)
  *   retry  ("Try again" after a failed read)
+ *   header ("Search", step 92e: UP from the top of the rail, the grid or "Try again")
  *
  * - **The first focus** is on the grid's first movie of the rail's first entry: "Continue
  *   watching" when something was left part way, else "Recently added" when the sources have dated
@@ -46,7 +48,10 @@ import { POSTER_TIERS, PosterLoader } from './posters';
  * - **Keys:** LEFT from the grid's first column goes to the rail (RIGHT from the rail back),
  *   mirrored in Arabic; CH± page the grid; Back in the grid goes to the rail on the category on
  *   show, and Back on the rail (or on an empty or failed screen) closes it: the live screen's
- *   header keeps the focus on "Movies".
+ *   header keeps the focus on "Movies". DOWN or Back in the header goes back where the focus was.
+ * - **Search** (step 92e): OK on the header's "Search", or the blue key anywhere on the screen,
+ *   opens the search screen on this kind and the category on show (`searchFrom`: a provider's
+ *   category narrows it; "Continue watching", "Watched", "Recently added", "All movies" or a list don't).
  * - **The data:** the sources, their movie categories and the newest movies are read on each
  *   open; a category's
  *   chunks are read for the rows in view and one row either side (`ChannelIndex`, kind `movie`),
@@ -65,6 +70,9 @@ export const SERIES_SCREEN = 'series';
 export const MOVIES_RAIL = 'rail';
 export const MOVIES_GRID = 'grid';
 export const MOVIES_RETRY = 'retry';
+/** The header's buttons (step 92e): "Search" alone. */
+export const MOVIES_HEADER = 'header';
+export const MOVIES_HEADER_SEARCH = 0;
 
 /** The kinds a poster screen shows (step 27a): movies, or series (an Xtream show, or a playlist's episode). */
 export type PosterKind = Extract<ContentKind, 'movie' | 'series'>;
@@ -179,6 +187,8 @@ export interface MoviesOptions {
   readonly progress?: Pick<MovieShares, 'share' | 'version' | 'unfinished' | 'watched'>;
   /** OK on the rail's last entry (step 38b): "Locked groups" or "Lock again". */
   readonly lockEntry?: () => void;
+  /** OK on the header's "Search", or the blue key (step 92e): the search screen opens on `from`. */
+  readonly openSearch?: (from: SearchFrom) => void;
 }
 
 export interface Movies {
@@ -232,16 +242,18 @@ const defaultTimers: Timers = {
 };
 
 function railZone(count: number): ZoneSpec {
-  return { kind: 'list', id: MOVIES_RAIL, axis: 'vertical', count, visible: RAIL_VISIBLE, neighbours: { end: MOVIES_GRID } };
+  return { kind: 'list', id: MOVIES_RAIL, axis: 'vertical', count, visible: RAIL_VISIBLE, neighbours: { end: MOVIES_GRID, up: MOVIES_HEADER } };
 }
 
 function gridZone(count: number): ZoneSpec {
-  return { kind: 'grid', id: MOVIES_GRID, columns: MOVIES.columns, count, visibleRows: MOVIES_ROWS, neighbours: { start: MOVIES_RAIL } };
+  return { kind: 'grid', id: MOVIES_GRID, columns: MOVIES.columns, count, visibleRows: MOVIES_ROWS, neighbours: { start: MOVIES_RAIL, up: MOVIES_HEADER } };
 }
 
 function retryZone(count: number): ZoneSpec {
-  return { kind: 'list', id: MOVIES_RETRY, axis: 'horizontal', count };
+  return { kind: 'list', id: MOVIES_RETRY, axis: 'horizontal', count, neighbours: { up: MOVIES_HEADER } };
 }
+
+const HEADER_ZONE: ZoneSpec = { kind: 'list', id: MOVIES_HEADER, axis: 'horizontal', count: 1 };
 
 export function createMovies(options: MoviesOptions): Movies {
   const { nav, engine } = options;
@@ -275,6 +287,8 @@ export function createMovies(options: MoviesOptions): Movies {
   let continueSeq = 0;
   /** The playlist sources (M3U) as the last load read them: their series are episodes. */
   let playlists: string[] = [];
+  /** The zone the focus was in before the header (step 92e): DOWN and Back there go back to it. */
+  let lastBody: string = MOVIES_GRID;
   /** The movies of the entry on show when it has no chunks ("Continue watching", "Watched", "Recently added"), else `null`. */
   let held: CatalogItem[] | null = null;
   /** Loaded chunks, oldest use first (a Map keeps insertion order). */
@@ -521,12 +535,15 @@ export function createMovies(options: MoviesOptions): Movies {
         const place = keep !== undefined && found !== -1 ? keep.place : 0;
         // A swap keeps the focus where it was: on the rail it stays there.
         const onRail = keep !== undefined && shown.active === MOVIES_RAIL;
+        // On the header's "Search" (step 92e: UP while it loaded, or a swap meanwhile), it stays there.
+        const onHeader = shown.active === MOVIES_HEADER;
         showCategory(pick, place);
         // After an unlock or a relock (step 38b): the first group that came back, or "Locked groups".
         const moved = onRail && unlocked !== undefined ? lockFocus(entries, unlocked) : -1;
         if (onRail) shown.focus(MOVIES_RAIL, moved !== -1 ? moved : pick);
         // From the grid, LEFT and Back go to the entry on show (step 92c: the start may be past "Watched").
         else shown.remember(MOVIES_RAIL, pick);
+        if (onHeader) shown.focus(MOVIES_HEADER, MOVIES_HEADER_SEARCH);
         bump();
         // (Its chunks' arrival asks the posters: the load cleared them all. "Continue watching" and
         // "Recently added" have none to wait for: their posters come at the rest.)
@@ -644,7 +661,24 @@ export function createMovies(options: MoviesOptions): Movies {
     nav.pop();
   };
 
+  /** The search on this kind and the category on show (step 92e). */
+  const openSearch = (): void => options.openSearch?.(searchFrom(kind, rail.value[category.value]));
+
   const onIntent = (intent: string, focus: Focus): boolean => {
+    // The blue key anywhere on the screen (step 92e), as on the live screen: the search.
+    if (intent === 'BLUE') {
+      openSearch();
+      return true;
+    }
+    // DOWN or Back in the header: back to the zone the focus came from (Back closes an empty screen).
+    if ((intent === 'DOWN' || intent === 'BACK') && focus.zone === MOVIES_HEADER) {
+      const shown = screen.value!;
+      if ((shown.zone(lastBody) as { count: number }).count > 0) {
+        shown.focus(lastBody, shown.position(lastBody).index);
+        return true;
+      }
+      if (intent === 'DOWN') return false;
+    }
     if (intent !== 'BACK') return false;
     // Back in the grid goes to the rail, on the category on show.
     if (focus.zone === MOVIES_GRID && rail.value.length > 0) {
@@ -659,6 +693,7 @@ export function createMovies(options: MoviesOptions): Movies {
     if (focus.zone === MOVIES_RAIL && rail.value[focus.index]?.kind === 'locked') options.lockEntry?.();
     else if (focus.zone === MOVIES_RAIL) showCategory(focus.index);
     else if (focus.zone === MOVIES_RETRY) load();
+    else if (focus.zone === MOVIES_HEADER) openSearch();
     else if (focus.zone === MOVIES_GRID) {
       const item = movieAt(focus.index);
       if (item !== null) options.select?.(item);
@@ -667,6 +702,7 @@ export function createMovies(options: MoviesOptions): Movies {
 
   const stopFollowing = nav.subscribe((focus) => {
     if (focus.screen !== id || screen.value === null) return;
+    if (focus.zone !== MOVIES_HEADER) lastBody = focus.zone;
     // No poster starts while the keys go down: the ones still waiting wait for the next rest.
     posters.hold();
     readView();
@@ -718,9 +754,10 @@ export function createMovies(options: MoviesOptions): Movies {
       posters = new PosterLoader(POSTER_TIERS[tier()].parallel);
       // Back while it loads closes it (an old rail would send the focus there).
       rail.value = [];
+      lastBody = MOVIES_GRID;
       const shown = nav.push({
         id,
-        zones: [railZone(0), gridZone(0), retryZone(0)],
+        zones: [HEADER_ZONE, railZone(0), gridZone(0), retryZone(0)],
         initial: MOVIES_GRID,
         onIntent,
         onSelect,

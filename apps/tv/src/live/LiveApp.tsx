@@ -32,6 +32,7 @@ import { ShowDetailsScreen } from '../shows/ShowDetailsScreen';
 import type { ShowDetails } from '../shows/show-details';
 import { SHOW_SCREEN } from '../shows/show-details';
 import { SearchScreen } from '../search/SearchScreen';
+import { SEARCH_ICON } from '../search/icon';
 import type { Search } from '../search/search-state';
 import { SEARCH_SCREEN } from '../search/search-state';
 import type { CityPickerHost } from '../lazy/cities-file';
@@ -54,16 +55,6 @@ import { headerSlot } from './header-slot';
 import type { Live, LiveRow, RailEntry } from './live-state';
 import { GRID_GAP, HEADER_GUIDE, HEADER_HOME, HEADER_MOVIES, HEADER_SEARCH, HEADER_SERIES, HEADER_SETTINGS, LIVE, channelRows, whoAt } from './live-state';
 import './live.css';
-
-/** The header's "Search" (step 28b1): a magnifier, ours, drawn in the text's colour. */
-const SEARCH_ICON = (
-  <svg viewBox="0 0 24 24" aria-hidden="true">
-    <g fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round">
-      <circle cx="10" cy="10" r="6.5" />
-      <path d="M15 15l6 6" />
-    </g>
-  </svg>
-);
 
 /** The header's "Settings" (step 28b1): a gear, ours, drawn in the text's colour. */
 const SETTINGS_ICON = (

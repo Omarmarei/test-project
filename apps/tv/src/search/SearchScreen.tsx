@@ -3,8 +3,8 @@ import type { Focus, FocusBinding, ItemBinding } from '@lablo/ui';
 import { Chip, Spinner, TextField, Tile, VirtualGrid, VirtualList, useZone } from '@lablo/ui';
 import type { AppI18n, MessageKey } from '../i18n';
 import { episodeLabel } from '../movies/movies-state';
-import type { Search, SearchFilter } from './search-state';
-import { SEARCH, SEARCH_FIELD, SEARCH_FIELD_ID, SEARCH_FILTERS, SEARCH_FILTER_ORDER, SEARCH_RESULTS, SEARCH_ROWS_SHOWN, tileSize } from './search-state';
+import type { Search, SearchCategoryOnShow, SearchFilter } from './search-state';
+import { SEARCH, SEARCH_FIELD, SEARCH_FIELD_ID, SEARCH_FILTERS, SEARCH_FILTER_ORDER, SEARCH_RESULTS, SEARCH_ROWS_SHOWN, SEARCH_SCOPE, tileSize } from './search-state';
 import './search.css';
 
 /**
@@ -13,7 +13,9 @@ import './search.css';
  * search field with the filter buttons at its end, then the results as tiles: with "All", a row
  * per kind (Channels, Movies, Series), each titled with its count; with a kind, its grid. A
  * channel shows its logo, a movie or a show its poster; until the image is drawn, the name on the
- * tile's background. Names are data (`dir=auto`, `translate=false`).
+ * tile's background. Names are data (`dir=auto`, `translate=false`). Opened on a screen's
+ * category (step 92e), a line between the field and the results names it ("In Action"; the name
+ * is isolated by the catalog's argument), with one button, "Search everything".
  */
 
 const FILTER_WORDS: Readonly<Record<SearchFilter, MessageKey>> = {
@@ -24,6 +26,16 @@ const FILTER_WORDS: Readonly<Record<SearchFilter, MessageKey>> = {
 };
 
 const ROW_WORDS: Readonly<Record<ContentKind, MessageKey>> = { live: 'search.rowLive', movie: 'search.rowMovies', series: 'search.rowSeries' };
+
+/** A group the playlist didn't name, as its screen's rail calls it (step 92e). */
+const NO_GROUP: Readonly<Record<ContentKind, MessageKey>> = { live: 'live.noGroup', movie: 'movies.noGroup', series: 'series.noGroup' };
+
+/** The category's line (step 92e): "In Action", its name isolated by the catalog's argument. */
+export function scopeText(i18n: AppI18n, scope: SearchCategoryOnShow, filter: SearchFilter): string {
+  // (The filter is the category's kind: another one dropped it.)
+  const name = scope.name !== '' ? scope.name : i18n.t(NO_GROUP[filter === 'all' ? 'live' : filter]);
+  return i18n.t('search.inCategory', { name });
+}
 
 /** The line under the field: what to type, or why nothing is listed. */
 export function searchHint(i18n: AppI18n, search: Pick<Search, 'status' | 'count'>): string {
@@ -75,6 +87,8 @@ export function SearchScreen({ search, i18n, binding, focus }: Props) {
   if (screen === null) return null;
   const field = useZone(binding, screen, SEARCH_FIELD);
   const filters = useZone(binding, screen, SEARCH_FILTERS);
+  const scoped = useZone(binding, screen, SEARCH_SCOPE);
+  const scope = search.scope.value;
   const status = search.status.value;
   const count = search.count.value;
   const query = search.query.value;
@@ -93,6 +107,7 @@ export function SearchScreen({ search, i18n, binding, focus }: Props) {
       data-status={status}
       data-answered={search.answered.value}
       data-filter={filter}
+      data-scoped={String(scope !== null)}
       data-layout={layout}
       data-rows={rows.join(' ')}
       data-top={top}
@@ -136,6 +151,14 @@ export function SearchScreen({ search, i18n, binding, focus }: Props) {
           ))}
         </div>
       </div>
+      {scope !== null && (
+        <div class="search__scope" data-testid="search-scope">
+          <span class="search__scope-name" data-testid="search-scope-name">
+            {scopeText(i18n, scope, filter)}
+          </span>
+          <Chip label={t('search.everything')} {...scoped.item(0)} testId="search-everything" />
+        </div>
+      )}
       {count > 0 && layout === 'all' && (
         <div class="search__body">
           {rows.slice(top, top + SEARCH_ROWS_SHOWN).map((kind) => (

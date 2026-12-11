@@ -8,6 +8,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { FocusedChannel } from '../data/engine';
 import { POSTER_TIERS } from '../movies/posters';
 import type { ChannelView, Density, Logos } from '../player/appearance';
+import type { SearchFrom } from '../search/search-state';
 import type { LiveEngine, LiveRow, RailRef, Timers } from './live-state';
 import {
   CHANNELS_VISIBLE,
@@ -46,6 +47,7 @@ import {
   lockFocus,
   previewBox,
   railEntries,
+  searchFrom,
 } from './live-state';
 
 const MINUTE = 60_000;
@@ -301,7 +303,7 @@ async function setup(
     openGuide?: (row: number) => void;
     openMovies?: () => void;
     openSeries?: () => void;
-    openSearch?: () => void;
+    openSearch?: (from: SearchFrom) => void;
     openRemote?: () => void;
     openHome?: () => void;
     switchViewer?: () => void;
@@ -2017,11 +2019,47 @@ describe("the header's Guide and Settings buttons (RELAY steps 22b2 and 23c)", (
     expect(t.live.nav.handle('RED')).toBe('screen');
     await t.press('BLUE');
     expect(openSearch).toHaveBeenCalledTimes(3);
+    expect(openSearch).toHaveBeenLastCalledWith({ kind: 'live' });
     expect(favourite).toHaveBeenCalledTimes(1);
     // Without the app's callbacks, the keys do nothing.
     const bare = await setup();
     await bare.press('RED', 'BLUE', 'GREEN', 'YELLOW');
     expect(bare.at()).toBe('live · channels 0');
+  });
+
+  it('opens the search on the channels and the category on show, by "Search" and by blue (step 92e)', async () => {
+    const openSearch = vi.fn();
+    const t = await setup({ openSearch });
+    // "All channels": the kind alone.
+    await t.press('BLUE');
+    expect(openSearch).toHaveBeenLastCalledWith({ kind: 'live' });
+    // News: its one part.
+    await t.press('LEFT', 'DOWN', 'OK');
+    expect(t.live.category.value).toBe(1);
+    await t.press('BLUE');
+    const news = { kind: 'live', category: { name: 'News', parts: [{ src: 's1', catIdx: 0 }] } };
+    expect(openSearch).toHaveBeenLastCalledWith(news);
+    t.live.home.focus('header', HEADER_SEARCH);
+    await t.press('OK');
+    expect(openSearch).toHaveBeenLastCalledWith(news);
+    // The second source's Kids.
+    t.live.home.focus('rail', 3);
+    await t.press('OK', 'BLUE');
+    expect(openSearch).toHaveBeenLastCalledWith({ kind: 'live', category: { name: 'Kids', parts: [{ src: 's2', catIdx: 0 }] } });
+    expect(openSearch).toHaveBeenCalledTimes(4);
+  });
+
+  it('gives Search a provider’s category alone: every other rail entry, or none, is the kind (step 92e)', () => {
+    const part = { src: 's1', catIdx: 4, chunks: [3], first: 10 };
+    expect(searchFrom('live', { kind: 'category', name: 'Action', parts: [part, { ...part, src: 's2', catIdx: 0 }] })).toEqual({
+      kind: 'live',
+      category: { name: 'Action', parts: [{ src: 's1', catIdx: 4 }, { src: 's2', catIdx: 0 }] },
+    });
+    // A group the playlist didn't name: its name stays empty (the screen says "Other …").
+    expect(searchFrom('movie', { kind: 'category', name: '', parts: [part] })).toEqual({ kind: 'movie', category: { name: '', parts: [{ src: 's1', catIdx: 4 }] } });
+    for (const kind of ['all', 'list', 'recent', 'locked', 'continue', 'watched']) expect(searchFrom('series', { kind, name: 'x', parts: [part] })).toEqual({ kind: 'series' });
+    expect(searchFrom('live', { kind: 'category', name: 'Empty', parts: [] })).toEqual({ kind: 'live' });
+    expect(searchFrom('movie', undefined)).toEqual({ kind: 'movie' });
   });
 
   it('opens the phone remote on the yellow key from any zone (RELAY step 78a1), the focus staying where it was', async () => {

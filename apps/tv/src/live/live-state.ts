@@ -15,6 +15,7 @@ import type { ChannelView, Density, Logos } from '../player/appearance';
 import { asLogos, asView } from '../player/appearance';
 import type { ArchiveProgramme } from '../player/catchup';
 import type { ZapList } from '../player/player-state';
+import type { SearchFrom } from '../search/search-state';
 import { storedSources } from '../onboarding/engine-loader';
 import type { ChunkRef, ListPart } from './channel-index';
 import { ChannelIndex, chunkId, storedOffset } from './channel-index';
@@ -285,8 +286,11 @@ export interface LiveOptions {
   readonly openMovies?: () => void;
   /** OK on the header's "Series" button (step 27a): the series screen opens. */
   readonly openSeries?: () => void;
-  /** OK on the header's "Search" button (step 28a), or the blue key anywhere on the screen (step 39b): the search screen opens. */
-  readonly openSearch?: () => void;
+  /**
+   * OK on the header's "Search" button (step 28a), or the blue key anywhere on the screen (step
+   * 39b): the search screen opens, on the live channels and the category on show (step 92e).
+   */
+  readonly openSearch?: (from: SearchFrom) => void;
   /** The yellow key anywhere on the screen (step 78a1): the phone remote's screen opens. */
   readonly openRemote?: () => void;
   /** OK on the header's "Home" button (step 28b1): Home opens. */
@@ -661,6 +665,17 @@ export function allEntry(entries: readonly RailEntry[]): number {
 export function entryOrAll(entries: readonly RailEntry[], ref: RailRef): number {
   const at = ref === null ? -1 : findEntry(entries, ref);
   return at !== -1 ? at : allEntry(entries);
+}
+
+/**
+ * What Search opens on from a screen of kind `kind` showing rail entry `entry` (step 92e): a
+ * provider's category narrows it to that category's parts; anything else ("All channels", a
+ * favourites list, "Recently watched", Movies' "Continue watching", "Watched" or "Recently added",
+ * the locked entry, or none yet) to the kind alone.
+ */
+export function searchFrom(kind: ContentKind, entry: { readonly kind: string; readonly name: string; readonly parts: readonly ListPart[] } | undefined): SearchFrom {
+  if (entry === undefined || entry.kind !== 'category' || entry.parts.length === 0) return { kind };
+  return { kind, category: { name: entry.name, parts: entry.parts.map((part) => ({ src: part.src, catIdx: part.catIdx })) } };
 }
 
 /**
@@ -1797,7 +1812,7 @@ export function createLive(options: LiveOptions): Live {
         // The colour keys (step 39b): green is the Guide key, blue the header's "Search", red the
         // favourites of the channel focused in the list; yellow the phone remote (step 78a1).
         if (intent === 'GUIDE' || intent === 'GREEN') toGuide();
-        else if (intent === 'BLUE') options.openSearch?.();
+        else if (intent === 'BLUE') options.openSearch?.(searchFrom('live', entry()));
         else if (intent === 'RED') favouriteAt(focus);
         else if (intent === 'YELLOW') options.openRemote?.();
         else return false;
@@ -1808,7 +1823,7 @@ export function createLive(options: LiveOptions): Live {
           if (focus.index === whoAt(kids)) options.switchViewer?.();
           else if (focus.index === HEADER_SETTINGS) options.openSettings?.();
           // The search reads its own data, as the movies screen does; Home too.
-          else if (focus.index === HEADER_SEARCH) options.openSearch?.();
+          else if (focus.index === HEADER_SEARCH) options.openSearch?.(searchFrom('live', entry()));
           else if (focus.index === HEADER_HOME) options.openHome?.();
           // The movies and series screens read their own data: they open in every state of the list.
           else if (focus.index === HEADER_MOVIES) options.openMovies?.();

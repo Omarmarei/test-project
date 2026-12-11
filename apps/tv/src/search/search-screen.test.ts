@@ -5,9 +5,10 @@ import { emptyProfile } from '@lablo/data';
 import type { Focus, ItemBinding } from '@lablo/ui';
 import { LAYOUT, bindFocus, createNavigator } from '@lablo/ui';
 import { describe, expect, it, vi } from 'vitest';
-import { appI18n } from '../i18n';
+import { appI18n, loadLanguage } from '../i18n';
+import type { SearchFrom } from './search-state';
 import { SEARCH, createSearch } from './search-state';
-import { SearchScreen, SearchTile, countText, searchHint } from './SearchScreen';
+import { SearchScreen, SearchTile, countText, scopeText, searchHint } from './SearchScreen';
 
 /**
  * The search screen as drawn (RELAY step 28a; tiles and the kind filter, step 92d): the page in
@@ -82,6 +83,8 @@ interface Options {
   readonly total?: number;
   readonly fail?: boolean;
   readonly hold?: boolean;
+  /** Opened from a screen (step 92e). */
+  readonly from?: SearchFrom;
 }
 
 async function draw(options: Options = {}) {
@@ -118,7 +121,7 @@ async function draw(options: Options = {}) {
     },
   };
   const search = createSearch({ nav, engine, select: () => undefined, platform: { textKey: () => null, onSoftKeyboard: () => () => undefined }, timers });
-  search.open();
+  search.open(options.from);
   await flush();
   const binding = bindFocus(nav);
   const focus = (): Focus => nav.snapshot();
@@ -216,6 +219,60 @@ describe('the search screen as drawn (steps 28a and 92d)', () => {
     t.search.setFilter('live');
     await flush();
     expect(byTestId(t.page(), 'search-results')[0]!.props).toMatchObject({ itemWidth: LAYOUT.tileWidth, itemHeight: LAYOUT.tileHeight });
+  });
+
+  it('names the category Search was opened on, with "Search everything", until it is dropped (step 92e)', async () => {
+    // (A French or Spanish catalog reads English until its file has loaded.)
+    expect(await loadLanguage('fr')).toBe('fr');
+    expect(await loadLanguage('es')).toBe('es');
+    const t = await draw({ from: { kind: 'movie', category: { name: 'Action', parts: [{ src: 's1', catIdx: 0 }] } } });
+    t.search.setQuery('lablo');
+    await flush();
+    const page = t.page();
+    expect(page!.props).toMatchObject({ 'data-filter': 'movie', 'data-scoped': 'true', 'data-layout': 'movie', 'data-zone': 'field' });
+    expect(props(byTestId(page, 'search-filter-movie')[0]).selected).toBe(true);
+    expect(textOf(byTestId(page, 'search-scope-name'))).toBe('In Action');
+    expect(textOf(byTestId(t.page('ar-SA'), 'search-scope-name'))).toBe('في Action');
+    expect(textOf(byTestId(t.page('fr-FR'), 'search-scope-name'))).toBe('Dans Action');
+    expect(textOf(byTestId(t.page('es-ES'), 'search-scope-name'))).toBe('En Action');
+    const button = (locale?: string): Props => props(byTestId(t.page(locale), 'search-everything')[0]);
+    // (The zone's place: its one button.)
+    expect([button().label, button().state, button('ar-SA').label, button('fr-FR').label, button('es-ES').label]).toEqual(['Search everything', 'memory', 'ابحث في كل شيء', 'Tout rechercher', 'Buscar en todo']);
+    // The line sits between the field and the grid.
+    const order = walk(page)
+      .map((v) => (v.props as Props)['data-testid'] ?? (v.props as Props).testId)
+      .filter((id) => id === 'search-field' || id === 'search-scope' || id === 'search-results');
+    expect(order).toEqual(['search-field', 'search-scope', 'search-results']);
+    // DOWN from the field: the button has the focus.
+    t.nav.handle('DOWN');
+    expect(button().state).toBe('focused');
+    expect((t.page()!.props as Props)['data-zone']).toBe('scope');
+    // OK on it: "All", no line, the focus on the field.
+    t.nav.handle('OK');
+    await flush();
+    const wide = t.page();
+    expect(wide!.props).toMatchObject({ 'data-filter': 'all', 'data-scoped': 'false', 'data-layout': 'all', 'data-zone': 'field' });
+    expect(byTestId(wide, 'search-scope')).toHaveLength(0);
+    expect(byTestId(wide, 'search-everything')).toHaveLength(0);
+  });
+
+  it('names a group the playlist didn’t name as its screen’s rail does (step 92e)', () => {
+    const en = appI18n('en-US', { isolate: false });
+    const unnamed = { name: '', parts: [{ src: 's1', catIdx: 3 }] };
+    expect([scopeText(en, unnamed, 'live'), scopeText(en, unnamed, 'movie'), scopeText(en, unnamed, 'series')]).toEqual(['In Other channels', 'In Other movies', 'In Other series']);
+    expect(scopeText(ar, unnamed, 'movie')).toBe(`في ${ar.t('movies.noGroup')}`);
+    expect(scopeText(en, { name: 'Drama', parts: [] }, 'series')).toBe('In Drama');
+  });
+
+  it('draws no category line when Search opens on a kind alone, or for another filter', async () => {
+    const t = await draw({ from: { kind: 'live' } });
+    expect(t.page()!.props).toMatchObject({ 'data-filter': 'live', 'data-scoped': 'false' });
+    expect(byTestId(t.page(), 'search-scope')).toHaveLength(0);
+    const u = await draw({ from: { kind: 'series', category: { name: 'Drama', parts: [{ src: 's1', catIdx: 2 }] } } });
+    expect(byTestId(u.page(), 'search-scope')).toHaveLength(1);
+    u.search.setFilter('movie');
+    await flush();
+    expect(byTestId(u.page(), 'search-scope')).toHaveLength(0);
   });
 
   it('says how many matched when a list is cut', async () => {

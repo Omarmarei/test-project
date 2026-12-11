@@ -291,6 +291,8 @@ export const FR: Readonly<Record<MessageKey, string>> = {
   'search.rowLive': 'Chaînes',
   'search.rowMovies': 'Films',
   'search.rowSeries': 'Séries',
+  'search.inCategory': 'Dans {name}',
+  'search.everything': 'Tout rechercher',
 
   'show.reading': 'Chargement des épisodes',
   'show.failed': 'Impossible de lire les épisodes de cette série.',
