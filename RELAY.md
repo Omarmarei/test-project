@@ -3812,8 +3812,88 @@ Decisions 1 and 2 apply from leg 481 on. Decision 3 applies once 95b is merged.
             - setup token used up, 1 open session, audit `setup ok` 1, no failures or locks.
           - **Omar's to do:** a spare passkey (only one is enrolled).
   - [ ] 94b. **Find and support desk** (3-4 legs): search, the household page, the support-report viewer, the CLI's actions ported (reissue re-seals), erase and data requests.
+    - **94b's parts** (leg 490; one PR for the whole group, like 94a). Spec: docs/design/admin-panel.md "### 2. Find and support desk" and "### 10. Compliance" (forget an email, erase, "what do you hold"; retention proof and the VAT export are 94f's).
+    - **Rules for every part:**
+      - **The main database:** `DATABASE_URL` logs in as `lablo_admin` (94a2's env check). The entry (`apps/web/admin/index.ts`) gains `mainDb(url)`: apps/web's generated client with the admin's connect timeout (`apps/admin/src/server/db.ts`). Pages read it under `requirePageSession()`; nothing reads it under `public`.
+      - **Every write** is a `guardedAction('write', …)` (step-up within 5 minutes) whose change runs inside `audited(…)` (`apps/admin/src/server/audit.ts`): the `start` row in the admin database first, then the main-database change, then the outcome row. The two databases share no transaction, so a change the log can't record never runs.
+      - **The row preview:** each action is two calls. `preview` (policy `session`) reads and answers what would change: the rows and their count. `do` (policy `write`) takes the preview's count back, re-reads under the row lock, and refuses with nothing written when the count differs. This replaces the CLI's dry run.
+      - **The audit never holds an email address or a code.** It is append-only, so "forget an email" could never take them out. Email actions record the address's keyed hash (`apps/web/src/server/mail-token.ts`'s `buyer-recipient:` hash); a reissue records the order id, never the code.
+      - **Column grants:** one apps/web migration, `2026121x_lablo_admin_desk` plus `reverse.sql`. 94b2 creates it, and 94b3 and 94b4 extend it until the PR (it is not in production before then). It grants `lablo_admin` exactly what 94b's actions write:
+        - `UPDATE("refundedAt")` on `Licence`, `UPDATE("uses")` and INSERT on `Voucher`, `UPDATE("codeHash")` on `WebOrder`;
+        - `UPDATE("seatRemovals")` on `Household`, which also lets `removeSeats`' `SELECT … FOR UPDATE` lock the row; DELETE on `Seat`;
+        - on `BuyerMail`: DELETE and `UPDATE("sealedCode", "lostTokenHash", "lostLinkAt", "mailedAt", "mailTries")`;
+        - DELETE on `BuyerReminder`, `SyncSlot`, `PaymentStart`, `Licence`, `Household` and `Subscriber` (erase and forget).
+        - Each part pins its grants in `apps/web/test/admin-role.web.test.ts`, with a Postgres test that a write outside them fails with 42501 (for example `UPDATE "Licence" SET "kind"`).
+        - **Production:** CLAUDE.md "Definition of done" item 3: the read-only pre-flight, then `prisma migrate deploy` before the merge, then a schema query of the grants.
+      - **Outbound:** mail (Resend) and the sync blobs (R2) are reached only through apps/web's existing senders via the entry. apps/admin's own code still makes no request except `access-keys.ts`, and the lint rule stays as it is. CLAUDE.md's `apps/admin` boundary row is reworded to say so.
+      - **Optional env:** the mail secret, the Resend key and the R2 keys are optional in `readAdminEnv`. Without them, only the actions that need them answer "not set up"; the panel never answers 503 for a missing optional value. Adding them to the `lablo-admin` Vercel project is Omar's (no Vercel login on this PC).
+      - **The CLI stays.** It and the panel call the same `licence-admin.ts` functions; after 94b only `voucher` (94d's batches) is the CLI's alone.
+    - [ ] **94b1. The main database in tests, the TV ID, search and the read-only pages** (1-2 legs).
+      - **`test:admin`** (RELAY 94a2 "For later parts"): the global setup (`apps/admin/test/global-setup.admin.ts`) also makes a main database from apps/web's migrations. The tests read it as `lablo_admin`, either by giving it LOGIN for the run and taking it back, as `apps/admin/e2e/global-setup.ts:38-40` does for `lablo_admin_app`, or by a role option on the owner's connection. `apps/web/test/admin-role.web.test.ts` asserts `rolcanlogin = false`, so whichever is chosen must not run beside `test:web` on the same server: say so in the admin runbook.
+      - **e2e:** `apps/admin/e2e/global-setup.ts` migrates a main database too, seeds the walk's rows, and flips `lablo_admin` to LOGIN for the run (RELAY 94a5 line "The DATABASE_URL user is `lablo_admin`").
+      - **The TV ID** (spec §3): `tvIdLabel(tvIdHash)` in `@lablo/protocol` (pure, so the TV can show the same ID in 94c). Crockford base32 of the hash's first 45 bits, in three dashed groups of three (`7KQ-4M2-X9P`). `parseTvId` takes any case, maps I/L to 1 and O to 0, and ignores dashes and spaces. Golden tests pin the output: once a TV build shows it, the format is frozen, like ContentKeys.
+      - **Search** (`/` box, results page `/find?q=`). The server sorts the input by shape:
+        - an order id (`o` and 32 hex characters);
+        - a support code (`diag.ts`'s format);
+        - a voucher or website code, hashed with `voucherHash` (Voucher, and WebOrder by `codeHash`);
+        - an email address, matched exactly once lower-cased (BuyerMail, Subscriber);
+        - a TV ID (Trial rows whose `tvIdHash` starts with the ID's whole base64url characters, then filtered by its remaining bits; a scan is fine at today's row counts);
+        - a full `tvIdHash` or `householdId`;
+        - otherwise an invoice or `ref`, hashed with SHA-256 (`Licence.receiptHash` for any store, `WebOrder.refHash`).
+      - **A Lablo code never leaves the browser.** The search box is a client component: input in the Lablo code's shape (`readBackupCode`, `@lablo/crypto`) is derived there (`deriveHouseholdKey`, then `householdKeys`), and only the `householdId` is sent. The server also refuses a query in the code's shape, never logs it, and doesn't search it. If the voucher code's shape and the Lablo code's can overlap, settle it first and write the rule here.
+      - **Pages:**
+        - `/household/[id]`:
+          - TVs: seat → Trial, with TV ID, platform, added, last seen, first seen, lock date and country, no-trial;
+          - licences: every row, and what counts now (`codeCover`, `countingLicence`, `apps/web/src/server/licence.ts:289,328`), including which TV each One covers;
+          - removals (`seatRemovalsAt`, line 703: counted and until);
+          - sync usage: slots, bytes against 2 MB, latest write, floor;
+          - buyer emails: the household's rows, and those of the orders whose codes gave its licences;
+          - a timeline built from the rows' dates.
+          - Version, countries and VPN signs show "not recorded yet" until 94c and 94f add their columns. Nothing is made up.
+        - `/tv/[tvIdHash]`: a TV with no household (its own licences and trial).
+        - `/order/[id]`: the order, its voucher's uses, its licences, and its buyer row's mail state. Never the sealed code.
+        - The reads live in apps/web (`apps/web/admin/desk.ts` through the entry), so the CLI's `lookup` can share them.
+      - **Done when:**
+        - unit tests: the sorter (each kind; a Lablo code refused), `tvIdLabel` goldens, `parseTvId` (confusables, dashes);
+        - Postgres tests (`*.admin.test.ts`), reading as `lablo_admin`: each search kind against seeded rows, and the household page's data (what counts, removals, sync totals);
+        - e2e: search, then the household page, and typing a Lablo code sends only the `householdId` (the captured request's body is checked);
+        - `guarded-exports.test.ts` covers the new pages; lint, typecheck, the full `pnpm test`, `pnpm build:admin`, and `pnpm verify:admin`.
+    - [ ] **94b2. The actions' frame, the grants and the licence actions** (1 leg).
+      - The preview-and-do frame and its tests.
+      - The grants migration, as in "Rules for every part".
+      - Actions, ported from `licence-cli.ts` with its checks kept, such as `upgradesLeftAlone` before a refund:
+        - refund (a licence by id, by store and receipt, or by voucher);
+        - close a voucher (`revokeVoucher`);
+        - remove one seat or all (`removeSeats`);
+        - reset removals (`resetSeatRemovals`).
+      - Each action has a reason box; the reason goes into the audit.
+      - **Done when:** per action, a Postgres test shows the preview count, the change in the main database, the audit's `start` and `ok` rows, a stale preview refused with nothing written, and a write without step-up refused. Also the 42501 test for a write outside the grants, and a mutant list written first (the count check, the step-up policy, the audit order), each mutant killed by its named test.
+    - [ ] **94b3. Reissue, the code mail and the support-report viewer** (1 leg).
+      - **Reissue** (`reissueOrderCode`, `apps/web/src/server/reissue.ts:121`): a new code from `newVoucherCode`, shown once in the panel. That is a reveal: step-up, and audit rows with the order id and never the code. "Mail the new code to the buyer" is optional: it seals the code into the buyer row with `server/seal.ts` and runs the site's delivery.
+        - **The re-seal of the admin copy** (`WebOrder.adminSealedCode`, finding 8) needs 94d's column, so 94d adds it to this action, with its test (see 94d's line).
+      - **Resend the code mail:** for an order whose buyer row still holds `sealedCode` (pending or failing), reset `mailTries` and deliver now through apps/web's sender. A code already mailed is gone (only its hash is kept), so the panel offers "reissue and mail" there instead.
+      - **The support-report viewer:** `/report/[code]` shows `DiagReport` (platform, version, date, the report's sections). Search finds it by code. Reply templates in en/ar/fr/es fill in the report's facts, with a copy button. It only reads, so nothing is audited.
+      - **Done when:** Postgres tests for reissue (old code closed, new voucher, buyer row's seal and link cleared, audit without the code), resend (only with a held seal; tries reset; the mail fake gets it), and "not set up" without the mail env. Unit tests for the templates in all four languages (the text-fit of the panel isn't a TV rule; check that the Arabic template reads right to left in the e2e). e2e: the report page.
+    - [ ] **94b4. Erase, data requests, the PR and the live check** (1 leg, then the PR).
+      - **Erase a household** (spec §10, finding 11). The preview shows the counts per table and the blob count. Then, under the household's lock (as `lockHousehold` in `sync.ts`):
+        1. read its slots and delete their blobs through apps/web's blob store (R2 in production);
+        2. in one transaction delete its `SyncSlot`s, its household `BuyerMail` rows, its `BuyerReminder` rows (owner = householdId), its `PaymentStart` row (the spec's list leaves it out, but it holds the id), its licences, its seats, then the household.
+        - `Trial` stays.
+        - Check the race with a push, which writes its blobs before it takes the lock (`sync.ts:307-348`): the push that loses must delete its own blobs.
+        - The receipt (shown, and in the audit's `after`): the counts per table, the blob count, the date. A TV that still holds the code can create the household again: the receipt says so.
+        - **Licences go with the household,** as the spec says. That deletes those sales' only server record (store, kind, dates, the receipt's hash). VAT records are the stores' and Paymentwall's, and website orders keep their `WebOrder` row. If the plan review finds a retention rule against this, it is a question for Omar before 94b4 builds it.
+      - **Forget an email:** `forgetBuyerEmail` (the CLI's, needs the mail secret) plus the `Subscriber` row. The audit gets the keyed hash.
+      - **"What do you hold about this email":** read only. The `Subscriber` row (dates, language, confirmed), the `BuyerMail` rows (order or household, dates, gift, mail state; never the sealed code), what they link to (order kind and dates; the household's licence count), and the reminders by keyed hash. Shown as a page and as a JSON download for the reply. It is a reveal of personal data, so it needs step-up and an audit row with the keyed hash.
+      - **Done when:**
+        - erase: with sync slots and a household buyer email present, it succeeds and the blobs are gone (spec "Required tests"); a failing blob delete writes no rows and the audit says `failed`;
+        - forget and "what do you hold": Postgres tests;
+        - the grants test is final;
+        - `pnpm verify:admin` and `verify:web` are green;
+        - the 94b mutant list is written first.
+      - **The PR:** CLAUDE.md "The PR" (`--min-checks 20`). The grants migration goes to production before the merge (auto). The live check: `joudy.lablo.net` refuses without Access (403), and lablo.net's health is green.
+        - Omar's, on his checklist: the optional env values in Vercel, and a "press these" list (search a TV ID, open a household, preview a reset).
   - [ ] 94c. **TVs, countries, blocking and abuse** (5-6 legs): the TV ID, countries and `TvCountry` (the write-load check), VPN signs and the range list, block and freeze (server refusals, `locked` + `blocked`, the TV screen), abuse counters and the watch list, the legal text. Assumptions: the LG region call and its ACG group; a VPN range list whose licence allows bundling.
-  - [ ] 94d. **Activation codes** (3 legs): voucher batches, sealed codes and reveal, key id and rotation, tracking, CSV and cards, redeem-by.
+  - [ ] 94d. **Activation codes** (3 legs): voucher batches, sealed codes and reveal, key id and rotation, tracking, CSV and cards, redeem-by. Also: 94b3's reissue re-seals the new code as `WebOrder.adminSealedCode` (finding 8), with a test that only the admin key opens it.
   - [ ] 94e. **One price book** (3-4 legs): the price book, the website and home page from it, 90e's rules, price tests, minimums, the portal checklist, purchase amounts and country. Assumption: the source of the Samsung 3-month rule.
   - [ ] 94f. **Live config, home and reports** (3-4 legs): `liveConfig()`, home, sales and trials, app health, `DailyStat`, the licences page, alerts, the digest.
   - [ ] 94g. **Control room** (3-4 legs): forms, diff, `sign --in`, upload checks, `ConfigRelease`, takedowns, rollback, expiry.
