@@ -24,7 +24,8 @@
  * galleries behind `?screen=`, which the store build swaps out, `STORE_SWAPS` in src/bundle.ts;
  * never packaged, and only its workers have a budget) and the Lablo Lab
  * (apps/tv/src/lab/lab-main.tsx -> dist/tv-lab, its own app id; RELAY step 15a, src/lab.ts).
- * The three share each worker's build (`workerCache`).
+ * The three share each worker's build (`workerCache`, keyed by platform). With both platforms, each
+ * builds in a child process of its own, side by side (step 95d), and this process builds the vectors.
  * Then once, for both platforms, the crypto vectors page (apps/tv/src/vectors -> dist/tv-vectors:
  * @lablo/crypto's shared vectors through this pipeline, for the old engines; step 29b1, src/vectors.ts).
  *
@@ -42,6 +43,7 @@
  * --unsafe-no-polyfills builds without core-js; it requires --out and skips packaging, so an
  * unpolyfilled build can never land in dist/. It builds the app or its test copy only.
  */
+import { spawn } from 'node:child_process';
 import { cpSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { networkInterfaces } from 'node:os';
 import path from 'node:path';
@@ -85,6 +87,8 @@ const DIST_LAB = path.join(ROOT, 'dist/tv-lab');
 const DIST_VECTORS = path.join(ROOT, 'dist/tv-vectors');
 const NATIVE_PROBE = path.join(APP_DIR, 'src/lab/native-probe.js');
 const DIST_PACKAGES = path.join(ROOT, 'dist/packages');
+/** Set in a platform's child process (step 95d). */
+const CHILD_ENV = 'LABLO_BUILD_TV_CHILD';
 const MANIFESTS = new Set(['config.xml', 'appinfo.json']);
 /**
  * Files shipped next to the CSS assets: the fonts' licence (the SIL Open Font License asks
@@ -317,23 +321,76 @@ async function main(): Promise<void> {
     workerCache: new Map(),
     lab,
   };
-  console.log(`Lablo TV build ${version}: ${platforms.join(', ')}, ${targets.join(', ')}${polyfills ? '' : ' (UNSAFE: no polyfills, test only)'}`);
-  if (targets.includes('lab')) console.log(`Lablo Lab ${lab.version}: results to ${lab.server}${lab.autoRun ? ', runs at launch' : ''}`);
+  // (A platform's child process: its parent printed these.)
+  if (process.env[CHILD_ENV] === undefined) {
+    console.log(`Lablo TV build ${version}: ${platforms.join(', ')}, ${targets.join(', ')}${polyfills ? '' : ' (UNSAFE: no polyfills, test only)'}`);
+    if (targets.includes('lab')) console.log(`Lablo Lab ${lab.version}: results to ${lab.server}${lab.autoRun ? ', runs at launch' : ''}`);
+  }
 
-  for (const target of targets) {
-    if (target === 'vectors') {
-      const started = Date.now();
-      const sizes = await buildVectors();
-      console.log(`\n[crypto vectors] built in ${((Date.now() - started) / 1000).toFixed(1)} s, ES${GATE_ECMA_VERSION} gate passed`);
-      console.log(`  main.js ${kb(sizes.mainBytes)} + its three workers ${kb(sizes.workerBytes)}, vectors.js ${kb(sizes.dataBytes)}`);
-      console.log(`  staged:  ${rel(DIST_VECTORS)}/`);
-      continue;
+  const appTargets = targets.filter((target) => target !== 'vectors');
+  const vectors = targets.includes('vectors')
+    ? async (): Promise<void> => {
+        const started = Date.now();
+        const sizes = await buildVectors();
+        console.log(`\n[crypto vectors] built in ${((Date.now() - started) / 1000).toFixed(1)} s, ES${GATE_ECMA_VERSION} gate passed`);
+        console.log(`  main.js ${kb(sizes.mainBytes)} + its three workers ${kb(sizes.workerBytes)}, vectors.js ${kb(sizes.dataBytes)}`);
+        console.log(`  staged:  ${rel(DIST_VECTORS)}/`);
+      }
+    : null;
+
+  // Two platforms (step 95d): one child process each, side by side, and the vectors page here meanwhile.
+  if (platforms.length > 1 && appTargets.length > 0) {
+    const started = Date.now();
+    const args = (platform: TvPlatform): string[] => {
+      const list = ['--platform', platform];
+      for (const target of appTargets) list.push('--target', target);
+      for (const name of ['lab-server', 'lab-version', 'lab-write-mb', 'out'] as const) {
+        const value = values[name];
+        if (value !== undefined) list.push(`--${name}`, value);
+      }
+      for (const name of ['skip-package', 'lab-no-auto', 'unsafe-no-polyfills'] as const) if (values[name]) list.push(`--${name}`);
+      return list;
+    };
+    const children = platforms.map((platform) => buildInChild(args(platform)));
+    let vectorsError: unknown = null;
+    try {
+      if (vectors !== null) await vectors();
+    } catch (error) {
+      vectorsError = error;
     }
+    let failed = 0;
+    for (const child of await Promise.all(children)) {
+      process.stdout.write(child.output);
+      if (child.code !== 0) failed += 1;
+    }
+    if (vectorsError !== null) throw vectorsError;
+    if (failed > 0) throw new Error(`${failed} of ${platforms.length} platform builds failed (their output is above)`);
+    console.log(`\nAll built in ${((Date.now() - started) / 1000).toFixed(1)} s, one process per platform`);
+    return;
+  }
+  for (const target of appTargets) {
     for (const platform of platforms) {
       const started = Date.now();
       printReport(await buildPlatform(platform, target, options), started);
     }
   }
+  if (vectors !== null) await vectors();
+}
+
+/** This build for one platform in its own process (step 95d): its output, stdout and stderr as they came, and its exit code. */
+function buildInChild(args: readonly string[]): Promise<{ readonly output: string; readonly code: number }> {
+  return new Promise((resolve, reject) => {
+    const child = spawn(process.execPath, ['--import', 'tsx', import.meta.filename, ...args], {
+      cwd: ROOT,
+      env: { ...process.env, [CHILD_ENV]: '1' },
+      stdio: ['ignore', 'pipe', 'pipe'],
+    });
+    const chunks: Buffer[] = [];
+    child.stdout.on('data', (chunk: Buffer) => chunks.push(chunk));
+    child.stderr.on('data', (chunk: Buffer) => chunks.push(chunk));
+    child.on('error', reject);
+    child.on('close', (code) => resolve({ output: Buffer.concat(chunks).toString('utf8'), code: code ?? 1 }));
+  });
 }
 
 function printReport(report: PlatformReport, started: number): void {

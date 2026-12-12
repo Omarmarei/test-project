@@ -23,6 +23,7 @@
     "bench": "node --expose-gc --import tsx tools/bench/bench.ts",
     "epg:report": "node --import tsx tools/bench/epg-report.ts",
     "lint": "eslint . --max-warnings 0",
+    "lint:cached": "eslint . --max-warnings 0 --cache --cache-strategy content --cache-location .cache/eslint/",
     "typecheck": "tsc --noEmit -p tsconfig.json && pnpm -r --parallel run typecheck",
     "test": "vitest run",
     "test:watch": "vitest",
