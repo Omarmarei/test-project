@@ -147,6 +147,7 @@ export const PARTS = {
   'e2e 4/4': {
     config: 'tv',
     files: [
+      'e2e/zz-retry-seed.spec.ts',
       'e2e/accessibility.spec.ts',
       'e2e/backup.spec.ts',
       'e2e/buffering.spec.ts',
