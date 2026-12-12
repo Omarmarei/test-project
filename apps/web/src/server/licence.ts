@@ -91,6 +91,7 @@ import type { MailSetup } from './mail';
 import { mailSetup } from './mail';
 import type { RateLimiter, RateRule } from './rate-limit';
 import { rateKey, retryAfterSeconds } from './rate-limit';
+import { isListedAddress } from './ranges';
 import { services } from './services';
 import type { PaymentwallSetup } from './stores/paymentwall';
 import { fromPaymentwall, paidAtLeast, PAYMENTWALL_FLOOR_USD, paymentwallSetup, pingbackHouseholdId, pingbackOrderId, pingbackQuery, signedByPaymentwall } from './stores/paymentwall';
@@ -474,7 +475,52 @@ export async function tokenFor(deps: LicenceDeps, tv: KnownTv, input: RuleInput,
   return signLicenceToken(JSON.stringify(doc), deps.signer.secretKey);
 }
 
-/** `POST /v1/licence/check`: registers the TV at its first check, then answers its token. */
+/**
+ * How long a TV's country is kept after its last check from there (RELAY step 94c2; the privacy
+ * text, 94c6, promises it): the TV's next check deletes its older ones.
+ */
+export const TV_COUNTRY_KEEP_MS = 365 * RULE_DAY_MS;
+
+/**
+ * What a check records about its TV (RELAY step 94c2, docs/design/admin-panel.md "### 3. TVs,
+ * countries, blocking and abuse"), in one statement (each is a round trip to Neon):
+ * - its last check and app version, always;
+ * - the geo header's country, as `Trial.country` and one more check in `TvCountry`, only when the
+ *   header has one: a country is never guessed;
+ * - the store's country (`storeCountry`) when the request names one;
+ * - `vpnSeenAt` when the request's address (`clientIp`: on Vercel its edge writes
+ *   `x-forwarded-for`, replacing what the caller sent) is in the VPN and data-centre list. The
+ *   address is read here, in memory, and never stored or logged: only that date is kept;
+ * - and it deletes the TV's countries not seen for `TV_COUNTRY_KEEP_MS`, except the one it counts
+ *   now (one statement must not change a row twice).
+ */
+async function recordCheck(client: PrismaClient, tvIdHash: string, request: Request, body: { readonly appVersion: string; readonly storeCountry?: string | undefined }, now: number): Promise<void> {
+  const at = new Date(now);
+  const country = requestCountry(request.headers);
+  const store = body.storeCountry ?? null;
+  const vpn = isListedAddress(clientIp(request.headers));
+  const stale = new Date(now - TV_COUNTRY_KEEP_MS);
+  await client.$executeRaw`
+    WITH tv AS (
+      UPDATE "Trial" SET "lastCheckAt" = ${at}::timestamp(3), "lastAppVersion" = ${body.appVersion}::text,
+        "country" = COALESCE(${country}::text, "country"),
+        "storeCountry" = COALESCE(${store}::text, "storeCountry"),
+        "vpnSeenAt" = CASE WHEN ${vpn}::boolean THEN ${at}::timestamp(3) ELSE "vpnSeenAt" END
+      WHERE "tvIdHash" = ${tvIdHash}
+      RETURNING "tvIdHash"
+    ), seen AS (
+      INSERT INTO "TvCountry" ("tvIdHash", "country", "firstSeen", "lastSeen", "checks")
+      SELECT "tvIdHash", ${country}::text, ${at}::timestamp(3), ${at}::timestamp(3), 1 FROM tv WHERE ${country}::text IS NOT NULL
+      ON CONFLICT ("tvIdHash", "country") DO UPDATE SET "lastSeen" = EXCLUDED."lastSeen", "checks" = "TvCountry"."checks" + 1
+    )
+    DELETE FROM "TvCountry" WHERE "tvIdHash" = ${tvIdHash} AND "lastSeen" < ${stale}::timestamp(3)
+      AND (${country}::text IS NULL OR "country" <> ${country}::text)`;
+}
+
+/**
+ * `POST /v1/licence/check`: registers the TV at its first check, records the check
+ * (`recordCheck`), then answers its token.
+ */
 export async function checkLicence(deps: LicenceDeps, request: Request): Promise<Response> {
   const refused = await limited(deps, request, 'check');
   if (refused !== null) return refused;
@@ -483,6 +529,7 @@ export async function checkLicence(deps: LicenceDeps, request: Request): Promise
   const now = deps.now();
   const tv = await claimTv(deps, request, body.value, now);
   if (tv instanceof Response) return tv;
+  await recordCheck(deps.db(), tv.tvIdHash, request, body.value, now);
   return json(await tokenFor(deps, tv, ruleInput(request, body.value), now), 200, TV_CORS);
 }
 

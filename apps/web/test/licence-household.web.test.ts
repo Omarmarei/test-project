@@ -15,7 +15,7 @@ import * as seatsRouteModule from '../src/app/v1/licence/seats/route';
 import type { PrismaClient } from '../src/generated/prisma/client';
 import { createDb } from '../src/server/db';
 import type { LicenceDeps } from '../src/server/licence';
-import { checkLicence, createHousehold, joinHousehold, LICENCE_LIMITS, LICENCE_PASS_MS, listSeats, redeemLicence, removeSeat, SEAT_REMOVALS, seatRemovalsAt, uniqueViolation, voucherHash, voucherReceiptHash } from '../src/server/licence';
+import { checkLicence, createHousehold, joinHousehold, LICENCE_LIMITS, LICENCE_PASS_MS, listSeats, redeemLicence, removeSeat, SEAT_REMOVALS, seatRemovalsAt, startPayment, uniqueViolation, voucherHash, voucherReceiptHash } from '../src/server/licence';
 import { resetLicenceSetup } from '../src/server/licence-setup';
 import { MemoryRateLimiter, rateKey } from '../src/server/rate-limit';
 import { resetServices, services } from '../src/server/services';
@@ -939,5 +939,59 @@ describe('the routes', () => {
     expect(leaks(`${held}\n${hex(home.auth)}`, needles)).toStrictEqual([hex(home.auth)]);
     expect(leaks(held, needles)).toStrictEqual([]);
     expect(logged).toStrictEqual([]);
+  });
+});
+
+/**
+ * "No address stored" (docs/design/admin-panel.md, "## Verification", finding 9; RELAY step
+ * 94c2): the check reads the request's address for the VPN sign and keeps only a date. A check, a
+ * redeem, a household's create and join and a payment start, each from one IPv4 and one IPv6
+ * TEST-NET address, then every value of every row of every table is searched for either address
+ * in every form it could be written in. The geo header is sent too, so the check writes its
+ * country rows.
+ */
+describe('no address stored (step 94c2)', () => {
+  const V4 = '192.0.2.7';
+  const V6 = '2001:db8::7';
+  /** Each address as text, as a number and as hex, lower case (the search is too). */
+  const FORMS = [V4, '3221225991', 'c0000207', V6, '2001:0db8:0000:0000:0000:0000:0000:0007', '20010db8000000000000000000000007', '42540766411282592856903984951653826567'];
+
+  /** The geo header Vercel adds. */
+  const withCountry = (r: Request): Request => {
+    r.headers.set('x-vercel-ip-country', 'AE');
+    return r;
+  };
+
+  it('keeps no request’s address in any row, in any form', async () => {
+    // The forms are the addresses': the integer and hex ones computed here too.
+    expect([String(((192 * 256 + 0) * 256 + 2) * 256 + 7), (3221225991).toString(16), BigInt('0x20010db8000000000000000000000007').toString()]).toStrictEqual([FORMS[1], FORMS[2], FORMS[6]]);
+    for (const ip of [V4, V6]) {
+      const one = newTv();
+      const two = newTv();
+      const home = newHome();
+      const code = newCode();
+      await voucher(code);
+      const sent = async (handler: Handler, path: string, body: unknown): Promise<number> => (await handler(deps(), withCountry(request(path, body, ip)))).status;
+      expect(await sent(checkLicence, 'check', tvBody(one))).toBe(200);
+      expect(await sent(redeemLicence, 'redeem', { ...tvBody(one), code })).toBe(200);
+      expect(await sent(createHousehold, 'household', { ...tvBody(one), ...homeBody(home), label: label(home) })).toBe(200);
+      expect(await sent(joinHousehold, 'seat', { ...tvBody(two), ...homeBody(home), label: label(home, 'Bedroom') })).toBe(200);
+      expect(await sent(startPayment, 'payment', { tvId: two.tvId, secret: two.secret, ...homeBody(home) })).toBe(204);
+      expect(await sent(checkLicence, 'check', tvBody(two))).toBe(200);
+    }
+
+    const parts: string[] = [];
+    const tables = await raw.query<{ tablename: string }>(`SELECT tablename FROM pg_tables WHERE schemaname = 'public' AND tablename NOT LIKE '\\_%'`);
+    for (const { tablename } of tables.rows) {
+      const rows = await raw.query<{ j: unknown }>(`SELECT row_to_json(t) AS j FROM "${tablename}" t`);
+      parts.push(JSON.stringify(rows.rows));
+    }
+    const held = parts.join('\n').toLowerCase();
+    // The search sees what the requests wrote: the countries, the payment start, the seats.
+    expect(await client.tvCountry.count()).toBe(4);
+    expect(await client.paymentStart.count()).toBe(2);
+    expect(await client.seat.count()).toBe(4);
+    expect(held).toContain('"country":"ae"');
+    expect(FORMS.filter((form) => held.includes(form))).toStrictEqual([]);
   });
 });

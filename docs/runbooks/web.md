@@ -1134,6 +1134,14 @@ TVs, countries, blocking and abuse"):
   (`admin-role.web.test.ts` pins both with a pair each).
 - **No address is stored.** `vpnSeenAt` is only a date: `isListedAddress`
   (`apps/web/src/server/ranges.ts`) reads the request's address in memory and answers yes or no.
+- **What a check writes (94c2):** `recordCheck` in `licence.ts`, one statement after the TV is
+  known: `lastCheckAt` and `lastAppVersion` always; `country` and one more check in `TvCountry`
+  only when Vercel's `x-vercel-ip-country` holds two capital letters (never guessed); the
+  request's optional `storeCountry`; `vpnSeenAt` when `clientIp` (`x-forwarded-for`, which
+  Vercel's edge overwrites) is in the list; and it deletes the TV's countries older than
+  `TV_COUNTRY_KEEP_MS` (365 days). It added about 2.5 ms per check on the local Postgres (paired,
+  median of 9), so it runs at every check. `licence-household.web.test.ts` "no address stored"
+  searches every row for the request's address in 7 forms.
 
 **The VPN and data-centre range list** (`apps/web/src/server/ranges-data.ts`, numbers only, never
 dotted addresses):

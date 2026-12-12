@@ -21,10 +21,12 @@ import {
   ownerLicence,
   redeemLicence,
   stackedLicence,
+  TV_COUNTRY_KEEP_MS,
   voucherHash,
 } from '../src/server/licence';
 import { LicenceSetupError, resetLicenceSetup } from '../src/server/licence-setup';
 import { createDb } from '../src/server/db';
+import { ipv4Number, isListedAddress, listedTables } from '../src/server/ranges';
 import { MemoryRateLimiter, rateKey } from '../src/server/rate-limit';
 import { resetServices, services } from '../src/server/services';
 
@@ -40,7 +42,7 @@ let client: PrismaClient;
 let raw: pg.Client;
 
 const T0 = Date.UTC(2026, 11, 1, 9, 0, 0);
-/** A TV row's step 94c1 columns before anything writes them (94c2's check records the first five). */
+/** A TV row's step 94c1 columns before anything writes them (94c2's check writes the next five: `recorded`). */
 const NO_TV_RECORD = { blockedAt: null, lastCheckAt: null, lastAppVersion: null, country: null, storeCountry: null, vpnSeenAt: null, failedCodes: 0, failedTryAt: null };
 const DAY = 86_400_000;
 const YEAR = 365 * DAY;
@@ -93,12 +95,20 @@ interface Options {
   readonly body?: unknown;
   /** The body's `trial` (step 78x1a); left out when undefined. */
   readonly trial?: boolean;
+  /** The body's `storeCountry` (step 94c2); left out when undefined. */
+  readonly storeCountry?: string;
 }
 
 function request(tv: LicenceKeys, options: Options = {}, method = 'POST'): Request {
   const headers: Record<string, string> = { 'x-forwarded-for': options.ip ?? '203.0.113.1', 'content-type': 'application/json' };
   if (options.country !== undefined) headers['x-vercel-ip-country'] = options.country;
-  const fields = { tvId: tv.tvId, secret: options.secret ?? tv.secret, platform: options.platform ?? 'webos', appVersion: options.appVersion ?? '1.1.0' };
+  const fields = {
+    tvId: tv.tvId,
+    secret: options.secret ?? tv.secret,
+    platform: options.platform ?? 'webos',
+    appVersion: options.appVersion ?? '1.1.0',
+    ...(options.storeCountry === undefined ? {} : { storeCountry: options.storeCountry }),
+  };
   const body = options.body ?? (options.trial === undefined ? fields : { ...fields, trial: options.trial });
   return new Request('http://localhost:3100/v1/licence/check', { method, headers, body: typeof body === 'string' ? body : JSON.stringify(body) });
 }
@@ -217,17 +227,17 @@ describe('a TV’s first check', () => {
     expect(tokenDoc(got)).toStrictEqual({ v: 1, tvIdHash: tv.tvIdHash, state: 'exempt', seats: 0, serverNow: T0, expiresAt: T0 + WEEK });
     // Another key doesn't verify it.
     expect(verifyLicenceToken(licenceTokenResponseSchema.parse(got.body), [DEV_PUBLIC_KEY])).toBe(false);
-    expect(await trial(tv)).toStrictEqual({ tvIdHash: tokenHash(tv.tvId), secretHash: tokenHash(tv.secret), platform: 'tizen', firstSeen: new Date(T0), lockFrom: null, lockCountry: null, noTrial: false, ...NO_TV_RECORD });
+    expect(await trial(tv)).toStrictEqual({ tvIdHash: tokenHash(tv.tvId), secretHash: tokenHash(tv.secret), platform: 'tizen', firstSeen: new Date(T0), lockFrom: null, lockCountry: null, noTrial: false, ...NO_TV_RECORD, lastCheckAt: new Date(T0), lastAppVersion: '1.1.0' });
     expect(tv.tvIdHash).toBe(tokenHash(tv.tvId));
   });
 
-  it('keeps the row as it was at later checks: first seen and the first platform', async () => {
+  it('keeps the row as it was at later checks: first seen and the first platform; only the last check moves (step 94c2)', async () => {
     const tv = newTv();
     await check(tv, { platform: 'webos' });
     const first = await trial(tv);
     clock = T0 + 12 * 3_600_000;
     expect(await state(tv, { platform: 'tizen' })).toStrictEqual({ v: 1, tvIdHash: tv.tvIdHash, state: 'exempt', seats: 0, serverNow: clock, expiresAt: clock + WEEK });
-    expect(await trial(tv)).toStrictEqual(first);
+    expect(await trial(tv)).toStrictEqual({ ...first, lastCheckAt: new Date(clock) });
     expect(first).toMatchObject({ platform: 'webos', firstSeen: new Date(T0) });
     expect(await client.trial.count()).toBe(1);
   });
@@ -305,6 +315,162 @@ describe('who may check as a TV', () => {
   });
 });
 
+describe('what a check records (step 94c2)', () => {
+  /** The TV row's fields a check writes. */
+  async function recorded(tv: LicenceKeys): Promise<Record<string, unknown>> {
+    const row = await client.trial.findUniqueOrThrow({ where: { tvIdHash: tv.tvIdHash }, select: { lastCheckAt: true, lastAppVersion: true, country: true, storeCountry: true, vpnSeenAt: true } });
+    return { ...row };
+  }
+
+  /** The TV's countries, as the admin panel will list them. */
+  const countries = (tv: LicenceKeys) =>
+    client.tvCountry.findMany({ where: { tvIdHash: tv.tvIdHash }, orderBy: { country: 'asc' }, select: { country: true, firstSeen: true, lastSeen: true, checks: true } });
+
+  const at = (ms: number): Date => new Date(ms);
+  const seen = (country: string, first: number, last: number, checks: number) => ({ country, firstSeen: at(first), lastSeen: at(last), checks });
+  const HOUR = 3_600_000;
+
+  /** An address inside one of the committed list's ranges, built from its numbers (a dotted one outside TEST-NET can't be committed). */
+  function listedV4(): string {
+    const { v4 } = listedTables();
+    const n = v4.starts[Math.floor(v4.starts.length / 2)]!;
+    return [n >>> 24, (n >>> 16) & 255, (n >>> 8) & 255, n & 255].join('.');
+  }
+
+  function listedV6(): string {
+    const { v6 } = listedTables();
+    const prefix = v6.starts[Math.floor(v6.starts.length / 2)]!;
+    const groups = [48n, 32n, 16n, 0n].map((shift) => ((prefix >> shift) & 0xffffn).toString(16));
+    return `${groups.join(':')}::7`;
+  }
+
+  it('writes the check, its app version and the geo header’s country, and counts the country', async () => {
+    const tv = newTv();
+    await check(tv, { country: 'AE' });
+    expect(await recorded(tv)).toStrictEqual({ lastCheckAt: at(T0), lastAppVersion: '1.1.0', country: 'AE', storeCountry: null, vpnSeenAt: null });
+    expect(await countries(tv)).toStrictEqual([seen('AE', T0, T0, 1)]);
+    clock = T0 + 12 * HOUR;
+    await check(tv, { country: 'AE', appVersion: '1.2.0' });
+    expect(await recorded(tv)).toStrictEqual({ lastCheckAt: at(clock), lastAppVersion: '1.2.0', country: 'AE', storeCountry: null, vpnSeenAt: null });
+    expect(await countries(tv)).toStrictEqual([seen('AE', T0, T0 + 12 * HOUR, 2)]);
+  });
+
+  it('adds a row for another country and keeps the first; the TV’s country is the latest', async () => {
+    const tv = newTv();
+    const other = newTv();
+    await check(tv, { country: 'AE' });
+    await check(other, { country: 'EG' });
+    clock = T0 + HOUR;
+    await check(tv, { country: 'SA' });
+    expect((await recorded(tv)).country).toBe('SA');
+    clock = T0 + 2 * HOUR;
+    await check(tv, { country: 'AE' });
+    expect((await recorded(tv)).country).toBe('AE');
+    expect(await countries(tv)).toStrictEqual([seen('AE', T0, T0 + 2 * HOUR, 2), seen('SA', T0 + HOUR, T0 + HOUR, 1)]);
+    // Each TV counts its own.
+    expect(await countries(other)).toStrictEqual([seen('EG', T0, T0, 1)]);
+  });
+
+  it('never guesses a country: without the geo header it writes the check, but no country', async () => {
+    const without = newTv();
+    const withHeader = newTv();
+    await check(without);
+    await check(withHeader, { country: 'AE' });
+    // The same check, with and without the header.
+    expect(await recorded(without)).toStrictEqual({ lastCheckAt: at(T0), lastAppVersion: '1.1.0', country: null, storeCountry: null, vpnSeenAt: null });
+    expect(await countries(without)).toStrictEqual([]);
+    expect(await recorded(withHeader)).toStrictEqual({ lastCheckAt: at(T0), lastAppVersion: '1.1.0', country: 'AE', storeCountry: null, vpnSeenAt: null });
+    // A later check without it moves the check and keeps the country as it was.
+    clock = T0 + HOUR;
+    await check(withHeader, { appVersion: '1.2.0' });
+    expect(await recorded(withHeader)).toStrictEqual({ lastCheckAt: at(clock), lastAppVersion: '1.2.0', country: 'AE', storeCountry: null, vpnSeenAt: null });
+    expect(await countries(withHeader)).toStrictEqual([seen('AE', T0, T0, 1)]);
+    // A header that isn't two capital letters is no country either.
+    await check(without, { country: 'ae' });
+    expect([(await recorded(without)).country, await countries(without)]).toStrictEqual([null, []]);
+  });
+
+  it('keeps the store country the request names, and keeps it when a later check names none', async () => {
+    const tv = newTv();
+    await check(tv, { country: 'AE', storeCountry: 'SA' });
+    expect(await recorded(tv)).toMatchObject({ country: 'AE', storeCountry: 'SA' });
+    clock = T0 + HOUR;
+    await check(tv, { country: 'AE' });
+    expect((await recorded(tv)).storeCountry).toBe('SA');
+    clock = T0 + 2 * HOUR;
+    await check(tv, { storeCountry: 'EG' });
+    expect(await recorded(tv)).toMatchObject({ country: 'AE', storeCountry: 'EG', lastCheckAt: at(clock) });
+    // The store's country is no geo country: it adds none to the list.
+    expect(await countries(tv)).toStrictEqual([seen('AE', T0, T0 + HOUR, 2)]);
+    // Not two capital letters: refused before anything is written.
+    clock = T0 + 3 * HOUR;
+    expect((await check(tv, { storeCountry: 'sa' })).status).toBe(400);
+    expect(await recorded(tv)).toMatchObject({ storeCountry: 'EG', lastCheckAt: at(T0 + 2 * HOUR) });
+  });
+
+  it('dates a check from an address in the VPN and data-centre list, by IPv4, IPv6 and mapped IPv4', async () => {
+    const tv = newTv();
+    const v4 = listedV4();
+    const v6 = listedV6();
+    expect([isListedAddress(v4), isListedAddress(v6), isListedAddress('203.0.113.1'), isListedAddress('2001:db8::7')]).toStrictEqual([true, true, false, false]);
+    await check(tv, { country: 'AE' });
+    expect((await recorded(tv)).vpnSeenAt).toBeNull();
+    clock = T0 + HOUR;
+    await check(tv, { country: 'AE', ip: v4 });
+    expect((await recorded(tv)).vpnSeenAt).toStrictEqual(at(T0 + HOUR));
+    // A later check from another network keeps the date.
+    clock = T0 + 2 * HOUR;
+    await check(tv, { country: 'AE', ip: '2001:db8::7' });
+    expect(await recorded(tv)).toMatchObject({ vpnSeenAt: at(T0 + HOUR), lastCheckAt: at(T0 + 2 * HOUR) });
+    clock = T0 + 3 * HOUR;
+    await check(tv, { country: 'AE', ip: v6 });
+    expect((await recorded(tv)).vpnSeenAt).toStrictEqual(at(T0 + 3 * HOUR));
+    clock = T0 + 4 * HOUR;
+    await check(tv, { country: 'AE', ip: `::ffff:${v4}` });
+    expect((await recorded(tv)).vpnSeenAt).toStrictEqual(at(T0 + 4 * HOUR));
+    // Only the date: no column of the TV's rows holds the address.
+    const rows = JSON.stringify([await trial(tv), await countries(tv)]);
+    for (const address of [v4, v6, String(ipv4Number(v4))]) expect(rows).not.toContain(address);
+  });
+
+  it('deletes the TV’s countries not seen for a year at its next check, but not the one it counts, nor another TV’s', async () => {
+    const tv = newTv();
+    const other = newTv();
+    expect(TV_COUNTRY_KEEP_MS).toBe(365 * DAY);
+    await check(tv, { country: 'AE' });
+    await check(other, { country: 'AE' });
+    clock = T0 + HOUR;
+    await check(tv, { country: 'SA' });
+    clock = T0 + 2 * HOUR;
+    await check(tv, { country: 'EG' });
+    // A year after SA's check: AE is older, SA exactly a year old.
+    clock = T0 + HOUR + TV_COUNTRY_KEEP_MS;
+    await check(tv, { country: 'EG' });
+    expect(await countries(tv)).toStrictEqual([seen('EG', T0 + 2 * HOUR, clock, 2), seen('SA', T0 + HOUR, T0 + HOUR, 1)]);
+    expect(await countries(other)).toStrictEqual([seen('AE', T0, T0, 1)]);
+    // Older than a year, but where the TV checks from now: counted, not deleted.
+    clock += 1;
+    await check(tv, { country: 'SA' });
+    expect(await countries(tv)).toStrictEqual([seen('EG', T0 + 2 * HOUR, clock - 1, 2), seen('SA', T0 + HOUR, clock, 2)]);
+    // A check without the header deletes them too.
+    const sa = clock;
+    clock = T0 + HOUR + 2 * TV_COUNTRY_KEEP_MS + 1;
+    await check(tv);
+    expect(await countries(tv)).toStrictEqual([seen('SA', T0 + HOUR, sa, 2)]);
+  });
+
+  it('records nothing for a check it refuses', async () => {
+    const tv = newTv();
+    await check(tv, { country: 'AE' });
+    const before = [await trial(tv), await countries(tv)];
+    clock = T0 + HOUR;
+    expect((await check(tv, { country: 'SA', secret: newTv().secret })).status).toBe(401);
+    expect((await check(tv, { country: 'SA', platform: 'browser' }, deps({ production: true }))).status).toBe(400);
+    expect((await check(tv, { country: 'SA', appVersion: 'x' })).status).toBe(400);
+    expect([await trial(tv), await countries(tv)]).toStrictEqual(before);
+  });
+});
+
 describe('the trial', () => {
   it('counts from the first check when the lock was already on, and ends trialDays later, to the millisecond', async () => {
     const tv = newTv();
@@ -369,6 +535,8 @@ describe('the trial', () => {
       trial: client.trial,
       seat: client.seat,
       licence: client.licence,
+      // The check's record (step 94c2) runs before the race.
+      $executeRaw: (...args: Parameters<PrismaClient['$executeRaw']>) => client.$executeRaw(...args),
       $queryRaw: async (...args: Parameters<PrismaClient['$queryRaw']>) => {
         await client.trial.update({ where: { tvIdHash: tv.tvIdHash }, data: { lockFrom: new Date(other) } });
         return client.$queryRaw(...args);
@@ -583,6 +751,8 @@ describe('the rule for a check', () => {
       trial: client.trial,
       seat: client.seat,
       licence: client.licence,
+      // The check's record (step 94c2) runs before the race.
+      $executeRaw: (...args: Parameters<PrismaClient['$executeRaw']>) => client.$executeRaw(...args),
       $queryRaw: async (...args: Parameters<PrismaClient['$queryRaw']>) => {
         await client.trial.update({ where: { tvIdHash: tv.tvIdHash }, data: { lockFrom: new Date(other) } });
         return client.$queryRaw(...args);
