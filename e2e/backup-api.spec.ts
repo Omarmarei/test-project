@@ -6,6 +6,7 @@ import { expect, test } from '@playwright/test';
 import { xtreamKey } from '@lablo/core';
 import { backupKeys, deriveBackupMaster, fromBase64Url, licenceKeys, openBackup, tokenHash } from '@lablo/crypto';
 import { readBackupPlain, readEnvelope } from '@lablo/data';
+import { tvIdLabel } from '@lablo/protocol';
 import type { MockServer } from '../apps/mock-provider/src/server';
 import { P, U, listen, mock } from '../apps/mock-provider/test/helpers';
 import { E2E_DATABASE, WEB, serverUrl, withDatabase } from '../apps/web/test/web-db';
@@ -305,8 +306,9 @@ for (const language of ['en', 'ar'] as const) {
       // The licence (step 72a), against the real check route: after "Allow" the licence key is the
       // device ID's master's, and the token the dev server signed verifies. No rule locks (the
       // committed config's block), so the TV is exempt. Each check carries exactly the four fields.
-      expect(await page.evaluate(() => window.__LABLO_TEST__!.checkLicence())).toEqual({ state: 'exempt', ends: null, reason: null, seats: 0, household: false, ahead: expect.any(Number) });
+      // Since step 94c4 the answer names the TV's ID: its licence ID's hash, as the TV shows it.
       const licence = licenceKeys(master);
+      expect(await page.evaluate(() => window.__LABLO_TEST__!.checkLicence())).toEqual({ state: 'exempt', ends: null, reason: null, seats: 0, household: false, ahead: expect.any(Number), tvId: tvIdLabel(tokenHash(licence.tvId)!) });
       const checks = front.received.filter((r) => r.method === 'POST' && r.path === '/v1/licence/check');
       // The live screen's first runs (onboarding's end, the reload) and the one asked for.
       expect(checks.length).toBeGreaterThanOrEqual(2);
