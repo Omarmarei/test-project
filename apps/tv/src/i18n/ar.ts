@@ -873,6 +873,7 @@ export const AR: Readonly<Record<MessageKey, string>> = {
   'player.internet.advice': 'تأكّد من اتصال التلفاز بالإنترنت، ثم أعد المحاولة.',
   'player.provider.title': 'مزوّد الخدمة لا يرسل هذه القناة',
   'player.provider.advice': 'المشكلة من جهة مزوّد الخدمة. أعد المحاولة لاحقًا، أو تواصل مع مزوّد الخدمة.',
+  'player.provider.gone': 'يقول مزوّد الخدمة إنها لم تعد متاحة. ربما حُذفت أو تغيّر اسمها. اختر غيرها، أو اسأل مزوّد الخدمة.',
   'player.device.title': 'لا يستطيع هذا التلفاز تشغيل هذه القناة',
   'player.device.advice': 'تستخدم هذه القناة صيغة لا يدعمها هذا التلفاز. جرّب قناة أخرى.',
   'player.app.title': 'حدث خطأ في لابلو',

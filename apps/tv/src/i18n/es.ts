@@ -402,6 +402,7 @@ export const ES: Readonly<Record<MessageKey, string>> = {
   'player.internet.advice': 'Verifique que el televisor esté conectado a internet e inténtelo de nuevo.',
   'player.provider.title': 'Su proveedor no está enviando este canal',
   'player.provider.advice': 'El problema es del proveedor. Inténtelo más tarde o comuníquese con su proveedor.',
+  'player.provider.gone': 'Su proveedor indica que ya no está disponible. Puede que lo hayan quitado o cambiado de nombre. Elija otro o comuníquese con su proveedor.',
   'player.device.title': 'Este televisor no puede reproducir este canal',
   'player.device.advice': 'El canal usa un formato que este televisor no admite. Pruebe otro canal.',
   'player.app.title': 'Algo salió mal en Lablo',

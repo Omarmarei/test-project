@@ -2,7 +2,7 @@ import { normalizeLang } from '@lablo/core';
 import type { LifecycleEvent, Platform } from '@lablo/platform-api';
 import type { SubtitleCue } from '@lablo/core';
 import type { AccountStatus, Clock, ControllerOptions, ExternalSub, PlayTuning, PlayerReport, SourceMemory, TrackMemory, TrackPreferences } from '@lablo/player';
-import { PlayerController } from '@lablo/player';
+import { PlayerController, createStatusCheck } from '@lablo/player';
 import type { TrackLang } from './player-memory';
 import { createSubtitleLoader } from './subtitle-loader';
 
@@ -15,6 +15,7 @@ import { createSubtitleLoader } from './subtitle-loader';
  * - `resolveUrl`: the platform's redirect probe, where it has one (Tizen);
  * - `screenSaver`: `Platform.setScreenSaver` (a TV that refuses it changes nothing);
  * - `online` and `checkAccount` (the error card's facts) from the app;
+ * - `checkStatus` (step 42b): a stream URL's HTTP status, so a 404 the engine hides ends the retries;
  * - the lifecycle: `hidden` and `visible` go to the controller's `hide` and `show` (`lifecycle`,
  *   step 38b: the app's, which holds `visible` while the PIN pad asks after an unlocked session);
  * - `preferences` (step 20b): the track languages to prefer, read when a stream's tracks appear;
@@ -50,6 +51,8 @@ export interface AppPlayerDeps {
   readonly report?: (report: PlayerReport) => void;
   /** What each play is tuned with (step 39d: `playTuning`; absent: `DEFAULT_TUNING`). */
   readonly tuning?: () => PlayTuning;
+  /** A stream URL's HTTP status (step 42b; absent: `createStatusCheck()`, an XHR GET aborted at its headers). */
+  readonly checkStatus?: (url: string) => Promise<number | null>;
   /** The app's lifecycle (step 38b: `visible` may come late; absent: the platform's). */
   readonly lifecycle?: (listener: (event: LifecycleEvent) => void) => () => void;
 }
@@ -94,6 +97,7 @@ export function appPlayer(deps: AppPlayerDeps): () => PlayerController {
     const options: ControllerOptions = {
       online: deps.online,
       checkAccount: deps.checkAccount,
+      checkStatus: deps.checkStatus ?? createStatusCheck(),
       loadSubtitles: deps.loadSubtitles ?? createSubtitleLoader(),
       ...(deps.preferences === undefined ? {} : { preferences: deps.preferences }),
       ...(deps.memory === undefined ? {} : { memory: deps.memory }),

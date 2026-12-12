@@ -13,6 +13,9 @@
  *   switch container while the UI shows "Reconnecting…", and give up after 4 attempts in 60 s;
  * - **the error classifier** (`failure.ts`): giving up yields a category and a code, with the
  *   account re-checked after a provider failure.
+ * - **the status check** (step 42b, `checkStatus`): a URL that fails before its first frame with
+ *   an error that hides the provider's answer is asked its HTTP status; a 404 or 410 fails it for
+ *   good and is remembered, so the next plays of its request ask before the engine opens.
  *
  * - **the app lifecycle** (`hide`/`show`, step 20a): the watchdog rests while the app is hidden;
  * - **tracks** (step 20b, `tracks.ts`): the stream's audio and subtitle tracks in the status, the
@@ -134,6 +137,17 @@ export interface ControllerOptions {
    */
   readonly resolveUrl?: (url: string, src: string, fresh: boolean) => Promise<string>;
   /**
+   * The provider's HTTP status for `url` (`createStatusCheck`: a GET aborted at its headers),
+   * `null` without an answer (RELAY step 42b). The engines hide a 404: AVPlay reports a failed
+   * connection after asking about six times, or keeps asking for a playlist until the open
+   * timeout; a `<video>` reports a network error. So a URL that fails that way before its first
+   * frame in the session is asked once, and a 404 or 410 (the stream is gone) fails it for good.
+   * A gone URL is remembered for the next plays (a resume, a preview, "Try again"): it and the
+   * other URLs of a request that has one are asked before the engine opens them, so a gone
+   * channel costs one GET per URL, and a channel that came back plays.
+   */
+  readonly checkStatus?: (url: string) => Promise<number | null>;
+  /**
    * Lets the TV's screensaver come (`true`) or keeps it away (`false`), called when that changes
    * (step 19; the app passes `Platform.setScreenSaver`). Away while a stream opens, plays,
    * buffers or reconnects; back when it is paused, ended, failed or stopped (Samsung's
@@ -212,6 +226,8 @@ interface Session {
   url: string | null;
   /** URLs that showed a frame in this session. */
   readonly framed: boolean[];
+  /** URLs whose status was asked in this session (`checkStatus`, once each). */
+  readonly checked: boolean[];
   /** Any frame in this session. */
   played: boolean;
   /** VOD and catch-up: where a reopen starts (the last position the watchdog saw); live: never set. */
@@ -233,6 +249,9 @@ interface Session {
   /** Counts subtitle switches: a slower one that a newer one overtook changes nothing. */
   textSeq: number;
 }
+
+/** How many gone URLs the controller remembers (step 42b). */
+const GONE_KEPT = 50;
 
 const IDLE: PlayerStatus = { state: 'idle', session: 0, key: null, container: null, attempt: 0, failure: null, tracks: NO_TRACKS };
 
@@ -293,6 +312,9 @@ export class PlayerController {
   private readonly online: () => boolean | Promise<boolean>;
   private readonly checkAccount: ((src: string) => Promise<AccountStatus | null>) | undefined;
   private readonly resolveUrl: ((url: string, src: string, fresh: boolean) => Promise<string>) | undefined;
+  private readonly checkStatus: ((url: string) => Promise<number | null>) | undefined;
+  /** URLs whose last status check said the stream is gone (404, 410), newest last (step 42b). */
+  private readonly gone: string[] = [];
   private readonly screenSaver: ((allowed: boolean) => void) | undefined;
   private readonly preferences: () => TrackPreferences;
   private readonly trackMemory: TrackMemory;
@@ -352,6 +374,7 @@ export class PlayerController {
     this.online = options.online ?? (() => true);
     this.checkAccount = options.checkAccount;
     this.resolveUrl = options.resolveUrl;
+    this.checkStatus = options.checkStatus;
     this.screenSaver = options.screenSaver;
     this.preferences = options.preferences ?? (() => NO_PREFERENCES);
     this.trackMemory = options.trackMemory ?? new MemoryTrackMemory();
@@ -428,6 +451,7 @@ export class PlayerController {
       current: 0,
       url: null,
       framed: [],
+      checked: [],
       played: false,
       resumeMs: req.mode === 'live' ? undefined : opts.startMs,
       attempt: 0,
@@ -801,6 +825,17 @@ export class PlayerController {
         return;
       }
     }
+    // A request with a URL found gone (step 42b): each URL is asked before the engine opens it.
+    const ask = this.checkStatus !== undefined && s.checked[s.current] !== true && this.hasGone(s);
+    if (ask) {
+      s.checked[s.current] = true;
+      const status = await this.goneStatus(candidate.url);
+      if (token !== this.liveToken) return;
+      if (status !== null) {
+        this.fail(token, { kind: 'http', code: 'GONE', status });
+        return;
+      }
+    }
     let url = candidate.url;
     if (this.resolveUrl !== undefined) {
       try {
@@ -821,10 +856,10 @@ export class PlayerController {
       }
     }
     s.url = url;
-    // The time spent asking (the blocklist, the redirect probe) doesn't count against the open
-    // timeout or the fallback's cap (step 39s7): on the Samsung TV a 4.7 s probe left a .ts URL
-    // 1.3 s of the cap's 6 s, and the start went to .m3u8.
-    if (verdict !== null || this.resolveUrl !== undefined) {
+    // The time spent asking (the blocklist, the status, the redirect probe) doesn't count against
+    // the open timeout or the fallback's cap (step 39s7): on the Samsung TV a 4.7 s probe left a
+    // .ts URL 1.3 s of the cap's 6 s, and the start went to .m3u8.
+    if (verdict !== null || ask || this.resolveUrl !== undefined) {
       this.clock.clearTimeout(this.openTimer);
       this.armOpenTimer(token);
     }
@@ -1014,6 +1049,8 @@ export class PlayerController {
     else if (s.attempt > 0) this.tell({ type: 'stall', recovered: true, attempts: s.attempt });
     s.played = true;
     s.framed[s.current] = true;
+    // The stream is there: its request's URLs are asked no more (step 42b).
+    for (const c of s.candidates) this.forgetGone(c.url);
     s.attempt = 0;
     s.ladder.recovered(s.current, first);
     // Only a choice between URLs is worth remembering (a VOD play must not reset a live preference).
@@ -1161,9 +1198,61 @@ export class PlayerController {
     const s = this.s!;
     this.liveToken = 0;
     this.clearTimers();
-    void this.closeEngine();
+    const closed = this.closeEngine();
     this.dropEngineCues();
     this.setTracks(s, [], []);
+    // A failure that hides the provider's answer, before the URL's first frame (step 42b): its
+    // status is asked once the connection closed (providers often allow one), and a gone stream
+    // fails for good. A newer load, a stop or a hide drops the answer.
+    if (this.checkStatus !== undefined && (error.kind === 'network' || error.kind === 'timeout') && s.framed[s.current] !== true && s.checked[s.current] !== true) {
+      s.checked[s.current] = true;
+      const url = s.candidates[s.current]!.url;
+      const check = ++this.tokenSeq;
+      this.liveToken = check;
+      void closed
+        .then(() => this.goneStatus(url))
+        .then((status) => {
+          if (check !== this.liveToken) return;
+          this.liveToken = 0;
+          this.retry(s, status === null ? error : { kind: 'http', code: error.code, status });
+        });
+      return;
+    }
+    this.retry(s, error);
+  }
+
+  /** Whether one of the request's URLs was found gone (`checkStatus`). */
+  private hasGone(s: Session): boolean {
+    for (const c of s.candidates) if (this.gone.indexOf(c.url) !== -1) return true;
+    return false;
+  }
+
+  private forgetGone(url: string): void {
+    const i = this.gone.indexOf(url);
+    if (i !== -1) this.gone.splice(i, 1);
+  }
+
+  /**
+   * Asks `url`'s status: a 404 or 410 (the stream is gone) is remembered and returned, another
+   * answer forgets it, and no answer changes nothing (`null`).
+   */
+  private async goneStatus(url: string): Promise<number | null> {
+    let status: number | null = null;
+    try {
+      status = await this.checkStatus!(url);
+    } catch {
+      // No answer.
+    }
+    if (status === null) return null;
+    this.forgetGone(url);
+    if (status !== 404 && status !== 410) return null;
+    this.gone.push(url);
+    if (this.gone.length > GONE_KEPT) this.gone.shift();
+    return status;
+  }
+
+  /** The ladder's next attempt after `error`, or the give-up. */
+  private retry(s: Session, error: PlaybackError): void {
     const plan = s.ladder.next(error, s.current, s.framed[s.current] === true, this.clock.now());
     if (plan === null) {
       void this.giveUp(s, error);

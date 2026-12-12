@@ -444,6 +444,7 @@ export const EN = {
   'player.internet.advice': 'Check that the TV is connected to the internet, then try again.',
   'player.provider.title': "Your provider isn't sending this channel",
   'player.provider.advice': "The problem is on the provider's side. Try again later, or contact your provider.",
+  'player.provider.gone': "Your provider says it's no longer available. It may have been removed or renamed. Choose another, or ask your provider.",
   'player.device.title': "This TV can't play this channel",
   'player.device.advice': "The channel uses a format this TV doesn't support. Try another channel.",
   'player.app.title': 'Something went wrong in Lablo',

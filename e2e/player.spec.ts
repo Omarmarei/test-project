@@ -34,11 +34,16 @@ const GONE = 5;
 
 let app: MockServer;
 let host: string;
+/** Every request for the lost stream 104 (`.ts` or `.m3u8`): the engine's and the status checks. */
+const asked: string[] = [];
 
 test.beforeAll(async () => {
   mkdirSync(SHOTS, { recursive: true });
   const scenario = parseScenario({ description: 'Stream 104 is gone', rules: [{ match: { path: '/live/**', stream_id: 104 }, faults: [{ type: 'status', status: 404 }] }] }, 'player-e2e');
   app = await mock({ now: () => Date.now(), scenario });
+  app.addHook('onRequest', async (request) => {
+    if (/\/104\.(ts|m3u8)/.test(request.url)) asked.push(request.url);
+  });
   host = (await listen(app)).replace(/^http:\/\//, '');
 });
 test.afterAll(async () => {
@@ -163,18 +168,23 @@ for (const locale of ['en-US', 'ar-SA'] as const) {
     await addXtreamAndWatch(remote, { host, username: U, password: P }, `locale=${locale}`);
     for (let i = 0; i < GONE; i += 1) await remote.press('DOWN');
     await remote.expectFocus(`live/channels/${GONE}`);
+    asked.length = 0;
     await remote.press('OK');
     const player = page.getByTestId('player');
     await expect(player).toHaveAttribute('data-playing', String(GONE));
-    // TS refused by the desktop, then the HLS 404s with the backoff: a few seconds.
+    // TS refused by the desktop; the <video> reports the HLS 404 as a network error, and the status
+    // check finds the 404 (step 42b): the play ends there, with no retries.
     await expect(player).toHaveAttribute('data-state', 'failed', { timeout: 20_000 });
     await remote.expectFocus('player/card/0');
     const card = page.getByTestId('player-card');
     await expect(card).toHaveAttribute('data-category', 'provider');
-    const code = await player.getAttribute('data-failure');
-    expect(code).toMatch(/^PRV-/);
-    expect(await text(page, 'player-code')).toBe(catalog['player.code'].replace('{code}', code ?? ''));
+    await expect(player).toHaveAttribute('data-failure', 'PRV-HTTP-404');
+    expect(await text(page, 'player-code')).toBe(catalog['player.code'].replace('{code}', 'PRV-HTTP-404'));
     expect(stripIsolates((await card.locator('h2').textContent()) ?? '')).toBe(catalog['player.provider.title']);
+    expect(stripIsolates((await card.locator('.player__card-text').textContent()) ?? '')).toBe(catalog['player.provider.gone']);
+    // The <video>'s .m3u8 and one status check (the ladder's four attempts asked 4 times and more).
+    expect(asked.length, asked.join(', ')).toBeLessThanOrEqual(3);
+    expect(asked.some((url) => url.indexOf('/104.m3u8') !== -1)).toBe(true);
     // The account re-check: the mock's account runs for a year and allows two connections.
     await expect(page.getByTestId('player-expiry')).toBeVisible();
     expect(await text(page, 'player-connections')).toBe(catalog['player.account.connections'].replace('{active, number}', '0').replace('{max, number}', '2'));
@@ -183,20 +193,32 @@ for (const locale of ['en-US', 'ar-SA'] as const) {
     await expectInSafeArea(page);
     await page.screenshot({ path: path.join(SHOTS, `player-card-${locale === 'ar-SA' ? 'ar' : 'en'}.png`), animations: 'disabled' });
 
-    // "Try again" opens it again; the card comes back when it gives up again.
+    // "Try again" opens it again; the card comes back when it gives up again. The controller
+    // remembers the 404: each URL is asked before the <video> opens it, and neither opens.
     const plays = Number(await player.getAttribute('data-plays'));
+    const before = asked.length;
     await remote.press('OK');
     await expect(player).toHaveAttribute('data-plays', String(plays + 1));
     await expect(player).toHaveAttribute('data-state', 'failed', { timeout: 20_000 });
+    await expect(player).toHaveAttribute('data-failure', 'PRV-HTTP-404');
+    expect(asked.slice(before).map((url) => url.replace(/^.*\/104\./, '104.'))).toEqual(['104.ts', '104.m3u8']);
     // A zap hides the card at once; the bar shows the next channel.
     await remote.press('CH_UP');
     await expect(card).toHaveCount(0);
     expect(await text(page, 'player-name')).toBe('Lablo Test 1 SMPTE');
     await expect(player).toHaveAttribute('data-playing', String(GONE + 1));
     await remote.expectFocus('player/actions/0');
-    // "Channels" on the card of the lost channel again closes the player.
     await remote.press('CH_DOWN');
     await expect(player).toHaveAttribute('data-state', 'failed', { timeout: 20_000 });
+    // Digits on the card find a channel by its number (step 42b: number entry works over it):
+    // 5 is the panel's Lablo Kids Test, row 7; PRE-CH comes back to the lost channel's card.
+    await remote.press('DIGIT_5');
+    await expect(player).toHaveAttribute('data-playing', '7', { timeout: 5_000 });
+    await expect(card).toHaveCount(0);
+    await remote.press('PREV_CH');
+    await expect(player).toHaveAttribute('data-state', 'failed', { timeout: 20_000 });
+    await remote.expectFocus('player/card/0');
+    // "Channels" on the card of the lost channel again closes the player.
     // The buttons run from the inline start: LEFT goes to the second one in Arabic.
     await remote.go(locale === 'ar-SA' ? 'LEFT' : 'RIGHT', 'player/card/1');
     await remote.press('OK');

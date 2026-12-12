@@ -22,9 +22,11 @@
  */
 
 import type { RedirectMemory, RedirectMode } from '@lablo/platform-api';
-import type { PlaybackError } from '@lablo/player';
+import type { PlaybackError, ProbeXhr } from '@lablo/player';
+import { PROBE_TIMEOUT_MS, probeUrl } from '@lablo/player';
 
-export type { RedirectMemory, RedirectMode };
+export type { ProbeXhr, RedirectMemory, RedirectMode };
+export { PROBE_TIMEOUT_MS };
 
 /** What the probe learned per source, for the app's run (the app hands the platform the profile's, step 20c1). */
 export class MemoryRedirectMemory implements RedirectMemory {
@@ -39,64 +41,10 @@ export class MemoryRedirectMemory implements RedirectMemory {
   }
 }
 
-/** The slice of `XMLHttpRequest` the probe uses (tests pass a fake). */
-export interface ProbeXhr {
-  readonly readyState: number;
-  readonly status: number;
-  readonly responseURL: string;
-  timeout: number;
-  onreadystatechange: (() => void) | null;
-  onerror: (() => void) | null;
-  ontimeout: (() => void) | null;
-  open(method: string, url: string, async: boolean): void;
-  send(): void;
-  abort(): void;
-}
-
-/** `XMLHttpRequest.HEADERS_RECEIVED`. */
-const HEADERS_RECEIVED = 2;
-
-/** Headers usually come in well under a second; a three-302 chain took up to 4.1 s to play on the LG TV (S5). */
-export const PROBE_TIMEOUT_MS = 5000;
-
 export interface RedirectProbeOptions {
   readonly memory?: RedirectMemory;
   readonly timeoutMs?: number;
   readonly createXhr?: () => ProbeXhr;
-}
-
-/** Where the URL ends up and the final answer's status, or null without an answer. */
-interface ProbeAnswer {
-  readonly finalUrl: string;
-  readonly status: number;
-}
-
-function probe(url: string, xhr: ProbeXhr, timeoutMs: number): Promise<ProbeAnswer | null> {
-  return new Promise((resolve) => {
-    // Answers once: the handlers go, so the abort and anything after it find none.
-    const end = (answer: ProbeAnswer | null): void => {
-      xhr.onreadystatechange = null;
-      xhr.onerror = null;
-      xhr.ontimeout = null;
-      resolve(answer);
-    };
-    xhr.onreadystatechange = () => {
-      if (xhr.readyState < HEADERS_RECEIVED) return;
-      const status = xhr.status;
-      end(status === 0 ? null : { finalUrl: xhr.responseURL === '' ? url : xhr.responseURL, status });
-      // After `end`: the abort's own state change (4, status 0) finds no handler.
-      xhr.abort();
-    };
-    xhr.onerror = () => end(null);
-    xhr.ontimeout = () => end(null);
-    try {
-      xhr.open('GET', url, true);
-      xhr.timeout = timeoutMs;
-      xhr.send();
-    } catch {
-      end(null);
-    }
-  });
 }
 
 /**
@@ -109,7 +57,7 @@ export function createRedirectProbe(options: RedirectProbeOptions = {}): (url: s
   const createXhr = options.createXhr ?? ((): ProbeXhr => new XMLHttpRequest() as unknown as ProbeXhr);
   return (url, src, fresh) => {
     if (!fresh && memory.mode(src) === 'none') return Promise.resolve(url);
-    return probe(url, createXhr(), timeoutMs).then((answer) => {
+    return probeUrl(url, createXhr(), timeoutMs).then((answer) => {
       if (answer === null) return url;
       if (answer.status >= 400) {
         const error: PlaybackError = { kind: 'http', code: 'PROBE_HTTP', status: answer.status };

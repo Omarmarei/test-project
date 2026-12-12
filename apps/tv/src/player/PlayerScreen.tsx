@@ -37,8 +37,10 @@ export const CATEGORY_TEXT: Readonly<Record<PlaybackFailure['category'], readonl
   blocked: ['player.blocked.title', 'player.blocked.text'],
 };
 
-/** The account's own problem says more than the category's advice. */
+/** The account's own problem, or a stream the provider says is gone (step 42b), says more than the category's advice. */
 export const ACCOUNT_TEXT: Readonly<Record<string, MessageKey>> = {
+  'PRV-HTTP-404': 'player.provider.gone',
+  'PRV-HTTP-410': 'player.provider.gone',
   'PRV-AUTH': 'player.account.refused',
   'PRV-EXPIRED': 'player.account.expired',
   'PRV-BLOCKED': 'player.account.blocked',
