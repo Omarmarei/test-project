@@ -1,6 +1,7 @@
 import { PrismaPg } from '@prisma/adapter-pg';
 import pg from 'pg';
 import { afterAll, beforeAll, beforeEach, describe, expect, inject, it } from 'vitest';
+import { failureAlert } from '../src/server/attempts';
 import type { AdminDb } from '../src/server/db';
 import type { PasskeyDeps } from '../src/server/factors';
 import { CHALLENGE_MS, CODE_LOCK_AFTER, LOCK_ALERT, SETUP_ALERT } from '../src/server/factors';
@@ -65,7 +66,7 @@ beforeEach(async () => {
   clock = START;
   alerts = [];
   jar = [];
-  await owner.query('DELETE FROM "AdminTotp"; DELETE FROM "AdminRecovery"; DELETE FROM "AdminSession"; DELETE FROM "AdminLock"; DELETE FROM "AdminChallenge"; DELETE FROM "AdminSetup"; DELETE FROM "AdminPasskey"');
+  await owner.query('DELETE FROM "AdminTotp"; DELETE FROM "AdminRecovery"; DELETE FROM "AdminSession"; DELETE FROM "AdminLock"; DELETE FROM "AdminChallenge"; DELETE FROM "AdminSetup"; DELETE FROM "AdminPasskey"; DELETE FROM "AdminFailure"');
 });
 
 const ownerQuery = (sql: string, values?: unknown[]) => owner.query(sql, values);
@@ -164,7 +165,7 @@ describe('/login’s actions', () => {
     expect(jar).toHaveLength(1);
     expect((await signedIn(deps, jar[0]?.value))?.factor).toBe('passkey');
     jar = [];
-    for (const bad of [response, null, 'x', [], { id: 7 }]) expect(await loginWithPasskey(deps, setCookie, bad)).toStrictEqual({ ok: false });
+    for (const bad of [response, null, 'x', [], { id: 7 }]) expect(await loginWithPasskey(deps, setCookie, bad)).toStrictEqual({ ok: false, refused: 'wrong' });
     expect(jar).toStrictEqual([]);
   });
 
@@ -191,7 +192,9 @@ describe('/login’s actions', () => {
     for (let i = 0; i < CODE_LOCK_AFTER; i++) expect(await loginWithCode(deps, setCookie, { kind: 'totp', code: wrong })).toStrictEqual({ ok: false, refused: 'wrong' });
     expect(await loginWithCode(deps, setCookie, { kind: 'totp', code: hotp(secret, totpStep(clock)) })).toStrictEqual({ ok: false, refused: 'locked' });
     expect(await loginWithCode(deps, setCookie, { kind: 'recovery', code: codes[1] })).toStrictEqual({ ok: false, refused: 'locked' });
-    expect(alerts).toStrictEqual([LOCK_ALERT]);
+    // Each wrong code alerts as a failed sign-in (step 94a4); the lock alerts once, inside the fifth.
+    const failed = failureAlert('login', 'totp');
+    expect(alerts).toStrictEqual([...Array.from({ length: CODE_LOCK_AFTER - 1 }, () => failed), LOCK_ALERT, failed]);
     expect(jar).toStrictEqual([]);
     const options = await loginStart(deps);
     expect(await loginWithPasskey(deps, setCookie, auth.answer(options.challenge))).toStrictEqual({ ok: true });

@@ -15,6 +15,7 @@ import type { RegistrationResponseJSON } from '@simplewebauthn/browser';
 import { useState } from 'react';
 import type { FormEvent } from 'react';
 import { finishSetupAction, startSetupAction } from '../app/actions';
+import { isRefused } from '../server/refusal';
 import type { SetupShown } from '../server/sign-in';
 import { WORDS } from './words';
 
@@ -40,7 +41,7 @@ export function SetupForm() {
     setBusy(true);
     try {
       const shown = await startSetupAction(token);
-      setStage(shown.ok ? { name: 'factors', token, shown, response: null, note: null } : { name: 'token', note: WORDS.setup.tokenRefused });
+      setStage(shown.ok ? { name: 'factors', token, shown, response: null, note: null } : { name: 'token', note: isRefused(shown) ? WORDS.failed : WORDS.setup.tokenRefused });
     } catch {
       setStage({ name: 'token', note: WORDS.failed });
     } finally {
@@ -71,6 +72,8 @@ export function SetupForm() {
       });
       if (done.ok) {
         setStage({ name: 'codes', codes: done.codes });
+      } else if (isRefused(done)) {
+        setStage({ ...at, response, note: WORDS.failed });
       } else if (done.refused === 'code') {
         setStage({ ...at, response, note: WORDS.setup.codeWrong });
       } else if (done.refused === 'token') {

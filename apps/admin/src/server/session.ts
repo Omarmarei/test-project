@@ -6,7 +6,8 @@
  * - A session lasts 8 hours at most and ends after 30 minutes without a request.
  * - A write or a reveal needs a step-up (a passkey tap or a TOTP code) within the last 5 minutes.
  *
- * 94a4 adds "Sign out everywhere", the Origin check and the one wrapper every action goes through.
+ * Signing out ends the row (`endedAt`) and the cookie (`clearedSessionCookie`); "Sign out
+ * everywhere" ends every row. The Origin check and the one wrapper are in `guard.ts` (94a4).
  */
 
 /** `__Host-`: the browser takes it only Secure, from this exact host, for Path=/ (no Domain). */
@@ -67,4 +68,13 @@ export function sessionCookie(token: string): {
   maxAge: number;
 } {
   return { name: SESSION_COOKIE, value: token, httpOnly: true, secure: true, sameSite: 'strict', path: '/', maxAge: SESSION_MAX_MS / 1000 };
+}
+
+/**
+ * The cookie that ends the session's cookie in the browser: the same `__Host-` attributes (a
+ * browser drops a `__Host-` cookie set without Secure or Path=/, so Next's bare `delete` could
+ * leave the old one), no value, and no life left.
+ */
+export function clearedSessionCookie(): ReturnType<typeof sessionCookie> {
+  return { ...sessionCookie(''), maxAge: 0 };
 }

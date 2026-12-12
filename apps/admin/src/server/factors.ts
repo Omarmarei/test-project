@@ -95,6 +95,17 @@ export async function markStepUp(db: AdminDb, tokenHash: string, now: number): P
   await db.adminSession.update({ where: { tokenHash }, data: { stepUpAt: new Date(now) } });
 }
 
+/** Signs one session out: its cookie signs nothing in from now on. The row stays (RELAY step 94a4). */
+export async function endSession(db: AdminDb, tokenHash: string, now: number): Promise<void> {
+  await db.adminSession.updateMany({ where: { tokenHash, endedAt: null }, data: { endedAt: new Date(now) } });
+}
+
+/** "Sign out everywhere": ends every session not ended yet, and gives how many rows it ended. */
+export async function endAllSessions(db: AdminDb, now: number): Promise<number> {
+  const ended = await db.adminSession.updateMany({ where: { endedAt: null }, data: { endedAt: new Date(now) } });
+  return ended.count;
+}
+
 // --- The code lock ---------------------------------------------------------------------------
 
 /** TOTP and recovery codes share one lock. */
@@ -227,6 +238,21 @@ export const PASSKEY_ALERT = 'Lablo admin: a new passkey was added.';
 /** The passkey ceremonies need the panel's origin and RP ID too (`readAdminEnv`'s `site`). */
 export interface PasskeyDeps extends FactorDeps {
   readonly site: AdminSite;
+}
+
+/** What the security page lists (RELAY step 94a4): names and dates, never a key or a secret. */
+export interface FactorList {
+  readonly passkeys: readonly { readonly label: string; readonly createdAt: Date; readonly lastUsedAt: Date | null; readonly backedUp: boolean }[];
+  readonly apps: readonly { readonly label: string; readonly createdAt: Date; readonly lastUsedAt: Date | null }[];
+  /** Recovery codes not used yet. */
+  readonly recoveryLeft: number;
+}
+
+export async function factorList(db: AdminDb): Promise<FactorList> {
+  const passkeys = await db.adminPasskey.findMany({ select: { label: true, createdAt: true, lastUsedAt: true, backedUp: true }, orderBy: { createdAt: 'asc' } });
+  const apps = await db.adminTotp.findMany({ select: { label: true, createdAt: true, lastUsedAt: true }, orderBy: { createdAt: 'asc' } });
+  const recoveryLeft = await db.adminRecovery.count({ where: { usedAt: null } });
+  return { passkeys, apps, recoveryLeft };
 }
 
 /** The passkeys enrolled, oldest first. */

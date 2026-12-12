@@ -8,6 +8,7 @@ import { startAuthentication } from '@simplewebauthn/browser';
 import { useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 import { codeLoginAction, passkeyLoginAction, startPasskeyLoginAction } from '../app/actions';
+import { isRefused } from '../server/refusal';
 import { WORDS } from './words';
 
 export function LoginForm() {
@@ -20,6 +21,10 @@ export function LoginForm() {
     setNote(null);
     try {
       const options = await startPasskeyLoginAction();
+      if (isRefused(options)) {
+        setNote(WORDS.failed);
+        return;
+      }
       let response;
       try {
         response = await startAuthentication({ optionsJSON: options });
@@ -29,7 +34,7 @@ export function LoginForm() {
       }
       const result = await passkeyLoginAction(response);
       if (result.ok) window.location.assign('/');
-      else setNote(WORDS.login.passkeyRefused);
+      else setNote(isRefused(result) ? WORDS.failed : result.refused === 'closed' ? WORDS.login.closed : WORDS.login.passkeyRefused);
     } catch {
       setNote(WORDS.failed);
     } finally {
@@ -48,7 +53,7 @@ export function LoginForm() {
         window.location.assign('/');
         return;
       }
-      setNote(result.refused === 'locked' ? WORDS.login.locked : WORDS.login.codeWrong);
+      setNote(isRefused(result) ? WORDS.failed : result.refused === 'locked' ? WORDS.login.locked : result.refused === 'closed' ? WORDS.login.closed : WORDS.login.codeWrong);
       if (codeInput.current !== null) {
         codeInput.current.value = '';
         codeInput.current.focus();
