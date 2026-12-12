@@ -1,4 +1,4 @@
-# Lablo IPTV: relay leg 492 opening prompt (written 2026-12-12 by leg 491)
+# Lablo IPTV: relay leg 493 opening prompt (written 2026-12-12 by leg 492)
 
 You are the next leg of relay run `iptv-20261101-214120`.
 - Worktree: `D:/Claude Code PlayGround/IPTV-relay-20261101-214120` (`<wt>`).
@@ -7,39 +7,26 @@ You are the next leg of relay run `iptv-20261101-214120`.
 - Omar's waiting items are in `D:/Claude Code PlayGround/Lablo-docs/omar-checklist.md`.
 
 ## Git state to expect
-- **No PR is open.** The branch is pushed up to this handover's commit (`595062ec` is leg 491's progress row).
+- **No PR is open.** 94b is one PR for the whole group, opened at the end of 94b4. Until then, commit each green part to the branch.
+- The branch is pushed up to leg 492's handover commit (after `50ae3b5c`, leg 492's progress row).
 - `git -C "<wt>" status` is clean apart from gitignored paths (`artifacts/`, `apps/admin/.next`, `apps/admin/.env`, `src/generated`, `dist/`).
-- Docker Desktop and `lablo-web-postgres-1` were up at 17:40.
+- Docker Desktop and `lablo-web-postgres-1` were up at 17:20.
 
-## What leg 491 did (don't redo)
-94b1's server half is done (`83aa469c`); see RELAY.md under `**94b1.`, the "**Done (leg 491" list.
-- `test:admin` also makes `lablo_admin_test_main` from apps/web's migrations. It reads that database as `lablo_admin` through the owner's login with `options=-c role=lablo_admin` (`asRole`, `webPrisma`, `MAIN_TEST_DATABASE` in `apps/admin/test/admin-db.ts`). Nothing flips LOGIN.
-- `apps/web/admin/main-db.ts`: `mainDb(url)` and `createMainDb(url)`.
-- `apps/web/admin/desk.ts`, exported by `@lablo/web/admin`:
-  - `sortDeskQuery`, `deskSearch` (plain `DeskHit`s);
-  - `householdDesk`, `tvDesk`, `orderDesk`.
-- `codeCover` now also answers `ones` (licence id → TV).
-- Tests: `apps/web/test/desk.test.ts` (10) and `apps/admin/test/desk.admin.test.ts` (12, whose seed is a good model for the e2e's seed).
+## What leg 492 did (don't redo)
+94b1 is done and ticked (`6f9cd131`); see RELAY.md under `**94b1.`, the "**Done (leg 492):**" list.
+- Search: `apps/admin/src/ui/DeskSearch.tsx` calls `deskSearchAction` (policy `session`), which runs `deskFind` (`apps/admin/src/server/desk.ts`) on `panelMainDb()`.
+- Pages: `apps/admin/src/app/{household/[id],tv/[tvIdHash],order/[id]}/page.tsx`. Shared parts are in `src/ui/DeskParts.tsx`, dates in `src/ui/format.ts`, words in `src/ui/words.ts` (`desk`, `household`, `tv`, `order`, `licence`).
+- e2e: `global-setup.ts` makes, migrates and seeds `lablo_admin_e2e_main` (`e2e/desk-seed.ts`) and lets `lablo_admin` log in for the run. `walk.spec.ts` has a third test: the desk walk.
+- Green: lint, typecheck, the full `pnpm test` (572 files), `build:admin`, `verify:admin`.
 
-## Your step: finish 94b1 (the UI half)
-Read RELAY.md's "**Left, in order:**" list under `**94b1.` (grep `Done (leg 491`, about 15 lines). Its five items, in order:
-1. Add the `@lablo/crypto` and `@lablo/protocol` dependencies to apps/admin, then `pnpm install`.
-2. The search box.
-3. The three pages.
-4. The e2e and its seed.
-5. The done-when checks.
-
+## Your step: 94b2, the actions' frame, the grants and the licence actions
 Read first:
-- `apps/web/admin/desk.ts`'s types (lines 24-90: `DeskQuery`, `DeskSorted`, `DeskHit`; then `DeskHousehold`, `DeskTvAlone`, `DeskOrder` further down).
-- The neighbours to copy:
-  - `apps/admin/src/server/guarded.ts` (`requirePageSession`, `guardedAction`);
-  - `apps/admin/src/app/security/page.tsx`;
-  - `apps/admin/src/ui/SecurityForm.tsx`;
-  - `apps/admin/src/ui/words.ts`;
-  - `apps/admin/test/guarded-exports.test.ts`.
-- For the e2e: `apps/admin/e2e/global-setup.ts` (41 lines) and `apps/admin/e2e/admin-e2e.ts` `panelEnv()` (`DATABASE_URL` points at `lablo` today; point it at a migrated e2e main database).
-
-94b is one PR for the whole group, opened at the end of 94b4. Until then, commit each green part to the branch.
+- RELAY.md lines 3816-3833 ("Rules for every part": main DB, audited writes, preview-and-do, the grants, audit privacy) and 3879-3888 (94b2 itself).
+- The CLI functions to port, and what they open as transactions today: `apps/web/admin/licence-admin.ts` around lines 125 and 187, and `licence-cli.ts`'s checks (`upgradesLeftAlone`). They change to take a `tx` and the expected counts.
+- `apps/admin/src/server/audit.ts` (`audited`, `auditEvent`).
+- `apps/admin/src/app/actions.ts`, plus the tests that pin actions: `apps/admin/test/guarded-exports.test.ts` (`POLICIES`) and `apps/admin/test/actions.admin.test.ts` (it counts 13 exports and lists the session actions).
+- The grants: `apps/web/test/admin-role.web.test.ts` lines 76-93. This step changes `apps/web`, so run `test:web` too.
+- Write the mutant list before the run (the count check, the step-up policy, the audit order).
 
 ## Open items for Omar (carry forward)
 - **A spare passkey for the admin panel.** Only "Phone" is enrolled: `/security` → step up → Add a passkey.
@@ -58,7 +45,11 @@ Read first:
 - At the first paid sale: Vercel Pro, Workers Paid, Neon Launch.
 - The config expires on 2027-06-07.
 - No secret rotation is pending.
-- Legs are capped at 700. Leg 492 is next.
+- Legs are capped at 700. Leg 493 is next.
 
-## Gotchas from leg 491 not yet elsewhere
-- A `DeskHit` crosses a server action, so it holds no bigint and gives its dates as ISO text. The page data (`DeskHousehold` and the others) still holds `bigint` ids and `Date`s, so render it in server components only.
+## Gotchas from leg 492
+These are in memory `iptv-admin-panel-build-gotchas.md`, "Leg 492":
+- the text-alias `ORDER BY`;
+- node-pg's local-zone Dates;
+- the two tests a new action changes;
+- the second recovery code.
