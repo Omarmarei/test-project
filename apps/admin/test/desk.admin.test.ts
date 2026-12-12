@@ -31,6 +31,8 @@ const TV_B = `b${'B'.repeat(42)}`;
 const TV_C = `cccccccA${'C'.repeat(35)}`;
 const TV_C_TWIN = `cccccccB${'D'.repeat(35)}`;
 const TV_C_OTHER = `cccccccI${'E'.repeat(35)}`;
+const HOUSE_F = 'F'.repeat(43);
+const TV_F = `f${'F'.repeat(42)}`;
 const ORDER = `o${'ab'.repeat(16)}`;
 const CODE = 'K7M39QZT2W4X';
 const EMAIL = 'buyer@example.com';
@@ -80,6 +82,15 @@ beforeAll(async () => {
   await owner.licence.create({ data: { id: 4n, tvIdHash: TV_C, kind: 'home', store: 'samsung', receiptHash: sha('INV-C'), createdAt: ago(4) } });
   await owner.syncSlot.create({ data: { householdId: HOUSE, slot: 'favourites', rev: 3, blob: 'blob-1', size: 1000, updatedAt: ago(2) } });
   await owner.syncSlot.create({ data: { householdId: HOUSE, slot: 'history', rev: 7, blob: 'blob-2', size: 2500, updatedAt: ago(1) } });
+  // Step 94c3b: a frozen household whose one TV is blocked and has checked in, from two countries, and three payments refused.
+  await owner.household.create({ data: { id: HOUSE_F, authHash: 'auth', createdAt: ago(30), frozenAt: ago(2) } });
+  await owner.trial.create({ data: { tvIdHash: TV_F, secretHash: 'secret', platform: 'webos', firstSeen: ago(25), blockedAt: ago(3), lastCheckAt: ago(1), lastAppVersion: '1.1.0', country: 'SA', storeCountry: 'AE', vpnSeenAt: ago(4) } });
+  await owner.seat.create({ data: { id: 'seat-f', householdId: HOUSE_F, tvIdHash: TV_F, labelNonce: 'n', labelCt: 'c', addedAt: ago(24), seenAt: ago(1) } });
+  await owner.tvCountry.create({ data: { tvIdHash: TV_F, country: 'AE', firstSeen: ago(20), lastSeen: ago(8), checks: 2 } });
+  await owner.tvCountry.create({ data: { tvIdHash: TV_F, country: 'SA', firstSeen: ago(10), lastSeen: ago(1), checks: 5 } });
+  await owner.paymentIssue.create({ data: { kind: 'blocked', store: 'paymentwall', refHash: sha('pi-f-house'), householdId: HOUSE_F, tvIdHash: TV_F, at: ago(2) } });
+  await owner.paymentIssue.create({ data: { kind: 'blocked', store: 'samsung', refHash: sha('pi-f-own'), tvIdHash: TV_F, at: ago(1) } });
+  await owner.paymentIssue.create({ data: { kind: 'blocked', store: 'paymentwall', refHash: sha('pi-f-site'), householdId: HOUSE_F, at: ago(1) } });
   await owner.diagReport.create({ data: { code: 'AB1CD0', platform: 'webos', appVersion: '1.1.0', report: {}, createdAt: ago(3) } });
   await owner.diagReport.create({ data: { code: 'RP2T4W', platform: 'tizen', appVersion: '1.1.0', report: REPORT, createdAt: ago(1) } });
 });
@@ -196,6 +207,44 @@ describe('the household page', () => {
 
   it('is null for an id no row has', async () => {
     expect(await householdDesk(admin, 'Z'.repeat(43), NOW)).toBeNull();
+  });
+});
+
+describe('block, freeze and the checks on the pages (step 94c3b)', () => {
+  it('the household page: its freeze, its TVs’ checks, its payment issues and its TVs’ own, and the timeline’s new rows', async () => {
+    const page = await householdDesk(admin, HOUSE_F, NOW);
+    expect(page?.frozenAt).toStrictEqual(ago(2));
+    expect(page!.tvs.map((tv) => [tv.tvIdHash, tv.blockedAt, tv.lastCheckAt, tv.lastAppVersion, tv.country, tv.storeCountry, tv.vpnSeenAt])).toStrictEqual([[TV_F, ago(3), ago(1), '1.1.0', 'SA', 'AE', ago(4)]]);
+    expect(page!.paymentIssues.map((row) => [row.store, row.householdId, row.tvIdHash, row.at])).toStrictEqual([
+      ['paymentwall', HOUSE_F, TV_F, ago(2)],
+      ['samsung', null, TV_F, ago(1)],
+      ['paymentwall', HOUSE_F, null, ago(1)],
+    ]);
+    expect(page!.timeline.filter((entry) => ['frozen', 'tv-blocked', 'payment-issue'].includes(entry.what))).toStrictEqual([
+      { at: ago(1), what: 'payment-issue', detail: 'blocked (samsung)' },
+      { at: ago(1), what: 'payment-issue', detail: 'blocked (paymentwall)' },
+      { at: ago(2), what: 'frozen', detail: '' },
+      { at: ago(2), what: 'payment-issue', detail: 'blocked (paymentwall)' },
+      { at: ago(3), what: 'tv-blocked', detail: labelOf(TV_F) },
+    ]);
+    // Another household's page has none of them.
+    expect((await householdDesk(admin, HOUSE, NOW))?.paymentIssues).toStrictEqual([]);
+    expect((await householdDesk(admin, HOUSE, NOW))?.frozenAt).toBeNull();
+  });
+
+  it('the TV page: its checks, its countries (the latest first), its household’s freeze and its own payment issues', async () => {
+    const page = await tvDesk(admin, TV_F, NOW);
+    expect(page).toMatchObject({ blockedAt: ago(3), lastCheckAt: ago(1), lastAppVersion: '1.1.0', country: 'SA', storeCountry: 'AE', vpnSeenAt: ago(4), householdId: HOUSE_F, householdFrozenAt: ago(2) });
+    expect(page!.countries).toStrictEqual([
+      { country: 'SA', firstSeen: ago(10), lastSeen: ago(1), checks: 5 },
+      { country: 'AE', firstSeen: ago(20), lastSeen: ago(8), checks: 2 },
+    ]);
+    expect(page!.paymentIssues.map((row) => [row.store, row.householdId])).toStrictEqual([
+      ['paymentwall', HOUSE_F],
+      ['samsung', null],
+    ]);
+    // A TV never checked, seated nowhere.
+    expect(await tvDesk(admin, TV_C, NOW)).toMatchObject({ blockedAt: null, lastCheckAt: null, lastAppVersion: null, country: null, storeCountry: null, vpnSeenAt: null, householdFrozenAt: null, countries: [], paymentIssues: [] });
   });
 });
 

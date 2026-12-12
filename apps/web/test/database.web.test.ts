@@ -69,7 +69,7 @@ describe('the migrations', () => {
 });
 
 describe('the tables', () => {
-  it('are the four of architecture.md §3.2, the licence’s five (ADR-016 §G), the remote’s codes (ADR-017), the website’s orders (step 78w2), sync’s slots (ADR-018), the email updates’ subscribers (step 83c), the buyer’s mails and reminders (step 87a1) and the payment starts (step 90b1), plus Prisma’s own', async () => {
+  it('are the four of architecture.md §3.2, the licence’s five (ADR-016 §G), the remote’s codes (ADR-017), the website’s orders (step 78w2), sync’s slots (ADR-018), the email updates’ subscribers (step 83c), the buyer’s mails and reminders (step 87a1), the payment starts (step 90b1), a TV’s countries (step 94c1) and the payment issues (step 94c3a), plus Prisma’s own', async () => {
     const { rows } = await raw.query<{ table_name: string }>(
       "SELECT table_name FROM information_schema.tables WHERE table_schema = 'public' ORDER BY table_name",
     );
@@ -81,6 +81,7 @@ describe('the tables', () => {
       'Household',
       'Licence',
       'PairSession',
+      'PaymentIssue',
       'PaymentStart',
       'RemoteCode',
       'Seat',
@@ -88,6 +89,7 @@ describe('the tables', () => {
       'SyncSlot',
       'TelemetryEvent',
       'Trial',
+      'TvCountry',
       'Voucher',
       'WebOrder',
       '_prisma_migrations',
@@ -135,13 +137,17 @@ describe('the tables', () => {
     const { rows } = await raw.query<{ table_name: string; column_name: string }>("SELECT table_name, column_name FROM information_schema.columns WHERE table_schema = 'public'");
     const columns = (table: string): string[] => rows.filter((row) => row.table_name === table).map((row) => row.column_name).sort();
     // `noTrial` from step 78x1a: a TV that said "Not now" to its ID. `lockCountry` from step 78x3: the country its trial began in.
-    expect(columns('Trial')).toStrictEqual(['tvIdHash', 'secretHash', 'platform', 'firstSeen', 'lockFrom', 'lockCountry', 'noTrial'].sort());
+    // Step 94c1 (the admin panel's TVs): the block, the latest check, its countries, the VPN date and the failed codes.
+    const tvs = ['blockedAt', 'lastCheckAt', 'lastAppVersion', 'country', 'storeCountry', 'vpnSeenAt', 'failedCodes', 'failedTryAt'];
+    expect(columns('Trial')).toStrictEqual(['tvIdHash', 'secretHash', 'platform', 'firstSeen', 'lockFrom', 'lockCountry', 'noTrial', ...tvs].sort());
     // `seatRemovals` from step 78x4: the times of its last 30 days' removals. `syncFloor` from step 80e3: the revision its sync slots start above.
-    expect(columns('Household')).toStrictEqual(['id', 'authHash', 'createdAt', 'seatRemovals', 'syncFloor'].sort());
+    // `frozenAt`, `refusedJoins` and `lastRefusedJoinAt` from step 94c1: the freeze and the full household's refused joins.
+    expect(columns('Household')).toStrictEqual(['id', 'authHash', 'createdAt', 'seatRemovals', 'syncFloor', 'frozenAt', 'refusedJoins', 'lastRefusedJoinAt'].sort());
+    expect(columns('TvCountry')).toStrictEqual(['tvIdHash', 'country', 'firstSeen', 'lastSeen', 'checks'].sort());
     expect(columns('Seat')).toStrictEqual(['id', 'householdId', 'tvIdHash', 'labelNonce', 'labelCt', 'addedAt', 'seenAt'].sort());
     // `coveredTvIdHash` from step 90b1 (decision 20): the TV a One covers; `PaymentStart` names it where the payment can't.
     expect(columns('Licence')).toStrictEqual(['id', 'householdId', 'tvIdHash', 'kind', 'until', 'store', 'receiptHash', 'voucherHash', 'coveredTvIdHash', 'refundedAt', 'createdAt'].sort());
-    expect(columns('Voucher')).toStrictEqual(['codeHash', 'kind', 'maxUses', 'uses', 'createdAt'].sort());
+    expect(columns('Voucher')).toStrictEqual(['codeHash', 'kind', 'maxUses', 'uses', 'createdAt', 'failedTries'].sort());
     expect(columns('PaymentStart')).toStrictEqual(['householdId', 'tvIdHash', 'createdAt'].sort());
   });
 
@@ -252,6 +258,32 @@ describe('the licence tables (RELAY step 71a, ADR-016 §G)', () => {
     expect(await refusal(COUNTRY, [day, null, hash('u')])).toStrictEqual({});
     // (node-postgres sent `day` as local time, so only the country is compared.)
     expect(await client.trial.findUniqueOrThrow({ where: { tvIdHash: hash('t') } })).toMatchObject({ lockCountry: 'SA' });
+  });
+
+  it('keep a TV’s countries only as country codes, one row per country, gone with its TV (step 94c1)', async () => {
+    const BAD = ['sa', 'SAU', 'S', 'Riyadh', '12', 'S1', '', 'ÉG'];
+    for (const column of ['country', 'storeCountry']) {
+      for (const country of BAD) {
+        expect(await refusal(`UPDATE "Trial" SET "${column}" = $1 WHERE "tvIdHash" = $2`, [country, hash('u')]), `${column} ${country}`).toStrictEqual({ code: '23514', constraint: `Trial_${column}` });
+      }
+      expect(await refusal(`UPDATE "Trial" SET "${column}" = $1 WHERE "tvIdHash" = $2`, ['EG', hash('u')])).toStrictEqual({});
+      expect(await refusal(`UPDATE "Trial" SET "${column}" = NULL WHERE "tvIdHash" = $1`, [hash('u')])).toStrictEqual({});
+    }
+    const ROW = 'INSERT INTO "TvCountry" ("tvIdHash", "country") VALUES ($1, $2)';
+    for (const country of BAD) {
+      expect(await refusal(ROW, [hash('u'), country]), country).toStrictEqual({ code: '23514', constraint: 'TvCountry_country' });
+    }
+    expect(await refusal(ROW, [hash('w'), 'EG'])).toStrictEqual({ code: '23503', constraint: 'TvCountry_tvIdHash_fkey' });
+    await client.trial.create({ data: { tvIdHash: hash('w'), secretHash: hash('s'), platform: 'webos' } });
+    expect(await refusal(ROW, [hash('w'), 'EG'])).toStrictEqual({});
+    expect(await refusal(ROW, [hash('w'), 'AE'])).toStrictEqual({});
+    expect(await refusal(ROW, [hash('w'), 'EG'])).toStrictEqual({ code: '23505', constraint: 'TvCountry_pkey' });
+    expect(await client.tvCountry.findMany({ where: { tvIdHash: hash('w') }, orderBy: { country: 'asc' } })).toMatchObject([
+      { country: 'AE', checks: 1 },
+      { country: 'EG', checks: 1 },
+    ]);
+    await client.trial.delete({ where: { tvIdHash: hash('w') } });
+    expect(await client.tvCountry.count({ where: { tvIdHash: hash('w') } })).toBe(0);
   });
 
   it('keep a household’s id once, with the hash of its auth', async () => {

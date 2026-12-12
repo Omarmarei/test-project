@@ -65,6 +65,7 @@ function leftLine(i18n: AppI18n, view: LicenceView, clock: number, ends: number,
  */
 function lockedLine(i18n: AppI18n, reason: LicenceView['reason']): string {
   if (reason === 'no-trial') return i18n.t('licence.noTrial');
+  if (reason === 'blocked') return i18n.t('licence.blocked');
   return reason === 'unchecked' ? i18n.t('licence.unchecked') : i18n.t('licence.over');
 }
 
@@ -123,7 +124,9 @@ export function LicencePageView({
   const { t } = i18n;
   const text = licenceText(i18n, view, clock);
   const line = checkLine(i18n, check);
-  const home = household ? householdLine(i18n, view, making, adding) : null;
+  // A blocked TV with no code has none of the code's buttons (step 94c4): no line about what one is for.
+  const codeless = view !== null && view.reason === 'blocked' && view.seats === 0;
+  const home = household && !codeless ? householdLine(i18n, view, making, adding) : null;
   const actions = licenceActions(view, household, buy);
   return (
     <div class="licence__page" data-testid="licence" data-state={view === null ? 'unknown' : view.state} data-reason={view === null || view.reason === null ? '' : view.reason} data-check={check}>
@@ -167,6 +170,11 @@ export function LicencePageView({
         {bought && (
           <p class="licence__p licence__check" role="status" data-testid="licence-bought-line">
             {t('licence.thanks')}
+          </p>
+        )}
+        {view !== null && view.tvId !== undefined && (
+          <p class="licence__p" data-testid="licence-tv-id">
+            {t('licence.tvIdLine', { id: view.tvId })}
           </p>
         )}
       </div>

@@ -137,7 +137,7 @@ The plan below was reviewed by `plan-reviewer` against the relay branch's code (
 ### 3. TVs, countries, blocking and abuse
 - **TV ID:** a short form of `Trial.tvIdHash`, e.g. `7KQ-4M2-X9P`. The TV shows it on its licence and About screens (store release).
 - **Countries:** `Trial.country` (latest) and `TvCountry` (TV, country, first seen, last seen, number of checks), both from the geo header at each check.
-  - Write load: one upsert per TV per 12-hour check. It is measured in 94c against the check route's latency, and grouped by day if needed.
+  - Write load: one upsert per TV per 12-hour check. It is measured in 94c against the check route's latency, and grouped by day if needed. Measured in 94c2: about 2.5 ms per check (one statement with the `Trial` update and a 365-day retention delete), so it stays per check.
 - **VPN signs:**
   1. **The TV's own store country differs from its connection's country.**
      - Samsung only at first: both adapters set `country` to null today (`platform-tizen/src/index.ts:116`, `platform-webos/src/index.ts:128`).

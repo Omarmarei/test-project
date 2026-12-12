@@ -204,7 +204,7 @@ describe('voucher', () => {
     expect(new Set(codes).size).toBe(3);
     for (const code of codes) expect(voucherCode.safeParse(code).success).toBe(true);
     const rows = await client.voucher.findMany({ orderBy: { codeHash: 'asc' } });
-    expect(rows).toStrictEqual(codes.map((code) => ({ codeHash: voucherHash(code), kind: 'home', maxUses: 2, uses: 0, createdAt: new Date(T0) })).sort((a, b) => (a.codeHash < b.codeHash ? -1 : 1)));
+    expect(rows).toStrictEqual(codes.map((code) => ({ codeHash: voucherHash(code), kind: 'home', maxUses: 2, uses: 0, createdAt: new Date(T0), failedTries: 0 })).sort((a, b) => (a.codeHash < b.codeHash ? -1 : 1)));
     const tv = newTv();
     expect(tokenDoc(await redeem(tv, codes[1]!, lockOn()))).toMatchObject({ state: 'licensed', licence: { kind: 'home' } });
     expect(await client.voucher.findUnique({ where: { codeHash: voucherHash(codes[1]!) } })).toMatchObject({ uses: 1 });

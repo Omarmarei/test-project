@@ -81,12 +81,14 @@ export interface LicenceView {
   readonly kind?: LicenceStatus['kind'];
   /** What the TV's Lablo code holds, whether or not it covers this TV (step 90b3); absent: nothing known. */
   readonly code?: LicenceStatus['code'];
+  /** The TV ID support asks for (`tvIdLabel`, step 94c4); absent before the TV has its keys. */
+  readonly tvId?: string;
 }
 
 /** An answer as main shows it at `at` (the TV's clock): its state, and its trusted time as `ahead`. */
 export function licenceViewOf(result: LicenceResult, at: number): LicenceView {
   const s = result.status;
-  return { state: s.state, ends: s.ends, reason: s.reason, seats: s.seats, household: result.household, ahead: s.now - at, kind: s.kind, code: s.code };
+  return { state: s.state, ends: s.ends, reason: s.reason, seats: s.seats, household: result.household, ahead: s.now - at, kind: s.kind, code: s.code, tvId: result.tvId };
 }
 
 /**
@@ -107,7 +109,7 @@ export type HintStorage = Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>;
 export function readLockHint(storage: HintStorage | null): LicenceLockReason | null {
   try {
     const text = storage === null ? null : storage.getItem(LICENCE_LOCKED_KEY);
-    return text === 'over' || text === 'unchecked' || text === 'no-trial' ? text : null;
+    return text === 'over' || text === 'unchecked' || text === 'no-trial' || text === 'blocked' ? text : null;
   } catch {
     return null;
   }
@@ -392,6 +394,8 @@ export function createLicenceSchedule(options: LicenceScheduleOptions): LicenceS
       };
       // "Not now" to the TV's ID (step 78x1b): no free trial, if the worker chooses its key now.
       if (build.declined === true) request.declined = true;
+      // The TV's store country (step 94c4): the check sends it.
+      if (typeof build.storeCountry === 'string') request.storeCountry = build.storeCountry;
       if (ask !== null) {
         if ('purchase' in ask) request.purchase = ask.purchase;
         else if ('voucher' in ask) request.voucher = ask.voucher;

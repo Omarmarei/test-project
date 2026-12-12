@@ -176,7 +176,7 @@ async function stateOf(tv: LicenceKeys, d: LicenceDeps): Promise<{ state: string
 }
 
 async function wipe(): Promise<void> {
-  for (const table of ['Licence', 'Seat', 'Household', 'Voucher', 'Trial']) await raw.query(`DELETE FROM "${table}"`);
+  for (const table of ['Licence', 'Seat', 'PaymentIssue', 'Household', 'Voucher', 'Trial']) await raw.query(`DELETE FROM "${table}"`);
 }
 
 /** A household with one TV seated: what step 74's flow makes before it buys. */
@@ -442,6 +442,39 @@ describe('a purchase at Samsung', () => {
     vi.spyOn(samsung, 'findInvoice').mockRejectedValue(new ServiceError('SAMSUNG_HTTP_502'));
     expect(await buy(tv, home, 'samsung', 'home', 'INV-11')).toStrictEqual(refusal(503, 'unavailable'));
     expect(errors.mock.calls).toStrictEqual([['licence: purchase failed (SAMSUNG_HTTP_502)']]);
+  });
+});
+
+describe('a purchase refused by a block or a freeze (step 94c3a)', () => {
+  const issues = () => client.paymentIssue.findMany({ orderBy: { id: 'asc' }, select: { kind: true, store: true, refHash: true, householdId: true, tvIdHash: true, at: true } });
+
+  it('from a blocked TV is verified, kept as a payment issue, never applied, and writes no licence; a restore adds nothing', async () => {
+    const { tv, home } = await seatedHome();
+    await client.trial.update({ where: { tvIdHash: tv.tvIdHash }, data: { blockedAt: new Date(T0) } });
+    samsung.buy('INV-B1', home.householdId, 'LABLO_HOME');
+    expect(await buy(tv, home, 'samsung', 'home', 'INV-B1', deps(), undefined, 'SA')).toStrictEqual(refusal(403, 'blocked'));
+    expect(samsung.calls).toStrictEqual(['list SA INV-B1', 'verify SA INV-B1']);
+    expect(samsung.invoices.get('INV-B1')!.applied).toBe(false);
+    expect(await licences()).toStrictEqual([]);
+    const issue = { kind: 'blocked', store: 'samsung', refHash: storeRefHash('INV-B1'), householdId: home.householdId, tvIdHash: tv.tvIdHash, at: new Date(T0) };
+    expect(await issues()).toStrictEqual([issue]);
+    clock += DAY;
+    expect(await buy(tv, home, 'samsung', 'home', 'INV-B1', deps(), undefined, 'SA')).toStrictEqual(refusal(403, 'blocked'));
+    expect(await issues()).toStrictEqual([issue]);
+    expect(await licences()).toStrictEqual([]);
+  });
+
+  it('for a frozen household, from a TV the server never saw: the same, and no row for that TV; an invoice not listed is still a 404', async () => {
+    const { home } = await seatedHome();
+    await client.household.update({ where: { id: home.householdId }, data: { frozenAt: new Date(T0) } });
+    const stranger = newTv();
+    samsung.buy('INV-B2', home.householdId, 'LABLO_HOME');
+    expect(await buy(stranger, home, 'samsung', 'home', 'INV-NONE')).toStrictEqual(refusal(404, 'not_found'));
+    expect(await buy(stranger, home, 'samsung', 'home', 'INV-B2')).toStrictEqual(refusal(403, 'blocked'));
+    expect(samsung.invoices.get('INV-B2')!.applied).toBe(false);
+    expect(await client.trial.count({ where: { tvIdHash: stranger.tvIdHash } })).toBe(0);
+    expect(await issues()).toStrictEqual([{ kind: 'blocked', store: 'samsung', refHash: storeRefHash('INV-B2'), householdId: home.householdId, tvIdHash: stranger.tvIdHash, at: new Date(T0) }]);
+    expect(await licences()).toStrictEqual([]);
   });
 });
 

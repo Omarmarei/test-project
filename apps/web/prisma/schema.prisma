@@ -140,8 +140,45 @@ model Trial {
   /// No free trial (RELAY step 78x1a): its first request said `trial: false` (it said "Not now" to
   /// its device ID). Its trial lasts 0 days from `lockFrom`. Written once, with the row.
   noTrial    Boolean   @default(false)
+  /// Blocked by the admin panel (RELAY step 94c, docs/design/admin-panel.md "### 3. TVs,
+  /// countries, blocking and abuse"): every licence route answers this TV `blocked` while it is
+  /// set. `lablo_admin` may write this column and no other of the row.
+  blockedAt  DateTime?
+  /// The latest licence check, and the app version it sent (step 94c2).
+  lastCheckAt DateTime?
+  lastAppVersion String?
+  /// The geo header's two capital letters at the latest check that had one (CHECK
+  /// `Trial_country`). Never guessed: a check without the header leaves it as it was.
+  country    String?
+  /// The country the TV's own store says it is in (Samsung's service country; the LG sends none),
+  /// from the check request's optional `storeCountry` (CHECK `Trial_storeCountry`).
+  storeCountry String?
+  /// The latest check whose address was in the VPN and data-centre range list
+  /// (`src/server/ranges`). Only the date: the address is read in memory and never kept.
+  vpnSeenAt  DateTime?
+  /// Codes this TV tried that redeemed nothing, and when the latest one was (step 94c's abuse
+  /// flag: one TV trying many codes).
+  failedCodes Int      @default(0)
+  failedTryAt DateTime?
   seat       Seat?
   licences   Licence[]
+  countries  TvCountry[]
+}
+
+/// A country a TV's checks came from (RELAY step 94c): one row per TV and country, so the panel
+/// shows where a TV has been. The check deletes its own rows not seen for 365 days (the privacy
+/// text's promise), and a TV's rows go with its `Trial` row.
+model TvCountry {
+  tvIdHash  String
+  /// The geo header's two capital letters (CHECK `TvCountry_country`).
+  country   String
+  firstSeen DateTime @default(now())
+  lastSeen  DateTime @default(now())
+  /// The checks from this country.
+  checks    Int      @default(1)
+  trial     Trial    @relation(fields: [tvIdHash], references: [tvIdHash], onDelete: Cascade)
+
+  @@id([tvIdHash, country])
 }
 
 /// The TVs under one Lablo code (ADR-016 §B). The server never sees the code or its key.
@@ -157,6 +194,14 @@ model Household {
   /// The highest sync revision its latest sweep deleted, 0 before any (step 80e3, CHECK
   /// `Household_syncFloor`): a slot it doesn't have is at this revision, so revisions keep rising.
   syncFloor Int       @default(0)
+  /// Frozen by the admin panel (RELAY step 94c): every TV seated in it answers `blocked`, and no
+  /// TV may join it. `lablo_admin` may write this column; erasing the household waits for an
+  /// unfreeze.
+  frozenAt  DateTime?
+  /// Joins refused because the household was full, and when the latest was (step 94c's abuse
+  /// flag: a code shared too widely).
+  refusedJoins Int    @default(0)
+  lastRefusedJoinAt DateTime?
   seats     Seat[]
   licences  Licence[]
   syncSlots SyncSlot[]
@@ -251,6 +296,25 @@ model PaymentStart {
   createdAt   DateTime @default(now())
 }
 
+/// A payment the server wrote no licence for (RELAY step 94c3a; 94e adds kinds): `blocked`, paid
+/// from a blocked TV or for a frozen household (a Samsung purchase, a Paymentwall pingback). The
+/// admin panel lists them for support to refund. The reference's hash only, like `Licence`'s
+/// `receiptHash`; one row a payment. No foreign keys: the erase (94b4) clears `householdId` and
+/// `tvIdHash` and keeps the row.
+model PaymentIssue {
+  id          BigInt   @id @default(autoincrement())
+  kind        String
+  /// `samsung`, `paymentwall` (or `fake` in tests), as `Licence.store`.
+  store       String
+  /// b64url(SHA-256) of the store's reference (`storeRefHash`).
+  refHash     String
+  householdId String?
+  tvIdHash    String?
+  at          DateTime @default(now())
+
+  @@unique([store, refHash])
+}
+
 /// A voucher (a website code, a beta tester's Home, a reviewer's): only the hash of its code.
 model Voucher {
   /// b64url(SHA-256) of the 12-character code. The admin CLI shows the code once (step 71d).
@@ -261,6 +325,9 @@ model Voucher {
   maxUses   Int
   uses      Int       @default(0)
   createdAt DateTime  @default(now())
+  /// Redemptions of this code that were refused (used up, or for a TV it doesn't fit), step 94c's
+  /// abuse flag. A code that doesn't exist is counted on the TV (`Trial.failedCodes`).
+  failedTries Int     @default(0)
   licences  Licence[]
 }
 

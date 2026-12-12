@@ -108,15 +108,17 @@ export function createLicenceCheck(licence: LicenceSource): LicenceChecker {
 
 /**
  * The page's buttons for `view`: "Check now", the household's (with a host), "Buy a licence"
- * (with a Buy screen, step 74a3, when one can be bought), "Close".
+ * (with a Buy screen, step 74a3, when one can be bought), "Close". A blocked TV (step 94c4) has
+ * no Buy (nor its voucher) and no make, add or join: the server refuses them all.
  */
 export function licenceActions(view: LicenceView | null, household: boolean, buy = false): LicenceAction[] {
+  const blocked = view !== null && view.reason === 'blocked';
   const actions: LicenceAction[] = ['check'];
   if (household) {
     const own = householdActions(view);
-    for (let i = 0; i < own.length; i++) actions.push(own[i]!);
+    for (let i = 0; i < own.length; i++) if (!blocked || own[i] === 'show' || own[i] === 'tvs') actions.push(own[i]!);
   }
-  if (buy && buyable(view)) actions.push('buy');
+  if (buy && !blocked && buyable(view)) actions.push('buy');
   actions.push('close');
   return actions;
 }

@@ -6,6 +6,7 @@ import { LICENCE_DEV_SEED_LABEL, licenceTokenDocSchema, licenceTokenResponseSche
 import pg from 'pg';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, inject, it, vi } from 'vitest';
 import { leaks } from '../../../e2e/no-plaintext';
+import { setHouseholdFrozenIn, setTvBlockedIn } from '../admin/blocking';
 import * as checkRouteModule from '../src/app/v1/licence/check/route';
 import * as householdRouteModule from '../src/app/v1/licence/household/route';
 import * as redeemRouteModule from '../src/app/v1/licence/redeem/route';
@@ -15,7 +16,7 @@ import * as seatsRouteModule from '../src/app/v1/licence/seats/route';
 import type { PrismaClient } from '../src/generated/prisma/client';
 import { createDb } from '../src/server/db';
 import type { LicenceDeps } from '../src/server/licence';
-import { checkLicence, createHousehold, joinHousehold, LICENCE_LIMITS, LICENCE_PASS_MS, listSeats, redeemLicence, removeSeat, SEAT_REMOVALS, seatRemovalsAt, uniqueViolation, voucherHash, voucherReceiptHash } from '../src/server/licence';
+import { checkLicence, createHousehold, joinHousehold, LICENCE_LIMITS, LICENCE_PASS_MS, listSeats, redeemLicence, removeSeat, SEAT_REMOVALS, seatRemovalsAt, startPayment, uniqueViolation, voucherHash, voucherReceiptHash } from '../src/server/licence';
 import { resetLicenceSetup } from '../src/server/licence-setup';
 import { MemoryRateLimiter, rateKey } from '../src/server/rate-limit';
 import { resetServices, services } from '../src/server/services';
@@ -131,7 +132,7 @@ const licences = () => client.licence.findMany({ orderBy: { id: 'asc' }, select:
 const seatRows = () => client.seat.findMany({ orderBy: [{ addedAt: 'asc' }, { id: 'asc' }] });
 
 async function wipe(): Promise<void> {
-  for (const table of ['Licence', 'Seat', 'Household', 'Voucher', 'Trial']) await raw.query(`DELETE FROM "${table}"`);
+  for (const table of ['Licence', 'Seat', 'PaymentStart', 'PaymentIssue', 'Household', 'Voucher', 'Trial']) await raw.query(`DELETE FROM "${table}"`);
 }
 
 /** Until a connection waits on a lock (licence-reissue.web.test.ts's). */
@@ -386,7 +387,7 @@ describe('a household', () => {
     const sealed = label(home, 'Living room');
     const doc = tokenDoc(await call(createHousehold, 'household', { ...tvBody(tv), ...homeBody(home), label: sealed }));
     expect(doc).toStrictEqual({ v: 1, tvIdHash: tv.tvIdHash, state: 'exempt', seats: 1, serverNow: T0, expiresAt: T0 + WEEK });
-    expect(await client.household.findMany()).toStrictEqual([{ id: home.householdId, authHash: tokenHash(home.auth), createdAt: new Date(T0), seatRemovals: [], syncFloor: 0 }]);
+    expect(await client.household.findMany()).toStrictEqual([{ id: home.householdId, authHash: tokenHash(home.auth), createdAt: new Date(T0), seatRemovals: [], syncFloor: 0, frozenAt: null, refusedJoins: 0, lastRefusedJoinAt: null }]);
     const rows = await seatRows();
     expect(rows).toStrictEqual([{ id: rows[0]!.id, householdId: home.householdId, tvIdHash: tv.tvIdHash, labelNonce: sealed.nonce, labelCt: sealed.ct, addedAt: new Date(T0), seenAt: new Date(T0) }]);
     expect(rows[0]!.id).toMatch(/^[A-Za-z0-9_-]{21}[AQgw]$/);
@@ -939,5 +940,289 @@ describe('the routes', () => {
     expect(leaks(`${held}\n${hex(home.auth)}`, needles)).toStrictEqual([hex(home.auth)]);
     expect(leaks(held, needles)).toStrictEqual([]);
     expect(logged).toStrictEqual([]);
+  });
+});
+
+/**
+ * "No address stored" (docs/design/admin-panel.md, "## Verification", finding 9; RELAY step
+ * 94c2): the check reads the request's address for the VPN sign and keeps only a date. A check, a
+ * redeem, a household's create and join and a payment start, each from one IPv4 and one IPv6
+ * TEST-NET address, then every value of every row of every table is searched for either address
+ * in every form it could be written in. The geo header is sent too, so the check writes its
+ * country rows.
+ */
+describe('no address stored (step 94c2)', () => {
+  const V4 = '192.0.2.7';
+  const V6 = '2001:db8::7';
+  /** Each address as text, as a number and as hex, lower case (the search is too). */
+  const FORMS = [V4, '3221225991', 'c0000207', V6, '2001:0db8:0000:0000:0000:0000:0000:0007', '20010db8000000000000000000000007', '42540766411282592856903984951653826567'];
+
+  /** The geo header Vercel adds. */
+  const withCountry = (r: Request): Request => {
+    r.headers.set('x-vercel-ip-country', 'AE');
+    return r;
+  };
+
+  it('keeps no request’s address in any row, in any form', async () => {
+    // The forms are the addresses': the integer and hex ones computed here too.
+    expect([String(((192 * 256 + 0) * 256 + 2) * 256 + 7), (3221225991).toString(16), BigInt('0x20010db8000000000000000000000007').toString()]).toStrictEqual([FORMS[1], FORMS[2], FORMS[6]]);
+    for (const ip of [V4, V6]) {
+      const one = newTv();
+      const two = newTv();
+      const home = newHome();
+      const code = newCode();
+      await voucher(code);
+      const sent = async (handler: Handler, path: string, body: unknown): Promise<number> => (await handler(deps(), withCountry(request(path, body, ip)))).status;
+      expect(await sent(checkLicence, 'check', tvBody(one))).toBe(200);
+      expect(await sent(redeemLicence, 'redeem', { ...tvBody(one), code })).toBe(200);
+      expect(await sent(createHousehold, 'household', { ...tvBody(one), ...homeBody(home), label: label(home) })).toBe(200);
+      expect(await sent(joinHousehold, 'seat', { ...tvBody(two), ...homeBody(home), label: label(home, 'Bedroom') })).toBe(200);
+      expect(await sent(startPayment, 'payment', { tvId: two.tvId, secret: two.secret, ...homeBody(home) })).toBe(204);
+      expect(await sent(checkLicence, 'check', tvBody(two))).toBe(200);
+    }
+
+    const parts: string[] = [];
+    const tables = await raw.query<{ tablename: string }>(`SELECT tablename FROM pg_tables WHERE schemaname = 'public' AND tablename NOT LIKE '\\_%'`);
+    for (const { tablename } of tables.rows) {
+      const rows = await raw.query<{ j: unknown }>(`SELECT row_to_json(t) AS j FROM "${tablename}" t`);
+      parts.push(JSON.stringify(rows.rows));
+    }
+    const held = parts.join('\n').toLowerCase();
+    // The search sees what the requests wrote: the countries, the payment start, the seats.
+    expect(await client.tvCountry.count()).toBe(4);
+    expect(await client.paymentStart.count()).toBe(2);
+    expect(await client.seat.count()).toBe(4);
+    expect(held).toContain('"country":"ae"');
+    expect(FORMS.filter((form) => held.includes(form))).toStrictEqual([]);
+  });
+});
+
+describe('block and freeze (step 94c3a)', () => {
+  const block = (tv: LicenceKeys, at: Date | null = new Date(T0)) => client.trial.update({ where: { tvIdHash: tv.tvIdHash }, data: { blockedAt: at } });
+  const freeze = (home: HouseholdKeys, at: Date | null = new Date(T0)) => client.household.update({ where: { id: home.householdId }, data: { frozenAt: at } });
+  const BLOCKED = refusal(403, 'blocked');
+  /** `payment`'s 204 has no body: 204, or the refusal's answer. */
+  const pay = async (tv: LicenceKeys, home: HouseholdKeys): Promise<Answer | 204> => {
+    const response = await startPayment(deps(), request('payment', { tvId: tv.tvId, secret: tv.secret, ...homeBody(home) }));
+    return response.status === 204 ? 204 : answer(response);
+  };
+
+  /** Every row of every table, as text: a refused request leaves it as it was (counts would miss an upsert, a label or a licence moved). */
+  async function everyRow(): Promise<string> {
+    const tables = await raw.query<{ tablename: string }>(`SELECT tablename FROM pg_tables WHERE schemaname = 'public' AND tablename NOT LIKE '\\_%' ORDER BY tablename`);
+    expect(tables.rows.map((row) => row.tablename)).toEqual(expect.arrayContaining(['Trial', 'Household', 'Seat', 'Licence', 'Voucher', 'PaymentStart', 'PaymentIssue', 'TvCountry']));
+    const parts: string[] = [];
+    for (const { tablename } of tables.rows) {
+      const rows = await raw.query<{ j: string }>(`SELECT row_to_json(t)::text AS j FROM "${tablename}" t ORDER BY 1`);
+      parts.push(`${tablename}: ${rows.rows.map((row) => row.j).join('\n')}`);
+    }
+    return parts.join('\n');
+  }
+
+  /** A code with two TVs (`tv` made it, `two` joined), `tv`'s payment start, and an unused Home code. */
+  async function household(): Promise<{ tv: LicenceKeys; two: LicenceKeys; home: HouseholdKeys; code: string; twoSeat: string }> {
+    const tv = newTv();
+    const two = newTv();
+    const home = newHome();
+    const code = newCode();
+    await voucher(code);
+    tokenDoc(await create(tv, home));
+    tokenDoc(await join(two, home));
+    expect(await pay(tv, home)).toBe(204);
+    const twoSeat = (await client.seat.findUniqueOrThrow({ where: { tvIdHash: two.tvIdHash } })).id;
+    return { tv, two, home, code, twoSeat };
+  }
+
+  it('answers a blocked TV’s check `locked` with `blocked`, whatever it holds, writes no lock-on date, and gives the old answer back once unblocked', async () => {
+    const tv = newTv();
+    const code = newCode();
+    await voucher(code);
+    expect(tokenDoc(await redeem(tv, code, locked()))).toMatchObject({ state: 'licensed', licence: { kind: 'home' } });
+    const fresh = newTv();
+    expect(tokenDoc(await check(fresh))).toMatchObject({ state: 'exempt' });
+    await block(tv);
+    await block(fresh);
+    clock += HOUR;
+    for (const one of [tv, fresh]) {
+      expect(tokenDoc(await check(one, locked()))).toStrictEqual({ v: 1, tvIdHash: one.tvIdHash, seats: 0, serverNow: clock, expiresAt: clock + WEEK, state: 'locked', blocked: true });
+    }
+    expect(await client.trial.findUniqueOrThrow({ where: { tvIdHash: fresh.tvIdHash } })).toMatchObject({ lockFrom: null, lastCheckAt: new Date(clock) });
+    await block(tv, null);
+    await block(fresh, null);
+    expect(tokenDoc(await check(tv, locked()))).toStrictEqual({ v: 1, tvIdHash: tv.tvIdHash, seats: 0, serverNow: clock, expiresAt: clock + WEEK, state: 'licensed', licence: { kind: 'home' } });
+    expect(tokenDoc(await check(fresh, locked()))).toMatchObject({ state: 'trial' });
+  });
+
+  it('the panel’s block and freeze (step 94c3b, `admin/blocking.ts`): the next check answers `blocked`, and once undone the old answer', async () => {
+    const { tv, two, home, code } = await household();
+    expect(tokenDoc(await redeem(tv, code))).toMatchObject({ state: 'licensed', licence: { kind: 'home' } });
+    expect(await client.$transaction((tx) => setTvBlockedIn(tx, tv.tvIdHash, true, clock, 1))).toBe(1);
+    expect(tokenDoc(await check(tv))).toMatchObject({ state: 'locked', blocked: true });
+    expect(tokenDoc(await check(two))).toMatchObject({ state: 'licensed', licence: { kind: 'home' } });
+    expect(await client.$transaction((tx) => setTvBlockedIn(tx, tv.tvIdHash, false, clock, 1))).toBe(1);
+    expect(tokenDoc(await check(tv))).toMatchObject({ state: 'licensed', licence: { kind: 'home' } });
+    expect(await client.$transaction((tx) => setHouseholdFrozenIn(tx, home.householdId, true, clock, { households: 1, tvs: 2 }))).toStrictEqual({ households: 1, tvs: 2 });
+    for (const one of [tv, two]) expect(tokenDoc(await check(one))).toMatchObject({ state: 'locked', blocked: true });
+    expect(await client.$transaction((tx) => setHouseholdFrozenIn(tx, home.householdId, false, clock, { households: 1, tvs: 2 }))).toStrictEqual({ households: 1, tvs: 2 });
+    for (const one of [tv, two]) expect(tokenDoc(await check(one))).toMatchObject({ state: 'licensed', licence: { kind: 'home' }, seats: 2 });
+  });
+
+  it('answers every TV of a frozen household `blocked`, refuses a TV that names it (a new one gets no row), and gives the old answers back once unfrozen', async () => {
+    const { tv, two, home, code } = await household();
+    expect(tokenDoc(await redeem(tv, code))).toMatchObject({ state: 'licensed', licence: { kind: 'home' } });
+    const known = newTv();
+    tokenDoc(await check(known));
+    const fresh = newTv();
+    await freeze(home);
+    for (const one of [tv, two]) expect(tokenDoc(await check(one))).toMatchObject({ state: 'locked', blocked: true });
+    const before = await everyRow();
+    expect(await join(known, home)).toStrictEqual(BLOCKED);
+    expect(await join(fresh, home)).toStrictEqual(BLOCKED);
+    expect(await create(fresh, home)).toStrictEqual(BLOCKED);
+    expect(await everyRow()).toBe(before);
+    // Its own check isn't refused: it is seated nowhere.
+    expect(tokenDoc(await check(known))).not.toHaveProperty('blocked');
+    await freeze(home, null);
+    for (const one of [tv, two]) expect(tokenDoc(await check(one))).toMatchObject({ state: 'licensed', licence: { kind: 'home' }, seats: 2 });
+    expect(tokenDoc(await join(known, home))).toMatchObject({ state: 'licensed', seats: 3 });
+  });
+
+  type Setup = Awaited<ReturnType<typeof household>>;
+  const ROUTES: [string, (s: Setup) => Promise<Answer | 204>][] = [
+    ['redeem', (s) => redeem(s.tv, s.code)],
+    ['household (a new label)', (s) => create(s.tv, s.home)],
+    ['seat', (s) => join(s.tv, s.home)],
+    ['seat/remove', (s) => remove(s.tv, s.home, s.twoSeat)],
+    ['payment', (s) => pay(s.tv, s.home)],
+  ];
+
+  it.each(ROUTES)('refuses `%s` from a blocked TV with a 403 `blocked` before any write, and after its secret', async (_route, send) => {
+    const s = await household();
+    await block(s.tv);
+    const before = await everyRow();
+    expect(await send(s)).toStrictEqual(BLOCKED);
+    expect(await send({ ...s, tv: { ...s.tv, secret: newTv().secret } })).toStrictEqual(refusal(401, 'unauthorized'));
+    expect(await everyRow()).toBe(before);
+    // The other TV of the code isn't refused.
+    expect(tokenDoc(await check(s.two))).not.toHaveProperty('blocked');
+  });
+
+  it.each(ROUTES)('refuses `%s` from a TV of a frozen household with a 403 `blocked` before any write', async (_route, send) => {
+    const s = await household();
+    await freeze(s.home);
+    const before = await everyRow();
+    expect(await send(s)).toStrictEqual(BLOCKED);
+    expect(await everyRow()).toBe(before);
+  });
+
+  it('refuses a removal in a frozen household from a TV seated nowhere, under the household’s lock and after its auth', async () => {
+    const s = await household();
+    const known = newTv();
+    tokenDoc(await check(known));
+    await freeze(s.home);
+    const before = await everyRow();
+    expect(await remove(known, s.home, s.twoSeat)).toStrictEqual(BLOCKED);
+    expect(await remove(known, { ...s.home, auth: newHome().auth }, s.twoSeat)).toStrictEqual(refusal(401, 'unauthorized'));
+    expect(await everyRow()).toBe(before);
+  });
+
+  it('refuses a join that waited on the household’s lock while a freeze landed', async () => {
+    const s = await household();
+    const known = newTv();
+    tokenDoc(await check(known));
+    const got = await whileHeld(
+      async (held) => {
+        await held.query('UPDATE "Household" SET "frozenAt" = now() WHERE "id" = $1', [s.home.householdId]);
+      },
+      () => join(known, s.home),
+    );
+    expect(got).toStrictEqual(BLOCKED);
+    expect(await client.seat.count({ where: { householdId: s.home.householdId } })).toBe(2);
+  });
+
+  it('gives a blocked TV’s One to the next TV of its code, and back once it is unblocked', async () => {
+    const tv = newTv();
+    const two = newTv();
+    const home = newHome();
+    const code = newCode();
+    await voucher(code, 1, 'one');
+    tokenDoc(await create(tv, home));
+    tokenDoc(await join(two, home));
+    expect(tokenDoc(await redeem(tv, code))).toMatchObject({ state: 'licensed', licence: { kind: 'one' } });
+    expect(tokenDoc(await check(two))).toMatchObject({ state: 'exempt' });
+    await block(tv);
+    expect(tokenDoc(await check(two))).toMatchObject({ state: 'licensed', licence: { kind: 'one' } });
+    await block(tv, null);
+    expect(tokenDoc(await check(two))).toMatchObject({ state: 'exempt' });
+    expect(tokenDoc(await check(tv))).toMatchObject({ state: 'licensed', licence: { kind: 'one' } });
+  });
+});
+
+describe('the abuse watch’s counters (step 94c5)', () => {
+  const failed = async (tv: LicenceKeys) => client.trial.findUniqueOrThrow({ where: { tvIdHash: tv.tvIdHash }, select: { failedCodes: true, failedTryAt: true } });
+  const tries = async (code: string) => (await client.voucher.findUniqueOrThrow({ where: { codeHash: voucherHash(code) } })).failedTries;
+  const joins = async (home: HouseholdKeys) => client.household.findUniqueOrThrow({ where: { id: home.householdId }, select: { refusedJoins: true, lastRefusedJoinAt: true } });
+
+  it('counts a refused redeem on the TV, and a used-up code’s on the code too; a redeem that works counts nothing', async () => {
+    const [one, two] = [newTv(), newTv()];
+    const code = newCode();
+    await voucher(code);
+    tokenDoc(await redeem(one, code));
+    expect(await failed(one)).toStrictEqual({ failedCodes: 0, failedTryAt: null });
+    // The same TV again gets its token: not a refusal.
+    tokenDoc(await redeem(one, code));
+    expect([await failed(one), await tries(code)]).toStrictEqual([{ failedCodes: 0, failedTryAt: null }, 0]);
+    expect(await redeem(two, code)).toStrictEqual(refusal(409, 'conflict'));
+    clock += HOUR;
+    expect(await redeem(two, code)).toStrictEqual(refusal(409, 'conflict'));
+    expect([await failed(two), await tries(code)]).toStrictEqual([{ failedCodes: 2, failedTryAt: new Date(clock) }, 2]);
+    // A code that doesn't exist counts on the TV alone (there is no voucher row to count it on).
+    clock += HOUR;
+    expect(await redeem(two, newCode())).toStrictEqual(refusal(404, 'not_found'));
+    expect([await failed(two), await tries(code), await client.voucher.count()]).toStrictEqual([{ failedCodes: 3, failedTryAt: new Date(clock) }, 2, 1]);
+  });
+
+  it('counts a used-up lock voucher’s tries too', async () => {
+    const [one, two] = [newTv(), newTv()];
+    const code = newCode();
+    await voucher(code, 1, 'lock');
+    tokenDoc(await redeem(one, code, locked()));
+    expect(await redeem(two, code, locked())).toStrictEqual(refusal(409, 'conflict'));
+    expect([await failed(one), (await failed(two)).failedCodes, await tries(code)]).toStrictEqual([{ failedCodes: 0, failedTryAt: null }, 1, 1]);
+  });
+
+  it('counts nothing for a blocked TV (refused before any write)', async () => {
+    const [one, two] = [newTv(), newTv()];
+    const code = newCode();
+    await voucher(code);
+    tokenDoc(await redeem(one, code));
+    tokenDoc(await check(two));
+    await client.trial.update({ where: { tvIdHash: two.tvIdHash }, data: { blockedAt: new Date(T0) } });
+    expect(await redeem(two, code)).toStrictEqual(refusal(403, 'blocked'));
+    expect(await redeem(two, newCode())).toStrictEqual(refusal(403, 'blocked'));
+    expect([await failed(two), await tries(code)]).toStrictEqual([{ failedCodes: 0, failedTryAt: null }, 0]);
+  });
+
+  it('counts a join refused by a full household, with its time; a join that seats, a label change and a frozen household’s refusal count nothing', async () => {
+    const home = newHome();
+    const tvs = Array.from({ length: 7 }, () => newTv());
+    tokenDoc(await create(tvs[0]!, home));
+    for (const tv of tvs.slice(1, 5)) tokenDoc(await join(tv, home));
+    tokenDoc(await join(tvs[2]!, home, 'Office'));
+    expect(await joins(home)).toStrictEqual({ refusedJoins: 0, lastRefusedJoinAt: null });
+    clock += HOUR;
+    expect(await join(tvs[5]!, home)).toStrictEqual(refusal(409, 'conflict'));
+    expect(await joins(home)).toStrictEqual({ refusedJoins: 1, lastRefusedJoinAt: new Date(clock) });
+    clock += HOUR;
+    expect(await create(tvs[6]!, home)).toStrictEqual(refusal(409, 'conflict'));
+    expect(await joins(home)).toStrictEqual({ refusedJoins: 2, lastRefusedJoinAt: new Date(clock) });
+    // Another household's full refusal isn't this one's.
+    const other = newHome();
+    tokenDoc(await create(newTv(), other));
+    expect((await joins(other)).refusedJoins).toBe(0);
+    await client.household.update({ where: { id: home.householdId }, data: { frozenAt: new Date(T0) } });
+    clock += HOUR;
+    expect(await join(tvs[5]!, home)).toStrictEqual(refusal(403, 'blocked'));
+    expect((await joins(home)).refusedJoins).toBe(2);
   });
 });

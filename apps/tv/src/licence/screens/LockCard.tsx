@@ -1,11 +1,11 @@
 import type { LicenceLockReason } from '@lablo/data/client';
 import type { Focus, FocusBinding, ItemBinding } from '@lablo/ui';
 import { Button, Dialog, useZone } from '@lablo/ui';
-import type { AppI18n } from '../../i18n';
+import type { AppI18n, MessageKey } from '../../i18n';
 import type { LicenceCheck } from './licence-page';
 import { checkLine, elsewhereText } from './LicencePage';
-import type { LockCard } from './lock-card';
-import { LICENCE_EXIT_SCREEN } from './lock-card';
+import type { LockAction, LockCard } from './lock-card';
+import { LICENCE_EXIT_SCREEN, lockActions } from './lock-card';
 import './licence.css';
 
 /**
@@ -22,8 +22,22 @@ import './licence.css';
  */
 export function lockLine(i18n: AppI18n, reason: LicenceLockReason | null): string {
   if (reason === 'no-trial') return i18n.t('lock.noTrial');
+  if (reason === 'blocked') return i18n.t('licence.blocked');
   return reason === 'unchecked' ? i18n.t('licence.unchecked') : i18n.t('lock.over');
 }
+
+/** "This TV's ID: …" (step 94c4; the runtime isolates the ID), or null before the TV has its keys. */
+export function tvIdLine(i18n: AppI18n, tvId: string | undefined): string | null {
+  return tvId === undefined ? null : i18n.t('licence.tvIdLine', { id: tvId });
+}
+
+/** Each button's words and test id; the fourth is "Who's watching?" on a kids viewer's card. */
+const LOCK_BUTTONS: Readonly<Record<LockAction, readonly [MessageKey, string]>> = {
+  buy: ['lock.buy', 'lock-buy'],
+  have: ['lock.have', 'lock-have'],
+  check: ['licence.check', 'lock-check'],
+  settings: ['settings.open', 'lock-settings'],
+};
 
 /** The card as drawn, hook-free. */
 export function LockCardView({
@@ -35,12 +49,15 @@ export function LockCardView({
   exitButton,
   who = false,
   elsewhere = null,
+  tvId,
 }: {
   i18n: AppI18n;
   reason: LicenceLockReason | null;
   check: LicenceCheck;
   /** That the Lablo code's Ones cover other TVs (decision 20, step 90b3: `elsewhereText`), or null. */
   elsewhere?: string | null;
+  /** The TV ID a blocked card shows for support (step 94c4). */
+  tvId?: string | undefined;
   /** "Exit Lablo?" over it. */
   exit: boolean;
   /** A kids viewer's card (step 81e2). */
@@ -50,18 +67,25 @@ export function LockCardView({
 }) {
   const { t } = i18n;
   const line = checkLine(i18n, check);
+  const blocked = reason === 'blocked';
+  const id = blocked ? tvIdLine(i18n, tvId) : null;
   return (
     <div class="licence__page" data-testid="licence-lock" data-reason={reason ?? 'over'} data-check={check}>
       <header class="licence__header">
         <h1 class="licence__title" data-testid="licence-lock-title">
-          {t('licence.locked')}
+          {t(blocked ? 'lock.blockedTitle' : 'licence.locked')}
         </h1>
       </header>
       <div class="licence__body">
         <p class="licence__p" data-testid="licence-lock-line">
           {lockLine(i18n, reason)}
         </p>
-        {elsewhere !== null && (
+        {id !== null && (
+          <p class="licence__p" data-testid="licence-lock-tv-id">
+            {id}
+          </p>
+        )}
+        {elsewhere !== null && !blocked && (
           <p class="licence__p" data-testid="licence-lock-elsewhere">
             {elsewhere}
           </p>
@@ -78,10 +102,10 @@ export function LockCardView({
         )}
       </div>
       <div class="licence__buttons">
-        <Button label={t('lock.buy')} variant="primary" {...button(0)} testId="lock-buy" />
-        <Button label={t('lock.have')} {...button(1)} testId="lock-have" />
-        <Button label={t('licence.check')} {...button(2)} testId="lock-check" />
-        {who ? <Button label={t('viewers.switch')} {...button(3)} testId="lock-who" /> : <Button label={t('settings.open')} {...button(3)} testId="lock-settings" />}
+        {lockActions(reason).map((action, i) => {
+          const [words, testId] = who && action === 'settings' ? (['viewers.switch', 'lock-who'] as const) : LOCK_BUTTONS[action];
+          return <Button key={action} label={t(words)} variant={i === 0 ? 'primary' : undefined} {...button(i)} testId={testId} />;
+        })}
       </div>
       {exit && (
         <Dialog title={t('exit.title')} message={t('exit.message')} testId="exit-dialog">
@@ -114,7 +138,7 @@ export function LockScreen({ lock, i18n, binding, focus }: { lock: LockCard; i18
       data-pointer={String(focus.pointer)}
       data-dir={focus.dir}
     >
-      <LockCardView i18n={i18n} reason={lock.reason.value} check={lock.check.value} exit={exit} button={(i) => buttons.item(i)} exitButton={(i) => exitButtons!.item(i)} who={lock.who} elsewhere={lock.view === undefined ? null : elsewhereText(i18n, lock.view.value)} />
+      <LockCardView i18n={i18n} reason={lock.reason.value} check={lock.check.value} exit={exit} button={(i) => buttons.item(i)} exitButton={(i) => exitButtons!.item(i)} who={lock.who} elsewhere={lock.view === undefined ? null : elsewhereText(i18n, lock.view.value)} tvId={lock.view?.value?.tvId} />
     </main>
   );
 }

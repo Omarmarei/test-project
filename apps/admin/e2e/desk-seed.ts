@@ -61,6 +61,17 @@ export const ERASE_HOUSEHOLD = `eraseHouse${'E'.repeat(33)}`;
 export const ERASE_TV = `eraseTvE${'D'.repeat(35)}`;
 export const ERASE_EMAIL = 'erase-buyer@example.com';
 
+/**
+ * The block, freeze and watch walk's rows (step 94c6): a TV with no seat that tried 6 codes in vain
+ * and checked from 3 countries this month (two flags: failed codes, countries), and a household
+ * whose joins were refused 4 times as full (a flag), with one seated TV.
+ */
+export const WATCH_TV = `watchTvW${'F'.repeat(35)}`;
+export const WATCH_HOUSEHOLD = `watchHouse${'G'.repeat(33)}`;
+export const WATCH_SEATED_TV = `watchTvS${'H'.repeat(35)}`;
+/** The countries `WATCH_TV`'s checks came from, oldest first. */
+export const WATCH_COUNTRIES = ['EG', 'SA', 'AE'] as const;
+
 /** `voucherHash` and `storeRefHash` (apps/web): SHA-256 in unpadded base64url. */
 function sha(text: string): string {
   return createHash('sha256').update(text).digest('base64url');
@@ -113,6 +124,18 @@ export async function seedDesk(client: Pg.Client): Promise<void> {
   const report = { ...DESK_REPORT, at: received - 12 * 60_000, events: DESK_REPORT.events.map((event, index) => ({ ...event, at: received - (15 - index) * 60_000 })) };
   await client.query(`INSERT INTO "DiagReport" ("code", "platform", "appVersion", "report", "createdAt") VALUES ($1, 'webos', '1.1.0', $2, $3)`, [DESK_SUPPORT_CODE, JSON.stringify(report), new Date(received).toISOString()]);
   await seedRequests(client, household, days);
+  await seedWatch(client, days);
+}
+
+/** The block, freeze and watch walk's rows (step 94c6). */
+async function seedWatch(client: Pg.Client, days: (count: number) => string): Promise<void> {
+  await client.query(`INSERT INTO "Trial" ("tvIdHash", "secretHash", "platform", "firstSeen", "failedCodes", "failedTryAt") VALUES ($1, 'secret', 'tizen', $2, 6, $3)`, [WATCH_TV, days(25), days(1)]);
+  for (const [index, country] of WATCH_COUNTRIES.entries()) {
+    await client.query(`INSERT INTO "TvCountry" ("tvIdHash", "country", "firstSeen", "lastSeen", "checks") VALUES ($1, $2, $3, $4, 2)`, [WATCH_TV, country, days(20 - index * 5), days(10 - index * 3)]);
+  }
+  await client.query(`INSERT INTO "Household" ("id", "authHash", "createdAt", "refusedJoins", "lastRefusedJoinAt") VALUES ($1, 'auth', $2, 4, $3)`, [WATCH_HOUSEHOLD, days(50), days(2)]);
+  await client.query(`INSERT INTO "Trial" ("tvIdHash", "secretHash", "platform", "firstSeen") VALUES ($1, 'secret', 'webos', $2)`, [WATCH_SEATED_TV, days(50)]);
+  await client.query(`INSERT INTO "Seat" ("id", "householdId", "tvIdHash", "labelNonce", "labelCt", "addedAt", "seenAt") VALUES ('watch-seat', $1, $2, 'n', 'c', $3, $4)`, [WATCH_HOUSEHOLD, WATCH_SEATED_TV, days(49), days(1)]);
 }
 
 /** The data request's and the erase's rows (step 94b4). */

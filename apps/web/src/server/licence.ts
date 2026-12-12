@@ -78,6 +78,7 @@ import {
   seatListRequestSchema,
   seatRemoveRequestSchema,
 } from '@lablo/protocol';
+import { RETENTION_DAYS } from '@lablo/protocol/legal-common';
 import type { PrismaClient } from '../generated/prisma/client';
 import { codeMailLater } from './buyer-mail';
 import { requestCountry } from './config';
@@ -91,6 +92,7 @@ import type { MailSetup } from './mail';
 import { mailSetup } from './mail';
 import type { RateLimiter, RateRule } from './rate-limit';
 import { rateKey, retryAfterSeconds } from './rate-limit';
+import { isListedAddress } from './ranges';
 import { services } from './services';
 import type { PaymentwallSetup } from './stores/paymentwall';
 import { fromPaymentwall, paidAtLeast, PAYMENTWALL_FLOOR_USD, paymentwallSetup, pingbackHouseholdId, pingbackOrderId, pingbackQuery, signedByPaymentwall } from './stores/paymentwall';
@@ -286,18 +288,21 @@ export type CoverRow = LicenceRow & { readonly id: bigint; readonly householdId:
  * Each TV gets the best that covers it (Home, then One, then a pass) in `covers`; `code` is what
  * the code itself holds, or null; `ones` says which TV each of the code's Ones went to, by the
  * licence's id (the admin desk's household page, step 94b1; a One that found no TV is absent).
+ * A **blocked** TV (`blocked`, RELAY step 94c3a) takes none of the code's Ones: the one it names,
+ * or would be handed, goes to the next TV.
  */
 export function codeCover(
   seats: readonly string[],
   householdId: string,
   rows: readonly CoverRow[],
   now: number,
+  blocked: ReadonlySet<string>,
 ): { readonly covers: ReadonlyMap<string, Licence>; readonly code: CodeLicence | null; readonly ones: ReadonlyMap<bigint, string> } {
   const codeRows = rows.filter((row) => row.householdId === householdId);
   const ownRows = (tv: string): CoverRow[] => rows.filter((row) => row.householdId === null && row.tvIdHash === tv);
   const code = holdingOf(codeRows);
 
-  const taken = new Set(seats.filter((tv) => countingLicence(ownRows(tv), now) !== null));
+  const taken = new Set(seats.filter((tv) => blocked.has(tv) || countingLicence(ownRows(tv), now) !== null));
   const onesFor = new Set<string>();
   const oneTvs = new Map<bigint, string>();
   const left: CoverRow[] = [];
@@ -360,6 +365,9 @@ export async function ownerLicence(client: PrismaClient, owners: readonly Licenc
   return stackedLicence(await client.licence.findMany({ where: { refundedAt: null, OR: [...owners] }, select: { kind: true, until: true, createdAt: true } }));
 }
 
+/** What a request that may register its TV carries (`claimTv`). */
+type ClaimBody = { readonly tvId: string; readonly secret: string; readonly platform: string; readonly trial?: boolean | undefined };
+
 /** The TV a request proved it is: its row's key and what the trial counts from. */
 interface KnownTv {
   readonly tvIdHash: string;
@@ -372,18 +380,50 @@ interface KnownTv {
 }
 
 /**
+ * Whether the admin panel refuses this request (RELAY step 94c3a, docs/design/admin-panel.md
+ * "### 3. TVs, countries, blocking and abuse"): the TV is blocked (`Trial.blockedAt`), the
+ * household it is seated in is frozen (`Household.frozenAt`), or the household the request names
+ * is (a TV not seated there acts on it: a join, a removal, a purchase, a pingback). One read, and
+ * the only place that decides: the routes the TV calls ask it before their first write (a 403
+ * `blocked`, `blockedAnswer`), and `tokenFor` answers a check `locked` with `blocked: true`.
+ */
+export async function refusalOf(client: Pick<PrismaClient, '$queryRaw'>, tvIdHash: string | null, householdId: string | null = null): Promise<boolean> {
+  const rows = await client.$queryRaw<{ blocked: boolean }[]>`
+    SELECT EXISTS (SELECT 1 FROM "Trial" WHERE "tvIdHash" = ${tvIdHash}::text AND "blockedAt" IS NOT NULL)
+      OR EXISTS (SELECT 1 FROM "Seat" AS s JOIN "Household" AS h ON h."id" = s."householdId" WHERE s."tvIdHash" = ${tvIdHash}::text AND h."frozenAt" IS NOT NULL)
+      OR EXISTS (SELECT 1 FROM "Household" WHERE "id" = ${householdId}::text AND "frozenAt" IS NOT NULL) AS "blocked"`;
+  return rows[0]!.blocked;
+}
+
+/** A route's answer to a refused TV (step 94c3a): 403 `blocked`, and nothing more. */
+function blockedAnswer(): Response {
+  return apiError(403, 'blocked', TV_CORS);
+}
+
+/**
  * The TV's row, made at its first request: the first TV to send a `tvId` claims it for its
  * secret. A 401 for another secret; a 429 when this address has registered too many new TVs today.
  * A first request with `trial: false` (a TV that said "Not now" to its ID, step 78x1a) makes the
  * row with `noTrial`; later requests never change it.
+ *
+ * **`refuse`** (a route a block refuses, step 94c3a; the check passes none): `'blocked'` when
+ * `refusalOf` refuses the TV or `refuse.householdId`, read before any write, so a refused request
+ * makes no row either (a new TV isn't blocked, but the household it names may be frozen). A
+ * known TV proves its secret first: another secret is a 401, never a 403.
  */
-async function claimTv(deps: LicenceDeps, request: Request, body: { readonly tvId: string; readonly secret: string; readonly platform: string; readonly trial?: boolean | undefined }, now: number): Promise<KnownTv | Response> {
+async function claimTv(deps: LicenceDeps, request: Request, body: ClaimBody, now: number): Promise<KnownTv | Response>;
+async function claimTv(deps: LicenceDeps, request: Request, body: ClaimBody, now: number, refuse: { readonly householdId?: string }): Promise<KnownTv | Response | 'blocked'>;
+async function claimTv(deps: LicenceDeps, request: Request, body: ClaimBody, now: number, refuse?: { readonly householdId?: string }): Promise<KnownTv | Response | 'blocked'> {
   // The schema took both as 32 bytes of base64url, so each has a hash.
   const tvIdHash = tokenHash(body.tvId)!;
   const secretHash = tokenHash(body.secret)!;
   const client = deps.db();
   const find = () => client.trial.findUnique({ where: { tvIdHash }, select: { secretHash: true, firstSeen: true, lockFrom: true, lockCountry: true, noTrial: true } });
   let row = await find();
+  if (refuse !== undefined) {
+    if (row !== null && !sameHash(row.secretHash, secretHash)) return apiError(401, 'unauthorized', TV_CORS);
+    if (await refusalOf(client, tvIdHash, refuse.householdId)) return 'blocked';
+  }
   if (row === null) {
     const refused = await limited(deps, request, 'register');
     if (refused !== null) return refused;
@@ -436,11 +476,17 @@ function ruleInputOf(tv: KnownTv, input: RuleInput): RuleInput {
  * The TV's token (check, redeem and the household's create and join answer it): its state at
  * `now` under the rule the request's `input` matches (with the trial's country once its trial
  * began: `ruleInputOf`), signed with the server's key. A seated TV's "last seen" moves to `now`.
+ * A TV `refusalOf` refuses (step 94c3a) is `locked` with `blocked: true`, whatever it holds, and
+ * its trial's lock-on date isn't written.
  */
 export async function tokenFor(deps: LicenceDeps, tv: KnownTv, input: RuleInput, now: number): Promise<LicenceTokenResponse> {
   const client = deps.db();
   const seated = await client.seat.updateManyAndReturn({ where: { tvIdHash: tv.tvIdHash }, data: { seenAt: new Date(now) }, select: { householdId: true } });
   const householdId = seated.length === 0 ? null : seated[0]!.householdId;
+  if (await refusalOf(client, tv.tvIdHash)) {
+    const doc: LicenceTokenDoc = { v: 1, tvIdHash: tv.tvIdHash, seats: 0, serverNow: now, expiresAt: now + LICENCE_TOKEN_LIFE_MS, state: 'locked', blocked: true };
+    return signLicenceToken(JSON.stringify(doc), deps.signer.secretKey);
+  }
   let licence: Licence | null;
   let seats = 0;
   let codeLicence: CodeLicence | null = null;
@@ -448,13 +494,15 @@ export async function tokenFor(deps: LicenceDeps, tv: KnownTv, input: RuleInput,
     licence = licenceAt(await ownerLicence(client, [{ tvIdHash: tv.tvIdHash }]), now);
   } else {
     // The code's TVs, earliest added first, and every licence of the code or of one of them (decision 20).
-    const tvs = (await client.seat.findMany({ where: { householdId }, select: { tvIdHash: true }, orderBy: [{ addedAt: 'asc' }, { id: 'asc' }] })).map((seat) => seat.tvIdHash);
+    const seatRows = await client.seat.findMany({ where: { householdId }, select: { tvIdHash: true, trial: { select: { blockedAt: true } } }, orderBy: [{ addedAt: 'asc' }, { id: 'asc' }] });
+    const tvs = seatRows.map((seat) => seat.tvIdHash);
+    const blocked = new Set(seatRows.filter((seat) => seat.trial.blockedAt !== null).map((seat) => seat.tvIdHash));
     seats = Math.min(LICENCE_SEATS_MAX, tvs.length);
     const rows = await client.licence.findMany({
       where: { refundedAt: null, OR: [{ householdId }, { tvIdHash: { in: tvs } }] },
       select: { id: true, householdId: true, tvIdHash: true, coveredTvIdHash: true, kind: true, until: true, createdAt: true },
     });
-    const cover = codeCover(tvs, householdId, rows, now);
+    const cover = codeCover(tvs, householdId, rows, now, blocked);
     licence = cover.covers.get(tv.tvIdHash) ?? null;
     codeLicence = cover.code;
   }
@@ -474,7 +522,66 @@ export async function tokenFor(deps: LicenceDeps, tv: KnownTv, input: RuleInput,
   return signLicenceToken(JSON.stringify(doc), deps.signer.secretKey);
 }
 
-/** `POST /v1/licence/check`: registers the TV at its first check, then answers its token. */
+/**
+ * How long a TV's country is kept after its last check from there (RELAY step 94c2; the privacy
+ * text promises it since 94c6: `RETENTION_DAYS.country`): the TV's next check deletes its older
+ * ones, and the daily job (`sweepTvCountries`) those of a TV that checks no more.
+ */
+export const TV_COUNTRY_KEEP_MS = RETENTION_DAYS.country * RULE_DAY_MS;
+
+/**
+ * The daily job's part (step 94c6): deletes at most `max` countries, of any TV, not seen for
+ * `TV_COUNTRY_KEEP_MS`, so a TV that stopped checking keeps no country past the privacy text's
+ * days either. Answers how many it deleted.
+ */
+export async function sweepTvCountries(client: PrismaClient, now: number, max: number): Promise<number> {
+  const stale = new Date(now - TV_COUNTRY_KEEP_MS);
+  return client.$executeRaw`
+    DELETE FROM "TvCountry" WHERE ("tvIdHash", "country") IN (
+      SELECT "tvIdHash", "country" FROM "TvCountry" WHERE "lastSeen" < ${stale}::timestamp(3) ORDER BY "lastSeen", "tvIdHash", "country" LIMIT ${max}
+    )`;
+}
+
+/**
+ * What a check records about its TV (RELAY step 94c2, docs/design/admin-panel.md "### 3. TVs,
+ * countries, blocking and abuse"), in one statement (each is a round trip to Neon):
+ * - its last check and app version, always;
+ * - the geo header's country, as `Trial.country` and one more check in `TvCountry`, only when the
+ *   header has one: a country is never guessed;
+ * - the store's country (`storeCountry`) when the request names one;
+ * - `vpnSeenAt` when the request's address (`clientIp`: on Vercel its edge writes
+ *   `x-forwarded-for`, replacing what the caller sent) is in the VPN and data-centre list. The
+ *   address is read here, in memory, and never stored or logged: only that date is kept;
+ * - and it deletes the TV's countries not seen for `TV_COUNTRY_KEEP_MS`, except the one it counts
+ *   now (one statement must not change a row twice).
+ */
+async function recordCheck(client: PrismaClient, tvIdHash: string, request: Request, body: { readonly appVersion: string; readonly storeCountry?: string | undefined }, now: number): Promise<void> {
+  const at = new Date(now);
+  const country = requestCountry(request.headers);
+  const store = body.storeCountry ?? null;
+  const vpn = isListedAddress(clientIp(request.headers));
+  const stale = new Date(now - TV_COUNTRY_KEEP_MS);
+  await client.$executeRaw`
+    WITH tv AS (
+      UPDATE "Trial" SET "lastCheckAt" = ${at}::timestamp(3), "lastAppVersion" = ${body.appVersion}::text,
+        "country" = COALESCE(${country}::text, "country"),
+        "storeCountry" = COALESCE(${store}::text, "storeCountry"),
+        "vpnSeenAt" = CASE WHEN ${vpn}::boolean THEN ${at}::timestamp(3) ELSE "vpnSeenAt" END
+      WHERE "tvIdHash" = ${tvIdHash}
+      RETURNING "tvIdHash"
+    ), seen AS (
+      INSERT INTO "TvCountry" ("tvIdHash", "country", "firstSeen", "lastSeen", "checks")
+      SELECT "tvIdHash", ${country}::text, ${at}::timestamp(3), ${at}::timestamp(3), 1 FROM tv WHERE ${country}::text IS NOT NULL
+      ON CONFLICT ("tvIdHash", "country") DO UPDATE SET "lastSeen" = EXCLUDED."lastSeen", "checks" = "TvCountry"."checks" + 1
+    )
+    DELETE FROM "TvCountry" WHERE "tvIdHash" = ${tvIdHash} AND "lastSeen" < ${stale}::timestamp(3)
+      AND (${country}::text IS NULL OR "country" <> ${country}::text)`;
+}
+
+/**
+ * `POST /v1/licence/check`: registers the TV at its first check, records the check
+ * (`recordCheck`), then answers its token.
+ */
 export async function checkLicence(deps: LicenceDeps, request: Request): Promise<Response> {
   const refused = await limited(deps, request, 'check');
   if (refused !== null) return refused;
@@ -483,6 +590,7 @@ export async function checkLicence(deps: LicenceDeps, request: Request): Promise
   const now = deps.now();
   const tv = await claimTv(deps, request, body.value, now);
   if (tv instanceof Response) return tv;
+  await recordCheck(deps.db(), tv.tvIdHash, request, body.value, now);
   return json(await tokenFor(deps, tv, ruleInput(request, body.value), now), 200, TV_CORS);
 }
 
@@ -577,6 +685,17 @@ async function endTrial(client: PrismaClient, tvIdHash: string, codeHash: string
 }
 
 /**
+ * The abuse watch's evidence of a refused redeem (step 94c5), each counter one statement: the TV's
+ * `failedCodes` and its time, and, for a code that exists (`codeHash`; used up, or locked to another
+ * country), the voucher's `failedTries`. A blocked TV never gets here (`claimTv` refused it first),
+ * and the route's rate limit (`LICENCE_LIMITS.redeem`) bounds how fast they grow.
+ */
+async function countRefusedRedeem(client: PrismaClient, tvIdHash: string, codeHash: string | null, now: number): Promise<void> {
+  await client.trial.update({ where: { tvIdHash }, data: { failedCodes: { increment: 1 }, failedTryAt: new Date(now) } });
+  if (codeHash !== null) await client.voucher.updateMany({ where: { codeHash }, data: { failedTries: { increment: 1 } } });
+}
+
+/**
  * `POST /v1/licence/redeem`: a voucher's licence for the TV (or its household), then its token.
  * 404 for an unknown voucher, 409 for one used up, 403 (`other_country`, step 90e) for a website
  * code locked to a country other than the TV's licence country (`ruleInputOf`'s: its trial's
@@ -588,10 +707,13 @@ export async function redeemLicence(deps: LicenceDeps, request: Request): Promis
   const body = await readAppBody(deps, request, licenceRedeemRequestSchema);
   if (!body.ok) return body.response;
   const now = deps.now();
-  const tv = await claimTv(deps, request, body.value, now);
+  const tv = await claimTv(deps, request, body.value, now, {});
+  if (tv === 'blocked') return blockedAnswer();
   if (tv instanceof Response) return tv;
   const input = ruleInput(request, body.value);
-  const used = await useVoucher(deps.db(), tv.tvIdHash, voucherHash(body.value.code), now, input.country, ruleInputOf(tv, input).country);
+  const codeHash = voucherHash(body.value.code);
+  const used = await useVoucher(deps.db(), tv.tvIdHash, codeHash, now, input.country, ruleInputOf(tv, input).country);
+  if (used === 'unknown' || used === 'used' || used === 'elsewhere') await countRefusedRedeem(deps.db(), tv.tvIdHash, used === 'unknown' ? null : codeHash, now);
   if (used === 'unknown') return apiError(404, 'not_found', TV_CORS);
   if (used === 'used') return apiError(409, 'conflict', TV_CORS);
   if (used === 'elsewhere') return apiError(403, 'other_country', TV_CORS);
@@ -605,17 +727,22 @@ function newSeatId(): string {
   return toBase64Url(new Uint8Array(randomBytes(16)));
 }
 
-type Locked = { readonly householdId: string } | 'unknown' | 'unauthorized';
+type Locked = { readonly householdId: string } | 'unknown' | 'unauthorized' | 'blocked';
 
-/** The household's row, locked until the transaction ends; refused when unknown or for another auth. */
+/**
+ * The household's row, locked until the transaction ends; refused when unknown, for another auth,
+ * or frozen (step 94c3a: read again under the lock, so a freeze can't race a join or a removal).
+ */
 async function lockHousehold(tx: Pick<PrismaClient, '$queryRaw'>, householdId: string, authHash: string): Promise<Locked> {
-  const rows = await tx.$queryRaw<{ authHash: string }[]>`SELECT "authHash" FROM "Household" WHERE "id" = ${householdId} FOR UPDATE`;
+  const rows = await tx.$queryRaw<{ authHash: string; frozen: boolean }[]>`SELECT "authHash", "frozenAt" IS NOT NULL AS "frozen" FROM "Household" WHERE "id" = ${householdId} FOR UPDATE`;
   if (rows.length === 0) return 'unknown';
-  return sameHash(rows[0]!.authHash, authHash) ? { householdId } : 'unauthorized';
+  if (!sameHash(rows[0]!.authHash, authHash)) return 'unauthorized';
+  return rows[0]!.frozen ? 'blocked' : { householdId };
 }
 
 /** The answer to a household refusal. */
-function refusedBy(outcome: 'unknown' | 'unauthorized' | 'elsewhere' | 'full' | 'missing'): Response {
+function refusedBy(outcome: 'unknown' | 'unauthorized' | 'blocked' | 'elsewhere' | 'full' | 'missing'): Response {
+  if (outcome === 'blocked') return blockedAnswer();
   if (outcome === 'unauthorized') return apiError(401, 'unauthorized', TV_CORS);
   if (outcome === 'unknown' || outcome === 'missing') return apiError(404, 'not_found', TV_CORS);
   return apiError(409, 'conflict', TV_CORS);
@@ -633,7 +760,8 @@ async function seatIn(deps: LicenceDeps, request: Request, create: boolean): Pro
   if (!body.ok) return body.response;
   const { householdId, auth, label } = body.value;
   const now = deps.now();
-  const tv = await claimTv(deps, request, body.value, now);
+  const tv = await claimTv(deps, request, body.value, now, { householdId });
+  if (tv === 'blocked') return blockedAnswer();
   if (tv instanceof Response) return tv;
   const authHash = tokenHash(auth)!;
   const outcome = await deps.db().$transaction(async (tx) => {
@@ -647,7 +775,11 @@ async function seatIn(deps: LicenceDeps, request: Request, create: boolean): Pro
       await tx.seat.update({ where: { tvIdHash: tv.tvIdHash }, data: { labelNonce: label.nonce, labelCt: label.ct } });
     } else {
       // Under the row's lock, so two joins at once can't both count four.
-      if ((await tx.seat.count({ where: { householdId } })) >= LICENCE_SEATS_MAX) return 'full' as const;
+      if ((await tx.seat.count({ where: { householdId } })) >= LICENCE_SEATS_MAX) {
+        // The abuse watch's evidence (step 94c5): a code shared with more TVs than it seats.
+        await tx.household.update({ where: { id: householdId }, data: { refusedJoins: { increment: 1 }, lastRefusedJoinAt: new Date(now) } });
+        return 'full' as const;
+      }
       await tx.seat.create({ data: { id: newSeatId(), householdId, tvIdHash: tv.tvIdHash, labelNonce: label.nonce, labelCt: label.ct, addedAt: new Date(now), seenAt: new Date(now) } });
     }
     await tx.licence.updateMany({ where: { tvIdHash: tv.tvIdHash }, data: { householdId, tvIdHash: null } });
@@ -731,6 +863,9 @@ export async function removeSeat(deps: LicenceDeps, request: Request): Promise<R
   const { householdId, seat } = body.value;
   const now = deps.now();
   const client = deps.db();
+  // Step 94c3a: a blocked TV, or one seated in a frozen household; the household named here is
+  // read under its lock, after its auth (`lockHousehold`).
+  if (await refusalOf(client, tvIdHash)) return blockedAnswer();
   const outcome = await client.$transaction(async (tx) => {
     const locked = await lockHousehold(tx, householdId, tokenHash(body.value.auth)!);
     if (typeof locked === 'string') return locked;
@@ -768,7 +903,7 @@ export async function purchaseLicence(deps: LicenceDeps, request: Request): Prom
   // Before anything is written: a Samsung purchase while its env is unset answers 503.
   const samsung = store === 'samsung' ? deps.samsung() : null;
   const now = deps.now();
-  const tv = await claimTv(deps, request, body.value, now);
+  const tv = await claimTv(deps, request, body.value, now, { householdId });
   if (tv instanceof Response) return tv;
   const client = deps.db();
   const home = await client.household.findUnique({ where: { id: householdId }, select: { authHash: true } });
@@ -784,6 +919,12 @@ export async function purchaseLicence(deps: LicenceDeps, request: Request): Prom
     unapplied = !invoice.applied;
   }
   const receiptHash = storeRefHash(receipt);
+  // Step 94c3a: paid, then refused. The invoice is real (verified), so it is kept as an issue for
+  // the admin panel, not applied, and no licence is written.
+  if (tv === 'blocked') {
+    await paymentIssue(client, store, receiptHash, householdId, tokenHash(body.value.tvId)!, now);
+    return blockedAnswer();
+  }
   // ON CONFLICT DO NOTHING: a retry, or two at once, keep the one row; it tells whose it is. The
   // TV that bought it is the one a One covers (decision 20, Omar's Q1). No product sold ends.
   await client.licence.createMany({ data: [{ householdId, kind: product, until: null, store, receiptHash, coveredTvIdHash: tv.tvIdHash, createdAt: new Date(now) }], skipDuplicates: true });
@@ -809,10 +950,13 @@ export async function samsungList(deps: LicenceDeps, request: Request): Promise<
   const tvIdHash = await knownTv(deps, body.value);
   if (tvIdHash instanceof Response) return tvIdHash;
   const ask = body.value;
-  if (ask.list === 'products') return json(samsung.productsKey(ask.country), 200, TV_CORS);
+  // Step 94c3a: a blocked TV, or a frozen household (after its auth), gets no shelf, so it can't
+  // start a purchase.
+  if (ask.list === 'products') return (await refusalOf(deps.db(), tvIdHash)) ? blockedAnswer() : json(samsung.productsKey(ask.country), 200, TV_CORS);
   const home = await deps.db().household.findUnique({ where: { id: ask.householdId }, select: { authHash: true } });
   if (home === null) return refusedBy('unknown');
   if (!sameHash(home.authHash, tokenHash(ask.auth)!)) return refusedBy('unauthorized');
+  if (await refusalOf(deps.db(), tvIdHash, ask.householdId)) return blockedAnswer();
   return json(samsung.purchasesKey(ask.householdId, ask.country, ask.page), 200, TV_CORS);
 }
 
@@ -837,6 +981,7 @@ export async function startPayment(deps: LicenceDeps, request: Request): Promise
   const home = await client.household.findUnique({ where: { id: householdId }, select: { authHash: true } });
   if (home === null) return refusedBy('unknown');
   if (!sameHash(home.authHash, tokenHash(auth)!)) return refusedBy('unauthorized');
+  if (await refusalOf(client, tvIdHash, householdId)) return blockedAnswer();
   const seat = await client.seat.findUnique({ where: { tvIdHash }, select: { householdId: true } });
   if (seat?.householdId !== householdId) return refusedBy('elsewhere');
   // Step 90c1: the upgrade starts only for a code holding a One and no Home; nothing written.
@@ -853,6 +998,15 @@ export async function startPayment(deps: LicenceDeps, request: Request): Promise
 async function paymentStartAt(client: PrismaClient, householdId: string, now: number): Promise<string | null> {
   const start = await client.paymentStart.findUnique({ where: { householdId }, select: { tvIdHash: true, createdAt: true } });
   return start !== null && now - start.createdAt.getTime() < PAYMENT_START_MS ? start.tvIdHash : null;
+}
+
+/**
+ * A payment taken for a blocked TV or a frozen household (RELAY step 94c3a): no licence was
+ * written, so the admin panel lists it (`PaymentIssue`, kind `blocked`) for support to refund or
+ * apply. Its reference's hash only; a repeat (a restore, a resent pingback) adds nothing.
+ */
+async function paymentIssue(client: PrismaClient, store: string, refHash: string, householdId: string, tvIdHash: string | null, now: number): Promise<void> {
+  await client.paymentIssue.createMany({ data: [{ kind: 'blocked', store, refHash, householdId, tvIdHash, at: new Date(now) }], skipDuplicates: true });
 }
 
 /** The pingback's answer: `OK`, as plain text. Paymentwall resends anything else every 30 minutes. */
@@ -876,6 +1030,8 @@ function pingbackRefused(status: number, error: ApiError, why: string): Response
  *   of the household's payment start, if under `PAYMENT_START_MS` old (`startPayment`, step 90b1:
  *   the TV a One covers); a repeat `ref` writes nothing. **It must carry what was paid:** `REVENUE_PAYMENT` at or above the
  *   product's floor, otherwise 400 and nothing written (the price comes from the TV unsigned).
+ *   **Blocked** (step 94c3a, `refusalOf`: the household is frozen, or the payment start's TV is
+ *   blocked): `OK`, no licence, and a `PaymentIssue` row for the admin panel.
  * - **Type 2** marks it refunded in one statement, writing it refunded if its purchase never came,
  *   so the purchase arriving later adds nothing; a second refund keeps the first date.
  * - **Any other type** answers `OK` and changes nothing.
@@ -917,6 +1073,13 @@ export async function paymentwallPingback(deps: LicenceDeps, request: Request): 
   if (type === '0') {
     // The TV that started the payment is the one a One covers (decision 20, Omar's Q1).
     const coveredTvIdHash = await paymentStartAt(client, householdId, now);
+    // Step 94c3a: paid for a frozen household or from a blocked TV: answered as ever (no resends),
+    // no licence, an issue for the admin panel. A refund (type 2) is still recorded below.
+    if (await refusalOf(client, coveredTvIdHash, householdId)) {
+      await paymentIssue(client, 'paymentwall', receiptHash, householdId, coveredTvIdHash, now);
+      console.warn('licence: paymentwall payment refused (blocked): no licence, kept as a payment issue');
+      return pingbackOk();
+    }
     // ON CONFLICT DO NOTHING: a resent purchase, or one its refund came before, adds nothing.
     await client.licence.createMany({ data: [{ householdId, kind: product!, until: null, store: 'paymentwall', receiptHash, coveredTvIdHash, createdAt: at }], skipDuplicates: true });
   } else {

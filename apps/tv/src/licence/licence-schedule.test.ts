@@ -214,6 +214,9 @@ describe('createLicenceSchedule', () => {
     expect([one.kind, one.code]).toEqual(['one', { kind: 'one', ones: 2 }]);
     const plain = licenceViewOf(result(status('trial')), T0);
     expect([plain.kind, plain.code]).toEqual([undefined, undefined]);
+    // The TV ID (step 94c4) when the TV has its keys.
+    expect(plain.tvId).toBeUndefined();
+    expect(licenceViewOf({ ...result(status('locked', { reason: 'blocked' })), tvId: '7KQ-2MD-X9F' }, T0)).toMatchObject({ state: 'locked', reason: 'blocked', tvId: '7KQ-2MD-X9F' });
   });
 
   it('counts the code’s Ones that cover other TVs for a TV in its trial or locked; 0 otherwise (step 90b3)', () => {
@@ -659,6 +662,18 @@ describe('createLicenceSchedule', () => {
     expect(await asked(BUILD)).toEqual({ ...BUILD, policy: POLICY, counted: 0 });
   });
 
+  it('passes the TV’s store country on (step 94c4), and leaves it out when the platform gave none', async () => {
+    const asked = async (build: typeof BUILD & { storeCountry?: string | null }): Promise<LicenceRunRequest> => {
+      const t = setup({ request: () => Promise.resolve(build) });
+      t.schedule.start();
+      t.paint();
+      await settle();
+      return t.engine.last.request;
+    };
+    expect(await asked({ ...BUILD, storeCountry: 'SA' })).toEqual({ ...BUILD, storeCountry: 'SA', policy: POLICY, counted: 0 });
+    expect(await asked({ ...BUILD, storeCountry: null })).toEqual({ ...BUILD, policy: POLICY, counted: 0 });
+  });
+
   it('treats a request that can’t be made as a failed run', async () => {
     vi.spyOn(console, 'warn').mockImplementation(() => undefined);
     const t = setup({ request: () => Promise.reject(new Error('no profile')) });
@@ -709,6 +724,8 @@ describe('the lock at start (step 72c): the last answer’s reason, kept for the
     expect(readLockHint(hintStorage('unchecked'))).toBe('unchecked');
     // A TV with no free trial (step 78x1b).
     expect(readLockHint(hintStorage('no-trial'))).toBe('no-trial');
+    // A blocked TV (step 94c4): the next start shows the blocked card before the worker answers.
+    expect(readLockHint(hintStorage('blocked'))).toBe('blocked');
     for (const bad of [null, '', 'locked', 'OVER', 'trial', 'no_trial', 'noTrial']) expect(readLockHint(hintStorage(bad)), String(bad)).toBeNull();
     expect(readLockHint(null)).toBeNull();
     const broken = {

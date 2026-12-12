@@ -2,6 +2,7 @@ import type { LicenceTokenDoc } from '@lablo/protocol/licence';
 import { describe, expect, it } from 'vitest';
 import type { PolicyLicence } from './config-policy';
 import { neverOnlinePolicy } from './config-policy';
+import { licenceStatus90185ec4 } from './fixtures/licence-status-90185ec4';
 import type { LicenceStatus } from './licence-state';
 import { advanceClock, licenceStatus, readLicenceClock, trustedNow } from './licence-state';
 
@@ -183,6 +184,36 @@ describe('licenceStatus', () => {
 
     it('a TV with a trial keeps `unchecked` for its own count’s lock', () => {
       expect(licenceStatus({ policy: ON, token: null, first: FIRST, now: 52 * DAY, trial: true })).toEqual(view('locked', null, 'unchecked', 0, 52 * DAY, null));
+    });
+  });
+
+  describe('a blocked TV (the server’s `locked` token with `blocked`, step 94c4)', () => {
+    const blocked: LicenceTokenDoc = { ...base, state: 'locked', blocked: true };
+
+    it('reads `blocked` while the token holds, on a TV with no trial too', () => {
+      expect(at(21 * DAY, blocked)).toEqual(view('locked', null, 'blocked', 2, 21 * DAY, HOLDS));
+      expect(licenceStatus({ policy: ON, token: blocked, first: FIRST, now: 21 * DAY, trial: false })).toEqual(view('locked', null, 'blocked', 2, 21 * DAY, HOLDS));
+    });
+
+    it('stays `blocked` past its hold (offline), where the rule locks and where it is off: only a later check ends it', () => {
+      expect(at(HOLDS, blocked)).toEqual(view('locked', null, 'blocked', 2, HOLDS, null));
+      expect(at(400 * DAY, blocked, OFF)).toEqual(view('locked', null, 'blocked', 2, 400 * DAY, null));
+      expect(licenceStatus({ policy: ON, token: blocked, first: FIRST, now: 400 * DAY, trial: false })).toEqual(view('locked', null, 'blocked', 2, 400 * DAY, null));
+      // A plain `locked` token past its hold is `unchecked`, as before.
+      expect(at(HOLDS, locked)).toEqual(view('locked', null, 'unchecked', 2, HOLDS, null));
+    });
+
+    it('locks a build from before step 94c4 too (a frozen copy of its `licenceStatus`), online and offline, where the rule is off too', () => {
+      // Its schema drops `blocked` (protocol's licence.test.ts, the 3da5dda5 copy): it reads plain `locked`.
+      const old = (now: number, policy: PolicyLicence, trialOn = true) => licenceStatus90185ec4({ policy, token: locked, first: FIRST, now, trial: trialOn });
+      expect(old(21 * DAY, ON)).toMatchObject({ state: 'locked', reason: 'over', changesAt: HOLDS });
+      expect(old(21 * DAY, OFF)).toMatchObject({ state: 'locked', reason: 'over' });
+      expect(old(21 * DAY, ON, false)).toMatchObject({ state: 'locked', reason: 'no-trial' });
+      // Offline past the token's hold: still locked, where the rule locks and where it is off.
+      expect(old(HOLDS, ON)).toMatchObject({ state: 'locked', reason: 'unchecked', changesAt: null });
+      expect(old(400 * DAY, OFF)).toMatchObject({ state: 'locked', reason: 'unchecked', changesAt: null });
+      // The copy is today's code without the block: the same answers as today's for a plain lock.
+      for (const now of [21 * DAY, HOLDS, 400 * DAY]) for (const policy of [ON, OFF]) expect(old(now, policy)).toEqual(at(now, locked, policy));
     });
   });
 

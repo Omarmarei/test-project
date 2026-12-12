@@ -96,8 +96,8 @@ describe('the about pages (RELAY step 40d)', () => {
       expect(nav.top.zone('actions')).toMatchObject({ count: DOC_BUTTONS.length });
       expect(page.doc.value).toBe(i === 1 ? 'terms' : 'privacy');
       expect(page.page.value).toBe(0);
-      // Privacy: 15 pages since step 87h's two on a buyer's email. Terms: 11 since step 90e's country price.
-      expect(page.pages(page.doc.value)).toBe(i === 1 ? 11 : 15);
+      // Privacy: 15 pages since step 87h's two on a buyer's email, 16 since step 94c6's licence check. Terms: 11 since step 90e's country price.
+      expect(page.pages(page.doc.value)).toBe(i === 1 ? 11 : 16);
     }
   });
 
@@ -111,16 +111,16 @@ describe('the about pages (RELAY step 40d)', () => {
     nav.handle('OK');
     expect(page.page.value).toBe(0);
     nav.top.focus('actions', 1);
-    for (let n = 1; n <= 14; n++) {
+    for (let n = 1; n <= 15; n++) {
       nav.handle('OK');
       expect(page.page.value).toBe(n);
     }
     // Next on the last page does nothing.
     nav.handle('OK');
-    expect(page.page.value).toBe(14);
+    expect(page.page.value).toBe(15);
     nav.top.focus('actions', 0);
     nav.handle('OK');
-    expect(page.page.value).toBe(13);
+    expect(page.page.value).toBe(14);
     nav.top.focus('actions', 2);
     nav.handle('OK');
     expect(nav.snapshot()).toMatchObject({ screen: ABOUT_SCREEN, index: 2 });
@@ -166,6 +166,30 @@ describe('the about views', () => {
     expect(textOf(byTestId(view, 'about-credits')[0])).toBe('City names and coordinates: GeoNames (geonames.org), CC BY 4.0 (creativecommons.org/licenses/by/4.0), filtered and changed by Lablo; provided as is.');
     expect(textOf(view).indexOf('GeoNames')).toBeGreaterThan(textOf(view).indexOf('It provides no channels'));
     expect(textOf(byTestId(arView, 'about-credits')[0])).toContain('GeoNames');
+  });
+
+  it('draws the TV ID left to right under the version once the TV has one (step 94c4)', () => {
+    expect(byTestId(AboutInfoView({ i18n: en, version: '1.2.3', button: () => idle }), 'about-tv-id')).toHaveLength(0);
+    const view = AboutInfoView({ i18n: en, version: '1.2.3', tvId: '7KQ-2MD-X9F', button: () => idle });
+    expect(textOf(byTestId(view, 'about-tv-id')[0])).toBe('TV ID 7KQ-2MD-X9F');
+    const id = walk(byTestId(view, 'about-tv-id')[0]).find((n) => propsOf(n)['dir'] === 'ltr');
+    expect(textOf(id)).toBe('7KQ-2MD-X9F');
+    expect(propsOf(id)['translate']).toBe(false);
+    const order = walk(view)
+      .map((one) => propsOf(one)['data-testid'])
+      .filter((one) => one === 'about-version' || one === 'about-tv-id');
+    expect(order).toEqual(['about-version', 'about-tv-id']);
+    expect(textOf(byTestId(AboutInfoView({ i18n: ar, version: '1.2.3', tvId: '7KQ-2MD-X9F', button: () => idle }), 'about-tv-id')[0])).toBe('معرّف التلفاز 7KQ-2MD-X9F');
+  });
+
+  it('reads the TV ID from main’s licence view at each paint (step 94c4)', () => {
+    const held: { id?: string } = {};
+    const nav = createNavigator({ root: { id: 'settings', zones: [{ kind: 'list', id: 'rows', axis: 'vertical', count: 1 }] }, rootBack: 'exit-dialog', exit: () => undefined, exitDialog: () => undefined });
+    const page = createAboutPage({ nav, tvId: () => held.id });
+    expect(page.tvId()).toBeNull();
+    held.id = '7KQ-2MD-X9F';
+    expect(page.tvId()).toBe('7KQ-2MD-X9F');
+    expect(createAboutPage({ nav }).tvId()).toBeNull();
   });
 
   it("draws a document's section: the title, the draft mark, the heading, the paragraphs, the page counter and three buttons", () => {

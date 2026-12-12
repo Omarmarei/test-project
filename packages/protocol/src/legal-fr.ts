@@ -87,6 +87,7 @@ function terms(k: LegalFacts): LegalDoc {
         paragraphs: [
           'N’utilisez pas Lablo pour regarder, copier ou partager du contenu que vous n’avez pas le droit d’utiliser, ni pour contourner une protection qui s’y applique.',
           'N’utilisez pas Lablo pour attaquer, surcharger ou sonder nos serveurs, et ne revendez ni l’application ni ses services de sauvegarde et de jumelage.',
+          'Nous pouvons bloquer une télé, ou geler un code Lablo et donc toutes ses télés, s’ils servent en violation de ces conditions, par exemple un code partagé bien au-delà de ses télés. Une télé bloquée se verrouille, ses Paramètres et le soutien restant ouverts; écrivez-nous si vous croyez à une erreur.',
         ],
       },
       {
@@ -187,6 +188,14 @@ function privacy(k: LegalFacts): LegalDoc {
         paragraphs: [
           'Pour chaque télé, notre serveur de licences conserve un hachage de son ID de licence et d’un secret, qui ne peuvent pas être reliés à sa sauvegarde ni à son ID d’appareil, avec le type de télé, le jour où elle a été vue pour la première fois, ainsi que le jour où son essai a commencé et son pays.',
           `Pour chaque code Lablo${NB}: un ID haché, la marque et le modèle de chaque télé, scellés pour que seules les télés du code puissent les lire, et le moment où des télés ont été retirées.`,
+        ],
+      },
+      {
+        heading: 'Ce que note chaque vérification de licence',
+        paragraphs: [
+          `L’ID de télé affiché dans les Paramètres est le début du hachage de votre dossier de licence${NB}: citez-le au soutien.`,
+          'Chaque vérification note sa date, la version de l’application, le pays de la télé selon son adresse Internet et selon sa boutique, et si cette adresse est sur une liste de réseaux VPN et de centres de données. Seule la dernière valeur est gardée, jamais l’adresse.',
+          `Chaque pays d’où la télé a vérifié est gardé ${k.retention.country}${NB}jours après la dernière vérification de là, pour repérer une licence utilisée dans plusieurs pays. Des blocages, gels et codes essayés en vain, nous ne gardons que dates et comptes.`,
         ],
       },
       {

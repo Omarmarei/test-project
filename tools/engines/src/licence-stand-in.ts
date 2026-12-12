@@ -126,6 +126,8 @@ interface StandInToken {
   readonly at?: number;
   /** What the TV's Lablo code holds (the token's `codeLicence`, step 90b3), sent as given; none by default. */
   readonly codeLicence?: CodeLicence;
+  /** A `locked` token's `blocked` (step 94c4): the panel blocked this TV or froze its household. */
+  readonly blocked?: true;
 }
 
 /** What the next checks get: a token's state, or a status. */
@@ -464,7 +466,7 @@ export class LicenceStandIn {
     if ('status' in next) return [next.status, '{"error":"stand-in"}'];
     const serverNow = next.at ?? this.now();
     const base = { v: 1, tvIdHash: tokenHash(tvId), state: next.state, seats: next.seats ?? 0, serverNow, expiresAt: serverNow + (next.holdMs ?? HOLD_MS), ...(next.codeLicence === undefined ? {} : { codeLicence: next.codeLicence }) };
-    const doc = next.state === 'trial' ? { ...base, trialEnds: next.trialEnds } : next.state === 'licensed' ? { ...base, licence: next.licence } : base;
+    const doc = next.state === 'trial' ? { ...base, trialEnds: next.trialEnds } : next.state === 'licensed' ? { ...base, licence: next.licence } : next.state === 'locked' && next.blocked === true ? { ...base, blocked: true } : base;
     return [200, JSON.stringify(signLicenceToken(JSON.stringify(doc), DEV_KEYS.secretKey))];
   }
 }

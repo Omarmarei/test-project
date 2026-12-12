@@ -430,6 +430,17 @@ describe('a TV’s QR (POST /v1/licence/order with a household, step 78w4a)', ()
     expect(await client.webOrder.count()).toBe(1);
   });
 
+  it('answers 403 `blocked` for a frozen household, writing nothing, and the widget again once it is unfrozen; a plain website order stays open (step 94c3a)', async () => {
+    const { home } = await seatedHome();
+    await client.household.update({ where: { id: home.householdId }, data: { frozenAt: new Date() } });
+    const refused = await order({ product: 'home', lang: 'en', household: home.householdId });
+    expect([refused.status, await refused.json()]).toStrictEqual([403, { error: 'blocked' }]);
+    expect(await written()).toStrictEqual([0, 0, 0]);
+    expect((await order({ product: 'home', lang: 'en' })).status).toBe(201);
+    await client.household.update({ where: { id: home.householdId }, data: { frozenAt: null } });
+    expect((await order({ product: 'home', lang: 'en', household: home.householdId })).status).toBe(201);
+  });
+
   it('answers 404 for a household the server doesn’t know, while the sale is off, or with no price there; 400 for a malformed one', async () => {
     const { home } = await seatedHome();
     const stranger = householdKeys(new Uint8Array(randomBytes(32))).householdId;

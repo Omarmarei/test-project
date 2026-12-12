@@ -12,6 +12,7 @@ import { emailHeldFor } from '../server/email-held';
 import { guardedAction } from '../server/guarded';
 import { addPasskeyFinish, addPasskeyStart, signOut, signOutEverywhere, stepUpStart, stepUpWithCode, stepUpWithPasskey } from '../server/security';
 import { loginStart, loginWithCode, loginWithPasskey, setupFinish, setupStart } from '../server/sign-in';
+import { closeFlag } from '../server/watch';
 
 // --- /setup and /login: no session yet --------------------------------------------------------
 
@@ -81,6 +82,28 @@ export const forgetAction = guardedAction('write', 'email.forget', ({ deps, sess
 
 // A reveal of personal data: a fresh step-up, and an audit row by the address's keyed hash.
 export const emailHeldAction = guardedAction('write', 'email.held', ({ deps, session }, input) => emailHeldFor(deps, session, panelMainDb(), input));
+
+// --- Block a TV and freeze a household (step 94c3b) ---------------------------------------------
+
+export const blockPreviewAction = guardedAction('session', 'tv.block.preview', (_context, input) => previewWrite('block', panelMainDb(), input));
+
+export const blockAction = guardedAction('write', 'tv.block', ({ deps, session }, input) => doWrite('block', deps, session, panelMainDb(), input));
+
+export const unblockPreviewAction = guardedAction('session', 'tv.unblock.preview', (_context, input) => previewWrite('unblock', panelMainDb(), input));
+
+export const unblockAction = guardedAction('write', 'tv.unblock', ({ deps, session }, input) => doWrite('unblock', deps, session, panelMainDb(), input));
+
+export const freezePreviewAction = guardedAction('session', 'household.freeze.preview', (_context, input) => previewWrite('freeze', panelMainDb(), input));
+
+export const freezeAction = guardedAction('write', 'household.freeze', ({ deps, session }, input) => doWrite('freeze', deps, session, panelMainDb(), input));
+
+export const unfreezePreviewAction = guardedAction('session', 'household.unfreeze.preview', (_context, input) => previewWrite('unfreeze', panelMainDb(), input));
+
+export const unfreezeAction = guardedAction('write', 'household.unfreeze', ({ deps, session }, input) => doWrite('unfreeze', deps, session, panelMainDb(), input));
+
+// --- The abuse watch (step 94c5): Close writes only the panel's own database ------------------
+
+export const closeWatchAction = guardedAction('write', 'watch.close', ({ deps, session }, input) => closeFlag(deps, session, input));
 
 // --- Factor changes: a fresh step-up ----------------------------------------------------------
 

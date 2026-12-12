@@ -11,8 +11,8 @@ import { ENGLISH } from '../../i18n/english';
 import { LICENCE_LOCK_SCREEN } from '../licence-lock';
 import type { LicenceView } from '../licence-schedule';
 import { createLicenceCheck, createLicencePage } from './licence-page';
-import { LICENCE_EXIT_SCREEN, LOCK_ACTIONS, createLockCard } from './lock-card';
-import { LockCardView, lockLine } from './LockCard';
+import { BLOCKED_ACTIONS, LICENCE_EXIT_SCREEN, LOCK_ACTIONS, createLockCard, lockActions } from './lock-card';
+import { LockCardView, lockLine, tvIdLine } from './LockCard';
 
 // RELAY step 72c: licence.js's lock card. It says why Lablo is locked and what stays open, and
 // offers Buy, "I already have a licence" (in 72c both open the Licence page), "Check now" (shared
@@ -101,6 +101,44 @@ describe('the lock card’s state', () => {
     card.open();
     expect(nav.snapshot()).toMatchObject({ screen: 'licence-lock', zone: 'actions', index: 0 });
     expect(card.reason.value).toBe('no-trial');
+  });
+
+  it('a blocked TV’s card (step 94c4): "Check now" and Settings only, opening on "Check now"', () => {
+    expect(BLOCKED_ACTIONS).toEqual(['check', 'settings']);
+    expect(lockActions('blocked')).toEqual(['check', 'settings']);
+    expect(lockActions('over')).toEqual(LOCK_ACTIONS);
+    const { nav, card, asks, calls } = setup('blocked');
+    card.open();
+    expect(nav.snapshot()).toMatchObject({ screen: 'licence-lock', zone: 'actions', index: 0 });
+    expect(nav.top.zone('actions')).toMatchObject({ count: 2 });
+    nav.handle('OK');
+    expect(asks).toHaveLength(1);
+    nav.handle('RIGHT');
+    nav.handle('OK');
+    // The second button is Settings, never "I already have a licence" (the page).
+    expect(calls).toEqual(['settings']);
+    nav.handle('RIGHT');
+    expect(nav.snapshot()).toMatchObject({ index: 1 });
+  });
+
+  it('a reason that turns blocked while the card is open drops Buy and "I already have a licence", and comes back with them', () => {
+    const { nav, card, locked, calls } = setup('over');
+    card.open();
+    nav.handle('RIGHT');
+    expect(nav.snapshot()).toMatchObject({ index: 1 });
+    locked.value = 'blocked';
+    expect(nav.top.zone('actions')).toMatchObject({ count: 2 });
+    expect(nav.snapshot()).toMatchObject({ screen: 'licence-lock', index: 0 });
+    nav.handle('RIGHT');
+    nav.handle('OK');
+    expect(calls).toEqual(['settings']);
+    // Unblocked, and the trial ended meanwhile: the four buttons again, on "Check now".
+    locked.value = 'over';
+    expect(nav.top.zone('actions')).toMatchObject({ count: 4 });
+    expect(nav.snapshot()).toMatchObject({ index: 2 });
+    nav.handle('RIGHT');
+    nav.handle('OK');
+    expect(calls).toEqual(['settings', 'settings']);
   });
 
   it('Buy and "I already have a licence" open the Licence page (72c; then 74a’s and 73b’s screens); Back returns to the card', () => {
@@ -256,7 +294,22 @@ describe('the lock card’s words', () => {
     expect([ENGLISH['lock.buy'], ENGLISH['lock.have'], ENGLISH['lock.open']]).toEqual(['Buy', 'I already have a licence', 'Settings, Check the connection, Help and your backup stay open.']);
     // Decision 20 (step 90b3): a TV locked `over` is always past its own free trial.
     expect(ENGLISH['lock.over']).toBe('Your free trial has ended. Buy a licence to keep watching, or add this TV to a licence you have.');
-    for (const key of ['lock.buy', 'lock.have', 'lock.open', 'lock.over', 'lock.noTrial', 'licence.noTrial', 'licence.oneElsewhere', 'licence.onesElsewhere'] as const) expect(AR[key], key).not.toMatch(/[A-Za-z]/);
+    for (const key of ['lock.buy', 'lock.have', 'lock.open', 'lock.over', 'lock.noTrial', 'licence.noTrial', 'licence.oneElsewhere', 'licence.onesElsewhere', 'lock.blockedTitle', 'licence.blocked', 'settings.tvId'] as const) expect(AR[key], key).not.toMatch(/[A-Za-z]/);
+    expect(AR['licence.tvIdLine'].replace('{id}', '')).not.toMatch(/[A-Za-z]/);
+  });
+
+  it('says a blocked TV is blocked, and how to reach support with its ID (step 94c4)', () => {
+    expect(lockLine(en, 'blocked')).toBe(ENGLISH['licence.blocked']);
+    expect(lockLine(ar, 'blocked')).toBe(AR['licence.blocked']);
+    expect(ENGLISH['lock.blockedTitle']).toBe('This TV is blocked');
+    expect(ENGLISH['licence.blocked']).toBe("Lablo has blocked this TV. If you think this is a mistake, send a report to support from Settings and include this TV's ID.");
+    expect(tvIdLine(en, '7KQ-2MD-X9F')).toBe("This TV's ID: 7KQ-2MD-X9F");
+    expect(tvIdLine(en, undefined)).toBeNull();
+    // The app isolates the ID: Arabic draws it left to right inside the sentence.
+    const isolated = appI18n('ar-SA');
+    const line = tvIdLine(isolated, '7KQ-2MD-X9F')!;
+    expect(line).toContain('7KQ-2MD-X9F');
+    expect(line).not.toBe(tvIdLine(ar, '7KQ-2MD-X9F'));
   });
 });
 
@@ -310,6 +363,28 @@ describe('the lock card as drawn', () => {
     expect(propsOf(line)['data-tone']).toBe('warn');
     expect(propsOf(byTestId(v, 'exit-dialog')[0])['title']).toBe(AR['exit.title']);
     expect(['exit-stay', 'exit-leave'].map((id) => propsOf(byTestId(v, id)[0])['label'])).toEqual([AR['exit.stay'], AR['exit.confirm']]);
+  });
+
+  it('draws a blocked TV’s card (step 94c4): its title, why, the TV ID, then "Check now" and Settings; no Buy, no join, no "One elsewhere"', () => {
+    const v = LockCardView({ i18n: en, reason: 'blocked', check: 'idle', exit: false, button: () => idle, exitButton: () => idle, elsewhere: ENGLISH['licence.oneElsewhere'], tvId: '7KQ-2MD-X9F' });
+    expect(propsOf(byTestId(v, 'licence-lock')[0])['data-reason']).toBe('blocked');
+    expect(textOf(byTestId(v, 'licence-lock-title'))).toBe('This TV is blocked');
+    expect(textOf(byTestId(v, 'licence-lock-line'))).toBe(ENGLISH['licence.blocked']);
+    expect(textOf(byTestId(v, 'licence-lock-tv-id'))).toBe("This TV's ID: 7KQ-2MD-X9F");
+    expect(byTestId(v, 'licence-lock-elsewhere')).toHaveLength(0);
+    expect(byTestId(v, 'lock-buy')).toHaveLength(0);
+    expect(byTestId(v, 'lock-have')).toHaveLength(0);
+    expect(['lock-check', 'lock-settings'].map((id) => propsOf(byTestId(v, id)[0])['label'])).toEqual(['Check now', 'Settings']);
+    expect(propsOf(byTestId(v, 'lock-check')[0])['variant']).toBe('primary');
+    // A kids viewer's: "Who's watching?" second; a card that isn't blocked shows no ID.
+    const kids = LockCardView({ i18n: ar, reason: 'blocked', check: 'idle', exit: false, button: () => idle, exitButton: () => idle, who: true, tvId: '7KQ-2MD-X9F' });
+    expect(propsOf(byTestId(kids, 'lock-who')[0])['label']).toBe(AR['viewers.switch']);
+    expect(textOf(byTestId(kids, 'licence-lock-title'))).toBe(AR['lock.blockedTitle']);
+    const over = LockCardView({ i18n: en, reason: 'over', check: 'idle', exit: false, button: () => idle, exitButton: () => idle, tvId: '7KQ-2MD-X9F' });
+    expect(byTestId(over, 'licence-lock-tv-id')).toHaveLength(0);
+    // No keys yet: no ID line.
+    const none = LockCardView({ i18n: en, reason: 'blocked', check: 'idle', exit: false, button: () => idle, exitButton: () => idle });
+    expect(byTestId(none, 'licence-lock-tv-id')).toHaveLength(0);
   });
 
   it('pseudo-localizes in en-XA', () => {

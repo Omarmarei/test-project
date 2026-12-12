@@ -1,5 +1,6 @@
 import { createHash, randomBytes } from 'node:crypto';
 import type { LicenceKeys } from '@lablo/crypto';
+import { RETENTION_DAYS } from '@lablo/protocol/legal-common';
 import { licenceKeys, signKeyPairFromSeed, toBase64Url } from '@lablo/crypto';
 import pg from 'pg';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, inject, it, vi } from 'vitest';
@@ -12,7 +13,7 @@ import { DAILY_LIMITS, dailyJob } from '../src/server/daily';
 import { createDb } from '../src/server/db';
 import { DIAG_TTL_MS } from '../src/server/diag';
 import type { LicenceDeps } from '../src/server/licence';
-import { licenceRoute, newVoucherCode, paymentwallPingback, redeemLicence, voucherHash } from '../src/server/licence';
+import { licenceRoute, newVoucherCode, paymentwallPingback, redeemLicence, TV_COUNTRY_KEEP_MS, voucherHash } from '../src/server/licence';
 import type { Mail, MailSetup } from '../src/server/mail';
 import { MemoryMailSender, resetMailSetup } from '../src/server/mail';
 import { MailMeter } from '../src/server/mail-meter';
@@ -102,6 +103,7 @@ function counts(changes: Partial<DailyCounts> = {}): DailyCounts {
     telemetry: 0,
     diag: 0,
     remoteCodes: 0,
+    tvCountries: 0,
     ...changes,
   };
 }
@@ -192,7 +194,7 @@ const mailedCodes = (to: string = BUYER): string[] =>
     .map((mail) => mail.text.split('\n').find((line) => /^[0-9A-Z]{4} [0-9A-Z]{4} [0-9A-Z]{4}$/.test(line)) ?? '')
     .reverse();
 
-const TABLES = ['BuyerMail', 'BuyerReminder', 'WebOrder', 'Licence', 'Seat', 'Household', 'Voucher', 'Trial', 'Subscriber', 'TelemetryEvent', 'DiagReport', 'RemoteCode'];
+const TABLES = ['BuyerMail', 'BuyerReminder', 'WebOrder', 'Licence', 'Seat', 'Household', 'Voucher', 'TvCountry', 'Trial','Subscriber', 'TelemetryEvent', 'DiagReport', 'RemoteCode'];
 async function wipe(): Promise<void> {
   for (const table of TABLES) await raw.query(`DELETE FROM "${table}"`);
 }
@@ -515,6 +517,23 @@ describe('the routes’ own sweeps, so that a quiet site keeps nothing past its 
     expect(await client.telemetryEvent.count()).toBe(1);
     expect((await client.diagReport.findMany({ select: { code: true } })).map((row) => row.code)).toStrictEqual(['D-NEW']);
     expect((await client.remoteCode.findMany({ select: { codeHash: true } })).map((row) => row.codeHash)).toStrictEqual(['r-new']);
+    expect(await run()).toStrictEqual(counts());
+  });
+
+  it("deletes a TV's countries not seen for the privacy text's 365 days, even when the TV checks no more; keeps the TV and its newer countries (step 94c6)", async () => {
+    expect(TV_COUNTRY_KEEP_MS).toBe(RETENTION_DAYS.country * DAY);
+    expect(RETENTION_DAYS.country).toBe(365);
+    const at = (ms: number) => new Date(clock - ms);
+    await client.trial.createMany({ data: [{ tvIdHash: 'tv-quiet', secretHash: 's1', platform: 'webos' }, { tvIdHash: 'tv-other', secretHash: 's2', platform: 'tizen' }] });
+    const seen = (tvIdHash: string, country: string, lastSeen: Date) => ({ tvIdHash, country, firstSeen: at(500 * DAY), lastSeen });
+    await client.tvCountry.createMany({
+      data: [seen('tv-quiet', 'EG', at(TV_COUNTRY_KEEP_MS + 1)), seen('tv-quiet', 'SA', at(TV_COUNTRY_KEEP_MS)), seen('tv-other', 'AE', at(TV_COUNTRY_KEEP_MS + DAY)), seen('tv-other', 'US', at(DAY))],
+    });
+    expect(await run({}, { ...DAILY_LIMITS, sweep: 1 })).toStrictEqual(counts({ tvCountries: 1 }));
+    expect(await run()).toStrictEqual(counts({ tvCountries: 1 }));
+    const left = await client.tvCountry.findMany({ select: { tvIdHash: true, country: true }, orderBy: [{ tvIdHash: 'asc' }, { country: 'asc' }] });
+    expect(left).toStrictEqual([{ tvIdHash: 'tv-other', country: 'US' }, { tvIdHash: 'tv-quiet', country: 'SA' }]);
+    expect(await client.trial.count()).toBe(2);
     expect(await run()).toStrictEqual(counts());
   });
 });

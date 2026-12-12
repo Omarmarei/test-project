@@ -101,7 +101,7 @@ export function AboutListView({ i18n, item }: { i18n: AppI18n; item: (index: num
 }
 
 /** The info page as drawn, hook-free. */
-export function AboutInfoView({ i18n, version, button }: { i18n: AppI18n; version: string | null; button: (index: number) => ItemBinding }) {
+export function AboutInfoView({ i18n, version, tvId = null, button }: { i18n: AppI18n; version: string | null; tvId?: string | null; button: (index: number) => ItemBinding }) {
   const { t } = i18n;
   const legal = textOf(i18n);
   const chrome = legal.chrome;
@@ -117,6 +117,14 @@ export function AboutInfoView({ i18n, version, button }: { i18n: AppI18n; versio
             <span>{local(i18n, chrome.version)} </span>
             <span class="help__address" dir="ltr" translate={false}>
               {version}
+            </span>
+          </p>
+        )}
+        {tvId === null ? null : (
+          <p class="help__p help__mail" data-testid="about-tv-id">
+            <span>{t('settings.tvId')} </span>
+            <span class="help__address" dir="ltr" translate={false}>
+              {tvId}
             </span>
           </p>
         )}
@@ -173,7 +181,7 @@ export function AboutListPage({ i18n, binding }: { i18n: AppI18n; binding: Focus
 
 export function AboutInfoPage({ i18n, binding, page }: { i18n: AppI18n; binding: FocusBinding; page: AboutPage }) {
   const buttons = useZone(binding, binding.nav.top, 'actions');
-  return <AboutInfoView i18n={i18n} version={page.version} button={(i) => buttons.item(i)} />;
+  return <AboutInfoView i18n={i18n} version={page.version} tvId={page.tvId()} button={(i) => buttons.item(i)} />;
 }
 
 export function AboutDocPage({ i18n, binding, page }: { i18n: AppI18n; binding: FocusBinding; page: AboutPage }) {

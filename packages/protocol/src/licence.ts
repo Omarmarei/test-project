@@ -124,8 +124,11 @@ const appFields = { platform: z.enum(LICENCE_PLATFORMS), appVersion, trial: z.op
 /**
  * `POST /v1/licence/check`, at the first paint and every 12 h: registers the TV the first time,
  * then answers its token. The country comes from the request's geo header, as for the config.
+ * `storeCountry` (RELAY step 94c2) is the country the TV's own store says it is in (Samsung's
+ * service country), two capital letters; the server keeps the latest, for the admin panel's VPN
+ * sign. Optional: a build that doesn't send it, or an LG, still checks.
  */
-export const licenceCheckRequestSchema = z.object({ ...tvFields, ...appFields });
+export const licenceCheckRequestSchema = z.object({ ...tvFields, ...appFields, storeCountry: z.optional(country) });
 export type LicenceCheckRequest = z.infer<typeof licenceCheckRequestSchema>;
 
 /** `POST /v1/licence/redeem`: a voucher (a beta tester's Home, a reviewer's). */
@@ -282,13 +285,15 @@ const MAX_TOKEN_MS = LICENCE_TOKEN_MAX_DAYS * 86400000;
 /**
  * The token's doc. `trial` carries its end; `licensed` its licence; `locked` and `exempt` (the
  * lock is off for this TV's store and country) nothing more. A field an older app doesn't know
- * is dropped; a new state needs a new `v`.
+ * is dropped; a new state needs a new `v`. **`blocked`** (RELAY step 94c3a): the admin panel
+ * blocked this TV or froze its household, so it is `locked` with `blocked: true`, never a new
+ * state: a build that doesn't know the field drops it and locks.
  */
 export const licenceTokenDocSchema = z
   .discriminatedUnion('state', [
     z.object({ ...tokenFields, state: z.literal('trial'), trialEnds: epochMs }),
     z.object({ ...tokenFields, state: z.literal('licensed'), licence: licenceSchema }),
-    z.object({ ...tokenFields, state: z.literal('locked') }),
+    z.object({ ...tokenFields, state: z.literal('locked'), blocked: z.optional(z.literal(true)) }),
     z.object({ ...tokenFields, state: z.literal('exempt') }),
   ])
   .check(

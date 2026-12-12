@@ -28,10 +28,18 @@ import type { LicenceCheck, LicenceChecker } from './licence-page';
 
 /** The card's buttons, in order. */
 export const LOCK_ACTIONS = ['buy', 'have', 'check', 'settings'] as const;
+export type LockAction = (typeof LOCK_ACTIONS)[number];
+/** A blocked TV's buttons (step 94c4): nothing to buy or join, only "Check now" and Settings (or "Who's watching?"). */
+export const BLOCKED_ACTIONS: readonly LockAction[] = ['check', 'settings'];
 /** "Exit Lablo?" over the card. */
 export const LICENCE_EXIT_SCREEN = 'licence-exit';
 
-const ACTIONS: readonly ZoneSpec[] = [{ kind: 'list', id: 'actions', axis: 'horizontal', count: LOCK_ACTIONS.length }];
+/** The card's buttons for `reason`. */
+export function lockActions(reason: LicenceLockReason | null): readonly LockAction[] {
+  return reason === 'blocked' ? BLOCKED_ACTIONS : LOCK_ACTIONS;
+}
+
+const actionsZone = (reason: LicenceLockReason | null): ZoneSpec => ({ kind: 'list', id: 'actions', axis: 'horizontal', count: lockActions(reason).length });
 const EXIT_BUTTONS: readonly ZoneSpec[] = [{ kind: 'list', id: 'buttons', axis: 'horizontal', count: 2 }];
 
 export interface LockCardOptions {
@@ -89,6 +97,7 @@ export function createLockCard(options: LockCardOptions): LockCard {
   };
 
   let card: Screen | null = null;
+  let watching: (() => void) | null = null;
   return {
     reason: options.locked,
     view: options.view,
@@ -99,9 +108,10 @@ export function createLockCard(options: LockCardOptions): LockCard {
     },
     open() {
       check.opened();
+      if (watching !== null) watching();
       const screen = nav.push({
         id: LICENCE_LOCK_SCREEN,
-        zones: ACTIONS,
+        zones: [actionsZone(options.locked.peek())],
         onIntent: (intent) => {
           if (intent !== 'BACK') return false;
           if (options.rootBack === 'platform-back') options.leave();
@@ -109,7 +119,8 @@ export function createLockCard(options: LockCardOptions): LockCard {
           return true;
         },
         onSelect: (focus) => {
-          const action = LOCK_ACTIONS[focus.index];
+          // The buttons as drawn now: a check that answers `blocked` while the card is open drops Buy and "I already have a licence".
+          const action = lockActions(options.locked.peek())[focus.index];
           if (action === 'check') check.run();
           else if (action === 'settings') (options.who ?? options.settings)();
           else if (action === 'have' && options.have !== undefined) options.have();
@@ -118,7 +129,19 @@ export function createLockCard(options: LockCardOptions): LockCard {
         },
       });
       card = screen;
-      if (options.locked.peek() === 'unchecked') screen.focus('actions', LOCK_ACTIONS.indexOf('check'));
+      const reason = options.locked.peek();
+      if (reason === 'unchecked' || reason === 'blocked') screen.focus('actions', lockActions(reason).indexOf('check'));
+      // The zone's count follows the reason (step 94c4): `screen.update` keeps the focus in range.
+      let was = reason;
+      watching = options.locked.subscribe((now) => {
+        if (!screen.open || (now === 'blocked') === (was === 'blocked')) {
+          was = now;
+          return;
+        }
+        was = now;
+        screen.update(actionsZone(now));
+        screen.focus('actions', lockActions(now).indexOf('check'));
+      });
     },
   };
 }

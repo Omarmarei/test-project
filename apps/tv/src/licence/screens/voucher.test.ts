@@ -145,6 +145,8 @@ describe('the voucher: its text', () => {
     expect(voucherNotice(answer('unknown'))).toBe('unknown');
     expect(voucherNotice(answer('used'))).toBe('used');
     expect(voucherNotice(answer('country'))).toBe('country');
+    // A TV blocked before it knew (step 94c4): the check that follows shows the blocked lock.
+    expect(voucherNotice(answer('blocked'))).toBe('blocked');
     for (const failure of ['network', 'timeout', 'status', 'rate', 'refused', 'conflict', 'too-large', 'bad-token', 'storage'] as const) expect(voucherNotice(answer(failure)), failure).toBe('failed');
     expect(voucherNotice(null)).toBe('failed');
   });

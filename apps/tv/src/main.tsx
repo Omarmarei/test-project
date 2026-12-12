@@ -272,7 +272,7 @@ const neverOnline = readNeverOnline(location.search, __NEVER_ONLINE_LOCK__, __PL
 const licence = createLicenceSchedule({
   engine: { checkLicence: (request, onCached) => dataEngine().checkLicence(request, onCached) },
   request: () =>
-    consentCall().then(({ consent, call }) => ({ base: call.base, platform: __PLATFORM__, appVersion: __APP_VERSION__, appId: call.appId, secret: call.secret, declined: declinedOf(consent) })),
+    Promise.all([consentCall(), platform.storeCountry === undefined ? null : platform.storeCountry()]).then(([{ consent, call }, storeCountry]) => ({ base: call.base, platform: __PLATFORM__, appVersion: __APP_VERSION__, appId: call.appId, secret: call.secret, declined: declinedOf(consent), storeCountry })),
   policy: computed(() => licencePolicyOf(config.last.value, neverOnline)),
   lifecycle: (listener) => platform.onLifecycle(listener),
 });

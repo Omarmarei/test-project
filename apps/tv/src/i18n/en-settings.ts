@@ -187,6 +187,7 @@ export const EN_SETTINGS = {
   'settings.telemetryFailed': "Couldn't change it. Try again.",
   // The diagnostics report (step 33d2): OK sends it; the line under it, then the support code beside its name.
   'settings.report': 'Send a report to support',
+  'settings.tvId': 'TV ID',
   'settings.reportHint': "Your TV's model, the app's state and recent errors, never your links or logins",
   'settings.reportSending': 'Sending…',
   'settings.reportSent': 'Your support code: give it to support with your question',

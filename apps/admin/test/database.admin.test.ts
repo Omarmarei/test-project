@@ -63,7 +63,7 @@ describe('the admin migrations', () => {
     expect(diff.status).toBe(0);
   });
 
-  it('make the panel’s nine tables, plus Prisma’s own', async () => {
+  it('make the panel’s ten tables, plus Prisma’s own', async () => {
     const { rows } = await raw.query<{ name: string }>("SELECT t.table_name AS name FROM information_schema.tables AS t WHERE t.table_schema = 'public'");
     expect(rows.map((row) => row.name).sort()).toStrictEqual([
       'AdminAudit',
@@ -75,6 +75,7 @@ describe('the admin migrations', () => {
       'AdminSession',
       'AdminSetup',
       'AdminTotp',
+      'WatchClosed',
       '_prisma_migrations',
     ]);
   });
@@ -87,6 +88,7 @@ describe('the admin migrations', () => {
     try {
       const deploy = prisma(['migrate', 'deploy'], withDatabase(url, second));
       expect(deploy.output).toContain('20261211140000_admin_tables');
+      expect(deploy.output).toContain('20261212200000_watch_closed');
       expect(deploy.status).toBe(0);
     } finally {
       await raw.query(`DROP DATABASE IF EXISTS ${second} WITH (FORCE)`);
@@ -131,6 +133,8 @@ describe('the panel’s runtime role, lablo_admin_app', () => {
       AdminSession: all,
       AdminSetup: ['DELETE', 'SELECT'],
       AdminTotp: all,
+      // The watch's closed flags (step 94c5): read, added and moved on, never deleted.
+      WatchClosed: ['INSERT', 'SELECT', 'UPDATE'],
     });
     const sequences = await raw.query<{ name: string; usage: boolean; update: boolean }>(
       "SELECT c.relname AS name, has_sequence_privilege($1, c.oid, 'USAGE') AS usage, has_sequence_privilege($1, c.oid, 'UPDATE') AS update FROM pg_class AS c WHERE c.relkind = 'S' ORDER BY c.relname",

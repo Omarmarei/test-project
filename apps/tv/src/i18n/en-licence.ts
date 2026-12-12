@@ -31,6 +31,8 @@ export const EN_LICENCE = {
   'licence.unchecked': "Lablo couldn't check your licence for too long. Connect the TV to the internet, then choose Check now.",
   // A TV with no free trial (RELAY step 78x1b: "Not now" to its ID). Counsel's draft (Lablo-docs/omar-checklist.md §3).
   'licence.noTrial': "This TV has no free trial, as its ID wasn't allowed when Lablo was set up.",
+  'licence.blocked': "Lablo has blocked this TV. If you think this is a mistake, send a report to support from Settings and include this TV's ID.",
+  'licence.tvIdLine': "This TV's ID: {id}",
   'licence.exemptLine': 'Lablo needs no licence here for now.',
   'licence.unknownLine': "Lablo hasn't checked your licence yet.",
   'licence.seats': 'TVs on your Lablo code: {n} of {max}',
@@ -122,6 +124,7 @@ export const EN_LICENCE = {
   // The lock card (RELAY step 72c).
   'lock.over': 'Your free trial has ended. Buy a licence to keep watching, or add this TV to a licence you have.',
   // Step 78x1b, counsel's draft (Lablo-docs/omar-checklist.md §3).
+  'lock.blockedTitle': 'This TV is blocked',
   'lock.noTrial': "This TV has no free trial, as its ID wasn't allowed when Lablo was set up. Buy a licence to watch, or add this TV to a licence you have.",
   'lock.open': 'Settings, Check the connection, Help and your backup stay open.',
   'lock.buy': 'Buy',

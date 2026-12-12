@@ -172,6 +172,7 @@ const VOUCHER_NOTICES: Readonly<Record<VoucherNotice, MessageKey>> = {
   unknown: 'licence.voucherUnknown',
   used: 'licence.voucherUsed',
   country: 'licence.voucherCountry',
+  blocked: 'licence.blocked',
   failed: 'licence.voucherFailed',
 };
 

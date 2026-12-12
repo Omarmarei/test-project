@@ -6,8 +6,9 @@
  *   its `SyncSlot`s, its buyer rows (its own and those of the website orders whose codes gave its
  *   licences: left behind, the sweep would no longer see them as used and keep them 365 days), its
  *   `BuyerReminder`s, its `PaymentStart`, its licences, its seats, and the household. `Trial`,
- *   `WebOrder` and `Voucher` rows stay. With the lock held to the end, a push in between can't leave
- *   a blob no row names.
+ *   `WebOrder` and `Voucher` rows stay, and so do its `PaymentIssue`s without its id or its TVs'
+ *   (step 94c3b). With the lock held to the end, a push in between can't leave a blob no row
+ *   names. A frozen household is refused: unfreeze it first.
  * - **Forget an email:** `forgetBuyerEmail`'s two deletions (its buyer rows, and the reminders
  *   claimed for its keyed hash), counted, plus its `Subscriber` row.
  * - **What we hold about an email:** read only; never a sealed code or a token's hash.
@@ -51,7 +52,10 @@ export function blobStoreFrom(env: Env): BlobStore | null {
 
 // --- Erase a household ---------------------------------------------------------------------------
 
-/** What an erase deletes, by table, and the sync blobs (one per slot). */
+/**
+ * What an erase deletes, by table, and the sync blobs (one per slot). `paymentIssues` are not
+ * deleted: they lose their household and TV (step 94c3b) and keep the payment's record.
+ */
 // A type alias, not an interface: the panel keeps it as a `Record<string, number>` (step 94b2).
 export type EraseCounts = {
   readonly blobs: number;
@@ -59,6 +63,7 @@ export type EraseCounts = {
   readonly buyerRows: number;
   readonly reminders: number;
   readonly paymentStarts: number;
+  readonly paymentIssues: number;
   readonly licences: number;
   readonly seats: number;
   readonly households: number;
@@ -89,9 +94,27 @@ async function ordersOf(client: Client, householdId: string): Promise<string[]> 
 /** The household's buyer rows and its orders'. */
 const buyerRowsOf = (householdId: string, orderIds: readonly string[]) => ({ OR: [{ householdId }, ...(orderIds.length === 0 ? [] : [{ orderId: { in: [...orderIds] } }])] });
 
-/** What an erase of the household would delete now, and what it warns of; null when there is no such household. */
-export async function eraseScope(client: Client, householdId: string, now: number): Promise<{ readonly counts: EraseCounts; readonly notes: EraseNotes } | null> {
-  if ((await client.household.count({ where: { id: householdId } })) === 0) return null;
+/** Its seated TVs. */
+async function seatedTvs(client: Client, householdId: string): Promise<string[]> {
+  return (await client.seat.findMany({ where: { householdId }, select: { tvIdHash: true } })).map((row) => row.tvIdHash);
+}
+
+/**
+ * The payment issues (step 94c3a) of a household and of its seated TVs: the household's own, and a
+ * seated TV's that name no household (a TV's own purchase), as the desk's licences.
+ */
+export const paymentIssuesOf = (householdId: string, tvIdHashes: readonly string[]) => ({
+  OR: [{ householdId }, ...(tvIdHashes.length === 0 ? [] : [{ householdId: null, tvIdHash: { in: [...tvIdHashes] } }])],
+});
+
+/**
+ * What an erase of the household would delete now, what it warns of, and whether it is frozen
+ * (refused then: its TVs would answer as before once their seats are gone, step 94c3b); null when
+ * there is no such household.
+ */
+export async function eraseScope(client: Client, householdId: string, now: number): Promise<{ readonly counts: EraseCounts; readonly notes: EraseNotes; readonly frozen: boolean } | null> {
+  const household = await client.household.findUnique({ where: { id: householdId }, select: { frozenAt: true } });
+  if (household === null) return null;
   const orderIds = await ordersOf(client, householdId);
   const syncSlots = await client.syncSlot.count({ where: { householdId } });
   const counts: EraseCounts = {
@@ -100,6 +123,7 @@ export async function eraseScope(client: Client, householdId: string, now: numbe
     buyerRows: await client.buyerMail.count({ where: buyerRowsOf(householdId, orderIds) }),
     reminders: await client.buyerReminder.count({ where: { owner: householdId } }),
     paymentStarts: await client.paymentStart.count({ where: { householdId } }),
+    paymentIssues: await client.paymentIssue.count({ where: paymentIssuesOf(householdId, await seatedTvs(client, householdId)) }),
     licences: await client.licence.count({ where: { householdId } }),
     seats: await client.seat.count({ where: { householdId } }),
     households: 1,
@@ -108,7 +132,7 @@ export async function eraseScope(client: Client, householdId: string, now: numbe
     paidLicences: await client.licence.count({ where: { householdId, refundedAt: null } }),
     recentPayments: await client.paymentStart.count({ where: { householdId, createdAt: { gt: new Date(now - ERASE_PAYMENT_WINDOW_MS) } } }),
   };
-  return { counts, notes };
+  return { counts, notes, frozen: household.frozenAt !== null };
 }
 
 /** The preview's counts by name (a name it lacks counts as -1, so it never matches), or null for no check (a CLI). */
@@ -124,11 +148,14 @@ function check(expected: Expected, what: string, found: number): number {
 /**
  * Erases the household inside the caller's transaction (give it `ERASE_TIMEOUT_MS`): its lock, every
  * count checked against the preview's before anything goes, its blobs, then its rows in the spec's
- * order. A blob that can't be deleted throws `BlobDeleteFailed`, so no row is deleted.
+ * order. A blob that can't be deleted throws `BlobDeleteFailed`, so no row is deleted. A household
+ * frozen since the preview throws `CountChanged` ('frozen', 0, 1): unfreeze first (step 94c3b).
+ * Its payment issues and its TVs' keep their rows without the household or the TV.
  */
 export async function eraseHouseholdIn(tx: MainTx, householdId: string, blobs: Pick<BlobStore, 'delete'>, now: number, expected: Expected): Promise<EraseCounts> {
-  const locked = await tx.$queryRaw<{ id: string }[]>`SELECT "id" FROM "Household" WHERE "id" = ${householdId} FOR UPDATE`;
+  const locked = await tx.$queryRaw<{ frozen: boolean }[]>`SELECT "frozenAt" IS NOT NULL AS "frozen" FROM "Household" WHERE "id" = ${householdId} FOR UPDATE`;
   if (locked.length === 0) throw new CountChanged('households', expected?.households ?? 1, 0);
+  if (locked[0]?.frozen === true) throw new CountChanged('frozen', 0, 1);
   const scope = await eraseScope(tx, householdId, now);
   for (const [what, n] of Object.entries(scope?.counts ?? {})) check(expected, what, n);
   const slots = await tx.syncSlot.findMany({ where: { householdId }, orderBy: { slot: 'asc' }, select: { slot: true, blob: true } });
@@ -142,12 +169,14 @@ export async function eraseHouseholdIn(tx: MainTx, householdId: string, blobs: P
     gone += 1;
   }
   const orderIds = await ordersOf(tx, householdId);
+  const tvIdHashes = await seatedTvs(tx, householdId);
   return {
     blobs: check(expected, 'blobs', gone),
     syncSlots: check(expected, 'syncSlots', (await tx.syncSlot.deleteMany({ where: { householdId } })).count),
     buyerRows: check(expected, 'buyerRows', (await tx.buyerMail.deleteMany({ where: buyerRowsOf(householdId, orderIds) })).count),
     reminders: check(expected, 'reminders', (await tx.buyerReminder.deleteMany({ where: { owner: householdId } })).count),
     paymentStarts: check(expected, 'paymentStarts', (await tx.paymentStart.deleteMany({ where: { householdId } })).count),
+    paymentIssues: check(expected, 'paymentIssues', (await tx.paymentIssue.updateMany({ where: paymentIssuesOf(householdId, tvIdHashes), data: { householdId: null, tvIdHash: null } })).count),
     licences: check(expected, 'licences', (await tx.licence.deleteMany({ where: { householdId } })).count),
     seats: check(expected, 'seats', (await tx.seat.deleteMany({ where: { householdId } })).count),
     households: check(expected, 'households', (await tx.household.deleteMany({ where: { id: householdId } })).count),

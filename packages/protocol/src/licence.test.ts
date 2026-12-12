@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { ProtocolSample, SampleSchema } from './check-samples';
 import { SAMPLE_SCHEMAS, SAMPLES } from './check-samples';
+import { licenceTokenDocSchema3da5dda5 } from './fixtures/licence-token-doc-3da5dda5';
 import {
   base64UrlLength,
   codeLicenceSchema,
@@ -159,6 +160,23 @@ describe('the voucher code', () => {
 });
 
 describe('the token', () => {
+  // Step 94c3a: the doc the server signs for a blocked TV (licence.ts `tokenFor`; the web test
+  // "answers a blocked TV's check …" pins it field by field).
+  const blockedDoc = JSON.stringify({ v: 1, tvIdHash: 'x'.repeat(42) + 'w', seats: 0, serverNow: 1_000, expiresAt: 2_000, state: 'locked', blocked: true });
+
+  it('keeps `blocked` on a locked token, and only `true` there (step 94c3a)', () => {
+    expect(licenceTokenDocSchema.parse(JSON.parse(blockedDoc))).toMatchObject({ state: 'locked', blocked: true });
+    const doc = JSON.parse(blockedDoc) as Record<string, unknown>;
+    expect(licenceTokenDocSchema.safeParse({ ...doc, blocked: false }).success).toBe(false);
+    // On another state it is a field that state doesn't know: dropped, never a block.
+    expect(licenceTokenDocSchema.parse({ ...doc, state: 'licensed', licence: { kind: 'home' } })).not.toHaveProperty('blocked');
+  });
+
+  it('reads as plain `locked` on a build from before step 94c3a (a frozen copy of its schema): the TV locks', () => {
+    const old = licenceTokenDocSchema3da5dda5.parse(JSON.parse(blockedDoc));
+    expect(old).toStrictEqual({ v: 1, tvIdHash: 'x'.repeat(42) + 'w', seats: 0, serverNow: 1_000, expiresAt: 2_000, state: 'locked' });
+  });
+
   it('fits its text limit with room to grow', () => {
     const longest = {
       v: 1,

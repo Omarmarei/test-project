@@ -12,6 +12,7 @@ import { backupCodeText, deriveHouseholdKey, householdKeys, licenceKeys, newBoxK
 import type { LicenceResult, LicenceRunRequest, RpcPort } from '@lablo/data';
 import { createLicenceClient, getValue, LICENCE_HOUSEHOLD_KEY, LICENCE_MASTER_KEY, openDatabase, STORE, transact } from '@lablo/data';
 import { LICENCE_DEV_SEED_LABEL, householdSeatRequestSchema, licenceCheckRequestSchema, licenceRedeemRequestSchema, purchaseRequestSchema } from '@lablo/protocol/licence';
+import { tvIdLabel } from '@lablo/protocol/tv-id';
 import { describe, expect, it } from 'vitest';
 import { freshFactory } from '../packages/data/src/test-support';
 import { checkBudget, formatBudget } from '../tools/build/src/budgets';
@@ -121,10 +122,11 @@ describe('the bundled licence worker', () => {
     const posts: Post[] = [];
     const first = await run(code, tv, posts, REQUEST);
     const trial = { state: 'trial', ends: NOW + 42 * DAY, reason: null, seats: 0, now: NOW, changesAt: NOW + 14 * DAY };
-    expect(first.cached).toEqual([{ status: { ...trial, changesAt: NOW + 42 * DAY }, token: 'none', failure: null, household: false }]);
-    expect(first.result).toEqual({ status: trial, token: 'fresh', failure: null, household: false });
-    // The seed is the realm's random bytes (all 7s here): kept, and its tvId sent.
+    // The seed is the realm's random bytes (all 7s here): kept, its TV ID named (step 94c4), and its tvId sent.
     const seedKeys = licenceKeys(new Uint8Array(32).fill(7));
+    const tvId = tvIdLabel(seedKeys.tvIdHash)!;
+    expect(first.cached).toEqual([{ status: { ...trial, changesAt: NOW + 42 * DAY }, token: 'none', failure: null, household: false, tvId }]);
+    expect(first.result).toEqual({ status: trial, token: 'fresh', failure: null, household: false, tvId });
     expect(posts).toHaveLength(1);
     expect([posts[0]!.url, posts[0]!.method, posts[0]!.headers]).toEqual(['http://api.test:8091/v1/licence/check', 'POST', { 'content-type': 'application/json' }]);
     expect(posts[0]!.body).toBe(`{"tvId":"${seedKeys.tvId}","secret":"${seedKeys.secret}","platform":"webos","appVersion":"1.1.0"}`);
@@ -132,7 +134,7 @@ describe('the bundled licence worker', () => {
 
     // A later worker reads the kept token first.
     const second = await run(code, tv, posts, REQUEST);
-    expect(second.cached).toEqual([{ status: trial, token: 'cached', failure: null, household: false }]);
+    expect(second.cached).toEqual([{ status: trial, token: 'cached', failure: null, household: false, tvId }]);
     expect(posts[1]!.body).toBe(posts[0]!.body);
   }, 120_000);
 
