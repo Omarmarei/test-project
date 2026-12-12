@@ -447,6 +447,12 @@ export interface PlayerOptions {
   readonly started?: (item: CatalogItem, show?: ContentKey) => void;
   /** The app's visibility (`Platform.onLifecycle`): a movie's position is saved as the app hides. */
   readonly lifecycle?: (listener: (event: LifecycleEvent) => void) => () => void;
+  /**
+   * The TV's network came back (step 42a: the app's `networkReturns`, an `online` that held): while
+   * the internet's error card (`NET-OFFLINE`) shows in the open player, and the app is not hidden,
+   * it plays again as the card's "Try again" does. Not a key, so "Still watching?" counts on.
+   */
+  readonly networkBack?: (listener: () => void) => () => void;
   /** The config's rule refusing playback (step 30c2b): read before every play, and followed while the player is open. */
   readonly refusal?: ReadonlySignal<Refusal | null>;
   /**
@@ -2148,6 +2154,19 @@ export function createPlayer(options: PlayerOptions): Player {
           }
         });
 
+  // The network came back (step 42a): the internet's card plays again by itself, the way its "Try
+  // again" does (a movie on from where it was, a channel or its programme again). Once per return:
+  // a retry that fails shows the card again, and the next return tries again.
+  const stopNetwork =
+    options.networkBack === undefined
+      ? () => undefined
+      : options.networkBack(() => {
+          const s = status.peek();
+          if (!open.peek() || hidden || refused.peek() !== null || s.state !== 'failed' || s.failure === null || s.failure.category !== 'internet') return;
+          if (film !== null) playFilm(lastAt);
+          else go(playing.peek() !== -1 ? playing.peek() : target.peek(), archive.peek());
+        });
+
   // The config's disable-playback arriving while the player is open (step 30c2b): the stream stops, the card shows.
   const stopRefusal =
     options.refusal === undefined
@@ -2307,6 +2326,7 @@ export function createPlayer(options: PlayerOptions): Player {
       endPreview(true);
       stopSlot();
       stopLifecycle();
+      stopNetwork();
       stopRefusal();
       stopBlocklist();
       guard.dispose();

@@ -347,6 +347,41 @@ test('a login given again on the same server: the player plays the new account, 
   expect(errors).toEqual([]);
 });
 
+test("the TV's network back under the internet's card: the channel plays again with no key (RELAY step 42a)", async ({ page }) => {
+  const errors = trackErrors(page);
+  /** The live stream URLs the page asked the mock for. */
+  const live: string[] = [];
+  page.on('request', (request) => {
+    const url = new URL(request.url());
+    if (url.host === host && url.pathname.indexOf('/live/') === 0) live.push(url.pathname);
+  });
+  const remote = new RemoteDriver(page);
+  await addXtreamAndWatch(remote, { host, username: U, password: P }, 'locale=en-US');
+  await remote.expectFocus('live/channels/0');
+  // The TV offline, then OK: the ladder gives up on the internet's card.
+  await page.context().setOffline(true);
+  await remote.press('OK');
+  const player = page.getByTestId('player');
+  await expect(player).toHaveAttribute('data-state', 'failed', { timeout: 20_000 });
+  await expect(page.getByTestId('player-card')).toHaveAttribute('data-category', 'internet');
+  expect(await player.getAttribute('data-failure')).toBe('NET-OFFLINE');
+  await remote.expectFocus('player/card/0');
+  const plays = Number(await player.getAttribute('data-plays'));
+  const asked = live.length;
+  // The network back, and no key: once `online` has held, the same channel plays again.
+  await page.context().setOffline(false);
+  await expect(player).toHaveAttribute('data-plays', String(plays + 1), { timeout: 10_000 });
+  await expect(page.getByTestId('player-card')).toHaveCount(0);
+  expect(await player.getAttribute('data-playing')).toBe('0');
+  await remote.expectFocus('player/actions/0');
+  await expect.poll(() => live.length).toBeGreaterThan(asked);
+  expect(live.slice(asked).every((p) => p.indexOf(`/live/${U}/${P}/101.`) === 0)).toBe(true);
+  await remote.press('BACK');
+  await remote.expectFocus('live/channels/0');
+  // The offline requests' failures are the browser's; nothing else went wrong.
+  expect(errors.filter((e) => e.indexOf('ERR_INTERNET_DISCONNECTED') === -1)).toEqual([]);
+});
+
 for (const locale of ['en-US', 'ar-SA'] as const) {
   test(`the stream info: the info bar's third button, the format while the stream opens, kept through a zap, gone with the player, in ${locale}`, async ({ page }) => {
     const errors = trackErrors(page);
