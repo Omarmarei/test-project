@@ -2,6 +2,15 @@
  * The panel's words (RELAY steps 94a1, 94a3). English only: Omar is its one user (decision 21).
  * Kept out of the pages so the project's no-hard-coded-text lint holds here too.
  */
+/** A desk write's counts as words, one and many (step 94b2). */
+const COUNT_WORDS: Readonly<Record<string, readonly [string, string]>> = {
+  licences: ['licence refunded', 'licences refunded'],
+  buyerRows: ['buyer email deleted', 'buyer emails deleted'],
+  vouchers: ['code closed', 'codes closed'],
+  seats: ['TV removed', 'TVs removed'],
+  removals: ['removal forgotten', 'removals forgotten'],
+};
+
 export const WORDS = {
   title: 'Lablo admin',
   heading: 'Lablo admin',
@@ -105,6 +114,30 @@ export const WORDS = {
     noVoucher: 'No voucher row for its code.',
     buyerHeading: 'Its buyer email',
     noBuyer: 'No buyer email.',
+  },
+  deskWrite: {
+    preview: 'Preview',
+    confirm: 'Do it',
+    cancel: 'Cancel',
+    reason: 'Reason (kept in the audit; no email addresses or codes)',
+    refund: (id: string): string => `Refund licence #${id}`,
+    voucher: 'Refund its code’s licences and close the code',
+    seatOne: (tvId: string): string => `Remove TV ${tvId}`,
+    seatAll: 'Remove every TV',
+    removals: 'Reset the removals',
+    nothing: 'Would change nothing.',
+    counts: (counts: Readonly<Record<string, number>>, done: boolean): string =>
+      `${done ? 'Changed' : 'Would change'}: ${Object.entries(counts)
+        .filter(([, n]) => n > 0)
+        .map(([key, n]) => `${n} ${COUNT_WORDS[key]?.[n === 1 ? 0 : 1] ?? key}`)
+        .join(', ')}.`,
+    alone: (ids: readonly string[]): string => `Then counting for nothing, with no One beside them: upgrade ${ids.map((id) => `#${id}`).join(', ')}. Refund them too if the buyer asked.`,
+    done: 'Done.',
+    changed: 'The rows changed after the preview, so nothing was written. Preview again.',
+    notFound: 'Nothing found to change.',
+    noReason: 'Write a reason first (up to 500 characters).',
+    stepUp: 'Writes need a step-up from the last 5 minutes: step up on the Security page, then Do it again.',
+    failed: 'That didn’t work. Try again.',
   },
   licence: {
     one: 'One',

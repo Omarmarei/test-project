@@ -1,0 +1,17 @@
+-- Written by hand (RELAY step 94b, docs/design/admin-panel.md "### 2. Find and support desk"): the
+-- writes the admin panel's desk makes as `lablo_admin`, and nothing more. Each grant names the
+-- columns an action changes, so a write next to them is refused (42501). Prisma's drift check
+-- doesn't see grants: apps/web/test/admin-role.web.test.ts holds them against Postgres.
+--
+-- 94b2, the licence actions (apps/web/admin/licence-admin.ts, the CLI's functions):
+--   refund: Licence's "refundedAt", and the buyer rows of the orders whose codes gave the licences;
+--   take a voucher back: Voucher's "uses" too;
+--   remove seats: Seat's rows, under the household's lock (SELECT ... FOR UPDATE needs an UPDATE
+--   grant on the row's table, and "seatRemovals" is the one column the panel changes there);
+--   reset removals: Household's "seatRemovals".
+-- 94b3 and 94b4 add theirs here until the group's PR (not in production before then).
+GRANT UPDATE ("refundedAt") ON "Licence" TO lablo_admin;
+GRANT UPDATE ("uses") ON "Voucher" TO lablo_admin;
+GRANT UPDATE ("seatRemovals") ON "Household" TO lablo_admin;
+GRANT DELETE ON "Seat" TO lablo_admin;
+GRANT DELETE ON "BuyerMail" TO lablo_admin;

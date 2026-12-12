@@ -3,13 +3,15 @@ import { notFound } from 'next/navigation';
 import { DESK_KEY, panelMainDb } from '../../../server/desk';
 import { requirePageSession } from '../../../server/guarded';
 import { BuyerTable, DeskTable, LicenceTable, Mono, codeText, licenceText, yesNo } from '../../../ui/DeskParts';
+import { DeskWrite } from '../../../ui/DeskWrite';
 import { kilobytes, when } from '../../../ui/format';
 import { WORDS } from '../../../ui/words';
 
 /**
  * A household on the desk (RELAY step 94b1; docs/design/admin-panel.md "### 2. Find and support
  * desk"): its TVs, its licences and what counts now, its removals, its sync use, its buyer emails
- * and a timeline. Read-only. What no column records yet (the app's version, countries, VPN signs:
+ * and a timeline. Its writes (step 94b2: remove a TV or all, refund a licence, reset the removals)
+ * are `DeskWrite`s: a preview, then the write with a reason. What no column records yet (the app's version, countries, VPN signs:
  * steps 94c and 94f) says so; nothing is made up.
  */
 export default async function HouseholdPage({ params }: { readonly params: Promise<{ readonly id: string }> }) {
@@ -52,15 +54,26 @@ export default async function HouseholdPage({ params }: { readonly params: Promi
         />
       )}
 
+      {desk.tvs.map((tv) => (
+        <DeskWrite key={tv.seatId} write="seats" target={{ householdId: desk.id, seat: tv.seatId }} label={WORDS.deskWrite.seatOne(tv.tvId)} testId={`remove-${tv.seatId}`} />
+      ))}
+      {desk.tvs.length > 1 ? <DeskWrite write="seats" target={{ householdId: desk.id, seat: null }} label={WORDS.deskWrite.seatAll} testId="remove-all" /> : null}
+
       <h2>{words.codeHeading}</h2>
       <p data-testid="code-holds">{codeText(desk.code)}</p>
 
       <h2>{words.licencesHeading}</h2>
       <LicenceTable licences={desk.licences} />
+      {desk.licences
+        .filter((row) => row.refundedAt === null)
+        .map((row) => (
+          <DeskWrite key={String(row.id)} write="refund" target={{ by: 'licence', id: String(row.id) }} label={WORDS.deskWrite.refund(String(row.id))} testId={`refund-${String(row.id)}`} />
+        ))}
 
       <h2>{words.removalsHeading}</h2>
       <p data-testid="removals">{words.removals(desk.removals.counted.length, desk.removals.kept)}</p>
       <p>{desk.removals.until === null ? words.removalsOpen : words.removalsUntil(when(desk.removals.until))}</p>
+      {desk.removals.kept > 0 ? <DeskWrite write="removals" target={{ householdId: desk.id }} label={WORDS.deskWrite.removals} testId="reset-removals" /> : null}
 
       <h2>{words.syncHeading}</h2>
       <p data-testid="sync-use">{words.syncUse(kilobytes(desk.sync.bytes), kilobytes(desk.sync.maxBytes))}</p>

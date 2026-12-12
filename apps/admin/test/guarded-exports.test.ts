@@ -30,6 +30,15 @@ const POLICIES: Readonly<Record<string, 'public' | 'session' | 'write'>> = {
   signOutAction: 'session',
   signOutEverywhereAction: 'session',
   deskSearchAction: 'session',
+  // The desk's writes (step 94b2): each preview needs a session, each write a fresh step-up.
+  refundPreviewAction: 'session',
+  refundAction: 'write',
+  voucherClosePreviewAction: 'session',
+  voucherCloseAction: 'write',
+  seatRemovePreviewAction: 'session',
+  seatRemoveAction: 'write',
+  removalsResetPreviewAction: 'session',
+  removalsResetAction: 'write',
   startAddPasskeyAction: 'write',
   addPasskeyAction: 'write',
 };

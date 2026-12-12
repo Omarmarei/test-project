@@ -224,3 +224,15 @@ body {
     left: 0;
   }
 }
+
+/* A desk write (step 94b2): its button, or its preview with the reason box. */
+.admin-write {
+  margin: 8px 0;
+}
+
+.admin-write textarea {
+  display: block;
+  font: inherit;
+  width: 100%;
+  max-width: 640px;
+}

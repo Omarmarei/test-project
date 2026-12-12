@@ -288,6 +288,16 @@ test('the desk: search, the order, household and TV pages; a Lablo code leaves t
   await expect(page.getByTestId('timeline').locator('tbody tr').first()).toBeVisible();
   await shot(page, info, '8-desk-household');
 
+  // A write (step 94b2; the recovery login stepped up): the preview counts, the reason goes with the write, the page reloads its data.
+  const reset = page.getByTestId('reset-removals');
+  await reset.getByRole('button', { name: WORDS.deskWrite.removals }).click();
+  await expect(page.getByTestId('reset-removals-counts')).toHaveText(WORDS.deskWrite.counts({ removals: 1 }, false));
+  await reset.getByRole('textbox').fill('The buyer replaced a broken TV');
+  await shot(page, info, '8b-desk-write-preview');
+  await reset.getByRole('button', { name: WORDS.deskWrite.confirm }).click();
+  await expect(page.getByTestId('removals')).toHaveText(WORDS.household.removals(0, 0));
+  await expect(reset).toHaveCount(0);
+
   // A TV ID: the TV with no household, and the Home it owns.
   await search(tvId, 1);
   await expect(hits).toHaveAttribute('data-match', 'tv');

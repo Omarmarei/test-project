@@ -400,6 +400,8 @@ export interface DeskOrder {
   readonly paidAt: Date | null;
   readonly refundedAt: Date | null;
   readonly lockedTo: string | null;
+  /** Its code's hash (`Voucher.codeHash`): the panel takes the voucher back by it (step 94b2). Never the code. */
+  readonly codeHash: string;
   /** Its code's voucher row: how many TVs used it. */
   readonly voucher: { readonly kind: string; readonly uses: number; readonly maxUses: number } | null;
   /** The licences its code gave, oldest first. */
@@ -421,6 +423,7 @@ export async function orderDesk(client: PrismaClient, orderId: string): Promise<
     paidAt: order.paidAt,
     refundedAt: order.refundedAt,
     lockedTo: order.lockedTo,
+    codeHash: order.codeHash,
     voucher,
     licences: licences.map((row) => ({ ...row, coversTvIdHash: null })),
     buyer: buyer ?? null,

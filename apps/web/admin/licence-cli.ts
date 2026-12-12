@@ -23,7 +23,7 @@
  */
 import { parseArgs } from 'node:util';
 import { deriveHouseholdKey, householdKeys, openSeatLabel, readBackupCode } from '@lablo/crypto';
-import { bytes16, bytes32, LICENCE_SEATS_MAX, voucherCode } from '@lablo/protocol';
+import { bytes16, bytes32, LICENCE_SEATS_MAX } from '@lablo/protocol';
 import type { PrismaClient } from '../src/generated/prisma/client';
 import { forgetBuyerEmail } from '../src/server/buyer-mail';
 import type { VoucherKind } from '../src/server/licence';
@@ -39,6 +39,7 @@ import {
   findWebOrderById,
   householdLicences,
   makeVouchers,
+  readVoucherCode,
   RECEIPT_STORES,
   refundLicences,
   reissueOrderCode,
@@ -147,16 +148,8 @@ const LICENCE_ID_MAX = 9223372036854775807n;
 /** A new voucher code: `licence.ts`'s (a website order makes them too, step 78w2). */
 export { newVoucherCode };
 
-/** A voucher code as typed: spaces and dashes dropped, lower case read as upper, I and L as 1, O as 0. */
-export function readVoucherCode(typed: string): string | null {
-  let code = '';
-  for (const char of typed) {
-    if (char === ' ' || char === '-' || char === '\t' || char === '\n') continue;
-    const upper = char.toUpperCase();
-    code += upper === 'I' || upper === 'L' ? '1' : upper === 'O' ? '0' : upper;
-  }
-  return voucherCode.safeParse(code).success ? code : null;
-}
+/** A voucher code as typed (`licence-admin.ts`, which the admin panel reads it with too). */
+export { readVoucherCode };
 
 const LOCAL_HOSTS = new Set(['localhost', '127.0.0.1', '[::1]']);
 

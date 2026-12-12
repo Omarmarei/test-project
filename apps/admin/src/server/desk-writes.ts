@@ -1,0 +1,224 @@
+/**
+ * The desk's writes (RELAY step 94b2; docs/design/admin-panel.md "### 2. Find and support desk"),
+ * each in two calls, which replace the CLI's dry run:
+ *
+ * - its **preview** (policy `session`) reads what the write would change now and counts it;
+ * - its **do** (policy `write`: a step-up within 5 minutes) takes those counts back with Omar's
+ *   reason. Inside `audited` (the `start` row first, so a change the log can't record never runs)
+ *   it runs the CLI's own function (`licence-admin.ts`) in one main-database transaction, which
+ *   throws `CountChanged` and rolls back when a count differs: a stale preview writes nothing.
+ *
+ * The audit names what it changed by ids and hashes (a voucher by its code's hash), never a code.
+ * Each action's input is whatever a request sent, so every shape is checked here.
+ */
+import type { LicenceRef, MainDb, MainTx, ReceiptStore } from '@lablo/web/admin';
+import {
+  CountChanged,
+  findHousehold,
+  findLicences,
+  RECEIPT_STORES,
+  readVoucherCode,
+  refundLicencesIn,
+  refundScope,
+  removeSeatsIn,
+  resetSeatRemovalsIn,
+  revokeVoucherIn,
+  upgradesLeftAlone,
+  voucherHash,
+  voucherScope,
+} from '@lablo/web/admin';
+import { audited } from './audit';
+import type { AdminTx } from './db';
+import { DESK_KEY } from './desk';
+
+/** What a write changes, by table: `licences`, `buyerRows`, `vouchers`, `seats` or `removals`. */
+export type Counts = Readonly<Record<string, number>>;
+
+/** A write's preview: its counts, and the upgrades a refund would leave with no One beside them (licence numbers). */
+export type PreviewAnswer = { readonly ok: true; readonly counts: Counts; readonly alone: readonly string[] } | { readonly ok: false; readonly reason: 'bad-input' | 'not-found' };
+
+/**
+ * A write's outcome: what it changed, and the upgrades a refund left alone. `changed`: a count
+ * differs from the preview's, so nothing was written; `no-reason`: the reason box was empty.
+ */
+export type DoAnswer = { readonly ok: true; readonly counts: Counts; readonly alone: readonly string[] } | { readonly ok: false; readonly reason: 'bad-input' | 'not-found' | 'no-reason' | 'changed' };
+
+/** The longest reason the audit takes. */
+export const REASON_MAX = 500;
+/** The longest store reference a refund takes (as the CLI). */
+const REF_MAX_CHARS = 256;
+
+/** One write: how its target is read, found and counted, and the CLI function that makes it. */
+interface WriteSpec<T, R> {
+  /** The audit's action. */
+  readonly action: string;
+  /** The count keys its preview answers and its do takes back. */
+  readonly keys: readonly string[];
+  readonly parse: (target: Readonly<Record<string, unknown>>) => T | null;
+  /** What the target names now, or null when it names nothing. */
+  readonly resolve: (db: MainDb, target: T) => Promise<R | null>;
+  /** The audit's target: ids and hashes only. */
+  readonly auditTarget: (found: R) => string;
+  readonly count: (db: MainDb, found: R) => Promise<Counts>;
+  readonly run: (tx: MainTx, found: R, expected: Counts, now: number) => Promise<Counts>;
+  /** The upgrades a refund leaves with no One beside them (before the write, then after it). */
+  readonly alone?: (db: MainDb, found: R) => Promise<readonly string[]>;
+}
+
+const record = (value: unknown): Readonly<Record<string, unknown>> | null => (typeof value === 'object' && value !== null && !Array.isArray(value) ? (value as Record<string, unknown>) : null);
+
+/** The counts a do sends back: exactly the spec's keys, each a whole number from 0. */
+function countsOf(value: unknown, keys: readonly string[]): Counts | null {
+  const given = record(value);
+  if (given === null || Object.keys(given).length !== keys.length) return null;
+  const counts: Record<string, number> = {};
+  for (const key of keys) {
+    const n = given[key];
+    if (typeof n !== 'number' || !Number.isSafeInteger(n) || n < 0) return null;
+    counts[key] = n;
+  }
+  return counts;
+}
+
+/** Omar's reason, trimmed: 1 to `REASON_MAX` characters. */
+function reasonOf(value: unknown): string | null {
+  if (typeof value !== 'string') return null;
+  const reason = value.trim();
+  return reason.length === 0 || reason.length > REASON_MAX ? null : reason;
+}
+
+const upgradesOf = async (db: MainDb, ids: readonly bigint[]): Promise<readonly string[]> => (await upgradesLeftAlone(db, ids)).map((row) => row.id.toString());
+
+// --- The four writes (the CLI's refund, its refund by voucher, seat-remove and removals-reset) ---
+
+/** A licence's number as sent: digits, at most Postgres's largest bigint. */
+const LICENCE_ID = /^[1-9][0-9]{0,18}$/;
+const LICENCE_ID_MAX = 9223372036854775807n;
+
+/** Refunds a licence named by its number, or by its store and the store's reference (the CLI's `refund --licence` / `--store --ref`). */
+const REFUND: WriteSpec<LicenceRef, { readonly ids: readonly bigint[] }> = {
+  action: 'licence.refund',
+  keys: ['licences', 'buyerRows'],
+  parse: (target) => {
+    if (target.by === 'licence' && typeof target.id === 'string' && LICENCE_ID.test(target.id) && BigInt(target.id) <= LICENCE_ID_MAX) return { by: 'licence', id: BigInt(target.id) };
+    if (target.by !== 'receipt' || typeof target.store !== 'string' || typeof target.ref !== 'string') return null;
+    if (!(RECEIPT_STORES as readonly string[]).includes(target.store) || target.ref.length === 0 || target.ref.length > REF_MAX_CHARS) return null;
+    return { by: 'receipt', store: target.store as ReceiptStore, ref: target.ref };
+  },
+  resolve: async (db, ref) => {
+    const rows = await findLicences(db, ref);
+    return rows.length === 0 ? null : { ids: rows.map((row) => row.id) };
+  },
+  auditTarget: (found) => `licence ${found.ids.join(',')}`,
+  count: (db, found) => refundScope(db, found.ids),
+  run: (tx, found, expected, now) => refundLicencesIn(tx, found.ids, now, { licences: expected.licences ?? -1, buyerRows: expected.buyerRows ?? -1 }),
+  alone: (db, found) => upgradesOf(db, found.ids),
+};
+
+/** Takes a voucher back, named by its typed code or by its code's hash (an order's page): closed, its licences refunded (`revokeVoucher`). */
+const VOUCHER: WriteSpec<{ readonly codeHash: string }, { readonly codeHash: string; readonly ids: readonly bigint[] }> = {
+  action: 'voucher.close',
+  keys: ['vouchers', 'licences', 'buyerRows'],
+  parse: (target) => {
+    if (target.by !== 'voucher') return null;
+    if (typeof target.codeHash === 'string' && target.code === undefined) return DESK_KEY.test(target.codeHash) ? { codeHash: target.codeHash } : null;
+    const code = typeof target.code === 'string' && target.codeHash === undefined ? readVoucherCode(target.code) : null;
+    return code === null ? null : { codeHash: voucherHash(code) };
+  },
+  resolve: async (db, { codeHash }) => {
+    if ((await db.voucher.count({ where: { codeHash } })) === 0) return null;
+    const rows = await db.licence.findMany({ where: { voucherHash: codeHash }, orderBy: { id: 'asc' }, select: { id: true } });
+    return { codeHash, ids: rows.map((row) => row.id) };
+  },
+  auditTarget: (found) => `voucher ${found.codeHash}`,
+  count: (db, found) => voucherScope(db, found.codeHash),
+  run: (tx, found, expected, now) => revokeVoucherIn(tx, found.codeHash, now, { vouchers: expected.vouchers ?? -1, licences: expected.licences ?? -1, buyerRows: expected.buyerRows ?? -1 }),
+  alone: (db, found) => upgradesOf(db, found.ids),
+};
+
+/** A seat's id as the server makes it. */
+const SEAT_ID = /^[A-Za-z0-9_-]{1,64}$/;
+
+/** Removes one seat of a household, or all of them for `seat: null` (the CLI's `seat-remove`). */
+const SEATS: WriteSpec<{ readonly householdId: string; readonly seat: string | null }, { readonly householdId: string; readonly seat: string | null; readonly seats: number }> = {
+  action: 'seat.remove',
+  keys: ['seats'],
+  parse: (target) => {
+    if (typeof target.householdId !== 'string' || !DESK_KEY.test(target.householdId)) return null;
+    if (target.seat === null) return { householdId: target.householdId, seat: null };
+    return typeof target.seat === 'string' && SEAT_ID.test(target.seat) ? { householdId: target.householdId, seat: target.seat } : null;
+  },
+  resolve: async (db, { householdId, seat }) => {
+    const found = await findHousehold(db, householdId);
+    if (found === null || (seat !== null && !found.seats.some((row) => row.id === seat))) return null;
+    return { householdId, seat, seats: seat === null ? found.seats.length : 1 };
+  },
+  auditTarget: (found) => `household ${found.householdId}${found.seat === null ? '' : ` seat ${found.seat}`}`,
+  count: (_db, found) => Promise.resolve({ seats: found.seats }),
+  run: async (tx, found, expected) => ({ seats: await removeSeatsIn(tx, found.householdId, found.seat, expected.seats ?? -1) }),
+};
+
+/** Forgets a household's seat removals (the CLI's `removals-reset`). */
+const REMOVALS: WriteSpec<{ readonly householdId: string }, { readonly householdId: string; readonly removals: number }> = {
+  action: 'removals.reset',
+  keys: ['removals'],
+  parse: (target) => (typeof target.householdId === 'string' && DESK_KEY.test(target.householdId) ? { householdId: target.householdId } : null),
+  resolve: async (db, { householdId }) => {
+    const found = await findHousehold(db, householdId);
+    return found === null ? null : { householdId, removals: found.seatRemovals.length };
+  },
+  auditTarget: (found) => `household ${found.householdId}`,
+  count: (_db, found) => Promise.resolve({ removals: found.removals }),
+  run: async (tx, found, expected) => ({ removals: await resetSeatRemovalsIn(tx, found.householdId, expected.removals ?? -1) }),
+};
+
+/** The desk's writes by name, for the actions (`src/app/actions.ts`). */
+export const DESK_WRITES = { refund: REFUND, voucher: VOUCHER, seats: SEATS, removals: REMOVALS } as const;
+export type DeskWrite = keyof typeof DESK_WRITES;
+
+// --- The frame ----------------------------------------------------------------------------------
+
+/** The preview: `{ target }` read, found and counted. Writes nothing and audits nothing. */
+export async function previewWrite(write: DeskWrite, db: MainDb, input: unknown): Promise<PreviewAnswer> {
+  const spec = DESK_WRITES[write] as WriteSpec<unknown, unknown>;
+  const target = record(record(input)?.target);
+  const parsed = target === null ? null : spec.parse(target);
+  if (parsed === null) return { ok: false, reason: 'bad-input' };
+  const found = await spec.resolve(db, parsed);
+  if (found === null) return { ok: false, reason: 'not-found' };
+  return { ok: true, counts: await spec.count(db, found), alone: spec.alone === undefined ? [] : await spec.alone(db, found) };
+}
+
+/** What a do needs of the panel: its own database (the audit) and the clock. */
+export interface WriteDeps {
+  readonly db: AdminTx;
+  readonly now: () => number;
+}
+
+/**
+ * The do: `{ target, counts, reason }`. Audited in two rows (`start` with the counts and the
+ * reason, then `ok` with what changed, or `refused` with the count that differed); the write runs
+ * between them in one main-database transaction.
+ */
+export async function doWrite(write: DeskWrite, deps: WriteDeps, session: { readonly tokenHash: string }, db: MainDb, input: unknown): Promise<DoAnswer> {
+  const spec = DESK_WRITES[write] as WriteSpec<unknown, unknown>;
+  const form = record(input);
+  const target = record(form?.target);
+  const parsed = target === null ? null : spec.parse(target);
+  const expected = countsOf(form?.counts, spec.keys);
+  if (parsed === null || expected === null) return { ok: false, reason: 'bad-input' };
+  const reason = reasonOf(form?.reason);
+  if (reason === null) return { ok: false, reason: 'no-reason' };
+  const found = await spec.resolve(db, parsed);
+  if (found === null) return { ok: false, reason: 'not-found' };
+  return audited<DoAnswer>(deps.db, { action: spec.action, target: spec.auditTarget(found), before: { counts: expected }, reason, sessionHash: session.tokenHash }, deps.now, async () => {
+    try {
+      const counts = await db.$transaction((tx) => spec.run(tx, found, expected, deps.now()));
+      const alone = spec.alone === undefined ? [] : await spec.alone(db, found);
+      return { outcome: 'ok', after: { counts }, value: { ok: true, counts, alone } };
+    } catch (error) {
+      if (!(error instanceof CountChanged)) throw error;
+      return { outcome: 'refused', after: { changed: error.what, expected: error.expected, found: error.found }, value: { ok: false, reason: 'changed' } };
+    }
+  });
+}

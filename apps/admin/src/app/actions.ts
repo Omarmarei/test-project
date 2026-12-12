@@ -7,6 +7,7 @@
  * policy. Each action's one argument is whatever a request sends, so it is `unknown`.
  */
 import { deskFind, panelMainDb } from '../server/desk';
+import { doWrite, previewWrite } from '../server/desk-writes';
 import { guardedAction } from '../server/guarded';
 import { addPasskeyFinish, addPasskeyStart, signOut, signOutEverywhere, stepUpStart, stepUpWithCode, stepUpWithPasskey } from '../server/security';
 import { loginStart, loginWithCode, loginWithPasskey, setupFinish, setupStart } from '../server/sign-in';
@@ -38,6 +39,24 @@ export const signOutEverywhereAction = guardedAction('session', 'signout.everywh
 // --- The desk (step 94b1): a session; the query travels in the body, never in a URL -------------
 
 export const deskSearchAction = guardedAction('session', 'desk.search', (_context, input) => deskFind(panelMainDb(), input));
+
+// --- The desk's writes (step 94b2): a preview with a session, then the write with a fresh step-up ----
+
+export const refundPreviewAction = guardedAction('session', 'licence.refund.preview', (_context, input) => previewWrite('refund', panelMainDb(), input));
+
+export const refundAction = guardedAction('write', 'licence.refund', ({ deps, session }, input) => doWrite('refund', deps, session, panelMainDb(), input));
+
+export const voucherClosePreviewAction = guardedAction('session', 'voucher.close.preview', (_context, input) => previewWrite('voucher', panelMainDb(), input));
+
+export const voucherCloseAction = guardedAction('write', 'voucher.close', ({ deps, session }, input) => doWrite('voucher', deps, session, panelMainDb(), input));
+
+export const seatRemovePreviewAction = guardedAction('session', 'seat.remove.preview', (_context, input) => previewWrite('seats', panelMainDb(), input));
+
+export const seatRemoveAction = guardedAction('write', 'seat.remove', ({ deps, session }, input) => doWrite('seats', deps, session, panelMainDb(), input));
+
+export const removalsResetPreviewAction = guardedAction('session', 'removals.reset.preview', (_context, input) => previewWrite('removals', panelMainDb(), input));
+
+export const removalsResetAction = guardedAction('write', 'removals.reset', ({ deps, session }, input) => doWrite('removals', deps, session, panelMainDb(), input));
 
 // --- Factor changes: a fresh step-up ----------------------------------------------------------
 
