@@ -101,7 +101,23 @@ describe('the proxy (RELAY step 94a1)', () => {
   });
 
   it("builds its live dependencies once from the process's env: 503 with nothing set", async () => {
-    const proxy = proxyWith(liveGate({ VERCEL: '1' }));
+    const proxy = proxyWith(liveGate({ VERCEL: '1' }, () => undefined));
     expect((await proxy(request('/'))).status).toBe(503);
+  });
+
+  it('logs a wrong env once, by the names of its problems and never a value (leg 489: Vercel answered 503 with no clue)', async () => {
+    const lines: string[] = [];
+    // The owner's login pasted as DATABASE_URL, and a TOTP key with a space after it.
+    const env = { ...GOOD_ENV, VERCEL: '1', DATABASE_URL: 'postgresql://neondb_owner:hunter2-secret@ep-main-1234-pooler.eu-central-1.aws.neon.example/neondb', LABLO_ADMIN_TOTP_KEY: `${'ab'.repeat(32)} ` };
+    const proxy = proxyWith(liveGate(env, (line) => lines.push(line)));
+    expect((await proxy(request('/'))).status).toBe(503);
+    expect((await proxy(request('/login'))).status).toBe(503);
+    const envLines = lines.filter((line) => line.startsWith('admin env: '));
+    expect(envLines).toEqual(['admin env: DATABASE_URL must log in as lablo_admin; LABLO_ADMIN_TOTP_KEY is not 64 hex characters']);
+    expect(lines.join('\n')).not.toMatch(/hunter2|neondb_owner|abab/);
+    // A good env logs nothing at start.
+    const quiet: string[] = [];
+    proxyWith(liveGate({ ...GOOD_ENV, VERCEL: '1' }, (line) => quiet.push(line)));
+    expect(quiet).toEqual([]);
   });
 });

@@ -10,7 +10,7 @@ Omar's support and operations panel at `https://joudy.lablo.net` (decision 21, R
 | `pnpm build:admin` | Both Prisma clients, then `next build` in `apps/admin`. |
 | `pnpm e2e:admin` | The walk in Chromium (`playwright.admin.config.ts`, `apps/admin/e2e/`), against `next start` from the last `build:admin`. About 10 s locally. See "The e2e" below. |
 | `pnpm verify:admin` | The three, in that order (CI's `admin` job). |
-| `pnpm admin:setup` | Prints a one-time setup token for `/setup` (an hour; a new run replaces it). It needs the admin database owner's URL in `ADMIN_MIGRATE_URL` or in `apps/admin/.env`. On Omar's PC only. |
+| `pnpm admin:setup` | Prints a one-time setup token for `/setup` (an hour; a new run replaces it). It needs the admin database owner's URL in `ADMIN_MIGRATE_URL`, else it reads `apps/admin/.env` (the local test server's). For production, load the URL from Omar's secrets file instead ("Omar's setup" step 5). On Omar's PC only. |
 
 ## The e2e
 
@@ -36,7 +36,7 @@ Omar's support and operations panel at `https://joudy.lablo.net` (decision 21, R
 Nothing here goes into the chat or the repo: each secret goes straight into Vercel's env, his password manager, or a gitignored `.env` on his PC.
 
 1. **The admin database:** a new Neon project, `lablo-admin`, in Frankfurt (AWS `eu-central-1`, like the site's), Postgres 17. Its database is `neondb`; its owner is `neondb_owner`.
-   - Put the owner's **direct** URL (without `-pooler`) into `apps/admin/.env` on his PC as `ADMIN_MIGRATE_URL=…`. It stays there, never in Vercel.
+   - Put the owner's **direct** URL (without `-pooler`) into `D:\My Secrets\Lablo\production.env` as one line, `ADMIN_MIGRATE_URL=…`. It stays there: never in Vercel, and **never in `apps/admin/.env`**, which `pnpm test:admin` and `pnpm e2e:admin` read to make and drop their test databases on that server.
    - Tell Claude "admin database ready". Claude then runs the panel's migrations (`pnpm --filter @lablo/admin exec prisma migrate deploy`) and checks the tables and the `lablo_admin_app` role with a query.
    - Give the panel's role its password and login (see "Passwords on Neon" below): in psql, `psql "<the owner's direct URL>"`, run `ALTER ROLE lablo_admin_app WITH PASSWORD 'throwaway-<anything>';`. Then in Neon's Console → Roles → `lablo_admin_app` → Reset password: the Console makes the real one and shows it once. Then in psql, `ALTER ROLE lablo_admin_app LOGIN;`.
    - `ADMIN_DATABASE_URL` = `postgresql://lablo_admin_app:<password>@<endpoint>-pooler.<region>.aws.neon.tech/neondb?sslmode=require`: the pooled address (`-pooler`), as the site uses.
@@ -61,7 +61,7 @@ Nothing here goes into the chat or the repo: each secret goes straight into Verc
    - **Access:** Zero Trust → Access → Applications → Add an application → Self-hosted. Domain `joudy.lablo.net` (the whole host, no path), session duration 24 hours. One policy: Allow, Include → Emails → his address alone. The login method: the one-time PIN by email, or Google.
    - **The certificate's path:** in the same application, a public path for `joudy.lablo.net/.well-known/acme-challenge/*` (Cloudflare's "public path override", or a second application on that path with a Bypass policy). Without it Vercel's certificate check meets Access's login page and the certificate can't be issued or renewed. The panel itself still answers 403 there to anyone without Access's token.
    - Copy the application's **AUD tag** into Vercel's `LABLO_ACCESS_AUD`, then redeploy the project (Deployments → … → Redeploy) so it reads the env.
-5. **The setup token:** on his PC, `pnpm admin:setup` (step 1's `apps/admin/.env`). It prints a token that works for an hour.
+5. **The setup token:** on his PC, in a checkout that has `apps/admin` (with `pnpm install` done), with step 1's file loaded: `pnpm exec tsx --env-file="D:\My Secrets\Lablo\production.env" apps/admin/scripts/setup.ts`. It prints a token that works for an hour. (`pnpm admin:setup` alone reads `apps/admin/.env`, the local test server's.)
 6. **Enrolling:** open `https://joudy.lablo.net/setup` and pass Access. Paste the token. Scan the QR code with the authenticator app and type its code. "Create the passkey and finish": the browser offers his phone (a QR code to scan with it) or this PC; choose the phone. Then on `/security`: step up, then "Add a passkey" with a spare security key or a second phone, named so he can tell them apart.
 7. **The recovery codes:** the setup shows them once. Print them, or write them down, and keep them away from the PC. Each one signs in once.
 

@@ -35,19 +35,24 @@ export function proxyWith(deps: () => GateDeps): (request: NextRequest) => Promi
 
 type Env = Readonly<Record<string, string | undefined>>;
 
-/** The live dependencies from the process's env, built once per process. */
-export function liveGate(env: Env): () => GateDeps {
+/**
+ * The live dependencies from the process's env, built once per process. A wrong env is logged
+ * once, by the problems' names (`readAdminEnv` never puts a value in one), so the server's log
+ * says which setting to fix behind every 503.
+ */
+export function liveGate(env: Env, log: (line: string) => void = (line) => console.warn(line)): () => GateDeps {
   let deps: GateDeps | null = null;
   return () => {
     if (deps === null) {
       const onVercel = env.VERCEL !== undefined && env.VERCEL !== '';
       const read = readAdminEnv(env, onVercel);
+      if (!read.ok) log(`admin env: ${read.problems.join('; ')}`);
       deps = {
         env: read,
         keyFor: read.ok ? new AccessKeys(read.access.issuer).keyFor : null,
         now: Date.now,
         dev: env.NODE_ENV === 'development',
-        log: (line) => console.warn(line),
+        log,
       };
     }
     return deps;
