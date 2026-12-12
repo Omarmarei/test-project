@@ -42,6 +42,20 @@ const REPORT = path.resolve(import.meta.dirname, '../artifacts/perf');
 /** What is typed: Latin words a provider's names hold, then Arabic ones. */
 const LATIN = 'lablo test film 4321';
 const ARABIC = 'فيلم الاختبار 77';
+/**
+ * The warm-up's searches, and whether each matches: `warm` matches nothing; `99999` matches one
+ * movie ("The Long Test Film Number 99999: A Story") deep in the catalog, so none of the timed
+ * changes' tiles are read by it. With `warm` alone (until RELAY step 95c2), the app's first read
+ * of tiles (the worker's first `items` calls) and the scan's second run fell to the first timed
+ * key, `"l"`: its worker part ran 29-97 ms (`items` 18-67) against 13-36 ms after both searches,
+ * and 4 runs of 20 broke the 300 ms estimate on a PC with fast and slow cores; `99999` alone
+ * still let one of 20 through beside a light load. Both are costs of the app's first searches
+ * after it starts, as the segments' load is, not of each change.
+ */
+const WARM: readonly (readonly [string, boolean])[] = [
+  ['warm', false],
+  ['99999', true],
+];
 
 const catalog = bigCatalog({
   channels: CHANNELS,
@@ -245,15 +259,19 @@ test.describe('the search at 4x CPU throttle over 200,000 items', () => {
     const root = page.getByTestId('search-screen');
     // Opened from Live on "Live" (step 92e): "All" keeps the worst case, three asks a change.
     await chooseAll(remote, false);
-    // A first search loads the query worker's segments (the 200,000 names) before the timed run.
+    // Before the timed run, the app's first searches after it starts (`WARM`): the first loads the
+    // query worker's segments (the 200,000 names), the second draws the first tiles.
     await remote.press('OK');
     await expect(root).toHaveAttribute('data-editing', 'search-field');
-    await page.keyboard.insertText('warm');
-    await expect(root).toHaveAttribute('data-answered', 'warm');
-    await settled(root, 60_000);
-    await page.keyboard.press('Control+A');
-    await page.keyboard.press('Backspace');
-    await expect(root).toHaveAttribute('data-status', 'idle');
+    for (const [text, matches] of WARM) {
+      await page.keyboard.insertText(text);
+      await expect(root).toHaveAttribute('data-answered', text);
+      await settled(root, 60_000);
+      await expect(root).toHaveAttribute('data-count', matches ? /^[1-9]/ : '0');
+      await page.keyboard.press('Control+A');
+      await page.keyboard.press('Backspace');
+      await expect(root).toHaveAttribute('data-status', 'idle');
+    }
 
     const base = await baseBusyMs(page);
     const workerBase = await workerBusyMs(page);
