@@ -76,6 +76,7 @@ function terms(k: LegalFacts): LegalDoc {
         paragraphs: [
           'Do not use Lablo to watch, copy or share content you have no right to use, or to get around a protection on it.',
           'Do not use Lablo to attack, overload or probe our servers, and do not resell it or its backup and pairing services.',
+          'We can block a TV, or freeze a Lablo code and so all its TVs, when they are used against these terms, such as a code shared far beyond its own TVs. A blocked TV locks, with Settings and support still open; write to us if you think it is a mistake.',
         ],
       },
       {
@@ -176,6 +177,14 @@ function privacy(k: LegalFacts): LegalDoc {
         paragraphs: [
           'For each TV, our licence server keeps a hash of its licence ID and of a secret, which cannot be linked to its backup or its device ID, with the kind of TV, the day it was first seen, and the day its trial started and its country.',
           "For each Lablo code: a hashed ID, each TV's brand and model sealed so that only the code's TVs can read them, and when TVs were removed.",
+        ],
+      },
+      {
+        heading: 'What each licence check notes',
+        paragraphs: [
+          'The TV ID shown in Settings is the start of the hash your licence record is kept under: quote it to support.',
+          "Each check notes its date and app version, the TV's country by its internet address and by its store, and whether that address is on a list of VPN and data-centre networks. Only the latest of each is kept, never the address.",
+          `Each country a TV checked from is kept ${k.retention.country} days after its last check there, to spot a licence used across countries. Blocks, freezes and codes tried in vain are kept as dates and counts only.`,
         ],
       },
       {

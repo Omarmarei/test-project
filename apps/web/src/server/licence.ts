@@ -78,6 +78,7 @@ import {
   seatListRequestSchema,
   seatRemoveRequestSchema,
 } from '@lablo/protocol';
+import { RETENTION_DAYS } from '@lablo/protocol/legal-common';
 import type { PrismaClient } from '../generated/prisma/client';
 import { codeMailLater } from './buyer-mail';
 import { requestCountry } from './config';
@@ -523,9 +524,23 @@ export async function tokenFor(deps: LicenceDeps, tv: KnownTv, input: RuleInput,
 
 /**
  * How long a TV's country is kept after its last check from there (RELAY step 94c2; the privacy
- * text, 94c6, promises it): the TV's next check deletes its older ones.
+ * text promises it since 94c6: `RETENTION_DAYS.country`): the TV's next check deletes its older
+ * ones, and the daily job (`sweepTvCountries`) those of a TV that checks no more.
  */
-export const TV_COUNTRY_KEEP_MS = 365 * RULE_DAY_MS;
+export const TV_COUNTRY_KEEP_MS = RETENTION_DAYS.country * RULE_DAY_MS;
+
+/**
+ * The daily job's part (step 94c6): deletes at most `max` countries, of any TV, not seen for
+ * `TV_COUNTRY_KEEP_MS`, so a TV that stopped checking keeps no country past the privacy text's
+ * days either. Answers how many it deleted.
+ */
+export async function sweepTvCountries(client: PrismaClient, now: number, max: number): Promise<number> {
+  const stale = new Date(now - TV_COUNTRY_KEEP_MS);
+  return client.$executeRaw`
+    DELETE FROM "TvCountry" WHERE ("tvIdHash", "country") IN (
+      SELECT "tvIdHash", "country" FROM "TvCountry" WHERE "lastSeen" < ${stale}::timestamp(3) ORDER BY "lastSeen", "tvIdHash", "country" LIMIT ${max}
+    )`;
+}
 
 /**
  * What a check records about its TV (RELAY step 94c2, docs/design/admin-panel.md "### 3. TVs,

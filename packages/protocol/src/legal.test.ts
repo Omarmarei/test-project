@@ -82,8 +82,8 @@ describe('the legal text (RELAY step 40d)', () => {
     // 10 since step 85a1's trial, licence, TVs and refunds; 11 since step 90e's codes locked to a country's price.
     expect(LEGAL_DOCS.en.terms.sections.length).toBe(11);
     // 8 since step 83c's "Email updates"; 13 since step 85a1's sync, phone remote, setup steps, licence record and purchases;
-    // 15 since step 87h's buyer's email: what it is for, and how long it is kept.
-    expect(LEGAL_DOCS.en.privacy.sections.length).toBe(15);
+    // 15 since step 87h's buyer's email: what it is for, and how long it is kept; 16 since step 94c6's licence check.
+    expect(LEGAL_DOCS.en.privacy.sections.length).toBe(16);
   });
 
   it('credits GeoNames in About and in the terms, in every language, as CC BY 4.0 asks (step 69c2)', () => {
@@ -160,7 +160,8 @@ describe('the legal text (RELAY step 40d)', () => {
   });
 
   it('says in the privacy policy how long the servers keep each thing, the numbers the servers use', () => {
-    expect(RETENTION_DAYS).toEqual({ backup: 180, telemetry: 90, report: 30, sync: 180 });
+    // Step 94c6's `country`: apps/web's daily.web.test.ts pins its `TV_COUNTRY_KEEP_MS` to it.
+    expect(RETENTION_DAYS).toEqual({ backup: 180, telemetry: 90, report: 30, sync: 180, country: 365 });
     // Step 85a1: a Lablo code's synced copies go after the sync server's own number of days.
     expect(RETENTION_DAYS.sync).toBe(SYNC_KEEP_DAYS);
     for (const lang of LANGS) {
@@ -168,6 +169,25 @@ describe('the legal text (RELAY step 40d)', () => {
       expect(text, lang).toContain('180');
       expect(text, lang).toContain('90');
       expect(text, lang).toContain('30');
+    }
+  });
+
+  it("says what a licence check notes (the TV ID, its countries for 365 days, the VPN check with no address) and that a TV can be blocked or its code frozen (step 94c6)", () => {
+    const check = (lang: LegalLang): string => legalDoc(lang, 'privacy').sections[10]!.paragraphs.join(' ');
+    const mustNot = (lang: LegalLang): string => legalDoc(lang, 'terms').sections[7]!.paragraphs.join(' ');
+    for (const lang of LANGS) {
+      expect(check(lang), lang).toMatch(new RegExp(`(^|\\D)${RETENTION_DAYS.country}(\\D|$)`));
+      expect(check(lang), lang).toContain('VPN');
+    }
+    const claims: Readonly<Record<LegalLang, { readonly privacy: readonly string[]; readonly terms: readonly string[] }>> = {
+      en: { privacy: ['The TV ID shown in Settings', 'by its internet address and by its store', 'never the address', 'Blocks, freezes and codes tried in vain'], terms: ['block a TV, or freeze a Lablo code', 'A blocked TV locks'] },
+      fr: { privacy: ['L’ID de télé affiché dans les Paramètres', 'jamais l’adresse', 'plusieurs pays'], terms: ['bloquer une télé, ou geler un code Lablo', 'Une télé bloquée se verrouille'] },
+      es: { privacy: ['El ID del televisor que muestra Configuración', 'nunca la dirección', 'varios países'], terms: ['bloquear un televisor, o congelar un código Lablo', 'Un televisor bloqueado queda cerrado'] },
+      ar: { privacy: ['معرّف التلفاز الظاهر في الإعدادات', 'ولا يُحفظ العنوان أبدًا', 'عدة بلدان'], terms: ['حظر تلفاز، أو تجميد رمز لابلو', 'يُقفَل التلفاز المحظور'] },
+    };
+    for (const lang of LANGS) {
+      for (const phrase of claims[lang].privacy) expect(check(lang), `${lang} ${phrase}`).toContain(phrase);
+      for (const phrase of claims[lang].terms) expect(mustNot(lang), `${lang} ${phrase}`).toContain(phrase);
     }
   });
 
@@ -278,29 +298,30 @@ describe('the legal text (RELAY step 40d)', () => {
     for (const lang of LANGS) {
       const sections = legalDoc(lang, 'privacy').sections;
       // Right after "Your purchases", before the email updates (which stay apart: no TV, no purchase).
-      expect(sections.slice(11, 13).map((s) => s.heading), lang).toEqual(HEADINGS[lang]);
-      const kept = sections[11]!.paragraphs.join(' ');
+      // (One further down since step 94c6's licence check, after the licence record.)
+      expect(sections.slice(12, 14).map((s) => s.heading), lang).toEqual(HEADINGS[lang]);
+      const kept = sections[12]!.paragraphs.join(' ');
       expect(kept, lang).toContain('Paymentwall');
       // An address comes only with a website code now: the TV's QR page asks for none, and nothing waits for a confirmation.
       expect(kept, lang).not.toContain('QR');
-      const howLong = sections[12]!.paragraphs.join(' ');
+      const howLong = sections[13]!.paragraphs.join(' ');
       for (const x of [BUYER_MAIL_FACTS.codeRetryDays, BUYER_MAIL_FACTS.unusedKeptDays, BUYER_MAIL_FACTS.lostLinkMinutes]) expect(howLong, `${lang} ${x}`).toMatch(n(x));
       expect(howLong, lang).not.toMatch(n(EMAIL_CONFIRM_HOURS));
       // "Your rights" says how to delete an address, and no longer that nothing readable is held.
-      expect(sections[14]!.paragraphs[0], lang).toContain(LEGAL_CONTACT);
+      expect(sections[15]!.paragraphs[0], lang).toContain(LEGAL_CONTACT);
     }
     const en = legalDoc('en', 'privacy').sections;
-    expect(en[11]!.paragraphs.join(' ')).toContain('If you give an email when buying a code on our website');
-    expect(en[11]!.paragraphs.join(' ')).not.toContain('reminder');
-    expect(en[11]!.paragraphs.join(' ')).not.toContain('confirm');
-    expect(en[11]!.paragraphs.join(' ')).toContain('encrypted copy of your code only until its mail has gone');
-    expect(en[12]!.paragraphs.join(' ')).toContain('A refund deletes the address of its order at once');
-    expect(en[12]!.paragraphs.join(' ')).toContain('the stop link in every mail deletes the address everywhere we keep it');
-    expect(en[14]!.paragraphs[0]).toContain('delete an email address with the stop link in our mails');
-    expect(en[14]!.paragraphs[0]).not.toContain('no readable data');
-    expect(legalDoc('fr', 'privacy').sections[14]!.paragraphs[0]).not.toContain('aucune donnée lisible');
-    expect(legalDoc('es', 'privacy').sections[14]!.paragraphs[0]).not.toContain('datos legibles');
-    expect(legalDoc('ar', 'privacy').sections[14]!.paragraphs[0]).not.toContain('بيانات مقروءة');
+    expect(en[12]!.paragraphs.join(' ')).toContain('If you give an email when buying a code on our website');
+    expect(en[12]!.paragraphs.join(' ')).not.toContain('reminder');
+    expect(en[12]!.paragraphs.join(' ')).not.toContain('confirm');
+    expect(en[12]!.paragraphs.join(' ')).toContain('encrypted copy of your code only until its mail has gone');
+    expect(en[13]!.paragraphs.join(' ')).toContain('A refund deletes the address of its order at once');
+    expect(en[13]!.paragraphs.join(' ')).toContain('the stop link in every mail deletes the address everywhere we keep it');
+    expect(en[15]!.paragraphs[0]).toContain('delete an email address with the stop link in our mails');
+    expect(en[15]!.paragraphs[0]).not.toContain('no readable data');
+    expect(legalDoc('fr', 'privacy').sections[15]!.paragraphs[0]).not.toContain('aucune donnée lisible');
+    expect(legalDoc('es', 'privacy').sections[15]!.paragraphs[0]).not.toContain('datos legibles');
+    expect(legalDoc('ar', 'privacy').sections[15]!.paragraphs[0]).not.toContain('بيانات مقروءة');
     // The terms' "Buying a licence" names the optional email and "Lost your code?", in every language. (The gift tick
     // went from it with the pass reminders, Q6: it now only words the code mail for a gift.)
     const LOST: Readonly<Record<LegalLang, string>> = { en: '"Lost your code?"', ar: '«هل فقدت رمزك؟»', fr: 'Code perdu', es: '“¿Perdió su código?”' };
@@ -321,7 +342,7 @@ describe('the legal text (RELAY step 40d)', () => {
     };
     for (const lang of LANGS) {
       expect(legalDoc(lang, 'terms').sections[4]!.paragraphs.join(' '), lang).toContain(LOCKED[lang][0]);
-      expect(legalDoc(lang, 'privacy').sections[10]!.paragraphs[0], lang).toContain(LOCKED[lang][1]);
+      expect(legalDoc(lang, 'privacy').sections[11]!.paragraphs[0], lang).toContain(LOCKED[lang][1]);
     }
   });
 
@@ -421,7 +442,7 @@ describe('the legal text (RELAY step 40d)', () => {
     // Numbers no text holds by itself, and none of them a real fact (step 85a1 added the licence's and the rooms').
     const facts: LegalFacts = {
       contact: 'legal@example.com',
-      retention: { backup: 11, telemetry: 13, report: 17, sync: 19 },
+      retention: { backup: 11, telemetry: 13, report: 17, sync: 19, country: 47 },
       confirmHours: 23,
       // (`oneTvs` is in words in every text: the test above asks for a rewording if it changes.)
       licence: { oneTvs: 1, tvs: 7, removals: 8, removalDays: 29, trialDays: 31, refundDays: 37 },
@@ -436,10 +457,10 @@ describe('the legal text (RELAY step 40d)', () => {
       expect(text.lang).toBe(lang);
       const privacy = text.docs.privacy.sections.map((s) => s.paragraphs.join(' ')).join(' ');
       const terms = text.docs.terms.sections.map((s) => s.paragraphs.join(' ')).join(' ');
-      for (const n of [11, 13, 17, 19, 23, 41, 43, 61, 67, 71]) expect(has(privacy, n), `${lang} privacy ${n}`).toBe(true);
+      for (const n of [11, 13, 17, 19, 23, 41, 43, 47, 61, 67, 71]) expect(has(privacy, n), `${lang} privacy ${n}`).toBe(true);
       for (const n of [7, 8, 29, 31, 37]) expect(has(terms, n), `${lang} terms ${n}`).toBe(true);
       const mail = BUYER_MAIL_FACTS;
-      for (const n of [RETENTION_DAYS.backup, RETENTION_DAYS.telemetry, RETENTION_DAYS.report, RETENTION_DAYS.sync, EMAIL_CONFIRM_HOURS, RELAY_ROOM_LIMITS.hours, RELAY_ROOM_LIMITS.idleMinutes, mail.lostLinkMinutes, mail.codeRetryDays, mail.unusedKeptDays]) {
+      for (const n of [RETENTION_DAYS.backup, RETENTION_DAYS.telemetry, RETENTION_DAYS.report, RETENTION_DAYS.sync, RETENTION_DAYS.country, EMAIL_CONFIRM_HOURS, RELAY_ROOM_LIMITS.hours, RELAY_ROOM_LIMITS.idleMinutes, mail.lostLinkMinutes, mail.codeRetryDays, mail.unusedKeptDays]) {
         expect(has(privacy, n), `${lang} privacy ${n}`).toBe(false);
       }
       for (const n of [LICENCE_TERMS.tvs, LICENCE_TERMS.removals, LICENCE_TERMS.removalDays, LICENCE_TERMS.trialDays, LICENCE_TERMS.refundDays]) {

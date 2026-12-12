@@ -29,7 +29,7 @@ export const LEGAL_DRAFT = true;
 export const LEGAL_DRAFT_MARK: Readonly<Record<LegalLang, string>> = { en: 'Draft for counsel', ar: 'مسودة للمراجعة القانونية', fr: 'Ébauche pour révision juridique', es: 'Borrador para revisión legal' };
 
 /** The day this text was last written (ISO date), shown on the web pages. */
-export const LEGAL_UPDATED = '2026-12-11';
+export const LEGAL_UPDATED = '2026-12-13';
 
 /** Where to write about the terms, the privacy policy or an infringement notice (public on purpose). */
 export const LEGAL_CONTACT = 'info@lablo.net';
@@ -37,8 +37,9 @@ export const LEGAL_CONTACT = 'info@lablo.net';
 /**
  * How long the servers keep what they keep, in days (architecture.md §3.2 "Retention"); the privacy text says the same numbers.
  * `sync` since step 85a1: a Lablo code's synced copies with no push for this long (./sync-limits.ts's `SYNC_KEEP_DAYS`).
+ * `country` since step 94c6: a country a TV's licence checks came from, after the last check from it (apps/web's `TV_COUNTRY_KEEP_MS`).
  */
-export const RETENTION_DAYS = { backup: 180, telemetry: 90, report: 30, sync: 180 } as const;
+export const RETENTION_DAYS = { backup: 180, telemetry: 90, report: 30, sync: 180, country: 365 } as const;
 
 /** How long an email address that was never confirmed is kept, in hours (RELAY step 83c; the server's `SUBSCRIBE_CONFIRM_MS`). */
 export const EMAIL_CONFIRM_HOURS = 48;

@@ -78,6 +78,7 @@ function terms(k: LegalFacts): LegalDoc {
         paragraphs: [
           'No use Lablo para ver, copiar o compartir contenido que no tiene derecho a usar, ni para eludir una protección que tenga.',
           'No use Lablo para atacar, sobrecargar o sondear nuestros servidores, y no revenda la aplicación ni sus servicios de copia de seguridad y vinculación.',
+          'Podemos bloquear un televisor, o congelar un código Lablo y con él todos sus televisores, si se usan en contra de estos términos, por ejemplo un código compartido mucho más allá de sus televisores. Un televisor bloqueado queda cerrado, con Configuración y soporte aún abiertos; escríbanos si cree que es un error.',
         ],
       },
       {
@@ -178,6 +179,14 @@ function privacy(k: LegalFacts): LegalDoc {
         paragraphs: [
           'Por cada televisor, nuestro servidor de licencias guarda un hash de su ID de licencia y de un secreto, que no pueden vincularse con su copia de seguridad ni con su ID de dispositivo, junto con el tipo de televisor, el día en que se vio por primera vez, y el día en que empezó su prueba y su país.',
           'Por cada código Lablo: un ID con hash, la marca y el modelo de cada televisor, sellados para que solo los televisores del código puedan leerlos, y cuándo se quitaron televisores.',
+        ],
+      },
+      {
+        heading: 'Lo que anota cada comprobación de licencia',
+        paragraphs: [
+          'El ID del televisor que muestra Configuración es el inicio del hash con el que se guarda su registro de licencia: cítelo a soporte.',
+          'Cada comprobación anota su fecha, la versión de la aplicación, el país del televisor según su dirección de internet y su tienda, y si esa dirección está en una lista de redes VPN y centros de datos. Solo se guarda lo último, nunca la dirección.',
+          `Cada país desde el que comprobó el televisor se guarda ${k.retention.country} días tras la última comprobación desde allí, para detectar una licencia usada en varios países. De bloqueos, congelaciones y códigos probados en vano solo guardamos fechas y cuentas.`,
         ],
       },
       {

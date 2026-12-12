@@ -15,8 +15,8 @@
  *    pass reminders left (`sweepReminderLeftovers`: step 87d's reminders and step 87f's household
  *    addresses went with decision 20's Q6, step 90b4), the unpaid orders and their rows
  *    (`sweepUnpaidOrders`), and the database-only sweeps the routes run as they go (unconfirmed
- *    subscribers, telemetry, diagnostics reports, remote codes), so that a quiet site keeps no row
- *    past its time either.
+ *    subscribers, telemetry, diagnostics reports, remote codes, the TVs' countries since step
+ *    94c6), so that a quiet site keeps no row past its time either.
  *
  * The route answers the counts; the log gets an error's kind only.
  */
@@ -26,6 +26,7 @@ import type { CodeMailOutcome } from './buyer-mail';
 import { deliverCodeMail, dueCodeMails, expireCodeMails, sweepBuyerMails, sweepReminderLeftovers } from './buyer-mail';
 import { db } from './db';
 import { sweepDiag } from './diag';
+import { sweepTvCountries } from './licence';
 import { errorKind } from './health';
 import { apiError, json } from './http';
 import type { Mail, MailSetup } from './mail';
@@ -77,6 +78,8 @@ export interface DailyCounts {
   readonly telemetry: number;
   readonly diag: number;
   readonly remoteCodes: number;
+  /** The TVs' countries not seen for the privacy text's days (step 94c6, `sweepTvCountries`). */
+  readonly tvCountries: number;
 }
 
 /** One run's mailing: its dependencies with the watched mail setup (`watchQuota`), and when it starts no other mail. */
@@ -140,7 +143,8 @@ export async function dailyJob(deps: DailyDeps, origin: string, limits: DailyLim
   const telemetry = await sweepTelemetry(deps, start, limits.sweep);
   const diag = await sweepDiag(deps, start, limits.sweep);
   const remoteCodes = await sweepRemoteCodes({ db: client }, start);
-  return { codeMails, mailsToday, codesExpired, buyerRows, reminderRows, unpaidOrders, subscribers, telemetry, diag, remoteCodes };
+  const tvCountries = await sweepTvCountries(client, start, limits.sweep);
+  return { codeMails, mailsToday, codesExpired, buyerRows, reminderRows, unpaidOrders, subscribers, telemetry, diag, remoteCodes, tvCountries };
 }
 
 type Env = Readonly<Record<string, string | undefined>>;
