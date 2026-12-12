@@ -34,6 +34,8 @@ lablo/
 │  ├─ tv/               Composition root: screens, router, wiring, one entry file per platform
 │  ├─ web/              Next.js: /p pairing page, /v1/* API, legal pages, landing page
 │  ├─ relay/            Cloudflare Worker: a Durable Object per room, sealed frames between a TV and a phone (ADR-017, phase 2)
+│  ├─ admin/            Next.js: Omar's admin panel at joudy.lablo.net, its own Vercel project and database, behind
+│  │                    Cloudflare Access, passkeys and a step-up (decision 21, §3.6, docs/runbooks/admin.md)
 │  └─ mock-provider/    Node (Fastify): Xtream/M3U/XMLTV/HLS/TS emulator, fault injection, LAN log collector
 ├─ packages/
 │  ├─ core/             Pure TS: models, ContentKey, Arabic/Latin normalization, M3U/Xtream/XMLTV parsers,
@@ -3865,6 +3867,20 @@ The phone companion (step 78) and the family helper (step 79) need a live two-wa
 - **`e2e/phone-remote-api.spec.ts`**: a new test, "the approval's PIN (step 79e3)" (en only: "Allow" on a TV with a PIN opens the pad, its BACK refuses, the PIN keeps; the question's end refuses, by `page.clock`); 79b3a's test gains a forged proof, refused; 79d1's Gran gains a `text`, refused, and a hide of the locked group, `missing`.
 
 **Step 79e as a whole:** the e2e relay's join budget, a helper's "no plaintext" run, and the approval's guards mutated end to end.
+
+### 3.6 The admin panel (phase 2, decision 21)
+
+Omar's support and operations panel, `apps/admin`, at `joudy.lablo.net`. The design, with its features and the reasons, is [docs/design/admin-panel.md](design/admin-panel.md); Omar's setup and the commands are in [docs/runbooks/admin.md](runbooks/admin.md). Step 94a built its sign-in; the desk and the rest come in 94b onward.
+
+- **Its own Next 16 app and Vercel project.** It reaches the licence logic only through `@lablo/web/admin` (`apps/web/admin/index.ts`, outside apps/web's `src/`, so no public route imports it), plus `protocol` and `crypto` (the boundary lint's `app-admin` element). It makes one outbound request: the Access team's keys.
+- **Three login layers, each checked on the server:**
+  1. Cloudflare Access in front of the host, for Omar's address only. `src/proxy.ts` checks the `Cf-Access-Jwt-Assertion` token on every request (RS256 by the team's keys, `iss`, `aud`, `exp`/`nbf`, his email), so the bare `*.vercel.app` address answers 403;
+  2. the panel's own session: a passkey (WebAuthn, RP ID = the host), or an authenticator app code or a recovery code; enrolment needs a one-time setup token from `pnpm admin:setup`, run on his PC;
+  3. a step-up within the last 5 minutes for every write or reveal.
+- **One wrapper** (`src/server/guard.ts`, `guarded.ts`) runs before every server action and route: the Origin must equal `LABLO_ADMIN_ORIGIN`, then the session, then the step-up its policy asks for; each refusal and each action's start and outcome is an audit row. A scan test fails on an action or route that skips it.
+- **Two databases.** Its own tables (passkeys, TOTP secrets sealed with `LABLO_ADMIN_TOTP_KEY`, recovery codes, sessions, the append-only audit log, the login limits) live in a separate Neon project, as `lablo_admin_app`, which owns nothing. The main database is read as `lablo_admin`: SELECT on every table, and later only the columns 94b onward grant.
+- **What the panel never holds:** the licence token's private key, Paymentwall's keys, the config signing seed, or the admin database owner's URL (`readAdminEnv` refuses each, and answers 503 on any problem). TV orders are signed only on Omar's PC.
+- **Tests:** unit tests in `pnpm test`; `pnpm test:admin` against Postgres; `pnpm e2e:admin`, the walk in Chromium against `next start` behind a stand-in Access team, with the virtual authenticator (CI job `admin`).
 
 ## 4. Build tooling and test strategy
 

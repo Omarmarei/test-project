@@ -1,0 +1,76 @@
+import { randomBytes } from 'node:crypto';
+import { AUD, EMAIL } from '../test/access-token';
+import { serverUrl, withDatabase } from '../test/admin-db';
+
+/**
+ * `pnpm e2e:admin`'s settings (RELAY step 94a5; playwright.admin.config.ts, docs/runbooks/admin.md):
+ * the built panel under `next start`, behind a stand-in Cloudflare Access team
+ * (`access-stand-in.ts`), on a fresh admin database migrated by `global-setup.ts`.
+ */
+
+/** The panel's port. */
+export const PANEL_PORT = Number(process.env.LABLO_ADMIN_E2E_PORT ?? 3201);
+/** The stand-in Access team's port. */
+export const ISSUER_PORT = Number(process.env.LABLO_ADMIN_E2E_ISSUER_PORT ?? 3202);
+
+/**
+ * The panel's origin as the browser sees it, and so `LABLO_ADMIN_ORIGIN`: WebAuthn's RP ID is
+ * `localhost` (never `127.0.0.1`, which WebAuthn refuses as an RP ID). The server listens on
+ * 127.0.0.1; Chromium sends `localhost` there.
+ */
+export const PANEL_ORIGIN = `http://localhost:${PANEL_PORT}`;
+
+/** The stand-in team's origin: `LABLO_ACCESS_TEAM`, and its tokens' `iss` (a loopback origin passes off Vercel only). */
+export const ISSUER_ORIGIN = `http://127.0.0.1:${ISSUER_PORT}`;
+
+/**
+ * The database each run drops, creates and migrates: `LABLO_ADMIN_E2E_DATABASE` gives two runs on
+ * one server a database each. Only a `lablo_admin_e2e` name is taken, so a run never drops a
+ * development database.
+ */
+export const E2E_DATABASE = e2eDatabase(process.env.LABLO_ADMIN_E2E_DATABASE);
+
+function e2eDatabase(name: string | undefined): string {
+  if (name === undefined || name === '') return 'lablo_admin_e2e';
+  if (!/^lablo_admin_e2e_[a-z0-9_]{1,30}$/.test(name)) throw new Error(`LABLO_ADMIN_E2E_DATABASE must be lablo_admin_e2e_ and lower-case letters, digits or _: ${name}`);
+  return name;
+}
+
+/** The panel's login on its own database (apps/admin's first migration makes it, with no login). */
+export const RUNTIME_ROLE = 'lablo_admin_app';
+
+/** The e2e database as its owner (ADMIN_MIGRATE_URL's user): the global setup and `pnpm admin:setup`. */
+export function ownerUrl(): string {
+  return withDatabase(serverUrl(), E2E_DATABASE);
+}
+
+/** The same server and database as another user, with no password: the local and CI servers trust loopback logins. */
+export function asUser(url: string, user: string): string {
+  const parsed = new URL(url);
+  parsed.username = user;
+  parsed.password = '';
+  return parsed.toString();
+}
+
+/**
+ * The panel's env: every name `readAdminEnv` asks for, off Vercel (no alert topic: the alerts go
+ * to the server's log). `DATABASE_URL` only has to log in as `lablo_admin`: nothing in step 94a
+ * reads the main database (94b's desk does, and then the e2e migrates one). `ADMIN_MIGRATE_URL`
+ * is blanked: the run's own env (CI's job, or `next start` loading apps/admin/.env) would
+ * otherwise hand the panel the owner's URL, which `readAdminEnv` refuses.
+ */
+export function panelEnv(): Record<string, string> {
+  const server = serverUrl();
+  return {
+    LABLO_ACCESS_TEAM: ISSUER_ORIGIN,
+    LABLO_ACCESS_AUD: AUD,
+    LABLO_ADMIN_EMAIL: EMAIL,
+    DATABASE_URL: asUser(withDatabase(server, 'lablo'), 'lablo_admin'),
+    ADMIN_DATABASE_URL: asUser(withDatabase(server, E2E_DATABASE), RUNTIME_ROLE),
+    LABLO_ADMIN_ORIGIN: PANEL_ORIGIN,
+    // A new key each run: the TOTP secrets it seals live only in this run's database.
+    LABLO_ADMIN_TOTP_KEY: randomBytes(32).toString('hex'),
+    ADMIN_MIGRATE_URL: '',
+    NEXT_TELEMETRY_DISABLED: '1',
+  };
+}

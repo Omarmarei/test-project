@@ -1,0 +1,93 @@
+# Runbook: the admin panel (`apps/admin`)
+
+Omar's support and operations panel at `https://joudy.lablo.net` (decision 21, RELAY step 94). It is a Next 16 app in its own Vercel project, with its own Neon database, behind three login layers: Cloudflare Access for his address only, then a passkey (or an authenticator app code or a recovery code), then a step-up within the last 5 minutes for every write. The design and its reasons are in [docs/design/admin-panel.md](../design/admin-panel.md); the overview is [architecture.md §3.6](../architecture.md). Step 94a built the sign-in, the security page and the audit log. The desk and the rest come in 94b onward.
+
+## Commands
+
+| Command | What it does |
+|---|---|
+| `pnpm test:admin` | The database tests (`apps/admin/test/*.admin.test.ts`) on a fresh `lablo_admin_test` database (`LABLO_ADMIN_TEST_DATABASE=lablo_admin_test_<x>` gives a second run its own), on the `ADMIN_MIGRATE_URL` server: `pnpm web:db` locally, with `apps/admin/.env` copied from `.env.example`. The unit tests run in `pnpm test`. |
+| `pnpm build:admin` | Both Prisma clients, then `next build` in `apps/admin`. |
+| `pnpm e2e:admin` | The walk in Chromium (`playwright.admin.config.ts`, `apps/admin/e2e/`), against `next start` from the last `build:admin`. About 10 s locally. See "The e2e" below. |
+| `pnpm verify:admin` | The three, in that order (CI's `admin` job). |
+| `pnpm admin:setup` | Prints a one-time setup token for `/setup` (an hour; a new run replaces it). It needs the admin database owner's URL in `ADMIN_MIGRATE_URL` or in `apps/admin/.env`. On Omar's PC only. |
+
+## The e2e
+
+`pnpm e2e:admin` runs the built panel the way production runs it, with test stand-ins at its edges:
+
+- **A stand-in Access team** (`apps/admin/e2e/access-stand-in.ts`): an RS256 key pair made at start, its public key at `/cdn-cgi/access/certs` (the panel fetches it, as from Cloudflare), and `/__token`, an application token for the test address. The specs send it in every request's `Cf-Access-Jwt-Assertion` header. `LABLO_ACCESS_TEAM` may be a loopback `http://` origin off Vercel only.
+- **The panel** on `127.0.0.1:3201`, opened as `http://localhost:3201`: that is `LABLO_ADMIN_ORIGIN`, the Origin the wrapper compares, and WebAuthn's RP ID `localhost` (never `127.0.0.1`). Its env is `apps/admin/e2e/admin-e2e.ts`'s `panelEnv()`. `ADMIN_MIGRATE_URL` is set to empty there, because `next start` would otherwise load the owner's URL from `apps/admin/.env`, which the panel refuses (503).
+- **The database:** the global setup drops, creates and migrates `lablo_admin_e2e` (`LABLO_ADMIN_E2E_DATABASE=lablo_admin_e2e_<x>` for a second run). Then it lets `lablo_admin_app` log in, and takes that back at the end. A role belongs to the whole server, so while a run is on, `pnpm test:admin`'s role checks on the same server fail: run them one after the other. If a run is killed before its teardown, `ALTER ROLE lablo_admin_app NOLOGIN` puts it back.
+- **The walk** (`walk.spec.ts`):
+  1. every page answers 403 without a token, or with a token for another address;
+  2. `pnpm admin:setup` itself prints the token, and `/setup` enrols the authenticator app (its code comes from the page's key), a passkey from Chromium's virtual authenticator, and the 10 recovery codes;
+  3. sign out, then a passkey login. Home shows who Access let in;
+  4. a step-up with a code. With the step-up aged past 5 minutes in the database, "Add the passkey" is refused with "Step up first", and a passkey tap steps up;
+  5. a second passkey on a second authenticator, which then logs in;
+  6. a recovery code logs in once (9 left), then "Sign out everywhere".
+  Any Content-Security-Policy violation or uncaught page error fails it. At the end the spec checks the watcher itself, with a seeded image the policy refuses.
+- **Ports:** `LABLO_ADMIN_E2E_PORT` (3201) and `LABLO_ADMIN_E2E_ISSUER_PORT` (3202). The run refuses a port in use. The screenshots of each step are in `artifacts/playwright-admin-results/`.
+
+**CI** (the `admin` job, `.github/workflows/ci.yml`): a Postgres 17 service, then `test:admin`, `build:admin` and `e2e:admin`, one after the other. It runs when `.github/scripts/changes.mjs` says `admin`: `apps/admin`, what it imports from `apps/web` (`admin/`, `src/`, `prisma/`, `package.json`), `packages/protocol` and `crypto`, `config/`, its two configs, and the shared files. `gate` waits for it.
+
+## Omar's setup, in order
+
+Nothing here goes into the chat or the repo: each secret goes straight into Vercel's env, his password manager, or a gitignored `.env` on his PC.
+
+1. **The admin database:** a new Neon project, `lablo-admin`, in Frankfurt (AWS `eu-central-1`, like the site's), Postgres 17. Its database is `neondb`; its owner is `neondb_owner`.
+   - Put the owner's **direct** URL (without `-pooler`) into `apps/admin/.env` on his PC as `ADMIN_MIGRATE_URL=…`. It stays there, never in Vercel.
+   - Tell Claude "admin database ready". Claude then runs the panel's migrations (`pnpm --filter @lablo/admin exec prisma migrate deploy`) and checks the tables and the `lablo_admin_app` role with a query.
+   - Give the panel's role its password and login (see "Passwords on Neon" below): in psql, `psql "<the owner's direct URL>"`, run `ALTER ROLE lablo_admin_app WITH PASSWORD 'throwaway-<anything>';`. Then in Neon's Console → Roles → `lablo_admin_app` → Reset password: the Console makes the real one and shows it once. Then in psql, `ALTER ROLE lablo_admin_app LOGIN;`.
+   - `ADMIN_DATABASE_URL` = `postgresql://lablo_admin_app:<password>@<endpoint>-pooler.<region>.aws.neon.tech/neondb?sslmode=require`: the pooled address (`-pooler`), as the site uses.
+2. **The main database's role:** the same three moves for `lablo_admin` in the site's Neon project, as `neondb_owner` on `neondb` (its direct URL is `DATABASE_URL_DIRECT` in his `production.env`): the throwaway password in psql, Reset password in the Console, then `ALTER ROLE lablo_admin LOGIN;`. The role exists already (migration `20261211130000_lablo_admin_role`, applied 2026-12-12): it reads every table and writes nothing yet. Tell Claude: it checks both roles by query (login on, still no other power or membership).
+   - `DATABASE_URL` = `postgresql://lablo_admin:<password>@<the site's endpoint>-pooler.<region>.aws.neon.tech/neondb?sslmode=require`.
+3. **The Vercel project:** "Add New → Project" on this repository, **Root Directory `apps/admin`**, framework Next.js, the build and install commands left as they are (pnpm finds the workspace). Settings → Functions → region Frankfurt (`fra1`). The production env, every one set for **Production** only, so a preview deployment has none and answers 503:
+
+   | Name | Value |
+   |---|---|
+   | `LABLO_ACCESS_TEAM` | `https://<team>.cloudflareaccess.com` (Zero Trust → Settings → Custom pages shows the team domain) |
+   | `LABLO_ACCESS_AUD` | the Access application's "Application Audience (AUD) Tag" (step 4) |
+   | `LABLO_ADMIN_EMAIL` | the address Access lets in (his) |
+   | `DATABASE_URL` | step 2's |
+   | `ADMIN_DATABASE_URL` | step 1's |
+   | `LABLO_ADMIN_ORIGIN` | `https://joudy.lablo.net` |
+   | `LABLO_ADMIN_TOTP_KEY` | 64 hex characters: `node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"`. Kept in the password manager too: without it the authenticator app can't be read, and the passkey or a recovery code is the way in. |
+   | `LABLO_ALERT_NTFY_URL` | the same `https://ntfy.sh/<topic>` as the site's: setup, new factors, logins and the code lock alert his phone |
+
+   Never in this project: `LABLO_LICENCE_KEY`, Paymentwall's keys, the config signing seed, `ADMIN_MIGRATE_URL` (the panel refuses to start with any of them). Then Settings → Domains → add `joudy.lablo.net`.
+4. **DNS and Cloudflare Access:**
+   - **DNS** (Cloudflare, `lablo.net`): the `CNAME` record Vercel shows for `joudy`, **proxied** (orange cloud): Access works only on proxied records. Vercel would rather have DNS only, but takes a proxy if its certificate checks get through (see "Vercel behind Access" below).
+   - **Access:** Zero Trust → Access → Applications → Add an application → Self-hosted. Domain `joudy.lablo.net` (the whole host, no path), session duration 24 hours. One policy: Allow, Include → Emails → his address alone. The login method: the one-time PIN by email, or Google.
+   - **The certificate's path:** in the same application, a public path for `joudy.lablo.net/.well-known/acme-challenge/*` (Cloudflare's "public path override", or a second application on that path with a Bypass policy). Without it Vercel's certificate check meets Access's login page and the certificate can't be issued or renewed. The panel itself still answers 403 there to anyone without Access's token.
+   - Copy the application's **AUD tag** into Vercel's `LABLO_ACCESS_AUD`, then redeploy the project (Deployments → … → Redeploy) so it reads the env.
+5. **The setup token:** on his PC, `pnpm admin:setup` (step 1's `apps/admin/.env`). It prints a token that works for an hour.
+6. **Enrolling:** open `https://joudy.lablo.net/setup` and pass Access. Paste the token. Scan the QR code with the authenticator app and type its code. "Create the passkey and finish": the browser offers his phone (a QR code to scan with it) or this PC; choose the phone. Then on `/security`: step up, then "Add a passkey" with a spare security key or a second phone, named so he can tell them apart.
+7. **The recovery codes:** the setup shows them once. Print them, or write them down, and keep them away from the PC. Each one signs in once.
+
+Then tell Claude "admin set up", and it checks the panel live:
+- `https://joudy.lablo.net` without Access: Cloudflare's login page, not the panel;
+- the project's own `https://<project>.vercel.app`: 403 (the panel's Access check);
+- with Access, in his browser: the login page, then home after a passkey;
+- the certificate Vercel issued for `joudy.lablo.net`, and `/.well-known/acme-challenge/x` reaching Vercel without Access's login.
+
+## Passwords on Neon
+
+Read 2026-12-12 in Neon's ["Manage roles"](https://neon.com/docs/manage/roles) ("Manage roles with SQL", "Set a first password on a role created with SQL"):
+- "A password must have a minimum entropy of 60 bits", at least 12 characters. The Console's reset makes one that passes.
+- psql's `\password` fails: "A SCRAM or MD5 hash, including the one psql's `\password` command computes on your machine, fails with `Neon only supports being given plaintext passwords`."
+- A password typed in SQL is kept in `pg_stat_statements` and in the SQL Editor's history. So the one typed is a throwaway, and the Console's reset replaces it.
+- "A role created with SQL without a password ... has no password, and the Console, CLI, and API can't reset it": hence the throwaway first. Both roles are made by migrations with no password and no login. (Their comments still say `\password`: they were written before this was read, and a migration file stays as it is once made, since Prisma checks its checksum.)
+- Roles created in the Console join `neon_superuser`, which is why the migrations make these two. That a Console reset leaves a SQL role out of it is our reading; Claude's role query after setup checks it.
+- The pooled address: PgBouncer "creates a separate pool for each combination of database user and database name", and the pooled string is the direct one "with `-pooler` added to the endpoint ID" ([connection pooling](https://neon.com/docs/connect/connection-pooling)). Nothing there limits roles made with SQL; the live check after setup confirms it. Pooled connections are in transaction mode: no session `SET`, temporary tables or SQL `PREPARE` (the panel uses none).
+
+## Vercel behind Access
+
+Read 2026-12-12: Vercel's ["Using Cloudflare with Vercel"](https://vercel.com/guides/using-cloudflare-with-vercel): "We recommend connecting directly where possible, but you can place a proxy in front of Vercel", and "Allow HTTP-01 validation on port 80. Exclude these requests from proxy-enforced HTTP-to-HTTPS redirects and WAF or bot challenges that would block validation." It also says "Direct deployment URLs remain accessible": the `*.vercel.app` addresses skip Cloudflare, which is why the panel checks Access's token itself (Cloudflare: "To secure your origin, you must validate the application token issued by Cloudflare Access"). Cloudflare's [public path override](https://developers.cloudflare.com/cloudflare-one/access-controls/applications/http-apps/self-hosted-public-app/) opens one path of an Access application. Neither vendor names Access and the certificate check together: that Access's login would block the check is our reading, so the live check after setup looks at the certificate too.
+
+## When something is wrong
+
+- **Every page answers 503:** the env is incomplete or holds something it must not. The server log (Vercel → Logs) names the problem, never a value: `admin env: … is missing` and the like.
+- **Every page answers 403 behind Access:** the token's AUD, team or address doesn't match the env (log: `admin gate 403 aud`, `iss` or `email`). After Access rotates its keys (every 6 weeks), the panel fetches them again by itself.
+- **A lost phone:** sign in with the spare key or a recovery code, then "Sign out everywhere" on `/security`. Removing a factor comes in a later step; until then a new setup token adds factors and removes none.
+- **Every factor lost:** run `pnpm admin:setup` again on his PC; the token enrols new ones.

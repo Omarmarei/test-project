@@ -27,7 +27,8 @@ jobs:
   # scale, the player through Chromium and the lab), and web when the backend or the packages it
   # shares with the TV do. A run by hand runs them all, the nightly run media alone. A skipped job
   # counts as passed. The nightly run starts nothing unless NIGHTLY_MEDIA is "on" (see the top).
-  # The relay job (step 77a) runs when the relay or the packages it imports change. verify's TV
+  # The relay job (step 77a) runs when the relay or the packages it imports change, the admin job
+  # (step 94a5) when the admin panel or what it imports from apps/web does. verify's TV
   # e2e parts (step 78ci) when anything the TV e2e loads does (`tv`; see `verify`).
   changes:
     if: github.event_name != 'schedule' || vars.NIGHTLY_MEDIA == 'on'
@@ -39,6 +40,7 @@ jobs:
       media: ${{ steps.diff.outputs.media }}
       web: ${{ steps.diff.outputs.web }}
       relay: ${{ steps.diff.outputs.relay }}
+      admin: ${{ steps.diff.outputs.admin }}
       tv: ${{ steps.diff.outputs.tv }}
     steps:
       # A pull request's run on the private repository gets runners of half the cores (run
@@ -60,11 +62,11 @@ jobs:
           BASE: ${{ github.event.pull_request.base.sha }}
         run: |
           if [ "$EVENT" = "schedule" ]; then
-            printf 'code=false\nengines=false\nmedia=true\nweb=false\nrelay=false\ntv=false\n' >> "$GITHUB_OUTPUT"
+            printf 'code=false\nengines=false\nmedia=true\nweb=false\nrelay=false\nadmin=false\ntv=false\n' >> "$GITHUB_OUTPUT"
             exit 0
           fi
           if [ "$EVENT" != "pull_request" ]; then
-            printf 'code=true\nengines=true\nmedia=true\nweb=true\nrelay=true\ntv=true\n' >> "$GITHUB_OUTPUT"
+            printf 'code=true\nengines=true\nmedia=true\nweb=true\nrelay=true\nadmin=true\ntv=true\n' >> "$GITHUB_OUTPUT"
             exit 0
           fi
           git diff --name-only "$BASE" HEAD > changed.txt
@@ -414,6 +416,66 @@ jobs:
 
       - run: pnpm load:relay
 
+  # The admin panel (RELAY step 94a, docs/runbooks/admin.md): `pnpm test:admin` (its database
+  # tests, on a fresh `lablo_admin_test`), `pnpm build:admin`, then `pnpm e2e:admin`, the walk in
+  # Chromium against `next start` behind a stand-in Access team (setup, login, step-up, a second
+  # passkey, sign out). One after the other: the e2e lets `lablo_admin_app` log in while it runs,
+  # which test:admin's role checks refuse. Its unit tests run in `verify`. About 3 minutes.
+  admin:
+    needs: changes
+    if: needs.changes.outputs.admin == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_USER: lablo
+          POSTGRES_DB: lablo
+          POSTGRES_HOST_AUTH_METHOD: trust
+        ports:
+          - 54329:5432
+        options: >-
+          --health-cmd "pg_isready -U lablo -d lablo"
+          --health-interval 2s
+          --health-timeout 5s
+          --health-retries 30
+    env:
+      # The admin database's owner, as in apps/admin/.env.example: the tests and the e2e make their
+      # own databases on this server. The e2e blanks it for the panel itself, which refuses it.
+      ADMIN_MIGRATE_URL: postgresql://lablo@127.0.0.1:54329/lablo_admin
+      NEXT_TELEMETRY_DISABLED: '1'
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: pnpm/action-setup@v6
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: pnpm
+
+      # Its postinstall generates both Prisma clients (apps/admin/src/generated, apps/web/src/generated; gitignored).
+      - run: pnpm install --frozen-lockfile
+
+      - run: pnpm test:admin
+
+      - run: pnpm build:admin
+
+      - uses: ./.github/actions/playwright
+
+      - run: pnpm e2e:admin
+
+      # When it fails: only the failed tests' own results, kept 1 day (leg 479; see the verify job's note).
+      - name: Upload the failed tests' results
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: playwright-admin-results
+          path: artifacts/playwright-admin-results/
+          if-no-files-found: ignore
+          retention-days: 1
+
   # Legal media set and scale fixtures (RELAY step 4, docs/runbooks/mock-provider.md "Media"):
   # ffmpeg generates the test channels and files, ffprobe validates what the mock serves, and the
   # 200k catalog plus the 50/150/300 MB XMLTV must generate in under 2 minutes. The benchmark
@@ -540,7 +602,7 @@ jobs:
   # A new job goes in its `needs` (test/ci-changes.test.ts checks it).
   gate:
     if: always() && github.event_name != 'schedule'
-    needs: [changes, verify, engines, web, relay, media, media-image, secrets]
+    needs: [changes, verify, engines, web, relay, admin, media, media-image, secrets]
     runs-on: ubuntu-latest
     timeout-minutes: 2
     steps:
