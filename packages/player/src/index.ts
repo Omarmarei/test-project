@@ -48,5 +48,8 @@ export { CUE_TICK_MS, ENGINE_CUE_MS, MAX_ENGINE_CUES, PlayerController } from '.
 export type { AudioTrackLike, AudioTrackListLike, Html5EngineOptions, MediaElementLike, TextTrackLike, TrackListLike } from './html5-engine';
 export { CONTAINER_MIME, FRAME_POLL_MS, Html5Engine, NO_PICTURE_MS, createStageVideo, mediaError } from './html5-engine';
 
+export type { ProbeAnswer, ProbeXhr, StatusCheckOptions } from './status-probe';
+export { PROBE_TIMEOUT_MS, createStatusCheck, probeUrl } from './status-probe';
+
 export type { FallbackOptions } from './fallback-engine';
 export { FallbackEngine, hlsRefused } from './fallback-engine';

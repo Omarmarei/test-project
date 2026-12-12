@@ -26,7 +26,7 @@ import { misfits } from './text-fit';
  *   player then asks a minute further back (120–179 s), which the mock serves. No card between.
  * - **240 s:** both are refused; the channel plays live, and the hint "This part isn't in the
  *   channel's archive yet: back to live" shows, inside its box at both text sizes.
- * LEFT is pressed in the first half of a minute, at least three minutes into the programme on air:
+ * LEFT is pressed in the first half of a minute (past its first 3 s), at least three minutes into the programme on air:
  * so the first minute stays refused through the ladder's retries, and a minute further back is
  * still the programme's. The desktop plays none of this synthetic media (the picture of the step
  * back is in player-media.spec.ts). Screenshots: artifacts/screenshots.
@@ -74,13 +74,18 @@ function onAirStart(ms: number): number {
   return programmes(guideOf(CATCHUP)!, ms, ms + 1)[0]!.start;
 }
 
-/** Waits for the first half of a minute, at least three minutes into the programme on air. */
+/**
+ * Waits for the first half of a minute, past its first 3 s, at least three minutes into the
+ * programme on air. (The 3 s: the mock's archive ends at now − lag in whole seconds, so a minute
+ * further back asked in the minute's first second ends where the archive does and is refused too.
+ * A gone stream fails at once since step 42b, so the step back now comes within a second.)
+ */
 async function goodMoment(page: Page): Promise<void> {
   await expect
     .poll(
       async () => {
         const now = Date.now();
-        if (now % MINUTE < 20_000 && now - onAirStart(now) >= 3 * MINUTE) return true;
+        if (now % MINUTE >= 3_000 && now % MINUTE < 20_000 && now - onAirStart(now) >= 3 * MINUTE) return true;
         await page.waitForTimeout(500);
         return false;
       },

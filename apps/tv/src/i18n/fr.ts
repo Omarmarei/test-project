@@ -376,6 +376,7 @@ export const FR: Readonly<Record<MessageKey, string>> = {
   'player.internet.advice': 'Vérifiez que la télé est connectée à Internet, puis réessayez.',
   'player.provider.title': "Votre fournisseur n'envoie pas cette chaîne",
   'player.provider.advice': 'Le problème vient du fournisseur. Réessayez plus tard ou communiquez avec lui.',
+  'player.provider.gone': "Votre fournisseur indique que ce contenu n'est plus disponible. Il a peut-être été retiré ou renommé. Choisissez-en un autre ou communiquez avec votre fournisseur.",
   'player.device.title': 'Cette télé ne peut pas lire cette chaîne',
   'player.device.advice': 'La chaîne utilise un format que cette télé ne prend pas en charge. Essayez une autre chaîne.',
   'player.app.title': 'Un problème est survenu dans Lablo',
