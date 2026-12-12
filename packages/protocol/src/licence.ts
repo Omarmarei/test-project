@@ -285,13 +285,15 @@ const MAX_TOKEN_MS = LICENCE_TOKEN_MAX_DAYS * 86400000;
 /**
  * The token's doc. `trial` carries its end; `licensed` its licence; `locked` and `exempt` (the
  * lock is off for this TV's store and country) nothing more. A field an older app doesn't know
- * is dropped; a new state needs a new `v`.
+ * is dropped; a new state needs a new `v`. **`blocked`** (RELAY step 94c3a): the admin panel
+ * blocked this TV or froze its household, so it is `locked` with `blocked: true`, never a new
+ * state: a build that doesn't know the field drops it and locks.
  */
 export const licenceTokenDocSchema = z
   .discriminatedUnion('state', [
     z.object({ ...tokenFields, state: z.literal('trial'), trialEnds: epochMs }),
     z.object({ ...tokenFields, state: z.literal('licensed'), licence: licenceSchema }),
-    z.object({ ...tokenFields, state: z.literal('locked') }),
+    z.object({ ...tokenFields, state: z.literal('locked'), blocked: z.optional(z.literal(true)) }),
     z.object({ ...tokenFields, state: z.literal('exempt') }),
   ])
   .check(

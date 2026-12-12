@@ -10,7 +10,7 @@ import * as pingbackRouteModule from '../src/app/v1/licence/paymentwall/route';
 import type { PrismaClient } from '../src/generated/prisma/client';
 import { createDb } from '../src/server/db';
 import type { LicenceDeps } from '../src/server/licence';
-import { checkLicence, createHousehold, licenceRoute, paymentwallPingback } from '../src/server/licence';
+import { checkLicence, createHousehold, licenceRoute, paymentwallPingback, startPayment } from '../src/server/licence';
 import { LicenceSetupError, resetLicenceSetup } from '../src/server/licence-setup';
 import { MemoryRateLimiter } from '../src/server/rate-limit';
 import { resetServices } from '../src/server/services';
@@ -163,7 +163,7 @@ const row = (householdId: string, kind: keyof typeof PRODUCT_IDS, ref: string, a
 });
 
 async function wipe(): Promise<void> {
-  for (const table of ['Licence', 'Seat', 'Household', 'Voucher', 'Trial']) await raw.query(`DELETE FROM "${table}"`);
+  for (const table of ['Licence', 'Seat', 'PaymentStart', 'PaymentIssue', 'Household', 'Voucher', 'Trial']) await raw.query(`DELETE FROM "${table}"`);
 }
 
 beforeAll(async () => {
@@ -310,6 +310,45 @@ describe('the uid as hex (step 75a1)', () => {
     });
     for (const other of [uid.toUpperCase(), uid.slice(1), `${uid}0`]) expect(await send(fields(other, 'home', 'b31'), noDb), other).toStrictEqual(refused(404, 'not_found'));
     expect(await licences()).toStrictEqual([]);
+  });
+});
+
+describe('a payment for a frozen household or from a blocked TV (step 94c3a)', () => {
+  const issues = () => client.paymentIssue.findMany({ orderBy: { id: 'asc' }, select: { kind: true, store: true, refHash: true, householdId: true, tvIdHash: true, at: true } });
+  const start = async (tv: LicenceKeys, home: HouseholdKeys): Promise<void> => {
+    expect((await startPayment(deps(), post('payment', { tvId: tv.tvId, secret: tv.secret, householdId: home.householdId, auth: home.auth }))).status).toBe(204);
+  };
+
+  it('answers OK (no resends), writes no licence and keeps a payment issue; a resend adds nothing; its refund is still recorded', async () => {
+    const { tv, home } = await seatedHome();
+    await start(tv, home);
+    await client.household.update({ where: { id: home.householdId }, data: { frozenAt: new Date(T0) } });
+    expect(await send(fields(home.householdId, 'one', 'b-frozen'))).toStrictEqual(OK);
+    const issue = { kind: 'blocked', store: 'paymentwall', refHash: storeRefHash('b-frozen'), householdId: home.householdId, tvIdHash: tv.tvIdHash, at: new Date(T0) };
+    expect(await issues()).toStrictEqual([issue]);
+    expect(await licences()).toStrictEqual([]);
+    expect(logged).toStrictEqual(['warn: licence: paymentwall payment refused (blocked): no licence, kept as a payment issue']);
+    clock = T0 + DAY;
+    expect(await send(fields(home.householdId, 'one', 'b-frozen'))).toStrictEqual(OK);
+    expect(await issues()).toStrictEqual([issue]);
+    // A refund is recorded as ever: refunded, so its payment adds nothing once the household is unfrozen.
+    expect(await send(fields(home.householdId, 'one', 'b-frozen', '2', { reason: '9' }))).toStrictEqual(OK);
+    expect(await licences()).toStrictEqual([row(home.householdId, 'one', 'b-frozen', T0 + DAY, T0 + DAY)]);
+    await client.household.update({ where: { id: home.householdId }, data: { frozenAt: null } });
+    expect(await stateOf(tv)).toMatchObject({ state: 'exempt' });
+  });
+
+  it('refuses the payment its start names a blocked TV for, and the next one once that TV is unblocked gives the licence', async () => {
+    const { tv, home } = await seatedHome();
+    await start(tv, home);
+    await client.trial.update({ where: { tvIdHash: tv.tvIdHash }, data: { blockedAt: new Date(T0) } });
+    expect(await send(fields(home.householdId, 'home', 'b-blocked'))).toStrictEqual(OK);
+    expect(await issues()).toStrictEqual([{ kind: 'blocked', store: 'paymentwall', refHash: storeRefHash('b-blocked'), householdId: home.householdId, tvIdHash: tv.tvIdHash, at: new Date(T0) }]);
+    expect(await licences()).toStrictEqual([]);
+    await client.trial.update({ where: { tvIdHash: tv.tvIdHash }, data: { blockedAt: null } });
+    expect(await send(fields(home.householdId, 'home', 'b-after'))).toStrictEqual(OK);
+    expect(await licences()).toMatchObject([{ householdId: home.householdId, kind: 'home', receiptHash: storeRefHash('b-after'), coveredTvIdHash: tv.tvIdHash }]);
+    expect(await stateOf(tv)).toMatchObject({ state: 'licensed', licence: { kind: 'home' } });
   });
 });
 

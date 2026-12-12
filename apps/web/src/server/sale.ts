@@ -38,7 +38,7 @@ import { db } from './db';
 import { errorKind } from './health';
 import type { BodySchema } from './http';
 import { apiError, clientIp, json, readBody } from './http';
-import { newVoucherCode, upgradable, voucherHash } from './licence';
+import { newVoucherCode, refusalOf, upgradable, voucherHash } from './licence';
 import { LicenceSetupError } from './licence-setup';
 import type { MailSetup } from './mail';
 import { mailSetup } from './mail';
@@ -447,6 +447,9 @@ export async function createOrder(deps: SaleDeps, request: Request): Promise<Res
     // A TV's QR (step 78w4a): Paymentwall's `uid` is the household, as the LG's, so the pingback's
     // household branch gives it the licence. No order, no code: nothing is written here.
     if ((await client.household.count({ where: { id: household } })) === 0) return apiError(404, 'not_found');
+    // Step 94c3a: a frozen household's QR opens no payment (a plain website order names no TV or
+    // household, so it stays open).
+    if (await refusalOf(client, null, household)) return apiError(403, 'blocked');
     // Step 90c1: the upgrade only for a household holding a One and no Home.
     if (product === 'upgrade' && !(await upgradable(client, household))) return apiError(409, 'conflict');
     const widget = paymentwallWidgetUrl(setup, {

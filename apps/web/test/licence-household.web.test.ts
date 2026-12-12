@@ -131,7 +131,7 @@ const licences = () => client.licence.findMany({ orderBy: { id: 'asc' }, select:
 const seatRows = () => client.seat.findMany({ orderBy: [{ addedAt: 'asc' }, { id: 'asc' }] });
 
 async function wipe(): Promise<void> {
-  for (const table of ['Licence', 'Seat', 'Household', 'Voucher', 'Trial']) await raw.query(`DELETE FROM "${table}"`);
+  for (const table of ['Licence', 'Seat', 'PaymentStart', 'PaymentIssue', 'Household', 'Voucher', 'Trial']) await raw.query(`DELETE FROM "${table}"`);
 }
 
 /** Until a connection waits on a lock (licence-reissue.web.test.ts's). */
@@ -993,5 +993,152 @@ describe('no address stored (step 94c2)', () => {
     expect(await client.seat.count()).toBe(4);
     expect(held).toContain('"country":"ae"');
     expect(FORMS.filter((form) => held.includes(form))).toStrictEqual([]);
+  });
+});
+
+describe('block and freeze (step 94c3a)', () => {
+  const block = (tv: LicenceKeys, at: Date | null = new Date(T0)) => client.trial.update({ where: { tvIdHash: tv.tvIdHash }, data: { blockedAt: at } });
+  const freeze = (home: HouseholdKeys, at: Date | null = new Date(T0)) => client.household.update({ where: { id: home.householdId }, data: { frozenAt: at } });
+  const BLOCKED = refusal(403, 'blocked');
+  /** `payment`'s 204 has no body: 204, or the refusal's answer. */
+  const pay = async (tv: LicenceKeys, home: HouseholdKeys): Promise<Answer | 204> => {
+    const response = await startPayment(deps(), request('payment', { tvId: tv.tvId, secret: tv.secret, ...homeBody(home) }));
+    return response.status === 204 ? 204 : answer(response);
+  };
+
+  /** Every row of every table, as text: a refused request leaves it as it was (counts would miss an upsert, a label or a licence moved). */
+  async function everyRow(): Promise<string> {
+    const tables = await raw.query<{ tablename: string }>(`SELECT tablename FROM pg_tables WHERE schemaname = 'public' AND tablename NOT LIKE '\\_%' ORDER BY tablename`);
+    expect(tables.rows.map((row) => row.tablename)).toEqual(expect.arrayContaining(['Trial', 'Household', 'Seat', 'Licence', 'Voucher', 'PaymentStart', 'PaymentIssue', 'TvCountry']));
+    const parts: string[] = [];
+    for (const { tablename } of tables.rows) {
+      const rows = await raw.query<{ j: string }>(`SELECT row_to_json(t)::text AS j FROM "${tablename}" t ORDER BY 1`);
+      parts.push(`${tablename}: ${rows.rows.map((row) => row.j).join('\n')}`);
+    }
+    return parts.join('\n');
+  }
+
+  /** A code with two TVs (`tv` made it, `two` joined), `tv`'s payment start, and an unused Home code. */
+  async function household(): Promise<{ tv: LicenceKeys; two: LicenceKeys; home: HouseholdKeys; code: string; twoSeat: string }> {
+    const tv = newTv();
+    const two = newTv();
+    const home = newHome();
+    const code = newCode();
+    await voucher(code);
+    tokenDoc(await create(tv, home));
+    tokenDoc(await join(two, home));
+    expect(await pay(tv, home)).toBe(204);
+    const twoSeat = (await client.seat.findUniqueOrThrow({ where: { tvIdHash: two.tvIdHash } })).id;
+    return { tv, two, home, code, twoSeat };
+  }
+
+  it('answers a blocked TV’s check `locked` with `blocked`, whatever it holds, writes no lock-on date, and gives the old answer back once unblocked', async () => {
+    const tv = newTv();
+    const code = newCode();
+    await voucher(code);
+    expect(tokenDoc(await redeem(tv, code, locked()))).toMatchObject({ state: 'licensed', licence: { kind: 'home' } });
+    const fresh = newTv();
+    expect(tokenDoc(await check(fresh))).toMatchObject({ state: 'exempt' });
+    await block(tv);
+    await block(fresh);
+    clock += HOUR;
+    for (const one of [tv, fresh]) {
+      expect(tokenDoc(await check(one, locked()))).toStrictEqual({ v: 1, tvIdHash: one.tvIdHash, seats: 0, serverNow: clock, expiresAt: clock + WEEK, state: 'locked', blocked: true });
+    }
+    expect(await client.trial.findUniqueOrThrow({ where: { tvIdHash: fresh.tvIdHash } })).toMatchObject({ lockFrom: null, lastCheckAt: new Date(clock) });
+    await block(tv, null);
+    await block(fresh, null);
+    expect(tokenDoc(await check(tv, locked()))).toStrictEqual({ v: 1, tvIdHash: tv.tvIdHash, seats: 0, serverNow: clock, expiresAt: clock + WEEK, state: 'licensed', licence: { kind: 'home' } });
+    expect(tokenDoc(await check(fresh, locked()))).toMatchObject({ state: 'trial' });
+  });
+
+  it('answers every TV of a frozen household `blocked`, refuses a TV that names it (a new one gets no row), and gives the old answers back once unfrozen', async () => {
+    const { tv, two, home, code } = await household();
+    expect(tokenDoc(await redeem(tv, code))).toMatchObject({ state: 'licensed', licence: { kind: 'home' } });
+    const known = newTv();
+    tokenDoc(await check(known));
+    const fresh = newTv();
+    await freeze(home);
+    for (const one of [tv, two]) expect(tokenDoc(await check(one))).toMatchObject({ state: 'locked', blocked: true });
+    const before = await everyRow();
+    expect(await join(known, home)).toStrictEqual(BLOCKED);
+    expect(await join(fresh, home)).toStrictEqual(BLOCKED);
+    expect(await create(fresh, home)).toStrictEqual(BLOCKED);
+    expect(await everyRow()).toBe(before);
+    // Its own check isn't refused: it is seated nowhere.
+    expect(tokenDoc(await check(known))).not.toHaveProperty('blocked');
+    await freeze(home, null);
+    for (const one of [tv, two]) expect(tokenDoc(await check(one))).toMatchObject({ state: 'licensed', licence: { kind: 'home' }, seats: 2 });
+    expect(tokenDoc(await join(known, home))).toMatchObject({ state: 'licensed', seats: 3 });
+  });
+
+  type Setup = Awaited<ReturnType<typeof household>>;
+  const ROUTES: [string, (s: Setup) => Promise<Answer | 204>][] = [
+    ['redeem', (s) => redeem(s.tv, s.code)],
+    ['household (a new label)', (s) => create(s.tv, s.home)],
+    ['seat', (s) => join(s.tv, s.home)],
+    ['seat/remove', (s) => remove(s.tv, s.home, s.twoSeat)],
+    ['payment', (s) => pay(s.tv, s.home)],
+  ];
+
+  it.each(ROUTES)('refuses `%s` from a blocked TV with a 403 `blocked` before any write, and after its secret', async (_route, send) => {
+    const s = await household();
+    await block(s.tv);
+    const before = await everyRow();
+    expect(await send(s)).toStrictEqual(BLOCKED);
+    expect(await send({ ...s, tv: { ...s.tv, secret: newTv().secret } })).toStrictEqual(refusal(401, 'unauthorized'));
+    expect(await everyRow()).toBe(before);
+    // The other TV of the code isn't refused.
+    expect(tokenDoc(await check(s.two))).not.toHaveProperty('blocked');
+  });
+
+  it.each(ROUTES)('refuses `%s` from a TV of a frozen household with a 403 `blocked` before any write', async (_route, send) => {
+    const s = await household();
+    await freeze(s.home);
+    const before = await everyRow();
+    expect(await send(s)).toStrictEqual(BLOCKED);
+    expect(await everyRow()).toBe(before);
+  });
+
+  it('refuses a removal in a frozen household from a TV seated nowhere, under the household’s lock and after its auth', async () => {
+    const s = await household();
+    const known = newTv();
+    tokenDoc(await check(known));
+    await freeze(s.home);
+    const before = await everyRow();
+    expect(await remove(known, s.home, s.twoSeat)).toStrictEqual(BLOCKED);
+    expect(await remove(known, { ...s.home, auth: newHome().auth }, s.twoSeat)).toStrictEqual(refusal(401, 'unauthorized'));
+    expect(await everyRow()).toBe(before);
+  });
+
+  it('refuses a join that waited on the household’s lock while a freeze landed', async () => {
+    const s = await household();
+    const known = newTv();
+    tokenDoc(await check(known));
+    const got = await whileHeld(
+      async (held) => {
+        await held.query('UPDATE "Household" SET "frozenAt" = now() WHERE "id" = $1', [s.home.householdId]);
+      },
+      () => join(known, s.home),
+    );
+    expect(got).toStrictEqual(BLOCKED);
+    expect(await client.seat.count({ where: { householdId: s.home.householdId } })).toBe(2);
+  });
+
+  it('gives a blocked TV’s One to the next TV of its code, and back once it is unblocked', async () => {
+    const tv = newTv();
+    const two = newTv();
+    const home = newHome();
+    const code = newCode();
+    await voucher(code, 1, 'one');
+    tokenDoc(await create(tv, home));
+    tokenDoc(await join(two, home));
+    expect(tokenDoc(await redeem(tv, code))).toMatchObject({ state: 'licensed', licence: { kind: 'one' } });
+    expect(tokenDoc(await check(two))).toMatchObject({ state: 'exempt' });
+    await block(tv);
+    expect(tokenDoc(await check(two))).toMatchObject({ state: 'licensed', licence: { kind: 'one' } });
+    await block(tv, null);
+    expect(tokenDoc(await check(two))).toMatchObject({ state: 'exempt' });
+    expect(tokenDoc(await check(tv))).toMatchObject({ state: 'licensed', licence: { kind: 'one' } });
   });
 });

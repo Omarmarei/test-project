@@ -283,7 +283,7 @@ export async function householdDesk(client: PrismaClient, householdId: string, n
   const seats = await client.$queryRaw<{ id: string; tvIdHash: string; addedAt: Date; seenAt: Date }[]>`
     SELECT "id", "tvIdHash", "addedAt", "seenAt" FROM "Seat" WHERE "householdId" = ${householdId} ORDER BY "addedAt", "id" COLLATE "C"`;
   const seatHashes = seats.map((seat) => seat.tvIdHash);
-  const trials = await client.trial.findMany({ where: { tvIdHash: { in: seatHashes } }, select: { tvIdHash: true, platform: true, firstSeen: true, lockFrom: true, lockCountry: true, noTrial: true } });
+  const trials = await client.trial.findMany({ where: { tvIdHash: { in: seatHashes } }, select: { tvIdHash: true, platform: true, firstSeen: true, lockFrom: true, lockCountry: true, noTrial: true, blockedAt: true } });
   const trialOf = new Map(trials.map((trial) => [trial.tvIdHash, trial]));
   const licences = await client.licence.findMany({
     where: { OR: [{ householdId }, { householdId: null, tvIdHash: { in: seatHashes } }] },
@@ -291,7 +291,8 @@ export async function householdDesk(client: PrismaClient, householdId: string, n
     select: DESK_LICENCE_FIELDS,
   });
   const counting: CoverRow[] = licences.filter((row) => row.refundedAt === null);
-  const cover = codeCover(seatHashes, householdId, counting, now);
+  // A blocked TV takes none of the code's Ones (step 94c3a), as in its token.
+  const cover = codeCover(seatHashes, householdId, counting, now, new Set(trials.filter((trial) => trial.blockedAt !== null).map((trial) => trial.tvIdHash)));
 
   const tvs: DeskTv[] = seats.map((seat) => {
     const trial = trialOf.get(seat.tvIdHash);

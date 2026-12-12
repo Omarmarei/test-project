@@ -69,7 +69,7 @@ describe('the migrations', () => {
 });
 
 describe('the tables', () => {
-  it('are the four of architecture.md §3.2, the licence’s five (ADR-016 §G), the remote’s codes (ADR-017), the website’s orders (step 78w2), sync’s slots (ADR-018), the email updates’ subscribers (step 83c), the buyer’s mails and reminders (step 87a1) and the payment starts (step 90b1), plus Prisma’s own', async () => {
+  it('are the four of architecture.md §3.2, the licence’s five (ADR-016 §G), the remote’s codes (ADR-017), the website’s orders (step 78w2), sync’s slots (ADR-018), the email updates’ subscribers (step 83c), the buyer’s mails and reminders (step 87a1), the payment starts (step 90b1), a TV’s countries (step 94c1) and the payment issues (step 94c3a), plus Prisma’s own', async () => {
     const { rows } = await raw.query<{ table_name: string }>(
       "SELECT table_name FROM information_schema.tables WHERE table_schema = 'public' ORDER BY table_name",
     );
@@ -81,6 +81,7 @@ describe('the tables', () => {
       'Household',
       'Licence',
       'PairSession',
+      'PaymentIssue',
       'PaymentStart',
       'RemoteCode',
       'Seat',

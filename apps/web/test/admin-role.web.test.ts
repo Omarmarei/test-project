@@ -28,6 +28,9 @@ const DESK_GRANTS = [
   'Trial.blockedAt UPDATE',
   'Household.frozenAt UPDATE',
   'Voucher.failedTries INSERT',
+  // 94c3a: the erase keeps a payment issue but clears whose it was.
+  'PaymentIssue.householdId UPDATE',
+  'PaymentIssue.tvIdHash UPDATE',
 ].sort();
 /** The tables `lablo_admin` may delete rows from. */
 const DESK_DELETES = ['BuyerMail', 'BuyerReminder', 'Household', 'Licence', 'PaymentStart', 'Seat', 'Subscriber', 'SyncSlot'];
@@ -175,6 +178,14 @@ describe('the lablo_admin role (RELAY step 94a2)', () => {
       'UPDATE "Voucher" SET "failedTries" = "failedTries" + 1 WHERE false',
     ],
   ])('94c1 grants %s, and nothing beside it', async (_what, granted, beside) => {
+    expect(await asAdmin(granted)).toBeNull();
+    expect(await asAdmin(beside)).toBe('42501');
+  });
+
+  it.each([
+    ['an erased payment issue’s owners', 'UPDATE "PaymentIssue" SET "householdId" = NULL, "tvIdHash" = NULL WHERE false', 'UPDATE "PaymentIssue" SET "refHash" = "refHash" WHERE false'],
+    ['reading payment issues, and no new or deleted one', 'SELECT "kind", "store", "at" FROM "PaymentIssue" WHERE false', 'DELETE FROM "PaymentIssue" WHERE false'],
+  ])('94c3a grants %s, and nothing beside it', async (_what, granted, beside) => {
     expect(await asAdmin(granted)).toBeNull();
     expect(await asAdmin(beside)).toBe('42501');
   });

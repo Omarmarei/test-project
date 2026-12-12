@@ -27,6 +27,22 @@ CREATE TABLE "TvCountry" (
     CONSTRAINT "TvCountry_pkey" PRIMARY KEY ("tvIdHash","country")
 );
 
+-- CreateTable
+CREATE TABLE "PaymentIssue" (
+    "id" BIGSERIAL NOT NULL,
+    "kind" TEXT NOT NULL,
+    "store" TEXT NOT NULL,
+    "refHash" TEXT NOT NULL,
+    "householdId" TEXT,
+    "tvIdHash" TEXT,
+    "at" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+
+    CONSTRAINT "PaymentIssue_pkey" PRIMARY KEY ("id")
+);
+
+-- CreateIndex
+CREATE UNIQUE INDEX "PaymentIssue_store_refHash_key" ON "PaymentIssue"("store", "refHash");
+
 -- AddForeignKey
 ALTER TABLE "TvCountry" ADD CONSTRAINT "TvCountry_tvIdHash_fkey" FOREIGN KEY ("tvIdHash") REFERENCES "Trial"("tvIdHash") ON DELETE CASCADE ON UPDATE CASCADE;
 
@@ -43,7 +59,10 @@ ALTER TABLE "TvCountry" ADD CONSTRAINT "TvCountry_country" CHECK ("country" ~ '^
 --   block or unblock a TV: Trial's "blockedAt" (the lock on a TV row comes with it);
 --   freeze or unfreeze a household: Household's "frozenAt";
 --   and 94b3's reissue still makes its new code's voucher: Prisma 7's create writes every column
---   with a default too, so the new "failedTries" joins that INSERT grant (it writes 0).
+--   with a default too, so the new "failedTries" joins that INSERT grant (it writes 0);
+--   the erase (94b4) keeps a payment issue (94c3a) but clears whose it was: PaymentIssue's
+--   "householdId" and "tvIdHash".
 GRANT UPDATE ("blockedAt") ON "Trial" TO lablo_admin;
 GRANT UPDATE ("frozenAt") ON "Household" TO lablo_admin;
 GRANT INSERT ("failedTries") ON "Voucher" TO lablo_admin;
+GRANT UPDATE ("householdId", "tvIdHash") ON "PaymentIssue" TO lablo_admin;

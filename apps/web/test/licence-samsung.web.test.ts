@@ -197,6 +197,32 @@ describe('the product list’s CheckValue', () => {
   });
 });
 
+describe('a blocked TV or a frozen household (step 94c3a)', () => {
+  it('gets no shelf: neither list, a 403 `blocked`, and nothing changes; unblocked and unfrozen, both lists come back', async () => {
+    const { tv, home } = await seatedHome();
+    const other = await knownTv();
+    // Every write below is the test's own, undone before the comparison.
+    const before = await everything();
+    await client.trial.update({ where: { tvIdHash: tv.tvIdHash }, data: { blockedAt: new Date(T0) } });
+    expect(await ask(productsBody(tv))).toStrictEqual(refusal(403, 'blocked'));
+    expect(await ask(purchasesBody(tv, home))).toStrictEqual(refusal(403, 'blocked'));
+    // Another TV with the household's key: refused once the household is frozen, after its auth.
+    expect(await ask(purchasesBody(other, home))).toStrictEqual(keyed(toBase64(`purchases:${home.householdId}:AE:1`)));
+    await client.household.update({ where: { id: home.householdId }, data: { frozenAt: new Date(T0) } });
+    expect(await ask(purchasesBody(other, home))).toStrictEqual(refusal(403, 'blocked'));
+    expect(await ask(purchasesBody(other, { ...home, auth: newHome().auth }))).toStrictEqual(refusal(401, 'unauthorized'));
+    // Its own shelf: it is seated nowhere.
+    expect(await ask(productsBody(other))).toStrictEqual(keyed(toBase64('products:AE')));
+    await client.trial.update({ where: { tvIdHash: tv.tvIdHash }, data: { blockedAt: null } });
+    // Unblocked, still seated in the frozen household.
+    expect(await ask(productsBody(tv))).toStrictEqual(refusal(403, 'blocked'));
+    await client.household.update({ where: { id: home.householdId }, data: { frozenAt: null } });
+    expect(await everything()).toBe(before);
+    expect(await ask(productsBody(tv))).toStrictEqual(keyed(toBase64('products:AE')));
+    expect(await ask(purchasesBody(tv, home))).toStrictEqual(keyed(toBase64(`purchases:${home.householdId}:AE:1`)));
+  });
+});
+
 describe('the purchase list’s CheckValue', () => {
   it('is Samsung’s for the household, the TV’s country and the page, for a seated TV', async () => {
     const { tv, home } = await seatedHome();

@@ -76,12 +76,26 @@ describe('codeCover: which TV each One went to (step 94b1)', () => {
   });
 
   it('gives a named One its TV, then the rest the earliest-added TVs, and leaves a One with no TV out', () => {
-    const { ones, covers } = codeCover(['tv-a', 'tv-b'], 'house', [one(3n, null, 1), one(1n, 'tv-b', 2), one(7n, null, 3)], Date.UTC(2026, 11, 2));
+    const { ones, covers } = codeCover(['tv-a', 'tv-b'], 'house', [one(3n, null, 1), one(1n, 'tv-b', 2), one(7n, null, 3)], Date.UTC(2026, 11, 2), new Set());
     expect([...ones.entries()]).toStrictEqual([
       [1n, 'tv-b'],
       [3n, 'tv-a'],
     ]);
     expect(covers.get('tv-a')).toStrictEqual({ kind: 'one' });
     expect(covers.get('tv-b')).toStrictEqual({ kind: 'one' });
+  });
+
+  it('gives a blocked TV none of the code’s Ones: the One naming it, and the next one, go to the TVs after it (step 94c3a)', () => {
+    const rows = [one(1n, 'tv-b', 1), one(3n, null, 2)];
+    const { ones, covers } = codeCover(['tv-a', 'tv-b', 'tv-c'], 'house', rows, Date.UTC(2026, 11, 2), new Set(['tv-a', 'tv-b']));
+    expect([...ones.entries()]).toStrictEqual([[1n, 'tv-c']]);
+    expect(covers.get('tv-c')).toStrictEqual({ kind: 'one' });
+    expect(covers.has('tv-a')).toBe(false);
+    expect(covers.has('tv-b')).toBe(false);
+    // The same code with no TV blocked: the named One stays with its TV, the other takes the first.
+    expect([...codeCover(['tv-a', 'tv-b', 'tv-c'], 'house', rows, Date.UTC(2026, 11, 2), new Set()).ones.entries()]).toStrictEqual([
+      [1n, 'tv-b'],
+      [3n, 'tv-a'],
+    ]);
   });
 });

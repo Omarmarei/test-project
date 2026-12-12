@@ -11,6 +11,8 @@ export type ApiError =
   | 'not_found'
   | 'conflict'
   | 'other_country'
+  /** The admin panel blocked the TV or froze the household (RELAY step 94c3a): a 403 with no more detail. */
+  | 'blocked'
   | 'expired'
   | 'rate_limited'
   | 'unavailable';

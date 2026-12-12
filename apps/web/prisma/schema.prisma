@@ -296,6 +296,25 @@ model PaymentStart {
   createdAt   DateTime @default(now())
 }
 
+/// A payment the server wrote no licence for (RELAY step 94c3a; 94e adds kinds): `blocked`, paid
+/// from a blocked TV or for a frozen household (a Samsung purchase, a Paymentwall pingback). The
+/// admin panel lists them for support to refund. The reference's hash only, like `Licence`'s
+/// `receiptHash`; one row a payment. No foreign keys: the erase (94b4) clears `householdId` and
+/// `tvIdHash` and keeps the row.
+model PaymentIssue {
+  id          BigInt   @id @default(autoincrement())
+  kind        String
+  /// `samsung`, `paymentwall` (or `fake` in tests), as `Licence.store`.
+  store       String
+  /// b64url(SHA-256) of the store's reference (`storeRefHash`).
+  refHash     String
+  householdId String?
+  tvIdHash    String?
+  at          DateTime @default(now())
+
+  @@unique([store, refHash])
+}
+
 /// A voucher (a website code, a beta tester's Home, a reviewer's): only the hash of its code.
 model Voucher {
   /// b64url(SHA-256) of the 12-character code. The admin CLI shows the code once (step 71d).
