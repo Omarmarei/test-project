@@ -3747,7 +3747,7 @@ Decisions 1 and 2 apply from leg 481 on. Decision 3 applies once 95b is merged.
         - **The security page** `/security` (`src/ui/SecurityForm.tsx`): the factors by name and date, the step-up state, step-up by passkey or TOTP, adding a passkey (a `stepup` refusal says to step up first), sign out, sign out everywhere. Home links to it. The login and setup forms handle the wrapper's refusals and the new `closed`.
         - **Tests:** `guard.test.ts` 10 and `guarded-exports.test.ts` 7 (unit); `actions.admin.test.ts` 10 (Postgres, through the real actions, with `next/headers`, `next/navigation` and `panelDeps` stood in); `sign-in.admin.test.ts` updated (failure alerts, `refused: 'wrong'`). The spec's other login tests were already in place: no Access JWT → 403 (`proxy.test.ts`), a reused TOTP, the lockout after 5 and a recovery code once (`factors.admin.test.ts`), idle and absolute expiry (`session.test.ts`, `factors.admin.test.ts`).
         - **Mutants:** 26, the list written first (`mutants94a4.py` in leg 488's job tmp): the Origin check (3), session and step-up policy (3), cookie parsing and status, the cleared cookie, sign-out (3), the limits (6), the audit (4), the page redirect, and the scan (3). All 26 were killed by the named test; both controls were green. Left out on purpose: `runGuarded`'s catch of `StepUpNeeded`, which no test can reach because the wrapper's own check refuses first.
-    - [ ] **94a5. e2e, CI's `admin` job, the runbook and the PR** (1 leg, then needs-you).
+    - [x] **94a5. e2e, CI's `admin` job, the runbook and the PR** (1 leg, then needs-you). **Done (leg 489, with Omar in its tab, 2026-12-12):** see "Live (Omar's setup)" at the end of this block.
       - **`e2e:admin`** (`playwright.admin.config.ts`): the built app behind a stand-in Access issuer.
         - A test key pair, its certs served by a local stand-in; only tests point the team origin at it.
         - The virtual authenticator, and TOTP.
@@ -3793,7 +3793,24 @@ Decisions 1 and 2 apply from leg 481 on. Decision 3 applies once 95b is merged.
           - `lablo_admin_app` and `lablo_admin` both log in, and neither has any other power or role membership;
           - `lablo_admin` still has SELECT on 17/17 tables and nothing else;
           - the chat's throwaway password is refused for both (`artifacts/489-tools/throwaway-login.cjs`).
-        - **Left:** Omar's runbook steps 3-7 (Vercel, DNS and Access, the token, enrolling, the codes). Then Claude checks both roles by query (login on, nothing else changed) and runs the live checks (Access's login page, 403 on `*.vercel.app`, the login page with Access, the certificate). Then tick 94a5.
+        - **Live (Omar's setup, 2026-12-12, in leg 489's tab):**
+          - **Vercel:** project `lablo-admin`, root `apps/admin`, Hobby. Its 8 env values are Production-only and Sensitive (unreadable after saving).
+            - Two typos found through the log: the name `IN_TOTP_KEY`, and a bad `LABLO_ADMIN_ORIGIN` value.
+            - That log needed **PR #21** (merged 14:15 UTC): `liveGate` now logs `admin env: <problem names>` once, names only.
+          - **Cloudflare:**
+            - the `joudy` CNAME is proxied (the only proxied record; lablo.net and mail stay DNS-only), and the zone is already Full (strict);
+            - Zero Trust team `lablo-ops` (its login card may still show the old auto name `misty-mode-c979`);
+            - app `joudy` with the reusable policy `Omaronly` (Allow, Emails = his Gmail), plus the app `Lablo admin - certificate` (path `.well-known/acme-challenge/`, Bypass, Everyone);
+            - the login method is "Cloudflare" (his Cloudflare account, so his Gmail; `LABLO_ADMIN_EMAIL` is the same Gmail). One-time PIN isn't needed.
+          - **Checked from here:**
+            - `joudy.lablo.net` without Access → 302 to `lablo-ops.cloudflareaccess.com`;
+            - `lablo-admin.vercel.app` → 403 on every page;
+            - the certificate path reaches Vercel (404 from Vercel, no Access);
+            - with Access, Chrome shows the panel's Sign in page (his screenshot). Firefox looped after the Access login; his guess is a stale redirect or cookie from the 503 tries, not looked into.
+          - **Enrolled** (`artifacts/489-tools/prod-admin-enrolled.cjs`, read-only, counts and labels only):
+            - passkey "Phone" (not synced), the authenticator app (used once), 10 recovery codes unused;
+            - setup token used up, 1 open session, audit `setup ok` 1, no failures or locks.
+          - **Omar's to do:** a spare passkey (only one is enrolled).
   - [ ] 94b. **Find and support desk** (3-4 legs): search, the household page, the support-report viewer, the CLI's actions ported (reissue re-seals), erase and data requests.
   - [ ] 94c. **TVs, countries, blocking and abuse** (5-6 legs): the TV ID, countries and `TvCountry` (the write-load check), VPN signs and the range list, block and freeze (server refusals, `locked` + `blocked`, the TV screen), abuse counters and the watch list, the legal text. Assumptions: the LG region call and its ACG group; a VPN range list whose licence allows bundling.
   - [ ] 94d. **Activation codes** (3 legs): voucher batches, sealed codes and reveal, key id and rotation, tracking, CSV and cards, redeem-by.
