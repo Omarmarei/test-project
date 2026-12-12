@@ -23,6 +23,11 @@ const DESK_GRANTS = [
   'WebOrder.codeHash UPDATE',
   ...['sealedCode', 'lostTokenHash', 'lostLinkAt', 'mailedAt', 'mailTries'].map((column) => `BuyerMail.${column} UPDATE`),
   ...['SyncSlot', 'BuyerReminder', 'PaymentStart', 'Licence', 'Household', 'Subscriber'].map((table) => `${table} DELETE`),
+  // 94c1 (`20261212130000_lablo_admin_tvs`): block a TV, freeze a household, and a reissued code's
+  // voucher with the new column (Prisma 7's create writes every defaulted column).
+  'Trial.blockedAt UPDATE',
+  'Household.frozenAt UPDATE',
+  'Voucher.failedTries INSERT',
 ].sort();
 /** The tables `lablo_admin` may delete rows from. */
 const DESK_DELETES = ['BuyerMail', 'BuyerReminder', 'Household', 'Licence', 'PaymentStart', 'Seat', 'Subscriber', 'SyncSlot'];
@@ -136,7 +141,7 @@ describe('the lablo_admin role (RELAY step 94a2)', () => {
   it.each([
     ['a new code’s voucher', `INSERT INTO "Voucher" ("codeHash", "kind", "maxUses", "uses", "createdAt") SELECT 'x', 'one', 1, 0, now() WHERE false`, 'UPDATE "Voucher" SET "kind" = "kind" WHERE false'],
     ['an order’s new code', 'UPDATE "WebOrder" SET "codeHash" = "codeHash" WHERE false', 'UPDATE "WebOrder" SET "paidAt" = "paidAt" WHERE false'],
-    ['the lock on an order row', 'SELECT "id" FROM "WebOrder" WHERE false FOR UPDATE', 'SELECT "tvIdHash" FROM "Trial" WHERE false FOR UPDATE'],
+    ['the lock on an order row', 'SELECT "id" FROM "WebOrder" WHERE false FOR UPDATE', 'SELECT "householdId" FROM "SyncSlot" WHERE false FOR UPDATE'],
     [
       'a buyer row’s seal, link and mail state',
       'UPDATE "BuyerMail" SET "sealedCode" = NULL, "lostTokenHash" = NULL, "lostLinkAt" = NULL, "mailedAt" = NULL, "mailTries" = "mailTries" + 1 WHERE false',
@@ -155,6 +160,21 @@ describe('the lablo_admin role (RELAY step 94a2)', () => {
     ['deleting households', 'DELETE FROM "Household" WHERE false', 'UPDATE "Household" SET "syncFloor" = "syncFloor" WHERE false'],
     ['deleting subscribers', 'DELETE FROM "Subscriber" WHERE false', 'UPDATE "Subscriber" SET "confirmedAt" = "confirmedAt" WHERE false'],
   ])('94b4 grants %s, and nothing beside it', async (_what, granted, beside) => {
+    expect(await asAdmin(granted)).toBeNull();
+    expect(await asAdmin(beside)).toBe('42501');
+  });
+
+  it.each([
+    ['a TV’s block', 'UPDATE "Trial" SET "blockedAt" = now() WHERE false', 'UPDATE "Trial" SET "lockCountry" = "lockCountry" WHERE false'],
+    ['the lock on a TV row', 'SELECT "tvIdHash" FROM "Trial" WHERE false FOR UPDATE', 'SELECT "tvIdHash" FROM "TvCountry" WHERE false FOR UPDATE'],
+    ['a household’s freeze', 'UPDATE "Household" SET "frozenAt" = now() WHERE false', 'UPDATE "Household" SET "refusedJoins" = 0 WHERE false'],
+    ['nothing on what a check records', 'SELECT "country" FROM "TvCountry" WHERE false', 'UPDATE "Trial" SET "country" = "country", "vpnSeenAt" = "vpnSeenAt" WHERE false'],
+    [
+      'a new voucher’s failed tries, as Prisma writes them, and no later change to them',
+      `INSERT INTO "Voucher" ("codeHash", "kind", "maxUses", "uses", "createdAt", "failedTries") SELECT 'x', 'one', 1, 0, now(), 0 WHERE false`,
+      'UPDATE "Voucher" SET "failedTries" = "failedTries" + 1 WHERE false',
+    ],
+  ])('94c1 grants %s, and nothing beside it', async (_what, granted, beside) => {
     expect(await asAdmin(granted)).toBeNull();
     expect(await asAdmin(beside)).toBe('42501');
   });

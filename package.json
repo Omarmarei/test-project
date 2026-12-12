@@ -20,6 +20,7 @@
     "sign-config": "tsx tools/sign-config/sign-config.ts",
     "fonts": "tsx tools/fonts/fonts.ts",
     "cities": "tsx tools/cities/cities.ts",
+    "ranges": "tsx tools/ranges/ranges.ts",
     "bench": "node --expose-gc --import tsx tools/bench/bench.ts",
     "epg:report": "node --import tsx tools/bench/epg-report.ts",
     "lint": "eslint . --max-warnings 0",

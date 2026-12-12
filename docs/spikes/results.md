@@ -379,6 +379,12 @@ Relay leg 430, at Omar's word of 2026-12-10 ~04:30 Cairo ("Tv is on."): the LG's
   - **A removed last channel is asked for again and again:** after the catalog swap the app requested the gone channel 101 75 times in 74 s (`.ts`/`.m3u8`, a 404 each), and 100757 50 times after the restore (step 42b). `KEY_6` on the player's failure card did not change channel (step 42b checks whether that is meant).
   - **Tizen 6.5 facts:** the inspector attaches worker targets (`heaps.mjs`), `Input.dispatchKeyEvent` works (`hold.mjs`), `KEY_CYAN` opens Search, `KEY_GUIDE` the guide.
 - **Not run here:** the 2 h soak with stalls (21), the 8 h soak (42), the LG and the Samsung linked (80i), Samsung Checkout on a real TV (blocked on Partner approval).
+- **Omar's answers (2026-12-12 ~20:30):** the 7.1 s cold start at scale and search's first query on Samsung are accepted; the removed channel's repeated requests are to be fixed (step 42b).
+
+## The LG's store country (step 94c1, 2026-12-12, leg 500)
+
+- **Not asked: the LG was unreachable.** This PC was on another network (192.168.4.x, where only the 55" Samsung answered); no LG on 9922 or 3001. So the luna call (`luna://com.webos.settingsservice/getSystemSettings`, `{category: 'option', keys: ['smartServiceCountryCode2', 'smartServiceCountryCode3']}`, group `settings.query`, already in `LUNA_ACG`) is still untried.
+- Until it is tried, the LG sends no store country (the spec's signs 2 and 3 only); step 94c4 tries the call again when the LG answers.
 
 ## Still to run (step 16, closed in step 60)
 

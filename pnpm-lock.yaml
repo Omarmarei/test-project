@@ -505,6 +505,12 @@ importers:
         specifier: ^22.20.5
         version: 22.20.5
 
+  tools/ranges:
+    devDependencies:
+      '@types/node':
+        specifier: ^22.20.5
+        version: 22.20.5
+
   tools/sign-config:
     dependencies:
       '@lablo/core':

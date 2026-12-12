@@ -1,0 +1,13 @@
+{
+  "name": "@lablo/tools-ranges",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "pnpm ranges: the licence check's VPN and data-centre range list (apps/web/src/server/ranges-data.ts) from rezmoss/cloud-provider-ip-addresses (CC0). Run by hand, never in CI.",
+  "scripts": {
+    "typecheck": "tsc --noEmit -p tsconfig.json"
+  },
+  "devDependencies": {
+    "@types/node": "^22.20.5"
+  }
+}

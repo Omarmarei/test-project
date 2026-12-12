@@ -40,6 +40,8 @@ let client: PrismaClient;
 let raw: pg.Client;
 
 const T0 = Date.UTC(2026, 11, 1, 9, 0, 0);
+/** A TV row's step 94c1 columns before anything writes them (94c2's check records the first five). */
+const NO_TV_RECORD = { blockedAt: null, lastCheckAt: null, lastAppVersion: null, country: null, storeCountry: null, vpnSeenAt: null, failedCodes: 0, failedTryAt: null };
 const DAY = 86_400_000;
 const YEAR = 365 * DAY;
 const WEEK = 7 * DAY;
@@ -215,7 +217,7 @@ describe('a TV’s first check', () => {
     expect(tokenDoc(got)).toStrictEqual({ v: 1, tvIdHash: tv.tvIdHash, state: 'exempt', seats: 0, serverNow: T0, expiresAt: T0 + WEEK });
     // Another key doesn't verify it.
     expect(verifyLicenceToken(licenceTokenResponseSchema.parse(got.body), [DEV_PUBLIC_KEY])).toBe(false);
-    expect(await trial(tv)).toStrictEqual({ tvIdHash: tokenHash(tv.tvId), secretHash: tokenHash(tv.secret), platform: 'tizen', firstSeen: new Date(T0), lockFrom: null, lockCountry: null, noTrial: false });
+    expect(await trial(tv)).toStrictEqual({ tvIdHash: tokenHash(tv.tvId), secretHash: tokenHash(tv.secret), platform: 'tizen', firstSeen: new Date(T0), lockFrom: null, lockCountry: null, noTrial: false, ...NO_TV_RECORD });
     expect(tv.tvIdHash).toBe(tokenHash(tv.tvId));
   });
 

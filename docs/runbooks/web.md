@@ -1116,6 +1116,43 @@ store. Step 71a makes the tables; the routes come in step 71b, so nothing writes
   table's columns pinned, each constraint refused by Postgres by name); `pnpm test` runs
   `web-db.test.ts` (the column guards).
 
+### What the admin panel keeps about TVs (step 94c1)
+
+Migration `20261212130000_lablo_admin_tvs` (with a hand-run `reverse.sql`) adds what step 94c
+records and the admin panel's block and freeze ([admin-panel.md](../design/admin-panel.md) "### 3.
+TVs, countries, blocking and abuse"):
+
+- `Trial`: `blockedAt`, `lastCheckAt`, `lastAppVersion`, `country` and `storeCountry` (CHECKs
+  `Trial_country`, `Trial_storeCountry`: two capital letters), `vpnSeenAt`, `failedCodes`,
+  `failedTryAt`. `Household`: `frozenAt`, `refusedJoins`, `lastRefusedJoinAt`. `Voucher`:
+  `failedTries`.
+- `TvCountry`: one row per TV and country (`tvIdHash` + `country`, CHECK `TvCountry_country`),
+  with `firstSeen`, `lastSeen` and `checks`; it goes with its `Trial` row (ON DELETE CASCADE).
+  An erase (94b4) deletes no `Trial` row, so a TV's countries stay with it; the check deletes
+  rows not seen for 365 days (94c2).
+- `lablo_admin` may write `Trial.blockedAt` and `Household.frozenAt` and nothing else there
+  (`admin-role.web.test.ts` pins both with a pair each).
+- **No address is stored.** `vpnSeenAt` is only a date: `isListedAddress`
+  (`apps/web/src/server/ranges.ts`) reads the request's address in memory and answers yes or no.
+
+**The VPN and data-centre range list** (`apps/web/src/server/ranges-data.ts`, numbers only, never
+dotted addresses):
+
+- **Source:** [rezmoss/cloud-provider-ip-addresses](https://github.com/rezmoss/cloud-provider-ip-addresses),
+  its `all_providers` merged IPv4 and IPv6 lists: the cloud and hosting providers' own published
+  ranges, a few hosts with no feed (Hetzner, OVH), and some VPN and relay exits.
+- **Licence:** CC0 1.0 ([LICENSE](https://github.com/rezmoss/cloud-provider-ip-addresses/blob/main/LICENSE),
+  read 2026-12-12): "(iv) for any purpose whatsoever, including without limitation commercial,
+  advertising or promotional purposes". No attribution needed. The providers' own files carry
+  no licence text (AWS, Azure, Oracle, DigitalOcean, Cloudflare, Linode, checked the same day).
+- **What it misses and over-flags:** most commercial VPNs (their exits are on many small hosts),
+  and it flags some company networks and services (Zscaler, Meta, Zoom). That is fine for a date
+  that only informs the panel; never refuse a request on it.
+- **Refresh by hand**, every few months: `pnpm ranges` (tools/ranges) downloads both lists, merges
+  them, writes the file and prints the counts and size; commit it. It refuses a file over 300 KB
+  or a list under half the last one's ranges. 2026-12-12: 8,188 IPv4 and 4,260 IPv6 ranges,
+  104 KB. IPv6 is kept by its first 64 bits.
+
 ## The licence routes (steps 71b1, 71b2, 71c1, 71c2 and 76a1)
 
 How a TV learns its state, redeems a voucher and joins its household
