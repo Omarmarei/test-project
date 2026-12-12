@@ -47,7 +47,7 @@ A value `main` already holds, in a file or a commit message, passes: it is no ne
 
 ## The ruleset and the merge
 
-The relay merges with `gh pr merge --merge` once CI is green, which the ruleset allows. If GitHub refuses a merge, read the PR's `gate` check first. Squash and rebase merges are off (the relay's long-lived branch must stay mergeable).
+The relay's watcher merges with a merge commit once CI is green, which the ruleset allows (since 2026-12-11: the leg arms the PR with `relay.py pr … --private-after`, and the watcher merges, then makes the repo private; CLAUDE.md, "Definition of done" item 2). If GitHub refuses a merge, read the PR's `gate` check first. Squash and rebase merges are off (the relay's long-lived branch must stay mergeable).
 
 To change the ruleset, Omar can use Settings → Rules → Rulesets → `main`, or `gh api repos/Omarmarei/test-project/rulesets`.
 

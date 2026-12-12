@@ -12,11 +12,11 @@ Lablo IPTV is a content-free IPTV player (M3U and Xtream only) for Samsung Tizen
 | Command | What it does |
 |---|---|
 | `pnpm install` | Install (pnpm 11, Node ≥ 22). Dependency build scripts must be allowed in `pnpm-workspace.yaml` → `allowBuilds`. |
-| `pnpm lint` | ESLint flat config, including the package-boundary and platform-global rules. Zero warnings allowed. |
+| `pnpm lint` | ESLint flat config, including the package-boundary and platform-global rules. Zero warnings allowed. Locally `pnpm lint:cached` is the same with ESLint's content cache (`.cache/eslint/`); CI runs `pnpm lint` uncached. |
 | `pnpm typecheck` | Root `tsc` (configs, `test/`, `e2e/`) plus `tsc --noEmit` in every package via `pnpm -r`. |
 | `pnpm test` | Vitest, run once from the root (`vitest.config.ts` lists the test globs). |
 | `pnpm dev` | Vite desktop loop for `apps/tv` with the browser adapter (keyboard = remote). URL overrides: `?tier=low&locale=ar-SA&country=SA`. |
-| `pnpm build:tv` | Both TV builds (`dist/tv/{tizen,webos}`): Rollup IIFE + Babel chrome 68 + core-js, inline Blob workers, ES2019 syntax gate and Chromium 68 CSS gate, budgets (each worker ≤ 150 KB; main ≤ 500 KB of its own code, not counting the workers inlined into it; each lazy file such as `settings.js`, `licence.js` or `remote.js` ≤ 200 KB), platform-isolation check, webOS `.ipk` in `dist/packages`. `.wgt` only with the Tizen CLI + `TIZEN_SIGNING_PROFILE`. See [docs/runbooks/tv-build.md](docs/runbooks/tv-build.md). |
+| `pnpm build:tv` | Both TV builds (`dist/tv/{tizen,webos}`): Rollup IIFE + Babel chrome 68 + core-js, inline Blob workers, ES2019 syntax gate and Chromium 68 CSS gate, budgets (each worker ≤ 150 KB; main ≤ 500 KB of its own code, not counting the workers inlined into it; each lazy file such as `settings.js`, `licence.js` or `remote.js` ≤ 200 KB), platform-isolation check, webOS `.ipk` in `dist/packages`. `.wgt` only with the Tizen CLI + `TIZEN_SIGNING_PROFILE`. The two platforms build side by side, one child process each. See [docs/runbooks/tv-build.md](docs/runbooks/tv-build.md). |
 | `pnpm e2e` | Playwright (Chromium, 1920x1080): the dev app by keyboard, and both built TV bundles from `file://`. Needs `pnpm build:tv` first. |
 | `pnpm device <devices|install|launch|inspect> <webos|tizen> [device]` | ares-* / tizen / sdb wrappers (`tools/device`). |
 | `pnpm mock [--port 8080] [--scenario <name>] [--catalog <json>] [--xmltv <file>]` | Mock Xtream/M3U/XMLTV/catch-up provider on `0.0.0.0:8080` (`apps/mock-provider`). It has test accounts in every `user_info` state, YAML fault scenarios plus `?mock_fault=` per request, and the LAN log collector (`POST /__lab/logs/<session>` → `artifacts/lab-logs/`). It serves the ffmpeg media from `.cache/media` when generated, placeholder bytes otherwise. Tests build it in-process with `buildServer()`. See [docs/runbooks/mock-provider.md](docs/runbooks/mock-provider.md). |
@@ -114,13 +114,16 @@ Deliberate change from architecture.md §1.1: `player` does **not** import `plat
 
 A step or phase is done only when, in this order:
 1. **Tests and build:**
-   - `pnpm verify` is green: lint (incl. boundaries), typecheck, tests, both TV builds with the ES2019 syntax gate, the CSS gate and bundle budgets, and the Playwright smoke tests.
+   - `pnpm verify` is green: lint (incl. boundaries), typecheck, tests, both TV builds with the ES2019 syntax gate, the CSS gate and bundle budgets, and the Playwright smoke tests. **Locally** (Omar, 2026-12-11, decision 2): lint, typecheck, the whole `pnpm test`, `pnpm build:tv`, and only the e2e specs the change touches (TV and web); CI's `gate` proves the whole `pnpm e2e` and `e2e:web`.
    - `pnpm verify:engines --self-test` is green (CI job `engines`). Run it locally after changes to the build, polyfills, or row and list CSS; for worker and boot changes, CI's `engines` job is enough (Omar, 2026-12-03).
    - `pnpm verify:media` is green (CI job `media`). Run it locally after changes to the mock's media, streams or fixtures.
    - `pnpm verify:web` is green after changes to `apps/web` or the packages it imports (CI job `web`).
    - `pnpm test:relay` and `pnpm load:relay` are green after changes to `apps/relay`, `packages/data/src/relay-*` or `apps/web/src/remote/` (CI job `relay`).
 2. **PR and CI:** a PR to `main` with green CI, merged with a merge commit (not squash).
    - **Before the PR:** run the e2e specs the change touches (grep `e2e/`, the e2e:web specs included), look at every new screenshot, and pin a colour that carries meaning with a computed-style check.
+   - **The PR** (Omar, 2026-12-11, decision 1): the secrets scan, the flip to public (its own `gh` call), `gh pr create`, then arm it and go on; the leg never waits for CI:
+     `python "C:/Users/Omarm/.claude/skills/relay/relay.py" pr --run <run> --number <N> --feature "<what it ships>" --min-checks 19 --private-after --deploy-status --health-url https://lablo.net/v1/health`
+     (`--min-checks 22` when the PR changes `.github/workflows/ffmpeg-debs.yml`.) The watcher reads the checks once a minute; on green it merges with a merge commit, makes the repo private, and waits for Vercel's status on the merge commit and the health address. The leg that gets the "merged" notice brings the worktree up to date and does the feature's live check. On a failure the watcher makes the repo private again and tells the leg: it reads the failed job's log, fixes it (or re-runs a timing failure), scans, flips public, pushes, and arms the PR again. Until the PR merges, later work stays uncommitted and nothing else is pushed.
 3. **Migrations:** none in production until RELAY step 34 (local and CI databases only). Since 2026-12-11 (Omar: "even production migration don't ask, proceed auto") a Neon production migration needs no word from him: once CI is green, run the read-only pre-flight, `prisma migrate deploy` on production (before the merge when the code reads the new schema), check the schema with a query, and say in the handover what ran.
 4. **Deploy:** a merge to `main` deploys the backend to production (Vercel); it needs no word from Omar (see "Merge policy"), only a live check afterwards. Any other production deploy needs his word. For the TV app, the "deploy" is a store submission (needs Omar); before that, check the change on a real TV once the test TVs exist.
 5. **Handover** last.
@@ -129,9 +132,9 @@ UI steps also end with a short "press these keys" checklist Omar can run in the 
 
 ## Merge policy
 
-- **Standing approval from Omar (2026-11-01):** relay PRs are merged by Claude once CI is green, with a merge commit (`gh pr merge --merge`, never squash, so the long-lived `relay/<run>` branch stays mergeable). The leg's handover lists the 3 riskiest changes that went in.
+- **Standing approval from Omar (2026-11-01):** relay PRs are merged once CI is green, with a merge commit (never squash, so the long-lived `relay/<run>` branch stays mergeable). Since 2026-12-11 the relay's watcher merges them (`relay.py pr`, "Definition of done" item 2), not the leg. The leg's handover lists the 3 riskiest changes that went in.
 - **No exceptions since 2026-12-10** (Omar, on PR #3: "always merge without my confirmation"): every PR merges on green CI without asking him, including the ones whose merge deploys lablo.net. Check the deploy live after the merge.
-- **`main`'s ruleset** (Omar, 2026-12-10; enforced only while the repo is public): pull requests only, merge commits only, no force-push or deletion, and CI's `gate` job must pass. So merge while the repo is still public for CI, then flip it private. A new CI job goes into `gate`'s `needs`.
+- **`main`'s ruleset** (Omar, 2026-12-10; enforced only while the repo is public): pull requests only, merge commits only, no force-push or deletion, and CI's `gate` job must pass. So the merge happens while the repo is still public for CI, then it goes private (the watcher's `--private-after` does both). A new CI job goes into `gate`'s `needs`.
 - **Production migrations need no word since 2026-12-11** (Omar: "even production migration don't ask, proceed auto"): see "Definition of done" item 3. If the auto-mode classifier refuses `prisma migrate deploy` in a background leg, that is a tool block: end the leg as needs-you naming it, and it runs in his tab.
 - **Still needs Omar's one-word OK every time:** production data writes, destructive DB actions (a `reverse.sql`, a `DROP`), and a production deploy that is not a merge to `main`.
 
