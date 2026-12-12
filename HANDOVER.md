@@ -1,4 +1,4 @@
-# Lablo IPTV: relay leg 494 opening prompt (written 2026-12-12 by leg 493)
+# Lablo IPTV: relay leg 495 opening prompt (written 2026-12-12 by leg 494)
 
 You are the next leg of relay run `iptv-20261101-214120`.
 - Worktree: `D:/Claude Code PlayGround/IPTV-relay-20261101-214120` (`<wt>`).
@@ -8,37 +8,47 @@ You are the next leg of relay run `iptv-20261101-214120`.
 
 ## Git state to expect
 - **No PR is open.** 94b is one PR for the whole group, opened at the end of 94b4. Until then, commit each green part to the branch.
-- The branch is pushed up to leg 493's handover commit (after `3cdfde2b`, leg 493's progress row).
+- The branch is pushed up to `b2703eb8` (leg 494's progress row), plus this handover's commit.
 - `git -C "<wt>" status` is clean apart from gitignored paths (`artifacts/`, `apps/admin/.next`, `apps/admin/.env`, `src/generated`, `dist/`).
 - Docker Desktop and `lablo-web-postgres-1` were up at 18:30.
 
-## What leg 493 did (don't redo)
-94b2 is done and ticked (`c4a9a65c`); see RELAY.md under `**94b2.`, the "**Done (leg 493):**" list.
-- `apps/web/admin/licence-admin.ts`: the writes take the caller's `tx` (`MainTx`) and a preview's counts, and throw `CountChanged` (rolling back) on a difference: `refundLicencesIn`, `revokeVoucherIn`, `removeSeatsIn`, `resetSeatRemovalsIn`. The CLI's old names wrap them with `null`.
-- Migration `apps/web/prisma/migrations/20261212120000_lablo_admin_desk/` (+ `reverse.sql`) holds 94b2's five grants. **94b3 and 94b4 add theirs to the same two files**, and to `DESK_GRANTS`/`DESK_DELETES` plus a pair test each in `apps/web/test/admin-role.web.test.ts`.
-- The frame: `apps/admin/src/server/desk-writes.ts`:
-  - a `WriteSpec` per write (parse, resolve, auditTarget, count, run, alone);
-  - `previewWrite` and `doWrite` (`audited` around one `db.$transaction`).
-  A new write is a spec plus two actions in `src/app/actions.ts`. Pin both in `test/guarded-exports.test.ts`, add them to `actions.admin.test.ts`'s session list, and raise its export count (21 now).
-- UI: `apps/admin/src/ui/DeskWrite.tsx` (preview → reason → Do it), on the household and order pages; words in `src/ui/words.ts` `deskWrite`.
-- Tests: `apps/admin/test/desk-writes.admin.test.ts` (13). Its rows have their own ids (household `'W'.repeat(43)`, licences 101-103, order `o` + `cd`×16); keep new rows distinct from desk.admin.test.ts's.
-- Green: lint, typecheck, full `pnpm test` (572 files), `test:web`, `verify:admin` (79 + 3 e2e); 11/11 mutants killed.
+## What leg 494 did (don't redo)
+94b3 is **partial**: reissue and the code mail are done (`f0644498`). See RELAY.md under `**94b3.`, "**Done (leg 494, partial…)**" and "**Left (in order)**".
+- apps/web:
+  - `reissue.ts` runs in the caller's transaction (`reissueOrderCodeIn`).
+  - New `apps/web/admin/code-mail.ts`, exported by the entry: reissue with counts, the replaced-code mail, and resend through `deliverCodeMail`.
+  - `createMailSetup(env, { meter: false })`.
+- Grants: added to `20261212120000_lablo_admin_desk` (+ reverse) and pinned in `admin-role.web.test.ts`.
+- apps/admin:
+  - `src/server/mail.ts` `panelMail()`.
+  - The frame in `src/server/desk-writes.ts`: `run(db, …)` answers `Ran`; `inTx` wraps the 94b2 writes; specs can have `needsMail` and `refuse`; the specs `reissue` and `resend`.
+  - 4 actions (25 exports).
+  - The order page's three buttons, the code shown once (`DeskWrite`).
+- Tests: `apps/admin/test/desk-mail.admin.test.ts` (13). 10/10 mutants killed.
+- Green: lint, `pnpm typecheck`, the full `pnpm test` (572), `test:admin` (92), `test:web` (629).
+- **Not run yet:** `verify:admin` (build:admin + e2e:admin) after these changes.
 
-## Your step: 94b3, reissue, the code mail and the support-report viewer
-Read first:
-- RELAY.md lines 3816-3833 ("Rules for every part"), then 3897-3903 (94b3 itself).
-- `apps/web/src/server/reissue.ts` lines 78-130: `reissueOrderCode` opens its own `$transaction` at line 93. It changes the way 94b2's functions did: a `…In(tx, …)` core, with the CLI's name kept as a wrapper.
-- `apps/web/src/server/lost-code.ts` around line 289: the "Lost your code?" mail with `replaced: true`, which is how the new code goes out.
-- `apps/admin/src/server/desk-writes.ts`: reuse the frame. A reveal (the new code shown once) is a `write` action whose answer carries the code; the audit holds the order id, never the code.
-- Grants 94b3 needs, in the same migration (RELAY line 3823 on): `INSERT("codeHash", "kind", "maxUses", "uses", "createdAt")` on Voucher, `UPDATE("codeHash")` on WebOrder, and `UPDATE("sealedCode", "lostTokenHash", "lostLinkAt", "mailedAt", "mailTries")` on BuyerMail. Check each against what `reissueOrderCode` actually writes.
-- The mail env is optional (`readAdminEnv`); "not set up" tests run with `VERCEL=1` (RELAY line 3832).
-- Write the mutant list before the run.
+## Your step: finish 94b3, in this order
+1. **The support-report viewer** (RELAY.md, 94b3's "The support-report viewer" line; done-when two lines below it).
+   - `/report/[code]` (a new `apps/admin/src/app/report/[code]/page.tsx`, `requirePageSession()` first, like `order/[id]/page.tsx`) shows the `DiagReport` row: platform, version, date and the report's sections.
+   - The read goes in `apps/web/admin/desk.ts` beside `orderDesk`.
+   - The search hit: `desk.ts` ~line 118, `support-report` has `page: null`; give it a `report` page, and update `DeskHit`'s page union (line ~85-92) and the UI that links hits (`src/ui/DeskSearch.tsx`).
+   - The report's shape: `packages/protocol/src/diag.ts` lines 22-84 (`diagReportSchema`: v, zoneMin, locale, telemetry, config, sources, guides, events). It is stored as `DiagReport.report` Json (`apps/web/src/server/diag.ts` `reportData`, line 61).
+   - Reply templates in en/ar/fr/es that fill in the report's facts, with a copy button. Put them in a pure module (for example `src/ui/reply-templates.ts`) with unit tests in all four languages.
+   - It only reads, so nothing is audited.
+   - Pin the page in `test/guarded-exports.test.ts`, which names the desk's pages.
+2. **e2e** (`apps/admin/e2e/walk.spec.ts`, seed in `e2e/desk-seed.ts`):
+   - the report page, with the Arabic template right to left (computed `direction`);
+   - the order page's reissue: preview, reason, Do it; the code is shown once (`reissue-code`); the answer comes after the step-up.
+   - The panel's e2e can't read the mail outbox, so don't assert the mail there.
+3. **Checks:** `pnpm verify:admin`, then lint, typecheck and the full `pnpm test`. Write the mutant list for the viewer before you run it. Tick 94b3, add a progress row, commit, push.
 
 ## Open items for Omar (carry forward)
 - **A spare passkey for the admin panel.** Only "Phone" is enrolled: `/security` → step up → Add a passkey.
 - **To ask at 94b4:** the optional admin env in the Vercel project `lablo-admin`:
-  - mail: `LABLO_MAIL_SECRET`, the Resend key, `LABLO_MAIL_FROM`, `LABLO_SITE_ORIGIN`;
+  - mail: `LABLO_MAIL_SECRET` (it must be the site's own: it opens the sealed codes), the Resend key, `LABLO_MAIL_FROM`, `LABLO_SITE_ORIGIN`;
   - the R2 keys.
+- **A choice made in leg 494, without Omar:** the panel's mails skip the site's day meter, so a few admin mails a day aren't counted towards the Resend 80/day warning.
 - **Not checked by the review:** a legal retention rule against erasing a household's licences. It can go in the lawyer brief.
 - Other open items:
   - `LABLO_WEB_PRICES`;
@@ -51,12 +61,11 @@ Read first:
 - At the first paid sale: Vercel Pro, Workers Paid, Neon Launch.
 - The config expires on 2027-06-07.
 - No secret rotation is pending.
-- Legs are capped at 700. Leg 494 is next.
+- Legs are capped at 700. Leg 495 is next.
 
-## Gotchas from leg 493
-These are in memory `iptv-admin-panel-build-gotchas.md`, "Leg 493":
-- grant tests use `WHERE false`;
-- interface vs `Record`;
-- the partial `vi.mock` of `server/desk`;
-- `createMainDb` rather than `mainDb` in a new test file;
-- a login counts as a step-up.
+## Gotchas from leg 494
+They are in memory `iptv-admin-panel-build-gotchas.md`, "Leg 494":
+- a seeded BuyerMail id needs `b` + 32 hex;
+- a column INSERT grant answers 23502 to `DEFAULT VALUES`;
+- a test's clock moved days ahead idles the session out;
+- the panel's mail in tests uses `stubEnv` + `resetPanelMail()`.
