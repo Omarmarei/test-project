@@ -399,6 +399,11 @@ function setup(
   const emit = (event: LifecycleEvent): void => {
     for (const listener of lifecycleListeners.slice()) listener(event);
   };
+  /** The network's returns (step 42a): the listeners the player added, and `online` to send a return. */
+  let networkListeners: (() => void)[] = [];
+  const online = (): void => {
+    for (const listener of networkListeners.slice()) listener();
+  };
   let made = 0;
   const player = createPlayer({
     nav,
@@ -453,6 +458,12 @@ function setup(
         lifecycleListeners = lifecycleListeners.filter((l) => l !== listener);
       };
     },
+    networkBack: (listener) => {
+      networkListeners.push(listener);
+      return () => {
+        networkListeners = networkListeners.filter((l) => l !== listener);
+      };
+    },
   });
   const press = async (...keys: Intent[]): Promise<void> => {
     for (const key of keys) nav.handle(key);
@@ -470,7 +481,7 @@ function setup(
     }
     await flush();
   };
-  return { list, controller, clock, nav, player, chrome, closed, backKept, rested, tuned, sized, pictured, watchClocked, stillSet, saved, started, emit, listening: () => lifecycleListeners.length, press, key, at, made: () => made };
+  return { list, controller, clock, nav, player, chrome, closed, backKept, rested, tuned, sized, pictured, watchClocked, stillSet, saved, started, emit, listening: () => lifecycleListeners.length, online, networks: () => networkListeners.length, press, key, at, made: () => made };
 }
 
 describe('the player: opening and closing (RELAY step 20a)', () => {
@@ -852,6 +863,103 @@ describe('the player: previous channel, the info bar and the card', () => {
     await t.press('GUIDE', 'RED', 'FF');
     expect(t.at()).toBe('player · card 0');
     expect(t.controller.played()).toEqual([3]);
+  });
+});
+
+describe("the player: the network's return under the internet's card (RELAY step 42a)", () => {
+  const OFFLINE: PlaybackFailure = { category: 'internet', code: 'NET-OFFLINE', detail: 'MEDIA_ERR_NETWORK', account: null };
+  const HOUR = 3_600_000;
+
+  it('plays the channel again with no key, as "Try again" does, and again after a retry that failed', async () => {
+    const t = setup();
+    t.player.show(3);
+    await t.press('CH_UP');
+    t.clock.advance(ZAP_DELAY_MS);
+    await flush();
+    t.controller.set('failed', OFFLINE);
+    expect(t.at()).toBe('player · card 0');
+    t.online();
+    await flush();
+    expect(t.controller.played()).toEqual([3, 4, 4]);
+    // Not a new channel: the previous one stays; the card goes, the focus on the buttons.
+    expect(t.player.previous.value).toBe(3);
+    expect(t.at()).toBe('player · actions 0');
+    // The retry fails too: the card again, and the next return tries again.
+    t.controller.set('failed', OFFLINE);
+    expect(t.at()).toBe('player · card 0');
+    t.online();
+    await flush();
+    expect(t.controller.played()).toEqual([3, 4, 4, 4]);
+    // Once per return: playing, a return plays nothing.
+    t.controller.set('playing');
+    t.online();
+    await flush();
+    expect(t.controller.played()).toEqual([3, 4, 4, 4]);
+  });
+
+  it('leaves every other card, a stream still opening, a hidden app and a closed player alone', async () => {
+    const t = setup();
+    t.player.show(3);
+    // The provider's card: only its "Try again" plays again.
+    t.controller.set('failed', NOT_FOUND);
+    t.online();
+    await flush();
+    expect(t.controller.played()).toEqual([3]);
+    await t.press('OK');
+    expect(t.controller.played()).toEqual([3, 3]);
+    // Opening, no card: nothing.
+    t.online();
+    await flush();
+    expect(t.controller.played()).toEqual([3, 3]);
+    // The app hidden under the internet's card: nothing until it is back.
+    t.controller.set('failed', OFFLINE);
+    t.emit('hidden');
+    t.online();
+    await flush();
+    expect(t.controller.played()).toEqual([3, 3]);
+    t.emit('visible');
+    t.online();
+    await flush();
+    expect(t.controller.played()).toEqual([3, 3, 3]);
+    // Closed from the internet's card ("Channels"): nothing, and it lets go on dispose.
+    t.controller.set('failed', OFFLINE);
+    await t.press('RIGHT', 'OK');
+    expect(t.closed).toEqual([3]);
+    t.online();
+    await flush();
+    expect(t.controller.played()).toEqual([3, 3, 3]);
+    expect(t.networks()).toBe(1);
+    t.player.dispose();
+    expect(t.networks()).toBe(0);
+  });
+
+  it("never opens the player from the live list's box: a preview that failed offline stays as it was", async () => {
+    const t = setup();
+    t.player.preview(2, { x: 1184, y: 134, width: 640, height: 360 });
+    t.controller.set('failed', OFFLINE);
+    // The box's failure is the player's status too: only the player being closed keeps the return away.
+    expect(t.player.status.value.state).toBe('failed');
+    const plays = t.controller.plays.length;
+    const aimed = t.player.target.value;
+    t.online();
+    await flush();
+    expect(t.controller.plays).toHaveLength(plays);
+    expect(t.player.open.value).toBe(false);
+    expect(t.player.info.value).toBe(false);
+    expect(t.player.target.value).toBe(aimed);
+    expect(t.chrome).toEqual([]);
+  });
+
+  it('is no key: after hours under the card, "Still watching?" asks once the card goes', async () => {
+    const t = setup();
+    t.player.show(2);
+    t.controller.set('failed', OFFLINE);
+    t.clock.advance(4 * HOUR);
+    expect(t.player.still.value).toBeNull();
+    t.online();
+    await flush();
+    expect(t.controller.played()).toEqual([2, 2]);
+    expect(t.player.still.value).not.toBeNull();
   });
 });
 

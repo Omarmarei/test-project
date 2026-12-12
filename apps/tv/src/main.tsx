@@ -88,6 +88,7 @@ import { DETAILS_SCREEN } from './guide/programme-details';
 import type { ArchiveProgramme } from './player/catchup';
 import { playTuning } from './player/play-tuning';
 import type { Player } from './player/player-state';
+import { networkReturns } from './player/network-return';
 import { createPlayer } from './player/player-state';
 import { createStage, setPlayerChrome, setPreviewChrome } from './player/stage';
 import { createOnboarding, offeredLanguage } from './onboarding/onboarding-state';
@@ -1260,6 +1261,8 @@ function showLive(into: Element, language: Language | null, resume: LastChannel 
     started: (item, showKey) => progress.started(item, showKey),
     // Held after an unlocked session until the PIN (step 38b), as the controller's is.
     lifecycle: parental.heldLifecycle,
+    // The network came back (step 42a): the internet's error card plays again by itself once `online` has held.
+    networkBack: networkReturns(window, () => navigator.onLine),
     // The config's disable-playback (step 30c2b). The start's last channel plays before the cached policy arrives, then stops.
     refusal: playRefusal,
     // Each config answer (step 30c3b): the stream on show is asked about again, after the query worker read the new blocklist.

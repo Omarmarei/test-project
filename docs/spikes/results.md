@@ -282,7 +282,7 @@ Relay leg 424, at Omar's word of 2026-12-09 14:42 ("i opened lg tv"): the LG's o
   | | The LG (this leg) | The 2020 Samsung (S6 `scyp`, above) | S6's limit |
   |---|---|---|---|
   | The catalog's refresh | 31 s (first request to commit) | 69.7 s | ≤ 90 s |
-  | The 150 MB guide | 165 s (request to commit; the mock took 36 s to send it) | 202.8 s | ≤ 4 min |
+  | The 150 MB guide | 201 s from the request's start to commit (the mock took 36 s to send it; the 165 s first written here counts from the response's end, corrected 2026-12-12 by the side session's scale run) | 202.8 s | ≤ 4 min |
   | Cold start to the last channel's first frame, 5 launches | median 2.74 s (2.65–2.89 s) | 4.2 s (fail) | ≤ 3 s |
   | Storage with both in | 38.6 MB of a 433 MB quota | within 88 MB | |
 
@@ -332,6 +332,53 @@ Relay leg 430, at Omar's word of 2026-12-10 ~04:30 Cairo ("Tv is on."): the LG's
 - **Hour 1: pass.** Same `navigationStart`, one 5 s stall (during a mutation run's builds on the PC), heaps after GC flat: the page 1.99 → 2.02 MB, the workers 0.47 and 0.69 MB.
 - **Hours 2-4: the TV silent** (no ping, the inspector refused) from between 10:56 and 11:56: most likely the LG's own standby. Leg 441 stopped the reader and the mock at 13:58. Lablo couldn't be closed, because the TV didn't answer.
 - **The 8 h soak stays open (step 42).** It needs a TV that stays awake for 8 hours. Dev Mode can't change the LG's standby settings.
+
+## From a second Samsung TV (2026-12-12, a side session in Omar's tab)
+
+- **The TV:** Samsung UA55BU8000UXEG (2022), **Tizen 6.5**, UA `Mozilla/5.0 (SMART-TV; LINUX; Tizen 6.5) AppleWebKit/537.36 (KHTML, like Gecko) 85.0.4183.93/6.5 TV Safari/537.36` (**Chromium 85**, no `Chrome/` token), `deviceMemory` 2, 4 cores, 1920x1080, armv7, the TV's locale Arabic. Omar ran the day's Samsung checks on it instead of the 32-inch ("ignore the 32 we will do on this tv"). Whether it replaces the 2020 set for good (ADR-015's floor, the every-5th-leg smoke) is not decided.
+- **The build:** the store build 1.1.0 of main `534e2c7` (`pnpm build:tv --platform tizen --target app`), signed `lablo-dev` (a new distributor certificate with both TVs' DUIDs; the author certificate unchanged), `tizen install`. The mock on the PC (`forever` account), driven by `pnpm tv` from the PC, Lablo muted.
+- **Install and first run in Arabic: pass.** Backup lookup → language (Arabic preselected) → disclaimer → TV-ID consent → add source → the Xtream form through our own keyboard → "كل شيء جاهز" with 12 channels, 6 films, 2 series (Arabic plurals right) → adult PIN "Later" (RTL: LEFT reached the second button). The production config `fresh` from lablo.net. The licence view said `exempt` (not looked into; likely purchases off in the production config).
+- **Playback (AVPlay): pass.** Live TS, H.264 960x540 with MPEG audio, `PLAYING`, the position advancing.
+- **Zaps (step 21): pass for 30.** 30 CH+ in 19 s; the last channel `PLAYING` and advancing 3 s later.
+- **Cold start to the last channel (steps 21, 41): about 5.7 s, accepted by Omar** ("ignore the 3 second role for samsung", "ignore the code edit 5.7 s is accepted"). Without the inspector (a test copy of the store build recording the `lablo:` marks to localStorage, installed in place; normal launches; ms from navigation start):
+
+  | Launch | DCL | start-paint | live-ready | resume-frame |
+  |---|---|---|---|---|
+  | 1 (first after the update, no code cache) | 1,458 | 3,944 | 4,456 | 8,643 |
+  | 2 | 1,310 | 2,463 | 2,574 | 5,779 |
+  | 3 | 1,342 | 2,553 | 2,726 | 6,020 |
+  | 4 | 1,130 | 2,283 | 2,430 | 5,655 |
+  | 5 | 1,083 | 2,199 | 2,306 | 5,592 |
+
+  Under the inspector (three debug launches) the same: resume-frame 5,698–5,960 ms. **AVPlay's own part** (live TS, launch 2 of four more): open 2,732 → prepareAsync 2,962 → buffering starts 4,149 and fills its 5 s by 4,241 (the mock's burst) → prepared 5,685 → play 5,714 → first `oncurrentplaytime` 5,758. About 2.8 s is AVPlay's; the app's part is 2.4–2.8 s, of which about 1.2 s between DCL and `lablo:resume` is `showLive`'s `resumeCheck` (`itemsByKey` through the query worker, which waits for the catalogs). Offered and declined: resuming from the last channel alone instead of waiting for the catalog, and opening AVPlay while the screen draws (roughly 1 s off).
+- **Update in place on Tizen 6.5: pass** (the timing copy over the store build kept the data).
+- **Alert over AVPlay (68g): pass.** An Arabic alert over the playing channel; OK answered `ok`; AVPlay `PLAYING` throughout.
+- **66g on AVPlay: pass.** KEY_PAUSE on live channel 6 (catch-up): `PAUSED`, "متوقف مؤقتًا", 39:11 of 45:00, "1 minute behind live", "Go to live"; KEY_PLAY: a new stream from the pause point. Seeking in the archive: LEFT x3 → 36:03 "3 minutes behind live", RIGHT x2 → 38:02 "2 minutes behind live" (Arabic dual right), each played within 2.5 s (TS or HLS not recorded). **Start over:** OK, LEFT x6 (RTL) to "ابدأ من البداية", OK: the programme from 0:03 of 45:00, "15 minutes behind live". Test-side trap: the bar hides 5 s after the last key and a `pnpm tv` call takes about 2 s, so send OK and the arrows in one `pnpm tv keys` burst (LEFT on a hidden bar on live rewinds a minute, by design).
+- **69g, mute and Home: pass.** `mute(true)` → `device`, mark `1`; Home → the TV unmuted, mark cleared, AVPlay `PAUSED`; back (`was_execute`, about 0.2 s) → muted again, mark `1`, `PLAYING`. An earlier leftover state (the TV muted, mark null, so Lablo took it for the viewer's mute) came from debug relaunches killing the page without `pagehide` with `mute(true)` called right after start: probably a test artifact; worth one look at the order of `recoverTvMute` and an early mute.
+- **The TV's own Wi-Fi cut (step 42), 33 s at the TV, live channel 6, an in-page recorder:** AVPlay kept `PLAYING` from its buffer for 10 s; "جارٍ إعادة الاتصال…" at +14 s; at +22 s the ladder gave up: AVPlay `NONE` and the `NET-OFFLINE` card ("لا يوجد اتصال بالإنترنت", Retry, Channels). `online` came back at +33 s, but **90 s later the card was still up: nothing retries when the network returns** (the player reads `navigator.onLine` only when it classifies a failure; there is no `online` listener). Retry → "جارٍ الاتصال…" → `PLAYING` about 2 s after the key. Proposed as step 42a (Omar's call).
+- **English with Larger text (root 35 px): pass by probe.** An overflow probe (text wider or taller than its box, or off screen) on Settings, Appearance, the live list, Guide, Movies, Series and Home: only provider names ellipsised in fixed columns and tiles, and poster titles clamped to their lines. Nothing clipped without an ellipsis, nothing off screen. No screenshots on Tizen, so not seen by eye.
+- **Developer Mode on 2022 firmware** (tv-setup.md 3.3): 12345 on the Apps tab did nothing; it worked from Apps → the bottom → App Settings → 12345. The first host address was stored byte-reversed (sdb refused while port 26101 was open); retyped and the TV unplugged, it worked. No "Permit to install" was needed on 6.5 either.
+- **The scale run (steps 41 and 68g), 19:51–20:10, by the side session's subagent.** Kit and logs in `D:/tmp/lablo-mama/artifacts/scale-kit/` (`RUN.md`, `logs/`). Fixtures from `pnpm fixtures` (byte-identical to leg 424's), the 150 MB guide shifted +41 days; the app the store build's test copy (the start recorder), muted after each inspector launch.
+
+  | Measure | The 55" Samsung | S6 limit | LG (leg 424) | 2020 Samsung |
+  |---|---|---|---|---|
+  | Catalog refresh, 20,000 / 120,000 / 3,000 (login to commit) | 80.1 s (TV clock; 80.6 s PC), with two key batches during it (the ingest yields to keys). Pass | ≤ 90 s | 31 s | 69.7 s |
+  | Keys during the ingest (2 × 20 DOWN/UP) | median 8 ms, p90 14/33, max 50/49; frames max 170/133 ms. Pass | < 200 ms | – | median 62, max 129 |
+  | 150 MB guide, request start to commit | 217.2 s (sent in 28.3 s; 188.9 s after the response's end). 668,536 programmes read, 634,964 kept, 7,079 of 20,000 channels, 34,748 buckets. Pass | ≤ 240 s | 201 s from the request's start | 202.8 s |
+  | Cold start to the last channel's first frame (5 launches, channel 757) | median 7.09 s (6.72–7.23); start-paint 2.55, resume 3.83, live-ready 3.94; AVPlay opens 4.0–4.7 s | 3 s dropped for Samsung; 5.7 s accepted (small catalog) | 2.74 s | 4.2 s |
+  | Storage with both in | 53.1 MB of a 263 MB quota (0.7 before, 26.0 after the restore) | – | 38.6 of 433 MB | within 88 MB |
+  | JS heaps after GC | page 3.69 + workers 6.48 + 0.44 = 10.61 MB | – | 9.4 MB | – |
+  | Search, the first query `lablo` after 3 fresh launches | 289, 265, 281 ms. **Fail** | ≤ 200 ms | – | 305 ms (fail) |
+  | Search, the other queries | `sport` 148, 146, **236** ms; `لابلو` 84, `night` 76, `ki` 81, `الليل` 45 | ≤ 200 ms | – | ≤ 186 ms |
+  | 68g's guide scan | `Match Day` cold 22.6 s (634,964 programmes, 500 matches), cached 22 ms; `Wild Planet` cold 22.5 s | none set | 63 / 5 ms (small guide) | – |
+  | The guide: 20 LEFT presses on 757's row | key to move median 4, p90 14, max 33 ms; archive marks drawn. Pass | 150 ms | max 27 ms | – |
+  | The guide: held LEFT, 30 keys at 20 a second | median 83, p90 159, max 175 ms; frames max 187 ms; reached Thu 10 Dec | – | max 133 ms | – |
+
+  - **The cold start at scale is 7.1 s**, about 1.4 s over the 5.7 s Omar accepted with the small catalog: the resume moves from about 2.4 s (before the first paint) to about 3.8 s (after it), `resumeCheck` waiting for the big catalogs (step 41).
+  - **Search's first query fails** (265–289 ms), as on the 2020 set (305 ms): step 41's open S6 failure.
+  - **A removed last channel is asked for again and again:** after the catalog swap the app requested the gone channel 101 75 times in 74 s (`.ts`/`.m3u8`, a 404 each), and 100757 50 times after the restore (step 42b). `KEY_6` on the player's failure card did not change channel (step 42b checks whether that is meant).
+  - **Tizen 6.5 facts:** the inspector attaches worker targets (`heaps.mjs`), `Input.dispatchKeyEvent` works (`hold.mjs`), `KEY_CYAN` opens Search, `KEY_GUIDE` the guide.
+- **Not run here:** the 2 h soak with stalls (21), the 8 h soak (42), the LG and the Samsung linked (80i), Samsung Checkout on a real TV (blocked on Partner approval).
 
 ## Still to run (step 16, closed in step 60)
 
