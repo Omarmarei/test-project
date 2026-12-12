@@ -58,6 +58,16 @@ export const removalsResetPreviewAction = guardedAction('session', 'removals.res
 
 export const removalsResetAction = guardedAction('write', 'removals.reset', ({ deps, session }, input) => doWrite('removals', deps, session, panelMainDb(), input));
 
+// --- Reissue and the code mail (step 94b3): a reissue's answer carries the new code, shown once ----
+
+export const reissuePreviewAction = guardedAction('session', 'order.reissue.preview', ({ deps }, input) => previewWrite('reissue', panelMainDb(), input, deps.now));
+
+export const reissueAction = guardedAction('write', 'order.reissue', ({ deps, session }, input) => doWrite('reissue', deps, session, panelMainDb(), input));
+
+export const codeMailPreviewAction = guardedAction('session', 'order.code-mail.preview', ({ deps }, input) => previewWrite('resend', panelMainDb(), input, deps.now));
+
+export const codeMailAction = guardedAction('write', 'order.code-mail', ({ deps, session }, input) => doWrite('resend', deps, session, panelMainDb(), input));
+
 // --- Factor changes: a fresh step-up ----------------------------------------------------------
 
 export const startAddPasskeyAction = guardedAction('write', 'factor.add.start', ({ deps, session }) => addPasskeyStart(deps, session));

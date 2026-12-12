@@ -10,17 +10,29 @@
  *
  * The audit names what it changed by ids and hashes (a voucher by its code's hash), never a code.
  * Each action's input is whatever a request sent, so every shape is checked here.
+ *
+ * A reissue (step 94b3) is a reveal: its answer carries the new code, shown once by the page; the
+ * audit holds the order's id and the mail's outcome, never the code.
  */
-import type { LicenceRef, MainDb, MainTx, ReceiptStore } from '@lablo/web/admin';
+import { randomBytes } from 'node:crypto';
+import type { DeskMailOutcome, LicenceRef, MailSetup, MainDb, MainTx, ReceiptStore, WebOrderFound } from '@lablo/web/admin';
 import {
   CountChanged,
   findHousehold,
   findLicences,
+  findWebOrderById,
+  mailReplacedCode,
+  newVoucherCode,
   RECEIPT_STORES,
   readVoucherCode,
   refundLicencesIn,
   refundScope,
+  reissueOrderIn,
+  reissueRefusal,
+  reissueScope,
   removeSeatsIn,
+  resendCodeMail,
+  resendScope,
   resetSeatRemovalsIn,
   revokeVoucherIn,
   upgradesLeftAlone,
@@ -30,18 +42,43 @@ import {
 import { audited } from './audit';
 import type { AdminTx } from './db';
 import { DESK_KEY } from './desk';
+import { panelMail } from './mail';
 
-/** What a write changes, by table: `licences`, `buyerRows`, `vouchers`, `seats` or `removals`. */
+/** What a write changes, by table: `licences`, `buyerRows`, `vouchers`, `seats`, `removals` or `codes`. */
 export type Counts = Readonly<Record<string, number>>;
 
+/**
+ * Why a write can't be made, at its preview or its do, with nothing written: a reissue's order is
+ * refunded, unpaid or its code used (`reissueRefusal`); a mail asked for with no address given
+ * (`no-buyer`), no sealed code held (`no-seal`), or no mail set up (`no-mail`).
+ */
+export type Refusal = 'refunded' | 'unpaid' | 'used' | 'no-buyer' | 'no-seal' | 'no-mail';
+
 /** A write's preview: its counts, and the upgrades a refund would leave with no One beside them (licence numbers). */
-export type PreviewAnswer = { readonly ok: true; readonly counts: Counts; readonly alone: readonly string[] } | { readonly ok: false; readonly reason: 'bad-input' | 'not-found' };
+export type PreviewAnswer = { readonly ok: true; readonly counts: Counts; readonly alone: readonly string[] } | { readonly ok: false; readonly reason: 'bad-input' | 'not-found' | Refusal };
 
 /**
- * A write's outcome: what it changed, and the upgrades a refund left alone. `changed`: a count
- * differs from the preview's, so nothing was written; `no-reason`: the reason box was empty.
+ * A write's outcome: what it changed, the upgrades a refund left alone, a reissue's new `code`
+ * (shown once) and its `mail`'s outcome. `changed`: a count differs from the preview's, so nothing
+ * was written; `no-reason`: the reason box was empty; `mail-failed`: the mail provider refused.
  */
-export type DoAnswer = { readonly ok: true; readonly counts: Counts; readonly alone: readonly string[] } | { readonly ok: false; readonly reason: 'bad-input' | 'not-found' | 'no-reason' | 'changed' };
+export type DoAnswer =
+  | { readonly ok: true; readonly counts: Counts; readonly alone: readonly string[]; readonly code?: string; readonly mail?: DeskMailOutcome }
+  | { readonly ok: false; readonly reason: 'bad-input' | 'not-found' | 'no-reason' | 'changed' | 'mail-failed' | Refusal };
+
+/** What a write did: its counts, a reissue's new code, a mail's outcome; `failed` when the mail it was (a resend) failed. */
+interface Ran {
+  readonly counts: Counts;
+  readonly code?: string;
+  readonly mail?: DeskMailOutcome;
+  readonly failed?: true;
+}
+
+/** What a write's run has: the clock's time, and the mail setup (never null for a write that `needsMail`). */
+interface RunContext {
+  readonly now: number;
+  readonly mail: MailSetup | null;
+}
 
 /** The longest reason the audit takes. */
 export const REASON_MAX = 500;
@@ -55,15 +92,25 @@ interface WriteSpec<T, R> {
   /** The count keys its preview answers and its do takes back. */
   readonly keys: readonly string[];
   readonly parse: (target: Readonly<Record<string, unknown>>) => T | null;
+  /** Whether it mails (then a panel with no mail set up refuses it with `no-mail`). */
+  readonly needsMail?: (target: T) => boolean;
   /** What the target names now, or null when it names nothing. */
-  readonly resolve: (db: MainDb, target: T) => Promise<R | null>;
+  readonly resolve: (db: MainDb, target: T, now: number) => Promise<R | null>;
+  /** Why it can't be made now, or null. */
+  readonly refuse?: (found: R) => Refusal | null;
   /** The audit's target: ids and hashes only. */
   readonly auditTarget: (found: R) => string;
   readonly count: (db: MainDb, found: R) => Promise<Counts>;
-  readonly run: (tx: MainTx, found: R, expected: Counts, now: number) => Promise<Counts>;
+  /** The write: one main-database transaction that throws `CountChanged` on a count that differs from `expected` (then, outside it, any mail). */
+  readonly run: (db: MainDb, found: R, expected: Counts, context: RunContext) => Promise<Ran>;
   /** The upgrades a refund leaves with no One beside them (before the write, then after it). */
   readonly alone?: (db: MainDb, found: R) => Promise<readonly string[]>;
 }
+
+/** A write that is one transaction and only that. */
+const inTx =
+  <R>(write: (tx: MainTx, found: R, expected: Counts, now: number) => Promise<Counts>) =>
+  async (db: MainDb, found: R, expected: Counts, context: RunContext): Promise<Ran> => ({ counts: await db.$transaction((tx) => write(tx, found, expected, context.now)) });
 
 const record = (value: unknown): Readonly<Record<string, unknown>> | null => (typeof value === 'object' && value !== null && !Array.isArray(value) ? (value as Record<string, unknown>) : null);
 
@@ -111,7 +158,7 @@ const REFUND: WriteSpec<LicenceRef, { readonly ids: readonly bigint[] }> = {
   },
   auditTarget: (found) => `licence ${found.ids.join(',')}`,
   count: (db, found) => refundScope(db, found.ids),
-  run: (tx, found, expected, now) => refundLicencesIn(tx, found.ids, now, { licences: expected.licences ?? -1, buyerRows: expected.buyerRows ?? -1 }),
+  run: inTx((tx, found, expected, now) => refundLicencesIn(tx, found.ids, now, { licences: expected.licences ?? -1, buyerRows: expected.buyerRows ?? -1 })),
   alone: (db, found) => upgradesOf(db, found.ids),
 };
 
@@ -132,7 +179,7 @@ const VOUCHER: WriteSpec<{ readonly codeHash: string }, { readonly codeHash: str
   },
   auditTarget: (found) => `voucher ${found.codeHash}`,
   count: (db, found) => voucherScope(db, found.codeHash),
-  run: (tx, found, expected, now) => revokeVoucherIn(tx, found.codeHash, now, { vouchers: expected.vouchers ?? -1, licences: expected.licences ?? -1, buyerRows: expected.buyerRows ?? -1 }),
+  run: inTx((tx, found, expected, now) => revokeVoucherIn(tx, found.codeHash, now, { vouchers: expected.vouchers ?? -1, licences: expected.licences ?? -1, buyerRows: expected.buyerRows ?? -1 })),
   alone: (db, found) => upgradesOf(db, found.ids),
 };
 
@@ -155,7 +202,7 @@ const SEATS: WriteSpec<{ readonly householdId: string; readonly seat: string | n
   },
   auditTarget: (found) => `household ${found.householdId}${found.seat === null ? '' : ` seat ${found.seat}`}`,
   count: (_db, found) => Promise.resolve({ seats: found.seats }),
-  run: async (tx, found, expected) => ({ seats: await removeSeatsIn(tx, found.householdId, found.seat, expected.seats ?? -1) }),
+  run: inTx(async (tx, found, expected) => ({ seats: await removeSeatsIn(tx, found.householdId, found.seat, expected.seats ?? -1) })),
 };
 
 /** Forgets a household's seat removals (the CLI's `removals-reset`). */
@@ -169,23 +216,79 @@ const REMOVALS: WriteSpec<{ readonly householdId: string }, { readonly household
   },
   auditTarget: (found) => `household ${found.householdId}`,
   count: (_db, found) => Promise.resolve({ removals: found.removals }),
-  run: async (tx, found, expected) => ({ removals: await resetSeatRemovalsIn(tx, found.householdId, expected.removals ?? -1) }),
+  run: inTx(async (tx, found, expected) => ({ removals: await resetSeatRemovalsIn(tx, found.householdId, expected.removals ?? -1) })),
+};
+
+// --- Reissue and the code mail (step 94b3) ---------------------------------------------------------
+
+/** A website order's id: `o` and 32 hex characters. */
+const ORDER_ID = /^o[0-9a-f]{32}$/;
+
+/** A new random code for a reissue (`newVoucherCode`, as the site's). */
+const freshCode = (): string => newVoucherCode((n) => new Uint8Array(randomBytes(n)));
+
+/**
+ * Replaces a website order's code (the CLI's `reissue --order`), and with `mail: true` mails the
+ * new one to the address given with the order. The answer carries the code: the page shows it once.
+ */
+const REISSUE: WriteSpec<{ readonly orderId: string; readonly mail: boolean }, { readonly orderId: string; readonly mail: boolean; readonly order: WebOrderFound; readonly buyerRows: number }> = {
+  action: 'order.reissue',
+  keys: ['codes', 'buyerRows'],
+  parse: (target) => (typeof target.orderId === 'string' && ORDER_ID.test(target.orderId) && typeof target.mail === 'boolean' ? { orderId: target.orderId, mail: target.mail } : null),
+  needsMail: (target) => target.mail,
+  resolve: async (db, { orderId, mail }) => {
+    const order = await findWebOrderById(db, orderId);
+    return order === null ? null : { orderId, mail, order, buyerRows: (await reissueScope(db, orderId)).buyerRows };
+  },
+  refuse: (found) => reissueRefusal(found.order) ?? (found.mail && found.buyerRows === 0 ? 'no-buyer' : null),
+  auditTarget: (found) => `order ${found.orderId}`,
+  count: (_db, found) => Promise.resolve({ codes: 1, buyerRows: found.buyerRows }),
+  run: async (db, found, expected, context) => {
+    const code = freshCode();
+    const counts = await db.$transaction((tx) => reissueOrderIn(tx, found.orderId, code, context.now, { codes: expected.codes ?? -1, buyerRows: expected.buyerRows ?? -1 }));
+    if (!found.mail || context.mail === null) return { counts, code };
+    return { counts, code, mail: await mailReplacedCode(db, context.mail, found.orderId, code) };
+  },
+};
+
+/**
+ * Sends a website order's code mail now (the site's own delivery), while its buyer row still holds
+ * the sealed code (pending or failing; seals go after 7 failed days). A code mailed already is kept
+ * only as its hash: the page offers a reissue and mail there instead.
+ */
+const RESEND: WriteSpec<{ readonly orderId: string }, { readonly orderId: string; readonly held: number }> = {
+  action: 'order.code-mail',
+  keys: ['buyerRows'],
+  parse: (target) => (typeof target.orderId === 'string' && ORDER_ID.test(target.orderId) ? { orderId: target.orderId } : null),
+  needsMail: () => true,
+  resolve: async (db, { orderId }, now) => ((await db.webOrder.count({ where: { id: orderId } })) === 0 ? null : { orderId, held: await resendScope(db, orderId, now) }),
+  refuse: (found) => (found.held === 0 ? 'no-seal' : null),
+  auditTarget: (found) => `order ${found.orderId}`,
+  count: (_db, found) => Promise.resolve({ buyerRows: found.held }),
+  run: async (db, found, expected, context) => {
+    const outcome = await resendCodeMail(db, context.mail!, found.orderId, context.now);
+    if (outcome === 'none') throw new CountChanged('buyerRows', expected.buyerRows ?? -1, 0);
+    return outcome === 'sent' ? { counts: { buyerRows: 1 }, mail: 'sent' } : { counts: { buyerRows: 0 }, mail: 'failed', failed: true };
+  },
 };
 
 /** The desk's writes by name, for the actions (`src/app/actions.ts`). */
-export const DESK_WRITES = { refund: REFUND, voucher: VOUCHER, seats: SEATS, removals: REMOVALS } as const;
+export const DESK_WRITES = { refund: REFUND, voucher: VOUCHER, seats: SEATS, removals: REMOVALS, reissue: REISSUE, resend: RESEND } as const;
 export type DeskWrite = keyof typeof DESK_WRITES;
 
 // --- The frame ----------------------------------------------------------------------------------
 
 /** The preview: `{ target }` read, found and counted. Writes nothing and audits nothing. */
-export async function previewWrite(write: DeskWrite, db: MainDb, input: unknown): Promise<PreviewAnswer> {
+export async function previewWrite(write: DeskWrite, db: MainDb, input: unknown, now: () => number = Date.now): Promise<PreviewAnswer> {
   const spec = DESK_WRITES[write] as WriteSpec<unknown, unknown>;
   const target = record(record(input)?.target);
   const parsed = target === null ? null : spec.parse(target);
   if (parsed === null) return { ok: false, reason: 'bad-input' };
-  const found = await spec.resolve(db, parsed);
+  if (spec.needsMail?.(parsed) === true && panelMail() === null) return { ok: false, reason: 'no-mail' };
+  const found = await spec.resolve(db, parsed, now());
   if (found === null) return { ok: false, reason: 'not-found' };
+  const refused = spec.refuse?.(found) ?? null;
+  if (refused !== null) return { ok: false, reason: refused };
   return { ok: true, counts: await spec.count(db, found), alone: spec.alone === undefined ? [] : await spec.alone(db, found) };
 }
 
@@ -209,13 +312,21 @@ export async function doWrite(write: DeskWrite, deps: WriteDeps, session: { read
   if (parsed === null || expected === null) return { ok: false, reason: 'bad-input' };
   const reason = reasonOf(form?.reason);
   if (reason === null) return { ok: false, reason: 'no-reason' };
-  const found = await spec.resolve(db, parsed);
+  const needsMail = spec.needsMail?.(parsed) === true;
+  const mail = needsMail ? panelMail() : null;
+  if (needsMail && mail === null) return { ok: false, reason: 'no-mail' };
+  const found = await spec.resolve(db, parsed, deps.now());
   if (found === null) return { ok: false, reason: 'not-found' };
+  const refused = spec.refuse?.(found) ?? null;
+  if (refused !== null) return { ok: false, reason: refused };
   return audited<DoAnswer>(deps.db, { action: spec.action, target: spec.auditTarget(found), before: { counts: expected }, reason, sessionHash: session.tokenHash }, deps.now, async () => {
     try {
-      const counts = await db.$transaction((tx) => spec.run(tx, found, expected, deps.now()));
+      const ran = await spec.run(db, found, expected, { now: deps.now(), mail });
+      // The audit gets the counts and the mail's outcome; a reissue's code goes only to the answer.
+      const after = ran.mail === undefined ? { counts: ran.counts } : { counts: ran.counts, mail: ran.mail };
+      if (ran.failed === true) return { outcome: 'failed', after, value: { ok: false, reason: 'mail-failed' } };
       const alone = spec.alone === undefined ? [] : await spec.alone(db, found);
-      return { outcome: 'ok', after: { counts }, value: { ok: true, counts, alone } };
+      return { outcome: 'ok', after, value: { ok: true, counts: ran.counts, alone, ...(ran.code === undefined ? {} : { code: ran.code }), ...(ran.mail === undefined ? {} : { mail: ran.mail }) } };
     } catch (error) {
       if (!(error instanceof CountChanged)) throw error;
       return { outcome: 'refused', after: { changed: error.what, expected: error.expected, found: error.found }, value: { ok: false, reason: 'changed' } };

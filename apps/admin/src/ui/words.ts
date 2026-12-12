@@ -11,6 +11,12 @@ const COUNT_WORDS: Readonly<Record<string, readonly [string, string]>> = {
   removals: ['removal forgotten', 'removals forgotten'],
 };
 
+/** A write's own words for a count where they differ from `COUNT_WORDS`' (step 94b3). */
+const WRITE_COUNT_WORDS: Readonly<Record<string, Readonly<Record<string, readonly [string, string]>>>> = {
+  reissue: { codes: ['code replaced', 'codes replaced'], buyerRows: ['buyer email’s waiting code and link cleared', 'buyer emails’ waiting codes and links cleared'] },
+  resend: { buyerRows: ['code mail sent', 'code mails sent'] },
+};
+
 export const WORDS = {
   title: 'Lablo admin',
   heading: 'Lablo admin',
@@ -125,12 +131,25 @@ export const WORDS = {
     seatOne: (tvId: string): string => `Remove TV ${tvId}`,
     seatAll: 'Remove every TV',
     removals: 'Reset the removals',
+    reissue: 'Reissue the code (the new one is shown here once)',
+    reissueMail: 'Reissue and mail the new code to the buyer',
+    resend: 'Mail the waiting code now',
     nothing: 'Would change nothing.',
-    counts: (counts: Readonly<Record<string, number>>, done: boolean): string =>
+    counts: (counts: Readonly<Record<string, number>>, done: boolean, write: string): string =>
       `${done ? 'Changed' : 'Would change'}: ${Object.entries(counts)
         .filter(([, n]) => n > 0)
-        .map(([key, n]) => `${n} ${COUNT_WORDS[key]?.[n === 1 ? 0 : 1] ?? key}`)
+        .map(([key, n]) => `${n} ${(WRITE_COUNT_WORDS[write]?.[key] ?? COUNT_WORDS[key])?.[n === 1 ? 0 : 1] ?? key}`)
         .join(', ')}.`,
+    newCode: 'The new code, shown only now (write it down or copy it before you leave):',
+    mailSent: 'The new code was mailed to the buyer.',
+    mailFailed: 'The mail with the new code failed: give the buyer the code another way.',
+    refunded: 'The order is refunded: there is no code to reissue.',
+    unpaid: 'The order isn’t paid.',
+    used: 'A TV used its code already, or it was closed: there is nothing to reissue.',
+    noBuyer: 'No email address was given with this order.',
+    noSeal: 'No code is waiting to be mailed (mailed already, or past its 7 days): reissue and mail instead.',
+    noMail: 'Mail isn’t set up for the panel: its mail values are missing in Vercel.',
+    mailRefused: 'The mail provider refused the mail: try again later.',
     alone: (ids: readonly string[]): string => `Then counting for nothing, with no One beside them: upgrade ${ids.map((id) => `#${id}`).join(', ')}. Refund them too if the buyer asked.`,
     done: 'Done.',
     changed: 'The rows changed after the preview, so nothing was written. Preview again.',

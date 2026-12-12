@@ -291,7 +291,7 @@ test('the desk: search, the order, household and TV pages; a Lablo code leaves t
   // A write (step 94b2; the recovery login stepped up): the preview counts, the reason goes with the write, the page reloads its data.
   const reset = page.getByTestId('reset-removals');
   await reset.getByRole('button', { name: WORDS.deskWrite.removals }).click();
-  await expect(page.getByTestId('reset-removals-counts')).toHaveText(WORDS.deskWrite.counts({ removals: 1 }, false));
+  await expect(page.getByTestId('reset-removals-counts')).toHaveText(WORDS.deskWrite.counts({ removals: 1 }, false, 'removals'));
   await reset.getByRole('textbox').fill('The buyer replaced a broken TV');
   await shot(page, info, '8b-desk-write-preview');
   await reset.getByRole('button', { name: WORDS.deskWrite.confirm }).click();

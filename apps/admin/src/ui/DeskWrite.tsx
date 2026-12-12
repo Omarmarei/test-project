@@ -4,12 +4,19 @@
  * counted), then a reason box and "Do it" send those counts back with the reason. The server
  * refuses, writing nothing, when the rows changed in between, and without a step-up from the last
  * 5 minutes (the Security page gives one). The page reloads its data after a write.
+ *
+ * A reissue's answer carries the new code (step 94b3): it is shown here once, and is gone when the
+ * page is left; the audit never holds it.
  */
 import { useRouter } from 'next/navigation';
 import { useState } from 'react';
 import {
+  codeMailAction,
+  codeMailPreviewAction,
   refundAction,
   refundPreviewAction,
+  reissueAction,
+  reissuePreviewAction,
   removalsResetAction,
   removalsResetPreviewAction,
   seatRemoveAction,
@@ -29,20 +36,39 @@ const CALLS: Readonly<Record<WriteName, { readonly preview: Call<PreviewAnswer>;
   voucher: { preview: voucherClosePreviewAction, write: voucherCloseAction },
   seats: { preview: seatRemovePreviewAction, write: seatRemoveAction },
   removals: { preview: removalsResetPreviewAction, write: removalsResetAction },
+  reissue: { preview: reissuePreviewAction, write: reissueAction },
+  resend: { preview: codeMailPreviewAction, write: codeMailAction },
 };
 
 const words = WORDS.deskWrite;
 
-function countsText(counts: Counts, done: boolean): string {
-  return Object.values(counts).some((n) => n > 0) ? words.counts(counts, done) : words.nothing;
-}
+/** What each refusal says. */
+const REASONS: Readonly<Record<Exclude<DoAnswer, { readonly ok: true }>['reason'], string>> = {
+  'bad-input': words.failed,
+  'not-found': words.notFound,
+  'no-reason': words.noReason,
+  changed: words.changed,
+  'mail-failed': words.mailRefused,
+  refunded: words.refunded,
+  unpaid: words.unpaid,
+  used: words.used,
+  'no-buyer': words.noBuyer,
+  'no-seal': words.noSeal,
+  'no-mail': words.noMail,
+};
 
-export function DeskWrite({ write, target, label, testId }: { readonly write: WriteName; readonly target: Readonly<Record<string, string | null>>; readonly label: string; readonly testId: string }) {
+/** A code as the site prints it: groups of four. */
+const grouped = (code: string): string => code.match(/.{1,4}/g)?.join('-') ?? code;
+
+export function DeskWrite({ write, target, label, testId }: { readonly write: WriteName; readonly target: Readonly<Record<string, string | boolean | null>>; readonly label: string; readonly testId: string }) {
   const router = useRouter();
   const [preview, setPreview] = useState<{ readonly counts: Counts; readonly alone: readonly string[] } | null>(null);
   const [reason, setReason] = useState('');
   const [note, setNote] = useState('');
+  const [code, setCode] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+
+  const countsText = (counts: Counts, done: boolean): string => (Object.values(counts).some((n) => n > 0) ? words.counts(counts, done, write) : words.nothing);
 
   async function ask(): Promise<void> {
     setBusy(true);
@@ -50,7 +76,7 @@ export function DeskWrite({ write, target, label, testId }: { readonly write: Wr
     try {
       const answer = await CALLS[write].preview({ target });
       if (isRefused(answer)) setNote(words.failed);
-      else if (!answer.ok) setNote(answer.reason === 'not-found' ? words.notFound : words.failed);
+      else if (!answer.ok) setNote(REASONS[answer.reason]);
       else setPreview({ counts: answer.counts, alone: answer.alone });
     } catch {
       setNote(words.failed);
@@ -68,11 +94,13 @@ export function DeskWrite({ write, target, label, testId }: { readonly write: Wr
         setNote(answer.refused === 'stepup' ? words.stepUp : words.failed);
       } else if (!answer.ok) {
         if (answer.reason !== 'no-reason') setPreview(null);
-        setNote({ 'bad-input': words.failed, 'not-found': words.notFound, 'no-reason': words.noReason, changed: words.changed }[answer.reason]);
+        setNote(REASONS[answer.reason]);
       } else {
         setPreview(null);
         setReason('');
-        setNote(`${countsText(answer.counts, true)}${answer.alone.length === 0 ? '' : ` ${words.alone(answer.alone)}`}`);
+        const mailed = answer.mail === 'sent' ? ` ${words.mailSent}` : answer.mail === 'failed' ? ` ${words.mailFailed}` : '';
+        setNote(`${countsText(answer.counts, true)}${answer.alone.length === 0 ? '' : ` ${words.alone(answer.alone)}`}${mailed}`);
+        setCode(answer.code ?? null);
         router.refresh();
       }
     } catch {
@@ -109,6 +137,11 @@ export function DeskWrite({ write, target, label, testId }: { readonly write: Wr
       {note === '' ? null : (
         <p className="admin-status" role="status">
           {note} {note === words.stepUp ? <a href="/security">{WORDS.security.heading}</a> : null}
+        </p>
+      )}
+      {code === null ? null : (
+        <p className="admin-status">
+          {words.newCode} <code data-testid={`${testId}-code`}>{grouped(code)}</code>
         </p>
       )}
     </div>

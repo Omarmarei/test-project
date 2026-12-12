@@ -12,10 +12,24 @@ import { prisma, TEST_DATABASE, withDatabase } from './web-db';
 
 const url = inject('databaseUrl');
 const ROLE = 'lablo_admin';
-/** Migration `20261212120000_lablo_admin_desk`'s grants, as `grants()` lists them (step 94b2: the licence actions). */
-const DESK_GRANTS = ['BuyerMail DELETE', 'Household.seatRemovals UPDATE', 'Licence.refundedAt UPDATE', 'Seat DELETE', 'Voucher.uses UPDATE'];
+/** Migration `20261212120000_lablo_admin_desk`'s grants, as `grants()` lists them (step 94b2: the licence actions; 94b3: reissue and the code mail). */
+const DESK_GRANTS = [
+  'BuyerMail DELETE',
+  'Household.seatRemovals UPDATE',
+  'Licence.refundedAt UPDATE',
+  'Seat DELETE',
+  'Voucher.uses UPDATE',
+  ...['codeHash', 'kind', 'maxUses', 'uses', 'createdAt'].map((column) => `Voucher.${column} INSERT`),
+  'WebOrder.codeHash UPDATE',
+  ...['sealedCode', 'lostTokenHash', 'lostLinkAt', 'mailedAt', 'mailTries'].map((column) => `BuyerMail.${column} UPDATE`),
+].sort();
 /** The tables `lablo_admin` may delete rows from. */
 const DESK_DELETES = ['BuyerMail', 'Seat'];
+/**
+ * The tables it may insert into, on some columns only: `INSERT … DEFAULT VALUES` names no column,
+ * so Postgres lets it through on any column's grant, and the row's NOT NULL key refuses it (23502).
+ */
+const DESK_INSERTS = ['Voucher'];
 let raw: pg.Client;
 
 beforeAll(async () => {
@@ -88,7 +102,7 @@ describe('the lablo_admin role (RELAY step 94a2)', () => {
       );
       const column = rows[0]?.column ?? '';
       expect(await asAdmin(`SELECT * FROM "${name}" LIMIT 1`), `SELECT ${name}`).toBeNull();
-      expect(await asAdmin(`INSERT INTO "${name}" DEFAULT VALUES`), `INSERT ${name}`).toBe('42501');
+      expect(await asAdmin(`INSERT INTO "${name}" DEFAULT VALUES`), `INSERT ${name}`).toBe(DESK_INSERTS.includes(name) ? '23502' : '42501');
       expect(await asAdmin(`UPDATE "${name}" SET "${column}" = "${column}"`), `UPDATE ${name}`).toBe('42501');
       // WHERE false: the privilege is checked all the same, and no row's key can refuse it instead.
       expect(await asAdmin(`DELETE FROM "${name}" WHERE false`), `DELETE ${name}`).toBe(DESK_DELETES.includes(name) ? null : '42501');
@@ -114,6 +128,20 @@ describe('the lablo_admin role (RELAY step 94a2)', () => {
     ['deleting seats', 'DELETE FROM "Seat" WHERE false', 'UPDATE "Seat" SET "seenAt" = "seenAt" WHERE false'],
     ['deleting buyer rows', 'DELETE FROM "BuyerMail" WHERE false', 'UPDATE "BuyerMail" SET "email" = "email" WHERE false'],
   ])('94b2 grants %s, and nothing beside it', async (_what, granted, beside) => {
+    expect(await asAdmin(granted)).toBeNull();
+    expect(await asAdmin(beside)).toBe('42501');
+  });
+
+  it.each([
+    ['a new code’s voucher', `INSERT INTO "Voucher" ("codeHash", "kind", "maxUses", "uses", "createdAt") SELECT 'x', 'one', 1, 0, now() WHERE false`, 'UPDATE "Voucher" SET "kind" = "kind" WHERE false'],
+    ['an order’s new code', 'UPDATE "WebOrder" SET "codeHash" = "codeHash" WHERE false', 'UPDATE "WebOrder" SET "paidAt" = "paidAt" WHERE false'],
+    ['the lock on an order row', 'SELECT "id" FROM "WebOrder" WHERE false FOR UPDATE', 'SELECT "tvIdHash" FROM "Trial" WHERE false FOR UPDATE'],
+    [
+      'a buyer row’s seal, link and mail state',
+      'UPDATE "BuyerMail" SET "sealedCode" = NULL, "lostTokenHash" = NULL, "lostLinkAt" = NULL, "mailedAt" = NULL, "mailTries" = "mailTries" + 1 WHERE false',
+      'UPDATE "BuyerMail" SET "gift" = "gift" WHERE false',
+    ],
+  ])('94b3 grants %s, and nothing beside it', async (_what, granted, beside) => {
     expect(await asAdmin(granted)).toBeNull();
     expect(await asAdmin(beside)).toBe('42501');
   });

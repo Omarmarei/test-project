@@ -39,6 +39,11 @@ const POLICIES: Readonly<Record<string, 'public' | 'session' | 'write'>> = {
   seatRemoveAction: 'write',
   removalsResetPreviewAction: 'session',
   removalsResetAction: 'write',
+  // Reissue (a reveal: its answer carries the new code) and the code mail (step 94b3).
+  reissuePreviewAction: 'session',
+  reissueAction: 'write',
+  codeMailPreviewAction: 'session',
+  codeMailAction: 'write',
   startAddPasskeyAction: 'write',
   addPasskeyAction: 'write',
 };

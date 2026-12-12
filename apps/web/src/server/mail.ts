@@ -109,8 +109,10 @@ const listed = (names: readonly string[]): string => (names.length < 2 ? names.j
 /**
  * The setup for `env`: off Vercel the memory sender, whatever else is set; on Vercel Resend, or an
  * error naming every name of `MAIL_ENV` that is missing. An error names variables, never a value.
+ * `meter: false` (the admin panel's few mails, RELAY step 94b3) leaves the day's meter out: it
+ * would want the site's Upstash, which the panel doesn't have.
  */
-export function createMailSetup(env: Env): MailSetup {
+export function createMailSetup(env: Env, options: { readonly meter?: boolean } = {}): MailSetup {
   const vercel = isSet(env, 'VERCEL');
   const missing = MAIL_ENV.filter((name) => !isSet(env, name));
   if (vercel && missing.length > 0) throw new Error(`on Vercel the mail needs ${listed(missing)} (RELAY step 34)`);
@@ -125,6 +127,7 @@ export function createMailSetup(env: Env): MailSetup {
   };
   if (!vercel) return { ...base, sender: new MemoryMailSender() };
   const resend = resendSetupFrom(env);
+  if (options.meter === false) return { ...base, sender: new ResendMailSender(resend) };
   const meter = new MailMeter({ limiter: () => services(env).limiter, alert: alertFrom(env), warnAt: warnAtFrom(env), now: Date.now });
   return { ...base, sender: new ResendMailSender(resend, { watch: meter }), meter };
 }

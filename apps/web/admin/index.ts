@@ -10,6 +10,8 @@ export * from './licence-admin';
 export type { MainDb } from './main-db';
 export { createMainDb, mainDb } from './main-db';
 export * from './desk';
+// The desk's reissue and code mail (step 94b3): the site's own functions and mail setup.
+export * from './code-mail';
 // The panel's alerts (step 94a3): the site's ntfy push, so the panel makes no request of its own.
 export type { AlertPush } from '../src/server/ntfy-alert';
 export { alertFrom } from '../src/server/ntfy-alert';

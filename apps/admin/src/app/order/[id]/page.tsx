@@ -10,7 +10,8 @@ import { WORDS } from '../../../ui/words';
 /**
  * A website order on the desk (RELAY step 94b1): the order, its code's voucher uses, the licences
  * its code gave, and its buyer row's mail state. Never the code: the read holds only its hash, and
- * whether a sealed code waits for the mail. Its code is taken back by its hash (step 94b2).
+ * whether a sealed code waits for the mail. Its code is taken back by its hash (step 94b2), and
+ * replaced or its code mail sent now (step 94b3; a reissue shows the new code once).
  */
 export default async function OrderPage({ params }: { readonly params: Promise<{ readonly id: string }> }) {
   await requirePageSession();
@@ -30,10 +31,16 @@ export default async function OrderPage({ params }: { readonly params: Promise<{
       <h2>{WORDS.order.voucherHeading}</h2>
       <p data-testid="order-voucher">{desk.voucher === null ? WORDS.order.noVoucher : WORDS.order.voucher(desk.voucher.kind, desk.voucher.uses, desk.voucher.maxUses)}</p>
       {desk.voucher === null ? null : <DeskWrite write="voucher" target={{ by: 'voucher', codeHash: desk.codeHash }} label={WORDS.deskWrite.voucher} testId="close-voucher" />}
+      {/* A paid order's code can be replaced while no TV used it (step 94b3); the preview says when it can't. */}
+      {desk.paidAt === null || desk.refundedAt !== null ? null : <DeskWrite write="reissue" target={{ orderId: desk.id, mail: false }} label={WORDS.deskWrite.reissue} testId="reissue" />}
+      {desk.paidAt === null || desk.refundedAt !== null || desk.buyer === null ? null : (
+        <DeskWrite write="reissue" target={{ orderId: desk.id, mail: true }} label={WORDS.deskWrite.reissueMail} testId="reissue-mail" />
+      )}
       <h2>{WORDS.household.licencesHeading}</h2>
       <LicenceTable licences={desk.licences} />
       <h2>{WORDS.order.buyerHeading}</h2>
       {desk.buyer === null ? <p>{WORDS.order.noBuyer}</p> : <BuyerTable buyers={[desk.buyer]} />}
+      {desk.buyer === null ? null : <DeskWrite write="resend" target={{ orderId: desk.id }} label={WORDS.deskWrite.resend} testId="code-mail" />}
     </main>
   );
 }

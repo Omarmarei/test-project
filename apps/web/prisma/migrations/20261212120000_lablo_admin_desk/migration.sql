@@ -9,9 +9,17 @@
 --   remove seats: Seat's rows, under the household's lock (SELECT ... FOR UPDATE needs an UPDATE
 --   grant on the row's table, and "seatRemovals" is the one column the panel changes there);
 --   reset removals: Household's "seatRemovals".
--- 94b3 and 94b4 add theirs here until the group's PR (not in production before then).
+-- 94b3, reissue and the code mail (src/server/reissue.ts, src/server/buyer-mail.ts):
+--   reissue: the order's row locked and pointed at its new code (WebOrder's "codeHash"), the new
+--   code's voucher written (those five columns only), and the buyer row's seal and link cleared;
+--   resend: the code mail's delivery claims the buyer row ("mailedAt"), erases its seal once sent,
+--   and adds to "mailTries" on a failure.
+-- 94b4 adds its grants here until the group's PR (not in production before then).
 GRANT UPDATE ("refundedAt") ON "Licence" TO lablo_admin;
 GRANT UPDATE ("uses") ON "Voucher" TO lablo_admin;
 GRANT UPDATE ("seatRemovals") ON "Household" TO lablo_admin;
 GRANT DELETE ON "Seat" TO lablo_admin;
 GRANT DELETE ON "BuyerMail" TO lablo_admin;
+GRANT INSERT ("codeHash", "kind", "maxUses", "uses", "createdAt") ON "Voucher" TO lablo_admin;
+GRANT UPDATE ("codeHash") ON "WebOrder" TO lablo_admin;
+GRANT UPDATE ("sealedCode", "lostTokenHash", "lostLinkAt", "mailedAt", "mailTries") ON "BuyerMail" TO lablo_admin;
