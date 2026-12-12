@@ -12,7 +12,7 @@ import { ENGLISH } from '../apps/tv/src/i18n/english';
 import { ES } from '../apps/tv/src/i18n/es';
 import { FR } from '../apps/tv/src/i18n/fr';
 import { devSignedAnswer } from '../tools/engines/src/config';
-import { lockingLicence, webEveryTv } from '../tools/engines/src/licence-stand-in';
+import { LICENCE_CHECK_PATH, lockingLicence, webEveryTv } from '../tools/engines/src/licence-stand-in';
 import { phoneLinks } from '../tools/engines/src/pair-phone';
 import { REMINDER, expectAnswer, expectShown, pushAlert } from './alerts';
 import type { ConfigServer } from './config-server';
@@ -989,7 +989,13 @@ for (const { locale, tag } of [
             // failing, "Exit Lablo?" over it, and the longer line of a TV not checked for too long; a trial lifts it again.
             // First a TV its code's One covers (step 90c2): the page's Buy button says "Upgrade to Home".
             config.licence.next = { state: 'licensed', licence: { kind: 'one' }, seats: 2, codeLicence: { kind: 'one', ones: 1 } };
+            // The page is licensed already, so its state can't tell this check's answer from the last one: wait for the
+            // stand-in to take the check and the page to finish it, or the next OK joins it under load (step 95c).
+            const checks = (): number => config.licence.requests.filter((request) => request.path === LICENCE_CHECK_PATH).length;
+            const checksBefore = checks();
             await remote.press('OK');
+            await expect.poll(checks, { timeout: 15_000 }).toBeGreaterThan(checksBefore);
+            await expect(shown).toHaveAttribute('data-check', 'checked', { timeout: 15_000 });
             await expect(shown).toHaveAttribute('data-state', 'licensed', { timeout: 15_000 });
             await expect(page.locator('.licence__buttons [data-testid=licence-buy]')).toContainText(CATALOG[tag]['licence.upgrade']);
             await look('settings-licence-upgrade');
