@@ -34,8 +34,8 @@ import { blank } from '../player/favourite-menu';
  *   the first colour no viewer has, and a random id. Back or "Cancel" changes nothing.
  * - **Kids or adult** (step 81d2a) go through main's PIN pad (`pad`): "Set as kids" restricts, so
  *   it asks nothing while a PIN is set, and a new PIN first while none is (only the PIN leaves
- *   kids); "Set as adult" frees a child, so it asks the PIN first (nothing while none is set). Back
- *   on the pad changes nothing.
+ *   kids), after a source's login (`pad.check`, step 81i); "Set as adult" frees a child, so it asks
+ *   the PIN first (nothing while none is set). Back on the check or the pad changes nothing.
  * - **What a kids viewer can watch** (step 81d2b) frees it, so it asks the PIN first (nothing while
  *   none is set). The groups are read at each opening: live, then movies, then series, each
  *   source's in its order, as parental's "Locked groups" lists them, but for the adult ones and
@@ -90,6 +90,12 @@ export interface ViewersEngine {
 export interface ViewersPad {
   ask(done: () => void): void;
   choose(done: () => void): void;
+  /**
+   * The PIN's login check (step 38c2, settings.js' `PinCheck.run`) before a first PIN (step 81i):
+   * `matched` once a source's login was typed again; never after Back, or when no source keeps a
+   * login (its "No login to check" dialog).
+   */
+  check(matched: () => void): void;
 }
 
 export interface ViewersOptions {
@@ -370,7 +376,11 @@ export function createViewersPage(options: ViewersOptions): ViewersPage {
     });
   };
 
-  /** "Set as kids" or "Set as adult": through the pad unless kids while a PIN is set, or adult while none is. */
+  /**
+   * "Set as kids" or "Set as adult": through the pad unless kids while a PIN is set, or adult while
+   * none is. Kids with no PIN sets the first one, so a source's login comes first (step 81i), as
+   * Parental's "Set a PIN": whoever sets the PIN holds the adult groups.
+   */
   const setKind = (shown: Viewer, kind: ViewerKind): void => {
     const change: ViewerChange = { op: 'kind', id: shown.id, kind };
     if (pin === (kind === 'kids')) {
@@ -382,8 +392,11 @@ export function createViewersPage(options: ViewersOptions): ViewersPage {
     const done = (): void => {
       if (mine === opening) run(change);
     };
-    if (kind === 'kids') options.pad.choose(done);
-    else options.pad.ask(done);
+    if (kind === 'kids') {
+      options.pad.check(() => {
+        if (mine === opening) options.pad.choose(done);
+      });
+    } else options.pad.ask(done);
   };
 
   /**

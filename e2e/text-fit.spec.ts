@@ -112,6 +112,40 @@ function focus(page: Page): Promise<string> {
   return page.evaluate(() => window.__LABLO_TEST__?.focusPath() ?? '');
 }
 
+/** "Prayer times"' rows of the prayers that take an alert (sunrise, row 6, takes none), Isha first. */
+const ALERTED_ROWS = [
+  ['isha', 10],
+  ['maghrib', 9],
+  ['asr', 8],
+  ['dhuhr', 7],
+  ['fajr', 5],
+] as const;
+
+/**
+ * The row of a prayer whose alert can't come due while the walk sets one (Isha unless the clock is
+ * near it), read from the rows drawn: its minute, moved one on, more than 3 minutes ahead or its card
+ * (at most 10 minutes) over, today's and tomorrow's. The walk runs on the real clock: on 2026-12-12 at
+ * 22:47Z Isha in the walk's city had come due, its card took the second key, and Alert stayed Notice.
+ */
+async function prayerRowClearOfNow(page: Page): Promise<number> {
+  const drawn = await page.evaluate(() => {
+    const out: Record<string, number> = {};
+    for (const el of Array.from(document.querySelectorAll('[data-testid^="prayer-"][data-time]'))) {
+      out[el.getAttribute('data-testid')!.slice('prayer-'.length)] = Number(el.getAttribute('data-time'));
+    }
+    return out;
+  });
+  const now = Date.now();
+  const MINUTE = 60_000;
+  for (const [name, row] of ALERTED_ROWS) {
+    const time = drawn[name];
+    if (time === undefined || !Number.isFinite(time)) continue;
+    const clear = [time, time + 1440 * MINUTE].every((t) => t + MINUTE > now + 3 * MINUTE || t + MINUTE + 12 * MINUTE <= now);
+    if (clear) return row;
+  }
+  throw new Error(`no drawn prayer clear of the clock: ${JSON.stringify(drawn)}`);
+}
+
 /** The prayer cards' messages (steps 69e2a, 69e2b): a notice, a pause, a mute, a pause in a mute's place. */
 const PRAYER_MESSAGES = ['prayerAlert.notice', 'prayerAlert.paused', 'prayerAlert.muted', 'prayerAlert.pausedVoice', 'prayerAlert.pausedNoMute'] as const;
 
@@ -807,7 +841,9 @@ for (const { locale, tag } of [
             await remote.go('UP', 'prayer-times/rows/11');
             await remote.press('OK');
             await expect(page.getByTestId('prayer-hijri')).toHaveAttribute('data-value', 'off');
-            await remote.go('UP', 'prayer-times/rows/10');
+            // (A prayer whose alert can't come due in these steps: Isha unless the clock is near it.)
+            const alerted = await prayerRowClearOfNow(page);
+            for (let row = 10; row >= alerted; row -= 1) await remote.go('UP', `prayer-times/rows/${row}`);
             await remote.go('OK', 'prayer-time/rows/0');
             await remote.press(next);
             await expect(page.getByTestId('prayer-move')).not.toHaveAttribute('data-value', '0');
@@ -823,7 +859,7 @@ for (const { locale, tag } of [
             await expect(page.getByTestId('prayer-alert')).toHaveAttribute('data-value', 'off');
             await expect(page.getByTestId('prayer-for')).toHaveCount(0);
             // A prayer's card with the city picked (the longest label) as main's catalog words it, over the page.
-            await remote.go('BACK', 'prayer-times/rows/10');
+            await remote.go('BACK', `prayer-times/rows/${alerted}`);
             await pushAlert(page, prayerCard(city));
             await expectShown(page, 'prayer');
             await look('settings-prayer-card');

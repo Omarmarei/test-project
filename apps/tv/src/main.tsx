@@ -906,8 +906,9 @@ function showLive(into: Element, language: Language | null, resume: LastChannel 
   // its companion worker opens a room on the relay, and the QR leads the phone to the API's `/r`.
   // Settings › "Viewers" (step 81d1), in startup.js behind its own loading screen: its Back starts the app again when
   // the TV went from one viewer to more, or back, so the header's button, Settings' row and the picker follow.
-  // The PIN pad below (Parental control's too): "Set as kids" asks a new PIN while none is set, "Set as adult" the PIN (step 81d2a).
-  const pad = { ask: (done: () => void) => parental.ask(done), choose: (done: () => void) => parental.choose(done) };
+  // The PIN pad below (Parental control's too): "Set as kids" asks a new PIN while none is set, "Set as adult" the PIN (step 81d2a);
+  // the new PIN only after the login check below, as Parental's "Set a PIN" (step 81i).
+  const pad = { ask: (done: () => void) => parental.ask(done), choose: (done: () => void) => parental.choose(done), check: (matched: () => void) => pinLoginCheck(matched) };
   const viewersPage = createViewersHost({ nav: live.nav, engine: dataEngine(), platform, several, restart: plainStart, pad });
   const remotePage = createRemoteFileHost({
     nav: live.nav,
@@ -1167,6 +1168,12 @@ function showLive(into: Element, language: Language | null, resume: LastChannel 
   // The city picker (step 69c2): cities.js loads the first time it opens, behind its own loading screen.
   cityPicker = createCityPickerHost({ nav: live.nav, platform });
   const cities = cityPicker;
+  // Before a first PIN (step 38c2): settings.js' login check, `matched` once a source's login was typed again.
+  // The rails' no-PIN dialog and Settings › "Viewers"' "Set as kids" (step 81i) run it.
+  const pinLoginCheck = (matched: () => void): void =>
+    settings.use((file) => {
+      file.settings.parental?.check.run(matched);
+    });
   // Parental control (step 38b): the rails' last entry, the PIN pad, and the end of an unlocked
   // session when the app is hidden. After an unlock or a relock every screen reads again; Back on
   // the pad that asks when the app comes back starts the app again, locked.
@@ -1184,10 +1191,7 @@ function showLive(into: Element, language: Language | null, resume: LastChannel 
     // (The plain address: after a restore, `restored=1` would show "Welcome back" again, step 81c3.)
     restart: plainStart,
     // The no-PIN dialog's "Set a PIN" (step 38c2): settings.js's login check first.
-    check: (matched) =>
-      settings.use((file) => {
-        file.settings.parental?.check.run(matched);
-      }),
+    check: pinLoginCheck,
   });
   lockEntry = () => parental.toggle();
   playerLifecycle = parental.heldLifecycle;
