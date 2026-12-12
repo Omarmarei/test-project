@@ -2,30 +2,43 @@ import { PrismaPg } from '@prisma/adapter-pg';
 import pg from 'pg';
 import { afterAll, beforeAll, beforeEach, describe, expect, inject, it } from 'vitest';
 import type { AdminDb } from '../src/server/db';
-import type { FactorDeps } from '../src/server/factors';
+import type { FactorDeps, PasskeyDeps, SetupAnswer } from '../src/server/factors';
 import {
+  addPasskey,
   addTotp,
+  beginAddPasskey,
+  beginPasskeyCheck,
+  beginSetup,
   CHALLENGE_MS,
   CODE_LOCK_AFTER,
+  codeLogin,
   codesCleared,
   codesLocked,
+  codeStepUp,
   createSession,
+  finishSetup,
   findSession,
+  LABEL_MAX,
   LOCK_ALERT,
   markStepUp,
+  PASSKEY_ALERT,
+  passkeyLogin,
+  passkeyStepUp,
   replaceRecoveryCodes,
   saveChallenge,
+  SETUP_ALERT,
   setupTokenValid,
   takeChallenge,
   useRecoveryCode,
   useTotp,
 } from '../src/server/factors';
 import { PrismaClient } from '../src/generated/prisma/client';
-import { secretHash } from '../src/server/secrets';
-import { SESSION_IDLE_MS, SESSION_MAX_MS } from '../src/server/session';
+import { RECOVERY_CODES, secretHash } from '../src/server/secrets';
+import { SESSION_IDLE_MS, SESSION_MAX_MS, STEP_UP_MS, StepUpNeeded } from '../src/server/session';
 import { issueSetupToken, SETUP_TOKEN_MS } from '../src/server/setup-token';
 import { hotp, newTotpSecret, totpStep } from '../src/server/totp';
 import { RUNTIME_ROLE } from './admin-db';
+import { SoftAuthenticator } from './authenticator';
 
 /**
  * The sign-in's rows against a real Postgres (RELAY step 94a3), written and read as the panel's
@@ -122,6 +135,14 @@ describe('WebAuthn challenges', () => {
     await saveChallenge(db, 'c-4', 'login', START);
     expect(await takeChallenge(db, 'c-4', 'login', START + CHALLENGE_MS)).toBeNull();
     expect(await takeChallenge(db, 'never', 'login', START)).toBeNull();
+  });
+
+  it('a new one drops the expired ones nobody answered, and keeps the live ones', async () => {
+    await saveChallenge(db, 'old', 'login', START);
+    await saveChallenge(db, 'live', 'login', START + 60_000);
+    await saveChallenge(db, 'new', 'stepup', START + CHALLENGE_MS);
+    const { rows } = await owner.query<{ challenge: string }>('SELECT "challenge" FROM "AdminChallenge" ORDER BY "challenge"');
+    expect(rows.map((row) => row.challenge)).toStrictEqual(['live', 'new']);
   });
 });
 
@@ -227,5 +248,205 @@ describe('recovery codes', () => {
     expect(await useRecoveryCode(deps, fresh[0] ?? '')).toBe('ok');
     const { rows } = await owner.query<{ n: number }>('SELECT count(*)::int AS n FROM "AdminRecovery"');
     expect(rows[0]?.n).toBe(10);
+  });
+});
+
+describe('signing in with a code', () => {
+  it('a TOTP or a recovery code starts a session of its kind; a wrong one is refused', async () => {
+    const secret = newTotpSecret();
+    await addTotp(deps, secret, 'phone', null, START);
+    const [recovery] = await replaceRecoveryCodes(db, START);
+    const totp = await codeLogin(deps, 'totp', hotp(secret, totpStep(START)));
+    const byCode = await codeLogin(deps, 'recovery', recovery ?? '');
+    if (!('token' in totp) || !('token' in byCode)) throw new Error('a right code was refused');
+    expect((await findSession(db, totp.token, START))?.factor).toBe('totp');
+    expect((await findSession(db, byCode.token, START))?.factor).toBe('recovery');
+    expect(await codeLogin(deps, 'recovery', recovery ?? '')).toStrictEqual({ refused: 'wrong' });
+  });
+});
+
+const SITE = { origin: 'https://joudy.lablo.example', rpID: 'joudy.lablo.example' };
+const passkeyDeps = (): PasskeyDeps => ({ ...deps, site: SITE });
+
+/** Runs /setup from `pnpm admin:setup` to its end; gives the passkey, the app's secret and the session. */
+async function enrol(): Promise<{ auth: SoftAuthenticator; secret: Uint8Array; codes: string[]; sessionToken: string }> {
+  const issued = await issueSetupToken(ownerQuery, clock);
+  const start = await beginSetup(passkeyDeps(), issued.token);
+  if (start === null) throw new Error('beginSetup refused a new token');
+  const auth = new SoftAuthenticator(SITE);
+  const done = await finishSetup(passkeyDeps(), answerFor(issued.token, auth, start.options.challenge, hotp(start.totpSecret, totpStep(clock))));
+  if ('refused' in done) throw new Error(`setup refused: ${done.refused}`);
+  alerts = [];
+  return { auth, secret: start.totpSecret, codes: done.codes, sessionToken: done.sessionToken };
+}
+
+function answerFor(token: string, auth: SoftAuthenticator, challenge: string, totpCode: string, origin?: string): SetupAnswer {
+  return { token, response: auth.register(challenge, origin === undefined ? {} : { origin }), totpCode, passkeyLabel: 'Phone', totpLabel: 'Phone app' };
+}
+
+const count = async (table: string): Promise<number> => (await owner.query<{ n: number }>(`SELECT count(*)::int AS n FROM "${table}"`)).rows[0]?.n ?? -1;
+
+describe('/setup: the first passkey, authenticator app and recovery codes', () => {
+  it('enrols all three, uses up the token, signs in with a passkey and alerts; a mistyped code can be typed again', async () => {
+    const issued = await issueSetupToken(ownerQuery, START);
+    const start = await beginSetup(passkeyDeps(), issued.token);
+    if (start === null) throw new Error('beginSetup refused a new token');
+    expect(start.options.rp.id).toBe(SITE.rpID);
+    const auth = new SoftAuthenticator(SITE, { backedUp: true });
+    const code = hotp(start.totpSecret, totpStep(START));
+    expect(await finishSetup(passkeyDeps(), answerFor(issued.token, auth, start.options.challenge, '000000'))).toStrictEqual({ refused: 'code' });
+    expect(await count('AdminChallenge')).toBe(1);
+    const done = await finishSetup(passkeyDeps(), answerFor(issued.token, auth, start.options.challenge, code));
+    if ('refused' in done) throw new Error(`setup refused: ${done.refused}`);
+    expect(done.codes).toHaveLength(RECOVERY_CODES);
+    expect(alerts).toStrictEqual([SETUP_ALERT]);
+    expect(await count('AdminSetup')).toBe(0);
+    expect(await count('AdminChallenge')).toBe(0);
+    expect((await findSession(db, done.sessionToken, START))?.factor).toBe('passkey');
+    const { rows } = await owner.query<{ id: string; label: string; counter: string; backedUp: boolean; transports: string[] }>(
+      'SELECT "id", "label", "counter"::text AS "counter", "backedUp", "transports" FROM "AdminPasskey"',
+    );
+    expect(rows).toStrictEqual([{ id: auth.id, label: 'Phone', counter: '0', backedUp: true, transports: ['internal'] }]);
+    // The code typed at setup is used up; the next step's works, and so does a recovery code.
+    expect(await useTotp(deps, code)).toBe('wrong');
+    clock = START + 30_000;
+    expect(await useTotp(deps, hotp(start.totpSecret, totpStep(clock)))).toBe('ok');
+    expect(await useRecoveryCode(deps, done.codes[0] ?? '')).toBe('ok');
+    // The token is spent: the same setup can't run again.
+    const again = await beginSetup(passkeyDeps(), issued.token);
+    expect(again).toBeNull();
+    expect(await finishSetup(passkeyDeps(), answerFor(issued.token, new SoftAuthenticator(SITE), start.options.challenge, code))).toStrictEqual({ refused: 'token' });
+    expect(alerts).toHaveLength(1);
+  });
+
+  it('refuses a bad or expired token, another purpose’s challenge and an answer for another site; nothing is enrolled', async () => {
+    const issued = await issueSetupToken(ownerQuery, START);
+    expect(await beginSetup(passkeyDeps(), `${issued.token}x`)).toBeNull();
+    const start = await beginSetup(passkeyDeps(), issued.token);
+    if (start === null) throw new Error('beginSetup refused a new token');
+    const auth = new SoftAuthenticator(SITE);
+    const code = hotp(start.totpSecret, totpStep(START));
+    expect(await finishSetup(passkeyDeps(), { ...answerFor(issued.token, auth, start.options.challenge, code), token: `${issued.token}x` })).toStrictEqual({ refused: 'token' });
+    // A sign-in challenge holds no TOTP secret, and isn't a setup's.
+    const login = await beginPasskeyCheck(passkeyDeps(), 'login');
+    expect(await finishSetup(passkeyDeps(), answerFor(issued.token, auth, login.challenge, code))).toStrictEqual({ refused: 'challenge' });
+    // An answer made for another origin spends the challenge.
+    expect(await finishSetup(passkeyDeps(), answerFor(issued.token, auth, start.options.challenge, code, 'https://joudy.lablo.example.evil'))).toStrictEqual({ refused: 'passkey' });
+    expect(await finishSetup(passkeyDeps(), answerFor(issued.token, auth, start.options.challenge, code))).toStrictEqual({ refused: 'challenge' });
+    // A passkey without user verification is refused too.
+    const second = await beginSetup(passkeyDeps(), issued.token);
+    if (second === null) throw new Error('beginSetup refused a live token');
+    const tapOnly = new SoftAuthenticator(SITE, { userVerified: false });
+    expect(await finishSetup(passkeyDeps(), answerFor(issued.token, tapOnly, second.options.challenge, hotp(second.totpSecret, totpStep(START))))).toStrictEqual({ refused: 'passkey' });
+    // Past the token's hour, a right answer is refused.
+    const third = await beginSetup(passkeyDeps(), issued.token);
+    if (third === null) throw new Error('beginSetup refused a live token');
+    clock = START + SETUP_TOKEN_MS;
+    expect(await finishSetup(passkeyDeps(), answerFor(issued.token, auth, third.options.challenge, hotp(third.totpSecret, totpStep(clock))))).toStrictEqual({ refused: 'token' });
+    for (const table of ['AdminPasskey', 'AdminTotp', 'AdminRecovery', 'AdminSession']) expect(await count(table)).toBe(0);
+    expect(await count('AdminSetup')).toBe(1);
+    expect(alerts).toStrictEqual([]);
+  });
+
+  it('two answers racing with one token: one wins, the other enrols nothing', async () => {
+    const issued = await issueSetupToken(ownerQuery, START);
+    const one = await beginSetup(passkeyDeps(), issued.token);
+    const two = await beginSetup(passkeyDeps(), issued.token);
+    if (one === null || two === null) throw new Error('beginSetup refused a live token');
+    const results = await Promise.all(
+      [one, two].map((start) => finishSetup(passkeyDeps(), answerFor(issued.token, new SoftAuthenticator(SITE), start.options.challenge, hotp(start.totpSecret, totpStep(START))))),
+    );
+    expect(results.filter((result) => 'codes' in result)).toHaveLength(1);
+    expect(results.filter((result) => 'refused' in result)).toStrictEqual([{ refused: 'token' }]);
+    expect(await count('AdminPasskey')).toBe(1);
+    expect(await count('AdminTotp')).toBe(1);
+    expect(await count('AdminRecovery')).toBe(RECOVERY_CODES);
+    expect(await count('AdminSession')).toBe(1);
+    expect(alerts).toStrictEqual([SETUP_ALERT]);
+  });
+
+  it('lifts the code lock', async () => {
+    for (let index = 0; index < CODE_LOCK_AFTER; index += 1) await useRecoveryCode(deps, 'AAAA-AAAA-AAAA-AAAA');
+    expect(await codesLocked(db)).toBe(true);
+    await enrol();
+    expect(await codesLocked(db)).toBe(false);
+  });
+});
+
+describe('signing in with a passkey', () => {
+  it('signs in once per challenge, moves the counter and lifts the code lock', async () => {
+    const { auth } = await enrol();
+    for (let index = 0; index < CODE_LOCK_AFTER; index += 1) await useTotp(deps, '000000');
+    expect(await codesLocked(db)).toBe(true);
+    clock = START + 60_000;
+    const options = await beginPasskeyCheck(passkeyDeps(), 'login');
+    expect(options.allowCredentials?.map((key) => key.id)).toStrictEqual([auth.id]);
+    const answer = auth.answer(options.challenge);
+    const token = await passkeyLogin(passkeyDeps(), answer);
+    if (token === null) throw new Error('a right passkey answer was refused');
+    expect((await findSession(db, token, clock))?.factor).toBe('passkey');
+    expect(await codesLocked(db)).toBe(false);
+    // Read through Prisma: pg reads a timestamp without a zone as local time.
+    expect(await db.adminPasskey.findMany({ select: { counter: true, lastUsedAt: true } })).toStrictEqual([{ counter: 1n, lastUsedAt: new Date(clock) }]);
+    // The same answer again finds its challenge spent.
+    expect(await passkeyLogin(passkeyDeps(), answer)).toBeNull();
+    expect(await count('AdminSession')).toBe(2);
+  });
+
+  it('refuses a counter going back, an unknown passkey, another purpose’s challenge and another site, spending the challenge', async () => {
+    const { auth } = await enrol();
+    const first = await beginPasskeyCheck(passkeyDeps(), 'login');
+    expect(await passkeyLogin(passkeyDeps(), auth.answer(first.challenge))).not.toBeNull();
+    const back = await beginPasskeyCheck(passkeyDeps(), 'login');
+    expect(await passkeyLogin(passkeyDeps(), auth.answer(back.challenge, { counter: 1 }))).toBeNull();
+    expect(await passkeyLogin(passkeyDeps(), auth.answer(back.challenge))).toBeNull();
+    const unknown = await beginPasskeyCheck(passkeyDeps(), 'login');
+    expect(await passkeyLogin(passkeyDeps(), new SoftAuthenticator(SITE).answer(unknown.challenge))).toBeNull();
+    const stepUp = await beginPasskeyCheck(passkeyDeps(), 'stepup');
+    expect(await passkeyLogin(passkeyDeps(), auth.answer(stepUp.challenge))).toBeNull();
+    const elsewhere = await beginPasskeyCheck(passkeyDeps(), 'login');
+    expect(await passkeyLogin(passkeyDeps(), auth.answer(elsewhere.challenge, { origin: 'https://lablo.example' }))).toBeNull();
+    expect(await count('AdminChallenge')).toBe(0);
+    expect(await count('AdminSession')).toBe(2);
+  });
+});
+
+describe('step-up and adding a passkey', () => {
+  it('a passkey tap or a TOTP code steps up; adding a passkey needs one within 5 minutes, and alerts', async () => {
+    const { auth, secret, sessionToken } = await enrol();
+    const tokenHash = secretHash(sessionToken);
+    clock = START + STEP_UP_MS;
+    const stale = await findSession(db, sessionToken, clock);
+    if (stale === null) throw new Error('the session ended early');
+    await expect(beginAddPasskey(passkeyDeps(), stale)).rejects.toBeInstanceOf(StepUpNeeded);
+    // A sign-in challenge doesn't step up.
+    const login = await beginPasskeyCheck(passkeyDeps(), 'login');
+    expect(await passkeyStepUp(passkeyDeps(), { tokenHash }, auth.answer(login.challenge))).toBe(false);
+    const tap = await beginPasskeyCheck(passkeyDeps(), 'stepup');
+    expect(await passkeyStepUp(passkeyDeps(), { tokenHash }, auth.answer(tap.challenge))).toBe(true);
+    const fresh = await findSession(db, sessionToken, clock);
+    if (fresh === null) throw new Error('the session ended early');
+    expect(fresh.stepUpAt?.getTime()).toBe(clock);
+    const options = await beginAddPasskey(passkeyDeps(), fresh);
+    expect(options.excludeCredentials?.map((key) => key.id)).toStrictEqual([auth.id]);
+    const spare = new SoftAuthenticator(SITE);
+    expect(await addPasskey(passkeyDeps(), fresh, spare.register(options.challenge), `  Spare\n key ${'x'.repeat(LABEL_MAX)}`)).toBe(true);
+    expect(alerts).toStrictEqual([PASSKEY_ALERT]);
+    const { rows } = await owner.query<{ label: string }>('SELECT "label" FROM "AdminPasskey" WHERE "id" = $1', [spare.id]);
+    expect(rows).toStrictEqual([{ label: `Spare key ${'x'.repeat(LABEL_MAX - 10)}` }]);
+    // An enrolled passkey can't be added again (its counter would start over).
+    const twice = await beginAddPasskey(passkeyDeps(), fresh);
+    expect(await addPasskey(passkeyDeps(), fresh, spare.register(twice.challenge), 'again')).toBe(false);
+    const login2 = await beginPasskeyCheck(passkeyDeps(), 'login');
+    expect(await passkeyLogin(passkeyDeps(), spare.answer(login2.challenge))).not.toBeNull();
+    // Five minutes later, the step-up has aged out, even with a challenge in hand; a TOTP code renews it.
+    const late = await beginAddPasskey(passkeyDeps(), fresh);
+    clock += STEP_UP_MS;
+    await expect(addPasskey(passkeyDeps(), fresh, new SoftAuthenticator(SITE).register(late.challenge), 'late')).rejects.toBeInstanceOf(StepUpNeeded);
+    expect(await codeStepUp(deps, { tokenHash }, hotp(secret, totpStep(clock)))).toBe('ok');
+    expect((await findSession(db, sessionToken, clock))?.stepUpAt?.getTime()).toBe(clock);
+    expect(await codeStepUp(deps, { tokenHash }, hotp(secret, totpStep(clock)))).toBe('wrong');
+    expect(alerts).toStrictEqual([PASSKEY_ALERT]);
+    expect(await count('AdminPasskey')).toBe(2);
   });
 });

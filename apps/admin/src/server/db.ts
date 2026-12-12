@@ -1,5 +1,6 @@
 import { PrismaPg } from '@prisma/adapter-pg';
 import { PrismaClient } from '../generated/prisma/client';
+import type { Prisma } from '../generated/prisma/client';
 
 /**
  * The panel's own database (RELAY step 94a3; apps/admin/prisma): Prisma 7's client over
@@ -12,6 +13,8 @@ import { PrismaClient } from '../generated/prisma/client';
 export const CONNECT_TIMEOUT_MS = 2000;
 
 export type AdminDb = PrismaClient;
+/** The client inside `$transaction(async (tx) => …)`; an `AdminDb` is one too, outside a transaction. */
+export type AdminTx = Prisma.TransactionClient;
 
 export function createAdminDb(url: string): AdminDb {
   return new PrismaClient({ adapter: new PrismaPg({ connectionString: url, connectionTimeoutMillis: CONNECT_TIMEOUT_MS }) });

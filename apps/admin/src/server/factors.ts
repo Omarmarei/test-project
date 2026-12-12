@@ -6,12 +6,19 @@
  *
  * Every "works once" is a conditional write whose row count decides, so two requests racing with
  * one code can't both win.
+ *
+ * The passkey ceremonies (sign-in, step-up, adding one, and /setup's first factors) are at the
+ * end: each hands out a challenge, kept here, and takes it back once when the answer comes.
  */
-import type { AdminDb } from './db';
+import type { AuthenticationResponseJSON, PublicKeyCredentialCreationOptionsJSON, PublicKeyCredentialRequestOptionsJSON, RegistrationResponseJSON } from '@simplewebauthn/server';
+import type { AdminDb, AdminTx } from './db';
+import type { AdminSite } from './env';
+import type { NewPasskey, StoredPasskey } from './passkeys';
+import { authenticationOptions, challengeOf, registrationOptions, verifyAuthentication, verifyRegistration } from './passkeys';
 import { newRecoveryCodes, newToken, recoveryHash, secretHash } from './secrets';
 import type { SessionFactor, SessionRow } from './session';
-import { sessionState } from './session';
-import { matchTotp, openSecret, sealSecret } from './totp';
+import { requireStepUp, sessionState } from './session';
+import { matchTotp, newTotpSecret, openSecret, sealSecret } from './totp';
 
 /** What the sign-in needs besides the database. */
 export interface FactorDeps {
@@ -36,8 +43,9 @@ export async function setupTokenValid(db: AdminDb, token: string, now: number): 
 export const CHALLENGE_MS = 5 * 60_000;
 export type ChallengePurpose = 'setup' | 'register' | 'login' | 'stepup';
 
-/** Keeps a challenge the panel handed out, with a setup's sealed TOTP secret. */
+/** Keeps a challenge the panel handed out, with a setup's sealed TOTP secret; drops the expired ones nobody answered. */
 export async function saveChallenge(db: AdminDb, challenge: string, purpose: ChallengePurpose, now: number, sealed?: Uint8Array): Promise<void> {
+  await db.adminChallenge.deleteMany({ where: { expiresAt: { lte: new Date(now) } } });
   await db.adminChallenge.create({
     data: { challenge, purpose, sealed: sealed === undefined ? null : Uint8Array.from(sealed), createdAt: new Date(now), expiresAt: new Date(now + CHALLENGE_MS) },
   });
@@ -66,7 +74,7 @@ export interface Session extends SessionRow {
  * Starts a session and gives the cookie's token (stored only as its hash). Signing in is a fresh
  * proof, so it counts as a step-up: after a recovery code, that is what lets Omar enrol a new factor.
  */
-export async function createSession(db: AdminDb, factor: SessionFactor, now: number): Promise<string> {
+export async function createSession(db: AdminTx, factor: SessionFactor, now: number): Promise<string> {
   const token = newToken();
   const at = new Date(now);
   await db.adminSession.create({ data: { tokenHash: secretHash(token), factor, createdAt: at, lastSeenAt: at, stepUpAt: at } });
@@ -110,7 +118,7 @@ async function codeFailed(deps: FactorDeps): Promise<void> {
 }
 
 /** A right code ends the run of failures; a passkey sign-in also lifts the lock. */
-export async function codesCleared(db: AdminDb, byPasskey: boolean): Promise<void> {
+export async function codesCleared(db: AdminTx, byPasskey: boolean): Promise<void> {
   await db.adminLock.updateMany({ where: { kind: CODE_LOCK }, data: byPasskey ? { failuresInRow: 0, lockedAt: null } : { failuresInRow: 0 } });
 }
 
@@ -118,11 +126,22 @@ export type CodeVerdict = 'ok' | 'wrong' | 'locked';
 
 // --- The authenticator app -------------------------------------------------------------------
 
+/** The longest name Omar can give a factor. */
+export const LABEL_MAX = 40;
+
+/** A factor's name as typed, its spaces folded and cut to `LABEL_MAX`, or `fallback` when blank. */
+export function factorLabel(typed: string, fallback: string): string {
+  const label = typed.replace(/\s+/g, ' ').trim().slice(0, LABEL_MAX).trim();
+  return label === '' ? fallback : label;
+}
+
 /** Enrols an authenticator app whose secret Omar's app now holds; gives the row's id. */
-export async function addTotp(deps: Pick<FactorDeps, 'db' | 'totpKey'>, secret: Uint8Array, label: string, step: number | null, now: number): Promise<string> {
+export async function addTotp(deps: { readonly db: AdminTx; readonly totpKey: Uint8Array }, secret: Uint8Array, label: string, step: number | null, now: number): Promise<string> {
   const id = newToken().slice(0, 22);
   const sealedSecret = Uint8Array.from(sealSecret(deps.totpKey, secret, id));
-  await deps.db.adminTotp.create({ data: { id, sealedSecret, label, lastStep: step, createdAt: new Date(now), lastUsedAt: step === null ? null : new Date(now) } });
+  await deps.db.adminTotp.create({
+    data: { id, sealedSecret, label: factorLabel(label, 'Authenticator app'), lastStep: step, createdAt: new Date(now), lastUsedAt: step === null ? null : new Date(now) },
+  });
   return id;
 }
 
@@ -154,13 +173,16 @@ export async function useTotp(deps: FactorDeps, code: string): Promise<CodeVerdi
 // --- Recovery codes --------------------------------------------------------------------------
 
 /** Replaces every recovery code with a new set, and gives the new codes (shown once, never stored). */
-export async function replaceRecoveryCodes(db: AdminDb, now: number): Promise<string[]> {
+export function replaceRecoveryCodes(db: AdminDb, now: number): Promise<string[]> {
+  return db.$transaction((tx) => writeRecoveryCodes(tx, now));
+}
+
+/** `replaceRecoveryCodes` inside a transaction the caller holds. */
+async function writeRecoveryCodes(tx: AdminTx, now: number): Promise<string[]> {
   const codes = newRecoveryCodes();
   const createdAt = new Date(now);
-  await db.$transaction([
-    db.adminRecovery.deleteMany({}),
-    db.adminRecovery.createMany({ data: codes.map((code) => ({ id: newToken().slice(0, 22), codeHash: recoveryHash(code) ?? '', createdAt })) }),
-  ]);
+  await tx.adminRecovery.deleteMany({});
+  await tx.adminRecovery.createMany({ data: codes.map((code) => ({ id: newToken().slice(0, 22), codeHash: recoveryHash(code) ?? '', createdAt })) });
   return codes;
 }
 
@@ -177,4 +199,193 @@ export async function useRecoveryCode(deps: FactorDeps, typed: string): Promise<
   }
   await codeFailed(deps);
   return 'wrong';
+}
+
+// --- Signing in and stepping up with a code --------------------------------------------------
+
+/** Signs in with a TOTP or a recovery code: the cookie's token, or why it was refused. */
+export async function codeLogin(deps: FactorDeps, kind: 'totp' | 'recovery', code: string): Promise<{ token: string } | { refused: 'wrong' | 'locked' }> {
+  const verdict = kind === 'totp' ? await useTotp(deps, code) : await useRecoveryCode(deps, code);
+  if (verdict !== 'ok') return { refused: verdict };
+  return { token: await createSession(deps.db, kind, deps.now()) };
+}
+
+/** A TOTP code as a step-up on a signed-in session (a recovery code is for signing in only). */
+export async function codeStepUp(deps: FactorDeps, session: Pick<Session, 'tokenHash'>, code: string): Promise<CodeVerdict> {
+  const verdict = await useTotp(deps, code);
+  if (verdict === 'ok') await markStepUp(deps.db, session.tokenHash, deps.now());
+  return verdict;
+}
+
+// --- Passkeys --------------------------------------------------------------------------------
+
+/** The name a new passkey is saved under in Omar's password manager. */
+export const PASSKEY_USER = 'Lablo admin';
+export const SETUP_ALERT = 'Lablo admin: the setup token was used. A new passkey, authenticator app and recovery codes are enrolled.';
+export const PASSKEY_ALERT = 'Lablo admin: a new passkey was added.';
+
+/** The passkey ceremonies need the panel's origin and RP ID too (`readAdminEnv`'s `site`). */
+export interface PasskeyDeps extends FactorDeps {
+  readonly site: AdminSite;
+}
+
+/** The passkeys enrolled, oldest first. */
+function enrolled(db: AdminDb): Promise<StoredPasskey[]> {
+  return db.adminPasskey.findMany({ select: { id: true, publicKey: true, counter: true, transports: true }, orderBy: { createdAt: 'asc' } });
+}
+
+/** Stores a new passkey; false when that credential is enrolled already (its counter is never reset). */
+async function insertPasskey(db: AdminTx, passkey: NewPasskey, label: string, now: number): Promise<boolean> {
+  const made = await db.adminPasskey.createMany({
+    data: [
+      {
+        id: passkey.id,
+        publicKey: Uint8Array.from(passkey.publicKey),
+        counter: BigInt(passkey.counter),
+        transports: passkey.transports,
+        backedUp: passkey.backedUp,
+        label: factorLabel(label, 'Passkey'),
+        createdAt: new Date(now),
+      },
+    ],
+    skipDuplicates: true,
+  });
+  return made.count === 1;
+}
+
+/** Hands out a challenge to sign in, or to step up, with any enrolled passkey. */
+export async function beginPasskeyCheck(deps: PasskeyDeps, purpose: 'login' | 'stepup'): Promise<PublicKeyCredentialRequestOptionsJSON> {
+  const options = await authenticationOptions(deps.site, await enrolled(deps.db));
+  await saveChallenge(deps.db, options.challenge, purpose, deps.now());
+  return options;
+}
+
+/**
+ * Whether a passkey's answer signs a challenge handed out for `purpose`. The challenge is spent
+ * first, whatever follows, so a replayed answer finds nothing; the signature counter moves on with
+ * a conditional write (one going back is refused by the library), so two uses of one answer can't
+ * both pass.
+ */
+async function provePasskey(deps: PasskeyDeps, response: AuthenticationResponseJSON, purpose: 'login' | 'stepup'): Promise<boolean> {
+  const challenge = challengeOf(response);
+  if (challenge === null || (await takeChallenge(deps.db, challenge, purpose, deps.now())) === null) return false;
+  if (typeof response.id !== 'string') return false;
+  const passkey = await deps.db.adminPasskey.findUnique({ where: { id: response.id } });
+  if (passkey === null) return false;
+  const proved = await verifyAuthentication(deps.site, response, challenge, passkey);
+  if (proved === null) return false;
+  const moved = await deps.db.adminPasskey.updateMany({
+    where: { id: passkey.id, counter: passkey.counter },
+    data: { counter: BigInt(proved.counter), backedUp: proved.backedUp, lastUsedAt: new Date(deps.now()) },
+  });
+  return moved.count === 1;
+}
+
+/** Signs in with a passkey, which also lifts the code lock: the cookie's token, or null. */
+export async function passkeyLogin(deps: PasskeyDeps, response: AuthenticationResponseJSON): Promise<string | null> {
+  if (!(await provePasskey(deps, response, 'login'))) return null;
+  await codesCleared(deps.db, true);
+  return createSession(deps.db, 'passkey', deps.now());
+}
+
+/** A passkey tap as a step-up on a signed-in session. */
+export async function passkeyStepUp(deps: PasskeyDeps, session: Pick<Session, 'tokenHash'>, response: AuthenticationResponseJSON): Promise<boolean> {
+  if (!(await provePasskey(deps, response, 'stepup'))) return false;
+  await markStepUp(deps.db, session.tokenHash, deps.now());
+  return true;
+}
+
+/** Hands out a challenge to add a passkey. A factor change needs a fresh step-up (throws `StepUpNeeded`). */
+export async function beginAddPasskey(deps: PasskeyDeps, session: Pick<SessionRow, 'stepUpAt'>): Promise<PublicKeyCredentialCreationOptionsJSON> {
+  requireStepUp(session, deps.now());
+  const options = await registrationOptions(deps.site, await enrolled(deps.db), PASSKEY_USER);
+  await saveChallenge(deps.db, options.challenge, 'register', deps.now());
+  return options;
+}
+
+/** Adds the passkey a registration answer proves, and alerts Omar. Needs a fresh step-up (throws `StepUpNeeded`). */
+export async function addPasskey(deps: PasskeyDeps, session: Pick<SessionRow, 'stepUpAt'>, response: RegistrationResponseJSON, label: string): Promise<boolean> {
+  requireStepUp(session, deps.now());
+  const challenge = challengeOf(response);
+  if (challenge === null || (await takeChallenge(deps.db, challenge, 'register', deps.now())) === null) return false;
+  const passkey = await verifyRegistration(deps.site, response, challenge);
+  if (passkey === null || !(await insertPasskey(deps.db, passkey, label, deps.now()))) return false;
+  await deps.alert(PASSKEY_ALERT);
+  return true;
+}
+
+// --- /setup: the first factors ---------------------------------------------------------------
+
+/** A setup under way: the browser's options to make a passkey, and the new TOTP secret for Omar's app. */
+export interface SetupStart {
+  readonly options: PublicKeyCredentialCreationOptionsJSON;
+  /** Shown once as a QR code and base32 text; kept only sealed in the challenge's row. */
+  readonly totpSecret: Uint8Array;
+}
+
+export interface SetupAnswer {
+  readonly token: string;
+  readonly response: RegistrationResponseJSON;
+  /** The code Omar's authenticator app shows for the new secret. */
+  readonly totpCode: string;
+  readonly passkeyLabel: string;
+  readonly totpLabel: string;
+}
+
+/** Why /setup refused: the token, the challenge (unknown, spent or expired), the code, or the passkey's answer. */
+export type SetupRefusal = 'token' | 'challenge' | 'code' | 'passkey';
+
+/** The transaction's way out when another request used the token first, or the passkey is enrolled already. */
+class SetupRaced extends Error {
+  constructor(readonly refused: SetupRefusal) {
+    super(refused);
+  }
+}
+
+/** Starts /setup with a live token: a passkey challenge holding a new TOTP secret, sealed to it. Null for a bad token. */
+export async function beginSetup(deps: PasskeyDeps, token: string): Promise<SetupStart | null> {
+  const now = deps.now();
+  if (!(await setupTokenValid(deps.db, token, now))) return null;
+  const options = await registrationOptions(deps.site, await enrolled(deps.db), PASSKEY_USER);
+  const totpSecret = newTotpSecret();
+  await saveChallenge(deps.db, options.challenge, 'setup', now, sealSecret(deps.totpKey, totpSecret, options.challenge));
+  return { options, totpSecret };
+}
+
+/**
+ * Ends /setup: with a live token, the challenge's TOTP secret and a code from Omar's app for it,
+ * and a passkey answering the challenge, it enrols both, makes 10 recovery codes, uses up the
+ * token, lifts the code lock and signs in, in one transaction; then alerts Omar. A wrong code
+ * leaves the challenge, so the code can be typed again; anything after it spends the challenge.
+ * The token's row is deleted on a condition, so two answers racing with one token can't both win.
+ */
+export async function finishSetup(deps: PasskeyDeps, answer: SetupAnswer): Promise<{ sessionToken: string; codes: string[] } | { refused: SetupRefusal }> {
+  const now = deps.now();
+  if (!(await setupTokenValid(deps.db, answer.token, now))) return { refused: 'token' };
+  const challenge = challengeOf(answer.response);
+  const held = challenge === null ? null : await deps.db.adminChallenge.findUnique({ where: { challenge } });
+  if (challenge === null || held === null || held.purpose !== 'setup' || held.sealed === null || held.expiresAt.getTime() <= now) return { refused: 'challenge' };
+  const secret = openSecret(deps.totpKey, held.sealed, challenge);
+  if (secret === null) return { refused: 'challenge' };
+  const step = matchTotp(secret, answer.totpCode, now, null);
+  if (step === null) return { refused: 'code' };
+  if ((await takeChallenge(deps.db, challenge, 'setup', now)) === null) return { refused: 'challenge' };
+  const passkey = await verifyRegistration(deps.site, answer.response, challenge);
+  if (passkey === null) return { refused: 'passkey' };
+  try {
+    const done = await deps.db.$transaction(async (tx) => {
+      const used = await tx.adminSetup.deleteMany({ where: { tokenHash: secretHash(answer.token), expiresAt: { gt: new Date(now) } } });
+      if (used.count !== 1) throw new SetupRaced('token');
+      if (!(await insertPasskey(tx, passkey, answer.passkeyLabel, now))) throw new SetupRaced('passkey');
+      await addTotp({ db: tx, totpKey: deps.totpKey }, secret, answer.totpLabel, step, now);
+      const codes = await writeRecoveryCodes(tx, now);
+      await codesCleared(tx, true);
+      return { sessionToken: await createSession(tx, 'passkey', now), codes };
+    });
+    await deps.alert(SETUP_ALERT);
+    return done;
+  } catch (error) {
+    if (error instanceof SetupRaced) return { refused: error.refused };
+    throw error;
+  }
 }
