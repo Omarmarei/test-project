@@ -3,11 +3,12 @@
 // bundles, their harness or the relay their vectors page runs against can change; media when the
 // code its tests play, ingest or serve does;
 // web when the backend or the packages it shares with the TV do; relay when the relay or the
-// packages it imports do (step 77a); verify's TV e2e parts when anything it loads does (step 78ci).
+// packages it imports do (step 77a); admin when the admin panel or what it imports does (step
+// 94a5); verify's TV e2e parts when anything it loads does (step 78ci).
 //
 //   node .github/scripts/changes.mjs <file listing the changed paths, one per line>
 //
-// prints `code=…`, `engines=…`, `media=…`, `web=…`, `relay=…` and `tv=…` lines (true or false)
+// prints `code=…`, `engines=…`, `media=…`, `web=…`, `relay=…`, `admin=…` and `tv=…` lines (true or false)
 // for $GITHUB_OUTPUT.
 // `test/ci-changes.test.ts` runs it on recorded pull requests.
 
@@ -54,21 +55,30 @@ const WEB =
 const RELAY = /^apps\/relay\/|^packages\/(protocol|crypto)\/|^packages\/data\/src\/relay[-.]|^apps\/web\/src\/remote\/|^test\/[^/]+\.relay\.test\.ts$|^vitest\.relay(-load)?\.config\.ts$/;
 
 /**
+ * The admin panel (step 94a5: `pnpm test:admin`, `build:admin` and `e2e:admin`): its app, what it
+ * imports from apps/web (`@lablo/web/admin`, which reaches into apps/web/src, and the main
+ * database's migrations its role comes from), the two packages apps/web imports, the signed
+ * config apps/web reads, its two configs, and the retry report its Playwright config loads by path.
+ */
+const ADMIN =
+  /^apps\/admin\/|^apps\/web\/(admin|src|prisma)\/|^apps\/web\/package\.json$|^packages\/(protocol|crypto)\/|^config\/|^vitest\.admin\.config\.ts$|^playwright\.admin\.config\.ts$|^e2e\/retry-summary-reporter\.ts$/;
+
+/**
  * What the TV e2e never loads (step 78ci): `verify`'s e2e parts (step 95a: `e2e 1/4` to `e2e 4/4`, `text-fit 1/2` and `2/2`) and `e2e throttled`
  * (playwright.config.ts's chromium and throttled projects, after `pnpm build:tv`) start only the TV
- * app's Vite, so the backend, the relay and the admin panel (step 94a; its own job comes in 94a5); the specs `pnpm e2e:web` runs (`-api`, the two "no
+ * app's Vite, so the backend, the relay and the admin panel (step 94a; its own `admin` job since 94a5); the specs `pnpm e2e:web` runs (`-api`, the two "no
  * plaintext" ones, backup-logins) and the helpers only they import; the media specs (`pnpm
  * verify:media`); unit tests anywhere; the other test runs' configs. Anything else counts, a new
  * folder included, and the shared files too. test/ci-changes.test.ts walks the TV specs' imports
  * and the build's, and fails on a file listed here.
  */
 const NOT_TV =
-  /^apps\/(web|relay|admin)\/|^e2e\/[a-z0-9-]+-api\.spec\.ts$|^e2e\/((relay-|helper-)?no-plaintext|backup-logins)\.spec\.ts$|^e2e\/(api-front|remote-relay|relay-wire|web-rows)\.ts$|-media\.spec\.ts$|\.test\.tsx?$|^test\/|^vitest(\.[a-z-]+)?\.config\.ts$|^playwright\.web\.config\.ts$/;
+  /^apps\/(web|relay|admin)\/|^e2e\/[a-z0-9-]+-api\.spec\.ts$|^e2e\/((relay-|helper-)?no-plaintext|backup-logins)\.spec\.ts$|^e2e\/(api-front|remote-relay|relay-wire|web-rows)\.ts$|-media\.spec\.ts$|\.test\.tsx?$|^test\/|^vitest(\.[a-z-]+)?\.config\.ts$|^playwright\.(web|admin)\.config\.ts$/;
 
 /**
  * The jobs `files` (paths from the repository's root) need.
  * @param {readonly string[]} files
- * @returns {{ code: boolean, engines: boolean, media: boolean, web: boolean, relay: boolean, tv: boolean }}
+ * @returns {{ code: boolean, engines: boolean, media: boolean, web: boolean, relay: boolean, admin: boolean, tv: boolean }}
  */
 export function jobsFor(files) {
   // Not docs; then not tests either (what ends up in a build or a tool).
@@ -82,6 +92,7 @@ export function jobsFor(files) {
     media: any(source, MEDIA) || code.some((f) => MEDIA_TESTS.test(f)),
     web: any(code, WEB),
     relay: any(code, RELAY),
+    admin: any(code, ADMIN),
     tv: code.some((f) => !NOT_TV.test(f)),
   };
 }

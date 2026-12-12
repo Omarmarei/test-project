@@ -49,6 +49,8 @@
     "build:admin": "pnpm --filter @lablo/admin build",
     "admin:setup": "tsx apps/admin/scripts/setup.ts",
     "test:admin": "vitest run -c vitest.admin.config.ts",
+    "e2e:admin": "playwright test -c playwright.admin.config.ts",
+    "verify:admin": "pnpm test:admin && pnpm build:admin && pnpm e2e:admin",
     "relay:dev": "pnpm --filter @lablo/relay dev",
     "build:relay": "pnpm --filter @lablo/relay build",
     "test:relay": "vitest run -c vitest.relay.config.ts",
