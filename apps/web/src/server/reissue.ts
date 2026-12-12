@@ -12,7 +12,7 @@
  *   conditional UPDATE on its hash and its 60 minutes, so a double press makes one code and a
  *   link can't outlive the code it was mailed for.
  */
-import type { PrismaClient } from '../generated/prisma/client';
+import type { Prisma, PrismaClient } from '../generated/prisma/client';
 import { voucherHash } from './licence';
 
 /** A licence as the CLI shows it. */
@@ -88,28 +88,44 @@ export interface LostLink {
   readonly since: Date;
 }
 
-function replaceCode(client: PrismaClient, orderId: string, code: string, now: number, link: LostLink | null): Promise<ReissueOutcome> {
+/** What a reissue's transaction did: its outcome, and how many buyer rows lost their sealed code and link (0 or 1). */
+export interface Reissued {
+  readonly outcome: ReissueOutcome;
+  readonly buyerRows: number;
+}
+
+async function replaceCodeIn(tx: Prisma.TransactionClient, orderId: string, code: string, now: number, link: LostLink | null): Promise<Reissued> {
   const codeHash = voucherHash(code);
-  return client.$transaction(async (tx): Promise<ReissueOutcome> => {
-    const [order] = await tx.$queryRaw<{ kind: string; codeHash: string; paidAt: Date | null; refundedAt: Date | null }[]>`
-      SELECT "kind", "codeHash", "paidAt", "refundedAt" FROM "WebOrder" WHERE "id" = ${orderId} FOR UPDATE`;
-    if (order === undefined) return 'none';
-    if (order.refundedAt !== null) return 'refunded';
-    if (order.paidAt === null) return 'unpaid';
-    if (link !== null) {
-      // The adapter sends a date as UTC text with no zone, so `::timestamp(3)` is that UTC time.
-      const spent = await tx.$executeRaw`
-        UPDATE "BuyerMail" SET "lostTokenHash" = NULL, "lostLinkAt" = NULL
-        WHERE "orderId" = ${orderId} AND "lostTokenHash" = ${link.tokenHash} AND "lostLinkAt" > ${link.since}::timestamp(3)`;
-      if (spent === 0) return 'used';
-    }
-    const closed = await tx.$executeRaw`UPDATE "Voucher" SET "uses" = "maxUses" WHERE "codeHash" = ${order.codeHash} AND "uses" = 0`;
-    if (closed === 0) return 'used';
-    await tx.voucher.create({ data: { codeHash, kind: order.kind, maxUses: 1, uses: 0, createdAt: new Date(now) } });
-    await tx.webOrder.update({ where: { id: orderId }, data: { codeHash } });
-    await tx.buyerMail.updateMany({ where: { orderId }, data: { sealedCode: null, lostTokenHash: null, lostLinkAt: null } });
-    return 'reissued';
-  });
+  const [order] = await tx.$queryRaw<{ kind: string; codeHash: string; paidAt: Date | null; refundedAt: Date | null }[]>`
+    SELECT "kind", "codeHash", "paidAt", "refundedAt" FROM "WebOrder" WHERE "id" = ${orderId} FOR UPDATE`;
+  if (order === undefined) return { outcome: 'none', buyerRows: 0 };
+  if (order.refundedAt !== null) return { outcome: 'refunded', buyerRows: 0 };
+  if (order.paidAt === null) return { outcome: 'unpaid', buyerRows: 0 };
+  if (link !== null) {
+    // The adapter sends a date as UTC text with no zone, so `::timestamp(3)` is that UTC time.
+    const spent = await tx.$executeRaw`
+      UPDATE "BuyerMail" SET "lostTokenHash" = NULL, "lostLinkAt" = NULL
+      WHERE "orderId" = ${orderId} AND "lostTokenHash" = ${link.tokenHash} AND "lostLinkAt" > ${link.since}::timestamp(3)`;
+    if (spent === 0) return { outcome: 'used', buyerRows: 0 };
+  }
+  const closed = await tx.$executeRaw`UPDATE "Voucher" SET "uses" = "maxUses" WHERE "codeHash" = ${order.codeHash} AND "uses" = 0`;
+  if (closed === 0) return { outcome: 'used', buyerRows: 0 };
+  await tx.voucher.create({ data: { codeHash, kind: order.kind, maxUses: 1, uses: 0, createdAt: new Date(now) } });
+  await tx.webOrder.update({ where: { id: orderId }, data: { codeHash } });
+  const buyers = await tx.buyerMail.updateMany({ where: { orderId }, data: { sealedCode: null, lostTokenHash: null, lostLinkAt: null } });
+  return { outcome: 'reissued', buyerRows: buyers.count };
+}
+
+/**
+ * `reissueOrderCode` in the caller's transaction (the admin panel's, RELAY step 94b3, which
+ * compares the buyer rows it cleared with its preview's count, and rolls back on a difference).
+ */
+export function reissueOrderCodeIn(tx: Prisma.TransactionClient, orderId: string, code: string, now: number): Promise<Reissued> {
+  return replaceCodeIn(tx, orderId, code, now, null);
+}
+
+async function replaceCode(client: PrismaClient, orderId: string, code: string, now: number, link: LostLink | null): Promise<ReissueOutcome> {
+  return (await client.$transaction((tx) => replaceCodeIn(tx, orderId, code, now, link))).outcome;
 }
 
 /**

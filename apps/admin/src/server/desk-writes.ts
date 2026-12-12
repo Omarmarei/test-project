@@ -1,0 +1,419 @@
+/**
+ * The desk's writes (RELAY step 94b2; docs/design/admin-panel.md "### 2. Find and support desk"),
+ * each in two calls, which replace the CLI's dry run:
+ *
+ * - its **preview** (policy `session`) reads what the write would change now and counts it;
+ * - its **do** (policy `write`: a step-up within 5 minutes) takes those counts back with Omar's
+ *   reason. Inside `audited` (the `start` row first, so a change the log can't record never runs)
+ *   it runs the CLI's own function (`licence-admin.ts`) in one main-database transaction, which
+ *   throws `CountChanged` and rolls back when a count differs: a stale preview writes nothing.
+ *
+ * The audit names what it changed by ids and hashes (a voucher by its code's hash), never a code.
+ * Each action's input is whatever a request sent, so every shape is checked here.
+ *
+ * A reissue (step 94b3) is a reveal: its answer carries the new code, shown once by the page; the
+ * audit holds the order's id and the mail's outcome, never the code.
+ */
+import { randomBytes } from 'node:crypto';
+import type { DeskMailOutcome, LicenceRef, MailSetup, MainDb, MainTx, ReceiptStore, WebOrderFound } from '@lablo/web/admin';
+import {
+  BlobDeleteFailed,
+  CountChanged,
+  ERASE_TIMEOUT_MS,
+  eraseHouseholdIn,
+  eraseScope,
+  findHousehold,
+  forgetEmailIn,
+  forgetScope,
+  normalEmail,
+  recipientHash,
+  findLicences,
+  findWebOrderById,
+  mailReplacedCode,
+  newVoucherCode,
+  RECEIPT_STORES,
+  readVoucherCode,
+  refundLicencesIn,
+  refundScope,
+  reissueOrderIn,
+  reissueRefusal,
+  reissueScope,
+  removeSeatsIn,
+  resendCodeMail,
+  resendScope,
+  resetSeatRemovalsIn,
+  revokeVoucherIn,
+  upgradesLeftAlone,
+  voucherHash,
+  voucherScope,
+} from '@lablo/web/admin';
+import { audited } from './audit';
+import { panelBlobs } from './blobs';
+import type { AdminTx } from './db';
+import { DESK_KEY } from './desk';
+import { panelMail } from './mail';
+
+/** What a write changes, by table: `licences`, `buyerRows`, `vouchers`, `seats`, `removals` or `codes`. */
+export type Counts = Readonly<Record<string, number>>;
+
+/**
+ * Why a write can't be made, at its preview or its do, with nothing written: a reissue's order is
+ * refunded, unpaid or its code used (`reissueRefusal`); a mail asked for with no address given
+ * (`no-buyer`), no sealed code held (`no-seal`), or no mail set up (`no-mail`: also a forget,
+ * which needs the site's mail secret); an erase with no way to the sync blobs (`no-blobs`).
+ */
+export type Refusal = 'refunded' | 'unpaid' | 'used' | 'no-buyer' | 'no-seal' | 'no-mail' | 'no-blobs';
+
+/**
+ * A write's preview: its counts, the upgrades a refund would leave with no One beside them (licence
+ * numbers), and what it warns of (an erase: `paidLicences`, `recentPayments`).
+ */
+export type PreviewAnswer =
+  | { readonly ok: true; readonly counts: Counts; readonly alone: readonly string[]; readonly notes?: Counts }
+  | { readonly ok: false; readonly reason: 'bad-input' | 'not-found' | Refusal };
+
+/**
+ * A write's outcome: what it changed, the upgrades a refund left alone, a reissue's new `code`
+ * (shown once), its `mail`'s outcome, and an erase's receipt date (`at`, ISO). `changed`: a count
+ * differs from the preview's, so nothing was written; `no-reason`: the reason box was empty;
+ * `mail-failed`: the mail provider refused; `blob-failed`: a sync blob couldn't be deleted, so no
+ * row was.
+ */
+export type DoAnswer =
+  | { readonly ok: true; readonly counts: Counts; readonly alone: readonly string[]; readonly code?: string; readonly mail?: DeskMailOutcome; readonly at?: string }
+  | { readonly ok: false; readonly reason: 'bad-input' | 'not-found' | 'no-reason' | 'changed' | 'mail-failed' | 'blob-failed' | Refusal };
+
+/** What a write did: its counts, a reissue's new code, a mail's outcome, an erase's date; `failed` when it failed part-way (nothing written). */
+interface Ran {
+  readonly counts: Counts;
+  readonly code?: string;
+  readonly mail?: DeskMailOutcome;
+  readonly at?: string;
+  readonly failed?: 'mail-failed' | 'blob-failed';
+}
+
+/** What a write's run has: the clock's time, and the mail setup (never null for a write that `needsMail`). */
+interface RunContext {
+  readonly now: number;
+  readonly mail: MailSetup | null;
+}
+
+/** The longest reason the audit takes. */
+export const REASON_MAX = 500;
+/** The longest store reference a refund takes (as the CLI). */
+const REF_MAX_CHARS = 256;
+
+/** One write: how its target is read, found and counted, and the CLI function that makes it. */
+interface WriteSpec<T, R> {
+  /** The audit's action. */
+  readonly action: string;
+  /** The count keys its preview answers and its do takes back. */
+  readonly keys: readonly string[];
+  readonly parse: (target: Readonly<Record<string, unknown>>) => T | null;
+  /** Whether it mails (then a panel with no mail set up refuses it with `no-mail`). */
+  readonly needsMail?: (target: T) => boolean;
+  /** What the target names now, or null when it names nothing (`mail` is set when it `needsMail`). */
+  readonly resolve: (db: MainDb, target: T, now: number, mail: MailSetup | null) => Promise<R | null>;
+  /** What the preview warns of, by name. */
+  readonly notes?: (found: R) => Counts;
+  /** Why it can't be made now, or null. */
+  readonly refuse?: (found: R) => Refusal | null;
+  /** The audit's target: ids and hashes only. */
+  readonly auditTarget: (found: R) => string;
+  readonly count: (db: MainDb, found: R) => Promise<Counts>;
+  /** The write: one main-database transaction that throws `CountChanged` on a count that differs from `expected` (then, outside it, any mail). */
+  readonly run: (db: MainDb, found: R, expected: Counts, context: RunContext) => Promise<Ran>;
+  /** The upgrades a refund leaves with no One beside them (before the write, then after it). */
+  readonly alone?: (db: MainDb, found: R) => Promise<readonly string[]>;
+}
+
+/** A write that is one transaction and only that. */
+const inTx =
+  <R>(write: (tx: MainTx, found: R, expected: Counts, now: number) => Promise<Counts>) =>
+  async (db: MainDb, found: R, expected: Counts, context: RunContext): Promise<Ran> => ({ counts: await db.$transaction((tx) => write(tx, found, expected, context.now)) });
+
+const record = (value: unknown): Readonly<Record<string, unknown>> | null => (typeof value === 'object' && value !== null && !Array.isArray(value) ? (value as Record<string, unknown>) : null);
+
+/** The counts a do sends back: exactly the spec's keys, each a whole number from 0. */
+function countsOf(value: unknown, keys: readonly string[]): Counts | null {
+  const given = record(value);
+  if (given === null || Object.keys(given).length !== keys.length) return null;
+  const counts: Record<string, number> = {};
+  for (const key of keys) {
+    const n = given[key];
+    if (typeof n !== 'number' || !Number.isSafeInteger(n) || n < 0) return null;
+    counts[key] = n;
+  }
+  return counts;
+}
+
+/** Omar's reason, trimmed: 1 to `REASON_MAX` characters. */
+function reasonOf(value: unknown): string | null {
+  if (typeof value !== 'string') return null;
+  const reason = value.trim();
+  return reason.length === 0 || reason.length > REASON_MAX ? null : reason;
+}
+
+const upgradesOf = async (db: MainDb, ids: readonly bigint[]): Promise<readonly string[]> => (await upgradesLeftAlone(db, ids)).map((row) => row.id.toString());
+
+// --- The four writes (the CLI's refund, its refund by voucher, seat-remove and removals-reset) ---
+
+/** A licence's number as sent: digits, at most Postgres's largest bigint. */
+const LICENCE_ID = /^[1-9][0-9]{0,18}$/;
+const LICENCE_ID_MAX = 9223372036854775807n;
+
+/** Refunds a licence named by its number, or by its store and the store's reference (the CLI's `refund --licence` / `--store --ref`). */
+const REFUND: WriteSpec<LicenceRef, { readonly ids: readonly bigint[] }> = {
+  action: 'licence.refund',
+  keys: ['licences', 'buyerRows'],
+  parse: (target) => {
+    if (target.by === 'licence' && typeof target.id === 'string' && LICENCE_ID.test(target.id) && BigInt(target.id) <= LICENCE_ID_MAX) return { by: 'licence', id: BigInt(target.id) };
+    if (target.by !== 'receipt' || typeof target.store !== 'string' || typeof target.ref !== 'string') return null;
+    if (!(RECEIPT_STORES as readonly string[]).includes(target.store) || target.ref.length === 0 || target.ref.length > REF_MAX_CHARS) return null;
+    return { by: 'receipt', store: target.store as ReceiptStore, ref: target.ref };
+  },
+  resolve: async (db, ref) => {
+    const rows = await findLicences(db, ref);
+    return rows.length === 0 ? null : { ids: rows.map((row) => row.id) };
+  },
+  auditTarget: (found) => `licence ${found.ids.join(',')}`,
+  count: (db, found) => refundScope(db, found.ids),
+  run: inTx((tx, found, expected, now) => refundLicencesIn(tx, found.ids, now, { licences: expected.licences ?? -1, buyerRows: expected.buyerRows ?? -1 })),
+  alone: (db, found) => upgradesOf(db, found.ids),
+};
+
+/** Takes a voucher back, named by its typed code or by its code's hash (an order's page): closed, its licences refunded (`revokeVoucher`). */
+const VOUCHER: WriteSpec<{ readonly codeHash: string }, { readonly codeHash: string; readonly ids: readonly bigint[] }> = {
+  action: 'voucher.close',
+  keys: ['vouchers', 'licences', 'buyerRows'],
+  parse: (target) => {
+    if (target.by !== 'voucher') return null;
+    if (typeof target.codeHash === 'string' && target.code === undefined) return DESK_KEY.test(target.codeHash) ? { codeHash: target.codeHash } : null;
+    const code = typeof target.code === 'string' && target.codeHash === undefined ? readVoucherCode(target.code) : null;
+    return code === null ? null : { codeHash: voucherHash(code) };
+  },
+  resolve: async (db, { codeHash }) => {
+    if ((await db.voucher.count({ where: { codeHash } })) === 0) return null;
+    const rows = await db.licence.findMany({ where: { voucherHash: codeHash }, orderBy: { id: 'asc' }, select: { id: true } });
+    return { codeHash, ids: rows.map((row) => row.id) };
+  },
+  auditTarget: (found) => `voucher ${found.codeHash}`,
+  count: (db, found) => voucherScope(db, found.codeHash),
+  run: inTx((tx, found, expected, now) => revokeVoucherIn(tx, found.codeHash, now, { vouchers: expected.vouchers ?? -1, licences: expected.licences ?? -1, buyerRows: expected.buyerRows ?? -1 })),
+  alone: (db, found) => upgradesOf(db, found.ids),
+};
+
+/** A seat's id as the server makes it. */
+const SEAT_ID = /^[A-Za-z0-9_-]{1,64}$/;
+
+/** Removes one seat of a household, or all of them for `seat: null` (the CLI's `seat-remove`). */
+const SEATS: WriteSpec<{ readonly householdId: string; readonly seat: string | null }, { readonly householdId: string; readonly seat: string | null; readonly seats: number }> = {
+  action: 'seat.remove',
+  keys: ['seats'],
+  parse: (target) => {
+    if (typeof target.householdId !== 'string' || !DESK_KEY.test(target.householdId)) return null;
+    if (target.seat === null) return { householdId: target.householdId, seat: null };
+    return typeof target.seat === 'string' && SEAT_ID.test(target.seat) ? { householdId: target.householdId, seat: target.seat } : null;
+  },
+  resolve: async (db, { householdId, seat }) => {
+    const found = await findHousehold(db, householdId);
+    if (found === null || (seat !== null && !found.seats.some((row) => row.id === seat))) return null;
+    return { householdId, seat, seats: seat === null ? found.seats.length : 1 };
+  },
+  auditTarget: (found) => `household ${found.householdId}${found.seat === null ? '' : ` seat ${found.seat}`}`,
+  count: (_db, found) => Promise.resolve({ seats: found.seats }),
+  run: inTx(async (tx, found, expected) => ({ seats: await removeSeatsIn(tx, found.householdId, found.seat, expected.seats ?? -1) })),
+};
+
+/** Forgets a household's seat removals (the CLI's `removals-reset`). */
+const REMOVALS: WriteSpec<{ readonly householdId: string }, { readonly householdId: string; readonly removals: number }> = {
+  action: 'removals.reset',
+  keys: ['removals'],
+  parse: (target) => (typeof target.householdId === 'string' && DESK_KEY.test(target.householdId) ? { householdId: target.householdId } : null),
+  resolve: async (db, { householdId }) => {
+    const found = await findHousehold(db, householdId);
+    return found === null ? null : { householdId, removals: found.seatRemovals.length };
+  },
+  auditTarget: (found) => `household ${found.householdId}`,
+  count: (_db, found) => Promise.resolve({ removals: found.removals }),
+  run: inTx(async (tx, found, expected) => ({ removals: await resetSeatRemovalsIn(tx, found.householdId, expected.removals ?? -1) })),
+};
+
+// --- Reissue and the code mail (step 94b3) ---------------------------------------------------------
+
+/** A website order's id: `o` and 32 hex characters. */
+const ORDER_ID = /^o[0-9a-f]{32}$/;
+
+/** A new random code for a reissue (`newVoucherCode`, as the site's). */
+const freshCode = (): string => newVoucherCode((n) => new Uint8Array(randomBytes(n)));
+
+/**
+ * Replaces a website order's code (the CLI's `reissue --order`), and with `mail: true` mails the
+ * new one to the address given with the order. The answer carries the code: the page shows it once.
+ */
+const REISSUE: WriteSpec<{ readonly orderId: string; readonly mail: boolean }, { readonly orderId: string; readonly mail: boolean; readonly order: WebOrderFound; readonly buyerRows: number }> = {
+  action: 'order.reissue',
+  keys: ['codes', 'buyerRows'],
+  parse: (target) => (typeof target.orderId === 'string' && ORDER_ID.test(target.orderId) && typeof target.mail === 'boolean' ? { orderId: target.orderId, mail: target.mail } : null),
+  needsMail: (target) => target.mail,
+  resolve: async (db, { orderId, mail }) => {
+    const order = await findWebOrderById(db, orderId);
+    return order === null ? null : { orderId, mail, order, buyerRows: (await reissueScope(db, orderId)).buyerRows };
+  },
+  refuse: (found) => reissueRefusal(found.order) ?? (found.mail && found.buyerRows === 0 ? 'no-buyer' : null),
+  auditTarget: (found) => `order ${found.orderId}`,
+  count: (_db, found) => Promise.resolve({ codes: 1, buyerRows: found.buyerRows }),
+  run: async (db, found, expected, context) => {
+    const code = freshCode();
+    const counts = await db.$transaction((tx) => reissueOrderIn(tx, found.orderId, code, context.now, { codes: expected.codes ?? -1, buyerRows: expected.buyerRows ?? -1 }));
+    if (!found.mail || context.mail === null) return { counts, code };
+    return { counts, code, mail: await mailReplacedCode(db, context.mail, found.orderId, code) };
+  },
+};
+
+/**
+ * Sends a website order's code mail now (the site's own delivery), while its buyer row still holds
+ * the sealed code (pending or failing; seals go after 7 failed days). A code mailed already is kept
+ * only as its hash: the page offers a reissue and mail there instead.
+ */
+const RESEND: WriteSpec<{ readonly orderId: string }, { readonly orderId: string; readonly held: number }> = {
+  action: 'order.code-mail',
+  keys: ['buyerRows'],
+  parse: (target) => (typeof target.orderId === 'string' && ORDER_ID.test(target.orderId) ? { orderId: target.orderId } : null),
+  needsMail: () => true,
+  resolve: async (db, { orderId }, now) => ((await db.webOrder.count({ where: { id: orderId } })) === 0 ? null : { orderId, held: await resendScope(db, orderId, now) }),
+  refuse: (found) => (found.held === 0 ? 'no-seal' : null),
+  auditTarget: (found) => `order ${found.orderId}`,
+  count: (_db, found) => Promise.resolve({ buyerRows: found.held }),
+  run: async (db, found, expected, context) => {
+    const outcome = await resendCodeMail(db, context.mail!, found.orderId, context.now);
+    if (outcome === 'none') throw new CountChanged('buyerRows', expected.buyerRows ?? -1, 0);
+    return outcome === 'sent' ? { counts: { buyerRows: 1 }, mail: 'sent' } : { counts: { buyerRows: 0 }, mail: 'failed', failed: 'mail-failed' };
+  },
+};
+
+// --- Erase a household and forget an email (step 94b4) -----------------------------------------------
+
+/**
+ * Erases a household (docs/design/admin-panel.md "### 10. Compliance"): its sync blobs, then its
+ * rows, in one transaction from its lock (`eraseHouseholdIn`). The preview warns of its licences not
+ * refunded and of a payment started in the last 7 days. The answer and the audit's `after` are the
+ * receipt: the counts and the date.
+ */
+const ERASE: WriteSpec<{ readonly householdId: string }, { readonly householdId: string; readonly counts: Counts; readonly notes: Counts }> = {
+  action: 'household.erase',
+  keys: ['blobs', 'syncSlots', 'buyerRows', 'reminders', 'paymentStarts', 'licences', 'seats', 'households'],
+  parse: (target) => (typeof target.householdId === 'string' && DESK_KEY.test(target.householdId) ? { householdId: target.householdId } : null),
+  resolve: async (db, { householdId }, now) => {
+    const scope = await eraseScope(db, householdId, now);
+    return scope === null ? null : { householdId, counts: scope.counts, notes: scope.notes };
+  },
+  refuse: () => (panelBlobs() === null ? 'no-blobs' : null),
+  notes: (found) => found.notes,
+  auditTarget: (found) => `household ${found.householdId}`,
+  count: (_db, found) => Promise.resolve(found.counts),
+  run: async (db, found, expected, context) => {
+    const blobs = panelBlobs();
+    if (blobs === null) throw new Error('no blob store');
+    try {
+      const counts = await db.$transaction((tx) => eraseHouseholdIn(tx, found.householdId, blobs, context.now, expected), { timeout: ERASE_TIMEOUT_MS });
+      return { counts, at: new Date(context.now).toISOString() };
+    } catch (error) {
+      if (!(error instanceof BlobDeleteFailed)) throw error;
+      return { counts: { blobs: error.gone }, failed: 'blob-failed' };
+    }
+  },
+};
+
+/**
+ * Forgets an address (the CLI's `forget-email`, and its `Subscriber` row): typed into the page, sent
+ * in the body. The audit names it by its keyed hash (`recipientHash`), never the address.
+ */
+const FORGET: WriteSpec<{ readonly email: string }, { readonly email: string; readonly hash: string; readonly counts: Counts }> = {
+  action: 'email.forget',
+  keys: ['buyerRows', 'reminders', 'subscribers'],
+  parse: (target) => {
+    const email = typeof target.email === 'string' ? normalEmail(target.email) : null;
+    return email === null ? null : { email };
+  },
+  needsMail: () => true,
+  resolve: async (db, { email }, _now, mail) => {
+    if (mail === null) return null;
+    const counts = await forgetScope(db, email, mail.secret);
+    return Object.values(counts).every((n) => n === 0) ? null : { email, hash: recipientHash(email, mail.secret), counts };
+  },
+  auditTarget: (found) => `email ${found.hash}`,
+  count: (_db, found) => Promise.resolve(found.counts),
+  run: async (db, found, expected, context) => {
+    if (context.mail === null) throw new Error('no mail setup');
+    const secret = context.mail.secret;
+    return { counts: await db.$transaction((tx) => forgetEmailIn(tx, found.email, secret, expected)) };
+  },
+};
+
+/** The desk's writes by name, for the actions (`src/app/actions.ts`). */
+export const DESK_WRITES = { refund: REFUND, voucher: VOUCHER, seats: SEATS, removals: REMOVALS, reissue: REISSUE, resend: RESEND, erase: ERASE, forget: FORGET } as const;
+export type DeskWrite = keyof typeof DESK_WRITES;
+
+// --- The frame ----------------------------------------------------------------------------------
+
+/** The preview: `{ target }` read, found and counted. Writes nothing and audits nothing. */
+export async function previewWrite(write: DeskWrite, db: MainDb, input: unknown, now: () => number = Date.now): Promise<PreviewAnswer> {
+  const spec = DESK_WRITES[write] as WriteSpec<unknown, unknown>;
+  const target = record(record(input)?.target);
+  const parsed = target === null ? null : spec.parse(target);
+  if (parsed === null) return { ok: false, reason: 'bad-input' };
+  const mail = spec.needsMail?.(parsed) === true ? panelMail() : null;
+  if (spec.needsMail?.(parsed) === true && mail === null) return { ok: false, reason: 'no-mail' };
+  const found = await spec.resolve(db, parsed, now(), mail);
+  if (found === null) return { ok: false, reason: 'not-found' };
+  const refused = spec.refuse?.(found) ?? null;
+  if (refused !== null) return { ok: false, reason: refused };
+  return { ok: true, counts: await spec.count(db, found), alone: spec.alone === undefined ? [] : await spec.alone(db, found), ...(spec.notes === undefined ? {} : { notes: spec.notes(found) }) };
+}
+
+/** What a do needs of the panel: its own database (the audit) and the clock. */
+export interface WriteDeps {
+  readonly db: AdminTx;
+  readonly now: () => number;
+}
+
+/**
+ * The do: `{ target, counts, reason }`. Audited in two rows (`start` with the counts and the
+ * reason, then `ok` with what changed, or `refused` with the count that differed); the write runs
+ * between them in one main-database transaction.
+ */
+export async function doWrite(write: DeskWrite, deps: WriteDeps, session: { readonly tokenHash: string }, db: MainDb, input: unknown): Promise<DoAnswer> {
+  const spec = DESK_WRITES[write] as WriteSpec<unknown, unknown>;
+  const form = record(input);
+  const target = record(form?.target);
+  const parsed = target === null ? null : spec.parse(target);
+  const expected = countsOf(form?.counts, spec.keys);
+  if (parsed === null || expected === null) return { ok: false, reason: 'bad-input' };
+  const reason = reasonOf(form?.reason);
+  if (reason === null) return { ok: false, reason: 'no-reason' };
+  const needsMail = spec.needsMail?.(parsed) === true;
+  const mail = needsMail ? panelMail() : null;
+  if (needsMail && mail === null) return { ok: false, reason: 'no-mail' };
+  const found = await spec.resolve(db, parsed, deps.now(), mail);
+  if (found === null) return { ok: false, reason: 'not-found' };
+  const refused = spec.refuse?.(found) ?? null;
+  if (refused !== null) return { ok: false, reason: refused };
+  return audited<DoAnswer>(deps.db, { action: spec.action, target: spec.auditTarget(found), before: { counts: expected }, reason, sessionHash: session.tokenHash }, deps.now, async () => {
+    try {
+      const ran = await spec.run(db, found, expected, { now: deps.now(), mail });
+      // The audit gets the counts, the mail's outcome and an erase's date; a reissue's code goes only to the answer.
+      const after = { counts: ran.counts, ...(ran.mail === undefined ? {} : { mail: ran.mail }), ...(ran.at === undefined ? {} : { at: ran.at }) };
+      if (ran.failed !== undefined) return { outcome: 'failed', after, value: { ok: false, reason: ran.failed } };
+      const alone = spec.alone === undefined ? [] : await spec.alone(db, found);
+      return {
+        outcome: 'ok',
+        after,
+        value: { ok: true, counts: ran.counts, alone, ...(ran.code === undefined ? {} : { code: ran.code }), ...(ran.mail === undefined ? {} : { mail: ran.mail }), ...(ran.at === undefined ? {} : { at: ran.at }) },
+      };
+    } catch (error) {
+      if (!(error instanceof CountChanged)) throw error;
+      return { outcome: 'refused', after: { changed: error.what, expected: error.expected, found: error.found }, value: { ok: false, reason: 'changed' } };
+    }
+  });
+}

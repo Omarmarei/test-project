@@ -146,6 +146,70 @@ body {
   flex-wrap: wrap;
 }
 
+/* The desk (RELAY step 94b1): the search, its hits, and the household, TV and order pages. */
+.admin-desk form {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+}
+
+.admin-desk .admin-field {
+  flex: 1 1 320px;
+  margin-right: 12px;
+}
+
+.admin-main .admin-status {
+  margin-top: 16px;
+  color: var(--admin-fg);
+  font-weight: 600;
+}
+
+/* What an erase's preview warns of (step 94b4). */
+.admin-main .admin-warning {
+  color: var(--admin-alert);
+  font-weight: 600;
+}
+
+.admin-hits {
+  padding-left: 20px;
+}
+
+.admin-hits li {
+  margin: 6px 0;
+}
+
+.admin-mono {
+  font-family: ui-monospace, 'Cascadia Mono', Consolas, monospace;
+  word-break: break-all;
+}
+
+/* A short key (a TV ID, an email) stays on one line. */
+.admin-mono.admin-whole {
+  white-space: nowrap;
+  word-break: normal;
+}
+
+.admin-scroll {
+  overflow-x: auto;
+}
+
+.admin-table {
+  border-collapse: collapse;
+  font-size: 14px;
+}
+
+.admin-table th,
+.admin-table td {
+  padding: 4px 8px;
+  border: 1px solid var(--admin-line);
+  text-align: left;
+  vertical-align: top;
+}
+
+.admin-table th {
+  font-weight: 600;
+}
+
 /* The recovery codes print alone. */
 @media print {
   body * {
@@ -165,4 +229,40 @@ body {
     top: 0;
     left: 0;
   }
+}
+
+/* A desk write (step 94b2): its button, or its preview with the reason box. */
+.admin-write {
+  margin: 8px 0;
+}
+
+.admin-write textarea {
+  display: block;
+  font: inherit;
+  width: 100%;
+  max-width: 640px;
+}
+
+/* A support report's reply template (step 94b3): the text in its own direction, then Copy. */
+.admin-copy {
+  margin: 8px 0 24px;
+}
+
+.admin-copy textarea {
+  display: block;
+  font: inherit;
+  width: 100%;
+  max-width: 760px;
+  field-sizing: content;
+  min-height: 12em;
+}
+
+/* A crash's scrubbed stack in the events table. */
+.admin-stack {
+  margin: 4px 0 0;
+  font-family: ui-monospace, 'Cascadia Mono', Consolas, monospace;
+  font-size: 12px;
+  white-space: pre-wrap;
+  word-break: break-all;
+  max-width: 760px;
 }

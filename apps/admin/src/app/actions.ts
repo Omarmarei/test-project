@@ -6,6 +6,9 @@
  * `test/guarded-exports.test.ts` fails for an export written any other way, and pins each one's
  * policy. Each action's one argument is whatever a request sends, so it is `unknown`.
  */
+import { deskFind, panelMainDb } from '../server/desk';
+import { doWrite, previewWrite } from '../server/desk-writes';
+import { emailHeldFor } from '../server/email-held';
 import { guardedAction } from '../server/guarded';
 import { addPasskeyFinish, addPasskeyStart, signOut, signOutEverywhere, stepUpStart, stepUpWithCode, stepUpWithPasskey } from '../server/security';
 import { loginStart, loginWithCode, loginWithPasskey, setupFinish, setupStart } from '../server/sign-in';
@@ -33,6 +36,51 @@ export const codeStepUpAction = guardedAction('session', 'stepup', ({ deps, sess
 export const signOutAction = guardedAction('session', 'signout', ({ deps, session, clearCookie }) => signOut(deps, session, clearCookie));
 
 export const signOutEverywhereAction = guardedAction('session', 'signout.everywhere', ({ deps, session, clearCookie }) => signOutEverywhere(deps, session, clearCookie));
+
+// --- The desk (step 94b1): a session; the query travels in the body, never in a URL -------------
+
+export const deskSearchAction = guardedAction('session', 'desk.search', (_context, input) => deskFind(panelMainDb(), input));
+
+// --- The desk's writes (step 94b2): a preview with a session, then the write with a fresh step-up ----
+
+export const refundPreviewAction = guardedAction('session', 'licence.refund.preview', (_context, input) => previewWrite('refund', panelMainDb(), input));
+
+export const refundAction = guardedAction('write', 'licence.refund', ({ deps, session }, input) => doWrite('refund', deps, session, panelMainDb(), input));
+
+export const voucherClosePreviewAction = guardedAction('session', 'voucher.close.preview', (_context, input) => previewWrite('voucher', panelMainDb(), input));
+
+export const voucherCloseAction = guardedAction('write', 'voucher.close', ({ deps, session }, input) => doWrite('voucher', deps, session, panelMainDb(), input));
+
+export const seatRemovePreviewAction = guardedAction('session', 'seat.remove.preview', (_context, input) => previewWrite('seats', panelMainDb(), input));
+
+export const seatRemoveAction = guardedAction('write', 'seat.remove', ({ deps, session }, input) => doWrite('seats', deps, session, panelMainDb(), input));
+
+export const removalsResetPreviewAction = guardedAction('session', 'removals.reset.preview', (_context, input) => previewWrite('removals', panelMainDb(), input));
+
+export const removalsResetAction = guardedAction('write', 'removals.reset', ({ deps, session }, input) => doWrite('removals', deps, session, panelMainDb(), input));
+
+// --- Reissue and the code mail (step 94b3): a reissue's answer carries the new code, shown once ----
+
+export const reissuePreviewAction = guardedAction('session', 'order.reissue.preview', ({ deps }, input) => previewWrite('reissue', panelMainDb(), input, deps.now));
+
+export const reissueAction = guardedAction('write', 'order.reissue', ({ deps, session }, input) => doWrite('reissue', deps, session, panelMainDb(), input));
+
+export const codeMailPreviewAction = guardedAction('session', 'order.code-mail.preview', ({ deps }, input) => previewWrite('resend', panelMainDb(), input, deps.now));
+
+export const codeMailAction = guardedAction('write', 'order.code-mail', ({ deps, session }, input) => doWrite('resend', deps, session, panelMainDb(), input));
+
+// --- Compliance (step 94b4): erase a household, forget an email, and what is held about one -------
+
+export const erasePreviewAction = guardedAction('session', 'household.erase.preview', ({ deps }, input) => previewWrite('erase', panelMainDb(), input, deps.now));
+
+export const eraseAction = guardedAction('write', 'household.erase', ({ deps, session }, input) => doWrite('erase', deps, session, panelMainDb(), input));
+
+export const forgetPreviewAction = guardedAction('session', 'email.forget.preview', ({ deps }, input) => previewWrite('forget', panelMainDb(), input, deps.now));
+
+export const forgetAction = guardedAction('write', 'email.forget', ({ deps, session }, input) => doWrite('forget', deps, session, panelMainDb(), input));
+
+// A reveal of personal data: a fresh step-up, and an audit row by the address's keyed hash.
+export const emailHeldAction = guardedAction('write', 'email.held', ({ deps, session }, input) => emailHeldFor(deps, session, panelMainDb(), input));
 
 // --- Factor changes: a fresh step-up ----------------------------------------------------------
 

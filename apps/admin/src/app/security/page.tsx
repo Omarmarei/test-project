@@ -3,12 +3,8 @@ import { requirePageSession } from '../../server/guarded';
 import { panelDeps } from '../../server/live';
 import { steppedUp } from '../../server/session';
 import { SecurityForm } from '../../ui/SecurityForm';
+import { when } from '../../ui/format';
 import { WORDS } from '../../ui/words';
-
-/** A date as Omar reads it on the page: the day and the minute, in UTC. */
-function when(date: Date): string {
-  return `${date.toISOString().slice(0, 16).replace('T', ' ')} UTC`;
-}
 
 /**
  * The security page (RELAY step 94a4): the factors enrolled (names and dates only), whether this

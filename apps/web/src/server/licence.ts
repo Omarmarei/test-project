@@ -284,15 +284,22 @@ export type CoverRow = LicenceRow & { readonly id: bigint; readonly householdId:
  *   then each One left takes the earliest-added TV still uncovered. So when a One's TV leaves the
  *   code, the earliest-added TV no licence covers takes it.
  * Each TV gets the best that covers it (Home, then One, then a pass) in `covers`; `code` is what
- * the code itself holds, or null.
+ * the code itself holds, or null; `ones` says which TV each of the code's Ones went to, by the
+ * licence's id (the admin desk's household page, step 94b1; a One that found no TV is absent).
  */
-export function codeCover(seats: readonly string[], householdId: string, rows: readonly CoverRow[], now: number): { readonly covers: ReadonlyMap<string, Licence>; readonly code: CodeLicence | null } {
+export function codeCover(
+  seats: readonly string[],
+  householdId: string,
+  rows: readonly CoverRow[],
+  now: number,
+): { readonly covers: ReadonlyMap<string, Licence>; readonly code: CodeLicence | null; readonly ones: ReadonlyMap<bigint, string> } {
   const codeRows = rows.filter((row) => row.householdId === householdId);
   const ownRows = (tv: string): CoverRow[] => rows.filter((row) => row.householdId === null && row.tvIdHash === tv);
   const code = holdingOf(codeRows);
 
   const taken = new Set(seats.filter((tv) => countingLicence(ownRows(tv), now) !== null));
   const onesFor = new Set<string>();
+  const oneTvs = new Map<bigint, string>();
   const left: CoverRow[] = [];
   const ones = codeRows.filter((row) => row.kind === 'one').sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime() || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
   for (const one of ones) {
@@ -300,15 +307,17 @@ export function codeCover(seats: readonly string[], householdId: string, rows: r
     if (tv !== null && seats.includes(tv) && !taken.has(tv)) {
       taken.add(tv);
       onesFor.add(tv);
+      oneTvs.set(one.id, tv);
     } else {
       left.push(one);
     }
   }
-  for (let i = 0; i < left.length; i++) {
+  for (const one of left) {
     const tv = seats.find((seat) => !taken.has(seat));
     if (tv === undefined) break;
     taken.add(tv);
     onesFor.add(tv);
+    oneTvs.set(one.id, tv);
   }
 
   const covers = new Map<string, Licence>();
@@ -321,7 +330,7 @@ export function codeCover(seats: readonly string[], householdId: string, rows: r
   }
   const held: CodeLicence | null =
     code.home ? { kind: 'home' } : code.ones > 0 ? { kind: 'one', ones: Math.min(code.ones, LICENCE_SEATS_MAX) } : code.passUntil !== null && code.passUntil > now ? { kind: 'pass', until: code.passUntil } : null;
-  return { covers, code: held };
+  return { covers, code: held, ones: oneTvs };
 }
 
 /** The licence that counts among `rows` (not refunded) at `now`, or null (`stackedLicence`, then `licenceAt`). */

@@ -125,8 +125,9 @@ interface AuditRow {
   after: unknown;
 }
 async function auditRows(): Promise<AuditRow[]> {
+  // Ordered by the table's bigint id: a bare ORDER BY "id" would sort the text alias, putting 100 before 99.
   const { rows } = await owner.query<AuditRow>(
-    'SELECT "id"::text AS id, "action", "outcome", "reason", "target", "startId"::text AS "startId", "sessionHash", "after" FROM "AdminAudit" WHERE "id" > $1 ORDER BY "id"',
+    'SELECT "id"::text AS id, "action", "outcome", "reason", "target", "startId"::text AS "startId", "sessionHash", "after" FROM "AdminAudit" WHERE "id" > $1 ORDER BY "AdminAudit"."id"',
     [mark.toString()],
   );
   return rows;
@@ -171,7 +172,7 @@ describe('the Origin check on every action', () => {
     request.set = [];
     const challenges = await count('AdminChallenge');
     const names = Object.keys(actions);
-    expect(names.length).toBe(12);
+    expect(names.length).toBe(30);
     // A live, stepped-up session: only the Origin can refuse.
     for (const origin of [EVIL, null, `${SITE.origin}/`, 'http://joudy.lablo.example']) {
       request.origin = origin;
@@ -196,7 +197,33 @@ describe('the Origin check on every action', () => {
 describe('sessions through the wrapper', () => {
   it('a session or write action without a live session is refused: no cookie, a stranger’s, an idle one or a signed-out one', async () => {
     const { auth, cookie } = await setUp();
-    const guarded = [actions.startStepUpAction, actions.passkeyStepUpAction, actions.codeStepUpAction, actions.signOutAction, actions.signOutEverywhereAction, actions.startAddPasskeyAction, actions.addPasskeyAction];
+    const guarded = [
+      actions.startStepUpAction,
+      actions.passkeyStepUpAction,
+      actions.codeStepUpAction,
+      actions.signOutAction,
+      actions.signOutEverywhereAction,
+      actions.deskSearchAction,
+      actions.refundPreviewAction,
+      actions.refundAction,
+      actions.voucherClosePreviewAction,
+      actions.voucherCloseAction,
+      actions.seatRemovePreviewAction,
+      actions.seatRemoveAction,
+      actions.removalsResetPreviewAction,
+      actions.removalsResetAction,
+      actions.reissuePreviewAction,
+      actions.reissueAction,
+      actions.codeMailPreviewAction,
+      actions.codeMailAction,
+      actions.erasePreviewAction,
+      actions.eraseAction,
+      actions.forgetPreviewAction,
+      actions.forgetAction,
+      actions.emailHeldAction,
+      actions.startAddPasskeyAction,
+      actions.addPasskeyAction,
+    ];
     const refusedAll = async (value: string | null): Promise<void> => {
       for (const action of guarded) {
         if (value === null) request.cookies.delete(SESSION_COOKIE);

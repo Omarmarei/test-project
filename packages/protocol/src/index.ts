@@ -213,3 +213,5 @@ export {
 export type { AgeBucket, DiagGuide, DiagLocale, DiagReport, DiagRequest, DiagResponse, DiagSource } from './diag';
 
 export { isTld, KNOWN_MIN_CHARS, SCRUB_INPUT_MAX_CHARS, SCRUB_MAX_CHARS, scrubText, TLDS } from './scrub';
+
+export { parseTvId, TV_ID_CHARS, tvIdHashStarts, tvIdLabel } from './tv-id';

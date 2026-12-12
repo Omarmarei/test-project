@@ -1,4 +1,4 @@
-import { randomBytes } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import { AUD, EMAIL } from '../test/access-token';
 import { serverUrl, withDatabase } from '../test/admin-db';
 
@@ -36,12 +36,30 @@ function e2eDatabase(name: string | undefined): string {
   return name;
 }
 
+/**
+ * The panel's `LABLO_MAIL_SECRET` (step 94b4): fixed for the run, so the seed can key the
+ * reminders' address hashes the way the site does (`desk-seed.ts`). Derived, not written out: a
+ * made-up value that only this test database ever sees.
+ */
+export const E2E_MAIL_SECRET = createHash('sha256').update('lablo admin e2e mail').digest('base64url');
+
 /** The panel's login on its own database (apps/admin's first migration makes it, with no login). */
 export const RUNTIME_ROLE = 'lablo_admin_app';
+
+/** The main database the desk reads (step 94b1): migrated from apps/web's migrations and seeded (`desk-seed.ts`) each run. */
+export const MAIN_E2E_DATABASE = `${E2E_DATABASE}_main`;
+
+/** The panel's login on the main database (apps/web's migration `20261211130000_lablo_admin_role` makes it, with no login). */
+export const MAIN_ROLE = 'lablo_admin';
 
 /** The e2e database as its owner (ADMIN_MIGRATE_URL's user): the global setup and `pnpm admin:setup`. */
 export function ownerUrl(): string {
   return withDatabase(serverUrl(), E2E_DATABASE);
+}
+
+/** The e2e main database as its owner: the global setup migrates and seeds it. */
+export function mainOwnerUrl(): string {
+  return withDatabase(serverUrl(), MAIN_E2E_DATABASE);
 }
 
 /** The same server and database as another user, with no password: the local and CI servers trust loopback logins. */
@@ -54,8 +72,8 @@ export function asUser(url: string, user: string): string {
 
 /**
  * The panel's env: every name `readAdminEnv` asks for, off Vercel (no alert topic: the alerts go
- * to the server's log). `DATABASE_URL` only has to log in as `lablo_admin`: nothing in step 94a
- * reads the main database (94b's desk does, and then the e2e migrates one). `ADMIN_MIGRATE_URL`
+ * to the server's log). `DATABASE_URL` logs in as `lablo_admin` to the seeded main database, as
+ * in production (the global setup lets the role log in for the run). `ADMIN_MIGRATE_URL`
  * is blanked: the run's own env (CI's job, or `next start` loading apps/admin/.env) would
  * otherwise hand the panel the owner's URL, which `readAdminEnv` refuses.
  */
@@ -65,11 +83,13 @@ export function panelEnv(): Record<string, string> {
     LABLO_ACCESS_TEAM: ISSUER_ORIGIN,
     LABLO_ACCESS_AUD: AUD,
     LABLO_ADMIN_EMAIL: EMAIL,
-    DATABASE_URL: asUser(withDatabase(server, 'lablo'), 'lablo_admin'),
+    DATABASE_URL: asUser(withDatabase(server, MAIN_E2E_DATABASE), MAIN_ROLE),
     ADMIN_DATABASE_URL: asUser(withDatabase(server, E2E_DATABASE), RUNTIME_ROLE),
     LABLO_ADMIN_ORIGIN: PANEL_ORIGIN,
     // A new key each run: the TOTP secrets it seals live only in this run's database.
     LABLO_ADMIN_TOTP_KEY: randomBytes(32).toString('hex'),
+    // Off Vercel the mail is the memory sender: nothing leaves the PC.
+    LABLO_MAIL_SECRET: E2E_MAIL_SECRET,
     ADMIN_MIGRATE_URL: '',
     NEXT_TELEMETRY_DISABLED: '1',
   };

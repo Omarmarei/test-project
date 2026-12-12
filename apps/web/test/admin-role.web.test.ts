@@ -5,12 +5,32 @@ import { prisma, TEST_DATABASE, withDatabase } from './web-db';
 /**
  * The admin panel's role on the main database (RELAY step 94a2; migration
  * `20261211130000_lablo_admin_role`, docs/design/admin-panel.md "Architecture"): `lablo_admin`
- * reads every table and writes none, has no login and no power, and belongs to no role. The
+ * reads every table, has no login and no power, and belongs to no role. It writes only the
+ * columns and tables the desk's actions change (step 94b, `20261212120000_lablo_admin_desk`). The
  * same role query runs once the migration is applied in production (step 94a5).
  */
 
 const url = inject('databaseUrl');
 const ROLE = 'lablo_admin';
+/** Migration `20261212120000_lablo_admin_desk`'s grants, as `grants()` lists them (step 94b2: the licence actions; 94b3: reissue and the code mail; 94b4: erase and forget). */
+const DESK_GRANTS = [
+  'BuyerMail DELETE',
+  'Household.seatRemovals UPDATE',
+  'Licence.refundedAt UPDATE',
+  'Seat DELETE',
+  'Voucher.uses UPDATE',
+  ...['codeHash', 'kind', 'maxUses', 'uses', 'createdAt'].map((column) => `Voucher.${column} INSERT`),
+  'WebOrder.codeHash UPDATE',
+  ...['sealedCode', 'lostTokenHash', 'lostLinkAt', 'mailedAt', 'mailTries'].map((column) => `BuyerMail.${column} UPDATE`),
+  ...['SyncSlot', 'BuyerReminder', 'PaymentStart', 'Licence', 'Household', 'Subscriber'].map((table) => `${table} DELETE`),
+].sort();
+/** The tables `lablo_admin` may delete rows from. */
+const DESK_DELETES = ['BuyerMail', 'BuyerReminder', 'Household', 'Licence', 'PaymentStart', 'Seat', 'Subscriber', 'SyncSlot'];
+/**
+ * The tables it may insert into, on some columns only: `INSERT … DEFAULT VALUES` names no column,
+ * so Postgres lets it through on any column's grant, and the row's NOT NULL key refuses it (23502).
+ */
+const DESK_INSERTS = ['Voucher'];
 let raw: pg.Client;
 
 beforeAll(async () => {
@@ -73,7 +93,7 @@ describe('the lablo_admin role (RELAY step 94a2)', () => {
     expect(member.rows[0]?.n).toBe(0);
   });
 
-  it('reads every table, and inserts, updates, deletes or empties none', async () => {
+  it('reads every table, and inserts, updates a first column or empties none; deletes only from the desk’s tables', async () => {
     const names = await tables();
     expect(names).toContain('Licence');
     for (const name of names) {
@@ -83,20 +103,60 @@ describe('the lablo_admin role (RELAY step 94a2)', () => {
       );
       const column = rows[0]?.column ?? '';
       expect(await asAdmin(`SELECT * FROM "${name}" LIMIT 1`), `SELECT ${name}`).toBeNull();
-      expect(await asAdmin(`INSERT INTO "${name}" DEFAULT VALUES`), `INSERT ${name}`).toBe('42501');
+      expect(await asAdmin(`INSERT INTO "${name}" DEFAULT VALUES`), `INSERT ${name}`).toBe(DESK_INSERTS.includes(name) ? '23502' : '42501');
       expect(await asAdmin(`UPDATE "${name}" SET "${column}" = "${column}"`), `UPDATE ${name}`).toBe('42501');
-      expect(await asAdmin(`DELETE FROM "${name}"`), `DELETE ${name}`).toBe('42501');
+      // WHERE false: the privilege is checked all the same, and no row's key can refuse it instead.
+      expect(await asAdmin(`DELETE FROM "${name}" WHERE false`), `DELETE ${name}`).toBe(DESK_DELETES.includes(name) ? null : '42501');
       expect(await asAdmin(`TRUNCATE "${name}"`), `TRUNCATE ${name}`).toBe('42501');
     }
   });
 
-  it('holds SELECT on every table, CONNECT and the schema, and nothing else yet', async () => {
-    // Each later group of step 94 adds its column grants here, with the test of its action.
-    expect(await grants()).toStrictEqual({ select: await tables(), other: [] });
+  it('holds SELECT on every table, CONNECT and the schema, and the desk’s writes (step 94b)', async () => {
+    // Each part of 94b adds its grants to `20261212120000_lablo_admin_desk` and here, with the test of its action.
+    expect(await grants()).toStrictEqual({ select: await tables(), other: DESK_GRANTS });
     const database = await raw.query<{ acl: string }>('SELECT d.datacl::text AS acl FROM pg_database AS d WHERE d.datname = current_database()');
     expect(database.rows[0]?.acl).toMatch(/[{,]lablo_admin=c\//);
     const schema = await raw.query<{ acl: string }>("SELECT n.nspacl::text AS acl FROM pg_namespace AS n WHERE n.nspname = 'public'");
     expect(schema.rows[0]?.acl).toMatch(/[{,]lablo_admin=U\//);
+  });
+
+  // Each grant's pair: the write it allows works, and a write beside it is refused (42501).
+  it.each([
+    ['a licence’s refund date', 'UPDATE "Licence" SET "refundedAt" = now() WHERE false', 'UPDATE "Licence" SET "kind" = "kind" WHERE false'],
+    ['a voucher’s uses', 'UPDATE "Voucher" SET "uses" = "maxUses" WHERE false', 'UPDATE "Voucher" SET "maxUses" = "maxUses" WHERE false'],
+    ['a household’s removals', `UPDATE "Household" SET "seatRemovals" = '{}' WHERE false`, 'UPDATE "Household" SET "authHash" = "authHash" WHERE false'],
+    ['the lock on a household row', 'SELECT "id" FROM "Household" WHERE false FOR UPDATE', 'SELECT "id" FROM "Seat" WHERE false FOR UPDATE'],
+    ['deleting seats', 'DELETE FROM "Seat" WHERE false', 'UPDATE "Seat" SET "seenAt" = "seenAt" WHERE false'],
+    ['deleting buyer rows', 'DELETE FROM "BuyerMail" WHERE false', 'UPDATE "BuyerMail" SET "email" = "email" WHERE false'],
+  ])('94b2 grants %s, and nothing beside it', async (_what, granted, beside) => {
+    expect(await asAdmin(granted)).toBeNull();
+    expect(await asAdmin(beside)).toBe('42501');
+  });
+
+  it.each([
+    ['a new code’s voucher', `INSERT INTO "Voucher" ("codeHash", "kind", "maxUses", "uses", "createdAt") SELECT 'x', 'one', 1, 0, now() WHERE false`, 'UPDATE "Voucher" SET "kind" = "kind" WHERE false'],
+    ['an order’s new code', 'UPDATE "WebOrder" SET "codeHash" = "codeHash" WHERE false', 'UPDATE "WebOrder" SET "paidAt" = "paidAt" WHERE false'],
+    ['the lock on an order row', 'SELECT "id" FROM "WebOrder" WHERE false FOR UPDATE', 'SELECT "tvIdHash" FROM "Trial" WHERE false FOR UPDATE'],
+    [
+      'a buyer row’s seal, link and mail state',
+      'UPDATE "BuyerMail" SET "sealedCode" = NULL, "lostTokenHash" = NULL, "lostLinkAt" = NULL, "mailedAt" = NULL, "mailTries" = "mailTries" + 1 WHERE false',
+      'UPDATE "BuyerMail" SET "gift" = "gift" WHERE false',
+    ],
+  ])('94b3 grants %s, and nothing beside it', async (_what, granted, beside) => {
+    expect(await asAdmin(granted)).toBeNull();
+    expect(await asAdmin(beside)).toBe('42501');
+  });
+
+  it.each([
+    ['deleting sync slots', 'DELETE FROM "SyncSlot" WHERE false', 'UPDATE "SyncSlot" SET "rev" = "rev" WHERE false'],
+    ['deleting reminders', 'DELETE FROM "BuyerReminder" WHERE false', 'UPDATE "BuyerReminder" SET "stage" = "stage" WHERE false'],
+    ['deleting payment starts', 'DELETE FROM "PaymentStart" WHERE false', 'UPDATE "PaymentStart" SET "createdAt" = "createdAt" WHERE false'],
+    ['deleting licences', 'DELETE FROM "Licence" WHERE false', 'UPDATE "Licence" SET "householdId" = "householdId" WHERE false'],
+    ['deleting households', 'DELETE FROM "Household" WHERE false', 'UPDATE "Household" SET "syncFloor" = "syncFloor" WHERE false'],
+    ['deleting subscribers', 'DELETE FROM "Subscriber" WHERE false', 'UPDATE "Subscriber" SET "confirmedAt" = "confirmedAt" WHERE false'],
+  ])('94b4 grants %s, and nothing beside it', async (_what, granted, beside) => {
+    expect(await asAdmin(granted)).toBeNull();
+    expect(await asAdmin(beside)).toBe('42501');
   });
 
   it('reads a table that a later migration makes (the default privileges)', async () => {
@@ -114,9 +174,10 @@ describe('the lablo_admin role (RELAY step 94a2)', () => {
     try {
       const deploy = prisma(['migrate', 'deploy'], withDatabase(url, second));
       expect(deploy.output).toContain('20261211130000_lablo_admin_role');
+      expect(deploy.output).toContain('20261212120000_lablo_admin_desk');
       expect(deploy.status).toBe(0);
       await other.connect();
-      expect(await grants(other)).toStrictEqual({ select: await tables(other), other: [] });
+      expect(await grants(other)).toStrictEqual({ select: await tables(other), other: DESK_GRANTS });
       const database = await other.query<{ acl: string }>('SELECT d.datacl::text AS acl FROM pg_database AS d WHERE d.datname = current_database()');
       expect(database.rows[0]?.acl).toMatch(/[{,]lablo_admin=c\//);
     } finally {

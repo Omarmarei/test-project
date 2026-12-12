@@ -63,6 +63,12 @@ importers:
 
   apps/admin:
     dependencies:
+      '@lablo/crypto':
+        specifier: workspace:*
+        version: link:../../packages/crypto
+      '@lablo/protocol':
+        specifier: workspace:*
+        version: link:../../packages/protocol
       '@lablo/web':
         specifier: workspace:*
         version: link:../web

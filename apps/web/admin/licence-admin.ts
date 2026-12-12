@@ -5,7 +5,8 @@
  * licence by its store and its reference's hash, a household by its id. They never see a source a
  * hash came from that the caller didn't hand them, and they write no log.
  */
-import type { PrismaClient } from '../src/generated/prisma/client';
+import { voucherCode } from '@lablo/protocol';
+import type { Prisma, PrismaClient } from '../src/generated/prisma/client';
 import type { VoucherKind } from '../src/server/licence';
 import { voucherHash } from '../src/server/licence';
 import type { LicenceRow, WebOrderFound } from '../src/server/reissue';
@@ -16,6 +17,20 @@ import { storeRefHash } from '../src/server/stores/products';
 // too); the CLI keeps importing it from here.
 export type { LicenceRow, ReissueOutcome, WebOrderFound } from '../src/server/reissue';
 export { findWebOrderById, reissueOrderCode, reissueRefusal } from '../src/server/reissue';
+
+/** A voucher code's hash, as `Voucher.codeHash` keeps it (the panel's audit names a voucher by it, step 94b2). */
+export { voucherHash };
+
+/** A voucher code as typed: spaces and dashes dropped, lower case read as upper, I and L as 1, O as 0. */
+export function readVoucherCode(typed: string): string | null {
+  let code = '';
+  for (const char of typed) {
+    if (char === ' ' || char === '-' || char === '\t' || char === '\n') continue;
+    const upper = char.toUpperCase();
+    code += upper === 'I' || upper === 'L' ? '1' : upper === 'O' ? '0' : upper;
+  }
+  return voucherCode.safeParse(code).success ? code : null;
+}
 
 /** The stores a refund or a lookup names a licence by (a voucher's licences go by the voucher). */
 export const RECEIPT_STORES = ['samsung', 'paymentwall', 'fake'] as const;
@@ -99,35 +114,98 @@ export async function upgradesAlone(client: PrismaClient, rows: readonly Licence
   return new Set(upgrades.filter((row) => !withOne.has(ownerOf(row))).map((row) => row.id));
 }
 
+/** A transaction on the main database: each write below runs in its caller's (the CLI's or the panel's, step 94b2). */
+export type MainTx = Prisma.TransactionClient;
+
 /**
- * Refunds these licences at `now`; one refunded already keeps its date. In the same transaction,
- * a website order whose code gave one of them loses its buyer's row (step 87b1: the address and
- * any sealed code). Answers how many licences changed.
+ * Thrown inside a write's transaction when what it changed differs from what its preview counted
+ * (the panel's preview-and-do, step 94b2), so the transaction rolls back with nothing written.
  */
-export function refundLicences(client: PrismaClient, ids: readonly bigint[], now: number): Promise<number> {
-  return client.$transaction(async (tx) => {
-    const done = await tx.licence.updateMany({ where: { id: { in: [...ids] }, refundedAt: null }, data: { refundedAt: new Date(now) } });
-    const given = await tx.licence.findMany({ where: { id: { in: [...ids] }, voucherHash: { not: null } }, select: { voucherHash: true } });
-    const codeHashes = given.map((row) => row.voucherHash!);
-    if (codeHashes.length > 0) await tx.buyerMail.deleteMany({ where: { order: { is: { codeHash: { in: codeHashes } } } } });
-    return done.count;
-  });
+export class CountChanged extends Error {
+  constructor(
+    readonly what: string,
+    readonly expected: number,
+    readonly found: number,
+  ) {
+    super(`${what}: the preview counted ${expected}, the write found ${found}`);
+    this.name = 'CountChanged';
+  }
+}
+
+/** `found`, unless the preview's count (`expected`; null for the CLI, which writes what it finds) differs. */
+function counted(what: string, expected: number | null | undefined, found: number): number {
+  if (expected !== null && expected !== undefined && expected !== found) throw new CountChanged(what, expected, found);
+  return found;
+}
+
+/** What a refund changes: licences refunded, and buyer rows of the website orders whose codes gave them. */
+// Type aliases, not interfaces: the panel keeps them as a `Record<string, number>` (step 94b2).
+export type RefundCounts = {
+  readonly licences: number;
+  readonly buyerRows: number;
+};
+
+/** What a refund of `ids` would change now (the panel's preview): the same rows `refundLicencesIn` writes. */
+export async function refundScope(client: PrismaClient, ids: readonly bigint[]): Promise<RefundCounts> {
+  const licences = await client.licence.count({ where: { id: { in: [...ids] }, refundedAt: null } });
+  const given = await client.licence.findMany({ where: { id: { in: [...ids] }, voucherHash: { not: null } }, select: { voucherHash: true } });
+  const codeHashes = given.map((row) => row.voucherHash!);
+  const buyerRows = codeHashes.length === 0 ? 0 : await client.buyerMail.count({ where: { order: { is: { codeHash: { in: codeHashes } } } } });
+  return { licences, buyerRows };
 }
 
 /**
- * Takes a voucher back, in one transaction: it is closed first (`uses = maxUses`, so a redeem
- * waiting on its row finds it used up), then every licence it gave is refunded at `now` (one
- * refunded already keeps its date), then a website order's buyer row for this code is deleted
- * (step 87b1). Answers how many licences changed.
+ * Refunds these licences at `now` in the caller's transaction; one refunded already keeps its date.
+ * A website order whose code gave one of them loses its buyer's row (step 87b1: the address and
+ * any sealed code). Throws `CountChanged` when a count differs from `expected`'s.
  */
+export async function refundLicencesIn(tx: MainTx, ids: readonly bigint[], now: number, expected: RefundCounts | null): Promise<RefundCounts> {
+  const done = await tx.licence.updateMany({ where: { id: { in: [...ids] }, refundedAt: null }, data: { refundedAt: new Date(now) } });
+  const licences = counted('licences', expected?.licences, done.count);
+  const given = await tx.licence.findMany({ where: { id: { in: [...ids] }, voucherHash: { not: null } }, select: { voucherHash: true } });
+  const codeHashes = given.map((row) => row.voucherHash!);
+  const gone = codeHashes.length === 0 ? 0 : (await tx.buyerMail.deleteMany({ where: { order: { is: { codeHash: { in: codeHashes } } } } })).count;
+  return { licences, buyerRows: counted('buyerRows', expected?.buyerRows, gone) };
+}
+
+/** The CLI's refund: `refundLicencesIn` in a transaction of its own. Answers how many licences changed. */
+export async function refundLicences(client: PrismaClient, ids: readonly bigint[], now: number): Promise<number> {
+  return (await client.$transaction((tx) => refundLicencesIn(tx, ids, now, null))).licences;
+}
+
+/** What taking a voucher back changes: the voucher row closed, its licences refunded, its order's buyer rows. */
+export type VoucherCounts = {
+  readonly vouchers: number;
+  readonly licences: number;
+  readonly buyerRows: number;
+};
+
+/** What taking back the voucher whose code hashes to `codeHash` would change now (the panel's preview). */
+export async function voucherScope(client: PrismaClient, codeHash: string): Promise<VoucherCounts> {
+  const vouchers = await client.voucher.count({ where: { codeHash } });
+  const licences = await client.licence.count({ where: { voucherHash: codeHash, refundedAt: null } });
+  const buyerRows = await client.buyerMail.count({ where: { order: { is: { codeHash } } } });
+  return { vouchers, licences, buyerRows };
+}
+
+/**
+ * Takes a voucher back by its code's hash, in the caller's transaction: it is closed first
+ * (`uses = maxUses`, so a redeem waiting on its row finds it used up), then every licence it gave
+ * is refunded at `now` (one refunded already keeps its date), then a website order's buyer row for
+ * this code is deleted (step 87b1). Throws `CountChanged` when a count differs from `expected`'s.
+ */
+export async function revokeVoucherIn(tx: MainTx, codeHash: string, now: number, expected: VoucherCounts | null): Promise<VoucherCounts> {
+  const vouchers = counted('vouchers', expected?.vouchers, await tx.$executeRaw`UPDATE "Voucher" SET "uses" = "maxUses" WHERE "codeHash" = ${codeHash}`);
+  const refunded = await tx.licence.updateMany({ where: { voucherHash: codeHash, refundedAt: null }, data: { refundedAt: new Date(now) } });
+  const licences = counted('licences', expected?.licences, refunded.count);
+  const gone = await tx.buyerMail.deleteMany({ where: { order: { is: { codeHash } } } });
+  return { vouchers, licences, buyerRows: counted('buyerRows', expected?.buyerRows, gone.count) };
+}
+
+/** The CLI's voucher refund: `revokeVoucherIn` for the code, in a transaction of its own. Answers how many licences changed. */
 export async function revokeVoucher(client: PrismaClient, code: string, now: number): Promise<number> {
   const codeHash = voucherHash(code);
-  const [, refunded] = await client.$transaction([
-    client.$executeRaw`UPDATE "Voucher" SET "uses" = "maxUses" WHERE "codeHash" = ${codeHash}`,
-    client.licence.updateMany({ where: { voucherHash: codeHash, refundedAt: null }, data: { refundedAt: new Date(now) } }),
-    client.buyerMail.deleteMany({ where: { order: { is: { codeHash } } } }),
-  ]);
-  return refunded.count;
+  return (await client.$transaction((tx) => revokeVoucherIn(tx, codeHash, now, null))).licences;
 }
 
 /** A seat as the server keeps it: its label sealed under a key from the household key. */
@@ -163,10 +241,23 @@ export async function findHousehold(client: PrismaClient, householdId: string): 
 
 /**
  * Forgets the household's removals (step 78x4), so its TVs may remove `SEAT_REMOVALS.limit` TVs
- * again. One UPDATE: it takes the row's lock as the route's removal does.
+ * again, in the caller's transaction: the row's lock first (as the route's removal takes it), then
+ * its kept removals counted against `expected`'s (all of them, not only those that count now,
+ * which change with the clock), then emptied. Answers how many were kept. A missing household
+ * throws `CountChanged` ("households", 1, 0).
  */
+export async function resetSeatRemovalsIn(tx: MainTx, householdId: string, expected: number | null): Promise<number> {
+  const rows = await tx.$queryRaw<{ n: number }[]>`SELECT cardinality("seatRemovals")::int AS n FROM "Household" WHERE "id" = ${householdId} FOR UPDATE`;
+  const kept = rows[0]?.n;
+  if (kept === undefined) throw new CountChanged('households', 1, 0);
+  counted('removals', expected, kept);
+  await tx.household.update({ where: { id: householdId }, data: { seatRemovals: { set: [] } } });
+  return kept;
+}
+
+/** The CLI's reset: `resetSeatRemovalsIn` in a transaction of its own. */
 export async function resetSeatRemovals(client: PrismaClient, householdId: string): Promise<void> {
-  await client.household.update({ where: { id: householdId }, data: { seatRemovals: { set: [] } } });
+  await client.$transaction((tx) => resetSeatRemovalsIn(tx, householdId, null));
 }
 
 /** The household's licences, oldest first. */
@@ -180,13 +271,17 @@ export function seatCount(client: PrismaClient, householdId: string): Promise<nu
 }
 
 /**
- * Removes one seat of the household, or every seat for null, under the household row's lock (as
- * the route's removal). The TVs keep their trials, the household its licences. Answers how many went.
+ * Removes one seat of the household, or every seat for null, in the caller's transaction under the
+ * household row's lock (as the route's removal). The TVs keep their trials, the household its
+ * licences. Answers how many went; throws `CountChanged` when that differs from `expected`.
  */
+export async function removeSeatsIn(tx: MainTx, householdId: string, seat: string | null, expected: number | null): Promise<number> {
+  await tx.$queryRaw`SELECT "id" FROM "Household" WHERE "id" = ${householdId} FOR UPDATE`;
+  const gone = await tx.seat.deleteMany({ where: seat === null ? { householdId } : { id: seat, householdId } });
+  return counted('seats', expected, gone.count);
+}
+
+/** The CLI's removal: `removeSeatsIn` in a transaction of its own. */
 export function removeSeats(client: PrismaClient, householdId: string, seat: string | null): Promise<number> {
-  return client.$transaction(async (tx) => {
-    await tx.$queryRaw`SELECT "id" FROM "Household" WHERE "id" = ${householdId} FOR UPDATE`;
-    const gone = await tx.seat.deleteMany({ where: seat === null ? { householdId } : { id: seat, householdId } });
-    return gone.count;
-  });
+  return client.$transaction((tx) => removeSeatsIn(tx, householdId, seat, null));
 }

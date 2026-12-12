@@ -29,6 +29,27 @@ const POLICIES: Readonly<Record<string, 'public' | 'session' | 'write'>> = {
   codeStepUpAction: 'session',
   signOutAction: 'session',
   signOutEverywhereAction: 'session',
+  deskSearchAction: 'session',
+  // The desk's writes (step 94b2): each preview needs a session, each write a fresh step-up.
+  refundPreviewAction: 'session',
+  refundAction: 'write',
+  voucherClosePreviewAction: 'session',
+  voucherCloseAction: 'write',
+  seatRemovePreviewAction: 'session',
+  seatRemoveAction: 'write',
+  removalsResetPreviewAction: 'session',
+  removalsResetAction: 'write',
+  // Reissue (a reveal: its answer carries the new code) and the code mail (step 94b3).
+  reissuePreviewAction: 'session',
+  reissueAction: 'write',
+  codeMailPreviewAction: 'session',
+  codeMailAction: 'write',
+  // Compliance (step 94b4): erase and forget as the desk's writes; what is held is a reveal.
+  erasePreviewAction: 'session',
+  eraseAction: 'write',
+  forgetPreviewAction: 'session',
+  forgetAction: 'write',
+  emailHeldAction: 'write',
   startAddPasskeyAction: 'write',
   addPasskeyAction: 'write',
 };
@@ -136,11 +157,13 @@ describe('the panel’s code', () => {
   });
 
   it('asks every page but /login and /setup for a session', () => {
-    const pages = SOURCES.filter((s) => /(^|\/)page\.tsx$/.test(s.rel));
-    expect(pages.length).toBeGreaterThanOrEqual(4);
-    for (const { rel, source } of pages) {
+    const pages = SOURCES.filter((s) => /(^|\/)page\.tsx$/.test(s.rel)).map((s) => s.rel);
+    // The desk's pages (steps 94b1, 94b3) are on the list by name, so a move or a rename can't drop one from the check.
+    for (const page of ['page.tsx', 'security/page.tsx', 'household/[id]/page.tsx', 'tv/[tvIdHash]/page.tsx', 'order/[id]/page.tsx', 'report/[code]/page.tsx', 'email/page.tsx', ...PUBLIC_PAGES]) expect(pages).toContain(page);
+    for (const { rel, source } of SOURCES.filter((s) => pages.includes(s.rel))) {
       if (PUBLIC_PAGES.includes(rel)) continue;
-      expect(source, rel).toMatch(/= await requirePageSession\(\);/);
+      // The page's first statement asks for the session, before it reads anything.
+      expect(source, rel).toMatch(/\) \{\n\s+(?:const \w+ = )?await requirePageSession\(\);\n/);
     }
   });
 });
