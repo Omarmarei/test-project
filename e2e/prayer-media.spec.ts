@@ -15,6 +15,7 @@ import { addXtreamAndWatch, settled, trackErrors } from './onboard';
 import { appIdle, writeProfile } from './profile-edit';
 import { RemoteDriver } from './remote-driver';
 import { misfits } from './text-fit';
+import { NO_PRODUCTION_FLAGS } from '../tv-defines.config';
 
 /**
  * A prayer alert's Pause and Mute on the generated media (RELAY step 69e2b; `pnpm e2e:media`, CI
@@ -46,7 +47,7 @@ const OPTIONS = { method: 'ummAlQura', asr: 'shafii', highLatitude: 'middle', ra
 const NAMES = ['fajr', 'dhuhr', 'asr', 'maghrib'] as const;
 type Name = (typeof NAMES)[number];
 
-test.use({ timezoneId: 'UTC', launchOptions: { args: ['--enable-blink-features=AudioVideoTracks'] } });
+test.use({ timezoneId: 'UTC', launchOptions: { args: [...NO_PRODUCTION_FLAGS, '--enable-blink-features=AudioVideoTracks'] } });
 
 let app: MockServer;
 let host: string;

@@ -10,6 +10,7 @@ import { listen, mock } from '../apps/mock-provider/test/helpers';
 import { BATTERY } from '../apps/tv/src/lab/battery';
 import { CONTAINER_MIME, HEVC_MIME, LAB_MEDIA_IDS } from '../apps/tv/src/lab/media';
 import { RemoteDriver } from './remote-driver';
+import { NO_PRODUCTION_FLAGS } from '../tv-defines.config';
 
 /**
  * S5, the `<video>` battery (RELAY step 15c), on the generated media (`pnpm mock:media`): only
@@ -21,7 +22,7 @@ import { RemoteDriver } from './remote-driver';
  */
 const MEDIA_DIR = path.resolve(import.meta.dirname, '../.cache/media');
 
-test.use({ launchOptions: { args: ['--enable-blink-features=AudioVideoTracks'] } });
+test.use({ launchOptions: { args: [...NO_PRODUCTION_FLAGS, '--enable-blink-features=AudioVideoTracks'] } });
 
 interface Record {
   readonly type: 'start' | 'check' | 'end' | 'event';

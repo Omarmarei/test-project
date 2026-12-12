@@ -1,4 +1,5 @@
 import { defineConfig, devices } from '@playwright/test';
+import { NO_PRODUCTION_FLAGS } from './tv-defines.config';
 
 /**
  * Desktop end-to-end tests (e2e/). The TV canvas is 1920x1080.
@@ -29,6 +30,8 @@ export default defineConfig({
     viewport: { width: 1920, height: 1080 },
     baseURL: `http://localhost:${PORT}`,
     trace: 'retain-on-failure',
+    // No test reaches production (RELAY step 95h): a spec that sets launch options keeps these flags.
+    launchOptions: { args: [...NO_PRODUCTION_FLAGS] },
   },
   projects: [
     // pairing-api.spec.ts, no-plaintext.spec.ts, backup-api.spec.ts, backup-logins.spec.ts and licence-voucher-api.spec.ts need `next start` and its database: `pnpm e2e:web` runs them (RELAY steps 31c3, 31e, 32d1, 32d4b, 72d), and remote-page-api.spec.ts, phone-remote-api.spec.ts and relay-no-plaintext.spec.ts its relay (steps 77d2, 78a1 and 78i).

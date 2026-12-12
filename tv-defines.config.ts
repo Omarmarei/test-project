@@ -56,6 +56,21 @@ export const DEV_RELAY_BASE = 'http://127.0.0.1:8790';
 /** The relay's production origin (step 34: Omar's Cloudflare account, `relay.lablo.net`, and `wrangler deploy`). */
 export const PRODUCTION_RELAY_BASE: string | null = 'https://relay.lablo.net';
 
+/** Production's domain: `PRODUCTION_API_BASE`, `PRODUCTION_RELAY_BASE` and the admin desk are on it. */
+export const PRODUCTION_DOMAIN = 'lablo.net';
+
+/**
+ * Keeps a test browser off production (RELAY step 95h). A TV build asks `PRODUCTION_API_BASE` when
+ * a test gives it no `?api=`, and since step 94c each licence check there writes a production
+ * `Trial` and `TvCountry` row: one CI run made 36 (leg 512). So every Playwright project
+ * (playwright*.config.ts, and each spec that sets launch options of its own) and the old-engine
+ * harness start Chromium with this switch: `lablo.net` and every name under it resolve to nothing,
+ * and each request there fails with `net::ERR_NAME_NOT_RESOLVED` before it leaves the machine.
+ * It is Chromium's own resolver, so pages, workers and WebSockets alike, on Chromium 68 too.
+ * Checked by test/no-production.test.ts and e2e/no-production.spec.ts.
+ */
+export const NO_PRODUCTION_FLAGS: readonly string[] = [`--host-resolver-rules=MAP ${PRODUCTION_DOMAIN} ~NOTFOUND, MAP *.${PRODUCTION_DOMAIN} ~NOTFOUND`];
+
 /** `package`: a TV build (tools/build); `dev`: the desktop dev app (`pnpm dev`, the e2e tests). */
 export type TvBuildKind = 'package' | 'dev';
 

@@ -18,6 +18,7 @@ import { addXtreamAndWatch, trackErrors } from './onboard';
 import { RemoteDriver } from './remote-driver';
 import { openSettings, settingsRow, toSettingsRow } from './settings-rows';
 import { misfits } from './text-fit';
+import { NO_PRODUCTION_FLAGS } from '../tv-defines.config';
 
 /**
  * The player in the app on the generated media (RELAY step 20a; `pnpm e2e:media`, in
@@ -85,7 +86,7 @@ import { misfits } from './text-fit';
 const MEDIA_DIR = path.resolve(import.meta.dirname, '../.cache/media');
 const SHOTS = path.resolve(import.meta.dirname, '../artifacts/screenshots');
 
-test.use({ launchOptions: { args: ['--enable-blink-features=AudioVideoTracks'] } });
+test.use({ launchOptions: { args: [...NO_PRODUCTION_FLAGS, '--enable-blink-features=AudioVideoTracks'] } });
 
 let app: MockServer;
 let host: string;
