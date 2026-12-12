@@ -6,6 +6,10 @@
  * it ports.
  */
 export * from './licence-admin';
+// The find and support desk (step 94b1): the main database as `lablo_admin`, the search and the pages' reads.
+export type { MainDb } from './main-db';
+export { createMainDb, mainDb } from './main-db';
+export * from './desk';
 // The panel's alerts (step 94a3): the site's ntfy push, so the panel makes no request of its own.
 export type { AlertPush } from '../src/server/ntfy-alert';
 export { alertFrom } from '../src/server/ntfy-alert';

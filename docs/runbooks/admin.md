@@ -6,7 +6,7 @@ Omar's support and operations panel at `https://joudy.lablo.net` (decision 21, R
 
 | Command | What it does |
 |---|---|
-| `pnpm test:admin` | The database tests (`apps/admin/test/*.admin.test.ts`) on a fresh `lablo_admin_test` database (`LABLO_ADMIN_TEST_DATABASE=lablo_admin_test_<x>` gives a second run its own), on the `ADMIN_MIGRATE_URL` server: `pnpm web:db` locally, with `apps/admin/.env` copied from `.env.example`. The unit tests run in `pnpm test`. |
+| `pnpm test:admin` | The database tests (`apps/admin/test/*.admin.test.ts`) on a fresh `lablo_admin_test` database (`LABLO_ADMIN_TEST_DATABASE=lablo_admin_test_<x>` gives a second run its own), on the `ADMIN_MIGRATE_URL` server: `pnpm web:db` locally, with `apps/admin/.env` copied from `.env.example`. Since step 94b1 it also makes `lablo_admin_test_main` (the same name and `_main`) from apps/web's migrations: the main database the desk reads. The tests read it as `lablo_admin` through the owner's login with `options=-c role=lablo_admin` (`asRole`, `apps/admin/test/admin-db.ts`), so the role never gets a login and `pnpm test:web`'s role test on the same server is not upset. The unit tests run in `pnpm test`. |
 | `pnpm build:admin` | Both Prisma clients, then `next build` in `apps/admin`. |
 | `pnpm e2e:admin` | The walk in Chromium (`playwright.admin.config.ts`, `apps/admin/e2e/`), against `next start` from the last `build:admin`. About 10 s locally. See "The e2e" below. |
 | `pnpm verify:admin` | The three, in that order (CI's `admin` job). |
