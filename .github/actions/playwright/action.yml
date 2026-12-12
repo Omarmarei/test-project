@@ -29,9 +29,15 @@ runs:
         path: ~/.cache/ms-playwright
         key: playwright-${{ runner.os }}-${{ steps.version.outputs.version }}
 
+    # `--with-deps` runs apt-get update, which fails on any source that errors: on 2026-12-12 the
+    # runner's Microsoft source answered 403 and failed a `web` job (RELAY step 95g). Nothing here
+    # installs from it, so its list files go first.
     - name: Install Playwright's Chromium
       shell: bash
-      run: pnpm exec playwright install --with-deps chromium
+      run: |
+        # (`|| true`: the step runs under `-e -o pipefail`, and grep fails when it finds none.)
+        { grep -l -s packages.microsoft.com /etc/apt/sources.list.d/* || true; } | while read -r list; do echo "dropping $list"; sudo rm -f "$list"; done
+        pnpm exec playwright install --with-deps chromium
 
     - name: Save Playwright's Chromium
       if: inputs.save == 'true' && steps.restore.outputs.cache-hit != 'true'
