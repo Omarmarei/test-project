@@ -1,4 +1,4 @@
-# Lablo IPTV: relay leg 501 opening prompt (written 2026-12-12 by leg 500)
+# Lablo IPTV: relay leg 502 opening prompt (written 2026-12-12 by leg 501)
 
 You are the next leg of relay run `iptv-20261101-214120`.
 - Worktree: `D:/Claude Code PlayGround/IPTV-relay-20261101-214120` (`<wt>`).
@@ -7,22 +7,22 @@ You are the next leg of relay run `iptv-20261101-214120`.
 - Omar's waiting items: `D:/Claude Code PlayGround/Lablo-docs/omar-checklist.md`, section 2.
 
 ## Git state to expect
-- No PR open. PR #23 (42a) was merged by the watcher (`90185ec4`) and checked live (Vercel green, health 200); `origin/main` is merged into the branch.
-- 94c1 is committed and pushed (`0197af05`), with this handover's commit on top. 94c is **one PR for the whole group** (94c1–94c6), so no PR until 94c's last part.
-- `git -C "<wt>" status` clean apart from gitignored paths.
+- No PR open. 94c1 (`0197af05`) and 94c2 (`4c45bd93`) are committed and pushed, with this handover's commit on top. 94c is **one PR for the whole group** (94c1–94c6), so no PR until 94c's last part.
+- `git -C "<wt>" status` clean apart from gitignored paths (`artifacts/mutate94c2*`, `artifacts/501-tools/`).
 
-## Next step: 94c2 (what the check records, and the write load)
-- `RELAY.md`: grep `94c2. What the check records` and read to the line before `94c3` (about 12 lines), plus the rules block above 94c1 (grep `Rules for every part`, about 15 lines). Read 94c1's "Built in leg 500" bullet for what exists now.
-- Code to read: `apps/web/src/server/licence.ts` `checkLicence` (around 478-487), `claimTv` (380-397); `requestCountry()` in `apps/web/src/server/config.ts:13-25`; `licenceCheckRequestSchema` in `packages/protocol/src/licence.ts` (the optional `storeCountry` goes there); `apps/web/src/server/ranges.ts` (`isListedAddress(address)`: IPv4, IPv6 and `::ffff:` mapped addresses; anything unreadable answers false); the row scans in `apps/web/test/licence.web.test.ts` (about 955-1010).
-- Which header carries the client's address on Vercel is 94c2's choice: read the spec ("No address stored") and pin it with a test that the address never lands in any row (the plan's integer-form scan, plus a mutant that stores it).
-- `licence.web.test.ts` has `NO_TV_RECORD` (line ~44): a TV row's 94c1 columns before anything writes them. 94c2's check writes `lastCheckAt`/`lastAppVersion`, so the whole-row pin at ~220 changes.
-- Still open, no TV needed: **step 42b** (RELAY.md grep `42b.`): Omar said fix it (a 404 ends the retries and shows a "no longer available" card). Do 94c2 first unless Omar says otherwise.
+## Next step: 94c3a (block and freeze on the server)
+- `RELAY.md`: grep `94c3a. Block and freeze` (line ~4050) and read to the line before `94c3b` (about 10 lines), plus the rules block above 94c1 (the **second** `Rules for every part`, line ~3986, about 11 lines). 94c2's "Built in leg 501" bullet says what the check writes now.
+- **The plan's line numbers for `licence.ts` are stale** (94c2 added `recordCheck` before `checkLicence`). Current lines: `codeCover` 291, `claimTv` 381, `tokenFor` 441, `redeemLicence` 632, `lockHousehold` 658, `seatIn` 676, `createHousehold` 708, `removeSeat` 771, `purchaseLicence` 808, `samsungList` 850, `startPayment` 875, `paymentwallPingback` 934. Grep by name before you trust a number.
+- `PaymentIssue` goes into 94c's migration `20261212130000_lablo_admin_tvs` (extend it; its `reverse.sql` too), plus the erase's column UPDATE grant (`admin-role.web.test.ts` `DESK_GRANTS`); run `test:admin` after schema changes.
+- The "nothing changed" snapshot: `row_to_json` over every table, as `licence.web.test.ts` "checks through the process's services…" (`held()`, about line 1130).
+- 94c3a is big (8 routes, a table, the token flag, mutants). If the context check comes mid-step, commit the green parts and split what's left in the plan.
 
 ## Open items for Omar (carry forward)
-- Answered this leg (inbox): the 55" Samsung's 7.1 s cold start at scale and search's first query on Samsung are **accepted**; 42b is to be **fixed**. Still asked in section 2: does the 55" Samsung replace the 32" for the relay's Samsung checks and the every-5th-leg smoke (leave the smoke rule until he answers).
-- The LG's store-country luna call is untried (the LG was unreachable: this PC was on 192.168.4.x); 94c4 tries it again.
-- Still open: the admin desk's optional Vercel values, a spare passkey, his "press these" list, the three choices Claude made; a legal retention rule against erasing licences (lawyer brief); `LABLO_WEB_PRICES`, the Arabic `$US 24.99` display, the Samsung follow-up ticket, step 42's 8 h soak and the 42a TV check, native reviews of fr/es, Paymentwall's reply. At the first paid sale: Vercel Pro, Workers Paid, Neon Launch. The config expires on 2027-06-07. No secret rotation pending. Legs capped at 700; leg 501 is next.
+- Still asked in section 2: does the 55" Samsung replace the 32" for the relay's Samsung checks and the every-5th-leg smoke (leave the smoke rule until he answers).
+- **Step 42b** (RELAY.md grep `42b.`, Omar said fix it): it can't ship as its own PR now, since the branch carries 94c1–94c2, which need 94c's production migration first. Do it after 94c's PR, or in it.
+- The LG's store-country luna call is untried; 94c4 tries it again.
+- Still open: the admin desk's optional Vercel values, a spare passkey, his "press these" list, the three choices Claude made; a legal retention rule against erasing licences (lawyer brief); `LABLO_WEB_PRICES`, the Arabic `$US 24.99` display, the Samsung follow-up ticket, step 42's 8 h soak and the 42a TV check, native reviews of fr/es, Paymentwall's reply. At the first paid sale: Vercel Pro, Workers Paid, Neon Launch. The config expires on 2027-06-07. No secret rotation pending. Legs capped at 700; leg 502 is next.
 
-## Gotchas from leg 500
-- Production: 94c's migration `20261212130000_lablo_admin_tvs` runs on Neon before 94c's merge (CLAUDE.md "Definition of done" item 3, the read-only pre-flight first). It now has **three** grants: `Trial.blockedAt` UPDATE, `Household.frozenAt` UPDATE, `Voucher.failedTries` INSERT.
-- Memory holds the rest: `iptv-admin-panel-build-gotchas.md` "Leg 500" (Prisma 7's create and the desk's INSERT grants: run `test:admin` after schema changes), `iptv-tools-test-gotchas.md` "Leg 500" (a tool's BigInt target; the full `pnpm test` load timeouts), `mutation-script-windows.md` "Leg 500" (quote the worktree path), `iptv-lg-tv-devmode.md` "Leg 500" (scan the PC's own /24).
+## Gotchas from leg 501
+- Production: 94c's migration runs on Neon before 94c's merge (CLAUDE.md "Definition of done" item 3, the read-only pre-flight first). It has three grants so far.
+- Memory holds the rest: `iptv-web-backend-gotchas.md` "Leg 501" (a data-modifying CTE and one row changed twice; the race tests' stand-in clients need each new raw method; a listed address built from `listedTables()`; the write-load Proxy).
