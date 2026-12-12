@@ -670,6 +670,17 @@ async function endTrial(client: PrismaClient, tvIdHash: string, codeHash: string
 }
 
 /**
+ * The abuse watch's evidence of a refused redeem (step 94c5), each counter one statement: the TV's
+ * `failedCodes` and its time, and, for a code that exists (`codeHash`; used up, or locked to another
+ * country), the voucher's `failedTries`. A blocked TV never gets here (`claimTv` refused it first),
+ * and the route's rate limit (`LICENCE_LIMITS.redeem`) bounds how fast they grow.
+ */
+async function countRefusedRedeem(client: PrismaClient, tvIdHash: string, codeHash: string | null, now: number): Promise<void> {
+  await client.trial.update({ where: { tvIdHash }, data: { failedCodes: { increment: 1 }, failedTryAt: new Date(now) } });
+  if (codeHash !== null) await client.voucher.updateMany({ where: { codeHash }, data: { failedTries: { increment: 1 } } });
+}
+
+/**
  * `POST /v1/licence/redeem`: a voucher's licence for the TV (or its household), then its token.
  * 404 for an unknown voucher, 409 for one used up, 403 (`other_country`, step 90e) for a website
  * code locked to a country other than the TV's licence country (`ruleInputOf`'s: its trial's
@@ -685,7 +696,9 @@ export async function redeemLicence(deps: LicenceDeps, request: Request): Promis
   if (tv === 'blocked') return blockedAnswer();
   if (tv instanceof Response) return tv;
   const input = ruleInput(request, body.value);
-  const used = await useVoucher(deps.db(), tv.tvIdHash, voucherHash(body.value.code), now, input.country, ruleInputOf(tv, input).country);
+  const codeHash = voucherHash(body.value.code);
+  const used = await useVoucher(deps.db(), tv.tvIdHash, codeHash, now, input.country, ruleInputOf(tv, input).country);
+  if (used === 'unknown' || used === 'used' || used === 'elsewhere') await countRefusedRedeem(deps.db(), tv.tvIdHash, used === 'unknown' ? null : codeHash, now);
   if (used === 'unknown') return apiError(404, 'not_found', TV_CORS);
   if (used === 'used') return apiError(409, 'conflict', TV_CORS);
   if (used === 'elsewhere') return apiError(403, 'other_country', TV_CORS);
@@ -747,7 +760,11 @@ async function seatIn(deps: LicenceDeps, request: Request, create: boolean): Pro
       await tx.seat.update({ where: { tvIdHash: tv.tvIdHash }, data: { labelNonce: label.nonce, labelCt: label.ct } });
     } else {
       // Under the row's lock, so two joins at once can't both count four.
-      if ((await tx.seat.count({ where: { householdId } })) >= LICENCE_SEATS_MAX) return 'full' as const;
+      if ((await tx.seat.count({ where: { householdId } })) >= LICENCE_SEATS_MAX) {
+        // The abuse watch's evidence (step 94c5): a code shared with more TVs than it seats.
+        await tx.household.update({ where: { id: householdId }, data: { refusedJoins: { increment: 1 }, lastRefusedJoinAt: new Date(now) } });
+        return 'full' as const;
+      }
       await tx.seat.create({ data: { id: newSeatId(), householdId, tvIdHash: tv.tvIdHash, labelNonce: label.nonce, labelCt: label.ct, addedAt: new Date(now), seenAt: new Date(now) } });
     }
     await tx.licence.updateMany({ where: { tvIdHash: tv.tvIdHash }, data: { householdId, tvIdHash: null } });

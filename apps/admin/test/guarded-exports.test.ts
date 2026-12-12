@@ -59,6 +59,8 @@ const POLICIES: Readonly<Record<string, 'public' | 'session' | 'write'>> = {
   freezeAction: 'write',
   unfreezePreviewAction: 'session',
   unfreezeAction: 'write',
+  // The abuse watch's Close (step 94c5): a write to the panel's own database, audited.
+  closeWatchAction: 'write',
   startAddPasskeyAction: 'write',
   addPasskeyAction: 'write',
 };
@@ -168,7 +170,7 @@ describe('the panel’s code', () => {
   it('asks every page but /login and /setup for a session', () => {
     const pages = SOURCES.filter((s) => /(^|\/)page\.tsx$/.test(s.rel)).map((s) => s.rel);
     // The desk's pages (steps 94b1, 94b3) are on the list by name, so a move or a rename can't drop one from the check.
-    for (const page of ['page.tsx', 'security/page.tsx', 'household/[id]/page.tsx', 'tv/[tvIdHash]/page.tsx', 'order/[id]/page.tsx', 'report/[code]/page.tsx', 'email/page.tsx', ...PUBLIC_PAGES]) expect(pages).toContain(page);
+    for (const page of ['page.tsx', 'security/page.tsx', 'household/[id]/page.tsx', 'tv/[tvIdHash]/page.tsx', 'order/[id]/page.tsx', 'report/[code]/page.tsx', 'email/page.tsx', 'watch/page.tsx', ...PUBLIC_PAGES]) expect(pages).toContain(page);
     for (const { rel, source } of SOURCES.filter((s) => pages.includes(s.rel))) {
       if (PUBLIC_PAGES.includes(rel)) continue;
       // The page's first statement asks for the session, before it reads anything.

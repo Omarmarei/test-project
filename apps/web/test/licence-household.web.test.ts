@@ -1157,3 +1157,72 @@ describe('block and freeze (step 94c3a)', () => {
     expect(tokenDoc(await check(tv))).toMatchObject({ state: 'licensed', licence: { kind: 'one' } });
   });
 });
+
+describe('the abuse watch’s counters (step 94c5)', () => {
+  const failed = async (tv: LicenceKeys) => client.trial.findUniqueOrThrow({ where: { tvIdHash: tv.tvIdHash }, select: { failedCodes: true, failedTryAt: true } });
+  const tries = async (code: string) => (await client.voucher.findUniqueOrThrow({ where: { codeHash: voucherHash(code) } })).failedTries;
+  const joins = async (home: HouseholdKeys) => client.household.findUniqueOrThrow({ where: { id: home.householdId }, select: { refusedJoins: true, lastRefusedJoinAt: true } });
+
+  it('counts a refused redeem on the TV, and a used-up code’s on the code too; a redeem that works counts nothing', async () => {
+    const [one, two] = [newTv(), newTv()];
+    const code = newCode();
+    await voucher(code);
+    tokenDoc(await redeem(one, code));
+    expect(await failed(one)).toStrictEqual({ failedCodes: 0, failedTryAt: null });
+    // The same TV again gets its token: not a refusal.
+    tokenDoc(await redeem(one, code));
+    expect([await failed(one), await tries(code)]).toStrictEqual([{ failedCodes: 0, failedTryAt: null }, 0]);
+    expect(await redeem(two, code)).toStrictEqual(refusal(409, 'conflict'));
+    clock += HOUR;
+    expect(await redeem(two, code)).toStrictEqual(refusal(409, 'conflict'));
+    expect([await failed(two), await tries(code)]).toStrictEqual([{ failedCodes: 2, failedTryAt: new Date(clock) }, 2]);
+    // A code that doesn't exist counts on the TV alone (there is no voucher row to count it on).
+    clock += HOUR;
+    expect(await redeem(two, newCode())).toStrictEqual(refusal(404, 'not_found'));
+    expect([await failed(two), await tries(code), await client.voucher.count()]).toStrictEqual([{ failedCodes: 3, failedTryAt: new Date(clock) }, 2, 1]);
+  });
+
+  it('counts a used-up lock voucher’s tries too', async () => {
+    const [one, two] = [newTv(), newTv()];
+    const code = newCode();
+    await voucher(code, 1, 'lock');
+    tokenDoc(await redeem(one, code, locked()));
+    expect(await redeem(two, code, locked())).toStrictEqual(refusal(409, 'conflict'));
+    expect([await failed(one), (await failed(two)).failedCodes, await tries(code)]).toStrictEqual([{ failedCodes: 0, failedTryAt: null }, 1, 1]);
+  });
+
+  it('counts nothing for a blocked TV (refused before any write)', async () => {
+    const [one, two] = [newTv(), newTv()];
+    const code = newCode();
+    await voucher(code);
+    tokenDoc(await redeem(one, code));
+    tokenDoc(await check(two));
+    await client.trial.update({ where: { tvIdHash: two.tvIdHash }, data: { blockedAt: new Date(T0) } });
+    expect(await redeem(two, code)).toStrictEqual(refusal(403, 'blocked'));
+    expect(await redeem(two, newCode())).toStrictEqual(refusal(403, 'blocked'));
+    expect([await failed(two), await tries(code)]).toStrictEqual([{ failedCodes: 0, failedTryAt: null }, 0]);
+  });
+
+  it('counts a join refused by a full household, with its time; a join that seats, a label change and a frozen household’s refusal count nothing', async () => {
+    const home = newHome();
+    const tvs = Array.from({ length: 7 }, () => newTv());
+    tokenDoc(await create(tvs[0]!, home));
+    for (const tv of tvs.slice(1, 5)) tokenDoc(await join(tv, home));
+    tokenDoc(await join(tvs[2]!, home, 'Office'));
+    expect(await joins(home)).toStrictEqual({ refusedJoins: 0, lastRefusedJoinAt: null });
+    clock += HOUR;
+    expect(await join(tvs[5]!, home)).toStrictEqual(refusal(409, 'conflict'));
+    expect(await joins(home)).toStrictEqual({ refusedJoins: 1, lastRefusedJoinAt: new Date(clock) });
+    clock += HOUR;
+    expect(await create(tvs[6]!, home)).toStrictEqual(refusal(409, 'conflict'));
+    expect(await joins(home)).toStrictEqual({ refusedJoins: 2, lastRefusedJoinAt: new Date(clock) });
+    // Another household's full refusal isn't this one's.
+    const other = newHome();
+    tokenDoc(await create(newTv(), other));
+    expect((await joins(other)).refusedJoins).toBe(0);
+    await client.household.update({ where: { id: home.householdId }, data: { frozenAt: new Date(T0) } });
+    clock += HOUR;
+    expect(await join(tvs[5]!, home)).toStrictEqual(refusal(403, 'blocked'));
+    expect((await joins(home)).refusedJoins).toBe(2);
+  });
+});

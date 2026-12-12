@@ -134,3 +134,20 @@ model AdminLock {
   failuresInRow Int       @default(0)
   lockedAt      DateTime?
 }
+
+/// An abuse-watch flag closed on the watch page (RELAY step 94c5; docs/design/admin-panel.md "Abuse
+/// watch"): the flag stays off the page while its evidence is at most `evidence`, and comes back
+/// once it grows (a new refused join, another failed code). Closing it again moves the row on.
+model WatchClosed {
+  /// The flag's kind (`WATCH_KINDS` in apps/web/admin/watch.ts).
+  kind        String
+  /// What it is about: a household's id, a TV's `tvIdHash` or a code's hash.
+  subject     String
+  /// The evidence count the page showed when it was closed.
+  evidence    Int
+  /// Who closed it: the session's token hash, as `AdminAudit` keeps it.
+  sessionHash String
+  closedAt    DateTime @default(now())
+
+  @@id([kind, subject])
+}

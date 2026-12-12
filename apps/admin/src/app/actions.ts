@@ -12,6 +12,7 @@ import { emailHeldFor } from '../server/email-held';
 import { guardedAction } from '../server/guarded';
 import { addPasskeyFinish, addPasskeyStart, signOut, signOutEverywhere, stepUpStart, stepUpWithCode, stepUpWithPasskey } from '../server/security';
 import { loginStart, loginWithCode, loginWithPasskey, setupFinish, setupStart } from '../server/sign-in';
+import { closeFlag } from '../server/watch';
 
 // --- /setup and /login: no session yet --------------------------------------------------------
 
@@ -99,6 +100,10 @@ export const freezeAction = guardedAction('write', 'household.freeze', ({ deps, 
 export const unfreezePreviewAction = guardedAction('session', 'household.unfreeze.preview', (_context, input) => previewWrite('unfreeze', panelMainDb(), input));
 
 export const unfreezeAction = guardedAction('write', 'household.unfreeze', ({ deps, session }, input) => doWrite('unfreeze', deps, session, panelMainDb(), input));
+
+// --- The abuse watch (step 94c5): Close writes only the panel's own database ------------------
+
+export const closeWatchAction = guardedAction('write', 'watch.close', ({ deps, session }, input) => closeFlag(deps, session, input));
 
 // --- Factor changes: a fresh step-up ----------------------------------------------------------
 
