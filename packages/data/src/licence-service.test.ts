@@ -3,6 +3,7 @@ import { backupCodeText, householdKeys, licenceKeys, newBoxKeyPair, openHousehol
 import { LICENCE_DEV_SEED_LABEL, SAMSUNG_LIST_PAGES_MAX, householdSeatRequestSchema, licenceCheckRequestSchema, licenceRedeemRequestSchema, paymentStartRequestSchema, purchaseRequestSchema, samsungListRequestSchema, seatListRequestSchema, seatRemoveRequestSchema } from '@lablo/protocol/licence';
 import type { SealedPayloadWire } from '@lablo/protocol/pairing';
 import { sealedPayloadSchema } from '@lablo/protocol/pairing';
+import { tvIdLabel } from '@lablo/protocol/tv-id';
 import { afterEach, describe, expect, it } from 'vitest';
 import { BACKUP_MASTER_KEY, secretCheck } from './backup-master';
 import type { ByteRequest, ByteTransport } from './bytes';
@@ -43,6 +44,8 @@ const DEVICE_ID = 'LGUDID-1';
 /** The 32 bytes the service's `random` gives: the seed of a TV that said "Not now". */
 const SEED = Uint8Array.from({ length: 32 }, (_, i) => (i * 29 + 7) & 255);
 const SEED_KEYS = licenceKeys(SEED);
+/** Its TV ID (step 94c4), as the result names it once the TV has keys (`tv-id.test.ts` pins the label's goldens). */
+const TV_ID = tvIdLabel(SEED_KEYS.tvIdHash)!;
 
 /** A master that says which secret, platform and app id it came from (32 bytes). */
 function fakeMaster(secret: string, platform: string, appId: string): Uint8Array {
@@ -100,6 +103,12 @@ interface Sent {
   method: string | undefined;
   headers: Record<string, string>;
   body: string | undefined;
+}
+
+/** A `respond` that gives one answer per request, in turn (`recording` asks it twice a request); the last one after that. */
+function inTurn(...answers: FakeResponse[]): () => FakeResponse {
+  let asked = 0;
+  return () => answers[Math.min(Math.floor(asked++ / 2), answers.length - 1)]!;
 }
 
 /** A transport that records each request's method and body, and answers from `respond` (or throws). */
@@ -210,7 +219,7 @@ describe('LicenceService', () => {
   it('with no device ID and no "Not now" (the platform gave none): a random seed of its own, kept, and a check with exactly the four fields', async () => {
     const t = setup();
     const result = await t.service.run(REQUEST);
-    expect(result).toEqual({ status: trialAt(T0), token: 'fresh', failure: null, household: false });
+    expect(result).toEqual({ status: trialAt(T0), token: 'fresh', failure: null, household: false, tvId: TV_ID });
     expect(t.randoms).toEqual([32]);
     expect(t.derived).toEqual([]);
     expect(await kv(t.factory, LICENCE_MASTER_KEY)).toEqual({ source: 'seed', master: toBase64Url(SEED) });
@@ -269,8 +278,8 @@ describe('LicenceService', () => {
       // Before the check went out.
       expect(t.sent).toEqual([]);
     });
-    expect(cached).toEqual([{ status: trialAt(T0), token: 'cached', failure: null, household: false }]);
-    expect(result).toEqual({ status: { state: 'licensed', ends: null, reason: null, seats: 0, now: T0 + 1, changesAt: T0 + 14 * DAY, kind: 'one', code: { kind: 'one', ones: 2 } }, token: 'fresh', failure: null, household: false });
+    expect(cached).toEqual([{ status: trialAt(T0), token: 'cached', failure: null, household: false, tvId: TV_ID }]);
+    expect(result).toEqual({ status: { state: 'licensed', ends: null, reason: null, seats: 0, now: T0 + 1, changesAt: T0 + 14 * DAY, kind: 'one', code: { kind: 'one', ones: 2 } }, token: 'fresh', failure: null, household: false, tvId: TV_ID });
   });
 
   it('on any failure keeps the cached token and says why', async () => {
@@ -295,7 +304,7 @@ describe('LicenceService', () => {
       const t = setup({ respond: () => response });
       await put(t.factory, LICENCE_MASTER_KEY, { source: 'seed', master: toBase64Url(SEED) });
       await put(t.factory, LICENCE_TOKEN_KEY, JSON.parse(answer()));
-      expect(await t.service.run(REQUEST), name).toEqual({ status: trialAt(T0), token: 'cached', failure, household: false });
+      expect(await t.service.run(REQUEST), name).toEqual({ status: trialAt(T0), token: 'cached', failure, household: false, tvId: TV_ID });
       expect(await kv(t.factory, LICENCE_TOKEN_KEY), name).toEqual(JSON.parse(answer()));
     }
   });
@@ -311,7 +320,7 @@ describe('LicenceService', () => {
     await settle();
     expect(done).toBe(false);
     await t.time.advance(1);
-    expect(await run).toEqual({ status: { state: 'trial', ends: T0 + 42 * DAY, reason: null, seats: 0, now: T0 + LICENCE_TIMEOUT_MS, changesAt: T0 + 42 * DAY }, token: 'none', failure: 'timeout', household: false });
+    expect(await run).toEqual({ status: { state: 'trial', ends: T0 + 42 * DAY, reason: null, seats: 0, now: T0 + LICENCE_TIMEOUT_MS, changesAt: T0 + 42 * DAY }, token: 'none', failure: 'timeout', household: false, tvId: TV_ID });
     wake();
     await settle();
     expect(t.cancelled()).toBe(1);
@@ -355,7 +364,7 @@ describe('LicenceService', () => {
     await t.service.run({ ...REQUEST, policy: null });
     t.time.set(T0 + 5 * DAY);
     const result = await t.service.run(REQUEST);
-    expect(result).toEqual({ status: { state: 'trial', ends: T0 + 42 * DAY, reason: null, seats: 0, now: T0 + 5 * DAY, changesAt: T0 + 42 * DAY }, token: 'none', failure: 'network', household: false });
+    expect(result).toEqual({ status: { state: 'trial', ends: T0 + 42 * DAY, reason: null, seats: 0, now: T0 + 5 * DAY, changesAt: T0 + 42 * DAY }, token: 'none', failure: 'network', household: false, tvId: TV_ID });
     expect(await kv(t.factory, LICENCE_FIRST_KEY)).toBe(T0);
   });
 
@@ -432,7 +441,7 @@ describe('LicenceService: no free trial after "Not now" (step 78x1a)', () => {
     const t = setup({ respond: lockedAnswer });
     const result = await t.service.run(DECLINED);
     // The server's `locked` says why on this TV: it has no free trial (step 78x1b).
-    expect(result).toEqual({ status: { state: 'locked', ends: null, reason: 'no-trial', seats: 0, now: T0, changesAt: T0 + 14 * DAY }, token: 'fresh', failure: null, household: false });
+    expect(result).toEqual({ status: { state: 'locked', ends: null, reason: 'no-trial', seats: 0, now: T0, changesAt: T0 + 14 * DAY }, token: 'fresh', failure: null, household: false, tvId: TV_ID });
     expect(t.randoms).toEqual([32]);
     expect(await kv(t.factory, LICENCE_MASTER_KEY)).toEqual({ source: 'seed', master: toBase64Url(SEED), trial: false });
     expect(t.sent.map((s) => s.body)).toEqual([APP + '}']);
@@ -501,7 +510,7 @@ describe('LicenceService: no free trial after "Not now" (step 78x1a)', () => {
   it('offline before its first token, where its rule locks: locked from its first start, never a trial', async () => {
     const t = setup({ respond: () => 'offline' });
     const result = await t.service.run(DECLINED);
-    expect(result).toEqual({ status: { state: 'locked', ends: null, reason: 'no-trial', seats: 0, now: T0, changesAt: null }, token: 'none', failure: 'network', household: false });
+    expect(result).toEqual({ status: { state: 'locked', ends: null, reason: 'no-trial', seats: 0, now: T0, changesAt: null }, token: 'none', failure: 'network', household: false, tvId: TV_ID });
     // The lock off for its rule: exempt, as any TV.
     expect((await t.service.run({ ...DECLINED, policy: { ...POLICY, lockFrom: null } })).status.state).toBe('exempt');
   });
@@ -533,7 +542,7 @@ describe('LicenceService: the household (step 73a)', () => {
     let keptFirst: unknown = 'not read';
     const t = setup({ respond: () => seated() });
     const result = await t.service.run(MAKE, () => undefined);
-    expect(result).toEqual({ status: { ...trialAt(T0), seats: 1 }, token: 'fresh', failure: null, household: true });
+    expect(result).toEqual({ status: { ...trialAt(T0), seats: 1 }, token: 'fresh', failure: null, household: true, tvId: TV_ID });
     expect(t.codes).toEqual([CODES[0]]);
     expect(t.keyed).toEqual([CODES[0]]);
     const key = fakeHouseholdKey(CODES[0]!);
@@ -672,7 +681,7 @@ describe('LicenceService: joining by the Lablo code (step 73b1)', () => {
   it('joins with the typed code: its key derived, exactly the seven fields to `/seat` (never the create), the code kept once the token is taken', async () => {
     const t = setup({ respond: () => seated() });
     const result = await t.service.run(JOIN);
-    expect(result).toEqual({ status: { ...trialAt(T0), seats: 2 }, token: 'fresh', failure: null, household: true });
+    expect(result).toEqual({ status: { ...trialAt(T0), seats: 2 }, token: 'fresh', failure: null, household: true, tvId: TV_ID });
     // No new code: the typed one's key.
     expect([t.codes, t.keyed]).toEqual([[], [CODES[1]]]);
     expect(t.sent.map((s) => [s.url, s.method, s.headers])).toEqual([[BASE + '/v1/licence/seat', 'POST', { 'content-type': 'application/json' }]]);
@@ -705,6 +714,14 @@ describe('LicenceService: joining by the Lablo code (step 73b1)', () => {
       expect([result.failure, result.household, result.token], JSON.stringify(response)).toEqual([failure, false, 'none']);
       expect(await kv(t.factory, LICENCE_HOUSEHOLD_KEY), JSON.stringify(response)).toBeUndefined();
     }
+  });
+
+  it('a blocked TV’s join (403 `blocked`, step 94c4) keeps no code: its check’s token is taken, the state is the blocked lock', async () => {
+    const t = setup({ respond: inTurn({ status: 403, body: JSON.stringify({ error: 'blocked' }) }, { body: answer({ state: 'locked', blocked: true }) }) });
+    const result = await t.service.run(JOIN);
+    expect([result.failure, result.household, result.token, result.status.reason]).toEqual(['blocked', false, 'fresh', 'blocked']);
+    expect(t.sent.map((s) => s.url)).toEqual([BASE + '/v1/licence/seat', BASE + '/v1/licence/check']);
+    expect(await kv(t.factory, LICENCE_HOUSEHOLD_KEY)).toBeUndefined();
   });
 
   it('a failed join leaves a kept code as it was; one that works replaces it', async () => {
@@ -1393,6 +1410,28 @@ describe('LicenceService: a purchase and a voucher (step 74a2)', () => {
     }
   });
 
+  it('a blocked TV (step 94c4): a voucher’s or a purchase’s 403 `blocked` is `blocked`, not `country`; its check follows at once, so the state is the blocked lock', async () => {
+    const blockedToken = answer({ state: 'locked', blocked: true, seats: 0 });
+    for (const [request, route] of [
+      [REDEEM, '/v1/licence/redeem'],
+      [BUY, '/v1/licence/purchase'],
+    ] as const) {
+      const t = await ready(inTurn({ status: 403, body: JSON.stringify({ error: 'blocked' }) }, { body: blockedToken }));
+      const result = await t.service.run(request);
+      expect([result.failure, result.token, result.status.state, result.status.reason], route).toEqual(['blocked', 'fresh', 'locked', 'blocked']);
+      expect(t.sent.map((s) => s.url), route).toEqual([BASE + route, BASE + '/v1/licence/check']);
+      expect(await kv(t.factory, LICENCE_TOKEN_KEY), route).toEqual(JSON.parse(blockedToken));
+    }
+    // Its check failing too still says `blocked`, with no token.
+    const t = await ready(inTurn({ status: 403, body: JSON.stringify({ error: 'blocked' }) }, { status: 503 }));
+    expect([(await t.service.run(REDEEM)).failure, t.sent.length]).toEqual(['blocked', 2]);
+    // Any other 403 body is a voucher's `country` (step 90e), with no second request.
+    for (const body of [JSON.stringify({ error: 'country' }), 'not json', JSON.stringify(['blocked'])]) {
+      const other = await ready(() => ({ status: 403, body }));
+      expect([(await other.service.run(REDEEM)).failure, other.sent.length], body).toEqual(['country', 1]);
+    }
+  });
+
   it('a check’s 409 and 404 stay as they were (`conflict`, `status`): only a purchase, a voucher or a join reads them', async () => {
     for (const [status, failure] of [
       [409, 'conflict'],
@@ -1502,8 +1541,8 @@ describe('licenceHandlers', () => {
     const events: LicenceResult[] = [];
     client.on('cached', (r) => events.push(r));
     const result = await client.call('run', REQUEST);
-    expect(events).toEqual([{ status: { state: 'trial', ends: T0 + 42 * DAY, reason: null, seats: 0, now: T0, changesAt: T0 + 42 * DAY }, token: 'none', failure: null, household: false }]);
-    expect(result).toEqual({ status: trialAt(T0), token: 'fresh', failure: null, household: false });
+    expect(events).toEqual([{ status: { state: 'trial', ends: T0 + 42 * DAY, reason: null, seats: 0, now: T0, changesAt: T0 + 42 * DAY }, token: 'none', failure: null, household: false, tvId: TV_ID }]);
+    expect(result).toEqual({ status: trialAt(T0), token: 'fresh', failure: null, household: false, tvId: TV_ID });
     // `code` (step 73a) and `householdId` (step 74a2): none kept here.
     expect(await client.call('code')).toBeNull();
     expect(await client.call('householdId')).toBeNull();

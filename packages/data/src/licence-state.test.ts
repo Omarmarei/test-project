@@ -186,6 +186,23 @@ describe('licenceStatus', () => {
     });
   });
 
+  describe('a blocked TV (the server’s `locked` token with `blocked`, step 94c4)', () => {
+    const blocked: LicenceTokenDoc = { ...base, state: 'locked', blocked: true };
+
+    it('reads `blocked` while the token holds, on a TV with no trial too', () => {
+      expect(at(21 * DAY, blocked)).toEqual(view('locked', null, 'blocked', 2, 21 * DAY, HOLDS));
+      expect(licenceStatus({ policy: ON, token: blocked, first: FIRST, now: 21 * DAY, trial: false })).toEqual(view('locked', null, 'blocked', 2, 21 * DAY, HOLDS));
+    });
+
+    it('stays `blocked` past its hold (offline), where the rule locks and where it is off: only a later check ends it', () => {
+      expect(at(HOLDS, blocked)).toEqual(view('locked', null, 'blocked', 2, HOLDS, null));
+      expect(at(400 * DAY, blocked, OFF)).toEqual(view('locked', null, 'blocked', 2, 400 * DAY, null));
+      expect(licenceStatus({ policy: ON, token: blocked, first: FIRST, now: 400 * DAY, trial: false })).toEqual(view('locked', null, 'blocked', 2, 400 * DAY, null));
+      // A plain `locked` token past its hold is `unchecked`, as before.
+      expect(at(HOLDS, locked)).toEqual(view('locked', null, 'unchecked', 2, HOLDS, null));
+    });
+  });
+
   describe('a TV that never had a verified config (`neverOnlinePolicy()`, step 78x2)', () => {
     const NEVER = neverOnlinePolicy();
     const ENDS = FIRST + 42 * DAY;

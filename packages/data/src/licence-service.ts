@@ -81,6 +81,7 @@ import { LICENCE_PLATFORMS, LICENCE_PRODUCTS, PURCHASE_STORES, SAMSUNG_LIST_PAGE
 import type { PairStatus } from '@lablo/protocol/pairing';
 import { pairCode, pairProgressResponseSchema, pairTvKeyResponseSchema } from '@lablo/protocol/pairing';
 import { versionParts } from '@lablo/protocol/rules';
+import { tvIdLabel } from '@lablo/protocol/tv-id';
 import { BACKUP_MASTER_KEY, readMasterRecord, secretCheck } from './backup-master';
 import type { DeriveMaster } from './backup-service';
 import type { ByteRequest, ByteResponse, ByteTransport } from './bytes';
@@ -260,9 +261,10 @@ export type LicenceLinkProgress =
  * purchase: a receipt another household holds), a 404 for a join, the seats, a purchase or a
  * voucher (`unknown`: no household has the code, the seat is gone, no such voucher), a used
  * voucher (`used`, a 409), a website code locked to another country (`country`, a voucher's 403,
- * step 90e), a long answer, a bad token, or storage that can't keep the TV's key or its household.
+ * step 90e), a blocked TV (`blocked`, a 403 `{ error: 'blocked' }` at any route, step 94c4), a long
+ * answer, a bad token, or storage that can't keep the TV's key or its household.
  */
-export type LicenceFailure = 'network' | 'timeout' | 'status' | 'rate' | 'refused' | 'conflict' | 'unknown' | 'used' | 'country' | 'too-large' | 'bad-token' | 'storage';
+export type LicenceFailure = 'network' | 'timeout' | 'status' | 'rate' | 'refused' | 'conflict' | 'unknown' | 'used' | 'country' | 'blocked' | 'too-large' | 'bad-token' | 'storage';
 
 /** Where the state's token came from: this check, the cache, or none. */
 export type LicenceTokenSource = 'fresh' | 'cached' | 'none';
@@ -274,6 +276,8 @@ export interface LicenceResult {
   failure: LicenceFailure | null;
   /** A Lablo code is kept (step 73a): this TV made or joined a household, or a restore brought its code. */
   household: boolean;
+  /** This TV's ID (`tvIdLabel`, step 94c4) for the Licence page, About and the blocked screen; absent before it has keys (no licence policy, or storage that failed). */
+  tvId?: string;
 }
 
 /** Events the licence worker pushes. */
@@ -398,6 +402,11 @@ function parseJson(text: string): unknown {
   }
 }
 
+/** A 403's body says the TV is blocked (step 94c4: `{ error: 'blocked' }`, the panel's block or freeze). */
+function isBlocked(value: unknown): boolean {
+  return typeof value === 'object' && value !== null && (value as { error?: unknown }).error === 'blocked';
+}
+
 /**
  * A token (`{doc, sig}`, as sent or as kept) as this TV's verified doc, or `null`: the signature
  * against `tokenKeys` before anything reads the doc, then the protocol's schema and `tvIdHash`.
@@ -478,14 +487,16 @@ export class LicenceService {
       // A TV with no trial (step 78x1a) has none before its first token either; a choice that
       // couldn't be kept goes by what it would have chosen.
       let trial = true;
+      let tvId: string | null = null;
       if (policy !== null) {
         const keys = await this.keys(db, request);
         trial = keys !== null ? keys.trial : request.secret !== null || request.declined !== true;
         if (keys !== null) {
+          tvId = tvIdLabel(keys.keys.tvIdHash);
           token = readToken(await kvValue(db, LICENCE_TOKEN_KEY), policy.tokenKeys, keys.keys);
           if (token !== null) source = 'cached';
         }
-        if (onCached) onCached(this.result(policy, token, first, clock, source, null, household, trial));
+        if (onCached) onCached(this.result(policy, token, first, clock, source, null, household, trial, tvId));
         // A create keeps its household first: a code that can't be kept is never sent.
         const made = keys !== null && create ? (joining !== null ? { code: joining, key: await this.deriveHousehold(joining) } : await this.household(db)) : null;
         if (made !== null && joining === null) household = true;
@@ -496,12 +507,18 @@ export class LicenceService {
         } else if (buying !== null && paying === null) {
           failure = 'refused';
         } else {
-          const answer = made !== null ? await this.create(request, keys, made, request.household!.label, joining !== null) : paying !== null ? await this.purchase(request, keys, paying, buying!) : voucher !== null ? await this.redeem(request, keys, voucher) : await this.check(request, keys);
+          let answer = made !== null ? await this.create(request, keys, made, request.household!.label, joining !== null) : paying !== null ? await this.purchase(request, keys, paying, buying!) : voucher !== null ? await this.redeem(request, keys, voucher) : await this.check(request, keys);
+          // A blocked TV is refused at every route but the check (step 94c4), whose token says so: the lock shows it now.
+          const blocked = answer.failure === 'blocked';
+          if (blocked) {
+            answer = await this.check(request, keys);
+            failure = 'blocked';
+          }
           if (answer.failure !== null) {
             // A 404 names a household, a voucher or a code the server doesn't know; a voucher's 409 is one used up,
             // its 403 a website code locked to another country (step 90e).
             const named = joining !== null || buying !== null || voucher !== null;
-            failure = named && answer.status === 404 ? 'unknown' : voucher !== null && answer.status === 409 ? 'used' : voucher !== null && answer.status === 403 ? 'country' : answer.failure;
+            if (!blocked) failure = named && answer.status === 404 ? 'unknown' : voucher !== null && answer.status === 409 ? 'used' : voucher !== null && answer.status === 403 ? 'country' : answer.failure;
           } else {
             const value = parseJson(answer.text);
             const doc = readToken(value, policy.tokenKeys, keys.keys);
@@ -512,7 +529,8 @@ export class LicenceService {
               source = 'fresh';
               fresh = value;
               clock = advanceClock(clock, request.counted, doc.serverNow);
-              if (made !== null && joining !== null) {
+              // A refused join (blocked) keeps no code.
+              if (made !== null && joining !== null && !blocked) {
                 if (await this.keepHousehold(db, made)) household = true;
                 else failure = 'storage';
               }
@@ -520,19 +538,21 @@ export class LicenceService {
           }
         }
       } else {
-        if (onCached) onCached(this.result(null, null, first, clock, source, null, household, trial));
+        if (onCached) onCached(this.result(null, null, first, clock, source, null, household, trial, tvId));
         // No key could verify the token of a create, a purchase or a voucher.
         if (create || buying !== null || voucher !== null) failure = 'refused';
       }
       await this.keep(db, clock, keptFirst === null ? first : null, fresh);
-      return this.result(policy, token, first, clock, source, failure, household, trial);
+      return this.result(policy, token, first, clock, source, failure, household, trial, tvId);
     } finally {
       db.close();
     }
   }
 
-  private result(policy: PolicyLicence | null, token: LicenceTokenDoc | null, first: number, clock: LicenceClock, source: LicenceTokenSource, failure: LicenceFailure | null, household: boolean, trial: boolean): LicenceResult {
-    return { status: licenceStatus({ policy, token, first, now: trustedNow(clock, this.clock.now()), trial }), token: source, failure, household };
+  private result(policy: PolicyLicence | null, token: LicenceTokenDoc | null, first: number, clock: LicenceClock, source: LicenceTokenSource, failure: LicenceFailure | null, household: boolean, trial: boolean, tvId: string | null): LicenceResult {
+    const result: LicenceResult = { status: licenceStatus({ policy, token, first, now: trustedNow(clock, this.clock.now()), trial }), token: source, failure, household };
+    if (tvId !== null) result.tvId = tvId;
+    return result;
   }
 
   /**
@@ -829,8 +849,9 @@ export class LicenceService {
     }
     opened(response);
     const status = response.status;
-    // A 409's body is read too: a removal's says when one more is allowed (step 78x4).
-    if (status !== 200 && status !== 409) {
+    // A 409's body is read too: a removal's says when one more is allowed (step 78x4); a 403's says
+    // whether the TV is blocked (step 94c4) or a code is locked to another country.
+    if (status !== 200 && status !== 409 && status !== 403) {
       response.cancel();
       return { failure: status === 429 ? 'rate' : status === 400 || status === 401 || status === 413 ? 'refused' : 'status', status };
     }
@@ -843,12 +864,12 @@ export class LicenceService {
         length += chunk.length;
         if (length > LICENCE_ANSWER_MAX_BYTES) {
           response.cancel();
-          return { failure: status === 409 ? 'conflict' : 'too-large', status };
+          return { failure: status === 409 ? 'conflict' : status === 403 ? 'status' : 'too-large', status };
         }
         chunks.push(chunk);
       }
     } catch {
-      return { failure: status === 409 ? 'conflict' : 'network', status };
+      return { failure: status === 409 ? 'conflict' : status === 403 ? 'status' : 'network', status };
     }
     const bytes = new Uint8Array(length);
     let at = 0;
@@ -857,6 +878,7 @@ export class LicenceService {
       at += chunks[i]!.length;
     }
     const text = new TextDecoder('utf-8').decode(bytes);
+    if (status === 403) return { failure: isBlocked(parseJson(text)) ? 'blocked' : 'status', status, text };
     return status === 409 ? { failure: 'conflict', status, text } : { failure: null, text };
   }
 }

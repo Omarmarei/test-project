@@ -17,6 +17,8 @@
  * - **A TV with no trial** (step 78x1b) reads `no-trial` where the server's `locked` token or its
  *   own count locks it. A trial's or a pass's end (`over`) and a token past its hold (`unchecked`)
  *   read as for any TV.
+ * - **A blocked TV** (RELAY step 94c4): the server's `locked` token with `blocked` reads `blocked`,
+ *   while the token holds and past its hold too, under any licence policy: only a later check ends it.
  * - **A TV that never had a verified config** (step 78x2): main gives `neverOnlinePolicy()`, so it
  *   counts 42 days from its first start, then `locked` (`unchecked`), even with no trial: no rule
  *   reached it.
@@ -38,10 +40,10 @@ export type LicenceViewState = 'trial' | 'licensed' | 'locked' | 'exempt';
 
 /**
  * Why a TV is locked: the trial or the pass is over (or the server says so), no check answered for
- * too long, or a TV with no free trial (step 78x1b: "Not now" to its ID) is locked by the server or
- * its own count.
+ * too long, a TV with no free trial (step 78x1b: "Not now" to its ID) is locked by the server or
+ * its own count, or the server blocked it (step 94c4: the panel's block or freeze).
  */
-export type LicenceLockReason = 'over' | 'unchecked' | 'no-trial';
+export type LicenceLockReason = 'over' | 'unchecked' | 'no-trial' | 'blocked';
 
 export interface LicenceStatus {
   state: LicenceViewState;
@@ -126,7 +128,7 @@ function fromToken(token: LicenceTokenDoc, now: number, holds: number, refused: 
     found.kind = licence.kind;
     return withCode(found, code);
   }
-  if (token.state === 'locked') return withCode(status('locked', null, refused, seats, now, holds), code);
+  if (token.state === 'locked') return withCode(status('locked', null, token.blocked === true ? 'blocked' : refused, seats, now, holds), code);
   return withCode(status('exempt', null, null, seats, now, holds), code);
 }
 
@@ -141,7 +143,7 @@ export function licenceStatus(input: LicenceStatusInput): LicenceStatus {
     if (now < holds) return fromToken(token, now, holds, noTrial ? 'no-trial' : 'over');
     // The server's lock (a `trial` or `locked` token) outlives a config whose country has it off (step 78x3).
     if (policy.lockFrom === null && token.state !== 'trial' && token.state !== 'locked') return status('exempt', null, null, token.seats, now, null);
-    return status('locked', null, 'unchecked', token.seats, now, null);
+    return status('locked', null, token.state === 'locked' && token.blocked === true ? 'blocked' : 'unchecked', token.seats, now, null);
   }
   if (policy.lockFrom === null) return status('exempt', null, null, 0, now, null);
   const ends = trialEndsAt(input.first, policy.lockFrom, noTrial ? 0 : policy.trialDays);
