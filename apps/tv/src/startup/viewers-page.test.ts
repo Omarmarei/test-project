@@ -96,8 +96,8 @@ function setup(options: Partial<ViewersOptions> = {}) {
   const nav = createNavigator({ root: { id: 'settings', zones: [{ kind: 'list', id: 'items', axis: 'vertical', count: 5 }] }, rootBack: 'platform-back', exit: () => undefined, exitDialog: () => undefined });
   const engine = new FakeEngine();
   const restart = vi.fn();
-  /** The pad's calls, by purpose, each with its `done`. */
-  const asked: Array<{ purpose: 'ask' | 'choose'; done: () => void }> = [];
+  /** The pad's calls (and the login check's), by purpose, each with its `done`. */
+  const asked: Array<{ purpose: 'ask' | 'choose' | 'check'; done: () => void }> = [];
   let ids = 0;
   const page = createViewersPage({
     nav,
@@ -106,7 +106,11 @@ function setup(options: Partial<ViewersOptions> = {}) {
     find: () => null,
     several: true,
     restart,
-    pad: { ask: (done) => void asked.push({ purpose: 'ask', done }), choose: (done) => void asked.push({ purpose: 'choose', done }) },
+    pad: {
+      ask: (done) => void asked.push({ purpose: 'ask', done }),
+      choose: (done) => void asked.push({ purpose: 'choose', done }),
+      check: (matched) => void asked.push({ purpose: 'check', done: matched }),
+    },
     newId: () => `new${(ids += 1)}`,
     ...options,
   });
@@ -204,25 +208,48 @@ describe('Settings › "Viewers" (step 81d1)', () => {
     expect([t.page.failed.value, t.engine.reads]).toEqual([true, 2]);
   });
 
-  it('"Set as kids" while no PIN is set: a new PIN first; kept, the edit; Back on the pad, nothing', async () => {
+  it('"Set as kids" while no PIN is set: a source\'s login first, then a new PIN; kept, the edit; Back on either, nothing (step 81i)', async () => {
     const t = setup();
     t.engine.pin = false;
     t.page.open();
     await flush();
     t.pick(1);
     await t.press('actions', 2);
-    expect([t.nav.top.id, t.asked.map((a) => a.purpose), t.engine.edits.length]).toEqual([VIEWERS_SCREEN, ['choose'], 0]);
-    // (Back on the pad: `done` never comes, and the page is as it was.)
+    // The login check alone: no pad before it matched.
+    expect([t.nav.top.id, t.asked.map((a) => a.purpose), t.engine.edits.length]).toEqual([VIEWERS_SCREEN, ['check'], 0]);
+    // (A failed check, or Back on it, or "No login to check": `matched` never comes, the viewer stays adult with no PIN.)
     t.pick(1);
     await t.press('actions', 2);
     t.asked[1]!.done();
-    expect([t.nav.top.id, t.engine.edits.map((e) => e.change)]).toEqual([VIEWERS_SCREEN, [{ op: 'kind', id: 'zed', kind: 'kids' }]]);
+    expect([t.asked.map((a) => a.purpose), t.engine.edits.length]).toEqual([['check', 'check', 'choose'], 0]);
+    // (Back on the pad: `done` never comes, and the page is as it was.)
+    t.pick(1);
+    await t.press('actions', 2);
+    t.asked[3]!.done();
+    t.asked[4]!.done();
+    expect([t.nav.top.id, t.asked.map((a) => a.purpose), t.engine.edits.map((e) => e.change)]).toEqual([VIEWERS_SCREEN, ['check', 'check', 'choose', 'check', 'choose'], [{ op: 'kind', id: 'zed', kind: 'kids' }]]);
     // The PIN is set now: the read after the change says so, and kids asks nothing more.
     t.engine.pin = true;
     await t.engine.answer(false);
     t.pick(1);
     await t.press('actions', 2);
-    expect([t.asked.length, t.engine.edits.length]).toEqual([2, 2]);
+    expect([t.asked.length, t.engine.edits.length]).toEqual([5, 2]);
+  });
+
+  it("drops the login check's answer once the page closed or was disposed (step 81i)", async () => {
+    for (const end of ['close', 'dispose'] as const) {
+      const t = setup();
+      t.engine.pin = false;
+      t.page.open();
+      await flush();
+      t.pick(1);
+      await t.press('actions', 2);
+      if (end === 'close') await t.back();
+      else t.page.dispose();
+      t.asked[0]!.done();
+      await flush();
+      expect([t.asked.map((a) => a.purpose), t.engine.edits]).toEqual([['check'], []]);
+    }
   });
 
   it('"Set as adult" asks the PIN first while one is set (nothing until it is right), and nothing while none is', async () => {

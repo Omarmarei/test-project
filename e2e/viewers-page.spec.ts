@@ -1,6 +1,6 @@
 import { mkdirSync } from 'node:fs';
 import path from 'node:path';
-import type { Page } from '@playwright/test';
+import type { Locator, Page } from '@playwright/test';
 import { expect, test } from '@playwright/test';
 import type { MockServer } from '../apps/mock-provider/src/server';
 import { P, U, listen, mock } from '../apps/mock-provider/test/helpers';
@@ -22,8 +22,9 @@ import { misfits } from './text-fit';
  * "Main viewer · Watching now", and "Add a viewer"; a viewer added by name takes the first colour
  * free; rename and colour from its menu; Back starts the app again on the plain address now that
  * the TV has two viewers, and the picker asks; Remove (after its question) and Back start again
- * with one viewer: no picker, no header button. "Set as kids" with no PIN set asks a new one first
- * (Back on the pad changes nothing), and "Set as adult" asks it (step 81d2a). A kids viewer's
+ * with one viewer: no picker, no header button. "Set as kids" with no PIN set asks the source's
+ * login first (step 81i: Back on it changes nothing), then a new PIN, and "Set as adult" asks the
+ * PIN (step 81d2a). A kids viewer's
  * "What they can watch" asks the PIN, then lists its own list and every group but the adult one
  * (live, movies, series); a list and a group allowed, the kids viewer picked sees that group alone
  * and the list's channel from another group (step 81d2b). With "Larger text", the page, each
@@ -112,6 +113,16 @@ async function allowSettled(page: Page, count: number): Promise<void> {
 }
 
 const text = (page: Page, testId: string): Promise<string> => page.getByTestId(testId).innerText();
+
+/** OK on the focused field of the PIN's login check, `value` typed over what it held, OK again. */
+async function typeIn(remote: RemoteDriver, root: Locator, field: string, value: string): Promise<void> {
+  await remote.press('OK');
+  await expect(root).toHaveAttribute('data-editing', `source-login-${field}`);
+  await remote.page.keyboard.press('Control+A');
+  await remote.page.keyboard.type(value);
+  await remote.press('OK');
+  await expect(root).toHaveAttribute('data-editing', '');
+}
 
 const PIN = '2468';
 
@@ -260,20 +271,28 @@ for (const { locale, tag } of [
       await remote.go('DOWN', 'viewer-menu/actions/2');
     }
 
-    await test.step('"Set as kids" with no PIN: the pad asks a new one; Back on it changes nothing', async () => {
+    await test.step('"Set as kids" with no PIN: the source\'s login first, no pad (step 81i); Back on it changes nothing', async () => {
       await remote.go('DOWN', 'viewer-list/rows/1');
       await kindAction();
       await expect(page.getByTestId('viewer-menu-kids')).toContainText(words['viewers.makeKids']);
-      await remote.go('OK', 'pin/pad/0');
-      expect((await pad(page)).purpose).toBe('set');
+      await remote.go('OK', 'pin-check/fields/1');
+      await expect(page.getByTestId('source-login-server').locator('input')).toHaveValue(`http://${host}`);
+      await expect(page.getByTestId('pin')).toHaveCount(0);
       await remote.go('BACK', 'viewer-list/rows/1');
       await pageSettled(page, 2);
       await expect(page.getByTestId('viewers-row-1')).toHaveAttribute('data-kind', 'adult');
     });
 
-    await test.step('the new PIN typed twice: Zed is a kids viewer', async () => {
+    await test.step('the right login, then the new PIN typed twice: Zed is a kids viewer', async () => {
+      const screen = page.getByTestId('settings-screen');
       await kindAction();
+      await remote.go('OK', 'pin-check/fields/1');
+      await typeIn(remote, screen, 'username', U);
+      await remote.expectFocus('pin-check/fields/2');
+      await typeIn(remote, screen, 'password', P);
+      await remote.go('DOWN', 'pin-check/actions/0');
       await remote.go('OK', 'pin/pad/0');
+      expect((await pad(page)).purpose).toBe('set');
       await typePin(remote, PIN);
       await expect(page.getByTestId('pin')).toHaveAttribute('data-purpose', 'again');
       await typePin(remote, PIN);
