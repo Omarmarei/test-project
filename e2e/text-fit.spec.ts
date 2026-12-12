@@ -23,7 +23,7 @@ import { restartWith } from './profile-edit';
 import { toRemindable } from './reminder-clock';
 import { RemoteDriver } from './remote-driver';
 import { chooseAll } from './search-steps';
-import { SETTINGS_ROWS, openSettings, settingsRow, toSettingsRow } from './settings-rows';
+import { SETTINGS_FIRST, SETTINGS_ROWS, fromSettingsRow, openSettings, settingsRow, toSettingsRow } from './settings-rows';
 import type { Misfit } from './text-fit';
 import { misfits } from './text-fit';
 
@@ -60,7 +60,8 @@ import { misfits } from './text-fit';
  * "Licence", and its page (the trial, "Check now" failing, a pass with two TVs; step 73a: "Make a
  * Lablo code" failing, then the code screen); then the lock card
  * (step 72c: "Check now" failing, "Exit Lablo?" over it, the longer line of a TV not checked, and
- * step 78x1b's longest, a TV with no free trial). At
+ * step 78x1b's longest, a TV with no free trial; step 94c4: a blocked TV's card with its TV ID,
+ * its Licence page and About's page with the ID). At
  * each look at the player no button of the info bar may reach into its padding (`misfits` measures
  * a box's border, not its padding). Screenshots: artifacts/screenshots/text-fit/.
  * "Check the connection" opens with a config naming the test stream and the speed test file (step
@@ -1140,6 +1141,36 @@ for (const { locale, tag } of [
             await remote.go('BACK', 'licence-exit/buttons/0');
             await look('licence-lock-exit');
             await remote.go('OK', 'licence-lock/actions/2');
+            // A blocked TV (step 94c4): its card ("This TV is blocked", French `licence.blocked` the
+            // longest line, the TV ID; "Check now" and Settings), Settings › Licence (why, the ID,
+            // "Check now" and Close) and About's page with the ID; then back on the card's "Check now".
+            config.licence.next = { state: 'locked', blocked: true };
+            await remote.press('OK');
+            await expect(page.getByTestId('licence-lock')).toHaveAttribute('data-reason', 'blocked', { timeout: 15_000 });
+            await expect.poll(() => focus(page), { timeout: 10_000 }).toBe('licence-lock/actions/0');
+            await expect(page.getByTestId('licence-lock-tv-id')).toBeVisible();
+            // (The walk wrote over the line's text above, so Preact no longer updates that box: its line written in.)
+            await page.evaluate((line) => {
+              document.querySelector('[data-testid=licence-lock-line]')!.textContent = line;
+            }, CATALOG[tag]['licence.blocked']);
+            await look('licence-lock-blocked');
+            await remote.go(next, 'licence-lock/actions/1');
+            await remote.go('OK', SETTINGS_FIRST);
+            await fromSettingsRow(remote, SETTINGS_ROWS[0]!, 'licence');
+            await remote.go('OK', 'licence/actions/0');
+            await expect(page.getByTestId('licence')).toHaveAttribute('data-reason', 'blocked');
+            await expect(page.getByTestId('licence-tv-id')).toBeVisible();
+            await look('settings-licence-blocked');
+            await remote.go('BACK', settingsRow('licence'));
+            await fromSettingsRow(remote, 'licence', 'about');
+            await remote.go('OK', 'about/rows/0');
+            await remote.go('OK', 'about-info/actions/0');
+            await expect(page.getByTestId('about-tv-id')).toBeVisible();
+            await look('settings-about-info');
+            await remote.go('BACK', 'about/rows/0');
+            await remote.go('BACK', settingsRow('about'));
+            await remote.go('BACK', 'licence-lock/actions/1');
+            await remote.go(tag === 'ar' ? 'RIGHT' : 'LEFT', 'licence-lock/actions/0');
             config.licence.next = { state: 'trial', trialEnds: Date.now() + 42 * 86_400_000 };
             await remote.press('OK');
             await expect.poll(() => focus(page), { timeout: 15_000 }).toMatch(/^live\//);
