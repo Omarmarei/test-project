@@ -148,6 +148,7 @@ export const PARTS = {
     config: 'tv',
     files: [
       'e2e/zz-retry-seed.spec.ts',
+      'e2e/zz-fail-seed.spec.ts',
       'e2e/accessibility.spec.ts',
       'e2e/backup.spec.ts',
       'e2e/buffering.spec.ts',
@@ -253,6 +254,12 @@ if (process.argv[1] !== undefined && resolve(process.argv[1]) === fileURLToPath(
     process.stdout.write(`> ${[program, ...args].join(' ')}\n`);
     // pnpm is a .cmd file on Windows, which only a shell starts.
     const result = spawnSync(program ?? '', args, { stdio: 'inherit', shell: program === 'pnpm' && process.platform === 'win32' });
+    // SCRATCH (step 95b, never merged): the job summary's file as the runner will upload it.
+    const summaryFile = process.env.GITHUB_STEP_SUMMARY;
+    if (summaryFile !== undefined && summaryFile !== '') {
+      const { existsSync, readFileSync } = await import('node:fs');
+      process.stdout.write(`=== GITHUB_STEP_SUMMARY ===\n${existsSync(summaryFile) ? readFileSync(summaryFile, 'utf8') : '(no file)'}\n=== end ===\n`);
+    }
     if (result.status !== 0) process.exit(result.status ?? 1);
   }
 }
