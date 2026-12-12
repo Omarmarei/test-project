@@ -3789,7 +3789,11 @@ Decisions 1 and 2 apply from leg 481 on. Decision 3 applies once 95b is merged.
           - dry: in a rolled-back transaction, the 9 tables, the role with no login or power, the pinned grants and both audit triggers, then nothing left;
           - **applied** with `prisma migrate deploy` at 13:12 UTC: `20261211140000_admin_tables`;
           - verify: the same facts as the dry run, and `_prisma_migrations`.
-        - **Left:** Omar's runbook steps 2-7 (the roles' passwords, Vercel, DNS and Access, the token, enrolling, the codes). Then Claude checks both roles by query (login on, nothing else changed) and runs the live checks (Access's login page, 403 on `*.vercel.app`, the login page with Access, the certificate). Then tick 94a5.
+        - **Step 2 done (Omar, 2026-12-12 ~13:25 UTC, Neon's SQL Editor + Console reset; the branches are named `production`).** Checked from here:
+          - `lablo_admin_app` and `lablo_admin` both log in, and neither has any other power or role membership;
+          - `lablo_admin` still has SELECT on 17/17 tables and nothing else;
+          - the chat's throwaway password is refused for both (`artifacts/489-tools/throwaway-login.cjs`).
+        - **Left:** Omar's runbook steps 3-7 (Vercel, DNS and Access, the token, enrolling, the codes). Then Claude checks both roles by query (login on, nothing else changed) and runs the live checks (Access's login page, 403 on `*.vercel.app`, the login page with Access, the certificate). Then tick 94a5.
   - [ ] 94b. **Find and support desk** (3-4 legs): search, the household page, the support-report viewer, the CLI's actions ported (reissue re-seals), erase and data requests.
   - [ ] 94c. **TVs, countries, blocking and abuse** (5-6 legs): the TV ID, countries and `TvCountry` (the write-load check), VPN signs and the range list, block and freeze (server refusals, `locked` + `blocked`, the TV screen), abuse counters and the watch list, the legal text. Assumptions: the LG region call and its ACG group; a VPN range list whose licence allows bundling.
   - [ ] 94d. **Activation codes** (3 legs): voucher batches, sealed codes and reveal, key id and rotation, tracking, CSV and cards, redeem-by.
