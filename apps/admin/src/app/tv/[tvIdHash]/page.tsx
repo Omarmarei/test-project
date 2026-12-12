@@ -2,22 +2,26 @@ import { tvDesk } from '@lablo/web/admin';
 import { notFound } from 'next/navigation';
 import { DESK_KEY, panelMainDb } from '../../../server/desk';
 import { requirePageSession } from '../../../server/guarded';
-import { DeskTable, LicenceTable, Mono, licenceText, yesNo } from '../../../ui/DeskParts';
+import { DeskTable, LicenceTable, Mono, PaymentIssueTable, licenceText, yesNo } from '../../../ui/DeskParts';
+import { DeskWrite } from '../../../ui/DeskWrite';
 import { when } from '../../../ui/format';
 import { WORDS } from '../../../ui/words';
 
 /**
  * A TV on the desk (RELAY step 94b1): its trial row and its own licences, for a TV with no
- * household; a TV with a seat links to its household's page, which shows it with the rest.
+ * household; a TV with a seat links to its household's page, which shows it with the rest. Step
+ * 94c3b adds what its checks recorded (94c2), its countries, its refused payments, and Block or
+ * Unblock (a `DeskWrite`: a preview, then the write with a reason).
  */
 export default async function TvPage({ params }: { readonly params: Promise<{ readonly tvIdHash: string }> }) {
   await requirePageSession();
   const { tvIdHash } = await params;
   const desk = DESK_KEY.test(tvIdHash) ? await tvDesk(panelMainDb(), tvIdHash, Date.now()) : null;
   if (desk === null) notFound();
+  const words = WORDS.tv;
   return (
     <main className="admin-main">
-      <h1>{WORDS.tv.heading}</h1>
+      <h1>{words.heading}</h1>
       <p>
         <Mono>{desk.tvIdHash}</Mono>
       </p>
@@ -25,10 +29,10 @@ export default async function TvPage({ params }: { readonly params: Promise<{ re
         <a href="/">{WORDS.desk.back}</a>
       </p>
       {desk.householdId === null ? (
-        <p data-testid="tv-household">{WORDS.tv.noHousehold}</p>
+        <p data-testid="tv-household">{words.noHousehold}</p>
       ) : (
         <p data-testid="tv-household">
-          {WORDS.tv.inHousehold}{' '}
+          {words.inHousehold}{' '}
           <a className="admin-mono" href={`/household/${desk.householdId}`}>
             {desk.householdId}
           </a>
@@ -36,13 +40,39 @@ export default async function TvPage({ params }: { readonly params: Promise<{ re
       )}
       <DeskTable
         testId="tv-facts"
-        columns={WORDS.tv.facts}
+        columns={words.facts}
         rows={[
           [
             <Mono key="id" whole>
               {desk.tvId}
             </Mono>, desk.platform, when(desk.firstSeen), when(desk.lockFrom), desk.lockCountry ?? WORDS.desk.dash, yesNo(desk.noTrial), licenceText(desk.cover)]]}
       />
+
+      <h2>{words.checksHeading}</h2>
+      <DeskTable
+        testId="tv-checks"
+        columns={words.checks}
+        rows={[[when(desk.blockedAt), when(desk.lastCheckAt), desk.lastAppVersion ?? WORDS.desk.dash, desk.country ?? WORDS.desk.dash, desk.storeCountry ?? WORDS.desk.dash, when(desk.vpnSeenAt)]]}
+      />
+
+      <h2>{words.blockHeading}</h2>
+      {desk.householdFrozenAt === null ? null : <p data-testid="tv-frozen">{words.householdFrozen(when(desk.householdFrozenAt))}</p>}
+      {desk.blockedAt === null ? (
+        <DeskWrite write="block" target={{ tvIdHash: desk.tvIdHash }} label={WORDS.deskWrite.block} testId="block" />
+      ) : (
+        <DeskWrite write="unblock" target={{ tvIdHash: desk.tvIdHash }} label={WORDS.deskWrite.unblock} testId="unblock" />
+      )}
+
+      <h2>{words.countriesHeading}</h2>
+      {desk.countries.length === 0 ? (
+        <p>{words.noCountries}</p>
+      ) : (
+        <DeskTable testId="tv-countries" columns={words.countryColumns} rows={desk.countries.map((row) => [row.country, when(row.firstSeen), when(row.lastSeen), String(row.checks)])} />
+      )}
+
+      <h2>{WORDS.household.issuesHeading}</h2>
+      <PaymentIssueTable issues={desk.paymentIssues} />
+
       <h2>{WORDS.household.licencesHeading}</h2>
       <LicenceTable licences={desk.licences} />
     </main>

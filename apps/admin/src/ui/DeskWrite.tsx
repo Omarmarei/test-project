@@ -14,12 +14,16 @@
 import { useRouter } from 'next/navigation';
 import { useState } from 'react';
 import {
+  blockAction,
+  blockPreviewAction,
   codeMailAction,
   codeMailPreviewAction,
   eraseAction,
   erasePreviewAction,
   forgetAction,
   forgetPreviewAction,
+  freezeAction,
+  freezePreviewAction,
   refundAction,
   refundPreviewAction,
   reissueAction,
@@ -28,6 +32,10 @@ import {
   removalsResetPreviewAction,
   seatRemoveAction,
   seatRemovePreviewAction,
+  unblockAction,
+  unblockPreviewAction,
+  unfreezeAction,
+  unfreezePreviewAction,
   voucherCloseAction,
   voucherClosePreviewAction,
 } from '../app/actions';
@@ -47,6 +55,10 @@ const CALLS: Readonly<Record<WriteName, { readonly preview: Call<PreviewAnswer>;
   resend: { preview: codeMailPreviewAction, write: codeMailAction },
   erase: { preview: erasePreviewAction, write: eraseAction },
   forget: { preview: forgetPreviewAction, write: forgetAction },
+  block: { preview: blockPreviewAction, write: blockAction },
+  unblock: { preview: unblockPreviewAction, write: unblockAction },
+  freeze: { preview: freezePreviewAction, write: freezeAction },
+  unfreeze: { preview: unfreezePreviewAction, write: unfreezeAction },
 };
 
 const words = WORDS.deskWrite;
@@ -66,6 +78,8 @@ const REASONS: Readonly<Record<Exclude<DoAnswer, { readonly ok: true }>['reason'
   'no-mail': words.noMail,
   'no-blobs': words.noBlobs,
   'blob-failed': words.blobFailed,
+  frozen: words.frozen,
+  already: words.already,
 };
 
 /** A code as the site prints it: groups of four. */

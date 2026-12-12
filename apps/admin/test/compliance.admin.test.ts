@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import type { MainDb } from '@lablo/web/admin';
-import { createMainDb, MemoryBlobStore, recipientHash } from '@lablo/web/admin';
+import { createMainDb, eraseHouseholdIn, MemoryBlobStore, recipientHash } from '@lablo/web/admin';
 import { PrismaPg } from '@prisma/adapter-pg';
 import pg from 'pg';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, inject, it, vi } from 'vitest';
@@ -93,8 +93,14 @@ const blobKey = (householdId: string, slot: string, blob: string) => `sync/${hou
 const HOUSE_KEYS = SLOTS.map(({ slot, blob }) => blobKey(HOUSE, slot, blob));
 const OTHER_KEY = blobKey(OTHER, 'favs', 'blobOther1');
 
-/** Everything an erase of HOUSE deletes. */
-const ERASED = { blobs: 2, syncSlots: 2, buyerRows: 2, reminders: 1, paymentStarts: 1, licences: 2, seats: 2, households: 1 };
+/**
+ * Payments refused by a block or a freeze (step 94c3a), by their reference's hash: HOUSE's own, its
+ * TV 2's own purchase (no household), and one TV 2 made for the household beside it.
+ */
+const ISSUES = { house: sha('pi-house'), tvOwn: sha('pi-tv2-own'), other: sha('pi-tv2-other') };
+
+/** Everything an erase of HOUSE deletes (its payment issues are kept, unlinked: step 94c3b). */
+const ERASED = { blobs: 2, syncSlots: 2, buyerRows: 2, reminders: 1, paymentStarts: 1, paymentIssues: 2, licences: 2, seats: 2, households: 1 };
 
 beforeAll(async () => {
   adminOwner = new pg.Client({ connectionString: adminUrl });
@@ -130,6 +136,7 @@ async function seed(): Promise<void> {
   await owner.buyerReminder.deleteMany({ where: { owner: { in: houses } } });
   await owner.syncSlot.deleteMany({ where: { householdId: { in: houses } } });
   await owner.paymentStart.deleteMany({ where: { householdId: { in: houses } } });
+  await owner.paymentIssue.deleteMany({ where: { refHash: { in: Object.values(ISSUES) } } });
   await owner.licence.deleteMany({ where: { id: { in: LICENCES } } });
   await owner.seat.deleteMany({ where: { householdId: { in: houses } } });
   await owner.household.deleteMany({ where: { id: { in: houses } } });
@@ -152,6 +159,9 @@ async function seed(): Promise<void> {
   await owner.licence.create({ data: { id: 9401n, householdId: HOUSE, kind: 'home', store: 'voucher', receiptHash: 'voucher-9401', voucherHash: sha(ORDER_CODE), createdAt: ago(19) } });
   await owner.licence.create({ data: { id: 9402n, householdId: HOUSE, kind: 'upgrade', store: 'paymentwall', receiptHash: sha('pw-9402'), refundedAt: ago(4), createdAt: ago(5) } });
   await owner.paymentStart.create({ data: { householdId: HOUSE, tvIdHash: TV_1, createdAt: ago(2) } });
+  await owner.paymentIssue.create({ data: { kind: 'blocked', store: 'paymentwall', refHash: ISSUES.house, householdId: HOUSE, tvIdHash: TV_1, at: ago(3) } });
+  await owner.paymentIssue.create({ data: { kind: 'blocked', store: 'samsung', refHash: ISSUES.tvOwn, tvIdHash: TV_2, at: ago(3) } });
+  await owner.paymentIssue.create({ data: { kind: 'blocked', store: 'paymentwall', refHash: ISSUES.other, householdId: OTHER, tvIdHash: TV_2, at: ago(3) } });
   for (const { slot, blob } of SLOTS) await owner.syncSlot.create({ data: { householdId: HOUSE, slot, rev: 3, blob, size: 100, updatedAt: ago(1) } });
   await owner.syncSlot.create({ data: { householdId: OTHER, slot: 'favs', rev: 1, blob: 'blobOther1', size: 50, updatedAt: ago(1) } });
   // The erased household's buyer row, and the buyer row of the order whose code gave its licence.
@@ -234,6 +244,7 @@ async function houseLeft(): Promise<Record<string, number>> {
     buyerRows: await owner.buyerMail.count({ where: { id: { in: [BUYERS.houseRow, BUYERS.orderRow] } } }),
     reminders: await owner.buyerReminder.count({ where: { owner: HOUSE } }),
     paymentStarts: await owner.paymentStart.count({ where: { householdId: HOUSE } }),
+    paymentIssues: await owner.paymentIssue.count({ where: { OR: [{ householdId: HOUSE }, { householdId: null, tvIdHash: { in: [TV_1, TV_2] } }] } }),
     licences: await owner.licence.count({ where: { householdId: HOUSE } }),
     seats: await owner.seat.count({ where: { householdId: HOUSE } }),
     households: await owner.household.count({ where: { id: HOUSE } }),
@@ -241,6 +252,13 @@ async function houseLeft(): Promise<Record<string, number>> {
 }
 
 const NONE = Object.fromEntries(Object.keys(ERASED).map((key) => [key, 0]));
+
+/** The seeded payment issues' owners, by reference hash: every row stays, whatever an erase does. */
+async function issueOwners(): Promise<Record<string, [string | null, string | null]>> {
+  const rows = await owner.paymentIssue.findMany({ where: { refHash: { in: Object.values(ISSUES) } }, select: { refHash: true, householdId: true, tvIdHash: true } });
+  return Object.fromEntries(rows.map((row) => [row.refHash, [row.householdId, row.tvIdHash]]));
+}
+const SEEDED_OWNERS = { [ISSUES.house]: [HOUSE, TV_1], [ISSUES.tvOwn]: [null, TV_2], [ISSUES.other]: [OTHER, TV_2] };
 
 describe('erase a household (step 94b4)', () => {
   const target = { householdId: HOUSE };
@@ -261,6 +279,8 @@ describe('erase a household (step 94b4)', () => {
     expect(await owner.voucher.findUnique({ where: { codeHash: sha(ORDER_CODE) }, select: { uses: true } })).toStrictEqual({ uses: 1 });
     expect(await owner.syncSlot.count({ where: { householdId: OTHER } })).toBe(1);
     expect(await owner.buyerMail.count({ where: { id: { in: [BUYERS.forgetOrder, BUYERS.forgetHouse, BUYERS.keep] } } })).toBe(3);
+    // Its payment issue and its TV's own keep their rows without the household or the TV (step 94c3b); the one TV 2 made for the household beside it stays whole.
+    expect(await issueOwners()).toStrictEqual({ [ISSUES.house]: [null, null], [ISSUES.tvOwn]: [null, null], [ISSUES.other]: [OTHER, TV_2] });
     await expectAudited('household.erase', `household ${HOUSE}`, { counts: ERASED }, 'ok', { counts: ERASED, at: new Date(clock).toISOString() });
     // The household is gone: a second erase finds nothing.
     expect(await actions.erasePreviewAction({ target })).toStrictEqual({ ok: false, reason: 'not-found' });
@@ -296,6 +316,22 @@ describe('erase a household (step 94b4)', () => {
     expect(await actions.eraseAction({ target, counts: ERASED, reason: REASON })).toStrictEqual({ ok: false, reason: 'no-blobs' });
     expect(await owner.syncSlot.count({ where: { householdId: HOUSE } })).toBe(2);
     expect(await owner.household.count({ where: { id: HOUSE } })).toBe(1);
+  });
+
+  it('refuses a frozen household (unfreeze first, step 94c3b): at its preview, at its do, and under its lock for a freeze after the do’s read', async () => {
+    await owner.household.update({ where: { id: HOUSE }, data: { frozenAt: ago(1) } });
+    expect(await actions.erasePreviewAction({ target })).toStrictEqual({ ok: false, reason: 'frozen' });
+    expect(await actions.eraseAction({ target, counts: ERASED, reason: REASON })).toStrictEqual({ ok: false, reason: 'frozen' });
+    expect(await auditRows()).toStrictEqual([]);
+    // The transaction itself, as the panel's role: refused under the household's lock, before a blob or a row goes.
+    await expect(panel.$transaction((tx) => eraseHouseholdIn(tx, HOUSE, store(), clock, ERASED))).rejects.toMatchObject({ name: 'CountChanged', what: 'frozen', expected: 0, found: 1 });
+    expect(await houseLeft()).toStrictEqual(ERASED);
+    expect(store().keys()).toStrictEqual([...HOUSE_KEYS, OTHER_KEY].sort());
+    expect(await issueOwners()).toStrictEqual(SEEDED_OWNERS);
+    // Unfrozen, it erases.
+    await owner.household.update({ where: { id: HOUSE }, data: { frozenAt: null } });
+    expect(await actions.eraseAction({ target, counts: ERASED, reason: REASON })).toMatchObject({ ok: true, counts: ERASED });
+    expect(await houseLeft()).toStrictEqual(NONE);
   });
 });
 

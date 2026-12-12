@@ -321,7 +321,8 @@ test('the desk: search, the order, household and TV pages; a Lablo code leaves t
   await expect(page.getByTestId('removals')).toHaveText(WORDS.household.removals(1, 1));
   await expect(page.getByTestId('sync-use')).toContainText('2.0 KB');
   await expect(page.getByTestId('buyers')).toContainText(DESK_EMAIL);
-  await expect(page.getByTestId('not-recorded').locator('li')).toHaveCount(3);
+  await expect(page.getByTestId('household-frozen')).toHaveText(WORDS.household.notFrozen);
+  await expect(page.getByTestId('payment-issues')).toHaveText(WORDS.household.noIssues);
   await expect(page.getByTestId('timeline').locator('tbody tr').first()).toBeVisible();
   await shot(page, info, '8-desk-household');
 

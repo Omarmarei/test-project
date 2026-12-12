@@ -50,6 +50,15 @@ const POLICIES: Readonly<Record<string, 'public' | 'session' | 'write'>> = {
   forgetPreviewAction: 'session',
   forgetAction: 'write',
   emailHeldAction: 'write',
+  // Block a TV and freeze a household (step 94c3b).
+  blockPreviewAction: 'session',
+  blockAction: 'write',
+  unblockPreviewAction: 'session',
+  unblockAction: 'write',
+  freezePreviewAction: 'session',
+  freezeAction: 'write',
+  unfreezePreviewAction: 'session',
+  unfreezeAction: 'write',
   startAddPasskeyAction: 'write',
   addPasskeyAction: 'write',
 };

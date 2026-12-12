@@ -5,7 +5,7 @@
  */
 import type { CodeLicence, Licence } from '@lablo/protocol';
 import { tvIdLabel } from '@lablo/protocol';
-import type { DeskBuyer, DeskLicence } from '@lablo/web/admin';
+import type { DeskBuyer, DeskLicence, DeskPaymentIssue } from '@lablo/web/admin';
 import type { ReactNode } from 'react';
 import { when } from './format';
 import { WORDS } from './words';
@@ -96,6 +96,26 @@ export function LicenceTable({ licences }: { readonly licences: readonly DeskLic
             {tvIdOf(row.coversTvIdHash)}
           </Mono>
         ),
+      ])}
+    />
+  );
+}
+
+/** Payments refused by a block or a freeze (step 94c3a): paid at the store, no licence written. */
+export function PaymentIssueTable({ issues }: { readonly issues: readonly DeskPaymentIssue[] }) {
+  const words = WORDS.household;
+  if (issues.length === 0) return <p data-testid="payment-issues">{words.noIssues}</p>;
+  return (
+    <DeskTable
+      testId="payment-issues"
+      columns={words.issueColumns}
+      rows={issues.map((row) => [
+        <Mono key="id">{`#${String(row.id)}`}</Mono>,
+        row.kind,
+        row.store,
+        row.householdId === null ? WORDS.desk.dash : <a href={`/household/${row.householdId}`}>{words.ownerHousehold}</a>,
+        row.tvIdHash === null ? WORDS.desk.dash : <a href={`/tv/${row.tvIdHash}`}>{tvIdOf(row.tvIdHash)}</a>,
+        when(row.at),
       ])}
     />
   );

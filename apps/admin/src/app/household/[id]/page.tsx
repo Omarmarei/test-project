@@ -2,7 +2,7 @@ import { householdDesk } from '@lablo/web/admin';
 import { notFound } from 'next/navigation';
 import { DESK_KEY, panelMainDb } from '../../../server/desk';
 import { requirePageSession } from '../../../server/guarded';
-import { BuyerTable, DeskTable, LicenceTable, Mono, codeText, licenceText, yesNo } from '../../../ui/DeskParts';
+import { BuyerTable, DeskTable, LicenceTable, Mono, PaymentIssueTable, codeText, licenceText, yesNo } from '../../../ui/DeskParts';
 import { DeskWrite } from '../../../ui/DeskWrite';
 import { kilobytes, when } from '../../../ui/format';
 import { WORDS } from '../../../ui/words';
@@ -11,8 +11,8 @@ import { WORDS } from '../../../ui/words';
  * A household on the desk (RELAY step 94b1; docs/design/admin-panel.md "### 2. Find and support
  * desk"): its TVs, its licences and what counts now, its removals, its sync use, its buyer emails
  * and a timeline. Its writes (step 94b2: remove a TV or all, refund a licence, reset the removals)
- * are `DeskWrite`s: a preview, then the write with a reason; so is its erase (step 94b4). What no column records yet (the app's version, countries, VPN signs:
- * steps 94c and 94f) says so; nothing is made up.
+ * are `DeskWrite`s: a preview, then the write with a reason; so are its erase (step 94b4) and its
+ * Freeze or Unfreeze (step 94c3b), beside its TVs' checks and its refused payments.
  */
 export default async function HouseholdPage({ params }: { readonly params: Promise<{ readonly id: string }> }) {
   await requirePageSession();
@@ -50,6 +50,10 @@ export default async function HouseholdPage({ params }: { readonly params: Promi
             tv.lockCountry ?? WORDS.desk.dash,
             yesNo(tv.noTrial),
             licenceText(tv.cover),
+            when(tv.blockedAt),
+            when(tv.lastCheckAt),
+            tv.lastAppVersion ?? WORDS.desk.dash,
+            tv.country ?? WORDS.desk.dash,
           ])}
         />
       )}
@@ -105,14 +109,16 @@ export default async function HouseholdPage({ params }: { readonly params: Promi
         />
       )}
 
-      <h2>{words.notYetHeading}</h2>
-      <ul data-testid="not-recorded">
-        {words.notYet.map((what) => (
-          <li key={what}>
-            {what}: {WORDS.desk.notRecorded}
-          </li>
-        ))}
-      </ul>
+      <h2>{words.issuesHeading}</h2>
+      <PaymentIssueTable issues={desk.paymentIssues} />
+
+      <h2>{words.freezeHeading}</h2>
+      <p data-testid="household-frozen">{desk.frozenAt === null ? words.notFrozen : words.frozen(when(desk.frozenAt))}</p>
+      {desk.frozenAt === null ? (
+        <DeskWrite write="freeze" target={{ householdId: desk.id }} label={WORDS.deskWrite.freeze} testId="freeze" />
+      ) : (
+        <DeskWrite write="unfreeze" target={{ householdId: desk.id }} label={WORDS.deskWrite.unfreeze} testId="unfreeze" />
+      )}
 
       <h2>{words.timelineHeading}</h2>
       <DeskTable testId="timeline" columns={words.timelineColumns} rows={desk.timeline.map((entry) => [when(entry.at), entry.detail === '' ? words.timeline[entry.what] : `${words.timeline[entry.what]}: ${entry.detail}`])} />

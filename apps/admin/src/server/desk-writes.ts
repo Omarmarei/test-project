@@ -18,6 +18,7 @@ import { randomBytes } from 'node:crypto';
 import type { DeskMailOutcome, LicenceRef, MailSetup, MainDb, MainTx, ReceiptStore, WebOrderFound } from '@lablo/web/admin';
 import {
   BlobDeleteFailed,
+  blockScope,
   CountChanged,
   ERASE_TIMEOUT_MS,
   eraseHouseholdIn,
@@ -25,6 +26,9 @@ import {
   findHousehold,
   forgetEmailIn,
   forgetScope,
+  freezeScope,
+  setHouseholdFrozenIn,
+  setTvBlockedIn,
   normalEmail,
   recipientHash,
   findLicences,
@@ -60,13 +64,16 @@ export type Counts = Readonly<Record<string, number>>;
  * Why a write can't be made, at its preview or its do, with nothing written: a reissue's order is
  * refunded, unpaid or its code used (`reissueRefusal`); a mail asked for with no address given
  * (`no-buyer`), no sealed code held (`no-seal`), or no mail set up (`no-mail`: also a forget,
- * which needs the site's mail secret); an erase with no way to the sync blobs (`no-blobs`).
+ * which needs the site's mail secret); an erase with no way to the sync blobs (`no-blobs`) or of a
+ * frozen household (`frozen`: unfreeze first); a block, an unblock, a freeze or an unfreeze of a TV
+ * or household that is that way already (`already`, step 94c3b).
  */
-export type Refusal = 'refunded' | 'unpaid' | 'used' | 'no-buyer' | 'no-seal' | 'no-mail' | 'no-blobs';
+export type Refusal = 'refunded' | 'unpaid' | 'used' | 'no-buyer' | 'no-seal' | 'no-mail' | 'no-blobs' | 'frozen' | 'already';
 
 /**
  * A write's preview: its counts, the upgrades a refund would leave with no One beside them (licence
- * numbers), and what it warns of (an erase: `paidLicences`, `recentPayments`).
+ * numbers), and what it warns of (an erase: `paidLicences`, `recentPayments`; a block or an
+ * unblock: `frozenHousehold`; a freeze or an unfreeze: `blockedTvs`).
  */
 export type PreviewAnswer =
   | { readonly ok: true; readonly counts: Counts; readonly alone: readonly string[]; readonly notes?: Counts }
@@ -300,15 +307,16 @@ const RESEND: WriteSpec<{ readonly orderId: string }, { readonly orderId: string
  * refunded and of a payment started in the last 7 days. The answer and the audit's `after` are the
  * receipt: the counts and the date.
  */
-const ERASE: WriteSpec<{ readonly householdId: string }, { readonly householdId: string; readonly counts: Counts; readonly notes: Counts }> = {
+const ERASE: WriteSpec<{ readonly householdId: string }, { readonly householdId: string; readonly counts: Counts; readonly notes: Counts; readonly frozen: boolean }> = {
   action: 'household.erase',
-  keys: ['blobs', 'syncSlots', 'buyerRows', 'reminders', 'paymentStarts', 'licences', 'seats', 'households'],
+  keys: ['blobs', 'syncSlots', 'buyerRows', 'reminders', 'paymentStarts', 'paymentIssues', 'licences', 'seats', 'households'],
   parse: (target) => (typeof target.householdId === 'string' && DESK_KEY.test(target.householdId) ? { householdId: target.householdId } : null),
   resolve: async (db, { householdId }, now) => {
     const scope = await eraseScope(db, householdId, now);
-    return scope === null ? null : { householdId, counts: scope.counts, notes: scope.notes };
+    return scope === null ? null : { householdId, counts: scope.counts, notes: scope.notes, frozen: scope.frozen };
   },
-  refuse: () => (panelBlobs() === null ? 'no-blobs' : null),
+  // A frozen household's TVs would answer as before once their seats are gone (step 94c3b).
+  refuse: (found) => (found.frozen ? 'frozen' : panelBlobs() === null ? 'no-blobs' : null),
   notes: (found) => found.notes,
   auditTarget: (found) => `household ${found.householdId}`,
   count: (_db, found) => Promise.resolve(found.counts),
@@ -351,8 +359,63 @@ const FORGET: WriteSpec<{ readonly email: string }, { readonly email: string; re
   },
 };
 
+// --- Block a TV and freeze a household (step 94c3b) ----------------------------------------------------
+
+/**
+ * Blocks a TV (`blocked`) or unblocks it: its check answers `locked` + `blocked` and every TV route
+ * refuses it (step 94c3a). The preview counts the TV and warns when its household is frozen (it
+ * answers blocked then whatever its own block says).
+ */
+const blockWrite = (blocked: boolean): WriteSpec<{ readonly tvIdHash: string }, { readonly tvIdHash: string; readonly blocked: boolean; readonly frozen: boolean }> => ({
+  action: blocked ? 'tv.block' : 'tv.unblock',
+  keys: ['tvs'],
+  parse: (target) => (typeof target.tvIdHash === 'string' && DESK_KEY.test(target.tvIdHash) ? { tvIdHash: target.tvIdHash } : null),
+  resolve: async (db, { tvIdHash }) => {
+    const scope = await blockScope(db, tvIdHash);
+    return scope === null ? null : { tvIdHash, ...scope };
+  },
+  refuse: (found) => (found.blocked === blocked ? 'already' : null),
+  notes: (found): Counts => (found.frozen ? { frozenHousehold: 1 } : {}),
+  auditTarget: (found) => `tv ${found.tvIdHash}`,
+  count: () => Promise.resolve({ tvs: 1 }),
+  run: inTx(async (tx, found, expected, now) => ({ tvs: await setTvBlockedIn(tx, found.tvIdHash, blocked, now, expected.tvs ?? -1) })),
+});
+
+/**
+ * Freezes a household (`frozen`) or unfreezes it: every TV seated in it answers blocked while it is
+ * frozen. The preview counts the household and its seated TVs (checked again under its lock), and
+ * warns of those blocked on their own.
+ */
+const freezeWrite = (frozen: boolean): WriteSpec<{ readonly householdId: string }, { readonly householdId: string; readonly frozen: boolean; readonly tvs: number; readonly blockedTvs: number }> => ({
+  action: frozen ? 'household.freeze' : 'household.unfreeze',
+  keys: ['households', 'tvs'],
+  parse: (target) => (typeof target.householdId === 'string' && DESK_KEY.test(target.householdId) ? { householdId: target.householdId } : null),
+  resolve: async (db, { householdId }) => {
+    const scope = await freezeScope(db, householdId);
+    return scope === null ? null : { householdId, ...scope };
+  },
+  refuse: (found) => (found.frozen === frozen ? 'already' : null),
+  notes: (found): Counts => (found.blockedTvs > 0 ? { blockedTvs: found.blockedTvs } : {}),
+  auditTarget: (found) => `household ${found.householdId}`,
+  count: (_db, found) => Promise.resolve({ households: 1, tvs: found.tvs }),
+  run: inTx((tx, found, expected, now) => setHouseholdFrozenIn(tx, found.householdId, frozen, now, { households: expected.households ?? -1, tvs: expected.tvs ?? -1 })),
+});
+
 /** The desk's writes by name, for the actions (`src/app/actions.ts`). */
-export const DESK_WRITES = { refund: REFUND, voucher: VOUCHER, seats: SEATS, removals: REMOVALS, reissue: REISSUE, resend: RESEND, erase: ERASE, forget: FORGET } as const;
+export const DESK_WRITES = {
+  refund: REFUND,
+  voucher: VOUCHER,
+  seats: SEATS,
+  removals: REMOVALS,
+  reissue: REISSUE,
+  resend: RESEND,
+  erase: ERASE,
+  forget: FORGET,
+  block: blockWrite(true),
+  unblock: blockWrite(false),
+  freeze: freezeWrite(true),
+  unfreeze: freezeWrite(false),
+} as const;
 export type DeskWrite = keyof typeof DESK_WRITES;
 
 // --- The frame ----------------------------------------------------------------------------------

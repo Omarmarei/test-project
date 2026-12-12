@@ -14,6 +14,8 @@ export * from './desk';
 export * from './code-mail';
 // Erase a household, forget an email, and what is held about one (step 94b4).
 export * from './compliance';
+// Block a TV and freeze a household (step 94c3b).
+export * from './blocking';
 // The panel's alerts (step 94a3): the site's ntfy push, so the panel makes no request of its own.
 export type { AlertPush } from '../src/server/ntfy-alert';
 export { alertFrom } from '../src/server/ntfy-alert';

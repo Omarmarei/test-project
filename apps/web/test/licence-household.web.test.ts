@@ -6,6 +6,7 @@ import { LICENCE_DEV_SEED_LABEL, licenceTokenDocSchema, licenceTokenResponseSche
 import pg from 'pg';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, inject, it, vi } from 'vitest';
 import { leaks } from '../../../e2e/no-plaintext';
+import { setHouseholdFrozenIn, setTvBlockedIn } from '../admin/blocking';
 import * as checkRouteModule from '../src/app/v1/licence/check/route';
 import * as householdRouteModule from '../src/app/v1/licence/household/route';
 import * as redeemRouteModule from '../src/app/v1/licence/redeem/route';
@@ -1050,6 +1051,20 @@ describe('block and freeze (step 94c3a)', () => {
     await block(fresh, null);
     expect(tokenDoc(await check(tv, locked()))).toStrictEqual({ v: 1, tvIdHash: tv.tvIdHash, seats: 0, serverNow: clock, expiresAt: clock + WEEK, state: 'licensed', licence: { kind: 'home' } });
     expect(tokenDoc(await check(fresh, locked()))).toMatchObject({ state: 'trial' });
+  });
+
+  it('the panel’s block and freeze (step 94c3b, `admin/blocking.ts`): the next check answers `blocked`, and once undone the old answer', async () => {
+    const { tv, two, home, code } = await household();
+    expect(tokenDoc(await redeem(tv, code))).toMatchObject({ state: 'licensed', licence: { kind: 'home' } });
+    expect(await client.$transaction((tx) => setTvBlockedIn(tx, tv.tvIdHash, true, clock, 1))).toBe(1);
+    expect(tokenDoc(await check(tv))).toMatchObject({ state: 'locked', blocked: true });
+    expect(tokenDoc(await check(two))).toMatchObject({ state: 'licensed', licence: { kind: 'home' } });
+    expect(await client.$transaction((tx) => setTvBlockedIn(tx, tv.tvIdHash, false, clock, 1))).toBe(1);
+    expect(tokenDoc(await check(tv))).toMatchObject({ state: 'licensed', licence: { kind: 'home' } });
+    expect(await client.$transaction((tx) => setHouseholdFrozenIn(tx, home.householdId, true, clock, { households: 1, tvs: 2 }))).toStrictEqual({ households: 1, tvs: 2 });
+    for (const one of [tv, two]) expect(tokenDoc(await check(one))).toMatchObject({ state: 'locked', blocked: true });
+    expect(await client.$transaction((tx) => setHouseholdFrozenIn(tx, home.householdId, false, clock, { households: 1, tvs: 2 }))).toStrictEqual({ households: 1, tvs: 2 });
+    for (const one of [tv, two]) expect(tokenDoc(await check(one))).toMatchObject({ state: 'licensed', licence: { kind: 'home' }, seats: 2 });
   });
 
   it('answers every TV of a frozen household `blocked`, refuses a TV that names it (a new one gets no row), and gives the old answers back once unfrozen', async () => {
