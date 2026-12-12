@@ -861,6 +861,23 @@ describe('the page’s thanks and its Buy button', () => {
     expect(buttonsOf(plain).map(([id]) => id)).not.toContain('licence-buy');
     expect(textOf(byTestId(LicencePageView({ i18n: ar, view: view(), check: 'idle', clock: T0, button: () => idle, household: true, buy: true, bought: true }), 'licence-bought-line'))).toMatch(ARABIC);
   });
+
+  it('draws a blocked TV’s page (step 94c4): why, its TV ID, "Check now" and Close; no line about a code it can’t make', () => {
+    const blocked = view({ state: 'locked', ends: null, reason: 'blocked', tvId: '7KQ-2MD-X9F' });
+    const tree = LicencePageView({ i18n: en, view: blocked, check: 'idle', clock: T0, button: () => idle, household: true, buy: true });
+    expect(buttonsOf(tree).map(([id]) => id)).toEqual(['licence-check', 'licence-close']);
+    expect(textOf(byTestId(tree, 'licence-line'))).toBe(en.t('licence.blocked'));
+    expect(textOf(byTestId(tree, 'licence-tv-id'))).toBe("This TV's ID: 7KQ-2MD-X9F");
+    expect(byTestId(tree, 'licence-household-line')).toHaveLength(0);
+    // Seated in a household: its code's buttons and line stay.
+    const seated = LicencePageView({ i18n: en, view: { ...blocked, seats: 2, household: true }, check: 'idle', clock: T0, button: () => idle, household: true, buy: true });
+    expect(buttonsOf(seated).map(([id]) => id)).toEqual(['licence-check', 'licence-show', 'licence-tvs', 'licence-close']);
+    // (A seated, idle household's page has no household line either way.)
+    const unblocked = LicencePageView({ i18n: en, view: { ...blocked, reason: 'over' }, check: 'idle', clock: T0, button: () => idle, household: true, buy: true });
+    expect(byTestId(unblocked, 'licence-household-line')).toHaveLength(1);
+    // No keys yet: no ID line.
+    expect(byTestId(LicencePageView({ i18n: en, view: view(), check: 'idle', clock: T0, button: () => idle }), 'licence-tv-id')).toHaveLength(0);
+  });
 });
 
 describe('paidArrived (step 75a2: the licence a pingback store\'s purchase gives)', () => {

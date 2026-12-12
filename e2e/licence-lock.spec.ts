@@ -182,6 +182,82 @@ for (const { locale, tag } of [
     expect(errors).toEqual([]);
   });
 
+  test(`a blocked TV (step 94c4): its card with the TV ID and no Buy, still blocked offline past its hold, the ID on Licence and About, then a trial plays (${locale})`, async ({ page }) => {
+    test.setTimeout(180_000);
+    const errors = trackErrors(page);
+    const remote = new RemoteDriver(page);
+    // No days' grace: past its hold, a locked token that isn't blocked would read `unchecked`.
+    config.serve(devSignedAnswer(doc({ licence: lockingLicence(12, Date.now() - DAY, 0) })));
+    config.licence.next = { state: 'trial', trialEnds: Date.now() + 12 * DAY };
+    const live = await addXtreamAndWatch(remote, { host, username: U, password: P }, `locale=${locale}&api=${encodeURIComponent(config.origin)}`);
+    await settled(live);
+    await expect.poll(() => licence(page).then((v) => v?.state ?? null), { timeout: 20_000 }).toBe('trial');
+    const tvId = (await licence(page))?.tvId ?? '';
+    expect(tvId).toMatch(/^[0-9A-Z]{3}-[0-9A-Z]{3}-[0-9A-Z]{3}$/);
+    const idLine = words['licence.tvIdLine'].replace('{id}', tvId);
+
+    await test.step('the server says blocked: "This TV is blocked", why, the TV ID; only "Check now" and Settings, on "Check now"', async () => {
+      config.licence.next = { state: 'locked', blocked: true, holdMs: 6_000 };
+      await expect.poll(() => checkNow(page).then((v) => v?.reason ?? null), { timeout: 15_000 }).toBe('blocked');
+      await expect.poll(() => focus(page), { timeout: 15_000 }).toBe('licence-lock/actions/0');
+      await expect(page.getByTestId('licence-lock')).toHaveAttribute('data-reason', 'blocked');
+      expect(await text(page, 'licence-lock-title')).toBe(words['lock.blockedTitle']);
+      expect(await text(page, 'licence-lock-line')).toBe(words['licence.blocked']);
+      expect(await text(page, 'licence-lock-tv-id')).toBe(idLine);
+      await expect(page.getByTestId('lock-buy')).toHaveCount(0);
+      await expect(page.getByTestId('lock-have')).toHaveCount(0);
+      expect([await text(page, 'lock-check'), await text(page, 'lock-settings')]).toEqual([words['licence.check'], words['settings.open']]);
+      await expect(page.getByTestId('channels')).toHaveCount(0);
+      await page.screenshot({ path: path.join(SHOTS, `licence-lock-${tag}-blocked.png`) });
+    });
+
+    await test.step('offline past the token\'s hold: still blocked, not "couldn\'t check"', async () => {
+      config.licence.next = null;
+      // The hold is 6 s from the answer: wait it out, then a check that fails reads the kept token.
+      await page.waitForTimeout(7_000);
+      const view = await checkNow(page);
+      expect([view?.state, view?.reason]).toEqual(['locked', 'blocked']);
+      await expect(page.getByTestId('licence-lock')).toHaveAttribute('data-reason', 'blocked');
+      expect(await text(page, 'licence-lock-title')).toBe(words['lock.blockedTitle']);
+    });
+
+    await test.step('Settings › Licence: why, the TV ID, only "Check now" and Close; About shows the TV ID; Back returns to the card', async () => {
+      await remote.go(next, 'licence-lock/actions/1');
+      await remote.go('OK', SETTINGS_FIRST);
+      await fromSettingsRow(remote, SETTINGS_ROWS[0]!, 'licence');
+      await remote.go('OK', 'licence/actions/0');
+      await expect(page.getByTestId('licence')).toHaveAttribute('data-reason', 'blocked');
+      expect(await text(page, 'licence-line')).toBe(words['licence.blocked']);
+      expect(await text(page, 'licence-tv-id')).toBe(idLine);
+      await expect(page.getByTestId('licence-buy')).toHaveCount(0);
+      await expect(page.getByTestId('licence-join')).toHaveCount(0);
+      await expect(page.getByTestId('licence-make')).toHaveCount(0);
+      expect([await text(page, 'licence-check'), await text(page, 'licence-close')]).toEqual([words['licence.check'], words['action.close']]);
+      await page.screenshot({ path: path.join(SHOTS, `licence-page-${tag}-blocked.png`) });
+      await remote.go('BACK', settingsRow('licence'));
+      await fromSettingsRow(remote, 'licence', 'about');
+      await remote.go('OK', 'about/rows/0');
+      await remote.go('OK', 'about-info/actions/0');
+      expect(await text(page, 'about-tv-id')).toBe(`${words['settings.tvId']} ${tvId}`);
+      await expect(page.getByTestId('about-tv-id').locator('[dir=ltr]')).toHaveText(tvId);
+      await page.screenshot({ path: path.join(SHOTS, `about-info-${tag}-tv-id.png`) });
+      await remote.go('BACK', 'about/rows/0');
+      await remote.go('BACK', settingsRow('about'));
+      await remote.go('BACK', 'licence-lock/actions/1');
+    });
+
+    await test.step('unblocked: "Check now" takes a trial\'s token, the live list is back', async () => {
+      config.licence.next = { state: 'trial', trialEnds: Date.now() + 12 * DAY };
+      await remote.go(tag === 'ar' ? 'RIGHT' : 'LEFT', 'licence-lock/actions/0');
+      await remote.press('OK');
+      await expect.poll(() => focus(page), { timeout: 15_000 }).toMatch(/^live\//);
+      expect((await licence(page))?.state).toBe('trial');
+      await expect(page.getByTestId('live-licence')).toHaveAttribute('data-days', '12');
+    });
+
+    expect(errors).toEqual([]);
+  });
+
   test(`not checked for too long: the card on "Check now", which fails, then lifts the lock (${locale})`, async ({ page }) => {
     test.setTimeout(180_000);
     const errors = trackErrors(page);

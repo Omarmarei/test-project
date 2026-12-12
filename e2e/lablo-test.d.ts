@@ -15,7 +15,7 @@ interface LabloConfigView {
 interface LabloLicenceView {
   readonly state: 'trial' | 'licensed' | 'locked' | 'exempt';
   readonly ends: number | null;
-  readonly reason: 'over' | 'unchecked' | 'no-trial' | null;
+  readonly reason: 'over' | 'unchecked' | 'no-trial' | 'blocked' | null;
   readonly seats: number;
   /** A Lablo code is kept (step 73a). */
   readonly household: boolean;
@@ -24,6 +24,8 @@ interface LabloLicenceView {
   readonly kind?: 'one' | 'home' | 'pass';
   /** What the TV's Lablo code holds (step 90b3). */
   readonly code?: { readonly kind: 'home' } | { readonly kind: 'one'; readonly ones: number } | { readonly kind: 'pass'; readonly until: number };
+  /** The TV ID support asks for (step 94c4). */
+  readonly tvId?: string;
 }
 
 /** A test alert's words (`TestWords` in src/test-hook.ts): both languages, French and Spanish if given (step 84f). */
