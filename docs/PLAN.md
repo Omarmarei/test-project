@@ -407,7 +407,7 @@ Each session ends with `pnpm verify` green (lint, typecheck, tests, both TV buil
 | S3 | DUID / LGUDID stable across reinstalls | "Backup code" fallback |
 | S4 | AVPlay: TS/HLS start time, 302 freeze vs probe, 60-min endless TS, 4K HEVC, AC3/E-AC3, track switch, suspend/restore | Per-model tuning through remote config; honest "not supported" UI |
 | S5 | webOS `<video>`: same tests + audio-track switching API | "Audio track not switchable on this TV" message; evaluate the MSE engine for HLS |
-| S6 | 2018 low-end LG: 200k ingest, 150 MB EPG, cold start ≤ 3 s, search ≤ 200 ms | Lighter low tier (lazy VOD, smaller EPG window), or **raise the LG minimum to 2019/2020** (I'll ask you first). **Done: LG minimum 2020, ADR-012**; the low tier is measured on the 2018 Samsung |
+| S6 | 2018 low-end LG: 200k ingest, 150 MB EPG, cold start ≤ 3 s, search ≤ 200 ms | Lighter low tier (lazy VOD, smaller EPG window), or **raise the LG minimum to 2019/2020** (I'll ask you first). **Done: LG minimum 2020, ADR-012**; the low tier is measured on the 2018 Samsung. **Samsung's cold start: the 3 s limit dropped on 2026-12-12 (Omar), about 5.7 s accepted (ADR-015)** |
 | S7 | Cross-origin `http://` calls from packaged apps | Build a webOS luna JS-service relay (+2 sessions) |
 | S8 | Tizen `avplaystore` pre-buffering | Drop pre-buffered zapping from post-launch |
 | S9–S11 | Arabic font shaping/bidi; number, colour, PRE-CH keys, Magic Remote, Arabic IME; screensaver, Voice Guide | Own on-screen keyboard (+2 sessions) / explicit TTS adapter (+1) |
