@@ -1,0 +1,113 @@
+# RELAY archive: phase-21-the-mail-provider
+
+Finished steps of this section, moved here unchanged from RELAY.md. Each keeps its one-line entry there.
+
+- [x] 88. **The Resend sender and the 80-a-day warning (decision 17).** About 2 legs. **Done in 88a and 88b (legs 421-422, the archive's PRs #419 and #420, merged); checked by leg 479 (2026-12-11): every part and its "Done when" holds, and `resend-sender.ts`, `mail-meter.ts` and `ntfy-alert.ts` are on main.**
+  - **Code only:** no account is needed to build it, so legs build it while step 34 waits.
+  - **No live calls:** tests and CI never call Resend or ntfy (a fake `fetch`), and e2e:web keeps the memory sender.
+  - Planned on 2026-12-09 in a planning session, against `79a22d0`.
+  - **Refine first against:**
+    - `apps/web/src/server/mail.ts`:
+      - `Mail` is plain text plus headers;
+      - `createMailSetup` throws on Vercel;
+      - `mailOffered`;
+      - `isMemorySender` (never `instanceof`: 87b2's bug).
+    - The six `sender.send` callers, and what each does when a send is refused: `buyer-mail.ts:241`, `household-mail.ts:198`, `lost-code.ts:222` and `:282`, `reminders.ts:266`, `subscribe.ts:228`.
+    - `daily.ts`: `DAILY_LIMITS.mails` (200 a run, in a 40 s budget) and `DailyCounts`.
+    - `service-request.ts` and `services.ts`: the origin is pinned before `fetch`.
+    - `FETCH_ALLOWED_RULES` in `eslint.config.js`, and `test/lint-web-outbound.test.ts`.
+    - Runbook web.md's mail env.
+    - Resend's own docs, read on the day, never from memory: sending an email, errors, rate limits, account quotas.
+  - **Facts as of 2026-12-09** (memory iptv-mail-provider-resend):
+    - Resend's free plan: 3,000 mails a month, at most 100 a day.
+    - Omar's account (login info@lablo.net) has `mail.lablo.net` verified:
+      - MX and SPF on `send.mail.lablo.net`;
+      - DKIM at `resend._domainkey.mail.lablo.net`;
+      - lablo.net's DMARC `p=none` covers it.
+    - `mail.lablo.net` has no inbox, so Reply-To is info@lablo.net (Zoho).
+    - The key is in Omar's file outside the repo. It reaches Vercel at step 34, and never the repo or a chat.
+  - [x] 88a. **`ResendMailSender`** (`apps/web/src/server/resend-sender.ts`), 1 leg. **Done (legs 421-422): PR #419, merged `4042c97`.**
+    - **`send(mail)`:**
+      - `POST https://api.resend.com/emails`. The origin is a constant in the file, and service-request.ts checks it.
+      - Header `Authorization: Bearer <RESEND_API_KEY>`.
+      - Body JSON `{ from, to: [mail.to], reply_to, subject, text, headers }`, with `mail.headers` as given (List-Unsubscribe and -Post).
+      - Resolves on a 2xx. Otherwise it rejects with a `code`:
+        - `MAIL_QUOTA`: the day's or month's cap (Resend's error name, from its docs);
+        - `MAIL_RATE`: too many a second;
+        - `MAIL_REFUSED`: any other 4xx;
+        - `MAIL_DOWN`: a 5xx, a network error or a 10 s timeout.
+      - An error names the status and Resend's error name, never the key, the address or the text.
+    - **Env** (`createMailSetup`):
+      - **On Vercel**, it gives the Resend sender when all of these are set:
+        - `RESEND_API_KEY`: starts with `re_`, printable, no spaces;
+        - `LABLO_MAIL_FROM`, e.g. `Lablo <hello@mail.lablo.net>`: checked for shape only;
+        - `LABLO_MAIL_SECRET`: 32 characters or more;
+        - `LABLO_SITE_ORIGIN`;
+        - `LABLO_MAIL_REPLY_TO` (info@lablo.net) is optional.
+      - If any required one is missing, it throws as today, naming every missing variable, so the routes still answer 503.
+      - **Off Vercel**, it always gives the memory sender. Development has no switch to Resend: the live check is step 34's.
+    - **Rate:**
+      - Resend caps requests a second per account (check its docs on the day).
+      - The sender spaces its own calls within a process, and retries a rate refusal once after `retry-after`.
+      - The daily job (up to 200 mails in 40 s) must stay under the cap.
+    - **Callers:**
+      - A `MAIL_QUOTA` refusal ends the daily job's sending for that run. The rest count as `left` and are retried tomorrow, as now.
+      - The order, lost-code and confirm routes keep their current answer to a refused send.
+    - **fetch allowlist:** the file joins `FETCH_ALLOWED_RULES` and `lint-web-outbound.test.ts`.
+    - **Tests**, all with a fake `fetch`:
+      - the request byte for byte: method, URL, headers, JSON;
+      - the key never in an error or a log;
+      - each status mapped to its code, and the timeout;
+      - the spacing between calls;
+      - the env table: every missing name listed; never Resend off Vercel; `mailOffered` true on Vercel when all are set.
+    - **Mutation:** write the list first (memory mutation-script-windows).
+    - **Done when:** standard done. Nothing is deployed.
+    - **Leg 421 (2026-12-09), a mid-step stop at the context check. Done, committed on the branch (not yet in a PR):**
+      - `resend-sender.ts` (`ResendMailSender`, `MailRefusal`, `resendSetupFrom`), `mail.ts`' `createMailSetup` on Vercel (`MAIL_ENV`; https origin there), `daily.ts`' `watchQuota` (the run's quota stop), `service-request.ts`' `'RESEND'`, the lint's exception and the refused `resend` client; runbook web.md and architecture.md "Built in step 88a".
+      - **Resend's docs, read on the day** (memory iptv-mail-provider-resend, "API facts"): a `User-Agent` is required (403 without); success 200 `{ id }`; `reply_to`; error body `{ statusCode, message, name }`; 10 calls a second per team; the quota day is a UTC day; `x-resend-daily-quota` and `-monthly-quota` carry the **used** count (88b).
+      - **Choices:** spacing 200 ms a process (5/s, half the account's 10); a rate refusal is retried once, after `retry-after` of up to 5 s (1 s when unreadable); the sender logs one line with the status and Resend's error name, never its `message`; no `Idempotency-Key` (only a 429 rate refusal is retried, which never sent).
+      - **Verified locally:** `resend-sender.test.ts` 34, `daily.web` 31 and `subscribe.web` 40 (Postgres), `lint-web-outbound` 175, `buy.test`, `daily.test`, typecheck, lint, the full unit suite. Mutation 59/59 (`artifacts/mutate88a.py`; u 49, d 8, l 2), the three controls survived.
+      - **Finished in leg 422:** the scan (fakes only), PR #419 11/11 on the first run (web 17 min, e2e 3/3 22 min), merged `4042c97`, main's `ffmpeg packages` green, the repo private again.
+  - [x] 88b. **The day's count and the warning at 80**, 1 leg. **Done (leg 422): PR #420, merged `4b2f7b1`.**
+    - **Why:** Omar's words were "we track usage when we reach 80 per day we change to zoho".
+    - **The count:** every mail the provider took, per day.
+      - First check whether Resend's answers carry its own count (docs "Account quotas": response headers such as `x-resend-daily-quota`). If they do, use it: it also counts mails sent from Resend's dashboard.
+      - If not, count in Upstash: `INCR` on `mail-sent:<UTC date>` with a 2-day expiry, and a memory counter off Vercel.
+      - Check in Resend's docs whether its day is a UTC day or a rolling 24 hours, and say which in the runbook.
+    - **The warnings:**
+      - once a day when the count reaches 80 (`LABLO_MAIL_WARN_AT`, default 80);
+      - once a day when it reaches 100: mails now fail and wait for tomorrow's retry;
+      - once a month at 2,400 of the 3,000.
+      - Each is sent exactly once, even when two sends land at the same moment: the counter's own answer decides which one warns.
+    - **Where the warning goes:**
+      - A push to Omar's phone through ntfy: a `POST` to `LABLO_ALERT_NTFY_URL`.
+        - The URL is a whole https URL on ntfy.sh, with a topic only Omar knows.
+        - The topic is a secret and is never logged.
+        - The ntfy origin is pinned like Resend's.
+      - Never through the mail provider: it may be the very thing at its cap.
+      - If the URL is unset: one `console.warn` line, and no push.
+      - A failed push never fails the mail.
+      - The words: "Lablo mail: 80 of 100 sent today. Plan the switch to ZeptoMail (runbook web.md)."
+    - **The daily job's counts** gain the day's sent count.
+    - **Runbook web.md, a new section "Switching mail provider":** Omar's manual switch to Zoho ZeptoMail (decision 17).
+      - Its account review takes about 2 working days and asks for business details.
+      - It needs its own DNS records on `mail.lablo.net`. Keep one `v=spf1` per name: check against Resend's on `send.mail`.
+      - It needs a `ZeptoMailSender`. That is not built now, by Omar's choice: it becomes a short code leg when he switches.
+      - Prices come from ZeptoMail's page on the day.
+    - **Tests:**
+      - each threshold warns exactly once, including with two sends at the same moment;
+      - the month's line;
+      - the URL never logged;
+      - a failed push;
+      - the URL unset.
+    - **Mutation:** as in 88a.
+    - **Done when:** standard done. Nothing is deployed.
+    - **Leg 422 (2026-12-09): done.** PR #420 11/11 (e2e 1/3's known `config-blocklist-play.spec.ts:161` flake passed on its one rerun), merged `4b2f7b1`, main's `ffmpeg packages` green, the repo private again.
+      - `mail-meter.ts` (`MailMeter`, `warnAtFrom`, `warningText`), `ntfy-alert.ts` (`NtfyAlert`, `alertFrom`), the sender's `watch` and `quotaFrom` (resend-sender.ts), the meter wired in `createMailSetup` on Vercel (`MailSetup.meter`), `DailyCounts.mailsToday`, `'NTFY'` in `ServiceName`, the ntfy file in `FETCH_ALLOWED_RULES`; runbook web.md (the env rows, "The count and the warnings", "Switching mail provider"), architecture.md "Built in step 88b", omar-checklist §1's names.
+      - **Choices:**
+        - The count is Resend's headers (digits only, up to 9); a missing one is counted in the services' limiter (`mail-sent:<UTC date>`, 2 days; `mail-sent-month:<UTC month>`, 32 days), so no new Upstash code and no new outbound file for it.
+        - "Exactly once": the limiter's `limit(mail-warned:<line>, 1)` lets one instance in; a per-process set stops repeats, so with the limiter down each instance warns once.
+        - Four lines: the day at `LABLO_MAIL_WARN_AT` (1-99, default 80), the day's cap of 100, 2,400 a month, the month's cap. A `MAIL_QUOTA` refusal warns for its cap too.
+        - The push is awaited inside `send` after Resend took the mail (5 s cap), so it survives on Vercel; the meter never throws. A bad `LABLO_MAIL_WARN_AT` or ntfy URL never stops the mail setup (80, or a log line with no push).
+        - `mailsToday` is the count as the daily run's process last saw it (null when it sent none).
+      - **Verified locally:** mail-meter 31, ntfy-alert 28, resend-sender 51 (+17, an end-to-end wiring test with a stubbed `fetch`), lint-web-outbound 188, daily.web 32, the Postgres web suite (596), full unit 548 files (20,822), typecheck, lint. Mutation 86/86 (`artifacts/mutate88b.py`; logs `mutate88b-run1-*.log`): `m-cap-ge` and `n-drain` survived the first run and were killed after two test fixes; the five controls survived.

@@ -1,0 +1,136 @@
+// The admin panel's own tables (RELAY step 94a2, docs/design/admin-panel.md "Architecture"), in a
+// database of their own: a separate Neon project in production, so the public site's database
+// login can never add a passkey. Only the panel and Omar's PC have its logins. The data is Omar's.
+//
+// Two roles, made by hand at the end of the first migration:
+// - the owner (`ADMIN_MIGRATE_URL`, Omar's PC and the tests only) runs the migrations and
+//   `pnpm admin:setup`;
+// - the panel logs in as `lablo_admin_app`, which owns nothing and holds only the grants listed
+//   there. `AdminAudit` gives it INSERT and SELECT, and a trigger refuses UPDATE, DELETE and
+//   TRUNCATE even to the owner. apps/admin/test/database.admin.test.ts holds both against Postgres.
+//
+// No admin database exists in production before step 94a5, so 94a3 and 94a4 may still reshape
+// these tables in this first migration.
+
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+// The URL comes from prisma.config.ts (ADMIN_MIGRATE_URL).
+datasource db {
+  provider = "postgresql"
+}
+
+/// A passkey (a WebAuthn credential): Omar's phone, a spare security key.
+model AdminPasskey {
+  /// The credential's id, base64url.
+  id         String    @id
+  /// Its COSE public key.
+  publicKey  Bytes
+  /// The authenticator's signature counter (an unsigned 32-bit number).
+  counter    BigInt
+  /// The transports the browser reported ("internal", "hybrid", "usb").
+  transports String[]
+  /// Whether the passkey is synced (backed up) by its provider.
+  backedUp   Boolean
+  /// The name Omar gave it.
+  label      String
+  createdAt  DateTime  @default(now())
+  lastUsedAt DateTime?
+}
+
+/// An authenticator app (TOTP, RFC 6238). Its secret is sealed with AES-256-GCM under
+/// LABLO_ADMIN_TOTP_KEY: the nonce, the ciphertext and the tag.
+model AdminTotp {
+  id           String    @id
+  sealedSecret Bytes
+  /// The last 30-second step accepted, so a code can't be used twice.
+  lastStep     Int?
+  label        String
+  createdAt    DateTime  @default(now())
+  lastUsedAt   DateTime?
+}
+
+/// One of the 10 recovery codes, as its hash. Each works once.
+model AdminRecovery {
+  id        String    @id
+  codeHash  String    @unique
+  createdAt DateTime  @default(now())
+  usedAt    DateTime?
+}
+
+/// A signed-in session. The cookie's 32 random bytes are never stored: only their SHA-256.
+model AdminSession {
+  tokenHash  String    @id
+  /// How it signed in: passkey, totp or recovery.
+  factor     String
+  createdAt  DateTime  @default(now())
+  /// The last request: 30 minutes without one end the session.
+  lastSeenAt DateTime  @default(now())
+  /// The last step-up (a passkey tap or a TOTP code): a write needs one within 5 minutes.
+  stepUpAt   DateTime?
+  /// Signed out, or ended by "Sign out everywhere". The row stays for the security page.
+  endedAt    DateTime?
+}
+
+/// The one-time setup token, as its hash: `pnpm admin:setup` writes it on Omar's PC as the owner,
+/// and /setup deletes it once the first factors are enrolled.
+model AdminSetup {
+  tokenHash String   @id
+  createdAt DateTime @default(now())
+  expiresAt DateTime
+}
+
+/// A WebAuthn challenge the panel handed out (RELAY step 94a3), kept until its answer comes back,
+/// once, or for 5 minutes. A setup's challenge also holds the new TOTP secret, sealed, until the
+/// setup ends.
+model AdminChallenge {
+  challenge String   @id
+  /// What it is for: setup, register, login or stepup.
+  purpose   String
+  /// The setup's TOTP secret, sealed as AdminTotp's are (setup only).
+  sealed    Bytes?
+  createdAt DateTime @default(now())
+  expiresAt DateTime
+}
+
+/// The audit log: every write, reveal, login and factor change. Rows are only ever added.
+model AdminAudit {
+  id          BigInt   @id @default(autoincrement())
+  at          DateTime @default(now())
+  /// What was done ("login", "factor.add", "voucher.reveal").
+  action      String
+  /// What it was done to (an id or a hash), if anything.
+  target      String?
+  before      Json?
+  after       Json?
+  reason      String?
+  /// "start" before a change, then "ok", "failed" or "refused".
+  outcome     String
+  /// The "start" row this outcome closes.
+  startId     BigInt?
+  /// The session's token hash, when one was signed in.
+  sessionHash String?
+
+  @@index([at])
+  @@index([action, at])
+}
+
+/// A failed login, one row each: 10 of one kind within an hour close that kind for an hour.
+model AdminFailure {
+  id   BigInt   @id @default(autoincrement())
+  /// passkey, totp or recovery.
+  kind String
+  at   DateTime @default(now())
+
+  @@index([kind, at])
+}
+
+/// The code lock: 5 TOTP or recovery failures in a row lock both until a passkey login.
+model AdminLock {
+  /// "code": TOTP and recovery codes together.
+  kind          String    @id
+  failuresInRow Int       @default(0)
+  lockedAt      DateTime?
+}

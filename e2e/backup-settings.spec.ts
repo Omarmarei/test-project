@@ -341,7 +341,8 @@ test('"Restore it": the app starts again on the held backup, "Welcome back" in i
     await expect(live).toContainText('Family News');
     await expect(live).not.toContainText('Second Channel');
     await remote.expectFocus('live/channels/0');
-    await expect(page.locator('#stage video')).toHaveCount(0);
+    // No player by itself. (The focused channel's preview may play in its box: it starts once the focus rests, step 67b.)
+    await expect(page.getByTestId('player')).toHaveCount(0);
 
     const after = await stored(page);
     expect(after.current).toEqual({ language: 'ar', urls: [`${server.origin}/list.m3u`] });

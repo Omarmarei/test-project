@@ -44,7 +44,7 @@ const MEDIA_TESTS = /\.media\.test\.ts$|-media\.spec\.ts$/;
  * they load outside the apps and packages (step 80h3: test/ci-changes.test.ts walks their imports).
  */
 const WEB =
-  /^apps\/(web|tv|mock-provider|relay)\/|^packages\/(protocol|crypto)\/|^packages\/[^/]+\/src\/|^config\/|^vitest\.web\.config\.ts$|^playwright\.web\.config\.ts$|^tv-defines\.config\.ts$|^e2e\/[a-z0-9-]+-api\.spec\.ts$|^e2e\/((relay-|helper-)?no-plaintext|backup-logins)\.spec\.ts$|^e2e\/(relay-wire|no-plaintext|web-rows|remote-relay|api-front|pairing-steps|config-server|onboard|remote-driver|remote-keys|two-tvs|new-tv|settings-rows|parental-steps|live-rows|text-fit|profile-edit|playlist-only|alerts|phone-helpers|helper-phone|fake-samsung-billing|fake-pwsmart)\.ts$|^tools\/engines\/src\/(pair-phone|pair-server|pair-stand-in|config|licence-stand-in|backup-stand-in)\.ts$/;
+  /^apps\/(web|tv|mock-provider|relay)\/|^packages\/(protocol|crypto)\/|^packages\/[^/]+\/src\/|^config\/|^vitest\.web\.config\.ts$|^playwright\.web\.config\.ts$|^tv-defines\.config\.ts$|^e2e\/[a-z0-9-]+-api\.spec\.ts$|^e2e\/((relay-|helper-)?no-plaintext|backup-logins)\.spec\.ts$|^e2e\/(relay-wire|no-plaintext|web-rows|remote-relay|api-front|pairing-steps|config-server|onboard|remote-driver|remote-keys|two-tvs|new-tv|settings-rows|parental-steps|live-rows|text-fit|profile-edit|playlist-only|alerts|phone-helpers|helper-phone|fake-samsung-billing|fake-pwsmart|retry-summary-reporter)\.ts$|^tools\/engines\/src\/(pair-phone|pair-server|pair-stand-in|config|licence-stand-in|backup-stand-in)\.ts$/;
 
 /**
  * The relay (step 77a, ADR-017): its app (the worker, its tests and `wrangler dev`'s), the two
@@ -54,16 +54,16 @@ const WEB =
 const RELAY = /^apps\/relay\/|^packages\/(protocol|crypto)\/|^packages\/data\/src\/relay[-.]|^apps\/web\/src\/remote\/|^test\/[^/]+\.relay\.test\.ts$|^vitest\.relay(-load)?\.config\.ts$/;
 
 /**
- * What the TV e2e never loads (step 78ci): `verify`'s parts `e2e 1/3` to `e2e 3/3` and `e2e throttled`
+ * What the TV e2e never loads (step 78ci): `verify`'s e2e parts (step 95a: `e2e 1/4` to `e2e 4/4`, `text-fit 1/2` and `2/2`) and `e2e throttled`
  * (playwright.config.ts's chromium and throttled projects, after `pnpm build:tv`) start only the TV
- * app's Vite, so the backend and the relay; the specs `pnpm e2e:web` runs (`-api`, the two "no
+ * app's Vite, so the backend, the relay and the admin panel (step 94a; its own job comes in 94a5); the specs `pnpm e2e:web` runs (`-api`, the two "no
  * plaintext" ones, backup-logins) and the helpers only they import; the media specs (`pnpm
  * verify:media`); unit tests anywhere; the other test runs' configs. Anything else counts, a new
  * folder included, and the shared files too. test/ci-changes.test.ts walks the TV specs' imports
  * and the build's, and fails on a file listed here.
  */
 const NOT_TV =
-  /^apps\/(web|relay)\/|^e2e\/[a-z0-9-]+-api\.spec\.ts$|^e2e\/((relay-|helper-)?no-plaintext|backup-logins)\.spec\.ts$|^e2e\/(api-front|remote-relay|relay-wire|web-rows)\.ts$|-media\.spec\.ts$|\.test\.tsx?$|^test\/|^vitest(\.[a-z-]+)?\.config\.ts$|^playwright\.web\.config\.ts$/;
+  /^apps\/(web|relay|admin)\/|^e2e\/[a-z0-9-]+-api\.spec\.ts$|^e2e\/((relay-|helper-)?no-plaintext|backup-logins)\.spec\.ts$|^e2e\/(api-front|remote-relay|relay-wire|web-rows)\.ts$|-media\.spec\.ts$|\.test\.tsx?$|^test\/|^vitest(\.[a-z-]+)?\.config\.ts$|^playwright\.web\.config\.ts$/;
 
 /**
  * The jobs `files` (paths from the repository's root) need.

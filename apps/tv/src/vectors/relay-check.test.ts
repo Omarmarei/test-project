@@ -3,7 +3,7 @@ import type { ByteTransport, RelaySocket, RpcPort, RpcServer } from '@lablo/data
 import { relayHandlers, serveRpc } from '@lablo/data';
 import { RELAY_PING, RELAY_PONG, RELAY_SOCKET_FRAMES } from '@lablo/protocol/relay';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { WorkerLike } from '../data/engine';
+import type { RelaySession, WorkerLike } from '../data/engine';
 import { DataEngine, RELAY_CLOSE_GRACE_MS } from '../data/engine';
 import type { PhoneSocket, RelayCheckOptions } from './relay-check';
 import { RELAY_CHECK_BURST, RELAY_CHECK_END_MS, RELAY_CHECK_NAMES, RELAY_CHECK_PAGE_MIN, RELAY_CHECK_PAGE_ROWS, RELAY_CHECK_SKEW_MS, RELAY_CHECK_STEP_MS, checkRelay } from './relay-check';
@@ -323,7 +323,7 @@ function setUp(options: RelayOptions = {}, worker: { dropClose?: boolean } = {})
       ...FAST,
       ...more,
     });
-  return { relay, workers, errors, phones, check };
+  return { relay, engine, workers, errors, phones, check };
 }
 
 const byName = <T extends { readonly name: string }>(results: readonly T[], name: string): T => results.find((r) => r.name === name)!;
@@ -389,6 +389,42 @@ describe('checkRelay', () => {
     expect(failed).toHaveLength(1);
     expect(failed[0]![1]).toBe('room A ended: time');
     expect(notRun).toBe(RELAY_CHECK_NAMES.length - 1 - RELAY_CHECK_NAMES.indexOf(failed[0]![0] as (typeof RELAY_CHECK_NAMES)[number]));
+  }, 20_000);
+
+  it("names room A's end when it lands between a step's wait and its call, as under load (take answered false, step 95c)", async () => {
+    const { relay, engine, check } = setUp();
+    let made = 0;
+    const results = await check({
+      session: () => {
+        const session = engine.relay();
+        // Room B's session first, then room A's: room A ends as the take goes out, and its end
+        // reaches the page before take's false answer.
+        if (made++ === 0) return session;
+        const wrapped: RelaySession = {
+          open: (base, lang) => session.open(base, lang),
+          code: (api) => session.code(api),
+          take: async (id) => {
+            const ended = new Promise<void>((resolve) => {
+              const off = session.on('ended', () => {
+                off();
+                resolve();
+              });
+            });
+            [...relay.rooms.values()][1]!.end(4000);
+            await ended;
+            return session.take(id);
+          },
+          refuse: (id) => session.refuse(id),
+          answer: (body) => session.answer(body),
+          field: (field) => session.field(field),
+          trust: (n, tv) => session.trust(n, tv),
+          on: (name, listener) => session.on(name, listener),
+          close: () => session.close(),
+        };
+        return wrapped;
+      },
+    });
+    expect(failures(results).failed).toEqual([['relay.take', 'room A ended: time']]);
   }, 20_000);
 
   it("stops at once when a companion worker dies, with the worker's error", async () => {

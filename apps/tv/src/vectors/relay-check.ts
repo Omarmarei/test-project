@@ -264,7 +264,10 @@ export async function checkRelay(options: RelayCheckOptions): Promise<VectorResu
       results.push({ name, ok: true, detail: '', ms: typeof ms === 'number' ? ms : now() - started });
     } catch (error) {
       failed = true;
-      results.push({ name, ok: false, detail: error instanceof Error ? error.message : String(error), ms: now() - started });
+      // A dead worker or room A's end explains what the step saw after it: under load the room's
+      // end can land between a wait and the step's next call (`take` then answers false).
+      const detail = trouble() ?? (error instanceof Error ? error.message : String(error));
+      results.push({ name, ok: false, detail, ms: now() - started });
     }
   };
 

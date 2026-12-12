@@ -32,6 +32,7 @@ const ELEMENTS = [
   ...PACKAGES.map((name) => ({ type: name, pattern: `packages/${name}`, mode: /** @type {const} */ ('folder') })),
   { type: 'app-tv', pattern: 'apps/tv', mode: /** @type {const} */ ('folder') },
   { type: 'app-web', pattern: 'apps/web', mode: /** @type {const} */ ('folder') },
+  { type: 'app-admin', pattern: 'apps/admin', mode: /** @type {const} */ ('folder') },
   { type: 'app-relay', pattern: 'apps/relay', mode: /** @type {const} */ ('folder') },
   { type: 'app-mock-provider', pattern: 'apps/mock-provider', mode: /** @type {const} */ ('folder') },
   { type: 'tools', pattern: 'tools/*', mode: /** @type {const} */ ('folder') },
@@ -47,6 +48,9 @@ const ELEMENT_RULES = [
   { from: PLATFORM_ADAPTERS, allow: ['platform-api', 'player', 'core'] },
   { from: ['app-tv'], allow: PACKAGES },
   { from: ['app-web'], allow: ['protocol', 'crypto'] },
+  // The admin panel (RELAY step 94a1): the backend's licence logic through its one entry,
+  // `@lablo/web/admin` (the entry-point rule below), and nothing else internal.
+  { from: ['app-admin'], allow: ['protocol', 'crypto', 'app-web'] },
   // The relay (ADR-017, RELAY step 77a), like the backend.
   { from: ['app-relay'], allow: ['protocol', 'crypto'] },
   { from: ['tools'], allow: ['core', 'protocol', 'crypto'] },
@@ -145,6 +149,23 @@ const RELAY_OUTBOUND_MESSAGE =
 const RELAY_RULES = {
   ...noOutboundRules('apps/relay', RELAY_OUTBOUND_MESSAGE),
   'no-console': 'error',
+};
+
+/**
+ * The admin panel (RELAY step 94a1, decision 21) makes one outbound request of its own: the
+ * Cloudflare Access team's public keys (`apps/admin/src/server/access-keys.ts`, its origin pinned
+ * to `https://<team>.cloudflareaccess.com`). Its mail and alerts go through apps/web's own
+ * allowed files, reached by the `@lablo/web/admin` entry. Proven by test/lint-admin-outbound.test.ts.
+ */
+const ADMIN_OUTBOUND_MESSAGE =
+  "apps/admin makes no outbound requests except Cloudflare Access's keys (decision 21; ADR-005). See the admin block in eslint.config.js.";
+const ADMIN_NO_OUTBOUND_RULES = noOutboundRules('apps/admin', ADMIN_OUTBOUND_MESSAGE);
+const ADMIN_FETCH_ALLOWED_RULES = {
+  ...restrictGlobalGroups([
+    { names: [...TIZEN_GLOBALS, ...WEBOS_GLOBALS], message: PLATFORM_MESSAGE },
+    { names: OUTBOUND_GLOBALS.filter((name) => name !== 'fetch'), message: ADMIN_OUTBOUND_MESSAGE },
+    { names: ['require', 'module'], message: `No require() in apps/admin: use import. ${ADMIN_OUTBOUND_MESSAGE}` },
+  ]),
 };
 
 /**
@@ -311,6 +332,10 @@ export default defineConfig(
       'apps/web/.next/**',
       'apps/web/next-env.d.ts',
       'apps/web/src/generated/**',
+      // The admin panel's, likewise (step 94a).
+      'apps/admin/.next/**',
+      'apps/admin/next-env.d.ts',
+      'apps/admin/src/generated/**',
       // wrangler dev's bundles and local state (apps/relay).
       '**/.wrangler/**',
     ],
@@ -389,6 +414,8 @@ export default defineConfig(
             { target: ['data'], allow: ['src/client.ts', 'src/query.worker.ts', 'src/ingest.worker.ts', 'src/epg.worker.ts', 'src/config.worker.ts', 'src/pair.worker.ts', 'src/backup.worker.ts', 'src/telemetry.worker.ts', 'src/extras.worker.ts', 'src/licence.worker.ts', 'src/relay.worker.ts', 'src/sync.worker.ts', 'src/check-backup.ts', 'src/viewers.ts'] },
             { target: ['core'], allow: ['src/check-qr.ts', 'src/qr.ts', 'src/sync-merge.ts'] },
             { target: ['crypto'], allow: ['src/check-vectors.ts', 'src/backup-code.ts'] },
+            // The backend's one entry for the admin panel (step 94a1): `@lablo/web/admin`, outside its src/.
+            { target: ['app-web'], allow: ['admin/index.ts'] },
             // platform-tizen's Samsung Checkout (step 76a2), which only licence.js imports (main.js never holds it).
             { target: ['platform-tizen'], allow: ['src/samsung-checkout.ts'] },
             { target: ['protocol'], allow: ['src/check-samples.ts', 'src/backup-limits.ts', 'src/scrub.ts', 'src/telemetry-buckets.ts', 'src/legal.ts', 'src/legal-common.ts', 'src/legal-en.ts', 'src/legal-ar.ts', 'src/legal-fr.ts', 'src/legal-es.ts', 'src/rules.ts', 'src/licence.ts', 'src/pairing.ts', 'src/relay.ts', 'src/relay-frames.ts', 'src/sync.ts', 'src/sync-limits.ts'] },
@@ -435,6 +462,22 @@ export default defineConfig(
     // ... and the remote page's socket, the one WebSocket (WEBSOCKET_ALLOWED_RULES).
     files: ['apps/web/src/remote/socket.ts'],
     rules: WEBSOCKET_ALLOWED_RULES,
+  },
+  {
+    // The admin panel runs on Node (Vercel) and makes no outbound requests (ADMIN_NO_OUTBOUND_RULES).
+    // Its tests and e2e specs don't ship.
+    files: ['apps/admin/**/*.{js,mjs,cjs,ts,tsx}'],
+    languageOptions: { globals: globals.node },
+  },
+  {
+    files: ['apps/admin/**/*.{js,mjs,cjs,ts,tsx}'],
+    ignores: ['apps/admin/test/**', 'apps/admin/e2e/**'],
+    rules: ADMIN_NO_OUTBOUND_RULES,
+  },
+  {
+    // ... except the Access team's keys (ADMIN_FETCH_ALLOWED_RULES).
+    files: ['apps/admin/src/server/access-keys.ts'],
+    rules: ADMIN_FETCH_ALLOWED_RULES,
   },
   {
     // The relay: no outbound requests and no logs (RELAY_RULES). Its tests in src/ too: they use fakes.

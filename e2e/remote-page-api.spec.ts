@@ -2379,7 +2379,9 @@ test.describe('in Arabic', () => {
   });
 
   test('the TV declines, “Try again”, the TV takes; a reload keeps the seat; another phone is turned away', async ({ page, browser, baseURL }) => {
-    const tv = await Tv.open('ar');
+    // A /64 of its own (step 95c): from 127.0.0.1 it shared that address's 10 opens a minute with
+    // every other test's default address ("no room: rate"); a repeat (`--repeat-each`) moves up one.
+    const tv = await Tv.open('ar', flowAddress('78a1', 'ar', test.info().repeatEachIndex));
     const net = watch(page);
     await page.goto(tv.qrPath);
     const first = await tv.hello(1);

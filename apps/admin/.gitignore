@@ -1,0 +1,4 @@
+# Next's build output and types, and the admin database's generated Prisma client (step 94a2).
+.next/
+next-env.d.ts
+src/generated/

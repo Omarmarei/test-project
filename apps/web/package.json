@@ -4,6 +4,9 @@
   "private": true,
   "type": "module",
   "description": "The backend: Next.js route handlers (/v1/*), later the phone pairing page (/p) and the legal pages. It never fetches a user-supplied URL and never relays streams.",
+  "exports": {
+    "./admin": "./admin/index.ts"
+  },
   "scripts": {
     "postinstall": "prisma generate",
     "dev": "next dev --port 3100",

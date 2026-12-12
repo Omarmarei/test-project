@@ -27,8 +27,10 @@ const HELPER_TESTS = /\(step 79/;
 export default defineConfig({
   fullyParallel: true,
   forbidOnly: process.env.CI !== undefined,
-  retries: 0,
-  reporter: process.env.CI !== undefined ? [['list'], ['html', { open: 'never', outputFolder: 'artifacts/playwright-web-report' }]] : 'list',
+  // CI retries a failed test once, as in playwright.config.ts (RELAY step 95b).
+  retries: process.env.CI !== undefined ? 1 : 0,
+  reporter:
+    process.env.CI !== undefined ? [['list'], ['html', { open: 'never', outputFolder: 'artifacts/playwright-web-report' }], ['./e2e/retry-summary-reporter.ts']] : 'list',
   outputDir: 'artifacts/playwright-web-results',
   globalSetup: './apps/web/e2e/global-setup.ts',
   use: {

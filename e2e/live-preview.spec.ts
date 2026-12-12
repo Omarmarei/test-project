@@ -349,6 +349,19 @@ for (const { locale, tag } of [
       await remote.expectFocus('live/channels/1');
       await expect.poll(() => videoSrc(page)).toBeNull();
       await expect(column).toHaveCount(0);
+      // Under load the stopped channel's last playlist request can land after Back (step 95c):
+      // count from the moment the requests have been still for a second. A preview would go on
+      // asking for its stream.
+      await expect
+        .poll(
+          async () => {
+            const seen = streams.length;
+            await page.waitForTimeout(1_000);
+            return streams.length === seen;
+          },
+          { timeout: 10_000 },
+        )
+        .toBe(true);
       const from = streams.length;
       await page.waitForTimeout(1_500);
       // No preview since the start: the page never marked one.

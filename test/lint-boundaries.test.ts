@@ -124,6 +124,39 @@ describe('package boundaries (boundaries/element-types)', () => {
   });
 });
 
+describe('the admin panel (RELAY step 94a1, decision 21)', () => {
+  const ADMIN = 'apps/admin/src/server/f.ts';
+
+  it("reaches the backend only through @lablo/web/admin, and protocol and crypto through their entries", async () => {
+    expect(await lint(ADMIN, "import { findVoucher } from '@lablo/web/admin';\nexport { findVoucher };\n")).toEqual([]);
+    expect(await lint(ADMIN, "import { findVoucher } from '../../../web/admin/index';\nexport { findVoucher };\n")).toEqual([]);
+    expect(await lint(ADMIN, "import { voucherCode } from '@lablo/protocol';\nexport { voucherCode };\n")).toEqual([]);
+    expect(await lint(ADMIN, "import { householdKeys } from '@lablo/crypto';\nexport { householdKeys };\n")).toEqual([]);
+  });
+
+  it("refuses any other file of the backend: its server modules, the CLI's files, its generated client", async () => {
+    for (const deep of ['../../../web/src/server/licence', '../../../web/admin/licence-admin', '../../../web/admin/licence-cli', '../../../web/src/generated/prisma/client']) {
+      const messages = await lint(ADMIN, `import * as m from '${deep}';\nexport { m };\n`);
+      expect(messages.some((m) => m.startsWith('boundaries/entry-point')), deep).toBe(true);
+    }
+  });
+
+  it('refuses the TV side: core, data, ui, player and the platforms', async () => {
+    for (const dep of ['@lablo/core', '@lablo/data', '@lablo/ui', '@lablo/player', '@lablo/platform-api', '@lablo/platform-browser']) {
+      const messages = await lint(ADMIN, `import '${dep}';\n`);
+      expect(messages.some((m) => m.startsWith(BOUNDARY)), dep).toBe(true);
+    }
+  });
+
+  it('is imported by no other app or package', async () => {
+    for (const file of ['apps/web/src/server/f.ts', 'apps/web/admin/f.ts', 'apps/tv/src/f.ts', 'apps/relay/src/f.ts', 'packages/data/src/f.ts', 'tools/engines/src/f.ts']) {
+      const target = path.posix.relative(path.posix.dirname(file), 'apps/admin/src/server/access');
+      const messages = await lint(file, `import * as m from '${target}';\nexport { m };\n`);
+      expect(messages.some((m) => m.startsWith(BOUNDARY)), file).toBe(true);
+    }
+  });
+});
+
 describe('platform globals (no-restricted-globals / no-restricted-properties)', () => {
   it.each([
     ['packages/core/src/f.ts', 'export const a = typeof tizen;\n', 'no-restricted-globals'],

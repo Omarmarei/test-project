@@ -1,0 +1,127 @@
+import pg from 'pg';
+import { afterAll, beforeAll, describe, expect, inject, it } from 'vitest';
+import { prisma, TEST_DATABASE, withDatabase } from './web-db';
+
+/**
+ * The admin panel's role on the main database (RELAY step 94a2; migration
+ * `20261211130000_lablo_admin_role`, docs/design/admin-panel.md "Architecture"): `lablo_admin`
+ * reads every table and writes none, has no login and no power, and belongs to no role. The
+ * same role query runs once the migration is applied in production (step 94a5).
+ */
+
+const url = inject('databaseUrl');
+const ROLE = 'lablo_admin';
+let raw: pg.Client;
+
+beforeAll(async () => {
+  raw = new pg.Client({ connectionString: url });
+  await raw.connect();
+});
+
+afterAll(async () => {
+  await raw.end();
+});
+
+/** Every table in the database, Prisma's own included. */
+async function tables(client: pg.Client = raw): Promise<string[]> {
+  const { rows } = await client.query<{ name: string }>(
+    "SELECT t.table_name AS name FROM information_schema.tables AS t WHERE t.table_schema = 'public' AND t.table_type = 'BASE TABLE'",
+  );
+  return rows.map((row) => row.name).sort();
+}
+
+/** Runs `sql` as `lablo_admin` in a transaction that is then rolled back: its error's SQLSTATE, or null. */
+async function asAdmin(sql: string, before: string[] = []): Promise<string | null> {
+  await raw.query('BEGIN');
+  try {
+    for (const statement of before) await raw.query(statement);
+    await raw.query(`SET LOCAL ROLE ${ROLE}`);
+    await raw.query(sql);
+    return null;
+  } catch (error) {
+    return (error as { code?: string }).code ?? 'no SQLSTATE';
+  } finally {
+    await raw.query('ROLLBACK');
+  }
+}
+
+/** SELECT, and anything but SELECT, that `lablo_admin` holds on the tables of `client`'s database. */
+async function grants(client: pg.Client = raw): Promise<{ select: string[]; other: string[] }> {
+  const { rows } = await client.query<{ name: string; privilege: string }>(
+    'SELECT g.table_name AS name, g.privilege_type AS privilege FROM information_schema.role_table_grants AS g WHERE g.grantee = $1',
+    [ROLE],
+  );
+  const columns = await client.query<{ name: string; privilege: string }>(
+    "SELECT c.table_name || '.' || c.column_name AS name, c.privilege_type AS privilege FROM information_schema.column_privileges AS c WHERE c.grantee = $1 AND c.privilege_type <> 'SELECT'",
+    [ROLE],
+  );
+  return {
+    select: rows.filter((row) => row.privilege === 'SELECT').map((row) => row.name).sort(),
+    other: [...rows.filter((row) => row.privilege !== 'SELECT'), ...columns.rows].map((row) => `${row.name} ${row.privilege}`).sort(),
+  };
+}
+
+describe('the lablo_admin role (RELAY step 94a2)', () => {
+  it('has no login and no power, and belongs to no role', async () => {
+    const { rows } = await raw.query(
+      'SELECT r.rolcanlogin AS login, r.rolsuper AS super, r.rolcreaterole AS createrole, r.rolcreatedb AS createdb, r.rolbypassrls AS bypassrls, r.rolreplication AS replication FROM pg_roles AS r WHERE r.rolname = $1',
+      [ROLE],
+    );
+    expect(rows).toStrictEqual([{ login: false, super: false, createrole: false, createdb: false, bypassrls: false, replication: false }]);
+    // A role it belonged to would lend it that role's rights (on Neon, `neon_superuser` writes every table).
+    const member = await raw.query<{ n: number }>('SELECT count(*)::int AS n FROM pg_auth_members AS m WHERE m.member = $1::regrole', [ROLE]);
+    expect(member.rows[0]?.n).toBe(0);
+  });
+
+  it('reads every table, and inserts, updates, deletes or empties none', async () => {
+    const names = await tables();
+    expect(names).toContain('Licence');
+    for (const name of names) {
+      const { rows } = await raw.query<{ column: string }>(
+        "SELECT c.column_name AS column FROM information_schema.columns AS c WHERE c.table_schema = 'public' AND c.table_name = $1 ORDER BY c.ordinal_position LIMIT 1",
+        [name],
+      );
+      const column = rows[0]?.column ?? '';
+      expect(await asAdmin(`SELECT * FROM "${name}" LIMIT 1`), `SELECT ${name}`).toBeNull();
+      expect(await asAdmin(`INSERT INTO "${name}" DEFAULT VALUES`), `INSERT ${name}`).toBe('42501');
+      expect(await asAdmin(`UPDATE "${name}" SET "${column}" = "${column}"`), `UPDATE ${name}`).toBe('42501');
+      expect(await asAdmin(`DELETE FROM "${name}"`), `DELETE ${name}`).toBe('42501');
+      expect(await asAdmin(`TRUNCATE "${name}"`), `TRUNCATE ${name}`).toBe('42501');
+    }
+  });
+
+  it('holds SELECT on every table, CONNECT and the schema, and nothing else yet', async () => {
+    // Each later group of step 94 adds its column grants here, with the test of its action.
+    expect(await grants()).toStrictEqual({ select: await tables(), other: [] });
+    const database = await raw.query<{ acl: string }>('SELECT d.datacl::text AS acl FROM pg_database AS d WHERE d.datname = current_database()');
+    expect(database.rows[0]?.acl).toMatch(/[{,]lablo_admin=c\//);
+    const schema = await raw.query<{ acl: string }>("SELECT n.nspacl::text AS acl FROM pg_namespace AS n WHERE n.nspname = 'public'");
+    expect(schema.rows[0]?.acl).toMatch(/[{,]lablo_admin=U\//);
+  });
+
+  it('reads a table that a later migration makes (the default privileges)', async () => {
+    expect(await asAdmin('SELECT "x" FROM "LaterTable"', ['CREATE TABLE "LaterTable" ("x" integer)'])).toBeNull();
+    // Without the default privileges the same read is refused, so the check above can fail.
+    expect(await asAdmin('SELECT "x" FROM "LaterTable"', ['CREATE TABLE "LaterTable" ("x" integer)', `REVOKE SELECT ON "LaterTable" FROM ${ROLE}`])).toBe('42501');
+  });
+
+  it('is kept, not made again, when a second database on the same server migrates', async () => {
+    // The global setup made the role already: a plain CREATE ROLE would fail this database's migration.
+    const second = `${TEST_DATABASE}_role`;
+    await raw.query(`DROP DATABASE IF EXISTS ${second} WITH (FORCE)`);
+    await raw.query(`CREATE DATABASE ${second}`);
+    const other = new pg.Client({ connectionString: withDatabase(url, second) });
+    try {
+      const deploy = prisma(['migrate', 'deploy'], withDatabase(url, second));
+      expect(deploy.output).toContain('20261211130000_lablo_admin_role');
+      expect(deploy.status).toBe(0);
+      await other.connect();
+      expect(await grants(other)).toStrictEqual({ select: await tables(other), other: [] });
+      const database = await other.query<{ acl: string }>('SELECT d.datacl::text AS acl FROM pg_database AS d WHERE d.datname = current_database()');
+      expect(database.rows[0]?.acl).toMatch(/[{,]lablo_admin=c\//);
+    } finally {
+      await other.end().catch(() => undefined);
+      await raw.query(`DROP DATABASE IF EXISTS ${second} WITH (FORCE)`);
+    }
+  });
+});

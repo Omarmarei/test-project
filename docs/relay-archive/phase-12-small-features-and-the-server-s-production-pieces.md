@@ -1,0 +1,164 @@
+# RELAY archive: phase-12-small-features-and-the-server-s-production-pieces
+
+Finished steps of this section, moved here unchanged from RELAY.md. Each keeps its one-line entry there.
+
+- [x] 63. **Setup-funnel telemetry (#14).** 2 legs. **Done in leg 179** (63a PR #212 as `ca72cfe`, 63b PR #213 as `aa5dae6`).
+  - **Refine first against:**
+    - `packages/protocol/src/telemetry.ts` and `telemetry-buckets.ts`;
+    - `packages/data/src/telemetry-service.ts`;
+    - `apps/tv/src/telemetry/telemetry-state.ts`;
+    - `apps/web/src/server/telemetry.ts`;
+    - `e2e/telemetry.spec.ts`;
+    - `main.tsx:885`.
+  - [x] 63a. **The event.** **Done in leg 179** (PR #212 as `ca72cfe`).
+    - A `funnel` kind whose `step` is `install`, `first_source`, `first_play` or `return_d7`. Leave room for step 72's `trial_day`, `locked` and `purchased`.
+    - Each step is sent once per install.
+    - The server keeps it, and the scrubber's tests cover it.
+    - **Done when:** standard done.
+    - **Refined in leg 179 (before building):**
+      - **The event:** `{kind: 'funnel', at, step}`, nothing else. `FUNNEL_STEPS` sits in `telemetry-buckets.ts` (schema-free, so main.js takes no zod); the schema reads `z.enum(FUNNEL_STEPS)`. Step 72 appends its three steps there. A server older than the app drops a step it doesn't know, as it drops any event it can't read.
+      - **Who sees what:**
+        - main reports what it sees, once a session each (`createFunnel` in `usage-events.ts`);
+        - `install` at every start, beside `app_start`, at the first paint;
+        - `first_source` at a catalog refresh that resolves with items: onboarding's, Settings' or the phone's add, and a restore's re-read all take this path;
+        - `first_play` at a play whose first frame came (`ttffMs` not null). Lablo's test stream stays out, as with `play_result`.
+      - **Once per install:** the telemetry worker keeps a record in `kv`, `telemetry.funnel` (each step and its time), written in the same transaction as the queue. A step already in the record is dropped. The record lives and dies with the install ID: the switch off deletes it with the ID, so a later "on" starts a new ID with a new funnel. Rows before and after stay unlinkable, as step 33b1 promised.
+      - **The day-7 return:** the worker adds `return_d7` itself, at a send whose clock reads 7 × 24 h or more after the recorded `install`, once. The clock is the TV's. A clock set back delays it; a clock wrong at the first start skews it. Sends happen at each start (`app_start`), after plays, and when the app is hidden, so a return is seen without a timer.
+      - **Sampling:** the config's `telemetrySampling.funnel` applies per install, as for every kind. A sampled-out install's record is never written.
+      - **A backup restore** keeps `kv` (it clears only the catalogs and guides), so the same TV keeps its funnel. A restore onto a new TV is that TV's own install. **A wiped webOS** loses `kv`: a new ID, a new funnel. **A beta TV that updates to 1.1** reports `install` at its first 1.1 start.
+      - **The server:** no migration. `TelemetryEvent.kind` is already a string and `data` JSON, so a funnel row is `kind 'funnel'`, `data {step}`. schema.prisma's comment names the kind (a comment changes no SQL). A send cut off mid-post may repeat a step, so 63b's runbook query counts distinct install IDs. Retention stays 90 days.
+      - **The scrubber's cover:** samples `telemetry.funnel`, `telemetry.funnel-step-unknown`, and `telemetry.funnel-fields-dropped` (a URL, host and name beside `step`, stripped). The server's "no address, URL, host or login in any row" test gets a funnel event carrying them.
+      - **e2e:**
+        - `telemetry.spec.ts`: onboarding's first batch holds `install` and `first_source`; a restart sends neither again; a `telemetry.funnel` record seeded 8 days back gives `return_d7` once; the switch off deletes the record.
+        - `player-media.spec.ts` (the media job): a play to its first frame queues `first_play` once.
+  - [x] 63b. **Sending from onboarding.** **Done in leg 179** (PR #213 as `aa5dae6`).
+    - The telemetry worker starts once onboarding's telemetry note has shown, not at the live screen. So a dropout before the first source becomes visible.
+    - Add a runbook query for the funnel (docs/runbooks/web.md).
+    - **Done when:** standard done; e2e checks that the posts carry no URL, host or login, and that reports turned off send nothing.
+    - **Refined in leg 179 (before building):**
+      - **Where the note is:** under the consent screen's buttons (`OnboardingApp.tsx`, `onboarding.telemetryNote`). `createOnboarding` gets a `noted` option, told each time the consent screen is pushed. main's `noted` starts the sends (`telemetry.start()`, which does nothing once started).
+      - **A start whose profile holds a consent answer** (`consentOf`) showed the note in an earlier start, so its sends start at once, on onboarding's first screen.
+      - **The gate during onboarding:** `gated` is `onboardingSends` (`apps/tv/src/telemetry/onboarding-sends.ts`, unit-tested). `disable-app` stops the sends; its lift starts them again once the note has shown; a note shown under the gate starts nothing. The live screen's own start and `gated` take over after onboarding.
+      - **A dropout:** from the note on, the hidden app's send carries what the start recorded (`app_start`, `capability`, `install`).
+      - **Reports off** (a profile with `telemetry: false` and no source, e.g. a restore that brought "off"): `load(false)` records nothing; a send answers `off` and posts nothing.
+      - **The query:** `apps/web/sql/funnel.sql`. Its cohort is the installs whose `install` was received in the last 30 days (the server's clock): how many reached each step, counted as distinct install IDs (a repeated step counts once), in the funnel's order (an unnamed step last). `apps/web/test/funnel.web.test.ts` runs it against Postgres and checks that web.md quotes it word for word.
+      - **No new screen or text:** the text-fit check doesn't change. The e2e runs in en and ar.
+- [x] 64. **Connection speed test (#11).** 2 legs. **Done in leg 180** (64a PR #214 as `bec6534`, 64b PR #215 as `e793b0b`).
+  - **Refine first against:**
+    - `packages/protocol/src/config.ts:59-66` (`testStream`);
+    - `packages/data/src/config-policy.ts`;
+    - `apps/tv/src/settings/connection-check.ts`;
+    - the mock provider's static files.
+  - [x] 64a. **The measurement.** **Done in leg 180** (PR #214 as `bec6534`).
+    - A signed-config field `speedTest {url, bytes}`: https, on our own storage only.
+    - An XHR download timed for at most 8 s with progress, then `abort()`.
+    - The result in Mbit/s, with a verdict against HD and 4K bitrates.
+    - The mock serves a test file for dev and e2e.
+    - **Done when:** standard done.
+    - **Refined in leg 180 (before building):**
+      - **The config field** `speedTest {url, bytes}`, beside `testStream`:
+        - optional, so an old app drops it;
+        - `url` is a `link`, and `pnpm sign-config sign` takes only https, as for `testStream`;
+        - `bytes` is a whole number from 1,000,000 to 50,000,000 (`SPEED_TEST_MIN_BYTES`, `SPEED_TEST_MAX_BYTES`): the file's size, and the most a TV downloads;
+        - the policy gives `speedTest: {url, bytes} | null`.
+      - **The measurement** (`apps/tv/src/settings/speed-test.ts`, in settings.js; main.js is unchanged until 64b passes the policy's file to the page):
+        - one XHR GET with `responseType 'blob'` (the bytes stay out of the page's heap; the code reads only `loaded`), the XHR path the subtitle loader already runs on the TVs;
+        - the link gets `t=<Date.now()>` added, so the TV's own HTTP cache never answers (the CDN's cache key ignores the query: the runbook);
+        - it ends at the load event, at `bytes` received, at 8 s (`SPEED_LIMIT_MS`, a timer, then `abort()`), or at `cancel()` (the page closing);
+        - a status outside 2xx at the headers is `failed` `status`; `onerror` (offline, DNS, CORS) is `failed` `network`; no byte by the end is `failed` `no-data`;
+        - **the speed** runs from the first progress sample to the last, so the connection's set-up and the server's first answer stay out; a window under 500 ms (a fast link finishing the file at once) takes the bytes over the whole time from the send;
+        - no progress callback: 64b's row animates its bar over the 8 s in CSS, so nothing repaints during the download;
+        - nothing is sent (no telemetry).
+      - **The verdict** (`speedVerdict`): 4K from 25 Mbit/s, HD (1080p) from 10, SD from 3, below that too slow.
+        - **Sources** (read 2026-11-29): Netflix help, node 306: 720p "3 Mbps or higher", 1080p "5 Mbps or higher", 4K "15 Mbps or higher". YouTube help, answer 78358: "HD 720p | 2.5 Mbps", "HD 1080p | 5 Mbps", "4K UHD | 20 Mbps".
+        - **Lablo asks more for HD and 4K:** a provider's channel is one fixed bitrate (no ladder to step down to), it is live (a few seconds of buffer), and the test measures one connection to Lablo's storage, not to the provider's server. SD's 3 is Netflix's 720p figure.
+      - **The mock's test file:** `GET /speedtest/:bytes` (1 to 50,000,000 bytes): incompressible bytes, a `content-length`, `cache-control: no-store`, and CORS as on every mock route. `?kbps=N` paces it at N kbit/s. Faults apply as on any provider path.
+      - **How e2e times it (64b), with no ms budgets:** an unpaced file on 127.0.0.1 reads 4K on any PC; a file paced at 1,000 kbit/s reads too slow (the pacing caps it); the middle verdicts are unit tests on a fake clock.
+      - **64a has no screen:** e2e and the text-fit check come with 64b's row.
+  - [x] 64b. **The row.** **Done in leg 180** (PR #215 as `e793b0b`). "Connection speed" on Check the connection, shown when the config names a file, in en and ar.
+    - **Done when:** standard done.
+    - **Refined in leg 180 (before building):**
+      - **Main** gives `speed: { file: () => config.policy.value.speedTest }`, read at each check. It is not tied to playback: `disable-playback` keeps the line, unlike the test stream's button.
+      - **The page's state** (`connection-check.ts`, its own signal `speed`, so `ConnectionState` is unchanged): `null` without a file; `waiting` until the servers' answers are in, so the download doesn't slow their answers; then `measuring`, then the result. Offline it is `none` and nothing is measured. The line takes a source's place: five sources, or four with the test stream's line too.
+      - **Stops:** "Check again", the page closing (a watch on the navigator while it measures: Close or Back takes the page off the stack), the test stream starting (the line says "Not measured"; a finished result stays), and dispose. The measurement is not in `pending`.
+      - **The line** goes after the internet's: "Measuring…" with a 4 px bar that fills over the 8 s (a CSS `scaleX` animation, no layout), then "42 Mbit/s" (whole from 10, a tenth below) and what it is enough for. 4K and HD read `ok`, SD and too slow `warn`. When it couldn't measure, it says "Couldn't measure it" with the status, "Couldn't reach the server", or "No answer within 8 seconds".
+      - **The Arabic words** avoid Latin letters (the catalog rule): الدقة الفائقة for 4K, الدقة العالية for HD, الدقة العادية for SD.
+      - **The page's verdict is unchanged:** the line explains a slow link itself.
+      - **e2e** (`connection-check.spec.ts`, against the mock's file through the config stand-in):
+        - in en, ar and en-XA: the line after the internet's, 4K on 127.0.0.1, inside the safe area, with `misfits` empty;
+        - in en and ar: the file paced at 1,000 kbit/s gives "Measuring…" with its bar, then too slow;
+        - in en: a refused link (400), and a config without the file.
+      - **The text-fit walk** opens "Check the connection" with a config naming both files, so both extra lines are checked at both text sizes.
+- [x] 65. **The server's production adapters.** Code only; the accounts are step 34's. 2 legs. **Done in legs 181–182** (PR #216 as `75ab8b6`, PR #217 as `702c924`).
+  - **Refine first against:**
+    - `apps/web/src/server/blob-store.ts`, `rate-limit.ts` and `services.ts`;
+    - `eslint.config.js` (the outbound-network rule);
+    - `docs/runbooks/web.md`.
+  - [x] 65a. **R2 and Upstash.** **Done in leg 181** (PR #216 as `75ab8b6`).
+    - An R2 blob store (S3 presigning, a fixed host from env) and an Upstash rate limiter (REST, a fixed host), behind the existing interfaces.
+    - `createServices` works on Vercel.
+    - The lint allows exactly these hosts, in their two files only.
+    - **Done when:** standard done; contract tests run the same suite against the fakes, and against the real services when the env is set.
+    - **Refined in leg 181 (before building):**
+      - **No SDK.** `apps/web` has no S3 or Redis client, and both vendors' clients make requests of their own that the lint can't see. Signing is AWS SigV4 by hand on `node:crypto`, in `apps/web/src/server/sigv4.ts` (pure: no network). Its tests use vectors made by botocore 1.43.85 (`apps/web/test/sigv4-vectors.py` regenerates them), with made-up credentials that look like no real key.
+      - **The R2 store** (`r2-blob-store.ts`):
+        - path-style requests to one origin, `https://<R2_ACCOUNT_ID>.r2.cloudflarestorage.com/<R2_BUCKET>/<key>`, region `auto`, service `s3`;
+        - `put`, `get` and `delete` are header-signed with the body's SHA-256. `get` turns a 404 into null; `delete` of nothing is fine;
+        - `presignPut(key, size, ttl)` is query-signed with `content-length` among the signed headers, so another length is refused (403 at R2; the fake answers 400). `presignGet` signs the host only. `X-Amz-Expires` is the ttl in whole seconds; `expiresAt` is the signing second plus that;
+        - every request has `redirect: 'error'`, `cache: 'no-store'` and a 10 s timeout, and its URL is checked to be on the store's origin before `fetch`;
+        - a failure throws a `ServiceError` whose `code` (`R2_HTTP_503`…) is all the route's log shows (`errorKind`). Never a URL: a presigned one carries a signature, and the host names the account.
+      - **The Upstash limiter** (`upstash-rate-limiter.ts`):
+        - one REST call per request: `POST <UPSTASH_REDIS_REST_URL>` with `["EVAL", script, "1", key, now, windowMs, limit, member]` and `Authorization: Bearer <token>`;
+        - the script keeps the memory limiter's sliding-window log in a sorted set: trim to the window, count, refuse without counting, else add and `PEXPIRE` the window. So the decisions match exactly. `now` is the caller's clock, injectable as for the fake;
+        - a 2 s timeout. A failure throws a `ServiceError`, so the route answers 503, as for any service failure today. That fails closed: a pairing code's guesses stay limited while Upstash is down;
+        - one difference from the fake: a key used with two rules keeps only the current rule's window (the fake keeps the longest). Every scope has one rule, so no route sees it.
+      - **`createServices`:**
+        - `r2ConfigFrom(env)` reads `R2_ACCOUNT_ID` (32 hex), `R2_BUCKET`, `R2_ACCESS_KEY_ID` and `R2_SECRET_ACCESS_KEY`;
+        - `upstashConfigFrom(env)` reads `UPSTASH_REDIS_REST_URL` (https on `*.upstash.io`, no path) and `UPSTASH_REDIS_REST_TOKEN`;
+        - none of a service's names set gives null; some set gives an error naming the missing ones (names only, never a value);
+        - the real adapter when its env is set, the fake otherwise;
+        - on Vercel, both services and `LABLO_RATE_SECRET` must be set, else it refuses as now (the routes answer 503). A per-process secret would give each instance its own keys in a shared limiter.
+      - **The lint:** `fetch` is allowed in exactly the two adapter files, with the phone page's rule set (renamed `FETCH_ALLOWED_RULES`); the rest of the block still holds there. A lint can't read a host built from env, so the hosts are pinned where they're built: the env parsers take only those two host shapes, over https, and each adapter checks every request's origin. `test/lint-web-outbound.test.ts` proves `fetch` passes in the two files and fails beside them.
+      - **Contract tests** (`apps/web/test/contract/`): one suite per interface, run
+        - against the fakes, always (`contract.test.ts`, in `pnpm test`);
+        - against R2 and Upstash when their env is set (`contract.test.ts`). Otherwise they skip, and the suite's name says why: CI has no such env;
+        - against stand-ins (`contract.web.test.ts`, in `pnpm test:web`, when `LABLO_STAND_INS=1`): an S3 server that checks SigV4 (versitygw; MinIO's images left Docker Hub in 2025) and Redis behind an Upstash-style REST API (serverless-redis-http), from `pnpm web:stand-ins` (apps/web/docker-compose.yml's `stand-ins` profile). **Built in, not planned:** CI's web job starts them too, so the signer and the Lua script are checked against real servers on every web change, not only at step 34.
+        - Each run uses its own key prefix. A changed, expired or other-method URL gets 403; another length gets 400 or 403.
+      - **Left for 65b:** the phone page's `connect-src` gets the R2 origin; the bucket's CORS (PUT from the page, GET from any) and lifecycle rule; `/v1/health`; the env table and the deploy checklist.
+  - [x] 65b. **The production shape.** **Done in leg 182** (PR #217 as `702c924`).
+    - `next build` with the production env names.
+    - `/v1/health` checks both services.
+    - The env table and a deploy checklist go in the runbook.
+    - The R2 lifecycle rule (24 h for pairing files) is written as config.
+    - **Done when:** standard done; step 34's list says exactly what Omar creates.
+    - **Notes from leg 181 (for the refinement, not decisions):**
+      - **The phone page's `connect-src`** needs R2's origin in production. `next.config.ts`'s `headers()` runs at build time, so `R2_ACCOUNT_ID` must be set in Vercel's build env too, and `PHONE_CSP` becomes a function of it (`'self'` alone without it). `apps/web/test/phone-catalog.test.ts:159` pins today's policy.
+      - **`/v1/health` over both services** needs a cheap call on each interface, e.g. a `ping()`: R2 a signed GET of a key that is never there (a 404 means reachable and authorised; 403 a bad key), Upstash `["PING"]`. The fakes answer at once. Keep the body's rule: up or down, never why.
+      - **The bucket's config as files:** the lifecycle rule (`pair/` after 1 day) and CORS (a `PUT` from the phone page's origin with `content-length`, a `GET` from any origin: the TV is file:// or the app's own). Cloudflare's `wrangler r2 bucket lifecycle` and `wrangler r2 bucket cors` take them; check their file formats on Cloudflare's docs.
+      - **The speed test file** (64a) and the test stream go on Lablo's storage with CORS `*`, no browser cache, and a CDN cache key that ignores the query (runbook config.md, `speedTest`): `test/speed-25mb.bin`, 25,000,000 random bytes.
+      - The stand-ins can't stand in for the env parsers (they pin R2's and Upstash's hosts): a check of the built app against them needs a test-only seam, or none.
+    - **Refined in leg 182 (before building):**
+      - **The phone page's policy at build time** (`next.config.ts`):
+        - `phoneCsp(r2Origin)` replaces the `PHONE_CSP` constant; `pageHeaders(production, env)` reads `R2_ACCOUNT_ID` with services.ts's own check (shared from `src/server/r2-origin.ts`);
+        - with it, `connect-src 'self' https://<id>.r2.cloudflarestorage.com`: the presigned PUT's origin (path-style, so one origin per account); without it, `'self'` alone, as now;
+        - a malformed one fails the build, naming the variable. On Vercel (`VERCEL` is set at build too) a missing one fails the build: the runtime there refuses without R2 anyway, and a page without R2's origin would block every file upload;
+        - headers are fixed at build, so a changed account needs a new deploy (as any Vercel env change does).
+      - **CI builds with the production names** (made-up values, in the build step only: the runtime refuses a partial R2 set): the `R2_*` and `UPSTASH_*` names and `LABLO_RATE_SECRET`. The phone and legal e2e then check that the served policy carries R2's origin (`LABLO_E2E_R2_ACCOUNT_ID`, the same made-up ID; unset locally, so `'self'`).
+      - **A `ping()` on both interfaces:**
+        - the fakes resolve;
+        - R2: a signed GET of `health/ping` (never written). A 200, or a 404 that isn't `NoSuchBucket`, is up; `NoSuchBucket` throws `R2_NO_BUCKET`; 403 and the rest throw `R2_HTTP_<status>`;
+        - `get` and `delete` read `NoSuchBucket` as a failure too (65a gave null and "fine"): a misnamed bucket looked like "no backup";
+        - Upstash: `["PING"]`, which answers `{"result":"PONG"}`.
+        - Cloudflare's error codes (quoted in the runbook): `NoSuchKey` 404 "The specified object key does not exist.", `NoSuchBucket` 404 "The specified bucket does not exist."
+      - **`/v1/health`:**
+        - the body is `{"ok", "db", "blobs", "limiter"}`, each `up` or `down`; 200 only when all three are up;
+        - each check has 2 s, and they run in parallel. The log names which one is down and the error's kind, nothing more;
+        - **the services' answer is reused for 10 s per instance** (`SERVICES_CHECK_REUSE_MS`; concurrent calls share one check). The route is public, and each check is a paid R2 read and an Upstash command. The database's check stays per request, as before.
+      - **The bucket's config as code** (`apps/web/deploy/r2-bucket.ts`, pure; `pnpm web:r2-config --origin <the page's origin> --out <dir>` writes wrangler's files). Formats from Cloudflare's docs, quoted in the runbook:
+        - **lifecycle** (`rules[]` of `{id, enabled, conditions: {prefix}, deleteObjectsTransition: {condition: {type: "Age", maxAge}}}`, "the format of the request body of the put object lifecycle configuration API"): `pair/` and `contract/` (the real contract run's leftovers) after 86,400 s. Cloudflare removes objects "typically … within 24 hours of the `x-amz-expiration` value", so a file can outlive its day by up to a day; the routes delete files on use anyway;
+        - **CORS** (`rules[]` of `{id, allowed: {origins, methods, headers}, exposeHeaders, maxAgeSeconds}`, the CORS API's PUT body; the wrangler page doesn't name its format, so step 34 checks with `wrangler r2 bucket cors list`): a PUT from the page's origin only (the phone PUTs a typeless Blob, so no header needs allowing), a GET from `*` (the TV is file:// or its own app origin);
+        - **the public bucket** (the speed file and the test stream): GET and HEAD from `*`.
+      - **Two buckets:** the pairing bucket stays private: presigned URLs only, which "cannot be used with custom domains". The speed file and the test stream go on a second, public bucket behind a custom domain: Cloudflare's cache needs one, and a Cache Rule makes the cache key ignore the query string.
+      - **The env table and the deploy checklist** go in web.md: Vercel's env for every environment, then the order (accounts, keys, env, bucket config, first migration, first deploy, health, the policy checked with curl, a phone upload, the contract against the real services).
+      - **No test-only seam for the stand-ins:** the parsers keep pinning R2's and Upstash's hosts. The adapters meet the stand-ins in the contract suite, and the routes' wiring is tested with the fakes. One more env switch in production code isn't worth it.
+      - **Step 34's list** is rewritten to say exactly what Omar creates.

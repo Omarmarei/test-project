@@ -56,6 +56,8 @@
  *   --dist-lab <dir>                      the lab builds (default dist/tv-lab)
  *   --dist-vectors <dir>                  the crypto vectors page (default dist/tv-vectors)
  *   --self-test                           also run seeded broken bundles that must fail
+ *   --seeds-only                          only those seeded bundles, not the walks on the builds
+ *                                         themselves (CI runs the two in parallel jobs, step 95a)
  *   --keep                                leave the containers running (for debugging)
  *   --hour <0-23>                         the hour of the day each engine starts in, in its own
  *                                         zone (default 21: the guide steps cross midnight)
@@ -664,6 +666,7 @@ async function main(): Promise<void> {
       'dist-lab': { type: 'string', default: 'dist/tv-lab' },
       'dist-vectors': { type: 'string', default: 'dist/tv-vectors' },
       'self-test': { type: 'boolean', default: false },
+      'seeds-only': { type: 'boolean', default: false },
       keep: { type: 'boolean', default: false },
       hour: { type: 'string', default: String(ENGINE_HOUR) },
     },
@@ -672,7 +675,8 @@ async function main(): Promise<void> {
   // (Checked before anything is staged or started.)
   engineZone(Date.now(), hour);
   const engines = selectEngines(values.engine ?? []);
-  const selfTest = values['self-test'];
+  const seedsOnly = values['seeds-only'];
+  const selfTest = values['self-test'] || seedsOnly;
   const distTv = path.resolve(ROOT, values.dist);
   const distDev = path.resolve(ROOT, values['dist-dev']);
   const distLab = path.resolve(ROOT, values['dist-lab']);
@@ -731,6 +735,14 @@ async function main(): Promise<void> {
     vectorsTargets.push({ variant: VECTORS_RELAY_SEED.id, dir: VECTORS_RELAY_SEED.id, mustPass: false, relay: true, failing: VECTORS_RELAY_SEED.failing });
     log('\nbuilding the no-polyfills variant (test only)');
     variants.push(stageNoPolyfills(ROOT, VARIANTS_DIR));
+  }
+  // --seeds-only (CI's `engines-seeds` job, step 95a): the walks on the builds themselves (the
+  // variants, lab and vectors page that must pass) run in the `engines` job beside it.
+  if (seedsOnly) {
+    const keep = <T extends { readonly mustPass: boolean }>(targets: T[]) => targets.splice(0, targets.length, ...targets.filter((target) => !target.mustPass));
+    variants.splice(0, variants.length, ...variants.filter((variant) => variant.id !== APP_VARIANT.id && variant.id !== DEV_VARIANT.id));
+    keep(labTargets);
+    keep(vectorsTargets);
   }
 
   // The wipe walk's simulated webOS (step 32d1), beside each variant that runs it; the lookup ID its LGUDID gives.

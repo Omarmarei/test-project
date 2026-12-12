@@ -1,17 +1,19 @@
-name: ffmpeg packages
+name: main's caches
 
-# Keeps main's copy of the media job's ffmpeg packages in the Actions cache (RELAY step 84ci,
-# `.github/actions/ffmpeg-debs`). A pull request reads caches saved on main, never another pull
-# request's, and CI runs on pull requests only: without this run each pull request's first media
-# run would download them again from the slow mirror. It runs after each merge to main (while the
-# repository is still public for the merge, so it costs no billed minutes; about a minute on a
-# hit), on a pull request that changes it, and by hand (Actions -> ffmpeg packages -> Run workflow).
+# Keeps main's copies in the Actions cache of what CI's jobs restore: the media job's ffmpeg
+# packages (RELAY step 84ci, `.github/actions/ffmpeg-debs`), and since step 95a the generated
+# media and Playwright's Chromium. A pull request reads caches saved on main, never another pull
+# request's, and CI runs on pull requests only: without this run each pull request would download
+# or encode them again (the ffmpeg packages from the slow mirror). It runs after each merge to main
+# (about a minute a job when nothing changed), on a pull request that changes it (which saves
+# nothing but the packages' cache), and by hand (Actions -> main's caches -> Run workflow).
 on:
   push:
     branches: [main]
   pull_request:
     paths:
       - .github/actions/ffmpeg-debs/**
+      - .github/actions/playwright/**
       - .github/workflows/ffmpeg-debs.yml
   workflow_dispatch:
 
@@ -30,3 +32,64 @@ jobs:
       - uses: actions/checkout@v7
 
       - uses: ./.github/actions/ffmpeg-debs
+
+  # The media CI's `media` job restores (step 95a), with the same key: generated only when main's
+  # copy lacks a file (a changed media plan), and saved on main only.
+  media:
+    needs: ffmpeg-debs
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: pnpm/action-setup@v6
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - run: pnpm install --frozen-lockfile
+
+      - uses: ./.github/actions/ffmpeg-debs
+
+      - name: Install ffmpeg
+        run: sudo apt-get install -y --no-install-recommends ffmpeg fonts-dejavu-core
+
+      - name: Restore the generated media
+        id: restore
+        uses: actions/cache/restore@v6
+        with:
+          path: .cache/media
+          key: media-${{ hashFiles('apps/mock-provider/src/media-plan.ts', 'apps/mock-provider/src/media-gen.ts', 'apps/mock-provider/fixtures/catalog.yaml') }}
+          restore-keys: media-
+
+      - if: steps.restore.outputs.cache-hit != 'true'
+        run: pnpm mock:media
+
+      - name: Save the generated media
+        if: steps.restore.outputs.cache-hit != 'true' && github.ref == 'refs/heads/main'
+        uses: actions/cache/save@v6
+        with:
+          path: .cache/media
+          key: media-${{ hashFiles('apps/mock-provider/src/media-plan.ts', 'apps/mock-provider/src/media-gen.ts', 'apps/mock-provider/fixtures/catalog.yaml') }}
+
+  # The browser CI's Playwright jobs restore (`.github/actions/playwright`), saved on main only.
+  playwright:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: pnpm/action-setup@v6
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - run: pnpm install --frozen-lockfile
+
+      - uses: ./.github/actions/playwright
+        with:
+          save: ${{ github.ref == 'refs/heads/main' }}

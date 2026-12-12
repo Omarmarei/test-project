@@ -152,8 +152,9 @@ for (const [language, tv] of [
       await expect(live).toHaveAttribute('data-status', 'ready', { timeout: 20_000 });
       await expect(live).toContainText('Family News');
       await remote.expectFocus('live/channels/0');
-      // The restored last channel doesn't play by itself.
-      await expect(page.locator('#stage video')).toHaveCount(0);
+      // The restored last channel doesn't play by itself. (The focused channel's preview may play in its box: it starts
+      // once the focus rests, step 67b.)
+      await expect(page.getByTestId('player')).toHaveCount(0);
       expect(await storedNames(page)).toEqual(['127.0.0.1']);
       expect(server.backup.requests.slice(3).map((r) => `${r.method} ${r.status}`)).toEqual(['GET 200']);
       await shoot(page, `backup-restored-live-${name}`);

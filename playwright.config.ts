@@ -18,8 +18,11 @@ export default defineConfig({
   testDir: 'e2e',
   fullyParallel: true,
   forbidOnly: process.env.CI !== undefined,
-  retries: 0,
-  reporter: process.env.CI !== undefined ? [['list'], ['html', { open: 'never', outputFolder: 'artifacts/playwright-report' }]] : 'list',
+  // CI retries a failed test once (RELAY step 95b, Omar's decision 3); a pass on the retry is listed
+  // in the job's summary (e2e/retry-summary-reporter.ts). Local runs never retry.
+  retries: process.env.CI !== undefined ? 1 : 0,
+  reporter:
+    process.env.CI !== undefined ? [['list'], ['html', { open: 'never', outputFolder: 'artifacts/playwright-report' }], ['./e2e/retry-summary-reporter.ts']] : 'list',
   outputDir: 'artifacts/playwright-results',
   use: {
     ...devices['Desktop Chrome'],
