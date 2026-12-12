@@ -1,33 +1,34 @@
-# Lablo IPTV: relay leg 511 opening prompt (written 2026-12-13 by leg 510)
+# Lablo IPTV: relay leg 512 opening prompt (written 2026-12-13 by leg 511)
 
 You are the next leg of relay run `iptv-20261101-214120`.
 - Worktree: `D:/Claude Code PlayGround/IPTV-relay-20261101-214120` (`<wt>`).
-- Branch: `relay/iptv-20261101-214120`. Repo: `Omarmarei/test-project`, **public while PR #24's CI runs** (the watcher makes it private after the merge or a failure).
+- Branch: `relay/iptv-20261101-214120`. Repo: `Omarmarei/test-project`, **public while PR #25's CI runs** (the watcher makes it private after the merge or a failure).
 - Lablo is a content-free IPTV player for Samsung and LG TVs. Phase 2 builds 1.1 ([docs/PLAN-2.md](docs/PLAN-2.md)).
 - Omar's waiting items: `D:/Claude Code PlayGround/Lablo-docs/omar-checklist.md`, section 2.
 
 ## Git state to expect
-- **PR #24 open and armed** (`feat(admin): TVs, countries, blocking and the abuse watch (step 94c)`), head `1d51cd7b`, `--min-checks 20 --private-after --deploy-status --health-url https://lablo.net/v1/health`. Its first run failed only in `admin` (`watch.admin.test.ts` seeded `Licence` through the id sequence and met desk.admin.test's fixed ids in CI's fresh database); `1d51cd7b` gives it ids 9501/9502; `test:admin` 122 green locally. `RELAY pr --run iptv-20261101-214120` shows the state.
-- Commits this leg: `9a9e065e` (archive), `5e57f015` (backup-api e2e fix), `ba2622e0` (the admin walk's 6th test), `96f44174` (RELAY note), `1d51cd7b` (CI fix), plus this handover's commit.
-- **Uncommitted on purpose (later work waits for the merge):** `RELAY.md` (81i's "Built (leg 510)" block; 42b's "Located (leg 510)" block), and **step 81i, green**: `apps/tv/src/startup/viewers-page.ts`, `viewers-page.test.ts`, `apps/tv/src/main.tsx`, `e2e/viewers-page.spec.ts`. Anything else in `git status` (beyond gitignored `artifacts/`) is not this leg's.
-
-## Production (done this leg, no word needed)
-Both migrations **applied 2026-12-12 UTC**: main `20261212130000_lablo_admin_tvs` 22:15:36, admin `20261212200000_watch_closed` 22:15:45 (`artifacts/510-tools/prod-migrate.sh`). Checked by `prod-94c.cjs … after`: all as planned (RELAY.md 94c6's "Done (leg 510)").
+- **PR #24 (94c) merged** 2026-12-13 00:39 Cairo (`78022098`), checked live, 94c6 and 94c ticked (`c8179486`).
+- **PR #25 open and armed** (81i: `fix(tv): "Set as kids" asks a source's login before the first PIN`), head `4be29334`, `--min-checks 20 --private-after --deploy-status --health-url https://lablo.net/v1/health`. `RELAY pr --run iptv-20261101-214120` shows the state.
+- Local commits after it, not pushed: this handover's commit (RELAY.md's 42b "Built (leg 511)" block and the handover doc).
+- **Uncommitted on purpose (42b, waits for PR #25's merge):** `packages/player/src/status-probe.ts` (new), `status-probe.test.ts` (new), `controller-status.test.ts` (new), `controller.ts`, `index.ts`; `packages/platform-tizen/src/redirect-probe.ts`; `apps/tv/src/player/app-player.ts`, `PlayerScreen.tsx`; `apps/tv/src/i18n/{en,ar,fr,es}.ts`; `e2e/player.spec.ts`. Anything else in `git status` (beyond gitignored `artifacts/`) is not this leg's.
 
 ## Next, in order
-1. **On PR #24's notice.** Failed: read the failed job's log (`gh api repos/Omarmarei/test-project/actions/jobs/<id>/logs`), fix, commit only the fix (scoped `git add`, leave 81i out), scan `origin/relay/iptv-20261101-214120..HEAD`, flip public alone, push, `RELAY pr` again. Merged: `git -C <wt> fetch` + merge `origin/main`, then the live check in RELAY.md 94c6 (grep `Live check after the merge`): the admin panel answers 403 without Access; `https://lablo.net/v1/health` 200; a read-only production query shows `Trial.lastCheckAt` written after the deploy (never send a made-up check). Tick 94c6 and 94c, a progress row for legs 509-511 (leg 510: 94c6's walk, migrations, PR #24, its CI fix; 81i built), commit.
-2. **81i's PR** (its own): commit the four files (`fix(tv): "Set as kids" asks a source's login before the first PIN (step 81i)`), tick 81i (its "Built (leg 510)" block lists the paths, tests, mutants 3/3 and the green checks), scan, flip public, `gh pr create`, `RELAY pr … --min-checks 20 --private-after --deploy-status --health-url https://lablo.net/v1/health`. The e2e already ran green (`e2e/viewers-page.spec.ts -g "sets a viewer as kids"`, en+ar); after merging main, rerun `pnpm test` if main moved.
-3. **42b** (RELAY.md line ~576; read its "Located (leg 510)" block first, then only the named lines). The 404 reaches the ladder as `network`/`timeout`, so it never counts as definitive; a new ladder per play forgets dead URLs.
+1. **On PR #25's notice.** Failed: read the job's log, fix, commit only the fix (leave 42b's files out), scan `node .github/scripts/secrets-scan.mjs origin/relay/iptv-20261101-214120..HEAD`, flip public alone, push, `RELAY pr` again. Merged: `git -C <wt> fetch` + merge `origin/main`; 81i's live check = Vercel status success on the merge commit and health 200 (the TV change ships with the store build); progress row.
+2. **94c's follow-up read:** `node <wt>/artifacts/511-tools/prod-lastcheck.cjs "D:/My Secrets/Lablo/production.env" "<wt>" 2026-12-12T22:41:57Z` (read-only). At leg 511 all 550 `Trial` rows had `lastCheckAt` null (no real check since the deploy). Write the result under 94c6's "Live check (leg 511)" in RELAY.md. Never a made-up check.
+3. **Finish 42b** (RELAY.md: grep `Built (leg 511)` under step 42b, read that block only; it lists the files, tests, mutants and "Left, in order"): lint, typecheck, the whole `pnpm test`, `build:tv` (main.js tizen was 493.2 of 500 KB: if over, stop and report the size), then `pnpm e2e` on `e2e/player.spec.ts` (edited, never run: the lost channel 104's card pins `PRV-HTTP-404`, the gone text, ≤ 3 requests, "Try again" = two checks, DIGIT_5 over the card) and the specs that see 104's card (`connection-check`, `live-preview`, the text-fit player card; fr's text is long). Then commit (`fix(player): a stream the provider lost ends its retries (step 42b)`), tick 42b, scan, flip, PR, arm.
 4. Then 94d.
 
 ## Open items for Omar (carry forward)
-- The UX pass's 9 questions (omar-checklist §2, top; none blocks anything before step 96).
-- In §2: block and unblock a test TV of his own once 94c is merged (item 6 covers the abuse watch), and the counsel line for 94c6's legal text.
-- Still asked in §2: does the 55" Samsung replace the 32" for the relay's Samsung checks?
-- Still open: the admin desk's optional Vercel values, a spare passkey; a legal retention rule against erasing licences; `LABLO_WEB_PRICES`, the Arabic `$US 24.99`, the Samsung follow-up ticket; step 42's 8 h soak and the 42a TV check; native reviews of fr/es (now also the new legal lines); Paymentwall's reply.
-- At the first paid sale: Vercel Pro, Workers Paid, Neon Launch. The config expires on 2027-06-07. No secret rotation pending. Legs are capped at 700; leg 511 is next.
+- He asked (leg 511): "How many legs to finish Admin work?" Answered in chat: 94d 3, 94e 3-4, 94f 3-4, 94g 3-4, 94h 2-3 = **14-18 legs**; 94a also stays open on his Vercel setup and the live login check (RELAY.md ~3817).
+- The UX pass's 9 questions (omar-checklist §2, top); block/unblock a test TV of his own now that 94c is merged; the counsel line for 94c6's legal text; whether the 55" Samsung replaces the 32" for Samsung checks.
+- Still open: admin desk's optional Vercel values, a spare passkey; the retention rule against erasing licences; `LABLO_WEB_PRICES`, the Arabic `$US 24.99`, the Samsung follow-up ticket; step 42's 8 h soak and the 42a TV check; native reviews of fr/es (and 42b's new `player.provider.gone` lines); Paymentwall's reply.
+- At the first paid sale: Vercel Pro, Workers Paid, Neon Launch. The config expires on 2027-06-07. No secret rotation pending. Legs are capped at 700; leg 512 is next.
 
-## Choices to tell Omar in 94c's handover (none needs his word)
-- Leg 508's: Close needs a fresh step-up and takes no reason; a used-code flag lists the code's holders; "Seat changes" = seats added in 30 days still seated + removals in 30 days; a redeem refused as `elsewhere` counts on the code.
-- Leg 509's: the privacy text keeps countries 365 days after the last check from each, so the daily job also deletes a quiet TV's old countries; the TV ID line says it is "the start of the hash".
-- Leg 510's (81i): with no source that keeps a login, "Set as kids" shows the check's "No login to check" dialog and the viewer stays adult (the file-only proof is UX pass F3, step 96e).
+## Choices to tell Omar (none needs his word)
+- 42b: a status check (one GET aborted at the headers) after an engine failure before the first frame; only 404 and 410 end the play (a 403 could be our own connection still counted on a one-connection account); gone URLs are remembered for the app's run (max 50) and asked again before each later play, so a channel that comes back plays.
+- 81i: with no source that keeps a login, "Set as kids" shows "No login to check" and the viewer stays adult.
+
+## Gotchas from this leg (not in memory yet)
+- `secrets-scan.mjs --base <rev> HEAD` scans old history (it flagged 2026 commits already on main); use the range form `origin/relay/iptv-20261101-214120..HEAD`.
+- The plan archiver moves nothing now (RELAY.md 1051 KB, 239 ticked steps stay): its check passes with 0 moved; don't spend a leg on it.
+- The admin panel without Access answers 302 to `lablo-ops.cloudflareaccess.com`, not 403.
