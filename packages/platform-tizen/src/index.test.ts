@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { nativeKeyboardAsked } from '@lablo/platform-api';
 import type { TizenKey } from './index';
 import { FakeAvplay, FakeClock, settle } from './fake-avplay';
-import { TIZEN_IME_CANCEL, TIZEN_IME_DONE, buildTizenKeyMap, createTizenEngines, createTizenPlatform, registerTizenKeys, tizenChromiumVersion, tizenKeysToRegister, tizenModelYear, tizenTextKey } from './index';
+import { TIZEN_IME_CANCEL, TIZEN_IME_DONE, buildTizenKeyMap, createTizenEngines, createTizenPlatform, registerTizenKeys, tizenChromiumVersion, tizenKeysToRegister, tizenModelYear, tizenServiceCountry, tizenTextKey } from './index';
 
 describe('Tizen key registration', () => {
   it('registers every non-mandatory key when the supported-key list is unavailable', () => {
@@ -168,6 +168,65 @@ describe('createTizenPlatform().info(): the year, the engine and the tier (ADR-0
   it('keeps the low tier for a set below the minimum (a developer install on a 2019 set)', async () => {
     tv('5.0', 'Mozilla/5.0 (SMART-TV; LINUX; Tizen 5.0) AppleWebKit/537.36 (KHTML, like Gecko) Version/5.0 TV Safari/537.36');
     expect(await createTizenPlatform().info()).toMatchObject({ modelYear: 2019, chromiumVersion: 63, tier: 'low' });
+  });
+});
+
+describe('the Tizen store country (step 94c4)', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  const KEY = { CONFIG_KEY_SERVICE_COUNTRY: 'SERVICE_COUNTRY' };
+
+  it('reads the service country with its key, upper case; null for anything but two letters, a missing API or a throw', () => {
+    const asked: unknown[] = [];
+    const api = (given: unknown) => ({
+      productinfo: {
+        ProductInfoConfigKey: KEY,
+        getSystemConfig: (key: unknown) => {
+          asked.push(key);
+          return given;
+        },
+      },
+    });
+    expect(tizenServiceCountry(api('sa'))).toBe('SA');
+    expect(tizenServiceCountry(api('US'))).toBe('US');
+    expect(asked).toEqual(['SERVICE_COUNTRY', 'SERVICE_COUNTRY']);
+    for (const bad of ['', 'SAU', 'S1', 7, null, undefined]) expect(tizenServiceCountry(api(bad)), String(bad)).toBeNull();
+    expect(tizenServiceCountry(undefined)).toBeNull();
+    expect(tizenServiceCountry({})).toBeNull();
+    expect(tizenServiceCountry({ productinfo: {} })).toBeNull();
+    const throwing = {
+      productinfo: {
+        ProductInfoConfigKey: KEY,
+        getSystemConfig: () => {
+          throw new Error('SecurityError');
+        },
+      },
+    };
+    expect(tizenServiceCountry(throwing)).toBeNull();
+  });
+
+  it('asks the TV once: a later ask answers what the first read, a failure included', async () => {
+    let calls = 0;
+    vi.stubGlobal('window', {
+      webapis: {
+        productinfo: {
+          ProductInfoConfigKey: KEY,
+          getSystemConfig: () => {
+            calls += 1;
+            return calls === 1 ? 'ae' : 'US';
+          },
+        },
+      },
+    });
+    const platform = createTizenPlatform();
+    expect(await platform.storeCountry!()).toBe('AE');
+    expect(await platform.storeCountry!()).toBe('AE');
+    expect(calls).toBe(1);
+    vi.stubGlobal('window', { webapis: {} });
+    const none = createTizenPlatform();
+    expect(await none.storeCountry!()).toBeNull();
   });
 });
 

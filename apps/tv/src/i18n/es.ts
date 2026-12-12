@@ -1064,6 +1064,9 @@ export const ES: Readonly<Record<MessageKey, string>> = {
   'licence.unchecked': 'Hace demasiado tiempo que Lablo no puede verificar su licencia. Conecte el televisor a internet y luego elija Verificar ahora.',
 
   'licence.noTrial': 'Este televisor no tiene prueba gratuita, ya que su ID no estaba permitido cuando se configuró Lablo.',
+  'licence.blocked': 'Lablo ha bloqueado este televisor. Si cree que es un error, envíe un informe a soporte desde Configuración e incluya el ID de este televisor.',
+  'settings.tvId': 'ID del televisor',
+  'licence.tvIdLine': 'ID de este televisor: {id}',
   'licence.exemptLine': 'Por ahora, Lablo no necesita licencia aquí.',
   'licence.unknownLine': 'Lablo aún no ha verificado su licencia.',
   'licence.seats': 'Televisores en su código Lablo: {n} de {max}',
@@ -1155,6 +1158,7 @@ export const ES: Readonly<Record<MessageKey, string>> = {
 
   'lock.over': 'Su prueba gratuita terminó. Compre una licencia para seguir viendo, o agregue este televisor a una licencia que ya tenga.',
 
+  'lock.blockedTitle': 'Este televisor está bloqueado',
   'lock.noTrial': 'Este televisor no tiene prueba gratuita, ya que su ID no estaba permitido cuando se configuró Lablo. Compre una licencia para ver, o agregue este televisor a una licencia que ya tenga.',
   'lock.open': 'Configuración, Verificar la conexión, Ayuda y su copia de seguridad siguen disponibles.',
   'lock.buy': 'Comprar',

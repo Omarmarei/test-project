@@ -272,7 +272,15 @@ export function createSettings(options: SettingsOptions): Settings {
       return sent !== null && sent.state === 'sent' ? sent.code : null;
     },
   });
-  const about = createAboutPage({ nav, version: options.version });
+  const licenceRow = options.licence;
+  const about = createAboutPage({
+    nav,
+    version: options.version,
+    tvId: () => {
+      const view = licenceRow === undefined ? null : licenceRow.view.value;
+      return view === null ? undefined : view.tvId;
+    },
+  });
   const groups = createGroups({ nav, engine: options.engine, changed: options.listsChanged, platform: options.platform, find: options.find, now: options.now });
   const channel = createChannelEditor({ nav, engine: options.engine, changed: options.channelsChanged, platform: options.platform, find: options.find, now: options.now, pad: options.pad });
   const channels = createEditedChannels({ nav, engine: options.engine, editor: channel, changed: options.channelsChanged });

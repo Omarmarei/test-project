@@ -234,6 +234,18 @@ describe('LicenceService', () => {
     expect(await kv(t.factory, LICENCE_CLOCK_KEY)).toEqual({ floor: T0, counted: 0 });
   });
 
+  it('sends the TV’s store country with the check, last (step 94c4); refuses one that isn’t two capitals', async () => {
+    const t = setup();
+    await t.service.run({ ...REQUEST, storeCountry: 'SA' });
+    const body = t.sent[0]!.body!;
+    expect(body).toBe(`{"tvId":"${SEED_KEYS.tvId}","secret":"${SEED_KEYS.secret}","platform":"webos","appVersion":"1.1.0","storeCountry":"SA"}`);
+    expect(licenceCheckRequestSchema.parse(JSON.parse(body))).toMatchObject({ storeCountry: 'SA' });
+    await t.service.run({ ...REQUEST, storeCountry: null });
+    expect(t.sent[1]!.body).not.toContain('storeCountry');
+    for (const bad of ['sa', 'SAU', '', 'S"', 7]) await expect(t.service.run({ ...REQUEST, storeCountry: bad as string }), String(bad)).rejects.toThrow(/store country/);
+    expect(t.sent).toHaveLength(2);
+  });
+
   it('keeps the licence key it chose: a later run with the device ID still sends the seed’s', async () => {
     const t = setup();
     await t.service.run(REQUEST);

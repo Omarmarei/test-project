@@ -36,7 +36,7 @@ export type VoucherPhase = 'typing' | 'redeeming';
 /** Why the typed text can't be a voucher. */
 export type VoucherProblem = 'required' | 'length' | 'invalid';
 /** Why a voucher wasn't taken: none has the code, it was used, it is for another country's TVs (step 90e), or the run failed. */
-export type VoucherNotice = 'unknown' | 'used' | 'country' | 'failed';
+export type VoucherNotice = 'unknown' | 'used' | 'country' | 'blocked' | 'failed';
 
 /** 12 of Crockford's base32 (no I, L, O or U). */
 const VOUCHER = /^[0-9A-HJKMNP-TV-Z]{12}$/;
@@ -75,7 +75,7 @@ export function voucherProblem(typed: string): VoucherProblem | null {
 export function voucherNotice(result: LicenceResult | null): VoucherNotice | null {
   if (result === null) return 'failed';
   if (result.failure === null) return null;
-  if (result.failure === 'unknown' || result.failure === 'used' || result.failure === 'country') return result.failure;
+  if (result.failure === 'unknown' || result.failure === 'used' || result.failure === 'country' || result.failure === 'blocked') return result.failure;
   return 'failed';
 }
 

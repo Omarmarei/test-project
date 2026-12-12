@@ -362,6 +362,13 @@ export interface Platform {
    */
   deviceSecret(): Promise<string | null>;
   /**
+   * The country the TV's own store says it is in (RELAY step 94c4), sent with the licence check:
+   * Tizen's service country (`productinfo`, read once), two letters, upper case; `null` when the TV
+   * gives none. Never `DeviceInfo.country`. Absent on webOS (LG's `smartServiceCountryCode2` is
+   * untried on a TV: docs/spikes/results.md "The LG's store country") and in a desktop browser.
+   */
+  storeCountry?(): Promise<string | null>;
+  /**
    * Lets the TV's screensaver come (`true`) or keeps it away (`false`) while the app is in the
    * foreground (RELAY step 15b2, spike S11). Tizen: `webapis.appcommon.setScreenSaver`, which
    * Samsung's certification wants back on whenever playback pauses or stops. webOS has no API

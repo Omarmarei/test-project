@@ -215,6 +215,16 @@ describe('the Buy screen: ids, buttons, who offers it', () => {
     expect(licenceActions(view(), true)).toEqual(['check', 'make', 'join', 'close']);
   });
 
+  it('offers a blocked TV no Buy (nor its voucher) and no make, add or join; its code’s own buttons stay (step 94c4)', () => {
+    const blocked = { state: 'locked', ends: null, reason: 'blocked' } as const;
+    expect(licenceActions(view(blocked), true, true)).toEqual(['check', 'close']);
+    expect(licenceActions(view({ ...blocked, household: true }), true, true)).toEqual(['check', 'close']);
+    expect(licenceActions(view({ ...blocked, seats: 1, household: true }), true, true)).toEqual(['check', 'show', 'tvs', 'close']);
+    expect(licenceActions(view({ ...blocked, seats: 1 }), true, true)).toEqual(['check', 'close']);
+    // Another lock keeps them.
+    expect(licenceActions(view({ ...blocked, reason: 'over' }), true, true)).toEqual(['check', 'make', 'join', 'buy', 'close']);
+  });
+
   it('has a Buy screen with a host that names the household, with a store or none; none without', () => {
     expect(setup().page.buy).not.toBeNull();
     expect(setup({ store: null }).page.buy).not.toBeNull();

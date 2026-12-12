@@ -168,6 +168,30 @@ describe('the about views', () => {
     expect(textOf(byTestId(arView, 'about-credits')[0])).toContain('GeoNames');
   });
 
+  it('draws the TV ID left to right under the version once the TV has one (step 94c4)', () => {
+    expect(byTestId(AboutInfoView({ i18n: en, version: '1.2.3', button: () => idle }), 'about-tv-id')).toHaveLength(0);
+    const view = AboutInfoView({ i18n: en, version: '1.2.3', tvId: '7KQ-2MD-X9F', button: () => idle });
+    expect(textOf(byTestId(view, 'about-tv-id')[0])).toBe('TV ID 7KQ-2MD-X9F');
+    const id = walk(byTestId(view, 'about-tv-id')[0]).find((n) => propsOf(n)['dir'] === 'ltr');
+    expect(textOf(id)).toBe('7KQ-2MD-X9F');
+    expect(propsOf(id)['translate']).toBe(false);
+    const order = walk(view)
+      .map((one) => propsOf(one)['data-testid'])
+      .filter((one) => one === 'about-version' || one === 'about-tv-id');
+    expect(order).toEqual(['about-version', 'about-tv-id']);
+    expect(textOf(byTestId(AboutInfoView({ i18n: ar, version: '1.2.3', tvId: '7KQ-2MD-X9F', button: () => idle }), 'about-tv-id')[0])).toBe('معرّف التلفاز 7KQ-2MD-X9F');
+  });
+
+  it('reads the TV ID from main’s licence view at each paint (step 94c4)', () => {
+    const held: { id?: string } = {};
+    const nav = createNavigator({ root: { id: 'settings', zones: [{ kind: 'list', id: 'rows', axis: 'vertical', count: 1 }] }, rootBack: 'exit-dialog', exit: () => undefined, exitDialog: () => undefined });
+    const page = createAboutPage({ nav, tvId: () => held.id });
+    expect(page.tvId()).toBeNull();
+    held.id = '7KQ-2MD-X9F';
+    expect(page.tvId()).toBe('7KQ-2MD-X9F');
+    expect(createAboutPage({ nav }).tvId()).toBeNull();
+  });
+
   it("draws a document's section: the title, the draft mark, the heading, the paragraphs, the page counter and three buttons", () => {
     const view = AboutDocView({ i18n: en, doc: 'privacy', page: 2, pages: 7, button: () => idle });
     expect(textOf(byTestId(view, 'about-doc-title')[0])).toBe('Privacy policy');

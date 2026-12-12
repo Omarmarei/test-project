@@ -65,6 +65,7 @@ function leftLine(i18n: AppI18n, view: LicenceView, clock: number, ends: number,
  */
 function lockedLine(i18n: AppI18n, reason: LicenceView['reason']): string {
   if (reason === 'no-trial') return i18n.t('licence.noTrial');
+  if (reason === 'blocked') return i18n.t('licence.blocked');
   return reason === 'unchecked' ? i18n.t('licence.unchecked') : i18n.t('licence.over');
 }
 
@@ -167,6 +168,11 @@ export function LicencePageView({
         {bought && (
           <p class="licence__p licence__check" role="status" data-testid="licence-bought-line">
             {t('licence.thanks')}
+          </p>
+        )}
+        {view !== null && view.tvId !== undefined && (
+          <p class="licence__p" data-testid="licence-tv-id">
+            {t('licence.tvIdLine', { id: view.tvId })}
           </p>
         )}
       </div>

@@ -34,10 +34,14 @@ export interface AboutOptions {
   readonly nav: Navigator;
   /** The app's version (main's `__APP_VERSION__`); without it the info page shows none. */
   readonly version?: string;
+  /** The TV ID support asks for (step 94c4: main's licence view's); without it the info page shows none. */
+  readonly tvId?: () => string | undefined;
 }
 
 export interface AboutPage {
   readonly version: string | null;
+  /** The TV ID now (null: none yet); a signal read inside, so a paint follows it. */
+  tvId(): string | null;
   /** The document on the open document page. */
   readonly doc: ReadonlySignal<LegalDocId>;
   /** The section on the open document page, from 0. */
@@ -74,6 +78,10 @@ export function createAboutPage(options: AboutOptions): AboutPage {
   };
   return {
     version: options.version === undefined ? null : options.version,
+    tvId() {
+      const id = options.tvId === undefined ? undefined : options.tvId();
+      return id === undefined ? null : id;
+    },
     doc,
     page,
     pages,

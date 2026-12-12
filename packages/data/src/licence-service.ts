@@ -20,7 +20,8 @@
  * - **The cached state first** (`onCached`): the kept token, verified again against today's
  *   `tokenKeys` and this TV's `tvIdHash`.
  * - **The check:** `POST <base>/v1/licence/check` with exactly `{tvId, secret, platform,
- *   appVersion}` (written by hand: base64url, an enum and a version need no escaping), within
+ *   appVersion}`, plus `storeCountry` when the TV's store gave one (step 94c4) (written by hand:
+ *   base64url, an enum, a version and two capitals need no escaping), within
  *   `LICENCE_TIMEOUT_MS` for the whole answer and `LICENCE_ANSWER_MAX_BYTES`. A token is taken
  *   when its signature is good for a listed key, its doc is the protocol's, it is this TV's, and
  *   it is no older than the kept one; on any failure the kept token stays, and the answer says why.
@@ -146,6 +147,8 @@ export interface LicenceRunRequest {
   purchase?: LicencePurchase | null;
   /** A voucher (step 74a2): 12 Crockford characters, redeemed in place of the check. */
   voucher?: string | null;
+  /** The country the TV's store says it is in (step 94c4, `Platform.storeCountry`): two letters, upper case; sent with the check only. */
+  storeCountry?: string | null;
 }
 
 /** What a store sold (step 74a2), for the kept household. */
@@ -338,6 +341,8 @@ function checkRequest(request: LicenceRunRequest): void {
   const redeeming = voucher !== undefined && voucher !== null;
   if ((household !== undefined && household !== null ? 1 : 0) + (buying ? 1 : 0) + (redeeming ? 1 : 0) > 1) throw new TypeError('A licence run is a check, a create, a purchase or a voucher: one at a time');
   if (buying && !isPurchase(purchase)) throw new TypeError("A purchase is the store's country, store, product and receipt");
+  const store = request.storeCountry;
+  if (store !== undefined && store !== null && (typeof store !== 'string' || !/^[A-Z]{2}$/.test(store))) throw new TypeError("A licence run's store country is two capital letters");
   if (redeeming && !voucherCode.safeParse(voucher).success) throw new TypeError('A voucher is 12 Crockford characters, upper case');
 }
 
@@ -786,8 +791,10 @@ export class LicenceService {
     return tv.trial ? app : app + ',"trial":false';
   }
 
+  /** The check: its fields, and the store's country when the TV gave one (step 94c4; checked as two capitals). */
   private check(request: LicenceRunRequest, keys: TvKeys): Promise<Answer> {
-    return this.post(request.base + '/v1/licence/check', this.fields(request, keys) + '}');
+    const store = request.storeCountry;
+    return this.post(request.base + '/v1/licence/check', this.fields(request, keys) + (typeof store === 'string' ? ',"storeCountry":"' + store + '"' : '') + '}');
   }
 
   /**

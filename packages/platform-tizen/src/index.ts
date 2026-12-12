@@ -57,7 +57,20 @@ interface WebApis extends TvSettingsApi {
     getModel?(): string;
     getFirmware?(): string;
     getDuid?(): string;
+    getSystemConfig?(key: unknown): unknown;
+    readonly ProductInfoConfigKey?: { readonly CONFIG_KEY_SERVICE_COUNTRY?: unknown };
   };
+}
+
+/**
+ * The TV's service country, the one Samsung's store sells in (RELAY step 94c4): two letters, upper
+ * case; `null` when the TV gives none or something else.
+ */
+export function tizenServiceCountry(api: WebApis | undefined): string | null {
+  const info = api === undefined ? undefined : api.productinfo;
+  const given = attempt<unknown>(() => info?.getSystemConfig?.(info.ProductInfoConfigKey?.CONFIG_KEY_SERVICE_COUNTRY), null);
+  const code = typeof given === 'string' ? given.toUpperCase() : '';
+  return /^[A-Z]{2}$/.test(code) ? code : null;
 }
 
 interface TizenGlobals {
@@ -151,6 +164,7 @@ export function createTizenPlatform(options: PlatformOptions = {}): Platform {
   const supportedKeys = (): TizenKey[] | null =>
     attempt(() => globals().tizen?.tvinputdevice?.getSupportedKeys() ?? null, null);
   const getKeyMap = (): Map<number, Intent> => (keyMap ??= buildTizenKeyMap(supportedKeys()));
+  let storeCountry: string | null | undefined;
 
   return {
     id: 'tizen',
@@ -184,6 +198,8 @@ export function createTizenPlatform(options: PlatformOptions = {}): Platform {
     },
     setScreenSaver: (allowed: boolean): Promise<PlatformCall> => tizenSetScreenSaver(globals().webapis, allowed),
     screenReader: (): Promise<ScreenReaderState> => Promise.resolve(tizenScreenReader(globals().webapis)),
+    // Read once (step 94c4): the service country changes only with a factory reset.
+    storeCountry: (): Promise<string | null> => Promise.resolve(storeCountry === undefined ? (storeCountry = tizenServiceCountry(globals().webapis)) : storeCountry),
     // No speech API for Tizen web apps: Voice Guide reads the focused element and aria-live regions.
     speak: (): Promise<PlatformCall> => Promise.resolve('unsupported'),
     exitApp(): void {
