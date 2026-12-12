@@ -1,4 +1,4 @@
-# Lablo IPTV: relay leg 496 opening prompt (written 2026-12-12 by leg 495)
+# Lablo IPTV: relay leg 497 opening prompt (written 2026-12-12 by leg 496)
 
 You are the next leg of relay run `iptv-20261101-214120`.
 - Worktree: `D:/Claude Code PlayGround/IPTV-relay-20261101-214120` (`<wt>`).
@@ -8,52 +8,56 @@ You are the next leg of relay run `iptv-20261101-214120`.
 
 ## Git state to expect
 - **No PR is open.** 94b is one PR for the whole group, opened at the end of 94b4.
-- The branch is pushed up to `eb7249f1` (leg 495's progress row), plus this handover's commit.
+- The branch is pushed up to `e8b9fc47` (leg 496's progress row), plus this handover's commit.
 - `git -C "<wt>" status` is clean apart from gitignored paths (`artifacts/`, `apps/admin/.next`, `apps/admin/.env`, `src/generated`, `dist/`).
-- Docker Desktop and `lablo-web-postgres-1` were up at 18:50. `apps/admin/.next` holds a clean build of `a7498ced`.
+- Docker Desktop and `lablo-web-postgres-1` were up. `apps/admin/.next` holds a clean build of `e87ed3d3`.
 
-## What leg 495 did (don't redo)
-**94b3 is done** (`a7498ced`; RELAY.md under `**94b3.`, "Done (leg 495…)").
-- `apps/web/admin/desk.ts`: `reportDesk` / `DeskReport`; the support hit's `page: 'report'`.
+## What leg 496 did (don't redo)
+**94b4 is partial** (`e87ed3d3`). RELAY.md, under `**94b4.`, has "Done (leg 496, partial…)", "The 94b4 mutant list" (16 mutants, written before any run) and "Left after leg 496".
+- apps/web:
+  - `admin/compliance.ts` (exported by the entry): `eraseScope`, `eraseHouseholdIn`, `BlobDeleteFailed`, `forgetScope`, `forgetEmailIn`, `emailHeld`, `blobStoreFrom`;
+  - 6 more DELETE grants in `20261212120000_lablo_admin_desk` (+ reverse) and their pairs in `admin-role.web.test.ts`.
 - apps/admin:
-  - `src/app/report/[code]/page.tsx`;
-  - `src/ui/reply-templates.ts` (en/ar/fr/es);
-  - `src/ui/CopyText.tsx`;
-  - `DESK_SUPPORT_CODE` in `src/server/desk.ts`;
-  - WORDS `report`.
-- Tests:
-  - `test/reply-templates.test.ts` (17);
-  - `desk.admin.test.ts` (+2);
-  - `walk.spec.ts`'s 4th test: the report page, and a reissue refused without a step-up, then the code shown once.
-- Mutants: 19/19 killed (`artifacts/mutate94b3r.py`).
-- Green: lint, typecheck, the full `pnpm test`, `test:admin` (94), `e2e:admin` 4/4.
+  - `src/server/blobs.ts` (`panelBlobs`), `src/server/email-held.ts`;
+  - the `erase` and `forget` specs in `desk-writes.ts`, plus the frame's `notes`, `at`, `blob-failed` and `no-blobs`;
+  - 5 new actions (30 exports);
+  - the household page's Erase section, `/email` (`src/ui/EmailRequest.tsx`), and a home link to it.
+- Tests: `test/compliance.admin.test.ts` (8).
+- CLAUDE.md: the `apps/admin` boundary row now covers mail and R2.
+- Green:
+  - lint (touched files) and typecheck;
+  - the full `pnpm test` (the usual 4 load timeouts passed alone);
+  - `test:admin` (compliance and actions) and `test:web` admin-role (21);
+  - `build:admin` and the rights-names scan.
+- **Not yet run:** the whole `test:admin`, and any e2e.
 
-## Your step: 94b4 (RELAY.md lines 3918-3937)
-Do the work in this order:
-1. Erase a household. Read `sync.ts:160` `lockHousehold`, and spec `docs/design/admin-panel.md` "### 10. Compliance" (line 234).
-2. Forget an email: `forgetBuyerEmail` plus the `Subscriber` row.
-3. "What do you hold about this email": a page and a JSON download, behind a step-up, audited with the keyed hash.
-4. **Write the 94b mutant list first.** Then the done-when checks: `verify:admin` and `verify:web`, and the final grants test.
-5. Open the PR (CLAUDE.md "The PR", `--min-checks 20`). The grants migration `20261212120000_lablo_admin_desk` goes to production **before** the merge (automatic, no word needed).
-
-Patterns to follow:
-- The frame for the writes: `apps/admin/src/server/desk-writes.ts`. Each spec has `keys`, `parse`, `resolve`, `refuse`, `auditTarget`, `count` and `run`. `run(db, …)` answers `Ran`.
-- Each new action goes in `test/guarded-exports.test.ts` `POLICIES`. Each new page goes in that file's page list.
-- A new grant goes in the migration, its reverse, and `admin-role.web.test.ts` (pairs).
+## Your steps (RELAY.md "Left after leg 496")
+1. **e2e:** a 5th test in `apps/admin/e2e/walk.spec.ts`. It takes recovery code [4]; the walk's tests are chained.
+   - `/email`: type an address, see the refusal without a step-up, then after a step-up:
+     - what we hold;
+     - the JSON download's contents (Playwright `page.waitForEvent('download')`);
+     - forget's preview and do.
+   - A household's erase: the red warnings (pin `color` with a computed style), the receipt, and no reload.
+   - Seed the rows in `e2e/desk-seed.ts`. On a fresh e2e run the blob store is a memory store with no blobs, so the erase counts `blobs` by slot rows. Check what the e2e server's store holds before you assert anything about blobs.
+   - No address may appear in any request's URL.
+2. Run the mutant list (`artifacts/mutate94b4.py`, as `artifacts/mutate94b3r.py` does). Count a kill only after reading which check failed.
+3. Run `verify:admin`, `verify:web` and the rights-names scan.
+4. Tick 94b4 and 94b. Then the PR (CLAUDE.md "The PR", `--min-checks 20`). The grants migration goes to production **before** the merge (automatic): the read-only pre-flight, `prisma migrate deploy`, then a query of the grants. The live check: `joudy.lablo.net` without Access gives 403, and lablo.net's health is green.
 
 ## Watch on CI
-One local `verify:admin` run hung for 5 minutes on the desk test's household page (`chrome-error://`). That page is untouched by 94b3. The next runs passed in 38 s.
-- If CI's `admin` job shows it, it's a flake item (CLAUDE.md, decision 3).
-- When the desk test fails, the report test fails with it (`recovery` is empty). That's a cascade, not a second bug.
+- One local `verify:admin` run (leg 495) hung for 5 minutes on the desk test's household page (`chrome-error://`). If CI's `admin` job shows it, it's a flake item (CLAUDE.md, decision 3).
+- When the desk test fails, the report test fails with it. That's a cascade, not a second bug.
 
 ## Open items for Omar (carry forward)
 - **A spare passkey for the admin panel.** Only "Phone" is enrolled: `/security`, then step up, then Add a passkey.
-- **To ask at 94b4:** the optional admin env in the Vercel project `lablo-admin`:
-  - mail: `LABLO_MAIL_SECRET` (it must be the site's own), the Resend key, `LABLO_MAIL_FROM`, `LABLO_SITE_ORIGIN`;
-  - the R2 keys.
+- **To ask at the PR:** the optional admin env in the Vercel project `lablo-admin`:
+  - mail: `LABLO_MAIL_SECRET` (the site's own), the Resend key, `LABLO_MAIL_FROM`, `LABLO_SITE_ORIGIN`;
+  - R2: `R2_ACCOUNT_ID`, `R2_BUCKET`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`.
+  - Without them, erase answers "no-blobs", and forget and "what we hold" answer "no-mail".
 - **Choices made without Omar:**
   - Leg 494: the panel's mails skip the site's day meter.
-  - Leg 495: the reply templates were written by Claude in ar/fr/es. Add them to the native-review list.
+  - Leg 495: Claude wrote the ar/fr/es reply templates. They need a native review.
+  - Leg 496: an erase also deletes the buyer rows of the website orders whose codes gave its licences. The orders and vouchers stay. A blob failure leaves the blobs deleted before it gone; the rows stay.
 - **Not checked by the review:** a legal retention rule against erasing a household's licences. It can go in the lawyer brief.
 - **Other open items:**
   - `LABLO_WEB_PRICES`;
@@ -66,10 +70,10 @@ One local `verify:admin` run hung for 5 minutes on the desk test's household pag
 - At the first paid sale: Vercel Pro, Workers Paid, Neon Launch.
 - The config expires on 2027-06-07.
 - No secret rotation is pending.
-- Legs are capped at 700. Leg 496 is next.
+- Legs are capped at 700. Leg 497 is next.
 
-## Gotchas from leg 495
-They are in memory `iptv-admin-panel-build-gotchas.md`, "Leg 495":
-- the Windows clipboard gives back CRLF;
-- the walk's tests are chained, so an e2e mutant runs the whole `walk.spec.ts`;
-- recovery codes [0], [1] and [2] are used; a 4th test takes [3].
+## Gotchas from leg 496
+They are in memory `iptv-admin-panel-build-gotchas.md`, "Leg 496":
+- `BuyerReminder.stage` is only 30 or 7;
+- to fail a blob delete, spy on the memory store's `delete`;
+- `notes` must stay absent from the other specs' previews.
