@@ -282,7 +282,7 @@ Relay leg 424, at Omar's word of 2026-12-09 14:42 ("i opened lg tv"): the LG's o
   | | The LG (this leg) | The 2020 Samsung (S6 `scyp`, above) | S6's limit |
   |---|---|---|---|
   | The catalog's refresh | 31 s (first request to commit) | 69.7 s | ≤ 90 s |
-  | The 150 MB guide | 165 s (request to commit; the mock took 36 s to send it) | 202.8 s | ≤ 4 min |
+  | The 150 MB guide | 201 s from the request's start to commit (the mock took 36 s to send it; the 165 s first written here counts from the response's end, corrected 2026-12-12 by the side session's scale run) | 202.8 s | ≤ 4 min |
   | Cold start to the last channel's first frame, 5 launches | median 2.74 s (2.65–2.89 s) | 4.2 s (fail) | ≤ 3 s |
   | Storage with both in | 38.6 MB of a 433 MB quota | within 88 MB | |
 
@@ -358,7 +358,27 @@ Relay leg 430, at Omar's word of 2026-12-10 ~04:30 Cairo ("Tv is on."): the LG's
 - **The TV's own Wi-Fi cut (step 42), 33 s at the TV, live channel 6, an in-page recorder:** AVPlay kept `PLAYING` from its buffer for 10 s; "جارٍ إعادة الاتصال…" at +14 s; at +22 s the ladder gave up: AVPlay `NONE` and the `NET-OFFLINE` card ("لا يوجد اتصال بالإنترنت", Retry, Channels). `online` came back at +33 s, but **90 s later the card was still up: nothing retries when the network returns** (the player reads `navigator.onLine` only when it classifies a failure; there is no `online` listener). Retry → "جارٍ الاتصال…" → `PLAYING` about 2 s after the key. Proposed as step 42a (Omar's call).
 - **English with Larger text (root 35 px): pass by probe.** An overflow probe (text wider or taller than its box, or off screen) on Settings, Appearance, the live list, Guide, Movies, Series and Home: only provider names ellipsised in fixed columns and tiles, and poster titles clamped to their lines. Nothing clipped without an ellipsis, nothing off screen. No screenshots on Tizen, so not seen by eye.
 - **Developer Mode on 2022 firmware** (tv-setup.md 3.3): 12345 on the Apps tab did nothing; it worked from Apps → the bottom → App Settings → 12345. The first host address was stored byte-reversed (sdb refused while port 26101 was open); retyped and the TV unplugged, it worked. No "Permit to install" was needed on 6.5 either.
-- **Not run here:** the scale run (200k catalog, 150 MB guide: scan, search, start; steps 41 and 68g) was handed to a subagent in that session; its results come from the side session. The 2 h soak with stalls (21), the 8 h soak (42), the LG and the Samsung linked (80i), Samsung Checkout on a real TV (blocked on Partner approval).
+- **The scale run (steps 41 and 68g), 19:51–20:10, by the side session's subagent.** Kit and logs in `D:/tmp/lablo-mama/artifacts/scale-kit/` (`RUN.md`, `logs/`). Fixtures from `pnpm fixtures` (byte-identical to leg 424's), the 150 MB guide shifted +41 days; the app the store build's test copy (the start recorder), muted after each inspector launch.
+
+  | Measure | The 55" Samsung | S6 limit | LG (leg 424) | 2020 Samsung |
+  |---|---|---|---|---|
+  | Catalog refresh, 20,000 / 120,000 / 3,000 (login to commit) | 80.1 s (TV clock; 80.6 s PC), with two key batches during it (the ingest yields to keys). Pass | ≤ 90 s | 31 s | 69.7 s |
+  | Keys during the ingest (2 × 20 DOWN/UP) | median 8 ms, p90 14/33, max 50/49; frames max 170/133 ms. Pass | < 200 ms | – | median 62, max 129 |
+  | 150 MB guide, request start to commit | 217.2 s (sent in 28.3 s; 188.9 s after the response's end). 668,536 programmes read, 634,964 kept, 7,079 of 20,000 channels, 34,748 buckets. Pass | ≤ 240 s | 201 s from the request's start | 202.8 s |
+  | Cold start to the last channel's first frame (5 launches, channel 757) | median 7.09 s (6.72–7.23); start-paint 2.55, resume 3.83, live-ready 3.94; AVPlay opens 4.0–4.7 s | 3 s dropped for Samsung; 5.7 s accepted (small catalog) | 2.74 s | 4.2 s |
+  | Storage with both in | 53.1 MB of a 263 MB quota (0.7 before, 26.0 after the restore) | – | 38.6 of 433 MB | within 88 MB |
+  | JS heaps after GC | page 3.69 + workers 6.48 + 0.44 = 10.61 MB | – | 9.4 MB | – |
+  | Search, the first query `lablo` after 3 fresh launches | 289, 265, 281 ms. **Fail** | ≤ 200 ms | – | 305 ms (fail) |
+  | Search, the other queries | `sport` 148, 146, **236** ms; `لابلو` 84, `night` 76, `ki` 81, `الليل` 45 | ≤ 200 ms | – | ≤ 186 ms |
+  | 68g's guide scan | `Match Day` cold 22.6 s (634,964 programmes, 500 matches), cached 22 ms; `Wild Planet` cold 22.5 s | none set | 63 / 5 ms (small guide) | – |
+  | The guide: 20 LEFT presses on 757's row | key to move median 4, p90 14, max 33 ms; archive marks drawn. Pass | 150 ms | max 27 ms | – |
+  | The guide: held LEFT, 30 keys at 20 a second | median 83, p90 159, max 175 ms; frames max 187 ms; reached Thu 10 Dec | – | max 133 ms | – |
+
+  - **The cold start at scale is 7.1 s**, about 1.4 s over the 5.7 s Omar accepted with the small catalog: the resume moves from about 2.4 s (before the first paint) to about 3.8 s (after it), `resumeCheck` waiting for the big catalogs (step 41).
+  - **Search's first query fails** (265–289 ms), as on the 2020 set (305 ms): step 41's open S6 failure.
+  - **A removed last channel is asked for again and again:** after the catalog swap the app requested the gone channel 101 75 times in 74 s (`.ts`/`.m3u8`, a 404 each), and 100757 50 times after the restore (step 42b). `KEY_6` on the player's failure card did not change channel (step 42b checks whether that is meant).
+  - **Tizen 6.5 facts:** the inspector attaches worker targets (`heaps.mjs`), `Input.dispatchKeyEvent` works (`hold.mjs`), `KEY_CYAN` opens Search, `KEY_GUIDE` the guide.
+- **Not run here:** the 2 h soak with stalls (21), the 8 h soak (42), the LG and the Samsung linked (80i), Samsung Checkout on a real TV (blocked on Partner approval).
 
 ## Still to run (step 16, closed in step 60)
 
