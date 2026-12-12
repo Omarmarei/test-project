@@ -12,7 +12,7 @@ import { prisma, TEST_DATABASE, withDatabase } from './web-db';
 
 const url = inject('databaseUrl');
 const ROLE = 'lablo_admin';
-/** Migration `20261212120000_lablo_admin_desk`'s grants, as `grants()` lists them (step 94b2: the licence actions; 94b3: reissue and the code mail). */
+/** Migration `20261212120000_lablo_admin_desk`'s grants, as `grants()` lists them (step 94b2: the licence actions; 94b3: reissue and the code mail; 94b4: erase and forget). */
 const DESK_GRANTS = [
   'BuyerMail DELETE',
   'Household.seatRemovals UPDATE',
@@ -22,9 +22,10 @@ const DESK_GRANTS = [
   ...['codeHash', 'kind', 'maxUses', 'uses', 'createdAt'].map((column) => `Voucher.${column} INSERT`),
   'WebOrder.codeHash UPDATE',
   ...['sealedCode', 'lostTokenHash', 'lostLinkAt', 'mailedAt', 'mailTries'].map((column) => `BuyerMail.${column} UPDATE`),
+  ...['SyncSlot', 'BuyerReminder', 'PaymentStart', 'Licence', 'Household', 'Subscriber'].map((table) => `${table} DELETE`),
 ].sort();
 /** The tables `lablo_admin` may delete rows from. */
-const DESK_DELETES = ['BuyerMail', 'Seat'];
+const DESK_DELETES = ['BuyerMail', 'BuyerReminder', 'Household', 'Licence', 'PaymentStart', 'Seat', 'Subscriber', 'SyncSlot'];
 /**
  * The tables it may insert into, on some columns only: `INSERT … DEFAULT VALUES` names no column,
  * so Postgres lets it through on any column's grant, and the row's NOT NULL key refuses it (23502).
@@ -142,6 +143,18 @@ describe('the lablo_admin role (RELAY step 94a2)', () => {
       'UPDATE "BuyerMail" SET "gift" = "gift" WHERE false',
     ],
   ])('94b3 grants %s, and nothing beside it', async (_what, granted, beside) => {
+    expect(await asAdmin(granted)).toBeNull();
+    expect(await asAdmin(beside)).toBe('42501');
+  });
+
+  it.each([
+    ['deleting sync slots', 'DELETE FROM "SyncSlot" WHERE false', 'UPDATE "SyncSlot" SET "rev" = "rev" WHERE false'],
+    ['deleting reminders', 'DELETE FROM "BuyerReminder" WHERE false', 'UPDATE "BuyerReminder" SET "stage" = "stage" WHERE false'],
+    ['deleting payment starts', 'DELETE FROM "PaymentStart" WHERE false', 'UPDATE "PaymentStart" SET "createdAt" = "createdAt" WHERE false'],
+    ['deleting licences', 'DELETE FROM "Licence" WHERE false', 'UPDATE "Licence" SET "householdId" = "householdId" WHERE false'],
+    ['deleting households', 'DELETE FROM "Household" WHERE false', 'UPDATE "Household" SET "syncFloor" = "syncFloor" WHERE false'],
+    ['deleting subscribers', 'DELETE FROM "Subscriber" WHERE false', 'UPDATE "Subscriber" SET "confirmedAt" = "confirmedAt" WHERE false'],
+  ])('94b4 grants %s, and nothing beside it', async (_what, granted, beside) => {
     expect(await asAdmin(granted)).toBeNull();
     expect(await asAdmin(beside)).toBe('42501');
   });

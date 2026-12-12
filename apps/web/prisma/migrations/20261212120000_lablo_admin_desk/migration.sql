@@ -14,7 +14,10 @@
 --   code's voucher written (those five columns only), and the buyer row's seal and link cleared;
 --   resend: the code mail's delivery claims the buyer row ("mailedAt"), erases its seal once sent,
 --   and adds to "mailTries" on a failure.
--- 94b4 adds its grants here until the group's PR (not in production before then).
+-- 94b4, erase a household and forget an email (apps/web/admin/compliance.ts):
+--   erase: under the household's lock (the seatRemovals grant above), its SyncSlot, BuyerMail,
+--   BuyerReminder, PaymentStart, Licence, Seat and Household rows, deleted whole;
+--   forget: an address's BuyerMail and BuyerReminder rows, and its Subscriber row.
 GRANT UPDATE ("refundedAt") ON "Licence" TO lablo_admin;
 GRANT UPDATE ("uses") ON "Voucher" TO lablo_admin;
 GRANT UPDATE ("seatRemovals") ON "Household" TO lablo_admin;
@@ -23,3 +26,9 @@ GRANT DELETE ON "BuyerMail" TO lablo_admin;
 GRANT INSERT ("codeHash", "kind", "maxUses", "uses", "createdAt") ON "Voucher" TO lablo_admin;
 GRANT UPDATE ("codeHash") ON "WebOrder" TO lablo_admin;
 GRANT UPDATE ("sealedCode", "lostTokenHash", "lostLinkAt", "mailedAt", "mailTries") ON "BuyerMail" TO lablo_admin;
+GRANT DELETE ON "SyncSlot" TO lablo_admin;
+GRANT DELETE ON "BuyerReminder" TO lablo_admin;
+GRANT DELETE ON "PaymentStart" TO lablo_admin;
+GRANT DELETE ON "Licence" TO lablo_admin;
+GRANT DELETE ON "Household" TO lablo_admin;
+GRANT DELETE ON "Subscriber" TO lablo_admin;

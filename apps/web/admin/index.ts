@@ -12,6 +12,8 @@ export { createMainDb, mainDb } from './main-db';
 export * from './desk';
 // The desk's reissue and code mail (step 94b3): the site's own functions and mail setup.
 export * from './code-mail';
+// Erase a household, forget an email, and what is held about one (step 94b4).
+export * from './compliance';
 // The panel's alerts (step 94a3): the site's ntfy push, so the panel makes no request of its own.
 export type { AlertPush } from '../src/server/ntfy-alert';
 export { alertFrom } from '../src/server/ntfy-alert';

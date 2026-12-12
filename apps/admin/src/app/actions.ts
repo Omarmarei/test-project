@@ -8,6 +8,7 @@
  */
 import { deskFind, panelMainDb } from '../server/desk';
 import { doWrite, previewWrite } from '../server/desk-writes';
+import { emailHeldFor } from '../server/email-held';
 import { guardedAction } from '../server/guarded';
 import { addPasskeyFinish, addPasskeyStart, signOut, signOutEverywhere, stepUpStart, stepUpWithCode, stepUpWithPasskey } from '../server/security';
 import { loginStart, loginWithCode, loginWithPasskey, setupFinish, setupStart } from '../server/sign-in';
@@ -67,6 +68,19 @@ export const reissueAction = guardedAction('write', 'order.reissue', ({ deps, se
 export const codeMailPreviewAction = guardedAction('session', 'order.code-mail.preview', ({ deps }, input) => previewWrite('resend', panelMainDb(), input, deps.now));
 
 export const codeMailAction = guardedAction('write', 'order.code-mail', ({ deps, session }, input) => doWrite('resend', deps, session, panelMainDb(), input));
+
+// --- Compliance (step 94b4): erase a household, forget an email, and what is held about one -------
+
+export const erasePreviewAction = guardedAction('session', 'household.erase.preview', ({ deps }, input) => previewWrite('erase', panelMainDb(), input, deps.now));
+
+export const eraseAction = guardedAction('write', 'household.erase', ({ deps, session }, input) => doWrite('erase', deps, session, panelMainDb(), input));
+
+export const forgetPreviewAction = guardedAction('session', 'email.forget.preview', ({ deps }, input) => previewWrite('forget', panelMainDb(), input, deps.now));
+
+export const forgetAction = guardedAction('write', 'email.forget', ({ deps, session }, input) => doWrite('forget', deps, session, panelMainDb(), input));
+
+// A reveal of personal data: a fresh step-up, and an audit row by the address's keyed hash.
+export const emailHeldAction = guardedAction('write', 'email.held', ({ deps, session }, input) => emailHeldFor(deps, session, panelMainDb(), input));
 
 // --- Factor changes: a fresh step-up ----------------------------------------------------------
 

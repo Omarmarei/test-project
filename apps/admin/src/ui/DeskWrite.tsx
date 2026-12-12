@@ -7,12 +7,19 @@
  *
  * A reissue's answer carries the new code (step 94b3): it is shown here once, and is gone when the
  * page is left; the audit never holds it.
+ *
+ * An erase (step 94b4) warns before it of licences not refunded and of a recent payment, and its
+ * answer is the receipt; the page isn't reloaded after it (its household is gone).
  */
 import { useRouter } from 'next/navigation';
 import { useState } from 'react';
 import {
   codeMailAction,
   codeMailPreviewAction,
+  eraseAction,
+  erasePreviewAction,
+  forgetAction,
+  forgetPreviewAction,
   refundAction,
   refundPreviewAction,
   reissueAction,
@@ -38,6 +45,8 @@ const CALLS: Readonly<Record<WriteName, { readonly preview: Call<PreviewAnswer>;
   removals: { preview: removalsResetPreviewAction, write: removalsResetAction },
   reissue: { preview: reissuePreviewAction, write: reissueAction },
   resend: { preview: codeMailPreviewAction, write: codeMailAction },
+  erase: { preview: erasePreviewAction, write: eraseAction },
+  forget: { preview: forgetPreviewAction, write: forgetAction },
 };
 
 const words = WORDS.deskWrite;
@@ -55,6 +64,8 @@ const REASONS: Readonly<Record<Exclude<DoAnswer, { readonly ok: true }>['reason'
   'no-buyer': words.noBuyer,
   'no-seal': words.noSeal,
   'no-mail': words.noMail,
+  'no-blobs': words.noBlobs,
+  'blob-failed': words.blobFailed,
 };
 
 /** A code as the site prints it: groups of four. */
@@ -62,7 +73,7 @@ const grouped = (code: string): string => code.match(/.{1,4}/g)?.join('-') ?? co
 
 export function DeskWrite({ write, target, label, testId }: { readonly write: WriteName; readonly target: Readonly<Record<string, string | boolean | null>>; readonly label: string; readonly testId: string }) {
   const router = useRouter();
-  const [preview, setPreview] = useState<{ readonly counts: Counts; readonly alone: readonly string[] } | null>(null);
+  const [preview, setPreview] = useState<{ readonly counts: Counts; readonly alone: readonly string[]; readonly notes: Counts } | null>(null);
   const [reason, setReason] = useState('');
   const [note, setNote] = useState('');
   const [code, setCode] = useState<string | null>(null);
@@ -77,7 +88,7 @@ export function DeskWrite({ write, target, label, testId }: { readonly write: Wr
       const answer = await CALLS[write].preview({ target });
       if (isRefused(answer)) setNote(words.failed);
       else if (!answer.ok) setNote(REASONS[answer.reason]);
-      else setPreview({ counts: answer.counts, alone: answer.alone });
+      else setPreview({ counts: answer.counts, alone: answer.alone, notes: answer.notes ?? {} });
     } catch {
       setNote(words.failed);
     } finally {
@@ -99,9 +110,11 @@ export function DeskWrite({ write, target, label, testId }: { readonly write: Wr
         setPreview(null);
         setReason('');
         const mailed = answer.mail === 'sent' ? ` ${words.mailSent}` : answer.mail === 'failed' ? ` ${words.mailFailed}` : '';
-        setNote(`${countsText(answer.counts, true)}${answer.alone.length === 0 ? '' : ` ${words.alone(answer.alone)}`}${mailed}`);
+        const receipt = answer.at === undefined ? '' : ` ${words.receipt(answer.at)}`;
+        setNote(`${countsText(answer.counts, true)}${answer.alone.length === 0 ? '' : ` ${words.alone(answer.alone)}`}${mailed}${receipt}`);
         setCode(answer.code ?? null);
-        router.refresh();
+        // An erased household's page has nothing left to show: the receipt stays instead.
+        if (write !== 'erase') router.refresh();
       }
     } catch {
       setNote(words.failed);
@@ -120,6 +133,11 @@ export function DeskWrite({ write, target, label, testId }: { readonly write: Wr
         <div className="admin-form">
           <p data-testid={`${testId}-counts`}>{countsText(preview.counts, false)}</p>
           {preview.alone.length === 0 ? null : <p data-testid={`${testId}-alone`}>{words.alone(preview.alone)}</p>}
+          {words.notes(preview.notes).map((line) => (
+            <p key={line} className="admin-warning" data-testid={`${testId}-note`}>
+              {line}
+            </p>
+          ))}
           <label className="admin-field">
             {words.reason}
             <textarea value={reason} maxLength={500} rows={2} onChange={(event) => setReason(event.target.value)} />

@@ -164,6 +164,12 @@ body {
   font-weight: 600;
 }
 
+/* What an erase's preview warns of (step 94b4). */
+.admin-main .admin-warning {
+  color: var(--admin-alert);
+  font-weight: 600;
+}
+
 .admin-hits {
   padding-left: 20px;
 }

@@ -96,7 +96,7 @@ Enforced by `eslint-plugin-boundaries` (`boundaries/element-types`, `boundaries/
 | `apps/tv` | every package | other apps, tools |
 | `apps/web` | `protocol`, `crypto` | `core`, `data`, and outbound `fetch` to user-supplied URLs |
 | `apps/relay` | `protocol`, `crypto` | everything else, and any outbound request (it only forwards sealed frames, ADR-017) |
-| `apps/admin` | `@lablo/web/admin` (apps/web's one entry for it), `protocol`, `crypto` | everything else, and any outbound request but the Access team's keys (`src/server/access-keys.ts`, decision 21) |
+| `apps/admin` | `@lablo/web/admin` (apps/web's one entry for it), `protocol`, `crypto` | everything else, and any outbound request of its own but the Access team's keys (`src/server/access-keys.ts`, decision 21); mail (Resend) and the sync blobs (R2) go only through apps/web's senders via the entry (RELAY 94b) |
 | `apps/mock-provider` | nothing internal (it is an independent oracle for the parsers) | — |
 | `tools/*` | `core`, `protocol`, `crypto` | — |
 

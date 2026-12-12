@@ -17,6 +17,11 @@ export default async function Home() {
           {WORDS.toSecurity}
         </a>
       </p>
+      <p>
+        <a href="/email" data-testid="to-email">
+          {WORDS.toEmail}
+        </a>
+      </p>
       <DeskSearch />
     </main>
   );

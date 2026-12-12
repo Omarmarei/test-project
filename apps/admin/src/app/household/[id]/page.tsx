@@ -11,7 +11,7 @@ import { WORDS } from '../../../ui/words';
  * A household on the desk (RELAY step 94b1; docs/design/admin-panel.md "### 2. Find and support
  * desk"): its TVs, its licences and what counts now, its removals, its sync use, its buyer emails
  * and a timeline. Its writes (step 94b2: remove a TV or all, refund a licence, reset the removals)
- * are `DeskWrite`s: a preview, then the write with a reason. What no column records yet (the app's version, countries, VPN signs:
+ * are `DeskWrite`s: a preview, then the write with a reason; so is its erase (step 94b4). What no column records yet (the app's version, countries, VPN signs:
  * steps 94c and 94f) says so; nothing is made up.
  */
 export default async function HouseholdPage({ params }: { readonly params: Promise<{ readonly id: string }> }) {
@@ -116,6 +116,10 @@ export default async function HouseholdPage({ params }: { readonly params: Promi
 
       <h2>{words.timelineHeading}</h2>
       <DeskTable testId="timeline" columns={words.timelineColumns} rows={desk.timeline.map((entry) => [when(entry.at), entry.detail === '' ? words.timeline[entry.what] : `${words.timeline[entry.what]}: ${entry.detail}`])} />
+
+      <h2>{words.eraseHeading}</h2>
+      <p>{words.eraseHelp}</p>
+      <DeskWrite write="erase" target={{ householdId: desk.id }} label={WORDS.deskWrite.erase} testId="erase" />
     </main>
   );
 }

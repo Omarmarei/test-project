@@ -9,12 +9,20 @@ const COUNT_WORDS: Readonly<Record<string, readonly [string, string]>> = {
   vouchers: ['code closed', 'codes closed'],
   seats: ['TV removed', 'TVs removed'],
   removals: ['removal forgotten', 'removals forgotten'],
+  // Erase and forget (step 94b4).
+  blobs: ['sync blob deleted', 'sync blobs deleted'],
+  syncSlots: ['sync slot deleted', 'sync slots deleted'],
+  reminders: ['reminder claim deleted', 'reminder claims deleted'],
+  paymentStarts: ['payment start deleted', 'payment starts deleted'],
+  households: ['household deleted', 'households deleted'],
+  subscribers: ['news sign-up deleted', 'news sign-ups deleted'],
 };
 
 /** A write's own words for a count where they differ from `COUNT_WORDS`' (step 94b3). */
 const WRITE_COUNT_WORDS: Readonly<Record<string, Readonly<Record<string, readonly [string, string]>>>> = {
   reissue: { codes: ['code replaced', 'codes replaced'], buyerRows: ['buyer email’s waiting code and link cleared', 'buyer emails’ waiting codes and links cleared'] },
   resend: { buyerRows: ['code mail sent', 'code mails sent'] },
+  erase: { licences: ['licence deleted', 'licences deleted'], seats: ['TV seat deleted', 'TV seats deleted'] },
 };
 
 export const WORDS = {
@@ -23,6 +31,29 @@ export const WORDS = {
   accessAs: (email: string): string => `Cloudflare Access let you in as ${email}.`,
   signedInBy: (factor: string): string => `Signed in with ${factor === 'passkey' ? 'a passkey' : factor === 'totp' ? 'an authenticator app code' : 'a recovery code'}.`,
   toSecurity: 'Security: passkeys, step-up and sign-out',
+  toEmail: 'Email requests: what we hold about an address, and forgetting it',
+  email: {
+    heading: 'Email requests',
+    help: 'Type the address from the request. It travels only in the request’s body, never in a URL, and the audit keeps only its keyed hash. Showing what we hold needs a step-up from the last 5 minutes.',
+    label: 'Email address',
+    show: 'Show what we hold',
+    download: 'Download as JSON (for the reply)',
+    fileName: 'lablo-data-request.json',
+    none: 'Nothing.',
+    noMail: 'The panel lacks the site’s mail secret (LABLO_MAIL_SECRET in Vercel): it keys the address’s hash.',
+    notAnAddress: 'That isn’t an email address.',
+    subscriberHeading: 'News sign-up',
+    subscriber: (lang: string, made: string, confirmed: string): string => `Language ${lang}, signed up ${made}, confirmed ${confirmed}.`,
+    buyerHeading: 'Buyer emails',
+    buyerColumns: ['Order or household', 'Language', 'Gift', 'Given', 'Confirmed', 'Mailed', 'Code waiting', 'Lost-code link'],
+    ordersHeading: 'Their orders',
+    orderColumns: ['Order', 'Kind', 'Made', 'Paid', 'Refunded'],
+    householdsHeading: 'Their households',
+    householdColumns: ['Household', 'Made', 'Licences'],
+    remindersHeading: 'Reminder claims (by the address’s keyed hash)',
+    reminderColumns: ['Owner', 'Pass end', 'Stage', 'Sent'],
+    forgetHeading: 'Forget this address',
+  },
   desk: {
     heading: 'Find',
     help: 'An order id, a support code, a voucher or website code, an email address, a TV ID, a household’s or TV’s hash, a store invoice or Paymentwall reference, or a Lablo code. A Lablo code is worked out here in the browser: only its household’s id is sent.',
@@ -91,6 +122,8 @@ export const WORDS = {
     notYetHeading: 'Not recorded yet',
     notYet: ['App version', 'Countries', 'VPN signs'],
     timelineHeading: 'Timeline',
+    eraseHeading: 'Erase',
+    eraseHelp: 'For a deletion request: its sync data, its buyer emails and those of the orders whose codes gave its licences, its licences, its TVs’ seats and the household go. The TVs’ trials, the website orders and their codes stay.',
     timelineColumns: ['When', 'What'],
     timeline: {
       'household-made': 'Household made',
@@ -134,6 +167,15 @@ export const WORDS = {
     reissue: 'Reissue the code (the new one is shown here once)',
     reissueMail: 'Reissue and mail the new code to the buyer',
     resend: 'Mail the waiting code now',
+    erase: 'Erase this household (its sync data, buyer emails, licences and TVs)',
+    forget: 'Forget this address (its buyer emails, reminder claims and news sign-up)',
+    notes: (notes: Readonly<Record<string, number>>): string[] => [
+      ...((notes.paidLicences ?? 0) > 0 ? [`${notes.paidLicences} of its licences aren’t refunded: erasing deletes the only record of those sales here (the store, kind and dates).`] : []),
+      ...((notes.recentPayments ?? 0) > 0 ? ['A payment was started in the last 7 days. If it is paid after the erase, Paymentwall’s message finds no household and is sent again every 30 minutes.'] : []),
+    ],
+    receipt: (at: string): string => `Receipt: erased ${at.slice(0, 16).replace('T', ' ')} UTC. A TV that still holds the Lablo code can make the household again.`,
+    noBlobs: 'The sync store (R2) isn’t set up for the panel: its R2 values are missing in Vercel.',
+    blobFailed: 'A sync blob couldn’t be deleted, so nothing was erased. Try again later.',
     nothing: 'Would change nothing.',
     counts: (counts: Readonly<Record<string, number>>, done: boolean, write: string): string =>
       `${done ? 'Changed' : 'Would change'}: ${Object.entries(counts)

@@ -172,7 +172,7 @@ describe('the Origin check on every action', () => {
     request.set = [];
     const challenges = await count('AdminChallenge');
     const names = Object.keys(actions);
-    expect(names.length).toBe(25);
+    expect(names.length).toBe(30);
     // A live, stepped-up session: only the Origin can refuse.
     for (const origin of [EVIL, null, `${SITE.origin}/`, 'http://joudy.lablo.example']) {
       request.origin = origin;
@@ -216,6 +216,11 @@ describe('sessions through the wrapper', () => {
       actions.reissueAction,
       actions.codeMailPreviewAction,
       actions.codeMailAction,
+      actions.erasePreviewAction,
+      actions.eraseAction,
+      actions.forgetPreviewAction,
+      actions.forgetAction,
+      actions.emailHeldAction,
       actions.startAddPasskeyAction,
       actions.addPasskeyAction,
     ];
