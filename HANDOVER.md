@@ -1,4 +1,4 @@
-# Lablo IPTV: relay leg 507 opening prompt (written 2026-12-12 by leg 506)
+# Lablo IPTV: relay leg 508 opening prompt (written 2026-12-12 by leg 507)
 
 You are the next leg of relay run `iptv-20261101-214120`.
 - Worktree: `D:/Claude Code PlayGround/IPTV-relay-20261101-214120` (`<wt>`).
@@ -7,24 +7,36 @@ You are the next leg of relay run `iptv-20261101-214120`.
 - Omar's waiting items: `D:/Claude Code PlayGround/Lablo-docs/omar-checklist.md`, section 2.
 
 ## Git state to expect
-- No PR open. On top of leg 505's handover (`0f1c4a2c`): `aa260b3a` (2 progress rows archived), `4fc59f20` (**94c4 part 2**: blocked card, TV ID, store country), `32c3db74` (**94c4 part 3**: the e2e), `331659a2` (plan notes), and this handover's commit. 94c is **one PR for the whole group** (94c1–94c6): nothing is pushed until 94c's last part.
-- `git -C "<wt>" status` clean apart from gitignored paths (`artifacts/506/` holds logs).
+- No PR open. On top of leg 506's handover (`be544c23`): `f6d6b7c6` (1 progress row archived), `94d778be` (**94c4 part 4**: the old-build test, the text-fit walk, 94c4 ticked), `cd4b18fa` (94c5's file map in the plan), and this handover's commit. 94c is **one PR for the whole group** (94c1–94c6): nothing is pushed until 94c's last part.
+- `git -C "<wt>" status` clean apart from gitignored paths (`artifacts/507/` holds logs and contact sheets).
+- Lablo-docs: `8c9854b` (omar-checklist §2: "Block one of your own test TVs and unblock it"), pushed.
 
-## What leg 506 did
-- 94c4 items 1-5 and most of 6: RELAY.md, grep `Parts 2 and 3, leg 506` and read it plus the "Left for 94c4" line under it (about 4 lines). Green: lint, typecheck, the whole `pnpm test` (21,350), `build:tv` (main.js tizen 493.1 of 500 KB), the touched e2e (`licence-lock`, `about`, `licence-no-trial`: 17/17).
+## What leg 507 did
+- Finished and ticked **94c4** (RELAY.md, grep `Part 4, leg 507`): tag `v1` has no licence code at all, so the old build is main before 94c; a frozen copy of main's `licenceStatus` (`packages/data/src/fixtures/licence-status-90185ec4.ts`) locks a blocked TV's stripped token, offline too. The text-fit walk now covers the blocked card, its Licence page and About's TV ID (8/8 runs, screenshots looked at). Key lines in the plan and the checklist. Green: lint, typecheck, the whole `pnpm test` (21,352), text-fit 8/8. No TV code changed, so no `build:tv` this leg.
 
-## Next: finish 94c4, then 94c5
-1. **The old build** (a): a unit test with a fixture copy of tag `v1`'s token schema (`git -C "<wt>" show v1:packages/protocol/src/licence.ts`, the token part only) proving a `locked` token with `blocked: true` still parses and reads locked on a v1 TV (find whether v1's zod object strips the unknown key or refuses it; a refusal means v1 keeps its old token: say so in the plan).
-2. **Text-fit** (b): the blocked lock card and the blocked Licence page in en/ar/fr/es at Larger text (memory `iptv-text-fit-check`); the longest line is French `licence.blocked`.
-3. **"Press these keys"** (c): lines for the blocked screen and the TV ID (desktop: `pnpm dev`, the stand-in can't be driven by hand, so say what a real block in the admin panel shows); put them under 94c4 in RELAY.md and in omar-checklist §2's "press these" list. Then tick 94c4, a progress row.
-4. Then 94c5 (RELAY.md, grep `94c5. The abuse watch`), 94c6, 94c's PR (Neon migrations before the merge, both databases), with 42b and 81i in it or right after.
+## Next: 94c5, then 94c6 and the PR
+1. **94c5. The abuse watch**: RELAY.md, grep `94c5. The abuse watch`, and read the step plus its **"Map (leg 507 …)"** block under it (file:line for everything; read only those ranges). Key facts from the map:
+   - The counter columns exist already (94c1), and the column pins list them. No main migration is needed for the counters. The time column is **`failedTryAt`**, not the plan's `failedCodeAt`.
+   - `seatIn`'s `'full'` is at `apps/web/src/server/licence.ts:750`, inside its transaction.
+   - The counters go after `refusalOf` (`claimTv`, 424), so a blocked TV's tries don't count.
+   - The admin database gets its second migration (`WatchClosed` plus a GRANT to `lablo_admin_app`, and a `reverse.sql`). Pin the table and its grant in `apps/admin/test/database.admin.test.ts`.
+   - The new `/watch` page goes into `test/guarded-exports.test.ts`'s page list, and its link goes on the home page.
+2. **94c6** (grep `94c6. Legal text`): the legal lines, the admin walk (block/unblock, freeze, the watch with a closed flag), the checks, the production migrations before the merge (the main database has 94c1–94c3's; **the admin database gets 94c5's `WatchClosed`**), then the PR, armed as in CLAUDE.md. 42b and 81i go in it or right after.
 
 ## Open items for Omar (carry forward)
 - **Waiting for Omar: the UX pass's 9 questions** (omar-checklist §2, top; none blocks anything before step 96).
-- Still asked in §2: does the 55" Samsung replace the 32" for the relay's Samsung checks and the every-5th-leg smoke.
-- Still open: the admin desk's optional Vercel values, a spare passkey, his "press these" list, the three choices Claude made; a legal retention rule against erasing licences (lawyer brief); `LABLO_WEB_PRICES`, the Arabic `$US 24.99` display, the Samsung follow-up ticket, step 42's 8 h soak and the 42a TV check, native reviews of fr/es (now also `licence.blocked`, `licence.tvIdLine`, `lock.blockedTitle`, `settings.tvId`), Paymentwall's reply. At the first paid sale: Vercel Pro, Workers Paid, Neon Launch. The config expires on 2027-06-07. No secret rotation pending. Legs capped at 700; leg 507 is next.
-- The LG's store-country luna call is still untried (the PC was on 192.168.4.x, LG unreachable): 1.1 sends none from webOS; try it when the PC is on the LG's network (results.md "The LG's store country").
+- Still asked in §2: does the 55" Samsung replace the 32" for the relay's Samsung checks and the every-5th-leg smoke?
+- New in §2: block and unblock a test TV of his own, once 94c is merged.
+- Still open:
+  - the admin desk: its optional Vercel values, a spare passkey, his "press these" list, and the three choices Claude made;
+  - for the lawyer brief: a legal retention rule against erasing licences;
+  - `LABLO_WEB_PRICES`, the Arabic `$US 24.99` display, the Samsung follow-up ticket;
+  - step 42's 8 h soak and the 42a TV check;
+  - native reviews of fr/es (now also `licence.blocked`, `licence.tvIdLine`, `lock.blockedTitle`, `settings.tvId`);
+  - Paymentwall's reply.
+- At the first paid sale: Vercel Pro, Workers Paid, Neon Launch.
+- The config expires on 2027-06-07. No secret rotation pending. Legs are capped at 700; leg 508 is next.
+- The LG's store-country luna call is still untried (the LG was unreachable). Try it when the PC is on the LG's network (results.md "The LG's store country").
 
-## Gotchas (new this leg)
-- A licence.js word read anywhere else fails `en-licence.test` ("read by licence.js alone"): About's label lives in en-settings as `settings.tvId`.
-- eslint `prefer-const` flags `let x; … x = v` even when a closure reads `x` first: hold test values in an object (`held.id`).
+## Gotchas (new this leg; also in memory)
+- Text-fit: the walk's `textContent = …` injections leave Preact a stale node. A later state of the same box shows the injected text, and the walk stays green on the wrong line. Write the real line in too, and look at the screenshot.
