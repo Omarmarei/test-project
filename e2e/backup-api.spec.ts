@@ -379,7 +379,8 @@ for (const language of ['en', 'ar'] as const) {
       await expect(live).toHaveAttribute('data-status', 'ready', { timeout: 30_000 });
       await expect(live).toContainText(catalog.live[0]!.name);
       await remote.expectFocus('live/channels/0');
-      await expect(page.locator('#stage video')).toHaveCount(0);
+      // No player by itself. (The focused channel's preview may play in its box: it starts once the focus rests, step 67b.)
+      await expect(page.getByTestId('player')).toHaveCount(0);
       await shoot(page, `backup-api-live-${language}`);
       expect(backupCalls(front).calls).toEqual(['GET 404', 'GET 404', 'PUT 200', 'GET 200']);
       const restored = (await storedDoc(page))!;
