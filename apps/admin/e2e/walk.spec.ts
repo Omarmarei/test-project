@@ -30,6 +30,10 @@ import {
   DESK_TV_B,
   DESK_TV_LONE,
   deskHouseholdId,
+  WATCH_COUNTRIES,
+  WATCH_HOUSEHOLD,
+  WATCH_SEATED_TV,
+  WATCH_TV,
 } from './desk-seed';
 
 /**
@@ -616,5 +620,108 @@ test('an email request: what we hold after a step-up, as a page and a JSON file,
   expect(sent.some((request) => request.body.includes(typed))).toBe(true);
   const everything = JSON.stringify(await ownerRows(`SELECT * FROM "AdminAudit"`)).toLowerCase();
   for (const address of [HELD_EMAIL, ERASE_EMAIL]) expect(everything).not.toContain(address);
+  expect(problems).toEqual([]);
+});
+
+test('a TV blocked and unblocked, a household frozen, and the abuse watch with one flag closed (step 94c6)', async ({ page, context }, info) => {
+  expect(recovery).toHaveLength(10);
+  if (app === null) throw new Error('the walk test keeps the authenticator app’s key');
+  const key = app;
+  // Up to 30 s waiting for the app's next step, as in the report test.
+  test.setTimeout(90_000);
+  const problems = await watched(page);
+  await behindAccess(context);
+
+  await page.goto('/login');
+  await page.locator('input[name="kind"][value="recovery"]').check();
+  await page.getByTestId('login-code').fill(recovery[4] ?? '');
+  await page.getByTestId('login-code').press('Enter');
+  await expect(page.getByTestId('signed-in')).toHaveText(WORDS.signedInBy('recovery'));
+  // A code from the authenticator app steps up (see the report test for the wait).
+  await page.goto('/security');
+  await expect.poll(() => totpStep(Date.now()) >= key.used, { timeout: 35_000, intervals: [1000] }).toBe(true);
+  const step = nextCode(key.secret, key.used);
+  app = { ...key, used: step.step };
+  await page.getByTestId('stepup-code').fill(step.code);
+  await page.getByTestId('stepup-code').press('Enter');
+  await expect(page.getByTestId('security-note')).toHaveText(WORDS.security.stepUpDone);
+
+  /**
+   * One desk write on the page: the preview's counts, a reason, "Do it". The write refreshes the
+   * page, which swaps the form for its opposite (`then`: Block for Unblock, Freeze for Unfreeze).
+   */
+  async function write(name: 'block' | 'unblock' | 'freeze', then: 'block' | 'unblock' | 'unfreeze', label: string, counts: Readonly<Record<string, number>>, reason: string): Promise<void> {
+    const form = page.getByTestId(name);
+    await form.getByRole('button', { name: label }).click();
+    await expect(page.getByTestId(`${name}-counts`)).toHaveText(WORDS.deskWrite.counts(counts, false, name));
+    await form.getByRole('textbox').fill(reason);
+    await form.getByRole('button', { name: WORDS.deskWrite.confirm }).click();
+    await expect(page.getByTestId(then)).toBeVisible();
+    await expect(page.getByTestId(name)).toHaveCount(0);
+  }
+  const blocked = `SELECT ("blockedAt" IS NOT NULL) AS "blocked" FROM "Trial" WHERE "tvIdHash" = '${WATCH_TV}'`;
+  const checksRow = page.getByTestId('tv-checks').locator('tbody tr').first().locator('td');
+
+  // The TV's page: its countries, then Block; its "Blocked" cell says when, and Unblock takes it back.
+  await page.goto(`/tv/${WATCH_TV}`);
+  await expect(page.getByTestId('tv-countries').locator('tbody tr')).toHaveCount(WATCH_COUNTRIES.length);
+  await expect(checksRow.first()).toHaveText(WORDS.desk.dash);
+  await write('block', 'unblock', WORDS.deskWrite.block, { tvs: 1 }, 'Codes tried in vain from one TV');
+  expect(await mainRows(blocked)).toStrictEqual([{ blocked: true }]);
+  await page.reload();
+  await expect(checksRow.first()).toHaveText(/ UTC$/);
+  await expect(page.getByTestId('block')).toHaveCount(0);
+  await shot(page, info, '15-tv-blocked');
+  await write('unblock', 'block', WORDS.deskWrite.unblock, { tvs: 1 }, 'Blocked by mistake');
+  expect(await mainRows(blocked)).toStrictEqual([{ blocked: false }]);
+  await page.reload();
+  await expect(checksRow.first()).toHaveText(WORDS.desk.dash);
+
+  // The household's page: Freeze counts it and its seated TV; its TV's page then says it is frozen.
+  await page.goto(`/household/${WATCH_HOUSEHOLD}`);
+  await expect(page.getByTestId('household-frozen')).toHaveText(WORDS.household.notFrozen);
+  await write('freeze', 'unfreeze', WORDS.deskWrite.freeze, { households: 1, tvs: 1 }, 'Its code is shared far beyond its TVs');
+  await page.reload();
+  await expect(page.getByTestId('household-frozen')).toHaveText(/^Frozen .* UTC: /);
+  expect(await mainRows(`SELECT ("frozenAt" IS NOT NULL) AS "frozen" FROM "Household" WHERE "id" = '${WATCH_HOUSEHOLD}'`)).toStrictEqual([{ frozen: true }]);
+  await page.goto(`/tv/${WATCH_SEATED_TV}`);
+  await expect(page.getByTestId('tv-frozen')).toBeVisible();
+
+  // The watch, from the home page: the thresholds, the frozen household's flag with Close alone, the TV's two flags with Block.
+  await page.goto('/');
+  await page.getByRole('link', { name: WORDS.toWatch }).click();
+  await expect(page).toHaveURL(/\/watch$/);
+  await expect(page.getByTestId('watch-thresholds').locator('tbody tr')).toHaveCount(8);
+  await expect(page.getByTestId('watch-closed')).toHaveCount(0);
+  const joins = page.getByTestId('watch-refused-joins-flags').locator('tbody tr');
+  await expect(joins).toHaveCount(1);
+  await expect(joins.first()).toContainText(WATCH_HOUSEHOLD);
+  await expect(page.getByTestId('watch-refused-joins-0-freeze')).toHaveCount(0);
+  await expect(page.getByTestId('watch-refused-joins-0-close-button')).toBeVisible();
+  for (const kind of ['failed-codes', 'tv-countries']) {
+    await expect(page.getByTestId(`watch-${kind}-flags`).locator('tbody tr')).toHaveCount(1);
+    await expect(page.getByTestId(`watch-${kind}-flags`)).toContainText(WATCH_TV);
+    await expect(page.getByTestId(`watch-${kind}-0-block`)).toBeVisible();
+  }
+  await shot(page, info, '16-watch');
+
+  // Close the countries flag: it leaves the page, the page counts it closed, and the admin database keeps it with its number.
+  await page.getByTestId('watch-tv-countries-0-close-button').click();
+  await expect(page.getByTestId('watch-tv-countries-flags')).toHaveCount(0);
+  await expect(page.getByTestId('watch-closed')).toHaveText(WORDS.watch.closed(1));
+  await expect(page.getByTestId('watch-failed-codes-flags')).toContainText(WATCH_TV);
+  await page.reload();
+  await expect(page.getByTestId('watch-tv-countries-flags')).toHaveCount(0);
+  await shot(page, info, '17-watch-closed');
+  expect(await ownerRows(`SELECT "kind" AS "kind", "subject" AS "subject", "evidence" AS "evidence" FROM "WatchClosed"`)).toStrictEqual([{ kind: 'tv-countries', subject: WATCH_TV, evidence: WATCH_COUNTRIES.length }]);
+
+  // The audit keeps each write with its target and reason.
+  const audit = await ownerRows(`SELECT "action" AS "action", "target" AS "target", "reason" AS "reason" FROM "AdminAudit" WHERE "action" IN ('tv.block', 'tv.unblock', 'household.freeze', 'watch.close') AND "outcome" = 'ok' ORDER BY "id"`);
+  expect(audit).toStrictEqual([
+    { action: 'tv.block', target: `tv ${WATCH_TV}`, reason: 'Codes tried in vain from one TV' },
+    { action: 'tv.unblock', target: `tv ${WATCH_TV}`, reason: 'Blocked by mistake' },
+    { action: 'household.freeze', target: `household ${WATCH_HOUSEHOLD}`, reason: 'Its code is shared far beyond its TVs' },
+    { action: 'watch.close', target: `tv-countries ${WATCH_TV}`, reason: null },
+  ]);
   expect(problems).toEqual([]);
 });
