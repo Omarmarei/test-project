@@ -1,4 +1,4 @@
-import { randomBytes } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import { AUD, EMAIL } from '../test/access-token';
 import { serverUrl, withDatabase } from '../test/admin-db';
 
@@ -35,6 +35,13 @@ function e2eDatabase(name: string | undefined): string {
   if (!/^lablo_admin_e2e_[a-z0-9_]{1,30}$/.test(name)) throw new Error(`LABLO_ADMIN_E2E_DATABASE must be lablo_admin_e2e_ and lower-case letters, digits or _: ${name}`);
   return name;
 }
+
+/**
+ * The panel's `LABLO_MAIL_SECRET` (step 94b4): fixed for the run, so the seed can key the
+ * reminders' address hashes the way the site does (`desk-seed.ts`). Derived, not written out: a
+ * made-up value that only this test database ever sees.
+ */
+export const E2E_MAIL_SECRET = createHash('sha256').update('lablo admin e2e mail').digest('base64url');
 
 /** The panel's login on its own database (apps/admin's first migration makes it, with no login). */
 export const RUNTIME_ROLE = 'lablo_admin_app';
@@ -81,6 +88,8 @@ export function panelEnv(): Record<string, string> {
     LABLO_ADMIN_ORIGIN: PANEL_ORIGIN,
     // A new key each run: the TOTP secrets it seals live only in this run's database.
     LABLO_ADMIN_TOTP_KEY: randomBytes(32).toString('hex'),
+    // Off Vercel the mail is the memory sender: nothing leaves the PC.
+    LABLO_MAIL_SECRET: E2E_MAIL_SECRET,
     ADMIN_MIGRATE_URL: '',
     NEXT_TELEMETRY_DISABLED: '1',
   };

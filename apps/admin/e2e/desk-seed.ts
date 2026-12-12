@@ -1,6 +1,7 @@
-import { createHash } from 'node:crypto';
+import { createHash, createHmac } from 'node:crypto';
 import { deriveHouseholdKey, householdKeys } from '@lablo/crypto';
 import type * as Pg from 'pg';
+import { E2E_MAIL_SECRET } from './admin-e2e';
 
 /**
  * The desk walk's rows (RELAY step 94b1; `walk.spec.ts`'s desk test), seeded by `global-setup.ts`
@@ -47,9 +48,27 @@ export const DESK_REPORT = {
   ],
 } as const;
 
+/**
+ * A data request's address (step 94b4): a news sign-up, a gift order's buyer row with its code still
+ * sealed, a buyer row on the desk household, and a reminder claimed for it by its keyed hash.
+ */
+export const HELD_EMAIL = 'held-buyer@example.com';
+/** The gift order the address came with, and the sealed code its row holds (never shown, never in the JSON). */
+export const HELD_ORDER_ID = `o${'3c'.repeat(16)}`;
+export const HELD_SEALED = 'sealed-held-code';
+/** A household to erase (step 94b4): two sync slots, a seat, a store licence not refunded, a buyer email, a reminder and a payment started yesterday. */
+export const ERASE_HOUSEHOLD = `eraseHouse${'E'.repeat(33)}`;
+export const ERASE_TV = `eraseTvE${'D'.repeat(35)}`;
+export const ERASE_EMAIL = 'erase-buyer@example.com';
+
 /** `voucherHash` and `storeRefHash` (apps/web): SHA-256 in unpadded base64url. */
 function sha(text: string): string {
   return createHash('sha256').update(text).digest('base64url');
+}
+
+/** `recipientHash` (apps/web's `server/mail-token.ts`): b64url(HMAC-SHA256(secret, "buyer-recipient:" + email)). */
+function recipientHash(email: string): string {
+  return createHmac('sha256', E2E_MAIL_SECRET).update(`buyer-recipient:${email}`, 'utf8').digest('base64url');
 }
 
 /** The household's id: what the panel's search box works out in the browser from the code. */
@@ -93,4 +112,30 @@ export async function seedDesk(client: Pg.Client): Promise<void> {
   const received = Date.now() - 3_600_000;
   const report = { ...DESK_REPORT, at: received - 12 * 60_000, events: DESK_REPORT.events.map((event, index) => ({ ...event, at: received - (15 - index) * 60_000 })) };
   await client.query(`INSERT INTO "DiagReport" ("code", "platform", "appVersion", "report", "createdAt") VALUES ($1, 'webos', '1.1.0', $2, $3)`, [DESK_SUPPORT_CODE, JSON.stringify(report), new Date(received).toISOString()]);
+  await seedRequests(client, household, days);
+}
+
+/** The data request's and the erase's rows (step 94b4). */
+async function seedRequests(client: Pg.Client, deskHousehold: string, days: (count: number) => string): Promise<void> {
+  const heldHash = sha('H7K2M9QW4TZX');
+  await client.query(`INSERT INTO "Subscriber" ("id", "email", "lang", "confirmTokenHash", "createdAt", "confirmedAt") VALUES ($1, $2, 'fr', $3, $4, $4)`, [`s${'4f'.repeat(16)}`, HELD_EMAIL, sha('held-sub-confirm'), days(8)]);
+  await client.query(`INSERT INTO "Voucher" ("codeHash", "kind", "maxUses", "uses", "createdAt") VALUES ($1, 'home', 1, 0, $2)`, [heldHash, days(5)]);
+  await client.query(`INSERT INTO "WebOrder" ("id", "kind", "codeHash", "refHash", "createdAt", "paidAt") VALUES ($1, 'home', $2, $3, $4, $4)`, [HELD_ORDER_ID, heldHash, sha('held-pw-ref'), days(5)]);
+  await client.query(`INSERT INTO "BuyerMail" ("id", "email", "lang", "orderId", "gift", "sealedCode", "createdAt") VALUES ($1, $2, 'fr', $3, true, $4, $5)`, [`b${'1d'.repeat(16)}`, HELD_EMAIL, HELD_ORDER_ID, HELD_SEALED, days(5)]);
+  await client.query(`INSERT INTO "BuyerMail" ("id", "email", "lang", "householdId", "confirmTokenHash", "createdAt", "confirmedAt") VALUES ($1, $2, 'fr', $3, $4, $5, $5)`, [`b${'2e'.repeat(16)}`, HELD_EMAIL, deskHousehold, sha('held-confirm'), days(4)]);
+  await client.query(`INSERT INTO "BuyerReminder" ("owner", "recipientHash", "endsAt", "stage", "sentAt") VALUES ($1, $2, $3, 30, $4)`, [deskHousehold, recipientHash(HELD_EMAIL), days(-25), days(1)]);
+
+  await client.query(`INSERT INTO "Household" ("id", "authHash", "createdAt") VALUES ($1, 'auth', $2)`, [ERASE_HOUSEHOLD, days(40)]);
+  await client.query(`INSERT INTO "Trial" ("tvIdHash", "secretHash", "platform", "firstSeen") VALUES ($1, 'secret', 'webos', $2)`, [ERASE_TV, days(40)]);
+  await client.query(`INSERT INTO "Seat" ("id", "householdId", "tvIdHash", "labelNonce", "labelCt", "addedAt", "seenAt") VALUES ('erase-seat', $1, $2, 'n', 'c', $3, $4)`, [ERASE_HOUSEHOLD, ERASE_TV, days(39), days(1)]);
+  await client.query(`INSERT INTO "Licence" ("householdId", "kind", "store", "receiptHash", "createdAt") VALUES ($1, 'home', 'samsung', $2, $3)`, [ERASE_HOUSEHOLD, sha('ERASE-INV-1'), days(20)]);
+  for (const [slot, blob] of [
+    ['favourites', 'eraseBlobFav'],
+    ['history', 'eraseBlobHis'],
+  ] as const) {
+    await client.query(`INSERT INTO "SyncSlot" ("householdId", "slot", "rev", "blob", "size", "updatedAt") VALUES ($1, $2, 2, $3, 512, $4)`, [ERASE_HOUSEHOLD, slot, blob, days(1)]);
+  }
+  await client.query(`INSERT INTO "BuyerMail" ("id", "email", "lang", "householdId", "confirmTokenHash", "createdAt", "confirmedAt") VALUES ($1, $2, 'ar', $3, $4, $5, $5)`, [`b${'6a'.repeat(16)}`, ERASE_EMAIL, ERASE_HOUSEHOLD, sha('erase-confirm'), days(15)]);
+  await client.query(`INSERT INTO "BuyerReminder" ("owner", "recipientHash", "endsAt", "stage", "sentAt") VALUES ($1, $2, $3, 7, $4)`, [ERASE_HOUSEHOLD, recipientHash(ERASE_EMAIL), days(-5), days(1)]);
+  await client.query(`INSERT INTO "PaymentStart" ("householdId", "tvIdHash", "createdAt") VALUES ($1, $2, $3)`, [ERASE_HOUSEHOLD, ERASE_TV, days(1)]);
 }

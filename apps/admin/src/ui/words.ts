@@ -31,6 +31,10 @@ export const WORDS = {
   accessAs: (email: string): string => `Cloudflare Access let you in as ${email}.`,
   signedInBy: (factor: string): string => `Signed in with ${factor === 'passkey' ? 'a passkey' : factor === 'totp' ? 'an authenticator app code' : 'a recovery code'}.`,
   toSecurity: 'Security: passkeys, step-up and sign-out',
+  notFound: {
+    heading: 'Not found',
+    help: 'Nothing is kept at this address: it was never there, or it was erased or deleted.',
+  },
   toEmail: 'Email requests: what we hold about an address, and forgetting it',
   email: {
     heading: 'Email requests',

@@ -1,4 +1,5 @@
 import { execFileSync } from 'node:child_process';
+import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import { expect, test } from '@playwright/test';
@@ -9,8 +10,14 @@ import { WORDS } from '../src/ui/words';
 import { EMAIL } from '../test/access-token';
 import { ADMIN } from '../test/admin-db';
 import { tvIdLabel } from '@lablo/protocol';
-import { ISSUER_ORIGIN, ownerUrl } from './admin-e2e';
+import { ISSUER_ORIGIN, mainOwnerUrl, ownerUrl } from './admin-e2e';
 import {
+  ERASE_EMAIL,
+  ERASE_HOUSEHOLD,
+  ERASE_TV,
+  HELD_EMAIL,
+  HELD_ORDER_ID,
+  HELD_SEALED,
   DESK_EMAIL,
   DESK_FRESH_ORDER_CODE,
   DESK_FRESH_ORDER_ID,
@@ -128,14 +135,14 @@ async function asOwner(sql: string): Promise<void> {
   }
 }
 
-/** The setup's recovery codes: the walk uses the first, the desk's tests the second and third (the tests run in order, in one worker). */
+/** The setup's recovery codes: the walk uses the first, the desk's tests the second, third and fourth (the tests run in order, in one worker). */
 let recovery: string[] = [];
 /** The authenticator app's key and its last used step, for the report test's step-up. */
 let app: { secret: Uint8Array; used: number } | null = null;
 
 /** Runs `sql` on the e2e database as its owner, answering its rows. */
-async function ownerRows(sql: string): Promise<Record<string, unknown>[]> {
-  const client = new pg.Client({ connectionString: ownerUrl(), connectionTimeoutMillis: 5000 });
+async function ownerRows(sql: string, url: string = ownerUrl()): Promise<Record<string, unknown>[]> {
+  const client = new pg.Client({ connectionString: url, connectionTimeoutMillis: 5000 });
   await client.connect();
   try {
     return (await client.query(sql)).rows as Record<string, unknown>[];
@@ -143,6 +150,9 @@ async function ownerRows(sql: string): Promise<Record<string, unknown>[]> {
     await client.end();
   }
 }
+
+/** Runs `sql` on the e2e main database (apps/web's) as its owner, answering its rows. */
+const mainRows = (sql: string) => ownerRows(sql, mainOwnerUrl());
 
 test('without Access, or with a token for someone else, every page answers 403 (step 94a5)', async ({ page, context }) => {
   for (const at of ['/', '/login', '/setup', '/security', `/household/${DESK_TV_A}`, `/tv/${DESK_TV_LONE}`, `/order/${DESK_ORDER_ID}`, `/report/${DESK_SUPPORT_CODE}`]) {
@@ -451,5 +461,159 @@ test('a support report with its replies, Arabic right to left; a reissue shows t
   expect(rows[0]).toMatchObject({ target: `order ${DESK_FRESH_ORDER_ID}`, reason: 'The buyer lost the code' });
   expect(String(rows[0]?.after)).toContain('"codes": 1');
   expect(String(rows[0]?.after)).not.toContain(fresh);
+  expect(problems).toEqual([]);
+});
+
+test('an email request: what we hold after a step-up, as a page and a JSON file, then forget it; a household erased, with its warnings and receipt (step 94b4)', async ({ page, context }, info) => {
+  expect(recovery).toHaveLength(10);
+  if (app === null) throw new Error('the walk test keeps the authenticator app’s key');
+  const key = app;
+  // Up to 30 s waiting for the app's next step, as in the report test.
+  test.setTimeout(90_000);
+  const problems = await watched(page);
+  const sent: { url: string; body: string; rsc: boolean; at: number }[] = [];
+  page.on('request', (request) => {
+    const headers = request.headers();
+    sent.push({ url: request.url(), body: request.postData() ?? '', rsc: headers.rsc === '1' && headers['next-action'] === undefined, at: Date.now() });
+  });
+  await behindAccess(context);
+  const words = WORDS.email;
+  // Typed as a person might; the server lower-cases it.
+  const typed = 'Held-Buyer@Example.com';
+
+  await page.goto('/login');
+  await page.locator('input[name="kind"][value="recovery"]').check();
+  await page.getByTestId('login-code').fill(recovery[3] ?? '');
+  await page.getByTestId('login-code').press('Enter');
+  await expect(page.getByTestId('signed-in')).toHaveText(WORDS.signedInBy('recovery'));
+
+  // Past the step-up's 5 minutes, what we hold is refused and nothing is read.
+  await asOwner(`UPDATE "AdminSession" SET "stepUpAt" = now() - interval '6 minutes' WHERE "endedAt" IS NULL`);
+  await page.getByRole('link', { name: WORDS.toEmail }).click();
+  await expect(page).toHaveURL(/\/email$/);
+  await page.getByTestId('email-address').fill(typed);
+  await page.getByTestId('email-show').click();
+  await expect(page.getByTestId('email-note')).toContainText(WORDS.deskWrite.stepUp);
+  await expect(page.getByTestId('email-held')).toHaveCount(0);
+  const heldRows = `SELECT "target" AS "target", "outcome" AS "outcome", "after"::text AS "after" FROM "AdminAudit" WHERE "action" = 'email.held' ORDER BY "id"`;
+  // The wrapper's refusal row names no target: the address was never read.
+  expect(await ownerRows(heldRows)).toStrictEqual([{ target: null, outcome: 'refused', after: null }]);
+
+  // A code from the authenticator app steps up (see the report test for the wait).
+  await page.goto('/security');
+  await expect.poll(() => totpStep(Date.now()) >= key.used, { timeout: 35_000, intervals: [1000] }).toBe(true);
+  const step = nextCode(key.secret, key.used);
+  app = { ...key, used: step.step };
+  await page.getByTestId('stepup-code').fill(step.code);
+  await page.getByTestId('stepup-code').press('Enter');
+  await expect(page.getByTestId('security-note')).toHaveText(WORDS.security.stepUpDone);
+
+  // What we hold: the sign-up, both buyer rows (the gift order's code waiting, never shown), the order, the household, the reminder.
+  await page.goto('/email');
+  await page.getByTestId('email-address').fill(typed);
+  await page.getByTestId('email-show').click();
+  const held = page.getByTestId('email-held');
+  await expect(held).toBeVisible();
+  await expect(page.getByTestId('email-subscriber')).toContainText('Language fr, signed up ');
+  await expect(page.getByTestId('email-buyers').locator('tbody tr')).toHaveCount(2);
+  await expect(page.getByTestId('email-orders').locator('tbody tr')).toHaveCount(1);
+  await expect(page.getByTestId('email-orders').getByRole('link', { name: HELD_ORDER_ID })).toHaveAttribute('href', `/order/${HELD_ORDER_ID}`);
+  const deskHousehold = await deskHouseholdId();
+  await expect(page.getByTestId('email-households').locator('tbody tr')).toHaveCount(1);
+  await expect(page.getByTestId('email-households').locator('tbody tr')).toContainText(deskHousehold);
+  await expect(page.getByTestId('email-reminders').locator('tbody tr')).toHaveCount(1);
+  await expect(page.getByTestId('email-reminders').locator('tbody tr')).toContainText(deskHousehold);
+  expect(await page.content()).not.toContain(HELD_SEALED);
+  await shot(page, info, '12-email-held');
+
+  // The JSON file for the reply: the same rows, no sealed code, no token's hash.
+  const [download] = await Promise.all([page.waitForEvent('download'), page.getByTestId('email-download').click()]);
+  expect(download.suggestedFilename()).toBe(words.fileName);
+  const file = readFileSync(await download.path(), 'utf8');
+  expect(file).not.toContain(HELD_SEALED);
+  expect(file).not.toMatch(/tokenHash|sealedCode|recipientHash/i);
+  const json = JSON.parse(file) as { subscriber: { lang: string } | null; buyerRows: { orderId: string | null; householdId: string | null; gift: boolean; codeWaiting: boolean }[]; orders: { id: string; kind: string }[]; households: { id: string; licences: number }[]; reminders: { owner: string; stage: number }[] };
+  expect(Object.keys(json)).toStrictEqual(['subscriber', 'buyerRows', 'orders', 'households', 'reminders']);
+  expect(json.subscriber?.lang).toBe('fr');
+  expect(json.buyerRows.map((row) => [row.orderId, row.householdId, row.gift, row.codeWaiting])).toStrictEqual([
+    [HELD_ORDER_ID, null, true, true],
+    [null, deskHousehold, false, false],
+  ]);
+  expect(json.orders.map((order) => [order.id, order.kind])).toStrictEqual([[HELD_ORDER_ID, 'home']]);
+  expect(json.households).toMatchObject([{ id: deskHousehold, licences: 1 }]);
+  expect(json.reminders).toMatchObject([{ owner: deskHousehold, stage: 30 }]);
+
+  // Forget it: the preview counts, the reason goes with the write; then nothing is held.
+  const forget = page.getByTestId('forget');
+  await forget.getByRole('button', { name: WORDS.deskWrite.forget }).click();
+  await expect(page.getByTestId('forget-counts')).toHaveText(WORDS.deskWrite.counts({ buyerRows: 2, reminders: 1, subscribers: 1 }, false, 'forget'));
+  await forget.getByRole('textbox').fill('The buyer asked to be forgotten');
+  await forget.getByRole('button', { name: WORDS.deskWrite.confirm }).click();
+  await expect(forget.getByRole('status')).toHaveText(WORDS.deskWrite.counts({ reminders: 1, buyerRows: 2, subscribers: 1 }, true, 'forget'));
+  await page.getByTestId('email-show').click();
+  await expect(page.getByTestId('email-subscriber')).toHaveText(words.none);
+  await expect(page.getByTestId('email-buyers')).toHaveCount(0);
+  await expect(page.getByTestId('email-reminders')).toHaveCount(0);
+  expect(await mainRows(`SELECT (SELECT count(*) FROM "BuyerMail" WHERE "email" = '${HELD_EMAIL}')::int AS "buyers", (SELECT count(*) FROM "Subscriber" WHERE "email" = '${HELD_EMAIL}')::int AS "subscribers", (SELECT count(*) FROM "BuyerReminder" WHERE "owner" = '${deskHousehold}')::int AS "reminders", (SELECT count(*) FROM "WebOrder" WHERE "id" = '${HELD_ORDER_ID}')::int AS "orders"`)).toStrictEqual([
+    { buyers: 0, subscribers: 0, reminders: 0, orders: 1 },
+  ]);
+
+  // The audit names the address by its keyed hash only.
+  const audit = await ownerRows(`SELECT "action" AS "action", "target" AS "target", "outcome" AS "outcome", "after"::text AS "after", "reason" AS "reason" FROM "AdminAudit" WHERE "action" IN ('email.held', 'email.forget') ORDER BY "id"`);
+  expect(audit.map((row) => [row.action, row.outcome])).toStrictEqual([
+    ['email.held', 'refused'],
+    ['email.held', 'start'],
+    ['email.held', 'ok'],
+    ['email.forget', 'start'],
+    ['email.forget', 'ok'],
+    ['email.held', 'start'],
+    ['email.held', 'ok'],
+  ]);
+  const targets = new Set(audit.slice(1).map((row) => row.target));
+  expect(targets.size).toBe(1);
+  expect(String(audit[1]?.target)).toMatch(/^email [A-Za-z0-9_-]{43}$/);
+
+  // Erase a household: the counts, both warnings in red, then the receipt, with no reload after it.
+  await page.goto(`/household/${ERASE_HOUSEHOLD}`);
+  const erase = page.getByTestId('erase');
+  await erase.getByRole('button', { name: WORDS.deskWrite.erase }).click();
+  const counts = { blobs: 2, syncSlots: 2, buyerRows: 1, reminders: 1, paymentStarts: 1, licences: 1, seats: 1, households: 1 };
+  await expect(page.getByTestId('erase-counts')).toHaveText(WORDS.deskWrite.counts(counts, false, 'erase'));
+  const warnings = page.getByTestId('erase-note');
+  await expect(warnings).toHaveText(WORDS.deskWrite.notes({ paidLicences: 1, recentPayments: 1 }));
+  for (const warning of await warnings.all()) await expect(warning).toHaveCSS('color', 'rgb(179, 38, 30)');
+  await erase.getByRole('textbox').fill('A deletion request from the household');
+  await shot(page, info, '13-erase-preview');
+  const clicked = Date.now();
+  await erase.getByRole('button', { name: WORDS.deskWrite.confirm }).click();
+  const receipt = erase.getByRole('status');
+  await expect(receipt).toContainText(WORDS.deskWrite.counts(counts, true, 'erase'));
+  await expect(receipt).toContainText('Receipt: erased ');
+  await page.waitForLoadState('networkidle');
+  await expect(receipt).toContainText('A TV that still holds the Lablo code can make the household again.');
+  expect(sent.filter((request) => request.at >= clicked && request.rsc).map((request) => request.url)).toStrictEqual([]);
+  await shot(page, info, '14-erase-receipt');
+  expect(
+    await mainRows(
+      `SELECT (SELECT count(*) FROM "Household" WHERE "id" = '${ERASE_HOUSEHOLD}')::int AS "households", (SELECT count(*) FROM "SyncSlot" WHERE "householdId" = '${ERASE_HOUSEHOLD}')::int AS "slots", (SELECT count(*) FROM "BuyerMail" WHERE "email" = '${ERASE_EMAIL}')::int AS "buyers", (SELECT count(*) FROM "PaymentStart" WHERE "householdId" = '${ERASE_HOUSEHOLD}')::int AS "payments", (SELECT count(*) FROM "Trial" WHERE "tvIdHash" = '${ERASE_TV}')::int AS "trials"`,
+    ),
+  ).toStrictEqual([{ households: 0, slots: 0, buyers: 0, payments: 0, trials: 1 }]);
+  const erased = await ownerRows(`SELECT "target" AS "target", "after"::text AS "after", "reason" AS "reason" FROM "AdminAudit" WHERE "action" = 'household.erase' AND "outcome" = 'ok'`);
+  expect(erased).toHaveLength(1);
+  expect(erased[0]).toMatchObject({ target: `household ${ERASE_HOUSEHOLD}`, reason: 'A deletion request from the household' });
+  expect(String(erased[0]?.after)).toContain('"blobs": 2');
+  expect(String(erased[0]?.after)).toContain('"at": ');
+  // Its page is gone: the panel's own "not found" page, within the CSP.
+  expect((await page.goto(`/household/${ERASE_HOUSEHOLD}`))?.status()).toBe(404);
+  await expect(page.getByTestId('not-found')).toHaveText(WORDS.notFound.help);
+
+  // No address in any URL, and none in the audit.
+  const lower = (text: string) => text.toLowerCase();
+  for (const address of [HELD_EMAIL, ERASE_EMAIL]) {
+    for (const form of [address, encodeURIComponent(address)]) expect(sent.filter((request) => lower(request.url).includes(lower(form))).map((request) => request.url), address).toStrictEqual([]);
+  }
+  expect(sent.some((request) => request.body.includes(typed))).toBe(true);
+  const everything = JSON.stringify(await ownerRows(`SELECT * FROM "AdminAudit"`)).toLowerCase();
+  for (const address of [HELD_EMAIL, ERASE_EMAIL]) expect(everything).not.toContain(address);
   expect(problems).toEqual([]);
 });
