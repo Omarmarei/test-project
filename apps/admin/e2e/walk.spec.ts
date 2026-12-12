@@ -8,7 +8,9 @@ import { hotp, totpStep } from '../src/server/totp';
 import { WORDS } from '../src/ui/words';
 import { EMAIL } from '../test/access-token';
 import { ADMIN } from '../test/admin-db';
+import { tvIdLabel } from '@lablo/protocol';
 import { ISSUER_ORIGIN, ownerUrl } from './admin-e2e';
+import { DESK_EMAIL, DESK_LABLO_CODE, DESK_LABLO_CODE_TYPED, DESK_ORDER_CODE, DESK_ORDER_ID, DESK_TV_A, DESK_TV_B, DESK_TV_LONE, deskHouseholdId } from './desk-seed';
 
 /**
  * The admin panel's walk in a browser (RELAY step 94a5; docs/runbooks/admin.md): the built app
@@ -113,8 +115,11 @@ async function asOwner(sql: string): Promise<void> {
   }
 }
 
+/** The setup's recovery codes: the walk uses the first, the desk's test the second (the tests run in order, in one worker). */
+let recovery: string[] = [];
+
 test('without Access, or with a token for someone else, every page answers 403 (step 94a5)', async ({ page, context }) => {
-  for (const at of ['/', '/login', '/setup', '/security']) {
+  for (const at of ['/', '/login', '/setup', '/security', `/household/${DESK_TV_A}`, `/tv/${DESK_TV_LONE}`, `/order/${DESK_ORDER_ID}`]) {
     const response = await page.goto(at);
     expect(response?.status(), at).toBe(403);
   }
@@ -145,7 +150,7 @@ test('the walk: setup, login, step-up, a second passkey, sign out (step 94a5)', 
   await page.getByTestId('setup-finish').click();
   const codes = page.getByTestId('setup-codes').locator('li');
   await expect(codes).toHaveCount(10);
-  const recovery = await codes.allInnerTexts();
+  recovery = await codes.allInnerTexts();
   await shot(page, info, '2-setup-codes');
   expect(await passkeyRps(cdp, phone)).toEqual(['localhost']);
 
@@ -224,4 +229,83 @@ test('the walk: setup, login, step-up, a second passkey, sign out (step 94a5)', 
   });
   await expect.poll(() => problems.length).toBe(1);
   expect(problems[0]).toMatch(/^CSP: img-src http:\/\/127\.0\.0\.1:9\/seeded\.png$/);
+});
+
+test('the desk: search, the order, household and TV pages; a Lablo code leaves the browser only as its household id (step 94b1)', async ({ page, context }, info) => {
+  expect(recovery).toHaveLength(10);
+  const problems = await watched(page);
+  const sent: { url: string; body: string }[] = [];
+  page.on('request', (request) => sent.push({ url: request.url(), body: request.postData() ?? '' }));
+  await behindAccess(context);
+  const household = await deskHouseholdId();
+  const tvId = tvIdLabel(DESK_TV_LONE) ?? '';
+  const orderCodeTyped = `${DESK_ORDER_CODE.slice(0, 4)}-${DESK_ORDER_CODE.slice(4, 8)}-${DESK_ORDER_CODE.slice(8)}`.toLowerCase();
+
+  await page.goto('/login');
+  await page.locator('input[name="kind"][value="recovery"]').check();
+  await page.getByTestId('login-code').fill(recovery[1] ?? '');
+  await page.getByTestId('login-code').press('Enter');
+  await expect(page.getByTestId('signed-in')).toHaveText(WORDS.signedInBy('recovery'));
+
+  async function search(typed: string, found: number): Promise<void> {
+    await page.goto('/');
+    await page.getByTestId('desk-query').fill(typed);
+    await page.getByTestId('desk-search').click();
+    await expect(page.getByTestId('desk-note')).toHaveText(WORDS.desk.found(found), { timeout: 30_000 });
+  }
+  const hits = page.getByTestId('desk-hit');
+
+  // An email, in capitals: the buyer row, on its order's page; the page never shows the sealed code.
+  await search(DESK_EMAIL.toUpperCase(), 1);
+  await expect(hits).toHaveAttribute('data-match', 'buyer-email');
+  await shot(page, info, '6-desk-email');
+  await hits.getByTestId('desk-open').click();
+  await expect(page).toHaveURL(new RegExp(`/order/${DESK_ORDER_ID}$`));
+  await expect(page.getByTestId('order-voucher')).toHaveText(WORDS.order.voucher('one', 1, 1));
+  await expect(page.getByTestId('licences').locator('tbody tr')).toHaveCount(1);
+  await expect(page.getByTestId('buyers')).toContainText(DESK_EMAIL);
+  expect(await page.content()).not.toContain('sealed-desk-code');
+  await expect(page.getByTestId('licences').getByRole('link', { name: WORDS.household.ownerHousehold })).toHaveAttribute('href', `/household/${household}`);
+  await shot(page, info, '7-desk-order');
+
+  // The order's code, in lower case with dashes: the voucher (on the household it gave a One) and the order.
+  await search(orderCodeTyped, 2);
+  expect(await hits.evaluateAll((items) => items.map((item) => item.getAttribute('data-match')))).toStrictEqual(['voucher', 'website-code']);
+
+  // The Lablo code: worked out in the browser, the household found by its id; its page.
+  await search(DESK_LABLO_CODE_TYPED, 1);
+  await expect(hits).toHaveAttribute('data-match', 'household');
+  await hits.getByTestId('desk-open').click();
+  await expect(page).toHaveURL(new RegExp(`/household/${household}$`));
+  await expect(page.getByTestId('tvs').locator('tbody tr')).toHaveCount(2);
+  for (const tv of [DESK_TV_A, DESK_TV_B]) await expect(page.getByTestId('tvs')).toContainText(tvIdLabel(tv) ?? '');
+  await expect(page.getByTestId('code-holds')).toHaveText(WORDS.household.codeOnes(1));
+  await expect(page.getByTestId('licences').locator('tbody tr')).toHaveCount(1);
+  await expect(page.getByTestId('removals')).toHaveText(WORDS.household.removals(1, 1));
+  await expect(page.getByTestId('sync-use')).toContainText('2.0 KB');
+  await expect(page.getByTestId('buyers')).toContainText(DESK_EMAIL);
+  await expect(page.getByTestId('not-recorded').locator('li')).toHaveCount(3);
+  await expect(page.getByTestId('timeline').locator('tbody tr').first()).toBeVisible();
+  await shot(page, info, '8-desk-household');
+
+  // A TV ID: the TV with no household, and the Home it owns.
+  await search(tvId, 1);
+  await expect(hits).toHaveAttribute('data-match', 'tv');
+  await hits.getByTestId('desk-open').click();
+  await expect(page).toHaveURL(new RegExp(`/tv/${DESK_TV_LONE}$`));
+  await expect(page.getByTestId('tv-household')).toHaveText(WORDS.tv.noHousehold);
+  await expect(page.getByTestId('tv-facts')).toContainText(WORDS.licence.home);
+  await shot(page, info, '9-desk-tv');
+
+  // What left the browser: the queries in bodies only, never in a URL; the Lablo code nowhere, only its household's id.
+  const lower = (text: string) => text.toLowerCase();
+  for (const typed of [DESK_EMAIL, DESK_EMAIL.toUpperCase(), orderCodeTyped, DESK_ORDER_CODE, DESK_LABLO_CODE_TYPED, DESK_LABLO_CODE, tvId]) {
+    for (const form of [typed, encodeURIComponent(typed)]) expect(sent.filter((request) => lower(request.url).includes(lower(form))).map((request) => request.url), typed).toStrictEqual([]);
+  }
+  for (const code of [DESK_LABLO_CODE, DESK_LABLO_CODE_TYPED, DESK_LABLO_CODE_TYPED.replace(/-/g, '')]) {
+    expect(sent.filter((request) => lower(request.body).includes(lower(code))).length, code).toBe(0);
+  }
+  expect(sent.some((request) => request.body.includes(DESK_EMAIL.toUpperCase()))).toBe(true);
+  expect(sent.some((request) => request.body.includes(`"householdId":"${household}"`))).toBe(true);
+  expect(problems).toEqual([]);
 });

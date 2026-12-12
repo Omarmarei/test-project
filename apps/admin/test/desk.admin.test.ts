@@ -1,7 +1,9 @@
 import { createHash } from 'node:crypto';
+import { newHouseholdCode } from '@lablo/crypto';
 import type { MainDb } from '@lablo/web/admin';
 import { createMainDb, deskSearch, householdDesk, mainDb, orderDesk, sortDeskQuery, tvDesk } from '@lablo/web/admin';
 import { afterAll, beforeAll, describe, expect, inject, it } from 'vitest';
+import { deskFind } from '../src/server/desk';
 import { asRole } from './admin-db';
 
 /**
@@ -194,5 +196,26 @@ describe('the TV and order pages', () => {
     expect(page!.licences.map((row) => row.id)).toStrictEqual([2n]);
     expect(JSON.stringify(page, (_, value: unknown) => (typeof value === 'bigint' ? String(value) : value))).not.toContain('sealed-not-a-real-code');
     expect(await orderDesk(admin, `o${'00'.repeat(16)}`)).toBeNull();
+  });
+});
+
+describe('the search action (deskFind, apps/admin/src/server/desk.ts)', () => {
+  it('searches { text } through the sorter, and { householdId } as that household', async () => {
+    const byEmail = await deskFind(admin, { text: EMAIL.toUpperCase() });
+    expect(byEmail.ok && byEmail.hits.map((hit) => hit.match)).toStrictEqual(['buyer-email', 'newsletter']);
+    const byHousehold = await deskFind(admin, { householdId: HOUSE });
+    expect(byHousehold).toStrictEqual({ ok: true, hits: [{ match: 'household', page: 'household', key: HOUSE, at: ago(30).toISOString(), facts: [] }] });
+  });
+
+  it('refuses a Lablo code typed as text without searching it, and the sorter’s other refusals', async () => {
+    expect(await deskFind(admin, { text: newHouseholdCode() })).toStrictEqual({ ok: false, reason: 'lablo-code' });
+    expect(await deskFind(admin, { text: '   ' })).toStrictEqual({ ok: false, reason: 'empty' });
+    expect(await deskFind(admin, { text: 'x'.repeat(301) })).toStrictEqual({ ok: false, reason: 'too-long' });
+  });
+
+  it('refuses every other shape a request can send', async () => {
+    for (const input of [undefined, null, 'text', 7, [], {}, { text: 7 }, { householdId: 'short' }, { householdId: `${HOUSE}=` }, { text: EMAIL, householdId: HOUSE }, { query: EMAIL }]) {
+      expect(await deskFind(admin, input), JSON.stringify(input)).toStrictEqual({ ok: false, reason: 'bad-input' });
+    }
   });
 });

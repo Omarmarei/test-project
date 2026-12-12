@@ -146,6 +146,64 @@ body {
   flex-wrap: wrap;
 }
 
+/* The desk (RELAY step 94b1): the search, its hits, and the household, TV and order pages. */
+.admin-desk form {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+}
+
+.admin-desk .admin-field {
+  flex: 1 1 320px;
+  margin-right: 12px;
+}
+
+.admin-main .admin-status {
+  margin-top: 16px;
+  color: var(--admin-fg);
+  font-weight: 600;
+}
+
+.admin-hits {
+  padding-left: 20px;
+}
+
+.admin-hits li {
+  margin: 6px 0;
+}
+
+.admin-mono {
+  font-family: ui-monospace, 'Cascadia Mono', Consolas, monospace;
+  word-break: break-all;
+}
+
+/* A short key (a TV ID, an email) stays on one line. */
+.admin-mono.admin-whole {
+  white-space: nowrap;
+  word-break: normal;
+}
+
+.admin-scroll {
+  overflow-x: auto;
+}
+
+.admin-table {
+  border-collapse: collapse;
+  font-size: 14px;
+}
+
+.admin-table th,
+.admin-table td {
+  padding: 4px 8px;
+  border: 1px solid var(--admin-line);
+  text-align: left;
+  vertical-align: top;
+}
+
+.admin-table th {
+  font-weight: 600;
+}
+
 /* The recovery codes print alone. */
 @media print {
   body * {

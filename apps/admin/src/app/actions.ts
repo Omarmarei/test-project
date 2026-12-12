@@ -6,6 +6,7 @@
  * `test/guarded-exports.test.ts` fails for an export written any other way, and pins each one's
  * policy. Each action's one argument is whatever a request sends, so it is `unknown`.
  */
+import { deskFind, panelMainDb } from '../server/desk';
 import { guardedAction } from '../server/guarded';
 import { addPasskeyFinish, addPasskeyStart, signOut, signOutEverywhere, stepUpStart, stepUpWithCode, stepUpWithPasskey } from '../server/security';
 import { loginStart, loginWithCode, loginWithPasskey, setupFinish, setupStart } from '../server/sign-in';
@@ -33,6 +34,10 @@ export const codeStepUpAction = guardedAction('session', 'stepup', ({ deps, sess
 export const signOutAction = guardedAction('session', 'signout', ({ deps, session, clearCookie }) => signOut(deps, session, clearCookie));
 
 export const signOutEverywhereAction = guardedAction('session', 'signout.everywhere', ({ deps, session, clearCookie }) => signOutEverywhere(deps, session, clearCookie));
+
+// --- The desk (step 94b1): a session; the query travels in the body, never in a URL -------------
+
+export const deskSearchAction = guardedAction('session', 'desk.search', (_context, input) => deskFind(panelMainDb(), input));
 
 // --- Factor changes: a fresh step-up ----------------------------------------------------------
 
