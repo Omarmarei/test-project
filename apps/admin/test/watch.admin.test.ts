@@ -194,9 +194,11 @@ async function seed(): Promise<void> {
       { codeHash: CODE_FEW, kind: 'one', maxUses: 1, uses: 1, failedTries: WATCH_THRESHOLDS['used-code'] - 1, createdAt: ago(20) },
     ],
   });
-  // CODE_USED's two licences: H_REFUSED's, and a TV's with no household.
-  const licence = (receiptHash: string, holder: { householdId: string } | { tvIdHash: string }) => ({ ...holder, kind: 'home', store: 'voucher', receiptHash, voucherHash: CODE_USED, createdAt: ago(10) });
-  await owner.licence.createMany({ data: [licence('w-receipt-1', { householdId: H_REFUSED }), licence('w-receipt-2', { tvIdHash: TV_HOLDER })] });
+  // CODE_USED's two licences: H_REFUSED's, and a TV's with no household. Their ids are this file's
+  // own, as each admin test file's are (desk 1-4, desk-writes 101-103, compliance 9401-9402): on a
+  // fresh database the id sequence starts at 1 and would meet another file's rows.
+  const licence = (id: bigint, receiptHash: string, holder: { householdId: string } | { tvIdHash: string }) => ({ id, ...holder, kind: 'home', store: 'voucher', receiptHash, voucherHash: CODE_USED, createdAt: ago(10) });
+  await owner.licence.createMany({ data: [licence(9501n, 'w-receipt-1', { householdId: H_REFUSED }), licence(9502n, 'w-receipt-2', { tvIdHash: TV_HOLDER })] });
 }
 
 beforeEach(async () => {
