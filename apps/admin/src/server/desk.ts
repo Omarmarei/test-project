@@ -14,6 +14,8 @@ import { readAdminEnv } from './env';
 export const DESK_KEY = /^[A-Za-z0-9_-]{43}$/;
 /** A website order's id: `o` and 32 hex characters. */
 export const DESK_ORDER_ID = /^o[0-9a-f]{32}$/;
+/** A support code as it is stored (`diagCode`): 6 Crockford characters in capitals. */
+export const DESK_SUPPORT_CODE = /^[0-9A-HJKMNP-TV-Z]{6}$/;
 
 /** What the search action answers: the hits, or why it searched nothing. */
 export type DeskAnswer = { readonly ok: true; readonly hits: readonly DeskHit[] } | { readonly ok: false; readonly reason: 'empty' | 'too-long' | 'lablo-code' | 'bad-input' };

@@ -10,7 +10,20 @@ import { EMAIL } from '../test/access-token';
 import { ADMIN } from '../test/admin-db';
 import { tvIdLabel } from '@lablo/protocol';
 import { ISSUER_ORIGIN, ownerUrl } from './admin-e2e';
-import { DESK_EMAIL, DESK_LABLO_CODE, DESK_LABLO_CODE_TYPED, DESK_ORDER_CODE, DESK_ORDER_ID, DESK_TV_A, DESK_TV_B, DESK_TV_LONE, deskHouseholdId } from './desk-seed';
+import {
+  DESK_EMAIL,
+  DESK_FRESH_ORDER_CODE,
+  DESK_FRESH_ORDER_ID,
+  DESK_LABLO_CODE,
+  DESK_LABLO_CODE_TYPED,
+  DESK_ORDER_CODE,
+  DESK_ORDER_ID,
+  DESK_SUPPORT_CODE,
+  DESK_TV_A,
+  DESK_TV_B,
+  DESK_TV_LONE,
+  deskHouseholdId,
+} from './desk-seed';
 
 /**
  * The admin panel's walk in a browser (RELAY step 94a5; docs/runbooks/admin.md): the built app
@@ -115,11 +128,24 @@ async function asOwner(sql: string): Promise<void> {
   }
 }
 
-/** The setup's recovery codes: the walk uses the first, the desk's test the second (the tests run in order, in one worker). */
+/** The setup's recovery codes: the walk uses the first, the desk's tests the second and third (the tests run in order, in one worker). */
 let recovery: string[] = [];
+/** The authenticator app's key and its last used step, for the report test's step-up. */
+let app: { secret: Uint8Array; used: number } | null = null;
+
+/** Runs `sql` on the e2e database as its owner, answering its rows. */
+async function ownerRows(sql: string): Promise<Record<string, unknown>[]> {
+  const client = new pg.Client({ connectionString: ownerUrl(), connectionTimeoutMillis: 5000 });
+  await client.connect();
+  try {
+    return (await client.query(sql)).rows as Record<string, unknown>[];
+  } finally {
+    await client.end();
+  }
+}
 
 test('without Access, or with a token for someone else, every page answers 403 (step 94a5)', async ({ page, context }) => {
-  for (const at of ['/', '/login', '/setup', '/security', `/household/${DESK_TV_A}`, `/tv/${DESK_TV_LONE}`, `/order/${DESK_ORDER_ID}`]) {
+  for (const at of ['/', '/login', '/setup', '/security', `/household/${DESK_TV_A}`, `/tv/${DESK_TV_LONE}`, `/order/${DESK_ORDER_ID}`, `/report/${DESK_SUPPORT_CODE}`]) {
     const response = await page.goto(at);
     expect(response?.status(), at).toBe(403);
   }
@@ -173,6 +199,7 @@ test('the walk: setup, login, step-up, a second passkey, sign out (step 94a5)', 
   await expect(page.getByTestId('stepped-up')).toHaveText(WORDS.security.steppedUp);
   const first = nextCode(secret, used);
   used = first.step;
+  app = { secret, used };
   await page.getByTestId('stepup-code').fill(first.code);
   await page.getByTestId('stepup-code').press('Enter');
   await expect(page.getByTestId('security-note')).toHaveText(WORDS.security.stepUpDone);
@@ -317,5 +344,112 @@ test('the desk: search, the order, household and TV pages; a Lablo code leaves t
   }
   expect(sent.some((request) => request.body.includes(DESK_EMAIL.toUpperCase()))).toBe(true);
   expect(sent.some((request) => request.body.includes(`"householdId":"${household}"`))).toBe(true);
+  expect(problems).toEqual([]);
+});
+
+test('a support report with its replies, Arabic right to left; a reissue shows the new code once, after a step-up (step 94b3)', async ({ page, context }, info) => {
+  expect(recovery).toHaveLength(10);
+  if (app === null) throw new Error('the walk test keeps the authenticator app’s key');
+  const key = app;
+  // Up to 30 s waiting for the app's next step (below), on top of the walk itself.
+  test.setTimeout(90_000);
+  const problems = await watched(page);
+  await behindAccess(context);
+  await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+
+  await page.goto('/login');
+  await page.locator('input[name="kind"][value="recovery"]').check();
+  await page.getByTestId('login-code').fill(recovery[2] ?? '');
+  await page.getByTestId('login-code').press('Enter');
+  await expect(page.getByTestId('signed-in')).toHaveText(WORDS.signedInBy('recovery'));
+
+  // The support code, typed in lower case: the report's hit opens its page.
+  await page.getByTestId('desk-query').fill(DESK_SUPPORT_CODE.toLowerCase());
+  await page.getByTestId('desk-search').click();
+  await expect(page.getByTestId('desk-note')).toHaveText(WORDS.desk.found(1), { timeout: 30_000 });
+  const hit = page.getByTestId('desk-hit');
+  await expect(hit).toHaveAttribute('data-match', 'support-report');
+  await hit.getByTestId('desk-open').click();
+  await expect(page).toHaveURL(new RegExp(`/report/${DESK_SUPPORT_CODE}$`));
+  const facts = page.getByTestId('report-facts');
+  await expect(facts).toContainText('OLED55A1PVA');
+  await expect(facts).toContainText(WORDS.report.clockOff(-12 * 60_000));
+  await expect(facts).toContainText(WORDS.report.zone(180));
+  await expect(facts).toContainText(WORDS.report.language.ar);
+  await expect(page.getByTestId('report-sources').locator('tbody tr')).toHaveCount(2);
+  await expect(page.getByTestId('report-guides').locator('tbody tr')).toHaveCount(1);
+  await expect(page.getByTestId('report-events').locator('tbody tr')).toHaveCount(2);
+  await expect(page.getByTestId('report-events')).toContainText(WORDS.report.details.play_result('html5', 'hls', 'live', null, 'http http 403'));
+  await expect(page.getByTestId('report-probes').locator('tbody tr')).toHaveCount(2);
+
+  // The replies: the TV's language first; Arabic alone right to left.
+  const texts = page.locator('textarea[data-testid^="reply-"]');
+  expect(await texts.evaluateAll((items) => items.map((item) => item.getAttribute('lang')))).toStrictEqual(['ar', 'en', 'fr', 'es']);
+  for (const [lang, direction] of [
+    ['ar', 'rtl'],
+    ['en', 'ltr'],
+    ['fr', 'ltr'],
+    ['es', 'ltr'],
+  ] as const) {
+    await expect(page.getByTestId(`reply-${lang}-text`)).toHaveCSS('direction', direction);
+  }
+  // Filled in: the code and the TV; a source without its login, a failed play and the clock, each its own paragraph.
+  const arabic = await page.getByTestId('reply-ar-text').inputValue();
+  expect(arabic).toContain(DESK_SUPPORT_CODE);
+  expect(arabic).toContain('LG OLED55A1PVA');
+  expect(arabic.split('\n\n')).toHaveLength(7);
+  await page.getByTestId('reply-ar-copy').click();
+  await expect(page.getByTestId('reply-ar-note')).toHaveText(WORDS.report.copied);
+  // Windows's clipboard hands lines back with CRLF.
+  expect((await page.evaluate(() => navigator.clipboard.readText())).replace(/\r\n/g, '\n')).toBe(arabic);
+  await shot(page, info, '10-desk-report');
+
+  // A reissue past the step-up's 5 minutes: refused, nothing written, no code shown.
+  await asOwner(`UPDATE "AdminSession" SET "stepUpAt" = now() - interval '6 minutes' WHERE "endedAt" IS NULL`);
+  await page.goto(`/order/${DESK_FRESH_ORDER_ID}`);
+  const reissue = page.getByTestId('reissue');
+  // No buyer email came with the order: no "reissue and mail", no "mail the waiting code".
+  await expect(page.getByTestId('reissue-mail')).toHaveCount(0);
+  await expect(page.getByTestId('code-mail')).toHaveCount(0);
+  async function reissueNow(): Promise<void> {
+    await reissue.getByRole('button', { name: WORDS.deskWrite.reissue }).click();
+    await expect(page.getByTestId('reissue-counts')).toHaveText(WORDS.deskWrite.counts({ codes: 1, buyerRows: 0 }, false, 'reissue'));
+    await reissue.getByRole('textbox').fill('The buyer lost the code');
+    await reissue.getByRole('button', { name: WORDS.deskWrite.confirm }).click();
+  }
+  const reissued = `SELECT "target" AS "target", "after"::text AS "after", "reason" AS "reason" FROM "AdminAudit" WHERE "action" = 'order.reissue' AND "outcome" = 'ok' ORDER BY "id"`;
+  await reissueNow();
+  await expect(reissue.getByRole('status')).toContainText(WORDS.deskWrite.stepUp);
+  await expect(page.getByTestId('reissue-code')).toHaveCount(0);
+  expect(await ownerRows(reissued)).toStrictEqual([]);
+
+  // A code from the authenticator app steps up; then the reissue answers with the new code, shown once.
+  await page.goto('/security');
+  // The walk may have used the step after the one then current, and a code more than one step
+  // ahead is refused (`TOTP_WINDOW`): wait until that step is the current one, then take the next.
+  await expect.poll(() => totpStep(Date.now()) >= key.used, { timeout: 35_000, intervals: [1000] }).toBe(true);
+  const step = nextCode(key.secret, key.used);
+  app = { ...key, used: step.step };
+  await page.getByTestId('stepup-code').fill(step.code);
+  await page.getByTestId('stepup-code').press('Enter');
+  await expect(page.getByTestId('security-note')).toHaveText(WORDS.security.stepUpDone);
+  await page.goto(`/order/${DESK_FRESH_ORDER_ID}`);
+  await reissueNow();
+  const shown = page.getByTestId('reissue-code');
+  await expect(shown).toHaveText(/^[0-9A-HJKMNP-TV-Z]{4}-[0-9A-HJKMNP-TV-Z]{4}-[0-9A-HJKMNP-TV-Z]{4}$/);
+  const fresh = (await shown.innerText()).replace(/-/g, '');
+  expect(fresh).not.toBe(DESK_FRESH_ORDER_CODE);
+  await expect(reissue.getByRole('status').first()).toContainText(WORDS.deskWrite.counts({ codes: 1, buyerRows: 0 }, true, 'reissue'));
+  await shot(page, info, '11-desk-reissue');
+  await page.reload();
+  await expect(page.getByTestId('reissue-code')).toHaveCount(0);
+  expect(await page.content()).not.toContain(fresh);
+
+  // The audit keeps the reissue with its reason and counts, never the code.
+  const rows = await ownerRows(reissued);
+  expect(rows).toHaveLength(1);
+  expect(rows[0]).toMatchObject({ target: `order ${DESK_FRESH_ORDER_ID}`, reason: 'The buyer lost the code' });
+  expect(String(rows[0]?.after)).toContain('"codes": 1');
+  expect(String(rows[0]?.after)).not.toContain(fresh);
   expect(problems).toEqual([]);
 });

@@ -236,3 +236,27 @@ body {
   width: 100%;
   max-width: 640px;
 }
+
+/* A support report's reply template (step 94b3): the text in its own direction, then Copy. */
+.admin-copy {
+  margin: 8px 0 24px;
+}
+
+.admin-copy textarea {
+  display: block;
+  font: inherit;
+  width: 100%;
+  max-width: 760px;
+  field-sizing: content;
+  min-height: 12em;
+}
+
+/* A crash's scrubbed stack in the events table. */
+.admin-stack {
+  margin: 4px 0 0;
+  font-family: ui-monospace, 'Cascadia Mono', Consolas, monospace;
+  font-size: 12px;
+  white-space: pre-wrap;
+  word-break: break-all;
+  max-width: 760px;
+}

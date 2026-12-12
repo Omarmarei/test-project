@@ -18,7 +18,7 @@ import { isRefused } from '../server/refusal';
 import { whenIso } from './format';
 import { WORDS } from './words';
 
-const PAGE_PATH = { household: '/household/', tv: '/tv/', order: '/order/' } as const;
+const PAGE_PATH = { household: '/household/', tv: '/tv/', order: '/order/', report: '/report/' } as const;
 
 export function DeskSearch() {
   const [hits, setHits] = useState<readonly DeskHit[] | null>(null);
@@ -89,7 +89,7 @@ export function DeskSearch() {
               {hit.facts.length === 0 ? null : ` · ${hit.facts.join(' · ')}`}
               {' · '}
               {hit.page === null ? (
-                <span>{hit.match === 'support-report' ? hit.key : WORDS.desk.noPage}</span>
+                <span>{WORDS.desk.noPage}</span>
               ) : (
                 <a href={`${PAGE_PATH[hit.page]}${hit.key}`} data-testid="desk-open">
                   {WORDS.desk.open}

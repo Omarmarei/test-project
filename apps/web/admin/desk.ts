@@ -9,8 +9,8 @@
  * Nothing here logs a query.
  */
 import { readBackupCode } from '@lablo/crypto/backup-code';
-import { parseTvId, tvIdHashStarts, tvIdLabel } from '@lablo/protocol';
-import type { CodeLicence, Licence } from '@lablo/protocol';
+import { diagReportSchema, parseTvId, tvIdHashStarts, tvIdLabel } from '@lablo/protocol';
+import type { CodeLicence, DiagReport, Licence } from '@lablo/protocol';
 import { SYNC_HOUSEHOLD_MAX_BYTES } from '@lablo/protocol/sync';
 import type { Prisma, PrismaClient } from '../src/generated/prisma/client';
 import type { CoverRow } from '../src/server/licence';
@@ -79,7 +79,7 @@ export function sortDeskQuery(typed: string): DeskSorted {
 }
 
 /** The desk's pages, by what their key is. */
-export type DeskPage = 'household' | 'tv' | 'order';
+export type DeskPage = 'household' | 'tv' | 'order' | 'report';
 
 /** Which row a query found. */
 export type DeskMatch = 'order' | 'support-report' | 'voucher' | 'website-code' | 'buyer-email' | 'newsletter' | 'tv' | 'household' | 'receipt' | 'website-ref';
@@ -87,9 +87,9 @@ export type DeskMatch = 'order' | 'support-report' | 'voucher' | 'website-code' 
 /** One search result: plain data (no bigint, dates as ISO text), so it crosses a server action. */
 export interface DeskHit {
   readonly match: DeskMatch;
-  /** The page that shows it, or null: a support report (its viewer is step 94b3's), a newsletter address, a voucher no TV used. */
+  /** The page that shows it, or null: a newsletter address, a voucher no TV used. */
   readonly page: DeskPage | null;
-  /** The page's key (a householdId, a tvIdHash, an order id); a support code when the match is one; else ''. */
+  /** The page's key (a householdId, a tvIdHash, an order id, a support code); else ''. */
   readonly key: string;
   /** When the matched row was made. */
   readonly at: string;
@@ -117,7 +117,7 @@ async function searchOne(client: PrismaClient, query: DeskQuery): Promise<DeskHi
     }
     case 'support': {
       const report = await client.diagReport.findUnique({ where: { code: query.code }, select: { code: true, platform: true, appVersion: true, createdAt: true } });
-      return report === null ? [] : [{ match: 'support-report', page: null, key: report.code, at: report.createdAt.toISOString(), facts: [report.platform, report.appVersion] }];
+      return report === null ? [] : [{ match: 'support-report', page: 'report', key: report.code, at: report.createdAt.toISOString(), facts: [report.platform, report.appVersion] }];
     }
     case 'code': {
       const hits: DeskHit[] = [];
@@ -428,4 +428,23 @@ export async function orderDesk(client: PrismaClient, orderId: string): Promise<
     licences: licences.map((row) => ({ ...row, coversTvIdHash: null })),
     buyer: buyer ?? null,
   };
+}
+
+/** A support report on the desk (step 94b3): the row, and its sections when the schema can read them. */
+export interface DeskReport {
+  readonly code: string;
+  readonly platform: string;
+  readonly appVersion: string;
+  /** When the server received it. */
+  readonly createdAt: Date;
+  /** The report as `diagReportSchema` reads it; null when it can't (a row of another version). */
+  readonly report: DiagReport | null;
+}
+
+/** The report page's data: the support report with this code, or null when no row has it. */
+export async function reportDesk(client: PrismaClient, code: string): Promise<DeskReport | null> {
+  const row = await client.diagReport.findUnique({ where: { code }, select: { code: true, platform: true, appVersion: true, report: true, createdAt: true } });
+  if (row === null) return null;
+  const read = diagReportSchema.safeParse(row.report);
+  return { code: row.code, platform: row.platform, appVersion: row.appVersion, createdAt: row.createdAt, report: read.success ? read.data : null };
 }

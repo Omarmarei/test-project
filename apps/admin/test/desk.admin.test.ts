@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { newHouseholdCode } from '@lablo/crypto';
 import type { MainDb } from '@lablo/web/admin';
-import { createMainDb, deskSearch, householdDesk, mainDb, orderDesk, sortDeskQuery, tvDesk } from '@lablo/web/admin';
+import { createMainDb, deskSearch, householdDesk, mainDb, orderDesk, reportDesk, sortDeskQuery, tvDesk } from '@lablo/web/admin';
 import { afterAll, beforeAll, describe, expect, inject, it } from 'vitest';
 import { deskFind } from '../src/server/desk';
 import { asRole } from './admin-db';
@@ -34,6 +34,23 @@ const TV_C_OTHER = `cccccccI${'E'.repeat(35)}`;
 const ORDER = `o${'ab'.repeat(16)}`;
 const CODE = 'K7M39QZT2W4X';
 const EMAIL = 'buyer@example.com';
+/** A support report as the TV sends it (`diagReportSchema`), in the order the schema writes its keys. */
+const REPORT = {
+  v: 1,
+  at: NOW - DAY + 20_000,
+  zoneMin: 240,
+  locale: 'fr',
+  tier: 'low',
+  model: 'UA32T5300AUXEG',
+  firmware: 'T-KTM2DEUC-1400.3',
+  chromium: 69,
+  probes: { hevc: false, mse: true },
+  telemetry: false,
+  config: 'cached',
+  sources: [{ type: 'm3u', items: '1k+', checked: '1d+', needs: 'link' }],
+  guides: [{ programmes: '0', matched: '0', checked: '1h+', failure: { code: 'http', status: 404 } }],
+  events: [{ kind: 'stall', at: NOW - DAY, recovered: false, attempts: 3 }],
+} as const;
 
 beforeAll(async () => {
   owner = createMainDb(ownerUrl);
@@ -64,6 +81,7 @@ beforeAll(async () => {
   await owner.syncSlot.create({ data: { householdId: HOUSE, slot: 'favourites', rev: 3, blob: 'blob-1', size: 1000, updatedAt: ago(2) } });
   await owner.syncSlot.create({ data: { householdId: HOUSE, slot: 'history', rev: 7, blob: 'blob-2', size: 2500, updatedAt: ago(1) } });
   await owner.diagReport.create({ data: { code: 'AB1CD0', platform: 'webos', appVersion: '1.1.0', report: {}, createdAt: ago(3) } });
+  await owner.diagReport.create({ data: { code: 'RP2T4W', platform: 'tizen', appVersion: '1.1.0', report: REPORT, createdAt: ago(1) } });
 });
 
 afterAll(async () => {
@@ -91,7 +109,7 @@ describe('deskSearch: each kind finds its rows', () => {
   });
 
   it('a support code, read with confusables', async () => {
-    expect(await search('ab1cdo')).toStrictEqual([{ match: 'support-report', page: null, key: 'AB1CD0', at: ago(3).toISOString(), facts: ['webos', '1.1.0'] }]);
+    expect(await search('ab1cdo')).toStrictEqual([{ match: 'support-report', page: 'report', key: 'AB1CD0', at: ago(3).toISOString(), facts: ['webos', '1.1.0'] }]);
   });
 
   it("a voucher's code: its licences' owners and the website order that sold it", async () => {
@@ -196,6 +214,18 @@ describe('the TV and order pages', () => {
     expect(page!.licences.map((row) => row.id)).toStrictEqual([2n]);
     expect(JSON.stringify(page, (_, value: unknown) => (typeof value === 'bigint' ? String(value) : value))).not.toContain('sealed-not-a-real-code');
     expect(await orderDesk(admin, `o${'00'.repeat(16)}`)).toBeNull();
+  });
+});
+
+describe('the report page (step 94b3)', () => {
+  it('reads the report by its code, its sections as the schema reads them', async () => {
+    const page = await reportDesk(admin, 'RP2T4W');
+    expect(page).toStrictEqual({ code: 'RP2T4W', platform: 'tizen', appVersion: '1.1.0', createdAt: ago(1), report: REPORT });
+  });
+
+  it('a row the schema can’t read has no sections; a code no row has is null', async () => {
+    expect(await reportDesk(admin, 'AB1CD0')).toStrictEqual({ code: 'AB1CD0', platform: 'webos', appVersion: '1.1.0', createdAt: ago(3), report: null });
+    expect(await reportDesk(admin, 'ZZZZZZ')).toBeNull();
   });
 });
 

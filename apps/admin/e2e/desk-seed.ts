@@ -19,6 +19,33 @@ export const DESK_ORDER_ID = `o${'5e'.repeat(16)}`;
 export const DESK_TV_A = `deskTvA${'A'.repeat(36)}`;
 export const DESK_TV_B = `deskTvB${'B'.repeat(36)}`;
 export const DESK_TV_LONE = `deskTvL${'C'.repeat(36)}`;
+/** A paid website order whose code no TV used yet, so the walk can reissue it (step 94b3). No buyer row: no mail. */
+export const DESK_FRESH_ORDER_CODE = 'W2X9QK4M7TZB';
+export const DESK_FRESH_ORDER_ID = `o${'7a'.repeat(16)}`;
+/** A support report the TV sent in Arabic (step 94b3): a source without its login, a failed play, the clock 12 minutes behind. */
+export const DESK_SUPPORT_CODE = 'R3PT7K';
+export const DESK_REPORT = {
+  v: 1,
+  at: 0,
+  zoneMin: 180,
+  locale: 'ar',
+  tier: 'full',
+  model: 'OLED55A1PVA',
+  firmware: '03.33.85',
+  chromium: 79,
+  probes: { hevc: true, ac3: false },
+  telemetry: true,
+  config: 'fresh',
+  sources: [
+    { type: 'xtream', items: '10k+', checked: null, needs: 'login' },
+    { type: 'm3u', items: '1k+', checked: '<1h', needs: null },
+  ],
+  guides: [{ programmes: '10k+', matched: '75-99', checked: '1h+', failure: null }],
+  events: [
+    { kind: 'app_start', at: 0, tier: 'full', coldStartMs: 2400, catalog: '10k+' },
+    { kind: 'play_result', at: 0, engine: 'html5', container: 'hls', mode: 'live', ttffMs: null, error: { kind: 'http', code: 'http', status: 403 } },
+  ],
+} as const;
 
 /** `voucherHash` and `storeRefHash` (apps/web): SHA-256 in unpadded base64url. */
 function sha(text: string): string {
@@ -59,4 +86,11 @@ export async function seedDesk(client: Pg.Client): Promise<void> {
   await client.query(`INSERT INTO "Licence" ("householdId", "kind", "store", "receiptHash", "voucherHash", "createdAt") VALUES ($1, 'one', 'voucher', 'desk-voucher-receipt', $2, $3)`, [household, codeHash, days(11)]);
   await client.query(`INSERT INTO "Licence" ("tvIdHash", "kind", "store", "receiptHash", "createdAt") VALUES ($1, 'home', 'samsung', $2, $3)`, [DESK_TV_LONE, sha('DESK-INV-1'), days(6)]);
   await client.query(`INSERT INTO "SyncSlot" ("householdId", "slot", "rev", "blob", "size", "updatedAt") VALUES ($1, 'favourites', 3, 'blob', 2048, $2)`, [household, days(1)]);
+  const freshHash = sha(DESK_FRESH_ORDER_CODE);
+  await client.query(`INSERT INTO "Voucher" ("codeHash", "kind", "maxUses", "uses", "createdAt") VALUES ($1, 'one', 1, 0, $2)`, [freshHash, days(3)]);
+  await client.query(`INSERT INTO "WebOrder" ("id", "kind", "codeHash", "refHash", "createdAt", "paidAt") VALUES ($1, 'one', $2, $3, $4, $4)`, [DESK_FRESH_ORDER_ID, freshHash, sha('desk-pw-fresh-ref'), days(3)]);
+  // Received an hour ago; the TV's clock 12 minutes behind ours, its events a few minutes before it sent the report.
+  const received = Date.now() - 3_600_000;
+  const report = { ...DESK_REPORT, at: received - 12 * 60_000, events: DESK_REPORT.events.map((event, index) => ({ ...event, at: received - (15 - index) * 60_000 })) };
+  await client.query(`INSERT INTO "DiagReport" ("code", "platform", "appVersion", "report", "createdAt") VALUES ($1, 'webos', '1.1.0', $2, $3)`, [DESK_SUPPORT_CODE, JSON.stringify(report), new Date(received).toISOString()]);
 }
