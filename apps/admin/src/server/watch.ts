@@ -8,10 +8,11 @@
  * row on. Close is audited (`watch.close`) and needs a fresh step-up, like the desk's writes.
  */
 import type { MainDb, WatchFlag, WatchKind } from '@lablo/web/admin';
-import { WATCH_KINDS, watchFlags } from '@lablo/web/admin';
+import { WATCH_KINDS, WATCH_SUBJECTS, watchFlags } from '@lablo/web/admin';
 import { audited } from './audit';
 import type { AdminDb } from './db';
 import { DESK_KEY } from './desk';
+import { BATCH_ID } from './desk-writes';
 
 export interface WatchView {
   /** The flags to look at. */
@@ -45,7 +46,8 @@ function closeInput(input: unknown): { readonly kind: WatchKind; readonly subjec
   const { kind, subject, evidence } = input as { readonly kind?: unknown; readonly subject?: unknown; readonly evidence?: unknown };
   const known = WATCH_KINDS.find((one) => one === kind);
   if (known === undefined) return null;
-  if (typeof subject !== 'string' || !DESK_KEY.test(subject)) return null;
+  // A batch's id is shorter than the hashes and household ids the other kinds name.
+  if (typeof subject !== 'string' || !(WATCH_SUBJECTS[known] === 'batch' ? BATCH_ID : DESK_KEY).test(subject)) return null;
   if (typeof evidence !== 'number' || !Number.isInteger(evidence) || evidence < 0 || evidence > EVIDENCE_MAX) return null;
   return { kind: known, subject, evidence };
 }

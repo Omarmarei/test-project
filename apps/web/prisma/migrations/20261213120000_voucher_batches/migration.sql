@@ -58,3 +58,6 @@ GRANT INSERT ("id", "kind", "count", "maxUses", "name", "purpose", "notes", "red
 GRANT UPDATE ("closedAt") ON "VoucherBatch" TO lablo_admin;
 GRANT INSERT ("batchId", "index", "redeemBy") ON "Voucher" TO lablo_admin;
 GRANT UPDATE ("closedAt") ON "Voucher" TO lablo_admin;
+--   94d3's key rotation: the panel re-seals a code that still redeems from an older key to the
+--   current one (a voucher's "sealedCode" and "sealKeyId"; an order's two are granted above).
+GRANT UPDATE ("sealedCode", "sealKeyId") ON "Voucher" TO lablo_admin;

@@ -3,6 +3,7 @@
 -- 20261212130000_lablo_admin_tvs's reverse.sql. It drops the batches, the redeem-by dates and every
 -- sealed code for good: the codes still redeem by their hashes, but the panel can't show them again.
 BEGIN;
+REVOKE UPDATE ("sealedCode", "sealKeyId") ON "Voucher" FROM lablo_admin;
 REVOKE UPDATE ("closedAt") ON "Voucher" FROM lablo_admin;
 REVOKE INSERT ("batchId", "index", "redeemBy") ON "Voucher" FROM lablo_admin;
 REVOKE UPDATE ("closedAt") ON "VoucherBatch" FROM lablo_admin;

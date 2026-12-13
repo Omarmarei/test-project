@@ -42,6 +42,9 @@ const DESK_GRANTS = [
   'VoucherBatch.closedAt UPDATE',
   ...['batchId', 'index', 'redeemBy'].map((column) => `Voucher.${column} INSERT`),
   'Voucher.closedAt UPDATE',
+  // 94d3: the key rotation re-seals a voucher's code (an order's columns are 94d1's above).
+  'Voucher.sealedCode UPDATE',
+  'Voucher.sealKeyId UPDATE',
 ].sort();
 /** The tables `lablo_admin` may delete rows from. */
 const DESK_DELETES = ['BuyerMail', 'BuyerReminder', 'Household', 'Licence', 'PaymentStart', 'Seat', 'Subscriber', 'SyncSlot'];
@@ -215,6 +218,22 @@ describe('the lablo_admin role (RELAY step 94a2)', () => {
     ],
     ['a code’s close', 'UPDATE "Voucher" SET "uses" = "maxUses", "closedAt" = now() WHERE false', 'UPDATE "Voucher" SET "lastUsedAt" = now() WHERE false'],
   ])('94d2 grants %s, and nothing beside it', async (_what, granted, beside) => {
+    expect(await asAdmin(granted)).toBeNull();
+    expect(await asAdmin(beside)).toBe('42501');
+  });
+
+  it.each([
+    [
+      'a voucher’s re-seal, where its seal is still the old one',
+      `UPDATE "Voucher" SET "sealedCode" = 's', "sealKeyId" = 'k' WHERE "codeHash" = 'x' AND "sealedCode" = 'o' AND "uses" < "maxUses"`,
+      'UPDATE "Voucher" SET "redeemBy" = NULL WHERE false',
+    ],
+    [
+      'an order’s re-seal, where its seal is still the old one',
+      `UPDATE "WebOrder" SET "adminSealedCode" = 's', "adminSealKeyId" = 'k' WHERE "id" = 'o' AND "adminSealedCode" = 'o'`,
+      'UPDATE "WebOrder" SET "paidAt" = "paidAt" WHERE false',
+    ],
+  ])('94d3 grants %s, and nothing beside it', async (_what, granted, beside) => {
     expect(await asAdmin(granted)).toBeNull();
     expect(await asAdmin(beside)).toBe('42501');
   });

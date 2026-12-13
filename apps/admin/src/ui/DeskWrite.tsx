@@ -36,6 +36,8 @@ import {
   reissuePreviewAction,
   removalsResetAction,
   removalsResetPreviewAction,
+  resealAction,
+  resealPreviewAction,
   seatRemoveAction,
   seatRemovePreviewAction,
   unblockAction,
@@ -67,6 +69,7 @@ const CALLS: Readonly<Record<WriteName, { readonly preview: Call<PreviewAnswer>;
   unfreeze: { preview: unfreezePreviewAction, write: unfreezeAction },
   make: { preview: batchMakePreviewAction, write: batchMakeAction },
   batchClose: { preview: batchClosePreviewAction, write: batchCloseAction },
+  reseal: { preview: resealPreviewAction, write: resealAction },
 };
 
 const words = WORDS.deskWrite;
@@ -89,6 +92,8 @@ const REASONS: Readonly<Record<Exclude<DoAnswer, { readonly ok: true }>['reason'
   frozen: words.frozen,
   already: words.already,
   'past-date': words.pastDate,
+  'no-keys': words.noKeys,
+  'no-current': words.noCurrent,
 };
 
 /** A code as the site prints it: groups of four. */

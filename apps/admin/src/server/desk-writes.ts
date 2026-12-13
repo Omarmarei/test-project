@@ -64,6 +64,8 @@ import { panelBlobs } from './blobs';
 import type { AdminTx } from './db';
 import { DESK_KEY } from './desk';
 import { panelMail } from './mail';
+import type { ResealPlan, ResealRefusal } from './reseal';
+import { panelResealSetup, resealCodes, resealCounts, resealLost, resealPlan } from './reseal';
 
 /** What a write changes, by table: `licences`, `buyerRows`, `vouchers`, `seats`, `removals` or `codes`. */
 export type Counts = Readonly<Record<string, number>>;
@@ -75,9 +77,10 @@ export type Counts = Readonly<Record<string, number>>;
  * which needs the site's mail secret); an erase with no way to the sync blobs (`no-blobs`) or of a
  * frozen household (`frozen`: unfreeze first); a block, an unblock, a freeze or an unfreeze of a TV
  * or household that is that way already (`already`, step 94c3b; also a batch closed already, 94d2);
- * a batch whose redeem-by day has ended (`past-date`, step 94d2).
+ * a batch whose redeem-by day has ended (`past-date`, step 94d2); a key rotation with no seal keys
+ * set (`no-keys`) or no current key the panel holds (`no-current`, step 94d3).
  */
-export type Refusal = 'refunded' | 'unpaid' | 'used' | 'no-buyer' | 'no-seal' | 'no-mail' | 'no-blobs' | 'frozen' | 'already' | 'past-date';
+export type Refusal = 'refunded' | 'unpaid' | 'used' | 'no-buyer' | 'no-seal' | 'no-mail' | 'no-blobs' | 'frozen' | 'already' | 'past-date' | ResealRefusal;
 
 /**
  * A write's preview: its counts, the upgrades a refund would leave with no One beside them (licence
@@ -315,6 +318,38 @@ const BATCH_CLOSE: WriteSpec<{ readonly batchId: string }, { readonly batchId: s
   run: inTx((tx, found, expected, now) => closeBatchIn(tx, found.batchId, now, { batches: expected.batches ?? -1, vouchers: expected.vouchers ?? -1 })),
 };
 
+/** What a key rotation found: its plan and the codes on keys the panel lacks, or why it can't run. */
+type ResealFound = { readonly plan: ResealPlan; readonly lost: number } | { readonly refused: ResealRefusal };
+
+const planOf = (found: ResealFound): ResealPlan => {
+  if ('refused' in found) throw new Error('a refused rotation reached its count');
+  return found.plan;
+};
+
+/**
+ * The seal key's rotation (step 94d3; `reseal.ts`): every code that still redeems, moved from an
+ * older key the panel holds to the current one. Its preview counts them and warns of the codes on
+ * a key the panel doesn't hold (`lostKey`: they stay). Its target is empty (the form sends `{}`);
+ * the audit names the key it seals with, never a code.
+ */
+const RESEAL: WriteSpec<Readonly<Record<string, never>>, ResealFound> = {
+  action: 'seal.rotate',
+  keys: ['vouchers', 'orders'],
+  parse: (target) => (Object.keys(target).length === 0 ? {} : null),
+  resolve: async (db) => {
+    const plan = resealPlan(panelResealSetup());
+    return typeof plan === 'string' ? { refused: plan } : { plan, lost: await resealLost(db, plan) };
+  },
+  refuse: (found) => ('refused' in found ? found.refused : null),
+  notes: (found): Counts => ('lost' in found && found.lost > 0 ? { lostKey: found.lost } : {}),
+  auditTarget: (found) => ('plan' in found ? `seal key ${found.plan.to.id}` : 'seal key'),
+  count: (db, found) => resealCounts(db, planOf(found)).then((counts) => ({ vouchers: counts.vouchers, orders: counts.orders })),
+  run: async (db, found, expected) => {
+    const done = await resealCodes(db, planOf(found), { vouchers: expected.vouchers ?? -1, orders: expected.orders ?? -1 });
+    return { counts: { vouchers: done.vouchers, orders: done.orders, ...(done.unopened > 0 ? { unopened: done.unopened } : {}) } };
+  },
+};
+
 /** A seat's id as the server makes it. */
 const SEAT_ID = /^[A-Za-z0-9_-]{1,64}$/;
 
@@ -522,6 +557,7 @@ export const DESK_WRITES = {
   unfreeze: freezeWrite(false),
   make: MAKE,
   batchClose: BATCH_CLOSE,
+  reseal: RESEAL,
 } as const;
 export type DeskWrite = keyof typeof DESK_WRITES;
 

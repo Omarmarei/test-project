@@ -1,5 +1,6 @@
-import type { AdminSealSecret } from '@lablo/crypto';
-import type { MainDb } from '@lablo/web/admin';
+import type { AdminSealSecret, BoxKeyPair } from '@lablo/crypto';
+import { adminSealKeyId, openAdminSeal, sealForAdmin } from '@lablo/crypto';
+import type { AdminSealKey, MainDb } from '@lablo/web/admin';
 import { createMainDb, voucherHash } from '@lablo/web/admin';
 import { PrismaPg } from '@prisma/adapter-pg';
 import pg from 'pg';
@@ -13,11 +14,13 @@ import type * as DeskModule from '../src/server/desk';
 import type { PasskeyDeps } from '../src/server/factors';
 import { createSession } from '../src/server/factors';
 import { REVIEWER_KIT } from '../src/server/desk-writes';
+import type * as ResealModule from '../src/server/reseal';
+import { resealCodes } from '../src/server/reseal';
 import type * as RevealModule from '../src/server/reveal';
 import { secretHash } from '../src/server/secrets';
 import { SESSION_COOKIE, STEP_UP_MS } from '../src/server/session';
 import { asRole, RUNTIME_ROLE } from './admin-db';
-import { DEV_PAIR, devOpened, PROD_PAIR, sealSecret } from './seal-keys';
+import { DEV_PAIR, devOpened, OLD_PAIR, PROD_PAIR, sealSecret } from './seal-keys';
 
 /**
  * Voucher batches in the panel (RELAY step 94d2) through the actions and the one wrapper, against
@@ -27,7 +30,7 @@ import { DEV_PAIR, devOpened, PROD_PAIR, sealSecret } from './seal-keys';
  */
 
 const request = vi.hoisted(() => ({ origin: null as string | null, cookies: new Map<string, string>() }));
-const live = vi.hoisted(() => ({ deps: null as unknown, main: null as unknown, keys: [] as readonly AdminSealSecret[] }));
+const live = vi.hoisted(() => ({ deps: null as unknown, main: null as unknown, keys: [] as readonly AdminSealSecret[], to: null as AdminSealKey | null }));
 
 vi.mock('next/headers', () => ({
   headers: () => Promise.resolve(new Headers(request.origin === null ? {} : { origin: request.origin })),
@@ -48,6 +51,7 @@ vi.mock('next/navigation', () => ({
 vi.mock('../src/server/live', () => ({ panelDeps: () => live.deps }));
 vi.mock('../src/server/desk', async (importOriginal) => ({ ...(await importOriginal<typeof DeskModule>()), panelMainDb: () => live.main }));
 vi.mock('../src/server/reveal', async (importOriginal) => ({ ...(await importOriginal<typeof RevealModule>()), panelSealKeys: () => live.keys }));
+vi.mock('../src/server/reseal', async (importOriginal) => ({ ...(await importOriginal<typeof ResealModule>()), panelResealSetup: () => ({ keys: live.keys, to: live.to }) }));
 
 const adminUrl = inject('adminDatabaseUrl');
 const mainUrl = inject('mainDatabaseUrl');
@@ -345,5 +349,162 @@ describe('the store reviewer kit (step 94d3)', () => {
       expect(kit.at(-1)?.batchId).toBe(answer.batchId);
     }
     expect(kit.map((row) => `${row.kind} ${row.uses}/${row.maxUses}`)).toStrictEqual(['lock 0/5', 'home 0/5']);
+  });
+});
+
+/** A key as the config lists it. */
+const keyOf = (pair: BoxKeyPair): AdminSealKey => ({ id: adminSealKeyId(pair.publicKey), publicKey: pair.publicKey });
+/** `code` sealed as before the rotation: with the old key. */
+const oldSeal = (code: string): { sealedCode: string; sealKeyId: string } => ({ sealedCode: sealForAdmin(code, OLD_PAIR.publicKey), sealKeyId: adminSealKeyId(OLD_PAIR.publicKey) });
+/** The code a seal holds under `pair` (null: another key's). */
+const openedWith = (sealed: string | null, pair: BoxKeyPair): string | null => {
+  if (sealed === null) return null;
+  const opened = openAdminSeal(sealed, [sealSecret(pair)]);
+  return 'code' in opened ? opened.code : null;
+};
+
+/** This describe's website orders: `o` and 32 hex characters, each with its code. */
+const orderId = (n: number): string => `o94d3${String(n).padStart(28, '0')}`;
+const ORDER_CODES = ['7A7A7A7A7A71', '7A7A7A7A7A72', '7A7A7A7A7A73', '7A7A7A7A7A74'];
+/** Order 2's code after a reissue. */
+const REISSUED = '7A7A7A7A7A79';
+
+describe('the seal key’s rotation (step 94d3)', () => {
+  beforeEach(async () => {
+    await owner.webOrder.deleteMany({ where: { id: { startsWith: 'o94d3' } } });
+    await owner.voucher.deleteMany({ where: { codeHash: { in: [...ORDER_CODES, REISSUED].map(voucherHash) } } });
+    live.keys = [sealSecret(DEV_PAIR), sealSecret(OLD_PAIR)];
+    live.to = keyOf(DEV_PAIR);
+  });
+
+  /**
+   * A batch (3 codes, 2 uses each) and four orders, all sealed with the old key: batch code 1 unused,
+   * 2 used up, 3 with one use left; order 1 unpaid, 2 paid and unredeemed, 3 paid and redeemed, 4 refunded.
+   */
+  async function seeded(): Promise<{ batchId: string; codes: readonly string[] }> {
+    const batch = await made();
+    for (const code of batch.codes) await owner.voucher.update({ where: { codeHash: voucherHash(code) }, data: oldSeal(code) });
+    await owner.voucher.update({ where: { codeHash: voucherHash(batch.codes[1]!) }, data: { uses: 2 } });
+    await owner.voucher.update({ where: { codeHash: voucherHash(batch.codes[2]!) }, data: { uses: 1 } });
+    const at = new Date(START - 86_400_000);
+    for (const [i, code] of ORDER_CODES.entries()) {
+      const paid = i > 0;
+      const seal = oldSeal(code);
+      await owner.webOrder.create({
+        data: { id: orderId(i + 1), kind: 'one', codeHash: voucherHash(code), refHash: paid ? voucherHash(`ref-${code}`) : null, createdAt: at, paidAt: paid ? at : null, refundedAt: i === 3 ? at : null, adminSealedCode: seal.sealedCode, adminSealKeyId: seal.sealKeyId },
+      });
+      if (paid) await owner.voucher.create({ data: { codeHash: voucherHash(code), kind: 'one', maxUses: 1, uses: i === 1 ? 0 : 1, createdAt: at, ...oldSeal(code) } });
+    }
+    return batch;
+  }
+
+  /** Each row's key, and whether its seal opens to its own code under the dev key. */
+  async function sealsNow(codes: readonly string[]): Promise<{ vouchers: string[]; orders: string[] }> {
+    const dev = keyOf(DEV_PAIR).id;
+    const vouchers = [];
+    for (const code of [...codes, ...ORDER_CODES.slice(1)]) {
+      const row = await owner.voucher.findUniqueOrThrow({ where: { codeHash: voucherHash(code) }, select: { sealedCode: true, sealKeyId: true } });
+      vouchers.push(row.sealKeyId === dev && openedWith(row.sealedCode, DEV_PAIR) === code ? 'new' : openedWith(row.sealedCode, OLD_PAIR) === code ? 'old' : 'wrong');
+    }
+    const orders = [];
+    for (const [i, code] of ORDER_CODES.entries()) {
+      const row = await owner.webOrder.findUniqueOrThrow({ where: { id: orderId(i + 1) }, select: { adminSealedCode: true, adminSealKeyId: true } });
+      orders.push(row.adminSealKeyId === dev && openedWith(row.adminSealedCode, DEV_PAIR) === code ? 'new' : openedWith(row.adminSealedCode, OLD_PAIR) === code ? 'old' : 'wrong');
+    }
+    return { vouchers, orders };
+  }
+
+  it('re-seals each code that still redeems with the current key as lablo_admin, leaves used and refunded ones, and audits the key, never a code', async () => {
+    const { codes } = await seeded();
+    const before = await owner.voucher.findMany({ where: { codeHash: { in: [...codes, ...ORDER_CODES].map(voucherHash) } }, select: { codeHash: true, kind: true, uses: true, maxUses: true, redeemBy: true, closedAt: true }, orderBy: { codeHash: 'asc' } });
+    expect(await actions.resealPreviewAction({ target: {} })).toStrictEqual({ ok: true, counts: { vouchers: 3, orders: 2 }, alone: [], notes: {} });
+    expect(await actions.resealAction({ target: {}, counts: { vouchers: 3, orders: 2 }, reason: 'New seal key' })).toStrictEqual({ ok: true, counts: { vouchers: 3, orders: 2 }, alone: [] });
+    // Batch codes 1 and 3 and order 2's voucher move; code 2 (used up) and orders 3 and 4 (redeemed, refunded) stay.
+    expect(await sealsNow(codes)).toStrictEqual({ vouchers: ['new', 'old', 'new', 'new', 'old', 'old'], orders: ['new', 'new', 'old', 'old'] });
+    // What a redeem reads is as it was: the hash, kind, uses, date and close.
+    expect(
+      await owner.voucher.findMany({ where: { codeHash: { in: [...codes, ...ORDER_CODES].map(voucherHash) } }, select: { codeHash: true, kind: true, uses: true, maxUses: true, redeemBy: true, closedAt: true }, orderBy: { codeHash: 'asc' } }),
+    ).toStrictEqual(before);
+    const audit = await auditRows();
+    const target = `seal key ${keyOf(DEV_PAIR).id}`;
+    expect(audit.map((row) => `${row.action} ${row.outcome} ${row.target}`)).toStrictEqual([`seal.rotate start ${target}`, `seal.rotate ok ${target}`]);
+    expect(audit[1]).toMatchObject({ reason: 'New seal key', sessionHash: secretHash(cookie), after: { counts: { vouchers: 3, orders: 2 } } });
+    const text = JSON.stringify(audit);
+    for (const code of [...codes, ...ORDER_CODES]) expect(text).not.toContain(code);
+    // A second run finds nothing left.
+    expect(await actions.resealPreviewAction({ target: {} })).toStrictEqual({ ok: true, counts: { vouchers: 0, orders: 0 }, alone: [], notes: {} });
+  });
+
+  it('writes nothing when the codes to move changed after the preview', async () => {
+    const { codes } = await seeded();
+    expect(await actions.resealPreviewAction({ target: {} })).toMatchObject({ ok: true, counts: { vouchers: 3, orders: 2 } });
+    await owner.voucher.update({ where: { codeHash: voucherHash(codes[0]!) }, data: { uses: 2 } });
+    expect(await actions.resealAction({ target: {}, counts: { vouchers: 3, orders: 2 }, reason: 'New seal key' })).toStrictEqual({ ok: false, reason: 'changed' });
+    expect(await sealsNow(codes)).toStrictEqual({ vouchers: ['old', 'old', 'old', 'old', 'old', 'old'], orders: ['old', 'old', 'old', 'old'] });
+    expect((await auditRows()).map((row) => `${row.action} ${row.outcome}`)).toStrictEqual(['seal.rotate start', 'seal.rotate refused']);
+  });
+
+  it('never writes over a newer seal: an order reissued mid-rotation (by a site still on the old key) moves in the next round, with its new code', async () => {
+    await seeded();
+    let reissued = false;
+    // The panel's database, with a reissue of order 2 (as `replaceCodeIn`: the old code closed, a
+    // new one with its voucher, both sealed with the old key) just before the rotation's first write.
+    const racing = new Proxy(panel, {
+      get(target, property) {
+        const value = Reflect.get(target, property, target) as unknown;
+        if (property !== '$executeRaw') return typeof value === 'function' ? (value as (...args: unknown[]) => unknown).bind(target) : value;
+        return async (...args: Parameters<MainDb['$executeRaw']>) => {
+          if (!reissued) {
+            reissued = true;
+            const seal = oldSeal(REISSUED);
+            await owner.voucher.update({ where: { codeHash: voucherHash(ORDER_CODES[1]!) }, data: { uses: 1 } });
+            await owner.voucher.create({ data: { codeHash: voucherHash(REISSUED), kind: 'one', maxUses: 1, uses: 0, ...seal } });
+            await owner.webOrder.update({ where: { id: orderId(2) }, data: { codeHash: voucherHash(REISSUED), adminSealedCode: seal.sealedCode, adminSealKeyId: seal.sealKeyId } });
+          }
+          return target.$executeRaw(...args);
+        };
+      },
+    });
+    const plan = { keys: live.keys, to: keyOf(DEV_PAIR), from: [keyOf(OLD_PAIR).id] };
+    // Batch codes 1 and 3 and the new voucher; orders 1 and 2 (its second seal). The old code, closed, stays.
+    expect(await resealCodes(racing, plan, null)).toStrictEqual({ vouchers: 3, orders: 2, unopened: 0 });
+    const order = await owner.webOrder.findUniqueOrThrow({ where: { id: orderId(2) }, select: { adminSealedCode: true, adminSealKeyId: true } });
+    expect([order.adminSealKeyId, openedWith(order.adminSealedCode, DEV_PAIR)]).toStrictEqual([keyOf(DEV_PAIR).id, REISSUED]);
+    const voucher = await owner.voucher.findUniqueOrThrow({ where: { codeHash: voucherHash(REISSUED) }, select: { sealedCode: true } });
+    expect(openedWith(voucher.sealedCode, DEV_PAIR)).toBe(REISSUED);
+    const old = await owner.voucher.findUniqueOrThrow({ where: { codeHash: voucherHash(ORDER_CODES[1]!) }, select: { sealedCode: true } });
+    expect(openedWith(old.sealedCode, OLD_PAIR)).toBe(ORDER_CODES[1]);
+  });
+
+  it('leaves a code whose key the panel lost: the preview warns, it still redeems by its hash, and its reveal says the key is gone', async () => {
+    const { batchId, codes } = await seeded();
+    live.keys = [sealSecret(DEV_PAIR)];
+    // Batch codes 1 and 3, order 2's voucher, and orders 1 and 2 still redeem.
+    expect(await actions.resealPreviewAction({ target: {} })).toStrictEqual({ ok: true, counts: { vouchers: 0, orders: 0 }, alone: [], notes: { lostKey: 5 } });
+    expect(await actions.resealAction({ target: {}, counts: { vouchers: 0, orders: 0 }, reason: 'Old key lost' })).toStrictEqual({ ok: true, counts: { vouchers: 0, orders: 0 }, alone: [] });
+    expect(await sealsNow(codes)).toStrictEqual({ vouchers: ['old', 'old', 'old', 'old', 'old', 'old'], orders: ['old', 'old', 'old', 'old'] });
+    expect(await actions.voucherRevealAction({ batchId, index: 1 })).toStrictEqual({ ok: false, reason: 'key-gone' });
+  });
+
+  it('counts a seal that opens to another code as unopened and leaves it', async () => {
+    const { codes } = await seeded();
+    // Code 1's seal holds code 3.
+    await owner.voucher.update({ where: { codeHash: voucherHash(codes[0]!) }, data: oldSeal(codes[2]!) });
+    expect(await actions.resealAction({ target: {}, counts: { vouchers: 3, orders: 2 }, reason: 'New seal key' })).toStrictEqual({ ok: true, counts: { vouchers: 2, orders: 2, unopened: 1 }, alone: [] });
+    expect((await sealsNow(codes)).vouchers).toStrictEqual(['wrong', 'old', 'new', 'new', 'old', 'old']);
+  });
+
+  it('refuses with no seal keys set, with no current key, or a current key the panel doesn’t hold; a target that isn’t empty', async () => {
+    live.keys = [];
+    expect(await actions.resealPreviewAction({ target: {} })).toStrictEqual({ ok: false, reason: 'no-keys' });
+    live.keys = [sealSecret(DEV_PAIR), sealSecret(OLD_PAIR)];
+    live.to = null;
+    expect(await actions.resealPreviewAction({ target: {} })).toStrictEqual({ ok: false, reason: 'no-current' });
+    live.to = keyOf(PROD_PAIR);
+    expect(await actions.resealPreviewAction({ target: {} })).toStrictEqual({ ok: false, reason: 'no-current' });
+    expect(await actions.resealAction({ target: {}, counts: { vouchers: 0, orders: 0 }, reason: 'New seal key' })).toStrictEqual({ ok: false, reason: 'no-current' });
+    live.to = keyOf(DEV_PAIR);
+    expect(await actions.resealPreviewAction({ target: { all: true } })).toStrictEqual({ ok: false, reason: 'bad-input' });
+    expect(await auditRows()).toStrictEqual([]);
   });
 });

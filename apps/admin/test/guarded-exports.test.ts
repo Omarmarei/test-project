@@ -65,6 +65,8 @@ const POLICIES: Readonly<Record<string, 'public' | 'session' | 'write'>> = {
   batchClosePreviewAction: 'session',
   batchCloseAction: 'write',
   voucherRevealAction: 'write',
+  resealPreviewAction: 'session',
+  resealAction: 'write',
   // The abuse watch's Close (step 94c5): a write to the panel's own database, audited.
   closeWatchAction: 'write',
   startAddPasskeyAction: 'write',

@@ -34,6 +34,12 @@ const WRITE_COUNT_WORDS: Readonly<Record<string, Readonly<Record<string, readonl
   unfreeze: { households: ['household unfrozen', 'households unfrozen'], tvs: ['TV seated in it answering as before', 'TVs seated in it answering as before'] },
   // A new batch (step 94d2).
   make: { codes: ['code made', 'codes made'] },
+  // The seal key's rotation (step 94d3).
+  reseal: {
+    vouchers: ['code re-sealed', 'codes re-sealed'],
+    orders: ['website order’s code re-sealed', 'website orders’ codes re-sealed'],
+    unopened: ['code that didn’t open, left as it was', 'codes that didn’t open, left as they were'],
+  },
 };
 
 export const WORDS = {
@@ -192,6 +198,7 @@ export const WORDS = {
       'household-vpn': { title: 'Households with TVs behind a VPN', rule: (days: number): string => `Its TVs seen on a VPN or data-centre address in ${days} days` },
       'tv-countries': { title: 'TVs hopping countries', rule: (days: number): string => `Countries of the TV’s checks in ${days} days` },
       'failed-codes': { title: 'TVs trying many codes', rule: (): string => 'Codes it tried that redeemed nothing, ever' },
+      'batch-burst': { title: 'Batches redeemed unusually fast', rule: (hours: number): string => `Codes of a batch redeemed within ${hours} hours of its latest redeem, when that is over half of the batch` },
     },
     holders: 'Held by:',
     noHolders: 'No licence of it is held.',
@@ -232,6 +239,10 @@ export const WORDS = {
       'For a store submission: a lock code and a full-app (Home) code, 5 uses each, each made as its own batch. In the form’s “Voucher Code” field say which is which, and that the lock code goes first. Close the batches once the review is over.',
     kitLock: 'Make the lock code (shows the locked state)',
     kitHome: 'Make the full-app code (Home)',
+    sealHeading: 'Seal key',
+    sealHelp:
+      'After a new current key in config/admin-seal.json is live on the site and here, and ADMIN_SEAL_KEYS holds both keys: re-seal every code that still redeems with the new key, then remove the old key from ADMIN_SEAL_KEYS. Running it again is safe; it moves only what is left.',
+    reseal: 'Re-seal the codes on older keys with the current key',
   },
   batch: {
     heading: 'Batch',
@@ -297,6 +308,9 @@ export const WORDS = {
       ...((notes.paidLicences ?? 0) > 0 ? [`${notes.paidLicences} of its licences aren’t refunded: erasing deletes the only record of those sales here (the store, kind and dates).`] : []),
       ...((notes.recentPayments ?? 0) > 0 ? ['A payment was started in the last 7 days. If it is paid after the erase, Paymentwall’s message finds no household and is sent again every 30 minutes.'] : []),
       ...((notes.frozenHousehold ?? 0) > 0 ? ['Its household is frozen: this TV answers “blocked” until the household is unfrozen, whatever its own block says.'] : []),
+      ...((notes.lostKey ?? 0) > 0
+        ? [`${notes.lostKey} ${notes.lostKey === 1 ? 'code that still redeems is' : 'codes that still redeem are'} sealed with a key the panel doesn’t hold: ${notes.lostKey === 1 ? 'it stays' : 'they stay'} as before, still redeem${notes.lostKey === 1 ? 's' : ''}, and can’t be shown.`]
+        : []),
       ...((notes.blockedTvs ?? 0) > 0 ? [`${notes.blockedTvs} of its TVs ${notes.blockedTvs === 1 ? 'is' : 'are'} blocked on ${notes.blockedTvs === 1 ? 'its' : 'their'} own: ${notes.blockedTvs === 1 ? 'it answers' : 'they answer'} “blocked” after an unfreeze too.`] : []),
     ],
     receipt: (at: string): string => `Receipt: erased ${at.slice(0, 16).replace('T', ' ')} UTC. A TV that still holds the Lablo code can make the household again.`,
@@ -314,6 +328,8 @@ export const WORDS = {
     newCodes: 'The new codes, shown only now (copy them before you leave; each can be shown again with a step-up):',
     toNewBatch: 'Open the batch',
     pastDate: 'That redeem-by day has ended: pick a later one.',
+    noKeys: 'The seal keys (ADMIN_SEAL_KEYS) aren’t set for the panel in Vercel: no code can be opened.',
+    noCurrent: 'No current seal key that the panel holds: config/admin-seal.json must name a current key (deployed), and ADMIN_SEAL_KEYS must hold its secret.',
     mailSent: 'The new code was mailed to the buyer.',
     mailFailed: 'The mail with the new code failed: give the buyer the code another way.',
     refunded: 'The order is refunded: there is no code to reissue.',

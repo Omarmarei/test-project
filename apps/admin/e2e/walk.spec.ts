@@ -691,7 +691,8 @@ test('a TV blocked and unblocked, a household frozen, and the abuse watch with o
   await page.goto('/');
   await page.getByRole('link', { name: WORDS.toWatch }).click();
   await expect(page).toHaveURL(/\/watch$/);
-  await expect(page.getByTestId('watch-thresholds').locator('tbody tr')).toHaveCount(8);
+  await expect(page.getByTestId('watch-thresholds').locator('tbody tr')).toHaveCount(9);
+  await expect(page.getByTestId('watch-thresholds')).toContainText('within 24 hours');
   await expect(page.getByTestId('watch-closed')).toHaveCount(0);
   const joins = page.getByTestId('watch-refused-joins-flags').locator('tbody tr');
   await expect(joins).toHaveCount(1);

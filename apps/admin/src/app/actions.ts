@@ -112,6 +112,11 @@ export const batchClosePreviewAction = guardedAction('session', 'batch.close.pre
 
 export const batchCloseAction = guardedAction('write', 'batch.close', ({ deps, session }, input) => doWrite('batchClose', deps, session, panelMainDb(), input));
 
+// The seal key's rotation (step 94d3): every code that still redeems, re-sealed with the current key.
+export const resealPreviewAction = guardedAction('session', 'seal.rotate.preview', (_context, input) => previewWrite('reseal', panelMainDb(), input));
+
+export const resealAction = guardedAction('write', 'seal.rotate', ({ deps, session }, input) => doWrite('reseal', deps, session, panelMainDb(), input));
+
 // A reveal of a code: a fresh step-up, and an audit row by the batch and the code's number.
 export const voucherRevealAction = guardedAction('write', 'voucher.reveal', ({ deps, session }, input) => revealCode(deps, session, panelMainDb(), panelSealKeys(), input));
 

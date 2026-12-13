@@ -31,6 +31,9 @@ export default async function BatchesPage() {
       <p>{words.kitHelp}</p>
       <DeskWrite write="make" target={REVIEWER_KIT.lock} label={words.kitLock} testId="kit-lock" />
       <DeskWrite write="make" target={REVIEWER_KIT.home} label={words.kitHome} testId="kit-home" />
+      <h2>{words.sealHeading}</h2>
+      <p>{words.sealHelp}</p>
+      <DeskWrite write="reseal" target={{}} label={words.reseal} testId="reseal" />
       <h2>{words.listHeading}</h2>
       {batches.length === 0 ? (
         <p>{words.none}</p>

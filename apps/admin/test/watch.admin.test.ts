@@ -98,7 +98,15 @@ const TVS = [...CHANGE_TVS, TV_N1, TV_N2, TV_V1, TV_V2, TV_QUIET, TV_HOP, TV_HOP
 const CODE_USED = key('wu', 'U');
 const CODE_FEW = key('wx', 'X');
 const CODES = [CODE_USED, CODE_FEW];
-const MINE = new Set([...HOUSEHOLDS, ...TVS, ...CODES]);
+// Batches (ids of 22 characters): BURST has 11 of its 20 codes redeemed within a day of its latest
+// redeem (one more exactly a day before it, one two days before); HALF has 12 of 24 (half, not
+// over it); FEW has 9 of 12 (under the threshold).
+const batchKey = (tag: string) => `${tag}${'B'.repeat(22 - tag.length)}`;
+const BATCH_BURST = batchKey('wbb');
+const BATCH_HALF = batchKey('wbh');
+const BATCH_FEW = batchKey('wbf');
+const BATCHES = [BATCH_BURST, BATCH_HALF, BATCH_FEW];
+const MINE = new Set([...HOUSEHOLDS, ...TVS, ...CODES, ...BATCHES]);
 
 beforeAll(async () => {
   adminOwner = new pg.Client({ connectionString: adminUrl });
@@ -194,6 +202,22 @@ async function seed(): Promise<void> {
       { codeHash: CODE_FEW, kind: 'one', maxUses: 1, uses: 1, failedTries: WATCH_THRESHOLDS['used-code'] - 1, createdAt: ago(20) },
     ],
   });
+  // The batches' codes: `fast` redeemed in the 10 hours up to a day ago, then the slower ones, then unused ones.
+  await owner.voucher.deleteMany({ where: { batchId: { in: BATCHES } } });
+  await owner.voucherBatch.deleteMany({ where: { id: { in: BATCHES } } });
+  const latest = ago(1).getTime();
+  const plans: readonly [string, number, number, readonly Date[]][] = [
+    [BATCH_BURST, 20, 11, [new Date(latest - 24 * 3_600_000), ago(3)]],
+    [BATCH_HALF, 24, 12, []],
+    [BATCH_FEW, 12, 9, []],
+  ];
+  for (const [id, count, fast, slow] of plans) {
+    await owner.voucherBatch.create({ data: { id, kind: 'one', count, maxUses: 1, name: 'Watch test', createdAt: ago(10) } });
+    const used = [...Array.from({ length: fast }, (_, i) => new Date(latest - i * 3_600_000)), ...slow];
+    await owner.voucher.createMany({
+      data: Array.from({ length: count }, (_, i) => ({ codeHash: key(`${id.slice(0, 3)}${i + 1}`, 'V'), kind: 'one', maxUses: 1, uses: i < used.length ? 1 : 0, createdAt: ago(10), batchId: id, index: i + 1, lastUsedAt: used[i] ?? null })),
+    });
+  }
   // CODE_USED's two licences: H_REFUSED's, and a TV's with no household. Their ids are this file's
   // own, as each admin test file's are (desk 1-4, desk-writes 101-103, compliance 9401-9402): on a
   // fresh database the id sequence starts at 1 and would meet another file's rows.
@@ -231,8 +255,12 @@ describe('the abuse watch’s flags', () => {
       flag('household-vpn', H_VPN, 1, ago(3), false),
       flag('tv-countries', TV_HOP, 3, ago(1), true),
       flag('failed-codes', TV_FAIL, 5, ago(2), false),
+      flag('batch-burst', BATCH_BURST, 11, ago(1), false),
     ]);
-    expect(WATCH_KINDS).toHaveLength(8);
+    expect(WATCH_KINDS).toHaveLength(9);
+    // A closed batch is stopped already; its flag stays (the codes were redeemed).
+    await owner.voucherBatch.update({ where: { id: BATCH_BURST }, data: { closedAt: ago(0) } });
+    expect(mine(await watchFlags(reader, START)).at(-1)).toStrictEqual(flag('batch-burst', BATCH_BURST, 11, ago(1), true));
   });
 
   it('drops a windowed flag once its evidence ages out of the window', async () => {
@@ -250,7 +278,7 @@ describe('the abuse watch’s flags', () => {
     await expect(reader.trial.updateMany({ where: { tvIdHash: TV_HOP }, data: { blockedAt: null } })).rejects.toThrow(/read-only/);
     await expect(adminReader.watchClosed.create({ data: { kind: 'removals', subject: H_REMOVE, evidence: 5, sessionHash: 'h' } })).rejects.toThrow(/read-only/);
     const view = await watchView(adminReader, reader, START);
-    expect(mine(view.open)).toHaveLength(8);
+    expect(mine(view.open)).toHaveLength(9);
   });
 });
 
@@ -269,7 +297,7 @@ describe('Close', () => {
     expect(await view()).toMatchObject({ closed: 1 });
     expect((await view()).open).not.toContain(`refused-joins ${H_REFUSED}`);
     // The household's other flag (a code it holds) and the rest stay.
-    expect((await view()).open).toHaveLength(7);
+    expect((await view()).open).toHaveLength(8);
     const row = await db.watchClosed.findUniqueOrThrow({ where: { kind_subject: { kind: 'refused-joins', subject: H_REFUSED } } });
     expect(row).toStrictEqual({ kind: 'refused-joins', subject: H_REFUSED, evidence: 3, sessionHash: secretHash(cookie), closedAt: new Date(START) });
     // A new refused join: the flag is back.
@@ -296,11 +324,19 @@ describe('Close', () => {
     expect((await view()).open).toContain(`tv-countries ${TV_HOP}`);
   });
 
+  it('closes a batch’s flag by the batch’s id', async () => {
+    expect((await view()).open).toContain(`batch-burst ${BATCH_BURST}`);
+    expect(await close({ kind: 'batch-burst', subject: BATCH_BURST, evidence: 11 })).toStrictEqual({ ok: true });
+    expect((await view()).open).not.toContain(`batch-burst ${BATCH_BURST}`);
+  });
+
   it('refuses a bad input and writes nothing', async () => {
     for (const input of [
       undefined,
       { kind: 'nope', subject: H_REFUSED, evidence: 3 },
       { kind: 'refused-joins', subject: 'short', evidence: 3 },
+      { kind: 'refused-joins', subject: BATCH_BURST, evidence: 3 },
+      { kind: 'batch-burst', subject: H_REFUSED, evidence: 11 },
       { kind: 'refused-joins', subject: H_REFUSED, evidence: -1 },
       { kind: 'refused-joins', subject: H_REFUSED, evidence: 1.5 },
       { kind: 'refused-joins', subject: H_REFUSED, evidence: '3' },

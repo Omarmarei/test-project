@@ -58,6 +58,7 @@ Nothing here goes into the chat or the repo: each secret goes straight into Verc
    | `LABLO_ADMIN_ORIGIN` | `https://joudy.lablo.net` |
    | `LABLO_ADMIN_TOTP_KEY` | 64 hex characters: `node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"`. Kept in the password manager too: without it the authenticator app can't be read, and the passkey or a recovery code is the way in. |
    | `LABLO_ALERT_NTFY_URL` | the same `https://ntfy.sh/<topic>` as the site's: setup, new factors, logins and the code lock alert his phone |
+   | `ADMIN_SEAL_KEYS` | optional: the seal key's secret, so the panel can show a code again (see "The seal key" below) |
 
    Never in this project: `LABLO_LICENCE_KEY`, Paymentwall's keys, the config signing seed, `ADMIN_MIGRATE_URL` (the panel refuses to start with any of them). Then Settings → Domains → add `joudy.lablo.net`.
 4. **DNS and Cloudflare Access:**
@@ -84,6 +85,26 @@ Read 2026-12-12 in Neon's ["Manage roles"](https://neon.com/docs/manage/roles) (
 - "A role created with SQL without a password ... has no password, and the Console, CLI, and API can't reset it": hence the throwaway first. Both roles are made by migrations with no password and no login. (Their comments still say `\password`: they were written before this was read, and a migration file stays as it is once made, since Prisma checks its checksum.)
 - Roles created in the Console join `neon_superuser`, which is why the migrations make these two. That a Console reset leaves a SQL role out of it is our reading; Claude's role query after setup checks it.
 - The pooled address: PgBouncer "creates a separate pool for each combination of database user and database name", and the pooled string is the direct one "with `-pooler` added to the endpoint ID" ([connection pooling](https://neon.com/docs/connect/connection-pooling)). Nothing there limits roles made with SQL; the live check after setup confirms it. Pooled connections are in transaction mode: no session `SET`, temporary tables or SQL `PREPARE` (the panel uses none).
+
+## The seal key (steps 94d1-94d3)
+
+**What it is.** The site seals each new code (a batch's codes, a website order's code, a reissued one) to the panel's public key, the `production` entry with `current: true` in `config/admin-seal.json`. Only the panel holds the secret half (`ADMIN_SEAL_KEYS`), so only the panel can show a code again; nothing under `apps/web` opens a seal (`admin-seal.web.test.ts` greps for it). The database keeps a code's hash and its seal (`s1.<key id>.…`), never the code. Off Vercel with a local database the site seals with the dev key (its secret half is in the tests only); production never stores a dev seal. A code made while production listed no key, or before 94d, is hash-only: it redeems, and the panel shows "made before sealing".
+
+**Making a key** (on Omar's PC; Claude runs it before 94d's PR, and again for a rotation):
+1. `pnpm admin:seal-key --out "D:/My Secrets/Lablo/admin-seal-key-<date>.json"` writes the secret half to that file, never over an existing one, and prints the key's id, its public half and the config entry. The secret is never printed.
+2. The printed entry goes into `config/admin-seal.json`'s `production` list with `current: true` (the old current key's `current` becomes `false`, and its entry stays: the panel checks `ADMIN_SEAL_KEYS` against the list). Committed and merged like any change; the merge deploys the site and the panel.
+3. **Omar sets `ADMIN_SEAL_KEYS`** on the panel's Vercel project (Production): a JSON list of `{ id, secretKey }`, the file's list (with two keys, both files' entries in one list). It is optional: without it the panel runs, codes are still sealed, and a reveal, the CSV and the cards say the key isn't set. With it, each id must be in the config and each secret must give its listed public key, or every request answers 503. Redeploy the panel after changing it.
+
+**Showing a code** (`/batch/<id>` → a code's "Show", the CSV, the cards): a step-up from the last 5 minutes, then the code's seal is opened with `ADMIN_SEAL_KEYS` and its hash checked against the row. The audit (`voucher.reveal`, `batch.csv`, `batch.cards`) names the batch and the code's number or count, never a code. Why a code can't be shown: "made before sealing", the keys aren't set, its key is gone (not in `ADMIN_SEAL_KEYS`), or the seal doesn't open to this row's code.
+
+**A rotation** (a new key, because the old secret may have leaked or as routine):
+1. Make the new key (above, steps 1-2) and merge it. Wait until both the site's and the panel's deployments of that merge are live (Vercel's status on the merge commit).
+2. Set `ADMIN_SEAL_KEYS` to **both** keys (the new one and the old one) and redeploy the panel.
+3. `/batches` → "Seal key" → "Re-seal the codes on older keys with the current key": the preview counts the codes that still redeem on an older key the panel holds (batch codes with uses left; website orders unpaid, or paid with their code unused, not refunded) and warns of any on a key the panel doesn't hold. "Do it" with a reason re-seals them with the current key (audited as `seal.rotate`, target `seal key <id>`). Used-up, closed and refunded codes keep their old seal: they no longer redeem.
+4. Run it again: it should find nothing. A code the old site deployment sealed with the old key between the merge and its replacement moves then too; a re-seal never writes over a newer seal (each row is written only while its seal is still the one it opened), and each row is its own write, so a run cut short keeps what it did.
+5. Remove the old key from `ADMIN_SEAL_KEYS` and redeploy the panel. The old codes that no longer redeem can't be shown any more ("its key is gone"); they still count everywhere by their hash. Delete the old secret file once the old key is out of `ADMIN_SEAL_KEYS`.
+
+**A lost secret:** codes sealed with it still redeem (by their hash) but can't be shown again: their reveal says the key is gone, and the rotation's preview counts them as on a key the panel doesn't hold. Make a new key (above) so new codes are sealed with one the panel has; a lost code is replaced by a reissue (an order) or a new batch.
 
 ## Vercel behind Access
 
