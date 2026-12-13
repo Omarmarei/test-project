@@ -1,4 +1,4 @@
-# Lablo IPTV: relay leg 517 opening prompt (written 2026-12-13 by leg 516)
+# Lablo IPTV: relay leg 518 opening prompt (written 2026-12-13 by leg 517)
 
 You are the next leg of relay run `iptv-20261101-214120`.
 - Worktree: `D:/Claude Code PlayGround/IPTV-relay-20261101-214120` (`<wt>`).
@@ -7,24 +7,27 @@ You are the next leg of relay run `iptv-20261101-214120`.
 - Omar's waiting items: `D:/Claude Code PlayGround/Lablo-docs/omar-checklist.md`, section 2.
 
 ## Git state to expect
-- Local commits, not pushed (no PR open since PR #27): legs 514-515's 94d1 commits, leg 516's `33e637fa` (archive), **`fae787c0` (94d2 done)** and this handover's commit. `git status` clean apart from gitignored `artifacts/` (`artifacts/516-tools/` holds this leg's logs; `artifacts/mutate94d2.py` the mutation runner).
-- Migration `20261213120000_voucher_batches` is still test-only and grew in 94d2 (4 GRANT lines). The local dev database applied the older copy: run those GRANTs by hand or reset it before relying on the dev DB (test databases are fresh each run).
+- Local commits, not pushed (no PR since PR #27): legs 514-516's 94d1/94d2 commits, leg 517's `10ed3680` (archive), **`00ae6cae` (94d3 partial: CSV, cards, reviewer kit, walk)** and this handover's commit. `git status` clean apart from gitignored `artifacts/` (`artifacts/517-tools/` logs; `artifacts/mutate94d3.py` the mutation runner, 8/8 killed).
+- Migration `20261213120000_voucher_batches` is still test-only; 94d3's rotation adds its grants there. The local dev database applied an older copy: reset it or run the new GRANTs by hand before relying on it (test databases are fresh each run).
 
 ## Next, in order
-1. **94d3. CSV, cards, the reviewer kit, rotation and the velocity flag** (RELAY.md 4282-4286). Read first: the rules at 4236-4252, review lines 4, 5, 11, 12 (4253-4266), the "Not checked by the review" line (plain `<a>` links for CSV and cards, no prefetch), and 94d2's "Done (leg 516)" note (grep `Done (leg 516)`).
-   - What 94d2 left to build on: `apps/web/admin/batches.ts` (`batchDesk`, `batchCodes`, `makeBatch`, `BATCH_MAX`); the panel's `apps/admin/src/server/reveal.ts` (`revealCode`, `panelSealKeys`; the opened code's hash check is the model for CSV and cards); desk writes `make`/`batchClose` in `desk-writes.ts`; pages `apps/admin/src/app/batches/page.tsx` and `batch/[id]/page.tsx`; words in `apps/admin/src/ui/words.ts` (`batches`, `batch`, `reveal`). Test harness: `apps/admin/test/batches.admin.test.ts` (mocks `panelSealKeys` via `live.keys`).
-   - The walk (`apps/admin/e2e/walk.spec.ts`) must make a batch, reveal a code with step-up and download the CSV: 94d2's pages are not yet walked in a browser.
-   - A new action bumps `actions.admin.test.ts`'s count (44 now) and `guarded-exports.test.ts`.
+1. **Finish 94d3** (RELAY.md: grep `Left for 94d3`; the step is at about 4282-4289, its rules at 4236-4252, review line 4 at 4257). Left, in order: (1) **the rotation**: a desk write `reseal` on `/batches` (preview count, step-up, audited) that re-seals each unused code and each unpaid or unredeemed order's code from the old key to the `current` one, `WHERE` the seal is still the old string, repeating until none; the grants (`Voucher` `UPDATE("sealedCode", "sealKeyId")`, `WebOrder` `UPDATE("adminSealedCode", "adminSealKeyId")`) in the 94d migration and `DESK_GRANTS` pairs in `apps/web/test/admin-role.web.test.ts`; check whether `VoucherBatch.sealKeyId` was dropped in 94d1 (review line 4 says drop it); tests: every unused code moves and used ones stay, a lost key's reveal, redeem unchanged. (2) **the velocity flag** in `apps/web/admin/watch.ts:11` with its threshold and test; the walk counts 8 threshold rows (`walk.spec.ts`, test 6), so it becomes 9. (3) admin.md: the seal key, the reveal and the rotation. (4) The new action bumps `apps/admin/test/actions.admin.test.ts:177` (44) and `guarded-exports.test.ts`'s `POLICIES`.
+   - Build on: `apps/admin/src/server/reveal.ts` (`revealCode`, `panelSealKeys`), `batch-export.ts` (`opened`: the open-and-hash-check model), `desk-writes.ts` (`MAKE`, `BATCH_CLOSE`, `WriteSpec` 135, `DESK_WRITES` ~510), `apps/web/admin/batches.ts`, `apps/web/src/server/admin-seal.ts` (the config and `current`), `apps/admin/test/seal-keys.ts` (`PROD_PAIR`, `OLD_PAIR`, `TEST_SEAL_CONFIG`), `apps/web/src/server/reissue.ts:113-114`.
 2. Then one PR for all of 94d. Before it opens: `pnpm admin:seal-key --out "D:/My Secrets/Lablo/admin-seal-key.json"` on this PC, add the printed entry to `config/admin-seal.json`'s `production`, commit it; the production migration pre-flight, `prisma migrate deploy` on production before the merge, a schema query after.
-3. **Step 97** (RELAY.md 4293): right after 94d's PR merges, before 94e, as its own PR.
+3. **Step 97** (RELAY.md: grep `^- \[ \] 97.`): right after 94d's PR merges, before 94e, as its own PR.
 
 ## Open items for Omar (carry forward)
 - Erase CI's 53 test `Trial`/`TvCountry` rows (a) or keep them (b). The redeem-by day ends anywhere on earth: (a), built; (b) is Cairo.
 - Set `ADMIN_SEAL_KEYS` on the panel's Vercel project once 94d merges; counsel reviews "Every code we make is also kept encrypted".
-- Earlier, unchanged: admin work 94d3 (1 leg), 94e and 94f (3-4 each), 94g (3-4), 94h (2-3); 94a waits on his Vercel setup. Also open: the UX pass's 9 questions, the counsel line for 94c6, the 55" Samsung question, `LABLO_WEB_PRICES`, the Samsung follow-up ticket, step 42's soak and TV checks, native reviews of fr/es, and Paymentwall's reply.
-- At the first paid sale: Vercel Pro, Workers Paid, Neon Launch. The config expires on 2027-06-07. No secret rotation pending. Legs are capped at 700; leg 517 is next.
+- Earlier, unchanged: admin work 94e and 94f (3-4 legs each), 94g (3-4), 94h (2-3); 94a waits on his Vercel setup. Also open: the UX pass's 9 questions, the counsel line for 94c6, the 55" Samsung question, `LABLO_WEB_PRICES`, the Samsung follow-up ticket, step 42's soak and TV checks, native reviews of fr/es, and Paymentwall's reply.
+- At the first paid sale: Vercel Pro, Workers Paid, Neon Launch. The config expires on 2027-06-07. No secret rotation pending. Legs are capped at 700; leg 518 is next.
 
 ## Choices to tell Omar (none needs his word)
-- Closing a code or a batch fills its uses (as the CLI's revoke always did) and now also stamps `closedAt`; the batch page says a closed code shows all its uses taken. A batch close leaves the licences its codes gave.
-- "Codes with no batch" also lists a website order's old code that a reissue replaced (no field tells them apart).
-- A batch's redeem-by day that has already ended is refused at the form (`past-date`).
+- The cards print only the codes that still redeem; the CSV has every code with its state. A code that can't be opened (made before sealing, key gone) has an empty code and says why.
+- The reviewer kit makes two batches (a lock code and a Home code, 5 uses each, no redeem-by date); close them after the review.
+- The CSV and cards are plain links that need a step-up from the last 5 minutes; without one the browser shows the panel's refusal (403).
+- From 94d2: closing a code or batch fills its uses and stamps `closedAt`; "Codes with no batch" also lists a website order's old code that a reissue replaced; a past redeem-by day is refused at the form.
+
+## Gotchas found this leg (also in memory)
+- Playwright's extra HTTP headers aren't sent on a download request: the walk fetches the CSV with `page.request.get` (gate log `admin gate 403 missing` = this).
+- `pnpm test:admin -- <file>` runs every admin file; for one file use `pnpm exec vitest run -c vitest.admin.config.ts <file>`.
