@@ -83,8 +83,8 @@ describe('the legal text (RELAY step 40d)', () => {
     expect(LEGAL_DOCS.en.terms.sections.length).toBe(11);
     // 8 since step 83c's "Email updates"; 13 since step 85a1's sync, phone remote, setup steps, licence record and purchases;
     // 15 since step 87h's buyer's email: what it is for, and how long it is kept; 16 since step 94c6's licence check;
-    // 17 since step 94e4's purchase amounts, currency and country.
-    expect(LEGAL_DOCS.en.privacy.sections.length).toBe(17);
+    // 17 since step 94e4's purchase amounts, currency and country; 18 since step 94f2's daily totals, kept after an erase.
+    expect(LEGAL_DOCS.en.privacy.sections.length).toBe(18);
   });
 
   it('credits GeoNames in About and in the terms, in every language, as CC BY 4.0 asks (step 69c2)', () => {
@@ -313,23 +313,24 @@ describe('the legal text (RELAY step 40d)', () => {
       const sections = legalDoc(lang, 'privacy').sections;
       // Right after "Your purchases", before the email updates (which stay apart: no TV, no purchase).
       // (One further down since step 94c6's licence check, after the licence record; one more since
-      // step 94e4's "What a purchase cost", which follows "Your purchases".)
-      expect(sections.slice(13, 15).map((s) => s.heading), lang).toEqual(HEADINGS[lang]);
-      const kept = sections[13]!.paragraphs.join(' ');
+      // step 94e4's "What a purchase cost", which follows "Your purchases"; one more since step 94f2's
+      // "Daily totals", which follows it.)
+      expect(sections.slice(14, 16).map((s) => s.heading), lang).toEqual(HEADINGS[lang]);
+      const kept = sections[14]!.paragraphs.join(' ');
       expect(kept, lang).toContain('Paymentwall');
       // An address comes only with a website code now: the TV's QR page asks for none, and nothing waits for a confirmation.
       expect(kept, lang).not.toContain('QR');
-      const howLong = sections[14]!.paragraphs.join(' ');
+      const howLong = sections[15]!.paragraphs.join(' ');
       for (const x of [BUYER_MAIL_FACTS.codeRetryDays, BUYER_MAIL_FACTS.unusedKeptDays, BUYER_MAIL_FACTS.lostLinkMinutes]) expect(howLong, `${lang} ${x}`).toMatch(n(x));
       expect(howLong, lang).not.toMatch(n(EMAIL_CONFIRM_HOURS));
       // "Your rights" says how to delete an address, and no longer that nothing readable is held.
-      expect(sections[16]!.paragraphs[0], lang).toContain(LEGAL_CONTACT);
+      expect(sections[17]!.paragraphs[0], lang).toContain(LEGAL_CONTACT);
     }
     const en = legalDoc('en', 'privacy').sections;
-    expect(en[13]!.paragraphs.join(' ')).toContain('If you give an email when buying a code on our website');
-    expect(en[13]!.paragraphs.join(' ')).not.toContain('reminder');
-    expect(en[13]!.paragraphs.join(' ')).not.toContain('confirm');
-    expect(en[13]!.paragraphs.join(' ')).toContain('The copy of your code kept for this mail is encrypted, and deleted once the mail has gone.');
+    expect(en[14]!.paragraphs.join(' ')).toContain('If you give an email when buying a code on our website');
+    expect(en[14]!.paragraphs.join(' ')).not.toContain('reminder');
+    expect(en[14]!.paragraphs.join(' ')).not.toContain('confirm');
+    expect(en[14]!.paragraphs.join(' ')).toContain('The copy of your code kept for this mail is encrypted, and deleted once the mail has gone.');
     // Every code made is kept sealed for the admin panel (step 94d1, the spec's "generated codes kept encrypted"), in every language.
     const KEPT_SEALED: Readonly<Record<LegalLang, string>> = {
       en: 'Every code we make is also kept encrypted, so that only our support team can show it to you again.',
@@ -337,15 +338,15 @@ describe('the legal text (RELAY step 40d)', () => {
       fr: 'Chaque code que nous créons est aussi gardé chiffré',
       es: 'Cada código que creamos también se guarda cifrado',
     };
-    for (const lang of LANGS) expect(legalDoc(lang, 'privacy').sections[13]!.paragraphs.join(' '), lang).toContain(KEPT_SEALED[lang]);
-    expect(en[13]!.paragraphs.join(' ')).not.toContain('only until its mail has gone');
-    expect(en[14]!.paragraphs.join(' ')).toContain('A refund deletes the address of its order at once');
-    expect(en[14]!.paragraphs.join(' ')).toContain('the stop link in every mail deletes the address everywhere we keep it');
-    expect(en[16]!.paragraphs[0]).toContain('delete an email address with the stop link in our mails');
-    expect(en[16]!.paragraphs[0]).not.toContain('no readable data');
-    expect(legalDoc('fr', 'privacy').sections[16]!.paragraphs[0]).not.toContain('aucune donnée lisible');
-    expect(legalDoc('es', 'privacy').sections[16]!.paragraphs[0]).not.toContain('datos legibles');
-    expect(legalDoc('ar', 'privacy').sections[16]!.paragraphs[0]).not.toContain('بيانات مقروءة');
+    for (const lang of LANGS) expect(legalDoc(lang, 'privacy').sections[14]!.paragraphs.join(' '), lang).toContain(KEPT_SEALED[lang]);
+    expect(en[14]!.paragraphs.join(' ')).not.toContain('only until its mail has gone');
+    expect(en[15]!.paragraphs.join(' ')).toContain('A refund deletes the address of its order at once');
+    expect(en[15]!.paragraphs.join(' ')).toContain('the stop link in every mail deletes the address everywhere we keep it');
+    expect(en[17]!.paragraphs[0]).toContain('delete an email address with the stop link in our mails');
+    expect(en[17]!.paragraphs[0]).not.toContain('no readable data');
+    expect(legalDoc('fr', 'privacy').sections[17]!.paragraphs[0]).not.toContain('aucune donnée lisible');
+    expect(legalDoc('es', 'privacy').sections[17]!.paragraphs[0]).not.toContain('datos legibles');
+    expect(legalDoc('ar', 'privacy').sections[17]!.paragraphs[0]).not.toContain('بيانات مقروءة');
     // The terms' "Buying a licence" names the optional email and "Lost your code?", in every language. (The gift tick
     // went from it with the pass reminders, Q6: it now only words the code mail for a gift.)
     const LOST: Readonly<Record<LegalLang, string>> = { en: '"Lost your code?"', ar: '«هل فقدت رمزك؟»', fr: 'Code perdu', es: '“¿Perdió su código?”' };

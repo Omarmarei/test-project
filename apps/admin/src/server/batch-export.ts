@@ -102,7 +102,7 @@ export async function exportBatch(deps: WriteDeps, session: { readonly tokenHash
 export const groupCode = (code: string): string => code.match(/.{1,4}/g)?.join('-') ?? code;
 
 /** One CSV field: quoted when it holds a comma, a quote or a line break; a leading formula sign is made text. */
-function csvCell(value: string): string {
+export function csvCell(value: string): string {
   const safe = /^[=+\-@]/.test(value) ? `'${value}` : value;
   return /[",\r\n]/.test(safe) ? `"${safe.replace(/"/g, '""')}"` : safe;
 }

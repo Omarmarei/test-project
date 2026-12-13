@@ -15,10 +15,11 @@ export interface PaidPrice {
 /** The columns' value when the store said nothing usable: both null (the CHECK wants both or neither). */
 export const NO_PRICE = { amount: null, currency: null } as const;
 
-const AMOUNT_TEXT = /^(\d{1,6})(?:\.(\d{1,2}))?$/;
+/** Zeros past the second decimal are taken (step 94f6a): a store may write KWD's, BHD's or OMR's three decimals, `3.990`. */
+const AMOUNT_TEXT = /^(\d{1,6})(?:\.(\d{1,2})0*)?$/;
 const CURRENCY = /^[A-Z]{3}$/;
 
-/** `value` as the columns' amount text: a plain amount (text or number) with at most 2 decimals, else null. */
+/** `value` as the columns' amount text: a plain amount (text or number) with at most 2 decimals, or more that are zeros, else null. */
 export function paidAmount(value: unknown): string | null {
   let text: string;
   if (typeof value === 'number') {

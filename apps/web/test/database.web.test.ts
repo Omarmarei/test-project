@@ -69,7 +69,7 @@ describe('the migrations', () => {
 });
 
 describe('the tables', () => {
-  it('are the four of architecture.md §3.2, the licence’s five (ADR-016 §G), the remote’s codes (ADR-017), the website’s orders (step 78w2), sync’s slots (ADR-018), the email updates’ subscribers (step 83c), the buyer’s mails and reminders (step 87a1), the payment starts (step 90b1), a TV’s countries (step 94c1), the payment issues (step 94c3a), the voucher batches (step 94d1), the price book’s four (step 94e) and the config releases (step 94f1), plus Prisma’s own', async () => {
+  it('are the four of architecture.md §3.2, the licence’s five (ADR-016 §G), the remote’s codes (ADR-017), the website’s orders (step 78w2), sync’s slots (ADR-018), the email updates’ subscribers (step 83c), the buyer’s mails and reminders (step 87a1), the payment starts (step 90b1), a TV’s countries (step 94c1), the payment issues (step 94c3a), the voucher batches (step 94d1), the price book’s four (step 94e), the config releases (step 94f1) and the daily totals and job runs (step 94f2), plus Prisma’s own', async () => {
     const { rows } = await raw.query<{ table_name: string }>(
       "SELECT table_name FROM information_schema.tables WHERE table_schema = 'public' ORDER BY table_name",
     );
@@ -78,8 +78,10 @@ describe('the tables', () => {
       'BuyerMail',
       'BuyerReminder',
       'ConfigRelease',
+      'DailyStat',
       'DiagReport',
       'Household',
+      'JobRun',
       'Licence',
       'PairSession',
       'PaymentIssue',
@@ -137,11 +139,14 @@ describe('the tables', () => {
     // until its mail goes, sealed with a key from the mail secret (step 87a1, `server/seal.ts`);
     // a voucher's and an order's code sealed for the admin panel, which only the panel's secret
     // key opens (step 94d1, `server/admin-seal.ts`), and the id of the public key that sealed it;
-    // a config release's signing key, a public key `config/keys.json` lists (step 94f1).
+    // a config release's signing key, a public key `config/keys.json` lists (step 94f1); a daily
+    // total's key, a platform, version, country or outcome (step 94f2: daily-stats.web.test.ts scans
+    // every key for the seeded ids).
     // The guard reads names only, so each one that can be read back is named here.
     expect(rows.filter((row) => plainSecretColumn(row.column_name)).map((row) => `${row.table_name}.${row.column_name}`).sort()).toStrictEqual([
       'BuyerMail.sealedCode',
       'ConfigRelease.keyId',
+      'DailyStat.key',
       'DiagReport.code',
       'Voucher.sealKeyId',
       'Voucher.sealedCode',
@@ -164,7 +169,8 @@ describe('the tables', () => {
     expect(columns('Seat')).toStrictEqual(['id', 'householdId', 'tvIdHash', 'labelNonce', 'labelCt', 'addedAt', 'seenAt'].sort());
     // `coveredTvIdHash` from step 90b1 (decision 20): the TV a One covers; `PaymentStart` names it where the payment can't.
     // Step 94e: what the buyer paid (when the store says), its US dollar value, and the country of the request that set the price.
-    const paid = ['amount', 'currency', 'usd', 'country'];
+    // Step 94f2: the channel of a Paymentwall licence (the phone's QR or LG's form).
+    const paid = ['amount', 'currency', 'usd', 'country', 'channel'];
     expect(columns('Licence')).toStrictEqual(['id', 'householdId', 'tvIdHash', 'kind', 'until', 'store', 'receiptHash', 'voucherHash', 'coveredTvIdHash', 'refundedAt', 'createdAt', ...paid].sort());
     // Step 94d1: its batch and number there, its redeem-by instant, its seal for the admin panel and its key, its last use and its close.
     const batched = ['batchId', 'index', 'redeemBy', 'sealedCode', 'sealKeyId', 'lastUsedAt', 'closedAt'];
@@ -227,6 +233,68 @@ describe('the tables', () => {
       expect(await refusal(RELEASE, row({ id: `r${'1'.repeat(32)}` }))).toStrictEqual({ code: '23505', constraint: 'ConfigRelease_issuedAt_key' });
     } finally {
       await raw.query('DELETE FROM "ConfigRelease"');
+    }
+  });
+
+  it('give the daily totals a day, a metric, a key, a count and a sum, a job run its times, outcome, counts, error and state, and a licence its channel; and refuse another shape (RELAY step 94f2)', async () => {
+    const { rows } = await raw.query<{ name: string; type: string }>(
+      "SELECT c.table_name || '.' || c.column_name AS name, c.data_type || coalesce('(' || c.numeric_precision || ',' || c.numeric_scale || ')', '') AS type FROM information_schema.columns AS c WHERE c.table_schema = 'public' AND (c.table_name IN ('DailyStat', 'JobRun') OR (c.table_name = 'Licence' AND c.column_name = 'channel'))",
+    );
+    expect(rows.map((row) => `${row.name} ${row.type}`).sort()).toStrictEqual(
+      [
+        'DailyStat.day date',
+        'DailyStat.metric text',
+        'DailyStat.key text',
+        'DailyStat.count integer(32,0)',
+        'DailyStat.sum numeric(16,3)',
+        'JobRun.name text',
+        'JobRun.startedAt timestamp with time zone',
+        'JobRun.finishedAt timestamp with time zone',
+        'JobRun.ok boolean',
+        'JobRun.counts jsonb',
+        'JobRun.error text',
+        'JobRun.state jsonb',
+        'Licence.channel text',
+      ].sort(),
+    );
+    const refusal = async (sql: string, values: unknown[]): Promise<{ code?: string; constraint?: string }> => {
+      try {
+        await raw.query(sql, values);
+      } catch (error) {
+        const { code, constraint } = error as { code?: string; constraint?: string };
+        return { code, constraint };
+      }
+      return {};
+    };
+    const STAT = 'INSERT INTO "DailyStat" ("day", "metric", "key", "count") VALUES ($1, $2, $3, $4)';
+    const JOB = 'INSERT INTO "JobRun" ("name", "startedAt", "finishedAt", "ok", "error") VALUES ($1, $2, $3, $4, $5)';
+    const at = '2031-03-01T00:00:00.000Z';
+    // Another file's daily job may have left its run (the files share the database): start clean.
+    await raw.query('DELETE FROM "JobRun"');
+    try {
+      expect(await refusal(STAT, ['2031-03-01', 'installs', '', 1])).toStrictEqual({ code: '23514', constraint: 'DailyStat_metric' });
+      expect(await refusal(STAT, ['2031-03-01', 'trials', 'k'.repeat(121), 1])).toStrictEqual({ code: '23514', constraint: 'DailyStat_key' });
+      expect(await refusal(STAT, ['2031-03-01', 'trials', '', -1])).toStrictEqual({ code: '23514', constraint: 'DailyStat_count' });
+      expect(await refusal(STAT, ['2031-03-01', 'trials', 'k'.repeat(120), 0])).toStrictEqual({});
+      expect(await refusal(STAT, ['2031-03-01', 'trials', 'k'.repeat(120), 2])).toStrictEqual({ code: '23505', constraint: 'DailyStat_pkey' });
+      for (const name of ['Daily', '1daily', '', 'd'.repeat(33), 'daily job']) expect(await refusal(JOB, [name, at, null, null, null]), name).toStrictEqual({ code: '23514', constraint: 'JobRun_name' });
+      expect(await refusal(JOB, ['daily', at, at, null, null])).toStrictEqual({ code: '23514', constraint: 'JobRun_finished' });
+      expect(await refusal(JOB, ['daily', at, null, false, null])).toStrictEqual({ code: '23514', constraint: 'JobRun_finished' });
+      expect(await refusal(JOB, ['daily', at, at, false, 'e'.repeat(201)])).toStrictEqual({ code: '23514', constraint: 'JobRun_error' });
+      expect(await refusal(JOB, ['daily', at, at, false, 'e'.repeat(200)])).toStrictEqual({});
+      // A channel only on a Paymentwall licence, and only the phone's or LG's.
+      const home = `h${'c'.repeat(42)}`;
+      await raw.query('INSERT INTO "Household" ("id", "authHash") VALUES ($1, $2)', [home, 'a'.repeat(43)]);
+      const LICENCE = 'INSERT INTO "Licence" ("householdId", "kind", "store", "receiptHash", "channel") VALUES ($1, $2, $3, $4, $5)';
+      expect(await refusal(LICENCE, [home, 'one', 'samsung', 'r1', 'web'])).toStrictEqual({ code: '23514', constraint: 'Licence_channel' });
+      expect(await refusal(LICENCE, [home, 'one', 'paymentwall', 'r2', 'samsung'])).toStrictEqual({ code: '23514', constraint: 'Licence_channel' });
+      for (const [ref, channel] of [['r3', 'web'], ['r4', 'lg'], ['r5', null]] as const) expect(await refusal(LICENCE, [home, 'one', 'paymentwall', ref, channel]), ref).toStrictEqual({});
+      expect(await refusal(LICENCE, [home, 'one', 'samsung', 'r6', null])).toStrictEqual({});
+    } finally {
+      await raw.query(`DELETE FROM "Licence" WHERE "householdId" = $1`, [`h${'c'.repeat(42)}`]);
+      await raw.query(`DELETE FROM "Household" WHERE "id" = $1`, [`h${'c'.repeat(42)}`]);
+      await raw.query(`DELETE FROM "DailyStat" WHERE "day" = '2031-03-01'`);
+      await raw.query(`DELETE FROM "JobRun"`);
     }
   });
 

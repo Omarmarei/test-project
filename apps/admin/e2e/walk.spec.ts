@@ -937,3 +937,212 @@ test('the prices page: the book’s first website price, with its warnings, a fl
   expect(await mainRows(`SELECT "product" AS "product" FROM "PriceFloor"`)).toStrictEqual([]);
   expect(problems).toEqual([]);
 });
+
+test('the home: the daily job’s run, the countdown in red, today and yesterday, and a red item closed with a reason (step 94f3)', async ({ page, context }, info) => {
+  expect(recovery).toHaveLength(10);
+  if (app === null) throw new Error('the walk test keeps the authenticator app’s key');
+  const key = app;
+  test.setTimeout(90_000);
+  const problems = await watched(page);
+  await behindAccess(context);
+  const words = WORDS.home;
+  const now = Date.now();
+  const DAY = 86_400_000;
+  // The daily job's run an hour ago, as it notes it (step 94f3), with the config 10 days from its end; and an order paid twice.
+  const counts = {
+    services: { blobs: 'up', limiter: 'up' },
+    mail: { day: new Date(now).toISOString().slice(0, 10), today: null, dayCap: 100, monthCap: 3000 },
+    config: { source: 'bundled', releaseId: null, issuedAt: now - 100 * DAY, expiresAt: now + 10 * DAY + 3_600_000, tokenKeys: 2 },
+  };
+  const ran = new Date(now - 3_600_000).toISOString();
+  await mainRows(`INSERT INTO "JobRun" ("name", "startedAt", "finishedAt", "ok", "counts") VALUES ('daily', '${ran}', '${ran}', true, '${JSON.stringify(counts)}') RETURNING "name"`);
+  const refHash = `walk-twice${'w'.repeat(33)}`;
+  await mainRows(`INSERT INTO "PaymentIssue" ("kind", "store", "refHash", "at") VALUES ('paid_twice', 'paymentwall', '${refHash}', '${ran}') RETURNING "id"`);
+
+  await page.goto('/login');
+  await page.locator('input[name="kind"][value="recovery"]').check();
+  await page.getByTestId('login-code').fill(recovery[7] ?? '');
+  await page.getByTestId('login-code').press('Enter');
+  await expect(page.getByTestId('signed-in')).toHaveText(WORDS.signedInBy('recovery'));
+  await expect(page.getByTestId('home-db')).toHaveText(words.dbUp);
+  await expect(page.getByTestId('home-job')).toHaveAttribute('data-red', 'no');
+  await expect(page.getByTestId('home-job')).toContainText('ended well');
+  await expect(page.getByTestId('home-services')).toHaveText(words.services('up', 'up'));
+  await expect(page.getByTestId('home-mail')).toHaveText(words.mail(null, counts.mail.day, 100, 3000));
+  // Ten days left: red, in the alert colour.
+  await expect(page.getByTestId('home-countdown')).toHaveText(words.countdown(10, new Date(counts.config.expiresAt).toISOString().slice(0, 10)));
+  await expect(page.getByTestId('home-countdown')).toHaveAttribute('data-red', 'yes');
+  await expect(page.getByTestId('home-countdown')).toHaveCSS('color', 'rgb(179, 38, 30)');
+  await expect(page.getByTestId('home-job')).not.toHaveCSS('color', 'rgb(179, 38, 30)');
+  await expect(page.getByTestId('home-config')).toContainText('the bundled file');
+  await expect(page.getByTestId('home-days').locator('tbody tr')).toHaveCount(2);
+  await expect(page.getByTestId('home-red-paid-twice-count')).toHaveText(`${words.redKinds['red-paid-twice']}: 1`);
+  await expect(page.getByTestId('home-red-paid-twice-rows').locator('tbody tr')).toHaveCount(1);
+  await shot(page, info, '22-home');
+
+  // After a step-up: Close with no reason asks for one; with a reason, the item leaves the list.
+  await page.goto('/security');
+  await expect.poll(() => totpStep(Date.now()) >= key.used, { timeout: 35_000, intervals: [1000] }).toBe(true);
+  const step = nextCode(key.secret, key.used);
+  app = { ...key, used: step.step };
+  await page.getByTestId('stepup-code').fill(step.code);
+  await page.getByTestId('stepup-code').press('Enter');
+  await expect(page.getByTestId('security-note')).toHaveText(WORDS.security.stepUpDone);
+  await page.goto('/');
+  await page.getByTestId('home-red-paid-twice-0-close').getByRole('button', { name: words.close }).click();
+  await expect(page.getByTestId('home-red-paid-twice-0-close-note')).toHaveText(words.noReason);
+  await page.getByTestId('home-red-paid-twice-0-close-reason').fill('Refunded in Paymentwall');
+  await page.getByTestId('home-red-paid-twice-0-close').getByRole('button', { name: words.close }).click();
+  await expect(page.getByTestId('home-red-paid-twice-count')).toHaveText(`${words.redKinds['red-paid-twice']}: 0`);
+  await expect(page.getByTestId('home-red-paid-twice-closed')).toHaveText(words.redClosed(1));
+  await expect(page.getByTestId('home-red-paid-twice-count')).toHaveAttribute('data-red', 'no');
+  await shot(page, info, '23-home-closed');
+  const audit = await ownerRows(`SELECT "outcome" AS "outcome", "reason" AS "reason" FROM "AdminAudit" WHERE "action" = 'red.close' ORDER BY "id"`);
+  expect(audit).toStrictEqual([
+    { outcome: 'start', reason: 'Refunded in Paymentwall' },
+    { outcome: 'ok', reason: 'Refunded in Paymentwall' },
+  ]);
+  expect(problems).toEqual([]);
+});
+
+test('sales and trials with a period picked, and the licences page filtered (step 94f4)', async ({ page, context }, info) => {
+  expect(recovery).toHaveLength(10);
+  test.setTimeout(90_000);
+  const problems = await watched(page);
+  await behindAccess(context);
+  const words = WORDS.sales;
+  // A Samsung sale this morning, refunded since (read live), in country AQ, which no other step uses: the rate is red.
+  const tv = `walk-sales${'s'.repeat(33)}`;
+  const at = new Date(Date.now() - 60_000).toISOString();
+  await mainRows(`INSERT INTO "Trial" ("tvIdHash", "secretHash", "platform", "firstSeen", "country") VALUES ('${tv}', 'secret', 'webos', '${at}', 'AQ') RETURNING "tvIdHash"`);
+  await mainRows(
+    `INSERT INTO "Licence" ("tvIdHash", "kind", "store", "receiptHash", "createdAt", "refundedAt", "amount", "currency", "usd", "country") VALUES ('${tv}', 'one', 'samsung', 'walk-sale${'r'.repeat(34)}', '${at}', '${at}', '12.99', 'USD', 12.99, 'AQ') RETURNING "id"`,
+  );
+  const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Africa/Cairo' }).format(new Date());
+
+  await page.goto('/login');
+  await page.locator('input[name="kind"][value="recovery"]').check();
+  await page.getByTestId('login-code').fill(recovery[8] ?? '');
+  await page.getByTestId('login-code').press('Enter');
+  await expect(page.getByTestId('signed-in')).toHaveText(WORDS.signedInBy('recovery'));
+  await page.getByTestId('to-sales').click();
+  await expect(page).toHaveURL(/\/sales$/);
+  // This Sunday week by default, today read live.
+  await expect(page.getByTestId('sales-period')).toHaveValue('week');
+  await expect(page.getByTestId('sales-shown')).toContainText(' to ');
+  await expect(page.getByTestId('sales-total').locator('tbody tr')).toHaveCount(1);
+  await expect(page.getByTestId('sales-rate')).toHaveAttribute('data-red', 'yes');
+  await expect(page.getByTestId('sales-rate')).toHaveCSS('color', 'rgb(179, 38, 30)');
+  await expect(page.getByTestId('sales-trials')).not.toHaveCSS('color', 'rgb(179, 38, 30)');
+  await expect(page.getByTestId('sales-channels')).toContainText(words.channels.samsung ?? 'Samsung');
+  await expect(page.getByTestId('sales-countries')).toContainText('AQ');
+  await shot(page, info, '24-sales');
+
+  // One day, picked with the form: the address carries it.
+  await page.getByTestId('sales-period').selectOption('day');
+  await page.getByTestId('sales-day').fill(today);
+  await page.getByTestId('sales-show').click();
+  await expect(page).toHaveURL(/period=day/);
+  await expect(page.getByTestId('sales-shown')).toHaveText(words.shown(today, today));
+  await expect(page.getByTestId('sales-days')).toHaveText(words.days(0, 1));
+  await expect(page.getByTestId('sales-rate')).toHaveAttribute('data-red', 'yes');
+
+  // The licences: the totals, then the list filtered to that one licence.
+  await page.goto('/');
+  await page.getByTestId('to-licences').click();
+  await expect(page.getByTestId('licences-active')).toBeVisible();
+  await expect(page.getByTestId('licences-blocked')).toBeVisible();
+  await page.getByTestId('licences-store').selectOption('samsung');
+  await page.getByTestId('licences-country').fill('AQ');
+  await page.getByTestId('licences-state').selectOption('refunded');
+  await page.getByTestId('licences-filter').click();
+  await expect(page).toHaveURL(/store=samsung/);
+  await expect(page.getByTestId('licences-count')).toHaveText(WORDS.licences.count(1, 1, 1));
+  await expect(page.getByTestId('licences-rows').locator('tbody tr')).toHaveCount(1);
+  await expect(page.getByTestId('licences-rows').locator('tbody tr')).toContainText('webos');
+  await expect(page.getByTestId('licences-rows').locator('tbody tr')).toContainText(WORDS.licences.states.refunded);
+  await shot(page, info, '25-licences');
+  // Another state: none.
+  await page.getByTestId('licences-state').selectOption('active');
+  await page.getByTestId('licences-filter').click();
+  await expect(page.getByTestId('licences-count')).toHaveText(WORDS.licences.count(0, 1, 1));
+  expect(problems).toEqual([]);
+});
+
+// The last recovery code: 94f5's pages share this one test (its later parts add the retention proof and the VAT export here).
+test('app health over a day picked, the retention proof, and the VAT export (step 94f5)', async ({ page, context }, info) => {
+  expect(recovery).toHaveLength(10);
+  test.setTimeout(90_000);
+  const problems = await watched(page);
+  await behindAccess(context);
+  const words = WORDS.appHealth;
+  // Yesterday's reports as the daily job writes them, under a version and a signature no other step uses.
+  const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Africa/Cairo' }).format(new Date());
+  const yesterday = new Date(Date.parse(`${today}T12:00:00Z`) - 86_400_000).toISOString().slice(0, 10);
+  await mainRows(
+    `INSERT INTO "DailyStat" ("day", "metric", "key", "count") VALUES ('${yesterday}', 'day.done', '', 1), ('${yesterday}', 'telemetry.tvs', 'tizen|0.0.94', 4), ('${yesterday}', 'crash', '0.0.94|boot|walk94f5sig0', 2)
+     ON CONFLICT ("day", "metric", "key") DO NOTHING RETURNING "metric"`,
+  );
+
+  await page.goto('/login');
+  await page.locator('input[name="kind"][value="recovery"]').check();
+  await page.getByTestId('login-code').fill(recovery[9] ?? '');
+  await page.getByTestId('login-code').press('Enter');
+  await expect(page.getByTestId('signed-in')).toHaveText(WORDS.signedInBy('recovery'));
+  await page.getByTestId('to-app-health').click();
+  await expect(page).toHaveURL(/\/app-health$/);
+  await expect(page.getByTestId('health-active')).toBeVisible();
+  await expect(page.getByTestId('health-pairing')).toHaveText(words.pairing);
+  await expect(page.getByTestId('health-funnel').locator('tbody tr')).toHaveCount(6);
+
+  // Yesterday, picked with the form: its reports, the crash under its signature.
+  await page.getByTestId('health-period').selectOption('day');
+  await page.getByTestId('health-day').fill(yesterday);
+  await page.getByTestId('health-show').click();
+  await expect(page).toHaveURL(/period=day/);
+  await expect(page.getByTestId('health-shown')).toHaveText(words.shown(yesterday, yesterday));
+  await expect(page.getByTestId('health-days')).toHaveText(words.days(1, 0));
+  await expect(page.getByTestId('health-reporting')).toContainText(yesterday);
+  await expect(page.getByTestId('health-reporting-versions')).toContainText('0.0.94');
+  await expect(page.getByTestId('health-crash-list')).toContainText('walk94f5sig0');
+  await shot(page, info, '26-app-health');
+
+  // The retention proof (part b): an email update never confirmed, 5 days old, is past its 48 hours
+  // plus the daily job's slack, so its line is red; a phone pairing has nothing past its hour.
+  await mainRows(
+    `INSERT INTO "Subscriber" ("id", "email", "lang", "confirmTokenHash", "createdAt") VALUES ('s${'5b'.repeat(16)}', 'walk94f5@example.com', 'en', 'walk94f5-token-hash', now() - interval '5 days') RETURNING "id"`,
+  );
+  await page.goto('/');
+  await page.getByTestId('to-retention').click();
+  await expect(page).toHaveURL(/\/retention$/);
+  await expect(page.getByTestId('retention-rules').locator('tbody tr')).toHaveCount(11);
+  await expect(page.getByTestId('retention-run')).toBeVisible();
+  await expect(page.getByTestId('retention-subscribers')).toHaveAttribute('data-red', 'yes');
+  await expect(page.getByTestId('retention-subscribers-past')).toHaveText('1');
+  await expect(page.getByTestId('retention-subscribers')).toHaveCSS('color', 'rgb(179, 38, 30)');
+  await expect(page.getByTestId('retention-pairs')).toHaveAttribute('data-red', 'no');
+  await expect(page.getByTestId('retention-pairs')).not.toHaveCSS('color', 'rgb(179, 38, 30)');
+  await shot(page, info, '27-retention');
+
+  // The VAT export (part c): a sale on the 15th of last month, a finished day; the page shows the last
+  // whole month by default, and the CSV comes within the login's step-up, as an attachment.
+  const [year, month] = today.split('-').map(Number);
+  const lastMonth = new Date(Date.UTC(year ?? 0, (month ?? 1) - 2, 15)).toISOString().slice(0, 10);
+  await mainRows(
+    `INSERT INTO "DailyStat" ("day", "metric", "key", "count", "sum") VALUES ('${lastMonth}', 'day.done', '', 2, NULL), ('${lastMonth}', 'sales', 'samsung|home|QA|QAR', 1, 45.50), ('${lastMonth}', 'sales.usd', 'samsung|home|QA', 1, 12.50)
+     ON CONFLICT ("day", "metric", "key") DO NOTHING RETURNING "metric"`,
+  );
+  await page.goto('/');
+  await page.getByTestId('to-vat').click();
+  await expect(page).toHaveURL(/\/vat$/);
+  await expect(page.getByTestId('vat-shown')).toContainText(lastMonth.slice(0, 7));
+  await expect(page.getByTestId('vat-lines')).toContainText('QAR');
+  const vatLink = page.getByTestId('vat-csv');
+  await expect(vatLink).toHaveAttribute('href', `/vat/csv?period=month&month=${lastMonth.slice(0, 7)}`);
+  await shot(page, info, '28-vat');
+  const vat = await page.request.get(`/vat/csv?period=month&month=${lastMonth.slice(0, 7)}`);
+  expect(vat.status()).toBe(200);
+  expect(vat.headers()['content-disposition']).toBe(`attachment; filename="lablo-vat-${lastMonth.slice(0, 7)}.csv"`);
+  expect((await vat.text()).split('\r\n')).toContain(`${lastMonth.slice(0, 7)},QA,samsung,home,QAR,1,45.50,0,0.00,45.50,12.50,0.00,12.50`);
+  expect(problems).toEqual([]);
+});

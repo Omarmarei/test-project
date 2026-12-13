@@ -9,14 +9,15 @@ import { groupVoucher } from '../src/buy/format';
 import type { PrismaClient } from '../src/generated/prisma/client';
 import { BUYER_UNUSED_KEPT_MS, CODE_MAIL_CLAIM_MS, CODE_MAIL_RETRY_MS } from '../src/server/buyer-mail';
 import type { DailyCounts, DailyDeps, DailyLimits } from '../src/server/daily';
-import { DAILY_LIMITS, dailyJob } from '../src/server/daily';
+import { DAILY_LIMITS, dailyConfig, dailyJob } from '../src/server/daily';
+import { bundledConfig } from '../src/server/live-config';
 import { createDb } from '../src/server/db';
 import { DIAG_TTL_MS } from '../src/server/diag';
 import type { LicenceDeps } from '../src/server/licence';
 import { licenceRoute, newVoucherCode, paymentwallPingback, redeemLicence, TV_COUNTRY_KEEP_MS, voucherHash } from '../src/server/licence';
 import type { Mail, MailSetup } from '../src/server/mail';
 import { MemoryMailSender, resetMailSetup } from '../src/server/mail';
-import { MailMeter } from '../src/server/mail-meter';
+import { MAIL_DAY_CAP, MAIL_MONTH_CAP, MailMeter } from '../src/server/mail-meter';
 import { recipientHash } from '../src/server/mail-token';
 import { MemoryRateLimiter } from '../src/server/rate-limit';
 import { MailRefusal } from '../src/server/resend-sender';
@@ -25,8 +26,15 @@ import { createOrder, ORDER_UNPAID_KEPT_MS, saleRoute, salePricesFrom } from '..
 import { sealCode } from '../src/server/seal';
 import type { PaymentwallSetup } from '../src/server/stores/paymentwall';
 import { storeRefHash } from '../src/server/stores/products';
+import type { SamsungCheckout } from '../src/server/stores/samsung-dpi';
+import { SamsungDpiClient } from '../src/server/stores/samsung-dpi';
+import { cancelledText } from '../src/server/samsung-recheck';
 import { SUBSCRIBE_CONFIRM_MS } from '../src/server/subscribe';
 import { TELEMETRY_TTL_MS } from '../src/server/telemetry';
+import { BACKUP_TTL_MS, backupBlobKey } from '../src/server/backup';
+import { MemoryBlobStore } from '../src/server/blob-store';
+import { PAIR_CODE_TTL_MS, PAIR_ROW_TTL_MS, pairBlobKey } from '../src/server/pair';
+import { SYNC_TTL_MS, syncBlobKey } from '../src/server/sync';
 
 /**
  * The daily job against a real Postgres (decision 16, RELAY step 87c): Vercel's cron calls it once
@@ -46,6 +54,7 @@ let limiter: MemoryRateLimiter;
 let sender: MemoryMailSender;
 let logged: string[];
 let pending: (() => Promise<void>)[];
+let store: MemoryBlobStore;
 
 const PAIR = signKeyPairFromSeed(new Uint8Array(32).fill(7));
 const SIGNER = { publicKey: toBase64Url(PAIR.publicKey), secretKey: PAIR.secretKey };
@@ -87,14 +96,30 @@ function saleDeps(): SaleDeps {
   return { db: () => client, limiter, rateSecret: 'r'.repeat(32), now: () => clock, random: (n) => new Uint8Array(randomBytes(n)), prices: () => PRICES, paymentwall: () => SETUP, mail: mailSetup };
 }
 
-const dailyDeps = (changes: Partial<DailyDeps> = {}): DailyDeps => ({ db: () => client, mail: mailSetup, now: () => clock, ...changes });
+const UP = { blobs: 'up', limiter: 'up' } as const;
+const dailyDeps = (changes: Partial<DailyDeps> = {}): DailyDeps => ({
+  db: () => client,
+  mail: mailSetup,
+  now: () => clock,
+  services: () => Promise.resolve(UP),
+  config: () => Promise.resolve(bundledConfig()),
+  blobs: () => store,
+  // Asked only for a Samsung licence to read again (step 94f6c).
+  samsung: noSamsung,
+  ...changes,
+});
 const run = (changes: Partial<DailyDeps> = {}, limits?: DailyLimits): Promise<DailyCounts> => dailyJob(dailyDeps(changes), ORIGIN, limits);
+
+/** The mails line of a run at `clock` that saw `today` (step 94f3). */
+const mailLine = (today: number | null): DailyCounts['mail'] => ({ day: new Date(clock).toISOString().slice(0, 10), today, dayCap: MAIL_DAY_CAP, monthCap: MAIL_MONTH_CAP });
 
 /** The counts of a run that did nothing but what `changes` says. */
 function counts(changes: Partial<DailyCounts> = {}): DailyCounts {
   return {
     codeMails: { sent: 0, failed: 0, none: 0, left: 0 },
-    mailsToday: null,
+    mail: mailLine(null),
+    services: UP,
+    config: dailyConfig(bundledConfig()),
     codesExpired: 0,
     buyerRows: 0,
     reminderRows: 0,
@@ -104,6 +129,12 @@ function counts(changes: Partial<DailyCounts> = {}): DailyCounts {
     diag: 0,
     remoteCodes: 0,
     tvCountries: 0,
+    backups: 0,
+    syncSlots: 0,
+    pairs: 0,
+    samsung: { read: 0, cancelled: 0, missing: 0, left: 0 },
+    // The daily totals (step 94f2): how many days depends on the days earlier tests wrote; every day due is reached.
+    stats: expect.objectContaining({ left: 0, snapshots: true }) as DailyCounts['stats'],
     ...changes,
   };
 }
@@ -194,7 +225,7 @@ const mailedCodes = (to: string = BUYER): string[] =>
     .map((mail) => mail.text.split('\n').find((line) => /^[0-9A-Z]{4} [0-9A-Z]{4} [0-9A-Z]{4}$/.test(line)) ?? '')
     .reverse();
 
-const TABLES = ['BuyerMail', 'BuyerReminder', 'WebOrder', 'Licence', 'Seat', 'Household', 'Voucher', 'TvCountry', 'Trial','Subscriber', 'TelemetryEvent', 'DiagReport', 'RemoteCode'];
+const TABLES = ['BuyerMail', 'BuyerReminder', 'WebOrder', 'Licence', 'Seat', 'SyncSlot', 'Household', 'Voucher', 'TvCountry', 'Trial', 'Subscriber', 'TelemetryEvent', 'DiagReport', 'RemoteCode', 'Backup', 'PairSession', 'PaymentIssue'];
 async function wipe(): Promise<void> {
   for (const table of TABLES) await raw.query(`DELETE FROM "${table}"`);
 }
@@ -218,6 +249,7 @@ beforeEach(async () => {
   sender = new MemoryMailSender();
   pending = [];
   logged = [];
+  store = new MemoryBlobStore({ now: () => clock });
   for (const method of ['log', 'info', 'warn', 'error', 'debug'] as const) {
     vi.spyOn(console, method).mockImplementation((...args: unknown[]) => {
       logged.push(`${method}: ${args.map(String).join(' ')}`);
@@ -309,7 +341,8 @@ describe('the code mails still due', () => {
       },
     };
     expect(DAILY_LIMITS.budgetMs).toBe(40_000);
-    expect(await run({ mail: () => slow })).toStrictEqual(counts({ codeMails: mails({ sent: 2, left: 1 }) }));
+    // Past the budget, the sweeps with blobs are not started either (step 94f5).
+    expect(await run({ mail: () => slow })).toStrictEqual(counts({ codeMails: mails({ sent: 2, left: 1 }), backups: null, syncSlots: null, pairs: null, samsung: null }));
     expect(await rowOf(orders[2]!.order)).toMatchObject({ mailedAt: null, mailTries: 1 });
     expect((await rowOf(orders[2]!.order))!.sealedCode).not.toBeNull();
     expect(await run()).toStrictEqual(counts({ codeMails: mails({ sent: 1 }) }));
@@ -353,10 +386,23 @@ describe('the code mails still due', () => {
       await sender.send(mail);
       await meter.taken({ day: 57, month: 300 });
     };
-    expect(await run({ mail: () => ({ ...mailSetup(), sender: { send }, meter }) })).toStrictEqual(counts({ codeMails: mails({ sent: 1 }), mailsToday: 57 }));
-    expect(await run({ mail: () => ({ ...mailSetup(), meter }) })).toStrictEqual(counts({ mailsToday: 57 }));
+    expect(await run({ mail: () => ({ ...mailSetup(), sender: { send }, meter }) })).toStrictEqual(counts({ codeMails: mails({ sent: 1 }), mail: mailLine(57) }));
+    expect(await run({ mail: () => ({ ...mailSetup(), meter }) })).toStrictEqual(counts({ mail: mailLine(57) }));
     clock += DAY;
-    expect(await run({ mail: () => ({ ...mailSetup(), meter }) })).toStrictEqual(counts({ mailsToday: null }));
+    expect(await run({ mail: () => ({ ...mailSetup(), meter }) })).toStrictEqual(counts({ mail: mailLine(null) }));
+  });
+
+  it('notes the services’ status, the caps and the live config the site serves, for the panel (step 94f3)', async () => {
+    const down = { blobs: 'down', limiter: 'up' } as const;
+    const release = { ...bundledConfig(), source: 'release' as const, releaseId: 'rel-1' };
+    const got = await run({ services: () => Promise.resolve(down), config: () => Promise.resolve(release) });
+    const { doc } = bundledConfig();
+    expect(got).toStrictEqual(counts({ services: down, config: { source: 'release', releaseId: 'rel-1', issuedAt: doc.issuedAt, expiresAt: doc.expiresAt, tokenKeys: doc.licence?.tokenKeys.length ?? -1 } }));
+    expect(got.mail).toStrictEqual({ day: new Date(clock).toISOString().slice(0, 10), today: null, dayCap: 100, monthCap: 3000 });
+    // A doc with no licence block lists no keys.
+    const { licence: _gone, ...bare } = doc;
+    expect(dailyConfig({ ...bundledConfig(), doc: bare }).tokenKeys).toBeNull();
+    expect((await client.jobRun.findUniqueOrThrow({ where: { name: 'daily' } })).counts).toMatchObject({ services: down, config: { source: 'release', releaseId: 'rel-1' } });
   });
 
   it('goes on after any other refusal: a rate refusal, a refused mail or a provider down stops nothing', async () => {
@@ -520,6 +566,67 @@ describe('the routes’ own sweeps, so that a quiet site keeps nothing past its 
     expect(await run()).toStrictEqual(counts());
   });
 
+  /** A backup at `updatedAt`, an idle and a busy household's sync slots, and a pairing on each side of its hour, each with its blob. */
+  async function seedBlobRows(): Promise<void> {
+    const at = (ms: number) => new Date(clock - ms);
+    const bytes = new Uint8Array(4);
+    await raw.query(`INSERT INTO "Backup" ("lookupId", "writeTokenHash", "size", "createdAt", "updatedAt") VALUES ('b-old', 'w', 4, $1, $1), ('b-new', 'w', 4, $2, $2)`, [at(BACKUP_TTL_MS).toISOString(), at(BACKUP_TTL_MS - 1).toISOString()]);
+    for (const id of ['b-old', 'b-new']) await store.put(backupBlobKey(id), bytes);
+    await client.household.createMany({ data: [{ id: 'h-idle', authHash: 'i'.repeat(43) }, { id: 'h-busy', authHash: 'b'.repeat(43) }] });
+    const slots = [
+      { householdId: 'h-idle', slot: 's1', updatedAt: at(SYNC_TTL_MS) },
+      { householdId: 'h-idle', slot: 's2', updatedAt: at(SYNC_TTL_MS + DAY) },
+      // The household's latest push is younger: its old slot stays.
+      { householdId: 'h-busy', slot: 's3', updatedAt: at(SYNC_TTL_MS + DAY) },
+      { householdId: 'h-busy', slot: 's4', updatedAt: at(SYNC_TTL_MS - 1) },
+    ];
+    await client.syncSlot.createMany({ data: slots.map((slot) => ({ ...slot, rev: 1, blob: `blob-${slot.slot}`, size: 4 })) });
+    for (const slot of slots) await store.put(syncBlobKey(slot.householdId, slot.slot, `blob-${slot.slot}`), bytes);
+    // A pairing's row goes `PAIR_ROW_TTL_MS` after it was made: its code ended `PAIR_CODE_TTL_MS` after that.
+    const pair = (id: string, made: number) => ({ id, codeHash: `code-${id}`, tvPk: 'pk', pollTokenHash: 'poll', fileId: `file-${id}`, createdAt: new Date(made), expiresAt: new Date(made + PAIR_CODE_TTL_MS) });
+    await client.pairSession.createMany({ data: [pair('p-old', clock - PAIR_ROW_TTL_MS), pair('p-new', clock - PAIR_ROW_TTL_MS + 1)] });
+    for (const id of ['p-old', 'p-new']) await store.put(pairBlobKey(id, `file-${id}`), bytes);
+  }
+
+  it('deletes backups, idle households’ sync slots and pairings past their time with their blobs; keeps the rest (step 94f5)', async () => {
+    await seedBlobRows();
+    expect(await run()).toStrictEqual(counts({ backups: 1, syncSlots: 2, pairs: 1 }));
+    expect((await client.backup.findMany({ select: { lookupId: true } })).map((row) => row.lookupId)).toStrictEqual(['b-new']);
+    expect((await client.syncSlot.findMany({ select: { slot: true }, orderBy: { slot: 'asc' } })).map((row) => row.slot)).toStrictEqual(['s3', 's4']);
+    expect((await client.pairSession.findMany({ select: { id: true } })).map((row) => row.id)).toStrictEqual(['p-new']);
+    expect(store.keys()).toStrictEqual([backupBlobKey('b-new'), pairBlobKey('p-new', 'file-p-new'), syncBlobKey('h-busy', 's3', 'blob-s3'), syncBlobKey('h-busy', 's4', 'blob-s4')].sort());
+    expect(await run()).toStrictEqual(counts());
+  });
+
+  it('takes at most `blobs` backups and households a run (step 94f5)', async () => {
+    await seedBlobRows();
+    await raw.query(`INSERT INTO "Backup" ("lookupId", "writeTokenHash", "size", "createdAt", "updatedAt") VALUES ('b-older', 'w', 4, $1, $1)`, [new Date(clock - BACKUP_TTL_MS - DAY).toISOString()]);
+    await client.household.create({ data: { id: 'h-idle2', authHash: 'j'.repeat(43) } });
+    await client.syncSlot.create({ data: { householdId: 'h-idle2', slot: 's5', rev: 1, blob: 'blob-s5', size: 4, updatedAt: new Date(clock - SYNC_TTL_MS - 2 * DAY) } });
+    const limits = { ...DAILY_LIMITS, blobs: 1 };
+    // The oldest first: the older backup, the longer idle household.
+    expect(await run({}, limits)).toStrictEqual(counts({ backups: 1, syncSlots: 1, pairs: 1 }));
+    expect(await client.backup.count({ where: { lookupId: 'b-older' } })).toBe(0);
+    expect(await client.syncSlot.count({ where: { householdId: 'h-idle2' } })).toBe(0);
+    expect(await run({}, limits)).toStrictEqual(counts({ backups: 1, syncSlots: 2 }));
+    expect(await run({}, limits)).toStrictEqual(counts());
+  });
+
+  it('ends only a sweep whose blob store fails, and starts none past `budgetMs`; the totals still run (step 94f5)', async () => {
+    await seedBlobRows();
+    const down = vi.spyOn(store, 'delete').mockRejectedValue(Object.assign(new Error('the store is down at https://r2.example'), { code: 'R2_DOWN' }));
+    expect(await run()).toStrictEqual(counts({ backups: null, syncSlots: null, pairs: null }));
+    expect(logged).toStrictEqual(['error: daily: the backups sweep failed (R2_DOWN)', 'error: daily: the sync sweep failed (R2_DOWN)', 'error: daily: the pairs sweep failed (R2_DOWN)']);
+    // The backup and the pairing keep their rows for the next run; sync deletes its rows first (sweepSync).
+    expect([await client.backup.count(), await client.syncSlot.count(), await client.pairSession.count()]).toStrictEqual([2, 2, 2]);
+    expect(await client.dailyStat.count({ where: { metric: 'day.done' } })).toBeGreaterThan(0);
+    down.mockRestore();
+    logged.length = 0;
+    expect(await run({}, { ...DAILY_LIMITS, budgetMs: 0 })).toStrictEqual(counts({ backups: null, syncSlots: null, pairs: null, samsung: null }));
+    expect([await client.backup.count(), await client.pairSession.count()]).toStrictEqual([2, 2]);
+    expect(await run()).toStrictEqual(counts({ backups: 1, pairs: 1 }));
+  });
+
   it("deletes a TV's countries not seen for the privacy text's 365 days, even when the TV checks no more; keeps the TV and its newer countries (step 94c6)", async () => {
     expect(TV_COUNTRY_KEEP_MS).toBe(RETENTION_DAYS.country * DAY);
     expect(RETENTION_DAYS.country).toBe(365);
@@ -535,6 +642,59 @@ describe('the routes’ own sweeps, so that a quiet site keeps nothing past its 
     expect(left).toStrictEqual([{ tvIdHash: 'tv-other', country: 'US' }, { tvIdHash: 'tv-quiet', country: 'SA' }]);
     expect(await client.trial.count()).toBe(2);
     expect(await run()).toStrictEqual(counts());
+  });
+});
+
+describe('Samsung’s cancellations (step 94f6c)', () => {
+  /** Samsung at its exact list address, answering `cancelled` for the invoices INV-D1 and INV-D2 (or `status`); every other request refused and counted. */
+  function samsungAt(state: { cancelled: boolean; status: number; lists: number; others: number }): () => SamsungCheckout {
+    const send = ((input: RequestInfo | URL) => {
+      if (String(input) !== 'https://checkoutapi.samsungcheckout.com/openapi/invoice/list') {
+        state.others += 1;
+        return Promise.reject(new Error('not Samsung’s list'));
+      }
+      state.lists += 1;
+      const invoices = ['INV-D1', 'INV-D2'].map((id) => ({ InvoiceID: id, ItemID: 'LABLO_ONE', CancelStatus: state.cancelled, AppliedStatus: true }));
+      const answer = { CPStatus: '100000', CPResult: 'EOF', InvoiceDetails: invoices };
+      return Promise.resolve(new Response(JSON.stringify(answer), { status: state.status }));
+    }) as typeof fetch;
+    const dpi = new SamsungDpiClient({ key: 'made-up-dpi-key-94f6c', appId: '3201911019876', zone: 'PRD' }, { fetch: send });
+    return () => dpi;
+  }
+
+  it('keeps a cancelled sale for the panel and pushes it once; a Samsung failure ends only the re-read', async () => {
+    await client.household.create({ data: { id: 'h-samsung', authHash: 'a' } });
+    await client.trial.create({ data: { tvIdHash: 'tv-samsung', secretHash: 's', platform: 'tizen', storeCountry: 'AE' } });
+    await client.licence.create({ data: { householdId: 'h-samsung', kind: 'one', store: 'samsung', receiptHash: storeRefHash('INV-D1'), coveredTvIdHash: 'tv-samsung', createdAt: new Date(clock - DAY) } });
+    const state = { cancelled: false, status: 200, lists: 0, others: 0 };
+    const pushed: string[] = [];
+    const alert = { push: async (text: string) => void pushed.push(text) };
+    const deps = { samsung: samsungAt(state), alert: () => alert };
+    const cancelledPushes = () => pushed.filter((text) => text.includes('Samsung sale'));
+    expect(await run(deps)).toStrictEqual(counts({ samsung: { read: 1, cancelled: 0, missing: 0, left: 0 } }));
+    expect(cancelledPushes()).toStrictEqual([]);
+    state.cancelled = true;
+    expect(await run(deps)).toStrictEqual(counts({ samsung: { read: 1, cancelled: 1, missing: 0, left: 0 } }));
+    expect(await client.paymentIssue.findMany({ select: { kind: true, store: true, refHash: true, householdId: true, tvIdHash: true } })).toStrictEqual([
+      { kind: 'samsung_cancelled', store: 'samsung', refHash: storeRefHash('INV-D1'), householdId: 'h-samsung', tvIdHash: 'tv-samsung' },
+    ]);
+    expect(cancelledPushes()).toStrictEqual([cancelledText(1)]);
+    // Kept once: the next run reads it no more and pushes nothing again.
+    expect(await run(deps)).toStrictEqual(counts());
+    expect(cancelledPushes()).toHaveLength(1);
+    expect([state.lists, state.others]).toStrictEqual([2, 0]);
+    // A second sale, and Samsung down: the run ends with the totals, the re-read's error logged by its kind.
+    await client.licence.create({ data: { householdId: 'h-samsung', kind: 'home', store: 'samsung', receiptHash: storeRefHash('INV-D2'), coveredTvIdHash: 'tv-samsung', createdAt: new Date(clock - DAY) } });
+    state.status = 500;
+    logged.length = 0;
+    expect(await run(deps)).toStrictEqual(counts({ samsung: null }));
+    expect(logged.filter((line) => line.includes('Samsung'))).toStrictEqual(['error: daily: the Samsung sweep failed (SAMSUNG_HTTP_500)']);
+    expect(await client.dailyStat.count({ where: { metric: 'day.done' } })).toBeGreaterThan(0);
+    // With no push set up, a run that keeps one pushes nothing and still keeps it.
+    state.status = 200;
+    expect(await run({ samsung: deps.samsung })).toStrictEqual(counts({ samsung: { read: 1, cancelled: 1, missing: 0, left: 0 } }));
+    expect(cancelledPushes()).toHaveLength(1);
+    expect(await client.paymentIssue.count()).toBe(2);
   });
 });
 

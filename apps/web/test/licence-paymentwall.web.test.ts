@@ -12,6 +12,7 @@ import { createDb } from '../src/server/db';
 import type { LicenceDeps } from '../src/server/licence';
 import { checkLicence, createHousehold, licenceRoute, PAYMENT_START_MS, paymentwallPingback, startPayment } from '../src/server/licence';
 import { LicenceSetupError, resetLicenceSetup } from '../src/server/licence-setup';
+import type { PaymentEvent } from '../src/server/payment-alerts';
 import { resetPriceBook } from '../src/server/price-book';
 import { MemoryRateLimiter } from '../src/server/rate-limit';
 import { resetServices } from '../src/server/services';
@@ -414,13 +415,13 @@ describe('a payment for a frozen household or from a blocked TV (step 94c3a)', (
 
 describe('what was paid (step 94e4, review line 8)', () => {
   const paid = async () =>
-    (await client.licence.findMany({ orderBy: { id: 'asc' }, select: { receiptHash: true, refundedAt: true, coveredTvIdHash: true, amount: true, currency: true, usd: true, country: true } })).map((one) => ({ ...one, usd: one.usd?.toString() ?? null }));
+    (await client.licence.findMany({ orderBy: { id: 'asc' }, select: { receiptHash: true, refundedAt: true, coveredTvIdHash: true, amount: true, currency: true, usd: true, country: true, channel: true } })).map((one) => ({ ...one, usd: one.usd?.toString() ?? null }));
   /** LG's start of a payment (`startPayment`) from a TV whose request Vercel's edge places in `country`. */
   const start = async (tv: LicenceKeys, home: HouseholdKeys, country: string | null): Promise<void> => {
     const geo: Record<string, string> = country === null ? {} : { 'x-vercel-ip-country': country };
     expect((await startPayment(deps(), post('payment', { tvId: tv.tvId, secret: tv.secret, householdId: home.householdId, auth: home.auth }, geo))).status).toBe(204);
   };
-  const columns = (ref: string, tv: LicenceKeys | null, values: { amount?: string; currency?: string; usd?: string; country?: string; refundedAt?: number }) => ({
+  const columns = (ref: string, tv: LicenceKeys | null, values: { amount?: string; currency?: string; usd?: string; country?: string; refundedAt?: number; channel?: 'web' | 'lg' }) => ({
     receiptHash: storeRefHash(ref),
     refundedAt: values.refundedAt === undefined ? null : new Date(values.refundedAt),
     coveredTvIdHash: tv?.tvIdHash ?? null,
@@ -428,6 +429,7 @@ describe('what was paid (step 94e4, review line 8)', () => {
     currency: values.currency ?? null,
     usd: values.usd ?? null,
     country: values.country ?? null,
+    channel: values.channel ?? null,
   });
 
   it('an LG purchase keeps REVENUE_PAYMENT’s dollars to the cent and the country of the TV’s start, and no amount: the pingback names no currency', async () => {
@@ -439,7 +441,7 @@ describe('what was paid (step 94e4, review line 8)', () => {
     expect(await send(fields(other.home.householdId, 'home', 'p2'))).toStrictEqual(OK);
     // A resend keeps what the first wrote.
     expect(await send(fields(home.householdId, 'one', 'p1', '0', { REVENUE_PAYMENT: '20.00' }))).toStrictEqual(OK);
-    expect(await paid()).toStrictEqual([columns('p1', tv, { usd: '12.99', country: 'SA' }), columns('p2', null, { usd: '24.99' })]);
+    expect(await paid()).toStrictEqual([columns('p1', tv, { usd: '12.99', country: 'SA', channel: 'lg' }), columns('p2', null, { usd: '24.99', channel: 'lg' })]);
   });
 
   it('a QR’s purchase copies the price its widget signed and the phone’s country from the start; PAID_AMOUNT and PAID_CURRENCY together win; LG’s next start clears the QR’s price; a start a week old counts for nothing', async () => {
@@ -460,12 +462,12 @@ describe('what was paid (step 94e4, review line 8)', () => {
     clock = T0 + PAYMENT_START_MS;
     expect(await send(fields(home.householdId, 'one', 'q6', '0', { PAID_AMOUNT: '45', PAID_CURRENCY: 'AED' }))).toStrictEqual(OK);
     expect(await paid()).toStrictEqual([
-      columns('q1', tv, { amount: '49.99', currency: 'SAR', usd: '12.99', country: 'SA' }),
-      columns('q2', tv, { amount: '93.50', currency: 'SAR', usd: '24.99', country: 'SA' }),
-      columns('q3', tv, { amount: '49.99', currency: 'SAR', usd: '12.99', country: 'SA' }),
-      columns('q4', tv, { amount: '49.99', currency: 'SAR', usd: '12.99', country: 'SA' }),
-      columns('q5', tv, { usd: '12.99', country: 'KW' }),
-      columns('q6', null, { amount: '45.00', currency: 'AED', usd: '12.99' }),
+      columns('q1', tv, { amount: '49.99', currency: 'SAR', usd: '12.99', country: 'SA', channel: 'web' }),
+      columns('q2', tv, { amount: '93.50', currency: 'SAR', usd: '24.99', country: 'SA', channel: 'web' }),
+      columns('q3', tv, { amount: '49.99', currency: 'SAR', usd: '12.99', country: 'SA', channel: 'web' }),
+      columns('q4', tv, { amount: '49.99', currency: 'SAR', usd: '12.99', country: 'SA', channel: 'web' }),
+      columns('q5', tv, { usd: '12.99', country: 'KW', channel: 'lg' }),
+      columns('q6', null, { amount: '45.00', currency: 'AED', usd: '12.99', channel: 'lg' }),
     ]);
   });
 
@@ -476,7 +478,7 @@ describe('what was paid (step 94e4, review line 8)', () => {
     expect(await paid()).toStrictEqual([columns('r1', null, { refundedAt: T0 })]);
     clock = T0 + DAY;
     expect(await send(fields(home.householdId, 'one', 'r1', '0', { PAID_AMOUNT: '49.99', PAID_CURRENCY: 'SAR' }))).toStrictEqual(OK);
-    const r1 = columns('r1', null, { refundedAt: T0, amount: '49.99', currency: 'SAR', usd: '12.99', country: 'SA' });
+    const r1 = columns('r1', null, { refundedAt: T0, amount: '49.99', currency: 'SAR', usd: '12.99', country: 'SA', channel: 'lg' });
     expect(await paid()).toStrictEqual([r1]);
     expect(await stateOf(tv)).toMatchObject({ state: 'exempt' });
     // Another household's purchase of a ref this one's refund holds writes nothing to its row.
@@ -731,5 +733,96 @@ describe('the route', () => {
     expect(leaks(`${held}\n${sigs[1]}`, needles)).toStrictEqual([sigs[1]]);
     expect(leaks(held, needles)).toStrictEqual([]);
     expect(logged).toStrictEqual([]);
+  });
+});
+
+describe('the pushes (step 94f6a)', () => {
+  /** Deps whose `later` holds each task until `drain` (after the answer) and whose push keeps the events. */
+  function pushing(changes: Partial<LicenceDeps> = {}) {
+    const events: PaymentEvent[] = [];
+    const tasks: (() => Promise<void>)[] = [];
+    const d = deps({
+      later: (task) => {
+        tasks.push(task);
+      },
+      alerts: {
+        push: (event) => {
+          events.push(event);
+          return Promise.resolve();
+        },
+      },
+      ...changes,
+    });
+    const drain = async (): Promise<PaymentEvent[]> => {
+      while (tasks.length > 0) await tasks.shift()!();
+      return events;
+    };
+    return { d, events, tasks, drain };
+  }
+  const LG = { channel: 'lg', country: null, amount: null, currency: null, test: false } as const;
+
+  it('pushes a purchase’s sale after the answer, once: a resend pushes nothing', async () => {
+    const { home } = await seatedHome();
+    const { d, events, tasks, drain } = pushing();
+    expect(await send(fields(home.householdId, 'home', 'p1'), d)).toStrictEqual(OK);
+    // The answer went before the push: it waits in `later`.
+    expect(tasks).toHaveLength(1);
+    expect(events).toStrictEqual([]);
+    expect(await drain()).toStrictEqual([{ kind: 'sale', product: 'home', ...LG, usd: '24.99' }]);
+    expect(await send(fields(home.householdId, 'home', 'p1'), d)).toStrictEqual(OK);
+    expect(tasks).toHaveLength(0);
+  });
+
+  it('pushes a refund once (a second refund keeps the first date and pushes nothing); a purchase its refund came before pushes no sale', async () => {
+    const { home } = await seatedHome();
+    const { d, drain } = pushing();
+    expect(await send(fields(home.householdId, 'home', 'p2'), d)).toStrictEqual(OK);
+    clock = T0 + DAY;
+    expect(await send(fields(home.householdId, 'home', 'p2', '2', { reason: '9' }), d)).toStrictEqual(OK);
+    clock = T0 + 2 * DAY;
+    expect(await send(fields(home.householdId, 'home', 'p2', '2', { reason: '1' }), d)).toStrictEqual(OK);
+    expect(await send(fields(home.householdId, 'one', 'p3', '2', { reason: '2' }), d)).toStrictEqual(OK);
+    expect(await send(fields(home.householdId, 'one', 'p3'), d)).toStrictEqual(OK);
+    expect(await drain()).toStrictEqual([
+      { kind: 'sale', product: 'home', ...LG, usd: '24.99' },
+      { kind: 'refund', product: 'home', ...LG, usd: '24.99' },
+      // Refunded before its purchase came: nothing is known of it but its product.
+      { kind: 'refund', product: 'one', channel: null, country: null, amount: null, currency: null, usd: null, test: false },
+    ]);
+  });
+
+  it('says a test pingback’s sale is a test; a ref another household holds pushes nothing', async () => {
+    const one = await seatedHome();
+    const two = await seatedHome();
+    const { d, drain } = pushing();
+    expect(await send(fields(one.home.householdId, 'one', 'p4', '0', { is_test: '1' }), d)).toStrictEqual(OK);
+    expect(await send(fields(two.home.householdId, 'one', 'p4'), d)).toStrictEqual(OK);
+    expect(await drain()).toStrictEqual([{ kind: 'sale', product: 'one', ...LG, usd: '12.99', test: true }]);
+  });
+
+  it('pushes a payment kept as an issue once, by its kind and store: blocked, under its floor', async () => {
+    const { home } = await seatedHome();
+    const { d, drain } = pushing();
+    await client.household.update({ where: { id: home.householdId }, data: { frozenAt: new Date(T0) } });
+    expect(await send(fields(home.householdId, 'one', 'p5'), d)).toStrictEqual(OK);
+    expect(await send(fields(home.householdId, 'one', 'p5'), d)).toStrictEqual(OK);
+    await client.household.update({ where: { id: home.householdId }, data: { frozenAt: null } });
+    expect(await send(unpaid(fields(home.householdId, 'one', 'p6')), d)).toStrictEqual(refused(400, 'bad_request'));
+    expect(await send(unpaid(fields(home.householdId, 'one', 'p6')), d)).toStrictEqual(refused(400, 'bad_request'));
+    expect(await drain()).toStrictEqual([
+      { kind: 'issue', issue: 'blocked', store: 'paymentwall' },
+      { kind: 'issue', issue: 'under_floor', store: 'paymentwall' },
+    ]);
+  });
+
+  it('pushes nothing without `later` (the routes’ `after()`) or without a push set up', async () => {
+    const { home } = await seatedHome();
+    const noLater = pushing({ later: undefined });
+    expect(await send(fields(home.householdId, 'one', 'p7'), noLater.d)).toStrictEqual(OK);
+    expect(noLater.events).toStrictEqual([]);
+    const noPush = pushing({ alerts: undefined });
+    expect(await send(fields(home.householdId, 'one', 'p8'), noPush.d)).toStrictEqual(OK);
+    expect(noPush.tasks).toHaveLength(0);
+    expect(await licences()).toHaveLength(2);
   });
 });

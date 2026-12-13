@@ -180,6 +180,25 @@ describe('the purchase list', () => {
     expect(sent).toHaveLength(SAMSUNG_LIST_PAGES_MAX);
   });
 
+  it('gives every invoice of every page to the daily re-read (step 94f6c), the same request each page', async () => {
+    const { send, sent } = script(page('hasNext:TRUE', [invoice('INV-1'), invoice('INV-2', { CancelStatus: true })]), page('EOF', [invoice('INV-3', { CancelStatus: 'true' })]));
+    const all = await new SamsungDpiClient(SETUP, { fetch: send }).allInvoices(HOUSEHOLD, 'AE');
+    expect(all.map((each) => [each.invoiceId, each.cancelled])).toStrictEqual([
+      ['INV-1', false],
+      ['INV-2', true],
+      ['INV-3', true],
+    ]);
+    expect(sent.map((s) => s.url)).toStrictEqual(['https://checkoutapi.samsungcheckout.com/openapi/invoice/list', 'https://checkoutapi.samsungcheckout.com/openapi/invoice/list']);
+    expect(sent.map((s) => s.body)).toStrictEqual([1, 2].map((n) => ({ AppID: APP_ID, CustomID: HOUSEHOLD, CountryCode: 'AE', ItemType: '2', PageNumber: n, CheckValue: checkValue(KEY, [APP_ID, HOUSEHOLD, 'AE', '2', n]) })));
+    const none = script(dpi({ CPStatus: '100000', CPResult: 'Your Invoice Not Found' }));
+    expect(await new SamsungDpiClient(SETUP, { fetch: none.send }).allInvoices(HOUSEHOLD, 'AE')).toStrictEqual([]);
+    const long = script(...Array.from({ length: SAMSUNG_LIST_PAGES_MAX + 1 }, (_, i) => page('hasNext:TRUE', [invoice(`INV-${i}`)])));
+    expect(await failure(new SamsungDpiClient(SETUP, { fetch: long.send }).allInvoices(HOUSEHOLD, 'AE'))).toBe('SAMSUNG_LIST_TOO_LONG');
+    expect(long.sent).toHaveLength(SAMSUNG_LIST_PAGES_MAX);
+    const odd = script(page('EOF', [invoice('INV-1'), { InvoiceID: 'INV-2', ItemID: 'LABLO_ONE', CancelStatus: 'maybe', AppliedStatus: false }]));
+    expect(await failure(new SamsungDpiClient(SETUP, { fetch: odd.send }).allInvoices(HOUSEHOLD, 'AE'))).toBe('SAMSUNG_BAD_ANSWER');
+  });
+
   it('refuses a status other than success, naming only its code', async () => {
     expect(await failure(new SamsungDpiClient(SETUP, { fetch: script(dpi({ CPStatus: '400111', CPResult: 'AppID not correct' })).send }).findInvoice(HOUSEHOLD, 'AE', 'I'))).toBe('SAMSUNG_DPI_400111');
     expect(await failure(new SamsungDpiClient(SETUP, { fetch: script(dpi({ CPStatus: 'oops <b>', CPResult: 'x' })).send }).findInvoice(HOUSEHOLD, 'AE', 'I'))).toBe('SAMSUNG_DPI_STATUS');

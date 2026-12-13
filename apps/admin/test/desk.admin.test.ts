@@ -96,6 +96,21 @@ beforeAll(async () => {
 });
 
 afterAll(async () => {
+  // This file's rows go, so the files after it start from what they seed (leg 538).
+  const houses = [HOUSE, HOUSE_F];
+  const tvs = [TV_A, TV_B, TV_C, TV_C_TWIN, TV_C_OTHER, TV_F];
+  await owner.diagReport.deleteMany({ where: { code: { in: ['AB1CD0', 'RP2T4W'] } } });
+  await owner.paymentIssue.deleteMany({ where: { refHash: { in: ['pi-f-house', 'pi-f-own', 'pi-f-site'].map(sha) } } });
+  await owner.tvCountry.deleteMany({ where: { tvIdHash: TV_F } });
+  await owner.syncSlot.deleteMany({ where: { householdId: { in: houses } } });
+  await owner.licence.deleteMany({ where: { id: { in: [1n, 2n, 3n, 4n] } } });
+  await owner.subscriber.deleteMany({ where: { id: 'sub-1' } });
+  await owner.buyerMail.deleteMany({ where: { id: 'buyer-1' } });
+  await owner.webOrder.deleteMany({ where: { id: ORDER } });
+  await owner.voucher.deleteMany({ where: { codeHash: sha(CODE) } });
+  await owner.seat.deleteMany({ where: { householdId: { in: houses } } });
+  await owner.household.deleteMany({ where: { id: { in: houses } } });
+  await owner.trial.deleteMany({ where: { tvIdHash: { in: tvs } } });
   await owner.$disconnect();
   await admin.$disconnect();
 });

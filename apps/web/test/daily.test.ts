@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import * as dailyRouteModule from '../src/app/v1/cron/daily/route';
 import type { DailyDeps } from '../src/server/daily';
 import { CRON_SECRET_MIN, cronRefusal, DAILY_LIMITS, DAILY_PATH, DAILY_SCHEDULE, dailyRoute } from '../src/server/daily';
+import { bundledConfig } from '../src/server/live-config';
 
 /**
  * The daily route's wiring (decision 16, RELAY step 87c), with no database: Vercel's cron is pinned
@@ -51,8 +52,11 @@ describe('vercel.json', () => {
     expect(DAILY_LIMITS.budgetMs).toBeLessThanOrEqual((dailyRouteModule.maxDuration - 15) * 1000);
   });
 
-  it('keeps the limits the plan set: about 200 code mails in one 40 s budget a run, 1000 rows a sweep', () => {
-    expect(DAILY_LIMITS).toStrictEqual({ mails: 200, budgetMs: 40_000, sweep: 1000 });
+  it('keeps the limits the plan set: about 200 code mails in one 40 s budget a run, 1000 rows a sweep, no day’s totals started after 50 s, 50 backups and households a blob sweep', () => {
+    expect(DAILY_LIMITS).toStrictEqual({ mails: 200, budgetMs: 40_000, sweep: 1000, statsMs: 50_000, blobs: 50, samsung: 200 });
+    // Step 94f2 (review line 7): the totals start after the mails' budget and leave the route 10 s for the last day and the run's record.
+    expect(DAILY_LIMITS.statsMs).toBeGreaterThan(DAILY_LIMITS.budgetMs);
+    expect(DAILY_LIMITS.statsMs).toBeLessThanOrEqual((dailyRouteModule.maxDuration - 10) * 1000);
   });
 });
 
@@ -114,6 +118,14 @@ describe('dailyRoute', () => {
         throw new Error('no mail here');
       },
       now: () => 0,
+      services: () => Promise.resolve({ blobs: 'up', limiter: 'up' }),
+      config: () => Promise.resolve(bundledConfig()),
+      blobs: () => {
+        throw new Error('no blob store here');
+      },
+      samsung: () => {
+        throw new Error('no Samsung here');
+      },
     });
     const answer = await dailyRoute(request(`Bearer ${SECRET}`), env, down);
     expect([answer.status, await answer.json(), answer.headers.get('cache-control')]).toStrictEqual([503, { error: 'unavailable' }, 'no-store']);

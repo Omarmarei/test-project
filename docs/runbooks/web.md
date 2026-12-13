@@ -323,7 +323,7 @@ they answer 503).
 | `RESEND_API_KEY` | the runtime (every mail, step 88a) | Resend's key (`re_…`), from Omar's file outside the repo, never a chat. A sending-only key is enough. Malformed: `mailSetup()` throws, naming the variable. Off Vercel it is never read: development always uses the memory sender. |
 | `LABLO_MAIL_FROM` | the runtime (every mail) | The sender on the domain Resend verified, for example `Lablo <hello@mail.lablo.net>`: plain ASCII, no quotes. |
 | `LABLO_MAIL_REPLY_TO` | the runtime (every mail) | Optional: `info@lablo.net`, since `mail.lablo.net` has no inbox. Unset: no Reply-To. |
-| `LABLO_ALERT_NTFY_URL` | the runtime (the mail warnings, step 88b) | `https://ntfy.sh/<topic>`: a topic of letters, digits, `_` and `-` (64 at most) that only Omar knows, since whoever knows it can read and post. Never logged. Unset or another shape: each warning is one log line with no push; the mail goes on ("A buyer's email", the count and the warnings). |
+| `LABLO_ALERT_NTFY_URL` | the runtime (the mail warnings, step 88b; the sale, refund and payment-issue pushes, step 94f6a) | `https://ntfy.sh/<topic>`: a topic of letters, digits, `_` and `-` (64 at most) that only Omar knows, since whoever knows it can read and post. Never logged. Unset or another shape: each warning is one log line with no push; the mail goes on ("A buyer's email", the count and the warnings); and no sale, refund or issue is pushed (they stay on the panel; "The sale, refund and issue pushes"). |
 | `LABLO_MAIL_WARN_AT` | the runtime (the mail warnings, step 88b) | Optional: the day's count that warns, 1 to 99. Unset: 80. Anything else: 80, and one log line naming the variable. |
 | `CRON_SECRET` | the runtime (`GET /v1/cron/daily`, step 87c) | At least 16 characters. Vercel's cron sends it as `Authorization: Bearer <CRON_SECRET>`. Unset or shorter: the route answers 503 and logs `daily: CRON_SECRET is not set`; another header: 401. |
 
@@ -1412,7 +1412,8 @@ Until step 94g's panel uploads one, production has no release and both read the 
 - **The bundled file wins when it is newer** (by `issuedAt`): a deploy with a newer signed file is
   never shadowed by an older release.
 - **Expiry is not a check:** a TV keeps an expired doc in force and refuses an older one, so an
-  expired newest release still decides. The daily job warns before it (step 94f6).
+  expired newest release still decides. The daily job's Sunday digest says its days left (step
+  94f6b, "The daily job's pushes"), and the panel's home shows them, red under 30.
 - **It never fails:** each instance keeps what it read for 60 s (a new release reaches every
   instance within a minute); calls during a read share it; a read is capped at 1 s; any error
   serves the last good value at any age, else the bundled file, and is never kept (the next call
@@ -1631,6 +1632,90 @@ policy's "Emails about your purchase" and "How long we keep an email" say the sa
   `remind.spec.ts` (the stop page, the cron's code mail), `lost-code.spec.ts`. (The pass
   reminders and the household's address went with Q6, step 90b4b.)
 - **The migration** `20261208120000_buyer_mail` joins step 34's first `prisma migrate deploy`.
+
+## The sale, refund and issue pushes (step 94f6a)
+
+`apps/web/src/server/payment-alerts.ts`; the calls are `alertLater` in `src/server/licence.ts`.
+One plain line to Omar's phone through the same ntfy topic as the mail warnings.
+
+- **What is pushed, once each:**
+  - a sale: a website order paid (channel `web`), a Paymentwall licence (`web` when a payment
+    start priced it, else `lg`), a Samsung purchase (`samsung`, its country the TV request's geo
+    country);
+  - a refund: Paymentwall's refund pingback (a licence or a website order) and a refund at the
+    admin panel's desk (pushed by the panel, below);
+  - a new payment issue (`PaymentIssue`: `blocked`, `under_floor`, `paid_twice`) with its store.
+  - The words: "Lablo sale: home, web, SA, 99.99 SAR", "Lablo refund: one, lg, AE, US$12.99",
+    "Lablo payment issue: paid_twice (paymentwall). Refund or apply it from the panel's home."
+    Paymentwall's test pingbacks say "Lablo test sale". The product, channel, country and
+    amount only: never an email, a code, a household or a TV id. The amount is the price in the
+    buyer's currency when known, else the US dollars the store reported, else "amount not known".
+  - Never twice: a resent pingback, a retried or restored Samsung purchase, a second refund of the
+    same payment and a repeated issue push nothing (each is told by what its write changed).
+- **When:** after the answer, through `after()` (the Paymentwall pingback and the TV's purchase
+  route set `later`), so no answer waits on ntfy. A failed push is logged by its error's kind and
+  never retried; the sale or refund is on the panel either way.
+- **At most 50 a Cairo day** (`EVENT_PUSHES_A_DAY`), counted in the services' limiter (Upstash on
+  Vercel, key `alert-events:<Cairo day>`, every instance together). The 51st is one push "Lablo: 50
+  sale, refund and issue pushes today. The rest are on the panel only until tomorrow (Cairo)."; then
+  nothing until Cairo's midnight. With the limiter down, each event is pushed anyway and the log
+  says "the day's count failed": a lost sale push is worse than an extra one.
+- **Turned on by `LABLO_ALERT_NTFY_URL`** on the site's Vercel project ("Vercel's environment").
+  Unset (development, the tests) nothing is pushed or queued. The panel's desk refund
+  uses the panel's own `LABLO_ALERT_NTFY_URL` ([admin.md](admin.md)): "Lablo refund: one, web, AE,
+  12.99 USD (the desk)", one line per licence, five at most, then "and N more"; a website order's
+  licence takes the order's price and channel `web`.
+- **Tests:** unit `payment-alerts`, `purchase-price`; Postgres "the pushes" in
+  `licence-paymentwall`, the last describe in `licence-purchase` and `buyer-code-mail`; the panel's
+  "the desk refund's push" in `desk-writes.admin.test.ts`.
+
+### The daily job's pushes (step 94f6b)
+
+`apps/web/src/server/daily-pushes.ts`, run by the daily job after the daily totals (only within
+their 50 s, `DAILY_LIMITS.statsMs`), through the same topic:
+
+- **The watch flags new since the last run**, in one push counted by kind: "Lablo watch: 2 new
+  flags (refused-joins 1, failed-codes 1). Look at the panel's watch page." The flags are the
+  panel's watch page's (`apps/web/admin/watch.ts`); one whose household is frozen or TV blocked
+  already is not pushed. A flag that goes away and comes back is pushed again.
+- **The past week's digest**, Sunday to Saturday in Cairo, once: by Sunday's run (06:00 UTC), or by
+  the next run when Sunday's was missed. The first run after a deploy sends the past week's at once.
+  Eight lines: the week; sales by channel and their US dollars; refunds, their share of the sales
+  and their dollars; trials and how many of the week's new TVs have bought; crashes; active TVs now
+  and the top version; the config's days left (or "expired N days ago"); the red-list items new that
+  week (what the panel closed counts too: the site can't see the panel's database).
+- **What it remembers:** `JobRun('daily').state`, `{watch, digest}`: 16 hex characters of a hash of
+  each flag's kind and subject (never the subject) and the Sunday of the last digest pushed. A
+  second run on the same day pushes nothing again. A push that fails, or no push set up, is logged
+  ("daily: the digest push failed (NTFY_…)", "daily: the watch was not pushed (…)") and not
+  retried: the state moves on. A failure reading them logs "daily: the pushes failed (…)", leaves
+  the state, and the run still ends well; the next run tries again.
+- **Tests:** unit `daily-pushes.test.ts`; Postgres `daily-pushes.web.test.ts`.
+
+### Samsung's cancellations (step 94f6c)
+
+Samsung tells nobody when it cancels (refunds) a sale, so the daily job reads the invoices again
+(`apps/web/src/server/samsung-recheck.ts`), after the sweeps and before the daily totals:
+
+- **Which:** the Samsung licences bought in the last 30 days, not refunded, with no `PaymentIssue`
+  for their payment yet; at most 200 a run (`DAILY_LIMITS.samsung`), in an order that changes each
+  Cairo day, so past 200 every one is still read on some days. Each household's list is read once
+  for all its licences (`allInvoices`: every page, `POST /openapi/invoice/list`), in the store
+  country its TV last sent (`Trial.storeCountry`). The licence keeps only the invoice id's hash and
+  no store country, so a TV that never sent one, or an invoice the list doesn't hold, counts as
+  `missing` in the run's counts (`samsung: {read, cancelled, missing, left}`).
+- **A cancelled one** becomes a `PaymentIssue` of kind `samsung_cancelled` (store `samsung`, the
+  household and the TV that paid): the panel's home lists it under "Sales Samsung cancelled", to
+  refund there. The licence itself stays until that refund. A run that keeps any pushes one line:
+  "Lablo payment issue: 2 Samsung sales cancelled at Samsung. Refund them from the panel's home."
+  (counted apart from the 50 event pushes a day: one a run at most).
+- **Limits:** no list is read past `budgetMs` (40 s; the rest count as `left`). Any failure
+  (Samsung's answer, its timeout, Samsung's env unset while a licence waits) ends only the re-read:
+  "daily: the Samsung sweep failed (SAMSUNG_HTTP_500)", `samsung: null` in the counts, the issues
+  already kept stay and the next run reads the rest. With no licence to read Samsung is not asked.
+- **Tests:** unit `samsung-dpi.test.ts` ("gives every invoice of every page"); Postgres
+  `samsung-recheck.web.test.ts` (Samsung faked at its exact list address, any other request
+  counted) and "Samsung's cancellations" in `daily.web.test.ts`.
 
 ## Switching mail provider (decision 17)
 

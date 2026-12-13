@@ -57,7 +57,7 @@ Nothing here goes into the chat or the repo: each secret goes straight into Verc
    | `ADMIN_DATABASE_URL` | step 1's |
    | `LABLO_ADMIN_ORIGIN` | `https://joudy.lablo.net` |
    | `LABLO_ADMIN_TOTP_KEY` | 64 hex characters: `node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"`. Kept in the password manager too: without it the authenticator app can't be read, and the passkey or a recovery code is the way in. |
-   | `LABLO_ALERT_NTFY_URL` | the same `https://ntfy.sh/<topic>` as the site's: setup, new factors, logins and the code lock alert his phone |
+   | `LABLO_ALERT_NTFY_URL` | the same `https://ntfy.sh/<topic>` as the site's: setup, new factors, logins, the code lock and a refund at the desk (step 94f6a) alert his phone |
    | `ADMIN_SEAL_KEYS` | optional: the seal key's secret, so the panel can show a code again (see "The seal key" below) |
 
    Never in this project: `LABLO_LICENCE_KEY`, Paymentwall's keys, the config signing seed, `ADMIN_MIGRATE_URL` (the panel refuses to start with any of them). Then Settings → Domains → add `joudy.lablo.net`.
@@ -124,6 +124,68 @@ Read 2026-12-12 in Neon's ["Manage roles"](https://neon.com/docs/manage/roles) (
 - The links are the merchant areas' front doors (`WORDS.portal.links` in `apps/admin/src/ui/words.ts`); change them there if a portal moves.
 
 **What was paid** (step 94e4): the order page's facts and every licence table add "Price paid" and "Country". A website order keeps the price its widget signed and the buyer's geo country, and its pingback adds the US dollars; a Paymentwall licence keeps the dollars, the country of its TV's payment start (the phone's for a QR) and the local price only from a QR's signed price or Paymentwall's optional `PAID_AMOUNT`/`PAID_CURRENCY` (web.md, "Paymentwall"); a Samsung licence keeps its list's `Price` before promotions in `OrderCurrencyID` and the TV's geo country, no dollars. A code's licence shows none (its order has them); a dash is "not told", never "free". Purchases made before 94e4's deploy have none.
+
+## Daily totals and the daily job's record (step 94f2)
+
+**The totals** (`DailyStat`, written by the site's daily job after its deletions, `apps/web/src/server/daily-stats.ts`): per Cairo day, metric and key, a count and, for money, a sum. Trials (new TVs by platform and country), sales and refunds (by channel, product, country and currency, and in US dollars), and the telemetry of the TVs that send it (installs by version, the setup funnel, play outcomes, stalls, crashes by version and signature, capabilities, guide matches). Snapshots for the run's day: active TVs (a check within 14 days), blocked TVs, frozen households. A key names no TV, install, household, person, code or address, so the totals stay after the reports go (90 days) and after an erase; the privacy text says so ("Daily totals").
+- **One count per sale:** a website order at its payment (never again as its code's licences), a Paymentwall or Samsung licence at its creation; batch codes and the fake store never. One refund per sale, on the refund's day: an order's own refund date, else the first desk refund of a licence its code gave. A Paymentwall licence's channel is `web` when its TV's payment start carried the QR's signed price, else `lg` (`Licence.channel`, from 94f2's deploy; one without it counts as `lg`).
+- **Which days a run writes:** yesterday and the day before every run, and any day up to 7 back with no `day.done` marker. **An erase inside those two days can lower that day's totals** (a buyer erased within two days of buying); after that a day is final, and nothing rewrites it. A run stops starting days after 50 s (`DAILY_LIMITS.statsMs`); the days it didn't reach are written by the next run.
+- **`JobRun('daily')`**: each run marks itself started, then ended with its counts (`ok` true) or its error's kind (`ok` false). One that Vercel stopped at 60 s stays started (`ok` null): the home shows it red (step 94f3). Its `state` is what the job's pushes remember between runs (step 94f6b: hashes of the watch flags it saw, the last digest's week; web.md "The daily job's pushes"); the panel never reads it.
+- **Its deletions**, the blob sweeps included (backups, sync and pairings since 94f5), and what each one noted: "The retention proof" below.
+
+## The home (step 94f3)
+
+The home reads the main database as `lablo_admin` (`homeFacts`, `apps/web/admin/home.ts`) and writes nothing there:
+
+- **Health:** "Main database: no answer" when the read fails. The daily job's last run is red when it didn't end well, never ended, or started over 26 hours ago (a missed day). The panel has no limiter or blob store credentials, so the job notes their status at its start, plus the mails Resend counted on its UTC day (Resend's caps reset at 00:00 UTC) and the live config the site served. "Not known" means the job's process sent no mail that day.
+- **Countdown:** the live config's expiry from that note (red under 30 days), where it came from (a release or the bundled file), its issue date and its licence token keys. It is as fresh as the last run.
+- **Today and yesterday:** live counts on Cairo days, with the daily totals' rules (one count per sale; a voucher's licence is never a sale).
+- **The red list:** code mails that failed and are still unsent; second payments of a paid order (`PaymentIssue` kind `paid_twice`, written by the pingback once per payment); Samsung licences refunded on the desk (also cancel them in Samsung's portal); sales Samsung cancelled (kind `samsung_cancelled`, written by the daily job from step 94f6); upgrades with no One left (`upgradesAlone`'s rule over every licence); payments not applied (`blocked`, `under_floor`). Close takes a reason (kept in the audit, `red.close`) and a step-up; a closed item goes into the panel's `WatchClosed` (kind `red-*`, evidence 0) and stays closed. At most 200 of each kind are read.
+
+## Sales and trials (step 94f4)
+
+`/sales` (`salesFacts`, `apps/web/admin/sales.ts`) reads the main database as `lablo_admin` and writes nothing. Pick a period: a Cairo day, a Sunday-to-Saturday week (the default), a month, or from one day to another (at most 366 days; a wrong or reversed one falls back to this week).
+
+- **Where the numbers come from:** a past day marked `day.done` comes from the daily totals. Today, and a day of the last 7 that the job hasn't written yet (yesterday before its morning run), are read live with the job's own SQL (`liveRows` = `writeDay`'s `liveMetricSql`), so a day reads the same before and after the job. An older day with no totals is listed as **missing** (before the totals began, or a run missed it); a future day is never read. A row of a day without the marker is ignored: the job rewrites it.
+- **Sales** by channel, product and country (count and US dollars) and each currency's amount, with the refunds on their own days. **The refund rate** is refunds over sales in the period, red above 6%. It counts chargebacks too: no store tells a refund's reason, so they can't be shown apart.
+- **Trials** are the TVs first seen. With no rule that locks a TV, every TV is exempt, so a trial here is a new TV. **Trial to purchase:** of the TVs first seen in the period, those holding a paid licence **now** (their own, or their code's): Samsung, Paymentwall, or a code a paid website order made, never refunded, never a batch code. **Orders and gifts:** website orders paid (metric `orders`, key `gift` or `self` from the buyer's mail; an order with no mail is the buyer's own). **TVs per code:** the codes holding a paid licence now, by their TV count. These two are always read live.
+- **The `orders` metric** is new in 94f4, in migration `20261215100000_daily_stat`'s CHECK; days before its deploy have none.
+
+## Licences (step 94f4)
+
+`/licences` (`apps/web/admin/licences.ts`) reads as `lablo_admin` and writes nothing.
+
+- **The list**, newest first, 100 a page, filtered by store, kind, platform (of the TV that bought or redeemed it, else the one it covers), country (the sale's) and state: active, ended (a pass at or past its end) or refunded. Each row shows its household's TVs seen in the last 14 days.
+- **The totals:** active licences, frozen households, and every TV's state, worked out with the licence check's own function (`licenceStateAt`, `trialStateAt`, `lockFromAt` and `tvRuleOf` in `apps/web/src/server/licence.ts`; the check's `tokenFor` goes through the same ones). Blocked (the TV, or its household frozen) wins over a licence; then a licence; then no locking rule means exempt; else the trial decides. Each TV is judged on its last check (platform, version, country) and its written lock-on date, or the one its next check would write. Without a rule that locks, the page says so and counts no trial or lock.
+- **The policy** is the live config's: the newest release that passes, else the bundled file. The panel holds no licence key, so the release check that needs it (check 4) is skipped here. A release the site refuses only for that reason would still be read by the panel.
+- **Scale:** the totals read every `Trial`, `Seat` and unrefunded `Licence` on each page view. That's fine at today's scale; with many more TVs it will need paging or a snapshot (94h or later).
+
+## App health (step 94f5)
+
+`/app-health` (`appHealthFacts`, `apps/web/admin/app-health.ts`) reads as `lablo_admin`, totals only.
+
+- **Active TVs now**, every TV whatever its report setting: a licence check in the last 14 days, by platform and version, with each version's share of its platform. It is the daily job's `tvs.active` snapshot SQL (`activeTvsSql`), run at the page's time.
+- **The reports**, from the TVs whose owners agreed, over a period picked like the sales page's. Only days marked `day.done` are read, and never today: telemetry isn't read live, so a day appears after the next morning's run. Days without totals are counted. **TV counts** (TVs sending reports, by version; capabilities) are the period's last day with totals, because a sum over days would count a TV once a day. **Events** are summed over the period: the setup funnel (TVs reaching each step), plays by mode and engine with the failed share and why they failed, stalls (recovered or lost), crashes by signature (the 20 most frequent), guide matching by bucket.
+- **Pairing outcomes: not recorded.** No report carries them, and a server-side count would include TVs whose owners turned reports off (94f review line 13, which overrides the step's "else a `pair` counter").
+
+## The retention proof (step 94f5)
+
+`/retention` (`retentionFacts`, `apps/web/admin/retention.ts`) reads as `lablo_admin` and writes nothing. Print it to keep it with its date ("As of", UTC).
+
+- **One line per time limit the privacy text promises** (`RETENTION_RULES`, 11): the table and the column that ages a row, how many rows the rule covers now, the oldest one's age, and **Past**: rows older than the limit plus 26 hours (`RETENTION_SLACK_MS`, the same as the home's "missed day"). The daily job deletes what is past each limit, and most routes do too as they go, so a row may outlive its limit until the next run; Past is 0 when all is well, and its line is red otherwise. **A red line means the daily job missed a run or a sweep failed:** check the home's job line and the site's logs (`daily: the <name> sweep failed (<kind>)`).
+- **"Last run deleted"** is what the last daily run noted for that rule (`JobRun.counts`); "-" when it noted no number: no run yet, a failed sweep, or a run past its 40 s budget.
+- **Sync copies** age by their household's latest push: a household's slots go together, 180 days after it.
+- **Kept elsewhere:** the phone's file (the blob store's own 24-hour rule, which the panel can't read; its pairing row is a rule above), "Lost your code?" links (checked when used; a dead link's hash stays until the next link or a reissue, and never works), the remote's sessions (relay memory only), and payment starts (one a household, kept with the licence record and erased with it; Omar's question on sweeping unpaid ones is in his checklist).
+- **The daily job's blob sweeps** (since 94f5): besides its own deletions it runs the routes' sweeps that hold blobs (backups, sync, pairings), at most 50 backups and 50 households a run, oldest first, started only within its 40 s budget. A failing blob store ends only that sweep (noted null, its kind logged) and the daily totals still run. A sync sweep deletes its rows before their blobs, so a failing store can leave blobs behind with no rows.
+
+## The VAT export (step 94f5)
+
+`/vat` (`vatFacts`, `apps/web/admin/vat.ts`) reads the daily totals only, as `lablo_admin`: no personal data, and they outlive an erase. Pick a month or the quarter that holds it (Cairo days; the default is the last whole month).
+
+- **Only finished days count** (`day.done`). Today is never read (its totals come with the next morning's run); a past day without totals is listed as missing and left out, and the page says how many days are still to come. Export a period after the morning run of the day after it ends.
+- **One line per country, channel, product and currency:** sales and their gross, refunds (on the refund's own day, so a refund of an earlier period's sale lowers this period, and a net can be negative) and what they gave back, the net, and the same in US dollars. Each currency has its own decimals: three for KWD, BHD and OMR (`DailyStat.sum` keeps three since step 94f6), two for the others and for US dollars.
+- **The US dollars** are kept by country, channel and product, not by currency. When those three sold in one currency in the period, the dollars go on its line. When they sold in more than one, their lines leave the dollar columns empty and one more line, currency `(all)`, carries only the dollars.
+- **The CSV** (`/vat/csv?period=month|quarter&month=YYYY-MM`, columns `period,country,channel,product,currency,sales,gross,refunds,refunded,net,usd_gross,usd_refunded,usd_net`) needs a step-up within 5 minutes and is audited (`vat.csv`, target `vat <period>`, with its line count, the days with totals and the days missing). Which columns the accountant needs is Omar's accountant's call; they are easy to change in `vatCsv` (`apps/admin/src/server/vat-export.ts`).
 
 ## Vercel behind Access
 

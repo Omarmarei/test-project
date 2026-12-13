@@ -201,6 +201,12 @@ function privacy(k: LegalFacts): LegalDoc {
         ],
       },
       {
+        heading: 'Daily totals',
+        paragraphs: [
+          'Each day our server also counts totals from the reports and the licence records: how many TVs of each kind, version and country started a trial, sent reports or had playback fail, and how many purchases and refunds there were by product, store, country and currency. A total holds no install number, TV, code, email or address, so it is kept after the reports are deleted and after a record is erased.',
+        ],
+      },
+      {
         heading: 'Emails about your purchase',
         paragraphs: [
           'If you give an email when buying a code on our website, we keep it with its language. We mail it only about that code: the code itself, and again when you ask with "Lost your code?".',
