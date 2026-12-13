@@ -76,6 +76,23 @@ export const WORDS = {
   toLicences: 'Licences: every licence with filters, and the TVs licensed, in trial, locked and blocked',
   toAppHealth: 'App health: active TVs and versions, the setup funnel, playback, stalls, crashes, capabilities and guide matching',
   toRetention: 'Retention proof: each time limit the privacy text promises, and the rows past it',
+  toVat: 'VAT export: a month’s or a quarter’s sales and refunds by country, channel, product and currency, as a CSV',
+  vat: {
+    heading: 'VAT export',
+    help: 'A month or a quarter of Cairo days, from the daily totals only (no personal data; they outlive an erase). A refund counts on its own day. The US dollars are kept by country, channel and product: they go on the line when those sold in one currency in the period, and on one more line, currency “(all)”, when they sold in more.',
+    period: 'Period',
+    periods: { month: 'A month', quarter: 'A quarter (the one holding the month)' },
+    month: 'The month',
+    show: 'Show',
+    shown: (label: string, from: string, to: string): string => `${label}: ${from} to ${to}.`,
+    days: (stored: number): string => `${stored} ${stored === 1 ? 'day' : 'days'} with totals.`,
+    missing: (n: number, first: string, last: string): string =>
+      `${n} ${n === 1 ? 'day has' : 'days have'} no totals (${first === last ? first : `between ${first} and ${last}`}): before the totals began, or the daily job missed ${n === 1 ? 'it' : 'them'}. ${n === 1 ? 'It is' : 'They are'} left out.`,
+    toCome: (n: number): string => `${n} ${n === 1 ? 'day is' : 'days are'} still to come (today has no totals until the next morning’s run): the period isn’t over.`,
+    columns: ['Country', 'Channel', 'Product', 'Currency', 'Sales', 'Gross', 'Refunds', 'Refunded', 'Net', 'US$ gross', 'US$ refunded', 'US$ net'],
+    none: 'No sales or refunds in the days with totals.',
+    csv: 'Download the CSV (a step-up within 5 minutes; the download is logged)',
+  },
   sales: {
     heading: 'Sales and trials',
     help: 'Cairo days; a week runs Sunday to Saturday. Past days come from the daily totals, today is read live. One sale per purchase: a website order once, never again as the code it made; batch codes are no sales.',

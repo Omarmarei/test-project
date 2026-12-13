@@ -1070,7 +1070,7 @@ test('sales and trials with a period picked, and the licences page filtered (ste
 });
 
 // The last recovery code: 94f5's pages share this one test (its later parts add the retention proof and the VAT export here).
-test('app health over a day picked (step 94f5)', async ({ page, context }, info) => {
+test('app health over a day picked, the retention proof, and the VAT export (step 94f5)', async ({ page, context }, info) => {
   expect(recovery).toHaveLength(10);
   test.setTimeout(90_000);
   const problems = await watched(page);
@@ -1106,5 +1106,43 @@ test('app health over a day picked (step 94f5)', async ({ page, context }, info)
   await expect(page.getByTestId('health-reporting-versions')).toContainText('0.0.94');
   await expect(page.getByTestId('health-crash-list')).toContainText('walk94f5sig0');
   await shot(page, info, '26-app-health');
+
+  // The retention proof (part b): an email update never confirmed, 5 days old, is past its 48 hours
+  // plus the daily job's slack, so its line is red; a phone pairing has nothing past its hour.
+  await mainRows(
+    `INSERT INTO "Subscriber" ("id", "email", "lang", "confirmTokenHash", "createdAt") VALUES ('s${'5b'.repeat(16)}', 'walk94f5@example.com', 'en', 'walk94f5-token-hash', now() - interval '5 days') RETURNING "id"`,
+  );
+  await page.goto('/');
+  await page.getByTestId('to-retention').click();
+  await expect(page).toHaveURL(/\/retention$/);
+  await expect(page.getByTestId('retention-rules').locator('tbody tr')).toHaveCount(11);
+  await expect(page.getByTestId('retention-run')).toBeVisible();
+  await expect(page.getByTestId('retention-subscribers')).toHaveAttribute('data-red', 'yes');
+  await expect(page.getByTestId('retention-subscribers-past')).toHaveText('1');
+  await expect(page.getByTestId('retention-subscribers')).toHaveCSS('color', 'rgb(179, 38, 30)');
+  await expect(page.getByTestId('retention-pairs')).toHaveAttribute('data-red', 'no');
+  await expect(page.getByTestId('retention-pairs')).not.toHaveCSS('color', 'rgb(179, 38, 30)');
+  await shot(page, info, '27-retention');
+
+  // The VAT export (part c): a sale on the 15th of last month, a finished day; the page shows the last
+  // whole month by default, and the CSV comes within the login's step-up, as an attachment.
+  const [year, month] = today.split('-').map(Number);
+  const lastMonth = new Date(Date.UTC(year ?? 0, (month ?? 1) - 2, 15)).toISOString().slice(0, 10);
+  await mainRows(
+    `INSERT INTO "DailyStat" ("day", "metric", "key", "count", "sum") VALUES ('${lastMonth}', 'day.done', '', 2, NULL), ('${lastMonth}', 'sales', 'samsung|home|QA|QAR', 1, 45.50), ('${lastMonth}', 'sales.usd', 'samsung|home|QA', 1, 12.50)
+     ON CONFLICT ("day", "metric", "key") DO NOTHING RETURNING "metric"`,
+  );
+  await page.goto('/');
+  await page.getByTestId('to-vat').click();
+  await expect(page).toHaveURL(/\/vat$/);
+  await expect(page.getByTestId('vat-shown')).toContainText(lastMonth.slice(0, 7));
+  await expect(page.getByTestId('vat-lines')).toContainText('QAR');
+  const vatLink = page.getByTestId('vat-csv');
+  await expect(vatLink).toHaveAttribute('href', `/vat/csv?period=month&month=${lastMonth.slice(0, 7)}`);
+  await shot(page, info, '28-vat');
+  const vat = await page.request.get(`/vat/csv?period=month&month=${lastMonth.slice(0, 7)}`);
+  expect(vat.status()).toBe(200);
+  expect(vat.headers()['content-disposition']).toBe(`attachment; filename="lablo-vat-${lastMonth.slice(0, 7)}.csv"`);
+  expect((await vat.text()).split('\r\n')).toContain(`${lastMonth.slice(0, 7)},QA,samsung,home,QAR,1,45.50,0,0.00,45.50,12.50,0.00,12.50`);
   expect(problems).toEqual([]);
 });

@@ -131,6 +131,7 @@ Read 2026-12-12 in Neon's ["Manage roles"](https://neon.com/docs/manage/roles) (
 - **One count per sale:** a website order at its payment (never again as its code's licences), a Paymentwall or Samsung licence at its creation; batch codes and the fake store never. One refund per sale, on the refund's day: an order's own refund date, else the first desk refund of a licence its code gave. A Paymentwall licence's channel is `web` when its TV's payment start carried the QR's signed price, else `lg` (`Licence.channel`, from 94f2's deploy; one without it counts as `lg`).
 - **Which days a run writes:** yesterday and the day before every run, and any day up to 7 back with no `day.done` marker. **An erase inside those two days can lower that day's totals** (a buyer erased within two days of buying); after that a day is final, and nothing rewrites it. A run stops starting days after 50 s (`DAILY_LIMITS.statsMs`); the days it didn't reach are written by the next run.
 - **`JobRun('daily')`**: each run marks itself started, then ended with its counts (`ok` true) or its error's kind (`ok` false). One that Vercel stopped at 60 s stays started (`ok` null): the home shows it red (step 94f3).
+- **Its deletions**, the blob sweeps included (backups, sync and pairings since 94f5), and what each one noted: "The retention proof" below.
 
 ## The home (step 94f3)
 
@@ -166,6 +167,25 @@ The home reads the main database as `lablo_admin` (`homeFacts`, `apps/web/admin/
 - **Active TVs now**, every TV whatever its report setting: a licence check in the last 14 days, by platform and version, with each version's share of its platform. It is the daily job's `tvs.active` snapshot SQL (`activeTvsSql`), run at the page's time.
 - **The reports**, from the TVs whose owners agreed, over a period picked like the sales page's. Only days marked `day.done` are read, and never today: telemetry isn't read live, so a day appears after the next morning's run. Days without totals are counted. **TV counts** (TVs sending reports, by version; capabilities) are the period's last day with totals, because a sum over days would count a TV once a day. **Events** are summed over the period: the setup funnel (TVs reaching each step), plays by mode and engine with the failed share and why they failed, stalls (recovered or lost), crashes by signature (the 20 most frequent), guide matching by bucket.
 - **Pairing outcomes: not recorded.** No report carries them, and a server-side count would include TVs whose owners turned reports off (94f review line 13, which overrides the step's "else a `pair` counter").
+
+## The retention proof (step 94f5)
+
+`/retention` (`retentionFacts`, `apps/web/admin/retention.ts`) reads as `lablo_admin` and writes nothing. Print it to keep it with its date ("As of", UTC).
+
+- **One line per time limit the privacy text promises** (`RETENTION_RULES`, 11): the table and the column that ages a row, how many rows the rule covers now, the oldest one's age, and **Past**: rows older than the limit plus 26 hours (`RETENTION_SLACK_MS`, the same as the home's "missed day"). The daily job deletes what is past each limit, and most routes do too as they go, so a row may outlive its limit until the next run; Past is 0 when all is well, and its line is red otherwise. **A red line means the daily job missed a run or a sweep failed:** check the home's job line and the site's logs (`daily: the <name> sweep failed (<kind>)`).
+- **"Last run deleted"** is what the last daily run noted for that rule (`JobRun.counts`); "-" when it noted no number: no run yet, a failed sweep, or a run past its 40 s budget.
+- **Sync copies** age by their household's latest push: a household's slots go together, 180 days after it.
+- **Kept elsewhere:** the phone's file (the blob store's own 24-hour rule, which the panel can't read; its pairing row is a rule above), "Lost your code?" links (checked when used; a dead link's hash stays until the next link or a reissue, and never works), the remote's sessions (relay memory only), and payment starts (one a household, kept with the licence record and erased with it; Omar's question on sweeping unpaid ones is in his checklist).
+- **The daily job's blob sweeps** (since 94f5): besides its own deletions it runs the routes' sweeps that hold blobs (backups, sync, pairings), at most 50 backups and 50 households a run, oldest first, started only within its 40 s budget. A failing blob store ends only that sweep (noted null, its kind logged) and the daily totals still run. A sync sweep deletes its rows before their blobs, so a failing store can leave blobs behind with no rows.
+
+## The VAT export (step 94f5)
+
+`/vat` (`vatFacts`, `apps/web/admin/vat.ts`) reads the daily totals only, as `lablo_admin`: no personal data, and they outlive an erase. Pick a month or the quarter that holds it (Cairo days; the default is the last whole month).
+
+- **Only finished days count** (`day.done`). Today is never read (its totals come with the next morning's run); a past day without totals is listed as missing and left out, and the page says how many days are still to come. Export a period after the morning run of the day after it ends.
+- **One line per country, channel, product and currency:** sales and their gross, refunds (on the refund's own day, so a refund of an earlier period's sale lowers this period, and a net can be negative) and what they gave back, the net, and the same in US dollars. Money has two decimals (`DailyStat.sum`): a currency with three (KWD, BHD, OMR) is rounded there.
+- **The US dollars** are kept by country, channel and product, not by currency. When those three sold in one currency in the period, the dollars go on its line. When they sold in more than one, their lines leave the dollar columns empty and one more line, currency `(all)`, carries only the dollars.
+- **The CSV** (`/vat/csv?period=month|quarter&month=YYYY-MM`, columns `period,country,channel,product,currency,sales,gross,refunds,refunded,net,usd_gross,usd_refunded,usd_net`) needs a step-up within 5 minutes and is audited (`vat.csv`, target `vat <period>`, with its line count, the days with totals and the days missing). Which columns the accountant needs is Omar's accountant's call; they are easy to change in `vatCsv` (`apps/admin/src/server/vat-export.ts`).
 
 ## Vercel behind Access
 

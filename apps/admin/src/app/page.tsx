@@ -201,6 +201,11 @@ export default async function Home() {
           {WORDS.toRetention}
         </a>
       </p>
+      <p>
+        <a href="/vat" data-testid="to-vat">
+          {WORDS.toVat}
+        </a>
+      </p>
       <DeskSearch />
     </main>
   );

@@ -27,9 +27,10 @@ export * from './home';
 // Sales and trials, and the licences with every TV's state by the licence check's rules (step 94f4).
 export * from './sales';
 export * from './licences';
-// The app health page and the retention proof (RELAY step 94f5).
+// The app health page, the retention proof and the VAT export (RELAY step 94f5).
 export * from './app-health';
 export * from './retention';
+export * from './vat';
 // The admin seal's public keys (step 94d1): the panel checks its `ADMIN_SEAL_KEYS` against them.
 export type { AdminSealConfig, AdminSealKey } from '../src/server/admin-seal';
 export { adminSealConfig, adminSealConfigFrom, adminSealKeyFor, sealsAsProduction } from '../src/server/admin-seal';
