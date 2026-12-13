@@ -1,4 +1,4 @@
-# Lablo IPTV: relay leg 558 opening prompt (written 2026-12-13 by leg 557)
+# Lablo IPTV: relay leg 559 opening prompt (written 2026-12-13 by leg 558)
 
 You are the next leg of relay run `iptv-20261101-214120`.
 - Worktree: `D:/Claude Code PlayGround/IPTV-relay-20261101-214120` (`<wt>`).
@@ -6,17 +6,17 @@ You are the next leg of relay run `iptv-20261101-214120`.
 - Omar's waiting items: `D:/Claude Code PlayGround/Lablo-docs/omar-checklist.md`, section 2.
 
 ## Git state to expect
-- HEAD = this handover's commit → `8df5b884` (leg 557's 96d note) → `4634f5f9` (leg 556's handover) → … → `842bbccb` (94h5b) → … → `a0dcbdaa` (Vercel main only, **pushed**) … → `ada1948a` (PR #33's merge = `origin/main`). Only `a0dcbdaa` and earlier are on origin. Tree clean.
-- Parked patches in `C:/Users/Omarm/.claude/relay/iptv-20261101-214120/` (copies in `<wt>/artifacts/557/`): `96a.patch`, `96b.patch`, `96ab.patch`, `96c.patch`, `96abc.patch` (all three, 124 files), **`96d.patch` (96d part 1 alone, over 96abc; 20 files, unit-green)** and **`96abcd.patch` (all four, 139 files)**. None touches PR C's files.
+- HEAD = this handover's commit → `b257a9e6` (leg 558's 96d note) → `d5dd2347` (leg 557's handover) → … → `842bbccb` (94h5b) → … → `a0dcbdaa` (Vercel main only, **pushed**) … → `ada1948a` (PR #33's merge = `origin/main`). Only `a0dcbdaa` and earlier are on origin. Tree clean.
+- Parked patches in `C:/Users/Omarm/.claude/relay/iptv-20261101-214120/` (copies in `<wt>/artifacts/558/`): `96a.patch`, `96b.patch`, `96ab.patch`, `96c.patch`, `96abc.patch`, **`96d.patch` (96d so far, over 96abc; 61 files)** and **`96abcd.patch` (all four, 171 files)**. None touches PR C's files.
 - The watcher's `pr.json` still says "PR #33 failed / repo private": ignore it, #33 was merged by hand.
 - If tsc says a model is missing: `pnpm --dir <wt>/apps/web exec prisma generate` and the same in `apps/admin`.
 
 ## Check the time first (`date -u`)
 
 ### A. Before about 12:30Z on 2026-12-14 (Vercel's daily limit): finish 96d, parked
-- `git -C <wt> apply` **`96abcd.patch`** (96a+96b+96c+96d part 1).
-- RELAY: grep `Leg 557 (partial, parked)` (two bullets under 96d): what is done, and **"Left, in order"** (1) the e2e callers, (2) the new `e2e/settings-sections.spec.ts`, (3) G6 + C14's Language check mark, (4) mutants, (5) the runs. Spec `docs/design/ux-pass.md`: G1 774-791, G6 849-860.
-- Re-park the same way, as `96d.patch` (A = HEAD + `96abc.patch`) and `96abcd.patch`: leg 557's script `C:/Users/Omarm/.claude/jobs/1aaebeea/tmp/park.sh` (may be gone; method: temp index of HEAD + `apply --cached 96abc.patch` = tree A; temp index of HEAD + `add -A -- . ':!RELAY.md'` = tree B; diff A→B and HEAD→B; `test -s`; `cmp` A's diff with the parked 96abc; copy to the run folder and `artifacts/<leg>/`; `git apply -R 96abcd.patch`; commit only RELAY.md).
+- `git -C <wt> apply` **`96abcd.patch`**.
+- RELAY: grep `Leg 558 (partial, parked again)` (under 96d): done, and **"Left, in order"**: (b) the e2e:web specs touched (12 `licence-*-api`, `phone-remote-api` (Larger text now via Appearance, ×2), `sync-tvs-api`, `backup-logins(-xa)`, `helper-/relay-no-plaintext`; needs `pnpm web:db` + `web:stand-ins`, or leave them to CI's `web` job), (c) mutants: script `<wt>/artifacts/558/mutants.py`, `python -I <it> "<wt>" "<log dir>"` (8 mutants M1-M8, a control per group; read which check failed), (d) `verify:engines --self-test` (`SETTINGS_PRAYER` 12 assumes Licence on top in the built app's trial; 11 if it lands wrong), (e) text-fit en/ar both sizes, look at the screenshots. Then tick 96d with a log row.
+- Re-park with `<wt>/artifacts/558/park.sh` (copy it to your job's tmp and set `OUT` to it; it builds `96d.patch` over 96abc and `96abcd.patch`, checks tree A against the parked 96abc). Copy both to the run folder and `artifacts/<leg>/`, `git apply -R 96abcd.patch`, commit only RELAY.md.
 
 ### B. From about 12:30Z on 2026-12-14: PR C (RELAY: grep `94g4. Takedown`)
 1. PR C = everything after `ada1948a`: 94g1-94g4, 94h1-94h5b, the Vercel main-only setting, docs. All local checks were green as of `842bbccb`. Secrets scan `origin/main..HEAD`; flip public alone; push; `gh pr create` (text lists the parts and the Vercel change). With no Vercel previews a PR lists 2 fewer checks: count them once all are listed (`gh pr checks <N>`), arm `relay.py pr … --min-checks <that count> --private-after --deploy-status --health-url https://lablo.net/v1/health`, and fix CLAUDE.md's "--min-checks 20" (and 23) line in the PR.
@@ -28,11 +28,11 @@ You are the next leg of relay run `iptv-20261101-214120`.
 - Vercel's daily limit (main-only now; his other projects share the account's 100 a day).
 - `PaymentStart` rows; counsel lines; Samsung refunds; Paymentwall's `PAID_AMOUNT`.
 - CI's 53 test rows; `ADMIN_SEAL_KEYS`; `LABLO_ALERT_NTFY_URL`; 94a's Vercel setup.
-- The UX pass's 9 questions (96b built question 6's default; 96d builds question 5's "Profile": en/ar done in part 1); native reviews (96c's Arabic in RELAY row 556, 96d's in row 557).
+- The UX pass's 9 questions; native reviews (96c's Arabic in RELAY row 556, 96d's in rows 557 and 558).
 - At the first paid sale: Vercel Pro, Workers Paid, Neon Launch.
 - Legs capped at 700. Omar keeps the repo flip (decision 14).
 
-## Leg 557's notes
-- 96d's design choices (in RELAY's note): headings drawn by the view, the focus zone stays a flat list with `visible: settingsVisible(items)` (6 in the app, 5 with one-row sections), a "sticky" heading at the window's first row, the "more" triangles beside the list (`left: 1224px`, rtlcss mirrors) because six rows with three headings leave no 10 px under them.
-- `SETTINGS_PRAYER` 6 → 12 assumes the built app in the engines harness shows "Licence" on top (it counts the trial, so the header shows the countdown). If `verify:engines` lands on the wrong row, that assumption is the cause: 11 without the Licence row.
-- `e2e/settings-rows.ts`'s walks now read `.settings__items[data-items]`, so `toSettingsRow`/`fromSettingsRow` need the settings list on screen; sync `settingsRow(id, rows)` defaults to `SETTINGS_SHOWN` (no Licence, one viewer).
+## Leg 558's notes
+- settings.js is 178.8 of 200 KB (89%) with 96abcd: the next Settings change may need code moved out.
+- The settings list renders only while `focus.screen === 'settings'`, so an e2e can read `data-items` only once back on the list: `goSettingsRow(remote, 'BACK'|'OK', id)` presses, then reads it.
+- The rows moved, so a spec that steps DOWN/UP between neighbours breaks silently in review: grep `go('(DOWN|UP)', settingsRow(` after any order change (about, help, telemetry were caught that way).
