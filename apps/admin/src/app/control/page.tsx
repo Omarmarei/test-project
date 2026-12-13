@@ -10,7 +10,7 @@ import { draftOf, TUNABLE_NAMES } from '../../server/control-draft';
 import { panelMainDb } from '../../server/desk';
 import { requirePageSession } from '../../server/guarded';
 import { panelDeps } from '../../server/live';
-import { messageLanguages } from '../../ui/control-form';
+import { messageLanguages, minVersionDefaults } from '../../ui/control-form';
 import { ControlDiscard, ControlForm, ControlRemove, ControlRollback, ControlStart, ControlUpload } from '../../ui/ControlForms';
 import { DeskTable, Mono } from '../../ui/DeskParts';
 import { when } from '../../ui/format';
@@ -42,7 +42,7 @@ function factRows(doc: Doc): ReactNode[][] {
 }
 
 /** The draft, section by section: each rule with about how many TVs it reaches, and the forms. */
-function DraftSections({ id, revision, draft, groups }: { readonly id: string; readonly revision: number; readonly draft: Draft; readonly groups: readonly TvGroup[] }) {
+function DraftSections({ id, revision, draft, groups, minDefaults }: { readonly id: string; readonly revision: number; readonly draft: Draft; readonly groups: readonly TvGroup[]; readonly minDefaults: Readonly<Record<string, string>> | null }) {
   const licence = draft.licence;
   const remove = (kind: 'kill.remove' | 'lock.remove' | 'web.remove', rule: string, testId: string) => <ControlRemove id={id} revision={revision} kind={kind} rule={rule} testId={testId} />;
   const tunables = draft.tunables;
@@ -75,7 +75,8 @@ function DraftSections({ id, revision, draft, groups }: { readonly id: string; r
             return [platform, version ?? '—', version === undefined ? '—' : words.about(tvsBelow(groups, platform, version))];
           })}
         />
-        <ControlForm id={id} revision={revision} kind="minVersion" />
+        {minDefaults === null ? null : <p data-testid="control-min-version-from">{words.minVersionFrom}</p>}
+        <ControlForm id={id} revision={revision} kind="minVersion" defaults={minDefaults ?? undefined} />
       </section>
 
       <section data-testid="control-blocklist">
@@ -179,9 +180,11 @@ function History({ live, history, canDraft }: { readonly live: LiveConfig; reado
  * TVs each rule reaches, the draft's diff and its download to sign on Omar's PC, the signed file's
  * upload, and the earlier configs a rollback starts from. Only an upload changes the TVs.
  */
-export default async function ControlPage() {
+export default async function ControlPage({ searchParams }: { readonly searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   await requirePageSession();
   const now = Date.now();
+  // The release tracker's "Set as minimum" (step 94h2) fills the forced-update form in.
+  const minDefaults = minVersionDefaults(await searchParams);
   const view = await controlView(panelDeps().db, panelMainDb(), panelOnVercel(), now);
   const { live, draft, history, groups } = view;
   const facts = words.facts;
@@ -230,7 +233,7 @@ export default async function ControlPage() {
               </ul>
             </>
           ) : (
-            <DraftSections id={draft.id} revision={draft.revision} draft={draft.draft} groups={groups} />
+            <DraftSections id={draft.id} revision={draft.revision} draft={draft.draft} groups={groups} minDefaults={minDefaults} />
           )}
           <ControlDiscard id={draft.id} />
         </section>

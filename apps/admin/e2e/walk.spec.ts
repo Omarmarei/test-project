@@ -1391,3 +1391,81 @@ test('the takedown register: a notice recorded once its host is blocked in the d
     await mainRows('DELETE FROM "Takedown"');
   }
 });
+
+test('the release tracker: a version’s store status set and moved on, its TVs counted, and “Set as minimum” filling the control room’s form in (step 94h2)', async ({ page, context }, info) => {
+  if (app === null) throw new Error('the walk test keeps the authenticator app’s key');
+  const key = app;
+  test.setTimeout(90_000);
+  const problems = await watched(page);
+  await behindAccess(context);
+  const words = WORDS.releases;
+  // Two LG TVs on 0.0.98 that checked in this week.
+  const tv = (n: number) => `walk-rel${n}${'r'.repeat(34)}`;
+  const day = (ago: number) => new Date(Date.now() - ago * 86_400_000).toISOString();
+  await mainRows(
+    `INSERT INTO "Trial" ("tvIdHash", "secretHash", "platform", "firstSeen", "lastCheckAt", "lastAppVersion", "country") VALUES ('${tv(1)}', 's', 'webos', '${day(30)}', '${day(0)}', '0.0.98', 'BV'), ('${tv(2)}', 's', 'webos', '${day(30)}', '${day(2)}', '0.0.98', 'BV')
+     ON CONFLICT ("tvIdHash") DO NOTHING RETURNING "tvIdHash"`,
+  );
+  await asOwner('DELETE FROM "ConfigDraft"');
+  await asOwner('DELETE FROM "StoreSubmission"');
+  try {
+    await page.goto('/login');
+    await expect.poll(() => totpStep(Date.now()) >= key.used, { timeout: 35_000, intervals: [1000] }).toBe(true);
+    const step = nextCode(key.secret, key.used);
+    app = { ...key, used: step.step };
+    await page.getByTestId('login-code').fill(step.code);
+    await page.getByTestId('login-code').press('Enter');
+    await expect(page.getByTestId('signed-in')).toHaveText(WORDS.signedInBy('totp'));
+    await page.getByTestId('to-releases').click();
+    await expect(page).toHaveURL(/\/releases$/);
+    const lg = page.getByTestId('releases-webos-rows').locator('tbody tr');
+    // A version's row: its first cell is the version, then " (below the minimum)" when it is.
+    const versionRow = (version: string) => lg.filter({ has: page.locator('td:first-child', { hasText: new RegExp(`^${version.replaceAll('.', '\\.')}( |$)`) }) });
+    await expect(versionRow('0.0.98').locator('td').nth(1)).toHaveText('2');
+
+    // A new version submitted to LG, then approved: one row, moved on.
+    const form = page.getByTestId('release-form');
+    for (const [state, note] of [
+      ['submitted', 'LG ref 4471'],
+      ['approved', ''],
+    ] as const) {
+      await form.getByTestId('release-platform').selectOption('webos');
+      await form.getByTestId('release-version').fill('0.0.99');
+      await form.getByTestId('release-status').selectOption(state);
+      await form.getByTestId('release-note').fill(note);
+      await form.getByTestId('release-save').click();
+      await expect(page.getByTestId('release-form-note')).toHaveText(words.saved);
+      await expect(versionRow('0.0.99').locator('td').nth(5)).toHaveText(words.statuses[state] ?? '');
+    }
+    await expect(versionRow('0.0.99')).toHaveCount(1);
+    await expect(versionRow('0.0.99').locator('td').nth(1)).toHaveText('0');
+    await expect(versionRow('0.0.99').locator('td').nth(6)).toHaveText('—');
+    // A version that isn't one is refused, and nothing is stored.
+    await form.getByTestId('release-version').fill('1.2');
+    await form.getByTestId('release-save').click();
+    await expect(page.getByTestId('release-form-note')).toHaveText(words.bad(words.fields.version ?? ''));
+    await shot(page, info, '32-releases');
+
+    // "Set as minimum" opens the control room with the forced-update form filled in; saved into a new draft.
+    await versionRow('0.0.98').getByText(words.setMinimum).click();
+    await expect(page).toHaveURL(/\/control\?minPlatform=webos&minVersion=0\.0\.98#control-min-version$/);
+    await page.getByTestId('control-start-button').click();
+    await expect(page.getByTestId('control-min-version-from')).toHaveText(WORDS.control.minVersionFrom);
+    const min = page.getByTestId('control-form-minVersion');
+    await expect(min.getByTestId('control-minVersion-forPlatform')).toHaveValue('webos');
+    await expect(min.getByTestId('control-minVersion-version')).toHaveValue('0.0.98');
+    await min.getByTestId('control-form-minVersion-save').click();
+    await expect(page.getByTestId('control-draft-from')).toContainText('Changed once');
+    await expect(page.getByTestId('control-min-version-rows').locator('tbody tr').nth(1).locator('td').nth(1)).toHaveText('0.0.98');
+
+    expect(await ownerRows(`SELECT "platform" AS "platform", "version" AS "version", "status" AS "status", "note" AS "note" FROM "StoreSubmission"`)).toStrictEqual([{ platform: 'webos', version: '0.0.99', status: 'approved', note: '' }]);
+    expect(await ownerRows(`SELECT "target" AS "target", "before" AS "before", "after" AS "after" FROM "AdminAudit" WHERE "action" = 'release.status' AND "outcome" <> 'start' ORDER BY "id"`)).toStrictEqual([
+      { target: 'webos 0.0.99', before: null, after: { status: 'submitted' } },
+      { target: 'webos 0.0.99', before: { status: 'submitted' }, after: { status: 'approved' } },
+    ]);
+    expect(problems).toEqual([]);
+  } finally {
+    await asOwner('DELETE FROM "ConfigDraft"');
+    await asOwner('DELETE FROM "StoreSubmission"');
+  }
+});

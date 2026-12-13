@@ -33,6 +33,8 @@ export * from './retention';
 export * from './vat';
 // The control room (step 94g): the live config as the panel reads it, and the upload's check (94g1).
 export * from './control';
+// The release tracker's adoption and crash rate per version (step 94h2).
+export * from './releases';
 // The admin seal's public keys (step 94d1): the panel checks its `ADMIN_SEAL_KEYS` against them.
 export type { AdminSealConfig, AdminSealKey } from '../src/server/admin-seal';
 export { adminSealConfig, adminSealConfigFrom, adminSealKeyFor, sealsAsProduction } from '../src/server/admin-seal';

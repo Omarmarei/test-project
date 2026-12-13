@@ -94,6 +94,8 @@ const POLICIES: Readonly<Record<string, 'public' | 'session' | 'write'>> = {
   uploadReleaseAction: 'write',
   // Step 94g4: a takedown recorded in the main database, audited.
   addTakedownAction: 'write',
+  // Step 94h2: a version's store status, in the panel's own database, audited.
+  setReleaseStatusAction: 'write',
   startAddPasskeyAction: 'write',
   addPasskeyAction: 'write',
 };
@@ -203,7 +205,7 @@ describe('the panel’s code', () => {
   it('asks every page but /login and /setup for a session', () => {
     const pages = SOURCES.filter((s) => /(^|\/)page\.tsx$/.test(s.rel)).map((s) => s.rel);
     // The desk's pages (steps 94b1, 94b3) are on the list by name, so a move or a rename can't drop one from the check.
-    for (const page of ['page.tsx', 'security/page.tsx', 'household/[id]/page.tsx', 'tv/[tvIdHash]/page.tsx', 'order/[id]/page.tsx', 'report/[code]/page.tsx', 'email/page.tsx', 'watch/page.tsx', 'prices/page.tsx', 'portal/page.tsx', 'sales/page.tsx', 'licences/page.tsx', 'app-health/page.tsx', 'retention/page.tsx', 'vat/page.tsx', 'control/page.tsx', ...PUBLIC_PAGES]) expect(pages).toContain(page);
+    for (const page of ['page.tsx', 'security/page.tsx', 'household/[id]/page.tsx', 'tv/[tvIdHash]/page.tsx', 'order/[id]/page.tsx', 'report/[code]/page.tsx', 'email/page.tsx', 'watch/page.tsx', 'prices/page.tsx', 'portal/page.tsx', 'sales/page.tsx', 'licences/page.tsx', 'app-health/page.tsx', 'retention/page.tsx', 'vat/page.tsx', 'control/page.tsx', 'takedowns/page.tsx', 'releases/page.tsx', ...PUBLIC_PAGES]) expect(pages).toContain(page);
     for (const { rel, source } of SOURCES.filter((s) => pages.includes(s.rel))) {
       if (PUBLIC_PAGES.includes(rel)) continue;
       // The page's first statement asks for the session, before it reads anything.

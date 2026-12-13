@@ -1,6 +1,6 @@
 import type { LicencePolicy } from '@lablo/protocol';
 import type { MainDb, StateInputs } from '@lablo/web/admin';
-import { CRASHES_SHOWN, LICENCE_PAGE, appHealthFacts, createMainDb, licenceFiltersOf, licenceList, licenceTotals, panelPolicy, salesFacts, salesPeriodOf, stateInputs, tvStatesOf } from '@lablo/web/admin';
+import { CRASHES_SHOWN, LICENCE_PAGE, appHealthFacts, createMainDb, licenceFiltersOf, licenceList, licenceTotals, panelPolicy, releaseFacts, salesFacts, salesPeriodOf, stateInputs, tvStatesOf } from '@lablo/web/admin';
 import { afterAll, beforeAll, beforeEach, describe, expect, inject, it } from 'vitest';
 import { MAIN_ROLE } from './admin-db';
 
@@ -387,6 +387,39 @@ describe('the licences page (RELAY step 94f4)', () => {
   it('takes the policy from the live config, with the panel’s own read', async () => {
     // No release in this database: the bundled file's policy, whose rules lock no TV.
     expect((await panelPolicy(reader, true))?.rules.some((rule) => rule.lock) ?? false).toBe(false);
+  });
+});
+
+describe('the release tracker’s crash rates (RELAY step 94h2)', () => {
+  it('sum the 7 days before today that have totals, per version across platforms', async () => {
+    await seedHealth();
+    const stat = (day: string, metric: string, key_: string, count: number) => ({ day: new Date(`${day}T00:00:00Z`), metric, key: key_, count });
+    await owner.dailyStat.createMany({
+      data: [
+        // The window's first day counts; the day before it and today don't.
+        stat('2033-03-02', 'day.done', '', 1),
+        stat('2033-03-02', 'telemetry.tvs', 'webos|1.2.0', 4),
+        stat('2033-03-01', 'day.done', '', 1),
+        stat('2033-03-01', 'crash', '1.1.0|player|abc123abc123', 100),
+        stat('2033-03-09', 'day.done', '', 1),
+        stat('2033-03-09', 'crash', '1.1.0|player|abc123abc123', 100),
+      ],
+    });
+    const facts = await releaseFacts(reader, NOW);
+    expect(facts.today).toBe('2033-03-09');
+    expect(facts.window).toStrictEqual({ from: '2033-03-02', to: '2033-03-08', stored: 3 });
+    // 1.1.0: 2 + 3 crashes over 5 + 7 Samsung and 2 LG TV-days; the 8th's unmarked rows aren't read.
+    expect(facts.crashes).toStrictEqual([
+      { version: '1.2.0', crashes: 0, tvDays: 4, perHundred: 0 },
+      { version: '1.1.0', crashes: 5, tvDays: 14, perHundred: 500 / 14 },
+      { version: '1.0.0', crashes: 1, tvDays: 3, perHundred: 100 / 3 },
+    ]);
+  });
+
+  it('have none in a week without totals', async () => {
+    const facts = await releaseFacts(reader, NOW);
+    expect(facts.window.stored).toBe(0);
+    expect(facts.crashes).toStrictEqual([]);
   });
 });
 

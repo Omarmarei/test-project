@@ -49,6 +49,19 @@ export const FORM_FIELDS: Readonly<Record<FormKind, readonly FormField[]>> = {
   ],
 };
 
+/** The address that opens the control room with the forced-update form filled in (the release tracker's "Set as minimum", step 94h2). */
+export function minVersionLink(platform: string, version: string): string {
+  return `/control?${new URLSearchParams({ minPlatform: platform, minVersion: version }).toString()}#control-min-version`;
+}
+
+/** The forced-update form's values from the control page's address, or null when it names none or a wrong one. */
+export function minVersionDefaults(params: Readonly<Record<string, string | string[] | undefined>>): Readonly<Record<string, string>> | null {
+  const { minPlatform: platform, minVersion: version } = params;
+  if (platform !== 'tizen' && platform !== 'webos') return null;
+  if (typeof version !== 'string' || !/^\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(version)) return null;
+  return { forPlatform: platform, version };
+}
+
 /** The TVs' languages a rule's message can carry, in the order the panel names them (step 94h1). */
 const MESSAGE_LANGUAGES = ['en', 'ar', 'fr', 'es'] as const;
 

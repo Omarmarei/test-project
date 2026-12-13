@@ -211,6 +211,11 @@ export default async function Home() {
           {WORDS.toControl}
         </a>
       </p>
+      <p>
+        <a href="/releases" data-testid="to-releases">
+          {WORDS.toReleases}
+        </a>
+      </p>
       <DeskSearch />
     </main>
   );

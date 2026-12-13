@@ -173,3 +173,23 @@ model ConfigDraft {
 
   @@index([updatedAt])
 }
+
+/// A store submission's status (RELAY step 94h2; docs/design/admin-panel.md "### 12. More"): one row
+/// per platform and version, set by hand on the release tracker as LG's or Samsung's portal moves
+/// it on. A change replaces the row (the audit keeps each step); nothing deletes one: a submission
+/// taken back is `withdrawn`.
+model StoreSubmission {
+  /// "tizen" or "webos" (CHECK `StoreSubmission_platform`).
+  platform    String
+  /// The app's version, "1.2.3" (CHECK `StoreSubmission_version`).
+  version     String
+  /// `STORE_STATUSES` in apps/admin/src/server/releases.ts (CHECK `StoreSubmission_status`).
+  status      String
+  /// Omar's note: the portal's reference, why it was refused. At most 500 characters.
+  note        String   @default("")
+  /// Who set it last: the session's token hash, as `AdminAudit` keeps it.
+  sessionHash String
+  at          DateTime @default(now())
+
+  @@id([platform, version])
+}

@@ -159,13 +159,13 @@ export function ControlRemove({ id, revision, kind, rule, testId }: { readonly i
   return <ActionButton label={words.remove} busyLabel={words.removing} testId={testId} send={() => saveDraftAction({ id, revision, edit })} />;
 }
 
-function Field({ kind, name, type, options }: { readonly kind: FormKind; readonly name: string; readonly type: string; readonly options?: readonly string[] | undefined }): ReactNode {
+function Field({ kind, name, type, options, value }: { readonly kind: FormKind; readonly name: string; readonly type: string; readonly options?: readonly string[] | undefined; readonly value?: string | undefined }): ReactNode {
   const id = `control-${kind}-${name}`;
   const label = words.fields[name] ?? name;
   let input: ReactNode;
   if (type === 'select') {
     input = (
-      <select id={id} name={name} data-testid={id}>
+      <select id={id} name={name} defaultValue={value} data-testid={id}>
         {(options ?? []).map((option) => (
           <option key={option} value={option}>
             {option === '' ? '—' : option}
@@ -174,9 +174,9 @@ function Field({ kind, name, type, options }: { readonly kind: FormKind; readonl
       </select>
     );
   } else if (type === 'textarea') {
-    input = <textarea id={id} name={name} rows={3} data-testid={id} />;
+    input = <textarea id={id} name={name} rows={3} defaultValue={value} data-testid={id} />;
   } else {
-    input = <input id={id} name={name} type={type} autoComplete="off" data-testid={id} />;
+    input = <input id={id} name={name} type={type} autoComplete="off" defaultValue={value} data-testid={id} />;
   }
   return (
     <p>
@@ -186,7 +186,8 @@ function Field({ kind, name, type, options }: { readonly kind: FormKind; readonl
 }
 
 /** One form: its fields, then Save, which sends the edit at the revision the page showed. */
-export function ControlForm({ id, revision, kind }: { readonly id: string; readonly revision: number; readonly kind: FormKind }) {
+/** `defaults`: the fields' first values (the release tracker's "Set as minimum" fills the forced update's in, step 94h2). */
+export function ControlForm({ id, revision, kind, defaults }: { readonly id: string; readonly revision: number; readonly kind: FormKind; readonly defaults?: Readonly<Record<string, string>> | undefined }) {
   const { busy, note, setNote, run } = useControl();
   const testId = `control-form-${kind}`;
 
@@ -211,7 +212,7 @@ export function ControlForm({ id, revision, kind }: { readonly id: string; reado
     <form onSubmit={(event) => void submit(event)} data-testid={testId}>
       <h4>{words.forms[kind]}</h4>
       {FORM_FIELDS[kind].map((field) => (
-        <Field key={field.name} kind={kind} name={field.name} type={field.type} options={field.options} />
+        <Field key={field.name} kind={kind} name={field.name} type={field.type} options={field.options} value={defaults?.[field.name]} />
       ))}
       <button type="submit" disabled={busy} data-testid={`${testId}-save`}>
         {busy ? words.saving : words.save}

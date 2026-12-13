@@ -63,7 +63,7 @@ describe('the admin migrations', () => {
     expect(diff.status).toBe(0);
   });
 
-  it('make the panel’s eleven tables, plus Prisma’s own', async () => {
+  it('make the panel’s twelve tables, plus Prisma’s own', async () => {
     const { rows } = await raw.query<{ name: string }>("SELECT t.table_name AS name FROM information_schema.tables AS t WHERE t.table_schema = 'public'");
     expect(rows.map((row) => row.name).sort()).toStrictEqual([
       'AdminAudit',
@@ -76,6 +76,7 @@ describe('the admin migrations', () => {
       'AdminSetup',
       'AdminTotp',
       'ConfigDraft',
+      'StoreSubmission',
       'WatchClosed',
       '_prisma_migrations',
     ]);
@@ -137,6 +138,8 @@ describe('the panel’s runtime role, lablo_admin_app', () => {
       AdminTotp: all,
       // The control room's drafts (step 94g2): read, saved and discarded.
       ConfigDraft: all,
+      // The release tracker's store statuses (step 94h2): read, added and moved on, never deleted.
+      StoreSubmission: ['INSERT', 'SELECT', 'UPDATE'],
       // The watch's closed flags (step 94c5): read, added and moved on, never deleted.
       WatchClosed: ['INSERT', 'SELECT', 'UPDATE'],
     });
