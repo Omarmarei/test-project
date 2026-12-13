@@ -54,6 +54,10 @@ class FakeSamsung implements SamsungCheckout {
     throw new Error('no purchase here');
   }
 
+  allInvoices(): Promise<readonly SamsungInvoice[]> {
+    throw new Error('no purchase here');
+  }
+
   verify(): Promise<void> {
     throw new Error('no purchase here');
   }

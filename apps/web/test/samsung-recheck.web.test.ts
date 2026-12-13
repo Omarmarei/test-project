@@ -1,0 +1,224 @@
+import { randomBytes } from 'node:crypto';
+import pg from 'pg';
+import { afterAll, beforeAll, beforeEach, describe, expect, inject, it } from 'vitest';
+import type { PrismaClient } from '../src/generated/prisma/client';
+import { createDb } from '../src/server/db';
+import type { SamsungRecheck, SamsungRecheckDeps } from '../src/server/samsung-recheck';
+import { cancelledText, recheckSamsung, SAMSUNG_CANCELLED, SAMSUNG_RECHECK_MS } from '../src/server/samsung-recheck';
+import { storeRefHash } from '../src/server/stores/products';
+import { SamsungDpiClient } from '../src/server/stores/samsung-dpi';
+
+/**
+ * The daily job's re-read of Samsung's invoices (RELAY step 94f6c) against a real Postgres, with
+ * Samsung faked at its exact address: every other request is refused and counted. The seeds sit
+ * in March 2032, far from the other files' clocks.
+ */
+
+const url = inject('databaseUrl');
+let client: PrismaClient;
+let raw: pg.Client;
+
+const DAY = 86_400_000;
+const NOW = Date.UTC(2032, 2, 10, 6, 0);
+const LIST = 'https://checkoutapi.samsungcheckout.com/openapi/invoice/list';
+const SETUP = { key: 'made-up-dpi-key-94f6c', appId: '3201911019876', zone: 'PRD' } as const;
+const b64 = (): string => randomBytes(32).toString('base64url');
+
+/** What Samsung's lists hold: by household, its invoices (id and whether cancelled). */
+let lists: Map<string, { id: string; cancelled: boolean }[]>;
+/** The lists asked for (household and country), in order. */
+let asked: string[];
+/** Requests to anywhere but the list's address. */
+let others: string[];
+let failWith: number | null;
+
+const send = ((input: RequestInfo | URL, init?: RequestInit) => {
+  if (String(input) !== LIST) {
+    others.push(String(input));
+    return Promise.reject(new Error('not Samsung’s list'));
+  }
+  const body = JSON.parse(String(init?.body)) as { CustomID: string; CountryCode: string; PageNumber: number };
+  asked.push(`${body.CustomID} ${body.CountryCode}`);
+  if (failWith !== null) return Promise.resolve(new Response('{}', { status: failWith }));
+  const invoices = (lists.get(body.CustomID) ?? []).map(({ id, cancelled }) => ({ InvoiceID: id, ItemID: 'LABLO_ONE', CancelStatus: cancelled, AppliedStatus: true, Price: 12.99, OrderCurrencyID: 'USD' }));
+  return Promise.resolve(new Response(JSON.stringify({ CPStatus: '100000', CPResult: 'EOF', TotalCount: invoices.length, InvoiceDetails: invoices }), { status: 200 }));
+}) as typeof fetch;
+
+const samsung = new SamsungDpiClient(SETUP, { fetch: send });
+const noSamsung = (): never => {
+  throw new Error('Samsung asked with nothing to read');
+};
+
+/** The households, TVs and licences the seeds made, for the clean-up. */
+let made: { households: string[]; tvs: string[]; refs: string[] };
+
+async function household(): Promise<string> {
+  const id = b64();
+  made.households.push(id);
+  await raw.query('INSERT INTO "Household" ("id", "authHash") VALUES ($1, $2)', [id, b64()]);
+  return id;
+}
+
+async function tv(storeCountry: string | null): Promise<string> {
+  const id = b64();
+  made.tvs.push(id);
+  await raw.query('INSERT INTO "Trial" ("tvIdHash", "secretHash", "platform", "storeCountry") VALUES ($1, $2, $3, $4)', [id, b64(), 'tizen', storeCountry]);
+  return id;
+}
+
+/** A Samsung licence of `householdId` bought `ago` before NOW by `tvIdHash`, for the invoice `invoice`. */
+async function licence(householdId: string, tvIdHash: string, invoice: string, ago = DAY, extra: { store?: string; refundedAt?: Date } = {}): Promise<void> {
+  const receiptHash = storeRefHash(invoice);
+  made.refs.push(receiptHash);
+  await raw.query('INSERT INTO "Licence" ("householdId", "kind", "store", "receiptHash", "coveredTvIdHash", "createdAt", "refundedAt") VALUES ($1, $2, $3, $4, $5, $6, $7)', [
+    householdId,
+    'one',
+    extra.store ?? 'samsung',
+    receiptHash,
+    tvIdHash,
+    // UTC text: node-pg would write a Date in the PC's zone, which a `timestamp` column keeps as is.
+    new Date(NOW - ago).toISOString(),
+    extra.refundedAt?.toISOString() ?? null,
+  ]);
+}
+
+const deps = (changes: Partial<SamsungRecheckDeps> = {}): SamsungRecheckDeps => ({ db: client, samsung: () => samsung, now: NOW, max: 200, stop: () => false, ...changes });
+const result = (changes: Partial<SamsungRecheck> = {}): SamsungRecheck => ({ read: 0, cancelled: 0, missing: 0, left: 0, ...changes });
+const issues = async (): Promise<unknown[]> =>
+  client.paymentIssue.findMany({ where: { refHash: { in: made.refs } }, select: { kind: true, store: true, refHash: true, householdId: true, tvIdHash: true, at: true }, orderBy: { refHash: 'asc' } });
+
+async function cleanUp(): Promise<void> {
+  await raw.query('DELETE FROM "PaymentIssue" WHERE "refHash" = ANY($1)', [made.refs]);
+  await raw.query('DELETE FROM "Licence" WHERE "receiptHash" = ANY($1)', [made.refs]);
+  await raw.query('DELETE FROM "Household" WHERE "id" = ANY($1)', [made.households]);
+  await raw.query('DELETE FROM "Trial" WHERE "tvIdHash" = ANY($1)', [made.tvs]);
+}
+
+beforeAll(async () => {
+  client = createDb(url);
+  raw = new pg.Client({ connectionString: url });
+  await raw.connect();
+  // Licences other files left from February 2032 on would be read too (web files run one at a time).
+  await raw.query(`DELETE FROM "Licence" WHERE "createdAt" >= '2032-01-01'`);
+});
+
+afterAll(async () => {
+  await cleanUp();
+  await raw.end();
+  await client.$disconnect();
+});
+
+beforeEach(async () => {
+  if (made !== undefined) await cleanUp();
+  made = { households: [], tvs: [], refs: [] };
+  lists = new Map();
+  asked = [];
+  others = [];
+  failWith = null;
+});
+
+describe('the re-read of Samsung’s invoices (step 94f6c)', () => {
+  it('keeps a cancelled invoice as a samsung_cancelled issue, once, and reads it no more', async () => {
+    const home = await household();
+    const set = await tv('AE');
+    await licence(home, set, 'INV-C1');
+    await licence(home, set, 'INV-K1');
+    lists.set(home, [
+      { id: 'INV-K1', cancelled: false },
+      { id: 'INV-C1', cancelled: true },
+      { id: 'INV-OTHER', cancelled: true },
+    ]);
+    expect(await recheckSamsung(deps())).toStrictEqual(result({ read: 2, cancelled: 1 }));
+    // One list for both licences of the household, in its TV's store country.
+    expect(asked).toStrictEqual([`${home} AE`]);
+    expect(await issues()).toStrictEqual([{ kind: SAMSUNG_CANCELLED, store: 'samsung', refHash: storeRefHash('INV-C1'), householdId: home, tvIdHash: set, at: new Date(NOW) }]);
+    expect(SAMSUNG_CANCELLED).toBe('samsung_cancelled');
+    // The next run reads only the licence with no issue; the cancelled one stays kept once.
+    expect(await recheckSamsung(deps({ now: NOW + DAY }))).toStrictEqual(result({ read: 1 }));
+    expect(await issues()).toHaveLength(1);
+    expect(others).toStrictEqual([]);
+  });
+
+  it('reads only the unrefunded Samsung licences of the last 30 days with no issue kept for their payment', async () => {
+    expect(SAMSUNG_RECHECK_MS).toBe(30 * DAY);
+    const home = await household();
+    const set = await tv('SA');
+    await licence(home, set, 'INV-30D', SAMSUNG_RECHECK_MS);
+    await licence(home, set, 'INV-31D', SAMSUNG_RECHECK_MS + 1);
+    await licence(home, set, 'INV-REFUNDED', DAY, { refundedAt: new Date(NOW - 1000) });
+    await licence(home, set, 'INV-PW', DAY, { store: 'paymentwall' });
+    await licence(home, set, 'INV-BLOCKED');
+    await client.paymentIssue.create({ data: { kind: 'blocked', store: 'samsung', refHash: storeRefHash('INV-BLOCKED'), householdId: home } });
+    lists.set(
+      home,
+      ['INV-30D', 'INV-31D', 'INV-REFUNDED', 'INV-PW', 'INV-BLOCKED'].map((id) => ({ id, cancelled: true })),
+    );
+    expect(await recheckSamsung(deps())).toStrictEqual(result({ read: 1, cancelled: 1 }));
+    const kept = ((await issues()) as { kind: string; refHash: string }[]).map((issue) => `${issue.kind} ${issue.refHash}`);
+    expect(kept.sort()).toStrictEqual([`blocked ${storeRefHash('INV-BLOCKED')}`, `${SAMSUNG_CANCELLED} ${storeRefHash('INV-30D')}`].sort());
+  });
+
+  it('counts as missing a licence whose TV never said its store country, or whose invoice its list lacks; with nothing to read it asks Samsung nothing', async () => {
+    const home = await household();
+    await licence(home, await tv(null), 'INV-NO-COUNTRY');
+    expect(await recheckSamsung(deps({ samsung: noSamsung }))).toStrictEqual(result({ missing: 1 }));
+    expect(await recheckSamsung(deps({ samsung: noSamsung, now: NOW + 400 * DAY }))).toStrictEqual(result());
+    const other = await household();
+    await licence(other, await tv('US'), 'INV-GONE');
+    lists.set(other, [{ id: 'INV-ELSE', cancelled: true }]);
+    expect(await recheckSamsung(deps())).toStrictEqual(result({ missing: 2 }));
+    expect(asked).toStrictEqual([`${other} US`]);
+    expect(await issues()).toStrictEqual([]);
+  });
+
+  it('reads at most `max` licences a run, in an order that changes each day', async () => {
+    const homes: string[] = [];
+    for (let i = 0; i < 3; i++) {
+      const home = await household();
+      homes.push(home);
+      await licence(home, await tv('KW'), `INV-M${i}`);
+      lists.set(home, [{ id: `INV-M${i}`, cancelled: false }]);
+    }
+    expect(await recheckSamsung(deps({ max: 2 }))).toStrictEqual(result({ read: 2 }));
+    expect(asked).toHaveLength(2);
+    // The same day reads the same two; over the next days each household is read.
+    const first = [...asked].sort();
+    asked = [];
+    await recheckSamsung(deps({ max: 2 }));
+    expect([...asked].sort()).toStrictEqual(first);
+    const read = new Set<string>();
+    for (let day = 1; day <= 12; day++) {
+      asked = [];
+      expect(await recheckSamsung(deps({ max: 2, now: NOW + day * 3_600_000 * 24 }))).toStrictEqual(result({ read: 2 }));
+      for (const list of asked) read.add(list);
+    }
+    expect([...read].sort()).toStrictEqual(homes.map((home) => `${home} KW`).sort());
+  });
+
+  it('reads no list once out of time, counting its licences as left, and a failure ends the re-read', async () => {
+    const homes: string[] = [];
+    for (let i = 0; i < 2; i++) {
+      const home = await household();
+      homes.push(home);
+      const set = await tv('QA');
+      await licence(home, set, `INV-T${i}a`);
+      await licence(home, set, `INV-T${i}b`);
+      lists.set(home, [
+        { id: `INV-T${i}a`, cancelled: true },
+        { id: `INV-T${i}b`, cancelled: false },
+      ]);
+    }
+    expect(await recheckSamsung(deps({ stop: () => asked.length >= 1 }))).toStrictEqual(result({ read: 2, cancelled: 1, left: 2 }));
+    expect(asked).toHaveLength(1);
+    expect(await recheckSamsung(deps({ stop: () => true }))).toStrictEqual(result({ left: 3 }));
+    failWith = 500;
+    await expect(recheckSamsung(deps())).rejects.toMatchObject({ code: 'SAMSUNG_HTTP_500' });
+    expect(await issues()).toHaveLength(1);
+    expect(others).toStrictEqual([]);
+  });
+
+  it('pushes kinds and counts only', () => {
+    expect(cancelledText(1)).toBe("Lablo payment issue: 1 Samsung sale cancelled at Samsung. Refund it from the panel's home.");
+    expect(cancelledText(3)).toBe("Lablo payment issue: 3 Samsung sales cancelled at Samsung. Refund them from the panel's home.");
+  });
+});

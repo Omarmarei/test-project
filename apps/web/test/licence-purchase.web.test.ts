@@ -85,6 +85,10 @@ class FakeSamsung implements SamsungCheckout {
     this.invoices.get(invoiceId)!.applied = true;
   }
 
+  allInvoices(): never {
+    throw new Error('a purchase reads one invoice, never the whole list');
+  }
+
   productsKey(): never {
     throw new Error('a purchase keys no list for the TV');
   }

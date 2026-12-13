@@ -402,7 +402,15 @@ describe('JobRun(daily) (RELAY step 94f2)', () => {
   const noMail = (): never => {
     throw new Error('no mail setup here');
   };
-  const noted = { services: () => Promise.resolve({ blobs: 'up', limiter: 'up' } as const), config: () => Promise.resolve(bundledConfig()), blobs: () => new MemoryBlobStore() };
+  // Samsung: this file's Samsung licences have no TV, so the re-read (step 94f6c) never asks it.
+  const noted = {
+    services: () => Promise.resolve({ blobs: 'up', limiter: 'up' } as const),
+    config: () => Promise.resolve(bundledConfig()),
+    blobs: () => new MemoryBlobStore(),
+    samsung: (): never => {
+      throw new Error('no Samsung list here');
+    },
+  };
 
   it('records a run that ended well with its counts', async () => {
     let clock = NOW;

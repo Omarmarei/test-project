@@ -20,6 +20,10 @@
  *    routes' sweeps with blobs (backups, idle households' sync slots and pairings, each row's blob
  *    first): at most `blobs` backups and households a run, started only within `budgetMs`, and a
  *    failure ends only that sweep (`blobSweep`).
+ * 3b. **Samsung's cancellations** (step 94f6c, samsung-recheck.ts): the invoices of the Samsung
+ *    licences bought in the last 30 days read again (at most `samsung` licences a run, lists read
+ *    only within `budgetMs`), each cancelled one kept as a `samsung_cancelled` issue for the panel,
+ *    and one push when a run keeps any. A failure ends only the re-read (`blobSweep`).
  * 4. **The daily totals** (step 94f2, `aggregateDays` in daily-stats.ts), after every deletion and
  *    within `statsMs`: the admin panel's counts per Cairo day.
  * 5. **The pushes to Omar's phone** (step 94f6b, daily-pushes.ts), after the totals they read and
@@ -40,7 +44,7 @@ import type { CodeMailOutcome } from './buyer-mail';
 import { deliverCodeMail, dueCodeMails, expireCodeMails, sweepBuyerMails, sweepReminderLeftovers } from './buyer-mail';
 import type { StatsCounts } from './daily-stats';
 import { aggregateDays } from './daily-stats';
-import { dailyPushes } from './daily-pushes';
+import { dailyPushes, pushLine } from './daily-pushes';
 import { db } from './db';
 import { DAILY_JOB, jobEnded, jobStarted } from './job-run';
 import { sweepDiag } from './diag';
@@ -57,7 +61,11 @@ import { mailOffered, mailSetup } from './mail';
 import type { AlertPush } from './ntfy-alert';
 import { alertFrom } from './ntfy-alert';
 import { sweepRemoteCodes } from './remote-code';
+import type { SamsungRecheck } from './samsung-recheck';
+import { cancelledText, recheckSamsung } from './samsung-recheck';
 import { sweepUnpaidOrders } from './sale';
+import type { SamsungCheckout } from './stores/samsung-dpi';
+import { samsungCheckout } from './stores/samsung-dpi';
 import { sweepSubscribers } from './subscribe';
 import { sweepSync } from './sync';
 import { sweepTelemetry } from './telemetry';
@@ -85,9 +93,11 @@ export interface DailyLimits {
   readonly statsMs: number;
   /** The backups, and the idle households' sync slots, each blob sweep deletes at most (step 94f5): each row's blob is a call to the store. */
   readonly blobs: number;
+  /** The Samsung licences whose invoices one run reads again at most (step 94f6c). */
+  readonly samsung: number;
 }
 
-export const DAILY_LIMITS: DailyLimits = { mails: 200, budgetMs: 40_000, sweep: 1000, statsMs: 50_000, blobs: 50 };
+export const DAILY_LIMITS: DailyLimits = { mails: 200, budgetMs: 40_000, sweep: 1000, statsMs: 50_000, blobs: 50, samsung: 200 };
 
 /** The daily job's name in `JobRun` (job-run.ts). */
 export { DAILY_JOB };
@@ -103,6 +113,8 @@ export interface DailyDeps {
   readonly config: () => Promise<LiveConfig>;
   /** The blob store the backups, the sync slots and the phone's files are in (step 94f5). */
   readonly blobs: () => BlobStore;
+  /** Samsung Checkout, asked only when a Samsung licence is to be read again (step 94f6c); it throws while Samsung's env is unset. */
+  readonly samsung: () => SamsungCheckout;
   /** The push to Omar's phone, or why there is none (step 94f6b, `alertFrom`); unset, the run pushes nothing and keeps no state. */
   readonly alert?: () => AlertPush | string;
 }
@@ -157,6 +169,8 @@ export interface DailyCounts {
   readonly backups: number | null;
   readonly syncSlots: number | null;
   readonly pairs: number | null;
+  /** Samsung's cancellations read again (step 94f6c); null when the re-read failed or the run was past `budgetMs`. */
+  readonly samsung: SamsungRecheck | null;
   /** The daily totals (step 94f2, `aggregateDays`): the days written and left, and the snapshots. */
   readonly stats: StatsCounts;
   /** The blob store's and the limiter's status at the run's start (step 94f3). */
@@ -257,6 +271,9 @@ async function dailyTasks(deps: DailyDeps, client: PrismaClient, start: number, 
   const backups = await blobSweep(deps, start, limits, 'backups', () => sweepBackups(blobs, start, limits.blobs));
   const syncSlots = await blobSweep(deps, start, limits, 'sync', () => sweepSync(blobs, start, limits.blobs));
   const pairs = await blobSweep(deps, start, limits, 'pairs', () => sweepPairs({ db: client, blobs: blobs.blobs }, start));
+  const stop = (): boolean => deps.now() - start >= limits.budgetMs;
+  const samsung = await blobSweep(deps, start, limits, 'Samsung', () => recheckSamsung({ db: client, samsung: deps.samsung, now: start, max: limits.samsung, stop }));
+  if (samsung !== null && samsung.cancelled > 0 && deps.alert !== undefined) await pushLine(deps.alert(), 'Samsung cancellations', cancelledText(samsung.cancelled));
   // After every deletion (the privacy text promises them), with a deadline of its own.
   const stats = await aggregateDays(client, start, () => deps.now() - start >= limits.statsMs);
   if (deps.alert !== undefined && deps.now() - start < limits.statsMs) await pushes(deps.alert, client, start, config);
@@ -275,6 +292,7 @@ async function dailyTasks(deps: DailyDeps, client: PrismaClient, start: number, 
     backups,
     syncSlots,
     pairs,
+    samsung,
     stats,
     services: servicesStatus,
     config: dailyConfig(config),
@@ -291,10 +309,11 @@ async function pushes(alert: () => AlertPush | string, client: PrismaClient, sta
 }
 
 /**
- * A sweep with blobs (step 94f5): started only within `budgetMs`, and a failure (the blob store's,
- * most likely) ends only this sweep, so that the daily totals still run. Null when not done.
+ * A sweep with blobs (step 94f5), or Samsung's re-read (step 94f6c): started only within
+ * `budgetMs`, and a failure (the blob store's or Samsung's, most likely) ends only this sweep, so
+ * that the daily totals still run. Null when not done.
  */
-async function blobSweep(deps: DailyDeps, start: number, limits: DailyLimits, name: string, sweep: () => Promise<number>): Promise<number | null> {
+async function blobSweep<T>(deps: DailyDeps, start: number, limits: DailyLimits, name: string, sweep: () => Promise<T>): Promise<T | null> {
   if (deps.now() - start >= limits.budgetMs) return null;
   try {
     return await sweep();
@@ -324,7 +343,7 @@ export function cronRefusal(request: Request, env: Env = process.env): Response 
 
 /** The process's dependencies: the database and the mail setup when asked, the clock, the services' check (never reused: once a day) and the live config. */
 export function dailyDeps(): DailyDeps {
-  return { db, mail: () => mailSetup(), now: Date.now, services: servicesCheck(() => services(), { reuseMs: 0 }), config: () => liveConfig(), blobs: () => services().blobs, alert: () => alertFrom(process.env) };
+  return { db, mail: () => mailSetup(), now: Date.now, services: servicesCheck(() => services(), { reuseMs: 0 }), config: () => liveConfig(), blobs: () => services().blobs, samsung: () => samsungCheckout(), alert: () => alertFrom(process.env) };
 }
 
 /** `GET /v1/cron/daily`: the counts; 401 without the cron's secret; 503 without one set, or when the job fails. */

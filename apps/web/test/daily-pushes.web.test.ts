@@ -44,6 +44,9 @@ const deps = (changes: Partial<DailyDeps> = {}): DailyDeps => ({
   services: () => Promise.resolve({ blobs: 'up', limiter: 'up' }),
   config: () => Promise.resolve(bundledConfig()),
   blobs: () => new MemoryBlobStore({ now: () => clock }),
+  samsung: () => {
+    throw new Error('no Samsung licence here');
+  },
   alert: () => fakePush,
   ...changes,
 });

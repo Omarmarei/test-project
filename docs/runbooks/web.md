@@ -1692,6 +1692,31 @@ their 50 s, `DAILY_LIMITS.statsMs`), through the same topic:
   the state, and the run still ends well; the next run tries again.
 - **Tests:** unit `daily-pushes.test.ts`; Postgres `daily-pushes.web.test.ts`.
 
+### Samsung's cancellations (step 94f6c)
+
+Samsung tells nobody when it cancels (refunds) a sale, so the daily job reads the invoices again
+(`apps/web/src/server/samsung-recheck.ts`), after the sweeps and before the daily totals:
+
+- **Which:** the Samsung licences bought in the last 30 days, not refunded, with no `PaymentIssue`
+  for their payment yet; at most 200 a run (`DAILY_LIMITS.samsung`), in an order that changes each
+  Cairo day, so past 200 every one is still read on some days. Each household's list is read once
+  for all its licences (`allInvoices`: every page, `POST /openapi/invoice/list`), in the store
+  country its TV last sent (`Trial.storeCountry`). The licence keeps only the invoice id's hash and
+  no store country, so a TV that never sent one, or an invoice the list doesn't hold, counts as
+  `missing` in the run's counts (`samsung: {read, cancelled, missing, left}`).
+- **A cancelled one** becomes a `PaymentIssue` of kind `samsung_cancelled` (store `samsung`, the
+  household and the TV that paid): the panel's home lists it under "Sales Samsung cancelled", to
+  refund there. The licence itself stays until that refund. A run that keeps any pushes one line:
+  "Lablo payment issue: 2 Samsung sales cancelled at Samsung. Refund them from the panel's home."
+  (counted apart from the 50 event pushes a day: one a run at most).
+- **Limits:** no list is read past `budgetMs` (40 s; the rest count as `left`). Any failure
+  (Samsung's answer, its timeout, Samsung's env unset while a licence waits) ends only the re-read:
+  "daily: the Samsung sweep failed (SAMSUNG_HTTP_500)", `samsung: null` in the counts, the issues
+  already kept stay and the next run reads the rest. With no licence to read Samsung is not asked.
+- **Tests:** unit `samsung-dpi.test.ts` ("gives every invoice of every page"); Postgres
+  `samsung-recheck.web.test.ts` (Samsung faked at its exact list address, any other request
+  counted) and "Samsung's cancellations" in `daily.web.test.ts`.
+
 ## Switching mail provider (decision 17)
 
 Omar moves the mail from Resend to **Zoho ZeptoMail** by hand when the days near Resend's 100 (the

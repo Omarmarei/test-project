@@ -151,7 +151,8 @@ export interface DailyPushDeps {
 /** What a run pushed: the new watch flags, and the week whose digest went (its Sunday) or null. */
 export type DailyPushed = { readonly watchNew: number; readonly digest: string | null };
 
-async function send(alert: AlertPush | string, what: string, text: string): Promise<void> {
+/** Pushes `text`, or logs why not (`what` names it); never rejects. The daily job's Samsung cancellations use it too (step 94f6c). */
+export async function pushLine(alert: AlertPush | string, what: string, text: string): Promise<void> {
   if (typeof alert === 'string') {
     console.warn(`daily: the ${what} was not pushed (${alert})`);
     return;
@@ -172,11 +173,11 @@ export async function dailyPushes(deps: DailyPushDeps): Promise<DailyPushed> {
   const flags = await watchFlags(client, now);
   const hashes = flags.map((flag) => flagHash(flag.kind, flag.subject));
   const fresh = flags.filter((flag, i) => !seen.has(hashes[i]!) && flag.stopped !== true).map((flag) => flag.kind);
-  if (fresh.length > 0) await send(deps.alert, 'watch', watchText(fresh));
+  if (fresh.length > 0) await pushLine(deps.alert, 'watch', watchText(fresh));
   const week = lastWeek(now);
   let digest: string | null = null;
   if (state.digest !== week.from) {
-    await send(deps.alert, 'digest', digestText(await readDigest(client, week, now, deps.configExpiresAt)));
+    await pushLine(deps.alert, 'digest', digestText(await readDigest(client, week, now, deps.configExpiresAt)));
     digest = week.from;
   }
   const next: PushState = { watch: [...new Set(hashes)].sort(), digest: digest ?? state.digest };

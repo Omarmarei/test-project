@@ -81,6 +81,8 @@ export interface SamsungListKey {
 export interface SamsungCheckout {
   /** The invoice `invoiceId` in the list for `customId`, or null when the list has none. */
   findInvoice(customId: string, country: string, invoiceId: string): Promise<SamsungInvoice | null>;
+  /** Every invoice in the list for `customId`, all its pages (the daily job's re-read, RELAY step 94f6c). */
+  allInvoices(customId: string, country: string): Promise<readonly SamsungInvoice[]>;
   /** Resolves when Samsung says the purchase succeeded; throws otherwise. */
   verify(customId: string, country: string, invoiceId: string): Promise<void>;
   /** Tells Samsung the product was given; throws unless it says so. */
@@ -175,7 +177,11 @@ export class SamsungDpiClient implements SamsungCheckout {
     return checkValue(key, [appId, customId, country, ALL_ITEMS, page]);
   }
 
-  async findInvoice(customId: string, country: string, invoiceId: string): Promise<SamsungInvoice | null> {
+  /**
+   * Reads the household's list page by page, each invoice in turn, until `take` answers true or the
+   * list ends. A list past `SAMSUNG_LIST_PAGES_MAX` pages is refused.
+   */
+  private async eachInvoice(customId: string, country: string, take: (invoice: SamsungInvoice) => boolean): Promise<void> {
     const { appId } = this.setup;
     for (let page = 1; page <= SAMSUNG_LIST_PAGES_MAX; page++) {
       const answer = await this.call('list', {
@@ -188,14 +194,30 @@ export class SamsungDpiClient implements SamsungCheckout {
       });
       const details = answer.InvoiceDetails ?? [];
       if (!Array.isArray(details)) throw badAnswer();
-      for (const detail of details) {
-        const found = invoiceOf(detail);
-        if (found.invoiceId === invoiceId) return found;
-      }
+      for (const detail of details) if (take(invoiceOf(detail))) return;
       // "hasNext:TRUE" while there are more pages; "EOF" on the last; "Your Invoice Not Found" for none.
-      if (typeof answer.CPResult !== 'string' || answer.CPResult.trim().toLowerCase() !== 'hasnext:true') return null;
+      if (typeof answer.CPResult !== 'string' || answer.CPResult.trim().toLowerCase() !== 'hasnext:true') return;
     }
     throw new ServiceError('SAMSUNG_LIST_TOO_LONG');
+  }
+
+  async findInvoice(customId: string, country: string, invoiceId: string): Promise<SamsungInvoice | null> {
+    const found: SamsungInvoice[] = [];
+    await this.eachInvoice(customId, country, (invoice) => {
+      if (invoice.invoiceId !== invoiceId) return false;
+      found.push(invoice);
+      return true;
+    });
+    return found[0] ?? null;
+  }
+
+  async allInvoices(customId: string, country: string): Promise<readonly SamsungInvoice[]> {
+    const all: SamsungInvoice[] = [];
+    await this.eachInvoice(customId, country, (invoice) => {
+      all.push(invoice);
+      return false;
+    });
+    return all;
   }
 
   async verify(customId: string, country: string, invoiceId: string): Promise<void> {

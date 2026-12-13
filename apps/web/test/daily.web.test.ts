@@ -26,6 +26,9 @@ import { createOrder, ORDER_UNPAID_KEPT_MS, saleRoute, salePricesFrom } from '..
 import { sealCode } from '../src/server/seal';
 import type { PaymentwallSetup } from '../src/server/stores/paymentwall';
 import { storeRefHash } from '../src/server/stores/products';
+import type { SamsungCheckout } from '../src/server/stores/samsung-dpi';
+import { SamsungDpiClient } from '../src/server/stores/samsung-dpi';
+import { cancelledText } from '../src/server/samsung-recheck';
 import { SUBSCRIBE_CONFIRM_MS } from '../src/server/subscribe';
 import { TELEMETRY_TTL_MS } from '../src/server/telemetry';
 import { BACKUP_TTL_MS, backupBlobKey } from '../src/server/backup';
@@ -101,6 +104,8 @@ const dailyDeps = (changes: Partial<DailyDeps> = {}): DailyDeps => ({
   services: () => Promise.resolve(UP),
   config: () => Promise.resolve(bundledConfig()),
   blobs: () => store,
+  // Asked only for a Samsung licence to read again (step 94f6c).
+  samsung: noSamsung,
   ...changes,
 });
 const run = (changes: Partial<DailyDeps> = {}, limits?: DailyLimits): Promise<DailyCounts> => dailyJob(dailyDeps(changes), ORIGIN, limits);
@@ -127,6 +132,7 @@ function counts(changes: Partial<DailyCounts> = {}): DailyCounts {
     backups: 0,
     syncSlots: 0,
     pairs: 0,
+    samsung: { read: 0, cancelled: 0, missing: 0, left: 0 },
     // The daily totals (step 94f2): how many days depends on the days earlier tests wrote; every day due is reached.
     stats: expect.objectContaining({ left: 0, snapshots: true }) as DailyCounts['stats'],
     ...changes,
@@ -219,7 +225,7 @@ const mailedCodes = (to: string = BUYER): string[] =>
     .map((mail) => mail.text.split('\n').find((line) => /^[0-9A-Z]{4} [0-9A-Z]{4} [0-9A-Z]{4}$/.test(line)) ?? '')
     .reverse();
 
-const TABLES = ['BuyerMail', 'BuyerReminder', 'WebOrder', 'Licence', 'Seat', 'SyncSlot', 'Household', 'Voucher', 'TvCountry', 'Trial', 'Subscriber', 'TelemetryEvent', 'DiagReport', 'RemoteCode', 'Backup', 'PairSession'];
+const TABLES = ['BuyerMail', 'BuyerReminder', 'WebOrder', 'Licence', 'Seat', 'SyncSlot', 'Household', 'Voucher', 'TvCountry', 'Trial', 'Subscriber', 'TelemetryEvent', 'DiagReport', 'RemoteCode', 'Backup', 'PairSession', 'PaymentIssue'];
 async function wipe(): Promise<void> {
   for (const table of TABLES) await raw.query(`DELETE FROM "${table}"`);
 }
@@ -336,7 +342,7 @@ describe('the code mails still due', () => {
     };
     expect(DAILY_LIMITS.budgetMs).toBe(40_000);
     // Past the budget, the sweeps with blobs are not started either (step 94f5).
-    expect(await run({ mail: () => slow })).toStrictEqual(counts({ codeMails: mails({ sent: 2, left: 1 }), backups: null, syncSlots: null, pairs: null }));
+    expect(await run({ mail: () => slow })).toStrictEqual(counts({ codeMails: mails({ sent: 2, left: 1 }), backups: null, syncSlots: null, pairs: null, samsung: null }));
     expect(await rowOf(orders[2]!.order)).toMatchObject({ mailedAt: null, mailTries: 1 });
     expect((await rowOf(orders[2]!.order))!.sealedCode).not.toBeNull();
     expect(await run()).toStrictEqual(counts({ codeMails: mails({ sent: 1 }) }));
@@ -616,7 +622,7 @@ describe('the routes’ own sweeps, so that a quiet site keeps nothing past its 
     expect(await client.dailyStat.count({ where: { metric: 'day.done' } })).toBeGreaterThan(0);
     down.mockRestore();
     logged.length = 0;
-    expect(await run({}, { ...DAILY_LIMITS, budgetMs: 0 })).toStrictEqual(counts({ backups: null, syncSlots: null, pairs: null }));
+    expect(await run({}, { ...DAILY_LIMITS, budgetMs: 0 })).toStrictEqual(counts({ backups: null, syncSlots: null, pairs: null, samsung: null }));
     expect([await client.backup.count(), await client.pairSession.count()]).toStrictEqual([2, 2]);
     expect(await run()).toStrictEqual(counts({ backups: 1, pairs: 1 }));
   });
@@ -636,6 +642,59 @@ describe('the routes’ own sweeps, so that a quiet site keeps nothing past its 
     expect(left).toStrictEqual([{ tvIdHash: 'tv-other', country: 'US' }, { tvIdHash: 'tv-quiet', country: 'SA' }]);
     expect(await client.trial.count()).toBe(2);
     expect(await run()).toStrictEqual(counts());
+  });
+});
+
+describe('Samsung’s cancellations (step 94f6c)', () => {
+  /** Samsung at its exact list address, answering `cancelled` for the invoices INV-D1 and INV-D2 (or `status`); every other request refused and counted. */
+  function samsungAt(state: { cancelled: boolean; status: number; lists: number; others: number }): () => SamsungCheckout {
+    const send = ((input: RequestInfo | URL) => {
+      if (String(input) !== 'https://checkoutapi.samsungcheckout.com/openapi/invoice/list') {
+        state.others += 1;
+        return Promise.reject(new Error('not Samsung’s list'));
+      }
+      state.lists += 1;
+      const invoices = ['INV-D1', 'INV-D2'].map((id) => ({ InvoiceID: id, ItemID: 'LABLO_ONE', CancelStatus: state.cancelled, AppliedStatus: true }));
+      const answer = { CPStatus: '100000', CPResult: 'EOF', InvoiceDetails: invoices };
+      return Promise.resolve(new Response(JSON.stringify(answer), { status: state.status }));
+    }) as typeof fetch;
+    const dpi = new SamsungDpiClient({ key: 'made-up-dpi-key-94f6c', appId: '3201911019876', zone: 'PRD' }, { fetch: send });
+    return () => dpi;
+  }
+
+  it('keeps a cancelled sale for the panel and pushes it once; a Samsung failure ends only the re-read', async () => {
+    await client.household.create({ data: { id: 'h-samsung', authHash: 'a' } });
+    await client.trial.create({ data: { tvIdHash: 'tv-samsung', secretHash: 's', platform: 'tizen', storeCountry: 'AE' } });
+    await client.licence.create({ data: { householdId: 'h-samsung', kind: 'one', store: 'samsung', receiptHash: storeRefHash('INV-D1'), coveredTvIdHash: 'tv-samsung', createdAt: new Date(clock - DAY) } });
+    const state = { cancelled: false, status: 200, lists: 0, others: 0 };
+    const pushed: string[] = [];
+    const alert = { push: async (text: string) => void pushed.push(text) };
+    const deps = { samsung: samsungAt(state), alert: () => alert };
+    const cancelledPushes = () => pushed.filter((text) => text.includes('Samsung sale'));
+    expect(await run(deps)).toStrictEqual(counts({ samsung: { read: 1, cancelled: 0, missing: 0, left: 0 } }));
+    expect(cancelledPushes()).toStrictEqual([]);
+    state.cancelled = true;
+    expect(await run(deps)).toStrictEqual(counts({ samsung: { read: 1, cancelled: 1, missing: 0, left: 0 } }));
+    expect(await client.paymentIssue.findMany({ select: { kind: true, store: true, refHash: true, householdId: true, tvIdHash: true } })).toStrictEqual([
+      { kind: 'samsung_cancelled', store: 'samsung', refHash: storeRefHash('INV-D1'), householdId: 'h-samsung', tvIdHash: 'tv-samsung' },
+    ]);
+    expect(cancelledPushes()).toStrictEqual([cancelledText(1)]);
+    // Kept once: the next run reads it no more and pushes nothing again.
+    expect(await run(deps)).toStrictEqual(counts());
+    expect(cancelledPushes()).toHaveLength(1);
+    expect([state.lists, state.others]).toStrictEqual([2, 0]);
+    // A second sale, and Samsung down: the run ends with the totals, the re-read's error logged by its kind.
+    await client.licence.create({ data: { householdId: 'h-samsung', kind: 'home', store: 'samsung', receiptHash: storeRefHash('INV-D2'), coveredTvIdHash: 'tv-samsung', createdAt: new Date(clock - DAY) } });
+    state.status = 500;
+    logged.length = 0;
+    expect(await run(deps)).toStrictEqual(counts({ samsung: null }));
+    expect(logged.filter((line) => line.includes('Samsung'))).toStrictEqual(['error: daily: the Samsung sweep failed (SAMSUNG_HTTP_500)']);
+    expect(await client.dailyStat.count({ where: { metric: 'day.done' } })).toBeGreaterThan(0);
+    // With no push set up, a run that keeps one pushes nothing and still keeps it.
+    state.status = 200;
+    expect(await run({ samsung: deps.samsung })).toStrictEqual(counts({ samsung: { read: 1, cancelled: 1, missing: 0, left: 0 } }));
+    expect(cancelledPushes()).toHaveLength(1);
+    expect(await client.paymentIssue.count()).toBe(2);
   });
 });
 
