@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ConfigReleaseRow, LiveConfigDeps } from '../src/server/live-config';
-import { bundledConfig, LIVE_CONFIG_READ_MS, LIVE_CONFIG_TTL_MS, liveConfig, pickConfig, releaseKeys, resetLiveConfig } from '../src/server/live-config';
+import { bundledConfig, LIVE_CONFIG_READ_MS, LIVE_CONFIG_TTL_MS, liveConfig, liveConfigDeps, pickConfig, releaseKeys, resetLiveConfig } from '../src/server/live-config';
 import { committedConfig, committedDoc, CONFIG_DEV_PUBLIC_KEY, configKeys, releaseRow } from './config-release';
 
 /**
@@ -126,6 +126,22 @@ describe('liveConfig', () => {
     clock += 1;
     expect((await liveConfig(d)).releaseId).toBe(second.id);
     expect(reads).toHaveBeenCalledTimes(2);
+  });
+
+  it('a clock that went back reads again: a kept read never outlives its time', async () => {
+    const row = releaseRow();
+    const reads = vi.fn(() => Promise.resolve([row]));
+    const d = (): LiveConfigDeps => deps(reads);
+    await liveConfig(d);
+    clock -= 1;
+    expect((await liveConfig(d)).releaseId).toBe(row.id);
+    expect(reads).toHaveBeenCalledTimes(2);
+  });
+
+  it('only the production keys on Vercel: the process’s deps take production from VERCEL', () => {
+    expect(liveConfigDeps({ VERCEL: '1' }).production).toBe(true);
+    expect(liveConfigDeps({}).production).toBe(false);
+    expect(liveConfigDeps({ VERCEL: '' }).production).toBe(false);
   });
 
   it('calls that arrive during a read share it', async () => {

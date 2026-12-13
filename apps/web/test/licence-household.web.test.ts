@@ -18,6 +18,7 @@ import { createDb } from '../src/server/db';
 import type { LicenceDeps } from '../src/server/licence';
 import { checkLicence, createHousehold, joinHousehold, LICENCE_LIMITS, LICENCE_PASS_MS, listSeats, redeemLicence, removeSeat, SEAT_REMOVALS, seatRemovalsAt, startPayment, uniqueViolation, voucherHash, voucherReceiptHash } from '../src/server/licence';
 import { resetLicenceSetup } from '../src/server/licence-setup';
+import { resetLiveConfig } from '../src/server/live-config';
 import { MemoryRateLimiter, rateKey } from '../src/server/rate-limit';
 import { resetServices, services } from '../src/server/services';
 
@@ -835,6 +836,7 @@ describe('the routes', () => {
 
   beforeEach(() => {
     process.env.DATABASE_URL = url;
+    resetLiveConfig();
     resetServices();
     resetLicenceSetup();
   });
@@ -883,7 +885,8 @@ describe('the routes', () => {
     for (const [name, route] of Object.entries(routes)) {
       expect(await answer(route.POST(request(name, bodies[name as keyof typeof bodies])))).toStrictEqual(refusal(503, 'unavailable'));
     }
-    expect(errors.mock.calls).toStrictEqual([['licence: redeem failed (Error)'], ['licence: household failed (Error)'], ['licence: seat failed (Error)'], ['licence: seats failed (Error)'], ['licence: seat-remove failed (Error)']]);
+    // A failed read is never kept, so each route's live config reads (and fails) again.
+    expect(errors.mock.calls).toStrictEqual(['redeem', 'household', 'seat', 'seats', 'seat-remove'].flatMap((name) => [['live config: read failed (Error)'], [`licence: ${name} failed (Error)`]]));
   });
 
   /**

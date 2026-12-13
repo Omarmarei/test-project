@@ -12,6 +12,7 @@ import { createDb } from '../src/server/db';
 import type { LicenceDeps } from '../src/server/licence';
 import { checkLicence, createHousehold, joinHousehold, LICENCE_LIMITS, licenceRoute, purchaseLicence } from '../src/server/licence';
 import { LicenceSetupError, resetLicenceSetup } from '../src/server/licence-setup';
+import { resetLiveConfig } from '../src/server/live-config';
 import { MemoryRateLimiter } from '../src/server/rate-limit';
 import { ServiceError } from '../src/server/service-request';
 import { resetServices } from '../src/server/services';
@@ -542,6 +543,7 @@ describe('the route', () => {
 
   beforeEach(() => {
     process.env.DATABASE_URL = url;
+    resetLiveConfig();
     resetServices();
     resetLicenceSetup();
     resetSamsungCheckout();
@@ -565,7 +567,7 @@ describe('the route', () => {
     const errors = vi.spyOn(console, 'error').mockImplementation(() => undefined);
     delete process.env.DATABASE_URL;
     expect(await answer(purchaseRouteModule.POST(request('purchase', purchaseBody(newTv(), newHome(), 'fake', 'one', 'fake-1'))))).toStrictEqual(refusal(503, 'unavailable'));
-    expect(errors.mock.calls).toStrictEqual([['licence: purchase failed (Error)']]);
+    expect(errors.mock.calls).toStrictEqual([['live config: read failed (Error)'], ['licence: purchase failed (Error)']]);
   });
 
   it('answers a Samsung purchase 503 while its env is unset, naming the variables', async () => {

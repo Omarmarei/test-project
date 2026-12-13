@@ -89,6 +89,13 @@ export const E2E_BOOK_DATABASE = 'lablo_e2e_book';
 /** The third server's port (playwright.web.config.ts). */
 export const E2E_BOOK_PORT = Number(process.env.LABLO_WEB_E2E_BOOK_PORT ?? 3103);
 
+/**
+ * The country the third server's config release locks (step 94f1): apps/web/e2e/global-setup.ts
+ * seeds the release, apps/web/e2e/live-config.spec.ts checks a TV there. price-book.spec.ts, the
+ * server's other spec, reads no licence policy.
+ */
+export const E2E_LOCKED_COUNTRY = 'SA';
+
 /** DATABASE_URL from the environment (CI), or else from apps/web/.env (local development). */
 export function serverUrl(): string {
   const envFile = path.join(WEB, '.env');

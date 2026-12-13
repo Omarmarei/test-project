@@ -208,6 +208,7 @@ export const PARTS = {
       'apps/web/e2e/buy.spec.ts',
       'apps/web/e2e/home.spec.ts',
       'apps/web/e2e/legal.spec.ts',
+      'apps/web/e2e/live-config.spec.ts',
       'apps/web/e2e/phone-file.spec.ts',
       'apps/web/e2e/phone.spec.ts',
       'apps/web/e2e/remind.spec.ts',
