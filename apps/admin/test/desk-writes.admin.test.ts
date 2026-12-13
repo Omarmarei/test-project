@@ -219,6 +219,8 @@ describe('the desk refund’s push (step 94f6a)', () => {
     expect(await actions.refundAction({ target: { by: 'receipt', store: 'paymentwall', ref: 'pw-ref-102' }, counts: { licences: 1, buyerRows: 0 }, reason: REASON })).toMatchObject({ ok: true });
     // Refunded already: refused as changed, nothing pushed.
     expect(await actions.refundAction({ target: { by: 'licence', id: '102' }, counts: { licences: 1, buyerRows: 0 }, reason: REASON })).toStrictEqual({ ok: false, reason: 'changed' });
+    // Its preview's counts now (none to refund): done, changing nothing, so nothing pushed.
+    expect(await actions.refundAction({ target: { by: 'licence', id: '102' }, counts: { licences: 0, buyerRows: 0 }, reason: REASON })).toMatchObject({ ok: true });
     expect(pushed).toStrictEqual(['Lablo refund: one, web, AE, 12.99 USD (the desk)', 'Lablo refund: upgrade, lg, SA, US$13.33 (the desk)']);
     expect(pushed.join('\n')).not.toMatch(new RegExp(`${HOUSE}|${ORDER}|${CODE}|101|102`));
   });

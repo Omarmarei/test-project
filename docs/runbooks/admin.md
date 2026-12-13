@@ -57,7 +57,7 @@ Nothing here goes into the chat or the repo: each secret goes straight into Verc
    | `ADMIN_DATABASE_URL` | step 1's |
    | `LABLO_ADMIN_ORIGIN` | `https://joudy.lablo.net` |
    | `LABLO_ADMIN_TOTP_KEY` | 64 hex characters: `node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"`. Kept in the password manager too: without it the authenticator app can't be read, and the passkey or a recovery code is the way in. |
-   | `LABLO_ALERT_NTFY_URL` | the same `https://ntfy.sh/<topic>` as the site's: setup, new factors, logins and the code lock alert his phone |
+   | `LABLO_ALERT_NTFY_URL` | the same `https://ntfy.sh/<topic>` as the site's: setup, new factors, logins, the code lock and a refund at the desk (step 94f6a) alert his phone |
    | `ADMIN_SEAL_KEYS` | optional: the seal key's secret, so the panel can show a code again (see "The seal key" below) |
 
    Never in this project: `LABLO_LICENCE_KEY`, Paymentwall's keys, the config signing seed, `ADMIN_MIGRATE_URL` (the panel refuses to start with any of them). Then Settings → Domains → add `joudy.lablo.net`.
