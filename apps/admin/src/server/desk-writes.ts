@@ -291,6 +291,15 @@ const MAKE: WriteSpec<BatchPlan, BatchPlan & { readonly batchId: string; readonl
   },
 };
 
+/**
+ * The store reviewer kit (step 94d3; docs/runbooks/licence.md "Store reviewers"): the batch form's
+ * fields for a `lock` code and a `home` code, one code with 5 uses each, made by `MAKE` like any batch.
+ */
+export const REVIEWER_KIT = {
+  lock: { kind: 'lock', count: '1', uses: '5', name: 'Store review: lock code', purpose: 'Store review', notes: '', redeemBy: '' },
+  home: { kind: 'home', count: '1', uses: '5', name: 'Store review: full-app code', purpose: 'Store review', notes: '', redeemBy: '' },
+} as const;
+
 /** Closes a batch (step 94d2): its row, and each of its codes with uses left (`closeBatchIn`). Its codes' licences stay. */
 const BATCH_CLOSE: WriteSpec<{ readonly batchId: string }, { readonly batchId: string; readonly closedAt: Date | null }> = {
   action: 'batch.close',

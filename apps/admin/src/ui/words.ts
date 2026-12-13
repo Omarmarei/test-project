@@ -227,6 +227,11 @@ export const WORDS = {
     notes: 'Notes (optional)',
     redeemBy: 'Redeem by (optional): its codes redeem until the end of this day anywhere on earth',
     make: 'Make the batch (its codes are shown here once)',
+    kitHeading: 'Store reviewer kit',
+    kitHelp:
+      'For a store submission: a lock code and a full-app (Home) code, 5 uses each, each made as its own batch. In the form’s “Voucher Code” field say which is which, and that the lock code goes first. Close the batches once the review is over.',
+    kitLock: 'Make the lock code (shows the locked state)',
+    kitHome: 'Make the full-app code (Home)',
   },
   batch: {
     heading: 'Batch',
@@ -251,6 +256,11 @@ export const WORDS = {
     close: 'Close this batch (each code with uses left stops redeeming; the licences given stay)',
     closeCode: 'Close',
     codeOf: (index: number): string => `batch code #${index}`,
+    exportHeading: 'Download and print',
+    exportHelp: 'Each shows the codes, so each needs a step-up from the last 5 minutes (Security) and writes an audit row with how many codes it showed. The CSV has every code; the cards only the codes that still redeem.',
+    csv: 'Download the codes (CSV)',
+    cardsEn: 'Printable cards (English)',
+    cardsAr: 'Printable cards (Arabic)',
   },
   reveal: {
     show: 'Show the code',

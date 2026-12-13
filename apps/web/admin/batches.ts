@@ -14,7 +14,7 @@ import { CountChanged, makeVouchers, newBatchId } from './licence-admin';
 
 // The panel's batch form checks a kind and a redeem-by day as the site does.
 export type { VoucherKind } from '../src/server/licence';
-export { redeemByEnd, VOUCHER_KINDS } from '../src/server/licence';
+export { redeemByDay, redeemByEnd, VOUCHER_KINDS } from '../src/server/licence';
 
 /** The most codes one batch has (the CLI's `--count` too): the seals are made before the transaction, two X25519 operations each in plain JS (review 10). */
 export const BATCH_MAX = 500;

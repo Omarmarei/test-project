@@ -68,7 +68,9 @@ database work); the routes the TVs call are in [web.md](web.md) "The licence rou
 - **Store reviewers** (the tickets promise "a voucher code that unlocks the full app, and another
   that shows the locked state"): for each submission, a `lock` code and a `home` code, a few
   uses each (`--uses 5`). The form's "Voucher Code" field says which is which, and that the lock
-  code goes first. If a code leaks, take it back with `refund --voucher`.
+  code goes first. If a code leaks, take it back with `refund --voucher`. In the admin panel
+  (step 94d3), `/batches` › "Store reviewer kit" makes each as its own batch (one code, 5 uses),
+  shown once; reveal it again later on the batch's page, and close the batch when the review is over.
 - **Where a TV takes a code** (step 74a3): Settings › Licence › "Buy a licence" › "I have a
   voucher", or the lock card's Buy › "I have a voucher". On a TV with no store yet (Tizen and
   webOS until steps 76a and 75a) the Buy screen says so and still takes codes. A `home`, `one` or

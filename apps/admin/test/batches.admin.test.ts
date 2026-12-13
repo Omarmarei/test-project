@@ -5,11 +5,14 @@ import { PrismaPg } from '@prisma/adapter-pg';
 import pg from 'pg';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, inject, it, vi } from 'vitest';
 import * as actions from '../src/app/actions';
+import { GET as cardsRoute } from '../src/app/batch/[id]/cards/route';
+import { GET as csvRoute } from '../src/app/batch/[id]/csv/route';
 import { PrismaClient } from '../src/generated/prisma/client';
 import type { AdminDb } from '../src/server/db';
 import type * as DeskModule from '../src/server/desk';
 import type { PasskeyDeps } from '../src/server/factors';
 import { createSession } from '../src/server/factors';
+import { REVIEWER_KIT } from '../src/server/desk-writes';
 import type * as RevealModule from '../src/server/reveal';
 import { secretHash } from '../src/server/secrets';
 import { SESSION_COOKIE, STEP_UP_MS } from '../src/server/session';
@@ -239,5 +242,108 @@ describe('reveal a code (step 94d2)', () => {
     expect(await actions.voucherRevealAction({ batchId, index: 3 })).toStrictEqual({ ok: false, reason: 'not-sealed' });
     expect(await actions.voucherRevealAction({ batchId, index: 4 })).toStrictEqual({ ok: false, reason: 'not-found' });
     for (const input of [{ batchId, index: 0 }, { batchId, index: '1' }, { batchId: 'x', index: 1 }, null]) expect(await actions.voucherRevealAction(input)).toStrictEqual({ ok: false, reason: 'bad-input' });
+  });
+});
+
+/** A GET of a batch's export route as the browser sends it: the session cookie and the proxy's nonce. */
+function exportRequest(batchId: string, what: 'csv' | 'cards', query = ''): Request {
+  return new Request(`${SITE.origin}/batch/${batchId}/${what}${query}`, { headers: { cookie: `${SESSION_COOKIE}=${cookie}`, 'x-nonce': 'TESTNONCE' } });
+}
+
+const grouped = (code: string): string => `${code.slice(0, 4)}-${code.slice(4, 8)}-${code.slice(8)}`;
+
+describe('a batch’s CSV and cards (step 94d3)', () => {
+  it('downloads every code as a CSV with a step-up, never cached, audited once with the count and no code', async () => {
+    const { batchId, codes } = await made();
+    await owner.voucher.update({ where: { codeHash: voucherHash(codes[1]!) }, data: { uses: 2, lastUsedAt: new Date(START) } });
+    const response = await csvRoute(exportRequest(batchId, 'csv'));
+    expect(response.status).toBe(200);
+    expect(response.headers.get('content-type')).toBe('text/csv; charset=utf-8');
+    expect(response.headers.get('content-disposition')).toBe(`attachment; filename="lablo-batch-${batchId}.csv"`);
+    expect(response.headers.get('cache-control')).toBe('no-store');
+    expect((await response.text()).split('\r\n')).toStrictEqual([
+      'index,code,kind,uses,max_uses,redeem_by,state,unreadable',
+      `1,${grouped(codes[0]!)},home,0,2,2026-12-31,open,`,
+      `2,${grouped(codes[1]!)},home,2,2,2026-12-31,used-up,`,
+      `3,${grouped(codes[2]!)},home,0,2,2026-12-31,open,`,
+      '',
+    ]);
+    const audit = await auditRows();
+    expect(audit.map((row) => `${row.action} ${row.outcome} ${row.target}`)).toStrictEqual([`batch.csv start batch ${batchId}`, `batch.csv ok batch ${batchId}`]);
+    expect(audit[1]?.after).toStrictEqual({ codes: 3, unreadable: 0 });
+    expect(audit[1]?.sessionHash).toBe(secretHash(cookie));
+    for (const code of codes) expect(JSON.stringify(audit)).not.toContain(code);
+  });
+
+  it('refuses either export without a fresh step-up (403) or a session (401), audited, with no code', async () => {
+    const { batchId, codes } = await made();
+    clock += STEP_UP_MS;
+    for (const [route, what] of [[csvRoute, 'csv'], [cardsRoute, 'cards']] as const) {
+      const response = await route(exportRequest(batchId, what));
+      expect(response.status).toBe(403);
+      const body = await response.text();
+      expect(JSON.parse(body)).toStrictEqual({ ok: false, refused: 'stepup' });
+      for (const code of codes) expect(body).not.toContain(code);
+    }
+    expect((await auditRows()).map((row) => `${row.action} ${row.outcome} ${row.reason}`)).toStrictEqual(['batch.csv refused stepup', 'batch.cards refused stepup']);
+    cookie = 'not-a-session';
+    expect((await csvRoute(exportRequest(batchId, 'csv'))).status).toBe(401);
+  });
+
+  it('prints cards for the codes that still redeem, in English and in Arabic right to left, each export audited with its count', async () => {
+    const { batchId, codes } = await made();
+    await owner.voucher.update({ where: { codeHash: voucherHash(codes[0]!) }, data: { uses: 2, closedAt: new Date(START) } });
+    const en = await cardsRoute(exportRequest(batchId, 'cards'));
+    expect(en.status).toBe(200);
+    expect(en.headers.get('content-type')).toBe('text/html; charset=utf-8');
+    expect(en.headers.get('cache-control')).toBe('no-store');
+    const page = await en.text();
+    expect(page).toContain('<html lang="en" dir="ltr">');
+    expect(page).toContain('<style nonce="TESTNONCE">');
+    expect(page.match(/data-testid="card-code">([^<]+)</g)).toStrictEqual([`data-testid="card-code">${grouped(codes[1]!)}<`, `data-testid="card-code">${grouped(codes[2]!)}<`]);
+    expect(page).toContain('Lablo Home: the full app on up to 5 TVs');
+    expect(page).toContain('Use it by <span dir="ltr">2026-12-31</span>.');
+    const ar = await (await cardsRoute(exportRequest(batchId, 'cards', '?lang=ar'))).text();
+    expect(ar).toContain('<html lang="ar" dir="rtl">');
+    expect(ar).toContain('Lablo Home: التطبيق كاملًا على ما يصل إلى 5 أجهزة تلفاز');
+    expect(ar).toContain(`<p class="code" dir="ltr" data-testid="card-code">${grouped(codes[2]!)}</p>`);
+    expect(ar).not.toContain(grouped(codes[0]!));
+    const audit = await auditRows();
+    expect(audit.map((row) => `${row.action} ${row.outcome}`)).toStrictEqual(['batch.cards start', 'batch.cards ok', 'batch.cards start', 'batch.cards ok']);
+    expect(audit[1]?.after).toStrictEqual({ codes: 2, unreadable: 0 });
+  });
+
+  it('says why not: no keys set (409, no audit), no such batch (404); a code whose key is gone or made before sealing has no code in the CSV', async () => {
+    const { batchId, codes } = await made();
+    live.keys = [];
+    const none = await csvRoute(exportRequest(batchId, 'csv'));
+    expect(none.status).toBe(409);
+    expect(await none.text()).toContain('ADMIN_SEAL_KEYS');
+    expect(await auditRows()).toStrictEqual([]);
+    live.keys = [sealSecret(DEV_PAIR)];
+    expect((await csvRoute(exportRequest('n'.repeat(22), 'csv'))).status).toBe(404);
+    expect((await cardsRoute(exportRequest('..', 'cards'))).status).toBe(404);
+    // Code 1's seal moved onto code 2: it opens, to code 1, so code 2's line has no code.
+    const first = await owner.voucher.findUniqueOrThrow({ where: { codeHash: voucherHash(codes[0]!) }, select: { sealedCode: true, sealKeyId: true } });
+    await owner.voucher.update({ where: { codeHash: voucherHash(codes[1]!) }, data: first });
+    expect((await (await csvRoute(exportRequest(batchId, 'csv'))).text()).split('\r\n').slice(1, 3)).toStrictEqual([`1,${grouped(codes[0]!)},home,0,2,2026-12-31,open,`, '2,,home,0,2,2026-12-31,open,corrupt']);
+    await owner.voucher.update({ where: { codeHash: voucherHash(codes[2]!) }, data: { sealedCode: null, sealKeyId: null } });
+    live.keys = [sealSecret(PROD_PAIR)];
+    const lines = (await (await csvRoute(exportRequest(batchId, 'csv'))).text()).split('\r\n');
+    expect(lines.slice(1, 4)).toStrictEqual(['1,,home,0,2,2026-12-31,open,key-gone', '2,,home,0,2,2026-12-31,open,key-gone', '3,,home,0,2,2026-12-31,open,not-sealed']);
+    expect((await auditRows()).at(-1)?.after).toStrictEqual({ codes: 0, unreadable: 3 });
+  });
+});
+
+describe('the store reviewer kit (step 94d3)', () => {
+  it('makes a lock batch and a Home batch, one code with 5 uses each, through the batch write', async () => {
+    const kit = [];
+    for (const preset of [REVIEWER_KIT.lock, REVIEWER_KIT.home]) {
+      const answer = await actions.batchMakeAction({ target: { ...preset, name: `Batch test ${preset.name}` }, counts: { codes: 1 }, reason: REASON });
+      if (!('ok' in answer) || !answer.ok || answer.batchId === undefined || answer.codes?.length !== 1) throw new Error(`no kit batch: ${JSON.stringify(answer)}`);
+      kit.push(await owner.voucher.findUniqueOrThrow({ where: { codeHash: voucherHash(answer.codes[0]!) }, select: { kind: true, maxUses: true, uses: true, batchId: true } }));
+      expect(kit.at(-1)?.batchId).toBe(answer.batchId);
+    }
+    expect(kit.map((row) => `${row.kind} ${row.uses}/${row.maxUses}`)).toStrictEqual(['lock 0/5', 'home 0/5']);
   });
 });

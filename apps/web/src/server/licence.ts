@@ -147,6 +147,11 @@ export function redeemByEnd(day: string): Date | null {
   return new Date(Date.UTC(year, month - 1, date + 1, 12));
 }
 
+/** The day `redeemByEnd` made `end` from (`YYYY-MM-DD`): what a batch's CSV and cards print. */
+export function redeemByDay(end: Date): string {
+  return new Date(end.getTime() - 36 * 3_600_000).toISOString().slice(0, 10);
+}
+
 /** A licence request's body: the largest (a household's, with a sealed label) is under 1 KB. */
 export const LICENCE_BODY_MAX_BYTES = 2048;
 

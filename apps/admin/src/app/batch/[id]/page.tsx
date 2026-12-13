@@ -101,6 +101,25 @@ export default async function BatchPage({ params }: { readonly params: Promise<{
       <h2>{words.countsHeading}</h2>
       <DeskTable testId="batch-counts" columns={words.counts} rows={[[String(counts.unused), String(counts.redeemed), String(counts.closed), String(counts.refunded), String(counts.failedTries)]]} />
       {batch.closedAt === null ? <DeskWrite write="batchClose" target={{ batchId: batch.id }} label={words.close} testId="close-batch" /> : null}
+      <h2>{words.exportHeading}</h2>
+      <p>{words.exportHelp}</p>
+      <ul className="admin-list">
+        <li>
+          <a href={`/batch/${batch.id}/csv`} data-testid="batch-csv" download>
+            {words.csv}
+          </a>
+        </li>
+        <li>
+          <a href={`/batch/${batch.id}/cards`} data-testid="batch-cards-en" target="_blank" rel="noopener">
+            {words.cardsEn}
+          </a>
+        </li>
+        <li>
+          <a href={`/batch/${batch.id}/cards?lang=ar`} data-testid="batch-cards-ar" target="_blank" rel="noopener">
+            {words.cardsAr}
+          </a>
+        </li>
+      </ul>
       <h2>{words.codesHeading}</h2>
       <p>{words.codesHelp}</p>
       {codes.length === 0 ? <p>{words.noCodes}</p> : <DeskTable testId="batch-codes" columns={words.columns} rows={codeRows(codes, batch.id, now)} />}

@@ -15,7 +15,7 @@ import { CountChanged, revokeVoucherIn } from '../admin/licence-admin';
 import type { PrismaClient } from '../src/generated/prisma/client';
 import { createDb } from '../src/server/db';
 import type { LicenceDeps } from '../src/server/licence';
-import { checkLicence, createHousehold, joinHousehold, LICENCE_PASS_MS, listSeats, LOCK_VOUCHER_BACK_MS, redeemByEnd, redeemLicence, removeSeat, voucherHash } from '../src/server/licence';
+import { checkLicence, createHousehold, joinHousehold, LICENCE_PASS_MS, listSeats, LOCK_VOUCHER_BACK_MS, redeemByDay, redeemByEnd, redeemLicence, removeSeat, voucherHash } from '../src/server/licence';
 import { MemoryRateLimiter } from '../src/server/rate-limit';
 import { storeRefHash } from '../src/server/stores/products';
 
@@ -314,6 +314,10 @@ describe('a code’s redeem-by date (step 94d1)', () => {
     expect(redeemByEnd('2026-12-31')).toStrictEqual(new Date('2027-01-01T12:00:00.000Z'));
     expect(redeemByEnd('2028-02-29')).toStrictEqual(new Date('2028-03-01T12:00:00.000Z'));
     for (const text of ['2027-02-29', '2026-13-01', '2026-12-00', '2026-1-01', '2026-12-01T00:00', ' 2026-12-01', '']) expect(redeemByEnd(text), text).toBeNull();
+  });
+
+  it('prints back as the day it was made from (the CSV and the cards, step 94d3)', () => {
+    for (const day of ['2026-12-31', '2028-02-29', '2027-01-01', '2027-06-15']) expect(redeemByDay(redeemByEnd(day)!), day).toBe(day);
   });
 
   it('refuses a code past its date with 410, writes nothing and counts the try; no date redeems as before', async () => {
