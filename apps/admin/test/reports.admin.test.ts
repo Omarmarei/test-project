@@ -205,6 +205,23 @@ describe('sales and trials (RELAY step 94f4)', () => {
     expect(await day('2033-02-02')).toMatchObject({ sales: 0, rate: null, red: false });
   });
 
+  it('keeps the thousandths of a currency with three decimals, and prints them (step 94f6)', async () => {
+    const day = new Date('2033-02-03T00:00:00Z');
+    await owner.dailyStat.createMany({
+      data: [
+        { day, metric: 'day.done', key: '', count: 2 },
+        { day, metric: 'sales', key: 'web|home|KW|KWD', count: 2, sum: '15.755' },
+        { day, metric: 'refunds', key: 'web|home|KW|KWD', count: 1, sum: '7.875' },
+        { day, metric: 'sales', key: 'web|one|US|USD', count: 1, sum: '12.99' },
+      ],
+    });
+    const facts = await salesFacts(reader, salesPeriodOf({ period: 'day', day: '2033-02-03' }, NOW), NOW);
+    expect(facts.currencies).toStrictEqual([
+      { currency: 'KWD', sales: 2, amount: '15.755', refunds: 1, refunded: '7.875' },
+      { currency: 'USD', sales: 1, amount: '12.99', refunds: 0, refunded: '0.00' },
+    ]);
+  });
+
   it('counts an old day with no totals as missing, and never reads a future day', async () => {
     const stat = (day: string) => ({ day: new Date(`${day}T00:00:00Z`), metric: 'day.done', key: '', count: 0 });
     await owner.dailyStat.createMany({ data: [stat('2033-02-10'), stat('2033-02-11')] });

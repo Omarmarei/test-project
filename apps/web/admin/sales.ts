@@ -118,12 +118,24 @@ export interface SalesFacts {
   readonly tvsPerCode: readonly { readonly tvs: number; readonly codes: number }[];
 }
 
-/** Cents, so sums of money stay exact. */
-const cents = (sum: string | null): number => (sum === null ? 0 : Math.round(Number(sum) * 100));
-const money = (value: number): string => (value / 100).toFixed(2);
+/** ISO 4217's currencies with three decimals (KWD, BHD and OMR sell in the GCC); every other one prints two. */
+const THREE_DECIMALS: ReadonlySet<string> = new Set(['BHD', 'IQD', 'JOD', 'KWD', 'LYD', 'OMR', 'TND']);
+
+/** Thousandths, so sums of money stay exact (`DailyStat.sum` holds three decimals, step 94f6). */
+export const mills = (sum: string | null): number => (sum === null ? 0 : Math.round(Number(sum) * 1000));
+
+/** A sum in thousandths as text in its currency's decimals: three for KWD, BHD, OMR…, else two (US dollars too). */
+export function moneyIn(currency: string, value: number): string {
+  const places = THREE_DECIMALS.has(currency) ? 3 : 2;
+  const units = Math.round(Math.abs(value) / (places === 3 ? 1 : 10));
+  const whole = 10 ** places;
+  return `${value < 0 && units > 0 ? '-' : ''}${Math.floor(units / whole)}.${String(units % whole).padStart(places, '0')}`;
+}
+
+const dollars = (value: number): string => moneyIn('USD', value);
 
 type Tally = { sales: number; refunds: number; usd: number; refundsUsd: number };
-const tallyLine = (key: string, tally: Tally): SalesLine => ({ key, sales: tally.sales, refunds: tally.refunds, usd: money(tally.usd), refundsUsd: money(tally.refundsUsd) });
+const tallyLine = (key: string, tally: Tally): SalesLine => ({ key, sales: tally.sales, refunds: tally.refunds, usd: dollars(tally.usd), refundsUsd: dollars(tally.refundsUsd) });
 
 /** The facts from the period's rows (pure): the stored and the live ones together. */
 export function salesFromRows(rows: readonly StatRow[]): Pick<SalesFacts, 'total' | 'byChannel' | 'byProduct' | 'byCountry' | 'currencies' | 'trials' | 'orders'> {
@@ -145,10 +157,10 @@ export function salesFromRows(rows: readonly StatRow[]): Pick<SalesFacts, 'total
       const add = (tally: Tally): void => {
         if (refund) {
           tally.refunds += row.count;
-          tally.refundsUsd += cents(row.sum);
+          tally.refundsUsd += mills(row.sum);
         } else {
           tally.sales += row.count;
-          tally.usd += cents(row.sum);
+          tally.usd += mills(row.sum);
         }
       };
       add(total);
@@ -168,10 +180,10 @@ export function salesFromRows(rows: readonly StatRow[]): Pick<SalesFacts, 'total
       const line = currencies.get(currency) ?? { sales: 0, amount: 0, refunds: 0, refunded: 0 };
       if (row.metric === 'sales') {
         line.sales += row.count;
-        line.amount += cents(row.sum);
+        line.amount += mills(row.sum);
       } else {
         line.refunds += row.count;
-        line.refunded += cents(row.sum);
+        line.refunded += mills(row.sum);
       }
       currencies.set(currency, line);
     }
@@ -188,7 +200,7 @@ export function salesFromRows(rows: readonly StatRow[]): Pick<SalesFacts, 'total
     byCountry: lines(tallies.country),
     currencies: [...currencies]
       .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
-      .map(([currency, line]) => ({ currency, sales: line.sales, amount: money(line.amount), refunds: line.refunds, refunded: money(line.refunded) })),
+      .map(([currency, line]) => ({ currency, sales: line.sales, amount: moneyIn(currency, line.amount), refunds: line.refunds, refunded: moneyIn(currency, line.refunded) })),
     trials,
     orders: { orders, gifts },
   };

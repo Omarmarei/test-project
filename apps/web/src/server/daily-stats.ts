@@ -218,11 +218,11 @@ export interface StatRow {
   readonly sum: string | null;
 }
 
-/** The live metrics of the instants `from` to `to`, read now (the panel's today). */
+/** The live metrics of the instants `from` to `to`, read now (the panel's today), the sums in `DailyStat.sum`'s own scale. */
 export async function liveRows(client: Pick<PrismaClient, '$queryRaw'>, from: Date, to: Date): Promise<StatRow[]> {
   const rows: StatRow[] = [];
   for (const metric of LIVE_METRICS) {
-    const got = await client.$queryRaw<{ key: string; count: number; sum: string | null }[]>`SELECT q.key, q.count, q.sum::text AS sum FROM (${liveMetricSql(metric, from, to)}) AS q`;
+    const got = await client.$queryRaw<{ key: string; count: number; sum: string | null }[]>`SELECT q.key, q.count, q.sum::numeric(16, 3)::text AS sum FROM (${liveMetricSql(metric, from, to)}) AS q`;
     for (const row of got) rows.push({ metric, key: row.key, count: row.count, sum: row.sum });
   }
   return rows;

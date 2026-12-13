@@ -131,6 +131,11 @@ describe('the VAT export (RELAY step 94f5)', () => {
       // A refund alone in the period (its sale was earlier): its line still comes, with nothing sold.
       row('refunds', 'lg|one|US|USD', 1, '12.99'),
       row('refunds.usd', 'lg|one|US', 1, '12.99'),
+      // A currency with three decimals keeps its thousandths (step 94f6), a negative net too.
+      row('sales', 'web|home|KW|KWD', 2, '15.750'),
+      row('refunds', 'web|home|KW|KWD', 1, '7.875'),
+      row('sales.usd', 'web|home|KW', 2, '51.30'),
+      row('refunds', 'lg|one|KW|KWD', 1, '3.250'),
     ]);
     const blank = { sales: null, gross: null, refunds: null, refunded: null, net: null };
     const noUsd = { usdGross: null, usdRefunded: null, usdNet: null };
@@ -138,6 +143,8 @@ describe('the VAT export (RELAY step 94f5)', () => {
       { country: 'AE', channel: 'samsung', product: 'home', currency: 'AED', sales: 1, gross: '91.99', refunds: 0, refunded: '0.00', net: '91.99', ...noUsd },
       { country: 'AE', channel: 'samsung', product: 'home', currency: 'USD', sales: 1, gross: '24.99', refunds: 0, refunded: '0.00', net: '24.99', ...noUsd },
       { country: 'AE', channel: 'samsung', product: 'home', currency: VAT_ALL, ...blank, usdGross: '49.98', usdRefunded: '0.00', usdNet: '49.98' },
+      { country: 'KW', channel: 'lg', product: 'one', currency: 'KWD', sales: 0, gross: '0.000', refunds: 1, refunded: '3.250', net: '-3.250', usdGross: '0.00', usdRefunded: '0.00', usdNet: '0.00' },
+      { country: 'KW', channel: 'web', product: 'home', currency: 'KWD', sales: 2, gross: '15.750', refunds: 1, refunded: '7.875', net: '7.875', usdGross: '51.30', usdRefunded: '0.00', usdNet: '51.30' },
       { country: 'SA', channel: 'web', product: 'one', currency: 'SAR', sales: 2, gross: '99.80', refunds: 1, refunded: '49.90', net: '49.90', usdGross: '26.60', usdRefunded: '13.30', usdNet: '13.30' },
       { country: 'US', channel: 'lg', product: 'one', currency: 'USD', sales: 0, gross: '0.00', refunds: 1, refunded: '12.99', net: '-12.99', usdGross: '0.00', usdRefunded: '12.99', usdNet: '-12.99' },
     ]);

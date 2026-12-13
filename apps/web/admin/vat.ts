@@ -13,7 +13,7 @@
 import type { PrismaClient } from '../src/generated/prisma/client';
 import { Prisma } from '../src/generated/prisma/client';
 import { addDays, cairoDay } from '../src/server/cairo-day';
-import { daysOf } from './sales';
+import { daysOf, mills, moneyIn } from './sales';
 
 export const VAT_PERIODS = ['month', 'quarter'] as const;
 export type VatPeriodKind = (typeof VAT_PERIODS)[number];
@@ -55,7 +55,7 @@ export function vatPeriodOf(params: Params, now: number): VatPeriod {
   return { kind, label: `${year}-Q${quarter + 1}`, from: first, to: monthEnd(last) };
 }
 
-/** One line of the export. Money is text with two decimals. */
+/** One line of the export. Money is text in its currency's decimals (three for KWD, BHD, OMR…; dollars two). */
 export interface VatLine {
   readonly country: string;
   readonly channel: string;
@@ -81,9 +81,8 @@ export interface VatRow {
   readonly sum: string | null;
 }
 
-/** Cents, so sums of money stay exact (`DailyStat.sum` holds two decimals). */
-const cents = (sum: string | null): number => (sum === null ? 0 : Math.round(Number(sum) * 100));
-const money = (value: number): string => (value / 100).toFixed(2);
+/** US dollars from thousandths, with two decimals. */
+const money = (value: number): string => moneyIn('USD', value);
 
 interface Amounts {
   sales: number;
@@ -107,18 +106,18 @@ export function vatFromRows(rows: readonly VatRow[]): VatLine[] {
       const line = amounts.get(key) ?? { sales: 0, gross: 0, refunds: 0, refunded: 0 };
       if (row.metric === 'sales') {
         line.sales += row.count;
-        line.gross += cents(row.sum);
+        line.gross += mills(row.sum);
       } else {
         line.refunds += row.count;
-        line.refunded += cents(row.sum);
+        line.refunded += mills(row.sum);
       }
       amounts.set(key, line);
       currencies.set(triple, (currencies.get(triple) ?? new Set<string>()).add(currency));
     }
     if (row.metric === 'sales.usd' || row.metric === 'refunds.usd') {
       const usd = dollars.get(triple) ?? { gross: 0, refunded: 0 };
-      if (row.metric === 'sales.usd') usd.gross += cents(row.sum);
-      else usd.refunded += cents(row.sum);
+      if (row.metric === 'sales.usd') usd.gross += mills(row.sum);
+      else usd.refunded += mills(row.sum);
       dollars.set(triple, usd);
     }
   }
@@ -137,10 +136,10 @@ export function vatFromRows(rows: readonly VatRow[]): VatLine[] {
       product,
       currency,
       sales: line.sales,
-      gross: money(line.gross),
+      gross: moneyIn(currency, line.gross),
       refunds: line.refunds,
-      refunded: money(line.refunded),
-      net: money(line.gross - line.refunded),
+      refunded: moneyIn(currency, line.refunded),
+      net: moneyIn(currency, line.gross - line.refunded),
       ...(one ? usdOf(triple) : { usdGross: null, usdRefunded: null, usdNet: null }),
     });
   }

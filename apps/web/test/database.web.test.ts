@@ -246,7 +246,7 @@ describe('the tables', () => {
         'DailyStat.metric text',
         'DailyStat.key text',
         'DailyStat.count integer(32,0)',
-        'DailyStat.sum numeric(14,2)',
+        'DailyStat.sum numeric(16,3)',
         'JobRun.name text',
         'JobRun.startedAt timestamp with time zone',
         'JobRun.finishedAt timestamp with time zone',
@@ -269,6 +269,8 @@ describe('the tables', () => {
     const STAT = 'INSERT INTO "DailyStat" ("day", "metric", "key", "count") VALUES ($1, $2, $3, $4)';
     const JOB = 'INSERT INTO "JobRun" ("name", "startedAt", "finishedAt", "ok", "error") VALUES ($1, $2, $3, $4, $5)';
     const at = '2031-03-01T00:00:00.000Z';
+    // Another file's daily job may have left its run (the files share the database): start clean.
+    await raw.query('DELETE FROM "JobRun"');
     try {
       expect(await refusal(STAT, ['2031-03-01', 'installs', '', 1])).toStrictEqual({ code: '23514', constraint: 'DailyStat_metric' });
       expect(await refusal(STAT, ['2031-03-01', 'trials', 'k'.repeat(121), 1])).toStrictEqual({ code: '23514', constraint: 'DailyStat_key' });

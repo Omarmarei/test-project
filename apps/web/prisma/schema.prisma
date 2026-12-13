@@ -512,13 +512,14 @@ model ConfigRelease {
 /// One daily total for the admin panel (RELAY step 94f2, `src/server/daily-stats.ts`): a Cairo day,
 /// a metric (CHECK `DailyStat_metric`: `DAILY_METRICS`), a key that names no TV, install,
 /// household, person, code, address or host (CHECK `DailyStat_key`: at most 120 characters), a count
-/// and, for money, a sum. Kept longer than the rows it counts (the privacy text says so).
+/// and, for money, a sum with three decimals (KWD, BHD and OMR have three; step 94f6). Kept longer
+/// than the rows it counts (the privacy text says so).
 model DailyStat {
   day    DateTime @db.Date
   metric String
   key    String   @default("")
   count  Int
-  sum    Decimal? @db.Decimal(14, 2)
+  sum    Decimal? @db.Decimal(16, 3)
 
   @@id([day, metric, key])
 }

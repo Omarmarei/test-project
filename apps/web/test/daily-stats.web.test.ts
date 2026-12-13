@@ -222,18 +222,18 @@ describe('a day’s totals (RELAY step 94f2)', () => {
   it('counts each sale once (an order at its payment, never its code’s licences; no batch voucher, no fake store) and each refund once, on its own day', async () => {
     await seedDays();
     await aggregateDays(client, NOW, never);
-    expect(await of('2031-01-18', 'sales')).toStrictEqual({ 'web|one|SA|SAR': [1, '49.99'], 'web|home|SA|SAR': [1, '99.99'] });
+    expect(await of('2031-01-18', 'sales')).toStrictEqual({ 'web|one|SA|SAR': [1, '49.990'], 'web|home|SA|SAR': [1, '99.990'] });
     expect(await of('2031-01-19', 'sales')).toStrictEqual({
-      'lg|home|AE|AED': [1, '91.99'],
+      'lg|home|AE|AED': [1, '91.990'],
       'lg|one|-|-': [1, null],
-      'samsung|one|US|USD': [1, '12.99'],
-      'web|one|US|USD': [1, '12.99'],
+      'samsung|one|US|USD': [1, '12.990'],
+      'web|one|US|USD': [1, '12.990'],
     });
-    expect(await of('2031-01-18', 'sales.usd')).toStrictEqual({ 'web|one|SA': [1, '13.33'], 'web|home|SA': [1, '26.66'] });
-    expect(await of('2031-01-19', 'sales.usd')).toStrictEqual({ 'lg|home|AE': [1, '25.04'], 'lg|one|-': [1, null], 'samsung|one|US': [1, '12.99'], 'web|one|US': [1, '12.99'] });
+    expect(await of('2031-01-18', 'sales.usd')).toStrictEqual({ 'web|one|SA': [1, '13.330'], 'web|home|SA': [1, '26.660'] });
+    expect(await of('2031-01-19', 'sales.usd')).toStrictEqual({ 'lg|home|AE': [1, '25.040'], 'lg|one|-': [1, null], 'samsung|one|US': [1, '12.990'], 'web|one|US': [1, '12.990'] });
     expect(await of('2031-01-18', 'refunds')).toStrictEqual({});
-    expect(await of('2031-01-19', 'refunds')).toStrictEqual({ 'web|one|SA|SAR': [1, '49.99'], 'web|home|SA|SAR': [1, '99.99'], 'web|one|US|USD': [1, '12.99'] });
-    expect(await of('2031-01-19', 'refunds.usd')).toStrictEqual({ 'web|one|SA': [1, '13.33'], 'web|home|SA': [1, '26.66'], 'web|one|US': [1, '12.99'] });
+    expect(await of('2031-01-19', 'refunds')).toStrictEqual({ 'web|one|SA|SAR': [1, '49.990'], 'web|home|SA|SAR': [1, '99.990'], 'web|one|US|USD': [1, '12.990'] });
+    expect(await of('2031-01-19', 'refunds.usd')).toStrictEqual({ 'web|one|SA': [1, '13.330'], 'web|home|SA': [1, '26.660'], 'web|one|US': [1, '12.990'] });
   });
 
   it('counts the website orders paid each day, gifts apart (step 94f4): the buyer’s mail says gift; no mail is the buyer’s own', async () => {
@@ -349,7 +349,7 @@ describe('a day’s totals (RELAY step 94f2)', () => {
     expect(await of('2031-01-19', 'trials')).toStrictEqual({});
     expect(await of('2031-01-19', 'telemetry.tvs')).toStrictEqual({});
     expect(await of('2031-01-18', 'trials')).toStrictEqual({ 'tizen|AE': [1, null] });
-    expect(await of('2031-01-18', 'sales')).toStrictEqual({ 'web|one|SA|SAR': [1, '49.99'], 'web|home|SA|SAR': [1, '99.99'] });
+    expect(await of('2031-01-18', 'sales')).toStrictEqual({ 'web|one|SA|SAR': [1, '49.990'], 'web|home|SA|SAR': [1, '99.990'] });
     expect(await of('2031-01-18', 'funnel')).toStrictEqual({ first_play: [1, null] });
   });
 
