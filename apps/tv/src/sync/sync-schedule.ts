@@ -33,8 +33,12 @@ import type { SchedulerTimers } from '../data/refresh-scheduler';
 
 /** The first pull comes this long after `start`, behind the start's own work. */
 export const SYNC_START_MS = 10_000;
-/** A pull at least this often while the app is visible. */
-export const SYNC_PULL_MS = 5 * 60_000;
+/**
+ * A pull at least this often while the app is visible: 30 minutes (Omar, 2026-12-13, RELAY step 97:
+ * the backend's cost is mostly per call). A film's place reaches the other TVs with the next pull,
+ * or at once when the app hides (its push); `@lablo/protocol/sync-limits` keeps the same number.
+ */
+export const SYNC_PULL_MS = 30 * 60_000;
 /** A push this long after the last change. */
 export const SYNC_EDIT_MS = 30_000;
 /** At least this long between the starts of two runs for changes (the hidden app's aside). */

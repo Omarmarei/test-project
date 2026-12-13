@@ -224,7 +224,7 @@ function consentCall(): Promise<{ consent: boolean | null; call: BackupCallReque
 }
 
 /**
- * The backup's upload (RELAY step 32c2): 60 s after a profile change, at most every 5 minutes, at
+ * The backup's upload (RELAY step 32c2): 60 s after a profile change, at most every 30 minutes, at
  * once when the app is hidden, from the live screen on; "Replace it" from Settings (step 32d2b).
  */
 const backup = createBackupSchedule({
@@ -237,7 +237,7 @@ const backup = createBackupSchedule({
 });
 /**
  * The sync with the household (RELAY step 80e2, ADR-018 §G): a pull 10 s after the live screen's
- * start (after a start's restore) and every 5 minutes while visible, a push 30 s after the last
+ * start (after a start's restore) and every 30 minutes while visible, a push 30 s after the last
  * edit (at most once a minute), at once when hidden; the backup's API base.
  */
 const sync = createSyncSchedule({

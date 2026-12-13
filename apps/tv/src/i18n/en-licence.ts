@@ -84,7 +84,7 @@ export const EN_LICENCE = {
   'licence.syncNewer': 'Update Lablo to keep this TV in sync.',
   'licence.synced': '{n, plural, =0 {Synced just now.} one {Synced # minute ago.} other {Synced # minutes ago.}}',
   'licence.syncTooLarge': 'Some of what this TV keeps is too large to sync.',
-  'licence.syncFailed': "Lablo couldn't sync just now. It tries again in a few minutes.",
+  'licence.syncFailed': "Lablo couldn't sync just now. It tries again later.",
   'licence.removeTitle': 'Remove {name}?',
   'licence.removeSelf': 'Remove this TV?',
   'licence.removeBody': 'It loses this licence at its next check. It can be added again with the Lablo code.',

@@ -1,5 +1,6 @@
 import type { SyncRunRequest, SyncRunResult } from '@lablo/data/client';
 import type { LifecycleEvent } from '@lablo/platform-api';
+import { SYNC_PULL_MS as PROTOCOL_PULL_MS } from '@lablo/protocol/sync-limits';
 import { describe, expect, it } from 'vitest';
 import type { SchedulerTimers } from '../data/refresh-scheduler';
 import type { SyncScheduleEngine } from './sync-schedule';
@@ -113,8 +114,10 @@ function setup() {
 }
 
 describe('the sync schedule (step 80e2)', () => {
-  it("keeps ADR-018 §G's numbers: a push 30 s after the last edit, at most once a minute, a pull every 5 minutes", () => {
-    expect([SYNC_START_MS, SYNC_EDIT_MS, SYNC_GAP_MS, SYNC_PULL_MS, SYNC_HIDDEN_RUNS]).toEqual([10_000, 30_000, 60_000, 300_000, 2]);
+  it("keeps ADR-018 §G's numbers: a push 30 s after the last edit, at most once a minute, a pull every 30 minutes (step 97)", () => {
+    expect([SYNC_START_MS, SYNC_EDIT_MS, SYNC_GAP_MS, SYNC_PULL_MS, SYNC_HIDDEN_RUNS]).toEqual([10_000, 30_000, 60_000, 1_800_000, 2]);
+    // The protocol's copy of the number says the same.
+    expect(SYNC_PULL_MS).toBe(PROTOCOL_PULL_MS);
   });
 
   it('pulls SYNC_START_MS after the start, then every SYNC_PULL_MS while visible, with the request', async () => {

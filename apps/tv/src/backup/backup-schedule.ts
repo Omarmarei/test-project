@@ -12,7 +12,7 @@ import type { SchedulerTimers } from '../data/refresh-scheduler';
  * - **After a change:** `changed()` (the data engine's `onProfileChanged`: an edit that changed the
  *   profile, a catalog refresh that committed) asks for a run `BACKUP_CHANGE_MS` after the first
  *   change not yet sent, and never sooner than `BACKUP_GAP_MS` after the last run began, so a movie
- *   whose place is kept every 10 s is sent at most every 5 minutes.
+ *   whose place is kept every 10 s is sent at most every 30 minutes (RELAY step 97: it was 5).
  * - **Its own start counts as a change:** onboarding's answers and source were written before the
  *   live screen opened.
  * - **Hidden:** a pending change runs at once (a TV may end a hidden app without warning), and so
@@ -37,7 +37,7 @@ import type { SchedulerTimers } from '../data/refresh-scheduler';
 /** A run comes this long after the first change not yet sent. */
 export const BACKUP_CHANGE_MS = 60_000;
 /** At least this long between the starts of two runs (the hidden app's run aside). */
-export const BACKUP_GAP_MS = 5 * 60_000;
+export const BACKUP_GAP_MS = 30 * 60_000;
 /** At most this many runs each time the app is hidden. */
 export const HIDDEN_RUNS = 2;
 
@@ -179,7 +179,7 @@ export function createBackupSchedule(options: BackupScheduleOptions): BackupSche
     last.value = answer;
     failed = answer === null || answer.state === 'failed';
     if (answer === null || answer.state === 'failed') {
-      // Kept for the next run (the gap holds it 5 minutes).
+      // Kept for the next run (the gap holds it 30 minutes).
       // (A change made during the run came later.)
       if (since !== null) pendingSince = since;
       if (answer !== null) warn('The backup was not sent', answer.failure);

@@ -31,8 +31,8 @@ export const SYNC_SLOTS_MAX = 16;
 /** The highest revision (a Postgres `integer`). */
 export const SYNC_REV_MAX = 2147483647;
 
-/** The TV pulls at its start and every 5 minutes. */
-export const SYNC_PULL_MS = 300000;
+/** The TV pulls at its start and every 30 minutes (RELAY step 97: it was 5). */
+export const SYNC_PULL_MS = 1800000;
 /** It pushes 30 s after the last edit… */
 export const SYNC_PUSH_DEBOUNCE_MS = 30000;
 /** …and at most once a minute. */
