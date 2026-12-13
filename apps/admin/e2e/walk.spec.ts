@@ -1308,3 +1308,70 @@ test('the control room’s publishing: the expiry warning, a rollback drafted fr
     await releases([]);
   }
 });
+
+test('the takedown register: a notice recorded once its host is blocked in the draft, a kill rule that isn’t there refused (step 94g4)', async ({ page, context }, info) => {
+  if (app === null) throw new Error('the walk test keeps the authenticator app’s key');
+  const key = app;
+  test.setTimeout(90_000);
+  const problems = await watched(page);
+  await behindAccess(context);
+  const words = WORDS.takedowns;
+  await asOwner('DELETE FROM "ConfigDraft"');
+  await mainRows('DELETE FROM "Takedown"');
+  try {
+    await page.goto('/login');
+    await expect.poll(() => totpStep(Date.now()) >= key.used, { timeout: 35_000, intervals: [1000] }).toBe(true);
+    const step = nextCode(key.secret, key.used);
+    app = { ...key, used: step.step };
+    await page.getByTestId('login-code').fill(step.code);
+    await page.getByTestId('login-code').press('Enter');
+    await expect(page.getByTestId('signed-in')).toHaveText(WORDS.signedInBy('totp'));
+    // The host blocked in a draft first: the register links to it.
+    await page.goto('/control');
+    await page.getByTestId('control-start-button').click();
+    const block = page.getByTestId('control-form-block');
+    await block.getByTestId('control-block-hosts').fill('nw.example.net');
+    await block.getByTestId('control-form-block-save').click();
+    await expect(page.getByTestId('control-blocked')).toHaveText(WORDS.control.blocklist(1));
+
+    await page.getByTestId('to-takedowns').click();
+    await expect(page).toHaveURL(/\/takedowns$/);
+    await expect(page.getByTestId('takedowns-none')).toHaveText(words.none);
+    const form = page.getByTestId('takedown-form');
+    await form.getByTestId('takedown-host').fill('NW.Example.net');
+    await form.getByTestId('takedown-requester').fill('Northwind Rights Agency');
+    await form.getByTestId('takedown-reference').fill('NW-2026-0042');
+    await form.getByTestId('takedown-receivedOn').fill('2026-12-12');
+    await form.getByTestId('takedown-action').selectOption('blocklist');
+    await form.getByTestId('takedown-record').click();
+    await expect(page.getByTestId('takedown-note')).toHaveText(words.recorded);
+    const rows = page.getByTestId('takedowns').locator('tbody tr');
+    await expect(rows).toHaveCount(1);
+    await expect(rows.nth(0).locator('td').nth(0)).toHaveText('2026-12-12');
+    await expect(rows.nth(0).locator('td').nth(1)).toHaveText('nw.example.net');
+    await expect(rows.nth(0).locator('td').nth(4)).toHaveText(words.actions.blocklist ?? '');
+    await expect(rows.nth(0).locator('td').nth(6)).toHaveText(words.states.draft ?? '');
+    await expect(page.getByTestId('takedowns-count')).toHaveText(words.count(1, 1));
+    // The form was cleared: a kill rule the draft doesn't hold is refused, and nothing is stored.
+    await expect(form.getByTestId('takedown-host')).toHaveValue('');
+    await form.getByTestId('takedown-host').fill('nw.example.net');
+    await form.getByTestId('takedown-requester').fill('Northwind Rights Agency');
+    await form.getByTestId('takedown-reference').fill('NW-2026-0043');
+    await form.getByTestId('takedown-receivedOn').fill('2026-12-12');
+    await form.getByTestId('takedown-action').selectOption('kill');
+    await form.getByTestId('takedown-ruleId').fill('nw-missing');
+    await form.getByTestId('takedown-record').click();
+    await expect(page.getByTestId('takedown-note')).toHaveText(words.notLinked('kill'));
+    await expect(rows).toHaveCount(1);
+    await shot(page, info, '31-takedowns');
+    expect(await mainRows(`SELECT "host" AS "host", "action" AS "action", "ruleId" AS "ruleId" FROM "Takedown"`)).toStrictEqual([{ host: 'nw.example.net', action: 'blocklist', ruleId: null }]);
+    expect(await ownerRows(`SELECT "outcome" AS "outcome", "after" AS "after" FROM "AdminAudit" WHERE "action" = 'takedown.add' AND "outcome" <> 'start' ORDER BY "id"`)).toStrictEqual([
+      { outcome: 'ok', after: { action: 'blocklist', ruleId: null, receivedOn: '2026-12-12' } },
+      { outcome: 'refused', after: { reason: 'not-linked' } },
+    ]);
+    expect(problems).toEqual([]);
+  } finally {
+    await asOwner('DELETE FROM "ConfigDraft"');
+    await mainRows('DELETE FROM "Takedown"');
+  }
+});

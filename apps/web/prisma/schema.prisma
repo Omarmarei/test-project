@@ -509,6 +509,30 @@ model ConfigRelease {
   createdAt DateTime @default(now()) @db.Timestamptz(3)
 }
 
+/// A takedown notice and what was done about it (RELAY step 94g4; admin-panel.md §9 "Takedown
+/// register"): an operator record Omar types in the panel, kept as proof of how each notice was
+/// handled. `host` is the one column in this database that names a host: the column-name scan in
+/// database.web.test.ts allows it by name, with the reason. Only the panel reads it: no TV, no
+/// config (the blocklist keeps salted hashes only), no telemetry. Rows are only ever added.
+model Takedown {
+  /// `t` and 32 lowercase hex characters (CHECK `Takedown_id`).
+  id         String   @id
+  /// The host the notice names, as `blocklistHost` writes it: lower case, no trailing dot (CHECK `Takedown_host`).
+  host       String
+  /// Who sent the notice and their reference for it, 1 to 200 characters, no control characters (CHECKs `Takedown_requester`, `Takedown_reference`).
+  requester  String
+  reference  String
+  /// The day the notice is dated (CHECK `Takedown_day`: from 2026).
+  receivedOn DateTime @db.Date
+  /// What was done (CHECK `Takedown_action`): `blocklist` (the host is blocked), `kill` (a kill rule) or `none`.
+  action     String
+  /// The kill rule's id for `kill`, and only then (CHECK `Takedown_rule`).
+  ruleId     String?
+  createdAt  DateTime @default(now()) @db.Timestamptz(3)
+
+  @@index([host])
+}
+
 /// One daily total for the admin panel (RELAY step 94f2, `src/server/daily-stats.ts`): a Cairo day,
 /// a metric (CHECK `DailyStat_metric`: `DAILY_METRICS`), a key that names no TV, install,
 /// household, person, code, address or host (CHECK `DailyStat_key`: at most 120 characters), a count

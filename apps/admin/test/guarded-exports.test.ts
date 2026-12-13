@@ -92,6 +92,8 @@ const POLICIES: Readonly<Record<string, 'public' | 'session' | 'write'>> = {
   // Step 94g3: a rollback's draft and the signed file's upload (the one write that reaches the TVs).
   rollbackDraftAction: 'write',
   uploadReleaseAction: 'write',
+  // Step 94g4: a takedown recorded in the main database, audited.
+  addTakedownAction: 'write',
   startAddPasskeyAction: 'write',
   addPasskeyAction: 'write',
 };

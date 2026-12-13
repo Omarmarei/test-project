@@ -16,6 +16,7 @@ import { loginStart, loginWithCode, loginWithPasskey, setupFinish, setupStart } 
 import { closeRed } from '../server/home';
 import { closeFlag } from '../server/watch';
 import { discardDraft, panelOnVercel, rollbackDraft, saveDraft, startDraft, uploadRelease } from '../server/control';
+import { addTakedown } from '../server/takedowns';
 
 // --- /setup and /login: no session yet --------------------------------------------------------
 
@@ -168,6 +169,9 @@ export const discardDraftAction = guardedAction('write', 'control.discard', ({ d
 export const rollbackDraftAction = guardedAction('write', 'control.rollback', ({ deps, session }, input) => rollbackDraft(deps, session, panelMainDb(), panelOnVercel(), input));
 
 export const uploadReleaseAction = guardedAction('write', 'control.upload', ({ deps, session }, input) => uploadRelease(deps, session, panelMainDb(), panelOnVercel(), input));
+
+// The takedown register (step 94g4): a notice recorded in the main database, once its rule is in the draft or the live config.
+export const addTakedownAction = guardedAction('write', 'takedown.add', ({ deps, session }, input) => addTakedown(deps, session, panelMainDb(), panelOnVercel(), input));
 
 // --- Factor changes: a fresh step-up ----------------------------------------------------------
 

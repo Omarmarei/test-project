@@ -211,6 +211,16 @@ The only write in the control room that reaches the TVs is the upload. In order:
 - **Expiry.** Under 30 days before the live config expires (the home's red countdown, `CONFIG_RED_DAYS`), `/control` says so in red. An expired config stays in force on the TVs, but sign and upload a new one.
 - **The upload's size:** `serverActions.bodySizeLimit` is 5 MB (`apps/admin/next.config.ts`), enough for any file `checkUpload` could take (a doc of at most 1 MiB of characters).
 
+## The takedown register (step 94g4)
+
+`/takedowns` (linked from `/control`) records each takedown notice in the main database's `Takedown` (migration `20261219100000_takedown`; `apps/admin/src/server/takedowns.ts`). It is an operator record: the host the notice names, who sent it, their reference, the day it is dated, what was done (`blocklist`, `kill` or `none`) and, for a kill rule, its id.
+
+1. **Act first.** Block the host, or add a kill rule, in the control room's draft (then sign and upload it as above, now or later).
+2. **Record the notice.** A `blocklist` entry is refused (`not-linked`) unless the host, or a parent of it, is blocked in the draft or the live config; a `kill` entry unless the draft or the live config holds that rule. `none` records a notice that needed nothing. The host is stored as the blocklist reads it (lower case, no trailing dot): the name or address only, never a URL. The day may be at most one day after the server's (a notice's time zone may be ahead). A record needs a step-up and is audited `takedown.add` with its id, action, rule id and day, never its host or its sender.
+3. **The page's "Now" column** says where each entry's rule is today: live, in the draft only (not signed yet), or not in the config any more (removed later, or the draft was discarded).
+
+Entries can't be changed or deleted (`lablo_admin` holds INSERT only); a later action on the same host is a new entry. `Takedown.host` is the one column in the main database that names a host: `database.web.test.ts`'s column-name scan allows it by name, with the reason (only the panel reads it; the config keeps salted hashes only). Dropping the table (`reverse.sql`) is a destructive DB action (Omar's word).
+
 ## Vercel behind Access
 
 Read 2026-12-12: Vercel's ["Using Cloudflare with Vercel"](https://vercel.com/guides/using-cloudflare-with-vercel): "We recommend connecting directly where possible, but you can place a proxy in front of Vercel", and "Allow HTTP-01 validation on port 80. Exclude these requests from proxy-enforced HTTP-to-HTTPS redirects and WAF or bot challenges that would block validation." It also says "Direct deployment URLs remain accessible": the `*.vercel.app` addresses skip Cloudflare, which is why the panel checks Access's token itself (Cloudflare: "To secure your origin, you must validate the application token issued by Cloudflare Access"). Cloudflare's [public path override](https://developers.cloudflare.com/cloudflare-one/access-controls/applications/http-apps/self-hosted-public-app/) opens one path of an Access application. Neither vendor names Access and the certificate check together: that Access's login would block the check is our reading, so the live check after setup looks at the certificate too.

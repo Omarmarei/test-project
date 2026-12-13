@@ -189,7 +189,10 @@ export default async function ControlPage() {
     <main className="admin-main">
       <h1>{words.heading}</h1>
       <p>
-        <a href="/">{WORDS.desk.back}</a>
+        <a href="/">{WORDS.desk.back}</a> ·{' '}
+        <a href="/takedowns" data-testid="to-takedowns">
+          {words.toTakedowns}
+        </a>
       </p>
       <p>{words.help}</p>
 
