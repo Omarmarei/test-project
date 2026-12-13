@@ -45,6 +45,16 @@ const DESK_GRANTS = [
   // 94d3: the key rotation re-seals a voucher's code (an order's columns are 94d1's above).
   'Voucher.sealedCode UPDATE',
   'Voucher.sealKeyId UPDATE',
+  // 94e (`20261213130000_price_book`): a new price, a close or cancel; a country's flags; a floor;
+  // a portal task and its tick. Every column on INSERT (Prisma 7 writes each defaulted one).
+  ...['id', 'product', 'channel', 'country', 'currency', 'amount', 'usd', 'validFrom', 'validTo', 'note', 'createdAt'].map((column) => `PriceBook.${column} INSERT`),
+  'PriceBook.validTo UPDATE',
+  ...['country', 'lock', 'qrOnly', 'updatedAt'].map((column) => `PriceCountry.${column} INSERT`),
+  ...['lock', 'qrOnly', 'updatedAt'].map((column) => `PriceCountry.${column} UPDATE`),
+  ...['product', 'usd', 'updatedAt'].map((column) => `PriceFloor.${column} INSERT`),
+  ...['usd', 'updatedAt'].map((column) => `PriceFloor.${column} UPDATE`),
+  ...['id', 'channel', 'country', 'product', 'priceId', 'doneAt', 'createdAt'].map((column) => `PortalTask.${column} INSERT`),
+  'PortalTask.doneAt UPDATE',
 ].sort();
 /** The tables `lablo_admin` may delete rows from. */
 const DESK_DELETES = ['BuyerMail', 'BuyerReminder', 'Household', 'Licence', 'PaymentStart', 'Seat', 'Subscriber', 'SyncSlot'];
@@ -52,7 +62,7 @@ const DESK_DELETES = ['BuyerMail', 'BuyerReminder', 'Household', 'Licence', 'Pay
  * The tables it may insert into, on some columns only: `INSERT … DEFAULT VALUES` names no column,
  * so Postgres lets it through on any column's grant, and the row's NOT NULL key refuses it (23502).
  */
-const DESK_INSERTS = ['Voucher', 'VoucherBatch'];
+const DESK_INSERTS = ['Voucher', 'VoucherBatch', 'PriceBook', 'PriceCountry', 'PriceFloor', 'PortalTask'];
 let raw: pg.Client;
 
 beforeAll(async () => {
@@ -234,6 +244,40 @@ describe('the lablo_admin role (RELAY step 94a2)', () => {
       'UPDATE "WebOrder" SET "paidAt" = "paidAt" WHERE false',
     ],
   ])('94d3 grants %s, and nothing beside it', async (_what, granted, beside) => {
+    expect(await asAdmin(granted)).toBeNull();
+    expect(await asAdmin(beside)).toBe('42501');
+  });
+
+  it.each([
+    [
+      'a new price, as Prisma writes it',
+      `INSERT INTO "PriceBook" ("id", "product", "channel", "country", "currency", "amount", "usd", "validFrom", "validTo", "note", "createdAt") SELECT 'p', 'one', 'web', '*', 'USD', '12.99', 12.99, now(), NULL, NULL, now() WHERE false`,
+      'UPDATE "PriceBook" SET "amount" = "amount", "usd" = "usd" WHERE false',
+    ],
+    ['a price’s close or cancel, and the lock on its row', 'SELECT "id" FROM "PriceBook" WHERE false FOR UPDATE', 'UPDATE "PriceBook" SET "validFrom" = "validFrom" WHERE false'],
+    ['a price’s close or cancel, and no delete', 'UPDATE "PriceBook" SET "validTo" = now() WHERE false', 'DELETE FROM "PriceBook" WHERE false'],
+    [
+      'a country’s flags, new or changed',
+      `INSERT INTO "PriceCountry" ("country", "lock", "qrOnly", "updatedAt") SELECT 'SA', true, false, now() WHERE false`,
+      'DELETE FROM "PriceCountry" WHERE false',
+    ],
+    ['a country’s flags changed', 'UPDATE "PriceCountry" SET "lock" = true, "qrOnly" = false, "updatedAt" = now() WHERE false', 'UPDATE "PriceCountry" SET "country" = "country" WHERE false'],
+    [
+      'a floor, new or changed',
+      `INSERT INTO "PriceFloor" ("product", "usd", "updatedAt") SELECT 'one', 3, now() WHERE false`,
+      'UPDATE "PriceFloor" SET "product" = "product" WHERE false',
+    ],
+    ['a floor changed', 'UPDATE "PriceFloor" SET "usd" = 3, "updatedAt" = now() WHERE false', 'DELETE FROM "PriceFloor" WHERE false'],
+    [
+      'a portal task, as Prisma writes it',
+      `INSERT INTO "PortalTask" ("id", "channel", "country", "product", "priceId", "doneAt", "createdAt") SELECT 't', 'lg', 'SA', 'one', 'p', NULL, now() WHERE false`,
+      'UPDATE "PortalTask" SET "priceId" = "priceId" WHERE false',
+    ],
+    ['a portal task’s tick', 'UPDATE "PortalTask" SET "doneAt" = now() WHERE false', 'DELETE FROM "PortalTask" WHERE false'],
+    // The site's purchase columns are its own login's to write (the owner), never the panel's.
+    ['nothing on a purchase’s price', 'SELECT "amount", "currency", "usd", "country" FROM "Licence" WHERE false', 'UPDATE "Licence" SET "amount" = NULL, "currency" = NULL WHERE false'],
+    ['nothing on an order’s price', 'SELECT "amount", "currency", "usd", "country" FROM "WebOrder" WHERE false', 'UPDATE "WebOrder" SET "usd" = NULL WHERE false'],
+  ])('94e grants %s, and nothing beside it', async (_what, granted, beside) => {
     expect(await asAdmin(granted)).toBeNull();
     expect(await asAdmin(beside)).toBe('42501');
   });
