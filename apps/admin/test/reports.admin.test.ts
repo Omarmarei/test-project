@@ -305,6 +305,8 @@ describe('the licences page (RELAY step 94f4)', () => {
     expect(totals.frozenHouseholds).toBe(inputs.frozen.size);
     expect(totals.lockOn).toBe(true);
     expect((await licenceTotals(reader, null, NOW)).lockOn).toBe(false);
+    // A policy whose only rule leaves the lock off locks no TV either.
+    expect((await licenceTotals(reader, { ...POLICY, rules: [{ id: 'off', match: {}, lock: false }] }, NOW)).lockOn).toBe(false);
     // Removing the seeds takes away 5 active licences (the refunded one and the ended pass aren't), 4 licensed TVs and the frozen household.
     await clear();
     const less = await licenceTotals(reader, POLICY, NOW);
@@ -315,9 +317,12 @@ describe('the licences page (RELAY step 94f4)', () => {
 
   it('lists licences newest first with their household’s TVs seen in 14 days, filtered by store, kind, platform, country and state', async () => {
     await seedLicences();
+    // A licence sold elsewhere: the country filter, given in lower case, leaves it out.
+    await licence({ kind: 'one', store: 'fake', createdAt: new Date(NOW - DAY), tvIdHash: S.locked, country: 'SA' });
     const list = (params: Record<string, string>) => licenceList(reader, licenceFiltersOf({ country: 'aq', ...params }), NOW);
     const all = await list({});
     expect(all.total).toBe(7);
+    expect((await licenceList(reader, licenceFiltersOf({ country: 'sa' }), NOW)).rows.map((row) => row.tvIdHash)).toStrictEqual([S.locked]);
     expect(all.rows.map((row) => row.kind)).toStrictEqual(['one', 'pass', 'one', 'one', 'home', 'one', 'one']);
     const home = all.rows.find((row) => row.householdId === H.home);
     expect(home).toMatchObject({ kind: 'home', store: 'paymentwall', tvIdHash: null, platform: null, state: 'active', activeTvs: 2 });
@@ -334,6 +339,18 @@ describe('the licences page (RELAY step 94f4)', () => {
     expect((await list({ platform: 'webos' })).total).toBe(0);
     // An unknown filter value is no filter.
     expect((await list({ store: 'shop', state: 'gone' })).total).toBe(7);
+  });
+
+  it('ends a pass at the very instant its end comes: ended, no longer active, in the list and its filters alike', async () => {
+    await owner.trial.create({ data: trial(S.own, new Date(NOW - DAY)) });
+    await licence({ kind: 'pass', store: 'fake', createdAt: new Date(NOW - DAY), tvIdHash: S.own, until: new Date(NOW), country: 'AQ' });
+    const list = (params: Record<string, string>, at: number) => licenceList(reader, licenceFiltersOf({ country: 'AQ', ...params }), at);
+    expect((await list({}, NOW)).rows.map((row) => row.state)).toStrictEqual(['ended']);
+    expect((await list({ state: 'ended' }, NOW)).total).toBe(1);
+    expect((await list({ state: 'active' }, NOW)).total).toBe(0);
+    // A millisecond before, it was active.
+    expect((await list({ state: 'active' }, NOW - 1)).rows.map((row) => row.state)).toStrictEqual(['active']);
+    expect((await list({ state: 'ended' }, NOW - 1)).total).toBe(0);
   });
 
   it('pages by 100, the last page at most', async () => {
