@@ -132,6 +132,26 @@ export type VoucherKind = (typeof VOUCHER_KINDS)[number];
  */
 export const LOCK_VOUCHER_BACK_MS = 365 * RULE_DAY_MS;
 
+/**
+ * A redeem-by day's end, as `Voucher.redeemBy` keeps it (step 94d1): the instant that day ends
+ * anywhere on earth (UTC-12), so a code dated for its last day still redeems that day in every
+ * time zone, GCC and North America included. A code redeems while the clock is before it. Null
+ * for a text that isn't a real `YYYY-MM-DD` day.
+ */
+export function redeemByEnd(day: string): Date | null {
+  const match = /^([0-9]{4})-([0-9]{2})-([0-9]{2})$/.exec(day);
+  if (match === null) return null;
+  const [year, month, date] = [Number(match[1]), Number(match[2]), Number(match[3])];
+  const start = new Date(Date.UTC(year, month - 1, date));
+  if (start.getUTCFullYear() !== year || start.getUTCMonth() !== month - 1 || start.getUTCDate() !== date) return null;
+  return new Date(Date.UTC(year, month - 1, date + 1, 12));
+}
+
+/** The day `redeemByEnd` made `end` from (`YYYY-MM-DD`): what a batch's CSV and cards print. */
+export function redeemByDay(end: Date): string {
+  return new Date(end.getTime() - 36 * 3_600_000).toISOString().slice(0, 10);
+}
+
 /** A licence request's body: the largest (a household's, with a sealed label) is under 1 KB. */
 export const LICENCE_BODY_MAX_BYTES = 2048;
 
@@ -613,6 +633,10 @@ export function uniqueViolation(error: unknown): boolean {
  * **A website code locked to a country** (its order's `lockedTo`, step 90e) is `elsewhere`, with
  * nothing written, for a TV whose licence country (`where`) is another or unknown, unless this TV
  * holds its licence already (`given`).
+ * **A code past its redeem-by date** (step 94d1) is `expired`, with nothing written, unless this TV
+ * holds its licence already (`given`, as for `lockedTo`); a `lock` code past it is always `expired`.
+ * Both statements check the date too, so a redeem racing the date's end can't pass it. Every use
+ * sets the voucher's `lastUsedAt`.
  */
 async function useVoucher(
   client: PrismaClient,
@@ -621,11 +645,13 @@ async function useVoucher(
   now: number,
   country: string | null,
   where: string | null,
-): Promise<'given' | { readonly ended: Date; readonly country: string | null } | 'unknown' | 'used' | 'elsewhere'> {
-  const found = await client.voucher.findUnique({ where: { codeHash }, select: { kind: true } });
+): Promise<'given' | { readonly ended: Date; readonly country: string | null } | 'unknown' | 'used' | 'elsewhere' | 'expired'> {
+  const found = await client.voucher.findUnique({ where: { codeHash }, select: { kind: true, redeemBy: true } });
   if (found === null) return 'unknown';
-  if (found.kind === 'lock') return endTrial(client, tvIdHash, codeHash, now, country);
+  const expired = found.redeemBy !== null && now >= found.redeemBy.getTime();
+  if (found.kind === 'lock') return expired ? 'expired' : endTrial(client, tvIdHash, codeHash, now, country);
   const receiptHash = voucherReceiptHash(codeHash, tvIdHash);
+  if (expired) return (await client.licence.count({ where: { store: 'voucher', receiptHash } })) > 0 ? 'given' : 'expired';
   // An order's `lockedTo` is written with it and never changes, so reading it apart is safe.
   const order = await client.webOrder.findUnique({ where: { codeHash }, select: { lockedTo: true } });
   if (order !== null && order.lockedTo !== null && order.lockedTo !== where) {
@@ -637,8 +663,9 @@ async function useVoucher(
     // The adapter sends a date as UTC text with no zone, so `::timestamp(3)` is that UTC time.
     const rows = await client.$queryRaw<{ id: bigint }[]>`
       WITH used AS (
-        UPDATE "Voucher" SET "uses" = "uses" + 1
+        UPDATE "Voucher" SET "uses" = "uses" + 1, "lastUsedAt" = ${at}::timestamp(3)
         WHERE "codeHash" = ${codeHash} AND "uses" < "maxUses"
+          AND ("redeemBy" IS NULL OR "redeemBy" > ${at}::timestamp(3))
           AND NOT EXISTS (SELECT 1 FROM "Licence" WHERE "store" = 'voucher' AND "receiptHash" = ${receiptHash})
         RETURNING "codeHash", "kind"
       ), seated AS (
@@ -670,11 +697,13 @@ async function useVoucher(
  */
 async function endTrial(client: PrismaClient, tvIdHash: string, codeHash: string, now: number, country: string | null): Promise<{ readonly ended: Date; readonly country: string | null } | 'used'> {
   const ended = new Date(now - LOCK_VOUCHER_BACK_MS);
+  const at = new Date(now);
   // The adapter sends a date as UTC text with no zone, so `::timestamp(3)` is that UTC time.
   const rows = await client.$queryRaw<{ lockCountry: string | null }[]>`
     WITH used AS (
-      UPDATE "Voucher" SET "uses" = "uses" + 1
+      UPDATE "Voucher" SET "uses" = "uses" + 1, "lastUsedAt" = ${at}::timestamp(3)
       WHERE "codeHash" = ${codeHash} AND "uses" < "maxUses"
+        AND ("redeemBy" IS NULL OR "redeemBy" > ${at}::timestamp(3))
       RETURNING "codeHash"
     )
     UPDATE "Trial" SET "lockFrom" = ${ended}::timestamp(3),
@@ -687,7 +716,7 @@ async function endTrial(client: PrismaClient, tvIdHash: string, codeHash: string
 /**
  * The abuse watch's evidence of a refused redeem (step 94c5), each counter one statement: the TV's
  * `failedCodes` and its time, and, for a code that exists (`codeHash`; used up, or locked to another
- * country), the voucher's `failedTries`. A blocked TV never gets here (`claimTv` refused it first),
+ * country, or past its redeem-by date), the voucher's `failedTries`. A blocked TV never gets here (`claimTv` refused it first),
  * and the route's rate limit (`LICENCE_LIMITS.redeem`) bounds how fast they grow.
  */
 async function countRefusedRedeem(client: PrismaClient, tvIdHash: string, codeHash: string | null, now: number): Promise<void> {
@@ -699,7 +728,8 @@ async function countRefusedRedeem(client: PrismaClient, tvIdHash: string, codeHa
  * `POST /v1/licence/redeem`: a voucher's licence for the TV (or its household), then its token.
  * 404 for an unknown voucher, 409 for one used up, 403 (`other_country`, step 90e) for a website
  * code locked to a country other than the TV's licence country (`ruleInputOf`'s: its trial's
- * country once its trial began, else the request's); the same TV again gets its token.
+ * country once its trial began, else the request's), 410 (`expired`, step 94d1) for one past its
+ * redeem-by date; the same TV again gets its token.
  */
 export async function redeemLicence(deps: LicenceDeps, request: Request): Promise<Response> {
   const refused = await limited(deps, request, 'redeem');
@@ -713,10 +743,11 @@ export async function redeemLicence(deps: LicenceDeps, request: Request): Promis
   const input = ruleInput(request, body.value);
   const codeHash = voucherHash(body.value.code);
   const used = await useVoucher(deps.db(), tv.tvIdHash, codeHash, now, input.country, ruleInputOf(tv, input).country);
-  if (used === 'unknown' || used === 'used' || used === 'elsewhere') await countRefusedRedeem(deps.db(), tv.tvIdHash, used === 'unknown' ? null : codeHash, now);
+  if (used === 'unknown' || used === 'used' || used === 'elsewhere' || used === 'expired') await countRefusedRedeem(deps.db(), tv.tvIdHash, used === 'unknown' ? null : codeHash, now);
   if (used === 'unknown') return apiError(404, 'not_found', TV_CORS);
   if (used === 'used') return apiError(409, 'conflict', TV_CORS);
   if (used === 'elsewhere') return apiError(403, 'other_country', TV_CORS);
+  if (used === 'expired') return apiError(410, 'expired', TV_CORS);
   // A lock voucher moved the lock-on date the TV's row was read with, and may have written its country.
   const known = used === 'given' ? tv : { ...tv, lockFrom: used.ended, lockCountry: used.country };
   return json(await tokenFor(deps, known, input, now), 200, TV_CORS);
@@ -1131,10 +1162,10 @@ async function orderPingback(deps: LicenceDeps, params: ReadonlyMap<string, stri
       WITH paid AS (
         UPDATE "WebOrder" SET "refHash" = ${refHash}, "paidAt" = ${at}::timestamp(3)
         WHERE "id" = ${orderId} AND "refHash" IS NULL
-        RETURNING "codeHash", "kind"
+        RETURNING "codeHash", "kind", "adminSealedCode", "adminSealKeyId"
       )
-      INSERT INTO "Voucher" ("codeHash", "kind", "maxUses", "uses", "createdAt")
-      SELECT "codeHash", "kind", 1, 0, ${at}::timestamp(3) FROM paid
+      INSERT INTO "Voucher" ("codeHash", "kind", "maxUses", "uses", "createdAt", "sealedCode", "sealKeyId")
+      SELECT "codeHash", "kind", 1, 0, ${at}::timestamp(3), "adminSealedCode", "adminSealKeyId" FROM paid
       RETURNING "codeHash"`;
     if (paid.length === 0) {
       const kept = await client.webOrder.findUnique({ where: { id: orderId }, select: { refHash: true } });

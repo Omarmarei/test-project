@@ -63,7 +63,8 @@ export function Mono({ children, whole = false }: { readonly children: string; r
   return <span className={whole ? 'admin-mono admin-whole' : 'admin-mono'}>{children}</span>;
 }
 
-function tvIdOf(tvIdHash: string | null): string {
+/** A TV's ID as its label shows it (`tvIdLabel`), from its hash; a dash for none. */
+export function tvIdOf(tvIdHash: string | null): string {
   return tvIdHash === null ? WORDS.desk.dash : (tvIdLabel(tvIdHash) ?? tvIdHash);
 }
 
@@ -88,7 +89,14 @@ export function LicenceTable({ licences }: { readonly licences: readonly DeskLic
         when(row.createdAt),
         when(row.until),
         when(row.refundedAt),
-        yesNo(row.voucherHash !== null),
+        // A batch code links to its batch (step 94d2).
+        row.codeBatch === null ? (
+          yesNo(row.voucherHash !== null)
+        ) : (
+          <a key="code" href={`/batch/${row.codeBatch.batchId}`}>
+            {WORDS.batch.codeOf(row.codeBatch.index)}
+          </a>
+        ),
         row.coversTvIdHash === null ? (
           WORDS.desk.dash
         ) : (

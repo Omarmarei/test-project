@@ -6,6 +6,7 @@ import { licenceTokenDocSchema, licenceTokenResponseSchema } from '@lablo/protoc
 import pg from 'pg';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, inject, it, vi } from 'vitest';
 import { leaks } from '../../../e2e/no-plaintext';
+import { DEV_SEAL_ID, devOpened } from './admin-seal-dev';
 import * as orderRouteModule from '../src/app/v1/licence/order/route';
 import * as stateRouteModule from '../src/app/v1/licence/order/[id]/route';
 import type { PrismaClient } from '../src/generated/prisma/client';
@@ -225,7 +226,10 @@ describe('an order (POST /v1/licence/order)', () => {
     params.delete('sign');
     expect(sign).toBe(widgetSignature(params, SECRET));
 
-    expect(await orderRow(answer.order)).toStrictEqual({ id: answer.order, kind: 'home', codeHash: voucherHash(answer.code), refHash: null, createdAt: new Date(T0), paidAt: null, refundedAt: null, lockedTo: null });
+    const row = await orderRow(answer.order);
+    expect(row).toStrictEqual({ id: answer.order, kind: 'home', codeHash: voucherHash(answer.code), refHash: null, createdAt: new Date(T0), paidAt: null, refundedAt: null, lockedTo: null, adminSealedCode: expect.any(String), adminSealKeyId: DEV_SEAL_ID });
+    // Step 94d1: the code sealed for the admin panel, here with the dev key (the test database is local).
+    expect(devOpened(row!.adminSealedCode)).toBe(answer.code);
     // No voucher until the payment: the code is unknown to a TV.
     expect(await client.voucher.count()).toBe(0);
     expect(await redeem(newTv(), answer.code)).toBe(404);
@@ -616,6 +620,11 @@ describe('Paymentwall’s pingback for an order', () => {
     expect(await send(fields(id, 'home', 'b78w2-life'))).toStrictEqual(OK);
     expect(await orderRow(id)).toMatchObject({ refHash: storeRefHash('b78w2-life'), paidAt: new Date(T0), refundedAt: null });
     expect(await client.voucher.findUnique({ where: { codeHash: voucherHash(code) }, select: { kind: true, maxUses: true, uses: true, createdAt: true } })).toStrictEqual({ kind: 'home', maxUses: 1, uses: 0, createdAt: new Date(T0) });
+    // Step 94d1: the voucher copies the order's seal, which opens to the code.
+    const sealed = await client.voucher.findUniqueOrThrow({ where: { codeHash: voucherHash(code) }, select: { sealedCode: true, sealKeyId: true, batchId: true } });
+    expect(sealed).toMatchObject({ sealKeyId: DEV_SEAL_ID, batchId: null });
+    expect(devOpened(sealed.sealedCode)).toBe(code);
+    expect(sealed.sealedCode).toBe((await orderRow(id))!.adminSealedCode);
     // No licence until a TV redeems it.
     expect(await client.licence.count()).toBe(0);
     const tv = newTv();

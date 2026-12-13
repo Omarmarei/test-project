@@ -45,6 +45,7 @@ import { mailSetup } from './mail';
 import type { RateLimiter, RateRule } from './rate-limit';
 import { rateKey, retryAfterSeconds } from './rate-limit';
 import { sealCode } from './seal';
+import { panelSeal } from './admin-seal';
 import { services } from './services';
 import type { PaymentwallSetup } from './stores/paymentwall';
 import { householdUid, paymentwallSetup, paymentwallWidgetUrl, pingbackOrderId } from './stores/paymentwall';
@@ -475,7 +476,9 @@ export async function createOrder(deps: SaleDeps, request: Request): Promise<Res
     const buyerId = email === null ? null : newBuyerMailId(deps.random);
     const buyerMail = buyerId === null ? {} : { buyerMail: { create: { id: buyerId, email: email!, lang, gift, sealedCode: sealCode(code, buyerId, secret!), createdAt: at } } };
     try {
-      await client.webOrder.create({ data: { id, kind: product, codeHash: voucherHash(code), createdAt: at, lockedTo, ...buyerMail } });
+      // Step 94d1: the code sealed for the admin panel; its `Voucher` row copies it when paid.
+      const { sealedCode: adminSealedCode, sealKeyId: adminSealKeyId } = panelSeal(code);
+      await client.webOrder.create({ data: { id, kind: product, codeHash: voucherHash(code), createdAt: at, lockedTo, adminSealedCode, adminSealKeyId, ...buyerMail } });
     } catch (error) {
       // Another order has this id or code: make others.
       if (attempt < ORDER_CREATE_ATTEMPTS && isUniqueClash(error)) continue;

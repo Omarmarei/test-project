@@ -18,6 +18,7 @@ import { codeCover, countingLicence, seatRemovalsAt, voucherHash } from '../src/
 import type { LicenceRow } from '../src/server/reissue';
 import { LICENCE_FIELDS } from '../src/server/reissue';
 import { storeRefHash } from '../src/server/stores/products';
+import { codeBatches } from './batches';
 import { normalEmail } from '../src/subscribe/email';
 import { paymentIssuesOf } from './compliance';
 
@@ -204,6 +205,14 @@ export interface DeskLicence extends LicenceRow {
   readonly voucherHash: string | null;
   /** For a household's One: the TV it covers now (`codeCover`), or null when it found none. */
   readonly coversTvIdHash: string | null;
+  /** Its code's batch and number there (step 94d2), or null: no code, a website order's code, or one from before batches. */
+  readonly codeBatch: { readonly batchId: string; readonly index: number } | null;
+}
+
+/** The licences as a desk page shows them: what each covers now, and its code's batch. */
+async function deskLicencesOf(client: PrismaClient, rows: readonly (LicenceRow & { readonly voucherHash: string | null })[], covers: ReadonlyMap<bigint, string>): Promise<DeskLicence[]> {
+  const batches = await codeBatches(client, rows.flatMap((row) => (row.voucherHash === null ? [] : [row.voucherHash])));
+  return rows.map((row) => ({ ...row, coversTvIdHash: covers.get(row.id) ?? null, codeBatch: row.voucherHash === null ? null : (batches.get(row.voucherHash) ?? null) }));
 }
 
 /** A buyer's row as the desk shows it: its mail state, never its sealed code or its tokens. */
@@ -355,7 +364,7 @@ export async function householdDesk(client: PrismaClient, householdId: string, n
       cover: cover.covers.get(seat.tvIdHash) ?? null,
     };
   });
-  const deskLicences: DeskLicence[] = licences.map((row) => ({ ...row, coversTvIdHash: cover.ones.get(row.id) ?? null }));
+  const deskLicences = await deskLicencesOf(client, licences, cover.ones);
 
   const removals = seatRemovalsAt(household.seatRemovals, now);
   const slots = await client.syncSlot.findMany({ where: { householdId }, orderBy: { slot: 'asc' }, select: { slot: true, rev: true, size: true, updatedAt: true } });
@@ -457,7 +466,7 @@ export async function tvDesk(client: PrismaClient, tvIdHash: string, now: number
     lockCountry: trial.lockCountry,
     noTrial: trial.noTrial,
     householdId: trial.seat?.householdId ?? null,
-    licences: licences.map((row) => ({ ...row, coversTvIdHash: null })),
+    licences: await deskLicencesOf(client, licences, new Map()),
     cover: countingLicence(
       licences.filter((row) => row.refundedAt === null),
       now,
@@ -497,7 +506,7 @@ export async function orderDesk(client: PrismaClient, orderId: string): Promise<
     lockedTo: order.lockedTo,
     codeHash: order.codeHash,
     voucher,
-    licences: licences.map((row) => ({ ...row, coversTvIdHash: null })),
+    licences: await deskLicencesOf(client, licences, new Map()),
     buyer: buyer ?? null,
   };
 }

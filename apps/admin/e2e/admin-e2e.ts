@@ -1,4 +1,5 @@
 import { createHash, randomBytes } from 'node:crypto';
+import { adminSealKeyId, boxKeyPairFromSecretKey, sha256, toBase64Url, utf8 } from '@lablo/crypto';
 import { AUD, EMAIL } from '../test/access-token';
 import { serverUrl, withDatabase } from '../test/admin-db';
 
@@ -77,6 +78,15 @@ export function asUser(url: string, user: string): string {
  * is blanked: the run's own env (CI's job, or `next start` loading apps/admin/.env) would
  * otherwise hand the panel the owner's URL, which `readAdminEnv` refuses.
  */
+/**
+ * The panel's `ADMIN_SEAL_KEYS` in the walk (step 94d3): the dev pair `config/admin-seal.json` lists
+ * (its secret half is test-only, as apps/admin/test/seal-keys.ts), which the site seals with off Vercel.
+ */
+function devSealKeys(): string {
+  const pair = boxKeyPairFromSecretKey(sha256(utf8('lablo-admin-seal-dev-v1')));
+  return JSON.stringify([{ id: adminSealKeyId(pair.publicKey), secretKey: toBase64Url(pair.secretKey) }]);
+}
+
 export function panelEnv(): Record<string, string> {
   const server = serverUrl();
   return {
@@ -91,6 +101,7 @@ export function panelEnv(): Record<string, string> {
     // Off Vercel the mail is the memory sender: nothing leaves the PC.
     LABLO_MAIL_SECRET: E2E_MAIL_SECRET,
     ADMIN_MIGRATE_URL: '',
+    ADMIN_SEAL_KEYS: devSealKeys(),
     NEXT_TELEMETRY_DISABLED: '1',
   };
 }

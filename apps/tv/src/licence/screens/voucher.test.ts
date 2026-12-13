@@ -145,6 +145,7 @@ describe('the voucher: its text', () => {
     expect(voucherNotice(answer('unknown'))).toBe('unknown');
     expect(voucherNotice(answer('used'))).toBe('used');
     expect(voucherNotice(answer('country'))).toBe('country');
+    expect(voucherNotice(answer('expired'))).toBe('expired');
     // A TV blocked before it knew (step 94c4): the check that follows shows the blocked lock.
     expect(voucherNotice(answer('blocked'))).toBe('blocked');
     for (const failure of ['network', 'timeout', 'status', 'rate', 'refused', 'conflict', 'too-large', 'bad-token', 'storage'] as const) expect(voucherNotice(answer(failure)), failure).toBe('failed');
@@ -252,6 +253,7 @@ describe('"I have a voucher"', () => {
       ['unknown', 'unknown', 'licence-voucher/field/0'],
       ['used', 'used', 'licence-voucher/field/0'],
       ['country', 'country', 'licence-voucher/field/0'],
+      ['expired', 'expired', 'licence-voucher/field/0'],
       ['network', 'failed', 'licence-voucher/actions/0'],
     ] as const) {
       const t = setup();
@@ -335,6 +337,7 @@ describe('the voucher screen as drawn', () => {
     expect(textOf(byTestId(draw({ notice: 'unknown' }), 'licence-voucher-notice'))).toBe('No voucher has this code. Check it and try again.');
     expect(textOf(byTestId(draw({ notice: 'used' }), 'licence-voucher-notice'))).toBe('This voucher has been used already.');
     expect(textOf(byTestId(draw({ notice: 'country' }), 'licence-voucher-notice'))).toBe('This code works only on a TV in the country where it was bought.');
+    expect(textOf(byTestId(draw({ notice: 'expired' }), 'licence-voucher-notice'))).toBe('This code has expired.');
     expect(textOf(byTestId(draw({ notice: 'failed' }), 'licence-voucher-notice'))).toBe("Lablo couldn't redeem it. Try again later.");
     expect(byTestId(draw(), 'licence-voucher-notice')).toHaveLength(0);
   });

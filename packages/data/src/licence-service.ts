@@ -60,7 +60,7 @@
  * - **A voucher** (step 74a2): a run with `voucher` redeems it (`POST <base>/v1/licence/redeem`:
  *   the check's four fields and the code), in place of the check; no household needed. 404 is
  *   `unknown` (no such voucher), 409 `used`, 403 `country` (step 90e: a website code locked to
- *   another country than the TV's).
+ *   another country than the TV's), 410 `expired` (step 94d1: past its redeem-by date).
  * - **Samsung's lists' CheckValues** (step 76a1): `samsungList()` asks the server for what
  *   Samsung Checkout's product list (the TV's two fields and its country) or the kept household's
  *   purchase list (with the household's id and auth, and the page) needs: the app id, the zone and
@@ -267,7 +267,7 @@ export type LicenceLinkProgress =
  * step 90e), a blocked TV (`blocked`, a 403 `{ error: 'blocked' }` at any route, step 94c4), a long
  * answer, a bad token, or storage that can't keep the TV's key or its household.
  */
-export type LicenceFailure = 'network' | 'timeout' | 'status' | 'rate' | 'refused' | 'conflict' | 'unknown' | 'used' | 'country' | 'blocked' | 'too-large' | 'bad-token' | 'storage';
+export type LicenceFailure = 'network' | 'timeout' | 'status' | 'rate' | 'refused' | 'conflict' | 'unknown' | 'used' | 'country' | 'expired' | 'blocked' | 'too-large' | 'bad-token' | 'storage';
 
 /** Where the state's token came from: this check, the cache, or none. */
 export type LicenceTokenSource = 'fresh' | 'cached' | 'none';
@@ -523,7 +523,7 @@ export class LicenceService {
             // A 404 names a household, a voucher or a code the server doesn't know; a voucher's 409 is one used up,
             // its 403 a website code locked to another country (step 90e).
             const named = joining !== null || buying !== null || voucher !== null;
-            if (!blocked) failure = named && answer.status === 404 ? 'unknown' : voucher !== null && answer.status === 409 ? 'used' : voucher !== null && answer.status === 403 ? 'country' : answer.failure;
+            if (!blocked) failure = named && answer.status === 404 ? 'unknown' : voucher !== null && answer.status === 409 ? 'used' : voucher !== null && answer.status === 403 ? 'country' : voucher !== null && answer.status === 410 ? 'expired' : answer.failure;
           } else {
             const value = parseJson(answer.text);
             const doc = readToken(value, policy.tokenKeys, keys.keys);

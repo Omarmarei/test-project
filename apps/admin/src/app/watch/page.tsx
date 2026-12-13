@@ -1,5 +1,5 @@
 import type { WatchFlag } from '@lablo/web/admin';
-import { WATCH_DAYS, WATCH_KINDS, WATCH_SUBJECTS, WATCH_THRESHOLDS } from '@lablo/web/admin';
+import { BATCH_BURST_HOURS, WATCH_DAYS, WATCH_KINDS, WATCH_SUBJECTS, WATCH_THRESHOLDS } from '@lablo/web/admin';
 import type { ReactNode } from 'react';
 import { panelMainDb } from '../../server/desk';
 import { requirePageSession } from '../../server/guarded';
@@ -30,6 +30,7 @@ function actCell(flag: WatchFlag, testId: string): ReactNode {
   let act: ReactNode = null;
   if (subject === 'household' && flag.stopped !== true) act = <DeskWrite write="freeze" target={{ householdId: flag.subject }} label={WORDS.deskWrite.freeze} testId={`${testId}-freeze`} />;
   if (subject === 'tv' && flag.stopped !== true) act = <DeskWrite write="block" target={{ tvIdHash: flag.subject }} label={WORDS.deskWrite.block} testId={`${testId}-block`} />;
+  if (subject === 'batch' && flag.stopped !== true) act = <DeskWrite write="batchClose" target={{ batchId: flag.subject }} label={WORDS.batch.close} testId={`${testId}-close-batch`} />;
   if (subject === 'code') {
     act =
       flag.holders.length === 0 ? (
@@ -70,7 +71,11 @@ export default async function WatchPage() {
       <p>{words.help}</p>
 
       <h2>{words.thresholdsHeading}</h2>
-      <DeskTable testId="watch-thresholds" columns={words.thresholdColumns} rows={WATCH_KINDS.map((kind) => [words.kinds[kind].rule(WATCH_DAYS), String(WATCH_THRESHOLDS[kind])])} />
+      <DeskTable
+        testId="watch-thresholds"
+        columns={words.thresholdColumns}
+        rows={WATCH_KINDS.map((kind) => [words.kinds[kind].rule(kind === 'batch-burst' ? BATCH_BURST_HOURS : WATCH_DAYS), String(WATCH_THRESHOLDS[kind])])}
+      />
       {view.closed === 0 ? null : <p data-testid="watch-closed">{words.closed(view.closed)}</p>}
 
       {WATCH_KINDS.map((kind) => {

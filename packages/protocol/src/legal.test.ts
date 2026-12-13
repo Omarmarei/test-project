@@ -314,7 +314,16 @@ describe('the legal text (RELAY step 40d)', () => {
     expect(en[12]!.paragraphs.join(' ')).toContain('If you give an email when buying a code on our website');
     expect(en[12]!.paragraphs.join(' ')).not.toContain('reminder');
     expect(en[12]!.paragraphs.join(' ')).not.toContain('confirm');
-    expect(en[12]!.paragraphs.join(' ')).toContain('encrypted copy of your code only until its mail has gone');
+    expect(en[12]!.paragraphs.join(' ')).toContain('The copy of your code kept for this mail is encrypted, and deleted once the mail has gone.');
+    // Every code made is kept sealed for the admin panel (step 94d1, the spec's "generated codes kept encrypted"), in every language.
+    const KEPT_SEALED: Readonly<Record<LegalLang, string>> = {
+      en: 'Every code we make is also kept encrypted, so that only our support team can show it to you again.',
+      ar: 'ونحتفظ أيضًا بنسخة مشفّرة من كل رمز نصنعه',
+      fr: 'Chaque code que nous créons est aussi gardé chiffré',
+      es: 'Cada código que creamos también se guarda cifrado',
+    };
+    for (const lang of LANGS) expect(legalDoc(lang, 'privacy').sections[12]!.paragraphs.join(' '), lang).toContain(KEPT_SEALED[lang]);
+    expect(en[12]!.paragraphs.join(' ')).not.toContain('only until its mail has gone');
     expect(en[13]!.paragraphs.join(' ')).toContain('A refund deletes the address of its order at once');
     expect(en[13]!.paragraphs.join(' ')).toContain('the stop link in every mail deletes the address everywhere we keep it');
     expect(en[15]!.paragraphs[0]).toContain('delete an email address with the stop link in our mails');

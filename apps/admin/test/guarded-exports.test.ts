@@ -59,6 +59,14 @@ const POLICIES: Readonly<Record<string, 'public' | 'session' | 'write'>> = {
   freezeAction: 'write',
   unfreezePreviewAction: 'session',
   unfreezeAction: 'write',
+  // Voucher batches (step 94d2): make and close as the desk's writes; showing a code is a reveal.
+  batchMakePreviewAction: 'session',
+  batchMakeAction: 'write',
+  batchClosePreviewAction: 'session',
+  batchCloseAction: 'write',
+  voucherRevealAction: 'write',
+  resealPreviewAction: 'session',
+  resealAction: 'write',
   // The abuse watch's Close (step 94c5): a write to the panel's own database, audited.
   closeWatchAction: 'write',
   startAddPasskeyAction: 'write',

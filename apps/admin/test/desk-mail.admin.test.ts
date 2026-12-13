@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { openAdminSeal } from '@lablo/crypto';
 import type { MailSetup, MainDb } from '@lablo/web/admin';
 import { CountChanged, createMainDb, isMemorySender, reissueOrderIn, sealCode } from '@lablo/web/admin';
 import { PrismaPg } from '@prisma/adapter-pg';
@@ -14,6 +15,7 @@ import { panelMail, resetPanelMail } from '../src/server/mail';
 import { secretHash } from '../src/server/secrets';
 import { SESSION_COOKIE, STEP_UP_MS } from '../src/server/session';
 import { asRole, RUNTIME_ROLE } from './admin-db';
+import { DEV_PAIR, devOpened, PROD_PAIR, sealSecret } from './seal-keys';
 
 /**
  * The desk's reissue and code mail (RELAY step 94b3) through the actions and the one wrapper,
@@ -137,6 +139,8 @@ beforeEach(async () => {
   live.main = panel;
   request.origin = SITE.origin;
   vi.stubEnv('VERCEL', '');
+  // A local database: the site's seal takes the dev key (apps/web's `sealsAsProduction`).
+  vi.stubEnv('DATABASE_URL', mainUrl);
   vi.stubEnv('LABLO_MAIL_SECRET', MAIL_SECRET);
   vi.stubEnv('LABLO_SITE_ORIGIN', 'https://lablo.example');
   resetPanelMail();
@@ -206,7 +210,17 @@ describe('reissue a website order’s code (step 94b3)', () => {
     expect(await voucher(OLD_CODE)).toMatchObject({ uses: 1, maxUses: 1 });
     expect(await buyer(OLD_BUYER.id)).toStrictEqual({ sealedCode: null, lostTokenHash: null, lostLinkAt: null, mailedAt: ago(30), mailTries: 0 });
     expect(outbox().sentTo(OLD_BUYER.email)).toStrictEqual([]);
-    await expectAudited('order.reissue', `order ${OLD}`, { codes: 1, buyerRows: 1 }, 'ok', { counts: { codes: 1, buyerRows: 1 } }, [code]);
+    // The new code is sealed for the panel on both rows (step 94d1, finding 8), written as `lablo_admin`:
+    // off Vercel with a local database, under the dev key, which alone opens it.
+    const sealedVoucher = await owner.voucher.findUnique({ where: { codeHash: sha(code) }, select: { sealedCode: true, sealKeyId: true } });
+    const sealedOrder = await owner.webOrder.findUnique({ where: { id: OLD }, select: { adminSealedCode: true, adminSealKeyId: true } });
+    const devId = sealSecret(DEV_PAIR).id;
+    expect(sealedVoucher?.sealKeyId).toBe(devId);
+    expect(sealedOrder?.adminSealKeyId).toBe(devId);
+    expect(devOpened(sealedVoucher?.sealedCode ?? null)).toBe(code);
+    expect(devOpened(sealedOrder?.adminSealedCode ?? null)).toBe(code);
+    expect(openAdminSeal(sealedVoucher?.sealedCode ?? '', [{ ...sealSecret(PROD_PAIR), id: devId }])).toStrictEqual({ refused: 'corrupt' });
+    await expectAudited('order.reissue', `order ${OLD}`, { codes: 1, buyerRows: 1 }, 'ok', { counts: { codes: 1, buyerRows: 1 } }, [code, sealedVoucher?.sealedCode ?? code, sealedOrder?.adminSealedCode ?? code]);
   });
 
   it('and mails the new code to an order paid 30 days ago, in the buyer’s language, as "Lost your code?" does', async () => {

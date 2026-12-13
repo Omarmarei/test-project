@@ -52,10 +52,19 @@ database work); the routes the TVs call are in [web.md](web.md) "The licence rou
   | `lock` | no licence: the TV's trial ends at once (its lock-on date moves 365 days back) | a reviewer, or a beta tester, who must see the lock |
 
 - **A code** is 12 characters of Crockford's alphabet (0–9 and A–Z without I, L, O and U), about
-  60 random bits. The CLI prints each once; the server keeps its SHA-256 only, so a lost code is
-  gone: make another and close the old one (`refund --voucher`). A website order's lost code has
-  its own command, `reissue` (below). The CLI reads a typed code as the TV does: spaces and dashes
-  dropped, lower case as upper, I and L as 1, O as 0.
+  60 random bits. The CLI prints each once. The server keeps its SHA-256, which is all a redeem
+  reads, and (since step 94d) the code sealed to the admin panel's key: only the panel can show it
+  again, with a step-up ([admin.md](admin.md) "The seal key"). A code made before 94d, or while
+  production listed no seal key, is kept by its hash only, so if lost it is gone: make another
+  and close the old one (`refund --voucher`). A website order's lost code has its own command,
+  `reissue` (below). The CLI reads a typed code as the TV does: spaces and dashes dropped, lower
+  case as upper, I and L as 1, O as 0.
+- **Batches** (step 94d): every code is made in a batch, a row with its kind, count, uses, name
+  and an optional redeem-by day. The CLI's `voucher` makes one named "Made with the CLI"; the
+  panel's `/batches` makes named ones, prints their cards, gives their CSV, and closes a batch or
+  one code. A website order's code has no batch. **Redeem-by:** a batch's codes redeem until the
+  end of that day anywhere on earth (UTC−12); after it a TV gets `expired` (410), except a TV
+  that redeemed a `home`, `one` or `pass` code already, which gets its licence again (`given`).
 - **Uses:** one TV uses a `home`, `one` or `pass` code once (the same TV again gets its token and
   uses nothing more). A `lock` code uses a use at every redeem, the same TV's too, because it
   writes no licence to find again.
@@ -68,7 +77,9 @@ database work); the routes the TVs call are in [web.md](web.md) "The licence rou
 - **Store reviewers** (the tickets promise "a voucher code that unlocks the full app, and another
   that shows the locked state"): for each submission, a `lock` code and a `home` code, a few
   uses each (`--uses 5`). The form's "Voucher Code" field says which is which, and that the lock
-  code goes first. If a code leaks, take it back with `refund --voucher`.
+  code goes first. If a code leaks, take it back with `refund --voucher`. In the admin panel
+  (step 94d3), `/batches` › "Store reviewer kit" makes each as its own batch (one code, 5 uses),
+  shown once; reveal it again later on the batch's page, and close the batch when the review is over.
 - **Where a TV takes a code** (step 74a3): Settings › Licence › "Buy a licence" › "I have a
   voucher", or the lock card's Buy › "I have a voucher". On a TV with no store yet (Tizen and
   webOS until steps 76a and 75a) the Buy screen says so and still takes codes. A `home`, `one` or

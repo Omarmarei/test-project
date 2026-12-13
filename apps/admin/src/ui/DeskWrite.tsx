@@ -10,10 +10,16 @@
  *
  * An erase (step 94b4) warns before it of licences not refunded and of a recent payment, and its
  * answer is the receipt; the page isn't reloaded after it (its household is gone).
+ *
+ * A new batch's answer carries its codes (step 94d2): listed here once, with the batch's link.
  */
 import { useRouter } from 'next/navigation';
 import { useState } from 'react';
 import {
+  batchCloseAction,
+  batchClosePreviewAction,
+  batchMakeAction,
+  batchMakePreviewAction,
   blockAction,
   blockPreviewAction,
   codeMailAction,
@@ -30,6 +36,8 @@ import {
   reissuePreviewAction,
   removalsResetAction,
   removalsResetPreviewAction,
+  resealAction,
+  resealPreviewAction,
   seatRemoveAction,
   seatRemovePreviewAction,
   unblockAction,
@@ -59,6 +67,9 @@ const CALLS: Readonly<Record<WriteName, { readonly preview: Call<PreviewAnswer>;
   unblock: { preview: unblockPreviewAction, write: unblockAction },
   freeze: { preview: freezePreviewAction, write: freezeAction },
   unfreeze: { preview: unfreezePreviewAction, write: unfreezeAction },
+  make: { preview: batchMakePreviewAction, write: batchMakeAction },
+  batchClose: { preview: batchClosePreviewAction, write: batchCloseAction },
+  reseal: { preview: resealPreviewAction, write: resealAction },
 };
 
 const words = WORDS.deskWrite;
@@ -80,6 +91,9 @@ const REASONS: Readonly<Record<Exclude<DoAnswer, { readonly ok: true }>['reason'
   'blob-failed': words.blobFailed,
   frozen: words.frozen,
   already: words.already,
+  'past-date': words.pastDate,
+  'no-keys': words.noKeys,
+  'no-current': words.noCurrent,
 };
 
 /** A code as the site prints it: groups of four. */
@@ -91,6 +105,7 @@ export function DeskWrite({ write, target, label, testId }: { readonly write: Wr
   const [reason, setReason] = useState('');
   const [note, setNote] = useState('');
   const [code, setCode] = useState<string | null>(null);
+  const [made, setMade] = useState<{ readonly batchId: string; readonly codes: readonly string[] } | null>(null);
   const [busy, setBusy] = useState(false);
 
   const countsText = (counts: Counts, done: boolean): string => (Object.values(counts).some((n) => n > 0) ? words.counts(counts, done, write) : words.nothing);
@@ -127,6 +142,7 @@ export function DeskWrite({ write, target, label, testId }: { readonly write: Wr
         const receipt = answer.at === undefined ? '' : ` ${words.receipt(answer.at)}`;
         setNote(`${countsText(answer.counts, true)}${answer.alone.length === 0 ? '' : ` ${words.alone(answer.alone)}`}${mailed}${receipt}`);
         setCode(answer.code ?? null);
+        setMade(answer.batchId === undefined || answer.codes === undefined ? null : { batchId: answer.batchId, codes: answer.codes });
         // An erased household's page has nothing left to show: the receipt stays instead.
         if (write !== 'erase') router.refresh();
       }
@@ -175,6 +191,23 @@ export function DeskWrite({ write, target, label, testId }: { readonly write: Wr
         <p className="admin-status">
           {words.newCode} <code data-testid={`${testId}-code`}>{grouped(code)}</code>
         </p>
+      )}
+      {made === null ? null : (
+        <div className="admin-status">
+          <p>{words.newCodes}</p>
+          <ol data-testid={`${testId}-codes`}>
+            {made.codes.map((one) => (
+              <li key={one}>
+                <code>{grouped(one)}</code>
+              </li>
+            ))}
+          </ol>
+          <p>
+            <a href={`/batch/${made.batchId}`} data-testid={`${testId}-batch`}>
+              {words.toNewBatch}
+            </a>
+          </p>
+        </div>
       )}
     </div>
   );

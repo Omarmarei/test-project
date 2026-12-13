@@ -18,6 +18,8 @@ const COUNT_WORDS: Readonly<Record<string, readonly [string, string]>> = {
   subscribers: ['news sign-up deleted', 'news sign-ups deleted'],
   // Step 94c3b: the erase keeps a payment issue without its household and TV.
   paymentIssues: ['payment issue unlinked', 'payment issues unlinked'],
+  // Step 94d2: a batch closed.
+  batches: ['batch closed', 'batches closed'],
 };
 
 /** A write's own words for a count where they differ from `COUNT_WORDS`' (step 94b3). */
@@ -30,6 +32,14 @@ const WRITE_COUNT_WORDS: Readonly<Record<string, Readonly<Record<string, readonl
   unblock: { tvs: ['TV unblocked', 'TVs unblocked'] },
   freeze: { households: ['household frozen', 'households frozen'], tvs: ['TV seated in it answering blocked', 'TVs seated in it answering blocked'] },
   unfreeze: { households: ['household unfrozen', 'households unfrozen'], tvs: ['TV seated in it answering as before', 'TVs seated in it answering as before'] },
+  // A new batch (step 94d2).
+  make: { codes: ['code made', 'codes made'] },
+  // The seal key's rotation (step 94d3).
+  reseal: {
+    vouchers: ['code re-sealed', 'codes re-sealed'],
+    orders: ['website order’s code re-sealed', 'website orders’ codes re-sealed'],
+    unopened: ['code that didn’t open, left as it was', 'codes that didn’t open, left as they were'],
+  },
 };
 
 export const WORDS = {
@@ -44,6 +54,7 @@ export const WORDS = {
   },
   toEmail: 'Email requests: what we hold about an address, and forgetting it',
   toWatch: 'Abuse watch: shared codes, used-code tries, countries and VPNs',
+  toBatches: 'Activation codes: batches, their codes and who redeemed them',
   email: {
     heading: 'Email requests',
     help: 'Type the address from the request. It travels only in the request’s body, never in a URL, and the audit keeps only its keyed hash. Showing what we hold needs a step-up from the last 5 minutes.',
@@ -187,6 +198,7 @@ export const WORDS = {
       'household-vpn': { title: 'Households with TVs behind a VPN', rule: (days: number): string => `Its TVs seen on a VPN or data-centre address in ${days} days` },
       'tv-countries': { title: 'TVs hopping countries', rule: (days: number): string => `Countries of the TV’s checks in ${days} days` },
       'failed-codes': { title: 'TVs trying many codes', rule: (): string => 'Codes it tried that redeemed nothing, ever' },
+      'batch-burst': { title: 'Batches redeemed unusually fast', rule: (hours: number): string => `Codes of a batch redeemed within ${hours} hours of its latest redeem, when that is over half of the batch` },
     },
     holders: 'Held by:',
     noHolders: 'No licence of it is held.',
@@ -203,6 +215,75 @@ export const WORDS = {
     noVoucher: 'No voucher row for its code.',
     buyerHeading: 'Its buyer email',
     noBuyer: 'No buyer email.',
+  },
+  batches: {
+    heading: 'Activation codes',
+    help: 'Each batch’s codes are kept by their hash and, made since sealing, sealed for this panel: a code is shown again only with a step-up, and the audit names it by its batch and number.',
+    listHeading: 'Batches, newest first',
+    none: 'No batches yet.',
+    columns: ['Name', 'Kind', 'Codes', 'Uses each', 'Redeemed', 'Purpose', 'Redeem by', 'Made', 'Closed'],
+    noBatch: (n: number): string => `Codes with no batch: ${n}`,
+    noBatchHelp: 'Made with the CLI before batches, or a website order’s code that a reissue replaced. Kept by their hash only.',
+    makeHeading: 'Make a batch',
+    kind: 'Kind',
+    kinds: { one: 'One (1 TV)', home: 'Home (5 TVs)', pass: 'Pass (a time-limited licence)', lock: 'Lock (for a store review: ends the TV’s trial at once)' },
+    count: (max: number): string => `How many codes (1 to ${max})`,
+    uses: (max: number): string => `Uses per code: how many TVs may redeem each (1 to ${max})`,
+    name: 'Name',
+    purpose: 'Purpose (optional)',
+    notes: 'Notes (optional)',
+    redeemBy: 'Redeem by (optional): its codes redeem until the end of this day anywhere on earth',
+    make: 'Make the batch (its codes are shown here once)',
+    kitHeading: 'Store reviewer kit',
+    kitHelp:
+      'For a store submission: a lock code and a full-app (Home) code, 5 uses each, each made as its own batch. In the form’s “Voucher Code” field say which is which, and that the lock code goes first. Close the batches once the review is over.',
+    kitLock: 'Make the lock code (shows the locked state)',
+    kitHome: 'Make the full-app code (Home)',
+    sealHeading: 'Seal key',
+    sealHelp:
+      'After a new current key in config/admin-seal.json is live on the site and here, and ADMIN_SEAL_KEYS holds both keys: re-seal every code that still redeems with the new key, then remove the old key from ADMIN_SEAL_KEYS. Running it again is safe; it moves only what is left.',
+    reseal: 'Re-seal the codes on older keys with the current key',
+  },
+  batch: {
+    heading: 'Batch',
+    noBatchHeading: 'Codes with no batch',
+    back: 'All batches',
+    facts: ['Name', 'Kind', 'Codes', 'Uses each', 'Purpose', 'Redeem by', 'Made', 'Closed'],
+    notes: (notes: string): string => `Notes: ${notes}`,
+    countsHeading: 'Counts',
+    counts: ['Unused', 'Redeemed', 'Closed', 'With a refunded licence', 'Failed tries'],
+    codesHeading: 'Codes',
+    codesHelp: 'A close fills a code’s uses, so a closed code shows all its uses taken. A lock code writes no licence: its uses and last time are all it keeps.',
+    noCodes: 'No codes.',
+    columns: ['Number', 'Uses', 'Redeems', 'Last used', 'Failed tries', 'State', 'Code', 'Close'],
+    hashColumn: 'Code hash',
+    open: 'open',
+    usedUp: 'used up',
+    closed: (at: string): string => `closed ${at}`,
+    pastDate: 'past its date',
+    refunded: 'refunded',
+    notSealed: 'made before sealing',
+    redeem: (at: string): string => at,
+    close: 'Close this batch (each code with uses left stops redeeming; the licences given stay)',
+    closeCode: 'Close',
+    codeOf: (index: number): string => `batch code #${index}`,
+    exportHeading: 'Download and print',
+    exportHelp: 'Each shows the codes, so each needs a step-up from the last 5 minutes (Security) and writes an audit row with how many codes it showed. The CSV has every code; the cards only the codes that still redeem.',
+    csv: 'Download the codes (CSV)',
+    cardsEn: 'Printable cards (English)',
+    cardsAr: 'Printable cards (Arabic)',
+  },
+  reveal: {
+    show: 'Show the code',
+    shown: 'The code (not kept on this page once you leave):',
+    reasons: {
+      'bad-input': 'That didn’t work. Try again.',
+      'not-found': 'No such code.',
+      'not-sealed': 'This code was made before sealing: only its hash is kept.',
+      'no-keys': 'The panel’s seal keys aren’t set (ADMIN_SEAL_KEYS in Vercel), so no code can be shown.',
+      'key-gone': 'The key this code was sealed with is gone from ADMIN_SEAL_KEYS: the code still redeems, but can’t be shown.',
+      corrupt: 'This code’s seal doesn’t open to it: it can’t be shown.',
+    },
   },
   deskWrite: {
     preview: 'Preview',
@@ -227,6 +308,9 @@ export const WORDS = {
       ...((notes.paidLicences ?? 0) > 0 ? [`${notes.paidLicences} of its licences aren’t refunded: erasing deletes the only record of those sales here (the store, kind and dates).`] : []),
       ...((notes.recentPayments ?? 0) > 0 ? ['A payment was started in the last 7 days. If it is paid after the erase, Paymentwall’s message finds no household and is sent again every 30 minutes.'] : []),
       ...((notes.frozenHousehold ?? 0) > 0 ? ['Its household is frozen: this TV answers “blocked” until the household is unfrozen, whatever its own block says.'] : []),
+      ...((notes.lostKey ?? 0) > 0
+        ? [`${notes.lostKey} ${notes.lostKey === 1 ? 'code that still redeems is' : 'codes that still redeem are'} sealed with a key the panel doesn’t hold: ${notes.lostKey === 1 ? 'it stays' : 'they stay'} as before, still redeem${notes.lostKey === 1 ? 's' : ''}, and can’t be shown.`]
+        : []),
       ...((notes.blockedTvs ?? 0) > 0 ? [`${notes.blockedTvs} of its TVs ${notes.blockedTvs === 1 ? 'is' : 'are'} blocked on ${notes.blockedTvs === 1 ? 'its' : 'their'} own: ${notes.blockedTvs === 1 ? 'it answers' : 'they answer'} “blocked” after an unfreeze too.`] : []),
     ],
     receipt: (at: string): string => `Receipt: erased ${at.slice(0, 16).replace('T', ' ')} UTC. A TV that still holds the Lablo code can make the household again.`,
@@ -241,6 +325,11 @@ export const WORDS = {
         .map(([key, n]) => `${n} ${(WRITE_COUNT_WORDS[write]?.[key] ?? COUNT_WORDS[key])?.[n === 1 ? 0 : 1] ?? key}`)
         .join(', ')}.`,
     newCode: 'The new code, shown only now (write it down or copy it before you leave):',
+    newCodes: 'The new codes, shown only now (copy them before you leave; each can be shown again with a step-up):',
+    toNewBatch: 'Open the batch',
+    pastDate: 'That redeem-by day has ended: pick a later one.',
+    noKeys: 'The seal keys (ADMIN_SEAL_KEYS) aren’t set for the panel in Vercel: no code can be opened.',
+    noCurrent: 'No current seal key that the panel holds: config/admin-seal.json must name a current key (deployed), and ADMIN_SEAL_KEYS must hold its secret.',
     mailSent: 'The new code was mailed to the buyer.',
     mailFailed: 'The mail with the new code failed: give the buyer the code another way.',
     refunded: 'The order is refunded: there is no code to reissue.',

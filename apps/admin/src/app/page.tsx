@@ -3,7 +3,7 @@ import { requirePageSession } from '../server/guarded';
 import { DeskSearch } from '../ui/DeskSearch';
 import { WORDS } from '../ui/words';
 
-/** The panel's home (RELAY steps 94a1, 94a3, 94a4, 94b1, 94c5): signed in, who Access let in and how, the desk's search and the abuse watch's link; without a session, /login. */
+/** The panel's home (RELAY steps 94a1, 94a3, 94a4, 94b1, 94c5, 94d2): signed in, who Access let in and how, the desk's search and the abuse watch's link; without a session, /login. */
 export default async function Home() {
   const session = await requirePageSession();
   const email = (await headers()).get('x-admin-email') ?? '';
@@ -25,6 +25,11 @@ export default async function Home() {
       <p>
         <a href="/watch" data-testid="to-watch">
           {WORDS.toWatch}
+        </a>
+      </p>
+      <p>
+        <a href="/batches" data-testid="to-batches">
+          {WORDS.toBatches}
         </a>
       </p>
       <DeskSearch />

@@ -31,6 +31,20 @@ const DESK_GRANTS = [
   // 94c3a: the erase keeps a payment issue but clears whose it was.
   'PaymentIssue.householdId UPDATE',
   'PaymentIssue.tvIdHash UPDATE',
+  // 94d1 (`20261213120000_voucher_batches`): a reissue seals its new code for the panel, on the
+  // new voucher and on the order.
+  'Voucher.sealedCode INSERT',
+  'Voucher.sealKeyId INSERT',
+  'WebOrder.adminSealedCode UPDATE',
+  'WebOrder.adminSealKeyId UPDATE',
+  // 94d2: make a batch (its row; its codes' batch, number and date), close a batch or a code.
+  ...['id', 'kind', 'count', 'maxUses', 'name', 'purpose', 'notes', 'redeemBy', 'createdAt'].map((column) => `VoucherBatch.${column} INSERT`),
+  'VoucherBatch.closedAt UPDATE',
+  ...['batchId', 'index', 'redeemBy'].map((column) => `Voucher.${column} INSERT`),
+  'Voucher.closedAt UPDATE',
+  // 94d3: the key rotation re-seals a voucher's code (an order's columns are 94d1's above).
+  'Voucher.sealedCode UPDATE',
+  'Voucher.sealKeyId UPDATE',
 ].sort();
 /** The tables `lablo_admin` may delete rows from. */
 const DESK_DELETES = ['BuyerMail', 'BuyerReminder', 'Household', 'Licence', 'PaymentStart', 'Seat', 'Subscriber', 'SyncSlot'];
@@ -38,7 +52,7 @@ const DESK_DELETES = ['BuyerMail', 'BuyerReminder', 'Household', 'Licence', 'Pay
  * The tables it may insert into, on some columns only: `INSERT … DEFAULT VALUES` names no column,
  * so Postgres lets it through on any column's grant, and the row's NOT NULL key refuses it (23502).
  */
-const DESK_INSERTS = ['Voucher'];
+const DESK_INSERTS = ['Voucher', 'VoucherBatch'];
 let raw: pg.Client;
 
 beforeAll(async () => {
@@ -186,6 +200,40 @@ describe('the lablo_admin role (RELAY step 94a2)', () => {
     ['an erased payment issue’s owners', 'UPDATE "PaymentIssue" SET "householdId" = NULL, "tvIdHash" = NULL WHERE false', 'UPDATE "PaymentIssue" SET "refHash" = "refHash" WHERE false'],
     ['reading payment issues, and no new or deleted one', 'SELECT "kind", "store", "at" FROM "PaymentIssue" WHERE false', 'DELETE FROM "PaymentIssue" WHERE false'],
   ])('94c3a grants %s, and nothing beside it', async (_what, granted, beside) => {
+    expect(await asAdmin(granted)).toBeNull();
+    expect(await asAdmin(beside)).toBe('42501');
+  });
+
+  it.each([
+    [
+      'a new batch’s row',
+      `INSERT INTO "VoucherBatch" ("id", "kind", "count", "maxUses", "name", "purpose", "notes", "redeemBy", "createdAt") SELECT 'b', 'one', 1, 1, 'n', NULL, NULL, NULL, now() WHERE false`,
+      `INSERT INTO "VoucherBatch" ("id", "kind", "count", "maxUses", "name", "closedAt") SELECT 'b', 'one', 1, 1, 'n', now() WHERE false`,
+    ],
+    ['a batch’s close', 'UPDATE "VoucherBatch" SET "closedAt" = now() WHERE false', 'UPDATE "VoucherBatch" SET "name" = "name" WHERE false'],
+    [
+      'a batch code’s voucher',
+      `INSERT INTO "Voucher" ("codeHash", "kind", "maxUses", "uses", "createdAt", "failedTries", "batchId", "index", "redeemBy", "sealedCode", "sealKeyId") SELECT 'x', 'one', 1, 0, now(), 0, 'b', 1, NULL, NULL, NULL WHERE false`,
+      `INSERT INTO "Voucher" ("codeHash", "kind", "maxUses", "lastUsedAt") SELECT 'x', 'one', 1, now() WHERE false`,
+    ],
+    ['a code’s close', 'UPDATE "Voucher" SET "uses" = "maxUses", "closedAt" = now() WHERE false', 'UPDATE "Voucher" SET "lastUsedAt" = now() WHERE false'],
+  ])('94d2 grants %s, and nothing beside it', async (_what, granted, beside) => {
+    expect(await asAdmin(granted)).toBeNull();
+    expect(await asAdmin(beside)).toBe('42501');
+  });
+
+  it.each([
+    [
+      'a voucher’s re-seal, where its seal is still the old one',
+      `UPDATE "Voucher" SET "sealedCode" = 's', "sealKeyId" = 'k' WHERE "codeHash" = 'x' AND "sealedCode" = 'o' AND "uses" < "maxUses"`,
+      'UPDATE "Voucher" SET "redeemBy" = NULL WHERE false',
+    ],
+    [
+      'an order’s re-seal, where its seal is still the old one',
+      `UPDATE "WebOrder" SET "adminSealedCode" = 's', "adminSealKeyId" = 'k' WHERE "id" = 'o' AND "adminSealedCode" = 'o'`,
+      'UPDATE "WebOrder" SET "paidAt" = "paidAt" WHERE false',
+    ],
+  ])('94d3 grants %s, and nothing beside it', async (_what, granted, beside) => {
     expect(await asAdmin(granted)).toBeNull();
     expect(await asAdmin(beside)).toBe('42501');
   });

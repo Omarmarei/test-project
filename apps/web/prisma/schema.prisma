@@ -328,7 +328,43 @@ model Voucher {
   /// Redemptions of this code that were refused (used up, or for a TV it doesn't fit), step 94c's
   /// abuse flag. A code that doesn't exist is counted on the TV (`Trial.failedCodes`).
   failedTries Int     @default(0)
+  /// Its batch (step 94d1; null for a website order's code and for codes made before batches) and
+  /// its number there from 1 (CHECK `Voucher_batch_index`: both or neither).
+  batchId   String?
+  batch     VoucherBatch? @relation(fields: [batchId], references: [id])
+  index     Int?
+  /// The instant after which it no longer redeems (the end of its last day anywhere on earth); null: no date.
+  redeemBy  DateTime?
+  /// The code sealed for the admin panel (`@lablo/crypto`'s admin seal) and its key's id, both or
+  /// neither (CHECK `Voucher_sealed`); null for a code made before sealing, or while production
+  /// lists no seal key (`admin-seal.ts`).
+  sealedCode String?
+  sealKeyId  String?
+  /// Its last redeem (a `lock` code's too, which writes no licence) and when the panel closed it.
+  lastUsedAt DateTime?
+  closedAt   DateTime?
   licences  Licence[]
+
+  @@unique([batchId, index])
+}
+
+/// A batch of vouchers made at once (step 94d1: the CLI's `voucher` command, the panel's batches).
+model VoucherBatch {
+  /// 16 random bytes, base64url.
+  id        String    @id
+  /// The kind every code of it has (CHECK `VoucherBatch_kind`).
+  kind      String
+  /// How many codes it has, and the uses each code allows (CHECK `VoucherBatch_counts`).
+  count     Int
+  maxUses   Int
+  name      String
+  purpose   String?
+  notes     String?
+  /// The instant after which its codes no longer redeem; null: no date.
+  redeemBy  DateTime?
+  createdAt DateTime  @default(now())
+  closedAt  DateTime?
+  vouchers  Voucher[]
 }
 
 /// An order on our website (RELAY step 78w2): a paid code, sold through Paymentwall's web widget.
@@ -353,6 +389,10 @@ model WebOrder {
   /// country's `LABLO_WEB_PRICES` entry had `lock: true` at the order; null: the code redeems
   /// anywhere. Written with the row, never changed (CHECK `WebOrder_lockedTo_country`: two capital letters).
   lockedTo   String?
+  /// The order's code sealed for the admin panel and its key's id, both or neither (step 94d1,
+  /// CHECK `WebOrder_admin_sealed`); copied to its `Voucher` row when paid, re-sealed by a reissue.
+  adminSealedCode String?
+  adminSealKeyId  String?
   buyerMail  BuyerMail?
 
   @@index([createdAt])

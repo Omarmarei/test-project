@@ -5,8 +5,10 @@
  * licence by its store and its reference's hash, a household by its id. They never see a source a
  * hash came from that the caller didn't hand them, and they write no log.
  */
+import { toBase64Url } from '@lablo/crypto';
 import { voucherCode } from '@lablo/protocol';
 import type { Prisma, PrismaClient } from '../src/generated/prisma/client';
+import { panelSeal } from '../src/server/admin-seal';
 import type { VoucherKind } from '../src/server/licence';
 import { voucherHash } from '../src/server/licence';
 import type { LicenceRow, WebOrderFound } from '../src/server/reissue';
@@ -39,9 +41,40 @@ export type ReceiptStore = (typeof RECEIPT_STORES)[number];
 /** A licence by its store's reference (hashed as the purchase kept it), or by its number. */
 export type LicenceRef = { readonly by: 'receipt'; readonly store: ReceiptStore; readonly ref: string } | { readonly by: 'licence'; readonly id: bigint };
 
-/** Writes the vouchers: each code's hash, none of the codes. */
-export async function makeVouchers(client: PrismaClient, codes: readonly string[], kind: VoucherKind, uses: number, now: number): Promise<void> {
-  await client.voucher.createMany({ data: codes.map((code) => ({ codeHash: voucherHash(code), kind, maxUses: uses, uses: 0, createdAt: new Date(now) })) });
+/** A voucher batch's id: 16 random bytes, base64url (a text id: `lablo_admin` needs no sequence's USAGE). */
+export function newBatchId(random: (n: number) => Uint8Array): string {
+  return toBase64Url(random(16));
+}
+
+/** The name a batch the CLI makes gets (the panel's batches are named by Omar). */
+export const CLI_BATCH_NAME = 'Made with the CLI';
+
+/** A batch's row as `makeVouchers` writes it (the CLI's: its name `CLI_BATCH_NAME`, no purpose, notes or date). */
+export interface BatchRow {
+  readonly id: string;
+  readonly kind: VoucherKind;
+  readonly maxUses: number;
+  readonly name: string;
+  readonly purpose?: string | null;
+  readonly notes?: string | null;
+  readonly redeemBy?: Date | null;
+}
+
+/**
+ * Writes the vouchers as one batch (step 94d1: a CLI batch is a batch), in one transaction: the
+ * batch's row, then each code's hash, its number in the batch from 1, the batch's redeem-by date
+ * and its seal for the admin panel (`admin-seal.ts`; none while production lists no seal key).
+ * Never a code itself. The seals are made before the transaction starts (step 94d2, review 10).
+ */
+export async function makeVouchers(client: PrismaClient, codes: readonly string[], batch: BatchRow, now: number): Promise<void> {
+  const at = new Date(now);
+  const { id: batchId, kind, maxUses } = batch;
+  const redeemBy = batch.redeemBy ?? null;
+  const rows = codes.map((code, i) => ({ codeHash: voucherHash(code), kind, maxUses, uses: 0, createdAt: at, batchId, index: i + 1, ...(redeemBy === null ? {} : { redeemBy }), ...panelSeal(code) }));
+  await client.$transaction([
+    client.voucherBatch.create({ data: { id: batchId, kind, count: codes.length, maxUses, name: batch.name, purpose: batch.purpose ?? null, notes: batch.notes ?? null, redeemBy, createdAt: at } }),
+    client.voucher.createMany({ data: rows }),
+  ]);
 }
 
 export interface VoucherFound {
@@ -190,12 +223,13 @@ export async function voucherScope(client: PrismaClient, codeHash: string): Prom
 
 /**
  * Takes a voucher back by its code's hash, in the caller's transaction: it is closed first
- * (`uses = maxUses`, so a redeem waiting on its row finds it used up), then every licence it gave
+ * (`uses = maxUses`, so a redeem waiting on its row finds it used up; `closedAt` tells it from a
+ * code used up, step 94d2, and a code closed before keeps its date), then every licence it gave
  * is refunded at `now` (one refunded already keeps its date), then a website order's buyer row for
  * this code is deleted (step 87b1). Throws `CountChanged` when a count differs from `expected`'s.
  */
 export async function revokeVoucherIn(tx: MainTx, codeHash: string, now: number, expected: VoucherCounts | null): Promise<VoucherCounts> {
-  const vouchers = counted('vouchers', expected?.vouchers, await tx.$executeRaw`UPDATE "Voucher" SET "uses" = "maxUses" WHERE "codeHash" = ${codeHash}`);
+  const vouchers = counted('vouchers', expected?.vouchers, await tx.$executeRaw`UPDATE "Voucher" SET "uses" = "maxUses", "closedAt" = COALESCE("closedAt", ${new Date(now)}) WHERE "codeHash" = ${codeHash}`);
   const refunded = await tx.licence.updateMany({ where: { voucherHash: codeHash, refundedAt: null }, data: { refundedAt: new Date(now) } });
   const licences = counted('licences', expected?.licences, refunded.count);
   const gone = await tx.buyerMail.deleteMany({ where: { order: { is: { codeHash } } } });

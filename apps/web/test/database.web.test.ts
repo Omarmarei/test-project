@@ -69,7 +69,7 @@ describe('the migrations', () => {
 });
 
 describe('the tables', () => {
-  it('are the four of architecture.md §3.2, the licence’s five (ADR-016 §G), the remote’s codes (ADR-017), the website’s orders (step 78w2), sync’s slots (ADR-018), the email updates’ subscribers (step 83c), the buyer’s mails and reminders (step 87a1), the payment starts (step 90b1), a TV’s countries (step 94c1) and the payment issues (step 94c3a), plus Prisma’s own', async () => {
+  it('are the four of architecture.md §3.2, the licence’s five (ADR-016 §G), the remote’s codes (ADR-017), the website’s orders (step 78w2), sync’s slots (ADR-018), the email updates’ subscribers (step 83c), the buyer’s mails and reminders (step 87a1), the payment starts (step 90b1), a TV’s countries (step 94c1), the payment issues (step 94c3a) and the voucher batches (step 94d1), plus Prisma’s own', async () => {
     const { rows } = await raw.query<{ table_name: string }>(
       "SELECT table_name FROM information_schema.tables WHERE table_schema = 'public' ORDER BY table_name",
     );
@@ -91,6 +91,7 @@ describe('the tables', () => {
       'Trial',
       'TvCountry',
       'Voucher',
+      'VoucherBatch',
       'WebOrder',
       '_prisma_migrations',
     ]);
@@ -127,10 +128,19 @@ describe('the tables', () => {
     const { rows } = await raw.query<{ table_name: string; column_name: string }>(
       "SELECT table_name, column_name FROM information_schema.columns WHERE table_schema = 'public' AND table_name <> '_prisma_migrations'",
     );
-    // The two exceptions: a support code, which the TV shows on screen (step 33d1); a buyer's code
-    // until its mail goes, sealed with a key from the mail secret (step 87a1, `server/seal.ts`).
+    // The exceptions: a support code, which the TV shows on screen (step 33d1); a buyer's code
+    // until its mail goes, sealed with a key from the mail secret (step 87a1, `server/seal.ts`);
+    // a voucher's and an order's code sealed for the admin panel, which only the panel's secret
+    // key opens (step 94d1, `server/admin-seal.ts`), and the id of the public key that sealed it.
     // The guard reads names only, so each one that can be read back is named here.
-    expect(rows.filter((row) => plainSecretColumn(row.column_name)).map((row) => `${row.table_name}.${row.column_name}`).sort()).toStrictEqual(['BuyerMail.sealedCode', 'DiagReport.code']);
+    expect(rows.filter((row) => plainSecretColumn(row.column_name)).map((row) => `${row.table_name}.${row.column_name}`).sort()).toStrictEqual([
+      'BuyerMail.sealedCode',
+      'DiagReport.code',
+      'Voucher.sealKeyId',
+      'Voucher.sealedCode',
+      'WebOrder.adminSealKeyId',
+      'WebOrder.adminSealedCode',
+    ]);
   });
 
   it('give the licence’s five exactly the columns ADR-016 §G lists (RELAY step 71a)', async () => {
@@ -147,14 +157,17 @@ describe('the tables', () => {
     expect(columns('Seat')).toStrictEqual(['id', 'householdId', 'tvIdHash', 'labelNonce', 'labelCt', 'addedAt', 'seenAt'].sort());
     // `coveredTvIdHash` from step 90b1 (decision 20): the TV a One covers; `PaymentStart` names it where the payment can't.
     expect(columns('Licence')).toStrictEqual(['id', 'householdId', 'tvIdHash', 'kind', 'until', 'store', 'receiptHash', 'voucherHash', 'coveredTvIdHash', 'refundedAt', 'createdAt'].sort());
-    expect(columns('Voucher')).toStrictEqual(['codeHash', 'kind', 'maxUses', 'uses', 'createdAt', 'failedTries'].sort());
+    // Step 94d1: its batch and number there, its redeem-by instant, its seal for the admin panel and its key, its last use and its close.
+    const batched = ['batchId', 'index', 'redeemBy', 'sealedCode', 'sealKeyId', 'lastUsedAt', 'closedAt'];
+    expect(columns('Voucher')).toStrictEqual(['codeHash', 'kind', 'maxUses', 'uses', 'createdAt', 'failedTries', ...batched].sort());
+    expect(columns('VoucherBatch')).toStrictEqual(['id', 'kind', 'count', 'maxUses', 'name', 'purpose', 'notes', 'redeemBy', 'createdAt', 'closedAt'].sort());
     expect(columns('PaymentStart')).toStrictEqual(['householdId', 'tvIdHash', 'createdAt'].sort());
   });
 
-  it('give the website’s orders no buyer field: an id, a kind, two hashes, three dates and the country a code is locked to (RELAY steps 78w2, 90e)', async () => {
+  it('give the website’s orders no buyer field: an id, a kind, two hashes, three dates, the country a code is locked to and its seal for the admin panel (RELAY steps 78w2, 90e, 94d1)', async () => {
     const { rows } = await raw.query<{ table_name: string; column_name: string }>("SELECT table_name, column_name FROM information_schema.columns WHERE table_schema = 'public'");
     const columns = rows.filter((row) => row.table_name === 'WebOrder').map((row) => row.column_name).sort();
-    expect(columns).toStrictEqual(['id', 'kind', 'codeHash', 'refHash', 'createdAt', 'paidAt', 'refundedAt', 'lockedTo'].sort());
+    expect(columns).toStrictEqual(['id', 'kind', 'codeHash', 'refHash', 'createdAt', 'paidAt', 'refundedAt', 'lockedTo', 'adminSealedCode', 'adminSealKeyId'].sort());
   });
 });
 
@@ -413,6 +426,31 @@ describe('the licence tables (RELAY step 71a, ADR-016 §G)', () => {
     expect(await refusal(VOUCHER, [hash('y'), 'one', 1])).toStrictEqual({});
     expect((await client.voucher.findUniqueOrThrow({ where: { codeHash: hash('y') } })).uses).toBe(0);
     await expect(client.voucher.create({ data: { codeHash: hash('y'), kind: 'one', maxUses: 1 } })).rejects.toMatchObject({ code: 'P2002' });
+  });
+
+  it('refuse a batch of another kind or no codes, a voucher with half a batch place or half a seal, a number twice in a batch, and an order with half a seal (step 94d1)', async () => {
+    const BATCH = 'INSERT INTO "VoucherBatch" ("id", "kind", "count", "maxUses", "name") VALUES ($1, $2, $3, $4, \'test\')';
+    expect(await refusal(BATCH, ['b-other', 'lifetime', 1, 1])).toStrictEqual({ code: '23514', constraint: 'VoucherBatch_kind' });
+    expect(await refusal(BATCH, ['b-none', 'one', 0, 1])).toStrictEqual({ code: '23514', constraint: 'VoucherBatch_counts' });
+    expect(await refusal(BATCH, ['b-nouse', 'one', 1, 0])).toStrictEqual({ code: '23514', constraint: 'VoucherBatch_counts' });
+    for (const kind of ['one', 'home', 'pass', 'lock']) expect(await refusal(BATCH, [`b-${kind}`, kind, 2, 1]), kind).toStrictEqual({});
+    await client.voucherBatch.create({ data: { id: 'b-db', kind: 'one', count: 2, maxUses: 1, name: 'test' } });
+    const PLACED = 'INSERT INTO "Voucher" ("codeHash", "kind", "maxUses", "batchId", "index") VALUES ($1, \'one\', 1, $2, $3)';
+    expect(await refusal(PLACED, [hash('b1'), 'b-db', null])).toStrictEqual({ code: '23514', constraint: 'Voucher_batch_index' });
+    expect(await refusal(PLACED, [hash('b1'), null, 1])).toStrictEqual({ code: '23514', constraint: 'Voucher_batch_index' });
+    expect(await refusal(PLACED, [hash('b1'), 'b-db', 0])).toStrictEqual({ code: '23514', constraint: 'Voucher_batch_index' });
+    expect(await refusal(PLACED, [hash('b1'), 'b-missing', 1])).toStrictEqual({ code: '23503', constraint: 'Voucher_batchId_fkey' });
+    await client.voucher.create({ data: { codeHash: hash('b1'), kind: 'one', maxUses: 1, batchId: 'b-db', index: 1 } });
+    expect(await refusal(PLACED, [hash('b2'), 'b-db', 1])).toStrictEqual({ code: '23505', constraint: 'Voucher_batchId_index_key' });
+    expect(await refusal(PLACED, [hash('b2'), 'b-db', 2])).toStrictEqual({});
+    const SEALED = 'INSERT INTO "Voucher" ("codeHash", "kind", "maxUses", "sealedCode", "sealKeyId") VALUES ($1, \'one\', 1, $2, $3)';
+    expect(await refusal(SEALED, [hash('s1'), 's1.x', null])).toStrictEqual({ code: '23514', constraint: 'Voucher_sealed' });
+    expect(await refusal(SEALED, [hash('s1'), null, 'XB1doTwzHz0'])).toStrictEqual({ code: '23514', constraint: 'Voucher_sealed' });
+    expect(await refusal(SEALED, [hash('s1'), 's1.x', 'XB1doTwzHz0'])).toStrictEqual({});
+    const ORDER_SEAL = 'INSERT INTO "WebOrder" ("id", "kind", "codeHash", "adminSealedCode", "adminSealKeyId") VALUES ($1, \'one\', $2, $3, $4)';
+    expect(await refusal(ORDER_SEAL, [`o${'a'.repeat(31)}9`, hash('Q'), 's1.x', null])).toStrictEqual({ code: '23514', constraint: 'WebOrder_admin_sealed' });
+    expect(await refusal(ORDER_SEAL, [`o${'a'.repeat(31)}9`, hash('Q'), null, 'XB1doTwzHz0'])).toStrictEqual({ code: '23514', constraint: 'WebOrder_admin_sealed' });
+    expect(await refusal(ORDER_SEAL, [`o${'a'.repeat(31)}9`, hash('Q'), 's1.x', 'XB1doTwzHz0'])).toStrictEqual({});
   });
 
   it('refuse to delete a row another one stands on: a seated TV, a household with a seat or a licence, a used voucher', async () => {

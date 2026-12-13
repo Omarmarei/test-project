@@ -15,8 +15,16 @@
  * audit holds the order's id and the mail's outcome, never the code.
  */
 import { randomBytes } from 'node:crypto';
-import type { DeskMailOutcome, LicenceRef, MailSetup, MainDb, MainTx, ReceiptStore, WebOrderFound } from '@lablo/web/admin';
+import type { BatchPlan, DeskMailOutcome, LicenceRef, MailSetup, MainDb, MainTx, ReceiptStore, WebOrderFound } from '@lablo/web/admin';
 import {
+  BATCH_MAX,
+  BATCH_USES_MAX,
+  batchCloseScope,
+  closeBatchIn,
+  makeBatch,
+  newBatchId,
+  redeemByEnd,
+  VOUCHER_KINDS,
   BlobDeleteFailed,
   blockScope,
   CountChanged,
@@ -56,6 +64,8 @@ import { panelBlobs } from './blobs';
 import type { AdminTx } from './db';
 import { DESK_KEY } from './desk';
 import { panelMail } from './mail';
+import type { ResealPlan, ResealRefusal } from './reseal';
+import { panelResealSetup, resealCodes, resealCounts, resealLost, resealPlan } from './reseal';
 
 /** What a write changes, by table: `licences`, `buyerRows`, `vouchers`, `seats`, `removals` or `codes`. */
 export type Counts = Readonly<Record<string, number>>;
@@ -66,9 +76,11 @@ export type Counts = Readonly<Record<string, number>>;
  * (`no-buyer`), no sealed code held (`no-seal`), or no mail set up (`no-mail`: also a forget,
  * which needs the site's mail secret); an erase with no way to the sync blobs (`no-blobs`) or of a
  * frozen household (`frozen`: unfreeze first); a block, an unblock, a freeze or an unfreeze of a TV
- * or household that is that way already (`already`, step 94c3b).
+ * or household that is that way already (`already`, step 94c3b; also a batch closed already, 94d2);
+ * a batch whose redeem-by day has ended (`past-date`, step 94d2); a key rotation with no seal keys
+ * set (`no-keys`) or no current key the panel holds (`no-current`, step 94d3).
  */
-export type Refusal = 'refunded' | 'unpaid' | 'used' | 'no-buyer' | 'no-seal' | 'no-mail' | 'no-blobs' | 'frozen' | 'already';
+export type Refusal = 'refunded' | 'unpaid' | 'used' | 'no-buyer' | 'no-seal' | 'no-mail' | 'no-blobs' | 'frozen' | 'already' | 'past-date' | ResealRefusal;
 
 /**
  * A write's preview: its counts, the upgrades a refund would leave with no One beside them (licence
@@ -87,13 +99,25 @@ export type PreviewAnswer =
  * row was.
  */
 export type DoAnswer =
-  | { readonly ok: true; readonly counts: Counts; readonly alone: readonly string[]; readonly code?: string; readonly mail?: DeskMailOutcome; readonly at?: string }
+  | {
+      readonly ok: true;
+      readonly counts: Counts;
+      readonly alone: readonly string[];
+      readonly code?: string;
+      readonly mail?: DeskMailOutcome;
+      readonly at?: string;
+      /** A new batch (step 94d2): its id and its codes in their order, shown once. */
+      readonly batchId?: string;
+      readonly codes?: readonly string[];
+    }
   | { readonly ok: false; readonly reason: 'bad-input' | 'not-found' | 'no-reason' | 'changed' | 'mail-failed' | 'blob-failed' | Refusal };
 
 /** What a write did: its counts, a reissue's new code, a mail's outcome, an erase's date; `failed` when it failed part-way (nothing written). */
 interface Ran {
   readonly counts: Counts;
   readonly code?: string;
+  readonly batchId?: string;
+  readonly codes?: readonly string[];
   readonly mail?: DeskMailOutcome;
   readonly at?: string;
   readonly failed?: 'mail-failed' | 'blob-failed';
@@ -208,6 +232,122 @@ const VOUCHER: WriteSpec<{ readonly codeHash: string }, { readonly codeHash: str
   count: (db, found) => voucherScope(db, found.codeHash),
   run: inTx((tx, found, expected, now) => revokeVoucherIn(tx, found.codeHash, now, { vouchers: expected.vouchers ?? -1, licences: expected.licences ?? -1, buyerRows: expected.buyerRows ?? -1 })),
   alone: (db, found) => upgradesOf(db, found.ids),
+};
+
+/** A batch's id as `newBatchId` makes it: 16 bytes, base64url. */
+export const BATCH_ID = /^[A-Za-z0-9_-]{22}$/;
+/** The longest name, purpose and notes a batch takes. */
+export const BATCH_TEXT_MAX = { name: 100, purpose: 200, notes: 1000 } as const;
+
+/** A whole number from 1 to `max`, typed as digits. */
+function wholeIn(value: unknown, max: number): number | null {
+  if (typeof value !== 'string' || !/^[0-9]{1,4}$/.test(value)) return null;
+  const n = Number(value);
+  return n >= 1 && n <= max ? n : null;
+}
+
+/** A batch's text field: trimmed, up to `max` characters; empty is null unless it is `required`. */
+function textIn(value: unknown, max: number, required: boolean): string | null | undefined {
+  if (value === null || value === undefined) return required ? undefined : null;
+  if (typeof value !== 'string') return undefined;
+  const text = value.trim();
+  if (text === '') return required ? undefined : null;
+  return text.length <= max ? text : undefined;
+}
+
+/** A new batch's plan as the form sends it (count, uses and the day as text); null when a field is wrong. */
+function batchPlanOf(target: Readonly<Record<string, unknown>>): BatchPlan | null {
+  const kind = VOUCHER_KINDS.find((one) => one === target.kind);
+  const count = wholeIn(target.count, BATCH_MAX);
+  const maxUses = wholeIn(target.uses, BATCH_USES_MAX);
+  const name = textIn(target.name, BATCH_TEXT_MAX.name, true);
+  const purpose = textIn(target.purpose, BATCH_TEXT_MAX.purpose, false);
+  const notes = textIn(target.notes, BATCH_TEXT_MAX.notes, false);
+  const day = target.redeemBy ?? '';
+  const redeemBy = day === '' ? null : typeof day === 'string' ? redeemByEnd(day) : undefined;
+  if (kind === undefined || count === null || maxUses === null || typeof name !== 'string' || purpose === undefined || notes === undefined || redeemBy === undefined) return null;
+  if (day !== '' && redeemBy === null) return null;
+  return { kind, count, maxUses, name, purpose, notes, redeemBy };
+}
+
+/** A random batch id, and its codes' random bytes. */
+const random = (n: number): Uint8Array => new Uint8Array(randomBytes(n));
+
+/**
+ * Makes a batch (step 94d2): its codes made, sealed for the panel and written with the batch's row
+ * in one transaction (`makeBatch`). The answer carries the codes: the page shows them once. The
+ * audit names the batch by its id, chosen before the write, never a code.
+ */
+const MAKE: WriteSpec<BatchPlan, BatchPlan & { readonly batchId: string; readonly now: number }> = {
+  action: 'batch.make',
+  keys: ['codes'],
+  parse: batchPlanOf,
+  resolve: (_db, plan, now) => Promise.resolve({ ...plan, batchId: newBatchId(random), now }),
+  refuse: (found) => (found.redeemBy !== null && found.redeemBy.getTime() <= found.now ? 'past-date' : null),
+  auditTarget: (found) => `batch ${found.batchId}`,
+  count: (_db, found) => Promise.resolve({ codes: found.count }),
+  run: async (db, found, expected, context) => {
+    if (expected.codes !== found.count) throw new CountChanged('codes', expected.codes ?? -1, found.count);
+    const { now: _resolved, batchId, ...plan } = found;
+    const made = await makeBatch(db, plan, context.now, random, batchId);
+    return { counts: { codes: made.codes.length }, batchId: made.batchId, codes: made.codes };
+  },
+};
+
+/**
+ * The store reviewer kit (step 94d3; docs/runbooks/licence.md "Store reviewers"): the batch form's
+ * fields for a `lock` code and a `home` code, one code with 5 uses each, made by `MAKE` like any batch.
+ */
+export const REVIEWER_KIT = {
+  lock: { kind: 'lock', count: '1', uses: '5', name: 'Store review: lock code', purpose: 'Store review', notes: '', redeemBy: '' },
+  home: { kind: 'home', count: '1', uses: '5', name: 'Store review: full-app code', purpose: 'Store review', notes: '', redeemBy: '' },
+} as const;
+
+/** Closes a batch (step 94d2): its row, and each of its codes with uses left (`closeBatchIn`). Its codes' licences stay. */
+const BATCH_CLOSE: WriteSpec<{ readonly batchId: string }, { readonly batchId: string; readonly closedAt: Date | null }> = {
+  action: 'batch.close',
+  keys: ['batches', 'vouchers'],
+  parse: (target) => (typeof target.batchId === 'string' && BATCH_ID.test(target.batchId) ? { batchId: target.batchId } : null),
+  resolve: async (db, { batchId }) => {
+    const row = await db.voucherBatch.findUnique({ where: { id: batchId }, select: { closedAt: true } });
+    return row === null ? null : { batchId, closedAt: row.closedAt };
+  },
+  refuse: (found) => (found.closedAt === null ? null : 'already'),
+  auditTarget: (found) => `batch ${found.batchId}`,
+  count: (db, found) => batchCloseScope(db, found.batchId),
+  run: inTx((tx, found, expected, now) => closeBatchIn(tx, found.batchId, now, { batches: expected.batches ?? -1, vouchers: expected.vouchers ?? -1 })),
+};
+
+/** What a key rotation found: its plan and the codes on keys the panel lacks, or why it can't run. */
+type ResealFound = { readonly plan: ResealPlan; readonly lost: number } | { readonly refused: ResealRefusal };
+
+const planOf = (found: ResealFound): ResealPlan => {
+  if ('refused' in found) throw new Error('a refused rotation reached its count');
+  return found.plan;
+};
+
+/**
+ * The seal key's rotation (step 94d3; `reseal.ts`): every code that still redeems, moved from an
+ * older key the panel holds to the current one. Its preview counts them and warns of the codes on
+ * a key the panel doesn't hold (`lostKey`: they stay). Its target is empty (the form sends `{}`);
+ * the audit names the key it seals with, never a code.
+ */
+const RESEAL: WriteSpec<Readonly<Record<string, never>>, ResealFound> = {
+  action: 'seal.rotate',
+  keys: ['vouchers', 'orders'],
+  parse: (target) => (Object.keys(target).length === 0 ? {} : null),
+  resolve: async (db) => {
+    const plan = resealPlan(panelResealSetup());
+    return typeof plan === 'string' ? { refused: plan } : { plan, lost: await resealLost(db, plan) };
+  },
+  refuse: (found) => ('refused' in found ? found.refused : null),
+  notes: (found): Counts => ('lost' in found && found.lost > 0 ? { lostKey: found.lost } : {}),
+  auditTarget: (found) => ('plan' in found ? `seal key ${found.plan.to.id}` : 'seal key'),
+  count: (db, found) => resealCounts(db, planOf(found)).then((counts) => ({ vouchers: counts.vouchers, orders: counts.orders })),
+  run: async (db, found, expected) => {
+    const done = await resealCodes(db, planOf(found), { vouchers: expected.vouchers ?? -1, orders: expected.orders ?? -1 });
+    return { counts: { vouchers: done.vouchers, orders: done.orders, ...(done.unopened > 0 ? { unopened: done.unopened } : {}) } };
+  },
 };
 
 /** A seat's id as the server makes it. */
@@ -415,6 +555,9 @@ export const DESK_WRITES = {
   unblock: blockWrite(false),
   freeze: freezeWrite(true),
   unfreeze: freezeWrite(false),
+  make: MAKE,
+  batchClose: BATCH_CLOSE,
+  reseal: RESEAL,
 } as const;
 export type DeskWrite = keyof typeof DESK_WRITES;
 
@@ -465,14 +608,23 @@ export async function doWrite(write: DeskWrite, deps: WriteDeps, session: { read
   return audited<DoAnswer>(deps.db, { action: spec.action, target: spec.auditTarget(found), before: { counts: expected }, reason, sessionHash: session.tokenHash }, deps.now, async () => {
     try {
       const ran = await spec.run(db, found, expected, { now: deps.now(), mail });
-      // The audit gets the counts, the mail's outcome and an erase's date; a reissue's code goes only to the answer.
+      // The audit gets the counts, the mail's outcome and an erase's date; a reissue's code and a batch's codes go only to the answer.
       const after = { counts: ran.counts, ...(ran.mail === undefined ? {} : { mail: ran.mail }), ...(ran.at === undefined ? {} : { at: ran.at }) };
       if (ran.failed !== undefined) return { outcome: 'failed', after, value: { ok: false, reason: ran.failed } };
       const alone = spec.alone === undefined ? [] : await spec.alone(db, found);
       return {
         outcome: 'ok',
         after,
-        value: { ok: true, counts: ran.counts, alone, ...(ran.code === undefined ? {} : { code: ran.code }), ...(ran.mail === undefined ? {} : { mail: ran.mail }), ...(ran.at === undefined ? {} : { at: ran.at }) },
+        value: {
+          ok: true,
+          counts: ran.counts,
+          alone,
+          ...(ran.code === undefined ? {} : { code: ran.code }),
+          ...(ran.mail === undefined ? {} : { mail: ran.mail }),
+          ...(ran.at === undefined ? {} : { at: ran.at }),
+          ...(ran.batchId === undefined ? {} : { batchId: ran.batchId }),
+          ...(ran.codes === undefined ? {} : { codes: ran.codes }),
+        },
       };
     } catch (error) {
       if (!(error instanceof CountChanged)) throw error;

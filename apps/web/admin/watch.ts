@@ -4,11 +4,12 @@
  * 5 removals per 30 days), so the panel looks for sharing and leaks in what the licence routes
  * record: removals and seat changes, joins refused by a full household, tries of a used-up code,
  * a household's TVs in several countries or behind a VPN, one TV in many countries, one TV trying
- * many codes. Each flag carries its evidence (the number its threshold is on), and the panel's
- * `WatchClosed` keeps a closed flag off the page until that number grows.
+ * many codes, a voucher batch redeemed unusually fast (step 94d3: a leaked batch). Each flag
+ * carries its evidence (the number its threshold is on), and the panel's `WatchClosed` keeps a
+ * closed flag off the page until that number grows.
  *
  * Read-only, as `lablo_admin` (SELECT on every main table). The thresholds are `WATCH_THRESHOLDS`,
- * shown on the page. "A batch redeemed unusually fast" waits for step 94d's voucher batches.
+ * shown on the page.
  */
 import type { PrismaClient } from '../src/generated/prisma/client';
 import { SEAT_REMOVALS } from '../src/server/licence';
@@ -38,14 +39,22 @@ export const WATCH_THRESHOLDS = {
   'tv-countries': 3,
   /** Codes one TV tried that redeemed nothing, ever. */
   'failed-codes': 5,
+  /**
+   * A batch's codes last redeemed within `BATCH_BURST_HOURS` of its latest redeem, when they are
+   * also over half of its codes (a batch handed out slowly, or a small one, isn't flagged).
+   */
+  'batch-burst': 10,
 } as const;
 
+/** The span a batch's redeems are counted in for `batch-burst`, back from its latest redeem. */
+export const BATCH_BURST_HOURS = 24;
+
 /** The flags, in the page's order. */
-export const WATCH_KINDS = ['removals', 'seat-changes', 'refused-joins', 'used-code', 'household-countries', 'household-vpn', 'tv-countries', 'failed-codes'] as const;
+export const WATCH_KINDS = ['removals', 'seat-changes', 'refused-joins', 'used-code', 'household-countries', 'household-vpn', 'tv-countries', 'failed-codes', 'batch-burst'] as const;
 export type WatchKind = (typeof WATCH_KINDS)[number];
 
-/** What each kind is about: a household (Freeze), a TV (Block) or a code (its holders' pages). */
-export const WATCH_SUBJECTS: Readonly<Record<WatchKind, 'household' | 'tv' | 'code'>> = {
+/** What each kind is about: a household (Freeze), a TV (Block), a code (its holders' pages) or a batch (Close the batch). */
+export const WATCH_SUBJECTS: Readonly<Record<WatchKind, 'household' | 'tv' | 'code' | 'batch'>> = {
   removals: 'household',
   'seat-changes': 'household',
   'refused-joins': 'household',
@@ -54,6 +63,7 @@ export const WATCH_SUBJECTS: Readonly<Record<WatchKind, 'household' | 'tv' | 'co
   'household-vpn': 'household',
   'tv-countries': 'tv',
   'failed-codes': 'tv',
+  'batch-burst': 'batch',
 };
 
 /** Who holds a flagged code's licences: a household, or a TV with none. */
@@ -161,6 +171,19 @@ export async function watchFlags(client: PrismaClient, now: number): Promise<Wat
     take: WATCH_ROWS,
     select: { tvIdHash: true, failedCodes: true, failedTryAt: true, blockedAt: true },
   });
+  // A code's `lastUsedAt` is its latest redeem (a close doesn't move it); a closed batch is stopped.
+  const bursts = await client.$queryRaw<Row[]>`
+    WITH "latest" AS (
+      SELECT v."batchId" AS "id", max(v."lastUsedAt") AS "at" FROM "Voucher" AS v
+      WHERE v."batchId" IS NOT NULL AND v."lastUsedAt" IS NOT NULL GROUP BY v."batchId"
+    )
+    SELECT b."id" AS "subject", count(*)::int AS "evidence", l."at" AS "latestAt", b."closedAt" IS NOT NULL AS "stopped"
+    FROM "VoucherBatch" AS b
+    JOIN "latest" AS l ON l."id" = b."id"
+    JOIN "Voucher" AS v ON v."batchId" = b."id" AND v."lastUsedAt" > l."at" - make_interval(hours => ${BATCH_BURST_HOURS}::int)
+    GROUP BY b."id", b."count", b."closedAt", l."at"
+    HAVING count(*) >= ${t['batch-burst']}::int AND count(*) * 2 > b."count"
+    ORDER BY count(*) DESC, b."id" LIMIT ${WATCH_ROWS}::int`;
   return [
     ...flagsOf('removals', removals),
     ...flagsOf('seat-changes', changes),
@@ -177,5 +200,6 @@ export async function watchFlags(client: PrismaClient, now: number): Promise<Wat
     ...flagsOf('household-vpn', vpn),
     ...flagsOf('tv-countries', hopping),
     ...failed.map((row): WatchFlag => ({ kind: 'failed-codes', subject: row.tvIdHash, evidence: row.failedCodes, latestAt: row.failedTryAt, stopped: row.blockedAt !== null, holders: [] })),
+    ...flagsOf('batch-burst', bursts),
   ];
 }

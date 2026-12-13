@@ -1,10 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { ADMIN_ENV, ALERT_ENV, FORBIDDEN_ENV, readAdminEnv, SEED_PREFIX } from '../src/server/env';
+import { adminSealConfig } from '@lablo/web/admin';
+import { ADMIN_ENV, ALERT_ENV, FORBIDDEN_ENV, readAdminEnv, SEAL_ENV, SEED_PREFIX } from '../src/server/env';
 import { AUD, EMAIL, TEAM } from './access-token';
 import { ADMIN_URL, GOOD_ENV as GOOD, MAIN_DIRECT, MAIN_URL, ORIGIN, TOTP_KEY_HEX } from './good-env';
+import { DEV_PAIR, OLD_PAIR, PROD_PAIR, sealEntry, sealSecret, TEST_SEAL_CONFIG } from './seal-keys';
 
 const problems = (env: Record<string, string | undefined>, onVercel = true): readonly string[] => {
-  const read = readAdminEnv(env, onVercel);
+  const read = readAdminEnv(env, onVercel, TEST_SEAL_CONFIG);
   return read.ok ? [] : read.problems;
 };
 
@@ -16,6 +18,54 @@ describe('readAdminEnv (RELAY steps 94a1, 94a2 and 94a3)', () => {
       databases: { main: MAIN_URL, admin: ADMIN_URL },
       site: { origin: ORIGIN, rpID: 'joudy.lablo.example' },
       totpKey: Uint8Array.from(Buffer.from(TOTP_KEY_HEX, 'hex')),
+      sealKeys: [],
+    });
+  });
+
+  describe(`${SEAL_ENV}, optional (RELAY step 94d1)`, () => {
+    const keys = (value: string, onVercel = true): unknown => {
+      const read = readAdminEnv({ ...GOOD, [SEAL_ENV]: value }, onVercel, TEST_SEAL_CONFIG);
+      return read.ok ? read.sealKeys : read.problems;
+    };
+
+    it('takes production keys whose secrets give the listed public keys, and no keys when unset or empty', () => {
+      expect(keys(JSON.stringify([sealEntry(PROD_PAIR), sealEntry(OLD_PAIR)]))).toEqual([sealSecret(PROD_PAIR), sealSecret(OLD_PAIR)]);
+      expect(keys('')).toEqual([]);
+      expect(keys('[]')).toEqual([]);
+    });
+
+    it('takes the dev key off Vercel only', () => {
+      const dev = JSON.stringify([sealEntry(DEV_PAIR)]);
+      expect(keys(dev, false)).toEqual([sealSecret(DEV_PAIR)]);
+      expect(keys(dev)).toEqual([`${SEAL_ENV}[0]'s id is not a production key of config/admin-seal.json`]);
+    });
+
+    it('refuses a value that is no JSON list, a bad secret, an unknown id, a secret of another key and a repeat, by place', () => {
+      const notList = [`${SEAL_ENV} is not a JSON list of { id, secretKey }`];
+      for (const bad of ['{', 'not json', '{"id":"x"}', 'null', '"[]"']) expect(keys(bad), bad).toEqual(notList);
+      const prod = sealEntry(PROD_PAIR);
+      expect(keys(JSON.stringify([prod, { id: prod.id }, { ...prod, secretKey: prod.secretKey.slice(2) }, { ...prod, secretKey: '!!' }, 'x']))).toEqual([
+        `${SEAL_ENV}[1] has no 32-byte secretKey`,
+        `${SEAL_ENV}[2] has no 32-byte secretKey`,
+        `${SEAL_ENV}[3] has no 32-byte secretKey`,
+        `${SEAL_ENV}[4] has no 32-byte secretKey`,
+      ]);
+      expect(keys(JSON.stringify([{ ...prod, id: 'AAAAAAAAAAA' }]))).toEqual([`${SEAL_ENV}[0]'s id is not a production key of config/admin-seal.json`]);
+      expect(keys(JSON.stringify([{ ...prod, secretKey: sealEntry(OLD_PAIR).secretKey }]))).toEqual([`${SEAL_ENV}[0]'s secretKey is not its id's key`]);
+      expect(keys(JSON.stringify([prod, prod]))).toEqual([`${SEAL_ENV}[1] repeats a key`]);
+    });
+
+    it("never quotes the value, JSON.parse's message included", () => {
+      const secret = sealEntry(PROD_PAIR).secretKey;
+      for (const value of [`[{"id":"private-id","secretKey":"${secret}"}]`, `[{"id":"private-id","secretKey":"${secret}"`, 'private-garbage']) {
+        const said = JSON.stringify(keys(value));
+        for (const part of ['private-id', 'private-garbage', secret]) expect(said).not.toContain(part);
+      }
+    });
+
+    it('checks against the bundled config by default, which lists the dev key', () => {
+      expect(adminSealConfig().dev.id).toBe(sealSecret(DEV_PAIR).id);
+      expect(readAdminEnv({ ...GOOD, [SEAL_ENV]: JSON.stringify([sealEntry(DEV_PAIR)]) }, false)).toMatchObject({ ok: true, sealKeys: [sealSecret(DEV_PAIR)] });
     });
   });
 

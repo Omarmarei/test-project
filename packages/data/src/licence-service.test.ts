@@ -1402,11 +1402,12 @@ describe('LicenceService: a purchase and a voucher (step 74a2)', () => {
     expect(home.sent.map((s) => s.url)).toEqual([BASE + '/v1/licence/redeem']);
   });
 
-  it('says why a voucher gave no token: `unknown` for a 404 (no such voucher), `used` for a 409 (used up), `country` for a 403 (step 90e: locked to another country), the others as the check', async () => {
+  it('says why a voucher gave no token: `unknown` for a 404 (no such voucher), `used` for a 409 (used up), `country` for a 403 (step 90e: locked to another country), `expired` for a 410 (step 94d1: past its redeem-by date), the others as the check', async () => {
     const cases: [FakeResponse | 'offline', LicenceResult['failure']][] = [
       [{ status: 404 }, 'unknown'],
       [{ status: 409 }, 'used'],
       [{ status: 403 }, 'country'],
+      [{ status: 410 }, 'expired'],
       [{ status: 401 }, 'refused'],
       [{ status: 400 }, 'refused'],
       [{ status: 429 }, 'rate'],

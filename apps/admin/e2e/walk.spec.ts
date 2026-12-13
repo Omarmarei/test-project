@@ -691,7 +691,8 @@ test('a TV blocked and unblocked, a household frozen, and the abuse watch with o
   await page.goto('/');
   await page.getByRole('link', { name: WORDS.toWatch }).click();
   await expect(page).toHaveURL(/\/watch$/);
-  await expect(page.getByTestId('watch-thresholds').locator('tbody tr')).toHaveCount(8);
+  await expect(page.getByTestId('watch-thresholds').locator('tbody tr')).toHaveCount(9);
+  await expect(page.getByTestId('watch-thresholds')).toContainText('within 24 hours');
   await expect(page.getByTestId('watch-closed')).toHaveCount(0);
   const joins = page.getByTestId('watch-refused-joins-flags').locator('tbody tr');
   await expect(joins).toHaveCount(1);
@@ -723,5 +724,91 @@ test('a TV blocked and unblocked, a household frozen, and the abuse watch with o
     { action: 'household.freeze', target: `household ${WATCH_HOUSEHOLD}`, reason: 'Its code is shared far beyond its TVs' },
     { action: 'watch.close', target: `tv-countries ${WATCH_TV}`, reason: null },
   ]);
+  expect(problems).toEqual([]);
+});
+
+test('a batch made, a code shown after a step-up, its CSV downloaded and its cards printed in Arabic (step 94d3)', async ({ page, context }, info) => {
+  expect(recovery).toHaveLength(10);
+  if (app === null) throw new Error('the walk test keeps the authenticator app’s key');
+  const key = app;
+  // Up to 30 s waiting for the app's next step, as in the report test.
+  test.setTimeout(90_000);
+  const problems = await watched(page);
+  await behindAccess(context);
+  const words = WORDS.batches;
+
+  await page.goto('/login');
+  await page.locator('input[name="kind"][value="recovery"]').check();
+  await page.getByTestId('login-code').fill(recovery[5] ?? '');
+  await page.getByTestId('login-code').press('Enter');
+  await expect(page.getByTestId('signed-in')).toHaveText(WORDS.signedInBy('recovery'));
+  await page.goto('/security');
+  await expect.poll(() => totpStep(Date.now()) >= key.used, { timeout: 35_000, intervals: [1000] }).toBe(true);
+  const step = nextCode(key.secret, key.used);
+  app = { ...key, used: step.step };
+  await page.getByTestId('stepup-code').fill(step.code);
+  await page.getByTestId('stepup-code').press('Enter');
+  await expect(page.getByTestId('security-note')).toHaveText(WORDS.security.stepUpDone);
+
+  // Make a batch from the home page's link: 2 Home codes, shown once with the batch's link.
+  await page.goto('/');
+  await page.getByRole('link', { name: WORDS.toBatches }).click();
+  await expect(page).toHaveURL(/\/batches$/);
+  await expect(page.getByTestId('kit-lock')).toBeVisible();
+  const form = page.getByTestId('batch-form');
+  await form.locator('select[name="kind"]').selectOption('home');
+  await form.locator('input[name="count"]').fill('2');
+  await form.locator('input[name="uses"]').fill('1');
+  await form.locator('input[name="name"]').fill('Walk batch');
+  const make = page.getByTestId('batch-make');
+  await make.getByRole('button', { name: words.make }).click();
+  await expect(page.getByTestId('batch-make-counts')).toHaveText(WORDS.deskWrite.counts({ codes: 2 }, false, 'make'));
+  await make.getByRole('textbox').fill('Codes for the walk');
+  await make.getByRole('button', { name: WORDS.deskWrite.confirm }).click();
+  const shown = page.getByTestId('batch-make-codes').locator('code');
+  await expect(shown).toHaveCount(2);
+  const codes = await shown.allTextContents();
+  for (const code of codes) expect(code).toMatch(/^[0-9A-Z]{4}-[0-9A-Z]{4}-[0-9A-Z]{4}$/);
+  await page.getByTestId('batch-make-batch').click();
+  await expect(page).toHaveURL(/\/batch\/[A-Za-z0-9_-]{22}$/);
+  const batchId = page.url().split('/').at(-1) ?? '';
+  await expect(page.getByTestId('batch-codes').locator('tbody tr')).toHaveCount(2);
+
+  // Show code #2: the same code the make showed.
+  await page.getByTestId('reveal-2').getByRole('button', { name: WORDS.reveal.show }).click();
+  await expect(page.getByTestId('reveal-2-code')).toHaveText(codes[1] ?? '');
+  await shot(page, info, '18-batch');
+
+  // The CSV: a plain download link; its answer an attachment, never cached, with both codes in their
+  // order. Fetched through the page's request context: Chromium sends no extra headers on a download,
+  // so the stand-in Access header would be missing (Cloudflare's edge adds it to every request).
+  const link = page.getByTestId('batch-csv');
+  await expect(link).toHaveAttribute('href', `/batch/${batchId}/csv`);
+  await expect(link).toHaveAttribute('download', '');
+  const answer = await page.request.get(`/batch/${batchId}/csv`);
+  expect(answer.status()).toBe(200);
+  expect(answer.headers()['content-disposition']).toBe(`attachment; filename="lablo-batch-${batchId}.csv"`);
+  expect(answer.headers()['cache-control']).toBe('no-store');
+  const csv = (await answer.text()).split('\r\n');
+  expect(csv.slice(0, 3)).toStrictEqual(['index,code,kind,uses,max_uses,redeem_by,state,unreadable', `1,${codes[0]},home,0,1,,open,`, `2,${codes[1]},home,0,1,,open,`]);
+
+  // The Arabic cards open in a new tab: right to left, both codes left to right, the print CSS applied (its nonce passed the CSP).
+  const [cards] = await Promise.all([context.waitForEvent('page'), page.getByTestId('batch-cards-ar').click()]);
+  const cardProblems: string[] = [];
+  cards.on('console', (message) => {
+    if (message.type() === 'error') cardProblems.push(message.text());
+  });
+  await cards.waitForLoadState();
+  await expect(cards.locator('html')).toHaveAttribute('dir', 'rtl');
+  await expect(cards.getByTestId('card-code')).toHaveText(codes);
+  await expect(cards.getByTestId('card-code').first()).toHaveAttribute('dir', 'ltr');
+  expect(await cards.getByTestId('card').first().evaluate((card) => getComputedStyle(card).borderTopStyle)).toBe('dashed');
+  await shot(cards, info, '19-cards-ar');
+  expect(cardProblems).toEqual([]);
+
+  // The audit: the make, the reveal and each export, by the batch and never a code.
+  const audit = await ownerRows(`SELECT "action" AS "action", "target" AS "target", "after"::text AS "after" FROM "AdminAudit" WHERE "action" IN ('batch.make', 'voucher.reveal', 'batch.csv', 'batch.cards') AND "outcome" = 'ok' ORDER BY "id"`);
+  expect(audit.map((row) => `${String(row.action)} ${String(row.target)}`)).toStrictEqual([`batch.make batch ${batchId}`, `voucher.reveal batch ${batchId} code 2`, `batch.csv batch ${batchId}`, `batch.cards batch ${batchId}`]);
+  for (const code of codes) expect(JSON.stringify(audit)).not.toContain(code.replace(/-/g, ''));
   expect(problems).toEqual([]);
 });

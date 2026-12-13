@@ -6,12 +6,16 @@ import { licenceTokenDocSchema, licenceTokenResponseSchema, seatListResponseSche
 import pg from 'pg';
 import { afterAll, beforeAll, beforeEach, describe, expect, inject, it } from 'vitest';
 import { leaks } from '../../../e2e/no-plaintext';
+import { DEV_SEAL_ID, devOpened } from './admin-seal-dev';
 import type { CliIo } from '../admin/licence-cli';
 import { databaseLine, runLicenceCli } from '../admin/licence-cli';
+import { BATCH_MAX, batchCloseScope, batchCodes, batchDesk, batchList, closeBatchIn, codeBatches, makeBatch } from '../admin/batches';
+import { tvDesk } from '../admin/desk';
+import { CountChanged, revokeVoucherIn } from '../admin/licence-admin';
 import type { PrismaClient } from '../src/generated/prisma/client';
 import { createDb } from '../src/server/db';
 import type { LicenceDeps } from '../src/server/licence';
-import { checkLicence, createHousehold, joinHousehold, LICENCE_PASS_MS, listSeats, LOCK_VOUCHER_BACK_MS, redeemLicence, removeSeat, voucherHash } from '../src/server/licence';
+import { checkLicence, createHousehold, joinHousehold, LICENCE_PASS_MS, listSeats, LOCK_VOUCHER_BACK_MS, redeemByDay, redeemByEnd, redeemLicence, removeSeat, voucherHash } from '../src/server/licence';
 import { MemoryRateLimiter } from '../src/server/rate-limit';
 import { storeRefHash } from '../src/server/stores/products';
 
@@ -165,7 +169,7 @@ async function stateOf(tv: LicenceKeys): Promise<{ state: string; kind: string |
 }
 
 async function wipe(): Promise<void> {
-  for (const table of ['WebOrder', 'Licence', 'Seat', 'Household', 'Voucher', 'Trial']) await raw.query(`DELETE FROM "${table}"`);
+  for (const table of ['WebOrder', 'Licence', 'Seat', 'Household', 'Voucher', 'VoucherBatch', 'Trial']) await raw.query(`DELETE FROM "${table}"`);
 }
 
 const counts = async () => [await client.voucher.count(), await client.licence.count(), await client.seat.count(), await client.household.count(), await client.trial.count()];
@@ -204,7 +208,15 @@ describe('voucher', () => {
     expect(new Set(codes).size).toBe(3);
     for (const code of codes) expect(voucherCode.safeParse(code).success).toBe(true);
     const rows = await client.voucher.findMany({ orderBy: { codeHash: 'asc' } });
-    expect(rows).toStrictEqual(codes.map((code) => ({ codeHash: voucherHash(code), kind: 'home', maxUses: 2, uses: 0, createdAt: new Date(T0), failedTries: 0 })).sort((a, b) => (a.codeHash < b.codeHash ? -1 : 1)));
+    // Step 94d1: one batch for the run; each code numbered in it in the printed order, and sealed for the admin panel (the dev key here).
+    const [batch] = await client.voucherBatch.findMany();
+    expect(await client.voucherBatch.count()).toBe(1);
+    expect(batch).toStrictEqual({ id: expect.stringMatching(/^[A-Za-z0-9_-]{22}$/), kind: 'home', count: 3, maxUses: 2, name: 'Made with the CLI', purpose: null, notes: null, redeemBy: null, createdAt: new Date(T0), closedAt: null });
+    const placed = { batchId: batch!.id, redeemBy: null, sealedCode: expect.any(String), sealKeyId: DEV_SEAL_ID, lastUsedAt: null, closedAt: null };
+    expect(rows).toStrictEqual(
+      codes.map((code, i) => ({ codeHash: voucherHash(code), kind: 'home', maxUses: 2, uses: 0, createdAt: new Date(T0), failedTries: 0, index: i + 1, ...placed })).sort((a, b) => (a.codeHash < b.codeHash ? -1 : 1)),
+    );
+    for (const code of codes) expect(devOpened(rows.find((row) => row.codeHash === voucherHash(code))!.sealedCode)).toBe(code);
     const tv = newTv();
     expect(tokenDoc(await redeem(tv, codes[1]!, lockOn()))).toMatchObject({ state: 'licensed', licence: { kind: 'home' } });
     expect(await client.voucher.findUnique({ where: { codeHash: voucherHash(codes[1]!) } })).toMatchObject({ uses: 1 });
@@ -288,6 +300,217 @@ describe('a lock voucher (a reviewer’s: it shows the lock)', () => {
     expect(await redeem(two, code, lockOn())).toStrictEqual({ status: 409, body: { error: 'conflict' } });
     expect(await client.trial.findUnique({ where: { tvIdHash: two.tvIdHash }, select: { lockFrom: true } })).toStrictEqual({ lockFrom: new Date(T0) });
     expect(tokenDoc(await check(two, lockOn()))).toMatchObject({ state: 'trial' });
+  });
+});
+
+describe('a code’s redeem-by date (step 94d1)', () => {
+  const EXPIRED = { status: 410, body: { error: 'expired' } };
+  async function dated(code: string, kind: string, redeemBy: Date | null, maxUses = 2): Promise<void> {
+    await client.voucher.create({ data: { codeHash: voucherHash(code), kind, maxUses, redeemBy } });
+  }
+  const row = (code: string) => client.voucher.findUniqueOrThrow({ where: { codeHash: voucherHash(code) }, select: { uses: true, failedTries: true, lastUsedAt: true, redeemBy: true } });
+
+  it('is the end of its day anywhere on earth (UTC-12); a text that isn’t a real day is none', () => {
+    expect(redeemByEnd('2026-12-31')).toStrictEqual(new Date('2027-01-01T12:00:00.000Z'));
+    expect(redeemByEnd('2028-02-29')).toStrictEqual(new Date('2028-03-01T12:00:00.000Z'));
+    for (const text of ['2027-02-29', '2026-13-01', '2026-12-00', '2026-1-01', '2026-12-01T00:00', ' 2026-12-01', '']) expect(redeemByEnd(text), text).toBeNull();
+  });
+
+  it('prints back as the day it was made from (the CSV and the cards, step 94d3)', () => {
+    for (const day of ['2026-12-31', '2028-02-29', '2027-01-01', '2027-06-15']) expect(redeemByDay(redeemByEnd(day)!), day).toBe(day);
+  });
+
+  it('refuses a code past its date with 410, writes nothing and counts the try; no date redeems as before', async () => {
+    await dated('RB0000000001', 'home', new Date(T0 - 1));
+    const tv = newTv();
+    expect(await redeem(tv, 'RB0000000001', lockOn())).toStrictEqual(EXPIRED);
+    expect(await row('RB0000000001')).toMatchObject({ uses: 0, failedTries: 1, lastUsedAt: null });
+    expect(await client.licence.count()).toBe(0);
+    expect(await client.trial.findUnique({ where: { tvIdHash: tv.tvIdHash }, select: { failedCodes: true } })).toStrictEqual({ failedCodes: 1 });
+    // Exactly at its end it no longer redeems.
+    await dated('RB0000000002', 'home', new Date(T0));
+    expect(await redeem(newTv(), 'RB0000000002', lockOn())).toStrictEqual(EXPIRED);
+    await dated('RB0000000003', 'home', null);
+    expect(tokenDoc(await redeem(newTv(), 'RB0000000003', lockOn()))).toMatchObject({ state: 'licensed', licence: { kind: 'home' } });
+    expect(await row('RB0000000003')).toMatchObject({ uses: 1, lastUsedAt: new Date(T0) });
+  });
+
+  it('redeems on its last day in every zone, read back the same with the process in Cairo time', async () => {
+    const zone = process.env.TZ;
+    process.env.TZ = 'Africa/Cairo';
+    try {
+      const end = redeemByEnd('2026-12-01')!;
+      await dated('RB0000000004', 'home', end);
+      expect((await row('RB0000000004')).redeemBy).toStrictEqual(end);
+      // 11:59:59 UTC on 2 December is still 1 December at UTC-12.
+      clock = end.getTime() - 1000;
+      expect(tokenDoc(await redeem(newTv(), 'RB0000000004', lockOn()))).toMatchObject({ state: 'licensed' });
+      expect(await row('RB0000000004')).toMatchObject({ uses: 1, lastUsedAt: new Date(clock) });
+      clock = end.getTime();
+      expect(await redeem(newTv(), 'RB0000000004', lockOn())).toStrictEqual(EXPIRED);
+      expect(await row('RB0000000004')).toMatchObject({ uses: 1, failedTries: 1 });
+    } finally {
+      if (zone === undefined) delete process.env.TZ;
+      else process.env.TZ = zone;
+    }
+  });
+
+  it('keeps a TV’s own licence: past the date the TV that redeemed it still gets its token, another TV is refused', async () => {
+    const end = new Date(T0 + DAY);
+    await dated('RB0000000005', 'one', end);
+    const tv = newTv();
+    expect(tokenDoc(await redeem(tv, 'RB0000000005', lockOn()))).toMatchObject({ state: 'licensed', licence: { kind: 'one' } });
+    clock = end.getTime() + DAY;
+    expect(tokenDoc(await redeem(tv, 'RB0000000005', lockOn()))).toMatchObject({ state: 'licensed', licence: { kind: 'one' } });
+    expect(await redeem(newTv(), 'RB0000000005', lockOn())).toStrictEqual(EXPIRED);
+    expect(await row('RB0000000005')).toMatchObject({ uses: 1, failedTries: 1 });
+    expect(await client.licence.count()).toBe(1);
+  });
+
+  it('refuses a lock code past its date, the same TV’s too, and leaves its trial alone; before it, each use sets its last use', async () => {
+    await dated('RB0000000006', 'lock', new Date(T0 + DAY), 3);
+    const tv = newTv();
+    tokenDoc(await check(tv, lockOn()));
+    const before = await client.trial.findUniqueOrThrow({ where: { tvIdHash: tv.tvIdHash }, select: { lockFrom: true } });
+    clock = T0 + 2 * DAY;
+    expect(await redeem(tv, 'RB0000000006', lockOn())).toStrictEqual(EXPIRED);
+    expect(await client.trial.findUniqueOrThrow({ where: { tvIdHash: tv.tvIdHash }, select: { lockFrom: true } })).toStrictEqual(before);
+    expect(await row('RB0000000006')).toMatchObject({ uses: 0, failedTries: 1, lastUsedAt: null });
+    clock = T0;
+    expect(tokenDoc(await redeem(tv, 'RB0000000006', lockOn()))).toMatchObject({ state: 'locked' });
+    expect(await row('RB0000000006')).toMatchObject({ uses: 1, lastUsedAt: new Date(T0) });
+  });
+
+  it('a redeem racing the date’s end: the statements check the date too, so a stale read passes nothing', async () => {
+    // The voucher's read comes back as before its date was reached (no date): only the statements' own check stops it.
+    const bound = <T extends object>(target: T, key: string | symbol): unknown => {
+      const value: unknown = Reflect.get(target, key);
+      return typeof value === 'function' ? (value as (...args: unknown[]) => unknown).bind(target) : value;
+    };
+    const staleVoucher = new Proxy(client.voucher, {
+      get: (target, key) =>
+        key === 'findUnique'
+          ? async (args: Parameters<typeof target.findUnique>[0]) => {
+              const found = (await target.findUnique(args)) as Record<string, unknown> | null;
+              return found === null ? null : { ...found, redeemBy: null };
+            }
+          : bound(target, key),
+    });
+    const stale = new Proxy(client, { get: (target, key) => (key === 'voucher' ? staleVoucher : bound(target, key)) });
+    const raced = (base: LicenceDeps): LicenceDeps => ({ ...base, db: () => stale });
+    await dated('RB0000000007', 'home', new Date(T0 - 1));
+    await dated('RB0000000008', 'lock', new Date(T0 - 1), 3);
+    const tv = newTv();
+    tokenDoc(await check(tv, lockOn()));
+    expect(await redeem(tv, 'RB0000000007', raced(lockOn()))).toMatchObject({ status: 409 });
+    expect(await redeem(tv, 'RB0000000008', raced(lockOn()))).toMatchObject({ status: 409 });
+    expect(await row('RB0000000007')).toMatchObject({ uses: 0, lastUsedAt: null });
+    expect(await row('RB0000000008')).toMatchObject({ uses: 0, lastUsedAt: null });
+    expect(await client.licence.count()).toBe(0);
+  });
+});
+
+describe('voucher batches (step 94d2)', () => {
+  const PLAN = { kind: 'one', count: 3, maxUses: 1, name: 'Launch week', purpose: 'Reviewers', notes: 'Sent by hand', redeemBy: null } as const;
+  const seeded = (bytes: number[]) => {
+    let i = 0;
+    return (n: number) => Uint8Array.from({ length: n }, () => bytes[i++ % bytes.length]!);
+  };
+  const random = (n: number) => new Uint8Array(randomBytes(n));
+
+  it('makes a batch: its row, each code by its number with its date and its seal, and the codes only in the answer', async () => {
+    const redeemBy = redeemByEnd('2027-01-31');
+    const made = await makeBatch(client, { ...PLAN, kind: 'home', maxUses: 2, redeemBy }, clock, random);
+    expect(made.codes).toHaveLength(3);
+    expect(await client.voucherBatch.findUniqueOrThrow({ where: { id: made.batchId } })).toStrictEqual({
+      id: made.batchId, kind: 'home', count: 3, maxUses: 2, name: 'Launch week', purpose: 'Reviewers', notes: 'Sent by hand', redeemBy, createdAt: new Date(T0), closedAt: null,
+    });
+    const rows = await client.voucher.findMany({ where: { batchId: made.batchId }, orderBy: { index: 'asc' } });
+    expect(rows.map((row) => [row.index, row.codeHash, row.kind, row.maxUses, row.uses, row.redeemBy, row.sealKeyId])).toStrictEqual(made.codes.map((code, i) => [i + 1, voucherHash(code), 'home', 2, 0, redeemBy, DEV_SEAL_ID]));
+    expect(rows.map((row) => devOpened(row.sealedCode))).toStrictEqual(made.codes);
+  });
+
+  it('tells two equal codes apart before the write, and takes the panel’s batch id', async () => {
+    // The first 12 bytes give one code, the next 12 the same code again, then another.
+    const made = await makeBatch(client, { ...PLAN, count: 2 }, clock, seeded([...Array(24).fill(1), ...Array(12).fill(2)]), 'b'.repeat(22));
+    expect(made).toStrictEqual({ batchId: 'b'.repeat(22), codes: ['111111111111', '222222222222'] });
+    expect(await client.voucher.count({ where: { batchId: 'b'.repeat(22) } })).toBe(2);
+  });
+
+  it('caps a batch at 500 codes and 1000 uses a code, writing nothing past them', async () => {
+    expect(BATCH_MAX).toBe(500);
+    const big = await makeBatch(client, { ...PLAN, count: 500 }, clock, random);
+    expect(await client.voucher.count({ where: { batchId: big.batchId } })).toBe(500);
+    for (const [count, maxUses] of [[501, 1], [0, 1], [1.5, 1], [1, 0], [1, 1001]] as const) {
+      await expect(makeBatch(client, { ...PLAN, count, maxUses }, clock, random), `${count} codes of ${maxUses}`).rejects.toThrow(RangeError);
+    }
+    expect(await client.voucherBatch.count()).toBe(1);
+  });
+
+  it('closes a batch: every code with uses left (one use of two left too) answers 409, used ones and their licences stay', async () => {
+    const made = await makeBatch(client, { ...PLAN, kind: 'home', maxUses: 2 }, clock, random);
+    const [full, half, unused] = made.codes as [string, string, string];
+    for (const code of [full, full, half]) expect((await redeem(newTv(), code, lockOn())).status).toBe(200);
+    expect(await batchCloseScope(client, made.batchId)).toStrictEqual({ batches: 1, vouchers: 2 });
+    await expect(client.$transaction((tx) => closeBatchIn(tx, made.batchId, clock, { batches: 1, vouchers: 3 }))).rejects.toThrow(CountChanged);
+    expect(await client.voucher.count({ where: { batchId: made.batchId, closedAt: { not: null } } })).toBe(0);
+    clock += DAY;
+    expect(await client.$transaction((tx) => closeBatchIn(tx, made.batchId, clock, { batches: 1, vouchers: 2 }))).toStrictEqual({ batches: 1, vouchers: 2 });
+    for (const code of [full, half, unused]) expect(await redeem(newTv(), code, lockOn()), code).toMatchObject({ status: 409 });
+    const rows = await client.voucher.findMany({ where: { batchId: made.batchId }, orderBy: { index: 'asc' }, select: { uses: true, closedAt: true } });
+    expect(rows).toStrictEqual([{ uses: 2, closedAt: null }, { uses: 2, closedAt: new Date(clock) }, { uses: 2, closedAt: new Date(clock) }]);
+    expect(await client.licence.count({ where: { refundedAt: null } })).toBe(3);
+    expect((await client.voucherBatch.findUniqueOrThrow({ where: { id: made.batchId } })).closedAt).toStrictEqual(new Date(clock));
+    expect(await client.$transaction((tx) => closeBatchIn(tx, made.batchId, clock + DAY, null))).toStrictEqual({ batches: 0, vouchers: 0 });
+    expect((await client.voucherBatch.findUniqueOrThrow({ where: { id: made.batchId } })).closedAt).toStrictEqual(new Date(clock));
+  });
+
+  it('counts a batch’s codes after a redeem, a failed try, a refund and a close, and lists each redeem', async () => {
+    const made = await makeBatch(client, PLAN, clock, random);
+    const [first, second, third] = made.codes as [string, string, string];
+    const tv = newTv();
+    expect((await redeem(tv, first, lockOn())).status).toBe(200);
+    expect(await batchDesk(client, made.batchId)).toMatchObject({ name: 'Launch week', counts: { unused: 2, redeemed: 1, closed: 0, refunded: 0, failedTries: 0 } });
+    expect((await redeem(newTv(), first, lockOn())).status).toBe(409);
+    expect((await batchDesk(client, made.batchId))?.counts).toStrictEqual({ unused: 2, redeemed: 1, closed: 0, refunded: 0, failedTries: 1 });
+    const [licence] = await client.licence.findMany({ where: { voucherHash: voucherHash(first) } });
+    clock += DAY;
+    await client.licence.update({ where: { id: licence!.id }, data: { refundedAt: new Date(clock) } });
+    expect((await batchDesk(client, made.batchId))?.counts).toStrictEqual({ unused: 2, redeemed: 1, closed: 0, refunded: 1, failedTries: 1 });
+    await client.$transaction((tx) => revokeVoucherIn(tx, voucherHash(third), clock, null));
+    expect((await batchDesk(client, made.batchId))?.counts).toStrictEqual({ unused: 1, redeemed: 1, closed: 1, refunded: 1, failedTries: 1 });
+    const codes = await batchCodes(client, made.batchId);
+    expect(codes.map((code) => [code.index, code.uses, code.lastUsedAt, code.closedAt, code.failedTries, code.sealed])).toStrictEqual([
+      [1, 1, new Date(T0), null, 1, true],
+      [2, 0, null, null, 0, true],
+      [3, 1, null, new Date(clock), 0, true],
+    ]);
+    expect(codes[0]?.redeems).toStrictEqual([{ licenceId: licence!.id, at: new Date(T0), householdId: null, tvIdHash: licence!.tvIdHash, refundedAt: new Date(clock) }]);
+    expect(codes.map((code) => code.codeHash)).toStrictEqual([first, second, third].map(voucherHash));
+    expect(await batchDesk(client, 'n'.repeat(22))).toBeNull();
+  });
+
+  it('lists batches newest first with their redeems, and counts the codes with no batch that aren’t an order’s', async () => {
+    const older = await makeBatch(client, PLAN, clock, random);
+    clock += DAY;
+    const newer = await makeBatch(client, { ...PLAN, name: 'Second' }, clock, random);
+    expect((await redeem(newTv(), older.codes[0]!, lockOn())).status).toBe(200);
+    await client.voucher.create({ data: { codeHash: voucherHash('NB0000000001'), kind: 'one', maxUses: 1, createdAt: new Date(T0 - DAY) } });
+    await client.voucher.create({ data: { codeHash: voucherHash('NB0000000002'), kind: 'one', maxUses: 1 } });
+    await client.webOrder.create({ data: { id: `o${'ab'.repeat(16)}`, kind: 'one', codeHash: voucherHash('NB0000000002'), refHash: storeRefHash('nb-ref') } });
+    const { batches, noBatch } = await batchList(client);
+    expect(batches.map((batch) => [batch.id, batch.name, batch.redeemed])).toStrictEqual([[newer.batchId, 'Second', 0], [older.batchId, 'Launch week', 1]]);
+    expect(noBatch).toBe(1);
+    expect((await batchCodes(client, null)).map((code) => [code.codeHash, code.index, code.sealed])).toStrictEqual([[voucherHash('NB0000000001'), null, false]]);
+  });
+
+  it('links a licence’s code to its batch on the TV’s desk page', async () => {
+    const made = await makeBatch(client, PLAN, clock, random);
+    expect((await redeem(newTv(), made.codes[1]!, lockOn())).status).toBe(200);
+    const [licence] = await client.licence.findMany({ where: { voucherHash: voucherHash(made.codes[1]!) } });
+    const desk = await tvDesk(client, licence!.tvIdHash!, clock);
+    expect(desk?.licences.map((row) => row.codeBatch)).toStrictEqual([{ batchId: made.batchId, index: 2 }]);
+    expect(await codeBatches(client, [voucherHash('NB0000000009')])).toStrictEqual(new Map());
   });
 });
 
