@@ -78,6 +78,17 @@ export const E2E_SAMSUNG_ENV = { SAMSUNG_DPI_KEY: 'e2e-samsung-dpi-key-not-a-rea
 /** The second server's port (playwright.web.config.ts). */
 export const E2E_SAMSUNG_PORT = Number(process.env.LABLO_WEB_E2E_SAMSUNG_PORT ?? 3102);
 
+/**
+ * The price book's database and server (RELAY step 94e1, review line 4): the third `next start`
+ * of `pnpm e2e:web`, alone on its own database, for apps/web/e2e/price-book.spec.ts. One `web` row
+ * in `lablo_e2e` would put the book in charge of the first two servers and switch their
+ * `LABLO_WEB_PRICES` cases off.
+ */
+export const E2E_BOOK_DATABASE = 'lablo_e2e_book';
+
+/** The third server's port (playwright.web.config.ts). */
+export const E2E_BOOK_PORT = Number(process.env.LABLO_WEB_E2E_BOOK_PORT ?? 3103);
+
 /** DATABASE_URL from the environment (CI), or else from apps/web/.env (local development). */
 export function serverUrl(): string {
   const envFile = path.join(WEB, '.env');

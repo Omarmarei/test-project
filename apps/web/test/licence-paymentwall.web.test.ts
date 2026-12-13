@@ -10,8 +10,9 @@ import * as pingbackRouteModule from '../src/app/v1/licence/paymentwall/route';
 import type { PrismaClient } from '../src/generated/prisma/client';
 import { createDb } from '../src/server/db';
 import type { LicenceDeps } from '../src/server/licence';
-import { checkLicence, createHousehold, licenceRoute, paymentwallPingback, startPayment } from '../src/server/licence';
+import { checkLicence, createHousehold, licenceRoute, PAYMENT_START_MS, paymentwallPingback, startPayment } from '../src/server/licence';
 import { LicenceSetupError, resetLicenceSetup } from '../src/server/licence-setup';
+import { resetPriceBook } from '../src/server/price-book';
 import { MemoryRateLimiter } from '../src/server/rate-limit';
 import { resetServices } from '../src/server/services';
 import { storeRefHash } from '../src/server/stores/products';
@@ -57,9 +58,9 @@ const newHome = (): HouseholdKeys => householdKeys(new Uint8Array(randomBytes(32
 const APP = { platform: 'tizen', appVersion: '1.1.0' };
 
 let addresses = 0;
-function post(path: string, body: unknown): Request {
+function post(path: string, body: unknown, more: Record<string, string> = {}): Request {
   addresses += 1;
-  return new Request(`http://localhost:3100/v1/licence/${path}`, { method: 'POST', headers: { 'x-forwarded-for': `203.0.113.${addresses % 250}`, 'content-type': 'application/json' }, body: JSON.stringify(body) });
+  return new Request(`http://localhost:3100/v1/licence/${path}`, { method: 'POST', headers: { 'x-forwarded-for': `203.0.113.${addresses % 250}`, 'content-type': 'application/json', ...more }, body: JSON.stringify(body) });
 }
 
 /** A household with one TV seated: what step 75's flow makes before it buys. */
@@ -163,8 +164,24 @@ const row = (householdId: string, kind: keyof typeof PRODUCT_IDS, ref: string, a
 });
 
 async function wipe(): Promise<void> {
-  for (const table of ['Licence', 'Seat', 'PaymentStart', 'PaymentIssue', 'Household', 'Voucher', 'Trial']) await raw.query(`DELETE FROM "${table}"`);
+  for (const table of ['Licence', 'Seat', 'PaymentStart', 'PaymentIssue', 'Household', 'Voucher', 'Trial', 'PriceFloor']) await raw.query(`DELETE FROM "${table}"`);
+  // The floors are read with the price book, kept a minute (step 94e2).
+  resetPriceBook();
 }
+
+/** The floors in the price book (step 94e2), read afresh by the next pingback. */
+async function floors(values: Record<string, string>): Promise<void> {
+  for (const [product, usd] of Object.entries(values)) await raw.query('INSERT INTO "PriceFloor" ("product", "usd", "updatedAt") VALUES ($1, $2, now())', [product, usd]);
+  resetPriceBook();
+}
+
+/** The test database, but the price book's read fails as a database that doesn't answer. */
+const bookDown = (): PrismaClient =>
+  new Proxy(client, {
+    get: (target, name) => (name === 'priceBook' ? { findMany: () => Promise.reject(Object.assign(new Error('connect ECONNREFUSED 10.0.0.1:5432'), { code: 'ECONNREFUSED' })) } : Reflect.get(target, name)),
+  });
+
+const issueRows = () => client.paymentIssue.findMany({ orderBy: { id: 'asc' }, select: { kind: true, store: true, refHash: true, householdId: true, tvIdHash: true } });
 
 beforeAll(async () => {
   client = createDb(url);
@@ -278,11 +295,54 @@ describe('the price (REVENUE_PAYMENT, step 75a1)', () => {
     expect(await licences()).toStrictEqual([row(home.householdId, 'one', 'b24', T0, T0)]);
   });
 
-  it('holds a test pingback for a real household to it too; one for an unknown household still answers OK', async () => {
+  it('holds a test pingback for a real household to it too, kept as no issue; one for an unknown household still answers OK', async () => {
     const { home } = await seatedHome();
     expect(await send(unpaid(fields(home.householdId, 'home', 't1356510190', '0', { is_test: '1' })))).toStrictEqual(refused(400, 'bad_request'));
     expect(await send(unpaid(fields(newHome().householdId, 'home', 't1356510191', '0', { is_test: '1' })))).toStrictEqual(OK);
     expect(await licences()).toStrictEqual([]);
+    expect(await issueRows()).toStrictEqual([]);
+  });
+
+  it('keeps a purchase under its floor as an `under_floor` payment issue for the panel (step 94e2); a resend adds none', async () => {
+    const { home } = await seatedHome();
+    const under = fields(home.householdId, 'home', 'b-under', '0', { REVENUE_PAYMENT: '4.99' });
+    expect(await send(under)).toStrictEqual(refused(400, 'bad_request'));
+    expect(await send(under)).toStrictEqual(refused(400, 'bad_request'));
+    expect(await send(unpaid(fields(home.householdId, 'one', 'b-unpaid')))).toStrictEqual(refused(400, 'bad_request'));
+    const issue = (ref: string) => ({ kind: 'under_floor', store: 'paymentwall', refHash: storeRefHash(ref), householdId: home.householdId, tvIdHash: null });
+    expect(await issueRows()).toStrictEqual([issue('b-under'), issue('b-unpaid')]);
+    expect(await licences()).toStrictEqual([]);
+  });
+
+  it('reads its product’s floor from the price book (step 94e2), both ways, as numbers; a product without one keeps its old floor', async () => {
+    const { home } = await seatedHome();
+    await floors({ one: '4.00', home: '2.00', upgrade: '9.00' });
+    // A One at 3.50: over the old US$3, under the book's US$4.
+    expect(await send(fields(home.householdId, 'one', 'b-one', '0', { REVENUE_PAYMENT: '3.50' }))).toStrictEqual(refused(400, 'bad_request'));
+    // A Home at 2.50: under the old US$5, over the book's US$2.
+    expect(await send(fields(home.householdId, 'home', 'b-home', '0', { REVENUE_PAYMENT: '2.50' }))).toStrictEqual(OK);
+    // 10.00 over 9.00 (as text it is under), 8.99 under.
+    expect(await send(fields(home.householdId, 'upgrade', 'b-up', '0', { REVENUE_PAYMENT: '10.00' }))).toStrictEqual(OK);
+    expect(await send(fields(home.householdId, 'upgrade', 'b-up2', '0', { REVENUE_PAYMENT: '8.99' }))).toStrictEqual(refused(400, 'bad_request'));
+    expect(await licences()).toStrictEqual([row(home.householdId, 'home', 'b-home'), row(home.householdId, 'upgrade', 'b-up')]);
+    expect((await issueRows()).map((issue) => issue.refHash)).toStrictEqual([storeRefHash('b-one'), storeRefHash('b-up2')]);
+    // Without a row for the One, its floor is PAYMENTWALL_FLOOR_USD's US$3 again.
+    await raw.query(`DELETE FROM "PriceFloor" WHERE "product" = 'one'`);
+    resetPriceBook();
+    expect(await send(fields(home.householdId, 'one', 'b-one', '0', { REVENUE_PAYMENT: '3.50' }))).toStrictEqual(OK);
+    expect(await send(fields(home.householdId, 'one', 'b-one2', '0', { REVENUE_PAYMENT: '2.99' }))).toStrictEqual(refused(400, 'bad_request'));
+  });
+
+  it('answers 503 when the floor can’t be read (Paymentwall resends), with nothing written, never as “no floor”', async () => {
+    const { home } = await seatedHome();
+    const bought = fields(home.householdId, 'one', 'b-down', '0', { REVENUE_PAYMENT: '0.50' });
+    expect(await send(bought, deps({ db: bookDown }))).toStrictEqual(refused(503, 'unavailable'));
+    expect(await send(fields(home.householdId, 'one', 'b-down2'), deps({ db: bookDown }))).toStrictEqual(refused(503, 'unavailable'));
+    expect(await licences()).toStrictEqual([]);
+    expect(await issueRows()).toStrictEqual([]);
+    expect(logged).toStrictEqual(Array<string>(2).fill('warn: licence: paymentwall refused (floor: PriceBookUnavailable)'));
+    // Its resend once the book answers.
+    expect(await send(fields(home.householdId, 'one', 'b-down2'))).toStrictEqual(OK);
   });
 });
 
@@ -349,6 +409,82 @@ describe('a payment for a frozen household or from a blocked TV (step 94c3a)', (
     expect(await send(fields(home.householdId, 'home', 'b-after'))).toStrictEqual(OK);
     expect(await licences()).toMatchObject([{ householdId: home.householdId, kind: 'home', receiptHash: storeRefHash('b-after'), coveredTvIdHash: tv.tvIdHash }]);
     expect(await stateOf(tv)).toMatchObject({ state: 'licensed', licence: { kind: 'home' } });
+  });
+});
+
+describe('what was paid (step 94e4, review line 8)', () => {
+  const paid = async () =>
+    (await client.licence.findMany({ orderBy: { id: 'asc' }, select: { receiptHash: true, refundedAt: true, coveredTvIdHash: true, amount: true, currency: true, usd: true, country: true } })).map((one) => ({ ...one, usd: one.usd?.toString() ?? null }));
+  /** LG's start of a payment (`startPayment`) from a TV whose request Vercel's edge places in `country`. */
+  const start = async (tv: LicenceKeys, home: HouseholdKeys, country: string | null): Promise<void> => {
+    const geo: Record<string, string> = country === null ? {} : { 'x-vercel-ip-country': country };
+    expect((await startPayment(deps(), post('payment', { tvId: tv.tvId, secret: tv.secret, householdId: home.householdId, auth: home.auth }, geo))).status).toBe(204);
+  };
+  const columns = (ref: string, tv: LicenceKeys | null, values: { amount?: string; currency?: string; usd?: string; country?: string; refundedAt?: number }) => ({
+    receiptHash: storeRefHash(ref),
+    refundedAt: values.refundedAt === undefined ? null : new Date(values.refundedAt),
+    coveredTvIdHash: tv?.tvIdHash ?? null,
+    amount: values.amount ?? null,
+    currency: values.currency ?? null,
+    usd: values.usd ?? null,
+    country: values.country ?? null,
+  });
+
+  it('an LG purchase keeps REVENUE_PAYMENT’s dollars to the cent and the country of the TV’s start, and no amount: the pingback names no currency', async () => {
+    const { tv, home } = await seatedHome();
+    await start(tv, home, 'SA');
+    expect(await send(fields(home.householdId, 'one', 'p1', '0', { REVENUE_PAYMENT: '12.994999' }))).toStrictEqual(OK);
+    // With no start, no country: the pingback's own request is Paymentwall's server's.
+    const other = await seatedHome();
+    expect(await send(fields(other.home.householdId, 'home', 'p2'))).toStrictEqual(OK);
+    // A resend keeps what the first wrote.
+    expect(await send(fields(home.householdId, 'one', 'p1', '0', { REVENUE_PAYMENT: '20.00' }))).toStrictEqual(OK);
+    expect(await paid()).toStrictEqual([columns('p1', tv, { usd: '12.99', country: 'SA' }), columns('p2', null, { usd: '24.99' })]);
+  });
+
+  it('a QR’s purchase copies the price its widget signed and the phone’s country from the start; PAID_AMOUNT and PAID_CURRENCY together win; LG’s next start clears the QR’s price; a start a week old counts for nothing', async () => {
+    const { tv, home } = await seatedHome();
+    await start(tv, home, 'AE');
+    // What `createOrder` writes for the TV's QR (`sale.web.test.ts` checks that write).
+    const qr = async () => client.paymentStart.update({ where: { householdId: home.householdId }, data: { amount: '49.99', currency: 'SAR', country: 'SA' } });
+    await qr();
+    expect(await send(fields(home.householdId, 'one', 'q1'))).toStrictEqual(OK);
+    expect(await send(fields(home.householdId, 'home', 'q2', '0', { PAID_AMOUNT: '93.5', PAID_CURRENCY: 'SAR' }))).toStrictEqual(OK);
+    // One of the two, or an odd one, is not a price: the QR's stands.
+    expect(await send(fields(home.householdId, 'one', 'q3', '0', { PAID_AMOUNT: '1.00' }))).toStrictEqual(OK);
+    expect(await send(fields(home.householdId, 'one', 'q4', '0', { PAID_AMOUNT: '1,00', PAID_CURRENCY: 'SAR' }))).toStrictEqual(OK);
+    await start(tv, home, 'KW');
+    expect(await send(fields(home.householdId, 'one', 'q5'))).toStrictEqual(OK);
+    // The pingback's own price needs no start.
+    await qr();
+    clock = T0 + PAYMENT_START_MS;
+    expect(await send(fields(home.householdId, 'one', 'q6', '0', { PAID_AMOUNT: '45', PAID_CURRENCY: 'AED' }))).toStrictEqual(OK);
+    expect(await paid()).toStrictEqual([
+      columns('q1', tv, { amount: '49.99', currency: 'SAR', usd: '12.99', country: 'SA' }),
+      columns('q2', tv, { amount: '93.50', currency: 'SAR', usd: '24.99', country: 'SA' }),
+      columns('q3', tv, { amount: '49.99', currency: 'SAR', usd: '12.99', country: 'SA' }),
+      columns('q4', tv, { amount: '49.99', currency: 'SAR', usd: '12.99', country: 'SA' }),
+      columns('q5', tv, { usd: '12.99', country: 'KW' }),
+      columns('q6', null, { amount: '45.00', currency: 'AED', usd: '12.99' }),
+    ]);
+  });
+
+  it('a purchase its refund came before still takes its dollars, price and country; a ref another household holds is left alone', async () => {
+    const { tv, home } = await seatedHome();
+    await start(tv, home, 'SA');
+    expect(await send(fields(home.householdId, 'one', 'r1', '2', { reason: '2' }))).toStrictEqual(OK);
+    expect(await paid()).toStrictEqual([columns('r1', null, { refundedAt: T0 })]);
+    clock = T0 + DAY;
+    expect(await send(fields(home.householdId, 'one', 'r1', '0', { PAID_AMOUNT: '49.99', PAID_CURRENCY: 'SAR' }))).toStrictEqual(OK);
+    const r1 = columns('r1', null, { refundedAt: T0, amount: '49.99', currency: 'SAR', usd: '12.99', country: 'SA' });
+    expect(await paid()).toStrictEqual([r1]);
+    expect(await stateOf(tv)).toMatchObject({ state: 'exempt' });
+    // Another household's purchase of a ref this one's refund holds writes nothing to its row.
+    expect(await send(fields(home.householdId, 'home', 'r2', '2', { reason: '2' }))).toStrictEqual(OK);
+    const other = await seatedHome();
+    await start(other.tv, other.home, 'KW');
+    expect(await send(fields(other.home.householdId, 'home', 'r2', '0', { PAID_AMOUNT: '9.00', PAID_CURRENCY: 'KWD' }))).toStrictEqual(OK);
+    expect(await paid()).toStrictEqual([r1, columns('r2', null, { refundedAt: T0 + DAY })]);
   });
 });
 

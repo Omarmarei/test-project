@@ -20,6 +20,8 @@ export * from './blocking';
 export * from './watch';
 // Voucher batches: made, listed, counted and closed (step 94d2).
 export * from './batches';
+// The price book's list and writes, and the floors (step 94e2).
+export * from './prices';
 // The admin seal's public keys (step 94d1): the panel checks its `ADMIN_SEAL_KEYS` against them.
 export type { AdminSealConfig, AdminSealKey } from '../src/server/admin-seal';
 export { adminSealConfig, adminSealConfigFrom, adminSealKeyFor, sealsAsProduction } from '../src/server/admin-seal';

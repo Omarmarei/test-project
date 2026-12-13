@@ -111,7 +111,11 @@ export async function seedDesk(client: Pg.Client): Promise<void> {
     days(2),
   ]);
   await client.query(`INSERT INTO "Voucher" ("codeHash", "kind", "maxUses", "uses", "createdAt") VALUES ($1, 'one', 1, 1, $2)`, [codeHash, days(12)]);
-  await client.query(`INSERT INTO "WebOrder" ("id", "kind", "codeHash", "refHash", "createdAt", "paidAt") VALUES ($1, 'one', $2, $3, $4, $4)`, [DESK_ORDER_ID, codeHash, sha('desk-pw-ref'), days(12)]);
+  // Step 94e4: what was charged, as `createOrder` and the pingback write it.
+  await client.query(
+    `INSERT INTO "WebOrder" ("id", "kind", "codeHash", "refHash", "createdAt", "paidAt", "amount", "currency", "usd", "country") VALUES ($1, 'one', $2, $3, $4, $4, '49.00', 'SAR', 13.06, 'SA')`,
+    [DESK_ORDER_ID, codeHash, sha('desk-pw-ref'), days(12)],
+  );
   await client.query(`INSERT INTO "BuyerMail" ("id", "email", "lang", "orderId", "sealedCode", "createdAt", "mailedAt", "mailTries") VALUES ('desk-buyer', $1, 'en', $2, 'sealed-desk-code', $3, $4, 1)`, [DESK_EMAIL, DESK_ORDER_ID, days(12), days(11)]);
   await client.query(`INSERT INTO "Licence" ("householdId", "kind", "store", "receiptHash", "voucherHash", "createdAt") VALUES ($1, 'one', 'voucher', 'desk-voucher-receipt', $2, $3)`, [household, codeHash, days(11)]);
   await client.query(`INSERT INTO "Licence" ("tvIdHash", "kind", "store", "receiptHash", "createdAt") VALUES ($1, 'home', 'samsung', $2, $3)`, [DESK_TV_LONE, sha('DESK-INV-1'), days(6)]);

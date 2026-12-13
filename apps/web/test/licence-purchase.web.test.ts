@@ -46,6 +46,8 @@ interface Bought {
   readonly itemId: string;
   cancelled: boolean;
   applied: boolean;
+  /** What Samsung's list says it cost (step 94e4): null for a `Price` or currency the route can't read. */
+  price: SamsungInvoice['price'];
 }
 
 /** Samsung Checkout as the route sees it: the invoices bought, and every call made. */
@@ -58,13 +60,13 @@ class FakeSamsung implements SamsungCheckout {
   onApply: (() => Promise<void>) | null = null;
 
   buy(invoiceId: string, customId: string, itemId = 'LABLO_ONE', changes: Partial<Bought> = {}): void {
-    this.invoices.set(invoiceId, { customId, itemId, cancelled: false, applied: false, ...changes });
+    this.invoices.set(invoiceId, { customId, itemId, cancelled: false, applied: false, price: null, ...changes });
   }
 
   async findInvoice(customId: string, country: string, invoiceId: string): Promise<SamsungInvoice | null> {
     this.calls.push(`list ${country} ${invoiceId}${customId === this.invoices.get(invoiceId)?.customId ? '' : ' (other customer)'}`);
     const found = this.invoices.get(invoiceId);
-    return found === undefined || found.customId !== customId ? null : { invoiceId, itemId: found.itemId, cancelled: found.cancelled, applied: found.applied };
+    return found === undefined || found.customId !== customId ? null : { invoiceId, itemId: found.itemId, cancelled: found.cancelled, applied: found.applied, price: found.price };
   }
 
   async verify(customId: string, country: string, invoiceId: string): Promise<void> {
@@ -127,9 +129,12 @@ async function answer(response: Response | Promise<Response>): Promise<Answer> {
 const refusal = (status: number, error: string): Answer => ({ status, body: { error }, ...TV_ANSWER });
 
 let addresses = 0;
+/** The geo country Vercel's edge adds to the next requests (step 94e4), or none. */
+let geo: string | null = null;
 function request(path: string, body: unknown, ip?: string): Request {
   addresses += 1;
-  const headers = { 'x-forwarded-for': ip ?? `203.0.113.${addresses % 250}`, 'content-type': 'application/json' };
+  const headers: Record<string, string> = { 'x-forwarded-for': ip ?? `203.0.113.${addresses % 250}`, 'content-type': 'application/json' };
+  if (geo !== null) headers['x-vercel-ip-country'] = geo;
   return new Request(`http://localhost:3100/v1/licence/${path}`, { method: 'POST', headers, body: typeof body === 'string' ? body : JSON.stringify(body) });
 }
 
@@ -169,6 +174,10 @@ const row = (householdId: string, kind: string, store: string, receipt: string, 
   createdAt: new Date(at),
 });
 
+/** Each licence's purchase columns (step 94e4), the dollars as text. */
+const paidColumns = async () =>
+  (await client.licence.findMany({ orderBy: { id: 'asc' }, select: { receiptHash: true, amount: true, currency: true, usd: true, country: true } })).map((one) => ({ ...one, usd: one.usd?.toString() ?? null }));
+
 /** What a TV's check answers now under `d`: its state, its licence's kind (or none) and what its code holds. */
 async function stateOf(tv: LicenceKeys, d: LicenceDeps): Promise<{ state: string; kind: string | null; code: unknown }> {
   const token = tokenDoc(await call(checkLicence, 'check', tvBody(tv), d));
@@ -204,6 +213,7 @@ beforeEach(async () => {
   clock = T0;
   limiter = new MemoryRateLimiter({ now: () => clock });
   samsung = new FakeSamsung();
+  geo = null;
 });
 
 afterEach(() => vi.restoreAllMocks());
@@ -336,6 +346,27 @@ describe('a purchase at Samsung', () => {
     samsung.buy('INV-2', home.householdId, 'LABLO_ONE');
     expect(tokenDoc(await buy(tv, home, 'samsung', 'one', 'INV-2'))).toMatchObject({ state: 'licensed', licence: { kind: 'one' }, codeLicence: { kind: 'one', ones: 1 } });
     expect(await licences()).toStrictEqual([row(home.householdId, 'one', 'samsung', 'INV-2', tv)]);
+  });
+
+  it('keeps the price Samsung’s list gives and the geo country of the TV’s request, not its body’s; none when unreadable; a fake purchase keeps only the country (step 94e4)', async () => {
+    const { tv, home } = await seatedHome();
+    samsung.buy('INV-30', home.householdId, 'LABLO_HOME', { price: { amount: '99.99', currency: 'SAR' } });
+    samsung.buy('INV-31', home.householdId, 'LABLO_ONE');
+    geo = 'SA';
+    expect(tokenDoc(await buy(tv, home, 'samsung', 'home', 'INV-30', deps(), undefined, 'AE'))).toMatchObject({ state: 'licensed' });
+    expect(samsung.calls).toStrictEqual(['list AE INV-30', 'verify AE INV-30', 'apply AE INV-30']);
+    geo = null;
+    expect(tokenDoc(await buy(tv, home, 'samsung', 'one', 'INV-31'))).toMatchObject({ state: 'licensed' });
+    geo = 'KW';
+    expect(tokenDoc(await buy(tv, home, 'fake', 'one', 'r-30'))).toMatchObject({ state: 'licensed' });
+    // A retry writes nothing more, whatever the request's country now.
+    geo = 'US';
+    expect(tokenDoc(await buy(tv, home, 'samsung', 'home', 'INV-30'))).toMatchObject({ state: 'licensed' });
+    expect(await paidColumns()).toStrictEqual([
+      { receiptHash: storeRefHash('INV-30'), amount: '99.99', currency: 'SAR', usd: null, country: 'SA' },
+      { receiptHash: storeRefHash('INV-31'), amount: null, currency: null, usd: null, country: null },
+      { receiptHash: storeRefHash('r-30'), amount: null, currency: null, usd: null, country: 'KW' },
+    ]);
   });
 
   it('of an upgrade beside the household’s One makes it a Home', async () => {

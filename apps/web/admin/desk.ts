@@ -199,8 +199,30 @@ export async function deskSearch(client: PrismaClient, queries: readonly DeskQue
   return hits;
 }
 
+/**
+ * What a purchase paid (RELAY step 94e4), each null when unknown: the store's amount and currency
+ * (Samsung's list price before promotions; a QR's or website order's signed price; LG's only when
+ * Paymentwall sends the currency), the US dollars Paymentwall reported, and the geo country of
+ * the request that set the price.
+ */
+export interface DeskPaid {
+  readonly amount: string | null;
+  readonly currency: string | null;
+  readonly usd: string | null;
+  readonly country: string | null;
+}
+
+/** A row's purchase columns as the desk shows them: the dollars as text. */
+function deskPaid(row: { readonly amount: string | null; readonly currency: string | null; readonly usd: { toFixed(digits: number): string } | null; readonly country: string | null }): DeskPaid {
+  return { amount: row.amount, currency: row.currency, usd: row.usd === null ? null : row.usd.toFixed(2), country: row.country };
+}
+
+const PAID_FIELDS = { amount: true, currency: true, usd: true, country: true } as const;
+
 /** A licence on a desk page, with what it does now. */
 export interface DeskLicence extends LicenceRow {
+  /** What its purchase paid (step 94e4); all null for a code's, a trial's or an older licence. */
+  readonly paid: DeskPaid;
   /** Paid with a voucher or a website order's code (its hash, never the code). */
   readonly voucherHash: string | null;
   /** For a household's One: the TV it covers now (`codeCover`), or null when it found none. */
@@ -210,9 +232,14 @@ export interface DeskLicence extends LicenceRow {
 }
 
 /** The licences as a desk page shows them: what each covers now, and its code's batch. */
-async function deskLicencesOf(client: PrismaClient, rows: readonly (LicenceRow & { readonly voucherHash: string | null })[], covers: ReadonlyMap<bigint, string>): Promise<DeskLicence[]> {
+async function deskLicencesOf(client: PrismaClient, rows: readonly (LicenceRow & { readonly voucherHash: string | null } & Parameters<typeof deskPaid>[0])[], covers: ReadonlyMap<bigint, string>): Promise<DeskLicence[]> {
   const batches = await codeBatches(client, rows.flatMap((row) => (row.voucherHash === null ? [] : [row.voucherHash])));
-  return rows.map((row) => ({ ...row, coversTvIdHash: covers.get(row.id) ?? null, codeBatch: row.voucherHash === null ? null : (batches.get(row.voucherHash) ?? null) }));
+  return rows.map(({ amount, currency, usd, country, ...row }) => ({
+    ...row,
+    paid: deskPaid({ amount, currency, usd, country }),
+    coversTvIdHash: covers.get(row.id) ?? null,
+    codeBatch: row.voucherHash === null ? null : (batches.get(row.voucherHash) ?? null),
+  }));
 }
 
 /** A buyer's row as the desk shows it: its mail state, never its sealed code or its tokens. */
@@ -314,7 +341,7 @@ export interface DeskHousehold {
   readonly timeline: readonly DeskTimelineEntry[];
 }
 
-const DESK_LICENCE_FIELDS = { ...LICENCE_FIELDS, voucherHash: true } as const;
+const DESK_LICENCE_FIELDS = { ...LICENCE_FIELDS, voucherHash: true, ...PAID_FIELDS } as const;
 const BUYER_FIELDS = { id: true, email: true, lang: true, orderId: true, householdId: true, gift: true, createdAt: true, confirmedAt: true, mailedAt: true, mailTries: true, lostLinkAt: true } as const;
 
 async function buyersWhere(client: PrismaClient, where: Prisma.BuyerMailWhereInput): Promise<DeskBuyer[]> {
@@ -481,6 +508,8 @@ export interface DeskOrder {
   readonly paidAt: Date | null;
   readonly refundedAt: Date | null;
   readonly lockedTo: string | null;
+  /** The price its widget signed, the buyer's country and the dollars its payment reported (step 94e4). */
+  readonly paid: DeskPaid;
   /** Its code's hash (`Voucher.codeHash`): the panel takes the voucher back by it (step 94b2). Never the code. */
   readonly codeHash: string;
   /** Its code's voucher row: how many TVs used it. */
@@ -492,7 +521,7 @@ export interface DeskOrder {
 
 /** The order page's data: a website order, never its code; null when no row has the id. */
 export async function orderDesk(client: PrismaClient, orderId: string): Promise<DeskOrder | null> {
-  const order = await client.webOrder.findUnique({ where: { id: orderId }, select: { id: true, kind: true, codeHash: true, createdAt: true, paidAt: true, refundedAt: true, lockedTo: true } });
+  const order = await client.webOrder.findUnique({ where: { id: orderId }, select: { id: true, kind: true, codeHash: true, createdAt: true, paidAt: true, refundedAt: true, lockedTo: true, ...PAID_FIELDS } });
   if (order === null) return null;
   const voucher = await client.voucher.findUnique({ where: { codeHash: order.codeHash }, select: { kind: true, uses: true, maxUses: true } });
   const licences = await client.licence.findMany({ where: { voucherHash: order.codeHash }, orderBy: { id: 'asc' }, select: DESK_LICENCE_FIELDS });
@@ -504,6 +533,7 @@ export async function orderDesk(client: PrismaClient, orderId: string): Promise<
     paidAt: order.paidAt,
     refundedAt: order.refundedAt,
     lockedTo: order.lockedTo,
+    paid: deskPaid(order),
     codeHash: order.codeHash,
     voucher,
     licences: await deskLicencesOf(client, licences, new Map()),

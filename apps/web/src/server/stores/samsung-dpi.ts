@@ -29,6 +29,8 @@
 import { createHmac } from 'node:crypto';
 import { SAMSUNG_LIST_PAGES_MAX } from '@lablo/protocol';
 import { isSet, LicenceSetupError, requiredEnv } from '../licence-setup';
+import type { PaidPrice } from '../purchase-price';
+import { paidPrice } from '../purchase-price';
 import { drain, serviceRequest, ServiceError } from '../service-request';
 
 export const SAMSUNG_DPI_ORIGINS = { PRD: 'https://checkoutapi.samsungcheckout.com', DEV: 'https://sbox-checkoutapi.samsungcheckout.com' } as const;
@@ -61,6 +63,11 @@ export interface SamsungInvoice {
   readonly cancelled: boolean;
   /** Samsung's `AppliedStatus`. */
   readonly applied: boolean;
+  /**
+   * Its `Price` (before promotions) in its `OrderCurrencyID` (RELAY step 94e4), read leniently: null
+   * when either is missing or odd, which never fails the purchase.
+   */
+  readonly price: PaidPrice | null;
 }
 
 /** What the TV needs to read one of Samsung's lists itself (step 76a1): protocol's `SamsungListResponse`. */
@@ -110,7 +117,13 @@ function idText(value: unknown): string {
 function invoiceOf(value: unknown): SamsungInvoice {
   if (typeof value !== 'object' || value === null) throw badAnswer();
   const fields = value as Answer;
-  return { invoiceId: idText(fields.InvoiceID), itemId: idText(fields.ItemID), cancelled: flag(fields.CancelStatus), applied: flag(fields.AppliedStatus) };
+  return {
+    invoiceId: idText(fields.InvoiceID),
+    itemId: idText(fields.ItemID),
+    cancelled: flag(fields.CancelStatus),
+    applied: flag(fields.AppliedStatus),
+    price: paidPrice(fields.Price, fields.OrderCurrencyID),
+  };
 }
 
 export interface SamsungDpiOptions {

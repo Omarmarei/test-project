@@ -195,6 +195,12 @@ function privacy(k: LegalFacts): LegalDoc {
         ],
       },
       {
+        heading: 'What a purchase cost',
+        paragraphs: [
+          'When the store tells us, we also keep what each purchase cost: the amount and its currency, its value in US dollars, and the country it was bought from, worked out from the internet address (never the address itself). We use them only for our accounts and tax returns, and keep them with the licence record above.',
+        ],
+      },
+      {
         heading: 'Emails about your purchase',
         paragraphs: [
           'If you give an email when buying a code on our website, we keep it with its language. We mail it only about that code: the code itself, and again when you ask with "Lost your code?".',

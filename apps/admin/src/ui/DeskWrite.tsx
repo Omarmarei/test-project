@@ -30,6 +30,18 @@ import {
   forgetPreviewAction,
   freezeAction,
   freezePreviewAction,
+  portalDoneAction,
+  portalDonePreviewAction,
+  priceChangeAction,
+  priceChangePreviewAction,
+  priceCopyAction,
+  priceCopyPreviewAction,
+  priceCountryAction,
+  priceCountryPreviewAction,
+  priceEndAction,
+  priceEndPreviewAction,
+  priceFloorAction,
+  priceFloorPreviewAction,
   refundAction,
   refundPreviewAction,
   reissueAction,
@@ -70,6 +82,12 @@ const CALLS: Readonly<Record<WriteName, { readonly preview: Call<PreviewAnswer>;
   make: { preview: batchMakePreviewAction, write: batchMakeAction },
   batchClose: { preview: batchClosePreviewAction, write: batchCloseAction },
   reseal: { preview: resealPreviewAction, write: resealAction },
+  priceChange: { preview: priceChangePreviewAction, write: priceChangeAction },
+  priceEnd: { preview: priceEndPreviewAction, write: priceEndAction },
+  priceCountry: { preview: priceCountryPreviewAction, write: priceCountryAction },
+  priceFloor: { preview: priceFloorPreviewAction, write: priceFloorAction },
+  priceCopy: { preview: priceCopyPreviewAction, write: priceCopyAction },
+  portalDone: { preview: portalDonePreviewAction, write: portalDoneAction },
 };
 
 const words = WORDS.deskWrite;
@@ -94,6 +112,14 @@ const REASONS: Readonly<Record<Exclude<DoAnswer, { readonly ok: true }>['reason'
   'past-date': words.pastDate,
   'no-keys': words.noKeys,
   'no-current': words.noCurrent,
+  overlap: words.overlap,
+  'under-floor': words.underFloor,
+  'two-currencies': words.twoCurrencies,
+  'no-base': words.noBase,
+  'floor-low': words.floorLow,
+  'floor-high': words.floorHigh,
+  'no-lg': words.noLg,
+  'no-rate': words.noRate,
 };
 
 /** A code as the site prints it: groups of four. */

@@ -30,7 +30,7 @@ see "No outbound network" below.
 | `pnpm build:web` | `next build` (Turbopack). |
 | `pnpm --filter @lablo/web start` | `next start` on port 3100, after a build. |
 | `pnpm test:web` | The tests that need the database (`apps/web/test/*.web.test.ts`, `vitest.web.config.ts`). Each run drops, creates and migrates `lablo_test` first, so it never touches the development database `lablo`. |
-| `pnpm e2e:web` | Against `next start` on port 3101 and a fresh `lablo_e2e` database (`playwright.web.config.ts`): the phone page in a phone-sized Chromium (`apps/web/e2e/`, project `phone`), and the TV's pairing screen in its dev app on port 5393 (`e2e/pairing-api.spec.ts`, project `tv`, step 31c3). Needs `pnpm build:web` first and `pnpm web:db` up. |
+| `pnpm e2e:web` | Against `next start` on port 3101 and a fresh `lablo_e2e` database (`playwright.web.config.ts`; the price book's own server on port 3103 has a fresh `lablo_e2e_book`, step 94e1): the phone page in a phone-sized Chromium (`apps/web/e2e/`, project `phone`), and the TV's pairing screen in its dev app on port 5393 (`e2e/pairing-api.spec.ts`, project `tv`, step 31c3). Needs `pnpm build:web` first and `pnpm web:db` up. |
 | `pnpm verify:web` | `test:web`, `build:web`, then `e2e:web`. CI's `web` job runs the same. |
 
 `pnpm lint`, `pnpm typecheck` and `pnpm test` cover `apps/web` too (its unit tests need no
@@ -280,15 +280,19 @@ Vercel and a gitignored `apps/web/.env` by Omar himself, never into the repo or 
    and `LABLO_HOME_UPGRADE` (Digital Goods products with their prices per region; the Smart TV SDK's
    `productId`, step 75a2). **Custom Pingback Parameters: add `REVENUE_PAYMENT`** ("End-user
    payment in USD"): without it every purchase is refused with 400 and the log says `price`
-   (step 75a1). For the sandbox, Evaluation Mode on (the Smart TV SDK's page). Then send one
+   (step 75a1). **Optional, step 94e4:** `PAID_AMOUNT` (what the buyer paid, in their currency)
+   and `PAID_CURRENCY` (its 3-letter code), both or neither; with them an LG purchase's licence
+   keeps the local price beside `REVENUE_PAYMENT`'s dollars, without them only the dollars (a QR's
+   purchase keeps the price its widget signed either way). For the sandbox, Evaluation Mode on (the Smart TV SDK's page). Then send one
    pingback from the project's Test Pingback Tool with a made-up `uid`: it answers `OK` and
    writes nothing. **The TV's side** (step 75a2a): the same public project key goes into
    `tv-defines.config.ts`'s `PAYMENTWALL_PROJECT_KEY` (committed: the LG app sends it to
    Paymentwall's SDK) before the LG's store build; while it is `null` the LG has no store (the
    Buy screen says so and takes vouchers). The secret key never leaves Vercel.
    **The website sale** (step 78w2) uses the same project and keys until Paymentwall answers
-   RELAY 78w1's questions; it starts only once `LABLO_WEB_PRICES` is set (below, and "The
-   website sale").
+   RELAY 78w1's questions; it starts with the admin panel's first live website price (step 94e,
+   admin.md "Prices"), or, while the price book has no website price, once `LABLO_WEB_PRICES` is
+   set (below, and "The website sale").
 9. **The mails** (steps 83c1, 87 and 88; "A buyer's email" below): Resend (decision 17: the
    account and `mail.lablo.net` are set up; its API key, `LABLO_MAIL_FROM` and
    `LABLO_MAIL_REPLY_TO` in the table below), **`LABLO_MAIL_SECRET`** (32 or more random characters, the same
@@ -312,7 +316,7 @@ they answer 503).
 | `SAMSUNG_DPI_KEY`, `SAMSUNG_APP_ID`, `SAMSUNG_DPI_ZONE` | the runtime (a Samsung purchase; Samsung's lists' CheckValues, step 76a1) | All three or none. Unset or malformed: a Samsung purchase and `/v1/licence/samsung` answer 503 and the log names the variables; every other route goes on. The app id and zone also go to the TV (step 76a1), so it buys where the server verifies. `SAMSUNG_DPI_ZONE` is `PRD` or `DEV`; `DEV` is refused where `VERCEL_ENV` is `production`. |
 | `LABLO_RELAY_ORIGIN` | **the build** (step 77d2) | The relay's https origin (no path, no trailing slash), from step 34's Cloudflare route. The build fails on Vercel without it: the remote page `/r` connects to it, and its `connect-src` names it. Changing it needs a new deploy. |
 | `PAYMENTWALL_PROJECT_KEY`, `PAYMENTWALL_SECRET_KEY` | the runtime (Paymentwall's pingback; the website's widget URL, step 78w2) | Both or none. Unset or malformed: the pingback and the website's orders answer 503 (Paymentwall resends a pingback every 30 minutes) and the log names the variables; every other route goes on. |
-| `LABLO_WEB_PRICES` | the runtime (the website sale, step 78w2) | **Unset or empty: the website sale is off** (`POST /v1/licence/order` answers 404). Set: JSON prices by country, for example `{"*": {"currency": "USD", "one": "12.99", "home": "24.99"}, "SA": {"currency": "SAR", "one": "49.00", "home": "94.00"}}` ("The website sale"). The prices are Omar's (decision 20: One US$12.99, Home US$24.99; local prices his too). Malformed: the order route answers 503 and the log names the variable, never the value. Read once per process: a change needs a new deploy. |
+| `LABLO_WEB_PRICES` | the runtime (the website sale, step 78w2) | **The fallback for one release (step 94e):** read only while the admin panel's price book has no website (`web`) row; from its first one the env is ignored, never merged (admin.md "Prices"; the panel's "Copy from LABLO_WEB_PRICES" moves its prices in). Remove it after the release that follows 94e. **Unset or empty, with no website price in the book: the website sale is off** (`POST /v1/licence/order` answers 404). Set: JSON prices by country, for example `{"*": {"currency": "USD", "one": "12.99", "home": "24.99"}, "SA": {"currency": "SAR", "one": "49.00", "home": "94.00"}}` ("The website sale"). The prices are Omar's (decision 20: One US$12.99, Home US$24.99; local prices his too). Malformed: the order route answers 503 and the log names the variable, never the value. Read once per process: a change needs a new deploy. |
 | `LABLO_STORE_TIZEN`, `LABLO_STORE_WEBOS` | the runtime (the landing page `/`, step 83a; the phone page's "Rate Lablo", step 83b) | Each store's https page for Lablo, set once that store lists the app (no store ID exists before). Unset, empty or anything but an `https:` URL with a host: that TV shows "Coming soon" with no link, never an error (`src/server/store-pages.ts`). Read per request. |
 | `LABLO_MAIL_SECRET` | the runtime (every mail: steps 83c1 and 87) | At least 32 characters. **Never rotate it:** it signs every stop link and confirm link already mailed, and seals the codes still waiting for their code mail; a new value breaks those links and makes those codes unreadable ([ADR-019](../adr/ADR-019-buyer-email.md), Consequences). Until this and `RESEND_API_KEY`, `LABLO_MAIL_FROM` and `LABLO_SITE_ORIGIN` are set, `mailSetup()` throws on Vercel and the log names the missing ones: the subscribe routes, every buyer-mail route and `/v1/licence/mail-link` answer 503, the buy page hides its email box and the TV's "Get reminders by email" says they aren't available. |
 | `LABLO_SITE_ORIGIN` | the runtime (every mail's links) | `https://<domain>`: no path, no trailing slash; https on Vercel. Mail links never use the request's Host. |
@@ -1344,9 +1348,13 @@ wrapper.
     may name its `product`, and answers 409 for `upgrade` on a household holding no One or a
     Home already, step 90c1, writing nothing); a resent
     `ref` writes nothing. **It must say what was paid** (step 75a1): `REVENUE_PAYMENT` at or above
-    the product's floor (`PAYMENTWALL_FLOOR_USD`: One US$3, Home US$5, upgrade US$2), because
-    the Smart TV SDK sends the price from the TV unsigned. Missing, malformed or under it: 400,
-    nothing written, the log says `price`. If the log shows `price` for real buyers, check the
+    the product's floor (step 94e2: the admin panel's `PriceFloor` row, read with the price book
+    and kept a minute; while the table has no row for the product, `PAYMENTWALL_FLOOR_USD`: One
+    US$3, Home US$5, upgrade US$2), because the Smart TV SDK sends the price from the TV unsigned.
+    Missing, malformed or under it: 400, no licence, the log says `price`, and (not for an
+    `is_test` pingback) a `PaymentIssue` of kind `under_floor` for the panel, once per `ref`. The
+    floor unreadable (the database down): 503, nothing written, the log says `floor:
+    PriceBookUnavailable`; Paymentwall resends. If the log shows `price` for real buyers, check the
     project's custom pingback parameters first; a real purchase refused so can be applied with
     the admin CLI once checked in Paymentwall's dashboard. **Type 2** (a refund, a chargeback, fraud) marks it refunded: the
     TVs lock at their next check. A refund that comes before its purchase writes the licence
@@ -1400,7 +1408,8 @@ ADR-016 §F's and §G's "Built in step 78w2" and §F's "Built in step 78w3";
   `Voucher` row (one use), and a TV then redeems it on the Licence page as any voucher. A type 2
   (refund, chargeback) closes the code and refunds the licence it gave; the TV locks at its next
   check.
-- **`LABLO_WEB_PRICES`:** a JSON object whose keys are `*` (the default) or a country's two
+- **`LABLO_WEB_PRICES`** (the fallback for one release: read only while the admin panel's price
+  book has no website row; admin.md "Prices"): a JSON object whose keys are `*` (the default) or a country's two
   capital letters; each value has `currency` (three capital letters), `one` and/or `home`, and
   optionally `upgrade` (each price text, 1 to 6 digits and two decimals, above zero) and a
   country's `lock` (below). `upgrade`
@@ -1418,8 +1427,9 @@ ADR-016 §F's and §G's "Built in step 78w2" and §F's "Built in step 78w3";
   Home already, the One refunded). The page reads the household's licences; if the database
   fails there it offers Home and One, and logs `sale: the buy page could not read the
   household's licences (<kind>)`.
-  **Keep each price above the pingback's floor** (`REVENUE_PAYMENT` in US dollars: One $3,
-  Home $5, upgrade $2), or its payments are refused with 400 (`price`).
+  **Keep each price above the pingback's floor** (`REVENUE_PAYMENT` in US dollars: the panel's
+  `PriceFloor`, else One $3, Home $5, upgrade $2), or its payments are refused with 400 (`price`)
+  and kept as `under_floor` payment issues.
 - **Codes locked to their country** (step 90e; `codeLock` in `sale.ts`): a country's entry may
   add `"lock": true` (only `true` or `false`; refused on `*`, which has no country to lock to).
   A code bought on `/buy` at that entry's price then redeems only on a TV in that country: the

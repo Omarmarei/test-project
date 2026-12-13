@@ -22,6 +22,9 @@ const COUNT_WORDS: Readonly<Record<string, readonly [string, string]>> = {
   batches: ['batch closed', 'batches closed'],
 };
 
+/** A day kept as `YYYYMMDD` (a preview's note), as `YYYY-MM-DD`. */
+export const dayText = (day: number): string => `${String(day).slice(0, 4)}-${String(day).slice(4, 6)}-${String(day).slice(6, 8)}`;
+
 /** A write's own words for a count where they differ from `COUNT_WORDS`' (step 94b3). */
 const WRITE_COUNT_WORDS: Readonly<Record<string, Readonly<Record<string, readonly [string, string]>>>> = {
   reissue: { codes: ['code replaced', 'codes replaced'], buyerRows: ['buyer email’s waiting code and link cleared', 'buyer emails’ waiting codes and links cleared'] },
@@ -40,6 +43,18 @@ const WRITE_COUNT_WORDS: Readonly<Record<string, Readonly<Record<string, readonl
     orders: ['website order’s code re-sealed', 'website orders’ codes re-sealed'],
     unopened: ['code that didn’t open, left as it was', 'codes that didn’t open, left as they were'],
   },
+  // The price book (step 94e2).
+  priceChange: {
+    closed: ['price closed at the new one’s start', 'prices closed at the new one’s start'],
+    added: ['price added', 'prices added'],
+    // Step 94e3.
+    tasks: ['store portal task added (the Store portals page)', 'store portal tasks added (the Store portals page)'],
+  },
+  portalDone: { tasks: ['task ticked done', 'tasks ticked done'] },
+  priceEnd: { prices: ['price ended (or cancelled, if scheduled)', 'prices ended'] },
+  priceCountry: { countries: ['country’s rules set', 'countries’ rules set'] },
+  priceFloor: { floors: ['floor set', 'floors set'] },
+  priceCopy: { prices: ['price copied, live from now', 'prices copied, live from now'], countries: ['country’s rules set', 'countries’ rules set'] },
 };
 
 export const WORDS = {
@@ -55,6 +70,8 @@ export const WORDS = {
   toEmail: 'Email requests: what we hold about an address, and forgetting it',
   toWatch: 'Abuse watch: shared codes, used-code tries, countries and VPNs',
   toBatches: 'Activation codes: batches, their codes and who redeemed them',
+  toPrices: 'Prices: the website, LG and Samsung side by side, the countries’ rules and the floors',
+  toPortal: 'Store portals: the LG and Samsung prices to set by hand, ticked when done',
   email: {
     heading: 'Email requests',
     help: 'Type the address from the request. It travels only in the request’s body, never in a URL, and the audit keeps only its keyed hash. Showing what we hold needs a step-up from the last 5 minutes.',
@@ -124,7 +141,14 @@ export const WORDS = {
     issueColumns: ['Number', 'Kind', 'Store', 'Household', 'TV', 'When'],
     licencesHeading: 'Licences',
     noLicences: 'No licences.',
-    licenceColumns: ['Number', 'Kind', 'Store', 'Owner', 'Made', 'Until', 'Refunded', 'Paid with a code', 'Covers now'],
+    licenceColumns: ['Number', 'Kind', 'Store', 'Owner', 'Made', 'Until', 'Refunded', 'Paid with a code', 'Covers now', 'Price paid', 'Country'],
+    // Step 94e4: what the columns hold, so a missing price isn't read as a free licence.
+    paidNote:
+      'Price paid: what the store reported. Samsung’s is its list price before any promotion. An LG purchase shows only its US dollars until Paymentwall sends the currency; a code’s licence shows none (its order has it). Country: where the request that set the price came from.',
+    paid: (amount: string | null, currency: string | null, usd: string | null): string | null => {
+      const parts = [amount === null || currency === null ? null : `${amount} ${currency}`, usd === null ? null : `US$${usd}`].filter((part) => part !== null);
+      return parts.length === 0 ? null : parts.join(' · ');
+    },
     ownerHousehold: 'household',
     ownerTv: (tvId: string): string => `TV ${tvId}`,
     codeHeading: 'What the code holds now',
@@ -209,7 +233,7 @@ export const WORDS = {
   },
   order: {
     heading: 'Website order',
-    facts: ['Kind', 'Made', 'Paid', 'Refunded', 'Locked to'],
+    facts: ['Kind', 'Made', 'Paid', 'Refunded', 'Locked to', 'Price paid', 'Country'],
     voucherHeading: 'Its code',
     voucher: (kind: string, uses: number, maxUses: number): string => `${kind}: used by ${uses} of ${maxUses} TVs.`,
     noVoucher: 'No voucher row for its code.',
@@ -273,6 +297,77 @@ export const WORDS = {
     cardsEn: 'Printable cards (English)',
     cardsAr: 'Printable cards (Arabic)',
   },
+  prices: {
+    heading: 'Prices',
+    help: 'Times are Cairo time. A price is never edited: a new one closes the price live at its start, and a price for a period inside a longer one (a price test) returns to the longer one at its end. A country’s website prices replace the * prices as a set.',
+    inCharge: 'The website reads its prices from this book (LABLO_WEB_PRICES is ignored).',
+    notInCharge: 'The book has no website price yet: the website still reads LABLO_WEB_PRICES. The first website price here takes over.',
+    tableHeading: 'Live and scheduled prices',
+    none: 'No live or scheduled prices.',
+    channels: { web: 'Website', lg: 'LG (Paymentwall)', samsung: 'Samsung' } as Readonly<Record<string, string>>,
+    columns: ['Country', 'Product', 'Channel', 'Price', 'US$', 'From', 'Until', 'Note', 'End'],
+    open: 'open',
+    inUsd: (usd: string): string => `(US$${usd})`,
+    scheduled: 'scheduled',
+    end: 'End now (or cancel, if scheduled)',
+    changeHeading: 'A new price',
+    product: 'Product',
+    channel: 'Channel',
+    country: 'Country: * for every country without its own prices, or a two-letter code (SA, AE, EG…)',
+    currency: 'Currency (three letters: USD, SAR, EGP…)',
+    amount: 'Amount (for example 12.99)',
+    usd: 'US dollars it is worth (for a non-USD price; empty for USD)',
+    from: 'From (Cairo time; empty: now)',
+    to: 'Until (Cairo time; empty: open-ended; set for a price test)',
+    note: 'Note (optional)',
+    change: 'Add the price',
+    countriesHeading: 'Countries’ rules',
+    countriesHelp: 'Lock: the website’s codes work only in that country. QR only: only a TV’s QR sells there (no website price).',
+    countryColumns: ['Country', 'Lock', 'QR only'],
+    yes: 'yes',
+    no: 'no',
+    countryForm: 'Country (two letters)',
+    lock: 'Lock',
+    qrOnly: 'QR only',
+    countrySet: 'Set the country’s rules',
+    floorsHeading: 'Paymentwall floors',
+    floorsHelp: 'The least a Paymentwall purchase may pay, in US dollars: at least US$0.30, at most two-thirds of the product’s lowest website or LG price. Raising one needs a live LG price of the product.',
+    floorColumns: ['Product', 'Floor (US$)', 'Set here'],
+    floorDefault: 'no (the built-in floor)',
+    floorUsd: 'New floor (US$, for example 4.00)',
+    floorSet: 'Set the floor',
+    copyHeading: 'Copy from LABLO_WEB_PRICES',
+    copyHelp: 'Once, before the book has a website price: paste the env’s value; each non-USD currency needs its US dollars per unit. The prices go live now, and the book takes over from the env.',
+    copyValue: 'LABLO_WEB_PRICES’s value (JSON)',
+    copyRates: 'Rates (US dollars per unit, for example SAR=0.2667 AED=0.2723)',
+    copy: 'Copy into the book',
+    products: { one: 'One (1 TV)', home: 'Home (5 TVs)', upgrade: 'Upgrade (One to Home)' } as Readonly<Record<string, string>>,
+    toPortal: (open: number): string => `Store portals: ${open === 0 ? 'nothing to set' : `${open} ${open === 1 ? 'price' : 'prices'} to set by hand`}`,
+  },
+  portal: {
+    heading: 'Store portals',
+    help: 'LG’s and Samsung’s prices are set by hand in their own portals; the panel can’t set them. Each LG or Samsung price added on the Prices page makes a task here: set it in the portal, then tick it done. Samsung holds a price for three months from the day its task is ticked. Times are Cairo time.',
+    toPrices: 'Prices',
+    openHeading: 'To set',
+    none: 'Nothing to set.',
+    openColumns: ['Store', 'Country', 'Product', 'Price', 'From → until', 'What to do', 'Done'],
+    doneHeading: 'Ticked lately',
+    noneDone: 'No task ticked yet.',
+    doneColumns: ['Store', 'Country', 'Product', 'Price', 'Ticked', 'Samsung’s next change from'],
+    stores: { lg: 'LG (Paymentwall)', samsung: 'Samsung' } as Readonly<Record<string, string>>,
+    /** Each store's portal: the merchant area's front door. */
+    links: { lg: 'https://www.paymentwall.com/', samsung: 'https://dpi.samsungcheckout.com/' } as Readonly<Record<string, string>>,
+    linkText: { lg: 'Paymentwall’s merchant area', samsung: 'Samsung’s DPI portal' } as Readonly<Record<string, string>>,
+    country: (country: string): string => (country === '*' ? 'every country without its own price' : country),
+    steps: (store: string, product: string, country: string, price: string, from: string, to: string | null): string => {
+      const period = to === null ? `from ${from}, with no end` : `from ${from} until ${to}`;
+      return store === 'samsung'
+        ? `Sign in to Samsung’s DPI portal, open Lablo’s products, and set ${product} for ${country} to ${price} ${period}. Samsung then holds it for three months; tell buyers of the change.`
+        : `Sign in to Paymentwall’s merchant area, open the Lablo project’s products, and set ${product} for ${country} to ${price} ${period}.`;
+    },
+    done: 'Done: it is set in the portal',
+    never: '—',
+  },
   reveal: {
     show: 'Show the code',
     shown: 'The code (not kept on this page once you leave):',
@@ -311,6 +406,13 @@ export const WORDS = {
       ...((notes.lostKey ?? 0) > 0
         ? [`${notes.lostKey} ${notes.lostKey === 1 ? 'code that still redeems is' : 'codes that still redeem are'} sealed with a key the panel doesn’t hold: ${notes.lostKey === 1 ? 'it stays' : 'they stay'} as before, still redeem${notes.lostKey === 1 ? 's' : ''}, and can’t be shown.`]
         : []),
+      ...((notes.firstWeb ?? 0) > 0 ? ['This is the book’s first website price: from now the website reads its prices only from this book and ignores LABLO_WEB_PRICES.'] : []),
+      ...((notes.opensSale ?? 0) > 0 ? ['No website price is live at its start: this opens the sale on lablo.net (/buy and the home page’s prices).'] : []),
+      ...((notes.endsSale ?? 0) > 0 ? ['This is the last live website price: ending it stops the sale on lablo.net (/buy answers “not found”).'] : []),
+      // The store portals (step 94e3): warnings, never refusals.
+      ...((notes.samsungWait ?? 0) > 0 ? [`Samsung holds a price for three months: this country and product’s Samsung price was last set in its portal under three months before this start. The first allowed day is ${dayText(notes.samsungWait ?? 0)} (Cairo).`] : []),
+      ...((notes.samsungUs ?? 0) > 0 ? ['A Samsung price for the US needs Samsung’s OK before it is set in the portal: ask them first.'] : []),
+      ...((notes.portalBack ?? 0) > 0 ? ['Its store portal task is ticked, so the portal still holds this price: change it there by hand too.'] : []),
       ...((notes.blockedTvs ?? 0) > 0 ? [`${notes.blockedTvs} of its TVs ${notes.blockedTvs === 1 ? 'is' : 'are'} blocked on ${notes.blockedTvs === 1 ? 'its' : 'their'} own: ${notes.blockedTvs === 1 ? 'it answers' : 'they answer'} “blocked” after an unfreeze too.`] : []),
     ],
     receipt: (at: string): string => `Receipt: erased ${at.slice(0, 16).replace('T', ' ')} UTC. A TV that still holds the Lablo code can make the household again.`,
@@ -327,7 +429,16 @@ export const WORDS = {
     newCode: 'The new code, shown only now (write it down or copy it before you leave):',
     newCodes: 'The new codes, shown only now (copy them before you leave; each can be shown again with a step-up):',
     toNewBatch: 'Open the batch',
-    pastDate: 'That redeem-by day has ended: pick a later one.',
+    pastDate: 'That date has passed, or the end isn’t after the start: pick a later one.',
+    // The price book (step 94e2).
+    overlap: 'A scheduled price of this product, channel and country starts inside that period: cancel it first.',
+    underFloor: 'Its US dollars are under one and a half times its product’s floor: the floor must stay at most two-thirds of every website and LG price. Lower the floor first, or raise the price.',
+    twoCurrencies: 'This channel and country has another product’s price in another currency in that period: one currency per country.',
+    noBase: 'A website Upgrade needs a live One or Home price in its country (and a One or Home can’t end while an Upgrade is left alone there).',
+    floorLow: 'A floor can’t be under US$0.30 (Paymentwall’s least transaction).',
+    floorHigh: 'That floor is above two-thirds of the lowest live or scheduled website or LG price of the product (US dollars): it leaves no room for a currency to fall by a third.',
+    noLg: 'Raising a floor needs a live LG price of the product in the book first (the LG prices are otherwise unknown here).',
+    noRate: 'A currency in the value has no rate: add one as CUR=dollars per unit (for example SAR=0.2667).',
     noKeys: 'The seal keys (ADMIN_SEAL_KEYS) aren’t set for the panel in Vercel: no code can be opened.',
     noCurrent: 'No current seal key that the panel holds: config/admin-seal.json must name a current key (deployed), and ADMIN_SEAL_KEYS must hold its secret.',
     mailSent: 'The new code was mailed to the buyer.',

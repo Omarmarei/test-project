@@ -106,7 +106,7 @@ describe('the purchase list', () => {
   it('asks for every item of the household, page 1, with its CheckValue, and finds the invoice', async () => {
     const { send, sent } = script(page('EOF', [invoice('INV-1'), invoice('INV-2', { ItemID: 'LABLO_HOME', ItemTitle: 'Lablo Home', Price: 24.99, AppliedStatus: true })]));
     const client = new SamsungDpiClient(SETUP, { fetch: send });
-    expect(await client.findInvoice(HOUSEHOLD, 'AE', 'INV-2')).toStrictEqual({ invoiceId: 'INV-2', itemId: 'LABLO_HOME', cancelled: false, applied: true });
+    expect(await client.findInvoice(HOUSEHOLD, 'AE', 'INV-2')).toStrictEqual({ invoiceId: 'INV-2', itemId: 'LABLO_HOME', cancelled: false, applied: true, price: { amount: '24.99', currency: 'USD' } });
     expect(sent).toStrictEqual([
       {
         url: 'https://checkoutapi.samsungcheckout.com/openapi/invoice/list',
@@ -129,7 +129,7 @@ describe('the purchase list', () => {
   it('reads the next page while Samsung says there is one, and stops at the invoice', async () => {
     const { send, sent } = script(page('hasNext:TRUE', [invoice('INV-1')]), page('hasNext:TRUE', [invoice('INV-2')]), page('hasNext:TRUE', [invoice('INV-3', { CancelStatus: true })]));
     const found = await new SamsungDpiClient(SETUP, { fetch: send }).findInvoice(HOUSEHOLD, 'AE', 'INV-3');
-    expect(found).toStrictEqual({ invoiceId: 'INV-3', itemId: 'LABLO_ONE', cancelled: true, applied: false });
+    expect(found).toStrictEqual({ invoiceId: 'INV-3', itemId: 'LABLO_ONE', cancelled: true, applied: false, price: { amount: '12.99', currency: 'USD' } });
     expect(sent.map((s) => (s.body as { PageNumber: number }).PageNumber)).toStrictEqual([1, 2, 3]);
     expect(sent.map((s) => (s.body as { CheckValue: string }).CheckValue)).toStrictEqual([1, 2, 3].map((n) => checkValue(KEY, [APP_ID, HOUSEHOLD, 'AE', '2', n])));
   });
@@ -150,7 +150,28 @@ describe('the purchase list', () => {
 
   it('takes Samsung’s booleans as JSON or as text, and a numeric invoice id', async () => {
     const { send } = script(page('EOF', [invoice('5', { InvoiceID: 5, CancelStatus: 'true', AppliedStatus: 'false' })]));
-    expect(await new SamsungDpiClient(SETUP, { fetch: send }).findInvoice(HOUSEHOLD, 'AE', '5')).toStrictEqual({ invoiceId: '5', itemId: 'LABLO_ONE', cancelled: true, applied: false });
+    expect(await new SamsungDpiClient(SETUP, { fetch: send }).findInvoice(HOUSEHOLD, 'AE', '5')).toStrictEqual({ invoiceId: '5', itemId: 'LABLO_ONE', cancelled: true, applied: false, price: { amount: '12.99', currency: 'USD' } });
+  });
+
+  it('reads the price (step 94e4) as a number or as text, and keeps none for a price or currency it can’t read, never failing', async () => {
+    const odd: [Record<string, unknown>, unknown][] = [
+      [{ Price: '49.99', OrderCurrencyID: 'SAR' }, { amount: '49.99', currency: 'SAR' }],
+      [{ Price: 299, OrderCurrencyID: 'EGP' }, { amount: '299.00', currency: 'EGP' }],
+      [{ Price: '4.5' }, { amount: '4.50', currency: 'USD' }],
+      [{ Price: 12.999 }, null],
+      [{ Price: '12,99' }, null],
+      [{ Price: -1 }, null],
+      [{ Price: 1234567 }, null],
+      [{ Price: null }, null],
+      [{ Price: undefined }, null],
+      [{ OrderCurrencyID: 'usd' }, null],
+      [{ OrderCurrencyID: 840 }, null],
+      [{ OrderCurrencyID: undefined }, null],
+    ];
+    for (const [changes, price] of odd) {
+      const { send } = script(page('EOF', [invoice('INV-7', changes)]));
+      expect(await new SamsungDpiClient(SETUP, { fetch: send }).findInvoice(HOUSEHOLD, 'AE', 'INV-7'), JSON.stringify(changes)).toMatchObject({ invoiceId: 'INV-7', price });
+    }
   });
 
   it(`stops after ${SAMSUNG_LIST_PAGES_MAX} pages: a list that long is refused`, async () => {

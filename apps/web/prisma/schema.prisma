@@ -278,6 +278,14 @@ model Licence {
   /// When it was refunded (the admin CLI, or Paymentwall's type 2 pingback): it no longer counts.
   refundedAt  DateTime?
   createdAt   DateTime   @default(now())
+  /// What the buyer paid, when the store says (RELAY step 94e): the amount as `PriceBook.amount`
+  /// and its ISO 4217 currency, both or neither (CHECK `Licence_price`); never copied from the book.
+  amount      String?
+  currency    String?
+  /// The US dollar value the store reported (Paymentwall's `REVENUE_PAYMENT`).
+  usd         Decimal?   @db.Decimal(8, 2)
+  /// The geo country of the request that set the price (ISO-2, CHECK `Licence_country`).
+  country     String?
 
   @@unique([store, receiptHash])
   @@index([householdId])
@@ -294,6 +302,12 @@ model PaymentStart {
   householdId String   @id
   tvIdHash    String
   createdAt   DateTime @default(now())
+  /// The price signed into the TV's QR order or LG's form and the geo country of the request that
+  /// set it (RELAY step 94e): the pingback copies them to the licence. Both or neither, as
+  /// `Licence`'s (CHECKs `PaymentStart_price`, `PaymentStart_country`).
+  amount      String?
+  currency    String?
+  country     String?
 }
 
 /// A payment the server wrote no licence for (RELAY step 94c3a; 94e adds kinds): `blocked`, paid
@@ -393,9 +407,82 @@ model WebOrder {
   /// CHECK `WebOrder_admin_sealed`); copied to its `Voucher` row when paid, re-sealed by a reissue.
   adminSealedCode String?
   adminSealKeyId  String?
+  /// The offer's amount and currency at the order, both or neither (RELAY step 94e, CHECK
+  /// `WebOrder_price`); the US dollar value Paymentwall reports when paid; the buyer's geo country.
+  amount     String?
+  currency   String?
+  usd        Decimal?  @db.Decimal(8, 2)
+  country    String?
   buyerMail  BuyerMail?
 
   @@index([createdAt])
+}
+
+/// One price (RELAY step 94e, docs/design/admin-panel.md "### 6. One price book"): a product's
+/// amount on one channel in one country (or `*`, every country without rows of its own) for a
+/// period. Rows are never edited: a change closes the old row (`validTo`) and inserts the new one,
+/// so the history stays; a scheduled row is cancelled by `validTo = validFrom`. Two rows of one
+/// (product, channel, country) never overlap (EXCLUDE `PriceBook_no_overlap`, by hand).
+model PriceBook {
+  /// `p` and 32 lowercase hex characters.
+  id        String       @id
+  /// one, home or upgrade (`LICENCE_PRODUCTS`; CHECK `PriceBook_product`).
+  product   String
+  /// web (our website's widget), lg (Paymentwall's dashboard) or samsung (Samsung's DPI portal).
+  channel   String
+  /// `*` or an ISO-2 country (CHECK `PriceBook_country`).
+  country   String
+  /// ISO 4217 (CHECK `PriceBook_currency`).
+  currency  String
+  /// `\d{1,6}\.\d{2}`, as `LABLO_WEB_PRICES` writes it (CHECK `PriceBook_amount`).
+  amount    String
+  /// The US dollar value Omar enters for it; equal to `amount` on a USD row (CHECK `PriceBook_usd`).
+  usd       Decimal      @db.Decimal(8, 2)
+  validFrom DateTime     @db.Timestamptz(3)
+  /// Null: open. Never before `validFrom` (CHECK `PriceBook_period`).
+  validTo   DateTime?    @db.Timestamptz(3)
+  note      String?
+  createdAt DateTime     @default(now()) @db.Timestamptz(3)
+  tasks     PortalTask[]
+
+  @@index([product, channel, country])
+}
+
+/// A country's sale rules (RELAY step 94e): `lock`, the website's codes redeem only there (step
+/// 90e); `qrOnly`, only a TV's QR sells there, never a code (today EG, step 90b4).
+model PriceCountry {
+  /// ISO-2, never `*` (CHECK `PriceCountry_country`).
+  country   String   @id
+  lock      Boolean  @default(false)
+  qrOnly    Boolean  @default(false)
+  updatedAt DateTime @default(now()) @db.Timestamptz(3)
+}
+
+/// Paymentwall's minimum for a product, in US dollars (RELAY step 94e; `PAYMENTWALL_FLOOR_USD`
+/// while a product has no row). Never under US$0.30, Paymentwall's own (CHECK `PriceFloor_usd`).
+model PriceFloor {
+  /// one, home or upgrade (CHECK `PriceFloor_product`).
+  product   String   @id
+  usd       Decimal  @db.Decimal(8, 2)
+  updatedAt DateTime @default(now()) @db.Timestamptz(3)
+}
+
+/// A price to set by hand in a store's portal (RELAY step 94e3): an `lg` or `samsung` row of the
+/// book makes one; ticked when done (Samsung's three months count from that day).
+model PortalTask {
+  /// `t` and 32 lowercase hex characters.
+  id        String    @id
+  /// lg or samsung (CHECK `PortalTask_channel`).
+  channel   String
+  /// As its price's (CHECKs `PortalTask_country`, `PortalTask_product`).
+  country   String
+  product   String
+  priceId   String
+  price     PriceBook @relation(fields: [priceId], references: [id], onDelete: Restrict)
+  doneAt    DateTime? @db.Timestamptz(3)
+  createdAt DateTime  @default(now()) @db.Timestamptz(3)
+
+  @@index([priceId])
 }
 
 /// Someone who asked for Lablo's email updates (RELAY step 83c): the one table that keeps an email

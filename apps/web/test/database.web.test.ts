@@ -69,7 +69,7 @@ describe('the migrations', () => {
 });
 
 describe('the tables', () => {
-  it('are the four of architecture.md §3.2, the licence’s five (ADR-016 §G), the remote’s codes (ADR-017), the website’s orders (step 78w2), sync’s slots (ADR-018), the email updates’ subscribers (step 83c), the buyer’s mails and reminders (step 87a1), the payment starts (step 90b1), a TV’s countries (step 94c1), the payment issues (step 94c3a) and the voucher batches (step 94d1), plus Prisma’s own', async () => {
+  it('are the four of architecture.md §3.2, the licence’s five (ADR-016 §G), the remote’s codes (ADR-017), the website’s orders (step 78w2), sync’s slots (ADR-018), the email updates’ subscribers (step 83c), the buyer’s mails and reminders (step 87a1), the payment starts (step 90b1), a TV’s countries (step 94c1), the payment issues (step 94c3a), the voucher batches (step 94d1) and the price book’s four (step 94e), plus Prisma’s own', async () => {
     const { rows } = await raw.query<{ table_name: string }>(
       "SELECT table_name FROM information_schema.tables WHERE table_schema = 'public' ORDER BY table_name",
     );
@@ -83,6 +83,10 @@ describe('the tables', () => {
       'PairSession',
       'PaymentIssue',
       'PaymentStart',
+      'PortalTask',
+      'PriceBook',
+      'PriceCountry',
+      'PriceFloor',
       'RemoteCode',
       'Seat',
       'Subscriber',
@@ -156,18 +160,44 @@ describe('the tables', () => {
     expect(columns('TvCountry')).toStrictEqual(['tvIdHash', 'country', 'firstSeen', 'lastSeen', 'checks'].sort());
     expect(columns('Seat')).toStrictEqual(['id', 'householdId', 'tvIdHash', 'labelNonce', 'labelCt', 'addedAt', 'seenAt'].sort());
     // `coveredTvIdHash` from step 90b1 (decision 20): the TV a One covers; `PaymentStart` names it where the payment can't.
-    expect(columns('Licence')).toStrictEqual(['id', 'householdId', 'tvIdHash', 'kind', 'until', 'store', 'receiptHash', 'voucherHash', 'coveredTvIdHash', 'refundedAt', 'createdAt'].sort());
+    // Step 94e: what the buyer paid (when the store says), its US dollar value, and the country of the request that set the price.
+    const paid = ['amount', 'currency', 'usd', 'country'];
+    expect(columns('Licence')).toStrictEqual(['id', 'householdId', 'tvIdHash', 'kind', 'until', 'store', 'receiptHash', 'voucherHash', 'coveredTvIdHash', 'refundedAt', 'createdAt', ...paid].sort());
     // Step 94d1: its batch and number there, its redeem-by instant, its seal for the admin panel and its key, its last use and its close.
     const batched = ['batchId', 'index', 'redeemBy', 'sealedCode', 'sealKeyId', 'lastUsedAt', 'closedAt'];
     expect(columns('Voucher')).toStrictEqual(['codeHash', 'kind', 'maxUses', 'uses', 'createdAt', 'failedTries', ...batched].sort());
     expect(columns('VoucherBatch')).toStrictEqual(['id', 'kind', 'count', 'maxUses', 'name', 'purpose', 'notes', 'redeemBy', 'createdAt', 'closedAt'].sort());
-    expect(columns('PaymentStart')).toStrictEqual(['householdId', 'tvIdHash', 'createdAt'].sort());
+    // Step 94e: the price signed into the QR order or LG's form, and the country of its request.
+    expect(columns('PaymentStart')).toStrictEqual(['householdId', 'tvIdHash', 'createdAt', 'amount', 'currency', 'country'].sort());
   });
 
-  it('give the website’s orders no buyer field: an id, a kind, two hashes, three dates, the country a code is locked to and its seal for the admin panel (RELAY steps 78w2, 90e, 94d1)', async () => {
+  it('give the price book’s four the columns of docs/design/admin-panel.md “New data” (RELAY step 94e)', async () => {
+    const { rows } = await raw.query<{ table_name: string; column_name: string }>("SELECT table_name, column_name FROM information_schema.columns WHERE table_schema = 'public'");
+    const columns = (table: string): string[] => rows.filter((row) => row.table_name === table).map((row) => row.column_name).sort();
+    expect(columns('PriceBook')).toStrictEqual(['id', 'product', 'channel', 'country', 'currency', 'amount', 'usd', 'validFrom', 'validTo', 'note', 'createdAt'].sort());
+    expect(columns('PriceCountry')).toStrictEqual(['country', 'lock', 'qrOnly', 'updatedAt'].sort());
+    expect(columns('PriceFloor')).toStrictEqual(['product', 'usd', 'updatedAt'].sort());
+    expect(columns('PortalTask')).toStrictEqual(['id', 'channel', 'country', 'product', 'priceId', 'doneAt', 'createdAt'].sort());
+    // The periods are instants (timestamptz: node-pg's Date keeps its zone), the dollar values exact.
+    const types = await raw.query<{ name: string; type: string }>(
+      "SELECT c.table_name || '.' || c.column_name AS name, c.data_type || coalesce('(' || c.numeric_precision || ',' || c.numeric_scale || ')', '') AS type FROM information_schema.columns AS c WHERE c.table_schema = 'public' AND (c.column_name IN ('validFrom', 'validTo', 'doneAt') OR (c.column_name = 'usd'))",
+    );
+    expect(types.rows.map((row) => `${row.name} ${row.type}`).sort()).toStrictEqual([
+      'Licence.usd numeric(8,2)',
+      'PortalTask.doneAt timestamp with time zone',
+      'PriceBook.usd numeric(8,2)',
+      'PriceBook.validFrom timestamp with time zone',
+      'PriceBook.validTo timestamp with time zone',
+      'PriceFloor.usd numeric(8,2)',
+      'WebOrder.usd numeric(8,2)',
+    ]);
+  });
+
+  it('give the website’s orders no buyer field: an id, a kind, two hashes, three dates, the country a code is locked to, its seal for the admin panel, and the offer’s price and the buyer’s country (RELAY steps 78w2, 90e, 94d1, 94e)', async () => {
     const { rows } = await raw.query<{ table_name: string; column_name: string }>("SELECT table_name, column_name FROM information_schema.columns WHERE table_schema = 'public'");
     const columns = rows.filter((row) => row.table_name === 'WebOrder').map((row) => row.column_name).sort();
-    expect(columns).toStrictEqual(['id', 'kind', 'codeHash', 'refHash', 'createdAt', 'paidAt', 'refundedAt', 'lockedTo', 'adminSealedCode', 'adminSealKeyId'].sort());
+    const paid = ['amount', 'currency', 'usd', 'country'];
+    expect(columns).toStrictEqual(['id', 'kind', 'codeHash', 'refHash', 'createdAt', 'paidAt', 'refundedAt', 'lockedTo', 'adminSealedCode', 'adminSealKeyId', ...paid].sort());
   });
 });
 
@@ -451,6 +481,101 @@ describe('the licence tables (RELAY step 71a, ADR-016 §G)', () => {
     expect(await refusal(ORDER_SEAL, [`o${'a'.repeat(31)}9`, hash('Q'), 's1.x', null])).toStrictEqual({ code: '23514', constraint: 'WebOrder_admin_sealed' });
     expect(await refusal(ORDER_SEAL, [`o${'a'.repeat(31)}9`, hash('Q'), null, 'XB1doTwzHz0'])).toStrictEqual({ code: '23514', constraint: 'WebOrder_admin_sealed' });
     expect(await refusal(ORDER_SEAL, [`o${'a'.repeat(31)}9`, hash('Q'), 's1.x', 'XB1doTwzHz0'])).toStrictEqual({});
+  });
+
+  it('refuse a price of another product, channel, country, currency or amount form, a USD row whose dollars aren’t its amount, a period that ends before it starts, and two periods of one price that overlap (step 94e)', async () => {
+    const PRICE = 'INSERT INTO "PriceBook" ("id", "product", "channel", "country", "currency", "amount", "usd", "validFrom", "validTo") VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)';
+    const row = (over: Partial<Record<'id' | 'product' | 'channel' | 'country' | 'currency' | 'amount' | 'usd' | 'from' | 'to', string | null>>): unknown[] => {
+      const r = { id: 'pdb-x', product: 'one', channel: 'samsung', country: 'ZZ', currency: 'USD', amount: '12.99', usd: '12.99', from: '2026-12-01T00:00:00.000Z', to: null, ...over };
+      return [r.id, r.product, r.channel, r.country, r.currency, r.amount, r.usd, r.from, r.to];
+    };
+    try {
+      expect(await refusal(PRICE, row({ product: 'pass' }))).toStrictEqual({ code: '23514', constraint: 'PriceBook_product' });
+      expect(await refusal(PRICE, row({ channel: 'apple' }))).toStrictEqual({ code: '23514', constraint: 'PriceBook_channel' });
+      for (const country of ['zz', 'ZZZ', '', '**']) expect(await refusal(PRICE, row({ country })), country).toStrictEqual({ code: '23514', constraint: 'PriceBook_country' });
+      for (const currency of ['usd', 'US', 'USDT']) expect(await refusal(PRICE, row({ currency })), currency).toStrictEqual({ code: '23514', constraint: 'PriceBook_currency' });
+      for (const amount of ['12.9', '12', '1234567.00', '-1.00', '12.99 ', 'abc']) expect(await refusal(PRICE, row({ amount })), amount).toStrictEqual({ code: '23514', constraint: 'PriceBook_amount' });
+      // A USD row's dollars are its amount; any other currency's are typed, and positive.
+      expect(await refusal(PRICE, row({ usd: '12.00' }))).toStrictEqual({ code: '23514', constraint: 'PriceBook_usd' });
+      expect(await refusal(PRICE, row({ currency: 'SAR', amount: '49.00', usd: '0.00' }))).toStrictEqual({ code: '23514', constraint: 'PriceBook_usd' });
+      expect(await refusal(PRICE, row({ from: '2026-12-02T00:00:00.000Z', to: '2026-12-01T23:59:59.999Z' }))).toStrictEqual({ code: '23514', constraint: 'PriceBook_period' });
+      // One open price, then the overlaps: a later open row, a period inside it; and what fits.
+      expect(await refusal(PRICE, row({ id: 'pdb-1' }))).toStrictEqual({});
+      expect(await refusal(PRICE, row({ id: 'pdb-2', from: '2027-01-01T00:00:00.000Z' }))).toStrictEqual({ code: '23P01', constraint: 'PriceBook_no_overlap' });
+      expect(await refusal(PRICE, row({ id: 'pdb-2', from: '2026-11-01T00:00:00.000Z', to: '2026-12-01T00:00:00.001Z' }))).toStrictEqual({ code: '23P01', constraint: 'PriceBook_no_overlap' });
+      // Another product, channel or country is another price; a period that ends where it starts fits.
+      expect(await refusal(PRICE, row({ id: 'pdb-3', product: 'home' }))).toStrictEqual({});
+      expect(await refusal(PRICE, row({ id: 'pdb-4', channel: 'lg' }))).toStrictEqual({});
+      expect(await refusal(PRICE, row({ id: 'pdb-5', country: '*' }))).toStrictEqual({});
+      expect(await refusal(PRICE, row({ id: 'pdb-6', from: '2026-11-01T00:00:00.000Z', to: '2026-12-01T00:00:00.000Z' }))).toStrictEqual({});
+      // A closed row makes room; a cancelled scheduled row (an empty period) overlaps nothing.
+      await raw.query('UPDATE "PriceBook" SET "validTo" = $1 WHERE "id" = \'pdb-1\'', ['2027-01-01T00:00:00.000Z']);
+      expect(await refusal(PRICE, row({ id: 'pdb-7', from: '2027-01-01T00:00:00.000Z', currency: 'SAR', amount: '45.00', usd: '11.99' }))).toStrictEqual({});
+      expect(await refusal(PRICE, row({ id: 'pdb-8', from: '2027-02-01T00:00:00.000Z', to: '2027-02-01T00:00:00.000Z' }))).toStrictEqual({});
+      // Reopening the closed row would overlap the next one.
+      expect(await refusal('UPDATE "PriceBook" SET "validTo" = NULL WHERE "id" = \'pdb-1\'')).toStrictEqual({ code: '23P01', constraint: 'PriceBook_no_overlap' });
+
+      const TASK = 'INSERT INTO "PortalTask" ("id", "channel", "country", "product", "priceId") VALUES ($1, $2, $3, $4, $5)';
+      expect(await refusal(TASK, ['tdb-1', 'web', 'ZZ', 'one', 'pdb-1'])).toStrictEqual({ code: '23514', constraint: 'PortalTask_channel' });
+      expect(await refusal(TASK, ['tdb-1', 'samsung', 'zz', 'one', 'pdb-1'])).toStrictEqual({ code: '23514', constraint: 'PortalTask_country' });
+      expect(await refusal(TASK, ['tdb-1', 'samsung', 'ZZ', 'pass', 'pdb-1'])).toStrictEqual({ code: '23514', constraint: 'PortalTask_product' });
+      expect(await refusal(TASK, ['tdb-1', 'samsung', 'ZZ', 'one', 'pdb-missing'])).toStrictEqual({ code: '23503', constraint: 'PortalTask_priceId_fkey' });
+      expect(await refusal(TASK, ['tdb-1', 'samsung', 'ZZ', 'one', 'pdb-1'])).toStrictEqual({});
+      expect(await refusal('DELETE FROM "PriceBook" WHERE "id" = \'pdb-1\'')).toStrictEqual({ code: '23503', constraint: 'PortalTask_priceId_fkey' });
+    } finally {
+      await raw.query('DELETE FROM "PortalTask" WHERE "id" LIKE \'tdb-%\'');
+      await raw.query('DELETE FROM "PriceBook" WHERE "id" LIKE \'pdb-%\'');
+    }
+  });
+
+  it('keep Egypt QR-only from the migration, and refuse a country flag on `*`, a floor under US$0.30 or of another product (step 94e)', async () => {
+    const { rows } = await raw.query<{ country: string; lock: boolean; qrOnly: boolean }>('SELECT "country", "lock", "qrOnly" FROM "PriceCountry" WHERE "country" = \'EG\'');
+    expect(rows).toStrictEqual([{ country: 'EG', lock: false, qrOnly: true }]);
+    const COUNTRY = 'INSERT INTO "PriceCountry" ("country", "lock") VALUES ($1, true)';
+    for (const country of ['*', 'sa', 'SAU']) expect(await refusal(COUNTRY, [country]), country).toStrictEqual({ code: '23514', constraint: 'PriceCountry_country' });
+    const FLOOR = 'INSERT INTO "PriceFloor" ("product", "usd") VALUES ($1, $2)';
+    try {
+      expect(await refusal(FLOOR, ['one', '0.29'])).toStrictEqual({ code: '23514', constraint: 'PriceFloor_usd' });
+      expect(await refusal(FLOOR, ['pass', '3.00'])).toStrictEqual({ code: '23514', constraint: 'PriceFloor_product' });
+      expect(await refusal(FLOOR, ['one', '0.30'])).toStrictEqual({});
+      expect(await refusal(FLOOR, ['one', '3.00'])).toStrictEqual({ code: '23505', constraint: 'PriceFloor_pkey' });
+    } finally {
+      await raw.query('DELETE FROM "PriceFloor"');
+    }
+  });
+
+  it('refuse a purchase’s amount without its currency or the other way, either in another form, and a country that isn’t ISO-2 (step 94e)', async () => {
+    const STARTED = 'INSERT INTO "PaymentStart" ("householdId", "tvIdHash", "amount", "currency", "country") VALUES ($1, $2, $3, $4, $5)';
+    const ORDERED = 'INSERT INTO "WebOrder" ("id", "kind", "codeHash", "amount", "currency", "country") VALUES ($1, \'one\', $2, $3, $4, $5)';
+    const order = `o${'e'.repeat(32)}`;
+    try {
+      for (const [sql, key, constraint] of [
+        [STARTED, [hash('ps'), hash('pt')], 'PaymentStart'],
+        [ORDERED, [order, hash('po')], 'WebOrder'],
+      ] as const) {
+        for (const [amount, currency] of [['12.99', null], [null, 'USD'], ['12.9', 'USD'], ['12.99', 'usd']]) {
+          expect(await refusal(sql, [...key, amount, currency, null]), `${constraint} ${amount} ${currency}`).toStrictEqual({ code: '23514', constraint: `${constraint}_price` });
+        }
+        expect(await refusal(sql, [...key, null, null, 'sa'])).toStrictEqual({ code: '23514', constraint: `${constraint}_country` });
+        expect(await refusal(sql, [...key, '49.00', 'SAR', 'SA'])).toStrictEqual({});
+      }
+      // A licence needs an owner: the CHECKs are read on an UPDATE of one seeded here.
+      await raw.query('INSERT INTO "Trial" ("tvIdHash", "secretHash", "platform") VALUES ($1, $2, \'webos\')', [hash('lt'), hash('ls')]);
+      await raw.query('INSERT INTO "Licence" ("tvIdHash", "kind", "store", "receiptHash") VALUES ($1, \'one\', \'fake\', $2)', [hash('lt'), hash('lr')]);
+      const LICENCE = 'UPDATE "Licence" SET "amount" = $1, "currency" = $2, "country" = $3, "usd" = $4 WHERE "receiptHash" = $5';
+      expect(await refusal(LICENCE, ['12.99', null, null, null, hash('lr')])).toStrictEqual({ code: '23514', constraint: 'Licence_price' });
+      expect(await refusal(LICENCE, [null, 'USD', null, null, hash('lr')])).toStrictEqual({ code: '23514', constraint: 'Licence_price' });
+      expect(await refusal(LICENCE, ['1,99', 'USD', null, null, hash('lr')])).toStrictEqual({ code: '23514', constraint: 'Licence_price' });
+      expect(await refusal(LICENCE, [null, null, 'S1', null, hash('lr')])).toStrictEqual({ code: '23514', constraint: 'Licence_country' });
+      // An LG purchase keeps only its dollars until Paymentwall sends the currency back (94e review line 8).
+      expect(await refusal(LICENCE, [null, null, 'AE', '12.99', hash('lr')])).toStrictEqual({});
+      expect(await refusal(LICENCE, ['49.00', 'SAR', 'SA', null, hash('lr')])).toStrictEqual({});
+    } finally {
+      await raw.query('DELETE FROM "PaymentStart" WHERE "householdId" = $1', [hash('ps')]);
+      await raw.query('DELETE FROM "WebOrder" WHERE "id" = $1', [order]);
+      await raw.query('DELETE FROM "Licence" WHERE "receiptHash" = $1', [hash('lr')]);
+      await raw.query('DELETE FROM "Trial" WHERE "tvIdHash" = $1', [hash('lt')]);
+    }
   });
 
   it('refuse to delete a row another one stands on: a seated TV, a household with a seat or a licence, a used voucher', async () => {

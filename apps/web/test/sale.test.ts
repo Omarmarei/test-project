@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { LicenceSetupError } from '../src/server/licence-setup';
+import { PriceBookUnavailable } from '../src/server/price-book';
 import {
   codeLock,
   HOUSEHOLD_ONLY_COUNTRIES,
@@ -364,40 +365,43 @@ describe('the buy page’s origin, for the success URL (step 78w3)', () => {
 describe('the buy page’s model (step 78w3)', () => {
   const prices = () => salePricesFrom(env(PRICES));
 
-  it('is off while the sale is off: the page answers 404, as the order route', () => {
-    expect(saleModel(() => null, 'SA', 'code')).toStrictEqual({ kind: 'off' });
-    expect(saleModel(() => null, 'EG', 'household')).toStrictEqual({ kind: 'off' });
+  it('is off while the sale is off: the page answers 404, as the order route', async () => {
+    expect(await saleModel(() => null, 'SA', 'code')).toStrictEqual({ kind: 'off' });
+    expect(await saleModel(() => null, 'EG', 'household')).toStrictEqual({ kind: 'off' });
+    // The price book's read is a promise (step 94e1).
+    expect(await saleModel(() => Promise.resolve(null), 'SA', 'code')).toStrictEqual({ kind: 'off' });
   });
 
-  it('gives the country’s offers, else the default’s, else none', () => {
-    expect(saleModel(prices, 'SA', 'code')).toStrictEqual({ kind: 'open', offers: saleOffers(prices(), 'SA', 'code'), lockedTo: null });
-    expect(saleModel(prices, null, 'code')).toStrictEqual({ kind: 'open', offers: saleOffers(prices(), null, 'code'), lockedTo: null });
-    expect(saleModel(prices, 'US', 'code')).toStrictEqual({ kind: 'open', offers: [{ product: 'home', amount: '24.99', currency: 'USD' }, { product: 'one', amount: '12.99', currency: 'USD' }], lockedTo: null });
+  it('gives the country’s offers, else the default’s, else none', async () => {
+    expect(await saleModel(prices, 'SA', 'code')).toStrictEqual({ kind: 'open', offers: saleOffers(prices(), 'SA', 'code'), lockedTo: null });
+    expect(await saleModel(() => Promise.resolve(prices()), 'SA', 'code')).toStrictEqual({ kind: 'open', offers: saleOffers(prices(), 'SA', 'code'), lockedTo: null });
+    expect(await saleModel(prices, null, 'code')).toStrictEqual({ kind: 'open', offers: saleOffers(prices(), null, 'code'), lockedTo: null });
+    expect(await saleModel(prices, 'US', 'code')).toStrictEqual({ kind: 'open', offers: [{ product: 'home', amount: '24.99', currency: 'USD' }, { product: 'one', amount: '12.99', currency: 'USD' }], lockedTo: null });
     const noDefault = () => salePricesFrom(env(JSON.stringify({ SA: { currency: 'SAR', one: '49.00' } })));
-    expect(saleModel(noDefault, 'US', 'code')).toStrictEqual({ kind: 'open', offers: [], lockedTo: null });
+    expect(await saleModel(noDefault, 'US', 'code')).toStrictEqual({ kind: 'open', offers: [], lockedTo: null });
   });
 
-  it('gives the route’s offers: Egypt’s only to a TV’s QR (Q7)', () => {
+  it('gives the route’s offers: Egypt’s only to a TV’s QR (Q7)', async () => {
     const withEgypt = () => salePricesFrom(env(JSON.stringify({ '*': { currency: 'USD', one: '12.99', home: '24.99' }, EG: { currency: 'EGP', one: '299.00', home: '499.00' } })));
-    expect(saleModel(withEgypt, 'EG', 'code')).toStrictEqual({ kind: 'open', offers: [], lockedTo: null });
-    expect(saleModel(withEgypt, 'EG', 'household')).toStrictEqual({ kind: 'open', offers: saleOffers(withEgypt(), 'EG', 'household'), lockedTo: null });
-    expect(saleModel(withEgypt, 'EG', 'household')).toMatchObject({ offers: [{ currency: 'EGP' }, { currency: 'EGP' }] });
+    expect(await saleModel(withEgypt, 'EG', 'code')).toStrictEqual({ kind: 'open', offers: [], lockedTo: null });
+    expect(await saleModel(withEgypt, 'EG', 'household')).toStrictEqual({ kind: 'open', offers: saleOffers(withEgypt(), 'EG', 'household'), lockedTo: null });
+    expect(await saleModel(withEgypt, 'EG', 'household')).toMatchObject({ offers: [{ currency: 'EGP' }, { currency: 'EGP' }] });
   });
 
-  it('names the country a code is locked to, on the code route only (step 90e)', () => {
+  it('names the country a code is locked to, on the code route only (step 90e)', async () => {
     const locked = () => salePricesFrom(env(JSON.stringify({ '*': { currency: 'USD', one: '12.99', home: '24.99' }, EG: { currency: 'EGP', one: '299.00', home: '499.00', lock: true } })));
-    expect(saleModel(locked, 'EG', 'code')).toStrictEqual({ kind: 'open', offers: saleOffers(locked(), 'EG', 'code'), lockedTo: 'EG' });
-    expect(saleModel(locked, 'EG', 'code')).toMatchObject({ offers: [{ currency: 'EGP' }, { currency: 'EGP' }] });
+    expect(await saleModel(locked, 'EG', 'code')).toStrictEqual({ kind: 'open', offers: saleOffers(locked(), 'EG', 'code'), lockedTo: 'EG' });
+    expect(await saleModel(locked, 'EG', 'code')).toMatchObject({ offers: [{ currency: 'EGP' }, { currency: 'EGP' }] });
     // A TV's QR sells no code: nothing to lock.
-    expect(saleModel(locked, 'EG', 'household')).toMatchObject({ kind: 'open', lockedTo: null });
-    expect(saleModel(locked, 'SA', 'code')).toMatchObject({ kind: 'open', lockedTo: null });
+    expect(await saleModel(locked, 'EG', 'household')).toMatchObject({ kind: 'open', lockedTo: null });
+    expect(await saleModel(locked, 'SA', 'code')).toMatchObject({ kind: 'open', lockedTo: null });
   });
 
-  it('is unavailable while the prices are refused, and logs the variable, never the value', () => {
+  it('is unavailable while the prices are refused, and logs the variable, never the value', async () => {
     const log = vi.spyOn(console, 'error').mockImplementation(() => undefined);
     try {
       const secretish = '{"*": {"currency": "usd", "one": "1.00"}}';
-      expect(saleModel(() => salePricesFrom(env(secretish)), 'SA', 'code')).toStrictEqual({ kind: 'unavailable' });
+      expect(await saleModel(() => salePricesFrom(env(secretish)), 'SA', 'code')).toStrictEqual({ kind: 'unavailable' });
       expect(log).toHaveBeenCalledTimes(1);
       const line = String(log.mock.calls[0]![0]);
       expect(line).toMatch(/^sale: the buy page's prices refused \(LicenceSetupError: LABLO_WEB_PRICES /);
@@ -407,13 +411,24 @@ describe('the buy page’s model (step 78w3)', () => {
     }
   });
 
-  it('lets any other failure through', () => {
+  it('is unavailable while the price book can’t be read (step 94e1), and logs its kind only', async () => {
+    const log = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    try {
+      expect(await saleModel(() => Promise.reject(new PriceBookUnavailable('ECONNREFUSED')), 'SA', 'code')).toStrictEqual({ kind: 'unavailable' });
+      expect(log.mock.calls.map((call) => String(call[0]))).toStrictEqual(["sale: the buy page's prices refused (PriceBookUnavailable: the price book could not be read (ECONNREFUSED))"]);
+    } finally {
+      log.mockRestore();
+    }
+  });
+
+  it('lets any other failure through', async () => {
     const boom = new TypeError('boom');
-    expect(() =>
+    await expect(
       saleModel(() => {
         throw boom;
       }, 'SA', 'code'),
-    ).toThrow(boom);
+    ).rejects.toBe(boom);
+    await expect(saleModel(() => Promise.reject(boom), 'SA', 'code')).rejects.toBe(boom);
   });
 });
 

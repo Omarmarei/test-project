@@ -5,7 +5,7 @@
  */
 import type { CodeLicence, Licence } from '@lablo/protocol';
 import { tvIdLabel } from '@lablo/protocol';
-import type { DeskBuyer, DeskLicence, DeskPaymentIssue } from '@lablo/web/admin';
+import type { DeskBuyer, DeskLicence, DeskPaid, DeskPaymentIssue } from '@lablo/web/admin';
 import type { ReactNode } from 'react';
 import { when } from './format';
 import { WORDS } from './words';
@@ -78,35 +78,44 @@ function ownerCell(row: DeskLicence): ReactNode {
 export function LicenceTable({ licences }: { readonly licences: readonly DeskLicence[] }) {
   if (licences.length === 0) return <p>{WORDS.household.noLicences}</p>;
   return (
-    <DeskTable
-      testId="licences"
-      columns={WORDS.household.licenceColumns}
-      rows={licences.map((row) => [
-        <Mono key="id">{`#${String(row.id)}`}</Mono>,
-        row.kind,
-        row.store,
-        ownerCell(row),
-        when(row.createdAt),
-        when(row.until),
-        when(row.refundedAt),
-        // A batch code links to its batch (step 94d2).
-        row.codeBatch === null ? (
-          yesNo(row.voucherHash !== null)
-        ) : (
-          <a key="code" href={`/batch/${row.codeBatch.batchId}`}>
-            {WORDS.batch.codeOf(row.codeBatch.index)}
-          </a>
-        ),
-        row.coversTvIdHash === null ? (
-          WORDS.desk.dash
-        ) : (
-          <Mono key="covers" whole>
-            {tvIdOf(row.coversTvIdHash)}
-          </Mono>
-        ),
-      ])}
-    />
+    <>
+      <DeskTable
+        testId="licences"
+        columns={WORDS.household.licenceColumns}
+        rows={licences.map((row) => [
+          <Mono key="id">{`#${String(row.id)}`}</Mono>,
+          row.kind,
+          row.store,
+          ownerCell(row),
+          when(row.createdAt),
+          when(row.until),
+          when(row.refundedAt),
+          // A batch code links to its batch (step 94d2).
+          row.codeBatch === null ? (
+            yesNo(row.voucherHash !== null)
+          ) : (
+            <a key="code" href={`/batch/${row.codeBatch.batchId}`}>
+              {WORDS.batch.codeOf(row.codeBatch.index)}
+            </a>
+          ),
+          row.coversTvIdHash === null ? (
+            WORDS.desk.dash
+          ) : (
+            <Mono key="covers" whole>
+              {tvIdOf(row.coversTvIdHash)}
+            </Mono>
+          ),
+          ...paidCells(row.paid),
+        ])}
+      />
+      <p data-testid="licences-paid-note">{WORDS.household.paidNote}</p>
+    </>
   );
+}
+
+/** A purchase's two cells (step 94e4): the price and dollars paid, and the country; a dash for each unknown. */
+export function paidCells(paid: DeskPaid): [string, string] {
+  return [WORDS.household.paid(paid.amount, paid.currency, paid.usd) ?? WORDS.desk.dash, paid.country ?? WORDS.desk.dash];
 }
 
 /** Payments refused by a block or a freeze (step 94c3a): paid at the store, no licence written. */

@@ -94,7 +94,7 @@ function Store({ lang, platform, name, button, url, main }: { readonly lang: Lan
 export interface HomePageProps {
   readonly lang: Lang;
   readonly stores: StorePages;
-  /** The "with prices" state: `LABLO_WEB_PRICES` set (`homeHasPrices`). */
+  /** The "with prices" state: the price book's live `web` rows, else `LABLO_WEB_PRICES` set (`homeSaleOn`, step 94e1). */
   readonly prices: boolean;
 }
 

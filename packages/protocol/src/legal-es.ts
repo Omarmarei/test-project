@@ -197,6 +197,12 @@ function privacy(k: LegalFacts): LegalDoc {
         ],
       },
       {
+        heading: 'El precio de sus compras',
+        paragraphs: [
+          'Cuando la tienda nos lo indica, guardamos también lo que costó cada compra: el importe y su moneda, su valor en dólares estadounidenses y el país desde el que se hizo, deducido de la dirección de internet (nunca la dirección misma). Solo los usamos para nuestra contabilidad y nuestras declaraciones de impuestos, y se guardan con el registro de licencia de arriba.',
+        ],
+      },
+      {
         heading: 'Correos sobre su compra',
         paragraphs: [
           'Si nos da un correo al comprar un código en nuestro sitio web, lo guardamos con su idioma. Solo le escribimos sobre ese código: el código mismo, y de nuevo si lo pide con “¿Perdió su código?”.',
