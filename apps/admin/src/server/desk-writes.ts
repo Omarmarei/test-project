@@ -15,8 +15,26 @@
  * audit holds the order's id and the mail's outcome, never the code.
  */
 import { randomBytes } from 'node:crypto';
-import type { BatchPlan, DeskMailOutcome, LicenceRef, MailSetup, MainDb, MainTx, ReceiptStore, WebOrderFound } from '@lablo/web/admin';
+import type { LicenceProduct } from '@lablo/protocol';
+import { LICENCE_PRODUCTS } from '@lablo/protocol';
+import type { BatchPlan, CountryFlags, DeskMailOutcome, EnvPriceDrafts, FloorFound, LicenceRef, MailSetup, MainDb, MainTx, PriceChangeFound, PriceCopyFound, PriceEndFound, PricePlan, PriceRefusal, ReceiptStore, WebOrderFound } from '@lablo/web/admin';
 import {
+  cairoTime,
+  centsOf,
+  envPriceDrafts,
+  newPriceId,
+  PRICE_AMOUNT,
+  PRICE_CHANNELS,
+  priceChangeIn,
+  priceChangeScope,
+  priceCopyIn,
+  priceCopyScope,
+  priceCountryIn,
+  priceCountryScope,
+  priceEndIn,
+  priceEndScope,
+  priceFloorIn,
+  priceFloorScope,
   BATCH_MAX,
   BATCH_USES_MAX,
   batchCloseScope,
@@ -78,9 +96,10 @@ export type Counts = Readonly<Record<string, number>>;
  * frozen household (`frozen`: unfreeze first); a block, an unblock, a freeze or an unfreeze of a TV
  * or household that is that way already (`already`, step 94c3b; also a batch closed already, 94d2);
  * a batch whose redeem-by day has ended (`past-date`, step 94d2); a key rotation with no seal keys
- * set (`no-keys`) or no current key the panel holds (`no-current`, step 94d3).
+ * set (`no-keys`) or no current key the panel holds (`no-current`, step 94d3); a price or a floor
+ * the book refuses (`PriceRefusal`, step 94e2).
  */
-export type Refusal = 'refunded' | 'unpaid' | 'used' | 'no-buyer' | 'no-seal' | 'no-mail' | 'no-blobs' | 'frozen' | 'already' | 'past-date' | ResealRefusal;
+export type Refusal = 'refunded' | 'unpaid' | 'used' | 'no-buyer' | 'no-seal' | 'no-mail' | 'no-blobs' | 'frozen' | 'already' | 'past-date' | ResealRefusal | PriceRefusal;
 
 /**
  * A write's preview: its counts, the upgrades a refund would leave with no One beside them (licence
@@ -541,6 +560,158 @@ const freezeWrite = (frozen: boolean): WriteSpec<{ readonly householdId: string 
   run: inTx((tx, found, expected, now) => setHouseholdFrozenIn(tx, found.householdId, frozen, now, { households: expected.households ?? -1, tvs: expected.tvs ?? -1 })),
 });
 
+// --- The price book (step 94e2) --------------------------------------------------------------------
+
+/** A price row's id as the book makes it (`newPriceId`), or a seeded one. */
+const PRICE_ID = /^[A-Za-z0-9_-]{1,64}$/;
+/** The longest note a price takes, and the longest env value the copy form takes. */
+export const PRICE_NOTE_MAX = 200;
+const ENV_VALUE_MAX = 20_000;
+
+/** A scope's refusal, kept as the found value so `refuse` can answer it. */
+type Scoped<R> = R | { readonly refused: PriceRefusal };
+const scoped = <R extends object>(found: R | PriceRefusal): Scoped<R> => (typeof found === 'string' ? { refused: found } : found);
+const refusedOf = (found: object): PriceRefusal | null => ('refused' in found ? (found as { readonly refused: PriceRefusal }).refused : null);
+const foundOf = <R extends object>(found: Scoped<R>): R => {
+  if ('refused' in found) throw new Error('a refused price write reached its count');
+  return found;
+};
+
+const productIn = (value: unknown): LicenceProduct | undefined => LICENCE_PRODUCTS.find((one) => one === value);
+/** A positive amount in the book's format. */
+const amountIn = (value: unknown): string | null => (typeof value === 'string' && PRICE_AMOUNT.test(value) && (centsOf(value) ?? 0) > 0 ? value : null);
+/** A Cairo time from a `datetime-local` field: empty is null (now, or open); `undefined` when malformed. */
+const cairoIn = (value: unknown): number | null | undefined => (value === '' || value === undefined || value === null ? null : typeof value === 'string' ? (cairoTime(value) ?? undefined) : undefined);
+
+/** A new price as the form sends it (every field as text); null when a field is wrong. A USD row's dollars are its amount (an empty dollars field takes it). */
+function pricePlanOf(target: Readonly<Record<string, unknown>>): PricePlan | null {
+  const product = productIn(target.product);
+  const channel = PRICE_CHANNELS.find((one) => one === target.channel);
+  const country = typeof target.country === 'string' && (target.country === '*' || /^[A-Z]{2}$/.test(target.country)) ? target.country : null;
+  const currency = typeof target.currency === 'string' && /^[A-Z]{3}$/.test(target.currency) ? target.currency : null;
+  const amount = amountIn(target.amount);
+  const usd = currency !== 'USD' ? amountIn(target.usd) : target.usd === '' || target.usd === undefined || target.usd === amount ? amount : null;
+  const from = cairoIn(target.from);
+  const to = cairoIn(target.to);
+  const note = textIn(target.note, PRICE_NOTE_MAX, false);
+  if (product === undefined || channel === undefined || country === null || currency === null || amount === null || usd === null || from === undefined || to === undefined || note === undefined) return null;
+  return { product, channel, country, currency, amount, usd, from, to, note };
+}
+
+/**
+ * A new price (`priceChangeScope`): it closes the row live at its start and, for a period inside a
+ * longer row, adds that row's copy after it. The preview warns when it is the book's first website
+ * price (`firstWeb`: the site stops reading `LABLO_WEB_PRICES`) and when it opens the website's sale
+ * (`opensSale`). The audit names the new row and its price.
+ */
+const PRICE_CHANGE: WriteSpec<PricePlan, Scoped<PriceChangeFound>> = {
+  action: 'price.change',
+  keys: ['closed', 'added'],
+  parse: pricePlanOf,
+  resolve: async (db, plan, now) => scoped(await priceChangeScope(db, plan, now, () => newPriceId(random))),
+  refuse: refusedOf,
+  notes: (found) => foundOf(found).notes,
+  auditTarget: (found) => {
+    const { id, plan } = foundOf(found);
+    return `price ${id} ${plan.product} ${plan.channel} ${plan.country} ${plan.amount} ${plan.currency} (US$${plan.usd})`;
+  },
+  count: (_db, found) => Promise.resolve(foundOf(found).counts),
+  run: inTx((tx, found, expected) => priceChangeIn(tx, foundOf(found), { closed: expected.closed ?? -1, added: expected.added ?? -1 })),
+};
+
+/** Ends a price now, or cancels a scheduled one (`validTo = validFrom`); the preview warns when it ends the website's sale (`endsSale`). */
+const PRICE_END: WriteSpec<{ readonly id: string }, Scoped<PriceEndFound>> = {
+  action: 'price.end',
+  keys: ['prices'],
+  parse: (target) => (typeof target.id === 'string' && PRICE_ID.test(target.id) ? { id: target.id } : null),
+  resolve: async (db, { id }, now) => {
+    const found = await priceEndScope(db, id, now);
+    return found === null ? null : scoped(found);
+  },
+  refuse: refusedOf,
+  notes: (found) => foundOf(found).notes,
+  auditTarget: (found) => {
+    const row = foundOf(found);
+    return `price ${row.id} ${row.product} ${row.channel} ${row.country}`;
+  },
+  count: () => Promise.resolve({ prices: 1 }),
+  run: inTx(async (tx, found, expected) => ({ prices: await priceEndIn(tx, foundOf(found), expected.prices ?? -1) })),
+};
+
+/** A country's rules (`PriceCountry`): `lock` (the site's codes work only there) and `qrOnly` (only a TV's QR sells there). */
+const PRICE_COUNTRY: WriteSpec<CountryFlags, Scoped<CountryFlags>> = {
+  action: 'price.country',
+  keys: ['countries'],
+  parse: (target) => (typeof target.country === 'string' && /^[A-Z]{2}$/.test(target.country) && typeof target.lock === 'boolean' && typeof target.qrOnly === 'boolean' ? { country: target.country, lock: target.lock, qrOnly: target.qrOnly } : null),
+  resolve: async (db, flags) => {
+    const refused = await priceCountryScope(db, flags);
+    return refused === null ? flags : { refused };
+  },
+  refuse: refusedOf,
+  auditTarget: (found) => {
+    const flags = foundOf(found);
+    return `country ${flags.country} lock ${flags.lock} qrOnly ${flags.qrOnly}`;
+  },
+  count: () => Promise.resolve({ countries: 1 }),
+  run: inTx(async (tx, found, expected, now) => {
+    const countries = await priceCountryIn(tx, foundOf(found), now);
+    if (countries !== expected.countries) throw new CountChanged('countries', expected.countries ?? -1, countries);
+    return { countries };
+  }),
+};
+
+/** A product's Paymentwall floor (`PriceFloor`, `priceFloorScope`'s rules); the audit names the floor before and after. */
+const PRICE_FLOOR: WriteSpec<{ readonly product: LicenceProduct; readonly cents: number }, Scoped<FloorFound>> = {
+  action: 'price.floor',
+  keys: ['floors'],
+  parse: (target) => {
+    const product = productIn(target.product);
+    const cents = typeof target.usd === 'string' ? centsOf(target.usd) : null;
+    return product === undefined || cents === null ? null : { product, cents };
+  },
+  resolve: async (db, { product, cents }, now) => scoped(await priceFloorScope(db, product, cents, now)),
+  refuse: refusedOf,
+  auditTarget: (found) => {
+    const floor = foundOf(found);
+    return `floor ${floor.product} US$${(floor.was / 100).toFixed(2)} to US$${(floor.cents / 100).toFixed(2)}`;
+  },
+  count: () => Promise.resolve({ floors: 1 }),
+  run: inTx(async (tx, found, expected, now) => {
+    const floors = await priceFloorIn(tx, foundOf(found), now);
+    if (floors !== expected.floors) throw new CountChanged('floors', expected.floors ?? -1, floors);
+    return { floors };
+  }),
+};
+
+/** A copy form's rates: `SAR=0.2667` pairs split by spaces or commas (US dollars per unit); null when one is malformed. */
+function ratesOf(value: unknown): ReadonlyMap<string, number> | null {
+  if (typeof value !== 'string' || value.length > 1000) return null;
+  const rates = new Map<string, number>();
+  for (const pair of value.split(/[\s,]+/).filter((one) => one !== '')) {
+    const match = /^([A-Z]{3})=([0-9]{1,6}(?:\.[0-9]{1,6})?)$/.exec(pair);
+    if (match === null || !(Number(match[2]) > 0)) return null;
+    rates.set(match[1]!, Number(match[2]));
+  }
+  return rates;
+}
+
+/** `LABLO_WEB_PRICES`'s value copied into the book from now (`priceCopyScope`): once, while the book has no website price. */
+const PRICE_COPY: WriteSpec<{ readonly drafts: EnvPriceDrafts; readonly rates: ReadonlyMap<string, number> }, Scoped<PriceCopyFound>> = {
+  action: 'price.copy',
+  keys: ['prices', 'countries'],
+  parse: (target) => {
+    const rates = ratesOf(target.rates ?? '');
+    const drafts = typeof target.value === 'string' && target.value.length <= ENV_VALUE_MAX ? envPriceDrafts(target.value) : null;
+    return drafts === null || rates === null ? null : { drafts, rates };
+  },
+  resolve: async (db, { drafts, rates }) => scoped(await priceCopyScope(db, drafts, rates)),
+  refuse: refusedOf,
+  notes: (): Counts => ({ firstWeb: 1, opensSale: 1 }),
+  auditTarget: (found) => `price book from LABLO_WEB_PRICES (${foundOf(found).rows.length} prices)`,
+  count: (_db, found) => Promise.resolve({ prices: foundOf(found).rows.length, countries: foundOf(found).countries.length }),
+  run: inTx((tx, found, expected, now) => priceCopyIn(tx, foundOf(found), now, () => newPriceId(random), { prices: expected.prices ?? -1, countries: expected.countries ?? -1 })),
+};
+
 /** The desk's writes by name, for the actions (`src/app/actions.ts`). */
 export const DESK_WRITES = {
   refund: REFUND,
@@ -558,6 +729,11 @@ export const DESK_WRITES = {
   make: MAKE,
   batchClose: BATCH_CLOSE,
   reseal: RESEAL,
+  priceChange: PRICE_CHANGE,
+  priceEnd: PRICE_END,
+  priceCountry: PRICE_COUNTRY,
+  priceFloor: PRICE_FLOOR,
+  priceCopy: PRICE_COPY,
 } as const;
 export type DeskWrite = keyof typeof DESK_WRITES;
 

@@ -812,3 +812,84 @@ test('a batch made, a code shown after a step-up, its CSV downloaded and its car
   for (const code of codes) expect(JSON.stringify(audit)).not.toContain(code.replace(/-/g, ''));
   expect(problems).toEqual([]);
 });
+
+test('the prices page: the book’s first website price, with its warnings, and a floor refused (step 94e2)', async ({ page, context }, info) => {
+  expect(recovery).toHaveLength(10);
+  if (app === null) throw new Error('the walk test keeps the authenticator app’s key');
+  const key = app;
+  test.setTimeout(90_000);
+  const problems = await watched(page);
+  await behindAccess(context);
+  const words = WORDS.prices;
+
+  await page.goto('/login');
+  await page.locator('input[name="kind"][value="recovery"]').check();
+  await page.getByTestId('login-code').fill(recovery[6] ?? '');
+  await page.getByTestId('login-code').press('Enter');
+  await expect(page.getByTestId('signed-in')).toHaveText(WORDS.signedInBy('recovery'));
+  await page.goto('/security');
+  await expect.poll(() => totpStep(Date.now()) >= key.used, { timeout: 35_000, intervals: [1000] }).toBe(true);
+  const step = nextCode(key.secret, key.used);
+  app = { ...key, used: step.step };
+  await page.getByTestId('stepup-code').fill(step.code);
+  await page.getByTestId('stepup-code').press('Enter');
+  await expect(page.getByTestId('security-note')).toHaveText(WORDS.security.stepUpDone);
+
+  // From the home page's link: an empty book, so the website still reads the env, and the copy form is offered.
+  await page.goto('/');
+  await page.getByRole('link', { name: WORDS.toPrices }).click();
+  await expect(page).toHaveURL(/\/prices$/);
+  await expect(page.getByTestId('price-switch')).toHaveText(words.notInCharge);
+  await expect(page.getByTestId('copy-form')).toBeVisible();
+  await expect(page.getByTestId('price-countries').locator('tbody tr')).toHaveText([['EG', words.no, words.yes].join('')]);
+
+  // The website's One at US$12.99 for every country, from now: the preview warns that the book takes over and the sale opens.
+  const form = page.getByTestId('price-form');
+  await form.locator('input[name="amount"]').fill('12.99');
+  const change = page.getByTestId('price-change');
+  await change.getByRole('button', { name: words.change }).click();
+  await expect(page.getByTestId('price-change-counts')).toHaveText(WORDS.deskWrite.counts({ closed: 0, added: 1 }, false, 'priceChange'));
+  await expect(page.getByTestId('price-change-note')).toHaveText(WORDS.deskWrite.notes({ firstWeb: 1, opensSale: 1 }));
+  await change.getByRole('textbox').fill('The launch price');
+  await change.getByRole('button', { name: WORDS.deskWrite.confirm }).click();
+  await expect(change.getByRole('status')).toHaveText(WORDS.deskWrite.counts({ closed: 0, added: 1 }, true, 'priceChange'));
+  // The page reloads its data: the price in the website's column, the book in charge, the copy form gone.
+  await expect(page.getByTestId('price-switch')).toHaveText(words.inCharge);
+  const row = page.getByTestId('prices').locator('tbody tr');
+  await expect(row).toHaveCount(1);
+  await expect(row.locator('td').nth(0)).toHaveText('*');
+  await expect(row.locator('td').nth(2)).toContainText('12.99 USD (US$12.99)');
+  await expect(row.locator('td').nth(3)).toHaveText(/^\s*$/);
+  await expect(page.getByTestId('copy-form')).toHaveCount(0);
+
+  // Saudi Arabia locked (the site's codes work only there): its row joins Egypt's.
+  const country = page.getByTestId('country-form');
+  await country.locator('input[name="flagCountry"]').fill('sa');
+  await country.getByLabel(words.lock).check();
+  const flags = page.getByTestId('country-set');
+  await flags.getByRole('button', { name: words.countrySet }).click();
+  await expect(page.getByTestId('country-set-counts')).toHaveText(WORDS.deskWrite.counts({ countries: 1 }, false, 'priceCountry'));
+  await flags.getByRole('textbox').fill('Codes sold for Saudi Arabia');
+  await flags.getByRole('button', { name: WORDS.deskWrite.confirm }).click();
+  await expect(page.getByTestId('price-countries').locator('tbody tr')).toHaveText([['EG', words.no, words.yes].join(''), ['SA', words.yes, words.no].join('')]);
+
+  // A One floor of US$9.00 is above two-thirds of 12.99: refused at the preview, nothing written.
+  const floor = page.getByTestId('floor-form');
+  await floor.locator('input[name="floorUsd"]').fill('9.00');
+  await page.getByTestId('floor-set').getByRole('button', { name: words.floorSet }).click();
+  await expect(page.getByTestId('floor-set').getByRole('status')).toHaveText(WORDS.deskWrite.floorHigh);
+  await expect(page.getByTestId('price-floors').locator('tbody tr').first()).toHaveText([words.products.one, '3.00', words.floorDefault].join(''));
+  await shot(page, info, '20-prices');
+
+  const audit = await ownerRows(`SELECT "action" AS "action", "outcome" AS "outcome", "reason" AS "reason" FROM "AdminAudit" WHERE "action" LIKE 'price.%' ORDER BY "id"`);
+  expect(audit).toStrictEqual([
+    { action: 'price.change', outcome: 'start', reason: 'The launch price' },
+    { action: 'price.change', outcome: 'ok', reason: 'The launch price' },
+    { action: 'price.country', outcome: 'start', reason: 'Codes sold for Saudi Arabia' },
+    { action: 'price.country', outcome: 'ok', reason: 'Codes sold for Saudi Arabia' },
+  ]);
+  const prices = await mainRows(`SELECT "product" AS "product", "channel" AS "channel", "country" AS "country", "amount" AS "amount", "validTo" AS "validTo" FROM "PriceBook"`);
+  expect(prices).toStrictEqual([{ product: 'one', channel: 'web', country: '*', amount: '12.99', validTo: null }]);
+  expect(await mainRows(`SELECT "product" AS "product" FROM "PriceFloor"`)).toStrictEqual([]);
+  expect(problems).toEqual([]);
+});

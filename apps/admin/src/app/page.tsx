@@ -32,6 +32,11 @@ export default async function Home() {
           {WORDS.toBatches}
         </a>
       </p>
+      <p>
+        <a href="/prices" data-testid="to-prices">
+          {WORDS.toPrices}
+        </a>
+      </p>
       <DeskSearch />
     </main>
   );

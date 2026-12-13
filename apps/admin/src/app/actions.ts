@@ -117,6 +117,28 @@ export const resealPreviewAction = guardedAction('session', 'seal.rotate.preview
 
 export const resealAction = guardedAction('write', 'seal.rotate', ({ deps, session }, input) => doWrite('reseal', deps, session, panelMainDb(), input));
 
+// --- The price book (step 94e2): a price, its end, a country's rules, a floor, the copy from the env --
+
+export const priceChangePreviewAction = guardedAction('session', 'price.change.preview', ({ deps }, input) => previewWrite('priceChange', panelMainDb(), input, deps.now));
+
+export const priceChangeAction = guardedAction('write', 'price.change', ({ deps, session }, input) => doWrite('priceChange', deps, session, panelMainDb(), input));
+
+export const priceEndPreviewAction = guardedAction('session', 'price.end.preview', ({ deps }, input) => previewWrite('priceEnd', panelMainDb(), input, deps.now));
+
+export const priceEndAction = guardedAction('write', 'price.end', ({ deps, session }, input) => doWrite('priceEnd', deps, session, panelMainDb(), input));
+
+export const priceCountryPreviewAction = guardedAction('session', 'price.country.preview', ({ deps }, input) => previewWrite('priceCountry', panelMainDb(), input, deps.now));
+
+export const priceCountryAction = guardedAction('write', 'price.country', ({ deps, session }, input) => doWrite('priceCountry', deps, session, panelMainDb(), input));
+
+export const priceFloorPreviewAction = guardedAction('session', 'price.floor.preview', ({ deps }, input) => previewWrite('priceFloor', panelMainDb(), input, deps.now));
+
+export const priceFloorAction = guardedAction('write', 'price.floor', ({ deps, session }, input) => doWrite('priceFloor', deps, session, panelMainDb(), input));
+
+export const priceCopyPreviewAction = guardedAction('session', 'price.copy.preview', ({ deps }, input) => previewWrite('priceCopy', panelMainDb(), input, deps.now));
+
+export const priceCopyAction = guardedAction('write', 'price.copy', ({ deps, session }, input) => doWrite('priceCopy', deps, session, panelMainDb(), input));
+
 // A reveal of a code: a fresh step-up, and an audit row by the batch and the code's number.
 export const voucherRevealAction = guardedAction('write', 'voucher.reveal', ({ deps, session }, input) => revealCode(deps, session, panelMainDb(), panelSealKeys(), input));
 
