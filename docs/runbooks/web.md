@@ -1412,7 +1412,8 @@ Until step 94g's panel uploads one, production has no release and both read the 
 - **The bundled file wins when it is newer** (by `issuedAt`): a deploy with a newer signed file is
   never shadowed by an older release.
 - **Expiry is not a check:** a TV keeps an expired doc in force and refuses an older one, so an
-  expired newest release still decides. The daily job warns before it (step 94f6).
+  expired newest release still decides. The daily job's Sunday digest says its days left (step
+  94f6b, "The daily job's pushes"), and the panel's home shows them, red under 30.
 - **It never fails:** each instance keeps what it read for 60 s (a new release reaches every
   instance within a minute); calls during a read share it; a read is capped at 1 s; any error
   serves the last good value at any age, else the bundled file, and is never kept (the next call
@@ -1667,6 +1668,29 @@ One plain line to Omar's phone through the same ntfy topic as the mail warnings.
 - **Tests:** unit `payment-alerts`, `purchase-price`; Postgres "the pushes" in
   `licence-paymentwall`, the last describe in `licence-purchase` and `buyer-code-mail`; the panel's
   "the desk refund's push" in `desk-writes.admin.test.ts`.
+
+### The daily job's pushes (step 94f6b)
+
+`apps/web/src/server/daily-pushes.ts`, run by the daily job after the daily totals (only within
+their 50 s, `DAILY_LIMITS.statsMs`), through the same topic:
+
+- **The watch flags new since the last run**, in one push counted by kind: "Lablo watch: 2 new
+  flags (refused-joins 1, failed-codes 1). Look at the panel's watch page." The flags are the
+  panel's watch page's (`apps/web/admin/watch.ts`); one whose household is frozen or TV blocked
+  already is not pushed. A flag that goes away and comes back is pushed again.
+- **The past week's digest**, Sunday to Saturday in Cairo, once: by Sunday's run (06:00 UTC), or by
+  the next run when Sunday's was missed. The first run after a deploy sends the past week's at once.
+  Eight lines: the week; sales by channel and their US dollars; refunds, their share of the sales
+  and their dollars; trials and how many of the week's new TVs have bought; crashes; active TVs now
+  and the top version; the config's days left (or "expired N days ago"); the red-list items new that
+  week (what the panel closed counts too: the site can't see the panel's database).
+- **What it remembers:** `JobRun('daily').state`, `{watch, digest}`: 16 hex characters of a hash of
+  each flag's kind and subject (never the subject) and the Sunday of the last digest pushed. A
+  second run on the same day pushes nothing again. A push that fails, or no push set up, is logged
+  ("daily: the digest push failed (NTFY_…)", "daily: the watch was not pushed (…)") and not
+  retried: the state moves on. A failure reading them logs "daily: the pushes failed (…)", leaves
+  the state, and the run still ends well; the next run tries again.
+- **Tests:** unit `daily-pushes.test.ts`; Postgres `daily-pushes.web.test.ts`.
 
 ## Switching mail provider (decision 17)
 

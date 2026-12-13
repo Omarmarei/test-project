@@ -158,8 +158,11 @@ const ownerLink = (householdId: string | null, tvIdHash: string | null): string 
 
 const ISSUE_KINDS: Readonly<Record<string, RedKind>> = { paid_twice: 'red-paid-twice', samsung_cancelled: 'red-samsung-cancelled', blocked: 'red-blocked', under_floor: 'red-under-floor' };
 
-/** Every red item, newest first, at most `RED_READ` of each kind. */
-async function redItems(client: PrismaClient): Promise<Record<RedKind, RedItem[]>> {
+/**
+ * Every red item, newest first, at most `RED_READ` of each kind, as the main database holds it (the
+ * panel leaves out what it closed). The daily job's digest counts the week's new ones (step 94f6b).
+ */
+export async function redItems(client: PrismaClient): Promise<Record<RedKind, RedItem[]>> {
   const red: Record<RedKind, RedItem[]> = Object.fromEntries(RED_KINDS.map((kind) => [kind, []])) as unknown as Record<RedKind, RedItem[]>;
   // Code mails that failed and are still unsent, sealed or not: the 7-day expiry clears the code only (review line 12).
   const mails = await client.buyerMail.findMany({

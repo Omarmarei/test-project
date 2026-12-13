@@ -22,6 +22,9 @@
  *    failure ends only that sweep (`blobSweep`).
  * 4. **The daily totals** (step 94f2, `aggregateDays` in daily-stats.ts), after every deletion and
  *    within `statsMs`: the admin panel's counts per Cairo day.
+ * 5. **The pushes to Omar's phone** (step 94f6b, daily-pushes.ts), after the totals they read and
+ *    only within `statsMs`: the watch flags new since the last run, and the past week's digest
+ *    once. A failure ends only them (logged); the next run tries what this one didn't push.
  *
  * Each run also notes what the admin panel can't see for itself (step 94f3, review line 9): the
  * blob store's and the limiter's status, the mails Resend counted today against its caps (a UTC
@@ -37,6 +40,7 @@ import type { CodeMailOutcome } from './buyer-mail';
 import { deliverCodeMail, dueCodeMails, expireCodeMails, sweepBuyerMails, sweepReminderLeftovers } from './buyer-mail';
 import type { StatsCounts } from './daily-stats';
 import { aggregateDays } from './daily-stats';
+import { dailyPushes } from './daily-pushes';
 import { db } from './db';
 import { DAILY_JOB, jobEnded, jobStarted } from './job-run';
 import { sweepDiag } from './diag';
@@ -50,6 +54,8 @@ import { services } from './services';
 import { apiError, json } from './http';
 import type { Mail, MailSetup } from './mail';
 import { mailOffered, mailSetup } from './mail';
+import type { AlertPush } from './ntfy-alert';
+import { alertFrom } from './ntfy-alert';
 import { sweepRemoteCodes } from './remote-code';
 import { sweepUnpaidOrders } from './sale';
 import { sweepSubscribers } from './subscribe';
@@ -97,6 +103,8 @@ export interface DailyDeps {
   readonly config: () => Promise<LiveConfig>;
   /** The blob store the backups, the sync slots and the phone's files are in (step 94f5). */
   readonly blobs: () => BlobStore;
+  /** The push to Omar's phone, or why there is none (step 94f6b, `alertFrom`); unset, the run pushes nothing and keeps no state. */
+  readonly alert?: () => AlertPush | string;
 }
 
 // The three below are types, not interfaces: `JobRun.counts` takes them as JSON objects.
@@ -251,6 +259,7 @@ async function dailyTasks(deps: DailyDeps, client: PrismaClient, start: number, 
   const pairs = await blobSweep(deps, start, limits, 'pairs', () => sweepPairs({ db: client, blobs: blobs.blobs }, start));
   // After every deletion (the privacy text promises them), with a deadline of its own.
   const stats = await aggregateDays(client, start, () => deps.now() - start >= limits.statsMs);
+  if (deps.alert !== undefined && deps.now() - start < limits.statsMs) await pushes(deps.alert, client, start, config);
   return {
     codeMails,
     mail,
@@ -270,6 +279,15 @@ async function dailyTasks(deps: DailyDeps, client: PrismaClient, start: number, 
     services: servicesStatus,
     config: dailyConfig(config),
   };
+}
+
+/** The run's pushes (step 94f6b): a failure (the database's, or the push setup's) ends only them. */
+async function pushes(alert: () => AlertPush | string, client: PrismaClient, start: number, config: LiveConfig): Promise<void> {
+  try {
+    await dailyPushes({ db: client, alert: alert(), now: start, configExpiresAt: config.doc.expiresAt });
+  } catch (error) {
+    console.error(`daily: the pushes failed (${errorKind(error)})`);
+  }
 }
 
 /**
@@ -306,7 +324,7 @@ export function cronRefusal(request: Request, env: Env = process.env): Response 
 
 /** The process's dependencies: the database and the mail setup when asked, the clock, the services' check (never reused: once a day) and the live config. */
 export function dailyDeps(): DailyDeps {
-  return { db, mail: () => mailSetup(), now: Date.now, services: servicesCheck(() => services(), { reuseMs: 0 }), config: () => liveConfig(), blobs: () => services().blobs };
+  return { db, mail: () => mailSetup(), now: Date.now, services: servicesCheck(() => services(), { reuseMs: 0 }), config: () => liveConfig(), blobs: () => services().blobs, alert: () => alertFrom(process.env) };
 }
 
 /** `GET /v1/cron/daily`: the counts; 401 without the cron's secret; 503 without one set, or when the job fails. */
