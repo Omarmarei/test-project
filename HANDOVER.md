@@ -1,4 +1,4 @@
-# Lablo IPTV: relay leg 538 opening prompt (written 2026-12-13 by leg 537)
+# Lablo IPTV: relay leg 539 opening prompt (written 2026-12-13 by leg 538)
 
 You are the next leg of relay run `iptv-20261101-214120`.
 - Worktree: `D:/Claude Code PlayGround/IPTV-relay-20261101-214120` (`<wt>`).
@@ -7,38 +7,44 @@ You are the next leg of relay run `iptv-20261101-214120`.
 - Omar's waiting items: `D:/Claude Code PlayGround/Lablo-docs/omar-checklist.md`, section 2.
 
 ## Git state to expect
-- HEAD = this handover's commit on top of `08701ec2` (94f6c part: Samsung's cancellations) → `205a176b` (archive), all pushed. Clean tree. Lablo-docs unchanged at `53323e4`.
-- **No PR is open.** 94f2-94f6 go out together as PR B, opened at the end of 94f6c. Neither `20261215100000_daily_stat` nor `20261216100000_daily_stat_three_decimals` is in production yet.
+- HEAD = this handover's commit on top of `0d12298e` (plan: PR #32 merged, 94g split) → `77efc897` (PR #32's merge commit = `origin/main`). `0d12298e` and the handover commit are **not pushed yet**: push them with your own work. Lablo-docs at `52c46c5`, pushed.
+- **PR #32 (PR B, 94f2-94f6) is merged.** Both production migrations ran in leg 538 and were checked by query. The watcher's `pr.json` still says "failed", because leg 538 merged by hand; ignore it.
 
-## Next, in order: finish 94f6c
-Read `<wt>/RELAY.md`: grep `Left for 94f6c` (the item is right under `94f6c. Samsung cancellations`). It has the full list. In short:
-1. **Fix an admin test flake** that `verify:admin` hit: 4 failures, `Licence_pkey` in `home.admin`, in `reports.admin` "pages by 100" and in `actions.admin`'s Origin check.
-   - Cause: `apps/admin/test/desk.admin.test.ts:78-81` creates licences with explicit ids `1n`-`4n` and never deletes them (its `afterAll` at line 98 only disconnects). `desk-writes` (`101n`-`103n`) and `compliance` (`9401n`-`9402n`) use explicit ids too. Nothing moves the id sequence, so a later file's automatic ids collide. Whether that happens depends on Vitest's cached file order.
-   - Fix: after explicit-id inserts, run `setval(pg_get_serial_sequence('"Licence"', 'id'), max(id))`, and make desk.admin delete its rows.
-   - Then run `pnpm verify:admin` again, on its own.
-2. `pnpm build:tv`.
-3. Run the production migrations and check them, with the helpers in the step's text (`artifacts/510-tools/prod-migrate.sh ... main`, then `artifacts/537-tools/prod-94f.cjs ... after`). The pre-flight and a rolled-back dry run passed in leg 537. If the classifier refuses `migrate deploy`, it is a tool block: see memory `iptv-web-backend-gotchas`.
-4. Tick 94f6c, add the progress row, commit. Then the secrets scan, the flip to public, and PR B with `<wt>/artifacts/537-tools/prb-body.md` as its body (fill in verify:admin's count). Arm it: `relay.py pr ... --min-checks 20 --private-after --deploy-status --health-url https://lablo.net/v1/health`.
-5. After the merge, the live check:
-   - Is `LABLO_ALERT_NTFY_URL` set on the site's Vercel project?
-   - The first daily run sends last week's digest at once.
-6. Then 94g (control room, 3-4 legs) and 94h (2-3 legs).
+## First: get lablo.net deployed (DoD 4 for PR B)
+- Vercel refused the site's production deploy of `77efc897`: "Deployment rate limited — retry in 24 hours" (Hobby's 100 a day). The panel deployed fine. lablo.net still runs PR #31's code (health 200).
+- The next merge to `main` deploys the site. So once you have commits, push them as a small PR the project's way: scan, flip public, `gh pr create`, `relay.py pr ... --min-checks 20 --private-after --deploy-status --health-url https://lablo.net/v1/health`.
+- A docs-only PR is fine and runs only lint and unit.
+- **If its Vercel checks fail with "rate limited" while every CI job is green:**
+  - The watcher calls it red. Merge it yourself: `gh pr merge <N> --merge`, then make the repo private if the watcher hasn't.
+  - Then read `gh api repos/Omarmarei/test-project/commits/<merge>/statuses`. `Vercel – lablo` must reach success. If it is refused again, the limit hasn't freed: say so in the handover and try with the next PR.
+- **Live check once the site deploys:**
+  - `/v1/cron/daily` without the secret is refused.
+  - After 06:00 UTC, a read-only query shows `DailyStat` rows and `JobRun` `daily`. The first run also sends last week's digest.
+  - Whether `LABLO_ALERT_NTFY_URL` is set on Vercel can't be read without a Vercel login. Omar's production.env holds an ntfy topic URL.
+
+## Then: 94g1
+Read `<wt>/RELAY.md`: grep `94g split in four` and read that block (94g1 to 94g4, with file paths and line ranges). Do 94g1, "Sign and check":
+- `sign-config sign --in`;
+- `checkUpload` in apps/web: production keys only, never the dev key; newer than the live and the bundled release;
+- its export through `@lablo/web/admin`;
+- the `ConfigRelease` INSERT grant migration.
+
+PR C opens at the end of 94g4. After 94g comes 94h.
 
 ## Open items for Omar (carry forward)
-- Leg 534 (omar-checklist §2): `PaymentStart` rows: (a) keep them with the licence record (built), or (b) sweep the unpaid ones after 30 days.
-- Leg 529: the counsel line for the privacy text's "Daily totals" section.
-- Leg 527: which "Samsung refunds to apply": (a) both (recommended, built), (b) only Samsung's cancellations, or (c) only the panel refunds still to cancel at Samsung. The VAT export's columns are his accountant's call.
-- Leg 525: Paymentwall's optional `PAID_AMOUNT`/`PAID_CURRENCY` pingback parameters; counsel on "What a purchase cost".
-- Prices go in the panel (`/prices`). The sale on lablo.net opens with the book's first live `web` row.
-- CI's 53 test `Trial`/`TvCountry` rows: erase them (a) or keep them (b). The redeem-by day: (a) is built.
-- Set `ADMIN_SEAL_KEYS` on the panel's Vercel project. Counsel on "Every code we make is also kept encrypted".
-- Earlier, unchanged:
-  - 94a waits on his Vercel setup.
-  - The UX pass's 9 questions; the counsel line for 94c6; the 55" Samsung question; the Samsung follow-up ticket; step 42's soak and TV checks.
-  - Native reviews of fr/es, of 97's two Arabic lines and of 94f2's "Daily totals" in fr/es/ar.
-  - Paymentwall's reply.
-- At the first paid sale: Vercel Pro, Workers Paid, Neon Launch. The config expires on 2027-06-07. No secret rotation is pending. Legs are capped at 700; leg 538 is next.
+- **New (leg 538):** Vercel's daily deploy limit. (a) wait (default); (b) Vercel Pro now; (c) his "Redeploy" once it frees.
+- Leg 534: `PaymentStart` rows. (a) keep them (built), or (b) sweep the unpaid ones after 30 days.
+- Leg 529: the counsel line for "Daily totals".
+- Leg 527: "Samsung refunds to apply". (a) both (built). The VAT export's columns are his accountant's call.
+- Leg 525: Paymentwall's `PAID_AMOUNT`/`PAID_CURRENCY`; counsel on "What a purchase cost".
+- Prices go in the panel (`/prices`).
+- CI's 53 test `Trial`/`TvCountry` rows: erase (a) or keep (b). Redeem-by day: (a) built.
+- `ADMIN_SEAL_KEYS` on the panel's Vercel project.
+- Earlier ones, unchanged:
+  - 94a's Vercel setup; the UX pass's 9 questions; 94c6's counsel line.
+  - The Samsung questions; step 42's TV checks.
+  - Native reviews (fr/es, 97's Arabic, 94f2's words); Paymentwall's reply.
+- At the first paid sale: Vercel Pro, Workers Paid, Neon Launch. The config expires on 2027-06-07. No secret rotation is pending. Legs are capped at 700; leg 539 is next.
 
 ## Gotchas (not in memory)
-- PR B's notes already list the choices no step asked for: 94f6b's, and 94f6c's re-read by hash in the TV's `storeCountry`, its daily-changing order, and its push outside the 50-a-day count.
-- `blobSweep` in daily.ts is now generic. Its log for Samsung reads "daily: the Samsung sweep failed (…)".
+- The 94g map came from an Explore agent at `24f493fd`. Check each line range before relying on it.
