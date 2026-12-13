@@ -10,6 +10,7 @@ import { draftOf, TUNABLE_NAMES } from '../../server/control-draft';
 import { panelMainDb } from '../../server/desk';
 import { requirePageSession } from '../../server/guarded';
 import { panelDeps } from '../../server/live';
+import { messageLanguages } from '../../ui/control-form';
 import { ControlDiscard, ControlForm, ControlRemove, ControlRollback, ControlStart, ControlUpload } from '../../ui/ControlForms';
 import { DeskTable, Mono } from '../../ui/DeskParts';
 import { when } from '../../ui/format';
@@ -57,7 +58,7 @@ function DraftSections({ id, revision, draft, groups }: { readonly id: string; r
           <DeskTable
             testId="control-kill-rules"
             columns={words.killColumns}
-            rows={draft.kill.map((rule, i) => [<Mono key="id">{rule.id}</Mono>, rule.message === undefined ? rule.mode : `${rule.mode}: ${rule.message.en}`, matchText(rule.match), words.about(tvsMatching(groups, rule.match)), remove('kill.remove', rule.id, `control-kill-${i}-remove`)])}
+            rows={draft.kill.map((rule, i) => [<Mono key="id">{rule.id}</Mono>, rule.message === undefined ? rule.mode : words.killMessage(rule.mode, rule.message.en, messageLanguages(rule.message)), matchText(rule.match), words.about(tvsMatching(groups, rule.match)), remove('kill.remove', rule.id, `control-kill-${i}-remove`)])}
           />
         )}
         <ControlForm id={id} revision={revision} kind="kill.add" />

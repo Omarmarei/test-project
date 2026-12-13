@@ -29,7 +29,7 @@ const MATCH_FIELDS: readonly FormField[] = [
 const PLACE: FormField = { name: 'place', type: 'select', options: ['first', 'last'] };
 
 export const FORM_FIELDS: Readonly<Record<FormKind, readonly FormField[]>> = {
-  'kill.add': [{ name: 'id', type: 'text' }, { name: 'mode', type: 'select', options: KILL_MODES }, { name: 'messageEn', type: 'textarea' }, { name: 'messageAr', type: 'textarea' }, ...MATCH_FIELDS],
+  'kill.add': [{ name: 'id', type: 'text' }, { name: 'mode', type: 'select', options: KILL_MODES }, { name: 'messageEn', type: 'textarea' }, { name: 'messageAr', type: 'textarea' }, { name: 'messageFr', type: 'textarea' }, { name: 'messageEs', type: 'textarea' }, ...MATCH_FIELDS],
   minVersion: [
     { name: 'forPlatform', type: 'select', options: ['tizen', 'webos'] },
     { name: 'version', type: 'text' },
@@ -48,6 +48,14 @@ export const FORM_FIELDS: Readonly<Record<FormKind, readonly FormField[]>> = {
     { name: 'share', type: 'text' },
   ],
 };
+
+/** The TVs' languages a rule's message can carry, in the order the panel names them (step 94h1). */
+const MESSAGE_LANGUAGES = ['en', 'ar', 'fr', 'es'] as const;
+
+/** The languages a rule's message has (a TV in any other reads the English). */
+export function messageLanguages(message: Readonly<Record<string, string | undefined>>): string[] {
+  return MESSAGE_LANGUAGES.filter((code) => message[code] !== undefined);
+}
 
 /** The edit a form's values make, or the field whose value is not of its kind. */
 export type FormEdit = { readonly ok: true; readonly edit: DraftEdit } | { readonly ok: false; readonly field: string };
@@ -87,7 +95,10 @@ export function formEdit(kind: FormKind, values: Values): FormEdit {
     case 'kill.add': {
       const en = value(values, 'messageEn');
       const ar = value(values, 'messageAr');
-      const message = en === '' && ar === '' ? {} : { message: { en, ar } };
+      // French and Spanish are optional (step 94h1): a TV in a language the message lacks reads English.
+      const fr = value(values, 'messageFr');
+      const es = value(values, 'messageEs');
+      const message = en === '' && ar === '' && fr === '' && es === '' ? {} : { message: { en, ar, ...(fr === '' ? {} : { fr }), ...(es === '' ? {} : { es }) } };
       return { ok: true, edit: { kind, rule: { id: value(values, 'id'), match: matchOf(values), mode: value(values, 'mode'), ...message } } };
     }
     case 'minVersion': {

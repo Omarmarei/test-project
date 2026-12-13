@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { applyEdit, draftOf } from '../src/server/control-draft';
 import { editOf } from '../src/server/control';
 import type { FormKind } from '../src/ui/control-form';
-import { FORM_FIELDS, FORM_KINDS, formEdit } from '../src/ui/control-form';
+import { FORM_FIELDS, FORM_KINDS, formEdit, messageLanguages } from '../src/ui/control-form';
 import { WORDS } from '../src/ui/words';
 
 /**
@@ -91,6 +91,33 @@ describe('the control room’s forms', () => {
     expect(formEdit('web.add', { id: 'x', on: 'on' })).toStrictEqual({ ok: false, field: 'place' });
     expect(formEdit('minVersion', { forPlatform: '', version: '1.0.0' })).toStrictEqual({ ok: false, field: 'forPlatform' });
     expect(formEdit('block', { hosts: ' \n ' })).toStrictEqual({ ok: false, field: 'hosts' });
+  });
+
+  it('send French and Spanish only when filled, and the draft keeps them (step 94h1)', () => {
+    expect(FORM_FIELDS['kill.add'].filter((field) => field.name.startsWith('message')).map((field) => [field.name, field.type])).toStrictEqual([
+      ['messageEn', 'textarea'],
+      ['messageAr', 'textarea'],
+      ['messageFr', 'textarea'],
+      ['messageEs', 'textarea'],
+    ]);
+    const base = { ...FILLED['kill.add'], messageFr: ' Bonjour ', messageEs: '' };
+    const fr = formEdit('kill.add', base);
+    expect(fr).toMatchObject({ ok: true, edit: { rule: { message: { en: 'Hello', ar: 'مرحبا', fr: 'Bonjour' } } } });
+    if (!fr.ok || fr.edit.kind !== 'kill.add') throw new Error('no edit');
+    expect(Object.keys((fr.edit.rule as { message: object }).message)).toStrictEqual(['en', 'ar', 'fr']);
+    const both = formEdit('kill.add', { ...base, messageEs: 'Hola' });
+    if (!both.ok) throw new Error(both.field);
+    expect(editOf(JSON.parse(JSON.stringify(both.edit)))).toStrictEqual(both.edit);
+    const saved = applyEdit(draftOf(liveDoc()), both.edit);
+    if (!saved.ok) throw new Error(saved.refused);
+    expect(saved.draft.kill[0]!.message).toStrictEqual({ en: 'Hello', ar: 'مرحبا', fr: 'Bonjour', es: 'Hola' });
+    expect(messageLanguages(saved.draft.kill[0]!.message!)).toStrictEqual(['en', 'ar', 'fr', 'es']);
+    expect(messageLanguages({ en: 'Hello', ar: 'مرحبا', es: 'Hola' })).toStrictEqual(['en', 'ar', 'es']);
+    // French alone is sent, so the draft refuses it (English and Arabic are required) rather than dropping it.
+    const alone = formEdit('kill.add', { id: 'hello', mode: 'notice', messageEn: '', messageAr: '', messageFr: 'Bonjour' });
+    expect(alone).toMatchObject({ ok: true, edit: { rule: { message: { en: '', ar: '', fr: 'Bonjour' } } } });
+    if (!alone.ok) throw new Error(alone.field);
+    expect(applyEdit(draftOf(liveDoc()), alone.edit)).toMatchObject({ ok: false, refused: 'bad-rule' });
   });
 
   it('label every field and title every form', () => {

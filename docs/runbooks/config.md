@@ -97,7 +97,10 @@ config is a normal change: sign, verify, commit.
   range, a country list from the request's geo header); a rule with no conditions matches
   everyone. Modes, weakest to strongest: `notice` (shown once per rule `id`; it needs a
   `message`), `block-new-sources`, `disable-playback`, `disable-app`. The message is the doc's own,
-  in English and Arabic. What the TV shows for each: "What the TV shows" below.
+  in English and Arabic, plus `fr` and `es` when given (step 94h1): a TV in French or Spanish
+  shows its own language's text, or the English when the message has none. Apps before 1.1 drop
+  `fr`/`es` (unknown fields) and show the English. What the TV shows for each: "What the TV
+  shows" below.
 - **`minVersion`** per platform: older apps ask to be updated.
 - **`blocklist`:** `hashes` are `b64url(SHA-256(salt + host))` of the blocked hosts; the TV hashes a
   source's host and each parent domain, so blocking `example.com` blocks `tv.example.com` too. The

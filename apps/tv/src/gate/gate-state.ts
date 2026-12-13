@@ -44,10 +44,12 @@ export type GateView =
   /** A notice not shown yet. */
   | { readonly kind: 'notice'; readonly id: string; readonly message: GateMessage };
 
-/** A rule's own text in both languages. */
+/** A rule's own text: English and Arabic always, French and Spanish when the doc has them (step 94h1). */
 export interface GateMessage {
   readonly en: string;
   readonly ar: string;
+  readonly fr?: string;
+  readonly es?: string;
 }
 
 /** The gate's screen ids (one per view kind) and its one zone. */
@@ -85,9 +87,15 @@ export function stopsApp(view: GateView | null): boolean {
   return view !== null && view.kind !== 'notice';
 }
 
-/** A rule's text in the UI's language (English for any other, the pseudo-locale's included). */
+/**
+ * A rule's text in the UI's language: Arabic always has its own; French and Spanish when the doc
+ * gives them (step 94h1); English for the rest, the pseudo-locale's included.
+ */
 export function messageIn(message: GateMessage, language: string): string {
-  return language === 'ar' ? message.ar : message.en;
+  if (language === 'ar') return message.ar;
+  if (language === 'fr' && message.fr !== undefined) return message.fr;
+  if (language === 'es' && message.es !== undefined) return message.es;
+  return message.en;
 }
 
 /** The notices a profile has shown (`noticesShown`, step 30c2a): rule ids only, in order. */

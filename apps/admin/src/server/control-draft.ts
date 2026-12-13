@@ -217,7 +217,7 @@ function edited(draft: Draft, edit: DraftEdit): DraftEditResult {
       const parsed = killRule.safeParse(edit.rule);
       if (!parsed.success) return refuse('bad-rule', parsed.error.issues.map((issue) => `${issue.path.map(String).join('.') || '(rule)'}: ${issue.message}`));
       const rule: KillRule = parsed.data;
-      if (rule.mode === 'notice' && rule.message === undefined) return refuse('bad-rule', ['message: an announcement needs its text in both languages']);
+      if (rule.mode === 'notice' && rule.message === undefined) return refuse('bad-rule', ['message: an announcement needs its text in English and Arabic (French and Spanish are optional)']);
       if (draft.kill.some((known) => known.id === rule.id)) return refuse('rule-exists');
       return { ok: true, draft: { ...draft, kill: [...draft.kill, rule] } };
     }

@@ -1193,6 +1193,21 @@ test('the control room: a draft started, a lock rule saved with its TVs counted,
   await expect(page.getByTestId('control-draft-from')).toContainText('Changed once');
   await shot(page, info, '29-control');
 
+  // An announcement with French but no Spanish (step 94h1): the draft keeps the French, and the row names its languages.
+  const kill = page.getByTestId('control-form-kill.add');
+  await kill.getByTestId('control-kill.add-id').fill('walk-news');
+  await kill.getByTestId('control-kill.add-mode').selectOption('notice');
+  await kill.getByTestId('control-kill.add-messageEn').fill('Walk news.');
+  await kill.getByTestId('control-kill.add-messageAr').fill('أخبار الجولة.');
+  await kill.getByTestId('control-kill.add-messageFr').fill('Nouvelles de la visite.');
+  await kill.getByTestId('control-form-kill.add-save').click();
+  await expect(page.getByTestId('control-kill-rules')).toContainText(words.killMessage('notice', 'Walk news.', ['en', 'ar', 'fr']));
+  await expect(page.getByTestId('control-draft-from')).toContainText('Changed 2 times');
+  const [saved] = await ownerRows(`SELECT "doc" AS "doc" FROM "ConfigDraft"`);
+  expect((JSON.parse(String(saved!.doc)) as { kill: unknown[] }).kill).toStrictEqual([
+    { id: 'walk-news', match: {}, mode: 'notice', message: { en: 'Walk news.', ar: 'أخبار الجولة.', fr: 'Nouvelles de la visite.' } },
+  ]);
+
   // Another tab saves first: this page's form is at an older revision, so its save is refused.
   await asOwner('UPDATE "ConfigDraft" SET "revision" = "revision" + 1');
   const grace = page.getByTestId('control-form-grace');
@@ -1208,6 +1223,7 @@ test('the control room: a draft started, a lock rule saved with its TVs counted,
   await expect(page.getByTestId('control-no-draft')).toHaveText(words.noDraft);
   expect(await ownerRows(`SELECT "action" AS "action", "outcome" AS "outcome" FROM "AdminAudit" WHERE "action" LIKE 'control.%' AND "outcome" <> 'start' ORDER BY "id"`)).toStrictEqual([
     { action: 'control.start', outcome: 'ok' },
+    { action: 'control.save', outcome: 'ok' },
     { action: 'control.save', outcome: 'ok' },
     { action: 'control.save', outcome: 'refused' },
     { action: 'control.save', outcome: 'ok' },

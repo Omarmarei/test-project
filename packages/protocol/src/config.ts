@@ -25,10 +25,16 @@ export const versionRange = z.object({
   max: z.optional(appVersion),
 });
 
-/** What the user reads: both languages, from the doc (no catalog key can name new text). */
+/**
+ * What the user reads, from the doc (no catalog key can name new text): English and Arabic
+ * always, French and Spanish when given (step 94h1). Apps before 1.1 drop `fr` and `es` and show
+ * English, as an app does for a language the message lacks.
+ */
 export const configMessage = z.object({
   en: text(400),
   ar: text(400),
+  fr: z.optional(text(400)),
+  es: z.optional(text(400)),
 });
 
 /** A rule's stable name: 1 to 40 of lowercase ASCII letters, digits and `-`. */

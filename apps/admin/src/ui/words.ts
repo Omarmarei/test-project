@@ -449,6 +449,8 @@ export const WORDS = {
     killHeading: 'Announcements and the three switches',
     killHelp: 'An announcement shows its message once. The switches: block new sources, stop playback, stop the app. Each rule takes in the TVs its conditions match (none matches every TV).',
     killColumns: ['Rule', 'What it does', 'Which TVs', 'About', ''],
+    /** A rule's message: its English and the languages it has (step 94h1; the rest read English). */
+    killMessage: (mode: string, en: string, languages: readonly string[]): string => `${mode}: ${en} (${languages.join(', ')})`,
     minVersionHeading: 'Forced update',
     minVersionHelp: 'TVs of the platform on an older version are asked to update. Leave the version empty for none.',
     minVersionColumns: ['Platform', 'Lowest version', 'About'],
@@ -493,8 +495,10 @@ export const WORDS = {
     fields: {
       id: 'Rule name (a to z, 0 to 9 and -)',
       mode: 'What it does',
-      messageEn: 'Message in English (an announcement needs both)',
+      messageEn: 'Message in English (an announcement needs English and Arabic)',
       messageAr: 'Message in Arabic',
+      messageFr: 'Message in French (empty: French TVs read the English)',
+      messageEs: 'Message in Spanish (empty: Spanish TVs read the English)',
       platform: 'Platform (empty: both)',
       forPlatform: 'Platform',
       versionMin: 'From version (empty: any)',

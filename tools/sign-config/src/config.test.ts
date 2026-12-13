@@ -217,6 +217,14 @@ describe('checking the doc', () => {
     ]);
   });
 
+  it('takes a notice in French and Spanish, and still names a language the schema has not (step 94h1)', () => {
+    const message = { en: 'Update.', ar: 'حدّث.', fr: 'Mettez à jour.', es: 'Actualice.' };
+    expect(docProblems(stampDoc(source({ kill: [{ id: 'k', match: {}, mode: 'notice', message }] }), NOW, 30))).toStrictEqual([]);
+    expect(docProblems(stampDoc(source({ kill: [{ id: 'k', match: {}, mode: 'notice', message: { ...message, de: 'Neu.' } }] }), NOW, 30))).toStrictEqual([
+      'kill[0].message.de: not a field of the config (a typo?)',
+    ]);
+  });
+
   it('wants the blocklist sorted and unique', () => {
     const [a, b] = [nodeHash(SALT, 'a.example'), nodeHash(SALT, 'b.example')].sort();
     const message = 'blocklist.hashes: must be sorted and unique (pnpm sign-config block keeps them so)';
