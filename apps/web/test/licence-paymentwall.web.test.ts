@@ -12,6 +12,7 @@ import { createDb } from '../src/server/db';
 import type { LicenceDeps } from '../src/server/licence';
 import { checkLicence, createHousehold, licenceRoute, PAYMENT_START_MS, paymentwallPingback, startPayment } from '../src/server/licence';
 import { LicenceSetupError, resetLicenceSetup } from '../src/server/licence-setup';
+import type { PaymentEvent } from '../src/server/payment-alerts';
 import { resetPriceBook } from '../src/server/price-book';
 import { MemoryRateLimiter } from '../src/server/rate-limit';
 import { resetServices } from '../src/server/services';
@@ -732,5 +733,96 @@ describe('the route', () => {
     expect(leaks(`${held}\n${sigs[1]}`, needles)).toStrictEqual([sigs[1]]);
     expect(leaks(held, needles)).toStrictEqual([]);
     expect(logged).toStrictEqual([]);
+  });
+});
+
+describe('the pushes (step 94f6a)', () => {
+  /** Deps whose `later` holds each task until `drain` (after the answer) and whose push keeps the events. */
+  function pushing(changes: Partial<LicenceDeps> = {}) {
+    const events: PaymentEvent[] = [];
+    const tasks: (() => Promise<void>)[] = [];
+    const d = deps({
+      later: (task) => {
+        tasks.push(task);
+      },
+      alerts: {
+        push: (event) => {
+          events.push(event);
+          return Promise.resolve();
+        },
+      },
+      ...changes,
+    });
+    const drain = async (): Promise<PaymentEvent[]> => {
+      while (tasks.length > 0) await tasks.shift()!();
+      return events;
+    };
+    return { d, events, tasks, drain };
+  }
+  const LG = { channel: 'lg', country: null, amount: null, currency: null, test: false } as const;
+
+  it('pushes a purchase’s sale after the answer, once: a resend pushes nothing', async () => {
+    const { home } = await seatedHome();
+    const { d, events, tasks, drain } = pushing();
+    expect(await send(fields(home.householdId, 'home', 'p1'), d)).toStrictEqual(OK);
+    // The answer went before the push: it waits in `later`.
+    expect(tasks).toHaveLength(1);
+    expect(events).toStrictEqual([]);
+    expect(await drain()).toStrictEqual([{ kind: 'sale', product: 'home', ...LG, usd: '24.99' }]);
+    expect(await send(fields(home.householdId, 'home', 'p1'), d)).toStrictEqual(OK);
+    expect(tasks).toHaveLength(0);
+  });
+
+  it('pushes a refund once (a second refund keeps the first date and pushes nothing); a purchase its refund came before pushes no sale', async () => {
+    const { home } = await seatedHome();
+    const { d, drain } = pushing();
+    expect(await send(fields(home.householdId, 'home', 'p2'), d)).toStrictEqual(OK);
+    clock = T0 + DAY;
+    expect(await send(fields(home.householdId, 'home', 'p2', '2', { reason: '9' }), d)).toStrictEqual(OK);
+    clock = T0 + 2 * DAY;
+    expect(await send(fields(home.householdId, 'home', 'p2', '2', { reason: '1' }), d)).toStrictEqual(OK);
+    expect(await send(fields(home.householdId, 'one', 'p3', '2', { reason: '2' }), d)).toStrictEqual(OK);
+    expect(await send(fields(home.householdId, 'one', 'p3'), d)).toStrictEqual(OK);
+    expect(await drain()).toStrictEqual([
+      { kind: 'sale', product: 'home', ...LG, usd: '24.99' },
+      { kind: 'refund', product: 'home', ...LG, usd: '24.99' },
+      // Refunded before its purchase came: nothing is known of it but its product.
+      { kind: 'refund', product: 'one', channel: null, country: null, amount: null, currency: null, usd: null, test: false },
+    ]);
+  });
+
+  it('says a test pingback’s sale is a test; a ref another household holds pushes nothing', async () => {
+    const one = await seatedHome();
+    const two = await seatedHome();
+    const { d, drain } = pushing();
+    expect(await send(fields(one.home.householdId, 'one', 'p4', '0', { is_test: '1' }), d)).toStrictEqual(OK);
+    expect(await send(fields(two.home.householdId, 'one', 'p4'), d)).toStrictEqual(OK);
+    expect(await drain()).toStrictEqual([{ kind: 'sale', product: 'one', ...LG, usd: '12.99', test: true }]);
+  });
+
+  it('pushes a payment kept as an issue once, by its kind and store: blocked, under its floor', async () => {
+    const { home } = await seatedHome();
+    const { d, drain } = pushing();
+    await client.household.update({ where: { id: home.householdId }, data: { frozenAt: new Date(T0) } });
+    expect(await send(fields(home.householdId, 'one', 'p5'), d)).toStrictEqual(OK);
+    expect(await send(fields(home.householdId, 'one', 'p5'), d)).toStrictEqual(OK);
+    await client.household.update({ where: { id: home.householdId }, data: { frozenAt: null } });
+    expect(await send(unpaid(fields(home.householdId, 'one', 'p6')), d)).toStrictEqual(refused(400, 'bad_request'));
+    expect(await send(unpaid(fields(home.householdId, 'one', 'p6')), d)).toStrictEqual(refused(400, 'bad_request'));
+    expect(await drain()).toStrictEqual([
+      { kind: 'issue', issue: 'blocked', store: 'paymentwall' },
+      { kind: 'issue', issue: 'under_floor', store: 'paymentwall' },
+    ]);
+  });
+
+  it('pushes nothing without `later` (the routes’ `after()`) or without a push set up', async () => {
+    const { home } = await seatedHome();
+    const noLater = pushing({ later: undefined });
+    expect(await send(fields(home.householdId, 'one', 'p7'), noLater.d)).toStrictEqual(OK);
+    expect(noLater.events).toStrictEqual([]);
+    const noPush = pushing({ alerts: undefined });
+    expect(await send(fields(home.householdId, 'one', 'p8'), noPush.d)).toStrictEqual(OK);
+    expect(noPush.tasks).toHaveLength(0);
+    expect(await licences()).toHaveLength(2);
   });
 });

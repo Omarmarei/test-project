@@ -37,3 +37,7 @@ export { adminSealConfig, adminSealConfigFrom, adminSealKeyFor, sealsAsProductio
 // The panel's alerts (step 94a3): the site's ntfy push, so the panel makes no request of its own.
 export type { AlertPush } from '../src/server/ntfy-alert';
 export { alertFrom } from '../src/server/ntfy-alert';
+// The sale and refund pushes' words, and the desk's refund push (step 94f6a).
+export type { PaymentEvent } from '../src/server/payment-alerts';
+export { eventText } from '../src/server/payment-alerts';
+export * from './refund-events';

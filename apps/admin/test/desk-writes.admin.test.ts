@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import type { MainDb } from '@lablo/web/admin';
-import { createMainDb } from '@lablo/web/admin';
+import { createMainDb, REFUND_LINES_SHOWN, refundPushText } from '@lablo/web/admin';
 import { PrismaPg } from '@prisma/adapter-pg';
 import pg from 'pg';
 import { afterAll, beforeAll, beforeEach, describe, expect, inject, it, vi } from 'vitest';
@@ -206,6 +206,28 @@ describe('refund a licence (step 94b2)', () => {
     expect(await refundedAt(101n)).toBeNull();
     expect(await buyerRows()).toBe(1);
     await expectAudited('licence.refund', 'licence 101', { licences: 1, buyerRows: 0 }, 'refused', { changed: 'buyerRows', expected: 0, found: 1 });
+  });
+});
+
+describe('the desk refund’s push (step 94f6a)', () => {
+  it('names each licence’s product, channel, country and amount (a website order’s from the order), never a code or an id; a refused write pushes nothing', async () => {
+    const pushed: string[] = [];
+    live.deps = { ...deps, alert: (text: string) => Promise.resolve(void pushed.push(text)) };
+    await owner.webOrder.update({ where: { id: ORDER }, data: { amount: '12.99', currency: 'USD', usd: '12.99', country: 'AE' } });
+    await owner.licence.update({ where: { id: 102n }, data: { channel: 'lg', country: 'SA', usd: '13.33' } });
+    expect(await actions.refundAction({ target: { by: 'licence', id: '101' }, counts: { licences: 1, buyerRows: 1 }, reason: REASON })).toMatchObject({ ok: true });
+    expect(await actions.refundAction({ target: { by: 'receipt', store: 'paymentwall', ref: 'pw-ref-102' }, counts: { licences: 1, buyerRows: 0 }, reason: REASON })).toMatchObject({ ok: true });
+    // Refunded already: refused as changed, nothing pushed.
+    expect(await actions.refundAction({ target: { by: 'licence', id: '102' }, counts: { licences: 1, buyerRows: 0 }, reason: REASON })).toStrictEqual({ ok: false, reason: 'changed' });
+    expect(pushed).toStrictEqual(['Lablo refund: one, web, AE, 12.99 USD (the desk)', 'Lablo refund: upgrade, lg, SA, US$13.33 (the desk)']);
+    expect(pushed.join('\n')).not.toMatch(new RegExp(`${HOUSE}|${ORDER}|${CODE}|101|102`));
+  });
+
+  it(`names ${REFUND_LINES_SHOWN} licences at most, then how many more`, () => {
+    const event = { kind: 'refund', product: 'one', channel: 'samsung', country: 'QA', amount: '45.50', currency: 'QAR', usd: null } as const;
+    const text = refundPushText(Array.from({ length: REFUND_LINES_SHOWN + 2 }, () => event));
+    expect(text.split('\n')).toStrictEqual([...Array.from({ length: REFUND_LINES_SHOWN }, () => 'Lablo refund: one, samsung, QA, 45.50 QAR (the desk)'), 'and 2 more']);
+    expect(refundPushText([event])).toBe('Lablo refund: one, samsung, QA, 45.50 QAR (the desk)');
   });
 });
 

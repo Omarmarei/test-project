@@ -12,6 +12,7 @@ import type { CodeMailDeps } from '../src/server/buyer-mail';
 import { buyerStopTokenId, CODE_MAIL_CLAIM_MS, CODE_MAIL_RETRY_MS, CODE_MAIL_WORDS, deliverCodeMail, expireCodeMails } from '../src/server/buyer-mail';
 import { createDb } from '../src/server/db';
 import type { LicenceDeps } from '../src/server/licence';
+import type { PaymentEvent } from '../src/server/payment-alerts';
 import { licenceRoute, paymentwallPingback, redeemLicence, voucherHash } from '../src/server/licence';
 import type { MailSetup } from '../src/server/mail';
 import { MemoryMailSender } from '../src/server/mail';
@@ -446,5 +447,35 @@ describe('no plaintext (step 87b1)', () => {
     expect(leaks(buyer, [BUYER])).toStrictEqual([BUYER]);
     expect(leaks(`${buyer} ${groupVoucher(codes[0]!).replaceAll(' ', '')}`, [codes[0]!])).toStrictEqual([codes[0]]);
     expect((await client.buyerMail.findMany({ where: { sealedCode: { not: null } } })).length).toBe(1);
+  });
+});
+
+describe('the pushes of a website order (step 94f6a)', () => {
+  it('push its sale after the answer, once; a second payment as a `paid_twice` issue; its refund once, with the order’s price and channel `web`', async () => {
+    const events: PaymentEvent[] = [];
+    const d = licenceDeps({
+      alerts: {
+        push: (event) => {
+          events.push(event);
+          return Promise.resolve();
+        },
+      },
+    });
+    const answer = await made({ product: 'home', lang: 'en' });
+    expect(await pingback(answer.order, 'o94f6-1', '0', 'home', d)).toStrictEqual(OK);
+    // The push waits for the answer, in `after()`.
+    expect(events).toStrictEqual([]);
+    await settle();
+    const sale = { kind: 'sale', product: 'home', channel: 'web', country: null, amount: '24.99', currency: 'USD', usd: '24.99' };
+    expect(events).toStrictEqual([sale]);
+    // A resent payment pushes nothing; another payment of the paid order is an issue.
+    expect(await pingback(answer.order, 'o94f6-1', '0', 'home', d)).toStrictEqual(OK);
+    expect(await pingback(answer.order, 'o94f6-2', '0', 'home', d)).toStrictEqual(OK);
+    clock += 60_000;
+    expect(await pingback(answer.order, 'o94f6-1', '2', 'home', d)).toStrictEqual(OK);
+    clock += 60_000;
+    expect(await pingback(answer.order, 'o94f6-1', '2', 'home', d)).toStrictEqual(OK);
+    await settle();
+    expect(events).toStrictEqual([sale, { kind: 'issue', issue: 'paid_twice', store: 'paymentwall' }, { ...sale, kind: 'refund' }]);
   });
 });

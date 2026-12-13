@@ -65,7 +65,9 @@ import {
   newVoucherCode,
   RECEIPT_STORES,
   readVoucherCode,
+  refundEvents,
   refundLicencesIn,
+  refundPushText,
   refundScope,
   reissueOrderIn,
   reissueRefusal,
@@ -177,6 +179,8 @@ interface WriteSpec<T, R> {
   readonly run: (db: MainDb, found: R, expected: Counts, context: RunContext) => Promise<Ran>;
   /** The upgrades a refund leaves with no One beside them (before the write, then after it). */
   readonly alone?: (db: MainDb, found: R) => Promise<readonly string[]>;
+  /** The push after a write that changed something (step 94f6a: the desk's refund), or null for none. */
+  readonly push?: (db: MainDb, found: R, ran: Ran) => Promise<string | null>;
 }
 
 /** A write that is one transaction and only that. */
@@ -232,6 +236,8 @@ const REFUND: WriteSpec<LicenceRef, { readonly ids: readonly bigint[] }> = {
   count: (db, found) => refundScope(db, found.ids),
   run: inTx((tx, found, expected, now) => refundLicencesIn(tx, found.ids, now, { licences: expected.licences ?? -1, buyerRows: expected.buyerRows ?? -1 })),
   alone: (db, found) => upgradesOf(db, found.ids),
+  // Step 94f6a: what the refund took back, pushed as the site's refunds are (never a code or an id).
+  push: async (db, found, ran) => ((ran.counts.licences ?? 0) > 0 ? refundPushText(await refundEvents(db, found.ids)) : null),
 };
 
 /** Takes a voucher back, named by its typed code or by its code's hash (an order's page): closed, its licences refunded (`revokeVoucher`). */
@@ -780,10 +786,23 @@ export async function previewWrite(write: DeskWrite, db: MainDb, input: unknown,
   return { ok: true, counts: await spec.count(db, found), alone: spec.alone === undefined ? [] : await spec.alone(db, found), ...(spec.notes === undefined ? {} : { notes: spec.notes(found) }) };
 }
 
-/** What a do needs of the panel: its own database (the audit) and the clock. */
+/** What a do needs of the panel: its own database (the audit), the clock and its push (`adminAlert`, which never rejects; step 94f6a). */
 export interface WriteDeps {
   readonly db: AdminTx;
   readonly now: () => number;
+  readonly alert?: (text: string) => Promise<void>;
+}
+
+/** A write's push after it changed something; a failed read is logged by its kind, never failing the write that is done. */
+async function pushOf<R>(spec: WriteSpec<unknown, R>, db: MainDb, found: R, ran: Ran, alert: (text: string) => Promise<void>): Promise<void> {
+  let text: string | null;
+  try {
+    text = (await spec.push?.(db, found, ran)) ?? null;
+  } catch (error) {
+    console.warn(`desk: the ${spec.action} push's read failed (${error instanceof Error ? error.name : typeof error})`);
+    return;
+  }
+  if (text !== null) await alert(text);
 }
 
 /**
@@ -814,6 +833,7 @@ export async function doWrite(write: DeskWrite, deps: WriteDeps, session: { read
       const after = { counts: ran.counts, ...(ran.mail === undefined ? {} : { mail: ran.mail }), ...(ran.at === undefined ? {} : { at: ran.at }) };
       if (ran.failed !== undefined) return { outcome: 'failed', after, value: { ok: false, reason: ran.failed } };
       const alone = spec.alone === undefined ? [] : await spec.alone(db, found);
+      if (deps.alert !== undefined) await pushOf(spec, db, found, ran, deps.alert);
       return {
         outcome: 'ok',
         after,

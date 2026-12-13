@@ -10,6 +10,7 @@ import * as purchaseRouteModule from '../src/app/v1/licence/purchase/route';
 import type { PrismaClient } from '../src/generated/prisma/client';
 import { createDb } from '../src/server/db';
 import type { LicenceDeps } from '../src/server/licence';
+import type { PaymentEvent } from '../src/server/payment-alerts';
 import { checkLicence, createHousehold, joinHousehold, LICENCE_LIMITS, licenceRoute, purchaseLicence } from '../src/server/licence';
 import { LicenceSetupError, resetLicenceSetup } from '../src/server/licence-setup';
 import { resetLiveConfig } from '../src/server/live-config';
@@ -631,5 +632,52 @@ describe('the route', () => {
     expect(leaks(`${held}\n${hex(tv.secret)}`, needles)).toStrictEqual([hex(tv.secret)]);
     expect(leaks(held, needles)).toStrictEqual([]);
     expect(logged).toStrictEqual([]);
+  });
+});
+
+describe('the push of a Samsung sale (step 94f6a)', () => {
+  /** Deps whose `later` holds each task until `drain` (after the answer) and whose push keeps the events. */
+  function pushing() {
+    const events: PaymentEvent[] = [];
+    const tasks: (() => Promise<void>)[] = [];
+    const d = deps({
+      later: (task) => {
+        tasks.push(task);
+      },
+      alerts: {
+        push: (event) => {
+          events.push(event);
+          return Promise.resolve();
+        },
+      },
+    });
+    const drain = async (): Promise<PaymentEvent[]> => {
+      while (tasks.length > 0) await tasks.shift()!();
+      return events;
+    };
+    return { d, events, tasks, drain };
+  }
+
+  it('goes after the answer with the product, Samsung, the geo country and the price, once: a retry, a restore and the fake store push nothing', async () => {
+    const { tv, home } = await seatedHome();
+    const { d, events, tasks, drain } = pushing();
+    samsung.buy('INV-P1', home.householdId, 'LABLO_HOME', { price: { amount: '99.99', currency: 'SAR' } });
+    geo = 'SA';
+    expect(tokenDoc(await buy(tv, home, 'samsung', 'home', 'INV-P1', d))).toMatchObject({ state: 'licensed' });
+    expect(tasks).toHaveLength(1);
+    expect(events).toStrictEqual([]);
+    expect(tokenDoc(await buy(tv, home, 'samsung', 'home', 'INV-P1', d))).toMatchObject({ state: 'licensed' });
+    expect(tokenDoc(await buy(tv, home, 'fake', 'one', 'r-p1', d))).toMatchObject({ state: 'licensed' });
+    expect(await drain()).toStrictEqual([{ kind: 'sale', product: 'home', channel: 'samsung', country: 'SA', amount: '99.99', currency: 'SAR', usd: null }]);
+  });
+
+  it('of a blocked TV is a payment issue’s push instead, once', async () => {
+    const { tv, home } = await seatedHome();
+    const { d, drain } = pushing();
+    await client.trial.update({ where: { tvIdHash: tv.tvIdHash }, data: { blockedAt: new Date(T0) } });
+    samsung.buy('INV-P2', home.householdId, 'LABLO_ONE');
+    expect(await buy(tv, home, 'samsung', 'one', 'INV-P2', d)).toStrictEqual(refusal(403, 'blocked'));
+    expect(await buy(tv, home, 'samsung', 'one', 'INV-P2', d)).toStrictEqual(refusal(403, 'blocked'));
+    expect(await drain()).toStrictEqual([{ kind: 'issue', issue: 'blocked', store: 'samsung' }]);
   });
 });
