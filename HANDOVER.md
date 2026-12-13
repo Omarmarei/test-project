@@ -1,4 +1,4 @@
-# Lablo IPTV: relay leg 532 opening prompt (written 2026-12-13 by leg 531)
+# Lablo IPTV: relay leg 533 opening prompt (written 2026-12-13 by leg 532)
 
 You are the next leg of relay run `iptv-20261101-214120`.
 - Worktree: `D:/Claude Code PlayGround/IPTV-relay-20261101-214120` (`<wt>`).
@@ -7,18 +7,20 @@ You are the next leg of relay run `iptv-20261101-214120`.
 - Omar's waiting items: `D:/Claude Code PlayGround/Lablo-docs/omar-checklist.md`, section 2.
 
 ## Git state to expect
-- HEAD = this handover's commit on top of `e5b5f5f2` (94f4's partial note) and `a5c5250c` (94f4's code), all pushed. Lablo-docs unchanged at `8763abc`.
-- **One uncommitted file, on purpose:** `apps/admin/e2e/walk.spec.ts` (the new last test, "sales and trials with a period picked, and the licences page filtered (step 94f4)", recovery code index 8, screenshots 24-25). Written and typechecked, never run.
-- **No PR is open.** 94f2-94f6 go out together as PR B (opened by 94f6). Migration `20261215100000_daily_stat` is **not in production**; 94f4 added the metric `orders` to its `DailyStat_metric` CHECK. It goes to production (pre-flight, `migrate deploy`, schema query) before PR B merges.
+- HEAD = this handover's commit on top of `6c72bbb7`, all pushed. Clean tree. Lablo-docs unchanged at `8763abc`.
+- Leg 532 finished **94f4** (`cfdf9927` walk step, `dfae1870` mutation 37/37 + runbook, ticked) and **94f5 part a, app health** (`496a9d82`).
+- **No PR is open.** 94f2-94f6 go out together as PR B (opened by 94f6). Migration `20261215100000_daily_stat` is **not in production**; it goes to production (pre-flight, `migrate deploy`, schema query) before PR B merges. 94f5a added no metric.
 
 ## Next, in order
-1. **Finish 94f4.** Read RELAY.md's 94f4 entry: grep `94f4. Sales and trials`. The two sub-bullets under it, "Partial (leg 531)" and "Left, in order", say what was built and what is left:
-   - (1) `pnpm build:admin`, then `pnpm e2e:admin`. Read screenshots 24-25, fix the walk if needed, then commit it.
-   - (2) Write the mutation list first, then run it. Copy leg 530's `artifacts/530/mutate94f3.py` and adapt it: web `apps/web/test/licence-state.test.ts` + `daily-stats.web.test.ts`, admin `apps/admin/test/reports.admin.test.ts`.
-   - (3) Write admin.md's "Sales and trials" and "Licences" sections.
-   - (4) Tick the step and add a progress row.
-   - Code: `apps/web/admin/sales.ts`, `apps/web/admin/licences.ts`, `apps/web/src/server/licence.ts` (`licenceStateAt` and its neighbours, after `ruleInputOf`), `apps/web/src/server/daily-stats.ts` (`LIVE_METRICS`, `liveMetricSql`, `liveRows`).
-2. Then 94f5 (RELAY.md, grep `94f5. App health`), then 94f6 (`94f6. Alerts`, with PR B).
+1. **Finish 94f5.** In RELAY.md, grep `94f5. App health` and read that entry with its four sub-bullets ("Pairing outcomes", "Partial (leg 532)", "Left, in order", "For 94g's walk").
+   - (b) `/retention`. (c) `/vat` CSV, audited like `batch.csv`.
+   - **Read `<wt>/artifacts/532/94f5-map.md` first** (gitignored, in the worktree). It is the code map an Explore agent built: every retention constant, sweep function, table and column, where each sweep runs (route only: backups, sync, pairs), the `JobRun` record, the CSV export pattern, and the DailyStat key layouts for the VAT rows. Don't search again.
+   - Review line 13 (RELAY.md, grep `Pairing outcomes come from telemetry only`) adds items to the retention proof: the phone file's 24 h, the lost-code link's 60 min, the remote codes, and `PaymentStart`.
+   - Patterns to copy: `apps/web/admin/app-health.ts` (reuses `salesPeriodOf`/`daysOf`), `apps/admin/src/app/app-health/page.tsx` (period form, `.admin-filters`), and the app-health tests at the end of `apps/admin/test/reports.admin.test.ts`.
+   - **Walk:** add retention and VAT **inside** the last walk test, "app health over a day picked (step 94f5)", in `apps/admin/e2e/walk.spec.ts`. It uses recovery code 9, the last one.
+   - Mutation runner: `artifacts/532/mutate94f5a.py` loads `artifacts/532/runner-tail.py`. Copy it and replace `MUTANTS`.
+   - Then runbook admin.md "Reports", tick 94f5, progress row.
+2. Then 94f6 (grep `94f6. Alerts`, with PR B).
 
 ## Open items for Omar (carry forward)
 - Leg 529: counsel line for the privacy text's "Daily totals" section, in omar-checklist.
@@ -36,9 +38,10 @@ You are the next leg of relay run `iptv-20261101-214120`.
   - The UX pass's 9 questions, the counsel line for 94c6, the 55" Samsung question, the Samsung follow-up ticket, and step 42's soak and TV checks.
   - Native reviews of fr/es, plus 97's two Arabic lines and 94f2's "Daily totals" in fr/es/ar.
   - Paymentwall's reply.
-- At the first paid sale: Vercel Pro, Workers Paid, Neon Launch. The config expires on 2027-06-07. No secret rotation pending. Legs are capped at 700; leg 532 is next.
+- At the first paid sale: Vercel Pro, Workers Paid, Neon Launch. The config expires on 2027-06-07. No secret rotation pending. Legs are capped at 700; leg 533 is next.
 
 ## Gotchas (not in memory)
 - 94g's split and review take the whole first half of its own leg (leg 527).
-- Main-database test seeds must have exactly one owner per `Licence` (CHECK `Licence_one_owner`): a household licence has no `tvIdHash` (put the TV in `coveredTvIdHash`). Set `Seat.seenAt` explicitly: it defaults to the real clock, so seeds in 2033 read as not seen.
-- The licences page's per-TV states read every `Trial` in memory. Fine at today's scale; 94h or later may need paging.
+- Main-database test seeds must have exactly one owner per `Licence` (CHECK `Licence_one_owner`). Set `Seat.seenAt` explicitly.
+- The panel's report pages read every `Trial` in memory (licences totals). Fine at today's scale.
+- `reports.admin.test.ts` seeds sit in March 2033 (`NOW` = 9 March 2033, 12:00 Cairo). `clear()` wipes 2033's `DailyStat` and the listed TVs before each test. Active-TV counts in the shared main test database need deltas (other files' TVs).
