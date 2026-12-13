@@ -64,8 +64,12 @@ export function daysOf(from: string, to: string): string[] {
   return days;
 }
 
-/** The period a page's address asks for at `now`; this Sunday week when it asks for none or a wrong one. */
-export function salesPeriodOf(params: Params, now: number): SalesPeriod {
+/**
+ * The period a page's address asks for at `now`; this week when it asks for none or a wrong one.
+ * A week starts on `weekStart` (0 Sunday … 6 Saturday; the panel's settings, step 94h5b). The days
+ * stay Cairo days: the daily totals are stored by Cairo day.
+ */
+export function salesPeriodOf(params: Params, now: number, weekStart = 0): SalesPeriod {
   const today = cairoDay(now);
   const kind = SALES_PERIODS.find((period) => period === param(params, 'period')) ?? 'week';
   const day = dayOf(param(params, 'day')) ?? today;
@@ -79,8 +83,8 @@ export function salesPeriodOf(params: Params, now: number): SalesPeriod {
     const to = dayOf(param(params, 'to'));
     if (from !== null && to !== null && from <= to && to <= addDays(from, SALES_RANGE_MAX_DAYS - 1)) return { kind, from, to };
   }
-  const sunday = weekOf(kind === 'week' ? day : today);
-  return { kind: 'week', from: sunday, to: addDays(sunday, 6) };
+  const first = weekOf(kind === 'week' ? day : today, weekStart);
+  return { kind: 'week', from: first, to: addDays(first, 6) };
 }
 
 /** One line of sales: a channel, a product, a country or the whole. */

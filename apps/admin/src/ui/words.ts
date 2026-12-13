@@ -68,6 +68,18 @@ const SIGN_IN_REASONS: Readonly<Record<string, string>> = {
   passkey: 'passkey not accepted',
 };
 
+/** The weekdays, 0 Sunday … 6 Saturday (`WEEK_DAYS` in server/report-settings.ts). */
+export const WEEK_DAY_NAMES = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'] as const;
+
+/** A week's days from `weekStart`: "Sunday to Saturday". */
+function weekRun(weekStart: number): string {
+  const name = (day: number): string => WEEK_DAY_NAMES[((day % 7) + 7) % 7] ?? '';
+  return `${name(weekStart)} to ${name(weekStart + 6)}`;
+}
+
+/** The sales and app health pages' periods. */
+const PERIOD_WORDS: Readonly<Record<string, string>> = { day: 'A day', week: 'A week', month: 'A month', range: 'From one day to another' };
+
 export const WORDS = {
   title: 'Lablo admin',
   heading: 'Lablo admin',
@@ -112,9 +124,16 @@ export const WORDS = {
       unknown: 'Not known: the website’s env is not noted (above).',
     } as Readonly<Record<string, string>>,
     zoneHeading: 'Time zone and week',
-    zone: (zone: string): string => `Every day, week and month on this panel is ${zone}’s, summer time included. A week runs Sunday to Saturday.`,
+    zone: (zone: string, weekStart: number): string =>
+      `The home’s today and yesterday are ${zone} days, summer time included. On the sales and app health pages a week runs ${weekRun(weekStart)}.`,
     zoneStats:
-      'The daily totals are written by the website’s daily job, by Cairo day; they stay Cairo days. Changing the zone or the week start here comes in a later step.',
+      'The daily totals are written by the website’s daily job by Cairo day, so the sales, app health, release and VAT reports count Cairo days whatever the zone here; their weeks start on the day set here. Prices’ and notices’ times are typed in Cairo time, and the website’s weekly digest runs Sunday to Saturday.',
+    zoneForm: 'Change the time zone or the week start',
+    zoneFields: { zone: 'Time zone (as Intl names it: Africa/Cairo, Asia/Dubai, Europe/London, UTC)', weekStart: 'A week starts on' } as Readonly<Record<string, string>>,
+    zoneSave: 'Save',
+    zoneSaving: 'Saving…',
+    zoneSaved: 'Saved.',
+    zoneBad: (field: string): string => `Not saved: check “${field}”.`,
   },
   notFound: {
     heading: 'Not found',
@@ -151,9 +170,11 @@ export const WORDS = {
   },
   sales: {
     heading: 'Sales and trials',
-    help: 'Cairo days; a week runs Sunday to Saturday. Past days come from the daily totals, today is read live. One sale per purchase: a website order once, never again as the code it made; batch codes are no sales.',
+    help: 'Cairo days (the daily totals are stored by Cairo day). Past days come from the daily totals, today is read live. One sale per purchase: a website order once, never again as the code it made; batch codes are no sales.',
     period: 'Period',
-    periods: { day: 'A day', week: 'A week (Sunday to Saturday)', month: 'A month', range: 'From one day to another' },
+    periods: PERIOD_WORDS,
+    /** A period's label: a week names the days it runs (Settings' week start). */
+    periodLabel: (kind: string, weekStart: number): string => (kind === 'week' ? `A week (${weekRun(weekStart)})` : (PERIOD_WORDS[kind] ?? kind)),
     day: 'The day (or a day in the week or month)',
     from: 'From',
     to: 'To',
@@ -285,7 +306,7 @@ export const WORDS = {
     countdown: (days: number, expires: string): string => (days < 0 ? `The live config expired on ${expires}: the TVs keep it, but sign a new one now.` : `The live config expires on ${expires}: ${days} ${days === 1 ? 'day' : 'days'} left.`),
     configSource: (source: string, issued: string, keys: string): string => `Served from ${source === 'release' ? 'a release' : 'the bundled file'}, issued ${issued}; licence token keys: ${keys}.`,
     noKeys: 'none (no licence block)',
-    daysHeading: 'Today and yesterday (Cairo days)',
+    daysHeading: (zone: string): string => `Today and yesterday (${zone} days)`,
     dayColumns: ['', 'TVs first seen', 'Sales', 'Refunds', 'Crashes'],
     todayRow: (day: string): string => `Today (${day})`,
     yesterdayRow: (day: string): string => `Yesterday (${day})`,

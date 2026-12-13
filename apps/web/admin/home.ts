@@ -16,7 +16,7 @@
  *   database's `WatchClosed`, kinds `red-*`).
  */
 import type { PrismaClient } from '../src/generated/prisma/client';
-import { addDays, cairoDay, cairoDayStart } from '../src/server/cairo-day';
+import { addDays, CAIRO_ZONE, dayIn, dayStartIn } from '../src/server/cairo-day';
 import type { DailyConfig, DailyMail } from '../src/server/daily';
 import type { ServicesStatus } from '../src/server/health';
 import { DAILY_JOB } from '../src/server/job-run';
@@ -136,10 +136,10 @@ async function jobFacts(client: PrismaClient, now: number): Promise<{ readonly j
   return { job, countdown: { ...config, daysLeft, red: daysLeft < CONFIG_RED_DAYS } };
 }
 
-/** One Cairo day's totals, read live, with the daily totals' rules (one count per sale, review line 5). */
-async function dayTotals(client: PrismaClient, day: string): Promise<DayTotals> {
-  const from = new Date(cairoDayStart(day));
-  const to = new Date(cairoDayStart(addDays(day, 1)));
+/** One day's totals in `zone`, read live, with the daily totals' rules (one count per sale, review line 5). */
+async function dayTotals(client: PrismaClient, day: string, zone: string): Promise<DayTotals> {
+  const from = new Date(dayStartIn(day, zone));
+  const to = new Date(dayStartIn(addDays(day, 1), zone));
   const [row] = await client.$queryRaw<{ trials: number; sales: number; refunds: number; crashes: number }[]>`
     SELECT
       (SELECT count(*) FROM "Trial" WHERE "firstSeen" >= ${from}::timestamp(3) AND "firstSeen" < ${to}::timestamp(3))::int AS trials,
@@ -196,11 +196,14 @@ export async function redItems(client: PrismaClient): Promise<Record<RedKind, Re
   return red;
 }
 
-/** The home's facts at `now`, read from the main database. */
-export async function homeFacts(client: PrismaClient, now: number): Promise<HomeFacts> {
-  const today = cairoDay(now);
+/**
+ * The home's facts at `now`, read from the main database. Today and yesterday are days of `zone`
+ * (the panel's settings, step 94h5b; Cairo by default): read live, so any zone works.
+ */
+export async function homeFacts(client: PrismaClient, now: number, zone: string = CAIRO_ZONE): Promise<HomeFacts> {
+  const today = dayIn(now, zone);
   const yesterday = addDays(today, -1);
   const { job, countdown } = await jobFacts(client, now);
-  const totals = { today: await dayTotals(client, today), yesterday: await dayTotals(client, yesterday) };
+  const totals = { today: await dayTotals(client, today, zone), yesterday: await dayTotals(client, yesterday, zone) };
   return { job, countdown, today, yesterday, totals, red: await redItems(client) };
 }

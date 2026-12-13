@@ -99,6 +99,8 @@ const POLICIES: Readonly<Record<string, 'public' | 'session' | 'write'>> = {
   // Step 94h3: the website notice set and ended, in the main database, audited without its text.
   setNoticeAction: 'write',
   endNoticeAction: 'write',
+  // Step 94h5b: the reports' time zone and week start, in the panel's own database, audited.
+  setReportSettingsAction: 'write',
   startAddPasskeyAction: 'write',
   addPasskeyAction: 'write',
 };

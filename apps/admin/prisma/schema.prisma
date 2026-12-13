@@ -193,3 +193,20 @@ model StoreSubmission {
 
   @@id([platform, version])
 }
+
+/// The reports' time zone and week start (RELAY step 94h5b; docs/design/admin-panel.md: "Reports use
+/// Cairo time, with the week starting Sunday; both can be changed in the panel's settings"). One row
+/// at most; none means Cairo and Sunday. The home's live today and yesterday take the zone; the
+/// sales and app health weeks take the week start; the daily totals stay Cairo days.
+model AdminSetting {
+  /// Always "reports" (CHECK `AdminSetting_id`): the one row.
+  id          String   @id
+  /// An IANA zone as Intl names it, "Africa/Cairo" (CHECK `AdminSetting_zone`: its shape only;
+  /// report-settings.ts asks Intl).
+  zone        String
+  /// The weekday a week starts on: 0 Sunday … 6 Saturday (CHECK `AdminSetting_weekStart`).
+  weekStart   Int
+  /// Who set it last: the session's token hash, as `AdminAudit` keeps it.
+  sessionHash String
+  at          DateTime @default(now())
+}

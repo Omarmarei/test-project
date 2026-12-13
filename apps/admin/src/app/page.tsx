@@ -132,7 +132,7 @@ async function Facts() {
       <Health facts={facts} />
       <h2>{words.countdownHeading}</h2>
       <Countdown facts={facts} />
-      <h2>{words.daysHeading}</h2>
+      <h2>{words.daysHeading(view.zone)}</h2>
       <DeskTable testId="home-days" columns={words.dayColumns} rows={[totalsRow(words.todayRow(facts.today), facts.totals.today), totalsRow(words.yesterdayRow(facts.yesterday), facts.totals.yesterday)]} />
       <h2>{words.redHeading}</h2>
       <p>{words.redHelp}</p>

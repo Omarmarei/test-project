@@ -56,7 +56,9 @@ describe('the panel’s own part of the view (step 94h5a)', () => {
     expect(set).toStrictEqual(['ADMIN_DATABASE_URL']);
     expect(view.panel.map((line) => line.name)).toContain('R2_BUCKET');
     expect(view.forbidden).toStrictEqual([...FORBIDDEN_ENV]);
-    expect(view.zone).toBe('Africa/Cairo');
+    // The reports' setting as given; Cairo and Sunday when none is (step 94h5b).
+    expect(view.reports).toStrictEqual({ zone: 'Africa/Cairo', weekStart: 0 });
+    expect((await settingsView(reader, {}, { zone: 'Asia/Dubai', weekStart: 1 })).reports).toStrictEqual({ zone: 'Asia/Dubai', weekStart: 1 });
   });
 });
 

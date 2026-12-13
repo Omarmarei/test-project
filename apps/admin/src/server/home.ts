@@ -13,6 +13,7 @@ import { RED_KINDS, RED_SUBJECT, homeFacts } from '@lablo/web/admin';
 import { audited } from './audit';
 import type { AdminDb } from './db';
 import { reasonOf } from './desk-writes';
+import { reportSettings } from './settings';
 import { watchView } from './watch';
 
 export interface RedView {
@@ -27,13 +28,16 @@ export interface HomeView {
   readonly red: Readonly<Record<RedKind, RedView>>;
   /** The abuse watch's open flags (its page lists them). */
   readonly watchOpen: number;
+  /** The zone of today and yesterday (the reports' setting, step 94h5b). */
+  readonly zone: string;
 }
 
 const keyOf = (kind: string, subject: string): string => `${kind} ${subject}`;
 
 /** The home at `now`. */
 export async function homeView(admin: AdminDb, main: MainDb, now: number): Promise<HomeView> {
-  const facts = await homeFacts(main, now);
+  const { zone } = await reportSettings(admin);
+  const facts = await homeFacts(main, now, zone);
   const closed = new Set<string>();
   for (const row of await admin.watchClosed.findMany({ where: { kind: { in: [...RED_KINDS] } }, select: { kind: true, subject: true } })) closed.add(keyOf(row.kind, row.subject));
   const red = {} as Record<RedKind, RedView>;
@@ -43,7 +47,7 @@ export async function homeView(admin: AdminDb, main: MainDb, now: number): Promi
     red[kind] = { open, closed: all.length - open.length };
   }
   const watch = await watchView(admin, main, now);
-  return { facts, red, watchOpen: watch.open.length };
+  return { facts, red, watchOpen: watch.open.length, zone };
 }
 
 export type RedCloseAnswer = { readonly ok: true } | { readonly ok: false; readonly reason: 'bad-input' | 'no-reason' };

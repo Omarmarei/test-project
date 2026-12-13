@@ -19,6 +19,7 @@ import { discardDraft, panelOnVercel, rollbackDraft, saveDraft, startDraft, uplo
 import { addTakedown } from '../server/takedowns';
 import { setSubmission } from '../server/releases';
 import { endNotice, setNotice } from '../server/site-notice';
+import { setReportSettings } from '../server/settings';
 
 // --- /setup and /login: no session yet --------------------------------------------------------
 
@@ -182,6 +183,9 @@ export const setReleaseStatusAction = guardedAction('write', 'release.status', (
 export const setNoticeAction = guardedAction('write', 'notice.set', ({ deps, session }, input) => setNotice(deps, session, panelMainDb(), input));
 
 export const endNoticeAction = guardedAction('write', 'notice.end', ({ deps, session }, input) => endNotice(deps, session, panelMainDb(), input));
+
+// The reports' time zone and week start (step 94h5b), in the panel's own database.
+export const setReportSettingsAction = guardedAction('write', 'settings.reports', ({ deps, session }, input) => setReportSettings(deps, session, input));
 
 // --- Factor changes: a fresh step-up ----------------------------------------------------------
 

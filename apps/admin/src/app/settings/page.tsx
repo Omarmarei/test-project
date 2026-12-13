@@ -1,20 +1,23 @@
 import { panelMainDb } from '../../server/desk';
 import { requirePageSession } from '../../server/guarded';
-import { settingsView } from '../../server/settings';
+import { panelDeps } from '../../server/live';
+import { reportSettings, settingsView } from '../../server/settings';
 import { DeskTable, Mono } from '../../ui/DeskParts';
 import { when } from '../../ui/format';
+import { ReportSettingsForm } from '../../ui/ReportSettingsForm';
 import { WORDS } from '../../ui/words';
 
 const words = WORDS.settings;
 
 /**
- * The settings page (RELAY step 94h5a; docs/design/admin-panel.md §12 "Settings"), read only: the
+ * The settings page (RELAY steps 94h5a, 94h5b; docs/design/admin-panel.md §12 "Settings"): the
  * panel's env names set or not, the names it never holds, the website's names as its daily job
- * noted them, the sale and store switches, and the time zone and week (`server/settings.ts`).
+ * noted them, the sale and store switches (all read only), and the reports' time zone and week
+ * start with their form (`server/settings.ts`).
  */
 export default async function SettingsPage() {
   await requirePageSession();
-  const view = await settingsView(panelMainDb());
+  const view = await settingsView(panelMainDb(), process.env, await reportSettings(panelDeps().db));
   const { switches } = view;
   return (
     <main className="admin-main">
@@ -50,8 +53,9 @@ export default async function SettingsPage() {
         ]}
       />
       <h2>{words.zoneHeading}</h2>
-      <p data-testid="settings-zone">{words.zone(view.zone)}</p>
+      <p data-testid="settings-zone">{words.zone(view.reports.zone, view.reports.weekStart)}</p>
       <p>{words.zoneStats}</p>
+      <ReportSettingsForm zone={view.reports.zone} weekStart={view.reports.weekStart} />
     </main>
   );
 }

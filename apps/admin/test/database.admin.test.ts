@@ -63,7 +63,7 @@ describe('the admin migrations', () => {
     expect(diff.status).toBe(0);
   });
 
-  it('make the panel’s twelve tables, plus Prisma’s own', async () => {
+  it('make the panel’s thirteen tables, plus Prisma’s own', async () => {
     const { rows } = await raw.query<{ name: string }>("SELECT t.table_name AS name FROM information_schema.tables AS t WHERE t.table_schema = 'public'");
     expect(rows.map((row) => row.name).sort()).toStrictEqual([
       'AdminAudit',
@@ -73,6 +73,7 @@ describe('the admin migrations', () => {
       'AdminPasskey',
       'AdminRecovery',
       'AdminSession',
+      'AdminSetting',
       'AdminSetup',
       'AdminTotp',
       'ConfigDraft',
@@ -134,6 +135,8 @@ describe('the panel’s runtime role, lablo_admin_app', () => {
       AdminPasskey: all,
       AdminRecovery: all,
       AdminSession: all,
+      // The reports' time zone and week start (step 94h5b): read, added and changed, never deleted.
+      AdminSetting: ['INSERT', 'SELECT', 'UPDATE'],
       AdminSetup: ['DELETE', 'SELECT'],
       AdminTotp: all,
       // The control room's drafts (step 94g2): read, saved and discarded.

@@ -70,6 +70,6 @@ describe('the switches', () => {
     for (const state of ['on', 'off', 'unknown']) expect(words.storeState[state], state).toBeTruthy();
     expect([words.set(true), words.set(false), words.set(null)]).toStrictEqual(['Set', 'Not set', 'Not noted']);
     expect(words.forbidden(FORBIDDEN_ENV)).toContain(FORBIDDEN_ENV.join(', '));
-    expect(words.zone('Africa/Cairo')).toContain('Sunday to Saturday');
+    expect(words.zone('Africa/Cairo', 0)).toContain('Sunday to Saturday');
   });
 });

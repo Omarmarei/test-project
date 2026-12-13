@@ -1602,7 +1602,7 @@ test('the security page’s sessions and sign-in history with this session named
   expect(problems).toEqual([]);
 });
 
-test('the settings page: the panel’s names set or not, the website’s as its daily job noted them, the switches, the zone; never a value (step 94h5a)', async ({ page, context }, info) => {
+test('the settings page: the panel’s names set or not, the website’s as its daily job noted them, the switches, the zone; never a value (step 94h5a); the zone and week start set (step 94h5b)', async ({ page, context }, info) => {
   if (app === null) throw new Error('the walk test keeps the authenticator app’s key');
   const key = app;
   test.setTimeout(90_000);
@@ -1643,13 +1643,47 @@ test('the settings page: the panel’s names set or not, the website’s as its 
     await expect(switches.nth(0).locator('td').nth(1)).toHaveText((Number(book?.web) > 0 ? words.saleState.book : words.saleState.on) ?? '');
     await expect(switches.nth(1).locator('td').nth(1)).toHaveText(words.storeState.on ?? '');
     await expect(switches.nth(2).locator('td').nth(1)).toHaveText(words.storeState.off ?? '');
-    await expect(page.getByTestId('settings-zone')).toHaveText(words.zone('Africa/Cairo'));
+    await expect(page.getByTestId('settings-zone')).toHaveText(words.zone('Africa/Cairo', 0));
 
     // Never a value: no database address, key or topic is on the page.
     expect(await page.content()).not.toMatch(/postgres(?:ql)?:\/\/|ntfy\.sh\/|re_[A-Za-z0-9]{8}/);
     await shot(page, info, '36-settings');
+
+    // The zone and week start (step 94h5b; the authenticator sign-in is the step-up): a wrong zone is refused, then Dubai and Monday saved.
+    await expect(page.getByTestId('settings-zone-name')).toHaveValue('Africa/Cairo');
+    await expect(page.getByTestId('settings-week-start')).toHaveValue('sunday');
+    await page.getByTestId('settings-zone-name').fill('Mars/Olympus');
+    await page.getByTestId('settings-zone-save').click();
+    await expect(page.getByTestId('settings-zone-note')).toHaveText(words.zoneBad(words.zoneFields.zone ?? ''));
+    await page.getByTestId('settings-zone-name').fill('asia/dubai');
+    await page.getByTestId('settings-week-start').selectOption('monday');
+    await page.getByTestId('settings-zone-save').click();
+    await expect(page.getByTestId('settings-zone-note')).toHaveText(words.zoneSaved);
+    await expect(page.getByTestId('settings-zone')).toHaveText(words.zone('Asia/Dubai', 1));
+    await expect(page.getByTestId('settings-zone-name')).toHaveValue('Asia/Dubai');
+    await shot(page, info, '37-settings-zone');
+    const [audit] = await ownerRows(`SELECT "after" AS "after" FROM "AdminAudit" WHERE "action" = 'settings.reports' AND "outcome" = 'ok' ORDER BY "id" DESC LIMIT 1`);
+    expect(audit?.after).toStrictEqual({ zone: 'Asia/Dubai', weekStart: 'monday' });
+
+    // The home's today and yesterday are Dubai days; the sales weeks start on Monday (still Cairo days).
+    await page.goto('/');
+    await expect(page.getByRole('heading', { name: WORDS.home.daysHeading('Asia/Dubai') })).toBeVisible();
+    await page.goto('/sales');
+    await expect(page.getByTestId('sales-period').locator('option:checked')).toHaveText(WORDS.sales.periodLabel('week', 1));
+    const from = await page.getByTestId('sales-from').inputValue();
+    expect(new Date(`${from}T00:00:00Z`).getUTCDay(), from).toBe(1);
+    await page.goto('/app-health');
+    await expect(page.getByTestId('health-period').locator('option:checked')).toHaveText(WORDS.sales.periodLabel('week', 1));
+
+    // Back to Cairo and Sunday through the form.
+    await page.goto('/settings');
+    await page.getByTestId('settings-zone-name').fill('Africa/Cairo');
+    await page.getByTestId('settings-week-start').selectOption('sunday');
+    await page.getByTestId('settings-zone-save').click();
+    await expect(page.getByTestId('settings-zone')).toHaveText(words.zone('Africa/Cairo', 0));
     expect(problems).toEqual([]);
   } finally {
     await mainRows(`UPDATE "JobRun" SET "counts" = "counts" - 'env' WHERE "name" = 'daily' RETURNING "name"`);
+    await asOwner('DELETE FROM "AdminSetting"');
   }
 });
