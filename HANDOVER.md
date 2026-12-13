@@ -1,4 +1,4 @@
-# Lablo IPTV: relay leg 526 opening prompt (written 2026-12-13 by leg 525)
+# Lablo IPTV: relay leg 527 opening prompt (written 2026-12-13 by leg 526)
 
 You are the next leg of relay run `iptv-20261101-214120`.
 - Worktree: `D:/Claude Code PlayGround/IPTV-relay-20261101-214120` (`<wt>`).
@@ -7,28 +7,25 @@ You are the next leg of relay run `iptv-20261101-214120`.
 - Omar's waiting items: `D:/Claude Code PlayGround/Lablo-docs/omar-checklist.md`, section 2.
 
 ## Git state to expect
-- HEAD = this handover's commit on top of `742279b4` (94e4a), pushed; main is `3556beba`. `git status` clean apart from gitignored `artifacts/`. Lablo-docs at `9a9a924` (pushed).
-- No open PR. 94e (94e1-94e4) ships as ONE PR, the production migration before its merge.
+- HEAD = this handover's commit on top of `2982e313` (pushed), which sits on `ebddc678` (origin/main merged in). main is `6c0ab5a1` (PR #30, 94e). `git status` clean apart from gitignored `artifacts/`. Lablo-docs at `bf1ca7c` (pushed).
+- 94e is done: the price book's migration `20261213130000_price_book` is in production (07:07:18 UTC, checked by query), PR #30 merged, lablo.net live-checked.
 
 ## Next, in order
-1. **94e4, the rest** (RELAY.md line 4355, "Partial (leg 525)": what is done, file by file; read only that note and the step line 4354 above it):
-   - `pnpm verify:web` (test:web whole, build:web, e2e:web; `/privacy` now has 17 sections, so a web legal spec may pin a count). Then `pnpm build:tv` (the legal text sits in `settings.js`: check its budget line in the log) and `pnpm e2e -- e2e/about.spec.ts` (privacy pages 16 → 17; memory: `pnpm e2e -- f` runs ALL, pass the spec path the way that memory says).
-   - The production migration, auto (CLAUDE.md "Definition of done" item 3): read-only pre-flight on Neon (counts of `Licence`, `WebOrder`, `PaymentStart`, `PaymentIssue`; `SELECT name, installed_version FROM pg_available_extensions WHERE name = 'btree_gist'` and whether `neondb_owner` may create it), a rolled-back dry run, `prisma migrate deploy` on production BEFORE the merge, then a schema query (the four tables, the EXCLUDE `PriceBook_no_overlap`, the purchase columns). Fallback if Neon refuses `btree_gist`: say so as needs-you (the write-time overlap check alone is the plan's fallback, but dropping the EXCLUDE changes the migration).
-   - The PR (CLAUDE.md item 2's `relay.py pr` line, `--min-checks 20`). Its 3 riskiest changes: the Paymentwall pingback's type-0 write became a raw upsert (ON CONFLICT fills a refund-first row's columns, `WHERE householdId` matches); the price-book migration with `btree_gist` and column grants; the first live `web` row opens the sale on lablo.net.
-   - After the merge notice: the live check (health, `/buy` still 404 while the book has no `web` row, `/privacy` shows "What a purchase cost"), tick 94e4 and 94e, log it.
+1. **94f: split it into parts and review it, as leg 520 did for 94e** (RELAY.md line 4359; the parts go under it, the way 94e's do at lines 4292-4357). Read the spec `docs/design/admin-panel.md` only where 94f needs it: §1 "Home and alerts" (lines 104-116), §5 "Licences" (182-187), §7 "Sales and trials" (203-210), §8 "App health" (211-215), §10 "Compliance" (234-245: the retention proof and the VAT export), "New data" (256-272: `DailyStat`, `ConfigRelease`), "Build order" (295-309) and "Verification" (321-360). `liveConfig()` is at line 93 (Architecture). Ask an Explore agent for the code paths (telemetry tables and their 90-day sweep, the config file the TVs and the licence server read today, the admin home page) instead of reading widely. Then the `plan-reviewer` agent (the plan touches production data and a migration), fold its findings in as review lines, commit, and start 94f's first part if context allows.
+2. Each 94f part follows the same pattern as 94e's: production migration BEFORE the merge when the code reads the new schema (memory `iptv-web-backend-gotchas`, "A production migration's dry run and pre-flight"; leg 526's helper `artifacts/526-tools/prod-94e.cjs` is the newest shape to copy).
 
 ## Open items for Omar (carry forward)
-- New (leg 525): Paymentwall's two optional custom pingback parameters `PAID_AMOUNT` and `PAID_CURRENCY` (omar-checklist, under the prices item); counsel to confirm the new privacy section "What a purchase cost" ("only for our accounts and tax returns").
+- Leg 525: Paymentwall's two optional custom pingback parameters `PAID_AMOUNT` and `PAID_CURRENCY` (omar-checklist, prices item); counsel to confirm the privacy section "What a purchase cost".
+- **Prices now go in the panel** (`/prices`) instead of `LABLO_WEB_PRICES`; the sale on lablo.net opens with the book's first live `web` row (`/buy` is 404 until then).
 - Erase CI's 53 test `Trial`/`TvCountry` rows (a) or keep them (b). The redeem-by day ends anywhere on earth: (a), built; (b) is Cairo.
 - **Set `ADMIN_SEAL_KEYS` on the panel's Vercel project** (admin.md "The seal key" step 3). Counsel reviews "Every code we make is also kept encrypted".
-- Once 94e merges, prices go in the panel instead of `LABLO_WEB_PRICES`.
-- Earlier, unchanged: admin work 94f (3-4 legs), 94g (3-4), 94h (2-3); 94a waits on his Vercel setup; the UX pass's 9 questions, the counsel line for 94c6, the 55" Samsung question, the Samsung follow-up ticket, step 42's soak and TV checks, native reviews of fr/es (plus 97's two Arabic lines), Paymentwall's reply.
-- At the first paid sale: Vercel Pro, Workers Paid, Neon Launch. The config expires on 2027-06-07. No secret rotation pending. Legs are capped at 700; leg 526 is next.
+- Earlier, unchanged: 94g (3-4 legs), 94h (2-3); 94a waits on his Vercel setup; the UX pass's 9 questions, the counsel line for 94c6, the 55" Samsung question, the Samsung follow-up ticket, step 42's soak and TV checks, native reviews of fr/es (plus 97's two Arabic lines), Paymentwall's reply.
+- At the first paid sale: Vercel Pro, Workers Paid, Neon Launch. The config expires on 2027-06-07. No secret rotation pending. Legs are capped at 700; leg 527 is next.
 
-## Choices to tell Omar (none needs his word)
-- 525: a Paymentwall licence's local price comes from `PAID_AMOUNT`/`PAID_CURRENCY` when Paymentwall sends both, else from the TV's QR (the price its widget signed, kept on the household's payment start); LG's own form signs none, so a new start clears a QR's price. A start's country is the TV's geo country; a QR replaces it with the phone's. Samsung's licence keeps its list `Price` (before promotions) in `OrderCurrencyID`, read leniently: an odd value keeps nothing and never fails the purchase. The dollars are rounded to the cent. The desk shows a dash for "not told", with a note under every licence table.
-- 524 and earlier: unchanged (RELAY.md's progress rows 520-524).
+## 94e's 3 riskiest changes (now merged)
+1. The Paymentwall pingback's type-0 write became a raw upsert (ON CONFLICT fills a refund-first row's columns, `WHERE householdId` matches).
+2. The price-book migration with `btree_gist` (an EXCLUDE constraint) and column grants for `lablo_admin`.
+3. The first live `web` row in the book opens the sale on lablo.net.
 
 ## Gotchas from this leg (not yet in memory)
-- The mutation runner `artifacts/525/mutate94e4.py` holds per-file vitest commands with `-t` filters (web config for `*.web.test.ts`, root config for `samsung-dpi.test.ts`, admin config for the desk): copy its shape.
-- `licence.ts` → `price-book.ts` → `sale.ts` → `licence.ts` is still a cycle; `purchase-price.ts` imports nothing, so both sides use it safely.
+- After a PR merges while the branch has a local commit on top, bring it up to date with `git merge --no-edit origin/main` (a merge commit, as `712e9505` and `ebddc678`); a fast-forward isn't possible then.
