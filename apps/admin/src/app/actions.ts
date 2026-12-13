@@ -15,6 +15,7 @@ import { addPasskeyFinish, addPasskeyStart, signOut, signOutEverywhere, stepUpSt
 import { loginStart, loginWithCode, loginWithPasskey, setupFinish, setupStart } from '../server/sign-in';
 import { closeRed } from '../server/home';
 import { closeFlag } from '../server/watch';
+import { discardDraft, panelOnVercel, saveDraft, startDraft } from '../server/control';
 
 // --- /setup and /login: no session yet --------------------------------------------------------
 
@@ -154,6 +155,14 @@ export const closeWatchAction = guardedAction('write', 'watch.close', ({ deps, s
 
 // The home's red list (step 94f3): Close with a reason, in the panel's own database too.
 export const closeRedAction = guardedAction('write', 'red.close', ({ deps, session }, input) => closeRed(deps, session, input));
+
+// --- The control room's draft (step 94g2b): the panel's own database; Start reads the live config --
+
+export const startDraftAction = guardedAction('write', 'control.start', ({ deps, session }) => startDraft(deps, session, panelMainDb(), panelOnVercel()));
+
+export const saveDraftAction = guardedAction('write', 'control.save', ({ deps, session }, input) => saveDraft(deps, session, input));
+
+export const discardDraftAction = guardedAction('write', 'control.discard', ({ deps, session }, input) => discardDraft(deps, session, input));
 
 // --- Factor changes: a fresh step-up ----------------------------------------------------------
 

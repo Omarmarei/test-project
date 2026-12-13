@@ -206,6 +206,11 @@ export default async function Home() {
           {WORDS.toVat}
         </a>
       </p>
+      <p>
+        <a href="/control" data-testid="to-control">
+          {WORDS.toControl}
+        </a>
+      </p>
       <DeskSearch />
     </main>
   );

@@ -1,0 +1,132 @@
+/**
+ * The control room's forms (RELAY step 94g2b): the fields each form shows, and the draft edit its
+ * values make. Pure, so the client component stays a shell and the tests read the edits. Only the
+ * shape is checked here (a number that is not one, a missing day); the draft module checks the
+ * rest on save (`applyEdit`), the same checks the signer makes.
+ */
+import { KILL_MODES } from '@lablo/protocol';
+import type { DraftEdit, TunableName } from '../server/control-draft';
+import { TUNABLE_NAMES } from '../server/control-draft';
+
+/** The forms that add or set something (a rule's removal is its row's own button). */
+export const FORM_KINDS = ['kill.add', 'minVersion', 'block', 'unblock', 'grace', 'lock.add', 'web.add', 'tunable', 'sampling'] as const;
+export type FormKind = (typeof FORM_KINDS)[number];
+
+export interface FormField {
+  readonly name: string;
+  readonly type: 'text' | 'textarea' | 'select' | 'date';
+  /** A select's values; `''` is "any". */
+  readonly options?: readonly string[];
+}
+
+/** Which TVs a rule takes in: each field left empty matches every TV. */
+const MATCH_FIELDS: readonly FormField[] = [
+  { name: 'platform', type: 'select', options: ['', 'tizen', 'webos'] },
+  { name: 'versionMin', type: 'text' },
+  { name: 'versionMax', type: 'text' },
+  { name: 'countries', type: 'text' },
+];
+const PLACE: FormField = { name: 'place', type: 'select', options: ['first', 'last'] };
+
+export const FORM_FIELDS: Readonly<Record<FormKind, readonly FormField[]>> = {
+  'kill.add': [{ name: 'id', type: 'text' }, { name: 'mode', type: 'select', options: KILL_MODES }, { name: 'messageEn', type: 'textarea' }, { name: 'messageAr', type: 'textarea' }, ...MATCH_FIELDS],
+  minVersion: [
+    { name: 'forPlatform', type: 'select', options: ['tizen', 'webos'] },
+    { name: 'version', type: 'text' },
+  ],
+  block: [{ name: 'hosts', type: 'textarea' }],
+  unblock: [{ name: 'hosts', type: 'textarea' }],
+  grace: [{ name: 'days', type: 'text' }],
+  'lock.add': [{ name: 'id', type: 'text' }, { name: 'lock', type: 'select', options: ['on', 'off'] }, { name: 'lockFrom', type: 'date' }, PLACE, ...MATCH_FIELDS],
+  'web.add': [{ name: 'id', type: 'text' }, { name: 'on', type: 'select', options: ['on', 'off'] }, PLACE, ...MATCH_FIELDS],
+  tunable: [
+    { name: 'name', type: 'select', options: TUNABLE_NAMES },
+    { name: 'value', type: 'text' },
+  ],
+  sampling: [
+    { name: 'event', type: 'text' },
+    { name: 'share', type: 'text' },
+  ],
+};
+
+/** The edit a form's values make, or the field whose value is not of its kind. */
+export type FormEdit = { readonly ok: true; readonly edit: DraftEdit } | { readonly ok: false; readonly field: string };
+
+type Values = Readonly<Record<string, string | undefined>>;
+
+const value = (values: Values, name: string): string => (values[name] ?? '').trim();
+
+/** A number field: `null` when empty (the app's own default), `undefined` when not a number. */
+function numberOf(text: string): number | null | undefined {
+  if (text === '') return null;
+  const number = Number(text);
+  return Number.isFinite(number) ? number : undefined;
+}
+
+/** The rule's match: only the conditions given (none matches every TV). */
+function matchOf(values: Values): Record<string, unknown> {
+  const match: Record<string, unknown> = {};
+  const platform = value(values, 'platform');
+  if (platform !== '') match.platform = platform;
+  const min = value(values, 'versionMin');
+  const max = value(values, 'versionMax');
+  if (min !== '' || max !== '') match.versions = { ...(min === '' ? {} : { min }), ...(max === '' ? {} : { max }) };
+  const countries = value(values, 'countries')
+    .split(/[\s,]+/)
+    .filter((code) => code !== '')
+    .map((code) => code.toUpperCase());
+  if (countries.length > 0) match.countries = countries;
+  return match;
+}
+
+const isPlace = (place: string): place is 'first' | 'last' => place === 'first' || place === 'last';
+
+/** The edit `kind`'s form makes from `values` (each field's text, as the form read it). */
+export function formEdit(kind: FormKind, values: Values): FormEdit {
+  switch (kind) {
+    case 'kill.add': {
+      const en = value(values, 'messageEn');
+      const ar = value(values, 'messageAr');
+      const message = en === '' && ar === '' ? {} : { message: { en, ar } };
+      return { ok: true, edit: { kind, rule: { id: value(values, 'id'), match: matchOf(values), mode: value(values, 'mode'), ...message } } };
+    }
+    case 'minVersion': {
+      const platform = value(values, 'forPlatform');
+      if (platform !== 'tizen' && platform !== 'webos') return { ok: false, field: 'forPlatform' };
+      const version = value(values, 'version');
+      return { ok: true, edit: { kind, platform, version: version === '' ? null : version } };
+    }
+    case 'block':
+    case 'unblock': {
+      const hosts = (values.hosts ?? '').split(/[\s,]+/).filter((host) => host !== '');
+      return hosts.length === 0 ? { ok: false, field: 'hosts' } : { ok: true, edit: { kind, hosts } };
+    }
+    case 'grace': {
+      const days = numberOf(value(values, 'days'));
+      return typeof days === 'number' ? { ok: true, edit: { kind, days } } : { ok: false, field: 'days' };
+    }
+    case 'lock.add': {
+      const place = value(values, 'place');
+      if (!isPlace(place)) return { ok: false, field: 'place' };
+      const base = { id: value(values, 'id'), match: matchOf(values) };
+      if (value(values, 'lock') === 'off') return { ok: true, edit: { kind, place, rule: { ...base, lock: false } } };
+      // The day the lock comes on, from midnight UTC (a date input's value is yyyy-mm-dd).
+      const day = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value(values, 'lockFrom'));
+      if (day === null) return { ok: false, field: 'lockFrom' };
+      return { ok: true, edit: { kind, place, rule: { ...base, lock: true, from: Date.UTC(Number(day[1]), Number(day[2]) - 1, Number(day[3])) } } };
+    }
+    case 'web.add': {
+      const place = value(values, 'place');
+      if (!isPlace(place)) return { ok: false, field: 'place' };
+      return { ok: true, edit: { kind, place, rule: { id: value(values, 'id'), match: matchOf(values), on: value(values, 'on') !== 'off' } } };
+    }
+    case 'tunable': {
+      const number = numberOf(value(values, 'value'));
+      return number === undefined ? { ok: false, field: 'value' } : { ok: true, edit: { kind, name: value(values, 'name') as TunableName, value: number } };
+    }
+    case 'sampling': {
+      const share = numberOf(value(values, 'share'));
+      return share === undefined ? { ok: false, field: 'share' } : { ok: true, edit: { kind, event: value(values, 'event'), share } };
+    }
+  }
+}

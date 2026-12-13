@@ -1146,3 +1146,71 @@ test('app health over a day picked, the retention proof, and the VAT export (ste
   expect((await vat.text()).split('\r\n')).toContain(`${lastMonth.slice(0, 7)},QA,samsung,home,QAR,1,45.50,0,0.00,45.50,12.50,0.00,12.50`);
   expect(problems).toEqual([]);
 });
+
+test('the control room: a draft started, a lock rule saved with its TVs counted, a form from an older page refused, the rule removed, the draft discarded (step 94g2b)', async ({ page, context }, info) => {
+  if (app === null) throw new Error('the walk test keeps the authenticator app’s key');
+  const key = app;
+  test.setTimeout(90_000);
+  const problems = await watched(page);
+  await behindAccess(context);
+  const words = WORDS.control;
+  // Two TVs that checked in today from a country no other step uses, and one that last checked 20 days ago.
+  const tv = (n: number) => `walk-ctl${n}${'c'.repeat(34)}`;
+  const day = (ago: number) => new Date(Date.now() - ago * 86_400_000).toISOString();
+  await mainRows(
+    `INSERT INTO "Trial" ("tvIdHash", "secretHash", "platform", "firstSeen", "lastCheckAt", "lastAppVersion", "country") VALUES ('${tv(1)}', 's', 'webos', '${day(30)}', '${day(0)}', '0.0.97', 'BV'), ('${tv(2)}', 's', 'tizen', '${day(30)}', '${day(1)}', '0.0.97', 'BV'), ('${tv(3)}', 's', 'webos', '${day(30)}', '${day(20)}', '0.0.97', 'BV')
+     ON CONFLICT ("tvIdHash") DO NOTHING RETURNING "tvIdHash"`,
+  );
+  await asOwner('DELETE FROM "ConfigDraft"');
+
+  // A login with the authenticator app counts as a step-up for the next 5 minutes.
+  await page.goto('/login');
+  await expect.poll(() => totpStep(Date.now()) >= key.used, { timeout: 35_000, intervals: [1000] }).toBe(true);
+  const step = nextCode(key.secret, key.used);
+  app = { ...key, used: step.step };
+  await page.getByTestId('login-code').fill(step.code);
+  await page.getByTestId('login-code').press('Enter');
+  await expect(page.getByTestId('signed-in')).toHaveText(WORDS.signedInBy('totp'));
+  await page.getByTestId('to-control').click();
+  await expect(page).toHaveURL(/\/control$/);
+  await expect(page.getByTestId('control-live')).toContainText(words.facts.trial);
+  await expect(page.getByTestId('control-no-draft')).toHaveText(words.noDraft);
+
+  await page.getByTestId('control-start-button').click();
+  await expect(page.getByTestId('control-draft-from')).toContainText('Not changed yet.');
+  const lock = page.getByTestId('control-form-lock.add');
+  await lock.getByTestId('control-lock.add-id').fill('bv-lock');
+  await lock.getByTestId('control-lock.add-lockFrom').fill('2027-01-15');
+  await lock.getByTestId('control-lock.add-countries').fill('bv');
+  await lock.getByTestId('control-form-lock.add-save').click();
+  const rules = page.getByTestId('control-lock-rules');
+  await expect(rules.locator('tbody tr')).toHaveCount(1);
+  await expect(rules).toContainText('bv-lock');
+  await expect(rules).toContainText('in BV');
+  // The two TVs seen in the last 14 days, not the one seen 20 days ago.
+  await expect(rules).toContainText(words.about(2));
+  await expect(page.getByTestId('control-draft-from')).toContainText('Changed once');
+  await shot(page, info, '29-control');
+
+  // Another tab saves first: this page's form is at an older revision, so its save is refused.
+  await asOwner('UPDATE "ConfigDraft" SET "revision" = "revision" + 1');
+  const grace = page.getByTestId('control-form-grace');
+  await grace.getByTestId('control-grace-days').fill('3');
+  await grace.getByTestId('control-form-grace-save').click();
+  await expect(page.getByTestId('control-form-grace-note')).toContainText(words.reasons.stale);
+  await page.reload();
+  await expect(page.getByTestId('control-grace')).toHaveText(words.graceShown(7));
+
+  await page.getByTestId('control-lock-0-remove-button').click();
+  await expect(page.getByTestId('control-lock-rules')).toHaveCount(0);
+  await page.getByTestId('control-discard-button').click();
+  await expect(page.getByTestId('control-no-draft')).toHaveText(words.noDraft);
+  expect(await ownerRows(`SELECT "action" AS "action", "outcome" AS "outcome" FROM "AdminAudit" WHERE "action" LIKE 'control.%' AND "outcome" <> 'start' ORDER BY "id"`)).toStrictEqual([
+    { action: 'control.start', outcome: 'ok' },
+    { action: 'control.save', outcome: 'ok' },
+    { action: 'control.save', outcome: 'refused' },
+    { action: 'control.save', outcome: 'ok' },
+    { action: 'control.discard', outcome: 'ok' },
+  ]);
+  expect(problems).toEqual([]);
+});

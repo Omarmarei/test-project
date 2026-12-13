@@ -1,0 +1,190 @@
+import type { RuleMatch } from '@lablo/protocol';
+import type { TvGroup } from '@lablo/web/admin';
+import { tvsBelow, tvsMatching } from '@lablo/web/admin';
+import type { ReactNode } from 'react';
+import { controlView, panelOnVercel } from '../../server/control';
+import type { Draft } from '../../server/control-draft';
+import { TUNABLE_NAMES } from '../../server/control-draft';
+import { panelMainDb } from '../../server/desk';
+import { requirePageSession } from '../../server/guarded';
+import { panelDeps } from '../../server/live';
+import { ControlDiscard, ControlForm, ControlRemove, ControlStart } from '../../ui/ControlForms';
+import { DeskTable, Mono } from '../../ui/DeskParts';
+import { when } from '../../ui/format';
+import { WORDS } from '../../ui/words';
+
+const words = WORDS.control;
+type Doc = Draft;
+
+function matchText(match: RuleMatch): string {
+  const countries = match.countries === undefined ? undefined : [...match.countries];
+  if (match.platform === undefined && match.versions === undefined && countries === undefined) return words.everyTv;
+  return words.matchText(match.platform, match.versions?.min, match.versions?.max, countries);
+}
+
+/** The facts of a config, the live one's or the draft's, as rows of a two-column table. */
+function factRows(doc: Doc): ReactNode[][] {
+  const facts = words.facts;
+  const minVersion = (['tizen', 'webos'] as const).map((platform) => `${platform} ${doc.minVersion[platform] ?? '—'}`).join(', ');
+  const licence = doc.licence;
+  return [
+    [facts.kill, String(doc.kill.length)],
+    [facts.minVersion, minVersion],
+    [facts.blocked, String(doc.blocklist.hashes.length)],
+    [facts.trial, licence === undefined ? words.noLicence : words.days(licence.trialDays)],
+    [facts.grace, licence === undefined ? '—' : words.days(licence.graceDays)],
+    [facts.lock, licence === undefined ? '—' : String(licence.rules.length)],
+    [facts.web, licence === undefined ? '—' : String(licence.web?.length ?? 0)],
+  ];
+}
+
+/** The draft, section by section: each rule with about how many TVs it reaches, and the forms. */
+function DraftSections({ id, revision, draft, groups }: { readonly id: string; readonly revision: number; readonly draft: Draft; readonly groups: readonly TvGroup[] }) {
+  const licence = draft.licence;
+  const remove = (kind: 'kill.remove' | 'lock.remove' | 'web.remove', rule: string, testId: string) => <ControlRemove id={id} revision={revision} kind={kind} rule={rule} testId={testId} />;
+  const tunables = draft.tunables;
+  const sampling = tunables.telemetrySampling ?? {};
+  return (
+    <>
+      <section data-testid="control-kill">
+        <h3>{words.killHeading}</h3>
+        <p>{words.killHelp}</p>
+        {draft.kill.length === 0 ? (
+          <p>{words.none}</p>
+        ) : (
+          <DeskTable
+            testId="control-kill-rules"
+            columns={words.killColumns}
+            rows={draft.kill.map((rule, i) => [<Mono key="id">{rule.id}</Mono>, rule.message === undefined ? rule.mode : `${rule.mode}: ${rule.message.en}`, matchText(rule.match), words.about(tvsMatching(groups, rule.match)), remove('kill.remove', rule.id, `control-kill-${i}-remove`)])}
+          />
+        )}
+        <ControlForm id={id} revision={revision} kind="kill.add" />
+      </section>
+
+      <section data-testid="control-min-version">
+        <h3>{words.minVersionHeading}</h3>
+        <p>{words.minVersionHelp}</p>
+        <DeskTable
+          testId="control-min-version-rows"
+          columns={words.minVersionColumns}
+          rows={(['tizen', 'webos'] as const).map((platform) => {
+            const version = draft.minVersion[platform];
+            return [platform, version ?? '—', version === undefined ? '—' : words.about(tvsBelow(groups, platform, version))];
+          })}
+        />
+        <ControlForm id={id} revision={revision} kind="minVersion" />
+      </section>
+
+      <section data-testid="control-blocklist">
+        <h3>{words.blocklistHeading}</h3>
+        <p data-testid="control-blocked">{words.blocklist(draft.blocklist.hashes.length)}</p>
+        <ControlForm id={id} revision={revision} kind="block" />
+        <ControlForm id={id} revision={revision} kind="unblock" />
+      </section>
+
+      <section data-testid="control-licence">
+        <h3>{words.trialHeading}</h3>
+        {licence === undefined ? (
+          <p>{words.noLicence}</p>
+        ) : (
+          <>
+            <p data-testid="control-trial">{words.trialShown(licence.trialDays)}</p>
+            <p data-testid="control-grace">{words.graceShown(licence.graceDays)}</p>
+            <ControlForm id={id} revision={revision} kind="grace" />
+
+            <h3>{words.lockHeading}</h3>
+            <p>{words.lockHelp}</p>
+            {licence.rules.length === 0 ? (
+              <p>{words.none}</p>
+            ) : (
+              <DeskTable
+                testId="control-lock-rules"
+                columns={words.lockColumns}
+                rows={licence.rules.map((rule, i) => [<Mono key="id">{rule.id}</Mono>, rule.lock ? words.lockOn(when(new Date(rule.from))) : words.off, matchText(rule.match), words.about(tvsMatching(groups, rule.match)), remove('lock.remove', rule.id, `control-lock-${i}-remove`)])}
+              />
+            )}
+            <ControlForm id={id} revision={revision} kind="lock.add" />
+
+            <h3>{words.webHeading}</h3>
+            <p>{words.webHelp}</p>
+            {(licence.web ?? []).length === 0 ? (
+              <p>{words.none}</p>
+            ) : (
+              <DeskTable
+                testId="control-web-rules"
+                columns={words.webColumns}
+                rows={(licence.web ?? []).map((rule, i) => [<Mono key="id">{rule.id}</Mono>, rule.on ? words.shown : words.hidden, matchText(rule.match), words.about(tvsMatching(groups, rule.match)), remove('web.remove', rule.id, `control-web-${i}-remove`)])}
+              />
+            )}
+            <ControlForm id={id} revision={revision} kind="web.add" />
+          </>
+        )}
+      </section>
+
+      <section data-testid="control-tuning">
+        <h3>{words.tuningHeading}</h3>
+        <DeskTable testId="control-tunables" columns={words.tuningColumns} rows={TUNABLE_NAMES.map((name) => [name, tunables[name] === undefined ? words.appDefault : String(tunables[name])])} />
+        <ControlForm id={id} revision={revision} kind="tunable" />
+        <h3>{words.samplingHeading}</h3>
+        <p>{words.samplingHelp}</p>
+        {Object.keys(sampling).length === 0 ? <p>{words.none}</p> : <DeskTable testId="control-sampling" columns={words.samplingColumns} rows={Object.entries(sampling).map(([event, share]) => [event, String(share)])} />}
+        <ControlForm id={id} revision={revision} kind="sampling" />
+      </section>
+    </>
+  );
+}
+
+/**
+ * The control room (RELAY step 94g2b; docs/design/admin-panel.md §9): the live config's facts, and
+ * the draft of the next one with a form per change and about how many active TVs each rule
+ * reaches. A draft is signed on Omar's PC and uploaded (step 94g3); nothing here changes a TV.
+ */
+export default async function ControlPage() {
+  await requirePageSession();
+  const view = await controlView(panelDeps().db, panelMainDb(), panelOnVercel(), Date.now());
+  const { live, draft, groups } = view;
+  const facts = words.facts;
+  return (
+    <main className="admin-main">
+      <h1>{words.heading}</h1>
+      <p>
+        <a href="/">{WORDS.desk.back}</a>
+      </p>
+      <p>{words.help}</p>
+
+      <h2>{words.liveHeading}</h2>
+      <DeskTable
+        testId="control-live"
+        columns={words.liveColumns}
+        rows={[[facts.source, words.source(live.releaseId)], [facts.issued, when(new Date(live.doc.issuedAt))], [facts.expires, when(new Date(live.doc.expiresAt))], ...factRows(live.doc)]}
+      />
+
+      <h2>{words.draftHeading}</h2>
+      {draft === null ? (
+        <>
+          <p data-testid="control-no-draft">{words.noDraft}</p>
+          <ControlStart />
+        </>
+      ) : (
+        <section data-testid="control-draft">
+          <p data-testid="control-draft-from">{words.draftFrom(draft.baseId, when(draft.baseIssuedAt), draft.revision, when(draft.updatedAt))}</p>
+          {draft.draft === null ? (
+            <>
+              <p>{words.unreadable}</p>
+              <ul>
+                {draft.problems.map((problem) => (
+                  <li key={problem} className="admin-mono">
+                    {problem}
+                  </li>
+                ))}
+              </ul>
+            </>
+          ) : (
+            <DraftSections id={draft.id} revision={draft.revision} draft={draft.draft} groups={groups} />
+          )}
+          <ControlDiscard id={draft.id} />
+        </section>
+      )}
+    </main>
+  );
+}
