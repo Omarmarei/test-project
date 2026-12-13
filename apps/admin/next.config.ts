@@ -14,6 +14,12 @@ const config: NextConfig = {
   // The pnpm workspace's root, so Next doesn't guess from the lockfiles it finds.
   turbopack: { root: path.join(import.meta.dirname, '../..') },
   outputFileTracingRoot: path.join(import.meta.dirname, '../..'),
+  // The control room's upload (step 94g3) sends the signed file's text. A file `checkUpload` takes
+  // holds a doc of at most `CONFIG_DOC_MAX_CHARS` (1 MiB of characters), and each of its characters
+  // takes at most 4 bytes in the action's request (a `"`: `\"` in the file, `\\\"` once the request
+  // escapes it again; a non-ASCII one 3 at most), so 5 MB holds every file it could take. Next's
+  // default (1 MB) would refuse a large one before the panel could say why.
+  experimental: { serverActions: { bodySizeLimit: '5mb' } },
 };
 
 export default config;

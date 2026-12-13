@@ -9,6 +9,7 @@ import { hotp, totpStep } from '../src/server/totp';
 import { WORDS } from '../src/ui/words';
 import { EMAIL } from '../test/access-token';
 import { ADMIN } from '../test/admin-db';
+import { committedDoc, DEV_KEY, signed } from '../test/config-files';
 import { tvIdLabel } from '@lablo/protocol';
 import { ISSUER_ORIGIN, mainOwnerUrl, ownerUrl } from './admin-e2e';
 import {
@@ -1213,4 +1214,97 @@ test('the control room: a draft started, a lock rule saved with its TVs counted,
     { action: 'control.discard', outcome: 'ok' },
   ]);
   expect(problems).toEqual([]);
+});
+
+test('the control room’s publishing: the expiry warning, a rollback drafted from an older release, its diff, its download, and a dev-key file refused (step 94g3)', async ({ page, context }, info) => {
+  if (app === null) throw new Error('the walk test keeps the authenticator app’s key');
+  const key = app;
+  test.setTimeout(90_000);
+  const problems = await watched(page);
+  await behindAccess(context);
+  const words = WORDS.control;
+  // Two releases the dev key signed (the panel runs off Vercel here, so the dev key verifies them):
+  // the live one, newer than the bundled file and 10 days from its expiry, and an older one with a 2-day grace.
+  const expiresAt = Date.now() + 10 * 86_400_000 + 3_600_000;
+  const liveRelease = signed(1, 'dev', { expiresAt });
+  const older = signed(-1, 'dev', { licence: { ...committedDoc.licence, graceDays: 2 } });
+  const releases = async (rows: readonly ReturnType<typeof signed>[]) => {
+    const client = new pg.Client({ connectionString: mainOwnerUrl(), connectionTimeoutMillis: 5000 });
+    await client.connect();
+    try {
+      await client.query(`DELETE FROM "ConfigRelease" WHERE "keyId" = $1`, [DEV_KEY]);
+      for (const row of rows) await client.query(`INSERT INTO "ConfigRelease" ("id", "doc", "sig", "issuedAt", "expiresAt", "keyId") VALUES ($1, $2, $3, $4, $5, $6)`, [row.id, row.doc, row.sig, row.issuedAt, row.expiresAt, row.keyId]);
+    } finally {
+      await client.end();
+    }
+  };
+  await releases([liveRelease, older]);
+  await asOwner('DELETE FROM "ConfigDraft"');
+
+  try {
+    await page.goto('/login');
+    await expect.poll(() => totpStep(Date.now()) >= key.used, { timeout: 35_000, intervals: [1000] }).toBe(true);
+    const step = nextCode(key.secret, key.used);
+    app = { ...key, used: step.step };
+    await page.getByTestId('login-code').fill(step.code);
+    await page.getByTestId('login-code').press('Enter');
+    await expect(page.getByTestId('signed-in')).toHaveText(WORDS.signedInBy('totp'));
+    await page.goto('/control');
+    await expect(page.getByTestId('control-live')).toContainText(words.source(liveRelease.id));
+    // Under 30 days left: the warning, in the alert colour.
+    await expect(page.getByTestId('control-expiry')).toHaveText(words.expiry(new Date(expiresAt).toISOString().slice(0, 16).replace('T', ' ') + ' UTC', 10, false));
+    await expect(page.getByTestId('control-expiry')).toHaveCSS('color', 'rgb(179, 38, 30)');
+
+    // The earlier configs: the older release, then the bundled file (the live release is not listed).
+    const history = page.getByTestId('control-history-rows');
+    await expect(history.locator('tbody tr')).toHaveCount(2);
+    await expect(history.locator('tbody tr').nth(0)).toContainText(words.releaseName(older.id));
+    await expect(history.locator('tbody tr').nth(0)).toContainText(words.changeCount(1));
+    await expect(history.locator('tbody tr').nth(1)).toContainText(words.bundledName);
+    // Nothing to sign yet, but a signed file can be uploaded.
+    await expect(page.getByTestId('control-download')).toHaveCount(0);
+    await page.getByTestId('control-upload-button').click();
+    await expect(page.getByTestId('control-upload-note')).toHaveText(words.noFile);
+
+    await page.getByTestId('control-rollback-0-button').click();
+    await expect(page.getByTestId('control-draft-from')).toContainText(`release ${older.id}`);
+    // A draft exists: no more rollbacks until it is discarded.
+    await expect(page.getByTestId('control-rollback-0')).toHaveCount(0);
+    const diff = page.getByTestId('control-diff');
+    await expect(diff.locator('tbody tr')).toHaveCount(1);
+    await expect(diff.locator('tbody tr').nth(0).locator('td')).toHaveText(['licence.graceDays', words.changes.changed, '7', '2']);
+    await shot(page, info, '30-control-publish');
+
+    // The download: the draft at the revision shown, as the signer reads it.
+    const draftRow = await ownerRows('SELECT "id" AS "id" FROM "ConfigDraft"');
+    const href = `/control/draft?id=${String(draftRow[0]?.id)}&revision=0`;
+    await expect(page.getByTestId('control-download')).toHaveAttribute('href', href);
+    await expect(page.getByTestId('control-download')).toHaveAttribute('download', 'lablo-draft-0.json');
+    await expect(page.getByTestId('control-download')).toHaveText('Download the draft (not changed yet)');
+    const answer = await page.request.get(href);
+    expect(answer.status()).toBe(200);
+    expect(answer.headers()['content-disposition']).toBe('attachment; filename="lablo-draft-0.json"');
+    const draft = JSON.parse(await answer.text()) as { licence: { graceDays: number }; issuedAt?: number };
+    expect(draft.licence.graceDays).toBe(2);
+    expect(draft.issuedAt).toBeUndefined();
+    await expect(page.getByTestId('control-sign-help')).toContainText('pnpm sign-config sign --in lablo-draft-0.json --days 365');
+
+    // Signed with the dev key, not the production one: refused, and nothing is stored.
+    const devSigned = signed(2, 'dev', draft);
+    await page.getByTestId('control-upload-file').setInputFiles({ name: 'lablo-draft-0.signed.json', mimeType: 'application/json', buffer: Buffer.from(devSigned.file) });
+    await page.getByTestId('control-upload-button').click();
+    await expect(page.getByTestId('control-upload-note')).toHaveText(words.uploadRefusals['dev-key']);
+    expect(await mainRows(`SELECT count(*)::int AS "n" FROM "ConfigRelease"`)).toStrictEqual([{ n: 2 }]);
+
+    await page.getByTestId('control-discard-button').click();
+    await expect(page.getByTestId('control-no-draft')).toHaveText(words.noDraft);
+    expect(await ownerRows(`SELECT "action" AS "action", "outcome" AS "outcome", "after" AS "after" FROM "AdminAudit" WHERE "action" IN ('control.rollback', 'control.upload') AND "outcome" <> 'start' ORDER BY "id"`)).toStrictEqual([
+      { action: 'control.rollback', outcome: 'ok', after: { baseId: older.id, revision: 0 } },
+      { action: 'control.upload', outcome: 'refused', after: { refusal: 'dev-key' } },
+    ]);
+    expect(problems).toEqual([]);
+  } finally {
+    // The bundled file is the live config again for the steps after this one.
+    await releases([]);
+  }
 });

@@ -3,16 +3,18 @@
  * The control room's buttons and forms (RELAY step 94g2b): Start a draft, Discard it, Remove a
  * rule, and one form per edit (`control-form.ts` makes the edit). Every one needs a step-up from
  * the last 5 minutes; a save names the revision the page showed, and the page reloads after.
+ * Step 94g3 adds a rollback's "Draft from this" and the signed file's upload.
  */
 import { useRouter } from 'next/navigation';
 import type { FormEvent, ReactNode } from 'react';
 import { useState } from 'react';
-import { discardDraftAction, saveDraftAction, startDraftAction } from '../app/actions';
-import type { ControlAnswer } from '../server/control';
+import { discardDraftAction, rollbackDraftAction, saveDraftAction, startDraftAction, uploadReleaseAction } from '../app/actions';
+import type { ControlAnswer, UploadAnswer } from '../server/control';
 import type { DraftEdit } from '../server/control-draft';
 import { isRefused } from '../server/refusal';
 import type { FormKind } from './control-form';
 import { FORM_FIELDS, formEdit } from './control-form';
+import { when } from './format';
 import { WORDS } from './words';
 
 const words = WORDS.control;
@@ -89,6 +91,66 @@ export function ControlStart() {
 
 export function ControlDiscard({ id }: { readonly id: string }) {
   return <ActionButton label={words.discard} busyLabel={words.discarding} testId="control-discard" send={() => discardDraftAction({ id })} />;
+}
+
+/** A rollback: a new draft with an older release's content (`from`: its id, or "bundled"). */
+export function ControlRollback({ from, testId }: { readonly from: string; readonly testId: string }) {
+  return <ActionButton label={words.rollback} busyLabel={words.rollingBack} testId={testId} send={() => rollbackDraftAction({ from })} />;
+}
+
+/** What the upload's note says for an answer. */
+function uploadNote(answer: unknown): string {
+  if (isRefused(answer)) return answer.refused === 'stepup' ? words.stepUp : words.failed;
+  const upload = answer as UploadAnswer;
+  if (upload.ok) return words.uploaded(when(new Date(upload.issuedAt)), upload.draftClosed);
+  return upload.reason === 'upload' ? words.uploadRefusals[upload.refusal] : words.failed;
+}
+
+/** The signed file's upload: its text goes to the server, which checks it and stores the release. */
+export function ControlUpload() {
+  const router = useRouter();
+  const [busy, setBusy] = useState(false);
+  const [note, setNote] = useState<string | null>(null);
+
+  async function submit(event: FormEvent<HTMLFormElement>): Promise<void> {
+    event.preventDefault();
+    const form = event.currentTarget;
+    const file = new FormData(form).get('signed');
+    if (!(file instanceof File) || file.size === 0) {
+      setNote(words.noFile);
+      return;
+    }
+    setBusy(true);
+    setNote(null);
+    try {
+      const answer = await uploadReleaseAction({ text: await file.text() });
+      setNote(uploadNote(answer));
+      if ((answer as { ok?: unknown }).ok === true) {
+        form.reset();
+        router.refresh();
+      }
+    } catch {
+      setNote(words.failed);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <form onSubmit={(event) => void submit(event)} data-testid="control-upload">
+      <p>
+        <label htmlFor="control-upload-file">{words.uploadLabel}</label> <input id="control-upload-file" name="signed" type="file" accept=".json,application/json" data-testid="control-upload-file" />
+      </p>
+      <button type="submit" disabled={busy} data-testid="control-upload-button">
+        {busy ? words.uploading : words.upload}
+      </button>
+      {note === null ? null : (
+        <p role="status" data-testid="control-upload-note">
+          {note}
+        </p>
+      )}
+    </form>
+  );
 }
 
 /** Removes a rule by its name, at the revision the page showed. */

@@ -2,18 +2,20 @@
  * The control room (RELAY step 94g; admin-panel.md §9): what the panel's `/control` page reads and
  * checks. 94g1 gives it the live config as the panel sees it and the upload's check (`checkUpload`
  * in src/server/live-config.ts: the production keys only, newer than the live config and the
- * bundled file). 94g2 adds the drafts and the impact preview, 94g3 the upload's write and the
- * rollback, 94g4 the takedowns.
+ * bundled file). 94g2 adds the drafts and the impact preview, 94g3 the release history a rollback
+ * drafts from (each release checked as the live config checks it), 94g4 the takedowns.
  */
 import type { RuleMatch } from '@lablo/protocol';
 import { compareVersions, matchesRule } from '@lablo/protocol';
 import type { PrismaClient } from '../src/generated/prisma/client';
 import { ACTIVE_TV_DAYS } from '../src/server/daily-stats';
 import type { LiveConfig } from '../src/server/live-config';
-import { LIVE_CONFIG_ROWS, pickConfig } from '../src/server/live-config';
+import { bundledConfig, checkRelease, LIVE_CONFIG_ROWS, pickConfig, releaseKeys } from '../src/server/live-config';
 
 export type { LiveConfig, LiveConfigSource, UploadCheck, UploadRefusal, UploadRelease } from '../src/server/live-config';
-export { checkUpload, UPLOAD_AHEAD_MS, UPLOAD_MAX_CHARS, uploadKeys } from '../src/server/live-config';
+export { bundledConfig, checkUpload, UPLOAD_AHEAD_MS, UPLOAD_MAX_CHARS, uploadKeys } from '../src/server/live-config';
+
+const RELEASE_COLUMNS = { id: true, doc: true, sig: true, issuedAt: true, expiresAt: true } as const;
 
 /**
  * The live config as the panel sees it, read with `client`: the newest release that passes
@@ -21,8 +23,38 @@ export { checkUpload, UPLOAD_AHEAD_MS, UPLOAD_MAX_CHARS, uploadKeys } from '../s
  * no licence key: `checkUpload` checks an upload's token keys against the bundled file instead).
  */
 export async function panelLiveConfig(client: PrismaClient, production: boolean): Promise<LiveConfig> {
-  const rows = await client.configRelease.findMany({ orderBy: { issuedAt: 'desc' }, take: LIVE_CONFIG_ROWS, select: { id: true, doc: true, sig: true, issuedAt: true, expiresAt: true } });
+  const rows = await client.configRelease.findMany({ orderBy: { issuedAt: 'desc' }, take: LIVE_CONFIG_ROWS, select: RELEASE_COLUMNS });
   return pickConfig(rows, { production, licenceKey: () => null, log: () => undefined });
+}
+
+/** How many of the newest releases the control room lists to draft from (step 94g3's rollback). */
+export const RELEASE_HISTORY_ROWS = 20;
+
+/** The releases a rollback may start from: the newest `RELEASE_HISTORY_ROWS`, and how many of them fail the live config's checks. */
+export interface ReleaseHistory {
+  /** Newest first: each one passes the checks `panelLiveConfig` applies. */
+  readonly releases: readonly LiveConfig[];
+  readonly skipped: number;
+}
+
+/** The newest releases, each checked as `panelLiveConfig` checks it (step 94g3). */
+export async function releaseHistory(client: PrismaClient, production: boolean): Promise<ReleaseHistory> {
+  const rows = await client.configRelease.findMany({ orderBy: { issuedAt: 'desc' }, take: RELEASE_HISTORY_ROWS, select: RELEASE_COLUMNS });
+  const releases: LiveConfig[] = [];
+  for (const row of rows) {
+    const checked = checkRelease(row, releaseKeys(production), null);
+    if (typeof checked !== 'string') releases.push(checked);
+  }
+  return { releases, skipped: rows.length - releases.length };
+}
+
+/** One release by its id, or "bundled" for the bundled file, if it passes the checks; else null. */
+export async function releaseConfig(client: PrismaClient, production: boolean, id: string): Promise<LiveConfig | null> {
+  if (id === 'bundled') return bundledConfig();
+  const row = await client.configRelease.findUnique({ where: { id }, select: RELEASE_COLUMNS });
+  if (row === null) return null;
+  const checked = checkRelease(row, releaseKeys(production), null);
+  return typeof checked === 'string' ? null : checked;
 }
 
 /**

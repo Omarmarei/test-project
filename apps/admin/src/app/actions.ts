@@ -15,7 +15,7 @@ import { addPasskeyFinish, addPasskeyStart, signOut, signOutEverywhere, stepUpSt
 import { loginStart, loginWithCode, loginWithPasskey, setupFinish, setupStart } from '../server/sign-in';
 import { closeRed } from '../server/home';
 import { closeFlag } from '../server/watch';
-import { discardDraft, panelOnVercel, saveDraft, startDraft } from '../server/control';
+import { discardDraft, panelOnVercel, rollbackDraft, saveDraft, startDraft, uploadRelease } from '../server/control';
 
 // --- /setup and /login: no session yet --------------------------------------------------------
 
@@ -163,6 +163,11 @@ export const startDraftAction = guardedAction('write', 'control.start', ({ deps,
 export const saveDraftAction = guardedAction('write', 'control.save', ({ deps, session }, input) => saveDraft(deps, session, input));
 
 export const discardDraftAction = guardedAction('write', 'control.discard', ({ deps, session }, input) => discardDraft(deps, session, input));
+
+// The rollback and the upload (step 94g3): a draft from an older release; a signed file stored as a release in the main database.
+export const rollbackDraftAction = guardedAction('write', 'control.rollback', ({ deps, session }, input) => rollbackDraft(deps, session, panelMainDb(), panelOnVercel(), input));
+
+export const uploadReleaseAction = guardedAction('write', 'control.upload', ({ deps, session }, input) => uploadRelease(deps, session, panelMainDb(), panelOnVercel(), input));
 
 // --- Factor changes: a fresh step-up ----------------------------------------------------------
 
