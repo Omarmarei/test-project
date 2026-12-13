@@ -30,6 +30,8 @@ import {
   forgetPreviewAction,
   freezeAction,
   freezePreviewAction,
+  portalDoneAction,
+  portalDonePreviewAction,
   priceChangeAction,
   priceChangePreviewAction,
   priceCopyAction,
@@ -85,6 +87,7 @@ const CALLS: Readonly<Record<WriteName, { readonly preview: Call<PreviewAnswer>;
   priceCountry: { preview: priceCountryPreviewAction, write: priceCountryAction },
   priceFloor: { preview: priceFloorPreviewAction, write: priceFloorAction },
   priceCopy: { preview: priceCopyPreviewAction, write: priceCopyAction },
+  portalDone: { preview: portalDonePreviewAction, write: portalDoneAction },
 };
 
 const words = WORDS.deskWrite;

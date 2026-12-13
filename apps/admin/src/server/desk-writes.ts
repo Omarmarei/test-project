@@ -17,8 +17,10 @@
 import { randomBytes } from 'node:crypto';
 import type { LicenceProduct } from '@lablo/protocol';
 import { LICENCE_PRODUCTS } from '@lablo/protocol';
-import type { BatchPlan, CountryFlags, DeskMailOutcome, EnvPriceDrafts, FloorFound, LicenceRef, MailSetup, MainDb, MainTx, PriceChangeFound, PriceCopyFound, PriceEndFound, PricePlan, PriceRefusal, ReceiptStore, WebOrderFound } from '@lablo/web/admin';
+import type { BatchPlan, CountryFlags, DeskMailOutcome, EnvPriceDrafts, FloorFound, LicenceRef, MailSetup, MainDb, MainTx, PortalTaskFound, PriceChangeFound, PriceCopyFound, PriceEndFound, PricePlan, PriceRefusal, ReceiptStore, WebOrderFound } from '@lablo/web/admin';
 import {
+  portalDoneIn,
+  portalDoneScope,
   cairoTime,
   centsOf,
   envPriceDrafts,
@@ -600,13 +602,15 @@ function pricePlanOf(target: Readonly<Record<string, unknown>>): PricePlan | nul
 
 /**
  * A new price (`priceChangeScope`): it closes the row live at its start and, for a period inside a
- * longer row, adds that row's copy after it. The preview warns when it is the book's first website
- * price (`firstWeb`: the site stops reading `LABLO_WEB_PRICES`) and when it opens the website's sale
- * (`opensSale`). The audit names the new row and its price.
+ * longer row, adds that row's copy after it; an LG or Samsung row added makes a portal task (step
+ * 94e3). The preview warns when it is the book's first website price (`firstWeb`: the site stops
+ * reading `LABLO_WEB_PRICES`), when it opens the website's sale (`opensSale`), and for a Samsung
+ * price inside Samsung's three months (`samsungWait`) or for the US (`samsungUs`): warnings only,
+ * never a refusal. The audit names the new row and its price.
  */
 const PRICE_CHANGE: WriteSpec<PricePlan, Scoped<PriceChangeFound>> = {
   action: 'price.change',
-  keys: ['closed', 'added'],
+  keys: ['closed', 'added', 'tasks'],
   parse: pricePlanOf,
   resolve: async (db, plan, now) => scoped(await priceChangeScope(db, plan, now, () => newPriceId(random))),
   refuse: refusedOf,
@@ -616,7 +620,7 @@ const PRICE_CHANGE: WriteSpec<PricePlan, Scoped<PriceChangeFound>> = {
     return `price ${id} ${plan.product} ${plan.channel} ${plan.country} ${plan.amount} ${plan.currency} (US$${plan.usd})`;
   },
   count: (_db, found) => Promise.resolve(foundOf(found).counts),
-  run: inTx((tx, found, expected) => priceChangeIn(tx, foundOf(found), { closed: expected.closed ?? -1, added: expected.added ?? -1 })),
+  run: inTx((tx, found, expected, now) => priceChangeIn(tx, foundOf(found), { closed: expected.closed ?? -1, added: expected.added ?? -1, tasks: expected.tasks ?? -1 }, now)),
 };
 
 /** Ends a price now, or cancels a scheduled one (`validTo = validFrom`); the preview warns when it ends the website's sale (`endsSale`). */
@@ -712,6 +716,27 @@ const PRICE_COPY: WriteSpec<{ readonly drafts: EnvPriceDrafts; readonly rates: R
   run: inTx((tx, found, expected, now) => priceCopyIn(tx, foundOf(found), now, () => newPriceId(random), { prices: expected.prices ?? -1, countries: expected.countries ?? -1 })),
 };
 
+/** A portal task's id as the book makes it (`newPriceId`), or a seeded one. */
+const TASK_ID = PRICE_ID;
+
+/** Ticks a portal task done (step 94e3): the price is set in LG's or Samsung's portal. Samsung's three months count from the tick. */
+const PORTAL_DONE: WriteSpec<{ readonly id: string }, Scoped<PortalTaskFound>> = {
+  action: 'portal.done',
+  keys: ['tasks'],
+  parse: (target) => (typeof target.id === 'string' && TASK_ID.test(target.id) ? { id: target.id } : null),
+  resolve: async (db, { id }) => {
+    const found = await portalDoneScope(db, id);
+    return found === null ? null : scoped(found);
+  },
+  refuse: refusedOf,
+  auditTarget: (found) => {
+    const task = foundOf(found);
+    return `portal task ${task.id} ${task.channel} ${task.country} ${task.product} price ${task.priceId}`;
+  },
+  count: () => Promise.resolve({ tasks: 1 }),
+  run: inTx(async (tx, found, expected, now) => ({ tasks: await portalDoneIn(tx, foundOf(found), now, expected.tasks ?? -1) })),
+};
+
 /** The desk's writes by name, for the actions (`src/app/actions.ts`). */
 export const DESK_WRITES = {
   refund: REFUND,
@@ -734,6 +759,7 @@ export const DESK_WRITES = {
   priceCountry: PRICE_COUNTRY,
   priceFloor: PRICE_FLOOR,
   priceCopy: PRICE_COPY,
+  portalDone: PORTAL_DONE,
 } as const;
 export type DeskWrite = keyof typeof DESK_WRITES;
 

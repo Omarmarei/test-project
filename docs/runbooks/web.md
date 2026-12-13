@@ -287,8 +287,9 @@ Vercel and a gitignored `apps/web/.env` by Omar himself, never into the repo or 
    Paymentwall's SDK) before the LG's store build; while it is `null` the LG has no store (the
    Buy screen says so and takes vouchers). The secret key never leaves Vercel.
    **The website sale** (step 78w2) uses the same project and keys until Paymentwall answers
-   RELAY 78w1's questions; it starts only once `LABLO_WEB_PRICES` is set (below, and "The
-   website sale").
+   RELAY 78w1's questions; it starts with the admin panel's first live website price (step 94e,
+   admin.md "Prices"), or, while the price book has no website price, once `LABLO_WEB_PRICES` is
+   set (below, and "The website sale").
 9. **The mails** (steps 83c1, 87 and 88; "A buyer's email" below): Resend (decision 17: the
    account and `mail.lablo.net` are set up; its API key, `LABLO_MAIL_FROM` and
    `LABLO_MAIL_REPLY_TO` in the table below), **`LABLO_MAIL_SECRET`** (32 or more random characters, the same
@@ -312,7 +313,7 @@ they answer 503).
 | `SAMSUNG_DPI_KEY`, `SAMSUNG_APP_ID`, `SAMSUNG_DPI_ZONE` | the runtime (a Samsung purchase; Samsung's lists' CheckValues, step 76a1) | All three or none. Unset or malformed: a Samsung purchase and `/v1/licence/samsung` answer 503 and the log names the variables; every other route goes on. The app id and zone also go to the TV (step 76a1), so it buys where the server verifies. `SAMSUNG_DPI_ZONE` is `PRD` or `DEV`; `DEV` is refused where `VERCEL_ENV` is `production`. |
 | `LABLO_RELAY_ORIGIN` | **the build** (step 77d2) | The relay's https origin (no path, no trailing slash), from step 34's Cloudflare route. The build fails on Vercel without it: the remote page `/r` connects to it, and its `connect-src` names it. Changing it needs a new deploy. |
 | `PAYMENTWALL_PROJECT_KEY`, `PAYMENTWALL_SECRET_KEY` | the runtime (Paymentwall's pingback; the website's widget URL, step 78w2) | Both or none. Unset or malformed: the pingback and the website's orders answer 503 (Paymentwall resends a pingback every 30 minutes) and the log names the variables; every other route goes on. |
-| `LABLO_WEB_PRICES` | the runtime (the website sale, step 78w2) | **Unset or empty: the website sale is off** (`POST /v1/licence/order` answers 404). Set: JSON prices by country, for example `{"*": {"currency": "USD", "one": "12.99", "home": "24.99"}, "SA": {"currency": "SAR", "one": "49.00", "home": "94.00"}}` ("The website sale"). The prices are Omar's (decision 20: One US$12.99, Home US$24.99; local prices his too). Malformed: the order route answers 503 and the log names the variable, never the value. Read once per process: a change needs a new deploy. |
+| `LABLO_WEB_PRICES` | the runtime (the website sale, step 78w2) | **The fallback for one release (step 94e):** read only while the admin panel's price book has no website (`web`) row; from its first one the env is ignored, never merged (admin.md "Prices"; the panel's "Copy from LABLO_WEB_PRICES" moves its prices in). Remove it after the release that follows 94e. **Unset or empty, with no website price in the book: the website sale is off** (`POST /v1/licence/order` answers 404). Set: JSON prices by country, for example `{"*": {"currency": "USD", "one": "12.99", "home": "24.99"}, "SA": {"currency": "SAR", "one": "49.00", "home": "94.00"}}` ("The website sale"). The prices are Omar's (decision 20: One US$12.99, Home US$24.99; local prices his too). Malformed: the order route answers 503 and the log names the variable, never the value. Read once per process: a change needs a new deploy. |
 | `LABLO_STORE_TIZEN`, `LABLO_STORE_WEBOS` | the runtime (the landing page `/`, step 83a; the phone page's "Rate Lablo", step 83b) | Each store's https page for Lablo, set once that store lists the app (no store ID exists before). Unset, empty or anything but an `https:` URL with a host: that TV shows "Coming soon" with no link, never an error (`src/server/store-pages.ts`). Read per request. |
 | `LABLO_MAIL_SECRET` | the runtime (every mail: steps 83c1 and 87) | At least 32 characters. **Never rotate it:** it signs every stop link and confirm link already mailed, and seals the codes still waiting for their code mail; a new value breaks those links and makes those codes unreadable ([ADR-019](../adr/ADR-019-buyer-email.md), Consequences). Until this and `RESEND_API_KEY`, `LABLO_MAIL_FROM` and `LABLO_SITE_ORIGIN` are set, `mailSetup()` throws on Vercel and the log names the missing ones: the subscribe routes, every buyer-mail route and `/v1/licence/mail-link` answer 503, the buy page hides its email box and the TV's "Get reminders by email" says they aren't available. |
 | `LABLO_SITE_ORIGIN` | the runtime (every mail's links) | `https://<domain>`: no path, no trailing slash; https on Vercel. Mail links never use the request's Host. |
@@ -1404,7 +1405,8 @@ ADR-016 §F's and §G's "Built in step 78w2" and §F's "Built in step 78w3";
   `Voucher` row (one use), and a TV then redeems it on the Licence page as any voucher. A type 2
   (refund, chargeback) closes the code and refunds the licence it gave; the TV locks at its next
   check.
-- **`LABLO_WEB_PRICES`:** a JSON object whose keys are `*` (the default) or a country's two
+- **`LABLO_WEB_PRICES`** (the fallback for one release: read only while the admin panel's price
+  book has no website row; admin.md "Prices"): a JSON object whose keys are `*` (the default) or a country's two
   capital letters; each value has `currency` (three capital letters), `one` and/or `home`, and
   optionally `upgrade` (each price text, 1 to 6 digits and two decimals, above zero) and a
   country's `lock` (below). `upgrade`

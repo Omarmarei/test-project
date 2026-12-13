@@ -37,6 +37,11 @@ export default async function Home() {
           {WORDS.toPrices}
         </a>
       </p>
+      <p>
+        <a href="/portal" data-testid="to-portal">
+          {WORDS.toPortal}
+        </a>
+      </p>
       <DeskSearch />
     </main>
   );

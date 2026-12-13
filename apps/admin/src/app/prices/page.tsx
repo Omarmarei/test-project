@@ -1,6 +1,6 @@
 import { LICENCE_PRODUCTS } from '@lablo/protocol';
 import type { PriceListed } from '@lablo/web/admin';
-import { cairoText, PRICE_CHANNELS, priceList } from '@lablo/web/admin';
+import { cairoText, portalTasks, PRICE_CHANNELS, priceList } from '@lablo/web/admin';
 import { panelMainDb } from '../../server/desk';
 import { PRICE_NOTE_MAX } from '../../server/desk-writes';
 import { requirePageSession } from '../../server/guarded';
@@ -42,6 +42,7 @@ export default async function PricesPage() {
   await requirePageSession();
   const now = Date.now();
   const book = await priceList(panelMainDb(), now);
+  const tasks = await portalTasks(panelMainDb(), now, 0);
   const groups = new Map<string, PriceListed[]>();
   for (const row of book.rows) {
     const key = `${row.country} ${row.product}`;
@@ -57,7 +58,10 @@ export default async function PricesPage() {
     <main className="admin-main">
       <h1>{words.heading}</h1>
       <p>
-        <a href="/">{WORDS.desk.back}</a>
+        <a href="/">{WORDS.desk.back}</a> ·{' '}
+        <a href="/portal" data-testid="prices-to-portal">
+          {words.toPortal(tasks.open.length)}
+        </a>
       </p>
       <p>{words.help}</p>
       <p data-testid="price-switch">{book.inCharge ? words.inCharge : words.notInCharge}</p>

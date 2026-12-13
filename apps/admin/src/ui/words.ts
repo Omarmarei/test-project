@@ -22,6 +22,9 @@ const COUNT_WORDS: Readonly<Record<string, readonly [string, string]>> = {
   batches: ['batch closed', 'batches closed'],
 };
 
+/** A day kept as `YYYYMMDD` (a preview's note), as `YYYY-MM-DD`. */
+export const dayText = (day: number): string => `${String(day).slice(0, 4)}-${String(day).slice(4, 6)}-${String(day).slice(6, 8)}`;
+
 /** A write's own words for a count where they differ from `COUNT_WORDS`' (step 94b3). */
 const WRITE_COUNT_WORDS: Readonly<Record<string, Readonly<Record<string, readonly [string, string]>>>> = {
   reissue: { codes: ['code replaced', 'codes replaced'], buyerRows: ['buyer email’s waiting code and link cleared', 'buyer emails’ waiting codes and links cleared'] },
@@ -41,7 +44,13 @@ const WRITE_COUNT_WORDS: Readonly<Record<string, Readonly<Record<string, readonl
     unopened: ['code that didn’t open, left as it was', 'codes that didn’t open, left as they were'],
   },
   // The price book (step 94e2).
-  priceChange: { closed: ['price closed at the new one’s start', 'prices closed at the new one’s start'], added: ['price added', 'prices added'] },
+  priceChange: {
+    closed: ['price closed at the new one’s start', 'prices closed at the new one’s start'],
+    added: ['price added', 'prices added'],
+    // Step 94e3.
+    tasks: ['store portal task added (the Store portals page)', 'store portal tasks added (the Store portals page)'],
+  },
+  portalDone: { tasks: ['task ticked done', 'tasks ticked done'] },
   priceEnd: { prices: ['price ended (or cancelled, if scheduled)', 'prices ended'] },
   priceCountry: { countries: ['country’s rules set', 'countries’ rules set'] },
   priceFloor: { floors: ['floor set', 'floors set'] },
@@ -62,6 +71,7 @@ export const WORDS = {
   toWatch: 'Abuse watch: shared codes, used-code tries, countries and VPNs',
   toBatches: 'Activation codes: batches, their codes and who redeemed them',
   toPrices: 'Prices: the website, LG and Samsung side by side, the countries’ rules and the floors',
+  toPortal: 'Store portals: the LG and Samsung prices to set by hand, ticked when done',
   email: {
     heading: 'Email requests',
     help: 'Type the address from the request. It travels only in the request’s body, never in a URL, and the audit keeps only its keyed hash. Showing what we hold needs a step-up from the last 5 minutes.',
@@ -325,6 +335,31 @@ export const WORDS = {
     copyRates: 'Rates (US dollars per unit, for example SAR=0.2667 AED=0.2723)',
     copy: 'Copy into the book',
     products: { one: 'One (1 TV)', home: 'Home (5 TVs)', upgrade: 'Upgrade (One to Home)' } as Readonly<Record<string, string>>,
+    toPortal: (open: number): string => `Store portals: ${open === 0 ? 'nothing to set' : `${open} ${open === 1 ? 'price' : 'prices'} to set by hand`}`,
+  },
+  portal: {
+    heading: 'Store portals',
+    help: 'LG’s and Samsung’s prices are set by hand in their own portals; the panel can’t set them. Each LG or Samsung price added on the Prices page makes a task here: set it in the portal, then tick it done. Samsung holds a price for three months from the day its task is ticked. Times are Cairo time.',
+    toPrices: 'Prices',
+    openHeading: 'To set',
+    none: 'Nothing to set.',
+    openColumns: ['Store', 'Country', 'Product', 'Price', 'From → until', 'What to do', 'Done'],
+    doneHeading: 'Ticked lately',
+    noneDone: 'No task ticked yet.',
+    doneColumns: ['Store', 'Country', 'Product', 'Price', 'Ticked', 'Samsung’s next change from'],
+    stores: { lg: 'LG (Paymentwall)', samsung: 'Samsung' } as Readonly<Record<string, string>>,
+    /** Each store's portal: the merchant area's front door. */
+    links: { lg: 'https://www.paymentwall.com/', samsung: 'https://dpi.samsungcheckout.com/' } as Readonly<Record<string, string>>,
+    linkText: { lg: 'Paymentwall’s merchant area', samsung: 'Samsung’s DPI portal' } as Readonly<Record<string, string>>,
+    country: (country: string): string => (country === '*' ? 'every country without its own price' : country),
+    steps: (store: string, product: string, country: string, price: string, from: string, to: string | null): string => {
+      const period = to === null ? `from ${from}, with no end` : `from ${from} until ${to}`;
+      return store === 'samsung'
+        ? `Sign in to Samsung’s DPI portal, open Lablo’s products, and set ${product} for ${country} to ${price} ${period}. Samsung then holds it for three months; tell buyers of the change.`
+        : `Sign in to Paymentwall’s merchant area, open the Lablo project’s products, and set ${product} for ${country} to ${price} ${period}.`;
+    },
+    done: 'Done: it is set in the portal',
+    never: '—',
   },
   reveal: {
     show: 'Show the code',
@@ -367,6 +402,10 @@ export const WORDS = {
       ...((notes.firstWeb ?? 0) > 0 ? ['This is the book’s first website price: from now the website reads its prices only from this book and ignores LABLO_WEB_PRICES.'] : []),
       ...((notes.opensSale ?? 0) > 0 ? ['No website price is live at its start: this opens the sale on lablo.net (/buy and the home page’s prices).'] : []),
       ...((notes.endsSale ?? 0) > 0 ? ['This is the last live website price: ending it stops the sale on lablo.net (/buy answers “not found”).'] : []),
+      // The store portals (step 94e3): warnings, never refusals.
+      ...((notes.samsungWait ?? 0) > 0 ? [`Samsung holds a price for three months: this country and product’s Samsung price was last set in its portal under three months before this start. The first allowed day is ${dayText(notes.samsungWait ?? 0)} (Cairo).`] : []),
+      ...((notes.samsungUs ?? 0) > 0 ? ['A Samsung price for the US needs Samsung’s OK before it is set in the portal: ask them first.'] : []),
+      ...((notes.portalBack ?? 0) > 0 ? ['Its store portal task is ticked, so the portal still holds this price: change it there by hand too.'] : []),
       ...((notes.blockedTvs ?? 0) > 0 ? [`${notes.blockedTvs} of its TVs ${notes.blockedTvs === 1 ? 'is' : 'are'} blocked on ${notes.blockedTvs === 1 ? 'its' : 'their'} own: ${notes.blockedTvs === 1 ? 'it answers' : 'they answer'} “blocked” after an unfreeze too.`] : []),
     ],
     receipt: (at: string): string => `Receipt: erased ${at.slice(0, 16).replace('T', ' ')} UTC. A TV that still holds the Lablo code can make the household again.`,

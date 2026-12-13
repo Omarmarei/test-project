@@ -174,8 +174,9 @@ describe('the Origin check on every action', () => {
     const names = Object.keys(actions);
     // 30, step 94c3b's block, unblock, freeze and unfreeze (a preview and a write each), step 94c5's Close,
     // step 94d2's batch make and close (a preview and a write each) and the code's reveal, and step
-    // 94d3's key rotation (a preview and a write), and step 94e2's five price writes (a preview and a write each).
-    expect(names.length).toBe(56);
+    // 94d3's key rotation (a preview and a write), step 94e2's five price writes (a preview and a write each),
+    // and step 94e3's portal tick (a preview and a write).
+    expect(names.length).toBe(58);
     // A live, stepped-up session: only the Origin can refuse.
     for (const origin of [EVIL, null, `${SITE.origin}/`, 'http://joudy.lablo.example']) {
       request.origin = origin;

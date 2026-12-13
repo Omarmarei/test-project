@@ -813,7 +813,7 @@ test('a batch made, a code shown after a step-up, its CSV downloaded and its car
   expect(problems).toEqual([]);
 });
 
-test('the prices page: the book’s first website price, with its warnings, and a floor refused (step 94e2)', async ({ page, context }, info) => {
+test('the prices page: the book’s first website price, with its warnings, a floor refused, and an LG price’s portal task ticked (steps 94e2, 94e3)', async ({ page, context }, info) => {
   expect(recovery).toHaveLength(10);
   if (app === null) throw new Error('the walk test keeps the authenticator app’s key');
   const key = app;
@@ -848,11 +848,11 @@ test('the prices page: the book’s first website price, with its warnings, and 
   await form.locator('input[name="amount"]').fill('12.99');
   const change = page.getByTestId('price-change');
   await change.getByRole('button', { name: words.change }).click();
-  await expect(page.getByTestId('price-change-counts')).toHaveText(WORDS.deskWrite.counts({ closed: 0, added: 1 }, false, 'priceChange'));
+  await expect(page.getByTestId('price-change-counts')).toHaveText(WORDS.deskWrite.counts({ closed: 0, added: 1, tasks: 0 }, false, 'priceChange'));
   await expect(page.getByTestId('price-change-note')).toHaveText(WORDS.deskWrite.notes({ firstWeb: 1, opensSale: 1 }));
   await change.getByRole('textbox').fill('The launch price');
   await change.getByRole('button', { name: WORDS.deskWrite.confirm }).click();
-  await expect(change.getByRole('status')).toHaveText(WORDS.deskWrite.counts({ closed: 0, added: 1 }, true, 'priceChange'));
+  await expect(change.getByRole('status')).toHaveText(WORDS.deskWrite.counts({ closed: 0, added: 1, tasks: 0 }, true, 'priceChange'));
   // The page reloads its data: the price in the website's column, the book in charge, the copy form gone.
   await expect(page.getByTestId('price-switch')).toHaveText(words.inCharge);
   const row = page.getByTestId('prices').locator('tbody tr');
@@ -879,17 +879,56 @@ test('the prices page: the book’s first website price, with its warnings, and 
   await page.getByTestId('floor-set').getByRole('button', { name: words.floorSet }).click();
   await expect(page.getByTestId('floor-set').getByRole('status')).toHaveText(WORDS.deskWrite.floorHigh);
   await expect(page.getByTestId('price-floors').locator('tbody tr').first()).toHaveText([words.products.one, '3.00', words.floorDefault].join(''));
+  await expect(page.getByTestId('prices-to-portal')).toHaveText(words.toPortal(0));
   await shot(page, info, '20-prices');
 
-  const audit = await ownerRows(`SELECT "action" AS "action", "outcome" AS "outcome", "reason" AS "reason" FROM "AdminAudit" WHERE "action" LIKE 'price.%' ORDER BY "id"`);
+  // Step 94e3: an LG price for Saudi Arabia makes a store portal task, set there by hand and ticked done.
+  await form.locator('select[name="channel"]').selectOption('lg');
+  await form.locator('input[name="country"]').fill('sa');
+  await form.locator('input[name="currency"]').fill('sar');
+  await form.locator('input[name="amount"]').fill('60.00');
+  await form.locator('input[name="usd"]').fill('16.00');
+  await change.getByRole('button', { name: words.change }).click();
+  await expect(page.getByTestId('price-change-counts')).toHaveText(WORDS.deskWrite.counts({ closed: 0, added: 1, tasks: 1 }, false, 'priceChange'));
+  await change.getByRole('textbox').fill('LG in Saudi Arabia');
+  await change.getByRole('button', { name: WORDS.deskWrite.confirm }).click();
+  await expect(change.getByRole('status')).toHaveText(WORDS.deskWrite.counts({ closed: 0, added: 1, tasks: 1 }, true, 'priceChange'));
+  await expect(page.getByTestId('prices-to-portal')).toHaveText(words.toPortal(1));
+  await page.getByTestId('prices-to-portal').click();
+  await expect(page).toHaveURL(/\/portal$/);
+  const task = page.getByTestId('portal-open').locator('tbody tr');
+  await expect(task).toHaveCount(1);
+  await expect(task.locator('td').nth(0)).toHaveText(WORDS.portal.stores.lg ?? '');
+  await expect(task.locator('td').nth(5)).toContainText('set One (1 TV) for SA to 60.00 SAR (US$16.00)');
+  await expect(task.getByRole('link', { name: WORDS.portal.linkText.lg ?? '' })).toHaveAttribute('href', WORDS.portal.links.lg ?? '');
+  await shot(page, info, '21-portal');
+  const tick = task.locator('[data-testid^="portal-done-"]');
+  await tick.getByRole('button', { name: WORDS.portal.done }).click();
+  await expect(tick.getByTestId(/-counts$/)).toHaveText(WORDS.deskWrite.counts({ tasks: 1 }, false, 'portalDone'));
+  await tick.getByRole('textbox').fill('Set in Paymentwall');
+  await tick.getByRole('button', { name: WORDS.deskWrite.confirm }).click();
+  // The page reloads: nothing left to set, and the task under "Ticked lately".
+  await expect(page.getByTestId('portal-none')).toHaveText(WORDS.portal.none);
+  await expect(page.getByTestId('portal-done').locator('tbody tr')).toHaveCount(1);
+  await expect(page.getByTestId('portal-done').locator('tbody tr td').nth(5)).toHaveText(WORDS.portal.never);
+
+  const audit = await ownerRows(`SELECT "action" AS "action", "outcome" AS "outcome", "reason" AS "reason" FROM "AdminAudit" WHERE "action" LIKE 'price.%' OR "action" LIKE 'portal.%' ORDER BY "id"`);
   expect(audit).toStrictEqual([
     { action: 'price.change', outcome: 'start', reason: 'The launch price' },
     { action: 'price.change', outcome: 'ok', reason: 'The launch price' },
     { action: 'price.country', outcome: 'start', reason: 'Codes sold for Saudi Arabia' },
     { action: 'price.country', outcome: 'ok', reason: 'Codes sold for Saudi Arabia' },
+    { action: 'price.change', outcome: 'start', reason: 'LG in Saudi Arabia' },
+    { action: 'price.change', outcome: 'ok', reason: 'LG in Saudi Arabia' },
+    { action: 'portal.done', outcome: 'start', reason: 'Set in Paymentwall' },
+    { action: 'portal.done', outcome: 'ok', reason: 'Set in Paymentwall' },
   ]);
-  const prices = await mainRows(`SELECT "product" AS "product", "channel" AS "channel", "country" AS "country", "amount" AS "amount", "validTo" AS "validTo" FROM "PriceBook"`);
-  expect(prices).toStrictEqual([{ product: 'one', channel: 'web', country: '*', amount: '12.99', validTo: null }]);
+  const prices = await mainRows(`SELECT "product" AS "product", "channel" AS "channel", "country" AS "country", "amount" AS "amount", "validTo" AS "validTo" FROM "PriceBook" ORDER BY "channel" DESC`);
+  expect(prices).toStrictEqual([
+    { product: 'one', channel: 'web', country: '*', amount: '12.99', validTo: null },
+    { product: 'one', channel: 'lg', country: 'SA', amount: '60.00', validTo: null },
+  ]);
+  expect(await mainRows(`SELECT "channel" AS "channel", "country" AS "country", "doneAt" IS NOT NULL AS "done" FROM "PortalTask"`)).toStrictEqual([{ channel: 'lg', country: 'SA', done: true }]);
   expect(await mainRows(`SELECT "product" AS "product" FROM "PriceFloor"`)).toStrictEqual([]);
   expect(problems).toEqual([]);
 });

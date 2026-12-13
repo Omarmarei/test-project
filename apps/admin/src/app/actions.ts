@@ -139,6 +139,11 @@ export const priceCopyPreviewAction = guardedAction('session', 'price.copy.previ
 
 export const priceCopyAction = guardedAction('write', 'price.copy', ({ deps, session }, input) => doWrite('priceCopy', deps, session, panelMainDb(), input));
 
+// The portal checklist (step 94e3): a task ticked when its price is set in LG's or Samsung's portal.
+export const portalDonePreviewAction = guardedAction('session', 'portal.done.preview', ({ deps }, input) => previewWrite('portalDone', panelMainDb(), input, deps.now));
+
+export const portalDoneAction = guardedAction('write', 'portal.done', ({ deps, session }, input) => doWrite('portalDone', deps, session, panelMainDb(), input));
+
 // A reveal of a code: a fresh step-up, and an audit row by the batch and the code's number.
 export const voucherRevealAction = guardedAction('write', 'voucher.reveal', ({ deps, session }, input) => revealCode(deps, session, panelMainDb(), panelSealKeys(), input));
 

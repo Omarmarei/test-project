@@ -1,5 +1,5 @@
-import type { MainDb } from '@lablo/web/admin';
-import { cairoText, cairoTime, createMainDb } from '@lablo/web/admin';
+import type { MainDb, PortalTaskListed } from '@lablo/web/admin';
+import { cairoDayAfterMonths, cairoText, cairoTime, CountChanged, createMainDb, portalDoneIn, portalDoneScope, portalTasks } from '@lablo/web/admin';
 import { PrismaPg } from '@prisma/adapter-pg';
 import pg from 'pg';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, inject, it, vi } from 'vitest';
@@ -169,26 +169,26 @@ describe('Cairo time (review line 11)', () => {
 describe('a new price (step 94e2)', () => {
   it('writes the book’s first website price as lablo_admin: the preview’s counts and warnings, then the row and its audit', async () => {
     const target = { ...FORM, note: 'launch' };
-    expect(await actions.priceChangePreviewAction({ target })).toStrictEqual({ ok: true, counts: { closed: 0, added: 1 }, alone: [], notes: { firstWeb: 1, opensSale: 1 } });
-    expect(await actions.priceChangeAction({ target, counts: { closed: 0, added: 1 }, reason: REASON })).toStrictEqual({ ok: true, counts: { closed: 0, added: 1 }, alone: [] });
+    expect(await actions.priceChangePreviewAction({ target })).toStrictEqual({ ok: true, counts: { closed: 0, added: 1, tasks: 0 }, alone: [], notes: { firstWeb: 1, opensSale: 1 } });
+    expect(await actions.priceChangeAction({ target, counts: { closed: 0, added: 1, tasks: 0 }, reason: REASON })).toStrictEqual({ ok: true, counts: { closed: 0, added: 1, tasks: 0 }, alone: [] });
     expect(await book()).toStrictEqual(['* one web 12.99 USD 12.99 2026-12-13T09:00→open']);
     const id = await idOf('*', 'one', 'web');
     const audit = await auditRows();
     expect(audit.map((row) => `${row.action} ${row.outcome} ${row.target}`)).toStrictEqual([`price.change start price ${id} one web * 12.99 USD (US$12.99)`, `price.change ok price ${id} one web * 12.99 USD (US$12.99)`]);
-    expect(audit[1]).toMatchObject({ reason: REASON, sessionHash: secretHash(cookie), before: { counts: { closed: 0, added: 1 } }, after: { counts: { closed: 0, added: 1 } } });
+    expect(audit[1]).toMatchObject({ reason: REASON, sessionHash: secretHash(cookie), before: { counts: { closed: 0, added: 1, tasks: 0 } }, after: { counts: { closed: 0, added: 1, tasks: 0 } } });
     // A second website price warns of neither: the book is in charge and a website price is live.
-    expect(await actions.priceChangePreviewAction({ target: { ...FORM, product: 'home', amount: '24.99' } })).toStrictEqual({ ok: true, counts: { closed: 0, added: 1 }, alone: [], notes: {} });
-    // A store price says nothing of the website's sale.
+    expect(await actions.priceChangePreviewAction({ target: { ...FORM, product: 'home', amount: '24.99' } })).toStrictEqual({ ok: true, counts: { closed: 0, added: 1, tasks: 0 }, alone: [], notes: {} });
+    // A store price says nothing of the website's sale (and makes a portal task, step 94e3).
     await owner.priceBook.deleteMany({});
-    expect(await actions.priceChangePreviewAction({ target: { ...FORM, channel: 'lg' } })).toStrictEqual({ ok: true, counts: { closed: 0, added: 1 }, alone: [], notes: {} });
+    expect(await actions.priceChangePreviewAction({ target: { ...FORM, channel: 'lg' } })).toStrictEqual({ ok: true, counts: { closed: 0, added: 1, tasks: 1 }, alone: [], notes: {} });
   });
 
   it('closes the live price at a new one’s start, returns after a price test, and refuses a scheduled price inside a period', async () => {
     await priced();
     // A new price from tomorrow 11:00 Cairo: today's closes there.
-    expect(await priced({ amount: '14.99', from: cairoField(DAY) })).toStrictEqual({ ok: true, counts: { closed: 1, added: 1 }, alone: [] });
+    expect(await priced({ amount: '14.99', from: cairoField(DAY) })).toStrictEqual({ ok: true, counts: { closed: 1, added: 1, tasks: 0 }, alone: [] });
     // A week's test at 9.99 from the day after: 14.99 closes at its start and comes back at its end.
-    expect(await priced({ amount: '9.99', from: cairoField(2 * DAY), to: cairoField(9 * DAY), note: 'test' })).toStrictEqual({ ok: true, counts: { closed: 1, added: 2 }, alone: [] });
+    expect(await priced({ amount: '9.99', from: cairoField(2 * DAY), to: cairoField(9 * DAY), note: 'test' })).toStrictEqual({ ok: true, counts: { closed: 1, added: 2, tasks: 0 }, alone: [] });
     expect(await book()).toStrictEqual([
       '* one web 12.99 USD 12.99 2026-12-13T09:00→2026-12-14T09:00',
       '* one web 14.99 USD 14.99 2026-12-14T09:00→2026-12-15T09:00',
@@ -207,11 +207,11 @@ describe('a new price (step 94e2)', () => {
   it('writes nothing when the live price changed after the preview, and audits the refusal', async () => {
     await priced();
     const target = { ...FORM, amount: '14.99', from: cairoField(DAY) };
-    expect(await actions.priceChangePreviewAction({ target })).toMatchObject({ ok: true, counts: { closed: 1, added: 1 } });
+    expect(await actions.priceChangePreviewAction({ target })).toMatchObject({ ok: true, counts: { closed: 1, added: 1, tasks: 0 } });
     // Behind the preview's back the live price is ended.
     await owner.priceBook.updateMany({ data: { validTo: new Date(START + HOUR) } });
     mark = BigInt((await adminOwner.query<{ id: string }>('SELECT max("id")::text AS id FROM "AdminAudit"')).rows[0]?.id ?? '0');
-    expect(await actions.priceChangeAction({ target, counts: { closed: 1, added: 1 }, reason: REASON })).toStrictEqual({ ok: false, reason: 'changed' });
+    expect(await actions.priceChangeAction({ target, counts: { closed: 1, added: 1, tasks: 0 }, reason: REASON })).toStrictEqual({ ok: false, reason: 'changed' });
     expect(await book()).toStrictEqual(['* one web 12.99 USD 12.99 2026-12-13T09:00→2026-12-13T10:00']);
     expect((await auditRows()).map((row) => `${row.action} ${row.outcome}`)).toStrictEqual(['price.change start', 'price.change refused']);
     expect((await auditRows())[1]?.after).toStrictEqual({ changed: 'closed', expected: 1, found: 0 });
@@ -359,28 +359,154 @@ describe('copy from LABLO_WEB_PRICES (step 94e2)', () => {
   });
 });
 
+describe('the store portals (step 94e3)', () => {
+  /** The tasks as `channel country product amount currency open|done`, by their price's start, then channel. */
+  async function tasks(): Promise<string[]> {
+    const rows = await owner.portalTask.findMany({ include: { price: true }, orderBy: [{ price: { validFrom: 'asc' } }, { channel: 'asc' }] });
+    return rows.map((task) => {
+      expect([task.channel, task.country, task.product, task.createdAt.getTime()]).toStrictEqual([task.price.channel, task.price.country, task.price.product, START]);
+      return `${task.channel} ${task.country} ${task.product} ${task.price.amount} ${task.price.currency} ${task.doneAt === null ? 'open' : 'done'}`;
+    });
+  }
+  /** A task's id by its price's channel, country and start. */
+  async function taskOf(channel: string, country: string, from: number = START): Promise<string> {
+    const task = await owner.portalTask.findFirst({ where: { channel, country, price: { validFrom: new Date(from) } }, select: { id: true } });
+    if (task === null) throw new Error(`no task ${channel} ${country}`);
+    return task.id;
+  }
+  /** A task ticked through the preview and the do. */
+  async function ticked(id: string): Promise<unknown> {
+    const preview = await actions.portalDonePreviewAction({ target: { id } });
+    if (typeof preview !== 'object' || preview === null || !('ok' in preview) || !preview.ok) return preview;
+    return actions.portalDoneAction({ target: { id }, counts: preview.counts, reason: REASON });
+  }
+  const notesOf = async (form: Form): Promise<unknown> => {
+    const preview = await actions.priceChangePreviewAction({ target: { ...FORM, channel: 'samsung', ...form } });
+    return typeof preview === 'object' && preview !== null && 'notes' in preview ? preview.notes : preview;
+  };
+
+  it('makes a task for each LG or Samsung row a price adds (a price test’s return too), none for the website’s, and checks the count', async () => {
+    expect(await priced()).toStrictEqual({ ok: true, counts: { closed: 0, added: 1, tasks: 0 }, alone: [] });
+    expect(await priced({ channel: 'lg', country: 'SA', currency: 'SAR', amount: '60.00', usd: '16.00' })).toStrictEqual({ ok: true, counts: { closed: 0, added: 1, tasks: 1 }, alone: [] });
+    expect(await priced({ channel: 'samsung' })).toStrictEqual({ ok: true, counts: { closed: 0, added: 1, tasks: 1 }, alone: [] });
+    // A week's Samsung test: its own row and the return to 12.99 after it, each set in the portal.
+    expect(await priced({ channel: 'samsung', amount: '9.99', from: cairoField(DAY), to: cairoField(8 * DAY) })).toStrictEqual({ ok: true, counts: { closed: 1, added: 2, tasks: 2 }, alone: [] });
+    expect(await tasks()).toStrictEqual(['lg SA one 60.00 SAR open', 'samsung * one 12.99 USD open', 'samsung * one 9.99 USD open', 'samsung * one 12.99 USD open']);
+    // A do whose tasks count isn't the preview's writes nothing, and the audit says why.
+    const target = { ...FORM, channel: 'lg', product: 'home', amount: '24.99' };
+    expect(await actions.priceChangePreviewAction({ target })).toMatchObject({ ok: true, counts: { closed: 0, added: 1, tasks: 1 } });
+    mark = BigInt((await adminOwner.query<{ id: string }>('SELECT max("id")::text AS id FROM "AdminAudit"')).rows[0]?.id ?? '0');
+    expect(await actions.priceChangeAction({ target, counts: { closed: 0, added: 1, tasks: 0 }, reason: REASON })).toStrictEqual({ ok: false, reason: 'changed' });
+    expect((await auditRows()).map((row) => row.outcome)).toStrictEqual(['start', 'refused']);
+    expect((await auditRows())[1]?.after).toStrictEqual({ changed: 'tasks', expected: 0, found: 1 });
+    expect(await owner.priceBook.count({ where: { product: 'home' } })).toBe(0);
+    expect(await tasks()).toHaveLength(4);
+  });
+
+  it('lists the open tasks of prices live or scheduled, ticks one once with its audit, and refuses a stale tick', async () => {
+    await priced({ channel: 'samsung', from: cairoField(DAY) });
+    await priced({ channel: 'lg', country: 'SA', currency: 'SAR', amount: '60.00', usd: '16.00' });
+    // A cancelled price's task and an ended one's leave the open list: nothing is left to set.
+    await priced({ channel: 'lg', country: 'AE', currency: 'AED', amount: '60.00', usd: '16.34', from: cairoField(2 * DAY) });
+    await priced({ channel: 'lg', country: 'EG', currency: 'EGP', amount: '700.00', usd: '14.07' });
+    // AE's is cancelled (its end is its start, still ahead); a minute on, EG's ends (its end has passed).
+    expect(await actions.priceEndAction({ target: { id: await idOf('AE', 'one', 'lg', START + 2 * DAY) }, counts: { prices: 1 }, reason: REASON })).toMatchObject({ ok: true });
+    clock += 60_000;
+    expect(await actions.priceEndAction({ target: { id: await idOf('EG', 'one', 'lg') }, counts: { prices: 1 }, reason: REASON })).toMatchObject({ ok: true });
+    const sa = await taskOf('lg', 'SA');
+    const samsung = await taskOf('samsung', '*', START + DAY);
+    const list = async (): Promise<{ open: string[]; done: string[] }> => {
+      const found = await portalTasks(panel, clock);
+      const line = (task: PortalTaskListed): string => `${task.channel} ${task.country} ${task.price.amount} ${task.price.usd} ${task.doneAt?.getTime() ?? 'open'} ${task.nextChange ?? '-'}`;
+      return { open: found.open.map(line), done: found.done.map(line) };
+    };
+    // Oldest start first: SA's LG price is live now, Samsung's from tomorrow.
+    expect(await list()).toStrictEqual({ open: ['lg SA 60.00 16.00 open -', 'samsung * 12.99 12.99 open -'], done: [] });
+    expect(await actions.portalDonePreviewAction({ target: { id: sa } })).toStrictEqual({ ok: true, counts: { tasks: 1 }, alone: [] });
+    expect(await ticked(sa)).toStrictEqual({ ok: true, counts: { tasks: 1 }, alone: [] });
+    expect(await ticked(sa)).toStrictEqual({ ok: false, reason: 'already' });
+    const saPrice = (await owner.portalTask.findUniqueOrThrow({ where: { id: sa } })).priceId;
+    expect((await auditRows()).filter((row) => row.action === 'portal.done').map((row) => `${row.outcome} ${row.target}`)).toStrictEqual([`start portal task ${sa} lg SA one price ${saPrice}`, `ok portal task ${sa} lg SA one price ${saPrice}`]);
+    // Ticked behind a preview's back: the do reads it ticked and writes nothing; ticked between the
+    // do's read and its transaction, the transaction finds nothing open and throws.
+    expect(await actions.portalDonePreviewAction({ target: { id: samsung } })).toMatchObject({ ok: true });
+    const stale = await portalDoneScope(panel, samsung);
+    await owner.portalTask.update({ where: { id: samsung }, data: { doneAt: new Date(START + HOUR) } });
+    expect(await actions.portalDoneAction({ target: { id: samsung }, counts: { tasks: 1 }, reason: REASON })).toStrictEqual({ ok: false, reason: 'already' });
+    if (stale === null || stale === 'already') throw new Error('the task was open');
+    await expect(panel.$transaction((tx) => portalDoneIn(tx, stale, clock, 1))).rejects.toThrow(CountChanged);
+    expect((await owner.portalTask.findUniqueOrThrow({ where: { id: samsung } })).doneAt?.getTime()).toBe(START + HOUR);
+    // Ticked, latest first; a Samsung tick says when its price may change again (three months, in Cairo days).
+    expect(await list()).toStrictEqual({ open: [], done: [`samsung * 12.99 12.99 ${START + HOUR} 20270313`, `lg SA 60.00 16.00 ${START + 60_000} -`] });
+    expect(await actions.portalDonePreviewAction({ target: { id: 'n'.repeat(22) } })).toStrictEqual({ ok: false, reason: 'not-found' });
+    for (const target of [{ id: 'not an id' }, { id: 12 }, {}]) expect(await actions.portalDonePreviewAction({ target }), JSON.stringify(target)).toStrictEqual({ ok: false, reason: 'bad-input' });
+  });
+
+  it('warns of a Samsung price inside three months of its key’s last tick with the first allowed day, and of a US one; neither refuses', async () => {
+    // Three calendar months in Cairo days, the month's last day when it is shorter.
+    expect(cairoDayAfterMonths(START, 3)).toStrictEqual({ day: 20270313, from: cairoTime('2027-03-13T00:00') });
+    expect(cairoDayAfterMonths(Date.UTC(2026, 10, 30, 10), 3).day).toBe(20270228);
+    expect(cairoDayAfterMonths(Date.UTC(2026, 11, 31, 23), 3).day).toBe(20270401);
+    await priced({ channel: 'samsung', country: 'SA', currency: 'SAR', amount: '49.00', usd: '13.07' });
+    const sa = { country: 'SA', currency: 'SAR', amount: '45.00', usd: '12.00' };
+    // Its task is open: nothing set in the portal yet, so no wait.
+    expect(await notesOf({ ...sa, from: cairoField(DAY) })).toStrictEqual({});
+    await ticked(await taskOf('samsung', 'SA'));
+    expect(await notesOf({ ...sa, from: cairoField(DAY) })).toStrictEqual({ samsungWait: 20270313 });
+    expect(await notesOf({ ...sa, from: '2027-03-12T23:59' })).toStrictEqual({ samsungWait: 20270313 });
+    expect(await notesOf({ ...sa, from: '2027-03-13T00:00' })).toStrictEqual({});
+    // Another country's or product's Samsung price, or the same key on LG, isn't held.
+    expect(await notesOf({ country: 'AE', currency: 'AED', amount: '45.00', usd: '12.25', from: cairoField(DAY) })).toStrictEqual({});
+    expect(await notesOf({ ...sa, product: 'home', amount: '90.00', usd: '24.00', from: cairoField(DAY) })).toStrictEqual({});
+    expect(await notesOf({ ...sa, channel: 'lg', from: cairoField(DAY) })).toStrictEqual({});
+    // The latest tick counts: a later price's task ticked ten days on moves the day to 23 March.
+    await priced({ channel: 'samsung', ...sa, from: '2027-04-01T00:00' });
+    // Its task still open doesn't hide the tick before it (an open task sorts first by `doneAt` descending).
+    expect(await notesOf({ ...sa, amount: '40.00', usd: '10.67', from: cairoField(DAY), to: cairoField(2 * DAY) })).toStrictEqual({ samsungWait: 20270313 });
+    await owner.portalTask.update({ where: { id: await taskOf('samsung', 'SA', cairoTime('2027-04-01T00:00') ?? 0) }, data: { doneAt: new Date(START + 10 * DAY) } });
+    expect(await notesOf({ ...sa, amount: '40.00', usd: '10.67', from: '2027-03-20T00:00', to: '2027-03-25T00:00' })).toStrictEqual({ samsungWait: 20270323 });
+    // A US price asks for Samsung's OK; it is still written, with its task.
+    expect(await notesOf({ country: 'US' })).toStrictEqual({ samsungUs: 1 });
+    expect(await priced({ channel: 'samsung', country: 'US' })).toStrictEqual({ ok: true, counts: { closed: 0, added: 1, tasks: 1 }, alone: [] });
+    expect(await priced({ channel: 'samsung', ...sa, from: cairoField(DAY), to: cairoField(2 * DAY) })).toMatchObject({ ok: true, counts: { tasks: 2 } });
+  });
+
+  it('warns when ending a store price whose task is ticked: the portal still holds it', async () => {
+    await priced({ channel: 'lg', country: 'SA', currency: 'SAR', amount: '60.00', usd: '16.00' });
+    const id = await idOf('SA', 'one', 'lg');
+    expect(await actions.priceEndPreviewAction({ target: { id } })).toStrictEqual({ ok: true, counts: { prices: 1 }, alone: [], notes: {} });
+    await ticked(await taskOf('lg', 'SA'));
+    expect(await actions.priceEndPreviewAction({ target: { id } })).toStrictEqual({ ok: true, counts: { prices: 1 }, alone: [], notes: { portalBack: 1 } });
+  });
+});
+
 describe('every price write (step 94e2)', () => {
   it('without a fresh step-up is refused with a refused audit row and nothing written; the previews still answer', async () => {
     await priced();
+    await priced({ channel: 'lg' });
     const id = await idOf('*', 'one', 'web');
+    const task = (await owner.portalTask.findFirstOrThrow({ select: { id: true } })).id;
     mark = BigInt((await adminOwner.query<{ id: string }>('SELECT max("id")::text AS id FROM "AdminAudit"')).rows[0]?.id ?? '0');
     const before = await book();
     clock += STEP_UP_MS;
     const writes = [
-      actions.priceChangeAction({ target: { ...FORM, amount: '14.99' }, counts: { closed: 1, added: 1 }, reason: REASON }),
+      actions.priceChangeAction({ target: { ...FORM, amount: '14.99' }, counts: { closed: 1, added: 1, tasks: 0 }, reason: REASON }),
       actions.priceEndAction({ target: { id }, counts: { prices: 1 }, reason: REASON }),
       actions.priceCountryAction({ target: { country: 'SA', lock: true, qrOnly: false }, counts: { countries: 1 }, reason: REASON }),
       actions.priceFloorAction({ target: { product: 'one', usd: '1.00' }, counts: { floors: 1 }, reason: REASON }),
       actions.priceCopyAction({ target: { value: '{}', rates: '' }, counts: { prices: 0, countries: 0 }, reason: REASON }),
+      actions.portalDoneAction({ target: { id: task }, counts: { tasks: 1 }, reason: REASON }),
     ];
     for (const answer of await Promise.all(writes)) expect(answer).toStrictEqual({ ok: false, refused: 'stepup' });
     expect(await book()).toStrictEqual(before);
     expect(await owner.priceFloor.count()).toBe(0);
     expect(await owner.priceCountry.count({ where: { country: 'SA' } })).toBe(0);
+    expect(await owner.portalTask.count({ where: { doneAt: { not: null } } })).toBe(0);
     expect((await auditRows()).map((row) => `${row.action} ${row.outcome} ${row.reason}`).sort()).toStrictEqual(
-      ['price.change refused stepup', 'price.end refused stepup', 'price.country refused stepup', 'price.floor refused stepup', 'price.copy refused stepup'].sort(),
+      ['price.change refused stepup', 'price.end refused stepup', 'price.country refused stepup', 'price.floor refused stepup', 'price.copy refused stepup', 'portal.done refused stepup'].sort(),
     );
     expect(await actions.priceEndPreviewAction({ target: { id } })).toMatchObject({ ok: true });
+    expect(await actions.portalDonePreviewAction({ target: { id: task } })).toMatchObject({ ok: true });
   });
 
   it('the panel’s role can’t delete a price, edit one but its end, or write a portal task’s price (42501)', async () => {
@@ -389,6 +515,7 @@ describe('every price write (step 94e2)', () => {
     await expect(panel.priceBook.deleteMany({ where: { id } })).rejects.toThrow(/permission denied/);
     await expect(panel.priceBook.updateMany({ where: { id }, data: { amount: '1.00' } })).rejects.toThrow(/permission denied/);
     await expect(panel.priceFloor.deleteMany({})).rejects.toThrow(/permission denied/);
+    await expect(panel.portalTask.deleteMany({})).rejects.toThrow(/permission denied/);
     expect(await book()).toStrictEqual(['* one web 12.99 USD 12.99 2026-12-13T09:00→open']);
   });
 });

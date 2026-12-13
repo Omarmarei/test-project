@@ -91,6 +91,35 @@ export function cairoText(at: Date | number): string {
   return `${new Date(cairoWall(typeof at === 'number' ? at : at.getTime())).toISOString().slice(0, 16).replace('T', ' ')} Cairo`;
 }
 
+/**
+ * The Cairo day `months` calendar months after `at`'s Cairo day (the month's last day when it is
+ * shorter: 30 November → 28 February), as `YYYYMMDD`, and the instant it starts in Cairo.
+ */
+export function cairoDayAfterMonths(at: number, months: number): { readonly day: number; readonly from: number } {
+  const wall = new Date(cairoWall(at));
+  const month = wall.getUTCMonth() + months;
+  const year = wall.getUTCFullYear() + Math.floor(month / 12);
+  const inYear = month % 12;
+  const date = Math.min(wall.getUTCDate(), new Date(Date.UTC(year, inYear + 1, 0)).getUTCDate());
+  const text = `${year}-${String(inYear + 1).padStart(2, '0')}-${String(date).padStart(2, '0')}T00:00`;
+  return { day: year * 10_000 + (inYear + 1) * 100 + date, from: cairoTime(text) ?? Date.UTC(year, inYear, date) };
+}
+
+// --- The store portals (step 94e3) -------------------------------------------------------------------
+
+/** The channels whose prices are set by hand in a portal: LG's in Paymentwall's merchant area, Samsung's in its DPI portal. */
+export const PORTAL_CHANNELS = ['lg', 'samsung'] as const;
+export const isPortalChannel = (channel: string): boolean => (PORTAL_CHANNELS as readonly string[]).includes(channel);
+
+/** Samsung holds a price for three months after a change (Lablo-docs research 06-pricing §4.13). */
+export const SAMSUNG_HOLD_MONTHS = 3;
+
+/** The first day a Samsung price of (`country`, `product`) may change: three months after its last ticked portal task; null with none ticked. */
+async function samsungWait(client: PrismaClient | MainTx, country: string, product: string): Promise<{ readonly day: number; readonly from: number } | null> {
+  const last = await client.portalTask.findFirst({ where: { channel: 'samsung', country, product, doneAt: { not: null } }, orderBy: { doneAt: 'desc' }, select: { doneAt: true } });
+  return last === null || last.doneAt === null ? null : cairoDayAfterMonths(last.doneAt.getTime(), SAMSUNG_HOLD_MONTHS);
+}
+
 // --- The list ------------------------------------------------------------------------------------
 
 /** A row of the book as the page shows it. */
@@ -170,8 +199,12 @@ export interface PricePlan {
 /** Why the book refuses a write, with nothing written. */
 export type PriceRefusal = 'past-date' | 'overlap' | 'under-floor' | 'two-currencies' | 'no-base' | 'floor-low' | 'floor-high' | 'no-lg' | 'already' | 'no-rate';
 
-/** What a new price changes: the row it closes (0 or 1), and the rows it adds (its own, and the closed row's copy after a period). */
-export type PriceChangeCounts = { readonly closed: number; readonly added: number };
+/**
+ * What a new price changes: the row it closes (0 or 1), the rows it adds (its own, and the closed
+ * row's copy after a period), and the portal tasks it makes (one per `lg` or `samsung` row added,
+ * step 94e3).
+ */
+export type PriceChangeCounts = { readonly closed: number; readonly added: number; readonly tasks: number };
 
 /** A new price's scope: the rows it writes, what it counts, and what the preview warns of. */
 export interface PriceChangeFound {
@@ -182,8 +215,15 @@ export interface PriceChangeFound {
   readonly close: { readonly id: string; readonly validTo: Date | null } | null;
   /** The closed row's copy from the period's end to its own end ("then back"). */
   readonly back: { readonly id: string; readonly currency: string; readonly amount: string; readonly usd: string; readonly validTo: Date | null; readonly note: string | null } | null;
+  /** The portal tasks' ids, one per row added on a store channel (its own, then the copy's). */
+  readonly taskIds: readonly string[];
   readonly counts: PriceChangeCounts;
-  /** `firstWeb`: the book's first `web` row (the website stops reading `LABLO_WEB_PRICES`); `opensSale`: no `web` row is live at its start, so it opens the sale. */
+  /**
+   * `firstWeb`: the book's first `web` row (the website stops reading `LABLO_WEB_PRICES`);
+   * `opensSale`: no `web` row is live at its start, so it opens the sale; `samsungWait`: a Samsung
+   * price starting before Samsung's three months from its key's last ticked task are up, the first
+   * allowed day as `YYYYMMDD`; `samsungUs`: a Samsung price for the US, which needs Samsung's OK.
+   */
   readonly notes: Readonly<Record<string, number>>;
 }
 
@@ -231,36 +271,48 @@ export async function priceChangeScope(client: PrismaClient, plan: PricePlan, no
     if ((await client.priceBook.findFirst({ where: { channel: 'web' }, select: { id: true } })) === null) notes.firstWeb = 1;
     if ((await client.priceBook.findFirst({ where: { channel: 'web', ...liveAt(from) }, select: { id: true } })) === null) notes.opensSale = 1;
   }
+  if (plan.channel === 'samsung') {
+    const wait = await samsungWait(client, plan.country, plan.product);
+    if (wait !== null && from < wait.from) notes.samsungWait = wait.day;
+    if (plan.country === 'US') notes.samsungUs = 1;
+  }
+  const id = newId();
+  const added = back === null ? 1 : 2;
+  const taskIds = isPortalChannel(plan.channel) ? Array.from({ length: added }, newId) : [];
   return {
     plan,
-    id: newId(),
+    id,
     from,
     close: live === undefined ? null : { id: live.id, validTo: live.validTo },
     back,
-    counts: { closed: live === undefined ? 0 : 1, added: back === null ? 1 : 2 },
+    taskIds,
+    counts: { closed: live === undefined ? 0 : 1, added, tasks: taskIds.length },
     notes,
   };
 }
 
 /**
- * Writes `found` in the caller's transaction: closes the row live at its start (only if its end is
- * still the one read), adds the new row and the closed row's copy after a period. Throws
- * `CountChanged` when a count differs from `expected`'s; the EXCLUDE refuses an overlap that a
- * write at the same moment made.
+ * Writes `found` in the caller's transaction at `now`: closes the row live at its start (only if
+ * its end is still the one read), adds the new row and the closed row's copy after a period, and a
+ * portal task for each row added on a store channel (step 94e3). Throws `CountChanged` when a count
+ * differs from `expected`'s; the EXCLUDE refuses an overlap that a write at the same moment made.
  */
-export async function priceChangeIn(tx: MainTx, found: PriceChangeFound, expected: PriceChangeCounts | null): Promise<PriceChangeCounts> {
+export async function priceChangeIn(tx: MainTx, found: PriceChangeFound, expected: PriceChangeCounts | null, now: number): Promise<PriceChangeCounts> {
   const { plan, from } = found;
   const closed = found.close === null ? 0 : (await tx.priceBook.updateMany({ where: { id: found.close.id, validTo: found.close.validTo }, data: { validTo: new Date(from) } })).count;
   if (expected !== null && expected.closed !== closed) throw new CountChanged('closed', expected.closed, closed);
   const key = { product: plan.product, channel: plan.channel, country: plan.country };
   await tx.priceBook.create({ data: { id: found.id, ...key, currency: plan.currency, amount: plan.amount, usd: plan.usd, validFrom: new Date(from), validTo: plan.to === null ? null : new Date(plan.to), note: plan.note } });
+  const rows = [found.id];
   if (found.back !== null && plan.to !== null) {
     const { id, ...copy } = found.back;
     await tx.priceBook.create({ data: { id, ...key, ...copy, validFrom: new Date(plan.to) } });
+    rows.push(id);
   }
-  const added = found.back === null ? 1 : 2;
-  if (expected !== null && expected.added !== added) throw new CountChanged('added', expected.added, added);
-  return { closed, added };
+  if (expected !== null && expected.added !== rows.length) throw new CountChanged('added', expected.added, rows.length);
+  const tasks = (await tx.portalTask.createMany({ data: found.taskIds.map((id, at) => ({ id, ...key, priceId: rows[at]!, createdAt: new Date(now) })) })).count;
+  if (expected !== null && expected.tasks !== tasks) throw new CountChanged('tasks', expected.tasks, tasks);
+  return { closed, added: rows.length, tasks };
 }
 
 // --- End or cancel a price -------------------------------------------------------------------------
@@ -275,7 +327,7 @@ export interface PriceEndFound {
   readonly endAt: Date;
   /** Its `validTo` as read. */
   readonly validTo: Date | null;
-  /** `endsSale`: the last live `web` row, so the website's sale goes off. */
+  /** `endsSale`: the last live `web` row, so the website's sale goes off; `portalBack`: a store row whose portal task is ticked, so the portal holds it until changed there (step 94e3). */
   readonly notes: Readonly<Record<string, number>>;
 }
 
@@ -295,6 +347,7 @@ export async function priceEndScope(client: PrismaClient, id: string, now: numbe
     if (row.product !== 'upgrade' && set.length > 0 && set.every((one) => one.product === 'upgrade')) return 'no-base';
     if ((await client.priceBook.count({ where: { channel: 'web', id: { not: id }, ...liveAt(now) } })) === 0) notes.endsSale = 1;
   }
+  if (isPortalChannel(row.channel) && (await client.portalTask.count({ where: { priceId: id, doneAt: { not: null } } })) > 0) notes.portalBack = 1;
   return { id, product: row.product, channel: row.channel, country: row.country, endAt: scheduled ? row.validFrom : new Date(now), validTo: row.validTo, notes };
 }
 
@@ -403,4 +456,73 @@ export async function priceCopyIn(tx: MainTx, found: PriceCopyFound, now: number
   for (const flags of found.countries) countries += await priceCountryIn(tx, flags, now);
   if (expected !== null && expected.countries !== countries) throw new CountChanged('countries', expected.countries, countries);
   return { prices: created.count, countries };
+}
+
+// --- The portal checklist (step 94e3) ------------------------------------------------------------------
+
+/** A portal task as the checklist shows it, with its price. */
+export interface PortalTaskListed {
+  readonly id: string;
+  readonly channel: string;
+  readonly country: string;
+  readonly product: string;
+  readonly createdAt: Date;
+  readonly doneAt: Date | null;
+  readonly price: { readonly id: string; readonly currency: string; readonly amount: string; readonly usd: string; readonly validFrom: Date; readonly validTo: Date | null; readonly note: string | null };
+  /** A ticked Samsung task: the first day its country and product's Samsung price may change again (`YYYYMMDD`). */
+  readonly nextChange: number | null;
+}
+
+/** The checklist: the open tasks of prices still live or scheduled (oldest start first), and the last `doneMax` ticked (latest first). */
+export interface PortalChecklist {
+  readonly open: readonly PortalTaskListed[];
+  readonly done: readonly PortalTaskListed[];
+}
+
+const TASK_FIELDS = { id: true, channel: true, country: true, product: true, createdAt: true, doneAt: true, price: { select: { id: true, currency: true, amount: true, usd: true, validFrom: true, validTo: true, note: true } } } as const;
+
+/**
+ * The portal checklist at `now`. A task whose price ended or was cancelled before it was ticked is
+ * left out of the open list: there is nothing left to set.
+ */
+export async function portalTasks(client: PrismaClient, now: number, doneMax = 20): Promise<PortalChecklist> {
+  const listed = (task: Omit<PortalTaskListed, 'price' | 'nextChange'> & { readonly price: Omit<PortalTaskListed['price'], 'usd'> & { readonly usd: unknown } }): PortalTaskListed => ({
+    ...task,
+    price: { ...task.price, usd: centsText(decimalCents(task.price.usd)) },
+    nextChange: task.channel === 'samsung' && task.doneAt !== null ? cairoDayAfterMonths(task.doneAt.getTime(), SAMSUNG_HOLD_MONTHS).day : null,
+  });
+  const open = await client.portalTask.findMany({ where: { doneAt: null }, select: TASK_FIELDS });
+  const done = await client.portalTask.findMany({ where: { doneAt: { not: null } }, orderBy: { doneAt: 'desc' }, take: doneMax, select: TASK_FIELDS });
+  const pending = (validFrom: Date, validTo: Date | null): boolean => validTo === null || (validTo.getTime() > now && validTo.getTime() !== validFrom.getTime());
+  return {
+    open: open
+      .filter((task) => pending(task.price.validFrom, task.price.validTo))
+      .sort((a, b) => a.price.validFrom.getTime() - b.price.validFrom.getTime() || a.createdAt.getTime() - b.createdAt.getTime())
+      .map(listed),
+    done: done.map(listed),
+  };
+}
+
+/** A task to tick: what the audit names. */
+export interface PortalTaskFound {
+  readonly id: string;
+  readonly channel: string;
+  readonly country: string;
+  readonly product: string;
+  readonly priceId: string;
+}
+
+/** Ticking task `id`: null when no task has the id; `already` when it is ticked. */
+export async function portalDoneScope(client: PrismaClient, id: string): Promise<PortalTaskFound | 'already' | null> {
+  const task = await client.portalTask.findUnique({ where: { id }, select: { channel: true, country: true, product: true, priceId: true, doneAt: true } });
+  if (task === null) return null;
+  if (task.doneAt !== null) return 'already';
+  return { id, channel: task.channel, country: task.country, product: task.product, priceId: task.priceId };
+}
+
+/** Ticks `found` at `now` in the caller's transaction, only if it is still open. Throws `CountChanged` when the count differs from `expected`. */
+export async function portalDoneIn(tx: MainTx, found: PortalTaskFound, now: number, expected: number | null): Promise<number> {
+  const tasks = (await tx.portalTask.updateMany({ where: { id: found.id, doneAt: null }, data: { doneAt: new Date(now) } })).count;
+  if (expected !== null && expected !== tasks) throw new CountChanged('tasks', expected, tasks);
+  return tasks;
 }
