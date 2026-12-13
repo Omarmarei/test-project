@@ -20,6 +20,10 @@
  * 4. **The daily totals** (step 94f2, `aggregateDays` in daily-stats.ts), after every deletion and
  *    within `statsMs`: the admin panel's counts per Cairo day.
  *
+ * Each run also notes what the admin panel can't see for itself (step 94f3, review line 9): the
+ * blob store's and the limiter's status, the mails Resend counted today against its caps (a UTC
+ * day: Resend's caps reset at 00:00 UTC), and the live config the site serves.
+ *
  * Each run is recorded in `JobRun('daily')` (job-run.ts): started, then ended with its counts or its
  * error's kind (the error is then thrown as before). The route answers the counts; the log gets an
  * error's kind only.
@@ -31,10 +35,15 @@ import { deliverCodeMail, dueCodeMails, expireCodeMails, sweepBuyerMails, sweepR
 import type { StatsCounts } from './daily-stats';
 import { aggregateDays } from './daily-stats';
 import { db } from './db';
-import { jobEnded, jobStarted } from './job-run';
+import { DAILY_JOB, jobEnded, jobStarted } from './job-run';
 import { sweepDiag } from './diag';
 import { sweepTvCountries } from './licence';
-import { errorKind } from './health';
+import type { ServicesStatus } from './health';
+import { errorKind, servicesCheck } from './health';
+import type { LiveConfig, LiveConfigSource } from './live-config';
+import { liveConfig } from './live-config';
+import { MAIL_DAY_CAP, MAIL_MONTH_CAP } from './mail-meter';
+import { services } from './services';
 import { apiError, json } from './http';
 import type { Mail, MailSetup } from './mail';
 import { mailOffered, mailSetup } from './mail';
@@ -65,22 +74,52 @@ export interface DailyLimits {
 
 export const DAILY_LIMITS: DailyLimits = { mails: 200, budgetMs: 40_000, sweep: 1000, statsMs: 50_000 };
 
-/** The daily job's name in `JobRun`. */
-export const DAILY_JOB = 'daily';
+/** The daily job's name in `JobRun` (job-run.ts). */
+export { DAILY_JOB };
 
-/** What the job needs: the database, the mail setup (asked only when a mail is due) and the clock. */
+/** What the job needs: the database, the mail setup (asked only when a mail is due), the clock, and what it notes for the panel (step 94f3). */
 export interface DailyDeps {
   readonly db: () => PrismaClient;
   readonly mail: () => MailSetup;
   readonly now: () => number;
+  /** The blob store's and the limiter's status (`servicesCheck`; it never rejects). */
+  readonly services: () => Promise<ServicesStatus>;
+  /** The config the site serves now (`liveConfig`; it never rejects). */
+  readonly config: () => Promise<LiveConfig>;
 }
+
+// The three below are types, not interfaces: `JobRun.counts` takes them as JSON objects.
+
+/** The mails Resend counted on a UTC day, against its caps (step 94f3). */
+export type DailyMail = {
+  /** The UTC day the count is for. */
+  readonly day: string;
+  /** As this process last saw it (step 88b); null when it sent none today, or without Resend. */
+  readonly today: number | null;
+  readonly dayCap: number;
+  readonly monthCap: number;
+};
+
+/** The live config the site served at the run (step 94f3): the panel's countdown. */
+export type DailyConfig = {
+  readonly source: LiveConfigSource;
+  /** The release's id; null for the bundled file. */
+  readonly releaseId: string | null;
+  readonly issuedAt: number;
+  readonly expiresAt: number;
+  /** The licence token keys the doc lists; null when it has no licence block. */
+  readonly tokenKeys: number | null;
+};
+
+/** The blob store's and the limiter's status (`ServicesStatus`). */
+export type DailyServices = { readonly [K in keyof ServicesStatus]: ServicesStatus[K] };
 
 /** What a run did. */
 export interface DailyCounts {
   /** The code mails: sent, failed (tried again tomorrow), none (taken by another delivery), left (due, not tried: the budget ran out); null with no mail setup. */
   readonly codeMails: { readonly sent: number; readonly failed: number; readonly none: number; readonly left: number } | null;
-  /** The mails Resend counted today (UTC) as this process last saw them (step 88b); null when it sent none today, or without Resend. */
-  readonly mailsToday: number | null;
+  /** The mails Resend counted today (UTC) as this process last saw them (step 88b), with the caps. */
+  readonly mail: DailyMail;
   readonly codesExpired: number;
   readonly buyerRows: number;
   /** What the pass reminders left (step 90b4): households' addresses and reminders' claims deleted. */
@@ -94,6 +133,15 @@ export interface DailyCounts {
   readonly tvCountries: number;
   /** The daily totals (step 94f2, `aggregateDays`): the days written and left, and the snapshots. */
   readonly stats: StatsCounts;
+  /** The blob store's and the limiter's status at the run's start (step 94f3). */
+  readonly services: DailyServices;
+  readonly config: DailyConfig;
+}
+
+/** What the panel's countdown needs from `config` (step 94f3). */
+export function dailyConfig(config: LiveConfig): DailyConfig {
+  const { doc } = config;
+  return { source: config.source, releaseId: config.releaseId, issuedAt: doc.issuedAt, expiresAt: doc.expiresAt, tokenKeys: doc.licence === undefined ? null : doc.licence.tokenKeys.length };
 }
 
 /** One run's mailing: its dependencies with the watched mail setup (`watchQuota`), and when it starts no other mail. */
@@ -160,9 +208,16 @@ export async function dailyJob(deps: DailyDeps, origin: string, limits: DailyLim
 
 /** The run's tasks in order: the mails, the deletions, then the daily totals (review line 7). */
 async function dailyTasks(deps: DailyDeps, client: PrismaClient, start: number, origin: string, limits: DailyLimits): Promise<DailyCounts> {
+  // Both never reject, and are asked first: a run cut off at its time limit still says them.
+  const [servicesStatus, config] = await Promise.all([deps.services(), deps.config()]);
   const mailing = watchQuota(deps, start, limits);
   const codeMails = await retryCodeMails(mailing, client, start, origin, limits);
-  const mailsToday = mailOffered(deps.mail) ? (deps.mail().meter?.today() ?? null) : null;
+  const mail: DailyMail = {
+    day: new Date(deps.now()).toISOString().slice(0, 10),
+    today: mailOffered(deps.mail) ? (deps.mail().meter?.today() ?? null) : null,
+    dayCap: MAIL_DAY_CAP,
+    monthCap: MAIL_MONTH_CAP,
+  };
   const codesExpired = await expireCodeMails(client, start);
   const buyerRows = await sweepBuyerMails(client, start, limits.sweep);
   const reminderRows = await sweepReminderLeftovers(client, limits.sweep);
@@ -174,7 +229,7 @@ async function dailyTasks(deps: DailyDeps, client: PrismaClient, start: number, 
   const tvCountries = await sweepTvCountries(client, start, limits.sweep);
   // After every deletion (the privacy text promises them), with a deadline of its own.
   const stats = await aggregateDays(client, start, () => deps.now() - start >= limits.statsMs);
-  return { codeMails, mailsToday, codesExpired, buyerRows, reminderRows, unpaidOrders, subscribers, telemetry, diag, remoteCodes, tvCountries, stats };
+  return { codeMails, mail, codesExpired, buyerRows, reminderRows, unpaidOrders, subscribers, telemetry, diag, remoteCodes, tvCountries, stats, services: servicesStatus, config: dailyConfig(config) };
 }
 
 type Env = Readonly<Record<string, string | undefined>>;
@@ -195,9 +250,9 @@ export function cronRefusal(request: Request, env: Env = process.env): Response 
   return timingSafeEqual(digest(request.headers.get('authorization') ?? ''), digest(`Bearer ${secret}`)) ? null : apiError(401, 'unauthorized');
 }
 
-/** The process's dependencies: the database and the mail setup when asked, and the clock. */
+/** The process's dependencies: the database and the mail setup when asked, the clock, the services' check (never reused: once a day) and the live config. */
 export function dailyDeps(): DailyDeps {
-  return { db, mail: () => mailSetup(), now: Date.now };
+  return { db, mail: () => mailSetup(), now: Date.now, services: servicesCheck(() => services(), { reuseMs: 0 }), config: () => liveConfig() };
 }
 
 /** `GET /v1/cron/daily`: the counts; 401 without the cron's secret; 503 without one set, or when the job fails. */

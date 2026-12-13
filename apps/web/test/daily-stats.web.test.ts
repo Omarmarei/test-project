@@ -6,6 +6,7 @@ import { DAILY_JOB, DAILY_LIMITS, dailyJob } from '../src/server/daily';
 import { aggregateDays, crashSignature, DAILY_METRICS, STATS_BACK_DAYS, statsDays } from '../src/server/daily-stats';
 import { createDb } from '../src/server/db';
 import { jobStarted } from '../src/server/job-run';
+import { bundledConfig } from '../src/server/live-config';
 
 /**
  * The admin panel's daily totals (RELAY step 94f2) against a real Postgres: each metric from seeded
@@ -373,17 +374,18 @@ describe('JobRun(daily) (RELAY step 94f2)', () => {
   const noMail = (): never => {
     throw new Error('no mail setup here');
   };
+  const noted = { services: () => Promise.resolve({ blobs: 'up', limiter: 'up' } as const), config: () => Promise.resolve(bundledConfig()) };
 
   it('records a run that ended well with its counts', async () => {
     let clock = NOW;
-    const counts = await dailyJob({ db: () => client, mail: noMail, now: () => (clock += 1000) }, 'https://lablo.example');
+    const counts = await dailyJob({ db: () => client, mail: noMail, ...noted, now: () => (clock += 1000) }, 'https://lablo.example');
     const { rows: got } = await raw.query('SELECT "name", "startedAt", "finishedAt", "ok", "counts", "error" FROM "JobRun"');
     expect(got).toStrictEqual([{ name: DAILY_JOB, startedAt: new Date(NOW + 1000), finishedAt: new Date(clock), ok: true, counts: JSON.parse(JSON.stringify(counts)), error: null }]);
     expect(counts.stats).toStrictEqual({ days: STATS_BACK_DAYS, left: 0, snapshots: true });
   });
 
   it('starts no day’s totals once the run is past `statsMs`: the days are left for the next run', async () => {
-    const counts = await dailyJob({ db: () => client, mail: noMail, now: () => NOW }, 'https://lablo.example', { ...DAILY_LIMITS, statsMs: 0 });
+    const counts = await dailyJob({ db: () => client, mail: noMail, ...noted, now: () => NOW }, 'https://lablo.example', { ...DAILY_LIMITS, statsMs: 0 });
     expect(counts.stats).toStrictEqual({ days: 0, left: STATS_BACK_DAYS, snapshots: false });
     expect(await rows()).toStrictEqual([]);
   });
@@ -395,13 +397,13 @@ describe('JobRun(daily) (RELAY step 94f2)', () => {
       if (asked > 1) throw Object.assign(new Error('the database went away'), { code: 'DB_GONE' });
       return client;
     };
-    await expect(dailyJob({ db, mail: noMail, now: () => NOW }, 'https://lablo.example')).rejects.toThrow('the database went away');
+    await expect(dailyJob({ db, mail: noMail, ...noted, now: () => NOW }, 'https://lablo.example')).rejects.toThrow('the database went away');
     const { rows: got } = await raw.query('SELECT "ok", "error", "counts", "finishedAt" FROM "JobRun" WHERE "name" = $1', [DAILY_JOB]);
     expect(got).toStrictEqual([{ ok: false, error: 'DB_GONE', counts: null, finishedAt: new Date(NOW) }]);
   });
 
   it('shows a run in progress as neither ok nor failed, and a new run clears the last one’s end', async () => {
-    await dailyJob({ db: () => client, mail: noMail, now: () => NOW }, 'https://lablo.example');
+    await dailyJob({ db: () => client, mail: noMail, ...noted, now: () => NOW }, 'https://lablo.example');
     await raw.query(`UPDATE "JobRun" SET "state" = '{"kept": 1}'`);
     await jobStarted(client, DAILY_JOB, NOW + DAY);
     const { rows: got } = await raw.query('SELECT "startedAt", "finishedAt", "ok", "counts", "error", "state" FROM "JobRun"');

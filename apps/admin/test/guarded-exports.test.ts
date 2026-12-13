@@ -83,6 +83,8 @@ const POLICIES: Readonly<Record<string, 'public' | 'session' | 'write'>> = {
   portalDoneAction: 'write',
   // The abuse watch's Close (step 94c5): a write to the panel's own database, audited.
   closeWatchAction: 'write',
+  // The home's red list (step 94f3): Close with a reason, audited.
+  closeRedAction: 'write',
   startAddPasskeyAction: 'write',
   addPasskeyAction: 'write',
 };

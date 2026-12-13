@@ -199,8 +199,8 @@ function countsOf(value: unknown, keys: readonly string[]): Counts | null {
   return counts;
 }
 
-/** Omar's reason, trimmed: 1 to `REASON_MAX` characters. */
-function reasonOf(value: unknown): string | null {
+/** Omar's reason, trimmed: 1 to `REASON_MAX` characters (the home's Close too, step 94f3). */
+export function reasonOf(value: unknown): string | null {
   if (typeof value !== 'string') return null;
   const reason = value.trim();
   return reason.length === 0 || reason.length > REASON_MAX ? null : reason;

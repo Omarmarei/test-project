@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import * as dailyRouteModule from '../src/app/v1/cron/daily/route';
 import type { DailyDeps } from '../src/server/daily';
 import { CRON_SECRET_MIN, cronRefusal, DAILY_LIMITS, DAILY_PATH, DAILY_SCHEDULE, dailyRoute } from '../src/server/daily';
+import { bundledConfig } from '../src/server/live-config';
 
 /**
  * The daily route's wiring (decision 16, RELAY step 87c), with no database: Vercel's cron is pinned
@@ -117,6 +118,8 @@ describe('dailyRoute', () => {
         throw new Error('no mail here');
       },
       now: () => 0,
+      services: () => Promise.resolve({ blobs: 'up', limiter: 'up' }),
+      config: () => Promise.resolve(bundledConfig()),
     });
     const answer = await dailyRoute(request(`Bearer ${SECRET}`), env, down);
     expect([answer.status, await answer.json(), answer.headers.get('cache-control')]).toStrictEqual([503, { error: 'unavailable' }, 'no-store']);

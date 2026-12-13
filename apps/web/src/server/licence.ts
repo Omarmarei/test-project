@@ -1057,10 +1057,11 @@ async function paymentStartAt(client: PrismaClient, householdId: string, now: nu
  * A payment taken with no licence written, which the admin panel lists (`PaymentIssue`) for
  * support to refund or apply: kind `blocked` for a blocked TV or a frozen household (RELAY step
  * 94c3a), `under_floor` for a Paymentwall purchase under its product's floor (step 94e2, review
- * line 3; Paymentwall resends it). Its reference's hash only; a repeat (a restore, a resent
+ * line 3; Paymentwall resends it), `paid_twice` for a second payment of a paid website order (step
+ * 94f3, the panel's red list). Its reference's hash only; a repeat (a restore, a resent
  * pingback) adds nothing.
  */
-async function paymentIssue(client: PrismaClient, kind: 'blocked' | 'under_floor', store: string, refHash: string, householdId: string | null, tvIdHash: string | null, now: number): Promise<void> {
+async function paymentIssue(client: PrismaClient, kind: 'blocked' | 'under_floor' | 'paid_twice', store: string, refHash: string, householdId: string | null, tvIdHash: string | null, now: number): Promise<void> {
   await client.paymentIssue.createMany({ data: [{ kind, store, refHash, householdId, tvIdHash, at: new Date(now) }], skipDuplicates: true });
 }
 
@@ -1252,6 +1253,8 @@ async function orderPingback(deps: LicenceDeps, params: ReadonlyMap<string, stri
       const kept = await client.webOrder.findUnique({ where: { id: orderId }, select: { refHash: true } });
       if (kept !== null && kept.refHash !== refHash) {
         console.warn('licence: paymentwall order paid twice (refund the second payment in Paymentwall)');
+        // The panel's red list (step 94f3, review line 12): one row per second payment.
+        await paymentIssue(client, 'paid_twice', 'paymentwall', refHash, null, null, at.getTime());
         return pingbackOk();
       }
       // Step 94e4 (review line 8): an order its refund came before still takes its dollars.

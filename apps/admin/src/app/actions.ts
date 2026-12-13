@@ -13,6 +13,7 @@ import { guardedAction } from '../server/guarded';
 import { panelSealKeys, revealCode } from '../server/reveal';
 import { addPasskeyFinish, addPasskeyStart, signOut, signOutEverywhere, stepUpStart, stepUpWithCode, stepUpWithPasskey } from '../server/security';
 import { loginStart, loginWithCode, loginWithPasskey, setupFinish, setupStart } from '../server/sign-in';
+import { closeRed } from '../server/home';
 import { closeFlag } from '../server/watch';
 
 // --- /setup and /login: no session yet --------------------------------------------------------
@@ -150,6 +151,9 @@ export const voucherRevealAction = guardedAction('write', 'voucher.reveal', ({ d
 // --- The abuse watch (step 94c5): Close writes only the panel's own database ------------------
 
 export const closeWatchAction = guardedAction('write', 'watch.close', ({ deps, session }, input) => closeFlag(deps, session, input));
+
+// The home's red list (step 94f3): Close with a reason, in the panel's own database too.
+export const closeRedAction = guardedAction('write', 'red.close', ({ deps, session }, input) => closeRed(deps, session, input));
 
 // --- Factor changes: a fresh step-up ----------------------------------------------------------
 

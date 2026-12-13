@@ -22,6 +22,8 @@ export * from './watch';
 export * from './batches';
 // The price book's list and writes, and the floors (step 94e2).
 export * from './prices';
+// The home's facts: the daily job's last run, the countdown, today and yesterday, the red list (step 94f3).
+export * from './home';
 // The admin seal's public keys (step 94d1): the panel checks its `ADMIN_SEAL_KEYS` against them.
 export type { AdminSealConfig, AdminSealKey } from '../src/server/admin-seal';
 export { adminSealConfig, adminSealConfigFrom, adminSealKeyFor, sealsAsProduction } from '../src/server/admin-seal';

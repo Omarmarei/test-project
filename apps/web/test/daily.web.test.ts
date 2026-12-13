@@ -9,14 +9,15 @@ import { groupVoucher } from '../src/buy/format';
 import type { PrismaClient } from '../src/generated/prisma/client';
 import { BUYER_UNUSED_KEPT_MS, CODE_MAIL_CLAIM_MS, CODE_MAIL_RETRY_MS } from '../src/server/buyer-mail';
 import type { DailyCounts, DailyDeps, DailyLimits } from '../src/server/daily';
-import { DAILY_LIMITS, dailyJob } from '../src/server/daily';
+import { DAILY_LIMITS, dailyConfig, dailyJob } from '../src/server/daily';
+import { bundledConfig } from '../src/server/live-config';
 import { createDb } from '../src/server/db';
 import { DIAG_TTL_MS } from '../src/server/diag';
 import type { LicenceDeps } from '../src/server/licence';
 import { licenceRoute, newVoucherCode, paymentwallPingback, redeemLicence, TV_COUNTRY_KEEP_MS, voucherHash } from '../src/server/licence';
 import type { Mail, MailSetup } from '../src/server/mail';
 import { MemoryMailSender, resetMailSetup } from '../src/server/mail';
-import { MailMeter } from '../src/server/mail-meter';
+import { MAIL_DAY_CAP, MAIL_MONTH_CAP, MailMeter } from '../src/server/mail-meter';
 import { recipientHash } from '../src/server/mail-token';
 import { MemoryRateLimiter } from '../src/server/rate-limit';
 import { MailRefusal } from '../src/server/resend-sender';
@@ -87,14 +88,27 @@ function saleDeps(): SaleDeps {
   return { db: () => client, limiter, rateSecret: 'r'.repeat(32), now: () => clock, random: (n) => new Uint8Array(randomBytes(n)), prices: () => PRICES, paymentwall: () => SETUP, mail: mailSetup };
 }
 
-const dailyDeps = (changes: Partial<DailyDeps> = {}): DailyDeps => ({ db: () => client, mail: mailSetup, now: () => clock, ...changes });
+const UP = { blobs: 'up', limiter: 'up' } as const;
+const dailyDeps = (changes: Partial<DailyDeps> = {}): DailyDeps => ({
+  db: () => client,
+  mail: mailSetup,
+  now: () => clock,
+  services: () => Promise.resolve(UP),
+  config: () => Promise.resolve(bundledConfig()),
+  ...changes,
+});
 const run = (changes: Partial<DailyDeps> = {}, limits?: DailyLimits): Promise<DailyCounts> => dailyJob(dailyDeps(changes), ORIGIN, limits);
+
+/** The mails line of a run at `clock` that saw `today` (step 94f3). */
+const mailLine = (today: number | null): DailyCounts['mail'] => ({ day: new Date(clock).toISOString().slice(0, 10), today, dayCap: MAIL_DAY_CAP, monthCap: MAIL_MONTH_CAP });
 
 /** The counts of a run that did nothing but what `changes` says. */
 function counts(changes: Partial<DailyCounts> = {}): DailyCounts {
   return {
     codeMails: { sent: 0, failed: 0, none: 0, left: 0 },
-    mailsToday: null,
+    mail: mailLine(null),
+    services: UP,
+    config: dailyConfig(bundledConfig()),
     codesExpired: 0,
     buyerRows: 0,
     reminderRows: 0,
@@ -355,10 +369,23 @@ describe('the code mails still due', () => {
       await sender.send(mail);
       await meter.taken({ day: 57, month: 300 });
     };
-    expect(await run({ mail: () => ({ ...mailSetup(), sender: { send }, meter }) })).toStrictEqual(counts({ codeMails: mails({ sent: 1 }), mailsToday: 57 }));
-    expect(await run({ mail: () => ({ ...mailSetup(), meter }) })).toStrictEqual(counts({ mailsToday: 57 }));
+    expect(await run({ mail: () => ({ ...mailSetup(), sender: { send }, meter }) })).toStrictEqual(counts({ codeMails: mails({ sent: 1 }), mail: mailLine(57) }));
+    expect(await run({ mail: () => ({ ...mailSetup(), meter }) })).toStrictEqual(counts({ mail: mailLine(57) }));
     clock += DAY;
-    expect(await run({ mail: () => ({ ...mailSetup(), meter }) })).toStrictEqual(counts({ mailsToday: null }));
+    expect(await run({ mail: () => ({ ...mailSetup(), meter }) })).toStrictEqual(counts({ mail: mailLine(null) }));
+  });
+
+  it('notes the services’ status, the caps and the live config the site serves, for the panel (step 94f3)', async () => {
+    const down = { blobs: 'down', limiter: 'up' } as const;
+    const release = { ...bundledConfig(), source: 'release' as const, releaseId: 'rel-1' };
+    const got = await run({ services: () => Promise.resolve(down), config: () => Promise.resolve(release) });
+    const { doc } = bundledConfig();
+    expect(got).toStrictEqual(counts({ services: down, config: { source: 'release', releaseId: 'rel-1', issuedAt: doc.issuedAt, expiresAt: doc.expiresAt, tokenKeys: doc.licence?.tokenKeys.length ?? -1 } }));
+    expect(got.mail).toStrictEqual({ day: new Date(clock).toISOString().slice(0, 10), today: null, dayCap: 100, monthCap: 3000 });
+    // A doc with no licence block lists no keys.
+    const { licence: _gone, ...bare } = doc;
+    expect(dailyConfig({ ...bundledConfig(), doc: bare }).tokenKeys).toBeNull();
+    expect((await client.jobRun.findUniqueOrThrow({ where: { name: 'daily' } })).counts).toMatchObject({ services: down, config: { source: 'release', releaseId: 'rel-1' } });
   });
 
   it('goes on after any other refusal: a rate refusal, a refused mail or a provider down stops nothing', async () => {

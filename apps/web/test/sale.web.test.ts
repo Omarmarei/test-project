@@ -164,6 +164,7 @@ const orderRow = (id: string) => client.webOrder.findUnique({ where: { id } });
 
 async function wipe(): Promise<void> {
   for (const table of ['WebOrder', 'Licence', 'Seat', 'PaymentStart', 'Household', 'Voucher', 'Trial']) await raw.query(`DELETE FROM "${table}"`);
+  await raw.query(`DELETE FROM "PaymentIssue" WHERE "kind" = 'paid_twice'`);
 }
 
 beforeAll(async () => {
@@ -664,6 +665,13 @@ describe('Paymentwall’s pingback for an order', () => {
     expect(logged).toStrictEqual(['warn: licence: paymentwall order paid twice (refund the second payment in Paymentwall)']);
     expect(await orderRow(id)).toMatchObject({ refHash: storeRefHash('b78w2-a'), paidAt: new Date(T0) });
     expect(await client.voucher.count()).toBe(1);
+    // The panel's red list (step 94f3): one issue for the second payment, not again when it is resent.
+    const twice = () => client.paymentIssue.findMany({ where: { kind: 'paid_twice' }, select: { kind: true, store: true, refHash: true, householdId: true, tvIdHash: true, at: true } });
+    const issue = { kind: 'paid_twice', store: 'paymentwall', refHash: storeRefHash('b78w2-b'), householdId: null, tvIdHash: null, at: new Date(T0 + 60_000) };
+    expect(await twice()).toStrictEqual([issue]);
+    clock = T0 + 120_000;
+    expect(await send(fields(id, 'home','b78w2-b'))).toStrictEqual(OK);
+    expect(await twice()).toStrictEqual([issue]);
     // The second payment's refund leaves the code alone.
     expect(await send(fields(id, 'home','b78w2-b', '2', { reason: '9' }))).toStrictEqual(OK);
     expect(logged.at(-1)).toBe('info: licence: paymentwall order refund of another payment changed nothing');

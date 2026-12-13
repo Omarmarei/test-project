@@ -7,6 +7,9 @@
 import type { PrismaClient } from '../generated/prisma/client';
 import { Prisma } from '../generated/prisma/client';
 
+/** The daily job's name in `JobRun` (daily.ts); here so the admin entry reads it without the job's imports. */
+export const DAILY_JOB = 'daily';
+
 /** The longest error text kept (CHECK `JobRun_error`). */
 export const JOB_ERROR_MAX = 200;
 
