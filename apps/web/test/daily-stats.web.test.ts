@@ -165,6 +165,7 @@ async function seedDays(): Promise<void> {
   await event(a, 'webos', '1.1.0', 'play_result', { engine: 'avplay', container: 'hls', mode: 'live', ttffMs: 800, error: null }, '2031-01-19T10:01:00Z');
   await event(b, 'tizen', '1.0.2', 'play_result', { engine: 'html5', container: 'mp4', mode: 'vod', ttffMs: null, error: { kind: 'network', code: 'E1' } }, '2031-01-19T10:02:00Z');
   await event(a, 'webos', '1.1.0', 'stall', { recovered: true, attempts: 1 }, '2031-01-19T10:03:00Z');
+  await event(a, 'webos', '1.1.0', 'stall', { recovered: true, attempts: 2 }, '2031-01-19T10:03:30Z');
   await event(b, 'tizen', '1.0.2', 'stall', { recovered: false, attempts: 4 }, '2031-01-19T10:04:00Z');
   // The same crash from two installs' paths, and another; a stack that names an address and the install.
   await event(a, 'webos', '1.1.0', 'crash', { where: 'main', stack: STACK('file:///media/developer/apps/usr/palm/applications/one') }, '2031-01-19T10:05:00Z');
@@ -239,7 +240,7 @@ describe('a day’s totals (RELAY step 94f2)', () => {
     expect(await of('2031-01-19', 'funnel')).toStrictEqual({ install: [2, null] });
     expect(await of('2031-01-18', 'funnel')).toStrictEqual({ first_play: [1, null] });
     expect(await of('2031-01-19', 'play')).toStrictEqual({ 'live|avplay|ok': [2, null], 'vod|html5|network': [1, null] });
-    expect(await of('2031-01-19', 'stall')).toStrictEqual({ recovered: [1, null], lost: [1, null] });
+    expect(await of('2031-01-19', 'stall')).toStrictEqual({ recovered: [2, null], lost: [1, null] });
     // The two installs' paths make one signature; the stack with no frame is signed by its first line.
     const crashes = await of('2031-01-19', 'crash');
     expect(crashes[`1.1.0|main|${crashSignature(STACK('file:///a/b'))}`]).toStrictEqual([2, null]);
