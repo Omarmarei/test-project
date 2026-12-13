@@ -14,8 +14,14 @@
  * The sign-in (RELAY step 94a3) needs the panel's own origin, which is also the passkeys' RP ID,
  * and the key that seals the authenticator app's secret. On Vercel the ntfy topic is required too:
  * the code lock and every new factor alert Omar's phone.
+ *
+ * The admin seal's secret keys (RELAY step 94d1) are optional: until Omar sets them, codes are
+ * still sealed and stored, and a reveal says the key isn't set.
  */
-import { alertFrom } from '@lablo/web/admin';
+import type { AdminSealSecret } from '@lablo/crypto';
+import { boxKeyPairFromSecretKey, fromBase64Url } from '@lablo/crypto';
+import type { AdminSealConfig } from '@lablo/web/admin';
+import { adminSealConfig, alertFrom } from '@lablo/web/admin';
 import { accessIssuer } from './access-keys';
 import type { AccessExpect } from './access';
 
@@ -32,6 +38,13 @@ export const ADMIN_ENV = [
 
 /** The alert topic: required on Vercel only (development and the e2e log the alerts instead). */
 export const ALERT_ENV = 'LABLO_ALERT_NTFY_URL';
+
+/**
+ * The admin seal's secret keys (RELAY step 94d1), optional: a JSON list of `{ id, secretKey }`
+ * (the secret base64url), as `pnpm admin:seal-key` writes it. Each id names a key of
+ * `config/admin-seal.json` (the dev key off Vercel only) and each secret gives that key.
+ */
+export const SEAL_ENV = 'ADMIN_SEAL_KEYS';
 
 /** Variables the panel must not have; `ADMIN_MIGRATE_URL` is the admin database owner's, for Omar's PC only. */
 export const FORBIDDEN_ENV = ['LABLO_LICENCE_KEY', 'PAYMENTWALL_PROJECT_KEY', 'PAYMENTWALL_SECRET_KEY', 'ADMIN_MIGRATE_URL'] as const;
@@ -73,6 +86,8 @@ export type AdminEnv =
       readonly site: AdminSite;
       /** The 32-byte AES-256-GCM key that seals the authenticator app's secret (`LABLO_ADMIN_TOTP_KEY`). */
       readonly totpKey: Uint8Array;
+      /** The admin seal's secret keys (`ADMIN_SEAL_KEYS`); empty while it isn't set. */
+      readonly sealKeys: readonly AdminSealSecret[];
     }
   | { readonly ok: false; readonly problems: readonly string[] };
 
@@ -147,11 +162,43 @@ const AUD = /^[\x21-\x7e]{16,256}$/;
 
 const isSet = (env: Env, name: string): boolean => env[name] !== undefined && env[name] !== '';
 
+const sameBytes = (a: Uint8Array, b: Uint8Array): boolean => a.length === b.length && a.every((byte, i) => byte === b[i]);
+
+/**
+ * `ADMIN_SEAL_KEYS`'s keys, or its problems (an entry's place only, never a value: `JSON.parse`'s
+ * own message would quote the input). Unset is no keys.
+ */
+export function sealKeysFrom(value: string | undefined, config: AdminSealConfig, onVercel: boolean): { readonly keys: readonly AdminSealSecret[] } | { readonly problems: readonly string[] } {
+  if (value === undefined || value === '') return { keys: [] };
+  let list: unknown;
+  try {
+    list = JSON.parse(value);
+  } catch {
+    list = undefined;
+  }
+  if (!Array.isArray(list)) return { problems: [`${SEAL_ENV} is not a JSON list of { id, secretKey }`] };
+  const listed = onVercel ? config.production : [...config.production, config.dev];
+  const problems: string[] = [];
+  const keys: AdminSealSecret[] = [];
+  for (const [i, entry] of (list as unknown[]).entries()) {
+    const where = `${SEAL_ENV}[${i}]`;
+    const fields = (typeof entry === 'object' && entry !== null ? entry : {}) as { id?: unknown; secretKey?: unknown };
+    const secretKey = typeof fields.secretKey === 'string' ? fromBase64Url(fields.secretKey) : null;
+    const key = listed.find((one) => one.id === fields.id);
+    if (secretKey === null || secretKey.length !== 32) problems.push(`${where} has no 32-byte secretKey`);
+    else if (key === undefined) problems.push(`${where}'s id is not ${onVercel ? 'a production key' : 'a key'} of config/admin-seal.json`);
+    else if (!sameBytes(boxKeyPairFromSecretKey(secretKey).publicKey, key.publicKey)) problems.push(`${where}'s secretKey is not its id's key`);
+    else if (keys.some((one) => one.id === key.id)) problems.push(`${where} repeats a key`);
+    else keys.push({ id: key.id, secretKey });
+  }
+  return problems.length > 0 ? { problems } : { keys };
+}
+
 /**
  * The panel's settings, or every problem found (names only, never a value). `onVercel` decides
- * which Access team origins pass (`accessIssuer`).
+ * which Access team origins pass (`accessIssuer`), and whether the dev seal key may be held.
  */
-export function readAdminEnv(env: Env, onVercel: boolean): AdminEnv {
+export function readAdminEnv(env: Env, onVercel: boolean, sealConfig: AdminSealConfig = adminSealConfig()): AdminEnv {
   const problems: string[] = [];
   for (const name of ADMIN_ENV) if (!isSet(env, name)) problems.push(`${name} is missing`);
   for (const name of FORBIDDEN_ENV) if (isSet(env, name)) problems.push(`${name} must not be set for the admin panel`);
@@ -174,8 +221,10 @@ export function readAdminEnv(env: Env, onVercel: boolean): AdminEnv {
     const alert = alertFrom(env, () => Promise.reject(new Error('not sent')));
     if (typeof alert === 'string') problems.push(isSet(env, ALERT_ENV) ? alert : `${ALERT_ENV} is missing`);
   }
+  const seal = sealKeysFrom(env[SEAL_ENV], sealConfig, onVercel);
+  if ('problems' in seal) problems.push(...seal.problems);
   const main = env.DATABASE_URL;
   const admin = env.ADMIN_DATABASE_URL;
-  if (problems.length > 0 || issuer === null || main === undefined || admin === undefined || site === null) return { ok: false, problems };
-  return { ok: true, access: { issuer, aud, email }, databases: { main, admin }, site, totpKey: Uint8Array.from(Buffer.from(totpKey, 'hex')) };
+  if (problems.length > 0 || issuer === null || main === undefined || admin === undefined || site === null || !('keys' in seal)) return { ok: false, problems };
+  return { ok: true, access: { issuer, aud, email }, databases: { main, admin }, site, totpKey: Uint8Array.from(Buffer.from(totpKey, 'hex')), sealKeys: seal.keys };
 }

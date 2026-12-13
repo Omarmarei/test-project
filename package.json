@@ -49,6 +49,7 @@
     "verify:web": "pnpm test:web && pnpm build:web && pnpm e2e:web",
     "build:admin": "pnpm --filter @lablo/admin build",
     "admin:setup": "tsx apps/admin/scripts/setup.ts",
+    "admin:seal-key": "tsx apps/admin/scripts/seal-key.ts",
     "test:admin": "vitest run -c vitest.admin.config.ts",
     "e2e:admin": "playwright test -c playwright.admin.config.ts",
     "verify:admin": "pnpm test:admin && pnpm build:admin && pnpm e2e:admin",

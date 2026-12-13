@@ -209,7 +209,7 @@ function privacy(k: LegalFacts): LegalDoc {
         heading: 'Courriels au sujet de votre achat',
         paragraphs: [
           `Si vous donnez un courriel en achetant un code sur notre site Web, nous le conservons avec sa langue. Nous n’y écrivons qu’au sujet de ce code${NB}: le code lui-même, puis de nouveau si vous le demandez par ${LOST}.`,
-          'L’adresse va aussi à Paymentwall, pour son propre reçu. Nous gardons une copie chiffrée de votre code seulement jusqu’à l’envoi de son courriel.',
+          'L’adresse va aussi à Paymentwall, pour son propre reçu. La copie de votre code gardée pour ce courriel est chiffrée, et effacée une fois le courriel envoyé. Chaque code que nous créons est aussi gardé chiffré, pour que seule notre équipe d’assistance puisse vous le redonner.',
         ],
       },
       {

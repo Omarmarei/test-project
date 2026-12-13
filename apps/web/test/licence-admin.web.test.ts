@@ -373,6 +373,34 @@ describe('a code’s redeem-by date (step 94d1)', () => {
     expect(tokenDoc(await redeem(tv, 'RB0000000006', lockOn()))).toMatchObject({ state: 'locked' });
     expect(await row('RB0000000006')).toMatchObject({ uses: 1, lastUsedAt: new Date(T0) });
   });
+
+  it('a redeem racing the date’s end: the statements check the date too, so a stale read passes nothing', async () => {
+    // The voucher's read comes back as before its date was reached (no date): only the statements' own check stops it.
+    const bound = <T extends object>(target: T, key: string | symbol): unknown => {
+      const value: unknown = Reflect.get(target, key);
+      return typeof value === 'function' ? (value as (...args: unknown[]) => unknown).bind(target) : value;
+    };
+    const staleVoucher = new Proxy(client.voucher, {
+      get: (target, key) =>
+        key === 'findUnique'
+          ? async (args: Parameters<typeof target.findUnique>[0]) => {
+              const found = (await target.findUnique(args)) as Record<string, unknown> | null;
+              return found === null ? null : { ...found, redeemBy: null };
+            }
+          : bound(target, key),
+    });
+    const stale = new Proxy(client, { get: (target, key) => (key === 'voucher' ? staleVoucher : bound(target, key)) });
+    const raced = (base: LicenceDeps): LicenceDeps => ({ ...base, db: () => stale });
+    await dated('RB0000000007', 'home', new Date(T0 - 1));
+    await dated('RB0000000008', 'lock', new Date(T0 - 1), 3);
+    const tv = newTv();
+    tokenDoc(await check(tv, lockOn()));
+    expect(await redeem(tv, 'RB0000000007', raced(lockOn()))).toMatchObject({ status: 409 });
+    expect(await redeem(tv, 'RB0000000008', raced(lockOn()))).toMatchObject({ status: 409 });
+    expect(await row('RB0000000007')).toMatchObject({ uses: 0, lastUsedAt: null });
+    expect(await row('RB0000000008')).toMatchObject({ uses: 0, lastUsedAt: null });
+    expect(await client.licence.count()).toBe(0);
+  });
 });
 
 describe('refund', () => {

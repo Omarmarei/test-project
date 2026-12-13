@@ -198,7 +198,7 @@ function privacy(k: LegalFacts): LegalDoc {
         heading: 'Emails about your purchase',
         paragraphs: [
           'If you give an email when buying a code on our website, we keep it with its language. We mail it only about that code: the code itself, and again when you ask with "Lost your code?".',
-          'The address also goes to Paymentwall, for its own receipt. We keep an encrypted copy of your code only until its mail has gone.',
+          'The address also goes to Paymentwall, for its own receipt. The copy of your code kept for this mail is encrypted, and deleted once the mail has gone. Every code we make is also kept encrypted, so that only our support team can show it to you again.',
         ],
       },
       {

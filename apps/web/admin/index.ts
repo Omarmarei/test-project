@@ -18,6 +18,9 @@ export * from './compliance';
 export * from './blocking';
 // The abuse watch's flags (step 94c5).
 export * from './watch';
+// The admin seal's public keys (step 94d1): the panel checks its `ADMIN_SEAL_KEYS` against them.
+export type { AdminSealConfig, AdminSealKey } from '../src/server/admin-seal';
+export { adminSealConfig, adminSealConfigFrom } from '../src/server/admin-seal';
 // The panel's alerts (step 94a3): the site's ntfy push, so the panel makes no request of its own.
 export type { AlertPush } from '../src/server/ntfy-alert';
 export { alertFrom } from '../src/server/ntfy-alert';

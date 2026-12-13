@@ -200,7 +200,7 @@ function privacy(k: LegalFacts): LegalDoc {
         heading: 'Correos sobre su compra',
         paragraphs: [
           'Si nos da un correo al comprar un código en nuestro sitio web, lo guardamos con su idioma. Solo le escribimos sobre ese código: el código mismo, y de nuevo si lo pide con “¿Perdió su código?”.',
-          'La dirección también llega a Paymentwall, para su propio recibo. Guardamos una copia cifrada de su código solo hasta que se envíe su correo.',
+          'La dirección también llega a Paymentwall, para su propio recibo. La copia de su código guardada para este correo está cifrada, y se borra una vez enviado el correo. Cada código que creamos también se guarda cifrado, para que solo nuestro equipo de soporte pueda dárselo de nuevo.',
         ],
       },
       {
