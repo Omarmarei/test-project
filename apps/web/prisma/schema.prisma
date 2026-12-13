@@ -485,6 +485,26 @@ model PortalTask {
   @@index([priceId])
 }
 
+/// A signed config release (RELAY step 94f1; admin-panel.md "Architecture" and §9): the doc's text
+/// and its signature exactly as `pnpm sign-config` made them. `liveConfig()` serves the newest one
+/// that passes its checks, or the bundled file when that is newer. 94g's upload writes the rows;
+/// nothing edits one (a rollback is a new, newer release).
+model ConfigRelease {
+  /// `r` and 32 lowercase hex characters (CHECK `ConfigRelease_id`).
+  id        String   @id
+  /// The signed doc's text, character for character.
+  doc       String
+  /// Its Ed25519 signature, 86 base64url characters (CHECK `ConfigRelease_sig`).
+  sig       String
+  /// The doc's own `issuedAt` and `expiresAt` (CHECK `ConfigRelease_period`); no two releases share an issue time.
+  issuedAt  DateTime @unique @db.Timestamptz(3)
+  expiresAt DateTime @db.Timestamptz(3)
+  /// The public key that signed it, 43 base64url characters (CHECK `ConfigRelease_key`).
+  keyId     String
+  note      String?
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+}
+
 /// Someone who asked for Lablo's email updates (RELAY step 83c): the one table that keeps an email
 /// address, and nothing else about them. No link to any TV, household or order. An unconfirmed row
 /// goes `SUBSCRIBE_CONFIRM_MS` (48 h) after its last confirmation mail; unsubscribing deletes it.

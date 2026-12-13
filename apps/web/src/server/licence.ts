@@ -88,6 +88,7 @@ import type { ApiError, BodyResult } from './http';
 import { apiError, clientIp, json, readBody, TV_CORS } from './http';
 import type { LicenceSigner } from './licence-setup';
 import { licenceSetup, LicenceSetupError } from './licence-setup';
+import { liveConfig } from './live-config';
 import type { MailSetup } from './mail';
 import { mailSetup } from './mail';
 import { paymentFloorUsd, PriceBookUnavailable } from './price-book';
@@ -1276,10 +1277,12 @@ async function orderPingback(deps: LicenceDeps, params: ReadonlyMap<string, stri
 /**
  * The process's dependencies: the database when asked, the services, the clock, the key, the
  * policy, the stores' setups and the mail setup. `later` is the pingback route's (`after()`).
+ * The policy is the live config's (step 94f1): the newest release that passes, or the bundled file.
  */
-export function licenceDeps(): LicenceDeps {
+export async function licenceDeps(): Promise<LicenceDeps> {
   const { limiter, rateSecret } = services();
-  const { signer, policy, production } = licenceSetup();
+  const { signer, production } = licenceSetup();
+  const { policy } = await liveConfig();
   return { db, limiter, rateSecret, now: Date.now, signer, policy, production, samsung: () => samsungCheckout(), paymentwall: () => paymentwallSetup(), mail: () => mailSetup() };
 }
 
@@ -1292,11 +1295,11 @@ export function licenceDeps(): LicenceDeps {
 export async function licenceRoute(
   name: string,
   operation: (deps: LicenceDeps) => Promise<Response>,
-  deps: () => LicenceDeps = licenceDeps,
+  deps: () => LicenceDeps | Promise<LicenceDeps> = licenceDeps,
   headers: Readonly<Record<string, string>> = TV_CORS,
 ): Promise<Response> {
   try {
-    return await operation(deps());
+    return await operation(await deps());
   } catch (error) {
     const why = error instanceof LicenceSetupError ? `${error.name}: ${error.message}` : errorKind(error);
     console.error(`licence: ${name} failed (${why})`);
