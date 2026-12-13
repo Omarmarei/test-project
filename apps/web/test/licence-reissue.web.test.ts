@@ -238,7 +238,7 @@ describe('pnpm licence reissue', () => {
     expect(second).not.toBe(first);
     // The order stays paid by the same payment; only its code changed.
     const row = await orderRow(id);
-    expect(row).toStrictEqual({ id, kind: 'home', codeHash: voucherHash(second), refHash: storeRefHash('b78w3b-1'), createdAt: new Date(T0), paidAt: new Date(T0), refundedAt: null, lockedTo: null, adminSealedCode: expect.any(String), adminSealKeyId: DEV_SEAL_ID });
+    expect(row).toStrictEqual({ id, kind: 'home', codeHash: voucherHash(second), refHash: storeRefHash('b78w3b-1'), createdAt: new Date(T0), paidAt: new Date(T0), refundedAt: null, lockedTo: null, adminSealedCode: expect.any(String), adminSealKeyId: DEV_SEAL_ID, amount: null, currency: null, usd: null, country: null });
     // Step 94d1: the new code is sealed again, on the order and on its new voucher.
     expect(devOpened(row!.adminSealedCode)).toBe(second);
     expect(devOpened((await client.voucher.findUniqueOrThrow({ where: { codeHash: voucherHash(second) } })).sealedCode)).toBe(second);

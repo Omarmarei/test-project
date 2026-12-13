@@ -16,8 +16,10 @@ import { checkLicence, createHousehold, joinHousehold, licenceRoute, paymentwall
 import { LicenceSetupError } from '../src/server/licence-setup';
 import { MemoryRateLimiter } from '../src/server/rate-limit';
 import { resetServices } from '../src/server/services';
+import type { PriceBookDeps } from '../src/server/price-book';
+import { homeSaleOn, PRICE_BOOK_CACHE_MS, priceBook, resetPriceBook } from '../src/server/price-book';
 import type { SaleDeps, SalePrices } from '../src/server/sale';
-import { createOrder, ORDER_BODY_MAX_BYTES, ORDER_UNPAID_KEPT_MS, orderState, qrUpgradable, resetSalePrices, saleRoute, salePricesFrom } from '../src/server/sale';
+import { createOrder, ORDER_BODY_MAX_BYTES, ORDER_UNPAID_KEPT_MS, orderState, qrUpgradable, resetSalePrices, saleModel, saleRoute, salePricesFrom } from '../src/server/sale';
 import type { PaymentwallSetup } from '../src/server/stores/paymentwall';
 import { resetPaymentwallSetup, widgetSignature } from '../src/server/stores/paymentwall';
 import { storeRefHash } from '../src/server/stores/products';
@@ -227,7 +229,7 @@ describe('an order (POST /v1/licence/order)', () => {
     expect(sign).toBe(widgetSignature(params, SECRET));
 
     const row = await orderRow(answer.order);
-    expect(row).toStrictEqual({ id: answer.order, kind: 'home', codeHash: voucherHash(answer.code), refHash: null, createdAt: new Date(T0), paidAt: null, refundedAt: null, lockedTo: null, adminSealedCode: expect.any(String), adminSealKeyId: DEV_SEAL_ID });
+    expect(row).toStrictEqual({ id: answer.order, kind: 'home', codeHash: voucherHash(answer.code), refHash: null, createdAt: new Date(T0), paidAt: null, refundedAt: null, lockedTo: null, adminSealedCode: expect.any(String), adminSealKeyId: DEV_SEAL_ID, amount: null, currency: null, usd: null, country: null });
     // Step 94d1: the code sealed for the admin panel, here with the dev key (the test database is local).
     expect(devOpened(row!.adminSealedCode)).toBe(answer.code);
     // No voucher until the payment: the code is unknown to a TV.
@@ -864,6 +866,164 @@ describe('a website code locked to its country (step 90e)', () => {
     // A TV whose trial began in Egypt, now elsewhere: taken.
     expect(await redeem(inEgypt, code, 'SA')).toBe(200);
     expect(await tvState(inEgypt)).toMatchObject({ state: 'licensed', licence: { kind: 'home' } });
+  });
+});
+
+describe('the price book’s rows (step 94e1)', () => {
+  // The env stands in for production's fallback: its SA price (SAR 49.00) is what a book row must replace.
+  const bookDeps = (changes: Partial<PriceBookDeps> = {}): PriceBookDeps => ({ db: () => client, now: () => clock, envPrices: () => PRICES, envSaleOn: () => true, ...changes });
+  /** An order's deps reading the book afresh, as `saleDeps()` does. */
+  const fromBook = (changes: Partial<PriceBookDeps> = {}): SaleDeps => saleDeps({ prices: () => priceBook({ fresh: true, deps: bookDeps(changes) }) });
+  let ids = 0;
+
+  async function price(country: string, product: 'one' | 'home' | 'upgrade', currency: string, amount: string, from = T0 - DAY, to: number | null = null, channel = 'web'): Promise<string> {
+    ids += 1;
+    const id = `p${String(ids).padStart(32, '0')}`;
+    await client.priceBook.create({ data: { id, product, channel, country, currency, amount, usd: currency === 'USD' ? amount : '9.00', validFrom: new Date(from), validTo: to === null ? null : new Date(to) } });
+    return id;
+  }
+
+  async function flags(country: string, lock: boolean, qrOnly: boolean): Promise<void> {
+    await client.priceCountry.upsert({ where: { country }, create: { country, lock, qrOnly }, update: { lock, qrOnly } });
+  }
+
+  /** Empties the book, keeping Egypt's row as the migration wrote it (other files read it). */
+  async function clearBook(): Promise<void> {
+    await raw.query('DELETE FROM "PortalTask"');
+    await raw.query('DELETE FROM "PriceBook"');
+    await raw.query('DELETE FROM "PriceCountry" WHERE "country" <> \'EG\'');
+    await raw.query('INSERT INTO "PriceCountry" ("country", "lock", "qrOnly") VALUES (\'EG\', false, true) ON CONFLICT ("country") DO UPDATE SET "lock" = false, "qrOnly" = true');
+  }
+
+  async function seatedHome(): Promise<HouseholdKeys> {
+    const tv = newTv();
+    const home = householdKeys(new Uint8Array(randomBytes(32)));
+    const response = await createHousehold(licenceDeps(), tvPost('household', { tvId: tv.tvId, secret: tv.secret, ...APP, householdId: home.householdId, auth: home.auth, label: sealSeatLabel('Living room', home.labelKey) }));
+    expect(response.status).toBe(200);
+    return home;
+  }
+
+  /** What an order of `product` from `country` answers: its status, and its amount and currency when made. */
+  async function charged(product: 'one' | 'home' | 'upgrade', country: string | null, d: SaleDeps = fromBook(), household: string | null = null): Promise<[number, string?, string?]> {
+    const response = await order(household === null ? { product, lang: 'en' } : { product, lang: 'en', household }, country, d);
+    if (response.status !== 201) return [response.status];
+    const answer = (await response.json()) as { amount: string; currency: string };
+    return [201, answer.amount, answer.currency];
+  }
+
+  beforeEach(async () => {
+    resetPriceBook();
+    await clearBook();
+  });
+
+  afterAll(async () => {
+    await clearBook();
+    resetPriceBook();
+  });
+
+  it('charges a book row over the env, and with only a `*` row the env’s Saudi price is gone', async () => {
+    expect(await charged('one', 'SA')).toStrictEqual([201, '49.00', 'SAR']);
+    await price('*', 'one', 'USD', '9.99');
+    await price('*', 'home', 'USD', '19.99');
+    expect(await charged('one', 'SA')).toStrictEqual([201, '9.99', 'USD']);
+    expect(await charged('home', 'US')).toStrictEqual([201, '19.99', 'USD']);
+    expect(await charged('home', null)).toStrictEqual([201, '19.99', 'USD']);
+  });
+
+  it('counts the env only while the book has no web row: a store’s row leaves it, a scheduled or an ended web row turns the sale off until one is live', async () => {
+    await price('*', 'one', 'USD', '7.99', T0 - DAY, null, 'samsung');
+    await price('*', 'one', 'USD', '8.99', T0 - DAY, null, 'lg');
+    expect(await charged('one', 'SA')).toStrictEqual([201, '49.00', 'SAR']);
+    // Only a scheduled row: the book is in charge and the sale is off (never the env's).
+    await price('*', 'one', 'USD', '10.99', T0 + DAY);
+    expect(await charged('one', 'SA')).toStrictEqual([404]);
+    expect(await saleModel(() => priceBook({ deps: bookDeps() }), 'SA', 'code')).toStrictEqual({ kind: 'off' });
+    // It goes live at its `validFrom`, to the millisecond.
+    clock = T0 + DAY - 1;
+    expect(await charged('one', 'SA')).toStrictEqual([404]);
+    clock = T0 + DAY;
+    expect(await charged('one', 'SA')).toStrictEqual([201, '10.99', 'USD']);
+    // Only ended rows: off again.
+    await clearBook();
+    await price('*', 'one', 'USD', '10.99', T0 - 2 * DAY, T0 - DAY);
+    expect(await charged('one', 'SA')).toStrictEqual([404]);
+  });
+
+  it('replaces `*` with a country’s rows as a set: a country with a Home only sells no One', async () => {
+    await price('*', 'one', 'USD', '12.99');
+    await price('*', 'home', 'USD', '24.99');
+    await price('AE', 'home', 'AED', '92.00');
+    expect(await charged('home', 'AE')).toStrictEqual([201, '92.00', 'AED']);
+    expect(await charged('one', 'AE')).toStrictEqual([404]);
+    expect(await charged('one', 'SA')).toStrictEqual([201, '12.99', 'USD']);
+  });
+
+  it('keeps Egypt QR-only from the migration’s row, with or without prices of its own, until the panel clears it', async () => {
+    const home = await seatedHome();
+    await price('*', 'one', 'USD', '12.99');
+    await price('*', 'home', 'USD', '24.99');
+    // No Egyptian rows: the QR sells at the default's price, a code is refused (review line 1).
+    expect(await charged('one', 'EG')).toStrictEqual([404]);
+    expect(await charged('home', 'EG', fromBook(), home.householdId)).toStrictEqual([201, '24.99', 'USD']);
+    await price('EG', 'one', 'EGP', '299.00');
+    await price('EG', 'home', 'EGP', '499.00');
+    expect(await charged('one', 'EG')).toStrictEqual([404]);
+    expect(await charged('home', 'EG', fromBook(), home.householdId)).toStrictEqual([201, '499.00', 'EGP']);
+    expect(await client.webOrder.count()).toBe(0);
+    // The book decides, not `HOUSEHOLD_ONLY_COUNTRIES`: cleared, Egypt's code sells.
+    await flags('EG', false, false);
+    expect(await charged('one', 'EG')).toStrictEqual([201, '299.00', 'EGP']);
+  });
+
+  it('locks a code to its country from the book’s rule: refused on a Saudi TV, taken on an Egyptian one; a locked country without rows locks the default’s codes', async () => {
+    await price('*', 'one', 'USD', '12.99');
+    await price('EG', 'one', 'EGP', '299.00');
+    await flags('EG', true, true);
+    await flags('SA', true, false);
+    const egypt = await order({ product: 'one', lang: 'ar' }, 'EG', fromBook());
+    const made = (await egypt.json()) as Made;
+    expect([egypt.status, made.amount, made.currency, (await orderRow(made.order))?.lockedTo]).toStrictEqual([201, '299.00', 'EGP', 'EG']);
+    expect(await send(fields(made.order, 'one', 'b94e1-eg'))).toStrictEqual(OK);
+    expect(await redeem(newTv(), made.code, 'SA')).toBe(403);
+    expect(await redeem(newTv(), made.code, 'EG')).toBe(200);
+    const saudi = (await (await order({ product: 'one', lang: 'en' }, 'SA', fromBook())).json()) as Made;
+    expect([saudi.amount, saudi.currency, (await orderRow(saudi.order))?.lockedTo]).toStrictEqual(['12.99', 'USD', 'SA']);
+    const american = (await (await order({ product: 'one', lang: 'en' }, 'US', fromBook())).json()) as Made;
+    expect((await orderRow(american.order))?.lockedTo).toBeNull();
+  });
+
+  it('charges a change at once, and shows it on the pages within the cache time', async () => {
+    const home = await seatedHome();
+    const old = await price('*', 'home', 'USD', '24.99');
+    const page = () => saleModel(() => priceBook({ deps: bookDeps() }), 'US', 'code');
+    expect(await page()).toMatchObject({ kind: 'open', offers: [{ product: 'home', amount: '24.99' }] });
+    expect(await homeSaleOn(bookDeps())).toBe(true);
+    // The panel closes the row and opens the next (94e2's write, by hand here).
+    await client.priceBook.update({ where: { id: old }, data: { validTo: new Date(clock) } });
+    await price('*', 'home', 'USD', '19.99', clock);
+    clock += PRICE_BOOK_CACHE_MS - 1;
+    expect(await page()).toMatchObject({ offers: [{ product: 'home', amount: '24.99' }] });
+    // What is charged is read afresh: the website's order and the TV's QR.
+    expect(await charged('home', 'US')).toStrictEqual([201, '19.99', 'USD']);
+    expect(await charged('home', 'US', fromBook(), home.householdId)).toStrictEqual([201, '19.99', 'USD']);
+    clock += 1;
+    expect(await page()).toMatchObject({ offers: [{ product: 'home', amount: '19.99' }] });
+    // Ending the last row turns the home page's switch off, within the cache time too.
+    await raw.query('UPDATE "PriceBook" SET "validTo" = $1 WHERE "validTo" IS NULL', [new Date(clock).toISOString()]);
+    expect(await homeSaleOn(bookDeps())).toBe(true);
+    clock += PRICE_BOOK_CACHE_MS;
+    expect(await homeSaleOn(bookDeps())).toBe(false);
+    expect(await page()).toStrictEqual({ kind: 'off' });
+  });
+
+  it('answers 503 for an order and “try later” for the page when the book can’t be read, never the env’s prices', async () => {
+    const down = (): never => {
+      throw Object.assign(new Error('connect ECONNREFUSED 127.0.0.1:5432'), { code: 'ECONNREFUSED' });
+    };
+    expect(await charged('one', 'SA', fromBook({ db: down }))).toStrictEqual([503]);
+    expect(await saleModel(() => priceBook({ deps: bookDeps({ db: down }) }), 'SA', 'code')).toStrictEqual({ kind: 'unavailable' });
+    expect(logged.join('\n')).not.toContain('127.0.0.1');
+    expect(logged.some((line) => line.startsWith('error: sale: order failed (PriceBookUnavailable: the price book could not be read'))).toBe(true);
   });
 });
 

@@ -9,7 +9,8 @@
  * - **The code** is a voucher code (12 Crockford characters), answered once in the order's reply
  *   and kept only as its hash. No `Voucher` row exists until the payment, so an unpaid code is an
  *   unknown voucher to a TV.
- * - **The switch and the prices are one env value, `LABLO_WEB_PRICES`:** unset or empty, the sale
+ * - **The switch and the prices are the price book's** (step 94e1, `price-book.ts`) once it holds
+ *   a `web` row. Until then they are one env value, `LABLO_WEB_PRICES`: unset or empty, the sale
  *   is off (404); else JSON by country (`*` the default), each entry a currency and the price of
  *   one or both products, and of the upgrade (step 90b4: read and checked, sold from step 90c1).
  *   Malformed: a `LicenceSetupError` naming the variable (503).
@@ -42,6 +43,7 @@ import { newVoucherCode, refusalOf, upgradable, voucherHash } from './licence';
 import { LicenceSetupError } from './licence-setup';
 import type { MailSetup } from './mail';
 import { mailSetup } from './mail';
+import { priceBook, PriceBookUnavailable } from './price-book';
 import type { RateLimiter, RateRule } from './rate-limit';
 import { rateKey, retryAfterSeconds } from './rate-limit';
 import { sealCode } from './seal';
@@ -117,7 +119,9 @@ export const SALE_PRODUCT_NAMES: Readonly<Record<SaleLanguage, Readonly<Record<L
  * One country's entry: its currency, and the price of each product sold there. `upgrade` is the
  * price of a One's upgrade to Home, which only a TV's QR sells, to a code holding a One (step
  * 90c1). `lock` (step 90e, never on `*`): the codes sold at this entry's price redeem only on a TV
- * in this country; kept only when true.
+ * in this country; kept only when true. `qrOnly` (step 94e1): set on every entry the price book
+ * makes, which decides that rule (`PriceCountry`); absent on the env's, where
+ * `HOUSEHOLD_ONLY_COUNTRIES` decides it.
  */
 export interface SaleEntry {
   readonly currency: string;
@@ -125,6 +129,7 @@ export interface SaleEntry {
   readonly home?: string;
   readonly upgrade?: string;
   readonly lock?: true;
+  readonly qrOnly?: boolean;
 }
 
 /** The prices by country (two capital letters) and `*`, the default. */
@@ -248,7 +253,8 @@ export function codeLock(prices: SalePrices | null, country: string | null): str
 export function saleOffers(prices: SalePrices | null, country: string | null, route: SaleRoute, upgrade = false): SaleOffer[] {
   if (prices === null) return [];
   const own = country === null ? undefined : prices.get(country);
-  if (own !== undefined && route === 'code' && HOUSEHOLD_ONLY_COUNTRIES.has(country!) && own.lock !== true) return [];
+  // The book's entries say whether the country is QR-only (step 94e1); the env's leave it to the constant.
+  if (own !== undefined && route === 'code' && (own.qrOnly ?? HOUSEHOLD_ONLY_COUNTRIES.has(country!)) && own.lock !== true) return [];
   const entry = own ?? prices.get('*');
   if (entry === undefined) return [];
   const offers: SaleOffer[] = [];
@@ -284,16 +290,17 @@ export async function qrUpgradable(client: () => PrismaClient, household: string
 
 /**
  * The buy page's model: `country`'s offers on `route` (possibly none), the upgrade among them for a
- * household that may buy it (`upgrade`, step 90c1). A refused `LABLO_WEB_PRICES`
- * makes the page say "try later" and logs the error's message, which names the variable and never
- * its value; any other failure goes on to Next's error page.
+ * household that may buy it (`upgrade`, step 90c1). A refused `LABLO_WEB_PRICES` or price book,
+ * or a book that can't be read (step 94e1), makes the page say "try later" and logs the error's
+ * message, which names the variable or the book and never a value; any other failure goes on to
+ * Next's error page.
  */
-export function saleModel(prices: () => SalePrices | null, country: string | null, route: SaleRoute, upgrade = false): SaleModel {
+export async function saleModel(prices: () => SalePrices | null | Promise<SalePrices | null>, country: string | null, route: SaleRoute, upgrade = false): Promise<SaleModel> {
   let read: SalePrices | null;
   try {
-    read = prices();
+    read = await prices();
   } catch (error) {
-    if (!(error instanceof LicenceSetupError)) throw error;
+    if (!(error instanceof LicenceSetupError) && !(error instanceof PriceBookUnavailable)) throw error;
     console.error(`sale: the buy page's prices refused (${error.name}: ${error.message})`);
     return { kind: 'unavailable' };
   }
@@ -388,8 +395,12 @@ export interface SaleDeps {
   readonly rateSecret: string;
   readonly now: () => number;
   readonly random: (n: number) => Uint8Array;
-  /** The prices; null while the sale is off; throws a `LicenceSetupError` while malformed. */
-  readonly prices: () => SalePrices | null;
+  /**
+   * The prices, read afresh for each order (`priceBook({ fresh: true })`, step 94e1); null while
+   * the sale is off; throws a `LicenceSetupError` while malformed, `PriceBookUnavailable` when the
+   * book can't be read.
+   */
+  readonly prices: () => SalePrices | null | Promise<SalePrices | null>;
   /** Paymentwall's keys; throws a `LicenceSetupError` while its env is unset or malformed. */
   readonly paymentwall: () => PaymentwallSetup;
   /** The mail setup, asked only for an order given with an address (its code is sealed with the secret); throws on Vercel until step 34. */
@@ -434,7 +445,7 @@ export async function createOrder(deps: SaleDeps, request: Request): Promise<Res
   const body = await readBody(request, ORDER_BODY_MAX_BYTES, orderRequestSchema);
   if (!body.ok) return body.response;
   const { product, lang, household, email, gift } = body.value;
-  const prices = deps.prices();
+  const prices = await deps.prices();
   const country = requestCountry(request.headers);
   // The upgrade is offered here only to ask its price; whether this household may buy it is read below.
   const offer = saleOffers(prices, country, household === null ? 'code' : 'household', product === 'upgrade').find((one) => one.product === product);
@@ -518,7 +529,7 @@ export async function orderState(deps: SaleDeps, request: Request, id: string): 
 /** The process's dependencies: the database when asked, the services, the clock, node's random bytes, the prices, Paymentwall's keys and the mail setup. */
 export function saleDeps(): SaleDeps {
   const { limiter, rateSecret } = services();
-  return { db, limiter, rateSecret, now: Date.now, random: (n) => new Uint8Array(randomBytes(n)), prices: () => salePrices(), paymentwall: () => paymentwallSetup(), mail: () => mailSetup() };
+  return { db, limiter, rateSecret, now: Date.now, random: (n) => new Uint8Array(randomBytes(n)), prices: () => priceBook({ fresh: true }), paymentwall: () => paymentwallSetup(), mail: () => mailSetup() };
 }
 
 /**
@@ -530,7 +541,8 @@ export async function saleRoute(name: string, operation: (deps: SaleDeps) => Pro
   try {
     return await operation(deps());
   } catch (error) {
-    const why = error instanceof LicenceSetupError ? `${error.name}: ${error.message}` : errorKind(error);
+    // The book's own message carries the database's error kind only (step 94e1).
+    const why = error instanceof LicenceSetupError || error instanceof PriceBookUnavailable ? `${error.name}: ${error.message}` : errorKind(error);
     console.error(`sale: ${name} failed (${why})`);
     return apiError(503, 'unavailable');
   }

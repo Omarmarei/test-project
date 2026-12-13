@@ -1,7 +1,8 @@
 /**
  * `/buy`, the website's buy page (RELAY step 78w3, ADR-016 §F): the language from `?lang=`,
  * else the browser's `Accept-Language`, else English, as `/p`; the offers for the geo header's
- * country and route (`sale.ts`'s `saleModel`). While the sale is off (`LABLO_WEB_PRICES` unset) the page
+ * country and route (`sale.ts`'s `saleModel`, the prices `price-book.ts`'s). While the sale is off (no
+ * live `web` price in the book; before the book holds one, `LABLO_WEB_PRICES` unset) the page
  * doesn't exist (404), as the order route. `?order=<id>` is where Paymentwall's widget sends the
  * buyer back; `?h=<household>` is a TV's QR (step 78w4a), and `&paid=1` its way back from the
  * widget; the rest happens in the browser (`BuyPage`). The optional address box (step 87b2) shows
@@ -21,7 +22,8 @@ import { pickLang } from '../../phone/lang';
 import { requestCountry } from '../../server/config';
 import { mailOffered } from '../../server/mail';
 import { db } from '../../server/db';
-import { qrUpgradable, saleModel, salePrices } from '../../server/sale';
+import { priceBook } from '../../server/price-book';
+import { qrUpgradable, saleModel } from '../../server/sale';
 import { SiteFooter } from '../../ui/SiteFooter';
 
 interface PageProps {
@@ -44,7 +46,8 @@ export default async function Page(props: PageProps): Promise<ReactNode> {
   // step 90b4), and the upgrade to a household holding a One (step 90c1).
   const household = first(query.h);
   const upgrade = household !== null && (await qrUpgradable(db, household));
-  const model = saleModel(() => salePrices(), requestCountry(await headers()), household === null ? 'code' : 'household', upgrade);
+  // The price book's prices (step 94e1), from the process's read of the last minute; the order reads it afresh.
+  const model = await saleModel(() => priceBook(), requestCountry(await headers()), household === null ? 'code' : 'household', upgrade);
   if (model.kind === 'off') notFound();
   // Step 90e: the country a code bought here is locked to, by its name in the page's language.
   const locked = model.kind === 'open' && model.lockedTo !== null ? countryName(lang, model.lockedTo) : null;
