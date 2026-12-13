@@ -328,7 +328,7 @@ for (const { locale, tag } of [
         expect(kept.household).toHaveLength(1);
         expect(kept.seats.map((s) => [s.id, s.tvIdHash])).toEqual([[seatId, tokenHash(tv.tvId)]]);
         expect(await kvValue(page, 'licence.household')).toEqual({ code, key: toBase64Url(key) });
-        // Step 80g: the seat's pull at once (the next scheduled one is 5 minutes on), after the restore and
+        // Step 80g: the seat's pull at once (the next scheduled one is 30 minutes on), after the restore and
         // the seat: a first sync with the real API, each request taken.
         const syncs = () => since().filter((f) => f.path.startsWith('/v1/sync/'));
         await expect.poll(() => syncs().filter((f) => f.path === '/v1/sync/pull').length, { timeout: 15_000 }).toBeGreaterThanOrEqual(1);

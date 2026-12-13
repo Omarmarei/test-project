@@ -209,7 +209,7 @@ export const AR: Readonly<Record<MessageKey, string>> = {
   'backup.off': 'متوقف',
   'backup.sentAt': 'آخر نسخ احتياطي {day}، {time}',
   'backup.notSent': 'لم يُنسخ احتياطيًا بعد',
-  'backup.sendFailed': 'فشلت آخر محاولة لإرساله. سيحاول لابلو مجددًا بعد بضع دقائق.',
+  'backup.sendFailed': 'فشلت آخر محاولة لإرساله. سيحاول لابلو مجددًا لاحقًا.',
   'backup.tooLarge': 'لم يُنسخ احتياطيًا: مصادرك وإعداداتك كبيرة جدًا.',
   'backup.offNothing': 'لا يُرسَل شيء ما دام متوقفًا.',
   'backup.offDeleting': 'تُحذف النسخة الموجودة على الخادم حالما يتمكن لابلو من الوصول إليه.',
@@ -621,7 +621,7 @@ export const AR: Readonly<Record<MessageKey, string>> = {
   'licence.synced':
     '{n, plural, =0 {تمت المزامنة للتو.} zero {تمت المزامنة للتو.} one {تمت المزامنة قبل دقيقة.} two {تمت المزامنة قبل دقيقتين.} few {تمت المزامنة قبل # دقائق.} many {تمت المزامنة قبل # دقيقة.} other {تمت المزامنة قبل # دقيقة.}}',
   'licence.syncTooLarge': 'بعض ما يحفظه هذا التلفاز أكبر من أن تتم مزامنته.',
-  'licence.syncFailed': 'تعذّرت المزامنة الآن. سيحاول لابلو مجددًا بعد بضع دقائق.',
+  'licence.syncFailed': 'تعذّرت المزامنة الآن. سيحاول لابلو مجددًا لاحقًا.',
   'licence.removeTitle': 'إزالة {name}؟',
   'licence.removeSelf': 'إزالة هذا التلفاز؟',
   'licence.removeBody': 'يفقد هذا الترخيص عند تحققه التالي. يمكن إضافته مجددًا برمز لابلو.',

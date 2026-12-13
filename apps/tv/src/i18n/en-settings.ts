@@ -66,7 +66,7 @@ export const EN_SETTINGS = {
   'backup.switch': 'Backup',
   'backup.sentAt': 'Last backed up {day}, {time}',
   'backup.notSent': 'Not backed up yet',
-  'backup.sendFailed': 'The last try to send it failed. Lablo tries again in a few minutes.',
+  'backup.sendFailed': 'The last try to send it failed. Lablo tries again later.',
   'backup.tooLarge': 'Not backed up: your sources and settings are too large.',
   'backup.offNothing': 'Nothing is sent while it is off.',
   'backup.offDeleting': 'The copy on the server is deleted as soon as Lablo can reach it.',

@@ -41,10 +41,10 @@ describe('the sync limits (ADR-018 §A, §D, §G)', () => {
     expect(limits.SYNC_REV_MAX).toBe(2 ** 31 - 1);
   });
 
-  it('time a pull every 5 minutes, a push 30 s after an edit and at most once a minute, 60 calls in 10 minutes', () => {
-    expect([limits.SYNC_PULL_MS, limits.SYNC_PUSH_DEBOUNCE_MS, limits.SYNC_PUSH_MIN_MS, limits.SYNC_PUSH_TRIES]).toEqual([300000, 30000, 60000, 3]);
+  it('time a pull every 30 minutes, a push 30 s after an edit and at most once a minute, 60 calls in 10 minutes', () => {
+    expect([limits.SYNC_PULL_MS, limits.SYNC_PUSH_DEBOUNCE_MS, limits.SYNC_PUSH_MIN_MS, limits.SYNC_PUSH_TRIES]).toEqual([1800000, 30000, 60000, 3]);
     expect([limits.SYNC_RATE_MAX, limits.SYNC_RATE_WINDOW_MS, limits.SYNC_KEEP_DAYS, limits.SYNC_DOC_VERSION]).toEqual([60, 600000, 180, 1]);
-    // Five TVs behind one address stay below the rate: a pull each 5 minutes, a push each minute at most.
+    // Five TVs behind one address stay below the rate: a pull each 30 minutes, a push each minute at most.
     expect(5 * (limits.SYNC_RATE_WINDOW_MS / limits.SYNC_PUSH_MIN_MS)).toBeLessThanOrEqual(limits.SYNC_RATE_MAX);
   });
 

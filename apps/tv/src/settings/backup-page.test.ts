@@ -757,7 +757,7 @@ describe('the backup page’s words', () => {
     expect(switchLine(en, status(), null, null)).toBe(`Last backed up ${en.date(at, 'day')}, ${en.time(at)}`);
     expect(switchLine(en, status({ sentAt: null }), null, null)).toBe('Not backed up yet');
     expect(switchLine(en, status(), { state: 'sent' }, null)).toBe(`Last backed up ${en.date(at, 'day')}, ${en.time(at)}`);
-    expect(switchLine(en, status(), { state: 'failed', failure: 'network' }, null)).toBe('The last try to send it failed. Lablo tries again in a few minutes.');
+    expect(switchLine(en, status(), { state: 'failed', failure: 'network' }, null)).toBe('The last try to send it failed. Lablo tries again later.');
     expect(switchLine(en, status(), { state: 'too-large' }, null)).toBe('Not backed up: your sources and settings are too large.');
     expect(switchLine(en, status({ on: false }), { state: 'failed', failure: 'network' }, null)).toBe('Nothing is sent while it is off.');
     expect(switchLine(en, status({ on: false, deleting: true }), null, null)).toBe('The copy on the server is deleted as soon as Lablo can reach it.');

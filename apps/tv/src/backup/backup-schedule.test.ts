@@ -116,9 +116,9 @@ async function answer(s: ReturnType<typeof setup>, result: BackupUploadResult): 
 }
 
 describe('createBackupSchedule', () => {
-  it('pins its timings: 60 s after a change, 5 minutes between runs, two runs for each hide', () => {
+  it('pins its timings: 60 s after a change, 30 minutes between runs (step 97), two runs for each hide', () => {
     expect(BACKUP_CHANGE_MS).toBe(60_000);
-    expect(BACKUP_GAP_MS).toBe(300_000);
+    expect(BACKUP_GAP_MS).toBe(1_800_000);
     expect(HIDDEN_RUNS).toBe(2);
   });
 
@@ -149,13 +149,13 @@ describe('createBackupSchedule', () => {
     expect(s.clock.due()).toEqual([]);
   });
 
-  it('times a change from the first one not sent, and keeps 5 minutes between the starts of two runs', async () => {
+  it('times a change from the first one not sent, and keeps 30 minutes between the starts of two runs', async () => {
     const s = setup();
     s.schedule.start();
     s.clock.advance(BACKUP_CHANGE_MS);
     await flush();
     await answer(s, { state: 'sent' });
-    // A change 10 s after the run began: due 5 minutes after that start, not 60 s after the change.
+    // A change 10 s after the run began: due 30 minutes after that start, not 60 s after the change.
     s.clock.advance(10_000);
     s.schedule.changed();
     expect(s.clock.due()).toEqual([BACKUP_GAP_MS - 10_000]);
@@ -194,7 +194,7 @@ describe('createBackupSchedule', () => {
     expect(s.engine.runs).toHaveLength(2);
   });
 
-  it('keeps a change pending after a failed run or a dead worker, the next try 5 minutes on, and logs it', async () => {
+  it('keeps a change pending after a failed run or a dead worker, the next try 30 minutes on, and logs it', async () => {
     const s = setup();
     s.schedule.start();
     s.clock.advance(BACKUP_CHANGE_MS);
@@ -303,7 +303,7 @@ describe('createBackupSchedule', () => {
     await flush();
     expect(s.engine.runs).toHaveLength(2);
     expect(s.clock.due()).toEqual([]);
-    // Visible: timed again (5 minutes after the last start).
+    // Visible: timed again (30 minutes after the last start).
     s.lifecycle('visible');
     expect(s.clock.due()).toEqual([BACKUP_GAP_MS]);
     // Hidden again: a run at once, and after its failure no other while hidden.
@@ -419,7 +419,7 @@ describe('createBackupSchedule', () => {
     expect(await s.schedule.uploadNow()).toBeNull();
     s.schedule.start();
     expect(s.subscribed()).toBe(true);
-    // The change from before the stop: 5 minutes after the last run's start.
+    // The change from before the stop: 30 minutes after the last run's start.
     expect(s.clock.due()).toEqual([BACKUP_GAP_MS]);
   });
 

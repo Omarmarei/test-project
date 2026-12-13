@@ -833,7 +833,7 @@ describe('the household’s screens as drawn', () => {
       "This TV can't sync: it's no longer on this Lablo code.",
       'Update Lablo to keep this TV in sync.',
       'Some of what this TV keeps is too large to sync.',
-      "Lablo couldn't sync just now. It tries again in a few minutes.",
+      "Lablo couldn't sync just now. It tries again later.",
     ]);
     expect(lines.filter((line) => propsOf(byTestId(draw(en, line), 'licence-sync-line')[0])['class'] === 'z-row__now licence__sync-warn')).toEqual(['gone', 'newer', 'too-large', 'failed']);
     expect(lines.filter((line) => syncWarns(line))).toEqual(['gone', 'newer', 'too-large', 'failed']);
