@@ -1174,14 +1174,18 @@ export async function paymentwallPingback(deps: LicenceDeps, request: Request): 
     const price = pingbackPaidPrice(query.params) ?? start?.price ?? null;
     const usd = paidUsd(query.params.get('REVENUE_PAYMENT'));
     const country = start?.country ?? null;
+    // Step 94f2 (review line 5): a start that carries a price is the phone's QR order (LG's form
+    // clears it), so the sale is the website's; else LG's. The amount can't tell them apart.
+    const channel = start !== null && start.price !== null ? 'web' : 'lg';
     // A resent purchase adds nothing. One its refund came before (the refund wrote the row) takes
     // what was paid where the row has none; a ref another household holds is left alone.
     await client.$executeRaw`
-      INSERT INTO "Licence" ("householdId", "kind", "until", "store", "receiptHash", "coveredTvIdHash", "createdAt", "amount", "currency", "usd", "country")
-      VALUES (${householdId}, ${product}, NULL, 'paymentwall', ${receiptHash}, ${coveredTvIdHash}, ${at}::timestamp(3), ${price?.amount ?? null}, ${price?.currency ?? null}, ${usd}::numeric, ${country})
+      INSERT INTO "Licence" ("householdId", "kind", "until", "store", "receiptHash", "coveredTvIdHash", "createdAt", "amount", "currency", "usd", "country", "channel")
+      VALUES (${householdId}, ${product}, NULL, 'paymentwall', ${receiptHash}, ${coveredTvIdHash}, ${at}::timestamp(3), ${price?.amount ?? null}, ${price?.currency ?? null}, ${usd}::numeric, ${country}, ${channel})
       ON CONFLICT ("store", "receiptHash") DO UPDATE SET
         "usd" = COALESCE("Licence"."usd", EXCLUDED."usd"),
         "country" = COALESCE("Licence"."country", EXCLUDED."country"),
+        "channel" = COALESCE("Licence"."channel", EXCLUDED."channel"),
         "amount" = CASE WHEN "Licence"."amount" IS NULL THEN EXCLUDED."amount" ELSE "Licence"."amount" END,
         "currency" = CASE WHEN "Licence"."amount" IS NULL THEN EXCLUDED."currency" ELSE "Licence"."currency" END
       WHERE "Licence"."householdId" = EXCLUDED."householdId"`;

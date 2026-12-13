@@ -203,6 +203,12 @@ function privacy(k: LegalFacts): LegalDoc {
         ],
       },
       {
+        heading: 'Totales diarios',
+        paragraphs: [
+          'Cada día, nuestro servidor cuenta también totales a partir de los informes y de los registros de licencia: cuántos televisores de cada tipo, versión y país empezaron una prueba, enviaron informes o no pudieron reproducir, y cuántas compras y reembolsos hubo por producto, tienda, país y moneda. Un total no contiene ningún número de instalación, televisor, código, correo ni dirección, así que se conserva después de borrar los informes y de eliminar un registro.',
+        ],
+      },
+      {
         heading: 'Correos sobre su compra',
         paragraphs: [
           'Si nos da un correo al comprar un código en nuestro sitio web, lo guardamos con su idioma. Solo le escribimos sobre ese código: el código mismo, y de nuevo si lo pide con “¿Perdió su código?”.',

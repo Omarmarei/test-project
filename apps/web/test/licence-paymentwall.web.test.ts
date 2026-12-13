@@ -414,13 +414,13 @@ describe('a payment for a frozen household or from a blocked TV (step 94c3a)', (
 
 describe('what was paid (step 94e4, review line 8)', () => {
   const paid = async () =>
-    (await client.licence.findMany({ orderBy: { id: 'asc' }, select: { receiptHash: true, refundedAt: true, coveredTvIdHash: true, amount: true, currency: true, usd: true, country: true } })).map((one) => ({ ...one, usd: one.usd?.toString() ?? null }));
+    (await client.licence.findMany({ orderBy: { id: 'asc' }, select: { receiptHash: true, refundedAt: true, coveredTvIdHash: true, amount: true, currency: true, usd: true, country: true, channel: true } })).map((one) => ({ ...one, usd: one.usd?.toString() ?? null }));
   /** LG's start of a payment (`startPayment`) from a TV whose request Vercel's edge places in `country`. */
   const start = async (tv: LicenceKeys, home: HouseholdKeys, country: string | null): Promise<void> => {
     const geo: Record<string, string> = country === null ? {} : { 'x-vercel-ip-country': country };
     expect((await startPayment(deps(), post('payment', { tvId: tv.tvId, secret: tv.secret, householdId: home.householdId, auth: home.auth }, geo))).status).toBe(204);
   };
-  const columns = (ref: string, tv: LicenceKeys | null, values: { amount?: string; currency?: string; usd?: string; country?: string; refundedAt?: number }) => ({
+  const columns = (ref: string, tv: LicenceKeys | null, values: { amount?: string; currency?: string; usd?: string; country?: string; refundedAt?: number; channel?: 'web' | 'lg' }) => ({
     receiptHash: storeRefHash(ref),
     refundedAt: values.refundedAt === undefined ? null : new Date(values.refundedAt),
     coveredTvIdHash: tv?.tvIdHash ?? null,
@@ -428,6 +428,7 @@ describe('what was paid (step 94e4, review line 8)', () => {
     currency: values.currency ?? null,
     usd: values.usd ?? null,
     country: values.country ?? null,
+    channel: values.channel ?? null,
   });
 
   it('an LG purchase keeps REVENUE_PAYMENT’s dollars to the cent and the country of the TV’s start, and no amount: the pingback names no currency', async () => {
@@ -439,7 +440,7 @@ describe('what was paid (step 94e4, review line 8)', () => {
     expect(await send(fields(other.home.householdId, 'home', 'p2'))).toStrictEqual(OK);
     // A resend keeps what the first wrote.
     expect(await send(fields(home.householdId, 'one', 'p1', '0', { REVENUE_PAYMENT: '20.00' }))).toStrictEqual(OK);
-    expect(await paid()).toStrictEqual([columns('p1', tv, { usd: '12.99', country: 'SA' }), columns('p2', null, { usd: '24.99' })]);
+    expect(await paid()).toStrictEqual([columns('p1', tv, { usd: '12.99', country: 'SA', channel: 'lg' }), columns('p2', null, { usd: '24.99', channel: 'lg' })]);
   });
 
   it('a QR’s purchase copies the price its widget signed and the phone’s country from the start; PAID_AMOUNT and PAID_CURRENCY together win; LG’s next start clears the QR’s price; a start a week old counts for nothing', async () => {
@@ -460,12 +461,12 @@ describe('what was paid (step 94e4, review line 8)', () => {
     clock = T0 + PAYMENT_START_MS;
     expect(await send(fields(home.householdId, 'one', 'q6', '0', { PAID_AMOUNT: '45', PAID_CURRENCY: 'AED' }))).toStrictEqual(OK);
     expect(await paid()).toStrictEqual([
-      columns('q1', tv, { amount: '49.99', currency: 'SAR', usd: '12.99', country: 'SA' }),
-      columns('q2', tv, { amount: '93.50', currency: 'SAR', usd: '24.99', country: 'SA' }),
-      columns('q3', tv, { amount: '49.99', currency: 'SAR', usd: '12.99', country: 'SA' }),
-      columns('q4', tv, { amount: '49.99', currency: 'SAR', usd: '12.99', country: 'SA' }),
-      columns('q5', tv, { usd: '12.99', country: 'KW' }),
-      columns('q6', null, { amount: '45.00', currency: 'AED', usd: '12.99' }),
+      columns('q1', tv, { amount: '49.99', currency: 'SAR', usd: '12.99', country: 'SA', channel: 'web' }),
+      columns('q2', tv, { amount: '93.50', currency: 'SAR', usd: '24.99', country: 'SA', channel: 'web' }),
+      columns('q3', tv, { amount: '49.99', currency: 'SAR', usd: '12.99', country: 'SA', channel: 'web' }),
+      columns('q4', tv, { amount: '49.99', currency: 'SAR', usd: '12.99', country: 'SA', channel: 'web' }),
+      columns('q5', tv, { usd: '12.99', country: 'KW', channel: 'lg' }),
+      columns('q6', null, { amount: '45.00', currency: 'AED', usd: '12.99', channel: 'lg' }),
     ]);
   });
 
@@ -476,7 +477,7 @@ describe('what was paid (step 94e4, review line 8)', () => {
     expect(await paid()).toStrictEqual([columns('r1', null, { refundedAt: T0 })]);
     clock = T0 + DAY;
     expect(await send(fields(home.householdId, 'one', 'r1', '0', { PAID_AMOUNT: '49.99', PAID_CURRENCY: 'SAR' }))).toStrictEqual(OK);
-    const r1 = columns('r1', null, { refundedAt: T0, amount: '49.99', currency: 'SAR', usd: '12.99', country: 'SA' });
+    const r1 = columns('r1', null, { refundedAt: T0, amount: '49.99', currency: 'SAR', usd: '12.99', country: 'SA', channel: 'lg' });
     expect(await paid()).toStrictEqual([r1]);
     expect(await stateOf(tv)).toMatchObject({ state: 'exempt' });
     // Another household's purchase of a ref this one's refund holds writes nothing to its row.

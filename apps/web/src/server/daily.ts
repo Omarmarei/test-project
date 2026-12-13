@@ -17,14 +17,21 @@
  *    (`sweepUnpaidOrders`), and the database-only sweeps the routes run as they go (unconfirmed
  *    subscribers, telemetry, diagnostics reports, remote codes, the TVs' countries since step
  *    94c6), so that a quiet site keeps no row past its time either.
+ * 4. **The daily totals** (step 94f2, `aggregateDays` in daily-stats.ts), after every deletion and
+ *    within `statsMs`: the admin panel's counts per Cairo day.
  *
- * The route answers the counts; the log gets an error's kind only.
+ * Each run is recorded in `JobRun('daily')` (job-run.ts): started, then ended with its counts or its
+ * error's kind (the error is then thrown as before). The route answers the counts; the log gets an
+ * error's kind only.
  */
 import { createHash, timingSafeEqual } from 'node:crypto';
 import type { PrismaClient } from '../generated/prisma/client';
 import type { CodeMailOutcome } from './buyer-mail';
 import { deliverCodeMail, dueCodeMails, expireCodeMails, sweepBuyerMails, sweepReminderLeftovers } from './buyer-mail';
+import type { StatsCounts } from './daily-stats';
+import { aggregateDays } from './daily-stats';
 import { db } from './db';
+import { jobEnded, jobStarted } from './job-run';
 import { sweepDiag } from './diag';
 import { sweepTvCountries } from './licence';
 import { errorKind } from './health';
@@ -52,9 +59,14 @@ export interface DailyLimits {
   readonly budgetMs: number;
   /** The rows each sweep deletes at most. */
   readonly sweep: number;
+  /** No day's totals are started after the run has taken this long (step 94f2, review line 7). */
+  readonly statsMs: number;
 }
 
-export const DAILY_LIMITS: DailyLimits = { mails: 200, budgetMs: 40_000, sweep: 1000 };
+export const DAILY_LIMITS: DailyLimits = { mails: 200, budgetMs: 40_000, sweep: 1000, statsMs: 50_000 };
+
+/** The daily job's name in `JobRun`. */
+export const DAILY_JOB = 'daily';
 
 /** What the job needs: the database, the mail setup (asked only when a mail is due) and the clock. */
 export interface DailyDeps {
@@ -80,6 +92,8 @@ export interface DailyCounts {
   readonly remoteCodes: number;
   /** The TVs' countries not seen for the privacy text's days (step 94c6, `sweepTvCountries`). */
   readonly tvCountries: number;
+  /** The daily totals (step 94f2, `aggregateDays`): the days written and left, and the snapshots. */
+  readonly stats: StatsCounts;
 }
 
 /** One run's mailing: its dependencies with the watched mail setup (`watchQuota`), and when it starts no other mail. */
@@ -132,6 +146,20 @@ async function retryCodeMails(mailing: Mailing, client: PrismaClient, start: num
 export async function dailyJob(deps: DailyDeps, origin: string, limits: DailyLimits = DAILY_LIMITS): Promise<DailyCounts> {
   const client = deps.db();
   const start = deps.now();
+  await jobStarted(client, DAILY_JOB, start);
+  try {
+    const counts = await dailyTasks(deps, client, start, origin, limits);
+    await jobEnded(client, DAILY_JOB, deps.now(), { counts: { ...counts } });
+    return counts;
+  } catch (error) {
+    // Recorded, then thrown as before: a failure to record it leaves the run started (red as well).
+    await jobEnded(client, DAILY_JOB, deps.now(), { error: errorKind(error) }).catch(() => undefined);
+    throw error;
+  }
+}
+
+/** The run's tasks in order: the mails, the deletions, then the daily totals (review line 7). */
+async function dailyTasks(deps: DailyDeps, client: PrismaClient, start: number, origin: string, limits: DailyLimits): Promise<DailyCounts> {
   const mailing = watchQuota(deps, start, limits);
   const codeMails = await retryCodeMails(mailing, client, start, origin, limits);
   const mailsToday = mailOffered(deps.mail) ? (deps.mail().meter?.today() ?? null) : null;
@@ -144,7 +172,9 @@ export async function dailyJob(deps: DailyDeps, origin: string, limits: DailyLim
   const diag = await sweepDiag(deps, start, limits.sweep);
   const remoteCodes = await sweepRemoteCodes({ db: client }, start);
   const tvCountries = await sweepTvCountries(client, start, limits.sweep);
-  return { codeMails, mailsToday, codesExpired, buyerRows, reminderRows, unpaidOrders, subscribers, telemetry, diag, remoteCodes, tvCountries };
+  // After every deletion (the privacy text promises them), with a deadline of its own.
+  const stats = await aggregateDays(client, start, () => deps.now() - start >= limits.statsMs);
+  return { codeMails, mailsToday, codesExpired, buyerRows, reminderRows, unpaidOrders, subscribers, telemetry, diag, remoteCodes, tvCountries, stats };
 }
 
 type Env = Readonly<Record<string, string | undefined>>;

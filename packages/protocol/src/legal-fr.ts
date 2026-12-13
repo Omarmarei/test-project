@@ -212,6 +212,12 @@ function privacy(k: LegalFacts): LegalDoc {
         ],
       },
       {
+        heading: 'Totaux quotidiens',
+        paragraphs: [
+          `Chaque jour, notre serveur compte aussi des totaux à partir des rapports et des dossiers de licence${NB}: combien de télés de chaque type, version et pays ont commencé un essai, envoyé des rapports ou échoué à lire, et combien d’achats et de remboursements il y a eu par produit, boutique, pays et devise. Un total ne contient aucun numéro d’installation, télé, code, courriel ni adresse${NB}: il est donc conservé après la suppression des rapports et l’effacement d’un dossier.`,
+        ],
+      },
+      {
         heading: 'Courriels au sujet de votre achat',
         paragraphs: [
           `Si vous donnez un courriel en achetant un code sur notre site Web, nous le conservons avec sa langue. Nous n’y écrivons qu’au sujet de ce code${NB}: le code lui-même, puis de nouveau si vous le demandez par ${LOST}.`,

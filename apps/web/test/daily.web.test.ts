@@ -104,6 +104,8 @@ function counts(changes: Partial<DailyCounts> = {}): DailyCounts {
     diag: 0,
     remoteCodes: 0,
     tvCountries: 0,
+    // The daily totals (step 94f2): how many days depends on the days earlier tests wrote; every day due is reached.
+    stats: expect.objectContaining({ left: 0, snapshots: true }) as DailyCounts['stats'],
     ...changes,
   };
 }

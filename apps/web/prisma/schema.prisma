@@ -286,6 +286,10 @@ model Licence {
   usd         Decimal?   @db.Decimal(8, 2)
   /// The geo country of the request that set the price (ISO-2, CHECK `Licence_country`).
   country     String?
+  /// Where a Paymentwall licence was bought (RELAY step 94f2, review line 5): `web` for the phone's
+  /// QR (its start carried the order's signed price), else `lg` (LG's form on the TV); null for
+  /// every other store (CHECK `Licence_channel`). The daily totals' channel.
+  channel     String?
 
   @@unique([store, receiptHash])
   @@index([householdId])
@@ -503,6 +507,34 @@ model ConfigRelease {
   keyId     String
   note      String?
   createdAt DateTime @default(now()) @db.Timestamptz(3)
+}
+
+/// One daily total for the admin panel (RELAY step 94f2, `src/server/daily-stats.ts`): a Cairo day,
+/// a metric (CHECK `DailyStat_metric`: `DAILY_METRICS`), a key that names no TV, install,
+/// household, person, code, address or host (CHECK `DailyStat_key`: at most 120 characters), a count
+/// and, for money, a sum. Kept longer than the rows it counts (the privacy text says so).
+model DailyStat {
+  day    DateTime @db.Date
+  metric String
+  key    String   @default("")
+  count  Int
+  sum    Decimal? @db.Decimal(14, 2)
+
+  @@id([day, metric, key])
+}
+
+/// A job's latest run (RELAY step 94f2): `daily` (`dailyJob`). `ok` and `finishedAt` are null while
+/// it runs and set together at its end (CHECK `JobRun_finished`); a run that never ended stays null,
+/// which the panel shows red. `error` is the error's kind only; `state` is what the job keeps
+/// between runs (step 94f6).
+model JobRun {
+  name       String    @id
+  startedAt  DateTime  @db.Timestamptz(3)
+  finishedAt DateTime? @db.Timestamptz(3)
+  ok         Boolean?
+  counts     Json?
+  error      String?
+  state      Json?
 }
 
 /// Someone who asked for Lablo's email updates (RELAY step 83c): the one table that keeps an email
