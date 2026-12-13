@@ -302,6 +302,11 @@ Vercel and a gitignored `apps/web/.env` by Omar himself, never into the repo or 
 
 ### Vercel's environment
 
+**Only `main` deploys** (Omar, 2026-12-13): `vercel.json`'s `git.deploymentEnabled` is
+`{"**": false, "main": true}` here and in `apps/admin` (`test/vercel-main-only.test.ts`), because
+branch previews spent the Hobby plan's 100 deployments a day and a merge's production deploy was
+then refused ("Deployment rate limited — retry in 24 hours"). A branch push shows no Vercel build.
+
 Set each name for Production (and for Preview, if previews should work: without the services
 they answer 503).
 

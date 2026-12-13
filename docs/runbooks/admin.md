@@ -46,7 +46,7 @@ Nothing here goes into the chat or the repo: each secret goes straight into Verc
    - `ADMIN_DATABASE_URL` = `postgresql://lablo_admin_app:<password>@<endpoint>-pooler.<region>.aws.neon.tech/neondb?sslmode=require`: the pooled address (`-pooler`), as the site uses.
 2. **The main database's role:** the same three moves for `lablo_admin` in the site's Neon project, as `neondb_owner` on `neondb` (its direct URL is `DATABASE_URL_DIRECT` in his `production.env`): the throwaway password in psql, Reset password in the Console, then `ALTER ROLE lablo_admin LOGIN;`. The role exists already (migration `20261211130000_lablo_admin_role`, applied 2026-12-12): it reads every table and writes nothing yet. Tell Claude: it checks both roles by query (login on, still no other power or membership).
    - `DATABASE_URL` = `postgresql://lablo_admin:<password>@<the site's endpoint>-pooler.<region>.aws.neon.tech/neondb?sslmode=require`.
-3. **The Vercel project:** "Add New → Project" on this repository, **Root Directory `apps/admin`**, framework Next.js, the build and install commands left as they are (pnpm finds the workspace). Settings → Functions → region Frankfurt (`fra1`). The production env, every one set for **Production** only, so a preview deployment has none and answers 503:
+3. **The Vercel project:** "Add New → Project" on this repository, **Root Directory `apps/admin`**, framework Next.js, the build and install commands left as they are (pnpm finds the workspace); `apps/admin/vercel.json` lets only `main` deploy (web.md, "Vercel's environment"). Settings → Functions → region Frankfurt (`fra1`). The production env, every one set for **Production** only, so a preview deployment has none and answers 503:
 
    | Name | Value |
    |---|---|
