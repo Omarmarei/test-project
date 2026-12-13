@@ -83,8 +83,8 @@ export const WORDS = {
     jobStale: (hours: number): string => `It started over ${hours} hours ago: a day was missed.`,
     services: (blobs: string, limiter: string): string => `At that run: blob store ${blobs}, rate limiter ${limiter}.`,
     servicesUnknown: 'That run noted no services’ status.',
-    mail: (count: string, day: string, dayCap: number, monthCap: number): string => `Mails Resend counted on ${day} (UTC): ${count} of ${dayCap} a day (${monthCap} a month).`,
-    mailUnknown: 'not known (the run sent none)',
+    mail: (count: number | null, day: string, dayCap: number, monthCap: number): string =>
+      count === null ? `Mails Resend counted on ${day} (UTC): not known (the run sent none). The caps: ${dayCap} a day, ${monthCap} a month.` : `Mails Resend counted on ${day} (UTC): ${count} of ${dayCap} a day (${monthCap} a month).`,
     countdownHeading: 'Countdowns',
     countdownNone: 'No run has noted the live config yet.',
     countdown: (days: number, expires: string): string => (days < 0 ? `The live config expired on ${expires}: the TVs keep it, but sign a new one now.` : `The live config expires on ${expires}: ${days} ${days === 1 ? 'day' : 'days'} left.`),

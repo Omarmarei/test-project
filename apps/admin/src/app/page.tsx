@@ -46,7 +46,7 @@ function Health({ facts }: { readonly facts: HomeFacts }) {
       )}
       {job.mail === null ? null : (
         <Fact red={job.mail.today !== null && job.mail.today >= job.mail.dayCap} testId="home-mail">
-          {words.mail(job.mail.today === null ? words.mailUnknown : String(job.mail.today), job.mail.day, job.mail.dayCap, job.mail.monthCap)}
+          {words.mail(job.mail.today, job.mail.day, job.mail.dayCap, job.mail.monthCap)}
         </Fact>
       )}
     </>

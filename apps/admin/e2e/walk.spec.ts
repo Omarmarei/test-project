@@ -937,3 +937,70 @@ test('the prices page: the book’s first website price, with its warnings, a fl
   expect(await mainRows(`SELECT "product" AS "product" FROM "PriceFloor"`)).toStrictEqual([]);
   expect(problems).toEqual([]);
 });
+
+test('the home: the daily job’s run, the countdown in red, today and yesterday, and a red item closed with a reason (step 94f3)', async ({ page, context }, info) => {
+  expect(recovery).toHaveLength(10);
+  if (app === null) throw new Error('the walk test keeps the authenticator app’s key');
+  const key = app;
+  test.setTimeout(90_000);
+  const problems = await watched(page);
+  await behindAccess(context);
+  const words = WORDS.home;
+  const now = Date.now();
+  const DAY = 86_400_000;
+  // The daily job's run an hour ago, as it notes it (step 94f3), with the config 10 days from its end; and an order paid twice.
+  const counts = {
+    services: { blobs: 'up', limiter: 'up' },
+    mail: { day: new Date(now).toISOString().slice(0, 10), today: null, dayCap: 100, monthCap: 3000 },
+    config: { source: 'bundled', releaseId: null, issuedAt: now - 100 * DAY, expiresAt: now + 10 * DAY + 3_600_000, tokenKeys: 2 },
+  };
+  const ran = new Date(now - 3_600_000).toISOString();
+  await mainRows(`INSERT INTO "JobRun" ("name", "startedAt", "finishedAt", "ok", "counts") VALUES ('daily', '${ran}', '${ran}', true, '${JSON.stringify(counts)}') RETURNING "name"`);
+  const refHash = `walk-twice${'w'.repeat(33)}`;
+  await mainRows(`INSERT INTO "PaymentIssue" ("kind", "store", "refHash", "at") VALUES ('paid_twice', 'paymentwall', '${refHash}', '${ran}') RETURNING "id"`);
+
+  await page.goto('/login');
+  await page.locator('input[name="kind"][value="recovery"]').check();
+  await page.getByTestId('login-code').fill(recovery[7] ?? '');
+  await page.getByTestId('login-code').press('Enter');
+  await expect(page.getByTestId('signed-in')).toHaveText(WORDS.signedInBy('recovery'));
+  await expect(page.getByTestId('home-db')).toHaveText(words.dbUp);
+  await expect(page.getByTestId('home-job')).toHaveAttribute('data-red', 'no');
+  await expect(page.getByTestId('home-job')).toContainText('ended well');
+  await expect(page.getByTestId('home-services')).toHaveText(words.services('up', 'up'));
+  await expect(page.getByTestId('home-mail')).toHaveText(words.mail(null, counts.mail.day, 100, 3000));
+  // Ten days left: red, in the alert colour.
+  await expect(page.getByTestId('home-countdown')).toHaveText(words.countdown(10, new Date(counts.config.expiresAt).toISOString().slice(0, 10)));
+  await expect(page.getByTestId('home-countdown')).toHaveAttribute('data-red', 'yes');
+  await expect(page.getByTestId('home-countdown')).toHaveCSS('color', 'rgb(179, 38, 30)');
+  await expect(page.getByTestId('home-job')).not.toHaveCSS('color', 'rgb(179, 38, 30)');
+  await expect(page.getByTestId('home-config')).toContainText('the bundled file');
+  await expect(page.getByTestId('home-days').locator('tbody tr')).toHaveCount(2);
+  await expect(page.getByTestId('home-red-paid-twice-count')).toHaveText(`${words.redKinds['red-paid-twice']}: 1`);
+  await expect(page.getByTestId('home-red-paid-twice-rows').locator('tbody tr')).toHaveCount(1);
+  await shot(page, info, '22-home');
+
+  // After a step-up: Close with no reason asks for one; with a reason, the item leaves the list.
+  await page.goto('/security');
+  await expect.poll(() => totpStep(Date.now()) >= key.used, { timeout: 35_000, intervals: [1000] }).toBe(true);
+  const step = nextCode(key.secret, key.used);
+  app = { ...key, used: step.step };
+  await page.getByTestId('stepup-code').fill(step.code);
+  await page.getByTestId('stepup-code').press('Enter');
+  await expect(page.getByTestId('security-note')).toHaveText(WORDS.security.stepUpDone);
+  await page.goto('/');
+  await page.getByTestId('home-red-paid-twice-0-close').getByRole('button', { name: words.close }).click();
+  await expect(page.getByTestId('home-red-paid-twice-0-close-note')).toHaveText(words.noReason);
+  await page.getByTestId('home-red-paid-twice-0-close-reason').fill('Refunded in Paymentwall');
+  await page.getByTestId('home-red-paid-twice-0-close').getByRole('button', { name: words.close }).click();
+  await expect(page.getByTestId('home-red-paid-twice-count')).toHaveText(`${words.redKinds['red-paid-twice']}: 0`);
+  await expect(page.getByTestId('home-red-paid-twice-closed')).toHaveText(words.redClosed(1));
+  await expect(page.getByTestId('home-red-paid-twice-count')).toHaveAttribute('data-red', 'no');
+  await shot(page, info, '23-home-closed');
+  const audit = await ownerRows(`SELECT "outcome" AS "outcome", "reason" AS "reason" FROM "AdminAudit" WHERE "action" = 'red.close' ORDER BY "id"`);
+  expect(audit).toStrictEqual([
+    { outcome: 'start', reason: 'Refunded in Paymentwall' },
+    { outcome: 'ok', reason: 'Refunded in Paymentwall' },
+  ]);
+  expect(problems).toEqual([]);
+});
