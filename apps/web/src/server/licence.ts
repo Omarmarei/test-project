@@ -96,7 +96,9 @@ import { rateKey, retryAfterSeconds } from './rate-limit';
 import { isListedAddress } from './ranges';
 import { services } from './services';
 import type { PaymentwallSetup } from './stores/paymentwall';
-import { fromPaymentwall, paidAtLeast, paymentwallSetup, pingbackHouseholdId, pingbackOrderId, pingbackQuery, signedByPaymentwall } from './stores/paymentwall';
+import { fromPaymentwall, paidAtLeast, PAYMENTWALL_PAID_PARAMS, paymentwallSetup, pingbackHouseholdId, pingbackOrderId, pingbackQuery, signedByPaymentwall } from './stores/paymentwall';
+import type { PaidPrice } from './purchase-price';
+import { NO_PRICE, paidPrice, paidUsd } from './purchase-price';
 import { productOfStoreId, storeRefHash } from './stores/products';
 import type { SamsungCheckout } from './stores/samsung-dpi';
 import { samsungCheckout } from './stores/samsung-dpi';
@@ -943,12 +945,15 @@ export async function purchaseLicence(deps: LicenceDeps, request: Request): Prom
   if (!sameHash(home.authHash, tokenHash(auth)!)) return refusedBy('unauthorized');
 
   let unapplied = false;
+  // Step 94e4 (review line 8): Samsung's price for the invoice (before promotions), when it reads.
+  let price: PaidPrice | null = null;
   if (samsung !== null) {
     const invoice = await samsung.findInvoice(householdId, country, receipt);
     if (invoice === null) return apiError(404, 'not_found', TV_CORS);
     if (invoice.cancelled || productOfStoreId(invoice.itemId) !== product) return apiError(409, 'conflict', TV_CORS);
     await samsung.verify(householdId, country, receipt);
     unapplied = !invoice.applied;
+    price = invoice.price;
   }
   const receiptHash = storeRefHash(receipt);
   // Step 94c3a: paid, then refused. The invoice is real (verified), so it is kept as an issue for
@@ -959,7 +964,9 @@ export async function purchaseLicence(deps: LicenceDeps, request: Request): Prom
   }
   // ON CONFLICT DO NOTHING: a retry, or two at once, keep the one row; it tells whose it is. The
   // TV that bought it is the one a One covers (decision 20, Omar's Q1). No product sold ends.
-  await client.licence.createMany({ data: [{ householdId, kind: product, until: null, store, receiptHash, coveredTvIdHash: tv.tvIdHash, createdAt: new Date(now) }], skipDuplicates: true });
+  // The purchase country is the geo country of the TV's request (step 94e4), not its body's.
+  const paid = { ...(price ?? NO_PRICE), country: requestCountry(request.headers) };
+  await client.licence.createMany({ data: [{ householdId, kind: product, until: null, store, receiptHash, coveredTvIdHash: tv.tvIdHash, createdAt: new Date(now), ...paid }], skipDuplicates: true });
   const kept = await client.licence.findUnique({ where: { store_receiptHash: { store, receiptHash } }, select: { householdId: true } });
   if (kept?.householdId !== householdId) return apiError(409, 'conflict', TV_CORS);
   if (samsung !== null && unapplied) await samsung.apply(householdId, country, receipt);
@@ -999,7 +1006,8 @@ export async function samsungList(deps: LicenceDeps, request: Request): Promise<
  * start's), which the pingback reads while it is under `PAYMENT_START_MS` old: the licence it
  * writes covers that TV. 204 with no body; 401 for an unknown TV or another auth, 404 for no
  * household, 409 for a TV not seated there, and for `product: 'upgrade'` on a household that
- * holds no One or holds a Home (`upgradable`, step 90c1). The purchase rate limit.
+ * holds no One or holds a Home (`upgradable`, step 90c1). The purchase rate limit. Step 94e4: the
+ * start keeps the TV request's geo country (LG's purchase country) and clears a QR's price.
  */
 export async function startPayment(deps: LicenceDeps, request: Request): Promise<Response> {
   const refused = await limited(deps, request, 'purchase');
@@ -1019,17 +1027,29 @@ export async function startPayment(deps: LicenceDeps, request: Request): Promise
   // Step 90c1: the upgrade starts only for a code holding a One and no Home; nothing written.
   if (body.value.product === 'upgrade' && !(await upgradable(client, householdId))) return apiError(409, 'conflict', TV_CORS);
   const at = new Date(deps.now());
+  // Step 94e4 (review line 8): the TV's geo country, LG's purchase country (a QR's order replaces
+  // it with the phone's); a start clears an earlier QR's price, as LG's form signs none.
+  const country = requestCountry(request.headers);
   // One statement, so two starts at once leave one row: the later write's.
   await client.$executeRaw`
-    INSERT INTO "PaymentStart" ("householdId", "tvIdHash", "createdAt") VALUES (${householdId}, ${tvIdHash}, ${at}::timestamp(3))
-    ON CONFLICT ("householdId") DO UPDATE SET "tvIdHash" = EXCLUDED."tvIdHash", "createdAt" = EXCLUDED."createdAt"`;
+    INSERT INTO "PaymentStart" ("householdId", "tvIdHash", "createdAt", "country") VALUES (${householdId}, ${tvIdHash}, ${at}::timestamp(3), ${country})
+    ON CONFLICT ("householdId") DO UPDATE SET "tvIdHash" = EXCLUDED."tvIdHash", "createdAt" = EXCLUDED."createdAt",
+      "country" = EXCLUDED."country", "amount" = NULL, "currency" = NULL`;
   return new Response(null, { status: 204, headers: { ...TV_CORS, 'cache-control': 'no-store' } });
 }
 
-/** The TV a household's payment start names at `now` (`null`: none, or `PAYMENT_START_MS` old or more). */
-async function paymentStartAt(client: PrismaClient, householdId: string, now: number): Promise<string | null> {
-  const start = await client.paymentStart.findUnique({ where: { householdId }, select: { tvIdHash: true, createdAt: true } });
-  return start !== null && now - start.createdAt.getTime() < PAYMENT_START_MS ? start.tvIdHash : null;
+/** A household's payment start as the pingback reads it: the TV, and the price and country (step 94e4). */
+interface PaymentStartRead {
+  readonly tvIdHash: string;
+  readonly price: PaidPrice | null;
+  readonly country: string | null;
+}
+
+/** A household's payment start at `now` (`null`: none, or `PAYMENT_START_MS` old or more). */
+async function paymentStartAt(client: PrismaClient, householdId: string, now: number): Promise<PaymentStartRead | null> {
+  const start = await client.paymentStart.findUnique({ where: { householdId }, select: { tvIdHash: true, createdAt: true, amount: true, currency: true, country: true } });
+  if (start === null || now - start.createdAt.getTime() >= PAYMENT_START_MS) return null;
+  return { tvIdHash: start.tvIdHash, price: paidPrice(start.amount, start.currency), country: start.country };
 }
 
 /**
@@ -1062,6 +1082,14 @@ async function floorRefusal(deps: LicenceDeps, params: ReadonlyMap<string, strin
   return pingbackRefused(400, 'bad_request', 'price');
 }
 
+/**
+ * What a purchase pingback says was paid in the buyer's currency (step 94e4): the optional custom
+ * parameters `PAID_AMOUNT` and `PAID_CURRENCY` (`PAYMENTWALL_PAID_PARAMS`), null without both.
+ */
+function pingbackPaidPrice(params: ReadonlyMap<string, string>): PaidPrice | null {
+  return paidPrice(params.get(PAYMENTWALL_PAID_PARAMS.amount), params.get(PAYMENTWALL_PAID_PARAMS.currency));
+}
+
 /** The pingback's answer: `OK`, as plain text. Paymentwall resends anything else every 30 minutes. */
 function pingbackOk(): Response {
   return new Response('OK', { status: 200, headers: { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'no-store' } });
@@ -1085,6 +1113,9 @@ function pingbackRefused(status: number, error: ApiError, why: string): Response
  *   product's floor, otherwise 400 and nothing written (the price comes from the TV unsigned).
  *   **Blocked** (step 94c3a, `refusalOf`: the household is frozen, or the payment start's TV is
  *   blocked): `OK`, no licence, and a `PaymentIssue` row for the admin panel.
+ *   **What was paid** (step 94e4): the licence keeps `REVENUE_PAYMENT`'s dollars, its payment
+ *   start's country, and the price `PAID_AMOUNT`/`PAID_CURRENCY` give, else the start's (a QR's
+ *   signed price); a purchase its refund came before takes them where its row has none.
  * - **Type 2** marks it refunded in one statement, writing it refunded if its purchase never came,
  *   so the purchase arriving later adds nothing; a second refund keeps the first date.
  * - **Any other type** answers `OK` and changes nothing.
@@ -1128,7 +1159,8 @@ export async function paymentwallPingback(deps: LicenceDeps, request: Request): 
   // No product sold ends (decision 20): the rows have no `until`.
   if (type === '0') {
     // The TV that started the payment is the one a One covers (decision 20, Omar's Q1).
-    const coveredTvIdHash = await paymentStartAt(client, householdId, now);
+    const start = await paymentStartAt(client, householdId, now);
+    const coveredTvIdHash = start?.tvIdHash ?? null;
     // Step 94c3a: paid for a frozen household or from a blocked TV: answered as ever (no resends),
     // no licence, an issue for the admin panel. A refund (type 2) is still recorded below.
     if (await refusalOf(client, coveredTvIdHash, householdId)) {
@@ -1136,8 +1168,22 @@ export async function paymentwallPingback(deps: LicenceDeps, request: Request): 
       console.warn('licence: paymentwall payment refused (blocked): no licence, kept as a payment issue');
       return pingbackOk();
     }
-    // ON CONFLICT DO NOTHING: a resent purchase, or one its refund came before, adds nothing.
-    await client.licence.createMany({ data: [{ householdId, kind: product!, until: null, store: 'paymentwall', receiptHash, coveredTvIdHash, createdAt: at }], skipDuplicates: true });
+    // Step 94e4 (review line 8): what was paid, as the pingback says it (else the price the QR
+    // signed), its US dollars, and the country of the request that set the price (the start's).
+    const price = pingbackPaidPrice(query.params) ?? start?.price ?? null;
+    const usd = paidUsd(query.params.get('REVENUE_PAYMENT'));
+    const country = start?.country ?? null;
+    // A resent purchase adds nothing. One its refund came before (the refund wrote the row) takes
+    // what was paid where the row has none; a ref another household holds is left alone.
+    await client.$executeRaw`
+      INSERT INTO "Licence" ("householdId", "kind", "until", "store", "receiptHash", "coveredTvIdHash", "createdAt", "amount", "currency", "usd", "country")
+      VALUES (${householdId}, ${product}, NULL, 'paymentwall', ${receiptHash}, ${coveredTvIdHash}, ${at}::timestamp(3), ${price?.amount ?? null}, ${price?.currency ?? null}, ${usd}::numeric, ${country})
+      ON CONFLICT ("store", "receiptHash") DO UPDATE SET
+        "usd" = COALESCE("Licence"."usd", EXCLUDED."usd"),
+        "country" = COALESCE("Licence"."country", EXCLUDED."country"),
+        "amount" = CASE WHEN "Licence"."amount" IS NULL THEN EXCLUDED."amount" ELSE "Licence"."amount" END,
+        "currency" = CASE WHEN "Licence"."amount" IS NULL THEN EXCLUDED."currency" ELSE "Licence"."currency" END
+      WHERE "Licence"."householdId" = EXCLUDED."householdId"`;
   } else {
     // The adapter sends a date as UTC text with no zone, so `::timestamp(3)` is that UTC time.
     await client.$executeRaw`
@@ -1185,10 +1231,12 @@ async function orderPingback(deps: LicenceDeps, params: ReadonlyMap<string, stri
   const at = new Date(deps.now());
   const refHash = storeRefHash(params.get('ref')!);
   if (type === '0') {
+    // Step 94e4: the US dollars paid (the order holds the price and country since `createOrder`).
+    const usd = paidUsd(params.get('REVENUE_PAYMENT'));
     // The adapter sends a date as UTC text with no zone, so `::timestamp(3)` is that UTC time.
     const paid = await client.$queryRaw<{ codeHash: string }[]>`
       WITH paid AS (
-        UPDATE "WebOrder" SET "refHash" = ${refHash}, "paidAt" = ${at}::timestamp(3)
+        UPDATE "WebOrder" SET "refHash" = ${refHash}, "paidAt" = ${at}::timestamp(3), "usd" = ${usd}::numeric
         WHERE "id" = ${orderId} AND "refHash" IS NULL
         RETURNING "codeHash", "kind", "adminSealedCode", "adminSealKeyId"
       )
@@ -1201,6 +1249,8 @@ async function orderPingback(deps: LicenceDeps, params: ReadonlyMap<string, stri
         console.warn('licence: paymentwall order paid twice (refund the second payment in Paymentwall)');
         return pingbackOk();
       }
+      // Step 94e4 (review line 8): an order its refund came before still takes its dollars.
+      if (kept !== null) await client.$executeRaw`UPDATE "WebOrder" SET "usd" = COALESCE("usd", ${usd}::numeric) WHERE "id" = ${orderId} AND "refHash" = ${refHash}`;
     }
     const { later, mail } = deps;
     if (later !== undefined && mail !== undefined) codeMailLater(later, { db: deps.db, mail, now: deps.now }, orderId, origin);

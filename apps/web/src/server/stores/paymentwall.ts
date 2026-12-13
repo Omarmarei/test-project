@@ -109,6 +109,13 @@ export function signedByPaymentwall(params: ReadonlyMap<string, string>, secretK
  */
 export const PAYMENTWALL_FLOOR_USD: Readonly<Record<LicenceProduct, number>> = { one: 3, home: 5, upgrade: 2 };
 
+/**
+ * Optional custom pingback parameters (RELAY step 94e4, an omar-checklist item): what the buyer
+ * paid in their own currency. Without both, an LG purchase keeps only `REVENUE_PAYMENT`'s dollars
+ * (and a QR's purchase the price its widget signed).
+ */
+export const PAYMENTWALL_PAID_PARAMS = { amount: 'PAID_AMOUNT', currency: 'PAID_CURRENCY' } as const;
+
 /** An amount: 1 to 7 digits, then at most 6 decimals. */
 const AMOUNT = /^\d{1,7}(?:\.\d{1,6})?$/;
 

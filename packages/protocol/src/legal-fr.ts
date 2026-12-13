@@ -206,6 +206,12 @@ function privacy(k: LegalFacts): LegalDoc {
         ],
       },
       {
+        heading: 'Le prix de vos achats',
+        paragraphs: [
+          `Quand la boutique nous l’indique, nous conservons aussi ce que chaque achat a coûté${NB}: le montant et sa devise, sa valeur en dollars américains et le pays d’où il a été fait, déduit de l’adresse internet (jamais l’adresse elle-même). Ils ne servent qu’à notre comptabilité et à nos déclarations fiscales, et sont conservés avec le dossier de licence ci-dessus.`,
+        ],
+      },
+      {
         heading: 'Courriels au sujet de votre achat',
         paragraphs: [
           `Si vous donnez un courriel en achetant un code sur notre site Web, nous le conservons avec sa langue. Nous n’y écrivons qu’au sujet de ce code${NB}: le code lui-même, puis de nouveau si vous le demandez par ${LOST}.`,

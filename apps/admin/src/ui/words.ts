@@ -141,7 +141,14 @@ export const WORDS = {
     issueColumns: ['Number', 'Kind', 'Store', 'Household', 'TV', 'When'],
     licencesHeading: 'Licences',
     noLicences: 'No licences.',
-    licenceColumns: ['Number', 'Kind', 'Store', 'Owner', 'Made', 'Until', 'Refunded', 'Paid with a code', 'Covers now'],
+    licenceColumns: ['Number', 'Kind', 'Store', 'Owner', 'Made', 'Until', 'Refunded', 'Paid with a code', 'Covers now', 'Price paid', 'Country'],
+    // Step 94e4: what the columns hold, so a missing price isn't read as a free licence.
+    paidNote:
+      'Price paid: what the store reported. Samsung’s is its list price before any promotion. An LG purchase shows only its US dollars until Paymentwall sends the currency; a code’s licence shows none (its order has it). Country: where the request that set the price came from.',
+    paid: (amount: string | null, currency: string | null, usd: string | null): string | null => {
+      const parts = [amount === null || currency === null ? null : `${amount} ${currency}`, usd === null ? null : `US$${usd}`].filter((part) => part !== null);
+      return parts.length === 0 ? null : parts.join(' · ');
+    },
     ownerHousehold: 'household',
     ownerTv: (tvId: string): string => `TV ${tvId}`,
     codeHeading: 'What the code holds now',
@@ -226,7 +233,7 @@ export const WORDS = {
   },
   order: {
     heading: 'Website order',
-    facts: ['Kind', 'Made', 'Paid', 'Refunded', 'Locked to'],
+    facts: ['Kind', 'Made', 'Paid', 'Refunded', 'Locked to', 'Price paid', 'Country'],
     voucherHeading: 'Its code',
     voucher: (kind: string, uses: number, maxUses: number): string => `${kind}: used by ${uses} of ${maxUses} TVs.`,
     noVoucher: 'No voucher row for its code.',

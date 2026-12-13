@@ -163,7 +163,7 @@ async function tvState(tv: LicenceKeys): Promise<LicenceTokenDoc> {
 const orderRow = (id: string) => client.webOrder.findUnique({ where: { id } });
 
 async function wipe(): Promise<void> {
-  for (const table of ['WebOrder', 'Licence', 'Seat', 'Household', 'Voucher', 'Trial']) await raw.query(`DELETE FROM "${table}"`);
+  for (const table of ['WebOrder', 'Licence', 'Seat', 'PaymentStart', 'Household', 'Voucher', 'Trial']) await raw.query(`DELETE FROM "${table}"`);
 }
 
 beforeAll(async () => {
@@ -229,7 +229,7 @@ describe('an order (POST /v1/licence/order)', () => {
     expect(sign).toBe(widgetSignature(params, SECRET));
 
     const row = await orderRow(answer.order);
-    expect(row).toStrictEqual({ id: answer.order, kind: 'home', codeHash: voucherHash(answer.code), refHash: null, createdAt: new Date(T0), paidAt: null, refundedAt: null, lockedTo: null, adminSealedCode: expect.any(String), adminSealKeyId: DEV_SEAL_ID, amount: null, currency: null, usd: null, country: null });
+    expect(row).toStrictEqual({ id: answer.order, kind: 'home', codeHash: voucherHash(answer.code), refHash: null, createdAt: new Date(T0), paidAt: null, refundedAt: null, lockedTo: null, adminSealedCode: expect.any(String), adminSealKeyId: DEV_SEAL_ID, amount: '24.99', currency: 'USD', usd: null, country: null });
     // Step 94d1: the code sealed for the admin panel, here with the dev key (the test database is local).
     expect(devOpened(row!.adminSealedCode)).toBe(answer.code);
     // No voucher until the payment: the code is unknown to a TV.
@@ -1053,6 +1053,57 @@ describe('the price book’s rows (step 94e1)', () => {
     expect(await saleModel(() => priceBook({ deps: bookDeps({ db: down }) }), 'SA', 'code')).toStrictEqual({ kind: 'unavailable' });
     expect(logged.join('\n')).not.toContain('127.0.0.1');
     expect(logged.some((line) => line.startsWith('error: sale: order failed (PriceBookUnavailable: the price book could not be read'))).toBe(true);
+  });
+});
+
+describe('what was charged (step 94e4, review line 8)', () => {
+  const charged = async (id: string) => {
+    const row = await client.webOrder.findUniqueOrThrow({ where: { id }, select: { amount: true, currency: true, usd: true, country: true } });
+    return { ...row, usd: row.usd?.toString() ?? null };
+  };
+
+  it('an order keeps the price its widget signs and the buyer’s geo country; its payment adds the dollars, a resend or a second payment nothing', async () => {
+    const saudi = await made({ product: 'one', lang: 'ar' }, 'SA');
+    expect(await charged(saudi.order)).toStrictEqual({ amount: '49.00', currency: 'SAR', usd: null, country: 'SA' });
+    expect(await send(fields(saudi.order, 'one', 'b94e4-a', '0', { REVENUE_PAYMENT: '13.064' }))).toStrictEqual(OK);
+    expect(await charged(saudi.order)).toStrictEqual({ amount: '49.00', currency: 'SAR', usd: '13.06', country: 'SA' });
+    expect(await send(fields(saudi.order, 'one', 'b94e4-a', '0', { REVENUE_PAYMENT: '20.00' }))).toStrictEqual(OK);
+    expect(await send(fields(saudi.order, 'one', 'b94e4-b', '0', { REVENUE_PAYMENT: '20.00' }))).toStrictEqual(OK);
+    expect(await charged(saudi.order)).toStrictEqual({ amount: '49.00', currency: 'SAR', usd: '13.06', country: 'SA' });
+    // No country header: `*`'s price and no country.
+    const nowhere = await made();
+    expect(await charged(nowhere.order)).toStrictEqual({ amount: '24.99', currency: 'USD', usd: null, country: null });
+  });
+
+  it('an order its refund came before still takes its dollars when the payment comes', async () => {
+    const { order: id } = await made({ product: 'home', lang: 'en' }, 'AE');
+    expect(await send(fields(id, 'home', 'b94e4-r', '2', { reason: '9' }))).toStrictEqual(OK);
+    expect(await charged(id)).toStrictEqual({ amount: '92.00', currency: 'AED', usd: null, country: 'AE' });
+    expect(await send(fields(id, 'home', 'b94e4-r'))).toStrictEqual(OK);
+    expect(await charged(id)).toStrictEqual({ amount: '92.00', currency: 'AED', usd: '24.99', country: 'AE' });
+    expect(await client.voucher.count()).toBe(0);
+  });
+
+  it('a TV’s QR writes the price it signs and the phone’s country on the household’s payment start, and nothing without one', async () => {
+    const homes: HouseholdKeys[] = [];
+    let tvHash = '';
+    for (let n = 0; n < 2; n++) {
+      const tv = newTv();
+      const home = householdKeys(new Uint8Array(randomBytes(32)));
+      const response = await createHousehold(licenceDeps(), tvPost('household', { tvId: tv.tvId, secret: tv.secret, ...APP, householdId: home.householdId, auth: home.auth, label: sealSeatLabel('Living room', home.labelKey) }));
+      expect(response.status).toBe(200);
+      homes.push(home);
+      if (n === 0) tvHash = tv.tvIdHash;
+    }
+    await client.paymentStart.create({ data: { householdId: homes[0]!.householdId, tvIdHash: tvHash, createdAt: new Date(T0), country: 'AE' } });
+    expect((await order({ product: 'one', lang: 'en', household: homes[0]!.householdId }, 'SA')).status).toBe(201);
+    expect((await order({ product: 'home', lang: 'en', household: homes[1]!.householdId }, 'SA')).status).toBe(201);
+    expect(await client.paymentStart.findMany({ select: { householdId: true, tvIdHash: true, createdAt: true, amount: true, currency: true, country: true } })).toStrictEqual([
+      { householdId: homes[0]!.householdId, tvIdHash: tvHash, createdAt: new Date(T0), amount: '49.00', currency: 'SAR', country: 'SA' },
+    ]);
+    // The phone's country, even none.
+    expect((await order({ product: 'home', lang: 'en', household: homes[0]!.householdId })).status).toBe(201);
+    expect(await client.paymentStart.findUniqueOrThrow({ where: { householdId: homes[0]!.householdId }, select: { amount: true, currency: true, country: true } })).toStrictEqual({ amount: '24.99', currency: 'USD', country: null });
   });
 });
 

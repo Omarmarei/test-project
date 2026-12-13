@@ -51,6 +51,7 @@ import { panelSeal } from './admin-seal';
 import { services } from './services';
 import type { PaymentwallSetup } from './stores/paymentwall';
 import { householdUid, paymentwallSetup, paymentwallWidgetUrl, pingbackOrderId } from './stores/paymentwall';
+import { NO_PRICE, paidPrice } from './purchase-price';
 import { STORE_PRODUCT_IDS } from './stores/products';
 import { normalEmail } from './subscribe';
 
@@ -436,8 +437,12 @@ function isUniqueClash(error: unknown): boolean {
  * **For a TV's QR** (`household`, step 78w4a): `{amount, currency, widget}` (201), the widget's
  * `uid` the household (64 hex, the LG's form) and its success URL `/buy?h=<id>&paid=1`; 404 for a
  * household the server doesn't know, 409 for the upgrade (step 90c1) to a household that holds no
- * One or holds a Home (`upgradable`). No order, no code and nothing written: the pingback's
- * household branch (71c2) gives the household the licence, which its TVs' next check reads.
+ * One or holds a Home (`upgradable`). No order and no code: the pingback's household branch (71c2)
+ * gives the household the licence, which its TVs' next check reads. The only write is the price
+ * and country on the household's payment start (step 94e4), for that licence.
+ *
+ * **What was charged** (step 94e4): an order keeps the offer's amount and currency (the ones the
+ * widget signs) and the request's geo country (`requestCountry`); its pingback adds the dollars.
  */
 export async function createOrder(deps: SaleDeps, request: Request): Promise<Response> {
   const refusedHere = await limited(deps, request, 'order');
@@ -464,6 +469,9 @@ export async function createOrder(deps: SaleDeps, request: Request): Promise<Res
     if (await refusalOf(client, null, household)) return apiError(403, 'blocked');
     // Step 90c1: the upgrade only for a household holding a One and no Home.
     if (product === 'upgrade' && !(await upgradable(client, household))) return apiError(409, 'conflict');
+    // Step 94e4 (review line 8): the price this widget signs and the phone's country go on the TV's
+    // payment start (`startPayment`), which the pingback copies to the licence. No start: nothing.
+    await client.paymentStart.updateMany({ where: { householdId: household }, data: { ...(paidPrice(offer.amount, offer.currency) ?? NO_PRICE), country } });
     const widget = paymentwallWidgetUrl(setup, {
       uid: householdUid(household),
       productId: STORE_PRODUCT_IDS[product],
@@ -489,7 +497,9 @@ export async function createOrder(deps: SaleDeps, request: Request): Promise<Res
     try {
       // Step 94d1: the code sealed for the admin panel; its `Voucher` row copies it when paid.
       const { sealedCode: adminSealedCode, sealKeyId: adminSealKeyId } = panelSeal(code);
-      await client.webOrder.create({ data: { id, kind: product, codeHash: voucherHash(code), createdAt: at, lockedTo, adminSealedCode, adminSealKeyId, ...buyerMail } });
+      // Step 94e4: the price the widget signs and the buyer's country; the pingback adds the dollars.
+      const price = paidPrice(offer.amount, offer.currency) ?? NO_PRICE;
+      await client.webOrder.create({ data: { id, kind: product, codeHash: voucherHash(code), createdAt: at, lockedTo, adminSealedCode, adminSealKeyId, ...price, country, ...buyerMail } });
     } catch (error) {
       // Another order has this id or code: make others.
       if (attempt < ORDER_CREATE_ATTEMPTS && isUniqueClash(error)) continue;

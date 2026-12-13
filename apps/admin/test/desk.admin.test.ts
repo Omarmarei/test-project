@@ -71,15 +71,15 @@ beforeAll(async () => {
   await owner.seat.create({ data: { id: 'seat-a', householdId: HOUSE, tvIdHash: TV_A, labelNonce: 'n', labelCt: 'c', addedAt: ago(19), seenAt: ago(1) } });
   await owner.seat.create({ data: { id: 'seat-b', householdId: HOUSE, tvIdHash: TV_B, labelNonce: 'n', labelCt: 'c', addedAt: ago(9), seenAt: ago(2) } });
   await owner.voucher.create({ data: { codeHash: sha(CODE), kind: 'one', maxUses: 1, uses: 1, createdAt: ago(12) } });
-  await owner.webOrder.create({ data: { id: ORDER, kind: 'one', codeHash: sha(CODE), refHash: sha('pw-order-ref'), createdAt: ago(12), paidAt: ago(12) } });
+  await owner.webOrder.create({ data: { id: ORDER, kind: 'one', codeHash: sha(CODE), refHash: sha('pw-order-ref'), createdAt: ago(12), paidAt: ago(12), amount: '49.00', currency: 'SAR', usd: '13.06', country: 'SA' } });
   await owner.buyerMail.create({ data: { id: 'buyer-1', email: EMAIL, lang: 'ar', orderId: ORDER, sealedCode: 'sealed-not-a-real-code', createdAt: ago(12), mailedAt: ago(11), mailTries: 1 } });
   await owner.subscriber.create({ data: { id: 'sub-1', email: EMAIL, lang: 'en', confirmTokenHash: 'confirm', createdAt: ago(8) } });
   // The household's licences: a One bought for TV B, a One from the order's code (covers TV A, the earliest uncovered), and TV A's own refunded pass.
-  await owner.licence.create({ data: { id: 1n, householdId: HOUSE, kind: 'one', coveredTvIdHash: TV_B, store: 'paymentwall', receiptHash: sha('pw-ref-1'), createdAt: ago(9) } });
+  await owner.licence.create({ data: { id: 1n, householdId: HOUSE, kind: 'one', coveredTvIdHash: TV_B, store: 'paymentwall', receiptHash: sha('pw-ref-1'), createdAt: ago(9), usd: '12.9', country: 'AE' } });
   await owner.licence.create({ data: { id: 2n, householdId: HOUSE, kind: 'one', store: 'voucher', receiptHash: 'voucher-receipt', voucherHash: sha(CODE), createdAt: ago(11) } });
   await owner.licence.create({ data: { id: 3n, tvIdHash: TV_A, kind: 'pass', until: ago(-30), store: 'samsung', receiptHash: sha('INV-A'), createdAt: ago(14), refundedAt: ago(13) } });
   // TV C's own Home, on no household.
-  await owner.licence.create({ data: { id: 4n, tvIdHash: TV_C, kind: 'home', store: 'samsung', receiptHash: sha('INV-C'), createdAt: ago(4) } });
+  await owner.licence.create({ data: { id: 4n, tvIdHash: TV_C, kind: 'home', store: 'samsung', receiptHash: sha('INV-C'), createdAt: ago(4), amount: '99.99', currency: 'SAR', country: 'SA' } });
   await owner.syncSlot.create({ data: { householdId: HOUSE, slot: 'favourites', rev: 3, blob: 'blob-1', size: 1000, updatedAt: ago(2) } });
   await owner.syncSlot.create({ data: { householdId: HOUSE, slot: 'history', rev: 7, blob: 'blob-2', size: 2500, updatedAt: ago(1) } });
   // Step 94c3b: a frozen household whose one TV is blocked and has checked in, from two countries, and three payments refused.
@@ -253,6 +253,8 @@ describe('the TV and order pages', () => {
     const page = await tvDesk(admin, TV_C, NOW);
     expect(page).toMatchObject({ tvIdHash: TV_C, tvId: labelOf(TV_C), platform: 'tizen', householdId: null, cover: { kind: 'home' } });
     expect(page!.licences.map((row) => row.id)).toStrictEqual([4n]);
+    // Step 94e4: what its purchase paid, as the store said it.
+    expect(page!.licences[0]!.paid).toStrictEqual({ amount: '99.99', currency: 'SAR', usd: null, country: 'SA' });
     expect((await tvDesk(admin, TV_A, NOW))?.householdId).toBe(HOUSE);
     expect(await tvDesk(admin, 'Z'.repeat(43), NOW)).toBeNull();
   });
@@ -261,6 +263,12 @@ describe('the TV and order pages', () => {
     const page = await orderDesk(admin, ORDER);
     expect(page).toMatchObject({ id: ORDER, kind: 'one', voucher: { kind: 'one', uses: 1, maxUses: 1 }, buyer: { id: 'buyer-1', codeWaiting: true, mailTries: 1 } });
     expect(page!.licences.map((row) => row.id)).toStrictEqual([2n]);
+    // Step 94e4: the order's signed price, country and dollars; its code's licence has none of its own.
+    expect(page!.paid).toStrictEqual({ amount: '49.00', currency: 'SAR', usd: '13.06', country: 'SA' });
+    expect(page!.licences[0]!.paid).toStrictEqual({ amount: null, currency: null, usd: null, country: null });
+    // A household's Paymentwall licence: its dollars to the cent and its country.
+    const home = await householdDesk(admin, HOUSE, NOW);
+    expect(home!.licences.find((row) => row.id === 1n)!.paid).toStrictEqual({ amount: null, currency: null, usd: '12.90', country: 'AE' });
     expect(JSON.stringify(page, (_, value: unknown) => (typeof value === 'bigint' ? String(value) : value))).not.toContain('sealed-not-a-real-code');
     expect(await orderDesk(admin, `o${'00'.repeat(16)}`)).toBeNull();
   });

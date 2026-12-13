@@ -303,7 +303,12 @@ test('the desk: search, the order, household and TV pages; a Lablo code leaves t
   await hits.getByTestId('desk-open').click();
   await expect(page).toHaveURL(new RegExp(`/order/${DESK_ORDER_ID}$`));
   await expect(page.getByTestId('order-voucher')).toHaveText(WORDS.order.voucher('one', 1, 1));
+  // Step 94e4: the price its widget signed with the dollars paid, and the buyer's country.
+  const facts = page.getByTestId('order-facts').locator('tbody td');
+  await expect(facts.nth(WORDS.order.facts.indexOf('Price paid'))).toHaveText(WORDS.household.paid('49.00', 'SAR', '13.06')!);
+  await expect(facts.nth(WORDS.order.facts.indexOf('Country'))).toHaveText('SA');
   await expect(page.getByTestId('licences').locator('tbody tr')).toHaveCount(1);
+  await expect(page.getByTestId('licences-paid-note')).toHaveText(WORDS.household.paidNote);
   await expect(page.getByTestId('buyers')).toContainText(DESK_EMAIL);
   expect(await page.content()).not.toContain('sealed-desk-code');
   await expect(page.getByTestId('licences').getByRole('link', { name: WORDS.household.ownerHousehold })).toHaveAttribute('href', `/household/${household}`);

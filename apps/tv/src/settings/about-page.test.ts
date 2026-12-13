@@ -96,8 +96,9 @@ describe('the about pages (RELAY step 40d)', () => {
       expect(nav.top.zone('actions')).toMatchObject({ count: DOC_BUTTONS.length });
       expect(page.doc.value).toBe(i === 1 ? 'terms' : 'privacy');
       expect(page.page.value).toBe(0);
-      // Privacy: 15 pages since step 87h's two on a buyer's email, 16 since step 94c6's licence check. Terms: 11 since step 90e's country price.
-      expect(page.pages(page.doc.value)).toBe(i === 1 ? 11 : 16);
+      // Privacy: 15 pages since step 87h's two on a buyer's email, 16 since step 94c6's licence check, 17 since step 94e4's
+      // purchase prices. Terms: 11 since step 90e's country price.
+      expect(page.pages(page.doc.value)).toBe(i === 1 ? 11 : 17);
     }
   });
 
@@ -111,16 +112,16 @@ describe('the about pages (RELAY step 40d)', () => {
     nav.handle('OK');
     expect(page.page.value).toBe(0);
     nav.top.focus('actions', 1);
-    for (let n = 1; n <= 15; n++) {
+    for (let n = 1; n <= 16; n++) {
       nav.handle('OK');
       expect(page.page.value).toBe(n);
     }
     // Next on the last page does nothing.
     nav.handle('OK');
-    expect(page.page.value).toBe(15);
+    expect(page.page.value).toBe(16);
     nav.top.focus('actions', 0);
     nav.handle('OK');
-    expect(page.page.value).toBe(14);
+    expect(page.page.value).toBe(15);
     nav.top.focus('actions', 2);
     nav.handle('OK');
     expect(nav.snapshot()).toMatchObject({ screen: ABOUT_SCREEN, index: 2 });

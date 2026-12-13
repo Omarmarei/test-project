@@ -280,7 +280,10 @@ Vercel and a gitignored `apps/web/.env` by Omar himself, never into the repo or 
    and `LABLO_HOME_UPGRADE` (Digital Goods products with their prices per region; the Smart TV SDK's
    `productId`, step 75a2). **Custom Pingback Parameters: add `REVENUE_PAYMENT`** ("End-user
    payment in USD"): without it every purchase is refused with 400 and the log says `price`
-   (step 75a1). For the sandbox, Evaluation Mode on (the Smart TV SDK's page). Then send one
+   (step 75a1). **Optional, step 94e4:** `PAID_AMOUNT` (what the buyer paid, in their currency)
+   and `PAID_CURRENCY` (its 3-letter code), both or neither; with them an LG purchase's licence
+   keeps the local price beside `REVENUE_PAYMENT`'s dollars, without them only the dollars (a QR's
+   purchase keeps the price its widget signed either way). For the sandbox, Evaluation Mode on (the Smart TV SDK's page). Then send one
    pingback from the project's Test Pingback Tool with a made-up `uid`: it answers `OK` and
    writes nothing. **The TV's side** (step 75a2a): the same public project key goes into
    `tv-defines.config.ts`'s `PAYMENTWALL_PROJECT_KEY` (committed: the LG app sends it to

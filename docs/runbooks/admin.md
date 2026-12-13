@@ -106,7 +106,7 @@ Read 2026-12-12 in Neon's ["Manage roles"](https://neon.com/docs/manage/roles) (
 
 **A lost secret:** codes sealed with it still redeem (by their hash) but can't be shown again: their reveal says the key is gone, and the rotation's preview counts them as on a key the panel doesn't hold. Make a new key (above) so new codes are sealed with one the panel has; a lost code is replaced by a reissue (an order) or a new batch.
 
-## Prices (steps 94e1-94e3)
+## Prices (steps 94e1-94e4)
 
 **The book.** Every price of every channel lives in the main database's `PriceBook`: the website's (`web`), LG's through Paymentwall (`lg`) and Samsung's (`samsung`), each for `*` (every country without its own) or one country, with its currency, amount, US dollars (typed once, by Omar) and period. The live price of a product, channel and country is the row live now for that country, else the `*` row. A row is never edited: a new price closes the one live at its start, and two rows of one key never overlap (the database's `PriceBook_no_overlap` refuses it). The panel takes and shows every time in Cairo time.
 
@@ -122,6 +122,8 @@ Read 2026-12-12 in Neon's ["Manage roles"](https://neon.com/docs/manage/roles) (
 **The store portals** (`/portal`, from the home page and the prices page; step 94e3): LG's and Samsung's prices are set by hand in Paymentwall's merchant area and Samsung's DPI portal; the panel can't set them. Each LG or Samsung row a new price adds (a price test's return too) makes a task with the steps in words and the portal's link. Set it there, then tick it ("Done", `portal.done`, audited). A task whose price ended or was cancelled before its tick leaves the list. "Ticked lately" lists the last 20, with a Samsung price's next allowed change.
 - **Samsung's three months** (the pricing study: Samsung holds a price for three months and buyers must be told): a new Samsung price that starts before three calendar months (in Cairo days) after its country and product's last ticked task shows the first allowed day; a Samsung price for the US says it needs Samsung's OK first. Both only warn: Omar decides.
 - The links are the merchant areas' front doors (`WORDS.portal.links` in `apps/admin/src/ui/words.ts`); change them there if a portal moves.
+
+**What was paid** (step 94e4): the order page's facts and every licence table add "Price paid" and "Country". A website order keeps the price its widget signed and the buyer's geo country, and its pingback adds the US dollars; a Paymentwall licence keeps the dollars, the country of its TV's payment start (the phone's for a QR) and the local price only from a QR's signed price or Paymentwall's optional `PAID_AMOUNT`/`PAID_CURRENCY` (web.md, "Paymentwall"); a Samsung licence keeps its list's `Price` before promotions in `OrderCurrencyID` and the TV's geo country, no dollars. A code's licence shows none (its order has them); a dash is "not told", never "free". Purchases made before 94e4's deploy have none.
 
 ## Vercel behind Access
 
