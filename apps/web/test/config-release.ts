@@ -22,6 +22,8 @@ export const CONFIG_DEV_SEED_LABEL = 'lablo.config.dev-key.v1';
 const DEV_PAIR = signKeyPairFromSeed(sha256(utf8(CONFIG_DEV_SEED_LABEL)));
 const STRANGER_PAIR = signKeyPairFromSeed(new Uint8Array(32).fill(9));
 export const CONFIG_DEV_PUBLIC_KEY = toBase64Url(DEV_PAIR.publicKey);
+/** The `stranger` key's public half: the upload's tests pass it as the production key (step 94g1). */
+export const CONFIG_STRANGER_PUBLIC_KEY = toBase64Url(STRANGER_PAIR.publicKey);
 
 const DAY = 86_400_000;
 
@@ -61,4 +63,10 @@ export function releaseRow(options: ReleaseOptions = {}): ReleaseRow {
     expiresAt: new Date(typeof fields.expiresAt === 'number' ? fields.expiresAt : issuedAt + 180 * DAY),
     keyId: toBase64Url(pair.publicKey),
   };
+}
+
+/** A signed file as `pnpm sign-config sign --in` writes it (step 94g1), signed with the `stranger` key unless `key` says. */
+export function uploadText(options: ReleaseOptions = {}): string {
+  const row = releaseRow({ key: 'stranger', ...options });
+  return `${JSON.stringify({ doc: row.doc, sig: row.sig }, null, 2)}\n`;
 }

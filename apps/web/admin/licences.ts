@@ -24,7 +24,7 @@ import { Prisma } from '../src/generated/prisma/client';
 import { ACTIVE_TV_DAYS } from '../src/server/daily-stats';
 import type { CoverRow } from '../src/server/licence';
 import { codeCover, countingLicence, licenceStateAt, lockFromAt, trialStateAt, tvRuleOf } from '../src/server/licence';
-import { LIVE_CONFIG_ROWS, pickConfig } from '../src/server/live-config';
+import { panelLiveConfig } from './control';
 
 const DAY_MS = 86_400_000;
 
@@ -164,8 +164,7 @@ export async function licenceList(client: PrismaClient, filters: LicenceFilters,
 
 /** The licence policy the check answers with now: the live config's, read with `client` (see the module's comment). */
 export async function panelPolicy(client: PrismaClient, production: boolean): Promise<LicencePolicy | null> {
-  const rows = await client.configRelease.findMany({ orderBy: { issuedAt: 'desc' }, take: LIVE_CONFIG_ROWS, select: { id: true, doc: true, sig: true, issuedAt: true, expiresAt: true } });
-  return pickConfig(rows, { production, licenceKey: () => null, log: () => undefined }).policy;
+  return (await panelLiveConfig(client, production)).policy;
 }
 
 /** One TV as the totals read it. */

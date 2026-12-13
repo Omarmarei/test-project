@@ -55,6 +55,9 @@ const DESK_GRANTS = [
   ...['usd', 'updatedAt'].map((column) => `PriceFloor.${column} UPDATE`),
   ...['id', 'channel', 'country', 'product', 'priceId', 'doneAt', 'createdAt'].map((column) => `PortalTask.${column} INSERT`),
   'PortalTask.doneAt UPDATE',
+  // 94g1 (`20261217100000_config_release_upload`): the control room's upload stores a release;
+  // every column on INSERT, and nothing edits one.
+  ...['id', 'doc', 'sig', 'issuedAt', 'expiresAt', 'keyId', 'note', 'createdAt'].map((column) => `ConfigRelease.${column} INSERT`),
 ].sort();
 /** The tables `lablo_admin` may delete rows from. */
 const DESK_DELETES = ['BuyerMail', 'BuyerReminder', 'Household', 'Licence', 'PaymentStart', 'Seat', 'Subscriber', 'SyncSlot'];
@@ -62,7 +65,7 @@ const DESK_DELETES = ['BuyerMail', 'BuyerReminder', 'Household', 'Licence', 'Pay
  * The tables it may insert into, on some columns only: `INSERT … DEFAULT VALUES` names no column,
  * so Postgres lets it through on any column's grant, and the row's NOT NULL key refuses it (23502).
  */
-const DESK_INSERTS = ['Voucher', 'VoucherBatch', 'PriceBook', 'PriceCountry', 'PriceFloor', 'PortalTask'];
+const DESK_INSERTS = ['Voucher', 'VoucherBatch', 'PriceBook', 'PriceCountry', 'PriceFloor', 'PortalTask', 'ConfigRelease'];
 let raw: pg.Client;
 
 beforeAll(async () => {
