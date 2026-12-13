@@ -7,6 +7,7 @@ import { FileMedia } from '../apps/mock-provider/src/file-media';
 import type { MockServer } from '../apps/mock-provider/src/server';
 import { P, U, listen, mock } from '../apps/mock-provider/test/helpers';
 import type { PlaybackInput, PlaybackSnapshot, PlaybackTarget } from '../apps/tv/src/playback/harness';
+import { NO_PRODUCTION_FLAGS } from '../tv-defines.config';
 
 /**
  * The desktop playback e2e (RELAY step 18, "done when: e2e plays live, VOD and catch-up on
@@ -20,7 +21,7 @@ const MEDIA_DIR = path.resolve(import.meta.dirname, '../.cache/media');
 const SHOTS = path.resolve(import.meta.dirname, '../artifacts/screenshots');
 const HEVC_MIME = 'video/mp4; codecs="hvc1.1.6.L150.B0"';
 
-test.use({ launchOptions: { args: ['--enable-blink-features=AudioVideoTracks'] } });
+test.use({ launchOptions: { args: [...NO_PRODUCTION_FLAGS, '--enable-blink-features=AudioVideoTracks'] } });
 
 let app: MockServer;
 let base: string;

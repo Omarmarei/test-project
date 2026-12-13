@@ -58,10 +58,11 @@ const RELAY = /^apps\/relay\/|^packages\/(protocol|crypto)\/|^packages\/data\/sr
  * The admin panel (step 94a5: `pnpm test:admin`, `build:admin` and `e2e:admin`): its app, what it
  * imports from apps/web (`@lablo/web/admin`, which reaches into apps/web/src, and the main
  * database's migrations its role comes from), the two packages apps/web imports, the signed
- * config apps/web reads, its two configs, and the retry report its Playwright config loads by path.
+ * config apps/web reads, its two configs, the retry report its Playwright config loads by path, and
+ * tv-defines.config.ts, whose switch keeps the walk's browser off production (step 95h).
  */
 const ADMIN =
-  /^apps\/admin\/|^apps\/web\/(admin|src|prisma)\/|^apps\/web\/package\.json$|^packages\/(protocol|crypto)\/|^config\/|^vitest\.admin\.config\.ts$|^playwright\.admin\.config\.ts$|^e2e\/retry-summary-reporter\.ts$/;
+  /^apps\/admin\/|^apps\/web\/(admin|src|prisma)\/|^apps\/web\/package\.json$|^packages\/(protocol|crypto)\/|^config\/|^vitest\.admin\.config\.ts$|^playwright\.admin\.config\.ts$|^e2e\/retry-summary-reporter\.ts$|^tv-defines\.config\.ts$/;
 
 /**
  * What the TV e2e never loads (step 78ci): `verify`'s e2e parts (step 95a: `e2e 1/4` to `e2e 4/4`, `text-fit 1/2` and `2/2`) and `e2e throttled`

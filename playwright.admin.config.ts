@@ -1,5 +1,6 @@
 import { defineConfig, devices } from '@playwright/test';
 import { ISSUER_ORIGIN, ISSUER_PORT, PANEL_ORIGIN, PANEL_PORT, panelEnv } from './apps/admin/e2e/admin-e2e';
+import { NO_PRODUCTION_FLAGS } from './tv-defines.config';
 
 /**
  * `pnpm e2e:admin` (RELAY step 94a5; docs/runbooks/admin.md): the admin panel's walk in a browser,
@@ -25,6 +26,8 @@ export default defineConfig({
     ...devices['Desktop Chrome'],
     baseURL: PANEL_ORIGIN,
     trace: 'retain-on-failure',
+    // No test reaches production (RELAY step 95h, tv-defines.config.ts).
+    launchOptions: { args: [...NO_PRODUCTION_FLAGS] },
   },
   webServer: [
     {

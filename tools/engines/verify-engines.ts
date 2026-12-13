@@ -96,7 +96,8 @@ import { PAIR_ORIGIN, PAIR_PORT, evaluatePairing, pairingSummary, pairingUrl, ru
 import type { RelayServer } from './src/relay-server';
 import { RELAY_ORIGIN, RELAY_PORT, startRelayServer } from './src/relay-server';
 import type { PlatformRun, TvPlatform } from './src/scenario';
-import { TV_PLATFORMS, evaluateRun, readProbe, runPlatform } from './src/scenario';
+import { TV_PLATFORMS, evaluateRun, readProbe, runPlatform, waitForProbe } from './src/scenario';
+import { PRODUCTION_DOMAIN } from '../../tv-defines.config';
 import type { AppScreen, Variant } from './src/variants';
 import { APP_VARIANT, BACKUP_SEEDS, CSS_SEEDS, DEV_VARIANT, PAIR_SEEDS, SEEDS, WALK_SEEDS, mustPass, screenPlatforms, stageApp, stageCssSeed, stageDev, stageNoPolyfills, stageSeed, variantDist } from './src/variants';
 import {
@@ -601,6 +602,13 @@ async function runEngine(
         throw new Error(`${engine.id} is not in ${zone} (offset ${zoneOffset(zone)} min): its page says ${local === null ? 'nothing' : `${local[0]} min, ${local[1]}`}`);
       }
       log(`\n${engine.id}: ${version.Browser}, standing in for ${engine.tvs}; in ${zone}, where it is ${local[1]}`);
+      // Off production (RELAY step 95h): the engine's resolver refuses lablo.net and every name
+      // under it (startEngine's `NO_PRODUCTION_FLAGS`), so no store build's start writes a production row.
+      for (const url of [`https://${PRODUCTION_DOMAIN}/v1/health`, `https://relay.${PRODUCTION_DOMAIN}/`]) {
+        await readProbe(client, `(window.__labloProduction = 'asking', fetch(${JSON.stringify(url)}, { mode: 'no-cors', cache: 'no-store' }).then(function () { window.__labloProduction = 'reached'; }, function () { window.__labloProduction = 'refused'; }), '"asking"')`);
+        const reach = await waitForProbe<string>(client, 'JSON.stringify(window.__labloProduction)', (state) => state !== 'asking', 30_000);
+        if (reach.state !== 'refused') throw new Error(`${engine.id} ${reach.state === 'reached' ? 'reached' : 'had no answer from'} ${url}: the engine must start off production`);
+      }
       // Chromium 53 reported uncaught errors only through the (later deprecated) Console domain;
       // kept on 68 as a second channel.
       await client.send('Console.enable').catch(() => undefined);

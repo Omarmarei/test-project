@@ -2,6 +2,7 @@ import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
+import { NO_PRODUCTION_FLAGS } from '../../../tv-defines.config';
 
 export interface DockerResult {
   readonly status: number | null;
@@ -126,11 +127,7 @@ export interface RunningEngine {
   readonly port: number;
 }
 
-/**
- * Starts one engine: the snapshot zip and the app directory are bind-mounted read-only, and
- * DevTools is published on a random loopback port.
- */
-export function startEngine(options: {
+export interface EngineOptions {
   image: string;
   zip: string;
   appDir: string;
@@ -139,8 +136,31 @@ export function startEngine(options: {
   chromeFlags?: readonly string[];
   /** The engine's time zone (`engineZone`), as `TZ`; without it the container's UTC. */
   zone?: string;
-}): RunningEngine {
-  const container = dockerOk([
+}
+
+/**
+ * Starts one engine: the snapshot zip and the app directory are bind-mounted read-only, and
+ * DevTools is published on a random loopback port.
+ */
+export function startEngine(options: EngineOptions): RunningEngine {
+  const container = dockerOk(engineRunArgs(options));
+  const mapping = dockerOk(['port', container, '9223/tcp']);
+  // "127.0.0.1:49153" (one line per published address).
+  const port = Number(/:(\d+)\s*$/m.exec(mapping.split('\n')[0] ?? '')?.[1]);
+  if (!Number.isInteger(port) || port <= 0) {
+    stopEngine(container);
+    throw new Error(`could not read the published DevTools port from "${mapping}"`);
+  }
+  return { container, port };
+}
+
+/**
+ * `docker run`'s arguments for one engine. The engine always starts off production (RELAY step
+ * 95h, `NO_PRODUCTION_FLAGS`), whatever switches the caller adds: a store build's start asks
+ * lablo.net, and a licence check there writes a production `Trial` row.
+ */
+export function engineRunArgs(options: EngineOptions): string[] {
+  return [
     'run',
     '--detach',
     // No --rm: if the engine crashes, its logs must still be readable; stopEngine removes it.
@@ -159,16 +179,9 @@ export function startEngine(options: {
     `type=bind,source=${path.resolve(options.appDir)},target=/app,readonly`,
     ...(options.zone === undefined ? [] : ['--env', `TZ=${options.zone}`]),
     options.image,
+    ...NO_PRODUCTION_FLAGS,
     ...(options.chromeFlags ?? []),
-  ]);
-  const mapping = dockerOk(['port', container, '9223/tcp']);
-  // "127.0.0.1:49153" (one line per published address).
-  const port = Number(/:(\d+)\s*$/m.exec(mapping.split('\n')[0] ?? '')?.[1]);
-  if (!Number.isInteger(port) || port <= 0) {
-    stopEngine(container);
-    throw new Error(`could not read the published DevTools port from "${mapping}"`);
-  }
-  return { container, port };
+  ];
 }
 
 /**

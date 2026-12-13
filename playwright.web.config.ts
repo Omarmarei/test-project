@@ -1,6 +1,7 @@
 import { defineConfig, devices } from '@playwright/test';
 import { E2E_CRON_ENV, E2E_DATABASE, E2E_MAIL_ENV, E2E_PAYMENTWALL_ENV, E2E_SALE_ENV, E2E_SAMSUNG_ENV, E2E_SAMSUNG_PORT, E2E_STORE_ENV, serverUrl, withDatabase } from './apps/web/test/web-db';
 import { REMOTE_RELAY_COMMAND, REMOTE_RELAY_LOG, REMOTE_RELAY_ORIGIN } from './e2e/remote-relay';
+import { NO_PRODUCTION_FLAGS } from './tv-defines.config';
 
 /**
  * `pnpm e2e:web` (docs/runbooks/web.md), against `next start` (needs `pnpm build:web`) and a fresh
@@ -35,6 +36,8 @@ export default defineConfig({
   globalSetup: './apps/web/e2e/global-setup.ts',
   use: {
     trace: 'retain-on-failure',
+    // No test reaches production (RELAY step 95h, tv-defines.config.ts).
+    launchOptions: { args: [...NO_PRODUCTION_FLAGS] },
   },
   projects: [
     // The helper tests (step 79: e2e/phone-remote-api.spec.ts's titles with "(step 79", and the helper's "no plaintext" run,
