@@ -191,6 +191,11 @@ export default async function Home() {
           {WORDS.toLicences}
         </a>
       </p>
+      <p>
+        <a href="/app-health" data-testid="to-app-health">
+          {WORDS.toAppHealth}
+        </a>
+      </p>
       <DeskSearch />
     </main>
   );

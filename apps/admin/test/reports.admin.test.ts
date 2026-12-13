@@ -1,6 +1,6 @@
 import type { LicencePolicy } from '@lablo/protocol';
 import type { MainDb, StateInputs } from '@lablo/web/admin';
-import { LICENCE_PAGE, createMainDb, licenceFiltersOf, licenceList, licenceTotals, panelPolicy, salesFacts, salesPeriodOf, stateInputs, tvStatesOf } from '@lablo/web/admin';
+import { CRASHES_SHOWN, LICENCE_PAGE, appHealthFacts, createMainDb, licenceFiltersOf, licenceList, licenceTotals, panelPolicy, salesFacts, salesPeriodOf, stateInputs, tvStatesOf } from '@lablo/web/admin';
 import { afterAll, beforeAll, beforeEach, describe, expect, inject, it } from 'vitest';
 import { MAIN_ROLE } from './admin-db';
 
@@ -370,5 +370,130 @@ describe('the licences page (RELAY step 94f4)', () => {
   it('takes the policy from the live config, with the panel’s own read', async () => {
     // No release in this database: the bundled file's policy, whose rules lock no TV.
     expect((await panelPolicy(reader, true))?.rules.some((rule) => rule.lock) ?? false).toBe(false);
+  });
+});
+
+/** The reports' totals as the daily job writes them: the 6th and the 7th marked done, a stale unmarked row on the 8th. */
+async function seedHealth(): Promise<void> {
+  const stat = (day: string, metric: string, key_: string, count: number) => ({ day: new Date(`${day}T00:00:00Z`), metric, key: key_, count });
+  await owner.dailyStat.createMany({
+    data: [
+      stat('2033-03-06', 'day.done', '', 9),
+      stat('2033-03-06', 'telemetry.tvs', 'tizen|1.1.0', 5),
+      stat('2033-03-06', 'funnel', 'install', 3),
+      stat('2033-03-06', 'play', 'live|avplay|ok', 10),
+      stat('2033-03-06', 'stall', 'recovered', 3),
+      stat('2033-03-06', 'crash', '1.1.0|player|abc123abc123', 2),
+      stat('2033-03-06', 'epg', '75-100', 3),
+      stat('2033-03-07', 'day.done', '', 12),
+      stat('2033-03-07', 'telemetry.tvs', 'tizen|1.1.0', 7),
+      stat('2033-03-07', 'telemetry.tvs', 'tizen|1.0.0', 3),
+      stat('2033-03-07', 'telemetry.tvs', 'webos|1.1.0', 2),
+      stat('2033-03-07', 'capability', 'hevc=yes', 4),
+      stat('2033-03-07', 'capability', 'chromium=68', 2),
+      stat('2033-03-07', 'funnel', 'install', 2),
+      stat('2033-03-07', 'funnel', 'first_play', 1),
+      stat('2033-03-07', 'play', 'live|avplay|network', 2),
+      stat('2033-03-07', 'play', 'vod|html5|ok', 5),
+      stat('2033-03-07', 'stall', 'recovered', 1),
+      stat('2033-03-07', 'stall', 'lost', 1),
+      stat('2033-03-07', 'crash', '1.1.0|player|abc123abc123', 3),
+      stat('2033-03-07', 'crash', '1.0.0|boot|def456def456', 1),
+      stat('2033-03-08', 'telemetry.tvs', 'tizen|9.9.9', 50),
+      stat('2033-03-08', 'crash', '9.9.9|boot|ffffffffffff', 40),
+    ],
+  });
+}
+
+describe('app health (RELAY step 94f5)', () => {
+  it('sums the reports’ events over the period’s days with totals, and counts TVs on its last one', async () => {
+    await seedHealth();
+    const facts = await appHealthFacts(reader, salesPeriodOf({}, NOW), NOW);
+    // This week before today: the 6th and 7th have totals, the 8th has none (its stale rows aren't read).
+    expect(facts.days).toStrictEqual({ stored: 2, missing: ['2033-03-08'] });
+    expect(facts.lastDay).toBe('2033-03-07');
+    expect(facts.reporting).toStrictEqual({
+      total: 12,
+      versions: [
+        { platform: 'tizen', version: '1.1.0', tvs: 7, share: 0.7 },
+        { platform: 'tizen', version: '1.0.0', tvs: 3, share: 0.3 },
+        { platform: 'webos', version: '1.1.0', tvs: 2, share: 1 },
+      ],
+    });
+    expect(facts.funnel).toStrictEqual([
+      { step: 'install', count: 5 },
+      { step: 'first_source', count: 0 },
+      { step: 'first_play', count: 1 },
+      { step: 'return_d7', count: 0 },
+      { step: 'trial_start', count: 0 },
+      { step: 'locked', count: 0 },
+    ]);
+    expect(facts.plays).toStrictEqual([
+      { mode: 'live', engine: 'avplay', plays: 12, failed: 2 },
+      { mode: 'vod', engine: 'html5', plays: 5, failed: 0 },
+    ]);
+    expect(facts.playErrors).toStrictEqual([{ kind: 'network', count: 2 }]);
+    expect(facts.stalls).toStrictEqual({ recovered: 4, lost: 1 });
+    expect(facts.crashes).toStrictEqual({
+      total: 6,
+      top: [
+        { version: '1.1.0', where: 'player', signature: 'abc123abc123', count: 5 },
+        { version: '1.0.0', where: 'boot', signature: 'def456def456', count: 1 },
+      ],
+    });
+    expect(facts.capabilities).toStrictEqual([
+      { probe: 'chromium', value: '68', tvs: 2 },
+      { probe: 'hevc', value: 'yes', tvs: 4 },
+    ]);
+    expect(facts.guide).toStrictEqual([{ bucket: '75-100', count: 3 }]);
+  });
+
+  it('reads no report of today, and a period with no totals says so', async () => {
+    await seedHealth();
+    const stat = { day: new Date('2033-03-09T00:00:00Z'), metric: 'day.done', key: '', count: 1 };
+    await owner.dailyStat.createMany({ data: [stat, { ...stat, metric: 'telemetry.tvs', key: 'tizen|1.2.0', count: 9 }] });
+    const today = await appHealthFacts(reader, salesPeriodOf({ period: 'day', day: '2033-03-09' }, NOW), NOW);
+    expect(today.days).toStrictEqual({ stored: 0, missing: [] });
+    expect(today.lastDay).toBeNull();
+    expect(today.reporting).toStrictEqual({ total: 0, versions: [] });
+    expect(today.crashes).toStrictEqual({ total: 0, top: [] });
+    expect(today.funnel.every((line) => line.count === 0)).toBe(true);
+    // The 6th alone: its own last day.
+    const sixth = await appHealthFacts(reader, salesPeriodOf({ period: 'day', day: '2033-03-06' }, NOW), NOW);
+    expect(sixth.lastDay).toBe('2033-03-06');
+    expect(sixth.reporting.total).toBe(5);
+  });
+
+  it('lists at most 20 crash signatures, the most frequent first', async () => {
+    const stat = (signature: string, count: number) => ({ day: new Date('2033-03-07T00:00:00Z'), metric: 'crash', key: `1.1.0|player|${signature}`, count });
+    await owner.dailyStat.createMany({
+      data: [{ day: new Date('2033-03-07T00:00:00Z'), metric: 'day.done', key: '', count: 22 }, ...Array.from({ length: CRASHES_SHOWN + 1 }, (_, i) => stat(`sig${String(i).padStart(9, '0')}`, i + 1))],
+    });
+    const facts = await appHealthFacts(reader, salesPeriodOf({}, NOW), NOW);
+    expect(facts.crashes.total).toBe(((CRASHES_SHOWN + 1) * (CRASHES_SHOWN + 2)) / 2);
+    expect(facts.crashes.top).toHaveLength(CRASHES_SHOWN);
+    expect(facts.crashes.top[0]).toMatchObject({ signature: 'sig000000020', count: CRASHES_SHOWN + 1 });
+    expect(facts.crashes.top.at(-1)).toMatchObject({ count: 2 });
+  });
+
+  it('counts the active TVs now (a check within 14 days) by platform and version, every TV, with the job’s own SQL', async () => {
+    const before = await appHealthFacts(reader, salesPeriodOf({}, NOW), NOW);
+    const check = (days: number) => new Date(NOW - days * DAY);
+    await owner.trial.createMany({
+      data: [
+        trial(S.own, check(100), { lastCheckAt: check(1), lastAppVersion: '7.7.1' }),
+        trial(S.trial, check(100), { lastCheckAt: check(13), lastAppVersion: '7.7.1' }),
+        trial(S.locked, check(100), { lastCheckAt: check(15), lastAppVersion: '7.7.1' }),
+        trial(S.exempt, check(100), { platform: 'webos', lastCheckAt: check(1), lastAppVersion: '7.7.2' }),
+        trial(S.noTrial, check(100), { lastCheckAt: check(1) }),
+      ],
+    });
+    const after = await appHealthFacts(reader, salesPeriodOf({}, NOW), NOW);
+    expect(after.active.total - before.active.total).toBe(4);
+    const tvsOf = (facts: typeof after, platform: string, version: string) => facts.active.versions.find((line) => line.platform === platform && line.version === version)?.tvs ?? 0;
+    expect(tvsOf(after, 'tizen', '7.7.1')).toBe(2);
+    expect(tvsOf(after, 'webos', '7.7.2')).toBe(1);
+    // A TV that never told its version is counted under "-".
+    expect(tvsOf(after, 'tizen', '-') - tvsOf(before, 'tizen', '-')).toBe(1);
   });
 });

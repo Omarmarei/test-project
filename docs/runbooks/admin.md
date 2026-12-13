@@ -159,6 +159,14 @@ The home reads the main database as `lablo_admin` (`homeFacts`, `apps/web/admin/
 - **The policy** is the live config's: the newest release that passes, else the bundled file. The panel holds no licence key, so the release check that needs it (check 4) is skipped here. A release the site refuses only for that reason would still be read by the panel.
 - **Scale:** the totals read every `Trial`, `Seat` and unrefunded `Licence` on each page view. That's fine at today's scale; with many more TVs it will need paging or a snapshot (94h or later).
 
+## App health (step 94f5)
+
+`/app-health` (`appHealthFacts`, `apps/web/admin/app-health.ts`) reads as `lablo_admin`, totals only.
+
+- **Active TVs now**, every TV whatever its report setting: a licence check in the last 14 days, by platform and version, with each version's share of its platform. It is the daily job's `tvs.active` snapshot SQL (`activeTvsSql`), run at the page's time.
+- **The reports**, from the TVs whose owners agreed, over a period picked like the sales page's. Only days marked `day.done` are read, and never today: telemetry isn't read live, so a day appears after the next morning's run. Days without totals are counted. **TV counts** (TVs sending reports, by version; capabilities) are the period's last day with totals, because a sum over days would count a TV once a day. **Events** are summed over the period: the setup funnel (TVs reaching each step), plays by mode and engine with the failed share and why they failed, stalls (recovered or lost), crashes by signature (the 20 most frequent), guide matching by bucket.
+- **Pairing outcomes: not recorded.** No report carries them, and a server-side count would include TVs whose owners turned reports off (94f review line 13, which overrides the step's "else a `pair` counter").
+
 ## Vercel behind Access
 
 Read 2026-12-12: Vercel's ["Using Cloudflare with Vercel"](https://vercel.com/guides/using-cloudflare-with-vercel): "We recommend connecting directly where possible, but you can place a proxy in front of Vercel", and "Allow HTTP-01 validation on port 80. Exclude these requests from proxy-enforced HTTP-to-HTTPS redirects and WAF or bot challenges that would block validation." It also says "Direct deployment URLs remain accessible": the `*.vercel.app` addresses skip Cloudflare, which is why the panel checks Access's token itself (Cloudflare: "To secure your origin, you must validate the application token issued by Cloudflare Access"). Cloudflare's [public path override](https://developers.cloudflare.com/cloudflare-one/access-controls/applications/http-apps/self-hosted-public-app/) opens one path of an Access application. Neither vendor names Access and the certificate check together: that Access's login would block the check is our reading, so the live check after setup looks at the certificate too.

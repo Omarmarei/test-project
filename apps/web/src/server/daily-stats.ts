@@ -119,15 +119,25 @@ export function crashSignature(stack: string): string {
   return createHash('sha256').update(text, 'utf8').digest('hex').slice(0, 12);
 }
 
+/**
+ * The active TVs at `now` (a licence check within `ACTIVE_TV_DAYS`), by `platform|version`: one
+ * SELECT of `key` and `count`, the job's `tvs.active` snapshot and the admin panel's app health
+ * (RELAY step 94f5) alike.
+ */
+export function activeTvsSql(now: number): Prisma.Sql {
+  const since = new Date(now - ACTIVE_TV_DAYS * 86_400_000);
+  return Prisma.sql`
+    SELECT "platform" || '|' || coalesce("lastAppVersion", '-') AS key, count(*)::int AS count
+    FROM "Trial" WHERE "lastCheckAt" >= ${since}::timestamp(3) GROUP BY 1`;
+}
+
 /** The run's snapshots for `today`, replacing any taken earlier that day. */
 async function writeSnapshots(tx: Tx, today: string, now: number): Promise<void> {
-  const activeSince = new Date(now - ACTIVE_TV_DAYS * 86_400_000);
   await lockStats(tx);
   await tx.$executeRaw`DELETE FROM "DailyStat" WHERE "day" = ${today}::date AND "metric" IN ('tvs.active', 'tvs.blocked', 'households.frozen')`;
   await tx.$executeRaw`
     INSERT INTO "DailyStat" ("day", "metric", "key", "count")
-    SELECT ${today}::date, 'tvs.active', "platform" || '|' || coalesce("lastAppVersion", '-') AS key, count(*)::int
-    FROM "Trial" WHERE "lastCheckAt" >= ${activeSince}::timestamp(3) GROUP BY 3`;
+    SELECT ${today}::date, 'tvs.active', q.key, q.count FROM (${activeTvsSql(now)}) AS q`;
   await tx.$executeRaw`
     INSERT INTO "DailyStat" ("day", "metric", "key", "count")
     SELECT ${today}::date, 'tvs.blocked', "platform" AS key, count(*)::int FROM "Trial" WHERE "blockedAt" IS NOT NULL GROUP BY 3`;

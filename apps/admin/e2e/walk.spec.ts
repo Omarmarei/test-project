@@ -1068,3 +1068,43 @@ test('sales and trials with a period picked, and the licences page filtered (ste
   await expect(page.getByTestId('licences-count')).toHaveText(WORDS.licences.count(0, 1, 1));
   expect(problems).toEqual([]);
 });
+
+// The last recovery code: 94f5's pages share this one test (its later parts add the retention proof and the VAT export here).
+test('app health over a day picked (step 94f5)', async ({ page, context }, info) => {
+  expect(recovery).toHaveLength(10);
+  test.setTimeout(90_000);
+  const problems = await watched(page);
+  await behindAccess(context);
+  const words = WORDS.appHealth;
+  // Yesterday's reports as the daily job writes them, under a version and a signature no other step uses.
+  const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Africa/Cairo' }).format(new Date());
+  const yesterday = new Date(Date.parse(`${today}T12:00:00Z`) - 86_400_000).toISOString().slice(0, 10);
+  await mainRows(
+    `INSERT INTO "DailyStat" ("day", "metric", "key", "count") VALUES ('${yesterday}', 'day.done', '', 1), ('${yesterday}', 'telemetry.tvs', 'tizen|0.0.94', 4), ('${yesterday}', 'crash', '0.0.94|boot|walk94f5sig0', 2)
+     ON CONFLICT ("day", "metric", "key") DO NOTHING RETURNING "metric"`,
+  );
+
+  await page.goto('/login');
+  await page.locator('input[name="kind"][value="recovery"]').check();
+  await page.getByTestId('login-code').fill(recovery[9] ?? '');
+  await page.getByTestId('login-code').press('Enter');
+  await expect(page.getByTestId('signed-in')).toHaveText(WORDS.signedInBy('recovery'));
+  await page.getByTestId('to-app-health').click();
+  await expect(page).toHaveURL(/\/app-health$/);
+  await expect(page.getByTestId('health-active')).toBeVisible();
+  await expect(page.getByTestId('health-pairing')).toHaveText(words.pairing);
+  await expect(page.getByTestId('health-funnel').locator('tbody tr')).toHaveCount(6);
+
+  // Yesterday, picked with the form: its reports, the crash under its signature.
+  await page.getByTestId('health-period').selectOption('day');
+  await page.getByTestId('health-day').fill(yesterday);
+  await page.getByTestId('health-show').click();
+  await expect(page).toHaveURL(/period=day/);
+  await expect(page.getByTestId('health-shown')).toHaveText(words.shown(yesterday, yesterday));
+  await expect(page.getByTestId('health-days')).toHaveText(words.days(1, 0));
+  await expect(page.getByTestId('health-reporting')).toContainText(yesterday);
+  await expect(page.getByTestId('health-reporting-versions')).toContainText('0.0.94');
+  await expect(page.getByTestId('health-crash-list')).toContainText('walk94f5sig0');
+  await shot(page, info, '26-app-health');
+  expect(problems).toEqual([]);
+});
