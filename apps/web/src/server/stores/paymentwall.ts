@@ -103,7 +103,9 @@ export function signedByPaymentwall(params: ReadonlyMap<string, string>, secretK
  * amount changed on the TV; whether Paymentwall holds a registered product to its dashboard
  * price is step 75b's sandbox question. Step 90b1: one per product, under the lowest local price
  * (Egypt's EGP 299, 499 and 200, about US$6, 10 and 4 in December 2026) with room for the pound
- * to fall by a third; the pingback names no country, so a floor can't be per country.
+ * to fall by a third; the pingback names no country, so a floor can't be per country. Step 94e2:
+ * the admin panel's `PriceFloor` row wins (`paymentFloorUsd` in `price-book.ts`); these are the
+ * floors while the table has no row for the product.
  */
 export const PAYMENTWALL_FLOOR_USD: Readonly<Record<LicenceProduct, number>> = { one: 3, home: 5, upgrade: 2 };
 

@@ -1344,9 +1344,13 @@ wrapper.
     may name its `product`, and answers 409 for `upgrade` on a household holding no One or a
     Home already, step 90c1, writing nothing); a resent
     `ref` writes nothing. **It must say what was paid** (step 75a1): `REVENUE_PAYMENT` at or above
-    the product's floor (`PAYMENTWALL_FLOOR_USD`: One US$3, Home US$5, upgrade US$2), because
-    the Smart TV SDK sends the price from the TV unsigned. Missing, malformed or under it: 400,
-    nothing written, the log says `price`. If the log shows `price` for real buyers, check the
+    the product's floor (step 94e2: the admin panel's `PriceFloor` row, read with the price book
+    and kept a minute; while the table has no row for the product, `PAYMENTWALL_FLOOR_USD`: One
+    US$3, Home US$5, upgrade US$2), because the Smart TV SDK sends the price from the TV unsigned.
+    Missing, malformed or under it: 400, no licence, the log says `price`, and (not for an
+    `is_test` pingback) a `PaymentIssue` of kind `under_floor` for the panel, once per `ref`. The
+    floor unreadable (the database down): 503, nothing written, the log says `floor:
+    PriceBookUnavailable`; Paymentwall resends. If the log shows `price` for real buyers, check the
     project's custom pingback parameters first; a real purchase refused so can be applied with
     the admin CLI once checked in Paymentwall's dashboard. **Type 2** (a refund, a chargeback, fraud) marks it refunded: the
     TVs lock at their next check. A refund that comes before its purchase writes the licence
@@ -1418,8 +1422,9 @@ ADR-016 §F's and §G's "Built in step 78w2" and §F's "Built in step 78w3";
   Home already, the One refunded). The page reads the household's licences; if the database
   fails there it offers Home and One, and logs `sale: the buy page could not read the
   household's licences (<kind>)`.
-  **Keep each price above the pingback's floor** (`REVENUE_PAYMENT` in US dollars: One $3,
-  Home $5, upgrade $2), or its payments are refused with 400 (`price`).
+  **Keep each price above the pingback's floor** (`REVENUE_PAYMENT` in US dollars: the panel's
+  `PriceFloor`, else One $3, Home $5, upgrade $2), or its payments are refused with 400 (`price`)
+  and kept as `under_floor` payment issues.
 - **Codes locked to their country** (step 90e; `codeLock` in `sale.ts`): a country's entry may
   add `"lock": true` (only `true` or `false`; refused on `*`, which has no country to lock to).
   A code bought on `/buy` at that entry's price then redeems only on a TV in that country: the

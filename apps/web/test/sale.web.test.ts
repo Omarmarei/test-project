@@ -786,6 +786,35 @@ describe('Paymentwall’s pingback for an order', () => {
     expect(await send({ ...values, REVENUE_PAYMENT: '24.99' })).toStrictEqual(OK);
   });
 
+  it('reads its floor from the price book (step 94e2), both ways; under it, an `under_floor` issue with no household; 503 when it can’t be read', async () => {
+    const issues = () => client.paymentIssue.findMany({ where: { kind: 'under_floor' }, select: { store: true, refHash: true, householdId: true, tvIdHash: true } });
+    await raw.query('DELETE FROM "PaymentIssue" WHERE "kind" = \'under_floor\'');
+    try {
+      await raw.query(`INSERT INTO "PriceFloor" ("product", "usd") VALUES ('home', '30.00'), ('one', '2.00')`);
+      resetPriceBook();
+      // The Home's 24.99: over the old US$5, under the book's US$30.
+      const home = await made();
+      expect(await send(fields(home.order, 'home', 'b94e2-home'))).toStrictEqual({ status: 400, body: JSON.stringify({ error: 'bad_request' }) });
+      expect(await orderRow(home.order)).toMatchObject({ refHash: null, paidAt: null });
+      expect(await issues()).toStrictEqual([{ store: 'paymentwall', refHash: storeRefHash('b94e2-home'), householdId: null, tvIdHash: null }]);
+      // A One at 2.50: under the old US$3, over the book's US$2.
+      const one = await made({ product: 'one', lang: 'en' });
+      expect(await send(fields(one.order, 'one', 'b94e2-one', '0', { REVENUE_PAYMENT: '2.50' }))).toStrictEqual(OK);
+      expect(await redeem(newTv(), one.code)).toBe(200);
+      // The book down: 503, the order unpaid, no issue.
+      const down = await made();
+      const bookDown = new Proxy(client, { get: (target, name) => (name === 'priceBook' ? { findMany: () => Promise.reject(new Error('down')) } : Reflect.get(target, name)) });
+      resetPriceBook();
+      expect(await send(fields(down.order, 'home', 'b94e2-down'), { ...licenceDeps(), db: () => bookDown })).toStrictEqual({ status: 503, body: JSON.stringify({ error: 'unavailable' }) });
+      expect(await orderRow(down.order)).toMatchObject({ refHash: null });
+      expect(await issues()).toHaveLength(1);
+    } finally {
+      await raw.query('DELETE FROM "PriceFloor"');
+      await raw.query('DELETE FROM "PaymentIssue" WHERE "kind" = \'under_floor\'');
+      resetPriceBook();
+    }
+  });
+
   it('a test pingback for a real order pays it, as a household’s does', async () => {
     const { order: id, code } = await made();
     expect(await send(fields(id, 'home','t1796288400', '0', { is_test: '1' }))).toStrictEqual(OK);

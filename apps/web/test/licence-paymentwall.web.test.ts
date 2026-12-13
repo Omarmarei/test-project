@@ -12,6 +12,7 @@ import { createDb } from '../src/server/db';
 import type { LicenceDeps } from '../src/server/licence';
 import { checkLicence, createHousehold, licenceRoute, paymentwallPingback, startPayment } from '../src/server/licence';
 import { LicenceSetupError, resetLicenceSetup } from '../src/server/licence-setup';
+import { resetPriceBook } from '../src/server/price-book';
 import { MemoryRateLimiter } from '../src/server/rate-limit';
 import { resetServices } from '../src/server/services';
 import { storeRefHash } from '../src/server/stores/products';
@@ -163,8 +164,24 @@ const row = (householdId: string, kind: keyof typeof PRODUCT_IDS, ref: string, a
 });
 
 async function wipe(): Promise<void> {
-  for (const table of ['Licence', 'Seat', 'PaymentStart', 'PaymentIssue', 'Household', 'Voucher', 'Trial']) await raw.query(`DELETE FROM "${table}"`);
+  for (const table of ['Licence', 'Seat', 'PaymentStart', 'PaymentIssue', 'Household', 'Voucher', 'Trial', 'PriceFloor']) await raw.query(`DELETE FROM "${table}"`);
+  // The floors are read with the price book, kept a minute (step 94e2).
+  resetPriceBook();
 }
+
+/** The floors in the price book (step 94e2), read afresh by the next pingback. */
+async function floors(values: Record<string, string>): Promise<void> {
+  for (const [product, usd] of Object.entries(values)) await raw.query('INSERT INTO "PriceFloor" ("product", "usd", "updatedAt") VALUES ($1, $2, now())', [product, usd]);
+  resetPriceBook();
+}
+
+/** The test database, but the price book's read fails as a database that doesn't answer. */
+const bookDown = (): PrismaClient =>
+  new Proxy(client, {
+    get: (target, name) => (name === 'priceBook' ? { findMany: () => Promise.reject(Object.assign(new Error('connect ECONNREFUSED 10.0.0.1:5432'), { code: 'ECONNREFUSED' })) } : Reflect.get(target, name)),
+  });
+
+const issueRows = () => client.paymentIssue.findMany({ orderBy: { id: 'asc' }, select: { kind: true, store: true, refHash: true, householdId: true, tvIdHash: true } });
 
 beforeAll(async () => {
   client = createDb(url);
@@ -278,11 +295,54 @@ describe('the price (REVENUE_PAYMENT, step 75a1)', () => {
     expect(await licences()).toStrictEqual([row(home.householdId, 'one', 'b24', T0, T0)]);
   });
 
-  it('holds a test pingback for a real household to it too; one for an unknown household still answers OK', async () => {
+  it('holds a test pingback for a real household to it too, kept as no issue; one for an unknown household still answers OK', async () => {
     const { home } = await seatedHome();
     expect(await send(unpaid(fields(home.householdId, 'home', 't1356510190', '0', { is_test: '1' })))).toStrictEqual(refused(400, 'bad_request'));
     expect(await send(unpaid(fields(newHome().householdId, 'home', 't1356510191', '0', { is_test: '1' })))).toStrictEqual(OK);
     expect(await licences()).toStrictEqual([]);
+    expect(await issueRows()).toStrictEqual([]);
+  });
+
+  it('keeps a purchase under its floor as an `under_floor` payment issue for the panel (step 94e2); a resend adds none', async () => {
+    const { home } = await seatedHome();
+    const under = fields(home.householdId, 'home', 'b-under', '0', { REVENUE_PAYMENT: '4.99' });
+    expect(await send(under)).toStrictEqual(refused(400, 'bad_request'));
+    expect(await send(under)).toStrictEqual(refused(400, 'bad_request'));
+    expect(await send(unpaid(fields(home.householdId, 'one', 'b-unpaid')))).toStrictEqual(refused(400, 'bad_request'));
+    const issue = (ref: string) => ({ kind: 'under_floor', store: 'paymentwall', refHash: storeRefHash(ref), householdId: home.householdId, tvIdHash: null });
+    expect(await issueRows()).toStrictEqual([issue('b-under'), issue('b-unpaid')]);
+    expect(await licences()).toStrictEqual([]);
+  });
+
+  it('reads its product’s floor from the price book (step 94e2), both ways, as numbers; a product without one keeps its old floor', async () => {
+    const { home } = await seatedHome();
+    await floors({ one: '4.00', home: '2.00', upgrade: '9.00' });
+    // A One at 3.50: over the old US$3, under the book's US$4.
+    expect(await send(fields(home.householdId, 'one', 'b-one', '0', { REVENUE_PAYMENT: '3.50' }))).toStrictEqual(refused(400, 'bad_request'));
+    // A Home at 2.50: under the old US$5, over the book's US$2.
+    expect(await send(fields(home.householdId, 'home', 'b-home', '0', { REVENUE_PAYMENT: '2.50' }))).toStrictEqual(OK);
+    // 10.00 over 9.00 (as text it is under), 8.99 under.
+    expect(await send(fields(home.householdId, 'upgrade', 'b-up', '0', { REVENUE_PAYMENT: '10.00' }))).toStrictEqual(OK);
+    expect(await send(fields(home.householdId, 'upgrade', 'b-up2', '0', { REVENUE_PAYMENT: '8.99' }))).toStrictEqual(refused(400, 'bad_request'));
+    expect(await licences()).toStrictEqual([row(home.householdId, 'home', 'b-home'), row(home.householdId, 'upgrade', 'b-up')]);
+    expect((await issueRows()).map((issue) => issue.refHash)).toStrictEqual([storeRefHash('b-one'), storeRefHash('b-up2')]);
+    // Without a row for the One, its floor is PAYMENTWALL_FLOOR_USD's US$3 again.
+    await raw.query(`DELETE FROM "PriceFloor" WHERE "product" = 'one'`);
+    resetPriceBook();
+    expect(await send(fields(home.householdId, 'one', 'b-one', '0', { REVENUE_PAYMENT: '3.50' }))).toStrictEqual(OK);
+    expect(await send(fields(home.householdId, 'one', 'b-one2', '0', { REVENUE_PAYMENT: '2.99' }))).toStrictEqual(refused(400, 'bad_request'));
+  });
+
+  it('answers 503 when the floor can’t be read (Paymentwall resends), with nothing written, never as “no floor”', async () => {
+    const { home } = await seatedHome();
+    const bought = fields(home.householdId, 'one', 'b-down', '0', { REVENUE_PAYMENT: '0.50' });
+    expect(await send(bought, deps({ db: bookDown }))).toStrictEqual(refused(503, 'unavailable'));
+    expect(await send(fields(home.householdId, 'one', 'b-down2'), deps({ db: bookDown }))).toStrictEqual(refused(503, 'unavailable'));
+    expect(await licences()).toStrictEqual([]);
+    expect(await issueRows()).toStrictEqual([]);
+    expect(logged).toStrictEqual(Array<string>(2).fill('warn: licence: paymentwall refused (floor: PriceBookUnavailable)'));
+    // Its resend once the book answers.
+    expect(await send(fields(home.householdId, 'one', 'b-down2'))).toStrictEqual(OK);
   });
 });
 

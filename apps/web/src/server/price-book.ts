@@ -25,6 +25,7 @@ import { db } from './db';
 import { errorKind } from './health';
 import { LicenceSetupError } from './licence-setup';
 import type { SaleEntry, SalePrices } from './sale';
+import { PAYMENTWALL_FLOOR_USD } from './stores/paymentwall';
 import { HOUSEHOLD_ONLY_COUNTRIES, SALE_PRICES_ENV, salePrices, salePricesFrom } from './sale';
 
 /** How long one read of the book serves the pages of a process. */
@@ -57,6 +58,8 @@ export interface PriceBookRead {
   /** Its `web` rows that had not ended at the read. */
   readonly rows: readonly WebPriceRow[];
   readonly countries: readonly CountryFlags[];
+  /** `PriceFloor`'s US dollar minimum per product, as numbers (step 94e2); a product without a row is absent. */
+  readonly floors: Readonly<Partial<Record<LicenceProduct, number>>>;
 }
 
 /** The book could not be read: the database's error kind only, never its message. */
@@ -86,7 +89,14 @@ export async function readPriceBook(client: PrismaClient, now: number): Promise<
     if (!isProduct(row.product)) throw bookRefused('has a row of another product');
     web.push({ country: row.country, product: row.product, currency: row.currency, amount: row.amount, validFrom: row.validFrom.getTime(), validTo: row.validTo?.getTime() ?? null });
   }
-  return { inCharge, rows: web, countries };
+  const floors: Partial<Record<LicenceProduct, number>> = {};
+  for (const floor of await client.priceFloor.findMany({ select: { product: true, usd: true } })) {
+    // `numeric(8,2)` comes as a Decimal: compared as a number, never as text ('9.00' > '10.00').
+    const usd = Number(String(floor.usd));
+    if (!isProduct(floor.product) || !(usd > 0)) throw bookRefused('has a floor it refuses');
+    floors[floor.product] = usd;
+  }
+  return { inCharge, rows: web, countries, floors };
 }
 
 type EntryDraft = { currency: string; one?: string; home?: string; upgrade?: string };
@@ -152,7 +162,7 @@ const liveDeps: PriceBookDeps = { db, now: Date.now, envPrices: () => salePrices
 const kept = globalThis as typeof globalThis & { labloPriceBook?: { readonly read: PriceBookRead; readonly at: number } };
 
 /** The book's read: the kept one while under `PRICE_BOOK_CACHE_MS` old, unless `fresh`. A failure throws `PriceBookUnavailable` and keeps the last good read. */
-async function bookRead(deps: PriceBookDeps, fresh: boolean): Promise<PriceBookRead> {
+async function bookRead(deps: Pick<PriceBookDeps, 'db' | 'now'>, fresh: boolean): Promise<PriceBookRead> {
   const now = deps.now();
   const last = kept.labloPriceBook;
   if (!fresh && last !== undefined && now >= last.at && now - last.at < PRICE_BOOK_CACHE_MS) return last.read;
@@ -202,6 +212,17 @@ export async function homeSaleOn(deps: PriceBookDeps = liveDeps): Promise<boolea
     if (!(error instanceof LicenceSetupError)) throw error;
     return true;
   }
+}
+
+/**
+ * The least a Paymentwall purchase of `product` may have paid, in US dollars (step 94e2, review
+ * line 3): `PriceFloor`'s row from the kept read (a minute at most), else `PAYMENTWALL_FLOOR_USD`
+ * while the table has no row for it. Throws `PriceBookUnavailable` when the book can't be read
+ * (the pingback answers 503 and Paymentwall resends), never "no row".
+ */
+export async function paymentFloorUsd(product: LicenceProduct, deps: Pick<PriceBookDeps, 'db' | 'now'> = liveDeps): Promise<number> {
+  const read = await bookRead(deps, false);
+  return read.floors[product] ?? PAYMENTWALL_FLOOR_USD[product];
 }
 
 /** Forgets the process's kept read (tests). */

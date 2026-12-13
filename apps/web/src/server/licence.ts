@@ -90,12 +90,13 @@ import type { LicenceSigner } from './licence-setup';
 import { licenceSetup, LicenceSetupError } from './licence-setup';
 import type { MailSetup } from './mail';
 import { mailSetup } from './mail';
+import { paymentFloorUsd, PriceBookUnavailable } from './price-book';
 import type { RateLimiter, RateRule } from './rate-limit';
 import { rateKey, retryAfterSeconds } from './rate-limit';
 import { isListedAddress } from './ranges';
 import { services } from './services';
 import type { PaymentwallSetup } from './stores/paymentwall';
-import { fromPaymentwall, paidAtLeast, PAYMENTWALL_FLOOR_USD, paymentwallSetup, pingbackHouseholdId, pingbackOrderId, pingbackQuery, signedByPaymentwall } from './stores/paymentwall';
+import { fromPaymentwall, paidAtLeast, paymentwallSetup, pingbackHouseholdId, pingbackOrderId, pingbackQuery, signedByPaymentwall } from './stores/paymentwall';
 import { productOfStoreId, storeRefHash } from './stores/products';
 import type { SamsungCheckout } from './stores/samsung-dpi';
 import { samsungCheckout } from './stores/samsung-dpi';
@@ -953,7 +954,7 @@ export async function purchaseLicence(deps: LicenceDeps, request: Request): Prom
   // Step 94c3a: paid, then refused. The invoice is real (verified), so it is kept as an issue for
   // the admin panel, not applied, and no licence is written.
   if (tv === 'blocked') {
-    await paymentIssue(client, store, receiptHash, householdId, tokenHash(body.value.tvId)!, now);
+    await paymentIssue(client, 'blocked', store, receiptHash, householdId, tokenHash(body.value.tvId)!, now);
     return blockedAnswer();
   }
   // ON CONFLICT DO NOTHING: a retry, or two at once, keep the one row; it tells whose it is. The
@@ -1032,12 +1033,33 @@ async function paymentStartAt(client: PrismaClient, householdId: string, now: nu
 }
 
 /**
- * A payment taken for a blocked TV or a frozen household (RELAY step 94c3a): no licence was
- * written, so the admin panel lists it (`PaymentIssue`, kind `blocked`) for support to refund or
- * apply. Its reference's hash only; a repeat (a restore, a resent pingback) adds nothing.
+ * A payment taken with no licence written, which the admin panel lists (`PaymentIssue`) for
+ * support to refund or apply: kind `blocked` for a blocked TV or a frozen household (RELAY step
+ * 94c3a), `under_floor` for a Paymentwall purchase under its product's floor (step 94e2, review
+ * line 3; Paymentwall resends it). Its reference's hash only; a repeat (a restore, a resent
+ * pingback) adds nothing.
  */
-async function paymentIssue(client: PrismaClient, store: string, refHash: string, householdId: string, tvIdHash: string | null, now: number): Promise<void> {
-  await client.paymentIssue.createMany({ data: [{ kind: 'blocked', store, refHash, householdId, tvIdHash, at: new Date(now) }], skipDuplicates: true });
+async function paymentIssue(client: PrismaClient, kind: 'blocked' | 'under_floor', store: string, refHash: string, householdId: string | null, tvIdHash: string | null, now: number): Promise<void> {
+  await client.paymentIssue.createMany({ data: [{ kind, store, refHash, householdId, tvIdHash, at: new Date(now) }], skipDuplicates: true });
+}
+
+/**
+ * The floor check of a Paymentwall purchase (type 0) before any write (step 94e2): null when it
+ * paid at least `PriceFloor`'s minimum for `product` (`paymentFloorUsd`), else the refusal. A
+ * failed read of the floor answers 503 (Paymentwall resends); a payment under it (or with no
+ * plain amount) answers 400 as before and is kept as an `under_floor` issue, unless a test.
+ */
+async function floorRefusal(deps: LicenceDeps, params: ReadonlyMap<string, string>, product: LicenceProduct, householdId: string | null): Promise<Response | null> {
+  let floor: number;
+  try {
+    floor = await paymentFloorUsd(product, deps);
+  } catch (error) {
+    if (!(error instanceof PriceBookUnavailable) && !(error instanceof LicenceSetupError)) throw error;
+    return pingbackRefused(503, 'unavailable', `floor: ${error.name}`);
+  }
+  if (paidAtLeast(params.get('REVENUE_PAYMENT'), floor)) return null;
+  if (params.get('is_test') !== '1') await paymentIssue(deps.db(), 'under_floor', 'paymentwall', storeRefHash(params.get('ref')!), householdId, null, deps.now());
+  return pingbackRefused(400, 'bad_request', 'price');
 }
 
 /** The pingback's answer: `OK`, as plain text. Paymentwall resends anything else every 30 minutes. */
@@ -1094,7 +1116,10 @@ export async function paymentwallPingback(deps: LicenceDeps, request: Request): 
     console.info(`licence: paymentwall test pingback changed nothing (${unknown})`);
     return pingbackOk();
   }
-  if (type === '0' && !paidAtLeast(query.params.get('REVENUE_PAYMENT'), PAYMENTWALL_FLOOR_USD[product!])) return pingbackRefused(400, 'bad_request', 'price');
+  if (type === '0') {
+    const refusal = await floorRefusal(deps, query.params, product!, householdId);
+    if (refusal !== null) return refusal;
+  }
 
   const now = deps.now();
   const at = new Date(now);
@@ -1107,7 +1132,7 @@ export async function paymentwallPingback(deps: LicenceDeps, request: Request): 
     // Step 94c3a: paid for a frozen household or from a blocked TV: answered as ever (no resends),
     // no licence, an issue for the admin panel. A refund (type 2) is still recorded below.
     if (await refusalOf(client, coveredTvIdHash, householdId)) {
-      await paymentIssue(client, 'paymentwall', receiptHash, householdId, coveredTvIdHash, now);
+      await paymentIssue(client, 'blocked', 'paymentwall', receiptHash, householdId, coveredTvIdHash, now);
       console.warn('licence: paymentwall payment refused (blocked): no licence, kept as a payment issue');
       return pingbackOk();
     }
@@ -1152,7 +1177,10 @@ async function orderPingback(deps: LicenceDeps, params: ReadonlyMap<string, stri
     console.info(`licence: paymentwall test pingback changed nothing (${unknown})`);
     return pingbackOk();
   }
-  if (type === '0' && !paidAtLeast(params.get('REVENUE_PAYMENT'), PAYMENTWALL_FLOOR_USD[product!])) return pingbackRefused(400, 'bad_request', 'price');
+  if (type === '0') {
+    const refusal = await floorRefusal(deps, params, product!, null);
+    if (refusal !== null) return refusal;
+  }
 
   const at = new Date(deps.now());
   const refHash = storeRefHash(params.get('ref')!);

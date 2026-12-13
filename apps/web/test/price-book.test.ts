@@ -2,7 +2,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { PrismaClient } from '../src/generated/prisma/client';
 import { LicenceSetupError } from '../src/server/licence-setup';
 import type { CountryFlags, PriceBookDeps, PriceBookRead, WebPriceRow } from '../src/server/price-book';
-import { bookPricesAt, homeSaleOn, PRICE_BOOK_CACHE_MS, priceBook, PriceBookUnavailable, priceRowsFromEnv, resetPriceBook } from '../src/server/price-book';
+import { bookPricesAt, homeSaleOn, paymentFloorUsd, PRICE_BOOK_CACHE_MS, priceBook, PriceBookUnavailable, priceRowsFromEnv, resetPriceBook } from '../src/server/price-book';
+import { PAYMENTWALL_FLOOR_USD } from '../src/server/stores/paymentwall';
 import type { SalePrices } from '../src/server/sale';
 import { codeLock, saleOffers, salePricesFrom } from '../src/server/sale';
 
@@ -17,7 +18,7 @@ const DAY = 86_400_000;
 
 const row = (country: string, product: WebPriceRow['product'], currency: string, amount: string, validFrom = T0 - DAY, validTo: number | null = null): WebPriceRow => ({ country, product, currency, amount, validFrom, validTo });
 const EGYPT: CountryFlags = { country: 'EG', lock: false, qrOnly: true };
-const book = (rows: WebPriceRow[], countries: CountryFlags[] = [EGYPT]): PriceBookRead => ({ inCharge: true, rows, countries });
+const book = (rows: WebPriceRow[], countries: CountryFlags[] = [EGYPT]): PriceBookRead => ({ inCharge: true, rows, countries, floors: {} });
 const DEFAULT = [row('*', 'one', 'USD', '12.99'), row('*', 'home', 'USD', '24.99')];
 
 describe('the live prices at an instant', () => {
@@ -91,6 +92,8 @@ interface Fake {
   countries: CountryFlags[];
   reads: number;
   fail: Error | null;
+  /** `PriceFloor`'s rows; `usd` as Prisma gives a numeric(8,2): a Decimal, here an object with its text. */
+  floors: { product: string; usd: { toString(): string } }[];
 }
 
 function fakeDb(fake: Fake): PrismaClient {
@@ -104,6 +107,7 @@ function fakeDb(fake: Fake): PrismaClient {
       findFirst: () => Promise.resolve(fake.anyWeb ? { id: 'p1' } : null),
     },
     priceCountry: { findMany: () => Promise.resolve(fake.countries) },
+    priceFloor: { findMany: () => Promise.resolve(fake.floors) },
   };
   return client as unknown as PrismaClient;
 }
@@ -111,7 +115,7 @@ function fakeDb(fake: Fake): PrismaClient {
 const ENV_PRICES: SalePrices = salePricesFrom({ LABLO_WEB_PRICES: JSON.stringify({ '*': { currency: 'USD', one: '12.99' }, SA: { currency: 'SAR', one: '49.00' } }) })!;
 
 function setup(over: Partial<Fake> = {}, envSaleOn = true): { fake: Fake; deps: PriceBookDeps; clock: { now: number } } {
-  const fake: Fake = { rows: [], anyWeb: false, countries: [EGYPT], reads: 0, fail: null, ...over };
+  const fake: Fake = { rows: [], anyWeb: false, countries: [EGYPT], reads: 0, fail: null, floors: [], ...over };
   const clock = { now: T0 };
   const deps: PriceBookDeps = { db: () => fakeDb(fake), now: () => clock.now, envPrices: () => ENV_PRICES, envSaleOn: () => envSaleOn };
   return { fake, deps, clock };
@@ -196,6 +200,34 @@ describe('the switch and the cache', () => {
         },
       }),
     ).rejects.toBe(refused);
+  });
+});
+
+describe('the Paymentwall floor (step 94e2)', () => {
+  const decimal = (text: string) => ({ toString: () => text });
+
+  it('is PriceFloor’s row as a number, else PAYMENTWALL_FLOOR_USD’s, from the book’s kept read, whether or not the book is in charge', async () => {
+    const { fake, deps, clock } = setup({ floors: [{ product: 'one', usd: decimal('10.00') }] });
+    expect(await paymentFloorUsd('one', deps)).toBe(10);
+    expect(await paymentFloorUsd('home', deps)).toBe(PAYMENTWALL_FLOOR_USD.home);
+    // Kept with the book: the page's read serves the pingback, and a change shows within the minute.
+    expect(await priceBook({ deps })).toBe(ENV_PRICES);
+    fake.floors = [{ product: 'one', usd: decimal('9.00') }];
+    expect(await paymentFloorUsd('one', deps)).toBe(10);
+    expect(fake.reads).toBe(1);
+    clock.now = T0 + PRICE_BOOK_CACHE_MS;
+    expect(await paymentFloorUsd('one', deps)).toBe(9);
+    expect(fake.reads).toBe(2);
+  });
+
+  it('throws PriceBookUnavailable when the book can’t be read, never the old floor; a floor the table refuses is the book’s error', async () => {
+    const { fake, deps } = setup({ fail: new Error('down') });
+    await expect(paymentFloorUsd('one', deps)).rejects.toThrow(PriceBookUnavailable);
+    fake.fail = null;
+    fake.floors = [{ product: 'one', usd: decimal('0.00') }];
+    await expect(paymentFloorUsd('one', deps)).rejects.toThrow(LicenceSetupError);
+    fake.floors = [{ product: 'pass', usd: decimal('3.00') }];
+    await expect(paymentFloorUsd('one', deps)).rejects.toThrow(/^the price book has a floor it refuses$/);
   });
 });
 
