@@ -477,7 +477,7 @@ async function knownTv(deps: LicenceDeps, body: { readonly tvId: string; readonl
  */
 async function lockFromOf(client: PrismaClient, tv: KnownTv, from: number, country: string | null): Promise<number> {
   if (tv.lockFrom !== null) return tv.lockFrom.getTime();
-  const mine = new Date(Math.max(tv.firstSeen.getTime(), from));
+  const mine = new Date(lockFromAt(tv, from));
   // One statement: a date another check wrote meanwhile stays, with its country, and is the one
   // answered. The SET's right-hand sides read the row as it was, so the CASE sees the old date.
   const rows = await client.$queryRaw<{ lockFrom: Date }[]>`
@@ -492,8 +492,53 @@ async function lockFromOf(client: PrismaClient, tv: KnownTv, from: number, count
  * What the rules are matched with (step 78x3): the request's platform and version, and its
  * country until the TV's trial began; from then, the country it began in.
  */
-function ruleInputOf(tv: KnownTv, input: RuleInput): RuleInput {
+function ruleInputOf(tv: Pick<KnownTv, 'lockFrom' | 'lockCountry'>, input: RuleInput): RuleInput {
   return tv.lockFrom === null ? input : { platform: input.platform, version: input.version, country: tv.lockCountry };
+}
+
+/** One of the licence policy's rules. */
+export type LicenceRule = LicencePolicy['rules'][number];
+
+/** The rule that decides a TV (`licenceRuleFor` on `ruleInputOf`), or null with no policy or no match: the lock is off. */
+export function tvRuleOf(policy: LicencePolicy | null, tv: Pick<KnownTv, 'lockFrom' | 'lockCountry'>, input: RuleInput): LicenceRule | null {
+  return policy === null ? null : licenceRuleFor(policy.rules, ruleInputOf(tv, input));
+}
+
+/** The lock-on date a TV's trial counts from under a rule switched on at `from`: the one written, else the later of its first sight and `from` (what `lockFromOf` writes). */
+export function lockFromAt(tv: Pick<KnownTv, 'firstSeen' | 'lockFrom'>, from: number): number {
+  return tv.lockFrom?.getTime() ?? Math.max(tv.firstSeen.getTime(), from);
+}
+
+/** What decides a TV's state (`licenceStateAt`). */
+export interface TvStateFacts {
+  /** `refusalOf` refuses it: the TV is blocked or its household frozen. */
+  readonly refused: boolean;
+  /** The licence that covers it at `now` (its own, or its code's: `codeCover`), or null. */
+  readonly licence: Licence | null;
+  /** `tvRuleOf`'s rule. */
+  readonly rule: LicenceRule | null;
+}
+
+/** A TV's state before its trial is counted: `lock` means a rule locks it, and its trial decides (`trialStateAt`). */
+export type TvStateStep = { readonly state: 'blocked' } | { readonly state: 'licensed'; readonly licence: Licence } | { readonly state: 'exempt' } | { readonly state: 'lock'; readonly from: number };
+
+/**
+ * The one definition of a TV's state (RELAY step 94f4, review line 4): the licence check answers
+ * with it (`tokenFor`) and the admin panel's licences page counts with it. A refused TV is blocked
+ * whatever it holds; then a licence; then no locking rule means exempt; else its trial decides.
+ * Pure: it reads and writes nothing (the check writes the lock-on date, the panel only reads it).
+ */
+export function licenceStateAt(facts: TvStateFacts): TvStateStep {
+  if (facts.refused) return { state: 'blocked' };
+  if (facts.licence !== null) return { state: 'licensed', licence: facts.licence };
+  if (facts.rule === null || !facts.rule.lock) return { state: 'exempt' };
+  return { state: 'lock', from: facts.rule.from };
+}
+
+/** A locked TV's trial at `now`: `trialDays` from its lock-on date (none for a TV with no trial, step 78x1a). */
+export function trialStateAt(lockFrom: number, noTrial: boolean, trialDays: number, now: number): { readonly state: 'trial'; readonly trialEnds: number } | { readonly state: 'locked' } {
+  const trialEnds = lockFrom + (noTrial ? 0 : trialDays) * RULE_DAY_MS;
+  return now < trialEnds ? { state: 'trial', trialEnds } : { state: 'locked' };
 }
 
 /**
@@ -507,14 +552,13 @@ export async function tokenFor(deps: LicenceDeps, tv: KnownTv, input: RuleInput,
   const client = deps.db();
   const seated = await client.seat.updateManyAndReturn({ where: { tvIdHash: tv.tvIdHash }, data: { seenAt: new Date(now) }, select: { householdId: true } });
   const householdId = seated.length === 0 ? null : seated[0]!.householdId;
-  if (await refusalOf(client, tv.tvIdHash)) {
-    const doc: LicenceTokenDoc = { v: 1, tvIdHash: tv.tvIdHash, seats: 0, serverNow: now, expiresAt: now + LICENCE_TOKEN_LIFE_MS, state: 'locked', blocked: true };
-    return signLicenceToken(JSON.stringify(doc), deps.signer.secretKey);
-  }
-  let licence: Licence | null;
+  const refused = await refusalOf(client, tv.tvIdHash);
+  let licence: Licence | null = null;
   let seats = 0;
   let codeLicence: CodeLicence | null = null;
-  if (householdId === null) {
+  if (refused) {
+    // A refused TV's licences aren't read: `licenceStateAt` answers blocked whatever it holds.
+  } else if (householdId === null) {
     licence = licenceAt(await ownerLicence(client, [{ tvIdHash: tv.tvIdHash }]), now);
   } else {
     // The code's TVs, earliest added first, and every licence of the code or of one of them (decision 20).
@@ -531,17 +575,21 @@ export async function tokenFor(deps: LicenceDeps, tv: KnownTv, input: RuleInput,
     codeLicence = cover.code;
   }
 
+  const step = licenceStateAt({ refused, licence, rule: tvRuleOf(deps.policy, tv, input) });
+  if (step.state === 'blocked') {
+    const doc: LicenceTokenDoc = { v: 1, tvIdHash: tv.tvIdHash, seats: 0, serverNow: now, expiresAt: now + LICENCE_TOKEN_LIFE_MS, state: 'locked', blocked: true };
+    return signLicenceToken(JSON.stringify(doc), deps.signer.secretKey);
+  }
   const base = { v: 1 as const, tvIdHash: tv.tvIdHash, seats, serverNow: now, expiresAt: now + LICENCE_TOKEN_LIFE_MS, ...(codeLicence === null ? {} : { codeLicence }) };
   let doc: LicenceTokenDoc;
-  const rule = deps.policy === null ? null : licenceRuleFor(deps.policy.rules, ruleInputOf(tv, input));
-  if (licence !== null) {
-    doc = { ...base, state: 'licensed', licence };
-  } else if (deps.policy === null || rule === null || !rule.lock) {
+  if (step.state === 'licensed') {
+    doc = { ...base, state: 'licensed', licence: step.licence };
+  } else if (step.state === 'exempt') {
     doc = { ...base, state: 'exempt' };
   } else {
     // A TV with no trial (step 78x1a) is locked from its lock-on date: before a rule's `from`, free until it.
-    const trialEnds = (await lockFromOf(client, tv, rule.from, input.country)) + (tv.noTrial ? 0 : deps.policy.trialDays) * RULE_DAY_MS;
-    doc = now < trialEnds ? { ...base, state: 'trial', trialEnds } : { ...base, state: 'locked' };
+    const trial = trialStateAt(await lockFromOf(client, tv, step.from, input.country), tv.noTrial, deps.policy?.trialDays ?? 0, now);
+    doc = trial.state === 'trial' ? { ...base, state: 'trial', trialEnds: trial.trialEnds } : { ...base, state: 'locked' };
   }
   return signLicenceToken(JSON.stringify(doc), deps.signer.secretKey);
 }

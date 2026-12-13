@@ -3,7 +3,8 @@ import pg from 'pg';
 import { afterAll, beforeAll, beforeEach, describe, expect, inject, it } from 'vitest';
 import type { PrismaClient } from '../src/generated/prisma/client';
 import { DAILY_JOB, DAILY_LIMITS, dailyJob } from '../src/server/daily';
-import { aggregateDays, crashSignature, DAILY_METRICS, STATS_BACK_DAYS, statsDays } from '../src/server/daily-stats';
+import { addDays, cairoDayStart } from '../src/server/cairo-day';
+import { aggregateDays, crashSignature, DAILY_METRICS, LIVE_METRICS, liveRows, STATS_BACK_DAYS, statsDays } from '../src/server/daily-stats';
 import { createDb } from '../src/server/db';
 import { jobStarted } from '../src/server/job-run';
 import { bundledConfig } from '../src/server/live-config';
@@ -232,6 +233,32 @@ describe('a day’s totals (RELAY step 94f2)', () => {
     expect(await of('2031-01-18', 'refunds')).toStrictEqual({});
     expect(await of('2031-01-19', 'refunds')).toStrictEqual({ 'web|one|SA|SAR': [1, '49.99'], 'web|home|SA|SAR': [1, '99.99'], 'web|one|US|USD': [1, '12.99'] });
     expect(await of('2031-01-19', 'refunds.usd')).toStrictEqual({ 'web|one|SA': [1, '13.33'], 'web|home|SA': [1, '26.66'], 'web|one|US': [1, '12.99'] });
+  });
+
+  it('counts the website orders paid each day, gifts apart (step 94f4): the buyer’s mail says gift; no mail is the buyer’s own', async () => {
+    await seedDays();
+    const gift = await order('one', { paidAt: '2031-01-19T13:00:00Z' }, ['12.99', 'USD'], '12.99', 'US');
+    const mine = await order('one', { paidAt: '2031-01-19T14:00:00Z' }, ['12.99', 'USD'], '12.99', 'US');
+    const mail = async (code: string, isGift: boolean): Promise<void> => {
+      await raw.query('INSERT INTO "BuyerMail" ("id", "email", "lang", "orderId", "gift") SELECT $1, $2, $3, "id", $4 FROM "WebOrder" WHERE "codeHash" = $5', [seen(`m${hex(16)}`), 'buyer@example.com', 'en', isGift, code]);
+    };
+    await mail(gift, true);
+    await mail(mine, false);
+    await aggregateDays(client, NOW, never);
+    expect(await of('2031-01-18', 'orders')).toStrictEqual({ self: [1, null] });
+    expect(await of('2031-01-19', 'orders')).toStrictEqual({ gift: [1, null], self: [2, null] });
+  });
+
+  it('reads a day live with the very rows the job writes for it (the panel’s today, step 94f4)', async () => {
+    await seedDays();
+    await aggregateDays(client, NOW, never);
+    for (const day of ['2031-01-18', '2031-01-19']) {
+      const live = await liveRows(client, new Date(cairoDayStart(day)), new Date(cairoDayStart(addDays(day, 1))));
+      const stored = await rows(`WHERE "day" = '${day}' AND "metric" IN (${LIVE_METRICS.map((metric) => `'${metric}'`).join(', ')})`);
+      const shape = (list: readonly { metric: string; key: string; count: number; sum: string | null }[]) => list.map((row) => `${row.metric} ${row.key} ${row.count} ${row.sum ?? '-'}`).sort();
+      expect(shape(live)).toStrictEqual(shape(stored));
+      expect(live.length).toBeGreaterThan(5);
+    }
   });
 
   it('counts the telemetry of the day the server received it: installs, funnel, play, stall, crash, capability and guide matches', async () => {

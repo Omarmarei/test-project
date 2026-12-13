@@ -15,6 +15,8 @@
  *   own day, once per sale: an order's at its `refundedAt`, else at the first refund of a licence its
  *   code gave (the desk refunds the licence only). By channel (`web`: orders and the phone's QR;
  *   `lg`: LG's form; `samsung`), product, country and, for the amounts, currency.
+ * - `orders`: the website orders paid that day, `gift` or `self` (the buyer's mail says which; step
+ *   94f4), as the mails go when an order is erased.
  * - The telemetry of the TVs that send it, by `receivedAt`'s day: `telemetry.tvs` (installs by
  *   platform and version), `funnel` by step, `play` by mode, engine and outcome, `stall` (recovered
  *   or lost), `crash` by version, `where` and `crashSignature`, `capability` (installs by probe and
@@ -33,7 +35,8 @@
  * days it didn't reach are counted as left (the next run writes them).
  */
 import { createHash } from 'node:crypto';
-import type { Prisma, PrismaClient } from '../generated/prisma/client';
+import type { PrismaClient } from '../generated/prisma/client';
+import { Prisma } from '../generated/prisma/client';
 import { addDays, cairoDay, cairoDayStart } from './cairo-day';
 
 /** The metrics `DailyStat` may hold (CHECK `DailyStat_metric` lists the same). */
@@ -47,6 +50,7 @@ export const DAILY_METRICS = [
   'sales.usd',
   'refunds',
   'refunds.usd',
+  'orders',
   'telemetry.tvs',
   'funnel',
   'play',
@@ -132,59 +136,98 @@ async function writeSnapshots(tx: Tx, today: string, now: number): Promise<void>
     SELECT ${today}::date, 'households.frozen', '' AS key, count(*)::int FROM "Household" WHERE "frozenAt" IS NOT NULL HAVING count(*) > 0`;
 }
 
+/**
+ * The metrics the admin panel also reads live for a day the job hasn't written (today, or a recent
+ * day before its run, RELAY step 94f4): each one SELECT of `key`, `count` and `sum` over the instants
+ * `from` to `to`, the same text the daily job writes with, so the live and the stored totals can't
+ * drift apart. A Paymentwall licence with no channel is LG's (the pingback writes one from step 94f2).
+ */
+export const LIVE_METRICS = ['trials', 'sales', 'sales.usd', 'refunds', 'refunds.usd', 'orders'] as const satisfies readonly DailyMetric[];
+export type LiveMetric = (typeof LIVE_METRICS)[number];
+
+const SALE_CHANNEL = Prisma.sql`(CASE WHEN "store" = 'samsung' THEN 'samsung' ELSE coalesce("channel", 'lg') END)`;
+/** A web order's refund instant: its own, else the first refund of a licence its code gave (the desk refunds the licence only). */
+const ORDER_REFUNDED = Prisma.sql`coalesce(o."refundedAt", (SELECT min(l."refundedAt") FROM "Licence" AS l WHERE l."voucherHash" = o."codeHash"))`;
+
+function salesSql(from: Date, to: Date, usd: boolean): Prisma.Sql {
+  const store = usd ? Prisma.sql`'|' || coalesce("country", '-') AS key, "usd"::numeric AS value` : Prisma.sql`'|' || coalesce("country", '-') || '|' || coalesce("currency", '-') AS key, "amount"::numeric AS value`;
+  return Prisma.sql`
+    SELECT s.key, count(*)::int AS count, sum(s.value) AS sum FROM (
+      SELECT ${SALE_CHANNEL} || '|' || "kind" || ${store}
+      FROM "Licence" WHERE "store" IN ('samsung', 'paymentwall') AND "createdAt" >= ${from}::timestamp(3) AND "createdAt" < ${to}::timestamp(3)
+      UNION ALL
+      SELECT 'web|' || "kind" || ${store}
+      FROM "WebOrder" WHERE "paidAt" >= ${from}::timestamp(3) AND "paidAt" < ${to}::timestamp(3)
+    ) AS s GROUP BY s.key`;
+}
+
+function refundsSql(from: Date, to: Date, usd: boolean): Prisma.Sql {
+  const licence = usd ? Prisma.sql`'|' || coalesce("country", '-') AS key, "usd"::numeric AS value` : Prisma.sql`'|' || coalesce("country", '-') || '|' || coalesce("currency", '-') AS key, "amount"::numeric AS value`;
+  const order = usd ? Prisma.sql`'|' || coalesce(o."country", '-') AS key, o."usd"::numeric AS value` : Prisma.sql`'|' || coalesce(o."country", '-') || '|' || coalesce(o."currency", '-') AS key, o."amount"::numeric AS value`;
+  return Prisma.sql`
+    SELECT s.key, count(*)::int AS count, sum(s.value) AS sum FROM (
+      SELECT ${SALE_CHANNEL} || '|' || "kind" || ${licence}
+      FROM "Licence" WHERE "store" IN ('samsung', 'paymentwall') AND "refundedAt" >= ${from}::timestamp(3) AND "refundedAt" < ${to}::timestamp(3)
+      UNION ALL
+      SELECT 'web|' || o."kind" || ${order}
+      FROM "WebOrder" AS o
+      WHERE o."paidAt" IS NOT NULL AND ${ORDER_REFUNDED} >= ${from}::timestamp(3) AND ${ORDER_REFUNDED} < ${to}::timestamp(3)
+    ) AS s GROUP BY s.key`;
+}
+
+/** Each live metric's SELECT for the instants `from` to `to`. */
+export function liveMetricSql(metric: LiveMetric, from: Date, to: Date): Prisma.Sql {
+  switch (metric) {
+    case 'trials':
+      return Prisma.sql`
+        SELECT "platform" || '|' || coalesce("country", '-') AS key, count(*)::int AS count, NULL::numeric AS sum
+        FROM "Trial" WHERE "firstSeen" >= ${from}::timestamp(3) AND "firstSeen" < ${to}::timestamp(3) GROUP BY 1`;
+    case 'sales':
+      return salesSql(from, to, false);
+    case 'sales.usd':
+      return salesSql(from, to, true);
+    case 'refunds':
+      return refundsSql(from, to, false);
+    case 'refunds.usd':
+      return refundsSql(from, to, true);
+    case 'orders':
+      // Website orders paid that day, gifts apart (the buyer's mail says so; an order with no mail is the buyer's own).
+      return Prisma.sql`
+        SELECT (CASE WHEN m."gift" THEN 'gift' ELSE 'self' END) AS key, count(*)::int AS count, NULL::numeric AS sum
+        FROM "WebOrder" AS o LEFT JOIN "BuyerMail" AS m ON m."orderId" = o."id"
+        WHERE o."paidAt" >= ${from}::timestamp(3) AND o."paidAt" < ${to}::timestamp(3) GROUP BY 1`;
+  }
+}
+
+/** A live metric's row: what `liveMetricSql` answers. */
+export interface StatRow {
+  readonly metric: string;
+  readonly key: string;
+  readonly count: number;
+  /** The sum as text (numeric), or null. */
+  readonly sum: string | null;
+}
+
+/** The live metrics of the instants `from` to `to`, read now (the panel's today). */
+export async function liveRows(client: Pick<PrismaClient, '$queryRaw'>, from: Date, to: Date): Promise<StatRow[]> {
+  const rows: StatRow[] = [];
+  for (const metric of LIVE_METRICS) {
+    const got = await client.$queryRaw<{ key: string; count: number; sum: string | null }[]>`SELECT q.key, q.count, q.sum::text AS sum FROM (${liveMetricSql(metric, from, to)}) AS q`;
+    for (const row of got) rows.push({ metric, key: row.key, count: row.count, sum: row.sum });
+  }
+  return rows;
+}
+
 /** Every metric of `day` (its instants `from` to `to`), written again; answers the rows written. */
 async function writeDay(tx: Tx, day: string, from: Date, to: Date): Promise<number> {
   await lockStats(tx);
   await tx.$executeRaw`DELETE FROM "DailyStat" WHERE "day" = ${day}::date AND "metric" NOT IN ('tvs.active', 'tvs.blocked', 'households.frozen')`;
   let rows = 0;
-  rows += await tx.$executeRaw`
-    INSERT INTO "DailyStat" ("day", "metric", "key", "count")
-    SELECT ${day}::date, 'trials', "platform" || '|' || coalesce("country", '-') AS key, count(*)::int
-    FROM "Trial" WHERE "firstSeen" >= ${from}::timestamp(3) AND "firstSeen" < ${to}::timestamp(3) GROUP BY 3`;
-
-  // Money. A Paymentwall licence with no channel is LG's (the pingback writes one from step 94f2).
-  rows += await tx.$executeRaw`
-    INSERT INTO "DailyStat" ("day", "metric", "key", "count", "sum")
-    SELECT ${day}::date, 'sales', s.key, count(*)::int, sum(s.amount) FROM (
-      SELECT (CASE WHEN "store" = 'samsung' THEN 'samsung' ELSE coalesce("channel", 'lg') END) || '|' || "kind" || '|' || coalesce("country", '-') || '|' || coalesce("currency", '-') AS key, "amount"::numeric AS amount
-      FROM "Licence" WHERE "store" IN ('samsung', 'paymentwall') AND "createdAt" >= ${from}::timestamp(3) AND "createdAt" < ${to}::timestamp(3)
-      UNION ALL
-      SELECT 'web|' || "kind" || '|' || coalesce("country", '-') || '|' || coalesce("currency", '-') AS key, "amount"::numeric AS amount
-      FROM "WebOrder" WHERE "paidAt" >= ${from}::timestamp(3) AND "paidAt" < ${to}::timestamp(3)
-    ) AS s GROUP BY s.key`;
-  rows += await tx.$executeRaw`
-    INSERT INTO "DailyStat" ("day", "metric", "key", "count", "sum")
-    SELECT ${day}::date, 'sales.usd', s.key, count(*)::int, sum(s.usd) FROM (
-      SELECT (CASE WHEN "store" = 'samsung' THEN 'samsung' ELSE coalesce("channel", 'lg') END) || '|' || "kind" || '|' || coalesce("country", '-') AS key, "usd"
-      FROM "Licence" WHERE "store" IN ('samsung', 'paymentwall') AND "createdAt" >= ${from}::timestamp(3) AND "createdAt" < ${to}::timestamp(3)
-      UNION ALL
-      SELECT 'web|' || "kind" || '|' || coalesce("country", '-') AS key, "usd"
-      FROM "WebOrder" WHERE "paidAt" >= ${from}::timestamp(3) AND "paidAt" < ${to}::timestamp(3)
-    ) AS s GROUP BY s.key`;
-  rows += await tx.$executeRaw`
-    INSERT INTO "DailyStat" ("day", "metric", "key", "count", "sum")
-    SELECT ${day}::date, 'refunds', s.key, count(*)::int, sum(s.amount) FROM (
-      SELECT (CASE WHEN "store" = 'samsung' THEN 'samsung' ELSE coalesce("channel", 'lg') END) || '|' || "kind" || '|' || coalesce("country", '-') || '|' || coalesce("currency", '-') AS key, "amount"::numeric AS amount
-      FROM "Licence" WHERE "store" IN ('samsung', 'paymentwall') AND "refundedAt" >= ${from}::timestamp(3) AND "refundedAt" < ${to}::timestamp(3)
-      UNION ALL
-      SELECT 'web|' || o."kind" || '|' || coalesce(o."country", '-') || '|' || coalesce(o."currency", '-') AS key, o."amount"::numeric AS amount
-      FROM "WebOrder" AS o
-      WHERE o."paidAt" IS NOT NULL
-        AND coalesce(o."refundedAt", (SELECT min(l."refundedAt") FROM "Licence" AS l WHERE l."voucherHash" = o."codeHash")) >= ${from}::timestamp(3)
-        AND coalesce(o."refundedAt", (SELECT min(l."refundedAt") FROM "Licence" AS l WHERE l."voucherHash" = o."codeHash")) < ${to}::timestamp(3)
-    ) AS s GROUP BY s.key`;
-  rows += await tx.$executeRaw`
-    INSERT INTO "DailyStat" ("day", "metric", "key", "count", "sum")
-    SELECT ${day}::date, 'refunds.usd', s.key, count(*)::int, sum(s.usd) FROM (
-      SELECT (CASE WHEN "store" = 'samsung' THEN 'samsung' ELSE coalesce("channel", 'lg') END) || '|' || "kind" || '|' || coalesce("country", '-') AS key, "usd"
-      FROM "Licence" WHERE "store" IN ('samsung', 'paymentwall') AND "refundedAt" >= ${from}::timestamp(3) AND "refundedAt" < ${to}::timestamp(3)
-      UNION ALL
-      SELECT 'web|' || o."kind" || '|' || coalesce(o."country", '-') AS key, o."usd"
-      FROM "WebOrder" AS o
-      WHERE o."paidAt" IS NOT NULL
-        AND coalesce(o."refundedAt", (SELECT min(l."refundedAt") FROM "Licence" AS l WHERE l."voucherHash" = o."codeHash")) >= ${from}::timestamp(3)
-        AND coalesce(o."refundedAt", (SELECT min(l."refundedAt") FROM "Licence" AS l WHERE l."voucherHash" = o."codeHash")) < ${to}::timestamp(3)
-    ) AS s GROUP BY s.key`;
+  for (const metric of LIVE_METRICS) {
+    rows += await tx.$executeRaw`
+      INSERT INTO "DailyStat" ("day", "metric", "key", "count", "sum")
+      SELECT ${day}::date, ${metric}::text, q.key, q.count, q.sum FROM (${liveMetricSql(metric, from, to)}) AS q`;
+  }
 
   // Telemetry, by the day the server received it.
   rows += await tx.$executeRaw`

@@ -141,7 +141,7 @@ async function Facts() {
   );
 }
 
-/** The panel's home (RELAY steps 94a1, 94a3, 94a4, 94b1, 94c5, 94d2, 94f3): signed in, who Access let in and how, the health, countdowns, today and yesterday and the red list, the desk's search and the pages' links; without a session, /login. */
+/** The panel's home (RELAY steps 94a1, 94a3, 94a4, 94b1, 94c5, 94d2, 94f3, 94f4): signed in, who Access let in and how, the health, countdowns, today and yesterday and the red list, the desk's search and the pages' links; without a session, /login. */
 export default async function Home() {
   const session = await requirePageSession();
   const email = (await headers()).get('x-admin-email') ?? '';
@@ -179,6 +179,16 @@ export default async function Home() {
       <p>
         <a href="/portal" data-testid="to-portal">
           {WORDS.toPortal}
+        </a>
+      </p>
+      <p>
+        <a href="/sales" data-testid="to-sales">
+          {WORDS.toSales}
+        </a>
+      </p>
+      <p>
+        <a href="/licences" data-testid="to-licences">
+          {WORDS.toLicences}
         </a>
       </p>
       <DeskSearch />

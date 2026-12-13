@@ -31,7 +31,7 @@ CREATE TABLE "JobRun" (
 -- The shapes (RELAY step 94f2). The drift check doesn't see a CHECK, so database.web.test.ts holds a
 -- refusal test for each. `DailyStat_metric` lists `DAILY_METRICS` (src/server/daily-stats.ts).
 ALTER TABLE "Licence" ADD CONSTRAINT "Licence_channel" CHECK ("channel" IS NULL OR ("channel" IN ('web', 'lg') AND "store" = 'paymentwall'));
-ALTER TABLE "DailyStat" ADD CONSTRAINT "DailyStat_metric" CHECK ("metric" IN ('day.done', 'trials', 'tvs.active', 'tvs.blocked', 'households.frozen', 'sales', 'sales.usd', 'refunds', 'refunds.usd', 'telemetry.tvs', 'funnel', 'play', 'stall', 'crash', 'capability', 'epg')),
+ALTER TABLE "DailyStat" ADD CONSTRAINT "DailyStat_metric" CHECK ("metric" IN ('day.done', 'trials', 'tvs.active', 'tvs.blocked', 'households.frozen', 'sales', 'sales.usd', 'refunds', 'refunds.usd', 'orders', 'telemetry.tvs', 'funnel', 'play', 'stall', 'crash', 'capability', 'epg')),
 ADD CONSTRAINT "DailyStat_key" CHECK (char_length("key") <= 120),
 ADD CONSTRAINT "DailyStat_count" CHECK ("count" >= 0);
 ALTER TABLE "JobRun" ADD CONSTRAINT "JobRun_name" CHECK ("name" ~ '^[a-z][a-z0-9-]{0,31}$'),
