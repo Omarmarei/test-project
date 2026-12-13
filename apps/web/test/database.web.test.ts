@@ -69,7 +69,7 @@ describe('the migrations', () => {
 });
 
 describe('the tables', () => {
-  it('are the four of architecture.md §3.2, the licence’s five (ADR-016 §G), the remote’s codes (ADR-017), the website’s orders (step 78w2), sync’s slots (ADR-018), the email updates’ subscribers (step 83c), the buyer’s mails and reminders (step 87a1), the payment starts (step 90b1), a TV’s countries (step 94c1), the payment issues (step 94c3a), the voucher batches (step 94d1) and the price book’s four (step 94e), plus Prisma’s own', async () => {
+  it('are the four of architecture.md §3.2, the licence’s five (ADR-016 §G), the remote’s codes (ADR-017), the website’s orders (step 78w2), sync’s slots (ADR-018), the email updates’ subscribers (step 83c), the buyer’s mails and reminders (step 87a1), the payment starts (step 90b1), a TV’s countries (step 94c1), the payment issues (step 94c3a), the voucher batches (step 94d1), the price book’s four (step 94e) and the config releases (step 94f1), plus Prisma’s own', async () => {
     const { rows } = await raw.query<{ table_name: string }>(
       "SELECT table_name FROM information_schema.tables WHERE table_schema = 'public' ORDER BY table_name",
     );
@@ -77,6 +77,7 @@ describe('the tables', () => {
       'Backup',
       'BuyerMail',
       'BuyerReminder',
+      'ConfigRelease',
       'DiagReport',
       'Household',
       'Licence',
@@ -135,10 +136,12 @@ describe('the tables', () => {
     // The exceptions: a support code, which the TV shows on screen (step 33d1); a buyer's code
     // until its mail goes, sealed with a key from the mail secret (step 87a1, `server/seal.ts`);
     // a voucher's and an order's code sealed for the admin panel, which only the panel's secret
-    // key opens (step 94d1, `server/admin-seal.ts`), and the id of the public key that sealed it.
+    // key opens (step 94d1, `server/admin-seal.ts`), and the id of the public key that sealed it;
+    // a config release's signing key, a public key `config/keys.json` lists (step 94f1).
     // The guard reads names only, so each one that can be read back is named here.
     expect(rows.filter((row) => plainSecretColumn(row.column_name)).map((row) => `${row.table_name}.${row.column_name}`).sort()).toStrictEqual([
       'BuyerMail.sealedCode',
+      'ConfigRelease.keyId',
       'DiagReport.code',
       'Voucher.sealKeyId',
       'Voucher.sealedCode',
@@ -191,6 +194,40 @@ describe('the tables', () => {
       'PriceFloor.usd numeric(8,2)',
       'WebOrder.usd numeric(8,2)',
     ]);
+  });
+
+  it('give a config release its signed text, signature, times and key, and refuse another shape (RELAY step 94f1)', async () => {
+    const { rows } = await raw.query<{ column_name: string; type: string }>(
+      "SELECT column_name, data_type AS type FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'ConfigRelease'",
+    );
+    expect(rows.map((row) => `${row.column_name} ${row.type}`).sort()).toStrictEqual(
+      ['id text', 'doc text', 'sig text', 'issuedAt timestamp with time zone', 'expiresAt timestamp with time zone', 'keyId text', 'note text', 'createdAt timestamp with time zone'].sort(),
+    );
+    const refusal = async (sql: string, values: unknown[]): Promise<{ code?: string; constraint?: string }> => {
+      try {
+        await raw.query(sql, values);
+      } catch (error) {
+        const { code, constraint } = error as { code?: string; constraint?: string };
+        return { code, constraint };
+      }
+      return {};
+    };
+    const RELEASE = 'INSERT INTO "ConfigRelease" ("id", "doc", "sig", "issuedAt", "expiresAt", "keyId") VALUES ($1, $2, $3, $4, $5, $6)';
+    const row = (over: Partial<Record<'id' | 'sig' | 'from' | 'to' | 'key', string>>): unknown[] => {
+      const r = { id: `r${'0'.repeat(32)}`, sig: 'S'.repeat(86), from: '2026-12-14T00:00:00.000Z', to: '2027-06-14T00:00:00.000Z', key: 'K'.repeat(43), ...over };
+      return [r.id, '{}', r.sig, r.from, r.to, r.key];
+    };
+    try {
+      for (const id of ['r' + '0'.repeat(31), 'x' + '0'.repeat(32), 'r' + 'A'.repeat(32)]) expect(await refusal(RELEASE, row({ id })), id).toStrictEqual({ code: '23514', constraint: 'ConfigRelease_id' });
+      for (const sig of ['S'.repeat(85), 'S'.repeat(87), `${'S'.repeat(85)}=`]) expect(await refusal(RELEASE, row({ sig })), sig).toStrictEqual({ code: '23514', constraint: 'ConfigRelease_sig' });
+      for (const key of ['K'.repeat(42), `${'K'.repeat(42)}+`]) expect(await refusal(RELEASE, row({ key })), key).toStrictEqual({ code: '23514', constraint: 'ConfigRelease_key' });
+      expect(await refusal(RELEASE, row({ to: '2026-12-14T00:00:00.000Z' }))).toStrictEqual({ code: '23514', constraint: 'ConfigRelease_period' });
+      expect(await refusal(RELEASE, row({}))).toStrictEqual({});
+      // No two releases share an issue time: "newer" is always one row.
+      expect(await refusal(RELEASE, row({ id: `r${'1'.repeat(32)}` }))).toStrictEqual({ code: '23505', constraint: 'ConfigRelease_issuedAt_key' });
+    } finally {
+      await raw.query('DELETE FROM "ConfigRelease"');
+    }
   });
 
   it('give the website’s orders no buyer field: an id, a kind, two hashes, three dates, the country a code is locked to, its seal for the admin panel, and the offer’s price and the buyer’s country (RELAY steps 78w2, 90e, 94d1, 94e)', async () => {

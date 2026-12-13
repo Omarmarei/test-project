@@ -25,6 +25,7 @@ import {
   voucherHash,
 } from '../src/server/licence';
 import { LicenceSetupError, resetLicenceSetup } from '../src/server/licence-setup';
+import { resetLiveConfig } from '../src/server/live-config';
 import { createDb } from '../src/server/db';
 import { ipv4Number, isListedAddress, listedTables } from '../src/server/ranges';
 import { MemoryRateLimiter, rateKey } from '../src/server/rate-limit';
@@ -1101,6 +1102,7 @@ describe('the route', () => {
 
   beforeEach(() => {
     process.env.DATABASE_URL = url;
+    resetLiveConfig();
     resetServices();
     resetLicenceSetup();
   });
@@ -1183,7 +1185,7 @@ describe('the route', () => {
     const errors = vi.spyOn(console, 'error').mockImplementation(() => undefined);
     delete process.env.DATABASE_URL;
     expect(await answer(checkRouteModule.POST(request(tv)))).toStrictEqual({ status: 503, body: { error: 'unavailable' }, ...TV_ANSWER, type: 'application/json', retryAfter: null });
-    expect(errors.mock.calls).toStrictEqual([['licence: check failed (Error)']]);
+    expect(errors.mock.calls).toStrictEqual([['live config: read failed (Error)'], ['licence: check failed (Error)']]);
   });
 
   it('answers 503 for a failing service too, naming the call; a refused setup’s reason is logged, since it names no value', async () => {

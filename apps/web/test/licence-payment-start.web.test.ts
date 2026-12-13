@@ -11,6 +11,7 @@ import { createDb } from '../src/server/db';
 import type { LicenceDeps } from '../src/server/licence';
 import { checkLicence, createHousehold, joinHousehold, LICENCE_LIMITS, licenceRoute, PAYMENT_START_MS, paymentwallPingback, startPayment } from '../src/server/licence';
 import { resetLicenceSetup } from '../src/server/licence-setup';
+import { resetLiveConfig } from '../src/server/live-config';
 import { MemoryRateLimiter } from '../src/server/rate-limit';
 import { resetServices } from '../src/server/services';
 import type { PaymentwallSetup } from '../src/server/stores/paymentwall';
@@ -336,6 +337,7 @@ describe('the route', () => {
 
   beforeEach(() => {
     process.env.DATABASE_URL = url;
+    resetLiveConfig();
     resetServices();
     resetLicenceSetup();
   });
@@ -356,6 +358,6 @@ describe('the route', () => {
     const errors = vi.spyOn(console, 'error').mockImplementation(() => undefined);
     delete process.env.DATABASE_URL;
     expect(await answer(paymentRouteModule.POST(request('payment', startBody(newTv(), newHome()))))).toStrictEqual(refused(503, 'unavailable'));
-    expect(errors.mock.calls).toStrictEqual([['licence: payment failed (Error)']]);
+    expect(errors.mock.calls).toStrictEqual([['live config: read failed (Error)'], ['licence: payment failed (Error)']]);
   });
 });

@@ -2,9 +2,11 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fromBase64Url, utf8, verifySignature } from '@lablo/crypto';
 import { configDocSchema, configResponseSchema } from '@lablo/protocol';
-import { describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { GET, dynamic } from '../src/app/v1/config/route';
 import { COUNTRY_HEADER, CONFIG_CACHE, configAnswer, loadSignedConfig, requestCountry } from '../src/server/config';
+import { resetLicenceSetup } from '../src/server/licence-setup';
+import { resetLiveConfig } from '../src/server/live-config';
 
 /** `GET /v1/config` (RELAY step 30a): the committed signed config and the caller's country. */
 
@@ -69,12 +71,24 @@ describe('configAnswer', () => {
 });
 
 describe('GET /v1/config', () => {
+  // No database here (`pnpm test`): the live config (step 94f1) answers the bundled file.
+  beforeEach(() => {
+    vi.stubEnv('DATABASE_URL', '');
+    resetLiveConfig();
+    resetLicenceSetup();
+  });
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    resetLiveConfig();
+    resetLicenceSetup();
+  });
+
   it('is built per request', () => {
     expect(dynamic).toBe('force-dynamic');
   });
 
   it('answers what the app reads: the schema, a signature from a trusted key, a doc it parses', async () => {
-    const response = GET(request({ [COUNTRY_HEADER]: 'CA' }));
+    const response = await GET(request({ [COUNTRY_HEADER]: 'CA' }));
     const body = configResponseSchema.parse(await response.json());
     expect(body.country).toBe('CA');
     const trusted = (keys.production.length > 0 ? keys.production : [keys.dev]).map(bytes);
@@ -83,7 +97,20 @@ describe('GET /v1/config', () => {
   });
 
   it('answers the committed file', async () => {
-    const body = (await GET(request()).json()) as { doc: string; sig: string; country: null };
+    const body = (await (await GET(request())).json()) as { doc: string; sig: string; country: null };
     expect(body).toStrictEqual({ ...committed, country: null });
+  });
+
+  it('never fails: on Vercel with no licence key and no database it answers the committed file at once (94f1 review line 2)', async () => {
+    vi.stubEnv('VERCEL', '1');
+    vi.stubEnv('LABLO_LICENCE_KEY', '');
+    const errors = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const started = Date.now();
+    const response = await GET(request({ [COUNTRY_HEADER]: 'AE' }));
+    expect(Date.now() - started).toBeLessThan(500);
+    expect(response.status).toBe(200);
+    expect(await response.json()).toStrictEqual({ ...committed, country: 'AE' });
+    expect(errors.mock.calls.join('\n')).toMatch(/live config: read failed/);
+    errors.mockRestore();
   });
 });

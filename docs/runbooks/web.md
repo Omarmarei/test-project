@@ -1199,8 +1199,9 @@ wrapper.
   seated TV's check moves its seat's `seenAt`.
 - **The lock-on date** is written once, at the first check under a rule that locks: the later of
   the first check and the rule's `from`. The trial ends `trialDays` (today's) after it.
-- **The policy** is the `licence` block of `config/config.signed.json`, bundled into the function.
-  The file has none yet (step 72 adds it), so every TV reads `exempt` unless it has a licence.
+- **The policy** is the `licence` block of the live config ("The live config" below): the newest
+  signed release in the database, else `config/config.signed.json`, bundled into the function.
+  A config with no `licence` block turns the lock off: every TV reads `exempt` unless it has a licence.
 - **The signing key** is `LABLO_LICENCE_KEY`:
   - **Outside Vercel,** unset: the dev key (its seed is SHA-256 of `lablo.licence.dev-key.v1`,
     public on purpose).
@@ -1385,6 +1386,50 @@ wrapper.
     then `curl "http://localhost:3100/v1/licence/paymentwall?<that query>"` answers `OK`, and the
     seated TV's check says `"state":"licensed"`.
 - **No migration:** the tables are step 71a's. Nothing here is in production before step 34.
+
+## The live config (step 94f1)
+
+What `GET /v1/config` serves and what the licence routes decide by (`apps/web/src/server/live-config.ts`).
+Until step 94g's panel uploads one, production has no release and both read the bundled file.
+
+- **What reads it:** `/v1/config` answers its exact `doc` and `sig` text (the TVs verify the
+  signature themselves); `licenceDeps()` takes its `licence` block as the policy of every
+  `/v1/licence/*` route (`licenceRoute`'s default), the Paymentwall pingback included.
+- **Where it comes from:** the `ConfigRelease` table (migration `20261214100000_config_release`):
+  the signed doc's text, its signature, its `issuedAt` and `expiresAt` (copied from the doc; unique
+  `issuedAt`), the signing public key (`keyId`) and a `note`. The panel's role reads it by default
+  privileges; 94g gives it the upload's INSERT.
+- **Which row:** the newest of the last 5 by `issuedAt` that passes four checks, each skip logged
+  as `live config: release <id> skipped (<check>)`:
+  1. `signature`: it verifies with `config/keys.json`'s production keys; outside Vercel (no
+     `VERCEL` env) the dev key too, so the dev and e2e servers take a `pnpm sign-config sign --dev` doc.
+  2. `doc`, `times`: it parses as a config doc whose `issuedAt` and `expiresAt` are the row's.
+  3. `trial-days`: its `licence.trialDays` is `LICENCE_TERMS.trialDays` (the terms and the home
+     page quote it).
+  4. `token-keys`: its `licence.tokenKeys` lists the server's licence public key, else every TV
+     would drop its token. Not applied outside Vercel with the dev licence key, or when the
+     licence setup fails (its routes answer 503 then): the TVs still get the release's kill rules.
+- **The bundled file wins when it is newer** (by `issuedAt`): a deploy with a newer signed file is
+  never shadowed by an older release.
+- **Expiry is not a check:** a TV keeps an expired doc in force and refuses an older one, so an
+  expired newest release still decides. The daily job warns before it (step 94f6).
+- **It never fails:** each instance keeps what it read for 60 s (a new release reaches every
+  instance within a minute); calls during a read share it; a read is capped at 1 s; any error
+  serves the last good value at any age, else the bundled file, and is never kept (the next call
+  reads again; the log says `live config: read failed (<kind>)`). With no database at all,
+  `/v1/config` still answers the bundled bytes.
+- **A licence-key rotation still needs a committed file:** `licenceSetupFrom`'s boot check reads
+  the bundled file's `tokenKeys`, so the new key goes into `config/config.json`, signed and
+  deployed, as "Rotating it" above says. A release alone can't add it.
+- **Tests:** `pnpm test` runs `apps/web/test/live-config.test.ts` (the checks, the cache, the
+  fallback) and `config.test.ts` (on Vercel with no key and no database: the bundled bytes);
+  `pnpm test:web` runs `live-config.web.test.ts` (the real routes: a release that locks a country
+  turns a new TV's `exempt` into `trial` once the kept read is a minute old) and the table's pins
+  in `database.web.test.ts`; `pnpm e2e:web live-config` checks the built server: `global-setup.ts`
+  seeds a release in the third server's `lablo_e2e_book` (never in the shared `lablo_e2e`).
+- **By hand** (after `pnpm web:dev`): sign a doc with `pnpm sign-config sign --dev`, insert its
+  text, signature and times into `ConfigRelease`, wait a minute, and `curl -s http://localhost:3100/v1/config`
+  answers it.
 
 ## The website sale (step 78w2)
 
