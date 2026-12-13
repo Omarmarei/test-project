@@ -172,8 +172,9 @@ describe('the Origin check on every action', () => {
     request.set = [];
     const challenges = await count('AdminChallenge');
     const names = Object.keys(actions);
-    // 30, step 94c3b's block, unblock, freeze and unfreeze (a preview and a write each), and step 94c5's Close.
-    expect(names.length).toBe(39);
+    // 30, step 94c3b's block, unblock, freeze and unfreeze (a preview and a write each), step 94c5's Close,
+    // and step 94d2's batch make and close (a preview and a write each) and the code's reveal.
+    expect(names.length).toBe(44);
     // A live, stepped-up session: only the Origin can refuse.
     for (const origin of [EVIL, null, `${SITE.origin}/`, 'http://joudy.lablo.example']) {
       request.origin = origin;

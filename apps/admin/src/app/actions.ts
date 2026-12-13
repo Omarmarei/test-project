@@ -10,6 +10,7 @@ import { deskFind, panelMainDb } from '../server/desk';
 import { doWrite, previewWrite } from '../server/desk-writes';
 import { emailHeldFor } from '../server/email-held';
 import { guardedAction } from '../server/guarded';
+import { panelSealKeys, revealCode } from '../server/reveal';
 import { addPasskeyFinish, addPasskeyStart, signOut, signOutEverywhere, stepUpStart, stepUpWithCode, stepUpWithPasskey } from '../server/security';
 import { loginStart, loginWithCode, loginWithPasskey, setupFinish, setupStart } from '../server/sign-in';
 import { closeFlag } from '../server/watch';
@@ -100,6 +101,19 @@ export const freezeAction = guardedAction('write', 'household.freeze', ({ deps, 
 export const unfreezePreviewAction = guardedAction('session', 'household.unfreeze.preview', (_context, input) => previewWrite('unfreeze', panelMainDb(), input));
 
 export const unfreezeAction = guardedAction('write', 'household.unfreeze', ({ deps, session }, input) => doWrite('unfreeze', deps, session, panelMainDb(), input));
+
+// --- Voucher batches (step 94d2): make and close as the desk's writes; showing a code is a reveal --
+
+export const batchMakePreviewAction = guardedAction('session', 'batch.make.preview', ({ deps }, input) => previewWrite('make', panelMainDb(), input, deps.now));
+
+export const batchMakeAction = guardedAction('write', 'batch.make', ({ deps, session }, input) => doWrite('make', deps, session, panelMainDb(), input));
+
+export const batchClosePreviewAction = guardedAction('session', 'batch.close.preview', (_context, input) => previewWrite('batchClose', panelMainDb(), input));
+
+export const batchCloseAction = guardedAction('write', 'batch.close', ({ deps, session }, input) => doWrite('batchClose', deps, session, panelMainDb(), input));
+
+// A reveal of a code: a fresh step-up, and an audit row by the batch and the code's number.
+export const voucherRevealAction = guardedAction('write', 'voucher.reveal', ({ deps, session }, input) => revealCode(deps, session, panelMainDb(), panelSealKeys(), input));
 
 // --- The abuse watch (step 94c5): Close writes only the panel's own database ------------------
 

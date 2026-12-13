@@ -52,3 +52,9 @@ ALTER TABLE "WebOrder" ADD CONSTRAINT "WebOrder_admin_sealed" CHECK (("adminSeal
 --   and the order's "adminSealedCode" and "adminSealKeyId".
 GRANT INSERT ("sealedCode", "sealKeyId") ON "Voucher" TO lablo_admin;
 GRANT UPDATE ("adminSealedCode", "adminSealKeyId") ON "WebOrder" TO lablo_admin;
+--   94d2's batches: the panel makes a batch (its row, and its codes with their batch, number and
+--   redeem-by date), and closes a batch or a code ("closedAt" on both; a code's "uses" as before).
+GRANT INSERT ("id", "kind", "count", "maxUses", "name", "purpose", "notes", "redeemBy", "createdAt") ON "VoucherBatch" TO lablo_admin;
+GRANT UPDATE ("closedAt") ON "VoucherBatch" TO lablo_admin;
+GRANT INSERT ("batchId", "index", "redeemBy") ON "Voucher" TO lablo_admin;
+GRANT UPDATE ("closedAt") ON "Voucher" TO lablo_admin;

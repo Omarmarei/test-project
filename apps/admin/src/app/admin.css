@@ -210,6 +210,12 @@ body {
   font-weight: 600;
 }
 
+/* A code's redeems in a batch's table (step 94d2). */
+.admin-list {
+  margin: 0;
+  padding-left: 1.2em;
+}
+
 /* The recovery codes print alone. */
 @media print {
   body * {

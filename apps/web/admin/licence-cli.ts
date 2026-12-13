@@ -32,6 +32,7 @@ import { pingbackOrderId } from '../src/server/stores/paymentwall';
 import { normalEmail } from '../src/subscribe/email';
 import type { HouseholdFound, LicenceRef, LicenceRow, ReceiptStore, ReissueOutcome, VoucherFound, WebOrderFound } from './licence-admin';
 import {
+  CLI_BATCH_NAME,
   findHousehold,
   findLicences,
   findVoucher,
@@ -390,7 +391,7 @@ async function makeCommand(command: Extract<LicenceCommand, { command: 'voucher'
     return 0;
   }
   const codes = Array.from({ length: command.count }, () => newVoucherCode(io.random));
-  await makeVouchers(client, codes, command.kind, command.uses, io.now(), newBatchId(io.random));
+  await makeVouchers(client, codes, { id: newBatchId(io.random), kind: command.kind, maxUses: command.uses, name: CLI_BATCH_NAME }, io.now());
   io.out(`Made ${what}. Shown this once:`);
   for (const code of codes) io.out(`  ${code}`);
   return 0;

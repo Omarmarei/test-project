@@ -49,16 +49,31 @@ export function newBatchId(random: (n: number) => Uint8Array): string {
 /** The name a batch the CLI makes gets (the panel's batches are named by Omar). */
 export const CLI_BATCH_NAME = 'Made with the CLI';
 
+/** A batch's row as `makeVouchers` writes it (the CLI's: its name `CLI_BATCH_NAME`, no purpose, notes or date). */
+export interface BatchRow {
+  readonly id: string;
+  readonly kind: VoucherKind;
+  readonly maxUses: number;
+  readonly name: string;
+  readonly purpose?: string | null;
+  readonly notes?: string | null;
+  readonly redeemBy?: Date | null;
+}
+
 /**
  * Writes the vouchers as one batch (step 94d1: a CLI batch is a batch), in one transaction: the
- * batch's row, then each code's hash, its number in the batch from 1, and its seal for the admin
- * panel (`admin-seal.ts`; none while production lists no seal key). Never a code itself.
+ * batch's row, then each code's hash, its number in the batch from 1, the batch's redeem-by date
+ * and its seal for the admin panel (`admin-seal.ts`; none while production lists no seal key).
+ * Never a code itself. The seals are made before the transaction starts (step 94d2, review 10).
  */
-export async function makeVouchers(client: PrismaClient, codes: readonly string[], kind: VoucherKind, uses: number, now: number, batchId: string): Promise<void> {
+export async function makeVouchers(client: PrismaClient, codes: readonly string[], batch: BatchRow, now: number): Promise<void> {
   const at = new Date(now);
+  const { id: batchId, kind, maxUses } = batch;
+  const redeemBy = batch.redeemBy ?? null;
+  const rows = codes.map((code, i) => ({ codeHash: voucherHash(code), kind, maxUses, uses: 0, createdAt: at, batchId, index: i + 1, ...(redeemBy === null ? {} : { redeemBy }), ...panelSeal(code) }));
   await client.$transaction([
-    client.voucherBatch.create({ data: { id: batchId, kind, count: codes.length, maxUses: uses, name: CLI_BATCH_NAME, createdAt: at } }),
-    client.voucher.createMany({ data: codes.map((code, i) => ({ codeHash: voucherHash(code), kind, maxUses: uses, uses: 0, createdAt: at, batchId, index: i + 1, ...panelSeal(code) })) }),
+    client.voucherBatch.create({ data: { id: batchId, kind, count: codes.length, maxUses, name: batch.name, purpose: batch.purpose ?? null, notes: batch.notes ?? null, redeemBy, createdAt: at } }),
+    client.voucher.createMany({ data: rows }),
   ]);
 }
 
@@ -208,12 +223,13 @@ export async function voucherScope(client: PrismaClient, codeHash: string): Prom
 
 /**
  * Takes a voucher back by its code's hash, in the caller's transaction: it is closed first
- * (`uses = maxUses`, so a redeem waiting on its row finds it used up), then every licence it gave
+ * (`uses = maxUses`, so a redeem waiting on its row finds it used up; `closedAt` tells it from a
+ * code used up, step 94d2, and a code closed before keeps its date), then every licence it gave
  * is refunded at `now` (one refunded already keeps its date), then a website order's buyer row for
  * this code is deleted (step 87b1). Throws `CountChanged` when a count differs from `expected`'s.
  */
 export async function revokeVoucherIn(tx: MainTx, codeHash: string, now: number, expected: VoucherCounts | null): Promise<VoucherCounts> {
-  const vouchers = counted('vouchers', expected?.vouchers, await tx.$executeRaw`UPDATE "Voucher" SET "uses" = "maxUses" WHERE "codeHash" = ${codeHash}`);
+  const vouchers = counted('vouchers', expected?.vouchers, await tx.$executeRaw`UPDATE "Voucher" SET "uses" = "maxUses", "closedAt" = COALESCE("closedAt", ${new Date(now)}) WHERE "codeHash" = ${codeHash}`);
   const refunded = await tx.licence.updateMany({ where: { voucherHash: codeHash, refundedAt: null }, data: { refundedAt: new Date(now) } });
   const licences = counted('licences', expected?.licences, refunded.count);
   const gone = await tx.buyerMail.deleteMany({ where: { order: { is: { codeHash } } } });

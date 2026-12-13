@@ -393,7 +393,7 @@ describe('a refund and a reissue', () => {
     expect(await rowOf(byLicence.order)).toBeNull();
     expect(await rowOf(kept.order)).not.toBeNull();
     // A licence from support's own voucher (no order's code) deletes nothing.
-    await makeVouchers(client, ['H6Z9S4N3W5YB'], 'home', 1, clock, 'batch-of-one');
+    await makeVouchers(client, ['H6Z9S4N3W5YB'], { id: 'batch-of-one', kind: 'home', maxUses: 1, name: 'A batch of one' }, clock);
     expect(await redeem(newTv(), 'H6Z9S4N3W5YB')).toBe(200);
     const [other] = await client.licence.findMany({ where: { voucherHash: voucherHash('H6Z9S4N3W5YB') } });
     expect(await refundLicences(client, [other!.id], clock)).toBe(1);

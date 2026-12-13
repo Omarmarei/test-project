@@ -18,6 +18,8 @@ const COUNT_WORDS: Readonly<Record<string, readonly [string, string]>> = {
   subscribers: ['news sign-up deleted', 'news sign-ups deleted'],
   // Step 94c3b: the erase keeps a payment issue without its household and TV.
   paymentIssues: ['payment issue unlinked', 'payment issues unlinked'],
+  // Step 94d2: a batch closed.
+  batches: ['batch closed', 'batches closed'],
 };
 
 /** A write's own words for a count where they differ from `COUNT_WORDS`' (step 94b3). */
@@ -30,6 +32,8 @@ const WRITE_COUNT_WORDS: Readonly<Record<string, Readonly<Record<string, readonl
   unblock: { tvs: ['TV unblocked', 'TVs unblocked'] },
   freeze: { households: ['household frozen', 'households frozen'], tvs: ['TV seated in it answering blocked', 'TVs seated in it answering blocked'] },
   unfreeze: { households: ['household unfrozen', 'households unfrozen'], tvs: ['TV seated in it answering as before', 'TVs seated in it answering as before'] },
+  // A new batch (step 94d2).
+  make: { codes: ['code made', 'codes made'] },
 };
 
 export const WORDS = {
@@ -44,6 +48,7 @@ export const WORDS = {
   },
   toEmail: 'Email requests: what we hold about an address, and forgetting it',
   toWatch: 'Abuse watch: shared codes, used-code tries, countries and VPNs',
+  toBatches: 'Activation codes: batches, their codes and who redeemed them',
   email: {
     heading: 'Email requests',
     help: 'Type the address from the request. It travels only in the request’s body, never in a URL, and the audit keeps only its keyed hash. Showing what we hold needs a step-up from the last 5 minutes.',
@@ -204,6 +209,61 @@ export const WORDS = {
     buyerHeading: 'Its buyer email',
     noBuyer: 'No buyer email.',
   },
+  batches: {
+    heading: 'Activation codes',
+    help: 'Each batch’s codes are kept by their hash and, made since sealing, sealed for this panel: a code is shown again only with a step-up, and the audit names it by its batch and number.',
+    listHeading: 'Batches, newest first',
+    none: 'No batches yet.',
+    columns: ['Name', 'Kind', 'Codes', 'Uses each', 'Redeemed', 'Purpose', 'Redeem by', 'Made', 'Closed'],
+    noBatch: (n: number): string => `Codes with no batch: ${n}`,
+    noBatchHelp: 'Made with the CLI before batches, or a website order’s code that a reissue replaced. Kept by their hash only.',
+    makeHeading: 'Make a batch',
+    kind: 'Kind',
+    kinds: { one: 'One (1 TV)', home: 'Home (5 TVs)', pass: 'Pass (a time-limited licence)', lock: 'Lock (for a store review: ends the TV’s trial at once)' },
+    count: (max: number): string => `How many codes (1 to ${max})`,
+    uses: (max: number): string => `Uses per code: how many TVs may redeem each (1 to ${max})`,
+    name: 'Name',
+    purpose: 'Purpose (optional)',
+    notes: 'Notes (optional)',
+    redeemBy: 'Redeem by (optional): its codes redeem until the end of this day anywhere on earth',
+    make: 'Make the batch (its codes are shown here once)',
+  },
+  batch: {
+    heading: 'Batch',
+    noBatchHeading: 'Codes with no batch',
+    back: 'All batches',
+    facts: ['Name', 'Kind', 'Codes', 'Uses each', 'Purpose', 'Redeem by', 'Made', 'Closed'],
+    notes: (notes: string): string => `Notes: ${notes}`,
+    countsHeading: 'Counts',
+    counts: ['Unused', 'Redeemed', 'Closed', 'With a refunded licence', 'Failed tries'],
+    codesHeading: 'Codes',
+    codesHelp: 'A close fills a code’s uses, so a closed code shows all its uses taken. A lock code writes no licence: its uses and last time are all it keeps.',
+    noCodes: 'No codes.',
+    columns: ['Number', 'Uses', 'Redeems', 'Last used', 'Failed tries', 'State', 'Code', 'Close'],
+    hashColumn: 'Code hash',
+    open: 'open',
+    usedUp: 'used up',
+    closed: (at: string): string => `closed ${at}`,
+    pastDate: 'past its date',
+    refunded: 'refunded',
+    notSealed: 'made before sealing',
+    redeem: (at: string): string => at,
+    close: 'Close this batch (each code with uses left stops redeeming; the licences given stay)',
+    closeCode: 'Close',
+    codeOf: (index: number): string => `batch code #${index}`,
+  },
+  reveal: {
+    show: 'Show the code',
+    shown: 'The code (not kept on this page once you leave):',
+    reasons: {
+      'bad-input': 'That didn’t work. Try again.',
+      'not-found': 'No such code.',
+      'not-sealed': 'This code was made before sealing: only its hash is kept.',
+      'no-keys': 'The panel’s seal keys aren’t set (ADMIN_SEAL_KEYS in Vercel), so no code can be shown.',
+      'key-gone': 'The key this code was sealed with is gone from ADMIN_SEAL_KEYS: the code still redeems, but can’t be shown.',
+      corrupt: 'This code’s seal doesn’t open to it: it can’t be shown.',
+    },
+  },
   deskWrite: {
     preview: 'Preview',
     confirm: 'Do it',
@@ -241,6 +301,9 @@ export const WORDS = {
         .map(([key, n]) => `${n} ${(WRITE_COUNT_WORDS[write]?.[key] ?? COUNT_WORDS[key])?.[n === 1 ? 0 : 1] ?? key}`)
         .join(', ')}.`,
     newCode: 'The new code, shown only now (write it down or copy it before you leave):',
+    newCodes: 'The new codes, shown only now (copy them before you leave; each can be shown again with a step-up):',
+    toNewBatch: 'Open the batch',
+    pastDate: 'That redeem-by day has ended: pick a later one.',
     mailSent: 'The new code was mailed to the buyer.',
     mailFailed: 'The mail with the new code failed: give the buyer the code another way.',
     refunded: 'The order is refunded: there is no code to reissue.',
