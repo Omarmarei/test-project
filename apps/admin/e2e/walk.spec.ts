@@ -1601,3 +1601,55 @@ test('the security page’s sessions and sign-in history with this session named
   await shot(page, info, '35-links');
   expect(problems).toEqual([]);
 });
+
+test('the settings page: the panel’s names set or not, the website’s as its daily job noted them, the switches, the zone; never a value (step 94h5a)', async ({ page, context }, info) => {
+  if (app === null) throw new Error('the walk test keeps the authenticator app’s key');
+  const key = app;
+  test.setTimeout(90_000);
+  const problems = await watched(page);
+  await behindAccess(context);
+  const words = WORDS.settings;
+  // The home test's daily run (step 94f3) now notes four of the website's names; the rest are not noted (an older release's run).
+  const env = { CRON_SECRET: true, LABLO_WEB_PRICES: true, LABLO_STORE_TIZEN: true, LABLO_STORE_WEBOS: false };
+  const [daily] = await mainRows(`UPDATE "JobRun" SET "counts" = "counts" || '${JSON.stringify({ env })}'::jsonb WHERE "name" = 'daily' RETURNING "startedAt" AS "at"`);
+  expect(daily).toBeDefined();
+  const [book] = await mainRows(`SELECT count(*)::int AS "web" FROM "PriceBook" WHERE "channel" = 'web'`);
+  try {
+    await page.goto('/login');
+    await expect.poll(() => totpStep(Date.now()) >= key.used, { timeout: 35_000, intervals: [1000] }).toBe(true);
+    const step = nextCode(key.secret, key.used);
+    app = { ...key, used: step.step };
+    await page.getByTestId('login-code').fill(step.code);
+    await page.getByTestId('login-code').press('Enter');
+    await expect(page.getByTestId('signed-in')).toHaveText(WORDS.signedInBy('totp'));
+    await page.getByTestId('to-settings').click();
+    await expect(page).toHaveURL(/\/settings$/);
+
+    // The panel's own names: the sign-in's first, set (the panel would not open otherwise).
+    const panel = page.getByTestId('settings-panel').locator('tbody tr');
+    await expect(panel.nth(0).locator('td')).toHaveText(['LABLO_ACCESS_TEAM', words.groups.signIn ?? '', words.set(true)]);
+    await expect(panel.filter({ hasText: 'ADMIN_DATABASE_URL' }).locator('td').nth(2)).toHaveText(words.set(true));
+    expect(await panel.count()).toBeGreaterThan(14);
+    await expect(page.getByTestId('settings-forbidden')).toContainText('LABLO_LICENCE_KEY, PAYMENTWALL_PROJECT_KEY');
+
+    // The website's names, as noted: set, not set, or not noted.
+    const site = page.getByTestId('settings-site').locator('tbody tr');
+    await expect(site.filter({ hasText: 'CRON_SECRET' }).locator('td').nth(1)).toHaveText(words.set(true));
+    await expect(site.filter({ hasText: 'LABLO_STORE_WEBOS' }).locator('td').nth(1)).toHaveText(words.set(false));
+    await expect(site.filter({ hasText: 'RESEND_API_KEY' }).locator('td').nth(1)).toHaveText(words.set(null));
+
+    // The switches: the sale follows the price book once it has a website price (the prices test adds some).
+    const switches = page.getByTestId('settings-switches').locator('tbody tr');
+    await expect(switches.nth(0).locator('td').nth(1)).toHaveText((Number(book?.web) > 0 ? words.saleState.book : words.saleState.on) ?? '');
+    await expect(switches.nth(1).locator('td').nth(1)).toHaveText(words.storeState.on ?? '');
+    await expect(switches.nth(2).locator('td').nth(1)).toHaveText(words.storeState.off ?? '');
+    await expect(page.getByTestId('settings-zone')).toHaveText(words.zone('Africa/Cairo'));
+
+    // Never a value: no database address, key or topic is on the page.
+    expect(await page.content()).not.toMatch(/postgres(?:ql)?:\/\/|ntfy\.sh\/|re_[A-Za-z0-9]{8}/);
+    await shot(page, info, '36-settings');
+    expect(problems).toEqual([]);
+  } finally {
+    await mainRows(`UPDATE "JobRun" SET "counts" = "counts" - 'env' WHERE "name" = 'daily' RETURNING "name"`);
+  }
+});

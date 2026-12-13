@@ -226,6 +226,11 @@ export default async function Home() {
           {WORDS.toLinks}
         </a>
       </p>
+      <p>
+        <a href="/settings" data-testid="to-settings">
+          {WORDS.toSettings}
+        </a>
+      </p>
       <DeskSearch />
     </main>
   );

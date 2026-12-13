@@ -80,6 +80,42 @@ export const WORDS = {
     help: 'Each service’s console, at its sign-in page. None of these addresses carries a key or a token: sign in there with that service’s own account.',
     columns: ['Service', 'What Lablo keeps there'],
   },
+  toSettings: 'Settings: which keys are set, the sale and store switches, the time zone and week',
+  settings: {
+    heading: 'Settings',
+    help: 'Only names are shown here, never a value or any part of one. A key is changed in Vercel’s settings for that project, then a new deploy reads it.',
+    panelHeading: 'This panel’s env',
+    columns: ['Name', 'Read by', 'Set'],
+    groups: { signIn: 'Access and sign-in', alerts: 'Alerts to Omar’s phone', seal: 'Revealing sealed codes', mail: 'Mail from the desk', blobs: 'Backups and sync files (R2)' } as Readonly<Record<string, string>>,
+    set: (set: boolean | null): string => (set === null ? 'Not noted' : set ? 'Set' : 'Not set'),
+    forbidden: (names: readonly string[]): string =>
+      `Never held here: ${names.join(', ')}, or a config signing seed. The panel refuses to start with any of them, so it can never sell or sign on its own.`,
+    siteHeading: 'The website’s env',
+    siteAt: (at: string): string => `The website is another Vercel project, so this panel can’t read its env. Its daily job notes which names are set; as of its last good run, started ${at}:`,
+    siteNone:
+      'Not noted yet. The website is another Vercel project, so this panel can’t read its env: its daily job notes which names are set at the end of each good run (06:00 UTC). Its last run has not ended well, or ran before the release that notes them.',
+    siteColumns: ['Name', 'Set'],
+    switchesHeading: 'Switches',
+    switchColumns: ['Switch', 'Now'],
+    sale: 'The website’s sale',
+    storeTizen: 'Samsung store link on the website (LABLO_STORE_TIZEN)',
+    storeWebos: 'LG store link on the website (LABLO_STORE_WEBOS)',
+    saleState: {
+      book: 'The price book decides (see Prices): the website ignores LABLO_WEB_PRICES.',
+      on: 'On: LABLO_WEB_PRICES is set and the price book has no website price yet.',
+      off: 'Off: LABLO_WEB_PRICES is not set and the price book has no website price.',
+      unknown: 'Not known: the website’s env is not noted (above), and the price book has no website price.',
+    } as Readonly<Record<string, string>>,
+    storeState: {
+      on: 'Set: the website links to the store page, if the value is an https address.',
+      off: 'Not set: no link.',
+      unknown: 'Not known: the website’s env is not noted (above).',
+    } as Readonly<Record<string, string>>,
+    zoneHeading: 'Time zone and week',
+    zone: (zone: string): string => `Every day, week and month on this panel is ${zone}’s, summer time included. A week runs Sunday to Saturday.`,
+    zoneStats:
+      'The daily totals are written by the website’s daily job, by Cairo day; they stay Cairo days. Changing the zone or the week start here comes in a later step.',
+  },
   notFound: {
     heading: 'Not found',
     help: 'Nothing is kept at this address: it was never there, or it was erased or deleted.',

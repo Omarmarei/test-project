@@ -35,6 +35,8 @@ export * from './vat';
 export * from './control';
 // The release tracker's adoption and crash rate per version (step 94h2).
 export * from './releases';
+// The settings page's facts: the site's env names the daily job noted, and the price book's charge (step 94h5a).
+export * from './settings';
 // The admin seal's public keys (step 94d1): the panel checks its `ADMIN_SEAL_KEYS` against them.
 export type { AdminSealConfig, AdminSealKey } from '../src/server/admin-seal';
 export { adminSealConfig, adminSealConfigFrom, adminSealKeyFor, sealsAsProduction } from '../src/server/admin-seal';
