@@ -188,6 +188,7 @@ export const PARTS = {
       'apps/web/e2e/diag.spec.ts',
       'apps/web/e2e/licence.spec.ts',
       'apps/web/e2e/lost-code.spec.ts',
+      'apps/web/e2e/price-book.spec.ts',
       'apps/web/e2e/site.spec.ts',
       'apps/web/e2e/telemetry.spec.ts',
       'e2e/helper-no-plaintext.spec.ts',

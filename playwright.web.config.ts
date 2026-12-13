@@ -1,11 +1,12 @@
 import { defineConfig, devices } from '@playwright/test';
-import { E2E_CRON_ENV, E2E_DATABASE, E2E_MAIL_ENV, E2E_PAYMENTWALL_ENV, E2E_SALE_ENV, E2E_SAMSUNG_ENV, E2E_SAMSUNG_PORT, E2E_STORE_ENV, serverUrl, withDatabase } from './apps/web/test/web-db';
+import { E2E_BOOK_DATABASE, E2E_BOOK_PORT, E2E_CRON_ENV, E2E_DATABASE, E2E_MAIL_ENV, E2E_PAYMENTWALL_ENV, E2E_SALE_ENV, E2E_SAMSUNG_ENV, E2E_SAMSUNG_PORT, E2E_STORE_ENV, serverUrl, withDatabase } from './apps/web/test/web-db';
 import { REMOTE_RELAY_COMMAND, REMOTE_RELAY_LOG, REMOTE_RELAY_ORIGIN } from './e2e/remote-relay';
 import { NO_PRODUCTION_FLAGS } from './tv-defines.config';
 
 /**
  * `pnpm e2e:web` (docs/runbooks/web.md), against `next start` (needs `pnpm build:web`) and a fresh
- * `lablo_e2e` database (apps/web/e2e/global-setup.ts drops, creates and migrates it). Kept out of
+ * `lablo_e2e` database (apps/web/e2e/global-setup.ts drops, creates and migrates it, and the price
+ * book's server's `lablo_e2e_book`, step 94e1). Kept out of
  * `pnpm e2e`, which needs no database; CI's `web` job runs it. Two projects:
  * - `phone` (RELAY step 31b, docs/runbooks/web.md "The phone page"): the phone page in a
  *   phone-sized Chromium; the specs (apps/web/e2e) play the TV themselves, over the API;
@@ -83,6 +84,15 @@ export default defineConfig({
       reuseExistingServer: false,
       timeout: 60_000,
       env: { DATABASE_URL: withDatabase(serverUrl(), E2E_DATABASE), NEXT_TELEMETRY_DISABLED: '1', ...E2E_SAMSUNG_ENV },
+    },
+    {
+      // The price book's server (step 94e1), for apps/web/e2e/price-book.spec.ts only: its own database, so the book's rows
+      // never reach the first two servers, and the first server's made-up prices, which the book's rows must override.
+      command: `pnpm --filter @lablo/web exec next start --port ${E2E_BOOK_PORT} --hostname 127.0.0.1`,
+      url: `http://127.0.0.1:${E2E_BOOK_PORT}/p`,
+      reuseExistingServer: false,
+      timeout: 60_000,
+      env: { DATABASE_URL: withDatabase(serverUrl(), E2E_BOOK_DATABASE), NEXT_TELEMETRY_DISABLED: '1', ...E2E_PAYMENTWALL_ENV, ...E2E_SALE_ENV },
     },
     {
       command: `pnpm --filter @lablo/app-tv exec vite --port ${TV_PORT} --strictPort`,
