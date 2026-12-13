@@ -64,7 +64,7 @@ export default async function LicencesPage({ searchParams }: { readonly searchPa
       <p data-testid="licences-trial">{totals.lockOn ? words.trial(totals.tvs.trial, totals.tvs.locked) : words.lockOff}</p>
       <p data-testid="licences-blocked">{words.blocked(totals.tvs.blocked, totals.frozenHouseholds)}</p>
       <h2>{words.filtersHeading}</h2>
-      <form method="get" action="/licences" className="admin-form" data-testid="licences-form">
+      <form method="get" action="/licences" className="admin-filters" data-testid="licences-form">
         <Choice name="store" label={words.store} options={LICENCE_STORES} value={filters.store} />
         <Choice name="kind" label={words.kind} options={LICENCE_LIST_KINDS} value={filters.kind} />
         <label>

@@ -30,7 +30,7 @@ export default async function SalesPage({ searchParams }: { readonly searchParam
         <a href="/">{WORDS.desk.back}</a>
       </p>
       <p>{words.help}</p>
-      <form method="get" action="/sales" className="admin-form" data-testid="sales-form">
+      <form method="get" action="/sales" className="admin-filters" data-testid="sales-form">
         <label>
           {words.period}{' '}
           <select name="period" defaultValue={period.kind} data-testid="sales-period">

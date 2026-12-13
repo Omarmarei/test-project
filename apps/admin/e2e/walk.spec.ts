@@ -1004,3 +1004,67 @@ test('the home: the daily job’s run, the countdown in red, today and yesterday
   ]);
   expect(problems).toEqual([]);
 });
+
+test('sales and trials with a period picked, and the licences page filtered (step 94f4)', async ({ page, context }, info) => {
+  expect(recovery).toHaveLength(10);
+  test.setTimeout(90_000);
+  const problems = await watched(page);
+  await behindAccess(context);
+  const words = WORDS.sales;
+  // A Samsung sale this morning, refunded since (read live), in country AQ, which no other step uses: the rate is red.
+  const tv = `walk-sales${'s'.repeat(33)}`;
+  const at = new Date(Date.now() - 60_000).toISOString();
+  await mainRows(`INSERT INTO "Trial" ("tvIdHash", "secretHash", "platform", "firstSeen", "country") VALUES ('${tv}', 'secret', 'webos', '${at}', 'AQ') RETURNING "tvIdHash"`);
+  await mainRows(
+    `INSERT INTO "Licence" ("tvIdHash", "kind", "store", "receiptHash", "createdAt", "refundedAt", "amount", "currency", "usd", "country") VALUES ('${tv}', 'one', 'samsung', 'walk-sale${'r'.repeat(34)}', '${at}', '${at}', '12.99', 'USD', 12.99, 'AQ') RETURNING "id"`,
+  );
+  const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Africa/Cairo' }).format(new Date());
+
+  await page.goto('/login');
+  await page.locator('input[name="kind"][value="recovery"]').check();
+  await page.getByTestId('login-code').fill(recovery[8] ?? '');
+  await page.getByTestId('login-code').press('Enter');
+  await expect(page.getByTestId('signed-in')).toHaveText(WORDS.signedInBy('recovery'));
+  await page.getByTestId('to-sales').click();
+  await expect(page).toHaveURL(/\/sales$/);
+  // This Sunday week by default, today read live.
+  await expect(page.getByTestId('sales-period')).toHaveValue('week');
+  await expect(page.getByTestId('sales-shown')).toContainText(' to ');
+  await expect(page.getByTestId('sales-total').locator('tbody tr')).toHaveCount(1);
+  await expect(page.getByTestId('sales-rate')).toHaveAttribute('data-red', 'yes');
+  await expect(page.getByTestId('sales-rate')).toHaveCSS('color', 'rgb(179, 38, 30)');
+  await expect(page.getByTestId('sales-trials')).not.toHaveCSS('color', 'rgb(179, 38, 30)');
+  await expect(page.getByTestId('sales-channels')).toContainText(words.channels.samsung ?? 'Samsung');
+  await expect(page.getByTestId('sales-countries')).toContainText('AQ');
+  await shot(page, info, '24-sales');
+
+  // One day, picked with the form: the address carries it.
+  await page.getByTestId('sales-period').selectOption('day');
+  await page.getByTestId('sales-day').fill(today);
+  await page.getByTestId('sales-show').click();
+  await expect(page).toHaveURL(/period=day/);
+  await expect(page.getByTestId('sales-shown')).toHaveText(words.shown(today, today));
+  await expect(page.getByTestId('sales-days')).toHaveText(words.days(0, 1));
+  await expect(page.getByTestId('sales-rate')).toHaveAttribute('data-red', 'yes');
+
+  // The licences: the totals, then the list filtered to that one licence.
+  await page.goto('/');
+  await page.getByTestId('to-licences').click();
+  await expect(page.getByTestId('licences-active')).toBeVisible();
+  await expect(page.getByTestId('licences-blocked')).toBeVisible();
+  await page.getByTestId('licences-store').selectOption('samsung');
+  await page.getByTestId('licences-country').fill('AQ');
+  await page.getByTestId('licences-state').selectOption('refunded');
+  await page.getByTestId('licences-filter').click();
+  await expect(page).toHaveURL(/store=samsung/);
+  await expect(page.getByTestId('licences-count')).toHaveText(WORDS.licences.count(1, 1, 1));
+  await expect(page.getByTestId('licences-rows').locator('tbody tr')).toHaveCount(1);
+  await expect(page.getByTestId('licences-rows').locator('tbody tr')).toContainText('webos');
+  await expect(page.getByTestId('licences-rows').locator('tbody tr')).toContainText(WORDS.licences.states.refunded);
+  await shot(page, info, '25-licences');
+  // Another state: none.
+  await page.getByTestId('licences-state').selectOption('active');
+  await page.getByTestId('licences-filter').click();
+  await expect(page.getByTestId('licences-count')).toHaveText(WORDS.licences.count(0, 1, 1));
+  expect(problems).toEqual([]);
+});

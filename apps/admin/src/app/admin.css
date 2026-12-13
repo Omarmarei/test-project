@@ -158,6 +158,18 @@ body {
   margin-right: 12px;
 }
 
+/* The report pages' GET forms (RELAY step 94f4): a period, or the licence list's filters, on one wrapping row. */
+.admin-filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+}
+
+.admin-filters > label,
+.admin-filters > button {
+  margin: 0 16px 8px 0;
+}
+
 .admin-main .admin-status {
   margin-top: 16px;
   color: var(--admin-fg);
