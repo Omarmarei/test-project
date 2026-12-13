@@ -57,12 +57,29 @@ const WRITE_COUNT_WORDS: Readonly<Record<string, Readonly<Record<string, readonl
   priceCopy: { prices: ['price copied, live from now', 'prices copied, live from now'], countries: ['country’s rules set', 'countries’ rules set'] },
 };
 
+/** Why a sign-in, step-up or setup was refused, as the security page's history says it (step 94h4). */
+const SIGN_IN_REASONS: Readonly<Record<string, string>> = {
+  wrong: 'wrong passkey or code',
+  locked: 'codes locked',
+  closed: 'too many failures: closed for an hour',
+  token: 'setup token not valid',
+  challenge: 'the setup expired or was used',
+  code: 'wrong code',
+  passkey: 'passkey not accepted',
+};
+
 export const WORDS = {
   title: 'Lablo admin',
   heading: 'Lablo admin',
   accessAs: (email: string): string => `Cloudflare Access let you in as ${email}.`,
   signedInBy: (factor: string): string => `Signed in with ${factor === 'passkey' ? 'a passkey' : factor === 'totp' ? 'an authenticator app code' : 'a recovery code'}.`,
-  toSecurity: 'Security: passkeys, step-up and sign-out',
+  toSecurity: 'Security: passkeys, sessions, sign-in history, step-up and sign-out',
+  toLinks: 'Links: each service’s console',
+  links: {
+    heading: 'Links',
+    help: 'Each service’s console, at its sign-in page. None of these addresses carries a key or a token: sign in there with that service’s own account.',
+    columns: ['Service', 'What Lablo keeps there'],
+  },
   notFound: {
     heading: 'Not found',
     help: 'Nothing is kept at this address: it was never there, or it was erased or deleted.',
@@ -987,6 +1004,30 @@ export const WORDS = {
     signOut: 'Sign out',
     signOutEverywhere: 'Sign out everywhere',
     signOutEverywhereHelp: 'Ends every session, on every device, this one too.',
+    sessionsHeading: 'Sessions',
+    sessionsHelp: 'The newest 50, newest first. A session ends after 30 minutes without a request, or 8 hours after its sign-in. The tag is the start of the session’s hash: the history below names sessions by it.',
+    sessionsColumns: ['Tag', 'Signed in with', 'Signed in', 'Last request', 'Last step-up', 'Now'],
+    sessionsNone: 'No session yet.',
+    factors: { passkey: 'Passkey', totp: 'Authenticator app', recovery: 'Recovery code' } as Readonly<Record<string, string>>,
+    sessionStates: { live: 'Open', ended: 'Signed out', expired: 'Over 8 hours', idle: 'Idle 30 minutes' } as Readonly<Record<string, string>>,
+    thisSession: 'This session',
+    historyHeading: 'Sign-in history',
+    historyHelp: 'The newest 50 sign-ins, step-ups, setups, sign-outs and passkeys added, newest first, the refused ones too.',
+    historyColumns: ['When', 'What', 'With', 'Result', 'Session'],
+    historyNone: 'Nothing yet.',
+    actions: {
+      login: 'Sign-in',
+      stepup: 'Step-up',
+      setup: 'Setup',
+      signout: 'Sign-out',
+      'signout.everywhere': 'Sign out everywhere',
+      'factor.add': 'Passkey added',
+    } as Readonly<Record<string, string>>,
+    result: (outcome: string, reason: string | null, label: string | null, ended: number | null): string => {
+      if (outcome === 'ok') return label !== null ? `OK: “${label}”` : ended !== null ? `OK: ${ended === 1 ? '1 session' : `${ended} sessions`} ended` : 'OK';
+      const why = reason === null ? '' : `: ${SIGN_IN_REASONS[reason] ?? reason}`;
+      return `${outcome === 'refused' ? 'Refused' : 'Failed'}${why}`;
+    },
   },
   failed: 'Something went wrong. Try again in a moment.',
   busy: 'Working…',

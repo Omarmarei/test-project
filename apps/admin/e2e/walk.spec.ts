@@ -6,6 +6,7 @@ import { expect, test } from '@playwright/test';
 import type { BrowserContext, CDPSession, Page, TestInfo } from '@playwright/test';
 import type * as Pg from 'pg';
 import { hotp, totpStep } from '../src/server/totp';
+import { CONSOLE_LINKS } from '../src/ui/links';
 import { WORDS } from '../src/ui/words';
 import { EMAIL } from '../test/access-token';
 import { ADMIN } from '../test/admin-db';
@@ -1544,4 +1545,59 @@ test('the website notice: one set now in two languages, a later one ending it at
   } finally {
     await mainRows('DELETE FROM "SiteNotice"');
   }
+});
+
+test('the security page’s sessions and sign-in history with this session named by its tag, and the links hub (step 94h4)', async ({ page, context }, info) => {
+  if (app === null) throw new Error('the walk test keeps the authenticator app’s key');
+  const key = app;
+  test.setTimeout(90_000);
+  const problems = await watched(page);
+  await behindAccess(context);
+  const words = WORDS.security;
+  await page.goto('/login');
+  await expect.poll(() => totpStep(Date.now()) >= key.used, { timeout: 35_000, intervals: [1000] }).toBe(true);
+  const step = nextCode(key.secret, key.used);
+  app = { ...key, used: step.step };
+  await page.getByTestId('login-code').fill(step.code);
+  await page.getByTestId('login-code').press('Enter');
+  await expect(page.getByTestId('signed-in')).toHaveText(WORDS.signedInBy('totp'));
+  await page.getByTestId('to-security').click();
+  await expect(page).toHaveURL(/\/security$/);
+
+  // This session is the newest, by the app's code, and the only one named as this one.
+  const sessions = page.getByTestId('sessions').locator('tbody tr');
+  await expect(sessions.nth(0).locator('td').nth(1)).toHaveText(words.factors.totp ?? '');
+  await expect(sessions.nth(0).locator('td').nth(5)).toHaveText(words.thisSession);
+  await expect(page.getByTestId('sessions').getByText(words.thisSession, { exact: true })).toHaveCount(1);
+  // The walk's earlier sessions are listed too, each signed out, idle or still open.
+  expect(await sessions.count()).toBeGreaterThan(1);
+  const tag = (await sessions.nth(0).locator('td').nth(0).textContent()) ?? '';
+  expect(tag).toMatch(/^[0-9a-f]{6}$/);
+  const [newest] = await ownerRows('SELECT "tokenHash" AS "hash" FROM "AdminSession" ORDER BY "createdAt" DESC LIMIT 1');
+  const hash = String(newest?.hash);
+  expect(hash.startsWith(tag)).toBe(true);
+  expect(await page.content()).not.toContain(hash);
+
+  // The history's newest row is this sign-in, with the same tag.
+  const history = page.getByTestId('history').locator('tbody tr');
+  await expect(history.nth(0).locator('td').nth(1)).toHaveText(words.actions.login ?? '');
+  await expect(history.nth(0).locator('td').nth(2)).toHaveText(words.factors.totp ?? '');
+  await expect(history.nth(0).locator('td').nth(3)).toHaveText('OK');
+  await expect(history.nth(0).locator('td').nth(4)).toHaveText(tag);
+  await shot(page, info, '34-security');
+
+  // The links hub: every console, opening in a new tab without the panel's address.
+  await page.getByRole('link', { name: words.back }).click();
+  await page.getByTestId('to-links').click();
+  await expect(page).toHaveURL(/\/links$/);
+  const links = page.getByTestId('links').locator('tbody tr a');
+  await expect(links).toHaveCount(CONSOLE_LINKS.length);
+  for (const [index, link] of CONSOLE_LINKS.entries()) {
+    await expect(links.nth(index)).toHaveText(link.name);
+    await expect(links.nth(index)).toHaveAttribute('href', link.url);
+    await expect(links.nth(index)).toHaveAttribute('target', '_blank');
+    await expect(links.nth(index)).toHaveAttribute('rel', 'noopener noreferrer');
+  }
+  await shot(page, info, '35-links');
+  expect(problems).toEqual([]);
 });

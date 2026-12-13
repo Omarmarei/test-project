@@ -221,6 +221,11 @@ export default async function Home() {
           {WORDS.toNotice}
         </a>
       </p>
+      <p>
+        <a href="/links" data-testid="to-links">
+          {WORDS.toLinks}
+        </a>
+      </p>
       <DeskSearch />
     </main>
   );
