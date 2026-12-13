@@ -1,4 +1,4 @@
-# Lablo IPTV: relay leg 515 opening prompt (written 2026-12-13 by leg 514)
+# Lablo IPTV: relay leg 516 opening prompt (written 2026-12-13 by leg 515)
 
 You are the next leg of relay run `iptv-20261101-214120`.
 - Worktree: `D:/Claude Code PlayGround/IPTV-relay-20261101-214120` (`<wt>`).
@@ -7,36 +7,26 @@ You are the next leg of relay run `iptv-20261101-214120`.
 - Omar's waiting items: `D:/Claude Code PlayGround/Lablo-docs/omar-checklist.md`, section 2.
 
 ## Git state to expect
-- **PR #27 (95h) merged** `c4e7dd85` at 02:06 Cairo, checked live (Vercel `success` on lablo and lablo-admin, health 200, repo private). The read-only count showed no production `Trial` row since its CI: 95h ticked. Worktree merged with `origin/main`.
-- Local commits, not pushed (no PR open): `c9cdc420` (95h's tick), `ff71c431` (step 97 written), `5db78fb8` (**94d1 part 1**), `fc65d6f3` (94d1's partial note and progress row), and this handover's commit. `git status` clean apart from gitignored `artifacts/` (`artifacts/514-tools/` holds this leg's patch scripts and logs).
-- **The local dev database has migration `20261213120000_voucher_batches`** (test-only). The main checkout's drift check would see it as an extra migration until 94d merges.
+- Local commits, not pushed (no PR open since PR #27): leg 514's `c9cdc420`, `ff71c431`, `5db78fb8`, `fc65d6f3`, `ab750a95`; leg 515's `c3c500ff` (archive), **`c6e89678` (94d1 done)** and this handover's commit. `git status` clean apart from gitignored `artifacts/` (`artifacts/515-tools/` holds this leg's logs; `artifacts/mutate94d1.py` the mutation runner).
+- The local dev database has migration `20261213120000_voucher_batches` (test-only). The main checkout's drift check sees it as an extra migration until 94d merges.
+- Lablo-docs `d91c554` (pushed): omar-checklist §2 has the panel's code-key item and counsel's line.
 
 ## Next, in order
-1. **94d1, what is left** (RELAY.md: grep `Partial (leg 514)` and read that line and the "Left, in order" line under it; the Review lines just above 94d1, grep `Review (leg 513`). The seven items:
-   1. `ADMIN_SEAL_KEYS`, optional, in `apps/admin/src/server/env.ts` (review line 2).
-   2. `pnpm admin:seal-key`.
-   3. The panel's reissue seal, tested as `lablo_admin` in `desk-writes.admin.test.ts`.
-   4. The privacy line in four languages, through the release gate.
-   5. The old-engine stand-in.
-   6. The mutation list, written first.
-   7. Three omar-checklist §2 items.
-
-   The code to build on is `apps/web/src/server/admin-seal.ts` (`panelSeal`, `adminSealConfig`, `sealsAsProduction`) and `packages/crypto/src/admin-seal.ts`. The dev secret is in `apps/web/test/admin-seal-dev.ts` (`DEV_SEAL_SECRETS`, `devOpened`).
-2. Then **94d2** and **94d3** (same RELAY block). One PR for all of 94d. Before it opens: production migration pre-flight, `prisma migrate deploy` before the merge, a schema query; and the production seal key committed (`pnpm admin:seal-key` on this PC, the secret to `D:/My Secrets/Lablo/`).
-3. **Step 97** (RELAY.md: grep `97. \*\*Sync pull`): right after 94d's PR merges, before 94e, as its own PR. Omar's decision is to move the sync pull and the backup gap from 5 to 30 minutes.
+1. **94d2. Batches, tracking and the reveal in the panel** (RELAY.md 4276-4279). Read first: the code map and rules at 4236-4252, the review at 4253-4266 (lines 7, 8, 10, 12 are 94d2's), and 94d1's done notes (grep `Partial (leg 514)` and `Done (leg 515)`).
+   - What 94d1 left to build on: `apps/web/src/server/admin-seal.ts` (`panelSeal`, `adminSealConfig`); `packages/crypto/src/admin-seal.ts` (`openAdminSeal` → `code` or `malformed`/`no-key`/`corrupt`); the panel's keys are `readAdminEnv(...).sealKeys` (`apps/admin/src/server/env.ts`, empty while `ADMIN_SEAL_KEYS` is unset: the reveal says the key isn't set). Opening happens only in `apps/admin`, never under `apps/web` (a grep test). Test keys: `apps/admin/test/seal-keys.ts` (`DEV_PAIR`, `TEST_SEAL_CONFIG`, `sealSecret`, `devOpened`).
+   - `makeBatch` seals before its transaction and caps a batch at 500 (review 10). The CLI's make already writes a batch row named "Made with the CLI" (`apps/web/admin/licence-admin.ts:61`).
+2. **94d3** (RELAY.md 4280-4285). Then one PR for all of 94d. Before it opens: run `pnpm admin:seal-key --out "D:/My Secrets/Lablo/admin-seal-key.json"` on this PC, add the printed entry to `config/admin-seal.json`'s `production`, and commit it; the production migration pre-flight, `prisma migrate deploy` on production before the merge, a schema query after.
+3. **Step 97** (RELAY.md 4291): right after 94d's PR merges, before 94e, as its own PR.
 
 ## Open items for Omar (carry forward)
-- Erase CI's 53 test `Trial`/`TvCountry` rows (a) or keep them (b). The final count is in the checklist: no new row since PR #27. Also: should the redeem-by day end anywhere on earth (a, built) or in Cairo (b)?
-- From 94d1: setting `ADMIN_SEAL_KEYS` on the panel's Vercel project, and counsel's review of "generated codes kept encrypted". Not yet in omar-checklist: item 7 above adds them.
+- Erase CI's 53 test `Trial`/`TvCountry` rows (a) or keep them (b). The redeem-by day ends anywhere on earth: (a), built; (b) is Cairo.
+- New from 94d1 (in omar-checklist §2): set `ADMIN_SEAL_KEYS` on the panel's Vercel project once 94d merges; counsel reviews "Every code we make is also kept encrypted".
 - Earlier, unchanged: admin work 94d (2 more legs), 94e and 94f (3-4 each), 94g (3-4), 94h (2-3); 94a waits on his Vercel setup. Also open: the UX pass's 9 questions, the counsel line for 94c6, the 55" Samsung question, `LABLO_WEB_PRICES`, the Samsung follow-up ticket, step 42's soak and TV checks, native reviews of fr/es, and Paymentwall's reply.
-- At the first paid sale: Vercel Pro, Workers Paid, Neon Launch. The config expires on 2027-06-07. No secret rotation pending. Legs are capped at 700; leg 515 is next.
+- At the first paid sale: Vercel Pro, Workers Paid, Neon Launch. The config expires on 2027-06-07. No secret rotation pending. Legs are capped at 700; leg 516 is next.
 
 ## Choices to tell Omar (none needs his word)
-- A process seals as production when it runs on Vercel **or** when its `DATABASE_URL` is not on this machine. That way the licence CLI run against Neon from his PC never stores a dev-key seal. With no production key listed yet, production stores codes hash-only.
-- A redeem-by date is stored as the end of that day anywhere on earth (the next day, 12:00 UTC). A TV that already redeemed a code keeps getting its token after the date.
+- `ADMIN_SEAL_KEYS` takes the dev key only off Vercel; on Vercel only production keys. A wrong value makes the panel answer 503 and names the problem by place, never the value.
+- The privacy line went into "Emails about your purchase" (the French "Your purchases" section was at 600 of its 620 characters).
 
 ## Gotchas found this leg
-- A CHECK like `"batchId" IS NOT NULL AND "index" >= 1` passes a NULL `index`, because a CHECK that evaluates to NULL counts as passed. Write `"index" IS NOT NULL` as well.
-- `prisma migrate dev` refuses to run in a leg (the environment is non-interactive). Instead: write `migration.sql` from `prisma migrate diff --from-config-datasource --to-schema prisma/schema.prisma --script`, then `prisma migrate deploy` on the dev database. To redo an edited migration: `prisma db execute --file .../reverse.sql`, then `deploy` again.
-- The database test's name guard flags `sealKeyId` and `adminSealKeyId` as secret-like. They are listed there as exceptions.
-- Editing files while `pnpm test` runs gave one false failure: the catalog test read `es.ts` before the edit and `en` after. Re-run the file alone.
+- None that memory does not hold now (`iptv-admin-panel-build-gotchas`, "Leg 515").
