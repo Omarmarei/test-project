@@ -10,6 +10,7 @@ import { legalLangOf } from '../../legal/legal-lang';
 import { LegalPage } from '../../legal/LegalPage';
 import type { Lang } from '../../phone/lang';
 import { pickLang } from '../../phone/lang';
+import { siteNotice } from '../../server/site-notice';
 
 interface PageProps {
   readonly searchParams: Promise<Readonly<Record<string, string | string[] | undefined>>>;
@@ -25,5 +26,6 @@ export async function generateMetadata(props: PageProps): Promise<Metadata> {
 }
 
 export default async function Page(props: PageProps): Promise<ReactNode> {
-  return <LegalPage lang={await langOf(props)} id="privacy" />;
+  const lang = await langOf(props);
+  return <LegalPage lang={lang} id="privacy" notice={await siteNotice(lang)} />;
 }

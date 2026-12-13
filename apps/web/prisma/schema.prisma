@@ -533,6 +533,27 @@ model Takedown {
   @@index([host])
 }
 
+/// The website's notice banner (RELAY step 94h3; admin-panel.md §12): a line Omar sets in the panel,
+/// shown at the top of the site's pages (`src/server/site-notice.ts`) in the page's language, English
+/// when it has none. A notice shows from `startsAt` until `endsAt` (none: until ended); two windows
+/// never overlap (EXCLUDE `SiteNotice_no_overlap`), so one notice at most is live at a time. Ending
+/// one sets its `endsAt` (now, or its own start for one that hasn't begun); rows are never deleted.
+model SiteNotice {
+  /// `n` and 32 lowercase hex characters (CHECK `SiteNotice_id`).
+  id        String    @id
+  /// The text in each language, 1 to 300 characters on one line (CHECK `SiteNotice_text`); English is required.
+  en        String
+  ar        String?
+  fr        String?
+  es        String?
+  startsAt  DateTime  @db.Timestamptz(3)
+  /// When it stops showing; null while it shows until ended (CHECK `SiteNotice_window`: not before `startsAt`).
+  endsAt    DateTime? @db.Timestamptz(3)
+  createdAt DateTime  @default(now()) @db.Timestamptz(3)
+
+  @@index([startsAt])
+}
+
 /// One daily total for the admin panel (RELAY step 94f2, `src/server/daily-stats.ts`): a Cairo day,
 /// a metric (CHECK `DailyStat_metric`: `DAILY_METRICS`), a key that names no TV, install,
 /// household, person, code, address or host (CHECK `DailyStat_key`: at most 120 characters), a count

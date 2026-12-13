@@ -18,6 +18,7 @@ import { closeFlag } from '../server/watch';
 import { discardDraft, panelOnVercel, rollbackDraft, saveDraft, startDraft, uploadRelease } from '../server/control';
 import { addTakedown } from '../server/takedowns';
 import { setSubmission } from '../server/releases';
+import { endNotice, setNotice } from '../server/site-notice';
 
 // --- /setup and /login: no session yet --------------------------------------------------------
 
@@ -176,6 +177,11 @@ export const addTakedownAction = guardedAction('write', 'takedown.add', ({ deps,
 
 // The release tracker (step 94h2): a version's store status, in the panel's own database.
 export const setReleaseStatusAction = guardedAction('write', 'release.status', ({ deps, session }, input) => setSubmission(deps, session, input));
+
+// The website notice (step 94h3): set and end the banner, in the main database, audited without its text.
+export const setNoticeAction = guardedAction('write', 'notice.set', ({ deps, session }, input) => setNotice(deps, session, panelMainDb(), input));
+
+export const endNoticeAction = guardedAction('write', 'notice.end', ({ deps, session }, input) => endNotice(deps, session, panelMainDb(), input));
 
 // --- Factor changes: a fresh step-up ----------------------------------------------------------
 

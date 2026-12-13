@@ -1469,3 +1469,79 @@ test('the release tracker: a version’s store status set and moved on, its TVs 
     await asOwner('DELETE FROM "StoreSubmission"');
   }
 });
+
+test('the website notice: one set now in two languages, a later one ending it at its start, an English left out refused, both ended (step 94h3)', async ({ page, context }, info) => {
+  if (app === null) throw new Error('the walk test keeps the authenticator app’s key');
+  const key = app;
+  test.setTimeout(90_000);
+  const problems = await watched(page);
+  await behindAccess(context);
+  const words = WORDS.notice;
+  const en = 'The store pages are being updated tonight.';
+  const ar = 'صفحات المتجر قيد التحديث الليلة.';
+  await mainRows('DELETE FROM "SiteNotice"');
+  try {
+    await page.goto('/login');
+    await expect.poll(() => totpStep(Date.now()) >= key.used, { timeout: 35_000, intervals: [1000] }).toBe(true);
+    const step = nextCode(key.secret, key.used);
+    app = { ...key, used: step.step };
+    await page.getByTestId('login-code').fill(step.code);
+    await page.getByTestId('login-code').press('Enter');
+    await expect(page.getByTestId('signed-in')).toHaveText(WORDS.signedInBy('totp'));
+    await page.getByTestId('to-notice').click();
+    await expect(page).toHaveURL(/\/notice$/);
+    await expect(page.getByTestId('notice-none')).toHaveText(words.none);
+
+    // One now, until ended, in English and Arabic.
+    const form = page.getByTestId('notice-form');
+    await form.getByTestId('notice-en').fill(en);
+    await form.getByTestId('notice-ar').fill(ar);
+    await form.getByTestId('notice-set').click();
+    await expect(page.getByTestId('notice-note')).toHaveText(words.saved);
+    const rows = page.getByTestId('notices').locator('tbody tr');
+    await expect(rows).toHaveCount(1);
+    await expect(rows.nth(0).locator('td').nth(1)).toHaveText('en, ar');
+    await expect(rows.nth(0).locator('td').nth(3)).toHaveText(words.untilEnded);
+    await expect(rows.nth(0).locator('td').nth(4)).toHaveText(words.states.live ?? '');
+    await expect(rows.nth(0).getByTestId('notice-text-ar')).toHaveAttribute('dir', 'rtl');
+    await expect(rows.nth(0).getByTestId('notice-text-ar')).toHaveText(ar);
+
+    // English left out: refused, nothing stored.
+    await form.getByTestId('notice-fr').fill('Seulement en français.');
+    await form.getByTestId('notice-set').click();
+    await expect(page.getByTestId('notice-note')).toHaveText(words.bad(words.fields.en ?? ''));
+    await expect(rows).toHaveCount(1);
+
+    // A later one, in French too: the first now ends at its start.
+    await form.getByTestId('notice-en').fill('Maintenance on 1 January.');
+    await form.getByTestId('notice-startsAt').fill('2030-01-01T10:00');
+    await form.getByTestId('notice-endsAt').fill('2030-01-01T12:00');
+    await form.getByTestId('notice-set').click();
+    await expect(page.getByTestId('notice-note')).toHaveText(words.saved);
+    await expect(rows).toHaveCount(2);
+    await expect(rows.nth(0).locator('td').nth(2)).toHaveText('2030-01-01 10:00 Cairo');
+    await expect(rows.nth(0).locator('td').nth(4)).toHaveText(words.states.scheduled ?? '');
+    await expect(rows.nth(1).locator('td').nth(3)).toHaveText('2030-01-01 10:00 Cairo');
+    await shot(page, info, '33-notice');
+
+    // Ending the scheduled one cancels it; ending the live one ends it now.
+    await rows.nth(0).getByTestId('notice-end').click();
+    await expect(rows.nth(0).locator('td').nth(4)).toHaveText(words.states.cancelled ?? '');
+    await rows.nth(1).getByTestId('notice-end').click();
+    await expect(rows.nth(1).locator('td').nth(4)).toHaveText(words.states.ended ?? '');
+    await expect(page.getByTestId('notice-end')).toHaveCount(0);
+
+    expect(await mainRows(`SELECT "en" AS "en", "ar" AS "ar", "fr" AS "fr", "es" AS "es" FROM "SiteNotice" ORDER BY "startsAt"`)).toStrictEqual([
+      { en, ar, fr: null, es: null },
+      { en: 'Maintenance on 1 January.', ar: null, fr: 'Seulement en français.', es: null },
+    ]);
+    const audit = await ownerRows(`SELECT "action" AS "action", "outcome" AS "outcome", "before" AS "before", "after" AS "after" FROM "AdminAudit" WHERE "action" LIKE 'notice.%' AND "outcome" <> 'start' ORDER BY "id"`);
+    expect(audit.map((row) => `${String(row.action)} ${String(row.outcome)}`)).toStrictEqual(['notice.set ok', 'notice.set ok', 'notice.end ok', 'notice.end ok']);
+    expect((audit[1]?.before as { langs?: unknown }).langs).toStrictEqual(['en', 'fr']);
+    // The audit keeps no text.
+    expect(JSON.stringify(audit)).not.toMatch(/store|Maintenance|français|صفحات/);
+    expect(problems).toEqual([]);
+  } finally {
+    await mainRows('DELETE FROM "SiteNotice"');
+  }
+});

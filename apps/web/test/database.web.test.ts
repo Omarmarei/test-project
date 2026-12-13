@@ -69,7 +69,7 @@ describe('the migrations', () => {
 });
 
 describe('the tables', () => {
-  it('are the four of architecture.md §3.2, the licence’s five (ADR-016 §G), the remote’s codes (ADR-017), the website’s orders (step 78w2), sync’s slots (ADR-018), the email updates’ subscribers (step 83c), the buyer’s mails and reminders (step 87a1), the payment starts (step 90b1), a TV’s countries (step 94c1), the payment issues (step 94c3a), the voucher batches (step 94d1), the price book’s four (step 94e), the config releases (step 94f1), the daily totals and job runs (step 94f2) and the takedown register (step 94g4), plus Prisma’s own', async () => {
+  it('are the four of architecture.md §3.2, the licence’s five (ADR-016 §G), the remote’s codes (ADR-017), the website’s orders (step 78w2), sync’s slots (ADR-018), the email updates’ subscribers (step 83c), the buyer’s mails and reminders (step 87a1), the payment starts (step 90b1), a TV’s countries (step 94c1), the payment issues (step 94c3a), the voucher batches (step 94d1), the price book’s four (step 94e), the config releases (step 94f1), the daily totals and job runs (step 94f2), the takedown register (step 94g4) and the website notice (step 94h3), plus Prisma’s own', async () => {
     const { rows } = await raw.query<{ table_name: string }>(
       "SELECT table_name FROM information_schema.tables WHERE table_schema = 'public' ORDER BY table_name",
     );
@@ -92,6 +92,7 @@ describe('the tables', () => {
       'PriceFloor',
       'RemoteCode',
       'Seat',
+      'SiteNotice',
       'Subscriber',
       'SyncSlot',
       'Takedown',
@@ -284,6 +285,54 @@ describe('the tables', () => {
       expect(await refusal(row({ host: `${'a'.repeat(249)}.net`, rule: 'n'.repeat(40) }))).toStrictEqual({});
     } finally {
       await raw.query('DELETE FROM "Takedown"');
+    }
+  });
+
+  it('give a notice its texts and window, keep two windows apart, and refuse another shape (RELAY step 94h3)', async () => {
+    const { rows } = await raw.query<{ column_name: string; type: string; nullable: string }>(
+      "SELECT column_name, data_type AS type, is_nullable AS nullable FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'SiteNotice'",
+    );
+    expect(rows.map((row) => `${row.column_name} ${row.type} ${row.nullable}`).sort()).toStrictEqual(
+      ['id text NO', 'en text NO', 'ar text YES', 'fr text YES', 'es text YES', 'startsAt timestamp with time zone NO', 'endsAt timestamp with time zone YES', 'createdAt timestamp with time zone NO'].sort(),
+    );
+    const refusal = async (values: unknown[]): Promise<{ code?: string; constraint?: string }> => {
+      try {
+        await raw.query('INSERT INTO "SiteNotice" ("id", "en", "ar", "fr", "es", "startsAt", "endsAt") VALUES ($1, $2, $3, $4, $5, $6, $7)', values);
+      } catch (error) {
+        const { code, constraint } = error as { code?: string; constraint?: string };
+        return { code, constraint };
+      }
+      return {};
+    };
+    let n = 0;
+    // Each row's window is a day of its own in 2030, unless a case gives one: only the overlap cases meet.
+    const row = (over: Partial<Record<'id' | 'en' | 'ar' | 'fr' | 'es' | 'from' | 'until', string | null>>): unknown[] => {
+      n += 1;
+      const day = new Date(Date.UTC(2030, 0, n)).toISOString().slice(0, 10);
+      const r = { id: `n${n.toString(16).padStart(32, '0')}`, en: 'Store pages are being updated.', ar: null, fr: null, es: null, from: `${day}T00:00:00Z`, until: `${day}T12:00:00Z`, ...over };
+      return [r.id, r.en, r.ar, r.fr, r.es, r.from, r.until];
+    };
+    const check = (constraint: string) => ({ code: '23514', constraint });
+    try {
+      for (const id of ['n' + '0'.repeat(31), 't' + '0'.repeat(32), 'n' + 'A'.repeat(32)]) expect(await refusal(row({ id })), id).toStrictEqual(check('SiteNotice_id'));
+      for (const text of ['', '   ', 'x'.repeat(301), 'line\nbreak', 'tab\there']) {
+        expect(await refusal(row({ en: text })), `en ${JSON.stringify(text)}`).toStrictEqual(check('SiteNotice_text'));
+        for (const lang of ['ar', 'fr', 'es'] as const) expect(await refusal(row({ [lang]: text })), `${lang} ${JSON.stringify(text)}`).toStrictEqual(check('SiteNotice_text'));
+      }
+      expect(await refusal(row({ from: '2025-12-31T23:59:59Z', until: null }))).toStrictEqual(check('SiteNotice_window'));
+      expect(await refusal(row({ from: '2031-01-02T00:00:00Z', until: '2031-01-01T23:59:59Z' }))).toStrictEqual(check('SiteNotice_window'));
+      // The shapes the panel writes: every language at its longest, until ended, a cancelled (empty) window.
+      expect(await refusal(row({ en: 'e'.repeat(300), ar: 'ع'.repeat(300), fr: 'f'.repeat(300), es: 'ñ'.repeat(300) }))).toStrictEqual({});
+      expect(await refusal(row({ from: '2032-01-01T00:00:00Z', until: null }))).toStrictEqual({});
+      expect(await refusal(row({ from: '2031-06-01T00:00:00Z', until: '2031-06-01T00:00:00Z' }))).toStrictEqual({});
+      // One live at a time: a window that meets another's is refused, one that starts at its end is not.
+      const exclusion = { code: '23P01', constraint: 'SiteNotice_no_overlap' };
+      expect(await refusal(row({ from: '2033-05-05T00:00:00Z', until: null }))).toStrictEqual(exclusion);
+      expect(await refusal(row({ from: '2031-06-01T00:00:00Z', until: '2031-06-01T00:00:01Z' }))).toStrictEqual({});
+      expect(await refusal(row({ from: '2031-06-01T00:00:00.500Z', until: '2031-06-02T00:00:00Z' }))).toStrictEqual(exclusion);
+      expect(await refusal(row({ from: '2031-06-01T00:00:01Z', until: '2031-06-02T00:00:00Z' }))).toStrictEqual({});
+    } finally {
+      await raw.query('DELETE FROM "SiteNotice"');
     }
   });
 

@@ -13,6 +13,7 @@ import { t } from '../phone/catalog';
 import type { Lang } from '../phone/lang';
 import { pickLang } from '../phone/lang';
 import { homeSaleOn } from '../server/price-book';
+import { siteNotice } from '../server/site-notice';
 import { storePages } from '../server/store-pages';
 
 interface PageProps {
@@ -29,5 +30,6 @@ export async function generateMetadata(props: PageProps): Promise<Metadata> {
 }
 
 export default async function Page(props: PageProps): Promise<ReactNode> {
-  return <HomePage lang={await langOf(props)} stores={storePages()} prices={await homeSaleOn()} />;
+  const lang = await langOf(props);
+  return <HomePage lang={lang} stores={storePages()} prices={await homeSaleOn()} notice={await siteNotice(lang)} />;
 }

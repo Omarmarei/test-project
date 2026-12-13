@@ -26,6 +26,7 @@ import type { Lang } from '../phone/lang';
 import { dirOf } from '../phone/lang';
 import type { StorePages } from '../server/store-pages';
 import { SiteFooter } from '../ui/SiteFooter';
+import type { NoticeShown } from '../server/site-notice';
 import { SiteHeader } from '../ui/SiteHeader';
 import { HomeTv } from './HomeTv';
 import { HOME_FACTS, HOME_HERO, HOME_LICENCE, HOME_NAV, HOME_PARAMS, HOME_QUESTIONS, HOME_TILES, HOME_TILES_LARGE, homeItems } from './home-words';
@@ -96,9 +97,11 @@ export interface HomePageProps {
   readonly stores: StorePages;
   /** The "with prices" state: the price book's live `web` rows, else `LABLO_WEB_PRICES` set (`homeSaleOn`, step 94e1). */
   readonly prices: boolean;
+  /** The website's notice (step 94h3, `siteNotice`), drawn above the header. */
+  readonly notice?: NoticeShown | null;
 }
 
-export function HomePage({ lang, stores, prices }: HomePageProps): ReactNode {
+export function HomePage({ lang, stores, prices, notice = null }: HomePageProps): ReactNode {
   const legal = legalLangOf(lang);
   // The legal text's own language where it isn't the page's (none since step 84e3; kept as the footer does).
   const legalTag = legal === lang ? undefined : legal;
@@ -108,7 +111,7 @@ export function HomePage({ lang, stores, prices }: HomePageProps): ReactNode {
   const privacy = `${legalPath('privacy')}?lang=${lang}`;
   return (
     <div className="site landing" lang={lang} dir={dirOf(lang)} data-testid="home" data-lang={lang}>
-      <SiteHeader lang={lang} switchTestId="home-switch" switchHref={(other) => `/?lang=${other}`} skipTo={HOME_MAIN_ID}>
+      <SiteHeader lang={lang} switchTestId="home-switch" switchHref={(other) => `/?lang=${other}`} skipTo={HOME_MAIN_ID} notice={notice}>
         <nav className="landing-nav" aria-label={say('home.nav.label')} data-testid="home-nav">
           <ul className="landing-nav__list">
             {homeItems(HOME_NAV, prices).map((link) => (

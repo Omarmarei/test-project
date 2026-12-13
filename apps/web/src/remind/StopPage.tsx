@@ -20,6 +20,7 @@ import type { Lang } from '../phone/lang';
 import { dirOf } from '../phone/lang';
 import type { PressView } from '../subscribe/flow';
 import { pressShown } from '../subscribe/flow';
+import type { NoticeShown } from '../server/site-notice';
 import { SiteHeader } from '../ui/SiteHeader';
 import { switchHref } from '../ui/switch-href';
 import { firstStopView } from './flow';
@@ -54,9 +55,11 @@ export interface StopPageProps {
   readonly api?: BuyerMailApi;
   /** The site's footer, drawn by the server (step 89e): its legal titles stay out of the page's script. */
   readonly footer?: ReactNode;
+  /** The website's notice (step 94h3, `siteNotice`), drawn above the header. */
+  readonly notice?: NoticeShown | null;
 }
 
-export function StopPage({ lang, token, contact, api: givenApi, footer }: StopPageProps): ReactNode {
+export function StopPage({ lang, token, contact, api: givenApi, footer, notice = null }: StopPageProps): ReactNode {
   const api = useMemo(() => givenApi ?? createBuyerMailApi(), [givenApi]);
   const [ready, setReady] = useState(false);
   const [view, setView] = useState<PressView>(() => firstStopView(token));
@@ -75,7 +78,7 @@ export function StopPage({ lang, token, contact, api: givenApi, footer }: StopPa
   const warn = view === 'dead' || view === 'limited' || view === 'unavailable';
   return (
     <div className="site site-page" lang={lang} dir={dirOf(lang)} data-testid="remind-stop" data-lang={lang} data-view={view}>
-      <SiteHeader lang={lang} switchTestId="remind-stop-switch" switchHref={switchHref('/remind/stop', { t: token })} />
+      <SiteHeader lang={lang} switchTestId="remind-stop-switch" switchHref={switchHref('/remind/stop', { t: token })} notice={notice} />
       <main className="site-page__main">
         <h1 className="site-page__title" data-testid="remind-stop-title">
           {t(lang, 'remind.stop.title')}

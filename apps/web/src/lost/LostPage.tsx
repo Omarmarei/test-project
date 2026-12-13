@@ -20,6 +20,7 @@ import { t } from '../phone/catalog';
 import type { Lang } from '../phone/lang';
 import { dirOf } from '../phone/lang';
 import type { SignupNote } from '../subscribe/flow';
+import type { NoticeShown } from '../server/site-notice';
 import { SiteHeader } from '../ui/SiteHeader';
 import { switchHref } from '../ui/switch-href';
 import '../ui/form.css';
@@ -56,9 +57,11 @@ export interface LostPageProps {
   readonly api?: LostApi;
   /** The site's footer, drawn by the server (step 89e): its legal titles stay out of the page's script. */
   readonly footer?: ReactNode;
+  /** The website's notice (step 94h3, `siteNotice`), drawn above the header. */
+  readonly notice?: NoticeShown | null;
 }
 
-export function LostPage({ lang, mail, contact, minutes, api: givenApi, footer }: LostPageProps): ReactNode {
+export function LostPage({ lang, mail, contact, minutes, api: givenApi, footer, notice = null }: LostPageProps): ReactNode {
   const api = useMemo(() => givenApi ?? createLostApi(), [givenApi]);
   const [ready, setReady] = useState(false);
   const [email, setEmail] = useState('');
@@ -96,7 +99,7 @@ export function LostPage({ lang, mail, contact, minutes, api: givenApi, footer }
   );
   return (
     <div className="site site-page" lang={lang} dir={dirOf(lang)} data-testid="lost" data-lang={lang} data-note={note}>
-      <SiteHeader lang={lang} switchTestId="lost-switch" switchHref={switchHref('/buy/lost')} />
+      <SiteHeader lang={lang} switchTestId="lost-switch" switchHref={switchHref('/buy/lost')} notice={notice} />
       <main className="site-page__main">
         <h1 className="site-page__title" data-testid="lost-title">
           {t(lang, 'lost.name')}

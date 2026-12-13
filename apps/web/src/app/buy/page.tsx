@@ -24,6 +24,7 @@ import { mailOffered } from '../../server/mail';
 import { db } from '../../server/db';
 import { priceBook } from '../../server/price-book';
 import { qrUpgradable, saleModel } from '../../server/sale';
+import { siteNotice } from '../../server/site-notice';
 import { SiteFooter } from '../../ui/SiteFooter';
 
 interface PageProps {
@@ -62,6 +63,7 @@ export default async function Page(props: PageProps): Promise<ReactNode> {
       locked={locked}
       contact={LEGAL_CONTACT}
       footer={<SiteFooter lang={lang} testPrefix="buy" />}
+      notice={await siteNotice(lang)}
     />
   );
 }

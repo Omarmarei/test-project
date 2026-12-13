@@ -9,6 +9,7 @@ import type { Metadata } from 'next';
 import type { ReactNode } from 'react';
 import { LostNewPage } from '../../../../lost/LostNewPage';
 import { t } from '../../../../phone/catalog';
+import { siteNotice } from '../../../../server/site-notice';
 import type { LinkPageProps } from '../../../../subscribe/link-route';
 import { first, langOf } from '../../../../subscribe/link-route';
 import { SiteFooter } from '../../../../ui/SiteFooter';
@@ -20,5 +21,5 @@ export async function generateMetadata(props: LinkPageProps): Promise<Metadata> 
 
 export default async function Page(props: LinkPageProps): Promise<ReactNode> {
   const lang = await langOf(props);
-  return <LostNewPage lang={lang} token={first((await props.searchParams).t)} footer={<SiteFooter lang={lang} testPrefix="lost-new-foot" />} />;
+  return <LostNewPage lang={lang} token={first((await props.searchParams).t)} footer={<SiteFooter lang={lang} testPrefix="lost-new-foot" />} notice={await siteNotice(lang)} />;
 }
