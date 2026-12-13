@@ -1,4 +1,4 @@
-# Lablo IPTV: relay leg 553 opening prompt (written 2026-12-13 by leg 552)
+# Lablo IPTV: relay leg 554 opening prompt (written 2026-12-13 by leg 553)
 
 You are the next leg of relay run `iptv-20261101-214120`.
 - Worktree: `D:/Claude Code PlayGround/IPTV-relay-20261101-214120` (`<wt>`).
@@ -6,30 +6,32 @@ You are the next leg of relay run `iptv-20261101-214120`.
 - Omar's waiting items: `D:/Claude Code PlayGround/Lablo-docs/omar-checklist.md`, section 2.
 
 ## Git state to expect
-- HEAD = this handover's commit → `924a993e` (plan archive, leg 552) → `9c496808` → `f5c81d36` → … → `842bbccb` (94h5b) → … → `a0dcbdaa` (Vercel main only, **pushed**) … → `ada1948a` (PR #33's merge = `origin/main`). Only `a0dcbdaa` and earlier are on origin. Tree clean.
+- HEAD = this handover's commit → `a754a476` (96b's note, leg 553) → `d8719e9f` → `924a993e` (plan archive) → … → `842bbccb` (94h5b) → … → `a0dcbdaa` (Vercel main only, **pushed**) … → `ada1948a` (PR #33's merge = `origin/main`). Only `a0dcbdaa` and earlier are on origin. Tree clean.
+- Two parked patches in `C:/Users/Omarm/.claude/relay/iptv-20261101-214120/`: `96a.patch` (green, copy `<wt>/artifacts/551/`) and `96b.patch` (partial, copy `<wt>/artifacts/553/`). 96b applies on top of 96a (checked). Neither touches PR C's files.
 - The watcher's `pr.json` still says "PR #33 failed / repo private": ignore it, #33 was merged by hand.
 - If tsc says a model is missing: `pnpm --dir <wt>/apps/web exec prisma generate` and the same in `apps/admin`.
-- **RELAY.md is now 278 KB** (leg 552): finished parts of open steps are one-line stubs pointing to `docs/relay-archive/step-<N>-finished-parts.md` (94g1-94h5b's text is in `step-94-finished-parts.md`). Grep, don't use old line numbers.
 
 ## Check the time first (`date -u`)
 
-### A. Before about 12:30Z on 2026-12-14 (Vercel's daily limit): build 96b, parked
-- 96b = V1 + W10, "One focus look" (RELAY: grep `96b. \*\*One focus`). Spec `<wt>/docs/design/ux-pass.md`: rules 10-21, V1 = 531-555, W10 = 522-529, group note 982, question 6's default (memory ring dropped everywhere) 90. Size M: tokens, about 15 component and app CSS files, `player-state.ts`, `settings/about-page.ts`, `test/ui-tokens.test.ts`, the e2e colour pins, `verify:engines --self-test` locally.
-- Build it on today's tree **without 96a**: none of 96a.patch's 46 files is one of 96b's (checked by leg 552), and V1 is CSS in app.css, outside the budgets. Don't commit (PR C goes first, then 96a's own PR). Park it like 96a: `git diff` with the new files added `-N` → `C:/Users/Omarm/.claude/relay/iptv-20261101-214120/96b.patch` + a copy in `<wt>/artifacts/<leg>/`, `git apply --check` it with 96a.patch applied on top, then leave the tree clean. Write what is done under 96b in RELAY (commit that docs line only).
+### A. Before about 12:30Z on 2026-12-14 (Vercel's daily limit): finish 96b's tests, parked
+- Read RELAY under 96b (grep `Leg 553 (partial`): what is built and the "Left, in order" list. Spec `<wt>/docs/design/ux-pass.md` lines 531-555 (V1), 522-529 (W10).
+- `git -C <wt> apply` 96a.patch, then 96b.patch (the e2e and bundle checks need 96a's tree too). Work through the list: `apps/tv/src/player/player-state.test.ts` (25 cases expect the bar on index 0; the bar now opens on the first enabled button, `firstAction()` in `player-state.ts`), the spec's two new unit tests, the e2e press counts in the 10 specs named, the new colour pins and W10's guide e2e, then lint, whole `pnpm test`, typecheck, `build:tv`, touched e2e, `verify:engines --self-test`, screenshots looked at.
+- Park again: `git diff` → `96b.patch` (overwrite; it then holds 96a + 96b, or reverse-apply 96a first so 96b.patch stays 96b alone: say which in RELAY), copy into `<wt>/artifacts/<leg>/`, leave the tree clean, commit only the RELAY line.
 
 ### B. From about 12:30Z on 2026-12-14: PR C (RELAY: grep `94g4. Takedown`)
-1. PR C = everything after `ada1948a`: 94g1-94g4, 94h1-94h5b, the Vercel main-only setting, docs (the plan archive included). All local checks were green as of `842bbccb`. Secrets scan `origin/main..HEAD` (leg 552's archive commit passed it alone); flip public alone; push; `gh pr create` (its text lists the parts and the Vercel change). With no Vercel previews a PR lists 2 fewer checks: count them once all are listed (`gh pr checks <N>`), then arm `relay.py pr … --min-checks <that count> --private-after --deploy-status --health-url https://lablo.net/v1/health`, and fix CLAUDE.md's "--min-checks 20" (and 23) line in the PR.
-2. Before the merge, **six** production migrations (no word needed; read-only pre-flight, then a schema query after each): main `20261217100000_config_release_upload`, `20261219100000_takedown`, `20261221100000_site_notice`; admin `20261218100000_config_draft`, `20261220100000_store_submission`, `20261222100000_admin_setting`. Command: `bash <wt>/artifacts/510-tools/prod-migrate.sh "D:/My Secrets/Lablo/production.env" "<ABSOLUTE wt>" main|admin`. Check `AdminSetting`: three CHECKs (`_id`, `_zone`, `_weekStart`), `lablo_admin_app` SELECT/INSERT/UPDATE, no row.
-3. After the merge: both projects deploy (Vercel status on the merge commit). Live checks under 94g4: `/v1/cron/daily` refused without the secret, `DailyStat`/`JobRun` rows after 06:00 UTC; on joudy.lablo.net if set up: `/control`, `/takedowns`, `/releases`, `/notice`, `/security`, `/links`, `/settings` ("Cairo days … Sunday to Saturday" and the zone form; the website's names say "Not noted yet" until the first 06:00 UTC run); lablo.net's home in `?lang=ar`, no banner. Then tick 94g4, 94h (the optional TV items stay unbuilt, noted) and 94. A branch push after that should show no Vercel build.
-4. Then 96a: bring the worktree up to date, `git -C <wt> apply C:/Users/Omarm/.claude/relay/iptv-20261101-214120/96a.patch` (copy `<wt>/artifacts/551/96a.patch`; still applies on `924a993e`). Run `pnpm test`, lint, typecheck and `build:tv` again on the new main, commit `feat(tv): onboarding.js and prayer.js out of main.js (step 96a)`, open its own PR (engines job runs). Tick 96a once merged; then 96b from its patch.
+1. PR C = everything after `ada1948a`: 94g1-94g4, 94h1-94h5b, the Vercel main-only setting, docs. All local checks were green as of `842bbccb`. Secrets scan `origin/main..HEAD`; flip public alone; push; `gh pr create` (text lists the parts and the Vercel change). With no Vercel previews a PR lists 2 fewer checks: count them once all are listed (`gh pr checks <N>`), arm `relay.py pr … --min-checks <that count> --private-after --deploy-status --health-url https://lablo.net/v1/health`, and fix CLAUDE.md's "--min-checks 20" (and 23) line in the PR.
+2. Before the merge, **six** production migrations (no word needed; read-only pre-flight, schema query after each): main `20261217100000_config_release_upload`, `20261219100000_takedown`, `20261221100000_site_notice`; admin `20261218100000_config_draft`, `20261220100000_store_submission`, `20261222100000_admin_setting`. Command: `bash <wt>/artifacts/510-tools/prod-migrate.sh "D:/My Secrets/Lablo/production.env" "<ABSOLUTE wt>" main|admin`. Check `AdminSetting`: three CHECKs, `lablo_admin_app` SELECT/INSERT/UPDATE, no row.
+3. After the merge: both projects deploy (Vercel status on the merge commit); live checks under 94g4 (`/v1/cron/daily` refused without the secret, `DailyStat`/`JobRun` rows after 06:00 UTC, joudy.lablo.net pages if set up, lablo.net `?lang=ar` with no banner). Tick 94g4, 94h (optional TV items stay unbuilt, noted) and 94. A branch push after that should show no Vercel build.
+4. Then 96a's own PR from its patch (re-run `pnpm test`, lint, typecheck, `build:tv` on the new main; commit `feat(tv): onboarding.js and prayer.js out of main.js (step 96a)`; engines job runs). Then 96b from its patch.
 
 ## Open items for Omar (unchanged)
 - Vercel's daily limit (main-only now; his other projects share the account's 100 a day).
 - `PaymentStart` rows; counsel lines; Samsung refunds; Paymentwall's `PAID_AMOUNT`.
 - CI's 53 test rows; `ADMIN_SEAL_KEYS`; `LABLO_ALERT_NTFY_URL`; 94a's Vercel setup.
-- The UX pass's 9 questions; native reviews.
+- The UX pass's 9 questions (96b built question 6's default: the memory ring dropped everywhere); native reviews.
 - At the first paid sale: Vercel Pro, Workers Paid, Neon Launch.
-- Legs capped at 700. Omar keeps the repo flip (decision 14): don't re-propose alternatives.
+- Legs capped at 700. Omar keeps the repo flip (decision 14).
 
-## Leg 552's notes
-- `playwright test <files>` with any `*throttled.spec.ts` in the list runs the whole chromium project (about 16 min): leave throttled specs out, or use `--project=throttled --no-deps`.
+## Leg 553's notes
+- 96b's design (in RELAY too): the `.is-focused` block in tokens.css remaps the text tokens, so a focusable's children need no rules; a text field remaps only its box (label and note sit on the page). `test/ui-tokens.test.ts` guards it: the focus fill only in focus rules, accent fills only on 5 named marks, no `.is-memory` border, focus rules use only the 4 focus tokens.
+- Not yet looked at in a browser: badges, progress bars and the guide's past/now cells inside a focused element, and the light and contrast themes. Check these in the screenshots before parking 96b as green.
