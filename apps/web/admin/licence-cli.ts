@@ -39,6 +39,7 @@ import {
   findWebOrderById,
   householdLicences,
   makeVouchers,
+  newBatchId,
   readVoucherCode,
   RECEIPT_STORES,
   refundLicences,
@@ -389,7 +390,7 @@ async function makeCommand(command: Extract<LicenceCommand, { command: 'voucher'
     return 0;
   }
   const codes = Array.from({ length: command.count }, () => newVoucherCode(io.random));
-  await makeVouchers(client, codes, command.kind, command.uses, io.now());
+  await makeVouchers(client, codes, command.kind, command.uses, io.now(), newBatchId(io.random));
   io.out(`Made ${what}. Shown this once:`);
   for (const code of codes) io.out(`  ${code}`);
   return 0;

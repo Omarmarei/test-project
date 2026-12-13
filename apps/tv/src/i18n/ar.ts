@@ -696,6 +696,7 @@ export const AR: Readonly<Record<MessageKey, string>> = {
   'licence.voucherUnknown': 'لا توجد قسيمة بهذا الرمز. تحقّق منه وحاول مرة أخرى.',
   'licence.voucherUsed': 'استُخدمت هذه القسيمة من قبل.',
   'licence.voucherCountry': 'يعمل هذا الرمز فقط على تلفاز في البلد الذي اشتُري فيه.',
+  'licence.voucherExpired': 'انتهت صلاحية هذا الرمز.',
   'licence.voucherFailed': 'تعذّر على لابلو استخدام القسيمة. حاول مرة أخرى لاحقًا.',
   'licence.phone': 'الشراء من هاتفك',
   'licence.phoneBody': 'ادفع على هاتفك: سيُفتح هذا التلفاز تلقائيًا.',

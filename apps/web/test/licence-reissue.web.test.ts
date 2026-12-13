@@ -6,6 +6,7 @@ import { licenceTokenDocSchema, licenceTokenResponseSchema, voucherCode } from '
 import pg from 'pg';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, inject, it, vi } from 'vitest';
 import { leaks } from '../../../e2e/no-plaintext';
+import { DEV_SEAL_ID, devOpened } from './admin-seal-dev';
 import { revokeVoucher } from '../admin/licence-admin';
 import type { CliIo } from '../admin/licence-cli';
 import { databaseLine, runLicenceCli } from '../admin/licence-cli';
@@ -236,7 +237,11 @@ describe('pnpm licence reissue', () => {
     expect(voucherCode.safeParse(second).success).toBe(true);
     expect(second).not.toBe(first);
     // The order stays paid by the same payment; only its code changed.
-    expect(await orderRow(id)).toStrictEqual({ id, kind: 'home', codeHash: voucherHash(second), refHash: storeRefHash('b78w3b-1'), createdAt: new Date(T0), paidAt: new Date(T0), refundedAt: null, lockedTo: null });
+    const row = await orderRow(id);
+    expect(row).toStrictEqual({ id, kind: 'home', codeHash: voucherHash(second), refHash: storeRefHash('b78w3b-1'), createdAt: new Date(T0), paidAt: new Date(T0), refundedAt: null, lockedTo: null, adminSealedCode: expect.any(String), adminSealKeyId: DEV_SEAL_ID });
+    // Step 94d1: the new code is sealed again, on the order and on its new voucher.
+    expect(devOpened(row!.adminSealedCode)).toBe(second);
+    expect(devOpened((await client.voucher.findUniqueOrThrow({ where: { codeHash: voucherHash(second) } })).sealedCode)).toBe(second);
     const vouchers = () => client.voucher.findMany({ orderBy: { createdAt: 'asc' }, select: { codeHash: true, kind: true, uses: true, maxUses: true, createdAt: true } });
     expect(await vouchers()).toStrictEqual([
       { codeHash: voucherHash(first), kind: 'home', uses: 1, maxUses: 1, createdAt: new Date(T0) },

@@ -13,6 +13,7 @@
  *   link can't outlive the code it was mailed for.
  */
 import type { Prisma, PrismaClient } from '../generated/prisma/client';
+import { panelSeal } from './admin-seal';
 import { voucherHash } from './licence';
 
 /** A licence as the CLI shows it. */
@@ -110,8 +111,10 @@ async function replaceCodeIn(tx: Prisma.TransactionClient, orderId: string, code
   }
   const closed = await tx.$executeRaw`UPDATE "Voucher" SET "uses" = "maxUses" WHERE "codeHash" = ${order.codeHash} AND "uses" = 0`;
   if (closed === 0) return { outcome: 'used', buyerRows: 0 };
-  await tx.voucher.create({ data: { codeHash, kind: order.kind, maxUses: 1, uses: 0, createdAt: new Date(now) } });
-  await tx.webOrder.update({ where: { id: orderId }, data: { codeHash } });
+  // Step 94d1: the new code sealed for the admin panel, on both rows (none: both hash-only).
+  const seal = panelSeal(code);
+  await tx.voucher.create({ data: { codeHash, kind: order.kind, maxUses: 1, uses: 0, createdAt: new Date(now), ...seal } });
+  await tx.webOrder.update({ where: { id: orderId }, data: { codeHash, adminSealedCode: seal.sealedCode, adminSealKeyId: seal.sealKeyId } });
   const buyers = await tx.buyerMail.updateMany({ where: { orderId }, data: { sealedCode: null, lostTokenHash: null, lostLinkAt: null } });
   return { outcome: 'reissued', buyerRows: buyers.count };
 }

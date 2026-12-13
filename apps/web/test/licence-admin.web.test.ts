@@ -6,12 +6,13 @@ import { licenceTokenDocSchema, licenceTokenResponseSchema, seatListResponseSche
 import pg from 'pg';
 import { afterAll, beforeAll, beforeEach, describe, expect, inject, it } from 'vitest';
 import { leaks } from '../../../e2e/no-plaintext';
+import { DEV_SEAL_ID, devOpened } from './admin-seal-dev';
 import type { CliIo } from '../admin/licence-cli';
 import { databaseLine, runLicenceCli } from '../admin/licence-cli';
 import type { PrismaClient } from '../src/generated/prisma/client';
 import { createDb } from '../src/server/db';
 import type { LicenceDeps } from '../src/server/licence';
-import { checkLicence, createHousehold, joinHousehold, LICENCE_PASS_MS, listSeats, LOCK_VOUCHER_BACK_MS, redeemLicence, removeSeat, voucherHash } from '../src/server/licence';
+import { checkLicence, createHousehold, joinHousehold, LICENCE_PASS_MS, listSeats, LOCK_VOUCHER_BACK_MS, redeemByEnd, redeemLicence, removeSeat, voucherHash } from '../src/server/licence';
 import { MemoryRateLimiter } from '../src/server/rate-limit';
 import { storeRefHash } from '../src/server/stores/products';
 
@@ -204,7 +205,15 @@ describe('voucher', () => {
     expect(new Set(codes).size).toBe(3);
     for (const code of codes) expect(voucherCode.safeParse(code).success).toBe(true);
     const rows = await client.voucher.findMany({ orderBy: { codeHash: 'asc' } });
-    expect(rows).toStrictEqual(codes.map((code) => ({ codeHash: voucherHash(code), kind: 'home', maxUses: 2, uses: 0, createdAt: new Date(T0), failedTries: 0 })).sort((a, b) => (a.codeHash < b.codeHash ? -1 : 1)));
+    // Step 94d1: one batch for the run; each code numbered in it in the printed order, and sealed for the admin panel (the dev key here).
+    const [batch] = await client.voucherBatch.findMany();
+    expect(await client.voucherBatch.count()).toBe(1);
+    expect(batch).toStrictEqual({ id: expect.stringMatching(/^[A-Za-z0-9_-]{22}$/), kind: 'home', count: 3, maxUses: 2, name: 'Made with the CLI', purpose: null, notes: null, redeemBy: null, createdAt: new Date(T0), closedAt: null });
+    const placed = { batchId: batch!.id, redeemBy: null, sealedCode: expect.any(String), sealKeyId: DEV_SEAL_ID, lastUsedAt: null, closedAt: null };
+    expect(rows).toStrictEqual(
+      codes.map((code, i) => ({ codeHash: voucherHash(code), kind: 'home', maxUses: 2, uses: 0, createdAt: new Date(T0), failedTries: 0, index: i + 1, ...placed })).sort((a, b) => (a.codeHash < b.codeHash ? -1 : 1)),
+    );
+    for (const code of codes) expect(devOpened(rows.find((row) => row.codeHash === voucherHash(code))!.sealedCode)).toBe(code);
     const tv = newTv();
     expect(tokenDoc(await redeem(tv, codes[1]!, lockOn()))).toMatchObject({ state: 'licensed', licence: { kind: 'home' } });
     expect(await client.voucher.findUnique({ where: { codeHash: voucherHash(codes[1]!) } })).toMatchObject({ uses: 1 });
@@ -288,6 +297,81 @@ describe('a lock voucher (a reviewer’s: it shows the lock)', () => {
     expect(await redeem(two, code, lockOn())).toStrictEqual({ status: 409, body: { error: 'conflict' } });
     expect(await client.trial.findUnique({ where: { tvIdHash: two.tvIdHash }, select: { lockFrom: true } })).toStrictEqual({ lockFrom: new Date(T0) });
     expect(tokenDoc(await check(two, lockOn()))).toMatchObject({ state: 'trial' });
+  });
+});
+
+describe('a code’s redeem-by date (step 94d1)', () => {
+  const EXPIRED = { status: 410, body: { error: 'expired' } };
+  async function dated(code: string, kind: string, redeemBy: Date | null, maxUses = 2): Promise<void> {
+    await client.voucher.create({ data: { codeHash: voucherHash(code), kind, maxUses, redeemBy } });
+  }
+  const row = (code: string) => client.voucher.findUniqueOrThrow({ where: { codeHash: voucherHash(code) }, select: { uses: true, failedTries: true, lastUsedAt: true, redeemBy: true } });
+
+  it('is the end of its day anywhere on earth (UTC-12); a text that isn’t a real day is none', () => {
+    expect(redeemByEnd('2026-12-31')).toStrictEqual(new Date('2027-01-01T12:00:00.000Z'));
+    expect(redeemByEnd('2028-02-29')).toStrictEqual(new Date('2028-03-01T12:00:00.000Z'));
+    for (const text of ['2027-02-29', '2026-13-01', '2026-12-00', '2026-1-01', '2026-12-01T00:00', ' 2026-12-01', '']) expect(redeemByEnd(text), text).toBeNull();
+  });
+
+  it('refuses a code past its date with 410, writes nothing and counts the try; no date redeems as before', async () => {
+    await dated('RB0000000001', 'home', new Date(T0 - 1));
+    const tv = newTv();
+    expect(await redeem(tv, 'RB0000000001', lockOn())).toStrictEqual(EXPIRED);
+    expect(await row('RB0000000001')).toMatchObject({ uses: 0, failedTries: 1, lastUsedAt: null });
+    expect(await client.licence.count()).toBe(0);
+    expect(await client.trial.findUnique({ where: { tvIdHash: tv.tvIdHash }, select: { failedCodes: true } })).toStrictEqual({ failedCodes: 1 });
+    // Exactly at its end it no longer redeems.
+    await dated('RB0000000002', 'home', new Date(T0));
+    expect(await redeem(newTv(), 'RB0000000002', lockOn())).toStrictEqual(EXPIRED);
+    await dated('RB0000000003', 'home', null);
+    expect(tokenDoc(await redeem(newTv(), 'RB0000000003', lockOn()))).toMatchObject({ state: 'licensed', licence: { kind: 'home' } });
+    expect(await row('RB0000000003')).toMatchObject({ uses: 1, lastUsedAt: new Date(T0) });
+  });
+
+  it('redeems on its last day in every zone, read back the same with the process in Cairo time', async () => {
+    const zone = process.env.TZ;
+    process.env.TZ = 'Africa/Cairo';
+    try {
+      const end = redeemByEnd('2026-12-01')!;
+      await dated('RB0000000004', 'home', end);
+      expect((await row('RB0000000004')).redeemBy).toStrictEqual(end);
+      // 11:59:59 UTC on 2 December is still 1 December at UTC-12.
+      clock = end.getTime() - 1000;
+      expect(tokenDoc(await redeem(newTv(), 'RB0000000004', lockOn()))).toMatchObject({ state: 'licensed' });
+      expect(await row('RB0000000004')).toMatchObject({ uses: 1, lastUsedAt: new Date(clock) });
+      clock = end.getTime();
+      expect(await redeem(newTv(), 'RB0000000004', lockOn())).toStrictEqual(EXPIRED);
+      expect(await row('RB0000000004')).toMatchObject({ uses: 1, failedTries: 1 });
+    } finally {
+      if (zone === undefined) delete process.env.TZ;
+      else process.env.TZ = zone;
+    }
+  });
+
+  it('keeps a TV’s own licence: past the date the TV that redeemed it still gets its token, another TV is refused', async () => {
+    const end = new Date(T0 + DAY);
+    await dated('RB0000000005', 'one', end);
+    const tv = newTv();
+    expect(tokenDoc(await redeem(tv, 'RB0000000005', lockOn()))).toMatchObject({ state: 'licensed', licence: { kind: 'one' } });
+    clock = end.getTime() + DAY;
+    expect(tokenDoc(await redeem(tv, 'RB0000000005', lockOn()))).toMatchObject({ state: 'licensed', licence: { kind: 'one' } });
+    expect(await redeem(newTv(), 'RB0000000005', lockOn())).toStrictEqual(EXPIRED);
+    expect(await row('RB0000000005')).toMatchObject({ uses: 1, failedTries: 1 });
+    expect(await client.licence.count()).toBe(1);
+  });
+
+  it('refuses a lock code past its date, the same TV’s too, and leaves its trial alone; before it, each use sets its last use', async () => {
+    await dated('RB0000000006', 'lock', new Date(T0 + DAY), 3);
+    const tv = newTv();
+    tokenDoc(await check(tv, lockOn()));
+    const before = await client.trial.findUniqueOrThrow({ where: { tvIdHash: tv.tvIdHash }, select: { lockFrom: true } });
+    clock = T0 + 2 * DAY;
+    expect(await redeem(tv, 'RB0000000006', lockOn())).toStrictEqual(EXPIRED);
+    expect(await client.trial.findUniqueOrThrow({ where: { tvIdHash: tv.tvIdHash }, select: { lockFrom: true } })).toStrictEqual(before);
+    expect(await row('RB0000000006')).toMatchObject({ uses: 0, failedTries: 1, lastUsedAt: null });
+    clock = T0;
+    expect(tokenDoc(await redeem(tv, 'RB0000000006', lockOn()))).toMatchObject({ state: 'locked' });
+    expect(await row('RB0000000006')).toMatchObject({ uses: 1, lastUsedAt: new Date(T0) });
   });
 });
 

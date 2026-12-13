@@ -31,6 +31,12 @@ const DESK_GRANTS = [
   // 94c3a: the erase keeps a payment issue but clears whose it was.
   'PaymentIssue.householdId UPDATE',
   'PaymentIssue.tvIdHash UPDATE',
+  // 94d1 (`20261213120000_voucher_batches`): a reissue seals its new code for the panel, on the
+  // new voucher and on the order.
+  'Voucher.sealedCode INSERT',
+  'Voucher.sealKeyId INSERT',
+  'WebOrder.adminSealedCode UPDATE',
+  'WebOrder.adminSealKeyId UPDATE',
 ].sort();
 /** The tables `lablo_admin` may delete rows from. */
 const DESK_DELETES = ['BuyerMail', 'BuyerReminder', 'Household', 'Licence', 'PaymentStart', 'Seat', 'Subscriber', 'SyncSlot'];

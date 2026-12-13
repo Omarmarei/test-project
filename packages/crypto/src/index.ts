@@ -14,6 +14,8 @@ export { randomBytes } from './random';
 export type { BackupEnvelope, BackupKeys } from './backup';
 export { BACKUP_KDF, BACKUP_SCRYPT, backupKeys, backupSalt, deriveBackupMaster, openBackup, sealBackup, tokenHash } from './backup';
 export { BACKUP_CODE_BYTES, BACKUP_CODE_LENGTH, backupCodeText, readBackupCode } from './backup-code';
+export type { AdminSealOpened, AdminSealSecret } from './admin-seal';
+export { ADMIN_SEAL_VERSION, adminSealKeyId, adminSealKeyIdOf, openAdminSeal, sealForAdmin } from './admin-seal';
 export type { BoxKeyPair, SealedPayload } from './pairing';
 export {
   FILE_FRAME_BYTES,

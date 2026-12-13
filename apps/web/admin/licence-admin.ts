@@ -5,8 +5,10 @@
  * licence by its store and its reference's hash, a household by its id. They never see a source a
  * hash came from that the caller didn't hand them, and they write no log.
  */
+import { toBase64Url } from '@lablo/crypto';
 import { voucherCode } from '@lablo/protocol';
 import type { Prisma, PrismaClient } from '../src/generated/prisma/client';
+import { panelSeal } from '../src/server/admin-seal';
 import type { VoucherKind } from '../src/server/licence';
 import { voucherHash } from '../src/server/licence';
 import type { LicenceRow, WebOrderFound } from '../src/server/reissue';
@@ -39,9 +41,25 @@ export type ReceiptStore = (typeof RECEIPT_STORES)[number];
 /** A licence by its store's reference (hashed as the purchase kept it), or by its number. */
 export type LicenceRef = { readonly by: 'receipt'; readonly store: ReceiptStore; readonly ref: string } | { readonly by: 'licence'; readonly id: bigint };
 
-/** Writes the vouchers: each code's hash, none of the codes. */
-export async function makeVouchers(client: PrismaClient, codes: readonly string[], kind: VoucherKind, uses: number, now: number): Promise<void> {
-  await client.voucher.createMany({ data: codes.map((code) => ({ codeHash: voucherHash(code), kind, maxUses: uses, uses: 0, createdAt: new Date(now) })) });
+/** A voucher batch's id: 16 random bytes, base64url (a text id: `lablo_admin` needs no sequence's USAGE). */
+export function newBatchId(random: (n: number) => Uint8Array): string {
+  return toBase64Url(random(16));
+}
+
+/** The name a batch the CLI makes gets (the panel's batches are named by Omar). */
+export const CLI_BATCH_NAME = 'Made with the CLI';
+
+/**
+ * Writes the vouchers as one batch (step 94d1: a CLI batch is a batch), in one transaction: the
+ * batch's row, then each code's hash, its number in the batch from 1, and its seal for the admin
+ * panel (`admin-seal.ts`; none while production lists no seal key). Never a code itself.
+ */
+export async function makeVouchers(client: PrismaClient, codes: readonly string[], kind: VoucherKind, uses: number, now: number, batchId: string): Promise<void> {
+  const at = new Date(now);
+  await client.$transaction([
+    client.voucherBatch.create({ data: { id: batchId, kind, count: codes.length, maxUses: uses, name: CLI_BATCH_NAME, createdAt: at } }),
+    client.voucher.createMany({ data: codes.map((code, i) => ({ codeHash: voucherHash(code), kind, maxUses: uses, uses: 0, createdAt: at, batchId, index: i + 1, ...panelSeal(code) })) }),
+  ]);
 }
 
 export interface VoucherFound {
