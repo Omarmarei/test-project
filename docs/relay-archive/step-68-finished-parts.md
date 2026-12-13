@@ -1,0 +1,273 @@
+# RELAY archive: step 68's finished parts
+
+Step 68. **Reminders and Follow my team (#4).** is still open in RELAY.md. Its finished parts were moved here unchanged (dedented to the list's top level); each keeps a one-line entry there.
+
+- [x] 68a. **Reminders in the data.** **Done in leg 195** (PR #231 as `9601a09`).
+  - An optional profile field `reminders`: channel key, start, title; at most 100; past ones dropped.
+  - Its edit operations, and kept in the backup.
+  - **Done when:** standard done, with the profile's version pins.
+  - **Built in leg 195** (architecture.md "Built in step 68a"):
+    - `packages/data/src/reminders.ts`: `Reminder`, `ReminderChange`, `MAX_REMINDERS` (100), `REMINDER_TITLE_MAX` (200), `remindersOf(doc, now)`, `applyReminderChange`;
+    - `profile.ts`: the optional `reminders` field and the `reminder` edit; `source-removal.ts`: a removed source takes its reminders; exported from `@lablo/data` and `@lablo/data/client`;
+    - the backup: `check-backup`'s no-logins profile holds a reminder that must come through; `e2e/backup-api.spec.ts` (en) finds the two reminders' titles only inside the opened envelope, and the restore brings them back.
+    - No version bump: the profile stays at 9 and its version pins are unchanged.
+    - No UI and no app code yet (68b1 reads them), so no text-fit, no "press these keys" and no build size change.
+
+- [x] 68b. **Remind me.** Split in leg 195 into 68b1 and 68b2. **Done in legs 196–197** (PRs #232 and #233).
+  - "Remind me" on a future programme's details.
+  - An alert one minute before (Watch / Dismiss), while Lablo is open.
+  - A Reminders page to remove them, in a lazy file.
+  - **Done when:** standard done; e2e with the clock pinned.
+  - [x] 68b1. "Remind me" on a future programme's details, and the alert clock (one minute before, Watch / Dismiss, through 62a). **Done when:** standard done; e2e with the clock pinned. **Done in leg 196** (PR #232 as `1a3b187`).
+    - **Refined in leg 195 (while 68a's CI ran; the next leg checks it against the code first):**
+      - **Where:** only the guide's programme details (`programme-details.ts`, `ProgrammeDialog.tsx`). Search lists no programmes; 68d's matches will open the same dialog.
+      - **The button:** a programme to come (its `start` after now) gets `remind` as its first action, focused: "Remind me", or "Reminder set" when its reminder exists (leg 196: "Don't remind me" pushed "Close" to a second row in English; OK on "Reminder set" takes it out). The dialog stays open, and the label changes.
+        - `DetailsTarget` already holds `key`, `start`, `end` and `title` in the grid's minutes (after the tvg-shift), which is exactly a `Reminder`.
+        - `detailsActions(archive)` grows a "to come" case; its tests pin the orders.
+        - An add refused by the cap (`editProfile` answers `false` with 100 there) shows a line in the dialog: "You have 100 reminders. Remove one to add another." (en/ar).
+      - **Main's reminders:** a signal read once from the profile at start (`remindersOf(doc, Date.now())`), then set after each reminder edit.
+      - **The alert clock** (new `apps/tv/src/reminders/reminder-clock.ts`, main):
+        - one `setTimeout` for the soonest reminder's `start − 1 minute`, re-armed when the list changes and when the app comes back from hidden;
+        - at start-up, a reminder whose programme is already on air alerts at once: "… is on now";
+        - the alert goes through `alerts.show` (`ALERT_PRIORITY.normal`, id `reminder:<key>:<start>`, `until` = the programme's end);
+        - words: "Starting in 1 minute" or "On now", then the title and the channel's name (`itemsByKey` at alert time);
+        - buttons: "Watch" (when the channel is found) and "Dismiss";
+        - any answer but `replaced` removes the reminder (proposal: a reminder alerts once);
+        - Watch plays the channel through the live path (parental locks as for any play, over the player too).
+      - **Tests:** the clock's unit tests with a fake timer (fire, re-arm, on air at start, past ones never, hidden and back); the dialog's actions; e2e en/ar with `page.clock` (OK on a programme to come, Remind me, a jump to a minute before, the alert, Watch plays it; Dismiss removes it); text-fit for the dialog's new button and the alert's words (both sizes); mutation.
+      - **Size:** main.js has about 57 KB left; the clock and its words fit.
+    - **Checked in leg 196 (against the code, before building):**
+      - **Watch needs the channel's place, not only its item:** `itemsByKey` gives a `CatalogItem` with no category or chunk, and `live.playKept(null, …)` would read "All channels" chunk by chunk from row 0 (up to 400 chunks at 200k). So a new query call, **`located({ key })`**, gives the channel's place and item as `numbered` does (`ItemRef` + `item`; `null` when no catalog holds it, or it is locked now: `items` gives `null` for a locked one). No source list, unlike `numbered`: a removed source's catalog is gone with its reminders, and main would need core's `keySource`, whose search.ts put 11 KB of typed-array polyfills into main.js. Watch hands it to **`live.playFound`**, the search's path: the channel's group shown, its row focused and played (a hidden one plays over the list).
+      - **The player:** `show` does nothing while the player is open, so Watch closes it first (a channel or a movie: the movie's place is kept as on Back), unless it already plays that channel live, when Watch only ends the alert. The player then opens over the screen on top, as from the search (Back returns there).
+      - **A reminder whose channel isn't found at alert time** (gone, or locked now) **doesn't alert, and goes:** an alert would show a locked channel's programme to whoever is watching. This replaces 68a's "the alert then has no Watch", so an alert always has two buttons: "Watch" and "Dismiss".
+      - **The words are fixed when the alert is queued** (the card must not change while it shows): the title "Starting in 1 minute" before the start, else "On now"; the message names the title, the channel and the times ("{title} on {channel}, {times}."; with no title, "A programme on {channel}, {times}.").
+      - **One rule for every late case:** each arm takes the soonest reminder not handled in this run; when its minute (start − 1) has come and its programme hasn't ended, it alerts at once (at start-up, back from hidden, a late timer), else one timer until then. A hidden app clears the timer; visible or a relaunch arms again.
+      - **Main's list:** a store (`apps/tv/src/reminders/reminder-store.ts`) read from the start's profile, changed at once in main by the worker's own `applyReminderChange` (so the dialog's label changes without a wait), then the edit sent, then read again from the profile after the last edit's answer (a source's removal drops its reminders in the worker).
+      - **The clock starts with the live screen** (`showLive`); onboarding has none. The gate holds alerts as for any alert (62a).
+    - **Built in leg 196** (architecture.md "Built in step 68b1"):
+      - `apps/tv/src/reminders/`: `reminder-store.ts` (main's list), `reminder-clock.ts` (the alert clock and its words), `reminder-watch.ts` (Watch);
+      - the details' `remind` action (`DetailsTarget.coming`, `DetailsReminders`, `full`, `actions()`, `reminded()`), the guide's `reminders` option, `ProgrammeDialog`'s label and the cap's line;
+      - the query worker's `located` (and `DataEngine.located`); `applyReminderChange` exported from `@lablo/data/client`;
+      - en/ar words: `details.remind`, `details.reminded` ("Reminder set" / "تم ضبط التذكير"), `details.remindersFull`, `reminder.*`.
+      - **Calls (reversible):** "Reminder set" instead of "Don't remind me"; a channel not found at alert time (gone or locked now) gives no alert and takes the reminder out; `closed` (dispose) keeps the reminder; Watch over the player playing that very channel live changes nothing.
+  - [x] 68b2. The Reminders page, in a lazy file, to see and remove them. **Done when:** standard done; its size in the row. **Done in leg 197** (PR #233 as `df8e25f`).
+    - **Refined in leg 197 (before building):**
+      - **Where: Settings › "Reminders"**, a row after "Channels" (the viewer's own lists: groups, channels, reminders), there only when main gives the reminders (as every optional row).
+        - **The lazy file is settings.js:** `APP_LAZY` already gives it everything under `apps/tv/src/settings/`, with the loader, the loading screen and a budget (154.5 of 200 KB). A file of its own would need a second loader, loading screen and budget line for about 5 KB.
+        - **Not the guide:** it has one zone (the grid) and no header row to hold a button. **Not the live header:** its six buttons fill it. **Not Home:** its shelves are poster tiles, and 68e gives Home "Coming up for you".
+        - The guide's details stay the way to add one, and to take one programme's out.
+      - **The page** (`settings/reminders-page.ts`, `RemindersPage.tsx`; screen `reminders`, zone `rows`):
+        - a header "Reminders", a line under it ("Lablo reminds you a minute before each programme, while it is open. Press OK on one to remove it."), then the rows;
+        - **no reminders:** the line says "You have no reminders. In the guide, open a programme to come and choose "Remind me"." and no list;
+        - while the names are read, a spinner; a failed read: "Couldn't read your reminders."
+      - **A row:** the title on top (no title: "No title"), and under it "{channel} · {day} · {start} – {end}" (Arabic "… من {start} إلى {end}": the catalog test wants Arabic words in every Arabic string): the day as the details dialog writes it (`i18n.date(…, 'day')`), the times in the TV's format (`i18n.time`).
+        - **The channel's name:** the stored sources' `itemsByKey` for the page's keys (at most `MAX_REMINDERS` 100 = `KEY_BATCH`, so one call), read when the page opens and again when a key it hasn't read comes in.
+        - **A channel the worker doesn't give is left out:** gone from the catalog, or locked now. A locked channel's programme must not show to whoever is watching (68b1's alert rule), and the worker can't tell the page which of the two it is. The alert clock drops such a reminder at its minute anyway (68b1), and an ended one leaves the profile at the next edit. Each opening reads again, so an unlock shows them.
+      - **The rows are main's list:** the page reads the store's `list` (passed to settings.js with `remove`), minus the ones ended at now's minute, in its order (by start, then key).
+        - So a removal shows at once, and so does an alert answered while the page is open (Watch, Dismiss and a timeout take one out).
+        - The zone follows the count. The focus stays on its index, clamped: on the row that takes the removed one's place.
+      - **OK on a row:** a dialog (screen `reminder-menu`, zone `actions`): the title, the row's line, "Remove reminder" (focused) and "Cancel".
+        - "Remove reminder" goes through the store's `remove` (main's list at once, then the profile), so the alert clock and the details' label follow. The dialog closes.
+        - "Cancel" or Back closes it. A dialog whose reminder went meanwhile (its alert answered) removes nothing and closes.
+      - **Not in this step:** "Remove all" (68e's automatic adds may want it), and Watch for one on air (its alert already offers Watch).
+      - **Tests:**
+        - unit: the page's rows (order, ended ones out, not found, locked left out, no title), the read (one batch, the stored sources, a failed read, a read after a new key, a closed page drops the answer), OK's dialog, remove and cancel, the focus clamped, the zone following the list; the Settings rows (`items` with and without the option; the two `SETTINGS_ITEMS` pins);
+        - e2e en/ar `e2e/reminders-page.spec.ts`: two reminders made in the guide; the page lists both in order with title, channel, day and times; Cancel keeps one; "Remove reminder" takes it out of the page and the profile, the focus on the other; a jump to a minute before the removed one's start brings no alert; the last removal shows the empty line;
+        - text-fit: the page with a row, its dialog, and empty, at both sizes (Settings' loop makes one in the guide first);
+        - mutation with the list written first.
+      - **Size:** settings.js +about 5 KB (154.5 of 200); main.js only the option's wiring.
+    - **Built in leg 197** (architecture.md "Built in step 68b2"):
+      - `apps/tv/src/settings/reminders-page.ts` (the page's state: rows from main's list and the names, the dialog), `RemindersPage.tsx` (the rows drawn with the channels' row CSS: no CSS changed);
+      - the Settings row `reminders` after `channels` (`settings-items.ts`), its page in `settings-state.ts` (option `reminders`, main's store) and `SettingsScreen.tsx`; main passes its store;
+      - en/ar words `settings.reminders`, `settings.remindersHint`, `reminders.*`.
+      - **Calls (reversible):** the row in Settings; a channel not found is left out, not shown as "not found"; the dialog's "Remove reminder" is focused; no "Remove all".
+      - **Mutation:** 54/54 on the final code (`artifacts/mutate68b2-list.md`; the dialog's `row === undefined` check survived as redundant and went). **Sizes:** settings.js 154.5 → 159.1 KB, main.js Tizen 449.1 → 449.6 (the English words), webOS 435.3 → 435.9, ar.js 53.4 → 54.1, workers unchanged. No row or list CSS changed (the channels' row classes), so no `verify:engines` run.
+
+- [x] 68c. **The guide scan.** **Done in leg 198** (PR #234 as `004527f`).
+  - `scanGuide(terms)` in core, run by the extras worker in chunks, over every guide's current generation.
+  - Cached per text and generation.
+  - **Done when:** standard done; the bench at scale is in the row.
+  - **Refined in leg 198 (before building), against 62b's code:**
+    - **What 62b left:** the walk (`walkGuides`: chunks of 100 buckets, the meta read in each chunk's transaction, restarts, the busy throttle), the stand-in `scan({ query })` answering counts only, the engine's `scanGuides`, the hook's counts, `e2e/extras.spec.ts` and the bench (`test/guide-scan-150mb.media.test.ts`: one pass, 668,536 programmes, about 1.2 s on the desktop, 2.6 s on CI, budget 30 calibrations).
+    - **The gap 62b didn't cover:** the scan reads guide channels (XMLTV ids), but a match is only useful as a live channel: one guide per channel (`combineEpgMatches`), its tvg-shift and its guide's offset, and not locked. That table lives in the query worker (`epgLinks`, `shiftOf`, the lock view). So 68c answers live channels' programmes, and 68d is only the page.
+    - **Core, `packages/core/src/guide-scan.ts`:** `scanGuide(terms, { from, max })`, a visit for `walkGuides`:
+      - **several texts in one pass:** each title goes through `normalizeName` once, then every text's words are looked for (the AND words of search: every word somewhere in the title, as `searchTerms` splits them). 68e's switched-on texts after a refresh cost one pass, not ten. A text with no words finds nothing.
+      - titles only (PLAN-2 §6.7); an empty title is skipped; a programme ended by `from` (guide minutes) is skipped;
+      - **bounded:** per text, the `GUIDE_SCAN_MAX` (500) soonest by start, then channel (a total order inside a guide, so Chromium 68's unstable sort can't reorder), kept by sorting and cutting at twice that; `capped` says more matched;
+      - `GuideMatch` `{ channel, start, end, title }`, in guide time (no shift).
+      - It imports `searchTerms` from search.ts and `normalizeName`: both use typed arrays (`normalize.ts` its `Uint16Array` buffer), so it belongs in workers only, never main.
+    - **The walk** (data `guide-scan.ts`): a visit may say `skip`: nothing of that generation is read, and its `end()` answers at once.
+    - **The extras worker, `scan({ texts, at? })`** (replaces the stand-in):
+      - at most `SCAN_TEXTS_MAX` (10, 68d's limit) texts;
+      - `from` is the scan's minute less `SCAN_SHIFT_MARGIN` (36 h: a tvg-shift is at most 24 h, a guide's offset at most 12 h), so nothing still to come on a shifted channel is dropped;
+      - **the cache, per text and generation:** keyed by the text's words (sorted: "b a" and "a b" share), then per guide: its generation, its `from`, its matches and `capped`. Reused while the guide's generation is the same and its `from` is not later than the scan's (a clock set back scans again); a pass reads only the texts not cached for that generation, and a guide cached for every text is not read at all. At most `SCAN_CACHE_TEXTS` (16) texts, the least recently asked dropped; a guide gone is dropped from a text's entry at its next scan.
+      - the answer: per text, its guides in rank order `{ epgSrc, gen, matches, capped }` (matches filtered again by this scan's `from`), and the counts: programmes and buckets read, restarts, guide passes answered from the cache (`cached`).
+    - **The query worker, `programmeMatches({ scans, at? })`:** for each text, each guide channel's matches go to the live channels it feeds now (`epgLinks`, only when the link's generation is the one scanned: a refresh between the two workers leaves that guide out until both have it), shifted (`shiftOf`), ended ones left out (`end` at or before `at`'s minute), gone or locked channels left out (`refOfKey` and the lock view's category and channel checks, as `itemsByKey` does), sorted by start then key, at most `PROGRAMME_MATCHES_MAX` (500) with `capped`. One pass over the links per call, only when something matched. A match is `{ key, start, end, title }`: a `Reminder`'s shape, so 68e adds them as they are, and 68d's details take them as a `DetailsTarget`.
+    - **The engine, `guideMatches(texts, cancel?)`:** the scan, then the query worker's matches; answers per text `{ text, matches, capped }`. `scanGuides` stays (the counts).
+    - **Test hook:** `scanGuides(text)` gives the counts (plus `cached`); `guideMatches(text)` gives the live matches and `capped`.
+    - **Tests:** core's scan by fixture oracles and fast-check (a naive matcher over random titles, several texts against one at a time, the cap against a full sort); the walk's `skip`; the service's cache (same generation, a refresh of one guide, a later and an earlier `from`, LRU, a gone guide, the texts' limit); the query worker's map (shifts, offsets, links' generations, locks, gone channels, the cap); the engine; e2e (`extras.spec.ts`: the scan's matches equal the page's own count of the store, an English and an Arabic text, and the live matches agree with the store's channels); the bundled worker in Chromium 68; mutation with the list written first.
+    - **The bench:** one text cold, ten texts in one pass cold, and a cached scan, at the scale fixture; the single text's budget stays calibrated (30), the ten texts' and the cached figures go in the row.
+    - **No UI:** no text-fit, no keys list. The extras worker's budget: 32.7 of 150 KB.
+  - **Built in leg 198** (architecture.md "Built in step 68c"):
+    - core `guide-scan.ts` (`scanGuide`, `guideScanTerms`, `GUIDE_SCAN_MAX`, `GuideMatch`); the walk's `skip` and `GuidePass.updatedAt`; `extras-service.ts`'s `scan({ texts, at })` and its cache (`SCAN_TEXTS_MAX` 10, `SCAN_CACHE_TEXTS` 16, `SCAN_SHIFT_MARGIN` 36 h); `query-service.ts`'s `programmeMatches` (`PROGRAMME_MATCHES_MAX` 500, `ProgrammeMatch`); the engine's `guideMatches`; the hook's `scanGuides` (+`cached`) and `guideMatches`.
+    - **Changed from the refine:**
+      - the cache names a generation by its number **and its commit time** (`EpgMeta.updatedAt`): a guide deleted (a source removed, or the guides dropped for room) and stored again restarts at generation 1, so the number alone would serve the old guide's matches;
+      - `searchTerms` stays in search.ts: `normalize.ts` has its own typed array, so moving it spares nothing;
+      - no prune of gone guides from the cache (memory only, bounded by the 16 texts; a gone guide is never answered, the walk lists only stored ones).
+    - **Calls (reversible):** titles only (not sub-titles); a word anywhere in the title, as the search (so "real" finds "surreal"); 500 kept per text and guide and per text after the map; hidden channels stay (the search finds them too).
+
+- [x] 68d. **The My teams page.** Split in leg 199 into 68d1 and 68d2. **Done in legs 199–200** (PRs #235 and #236).
+  - Add up to 10 texts with the app's keyboard.
+  - Matches are grouped by day. OK opens the programme's details: Watch live / Start over / Remind me.
+  - In a lazy file.
+  - **Done when:** standard done.
+  - **Refined in leg 199 (before building), against 68b2's page, 68c's `guideMatches`, the guide's details and the channel editor's form:**
+    - **Split in two legs:**
+      - **68d1: the texts and the pages.** The profile's texts, Settings › "My teams" (the texts, each with what the guides hold for it), the add dialog with the app's keyboard, and one text's page: its matches by day and "Stop following".
+      - **68d2: OK on a match.** The guide's details dialog with Watch live / Start over / Remind me, and the live path that starts a found channel over from its archive.
+    - **Where: Settings › "My teams"**, a row after "Reminders", in settings.js:
+      - `APP_LAZY` already gives settings.js everything under `apps/tv/src/settings/` (159.1 of 200 KB). A file of its own would need its own loader, loading screen and budget line.
+      - Not the live header (its six buttons are full), not the guide (one zone, no header row), not Home (68e gives it "Coming up for you", which can open this page through `settings.use`).
+    - **The texts: the profile's optional field `follows`** (`packages/data/src/follows.ts`; no version bump, the pins stay at 9):
+      - `Follow` is `{ text }`, an object so that 68e can add its switch without a new shape;
+      - at most `MAX_FOLLOWS` (10, the scan's `SCAN_TEXTS_MAX`: a test pins them equal); a text at most `FOLLOW_TEXT_MAX` (40) code units, as a list's name;
+      - `followText(text)`: trimmed, each run of spaces one space, cut without half a surrogate pair; `''` refused;
+      - in the order added. A text equal to one there (after `toLowerCase`) writes nothing, and so does an add at 10;
+      - edits `{ kind: 'follow', change }` with `{ op: 'add', text }` and `{ op: 'remove', text }`; an edit that changes nothing writes nothing;
+      - **not a source's:** a source's removal keeps them;
+      - **the backup:** the document goes whole; `check-backup`'s no-logins profile holds a text that must come through (`KEPT_MARKERS`); the "no plaintext" e2e (`e2e/backup-api.spec.ts`, en) adds two texts: they join the needles, and the restore brings them back;
+      - a text of punctuation only has no words and finds nothing. Telling it apart needs core's search.ts (typed arrays: never main or settings.js), so the page just says nothing is to come.
+    - **Page 1, `follows`** (`settings/follows-page.ts`, `FollowsPage.tsx`; one zone `rows`):
+      - header "My teams", a line under it: what the page does, or with no texts how to start;
+      - **row 0 "Add a team or show"**, always first. Under it: "Up to 10"; at 10, "You follow 10. Stop following one to add another." and OK does nothing;
+      - **a row per text**, in the profile's order: the text (data: `dir=auto`, `translate=false`) and under it "Looking in the guides…", "{n} to come · next {day} {time}", "Nothing to come in the guides", "Over {n} to come: add a word" (`capped`) or "Couldn't look in the guides";
+      - **reads at each opening:** the profile, then one `guideMatches` for every text (the cache makes it cheap). An added text scans again (the others come from the cache). A read for a closed page is dropped.
+    - **The add dialog, `follow-add`** (as the channel editor's rename form: `createTextEditor`, `TextField`): title "Add a team or show", a line ("Lablo lists the programmes to come whose titles hold every word."), the field, "Follow" and "Cancel":
+      - empty after trimming: "Type a word or a name.";
+      - a text followed already: the dialog closes and that text's row is focused;
+      - added: the profile's edit, the dialog closes, the new row is focused and the page scans again;
+      - a failed edit: "Couldn't save it. Try again." An edit answering `false` (the profile changed under it) reads the texts again and closes.
+    - **Page 2, `follow`** (one text; one zone `rows`):
+      - the header is the text (data); the line under it: "{n} programmes to come", "Nothing to come in the guides for these words.", or "Over {n} to come. Add a word to narrow it.";
+      - **row 0 "Stop following"**: takes the text out (no question: adding it back is quick), back to page 1 with the focus on the row that takes its place;
+      - **rows 1… the matches by day**, in the worker's order (start, then channel key). A row: a day column, then the title (data; "No title") over "{channel} · {start} – {end}". **The day column names the day only on its day's first row** ("Today", "Tomorrow", else `i18n.date(…, 'day')`, by the TV's local day), so the days read as groups;
+      - the focus starts on the first match, or on "Stop following" when there is none;
+      - **names:** `itemsByKey` over the text's channel keys, `KEY_BATCH` (100) a call. A match whose channel the worker doesn't give (gone, or locked now) is left out, as on the Reminders page. A spinner while they are read;
+      - the page uses page 1's answer: no scan of its own; it doesn't tick while open (a programme ending while it shows stays until the next opening);
+      - **OK on a match does nothing in 68d1** (68d2 opens the details).
+    - **CSS:** a match row is the channels' row (`groups__row`) with a day column: new `follows__*` classes, so `pnpm verify:engines --self-test --engine chrome68` runs before CI.
+    - **en/ar words:** `settings.follows` ("My teams" / "فرقي") and its hint, and `follows.*`. No team, league or broadcaster names (68f's rule): the e2e and fixtures use the mock's titles ("Clock and Tone", "نشرة الاختبار المسائية").
+    - **Tests:**
+      - unit: `follows.ts` (the text's rules, the cap, the order, the profile's edit, `MAX_FOLLOWS === SCAN_TEXTS_MAX`), the query worker's edit over RPC, `check-backup`; page 1 (the rows' lines, the reads, a read for a closed page, the cap, the add: empty, followed already, added, failed, `false`), page 2 (the day groups by local day, today and tomorrow, names in batches, left out, the focus, Stop following); the views; the Settings pins (`SETTINGS_ITEMS`, the rows with and without the option);
+      - e2e en/ar `e2e/follows.spec.ts`: empty; add "clock" with the keyboard; its row's count equals `__LABLO_TEST__.guideMatches('clock')` less the channels left out; page 2's rows by day with the channels' names; an empty text's error; a text followed already; Stop following; the profile holds the texts;
+      - text-fit: page 1 with texts, the add dialog with its error, page 2 with matches and empty, at both sizes;
+      - mutation with the list written first.
+    - **Size:** settings.js about +8 KB (159.1 of 200); main.js the English words and the option's wiring.
+  - [x] 68d1. The texts in the profile (`follows`), Settings › "My teams" with the add dialog (the app's keyboard), and one text's page: its matches by day and "Stop following". **Done when:** standard done. **Done in leg 199** (PR #235 as `4c41304`).
+    - **Built in leg 199** (architecture.md "Built in step 68d1"):
+      - data: `packages/data/src/follows.ts` (`Follow`, `FollowChange`, `MAX_FOLLOWS` 10, `FOLLOW_TEXT_MAX` 40, `followText`, `sameFollow`, `followsOf`, `applyFollowChange`), `profile.ts`'s `follows` field and `follow` edit, exported from `@lablo/data` and `@lablo/data/client`; `check-backup`'s kept text; `e2e/backup-api.spec.ts`'s two texts (needles, restore);
+      - the page: `settings/follows-page.ts` (the texts, the scans, the add dialog, a text's page, Stop following), `FollowsPage.tsx`, settings.css's `follows__match`/`follows__day`/`follows__body`; the Settings row `follows` after `reminders` (option `follows: { engine }`, main passes `dataEngine()`); en/ar words `settings.follows*`, `follows.*`;
+      - **changed from the refine:** Stop following focuses the row that takes the text's place even when Back left the page before the edit landed (mutation found the "focus where Back took it" rule left a stale row); with no matches the names' read is skipped by its own loop (a redundant check went).
+      - **Calls (reversible):** the row in Settings; "My teams" / "فرقي"; texts in the order added, equal ignoring case; a text of punctuation only is kept and finds nothing; no question before Stop following; a text's page doesn't tick while open.
+  - [x] 68d2. OK on a match: the details with Watch live / Start over / Remind me. **Done when:** standard done. **Done in leg 200** (PR #236 as `cfef692`).
+    - **Refined in leg 200 (before building), against the guide's details, the live path and main's hosts:**
+      - **The dialog is the guide's** (`createDetails` and `ProgrammeDialog`, both in main.js already: settings.js pays only the page's wiring), with **its own screen id**: `createDetails` takes an `id` option (default `programme`), and the page pushes `follow-programme` (`FOLLOW_DETAILS`, in `FOLLOW_SCREENS`). LiveApp checks the settings screens before the guide, so the settings screen paints it: `FollowsPageScreen` draws the text's page with `ProgrammeDialog` over it.
+      - **The buttons, by the match at OK's minute** (the page doesn't tick: the clock is read at OK):
+        - **to come** (starts after now): "Remind me" (focused; "Reminder set" once set), "Watch the channel", "Close";
+        - **on air**: "Watch live" (focused), "Start over" when the channel's archive holds it from its start (`canWatchFromStart` on the channel's `CatalogItem`: the page keeps the items its names' read gives, not only the names), "Close";
+        - **ended meanwhile** (it ended while the page showed): as the guide's past programme: "Watch from the start" when the archive holds it, "Watch the channel", "Close";
+        - **never "Guide channel"**: that's the guide's repair tool. `detailsActions(archive, remind, map, onAir)` drops it when the dialog has no `map`; the guide always passes one, so its orders stay.
+        - New actions `live` and `startOver`, worded `player.watchLive` / `player.startOver` (the guide's now menu's): no new words.
+      - **While its read is out:** as in the guide: the title, the channel's name (no number: a match has no list place), the day, times and length at once, a spinner until `programme({ key, start })` answers (counted in the page's `pending`).
+      - **Main's hosts** (the `follows` option grows): `reminders` (the guide's `has`/`toggle` on main's store, one object for both) and `watch(key, programme | null)`: the channel by `located({ key })` (null: gone or locked now, nothing plays), then `watchReminder`'s path with `live.playFound(found, programme)`.
+      - **The live path:** `playFound(found, programme?)` hands the programme to `playIn`, whose `options.play(row, programme?)` main maps to `player.catchup(index, programme)` (start over: the archive from the programme's start, as the guide's now menu) or `player.show(index)`. A channel of a hidden group plays over the list (`playOver`) **live**: no catch-up there (proposal).
+      - **After Watch / Start over:** the dialog closes first; the player opens over "My teams" (as from the search); Back from it returns to the text's page, the focus on the match.
+      - **Edge:** OK on a match while "Stop following" is out does nothing (its answer pops the text's page).
+      - **Tests:** unit: `detailsActions` (the on-air orders, no `map`), `createDetails` (`id`, `live` → `watch`, `startOver` → `fromStart`); the page (the three cases at OK's minute, Start over only with the archive, the items kept, the host's calls, nothing while Stop is out, the read counted, dispose); the view (the dialog over the text's page); live-state's `playFound` with a programme (shown category and hidden group); main's mapping by the e2e. e2e en/ar in `e2e/follows.spec.ts`: a match to come (Remind me → "Reminder set" and the profile's reminder; Watch the channel plays it, Back on the text's page), an on-air match on the catch-up channel (Start over plays the archive from the programme's start). Text-fit: the dialog to come and on air, both sizes. Mutation with the list written first.
+      - **Size:** settings.js about +2 KB (171.4 of 200), main.js the `play` option's programme.
+    - **Built in leg 200** (architecture.md "Built in step 68d2"): as refined. `createDetails`'s `id`, `detailsActions(archive, remind, map, onAir)`, actions `live`/`startOver`; the page's `host` (`FollowsHost`: `reminders`, `watch(key, programme)`), `textScreen`, `details`, `FOLLOW_DETAILS`; `playFound(found, programme?)` and `play(row, programme?)`; `foundOf` in reminder-watch.ts; `archiveDays`/`canWatchFromStart` take any `{ item }`. Text-fit looks at the first match's details (on air or to come by the clock) at both sizes; the e2e checks both cases at normal size. **Mutation:** 37/37 unit, 6/6 e2e. **Sizes:** settings.js 171.4 → 172.2 KB, main.js Tizen 451.8 → 452.4, webOS 438.0 → 438.7.
+
+- [x] 68e. **Remind me of all.** Split in leg 201 into 68e1 and 68e2. **Done in legs 201 and 202** (PR #237 as `797807a`, PR #238 as `01830cb`).
+  - A switch for each followed text that adds reminders for new matches after each guide refresh.
+  - A Home shelf, "Coming up for you".
+  - **Done when:** standard done.
+  - **Refined in leg 201 (before building), against follows.ts, reminders.ts, main's reminder store and alert clock, the refresh schedule, the My teams page and Home:**
+    - **Split in two legs:**
+      - **68e1: the switch and the adds.** The follow's switch, the automatic adds (one edit), the memory of removed ones, and main's runs.
+      - **68e2: the Home shelf "Coming up for you".** Home's shelves are poster and channel tiles read at each opening; a programme shelf needs its own tile, read and OK path (the details over Home). Its own leg.
+    - **The switch: `Follow.remind`** (follows.ts; still no version bump, the pins stay at 9):
+      - `{ text, remind?: true }`: absent is off, the default. `followsOf` keeps `remind` only when it is `true`.
+      - the edit `{ op: 'remind', text, on }`: the stored text's switch set. A text not there, or a switch already so, writes nothing.
+      - Stop following takes the text and its switch.
+      - **Turning it off stops the adds; the reminders it added stay** (call, reversible): the Reminders page lists them, each removable. Taking them out would need each reminder to name the text that added it.
+    - **Where: a row on the text's page**, before "Stop following":
+      - row 0 "Remind me of all", its value ("On" / "Off") beside it, and a line under it (off: what it does; on: when it adds; a failed edit: "Couldn't save it. Try again.");
+      - row 1 "Stop following", the matches from row 2. OK flips the switch. The focus still starts on the first match (with none, on the switch);
+      - drawn as the parental page's locked-group row (`groups__top` with `settings__value`): no new CSS, so no `verify:engines` run.
+    - **What an add takes** (decided in the data layer, so the worker's own copy of the profile decides):
+      - each match whose alert minute is still ahead: it starts more than `REMINDER_AUTO_AHEAD_MS` (60 s) after now, the alert clock's `REMINDER_LEAD_MS` (a test pins them equal). A match on air, or starting within the minute, is left: its reminder would alert at once;
+      - not reminded already (the same key and start: the stored one is kept as it is);
+      - not taken out before (below);
+      - soonest first, until `MAX_REMINDERS`.
+    - **One edit for many:** `{ op: 'auto', reminders, now }` (reminders.ts): one write for every match added; `null` (nothing written) when none was. The worker sorts what it is given. Main sends the soonest `MAX_REMINDERS + MAX_REMINDER_SKIPS` (200) distinct ones: more could never be added.
+    - **A reminder taken out is not added back** (else each guide refresh would bring back what the user removed): the profile's optional field `reminderSkips`, each `{ key, start }`, in the order taken out, at most `MAX_REMINDER_SKIPS` (100; past the cap the one taken out first goes; built so in leg 201: "the soonest goes" would drop the one just taken out):
+      - a remove that wrote, of a programme whose alert minute is still ahead, keeps its skip. The alert's own removal comes at the alert minute: no skip;
+      - an add that wrote (the user's "Remind me") takes its skip out: the user asked again;
+      - a skip goes once its programme's alert minute has come (no add can take it then), with any reminder edit that writes;
+      - a source's removal drops its skips (`removeSourceFromProfile`), as it drops its reminders;
+      - the backup: the document goes whole. `check-backup`'s no-logins profile gets a skip and a `remind` that must come through (`KEPT_MARKERS`). Neither holds text, so no new "no plaintext" needle.
+    - **Main's runs** (`apps/tv/src/reminders/follow-reminders.ts`, `createFollowReminders`):
+      - a run reads the profile, takes the texts with the switch on (none: nothing scans), asks one `guideMatches` for them, and hands the candidates to `reminders.addAll`. The store sends the edit, then reads the reminders again as after its other edits. Nothing shows before the worker answers: only it knows the skips;
+      - **after a refresh pass swapped a guide or a catalog in** (the schedule's `onGuides` and `onCatalog`: a new channel can carry matches);
+      - **when a switch turns on** (the page's host: `remindAll()`);
+      - **once after the start's first paint**, with the extras worker: a run that failed, or room freed under the cap, catches up;
+      - one at a time: a run asked while one runs makes one more after it. A failed scan or edit is logged; the next trigger tries again.
+    - **The page** (settings.js): `texts` carries `remind`; the switch's edit is guarded as Stop's (`saving`; an answer `false` reads the texts again; a failure shows on its own row: `FollowProblem` `'remind'`); off to on calls `host.remindAll()`. The row shows no count of the reminders made (main's store doesn't count per text).
+    - **Not in 68e1:** a "full" line when `MAX_REMINDERS` stops the adds (the Reminders page shows them, and the details' "Remind me" says so); "Remove all" on the Reminders page.
+    - **Tests:**
+      - unit: follows.ts (`remind` read and kept, the edit, the profile's edit); reminders.ts (`auto`: the minute ahead, the stored kept, skips, the cap, the order, nothing written; the skips: a remove ahead keeps one, none at the alert minute, an add takes it out, past ones go, the cap; `REMINDER_AUTO_AHEAD_MS === REMINDER_LEAD_MS`); source-removal; check-backup; the store's `addAll`; follow-reminders.ts (no switch, no scan; the candidates; the 200; one at a time; failures); the page (row 0, the flip, `false`, a failure, `remindAll` only off to on, the rows moved down one); the view;
+      - e2e en/ar (`e2e/follows.spec.ts`): a programme to come followed (as in 68d2), the switch turned on: the profile's reminders are its matches; one taken out on the Reminders page: its skip is stored, and a run (`__LABLO_TEST__.remindFollows()`, as after a refresh) leaves it out; a restart with the switch stored on and no reminders adds them (the start's run);
+      - text-fit: the text's page with the switch on and off, both sizes;
+      - mutation with the list written first.
+    - **Size:** settings.js about +1 KB (172.2 of 200); main.js the runner and the store's `addAll`, about +1.5 KB (452.4 of 500).
+  - [x] 68e1. The switch "Remind me of all" on a text's page, the automatic adds (one edit, the minute ahead, the cap), the removed ones kept out, and main's runs. **Done when:** standard done. **Done in leg 201** (PR #237 as `797807a`).
+    - **Built in leg 201** (architecture.md "Built in step 68e1"): as refined, with two changes: the skips keep the order taken out (past the cap the one taken out first goes, not the soonest, which could be the one just taken out); with no match the text's page focuses the switch. `Follow.remind` and `{ op: 'remind' }`; `{ op: 'auto' }`, `reminderSkips`, `reminderSkipsOf`/`reminderSkipsAfter`, `REMINDER_AUTO_AHEAD_MS`, `REMINDER_AUTO_MAX`, `MAX_REMINDER_SKIPS`; the store's `addAll`; `follow-reminders.ts` (`createFollowReminders`, `followCandidates`); main's runs after `onGuides`/`onCatalog`, from the page's `host.remindAll` and after the start's first paint; `__LABLO_TEST__.remindFollows()`. **Mutation:** 63/63 unit, 3/3 e2e. **Sizes:** settings.js 172.2 → 172.8 KB, main.js Tizen 452.4 → 455.3, webOS 438.7 → 441.6, query worker 112.6 → 114.0.
+  - [x] 68e2. The Home shelf "Coming up for you". **Done when:** standard done. **Done in leg 202** (PR #238 as `01830cb`).
+    - **To refine first (leg 201's notes):** what it lists (the reminders to come, soonest first? or the followed texts' matches, merged by start?); its tile (Home has poster tiles 184x276 and channel tiles 264x148; a programme needs its channel's logo or name, its title, day and time); OK (the guide's details over Home under their own id, as 68d2 over My teams; or the text's page); read at each opening, as the other shelves; where it sits (first?); hidden with nothing to list.
+    - **Refined in leg 202 (before building), against `home-state.ts`, `HomeScreen.tsx`, `home.css`, `Tile`, main's reminder store, `programme-details.ts`, `ProgrammeDialog.tsx`, `follows-page.ts` (68d2's reuse), LiveApp's screen branch and `e2e/text-fit.ts`:**
+      - **What it lists: main's reminders** (`reminders.list`), not the followed texts' matches (call, reversible):
+        - those not ended at the read's minute, in the store's order (start, then key), whose channel the query worker still gives (the stored sources' `itemsByKey`, `live`, one call: at most `MAX_REMINDERS` 100 keys = `KEY_BATCH`); gone or locked now: left out, as on the Reminders page; at most `HOME_SHELF_MAX` (20);
+        - **why not the matches:** a scan at each opening would hold Home's loading (the first scan of a big guide takes seconds on a TV, PLAN-2 §6.7's risk; the scan pauses while keys go down), and the matches can't arrive later without the shelves jumping under the focus. "Remind me of all" (68e1) already turns a followed text's matches into reminders, so a text with its switch on fills the shelf.
+      - **Where: the first shelf**, above "Continue watching" (`SHELF_ORDER`: `coming`, continue, channels, movies, series): it is the one that runs out of time. Hidden with nothing to list, so a Home with no reminders is as before (no existing e2e moves). The first read focuses it (`apply` focuses the first shelf shown).
+      - **The tile: the channel tile's size** (264 x 148; `CHANNEL_TILES` 6 in view; the shelf 204 px as "Recent channels"), `Tile` with:
+        - the image: the channel's logo whole (`contain`) above a two-line caption (`home__programme`: padding under it `calc(var(--line-height-label) + var(--line-height-caption) + 16px)`, so Larger text keeps it clear); the logo goes through Home's poster loader as the other shelves' images;
+        - without a drawn logo (none, not asked yet, or failed): the channel's name at the top (`badge` slot, one line, cut with an ellipsis: the provider's text, `dir=auto`, `translate=false`);
+        - the caption's title: the programme's title (the provider's, one line, cut);
+        - the caption's line, our words only, never cut: "{day} {time}" with the day "Today" / "Tomorrow" (68d1's words) or the weekday's long name (a reminder lives at most the guide's 7 days; the date's 'day' form, "الثلاثاء، 3 نوفمبر", is too long for 232 px at Larger text); "On now" (68b1's `reminder.onNow`) once it has started. Drawn from the live clock's minute (`clock`), so it follows the minute without a read.
+      - **OK on a tile: the guide's details over Home**, under their own id (`HOME_DETAILS` `home-programme`; LiveApp paints Home for it, as 68d2's `follow-programme` paints My teams), no "Guide channel", the buttons by the clock at OK: to come "Remind me"/"Reminder set" (focused), "Watch the channel", "Close"; on air "Watch live", "Start over" (`canWatchFromStart` on the channel's item), "Close"; ended meanwhile, the past programme's. Watch, Watch live and Start over go to main's `watch(key, programme | null)` (68d2's host function, shared: `located`, then `live.playFound`): the player over Home, Back returns to Home. Nothing plays when the channel is gone or locked now.
+      - **Read again:** with every shelf at each opening and on a catalog swap; **"Coming up for you" alone whenever main's list changes while Home is open** (an alert's minute takes one out, "Reminder set" in the dialog over Home, "Remind me of all"'s adds), also under the dialog or the player; and after a load if the list changed while it read. The focus stays on its programme (its key and start) when the shelf still has it, else on its place; its shelf gone, the first shelf's first tile. A ready or empty Home reads it (an empty Home can gain it); loading or failed: the load reads it.
+      - **Main.js:** Home is in main (455.3 of 500). The details and its dialog, `canWatchFromStart` and the reminder store are there already; Home's new code and one word: about +2 KB. `dayName`-like logic lives in Home (FollowsPage's is in settings.js).
+      - **Words:** `home.coming` ("Coming up for you" / «برامج قادمة لك», for the native read). Reused: `follows.today`, `follows.tomorrow`, `reminder.onNow`.
+      - **Not in 68e2:** the followed texts' matches with no reminder; a tick that drops a programme ended while Home sits open (the alert clock takes a reminder out at its alert minute while the app shows).
+      - **Tests:** unit `home-state.test.ts` (the shelf: first, the reads, ended/gone/cap/sources, hidden; keys to "Continue watching"; OK: the three cases, Watch/Start over/Close, no host; read again on a change on top, under the dialog, while loading, empty to ready, a race, closed, dispose; the focus kept by key and start; the logos); `home-screen.test.ts` (the title in both catalogs, the caption's day words, the name without a logo, the dialog over Home); LiveApp's paint by the e2e. e2e `home.spec.ts` en/ar: two reminders stored for 101's next two programmes, Home's first shelf lists them soonest first with title and "Today HH:MM"; OK on the first: the dialog, "Reminder set" focused; OK turns it to "Remind me" and the profile and the shelf lose it once closed; "Watch the channel" on the other plays 101 over Home, Back returns to Home. Text-fit: Home with the shelf and the dialog over it, both sizes. Mutation with the list written first. Tile CSS: `verify:engines --self-test --engine chrome68` before CI.
+    - **Built in leg 202** (architecture.md "Built in step 68e2"): as refined, with one change: **the day on a tile is "Today" or the weekday's short name**, never "Tomorrow" ("Tomorrow 12:30 PM" is about 250 px at Larger text, over the 232 px caption; "Wed 12:30 PM" fits, and Arabic has only the long weekdays, which fit). `HOME_COMING`, `HOME_DETAILS`, `HomeComing`, `ComingProgramme`, `home.programme(i)`, `home.details`; `refreshComing` on the list's subscription; `tileId` (start and key); `comingWhen` in HomeScreen.tsx; `home__programme` CSS; main's `watchProgramme` shared with My teams; `localDay` moved to `reminders/local-day.ts`. **Mutation:** 45/45 unit, 7/7 e2e (`artifacts/mutate68e2-list.md`). **Sizes:** main.js Tizen 455.3 → 458.1 KB, webOS 441.6 → 444.4; settings.js 172.8 → 172.7.
+
+- [x] 68f. **Wording and limits.** **Done in leg 203** (PR #239 as `972e0d7`).
+  - No team, league or broadcaster names in the app, the tests or the store copy. A test scans the catalogs for them.
+  - Low-memory TVs scan fewer days.
+  - **Done when:** standard done; mutation covers the scan and the reminder clock.
+  - **Refined in leg 203 (before building):**
+    - **What is there now:** the catalogs (`en.ts`, `ar.ts`), the help and legal texts and the store copy hold no such name. **The tests and the lab hold many:** broadcasters as sample channel names (MBC, beIN Sports, Al Jazeera, Rotana, Sky News, BBC, CNN, their Arabic forms) in about 35 files: core's normalize/search/matching/M3U tests and the M3U golden, the data layer's query tests, the engine tests, the lab's bidi probe (`apps/tv/src/lab/arabic.ts`, `MBC 1 · 240 قناة`) and its copy in the engines gallery (`tools/engines/src/gallery.ts`), `e2e/big-catalog.ts`, two comments in core. No team or league name anywhere.
+    - **The test** (`test/rights-names.test.ts`, the list kept in it): broadcasters and pay-TV platforms (MENA, international news, North America, UK/Europe sports), leagues and competitions, clubs (GCC, Egypt, North Africa, Europe's best known, North America's distinctive nicknames), in Latin and Arabic script. It scans every tracked text file under `apps/`, `packages/`, `tools/`, `e2e/`, `test/`, `platforms/`, `config/`, `.github/`, `docs/store/`, the root's config files and README (paths too), itself excluded; a failure lists file, line and name. Docs outside `docs/store/` (PLAN, ADRs, research, architecture, runbooks) discuss the market and stay out of scope.
+      - **Matching:** case and accents ignored (`Atlético`, `Barça`); Arabic letters folded (أ إ آ to ا, ة to ه, ى to ي, no tashkeel or tatweel); a name's words may be joined by nothing, a space, `-`, `_` or `.` (`beINSports`, `Al-Jazeera`, `mbc1.ae`); no letter or digit before it (an Arabic `و ب ف ك` prefix allowed), no letter after (a digit may follow: `MBC1`).
+      - **Left out on purpose** (common words or places the app will use): Arabic الهلال (the crescent, step 69), النصر, الاتحاد, الأهلي and الجزيرة alone (the fixtures' "island"), شاهد ("watch"), العربية (the language), الرجاء, الكأس; city names alone (Madrid, Barcelona, Manchester, Liverpool, Al Ain: step 69c's cities), Serie A (Spanish "serie a", step 84), bare nicknames that are English words (Heat, Magic, Kings…). Streaming services that are not broadcasters (Netflix, YouTube: `speed-test.ts` cites their help pages for its thresholds) are left out too. The list is a guard, not a census: add a name when one comes up.
+    - **The rewrite:** every hit becomes an invented name in the fixtures' style (Lablo, Lumen, Cedar, Falcon, Harbor, Summit; الواحة, الصقر, الأرز…), keeping what each test checks (a Latin name ending in a digit, a mixed-case brand, a hyphen, hamza and taa marbuta forms, a superscript HD). The M3U golden is written again by `vitest -u` on its file and its diff read. The runbooks' probe line (`docs/runbooks/lab.md`, `old-engines.md`) follows the new string; ADR-011's and architecture.md's findings stay as recorded.
+    - **"Low-memory TVs scan fewer days" needs no code:** the scan reads what the guide stores, and the EPG ingest stores the tier's window (`EPG_WINDOWS`: `low` 1–2 past days and 3 to come, `full` 1–7 and 7); a programme ended before the scan's margin costs no normalizing (`scanGuide`'s `end <= from` comes first). Since ADR-015 no supported TV is `low`; 68g measures the Samsung (a `full` TV) at scale. **A test pins it:** the mock's guide refreshed at each tier (`runEpgRefresh`), then `ExtrasService.scan`: at `low` no match starts past 3 days ahead, at `full` they reach 7; both are the mock's own schedule.
+    - **Mutation:** 62b (walk, 39/39), 68b1 (clock, 58/58) and 68c (scan, 55/55) covered the logic; the gaps are the mutants they left out or never wrote. Written first in `artifacts/mutate68f-list.md`: the clock's `at <= now` (left out as a hang: `manualTimers` gets a runaway guard so it fails instead), `soon`'s `<` at the exact start, the look-up's ended check at the exact end, an answer after removal marking the id, `start()` after `dispose()`, closing only the alerts taken out; the scan's boundaries 68c didn't try; the names matcher's own rules. The arm's `disposed` check is redundant (dispose unsubscribes, unlistens and clears the timer before anything could call it) and goes before the run.
+    - **No UI change:** no e2e, text-fit or "press these keys" (the app's screens don't change; the lab's probe string does, and the lab test pins it).
+  - **Built in leg 203** (architecture.md "Built in step 68f"): as refined. `test/rights-names.test.ts` (the list, `namesIn`, `hitsIn`; 6 tests, the repo scan about 0.4 s); the matcher folds NFKD too (`ＭＢＣ`, mathematical bold). 349 hits rewritten in 31 files (MBC → LBO, BBC → ORB, beIN Sports → Falcon Sports, Al Jazeera → Al Sahel / الواحة, Sky News → Ski News, Rotana → Cedar, Canal+ → Summit+, CNN → Pulse, Dubai Sports → Harbor Sports, one dense guide title); the M3U golden and two pinned key vectors computed again. The tier pin in `test/epg-ingest-mock.test.ts` (+2). The clock: the arm's `disposed` check gone, +5 edge tests, a runaway guard in `manualTimers`. **Mutation:** 38/38 (`artifacts/mutate68f-list.md`). **Sizes:** unchanged (main.js Tizen 458.1, webOS 444.4; settings.js 172.7; ar.js 56.8; workers as before).
+
+- [x] 68g. **[needs TV]** The scan's time at scale on the Samsung, and an alert over AVPlay and over the LG's `<video>`. **Ticked by leg 499 (2026-12-12):** the scan at scale on the 55" Samsung, 634,964 programmes: `Match Day` cold 22.6 s (500 matches), cached 22 ms; `Wild Planet` cold 22.5 s (results.md "From a second Samsung TV", "The scale run"). 68g sets no limit.
+  - **Done when:** results.md has the rows.
+  - **LG half run in leg 200:** the alert over the LG's `<video>` passed (results.md "From the LG TV (2026-11-29)"); the Samsung's scan at scale and the alert over AVPlay remain.
+  - **The alert over AVPlay passed on 2026-12-12** (the 55" Tizen 6.5 set; results.md "From a second Samsung TV"). The scan at scale was run there by the side session's subagent; its numbers reached results.md in leg 499.
