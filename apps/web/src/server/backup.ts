@@ -88,7 +88,7 @@ function writeHash(request: Request): string | null {
  * Deletes at most `max` backups last updated `BACKUP_TTL_MS` or more ago, the oldest first: each
  * blob, then the rows (a blob that fails to go leaves its row for the next sweep). How many went.
  */
-export async function sweepBackups(deps: BackupDeps, now: number, max: number = BACKUP_SWEEP_MAX): Promise<number> {
+export async function sweepBackups(deps: Pick<BackupDeps, 'db' | 'blobs'>, now: number, max: number = BACKUP_SWEEP_MAX): Promise<number> {
   const cutoff = new Date(now - BACKUP_TTL_MS);
   const old = await deps.db().backup.findMany({ where: { updatedAt: { lte: cutoff } }, orderBy: { updatedAt: 'asc' }, take: max, select: { lookupId: true } });
   if (old.length === 0) return 0;

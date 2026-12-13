@@ -75,6 +75,7 @@ export const WORDS = {
   toSales: 'Sales and trials: by channel, product and country, refunds, trial to purchase, orders and gifts',
   toLicences: 'Licences: every licence with filters, and the TVs licensed, in trial, locked and blocked',
   toAppHealth: 'App health: active TVs and versions, the setup funnel, playback, stalls, crashes, capabilities and guide matching',
+  toRetention: 'Retention proof: each time limit the privacy text promises, and the rows past it',
   sales: {
     heading: 'Sales and trials',
     help: 'Cairo days; a week runs Sunday to Saturday. Past days come from the daily totals, today is read live. One sale per purchase: a website order once, never again as the code it made; batch codes are no sales.',
@@ -160,6 +161,38 @@ export const WORDS = {
     pairing: 'Not recorded: no report carries them, and counting them on the server would include TVs whose owners turned reports off.',
     share: (share: number): string => `${(share * 100).toFixed(1)}%`,
     none: 'None.',
+  },
+  retention: {
+    heading: 'Retention proof',
+    help: (slackHours: number): string =>
+      `Each time limit the privacy text promises, read now. The daily job deletes what is past each one (most routes do too, as they go), so a row may outlive its limit by up to ${slackHours} hours until the next run; a row older than that is counted under “Past”, and its line is red (0 expected). Print the page to keep it with its date.`,
+    asOf: (at: string): string => `As of ${at}.`,
+    runNever: 'Daily job: it has never run.',
+    run: (started: string, ok: boolean | null): string => `Daily job: last run ${started}, ${ok === true ? 'ended well' : ok === false ? 'failed' : 'never ended'}.`,
+    columns: ['Rule', 'Limit', 'Where', 'Rows', 'Oldest', 'Past', 'Last run deleted', 'Swept by'],
+    rules: {
+      telemetry: 'Usage and crash reports',
+      reports: 'Support reports',
+      backups: 'Backups',
+      sync: 'Synced copies (a Lablo code’s, after its latest push)',
+      'tv-countries': 'A TV’s countries (after the last check from each)',
+      'code-mails': 'A code kept for its mail (after the payment)',
+      'unused-orders': 'A buyer’s email with a code no TV used (after the payment)',
+      'unpaid-orders': 'Orders never paid',
+      subscribers: 'Email updates never confirmed',
+      pairs: 'Phone pairings',
+      'remote-codes': 'The phone remote’s typed codes',
+    } as Readonly<Record<string, string>>,
+    swept: (route: boolean): string => (route ? 'the daily job and the route' : 'the daily job'),
+    duration: (ms: number): string => (ms < 2 * 3_600_000 ? `${Math.round(ms / 60_000)} min` : ms < 2 * 86_400_000 ? `${Math.round(ms / 3_600_000)} h` : `${Math.floor(ms / 86_400_000)} days`),
+    none: '-',
+    notesHeading: 'Kept elsewhere, or checked when used',
+    phoneFile: 'A file sent from the phone: deleted with its pairing (above), and after 24 hours by the blob store’s own rule, which the panel can’t read.',
+    lostLinks: (minutes: number, live: number, dead: number): string =>
+      `“Lost your code?” links work once, for ${minutes} minutes, checked when used. Working now: ${live}. Dead ones whose hash is kept until the next link or a reissue (they never work): ${dead}.`,
+    relay: 'The phone remote’s sessions: in the relay’s memory only, never stored.',
+    paymentStarts: (rows: number, oldest: string): string =>
+      `Payment starts (one a household: the price signed into its latest QR order or LG form, and its country): ${rows}${rows === 0 ? '' : `, the oldest ${oldest} old`}. Kept with the licence record, and erased with it.`,
   },
   home: {
     healthHeading: 'Health',

@@ -196,6 +196,11 @@ export default async function Home() {
           {WORDS.toAppHealth}
         </a>
       </p>
+      <p>
+        <a href="/retention" data-testid="to-retention">
+          {WORDS.toRetention}
+        </a>
+      </p>
       <DeskSearch />
     </main>
   );

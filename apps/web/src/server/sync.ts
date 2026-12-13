@@ -172,7 +172,7 @@ async function floorOf(client: Pick<PrismaClient, 'household'>, householdId: str
  * first: under each household's lock its rows, if still idle, raising its floor to the highest
  * revision among them, then their blobs. How many slots went.
  */
-export async function sweepSync(deps: SyncDeps, now: number, max: number = SYNC_SWEEP_MAX): Promise<number> {
+export async function sweepSync(deps: Pick<SyncDeps, 'db' | 'blobs'>, now: number, max: number = SYNC_SWEEP_MAX): Promise<number> {
   const cutoff = new Date(now - SYNC_TTL_MS);
   const client = deps.db();
   const idle = await client.syncSlot.groupBy({

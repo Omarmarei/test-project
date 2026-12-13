@@ -8,6 +8,7 @@ import { aggregateDays, crashSignature, DAILY_METRICS, LIVE_METRICS, liveRows, S
 import { createDb } from '../src/server/db';
 import { jobStarted } from '../src/server/job-run';
 import { bundledConfig } from '../src/server/live-config';
+import { MemoryBlobStore } from '../src/server/blob-store';
 
 /**
  * The admin panel's daily totals (RELAY step 94f2) against a real Postgres: each metric from seeded
@@ -401,7 +402,7 @@ describe('JobRun(daily) (RELAY step 94f2)', () => {
   const noMail = (): never => {
     throw new Error('no mail setup here');
   };
-  const noted = { services: () => Promise.resolve({ blobs: 'up', limiter: 'up' } as const), config: () => Promise.resolve(bundledConfig()) };
+  const noted = { services: () => Promise.resolve({ blobs: 'up', limiter: 'up' } as const), config: () => Promise.resolve(bundledConfig()), blobs: () => new MemoryBlobStore() };
 
   it('records a run that ended well with its counts', async () => {
     let clock = NOW;

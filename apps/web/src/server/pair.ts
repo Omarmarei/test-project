@@ -174,7 +174,7 @@ async function codeRefusal(deps: PairDeps, code: string, now: number, link = fal
 }
 
 /** Deletes the rows made `PAIR_ROW_TTL_MS` or more ago, and their blobs. How many went. */
-export async function sweepPairs(deps: PairDeps, now: number): Promise<number> {
+export async function sweepPairs(deps: Pick<PairDeps, 'db' | 'blobs'>, now: number): Promise<number> {
   // A row's code ends PAIR_CODE_TTL_MS after it is made: the index on expiresAt finds them.
   const cutoff = new Date(now - (PAIR_ROW_TTL_MS - PAIR_CODE_TTL_MS));
   const withFiles = await deps.db.pairSession.findMany({ where: { expiresAt: { lte: cutoff }, fileId: { not: null } }, select: { id: true, fileId: true } });

@@ -16,7 +16,10 @@
  *    addresses went with decision 20's Q6, step 90b4), the unpaid orders and their rows
  *    (`sweepUnpaidOrders`), and the database-only sweeps the routes run as they go (unconfirmed
  *    subscribers, telemetry, diagnostics reports, remote codes, the TVs' countries since step
- *    94c6), so that a quiet site keeps no row past its time either.
+ *    94c6), so that a quiet site keeps no row past its time either. Since step 94f5 also the
+ *    routes' sweeps with blobs (backups, idle households' sync slots and pairings, each row's blob
+ *    first): at most `blobs` backups and households a run, started only within `budgetMs`, and a
+ *    failure ends only that sweep (`blobSweep`).
  * 4. **The daily totals** (step 94f2, `aggregateDays` in daily-stats.ts), after every deletion and
  *    within `statsMs`: the admin panel's counts per Cairo day.
  *
@@ -50,7 +53,11 @@ import { mailOffered, mailSetup } from './mail';
 import { sweepRemoteCodes } from './remote-code';
 import { sweepUnpaidOrders } from './sale';
 import { sweepSubscribers } from './subscribe';
+import { sweepSync } from './sync';
 import { sweepTelemetry } from './telemetry';
+import { sweepBackups } from './backup';
+import type { BlobStore } from './blob-store';
+import { sweepPairs } from './pair';
 
 /** The route Vercel's cron calls (`vercel.json`'s `path`). */
 export const DAILY_PATH = '/v1/cron/daily';
@@ -70,9 +77,11 @@ export interface DailyLimits {
   readonly sweep: number;
   /** No day's totals are started after the run has taken this long (step 94f2, review line 7). */
   readonly statsMs: number;
+  /** The backups, and the idle households' sync slots, each blob sweep deletes at most (step 94f5): each row's blob is a call to the store. */
+  readonly blobs: number;
 }
 
-export const DAILY_LIMITS: DailyLimits = { mails: 200, budgetMs: 40_000, sweep: 1000, statsMs: 50_000 };
+export const DAILY_LIMITS: DailyLimits = { mails: 200, budgetMs: 40_000, sweep: 1000, statsMs: 50_000, blobs: 50 };
 
 /** The daily job's name in `JobRun` (job-run.ts). */
 export { DAILY_JOB };
@@ -86,6 +95,8 @@ export interface DailyDeps {
   readonly services: () => Promise<ServicesStatus>;
   /** The config the site serves now (`liveConfig`; it never rejects). */
   readonly config: () => Promise<LiveConfig>;
+  /** The blob store the backups, the sync slots and the phone's files are in (step 94f5). */
+  readonly blobs: () => BlobStore;
 }
 
 // The three below are types, not interfaces: `JobRun.counts` takes them as JSON objects.
@@ -131,6 +142,13 @@ export interface DailyCounts {
   readonly remoteCodes: number;
   /** The TVs' countries not seen for the privacy text's days (step 94c6, `sweepTvCountries`). */
   readonly tvCountries: number;
+  /**
+   * The sweeps with blobs (step 94f5): backups, sync slots and pairings deleted with their blobs;
+   * null when the sweep failed (its error's kind is logged) or the run was past `budgetMs`.
+   */
+  readonly backups: number | null;
+  readonly syncSlots: number | null;
+  readonly pairs: number | null;
   /** The daily totals (step 94f2, `aggregateDays`): the days written and left, and the snapshots. */
   readonly stats: StatsCounts;
   /** The blob store's and the limiter's status at the run's start (step 94f3). */
@@ -227,9 +245,45 @@ async function dailyTasks(deps: DailyDeps, client: PrismaClient, start: number, 
   const diag = await sweepDiag(deps, start, limits.sweep);
   const remoteCodes = await sweepRemoteCodes({ db: client }, start);
   const tvCountries = await sweepTvCountries(client, start, limits.sweep);
+  const blobs = { db: () => client, blobs: deps.blobs() };
+  const backups = await blobSweep(deps, start, limits, 'backups', () => sweepBackups(blobs, start, limits.blobs));
+  const syncSlots = await blobSweep(deps, start, limits, 'sync', () => sweepSync(blobs, start, limits.blobs));
+  const pairs = await blobSweep(deps, start, limits, 'pairs', () => sweepPairs({ db: client, blobs: blobs.blobs }, start));
   // After every deletion (the privacy text promises them), with a deadline of its own.
   const stats = await aggregateDays(client, start, () => deps.now() - start >= limits.statsMs);
-  return { codeMails, mail, codesExpired, buyerRows, reminderRows, unpaidOrders, subscribers, telemetry, diag, remoteCodes, tvCountries, stats, services: servicesStatus, config: dailyConfig(config) };
+  return {
+    codeMails,
+    mail,
+    codesExpired,
+    buyerRows,
+    reminderRows,
+    unpaidOrders,
+    subscribers,
+    telemetry,
+    diag,
+    remoteCodes,
+    tvCountries,
+    backups,
+    syncSlots,
+    pairs,
+    stats,
+    services: servicesStatus,
+    config: dailyConfig(config),
+  };
+}
+
+/**
+ * A sweep with blobs (step 94f5): started only within `budgetMs`, and a failure (the blob store's,
+ * most likely) ends only this sweep, so that the daily totals still run. Null when not done.
+ */
+async function blobSweep(deps: DailyDeps, start: number, limits: DailyLimits, name: string, sweep: () => Promise<number>): Promise<number | null> {
+  if (deps.now() - start >= limits.budgetMs) return null;
+  try {
+    return await sweep();
+  } catch (error) {
+    console.error(`daily: the ${name} sweep failed (${errorKind(error)})`);
+    return null;
+  }
 }
 
 type Env = Readonly<Record<string, string | undefined>>;
@@ -252,7 +306,7 @@ export function cronRefusal(request: Request, env: Env = process.env): Response 
 
 /** The process's dependencies: the database and the mail setup when asked, the clock, the services' check (never reused: once a day) and the live config. */
 export function dailyDeps(): DailyDeps {
-  return { db, mail: () => mailSetup(), now: Date.now, services: servicesCheck(() => services(), { reuseMs: 0 }), config: () => liveConfig() };
+  return { db, mail: () => mailSetup(), now: Date.now, services: servicesCheck(() => services(), { reuseMs: 0 }), config: () => liveConfig(), blobs: () => services().blobs };
 }
 
 /** `GET /v1/cron/daily`: the counts; 401 without the cron's secret; 503 without one set, or when the job fails. */

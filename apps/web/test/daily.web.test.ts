@@ -28,6 +28,10 @@ import type { PaymentwallSetup } from '../src/server/stores/paymentwall';
 import { storeRefHash } from '../src/server/stores/products';
 import { SUBSCRIBE_CONFIRM_MS } from '../src/server/subscribe';
 import { TELEMETRY_TTL_MS } from '../src/server/telemetry';
+import { BACKUP_TTL_MS, backupBlobKey } from '../src/server/backup';
+import { MemoryBlobStore } from '../src/server/blob-store';
+import { PAIR_CODE_TTL_MS, PAIR_ROW_TTL_MS, pairBlobKey } from '../src/server/pair';
+import { SYNC_TTL_MS, syncBlobKey } from '../src/server/sync';
 
 /**
  * The daily job against a real Postgres (decision 16, RELAY step 87c): Vercel's cron calls it once
@@ -47,6 +51,7 @@ let limiter: MemoryRateLimiter;
 let sender: MemoryMailSender;
 let logged: string[];
 let pending: (() => Promise<void>)[];
+let store: MemoryBlobStore;
 
 const PAIR = signKeyPairFromSeed(new Uint8Array(32).fill(7));
 const SIGNER = { publicKey: toBase64Url(PAIR.publicKey), secretKey: PAIR.secretKey };
@@ -95,6 +100,7 @@ const dailyDeps = (changes: Partial<DailyDeps> = {}): DailyDeps => ({
   now: () => clock,
   services: () => Promise.resolve(UP),
   config: () => Promise.resolve(bundledConfig()),
+  blobs: () => store,
   ...changes,
 });
 const run = (changes: Partial<DailyDeps> = {}, limits?: DailyLimits): Promise<DailyCounts> => dailyJob(dailyDeps(changes), ORIGIN, limits);
@@ -118,6 +124,9 @@ function counts(changes: Partial<DailyCounts> = {}): DailyCounts {
     diag: 0,
     remoteCodes: 0,
     tvCountries: 0,
+    backups: 0,
+    syncSlots: 0,
+    pairs: 0,
     // The daily totals (step 94f2): how many days depends on the days earlier tests wrote; every day due is reached.
     stats: expect.objectContaining({ left: 0, snapshots: true }) as DailyCounts['stats'],
     ...changes,
@@ -210,7 +219,7 @@ const mailedCodes = (to: string = BUYER): string[] =>
     .map((mail) => mail.text.split('\n').find((line) => /^[0-9A-Z]{4} [0-9A-Z]{4} [0-9A-Z]{4}$/.test(line)) ?? '')
     .reverse();
 
-const TABLES = ['BuyerMail', 'BuyerReminder', 'WebOrder', 'Licence', 'Seat', 'Household', 'Voucher', 'TvCountry', 'Trial','Subscriber', 'TelemetryEvent', 'DiagReport', 'RemoteCode'];
+const TABLES = ['BuyerMail', 'BuyerReminder', 'WebOrder', 'Licence', 'Seat', 'SyncSlot', 'Household', 'Voucher', 'TvCountry', 'Trial', 'Subscriber', 'TelemetryEvent', 'DiagReport', 'RemoteCode', 'Backup', 'PairSession'];
 async function wipe(): Promise<void> {
   for (const table of TABLES) await raw.query(`DELETE FROM "${table}"`);
 }
@@ -234,6 +243,7 @@ beforeEach(async () => {
   sender = new MemoryMailSender();
   pending = [];
   logged = [];
+  store = new MemoryBlobStore({ now: () => clock });
   for (const method of ['log', 'info', 'warn', 'error', 'debug'] as const) {
     vi.spyOn(console, method).mockImplementation((...args: unknown[]) => {
       logged.push(`${method}: ${args.map(String).join(' ')}`);
@@ -325,7 +335,8 @@ describe('the code mails still due', () => {
       },
     };
     expect(DAILY_LIMITS.budgetMs).toBe(40_000);
-    expect(await run({ mail: () => slow })).toStrictEqual(counts({ codeMails: mails({ sent: 2, left: 1 }) }));
+    // Past the budget, the sweeps with blobs are not started either (step 94f5).
+    expect(await run({ mail: () => slow })).toStrictEqual(counts({ codeMails: mails({ sent: 2, left: 1 }), backups: null, syncSlots: null, pairs: null }));
     expect(await rowOf(orders[2]!.order)).toMatchObject({ mailedAt: null, mailTries: 1 });
     expect((await rowOf(orders[2]!.order))!.sealedCode).not.toBeNull();
     expect(await run()).toStrictEqual(counts({ codeMails: mails({ sent: 1 }) }));
@@ -547,6 +558,67 @@ describe('the routes’ own sweeps, so that a quiet site keeps nothing past its 
     expect((await client.diagReport.findMany({ select: { code: true } })).map((row) => row.code)).toStrictEqual(['D-NEW']);
     expect((await client.remoteCode.findMany({ select: { codeHash: true } })).map((row) => row.codeHash)).toStrictEqual(['r-new']);
     expect(await run()).toStrictEqual(counts());
+  });
+
+  /** A backup at `updatedAt`, an idle and a busy household's sync slots, and a pairing on each side of its hour, each with its blob. */
+  async function seedBlobRows(): Promise<void> {
+    const at = (ms: number) => new Date(clock - ms);
+    const bytes = new Uint8Array(4);
+    await raw.query(`INSERT INTO "Backup" ("lookupId", "writeTokenHash", "size", "createdAt", "updatedAt") VALUES ('b-old', 'w', 4, $1, $1), ('b-new', 'w', 4, $2, $2)`, [at(BACKUP_TTL_MS).toISOString(), at(BACKUP_TTL_MS - 1).toISOString()]);
+    for (const id of ['b-old', 'b-new']) await store.put(backupBlobKey(id), bytes);
+    await client.household.createMany({ data: [{ id: 'h-idle', authHash: 'i'.repeat(43) }, { id: 'h-busy', authHash: 'b'.repeat(43) }] });
+    const slots = [
+      { householdId: 'h-idle', slot: 's1', updatedAt: at(SYNC_TTL_MS) },
+      { householdId: 'h-idle', slot: 's2', updatedAt: at(SYNC_TTL_MS + DAY) },
+      // The household's latest push is younger: its old slot stays.
+      { householdId: 'h-busy', slot: 's3', updatedAt: at(SYNC_TTL_MS + DAY) },
+      { householdId: 'h-busy', slot: 's4', updatedAt: at(SYNC_TTL_MS - 1) },
+    ];
+    await client.syncSlot.createMany({ data: slots.map((slot) => ({ ...slot, rev: 1, blob: `blob-${slot.slot}`, size: 4 })) });
+    for (const slot of slots) await store.put(syncBlobKey(slot.householdId, slot.slot, `blob-${slot.slot}`), bytes);
+    // A pairing's row goes `PAIR_ROW_TTL_MS` after it was made: its code ended `PAIR_CODE_TTL_MS` after that.
+    const pair = (id: string, made: number) => ({ id, codeHash: `code-${id}`, tvPk: 'pk', pollTokenHash: 'poll', fileId: `file-${id}`, createdAt: new Date(made), expiresAt: new Date(made + PAIR_CODE_TTL_MS) });
+    await client.pairSession.createMany({ data: [pair('p-old', clock - PAIR_ROW_TTL_MS), pair('p-new', clock - PAIR_ROW_TTL_MS + 1)] });
+    for (const id of ['p-old', 'p-new']) await store.put(pairBlobKey(id, `file-${id}`), bytes);
+  }
+
+  it('deletes backups, idle households’ sync slots and pairings past their time with their blobs; keeps the rest (step 94f5)', async () => {
+    await seedBlobRows();
+    expect(await run()).toStrictEqual(counts({ backups: 1, syncSlots: 2, pairs: 1 }));
+    expect((await client.backup.findMany({ select: { lookupId: true } })).map((row) => row.lookupId)).toStrictEqual(['b-new']);
+    expect((await client.syncSlot.findMany({ select: { slot: true }, orderBy: { slot: 'asc' } })).map((row) => row.slot)).toStrictEqual(['s3', 's4']);
+    expect((await client.pairSession.findMany({ select: { id: true } })).map((row) => row.id)).toStrictEqual(['p-new']);
+    expect(store.keys()).toStrictEqual([backupBlobKey('b-new'), pairBlobKey('p-new', 'file-p-new'), syncBlobKey('h-busy', 's3', 'blob-s3'), syncBlobKey('h-busy', 's4', 'blob-s4')].sort());
+    expect(await run()).toStrictEqual(counts());
+  });
+
+  it('takes at most `blobs` backups and households a run (step 94f5)', async () => {
+    await seedBlobRows();
+    await raw.query(`INSERT INTO "Backup" ("lookupId", "writeTokenHash", "size", "createdAt", "updatedAt") VALUES ('b-older', 'w', 4, $1, $1)`, [new Date(clock - BACKUP_TTL_MS - DAY).toISOString()]);
+    await client.household.create({ data: { id: 'h-idle2', authHash: 'j'.repeat(43) } });
+    await client.syncSlot.create({ data: { householdId: 'h-idle2', slot: 's5', rev: 1, blob: 'blob-s5', size: 4, updatedAt: new Date(clock - SYNC_TTL_MS - 2 * DAY) } });
+    const limits = { ...DAILY_LIMITS, blobs: 1 };
+    // The oldest first: the older backup, the longer idle household.
+    expect(await run({}, limits)).toStrictEqual(counts({ backups: 1, syncSlots: 1, pairs: 1 }));
+    expect(await client.backup.count({ where: { lookupId: 'b-older' } })).toBe(0);
+    expect(await client.syncSlot.count({ where: { householdId: 'h-idle2' } })).toBe(0);
+    expect(await run({}, limits)).toStrictEqual(counts({ backups: 1, syncSlots: 2 }));
+    expect(await run({}, limits)).toStrictEqual(counts());
+  });
+
+  it('ends only a sweep whose blob store fails, and starts none past `budgetMs`; the totals still run (step 94f5)', async () => {
+    await seedBlobRows();
+    const down = vi.spyOn(store, 'delete').mockRejectedValue(Object.assign(new Error('the store is down at https://r2.example'), { code: 'R2_DOWN' }));
+    expect(await run()).toStrictEqual(counts({ backups: null, syncSlots: null, pairs: null }));
+    expect(logged).toStrictEqual(['error: daily: the backups sweep failed (R2_DOWN)', 'error: daily: the sync sweep failed (R2_DOWN)', 'error: daily: the pairs sweep failed (R2_DOWN)']);
+    // The backup and the pairing keep their rows for the next run; sync deletes its rows first (sweepSync).
+    expect([await client.backup.count(), await client.syncSlot.count(), await client.pairSession.count()]).toStrictEqual([2, 2, 2]);
+    expect(await client.dailyStat.count({ where: { metric: 'day.done' } })).toBeGreaterThan(0);
+    down.mockRestore();
+    logged.length = 0;
+    expect(await run({}, { ...DAILY_LIMITS, budgetMs: 0 })).toStrictEqual(counts({ backups: null, syncSlots: null, pairs: null }));
+    expect([await client.backup.count(), await client.pairSession.count()]).toStrictEqual([2, 2]);
+    expect(await run()).toStrictEqual(counts({ backups: 1, pairs: 1 }));
   });
 
   it("deletes a TV's countries not seen for the privacy text's 365 days, even when the TV checks no more; keeps the TV and its newer countries (step 94c6)", async () => {

@@ -52,8 +52,8 @@ describe('vercel.json', () => {
     expect(DAILY_LIMITS.budgetMs).toBeLessThanOrEqual((dailyRouteModule.maxDuration - 15) * 1000);
   });
 
-  it('keeps the limits the plan set: about 200 code mails in one 40 s budget a run, 1000 rows a sweep, no day’s totals started after 50 s', () => {
-    expect(DAILY_LIMITS).toStrictEqual({ mails: 200, budgetMs: 40_000, sweep: 1000, statsMs: 50_000 });
+  it('keeps the limits the plan set: about 200 code mails in one 40 s budget a run, 1000 rows a sweep, no day’s totals started after 50 s, 50 backups and households a blob sweep', () => {
+    expect(DAILY_LIMITS).toStrictEqual({ mails: 200, budgetMs: 40_000, sweep: 1000, statsMs: 50_000, blobs: 50 });
     // Step 94f2 (review line 7): the totals start after the mails' budget and leave the route 10 s for the last day and the run's record.
     expect(DAILY_LIMITS.statsMs).toBeGreaterThan(DAILY_LIMITS.budgetMs);
     expect(DAILY_LIMITS.statsMs).toBeLessThanOrEqual((dailyRouteModule.maxDuration - 10) * 1000);
@@ -120,6 +120,9 @@ describe('dailyRoute', () => {
       now: () => 0,
       services: () => Promise.resolve({ blobs: 'up', limiter: 'up' }),
       config: () => Promise.resolve(bundledConfig()),
+      blobs: () => {
+        throw new Error('no blob store here');
+      },
     });
     const answer = await dailyRoute(request(`Bearer ${SECRET}`), env, down);
     expect([answer.status, await answer.json(), answer.headers.get('cache-control')]).toStrictEqual([503, { error: 'unavailable' }, 'no-store']);
