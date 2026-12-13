@@ -18,8 +18,7 @@
 import { writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { domainToASCII } from 'node:url';
-import { blocklistHost } from '@lablo/core';
-import { blocklistHash, sha256, signDetached, signKeyPairFromSeed, toBase64Url, utf8 } from '@lablo/crypto';
+import { blocklistHash, blocklistHost, sha256, signDetached, signKeyPairFromSeed, toBase64Url, utf8 } from '@lablo/crypto';
 
 /** What serve-fixture.sh answers `GET /v1/config` with, in the fixtures folder. */
 export const CONFIG_FILE = 'v1-config.json';

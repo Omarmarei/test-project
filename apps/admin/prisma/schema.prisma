@@ -151,3 +151,25 @@ model WatchClosed {
 
   @@id([kind, subject])
 }
+
+/// A control-room draft (RELAY step 94g2; docs/design/admin-panel.md §9 "Publishing"): the next
+/// config's source in `config/config.json`'s form, without `issuedAt` or `expiresAt` (so `pnpm
+/// sign-config sign --in` dates it), saved from any device. The control page edits the newest one.
+model ConfigDraft {
+  /// "d" and 32 lowercase hex characters, made by the panel (CHECK `ConfigDraft_id`).
+  id           String   @id
+  /// The draft's text: JSON, as it downloads.
+  doc          String
+  /// The config it started from: a `ConfigRelease` id, or "bundled".
+  baseId       String
+  /// That config's `issuedAt`.
+  baseIssuedAt DateTime
+  /// Moved on by every save: a save names the revision it changed, so an older form is refused.
+  revision     Int      @default(0)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @default(now())
+  /// Who saved it last: the session's token hash, as `AdminAudit` keeps it.
+  sessionHash  String
+
+  @@index([updatedAt])
+}

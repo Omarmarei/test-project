@@ -2,7 +2,11 @@
  * The blocklist's form of a host (architecture.md §3.3 C). The signed config lists
  * `blocklistHash(salt, host)` of each blocked host; `tools/sign-config` hashes the hosts an
  * operator gives in this form, and the TV (RELAY step 30b) hashes every host it meets in this
- * form, with each of its parents, so the two sides agree byte for byte.
+ * form, with each of its parents, so the two sides agree byte for byte. The admin panel's
+ * blocklist form (RELAY step 94g2) normalises the hosts it hashes with it too.
+ *
+ * In `crypto`, beside `blocklistHash` (moved from `core` in step 94g2): apps/web and apps/admin
+ * may not import `core`, and every caller already imports `@lablo/crypto`.
  *
  * ES2017 and no `split` or `Array.from`: this runs in the TV bundle (Babel adds core-js
  * polyfills by name).

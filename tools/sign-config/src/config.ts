@@ -8,8 +8,7 @@
  *   config/keys.json           {production: [...], dev}: the public keys the apps trust
  */
 import { isDeepStrictEqual } from 'node:util';
-import { blocklistHost } from '@lablo/core';
-import { blocklistHash, fromBase64Url, sha256, signDetached, signKeyPairFromSeed, toBase64Url, utf8, verifySignature } from '@lablo/crypto';
+import { blocklistHash, blocklistHost, fromBase64Url, sha256, signDetached, signKeyPairFromSeed, toBase64Url, utf8, verifySignature } from '@lablo/crypto';
 import type { ConfigDoc, LicencePolicy, SignedConfig } from '@lablo/protocol';
 import { configDocSchema, LICENCE_DEV_SEED_LABEL, signedConfigSchema } from '@lablo/protocol';
 

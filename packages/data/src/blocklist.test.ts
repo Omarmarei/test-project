@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { domainToASCII } from 'node:url';
 import { describe, expect, it } from 'vitest';
-import { blocklistHost } from '@lablo/core';
+import { blocklistHost } from '@lablo/crypto';
 import { Blocklist, asciiHost, cachedBlocklist, punycode, urlHost } from './blocklist';
 
 // Non-ASCII text is built from code points: the source stays ASCII.

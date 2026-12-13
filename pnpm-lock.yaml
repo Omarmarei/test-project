@@ -513,9 +513,6 @@ importers:
 
   tools/sign-config:
     dependencies:
-      '@lablo/core':
-        specifier: workspace:*
-        version: link:../../packages/core
       '@lablo/crypto':
         specifier: workspace:*
         version: link:../../packages/crypto

@@ -6,8 +6,9 @@ a JSON doc signed offline with an Ed25519 key; the backend serves it as committe
 (`GET /v1/config`), and the TV checks the signature against the public keys it embeds before it
 uses anything in it (RELAY step 30b), then enforces it (step 30c).
 
-Built in RELAY step 30a: the files, `pnpm sign-config` (`tools/sign-config`), the host form in
-`@lablo/core` (`blocklistHost`, `blocklistCandidates`) and `GET /v1/config` in `apps/web`.
+Built in RELAY step 30a: the files, `pnpm sign-config` (`tools/sign-config`), the host form
+(`blocklistHost`, `blocklistCandidates`; in `@lablo/core` until step 94g2 moved it to
+`@lablo/crypto`, beside `blocklistHash`, for the admin panel's blocklist form) and `GET /v1/config` in `apps/web`.
 
 ## The files
 
