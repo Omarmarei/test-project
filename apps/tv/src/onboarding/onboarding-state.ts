@@ -11,6 +11,7 @@ import type { FieldId, FormProblems, FormValues, SourceDraft, SourceType } from 
 import { FIRST_START_FIELDS, checkForm, firstProblem } from './form';
 import type { LoadErrorCode, LoadHandle, LoadProgress, LoadResult, SourceLoader } from './loader';
 import { LANGUAGES } from './languages';
+import { failedLead } from './load-text';
 import { LoadError } from './loader';
 import type { RestoreCode, RestoreCodeHost } from './restore-code';
 import { createRestoreCode } from './restore-code';
@@ -32,9 +33,10 @@ import { createRestoreCode } from './restore-code';
  *              app again on the restored profile)
  *   loading   (progress; on failure "Edit details" / "Try again")
  *   done      (the counts; the new root: Back no longer goes into onboarding). When the source
- *              brought locked groups and no PIN is set (`LoadResult.askPin`, step 38c3), it says
- *              so and offers "Set a PIN" (onboarding's own PIN pad, `pad`: the new PIN typed
- *              twice; Back returns here, and once it is kept onboarding is finished) or "Later"
+ *              brought locked groups and no PIN is set (`LoadResult.askPin`, step 38c3), a note
+ *              says where a PIN is set, "Start watching" stays first and focused, and "Set a PIN
+ *              now" (step 96g1, U2) opens onboarding's own PIN pad (`pad`: the new PIN typed
+ *              twice; Back returns here, and once it is kept onboarding is finished)
  *   pin       (the pad over the done screen, step 38c3)
  *
  * Each answer is handed to `answer` as it is given (step 13b saves it in the profile), so a
@@ -175,9 +177,27 @@ export interface OnboardingOptions {
   readonly noted?: () => void;
 }
 
-/** The done screen's buttons with the prompt (step 38c3): "Set a PIN", then "Later". */
-export const DONE_SET_PIN = 0;
-export const DONE_LATER = 1;
+/**
+ * The done screen's buttons with the prompt (step 96g1, U2): "Start watching" first and focused,
+ * so OK always starts watching, then "Set a PIN now".
+ */
+export const DONE_START = 0;
+export const DONE_SET_PIN = 1;
+
+/** Setup's steps as its dots count them (step 96g4, S7): language, disclaimer, consent, source, done. */
+export const SETUP_STEPS = 5;
+
+/**
+ * The step (1 to `SETUP_STEPS`) a setup screen belongs to: the source's form, its loading and its
+ * failure, the phone's pairing screen and the backup code's all count as "source" (4).
+ */
+export function setupStep(screen: string): number {
+  if (screen === 'language') return 1;
+  if (screen === 'disclaimer') return 2;
+  if (screen === 'consent') return 3;
+  if (screen === 'done') return SETUP_STEPS;
+  return 4;
+}
 
 const ONE: ScreenSpec['zones'] = [{ kind: 'list', id: 'actions', axis: 'horizontal', count: 1 }];
 const TWO: ScreenSpec['zones'] = [{ kind: 'list', id: 'actions', axis: 'horizontal', count: 2 }];
@@ -245,7 +265,8 @@ export function createOnboarding(options: OnboardingOptions): Onboarding {
         const failure = error instanceof LoadError ? error : new LoadError('other');
         load.value = { status: 'failed', code: failure.code, httpStatus: failure.status };
         loading?.update(TWO[0]!);
-        loading?.focus('actions', 0);
+        // "Try again" leads when a second try may work, else "Edit details" (S8, step 96g2).
+        loading?.focus('actions', failedLead(failure.code));
       },
     );
   };
@@ -286,7 +307,7 @@ export function createOnboarding(options: OnboardingOptions): Onboarding {
     },
   };
 
-  /** The done screen as the new root: with the prompt, "Set a PIN" opens the pad (Back returns here) and "Later" finishes. */
+  /** The done screen as the new root: "Start watching" finishes; with the prompt, "Set a PIN now" opens the pad (Back returns here). */
   const showDone = (result: LoadResult): void => {
     const prompt = result.askPin === true && parental !== null;
     asksPin.value = prompt;

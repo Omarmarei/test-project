@@ -1009,6 +1009,11 @@ html[data-large-text='on'] .settings__row > .settings__hint {
   margin-left: var(--space-4);
 }
 
+/* "Big lists can take a minute." between the status and the bar (S9, step 96g3). */
+.sources__slow {
+  margin: 0 0 var(--space-4);
+}
+
 .sources__counts {
   margin: var(--space-3) 0 0;
   padding: 0;

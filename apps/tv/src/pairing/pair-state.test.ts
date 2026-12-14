@@ -46,7 +46,7 @@ function code(text: string): PairCode {
 }
 
 const M3U_PAYLOAD: PairPayload = { v: 1, source: { type: 'm3u', url: 'Lists.Test/a.m3u' }, name: '  Phone list ', epg: ['lists.test/g.xml', 'http://lists.test/g.xml', 'https://more.test/h.xml'] };
-const M3U_DRAFT: SourceDraft = { type: 'm3u', name: 'Phone list', url: 'http://lists.test/a.m3u', epgUrls: ['http://lists.test/g.xml', 'https://more.test/h.xml'] };
+const M3U_DRAFT: SourceDraft = { type: 'm3u', name: 'Phone list', named: true, url: 'http://lists.test/a.m3u', epgUrls: ['http://lists.test/g.xml', 'https://more.test/h.xml'] };
 const XTREAM_PAYLOAD: PairPayload = { v: 1, source: { type: 'xtream', server: 'panel.test:8080/', username: ' u1 ', password: 'p1' } };
 const RESULT: LoadResult = { live: 12, movies: 3, series: 1 };
 const FILE_PAYLOAD: PairPayload = { v: 1, source: { type: 'm3u-file', file: { key: 'k', fileKey: 'f', base: 'b', size: 10 } }, name: ' Kitchen ', epg: ['g.test/k.xml'] };
@@ -523,7 +523,7 @@ describe('the add path', () => {
   it('sends ok at the end when the load never reached its guides, and an Xtream login goes through the form too', async () => {
     const t = setup();
     const s = await t.received(XTREAM_PAYLOAD);
-    expect(t.loads[0]!.draft).toEqual({ type: 'xtream', name: 'panel.test', account: { base: 'http://panel.test:8080', username: 'u1', password: 'p1' }, epgUrls: [] });
+    expect(t.loads[0]!.draft).toEqual({ type: 'xtream', name: 'panel.test', named: false, account: { base: 'http://panel.test:8080', username: 'u1', password: 'p1' }, epgUrls: [] });
     t.loads[0]!.done.resolve(RESULT);
     await flush();
     expect(s.statuses.map((x) => x.status)).toEqual(['ok']);
@@ -540,6 +540,7 @@ describe('the add path', () => {
     ['format', 'unreachable'],
     ['empty', 'unreachable'],
     ['other', 'unreachable'],
+    ['storage', 'unreachable'],
   ])('a load that fails with %s sends %s, and offers a new code and Try again', async (failure, status) => {
     const t = setup();
     const s = await t.received(XTREAM_PAYLOAD);
@@ -549,7 +550,9 @@ describe('the add path', () => {
     expect(t.pairing.view.value).toEqual({ kind: 'failed', code: failure, httpStatus: failure === 'http' ? 503 : null });
     expect(t.busy).toEqual([true, false]);
     expect((t.nav.top.zone('actions') as { count: number }).count).toBe(2);
-    expect(t.at()).toBe(`${PAIR_SCREEN} · actions 0`);
+    // The lead (S8, step 96g2): "Try again" when a second try may work, else "Show a new code".
+    const retry = failure === 'network' || failure === 'http' || failure === 'other' || failure === 'storage';
+    expect(t.at()).toBe(`${PAIR_SCREEN} · actions ${retry ? 1 : 0}`);
     expect(t.added).toEqual([]);
   });
 
@@ -567,7 +570,8 @@ describe('the add path', () => {
     const s = await t.received();
     t.loads[0]!.done.reject(new LoadError('network'));
     await flush();
-    t.nav.handle('RIGHT');
+    // (A network failure focuses "Try again" itself, S8.)
+    expect(t.at()).toBe(`${PAIR_SCREEN} · actions 1`);
     t.nav.handle('OK');
     expect(t.loads).toHaveLength(2);
     expect(t.loads[1]!.draft).toEqual(M3U_DRAFT);
@@ -651,9 +655,10 @@ describe('the add path', () => {
 describe('the PIN prompt on the done view (step 38c3)', () => {
   const LOCKED: LoadResult = { live: 12, movies: 3, series: 1, askPin: true };
 
-  it('gives the done view "Set a PIN" and "Later" only with the prompt', () => {
-    expect(pairActions('done', false, true)).toEqual(['set-pin', 'later']);
-    expect(pairActions('done', true, true)).toEqual(['set-pin', 'later']);
+  it('gives the done view "Done" and then "Set a PIN now" only with the prompt (step 96g1, U2)', () => {
+    expect(pairActions('done', false, true)).toEqual(['close', 'set-pin']);
+    expect(pairActions('done', true, true)).toEqual(['close', 'set-pin']);
+    expect(pairActions('done', false, false)).toEqual(['close']);
     for (const kind of ['opening', 'code', 'loading', 'unavailable', 'ended', 'failed', 'refused'] as const) expect(pairActions(kind, false, true)).toEqual(pairActions(kind));
     expect(asksPin({ kind: 'done', result: LOCKED }, true)).toBe(true);
     expect(asksPin({ kind: 'done', result: LOCKED }, false)).toBe(false);
@@ -672,15 +677,27 @@ describe('the PIN prompt on the done view (step 38c3)', () => {
     return { t, s, asked };
   }
 
-  it('"Set a PIN" asks the pad over the done view; once the PIN is kept the pairing screen closes and its worker ends', async () => {
+  it('OK on the done view closes it with no pad, even with the prompt (step 96g1)', async () => {
+    const { t, s, asked } = await lockedDone();
+    expect(t.at()).toBe(`${PAIR_SCREEN} · actions 0`);
+    t.nav.handle('OK');
+    expect(asked).toEqual([]);
+    expect(t.nav.snapshot().screen).toBe('home');
+    s.statuses[0]!.answer.resolve({ ok: true });
+    await flush();
+    expect(s.closed).toBe(1);
+  });
+
+  it('"Set a PIN now" asks the pad over the done view; once the PIN is kept the pairing screen closes and its worker ends', async () => {
     const { t, s, asked } = await lockedDone();
     expect(t.pairing.canSetPin).toBe(true);
     expect(t.pairing.view.value).toEqual({ kind: 'done', result: LOCKED });
     expect(t.at()).toBe(`${PAIR_SCREEN} · actions 0`);
     expect((t.nav.top.zone('actions') as { count: number }).count).toBe(2);
+    t.nav.handle('RIGHT');
     t.nav.handle('OK');
     expect(asked).toHaveLength(1);
-    expect(t.at()).toBe(`${PAIR_SCREEN} · actions 0`);
+    expect(t.at()).toBe(`${PAIR_SCREEN} · actions 1`);
     asked[0]!();
     expect(t.nav.snapshot().screen).toBe('home');
     s.statuses[0]!.answer.resolve({ ok: true });
@@ -690,21 +707,13 @@ describe('the PIN prompt on the done view (step 38c3)', () => {
 
   it('a PIN kept while another screen is over the pairing screen closes nothing', async () => {
     const { t, asked } = await lockedDone();
+    t.nav.handle('RIGHT');
     t.nav.handle('OK');
     t.nav.push({ id: 'other', zones: [{ kind: 'list', id: 'rows', axis: 'vertical', count: 1 }] });
     asked[0]!();
     expect(t.nav.snapshot().screen).toBe('other');
     t.nav.pop();
-    expect(t.at()).toBe(`${PAIR_SCREEN} · actions 0`);
-  });
-
-  it('"Later" closes the screen as "Done" does, and asks no pad', async () => {
-    const { t, asked } = await lockedDone();
-    t.nav.handle('RIGHT');
     expect(t.at()).toBe(`${PAIR_SCREEN} · actions 1`);
-    t.nav.handle('OK');
-    expect(t.nav.snapshot().screen).toBe('home');
-    expect(asked).toEqual([]);
   });
 
   it('keeps the one "Done" without a pad, or for a source that brought nothing locked', async () => {
@@ -763,7 +772,7 @@ describe("the PIN's login check (step 38c4)", () => {
     });
     await c.s.polled({ state: 'ready', payload: XTREAM_PAYLOAD });
     // The phone's source through the form's checks: normalised and trimmed.
-    expect(c.seen).toEqual([{ type: 'xtream', name: 'panel.test', account: { base: 'http://panel.test:8080', username: 'u1', password: 'p1' }, epgUrls: [] }]);
+    expect(c.seen).toEqual([{ type: 'xtream', name: 'panel.test', named: false, account: { base: 'http://panel.test:8080', username: 'u1', password: 'p1' }, epgUrls: [] }]);
     expect(c.s.statuses.map((x) => x.status)).toEqual(['match']);
     expect(t.pairing.sent.value).toBe('match');
     expect(c.matched).toHaveBeenCalledTimes(1);

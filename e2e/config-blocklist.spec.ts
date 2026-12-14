@@ -117,8 +117,9 @@ async function refusedAtAdd(remote: RemoteDriver, language: 'en' | 'ar'): Promis
   const error = page.getByTestId('load-error');
   await expect(error).toHaveAttribute('data-code', 'blocklisted');
   await expect(error).toHaveText(SAYS[language].add);
-  const name = host.replace(/:\d+$/, '');
-  expect(stripIsolates((await page.getByTestId('onboarding-title').textContent()) ?? '')).toBe(language === 'en' ? `Couldn't add ${name}` : `تعذّرت إضافة ${name}`);
+  // No name typed: "your source", not the server's address (S8, step 96g2); Edit details leads.
+  expect(stripIsolates((await page.getByTestId('onboarding-title').textContent()) ?? '')).toBe(language === 'en' ? "Couldn't add your source" : 'تعذّرت إضافة مصدرك');
+  await expect(page.getByTestId('action-0')).toHaveClass(/z-button--primary/);
   await shoot(page, `config-blocked-add-${language}`);
   expect(await storedSources(page)).toEqual([]);
 }

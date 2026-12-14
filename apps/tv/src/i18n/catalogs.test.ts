@@ -103,6 +103,32 @@ describe('the words of the UX pass (RELAY step 96c)', () => {
   });
 });
 
+describe('the end of setup (RELAY step 96g1)', () => {
+  const CATALOGS = { en: EN, ar: AR, fr: FR, es: ES } as const;
+  const SETUP = /^(onboarding|done|loading|pair|restore)\./;
+
+  it('says "adult" on no setup screen, in any language (U10)', () => {
+    const said: string[] = [];
+    for (const [language, catalog] of Object.entries(CATALOGS)) {
+      for (const [key, value] of Object.entries(catalog)) {
+        if (SETUP.test(key) && /adult|adulte|adultos|\u0628\u0627\u0644\u063a/i.test(value)) said.push(`${language} ${key}`);
+      }
+    }
+    expect(said).toEqual([]);
+    // The test reads the setup's keys at all: each catalog has the done screen's note.
+    for (const catalog of Object.values(CATALOGS)) expect(SETUP.test('done.pinNote') && typeof catalog['done.pinNote']).toBe('string');
+  });
+
+  it('names Settings and its Parental control row in the done note, and has no "Later" (U2)', () => {
+    for (const [language, catalog] of Object.entries(CATALOGS)) {
+      expect(messageArguments(parseMessage(catalog['done.pinNote'])).sort(), language).toEqual(['parental:argument', 'settings:argument']);
+      expect(catalog['done.setPin'], language).not.toBe(catalog['parental.set']);
+      expect(Object.keys(catalog), language).not.toContain('done.later');
+    }
+    expect(stripIsolates(appI18n('en-US').t('done.pinNote', { settings: EN['settings.title'], parental: EN['settings.parental'] }))).toBe('You can lock channels with a PIN in Settings \u203a Parental control.');
+  });
+});
+
 describe('the French catalog (RELAY step 84c)', () => {
   const NBSP = String.fromCharCode(0x00a0);
   afterEach(() => {

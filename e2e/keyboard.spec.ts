@@ -249,14 +249,17 @@ for (const { locale, tag } of [
       await expect(keyboard).toHaveCount(0);
       expect(await lift()).toBe('');
       expect(await box(field(2))).toEqual(before);
-      // A field high on the screen stays where it is.
+      // The first field, higher: since setup's step dots (step 96g4) it reaches into the panel's gap by a few px, so it
+      // is lifted only clear of the panel, less far than the password field. (A field above the gap stays where it is:
+      // screen-keyboard.test.ts.)
       await remote.go('UP', 'form/fields/1');
       await remote.go('UP', 'form/fields/0');
       const top = await box(field(0));
       await remote.press('OK');
       await expect(keyboard).toBeVisible();
-      expect(await lift()).toBe('');
-      expect(await box(field(0))).toEqual(top);
+      const raised = await box(field(0));
+      expect(raised.bottom).toBeLessThanOrEqual((await box(keyboard)).top - 24 + 1);
+      expect(top.top - raised.top).toBeLessThan(before.top - lifted.top);
     });
 
     await test.step('the field draws what is typed with a caret at its end; a long link shows its end', async () => {

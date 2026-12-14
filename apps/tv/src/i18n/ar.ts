@@ -285,16 +285,21 @@ export const AR: Readonly<Record<MessageKey, string>> = {
   'field.spaces': 'لا يمكن أن يحتوي الرابط على مسافات',
 
   'loading.title': 'جارٍ إضافة {name}',
+  'loading.titleYours': 'جارٍ إضافة مصدرك',
   'loading.checking': 'جارٍ التحقق من البيانات',
   'loading.download':
     'جارٍ التحميل: {n, plural, zero {لا توجد عناصر بعد} one {عنصر واحد} two {عنصران} few {# عناصر} many {# عنصرًا} other {# عنصر}}',
   'loading.saving': 'جارٍ الحفظ',
   'loading.guide': 'جارٍ تحميل الدليل',
+  'loading.guideCount':
+    'جارٍ تحميل الدليل: {n, plural, zero {لا برامج بعد} one {برنامج واحد} two {برنامجان} few {# برامج} many {# برنامجًا} other {# برنامج}}',
+  'loading.slow': 'قد تستغرق القوائم الكبيرة دقيقة.',
   'loading.failed': 'تعذّرت إضافة {name}',
+  'loading.failedYours': 'تعذّرت إضافة مصدرك',
   'loading.edit': 'تعديل البيانات',
   'loading.retry': 'إعادة المحاولة',
 
-  'error.auth': 'لم يقبل مزوّد الخدمة اسم المستخدم وكلمة المرور هذين.',
+  'error.auth': 'لم يقبل مزوّد الخدمة اسم المستخدم وكلمة المرور هذين. طابِقهما مع رسالة مزوّد الخدمة، مع مراعاة الأحرف الكبيرة والصغيرة.',
   'error.expired': 'انتهت صلاحية هذا الحساب. تواصل مع مزوّد الخدمة.',
   'error.blocked': 'أوقف مزوّد الخدمة هذا الحساب أو عطّله. تواصل مع مزوّد الخدمة.',
   'error.network': 'تعذّر الوصول إلى الخادم. تحقّق من العنوان ومن اتصالك بالإنترنت.',
@@ -312,12 +317,13 @@ export const AR: Readonly<Record<MessageKey, string>> = {
   'done.title': 'كل شيء جاهز',
   // Passive, so it reads right whatever the name's gender (“قائمة من هاتفك”, the file's default, is feminine).
   'done.body': 'تمت إضافة {name}.',
+  'done.bodyYours': 'تمت إضافة مصدرك.',
   'done.live': '{n, plural, zero {لا توجد قنوات} one {قناة واحدة} two {قناتان} few {# قنوات} many {# قناةً} other {# قناة}}',
   'done.movies': '{n, plural, zero {لا توجد أفلام} one {فيلم واحد} two {فيلمان} few {# أفلام} many {# فيلمًا} other {# فيلم}}',
   'done.series': '{n, plural, zero {لا توجد مسلسلات} one {مسلسل واحد} two {مسلسلان} few {# مسلسلات} many {# مسلسلًا} other {# مسلسل}}',
   'done.start': 'ابدأ المشاهدة',
-  'done.pinNote': 'مجموعات البالغين مقفلة ومخفية، ويفتحها رمز سري. لتعيينه لاحقًا ستحتاج إلى بيانات الدخول لأحد مصادرك.',
-  'done.later': 'لاحقًا',
+  'done.pinNote': 'يمكنك قفل القنوات برمز سري من {settings} › {parental}.',
+  'done.setPin': 'تعيين رمز سري الآن',
 
   'live.title': 'البث المباشر',
   'live.channels': '{n, plural, zero {لا توجد قنوات} one {قناة واحدة} two {قناتان} few {# قنوات} many {# قناةً} other {# قناة}}',

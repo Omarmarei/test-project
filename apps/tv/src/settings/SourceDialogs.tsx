@@ -3,9 +3,9 @@ import { Button, Dialog, ProgressBar, Spinner, TextField, useZone } from '@lablo
 import type { AppI18n } from '../i18n';
 import type { FieldId, FieldProblem, SourceType } from '../onboarding/form';
 import { SERVER_EXAMPLE } from '../onboarding/form';
-import { errorText, phaseText, refusalText } from '../onboarding/load-text';
-import type { AddAction, AddForm } from './source-add';
-import { ADD_TYPES, addFieldId, fieldKind } from './source-add';
+import { errorText, loadFraction, phaseText, refusalText, slowPhase, sourceText } from '../onboarding/load-text';
+import type { AddAction, AddForm, AddView } from './source-add';
+import { ADD_TYPES, addFieldId, addLead, fieldKind } from './source-add';
 import type { SourceMenu, SourceRemoval, SourceRow, SourcesList } from './sources-state';
 import { SOURCE_NAME_FIELD, SOURCE_NAME_MAX, SOURCE_RENAME_CANCEL, SOURCE_RENAME_SAVE, defaultSourceName } from './sources-state';
 
@@ -130,8 +130,7 @@ function actionLabel(t: Translate, action: AddAction): string {
   if (action === 'cancel') return t('action.cancel');
   if (action === 'edit') return t('loading.edit');
   if (action === 'retry') return t('loading.retry');
-  if (action === 'pin') return t('parental.set');
-  if (action === 'later') return t('done.later');
+  if (action === 'pin') return t('done.setPin');
   return t('pair.done');
 }
 
@@ -141,8 +140,8 @@ function DoneCounts({ i18n, add }: { i18n: AppI18n; add: AddForm }) {
   const result = add.result.value;
   if (result === null) return null;
   return (
-    <div data-testid="source-add-done">
-      <p class="settings__hint">{t('done.body', { name: add.name.value })}</p>
+    <div data-testid="source-add-result">
+      <p class="settings__hint">{sourceText(t, 'done', add.name.value, add.named.value)}</p>
       <ul class="sources__counts">
         <li data-testid="source-add-live" data-n={result.live}>
           {t('done.live', { n: result.live })}
@@ -156,11 +155,23 @@ function DoneCounts({ i18n, add }: { i18n: AppI18n; add: AddForm }) {
       </ul>
       {add.actions().indexOf('pin') !== -1 && (
         <p class="settings__hint" data-testid="source-add-pin-note">
-          {t('done.pinNote')}
+          {t('done.pinNote', { settings: t('settings.title'), parental: t('settings.parental') })}
         </p>
       )}
     </div>
   );
+}
+
+/**
+ * The add page's title: "Add a source" on the form (and a refusal: nothing was tried), the load's
+ * own while it runs and after it failed (the source's name, or "your source" with none typed: S8,
+ * step 96g2), "You're all set" once it is in.
+ */
+export function addTitle(t: Translate, view: AddView, name: string, named: boolean): string {
+  if (view === 'loading') return sourceText(t, 'loading', name, named);
+  if (view === 'failed') return sourceText(t, 'failed', name, named);
+  if (view === 'done') return t('done.title');
+  return t('sources.addTitle');
 }
 
 /** What the page says for each view but the form: the load's progress, why it failed or was refused, the counts. */
@@ -178,27 +189,31 @@ function AddBody({ i18n, add }: { i18n: AppI18n; add: AddForm }) {
   }
   if (view === 'failed') {
     const failure = add.failure.value;
+    // (The page's title says "Couldn't add" the source, as onboarding's does: step 96g2.)
     return (
-      <p class="settings__hint settings__warn" data-testid="source-add-failed" data-code={failure === null ? '' : failure.code}>
-        {t('loading.failed', { name: add.name.value })}
-        {failure !== null && ' '}
-        {failure !== null && errorText(t, failure.code, failure.status)}
+      <p class="settings__hint settings__warn" role="alert" data-testid="source-add-failed" data-code={failure === null ? '' : failure.code}>
+        {failure === null ? t('error.other') : errorText(t, failure.code, failure.status)}
       </p>
     );
   }
   const progress = add.progress.value;
   const phase = progress === null ? 'checking' : progress.phase;
-  const status = phaseText(t, phase, progress === null ? 0 : progress.items);
-  const fraction = progress !== null && progress.total !== null && progress.total > 0 ? progress.bytes / progress.total : null;
+  const kept = progress === null ? 0 : (progress.kept ?? 0);
+  const status = phaseText(t, phase, progress === null ? 0 : progress.items, kept);
   return (
     <div>
       <div class="sources__progress">
         <Spinner size="m" label={status} />
-        <p class="settings__hint" data-testid="source-add-status" data-phase={phase} data-items={progress === null ? 0 : progress.items}>
+        <p class="settings__hint" data-testid="source-add-status" data-phase={phase} data-items={progress === null ? 0 : progress.items} data-kept={kept}>
           {status}
         </p>
       </div>
-      <ProgressBar value={fraction === null ? 0 : fraction} label={status} testId="source-add-progress" />
+      {slowPhase(phase) && (
+        <p class="settings__hint sources__slow" data-testid="source-add-slow">
+          {t('loading.slow')}
+        </p>
+      )}
+      <ProgressBar value={loadFraction(progress)} label={status} testId="source-add-progress" />
     </div>
   );
 }
@@ -214,10 +229,14 @@ export function SourceAddPage({ i18n, binding, screen, add }: { i18n: AppI18n; b
   const values = add.values.value;
   const problems = add.problems.value;
   const list = add.actions();
+  // The primary button, which the view focuses (S8, step 96g2: the failed view's by its error).
+  const lead = addLead(view, add.failure.value?.code ?? null);
   return (
     <div class="settings__page" data-testid="source-add" data-view={view} data-type={type}>
       <header class="settings__header">
-        <h1 class="settings__title">{view === 'loading' ? t('loading.title', { name: add.name.value }) : view === 'done' ? t('done.title') : t('sources.addTitle')}</h1>
+        <h1 class="settings__title" data-testid="source-add-title">
+          {addTitle(t, view, add.name.value, add.named.value)}
+        </h1>
       </header>
       {view === 'form' ? (
         <div class="guides__form sources__form">
@@ -253,7 +272,7 @@ export function SourceAddPage({ i18n, binding, screen, add }: { i18n: AppI18n; b
           <Button
             key={action}
             label={actionLabel(t, action)}
-            variant={action === 'add' || action === 'pin' || action === 'done' || action === 'retry' ? 'primary' : 'secondary'}
+            variant={i === lead ? 'primary' : 'secondary'}
             {...actions.item(i)}
             testId={`source-add-${action}`}
           />

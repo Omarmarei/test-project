@@ -68,7 +68,7 @@ for (const platform of ['tizen', 'webos'] as const) {
     await expect(root).toHaveAttribute('data-editing', '');
     for (const key of ['ArrowDown', 'ArrowDown', 'Enter']) await page.keyboard.press(key);
     await expect(root).toHaveAttribute('data-screen', 'done', { timeout: 20_000 });
-    await page.keyboard.press('ArrowRight');
+    // "Start watching", first (step 96g1).
     await page.keyboard.press('Enter');
     await expect(page.getByTestId('live')).toHaveAttribute('data-status', 'ready');
     // Once the live screen has painted, the licence check: the call that wrote the production rows.

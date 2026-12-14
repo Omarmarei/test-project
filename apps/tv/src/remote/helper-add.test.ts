@@ -52,7 +52,7 @@ describe("a helper's source on the TV (step 79d3)", () => {
     t.add(M3U);
     await flush();
     // The form's own checks: the link normalized, the name trimmed, a guide given twice kept once.
-    expect(t.drafts).toEqual([{ type: 'm3u', name: 'Home', url: 'https://lists.example/tv.m3u', epgUrls: ['http://guide.example/a.xml'] }]);
+    expect(t.drafts).toEqual([{ type: 'm3u', name: 'Home', named: true, url: 'https://lists.example/tv.m3u', epgUrls: ['http://guide.example/a.xml'] }]);
     expect([t.told, t.outcomes]).toEqual([['busy true'], []]);
     t.settles[0]!.ok({ live: 3, movies: 0, series: 0 });
     await flush();
@@ -64,7 +64,7 @@ describe("a helper's source on the TV (step 79d3)", () => {
     const t = setup();
     t.add(XTREAM);
     await flush();
-    expect(t.drafts).toEqual([{ type: 'xtream', name: 'panel.example', account: { base: 'http://panel.example:8080', username: 'ali', password: 'secret' }, epgUrls: [] }]);
+    expect(t.drafts).toEqual([{ type: 'xtream', name: 'panel.example', named: false, account: { base: 'http://panel.example:8080', username: 'ali', password: 'secret' }, epgUrls: [] }]);
     t.settles[0]!.ok({ live: 3, movies: 0, series: 0, askPin: true });
     await flush();
     expect(t.outcomes).toEqual([{ status: 'ok', pin: true }]);

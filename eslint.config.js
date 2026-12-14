@@ -400,7 +400,8 @@ export default defineConfig(
       // that companion worker (step 77c2a). Sync across TVs (step 80b1) has `@lablo/protocol/sync`,
       // the pull's and push's schemas, which the index leaves out too, and `@lablo/protocol/sync-limits`,
       // its sections, caps and timings without zod, for the TV's sync worker, `@lablo/protocol/tv-id`,
-      // the TV ID the licence worker names for the TV's own screens (step 94c4), and core has
+      // the TV ID the licence worker names for the TV's own screens (step 94c4), `@lablo/protocol/mark`,
+      // the provisional mark's shapes that the website and the TV's first screen draw (step 96g4), and core has
       // `@lablo/core/sync-merge`, the merge (step 80c), which only sync's data modules import
       // (through the index, its polyfills would reach main.js). data's `@lablo/data/viewers` is the
       // viewers' reader alone, which startup.js's picker imports for a copy of its own (step 81c2,
@@ -421,7 +422,7 @@ export default defineConfig(
             { target: ['app-web'], allow: ['admin/index.ts'] },
             // platform-tizen's Samsung Checkout (step 76a2), which only licence.js imports (main.js never holds it).
             { target: ['platform-tizen'], allow: ['src/samsung-checkout.ts'] },
-            { target: ['protocol'], allow: ['src/check-samples.ts', 'src/backup-limits.ts', 'src/scrub.ts', 'src/telemetry-buckets.ts', 'src/legal.ts', 'src/legal-common.ts', 'src/legal-en.ts', 'src/legal-ar.ts', 'src/legal-fr.ts', 'src/legal-es.ts', 'src/rules.ts', 'src/licence.ts', 'src/pairing.ts', 'src/relay.ts', 'src/relay-frames.ts', 'src/sync.ts', 'src/sync-limits.ts', 'src/tv-id.ts'] },
+            { target: ['protocol'], allow: ['src/check-samples.ts', 'src/backup-limits.ts', 'src/scrub.ts', 'src/telemetry-buckets.ts', 'src/legal.ts', 'src/legal-common.ts', 'src/legal-en.ts', 'src/legal-ar.ts', 'src/legal-fr.ts', 'src/legal-es.ts', 'src/rules.ts', 'src/licence.ts', 'src/pairing.ts', 'src/relay.ts', 'src/relay-frames.ts', 'src/sync.ts', 'src/sync-limits.ts', 'src/tv-id.ts', 'src/mark.ts'] },
           ],
         },
       ],

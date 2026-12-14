@@ -196,16 +196,24 @@ export const EN = {
 
   // Adding a source.
   'loading.title': 'Adding {name}',
+  // No name typed or sent (S8, step 96g2): the source isn't called by its server's address.
+  'loading.titleYours': 'Adding your source',
   'loading.checking': 'Checking the details',
   'loading.download': 'Loading: {n, plural, one {# item} other {# items}}',
   'loading.saving': 'Saving',
   'loading.guide': 'Loading the guide',
+  // The guide's programmes kept so far (S9, step 96g3), once there are some.
+  'loading.guideCount': 'Loading the guide: {n, plural, one {# programme} other {# programmes}}',
+  // Under the status while the list or the guide loads.
+  'loading.slow': 'Big lists can take a minute.',
   'loading.failed': "Couldn't add {name}",
+  'loading.failedYours': "Couldn't add your source",
   'loading.edit': 'Edit details',
   'loading.retry': 'Try again',
 
   // Why a source couldn't be added.
-  'error.auth': "The provider didn't accept this username and password.",
+  // S8 (step 96g2): what to do next.
+  'error.auth': "The provider didn't accept this username and password. Check them against your provider's message; capital letters matter.",
   'error.expired': 'This account has expired. Contact your provider.',
   'error.blocked': 'Your provider has blocked or turned off this account. Contact your provider.',
   'error.network': "Couldn't reach the server. Check the address and your internet connection.",
@@ -224,12 +232,17 @@ export const EN = {
   // The source is added.
   'done.title': "You're all set",
   'done.body': '{name} is ready.',
+  'done.bodyYours': 'Your source is ready.',
   'done.live': '{n, plural, one {# channel} other {# channels}}',
   'done.movies': '{n, plural, one {# film} other {# films}}',
   'done.series': '{n, plural, one {# series} other {# series}}',
-  // Locked groups and no PIN (step 38c3): the done screens offer "Set a PIN" or "Later".
-  'done.pinNote': "Adult groups are locked and out of sight. A PIN opens them. Setting one later needs one of your sources' logins.",
-  'done.later': 'Later',
+  // Locked groups and no PIN (step 38c3): the done screens say where a PIN is set and offer one
+  // second, after "Start watching" or "Done" (step 96g1, U2). No setup word says "adult" (U10).
+  // The arguments are `settings.title` and `settings.parental`.
+  'done.pinNote': 'You can lock channels with a PIN in {settings} › {parental}.',
+  'done.setPin': 'Set a PIN now',
+  // Parental control (RELAY step 38b): Settings' row, which the done screens' note names (step 96g1).
+  'settings.parental': 'Parental control',
 
   // The live screen (RELAY step 14a). A provider's category names are its data.
   'live.title': 'Live TV',

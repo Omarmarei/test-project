@@ -11,6 +11,7 @@ import { phonePadded, phoneSees, phoneSends, phoneSendsFile } from '../tools/eng
 import type { ConfigServer } from './config-server';
 import { doc, startConfigServer } from './config-server';
 import { addXtreamAndWatch, toSourceTypes, toStartButton, trackErrors } from './onboard';
+import { PAIR_LOAD, loadSeen, recordLoad } from './load-looks';
 import { SHOTS, closeDone, openSources, shoot, shownCode, storedProfile, usePhone } from './pairing-steps';
 import { RemoteDriver } from './remote-driver';
 
@@ -167,7 +168,7 @@ test('from Settings in Arabic: a wrong password sends auth_failed and keeps noth
     const pair = page.getByTestId('pair');
     await expect(pair).toHaveAttribute('data-view', 'failed', { timeout: 20_000 });
     await expect(page.getByTestId('pair-error')).toHaveAttribute('data-code', 'auth');
-    await expect(page.getByTestId('pair-error')).toHaveText('لم يقبل مزوّد الخدمة اسم المستخدم وكلمة المرور هذين.');
+    await expect(page.getByTestId('pair-error')).toHaveText('لم يقبل مزوّد الخدمة اسم المستخدم وكلمة المرور هذين. طابِقهما مع رسالة مزوّد الخدمة، مع مراعاة الأحرف الكبيرة والصغيرة.');
     expect(stripIsolates((await page.getByTestId('pair-title').textContent()) ?? '')).toBe('تعذّرت إضافة Wrong');
     await expect.poll(() => phoneSees(server.origin, first)).toEqual({ state: 'done', status: 'auth_failed' });
     await remote.expectFocus('pair/actions/0');
@@ -179,8 +180,15 @@ test('from Settings in Arabic: a wrong password sends auth_failed and keeps noth
     await remote.press('OK');
     const second = await codeOnShow(page, server);
     expect(second).not.toBe(first);
+    await recordLoad(page, PAIR_LOAD);
     await phoneSends(server.origin, second, { v: 1, source: { type: 'm3u', url: m3uLink() }, name: 'قائمة الهاتف' });
     await expect(pair).toHaveAttribute('data-view', 'done', { timeout: 20_000 });
+    // S9 (step 96g3): the guide's bar moves while its length is unknown, never sits empty, and
+    // "Big lists can take a minute." shows in both long phases.
+    const seen = await loadSeen(page);
+    expect(seen.phases).toEqual(expect.arrayContaining(['download', 'guide']));
+    expect(seen.looks).toEqual(expect.arrayContaining(['download:slow', 'guide:moving', 'guide:slow']));
+    expect(seen.looks).not.toContain('guide:empty');
     await expect.poll(() => phoneSees(server.origin, second)).toEqual({ state: 'done', status: 'ok' });
     await expect(page.getByTestId('pair-title')).toHaveText('كل شيء جاهز');
     await expect(page.getByTestId('pair-live')).not.toHaveAttribute('data-n', '0');
@@ -189,7 +197,7 @@ test('from Settings in Arabic: a wrong password sends auth_failed and keeps noth
     nothingInTheClear(server, [U, P, 'wrong-password', 'get.php']);
 
     // Done ("Later": the mock's 18+ group and no PIN, step 38c3): Sources again, read again with both.
-    await closeDone(remote, 'ar');
+    await closeDone(remote);
     await remote.expectFocus('sources/header/0');
     await expect(page.getByTestId('sources')).toHaveAttribute('data-count', '2');
     await expect(page.getByTestId('source-1-name')).toHaveText('قائمة الهاتف');
@@ -276,6 +284,9 @@ test('onboarding by phone with an M3U file: a broken one keeps nothing; three fr
     const onboarding = await toSourceTypes(remote, `locale=en-US&api=${encodeURIComponent(server.origin)}`);
     await usePhone(remote);
     const first = await codeOnShow(page, server);
+    // The phone's screen counts as setup's source step (S7, step 96g4), its dots above it.
+    await expect(page.getByTestId('step-dots')).toHaveAttribute('data-step', '4');
+    expect(await page.evaluate(() => document.querySelector('[data-testid=step-dots]')!.getBoundingClientRect().bottom <= document.querySelector('[data-testid=pair]')!.getBoundingClientRect().top)).toBe(true);
 
     // One bit of the last frame flipped: the first two frames reach the ingest worker before it fails.
     await phoneSendsFile(server.origin, first, plain, { name: 'Phone file', broken: true });
@@ -348,7 +359,8 @@ test('from Settings in Arabic: a broken file with no name, then the file whole u
     // No name sent: the file takes the default one, in the language on screen.
     await phoneSendsFile(server.origin, first, plain, { broken: true });
     await brokenFile(page, server, first, 'تعذّرت قراءة الملف المُرسَل من هاتفك. أرسله مرة أخرى.', 'اعرض رمزًا جديدًا');
-    expect(stripIsolates((await page.getByTestId('pair-title').textContent()) ?? '')).toBe('تعذّرت إضافة قائمة من هاتفك');
+    // (No name sent: "your source", S8, step 96g2.)
+    expect(stripIsolates((await page.getByTestId('pair-title').textContent()) ?? '')).toBe('تعذّرت إضافة مصدرك');
     await shoot(page, 'pair-file-failed-ar');
     expect((await storedProfile(page))?.sources.map((s) => s.id)).toEqual(['s1']);
 
@@ -361,7 +373,8 @@ test('from Settings in Arabic: a broken file with no name, then the file whole u
     try {
       await phoneSendsFile(server.origin, second, plain);
       await expect(page.getByTestId('pair-load')).toHaveAttribute('data-phase', 'guide', { timeout: 20_000 });
-      expect(stripIsolates((await page.getByTestId('pair-title').textContent()) ?? '')).toBe('جارٍ إضافة قائمة من هاتفك');
+      // (No name sent: "your source"; the source is still stored under the default name, below.)
+      expect(stripIsolates((await page.getByTestId('pair-title').textContent()) ?? '')).toBe('جارٍ إضافة مصدرك');
       await expect.poll(() => phoneSees(server.origin, second)).toEqual({ state: 'done', status: 'ok' });
       await shoot(page, 'pair-file-loading-ar');
     } finally {
@@ -371,13 +384,13 @@ test('from Settings in Arabic: a broken file with no name, then the file whole u
     const pair = page.getByTestId('pair');
     await expect(pair).toHaveAttribute('data-view', 'done', { timeout: 20_000 });
     await expect(page.getByTestId('pair-title')).toHaveText('كل شيء جاهز');
-    expect(stripIsolates((await page.locator('.pair__text').first().textContent()) ?? '')).toBe('تمت إضافة قائمة من هاتفك.');
+    expect(stripIsolates((await page.locator('.pair__text').first().textContent()) ?? '')).toBe('تمت إضافة مصدرك.');
     await expect(page.getByTestId('pair-live')).not.toHaveAttribute('data-n', '0');
     await shoot(page, 'pair-file-done-ar');
     expect(server.pair.blobs.size).toBe(0);
     uploadsSealed(server, [U, P, '#EXTM3U', '#EXTINF', host]);
 
-    await closeDone(remote, 'ar');
+    await closeDone(remote);
     await remote.expectFocus('sources/header/0');
     await expect(page.getByTestId('sources')).toHaveAttribute('data-count', '2');
     await expect(page.getByTestId('source-1')).toHaveAttribute('data-type', 'm3u-file');

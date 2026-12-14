@@ -308,7 +308,14 @@ export function createEngineLoader(options: EngineLoaderOptions): SourceLoader {
     // Every source's guides are listed (a guide no longer listed would be deleted); `due` reads
     // the new ones, and the others only when they are due anyway.
     const all = stored.filter((s) => s.id !== id).concat([record]);
-    report({ phase: 'guide', bytes: 0, total: null, items });
+    report({ phase: 'guide', bytes: 0, total: null, items, kept: 0 });
+    // Each guide counts its own programmes: the screen shows them all (S9, step 96g3).
+    const keptBy: { [epgSrc: string]: number } = {};
+    const keptSum = (): number => {
+      let sum = 0;
+      for (const epgSrc of Object.keys(keptBy)) sum += keptBy[epgSrc]!;
+      return sum;
+    };
     try {
       await slotFree(cancel);
       await engine.refreshEpg(all.map(catalogOf), {
@@ -317,7 +324,10 @@ export function createEngineLoader(options: EngineLoaderOptions): SourceLoader {
         languages: options.languages(),
         due: true,
         cancel: cancel.token,
-        onProgress: (p: EpgProgress) => report({ phase: 'guide', bytes: p.bytes, total: p.total, items }),
+        onProgress: (p: EpgProgress) => {
+          keptBy[p.epgSrc] = p.kept;
+          report({ phase: 'guide', bytes: p.bytes, total: p.total, items, kept: keptSum() });
+        },
       });
     } catch {
       // The guide is extra: the source is in without it, and the next EPG refresh tries again.

@@ -3,9 +3,10 @@ import type { PairStatus } from '@lablo/protocol';
 import type { FocusBinding, ZoneView } from '@lablo/ui';
 import { Button, ProgressBar, Spinner, useZone } from '@lablo/ui';
 import type { AppI18n } from '../i18n';
-import { errorText, phaseText, refusalText } from '../onboarding/load-text';
+import { isNamed } from '../onboarding/form';
+import { errorText, loadFraction, phaseText, refusalText, slowPhase, sourceText } from '../onboarding/load-text';
 import type { PairAction, PairView, Pairing } from './pair-state';
-import { asksPin, pairActions } from './pair-state';
+import { asksPin, pairActions, pairLead } from './pair-state';
 import { QR_QUIET, qrModulePx, qrPath } from './pair-qr';
 import './pair.css';
 
@@ -30,9 +31,8 @@ function actionLabel(t: Translate, action: PairAction): string {
   if (action === 'retry-code' || action === 'retry-load') return t('loading.retry');
   if (action === 'new-code') return t('pair.newCode');
   if (action === 'close') return t('pair.done');
-  // The done view's prompt (step 38c3).
-  if (action === 'set-pin') return t('parental.set');
-  if (action === 'later') return t('done.later');
+  // The done view's prompt (step 38c3; step 96g1's words).
+  if (action === 'set-pin') return t('done.setPin');
   return t('action.cancel');
 }
 
@@ -91,7 +91,7 @@ export function CodeView({ i18n, view }: { i18n: AppI18n; view: Extract<PairView
 }
 
 /** What the view says, under the title (the code view has its own body); `pin`: the done view's prompt (step 38c3). */
-export function Message({ i18n, view, name, file = false, pin = false }: { i18n: AppI18n; view: PairView; name: string; file?: boolean; pin?: boolean }) {
+export function Message({ i18n, view, name, named = true, file = false, pin = false }: { i18n: AppI18n; view: PairView; name: string; named?: boolean; file?: boolean; pin?: boolean }) {
   const { t } = i18n;
   if (view.kind === 'opening') {
     return (
@@ -130,17 +130,22 @@ export function Message({ i18n, view, name, file = false, pin = false }: { i18n:
   if (view.kind === 'loading') {
     const progress = view.progress;
     const phase = progress === null ? 'checking' : progress.phase;
-    const status = phaseText(t, phase, progress === null ? 0 : progress.items);
-    const fraction = progress !== null && progress.total !== null && progress.total > 0 ? progress.bytes / progress.total : 0;
+    const kept = progress === null ? 0 : (progress.kept ?? 0);
+    const status = phaseText(t, phase, progress === null ? 0 : progress.items, kept);
     return (
       <div>
         <div class="pair__progress">
           <Spinner size="m" label={status} />
-          <p class="pair__status" data-testid="pair-load" data-phase={phase}>
+          <p class="pair__status" data-testid="pair-load" data-phase={phase} data-kept={kept}>
             {status}
           </p>
         </div>
-        <ProgressBar value={fraction} label={status} class="pair__bar" />
+        {slowPhase(phase) && (
+          <p class="pair__slow" data-testid="pair-slow">
+            {t('loading.slow')}
+          </p>
+        )}
+        <ProgressBar value={loadFraction(progress)} label={status} class="pair__bar" testId="pair-progress" />
       </div>
     );
   }
@@ -154,7 +159,7 @@ export function Message({ i18n, view, name, file = false, pin = false }: { i18n:
   if (view.kind === 'done') {
     return (
       <div>
-        <p class="pair__text">{t('done.body', { name })}</p>
+        <p class="pair__text">{sourceText(t, 'done', name, named)}</p>
         <ul class="pair__counts">
           <li data-testid="pair-live" data-n={view.result.live}>
             {t('done.live', { n: view.result.live })}
@@ -168,7 +173,7 @@ export function Message({ i18n, view, name, file = false, pin = false }: { i18n:
         </ul>
         {pin && (
           <p class="pair__text" data-testid="pair-pin">
-            {t('done.pinNote')}
+            {t('done.pinNote', { settings: t('settings.title'), parental: t('settings.parental') })}
           </p>
         )}
       </div>
@@ -177,11 +182,12 @@ export function Message({ i18n, view, name, file = false, pin = false }: { i18n:
   return null;
 }
 
-export function titleOf(t: Translate, view: PairView, name: string, check = false): string {
+export function titleOf(t: Translate, view: PairView, name: string, check = false, named = true): string {
   // The PIN's check (step 38c4) has one title: it never loads a source.
   if (check) return t('pair.checkTitle');
-  if (view.kind === 'loading') return t('loading.title', { name });
-  if (view.kind === 'failed' || view.kind === 'refused') return t('loading.failed', { name });
+  // (No name sent: "your source", S8.)
+  if (view.kind === 'loading') return sourceText(t, 'loading', name, named);
+  if (view.kind === 'failed' || view.kind === 'refused') return sourceText(t, 'failed', name, named);
   if (view.kind === 'done') return t('done.title');
   return t('pair.title');
 }
@@ -191,6 +197,8 @@ export interface PairContentProps {
   readonly view: PairView;
   /** The source's name (the titles of the load's views). */
   readonly name: string;
+  /** The phone sent a name (S8, step 96g2); `false`: the titles say "your source". Default `true`. */
+  readonly named?: boolean;
   /** The status sent to the phone, if any (`data-sent`). */
   readonly sent: PairStatus | null;
   readonly zone: ZoneView;
@@ -203,11 +211,11 @@ export interface PairContentProps {
 }
 
 /** The page as drawn for a view: hook-free (the tests call it as a function). */
-export function PairContent({ i18n, view, name, sent, zone, file = false, pin = false, check = false }: PairContentProps) {
+export function PairContent({ i18n, view, name, named = true, sent, zone, file = false, pin = false, check = false }: PairContentProps) {
   const { t } = i18n;
   const actions = pairActions(view.kind, file, pin);
-  // The last button leads, but for the prompt's "Set a PIN" (step 38c3).
-  const lead = actions[0] === 'set-pin' ? 0 : actions.length - 1;
+  // The lead (`pairLead`): "Done" before "Set a PIN now" (step 96g1), a failed view's by its error (S8, step 96g2).
+  const lead = pairLead(view, file, pin);
   return (
     <div
       class="pair"
@@ -219,9 +227,9 @@ export function PairContent({ i18n, view, name, sent, zone, file = false, pin = 
       data-purpose={check ? 'check' : 'add'}
     >
       <h1 class="pair__title" data-testid="pair-title">
-        {titleOf(t, view, name, check)}
+        {titleOf(t, view, name, check, named)}
       </h1>
-      {view.kind === 'code' ? <CodeView i18n={i18n} view={view} /> : <Message i18n={i18n} view={view} name={name} file={file} pin={pin} />}
+      {view.kind === 'code' ? <CodeView i18n={i18n} view={view} /> : <Message i18n={i18n} view={view} name={name} named={named} file={file} pin={pin} />}
       <div class="pair__actions">
         {actions.map((action, i) => (
           <Button key={action} label={actionLabel(t, action)} variant={i === lead && action !== 'cancel' ? 'primary' : undefined} {...zone.item(i)} testId={`pair-action-${i}`} />
@@ -240,6 +248,7 @@ export function PairPage({ pairing, binding, i18n }: { pairing: Pairing; binding
       i18n={i18n}
       view={view}
       name={draft === null ? '' : draft.name}
+      named={draft === null || isNamed(draft)}
       sent={pairing.sent.value}
       zone={zone}
       file={draft !== null && draft.type === 'm3u-file'}

@@ -28,3 +28,33 @@
   background: var(--color-accent);
   transition: width var(--motion);
 }
+
+/*
+ * Indeterminate (S9, step 96g3): nothing says how much is left (a guide with no length), so a
+ * 30% fill in the middle grows and fades from the centre. Transform and opacity only, which the
+ * compositor runs (Chromium 68 too) while a worker parses; no direction, since rtlcss doesn't
+ * flip keyframes. The low tier (1 GB TVs) keeps it still.
+ */
+.z-progress.is-indeterminate .z-progress__fill {
+  width: 30%;
+  margin: 0 auto;
+  transition: none;
+  animation: z-progress-pulse 1400ms ease-in-out infinite;
+}
+
+[data-tier='low'] .z-progress.is-indeterminate .z-progress__fill {
+  animation: none;
+}
+
+@keyframes z-progress-pulse {
+  0%,
+  100% {
+    transform: scaleX(0.4);
+    opacity: 0.5;
+  }
+
+  50% {
+    transform: scaleX(1);
+    opacity: 1;
+  }
+}

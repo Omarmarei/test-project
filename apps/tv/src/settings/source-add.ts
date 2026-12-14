@@ -5,7 +5,8 @@ import type { EditorBinding, Navigator, Screen, TextEditorOptions, ZoneSpec } fr
 import { bindEditor, createTextEditor } from '@lablo/ui';
 import type { Refusal } from '../gate/gate-state';
 import type { FieldId, FormDraft, FormProblems, FormValues, SourceType } from '../onboarding/form';
-import { FORM_FIELDS, checkForm, firstProblem } from '../onboarding/form';
+import { FORM_FIELDS, checkForm, firstProblem, isNamed } from '../onboarding/form';
+import { failedLead } from '../onboarding/load-text';
 import type { LoadErrorCode, LoadHandle, LoadProgress, LoadResult, SourceLoader } from '../onboarding/loader';
 import { LoadError } from '../onboarding/loader';
 
@@ -16,9 +17,10 @@ import { LoadError } from '../onboarding/loader';
  *
  *   form     (a kind: Xtream login or M3U playlist; its fields; "Add", "Cancel")
  *   loading  (what the load is doing; "Cancel" ends it and returns to the form)
- *   failed   (why; "Edit details" returns to the form, "Try again" loads the same source again)
+ *   failed   (why; "Edit details" returns to the form, "Try again" loads the same source again;
+ *            the one a second try needs leads, `addLead`)
  *   refused  (the signed config refuses new sources: its words; "Edit details")
- *   done     (the counts; "Done", or "Set a PIN" and "Later" when locked groups came in and no PIN is set)
+ *   done     (the counts; "Done", then "Set a PIN now" when locked groups came in and no PIN is set)
  *
  * The refreshes are held while a load runs (`busy`), as for the phone's add. Back closes the
  * dialog from the form and the end views, and cancels the load from the loading view.
@@ -31,15 +33,29 @@ export type AddView = 'form' | 'loading' | 'failed' | 'refused' | 'done';
 /** The form's two kinds, in screen order. */
 export const ADD_TYPES: readonly SourceType[] = ['xtream', 'm3u'];
 
-export type AddAction = 'add' | 'cancel' | 'edit' | 'retry' | 'done' | 'pin' | 'later';
+export type AddAction = 'add' | 'cancel' | 'edit' | 'retry' | 'done' | 'pin';
 
-/** The buttons of a view, in screen order (`pin`: the done view offers "Set a PIN"). */
+/**
+ * The buttons of a view, in screen order (`pin`: the done view offers "Set a PIN now" after "Done",
+ * step 96g1, U2: OK on the done view always closes it).
+ */
 export function addActions(view: AddView, pin = false): readonly AddAction[] {
   if (view === 'form') return ['add', 'cancel'];
   if (view === 'loading') return ['cancel'];
   if (view === 'failed') return ['edit', 'retry'];
   if (view === 'refused') return ['edit'];
-  return pin ? ['pin', 'later'] : ['done'];
+  return pin ? ['done', 'pin'] : ['done'];
+}
+
+/**
+ * The index of the view's primary button, which the view focuses (-1: none, the load's "Cancel"):
+ * the first, but on the failed view "Try again" when a second try may work (S8, step 96g2,
+ * `failedLead`); the refused view's "Edit details" leads too.
+ */
+export function addLead(view: AddView, code: LoadErrorCode | null): number {
+  if (view === 'loading') return -1;
+  if (view === 'failed' && code !== null) return failedLead(code);
+  return 0;
 }
 
 export interface AddFormOptions {
@@ -67,6 +83,8 @@ export interface AddForm {
   readonly progress: ReadonlySignal<LoadProgress | null>;
   /** The source's name while it loads or failed (what the words say). */
   readonly name: ReadonlySignal<string>;
+  /** A name was typed (S8, step 96g2): none, the words say "your source". */
+  readonly named: ReadonlySignal<boolean>;
   readonly failure: ReadonlySignal<{ readonly code: LoadErrorCode; readonly status: number | null } | null>;
   readonly refusal: ReadonlySignal<Refusal | null>;
   readonly result: ReadonlySignal<LoadResult | null>;
@@ -121,6 +139,7 @@ export function createAddForm(options: AddFormOptions): AddForm {
   const problems = signal<FormProblems>({});
   const progress = signal<LoadProgress | null>(null);
   const name = signal('');
+  const named = signal(true);
   const failure = signal<{ readonly code: LoadErrorCode; readonly status: number | null } | null>(null);
   const refused = signal<Refusal | null>(null);
   const result = signal<LoadResult | null>(null);
@@ -159,7 +178,7 @@ export function createAddForm(options: AddFormOptions): AddForm {
     if (screen === null || !screen.open) return;
     update();
     if (next === 'form') screen.focus('fields', 0);
-    else screen.focus('actions', 0);
+    else screen.focus('actions', Math.max(0, addLead(next, failure.peek()?.code ?? null)));
   };
 
   const cancelLoad = (): void => {
@@ -181,6 +200,7 @@ export function createAddForm(options: AddFormOptions): AddForm {
   const load = (source: FormDraft): void => {
     draft = source;
     name.value = source.name;
+    named.value = isNamed(source);
     failure.value = null;
     progress.value = null;
     const refusal = options.refusal === undefined ? null : options.refusal.peek();
@@ -252,6 +272,7 @@ export function createAddForm(options: AddFormOptions): AddForm {
     problems,
     progress,
     name,
+    named,
     failure,
     refusal: refused,
     result,

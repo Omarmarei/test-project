@@ -16,7 +16,8 @@ const FILE = { key: 'k', fileKey: 'f', base: 'b', size: 1 };
 describe('pairDraft', () => {
   it("normalizes an Xtream login as the TV form does: the server's base, the trimmed login, the host as the name", () => {
     const payload: PairPayload = { v: 1, source: { type: 'xtream', server: 'Panel.Test:8080/player_api.php?username=a', username: ' user1 ', password: ' secret ' } };
-    expect(pairDraft(payload, PARTS)).toEqual({ type: 'xtream', name: 'panel.test', account: { base: 'http://panel.test:8080', username: 'user1', password: 'secret' }, epgUrls: [] });
+    // (No name sent: `named` false, S8.)
+    expect(pairDraft(payload, PARTS)).toEqual({ type: 'xtream', name: 'panel.test', named: false, account: { base: 'http://panel.test:8080', username: 'user1', password: 'secret' }, epgUrls: [] });
   });
 
   it("keeps an Xtream login's guide links too", () => {
@@ -34,14 +35,17 @@ describe('pairDraft', () => {
     expect(pairDraft(payload, PARTS)).toEqual({
       type: 'm3u',
       name: 'Living room',
+      named: true,
       url: 'https://lists.test/get.php?username=U&password=P',
       epgUrls: ['http://lists.test/a.xml', 'https://guides.test/b.xml.gz'],
     });
   });
 
   it('names a source by its host when the name is empty or spaces', () => {
-    expect(pairDraft({ v: 1, source: { type: 'm3u', url: 'lists.test:81/x.m3u' }, name: '   ' }, PARTS)).toMatchObject({ name: 'lists.test' });
-    expect(pairDraft({ v: 1, source: { type: 'm3u', url: 'lists.test/x.m3u' }, name: '' }, PARTS)).toMatchObject({ name: 'lists.test' });
+    expect(pairDraft({ v: 1, source: { type: 'm3u', url: 'lists.test:81/x.m3u' }, name: '   ' }, PARTS)).toMatchObject({ name: 'lists.test', named: false });
+    expect(pairDraft({ v: 1, source: { type: 'm3u', url: 'lists.test/x.m3u' }, name: '' }, PARTS)).toMatchObject({ name: 'lists.test', named: false });
+    // A file sent without a name: the screen's word, and no name either (S8).
+    expect(pairDraft({ v: 1, source: { type: 'm3u-file', file: FILE }, name: ' ' }, PARTS)).toMatchObject({ name: PARTS.name, named: false });
   });
 
   it(`reads at most ${PAIR_GUIDES_MAX} guide links`, () => {
@@ -65,7 +69,7 @@ describe('pairDraft', () => {
 
   it("makes an M3U file's draft (step 31d2b1): its name trimmed, its guide links checked, the screen's fetch", async () => {
     const draft = pairDraft({ v: 1, source: { type: 'm3u-file', file: FILE }, name: '  Kitchen list ', epg: ['g.test/a.xml', 'http://g.test/a.xml', 'https://g.test/b.xml'] }, PARTS);
-    expect(draft).toEqual({ type: 'm3u-file', name: 'Kitchen list', epgUrls: ['http://g.test/a.xml', 'https://g.test/b.xml'], file: fetchFile });
+    expect(draft).toEqual({ type: 'm3u-file', name: 'Kitchen list', named: true, epgUrls: ['http://g.test/a.xml', 'https://g.test/b.xml'], file: fetchFile });
     if (draft === null || draft.type !== 'm3u-file') throw new Error('no file draft');
     await expect(draft.file()).resolves.toBe(FEED);
   });
