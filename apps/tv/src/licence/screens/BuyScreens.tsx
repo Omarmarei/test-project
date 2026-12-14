@@ -10,7 +10,7 @@ import { elsewhereText } from './LicencePage';
 import type { PhoneAction, PhoneCode, PhonePhase, PhoneScreen } from './phone';
 import { phoneActions } from './phone';
 import type { VoucherNotice, VoucherPhase, VoucherProblem, VoucherScreen } from './voucher';
-import { VOUCHER_FIELD, VOUCHER_LENGTH } from './voucher';
+import { VOUCHER_FIELD, VOUCHER_LENGTH, voucherActions } from './voucher';
 import './licence.css';
 
 /**
@@ -251,7 +251,9 @@ export function VoucherScreenView({
         )}
       </div>
       <div class="licence__buttons">
-        <Button label={t('licence.redeem')} variant="primary" {...button(0)} testId="licence-voucher-confirm" />
+        {voucherActions(phase).map((action, i) =>
+          action === 'redeem' ? <Button key={action} label={t('licence.redeem')} variant="primary" {...button(i)} testId="licence-voucher-confirm" /> : <Button key={action} label={t('action.close')} {...button(i)} testId="licence-voucher-close" />,
+        )}
       </div>
     </div>
   );

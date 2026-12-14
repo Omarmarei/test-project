@@ -134,6 +134,14 @@ for (const { locale, tag } of [
       expect(await text(page, 'licence-link-title')).toBe(words['licence.linkTitle']);
       expect(await text(page, 'licence-link-type')).toBe(words['licence.linkType']);
       expect(await text(page, 'licence-link-close')).toBe(words['action.close']);
+      // Step 96l2 (T6): the other TV's two numbered steps first, the phone's route under the code,
+      // and "Type the Lablo code instead" no longer primary.
+      expect(await text(page, 'licence-link-step1')).toBe(words['licence.linkStep1'].replace('{n, number}', '1'));
+      expect(await text(page, 'licence-link-step2')).toBe(words['licence.linkStep2'].replace('{n, number}', '2'));
+      expect(await text(page, 'licence-link-phone')).toBe(words['licence.linkPhoneRoute'].replace('{qr}', 'QR'));
+      const top = async (id: string) => (await page.getByTestId(id).boundingBox())?.y ?? -1;
+      expect((await top('licence-link-step2')) < (await top('licence-link-code')) && (await top('licence-link-code')) < (await top('licence-link-phone'))).toBe(true);
+      await expect(page.getByTestId('licence-link-type')).not.toHaveClass(/z-button--primary/);
       await expect(page.getByTestId('pair-qr')).toBeVisible();
       await expect(page.getByTestId('licence-link-code')).toHaveAttribute('dir', 'ltr');
       expect(stripIsolates((await page.locator('.pair__private').textContent()) ?? '')).toBe(words['licence.linkPrivate']);
@@ -148,7 +156,8 @@ for (const { locale, tag } of [
       await expect.poll(() => statusOf(first), { timeout: 15_000 }).toBe('unknown_code');
       await expect(page.getByTestId('licence-link')).toHaveAttribute('data-sent', 'unknown_code');
       await remote.expectFocus('licence-link/actions/0');
-      expect(await text(page, 'licence-link-new-code')).toBe(words['pair.newCode']);
+      expect(await text(page, 'licence-link-new-code')).toBe(words['licence.newLinkCode']);
+      await expect(page.getByTestId('licence-link-new-code')).toHaveClass(/z-button--primary/);
       await page.screenshot({ path: path.join(SHOTS, `licence-link-${tag}-unknown.png`) });
     });
 
@@ -199,7 +208,7 @@ test('from the Licence page: a full code’s TVs, one removed, then joined (en-U
     await openSettings(remote, 'RIGHT');
     await toSettingsRow(remote, 'licence');
     await remote.go('OK', 'licence/actions/0');
-    expect(await text(page, 'licence-join')).toBe(ENGLISH['licence.have']);
+    expect(await text(page, 'licence-join')).toBe(ENGLISH['lock.have']);
     await remote.go('RIGHT', 'licence/actions/1');
     await remote.go('RIGHT', 'licence/actions/2');
     await remote.go('OK', 'licence-link/actions/0');
@@ -220,7 +229,7 @@ test('from the Licence page: a full code’s TVs, one removed, then joined (en-U
     expect(await text(page, 'licence-link-notice')).toBe(ENGLISH['licence.joinFull']);
     await expect.poll(() => statusOf(code), { timeout: 15_000 }).toBe('full');
     await remote.expectFocus('licence-link/actions/0');
-    expect([await text(page, 'licence-link-see'), await text(page, 'licence-link-new-code')]).toEqual([ENGLISH['licence.seeTvs'], ENGLISH['pair.newCode']]);
+    expect([await text(page, 'licence-link-see'), await text(page, 'licence-link-new-code')]).toEqual([ENGLISH['licence.seeTvs'], ENGLISH['licence.newLinkCode']]);
     await page.screenshot({ path: path.join(SHOTS, 'licence-link-en-full.png') });
   });
 

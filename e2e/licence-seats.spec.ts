@@ -130,7 +130,7 @@ for (const { locale, tag } of [
       await toSettingsRow(remote, 'licence');
       await remote.go('OK', 'licence/actions/0');
       expect(await testIds(page, '.licence__buttons [data-testid]')).toEqual(['licence-buy', 'licence-make', 'licence-join', 'licence-check', 'licence-close']);
-      expect(await text(page, 'licence-join')).toBe(words['licence.have']);
+      expect(await text(page, 'licence-join')).toBe(words['lock.have']);
       await remote.go(next, 'licence/actions/1');
       await remote.go(next, 'licence/actions/2');
       // Step 73b2a: the link screen first; "Type the Lablo code instead" closes it for the typed code's.
@@ -138,6 +138,19 @@ for (const { locale, tag } of [
       await remote.go('OK', 'licence-join/field/0');
       expect(await text(page, 'licence-join-title')).toBe(words['licence.join']);
       await expect(page.locator('#licence-join-code')).toHaveAttribute('dir', 'ltr');
+    });
+
+    await test.step('"Add this TV" then a plain "Close" (T11): Close goes back to the page, nothing sent', async () => {
+      expect(await testIds(page, '[data-testid=licence-join] .licence__buttons [data-testid]')).toEqual(['licence-join-confirm', 'licence-join-close']);
+      expect(await text(page, 'licence-join-close')).toBe(words['action.close']);
+      await expect(page.getByTestId('licence-join-close')).not.toHaveClass(/z-button--primary/);
+      const start = config.licence.requests.length;
+      await remote.go('DOWN', 'licence-join/actions/0');
+      await remote.go(next, 'licence-join/actions/1');
+      await remote.go('OK', 'licence/actions/2');
+      expect(config.licence.requests.slice(start).filter((r) => r.path === LICENCE_SEAT_PATH)).toEqual([]);
+      await remote.go('OK', 'licence-link/actions/0');
+      await remote.go('OK', 'licence-join/field/0');
     });
 
     await test.step('a code no TVs use: it says so, the focus back on the field', async () => {
@@ -222,6 +235,10 @@ for (const { locale, tag } of [
       const message = stripIsolates((await page.locator('[data-testid="licence-remove"] .z-dialog__message').textContent()) ?? '');
       expect(message.startsWith(before) && message.endsWith(after), message).toBe(true);
       expect(message.slice(before.length, message.length - after.length)).toContain(String(new Date(until).getFullYear()));
+      // Step 96l3 (T12): the title says when one more removal is allowed, not "Remove …?".
+      const [titleBefore] = words['licence.removeCappedTitle'].split('{date}') as [string, string];
+      const title = stripIsolates((await page.getByTestId('licence-remove').getAttribute('aria-label')) ?? '');
+      expect([title.startsWith(titleBefore), title.slice(titleBefore.length)], title).toEqual([true, expect.stringContaining(String(new Date(until).getFullYear()))]);
       const removes = config.licence.requests.slice(from).filter((r) => r.path === LICENCE_SEAT_REMOVE_PATH);
       expect(removes.map((r) => r.status)).toEqual([200, 409]);
       await page.screenshot({ path: path.join(SHOTS, `licence-seats-${tag}-capped.png`) });

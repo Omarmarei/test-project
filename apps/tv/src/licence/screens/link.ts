@@ -62,13 +62,22 @@ export type LinkViewKind = LinkView['kind'];
 /** The buttons of the views, in screen order. */
 export type LinkAction = 'type' | 'close' | 'retry' | 'new-code' | 'see';
 
-/** A view's buttons. */
+/** A view's buttons, a plain "Close" last on each (T11). */
 export function linkActions(view: LinkView): LinkAction[] {
-  if (view.kind === 'unavailable') return ['retry', 'type'];
-  if (view.kind === 'ended') return ['new-code', 'type'];
+  if (view.kind === 'unavailable') return ['retry', 'type', 'close'];
+  if (view.kind === 'ended') return ['new-code', 'type', 'close'];
   if (view.kind === 'joining') return ['close'];
-  if (view.kind === 'failed') return view.notice === 'full' ? ['see', 'new-code'] : ['new-code', 'type'];
+  if (view.kind === 'failed') return view.notice === 'full' ? ['see', 'new-code', 'close'] : ['new-code', 'type', 'close'];
   return ['type', 'close'];
+}
+
+/**
+ * The view's main button, drawn primary (`null`: none). On the code, "Type the Lablo code instead"
+ * is the last resort (step 96l2, T6): the other TV and the phone come first, so no button is.
+ */
+export function linkPrimary(view: LinkView): LinkAction | null {
+  const first = linkActions(view)[0];
+  return view.kind === 'code' || first === undefined || first === 'close' ? null : first;
 }
 
 /** The status a join's notice sends to the phone (`null`: it worked). */

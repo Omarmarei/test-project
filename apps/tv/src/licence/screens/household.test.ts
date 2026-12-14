@@ -351,7 +351,7 @@ describe('the page’s zone follows the buttons', () => {
 
 describe('the household’s words and the code screen as drawn', () => {
   it('says what the code is for with no seat, that it isn’t kept here with a seat and none, and how making went', () => {
-    expect(householdLine(en, view(), 'idle')).toEqual({ text: 'A Lablo code says these TVs are yours, with no account. Up to 5 TVs can share one code.', tone: null });
+    expect(householdLine(en, view(), 'idle')).toEqual({ text: 'A Lablo code links your TVs: a Home licence covers them and they share favourites. No account needed.', tone: null });
     expect(householdLine(en, view({ seats: 2 }), 'idle')).toEqual({ text: "This TV's Lablo code isn't kept on it. You'll find it on your other TVs, in Settings › Licence.", tone: null });
     expect(householdLine(en, view({ seats: 2, household: true }), 'idle')).toBeNull();
     expect(householdLine(en, null, 'idle')).toBeNull();
@@ -379,19 +379,23 @@ describe('the household’s words and the code screen as drawn', () => {
     expect(buttonsOf(tree)).toEqual([
       ['licence-make', 'Make a Lablo code'],
       // Step 73b2a: the link screen, which offers the typed code too.
-      ['licence-join', 'I have a Lablo code'],
+      // Step 96l3 (T12): the lock card's words with no seat.
+      ['licence-join', 'I already have a licence'],
       ['licence-check', 'Check now'],
       ['licence-close', 'Close'],
     ]);
     const add = LicencePageView({ i18n: en, view: view({ household: true }), check: 'idle', clock: T0, button: () => idle, household: true, making: 'idle' });
-    expect(buttonsOf(add).map((b) => b[1])).toEqual(['Add this TV', 'I have a Lablo code', 'Check now', 'Close']);
-    expect(textOf(byTestId(tree, 'licence-household-line'))).toBe('A Lablo code says these TVs are yours, with no account. Up to 5 TVs can share one code.');
+    expect(buttonsOf(add).map((b) => b[1])).toEqual(['Add this TV', 'I already have a licence', 'Check now', 'Close']);
+    expect(textOf(byTestId(tree, 'licence-household-line'))).toBe('A Lablo code links your TVs: a Home licence covers them and they share favourites. No account needed.');
     const making = LicencePageView({ i18n: en, view: view(), check: 'idle', clock: T0, button: () => idle, household: true, making: 'failed' });
     expect(propsOf(byTestId(making, 'licence-household-line')[0])['data-tone']).toBe('warn');
     expect(propsOf(byTestId(making, 'licence-household-line')[0])['role']).toBe('status');
     const show = LicencePageView({ i18n: ar, view: view({ seats: 1, household: true }), check: 'idle', clock: T0, button: () => idle, household: true, making: 'idle' });
     expect(buttonsOf(show).map((b) => b[0])).toEqual(['licence-show', 'licence-tvs', 'licence-check', 'licence-close']);
     expect(byTestId(show, 'licence-household-line')).toHaveLength(0);
+    // A seat and no code kept: it has a licence, so it types the code it's on (step 96l3, T12).
+    const seated = LicencePageView({ i18n: en, view: view({ seats: 1 }), check: 'idle', clock: T0, button: () => idle, household: true, making: 'idle' });
+    expect(buttonsOf(seated)[0]).toEqual(['licence-join', 'Type your Lablo code']);
   });
 
   it('draws the code in groups of four, left to right in both languages, what it is for, and "Done"', () => {

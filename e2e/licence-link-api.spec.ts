@@ -172,7 +172,7 @@ for (const { locale, tag } of [
       await test.step('"I have a Lablo code": the link screen; the real API keeps the purpose and gives it for the typed code', async () => {
         // Where "Your TVs" was: "I have a Lablo code" now, after "Add this TV" (exempt: no Buy; step 96k2).
         await remote.expectFocus('licence/actions/1');
-        expect(await text(page, 'licence-join')).toBe(words['licence.have']);
+        expect(await text(page, 'licence-join')).toBe(words['lock.have']);
         await remote.go('OK', 'licence-link/actions/0');
         const screen = page.getByTestId('licence-link');
         await expect(screen).toHaveAttribute('data-view', 'code', { timeout: 30_000 });

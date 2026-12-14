@@ -154,6 +154,16 @@ for (const { locale, tag } of [
       await page.screenshot({ path: path.join(SHOTS, `licence-add-tv-${tag}-typing.png`) });
     });
 
+    await test.step('"Send" then a plain "Close" (T11): Close goes back to Your TVs', async () => {
+      expect(await testIds(page, '[data-testid=licence-add-tv] .licence__buttons [data-testid]')).toEqual(['licence-add-tv-send', 'licence-add-tv-close']);
+      expect(await text(page, 'licence-add-tv-close')).toBe(words['action.close']);
+      await expect(page.getByTestId('licence-add-tv-close')).not.toHaveClass(/z-button--primary/);
+      await remote.go('DOWN', 'licence-add-tv/actions/0');
+      await remote.go(next, 'licence-add-tv/actions/1');
+      await remote.go('OK', 'licence-tvs/actions/0');
+      await remote.go('OK', 'licence-add-tv/field/0');
+    });
+
     await test.step('a code no TV shows: it says so, the focus back on the field', async () => {
       await typeIn(remote, addScreen, 'licence-add-tv', 'licence-add-tv-code', 'zzzz zzzz');
       await expect(page.locator('#licence-add-tv-code')).toHaveValue('ZZZZ ZZZZ');

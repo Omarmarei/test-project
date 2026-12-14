@@ -38,6 +38,7 @@ export const JOIN_NOTICES: Readonly<Record<JoinNotice, MessageKey>> = {
 const JOIN_BUTTONS: Readonly<Record<JoinAction, readonly [MessageKey, string, 'primary' | undefined]>> = {
   join: ['licence.add', 'licence-join-confirm', 'primary'],
   see: ['licence.seeTvs', 'licence-join-see', undefined],
+  close: ['action.close', 'licence-join-close', undefined],
 };
 
 /** The join screen as drawn, hook-free. */
@@ -144,6 +145,13 @@ export function syncText(t: Translate, row: SyncRow): string {
 /** The lines that say the TV isn't in step, in the warning's colour. */
 export function syncWarns(line: SyncLine): boolean {
   return line === 'gone' || line === 'newer' || line === 'too-large' || line === 'failed';
+}
+
+/** The removal dialog's title: capped, when one more removal is allowed (step 96l3, T12), else the question. */
+function removeTitle(i18n: AppI18n, removing: LicenceSeat, remove: RemoveState, until: number | null): string {
+  const { t } = i18n;
+  if (remove === 'capped' && until !== null) return t('licence.removeCappedTitle', { date: i18n.date(new Date(until), 'full') });
+  return removing.self ? t('licence.removeSelf') : t('licence.removeTitle', { name: seatName(t, removing) });
 }
 
 /** The removal dialog's words for its state (`capped`, step 78x4: when one more is allowed). */
@@ -255,7 +263,7 @@ export function TvsScreenView({
         })}
       </div>
       {removing !== null && (
-        <Dialog title={removing.self ? t('licence.removeSelf') : t('licence.removeTitle', { name: seatName(t, removing) })} message={removeMessage(i18n, removing, remove, until)} testId="licence-remove">
+        <Dialog title={removeTitle(i18n, removing, remove, until)} message={removeMessage(i18n, removing, remove, until)} testId="licence-remove">
           {remove === 'capped' ? (
             <Button label={t('action.close')} {...dialogButton(0)} testId="licence-remove-close" />
           ) : (

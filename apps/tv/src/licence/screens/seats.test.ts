@@ -192,10 +192,10 @@ describe('the household’s screens: ids and buttons', () => {
     expect([LICENCE_JOIN_SCREEN, LICENCE_TVS_SCREEN, LICENCE_REMOVE_SCREEN, JOIN_FIELD]).toEqual(['licence-join', 'licence-tvs', 'licence-remove', 'licence-join-code']);
   });
 
-  it('offers "See the TVs" only for a full code, and "Try again" only after a failure', () => {
-    expect(joinActions(null)).toEqual(['join']);
-    for (const notice of ['unknown', 'elsewhere', 'failed'] as const) expect(joinActions(notice)).toEqual(['join']);
-    expect(joinActions('full')).toEqual(['join', 'see']);
+  it('offers "See the TVs" only for a full code, "Close" last (T11), and "Try again" only after a failure', () => {
+    expect(joinActions(null)).toEqual(['join', 'close']);
+    for (const notice of ['unknown', 'elsewhere', 'failed'] as const) expect(joinActions(notice)).toEqual(['join', 'close']);
+    expect(joinActions('full')).toEqual(['join', 'see', 'close']);
     expect(tvsActions('loading')).toEqual(['close']);
     expect(tvsActions('ready')).toEqual(['close']);
     expect(tvsActions('failed')).toEqual(['retry', 'close']);
@@ -263,6 +263,42 @@ describe('"Type a Lablo code"', () => {
     expect([t.seats.join.text.value, t.seats.join.phase.value]).toEqual(['', 'typing']);
   });
 
+  it('"Close" beside "Add this TV" (and after "See the TVs") leaves as Back does: no run starts (T11)', async () => {
+    const t = setup();
+    t.page.open();
+    t.press('join');
+    expect(countOf(t.nav, 'actions')).toBe(2);
+    t.seats.join.setText(TYPED);
+    t.nav.top.focus('actions', 1);
+    t.nav.handle('OK');
+    await settle();
+    expect([t.nav.top.id, t.asks.length]).toEqual([LICENCE_SCREEN, 0]);
+    // A full code: "Close" is third.
+    t.press('join');
+    t.seats.join.setText(TYPED);
+    t.nav.top.focus('actions', 0);
+    t.nav.handle('OK');
+    await settle();
+    t.asks[0]!.resolve(answer('conflict'));
+    await settle();
+    expect([t.seats.join.notice.value, countOf(t.nav, 'actions')]).toEqual(['full', 3]);
+    t.nav.top.focus('actions', 2);
+    t.nav.handle('OK');
+    await settle();
+    expect([t.nav.top.id, t.asks.length, t.lists.length]).toEqual([LICENCE_SCREEN, 1, 0]);
+  });
+
+  it('lands on "Add this TV", not "Close", when the field\'s editor ends (Done moves Down) (T11)', () => {
+    const t = setup();
+    t.page.open();
+    t.press('join');
+    t.nav.top.focus('actions', 1);
+    t.nav.handle('UP');
+    t.nav.handle('OK');
+    t.nav.handle('DOWN');
+    expect([t.nav.top.id, t.nav.top.active, t.nav.top.position('actions').index]).toEqual([LICENCE_JOIN_SCREEN, 'actions', 0]);
+  });
+
   it('Back or "Close" while joining leaves; the run goes on, and the page’s line says when it worked', async () => {
     const t = setup();
     t.page.open();
@@ -309,7 +345,7 @@ describe('"Type a Lablo code"', () => {
     await run('died');
     expect(t.seats.join.notice.value).toBe('failed');
     await run('conflict');
-    expect([t.seats.join.notice.value, countOf(t.nav, 'actions'), t.nav.top.position('actions').index]).toEqual(['full', 2, 1]);
+    expect([t.seats.join.notice.value, countOf(t.nav, 'actions'), t.nav.top.position('actions').index]).toEqual(['full', 3, 1]);
     // "See the TVs": the typed code's list, and a removal from it names the typed code too.
     t.nav.handle('OK');
     expect(t.nav.top.id).toBe(LICENCE_TVS_SCREEN);
@@ -326,12 +362,12 @@ describe('"Type a Lablo code"', () => {
     // Typing again clears the answer.
     t.nav.handle('BACK');
     t.seats.join.setText('7');
-    expect([t.seats.join.notice.value, countOf(t.nav, 'actions')]).toEqual([null, 1]);
+    expect([t.seats.join.notice.value, countOf(t.nav, 'actions')]).toEqual([null, 2]);
     // A TV with a seat (on another code) gets `elsewhere` for a 409.
     t.shown.value = view({ seats: 2 });
     await run('conflict');
     expect(t.seats.join.notice.value).toBe('elsewhere');
-    expect(countOf(t.nav, 'actions')).toBe(1);
+    expect(countOf(t.nav, 'actions')).toBe(2);
   });
 
   it('shows only the latest join’s failure, and a failure after the screen closed changes nothing on top', async () => {
@@ -729,7 +765,7 @@ describe('Your TVs’ sync row (step 80f3)', () => {
 describe('the household’s screens as drawn', () => {
   it('draws the join: the field left to right, its problem, the notice, and the buttons; joining: a spinner and "Close"', () => {
     const typing = JoinScreenView({ i18n: en, phase: 'typing', text: '7ABC', problem: 'length', notice: 'full', field: idle, button: () => idle, edit: editing, onValue: () => undefined });
-    expect(textOf(byTestId(typing, 'licence-join-title'))).toBe('Type a Lablo code');
+    expect(textOf(byTestId(typing, 'licence-join-title'))).toBe('Type your Lablo code');
     expect(textOf(byTestId(typing, 'licence-join-body'))).toBe("You'll find it on your other TVs, in Settings › Licence. It has 26 letters and digits.");
     const field = byTestId(typing, 'licence-join-field')[0];
     expect([propsOf(field)['dir'], propsOf(field)['value'], propsOf(field)['id'], propsOf(field)['error']]).toEqual(['ltr', '7ABC', JOIN_FIELD, 'A Lablo code has 26 letters and digits. Check that none is missing or extra.']);
@@ -737,6 +773,7 @@ describe('the household’s screens as drawn', () => {
     expect(buttonsOf(typing)).toEqual([
       ['licence-join-confirm', 'Add this TV'],
       ['licence-join-see', 'See the TVs'],
+      ['licence-join-close', 'Close'],
     ]);
     const joining = JoinScreenView({ i18n: en, phase: 'joining', text: '', problem: null, notice: null, field: idle, button: () => idle, edit: editing, onValue: () => undefined });
     expect(textOf(byTestId(joining, 'licence-join-title'))).toBe('Adding this TV…');
@@ -807,6 +844,13 @@ describe('the household’s screens as drawn', () => {
     const message = String(propsOf(byTestId(arabic, 'licence-remove')[0])['message']);
     expect(message).toMatch(ARABIC);
     expect(message).toContain(ar.date(new Date(until), 'full'));
+    // Step 96l3 (T12): the title says when, not "Remove …?" over a dialog that can't remove.
+    expect(propsOf(byTestId(capped, 'licence-remove')[0])['title']).toBe(`You can't remove a TV until ${en.date(new Date(until), 'full')}`);
+    const title = String(propsOf(byTestId(arabic, 'licence-remove')[0])['title']);
+    expect([title, title.includes(ar.date(new Date(until), 'full'))]).toEqual([expect.stringMatching(ARABIC), true]);
+    // Not capped: the question as before.
+    const asking = TvsScreenView({ i18n: en, state: 'ready', seats: [SELF, DEN], removing: DEN, remove: 'asking', until: null, row: () => idle, button: () => idle, dialogButton: () => idle });
+    expect(propsOf(byTestId(asking, 'licence-remove')[0])['title']).toBe('Remove Samsung UA32T5300AUXEG?');
   });
 
   it('draws the sync row under the TVs (step 80f3): a switch, On or Off, and its line, the warnings in their colour', () => {

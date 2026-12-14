@@ -9,6 +9,7 @@ import type { ItemBinding } from '@lablo/ui';
 import { createNavigator } from '@lablo/ui';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { appI18n } from '../../i18n';
+import { EN_LICENCE } from '../../i18n/en-licence';
 import type { LicenceCreate, LicenceView } from '../licence-schedule';
 import type { AddTvNotice, AddTvPhase } from './add-tv';
 import { ADD_TV_FIELD, LICENCE_ADD_TV_SCREEN, LINK_CODE_LENGTH, addTvActions, createAddTv, doneNotice, linkCodeProblem, readLinkCode, sendNotice } from './add-tv';
@@ -212,9 +213,9 @@ describe('"Add a TV": the code and its readings', () => {
     for (const [status, notice] of cases) expect(doneNotice(status), status).toBe(notice);
   });
 
-  it('has one button per phase: "Send", "Close" while sending or waiting, "Done" once added', () => {
+  it('has "Send" then "Close" while typing (T11), "Close" while sending or waiting, "Done" once added', () => {
     const cases: Array<[AddTvPhase, string[]]> = [
-      ['typing', ['send']],
+      ['typing', ['send', 'close']],
       ['sending', ['close']],
       ['waiting', ['close']],
       ['added', ['done']],
@@ -228,12 +229,39 @@ describe('"Add a TV": sending and waiting', () => {
     const t = setup();
     t.add.open();
     expect(focusOf(t.nav)).toBe('licence-add-tv/field/0');
-    expect([countOf(t.nav, 'field'), countOf(t.nav, 'actions')]).toEqual([1, 1]);
+    expect([countOf(t.nav, 'field'), countOf(t.nav, 'actions')]).toEqual([1, 2]);
     t.nav.handle('OK');
     expect(t.edits).toEqual([ADD_TV_FIELD]);
     t.add.setText('abcd-efgh');
     expect(t.add.text.value).toBe('ABCD EFGH');
     expect(t.add.phase.value).toBe('typing');
+  });
+
+  it('"Close" beside "Send" leaves as Back does: no poll, no listener, nothing sent (T11)', async () => {
+    const t = setup();
+    t.add.open();
+    // A wait that ended puts the field back with both buttons.
+    await t.waiting();
+    t.tick();
+    t.progress[0]!.resolve({ state: 'ended' });
+    await flush();
+    expect([t.add.phase.value, t.add.notice.value, countOf(t.nav, 'actions')]).toEqual(['typing', 'new-code', 2]);
+    t.nav.top.focus('actions', 1);
+    t.nav.handle('OK');
+    expect([t.nav.top.id, t.live().length, t.listeners.length, t.links.length]).toEqual(['licence-tvs', 0, 0, 1]);
+    t.emit('visible');
+    expect([t.live().length, t.progress.length]).toEqual([0, 1]);
+  });
+
+  it('lands on "Send", not "Close", when the field\'s editor ends (Done moves Down) (T11)', () => {
+    const t = setup();
+    t.add.open();
+    t.nav.top.focus('actions', 1);
+    t.nav.handle('UP');
+    t.nav.handle('OK');
+    expect(t.edits).toEqual([ADD_TV_FIELD]);
+    t.nav.handle('DOWN');
+    expect(focusOf(t.nav)).toBe('licence-add-tv/actions/0');
   });
 
   it('checks the field first: nothing typed, a length, not a code; nothing sent, the focus back on the field', () => {
@@ -493,17 +521,21 @@ describe('"Add a TV" as drawn', () => {
   const draw = (fields: Partial<Parameters<typeof AddTvScreenView>[0]> = {}) =>
     AddTvScreenView({ i18n: en, phase: 'typing', text: '', problem: null, notice: null, received: false, trouble: false, field: idle, button: () => idle, edit: editing, onValue: () => undefined, ...fields });
 
-  it('draws the field left to right, its words, a problem and a notice, and "Send"', () => {
+  it('draws the field left to right, its words, a problem and a notice, and "Add TV"', () => {
     const tree = draw({ text: 'ABCD EFGH', notice: 'unknown' });
     expect(textOf(byTestId(tree, 'licence-add-tv-title'))).toBe('Add a TV');
     expect(textOf(byTestId(tree, 'licence-add-tv-body'))).toBe(en.t('licence.addTvBody'));
     const field = byTestId(tree, 'licence-add-tv-field')[0];
-    expect([propsOf(field)['id'], propsOf(field)['dir'], propsOf(field)['label'], propsOf(field)['value']]).toEqual([ADD_TV_FIELD, 'ltr', 'Code on the new TV', 'ABCD EFGH']);
+    expect([propsOf(field)['id'], propsOf(field)['dir'], propsOf(field)['label'], propsOf(field)['value']]).toEqual([ADD_TV_FIELD, 'ltr', 'Link code on the new TV', 'ABCD EFGH']);
     const notice = byTestId(tree, 'licence-add-tv-notice')[0];
     expect([propsOf(notice)['role'], textOf(notice)]).toEqual(['alert', en.t('licence.addTvUnknown')]);
-    expect(buttonsOf(tree)).toEqual([['licence-add-tv-send', 'Send']]);
+    expect(buttonsOf(tree)).toEqual([
+      // Step 96l3 (T12): the button says what it does.
+      ['licence-add-tv-send', 'Add TV'],
+      ['licence-add-tv-close', 'Close'],
+    ]);
     expect(propsOf(byTestId(tree, 'licence-add-tv')[0])['data-notice']).toBe('unknown');
-    expect(propsOf(byTestId(draw({ problem: 'length' }), 'licence-add-tv-field')[0])['error']).toBe('The code has 8 letters and digits. Check that none is missing or extra.');
+    expect(propsOf(byTestId(draw({ problem: 'length' }), 'licence-add-tv-field')[0])['error']).toBe('The link code has 8 letters and digits. Check that none is missing or extra.');
     expect(byTestId(draw(), 'licence-add-tv-notice')).toHaveLength(0);
   });
 
@@ -539,7 +571,9 @@ describe('"Add a TV" as drawn', () => {
         i18n.t('licence.addTvBody'),
         i18n.t('licence.addTvWaiting'),
         i18n.t('licence.addTvReceived'),
-        i18n.t('licence.linkTv'),
+        i18n.t('licence.addTvField'),
+        i18n.t('licence.linkStep1', { n: 1 }),
+        i18n.t('licence.newLinkCode'),
       ];
       expect(new Set(words).size).toBe(words.length);
       for (const text of words) {
@@ -552,6 +586,20 @@ describe('"Add a TV" as drawn', () => {
     }
     expect(addTvProblemText(en.t, null)).toBeNull();
     expect(Object.keys(ADD_TV_NOTICES).sort()).toEqual(['elsewhere', 'failed', 'full', 'join-failed', 'new-code', 'rate', 'unknown']);
+  });
+
+  it('names the new TV’s 8-character code "link code" in every English "Add a TV" word (step 96l2, T6)', () => {
+    // "Lablo code" is the 26-character code alone: no word here says a bare "code" ("that code"
+    // points back to a "Lablo code" in its own sentence).
+    const words = Object.entries(EN_LICENCE).filter(([key]) => key.startsWith('licence.addTv'));
+    expect(words.length).toBeGreaterThan(15);
+    for (const [key, text] of words) {
+      const codes = text.match(/(\S+ )?codes?\b/gi) ?? [];
+      for (const code of codes) expect([key, code.replace(/s$/, '')]).toEqual([key, expect.stringMatching(/^(link|Lablo|that) code$/i)]);
+    }
+    const link = ['licence.addTvBody', 'licence.addTvField', 'licence.addTvRequired', 'licence.addTvLength', 'licence.addTvInvalid', 'licence.addTvUnknown', 'licence.addTvNewCode', 'licence.addTvJoinFailed'] as const;
+    for (const key of link) expect([key, EN_LICENCE[key]]).toEqual([key, expect.stringMatching(/link code/i)]);
+    expect(en.t('licence.addTvFailed')).toMatch(/Lablo code/);
   });
 
   it('draws Your TVs with "Add a TV" before "Close" when it adds', () => {

@@ -61,8 +61,8 @@ export const JOIN_FIELD = 'licence-join-code';
 export type JoinPhase = 'typing' | 'joining';
 /** Why a join didn't work. */
 export type JoinNotice = 'unknown' | 'full' | 'elsewhere' | 'failed';
-/** The join's buttons: "Add this TV", and "See the TVs" when the code is full. */
-export type JoinAction = 'join' | 'see';
+/** The join's buttons: "Add this TV", "See the TVs" when the code is full, a plain "Close" (T11). */
+export type JoinAction = 'join' | 'see' | 'close';
 /** Your TVs: loading, the list, or a failure. */
 export type TvsState = 'loading' | 'ready' | 'failed';
 /** Your TVs' buttons. */
@@ -151,7 +151,7 @@ export interface Seats {
 
 /** The join's buttons for `notice`. */
 export function joinActions(notice: JoinNotice | null): JoinAction[] {
-  return notice === 'full' ? ['join', 'see'] : ['join'];
+  return notice === 'full' ? ['join', 'see', 'close'] : ['join', 'close'];
 }
 
 /** Your TVs' buttons for `state`; `adds`: "Add a TV" before "Close" (step 73b2b2). */
@@ -517,10 +517,14 @@ export function createSeats(options: SeatsOptions): Seats {
             return;
           }
           if (focus.zone === 'field') {
+            // The editor's Done moves Down: onto "Add this TV", whichever button was last.
+            form?.remember('actions', 0);
             editor.open(JOIN_FIELD);
             return;
           }
-          if (joinActions(notice.peek())[focus.index] === 'see') tvs.open(readBackupCode(text.peek()));
+          const action = joinActions(notice.peek())[focus.index];
+          if (action === 'see') tvs.open(readBackupCode(text.peek()));
+          else if (action === 'close') nav.pop();
           else submit();
         },
       });
