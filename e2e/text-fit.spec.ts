@@ -1044,11 +1044,14 @@ for (const { locale, tag } of [
             // Your TVs (step 73b1): this TV and four with the longest labels a TV makes (40 characters), sealed under its code.
             const made = householdKeys(await deriveHouseholdKey((await page.getByTestId('licence-code-value').getAttribute('data-code')) ?? ''));
             for (let i = 0; i < 4; i += 1) config.licence.seat(made.householdId, made.auth, sealSeatLabel(LONG_LABEL[tag], made.labelKey));
+            // A Home on the code (step 96m2, T8): every row "Covered", this TV's beside "This TV"; taken away after the sync's looks.
+            config.licence.licensed(made.householdId, { kind: 'home' });
             await remote.go('OK', 'licence/actions/1');
             await expect(page.getByTestId('licence-show')).toBeVisible();
             await remote.go(next, 'licence/actions/2');
             await remote.go('OK', 'licence-tvs/rows/0');
             await expect(page.getByTestId('licence-tvs')).toHaveAttribute('data-count', '5', { timeout: 30_000 });
+            await expect(page.getByTestId('licence-tv-covered')).toHaveCount(5);
             await look('licence-tvs');
             // "Keep this TV in sync" (step 80f3) under the five, with its longest line: off, then on again, whose
             // run's pull the server refuses ("Lablo couldn't sync just now…"); then off's line.
@@ -1067,6 +1070,7 @@ for (const { locale, tag } of [
             await remote.press('OK');
             await expect(syncRow).toHaveAttribute('data-line', 'failed', { timeout: 30_000 });
             await page.unroute('**/v1/sync/pull');
+            config.licence.licensed(made.householdId, null);
             for (let i = 4; i >= 0; i -= 1) await remote.go('UP', `licence-tvs/rows/${i}`);
             // "Remove …?" with the longest label in its title (row 0 is this TV, "Remove this TV?").
             await remote.go('DOWN', 'licence-tvs/rows/1');

@@ -21,7 +21,7 @@ import { leaks } from './no-plaintext';
 import { addXtreamAndWatch, settled } from './onboard';
 import { openSettings, toSettingsRow, goSettingsRow } from './settings-rows';
 import type { Tv } from './two-tvs';
-import { checkNow, focus, licence, makeCode, openTvs, removeRow, secondContext, sendTo, shownLinkCode, text, tvOn, tvRows } from './two-tvs';
+import { checkNow, coveredRows, focus, licence, makeCode, openTvs, removeRow, secondContext, sendTo, shownLinkCode, text, tvOn, tvRows } from './two-tvs';
 
 /**
  * RELAY step 73c: two TVs against the real API (`next start` and `lablo_e2e`, through the test
@@ -354,6 +354,23 @@ test('a TV on a code whose One covers another TV: the Licence page, the Buy scre
       await expect.poll(() => text(b.page, 'licence-elsewhere')).toBe(b.words['licence.oneElsewhere']);
       expect(await text(b.page, 'licence-heading')).toBe(b.words['licence.trial']);
       await b.page.screenshot({ path: path.join(shots, 'licence-elsewhere-en-page.png') });
+    });
+
+    await test.step('Your TVs (step 96m2, T8): the real list marks A "Covered" (its One), not B; how to remove one under it', async () => {
+      await b.remote.expectFocus('licence/actions/2');
+      await b.remote.go('OK', 'licence-tvs/rows/0');
+      await expect(b.page.getByTestId('licence-tvs')).toHaveAttribute('data-state', 'ready', { timeout: 30_000 });
+      await expect(b.page.getByTestId('licence-tvs')).toHaveAttribute('data-count', '2');
+      expect(await tvRows(b.page)).toEqual([
+        [LABEL, true],
+        [OTHERS[0]!, false],
+      ]);
+      expect(await coveredRows(b.page)).toEqual([false, true]);
+      expect(await text(b.page, 'licence-tv-covered')).toBe(b.words['licence.tvCovered']);
+      expect(await text(b.page, 'licence-tvs-hint')).toBe(b.words['licence.tvsHint']);
+      await b.page.screenshot({ path: path.join(shots, 'licence-covered-en-tvs.png') });
+      await b.remote.press('BACK');
+      await b.remote.expectFocus('licence/actions/2');
     });
 
     await test.step('the Buy screen: on Home (two TVs on the code), the same line above the promise', async () => {

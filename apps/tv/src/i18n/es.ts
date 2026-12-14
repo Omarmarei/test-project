@@ -1143,9 +1143,12 @@ export const ES: Readonly<Record<MessageKey, string>> = {
   'licence.tvUnnamed': 'Un televisor',
   'licence.tvSelf': 'Este televisor',
   'licence.tvAdded': 'Agregado el {date}',
+  'licence.tvCovered': 'Cubierto',
+  'licence.tvsHint': 'Presione OK en un televisor para quitarlo.',
 
   'licence.sync': 'Sincronizar este televisor',
-  'licence.syncOff': 'Este televisor no se sincroniza. Conserva lo que tiene.',
+  'licence.syncWhat': 'Las fuentes, los favoritos y la configuración coinciden con sus otros televisores.',
+  'licence.syncOff': 'Este televisor conserva sus propias fuentes, favoritos y configuración.',
   'licence.syncing': 'Sincronizando…',
   'licence.syncWaiting': 'Aún sin sincronizar.',
   'licence.syncGone': 'Este televisor no puede sincronizarse: ya no forma parte de este código Lablo.',

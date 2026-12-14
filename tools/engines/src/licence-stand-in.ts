@@ -377,7 +377,9 @@ export class LicenceStandIn {
       household.seats.splice(at, 1);
       household.removals.splice(0, household.removals.length, ...counted, this.now());
     }
-    const seats = household.seats.map((one) => ({ seat: one.seat, label: one.label, addedAt: one.addedAt, seenAt: one.seenAt, self: one.tvId === tvId }));
+    // `covered` (step 96m2): as `forTv` licenses a seated TV, the household's licence, else the TV's own.
+    const covered = (one: StandInSeat): boolean => household.licence !== null || (one.tvId !== null && this.tvLicences.has(one.tvId));
+    const seats = household.seats.map((one) => ({ seat: one.seat, label: one.label, addedAt: one.addedAt, seenAt: one.seenAt, self: one.tvId === tvId, covered: covered(one) }));
     return [200, JSON.stringify({ seats })];
   }
 

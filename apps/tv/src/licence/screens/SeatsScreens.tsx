@@ -121,6 +121,17 @@ export function seatName(t: Translate, seat: LicenceSeat): string {
   return seat.label === null ? t('licence.tvUnnamed') : seat.label;
 }
 
+/** A TV's badges: "This TV" (accent) for its own, "Covered" (neutral) where the code's licences cover it (step 96m2, T8). */
+function seatBadges(t: Translate, seat: LicenceSeat): ComponentChildren {
+  if (!seat.self && !seat.covered) return undefined;
+  return (
+    <>
+      {seat.self && <Badge label={t('licence.tvSelf')} tone="accent" testId="licence-tv-self" />}
+      {seat.covered && <Badge label={t('licence.tvCovered')} testId="licence-tv-covered" />}
+    </>
+  );
+}
+
 const TVS_BUTTONS: Readonly<Record<TvsAction, readonly [MessageKey, string]>> = {
   retry: ['loading.retry', 'licence-tvs-retry'],
   add: ['licence.addTv', 'licence-tvs-add'],
@@ -221,13 +232,18 @@ export function TvsScreenView({
               <ListRow
                 key={seat.seat}
                 name={seatName(t, seat)}
-                badges={seat.self ? <Badge label={t('licence.tvSelf')} tone="accent" testId="licence-tv-self" /> : undefined}
+                badges={seatBadges(t, seat)}
                 placeholder={t('licence.tvAdded', { date: i18n.date(new Date(seat.addedAt), 'full') })}
                 {...row(i)}
                 testId={'licence-tv-' + i}
               />
             ))}
           </div>
+        )}
+        {state === 'ready' && seats.length > 0 && (
+          <p class="licence__p licence__tvs-hint" data-testid="licence-tvs-hint">
+            {t('licence.tvsHint')}
+          </p>
         )}
         {sync !== null && syncItem !== undefined && (
           <div class="licence__rows licence__sync">
@@ -245,9 +261,14 @@ export function TvsScreenView({
                 <div class="z-row__head">
                   <span class="z-row__name">{t('licence.sync')}</span>
                 </div>
-                <div class={syncWarns(sync.line) ? 'z-row__now licence__sync-warn' : 'z-row__now'} data-testid="licence-sync-line">
-                  {syncText(t, sync)}
+                <div class="z-row__now" data-testid="licence-sync-what">
+                  {t(sync.line === 'off' ? 'licence.syncOff' : 'licence.syncWhat')}
                 </div>
+                {sync.line !== 'off' && (
+                  <div class={syncWarns(sync.line) ? 'z-row__now licence__sync-warn' : 'z-row__now'} data-testid="licence-sync-line">
+                    {syncText(t, sync)}
+                  </div>
+                )}
               </div>
               <span class="licence__sync-value" data-testid="licence-sync-value">
                 {sync.line === 'off' ? t('backup.off') : t('backup.on')}

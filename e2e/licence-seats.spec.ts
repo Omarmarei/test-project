@@ -96,7 +96,7 @@ async function typeCode(remote: RemoteDriver, screen: Locator, typed: string): P
 
 /** The rows' labels on Your TVs, and which is this TV. */
 async function rows(page: Page): Promise<[string, boolean][]> {
-  const shown = page.locator('[data-testid^="licence-tv-"]:not([data-testid="licence-tv-self"])');
+  const shown = page.locator('[data-testid^="licence-tv-"]:not([data-testid="licence-tv-self"]):not([data-testid="licence-tv-covered"])');
   const count = await shown.count();
   const out: [string, boolean][] = [];
   for (let i = 0; i < count; i++) {
@@ -197,6 +197,9 @@ for (const { locale, tag } of [
         [ROOMS[1], false],
         ['Desktop browser', true],
       ]);
+      // Step 96m2 (T8): no licence on the code, no TV "Covered"; how to remove one under the list.
+      await expect(page.getByTestId('licence-tv-covered')).toHaveCount(0);
+      expect(await text(page, 'licence-tvs-hint')).toBe(words['licence.tvsHint']);
       await page.screenshot({ path: path.join(SHOTS, `licence-seats-${tag}-tvs.png`) });
     });
 
@@ -291,7 +294,7 @@ test('a full code: "See the TVs" lists the typed code’s five, at once with a p
   test.setTimeout(300_000);
   const errors = trackErrors(page);
   const remote = new RemoteDriver(page);
-  await household(KNOWN, ['TV 1', 'TV 2', 'TV 3', 'TV 4', 'TV 5']);
+  const keys = await household(KNOWN, ['TV 1', 'TV 2', 'TV 3', 'TV 4', 'TV 5']);
   const query = `locale=en-US&api=${encodeURIComponent(config.origin)}`;
   const live = await addXtreamAndWatch(remote, { host, username: U, password: P }, query);
   await settled(live);
@@ -316,10 +319,16 @@ test('a full code: "See the TVs" lists the typed code’s five, at once with a p
   await remote.expectFocus('licence-join/actions/1');
   expect(await text(page, 'licence-join-see')).toBe(ENGLISH['licence.seeTvs']);
   await page.screenshot({ path: path.join(SHOTS, 'licence-seats-en-full.png') });
+  // The code holds a Home (step 96m2, T8): its five TVs "Covered". Taken away once listed, so the join below stays a trial's.
+  config.licence.licensed(keys.householdId, { kind: 'home' });
   await remote.go('OK', 'licence-tvs/rows/0');
   await expect(page.getByTestId('licence-tvs')).toHaveAttribute('data-count', '5', { timeout: 60_000 });
   await expect(page.getByTestId('pin')).toHaveCount(0);
   expect(await rows(page)).toEqual(['TV 1', 'TV 2', 'TV 3', 'TV 4', 'TV 5'].map((label) => [label, false]));
+  await expect(page.getByTestId('licence-tv-covered')).toHaveCount(5);
+  for (let i = 0; i < 5; i++) await expect(page.getByTestId('licence-tv-' + i).getByTestId('licence-tv-covered')).toHaveText(ENGLISH['licence.tvCovered']);
+  await page.screenshot({ path: path.join(SHOTS, 'licence-seats-en-covered.png') });
+  config.licence.licensed(keys.householdId, null);
   await remote.go('OK', 'licence-remove/buttons/0');
   await remote.go('RIGHT', 'licence-remove/buttons/1');
   await remote.press('OK');

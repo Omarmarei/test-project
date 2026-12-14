@@ -75,9 +75,13 @@ export const EN_LICENCE = {
   'licence.tvUnnamed': 'A TV',
   'licence.tvSelf': 'This TV',
   'licence.tvAdded': 'Added {date}',
-  // Your TVs' sync row (RELAY step 80f3): the switch, then its line.
+  // Step 96m2 (T8): a TV the code's licences cover, and how to remove one (under the list).
+  'licence.tvCovered': 'Covered',
+  'licence.tvsHint': 'Press OK on a TV to remove it.',
+  // Your TVs' sync row (RELAY step 80f3): the switch, what it does (96m2: on, off), then its line while on.
   'licence.sync': 'Keep this TV in sync',
-  'licence.syncOff': "This TV doesn't sync. It keeps what it has.",
+  'licence.syncWhat': 'Sources, favourites and settings match your other TVs.',
+  'licence.syncOff': 'This TV keeps its own sources, favourites and settings.',
   'licence.syncing': 'Syncing…',
   'licence.syncWaiting': 'Not synced yet.',
   'licence.syncGone': "This TV can't sync: it's no longer on this Lablo code.",

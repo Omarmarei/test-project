@@ -1104,9 +1104,12 @@ export const FR: Readonly<Record<MessageKey, string>> = {
   'licence.tvUnnamed': 'Une télé',
   'licence.tvSelf': 'Cette télé',
   'licence.tvAdded': 'Ajoutée le {date}',
+  'licence.tvCovered': 'Couverte',
+  'licence.tvsHint': 'Appuyez sur OK sur une télé pour la retirer.',
 
   'licence.sync': 'Garder cette télé synchronisée',
-  'licence.syncOff': "Cette télé ne se synchronise pas. Elle garde ce qu'elle a.",
+  'licence.syncWhat': 'Les sources, favoris et paramètres suivent vos autres télés.',
+  'licence.syncOff': 'Cette télé garde ses propres sources, favoris et paramètres.',
   'licence.syncing': 'Synchronisation…',
   'licence.syncWaiting': 'Pas encore synchronisée.',
   'licence.syncGone': "Cette télé ne peut pas se synchroniser : elle n'est plus liée à ce code Lablo.",
