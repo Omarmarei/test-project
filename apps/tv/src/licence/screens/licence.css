@@ -154,3 +154,21 @@
   font-size: var(--font-size-body);
   line-height: var(--line-height-body);
 }
+
+/*
+ * The link screen (step 96l2, T6): the phone's route in smaller words under the link code, and the
+ * address centred under the QR code (pair.css's own address sits on the start side of the steps).
+ */
+.pair__text.licence-link__phone {
+  color: var(--color-text-muted);
+  font-size: var(--font-size-label);
+  line-height: var(--line-height-label);
+}
+
+/* Three classes: above rtlcss's `[dir] .pair__address` copies of pair.css's start-side alignment. */
+.pair__side .pair__address.licence-link__address {
+  margin: var(--space-4) 0 0;
+  font-size: var(--font-size-body);
+  line-height: var(--line-height-body);
+  text-align: center;
+}

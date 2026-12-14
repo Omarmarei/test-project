@@ -224,7 +224,7 @@ for (const { locale, tag } of [
       await test.step('the code typed: the real `seat` route seats the TV again, its label sealed', async () => {
         // Where "Your TVs" was: "I have a Lablo code" now, after "Add this TV" (exempt: no Buy; step 96k2).
         await remote.expectFocus('licence/actions/1');
-        expect(await text(page, 'licence-join')).toBe(words['licence.have']);
+        expect(await text(page, 'licence-join')).toBe(words['lock.have']);
         // Step 73b2a: the link screen first; "Type the Lablo code instead".
         await remote.go('OK', 'licence-link/actions/0');
         await remote.go('OK', 'licence-join/field/0');

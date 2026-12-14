@@ -40,6 +40,10 @@ const buttonsOf = (tree: unknown) =>
   walk(tree)
     .filter((v) => typeof propsOf(v)['testId'] === 'string')
     .map((b) => [propsOf(b)['testId'], propsOf(b)['label']]);
+const variantsOf = (tree: unknown) =>
+  walk(tree)
+    .filter((v) => typeof propsOf(v)['testId'] === 'string')
+    .map((b) => propsOf(b)['variant']);
 const draw = (i18n: typeof en, view: LinkView, sent: Parameters<typeof LinkContent>[0]['sent'] = null) => LinkContent({ i18n, view, sent, button: () => idle });
 
 describe('the link screen as drawn', () => {
@@ -57,17 +61,35 @@ describe('the link screen as drawn', () => {
       const words = walk(tree)
         .filter((v) => v.type === 'p')
         .map(textOf);
-      expect(words).toEqual([i18n.t('pair.scan', { qr: 'QR' }), i18n.t('pair.open'), 'api.test/p', i18n.t('pair.enter'), 'K7M2 X9QA', i18n.t('licence.linkPhone'), i18n.t('licence.linkTv'), i18n.t('pair.waiting'), i18n.t('licence.linkPrivate')]);
+      // Step 96l2 (T6): the other TV's two steps and the link code first, the phone's route after
+      // them; the address under the QR code, beside the steps.
+      expect(words).toEqual([
+        i18n.t('licence.linkStep1', { n: 1 }),
+        i18n.t('licence.linkStep2', { n: 2 }),
+        'K7M2 X9QA',
+        i18n.t('licence.linkPhoneRoute', { qr: 'QR' }),
+        i18n.t('licence.linkPhone'),
+        i18n.t('pair.waiting'),
+        'api.test/p',
+        i18n.t('licence.linkPrivate'),
+      ]);
       expect(walk(tree).filter((v) => v.type === QrCode).map((v) => propsOf(v)['code'])).toEqual([CODE]);
       expect(buttonsOf(tree)).toEqual([
         ['licence-link-type', i18n.t('licence.linkType')],
         ['licence-link-close', i18n.t('action.close')],
       ]);
+      // "Type the Lablo code instead" is the last resort: no button is primary on the code.
+      expect(variantsOf(tree)).toEqual([undefined, undefined]);
     }
     expect(en.t('licence.linkTitle')).toBe('Add this TV to your Lablo code');
-    // Step 73b2b2: a TV already on the code sends it too.
-    expect(en.t('licence.linkTv')).toBe("Or on a TV that's on the code: Settings › Licence › Your TVs › Add a TV.");
-    for (const key of ['licence.have', 'licence.linkTitle', 'licence.linkPhone', 'licence.linkPrivate', 'licence.linkType', 'licence.linkTv'] as const) expect(ar.t(key)).toMatch(ARABIC);
+    // Step 96l3 (T12): one typing label, here and on the join screen's title.
+    for (const i18n of [en, ar]) expect(i18n.t('licence.linkType')).toBe(i18n.t('licence.join'));
+    expect(en.t('licence.linkType')).toBe('Type your Lablo code');
+    expect([en.t('licence.linkStep1', { n: 1 }), en.t('licence.linkStep2', { n: 2 })]).toEqual(['1. On your other TV: Settings › Licence › Your TVs › Add a TV.', '2. Type this link code there:']);
+    // The step numbers follow the digit setting (ADR-011): Western by default, Arabic-Indic when set.
+    expect(ar.t('licence.linkStep2', { n: 2 }).startsWith('2.')).toBe(true);
+    expect(appI18n('ar-SA', { isolate: false, digits: 'arab' }).t('licence.linkStep2', { n: 2 }).startsWith(String.fromCharCode(0x662) + '.')).toBe(true);
+    for (const key of ['licence.linkTitle', 'licence.linkStep1', 'licence.linkStep2', 'licence.linkPhoneRoute', 'licence.linkPhone', 'licence.linkPrivate', 'licence.linkType', 'licence.newLinkCode'] as const) expect(ar.t(key, { n: 1, qr: 'QR' })).toMatch(ARABIC);
   });
 
   it('says "still trying" and the note over a new code', () => {
@@ -87,10 +109,15 @@ describe('the link screen as drawn', () => {
     expect(buttonsOf(rate)).toEqual([
       ['licence-link-retry', en.t('loading.retry')],
       ['licence-link-type', en.t('licence.linkType')],
+      ['licence-link-close', en.t('action.close')],
     ]);
+    expect(variantsOf(rate)).toEqual(['primary', undefined, undefined]);
     const ended = draw(en, { kind: 'ended' });
     expect(textOf(byTestId(ended, 'licence-link-ended'))).toBe(en.t('pair.ended'));
-    expect(buttonsOf(ended).map((b) => b[0])).toEqual(['licence-link-new-code', 'licence-link-type']);
+    expect(buttonsOf(ended).map((b) => b[0])).toEqual(['licence-link-new-code', 'licence-link-type', 'licence-link-close']);
+    // Step 96l2 (T6): the link screen's own "Show a new link code", not pairing's "Show a new code".
+    expect([buttonsOf(ended)[0]?.[1], variantsOf(ended)]).toEqual(['Show a new link code', ['primary', undefined, undefined]]);
+    expect(en.t('pair.newCode')).toBe('Show a new code');
     const joining = draw(ar, { kind: 'joining' }, 'joined');
     expect(textOf(byTestId(joining, 'licence-link-title'))).toBe(ar.t('licence.adding'));
     expect(
@@ -100,12 +127,15 @@ describe('the link screen as drawn', () => {
     ).toEqual([ar.t('licence.joiningBody')]);
     expect(propsOf(joining)['data-sent']).toBe('joined');
     expect(buttonsOf(joining)).toEqual([['licence-link-close', ar.t('action.close')]]);
+    expect(variantsOf(joining)).toEqual([undefined]);
     const words = { unknown: 'licence.joinUnknown', full: 'licence.joinFull', elsewhere: 'licence.joinElsewhere', failed: 'licence.addFailed' } as const;
     for (const notice of ['unknown', 'full', 'elsewhere', 'failed'] as const) {
       const tree = draw(en, { kind: 'failed', notice });
       expect([propsOf(tree)['data-notice'], textOf(byTestId(tree, 'licence-link-notice'))]).toEqual([notice, en.t(words[notice])]);
-      expect(buttonsOf(tree).map((b) => b[0])).toEqual(notice === 'full' ? ['licence-link-see', 'licence-link-new-code'] : ['licence-link-new-code', 'licence-link-type']);
+      expect(buttonsOf(tree).map((b) => b[0])).toEqual(notice === 'full' ? ['licence-link-see', 'licence-link-new-code', 'licence-link-close'] : ['licence-link-new-code', 'licence-link-type', 'licence-link-close']);
     }
     expect(buttonsOf(draw(en, { kind: 'failed', notice: 'full' }))[0]).toEqual(['licence-link-see', en.t('licence.seeTvs')]);
+    expect(variantsOf(draw(en, { kind: 'failed', notice: 'full' }))).toEqual(['primary', undefined, undefined]);
+    expect(buttonsOf(draw(ar, { kind: 'failed', notice: 'unknown' }))[0]).toEqual(['licence-link-new-code', ar.t('licence.newLinkCode')]);
   });
 });

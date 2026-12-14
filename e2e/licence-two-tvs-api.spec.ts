@@ -240,7 +240,7 @@ test('two TVs on the real API: a sixth refused, then linked; removed, its next c
         await b.remote.go('OK', 'licence/actions/0');
         await b.remote.go(b.next, 'licence/actions/1');
         await b.remote.go(b.next, 'licence/actions/2');
-        expect(await text(b.page, 'licence-join')).toBe(b.words['licence.have']);
+        expect(await text(b.page, 'licence-join')).toBe(b.words['lock.have']);
         await b.remote.go('OK', 'licence-link/actions/0');
         first = await shownLinkCode(b);
         expect(await pairRow(first)).toMatchObject({ purpose: 'link', status: null, delivered: false });

@@ -10,7 +10,7 @@ import type { LicenceSource } from './licence-page';
  * free licence by voucher), licence.js's screen over the Buy screen:
  *
  * - the own keyboard's field (`codeTyped`: upper case, in groups of four, as "Type a Lablo code"),
- *   then "Redeem". OK there checks the field first (`voucherProblem`): text that can't be a voucher
+ *   then "Redeem" and "Close" (T11, as Back). OK on "Redeem" checks the field first (`voucherProblem`): text that can't be a voucher
  *   puts its problem under the field and the focus back on it, and no run starts;
  * - a voucher that reads (`readVoucher`: 12 Crockford characters, I and L read as 1, O as 0) is a
  *   licence run on main's schedule (`checkNow({voucher})`), in place of the check. While it runs:
@@ -37,6 +37,13 @@ export type VoucherPhase = 'typing' | 'redeeming';
 export type VoucherProblem = 'required' | 'length' | 'invalid';
 /** Why a voucher wasn't taken: none has the code, it was used, it is for another country's TVs (step 90e), it is past its redeem-by date (step 94d1), or the run failed. */
 export type VoucherNotice = 'unknown' | 'used' | 'country' | 'expired' | 'blocked' | 'failed';
+/** The screen's buttons. */
+export type VoucherAction = 'redeem' | 'close';
+
+/** The phase's buttons: "Redeem" then a plain "Close" (T11); while redeeming, "Close" alone. */
+export function voucherActions(phase: VoucherPhase): VoucherAction[] {
+  return phase === 'typing' ? ['redeem', 'close'] : ['close'];
+}
 
 /** 12 of Crockford's base32 (no I, L, O or U). */
 const VOUCHER = /^[0-9A-HJKMNP-TV-Z]{12}$/;
@@ -107,7 +114,7 @@ function zones(phase: VoucherPhase): ZoneSpec[] {
   return [
     { kind: 'list', id: 'field', axis: 'vertical', count: phase === 'typing' ? 1 : 0, neighbours: { down: 'actions' } },
     // While redeeming, one button: "Close" (the run goes on).
-    { kind: 'list', id: 'actions', axis: 'horizontal', count: 1, neighbours: { up: 'field' } },
+    { kind: 'list', id: 'actions', axis: 'horizontal', count: voucherActions(phase).length, neighbours: { up: 'field' } },
   ];
 }
 
@@ -186,12 +193,13 @@ export function createVoucher(options: VoucherOptions): VoucherScreen {
         zones: zones(phase.peek()),
         initial: phase.peek() === 'typing' ? 'field' : 'actions',
         onSelect: (focus) => {
-          if (phase.peek() === 'redeeming') {
-            nav.pop();
-            return;
-          }
-          if (focus.zone === 'field') editor.open(VOUCHER_FIELD);
-          else submit();
+          const now = phase.peek();
+          if (focus.zone === 'field' && now === 'typing') {
+            // The editor's Done moves Down: onto "Redeem", whichever button was last.
+            form?.remember('actions', 0);
+            editor.open(VOUCHER_FIELD);
+          } else if (voucherActions(now)[focus.index] === 'redeem') submit();
+          else nav.pop();
         },
       });
     },

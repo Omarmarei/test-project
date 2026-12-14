@@ -250,6 +250,18 @@ for (const { locale, tag } of [
       await expect(page.locator('#licence-voucher-code')).toHaveAttribute('dir', 'ltr');
     });
 
+    await test.step('"Redeem" then a plain "Close" (T11): Close goes back to the Buy screen, nothing sent', async () => {
+      expect(await testIds(page, '[data-testid=licence-voucher] .licence__buttons [data-testid]')).toEqual(['licence-voucher-confirm', 'licence-voucher-close']);
+      expect(await text(page, 'licence-voucher-close')).toBe(words['action.close']);
+      await expect(page.getByTestId('licence-voucher-close')).not.toHaveClass(/z-button--primary/);
+      const start = config.licence.requests.length;
+      await remote.go('DOWN', 'licence-voucher/actions/0');
+      await remote.go(next, 'licence-voucher/actions/1');
+      await remote.go('OK', 'licence-buy/actions/0');
+      expect(config.licence.requests.slice(start).filter((r) => r.path === LICENCE_REDEEM_PATH)).toEqual([]);
+      await remote.go('OK', 'licence-voucher/field/0');
+    });
+
     await test.step('too short: its problem, the focus back on the field, nothing sent', async () => {
       await typeVoucher(remote, screen, 'K7Q2');
       await remote.press('OK');

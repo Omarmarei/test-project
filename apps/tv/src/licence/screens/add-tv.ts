@@ -15,7 +15,7 @@ import type { PairTimers } from '../../pairing/pair-state';
  * sends it the kept code sealed to the new TV's key, and waits for the new TV's join.
  *
  * - **typing:** the steps, the own keyboard's field for the new TV's code (drawn as typed: upper
- *   case, groups of four, left to right in both languages), "Send". OK on "Send" reads the field
+ *   case, groups of four, left to right in both languages), "Send", "Close" (T11, as Back). OK on "Send" reads the field
  *   as the phone does (`readLinkCode`: separators dropped, I and L as 1, O as 0); text that can't
  *   be a code puts its problem under the field, and nothing is sent.
  * - **sending:** the licence worker's `link` (main's `HouseholdHost.link`): it reads the kept code,
@@ -122,16 +122,16 @@ export function doneNotice(status: PairStatus): AddTvNotice | null {
   return status === 'elsewhere' ? 'elsewhere' : 'join-failed';
 }
 
-/** The phase's one button. */
+/** The phase's buttons: while typing, "Send" then a plain "Close" (T11); otherwise one. */
 export function addTvActions(phase: AddTvPhase): AddTvAction[] {
-  if (phase === 'typing') return ['send'];
+  if (phase === 'typing') return ['send', 'close'];
   return phase === 'added' ? ['done'] : ['close'];
 }
 
 function zones(phase: AddTvPhase): ZoneSpec[] {
   return [
     { kind: 'list', id: 'field', axis: 'vertical', count: phase === 'typing' ? 1 : 0, neighbours: { down: 'actions' } },
-    { kind: 'list', id: 'actions', axis: 'horizontal', count: 1, neighbours: { up: 'field' } },
+    { kind: 'list', id: 'actions', axis: 'horizontal', count: addTvActions(phase).length, neighbours: { up: 'field' } },
   ];
 }
 
@@ -309,9 +309,12 @@ export function createAddTv(options: AddTvOptions): AddTvScreen {
         zones: zones('typing'),
         onSelect: (focus) => {
           const now = phase.peek();
-          if (now !== 'typing') nav.pop();
-          else if (focus.zone === 'field') editor.open(ADD_TV_FIELD);
-          else submit();
+          if (focus.zone === 'field' && now === 'typing') {
+            // The editor's Done moves Down: onto "Send", whichever button was last.
+            pushed.remember('actions', 0);
+            editor.open(ADD_TV_FIELD);
+          } else if (now === 'typing' && addTvActions(now)[focus.index] === 'send') submit();
+          else nav.pop();
         },
       });
       screen = pushed;

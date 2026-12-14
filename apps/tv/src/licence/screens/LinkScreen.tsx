@@ -4,7 +4,7 @@ import type { PairStatus } from '@lablo/protocol';
 import type { AppI18n, MessageKey } from '../../i18n';
 import { QrCode, groupedCode } from '../../pairing/PairPage';
 import type { LinkAction, LinkScreen as Link, LinkView } from './link';
-import { linkActions } from './link';
+import { linkActions, linkPrimary } from './link';
 import { JOIN_NOTICES } from './SeatsScreens';
 import './licence.css';
 
@@ -22,7 +22,7 @@ const BUTTONS: Readonly<Record<LinkAction, MessageKey>> = {
   type: 'licence.linkType',
   close: 'action.close',
   retry: 'loading.retry',
-  'new-code': 'pair.newCode',
+  'new-code': 'licence.newLinkCode',
   see: 'licence.seeTvs',
 };
 
@@ -30,23 +30,24 @@ const BUTTONS: Readonly<Record<LinkAction, MessageKey>> = {
 function linkBody(i18n: AppI18n, view: LinkView) {
   const { t } = i18n;
   if (view.kind === 'code') {
+    // Step 96l2 (T6): the other TV first (Your TVs › "Add a TV" takes the link code), the phone
+    // after it in smaller words; the step numbers are arguments, so they follow the digit setting.
     return (
       <div class="pair__body">
         <div class="pair__steps">
-          <p class="pair__text">{t('pair.scan', { qr: QR_NAME })}</p>
-          <p class="pair__text">{t('pair.open')}</p>
-          <p class="pair__address" dir="ltr" translate={false} data-testid="licence-link-address">
-            {view.code.typed}
+          <p class="pair__text" data-testid="licence-link-step1">
+            {t('licence.linkStep1', { n: 1 })}
           </p>
-          <p class="pair__text">{t('pair.enter')}</p>
+          <p class="pair__text" data-testid="licence-link-step2">
+            {t('licence.linkStep2', { n: 2 })}
+          </p>
           <p class="pair__code" dir="ltr" translate={false} data-testid="licence-link-code">
             {groupedCode(view.code.code)}
           </p>
-          <p class="pair__text">{t('licence.linkPhone')}</p>
-          {/* Step 73b2b2: or a TV already on the code (Your TVs › "Add a TV"). */}
-          <p class="pair__text" data-testid="licence-link-tv">
-            {t('licence.linkTv')}
+          <p class="pair__text licence-link__phone" data-testid="licence-link-phone">
+            {t('licence.linkPhoneRoute', { qr: QR_NAME })}
           </p>
+          <p class="pair__text licence-link__phone">{t('licence.linkPhone')}</p>
           <p class={view.trouble ? 'pair__state pair__state--trouble' : 'pair__state'} role="status" data-testid="licence-link-state">
             {view.trouble ? t('pair.trouble') : t('pair.waiting')}
           </p>
@@ -58,6 +59,9 @@ function linkBody(i18n: AppI18n, view: LinkView) {
         </div>
         <div class="pair__side">
           <QrCode code={view.code} />
+          <p class="pair__address licence-link__address" dir="ltr" translate={false} data-testid="licence-link-address">
+            {view.code.typed}
+          </p>
           <p class="pair__private">{t('licence.linkPrivate')}</p>
         </div>
       </div>
@@ -102,6 +106,7 @@ function linkBody(i18n: AppI18n, view: LinkView) {
 export function LinkContent({ i18n, view, sent, button }: { i18n: AppI18n; view: LinkView; sent: PairStatus | null; button: (index: number) => ItemBinding }) {
   const { t } = i18n;
   const actions = linkActions(view);
+  const primary = linkPrimary(view);
   return (
     <div
       class="pair"
@@ -118,7 +123,7 @@ export function LinkContent({ i18n, view, sent, button }: { i18n: AppI18n; view:
       {linkBody(i18n, view)}
       <div class="pair__actions">
         {actions.map((action, i) => (
-          <Button key={action} label={t(BUTTONS[action])} variant={i === 0 && action !== 'close' ? 'primary' : undefined} {...button(i)} testId={`licence-link-${action}`} />
+          <Button key={action} label={t(BUTTONS[action])} variant={action === primary ? 'primary' : undefined} {...button(i)} testId={`licence-link-${action}`} />
         ))}
       </div>
     </div>

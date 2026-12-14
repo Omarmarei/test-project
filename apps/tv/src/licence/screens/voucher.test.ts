@@ -9,7 +9,7 @@ import type { LicenceAsk, LicenceView } from '../licence-schedule';
 import { VoucherScreenView, voucherProblemText } from './BuyScreens';
 import { LICENCE_BUY_SCREEN } from './buy';
 import { LICENCE_SCREEN, createLicencePage } from './licence-page';
-import { LICENCE_VOUCHER_SCREEN, VOUCHER_FIELD, VOUCHER_LENGTH, readVoucher, voucherNotice, voucherProblem } from './voucher';
+import { LICENCE_VOUCHER_SCREEN, VOUCHER_FIELD, VOUCHER_LENGTH, readVoucher, voucherActions, voucherNotice, voucherProblem } from './voucher';
 
 // RELAY step 74a3: "I have a voucher", licence.js's screen over the Buy screen.
 
@@ -263,7 +263,7 @@ describe('"I have a voucher"', () => {
       t.asks[0]!.resolve(answer(failure));
       await settle();
       expect([t.voucher.phase.value, t.voucher.notice.value], failure).toEqual(['typing', notice]);
-      expect([countOf(t.nav, 'field'), countOf(t.nav, 'actions')]).toEqual([1, 1]);
+      expect([countOf(t.nav, 'field'), countOf(t.nav, 'actions')]).toEqual([1, 2]);
       expect(focusOf(t.nav), failure).toBe(focus);
       expect(t.voucher.text.value).toBe('K7Q2 M9XW 4HTB');
       t.voucher.setText('K7Q2 M9XW 4HTC');
@@ -281,6 +281,33 @@ describe('"I have a voucher"', () => {
     await settle();
     expect(t.voucher.notice.value).toBe('failed');
     warn.mockRestore();
+  });
+
+  it('"Redeem" then a plain "Close" while typing, "Close" alone while it runs (T11)', () => {
+    expect(voucherActions('typing')).toEqual(['redeem', 'close']);
+    expect(voucherActions('redeeming')).toEqual(['close']);
+  });
+
+  it('"Close" beside "Redeem" leaves for the Buy screen as Back does: no run starts (T11)', async () => {
+    const t = setup();
+    await t.open();
+    expect(countOf(t.nav, 'actions')).toBe(2);
+    t.voucher.setText(VOUCHER);
+    t.nav.top.focus('actions', 1);
+    t.nav.handle('OK');
+    await settle();
+    expect([t.nav.top.id, t.asks.length, t.voucher.phase.value]).toEqual([LICENCE_BUY_SCREEN, 0, 'typing']);
+  });
+
+  it('lands on "Redeem", not "Close", when the field\'s editor ends (Done moves Down) (T11)', async () => {
+    const t = setup();
+    await t.open();
+    t.nav.top.focus('actions', 1);
+    t.nav.handle('UP');
+    t.nav.handle('OK');
+    expect(t.edits).toEqual([VOUCHER_FIELD]);
+    t.nav.handle('DOWN');
+    expect(focusOf(t.nav)).toBe('licence-voucher/actions/0');
   });
 
   it('"Close" while it runs leaves for the Buy screen; its answer later closes the Buy screen too, and the page thanks', async () => {
@@ -325,7 +352,10 @@ describe('the voucher screen as drawn', () => {
     expect(textOf(byTestId(tree, 'licence-voucher-body'))).toBe('Type the code on your voucher. It has 12 letters and digits.');
     const field = byTestId(tree, 'licence-voucher-field')[0]!;
     expect(propsOf(field)).toMatchObject({ id: VOUCHER_FIELD, label: 'Voucher code', value: 'K7Q2 M9XW', dir: 'ltr', error: null });
-    expect(buttonsOf(tree)).toEqual([['licence-voucher-confirm', 'Redeem']]);
+    expect(buttonsOf(tree)).toEqual([
+      ['licence-voucher-confirm', 'Redeem'],
+      ['licence-voucher-close', 'Close'],
+    ]);
   });
 
   it('each problem and notice in words', () => {

@@ -134,7 +134,7 @@ for (const [localeA, localeB] of [
         expect((await tvRows(a.page)).map(([name]) => name)).toEqual([LABEL, ...OTHERS.slice(1)]);
         await b.remote.expectFocus('licence-link/actions/0');
         await b.remote.go(b.next, 'licence-link/actions/1');
-        expect(await text(b.page, 'licence-link-new-code')).toBe(b.words['pair.newCode']);
+        expect(await text(b.page, 'licence-link-new-code')).toBe(b.words['licence.newLinkCode']);
         await b.remote.press('OK');
         const second = await shownLinkCode(b);
         expect(second).not.toBe(first);

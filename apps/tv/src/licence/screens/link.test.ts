@@ -212,11 +212,44 @@ describe('the link screen’s buttons and statuses', () => {
     const c: LinkView = { kind: 'code', code: code('AAAA1111'), trouble: false, note: null };
     expect(linkActions({ kind: 'opening', note: null })).toEqual(['type', 'close']);
     expect(linkActions(c)).toEqual(['type', 'close']);
-    expect(linkActions({ kind: 'unavailable', failure: 'rate' })).toEqual(['retry', 'type']);
-    expect(linkActions({ kind: 'ended' })).toEqual(['new-code', 'type']);
+    // T11: a plain "Close" last on every view.
+    expect(linkActions({ kind: 'unavailable', failure: 'rate' })).toEqual(['retry', 'type', 'close']);
+    expect(linkActions({ kind: 'ended' })).toEqual(['new-code', 'type', 'close']);
     expect(linkActions({ kind: 'joining' })).toEqual(['close']);
-    expect(linkActions({ kind: 'failed', notice: 'full' })).toEqual(['see', 'new-code']);
-    for (const notice of ['unknown', 'elsewhere', 'failed'] as const) expect(linkActions({ kind: 'failed', notice })).toEqual(['new-code', 'type']);
+    expect(linkActions({ kind: 'failed', notice: 'full' })).toEqual(['see', 'new-code', 'close']);
+    for (const notice of ['unknown', 'elsewhere', 'failed'] as const) expect(linkActions({ kind: 'failed', notice })).toEqual(['new-code', 'type', 'close']);
+  });
+
+  it('"Close" on an ended code leaves as Back does: no timer, the worker and listeners end (T11)', async () => {
+    const t = setup();
+    const s = await t.opened();
+    for (let i = 1; i < PAIR_CODES; i += 1) {
+      await t.tick();
+      await s.polled({ state: 'ended' });
+      await s.gives(`BBBB000${i}`);
+    }
+    await t.tick();
+    await s.polled({ state: 'ended' });
+    expect([t.kind(), t.nav.top.zone('actions')]).toMatchObject(['ended', { count: 3 }]);
+    t.select(2);
+    await flush();
+    expect([t.nav.top.id, s.closed, t.unsubscribed(), t.live()]).toEqual(['home', 1, 1, []]);
+    t.lifecycle('visible');
+    await flush();
+    expect([t.live(), s.opens.length]).toEqual([[], PAIR_CODES]);
+    expect(t.typed).not.toHaveBeenCalled();
+  });
+
+  it('"Close" after a failed join leaves; the worker ends after its status (T11)', async () => {
+    const t = setup();
+    const s = await t.came();
+    await t.joinAnswer(result('conflict'));
+    expect([t.link.view.value, t.nav.top.zone('actions')]).toMatchObject([{ kind: 'failed', notice: 'full' }, { count: 3 }]);
+    t.select(2);
+    await flush();
+    expect([t.nav.top.id, s.closed, t.seen]).toEqual(['home', 0, []]);
+    await s.statusAnswer({ ok: true });
+    expect(s.closed).toBe(1);
   });
 
   it('sends a status for each join’s answer', () => {

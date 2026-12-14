@@ -24,7 +24,8 @@ const BUTTONS: Readonly<Record<LicenceAction, readonly [MessageKey, string, 'pri
   buy: ['licence.buy', 'licence-buy', 'primary'],
   make: ['licence.make', 'licence-make', undefined],
   add: ['licence.add', 'licence-add', undefined],
-  join: ['licence.have', 'licence-join', undefined],
+  // The lock card's words with no seat; a seated TV whose code isn't kept says "Type your Lablo code" (step 96l3, T12).
+  join: ['lock.have', 'licence-join', undefined],
   show: ['licence.show', 'licence-show', undefined],
   tvs: ['licence.tvs', 'licence-tvs', undefined],
   check: ['licence.check', 'licence-check', undefined],
@@ -184,7 +185,7 @@ export function LicencePageView({
         {actions.map((action, i) => {
           const [words, testId, variant] = BUTTONS[action];
           // A TV a One covers buys only the upgrade (step 90c2): the button says so.
-          const shown = action === 'buy' && paidFor(view) ? 'licence.upgrade' : words;
+          const shown = action === 'buy' && paidFor(view) ? 'licence.upgrade' : action === 'join' && view !== null && view.seats > 0 ? 'licence.join' : words;
           return <Button key={action} label={t(shown)} variant={variant} {...button(i)} testId={testId} />;
         })}
       </div>

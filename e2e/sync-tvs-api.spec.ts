@@ -491,7 +491,7 @@ async function showLinkCode(tv: Tv): Promise<string> {
   await tv.remote.go('OK', 'licence/actions/0');
   await tv.remote.go(tv.next, 'licence/actions/1');
   await tv.remote.go(tv.next, 'licence/actions/2');
-  expect(await text(tv.page, 'licence-join')).toBe(tv.words['licence.have']);
+  expect(await text(tv.page, 'licence-join')).toBe(tv.words['lock.have']);
   await tv.remote.go('OK', 'licence-link/actions/0');
   return shownLinkCode(tv);
 }
