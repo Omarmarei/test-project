@@ -255,13 +255,14 @@ for (const { locale, tag } of [
 
     await test.step('a channel locked from the pencil in a locked session: the player closes, the channel out of sight', async () => {
       await remote.go('OK', 'player/actions/1');
-      for (let i = 2; i <= 5; i += 1) await remote.go(next, `player/actions/${i}`);
+      for (let i = 2; i <= 4; i += 1) await remote.go(next, `player/actions/${i}`);
       await remote.go('OK', 'channel-edit/actions/0');
       await expect(page.getByTestId('channel-edit')).toHaveAttribute('data-pending', '0');
-      expect(await menuActions(page)).toEqual(['rename', 'number', 'hide', 'lock', 'cancel']);
+      // Over the player, "Stream info" first (step 96n2).
+      expect(await menuActions(page)).toEqual(['info', 'rename', 'number', 'hide', 'lock', 'cancel']);
       expect(await text(page, 'channel-edit-lock')).toBe(words['channels.lock']);
       await shoot(page, `parental-channel-lock-${tag}`);
-      for (let i = 1; i <= 3; i += 1) await remote.go('DOWN', `channel-edit/actions/${i}`);
+      for (let i = 1; i <= 4; i += 1) await remote.go('DOWN', `channel-edit/actions/${i}`);
       await remote.press('OK');
       await expect(page.getByTestId('player')).toHaveCount(0);
       await expect.poll(async () => (await rows(page)).map((r) => stripIsolates(r.name))).not.toContain(first);

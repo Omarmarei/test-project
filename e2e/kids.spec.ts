@@ -249,7 +249,8 @@ for (const { locale, tag } of [
       await remote.go('OK', 'player/actions/1');
       await expect(page.getByTestId('player-favourite')).toBeAttached();
       await expect(page.getByTestId('player-edit')).toHaveCount(0);
-      await expect(page.locator('[data-testid=player] .player__actions .z-button')).toHaveCount(5);
+      // Four: no pencil, and "Stream info" is the pencil's panel's since step 96n2 (so a kids viewer has none).
+      await expect(page.locator('[data-testid=player] .player__actions .z-button')).toHaveCount(4);
       await remote.press('BACK');
       await onLive(page, remote);
     });

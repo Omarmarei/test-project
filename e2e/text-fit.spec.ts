@@ -1413,13 +1413,13 @@ for (const { locale, tag } of [
         await look('player');
         await inBar('player');
         // "Picture" twice: fit, zoom, stretch, the row's longest words (step 66e).
-        for (let i = 2; i <= 3; i += 1) await remote.go(next, `player/actions/${i}`);
+        await remote.go(next, 'player/actions/2');
         await remote.press('OK', 'OK');
         await expect(page.getByTestId('player-picture')).toContainText({ en: 'Stretch', ar: 'تمديد', fr: 'Étirer', es: 'Estirar' }[tag]);
         await look('player-stretch');
         await inBar('player-stretch');
         // "Start over" plays the programme on air from the archive: its seek bar ends with the time behind live (step 66d) and "Go live" (step 66e).
-        for (let i = 4; i <= 6; i += 1) await remote.go(next, `player/actions/${i}`);
+        for (let i = 3; i <= 5; i += 1) await remote.go(next, `player/actions/${i}`);
         await remote.go('OK', 'player/seek/0');
         await expect(page.getByTestId('player-seek')).toHaveAttribute('data-behind', /^[1-9]\d*$/);
         await expect(page.getByTestId('player-go-live')).toBeVisible();

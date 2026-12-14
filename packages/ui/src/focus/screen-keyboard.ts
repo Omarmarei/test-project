@@ -279,6 +279,23 @@ export function createScreenKeyboard(doc: Document): ScreenKeyboard {
         buttons[r]![c]!.className = (on ? 'z-kbd__key is-focused ' : 'z-kbd__key ') + keyClass(rows[r]![c]!);
       }
     }
+    paintCaption();
+  };
+
+  /** The focused icon key's name (step 96n2, W3): one caption, moved to the key with the focus; none on the others. */
+  let caption: HTMLElement | null = null;
+  const paintCaption = (): void => {
+    if (caption !== null && caption.parentNode !== null) caption.parentNode.removeChild(caption);
+    const key = rows[row] === undefined ? undefined : rows[row]![col];
+    const button = buttons[row] === undefined ? undefined : buttons[row]![col];
+    if (key === undefined || button === undefined || key.action === undefined || KEY_ICONS[key.action] === undefined) return;
+    if (caption === null) {
+      caption = doc.createElement('span');
+      caption.className = 'z-kbd__caption';
+      caption.setAttribute('aria-hidden', 'true');
+    }
+    caption.textContent = actionName(key, labels);
+    button.appendChild(caption);
   };
 
   const keyClass = (key: KeyDef): string => (key.action === undefined ? '' : 'is-action' + (key.action === 'shift' && shifted ? ' is-on' : ''));

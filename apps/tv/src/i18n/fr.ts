@@ -433,6 +433,7 @@ export const FR: Readonly<Record<MessageKey, string>> = {
   'favourites.full': 'Cette liste est pleine.',
   'favourites.refused': 'Impossible de créer la liste.',
   'player.editChannel': 'Modifier la chaîne',
+  'player.edit': 'Modifier',
   'player.paused': 'En pause',
   'player.position': "Position dans l'émission",
   'player.aired': 'Diffusion à {time}',

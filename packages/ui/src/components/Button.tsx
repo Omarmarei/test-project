@@ -16,8 +16,9 @@ export interface ButtonProps extends FocusableProps {
   readonly icon?: ComponentChildren;
   /**
    * The icon alone (RELAY step 28b1: the live header's "Search" and "Settings"): a square button,
-   * as wide as it is tall, the label only in `aria-label` (in the screen's language: `lang` is for a
-   * shown label). Needs `icon`.
+   * as wide as it is tall, the label in `aria-label` (in the screen's language: `lang` is for a
+   * shown label). Focused, its name shows under it on a plate (step 96n2, W3), out of the layout.
+   * Needs `icon`.
    */
   readonly iconOnly?: boolean;
   /**
@@ -56,6 +57,11 @@ export function Button({ label, variant = 'secondary', disabled = false, icon, i
         </span>
       )}
       {colourKey !== undefined && <span class={`z-button__key z-button__key--${colourKey}`} aria-hidden="true" data-key={colourKey} />}
+      {bare && state === 'focused' && (
+        <span class="z-button__caption" aria-hidden="true">
+          {label}
+        </span>
+      )}
     </div>
   );
 }

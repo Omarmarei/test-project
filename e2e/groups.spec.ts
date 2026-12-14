@@ -113,11 +113,11 @@ async function makeList(remote: RemoteDriver, next: 'LEFT' | 'RIGHT', more: numb
   await remote.go('DOWN', 'live/channels/1');
   await remote.press('OK');
   await remote.expectFocus('player/actions/1');
-  for (let i = 2; i <= 4; i += 1) await remote.go(next, `player/actions/${i}`);
+  for (let i = 2; i <= 3; i += 1) await remote.go(next, `player/actions/${i}`);
   await remote.go('OK', 'favourites/lists/0');
   await remote.press('OK');
   await expect(page.getByTestId('favourites-list-0')).toHaveAttribute('data-checked', 'true');
-  await remote.go('BACK', 'player/actions/4');
+  await remote.go('BACK', 'player/actions/3');
   for (let i = 0; i < more; i += 1) {
     await remote.press('CH_UP');
     await expect(page.getByTestId('player')).toHaveAttribute('data-playing', String(2 + i));
@@ -125,7 +125,7 @@ async function makeList(remote: RemoteDriver, next: 'LEFT' | 'RIGHT', more: numb
     await remote.press('OK');
     await expect(page.getByTestId('favourites-list-0')).toHaveAttribute('data-checked', 'true');
     await expect(page.getByTestId('favourites')).toHaveAttribute('data-pending', '0');
-    await remote.go('BACK', 'player/actions/4');
+    await remote.go('BACK', 'player/actions/3');
   }
   await remote.go('BACK', `live/channels/${1 + more}`);
 }

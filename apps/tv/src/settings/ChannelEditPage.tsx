@@ -25,6 +25,7 @@ function rowClass(base: string, item: ItemBinding): string {
 /** The menu's actions in words. */
 export function editLabels(t: Translate): Record<EditAction, string> {
   return {
+    info: t('player.streamInfo'),
     rename: t('groups.rename'),
     number: t('channels.number'),
     hide: t('channels.hide'),
@@ -57,7 +58,11 @@ function Refused({ i18n, editor }: { i18n: AppI18n; editor: ChannelEditor }) {
   );
 }
 
-/** The menu over the player as drawn, hook-free: "Edit channel", the channel's name, its actions as the favourites panel's rows. */
+/**
+ * The menu over the player as drawn, hook-free: "Edit channel", the channel's name, its actions as
+ * the favourites panel's rows; a line after "Stream info" (step 96n2) parts the player's rows from
+ * the channel's.
+ */
 export function EditPanelView({ i18n, editor, item }: { i18n: AppI18n; editor: ChannelEditor; item: (index: number) => ItemBinding }) {
   const { t } = i18n;
   const shown = editor.target.value;
@@ -71,10 +76,11 @@ export function EditPanelView({ i18n, editor, item }: { i18n: AppI18n; editor: C
       <div class="tracks__list" role="menu">
         {editor.actions.value.map((action, i) => {
           const at = item(i);
+          const after = i > 0 && editor.actions.value[i - 1] === 'info';
           return (
             <div
               key={action}
-              class={rowClass('tracks__row', at)}
+              class={rowClass(after ? 'tracks__row channel-edit__split' : 'tracks__row', at)}
               role="menuitem"
               data-testid={`channel-edit-${action}`}
               data-state={at.state}

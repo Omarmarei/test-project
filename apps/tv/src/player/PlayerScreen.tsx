@@ -171,14 +171,14 @@ const PENCIL = (
 
 /**
  * Each info bar button's label and test id; the star is filled when the channel is in a list
- * (`starred`, step 35c). The pencil (step 36c) is an icon button, its label for screen readers:
- * six labelled buttons don't fit the bar in the longer languages.
+ * (`starred`, step 35c). The pencil (step 36c) says "Edit" since step 96n2 (W3): with "Stream
+ * info" moved into its panel, five labelled buttons fit the bar.
  */
 function actionButton(player: Player, i18n: AppI18n, action: PlayerAction, binding: ReturnType<typeof useZone>, index: number, starred: boolean) {
   const { t } = i18n;
   const item = binding.item(index);
   if (action === 'favourite') return <Button key={action} label={t('player.favourites')} icon={star(starred)} colourKey="red" {...item} testId="player-favourite" />;
-  if (action === 'edit') return <Button key={action} label={t('player.editChannel')} icon={PENCIL} iconOnly {...item} testId="player-edit" />;
+  if (action === 'edit') return <Button key={action} label={t('player.edit')} icon={PENCIL} {...item} testId="player-edit" />;
   if (action === 'previous') return <Button key={action} label={t('player.previous')} disabled={player.previous.value === -1} colourKey="yellow" {...item} testId="player-previous" />;
   if (action === 'tracks') return <Button key={action} label={t('player.tracks')} {...item} testId="player-tracks" />;
   if (action === 'stats') return <Button key={action} label={t('player.streamInfo')} {...item} testId="player-stats" />;
@@ -242,7 +242,7 @@ function InfoBar({ live, player, i18n, screen, binding, row, guide, archive, mov
   const buttons = [];
   const shown = player.actions.value;
   // "Start over" (step 66c) is the last action, drawn at the end of the programme's line, and "Go live" (step 66e) at the end
-  // of the seek bar's row: the row of six has no room for a seventh.
+  // of the seek bar's row: the row of buttons has no room for one more.
   const slot = shown.indexOf('startOver');
   const back = shown.indexOf('goLive');
   for (let i = 0; i < shown.length; i += 1) if (i !== slot && i !== back) buttons.push(actionButton(player, i18n, shown[i]!, actions, i, starred));

@@ -16,9 +16,12 @@ import type { ParentalAsk } from './parental-page';
  * one live channel, opened over the player by the info bar's pencil (`openOver`), or from
  * Settings › "Channels" (`open`, `edited-channels.ts`). One screen on the live navigator:
  *
- *   actions  (Rename, Channel number, Hide channel or Show channel, "Undo my changes" when the
- *            user changed anything, Cancel; a channel not in the sources now has only the last two)
+ *   actions  ("Stream info" over the player only, step 96n2; Rename, Channel number, Hide channel
+ *            or Show channel, "Undo my changes" when the user changed anything, Cancel; a channel
+ *            not in the sources now has only the last two)
  *
+ * - **Stream info** (step 96n2, W3: moved here from the info bar): the menu closes, then the
+ *   player's stream info panel turns on or off.
  * - **Rename** (`EDIT_RENAME`): onboarding's text editor in a field that starts with the name on
  *   show; empty is the provider's name again (`null`), the name on show makes no edit.
  * - **Channel number** (`EDIT_NUMBER`): the field starts with the user's number (empty with none);
@@ -58,7 +61,8 @@ export const FORM_CANCEL = 1;
 /** The most digits a channel number has (number entry's four). */
 export const NUMBER_DIGITS = 4;
 
-export type EditAction = 'rename' | 'number' | 'hide' | 'show' | 'lock' | 'unlock' | 'reset' | 'cancel';
+/** `info`: "Stream info", first over the player only (step 96n2, W3). */
+export type EditAction = 'info' | 'rename' | 'number' | 'hide' | 'show' | 'lock' | 'unlock' | 'reset' | 'cancel';
 
 /** The channel a menu is for. */
 export interface EditTarget {
@@ -131,8 +135,11 @@ export interface ChannelEditor {
   /** A form's text as typed. */
   readonly text: ReadonlySignal<string>;
   readonly editor: EditorBinding;
-  /** The pencil: the menu over the player for `item`; `closed` runs when it closes, `stop` on STOP (the player closes). */
-  openOver(item: CatalogItem, closed: () => void, stop: () => void): void;
+  /**
+   * The pencil: the menu over the player for `item`; `closed` runs when it closes, `stop` on STOP
+   * (the player closes), `streamInfo` on "Stream info", its first row (after it closed).
+   */
+  openOver(item: CatalogItem, closed: () => void, stop: () => void, streamInfo?: () => void): void;
   /** Settings › "Channels": the menu for `target` (`locks` as the page read them); `done` runs after each edit that went through. */
   open(target: EditTarget, done: () => void, locks?: EditLocks): void;
   setText(value: string): void;
@@ -143,10 +150,11 @@ export interface ChannelEditor {
 
 /**
  * The menu's actions for `target`; `locks` `null` without the PIN pad: no lock's. "Lock channel"
- * once a PIN is set, "Unlock channel" on a locked channel (step 38c1).
+ * once a PIN is set, "Unlock channel" on a locked channel (step 38c1). `info` (over the player,
+ * step 96n2): "Stream info" first.
  */
-export function editActions(target: EditTarget, locks: EditLocks | null = null): EditAction[] {
-  const actions: EditAction[] = [];
+export function editActions(target: EditTarget, locks: EditLocks | null = null, info = false): EditAction[] {
+  const actions: EditAction[] = info ? ['info'] : [];
   if (target.item !== null) {
     actions.push('rename', 'number', target.edit !== null && target.edit.hidden === true ? 'show' : 'hide');
     if (target.edit !== null && target.edit.locked === true) {
@@ -209,8 +217,8 @@ export function createChannelEditor(options: ChannelEditOptions): ChannelEditor 
   const text = signal('');
   /** Bumps when the menu opens or closes: an answer for an earlier one only settles `pending`. */
   let seq = 0;
-  /** The pencil's ends: the player's (`null` from Settings). */
-  let ends: { readonly closed: () => void; readonly stop: () => void } | null = null;
+  /** The pencil's ends: the player's (`null` from Settings); `info` toggles its stream info (absent: no such row). */
+  let ends: { readonly closed: () => void; readonly stop: () => void; readonly info?: () => void } | null = null;
   /** Settings' "read the rows again" (`null` over the player). */
   let done: (() => void) | null = null;
   /** The number form's text is the stored number until the first digit replaces it. */
@@ -236,7 +244,7 @@ export function createChannelEditor(options: ChannelEditOptions): ChannelEditor 
 
   const show = (next: EditTarget): void => {
     target.value = next;
-    actions.value = editActions(next, locks);
+    actions.value = editActions(next, locks, ends !== null && ends.info !== undefined);
     screen.value?.update(zone());
   };
 
@@ -348,7 +356,12 @@ export function createChannelEditor(options: ChannelEditOptions): ChannelEditor 
     if (shown === null || pending.value > 0) return;
     const item = shown.item;
     if (action === 'cancel') close();
-    else if (action === 'reset') {
+    else if (action === 'info') {
+      // The menu goes (the bar shows again), then the stream info turns on or off over the picture.
+      const info = ends === null ? undefined : ends.info;
+      close();
+      if (info !== undefined) info();
+    } else if (action === 'reset') {
       // A locked channel's lock goes with its other changes: the PIN first (step 78f1).
       if (shown.edit !== null && shown.edit.locked === true) pad?.ask(() => run({ op: 'reset', key: shown.key }));
       else run({ op: 'reset', key: shown.key });
@@ -394,9 +407,9 @@ export function createChannelEditor(options: ChannelEditOptions): ChannelEditor 
     problem,
     text,
     editor,
-    openOver(item: CatalogItem, closed: () => void, stop: () => void): void {
+    openOver(item: CatalogItem, closed: () => void, stop: () => void, streamInfo?: () => void): void {
       if (screen.value !== null) return;
-      ends = { closed, stop };
+      ends = streamInfo === undefined ? { closed, stop } : { closed, stop, info: streamInfo };
       done = null;
       over.value = true;
       locks = null;

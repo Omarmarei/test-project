@@ -82,6 +82,7 @@ describe('the settings row and the menu’s words (RELAY step 36c)', () => {
 
   it('labels each action', () => {
     expect(editLabels(en.t)).toEqual({
+      info: 'Stream info',
       rename: 'Rename',
       number: 'Channel number',
       hide: 'Hide channel',

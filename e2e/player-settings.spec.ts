@@ -179,7 +179,7 @@ for (const { locale, tag } of [
       // With no channel before, the bar opens on its second button (step 96b).
       await remote.expectFocus('player/actions/1');
       await expectApplied();
-      for (let i = 2; i <= 3; i += 1) await remote.go(next, `player/actions/${i}`);
+      await remote.go(next, 'player/actions/2');
       if (words !== null) expect(await text(page, '[data-testid=player-picture]')).toBe(words['player.picture'].replace('{mode}', words['player.picture.stretch']));
       // The info bar's button goes on from the mode chosen in Settings.
       await remote.press('OK');

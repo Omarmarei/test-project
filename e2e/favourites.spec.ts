@@ -93,7 +93,7 @@ async function toStar(remote: RemoteDriver, next: 'LEFT' | 'RIGHT'): Promise<voi
   await remote.press('OK');
   // With no channel before, the bar opens on its second button (step 96b).
   await remote.expectFocus('player/actions/1');
-  for (let i = 2; i <= 4; i += 1) await remote.go(next, `player/actions/${i}`);
+  for (let i = 2; i <= 3; i += 1) await remote.go(next, `player/actions/${i}`);
 }
 
 for (const locale of ['en-US', 'ar-SA'] as const) {
@@ -148,7 +148,7 @@ for (const locale of ['en-US', 'ar-SA'] as const) {
         expect(await text(page, 'favourites-list-0')).toBe(named);
         await expect(page.getByTestId('favourites-list-0')).toHaveAttribute('data-checked', 'true');
         await remote.press('BACK');
-        await remote.expectFocus('player/actions/4');
+        await remote.expectFocus('player/actions/3');
         await expect(player).toHaveAttribute('data-favourite', 'true');
         await page.screenshot({ path: path.join(SHOTS, `player-star-${tag}.png`), animations: 'disabled' });
       });

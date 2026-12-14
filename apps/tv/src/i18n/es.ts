@@ -463,6 +463,7 @@ export const ES: Readonly<Record<MessageKey, string>> = {
   'favourites.refused': 'No se pudo crear la lista.',
 
   'player.editChannel': 'Editar canal',
+  'player.edit': 'Editar',
 
   'player.paused': 'En pausa',
   'player.position': 'Posición en el programa',

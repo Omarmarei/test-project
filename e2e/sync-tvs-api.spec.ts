@@ -321,17 +321,17 @@ async function barTo(tv: Tv, to: number): Promise<void> {
   for (let i = from + 1; i <= to; i += 1) await tv.remote.go(tv.next, `player/actions/${i}`);
 }
 
-/** From the info bar's first button that does something: the star (its last), then the panel's "Favourites" turned `on`; back on the star. */
+/** From the info bar's first button that does something: the star (its fourth), then the panel's "Favourites" turned `on`; back on the star. */
 async function star(tv: Tv, on: boolean): Promise<void> {
   const player = tv.page.getByTestId('player');
-  await barTo(tv, 4);
+  await barTo(tv, 3);
   expect(await text(tv.page, 'player-favourite')).toBe(tv.words['player.favourites']);
   await expect(player).toHaveAttribute('data-favourite', String(!on));
   await tv.remote.go('OK', 'favourites/lists/0');
   expect(await text(tv.page, 'favourites-list-0')).toBe(tv.words['category.favourites']);
   await tv.remote.press('OK');
   await expect(tv.page.getByTestId('favourites-list-0')).toHaveAttribute('data-checked', String(on));
-  await tv.remote.go('BACK', 'player/actions/4');
+  await tv.remote.go('BACK', 'player/actions/3');
   await expect(player).toHaveAttribute('data-favourite', String(on));
 }
 
@@ -356,13 +356,14 @@ async function pushedAfter(tv: Tv, front: ApiFront, pushes: number): Promise<voi
   await idle(tv.page);
 }
 
-/** From the info bar's first button that does something: the pencil (its sixth), Rename, `name` typed over the channel's own; back on the pencil. */
+/** From the info bar's first button that does something: "Edit" (its fifth), Rename (under "Stream info"), `name` typed over the channel's own; back on "Edit". */
 async function rename(tv: Tv, name: string): Promise<void> {
-  await barTo(tv, 5);
-  await expect(tv.page.getByTestId('player-edit')).toHaveAttribute('aria-label', tv.words['player.editChannel']!);
+  await barTo(tv, 4);
+  expect(await text(tv.page, 'player-edit')).toBe(tv.words['player.edit']);
   await tv.remote.go('OK', 'channel-edit/actions/0');
   await expect(tv.page.getByTestId('channel-edit')).toHaveAttribute('data-pending', '0');
   expect(await text(tv.page, 'channel-edit-rename')).toBe(tv.words['groups.rename']);
+  await tv.remote.go('DOWN', 'channel-edit/actions/1');
   await tv.remote.go('OK', 'channel-rename/field/0');
   await tv.remote.press('OK');
   const over = tv.page.getByTestId('channel-edit-over');
@@ -372,14 +373,14 @@ async function rename(tv: Tv, name: string): Promise<void> {
   await tv.remote.press('OK');
   await expect(over).toHaveAttribute('data-editing', '');
   await tv.remote.expectFocus('channel-rename/actions/0');
-  await tv.remote.go('OK', 'player/actions/5');
+  await tv.remote.go('OK', 'player/actions/4');
   await expect.poll(() => text(tv.page, 'player-name')).toBe(name);
 }
 
 /** From the info bar's first button that does something: the star, then the panel's "New list" named `name`, the channel in it; back on the star. */
 async function newList(tv: Tv, name: string): Promise<void> {
   const player = tv.page.getByTestId('player');
-  await barTo(tv, 4);
+  await barTo(tv, 3);
   await expect(player).toHaveAttribute('data-favourite', 'false');
   await tv.remote.go('OK', 'favourites/lists/0');
   expect(await text(tv.page, 'favourites-new')).toBe(tv.words['favourites.new']);
@@ -395,7 +396,7 @@ async function newList(tv: Tv, name: string): Promise<void> {
   await expect(tv.page.getByTestId('favourites')).toHaveAttribute('data-pending', '0');
   expect(await text(tv.page, 'favourites-list-0')).toBe(name);
   await expect(tv.page.getByTestId('favourites-list-0')).toHaveAttribute('data-checked', 'true');
-  await tv.remote.go('BACK', 'player/actions/4');
+  await tv.remote.go('BACK', 'player/actions/3');
   await expect(player).toHaveAttribute('data-favourite', 'true');
 }
 

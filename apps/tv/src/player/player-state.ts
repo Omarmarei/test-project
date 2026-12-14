@@ -29,8 +29,8 @@ import { asInfoBar } from './info-bar';
  * The player (RELAY step 20a, architecture.md §2 "Zapping"): the full-screen route that OK on a
  * channel of the live screen opens. It is a screen on the live screen's navigator:
  *
- *   actions  (the info bar's buttons: "Previous channel", "Audio and subtitles", "Stream info",
- *            "Picture", "Favourites", "Edit channel")
+ *   actions  (the info bar's buttons: "Previous channel", "Audio and subtitles", "Picture",
+ *            "Favourites", "Edit"; a movie's: "Audio and subtitles", "Stream info", "Picture")
  *   card     (the error card's "Try again" and "Channels", only once the player gave up)
  *
  * - **Zapping:** CH+/CH− and UP/DOWN move through the list the live screen showed, wrapping at
@@ -61,8 +61,9 @@ import { asInfoBar } from './info-bar';
  *   list doesn't have yet (the profile's), plays it at once, and moves to its row once the list
  *   finds it (`locate`). Until then the info bar shows the profile's row, and zapping starts once
  *   the list is in. `tuned` tells the app each channel whose stream opens, with its row.
- * - **The stream info** (step 20c2a, `stream-info.ts`): the info bar's "Stream info" turns the
- *   panel on and off; it stays through zaps and goes when the player closes. Each play asks only
+ * - **The stream info** (step 20c2a, `stream-info.ts`): "Stream info" turns the panel on and off
+ *   (a channel's is the first row of its "Edit" panel since step 96n2, W3; a movie's is on its
+ *   bar); it stays through zaps and goes when the player closes. Each play asks only
  *   for the formats the source's account allows (`outputFormats`).
  * - **The picture** (step 20c2b): the info bar's "Picture" goes round the modes the engine can
  *   show (fit, zoom, stretch, 4:3; no zoom on AVPlay), for every channel from then on. The
@@ -137,8 +138,8 @@ import { asInfoBar } from './info-bar';
  *   the favourites. A movie has no pencil, nor a kids viewer's player (step 81e2, `kids`: Settings
  *   are an adult's). The menu closes with the player, and when a card shows.
  * - **"Start over"** (step 66c): while a channel plays live and its programme on air can be watched
- *   from its start (`startOver`), the info bar has a seventh button, last (`START_OVER_ACTION`),
- *   drawn at the end of the programme's line: the row of six has no room for it. It follows the
+ *   from its start (`startOver`), the info bar has one more button, last (`START_OVER_ACTION`),
+ *   drawn at the end of the programme's line: the row of buttons has no room for it. It follows the
  *   bar's channel (a waiting zap's too), the list's now/next and its minute (`listed`), and goes
  *   while a catch-up plays; the focus on it falls back to the pencil. OK plays the programme from
  *   the archive (`catchup`'s path, so 66b's live edge takes over at the archive's end).
@@ -157,7 +158,7 @@ import { asInfoBar } from './info-bar';
  *   from the target's minute once the keys rest. FF or RIGHT back to now before then leaves it
  *   live with no new play, and so does anything else that drops the waiting seek. While a
  *   catch-up came from live (a hold, a rewind, a play asked for on air), the info bar has "Go
- *   live", a seventh button, last (`GO_LIVE_ACTION`), drawn at the end of the seek bar's row: it
+ *   live", one more button, last (`GO_LIVE_ACTION`), drawn at the end of the seek bar's row: it
  *   plays the bar's channel live.
  * - **Catch-up from live, its edge cases** (step 66f): a catch-up that came from live (asked while
  *   its programme was on air, and every play that carries it on: a seek, a play-on, the run-on, a
@@ -478,8 +479,11 @@ export interface PlayerOptions {
 
 /** "Edit channel" over the player (step 36c): settings.js's menu, which main opens and closes. */
 export interface ChannelEditHost {
-  /** Opens it for `item`; `closed` runs once it closes, `stop` on STOP in it (the player closes). */
-  open(item: CatalogItem, closed: () => void, stop: () => void): void;
+  /**
+   * Opens it for `item`; `closed` runs once it closes, `stop` on STOP in it (the player closes),
+   * `streamInfo` on its "Stream info" row (step 96n2, W3: the panel on or off, after it closed).
+   */
+  open(item: CatalogItem, closed: () => void, stop: () => void, streamInfo: () => void): void;
   /** Closes it, if it shows (the player closing, or a card). */
   close(): void;
 }
@@ -639,27 +643,30 @@ export interface Player {
 const IDLE: PlayerStatus = { state: 'idle', session: 0, key: null, container: null, attempt: 0, failure: null, tracks: NO_TRACKS };
 const NO_SUBTITLES: SubtitleView = { feed: null, cues: [] };
 
-/** The info bar's buttons: "Previous channel", "Audio and subtitles", "Stream info", "Picture", "Favourites" and "Edit channel". */
-export const ACTIONS = 6;
+/**
+ * A channel's info bar buttons: "Previous channel", "Audio and subtitles", "Picture", "Favourites"
+ * and "Edit" (step 96n2, W3: "Stream info" moved into Edit's panel).
+ */
+export const ACTIONS = 5;
 /** The info bar's "Audio and subtitles". */
 export const TRACKS_ACTION = 1;
-/** The info bar's "Stream info". */
-export const STATS_ACTION = 2;
 /** The info bar's "Picture" (step 20c2b). */
-export const PICTURE_ACTION = 3;
-/** The info bar's "Favourites" (step 35c): last, so the others keep their places. */
-export const FAVOURITE_ACTION = 4;
-/** The info bar's "Edit channel" (step 36c): last, after the star. */
-export const EDIT_ACTION = 5;
-/** The info bar's "Start over" (step 66c): after the six, while the programme on air can start over; drawn on the programme's line. */
-export const START_OVER_ACTION = 6;
-/** The info bar's "Go live" (step 66e): after the six, while a catch-up came from live; drawn at the end of the seek bar's row. Never with "Start over". */
-export const GO_LIVE_ACTION = 6;
+export const PICTURE_ACTION = 2;
+/** The info bar's "Favourites" (step 35c). */
+export const FAVOURITE_ACTION = 3;
+/** The info bar's "Edit" (step 36c; a word with the pencil since step 96n2): last, after the star. */
+export const EDIT_ACTION = 4;
+/** The info bar's "Start over" (step 66c): after the five, while the programme on air can start over; drawn on the programme's line. */
+export const START_OVER_ACTION = 5;
+/** The info bar's "Go live" (step 66e): after the five, while a catch-up came from live; drawn at the end of the seek bar's row. Never with "Start over". */
+export const GO_LIVE_ACTION = 5;
+/** A movie's "Stream info" (step 26c), its second button. */
+export const MOVIE_STATS_ACTION = 1;
 
 /** An info bar button. */
 export type PlayerAction = 'previous' | 'tracks' | 'stats' | 'picture' | 'favourite' | 'edit' | 'startOver' | 'goLive';
-/** A channel's buttons (`ACTIONS` of them, at `TRACKS_ACTION`, `STATS_ACTION`, `PICTURE_ACTION`, `FAVOURITE_ACTION` and `EDIT_ACTION`). */
-export const CHANNEL_ACTIONS: readonly PlayerAction[] = ['previous', 'tracks', 'stats', 'picture', 'favourite', 'edit'];
+/** A channel's buttons (`ACTIONS` of them, at `TRACKS_ACTION`, `PICTURE_ACTION`, `FAVOURITE_ACTION` and `EDIT_ACTION`). */
+export const CHANNEL_ACTIONS: readonly PlayerAction[] = ['previous', 'tracks', 'picture', 'favourite', 'edit'];
 /** A channel's buttons with "Start over" (step 66c), at `START_OVER_ACTION`. */
 const START_OVER_ACTIONS: readonly PlayerAction[] = [...CHANNEL_ACTIONS, 'startOver'];
 /** A channel's buttons with "Go live" (step 66e), at `GO_LIVE_ACTION`. */
@@ -1882,7 +1889,7 @@ export function createPlayer(options: PlayerOptions): Player {
   const openEdit = (): void => {
     const row = rowAt(target.value);
     const edit = options.editChannel;
-    if (edit !== undefined && row !== null && menuRoom()) edit.open(row.item, barAgain, () => close());
+    if (edit !== undefined && row !== null && menuRoom()) edit.open(row.item, barAgain, () => close(), () => streamInfo.toggle());
   };
 
   /** The menus over the player go (a card shows, or the player closes): their screens are on top of its own. */
@@ -2238,7 +2245,7 @@ export function createPlayer(options: PlayerOptions): Player {
           if ((open.value || previewOpened) && controller !== null) controller.checkBlocklist();
         });
 
-  // "Start over" (step 66c): a channel's bar has its seventh button while the programme on air on
+  // "Start over" (step 66c): a channel's bar has one more button, last, while the programme on air on
   // the bar's channel can start over. It follows the bar's row, live or catch-up, and the list.
   // "Go live" (step 66e) takes the place while the catch-up came from live.
   const stopSlot = effect(() => {

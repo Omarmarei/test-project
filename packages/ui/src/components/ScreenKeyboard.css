@@ -40,6 +40,7 @@
 }
 
 .z-kbd__key {
+  position: relative;
   flex-basis: 0;
   flex-shrink: 1;
   min-width: 0;
@@ -81,4 +82,26 @@
   border-color: var(--color-focus-ring);
   background: var(--color-focus);
   color: var(--color-on-focus);
+}
+
+/*
+ * The focused icon key's name (step 96n2, W3): above it, as the keyboard sits on the screen's
+ * bottom edge, on an opaque plate over the row above (later keys paint over earlier ones).
+ */
+.z-kbd__caption {
+  position: absolute;
+  bottom: 100%;
+  left: 50%;
+  z-index: 1;
+  margin-bottom: var(--space-2);
+  padding: var(--space-1) var(--space-4);
+  border-radius: var(--radius-pill);
+  background: var(--color-surface-raised);
+  color: var(--color-text);
+  font-size: var(--font-size-label);
+  line-height: var(--line-height-label);
+  font-weight: var(--font-weight-bold);
+  white-space: nowrap;
+  transform: translateX(-50%);
+  pointer-events: none;
 }

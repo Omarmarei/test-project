@@ -385,8 +385,11 @@ test('the stream info on real live channels: the size, a measured frame rate and
   await remote.press('OK');
   const player = page.getByTestId('player');
   await remote.expectFocus('player/actions/1');
-  await remote.go('RIGHT', 'player/actions/2');
-  await remote.press('OK');
+  // "Edit", then its first row: "Stream info" (step 96n2).
+  for (let i = 2; i <= 4; i += 1) await remote.go('RIGHT', `player/actions/${i}`);
+  await remote.go('OK', 'channel-edit/actions/0');
+  await expect(page.getByTestId('channel-edit')).toHaveAttribute('data-pending', '0');
+  await remote.go('OK', 'player/actions/4');
   await expect(player).toHaveAttribute('data-stats', 'true');
   await expect(player).toHaveAttribute('data-state', 'playing', { timeout: 30_000 });
   const info = page.getByTestId('player-stream-info');
@@ -524,7 +527,6 @@ test('the picture in 4:3 on a real live channel: the 16:9 bars squeezed into the
   expect((await colours(page, edges)).map(dark)).toEqual([false, false]);
   await remote.expectFocus('player/actions/1');
   await remote.go('RIGHT', 'player/actions/2');
-  await remote.go('RIGHT', 'player/actions/3');
   await remote.press('OK');
   await remote.press('OK');
   await remote.press('OK');
@@ -1026,7 +1028,7 @@ for (const [locale, tag] of [
     expect(stripIsolates((await button.textContent()) ?? '')).toBe(words['player.goLive']);
     await expectFits(page, '[data-testid=player-bar]');
     await page.screenshot({ path: path.join(SHOTS, `player-live-rewound-${tag}.png`), animations: 'disabled' });
-    for (let i = 2; i <= 6; i += 1) await remote.go(next, `player/actions/${i}`);
+    for (let i = 2; i <= 5; i += 1) await remote.go(next, `player/actions/${i}`);
     const plays = Number(await player.getAttribute('data-plays'));
     const served = archiveStarts.length;
     await remote.press('OK');

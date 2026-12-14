@@ -191,9 +191,18 @@ test.describe('the search screen by keys (RELAY steps 28a and 92d)', () => {
       await remote.go(forward, 'live/header/3');
       await remote.go(forward, 'live/header/4');
       await expect(page.getByTestId('live-search')).toHaveAttribute('aria-label', says.open);
-      await expect(page.getByTestId('live-search')).toHaveText('');
       await expect(page.getByTestId('live-search').locator('svg')).toBeVisible();
       await expect(page.getByTestId('live-search')).toHaveAttribute('data-state', 'focused');
+      // Focused, its name under it on an opaque plate, inside the safe area (step 96n2, W3); the only text it has.
+      const caption = page.getByTestId('live-search').locator('.z-button__caption');
+      await expect(caption).toHaveText(says.open);
+      await expect(page.getByTestId('live-search')).toHaveText(says.open);
+      await expect(page.locator('.live__end .z-button__caption')).toHaveCount(1);
+      const plate = await caption.evaluate((el) => ({ box: el.getBoundingClientRect().toJSON() as { left: number; right: number; top: number; bottom: number }, button: el.parentElement!.getBoundingClientRect().bottom, background: getComputedStyle(el).backgroundColor }));
+      expect(plate.box.top).toBeGreaterThan(plate.button);
+      expect(plate.box.left).toBeGreaterThanOrEqual(SAFE.left);
+      expect(plate.box.right).toBeLessThanOrEqual(SAFE.right);
+      expect(plate.background).toMatch(/^rgb\(/);
       const buttons = await page.locator('.live__end .z-button').evaluateAll((els) => els.map((el) => el.getBoundingClientRect().toJSON() as { left: number; right: number; top: number }));
       expect(buttons).toHaveLength(6);
       for (const b of buttons) {

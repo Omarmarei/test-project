@@ -92,6 +92,18 @@ describe('Button', () => {
     expect(el.props['aria-label']).toBe('Settings');
   });
 
+  it('an icon-only button shows its name under it when focused, not when idle (step 96n2, W3)', () => {
+    const focused = expand(Button({ label: 'Settings', icon: h('svg', null), iconOnly: true, state: 'focused' }));
+    const caption = one(focused, 'z-button__caption');
+    expect(caption.props['aria-hidden']).toBe('true');
+    expect(text(caption)).toBe('Settings');
+    // After the icon (it is out of the flow): the screen reader still has the name once, in aria-label.
+    expect(focused.children.map((c) => (typeof c === 'string' ? c : c.props.class))).toEqual(['z-button__icon', 'z-button__caption']);
+    for (const state of ['idle', 'memory'] as const) expect(byClass(expand(Button({ label: 'Settings', icon: h('svg', null), iconOnly: true, state })), 'z-button__caption')).toHaveLength(0);
+    // A labelled button needs none.
+    expect(byClass(expand(Button({ label: 'Play', icon: h('svg', null), state: 'focused' })), 'z-button__caption')).toHaveLength(0);
+  });
+
   it('shows the label of a button with an icon that is not icon-only, and of an icon-only one without an icon', () => {
     const shown = expand(Button({ label: 'Play', icon: h('svg', null) }));
     expect(shown.props['aria-label']).toBeUndefined();

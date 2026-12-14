@@ -253,6 +253,36 @@ describe('"Edit channel" over the player (the info bar’s pencil)', () => {
     expect(t.at()).toBe(`${EDIT_SCREEN} · actions 0`);
   });
 
+  it('starts with "Stream info" when the player gives it (step 96n2, W3): OK closes the menu, then turns the panel on', async () => {
+    const t = setup();
+    const order: string[] = [];
+    t.closed.mockImplementation(() => order.push('closed'));
+    const streamInfo = vi.fn(() => order.push('info'));
+    t.editor.openOver(ITEMS.b!, t.closed, t.stop, streamInfo);
+    await flush();
+    expect(t.editor.actions.value).toEqual(['info', 'rename', 'number', 'hide', 'cancel']);
+    expect(t.at()).toBe(`${EDIT_SCREEN} · actions 0`);
+    await t.press('OK');
+    expect(order).toEqual(['closed', 'info']);
+    expect(t.editor.screen.value).toBeNull();
+    expect(t.engine.edits).toEqual([]);
+    expect(t.stop).not.toHaveBeenCalled();
+    // Opened again: the row is there again, and a Back calls nothing of it.
+    t.editor.openOver(ITEMS.b!, t.closed, t.stop, streamInfo);
+    await flush();
+    expect(t.editor.actions.value[0]).toBe('info');
+    await t.press('BACK');
+    expect(streamInfo).toHaveBeenCalledTimes(1);
+    // Without it (a pencil that gives none), and from Settings › "Channels": no such row.
+    t.editor.openOver(ITEMS.b!, t.closed, t.stop);
+    await flush();
+    expect(t.editor.actions.value).toEqual(['rename', 'number', 'hide', 'cancel']);
+    t.editor.close();
+    t.editor.open({ key: 'b', item: ITEMS.b!, edit: null, name: 'Beta' }, vi.fn());
+    expect(t.editor.actions.value).toEqual(['rename', 'number', 'hide', 'cancel']);
+    expect(editActions({ key: 'b', item: ITEMS.b!, edit: null, name: 'Beta' }, null, true)).toEqual(['info', 'rename', 'number', 'hide', 'cancel']);
+  });
+
   it('offers what a channel with no changes has when the read fails', async () => {
     const engine = new FakeEngine();
     engine.failRead = true;

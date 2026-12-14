@@ -417,6 +417,8 @@ export const EN_SETTINGS = {
   'groups.channelsIntro': 'The channels of this list, in its order.',
   'groups.missing': 'Not in your sources now',
   'groups.noChannels': 'This list has no channels.',
+  // The info bar's pencil opens it over the player (steps 36c, 96n2).
+  'player.editChannel': 'Edit channel',
   'channels.number': 'Channel number',
   'channels.hide': 'Hide channel',
   'channels.show': 'Show channel',

@@ -660,6 +660,22 @@ html[data-large-text='on'] .settings__row > .settings__hint {
   margin-bottom: var(--space-4);
 }
 
+/* The channel's first row, after the player's (step 96n2, W3: "Stream info"): a line above it, outside its focus ring. */
+.tracks__row.channel-edit__split {
+  position: relative;
+  margin-top: var(--space-4);
+}
+
+.tracks__row.channel-edit__split::before {
+  content: '';
+  position: absolute;
+  top: calc(-1 * var(--space-2) - var(--focus-ring) - 1px);
+  left: var(--space-4);
+  right: var(--space-4);
+  height: 2px;
+  background: var(--color-border);
+}
+
 /*
  * "Check the connection" (step 40a), inside the safe area's 972 px: the header (80), the verdict
  * (two lines at most: 112, then 16), eight lines of 76 px with 8 px between them (the internet's,

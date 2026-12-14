@@ -130,12 +130,12 @@ test.describe('rewind on live, and "Go live" (RELAY step 66e)', () => {
       await expect(seek).toHaveAttribute('data-behind', /^[1-9]\d*$/);
       expect(stripIsolates((await page.getByTestId('player-aired').textContent()) ?? '')).toContain(tag === 'ar' ? 'متأخر عن البث المباشر' : 'min behind live');
 
-      // "Go live" at the end of the seek bar's row (right in English, left in Arabic); the row of six below it.
+      // "Go live" at the end of the seek bar's row (right in English, left in Arabic); the row of five below it.
       const button = page.getByTestId('player-go-live');
       await expect(button).toBeVisible();
       expect(stripIsolates((await button.textContent()) ?? '')).toBe(words['player.goLive']);
       await expect(page.locator('.player__seek-row').getByTestId('player-go-live')).toHaveCount(1);
-      await expect(page.locator('.player__actions .z-button')).toHaveCount(6);
+      await expect(page.locator('.player__actions .z-button')).toHaveCount(5);
       const slot = await edges(page, '[data-testid=player-go-live]');
       const bar = await edges(page, '[data-testid=player-seek]');
       const row = await edges(page, '.player__actions');
@@ -149,9 +149,9 @@ test.describe('rewind on live, and "Go live" (RELAY step 66e)', () => {
       expect(slot.right).toBeLessThanOrEqual(box.right);
       await page.screenshot({ path: path.join(SHOTS, `live-rewind-${tag}.png`), animations: 'disabled' });
 
-      // The seventh button, past the pencil; OK: the channel live, nothing more from the archive.
+      // The last button, past "Edit"; OK: the channel live, nothing more from the archive.
       await remote.go('DOWN', 'player/actions/1');
-      for (let i = 2; i <= 6; i += 1) await remote.go(next, `player/actions/${i}`);
+      for (let i = 2; i <= 5; i += 1) await remote.go(next, `player/actions/${i}`);
       await expect(button).toHaveAttribute('data-state', 'focused');
       const plays = Number(await player.getAttribute('data-plays'));
       asked = answers.length;

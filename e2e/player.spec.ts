@@ -407,7 +407,7 @@ test("the TV's network back under the internet's card: the channel plays again w
 });
 
 for (const locale of ['en-US', 'ar-SA'] as const) {
-  test(`the stream info: the info bar's third button, the format while the stream opens, kept through a zap, gone with the player, in ${locale}`, async ({ page }) => {
+  test(`the stream info: the Edit panel's first row (step 96n2), the format while the stream opens, kept through a zap, gone with the player, in ${locale}`, async ({ page }) => {
     const errors = trackErrors(page);
     const catalog = locale === 'ar-SA' ? AR : EN;
     const next = locale === 'ar-SA' ? 'LEFT' : 'RIGHT';
@@ -417,13 +417,18 @@ for (const locale of ['en-US', 'ar-SA'] as const) {
     await remote.press('OK');
     const player = page.getByTestId('player');
     await remote.expectFocus('player/actions/1');
-    // The info bar's third button.
-    await remote.go(next, 'player/actions/2');
-    expect(await text(page, 'player-stats')).toBe(catalog['player.streamInfo']);
+    // "Edit", the bar's fifth button: its panel's first row turns the stream info on or off, and the panel closes onto "Edit".
+    const fromEdit = async (): Promise<void> => {
+      await remote.go('OK', 'channel-edit/actions/0');
+      await expect(page.getByTestId('channel-edit')).toHaveAttribute('data-pending', '0');
+      expect(await text(page, 'channel-edit-info')).toBe(catalog['player.streamInfo']);
+      await remote.go('OK', 'player/actions/4');
+    };
+    for (let i = 2; i <= 4; i += 1) await remote.go(next, `player/actions/${i}`);
+    await expect(page.getByTestId('player-stats')).toHaveCount(0);
     await expect(player).toHaveAttribute('data-stats', 'false');
-    await remote.press('OK');
+    await fromEdit();
     await expect(player).toHaveAttribute('data-stats', 'true');
-    await remote.expectFocus('player/actions/2');
     const info = page.getByTestId('player-stream-info');
     // The placeholder streams never show a picture: the panel waits, with the format the player tries.
     await expect(info).toHaveAttribute('data-picture', 'false');
@@ -447,13 +452,13 @@ for (const locale of ['en-US', 'ar-SA'] as const) {
     await remote.press('CH_UP');
     await expect(player).toHaveAttribute('data-playing', '2');
     await expect(player).toHaveAttribute('data-stats', 'true');
-    // The button again: off.
-    await remote.expectFocus('player/actions/2');
-    await remote.press('OK');
+    // The row again: off.
+    await remote.expectFocus('player/actions/4');
+    await fromEdit();
     await expect(player).toHaveAttribute('data-stats', 'false');
     await expect(info).toHaveCount(0);
     // On again, then Back: the player closes, and the next play starts without the panel.
-    await remote.press('OK');
+    await fromEdit();
     await expect(player).toHaveAttribute('data-stats', 'true');
     await remote.press('BACK');
     await remote.expectFocus('live/channels/2');
@@ -515,7 +520,7 @@ const BARS = [
 ];
 
 for (const locale of ['en-US', 'ar-SA'] as const) {
-  test(`the picture: the info bar's fourth button goes round fit, zoom, stretch and 4:3, kept through a zap and a relaunch, in ${locale}`, async ({ page }) => {
+  test(`the picture: the info bar's third button goes round fit, zoom, stretch and 4:3, kept through a zap and a relaunch, in ${locale}`, async ({ page }) => {
     const errors = trackErrors(page);
     const catalog = locale === 'ar-SA' ? AR : EN;
     const next = locale === 'ar-SA' ? 'LEFT' : 'RIGHT';
@@ -527,7 +532,6 @@ for (const locale of ['en-US', 'ar-SA'] as const) {
     const player = page.getByTestId('player');
     await remote.expectFocus('player/actions/1');
     await remote.go(next, 'player/actions/2');
-    await remote.go(next, 'player/actions/3');
     // Fit: the whole picture in its own shape, on the whole screen.
     expect(await text(page, 'player-picture')).toBe(label('fit'));
     await expect(player).toHaveAttribute('data-picture', 'fit');
@@ -550,7 +554,7 @@ for (const locale of ['en-US', 'ar-SA'] as const) {
       expect(bars.sort((a, b) => a.left - b.left)).toEqual(step.mode === '4:3' ? BARS : []);
       // The stream isn't touched, and the focus stays on the button.
       await expect(player).toHaveAttribute('data-plays', '1');
-      await remote.expectFocus('player/actions/3');
+      await remote.expectFocus('player/actions/2');
     }
 
     // 4:3, then a zap: the next channel in 4:3 too.
@@ -572,7 +576,6 @@ for (const locale of ['en-US', 'ar-SA'] as const) {
     expect(await picture(page)).toEqual({ fit: 'fill', left: 240, top: 0, width: 1440, height: 1080 });
     expect((await pillars(page)).sort((a, b) => a.left - b.left)).toEqual(BARS);
     await remote.go(next, 'player/actions/2');
-    await remote.go(next, 'player/actions/3');
     expect(await text(page, 'player-picture')).toBe(label('43'));
     await remote.press('OK');
     await expect(player).toHaveAttribute('data-picture', 'fit');
