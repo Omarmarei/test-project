@@ -57,9 +57,9 @@ function view(fields: Partial<LicenceView> = {}): LicenceView {
 }
 const answer = (failure: LicenceResult['failure'], seats = 2): LicenceResult => ({ status: { state: 'trial', ends: null, reason: null, seats, now: T0, changesAt: null }, token: failure === null ? 'fresh' : 'none', failure, household: failure === null });
 
-const SELF: LicenceSeat = { seat: 'AQEBAQEBAQEBAQEBAQEBAQ', label: 'LG OLED55A1PVA', addedAt: T0 - 2 * DAY, seenAt: T0, self: true };
-const DEN: LicenceSeat = { seat: 'AgICAgICAgICAgICAgICAg', label: 'Samsung UA32T5300AUXEG', addedAt: T0 - DAY, seenAt: T0, self: false };
-const LOST: LicenceSeat = { seat: 'AwMDAwMDAwMDAwMDAwMDAw', label: null, addedAt: T0, seenAt: T0, self: false };
+const SELF: LicenceSeat = { seat: 'AQEBAQEBAQEBAQEBAQEBAQ', label: 'LG OLED55A1PVA', addedAt: T0 - 2 * DAY, seenAt: T0, self: true , covered: false };
+const DEN: LicenceSeat = { seat: 'AgICAgICAgICAgICAgICAg', label: 'Samsung UA32T5300AUXEG', addedAt: T0 - DAY, seenAt: T0, self: false , covered: false };
+const LOST: LicenceSeat = { seat: 'AwMDAwMDAwMDAwMDAwMDAw', label: null, addedAt: T0, seenAt: T0, self: false , covered: false };
 
 /** A list zone's count on the top screen. */
 const countOf = (nav: { top: { zone(id: string): unknown } }, id: string): number => (nav.top.zone(id) as { count: number }).count;

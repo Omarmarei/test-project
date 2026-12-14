@@ -619,7 +619,7 @@ describe('Your TVs › "Add a TV"', () => {
     vi.useRealTimers();
   });
 
-  const SELF: LicenceSeat = { seat: 'AQEBAQEBAQEBAQEBAQEBAQ', label: 'LG OLED55A1PVA', addedAt: T0 - 2 * DAY, seenAt: T0, self: true };
+  const SELF: LicenceSeat = { seat: 'AQEBAQEBAQEBAQEBAQEBAQ', label: 'LG OLED55A1PVA', addedAt: T0 - 2 * DAY, seenAt: T0, self: true , covered: false };
 
   function page(options: { pin?: boolean; links?: boolean } = {}) {
     const nav = createNavigator({

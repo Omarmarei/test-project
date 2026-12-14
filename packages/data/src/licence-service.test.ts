@@ -781,22 +781,25 @@ describe('LicenceService: the seat list and the removal (step 73b1)', () => {
   const kept = { code: CODES[0], key: toBase64Url(KEPT_KEY) };
   const master = { source: 'seed', master: toBase64Url(SEED) };
 
-  /** The server's list: two labels sealed under `key`'s label key, one under another household's. */
+  /**
+   * The server's list: two labels sealed under `key`'s label key, one under another household's;
+   * the first covered, the second not, the third as a server before step 96m1 sends it (no `covered`).
+   */
   function list(key: Uint8Array = KEPT_KEY): string {
     const labelKey = householdKeys(key).labelKey;
     const foreign = householdKeys(fakeHouseholdKey(CODES[2]!)).labelKey;
     return JSON.stringify({
       seats: [
-        { seat: SEAT_A, label: sealSeatLabel('LG OLED55A1PVA', labelKey), addedAt: T0 - 2 * DAY, seenAt: T0 - DAY, self: true },
-        { seat: SEAT_B, label: sealSeatLabel('غرفة الجلوس', labelKey), addedAt: T0 - DAY, seenAt: T0, self: false },
+        { seat: SEAT_A, label: sealSeatLabel('LG OLED55A1PVA', labelKey), addedAt: T0 - 2 * DAY, seenAt: T0 - DAY, self: true, covered: true },
+        { seat: SEAT_B, label: sealSeatLabel('غرفة الجلوس', labelKey), addedAt: T0 - DAY, seenAt: T0, self: false, covered: false },
         { seat: SEAT_C, label: sealSeatLabel('Not ours', foreign), addedAt: T0, seenAt: T0, self: false },
       ],
     });
   }
   const opened = [
-    { seat: SEAT_A, label: 'LG OLED55A1PVA', addedAt: T0 - 2 * DAY, seenAt: T0 - DAY, self: true },
-    { seat: SEAT_B, label: 'غرفة الجلوس', addedAt: T0 - DAY, seenAt: T0, self: false },
-    { seat: SEAT_C, label: null, addedAt: T0, seenAt: T0, self: false },
+    { seat: SEAT_A, label: 'LG OLED55A1PVA', addedAt: T0 - 2 * DAY, seenAt: T0 - DAY, self: true, covered: true },
+    { seat: SEAT_B, label: 'غرفة الجلوس', addedAt: T0 - DAY, seenAt: T0, self: false, covered: false },
+    { seat: SEAT_C, label: null, addedAt: T0, seenAt: T0, self: false, covered: false },
   ];
 
   async function ready(respond: () => FakeResponse | 'offline' = () => ({ body: list() }), household: unknown = kept) {
