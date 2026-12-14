@@ -86,6 +86,8 @@ export function englishHelp(n: HelpNames): HelpTopicTexts {
         key('Up, Down, CH+, CH−', 'On a channel: the next and the previous channel.'),
         key('0–9', 'Type a channel number, then OK.'),
         key('Info', 'Show or hide the info bar.'),
+        key('Play/Pause', 'On a channel: pause, then play on. On a channel marked Replay, OK on the info bar’s timeline does the same.'),
+        key('Left', 'On a channel marked Replay: one minute back, with the info bar hidden or on its timeline.'),
         key('Yellow, Prev', 'Back to the last channel.'),
         key('Red', 'The favourites of the channel.'),
         key('Green, Guide', 'The TV guide.'),

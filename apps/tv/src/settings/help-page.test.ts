@@ -130,6 +130,19 @@ describe('the help pages (RELAY step 40c)', () => {
 describe('the help words', () => {
   const kinds = (blocks: readonly HelpBlock[]): string => blocks.map((b) => b.kind).join(',');
 
+  it('names live pause and the minute back among the keys, after Info, in every language (RELAY step 96o2, W1)', () => {
+    const terms = (help: Readonly<Record<HelpTopic, HelpTopicText>>): string[] => help.keys.blocks.map((b) => (b.kind === 'item' ? b.term : ''));
+    expect(terms(englishHelp(helpNames(en))).slice(4, 7)).toEqual(['Info', 'Play/Pause', 'Left']);
+    expect(terms(arabicHelp(helpNames(ar))).slice(4, 7)).toEqual(['Info', 'تشغيل/إيقاف مؤقت', 'يسار']);
+    const fr = appI18n('fr-CA', { isolate: false });
+    const es = appI18n('es-US', { isolate: false });
+    expect(terms(frenchHelp(helpNames(fr))).slice(4, 7)).toEqual(['Info', 'Lecture/Pause', 'Gauche']);
+    expect(terms(spanishHelp(helpNames(es))).slice(4, 7)).toEqual(['Info', 'Reproducir/Pausa', 'Izquierda']);
+    // The line for OK on the timeline names the channel badge's word.
+    const play = englishHelp(helpNames(en)).keys.blocks[5]!;
+    expect(play.kind === 'item' && play.text).toContain(en.t('badge.catchUp'));
+  });
+
   it('has every topic in both languages with the same blocks in the same order', () => {
     for (const topic of HELP_TOPICS) {
       const e = helpTopic('en', helpNames(en), topic);

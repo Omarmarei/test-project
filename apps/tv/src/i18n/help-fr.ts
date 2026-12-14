@@ -93,6 +93,8 @@ export function frenchHelp(n: HelpNames): HelpTopicTexts {
         key('Haut, Bas, CH+, CH−', 'Sur une chaîne : la chaîne suivante et la précédente.'),
         key('0–9', 'Entrez un numéro de chaîne, puis appuyez sur OK.'),
         key('Info', 'Afficher ou masquer la barre d’info.'),
+        key('Lecture/Pause', 'Sur une chaîne : mettre en pause, puis reprendre. Sur une chaîne marquée Revoir, OK sur la ligne de temps de la barre d’info fait de même.'),
+        key('Gauche', 'Sur une chaîne marquée Revoir : une minute en arrière, barre d’info masquée ou sur sa ligne de temps.'),
         key('Jaune, Prev', 'Revenir à la dernière chaîne regardée.'),
         key('Rouge', 'Les favoris de la chaîne.'),
         key('Vert, Guide', 'Le guide horaire.'),

@@ -1290,6 +1290,8 @@ function showLive(into: Element, language: Language | null, resume: LastChannel 
     listed: computed(() => [live.version.value, live.clock.value]),
     // Pause on live (step 66d): the programme on air at the pause by the list's now/next, when the channel has catch-up.
     heldProgramme: (row, at) => heldProgramme(row, live.list.guide(row.item.key), at),
+    // The live seek bar (step 96o2, W1): the same programme, asked as the bar shows it.
+    liveProgramme: (row, at) => heldProgramme(row, live.list.guide(row.item.key), at),
     ...(kept === null ? {} : { subtitleSize: kept }),
     sized: (size) => memory.setSubtitleSize(size),
     ...(picture === null ? {} : { picture }),

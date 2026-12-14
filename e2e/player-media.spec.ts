@@ -1041,6 +1041,70 @@ for (const [locale, tag] of [
     expect(errors).toEqual([]);
   });
 
+  test(`shows live pause and rewind (step 96o2, W1, ${locale}): OK opens the bar onto the timeline at "Live"; LEFT goes a minute back, OK on it holds the picture`, async ({ page }) => {
+    test.setTimeout(180_000);
+    const words = tag === 'ar' ? AR : EN;
+    const next = tag === 'ar' ? 'LEFT' : 'RIGHT';
+    const errors = trackErrors(page);
+    const remote = new RemoteDriver(page);
+    await addXtreamAndWatch(remote, { host, username: U, password: P }, `locale=${locale}`);
+    await remote.press('OK');
+    const player = page.getByTestId('player');
+    await expect(page.getByTestId('player-now')).toBeVisible();
+    await expect(player).toHaveAttribute('data-state', 'playing', { timeout: 30_000 });
+    // 101 (seven days of archive) live: the timeline at the live edge, in place of the programme line's progress; the play's bar keeps the buttons.
+    const seek = page.getByTestId('player-seek');
+    await expect(seek).toHaveAttribute('data-live', 'true');
+    await expect(page.locator('[data-testid=player-now] .player__progress')).toHaveCount(0);
+    expect(stripIsolates((await page.getByTestId('player-aired').textContent()) ?? '')).toBe(words['player.live']);
+    await remote.expectFocus('player/actions/1');
+
+    // Back hides the bar; OK opens it onto the timeline, no new stream.
+    await remote.press('BACK');
+    await expect(player).toHaveAttribute('data-info', 'false');
+    await remote.press('OK');
+    await remote.expectFocus('player/seek/0');
+    await expect(seek).toHaveClass(/is-focused/);
+    await expect(player).toHaveAttribute('data-plays', '1');
+    await expectFits(page, '[data-testid=player-bar]');
+    await page.screenshot({ path: path.join(SHOTS, `player-live-seek-${tag}.png`), animations: 'disabled' });
+
+    // LEFT (in Arabic too: the timeline runs left to right): a minute back, then the archive from that minute.
+    const asked = archiveStarts.length;
+    const pressed = Date.now();
+    await remote.press('LEFT');
+    await expect(seek).toHaveAttribute('data-behind', '1');
+    await expect.poll(() => archiveStarts.length, { timeout: 15_000 }).toBeGreaterThan(asked);
+    const answered = Date.now();
+    const onAir = Number(await player.getAttribute('data-archive'));
+    const back = (ms: number): number => Math.max(Math.floor((ms - 60_000) / 60_000), onAir);
+    expect([back(pressed), back(answered)]).toContain(archiveStarts[asked]! / 60);
+    await expect(player).toHaveAttribute('data-state', 'playing', { timeout: 30_000 });
+
+    // "Go live" (the last button; DOWN shows the bar first if it hid), then the timeline again: Back hides the bar, OK opens it onto it, OK holds the picture.
+    await expect.poll(async () => {
+      await remote.press('DOWN');
+      return remote.focusPath();
+    }).toBe('player/actions/1');
+    for (let i = 2; i <= 5; i += 1) await remote.go(next, `player/actions/${i}`);
+    await remote.press('OK');
+    await expect(player).toHaveAttribute('data-archive', '');
+    await expect(player).toHaveAttribute('data-state', 'playing', { timeout: 30_000 });
+    await expect(seek).toHaveAttribute('data-live', 'true');
+    const plays = Number(await player.getAttribute('data-plays'));
+    await remote.press('BACK');
+    await expect(player).toHaveAttribute('data-info', 'false');
+    await remote.press('OK');
+    await remote.expectFocus('player/seek/0');
+    await remote.press('OK');
+    await expect(player).toHaveAttribute('data-state', 'paused');
+    expect(stripIsolates((await seek.textContent()) ?? '')).toContain(words['player.paused']);
+    await expect(seek).toHaveAttribute('data-behind', '1');
+    await expect(player).toHaveAttribute('data-plays', String(plays));
+    await remote.expectFocus('player/seek/0');
+    expect(errors).toEqual([]);
+  });
+
   test(`steps a refused minute back (step 66f, ${locale}): under a 120 s lag, LEFT's minute is refused and a minute further back plays, its picture moving`, async ({ page }) => {
     test.setTimeout(330_000);
     const errors = trackErrors(page);

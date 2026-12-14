@@ -258,6 +258,8 @@ function InfoBar({ live, player, i18n, screen, binding, row, guide, archive, mov
   const date = barHijri(i18n, hijri === null ? null : hijri.value);
   const now = guide === undefined ? null : guide.now;
   const next = guide === undefined ? null : guide.next;
+  // The live seek bar (step 96o2, W1): the programme on air with catch-up, at the live edge.
+  const edge = archive === null ? player.liveSeek.value : null;
   const progress = now === null || now.end <= now.start ? 0 : (clock - now.start * MINUTE_MS) / ((now.end - now.start) * MINUTE_MS);
   const actions = useZone(binding, screen, 'actions');
   const seek = useZone(binding, screen, 'seek');
@@ -320,7 +322,8 @@ function InfoBar({ live, player, i18n, screen, binding, row, guide, archive, mov
       ) : now !== null ? (
         <div class={startOver === null ? 'player__now' : 'player__now player__now--start-over'} data-testid="player-now">
           <span class="player__time">{span(i18n, now)}</span>
-          <ProgressBar value={progress} size="s" class="player__progress" />
+          {/* The live seek bar (step 96o2, W1) shows the programme's progress below. */}
+          {edge === null && <ProgressBar value={progress} size="s" class="player__progress" />}
           <span class="player__title" dir="auto" translate={false}>
             {now.title}
           </span>
@@ -341,6 +344,7 @@ function InfoBar({ live, player, i18n, screen, binding, row, guide, archive, mov
             {goLive}
           </div>
         ))}
+      {edge !== null && <SeekBar player={player} i18n={i18n} span={archiveSpan(edge)} movie={false} {...seek.item(0)} state={seek.state(0)} />}
       {archive === null && next !== null && (
         <div class="player__next" data-testid="player-next">
           <span class="player__time">
