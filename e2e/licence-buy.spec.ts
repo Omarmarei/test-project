@@ -16,7 +16,7 @@ import { doc, startConfigServer } from './config-server';
 import { leaks } from './no-plaintext';
 import { addXtreamAndWatch, settled, trackErrors } from './onboard';
 import { RemoteDriver } from './remote-driver';
-import { openSettings, settingsRow, toSettingsRow } from './settings-rows';
+import { openSettings, toSettingsRow, goSettingsRow } from './settings-rows';
 
 /**
  * RELAY step 74a3: the Buy screen and "I have a voucher", in English and Arabic, against the e2e
@@ -195,7 +195,7 @@ for (const { locale, tag } of [
       await page.screenshot({ path: path.join(SHOTS, `licence-buy-${tag}-thanks.png`) });
       // The focus where "Buy a licence" was: "Close" now.
       await remote.expectFocus('licence/actions/3');
-      await remote.go('OK', settingsRow('licence'));
+      await goSettingsRow(remote, 'OK', 'licence');
     });
 
     expect(errors).toEqual([]);

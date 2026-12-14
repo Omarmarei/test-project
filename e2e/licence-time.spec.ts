@@ -11,7 +11,7 @@ import type { ConfigServer } from './config-server';
 import { doc, startConfigServer } from './config-server';
 import { addXtreamAndWatch, settled, trackErrors } from './onboard';
 import { RemoteDriver } from './remote-driver';
-import { SETTINGS_ROWS, openSettings, settingsRow, toSettingsRow } from './settings-rows';
+import { SETTINGS_ROWS, openSettings, toSettingsRow, goSettingsRow } from './settings-rows';
 import type { TvClock } from './tv-clock';
 import { installTvClock, setHidden } from './tv-clock';
 
@@ -164,7 +164,7 @@ for (const { locale, tag } of [
       await remote.go(next, 'licence/actions/2');
       await remote.go(next, 'licence/actions/3');
       await remote.go(next, 'licence/actions/4');
-      await remote.go('OK', settingsRow('licence'));
+      await goSettingsRow(remote, 'OK', 'licence');
       await remote.press('BACK');
       await expect.poll(() => focus(page)).toMatch(/^live\//);
     });

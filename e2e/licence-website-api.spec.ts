@@ -19,7 +19,7 @@ import { startApiFront } from './api-front';
 import { doc } from './config-server';
 import { addXtreamAndWatch, settled, trackErrors } from './onboard';
 import { RemoteDriver } from './remote-driver';
-import { openSettings, settingsRow, toSettingsRow } from './settings-rows';
+import { openSettings, toSettingsRow, goSettingsRow } from './settings-rows';
 
 /**
  * RELAY step 78w5: the website's code path whole, against the real API (`next start` and
@@ -253,7 +253,7 @@ for (const { locale, tag, product, goodsid, country, amount, currency, revenue }
           // The TV's own licence (no household), from the order's code, with no end; the TV that typed the code is the one it covers.
           const kept = await licences(tvIdHash);
           expect(kept.map((l) => [l.householdId, l.kind, l.until, l.store, l.voucherHash, l.refundedAt, l.coveredTvIdHash])).toEqual([[null, product, null, 'voucher', (await order(id))?.codeHash, null, tvIdHash]]);
-          await remote.go('BACK', settingsRow('licence'));
+          await goSettingsRow(remote, 'BACK', 'licence');
           await remote.press('BACK');
           await expect.poll(() => focus(page)).toMatch(/^live\//);
         });

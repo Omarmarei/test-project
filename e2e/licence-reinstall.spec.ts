@@ -15,7 +15,7 @@ import type { ConfigServer } from './config-server';
 import { doc, startConfigServer } from './config-server';
 import { addXtreamAndWatch, settled, trackErrors } from './onboard';
 import { RemoteDriver } from './remote-driver';
-import { openSettings, settingsRow, toSettingsRow } from './settings-rows';
+import { openSettings, toSettingsRow, goSettingsRow } from './settings-rows';
 
 /**
  * RELAY step 74b: after a purchase, a reinstall, then a refund, in English and Arabic, against the
@@ -139,7 +139,7 @@ for (const { locale, tag } of [
     const leave = async (at: number): Promise<void> => {
       for (let i = at + 1; i <= 3; i++) await remote.go(next, `licence/actions/${i}`);
       expect(await text(page, 'licence-close')).toBe(words['action.close']);
-      await remote.go('OK', settingsRow('licence'));
+      await goSettingsRow(remote, 'OK', 'licence');
       await remote.press('BACK');
       await expect.poll(() => focus(page)).toMatch(/^live\//);
     };

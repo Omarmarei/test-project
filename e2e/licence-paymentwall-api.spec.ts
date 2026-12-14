@@ -21,7 +21,7 @@ import { PAYMENTWALL_ORIGIN, paymentwallRecord, servePaymentwall } from './fake-
 import { leaks } from './no-plaintext';
 import { addXtreamAndWatch, settled, trackErrors } from './onboard';
 import { RemoteDriver } from './remote-driver';
-import { openSettings, settingsRow, toSettingsRow } from './settings-rows';
+import { openSettings, toSettingsRow, goSettingsRow } from './settings-rows';
 import { checkNow, makeCode, tvOn } from './two-tvs';
 
 /**
@@ -271,7 +271,7 @@ for (const { locale, tag } of [
         // The focus is back on the button it bought from, "Upgrade to Home" now; "Close" is after it.
         await remote.expectFocus('licence/actions/3');
         await remote.go(next, 'licence/actions/4');
-        await remote.go('OK', settingsRow('licence'));
+        await goSettingsRow(remote, 'OK', 'licence');
       });
 
       await test.step("the real server's token for this TV: the One covers it, and the code holds one One", async () => {

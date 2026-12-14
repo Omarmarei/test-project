@@ -20,7 +20,7 @@ import { doc } from './config-server';
 import { leaks } from './no-plaintext';
 import { addXtreamAndWatch, settled, trackErrors } from './onboard';
 import { RemoteDriver } from './remote-driver';
-import { openSettings, settingsRow, toSettingsRow } from './settings-rows';
+import { openSettings, toSettingsRow, goSettingsRow } from './settings-rows';
 
 /**
  * RELAY step 73a: the Lablo code against the real API (`next start` and `lablo_e2e`, through the
@@ -239,7 +239,7 @@ for (const { locale, tag } of [
         await remote.go('OK', 'licence/actions/1');
         await remote.go(next, 'licence/actions/2');
         await remote.go(next, 'licence/actions/3');
-        await remote.go('OK', settingsRow('licence'));
+        await goSettingsRow(remote, 'OK', 'licence');
         await remote.press('BACK');
         await expect.poll(() => page.evaluate(() => window.__LABLO_TEST__?.focusPath() ?? '')).toMatch(/^live\//);
         return code;

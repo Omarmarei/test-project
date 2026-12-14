@@ -1,3 +1,4 @@
+import type { VNode } from 'preact';
 import type { EpgFailure, EpgSummary } from '@lablo/data';
 import type { Focus, FocusBinding, ItemBinding, Screen } from '@lablo/ui';
 import { Button, Dialog, Spinner, TextField, VirtualList, shapeDigits, useZone } from '@lablo/ui';
@@ -39,7 +40,9 @@ import { HelpListPage, HelpTopicPage } from './HelpPage';
 import { CHECK_SCREEN } from './pin-check';
 import { ParentalPageScreen } from './ParentalPage';
 import type { Settings, SettingsItem } from './settings-state';
-import { settingsWindow } from './settings-window';
+import type { SettingsSection } from './settings-items';
+import { settingsHeading } from './settings-items';
+import { settingsVisible, settingsWindow } from './settings-window';
 import type { LoginField, LoginForm, LoginSource } from './source-login';
 import { LOGIN_CANCEL, LOGIN_FIELDS, LOGIN_PHONE, LOGIN_SAVE, LOGIN_SCREEN, loginFieldId } from './source-login';
 import type { SourceRow, SourcesList } from './sources-state';
@@ -550,10 +553,21 @@ export function ReportItem({ i18n, item, report }: { i18n: AppI18n; item: ItemBi
   );
 }
 
+/** The sections' headings (step 96d, G1), each key whole so the catalog check finds it in settings.js. */
+const SECTION_TITLES: { readonly [S in SettingsSection]: `settings.section.${S}` } = {
+  channels: 'settings.section.channels',
+  watching: 'settings.section.watching',
+  family: 'settings.section.family',
+  extras: 'settings.section.extras',
+  help: 'settings.section.help',
+  tv: 'settings.section.tv',
+};
+
 /**
  * The settings screen as drawn, hook-free (the rows' bindings come from `SettingsPage`): the
- * `SETTINGS_VISIBLE` rows from `top`, the focus engine's window (step 38c1); with larger text
- * fewer, taller rows, kept on the focused row `at` (step 58a).
+ * rows from `top`, the focus engine's window (step 38c1), with their sections' headings
+ * (`settingsVisible` rows, step 96d); with larger text fewer, taller rows, kept on the focused
+ * row `at` (step 58a).
  */
 export function SettingsView({
   i18n,
@@ -573,27 +587,43 @@ export function SettingsView({
   at?: number;
 }) {
   const { t } = i18n;
-  const { from, to, height } = settingsWindow(top, list.length, at);
+  const { from, to, height } = settingsWindow(top, list.length, at, settingsVisible(list));
+  const rows: VNode[] = [];
+  for (let i = from; i < to; i += 1) {
+    const id = list[i]!;
+    // Step 96d (G1): a section's heading above its first row, and above the window's first.
+    const section = settingsHeading(list, i, from);
+    if (section !== null)
+      rows.push(
+        <h2 key={`section-${section}`} class="settings__section" data-testid={`settings-section-${section}`}>
+          {t(SECTION_TITLES[section])}
+        </h2>,
+      );
+    const binding = item(i);
+    if (id === 'telemetry' && telemetry !== null) rows.push(<TelemetryRow key={id} i18n={i18n} item={binding} telemetry={telemetry} />);
+    else if (id === 'report' && report !== null) rows.push(<ReportItem key={id} i18n={i18n} item={binding} report={report} />);
+    else {
+      const text = itemText(t, id);
+      rows.push(
+        <div key={id} class={rowClass('settings__row', binding)} role="menuitem" data-testid={`settings-${id}`} data-state={binding.state} onMouseMove={binding.onHover} onClick={binding.onPress}>
+          <span class="settings__name">{text.name}</span>
+          {/* "Language" (step 38d2): each language's own name in its language and direction. */}
+          <span class="settings__hint">{id === 'language' ? languageNames() : text.hint}</span>
+        </div>,
+      );
+    }
+  }
   return (
     <div class="settings__page" data-testid="settings">
       <header class="settings__header">
         <h1 class="settings__title">{t('settings.title')}</h1>
       </header>
-      <div class="settings__items" role="menu" data-top={from} data-count={list.length} style={{ '--settings-row': `${height}px` }}>
-        {list.slice(from, to).map((id, n) => {
-          const i = from + n;
-          const binding = item(i);
-          if (id === 'telemetry' && telemetry !== null) return <TelemetryRow key={id} i18n={i18n} item={binding} telemetry={telemetry} />;
-          if (id === 'report' && report !== null) return <ReportItem key={id} i18n={i18n} item={binding} report={report} />;
-          const text = itemText(t, id);
-          return (
-            <div key={id} class={rowClass('settings__row', binding)} role="menuitem" data-testid={`settings-${id}`} data-state={binding.state} onMouseMove={binding.onHover} onClick={binding.onPress}>
-              <span class="settings__name">{text.name}</span>
-              {/* "Language" (step 38d2): each language's own name in its language and direction. */}
-              <span class="settings__hint">{id === 'language' ? languageNames() : text.hint}</span>
-            </div>
-          );
-        })}
+      {/* `data-items`: the rows in screen order, for the e2e helper (e2e/settings-rows.ts). */}
+      <div class="settings__items" role="menu" data-top={from} data-count={list.length} data-items={list.join(' ')} style={{ '--settings-row': `${height}px` }}>
+        {rows}
+        {/* More rows above or below the window (step 96d, G1): a small chevron at the list's end edge. */}
+        {from > 0 && <span class="settings__more settings__more--up" data-testid="settings-more-up" />}
+        {to < list.length && <span class="settings__more settings__more--down" data-testid="settings-more-down" />}
       </div>
     </div>
   );
@@ -963,7 +993,7 @@ export function SettingsScreen({ settings, i18n, binding, focus }: Props) {
       {settings.connection !== null && focus.screen === CONNECTION_SCREEN && <ConnectionPage i18n={i18n} binding={binding} check={settings.connection} />}
       {focus.screen === HELP_SCREEN && <HelpListPage i18n={i18n} binding={binding} />}
       {focus.screen === HELP_TOPIC_SCREEN && <HelpTopicPage i18n={i18n} binding={binding} page={settings.help} />}
-      {focus.screen === ABOUT_SCREEN && <AboutListPage i18n={i18n} binding={binding} />}
+      {focus.screen === ABOUT_SCREEN && <AboutListPage i18n={i18n} binding={binding} page={settings.about} />}
       {focus.screen === ABOUT_INFO_SCREEN && <AboutInfoPage i18n={i18n} binding={binding} page={settings.about} />}
       {focus.screen === ABOUT_DOC_SCREEN && <AboutDocPage i18n={i18n} binding={binding} page={settings.about} />}
       {settings.connection !== null && focus.screen === TEST_SCREEN && <TestStreamPage i18n={i18n} binding={binding} check={settings.connection} />}

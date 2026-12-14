@@ -13,7 +13,7 @@ import type { ConfigServer } from './config-server';
 import { doc, startConfigServer } from './config-server';
 import { addXtreamAndWatch, fillXtream, settled, toStartButton, trackErrors } from './onboard';
 import { RemoteDriver } from './remote-driver';
-import { SETTINGS_ROWS, fromSettingsRow, settingsRow } from './settings-rows';
+import { goSettingsRow, toSettingsRow } from './settings-rows';
 
 /**
  * RELAY step 78x1b (decision 11, ADR-016 §A): "Not now" to the TV's ID means no free trial, in
@@ -108,13 +108,12 @@ for (const { locale, tag } of [
       expect(await text(page, 'licence-lock-line')).toBe(words['lock.noTrial']);
       await remote.go(next, 'licence-lock/actions/3');
       await remote.go('OK', 'settings/items/0');
-      await fromSettingsRow(remote, SETTINGS_ROWS[0]!, 'licence');
+      await toSettingsRow(remote, 'licence');
       await remote.go('OK', 'licence/actions/0');
       await expect(page.getByTestId('licence')).toHaveAttribute('data-reason', 'no-trial');
       expect(await text(page, 'licence-heading')).toBe(words['licence.locked']);
       expect(await text(page, 'licence-line')).toBe(words['licence.noTrial']);
-      await remote.press('BACK');
-      await expect.poll(() => focus(page)).toBe(settingsRow('licence'));
+      await goSettingsRow(remote, 'BACK', 'licence');
       await remote.go('BACK', 'licence-lock/actions/3');
     });
 

@@ -16,7 +16,7 @@ import { doc, startConfigServer } from './config-server';
 import { PAYMENTWALL_ORIGIN, paymentwallRecord, paymentwallStyles, servePaymentwall } from './fake-pwsmart';
 import { addXtreamAndWatch, settled, trackErrors } from './onboard';
 import { RemoteDriver } from './remote-driver';
-import { openSettings, settingsRow, toSettingsRow } from './settings-rows';
+import { openSettings, toSettingsRow, goSettingsRow } from './settings-rows';
 import { misfits } from './text-fit';
 
 /**
@@ -193,7 +193,7 @@ for (const { locale, tag } of [
       expect(await text(page, 'licence-line')).toBe(words['licence.homeLine']);
       expect(await text(page, 'licence-bought-line')).toBe(words['licence.thanks']);
       expect(await licence(page)).toMatchObject({ state: 'licensed', ends: null, seats: 1, household: true });
-      await remote.go('BACK', settingsRow('licence'));
+      await goSettingsRow(remote, 'BACK', 'licence');
     });
 
     // Paymentwall's pingback, not the TV, tells the server; nothing reached Google; only the SDK and its stylesheet were asked for.

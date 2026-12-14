@@ -1450,17 +1450,14 @@ for (const { locale, tag, n } of [
 
         await test.step('"Larger text" on: the rows and the dialog again; removed down to none, the empty page', async () => {
           await remote.go('BACK', settingsRow('helpers'));
-          await fromSettingsRow(remote, 'helpers', 'player');
-          await remote.go('OK', 'player-settings/rows/0');
-          for (let i = 1; i <= 9; i += 1) await remote.go('DOWN', `player-settings/rows/${i}`);
-          await remote.go('OK', 'player-access/rows/0');
-          await remote.go('DOWN', 'player-access/rows/1');
-          await remote.go('DOWN', 'player-access/rows/2');
+          // (Appearance's "Larger text", its one place since step 96d.)
+          await fromSettingsRow(remote, 'helpers', 'appearance');
+          await remote.go('OK', 'appearance/rows/0');
+          await remote.go('DOWN', 'appearance/rows/1');
           await remote.press('OK');
           await expect(page.locator('html')).toHaveAttribute('data-large-text', 'on');
-          await remote.go('BACK', 'player-settings/rows/9');
-          await remote.go('BACK', settingsRow('player'));
-          await fromSettingsRow(remote, 'player', 'helpers');
+          await remote.go('BACK', settingsRow('appearance'));
+          await fromSettingsRow(remote, 'appearance', 'helpers');
           await remote.go('OK', 'helpers/rows/0');
           await expect(helpers).toHaveAttribute('data-count', '7');
           await look('rows-large');
@@ -1859,17 +1856,14 @@ for (const { locale, tag, n } of [
 
         await test.step('"Larger text" on: the row that says "Connected now" again', async () => {
           await remote.go('BACK', settingsRow('helpers'));
-          await fromSettingsRow(remote, 'helpers', 'player');
-          await remote.go('OK', 'player-settings/rows/0');
-          for (let i = 1; i <= 9; i += 1) await remote.go('DOWN', `player-settings/rows/${i}`);
-          await remote.go('OK', 'player-access/rows/0');
-          await remote.go('DOWN', 'player-access/rows/1');
-          await remote.go('DOWN', 'player-access/rows/2');
+          // (Appearance's "Larger text", its one place since step 96d.)
+          await fromSettingsRow(remote, 'helpers', 'appearance');
+          await remote.go('OK', 'appearance/rows/0');
+          await remote.go('DOWN', 'appearance/rows/1');
           await remote.press('OK');
           await expect(page.locator('html')).toHaveAttribute('data-large-text', 'on');
-          await remote.go('BACK', 'player-settings/rows/9');
-          await remote.go('BACK', settingsRow('player'));
-          await fromSettingsRow(remote, 'player', 'helpers');
+          await remote.go('BACK', settingsRow('appearance'));
+          await fromSettingsRow(remote, 'appearance', 'helpers');
           await remote.go('OK', 'helpers/rows/0');
           await expectRow(0, gran.name, true);
           await look('rows-large');

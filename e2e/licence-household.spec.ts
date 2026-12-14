@@ -17,7 +17,7 @@ import { addXtreamAndWatch, settled, trackErrors } from './onboard';
 import { pad, typePin } from './parental-steps';
 import { pinFields, restartWith } from './profile-edit';
 import { RemoteDriver } from './remote-driver';
-import { openSettings, settingsRow, toSettingsRow } from './settings-rows';
+import { openSettings, toSettingsRow, goSettingsRow } from './settings-rows';
 
 /**
  * RELAY step 73a: the Lablo code, in English and Arabic, against the e2e config server (a config
@@ -174,7 +174,7 @@ for (const { locale, tag } of [
       await expect(page.getByTestId('licence-code-value')).toHaveAttribute('data-code', code, { timeout: 15_000 });
       await page.screenshot({ path: path.join(SHOTS, `licence-household-${tag}-pin.png`) });
       await remote.go('OK', 'licence/actions/1');
-      await remote.go('BACK', settingsRow('licence'));
+      await goSettingsRow(remote, 'BACK', 'licence');
     });
 
     await test.step('Your TVs with the PIN set (step 78y1): Back on the pad opens nothing; a wrong PIN shows nothing; the right one the list, whose "Add a TV" asks no more', async () => {
@@ -208,7 +208,7 @@ for (const { locale, tag } of [
       await expect(page.getByTestId('pin')).toHaveCount(0);
       await remote.go('BACK', 'licence-tvs/actions/0');
       await remote.go('BACK', 'licence/actions/2');
-      await remote.go('BACK', settingsRow('licence'));
+      await goSettingsRow(remote, 'BACK', 'licence');
     });
 
     expect(errors).toEqual([]);

@@ -11,20 +11,20 @@ export const EN_VIEWERS = {
   // The picker's title (RELAY step 81c2): asked at each start when the TV has more than one viewer.
   'viewers.pickTitle': "Who's watching?",
   // A viewer with no name of its own, by its place among the TV's viewers (the first is the main one).
-  'viewers.defaultName': 'Viewer {n}',
+  'viewers.defaultName': 'Profile {n}',
   // Under a kids viewer's name.
   'viewers.kids': 'Kids',
   // Settings › "Viewers" (RELAY step 81d1): the line under each viewer's name (the main one, kids or adult, then the one watching).
-  'viewers.main': 'Main viewer',
+  'viewers.main': 'Main profile',
   'viewers.adult': 'Adult',
   'viewers.watching': 'Watching now',
   // The line under the page's header: what it is for, a TV with every viewer it keeps, a change that didn't go through.
-  'viewers.intro': 'Each viewer has their own favourites, lists and places.',
-  'viewers.full': 'A TV keeps up to {n} viewers.',
+  'viewers.intro': 'Each profile has its own favourites, lists and places.',
+  'viewers.full': 'A TV keeps up to {n} profiles.',
   'viewers.failed': "That change wasn't saved. Try again.",
-  'viewers.readFailed': "The viewers couldn't be read.",
+  'viewers.readFailed': "The profiles couldn't be read.",
   // The last row, its form's title, and the menu's actions.
-  'viewers.add': 'Add a viewer',
+  'viewers.add': 'Add a profile',
   'viewers.rename': 'Rename',
   'viewers.colour': 'Colour',
   'viewers.remove': 'Remove',

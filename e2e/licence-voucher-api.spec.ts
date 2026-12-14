@@ -18,7 +18,7 @@ import { startApiFront } from './api-front';
 import { doc } from './config-server';
 import { addXtreamAndWatch, settled, trackErrors } from './onboard';
 import { RemoteDriver } from './remote-driver';
-import { SETTINGS_ROWS, openSettings, settingsRow, toSettingsRow } from './settings-rows';
+import { SETTINGS_ROWS, openSettings, toSettingsRow, goSettingsRow } from './settings-rows';
 
 /**
  * RELAY step 72d: a beta tester's voucher unlocks a locked TV, against the real API (`next start`
@@ -207,7 +207,7 @@ for (const { locale, tag } of [
         await remote.go(next, 'licence/actions/1');
         await remote.go(next, 'licence/actions/2');
         await remote.go(next, 'licence/actions/3');
-        await remote.go('OK', settingsRow('licence'));
+        await goSettingsRow(remote, 'OK', 'licence');
       });
     });
     expect(errors).toEqual([]);

@@ -14,7 +14,7 @@ import type { ConfigServer } from './config-server';
 import { doc, startConfigServer } from './config-server';
 import { addXtreamAndWatch, settled, trackErrors } from './onboard';
 import { RemoteDriver } from './remote-driver';
-import { SETTINGS_ROWS, SETTINGS_FIRST, fromSettingsRow, settingsRow } from './settings-rows';
+import { SETTINGS_ROWS, SETTINGS_FIRST, fromSettingsRow, goSettingsRow, toSettingsRow } from './settings-rows';
 
 /**
  * RELAY step 72c: the licence's lock, in English and Arabic, against the e2e config server (a
@@ -135,10 +135,10 @@ for (const { locale, tag } of [
       await remote.go(next, 'licence-lock/actions/3');
       await remote.go('OK', SETTINGS_FIRST);
       await expect(page.locator('.settings__items')).toHaveAttribute('data-count', String(SETTINGS_ROWS.length));
-      await fromSettingsRow(remote, SETTINGS_ROWS[0]!, 'connection');
+      await toSettingsRow(remote, 'connection');
       await remote.press('OK');
       await expect.poll(() => focus(page)).toMatch(/^connection-check\//);
-      await remote.go('BACK', settingsRow('connection'));
+      await goSettingsRow(remote, 'BACK', 'connection');
       await remote.go('BACK', 'licence-lock/actions/3');
     });
 
@@ -224,7 +224,7 @@ for (const { locale, tag } of [
     await test.step('Settings › Licence: why, the TV ID, only "Check now" and Close; About shows the TV ID; Back returns to the card', async () => {
       await remote.go(next, 'licence-lock/actions/1');
       await remote.go('OK', SETTINGS_FIRST);
-      await fromSettingsRow(remote, SETTINGS_ROWS[0]!, 'licence');
+      await toSettingsRow(remote, 'licence');
       await remote.go('OK', 'licence/actions/0');
       await expect(page.getByTestId('licence')).toHaveAttribute('data-reason', 'blocked');
       expect(await text(page, 'licence-line')).toBe(words['licence.blocked']);
@@ -234,7 +234,7 @@ for (const { locale, tag } of [
       await expect(page.getByTestId('licence-make')).toHaveCount(0);
       expect([await text(page, 'licence-check'), await text(page, 'licence-close')]).toEqual([words['licence.check'], words['action.close']]);
       await page.screenshot({ path: path.join(SHOTS, `licence-page-${tag}-blocked.png`) });
-      await remote.go('BACK', settingsRow('licence'));
+      await goSettingsRow(remote, 'BACK', 'licence');
       await fromSettingsRow(remote, 'licence', 'about');
       await remote.go('OK', 'about/rows/0');
       await remote.go('OK', 'about-info/actions/0');
@@ -242,7 +242,7 @@ for (const { locale, tag } of [
       await expect(page.getByTestId('about-tv-id').locator('[dir=ltr]')).toHaveText(tvId);
       await page.screenshot({ path: path.join(SHOTS, `about-info-${tag}-tv-id.png`) });
       await remote.go('BACK', 'about/rows/0');
-      await remote.go('BACK', settingsRow('about'));
+      await goSettingsRow(remote, 'BACK', 'about');
       await remote.go('BACK', 'licence-lock/actions/1');
     });
 

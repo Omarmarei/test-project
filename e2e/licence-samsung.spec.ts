@@ -16,7 +16,7 @@ import { FAKE_SAMSUNG_ITEMS, FAKE_SAMSUNG_OTHER_ITEM, FAKE_SAMSUNG_PRICES, addIn
 import { leaks } from './no-plaintext';
 import { addXtreamAndWatch, settled, trackErrors } from './onboard';
 import { RemoteDriver } from './remote-driver';
-import { openSettings, settingsRow, toSettingsRow } from './settings-rows';
+import { openSettings, toSettingsRow, goSettingsRow } from './settings-rows';
 
 /**
  * RELAY step 76a3: Samsung's store on the desktop. `?store=samsung` makes licence.js take
@@ -203,7 +203,7 @@ for (const { locale, tag, given, country } of [
       await expect(buy).toHaveCount(0);
       await page.screenshot({ path: path.join(SHOTS, `licence-samsung-${tag}-thanks.png`) });
       await remote.expectFocus('licence/actions/3');
-      await remote.go('OK', settingsRow('licence'));
+      await goSettingsRow(remote, 'OK', 'licence');
     });
 
     expect(errors).toEqual([]);

@@ -62,15 +62,16 @@ for (const { locale, tag } of [
     const live = await addXtreamAndWatch(remote, { host, username: U, password: P }, `locale=${locale}`);
     await settled(live);
 
-    await test.step('the row, after "Send a report to support", with its name and line', async () => {
+    await test.step('the row, first in "Help and support" above "Check the connection" (step 96d), with its name and line', async () => {
       await openSettings(remote, next);
       await toSettingsRow(remote, 'help');
       if (words !== null) {
         expect(stripIsolates((await page.locator('[data-testid=settings-help] .settings__name').textContent()) ?? '')).toBe(words['settings.help']);
         expect(stripIsolates((await page.locator('[data-testid=settings-help] .settings__hint').textContent()) ?? '')).toBe(words['settings.helpHint']);
       }
-      await remote.go('UP', settingsRow('report'));
-      await remote.go('DOWN', settingsRow('help'));
+      await expect(page.getByTestId('settings-section-help')).toHaveCount(1);
+      await remote.go('DOWN', settingsRow('connection'));
+      await remote.go('UP', settingsRow('help'));
     });
 
     await test.step('its list: every topic as a row, the first one focused', async () => {

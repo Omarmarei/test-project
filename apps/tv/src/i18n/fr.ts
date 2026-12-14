@@ -681,7 +681,15 @@ export const FR: Readonly<Record<MessageKey, string>> = {
   'settings.helpHint': "Ajouter une source, codes d'erreur, touches de la télécommande et soutien",
 
   'settings.about': 'À propos de Lablo',
+  'settings.section.channels': 'Chaînes',
+  'settings.section.watching': 'Regarder',
+  'settings.section.family': 'Famille',
+  'settings.section.extras': 'En plus',
+  'settings.section.help': 'Aide et assistance',
+  'settings.section.tv': 'Cette télé',
   'settings.aboutHint': "La version, les conditions d'utilisation et la politique de confidentialité",
+  'about.infoRow': 'Version et présentation de Lablo',
+  'about.versionLine': 'Version {version}',
   'settings.licenceHint': 'Votre essai ou licence, et les télés associées',
 
   'settings.remote': 'Télécommande par téléphone',
@@ -910,7 +918,7 @@ export const FR: Readonly<Record<MessageKey, string>> = {
   'settings.parentalHint': "Votre NIP, et les groupes et chaînes qu'il verrouille",
 
   'settings.player': 'Lecteur',
-  'settings.playerHint': 'Langues, sous-titres, image, horloge, veille, mémoire tampon et texte agrandi',
+  'settings.playerHint': 'Langues, sous-titres, image, horloge, veille et mémoire tampon',
   'playerSettings.audio': 'Langue audio',
   'playerSettings.audioHint': 'Lue en priorité quand une chaîne ou un film en propose plusieurs',
   'playerSettings.app': "Comme l'application",
@@ -954,7 +962,7 @@ export const FR: Readonly<Record<MessageKey, string>> = {
   'playerSettings.preview': 'Aperçu pendant la navigation',
   'playerSettings.previewHint': 'Lit la chaîne en surbrillance dans un cadre à côté de la liste',
   'playerSettings.access': 'Accessibilité',
-  'playerSettings.accessHint': 'Fond et couleur des sous-titres, et texte agrandi',
+  'playerSettings.accessHint': 'Fond et couleur des sous-titres (texte agrandi dans Apparence)',
 
   'settings.appearance': 'Apparence',
   'settings.appearanceHint': 'Thème, texte agrandi, densité, logos et vue des chaînes',

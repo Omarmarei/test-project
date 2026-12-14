@@ -785,8 +785,12 @@ export function moviesSteps(language: WalkLanguage, platform: TvPlatform): WalkS
 /** The live header's "Settings": its last button (apps/tv `HEADER_SETTINGS`). */
 export const HEADER_SETTINGS = 5;
 
-/** Settings' "Prayer times" row (apps/tv `SETTINGS_ITEMS.indexOf('prayer')`, step 69e1). */
-export const SETTINGS_PRAYER = 6;
+/**
+ * Settings' "Prayer times" row (step 69e1): in sections since step 96d, "Licence" on top (the
+ * harness's built app counts the trial) and one viewer, so apps/tv's
+ * `settingsOrder((item) => item !== 'viewers', true).indexOf('prayer')`.
+ */
+export const SETTINGS_PRAYER = 12;
 
 /** The city picker's field input (apps/tv `CITY_FIELD_ID`, step 69c2): the text editor gives it DOM focus. */
 export const CITY_INPUT = 'city-field';

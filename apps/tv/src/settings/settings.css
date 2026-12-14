@@ -53,7 +53,48 @@
 }
 
 .settings__items {
+  position: relative;
   width: 1200px;
+}
+
+/* A section's heading (step 96d, G1): 40 px (SETTINGS_HEADING), the rows' 8 px gap above it after a row. */
+.settings__section {
+  display: flex;
+  align-items: flex-end;
+  box-sizing: border-box;
+  height: 40px;
+  margin: 0;
+  padding: 0 var(--space-6) 4px;
+  overflow: hidden;
+  color: var(--color-text-muted);
+  font-size: var(--font-size-caption);
+  line-height: 1.2;
+  font-weight: var(--font-weight-bold);
+  white-space: nowrap;
+}
+
+.settings__row + .settings__section {
+  margin-top: var(--space-2);
+}
+
+/* More rows above or below (step 96d, G1): a CSS triangle beside the list's first or last row in view, at its end edge (mirrored in Arabic). */
+.settings__more {
+  position: absolute;
+  left: 1224px;
+  width: 0;
+  height: 0;
+  border-left: 14px solid transparent;
+  border-right: 14px solid transparent;
+}
+
+.settings__more--up {
+  top: 0;
+  border-bottom: 14px solid var(--color-text-muted);
+}
+
+.settings__more--down {
+  bottom: 0;
+  border-top: 14px solid var(--color-text-muted);
 }
 
 .settings__row,

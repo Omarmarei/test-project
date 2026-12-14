@@ -13,7 +13,7 @@ import type { ConfigServer } from './config-server';
 import { doc, startConfigServer } from './config-server';
 import { addXtreamAndWatch, settled, trackErrors } from './onboard';
 import { RemoteDriver } from './remote-driver';
-import { SETTINGS_ROWS, openSettings, settingsRow, toSettingsRow } from './settings-rows';
+import { SETTINGS_ROWS, SETTINGS_TRIAL, goSettingsRow, openSettings, shownSettingsRows } from './settings-rows';
 
 /**
  * RELAY step 72b: the licence's countdown and its Settings page, in English and Arabic, against
@@ -96,11 +96,12 @@ for (const { locale, tag } of [
       await page.screenshot({ path: path.join(SHOTS, `licence-${tag}-chip.png`) });
     });
 
-    await test.step('Settings: "Licence" is the last row; OK opens licence.js\'s page on "Check now"', async () => {
+    await test.step('Settings: "Licence" is the first row in the trial (step 96d, T3); OK opens licence.js\'s page on "Check now"', async () => {
       await openSettings(remote, next);
       await expect(page.locator('.settings__items')).toHaveAttribute('data-count', String(SETTINGS_ROWS.length));
-      await toSettingsRow(remote, 'licence');
-      expect(SETTINGS_ROWS[SETTINGS_ROWS.length - 1]).toBe('licence');
+      expect(await shownSettingsRows(remote)).toEqual(SETTINGS_TRIAL);
+      expect(SETTINGS_TRIAL[0]).toBe('licence');
+      await expect(page.getByTestId('settings-licence')).toHaveAttribute('data-state', 'focused');
       expect(stripIsolates((await page.locator('[data-testid=settings-licence] .settings__name').textContent()) ?? '')).toBe(words['settings.licence']);
       expect(stripIsolates((await page.locator('[data-testid=settings-licence] .settings__hint').textContent()) ?? '')).toBe(words['settings.licenceHint']);
       await remote.go('OK', 'licence/actions/0');
@@ -139,7 +140,7 @@ for (const { locale, tag } of [
       await remote.go(next, 'licence/actions/2');
       expect(await text(page, 'licence-buy')).toBe(words['licence.buy']);
       await remote.go(next, 'licence/actions/3');
-      await remote.go('OK', settingsRow('licence'));
+      await goSettingsRow(remote, 'OK', 'licence');
       await remote.press('BACK');
       await expect.poll(() => focus(page)).toMatch(/^live\//);
       await expect(page.getByTestId('live-licence')).toHaveAttribute('data-kind', 'pass');

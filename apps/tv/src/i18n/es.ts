@@ -719,7 +719,15 @@ export const ES: Readonly<Record<MessageKey, string>> = {
   'settings.helpHint': 'Agregar una fuente, códigos de error, las teclas del control remoto y soporte',
 
   'settings.about': 'Acerca de Lablo',
+  'settings.section.channels': 'Canales',
+  'settings.section.watching': 'Ver',
+  'settings.section.family': 'Familia',
+  'settings.section.extras': 'Extras',
+  'settings.section.help': 'Ayuda y soporte',
+  'settings.section.tv': 'Este televisor',
   'settings.aboutHint': 'La versión, los términos de uso y la política de privacidad',
+  'about.infoRow': 'Versión y qué es Lablo',
+  'about.versionLine': 'Versión {version}',
   'settings.licenceHint': 'Su prueba o licencia, y los televisores que incluye',
 
   'settings.remote': 'Control por teléfono',
@@ -949,7 +957,7 @@ export const ES: Readonly<Record<MessageKey, string>> = {
   'settings.parentalHint': 'Su PIN, y los grupos y canales que bloquea',
 
   'settings.player': 'Reproductor',
-  'settings.playerHint': 'Idiomas, subtítulos, imagen, reloj, apagado automático, búfer y texto más grande',
+  'settings.playerHint': 'Idiomas, subtítulos, imagen, reloj, apagado automático y búfer',
   'playerSettings.audio': 'Idioma del audio',
   'playerSettings.audioHint': 'Se reproduce primero cuando un canal o una película tiene más de uno',
   'playerSettings.app': 'Igual que la aplicación',
@@ -993,7 +1001,7 @@ export const ES: Readonly<Record<MessageKey, string>> = {
   'playerSettings.preview': 'Vista previa al navegar',
   'playerSettings.previewHint': 'Reproduce el canal resaltado en un recuadro junto a la lista',
   'playerSettings.access': 'Accesibilidad',
-  'playerSettings.accessHint': 'Fondo y color de los subtítulos, y texto más grande',
+  'playerSettings.accessHint': 'Fondo y color de los subtítulos (texto más grande en Apariencia)',
 
   'settings.appearance': 'Apariencia',
   'settings.appearanceHint': 'Tema, texto más grande, densidad, logotipos y vista de canales',

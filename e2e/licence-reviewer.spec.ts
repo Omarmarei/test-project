@@ -13,7 +13,7 @@ import type { ConfigServer } from './config-server';
 import { doc, startConfigServer } from './config-server';
 import { addXtreamAndWatch, settled, trackErrors } from './onboard';
 import { RemoteDriver } from './remote-driver';
-import { openSettings, settingsRow, toSettingsRow } from './settings-rows';
+import { openSettings, toSettingsRow, goSettingsRow } from './settings-rows';
 
 /**
  * RELAY step 74b: a store reviewer's two vouchers (docs/runbooks/licence.md, "Store reviewers": a
@@ -140,7 +140,7 @@ for (const { locale, tag } of [
     await test.step('Back out of Settings: the lock card', async () => {
       // The server's later checks: the trial is over.
       config.licence.next = { state: 'locked' };
-      await remote.go('BACK', settingsRow('licence'));
+      await goSettingsRow(remote, 'BACK', 'licence');
       await remote.press('BACK');
       await expect.poll(() => focus(page), { timeout: 15_000 }).toBe('licence-lock/actions/0');
       await expect(page.getByTestId('licence-lock')).toHaveAttribute('data-reason', 'over');

@@ -77,21 +77,29 @@ for (const { locale, tag } of [
       for (const dir of dirs) expect(dir).toBe('ltr');
     };
 
-    await test.step('the row is the last one, with its name and line', async () => {
+    await test.step('the row is the last one, under "Usage and crash reports" in "This TV" (step 96d), with its name and line', async () => {
       await openSettings(remote, next);
       await toSettingsRow(remote, 'about');
       if (words !== null) {
         expect(stripIsolates((await page.locator('[data-testid=settings-about] .settings__name').textContent()) ?? '')).toBe(words['settings.about']);
         expect(stripIsolates((await page.locator('[data-testid=settings-about] .settings__hint').textContent()) ?? '')).toBe(words['settings.aboutHint']);
       }
-      await remote.go('UP', settingsRow('help'));
+      await expect(page.getByTestId('settings-section-tv')).toHaveCount(1);
+      await remote.go('UP', settingsRow('telemetry'));
       await remote.go('DOWN', settingsRow('about'));
     });
 
-    await test.step('its list: three rows', async () => {
+    await test.step('its list: three rows, the version at its header (step 96d, G6)', async () => {
       await remote.go('OK', 'about/rows/0');
       for (const row of ['info', 'terms', 'privacy']) await expect(page.getByTestId(`about-row-${row}`)).toHaveCount(1);
-      if (words !== null) expect(stripIsolates((await page.locator('.settings__title').first().textContent()) ?? '')).toBe(words['settings.about']);
+      // The app's version in the language's own line.
+      const version = stripIsolates((await page.getByTestId('about-version-line').textContent()) ?? '');
+      expect(version).toMatch(/\d+\.\d+\.\d+/);
+      if (words !== null) {
+        expect(stripIsolates((await page.locator('.settings__title').first().textContent()) ?? '')).toBe(words['settings.about']);
+        expect(version.startsWith(words['about.versionLine'].split('{version}')[0]!)).toBe(true);
+        expect(stripIsolates((await page.locator('[data-testid=about-row-info] .settings__name').textContent()) ?? '')).toBe(words['about.infoRow']);
+      }
       else expect(await untranslated(page, '[data-testid=settings-screen]')).toEqual([]);
       await page.screenshot({ path: path.join(SHOTS, `about-list-${tag}.png`), animations: 'disabled' });
     });
