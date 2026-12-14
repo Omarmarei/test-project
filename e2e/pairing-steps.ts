@@ -68,10 +68,12 @@ export async function openSources(remote: RemoteDriver, language: 'en' | 'ar'): 
   return root;
 }
 
-/** OK on the pairing screen's done view (Settings): "Later" when it offers a PIN (RELAY step 38c3), else "Done". */
-export async function closeDone(remote: RemoteDriver, language: 'en' | 'ar'): Promise<void> {
+/**
+ * OK on the pairing screen's done view (Settings): "Done", first and focused, whether or not it
+ * offers a PIN (RELAY step 96g1, U2: "Set a PIN now" is second).
+ */
+export async function closeDone(remote: RemoteDriver): Promise<void> {
   await remote.expectFocus('pair/actions/0');
-  if ((await remote.page.getByTestId('pair-pin').count()) > 0) await remote.go(language === 'ar' ? 'LEFT' : 'RIGHT', 'pair/actions/1');
   await remote.press('OK');
 }
 

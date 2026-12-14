@@ -120,6 +120,14 @@
   width: 100%;
 }
 
+/* "Big lists can take a minute." under the status while the list or the guide loads (S9). */
+.pair__slow {
+  margin: 0 0 var(--space-5);
+  color: var(--color-text-muted);
+  font-size: var(--font-size-label);
+  line-height: var(--line-height-label);
+}
+
 .pair__bar {
   width: 1320px;
 }

@@ -205,7 +205,9 @@ async function start(tv: Tv, front: ApiFront, device: string, pin?: string): Pro
     await tv.remote.press('OK');
     await expect(onboarding).toHaveAttribute('data-screen', 'done', { timeout: 20_000 });
     await tv.remote.expectFocus('done/actions/0');
-    expect(await text(tv.page, 'action-0')).toBe(tv.words['parental.set']);
+    // "Set a PIN now" is second (step 96g1, U2).
+    expect(await text(tv.page, 'action-1')).toBe(tv.words['done.setPin']);
+    await tv.remote.go((await onboarding.getAttribute('data-dir')) === 'rtl' ? 'LEFT' : 'RIGHT', 'done/actions/1');
     await tv.remote.go('OK', 'pin/pad/0');
     await typePin(tv.remote, pin);
     await expect(tv.page.getByTestId('pin')).toHaveAttribute('data-purpose', 'again');

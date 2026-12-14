@@ -117,6 +117,8 @@ async function toCodeScreen(remote: RemoteDriver, hint: string, label: string, s
   await remote.go('OK', 'restore-code/field/0');
   const screen = remote.page.getByTestId('restore-code');
   await expect(screen).toHaveAttribute('data-phase', 'typing');
+  // The backup code's screen counts as setup's source step (S7, step 96g4).
+  await expect(remote.page.getByTestId('step-dots')).toHaveAttribute('data-step', '4');
   return screen;
 }
 

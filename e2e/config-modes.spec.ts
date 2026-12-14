@@ -109,7 +109,8 @@ test('block-new-sources: Add is refused with the doc\'s message, nothing is kept
     await expect(error).toHaveAttribute('data-code', 'refused');
     await expect(error).toHaveAttribute('data-rule', 'no-new');
     await expect(error).toHaveText(NO_NEW.en);
-    expect(stripIsolates((await page.getByTestId('onboarding-title').textContent()) ?? '')).toBe(`Couldn't add ${host.replace(/:\d+$/, '')}`);
+    // (No name typed: "your source", S8, step 96g2.)
+    expect(stripIsolates((await page.getByTestId('onboarding-title').textContent()) ?? '')).toBe("Couldn't add your source");
     await expect(page.getByTestId('action-0')).toHaveText('Edit details');
     await expect(page.getByTestId('action-1')).toHaveText('Try again');
     await shoot(page, 'config-refused-add-en');

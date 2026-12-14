@@ -61,6 +61,11 @@ async function text(page: Page, testId: string): Promise<string> {
   return stripIsolates((await page.getByTestId(testId).first().textContent()) ?? '');
 }
 
+/** The done screens' note with its two names filled in (step 96g1, U2). */
+function pinNote(words: typeof ENGLISH): string {
+  return words['done.pinNote'].replace('{settings}', words['settings.title']).replace('{parental}', words['settings.parental']);
+}
+
 async function withServer(run: (server: ConfigServer) => Promise<void>): Promise<void> {
   const server = await startConfigServer(devSignedAnswer(doc()));
   try {
@@ -110,17 +115,25 @@ for (const { locale, tag } of [
     const onboarding = await fillXtream(remote, { host, username: U, password: P }, `locale=${locale}`);
     await remote.press('OK');
     await expect(onboarding).toHaveAttribute('data-screen', 'done', { timeout: 20_000 });
+    // "Start watching" first and focused, then "Set a PIN now" (step 96g1, U2); the note says
+    // where a PIN is set, and no word of it says "adult" (U10).
     await remote.expectFocus('done/actions/0');
-    expect(await text(page, 'done-pin')).toBe(words['done.pinNote']);
-    expect(await text(page, 'action-0')).toBe(words['parental.set']);
-    expect(await text(page, 'action-1')).toBe(words['done.later']);
+    expect(await text(page, 'done-pin')).toBe(pinNote(words));
+    expect(await text(page, 'action-0')).toBe(words['done.start']);
+    expect(await text(page, 'action-1')).toBe(words['done.setPin']);
+    await expect(page.getByTestId('action-0')).toHaveClass(/z-button--primary/);
+    await expect(page.getByTestId('action-1')).toHaveClass(/z-button--secondary/);
+    // The buttons mirror in Arabic: "Start watching" on the right.
+    const [first, second] = await Promise.all([page.getByTestId('action-0').boundingBox(), page.getByTestId('action-1').boundingBox()]);
+    expect(ar ? first!.x > second!.x : first!.x < second!.x).toBe(true);
     await shoot(page, `parental-first-pin-done-${tag}`);
 
     // The pad's new PIN over the done screen; Back returns to its two buttons.
+    await remote.go(next, 'done/actions/1');
     await remote.go('OK', 'pin/pad/0');
     expect(await pad(page)).toEqual({ purpose: 'set', typed: '0', problem: '' });
     expect(await text(page, 'pin-dialog')).toContain(words['parental.setTitle']);
-    await remote.go('BACK', 'done/actions/0');
+    await remote.go('BACK', 'done/actions/1');
     await expect(onboarding).toHaveAttribute('data-screen', 'done');
     await expect(page.getByTestId('action-1')).toHaveCount(1);
 
@@ -141,7 +154,7 @@ for (const { locale, tag } of [
     expect(errors).toEqual([]);
   });
 
-  test(`"Later" sets no PIN; Settings' add from the phone asks again, and sets it there (${locale})`, async ({ page }) => {
+  test(`"Start watching" sets no PIN; Settings' add from the phone asks again, and sets it there (${locale})`, async ({ page }) => {
     test.setTimeout(180_000);
     const errors = trackErrors(page);
     const remote = new RemoteDriver(page);
@@ -149,7 +162,8 @@ for (const { locale, tag } of [
       const onboarding = await fillXtream(remote, { host, username: U, password: P }, `locale=${locale}&api=${encodeURIComponent(server.origin)}`);
       await remote.press('OK');
       await expect(onboarding).toHaveAttribute('data-screen', 'done', { timeout: 20_000 });
-      await remote.go(next, 'done/actions/1');
+      // OK on the focused "Start watching" (step 96g1).
+      await remote.expectFocus('done/actions/0');
       await remote.press('OK');
       const live = page.getByTestId('live');
       await expect(live).toHaveAttribute('data-status', 'ready');
@@ -166,13 +180,16 @@ for (const { locale, tag } of [
 
       // The phone's source: the done view asks again (the 18+ group is still locked, still no PIN).
       await addFromPhone(remote, server, tag);
-      expect(await text(page, 'pair-pin')).toBe(words['done.pinNote']);
-      expect(await text(page, 'pair-action-0')).toBe(words['parental.set']);
-      expect(await text(page, 'pair-action-1')).toBe(words['done.later']);
+      expect(await text(page, 'pair-pin')).toBe(pinNote(words));
+      expect(await text(page, 'pair-action-0')).toBe(words['pair.done']);
+      expect(await text(page, 'pair-action-1')).toBe(words['done.setPin']);
+      await expect(page.getByTestId('pair-action-0')).toHaveClass(/z-button--primary/);
       await shoot(page, `parental-first-pin-pair-${tag}`);
+      await remote.expectFocus('pair/actions/0');
+      await remote.go(next, 'pair/actions/1');
       await remote.go('OK', 'pin/pad/0');
       expect(await pad(page)).toEqual({ purpose: 'set', typed: '0', problem: '' });
-      await remote.go('BACK', 'pair/actions/0');
+      await remote.go('BACK', 'pair/actions/1');
       await expect(page.getByTestId('pair')).toHaveAttribute('data-view', 'done');
       await remote.go('OK', 'pin/pad/0');
       await typePin(remote, PIN);
@@ -205,13 +222,14 @@ test('shows only our strings, bracketed, on both prompts and the pad over onboar
     await expect(page.getByTestId('done-pin')).toHaveCount(1);
     expect(await untranslated(page, '[data-testid=onboarding]')).toEqual([]);
     await shoot(page, 'parental-first-pin-done-en-XA');
+    await remote.go('RIGHT', 'done/actions/1');
     await remote.go('OK', 'pin/pad/0');
     expect(await untranslated(page, '[data-testid=pin]')).toEqual([]);
     await shoot(page, 'parental-first-pin-pad-en-XA');
 
-    // "Later", then the phone's source from Settings: its done view's prompt.
-    await remote.go('BACK', 'done/actions/0');
-    await remote.go('RIGHT', 'done/actions/1');
+    // "Start watching", then the phone's source from Settings: its done view's prompt.
+    await remote.go('BACK', 'done/actions/1');
+    await remote.go('LEFT', 'done/actions/0');
     await remote.press('OK');
     const live = page.getByTestId('live');
     await expect(live).toHaveAttribute('data-status', 'ready');
@@ -221,7 +239,7 @@ test('shows only our strings, bracketed, on both prompts and the pad over onboar
     await expect(page.getByTestId('pair-pin')).toHaveCount(1);
     expect(await untranslated(page, '[data-testid=pair]')).toEqual([]);
     await shoot(page, 'parental-first-pin-pair-en-XA');
-    await remote.go('RIGHT', 'pair/actions/1');
+    await remote.expectFocus('pair/actions/0');
     await remote.press('OK');
     await remote.expectFocus('sources/header/0');
   });

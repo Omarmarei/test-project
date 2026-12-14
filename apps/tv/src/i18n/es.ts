@@ -209,15 +209,19 @@ export const ES: Readonly<Record<MessageKey, string>> = {
   'field.spaces': 'Un enlace no puede contener espacios',
 
   'loading.title': 'Agregando {name}',
+  'loading.titleYours': 'Agregando su fuente',
   'loading.checking': 'Verificando los datos',
   'loading.download': 'Cargando: {n, plural, one {# elemento} many {# de elementos} other {# elementos}}',
   'loading.saving': 'Guardando',
   'loading.guide': 'Cargando la guía',
+  'loading.guideCount': 'Cargando la guía: {n, plural, one {# programa} many {# de programas} other {# programas}}',
+  'loading.slow': 'Las listas grandes pueden tardar un minuto.',
   'loading.failed': 'No se pudo agregar {name}',
+  'loading.failedYours': 'No se pudo agregar su fuente',
   'loading.edit': 'Editar datos',
   'loading.retry': 'Reintentar',
 
-  'error.auth': 'El proveedor no aceptó este nombre de usuario y contraseña.',
+  'error.auth': 'El proveedor no aceptó este nombre de usuario y contraseña. Compárelos con el mensaje de su proveedor; las mayúsculas y minúsculas cuentan.',
   'error.expired': 'Esta cuenta venció. Comuníquese con su proveedor.',
   'error.blocked': 'Su proveedor bloqueó o desactivó esta cuenta. Comuníquese con su proveedor.',
   'error.network': 'No se pudo conectar con el servidor. Verifique la dirección y su conexión a internet.',
@@ -235,13 +239,14 @@ export const ES: Readonly<Record<MessageKey, string>> = {
 
   'done.title': 'Todo listo',
   'done.body': 'Ya puede usar {name}.',
+  'done.bodyYours': 'Ya puede usar su fuente.',
   'done.live': '{n, plural, one {# canal} many {# de canales} other {# canales}}',
   'done.movies': '{n, plural, one {# película} many {# de películas} other {# películas}}',
   'done.series': '{n, plural, one {# serie} many {# de series} other {# series}}',
   'done.start': 'Empezar a ver',
 
-  'done.pinNote': 'Los grupos para adultos están bloqueados y ocultos. Un PIN los abre. Para crear uno más tarde, necesitará los datos de acceso de una de sus fuentes.',
-  'done.later': 'Más tarde',
+  'done.pinNote': 'Puede bloquear canales con un PIN en {settings} › {parental}.',
+  'done.setPin': 'Crear un PIN ahora',
 
   'live.title': 'En vivo',
   'live.channels': '{n, plural, one {# canal} many {# de canales} other {# canales}}',

@@ -1,5 +1,6 @@
 import type { ComponentChildren } from 'preact';
 import type { Platform } from '@lablo/platform-api';
+import { MARK, MARK_NAME } from '@lablo/protocol/mark';
 import type { FocusableProps, ItemBinding, Language, LocaleSettings } from '@lablo/ui';
 import { Button, Dialog, ProgressBar, Spinner, TextField, connectRemote, focusClass, resolveLocale, useFocus, useZone } from '@lablo/ui';
 import { useSignal } from '@preact/signals';
@@ -11,10 +12,10 @@ import type { PairPage as PairPageView } from '../pairing/PairPage';
 import { PIN_SCREEN } from '../parental/parental';
 import { PinPadScreen } from '../parental/PinPad';
 import type { FieldId, FieldProblem } from './form';
-import { FIRST_START_FIELDS, SERVER_EXAMPLE } from './form';
-import { errorText, phaseText, refusalText } from './load-text';
+import { FIRST_START_FIELDS, SERVER_EXAMPLE, isNamed } from './form';
+import { errorText, failedLead, loadFraction, phaseText, refusalText, slowPhase, sourceText } from './load-text';
 import type { LoadState, Onboarding, SourceRow } from './onboarding-state';
-import { DONE_LATER, DONE_SET_PIN, fieldDomId, sourceRows, titleLanguages } from './onboarding-state';
+import { DONE_SET_PIN, DONE_START, SETUP_STEPS, fieldDomId, setupStep, sourceRows, titleLanguages } from './onboarding-state';
 import { RESTORE_CODE_SCREEN } from './restore-code';
 import { RestoreCodePage } from './RestoreCodePage';
 import './onboarding.css';
@@ -75,14 +76,49 @@ interface ScreenProps {
 }
 
 /**
- * The language screen as drawn, hook-free: each offered language's own words, the TV's language
- * first (nobody has picked one yet), then a button per language under its own name. The words come
- * from `CHOOSE_LANGUAGE`, not the catalogs (step 84a2), so this screen loads no language's file: a
- * pick loads its own.
+ * How far along setup is (step 96g4, S7): five dots, the current step's filled. Decoration only
+ * (`aria-hidden`); the dots are in flow, so their order mirrors in Arabic (the first on the right).
+ */
+export function StepDots({ step }: { step: number }) {
+  const dots = [];
+  for (let n = 1; n <= SETUP_STEPS; n++) {
+    dots.push(<span key={n} class={n === step ? 'onboarding__dot is-current' : n < step ? 'onboarding__dot is-done' : 'onboarding__dot'} />);
+  }
+  return (
+    <div class="onboarding__steps" aria-hidden="true" data-testid="step-dots" data-step={step}>
+      {dots}
+    </div>
+  );
+}
+
+/**
+ * The provisional mark and the Latin "Lablo" (step 96g4, S7), drawn inline from protocol's shapes:
+ * no file, no catalog. A lockup, so it reads left to right in every language.
+ */
+function BrandMark() {
+  const { screen, dot } = MARK;
+  return (
+    <div class="onboarding__mark" dir="ltr" translate={false} data-testid="onboarding-mark">
+      <svg class="onboarding__mark-art" viewBox={`0 0 ${MARK.size} ${MARK.size}`} fill="none" aria-hidden="true" focusable="false">
+        <rect x={screen.x} y={screen.y} width={screen.width} height={screen.height} rx={screen.rx} stroke="currentColor" stroke-width={MARK.stroke} />
+        <path d={MARK.stand} stroke="currentColor" stroke-width={MARK.stroke} stroke-linecap="round" />
+        <circle class="onboarding__mark-dot" cx={dot.cx} cy={dot.cy} r={dot.r} />
+      </svg>
+      <span class="onboarding__mark-name">{MARK_NAME}</span>
+    </div>
+  );
+}
+
+/**
+ * The language screen as drawn, hook-free: the mark and "Lablo" (step 96g4), each offered
+ * language's own words, the TV's language first (nobody has picked one yet), then a button per
+ * language under its own name. The words come from `CHOOSE_LANGUAGE`, not the catalogs (step
+ * 84a2), so this screen loads no language's file: a pick loads its own.
  */
 export function LanguageView({ offered, tv, item }: { offered: readonly Language[]; tv: Language; item: (index: number) => ItemBinding }) {
   return (
     <div class="onboarding__panel onboarding__panel--center">
+      <BrandMark />
       {titleLanguages(tv, offered).map((language, i) => (
         // Each in its own language on purpose, as the buttons: never translated (en-XA included).
         <h1
@@ -251,38 +287,55 @@ function FormScreen({ ob, i18n }: ScreenProps) {
   );
 }
 
+/**
+ * A failed or refused load as drawn, hook-free (S8, step 96g2): "Couldn't add" the source (or
+ * "your source" when no name was typed), why, then "Edit details" and "Try again", the one a
+ * second try needs primary (`failedLead`; the state focuses it).
+ */
+export function FailedView({ i18n, state, name, named, item }: { i18n: AppI18n; state: Extract<LoadState, { status: 'failed' | 'refused' }>; name: string; named: boolean; item: (index: number) => ItemBinding }) {
+  const { t } = i18n;
+  const refused = state.status === 'refused';
+  const lead = failedLead(refused ? 'refused' : state.code);
+  return (
+    <Panel title={sourceText(t, 'failed', name, named)}>
+      <p class="onboarding__text onboarding__error" role="alert" data-testid="load-error" data-code={refused ? 'refused' : state.code} data-rule={refused ? state.refusal.id : ''}>
+        {failureText(i18n, state)}
+      </p>
+      <div class="onboarding__actions">
+        <Button label={t('loading.edit')} variant={lead === 0 ? 'primary' : 'secondary'} {...item(0)} testId="action-0" />
+        <Button label={t('loading.retry')} variant={lead === 1 ? 'primary' : 'secondary'} {...item(1)} testId="action-1" />
+      </div>
+    </Panel>
+  );
+}
+
 function LoadingScreen({ ob, i18n }: ScreenProps) {
   const { t } = i18n;
   const zone = useZone(ob.binding, ob.binding.nav.top, 'actions');
   const state = ob.load.value;
-  const name = ob.draft.value?.name ?? '';
-  if (state.status === 'failed' || state.status === 'refused') {
-    const refused = state.status === 'refused';
-    return (
-      <Panel title={t('loading.failed', { name })}>
-        <p class="onboarding__text onboarding__error" role="alert" data-testid="load-error" data-code={refused ? 'refused' : state.code} data-rule={refused ? state.refusal.id : ''}>
-          {failureText(i18n, state)}
-        </p>
-        <div class="onboarding__actions">
-          <Button label={t('loading.edit')} {...zone.item(0)} testId="action-0" />
-          <Button label={t('loading.retry')} variant="primary" {...zone.item(1)} testId="action-1" />
-        </div>
-      </Panel>
-    );
-  }
+  const draft = ob.draft.value;
+  const name = draft?.name ?? '';
+  // A name typed or not (S8, step 96g2): none, the titles say "your source".
+  const named = draft === null || isNamed(draft);
+  if (state.status === 'failed' || state.status === 'refused') return <FailedView i18n={i18n} state={state} name={name} named={named} item={zone.item} />;
   const progress = state.status === 'running' ? state.progress : null;
   const phase = progress?.phase ?? 'checking';
-  const status = phaseText(t, phase, progress?.items ?? 0);
-  const fraction = progress !== null && progress.total !== null && progress.total > 0 ? progress.bytes / progress.total : null;
+  const kept = progress?.kept ?? 0;
+  const status = phaseText(t, phase, progress?.items ?? 0, kept);
   return (
-    <Panel title={t('loading.title', { name })}>
+    <Panel title={sourceText(t, 'loading', name, named)}>
       <div class="onboarding__progress">
         <Spinner size="m" label={status} />
-        <p class="onboarding__status" data-testid="load-status" data-phase={phase} data-items={progress?.items ?? 0}>
+        <p class="onboarding__status" data-testid="load-status" data-phase={phase} data-items={progress?.items ?? 0} data-kept={kept}>
           {status}
         </p>
       </div>
-      <ProgressBar value={fraction ?? 0} label={status} class="onboarding__bar" testId="load-progress" />
+      {slowPhase(phase) && (
+        <p class="onboarding__note" data-testid="load-slow">
+          {t('loading.slow')}
+        </p>
+      )}
+      <ProgressBar value={loadFraction(progress)} label={status} class="onboarding__bar" testId="load-progress" />
       <div class="onboarding__actions">
         <Button label={t('action.cancel')} {...zone.item(0)} testId="action-0" />
       </div>
@@ -296,11 +349,15 @@ function DoneScreen({ ob, i18n }: ScreenProps) {
   const zone = useZone(ob.binding, ob.root.value, 'actions');
   const state = ob.load.value;
   const result = state.status === 'done' ? state.result : { live: 0, movies: 0, series: 0 };
-  // Locked groups and no PIN (step 38c3): "Set a PIN" or "Later".
+  const draft = ob.draft.value;
+  // Locked groups and no PIN (step 38c3): a note on where a PIN is set, and "Set a PIN now"
+  // after "Start watching" (step 96g1, U2).
   const prompt = ob.asksPin.value;
   return (
     <Panel title={t('done.title')}>
-      <p class="onboarding__text">{t('done.body', { name: ob.draft.value?.name ?? '' })}</p>
+      <p class="onboarding__text" data-testid="done-body">
+        {sourceText(t, 'done', draft?.name ?? '', draft === null || isNamed(draft))}
+      </p>
       <ul class="onboarding__counts">
         <li data-testid="done-live" data-n={result.live}>
           {t('done.live', { n: result.live })}
@@ -314,16 +371,12 @@ function DoneScreen({ ob, i18n }: ScreenProps) {
       </ul>
       {prompt && (
         <p class="onboarding__text" data-testid="done-pin">
-          {t('done.pinNote')}
+          {t('done.pinNote', { settings: t('settings.title'), parental: t('settings.parental') })}
         </p>
       )}
       <div class="onboarding__actions">
-        {prompt ? (
-          <Button label={t('parental.set')} variant="primary" {...zone.item(DONE_SET_PIN)} testId="action-0" />
-        ) : (
-          <Button label={t('done.start')} variant="primary" {...zone.item(0)} testId="action-0" />
-        )}
-        {prompt && <Button label={t('done.later')} {...zone.item(DONE_LATER)} testId="action-1" />}
+        <Button label={t('done.start')} variant="primary" {...zone.item(DONE_START)} testId="action-0" />
+        {prompt && <Button label={t('done.setPin')} {...zone.item(DONE_SET_PIN)} testId="action-1" />}
       </div>
     </Panel>
   );
@@ -360,6 +413,7 @@ function OnboardingScreen({ ob, i18n, tv, PairPage }: ScreenProps & { tv: Langua
       data-pointer={String(focus.pointer)}
       data-dir={focus.dir}
     >
+      <StepDots step={setupStep(under)} />
       {under === 'language' && <LanguageScreen ob={ob} tv={tv} />}
       {under === 'disclaimer' && <DisclaimerScreen ob={ob} i18n={i18n} />}
       {under === 'consent' && <ConsentScreen ob={ob} i18n={i18n} />}

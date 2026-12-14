@@ -74,26 +74,41 @@ describe('the page', () => {
     expect(props(draw({ kind: 'code', code: CODE, trouble: false, note: null }))).toMatchObject({ 'data-view': 'code', 'data-trouble': 'false' });
   });
 
-  it('gives each view its title and buttons, the last one primary unless it cancels', () => {
-    const cases: Array<[PairView, string, string[]]> = [
-      [{ kind: 'opening', note: null }, 'Add a source from your phone', ['Cancel']],
-      [{ kind: 'code', code: CODE, trouble: false, note: null }, 'Add a source from your phone', ['Cancel']],
-      [{ kind: 'unavailable', failure: 'network' }, 'Add a source from your phone', ['Try again']],
-      [{ kind: 'ended' }, 'Add a source from your phone', ['Show a new code']],
-      [{ kind: 'loading', progress: null }, 'Adding Phone list', ['Cancel']],
-      [{ kind: 'failed', code: 'auth', httpStatus: null }, "Couldn't add Phone list", ['Show a new code', 'Try again']],
-      [{ kind: 'refused', refusal: { id: 'k', message: null } }, "Couldn't add Phone list", ['Show a new code', 'Try again']],
-      [{ kind: 'done', result: { live: 1, movies: 0, series: 2 } }, "You're all set", ['Done']],
+  it('gives each view its title, its buttons and its one primary (none for Cancel); a failure leads with what fixes it (S8)', () => {
+    // [view, title, labels, the primary's index (-1: none)]
+    const cases: Array<[PairView, string, string[], number]> = [
+      [{ kind: 'opening', note: null }, 'Add a source from your phone', ['Cancel'], -1],
+      [{ kind: 'code', code: CODE, trouble: false, note: null }, 'Add a source from your phone', ['Cancel'], -1],
+      [{ kind: 'unavailable', failure: 'network' }, 'Add a source from your phone', ['Try again'], 0],
+      [{ kind: 'ended' }, 'Add a source from your phone', ['Show a new code'], 0],
+      [{ kind: 'loading', progress: null }, 'Adding Phone list', ['Cancel'], -1],
+      // A refused login needs the phone's details again; a lost connection a second try (step 96g2).
+      [{ kind: 'failed', code: 'auth', httpStatus: null }, "Couldn't add Phone list", ['Show a new code', 'Try again'], 0],
+      [{ kind: 'failed', code: 'network', httpStatus: null }, "Couldn't add Phone list", ['Show a new code', 'Try again'], 1],
+      [{ kind: 'failed', code: 'http', httpStatus: 503 }, "Couldn't add Phone list", ['Show a new code', 'Try again'], 1],
+      [{ kind: 'refused', refusal: { id: 'k', message: null } }, "Couldn't add Phone list", ['Show a new code', 'Try again'], 0],
+      [{ kind: 'done', result: { live: 1, movies: 0, series: 2 } }, "You're all set", ['Done'], 0],
     ];
-    for (const [view, title, labels] of cases) {
+    for (const [view, title, labels, primary] of cases) {
       const page = draw(view);
       expect(textOf(byTestId(page, 'pair-title'))).toBe(title);
       const drawn = buttons(page);
       expect(drawn.map((b) => b.label)).toEqual(labels);
       expect(drawn.map((b) => b.testId)).toEqual(labels.map((_, i) => `pair-action-${i}`));
-      expect(drawn[drawn.length - 1]!.variant).toBe(labels[labels.length - 1] === 'Cancel' ? undefined : 'primary');
-      if (labels.length === 2) expect(drawn[0]!.variant).toBeUndefined();
+      expect(drawn.map((b) => b.variant)).toEqual(labels.map((_, i) => (i === primary ? 'primary' : undefined)));
     }
+  });
+
+  it('says "your source" when the phone sent no name (S8, step 96g2)', () => {
+    const unnamed = { name: 'panel.test', named: false };
+    expect(textOf(byTestId(draw({ kind: 'loading', progress: null }, unnamed), 'pair-title'))).toBe('Adding your source');
+    expect(textOf(byTestId(draw({ kind: 'failed', code: 'auth', httpStatus: null }, unnamed), 'pair-title'))).toBe("Couldn't add your source");
+    expect(textOf(byTestId(draw({ kind: 'refused', refusal: { id: 'k', message: null } }, unnamed), 'pair-title'))).toBe("Couldn't add your source");
+    const done = expand(byType(draw({ kind: 'done', result: { live: 1, movies: 0, series: 0 } }, unnamed), Message)[0]!);
+    expect(textOf(done)).toContain('Your source is ready.');
+    expect(textOf(done)).not.toContain('panel.test');
+    // Named: the name.
+    expect(textOf(expand(byType(draw({ kind: 'done', result: { live: 1, movies: 0, series: 0 } }), Message)[0]!))).toContain('Phone list is ready.');
   });
 
   it("gives a file's failure and refusal one button, Show a new code (step 31d2b1)", () => {
@@ -185,22 +200,35 @@ describe('the other views', () => {
     expect(props(byTestId(loading, 'pair-load')[0]!)).toMatchObject({ 'data-phase': 'download' });
     expect(textOf(byTestId(loading, 'pair-load'))).toBe('Loading: 7 items');
     expect(props(byType(loading, ProgressBar)[0]!)).toMatchObject({ value: 0.25, label: 'Loading: 7 items' });
+    // A long phase: "Big lists can take a minute." under the status (S9, step 96g3).
+    expect(textOf(byTestId(loading, 'pair-slow'))).toBe('Big lists can take a minute.');
     const start = message({ kind: 'loading', progress: null });
     expect(textOf(byTestId(start, 'pair-load'))).toBe('Checking the details');
-    expect(props(byType(start, ProgressBar)[0]!).value).toBe(0);
-    expect(textOf(byTestId(message({ kind: 'loading', progress: { phase: 'saving', bytes: 1, total: 1, items: 3 } }), 'pair-load'))).toBe('Saving');
+    // No length known: the bar moves without a share (S9).
+    expect(props(byType(start, ProgressBar)[0]!).value).toBeNull();
+    expect(byTestId(start, 'pair-slow')).toHaveLength(0);
+    const saving = message({ kind: 'loading', progress: { phase: 'saving', bytes: 1, total: 1, items: 3 } });
+    expect(textOf(byTestId(saving, 'pair-load'))).toBe('Saving');
+    expect(byTestId(saving, 'pair-slow')).toHaveLength(0);
     const unknown = message({ kind: 'loading', progress: { phase: 'guide', bytes: 5, total: null, items: 3 } });
     expect(textOf(byTestId(unknown, 'pair-load'))).toBe('Loading the guide');
-    expect(props(byType(unknown, ProgressBar)[0]!).value).toBe(0);
+    expect(props(byType(unknown, ProgressBar)[0]!).value).toBeNull();
+    expect(textOf(byTestId(unknown, 'pair-slow'))).toBe('Big lists can take a minute.');
+    const counted = message({ kind: 'loading', progress: { phase: 'guide', bytes: 5, total: 10, items: 3, kept: 12400 } });
+    expect(textOf(byTestId(counted, 'pair-load'))).toBe('Loading the guide: 12,400 programmes');
+    expect(props(byTestId(counted, 'pair-load')[0]!)).toMatchObject({ 'data-kept': 12400 });
+    expect(props(byType(counted, ProgressBar)[0]!).value).toBe(0.5);
   });
 
   it("failed and refused: the load's words, the config's rule in the UI's language", () => {
     const failed = message({ kind: 'failed', code: 'http', httpStatus: 503 });
     expect(props(byTestId(failed, 'pair-error')[0]!)).toMatchObject({ role: 'alert', 'data-code': 'http' });
     expect(textOf(failed)).toBe('The server answered with error 503.');
-    expect(textOf(message({ kind: 'failed', code: 'auth', httpStatus: null }))).toBe("The provider didn't accept this username and password.");
+    // What to do next (S8, step 96g2).
+    const auth = "The provider didn't accept this username and password. Check them against your provider's message; capital letters matter.";
+    expect(textOf(message({ kind: 'failed', code: 'auth', httpStatus: null }))).toBe(auth);
     const words: Array<[LoadErrorCode, string]> = [
-      ['auth', "The provider didn't accept this username and password."],
+      ['auth', auth],
       ['expired', 'This account has expired. Contact your provider.'],
       ['blocked', 'Your provider has blocked or turned off this account. Contact your provider.'],
       ['blocklisted', "This server can't be used with Lablo."],
@@ -243,20 +271,20 @@ describe('the other views', () => {
 
 describe("the done view's PIN prompt (step 38c3)", () => {
   const LOCKED: PairView = { kind: 'done', result: { live: 1, movies: 0, series: 0, askPin: true } };
-  const NOTE = "Adult groups are locked and out of sight. A PIN opens them. Setting one later needs one of your sources' logins.";
+  const NOTE = 'You can lock channels with a PIN in Settings › Parental control.';
 
-  it('offers "Set a PIN", primary and first, then "Later", with the line under the counts', () => {
+  it('offers "Done", primary and first, then "Set a PIN now", with the line under the counts (step 96g1, U2)', () => {
     const page = draw(LOCKED, { pin: true });
     const drawn = buttons(page);
-    expect(drawn.map((b) => b.label)).toEqual(['Set a PIN', 'Later']);
+    expect(drawn.map((b) => b.label)).toEqual(['Done', 'Set a PIN now']);
     expect(drawn.map((b) => b.testId)).toEqual(['pair-action-0', 'pair-action-1']);
     expect(drawn.map((b) => b.variant)).toEqual(['primary', undefined]);
     const done = expand(byType(page, Message)[0]!);
-    expect(textOf(byTestId(done, 'pair-pin'))).toBe(NOTE);
+    expect(stripIsolates(textOf(byTestId(done, 'pair-pin')))).toBe(NOTE);
     // In Arabic too.
     const arabic = expand(byType(PairContent({ i18n: ar, view: LOCKED, name: 'x', sent: null, zone: zone(), pin: true }) as VNode, Message)[0]!);
-    expect(textOf(byTestId(arabic, 'pair-pin'))).toBe('مجموعات البالغين مقفلة ومخفية، ويفتحها رمز سري. لتعيينه لاحقًا ستحتاج إلى بيانات الدخول لأحد مصادرك.');
-    expect(buttons(PairContent({ i18n: ar, view: LOCKED, name: 'x', sent: null, zone: zone(), pin: true }) as VNode).map((b) => b.label)).toEqual(['تعيين رمز سري', 'لاحقًا']);
+    expect(stripIsolates(textOf(byTestId(arabic, 'pair-pin')))).toBe('يمكنك قفل القنوات برمز سري من الإعدادات › الرقابة الأبوية.');
+    expect(buttons(PairContent({ i18n: ar, view: LOCKED, name: 'x', sent: null, zone: zone(), pin: true }) as VNode).map((b) => b.label)).toEqual(['تم', 'تعيين رمز سري الآن']);
   });
 
   it('has neither without the prompt, whatever the result says', () => {

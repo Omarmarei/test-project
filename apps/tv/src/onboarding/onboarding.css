@@ -8,6 +8,7 @@
  */
 .onboarding {
   display: flex;
+  flex-direction: column;
   align-items: center;
   justify-content: center;
   width: var(--screen-width);
@@ -20,9 +21,72 @@
   width: 1320px;
 }
 
+/*
+ * Setup's five step dots (step 96g4, S7) over every screen, the current one a longer accent pill.
+ * In flow with margins (no flex gap on Chromium 68), so their order mirrors in Arabic.
+ */
+.onboarding__steps {
+  display: flex;
+  flex: none;
+  align-items: center;
+  margin-bottom: var(--space-6);
+}
+
+.onboarding__dot {
+  width: 16px;
+  height: 16px;
+  border-radius: var(--radius-pill);
+  background: var(--color-border);
+}
+
+.onboarding__dot + .onboarding__dot {
+  margin-left: var(--space-3);
+}
+
+.onboarding__dot.is-done {
+  background: var(--color-text-muted);
+}
+
+.onboarding__dot.is-current {
+  width: 40px;
+  background: var(--color-accent);
+}
+
+/* The phone's pairing screen grows to fill Settings' page; under the dots it keeps its own height. */
+.onboarding > .pair {
+  flex: none;
+}
+
 /* The language screen: both languages' words, centred (neither side is "the start" yet). */
 .onboarding__panel--center {
   text-align: center;
+}
+
+/* The mark and "Lablo" over the language screen's titles (step 96g4): a lockup, left to right. */
+.onboarding__mark {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  margin: 0 0 var(--space-6);
+  color: var(--color-text);
+}
+
+.onboarding__mark-art {
+  flex: none;
+  width: 72px;
+  height: 72px;
+  margin: 0 var(--space-2);
+}
+
+.onboarding__mark-dot {
+  fill: var(--color-accent);
+}
+
+.onboarding__mark-name {
+  margin: 0 var(--space-2);
+  font-size: var(--font-size-title);
+  line-height: var(--line-height-title);
+  font-weight: var(--font-weight-bold);
 }
 
 .onboarding__title {

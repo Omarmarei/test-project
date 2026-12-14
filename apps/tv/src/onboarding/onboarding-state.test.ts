@@ -15,7 +15,7 @@ import type { FieldId, SourceDraft } from './form';
 import type { FakeLoaderOptions, LoadResult, SourceLoader } from './loader';
 import { LoadError, createFakeLoader } from './loader';
 import type { OnboardingAnswer, OnboardingOptions } from './onboarding-state';
-import { DONE_LATER, DONE_SET_PIN, LANGUAGES, SOURCE_TYPES, createOnboarding, fieldDomId, offeredLanguage, titleLanguages } from './onboarding-state';
+import { DONE_SET_PIN, DONE_START, LANGUAGES, SOURCE_TYPES, createOnboarding, fieldDomId, offeredLanguage, titleLanguages } from './onboarding-state';
 
 const TEXT_KEYS: Record<number, TextKey> = { 13: 'done', 27: 'close', 38: 'up', 40: 'down' };
 
@@ -522,6 +522,8 @@ describe('the source form', () => {
     s.press('DOWN', 'DOWN', 'DOWN', 'OK');
     await s.flush();
     expect(s.ob.load.value).toEqual({ status: 'failed', code: 'http', httpStatus: 404 });
+    // A second try may pass: "Try again" is focused (S8, step 96g2).
+    expect(s.at()).toBe('loading · actions 1');
 
     const t = setup({ loader: { fail: new Error('boom') as LoadError } });
     toForm(t, 'm3u');
@@ -529,6 +531,28 @@ describe('the source form', () => {
     t.press('DOWN', 'DOWN', 'DOWN', 'OK');
     await t.flush();
     expect(t.ob.load.value).toEqual({ status: 'failed', code: 'other', httpStatus: null });
+    expect(t.at()).toBe('loading · actions 1');
+  });
+
+  it.each([
+    ['network', 1],
+    ['storage', 1],
+    ['expired', 0],
+    ['blocked', 0],
+    ['blocklisted', 0],
+    ['format', 0],
+    ['empty', 0],
+  ] as const)('a %s failure focuses action %i (S8: Try again only when a second try may work)', async (code, focused) => {
+    const s = setup({ loader: { fail: new LoadError(code) } });
+    toForm(s, 'm3u');
+    s.ob.setValue('playlist', 'p.example/l.m3u');
+    s.press('DOWN', 'DOWN', 'DOWN', 'OK');
+    await s.flush();
+    expect(s.ob.load.value).toMatchObject({ status: 'failed', code });
+    expect(s.at()).toBe(`loading · actions ${focused}`);
+    // OK on it: Try again loads again, Edit details goes back to the form.
+    s.press('OK');
+    expect(s.at()).toBe(focused === 1 ? 'loading · actions 0' : 'form · actions 0');
   });
 
   it.each(['cancel button', 'back'] as const)('the %s stops the load and goes back to the form', async (how) => {
@@ -552,7 +576,9 @@ describe('the source form', () => {
     s.ob.setValue('playlist', 'p.example/l.m3u');
     s.press('DOWN', 'DOWN', 'DOWN', 'OK');
     await s.flush();
-    s.press('RIGHT', 'OK');
+    // (The network failure focuses Try again, S8.)
+    expect(s.at()).toBe('loading · actions 1');
+    s.press('OK');
     s.press('OK');
     // Cancelled by the Cancel button: the retry's failure doesn't show.
     await s.flush();
@@ -653,10 +679,13 @@ describe("the config's block-new-sources (RELAY step 30c2b)", () => {
     s.press('DOWN', 'DOWN', 'DOWN', 'OK');
     await s.flush();
     expect(s.ob.load.value).toMatchObject({ status: 'failed', code: 'network' });
+    expect(s.at()).toBe('loading · actions 1');
     rule.value = RULE;
-    s.press('RIGHT', 'OK');
+    s.press('OK');
     expect(s.starts()).toBe(1);
     expect(s.ob.load.value).toEqual({ status: 'refused', refusal: RULE });
+    // Refused: Edit details leads.
+    expect(s.at()).toBe('loading · actions 0');
   });
 
   it('lets a load already running finish when the rule arrives', async () => {
@@ -828,26 +857,28 @@ describe('the PIN prompt on the done screen (RELAY step 38c3)', () => {
 
   const buttons = (s: ReturnType<typeof setup>): number => (s.ob.nav.top.zone('actions') as { count: number }).count;
 
-  it('offers "Set a PIN" and "Later" when the source brought locked groups and no PIN is set; Later finishes with no pad', async () => {
+  it('opens on "Start watching" and offers "Set a PIN now" second when the source brought locked groups and no PIN is set; OK finishes with no pad (step 96g1, U2)', async () => {
     const { pad, chosen, made } = stubPad();
     const s = setup({ loader: { result: LOCKED }, pad });
     expect(made).toEqual([s.ob.nav]);
     await toDone(s);
-    expect(s.at()).toBe(`done · actions ${DONE_SET_PIN}`);
+    expect(DONE_START).toBe(0);
+    expect(DONE_SET_PIN).toBe(1);
+    expect(s.at()).toBe(`done · actions ${DONE_START}`);
     expect(s.ob.asksPin.value).toBe(true);
     expect(buttons(s)).toBe(2);
     expect(s.ob.root.value.id).toBe('done');
-    s.press('RIGHT');
-    expect(s.at()).toBe(`done · actions ${DONE_LATER}`);
     s.press('OK');
     expect(s.ob.finished.value).toBe(true);
     expect(chosen).toEqual([]);
   });
 
-  it('"Set a PIN" asks the pad for a new PIN and finishes only once it is kept', async () => {
+  it('"Set a PIN now" asks the pad for a new PIN and finishes only once it is kept', async () => {
     const { pad, chosen } = stubPad();
     const s = setup({ loader: { result: LOCKED }, pad });
     await toDone(s);
+    s.press('RIGHT');
+    expect(s.at()).toBe(`done · actions ${DONE_SET_PIN}`);
     s.press('OK');
     expect(chosen).toHaveLength(1);
     expect(s.ob.finished.value).toBe(false);
@@ -869,7 +900,7 @@ describe('the PIN prompt on the done screen (RELAY step 38c3)', () => {
     };
     const s = setup({ loader: { result: LOCKED }, pad: (nav) => createParental({ nav, engine, changed: () => undefined, restart: () => undefined }) });
     await toDone(s);
-    s.press('OK');
+    s.press('RIGHT', 'OK');
     expect(s.at()).toBe(`${PIN_SCREEN} · pad 0`);
     expect(s.ob.parental!.pad.value).toMatchObject({ purpose: 'set', typed: 0 });
     // Back: the done screen and its two buttons again, nothing kept.
@@ -925,10 +956,10 @@ describe('the PIN prompt on the done screen (RELAY step 38c3)', () => {
     });
     s.press('OK', 'OK', 'OK');
     added!({ type: 'm3u', name: 'Phone list', url: 'http://lists.test/a.m3u', epgUrls: [] }, LOCKED);
-    expect(s.at()).toBe(`done · actions ${DONE_SET_PIN}`);
+    expect(s.at()).toBe(`done · actions ${DONE_START}`);
     expect(s.ob.asksPin.value).toBe(true);
     expect(buttons(s)).toBe(2);
-    s.press('OK');
+    s.press('RIGHT', 'OK');
     expect(chosen).toHaveLength(1);
   });
 

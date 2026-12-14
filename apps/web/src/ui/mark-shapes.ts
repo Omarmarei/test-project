@@ -2,18 +2,13 @@
  * Lablo's mark, provisional (RELAY step 89a, docs/design/site-redesign.md "The mark"): a rounded TV
  * outline with a teal dot. No Lablo logo exists yet and the trademark check is open, so the
  * header's mark (`Mark.tsx`), the icon, the Apple icon and the share image all draw from this one
- * file: a logo swaps in here.
+ * file. Its shapes live in `@lablo/protocol/mark` since step 96g4, which the TV's first screen draws
+ * too: a logo swaps in there.
  */
+import { MARK } from '@lablo/protocol/mark';
 import { THEME } from './theme';
 
-/** The mark's shapes on a 28-unit square. */
-export const MARK = {
-  size: 28,
-  stroke: 2,
-  screen: { x: 3, y: 5, width: 22, height: 15, rx: 4 },
-  stand: 'M10 24h8',
-  dot: { cx: 20, cy: 15, r: 2 },
-} as const;
+export { MARK };
 
 export interface MarkLook {
   /** The outline's colour. */

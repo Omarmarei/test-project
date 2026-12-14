@@ -6,7 +6,9 @@ import type { FormDraft } from '../onboarding/form';
 import type { LoadHandle, LoadProgress, LoadResult, SourceLoader } from '../onboarding/loader';
 import { LoadError } from '../onboarding/loader';
 import type { AddFormOptions } from './source-add';
-import { ADD_SCREEN, ADD_TYPES, addActions, addFieldId, createAddForm, fieldKind } from './source-add';
+import { appI18n } from '../i18n';
+import { ADD_SCREEN, ADD_TYPES, addActions, addFieldId, addLead, createAddForm, fieldKind } from './source-add';
+import { addTitle } from './SourceDialogs';
 
 /**
  * "Add a source" on the TV (RELAY step 40f): the form's views, its checks (onboarding's), the load
@@ -97,13 +99,13 @@ describe('the form’s parts', () => {
     expect(addFieldId('server')).toBe('source-add-server');
   });
 
-  it('has each view’s buttons: the form adds or cancels, a failure edits or tries again, "Set a PIN" only when asked', () => {
+  it('has each view’s buttons: the form adds or cancels, a failure edits or tries again, "Set a PIN now" after "Done" only when asked', () => {
     expect(addActions('form')).toEqual(['add', 'cancel']);
     expect(addActions('loading')).toEqual(['cancel']);
     expect(addActions('failed')).toEqual(['edit', 'retry']);
     expect(addActions('refused')).toEqual(['edit']);
     expect(addActions('done')).toEqual(['done']);
-    expect(addActions('done', true)).toEqual(['pin', 'later']);
+    expect(addActions('done', true)).toEqual(['done', 'pin']);
   });
 });
 
@@ -249,8 +251,8 @@ describe('the load', () => {
     expect(t.busy).toEqual([true, false]);
     expect(t.added).not.toHaveBeenCalled();
     expect(t.form.actions()).toEqual(['edit', 'retry']);
-    expect(t.at()).toBe(`${ADD_SCREEN} · actions 0`);
-    t.nav.handle('RIGHT');
+    // A server's error may pass: "Try again" leads, focused (S8, step 96g2).
+    expect(t.at()).toBe(`${ADD_SCREEN} · actions 1`);
     t.nav.handle('OK');
     expect(t.form.view.value).toBe('loading');
     expect(t.held.loads).toHaveLength(2);
@@ -258,11 +260,42 @@ describe('the load', () => {
     t.held.loads[1]!.reject(new Error('worker gone'));
     await flush();
     expect(t.form.failure.value).toEqual({ code: 'other', status: null });
+    expect(t.at()).toBe(`${ADD_SCREEN} · actions 1`);
     // "Edit details" returns to the form with what was typed.
+    t.nav.handle('LEFT');
     t.nav.handle('OK');
     expect(t.form.view.value).toBe('form');
     expect(t.form.values.value.username).toBe('ann');
     expect(t.at()).toBe(`${ADD_SCREEN} · fields 0`);
+  });
+
+  it('leads a refused login with "Edit details", focused; a typed name or none sets `named` (S8, step 96g2)', async () => {
+    const t = setup();
+    t.form.open();
+    t.fill();
+    t.nav.top.focus('actions', 0);
+    t.nav.handle('OK');
+    // No name typed: the words say "your source".
+    expect(t.form.name.value).toBe('panel.test');
+    expect(t.form.named.value).toBe(false);
+    t.held.loads[0]!.reject(new LoadError('auth'));
+    await flush();
+    expect(t.form.view.value).toBe('failed');
+    expect(t.at()).toBe(`${ADD_SCREEN} · actions 0`);
+    // "Edit details", a name, "Add": named.
+    t.nav.handle('OK');
+    t.form.setValue('name', 'Kitchen');
+    t.nav.top.focus('actions', 0);
+    t.nav.handle('OK');
+    expect(t.held.loads).toHaveLength(2);
+    expect(t.form.named.value).toBe(true);
+    expect(addLead('failed', 'auth')).toBe(0);
+    expect(addLead('failed', 'network')).toBe(1);
+    expect(addLead('failed', 'storage')).toBe(1);
+    expect(addLead('refused', null)).toBe(0);
+    expect(addLead('loading', null)).toBe(-1);
+    expect(addLead('done', null)).toBe(0);
+    expect(addLead('form', null)).toBe(0);
   });
 
   it('ends the load on "Cancel" and on Back, and returns to the form; an answer that comes late changes nothing', async () => {
@@ -351,7 +384,7 @@ describe('the config’s refusal', () => {
 });
 
 describe('"Set a PIN"', () => {
-  it('is offered when locked groups came in and the app gives the pad; the pad’s keeping closes the dialog, "Later" closes it at once', async () => {
+  it('is offered when locked groups came in and the app gives the pad; the pad’s keeping closes the dialog, "Done" (first, step 96g1) closes it at once', async () => {
     let kept: (() => void) | null = null;
     const t = setup({
       setPin: (done) => {
@@ -364,7 +397,8 @@ describe('"Set a PIN"', () => {
     t.nav.handle('OK');
     t.held.loads[0]!.resolve({ ...RESULT, askPin: true });
     await flush();
-    expect(t.form.actions()).toEqual(['pin', 'later']);
+    expect(t.form.actions()).toEqual(['done', 'pin']);
+    t.nav.handle('RIGHT');
     t.nav.handle('OK');
     expect(kept).not.toBeNull();
     expect(t.form.shown.value).toBe(true);
@@ -378,9 +412,11 @@ describe('"Set a PIN"', () => {
     t.nav.handle('OK');
     t.held.loads[1]!.resolve({ ...RESULT, askPin: true });
     await flush();
-    t.nav.handle('RIGHT');
+    // OK on "Done", focused first (step 96g1): closed, no pad asked.
+    kept = null;
     t.nav.handle('OK');
     expect(t.form.shown.value).toBe(false);
+    expect(kept).toBeNull();
   });
 
   it('is not offered without the pad, whatever the load says', async () => {
@@ -392,5 +428,21 @@ describe('"Set a PIN"', () => {
     t.held.loads[0]!.resolve({ ...RESULT, askPin: true });
     await flush();
     expect(t.form.actions()).toEqual(['done']);
+  });
+});
+
+describe("the add page's title (S8, step 96g2)", () => {
+  const en = appI18n('en-US', { isolate: false });
+  const ar = appI18n('ar-SA', { isolate: false });
+
+  it('names the source while it loads and after it failed ("your source" with no name typed), and nothing else', () => {
+    expect(addTitle(en.t, 'form', '', true)).toBe('Add a source');
+    expect(addTitle(en.t, 'refused', 'panel.test', false)).toBe('Add a source');
+    expect(addTitle(en.t, 'loading', 'Kitchen', true)).toBe('Adding Kitchen');
+    expect(addTitle(en.t, 'loading', 'panel.test', false)).toBe('Adding your source');
+    expect(addTitle(en.t, 'failed', 'Kitchen', true)).toBe("Couldn't add Kitchen");
+    expect(addTitle(en.t, 'failed', 'panel.test', false)).toBe("Couldn't add your source");
+    expect(addTitle(ar.t, 'failed', 'panel.test', false)).toBe('تعذّرت إضافة مصدرك');
+    expect(addTitle(en.t, 'done', 'panel.test', false)).toBe("You're all set");
   });
 });

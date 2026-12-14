@@ -528,7 +528,9 @@ describe('a row without its login, and its save’s answer, as drawn', () => {
     expect(statusText(ar, row({ needs: 'link' }))).toBe('يحتاج إلى رابطه مرة أخرى');
     expect(statusText(en, row({ answer: { state: 'updating' } }))).toBe('Updating…');
     expect(statusText(en, row({ needs: 'login', answer: { state: 'updating' } }))).toBe('Updating…');
-    expect(statusText(en, row({ answer: { state: 'failed', code: 'auth', status: null } }))).toBe("The provider didn't accept this username and password.");
+    expect(statusText(en, row({ answer: { state: 'failed', code: 'auth', status: null } }))).toBe(
+      "The provider didn't accept this username and password. Check them against your provider's message; capital letters matter.",
+    );
     expect(statusText(en, row({ needs: 'login', answer: { state: 'failed', code: 'other', status: null } }))).toBe('Something went wrong. Try again.');
     expect(statusText(en, row({ answer: { state: 'failed', code: 'http', status: 404 } }))).toBe('The server answered with error 404.');
     expect(statusText(ar, row({ answer: { state: 'updating' } }))).toBe('جارٍ التحديث…');

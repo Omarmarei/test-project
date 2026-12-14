@@ -166,8 +166,7 @@ async function onboardAndPlay(page: Page): Promise<string> {
   await expect(page.locator('.z-kbd')).toHaveCount(0);
   for (const key of ['ArrowDown', 'ArrowDown', 'Enter']) await page.keyboard.press(key);
   await expect(root).toHaveAttribute('data-screen', 'done', { timeout: 20_000 });
-  // "Later" on the PIN, then the live screen.
-  await page.keyboard.press('ArrowRight');
+  // "Start watching", first (step 96g1; "Set a PIN now" second), then the live screen.
   await page.keyboard.press('Enter');
   const live = page.getByTestId('live');
   await expect(live).toHaveAttribute('data-pending', '0', { timeout: 10_000 });

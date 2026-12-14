@@ -441,8 +441,8 @@ export const EN_SETTINGS = {
   'channels.renamed': 'Renamed',
   'channels.numbered': 'Renumbered',
 
-  // Parental control (RELAY step 38b): the rail's entry, the PIN pad.
-  'settings.parental': 'Parental control',
+  // Parental control (RELAY step 38b): the rail's entry, the PIN pad. Its name, `settings.parental`,
+  // is in ./en.ts: the done screens' note reads it (step 96g1).
   'settings.parentalHint': 'Your PIN, and the groups and channels it locks',
   // Settings › "Player" (step 38d3): its values are the track menu's and the info bar's words (`lang.*`, `tracks.*`, `player.picture.*`).
   'settings.player': 'Player',

@@ -278,8 +278,8 @@ describe('createEngineLoader', () => {
       { phase: 'checking', bytes: 0, total: null, items: 0 },
       { phase: 'download', bytes: 10, total: 100, items: 5 },
       { phase: 'saving', bytes: 100, total: 100, items: 6 },
-      { phase: 'guide', bytes: 0, total: null, items: 6 },
-      { phase: 'guide', bytes: 40, total: 80, items: 6 },
+      { phase: 'guide', bytes: 0, total: null, items: 6, kept: 0 },
+      { phase: 'guide', bytes: 40, total: 80, items: 6, kept: 7 },
     ]);
     expect(calls.refresh).toHaveLength(1);
     expect(calls.refresh[0]!.job).toEqual({ src: 's1', source: { type: 'xtream', account: ACCOUNT } });
@@ -291,6 +291,27 @@ describe('createEngineLoader', () => {
       { kind: 'source', source: { id: 's1', type: 'xtream', name: 'Home', account: ACCOUNT, added: 777 } },
       { kind: 'guide', change: { op: 'add', guide: { id: 's1', url: 'http://guide.test/x.xml' } } },
     ]);
+  });
+
+  it("counts the programmes of every guide in the guide phase, each guide's latest count once (S9, step 96g3)", async () => {
+    const { engine } = fake({
+      refreshEpg: (_catalogs, opts) => {
+        opts.onProgress?.({ epgSrc: 'a', bytes: 10, total: null, kept: 100 });
+        opts.onProgress?.({ epgSrc: 'b', bytes: 5, total: 50, kept: 20 });
+        opts.onProgress?.({ epgSrc: 'a', bytes: 30, total: null, kept: 250 });
+        return Promise.resolve({ guides: [] });
+      },
+    });
+    const progress: LoadProgress[] = [];
+    await loaderFor(engine).start(XTREAM, (p) => progress.push(p)).done;
+    expect(progress.filter((p) => p.phase === 'guide').map((p) => [p.bytes, p.total, p.kept])).toEqual([
+      [0, null, 0],
+      [10, null, 100],
+      [5, 50, 120],
+      [30, null, 270],
+    ]);
+    // The other phases carry no count.
+    expect(progress.filter((p) => p.phase !== 'guide').every((p) => p.kept === undefined)).toBe(true);
   });
 
   it("takes the next free id, lists every stored source's guides and the user's, and runs at the duty cycle on a low-tier TV", async () => {

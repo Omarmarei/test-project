@@ -62,9 +62,18 @@ export type FormProblems = Partial<Record<FieldId, FieldProblem>>;
  * once, resolving the feed for the refresh or rejecting with a `LoadError`.
  */
 export type SourceDraft =
-  | { readonly type: 'xtream'; readonly name: string; readonly account: XtreamAccount; readonly epgUrls: readonly string[] }
-  | { readonly type: 'm3u'; readonly name: string; readonly url: string; readonly epgUrls: readonly string[] }
-  | { readonly type: 'm3u-file'; readonly name: string; readonly epgUrls: readonly string[]; readonly file: () => Promise<FileFeed> };
+  | { readonly type: 'xtream'; readonly name: string; readonly named?: boolean; readonly account: XtreamAccount; readonly epgUrls: readonly string[] }
+  | { readonly type: 'm3u'; readonly name: string; readonly named?: boolean; readonly url: string; readonly epgUrls: readonly string[] }
+  | { readonly type: 'm3u-file'; readonly name: string; readonly named?: boolean; readonly epgUrls: readonly string[]; readonly file: () => Promise<FileFeed> };
+
+/**
+ * The draft's name was typed or sent (S8, step 96g2). `false`: none was, so `name` is the server's
+ * host (or `pair.fileName`) and the load's titles say "your source"; absent (a stored source's
+ * draft) counts as named.
+ */
+export function isNamed(draft: Pick<SourceDraft, 'named'>): boolean {
+  return draft.named !== false;
+}
 
 /** A source the form itself gives: a login or a link. */
 export type FormDraft = Exclude<SourceDraft, { type: 'm3u-file' }>;
@@ -149,11 +158,11 @@ export function checkForm(type: SourceType, values: FormValues, fields: readonly
     const base = link('server', normalizeXtreamBase);
     if (base === null || Object.keys(problems).length > 0) return { problems, draft: null };
     const account: XtreamAccount = { base, username: text('username'), password: text('password') };
-    return { problems, draft: { type, name: text('name') || linkHost(base), account, epgUrls } };
+    return { problems, draft: { type, name: text('name') || linkHost(base), named: text('name') !== '', account, epgUrls } };
   }
   const url = link('playlist', normalizeLink);
   if (url === null || Object.keys(problems).length > 0) return { problems, draft: null };
-  return { problems, draft: { type, name: text('name') || linkHost(url), url, epgUrls } };
+  return { problems, draft: { type, name: text('name') || linkHost(url), named: text('name') !== '', url, epgUrls } };
 }
 
 /** The first refused field in screen order (`fields`, as `checkForm` had them), or -1. */

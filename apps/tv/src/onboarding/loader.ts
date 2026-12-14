@@ -16,6 +16,11 @@ export interface LoadProgress {
   readonly total: number | null;
   /** Items parsed so far. */
   readonly items: number;
+  /**
+   * In the guide phase, the programmes kept so far in all its guides (S9, step 96g3). Absent
+   * in the other phases.
+   */
+  readonly kept?: number;
 }
 
 /**

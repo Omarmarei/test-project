@@ -7,6 +7,7 @@ import type { MockServer } from '../apps/mock-provider/src/server';
 import { P, U, listen, mock } from '../apps/mock-provider/test/helpers';
 import { stripIsolates } from '../packages/core/src/bidi';
 import { ARABIC_FACE, LATIN_FACE, renderedFontsUnder } from './fonts';
+import { ONBOARDING_LOAD, loadSeen, recordLoad } from './load-looks';
 import { toStartButton } from './onboard';
 import { RemoteDriver } from './remote-driver';
 
@@ -27,7 +28,9 @@ let app: MockServer;
 let host: string;
 
 test.beforeAll(async () => {
-  app = await mock();
+  // The real clock: the panel's guide is around today, so the guide phase keeps programmes and
+  // its status counts them (S9, step 96g3); the pinned day is weeks behind the browser's.
+  app = await mock({ now: () => Date.now() });
   host = (await listen(app)).replace(/^http:\/\//, '');
 });
 test.afterAll(async () => {
@@ -62,21 +65,6 @@ function storedProfile(page: Page): Promise<StoredProfile | null> {
   );
 }
 
-/** Records each loading phase the screen shows, from before "Add source" is pressed. */
-async function recordPhases(page: Page): Promise<void> {
-  await page.evaluate(() => {
-    const seen: string[] = [];
-    (window as unknown as { phases: string[] }).phases = seen;
-    new MutationObserver(() => {
-      const phase = document.querySelector('[data-testid=load-status]')?.getAttribute('data-phase');
-      if (phase && seen[seen.length - 1] !== phase) seen.push(phase);
-    }).observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ['data-phase'] });
-  });
-}
-
-function phasesSeen(page: Page): Promise<string[]> {
-  return page.evaluate(() => (window as unknown as { phases: string[] }).phases);
-}
 /** The 1920x1080 canvas less its 5% title-safe margins. */
 const SAFE = { left: 96, top: 54, right: 1824, bottom: 1026 };
 
@@ -117,7 +105,7 @@ interface Layout {
 function layout(page: Page): Promise<Layout> {
   return page.evaluate((safe) => {
     const name = (el: Element): string => `${el.className}: ${(el.textContent ?? '').slice(0, 40)}`;
-    const boxes = '.z-button, .onboarding__type, .z-field, .z-progress, .z-spinner, .onboarding__title, .onboarding__text, .onboarding__note, .onboarding__counts';
+    const boxes = '.z-button, .onboarding__type, .z-field, .z-progress, .z-spinner, .onboarding__title, .onboarding__text, .onboarding__note, .onboarding__counts, .onboarding__steps, .onboarding__mark';
     const outside: string[] = [];
     for (const el of Array.from(document.querySelectorAll(boxes))) {
       const r = el.getBoundingClientRect();
@@ -157,6 +145,53 @@ async function checkScreen(page: Page, name: string): Promise<void> {
   await shot(page, name);
 }
 
+interface Dots {
+  readonly step: string | null;
+  /** Each dot's centre, left to right on the screen as the DOM orders them. */
+  readonly centres: number[];
+  readonly current: number;
+  /** The current dot's fill against `--color-accent`, both as computed colours. */
+  readonly fill: readonly [string, string];
+  /** The dots' row above the screen's first box. */
+  readonly above: boolean;
+}
+
+/** Setup's step dots as drawn (S7, step 96g4). */
+function dots(page: Page): Promise<Dots> {
+  return page.evaluate(() => {
+    const row = document.querySelector('[data-testid=step-dots]')!;
+    const all = Array.from(row.children);
+    const current = all.findIndex((dot) => dot.classList.contains('is-current'));
+    const probe = document.createElement('div');
+    probe.style.background = 'var(--color-accent)';
+    document.body.appendChild(probe);
+    const accent = getComputedStyle(probe).backgroundColor;
+    probe.remove();
+    const first = row.nextElementSibling!.getBoundingClientRect();
+    return {
+      step: row.getAttribute('data-step'),
+      centres: all.map((dot) => {
+        const r = dot.getBoundingClientRect();
+        return Math.round(r.left + r.width / 2);
+      }),
+      current,
+      fill: [getComputedStyle(all[current]!).backgroundColor, accent] as const,
+      above: row.getBoundingClientRect().bottom <= first.top,
+    };
+  });
+}
+
+/** The dots show `step` of five, the current one filled with the accent, above the screen. */
+async function expectStep(page: Page, step: number): Promise<Dots> {
+  await expect(page.getByTestId('step-dots')).toHaveAttribute('data-step', String(step));
+  const drawn = await dots(page);
+  expect(drawn.centres).toHaveLength(5);
+  expect(drawn.current).toBe(step - 1);
+  expect(drawn.fill[0]).toBe(drawn.fill[1]);
+  expect(drawn.above).toBe(true);
+  return drawn;
+}
+
 test.describe('onboarding by keys (pnpm dev, the start screen)', () => {
   test.beforeAll(() => {
     mkdirSync(SHOTS, { recursive: true });
@@ -185,18 +220,30 @@ test.describe('onboarding by keys (pnpm dev, the start screen)', () => {
       await expect(page.getByTestId('language-ar')).toHaveText('العربية');
       await expect(page.getByTestId('language-fr')).toHaveText('Français');
       await expect(page.getByTestId('language-es')).toHaveText('Español');
+      // S7 (step 96g4): "this is Lablo" over the titles, the Latin name in both languages, and the
+      // first of five step dots, which in Arabic sits on the right (the dots are in flow).
+      const mark = page.getByTestId('onboarding-mark');
+      await expect(mark).toBeVisible();
+      await expect(mark).toHaveText('Lablo');
+      expect(await mark.evaluate((el) => el.getBoundingClientRect().bottom <= document.querySelector('[data-testid^="choose-"]')!.getBoundingClientRect().top)).toBe(true);
+      const first = await expectStep(page, 1);
+      const centres = [...first.centres].sort((a, b) => a - b);
+      expect(first.centres).toEqual(ar ? centres.reverse() : centres);
       await checkScreen(page, `${locale}-language`);
 
       await remote.press('OK');
       await expect(page.locator('html')).toHaveAttribute('dir', dir);
       await expect(root).toHaveAttribute('data-language', language);
       await remote.expectFocus('disclaimer/actions/0');
+      await expectStep(page, 2);
+      await expect(page.getByTestId('onboarding-mark')).toHaveCount(0);
       await expect(page.getByTestId('onboarding-title')).toHaveText(ar ? 'لابلو مشغّل وسائط' : 'Lablo is a player');
       await expect(root).toContainText(ar ? 'لا يقدّم لابلو أي قنوات' : 'Lablo provides no channels');
       await checkScreen(page, `${locale}-disclaimer`);
 
       await remote.press('OK');
       await remote.expectFocus('consent/actions/0');
+      await expectStep(page, 3);
       await expect(root).toContainText(ar ? 'النسخ الاحتياطي مفعّل افتراضيًا' : 'The backup is on by default');
       // "Not now" means no free trial too (step 78x1b), in the backup code's note.
       await expect(page.getByTestId('consent-no')).toHaveText(
@@ -230,6 +277,7 @@ test.describe('onboarding by keys (pnpm dev, the start screen)', () => {
       // Step 96f1 (S1, S2): "Use your phone" first, focused and "Easiest" (the one badge); every
       // row shows its own hint, whichever has the focus; the body says what the details look like.
       await remote.expectFocus('source/types/0');
+      await expectStep(page, 4);
       await expect(page.getByTestId('type-phone')).toHaveAttribute('data-state', 'focused');
       await expect(page.getByTestId('type-phone-easiest')).toHaveText(ar ? 'الأسهل' : 'Easiest');
       await expect(page.locator('[data-testid$="-easiest"]')).toHaveCount(1);
@@ -263,21 +311,32 @@ test.describe('onboarding by keys (pnpm dev, the start screen)', () => {
       await expect(page.locator('#onboarding-password')).toHaveAttribute('data-kind', 'password');
       await expect(page.locator('#onboarding-password')).toHaveValue(P);
       await expect(page.locator('#onboarding-server')).toHaveAttribute('dir', 'ltr');
+      // The form counts as the source step still.
+      await expectStep(page, 4);
       await checkScreen(page, `${locale}-form`);
-      await recordPhases(page);
+      await recordLoad(page, ONBOARDING_LOAD);
       await remote.press('OK');
 
       // The login is checked, the catalog downloaded and saved, the panel's own guide read: then
       // the mock's own counts. The source's name (the host) is isolated.
       await expect(root).toHaveAttribute('data-screen', /loading|done/);
       await expect(root).toHaveAttribute('data-screen', 'done', { timeout: 20_000 });
-      expect(await phasesSeen(page)).toEqual(expect.arrayContaining(['download', 'guide']));
+      // S9 (step 96g3): the guide starts with no length, so its bar moves; it never sits empty;
+      // "Big lists can take a minute." shows in both long phases; the status counts the programmes.
+      const { phases, looks, kept } = await loadSeen(page);
+      expect(phases).toEqual(expect.arrayContaining(['download', 'guide']));
+      expect(looks).toEqual(expect.arrayContaining(['download:slow', 'guide:moving', 'guide:slow']));
+      expect(looks).not.toContain('guide:empty');
+      expect(kept.n).toBeGreaterThan(0);
+      expect(stripIsolates(kept.text)).toMatch(ar ? /^جارٍ تحميل الدليل: .*(برنامج|برامج)/ : /^Loading the guide: [\d,]+ programmes?$/);
       await remote.expectFocus('done/actions/0');
+      await expectStep(page, 5);
       // The mock's 18+ group is locked and no PIN is set: the screen offers one (step 38c3; parental-first-pin.spec.ts sets it).
       await expect(page.getByTestId('done-pin')).toBeVisible();
-      const named = host.split(':')[0];
+      // No name typed: "your source", not the server's address (S8, step 96g2).
       const title = stripIsolates((await page.locator('.onboarding__text').first().textContent()) ?? '');
-      expect(title).toBe(ar ? `تمت إضافة ${named}.` : `${named} is ready.`);
+      expect(title).toBe(ar ? 'تمت إضافة مصدرك.' : 'Your source is ready.');
+      expect(title).not.toContain(host.split(':')[0]!);
       const counts = { live: catalog.live.length, movies: catalog.movies.length, series: catalog.series.length };
       for (const [kind, n] of Object.entries(counts)) await expect(page.getByTestId(`done-${kind}`)).toHaveAttribute('data-n', String(n));
       if (ar) {
@@ -291,7 +350,8 @@ test.describe('onboarding by keys (pnpm dev, the start screen)', () => {
       // Saved: the answers and the source (its login stays in IndexedDB; not printed here).
       const saved = await storedProfile(page);
       expect(saved?.onboarding).toEqual({ language, disclaimerAt: expect.any(Number), consent: true });
-      expect(saved?.sources.map((s) => [s.id, s.type, s.name])).toEqual([['s1', 'xtream', named]]);
+      // (Stored under the host: the titles only say "your source".)
+      expect(saved?.sources.map((s) => [s.id, s.type, s.name])).toEqual([['s1', 'xtream', host.split(':')[0]]]);
       // No guide link typed: the guide list is empty (the panel's own guide comes with the login;
       // a typed one is in the list, the M3U test below).
       expect(saved?.v).toBeGreaterThanOrEqual(4);
@@ -335,8 +395,19 @@ test.describe('onboarding by keys (pnpm dev, the start screen)', () => {
       await remote.expectFocus('form/actions/0');
       await remote.press('OK');
       await expect(page.getByTestId('load-error')).toHaveAttribute('data-code', 'auth', { timeout: 20_000 });
-      await expect(page.getByTestId('load-error')).toHaveText(ar ? 'لم يقبل مزوّد الخدمة اسم المستخدم وكلمة المرور هذين.' : "The provider didn't accept this username and password.");
+      // What to do next (S8, step 96g2): check the login against the provider's message; Edit details leads.
+      await expect(page.getByTestId('load-error')).toHaveText(
+        ar
+          ? 'لم يقبل مزوّد الخدمة اسم المستخدم وكلمة المرور هذين. طابِقهما مع رسالة مزوّد الخدمة، مع مراعاة الأحرف الكبيرة والصغيرة.'
+          : "The provider didn't accept this username and password. Check them against your provider's message; capital letters matter.",
+      );
       await remote.expectFocus('loading/actions/0');
+      await expect(page.getByTestId('action-0')).toHaveClass(/z-button--primary/);
+      await expect(page.getByTestId('action-1')).toHaveClass(/z-button--secondary/);
+      // No name typed: "your source".
+      expect(stripIsolates((await page.getByTestId('onboarding-title').textContent()) ?? '')).toBe(ar ? 'تعذّرت إضافة مصدرك' : "Couldn't add your source");
+      // A failure is still the source step (S7, step 96g4).
+      await expectStep(page, 4);
       await checkScreen(page, `${locale}-failed`);
       // Edit details: back on the form, everything typed still there.
       await remote.press('OK');
@@ -356,6 +427,32 @@ test.describe('onboarding by keys (pnpm dev, the start screen)', () => {
       await expect(page.getByTestId('done-live')).toHaveAttribute('data-n', String(catalog.live.length));
       // The failed try saved nothing; the second is source s1.
       expect((await storedProfile(page))?.sources.map((s) => s.id)).toEqual(['s1']);
+      expect(errors).toEqual([]);
+    });
+
+    test(`a server that can't be reached leads with Try again, focused and primary; a typed name titles it (S8, ${locale})`, async ({ page }) => {
+      const errors = trackErrors(page);
+      const remote = new RemoteDriver(page);
+      const root = await open(page, locale);
+      const ar = language === 'ar';
+      // The M3U form, a link nothing answers on (port 9), and a name.
+      await remote.press('OK', 'OK', 'OK', 'DOWN', 'DOWN', 'OK');
+      await remote.expectFocus('form/fields/0');
+      await typeInto(page, root, 'playlist', 'http://127.0.0.1:9/list.m3u');
+      await remote.go('DOWN', 'form/fields/2');
+      await typeInto(page, root, 'name', 'Den');
+      await remote.expectFocus('form/actions/0');
+      await remote.press('OK');
+      await expect(page.getByTestId('load-error')).toHaveAttribute('data-code', 'network', { timeout: 20_000 });
+      await remote.expectFocus('loading/actions/1');
+      await expect(page.getByTestId('action-1')).toHaveClass(/z-button--primary/);
+      await expect(page.getByTestId('action-0')).toHaveClass(/z-button--secondary/);
+      expect(stripIsolates((await page.getByTestId('onboarding-title').textContent()) ?? '')).toBe(ar ? 'تعذّرت إضافة Den' : "Couldn't add Den");
+      // OK tries again at once: the same link fails the same way, with the focus back on Try again.
+      await remote.press('OK');
+      await expect(root).toHaveAttribute('data-screen', 'loading');
+      await expect(page.getByTestId('load-error')).toHaveAttribute('data-code', 'network', { timeout: 20_000 });
+      await remote.expectFocus('loading/actions/1');
       expect(errors).toEqual([]);
     });
 

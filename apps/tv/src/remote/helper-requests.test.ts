@@ -257,7 +257,7 @@ describe("a helper's requests on the TV (step 79d1)", () => {
     t.ask(1, { k: 'add', n: 6, payload: { v: 1, source: { type: 'm3u', url: 'https://lists.example/b.m3u' } } });
     t.ask(1, { k: 'add', n: 7, payload: { v: 1, source: { type: 'm3u', url: 'https://lists.example/c.m3u' }, epg: ['http://'] } });
     await flush();
-    expect(t.loads.map((load) => load.draft)).toEqual([{ type: 'm3u', name: 'Home', url: 'https://lists.example/tv.m3u', epgUrls: [] }]);
+    expect(t.loads.map((load) => load.draft)).toEqual([{ type: 'm3u', name: 'Home', named: true, url: 'https://lists.example/tv.m3u', epgUrls: [] }]);
     t.loads[0]!.ok({ live: 2, movies: 0, series: 0, askPin: true });
     await flush();
     t.ask(1, { k: 'add', n: 8, payload: { v: 1, source: { type: 'xtream', server: 'http://panel.example', username: 'ali', password: 'nope' } } });

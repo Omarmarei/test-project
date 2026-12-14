@@ -1,7 +1,7 @@
 import type { FileFeed, PairFileFailure } from '@lablo/data/client';
 import type { PairPayload, PairStatus } from '@lablo/protocol';
 import type { FormValues, SourceDraft } from '../onboarding/form';
-import { checkForm, normalizeLink } from '../onboarding/form';
+import { checkForm, isNamed, normalizeLink } from '../onboarding/form';
 import type { LoadErrorCode } from '../onboarding/loader';
 import { LoadError } from '../onboarding/loader';
 
@@ -39,16 +39,17 @@ export function pairDraft(payload: PairPayload, parts: FileParts): SourceDraft |
   }
   const name = payload.name === undefined ? '' : payload.name;
   if (source.type === 'm3u-file') {
-    const named = name.trim();
-    return { type: 'm3u-file', name: named === '' ? parts.name : named, epgUrls: urls, file: parts.file };
+    const given = name.trim();
+    return { type: 'm3u-file', name: given === '' ? parts.name : given, named: given !== '', epgUrls: urls, file: parts.file };
   }
   const values: FormValues =
     source.type === 'xtream' ? { server: source.server, username: source.username, password: source.password, name } : { playlist: source.url, name };
   const draft = checkForm(source.type, values).draft;
   if (draft === null) return null;
+  // (`named`: the phone sent a name, S8: else the titles say "your source".)
   return draft.type === 'xtream'
-    ? { type: 'xtream', name: draft.name, account: draft.account, epgUrls: urls }
-    : { type: 'm3u', name: draft.name, url: draft.url, epgUrls: urls };
+    ? { type: 'xtream', name: draft.name, named: isNamed(draft), account: draft.account, epgUrls: urls }
+    : { type: 'm3u', name: draft.name, named: isNamed(draft), url: draft.url, epgUrls: urls };
 }
 
 /**

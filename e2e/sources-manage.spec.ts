@@ -7,6 +7,7 @@ import { P, U, listen, mock } from '../apps/mock-provider/test/helpers';
 import { AR } from '../apps/tv/src/i18n/ar';
 import { ENGLISH } from '../apps/tv/src/i18n/english';
 import { stripIsolates } from '../packages/core/src/bidi';
+import { SETTINGS_LOAD, loadSeen, recordLoad } from './load-looks';
 import { addXtreamAndWatch, settled, trackErrors } from './onboard';
 import { openSources } from './pairing-steps';
 import { restartWith } from './profile-edit';
@@ -309,7 +310,12 @@ for (const { locale, language } of [
       await expect(page.getByTestId('source-add-failed')).toHaveAttribute('data-code', 'auth');
       if (words !== null) expect(await text(page.getByTestId('source-add-failed'))).toContain(stripIsolates(words['error.auth']));
       await shoot(page, `sources-add-failed-${locale}`);
+      // A refused login: "Edit details" leads, focused and primary (S8, step 96g2).
       await remote.expectFocus('source-add/actions/0');
+      await expect(page.getByTestId('source-add-edit')).toHaveClass(/z-button--primary/);
+      // The title says it, the line under it says why (no name typed: "your source").
+      if (locale === 'en-US') await expect(page.getByTestId('source-add-title')).toHaveText("Couldn't add your source");
+      await expect(page.getByTestId('source-add-retry')).toHaveClass(/z-button--secondary/);
       await remote.press('OK');
       await expect(add).toHaveAttribute('data-view', 'form');
       await expect(page.getByTestId('source-add-username').locator('input')).toHaveValue(U);
@@ -322,16 +328,28 @@ for (const { locale, language } of [
       await remote.expectFocus('source-add/fields/3');
       await remote.go('DOWN', 'source-add/fields/4');
       await remote.go('DOWN', 'source-add/actions/0');
+      await recordLoad(page, SETTINGS_LOAD);
       await remote.press('OK');
       const add = page.getByTestId('source-add');
       await expect(add).toHaveAttribute('data-view', 'done', { timeout: 30_000 });
+      // S9 (step 96g3): the guide's bar moves while its length is unknown, never sits empty, and
+      // "Big lists can take a minute." shows in both long phases. (No programme count here: the
+      // panel's guide is the first source's, stored and not due, so nothing is read; onboarding.spec
+      // counts them.)
+      const seen = await loadSeen(page);
+      expect(seen.phases).toEqual(expect.arrayContaining(['download', 'guide']));
+      expect(seen.looks).toEqual(expect.arrayContaining(['download:slow', 'guide:moving', 'guide:slow']));
+      expect(seen.looks).not.toContain('guide:empty');
       expect(Number(await page.getByTestId('source-add-live').getAttribute('data-n'))).toBeGreaterThan(0);
-      await inSafeArea(page.getByTestId('source-add-done'));
+      await inSafeArea(page.getByTestId('source-add-result'));
       await shoot(page, `sources-add-done-${locale}`);
-      // The mock's 18+ group is locked and no PIN is set: "Set a PIN" or "Later".
+      // The mock's 18+ group is locked and no PIN is set: "Done" first and focused, then "Set a
+      // PIN now" (step 96g1, U2), so OK closes the form.
       await remote.expectFocus('source-add/actions/0');
       await expect(page.getByTestId('source-add-pin-note')).toBeVisible();
-      await remote.go(next, 'source-add/actions/1');
+      await expect(page.getByTestId('source-add-done')).toHaveClass(/z-button--primary/);
+      await expect(page.getByTestId('source-add-pin')).toHaveClass(/z-button--secondary/);
+      if (words !== null) expect(await text(page.getByTestId('source-add-pin'))).toBe(words['done.setPin']);
       await remote.press('OK');
       // Back on the sources screen, on the button that opened the form; the list is a key down.
       await remote.expectFocus('sources/header/1');

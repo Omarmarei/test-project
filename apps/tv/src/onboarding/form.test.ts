@@ -75,6 +75,8 @@ describe('checkForm (before anything is fetched)', () => {
       draft: {
         type: 'xtream',
         name: 'provider.example',
+        // No name typed (S8, step 96g2): the titles say "your source".
+        named: false,
         account: { base: 'http://provider.example:8080', username: 'user1', password: 'secret' },
         epgUrls: [],
       },
@@ -83,7 +85,9 @@ describe('checkForm (before anything is fetched)', () => {
 
   it('takes a pasted panel link as the server, and the name and guide given', () => {
     const checked = checkForm('xtream', { ...xtream, server: 'http://Provider.Example:8080/player_api.php?username=a&password=b', epg: 'provider.example/xmltv.php', name: '  Home  ' });
-    expect(checked.draft).toMatchObject({ name: 'Home', account: { base: 'http://provider.example:8080' }, epgUrls: ['http://provider.example/xmltv.php'] });
+    expect(checked.draft).toMatchObject({ name: 'Home', named: true, account: { base: 'http://provider.example:8080' }, epgUrls: ['http://provider.example/xmltv.php'] });
+    // Spaces alone are no name.
+    expect(checkForm('xtream', { ...xtream, name: '   ' }).draft).toMatchObject({ name: 'provider.example', named: false });
   });
 
   it.each([
@@ -110,7 +114,7 @@ describe('checkForm (before anything is fetched)', () => {
     expect(checkForm('m3u', {}).problems).toEqual({ playlist: 'required' });
     expect(checkForm('m3u', { playlist: 'provider.example/list.m3u' })).toEqual({
       problems: {},
-      draft: { type: 'm3u', name: 'provider.example', url: 'http://provider.example/list.m3u', epgUrls: [] },
+      draft: { type: 'm3u', name: 'provider.example', named: false, url: 'http://provider.example/list.m3u', epgUrls: [] },
     });
     expect(checkForm('m3u', { playlist: 'https://p.example/a b.m3u' }).problems).toEqual({ playlist: 'spaces' });
   });

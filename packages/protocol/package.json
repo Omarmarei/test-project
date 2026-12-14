@@ -25,7 +25,8 @@
     "./relay-frames": "./src/relay-frames.ts",
     "./sync": "./src/sync.ts",
     "./sync-limits": "./src/sync-limits.ts",
-    "./tv-id": "./src/tv-id.ts"
+    "./tv-id": "./src/tv-id.ts",
+    "./mark": "./src/mark.ts"
   },
   "scripts": {
     "typecheck": "tsc --noEmit -p tsconfig.json"

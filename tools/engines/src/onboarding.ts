@@ -104,7 +104,7 @@ export function playlistLink(check: Pick<DataCheck, 'file'>): string {
 export const SOURCE_NAME = new URL(FIXTURE_ORIGIN).hostname;
 
 /** The boxes and labels of `layout()` in e2e/onboarding.spec.ts (test/engines-onboarding.test.ts keeps them equal). */
-export const LAYOUT_BOXES = '.z-button, .onboarding__type, .z-field, .z-progress, .z-spinner, .onboarding__title, .onboarding__text, .onboarding__note, .onboarding__counts';
+export const LAYOUT_BOXES = '.z-button, .onboarding__type, .z-field, .z-progress, .z-spinner, .onboarding__title, .onboarding__text, .onboarding__note, .onboarding__counts, .onboarding__steps, .onboarding__mark';
 export const LAYOUT_LABELS = '.z-button__label, .onboarding__type-label, .onboarding__title, .z-field__label, .z-field__note';
 
 /** The city picker's boxes and labels (step 69e1w; apps/tv cities/city-picker.css): the field, the title, each city's row; a name cut. */

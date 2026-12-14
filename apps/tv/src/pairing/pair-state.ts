@@ -8,6 +8,7 @@ import type { Navigator, Screen, ZoneSpec } from '@lablo/ui';
 import type { PairSession } from '../data/engine';
 import type { Refusal } from '../gate/gate-state';
 import type { SourceDraft } from '../onboarding/form';
+import { failedLead } from '../onboarding/load-text';
 import type { LoadErrorCode, LoadHandle, LoadProgress, LoadResult, SourceLoader } from '../onboarding/loader';
 import { LoadError } from '../onboarding/loader';
 import { fileError, pairDraft, statusFor } from './pair-draft';
@@ -82,19 +83,31 @@ export type PairMatch = (source: SourceDraft) => boolean | Promise<boolean>;
 
 export type PairViewKind = PairView['kind'];
 
-/** The buttons of each view, in screen order (`set-pin` and `later`: the done view's prompt, step 38c3). */
-export type PairAction = 'cancel' | 'retry-code' | 'new-code' | 'retry-load' | 'close' | 'set-pin' | 'later';
+/** The buttons of each view, in screen order (`set-pin`: the done view's prompt, step 38c3). */
+export type PairAction = 'cancel' | 'retry-code' | 'new-code' | 'retry-load' | 'close' | 'set-pin';
 
 /**
  * The buttons of a view; `file`: the source is the phone's file, which can't be fetched again;
- * `pin`: the done view offers "Set a PIN" (step 38c3).
+ * `pin`: the done view offers "Set a PIN now" after "Done" (step 38c3; second since step 96g1, U2,
+ * so OK on a done view always closes it).
  */
 export function pairActions(kind: PairViewKind, file = false, pin = false): readonly PairAction[] {
   if (kind === 'unavailable') return ['retry-code'];
   if (kind === 'ended' || kind === 'mismatch') return ['new-code'];
   if (kind === 'failed' || kind === 'refused') return file ? ['new-code'] : ['new-code', 'retry-load'];
-  if (kind === 'done') return pin ? ['set-pin', 'later'] : ['close'];
+  if (kind === 'done') return pin ? ['close', 'set-pin'] : ['close'];
   return ['cancel'];
+}
+
+/**
+ * The index of the view's primary button, which the view focuses: the last, but "Done" before the
+ * done view's "Set a PIN now" (step 96g1), and on a failed view "Try again" only when a second try
+ * may work, else "Show a new code" (S8, step 96g2, `failedLead`; a phone file has no "Try again").
+ */
+export function pairLead(view: PairView, file = false, pin = false): number {
+  if (view.kind === 'done') return 0;
+  if (view.kind === 'failed' || view.kind === 'refused') return file ? 0 : failedLead(view.kind === 'refused' ? 'refused' : view.code);
+  return pairActions(view.kind, file, pin).length - 1;
 }
 
 /** The view is the done view and offers "Set a PIN" (step 38c3): the source brought locked groups, no PIN is set, and the app gives the pad. */
@@ -198,8 +211,10 @@ export function createPairing(options: PairingOptions): Pairing {
     const before = view.peek().kind;
     view.value = next;
     if (screen !== null && screen.open && before !== next.kind) {
-      screen.update(actionsZone(next.kind, isFile(), asksPin(next, setPin !== undefined)));
-      screen.focus('actions', 0);
+      const pin = asksPin(next, setPin !== undefined);
+      screen.update(actionsZone(next.kind, isFile(), pin));
+      // A failed view focuses its lead (S8, step 96g2); the others their first button.
+      screen.focus('actions', next.kind === 'failed' || next.kind === 'refused' ? pairLead(next, isFile(), pin) : 0);
     }
   };
 
@@ -456,7 +471,7 @@ export function createPairing(options: PairingOptions): Pairing {
   const select = (index: number): void => {
     const shown = view.peek();
     const action = pairActions(shown.kind, isFile(), asksPin(shown, setPin !== undefined))[index];
-    if (action === 'cancel' || action === 'close' || action === 'later') {
+    if (action === 'cancel' || action === 'close') {
       cancelLoad();
       nav.pop();
     } else if (action === 'set-pin') {

@@ -269,6 +269,17 @@ describe('ProgressBar', () => {
     const media = expand(ProgressBar({ value: 2, media: true, size: 's', class: 'x' }));
     expect(media.props).toMatchObject({ class: 'z-progress z-progress--s x', dir: 'ltr', 'aria-valuenow': 100 });
     expect((media.children[0] as El).props.style).toEqual({ width: '100%' });
+    expect(plain.props.class).not.toContain('is-indeterminate');
+  });
+
+  it('is indeterminate with no value (S9, step 96g3): no aria-valuenow, no width, the class that pulses', () => {
+    const unknown = expand(ProgressBar({ value: null, label: 'Loading the guide', testId: 'p' }));
+    expect(unknown.props).toMatchObject({ class: 'z-progress z-progress--m is-indeterminate', role: 'progressbar', 'aria-label': 'Loading the guide', 'data-testid': 'p' });
+    expect(unknown.props['aria-valuenow']).toBeUndefined();
+    expect((unknown.children[0] as El).props).toMatchObject({ class: 'z-progress__fill', style: undefined });
+    // Zero is a known value: an empty bar, not a moving one.
+    const empty = expand(ProgressBar({ value: 0, class: 'x' }));
+    expect(empty.props).toMatchObject({ class: 'z-progress z-progress--m x', 'aria-valuenow': 0 });
   });
 });
 

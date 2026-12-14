@@ -213,7 +213,7 @@ test('from Settings in Arabic: an M3U link and its guide reach the TV through th
     await expect(page.getByTestId('pair-title')).toHaveText('كل شيء جاهز');
     await shoot(page, 'pair-api-done-ar');
 
-    await closeDone(remote, 'ar');
+    await closeDone(remote);
     await remote.expectFocus('sources/header/0');
     await expect(page.getByTestId('sources')).toHaveAttribute('data-count', '2');
     const kept = await storedProfile(page);
@@ -241,8 +241,10 @@ test('one screen, a new code each time: a wrong password, an expired account and
     const first = await apiCode(page, front);
     await phoneSends(front.origin, first, xtream(U, 'wrong-password', 'Wrong'));
     await failsWith(page, front, first, 'auth', 'auth_failed');
-    await expect(page.getByTestId('pair-error')).toHaveText("The provider didn't accept this username and password.");
+    await expect(page.getByTestId('pair-error')).toHaveText("The provider didn't accept this username and password. Check them against your provider's message; capital letters matter.");
+    // A refused login: "Show a new code" leads (S8, step 96g2).
     await remote.expectFocus('pair/actions/0');
+    await expect(page.getByTestId('pair-action-0')).toHaveClass(/z-button--primary/);
 
     await remote.press('OK');
     const second = await apiCode(page, front);
@@ -401,7 +403,7 @@ test('onboarding by phone with an M3U file through the real API; a changed file 
     expect((await fetch(front.origin + gets[1]!.path)).status).toBe(404);
 
     // Replaced under its id: one source, the same id, name and date added.
-    await closeDone(remote, 'en');
+    await closeDone(remote);
     await remote.expectFocus('sources/header/0');
     await expect(page.getByTestId('sources')).toHaveAttribute('data-count', '1');
     expect((await storedProfile(page))?.sources).toEqual([{ id: 's1', type: 'm3u-file', name: 'Phone file', added }]);

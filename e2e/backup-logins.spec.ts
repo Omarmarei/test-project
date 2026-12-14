@@ -149,7 +149,7 @@ const SAYS = {
     rowName: 'Include logins and links',
     out: 'Logins and links stay on this TV: after a restore, you type them again.',
     needs: 'Needs its login again',
-    refused: "The provider didn't accept this username and password.",
+    refused: "The provider didn't accept this username and password. Check them against your provider's message; capital letters matter.",
   },
   ar: {
     locale: 'ar-SA',
