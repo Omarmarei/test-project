@@ -1348,6 +1348,31 @@ describe('the settings screen', () => {
     expect(hosted.follows!.details).not.toBeNull();
   });
 
+  it('opens "My teams" from its row by name (step 96i2, a tip\'s "Show me"): Back lands on the row; a row not listed opens the list alone', async () => {
+    const t = setup();
+    const follows = {
+      profile: vi.fn(() => Promise.resolve({ doc: { ...emptyProfile(), follows: [] }, newer: false, migratedFrom: null })),
+      editProfile: vi.fn(() => Promise.resolve(true)),
+      guideMatches: vi.fn(() => Promise.resolve([])),
+      itemsByKey: vi.fn(() => Promise.resolve([])),
+      programme: vi.fn(() => Promise.resolve(null)),
+    };
+    const base = { nav: t.nav, engine: t.engine, refreshNow: t.refresh.refreshNow, offsetChanged: t.offsetChanged, platform: { textKey: () => null, onSoftKeyboard: () => () => undefined } };
+    const settings = createSettings({ ...base, reminders: { list: signal([]), remove: vi.fn(() => true) }, follows: { engine: follows } });
+    settings.openItem('follows');
+    expect(t.nav.top.id).toBe(FOLLOWS_SCREEN);
+    await flush();
+    await t.press('BACK');
+    expect(t.at()).toBe('settings · items 5');
+    await t.press('BACK');
+    expect(t.at()).toBe('live · channels 0');
+    settings.dispose();
+    const bare = createSettings(base);
+    bare.openItem('follows');
+    expect(t.at()).toBe('settings · items 0');
+    bare.dispose();
+  });
+
   it('lists "Licence" while the licence is a trial, a licence or locked (step 72b), on top in the trial or the lock and in "This TV" once bought (step 96d, T3), worked out at each opening; OK opens main\'s page', async () => {
     const t = setup();
     const platform = { textKey: () => null, onSoftKeyboard: () => () => undefined };
@@ -1682,7 +1707,7 @@ describe('the settings screen', () => {
         platform: { textKey: () => null, onSoftKeyboard: () => () => undefined },
         ...(backup === undefined ? {} : { backup }),
       });
-      settings.openSources();
+      settings.openItem('sources');
       expect(t.nav.top.id).toBe('sources');
       await flush();
       expect(settings.sources.status.value).toBe('ready');
@@ -1705,7 +1730,7 @@ describe('the settings screen', () => {
       offsetChanged: t.offsetChanged,
       platform: { textKey: () => null, onSoftKeyboard: () => () => undefined },
     });
-    settings.openGuides();
+    settings.openItem('guides');
     expect(t.nav.top.id).toBe('guides');
     await flush();
     expect(settings.guides.status.value).toBe('ready');
@@ -1731,7 +1756,7 @@ describe('the settings screen', () => {
       find: t.find,
       refreshSource,
     });
-    settings.openSources();
+    settings.openItem('sources');
     await flush();
     expect(settings.sources.rows.value.map((r) => [r.id, r.needs])).toEqual([['s1', 'login']]);
     await t.press('OK');

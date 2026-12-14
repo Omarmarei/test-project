@@ -1004,6 +1004,7 @@ export const WORDS = {
       capability: 'Capabilities',
       crash: 'Crash',
       funnel: 'Setup step',
+      tip: 'Tip',
     },
     details: {
       app_start: (tier: string, ms: number, catalog: string): string => `${tier} tier, cold start ${ms} ms, ${catalog} items`,
@@ -1015,6 +1016,7 @@ export const WORDS = {
       capability: (model: string, firmware: string, chromium: number | null): string => `${model}, ${firmware}, Chromium ${chromium ?? '?'}`,
       crash: (where: string): string => `in the ${where} thread:`,
       funnel: (step: string): string => step,
+      tip: (id: string, answer: string): string => `${id}: ${answer}`,
     },
     probesHeading: 'Probes',
     noProbes: 'No probes.',

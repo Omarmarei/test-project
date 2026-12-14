@@ -1,0 +1,39 @@
+/*
+ * The key strip (RELAY step 96i4, docs/design/ux-pass.md L2): one line, centred at the bottom of
+ * the safe area, where a TV's key hints sit. At the top it would half-cover the header row's
+ * buttons (leg 577's shot); at the bottom it covers at most the lower edge of the list's last row
+ * for its 8 s. A strip shown with the player's bar up (ux-pass W1) places itself above that bar
+ * with a modifier of its own. At z-index 15 like the helper's mark: over #app (1: every screen,
+ * the player's parts and the app's own dialogs) and the stage (0), under the gate (20) and the
+ * alerts (25). Nothing in it takes the pointer. An opaque pill (nothing under it shows through),
+ * one line, cut with an ellipsis past 1200 px. Physical properties: left and right are equal, so
+ * postcss-rtlcss has nothing to mirror. No flex `gap` (Chromium 68).
+ */
+.tip-strip {
+  position: fixed;
+  bottom: var(--safe-y);
+  left: var(--safe-x);
+  right: var(--safe-x);
+  z-index: 15;
+  /* A centred flex row: an inline-block line would leave its baseline's gap under it. */
+  display: flex;
+  justify-content: center;
+  pointer-events: none;
+}
+
+.tip-strip__line {
+  box-sizing: border-box;
+  min-width: 0;
+  max-width: 1200px;
+  margin: 0;
+  padding: var(--space-2) var(--space-5);
+  background: var(--color-surface-raised);
+  border: 2px solid var(--color-border);
+  border-radius: var(--radius-l);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-size: var(--font-size-label);
+  line-height: var(--line-height-label);
+  font-weight: var(--font-weight-bold);
+}

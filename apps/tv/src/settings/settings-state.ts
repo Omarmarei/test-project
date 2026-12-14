@@ -22,7 +22,7 @@ import type { Mapping, MappingEngine } from './mapping-state';
 import { MAPPING_SCREEN, createMapping } from './mapping-state';
 import type { ParentalAsk, ParentalPage, ParentalPageEngine } from './parental-page';
 import { PARENTAL_SCREENS, createParentalPage } from './parental-page';
-import type { PlayerSettings, PlayerSettingsOptions } from './player-settings';
+import type { PlayerSettings, PlayerSettingsOptions, PlayerSettingsRow } from './player-settings';
 import type { RemindersHost, RemindersPage } from './reminders-page';
 import { REMINDER_SCREENS, createRemindersPage } from './reminders-page';
 import type { HelpersEngine, HelpersPage } from './helpers-page';
@@ -222,10 +222,13 @@ export interface Settings {
   readonly list: Screen | null;
   /** Opens the settings screen. */
   open(): void;
-  /** Opens the settings screen on its "Sources" row, then the sources screen over it ("Welcome back"'s end, step 32d4b). */
-  openSources(): void;
-  /** Opens the settings screen, then the guides screen over it ("Welcome back"'s end, step 32d4c). */
-  openGuides(): void;
+  /**
+   * Opens the settings screen on `item`'s row, then its page over it, so Back lands on the row
+   * ("Welcome back"'s end: Sources, step 32d4b, or Guides, 32d4c; a tip's "Show me", step 96i2).
+   * A row not listed now opens the list alone. `row`: "Player"'s page opens on that row ("Sleep
+   * timer", the "Still watching?" tip's "Show me", step 96i3).
+   */
+  openItem(item: SettingsItem, row?: PlayerSettingsRow): void;
   dispose(): void;
 }
 
@@ -336,34 +339,38 @@ export function createSettings(options: SettingsOptions): Settings {
       zones: [{ kind: 'list', id: 'items', axis: 'vertical', count: items.length, visible: settingsVisible(items) }],
       onSelect: (focus) => {
         const item = items[focus.index];
-        if (item === 'guides') guides.open();
-        else if (item === 'sources') sources.open();
-        else if (item === 'backup') backup?.open();
-        else if (item === 'telemetry') telemetry?.press();
-        else if (item === 'report') report?.press();
-        else if (item === 'connection') connection?.open();
-        else if (item === 'help') help.open();
-        else if (item === 'about') about.open();
-        else if (item === 'groups') groups.open();
-        else if (item === 'channels') channels.open();
-        else if (item === 'parental') parental?.open();
-        else if (item === 'player') player?.open();
-        else if (item === 'appearance') player?.openAppearance();
-        else if (item === 'language') language?.open();
-        else if (item === 'reminders') reminders?.open();
-        else if (item === 'follows') follows?.open();
-        else if (item === 'prayer') prayer?.open();
-        else if (item === 'licence') licence?.open();
-        else if (item === 'remote') remote?.open();
-        else if (item === 'helpers') helpers?.open();
-        else if (item === 'viewers') viewers?.open();
-        else if (item === 'viewerList') viewerList?.open();
+        if (item !== undefined) choose(item);
       },
     });
     // The usage reports' row shows the stored switch, read again at each opening.
     telemetry?.read();
     // The report's row starts again: a code shown at the last opening is gone.
     report?.opened();
+  };
+  /** Opens `item`'s page (its row's OK). */
+  const choose = (item: SettingsItem, row?: PlayerSettingsRow): void => {
+    if (item === 'guides') guides.open();
+    else if (item === 'sources') sources.open();
+    else if (item === 'backup') backup?.open();
+    else if (item === 'telemetry') telemetry?.press();
+    else if (item === 'report') report?.press();
+    else if (item === 'connection') connection?.open();
+    else if (item === 'help') help.open();
+    else if (item === 'about') about.open();
+    else if (item === 'groups') groups.open();
+    else if (item === 'channels') channels.open();
+    else if (item === 'parental') parental?.open();
+    else if (item === 'player') player?.open(row);
+    else if (item === 'appearance') player?.openAppearance();
+    else if (item === 'language') language?.open();
+    else if (item === 'reminders') reminders?.open();
+    else if (item === 'follows') follows?.open();
+    else if (item === 'prayer') prayer?.open();
+    else if (item === 'licence') licence?.open();
+    else if (item === 'remote') remote?.open();
+    else if (item === 'helpers') helpers?.open();
+    else if (item === 'viewers') viewers?.open();
+    else if (item === 'viewerList') viewerList?.open();
   };
   return {
     guides,
@@ -394,17 +401,14 @@ export function createSettings(options: SettingsOptions): Settings {
       return list;
     },
     open,
-    openSources(): void {
+    openItem(item, row): void {
       open();
-      // Back from the sources screen lands on its row.
-      nav.top.focus('items', items.indexOf('sources'));
-      sources.open();
-    },
-    openGuides(): void {
-      open();
-      // Back from the guides screen lands on its row.
-      nav.top.focus('items', items.indexOf('guides'));
-      guides.open();
+      const index = items.indexOf(item);
+      // A row not listed now (its feature off): the list alone.
+      if (index === -1) return;
+      // Back from the page lands on its row.
+      nav.top.focus('items', index);
+      choose(item, row);
     },
     dispose: () => {
       guides.dispose();

@@ -14,6 +14,8 @@ import { createGallery } from '../gallery/gallery-state';
 import { GuideGalleryApp } from '../gallery/GuideGalleryApp';
 import { createGuideGallery } from '../gallery/guide-gallery';
 import { KEY_HELP } from '../platform';
+import type { WhatsNewEntry } from '../tips/whats-new';
+import { whatsNewFixture as fixtureFor } from '../tips/whats-new';
 // Last, so the hello screen's CSS comes after @lablo/ui's (tokens, fonts, components) in app.css and in dev.
 import './dev-screens.css';
 
@@ -40,6 +42,15 @@ export interface DevScreenContext {
   readonly configRequest: HelloConfig['request'];
   /** Remote keys are being pressed (a running refresh pauses). */
   readonly busy: ReadonlySignal<boolean>;
+}
+
+/**
+ * "What's new"'s test entry (RELAY step 96i5): `?whatsNew=fixture` gives this build's version a card
+ * (../tips/whats-new.ts's `whatsNewFixture`), so e2e/tips.spec.ts sees the card before any update
+ * has an entry. The store build's stand-in answers null.
+ */
+export function whatsNewFixture(search: string): WhatsNewEntry | null {
+  return new URLSearchParams(search).get('whatsNew') === 'fixture' ? fixtureFor(__APP_VERSION__) : null;
 }
 
 /** Shows `screen` into `into` when it is a developer screen, and answers whether it was one. */

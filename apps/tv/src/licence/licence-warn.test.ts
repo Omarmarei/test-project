@@ -96,6 +96,9 @@ function harness(warned: TrialWarned | null | 'fails' | 'held' = null) {
   const marks: TrialWarned[] = [];
   let stored = warned;
   let buys = 0;
+  let claims = 0;
+  /** The claims and the first look's end, in order (step 96i5). */
+  const events: string[] = [];
   let clock = NOW;
   const stop = startTrialWarn({
     view: licence,
@@ -137,6 +140,13 @@ function harness(warned: TrialWarned | null | 'fails' | 'held' = null) {
     buy: () => {
       buys += 1;
     },
+    claim: () => {
+      claims += 1;
+      events.push('claim');
+    },
+    settled: () => {
+      events.push('settled');
+    },
     clock: () => clock,
   });
   return {
@@ -146,6 +156,8 @@ function harness(warned: TrialWarned | null | 'fails' | 'held' = null) {
     marks,
     stop,
     buys: () => buys,
+    claims: () => claims,
+    events,
     reads: () => reads,
     release: () => release(),
     at: (ms: number) => {
@@ -175,6 +187,59 @@ describe('startTrialWarn (RELAY step 96h2)', () => {
     await settle();
     expect(t.marks).toEqual([{ ends: endsIn(6), bucket: 7 }]);
     expect(t.buys()).toBe(0);
+  });
+
+  it("takes the start's one tip with each card it asks for, and only then (step 96i1)", async () => {
+    const t = harness();
+    t.licence.value = trial(20);
+    await settle();
+    expect(t.claims()).toBe(0);
+    t.lifecycle('visible');
+    t.licence.value = trial(6);
+    await settle();
+    expect(t.shown).toHaveLength(1);
+    expect(t.claims()).toBe(1);
+    t.shown[0]!.answer('later');
+    await settle();
+    t.lifecycle('visible');
+    await settle();
+    expect(t.shown).toHaveLength(1);
+    expect(t.claims()).toBe(1);
+  });
+
+  it("tells the start's first look's end once (step 96i5): after its card's claim, with no warning or a failed read; not while the player holds the look", async () => {
+    const card = harness();
+    await settle();
+    expect(card.events).toEqual([]);
+    card.licence.value = trial(6);
+    await settle();
+    expect(card.events).toEqual(['claim', 'settled']);
+    card.shown[0]!.answer('later');
+    await settle();
+    card.lifecycle('visible');
+    await settle();
+    expect(card.events).toEqual(['claim', 'settled']);
+    const licensed = harness();
+    licensed.licence.value = view('licensed');
+    await settle();
+    expect(licensed.events).toEqual(['settled']);
+    const failed = harness('fails');
+    failed.licence.value = trial(6);
+    await settle();
+    expect(failed.events).toEqual(['settled']);
+    // The read answers once the player opened: the look waits for it to close, and so does its end.
+    const held = harness('held');
+    held.licence.value = trial(6);
+    await settle();
+    held.playing.value = true;
+    held.release();
+    await settle();
+    expect(held.events).toEqual([]);
+    held.playing.value = false;
+    await settle();
+    held.release();
+    await settle();
+    expect(held.events).toEqual(['claim', 'settled']);
   });
 
   it('opens the Buy screen on Buy, and marks it too', async () => {

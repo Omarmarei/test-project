@@ -30,6 +30,9 @@ class FakeKeyboard implements ScreenKeyboard {
   dismiss(): void {
     this.end('close');
   }
+  subscribe(): () => void {
+    return () => undefined;
+  }
 }
 
 class FakeInput implements EditableLike {

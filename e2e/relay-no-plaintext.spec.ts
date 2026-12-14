@@ -4,6 +4,7 @@ import { devices, expect, test } from '@playwright/test';
 import type { MockServer } from '../apps/mock-provider/src/server';
 import { P, U, listen, mock } from '../apps/mock-provider/test/helpers';
 import { t as phoneSay } from '../apps/web/src/phone/catalog';
+import { answerTip } from './alerts';
 import type { ApiFront } from './api-front';
 import { startApiFront } from './api-front';
 import { leaks } from './no-plaintext';
@@ -167,6 +168,9 @@ for (const { locale, tag, via } of [
 
         await test.step("the pad takes the TV to its search field; the phone's box types there", async () => {
           await tap('BACK');
+          await remote.expectFocus(settingsRow('remote'));
+          // "Trusted phones"' tip once the remote screen closed (step 96i3): "Not now" from the phone.
+          await answerTip(page, 'helper-after-remote', () => tap('BACK'));
           await remote.expectFocus(settingsRow('remote'));
           await tap('BACK');
           await remote.expectFocus('live/header/5');

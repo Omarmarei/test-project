@@ -27,7 +27,7 @@
  * `telemetry`, step 33b1; `favouriteLists`, `hiddenGroups` and `groupOrder`, step 35a;
  * `channelEdits` and `cleanNames`, step 36a; `PlayerMemoryDoc.audioLang` and `subtitleLang`,
  * step 38d3; `PlayerMemoryDoc.options`, step 39a; `reminders`, step 68a; `follows`, step 68d1;
- * `prayer`, step 69e1; `hijri`, step 69f2; `prayerOff`, step 69h; `trialWarned`, step 96h2).
+ * `prayer`, step 69e1; `hijri`, step 69f2; `prayerOff`, step 69h; `trialWarned`, step 96h2; `tipsShown`, step 96i1).
  */
 
 import type { CatalogItem, ContentKey, ContentKind, EpgOverride, XtreamAccount } from '@lablo/core';
@@ -46,6 +46,7 @@ import type { HijriDoc } from './hijri';
 import { applyHijri } from './hijri';
 import type { TrialWarnedDoc } from './trial-warned';
 import { applyTrialWarned } from './trial-warned';
+import { applyTip } from './tips';
 import type { FavouriteChange, GroupChange } from './favourite-edits';
 import { applyFavouriteChange, applyGroupChange } from './favourite-edits';
 import type { FavouriteList, GroupRef } from './favourite-lists';
@@ -418,6 +419,12 @@ export type ProfileV10 = Omit<ProfileV9, 'v'> & {
    * documents written before it need no migration; no field until the first warning.
    */
   trialWarned?: TrialWarnedDoc;
+  /**
+   * The tips shown on this TV (step 96i1, tips.ts): ids, oldest first, the latest `MAX_TIPS`. One
+   * household list (viewers share it), the TV's own (no sync section). Optional, so version 10
+   * documents written before it need no migration; no field until the first tip.
+   */
+  tipsShown?: string[];
 };
 
 /** The current profile shape. */
@@ -634,6 +641,8 @@ export type ProfileEdit =
   | { kind: 'prayerOff'; off: boolean }
   /** The trial's warning shown (step 96h2, trial-warned.ts): a new end, or a smaller bucket for the same end; anything else writes nothing. */
   | { kind: 'trialWarned'; ends: number; bucket: number }
+  /** A tip showed (step 96i1, tips.ts): its id joins `tipsShown`. One that isn't a tip's id, or is there already, changes nothing. */
+  | { kind: 'tip'; id: string }
   /**
    * A change to the viewers themselves (step 81d1, viewers.ts' `applyViewerChange`). The query
    * worker applies it to the stored document, never `applyProfileEdit` (which answers `null`):
@@ -999,6 +1008,10 @@ export function applyProfileEdit(doc: ProfileDoc, edit: ProfileEdit, caps: Viewe
   if (edit.kind === 'trialWarned') {
     const warned = applyTrialWarned(doc, { ends: edit.ends, bucket: edit.bucket });
     return warned === undefined ? null : { ...doc, trialWarned: warned };
+  }
+  if (edit.kind === 'tip') {
+    const tipsShown = applyTip(doc, edit.id);
+    return tipsShown === undefined ? null : { ...doc, tipsShown };
   }
   if (edit.kind === 'cleanNames') {
     if (typeof edit.on !== 'boolean' || edit.on === (doc.cleanNames === true)) return null;

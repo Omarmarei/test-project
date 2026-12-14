@@ -144,6 +144,10 @@ for (const { locale, tag } of [
     await expect(remind).toHaveText(says.unremind);
     await expect.poll(() => stored(page)).toEqual([firstId]);
     await remote.go('BACK', 'guide/grid/0');
+    // The start's first reminder: "My teams"' tip once the dialog closed (step 96i2, tips.spec.ts); BACK answers "Not now".
+    await expectShown(page, 'tip-follow-after-reminder');
+    await remote.press('BACK');
+    await expectShown(page, '');
 
     // The programme after it gets one too.
     await remote.press(forward);

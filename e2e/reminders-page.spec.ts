@@ -4,7 +4,7 @@ import type { Page } from '@playwright/test';
 import { expect, test } from '@playwright/test';
 import type { MockServer } from '../apps/mock-provider/src/server';
 import { P, U, listen, mock } from '../apps/mock-provider/test/helpers';
-import { expectShown, shownAlert } from './alerts';
+import { answerTip, expectShown, shownAlert } from './alerts';
 import type { Grid } from './guide-grid';
 import { focused, readGrid as readAny } from './guide-grid';
 import { ordered } from './live-rows';
@@ -111,6 +111,8 @@ for (const { locale, tag } of [
     await remote.press('OK');
     await expect(body).toHaveAttribute('data-reminded', 'true');
     await remote.go('BACK', 'guide/grid/0');
+    // The start's first reminder: "My teams"' tip once its dialog closed (step 96i2), BACK says "Not now".
+    await answerTip(page, 'follow-after-reminder', () => remote.press('BACK'));
     await remote.press(forward);
     await expect.poll(async () => (await readGrid(page)).time).toBe(first.end);
     const second = focused(await readGrid(page));

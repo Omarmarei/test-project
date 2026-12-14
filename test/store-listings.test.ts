@@ -2,6 +2,14 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { LICENCE_TERMS } from '../packages/protocol/src/legal-common';
+import { appI18n } from '../apps/tv/src/i18n';
+import { AR } from '../apps/tv/src/i18n/ar';
+import { EN_TIPS } from '../apps/tv/src/i18n/en-tips';
+import { ES } from '../apps/tv/src/i18n/es';
+import { FR } from '../apps/tv/src/i18n/fr';
+import { openTips } from '../apps/tv/src/tips/tips';
+import type { WhatsNewEntry } from '../apps/tv/src/tips/whats-new';
+import { WHATS_NEW, whatsNewEntry, whatsNewFixture } from '../apps/tv/src/tips/whats-new';
 
 /**
  * The store listings' paid paragraph (RELAY step 85b). Lablo is a paid app (PLAN-2 §2), so no
@@ -16,9 +24,15 @@ import { LICENCE_TERMS } from '../packages/protocol/src/legal-common';
  * off), so they sit together at the end, where a store's copy can drop them as one block. Each long
  * description, the "###" note included, fits Samsung's description field: "up to 4000 characters"
  * per language (Seller Office's "Entering application information", read 2026-12-07).
+ *
+ * "What's new" (step 96i5, ux-pass L8): each listing's "What's new" quote is the app's card for the
+ * version (apps/tv/src/tips/whats-new.ts) in its language, so store and TV say one thing; while the
+ * app has nothing new to tell for its version, the listing says it is the first release.
  */
 
 const root = join(import.meta.dirname, '..');
+/** The TV app's version (apps/tv/package.json: both manifests and About read it). */
+const VERSION = (JSON.parse(readFileSync(join(root, 'apps', 'tv', 'package.json'), 'utf8')) as { version: string }).version;
 const NBSP = String.fromCharCode(0xa0);
 
 /** Each listing's headings, its paid and sync paragraphs' bold titles, and its words after the numbers. */
@@ -31,6 +45,29 @@ const LISTINGS = [
 
 /** Samsung Seller Office's description field, per language. */
 const SAMSUNG_DESCRIPTION_MAX = 4000;
+
+/** Each listing's "What's new" heading, the words that say it is the first release, and its language's catalog (step 96i5). */
+const WHATS_NEW_OF: Readonly<Record<(typeof LISTINGS)[number]['file'], { heading: string; first: string; catalog: Readonly<Record<string, string>> }>> = {
+  'listing-en.md': { heading: "## What's new", first: '(first release)', catalog: EN_TIPS },
+  'listing-ar.md': { heading: '## الجديد', first: '(الإصدار الأول)', catalog: AR },
+  'listing-fr.md': { heading: "## What's new", first: '(first release)', catalog: FR },
+  'listing-es.md': { heading: "## What's new", first: '(first release)', catalog: ES },
+};
+
+/** A listing's "What's new": its heading line and the quoted line under it (without "> "). */
+function whatsNewOf(text: string, heading: string): { heading: string; quote: string } {
+  const lines = text.split('\n');
+  const at = lines.findIndex((line) => line.startsWith(heading));
+  expect(at, heading).toBeGreaterThan(-1);
+  const quote = lines.slice(at + 1).find((line) => line.startsWith('> ') || line.startsWith('## '));
+  expect(quote?.startsWith('> '), `${heading}'s quote`).toBe(true);
+  return { heading: lines[at]!, quote: quote!.slice(2) };
+}
+
+/** The app's card's lines for `entry` in a catalog, as one paragraph: what the listing quotes. */
+function whatsNewText(entry: WhatsNewEntry, catalog: Readonly<Record<string, string>>): string {
+  return entry.lines.map((key) => catalog[key]).join(' ');
+}
 
 /** The long description's paragraphs and bullets, up to its "###" note: each line that opens with a bold title or "- ". */
 function paragraphs(text: string, long: string): string[] {
@@ -116,6 +153,21 @@ describe('the store listings (step 85b)', () => {
       it("fits Samsung's description field, the lock's paragraphs included", () => {
         expect(longDescription(text, listing.long).length).toBeLessThanOrEqual(SAMSUNG_DESCRIPTION_MAX);
       });
+
+      it(`quotes the app's "What's new" for ${VERSION}, or says first release while the app tells nothing (step 96i5)`, () => {
+        const { heading, quote } = whatsNewOf(text, WHATS_NEW_OF[listing.file].heading);
+        const entry = whatsNewEntry(WHATS_NEW, VERSION);
+        if (entry === null) expect(heading).toContain(WHATS_NEW_OF[listing.file].first);
+        else expect(quote).toBe(whatsNewText(entry, WHATS_NEW_OF[listing.file].catalog));
+      });
     });
   }
+
+  it('quotes what the TV\'s card says: its lines joined as one paragraph, in English and in Arabic (step 96i5)', () => {
+    const entry = whatsNewFixture('9.9.9');
+    const card = openTips().whatsNew(entry);
+    expect(whatsNewText(entry, EN_TIPS)).toBe(card.text(appI18n('en-US', { isolate: false })).message);
+    expect(whatsNewText(entry, AR)).toBe(card.text(appI18n('ar-SA', { isolate: false })).message);
+    expect(whatsNewText(entry, EN_TIPS)).toBe(`${EN_TIPS['tips.follow.body']} ${EN_TIPS['tips.kids.body']}`);
+  });
 });

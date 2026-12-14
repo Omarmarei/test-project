@@ -514,6 +514,23 @@ describe('the QR on show', () => {
     expect(t.view().kind).toBe('code');
   });
 
+  it('tells main each phone taken, by its QR or by "Allow" on its typed code; not one the worker let go (step 96i3)', async () => {
+    let taken = 0;
+    const t = await withCode({ connected: () => taken++ });
+    t.last().emit('link', { connected: true, peer: true });
+    await t.last().hello(1, false);
+    expect(taken).toBe(0);
+    await t.last().hello(2);
+    expect(taken).toBe(1);
+    await t.last().ask(3, 'code', '654321');
+    expect(taken).toBe(1);
+    await t.press('allow');
+    t.last().takes[t.last().takes.length - 1]!.answer.resolve(true);
+    await flush();
+    expect(t.view()).toEqual({ kind: 'paired', up: true, phone: 'here' });
+    expect(taken).toBe(2);
+  });
+
   it('closes the room with "Done" or Back: a QR off the screen is no use', async () => {
     const t = await withCode();
     await t.press('done');

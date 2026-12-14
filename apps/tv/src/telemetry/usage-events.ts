@@ -2,7 +2,8 @@ import type { ContentKind } from '@lablo/core';
 import type { EpgRefreshResult, EpgStatus, IngestResult } from '@lablo/data';
 import type { PlaybackError, PlayerReport } from '@lablo/player';
 import type { TelemetryEvent } from '@lablo/protocol';
-import { countBucket, rateBucket } from '@lablo/protocol/telemetry-buckets';
+import type { TipAnswer } from '@lablo/protocol/telemetry-buckets';
+import { countBucket, rateBucket, TIP_ANSWERS, TIP_IDS } from '@lablo/protocol/telemetry-buckets';
 import type { RefreshDone } from '../data/engine';
 import { eventMs } from './telemetry-events';
 
@@ -47,6 +48,24 @@ export function createFunnel(record: (event: TelemetryEvent) => void): Funnel {
 export function licenceStep(state: 'trial' | 'licensed' | 'locked' | 'exempt'): SeenStep | null {
   if (state === 'trial') return 'trial_start';
   return state === 'locked' ? 'locked' : null;
+}
+
+/** "What's new"'s tip ids (`new-<version>`, ../tips/whats-new.ts) all send `whats-new`: the batch names the version. */
+const WHATS_NEW_PREFIX = 'new-';
+
+/**
+ * A one-time tip's `tip` event (step 96i6, ux-pass L2): the card's id from the protocol's list and
+ * its answer, a button's (`show`, `later`, `ok`) or `closed` for any end the app made (the player
+ * opened over it). `null` for an id the list doesn't hold: nothing of a tip's own text goes out.
+ */
+export function tipEvent(at: number, id: string, answer: string): TelemetryEvent | null {
+  const tip = id.indexOf(WHATS_NEW_PREFIX) === 0 ? 'whats-new' : id;
+  const ids: readonly string[] = TIP_IDS;
+  const index = ids.indexOf(tip);
+  if (index === -1) return null;
+  const answers: readonly string[] = TIP_ANSWERS;
+  // `timeout` and `replaced` (the alert host's own ends) never reach a tip's card today; they read `closed` too.
+  return { kind: 'tip', at, id: TIP_IDS[index]!, answer: answers.indexOf(answer) === -1 ? 'closed' : (answer as TipAnswer) };
 }
 
 /** An error code's longest length (the protocol's `errorCode`). */

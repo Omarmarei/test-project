@@ -48,6 +48,8 @@ function eventDetails(event: DiagEvent): ReactNode {
       );
     case 'funnel':
       return d.funnel(event.step);
+    case 'tip':
+      return d.tip(event.id, event.answer);
   }
 }
 

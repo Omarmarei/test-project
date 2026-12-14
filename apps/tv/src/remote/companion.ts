@@ -165,6 +165,8 @@ export interface CompanionOptions {
   readonly tv: RelayTvPlatform;
   /** A phone kept as a helper after "Allow" (step 79b3a): main's helper link listens for it. */
   readonly trusted?: () => void;
+  /** A phone taken, by its QR or its typed code (RELAY step 96i3): main's `remote-used` mark and the trusted phones' tip. */
+  readonly connected?: () => void;
   /** The wall clock (ms): the question's end. Default `Date.now`. */
   readonly now?: () => number;
   /** The page's document, where the TV's focused field is found (default `document`). */
@@ -559,6 +561,7 @@ export function createCompanion(options: CompanionOptions): Companion {
     text.start((field) => {
       opened.field(field).catch(ignore);
     });
+    options.connected?.();
   };
 
   /** "Allow": the phone asked about is taken. */

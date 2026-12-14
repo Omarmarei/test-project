@@ -192,8 +192,10 @@ export {
   TELEMETRY_KINDS,
   telemetryBatchSchema,
   telemetryEventSchema,
+  TIP_ANSWERS,
+  TIP_IDS,
 } from './telemetry';
-export type { CountBucket, FunnelStep, RateBucket, TelemetryBatch, TelemetryEvent, TelemetryKind } from './telemetry';
+export type { CountBucket, FunnelStep, RateBucket, TelemetryBatch, TelemetryEvent, TelemetryKind, TipAnswer, TipId } from './telemetry';
 
 export {
   AGE_BUCKETS,

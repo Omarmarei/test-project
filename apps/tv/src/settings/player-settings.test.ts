@@ -119,6 +119,17 @@ describe('Settings › "Player" (RELAY step 38d3)', () => {
     expect(t.told).toEqual([]);
   });
 
+  it('opens on a row by name (step 96i3, the "Still watching?" tip\'s "Show me"): OK there changes that row; Back returns to the settings\' row', () => {
+    const t = setup(START);
+    t.page.open('sleep');
+    expect(t.at()).toBe(`player-settings · rows ${PLAYER_SETTINGS_ROWS.indexOf('sleep')}`);
+    expect(PLAYER_SETTINGS_ROWS.indexOf('sleep')).toBe(6);
+    t.press('OK');
+    expect(t.told).toEqual(['sleep 30']);
+    t.press('BACK');
+    expect(t.at()).toBe(`settings · items ${ROW}`);
+  });
+
   it('goes round each row on OK, telling main each new value once', () => {
     const t = setup(START);
     t.page.open();

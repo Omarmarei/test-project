@@ -351,6 +351,20 @@ describe('QueryService', () => {
     expect((await client.call('profile'))!.doc.trialWarned).toEqual({ ends: ends + 1, bucket: 7 });
     db.close();
   });
+
+  it('keeps the tips shown over RPC (step 96i1): each id once, oldest first; one that is not an id writes nothing', async () => {
+    const { db, svc } = await service();
+    const { port1, port2 } = new MessageChannel();
+    opened.push(port1, port2);
+    serveRpc(port1, svc.handlers());
+    const client = createDataClient(port2 as unknown as RpcPort);
+    expect(await client.call('editProfile', { kind: 'tip', id: 'Not An Id' })).toBe(false);
+    expect(await client.call('editProfile', { kind: 'tip', id: 'follow-after-reminder' })).toBe(true);
+    expect(await client.call('editProfile', { kind: 'tip', id: 'new-1.2.0' })).toBe(true);
+    expect(await client.call('editProfile', { kind: 'tip', id: 'follow-after-reminder' })).toBe(false);
+    expect((await client.call('profile'))!.doc).toMatchObject({ v: 10, tipsShown: ['follow-after-reminder', 'new-1.2.0'] });
+    db.close();
+  });
 });
 
 describe('QueryService.recent ("Recently added", RELAY step 26e)', () => {

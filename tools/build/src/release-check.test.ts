@@ -10,6 +10,9 @@ import {
   storePlaceholderProblems,
   trackedFileProblems,
   versionProblems,
+  WHATS_NEW_CATALOGS,
+  WHATS_NEW_FILE,
+  whatsNewProblems,
 } from './release-check';
 
 const TIZEN = [
@@ -124,5 +127,42 @@ describe('packageNameProblems', () => {
     const buildScript = readFileSync(path.resolve(import.meta.dirname, '../build-tv.ts'), 'utf8');
     expect(buildScript).toContain(`const DIST_PACKAGES = path.join(ROOT, '${PACKAGES_DIR}');`);
     expect(packageNameProblems([], 'com.x', '1.0.0')).toEqual(['dist/packages has no com.x_1.0.0_all.ipk (the webOS package of this version)']);
+  });
+});
+
+describe('whatsNewProblems (step 96i5)', () => {
+  const root = path.resolve(import.meta.dirname, '../../..');
+  const list = (entries: string): string => `export const WHATS_NEW: readonly WhatsNewEntry[] = [${entries}];\nexport const WHATS_NEW_LINES = 3;`;
+  const catalogs = (missing = ''): Array<{ name: string; text: string }> =>
+    ['en', 'ar', 'fr', 'es'].map((language) => ({
+      name: `${language}.ts`,
+      text: `  'whatsNew.1.2.0.1': 'x',\n${language === missing ? '' : "  'whatsNew.1.2.0.2': 'y',\n"}`,
+    }));
+  const entries = "\n  { version: '1.2.0', lines: ['whatsNew.1.2.0.1', 'whatsNew.1.2.0.2'], show: 'follows' },\n  { version: '1.1.1', lines: [] },\n";
+
+  it('passes a version with an entry whose lines are in the four catalogs, and an empty entry ("nothing new")', () => {
+    expect(whatsNewProblems('1.2.0', list(entries), catalogs())).toEqual([]);
+    expect(whatsNewProblems('1.1.1', list(entries), catalogs('fr'))).toEqual([]);
+  });
+
+  it('refuses a version with no entry, and a line missing from a catalog', () => {
+    expect(whatsNewProblems('1.3.0', list(entries), catalogs())).toEqual([
+      `${WHATS_NEW_FILE} has no WHATS_NEW entry for 1.3.0: add one (\`lines: []\` says nothing is new) and match the store listings' "What's new"`,
+    ]);
+    expect(whatsNewProblems('1.2.0', list(''), catalogs())).toHaveLength(1);
+    expect(whatsNewProblems('1.2.0', list(entries), catalogs('fr'))).toEqual(['whatsNew.1.2.0.2 (WHATS_NEW 1.2.0) is missing from fr.ts']);
+    expect(whatsNewProblems('1.2.0', 'export const NOTHING = [];', catalogs())).toEqual([`${WHATS_NEW_FILE} has no \`export const WHATS_NEW = [...];\``]);
+  });
+
+  it("reads the app's own list and catalogs: the shipped empty list has no entry for the current version yet", () => {
+    const read = (rel: string): string => readFileSync(path.join(root, rel), 'utf8');
+    const version = (JSON.parse(read('apps/tv/package.json')) as { version: string }).version;
+    const source = read(WHATS_NEW_FILE);
+    expect(source).toMatch(/export const WHATS_NEW: readonly WhatsNewEntry\[\] = \[/);
+    expect(WHATS_NEW_CATALOGS.map((name) => read(name).indexOf("'whatsNew.title':") !== -1)).toEqual([true, true, true, true]);
+    const problems = whatsNewProblems(version, source, WHATS_NEW_CATALOGS.map((name) => ({ name, text: read(name) })));
+    // Before the first store release its entry is missing: one of release:check's intended failures (RELAY step 96i5).
+    const listed = source.indexOf(`version: '${version}'`) !== -1;
+    expect(problems).toEqual(listed ? [] : [`${WHATS_NEW_FILE} has no WHATS_NEW entry for ${version}: add one (\`lines: []\` says nothing is new) and match the store listings' "What's new"`]);
   });
 });

@@ -42,6 +42,8 @@ import {
   TELEMETRY_BODY_MAX_BYTES,
   TELEMETRY_KINDS,
   telemetryEventSchema,
+  TIP_ANSWERS,
+  TIP_IDS,
 } from './index';
 
 describe('the shared samples', () => {
@@ -180,6 +182,8 @@ describe('the limits', () => {
       TELEMETRY_BATCH_MAX,
       TELEMETRY_BODY_MAX_BYTES,
       TELEMETRY_KINDS,
+      TIP_ANSWERS,
+      TIP_IDS,
     });
     const source = readFileSync(join(import.meta.dirname, 'telemetry-buckets.ts'), 'utf8');
     expect(source).not.toMatch(/^\s*(import|export \{[^}]*\} from|export \* from)/m);
@@ -214,11 +218,23 @@ describe('the config doc', () => {
 
 describe('the setup funnel (RELAY step 63a)', () => {
   it('is a telemetry kind whose steps are pinned (step 72 appends its own; a server older than the app drops a step it does not know)', () => {
-    expect(TELEMETRY_KINDS).toEqual(['app_start', 'ingest_done', 'play_result', 'stall', 'epg_match', 'capability', 'crash', 'funnel']);
+    expect(TELEMETRY_KINDS).toEqual(['app_start', 'ingest_done', 'play_result', 'stall', 'epg_match', 'capability', 'crash', 'funnel', 'tip']);
     expect(FUNNEL_STEPS).toEqual(['install', 'first_source', 'first_play', 'return_d7', 'trial_start', 'locked']);
     for (const step of FUNNEL_STEPS) expect(telemetryEventSchema.safeParse({ kind: 'funnel', at: 1, step }).success).toBe(true);
     expect(readTelemetryEvents([{ kind: 'funnel', at: 1, step: 'purchased' }, { kind: 'funnel', at: 2, step: 'install', host: 'panel.example' }])).toEqual({
       events: [{ kind: 'funnel', at: 2, step: 'install' }],
+      dropped: 1,
+    });
+  });
+});
+
+describe('the tips (RELAY step 96i6)', () => {
+  it('name a tip and its answer from fixed lists, and drop anything else', () => {
+    expect(TIP_IDS).toEqual(['follow-after-reminder', 'keyboard-phone', 'kids-after-pin', 'sleep-after-still', 'helper-after-remote', 'whats-new']);
+    expect(TIP_ANSWERS).toEqual(['show', 'later', 'ok', 'closed']);
+    for (const id of TIP_IDS) for (const answer of TIP_ANSWERS) expect(telemetryEventSchema.safeParse({ kind: 'tip', at: 1, id, answer }).success).toBe(true);
+    expect(readTelemetryEvents([{ kind: 'tip', at: 1, id: 'follow team News 24', answer: 'show' }, { kind: 'tip', at: 2, id: 'whats-new', answer: 'ok', version: '1.1.0', channel: 'News 24' }])).toEqual({
+      events: [{ kind: 'tip', at: 2, id: 'whats-new', answer: 'ok' }],
       dropped: 1,
     });
   });

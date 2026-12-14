@@ -220,6 +220,37 @@ describe('createScreenKeyboard (step 40e)', () => {
     expect(r.ends).toEqual([]);
   });
 
+  it('tells its listeners each opening and each closing, whoever ends it (step 96i3)', () => {
+    const r = setup();
+    const heard: boolean[] = [];
+    const stop = r.keyboard.subscribe((open) => heard.push(open));
+    const other: boolean[] = [];
+    r.keyboard.subscribe((open) => other.push(open));
+    r.keyboard.close();
+    expect(heard).toEqual([false]);
+    // Closed already: nothing.
+    r.keyboard.close();
+    r.keyboard.dismiss();
+    expect(heard).toEqual([false]);
+    const session = { input: r.input, platform, onEnd: (how: KeyboardEnd) => r.ends.push(how) };
+    r.keyboard.open(session);
+    expect(heard).toEqual([false, true]);
+    // Over an open keyboard: a closing, then an opening.
+    r.keyboard.open(session);
+    expect(heard).toEqual([false, true, false, true]);
+    // Done ends it: a closing, then the session hears it.
+    r.send(65376);
+    expect(r.ends).toEqual(['done']);
+    expect(heard).toEqual([false, true, false, true, false]);
+    r.keyboard.open(session);
+    r.keyboard.dismiss();
+    expect(heard).toEqual([false, true, false, true, false, true, false]);
+    stop();
+    r.keyboard.open(session);
+    expect(heard).toHaveLength(7);
+    expect(other).toEqual([false, true, false, true, false, true, false, true]);
+  });
+
   it('dismiss ends the session as Back does: unmounted, the page put back, the session told close (step 78c)', () => {
     const r = lifting(900);
     r.keyboard.dismiss();

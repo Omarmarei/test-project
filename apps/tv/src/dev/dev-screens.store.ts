@@ -1,4 +1,4 @@
-import type { showDevScreen as DevScreens } from './dev-screens';
+import type { showDevScreen as DevScreens, whatsNewFixture as WhatsNewFixture } from './dev-screens';
 
 /**
  * The store build's stand-in for dev-screens.tsx (RELAY step 35b): no developer screen, so
@@ -6,3 +6,6 @@ import type { showDevScreen as DevScreens } from './dev-screens';
  * copy (`STORE_SWAPS`); its type keeps the two alike.
  */
 export const showDevScreen: typeof DevScreens = () => false;
+
+/** No "What's new" test entry (step 96i5): only `WHATS_NEW`'s own. */
+export const whatsNewFixture: typeof WhatsNewFixture = () => null;

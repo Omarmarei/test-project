@@ -424,4 +424,24 @@ describe('the guide scan in the test hook (steps 62b and 68c)', () => {
     installTestHook(bare);
     expect(bare.__LABLO_TEST__!.mute(true)).toBeNull();
   });
+
+  it("shows a key strip of the test's words in the UI's language, answering the host's word; null without a host (step 96i4)", async () => {
+    const texts: Array<(i18n: ReturnType<typeof appI18n>) => string> = [];
+    const answers = [true, false];
+    const target: TestHookTarget = {};
+    installTestHook(target, null, null, null, null, null, null, null, null, {
+      show: (text) => {
+        texts.push(text);
+        return Promise.resolve(answers.shift()!);
+      },
+    });
+    await expect(target.__LABLO_TEST__!.tipStrip({ en: 'Rewind', ar: 'ترجيع' })).resolves.toBe(true);
+    await expect(target.__LABLO_TEST__!.tipStrip({ en: 'Pause', ar: 'إيقاف' })).resolves.toBe(false);
+    expect(texts[0]!(appI18n('en-US'))).toBe('Rewind');
+    expect(texts[0]!(appI18n('ar-SA'))).toBe('ترجيع');
+    expect(texts[1]!(appI18n('en-US'))).toBe('Pause');
+    const bare: TestHookTarget = {};
+    installTestHook(bare);
+    await expect(bare.__LABLO_TEST__!.tipStrip({ en: 'Rewind', ar: 'ترجيع' })).resolves.toBeNull();
+  });
 });

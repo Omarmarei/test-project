@@ -17,6 +17,7 @@ import { doc } from './config-server';
 import { catalog, ordered, rows } from './live-rows';
 import { leaks } from './no-plaintext';
 import { addXtreamAndWatch, fillXtream, settled } from './onboard';
+import { answerTip } from './alerts';
 import { chips, pad, toLastEntry, typePin } from './parental-steps';
 import { restartWith } from './profile-edit';
 import { openSettings, toSettingsRow } from './settings-rows';
@@ -461,6 +462,8 @@ async function setPinFromRail(tv: Tv, pin: string): Promise<void> {
   await typePin(remote, pin);
   await expect(page.getByTestId('pin')).toHaveAttribute('data-purpose', 'again');
   await typePin(remote, pin);
+  // The TV's first PIN: "Profiles"' tip once the pad closed (step 96i3); Back = "Not now".
+  await answerTip(page, 'kids-after-pin', () => remote.press('BACK'));
   await lockAgain(tv);
 }
 

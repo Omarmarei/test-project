@@ -84,6 +84,10 @@ export interface LazyRule {
  *   prayer settings, the Hijri date, the countdown's words and apps/tv/src/lazy/prayer-file.ts's
  *   `import()`. settings.js's "Prayer times" page has its own copies of the day's times and the maths
  *   (bundle.ts's `LAZY_COPIES`: `day-times.settings.ts`, `prayer-times.settings.ts`).
+ * - tips.js holds the one-time tips' cards (step 96i2: apps/tv/src/tips/tips.ts), the key strip
+ *   (step 96i4: apps/tv/src/tips/TipStrip.tsx) and their English words (apps/tv/src/i18n/en-tips.ts):
+ *   main.js keeps the start's budget (apps/tv/src/tips/tip-budget.ts), apps/tv/src/lazy/tips-file.ts's
+ *   host and `import()`, and the strip's host and root (apps/tv/src/lazy/tip-strip.tsx).
  */
 export const APP_LAZY: LazyRule = {
   files: [
@@ -117,6 +121,7 @@ export const APP_LAZY: LazyRule = {
       file: 'prayer.js',
       only: ['apps/tv/src/prayer/prayer.ts', 'apps/tv/src/prayer/prayer-clock.ts', 'apps/tv/src/prayer/prayer-acts.ts', 'apps/tv/src/prayer/ramadan.ts', 'apps/tv/src/prayer/day-times.ts', 'packages/core/src/prayer-times.ts'],
     },
+    { file: 'tips.js', only: ['apps/tv/src/tips/tips.ts', 'apps/tv/src/tips/TipStrip.tsx', 'apps/tv/src/i18n/en-tips.ts'] },
   ],
 };
 

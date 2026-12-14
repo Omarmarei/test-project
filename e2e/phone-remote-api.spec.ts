@@ -16,7 +16,7 @@ import { stripIsolates } from '../packages/core/src/bidi';
 import { fromBase64Url, newBoxKeyPair, toBase64Url } from '@lablo/crypto';
 import { RELAY_TRUST_ASK_MS } from '@lablo/protocol/relay-frames';
 import { HelperPhone, socketAt, until } from './helper-phone';
-import { expectAnswer, expectShown, notice, pushAlert, shownAlert } from './alerts';
+import { answerTip, expectAnswer, expectShown, notice, pushAlert, shownAlert, tipsShown } from './alerts';
 import type { ApiFront } from './api-front';
 import { startApiFront } from './api-front';
 import { addXtreamAndWatch, settled, trackErrors } from './onboard';
@@ -200,6 +200,9 @@ const PAD_ALERT = notice('pad', {
 });
 
 /** The latency harness's taps, and the loose gate on each median (this PC's timings swing 3×). */
+/** "Trusted phones"' tip (step 96i3): shown once a phone was taken and the screen it was taken on closed. */
+const HELPER_TIP = 'helper-after-remote';
+
 const LATENCY_TAPS = 20;
 const LATENCY_MEDIAN_MS = 1000;
 
@@ -283,6 +286,8 @@ test("a pad key's latency (step 78b2): the tap to the TV's painted focus, and th
       await expect(phone.getByTestId('remote')).toHaveAttribute('data-view', 'connected', { timeout: 15_000 });
       const pad = phone.getByTestId('pad');
       await pad.locator('[data-key="BACK"]').click();
+      await remote.expectFocus(settingsRow('remote'));
+      await answerTip(page, HELPER_TIP, () => pad.locator('[data-key="BACK"]').click());
       await remote.expectFocus(settingsRow('remote'));
 
       const focus: number[] = [];
@@ -382,6 +387,7 @@ for (const { locale, tag, keyboard } of [
         await test.step('no field on the TV: the box waits', async () => {
           await tap('BACK');
           await remote.expectFocus(settingsRow('remote'));
+          await answerTip(page, HELPER_TIP, () => tap('BACK'));
           await expect(box).toBeDisabled();
           await expect(box).toHaveAttribute('data-input', 'none');
         });
@@ -491,6 +497,7 @@ for (const { locale, tag } of [
         await test.step("the pad's Back to Settings; the Search tab lists the TV's results, the TV's screen unchanged", async () => {
           await tap('BACK');
           await remote.expectFocus(settingsRow('remote'));
+          await answerTip(page, HELPER_TIP, () => tap('BACK'));
           await tab('search');
           await phone.getByTestId('search-input').fill('lablo test');
           await expect(phone.getByTestId('search-line')).toHaveAttribute('data-state', 'count');
@@ -602,6 +609,7 @@ for (const { locale, tag } of [
         await test.step("the pad's Back to Settings; the Channels tab lists no favourites lists and the TV's source", async () => {
           await tap('BACK');
           await remote.expectFocus(settingsRow('remote'));
+          await answerTip(page, HELPER_TIP, () => tap('BACK'));
           await tab('lineup');
           await expect(shelf('lists').getByTestId('lineup-line')).toHaveText(words['remote.lineupNoLists'] as string);
           await expect(shelf('sources').getByTestId('lineup-row')).toHaveCount(1);
@@ -716,6 +724,7 @@ for (const { locale, tag } of [
         await test.step('from the phone, "Kids Test | أطفال" hidden and "Radio Test" moved up, the TV still on Settings', async () => {
           await tap('BACK');
           await remote.expectFocus(settingsRow('remote'));
+          await answerTip(page, HELPER_TIP, () => tap('BACK'));
           await tab('lineup');
           await phone.locator('[data-testid="lineup-shelf"][data-scope="sources"]').getByTestId('lineup-row').click();
           await expect(view).toHaveAttribute('data-view', 'groups');
@@ -833,6 +842,7 @@ for (const { locale, tag } of [
         await test.step("home's New list makes a list on the TV", async () => {
           await tap('BACK');
           await remote.expectFocus(settingsRow('remote'));
+          await answerTip(page, HELPER_TIP, () => tap('BACK'));
           await tab('lineup');
           await expect(shelf('lists').getByTestId('lineup-line')).toHaveText(phoneSay(tag, 'remote.lineupNoLists'));
           await phone.getByTestId('lineup-new').click();
@@ -1050,6 +1060,25 @@ for (const { locale, tag, n } of [
           await expect(pad).toHaveAttribute('dir', 'ltr');
           await expect(pad.locator('button')).toHaveCount(23);
           await expect(pad.locator('[data-key="OK"]')).toBeEnabled();
+          await tap('BACK');
+          await remote.expectFocus(settingsRow('remote'));
+          // The phone taken and its screen closed: "Trusted phones"' tip (step 96i3), answered from the phone. "Show me"
+          // opens Trusted phones in a Settings of its own, over this one: Back to its row, Back again to this one's.
+          await expect.poll(() => shownAlert(page).then((shown) => shown.id), { timeout: 15_000 }).toBe(`tip-${HELPER_TIP}`);
+          expect(await shownAlert(page)).toEqual({
+            id: `tip-${HELPER_TIP}`,
+            title: words['tips.helper.title'],
+            message: words['tips.helper.body'],
+            labels: [words['tips.showMe'], words['tips.later']],
+            focused: 0,
+          });
+          await page.screenshot({ path: `artifacts/screenshots/tips-helper-${tag}.png`, animations: 'disabled' });
+          // The phone's connection wrote `remote-used` (Home's "More" row reads it, ux-pass L6), then the card its tip.
+          await expect.poll(() => tipsShown(page)).toEqual(['remote-used', HELPER_TIP]);
+          await tap('OK');
+          await expect.poll(() => remote.focusPath(), { timeout: 20_000 }).toMatch(/^helpers\//);
+          await tap('BACK');
+          await remote.expectFocus(settingsRow('helpers'));
           await tap('BACK');
           await remote.expectFocus(settingsRow('remote'));
           await tap('DOWN');
@@ -1419,10 +1448,12 @@ for (const { locale, tag, n } of [
           }
           expect(await ask(phone.relay, helperName(9))).toEqual(acked('full'));
           expect((await shownAlert(page)).id).toBe('');
-          // The phone goes; Back closes the remote screen.
+          // The phone goes; Back closes the remote screen, and the phones taken bring "Trusted phones"' tip (step 96i3).
           phone.relay.close();
           await expect(screen).toHaveAttribute('data-phone', 'left');
           await remote.go('BACK', settingsRow('remote'));
+          await answerTip(page, HELPER_TIP, () => remote.press('BACK'));
+          await remote.expectFocus(settingsRow('remote'));
         });
 
         await test.step('Settings › "Trusted phones": the 8 newest first; Cancel keeps one, Remove forgets it', async () => {
@@ -2116,6 +2147,9 @@ for (const { locale, tag, n } of [
 
         await test.step('the TV removes this phone (Gran keeps its door open): Connect → removed, with Forget this TV', async () => {
           await remote.go('BACK', settingsRow('remote'));
+          // The phones taken on the remote screen: "Trusted phones"' tip once it closed (step 96i3).
+          await answerTip(page, HELPER_TIP, () => remote.press('BACK'));
+          await remote.expectFocus(settingsRow('remote'));
           await fromSettingsRow(remote, 'remote', 'helpers');
           await remote.go('OK', 'helpers/rows/0');
           await expect(helpers).toHaveAttribute('data-count', '2');

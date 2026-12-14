@@ -1,7 +1,7 @@
 // RELAY step 74a1: licence.js's English words live in licence.js (./en-licence.ts), not in main.js;
 // step 78a1: remote.js's in remote.js (./en-remote.ts); step 81c2: startup.js's in startup.js (./en-viewers.ts);
 // step 82c1: settings.js's in a file of their own, en-settings.js (./en-settings.ts);
-// step 96a: onboarding.js's in onboarding.js (./en-onboarding.ts).
+// step 96a: onboarding.js's in onboarding.js (./en-onboarding.ts); step 96i2: tips.js's in tips.js (./en-tips.ts).
 import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import { pseudoLocalize } from '@lablo/ui';
@@ -12,6 +12,7 @@ import { EN_LICENCE } from './en-licence';
 import { EN_ONBOARDING } from './en-onboarding';
 import { EN_REMOTE } from './en-remote';
 import { EN_SETTINGS } from './en-settings';
+import { EN_TIPS } from './en-tips';
 import { EN_VIEWERS } from './en-viewers';
 import { ENGLISH } from './english';
 import { appI18n } from './index';
@@ -36,10 +37,19 @@ function sources(dir = SRC, found: Array<[string, string]> = []): Array<[string,
 /** onboarding.js's sources (step 96a; tools/build/src/lazy-files.ts's `APP_LAZY`): the rest of apps/tv/src/onboarding/ is main's. */
 const ONBOARDING_FILES = ['onboarding/onboarding.ts', 'onboarding/onboarding-state.ts', 'onboarding/OnboardingApp.tsx', 'onboarding/restore-code.ts', 'onboarding/RestoreCodePage.tsx'];
 
+/**
+ * tips.js's sources (step 96i2; `APP_LAZY`): the rest of apps/tv/src/tips/ (the start's budget) is main's. And
+ * "What's new"'s entries (step 96i5, tips/whats-new.ts): main.js keeps the list, but only names its lines' keys,
+ * which tips.js reads (`TipsFile.whatsNew` gets the entry).
+ */
+const TIPS_FILES = ['tips/tips.ts', 'tips/whats-new.ts'];
+
 /** The file that holds a source in the TV build: licence.js holds apps/tv/src/licence/screens/, remote.js apps/tv/src/remote/, startup.js apps/tv/src/startup/. */
 const holder = (file: string): string =>
   ONBOARDING_FILES.indexOf(file) !== -1
     ? 'onboarding.js'
+    : TIPS_FILES.indexOf(file) !== -1
+    ? 'tips.js'
     : file.indexOf('licence/screens/') === 0
     ? 'licence.js'
     : file.indexOf('remote/') === 0
@@ -125,7 +135,7 @@ describe("remote.js's English words (step 78a1)", () => {
   it("share no key with main's English or licence.js's, and Arabic has every one", () => {
     expect(Object.keys(EN_REMOTE).filter((key) => key in EN || key in EN_LICENCE)).toEqual([]);
     expect(Object.keys(ENGLISH).sort()).toEqual(
-      [...Object.keys(EN), ...Object.keys(EN_LICENCE), ...Object.keys(EN_REMOTE), ...Object.keys(EN_VIEWERS), ...Object.keys(EN_SETTINGS), ...Object.keys(EN_ONBOARDING)].sort(),
+      [...Object.keys(EN), ...Object.keys(EN_LICENCE), ...Object.keys(EN_REMOTE), ...Object.keys(EN_VIEWERS), ...Object.keys(EN_SETTINGS), ...Object.keys(EN_ONBOARDING), ...Object.keys(EN_TIPS)].sort(),
     );
     expect(Object.keys(EN_REMOTE).filter((key) => !(key in AR))).toEqual([]);
   });
@@ -222,6 +232,36 @@ describe("onboarding.js's words (step 96a)", () => {
   });
 });
 
+describe("tips.js's words (step 96i2)", () => {
+  const read = readers(Object.keys(ENGLISH));
+
+  it("finds the tips' cards in tips.js, and main's budget elsewhere", () => {
+    expect(read.get('tips.showMe')).toEqual(['tips/tips.ts']);
+    expect(holder('tips/tips.ts')).toBe('tips.js');
+    expect(holder('tips/tip-budget.ts')).toBe('elsewhere');
+  });
+
+  it('are read by tips.js alone, every one of them', () => {
+    const elsewhere = Object.keys(EN_TIPS).filter((key) => read.get(key)!.some((file) => holder(file) !== 'tips.js'));
+    expect(elsewhere).toEqual([]);
+    const unread = Object.keys(EN_TIPS).filter((key) => read.get(key)!.length === 0);
+    expect(unread).toEqual([]);
+  });
+
+  it('take every word tips.js alone reads: main.js keeps none of them', () => {
+    const onlyTips = Object.keys(EN).filter((key) => {
+      const files = read.get(key)!;
+      return files.length > 0 && files.every((file) => holder(file) === 'tips.js');
+    });
+    expect(onlyTips).toEqual([]);
+  });
+
+  it('share no key with the other parts, and Arabic has every one', () => {
+    expect(Object.keys(EN_TIPS).filter((key) => key in EN || key in EN_LICENCE || key in EN_REMOTE || key in EN_VIEWERS || key in EN_SETTINGS || key in EN_ONBOARDING)).toEqual([]);
+    expect(Object.keys(EN_TIPS).filter((key) => !(key in AR))).toEqual([]);
+  });
+});
+
 describe('addEnglish', () => {
   const kept = LOADED.en;
   afterEach(() => {
@@ -265,6 +305,10 @@ describe('addEnglish', () => {
     expect(appI18n('en-US').t('onboarding.disclaimerTitle')).toBe('onboarding.disclaimerTitle');
     addEnglish(EN_ONBOARDING);
     expect(before.t('onboarding.disclaimerTitle')).toBe('Lablo is a player');
+    // And tips.js's (step 96i2).
+    expect(appI18n('en-US').t('tips.showMe')).toBe('tips.showMe');
+    addEnglish(EN_TIPS);
+    expect(before.t('tips.showMe')).toBe('Show me');
     expect(LOADED.en).toEqual(ENGLISH);
   });
 
