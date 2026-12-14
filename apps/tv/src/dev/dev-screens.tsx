@@ -53,6 +53,16 @@ export function whatsNewFixture(search: string): WhatsNewEntry | null {
   return new URLSearchParams(search).get('whatsNew') === 'fixture' ? fixtureFor(__APP_VERSION__) : null;
 }
 
+/**
+ * Whether the welcome tour may show (RELAY step 96j5, ux-pass U1): in the dev server and the test
+ * copy only with `?tour=on`. The tour comes at the first close of the player on a profile that has
+ * not seen it, so it would meet every walk that plays a channel after setup; e2e/tips.spec.ts asks
+ * for it. The store build's stand-in answers true: a TV always has it.
+ */
+export function tourOn(search: string): boolean {
+  return new URLSearchParams(search).get('tour') === 'on';
+}
+
 /** Shows `screen` into `into` when it is a developer screen, and answers whether it was one. */
 export function showDevScreen(screen: AppScreen, into: Element, context: DevScreenContext): boolean {
   const { platform, showFocus } = context;

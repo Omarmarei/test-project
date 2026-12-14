@@ -1,0 +1,63 @@
+/*
+ * A key's hint (RELAY step 96j1): the key's symbol in a column at least 96 px wide, so the words
+ * line up (Arabic's OK keycap, "موافق", needs about 82 px), then the words. The colour dots take the
+ * remote's key colours (Button's dots, step 39b). Physical margins only: postcss-rtlcss writes the
+ * RTL side (no flex gap on Chromium 68).
+ */
+.z-key-hint {
+  display: flex;
+  align-items: center;
+  font-size: var(--font-size-body);
+  line-height: var(--line-height-body);
+}
+
+.z-key-hint__key {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 96px;
+  margin-right: var(--space-3);
+}
+
+.z-key-hint__cap {
+  display: inline-block;
+  min-width: 48px;
+  height: 36px;
+  padding: 0 var(--space-2);
+  border: 2px solid var(--color-text-muted);
+  border-radius: var(--radius-s);
+  font-size: var(--font-size-caption);
+  line-height: 32px;
+  font-weight: var(--font-weight-bold);
+  text-align: center;
+  white-space: nowrap;
+}
+
+.z-key-hint__dot {
+  display: inline-block;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+}
+
+.z-key-hint__dot--red {
+  background: var(--color-key-red);
+}
+
+.z-key-hint__dot--green {
+  background: var(--color-key-green);
+}
+
+.z-key-hint__dot--yellow {
+  background: var(--color-key-yellow);
+}
+
+.z-key-hint__dot--blue {
+  background: var(--color-key-blue);
+}
+
+.z-key-hint__label {
+  flex: 1 1 auto;
+  min-width: 0;
+}

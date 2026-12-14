@@ -8,6 +8,7 @@ import { P, U, listen, mock } from '../apps/mock-provider/test/helpers';
 import { AR } from '../apps/tv/src/i18n/ar';
 import { ENGLISH } from '../apps/tv/src/i18n/english';
 import { stripIsolates } from '../packages/core/src/bidi';
+import { answerTip } from './alerts';
 import { bigCatalog, writeBigGuide } from './big-catalog';
 import { addXtreamAndWatch, settled, trackErrors } from './onboard';
 import { shoot } from './pairing-steps';
@@ -375,6 +376,8 @@ for (const { locale, tag } of [
       await restartWith(page, { player: player({ preview: 'off', view: 'grid' }) }, `/?locale=${locale}`);
       await remote.expectFocus('live/channels/0', 20_000);
       await settled(page.getByTestId('live'));
+      // An Arabic TV's first start after a play: the prayer offer (step 96j3); "Not now".
+      if (tag === 'ar') await answerTip(page, 'prayer-offer', () => remote.press('BACK'));
       checkPlaces(await settledGrid(20), 4, 5);
       await restartWith(page, { player: player({ view: 'grid' }) }, `/?locale=${locale}`);
       await remote.expectFocus('live/channels/0', 20_000);

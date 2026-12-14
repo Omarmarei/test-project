@@ -324,6 +324,11 @@ export const AR: Readonly<Record<MessageKey, string>> = {
   'done.start': 'ابدأ المشاهدة',
   'done.pinNote': 'يمكنك قفل القنوات برمز سري من {settings} › {parental}.',
   'done.setPin': 'تعيين رمز سري الآن',
+  'done.tipsTitle': 'من المفيد أن تعرف',
+  'done.keyOk': 'موافق',
+  'done.tipOk': 'مشاهدة قناة',
+  'done.tipGuide': 'فتح دليل البرامج',
+  'done.tipSearch': 'البحث',
 
   'live.title': 'البث المباشر',
   'live.channels': '{n, plural, zero {لا توجد قنوات} one {قناة واحدة} two {قناتان} few {# قنوات} many {# قناةً} other {# قناة}}',
@@ -1241,4 +1246,22 @@ export const AR: Readonly<Record<MessageKey, string>> = {
   // Step 96i5.
   'whatsNew.title': 'الجديد في لابلو {version}',
   'whatsNew.ok': 'حسنًا',
+  // Step 96j3.
+  'prayerOffer.title': 'مواقيت الصلاة لمدينتك',
+  'prayerOffer.body': 'يستطيع لابلو أن يعرض مواقيت الصلاة لليوم وتنبيهًا قصيرًا عند كل صلاة. اختر مدينتك مرة واحدة.',
+  'prayerOffer.other': 'مدينة أخرى',
+  'prayerOffer.choose': 'اختر مدينتك',
+  'prayerOffer.done': 'مواقيت الصلاة مفعّلة',
+  'prayerOffer.doneBody': 'يظهر تنبيه عند كل صلاة في {city}. تجد مواقيت اليوم في «مواقيت الصلاة» ضمن الإعدادات.',
+  'prayerRamadan.title': 'موعد الإفطار والإمساك بجانب الساعة',
+  'prayerRamadan.body': 'اختر مدينتك مرة واحدة، فيعرض لابلو الوقت المتبقي للإفطار والإمساك بجانب الساعة، مع تنبيه قصير عند كل صلاة.',
+  // Step 96j5.
+  'welcome.title': 'مرحبًا بك في لابلو ({n} من {count})',
+  'welcome.phone': 'استخدم هاتفك جهاز تحكم ولوحة مفاتيح.',
+  'welcome.prayer': 'مواقيت الصلاة وتنبيه عند كل صلاة، لمدينتك.',
+  'welcome.follow': 'تابع فرقك وبرامجك في «فرقي».',
+  'welcome.viewers': 'ملف شخصي لكل فرد، والأطفال أيضًا.',
+  'tips.next': 'التالي',
+  'tips.skip': 'تخطٍّ',
+  'tips.done': 'تم',
 };

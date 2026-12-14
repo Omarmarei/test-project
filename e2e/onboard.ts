@@ -105,12 +105,16 @@ export async function toStartButton(remote: RemoteDriver, onboarding: Locator): 
   await remote.expectFocus('done/actions/0');
 }
 
-/** OK on the focused "Add" (or "Try again"): the source loads, then "Start watching" opens the live screen. */
-export async function startWatching(remote: RemoteDriver, onboarding: Locator, loadTimeout: number): Promise<Locator> {
+/**
+ * OK on the focused "Add" (or "Try again"): the source loads, then "Start watching" opens the live screen. `atDone`
+ * runs on the done screen first (text-fit's look at it, step 96j1).
+ */
+export async function startWatching(remote: RemoteDriver, onboarding: Locator, loadTimeout: number, atDone?: () => Promise<unknown>): Promise<Locator> {
   const { page } = remote;
   await remote.press('OK');
   await expect(onboarding).toHaveAttribute('data-screen', 'done', { timeout: loadTimeout });
   await toStartButton(remote, onboarding);
+  if (atDone !== undefined) await atDone();
   await remote.press('OK');
   const live = page.getByTestId('live');
   await expect(live).toHaveAttribute('data-status', 'ready');

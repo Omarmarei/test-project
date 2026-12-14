@@ -7,7 +7,7 @@ import { P, U, listen, mock } from '../apps/mock-provider/test/helpers';
 import { AR } from '../apps/tv/src/i18n/ar';
 import { ENGLISH } from '../apps/tv/src/i18n/english';
 import { stripIsolates } from '../packages/core/src/bidi';
-import { shownAlert } from './alerts';
+import { answerTip, shownAlert } from './alerts';
 import { addXtreamAndWatch, settled, trackErrors } from './onboard';
 import { untranslated } from './parental-steps';
 import { appIdle } from './profile-edit';
@@ -310,6 +310,8 @@ for (const { locale, tag } of [
       await remote.go('OK', 'player/actions/1');
       await expect(player).toHaveAttribute('data-still', '');
       await remote.go('BACK', 'live/channels/0');
+      // An Arabic TV's first start after a play: the prayer offer (step 96j3) once the player closed; "Not now".
+      if (tag === 'ar') await answerTip(page, 'prayer-offer', () => remote.press('BACK'));
       await toPlayerRow(5);
       await expect(stillRow).toHaveAttribute('data-value', '2');
       // The sleep timer didn't come back with the app.

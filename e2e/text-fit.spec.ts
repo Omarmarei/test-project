@@ -14,7 +14,7 @@ import { FR } from '../apps/tv/src/i18n/fr';
 import { devSignedAnswer } from '../tools/engines/src/config';
 import { LICENCE_CHECK_PATH, lockingLicence, webEveryTv } from '../tools/engines/src/licence-stand-in';
 import { phoneLinks } from '../tools/engines/src/pair-phone';
-import { REMINDER, expectAnswer, expectShown, pushAlert } from './alerts';
+import { REMINDER, expectAnswer, expectShown, pushAlert, shownAlert } from './alerts';
 import { setHidden } from './tv-clock';
 import type { ConfigServer } from './config-server';
 import { doc, startConfigServer } from './config-server';
@@ -35,7 +35,7 @@ import { misfits } from './text-fit';
  * their second line. With larger text a vertical list now shows fewer, taller rows (`shownRows`).
  *
  * One walk per language and size: onboarding (checked at the normal size: larger text is a
- * setting, so a first start is never large; its consent screen since step 78x1b), then Larger text on as a viewer turns it on, then
+ * setting, so a first start is never large; its consent screen since step 78x1b, its done screen since step 96j1), then Larger text on as a viewer turns it on, then
  * each screen from a fresh start: live, an alert over it (step 62a), its header, the guide and its
  * cell on air's menu (step 66c), a programme to come's details with "Remind me" and "Reminder
  * set" and the cap's line (step 68b1: the reminder taken out again, so no later clock jump alerts), the live list's preview with its failure line (step 67b: stream
@@ -174,6 +174,51 @@ function prayerCard(city: string): LabloTestAlert {
   };
 }
 
+/** The prayer offer's "Prayer times are on" (step 96j3) for `city` (the page's label), in tips.js's words, OK alone. */
+function prayerDoneCard(city: string): LabloTestAlert {
+  const words = (pick: (tag: Tag) => string) => ({ en: pick('en'), ar: pick('ar'), fr: pick('fr'), es: pick('es') });
+  return {
+    id: 'prayer-done',
+    title: words((tag) => CATALOG[tag]['prayerOffer.done']),
+    message: words((tag) => CATALOG[tag]['prayerOffer.doneBody'].replace('{city}', city)),
+    actions: [{ id: 'ok', label: words((tag) => CATALOG[tag]['whatsNew.ok']) }],
+  };
+}
+
+/** The prayer offer's Ramadan card (step 96j4) in tips.js's words: "Choose your city" and "Not now". */
+function prayerRamadanCard(): LabloTestAlert {
+  const words = (pick: (tag: Tag) => string) => ({ en: pick('en'), ar: pick('ar'), fr: pick('fr'), es: pick('es') });
+  return {
+    id: 'prayer-ramadan',
+    title: words((tag) => CATALOG[tag]['prayerRamadan.title']),
+    message: words((tag) => CATALOG[tag]['prayerRamadan.body']),
+    actions: [
+      { id: 'other', label: words((tag) => CATALOG[tag]['prayerOffer.choose']) },
+      { id: 'later', label: words((tag) => CATALOG[tag]['tips.later']) },
+    ],
+  };
+}
+
+/**
+ * A welcome tour's card (step 96j5) in tips.js's words: `last` is the third card ("Show me", "Done"; the profiles'
+ * line), else a card with "Show me", "Next" and "Skip" over the longest of the lines such a card can carry (the phone,
+ * prayer times, "My teams"). The walk's starts never show the tour: the test copy shows it only with `?tour=on`.
+ */
+function welcomeCard(last: boolean): LabloTestAlert {
+  const words = (pick: (tag: Tag) => string) => ({ en: pick('en'), ar: pick('ar'), fr: pick('fr'), es: pick('es') });
+  const longest = (tag: Tag): string =>
+    (['welcome.phone', 'welcome.prayer', 'welcome.follow'] as const).map((key) => CATALOG[tag][key]).reduce((a, b) => (b.length > a.length ? b : a));
+  const show = { id: 'show', label: words((tag) => CATALOG[tag]['tips.showMe']) };
+  return {
+    id: 'welcome',
+    title: words((tag) => CATALOG[tag]['welcome.title'].replace('{n}', last ? '3' : '1').replace('{count}', '3')),
+    message: words((tag) => (last ? CATALOG[tag]['welcome.viewers'] : longest(tag))),
+    actions: last
+      ? [show, { id: 'ok', label: words((tag) => CATALOG[tag]['tips.done']) }]
+      : [show, { id: 'next', label: words((tag) => CATALOG[tag]['tips.next']) }, { id: 'later', label: words((tag) => CATALOG[tag]['tips.skip']) }],
+  };
+}
+
 /**
  * A household's code the walk fills with five TVs (step 73b1), and the longest label a TV makes (40 characters; a
  * French or Spanish TV names itself as an English one does, with the widest Latin letters).
@@ -287,7 +332,8 @@ for (const { locale, tag } of [
         await typeInto(remote, onboarding, 'username', U);
         await typeInto(remote, onboarding, 'password', P);
         await remote.expectFocus('form/actions/0');
-        await settled(await startWatching(remote, onboarding, 20_000));
+        // The done screen with "Good to know" under the counts and the PIN's note (step 96j1: the mock's locked group).
+        await settled(await startWatching(remote, onboarding, 20_000, size === 'normal' ? () => look('onboarding-done') : undefined));
       });
 
       if (size === 'large') {
@@ -901,6 +947,26 @@ for (const { locale, tag } of [
             await look('settings-prayer-card');
             await remote.press('OK');
             await expectAnswer(page, 'prayer', 'resume');
+            // The prayer offer's "Prayer times are on" (step 96j3) for the same city, pushed: the walk said "Not now" to the offer.
+            await pushAlert(page, prayerDoneCard(city));
+            await expectShown(page, 'prayer-done');
+            await look('settings-prayer-done');
+            await remote.press('OK');
+            await expectAnswer(page, 'prayer-done', 'ok');
+            // Its Ramadan card (step 96j4), pushed: the walk runs on the real clock, so no start of it is in Ramadan.
+            await pushAlert(page, prayerRamadanCard());
+            await expectShown(page, 'prayer-ramadan');
+            await look('settings-prayer-ramadan');
+            await remote.press('OK');
+            await expectAnswer(page, 'prayer-ramadan', 'other');
+            // The welcome tour's cards (step 96j5), pushed: one with three buttons and the last with two.
+            for (const last of [false, true]) {
+              await pushAlert(page, welcomeCard(last));
+              await expectShown(page, 'welcome');
+              await look(last ? 'settings-welcome-last' : 'settings-welcome-next');
+              await remote.press('OK');
+              await expectAnswer(page, 'welcome', 'show');
+            }
           }
           // "Licence" (step 72b): "Check now" failing (the stand-in answers 503), then a pass with two TVs.
           if (item === 'licence') {
@@ -1306,12 +1372,19 @@ for (const { locale, tag } of [
 
       await test.step("the live list's preview ended by itself: the box's line (step 67d2; after the player, since a start now reopens it, on a clock the test moves)", async () => {
         await page.clock.install();
-        await page.goto(`/?locale=${locale}`);
+        // A Gulf TV (any language): the walk's one start after a play, so the prayer offer's (step 96j3).
+        // The offer is for a TV with no city: the prayer walk's city cleared first.
+        await restartWith(page, { prayer: null }, `/?locale=${locale}&country=SA`);
         // The player drawn with its focus, as live.spec.ts waits after a relaunch: a Back pressed when
         // only the engine's focus was there was lost twice at 4 workers (leg 372; CI once, leg 248).
         await remote.expectFocus('player/actions/1', 20_000);
         // Back: the stream goes on in the box, and four hours with no key end it. (The longer of its two lines: no key.)
         await moved('BACK', /^live\/channels\//);
+        // The player closed: the prayer offer, the city's name first; "Not now" (BACK) ends it.
+        await expect.poll(() => shownAlert(page).then((shown) => shown.id), { timeout: 20_000 }).toBe('tip-prayer-offer');
+        await look('tip-prayer');
+        await remote.press('BACK');
+        await expectShown(page, '');
         await expect(page.getByTestId('live-preview')).toHaveAttribute('data-on', 'true', { timeout: 10_000 });
         await page.clock.fastForward('04:00:05');
         await expect(page.getByTestId('live-preview-rested')).toHaveAttribute('data-reason', 'idle');

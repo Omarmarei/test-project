@@ -237,6 +237,11 @@ export const FR: Readonly<Record<MessageKey, string>> = {
   'done.start': 'Commencer à regarder',
   'done.pinNote': 'Vous pouvez verrouiller des chaînes avec un NIP dans {settings} › {parental}.',
   'done.setPin': 'Définir un NIP maintenant',
+  'done.tipsTitle': 'Bon à savoir',
+  'done.keyOk': 'OK',
+  'done.tipOk': 'Regarder une chaîne',
+  'done.tipGuide': 'Ouvrir le guide',
+  'done.tipSearch': 'Rechercher',
 
   'live.title': 'En direct',
   'live.channels': '{n, plural, one {# chaîne} many {# de chaînes} other {# chaînes}}',
@@ -1275,4 +1280,22 @@ export const FR: Readonly<Record<MessageKey, string>> = {
   // Step 96i5.
   'whatsNew.title': 'Nouveau dans Lablo {version}',
   'whatsNew.ok': 'OK',
+  // Step 96j3.
+  'prayerOffer.title': 'Les heures de prière de votre ville',
+  'prayerOffer.body': 'Lablo peut afficher les heures de prière du jour et un court avis à chaque prière. Choisissez votre ville une fois.',
+  'prayerOffer.other': 'Une autre ville',
+  'prayerOffer.choose': 'Choisir votre ville',
+  'prayerOffer.done': 'Les heures de prière sont activées',
+  'prayerOffer.doneBody': "Un avis s'affiche à chaque prière à {city}. Les heures du jour sont dans Heures de prière, dans Paramètres.",
+  'prayerRamadan.title': "L'Iftar et le Souhour près de l'horloge",
+  'prayerRamadan.body': "Choisissez votre ville une fois, et Lablo affiche près de l'horloge le temps restant avant l'Iftar et la fin du Souhour, avec un court avis à chaque prière.",
+  // Step 96j5.
+  'welcome.title': 'Bienvenue dans Lablo ({n} sur {count})',
+  'welcome.phone': 'Votre téléphone comme télécommande et comme clavier.',
+  'welcome.prayer': 'Les heures de prière et un avis à chaque prière, pour votre ville.',
+  'welcome.follow': 'Suivez vos équipes et émissions dans Mes équipes.',
+  'welcome.viewers': 'Un profil pour chaque personne, enfants compris.',
+  'tips.next': 'Suivant',
+  'tips.skip': 'Passer',
+  'tips.done': 'Terminé',
 };

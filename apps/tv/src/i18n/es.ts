@@ -247,6 +247,11 @@ export const ES: Readonly<Record<MessageKey, string>> = {
 
   'done.pinNote': 'Puede bloquear canales con un PIN en {settings} › {parental}.',
   'done.setPin': 'Crear un PIN ahora',
+  'done.tipsTitle': 'Conviene saber',
+  'done.keyOk': 'OK',
+  'done.tipOk': 'Ver un canal',
+  'done.tipGuide': 'Abrir la guía',
+  'done.tipSearch': 'Buscar',
 
   'live.title': 'En vivo',
   'live.channels': '{n, plural, one {# canal} many {# de canales} other {# canales}}',
@@ -1314,4 +1319,22 @@ export const ES: Readonly<Record<MessageKey, string>> = {
   // Step 96i5.
   'whatsNew.title': 'Novedades de Lablo {version}',
   'whatsNew.ok': 'Aceptar',
+  // Step 96j3.
+  'prayerOffer.title': 'Horarios de oración de su ciudad',
+  'prayerOffer.body': 'Lablo puede mostrar los horarios de oración del día y un aviso breve en cada oración. Elija su ciudad una vez.',
+  'prayerOffer.other': 'Otra ciudad',
+  'prayerOffer.choose': 'Elija su ciudad',
+  'prayerOffer.done': 'Los horarios de oración están activados',
+  'prayerOffer.doneBody': 'Aparece un aviso en cada oración en {city}. Los horarios del día están en Horarios de oración, en Configuración.',
+  'prayerRamadan.title': 'Iftar y Suhur junto al reloj',
+  'prayerRamadan.body': 'Elija su ciudad una vez y Lablo mostrará junto al reloj el tiempo que falta para el Iftar y el fin del Suhur, con un aviso breve en cada oración.',
+  // Step 96j5.
+  'welcome.title': 'Le damos la bienvenida a Lablo ({n} de {count})',
+  'welcome.phone': 'Use su teléfono como control remoto y teclado.',
+  'welcome.prayer': 'Horarios de oración y un aviso en cada oración, para su ciudad.',
+  'welcome.follow': 'Siga a sus equipos y programas en Mis equipos.',
+  'welcome.viewers': 'Un perfil para cada persona, niños incluidos.',
+  'tips.next': 'Siguiente',
+  'tips.skip': 'Omitir',
+  'tips.done': 'Listo',
 };

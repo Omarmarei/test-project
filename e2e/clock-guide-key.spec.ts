@@ -7,6 +7,7 @@ import { P, U, listen, mock } from '../apps/mock-provider/test/helpers';
 import { AR } from '../apps/tv/src/i18n/ar';
 import { ENGLISH } from '../apps/tv/src/i18n/english';
 import { stripIsolates } from '../packages/core/src/bidi';
+import { answerTip } from './alerts';
 import { addXtreamAndWatch, settled, trackErrors } from './onboard';
 import { untranslated } from './parental-steps';
 import { appIdle } from './profile-edit';
@@ -196,6 +197,8 @@ for (const { locale, tag } of [
       await expect(player).toHaveAttribute('data-clock', 'true');
       await cornerShowsBarTime();
       await remote.go('BACK', 'live/channels/0');
+      // An Arabic TV's first start after a play: the prayer offer (step 96j3) once the player closed; "Not now".
+      if (tag === 'ar') await answerTip(page, 'prayer-offer', () => remote.press('BACK'));
       await openSettings(remote, next);
       await toSettingsRow(remote, 'player');
       await remote.go('OK', 'player-settings/rows/0');

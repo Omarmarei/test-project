@@ -10,6 +10,7 @@ import { Badge } from './Badge';
 import { Button } from './Button';
 import { Chip } from './Chip';
 import { Dialog } from './Dialog';
+import { KeyHint } from './KeyHint';
 import { ListRow } from './ListRow';
 import { ProgressBar } from './ProgressBar';
 import { Spinner } from './Spinner';
@@ -153,6 +154,26 @@ describe('Chip', () => {
     // Our own label stays ours.
     expect(one(el, 'z-chip__label').props).toMatchObject({ dir: undefined, translate: undefined });
     expect(all(el).map((c) => c.props.class).filter((c) => typeof c === 'string' && c.indexOf('z-chip__') === 0)).toEqual(['z-chip__label', 'z-chip__source', 'z-chip__count']);
+  });
+});
+
+describe('KeyHint (RELAY step 96j1)', () => {
+  it('draws an OK keycap with the catalog\'s text, then the words', () => {
+    const el = expand(KeyHint({ remoteKey: 'ok', cap: 'OK', label: 'Watch a channel', testId: 'tip' }));
+    expect(el.tag).toBe('li');
+    expect(el.props).toMatchObject({ class: 'z-key-hint', 'data-key': 'ok', 'data-testid': 'tip' });
+    expect(one(el, 'z-key-hint__key').props['aria-hidden']).toBe('true');
+    expect(text(one(el, 'z-key-hint__cap'))).toBe('OK');
+    expect(byClass(el, 'z-key-hint__dot')).toHaveLength(0);
+    expect(text(one(el, 'z-key-hint__label'))).toBe('Watch a channel');
+  });
+
+  it('draws a colour key as a dot of its colour, with no text of its own', () => {
+    const el = expand(KeyHint({ remoteKey: 'green', cap: 'OK', label: 'TV guide' }));
+    expect(el.props['data-key']).toBe('green');
+    expect(one(el, 'z-key-hint__dot').props.class).toBe('z-key-hint__dot z-key-hint__dot--green');
+    expect(byClass(el, 'z-key-hint__cap')).toHaveLength(0);
+    expect(text(one(el, 'z-key-hint__key'))).toBe('');
   });
 });
 

@@ -346,6 +346,49 @@ test.describe('onboarding by keys (pnpm dev, the start screen)', () => {
         await expect(page.getByTestId('done-movies')).toHaveText(`${counts.movies} films`);
         await expect(page.getByTestId('done-series')).toHaveText(`${counts.series} series`);
       }
+      // "Good to know" (step 96j1, ux-pass L1): OK, Green and Blue under the counts, each dot in its key's own colour
+      // (the token's), the symbol at the line's start side (the right in Arabic).
+      const tips = page.getByTestId('done-tips');
+      await expect(tips).toBeVisible();
+      expect(await tips.locator('li').evaluateAll((items) => items.map((li) => li.getAttribute('data-key')))).toEqual(['ok', 'green', 'blue']);
+      await expect(tips.locator('li').nth(1)).toHaveText(ar ? 'فتح دليل البرامج' : 'Open the guide');
+      const dots = await tips.evaluate((root) => {
+        const probe = document.createElement('span');
+        probe.style.background = 'var(--color-key-green)';
+        root.appendChild(probe);
+        const token = getComputedStyle(probe).backgroundColor;
+        probe.remove();
+        const colour = (key: string): string => getComputedStyle(root.querySelector(`[data-key=${key}] .z-key-hint__dot`)!).backgroundColor;
+        const box = (key: string, part: string): DOMRect => root.querySelector(`[data-key=${key}] .z-key-hint__${part}`)!.getBoundingClientRect();
+        const cap = root.querySelector<HTMLElement>('.z-key-hint__cap')!;
+        // The words' start edges, one per line: they line up (Arabic's keycap word is the widest symbol).
+        const starts = Array.from(root.querySelectorAll('.z-key-hint__label'), (label) => {
+          const rect = label.getBoundingClientRect();
+          return Math.round(document.dir === 'rtl' ? rect.right : rect.left);
+        });
+        return {
+          token,
+          green: colour('green'),
+          blue: colour('blue'),
+          keyLeft: box('green', 'key').left,
+          labelLeft: box('green', 'label').left,
+          // The keycap's word inside its padding (a 72 px column squeezed Arabic's into it).
+          capFits: (() => {
+            const range = document.createRange();
+            range.selectNodeContents(cap);
+            const style = getComputedStyle(cap);
+            const inner = cap.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
+            return range.getBoundingClientRect().width <= inner + 0.5;
+          })(),
+          starts,
+        };
+      });
+      expect(dots.capFits).toBe(true);
+      expect(new Set(dots.starts).size).toBe(1);
+      expect(dots.green).toBe(dots.token);
+      expect(dots.green).toMatch(/^rgb\(/);
+      expect(dots.blue).not.toBe(dots.green);
+      expect(ar ? dots.keyLeft > dots.labelLeft : dots.keyLeft < dots.labelLeft).toBe(true);
       await checkScreen(page, `${locale}-done`);
       // Saved: the answers and the source (its login stays in IndexedDB; not printed here).
       const saved = await storedProfile(page);

@@ -193,6 +193,15 @@ describe('tipEvent (RELAY step 96i6)', () => {
       tipEvent(AT, 'helper-after-remote', 'closed'),
       tipEvent(AT, 'sleep-after-still', 'timeout'),
       tipEvent(AT, 'keyboard-phone', 'replaced'),
+      // The prayer offer (step 96j3): its city button answers `show`, "Another city" `other`.
+      tipEvent(AT, 'prayer-offer', 'show'),
+      tipEvent(AT, 'prayer-offer', 'other'),
+      // Its Ramadan card (step 96j4): "Choose your city" answers `other` too.
+      tipEvent(AT, 'prayer-ramadan', 'other'),
+      // The welcome tour (step 96j5): one event, "Skip" `later`, the last card's "Done" `ok`; "Next" is no answer.
+      tipEvent(AT, 'welcome', 'later'),
+      tipEvent(AT, 'welcome', 'ok'),
+      tipEvent(AT, 'welcome', 'next'),
     ];
     expect(events).toEqual([
       { kind: 'tip', at: AT, id: 'follow-after-reminder', answer: 'show' },
@@ -202,6 +211,12 @@ describe('tipEvent (RELAY step 96i6)', () => {
       { kind: 'tip', at: AT, id: 'helper-after-remote', answer: 'closed' },
       { kind: 'tip', at: AT, id: 'sleep-after-still', answer: 'closed' },
       { kind: 'tip', at: AT, id: 'keyboard-phone', answer: 'closed' },
+      { kind: 'tip', at: AT, id: 'prayer-offer', answer: 'show' },
+      { kind: 'tip', at: AT, id: 'prayer-offer', answer: 'other' },
+      { kind: 'tip', at: AT, id: 'prayer-ramadan', answer: 'other' },
+      { kind: 'tip', at: AT, id: 'welcome', answer: 'later' },
+      { kind: 'tip', at: AT, id: 'welcome', answer: 'ok' },
+      { kind: 'tip', at: AT, id: 'welcome', answer: 'closed' },
     ]);
     for (const event of events) expect(serverReads(event)).toBe(true);
   });

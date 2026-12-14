@@ -63,6 +63,14 @@ export const EN_ONBOARDING = {
 
   // The done screen's button (the source is added; its other words are in ./en.ts).
   'done.start': 'Start watching',
+  // Setup's "Good to know" (step 96j1, ux-pass L1): three keys, each beside its symbol (an OK keycap, the green and the
+  // blue key's dots). `done.keyOk` is the keycap's text: the remote's OK key (in Arabic, an Arabic word: the catalogs
+  // test refuses Latin letters there).
+  'done.tipsTitle': 'Good to know',
+  'done.keyOk': 'OK',
+  'done.tipOk': 'Watch a channel',
+  'done.tipGuide': 'Open the guide',
+  'done.tipSearch': 'Search',
 } as const;
 
 /** The keys of onboarding.js's words: part of the app's `MessageKey` (./en.ts). */

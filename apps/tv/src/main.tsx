@@ -3,7 +3,7 @@ import { render } from 'preact';
 import type { CatalogItem, ContentKey, DeviceTier, SearchHit } from '@lablo/core';
 import { normalizeLang } from '@lablo/core';
 import type { BackupCallRequest, DiagSendResult, LastChannel, LoadedProfile } from '@lablo/data';
-import { tipsShownOf, trialWarnedOf } from '@lablo/data/client';
+import { prayerOf, prayerOffOf, tipsShownOf, trialWarnedOf } from '@lablo/data/client';
 import type { Language, Navigator } from '@lablo/ui';
 import { Spinner, setScreenKeyboardLabels, sharedScreenKeyboard } from '@lablo/ui';
 import { backupRequest, consentOf, declinedOf } from './backup/backup-request';
@@ -16,7 +16,11 @@ import { createConfigSchedule } from './data/config-schedule';
 import { createLicenceSchedule, licencePolicyOf } from './licence/licence-schedule';
 import { startTrialWarn } from './licence/licence-warn';
 import { createTipBudget } from './tips/tip-budget';
+import type { PrayerOfferId } from './tips/prayer-market';
+import { offeredPrayer, prayerOfferFor } from './tips/prayer-market';
+import type { PrayerOffer, TipsFile, WelcomeCard } from './tips/tips';
 import { WHATS_NEW, whatsNewEntry, whatsNewId } from './tips/whats-new';
+import type { CityChoice } from './cities/city-picker';
 import type { LicenceLock } from './licence/licence-lock';
 import { createLicenceLock } from './licence/licence-lock';
 import type { DataEngine, SourceFacts } from './data/engine';
@@ -26,12 +30,12 @@ import type { RefreshScheduler } from './data/refresh-scheduler';
 import { createRefreshScheduler } from './data/refresh-scheduler';
 import { createStorageState } from './data/storage-state';
 import type { CityPickerHost } from './lazy/cities-file';
-import { createCityPickerHost, loadCities } from './lazy/cities-file';
+import { createCityPickerHost, loadCities, loadCitiesFile } from './lazy/cities-file';
 import { createLicenceFileHost } from './lazy/licence-file';
 import { loadOnboarding } from './lazy/onboarding-file';
 import { loadPrayerWhenOn } from './lazy/prayer-file';
 import type { TipOffers } from './lazy/tips-file';
-import { createTipOffers } from './lazy/tips-file';
+import { TIP_ACTIONS, createTipOffers } from './lazy/tips-file';
 import { TipStripRoot, createTipStrip } from './lazy/tip-strip';
 import type { RemoteFileHost } from './lazy/remote-file';
 import { createRemoteFileHost, remoteKeys, remoteLineup, remoteSearch } from './lazy/remote-file';
@@ -48,9 +52,9 @@ import { createAppDataEngine } from './data/workers';
 import type { Languages } from './i18n';
 import { appI18n, hasLanguage, loadLanguage } from './i18n';
 import { HELP, LEGAL, addEnglish } from './i18n/loaded';
-import { showDevScreen, whatsNewFixture } from './dev/dev-screens';
+import { showDevScreen, tourOn, whatsNewFixture } from './dev/dev-screens';
 import { AlertApp } from './alerts/AlertApp';
-import { createAlertHost } from './alerts/alert-host';
+import { ALERT_PRIORITY, createAlertHost } from './alerts/alert-host';
 import { GateApp } from './gate/GateApp';
 import { createGate, noticesShownOf, refusalFor } from './gate/gate-state';
 import { LiveApp } from './live/LiveApp';
@@ -87,7 +91,7 @@ import { createPlayerMemory, railRefOf } from './player/player-memory';
 import { createReminderClock } from './reminders/reminder-clock';
 import { createReminderStore } from './reminders/reminder-store';
 import type { PrayerFile } from './prayer/prayer';
-import { createPrayerStore } from './prayer/prayer-store';
+import { civilDay, createPrayerStore, isRamadan } from './prayer/prayer-store';
 import { shownHijri } from './prayer/hijri-date';
 import { createFollowReminders } from './reminders/follow-reminders';
 import { foundOf, watchFound, watchReminder } from './reminders/reminder-watch';
@@ -1357,6 +1361,11 @@ function showLive(into: Element, language: Language | null, resume: LastChannel 
     infoBar: watching.info,
     mark: (id) => void dataEngine().editProfile({ kind: 'tip', id }),
   });
+  // The usage report counts each card shown and its answer (step 96i6): the id and the answer only.
+  const recordTip = (id: string, answer: string): void => {
+    const event = tipEvent(Date.now(), id, answer);
+    if (event !== null) telemetry.record(event);
+  };
   // The tips' cards (step 96i2): tips.js loads quietly when one is offered; "Show me" opens its Settings page.
   tipOffers = createTipOffers({
     budget: tips,
@@ -1364,11 +1373,7 @@ function showLive(into: Element, language: Language | null, resume: LastChannel 
     playerOpen: watching.open,
     nav: live.nav,
     open: (target, row) => settings.use((file) => file.settings.openItem(target, row)),
-    // The usage report counts each card shown and its answer (step 96i6): the id and the answer only.
-    answered: (id, answer) => {
-      const event = tipEvent(Date.now(), id, answer);
-      if (event !== null) telemetry.record(event);
-    },
+    answered: recordTip,
   });
   // The TV's own keyboard (step 96i3, ux-pass L2's `keyboard-phone`): its second opening in a start earns "Phone remote"'s
   // tip, offered once that keyboard closed and stayed closed (never over the keys).
@@ -1399,24 +1404,148 @@ function showLive(into: Element, language: Language | null, resume: LastChannel 
   });
   // "What's new" (step 96i5, ux-pass L8): this version's card once, after the trial's first look (its card wins the start)
   // and with the player closed. The start after setup or a restore marks it with no card: nothing new to hear on this TV.
+  /** Runs `then` with the player closed: now, or once it next closes. */
+  const whenClosed = (then: () => void): void => {
+    let asked = false;
+    let stop = (): void => undefined;
+    stop = watching.open.subscribe((open) => {
+      if (open || asked) return;
+      asked = true;
+      // (A call inside `subscribe` itself stops nothing yet: the line after it does.)
+      stop();
+      then();
+    });
+    if (asked) stop();
+  };
   let offerWhatsNew = (): void => undefined;
   if (!kids && whatsNew !== null) {
     const entry = whatsNew;
     const id = whatsNewId(entry.version);
     if (setupEnded || restored) tips.note(id);
-    else
-      offerWhatsNew = () => {
-        let asked = false;
-        let stop = (): void => undefined;
-        stop = watching.open.subscribe((open) => {
-          if (open || asked) return;
-          asked = true;
-          // (A call inside `subscribe` itself stops nothing yet: the line after it does.)
-          stop();
-          tipOffers?.offer(id, (file) => file.whatsNew(entry));
+    else offerWhatsNew = () => whenClosed(() => tipOffers?.offer(id, (file) => file.whatsNew(entry)));
+  }
+  // The prayer offer (step 96j3, ux-pass L5): an Arabic or Gulf TV with no prayer city, on a start after a channel played
+  // (never setup's or a restore's), asked after "What's new" (which wins the start). tips.js and cities.js load quietly
+  // first: a failed load shows nothing and marks nothing. The city (or one from the picker) stores a notice at each prayer.
+  // In Ramadan (step 96j4), its Ramadan card instead: Iftar and Suhoor beside the clock, the picker its one way to a city.
+  const offerPrayer = (): void => {
+    if (kids || setupEnded || restored) return;
+    void Promise.all([dataEngine().profile(), platform.info().then((info) => info.country, () => null)]).then(
+      ([profile, country]) => {
+        if (profile === null) return;
+        // The channels played last (the viewer's own): none before the first play.
+        const channels = (profile.doc as { channels?: unknown }).channels;
+        const id = prayerOfferFor({
+          language: offeredLanguage(normalizeLang(document.documentElement.lang)),
+          country,
+          city: prayerOf(profile.doc) !== null,
+          off: prayerOffOf(profile.doc),
+          kids,
+          played: Array.isArray(channels) && channels.length > 0,
+          // The TV's date in Ramadan by the viewer's Hijri adjust, as the countdowns count it (step 69f2).
+          ramadan: isRamadan(civilDay(live.clock.peek()), prayer.adjust.peek()),
         });
-        if (asked) stop();
-      };
+        if (id !== null) whenClosed(() => askPrayer(id, country));
+      },
+      () => undefined,
+    );
+  };
+  /** The prayer offer's answer (steps 96j3, 96j5): its city (`show`) or the picker's (`other`) stored, then "Prayer times are on". */
+  const prayerAnswered = (file: TipsFile, choice: CityChoice | null, answer: string): void => {
+    const store = (picked: CityChoice | null): void => {
+      if (picked === null) return;
+      prayer.set(offeredPrayer(picked));
+      const done = file.prayerDone(picked);
+      alerts.show({ id: 'tip-prayer-done', priority: ALERT_PRIORITY.low, actions: done.actions ?? ['ok'], text: done.text });
+    };
+    if (answer === 'show') store(choice);
+    else if (answer === 'other') cities.pick(store);
+  };
+  const askPrayer = (id: PrayerOfferId, country: string | null): void => {
+    // A city set meanwhile (Settings › "Prayer times") ends it.
+    if (prayer.settings.peek() !== null) return;
+    let file: TipsFile | null = null;
+    let offered: PrayerOffer | null = null;
+    tipOffers?.offer(
+      id,
+      (tipsFile) =>
+        loadCitiesFile().then((citiesFile) => {
+          file = tipsFile;
+          // (The Ramadan card's one button opens the picker, which reads the cities loaded here.)
+          if (id === 'prayer-ramadan') return tipsFile.prayerRamadan();
+          offered = tipsFile.prayerOffer(citiesFile, country);
+          return offered.card;
+        }),
+      (answer) => {
+        if (file !== null) prayerAnswered(file, offered?.choice ?? null, answer);
+      },
+    );
+  };
+  // The welcome tour (step 96j5, ux-pass U1): three cards the first time the player closes onto the live list in a start
+  // whose profile has not seen it (setup's own start too), through the start's budget, so a card that took the start goes
+  // first. "Show me" opens its feature and ends the tour. The dev server and the test copy ask for it (`?tour=on`).
+  const tourPrayer = (file: TipsFile, country: string | null): void => {
+    // The tour holds the start's tip, so its prayer card makes the offer at once, and marks it: never offered again.
+    // With a city set meanwhile, Settings › "Prayer times".
+    if (prayer.settings.peek() !== null) {
+      settings.use((loaded) => loaded.settings.openItem('prayer'));
+      return;
+    }
+    loadCitiesFile().then(
+      (citiesFile) => {
+        const offered = file.prayerOffer(citiesFile, country);
+        tips.note('prayer-offer');
+        const { card } = offered;
+        void alerts.show({ id: 'tip-prayer-offer', priority: ALERT_PRIORITY.low, actions: card.actions ?? TIP_ACTIONS, text: card.text }).answer.then((answer) => {
+          recordTip('prayer-offer', answer);
+          prayerAnswered(file, offered.choice, answer);
+        });
+      },
+      (error: unknown) => console.warn('The prayer offer could not be shown', error),
+    );
+  };
+  const tour = (): void => {
+    void platform
+      .info()
+      .then(
+        (info) => info.country,
+        () => null,
+      )
+      .then((country) => {
+        const language = offeredLanguage(normalizeLang(document.documentElement.lang));
+        let file: TipsFile | null = null;
+        tipOffers?.offer(
+          'welcome',
+          (tipsFile) => {
+            file = tipsFile;
+            return tipsFile.welcome(language, country)[0] ?? null;
+          },
+          (answer, card) => {
+            const step = (card as Partial<WelcomeCard>).step;
+            if (answer !== 'show' || file === null) return;
+            if (step === 'phone') remotePage.open();
+            else if (step === 'follow') settings.use((loaded) => loaded.settings.openItem('follows'));
+            else if (step === 'viewers') viewersPage.open();
+            else if (step === 'prayer') tourPrayer(file, country);
+          },
+        );
+      });
+  };
+  if (!kids && tourOn(location.search)) {
+    let wasOpen = watching.open.peek();
+    let waiting = true;
+    const stop = watching.open.subscribe((open) => {
+      const closed = wasOpen && !open;
+      wasOpen = open;
+      if (!closed || !waiting) return;
+      // After the navigator's own change: the live list on top, not a page the player closed onto.
+      void Promise.resolve().then(() => {
+        if (!waiting || watching.open.peek() || live.nav.top !== live.home) return;
+        waiting = false;
+        stop();
+        tour();
+      });
+    });
   }
   // The trial's warnings (step 96h2, ux-pass T2): a card at 7, 3 and 1 day(s) left, once each, never over the player; none for a kids viewer.
   if (!kids)
@@ -1429,7 +1558,10 @@ function showLive(into: Element, language: Language | null, resume: LastChannel 
       mark: (warned) => void dataEngine().editProfile({ kind: 'trialWarned', ends: warned.ends, bucket: warned.bucket }),
       buy: () => licencePage.buy(),
       claim: () => tips.claim('trial'),
-      settled: () => offerWhatsNew(),
+      settled: () => {
+        offerWhatsNew();
+        offerPrayer();
+      },
     });
   // The prayer alerts (step 69e2a): a card at each alerted prayer's minute, while the app shows.
   // Pause and Mute (step 69e2b): the player, its controller once made, and the TV's screen reader.

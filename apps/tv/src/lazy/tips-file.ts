@@ -33,9 +33,24 @@ export interface TipOffersOptions {
   readonly answered?: (id: string, answer: string) => void;
 }
 
+/**
+ * A tip's card from tips.js (`offer`'s `card`): null for none; a promise for one that waits on
+ * something else first (the prayer offer on cities.js, step 96j3): a failed wait shows no card and
+ * gives the start back.
+ */
+export type TipCardOf = (file: TipsFile) => TipCard | null | Promise<TipCard | null>;
+
+/** Hears the answer of a tip's card that showed, and the card answered (a chain's last: the welcome tour's, step 96j5). */
+export type TipThen = (answer: string, card: TipCard) => void;
+
 export interface TipOffers {
-  /** Offers tip `id` now (see the module's comment); `card` makes its card from tips.js (default the file's own for `id`). */
-  offer(id: string, card?: (file: TipsFile) => TipCard | null): void;
+  /**
+   * Offers tip `id` now (see the module's comment); `card` makes its card from tips.js (default the
+   * file's own for `id`); `then` hears the answer of a card that showed (step 96j3: the prayer
+   * offer's city), after "Show me" opened its page. A card's `next` answer shows its `next` card
+   * (step 96j5, the welcome tour): the tip answers once, at the chain's end.
+   */
+  offer(id: string, card?: TipCardOf, then?: TipThen): void;
   /** Offers tip `id` once `screen` has left the navigator (a dialog closed); a later call replaces a waiting one. */
   afterClose(screen: Pick<Screen, 'open'>, id: string): void;
   /** Writes mark `id` among the tips shown, with no card (`remote-used`, step 96i3: Home's "More" row reads it). */
@@ -53,10 +68,22 @@ export function createTipOffers(options: TipOffersOptions): TipOffers {
   const load = options.load ?? loadTips;
   let stopWaiting: (() => void) | null = null;
 
-  const show = (id: string, file: TipsFile, cardOf?: (file: TipsFile) => TipCard | null): void => {
-    const card = cardOf === undefined ? file.card(id) : cardOf(file);
+  /** Tip `id`'s answer, once: the usage report, "Show me"'s page, then the caller's `then` with the card answered. */
+  const end = (id: string, card: TipCard, answer: string, then?: TipThen): void => {
+    options.answered?.(id, answer);
+    if (answer === 'show' && card.target !== undefined) options.open(card.target, card.row);
+    then?.(answer, card);
+  };
+
+  /**
+   * Shows tip `id`'s `card`. `chained`: a card the one before it led to with `next` (step 96j5): the
+   * tip holds the start and painted already, so the budget is not asked again, and the chain ends
+   * with the answer it has (`closed` when the player opened meanwhile).
+   */
+  const show = (id: string, card: TipCard | null, then?: TipThen, chained = false): void => {
     if (card === null || playerOpen.peek()) {
-      budget.release(id);
+      if (!chained) budget.release(id);
+      else if (card !== null) end(id, card, 'closed', then);
       return;
     }
     const spec: AlertSpec = { id: `tip-${id}`, priority: ALERT_PRIORITY.low, actions: card.actions ?? TIP_ACTIONS, text: card.text };
@@ -65,7 +92,7 @@ export function createTipOffers(options: TipOffersOptions): TipOffers {
     const stopShown = alerts.shown.subscribe((now) => {
       if (now !== spec || painted) return;
       painted = true;
-      budget.painted(id);
+      if (!chained) budget.painted(id);
     });
     const stopPlayer = playerOpen.subscribe((open) => {
       if (open) handle.close();
@@ -73,24 +100,26 @@ export function createTipOffers(options: TipOffersOptions): TipOffers {
     void handle.answer.then((answer) => {
       stopShown();
       stopPlayer();
-      if (!painted) {
+      if (!painted && !chained) {
         budget.release(id);
         return;
       }
-      options.answered?.(id, answer);
-      if (answer === 'show' && card.target !== undefined) options.open(card.target, card.row);
+      if (answer === 'next' && card.next !== undefined) show(id, card.next, then, true);
+      else end(id, card, answer, then);
     });
   };
 
-  const offer = (id: string, cardOf?: (file: TipsFile) => TipCard | null): void => {
+  const offer = (id: string, cardOf?: TipCardOf, then?: TipThen): void => {
     if (!budget.offer(id)) return;
-    load().then(
-      (file) => show(id, file, cardOf),
-      (error: unknown) => {
-        budget.release(id);
-        console.warn('tips.js could not be loaded', error);
-      },
-    );
+    load()
+      .then((file) => (cardOf === undefined ? file.card(id) : cardOf(file)))
+      .then(
+        (card) => show(id, card, then),
+        (error: unknown) => {
+          budget.release(id);
+          console.warn('A tip could not be shown', error);
+        },
+      );
   };
 
   return {

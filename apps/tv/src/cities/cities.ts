@@ -1,8 +1,8 @@
-import type { CityBook } from './city-book';
+import type { City, CityBook } from './city-book';
 import { createCityBook, parseCities } from './city-book';
 import { CITY_DATA } from './cities-data';
-import type { CityPicker, CityPickerOptions } from './city-picker';
-import { CITY_PICKER_SCREEN, createCityPicker } from './city-picker';
+import type { CityChoice, CityLanguage, CityLine, CityPicker, CityPickerOptions } from './city-picker';
+import { CITY_PICKER_SCREEN, createCityLines, createCityPicker } from './city-picker';
 import { CityPickerScreen } from './CityPicker';
 import { COUNTRIES } from './countries';
 
@@ -17,6 +17,10 @@ import { COUNTRIES } from './countries';
  */
 export interface CitiesFile {
   readonly book: CityBook;
+  /** A city's words in `language`, as the picker's rows show them (step 96j3: the prayer offer's city button). */
+  line(city: City, language: CityLanguage): CityLine;
+  /** A city as the prayer settings keep it, as the picker's pick gives it (step 96j3: the prayer offer's one-press city). */
+  choice(city: City): CityChoice;
   /** A picker on the book (main makes one, the first time it is asked to open). */
   createPicker(options: Omit<CityPickerOptions, 'book'>): CityPicker;
   /** Paints the picker while one of `screens` is on top. */
@@ -26,5 +30,6 @@ export interface CitiesFile {
 
 export function openCities(): CitiesFile {
   const book = createCityBook(parseCities(CITY_DATA), COUNTRIES);
-  return { book, createPicker: (options) => createCityPicker({ ...options, book }), Picker: CityPickerScreen, screens: [CITY_PICKER_SCREEN] };
+  const { line, choice } = createCityLines(book);
+  return { book, line, choice, createPicker: (options) => createCityPicker({ ...options, book }), Picker: CityPickerScreen, screens: [CITY_PICKER_SCREEN] };
 }
