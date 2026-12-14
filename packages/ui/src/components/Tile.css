@@ -71,6 +71,29 @@
   font-weight: var(--font-weight-bold);
 }
 
+/*
+ * A title that keeps its short last word (step 96p2, W7: `keepEnd`): the head is cut, the word
+ * stays. Inline in the title's line, so the title's alignment and its `dir=auto` order hold.
+ */
+.z-tile__fit {
+  display: inline-flex;
+  max-width: 100%;
+  vertical-align: top;
+}
+
+.z-tile__head {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* Its space kept (it leads the word). */
+.z-tile__tail {
+  flex: none;
+  white-space: pre;
+}
+
 .z-tile__subtitle {
   color: var(--color-on-scrim-muted);
   font-size: var(--font-size-caption);

@@ -57,8 +57,8 @@ export function remoteKeys(sources: RemoteKeySources): RemoteFileOptions['keys']
 
 /** What main has for a phone's search (step 78d, remote.js's `phone-search.ts`). */
 export interface RemoteSearchSources {
-  /** The data engine, as the TV's search uses it. */
-  readonly engine: SearchEngine;
+  /** The data engine, as the TV's search uses it (no programmes on now: a phone lists names). */
+  readonly engine: Pick<SearchEngine, 'profile' | 'find' | 'items'>;
   /** The licence's lock holds (step 72c). */
   readonly locked: () => boolean;
   /** OK on a hit of the TV's search (its `select`): a channel plays from its group, a movie's or a series' details open. */

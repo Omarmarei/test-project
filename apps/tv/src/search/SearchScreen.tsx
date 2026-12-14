@@ -49,7 +49,11 @@ export function countText(i18n: AppI18n, search: Pick<Search, 'count' | 'total'>
   return listed < total ? i18n.t('search.more', { n: listed, total }) : i18n.t('search.count', { n: total });
 }
 
-/** Tile `index` of kind `kind`: a channel's logo over its name, or a poster (a playlist's episode: its "S01 E01" under the name, never cut). */
+/**
+ * Tile `index` of kind `kind`: a channel's logo over its name and the programme on now, its number
+ * in the badge corner, as the live grid's (step 96p2, W7; a short last word such as "HD" kept when
+ * the name is cut); or a poster (a playlist's episode: its "S01 E01" under the name, never cut).
+ */
 export function SearchTile({ search, kind, index, item }: { search: Search; kind: ContentKind; index: number; item: ItemBinding }) {
   const found = search.item(kind, index);
   const image = search.image(kind, index);
@@ -57,7 +61,22 @@ export function SearchTile({ search, kind, index, item }: { search: Search; kind
   const onImageError = image === undefined ? undefined : () => search.imageFailed(image);
   const testId = `result-${kind}-${index}`;
   if (kind === 'live') {
-    return <Tile class="search__channel" title={found === null ? '' : found.name} image={image} onImageLoad={onImageLoad} onImageError={onImageError} {...item} testId={testId} />;
+    const number = search.number(index);
+    return (
+      <Tile
+        class="search__channel"
+        title={found === null ? '' : found.name}
+        keepEnd
+        subtitle={search.onNow(index)}
+        providerSubtitle
+        badge={number === null ? undefined : <span class="search__number">{number}</span>}
+        image={image}
+        onImageLoad={onImageLoad}
+        onImageError={onImageError}
+        {...item}
+        testId={testId}
+      />
+    );
   }
   const label = found === null ? null : episodeLabel(found.name);
   return (

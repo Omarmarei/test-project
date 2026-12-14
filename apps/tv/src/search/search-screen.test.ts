@@ -1,6 +1,6 @@
 import type { VNode } from 'preact';
-import type { CatalogItem, ContentKind, SearchHit, SearchResult } from '@lablo/core';
-import type { ItemRef, LoadedProfile, SearchRequest } from '@lablo/data';
+import type { CatalogItem, ContentKey, ContentKind, SearchHit, SearchResult } from '@lablo/core';
+import type { EpgNowNext, ItemRef, LoadedProfile, SearchRequest } from '@lablo/data';
 import { emptyProfile } from '@lablo/data';
 import type { Focus, ItemBinding } from '@lablo/ui';
 import { LAYOUT, bindFocus, createNavigator } from '@lablo/ui';
@@ -85,6 +85,9 @@ interface Options {
   readonly hold?: boolean;
   /** Opened from a screen (step 92e). */
   readonly from?: SearchFrom;
+  /** The channel's number from the provider (its `chno`), and its place in the provider's whole list (step 96p2; default: none, unknown). */
+  readonly chno?: number;
+  readonly place?: number;
 }
 
 async function draw(options: Options = {}) {
@@ -108,7 +111,11 @@ async function draw(options: Options = {}) {
       for (let i = 0; i < count && mine.length > 0; i += 1) hits.push(hit(mine[i % mine.length]!));
       return Promise.resolve({ query: req.query, hits, total: options.total ?? count });
     },
-    items: (refs: ItemRef[]): Promise<(CatalogItem | null)[]> => Promise.resolve(refs.map((r) => ITEMS[r.slot] ?? null)),
+    items: (refs: ItemRef[]): Promise<(CatalogItem | null)[]> =>
+      Promise.resolve(refs.map((r) => (r.slot === 0 && options.chno !== undefined ? { ...ITEMS[0]!, chno: options.chno } : (ITEMS[r.slot] ?? null)))),
+    // The channel's programme on now (step 96p2).
+    nowNext: (keys: ContentKey[]): Promise<EpgNowNext[]> =>
+      Promise.resolve(keys.map((key) => ({ key, epgSrc: 's1', channel: 'c', method: null, now: { start: 0, end: 5000, title: 'نشرة الأخبار', sub: '', desc: '', category: '', episode: '', flags: 0 }, next: null }))),
   };
   let rest: (() => void) | null = null;
   const timers = {
@@ -120,7 +127,15 @@ async function draw(options: Options = {}) {
       rest = null;
     },
   };
-  const search = createSearch({ nav, engine, select: () => undefined, platform: { textKey: () => null, onSoftKeyboard: () => () => undefined }, timers });
+  const search = createSearch({
+    nav,
+    engine,
+    select: () => undefined,
+    platform: { textKey: () => null, onSoftKeyboard: () => () => undefined },
+    timers,
+    now: () => 1000,
+    place: (at) => (options.place === undefined || at.kind !== 'live' ? -1 : options.place),
+  });
   search.open(options.from);
   await flush();
   const binding = bindFocus(nav);
@@ -320,10 +335,17 @@ describe('the search screen as drawn (steps 28a and 92d)', () => {
     t.search.setQuery('lablo');
     await flush();
     const channel = SearchTile({ search: t.search, kind: 'live', index: 0, item: item('focused') });
-    expect(channel.props).toMatchObject({ class: 'search__channel', title: 'قناة الاختبار', image: undefined, onImageLoad: undefined, state: 'focused', testId: 'result-live-0' });
+    expect(channel.props).toMatchObject({ class: 'search__channel', title: 'قناة الاختبار', keepEnd: true, image: undefined, onImageLoad: undefined, state: 'focused', testId: 'result-live-0' });
+    // No number (no `chno`, its place unknown), and no programme before the view rests.
+    expect(props(channel).badge).toBeUndefined();
+    expect(props(channel).subtitle).toBeUndefined();
     // The poster waits for the view to rest.
     expect(SearchTile({ search: t.search, kind: 'movie', index: 0, item: item('idle') }).props).toMatchObject({ poster: true, title: 'Sintel', subtitle: undefined, image: undefined, testId: 'result-movie-0' });
     t.rest();
+    // (The programmes on now come in.)
+    await flush();
+    // The channel's programme on now, the provider's text (step 96p2).
+    expect(SearchTile({ search: t.search, kind: 'live', index: 0, item: item('idle') }).props).toMatchObject({ subtitle: 'نشرة الأخبار', providerSubtitle: true });
     const movie = SearchTile({ search: t.search, kind: 'movie', index: 0, item: item('memory') });
     expect(movie.props).toMatchObject({ poster: true, image: 'http://img.test/sintel.jpg', state: 'memory' });
     expect(t.search.pending.value).toBe(1);
@@ -336,5 +358,24 @@ describe('the search screen as drawn (steps 28a and 92d)', () => {
     expect(SearchTile({ search: t.search, kind: 'series', index: 1, item: item('idle') }).props).toMatchObject({ title: 'Lablo Show', subtitle: 'S01 E01' });
     // A tile not read yet: its box alone.
     expect(SearchTile({ search: t.search, kind: 'series', index: 9, item: item('idle') }).props).toMatchObject({ title: '', subtitle: undefined, image: undefined });
+  });
+
+  it('numbers a channel’s tile in its badge corner as the live list does: the provider’s number, else its place (step 96p2, W7)', async () => {
+    const badge = async (options: Options): Promise<string | undefined> => {
+      const t = await draw(options);
+      t.search.setQuery('lablo');
+      await flush();
+      const tile = SearchTile({ search: t.search, kind: 'live', index: 0, item: item('idle') });
+      const mark = props(tile).badge as VNode | undefined;
+      if (mark !== undefined) expect(props(mark).class).toBe('search__number');
+      return mark === undefined ? undefined : textOf(mark);
+    };
+    // Its `chno` (the provider's, or the one the user gave it) wins over its place.
+    expect(await badge({ chno: 12, place: 40 })).toBe('12');
+    // Without one: its place in the provider's whole list, counted from 1.
+    expect(await badge({ place: 40 })).toBe('41');
+    expect(await badge({ place: 0 })).toBe('1');
+    // Neither: no badge.
+    expect(await badge({})).toBeUndefined();
   });
 });

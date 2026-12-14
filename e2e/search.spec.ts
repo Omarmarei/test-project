@@ -279,6 +279,39 @@ test.describe('the search screen by keys (RELAY steps 28a and 92d)', () => {
       expect(drawn.images).toEqual([...CHANNELS.slice(0, 6).map((_, i) => `result-live-${i}:400`), 'result-movie-0:300']);
       // (Western digits in Arabic too, ADR-011.)
       await expect(page.getByTestId('search-row-live-count')).toHaveText('8');
+      // Each channel's number in its badge corner, as the live list's (step 96p2, W7): the two "Lablo Test 1 SMPTE" told apart.
+      const numbers = await Promise.all([0, 1, 2, 3, 4, 5].map((i) => page.getByTestId(`result-live-${i}`).locator('.search__number').textContent()));
+      expect(numbers).toEqual(['1', '2', '10', '12', '5', '6']);
+      // The programme on now under the name: the provider's text, in its own direction.
+      const onNow = page.getByTestId('result-live-0').locator('.z-tile__subtitle');
+      await expect(onNow).toHaveAttribute('dir', 'auto');
+      await expect(onNow).toHaveText(/\S/);
+      // The number clear of the logo, and both lines inside the tile.
+      const tile0 = await page.getByTestId('result-live-0').evaluate((tile) => {
+        const box = (el: Element | null): DOMRect => el!.getBoundingClientRect();
+        const t = box(tile);
+        const logo = tile.querySelector<HTMLImageElement>('.z-tile__image')!;
+        const style = getComputedStyle(logo);
+        // The logo's content box: inside its padding.
+        const content = { left: box(logo).left + parseFloat(style.paddingLeft), right: box(logo).right - parseFloat(style.paddingRight), bottom: box(logo).bottom - parseFloat(style.paddingBottom) };
+        const number = box(tile.querySelector('.search__number'));
+        const lines = [box(tile.querySelector('.z-tile__title')), box(tile.querySelector('.z-tile__subtitle'))];
+        return {
+          numberClear: document.documentElement.dir === 'rtl' ? number.left >= content.right - 0.5 : number.right <= content.left + 0.5,
+          logoAbove: content.bottom <= lines[0]!.top + 0.5,
+          linesInside: lines.every((l) => l.top >= t.top - 0.5 && l.bottom <= t.bottom + 0.5),
+        };
+      });
+      expect(tile0).toEqual({ numberClear: true, logoAbove: true, linesInside: true });
+      // "Lablo Sports Test HD" keeps its "HD" after the name (step 96p2: the head is what a cut shortens).
+      const kept = await page.getByTestId('result-live-5').evaluate((tile) => {
+        const title = tile.querySelector('.z-tile__title')!.getBoundingClientRect();
+        const head = tile.querySelector('.z-tile__head')!.getBoundingClientRect();
+        const tail = tile.querySelector('.z-tile__tail')!;
+        const end = tail.getBoundingClientRect();
+        return { tail: tail.textContent, inside: end.left >= title.left - 0.5 && end.right <= title.right + 0.5, after: head.right <= end.left + 0.5 };
+      });
+      expect(kept).toEqual({ tail: ' HD', inside: true, after: true });
       await shot(page, `search-results-${locale}`);
       // Along the channels' row: the view follows to the last two.
       for (let i = 1; i < CHANNELS.length; i += 1) await remote.go(forward, `search/live/${i}`);

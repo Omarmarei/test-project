@@ -105,7 +105,8 @@ function ChannelRow({ live, i18n, index, row, item, narrow, compact, logos }: { 
 /**
  * A channel's tile in the grid view (step 82d), as home's two-line tiles: the logo whole above the
  * caption (the plate with the name alone until it shows, or when it failed), the name, then the
- * programme on now; the number in the badge corner. The catch-up and radio badges stay the list's
+ * programme on now; the number in the badge corner. A short last word ("HD") stays when the name is
+ * cut (step 96p2, `keepEnd`). The catch-up and radio badges stay the list's
  * and the preview's column's. Its test id is the row's, so a test finds a channel in either view.
  */
 function ChannelTile({ live, index, row, item }: { live: Live; index: number; row: LiveRow | null; item: ItemBinding }) {
@@ -117,6 +118,7 @@ function ChannelTile({ live, index, row, item }: { live: Live; index: number; ro
     <Tile
       class="live__tile"
       title={row.item.name}
+      keepEnd
       subtitle={now}
       providerSubtitle
       image={src}

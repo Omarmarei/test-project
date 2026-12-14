@@ -300,12 +300,27 @@ for (const locale of ['en-US', 'ar-SA'] as const) {
         await settled(search);
         await remote.press('OK');
         await remote.expectFocus('search/live/0');
+        // Its tile has the user's number too (step 96p2, W7).
+        await expect(page.getByTestId('result-live-0').locator('.search__number')).toHaveText('90');
         await remote.press('OK');
         await remote.expectFocus('player/actions/0');
         expect(await text(page, 'player-name')).toBe('Lablo Sports Test HD');
         expect(await text(page, 'player-number')).toBe('90');
         await shoot(page, `channel-edits-hidden-play-${tag}`);
         await remote.go('BACK', 'search/live/0');
+        await remote.go('BACK', 'search/field/0');
+        // A channel the playlist gives no number: its place in the provider's whole list, as in the list (Kids, 8).
+        await remote.press('OK');
+        await expect(search).toHaveAttribute('data-editing', 'search-field');
+        await page.keyboard.press('Control+A');
+        await page.keyboard.press('Backspace');
+        await page.keyboard.type('kids test');
+        await expect(search).toHaveAttribute('data-answered', 'kids test');
+        await settled(search);
+        await remote.press('OK');
+        await remote.expectFocus('search/live/0');
+        await expect(page.getByTestId('result-live-0').locator('.z-tile__title')).toHaveText('Lablo Kids Test');
+        await expect(page.getByTestId('result-live-0').locator('.search__number')).toHaveText('8');
         await remote.go('BACK', 'search/field/0');
         await remote.go('BACK', 'live/header/4');
         // The list on show stays as it was: "All channels", second on the rail after "Recently watched" (step 92b).

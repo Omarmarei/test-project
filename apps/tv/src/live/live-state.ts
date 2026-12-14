@@ -17,7 +17,7 @@ import type { ArchiveProgramme } from '../player/catchup';
 import type { ZapList } from '../player/player-state';
 import type { SearchFrom } from '../search/search-state';
 import { storedSources } from '../onboarding/engine-loader';
-import type { ChunkRef, ListPart } from './channel-index';
+import type { ChunkRef, ItemAddress, ListPart } from './channel-index';
 import { ChannelIndex, chunkId, storedOffset } from './channel-index';
 
 /**
@@ -377,6 +377,12 @@ export interface Live {
   row(index: number): LiveRow | null;
   /** A channel's now/next (`undefined`: not asked yet). */
   guide(key: ContentKey): EpgNowNext | undefined;
+  /**
+   * The place in the provider's whole list of the channel stored at `at` (a search hit's: its
+   * number when the provider gives none, step 96p2), as the list counts it, or -1 (no list loaded,
+   * or no category of it holds channels).
+   */
+  placeOf(at: ItemAddress): number;
   /** Focuses row `index` of the list (the channel the player played last). */
   /**
    * Focuses row `index` (Back from the player: the channel it played last). `kept` (step 67c):
@@ -1900,6 +1906,10 @@ export function createLive(options: LiveOptions): Live {
     list,
     row: rowAt,
     guide: (key) => guides.get(key)?.value,
+    placeOf(at: ItemAddress): number {
+      const part = parts.get(categoryKey(at.src, at.catIdx));
+      return part === undefined ? -1 : part.first + storedOffset(part, at.chunk, at.slot);
+    },
     focusRow,
     mayPreview,
     previews,

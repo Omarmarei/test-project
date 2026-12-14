@@ -1,7 +1,7 @@
 import type { ReadonlySignal } from '@preact/signals';
 import { signal } from '@preact/signals';
-import type { CatalogItem, ContentKind, DeviceTier, SearchHit, SearchResult } from '@lablo/core';
-import type { CancelToken, ItemRef, LoadedProfile, SearchRequest } from '@lablo/data';
+import type { CatalogItem, ContentKey, ContentKind, DeviceTier, SearchHit, SearchResult } from '@lablo/core';
+import type { CancelToken, EpgNowNext, ItemRef, LoadedProfile, SearchRequest } from '@lablo/data';
 import { CancelSource } from '@lablo/data/client';
 import type { Platform } from '@lablo/platform-api';
 import type { EditorBinding, Focus, Navigator, Screen, TextEditorOptions, ZoneSpec } from '@lablo/ui';
@@ -30,6 +30,10 @@ import { storedSources } from '../onboarding/engine-loader';
  * - **The tiles' items** are read a page at a time (`SEARCH.page` hits, through `items`), only
  *   the pages around each row's window; every page of the answer on show is kept.
  * - **The images** (channel logos, posters: `posters.ts`) are asked once the view has rested.
+ * - **A channel's tile** (step 96p2, ux-pass W7) has its number, as the live list's: the
+ *   provider's or the user's (the item's `chno`), else its place in the provider's whole list
+ *   (`place`). Its programme on now comes from one `nowNext` call for the channels in view once
+ *   the view has rested; each is asked again when its programme has ended.
  * - **OK on a tile** whose item is read calls `select` with the item and its hit; the screen stays
  *   under what opens (the player, the details), and Back there returns to the same tile.
  * - **Back** in the filters or the results goes to the field; on the field it closes the screen.
@@ -132,6 +136,7 @@ export interface SearchEngine {
   profile(): Promise<LoadedProfile | null>;
   find(req: SearchRequest, cancel?: CancelToken): Promise<SearchResult>;
   items(refs: ItemRef[]): Promise<(CatalogItem | null)[]>;
+  nowNext(keys: ContentKey[], at?: number): Promise<EpgNowNext[]>;
 }
 
 export interface SearchOptions {
@@ -147,8 +152,13 @@ export interface SearchOptions {
   readonly timers?: Timers;
   /** Finds the search field's input (tests); default `document.getElementById`. */
   readonly find?: TextEditorOptions['find'];
-  /** The clock (the click pairing in the editor). */
+  /** The clock (the click pairing in the editor; the programmes on now). Default `Date.now`. */
   readonly now?: () => number;
+  /**
+   * A channel hit's place in the provider's whole list, as the live list counts it (main: the live
+   * screen's `placeOf`; -1: unknown, no number shown). Default: unknown.
+   */
+  readonly place?: (hit: SearchHit) => number;
 }
 
 export interface Search {
@@ -190,6 +200,10 @@ export interface Search {
   hit(kind: ContentKind, index: number): SearchHit | null;
   /** Tile `index`'s image to draw (`undefined`: none yet, its name on the tile's background). */
   image(kind: ContentKind, index: number): string | undefined;
+  /** Channel tile `index`'s number (`null`: its item isn't read, or its place is unknown). */
+  number(index: number): number | null;
+  /** Channel tile `index`'s programme on now (`undefined`: not asked yet, none, or no guide). */
+  onNow(index: number): string | undefined;
   imageLoaded(url: string): void;
   imageFailed(url: string): void;
   /**
@@ -287,6 +301,13 @@ export function createSearch(options: SearchOptions): Search {
   let restTimer: unknown = null;
   let placing = false;
   let posters = new PosterLoader(POSTER_TIERS[tier()].parallel);
+  const clock = options.now ?? ((): number => Date.now());
+  const placeOf = options.place ?? ((): number => -1);
+  /** The channels' now/next by key, and the keys asked (step 96p2), since the opening. */
+  let guides = new Map<ContentKey, EpgNowNext>();
+  let askingGuides = new Set<ContentKey>();
+  /** Bumps when `guides` starts again (an opening, a close, the dispose): older answers are dropped. */
+  let guideSeq = 0;
 
   const syncPending = (): void => {
     pending.value = requests + (restTimer === null ? 0 : 1) + posters.inFlight();
@@ -371,8 +392,49 @@ export function createSearch(options: SearchOptions): Search {
       for (let i = first; i < first + size; i += 1) urls.push(item(kind, i)?.logo ?? null);
     }
     posters.rest(urls);
+    if (kinds.indexOf('live') !== -1) {
+      const { first, size } = inView(shown, 'live');
+      askGuides(first, first + size);
+    }
     syncPending();
     bump();
+  };
+
+  /** Whether a now/next is out of date at `t`: its programme on now ended, or the next one began. */
+  const ended = (guide: EpgNowNext, t: number): boolean => (guide.now !== null ? guide.now.end <= t : guide.next !== null && guide.next.start <= t);
+
+  /** Asks now/next, in one call, for the channel tiles `from` to `to - 1` read whose answer is missing or out of date. */
+  function askGuides(from: number, to: number): void {
+    const t = clock();
+    const keys: ContentKey[] = [];
+    for (let i = from; i < to; i += 1) {
+      const key = item('live', i)?.key;
+      if (key === undefined || askingGuides.has(key) || keys.indexOf(key) !== -1) continue;
+      const known = guides.get(key);
+      if (known === undefined || ended(known, t)) keys.push(key);
+    }
+    if (keys.length === 0) return;
+    const seq = guideSeq;
+    for (const key of keys) askingGuides.add(key);
+    track(engine.nowNext(keys, t)).then(
+      (answers) => {
+        if (seq !== guideSeq) return;
+        for (const key of keys) askingGuides.delete(key);
+        for (const answer of answers) guides.set(answer.key, answer);
+        bump();
+      },
+      (error: unknown) => {
+        if (seq !== guideSeq) return;
+        for (const key of keys) askingGuides.delete(key);
+        console.warn('Now and next could not be read', error);
+      },
+    );
+  }
+
+  const forgetGuides = (): void => {
+    guideSeq += 1;
+    guides = new Map();
+    askingGuides = new Set();
   };
 
   function scheduleRest(): void {
@@ -495,6 +557,7 @@ export function createSearch(options: SearchOptions): Search {
   /** Back on the field (the keyboard is closed: Back while it shows closes it first). */
   const close = (): void => {
     searchSeq += 1;
+    forgetGuides();
     running?.cancel();
     // (The images first: `stopRest` counts what is still in flight.)
     posters.clear();
@@ -595,6 +658,19 @@ export function createSearch(options: SearchOptions): Search {
       syncPending();
       bump();
     },
+    number(index: number): number | null {
+      const at = item('live', index);
+      if (at === null) return null;
+      if (at.chno !== null) return at.chno;
+      // (A tile read is a hit's.)
+      const place = placeOf(found.live.hits[index]!);
+      return place < 0 ? null : place + 1;
+    },
+    onNow(index: number): string | undefined {
+      const at = item('live', index);
+      const now = at === null ? undefined : guides.get(at.key)?.now;
+      return now === undefined || now === null || now.title === '' ? undefined : now.title;
+    },
     open(from?: SearchFrom): void {
       if (disposed || screen.value !== null) return;
       const chosen: SearchFilter = from === undefined ? 'all' : from.kind;
@@ -602,6 +678,7 @@ export function createSearch(options: SearchOptions): Search {
       query.value = '';
       filter.value = chosen;
       scope.value = category !== undefined && category.parts.length > 0 ? category : null;
+      // (The programmes on now were forgotten at the close.)
       found = noAnswer();
       answered.value = '';
       layout.value = chosen;
@@ -650,6 +727,7 @@ export function createSearch(options: SearchOptions): Search {
     dispose(): void {
       disposed = true;
       searchSeq += 1;
+      forgetGuides();
       found = noAnswer();
       running?.cancel();
       posters.clear();

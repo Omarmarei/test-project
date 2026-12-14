@@ -1,5 +1,5 @@
-import type { CatalogItem, ContentKind, DeviceTier, SearchHit, SearchResult } from '@lablo/core';
-import type { CancelToken, ItemRef, LoadedProfile, ProfileDoc, SearchRequest, SourceRecord } from '@lablo/data';
+import type { CatalogItem, ContentKey, ContentKind, DeviceTier, SearchHit, SearchResult } from '@lablo/core';
+import type { CancelToken, EpgNowNext, ItemRef, LoadedProfile, ProfileDoc, SearchRequest, SourceRecord } from '@lablo/data';
 import { CancelError, emptyProfile } from '@lablo/data';
 import type { Intent, KeyLike, TextKey } from '@lablo/platform-api';
 import type { EditableLike } from '@lablo/ui';
@@ -70,7 +70,7 @@ function hitOf(i: number): SearchHit {
   return { src: 's1', kind: kindOf(i), gen: 1, index: i, catIdx: i % 3, chunk: Math.floor(i / 500), slot: i % 500, match: 'word', favourite: false };
 }
 
-type Kind = 'profile' | 'find' | 'items';
+type Kind = 'profile' | 'find' | 'items' | 'nowNext';
 
 interface Held {
   readonly resolve: () => void;
@@ -88,7 +88,11 @@ class FakeEngine implements SearchEngine {
   honoursCancel = true;
   readonly fail = new Set<Kind>();
   hold = new Set<Kind>();
-  readonly held: Record<Kind, Held[]> = { profile: [], find: [], items: [] };
+  readonly held: Record<Kind, Held[]> = { profile: [], find: [], items: [], nowNext: [] };
+  /** Each now/next call: its keys' catalog numbers and its time. */
+  readonly guideAsks: { readonly keys: number[]; readonly at: number | undefined }[] = [];
+  /** The time the programmes on now end (every channel's but the fifth's, which has no guide). */
+  showEnds = 20_000;
 
   private answer<T>(kind: Kind, value: () => T, cancel?: CancelToken): Promise<T> {
     const run = (): T => {
@@ -153,6 +157,18 @@ class FakeEngine implements SearchEngine {
       return r.src === want.src && r.kind === want.kind && r.gen === want.gen && r.catIdx === want.catIdx ? (CATALOG[i] ?? null) : null;
     };
     return this.answer('items', () => refs.map(at));
+  }
+
+  nowNext(keys: ContentKey[], at?: number): Promise<EpgNowNext[]> {
+    const numbers = keys.map((key) => Number(key.split(':')[3]));
+    this.guideAsks.push({ keys: numbers, at });
+    return this.answer('nowNext', () =>
+      keys.map((key, i) => {
+        const n = numbers[i]!;
+        const now = n === 4 ? null : { start: 0, end: this.showEnds, title: `Show ${n}`, sub: '', desc: '', category: '', episode: '', flags: 0 };
+        return { key, epgSrc: now === null ? null : 's1', channel: now === null ? null : `c${n}`, method: null, now, next: null };
+      }),
+    );
   }
 
   /** The first tile of each read, by its catalog number. */
@@ -849,7 +865,9 @@ describe('the search screen', () => {
     // The images wait for the view to rest.
     expect(t.search.pending.value).toBe(1);
     t.timers.run();
-    // (No image loads in a test: each one asked stays in flight.)
+    // (No image loads in a test: each one asked stays in flight.) And the channels' programmes on now (step 96p2), until they come.
+    expect(t.search.pending.value).toBe(7);
+    await flush();
     expect(t.search.pending.value).toBe(6);
     t.search.imageLoaded('http://img.test/0.png');
     expect(t.search.pending.value).toBe(5);
@@ -890,6 +908,75 @@ describe('the search screen', () => {
     ['300', '301', '302', '303', '304', '305'].forEach((n) => t.search.imageLoaded(`http://img.test/${n}.png`));
     expect(t.images('series', 0, 50)).toEqual([400, 401, 402, 403, 404, 405]);
     expect(t.images('live', 0, 200)).toEqual([]);
+  });
+
+  it('asks the programmes on now of the channels in view once the view rests, in one call, and again only when one ended (step 96p2, W7)', async () => {
+    const engine = new FakeEngine();
+    const t = await opened(engine);
+    t.search.setQuery('lablo');
+    await flush();
+    // Nothing before the rest.
+    expect(engine.guideAsks).toEqual([]);
+    expect(t.search.onNow(0)).toBeUndefined();
+    t.timers.run();
+    // The six channels in view, at the screen's time; never the movies in view below them.
+    expect(engine.guideAsks).toEqual([{ keys: [0, 1, 2, 3, 4, 5], at: 10_000 }]);
+    expect(t.search.pending.value).toBeGreaterThan(0);
+    const drawn = t.search.drawn.value;
+    await flush();
+    expect(t.search.drawn.value).toBe(drawn + 1);
+    expect([0, 1, 2, 3, 4, 5].map((i) => t.search.onNow(i))).toEqual(['Show 0', 'Show 1', 'Show 2', 'Show 3', undefined, 'Show 5']);
+    // A move inside the view asks nothing; one that shows the seventh asks it alone.
+    await t.press('DOWN', 'RIGHT');
+    expect(t.at()).toBe('search · live 1');
+    t.timers.run();
+    expect(engine.guideAsks).toHaveLength(1);
+    for (let i = 2; i <= 6; i += 1) await t.press('RIGHT');
+    expect(t.at()).toBe('search · live 6');
+    t.timers.run();
+    expect(engine.guideAsks.slice(1)).toEqual([{ keys: [6], at: 10_000 }]);
+    // Movies' tiles have no programme.
+    expect(engine.guideAsks.every((ask) => ask.keys.every((n) => n < 300))).toBe(true);
+  });
+
+  it('asks a channel again once its programme ended, never one with no guide, and drops answers for a closed screen (step 96p2)', async () => {
+    const engine = new FakeEngine();
+    // (The screen's time is 10 000: every programme on now ended.)
+    engine.showEnds = 9_000;
+    const t = await opened(engine);
+    t.search.setQuery('lablo');
+    await flush();
+    t.timers.run();
+    await flush();
+    await t.press('DOWN');
+    expect(t.at()).toBe('search · live 0');
+    t.timers.run();
+    // Again, but the fifth (no guide, nothing to come).
+    expect(engine.guideAsks.map((ask) => ask.keys)).toEqual([
+      [0, 1, 2, 3, 4, 5],
+      [0, 1, 2, 3, 5],
+    ]);
+    await flush();
+    // An answer on its way when the screen closes is dropped; the next opening asks again.
+    engine.hold.add('nowNext');
+    await t.press('RIGHT');
+    t.timers.run();
+    expect(engine.held.nowNext).toHaveLength(1);
+    await t.press('BACK', 'BACK');
+    expect(t.search.screen.value).toBeNull();
+    // (Asked before the close, it comes after the next opening.)
+    engine.showEnds = 20_000;
+    t.search.open();
+    t.search.setQuery('lablo');
+    await flush();
+    engine.held.nowNext.splice(0).forEach((h) => h.resolve());
+    await flush();
+    expect(t.search.onNow(0)).toBeUndefined();
+    engine.hold.delete('nowNext');
+    t.timers.run();
+    expect(engine.guideAsks.map((ask) => ask.keys).slice(3)).toEqual([[0, 1, 2, 3, 4, 5]]);
+    await flush();
+    expect(t.search.onNow(0)).toBe('Show 0');
   });
 
   it('asks two images at a time on a low tier', async () => {
