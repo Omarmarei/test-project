@@ -319,17 +319,37 @@ describe('the PIN’s login check (RELAY step 38c4)', () => {
     expect(reduce(checking, { type: 'progressAnswer', code: CHECK.code, result: ok({ state: 'received' }) }).view).toEqual({ kind: 'progress', code: CHECK.code, state: 'received', sentType: null, purpose: 'check' });
   });
 
-  it('offers no file: a file picked before gives way to the login and is kept; the link stays a choice', () => {
+  it('offers the file again (step 96e): a file picked before stays chosen; the login and the link stay choices', () => {
     const picked = run(formState, { type: 'sourceType', sourceType: 'file' }, { type: 'pickFile', file: FILE }, { type: 'again', keep: true }, { type: 'qr', target: CHECK });
     // (`again` leads to the code view; the QR event only starts from `starting`, so ask by code.)
     const asked = run(picked, { type: 'codeInput', input: CHECK.code }, { type: 'codeSubmit' }, { type: 'codeAnswer', code: CHECK.code, result: ok({ tvPk: KEY, exp: 5, purpose: 'check' }) });
     expect(asked.view).toEqual(checkForm);
-    expect(asked.type).toBe('xtream');
+    expect(asked.type).toBe('file');
     expect(asked.file).toBe(FILE);
-    expect(reduce(asked, { type: 'sourceType', sourceType: 'file' })).toBe(asked);
-    expect(reduce(asked, { type: 'sourceType', sourceType: 'm3u' }).type).toBe('m3u');
-    // An add's form still offers it.
-    expect(reduce(formState, { type: 'sourceType', sourceType: 'file' }).type).toBe('file');
+    const login = reduce(asked, { type: 'sourceType', sourceType: 'xtream' });
+    expect(login.type).toBe('xtream');
+    expect(reduce(login, { type: 'sourceType', sourceType: 'm3u' }).type).toBe('m3u');
+    expect(reduce(login, { type: 'sourceType', sourceType: 'file' }).type).toBe('file');
+  });
+
+  it('checks a file alone: no file is a problem; a chosen one sends with a name and guide links typed for an add (step 96e)', () => {
+    const asked = run(
+      formState,
+      { type: 'field', key: 'name', value: 'x'.repeat(81) },
+      { type: 'epg', index: 0, value: 'not a link' },
+      { type: 'again', keep: true },
+      { type: 'codeInput', input: CHECK.code },
+      { type: 'codeSubmit' },
+      { type: 'codeAnswer', code: CHECK.code, result: ok({ tvPk: KEY, exp: 5, purpose: 'check' }) },
+      { type: 'sourceType', sourceType: 'file' },
+    );
+    const refused = reduce(asked, { type: 'send' });
+    expect(refused.problems).toEqual({ file: 'noFile' });
+    const sent = run(refused, { type: 'pickFile', file: FILE }, { type: 'send' });
+    expect(sent.view).toEqual({ ...checkForm, busy: true });
+    expect(sent.problems).toEqual({});
+    const progress = reduce(sent, { type: 'sendAnswer', code: CHECK.code, result: ok({ state: 'received' }) });
+    expect(progress.view).toEqual({ kind: 'progress', code: CHECK.code, state: 'received', sentType: 'file', purpose: 'check' });
   });
 
   it('checks the login alone: guide links and a name typed for an add are no problem', () => {

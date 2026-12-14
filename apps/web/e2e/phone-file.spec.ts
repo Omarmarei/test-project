@@ -101,8 +101,48 @@ test('the QR link: a file of three frames, encrypted on the phone, opened by the
   expect((await set.download(url)).status).toBe(404);
 });
 
+test('the PIN’s check (RELAY step 96e): the same file again, alone, then the match', async ({ page, tv }) => {
+  const set = await tv('check');
+  await openQr(page, set);
+  await expect(page.locator('section[data-purpose]')).toHaveAttribute('data-purpose', 'check');
+  await expect(page.getByText(EN['check.body'])).toBeVisible();
+  await chooseFile(page, 'Living room.m3u', FILE);
+  // A check's form has no guide links and no name, the file's included.
+  await expect(page.getByTestId('epg')).toHaveCount(0);
+  await expect(page.locator('#name')).toHaveCount(0);
+  await shot(page, 'phone-check-file-form-en');
+  await page.getByTestId('send').click();
+  await expect(page.getByTestId('progress')).toHaveAttribute('data-state', 'sent');
+
+  const payload = await set.receive();
+  expect(payload).toEqual({ v: 1, source: { type: 'm3u-file', file: fileOf(payload) } });
+  const url = await receiveFile(set, payload, FILE);
+  await expect(page.getByTestId('progress')).toHaveText(EN['progress.receivedFile']);
+
+  await set.report('match');
+  await expect(page.getByTestId('result')).toHaveAttribute('data-status', 'match');
+  await expect(page.getByTestId('result')).toHaveText(EN['done.matchFile']);
+  await expect(page.locator('h1')).toHaveText(EN['done.matchFileTitle']);
+  await shot(page, 'phone-check-file-match-en');
+  expect((await set.download(url)).status).toBe(404);
+});
+
 test.describe('in Arabic', () => {
   test.use({ locale: 'ar-SA' });
+
+  test('the PIN’s check (RELAY step 96e): another file, not confirmed, in the file’s words', async ({ page, tv }) => {
+    const set = await tv('check');
+    await openQr(page, set);
+    await chooseFile(page, 'أخرى.m3u', Buffer.from('#EXTM3U\n#EXTINF:-1,Other\nhttp://other.example/1.ts\n'));
+    await page.getByTestId('send').click();
+    const payload = await set.receive();
+    expect(payload).not.toHaveProperty('name');
+    await set.report('no_match');
+    await expect(page.getByTestId('result')).toHaveAttribute('data-status', 'no_match');
+    await expect(page.getByTestId('result')).toHaveText(AR['done.noMatchFile'] as string);
+    await expect(page.locator('h1')).toHaveText(AR['done.noMatchFileTitle'] as string);
+    await shot(page, 'phone-check-file-no-match-ar');
+  });
 
   test('a typed code: a file with a name, refused by the TV, then sent again with a new code', async ({ page, tv }) => {
     const set = await tv();

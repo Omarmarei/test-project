@@ -3,7 +3,7 @@ import { PAIR_FILE_MAX_BYTES, pairPayloadSchema } from '@lablo/protocol';
 import { describe, expect, it } from 'vitest';
 import { groupCode, normalizeCode, readFragment } from '../src/phone/code';
 import type { FormValues } from '../src/phone/form';
-import { checkForm, checkLink, EMPTY_VALUES, FILE_MAX_BYTES, fileProblem, firstProblem, nameFromFile, normalizeLink, REQUIRED, withFile } from '../src/phone/form';
+import { checkFor, checkForm, checkLink, EMPTY_VALUES, FILE_MAX_BYTES, fileProblem, firstProblem, nameFromFile, normalizeLink, REQUIRED, withFile } from '../src/phone/form';
 
 /** The phone page's typed code, QR fragment and forms (RELAY step 31b). */
 
@@ -169,6 +169,24 @@ describe('the file form (RELAY step 31d1)', () => {
     expect(fileCipherLength(FILE_MAX_BYTES)).toBe(PAIR_FILE_MAX_BYTES);
     expect(fileCipherLength(FILE_MAX_BYTES + 1)).toBeGreaterThan(PAIR_FILE_MAX_BYTES);
     expect([fileProblem(null), fileProblem({ name: '', size: 0 }), fileProblem({ name: '', size: FILE_MAX_BYTES }), fileProblem({ name: '', size: FILE_MAX_BYTES + 1 })]).toEqual(['noFile', 'empty', null, 'large']);
+  });
+
+  it('sends a check’s file alone: no name (typed or the file’s), no guide links (RELAY step 96e)', () => {
+    const values = { ...EMPTY_VALUES, name: ' Salon ', epg: ['epg.example/a.xml'] };
+    expect(checkFor('check', 'file', values, FILE)).toEqual({ problems: {}, payload: { v: 1, source: { type: 'm3u-file', file: { ...PENDING, size: 2_500_000 } } } });
+    expect(checkFor('check', 'file', EMPTY_VALUES, FILE).payload).toEqual({ v: 1, source: { type: 'm3u-file', file: { ...PENDING, size: 2_500_000 } } });
+    expect(checkFor('check', 'file', values, null)).toEqual({ problems: { file: 'noFile' }, payload: null });
+    expect(checkFor('check', 'file', values, { name: 'a.m3u', size: FILE_MAX_BYTES + 1 }).problems).toEqual({ file: 'large' });
+    // A name or guide link left from an add (the check's form shows neither) never blocks the check.
+    const longName = { ...EMPTY_VALUES, name: 'n'.repeat(81) };
+    const badGuide = { ...EMPTY_VALUES, epg: ['not a link'] };
+    expect(checkForm('file', longName, FILE).problems).toEqual({ name: 'long' });
+    expect(checkForm('file', badGuide, FILE).problems).toEqual({ epg0: 'spaces' });
+    for (const leftover of [longName, badGuide]) {
+      expect(checkFor('check', 'file', leftover, FILE)).toEqual({ problems: {}, payload: { v: 1, source: { type: 'm3u-file', file: { ...PENDING, size: 2_500_000 } } } });
+    }
+    // An add's file keeps its name and guide links.
+    expect(checkFor('add', 'file', values, FILE).payload).toEqual({ v: 1, source: { type: 'm3u-file', file: { ...PENDING, size: 2_500_000 } }, name: 'Salon', epg: ['http://epg.example/a.xml'] });
   });
 
   it('names the source after the file unless a name was typed', () => {

@@ -44,7 +44,7 @@ import type { SettingsSection } from './settings-items';
 import { settingsHeading } from './settings-items';
 import { settingsVisible, settingsWindow } from './settings-window';
 import type { LoginField, LoginForm, LoginSource } from './source-login';
-import { LOGIN_CANCEL, LOGIN_FIELDS, LOGIN_PHONE, LOGIN_SAVE, LOGIN_SCREEN, loginFieldId } from './source-login';
+import { LOGIN_CANCEL, LOGIN_FIELDS, LOGIN_PHONE, LOGIN_SAVE, LOGIN_SCREEN, PHONE_CANCEL, PHONE_CHECK, loginFieldId } from './source-login';
 import type { SourceRow, SourcesList } from './sources-state';
 import { SOURCE_MENU, SOURCE_REMOVE, SOURCES_SCREEN, shownHost } from './sources-state';
 import { ADD_SCREEN } from './source-add';
@@ -334,7 +334,8 @@ export function loginWords(t: Translate, source: LoginSource, checking: boolean)
 
 /**
  * The login form as drawn (step 32d4b), hook-free: the fields, then "Save" and "Cancel"; for the
- * PIN's check, "Check", "Use your phone" when the app can pair (step 38c4) and the mismatch's line.
+ * PIN's check, "Use your phone" first when the app can pair (step 38c4, 96e), "Check" and the
+ * mismatch's line.
  */
 export function LoginFormView({ i18n, form, source, field, action }: { i18n: AppI18n; form: LoginForm; source: LoginSource; field: (index: number) => ItemBinding; action: (index: number) => ItemBinding }) {
   const { t } = i18n;
@@ -342,6 +343,7 @@ export function LoginFormView({ i18n, form, source, field, action }: { i18n: App
   const problems = form.problems.value;
   const fields = LOGIN_FIELDS[source.type];
   const words = loginWords(t, source, form.checking.value);
+  const phone = form.phone.value;
   return (
     <Dialog title={words.title} message={words.body} testId="source-login">
       <div class="guides__form sources__form">
@@ -366,9 +368,9 @@ export function LoginFormView({ i18n, form, source, field, action }: { i18n: App
           </p>
         )}
         <div class="guides__actions">
-          <Button label={words.save} variant="primary" {...action(LOGIN_SAVE)} testId="source-login-save" />
-          {form.phone.value && <Button label={t('pinCheck.usePhone')} {...action(LOGIN_PHONE)} testId="source-login-phone" />}
-          <Button label={t('action.cancel')} {...action(form.phone.value ? LOGIN_PHONE + 1 : LOGIN_CANCEL)} testId="source-login-cancel" />
+          {phone && <Button label={t('pinCheck.usePhone')} variant="primary" {...action(LOGIN_PHONE)} testId="source-login-phone" />}
+          <Button label={words.save} variant={phone ? undefined : 'primary'} {...action(phone ? PHONE_CHECK : LOGIN_SAVE)} testId="source-login-save" />
+          <Button label={t('action.cancel')} {...action(phone ? PHONE_CANCEL : LOGIN_CANCEL)} testId="source-login-cancel" />
         </div>
       </div>
     </Dialog>

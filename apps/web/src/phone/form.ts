@@ -193,10 +193,13 @@ export function checkForm(type: SourceType, values: FormValues, file: FileInfo |
 
 /**
  * The form as the target's purpose sends it (RELAY step 38c4): an add's whole form; a check's
- * login or link alone, with no guide links and no name (its form shows none), never a file.
+ * source alone (the login, the link or, step 96e, the file again), with no guide links and no
+ * name (its form shows none; a file would name itself).
  */
 export function checkFor(purpose: PairPurpose, type: SourceType, values: FormValues, file: FileInfo | null = null): CheckedForm {
-  return purpose === 'check' ? checkForm(type, { ...values, epg: [''], name: '' }) : checkForm(type, values, file);
+  if (purpose !== 'check') return checkForm(type, values, file);
+  const checked = checkForm(type, { ...values, epg: [''], name: '' }, file);
+  return checked.payload === null ? checked : { problems: checked.problems, payload: { v: checked.payload.v, source: checked.payload.source } };
 }
 
 /**

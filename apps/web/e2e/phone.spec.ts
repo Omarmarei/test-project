@@ -227,9 +227,9 @@ test.describe('the PIN’s login check (RELAY step 38c4)', () => {
     await expect(page.locator('section[data-purpose]')).toHaveAttribute('data-purpose', 'check');
     await expect(page.locator('h1')).toHaveText(EN['check.title']);
     await expect(page.getByText(EN['check.body'])).toBeVisible();
-    // The login and the link only: no file, no guide links, no name.
-    await expect(page.locator('input[name="source-type"]')).toHaveCount(2);
-    await expect(page.locator('input[name="source-type"][value="file"]')).toHaveCount(0);
+    // The login, the link and (step 96e) the file again: no guide links, no name.
+    await expect(page.locator('input[name="source-type"]')).toHaveCount(3);
+    await expect(page.locator('input[name="source-type"][value="file"]')).toHaveCount(1);
     await expect(page.getByTestId('epg')).toHaveCount(0);
     await expect(page.locator('#name')).toHaveCount(0);
 
@@ -264,7 +264,7 @@ test.describe('the PIN’s login check (RELAY step 38c4)', () => {
       await expect(phone(page)).toHaveAttribute('data-view', 'form');
       // The typed path's purpose is the server's.
       await expect(page.locator('h1')).toHaveText(AR['check.title'] as string);
-      await expect(page.locator('input[name="source-type"]')).toHaveCount(2);
+      await expect(page.locator('input[name="source-type"]')).toHaveCount(3);
       await page.locator('input[name="source-type"][value="m3u"]').check();
       await page.locator('#playlist').fill('lists.example/get.php?username=a&password=b');
       await shot(page, 'phone-check-form-ar');

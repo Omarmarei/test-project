@@ -44,7 +44,10 @@ import { fileError, pairDraft, statusFor } from './pair-draft';
  *   is never loaded or added: the form's checks (`pairDraft`), then `matches`. A match sends
  *   `match`, closes the screen and goes on (`matched`); anything else sends `no_match` and shows
  *   the `mismatch` view with "Show a new code". A payload the form refuses gives a new code with
- *   the note, as an add's does.
+ *   the note, as an add's does. A file (step 96e) is judged by reading it (`matches` answers
+ *   later): the `loading` view with no progress ("Checking…") meanwhile, an answer after the
+ *   screen closed or moved on is dropped, and a file that can't be read is a mismatch (the file's
+ *   words).
  */
 
 /** Codes made one after another while nothing was sent; then "Show a new code". */
@@ -71,8 +74,11 @@ export type PairView =
   /** The config refuses new sources (step 30c2b). */
   | { readonly kind: 'refused'; readonly refusal: Refusal }
   | { readonly kind: 'done'; readonly result: LoadResult }
-  /** The PIN's check (step 38c4): what the phone sent isn't the login of a source on this TV. "Show a new code". */
-  | { readonly kind: 'mismatch' };
+  /** The PIN's check (step 38c4): what the phone sent isn't the login of a source on this TV (`file`: nor one of its files, step 96e). "Show a new code". */
+  | { readonly kind: 'mismatch'; readonly file?: boolean };
+
+/** Whether the phone's source proves a source on this TV (the PIN's check): a file's answer comes later (step 96e). */
+export type PairMatch = (source: SourceDraft) => boolean | Promise<boolean>;
 
 export type PairViewKind = PairView['kind'];
 
@@ -144,7 +150,7 @@ export interface Pairing {
    * phone's source holds the login of a source on this TV; after a match the screen closes, then
    * `matched`.
    */
-  check(matches: (source: SourceDraft) => boolean, matched: () => void): void;
+  check(matches: PairMatch, matched: () => void): void;
   dispose(): void;
 }
 
@@ -180,7 +186,7 @@ export function createPairing(options: PairingOptions): Pairing {
   let stopLifecycle: (() => void) | null = null;
   let stopNav: (() => void) | null = null;
   /** The PIN's login check while the screen is open for it (step 38c4). */
-  let checking: { readonly matches: (source: SourceDraft) => boolean; readonly matched: () => void } | null = null;
+  let checking: { readonly matches: PairMatch; readonly matched: () => void } | null = null;
 
   /** The source being added is the phone's file (its failures have one button fewer). */
   const isFile = (): boolean => {
@@ -340,17 +346,38 @@ export function createPairing(options: PairingOptions): Pairing {
   };
 
   /** The PIN's check of the phone's source (step 38c4): never loaded; its one status, then on or the mismatch. */
-  const judge = (source: SourceDraft, check: { readonly matches: (source: SourceDraft) => boolean; readonly matched: () => void }): void => {
+  const judge = (source: SourceDraft, check: { readonly matches: PairMatch; readonly matched: () => void }): void => {
     statusDone = false;
-    if (!check.matches(source)) {
-      report('no_match');
-      show({ kind: 'mismatch' });
+    const file = source.type === 'm3u-file';
+    const decide = (ok: boolean): void => {
+      if (!ok) {
+        report('no_match');
+        show(file ? { kind: 'mismatch', file } : { kind: 'mismatch' });
+        return;
+      }
+      report('match');
+      // The screen goes (its worker ends after the status), then the check goes on from under it.
+      if (screen !== null && nav.top === screen) nav.pop();
+      check.matched();
+    };
+    const answer = check.matches(source);
+    if (typeof answer === 'boolean') {
+      decide(answer);
       return;
     }
-    report('match');
-    // The screen goes (its worker ends after the status), then the check goes on from under it.
-    if (screen !== null && nav.top === screen) nav.pop();
-    check.matched();
+    // A file is read first (step 96e): an answer after a close or a new code is dropped.
+    const mine = seq;
+    show({ kind: 'loading', progress: null });
+    answer.then(
+      (ok) => {
+        if (mine === seq) decide(ok);
+      },
+      (error: unknown) => {
+        if (mine !== seq) return;
+        console.warn('The file could not be checked', error);
+        decide(false);
+      },
+    );
   };
 
   const answered = (result: PairPollResult, from: PairSession): void => {
@@ -497,7 +524,7 @@ export function createPairing(options: PairingOptions): Pairing {
       purpose.value = 'add';
       start();
     },
-    check(matches: (source: SourceDraft) => boolean, matched: () => void): void {
+    check(matches: PairMatch, matched: () => void): void {
       checking = { matches, matched };
       purpose.value = 'check';
       start();

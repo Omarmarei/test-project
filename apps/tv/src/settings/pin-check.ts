@@ -1,10 +1,11 @@
 import type { ReadonlySignal } from '@preact/signals';
 import { signal } from '@preact/signals';
-import type { LoadedProfile } from '@lablo/data';
+import type { FileFeed, LoadedProfile } from '@lablo/data';
 import type { Platform } from '@lablo/platform-api';
 import type { Navigator, Screen, TextEditorOptions, ZoneSpec } from '@lablo/ui';
 import { storedSources } from '../onboarding/engine-loader';
 import type { SourceDraft } from '../onboarding/form';
+import type { PairMatch } from '../pairing/pair-state';
 import { GROUPS_VISIBLE } from './groups-state';
 import type { CheckSource, LoginForm } from './source-login';
 import { checkSources, createLoginForm, loginOnTv } from './source-login';
@@ -19,7 +20,9 @@ import { checkSources, createLoginForm, loginOnTv } from './source-login';
  *          server; OK opens its form)
  *   form   (`CHECK_SCREEN`: `source-login.ts`' form in its check mode)
  *   none   (`NONE_SCREEN`, when no source keeps a login: a phone's file has none, and a source a
- *          backup brought back without its login needs it again first; a dialog with one OK)
+ *          backup brought back without its login needs it again first; a dialog with one OK.
+ *          With a file source and the phone (step 96e, `noneFile`): "Send the file from your
+ *          phone" (`NONE_SEND`) and Cancel)
  *
  * With one such source its form opens at once. The right login closes the form and the pick, then
  * `matched` goes on. Back on the form goes back to the pick (or out, with one source), Back on the
@@ -29,7 +32,8 @@ import { checkSources, createLoginForm, loginOnTv } from './source-login';
  * pick's header button open the pairing screen for the check, against every usable source (any
  * one's login will do, so no pick is needed). A match closes the pairing screen, then the form
  * and the pick, and `matched` goes on, as a typed match does; Back there returns to the form or
- * the pick.
+ * the pick. The phone may also send a file (step 96e): it proves the PIN when it is one of the
+ * TV's file sources (`PinCheckEngine.fileMatches`), wherever the phone is offered.
  */
 
 export const PICK_SCREEN = 'pin-pick';
@@ -42,6 +46,8 @@ export const PICK_HEADER = 'header';
 
 export interface PinCheckEngine {
   profile(): Promise<LoadedProfile | null>;
+  /** The PIN's file proof (step 96e): whether the phone's file is one of the TV's file sources. */
+  fileMatches(feed: FileFeed): Promise<boolean>;
 }
 
 export interface PinCheckOptions {
@@ -57,7 +63,7 @@ export interface PinCheckOptions {
    * The pairing screen for the check (step 38c4, `Pairing.check`): without it there is no "Use
    * your phone".
    */
-  readonly phone?: (matches: (source: SourceDraft) => boolean, matched: () => void) => void;
+  readonly phone?: (matches: PairMatch, matched: () => void) => void;
 }
 
 export interface PinCheck {
@@ -70,12 +76,16 @@ export interface PinCheck {
   readonly pending: ReadonlySignal<number>;
   /** The form and the pick offer "Use your phone" (step 38c4). */
   readonly canUsePhone: boolean;
+  /** The NONE dialog offers the file again (step 96e): a file source, and the phone. */
+  readonly noneFile: ReadonlySignal<boolean>;
   /** Reads the sources, then the pick, the form or the dialog: `matched` after the right login. */
   run(matched: () => void): void;
   dispose(): void;
 }
 
-const NONE_ZONE: ZoneSpec = { kind: 'list', id: NONE_BUTTONS, axis: 'horizontal', count: 1 };
+/** The NONE dialog's buttons with a file source (step 96e): "Send the file from your phone", Cancel. */
+export const NONE_SEND = 0;
+export const NONE_CANCEL = 1;
 
 export function createPinCheck(options: PinCheckOptions): PinCheck {
   const { nav, engine } = options;
@@ -83,6 +93,7 @@ export function createPinCheck(options: PinCheckOptions): PinCheck {
   const sources = signal<readonly CheckSource[]>([]);
   const pickScreen = signal<Screen | null>(null);
   const pending = signal(0);
+  const noneFile = signal(false);
   let disposed = false;
 
   /** The pick is on top when this runs: Back on it, or the form gone after the right login. */
@@ -95,12 +106,18 @@ export function createPinCheck(options: PinCheckOptions): PinCheck {
    * The phone's way (step 38c4), when the app can pair: the pairing screen against every usable
    * source; after a match it has closed, then the form and the pick close, and the check goes on.
    */
+  /** What the phone sent proves the PIN: a file (step 96e) is read and compared with the TV's file sources; a login with `usable`'s. */
+  const proves =
+    (usable: readonly CheckSource[]): PairMatch =>
+    (source: SourceDraft) =>
+      source.type === 'm3u-file' ? source.file().then((feed) => engine.fileMatches(feed)) : loginOnTv(usable, source);
+
   const byPhone = (usable: readonly CheckSource[], matched: () => void): (() => void) | undefined => {
     const phone = options.phone;
     if (phone === undefined) return undefined;
     return () =>
       phone(
-        (source) => loginOnTv(usable, source),
+        proves(usable),
         () => {
           form.close();
           if (pickScreen.value !== null) closePick();
@@ -147,12 +164,23 @@ export function createPinCheck(options: PinCheckOptions): PinCheck {
     });
   };
 
-  const openNone = (): void => {
-    nav.push({
+  /** No login to type: one OK, or with a file source and the phone (step 96e) the file again, then `matched`. */
+  const openNone = (file: boolean, matched: () => void): void => {
+    const phone = file ? options.phone : undefined;
+    noneFile.value = phone !== undefined;
+    const dialog = nav.push({
       id: NONE_SCREEN,
-      zones: [NONE_ZONE],
-      onSelect: () => {
-        nav.pop();
+      zones: [{ kind: 'list', id: NONE_BUTTONS, axis: 'horizontal', count: phone === undefined ? 1 : 2 }],
+      onSelect: (focus) => {
+        if (phone === undefined || focus.index !== NONE_SEND) {
+          nav.pop();
+          return;
+        }
+        // After a match the pairing screen has closed: the dialog goes too, then the check goes on.
+        phone(proves([]), () => {
+          if (nav.top === dialog) nav.pop();
+          matched();
+        });
       },
     });
   };
@@ -163,6 +191,7 @@ export function createPinCheck(options: PinCheckOptions): PinCheck {
     pickScreen,
     pending,
     canUsePhone: options.phone !== undefined,
+    noneFile,
     run(matched: () => void): void {
       if (disposed || pending.value > 0) return;
       // (What was on top when asked: the user may have gone Back while the sources were read.)
@@ -172,8 +201,9 @@ export function createPinCheck(options: PinCheckOptions): PinCheck {
         (profile) => {
           pending.value -= 1;
           if (disposed || nav.top !== from) return;
-          const usable = checkSources(storedSources(profile));
-          if (usable.length === 0) openNone();
+          const stored = storedSources(profile);
+          const usable = checkSources(stored);
+          if (usable.length === 0) openNone(stored.some((source) => source.type === 'm3u-file'), matched);
           else if (usable.length === 1) form.check(usable[0]!, matched, byPhone(usable, matched));
           else openPick(usable, matched);
         },

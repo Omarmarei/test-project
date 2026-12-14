@@ -1399,6 +1399,17 @@ export class DataEngine {
   }
 
   /**
+   * The PIN's file proof (step 96e, packages/data/src/file-proof.ts): the phone's file read through
+   * in a fresh ingest worker for a sample of its addresses (nothing written, outside the refresh
+   * slot, as `probe`), then whether one of the TV's file sources holds them all. The addresses
+   * never leave the TV.
+   */
+  async fileMatches(feed: FileFeed): Promise<boolean> {
+    const urls = await this.withIngestWorker((client) => client.call('fileSample', { file: feed }, { transfer: [feed.port as MessagePort] }));
+    return this.query.call('fileMatches', { urls });
+  }
+
+  /**
    * The search screen's search (step 28a): the query worker's ranked hits over the active
    * catalogs (`SEARCH_LIMIT` at most by default), in `req.sources`' order. `cancel` drops a search
    * the text has moved past: one still waiting never scans, and its answer is never sent back.

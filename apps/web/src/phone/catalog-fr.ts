@@ -72,8 +72,8 @@ export const FR: Readonly<Record<MessageKey, Message>> = {
   'form.sending': 'Envoi en cours…',
   'form.sendingFile': 'Chiffrement et envoi du fichier…',
 
-  'check.title': 'Confirmez des identifiants sur votre télé',
-  'check.body': 'Avant de définir un NIP, votre télé demande les identifiants de l’une de ses sources. Entrez-les tels que votre fournisseur vous les a remis.',
+  'check.title': 'Confirmez une source sur votre télé',
+  'check.body': 'Avant de définir un NIP, votre télé demande les identifiants de l’une de ses sources. Entrez-les tels que votre fournisseur vous les a remis, ou choisissez le fichier de liste que vous avez ajouté à la télé.',
 
   'link.title': 'Ajoutez votre télé à votre code Lablo',
   'link.body': 'Entrez le code Lablo d’une télé qui y est liée : sur celle-ci, ouvrez Paramètres › Licence › Afficher le code Lablo.',
@@ -88,6 +88,7 @@ export const FR: Readonly<Record<MessageKey, Message>> = {
   'progress.received': 'Reçu par votre télé',
   'progress.receivedChecking': 'Votre télé l’a reçu. Vérification de la source…',
   'progress.receivedLogin': 'Votre télé l’a reçu. Vérification des identifiants…',
+  'progress.receivedFile': 'Votre télé l’a reçu. Comparaison du fichier…',
   'progress.receivedLink': 'Votre télé l’a reçu. Ajout à votre code Lablo en cours…',
   'progress.result': 'Résultat',
 
@@ -103,6 +104,10 @@ export const FR: Readonly<Record<MessageKey, Message>> = {
   'done.match': 'Votre télé a reconnu les identifiants. Choisissez le nouveau NIP sur votre télé.',
   'done.noMatchTitle': 'Identifiants non confirmés',
   'done.no_match': 'Ces identifiants ne correspondent à aucune source de votre télé.',
+  'done.matchFileTitle': 'Fichier confirmé',
+  'done.matchFile': 'Votre télé a reconnu le fichier. Choisissez le nouveau NIP sur votre télé.',
+  'done.noMatchFileTitle': 'Fichier non confirmé',
+  'done.noMatchFile': 'Ce fichier ne correspond à aucune source de votre télé. Choisissez le fichier que vous y avez ajouté.',
   'done.joinedTitle': 'Télé ajoutée',
   'done.joined': 'Votre télé est maintenant liée à votre code Lablo.',
   'done.unknown_code': 'Aucune télé n’utilise ce code Lablo. Comparez-le à celui de votre autre télé.',

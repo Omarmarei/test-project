@@ -6,7 +6,7 @@ import { GROUPS } from './groups-state';
 import type { LockRow, PageStatus, ParentalPage, ParentalRow } from './parental-page';
 import { LOCKED_SCREEN, PARENTAL_SCREEN } from './parental-page';
 import type { PinCheck } from './pin-check';
-import { CHECK_SCREEN, NONE_BUTTONS, NONE_SCREEN, PICK_HEADER, PICK_SCREEN } from './pin-check';
+import { CHECK_SCREEN, NONE_BUTTONS, NONE_CANCEL, NONE_SCREEN, NONE_SEND, PICK_HEADER, PICK_SCREEN } from './pin-check';
 import type { CheckSource } from './source-login';
 import { settingsWindow } from './settings-window';
 import { shownHost } from './sources-state';
@@ -216,10 +216,18 @@ function Pick({ i18n, binding, check, screen }: { i18n: AppI18n; binding: FocusB
   );
 }
 
-/** No source keeps a login (step 38c2): why, and one OK. */
-function NoLogin({ i18n, binding }: { i18n: AppI18n; binding: FocusBinding }) {
+/** No source keeps a login (step 38c2): why, and one OK; with a file source and the phone (step 96e), the file again or Cancel. */
+function NoLogin({ i18n, binding, file }: { i18n: AppI18n; binding: FocusBinding; file: boolean }) {
   const { t } = i18n;
   const zone = useZone(binding, binding.nav.top, NONE_BUTTONS);
+  if (file) {
+    return (
+      <Dialog title={t('pinCheck.fileTitle')} message={t('pinCheck.fileMessage')} testId="pin-none">
+        <Button label={t('pinCheck.fileSend')} variant="primary" {...zone.item(NONE_SEND)} testId="pin-none-send" />
+        <Button label={t('action.cancel')} {...zone.item(NONE_CANCEL)} testId="pin-none-cancel" />
+      </Dialog>
+    );
+  }
   return (
     <Dialog title={t('pinCheck.noneTitle')} message={t('pinCheck.noneMessage')} testId="pin-none">
       <Button label={t('parental.ok')} variant="primary" {...zone.item(0)} testId="pin-none-ok" />
@@ -282,7 +290,7 @@ export function ParentalPageScreen({ i18n, binding, focus, page }: { i18n: AppI1
     return (
       <div>
         <Under i18n={i18n} binding={binding} page={page} />
-        <NoLogin i18n={i18n} binding={binding} />
+        <NoLogin i18n={i18n} binding={binding} file={page.check.noneFile.value} />
       </div>
     );
   }

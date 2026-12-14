@@ -447,11 +447,13 @@ async function setPinFromRail(tv: Tv, pin: string): Promise<void> {
   await remote.go('OK', 'no-pin/buttons/0');
   expect(await text(page, 'no-pin-set')).toBe(words['parental.set']);
   await remote.press('OK');
-  await remote.expectFocus('pin-check/fields/1');
+  // The app can pair here: the check opens on "Use your phone" (step 96e); typed, Down goes to "Check".
+  await remote.expectFocus('pin-check/actions/0');
+  await remote.go('UP', 'pin-check/fields/1');
   await typeLogin(tv, 'username', U);
   await remote.expectFocus('pin-check/fields/2');
   await typeLogin(tv, 'password', P);
-  await remote.expectFocus('pin-check/actions/0');
+  await remote.expectFocus('pin-check/actions/1');
   await remote.go('OK', 'pin/pad/0');
   expect(await pad(page)).toEqual({ purpose: 'set', typed: '0', problem: '' });
   await typePin(remote, pin);

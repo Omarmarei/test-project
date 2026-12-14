@@ -6,10 +6,10 @@
  * code, not the typing. The progress and its result remember what this page sent for their code
  * (step 31d2b2b), so a file the TV couldn't read is worded as a file.
  *
- * A code's purpose (RELAY step 38c4) comes with its target: for the PIN's login check the form
- * offers only the login and the link (a file chosen before is kept, not offered) and sends the
- * source alone (`checkFor`), and the progress words the TV's check. A link's (step 73b2a) asks
- * only the Lablo code (`values.lablo`, `checkLink`), kept with the other values.
+ * A code's purpose (RELAY step 38c4) comes with its target: for the PIN's check the form offers
+ * the login, the link and (step 96e) the file again, and sends the source alone (`checkFor`), and
+ * the progress words the TV's check. A link's (step 73b2a) asks only the Lablo code
+ * (`values.lablo`, `checkLink`), kept with the other values.
  */
 import type { PairProgressResponse, PairPurpose, PairStatus, PairTvKeyResponse, Platform } from '@lablo/protocol';
 import { PAIR_EPG_MAX } from '@lablo/protocol';
@@ -103,10 +103,9 @@ function progressView(code: string, progress: PairProgressResponse, sentType: So
   }
 }
 
-/** The form for `target`: a check's offers no file, so a file picked before gives way to the login (step 38c4). */
+/** The form for `target`, with the type and the values as they were (a check's offers the file too, step 96e). */
 function formFor(state: PageState, target: Target): PageState {
-  const type = target.purpose === 'check' && state.type === 'file' ? 'xtream' : state.type;
-  return { ...state, type, view: { kind: 'form', target, busy: false, error: null, retryAfterS: 0 } };
+  return { ...state, view: { kind: 'form', target, busy: false, error: null, retryAfterS: 0 } };
 }
 
 /** The purpose of the form on show (an add when none shows). */
@@ -168,8 +167,7 @@ export function reduce(state: PageState, event: PageEvent): PageState {
     }
 
     case 'sourceType':
-      // A check's form offers no file (step 38c4).
-      if (view.kind !== 'form' || view.busy || (event.sourceType === 'file' && view.target.purpose === 'check')) return state;
+      if (view.kind !== 'form' || view.busy) return state;
       return withValues(state, state.values, event.sourceType);
 
     case 'field':

@@ -130,6 +130,9 @@ class FakeEngine implements GuidesEngine {
     });
   }
 
+  fileMatches(): Promise<boolean> {
+    return Promise.resolve(false);
+  }
   profile(): Promise<LoadedProfile | null> {
     this.profileCalls += 1;
     return this.answer('read', () => {

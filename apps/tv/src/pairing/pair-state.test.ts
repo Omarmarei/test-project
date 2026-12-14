@@ -10,7 +10,7 @@ import type { Refusal } from '../gate/gate-state';
 import type { SourceDraft } from '../onboarding/form';
 import type { LoadErrorCode, LoadProgress, LoadResult } from '../onboarding/loader';
 import { LoadError } from '../onboarding/loader';
-import type { PairView } from './pair-state';
+import type { PairMatch, PairView } from './pair-state';
 import { PAIR_CODES, PAIR_SCREEN, STATUS_TRIES, asksPin, createPairing, pairActions } from './pair-state';
 
 /**
@@ -731,7 +731,7 @@ describe('the PIN prompt on the done view (step 38c3)', () => {
 
 describe("the PIN's login check (step 38c4)", () => {
   /** The check's screen opened over the home screen, its code given and polled once. */
-  async function checking(t: ReturnType<typeof setup>, matches: (source: SourceDraft) => boolean) {
+  async function checking(t: ReturnType<typeof setup>, matches: PairMatch) {
     const matched = vi.fn();
     const seen: SourceDraft[] = [];
     t.pairing.check((source) => {
@@ -834,6 +834,74 @@ describe("the PIN's login check (step 38c4)", () => {
     await c.s.polled({ state: 'ready', payload: XTREAM_PAYLOAD });
     expect(t.nav.snapshot().screen).toBe('over');
     expect(c.matched).toHaveBeenCalledTimes(1);
+  });
+
+  describe('a file, judged by reading it (step 96e)', () => {
+    /** An answer the test gives when it wants. */
+    function later() {
+      let give: (ok: boolean) => void = () => undefined;
+      let fail: (error: Error) => void = () => undefined;
+      const answer = new Promise<boolean>((resolve, reject) => {
+        give = resolve;
+        fail = reject;
+      });
+      return { answer, give, fail };
+    }
+
+    it('checks while the file is read, then a match sends match, closes the screen and goes on', async () => {
+      const t = setup({ fileName: () => 'From the phone' });
+      const a = later();
+      const c = await checking(t, () => a.answer);
+      await c.s.polled({ state: 'ready', payload: FILE_PAYLOAD });
+      expect(t.pairing.view.value).toEqual({ kind: 'loading', progress: null });
+      expect(c.s.statuses).toEqual([]);
+      expect(c.matched).not.toHaveBeenCalled();
+      a.give(true);
+      await flush();
+      expect(c.s.statuses.map((x) => x.status)).toEqual(['match']);
+      expect(t.nav.snapshot().screen).toBe('home');
+      expect(c.matched).toHaveBeenCalledTimes(1);
+      expect(t.loads).toEqual([]);
+    });
+
+    it("a file that isn't one of this TV's, or can't be read, sends no_match and shows the file's mismatch", async () => {
+      for (const end of ['no', 'broken'] as const) {
+        const t = setup({ fileName: () => 'From the phone' });
+        const a = later();
+        const c = await checking(t, () => a.answer);
+        await c.s.polled({ state: 'ready', payload: FILE_PAYLOAD });
+        const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+        if (end === 'no') a.give(false);
+        else a.fail(new Error('the file broke off'));
+        await flush();
+        expect(warn).toHaveBeenCalledTimes(end === 'no' ? 0 : 1);
+        warn.mockRestore();
+        expect(c.s.statuses.map((x) => x.status)).toEqual(['no_match']);
+        expect(t.pairing.view.value).toEqual({ kind: 'mismatch', file: true });
+        expect(c.matched).not.toHaveBeenCalled();
+      }
+    });
+
+    it('drops an answer that comes after Back: no status, nothing goes on', async () => {
+      const t = setup({ fileName: () => 'From the phone' });
+      const a = later();
+      const c = await checking(t, () => a.answer);
+      await c.s.polled({ state: 'ready', payload: FILE_PAYLOAD });
+      t.nav.handle('BACK');
+      expect(t.nav.snapshot().screen).toBe('home');
+      a.give(true);
+      await flush();
+      expect(c.s.statuses).toEqual([]);
+      expect(c.matched).not.toHaveBeenCalled();
+    });
+
+    it("keeps a login's mismatch in the login's words", async () => {
+      const t = setup();
+      const c = await checking(t, () => Promise.resolve(false));
+      await c.s.polled({ state: 'ready', payload: XTREAM_PAYLOAD });
+      await flush();
+      expect(t.pairing.view.value).toEqual({ kind: 'mismatch' });
+    });
   });
 });
 

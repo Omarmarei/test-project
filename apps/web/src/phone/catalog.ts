@@ -80,8 +80,8 @@ export const EN = {
   'form.sending': 'Sending…',
   'form.sendingFile': 'Encrypting and sending the file…',
 
-  'check.title': 'Confirm a login on your TV',
-  'check.body': 'Your TV asks for the login of one of its sources before it sets a PIN. Type it as your provider gave it.',
+  'check.title': 'Confirm a source on your TV',
+  'check.body': 'Your TV asks for the login of one of its sources before it sets a PIN. Type it as your provider gave it, or choose the playlist file you added to the TV.',
 
   'link.title': 'Add your TV to your Lablo code',
   'link.body': 'Type the Lablo code from a TV that’s on it: there, open Settings › Licence › Show the Lablo code.',
@@ -96,6 +96,7 @@ export const EN = {
   'progress.received': 'Received by your TV',
   'progress.receivedChecking': 'Your TV has it. Checking the source…',
   'progress.receivedLogin': 'Your TV has it. Checking the login…',
+  'progress.receivedFile': 'Your TV has it. Comparing the file…',
   'progress.receivedLink': 'Your TV has it. Adding it to your Lablo code…',
   'progress.result': 'Result',
 
@@ -111,6 +112,10 @@ export const EN = {
   'done.match': 'Your TV recognised the login. Choose the new PIN on your TV.',
   'done.noMatchTitle': 'Not confirmed',
   'done.no_match': 'This isn’t the login of a source on your TV.',
+  'done.matchFileTitle': 'File confirmed',
+  'done.matchFile': 'Your TV recognised the file. Choose the new PIN on your TV.',
+  'done.noMatchFileTitle': 'Not confirmed',
+  'done.noMatchFile': 'This isn’t the file of a source on your TV. Choose the same file you added to it.',
   'done.joinedTitle': 'TV added',
   'done.joined': 'Your TV is on your Lablo code now.',
   'done.unknown_code': 'No TVs use this Lablo code. Check it against the one on your other TV.',
@@ -633,8 +638,8 @@ export const AR: Readonly<Record<MessageKey, Message>> = {
   'form.sending': 'جارٍ الإرسال…',
   'form.sendingFile': 'جارٍ تشفير الملف وإرساله…',
 
-  'check.title': 'تأكيد بيانات الدخول على تلفازك',
-  'check.body': 'يطلب تلفازك بيانات الدخول لأحد مصادره قبل تعيين رمز سري. اكتبها كما أعطاك إياها مزوّد الخدمة.',
+  'check.title': 'تأكيد مصدر على تلفازك',
+  'check.body': 'يطلب تلفازك بيانات الدخول لأحد مصادره قبل تعيين رمز سري. اكتبها كما أعطاك إياها مزوّد الخدمة، أو اختر ملف قائمة التشغيل الذي أضفته إلى التلفاز.',
 
   'link.title': 'أضِف تلفازك إلى رمز لابلو',
   'link.body': 'اكتب رمز لابلو من تلفاز مضاف إليه: افتح عليه الإعدادات › الترخيص › عرض رمز لابلو.',
@@ -649,6 +654,7 @@ export const AR: Readonly<Record<MessageKey, Message>> = {
   'progress.received': 'استلمه تلفازك',
   'progress.receivedChecking': 'استلمه تلفازك. جارٍ التحقق من المصدر…',
   'progress.receivedLogin': 'استلمه تلفازك. جارٍ التحقق من بيانات الدخول…',
+  'progress.receivedFile': 'استلمه تلفازك. جارٍ مقارنة الملف…',
   'progress.receivedLink': 'وصل إلى تلفازك. جارٍ إضافته إلى رمز لابلو…',
   'progress.result': 'النتيجة',
 
@@ -664,6 +670,10 @@ export const AR: Readonly<Record<MessageKey, Message>> = {
   'done.match': 'تعرّف تلفازك على بيانات الدخول. اختر الرمز السري الجديد على تلفازك.',
   'done.noMatchTitle': 'لم يتم التأكيد',
   'done.no_match': 'هذه ليست بيانات الدخول لأي مصدر على تلفازك.',
+  'done.matchFileTitle': 'تم تأكيد الملف',
+  'done.matchFile': 'تعرّف تلفازك على الملف. اختر الرمز السري الجديد على تلفازك.',
+  'done.noMatchFileTitle': 'لم يتم التأكيد',
+  'done.noMatchFile': 'هذا ليس ملف أي مصدر على تلفازك. اختر الملف نفسه الذي أضفته إليه.',
   'done.joinedTitle': 'تمت إضافة التلفاز',
   'done.joined': 'أصبح تلفازك على رمز لابلو الآن.',
   'done.unknown_code': 'لا يستخدم أي تلفاز رمز لابلو هذا. قارنه بالرمز الظاهر على تلفازك الآخر.',
@@ -1116,22 +1126,33 @@ const STATUS_TEXT: Readonly<Record<PairStatus, MessageKey>> = {
   join_failed: 'done.join_failed',
 };
 
-/** The done view's title for the TV's status: an add's, a check's (step 38c4), or a link's (step 73b2a). */
-export function statusTitle(status: PairStatus): MessageKey {
+/**
+ * The done view's title for the TV's status: an add's, a check's (step 38c4; a file's own, step
+ * 96e), or a link's (step 73b2a).
+ */
+export function statusTitle(status: PairStatus, sentType: SourceType | null = null): MessageKey {
+  const file = sentType === 'file';
   if (status === 'ok') return 'done.okTitle';
-  if (status === 'match') return 'done.matchTitle';
+  if (status === 'match') return file ? 'done.matchFileTitle' : 'done.matchTitle';
   if (status === 'joined') return 'done.joinedTitle';
-  return status === 'no_match' ? 'done.noMatchTitle' : 'done.failedTitle';
+  if (status === 'no_match') return file ? 'done.noMatchFileTitle' : 'done.noMatchTitle';
+  return 'done.failedTitle';
 }
 
 /**
  * The words for the TV's status. The TV answers `unreachable` for any failure but a login's or a
  * refusal's: after a file (step 31d2b2b) that is a file it couldn't read (broken, gone, not a
- * playlist, or not downloaded), never a server it couldn't reach. `sentType` is what this page
- * sent for the code (`null`: it can't know).
+ * playlist, or not downloaded), never a server it couldn't reach. A check's file (step 96e) has
+ * its own match and mismatch. `sentType` is what this page sent for the code (`null`: it can't
+ * know).
  */
 export function statusKey(status: PairStatus, sentType: SourceType | null): MessageKey {
-  return status === 'unreachable' && sentType === 'file' ? 'done.unreachableFile' : STATUS_TEXT[status];
+  if (sentType === 'file') {
+    if (status === 'unreachable') return 'done.unreachableFile';
+    if (status === 'match') return 'done.matchFile';
+    if (status === 'no_match') return 'done.noMatchFile';
+  }
+  return STATUS_TEXT[status];
 }
 
 /** First Strong Isolate and Pop Directional Isolate. */

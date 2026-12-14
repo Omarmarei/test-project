@@ -4,7 +4,7 @@ import type { Navigator, Screen } from '@lablo/ui';
 import type { LicenceView } from '../licence/licence-schedule';
 import type { SourceDraft } from '../onboarding/form';
 import type { LoadResult } from '../onboarding/loader';
-import type { Pairing } from '../pairing/pair-state';
+import type { PairMatch, Pairing } from '../pairing/pair-state';
 import { PAIR_SCREEN } from '../pairing/pair-state';
 import type { BackupPage, BackupPageEngine, BackupPageHost } from './backup-state';
 import { BACKUP_CONFIRM, BACKUP_SCREEN, createBackupPage } from './backup-state';
@@ -286,7 +286,7 @@ export function createSettings(options: SettingsOptions): Settings {
   const channels = createEditedChannels({ nav, engine: options.engine, editor: channel, changed: options.channelsChanged });
   const pad = options.pad;
   // The PIN's check by phone (step 38c4): the same pairing screen, in its check mode.
-  const phone = pairing === null ? undefined : (matches: (source: SourceDraft) => boolean, matched: () => void) => pairing.check(matches, matched);
+  const phone = pairing === null ? undefined : (matches: PairMatch, matched: () => void) => pairing.check(matches, matched);
   const parental =
     pad === undefined
       ? null
