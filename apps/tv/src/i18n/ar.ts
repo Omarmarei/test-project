@@ -45,6 +45,9 @@ export const AR: Readonly<Record<MessageKey, string>> = {
   'guide.noInfoShort': 'لا معلومات',
   'guide.open': 'الدليل',
   'guide.title': 'دليل البرامج',
+  'guide.keyDetails': 'التفاصيل',
+  'guide.keyPage': 'صفحة',
+  'guide.keyClose': 'إغلاق',
   'details.archive': 'ابدأ من البداية',
   'details.watch': 'شاهد القناة',
   'details.close': 'إغلاق',
@@ -1266,6 +1269,11 @@ export const AR: Readonly<Record<MessageKey, string>> = {
   'tips.helper.title': 'دع هاتفك يساعد',
   'tips.helper.body': 'اسمح لهاتفك بأن يكون مساعدًا، فيستطيع تغيير المفضّلة والمجموعات والقنوات من أي مكان ما دام لابلو مفتوحًا. يطلب ذلك من صفحته.',
   // Step 96i5.
+  'tips.liveRewind.left': 'ترجيع',
+  'tips.liveRewind.ok': 'إيقاف مؤقت',
+  'tips.key.left': 'يسار',
+  'tips.key.ok': 'موافق',
+  'tips.colourKeys': 'العلامات الملوّنة تطابق الأزرار الملوّنة في جهاز التحكم',
   'whatsNew.title': 'الجديد في لابلو {version}',
   'whatsNew.ok': 'حسنًا',
   // Step 96j3.

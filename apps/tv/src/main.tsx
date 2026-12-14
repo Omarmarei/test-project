@@ -1290,6 +1290,12 @@ function showLive(into: Element, language: Language | null, resume: LastChannel 
     listed: computed(() => [live.version.value, live.clock.value]),
     // Pause on live (step 66d): the programme on air at the pause by the list's now/next, when the channel has catch-up.
     heldProgramme: (row, at) => heldProgramme(row, live.list.guide(row.item.key), at),
+    // The live seek bar (step 96o2, W1): the same programme, asked as the bar shows it.
+    liveProgramme: (row, at) => heldProgramme(row, live.list.guide(row.item.key), at),
+    // The bar opened onto that timeline (step 96o2b): the start's tip may be its key strip, once.
+    liveSeekOpened: () => tipOffers?.strip('catchup-keys'),
+    // The focus on a button with a colour key's mark (step 96o3, W2): the start's tip may be the strip that says what the marks are.
+    colourKeyFocused: () => tipOffers?.strip('colour-keys'),
     ...(kept === null ? {} : { subtitleSize: kept }),
     sized: (size) => memory.setSubtitleSize(size),
     ...(picture === null ? {} : { picture }),
@@ -1383,6 +1389,7 @@ function showLive(into: Element, language: Language | null, resume: LastChannel 
     nav: live.nav,
     open: (target, row) => settings.use((file) => file.settings.openItem(target, row)),
     answered: recordTip,
+    strip: { host: tipStrip, infoBar: watching.info },
   });
   // The TV's own keyboard (step 96i3, ux-pass L2's `keyboard-phone`): its second opening in a start earns "Phone remote"'s
   // tip, offered once that keyboard closed and stayed closed (never over the keys).

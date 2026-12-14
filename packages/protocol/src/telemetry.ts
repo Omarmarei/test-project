@@ -102,7 +102,7 @@ export const telemetryEventSchema = z.discriminatedUnion('kind', [
   z.object({
     kind: z.literal('tip'),
     at: epochMs,
-    /** The one-time tip's card (step 96i6): sent once, when the card that showed is answered or closed. */
+    /** The one-time tip's card (step 96i6): sent once, when the card that showed is answered or closed; a key strip's when it showed (step 96o2b). */
     id: z.enum(TIP_IDS),
     answer: z.enum(TIP_ANSWERS),
   }),

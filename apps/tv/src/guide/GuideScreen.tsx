@@ -32,6 +32,54 @@ export function guideDetails(guide: Guide, focus: Pick<Focus, 'index' | 'time'>,
   return { title: null, from: cell?.start ?? 0, to: cell?.end ?? 0 };
 }
 
+/** A key the guide's key line draws (step 96o3): OK, the channel keys, the green key. */
+export type GuideKey = 'ok' | 'ch' | 'green';
+
+/** The guide's keys and what each does there (guide-state's `onIntent`): OK the details, CH± a page, green closes. */
+export const GUIDE_KEYS: readonly { readonly key: GuideKey; readonly word: 'guide.keyDetails' | 'guide.keyPage' | 'guide.keyClose' }[] = [
+  { key: 'ok', word: 'guide.keyDetails' },
+  { key: 'ch', word: 'guide.keyPage' },
+  { key: 'green', word: 'guide.keyClose' },
+];
+
+/** A key as drawn: OK and CH in a key cap (the remote's own marking, in every language), CH with its up and down; green as a dot of its colour. */
+function GuideKeyMark({ which }: { which: GuideKey }) {
+  if (which === 'green') return <span class="guide__key-colour" aria-hidden="true" />;
+  return (
+    <span class="guide__cap" aria-hidden="true" translate={false} dir="ltr">
+      {which === 'ok' ? 'OK' : 'CH'}
+      {which === 'ch' && (
+        <svg class="guide__updown" viewBox="0 0 10 16">
+          <path d="M5 1 9 6H1ZM5 15 1 10h8Z" fill="currentColor" />
+        </svg>
+      )}
+    </span>
+  );
+}
+
+/**
+ * The guide's key line (RELAY step 96o3, docs/design/ux-pass.md W2): "OK Details · CH Page · ● Close" at
+ * the end of the header's details line (under the grid only 14 px are left: `GUIDE_VISIBLE`'s rows
+ * stay). The keys are drawn (Noto Sans has no arrows) and decorative: the words carry the meaning.
+ */
+export function GuideKeys({ t }: Pick<AppI18n, 't'>) {
+  return (
+    <span class="guide__keys" data-testid="guide-keys">
+      {GUIDE_KEYS.map(({ key, word }, index) => (
+        <span class="guide__key" key={key} data-key={key}>
+          {index > 0 && (
+            <span class="guide__key-dot" aria-hidden="true">
+              ·
+            </span>
+          )}
+          <GuideKeyMark which={key} />
+          {t(word)}
+        </span>
+      ))}
+    </span>
+  );
+}
+
 interface Props {
   readonly guide: Guide;
   readonly i18n: AppI18n;
@@ -109,6 +157,7 @@ export function GuideScreen({ guide, i18n, binding, focus, clock, listVersion, m
           )}
           {/* In the page's direction, as the player's info bar: in Arabic the start is on the right, read first. */}
           <span class="guide__when" data-testid="guide-when">{`${time(details.from)} – ${time(details.to)}`}</span>
+          <GuideKeys t={t} />
         </p>
       </header>
       <GuideGrid

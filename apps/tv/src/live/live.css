@@ -106,8 +106,8 @@
 
 /*
  * A seventh button, "Who's watching?" (step 81c3, an icon too): the buttons 12 px apart and the
- * words' sides 16 px, but the side of "Guide"'s green key (its 12 px dot 6 px in). The seven then
- * take 8 px less than the six do, so the meta line (and the countdowns and the Hijri date in its
+ * words' sides 16 px ("Guide"'s green key is a bar under its words since step 96o3: no side kept
+ * for a dot in its corner). The seven then take 16 px less than the six do, so the meta line (and the countdowns and the Hijri date in its
  * place) keeps its room: "All channels · 11 channels" was cut by 41 px in Arabic with Larger text
  * at the usual spacing. A kids viewer's header (step 81e2) has six, "Settings" gone, at this
  * spacing too: its "One channel" was cut by 25 px in Arabic with Larger text at the usual one.
@@ -123,11 +123,6 @@ html[data-large-text='on'] .live__end .z-button + .z-button {
 .live__end--seven .z-button:not(.z-button--icon),
 html[data-large-text='on'] .live__end .z-button:not(.z-button--icon) {
   padding: 0 var(--space-4);
-}
-
-.live__end--seven .z-button:first-child,
-html[data-large-text='on'] .live__end .z-button:first-child {
-  padding-right: var(--space-5);
 }
 
 .live__body {

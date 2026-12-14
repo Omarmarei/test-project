@@ -230,8 +230,8 @@ describe('the setup funnel (RELAY step 63a)', () => {
 
 describe('the tips (RELAY step 96i6)', () => {
   it('name a tip and its answer from fixed lists, and drop anything else', () => {
-    expect(TIP_IDS).toEqual(['follow-after-reminder', 'keyboard-phone', 'kids-after-pin', 'sleep-after-still', 'helper-after-remote', 'whats-new', 'prayer-offer', 'prayer-ramadan', 'welcome']);
-    expect(TIP_ANSWERS).toEqual(['show', 'later', 'ok', 'other', 'closed']);
+    expect(TIP_IDS).toEqual(['follow-after-reminder', 'keyboard-phone', 'kids-after-pin', 'sleep-after-still', 'helper-after-remote', 'whats-new', 'prayer-offer', 'prayer-ramadan', 'welcome', 'catchup-keys', 'colour-keys']);
+    expect(TIP_ANSWERS).toEqual(['show', 'later', 'ok', 'other', 'closed', 'shown']);
     for (const id of TIP_IDS) for (const answer of TIP_ANSWERS) expect(telemetryEventSchema.safeParse({ kind: 'tip', at: 1, id, answer }).success).toBe(true);
     expect(readTelemetryEvents([{ kind: 'tip', at: 1, id: 'follow team News 24', answer: 'show' }, { kind: 'tip', at: 2, id: 'whats-new', answer: 'ok', version: '1.1.0', channel: 'News 24' }])).toEqual({
       events: [{ kind: 'tip', at: 2, id: 'whats-new', answer: 'ok' }],

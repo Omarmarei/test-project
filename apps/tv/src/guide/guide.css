@@ -91,6 +91,62 @@
 }
 
 /*
+ * The guide's keys (RELAY step 96o3, ux-pass W2): "OK Details · CH Page · ● Close" at the end of
+ * the details line, in the line's height at both text sizes (a 32 px key cap in its 38 or 47 px);
+ * the programme's title gives way first (its ellipsis). Margins only (no flex gap on Chromium 68).
+ */
+.guide__keys {
+  flex: none;
+  display: flex;
+  align-items: center;
+  margin-left: auto;
+  padding-left: var(--space-7);
+  color: var(--color-text-muted);
+  font-size: var(--font-size-label);
+  line-height: var(--line-height-label);
+}
+
+.guide__key {
+  display: flex;
+  align-items: center;
+}
+
+.guide__key-dot {
+  margin: 0 var(--space-3);
+}
+
+.guide__cap {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 44px;
+  height: 32px;
+  margin-right: var(--space-2);
+  padding: 0 var(--space-2);
+  border: 2px solid var(--color-text-muted);
+  border-radius: var(--radius-s);
+  font-size: var(--font-size-caption);
+  line-height: 28px;
+  font-weight: var(--font-weight-bold);
+  white-space: nowrap;
+}
+
+.guide__updown {
+  width: 10px;
+  height: 16px;
+  margin-left: var(--space-1);
+}
+
+.guide__key-colour {
+  display: block;
+  width: 20px;
+  height: 20px;
+  margin-right: var(--space-2);
+  border-radius: 50%;
+  background: var(--color-key-green);
+}
+
+/*
  * The programme details (RELAY step 24a) in the Dialog's wide panel: 1,200 px, so 1,104 px of
  * text between its 48 px paddings. At most 1,000 characters of description (the full tier's
  * cap) take about 13 lines; 8 show, the rest is cut with an ellipsis, so the panel stays about

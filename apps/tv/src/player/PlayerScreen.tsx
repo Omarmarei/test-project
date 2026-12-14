@@ -14,7 +14,7 @@ import { countdownText } from '../prayer/ramadan-text';
 import { hijriText } from '../prayer/hijri-date';
 import type { ArchiveProgramme } from './catchup';
 import type { EpisodeMark, Player, PlayerAction, PlayingMovie, UpNext } from './player-state';
-import { BLOCKLIST_REFUSAL } from './player-state';
+import { ACTION_KEYS, BLOCKLIST_REFUSAL } from './player-state';
 import { NEW_LIST_SCREEN } from './favourite-menu';
 import { FavouritePanel, NewListForm, star } from './FavouritePanel';
 import { RadioCard } from './RadioCard';
@@ -177,9 +177,9 @@ const PENCIL = (
 function actionButton(player: Player, i18n: AppI18n, action: PlayerAction, binding: ReturnType<typeof useZone>, index: number, starred: boolean) {
   const { t } = i18n;
   const item = binding.item(index);
-  if (action === 'favourite') return <Button key={action} label={t('player.favourites')} icon={star(starred)} colourKey="red" {...item} testId="player-favourite" />;
+  if (action === 'favourite') return <Button key={action} label={t('player.favourites')} icon={star(starred)} colourKey={ACTION_KEYS.favourite} {...item} testId="player-favourite" />;
   if (action === 'edit') return <Button key={action} label={t('player.edit')} icon={PENCIL} {...item} testId="player-edit" />;
-  if (action === 'previous') return <Button key={action} label={t('player.previous')} disabled={player.previous.value === -1} colourKey="yellow" {...item} testId="player-previous" />;
+  if (action === 'previous') return <Button key={action} label={t('player.previous')} disabled={player.previous.value === -1} colourKey={ACTION_KEYS.previous} {...item} testId="player-previous" />;
   if (action === 'tracks') return <Button key={action} label={t('player.tracks')} {...item} testId="player-tracks" />;
   if (action === 'stats') return <Button key={action} label={t('player.streamInfo')} {...item} testId="player-stats" />;
   if (action === 'sleep') return <Button key={action} label={t('player.sleep')} {...item} testId="player-sleep-button" />;
@@ -258,6 +258,8 @@ function InfoBar({ live, player, i18n, screen, binding, row, guide, archive, mov
   const date = barHijri(i18n, hijri === null ? null : hijri.value);
   const now = guide === undefined ? null : guide.now;
   const next = guide === undefined ? null : guide.next;
+  // The live seek bar (step 96o2, W1): the programme on air with catch-up, at the live edge.
+  const edge = archive === null ? player.liveSeek.value : null;
   const progress = now === null || now.end <= now.start ? 0 : (clock - now.start * MINUTE_MS) / ((now.end - now.start) * MINUTE_MS);
   const actions = useZone(binding, screen, 'actions');
   const seek = useZone(binding, screen, 'seek');
@@ -320,7 +322,8 @@ function InfoBar({ live, player, i18n, screen, binding, row, guide, archive, mov
       ) : now !== null ? (
         <div class={startOver === null ? 'player__now' : 'player__now player__now--start-over'} data-testid="player-now">
           <span class="player__time">{span(i18n, now)}</span>
-          <ProgressBar value={progress} size="s" class="player__progress" />
+          {/* The live seek bar (step 96o2, W1) shows the programme's progress below. */}
+          {edge === null && <ProgressBar value={progress} size="s" class="player__progress" />}
           <span class="player__title" dir="auto" translate={false}>
             {now.title}
           </span>
@@ -341,6 +344,7 @@ function InfoBar({ live, player, i18n, screen, binding, row, guide, archive, mov
             {goLive}
           </div>
         ))}
+      {edge !== null && <SeekBar player={player} i18n={i18n} span={archiveSpan(edge)} movie={false} {...seek.item(0)} state={seek.state(0)} />}
       {archive === null && next !== null && (
         <div class="player__next" data-testid="player-next">
           <span class="player__time">

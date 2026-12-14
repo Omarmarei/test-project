@@ -16,10 +16,12 @@ export type TelemetryKind = (typeof TELEMETRY_KINDS)[number];
  * The one-time tips a `tip` event names (RELAY step 96i6, docs/design/ux-pass.md L2): the TV's
  * cards (apps/tv/src/tips/tips.ts' `CARDS`), and `whats-new` for "What's new" (step 96i5), whose
  * version is the batch's `appVersion`, `prayer-offer` for the prayer times' offer (step 96j3,
- * ux-pass L5), `prayer-ramadan` for its Ramadan card (step 96j4) and `welcome` for the welcome tour (step
- * 96j5, ux-pass U1: one event for its three cards). Never free text.
+ * ux-pass L5), `prayer-ramadan` for its Ramadan card (step 96j4), `welcome` for the welcome tour (step
+ * 96j5, ux-pass U1: one event for its three cards), `catchup-keys` for the live seek bar's key
+ * strip (step 96o2b, ux-pass W1: tips.ts' `STRIPS`) and `colour-keys` for the info bar's colour
+ * marks' strip (step 96o3, ux-pass W2). Never free text.
  */
-export const TIP_IDS = ['follow-after-reminder', 'keyboard-phone', 'kids-after-pin', 'sleep-after-still', 'helper-after-remote', 'whats-new', 'prayer-offer', 'prayer-ramadan', 'welcome'] as const;
+export const TIP_IDS = ['follow-after-reminder', 'keyboard-phone', 'kids-after-pin', 'sleep-after-still', 'helper-after-remote', 'whats-new', 'prayer-offer', 'prayer-ramadan', 'welcome', 'catchup-keys', 'colour-keys'] as const;
 export type TipId = (typeof TIP_IDS)[number];
 
 /**
@@ -27,9 +29,10 @@ export type TipId = (typeof TIP_IDS)[number];
  * new"'s OK, the prayer offer's "Another city" or "Choose your city" (`other`, step 96j3; the Ramadan
  * card's too, step 96j4), or `closed` when the app closed the card first (the player opened over
  * it). The welcome tour (step 96j5) answers once for its cards: "Show me" on any, "Skip" (BACK too),
- * or the last card's "Done" (`ok`). A card that never showed sends nothing.
+ * or the last card's "Done" (`ok`). A key strip (step 96o2b) has no buttons: it sends `shown` once it
+ * showed. A card or a strip that never showed sends nothing.
  */
-export const TIP_ANSWERS = ['show', 'later', 'ok', 'other', 'closed'] as const;
+export const TIP_ANSWERS = ['show', 'later', 'ok', 'other', 'closed', 'shown'] as const;
 export type TipAnswer = (typeof TIP_ANSWERS)[number];
 
 /**

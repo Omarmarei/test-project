@@ -32,8 +32,8 @@ const PAGE = `<!doctype html>
   <div class="row" style="visibility: hidden"><div>hidden</div><div>so</div><div>never counted</div></div>
   <div class="row"><div>&#x2068;&#x200f;isolated&#x2069;</div></div>
   <div class="row clip"><span style="display: inline-block; width: 20px; border: 2px solid #999; white-space: nowrap; text-indent: 2000px">A name for the screen reader only</span></div>
-  <div class="keyed"><span class="z-button" data-testid="dot-on" style="position: relative; width: auto; padding: 0 10px; line-height: 40px">Guide<span class="z-button__key" style="position: absolute; top: 12px; right: 6px; width: 12px; height: 12px"></span></span></div>
-  <div class="keyed"><span class="z-button" data-testid="dot-off" style="position: relative; width: auto; padding: 0 24px; line-height: 40px">Guide<span class="z-button__key" style="position: absolute; top: 2px; right: 6px; width: 12px; height: 12px"></span></span></div>
+  <div class="keyed"><span class="z-button" data-testid="mark-on" style="position: relative; width: auto; padding: 0 10px; line-height: 40px">Guide<span class="z-button__key" style="position: absolute; top: 20px; left: 10px; right: 10px; height: 6px"></span></span></div>
+  <div class="keyed"><span class="z-button" data-testid="mark-off" style="position: relative; width: auto; padding: 0 10px 8px; line-height: 40px">Guide<span class="z-button__key" style="position: absolute; bottom: 1px; left: 10px; right: 10px; height: 6px"></span></span></div>
 </body></html>`;
 
 test('finds text over a box, cut by it, own words cut short and a button out of its bar; leaves fits, provider text, tight lines and boxes that draw nothing', async ({ page }) => {
@@ -51,8 +51,9 @@ test('finds text over a box, cut by it, own words cut short and a button out of 
   expect(by('glyphs-cut').map((f) => f.how)).toEqual(['clipped']);
   expect(by('glyphs-cut')[0]!.by).toBeGreaterThan(3);
   expect(by('bar').map((f) => [f.text, f.how, f.by])).toEqual([['button Edit', 'spills', 60]]);
-  expect(by('dot-on').map((f) => [f.text, f.how])).toEqual([['Guide', 'covered']]);
-  // Nothing else: the provider's cut text, the tight line, the bare box, the hidden row, the isolates, the dot clear of its words, the name pushed out of sight.
+  // A colour key's bar (step 96o3) across the words; the one under them is clear.
+  expect(by('mark-on').map((f) => [f.text, f.how])).toEqual([['Guide', 'covered']]);
+  // Nothing else: the provider's cut text, the tight line, the bare box, the hidden row, the isolates, the mark clear of its words, the name pushed out of sight.
   expect(found).toHaveLength(7);
 });
 

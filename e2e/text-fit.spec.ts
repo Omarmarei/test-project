@@ -123,28 +123,29 @@ const ALERTED_ROWS = [
 ] as const;
 
 /**
- * The row of a prayer whose alert can't come due while the walk sets one (Isha unless the clock is
- * near it), read from the rows drawn: its minute, moved one on, more than 3 minutes ahead or its card
- * (at most 10 minutes) over, today's and tomorrow's. The walk runs on the real clock: on 2026-12-12 at
- * 22:47Z Isha in the walk's city had come due, its card took the second key, and Alert stayed Notice.
+ * UP from row `from` to the row of a prayer whose alert can't come due while the walk sets one (Isha
+ * unless the clock is near it): its minute, moved one on, more than 3 minutes ahead or its card (at
+ * most 10 minutes) over, today's and tomorrow's. Each prayer's time is read once its row is focused
+ * (so drawn). The walk runs on the real clock: on 2026-12-12 at 22:47Z Isha in the walk's city had
+ * come due, its card took the second key, and Alert stayed Notice; on 2026-12-14 at 22:51Z, with
+ * Larger text, Isha's was the only row drawn, so a check of the drawn rows found none (PR #49).
  */
-async function prayerRowClearOfNow(page: Page): Promise<number> {
-  const drawn = await page.evaluate(() => {
-    const out: Record<string, number> = {};
-    for (const el of Array.from(document.querySelectorAll('[data-testid^="prayer-"][data-time]'))) {
-      out[el.getAttribute('data-testid')!.slice('prayer-'.length)] = Number(el.getAttribute('data-time'));
-    }
-    return out;
-  });
-  const now = Date.now();
+async function upToPrayerClearOfNow(page: Page, remote: RemoteDriver, from: number): Promise<number> {
   const MINUTE = 60_000;
+  const read: Record<string, number> = {};
+  let at = from;
   for (const [name, row] of ALERTED_ROWS) {
-    const time = drawn[name];
-    if (time === undefined || !Number.isFinite(time)) continue;
-    const clear = [time, time + 1440 * MINUTE].every((t) => t + MINUTE > now + 3 * MINUTE || t + MINUTE + 12 * MINUTE <= now);
+    while (at > row) {
+      at -= 1;
+      await remote.go('UP', `prayer-times/rows/${at}`);
+    }
+    const time = Number(await page.getByTestId(`prayer-${name}`).getAttribute('data-time'));
+    read[name] = time;
+    const now = Date.now();
+    const clear = Number.isFinite(time) && [time, time + 1440 * MINUTE].every((t) => t + MINUTE > now + 3 * MINUTE || t + MINUTE + 12 * MINUTE <= now);
     if (clear) return row;
   }
-  throw new Error(`no drawn prayer clear of the clock: ${JSON.stringify(drawn)}`);
+  throw new Error(`no prayer clear of the clock: ${JSON.stringify(read)}`);
 }
 
 /** The prayer cards' messages (steps 69e2a, 69e2b): a notice, a pause, a mute, a pause in a mute's place. */
@@ -934,8 +935,7 @@ for (const { locale, tag } of [
             await remote.press('OK');
             await expect(page.getByTestId('prayer-hijri')).toHaveAttribute('data-value', 'off');
             // (A prayer whose alert can't come due in these steps: Isha unless the clock is near it.)
-            const alerted = await prayerRowClearOfNow(page);
-            for (let row = 10; row >= alerted; row -= 1) await remote.go('UP', `prayer-times/rows/${row}`);
+            const alerted = await upToPrayerClearOfNow(page, remote, 11);
             await remote.go('OK', 'prayer-time/rows/0');
             await remote.press(next);
             await expect(page.getByTestId('prayer-move')).not.toHaveAttribute('data-value', '0');

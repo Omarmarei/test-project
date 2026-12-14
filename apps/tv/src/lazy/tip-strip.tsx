@@ -15,18 +15,24 @@ import { loadTips } from './tips-file';
 /** How long a strip shows with no key. */
 export const STRIP_MS = 8_000;
 
-/** The strip on show: tips.js's component and its words. */
+/** The strip on show: tips.js's component, its words and what it sits above. */
 export interface TipStripView {
   readonly Strip: TipsFile['Strip'];
   readonly text: StripProps['text'];
+  readonly above?: string;
 }
 
 export interface TipStripHost {
   readonly shown: ReadonlySignal<TipStripView | null>;
-  /** Shows a strip of `text` once tips.js is in, in place of one on show: true then, false when tips.js could not load. */
-  show(text: StripProps['text']): Promise<boolean>;
+  /**
+   * Shows a strip of `text` once tips.js is in, in place of one on show, above `above`'s element
+   * (`StripProps.above`): true then, false when tips.js could not load.
+   */
+  show(text: StripProps['text'], above?: string): Promise<boolean>;
   /** A key was pressed: the strip on show hides. */
   key(): void;
+  /** The strip on show hides (step 96o2b: the info bar it sat above went). */
+  hide(): void;
 }
 
 export function createTipStrip(load: () => Promise<Pick<TipsFile, 'Strip'>> = loadTips): TipStripHost {
@@ -39,11 +45,11 @@ export function createTipStrip(load: () => Promise<Pick<TipsFile, 'Strip'>> = lo
   };
   return {
     shown,
-    show: (text) =>
+    show: (text, above) =>
       load().then(
         (file) => {
           hide();
-          shown.value = { Strip: file.Strip, text };
+          shown.value = { Strip: file.Strip, text, above };
           timer = setTimeout(hide, STRIP_MS);
           return true;
         },
@@ -55,6 +61,7 @@ export function createTipStrip(load: () => Promise<Pick<TipsFile, 'Strip'>> = lo
     key: () => {
       if (shown.peek() !== null) hide();
     },
+    hide,
   };
 }
 
@@ -63,7 +70,7 @@ export function TipStripRoot({ platform, host }: { platform: Pick<Platform, 'inf
   const view = host.shown.value;
   return (
     <div role="status" aria-live="polite" data-testid="tip-strip-root">
-      {view !== null && <view.Strip platform={platform} text={view.text} />}
+      {view !== null && <view.Strip platform={platform} text={view.text} above={view.above} />}
     </div>
   );
 }

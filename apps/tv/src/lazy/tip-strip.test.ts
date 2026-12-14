@@ -3,7 +3,7 @@ import type { Intent, KeyLike } from '@lablo/platform-api';
 import { connectRemote } from '@lablo/ui';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { AppI18n } from '../i18n';
-import { StripLine, TipStrip } from '../tips/TipStrip';
+import { STRIP_ABOVE_GAP, StripLine, TipStrip, bottomAbove, followAbove } from '../tips/TipStrip';
 import { openTips } from '../tips/tips';
 import { STRIP_MS, TipStripRoot, createTipStrip } from './tip-strip';
 
@@ -42,13 +42,109 @@ afterEach(() => {
 
 describe('the key strip (RELAY step 96i4)', () => {
   it("draws its words on an opaque line, with no handler: nothing in it can take a key", () => {
-    const line = StripLine({ text: 'Rewind · Pause' }) as VNode;
+    const line = StripLine({ words: 'Rewind · Pause' }) as VNode;
     expect(line.props).toMatchObject({ class: 'tip-strip', 'data-testid': 'tip-strip' });
     const p = (line.props as Props).children as VNode;
     expect(p.type).toBe('p');
     expect(p.props).toEqual({ class: 'tip-strip__line', children: 'Rewind · Pause' });
     expect(handlers(line)).toEqual([]);
     expect(handlers(TipStripRoot({ platform, host: createTipStrip() }))).toEqual([]);
+  });
+
+  it('draws keys and what they do (step 96o2b): Left as an arrow, OK as its word, each in a cap named for a screen reader, a dot between', () => {
+    const parts = [
+      { key: 'left', word: 'Rewind', name: 'Left' },
+      { key: 'ok', word: 'Pause', name: 'OK' },
+    ] as const;
+    const line = StripLine({ words: parts }) as VNode;
+    const p = (line.props as Props).children as VNode;
+    const spans = (p.props as Props).children as VNode[];
+    expect(spans.map((span) => (span.props as Props).class)).toEqual(['tip-strip__part', 'tip-strip__part']);
+    /** A part's children: [dot or false, key cap, word]. */
+    const kids = (span: VNode): unknown[] => (span.props as Props).children as unknown[];
+    const [noDot, left, rewind] = kids(spans[0]!);
+    const [dot, ok, pause] = kids(spans[1]!);
+    expect(noDot).toBe(false);
+    expect(rewind).toBe('Rewind');
+    expect(pause).toBe('Pause');
+    expect((dot as VNode).props).toEqual({ class: 'tip-strip__dot', 'aria-hidden': 'true', children: '·' });
+    // The caps render through KeyCap: call it for what it draws.
+    const cap = (node: unknown): VNode => {
+      const element = node as VNode;
+      return (element.type as (props: unknown) => VNode)(element.props);
+    };
+    const leftCap = cap(left);
+    expect(leftCap.props).toMatchObject({ class: 'tip-strip__key', 'data-key': 'left', role: 'img', 'aria-label': 'Left' });
+    const arrow = (leftCap.props as Props).children as VNode;
+    expect(arrow.type).toBe('svg');
+    expect(arrow.props).toMatchObject({ class: 'tip-strip__arrow', 'aria-hidden': 'true' });
+    // Pointing left (its tip at the smallest x), and never mirrored: no transform, no class rtlcss could flip.
+    expect(((arrow.props as Props).children as VNode).props).toMatchObject({ d: 'M11 2.5 3.5 8 11 13.5Z' });
+    expect(arrow.props).not.toHaveProperty('transform');
+    const okCap = cap(ok);
+    expect(okCap.props).toMatchObject({ class: 'tip-strip__key', 'data-key': 'ok', role: 'img', 'aria-label': 'OK', children: 'OK' });
+    expect(handlers(line)).toEqual([]);
+  });
+
+  it("sits above an element as it paints (step 96o2b): the distance from the screen's foot to the element's top plus a gap; none found, the safe area's foot", () => {
+    const bar = { getBoundingClientRect: () => ({ top: 630 }) };
+    const root = { documentElement: { clientHeight: 1080 }, querySelector: vi.fn((selector: string) => (selector === '.player__bar' ? bar : null)) };
+    expect(bottomAbove('.player__bar', root as never)).toBe(1080 - 630 + STRIP_ABOVE_GAP);
+    expect(STRIP_ABOVE_GAP).toBe(16);
+    expect(bottomAbove('.player__gone', root as never)).toBeUndefined();
+    expect(bottomAbove(undefined, root as never)).toBeUndefined();
+    expect(root.querySelector).toHaveBeenCalledTimes(2);
+    expect((StripLine({ words: 'x', bottom: 466 }) as VNode).props).toMatchObject({ style: { bottom: '466px' } });
+    expect((StripLine({ words: 'x' }) as VNode).props).toMatchObject({ style: undefined });
+  });
+
+  it("follows the element while it shows (96o4): each change of its size measures again, the stop lets go; none found or no observer, measured once", () => {
+    let top = 630;
+    const bar = { getBoundingClientRect: () => ({ top }) };
+    const root = { documentElement: { clientHeight: 1080 }, querySelector: (selector: string) => (selector === '.player__bar' ? bar : null) };
+    const made: FakeObserver[] = [];
+    class FakeObserver {
+      observed: unknown[] = [];
+      disconnected = false;
+      constructor(readonly changed: () => void) {
+        made.push(this);
+      }
+      observe(element: unknown): void {
+        this.observed.push(element);
+      }
+      disconnect(): void {
+        this.disconnected = true;
+      }
+    }
+    const set = vi.fn();
+    const stop = followAbove('.player__bar', set, root as never, FakeObserver);
+    expect(set.mock.calls).toEqual([[1080 - 630 + STRIP_ABOVE_GAP]]);
+    expect(made).toHaveLength(1);
+    expect(made[0]!.observed).toEqual([bar]);
+    // A line in the bar went: its top 32 px lower, the strip with it.
+    top = 662;
+    made[0]!.changed();
+    expect(set.mock.calls).toEqual([[1080 - 630 + STRIP_ABOVE_GAP], [1080 - 662 + STRIP_ABOVE_GAP]]);
+    expect(made[0]!.disconnected).toBe(false);
+    stop();
+    expect(made[0]!.disconnected).toBe(true);
+    const none = vi.fn();
+    followAbove('.player__gone', none, root as never, FakeObserver)();
+    expect(none.mock.calls).toEqual([[undefined]]);
+    const old = vi.fn();
+    followAbove('.player__bar', old, root as never, null)();
+    expect(old.mock.calls).toEqual([[1080 - 662 + STRIP_ABOVE_GAP]]);
+    expect(made).toHaveLength(1);
+  });
+
+  it("keeps what a strip sits above, for tips.js's strip; `hide` takes the strip on show away", async () => {
+    const t = setup();
+    await t.host.show(text, '.player__bar');
+    expect(((t.root().children as VNode).props as Props).above).toBe('.player__bar');
+    t.host.hide();
+    expect(t.host.shown.value).toBeNull();
+    t.host.hide();
+    expect(t.host.shown.value).toBeNull();
   });
 
   it("paints tips.js's strip in a polite live region that is always there, its words in the UI's language", async () => {
@@ -123,7 +219,7 @@ describe('the key strip (RELAY step 96i4)', () => {
     const listeners = added.mock.calls.length;
     await t.host.show(text);
     t.root();
-    StripLine({ text: 'Rewind' });
+    StripLine({ words: 'Rewind' });
     expect(added).toHaveBeenCalledTimes(listeners);
     const ok = Object.assign(new Event('keydown', { cancelable: true }), { keyCode: 13 });
     target.dispatchEvent(ok);

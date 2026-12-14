@@ -1,12 +1,12 @@
 import type { ReadonlySignal, Signal } from '@preact/signals';
-import { effect, signal } from '@preact/signals';
+import { effect, signal, untracked } from '@preact/signals';
 import type { CatalogItem, ContentKey } from '@lablo/core';
 import type { EpgNowNext } from '@lablo/data';
 import type { Intent, LifecycleEvent } from '@lablo/platform-api';
 import { DIGIT_INTENTS } from '@lablo/platform-api';
 import type { PictureMode, PlayerStatus, PlayOptions, PlayRequest, Rect, StreamStats, SubtitleView } from '@lablo/player';
 import { NO_TRACKS, nextPicture, streamCandidates } from '@lablo/player';
-import type { Focus, Navigator, Screen, ZoneSpec } from '@lablo/ui';
+import type { ColourKey, Focus, Navigator, Screen, ZoneSpec } from '@lablo/ui';
 import type { Refusal } from '../gate/gate-state';
 import type { LiveRow, Timers } from '../live/live-state';
 import { mark } from '../marks';
@@ -436,6 +436,24 @@ export interface PlayerOptions {
    * (step 66e) asks it for now: `null`, or absent, and RW and LEFT do what they did.
    */
   readonly heldProgramme?: (row: LiveRow, at: number) => ArchiveProgramme | null;
+  /**
+   * The live seek bar (step 96o2, W1): the programme on air on `row`'s channel at `at` (epoch ms,
+   * now) when its archive can play it back, as `heldProgramme` answers (`null`, or absent: no live
+   * seek bar). Asked on every change of the channel, its state and `listed`, and every second while
+   * the bar shows it, so apart from `heldProgramme`, which a pause and a rewind ask.
+   */
+  readonly liveProgramme?: (row: LiveRow, at: number) => ArchiveProgramme | null;
+  /**
+   * The bar opened onto the live seek bar (step 96o2b): OK, INFO or RIGHT with the bar hidden, focus
+   * on its timeline, where Left rewinds and OK pauses. Main offers the key strip's tip (`catchup-keys`).
+   */
+  readonly liveSeekOpened?: () => void;
+  /**
+   * The focus rests on a bar's button with a colour key's mark (step 96o3, W2: `ACTION_KEYS`, a
+   * "Previous channel" that does something), the bar up. Told at each landing; main offers the key
+   * strip's tip (`colour-keys`), which shows once.
+   */
+  readonly colourKeyFocused?: () => void;
   readonly timers?: Timers;
   /** The clock the stream info measures its rates by, and held keys are timed by (ms; default `Date.now`). */
   readonly now?: () => number;
@@ -560,6 +578,13 @@ export interface Player {
    * over, a resume, their play-ons); `null` otherwise, and for a waiting seek past now.
    */
   readonly behind: ReadonlySignal<number | null>;
+  /**
+   * The live seek bar (step 96o2, W1; `null`: none): on a channel playing live with a picture whose
+   * programme on air has catch-up, the bar shows that programme's timeline at the live edge (the
+   * position: now, `live`, moved every `POSITION_MS` while the bar shows). OK on it holds the
+   * channel, LEFT rewinds. The same programme keeps its object.
+   */
+  readonly liveSeek: ReadonlySignal<ArchiveProgramme | null>;
   /** A plain pause on live played on live (step 66d): the hint shows for `INFO_MS`. */
   readonly liveAgain: ReadonlySignal<boolean>;
   /** A catch-up from live refused, its step back too (step 66f): the channel plays live, and this hint shows for `INFO_MS`. */
@@ -670,6 +695,8 @@ export const MOVIE_SLEEP_ACTION = 3;
 export type PlayerAction = 'previous' | 'tracks' | 'stats' | 'picture' | 'sleep' | 'favourite' | 'edit' | 'startOver' | 'goLive';
 /** A channel's buttons (`ACTIONS` of them, at `TRACKS_ACTION`, `PICTURE_ACTION`, `FAVOURITE_ACTION` and `EDIT_ACTION`). */
 export const CHANNEL_ACTIONS: readonly PlayerAction[] = ['previous', 'tracks', 'picture', 'favourite', 'edit'];
+/** The bar's buttons a colour key presses too (step 39b), drawn with its mark (PlayerScreen). */
+export const ACTION_KEYS: { readonly [action in PlayerAction]?: ColourKey } = { previous: 'yellow', favourite: 'red' };
 /** A channel's buttons with "Start over" (step 66c), at `START_OVER_ACTION`. */
 const START_OVER_ACTIONS: readonly PlayerAction[] = [...CHANNEL_ACTIONS, 'startOver'];
 /** A channel's buttons with "Go live" (step 66e), at `GO_LIVE_ACTION`. */
@@ -738,6 +765,7 @@ export function createPlayer(options: PlayerOptions): Player {
   const holding = signal(false);
   /** The catch-up on the bar came from live (step 66e: "Go live" shows): set with `behind`. */
   const fromLive = signal(false);
+  const liveSeek = signal<ArchiveProgramme | null>(null);
   const movie = signal<PlayingMovie | null>(null);
   // A kids viewer's buttons (step 81e2): the channel's without the pencil, each list made once (the effect below compares them).
   const own = (list: readonly PlayerAction[]): readonly PlayerAction[] => (options.kids === true ? list.filter((action) => action !== 'edit') : list);
@@ -787,6 +815,10 @@ export function createPlayer(options: PlayerOptions): Player {
   let seekTo: number | null = null;
   let seekLive = false;
   let seekTimer: unknown = null;
+  /** The live seek bar's time moves on while the bar shows it (step 96o2, W1). */
+  let liveTimer: unknown = null;
+  /** The bar shows and opened onto the live seek bar (step 96o2, W1; open question 4 (a)): UP and DOWN move between it and the buttons instead of zapping. */
+  let liveKeys = false;
   /** The run of seek keys: their direction and kind, the presses so far, and the last one's time. */
   let run: { dir: number; kind: 'step' | 'jump'; count: number; last: number } = { dir: 0, kind: 'step', count: 0, last: -Infinity };
   let positionTimer: unknown = null;
@@ -906,6 +938,9 @@ export function createPlayer(options: PlayerOptions): Player {
     infoTimer = clear(infoTimer);
     info.value = false;
     focusSeek();
+    // Live (step 96o2, W1): the next bar starts on the buttons, unless OK, INFO or RIGHT opens it onto the live seek bar.
+    const top = screen.value;
+    if (top !== null && archive.value === null && movie.value === null && top.active === 'seek') top.focus('actions', firstAction());
   };
 
   /** Hides the info bar "Info bar stays"'s seconds from now, unless it stays by itself (`barStays`). */
@@ -1274,7 +1309,9 @@ export function createPlayer(options: PlayerOptions): Player {
     const shown = movie.value;
     const length = shown === null || controller === null ? 0 : controller.durationMs();
     if (shown !== null && length > 0 && length !== shown.lengthMs) movie.value = { item: shown.item, lengthMs: length, fromMs: shown.fromMs, episode: shown.episode };
-    position.value = archive.value === null && shown === null ? null : { time: seekLive ? wall() : seekTo === null ? streamAt() : seekTo, seeking: seekTo !== null || seekLive, live: seekLive };
+    // Live: the live seek bar's edge (step 96o2, W1), or none.
+    const edge = liveSeek.peek() === null ? null : { time: wall(), seeking: false, live: true };
+    position.value = archive.value === null && shown === null ? edge : { time: seekLive ? wall() : seekTo === null ? streamAt() : seekTo, seeking: seekTo !== null || seekLive, live: seekLive };
     // The time behind live (step 66d): a catch-up over the live stream (a hold, a rewind's wait), or one asked for while its programme was on air.
     const came = archive.value !== null && (overLive || liveChain);
     fromLive.value = came;
@@ -1320,12 +1357,14 @@ export function createPlayer(options: PlayerOptions): Player {
     }, POSITION_MS);
   };
 
-  /** The seek bar on (a catch-up: focused) or off (live). */
+  /** The seek bar on (a catch-up: focused) or off (live: the live seek bar may stay, step 96o2). */
   function seekBar(on: boolean): void {
     const top = screen.value;
     if (top !== null) {
-      if (!on && top.active === 'seek') top.focus('actions', firstAction());
-      top.update(seekZone(on ? 1 : 0));
+      // Off, a channel playing live keeps its live seek bar (W1), and the focus on it while the bar opened onto it.
+      const live = !on && liveSeek.peek() !== null;
+      if (!on && top.active === 'seek' && !(live && liveKeys)) top.focus('actions', firstAction());
+      top.update(seekZone(on || live ? 1 : 0));
       // "Still watching?" keeps the focus (step 39c: the next episode can start under it).
       if (on && guard.prompt.value === null) top.focus('seek', 0);
     }
@@ -1374,8 +1413,51 @@ export function createPlayer(options: PlayerOptions): Player {
   /** The bar's catch-up over the live stream goes (a hold that ended, a rewind that never played): the channel is plainly live again, the seek bar gone. */
   function backToLive(): void {
     overLive = false;
+    // The focus on the catch-up's seek bar stays on the live one, with its keys (step 96o2, W1).
+    if (info.value && screen.value !== null && screen.value.active === 'seek') liveKeys = true;
     archive.value = null;
     seekBar(false);
+  }
+
+  /** The live seek bar's programme (step 96o2, W1): the channel playing live with a picture, no zap waiting, no hold, its programme on air with catch-up (`null`: none). */
+  function liveSeekProgramme(): ArchiveProgramme | null {
+    if (options.liveProgramme === undefined || !open.value || movie.value !== null || archive.value !== null || refused.value !== null || holding.value) return null;
+    const state = status.value.state;
+    const index = playing.value;
+    if (index === -1 || target.value !== index || (state !== 'playing' && state !== 'buffering')) return null;
+    const row = rowAt(index);
+    return row === null ? null : options.liveProgramme(row, wall());
+  }
+
+  /** Shows the live seek bar for `programme` at now (`null`: none, and the focus leaves it); a catch-up's or a movie's seek bar keeps the zone. `false`: none. */
+  function showLiveSeek(programme: ArchiveProgramme | null): boolean {
+    const shown = liveSeek.peek();
+    const same = shown !== null && programme !== null && shown.start === programme.start && shown.end === programme.end && shown.title === programme.title;
+    if (!same) liveSeek.value = programme;
+    showPosition();
+    const top = screen.peek();
+    if (top !== null && archive.peek() === null && movie.peek() === null) {
+      if (programme === null && top.active === 'seek') top.focus('actions', firstAction());
+      top.update(seekZone(programme === null ? 0 : 1));
+    }
+    return programme !== null;
+  }
+
+  /** The live seek bar's time moves on every `POSITION_MS` while the bar shows it. */
+  function tickLive(): void {
+    liveTimer = null;
+    if (showLiveSeek(liveSeekProgramme()) && info.value) liveTimer = timers.set(tickLive, POSITION_MS);
+  }
+
+  /** The bar opens onto the live seek bar (step 96o2, W1; open question 4 (a): never a zap's bar). `false`: the channel has none. */
+  function openOnLiveSeek(): boolean {
+    const top = screen.value;
+    if (top === null || !showLiveSeek(liveSeekProgramme())) return false;
+    top.focus('seek', 0);
+    showInfo();
+    liveKeys = true;
+    options.liveSeekOpened?.();
+    return true;
   }
 
   /**
@@ -1693,6 +1775,8 @@ export function createPlayer(options: PlayerOptions): Player {
     if (count <= 0) return;
     cancelEntry();
     cancelSeek();
+    // A zap's bar zaps on (step 96o2, W1; open question 4 (a)).
+    liveKeys = false;
     const next = (((target.value + delta) % count) + count) % count;
     point(next);
     showInfo();
@@ -2071,6 +2155,8 @@ export function createPlayer(options: PlayerOptions): Player {
     }
     // A catch-up's and a movie's own keys (steps 25d, 26c), unless a card shows.
     const archived = (archive.value !== null || inFilm) && !carded;
+    // The focus on the live seek bar with the bar up (step 96o2, W1).
+    const onLiveSeek = !archived && !carded && info.value && focus.zone === 'seek' && liveSeek.value !== null;
     switch (intent) {
       case 'CH_UP':
       case 'CH_DOWN':
@@ -2079,6 +2165,8 @@ export function createPlayer(options: PlayerOptions): Player {
       case 'UP':
       case 'DOWN':
         if (archived) return upDown(intent === 'DOWN', focus);
+        // A bar opened onto the live seek bar (W1, open question 4 (a)): between it and the buttons; a zap's bar zaps on.
+        if (liveKeys && info.value && liveSeek.value !== null) return upDown(intent === 'DOWN', focus);
         if (!inFilm) zap(intent === 'UP' ? 1 : -1);
         return true;
       case 'PLAY_PAUSE':
@@ -2123,7 +2211,7 @@ export function createPlayer(options: PlayerOptions): Player {
         if (info.value) {
           infoTimer = clear(infoTimer);
           info.value = false;
-        } else showInfo();
+        } else if (!openOnLiveSeek()) showInfo();
         return true;
       case 'BACK':
         if (entry.value !== null) cancelEntry();
@@ -2140,7 +2228,14 @@ export function createPlayer(options: PlayerOptions): Player {
           commit();
           return true;
         }
-        // The first OK shows the info bar; with it up, OK presses the focused button.
+        // On the live seek bar (W1): OK holds the channel, as PLAY_PAUSE does.
+        if (onLiveSeek) {
+          pauseLive();
+          showInfo();
+          return true;
+        }
+        // The first OK shows the info bar (onto the live seek bar when there is one); with it up, OK presses the focused button.
+        if (!info.value && openOnLiveSeek()) return true;
         if (!info.value && focus.zone === 'actions') {
           showInfo();
           return true;
@@ -2156,6 +2251,14 @@ export function createPlayer(options: PlayerOptions): Player {
         }
         // Live with the bar hidden (step 66e): LEFT rewinds a minute.
         if (intent === 'LEFT' && !info.value && rewindLive('step')) return true;
+        // On the live seek bar (W1): LEFT rewinds a minute; RIGHT, at the live edge, has nothing ahead.
+        if (onLiveSeek) {
+          if (intent === 'LEFT') rewindLive('step');
+          showInfo();
+          return true;
+        }
+        // Hidden, RIGHT opens the bar onto the live seek bar.
+        if (!info.value && openOnLiveSeek()) return true;
         if (!info.value && focus.zone === 'actions') {
           showInfo();
           return true;
@@ -2270,6 +2373,37 @@ export function createPlayer(options: PlayerOptions): Player {
     top.update(actionsZone(buttons.length));
   });
 
+  // The live seek bar (step 96o2, W1) follows the channel playing, its state, a catch-up or a hold
+  // over it, and the list's now/next and minute; its time moves on while the bar shows.
+  const stopLiveSeek = effect(() => {
+    if (options.listed !== undefined) void options.listed.value;
+    const programme = liveSeekProgramme();
+    const shown = info.value;
+    untracked(() => {
+      showLiveSeek(programme);
+      liveTimer = clear(liveTimer);
+      if (programme !== null && shown) liveTimer = timers.set(tickLive, POSITION_MS);
+    });
+  });
+
+  // The bar went: its live seek bar's keys go with it (the next one opens onto it by OK, INFO or RIGHT).
+  const stopLiveKeys = effect(() => {
+    if (!info.value) liveKeys = false;
+  });
+
+  // The focus on a button with a colour key's mark, the bar up (step 96o3, W2): main's `colour-keys` tip. A
+  // key moving the focus tells the navigator's listeners; the bar showing over a focus already there, this effect.
+  const markFocused = (focus: Focus): void => {
+    if (!info.peek() || focus.screen !== 'player' || focus.zone !== 'actions') return;
+    const action = actions.peek()[focus.index];
+    if (action === undefined || ACTION_KEYS[action] === undefined || (action === 'previous' && previous.peek() === -1)) return;
+    options.colourKeyFocused?.();
+  };
+  const stopMarkFocus = nav.subscribe(markFocused);
+  const stopMarkBar = effect(() => {
+    if (info.value) untracked(() => markFocused(nav.snapshot()));
+  });
+
   return {
     open,
     screen,
@@ -2317,6 +2451,7 @@ export function createPlayer(options: PlayerOptions): Player {
     archive,
     position,
     behind,
+    liveSeek,
     liveAgain,
     notYet,
     holding,
@@ -2399,6 +2534,11 @@ export function createPlayer(options: PlayerOptions): Player {
       close();
       endPreview(true);
       stopSlot();
+      stopLiveSeek();
+      stopLiveKeys();
+      stopMarkFocus();
+      stopMarkBar();
+      liveTimer = clear(liveTimer);
       stopLifecycle();
       stopNetwork();
       stopRefusal();

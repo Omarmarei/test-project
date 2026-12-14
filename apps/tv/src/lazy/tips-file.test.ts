@@ -7,6 +7,7 @@ import { appI18n } from '../i18n';
 import type { TipBudget } from '../tips/tip-budget';
 import type { TipCard, TipsFile } from '../tips/tips';
 import { openTips } from '../tips/tips';
+import { createTipStrip } from './tip-strip';
 import { TIP_ACTIONS, createTipOffers } from './tips-file';
 
 const flush = async (): Promise<void> => {
@@ -53,8 +54,11 @@ function setup(allow = true, file: TipsFile | Error = openTips()) {
   const load = vi.fn(() => (file instanceof Error ? Promise.reject(file) : Promise.resolve(file)));
   const open = vi.fn();
   const answered = vi.fn();
-  const offers = createTipOffers({ budget, alerts, playerOpen, nav, open, load, answered });
-  return { budget, alerts, shown, specs, answers, closes, playerOpen, listeners, changed, load, open, answered, offers };
+  // The key strip's host (step 96o2b): a real one over the same file, and the player's info bar.
+  const host = createTipStrip(() => (file instanceof Error ? Promise.reject(file) : Promise.resolve(file)));
+  const infoBar = signal(false);
+  const offers = createTipOffers({ budget, alerts, playerOpen, nav, open, load, answered, strip: { host, infoBar } });
+  return { budget, alerts, shown, specs, answers, closes, playerOpen, listeners, changed, load, open, answered, offers, host, infoBar };
 }
 
 describe('the tips’ host (step 96i2)', () => {
@@ -326,6 +330,102 @@ describe('the tips’ host (step 96i2)', () => {
   });
 });
 
+describe("the live seek bar's key strip (step 96o2b, ux-pass W1)", () => {
+  /** The player open with its bar up, as when the bar opened onto a live channel's timeline. */
+  const barUp = (allow = true, file?: TipsFile | Error) => {
+    const t = setup(allow, file);
+    t.playerOpen.value = true;
+    t.infoBar.value = true;
+    return t;
+  };
+
+  it("asks the budget for a player tip, then shows tips.js's strip above the info bar: written once shown, and counted as `shown`", async () => {
+    const t = barUp();
+    t.offers.strip('catchup-keys');
+    expect(t.budget.offer.mock.calls).toEqual([['catchup-keys', true]]);
+    await flush();
+    const view = t.host.shown.value!;
+    expect(view.above).toBe('.player__bar');
+    expect(view.text(appI18n('en-US'))).toEqual([
+      { key: 'left', word: 'Rewind', name: 'Left' },
+      { key: 'ok', word: 'Pause', name: 'OK' },
+    ]);
+    expect(t.budget.painted.mock.calls).toEqual([['catchup-keys']]);
+    expect(t.budget.release).not.toHaveBeenCalled();
+    expect(t.answered.mock.calls).toEqual([['catchup-keys', 'shown']]);
+    // No card: the alert host never hears of it.
+    expect(t.alerts.show).not.toHaveBeenCalled();
+  });
+
+  it('shows nothing and loads nothing when the budget says no', async () => {
+    const t = barUp(false);
+    t.offers.strip('catchup-keys');
+    await flush();
+    expect(t.load).not.toHaveBeenCalled();
+    expect(t.host.shown.value).toBeNull();
+    expect(t.answered).not.toHaveBeenCalled();
+  });
+
+  it('gives the start back when the bar went while tips.js loaded, for an id with no strip, and when tips.js fails', async () => {
+    const gone = barUp();
+    gone.offers.strip('catchup-keys');
+    gone.infoBar.value = false;
+    await flush();
+    expect(gone.host.shown.value).toBeNull();
+    expect(gone.budget.release.mock.calls).toEqual([['catchup-keys']]);
+    expect(gone.budget.painted).not.toHaveBeenCalled();
+    expect(gone.answered).not.toHaveBeenCalled();
+
+    const closed = barUp();
+    closed.offers.strip('catchup-keys');
+    closed.playerOpen.value = false;
+    await flush();
+    expect(closed.host.shown.value).toBeNull();
+    expect(closed.budget.release.mock.calls).toEqual([['catchup-keys']]);
+
+    const card = barUp();
+    card.offers.strip('follow-after-reminder');
+    await flush();
+    expect(card.host.shown.value).toBeNull();
+    expect(card.budget.release.mock.calls).toEqual([['follow-after-reminder']]);
+
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const offline = barUp(true, new Error('offline'));
+    offline.offers.strip('catchup-keys');
+    await flush();
+    expect(offline.budget.release.mock.calls).toEqual([['catchup-keys']]);
+    expect(offline.budget.painted).not.toHaveBeenCalled();
+    warn.mockRestore();
+  });
+
+  it('goes with the bar; once it went (a key, 8 s), the bar going later hides nothing', async () => {
+    const t = barUp();
+    t.offers.strip('catchup-keys');
+    await flush();
+    expect(t.host.shown.value).not.toBeNull();
+    t.infoBar.value = false;
+    expect(t.host.shown.value).toBeNull();
+
+    const keyed = barUp();
+    keyed.offers.strip('catchup-keys');
+    await flush();
+    keyed.host.key();
+    // A strip of another's (the test hook's) shown after it: the bar going leaves it.
+    await keyed.host.show(() => 'other');
+    keyed.infoBar.value = false;
+    expect(keyed.host.shown.value?.text(appI18n('en-US'))).toBe('other');
+  });
+
+  it('offers nothing without a strip host (a host made without one)', async () => {
+    const t = barUp();
+    const offers = createTipOffers({ budget: t.budget, alerts: t.alerts, playerOpen: t.playerOpen, nav: { subscribe: () => () => undefined }, open: t.open, load: t.load });
+    offers.strip('catchup-keys');
+    await flush();
+    expect(t.budget.offer).not.toHaveBeenCalled();
+    expect(t.load).not.toHaveBeenCalled();
+  });
+});
+
 describe('tips.js (step 96i2)', () => {
   it('gives a card per tip id, with its target, and none for another name', () => {
     const file = openTips();
@@ -333,6 +433,31 @@ describe('tips.js (step 96i2)', () => {
     expect(file.card('toString')).toBeNull();
     expect(file.card('')).toBeNull();
     expect(file.card('follow-after-reminder')!.text(appI18n('ar-SA')).labels).toEqual(['أرني', 'ليس الآن']);
+  });
+
+  it("gives the live seek bar's key strip (step 96o2b) and no card for it; a card's id has no strip", () => {
+    const file = openTips();
+    expect(file.card('catchup-keys')).toBeNull();
+    expect(file.strip('follow-after-reminder')).toBeNull();
+    expect(file.strip('toString')).toBeNull();
+    const strip = file.strip('catchup-keys')!;
+    expect(strip.above).toBe('.player__bar');
+    const words = (locale: string): string[] => {
+      const parts = strip.text(appI18n(locale));
+      return typeof parts === 'string' ? [parts] : parts.map((part) => `${part.key} ${part.word} (${part.name})`);
+    };
+    expect(words('en-US')).toEqual(['left Rewind (Left)', 'ok Pause (OK)']);
+    // (The OK key's name in Arabic is the word a screen reader says; its cap still reads OK. French and Spanish load lazily: not in Vitest.)
+    expect(words('ar-SA')).toEqual(['left ترجيع (يسار)', 'ok إيقاف مؤقت (موافق)']);
+  });
+
+  it("gives the colour marks' strip (step 96o3, W2): one line above the info bar, no keys drawn, no card", () => {
+    const file = openTips();
+    expect(file.card('colour-keys')).toBeNull();
+    const strip = file.strip('colour-keys')!;
+    expect(strip.above).toBe('.player__bar');
+    expect(strip.text(appI18n('en-US'))).toBe('Coloured marks match the coloured keys on your remote');
+    expect(strip.text(appI18n('ar-SA', { isolate: false }))).toBe('العلامات الملوّنة تطابق الأزرار الملوّنة في جهاز التحكم');
   });
 
   it("gives step 96i3's four cards: each its page, \"Player\"'s on \"Sleep timer\", its words in English", () => {
