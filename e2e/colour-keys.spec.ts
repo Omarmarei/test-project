@@ -136,7 +136,8 @@ for (const { locale, tag } of [
 
     await test.step("the player: the info bar's dots, red the star's panel, yellow the channel before, green the guide", async () => {
       await remote.press('OK');
-      await remote.expectFocus('player/actions/0');
+      // With no channel before, the bar opens on its second button (step 96b).
+      await remote.expectFocus('player/actions/1');
       expect(await dot(page.getByTestId('player-previous'), rtl)).toEqual({ key: 'yellow', colour: YELLOW, corner: true });
       expect(await dot(page.getByTestId('player-favourite'), rtl)).toEqual({ key: 'red', colour: RED, corner: true });
       await page.screenshot({ path: path.join(SHOTS, `colour-player-bar-${tag}.png`), animations: 'disabled' });
@@ -146,7 +147,7 @@ for (const { locale, tag } of [
       await expect(player).toHaveAttribute('data-favourites', 'true');
       await expect(panel).toHaveClass('tracks');
       await expect(page.getByTestId('favourites-list-0')).toHaveAttribute('data-checked', 'true');
-      await remote.go('BACK', 'player/actions/0');
+      await remote.go('BACK', 'player/actions/1');
       // Yellow: as PRE-CH.
       await remote.press('CH_UP');
       await expect(player).toHaveAttribute('data-playing', '2');

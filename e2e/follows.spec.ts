@@ -392,7 +392,7 @@ test.describe('a match’s details (RELAY step 68d2)', () => {
 
       await test.step('"Watch the channel": the channel live, the player over the page; Back returns to it', async () => {
         await remote.go(next, 'follow-programme/actions/1');
-        await remote.go('OK', 'player/actions/0');
+        await remote.go('OK', 'player/actions/1');
         await expect(dialog).toHaveCount(0);
         await expect(player).toContainText(CATCHUP.name);
         await expect(player).toHaveAttribute('data-archive', '');
@@ -435,7 +435,7 @@ test.describe('a match’s details (RELAY step 68d2)', () => {
 
       await test.step('"Watch live": the channel live', async () => {
         await remote.go('OK', 'follow-programme/actions/0');
-        await remote.go('OK', 'player/actions/0');
+        await remote.go('OK', 'player/actions/1');
         await expect(player).toHaveAttribute('data-archive', '');
         await remote.go('BACK', 'follow/rows/2');
       });

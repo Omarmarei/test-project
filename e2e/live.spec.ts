@@ -206,7 +206,7 @@ test.describe('the live screen by keys (pnpm dev, after onboarding)', () => {
       await shot(page, `${locale}-category`);
 
       // OK on a channel opens the player (step 20a, e2e/player.spec.ts); Back returns to its row.
-      await remote.go('OK', 'player/actions/0');
+      await remote.go('OK', 'player/actions/1');
       await remote.go('BACK', 'live/channels/0');
       await expect(root).toHaveAttribute('data-selected', /^x:s1:live:/);
 
@@ -227,7 +227,7 @@ test.describe('the live screen by keys (pnpm dev, after onboarding)', () => {
       // A relaunch, without onboarding and in the language picked, plays the channel watched last
       // (the kids' one: step 20c1, e2e/resume.spec.ts); Back shows the live screen on its category.
       await page.reload();
-      await remote.expectFocus('player/actions/0');
+      await remote.expectFocus('player/actions/1');
       await expect(page.getByTestId('onboarding')).toHaveCount(0);
       await expect(page.getByTestId('player')).toHaveAttribute('data-language', language);
       await remote.go('BACK', 'live/channels/0');

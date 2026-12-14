@@ -31,13 +31,10 @@
   margin-left: var(--space-6);
 }
 
-.who__tile.is-memory {
-  border-color: var(--color-border-memory);
-}
-
 .who__tile.is-focused {
-  border-color: var(--color-focus);
-  background: var(--color-surface-focus);
+  border-color: var(--color-focus-ring);
+  background: var(--color-focus);
+  color: var(--color-on-focus);
 }
 
 .who__circle {
@@ -157,5 +154,5 @@
 }
 
 .viewers__swatch.is-focused {
-  border-color: var(--color-focus);
+  border-color: var(--color-focus-ring);
 }

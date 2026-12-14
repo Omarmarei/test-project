@@ -33,6 +33,7 @@
   right: 6px;
   width: 12px;
   height: 12px;
+  border: 2px solid transparent;
   border-radius: 50%;
 }
 
@@ -90,33 +91,28 @@
   min-width: 0;
 }
 
+/*
+ * The primary button is outlined when idle (step 96b, V1): the one teal fill on a screen is the
+ * focus, so an idle primary never looks focused. Focused, every button has the same look; danger
+ * keeps its red label only while idle.
+ */
 .z-button--primary {
-  background: var(--color-accent);
-  color: var(--color-text-on-accent);
+  border-color: var(--color-accent);
 }
 
 .z-button--danger {
   color: var(--color-danger);
 }
 
-.z-button.is-memory {
-  border-color: var(--color-border-memory);
-}
-
 .z-button.is-focused {
-  border-color: var(--color-focus);
-  background: var(--color-surface-focus);
-  color: var(--color-text);
-}
-
-.z-button--primary.is-focused {
-  border-color: var(--color-text);
+  border-color: var(--color-focus-ring);
   background: var(--color-focus);
-  color: var(--color-text-on-accent);
+  color: var(--color-on-focus);
 }
 
-.z-button--danger.is-focused {
-  color: var(--color-danger);
+/* A key's dot on a focused button: ringed, so it shows on the focus fill. */
+.z-button.is-focused .z-button__key {
+  border-color: var(--color-on-focus);
 }
 
 .z-button.is-disabled {
@@ -124,7 +120,8 @@
   color: var(--color-text-disabled);
 }
 
+/* Focused and disabled: the focus look with a dimmed label (3:1 or more on the fill). */
 .z-button.is-disabled.is-focused {
-  border-color: var(--color-border-memory);
-  color: var(--color-text-muted);
+  background: var(--color-focus);
+  color: var(--color-on-focus-muted);
 }

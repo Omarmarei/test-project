@@ -1,27 +1,32 @@
-# Lablo IPTV: relay leg 591 opening prompt (written 2026-12-14 by leg 590)
+# Lablo IPTV: relay leg 592 opening prompt (written 2026-12-14 by leg 591)
 
 You are the next leg of relay run `iptv-20261101-214120`.
 - Worktree: `D:/Claude Code PlayGround/IPTV-relay-20261101-214120` (`<wt>`).
-- Branch: `relay/iptv-20261101-214120`. Repo: `Omarmarei/test-project`, **private** (no PR open).
+- Branch: `relay/iptv-20261101-214120`. Repo: `Omarmarei/test-project`, **public while PR #35's CI runs** (the watcher makes it private after the merge or a failure).
 - Omar's waiting items: `D:/Claude Code PlayGround/Lablo-docs/omar-checklist.md`, section 2.
 
 ## Git state to expect
-- HEAD = this handover's commit → `219ac3c6` (96l3 parked) → `7b024392` (96l2 parked) → `f3e68f8f` (16 progress rows archived; RELAY.md under 400 KB) → `743ec2bf` → … → `a0dcbdaa` (Vercel main only, **pushed**) … → `ada1948a` (PR #33's merge = `origin/main`). Only `a0dcbdaa` and earlier are on origin. **Tree clean** (the parked work reversed with `git apply -R`).
-- Parked patches in `C:/Users/Omarm/.claude/relay/iptv-20261101-214120/`: `96a` … `96l`, each over the one before; cumulative `96ab` … `96abcdefghijkl`. **96j and 96k are whole; 96l has 96l1–96l3 of four parts** (`96l.patch` 28 files; `96abcdefghijkl.patch` 366 files). Copies in `<wt>/artifacts/590/` with `park.sh` (base `96abcdefghijk`, outputs `96l`/`96abcdefghijkl`; run with `OUT=<job tmp>`), `mutants.py` (96l2, 12/12) and `mutants-l3.py` (96l3, 9/9).
-- 96g5 (Samsung smoke `[needs TV]`) is still waiting. Each 96 step stays unticked until its own PR merges. The watcher's `pr.json` still says "PR #33 failed": ignore it.
+- HEAD = this handover's commit (local only) → `1a8f7ceb` (96a, **pushed, PR #35**) → `166558e7` (PR C's ticks) → `38ea76b7` (PR #34's merge = PR C, `origin/main`). Tree clean.
+- **PR #35 (96a: onboarding.js and prayer.js out of main.js) is armed** (`relay.py pr … --min-checks 20 --private-after --deploy-status --health-url …`). Nothing else is pushed until it merges.
+- PR C (#34) merged at 12:27Z, 20/20 on the first run; the six production migrations ran before it (checked by query; `artifacts/591/prod-pr-c.cjs`), both Vercel projects deployed, live checks green. 94g and 94h are ticked; `96l4` is ticked (96l whole).
+- Parked patches in `C:/Users/Omarm/.claude/relay/iptv-20261101-214120/`: **apply the single-part ones now** (`96b.patch`, then `96c.patch` … `96l.patch`, each over the one before). The cumulative `96ab…` files no longer apply (96a is committed).
 
-## Check the time first (`date -u`; the test logs print Cairo time, UTC+2)
+## When PR #35's notice arrives
+- **Merged:** `git -C <wt> fetch origin` and `git -C <wt> merge --no-edit origin/main` (the local handover commit means no fast-forward). Tick 96a in RELAY.md (`grep -n "\- \[ \] 96a\." <wt>/RELAY.md`) with PR #35 and the merge commit, add a progress row, commit. Live check: the deploy status and `/v1/health` (96a is TV-only; the TV "deploy" is a store submission).
+- **Failed:** read the failed job's log, fix, scan, flip public (own call), push, re-arm `relay.py pr --run iptv-20261101-214120 --number 35 …`.
 
-### A. Before about 12:30Z on 2026-12-14 (Vercel's daily limit): 96l4, the checks
-1. `git apply` `96abcdefghijkl.patch`.
-2. `grep -n "96l4\." <wt>/RELAY.md`: the whole chromium `pnpm e2e` in foreground chunks under 10 minutes (`--workers=2`; 96b's `live-preview-scale` ×2 known red); the e2e:web `-api` specs that walk a licence form (`playwright.web.config.ts --project=tv`), **including the four 96l3 edited: `licence-link-api`, `licence-seats-api`, `licence-two-tvs-api`, `sync-tvs-api`** (their join button now reads `lock.have`); `build:tv` budgets (licence.js). Then re-park (`park.sh`), tick 96l4 (96l stays unticked until its PR), log it.
-3. If 12:30Z comes first: park what is green (a `96l-wip` note in the plan for what is left) and go to B.
+## Then: 96b's PR (RELAY lines ~1271-1278; `grep -n "96b\." <wt>/RELAY.md`)
+1. `git apply` `96b.patch` (61 files).
+2. **Before the PR, fix `e2e/live-preview-scale.spec.ts:142`** (RELAY line ~1277, leg 564): it expects `player/(actions|card)/0` after the first play; with 96b the bar opens on `player/actions/1`. Pin `actions/1` per 96b's first-focus rule. It is the "96b known" red (en + ar) every full run since has shown; run the spec until 2/2 green.
+3. lint, typecheck, whole `pnpm test`, `build:tv`, `verify:engines --self-test` (96b's own check; Docker Desktop must be up), the touched e2e (the spec above plus the ones 96b lists).
+4. Commit `feat(ui): one focus look, the bar on its first working button, the now line in the ruler (step 96b, V1, W10)`, scan `origin/main..HEAD`, flip public, push, `gh pr create`, arm with `--min-checks 20` (a TV + packages change runs every job).
+5. Then 96c, 96d … in order, one PR at a time (each part's "Next:" line in RELAY says what to re-run).
 
-### B. From about 12:30Z on 2026-12-14: PR C (RELAY: grep `94g4. Takedown`)
-Unchanged from leg 588's prompt (RELAY's 94g4 lines and the 96 steps' per-PR lines hold it): PR C = everything after `ada1948a`; leave the tree clean except RELAY.md; secrets scan `origin/main..HEAD`; flip public in its own call, push, `gh pr create`; count the checks, arm `relay.py pr … --min-checks <count> --private-after --deploy-status --health-url https://lablo.net/v1/health`, and fix CLAUDE.md's "--min-checks 20" (and 23) line in the same PR; the six production migrations before the merge with `bash <wt>/artifacts/510-tools/prod-migrate.sh "D:/My Secrets/Lablo/production.env" "<ABSOLUTE wt>" main|admin` (main: `20261217100000_config_release_upload`, `20261219100000_takedown`, `20261221100000_site_notice`; admin: `20261218100000_config_draft`, `20261220100000_store_submission`, `20261222100000_admin_setting`; pre-flight first, a schema query after each; `AdminSetting`: three CHECKs, `lablo_admin_app` SELECT/INSERT/UPDATE, no row); after the merge the 94g4 live checks, then tick 94g4, 94h and 94; then one PR each from the parked patches 96a … 96l.
+## Also due
+- **94f6's live check, after 2026-12-15 06:00 UTC:** a read-only query shows `DailyStat` rows and `JobRun` `daily` (copy `artifacts/537-tools/prod-94f.cjs check`). Then tick 94f6 and 94f.
 
-## Open items for Omar (unchanged, plus 96l's)
-- Vercel's daily limit; `PaymentStart` rows; counsel lines; Samsung refunds; Paymentwall's `PAID_AMOUNT`; CI's 53 test rows; `ADMIN_SEAL_KEYS`; `LABLO_ALERT_NTFY_URL`; 94a's Vercel setup; question 7 (tips per TV or per profile: built "per TV").
-- Native reviews (step 46) in ar/fr/es: leg 583's list, `welcome.*`, `tips.next/skip/done`, 96k's `licence.buyHow`/`buyFull`/`buyElsewhere`/`buyPromise`, the website's `buy.promise`, `lock.offlineTitle`/`stillOffline`/`connection`; **96l2:** `licence.linkStep1`, `linkStep2`, `linkPhoneRoute`, `newLinkCode`, `addTvBody`, `addTvField`, `addTvRequired`, `addTvLength`, `addTvInvalid`, `addTvUnknown`, `addTvNewCode`, `addTvFailed`, `addTvJoinFailed` ("link code" = ar "رمز الربط", fr "code de liaison", es "código de vinculación"); **96l3:** `licence.about`, `codeBody`, `join`, `linkType`, `send`, `removeCappedTitle`.
-- For review in 96l's PR (RELAY 96l3's note): a seated TV's "Type your Lablo code" still opens the link screen, whose own button types the code (a second press); routing it straight to the typing screen was left out of T12's scope.
-- At the first paid sale: Vercel Pro, Workers Paid, Neon Launch. Legs are capped at 700. Omar keeps the repo flip (decision 14).
+## Open items for Omar (unchanged)
+- `PaymentStart` rows; counsel lines; Samsung refunds; Paymentwall's `PAID_AMOUNT`; CI's 53 test rows; `ADMIN_SEAL_KEYS`; `LABLO_ALERT_NTFY_URL`; 94a's setup (joudy.lablo.net now deploys and sits behind Access; his first sign-in checks the new pages); question 7 (tips per TV or per profile: built "per TV").
+- Native reviews (step 46) in ar/fr/es: leg 590's list (96k's and 96l2/96l3's licence words, `welcome.*`, `tips.*`, `lock.*`).
+- For review in 96l's PR: a seated TV's "Type your Lablo code" opens the link screen first (a second press).
+- At the first paid sale: Vercel Pro, Workers Paid, Neon Launch. Legs are capped at 700.

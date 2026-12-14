@@ -92,12 +92,9 @@
 }
 
 .lab__spike.is-focused {
-  border-color: var(--color-focus);
-  background: var(--color-surface-focus);
-}
-
-.lab__spike.is-memory {
-  border-color: var(--color-border-memory);
+  border-color: var(--color-focus-ring);
+  background: var(--color-focus);
+  color: var(--color-on-focus);
 }
 
 .lab__spike-id {
@@ -260,7 +257,7 @@
   padding: var(--space-4);
   border: 3px solid transparent;
   border-radius: var(--radius-m);
-  background: var(--color-surface-focus);
+  background: var(--color-surface-raised);
   font-size: var(--font-size-label);
   text-align: center;
   outline: none;
@@ -271,7 +268,9 @@
 }
 
 .lab__ask-item.is-focused {
-  border-color: var(--color-focus);
+  border-color: var(--color-focus-ring);
+  background: var(--color-focus);
+  color: var(--color-on-focus);
 }
 
 .lab__ask-live {
@@ -298,7 +297,7 @@
   height: 72px;
   margin: 0 var(--space-2) var(--space-2) 0;
   border-radius: var(--radius-m);
-  background: var(--color-surface-focus);
+  background: var(--color-surface-raised);
 }
 
 .lab__key.is-seen {

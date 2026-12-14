@@ -231,7 +231,7 @@ test('disable-app arriving while a channel plays: the player closes, the keys ar
     await expect(page.getByTestId('gate')).toHaveCount(0);
     await remote.go('DOWN', 'live/channels/1');
     await remote.press('OK');
-    await remote.expectFocus('player/actions/0');
+    await remote.expectFocus('player/actions/1');
     await expect(page.getByTestId('player')).toHaveAttribute('data-plays', '1');
 
     // The operator turns the app off: it arrives with the next refresh, no restart.

@@ -103,7 +103,7 @@ test.describe('start over (RELAY step 66c)', () => {
       await settled(live);
       await remote.go('DOWN', 'live/channels/1');
       await remote.go('UP', 'live/channels/0');
-      await remote.go('OK', 'player/actions/0');
+      await remote.go('OK', 'player/actions/1');
       const player = page.getByTestId('player');
       const button = page.getByTestId('player-start-over');
       await expect(button).toBeVisible();
@@ -123,7 +123,7 @@ test.describe('start over (RELAY step 66c)', () => {
       await page.screenshot({ path: path.join(SHOTS, `live-start-over-bar-${locale === 'ar-SA' ? 'ar' : 'en'}.png`), animations: 'disabled' });
 
       // The seventh button: past the pencil.
-      for (let i = 1; i <= 6; i += 1) await remote.go(next, `player/actions/${i}`);
+      for (let i = 2; i <= 6; i += 1) await remote.go(next, `player/actions/${i}`);
       await expect(button).toHaveAttribute('data-state', 'focused');
       await remote.press(next);
       await remote.expectFocus('player/actions/6');
@@ -205,7 +205,7 @@ test.describe('start over (RELAY step 66c)', () => {
 
       // "Watch live": the channel live, its bar with "Start over".
       await remote.go('OK', 'guide-now/actions/0');
-      await remote.go('OK', 'player/actions/0');
+      await remote.go('OK', 'player/actions/1');
       await expect(player).toHaveAttribute('data-archive', '');
       await expect(page.getByTestId('player-start-over')).toBeVisible();
       await remote.go('BACK', 'guide/grid/0');

@@ -994,7 +994,7 @@ export function createPlayer(options: PlayerOptions): Player {
       showInfo();
       return;
     }
-    if (top.active === 'card') top.focus('actions', 0);
+    if (top.active === 'card') top.focus('actions', firstAction());
     // The card went: a "Still watching?" that waited under it shows (step 39c).
     guard.retry();
   };
@@ -1286,7 +1286,7 @@ export function createPlayer(options: PlayerOptions): Player {
   function seekBar(on: boolean): void {
     const top = screen.value;
     if (top !== null) {
-      if (!on && top.active === 'seek') top.focus('actions', 0);
+      if (!on && top.active === 'seek') top.focus('actions', firstAction());
       top.update(seekZone(on ? 1 : 0));
       // "Still watching?" keeps the focus (step 39c: the next episode can start under it).
       if (on && guard.prompt.value === null) top.focus('seek', 0);
@@ -1319,7 +1319,7 @@ export function createPlayer(options: PlayerOptions): Player {
   function stillKept(): void {
     const top = screen.value!;
     top.update(cardZone(0));
-    top.focus('actions', 0);
+    top.focus('actions', firstAction());
     focusSeek();
   }
 
@@ -1734,8 +1734,22 @@ export function createPlayer(options: PlayerOptions): Player {
     return row !== null && previewIs(row) && state !== 'failed' && state !== 'idle' && state !== 'ended';
   };
 
-  /** Puts the player's screen on the navigator and the page over the stage (`false`: it is open already). */
-  const openScreen = (buttons: readonly PlayerAction[] = channelActions): boolean => {
+  /**
+   * The bar's first button that does something (step 96b, V1): never "Previous channel" while there
+   * is none. `coming`: the row about to play (-1: none); its play makes the channel played last
+   * PRE-CH's (`go`'s `start`, which can run after the screen opens).
+   */
+  const firstAction = (coming = -1): number => {
+    const back = previous.value !== -1 || (coming !== -1 && playing.value !== -1 && playing.value !== coming);
+    const index = actions.value.findIndex((action) => action !== 'previous' || back);
+    return index === -1 ? 0 : index;
+  };
+
+  /**
+   * Puts the player's screen on the navigator and the page over the stage (`false`: it is open
+   * already), its bar on the first button that does something once row `coming` plays.
+   */
+  const openScreen = (buttons: readonly PlayerAction[] = channelActions, coming = -1): boolean => {
     if (open.value) return false;
     // The live list's preview goes first (step 67b): the full screen never shows in its box, and the player's play replaces its stream.
     endPreview(false);
@@ -1744,6 +1758,8 @@ export function createPlayer(options: PlayerOptions): Player {
     carded = false;
     actions.value = buttons;
     screen.value = nav.push({ id: 'player', zones: [seekZone(0), actionsZone(buttons.length), cardZone(0)], initial: 'actions', onIntent, onSelect });
+    const first = firstAction(coming);
+    if (first !== 0) screen.value.focus('actions', first);
     options.chrome(true);
     // "Still watching?" counts from here (step 39c).
     guard.watching(true);
@@ -2270,16 +2286,16 @@ export function createPlayer(options: PlayerOptions): Player {
     show(index: number): void {
       // The live list's preview of this row's channel (step 67c): the player takes its stream over, with no new play.
       const taken = takesPreview(index);
-      if (openScreen()) go(index, null, taken);
+      if (openScreen(channelActions, index)) go(index, null, taken);
     },
     catchup(index: number, programme: ArchiveProgramme): void {
-      if (openScreen()) go(index, programme);
+      if (openScreen(channelActions, index)) go(index, programme);
     },
     resume(row: LiveRow, guess: number): void {
       if (open.value) return;
       const mine = { index: guess, row };
       pin.value = mine;
-      openScreen();
+      openScreen(channelActions, guess);
       go(mine.index);
       mark('lablo:resume');
       resumeFrame = true;
@@ -2289,7 +2305,7 @@ export function createPlayer(options: PlayerOptions): Player {
       );
     },
     over(row: LiveRow, guess: number): void {
-      if (openScreen()) pinOver(row, guess);
+      if (openScreen(channelActions, guess)) pinOver(row, guess);
     },
     playMovie(next: MoviePlay): void {
       if (openScreen(MOVIE_ACTIONS)) startFilm(next);
@@ -2315,7 +2331,11 @@ export function createPlayer(options: PlayerOptions): Player {
       if (earlier === null) return;
       list.locate(earlier.item.key, before).then(
         (found) => {
-          if (previous.value === before) previous.value = found;
+          if (previous.value !== before) return;
+          previous.value = found;
+          // "Previous channel" went dim under the focus: it moves on to the next button (step 96b, V1).
+          const top = screen.value;
+          if (found === -1 && top !== null && top.active === 'actions' && actions.value[top.position('actions').index] === 'previous') top.focus('actions', firstAction());
         },
         () => undefined,
       );

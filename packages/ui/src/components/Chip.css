@@ -43,7 +43,7 @@
   overflow: hidden;
   margin-left: var(--space-3);
   padding: 0 var(--space-2);
-  border: 2px solid var(--color-border-memory);
+  border: 2px solid var(--color-text-disabled);
   border-radius: var(--radius-s);
   font-size: var(--font-size-caption);
   font-weight: var(--font-weight-regular);
@@ -58,20 +58,32 @@
   color: var(--color-text-muted);
 }
 
+/*
+ * Selected (the rail's category, a filter, a tab): bold with a 4 px accent underline, no fill
+ * (step 96b, V1), so it never looks like the focus. Focused too, the underline turns to the
+ * on-focus colour (tokens.css's `.is-focused` block).
+ */
 .z-chip.is-selected {
-  background: var(--color-surface-raised);
+  position: relative;
   color: var(--color-text);
   font-weight: var(--font-weight-bold);
 }
 
-.z-chip.is-memory {
-  border-color: var(--color-border-memory);
+.z-chip.is-selected::after {
+  content: '';
+  position: absolute;
+  left: var(--space-5);
+  right: var(--space-5);
+  bottom: 2px;
+  height: 4px;
+  border-radius: var(--radius-pill);
+  background: var(--color-accent);
 }
 
 .z-chip.is-focused {
-  border-color: var(--color-focus);
-  background: var(--color-surface-focus);
-  color: var(--color-text);
+  border-color: var(--color-focus-ring);
+  background: var(--color-focus);
+  color: var(--color-on-focus);
 }
 
 /* In a rail (a horizontal VirtualList) a chip fills its item's fixed width. */

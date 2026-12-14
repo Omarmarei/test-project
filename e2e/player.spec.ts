@@ -96,7 +96,10 @@ test('opens a channel, zaps with the debounce, finds a number, goes back to the 
   await remote.go('DOWN', 'live/channels/1');
   await remote.press('OK');
   const player = page.getByTestId('player');
-  await remote.expectFocus('player/actions/0');
+  // Nothing to go back to: the bar opens on its second button, never on the dim "Previous channel" (step 96b).
+  await remote.expectFocus('player/actions/1');
+  await expect(page.locator('[data-testid=player] .player__actions .z-button.is-focused')).toHaveCount(1);
+  await expect(page.locator('[data-testid=player] .player__actions .z-button.is-focused')).not.toHaveClass(/is-disabled/);
   await expect(player).toHaveAttribute('data-plays', '1');
   await expect(player).toHaveAttribute('data-playing', '1');
   await expect(player).toHaveAttribute('data-info', 'true');
@@ -246,9 +249,8 @@ for (const locale of ['en-US', 'ar-SA'] as const) {
     await remote.go('DOWN', 'live/channels/1');
     await remote.press('OK');
     const player = page.getByTestId('player');
-    await remote.expectFocus('player/actions/0');
-    // The info bar's second button; the buttons run from the inline start.
-    await remote.go(locale === 'ar-SA' ? 'LEFT' : 'RIGHT', 'player/actions/1');
+    // The info bar's second button, where it opens with no channel before (step 96b).
+    await remote.expectFocus('player/actions/1');
     expect(await text(page, 'player-tracks')).toBe(catalog['player.tracks']);
     await remote.press('OK');
     // Desktop Chromium has no audioTracks without its Blink flag: no audio list, so the
@@ -395,7 +397,7 @@ test("the TV's network back under the internet's card: the channel plays again w
   await expect(player).toHaveAttribute('data-plays', String(plays + 1), { timeout: 10_000 });
   await expect(page.getByTestId('player-card')).toHaveCount(0);
   expect(await player.getAttribute('data-playing')).toBe('0');
-  await remote.expectFocus('player/actions/0');
+  await remote.expectFocus('player/actions/1');
   await expect.poll(() => live.length).toBeGreaterThan(asked);
   expect(live.slice(asked).every((p) => p.indexOf(`/live/${U}/${P}/101.`) === 0)).toBe(true);
   await remote.press('BACK');
@@ -414,9 +416,8 @@ for (const locale of ['en-US', 'ar-SA'] as const) {
     await remote.go('DOWN', 'live/channels/1');
     await remote.press('OK');
     const player = page.getByTestId('player');
-    await remote.expectFocus('player/actions/0');
+    await remote.expectFocus('player/actions/1');
     // The info bar's third button.
-    await remote.go(next, 'player/actions/1');
     await remote.go(next, 'player/actions/2');
     expect(await text(page, 'player-stats')).toBe(catalog['player.streamInfo']);
     await expect(player).toHaveAttribute('data-stats', 'false');
@@ -524,8 +525,7 @@ for (const locale of ['en-US', 'ar-SA'] as const) {
     await remote.go('DOWN', 'live/channels/1');
     await remote.press('OK');
     const player = page.getByTestId('player');
-    await remote.expectFocus('player/actions/0');
-    await remote.go(next, 'player/actions/1');
+    await remote.expectFocus('player/actions/1');
     await remote.go(next, 'player/actions/2');
     await remote.go(next, 'player/actions/3');
     // Fit: the whole picture in its own shape, on the whole screen.
@@ -567,11 +567,10 @@ for (const locale of ['en-US', 'ar-SA'] as const) {
 
     // A relaunch: the last channel plays at once, in 4:3.
     await page.reload();
-    await remote.expectFocus('player/actions/0');
+    await remote.expectFocus('player/actions/1');
     await expect(player).toHaveAttribute('data-picture', '4:3');
     expect(await picture(page)).toEqual({ fit: 'fill', left: 240, top: 0, width: 1440, height: 1080 });
     expect((await pillars(page)).sort((a, b) => a.left - b.left)).toEqual(BARS);
-    await remote.go(next, 'player/actions/1');
     await remote.go(next, 'player/actions/2');
     await remote.go(next, 'player/actions/3');
     expect(await text(page, 'player-picture')).toBe(label('43'));

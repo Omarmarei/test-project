@@ -101,7 +101,7 @@ function loads(page: Page): Promise<{ at: number; path: string }[]> {
 async function reopenAfter(page: Page, remote: RemoteDriver): Promise<number> {
   await watchLoads(page);
   await remote.press('OK');
-  await remote.expectFocus('player/actions/0');
+  await remote.expectFocus('player/actions/1');
   await expect.poll(async () => (await loads(page)).length, { timeout: 40_000 }).toBeGreaterThanOrEqual(3);
   const seen = await loads(page);
   expect(seen.slice(0, 3).map((l) => l.path)).toEqual(['/live/lablo/lablo-test/101.ts', '/live/lablo/lablo-test/101.m3u8', '/live/lablo/lablo-test/101.m3u8']);
@@ -207,7 +207,7 @@ for (const { locale, tag } of [
       await page.goto(`/?locale=${locale}`);
       if (tag === 'en') {
         // The last channel plays by itself.
-        await remote.expectFocus('player/actions/0');
+        await remote.expectFocus('player/actions/1');
         await remote.go('BACK', 'live/channels/0');
       } else {
         await remote.expectFocus('live/channels/0');

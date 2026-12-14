@@ -246,7 +246,7 @@ for (const { locale, tag } of [
 
     // (Last: a channel played is the next start's to resume, which would open the player over the live screen.)
     await test.step("the player's bar: the star last, no pencil", async () => {
-      await remote.go('OK', 'player/actions/0');
+      await remote.go('OK', 'player/actions/1');
       await expect(page.getByTestId('player-favourite')).toBeAttached();
       await expect(page.getByTestId('player-edit')).toHaveCount(0);
       await expect(page.locator('[data-testid=player] .player__actions .z-button')).toHaveCount(5);

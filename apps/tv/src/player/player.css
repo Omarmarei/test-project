@@ -464,8 +464,9 @@ html[data-preview='on'] .player-stage {
 }
 
 .player__seek.is-focused {
-  border-color: var(--color-focus);
-  background: var(--color-surface-focus);
+  border-color: var(--color-focus-ring);
+  background: var(--color-focus);
+  color: var(--color-on-focus);
 }
 
 .player__seek .z-badge {
@@ -674,13 +675,10 @@ html[data-large-text='on'] .player__actions .z-button {
   white-space: nowrap;
 }
 
-.tracks__row.is-memory {
-  border-color: var(--color-border-memory);
-}
-
 .tracks__row.is-focused {
-  border-color: var(--color-focus);
-  background: var(--color-surface-focus);
+  border-color: var(--color-focus-ring);
+  background: var(--color-focus);
+  color: var(--color-on-focus);
 }
 
 .tracks__check {

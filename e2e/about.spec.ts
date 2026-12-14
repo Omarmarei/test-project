@@ -113,10 +113,12 @@ for (const { locale, tag } of [
       const sections = legalDoc(lang, doc).sections;
       await test.step(`${doc}: every section fits and carries the draft mark; Next and Previous stop at the ends`, async () => {
         await remote.go('DOWN', `about/rows/${i + 1}`);
-        await remote.go('OK', 'about-doc/actions/0');
+        // A document opens on Next, never on the dim Previous (step 96b).
+        await remote.go('OK', 'about-doc/actions/1');
         await expect(page.getByTestId('about-doc')).toHaveAttribute('data-doc', doc);
         // Previous on the first page does nothing.
         await expect(page.getByTestId('about-previous')).toBeDisabled();
+        await remote.go(back, 'about-doc/actions/0');
         await remote.press('OK');
         await expect(page.getByTestId('about-doc')).toHaveAttribute('data-page', '0');
         await remote.go(next, 'about-doc/actions/1');

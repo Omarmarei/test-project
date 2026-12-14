@@ -112,8 +112,8 @@ async function makeList(remote: RemoteDriver, next: 'LEFT' | 'RIGHT', more: numb
   const page = remote.page;
   await remote.go('DOWN', 'live/channels/1');
   await remote.press('OK');
-  await remote.expectFocus('player/actions/0');
-  for (let i = 1; i <= 4; i += 1) await remote.go(next, `player/actions/${i}`);
+  await remote.expectFocus('player/actions/1');
+  for (let i = 2; i <= 4; i += 1) await remote.go(next, `player/actions/${i}`);
   await remote.go('OK', 'favourites/lists/0');
   await remote.press('OK');
   await expect(page.getByTestId('favourites-list-0')).toHaveAttribute('data-checked', 'true');

@@ -120,7 +120,7 @@ for (const { locale, tag } of [
       await remote.go('BACK', 'live/header/5');
       await remote.go('DOWN', 'live/channels/0');
       await remote.press('OK');
-      await remote.expectFocus('player/actions/0');
+      await remote.expectFocus('player/actions/1');
     };
 
     await test.step('Settings › "Player": "Still watching?" after 4 hours, stepped to Never and to After 6 hours, kept in the profile; the sleep timer Off; seven rows on the screen', async () => {
@@ -209,7 +209,7 @@ for (const { locale, tag } of [
       await remote.press('BACK');
       await expect(player).toHaveAttribute('data-still', '');
       await expect(card).toHaveCount(0);
-      await remote.expectFocus('player/actions/0');
+      await remote.expectFocus('player/actions/1');
       await expect(player).toHaveAttribute('data-plays', plays!);
       await expect(player).toHaveAttribute('data-playing', '0');
     });
@@ -231,7 +231,7 @@ for (const { locale, tag } of [
       await expect(player).toHaveCount(0);
       // Again, and "Channels" this time.
       await remote.press('OK');
-      await remote.expectFocus('player/actions/0');
+      await remote.expectFocus('player/actions/1');
       await page.clock.fastForward('02:00:05');
       await expect(player).toHaveAttribute('data-still', 'idle');
       await remote.go(next, 'player/card/1');
@@ -286,14 +286,14 @@ for (const { locale, tag } of [
     await test.step('a restart: the last channel plays by itself, and two hours later with no key the prompt asks', async () => {
       await appIdle(page);
       await page.goto(`/?locale=${locale}`);
-      await remote.expectFocus('player/actions/0');
+      await remote.expectFocus('player/actions/1');
       await expect(player).toHaveAttribute('data-still', '');
       await page.clock.fastForward('01:59:00');
       await expect(player).toHaveAttribute('data-still', '');
       await page.clock.fastForward('00:01:05');
       await expect(player).toHaveAttribute('data-still', 'idle');
       await remote.expectFocus('player/card/0');
-      await remote.go('OK', 'player/actions/0');
+      await remote.go('OK', 'player/actions/1');
       await expect(player).toHaveAttribute('data-still', '');
       await remote.go('BACK', 'live/channels/0');
       await toPlayerRow(5);

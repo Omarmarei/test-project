@@ -115,7 +115,7 @@ async function minuteBack(page: Page, remote: RemoteDriver): Promise<number> {
   await remote.go('DOWN', 'live/channels/1');
   await remote.go('UP', 'live/channels/0');
   await goodMoment(page);
-  await remote.go('OK', 'player/actions/0');
+  await remote.go('OK', 'player/actions/1');
   const player = page.getByTestId('player');
   await expect(page.getByTestId('player-now')).toBeVisible();
   await expect(player).toHaveAttribute('data-archive', '');

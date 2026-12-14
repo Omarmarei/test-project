@@ -87,7 +87,7 @@ for (const { locale, tag } of [
 
     await test.step('off at the start: no clock over the video with the bar hidden', async () => {
       await remote.press('OK');
-      await remote.expectFocus('player/actions/0');
+      await remote.expectFocus('player/actions/1');
       await expect(player).toHaveAttribute('data-clock', 'false');
       await remote.press('INFO');
       await expect(player).toHaveAttribute('data-info', 'false');
@@ -140,7 +140,7 @@ for (const { locale, tag } of [
       await remote.go('BACK', 'live/header/5');
       await remote.go('DOWN', 'live/channels/0');
       await remote.press('OK');
-      await remote.expectFocus('player/actions/0');
+      await remote.expectFocus('player/actions/1');
       await expect(player).toHaveAttribute('data-clock', 'true');
       await expect(player).toHaveAttribute('data-info', 'true');
       await expect(corner).toHaveCount(0);
@@ -182,7 +182,7 @@ for (const { locale, tag } of [
       // A channel played from the guide ("Watch live" on its cell on air once its programmes are in: step 66c): the key closes the player back onto the guide, as Back does.
       await settled(page.getByTestId('guide-screen'));
       await remote.go('OK', 'guide-now/actions/0');
-      await remote.go('OK', 'player/actions/0');
+      await remote.go('OK', 'player/actions/1');
       await expect(player).toHaveAttribute('data-playing', '0');
       await remote.go('GUIDE', 'guide/grid/0');
       await expect(player).toHaveCount(0);
@@ -192,7 +192,7 @@ for (const { locale, tag } of [
     await test.step('a restart: the last channel plays, the clock still on; turned off, none with the bar hidden', async () => {
       await appIdle(page);
       await page.goto(`/?locale=${locale}`);
-      await remote.expectFocus('player/actions/0');
+      await remote.expectFocus('player/actions/1');
       await expect(player).toHaveAttribute('data-clock', 'true');
       await cornerShowsBarTime();
       await remote.go('BACK', 'live/channels/0');
@@ -208,7 +208,7 @@ for (const { locale, tag } of [
       await remote.go('BACK', 'live/header/5');
       await remote.go('DOWN', 'live/channels/0');
       await remote.press('OK');
-      await remote.expectFocus('player/actions/0');
+      await remote.expectFocus('player/actions/1');
       await expect(player).toHaveAttribute('data-clock', 'false');
       await remote.press('INFO');
       await expect(player).toHaveAttribute('data-info', 'false');

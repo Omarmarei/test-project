@@ -99,7 +99,7 @@ test('a relaunch plays the last channel the query worker gives, finds its row, z
     if (url.host === host && url.pathname.indexOf('/live/') === 0) streams.push(url.pathname);
   });
   await page.reload();
-  await remote.expectFocus('player/actions/0');
+  await remote.expectFocus('player/actions/1');
   expect(await text(page, 'player-name')).toBe(name);
   expect(await text(page, 'player-number')).toBe(number);
   await expect(player).toHaveAttribute('data-plays', '1');
@@ -130,7 +130,7 @@ test('a relaunch plays the last channel the query worker gives, finds its row, z
   const third = await text(page, 'player-name');
   await expect.poll(() => storedLast(page)).toMatchObject({ name: third, index: 2, category: { src: 's1', name: 'Test News' } });
   await page.reload();
-  await remote.expectFocus('player/actions/0');
+  await remote.expectFocus('player/actions/1');
   expect(await text(page, 'player-name')).toBe(third);
   await expect(player).toHaveAttribute('data-playing', '2');
   // It zaps on from there once the list is in: CH+ to the fourth again.

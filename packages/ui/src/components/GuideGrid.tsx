@@ -176,6 +176,7 @@ export function GuideGrid({ binding, screen, zone, channel, schedule, now, forma
         '--z-guide-channel': px(L.channelWidth),
         '--z-guide-gap': px(L.channelGap),
         '--z-guide-row-gap': px(L.rowGap),
+        '--z-guide-head': px(L.headerHeight),
       }}
     >
       <div class="z-guide__head" style={{ height: px(L.headerHeight) }}>

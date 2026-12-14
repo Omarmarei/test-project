@@ -121,7 +121,7 @@ for (const { locale, tag } of [
     await test.step('over the player: the stream plays on, CH+ does not zap, OK answers', async () => {
       await remote.go('UP', 'live/channels/0');
       await remote.press('OK');
-      await remote.expectFocus('player/actions/0');
+      await remote.expectFocus('player/actions/1');
       await expect(page.getByTestId('player')).toHaveAttribute('data-plays', '1');
       expect((await playing(page)).videos).toBe(1);
       await pushAlert(page, notice('over-player', { priority: 'high' }));
@@ -134,7 +134,7 @@ for (const { locale, tag } of [
       await expectAnswer(page, 'over-player', 'ok');
       await expectShown(page, '');
       // The player is as it was, and has its keys back.
-      await remote.expectFocus('player/actions/0');
+      await remote.expectFocus('player/actions/1');
       expect(await playing(page)).toEqual({ plays: '1', videos: 1 });
     });
 
@@ -208,7 +208,7 @@ test(`a key on an alert is the viewer's: "Still watching?" counts from it`, asyn
   const live = await addXtreamAndWatch(remote, { host, username: U, password: P }, 'locale=en-US');
   await settled(live);
   await remote.press('OK');
-  await remote.expectFocus('player/actions/0');
+  await remote.expectFocus('player/actions/1');
   const player = page.getByTestId('player');
   await page.clock.fastForward('03:59:00');
   await expect(player).toHaveAttribute('data-still', '');

@@ -8,6 +8,12 @@
   background: var(--color-border);
 }
 
+/* In a focused row or tile (step 96b, V1): the fill turns to the on-focus colour, on a track in
+   the ring's colour, so both show on the focus fill. */
+.is-focused .z-progress {
+  background: var(--color-focus-ring);
+}
+
 .z-progress--m {
   height: 8px;
 }

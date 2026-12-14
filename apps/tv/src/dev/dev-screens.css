@@ -167,15 +167,11 @@
   margin: 0 1.5% var(--space-2);
 }
 
-.focus__item.is-memory {
-  border-color: var(--color-border-memory);
-}
-
 .focus__item.is-focused,
 .focus__button.is-focused {
-  border-color: var(--color-focus);
-  background: var(--color-surface-focus);
-  color: #fff;
+  border-color: var(--color-focus-ring);
+  background: var(--color-focus);
+  color: var(--color-on-focus);
 }
 
 .focus.is-covered .focus__rail,

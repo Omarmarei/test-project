@@ -39,3 +39,15 @@
   border-color: var(--color-text-muted);
   color: var(--color-text-muted);
 }
+
+/*
+ * In a focused row or tile (step 96b, V1): a neutral, accent or warn badge turns into a dark pill
+ * with the focus colour's text (4.5:1, the on-focus pair), so it shows on the focus fill. The
+ * live badge keeps its red. The outline badge follows the muted text by itself.
+ */
+.is-focused .z-badge--neutral,
+.is-focused .z-badge--accent,
+.is-focused .z-badge--warn {
+  background: var(--color-on-focus);
+  color: var(--color-focus);
+}

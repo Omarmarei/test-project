@@ -298,20 +298,30 @@ async function liveToTvs(tv: Tv, count: number, pin?: string): Promise<void> {
   await expect(tv.page.locator('[data-testid="licence-tvs"][data-count]')).toHaveAttribute('data-count', String(count), { timeout: 30_000 });
 }
 
-/** From a row of the live list: row `row` played, its info bar on its first button. */
+/** From a row of the live list: row `row` played, its info bar on its first button that does something. */
 async function play(tv: Tv, row: number): Promise<void> {
   const at = Number(/^live\/channels\/(\d+)$/.exec(await focus(tv.page))?.[1] ?? Number.NaN);
   expect(Number.isNaN(at), `${tv.name}'s focus isn't on the live list`).toBe(false);
   for (let i = at; i < row; i += 1) await tv.remote.go('DOWN', `live/channels/${i + 1}`);
   for (let i = at; i > row; i -= 1) await tv.remote.go('UP', `live/channels/${i - 1}`);
   await tv.remote.press('OK');
-  await tv.remote.expectFocus('player/actions/0');
+  // "Previous channel" once this TV watched one before, else the next button (step 96b: never the dim one).
+  await expect.poll(() => focus(tv.page)).toMatch(/^player\/actions\/[01]$/);
+  const dim = (await tv.page.getByTestId('player-previous').getAttribute('aria-disabled')) === 'true';
+  await tv.remote.expectFocus(`player/actions/${dim ? 1 : 0}`);
 }
 
-/** From the info bar's first button: the star (its last), then the panel's "Favourites" turned `on`; back on the star. */
+/** From the info bar's focused button (0 or 1 after `play`, step 96b) on to button `to`. */
+async function barTo(tv: Tv, to: number): Promise<void> {
+  const from = Number(/^player\/actions\/(\d+)$/.exec(await focus(tv.page))?.[1] ?? Number.NaN);
+  expect(Number.isNaN(from), `${tv.name}'s focus isn't on the info bar`).toBe(false);
+  for (let i = from + 1; i <= to; i += 1) await tv.remote.go(tv.next, `player/actions/${i}`);
+}
+
+/** From the info bar's first button that does something: the star (its last), then the panel's "Favourites" turned `on`; back on the star. */
 async function star(tv: Tv, on: boolean): Promise<void> {
   const player = tv.page.getByTestId('player');
-  for (let i = 1; i <= 4; i += 1) await tv.remote.go(tv.next, `player/actions/${i}`);
+  await barTo(tv, 4);
   expect(await text(tv.page, 'player-favourite')).toBe(tv.words['player.favourites']);
   await expect(player).toHaveAttribute('data-favourite', String(!on));
   await tv.remote.go('OK', 'favourites/lists/0');
@@ -343,9 +353,9 @@ async function pushedAfter(tv: Tv, front: ApiFront, pushes: number): Promise<voi
   await idle(tv.page);
 }
 
-/** From the info bar's first button: the pencil (its sixth), Rename, `name` typed over the channel's own; back on the pencil. */
+/** From the info bar's first button that does something: the pencil (its sixth), Rename, `name` typed over the channel's own; back on the pencil. */
 async function rename(tv: Tv, name: string): Promise<void> {
-  for (let i = 1; i <= 5; i += 1) await tv.remote.go(tv.next, `player/actions/${i}`);
+  await barTo(tv, 5);
   await expect(tv.page.getByTestId('player-edit')).toHaveAttribute('aria-label', tv.words['player.editChannel']!);
   await tv.remote.go('OK', 'channel-edit/actions/0');
   await expect(tv.page.getByTestId('channel-edit')).toHaveAttribute('data-pending', '0');
@@ -363,10 +373,10 @@ async function rename(tv: Tv, name: string): Promise<void> {
   await expect.poll(() => text(tv.page, 'player-name')).toBe(name);
 }
 
-/** From the info bar's first button: the star, then the panel's "New list" named `name`, the channel in it; back on the star. */
+/** From the info bar's first button that does something: the star, then the panel's "New list" named `name`, the channel in it; back on the star. */
 async function newList(tv: Tv, name: string): Promise<void> {
   const player = tv.page.getByTestId('player');
-  for (let i = 1; i <= 4; i += 1) await tv.remote.go(tv.next, `player/actions/${i}`);
+  await barTo(tv, 4);
   await expect(player).toHaveAttribute('data-favourite', 'false');
   await tv.remote.go('OK', 'favourites/lists/0');
   expect(await text(tv.page, 'favourites-new')).toBe(tv.words['favourites.new']);

@@ -46,7 +46,7 @@ test('the mute silences the <video> through the preview, the player and a zap, a
     await remote.go('DOWN', 'live/channels/1');
     await remote.go('UP', 'live/channels/0');
     await remote.press('OK');
-    await remote.expectFocus('player/actions/0');
+    await remote.expectFocus('player/actions/1');
     await expect(page.getByTestId('player')).toHaveAttribute('data-plays', '1');
     expect(await video(page)).toEqual({ muted: true, count: 1 });
   });
