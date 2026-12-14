@@ -19,27 +19,38 @@ import type { LicenceCheck, LicenceChecker } from './licence-page';
  *   Settings                  Settings, over the card (Back returns to it); for a kids viewer
  *                             "Who's watching?" (step 81e2, `who`: the app starts again at the picker).
  *
- * It opens on Buy, or on "Check now" when Lablo couldn't check. Back is the platform's root Back:
- * where that is the app's exit dialog (Tizen, the browser), "Exit Lablo?" over the card; where it
- * leaves (webOS), it leaves.
+ * When Lablo couldn't check for too long (`unchecked`, step 96k3, T4: an offline TV, often a paying
+ * one) the card is about the internet, not the licence: "Check now" first, then "Check the
+ * connection" (`connection`: Settings' connection check over the card, Back returns to it), "I
+ * already have a licence", Settings, and Buy last. A blocked TV has "Check now" and Settings only.
+ *
+ * It opens on its first button: Buy, or "Check now" when Lablo couldn't check or the TV is blocked.
+ * Back is the platform's root Back: where that is the app's exit dialog (Tizen, the browser), "Exit
+ * Lablo?" over the card; where it leaves (webOS), it leaves.
  *
  * licence.js code (a lazy file).
  */
 
+export type LockAction = 'buy' | 'have' | 'check' | 'connection' | 'settings';
 /** The card's buttons, in order. */
-export const LOCK_ACTIONS = ['buy', 'have', 'check', 'settings'] as const;
-export type LockAction = (typeof LOCK_ACTIONS)[number];
+export const LOCK_ACTIONS: readonly LockAction[] = ['buy', 'have', 'check', 'settings'];
 /** A blocked TV's buttons (step 94c4): nothing to buy or join, only "Check now" and Settings (or "Who's watching?"). */
 export const BLOCKED_ACTIONS: readonly LockAction[] = ['check', 'settings'];
+/** An offline TV's buttons (`unchecked`, step 96k3): the check and the connection first, Buy last. */
+export const OFFLINE_ACTIONS: readonly LockAction[] = ['check', 'connection', 'have', 'settings', 'buy'];
+/** The same without a connection check to open. */
+const OFFLINE_PLAIN: readonly LockAction[] = ['check', 'have', 'settings', 'buy'];
 /** "Exit Lablo?" over the card. */
 export const LICENCE_EXIT_SCREEN = 'licence-exit';
 
-/** The card's buttons for `reason`. */
-export function lockActions(reason: LicenceLockReason | null): readonly LockAction[] {
-  return reason === 'blocked' ? BLOCKED_ACTIONS : LOCK_ACTIONS;
+/** The card's buttons for `reason`; `connection`: whether "Check the connection" can open (step 96k3). */
+export function lockActions(reason: LicenceLockReason | null, connection: boolean): readonly LockAction[] {
+  if (reason === 'blocked') return BLOCKED_ACTIONS;
+  if (reason === 'unchecked') return connection ? OFFLINE_ACTIONS : OFFLINE_PLAIN;
+  return LOCK_ACTIONS;
 }
 
-const actionsZone = (reason: LicenceLockReason | null): ZoneSpec => ({ kind: 'list', id: 'actions', axis: 'horizontal', count: lockActions(reason).length });
+const actionsZone = (actions: readonly LockAction[]): ZoneSpec => ({ kind: 'list', id: 'actions', axis: 'horizontal', count: actions.length });
 const EXIT_BUTTONS: readonly ZoneSpec[] = [{ kind: 'list', id: 'buttons', axis: 'horizontal', count: 2 }];
 
 export interface LockCardOptions {
@@ -59,6 +70,8 @@ export interface LockCardOptions {
   readonly have?: () => void;
   /** Opens Settings over the card. */
   readonly settings: () => void;
+  /** Opens Settings' "Check the connection" over the card (step 96k3): an offline card's second button. Without it, no such button. */
+  readonly connection?: () => void;
   /** A kids viewer watches (step 81e2): the fourth button is "Who's watching?", this, in place of Settings. */
   readonly who?: () => void;
   /** The platform's root Back (`Platform.rootBackPolicy()`). */
@@ -75,6 +88,8 @@ export interface LockCard {
   readonly check: ReadonlySignal<LicenceCheck>;
   /** Whether the fourth button is "Who's watching?" (step 81e2: a kids viewer's card). */
   readonly who: boolean;
+  /** Whether "Check the connection" can open (step 96k3): an offline card lists it. */
+  readonly connection: boolean;
   /** The card's screen once opened: its buttons draw from it under "Exit Lablo?" too. */
   readonly screen: Screen | null;
   /** Pushes the card on the navigator. */
@@ -83,6 +98,9 @@ export interface LockCard {
 
 export function createLockCard(options: LockCardOptions): LockCard {
   const { nav, check } = options;
+  const connection = options.connection !== undefined;
+  /** The buttons as drawn for `reason`. */
+  const actions = (reason: LicenceLockReason | null): readonly LockAction[] => lockActions(reason, connection);
 
   const exitDialog = (): void => {
     nav.push({
@@ -103,15 +121,17 @@ export function createLockCard(options: LockCardOptions): LockCard {
     view: options.view,
     check: check.check,
     who: options.who !== undefined,
+    connection,
     get screen() {
       return card;
     },
     open() {
       check.opened();
       if (watching !== null) watching();
+      // It opens on its first button (the navigator's start): Buy, or "Check now" (offline, blocked).
       const screen = nav.push({
         id: LICENCE_LOCK_SCREEN,
-        zones: [actionsZone(options.locked.peek())],
+        zones: [actionsZone(actions(options.locked.peek()))],
         onIntent: (intent) => {
           if (intent !== 'BACK') return false;
           if (options.rootBack === 'platform-back') options.leave();
@@ -120,8 +140,9 @@ export function createLockCard(options: LockCardOptions): LockCard {
         },
         onSelect: (focus) => {
           // The buttons as drawn now: a check that answers `blocked` while the card is open drops Buy and "I already have a licence".
-          const action = lockActions(options.locked.peek())[focus.index];
+          const action = actions(options.locked.peek())[focus.index];
           if (action === 'check') check.run();
+          else if (action === 'connection') options.connection?.();
           else if (action === 'settings') (options.who ?? options.settings)();
           else if (action === 'have' && options.have !== undefined) options.have();
           else if (action === 'buy' && options.buy !== undefined) options.buy();
@@ -129,18 +150,18 @@ export function createLockCard(options: LockCardOptions): LockCard {
         },
       });
       card = screen;
-      const reason = options.locked.peek();
-      if (reason === 'unchecked' || reason === 'blocked') screen.focus('actions', lockActions(reason).indexOf('check'));
-      // The zone's count follows the reason (step 94c4): `screen.update` keeps the focus in range.
-      let was = reason;
-      watching = options.locked.subscribe((now) => {
-        if (!screen.open || (now === 'blocked') === (was === 'blocked')) {
+      // The buttons follow the reason (steps 94c4, 96k3): when they change, the focus goes to "Check now",
+      // the button that most often changed them.
+      let was = actions(options.locked.peek());
+      watching = options.locked.subscribe((reason) => {
+        const now = actions(reason);
+        if (!screen.open || now === was) {
           was = now;
           return;
         }
         was = now;
         screen.update(actionsZone(now));
-        screen.focus('actions', lockActions(now).indexOf('check'));
+        screen.focus('actions', now.indexOf('check'));
       });
     },
   };

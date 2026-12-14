@@ -1,9 +1,12 @@
 import { spawnSync } from 'node:child_process';
+import { randomBytes } from 'node:crypto';
+import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import type { Locator, Page } from '@playwright/test';
 import { expect, test } from '@playwright/test';
-import { deriveBackupMaster, deriveHouseholdKey, householdKeys, licenceKeys, toBase64Url, tokenHash } from '@lablo/crypto';
+import { deriveBackupMaster, deriveHouseholdKey, householdKeys, licenceKeys, sealSeatLabel, sha256, signKeyPairFromSeed, signLicenceToken, toBase64Url, tokenHash, utf8 } from '@lablo/crypto';
+import { LICENCE_DEV_SEED_LABEL } from '@lablo/protocol';
 import type { MockServer } from '../apps/mock-provider/src/server';
 import { P, U, listen, mock } from '../apps/mock-provider/test/helpers';
 import { AR } from '../apps/tv/src/i18n/ar';
@@ -20,6 +23,7 @@ import { leaks } from './no-plaintext';
 import { addXtreamAndWatch, settled, trackErrors } from './onboard';
 import { RemoteDriver } from './remote-driver';
 import { openSettings, toSettingsRow, goSettingsRow } from './settings-rows';
+import { checkNow, makeCode, tvOn } from './two-tvs';
 
 /**
  * RELAY step 74a3: the Buy screen against the real API (`next start` and `lablo_e2e`, through the
@@ -39,11 +43,17 @@ import { openSettings, toSettingsRow, goSettingsRow } from './settings-rows';
  *   household with no end, `store` fake, the receipt's hash. The code the purchase made shows;
  *   "Done": licensed with no end, thanks.
  * - **No plaintext:** the code and the household key are in no request the API received.
+ * - **A full code** (step 96k1, T10): a TV that keeps its code but lost its seat, on a code with 5
+ *   TVs: the create before a purchase is refused (409), and the Buy screen says first that nothing
+ *   was paid, then the cause; "See the TVs" opens Your TVs. Nothing reaches the purchase route.
  */
 
 /** The real API (`next start`), as playwright.web.config.ts starts it. */
 const API = `http://127.0.0.1:${Number(process.env.LABLO_WEB_E2E_PORT ?? 3101)}`;
 const ROOT = path.resolve(import.meta.dirname, '..');
+const APP_VERSION = (JSON.parse(readFileSync(path.join(ROOT, 'apps/tv/package.json'), 'utf8')) as { version: string }).version;
+/** The dev licence key, which signs the real server's tokens here and which the front's config trusts. */
+const DEV_KEYS = signKeyPairFromSeed(sha256(utf8(LICENCE_DEV_SEED_LABEL)));
 const BUILD = { platform: 'browser', appId: appIdFor('webos') } as const;
 const DAY = 86_400_000;
 /** The TV's licence check, on the front's origin. */
@@ -159,12 +169,11 @@ for (const { locale, tag } of [
       await expect.poll(() => licence(page).then((v) => (v === null ? null : [v.state, v.seats, v.household])), { timeout: 20_000 }).toEqual(['trial', 0, false]);
       const tv = licenceKeys(await deriveBackupMaster(device, BUILD.platform, BUILD.appId));
 
-      /** Settings › Licence › "Buy a licence" (the fourth button: no seat yet), on the Buy screen's One (Home first, no code: step 90b3). */
+      /** Settings › Licence › "Buy a licence" (the first button, the page opens on it: step 96k2), on the Buy screen's One (Home first, no code: step 90b3). */
       const openBuy = async (): Promise<void> => {
         await openSettings(remote, next);
         await toSettingsRow(remote, 'licence');
         await remote.go('OK', 'licence/actions/0');
-        for (let i = 1; i <= 3; i++) await remote.go(next, `licence/actions/${i}`);
         expect(await text(page, 'licence-buy')).toBe(words['licence.buy']);
         await remote.go('OK', 'licence-buy/offers/1');
       };
@@ -216,11 +225,80 @@ for (const { locale, tag } of [
         await expect.poll(() => focus(page)).toMatch(/^licence\/actions\//);
         expect(await text(page, 'licence-heading')).toBe(words['licence.home']);
         expect(await text(page, 'licence-bought-line')).toBe(words['licence.thanks']);
-        expect(await testIds(page, '.licence__buttons [data-testid]')).toEqual(['licence-check', 'licence-show', 'licence-tvs', 'licence-close']);
+        expect(await testIds(page, '.licence__buttons [data-testid]')).toEqual(['licence-show', 'licence-tvs', 'licence-check', 'licence-close']);
         expect(await licence(page)).toMatchObject({ state: 'licensed', ends: null, seats: 1, household: true });
+        // The focus where "Buy a licence" was: the first button, "Show the Lablo code" now; "Close" last (step 96k2).
+        await remote.expectFocus('licence/actions/0');
+        for (let i = 1; i <= 3; i++) await remote.go(next, `licence/actions/${i}`);
         await goSettingsRow(remote, 'OK', 'licence');
       });
     });
     expect(errors).toEqual([]);
   });
 }
+
+test('a full code on the real API (step 96k1, T10): "You haven\'t paid anything", the cause, and "See the TVs" opens Your TVs (en-US)', async ({ page }) => {
+  test.setTimeout(240_000);
+  const a = tvOn('A', page, 'en-US');
+  const device = `e2e-api-96k1-${Date.now()}`;
+  const tv = licenceKeys(await deriveBackupMaster(device, BUILD.platform, BUILD.appId));
+  await withFront(async (front) => {
+    front.serve(devSignedAnswer(doc({ licence: lockingLicence(42, Date.now() - DAY) })));
+    await page.route(CHECK, (route) => route.abort());
+    const live = await addXtreamAndWatch(a.remote, { host, username: U, password: P }, `device=${device}&api=${encodeURIComponent(front.origin)}&locale=en-US`);
+    await settled(live);
+    await expect.poll(() => licence(page).then((v) => (v === null ? null : [v.state, v.seats, v.household])), { timeout: 20_000 }).toEqual(['trial', 0, false]);
+
+    await test.step('the TV makes its code; four other TVs join; its own seat goes and a fifth joins: the code it keeps has 5 TVs, none of them this one', async () => {
+      const code = await makeCode(a);
+      const keys = householdKeys(await deriveHouseholdKey(code));
+      const join = async (label: string): Promise<void> => {
+        const other = licenceKeys(new Uint8Array(randomBytes(32)));
+        const body = { tvId: other.tvId, secret: other.secret, platform: BUILD.platform, appVersion: APP_VERSION, householdId: keys.householdId, auth: keys.auth, label: sealSeatLabel(label, keys.labelKey) };
+        const answer = await fetch(`${front.origin}/v1/licence/seat`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+        expect(answer.status).toBe(200);
+      };
+      for (const label of ['Living room TV', 'Kitchen TV', 'Office TV', 'Bedroom TV']) await join(label);
+      // (As another TV's removal leaves it: the TV keeps its code, with no seat.)
+      await withClient((client) => client.query('DELETE FROM "Seat" WHERE "tvIdHash" = $1', [tokenHash(tv.tvId)]));
+      await join('Guest room TV');
+      // Its checks reach the server from here, each answer re-signed as a trial (this server's config has no locking rule).
+      await page.unroute(CHECK);
+      await page.route(CHECK, async (route) => {
+        const answer = await route.fetch();
+        const sent = JSON.parse(((await answer.json()) as { doc: string }).doc) as Record<string, unknown>;
+        await route.fulfill({ response: answer, json: signLicenceToken(JSON.stringify({ ...sent, state: 'trial', trialEnds: Date.now() + 30 * DAY }), DEV_KEYS.secretKey) });
+      });
+      expect(await checkNow(page)).toMatchObject({ state: 'trial', seats: 0, household: true });
+    });
+
+    await test.step('Buy › One: the create is refused; the line says nothing was paid, then that the code is full; "See the TVs" before the voucher', async () => {
+      // "Buy a licence" first (step 96k2); the focus still where "Make a Lablo code" was, now "Add this TV".
+      expect(await testIds(page, '.licence__buttons [data-testid]')).toEqual(['licence-buy', 'licence-add', 'licence-join', 'licence-check', 'licence-close']);
+      await a.remote.expectFocus('licence/actions/1');
+      await a.remote.go('LEFT', 'licence/actions/0');
+      await a.remote.go('OK', 'licence-buy/offers/1');
+      await a.remote.press('OK');
+      const buy = page.getByTestId('licence-buy');
+      await expect(buy).toHaveAttribute('data-notice', 'full', { timeout: 60_000 });
+      expect(await text(page, 'licence-buy-notice')).toBe(ENGLISH['licence.buyFull']);
+      expect(await text(page, 'licence-buy-notice')).toMatch(/^You haven't paid anything\. /);
+      expect(front.forwarded.filter((f) => f.path === '/v1/licence/household' && f.method === 'POST').map((f) => f.status)).toEqual([200, 409]);
+      expect(front.forwarded.filter((f) => f.path === '/v1/licence/purchase')).toEqual([]);
+      await a.remote.expectFocus('licence-buy/offers/1');
+      expect(await testIds(page, '.licence__buttons [data-testid]')).toEqual(['licence-buy-see', 'licence-buy-voucher', 'licence-buy-close']);
+      expect(await text(page, 'licence-buy-see')).toBe(ENGLISH['licence.seeTvs']);
+    });
+
+    await test.step('"See the TVs": Your TVs over the Buy screen, the code\'s 5 TVs; Back: the Buy screen and its line', async () => {
+      await a.remote.go('DOWN', 'licence-buy/actions/0');
+      await a.remote.press('OK');
+      await expect.poll(() => focus(page), { timeout: 30_000 }).toMatch(/^licence-tvs\//);
+      await expect(page.getByTestId('licence-tvs')).toHaveAttribute('data-count', '5', { timeout: 30_000 });
+      await a.remote.press('BACK');
+      await a.remote.expectFocus('licence-buy/actions/0');
+      await expect(page.getByTestId('licence-buy')).toHaveAttribute('data-notice', 'full');
+    });
+  });
+  expect(a.errors).toEqual([]);
+});

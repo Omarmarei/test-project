@@ -77,7 +77,7 @@ describe('the Licence page’s state', () => {
   it('keeps its screen, its buttons and the seats’ limit by value', () => {
     expect(LICENCE_SCREEN).toBe('licence');
     // (No "Get reminders by email" since Q6, step 90b4b.)
-    expect(LICENCE_ACTIONS).toEqual(['check', 'make', 'add', 'join', 'show', 'tvs', 'buy', 'close']);
+    expect(LICENCE_ACTIONS).toEqual(['buy', 'make', 'add', 'join', 'show', 'tvs', 'check', 'close']);
     expect(LICENCE_SEAT_LIMIT).toBe(5);
     expect(LICENCE_SEAT_LIMIT).toBe(LICENCE_SEATS_MAX);
   });
@@ -266,7 +266,8 @@ describe('the Licence page as drawn', () => {
     // The buttons (their `testId`, which the Button puts on its element).
     const buttons = walk(tree).filter((v) => typeof propsOf(v)['testId'] === 'string');
     expect(buttons.map((b) => [propsOf(b)['testId'], propsOf(b)['label'], propsOf(b)['variant']])).toEqual([
-      ['licence-check', 'Check now', 'primary'],
+      // No Buy here: no primary button (step 96k2, T3: Buy is the primary one).
+      ['licence-check', 'Check now', undefined],
       ['licence-close', 'Close', undefined],
     ]);
   });

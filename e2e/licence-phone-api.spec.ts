@@ -148,8 +148,9 @@ for (const { locale, tag, product, goodsid } of [
         await test.step('"Buy on your phone": the real household route, this TV as the payment start, then the QR of the household\'s page on the API\'s origin', async () => {
           await openSettings(remote, next);
           await toSettingsRow(remote, 'licence');
+          // (The page opens on "Buy a licence": step 96k2.)
           await remote.go('OK', 'licence/actions/0');
-          for (let i = 1; i <= 3; i++) await remote.go(next, `licence/actions/${i}`);
+          expect(await text(page, 'licence-buy')).toBe(words['licence.buy']);
           // Home first, the focus on One: no code yet (step 90b3).
           await remote.go('OK', 'licence-buy/offers/1');
           expect(await testIds(page, '.licence__buttons [data-testid]')).toEqual(['licence-buy-phone', 'licence-buy-voucher', 'licence-buy-close']);
@@ -306,8 +307,10 @@ test('the QR from a TV its One covers: the phone buys the upgrade; the TV waits 
         expect(redeemed.status).toBe(200);
         await page.unroute(CHECK);
         expect(await checkNow(page)).toMatchObject({ state: 'licensed', ends: null, kind: 'one', code: { kind: 'one', ones: 1 } });
-        await tv.remote.go('RIGHT', 'licence/actions/2');
-        await tv.remote.go('RIGHT', 'licence/actions/3');
+        // The focus on "Your TVs", where the make left it, the third button now that "Upgrade to Home" is first (step 96k2).
+        await tv.remote.expectFocus('licence/actions/2');
+        await tv.remote.go('LEFT', 'licence/actions/1');
+        await tv.remote.go('LEFT', 'licence/actions/0');
         expect(await text(page, 'licence-buy')).toBe(ENGLISH['licence.upgrade']);
         await tv.remote.go('OK', 'licence-buy/offers/0');
         expect(await text(page, 'licence-buy-offer-0')).toContain(ENGLISH['licence.upgrade']);
@@ -357,7 +360,7 @@ test('the QR from a TV its One covers: the phone buys the upgrade; the TV waits 
         expect(await text(page, 'licence-heading')).toBe(ENGLISH['licence.home']);
         expect(await text(page, 'licence-bought-line')).toBe(ENGLISH['licence.thanks']);
         expect(await licence(page)).toMatchObject({ state: 'licensed', ends: null, kind: 'home', code: { kind: 'home' } });
-        expect(await testIds(page, '.licence__buttons [data-testid]')).toEqual(['licence-check', 'licence-show', 'licence-tvs', 'licence-close']);
+        expect(await testIds(page, '.licence__buttons [data-testid]')).toEqual(['licence-show', 'licence-tvs', 'licence-check', 'licence-close']);
       });
       expect(posts('/v1/licence/purchase')).toEqual([]);
     });

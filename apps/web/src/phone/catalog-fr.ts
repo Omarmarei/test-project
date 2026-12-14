@@ -359,7 +359,7 @@ export const FR: Readonly<Record<MessageKey, Message>> = {
   'buy.meta.title': 'Lablo : acheter une licence',
   'buy.meta.description': 'Achetez une licence Lablo pour vos télés. Vous obtenez un code à entrer sur votre télé.',
   'buy.title': 'Acheter une licence',
-  'buy.promise': 'Payée une fois. Passe à votre prochaine télé. Remboursement sous 14 jours.',
+  'buy.promise': 'Un seul paiement, sans abonnement. Remboursement sous 14 jours.',
   'buy.one': 'Licence One',
   'buy.oneLine': 'Une télé : celle où vous tapez le code.',
   'buy.home': 'Licence Home',

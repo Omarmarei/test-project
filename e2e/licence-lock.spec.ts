@@ -274,18 +274,49 @@ for (const { locale, tag } of [
     // The server goes away; the token's hold ends.
     config.licence.next = null;
 
-    await test.step('the card over the guide says Lablo couldn\'t check, on "Check now"', async () => {
-      await expect.poll(() => focus(page), { timeout: 30_000 }).toBe('licence-lock/actions/2');
+    await test.step('the card over the guide says Lablo needs the internet, on "Check now" (first and teal), Buy last', async () => {
+      await expect.poll(() => focus(page), { timeout: 30_000 }).toBe('licence-lock/actions/0');
       await expect(page.getByTestId('guide-screen')).toHaveCount(0);
       await expect(page.getByTestId('licence-lock')).toHaveAttribute('data-reason', 'unchecked');
+      // Step 96k3 (T4): about the internet, not the licence.
+      expect(await text(page, 'licence-lock-title')).toBe(words['lock.offlineTitle']);
       expect(await text(page, 'licence-lock-line')).toBe(words['licence.unchecked']);
+      expect(await page.locator('.licence__buttons [data-testid]').evaluateAll((all) => all.map((one) => one.getAttribute('data-testid')))).toEqual(['lock-check', 'lock-connection', 'lock-have', 'lock-settings', 'lock-buy']);
+      expect(await text(page, 'lock-connection')).toBe(words['lock.connection']);
+      // The card's one primary button is "Check now", focused: the theme's focus fill (Buy is plain).
+      await expect(page.getByTestId('lock-check')).toHaveClass(/z-button--primary/);
+      await expect(page.locator('.licence__buttons .z-button--primary')).toHaveCount(1);
+      // (Polled: the focus look fades in.)
+      await expect
+        .poll(() =>
+          page.evaluate(() => {
+            const div = document.createElement('div');
+            div.style.background = 'var(--color-focus)';
+            document.body.appendChild(div);
+            const focusFill = getComputedStyle(div).backgroundColor;
+            div.remove();
+            return getComputedStyle(document.querySelector('[data-testid=lock-check]')!).backgroundColor === focusFill;
+          }),
+        )
+        .toBe(true);
       await page.screenshot({ path: path.join(SHOTS, `licence-lock-${tag}-unchecked.png`) });
     });
 
-    await test.step('"Check now" fails (503), then a trial\'s token lifts the lock', async () => {
+    await test.step('"Check the connection" opens Settings\' check over the card; Back returns to the card on it', async () => {
+      await remote.go(next, 'licence-lock/actions/1');
+      await remote.go('OK', 'connection-check/actions/0');
+      await expect(page.getByTestId('connection-internet')).toBeVisible();
+      await expect(page.getByTestId('settings')).toHaveCount(0);
+      await expect(page.getByTestId('licence-lock')).toHaveCount(0);
+      await remote.go('BACK', 'licence-lock/actions/1');
+      await expect(page.getByTestId('licence-lock')).toHaveAttribute('data-reason', 'unchecked');
+      await remote.go(next === 'RIGHT' ? 'LEFT' : 'RIGHT', 'licence-lock/actions/0');
+    });
+
+    await test.step('"Check now" fails (503): Lablo still can\'t reach the internet; then a trial\'s token lifts the lock', async () => {
       await remote.press('OK');
       await expect(page.getByTestId('licence-lock')).toHaveAttribute('data-check', 'failed', { timeout: 15_000 });
-      expect(await text(page, 'licence-lock-check-line')).toBe(words['licence.checkFailed']);
+      expect(await text(page, 'licence-lock-check-line')).toBe(words['lock.stillOffline']);
       config.licence.next = { state: 'trial', trialEnds: Date.now() + 12 * DAY };
       await remote.press('OK');
       await expect.poll(() => focus(page), { timeout: 15_000 }).toMatch(/^live\//);

@@ -287,13 +287,13 @@ async function liveToTvs(tv: Tv, count: number, pin?: string): Promise<void> {
   await tv.remote.expectFocus('live/channels/0');
   await openSettings(tv.remote, tv.next);
   await toSettingsRow(tv.remote, 'licence');
+  // The page opens on "Show the Lablo code"; "Your TVs" is next ("Check now" after them: step 96k2).
   await tv.remote.go('OK', 'licence/actions/0');
   await tv.remote.go(tv.next, 'licence/actions/1');
   if (pin === undefined) {
     await openTvs(tv, count);
     return;
   }
-  await tv.remote.go(tv.next, 'licence/actions/2');
   await tv.remote.go('OK', 'pin/pad/0');
   expect(await pad(tv.page)).toEqual({ purpose: 'check', typed: '0', problem: '' });
   await typePin(tv.remote, pin);
@@ -705,10 +705,11 @@ test('80h1: an edit on one TV shows on the other, and a removal stays removed (A
         await expect.poll(() => favourites(a.page)).toHaveLength(1);
         first = (await favourites(a.page))[0]!;
         await pushedAfter(a, fa!, pushes);
-        // B is still on its Licence page from the join: "Your TVs" is its third button, as on A's.
+        // B is still on its Licence page from the join: "Your TVs" is its second button, after "Show the Lablo code" (step 96k2: "Check now" after them).
+        expect(await b.page.locator('.licence__buttons [data-testid]').evaluateAll((nodes) => nodes.map((n) => n.getAttribute('data-testid')))).toEqual(['licence-show', 'licence-tvs', 'licence-check', 'licence-close']);
         const at = Number(/^licence\/actions\/(\d+)$/.exec(await focus(b.page))?.[1] ?? Number.NaN);
-        for (let i = at; i < 2; i += 1) await b.remote.go(b.next, `licence/actions/${i + 1}`);
-        for (let i = at; i > 2; i -= 1) await b.remote.go(b.next === 'LEFT' ? 'RIGHT' : 'LEFT', `licence/actions/${i - 1}`);
+        for (let i = at; i < 1; i += 1) await b.remote.go(b.next, `licence/actions/${i + 1}`);
+        for (let i = at; i > 1; i -= 1) await b.remote.go(b.next === 'LEFT' ? 'RIGHT' : 'LEFT', `licence/actions/${i - 1}`);
         await b.remote.go('OK', 'licence-tvs/rows/0');
         await expect(b.page.locator('[data-testid="licence-tvs"][data-count]')).toHaveAttribute('data-count', '2', { timeout: 30_000 });
         await syncNow(b, fb!);

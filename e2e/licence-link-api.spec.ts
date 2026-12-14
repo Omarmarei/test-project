@@ -152,8 +152,9 @@ for (const { locale, tag } of [
         await expect(page.getByTestId('licence-code-screen')).toBeVisible({ timeout: 60_000 });
         code = (await page.getByTestId('licence-code-value').getAttribute('data-code')) ?? '';
         key = await deriveHouseholdKey(code);
+        // Back where "Make a Lablo code" was: "Your TVs" now ("Show the Lablo code" first, "Check now" after them: step 96k2).
         await remote.go('OK', 'licence/actions/1');
-        await remote.go(next, 'licence/actions/2');
+        expect(await text(page, 'licence-tvs')).toBe(words['licence.tvs']);
         await remote.go('OK', 'licence-tvs/rows/0');
         await expect(page.getByTestId('licence-tvs')).toHaveAttribute('data-count', '1', { timeout: 60_000 });
         // The check may reach the server from here: its answer gives the TV's seats (none after the removal).
@@ -169,7 +170,8 @@ for (const { locale, tag } of [
 
       let short = '';
       await test.step('"I have a Lablo code": the link screen; the real API keeps the purpose and gives it for the typed code', async () => {
-        await remote.expectFocus('licence/actions/2');
+        // Where "Your TVs" was: "I have a Lablo code" now, after "Add this TV" (exempt: no Buy; step 96k2).
+        await remote.expectFocus('licence/actions/1');
         expect(await text(page, 'licence-join')).toBe(words['licence.have']);
         await remote.go('OK', 'licence-link/actions/0');
         const screen = page.getByTestId('licence-link');

@@ -18,6 +18,7 @@ import { LICENCE_SCREEN, createLicencePage, licenceActions } from './licence-pag
 import { LicencePageView, elsewhereText } from './LicencePage';
 import { LICENCE_VOUCHER_SCREEN } from './voucher';
 import { LICENCE_PHONE_SCREEN, PHONE_CHECKS, PHONE_EVERY_MS } from './phone';
+import { LICENCE_TVS_SCREEN } from './seats';
 import { encodeQr } from '@lablo/core/qr';
 
 // RELAY step 74a3: the Buy screen, licence.js's screen over the Licence page or the lock card.
@@ -198,6 +199,15 @@ describe('the Buy screen: ids, buttons, who offers it', () => {
     expect(buyActions('late')).toEqual(['again', 'close']);
   });
 
+  it('a create refused for a full code (step 96k1, T10): "See the TVs" before the voucher, with the offers only; none for this TV on another code or a failure', () => {
+    expect(buyActions('ready', false, 'full')).toEqual(['see', 'voucher', 'close']);
+    expect(buyActions('ready', true, 'full')).toEqual(['phone', 'see', 'voucher', 'close']);
+    expect(buyActions('ready', false, 'elsewhere')).toEqual(['voucher', 'close']);
+    expect(buyActions('ready', false, 'failed')).toEqual(['voucher', 'close']);
+    expect(buyActions('loading', false, 'full')).toEqual(['voucher', 'close']);
+    expect(buyActions('buying', false, 'full')).toEqual(['close']);
+  });
+
   it('is offered for a trial, a lock and a pass (a voucher’s); not for a licence with no end (a One, a Home), no licence needed, or a state not known', () => {
     expect(buyable(view())).toBe(true);
     expect(buyable(view({ state: 'locked', ends: null, reason: 'over' }))).toBe(true);
@@ -207,22 +217,56 @@ describe('the Buy screen: ids, buttons, who offers it', () => {
     expect(buyable(null)).toBe(false);
   });
 
-  it('puts "Buy a licence" before "Close" on the page when it is offered and the page has a Buy screen', () => {
-    expect(licenceActions(view(), true, true)).toEqual(['check', 'make', 'join', 'buy', 'close']);
-    expect(licenceActions(view({ seats: 1, household: true }), true, true)).toEqual(['check', 'show', 'tvs', 'buy', 'close']);
-    expect(licenceActions(view({ state: 'licensed', ends: null, seats: 1, household: true }), true, true)).toEqual(['check', 'show', 'tvs', 'close']);
-    expect(licenceActions(view(), true, false)).toEqual(['check', 'make', 'join', 'close']);
-    expect(licenceActions(view(), true)).toEqual(['check', 'make', 'join', 'close']);
+  it('puts "Buy a licence" first on the page when it is offered and the page has a Buy screen; "Check now" just before "Close" (step 96k2, T3)', () => {
+    expect(licenceActions(view(), true, true)).toEqual(['buy', 'make', 'join', 'check', 'close']);
+    expect(licenceActions(view({ seats: 1, household: true }), true, true)).toEqual(['buy', 'show', 'tvs', 'check', 'close']);
+    expect(licenceActions(view({ state: 'licensed', ends: null, seats: 1, household: true }), true, true)).toEqual(['show', 'tvs', 'check', 'close']);
+    expect(licenceActions(view(), true, false)).toEqual(['make', 'join', 'check', 'close']);
+    expect(licenceActions(view(), true)).toEqual(['make', 'join', 'check', 'close']);
+  });
+
+  it('opens a trial’s page on "Buy a licence" (step 96k2, T3): OK there opens the Buy screen', () => {
+    const t = setup();
+    t.page.open();
+    expect(focusOf(t.nav)).toBe('licence/actions/0');
+    expect(t.nav.top.zone('actions')).toMatchObject({ count: 5 });
+    t.nav.handle('OK');
+    expect(t.nav.top.id).toBe(LICENCE_BUY_SCREEN);
+  });
+
+  it('keeps the focus on its button when the buttons change while the page is open (step 96k2): "Check now" stays focused as Buy goes and comes', async () => {
+    const t = setup();
+    t.page.open();
+    // Trial: buy, make, join, check, close. Focus on "Check now".
+    t.nav.top.focus('actions', 3);
+    t.nav.handle('OK');
+    expect(t.asks).toHaveLength(1);
+    // Its answer: a Home on a code (nothing to buy): show, tvs, check, close.
+    t.shown.value = view({ state: 'licensed', ends: null, seats: 1, household: true });
+    t.asks[0]!.resolve(answer(null));
+    await settle();
+    expect([focusOf(t.nav), countOf(t.nav, 'actions')]).toEqual(['licence/actions/2', 4]);
+    // Refunded since: locked, Buy first again; the focus still on "Check now".
+    t.shown.value = view({ state: 'locked', ends: null, reason: 'over', seats: 1, household: true });
+    await settle();
+    expect([focusOf(t.nav), countOf(t.nav, 'actions')]).toEqual(['licence/actions/3', 5]);
+    t.nav.handle('OK');
+    expect(t.asks).toHaveLength(2);
+    // A button that goes (Buy, focused) leaves the focus where it was, on the next one.
+    t.nav.top.focus('actions', 0);
+    t.shown.value = view({ state: 'licensed', ends: null, seats: 1, household: true });
+    await settle();
+    expect(focusOf(t.nav)).toBe('licence/actions/0');
   });
 
   it('offers a blocked TV no Buy (nor its voucher) and no make, add or join; its code’s own buttons stay (step 94c4)', () => {
     const blocked = { state: 'locked', ends: null, reason: 'blocked' } as const;
     expect(licenceActions(view(blocked), true, true)).toEqual(['check', 'close']);
     expect(licenceActions(view({ ...blocked, household: true }), true, true)).toEqual(['check', 'close']);
-    expect(licenceActions(view({ ...blocked, seats: 1, household: true }), true, true)).toEqual(['check', 'show', 'tvs', 'close']);
+    expect(licenceActions(view({ ...blocked, seats: 1, household: true }), true, true)).toEqual(['show', 'tvs', 'check', 'close']);
     expect(licenceActions(view({ ...blocked, seats: 1 }), true, true)).toEqual(['check', 'close']);
     // Another lock keeps them.
-    expect(licenceActions(view({ ...blocked, reason: 'over' }), true, true)).toEqual(['check', 'make', 'join', 'buy', 'close']);
+    expect(licenceActions(view({ ...blocked, reason: 'over' }), true, true)).toEqual(['buy', 'make', 'join', 'check', 'close']);
   });
 
   it('has a Buy screen with a host that names the household, with a store or none; none without', () => {
@@ -457,13 +501,14 @@ describe('the Buy screen: a purchase', () => {
     expect(t.page.bought.value).toBe(true);
   });
 
-  it('a create that is refused: the conflict line; that fails or has no answer: the failure line; nothing bought', async () => {
-    for (const [create, notice] of [
-      [answer('conflict'), 'conflict'],
-      [answer('network'), 'failed'],
-      [null, 'failed'],
+  it('a create that is refused: its cause by the view held at the start, as a join tells them apart (a TV with no seat: the code is full; with one: this TV is on another code); that fails or has no answer: the failure line; nothing bought', async () => {
+    for (const [initial, create, notice] of [
+      [view(), answer('conflict'), 'full'],
+      [view({ seats: 1 }), answer('conflict'), 'elsewhere'],
+      [view(), answer('network'), 'failed'],
+      [view({ seats: 1 }), null, 'failed'],
     ] as const) {
-      const t = setup();
+      const t = setup({ initial });
       await t.openBuy();
       await t.buyOffer(1, create);
       expect([t.page.buy!.phase.value, t.page.buy!.notice.value]).toEqual(['ready', notice]);
@@ -471,6 +516,37 @@ describe('the Buy screen: a purchase', () => {
       expect(t.buys).toHaveLength(0);
       expect(focusOf(t.nav)).toBe('licence-buy/offers/1');
     }
+  });
+
+  it('a full code (step 96k1, T10): "See the TVs" before the voucher opens Your TVs over the Buy screen; the cause stays under it; the next purchase takes the button away', async () => {
+    const t = setup();
+    await t.openBuy();
+    await t.buyOffer(1, answer('conflict'));
+    expect(t.page.buy!.notice.value).toBe('full');
+    expect(countOf(t.nav, 'actions')).toBe(3);
+    t.nav.top.focus('actions', 0);
+    t.nav.handle('OK');
+    await settle();
+    expect(t.nav.top.id).toBe(LICENCE_TVS_SCREEN);
+    t.nav.handle('BACK');
+    expect(t.nav.top.id).toBe(LICENCE_BUY_SCREEN);
+    expect(t.page.buy!.notice.value).toBe('full');
+    // The voucher is the next button.
+    t.nav.top.focus('actions', 1);
+    t.nav.handle('OK');
+    expect(t.nav.top.id).toBe(LICENCE_VOUCHER_SCREEN);
+    t.nav.handle('BACK');
+    await t.buyOffer(1, answer(null));
+    expect(t.page.buy!.notice.value).toBeNull();
+    expect(countOf(t.nav, 'actions')).toBe(1);
+  });
+
+  it('this TV on another code: the cause and no "See the TVs" (its TVs are on that code)', async () => {
+    const t = setup({ initial: view({ seats: 1 }) });
+    await t.openBuy();
+    await t.buyOffer(1, answer('conflict'));
+    expect(t.page.buy!.notice.value).toBe('elsewhere');
+    expect(countOf(t.nav, 'actions')).toBe(2);
   });
 
   it('no household id: the failure line, nothing bought', async () => {
@@ -757,10 +833,11 @@ describe('the Buy screen as drawn', () => {
   const draw = (fields: Partial<Parameters<typeof BuyScreenView>[0]> = {}, i18n = en) =>
     BuyScreenView({ i18n, phase: 'ready', shelf: SHOWN, notice: null, row: () => idle, button: () => idle, ...fields });
 
-  it('says the promise (paid once, moves, the refund), then each offer as the shelf lists it with the store’s price text, then its buttons', () => {
+  it('says the promise (paid once, no subscription, the refund), then each offer as the shelf lists it with the store’s price text, how to pay, then its buttons', () => {
     const tree = draw();
     expect(textOf(byTestId(tree, 'licence-buy-title'))).toBe('Buy a licence');
-    expect(textOf(byTestId(tree, 'licence-buy-promise'))).toBe('Paid once. Moves to your next TV. Refund within 14 days.');
+    expect(textOf(byTestId(tree, 'licence-buy-promise'))).toBe('Pay once, no subscription. Refund within 14 days.');
+    expect(textOf(byTestId(tree, 'licence-buy-how'))).toBe('Choose one to pay on this TV.');
     expect(byTestId(tree, 'licence-buy-elsewhere')).toHaveLength(0);
     const offers = byTestId(tree, 'licence-buy-offer-0').concat(byTestId(tree, 'licence-buy-offer-1'));
     expect(offers.map((o) => propsOf(o)['name'])).toEqual(['Home licence', 'One licence']);
@@ -828,8 +905,39 @@ describe('the Buy screen as drawn', () => {
       ['licence-buy-close', 'Close'],
     ]);
     expect(textOf(byTestId(draw({ notice: 'failed' }), 'licence-buy-notice'))).toBe("The purchase didn't go through. Try again later.");
-    expect(textOf(byTestId(draw({ notice: 'conflict' }), 'licence-buy-notice'))).toBe(en.t('licence.makeConflict'));
     expect(byTestId(draw(), 'licence-buy-notice')).toHaveLength(0);
+  });
+
+  it('a create refused (step 96k1, T10): "You haven\'t paid anything" first, one cause, and for a full code "See the TVs" before the voucher', () => {
+    const full = draw({ notice: 'full' });
+    expect(textOf(byTestId(full, 'licence-buy-notice'))).toBe("You haven't paid anything. Your Lablo code has 5 TVs already: remove one in Your TVs, then buy.");
+    expect(byTestId(full, 'licence-buy-notice')[0]!.props).toMatchObject({ 'data-notice': 'full' });
+    expect(buttonsOf(full)).toEqual([
+      ['licence-buy-see', 'See the TVs'],
+      ['licence-buy-voucher', 'I have a voucher'],
+      ['licence-buy-close', 'Close'],
+    ]);
+    const elsewhere = draw({ notice: 'elsewhere' });
+    expect(textOf(byTestId(elsewhere, 'licence-buy-notice'))).toBe("You haven't paid anything. This TV is on another Lablo code: remove it there first, in Your TVs.");
+    expect(buttonsOf(elsewhere).map(([id]) => id)).toEqual(['licence-buy-voucher', 'licence-buy-close']);
+    // In Arabic and French, each line its catalog's own.
+    expect(textOf(byTestId(draw({ notice: 'full' }, ar), 'licence-buy-notice'))).toBe(AR['licence.buyFull']);
+    expect(textOf(byTestId(draw({ notice: 'elsewhere' }, ar), 'licence-buy-notice'))).toMatch(ARABIC);
+    LOADED.fr = FR;
+    try {
+      const french = appI18n('fr-CA', { isolate: false });
+      expect(textOf(byTestId(draw({ notice: 'elsewhere' }, french), 'licence-buy-notice'))).toBe(FR['licence.buyElsewhere']);
+      expect(textOf(byTestId(draw({}, french), 'licence-buy-how'))).toBe(FR['licence.buyHow']);
+    } finally {
+      delete LOADED.fr;
+    }
+  });
+
+  it('says how to pay only under offers (step 96k1, T9): none while loading, buying, or with nothing for sale', () => {
+    expect(byTestId(draw(), 'licence-buy-how')).toHaveLength(1);
+    for (const fields of [{ phase: 'loading' as const, shelf: null }, { phase: 'buying' as const }, { shelf: null }, { shelf: { ...SHOWN, offers: [] } }]) {
+      expect(byTestId(draw(fields), 'licence-buy-how'), JSON.stringify(fields)).toHaveLength(0);
+    }
   });
 
   it('in Arabic: every line in Arabic, the store’s price text as it came', () => {
@@ -851,10 +959,12 @@ describe('the Buy screen as drawn', () => {
 });
 
 describe('the page’s thanks and its Buy button', () => {
-  it('draws "Buy a licence" before "Close", and the thanks line after a purchase', () => {
+  it('draws "Buy a licence" first, the one primary button (step 96k2, T3), and the thanks line after a purchase', () => {
     const tree = LicencePageView({ i18n: en, view: view(), check: 'idle', clock: T0, button: () => idle, household: true, buy: true, bought: true });
-    expect(buttonsOf(tree).map(([id]) => id)).toEqual(['licence-check', 'licence-make', 'licence-join', 'licence-buy', 'licence-close']);
-    expect(buttonsOf(tree)[3]![1]).toBe('Buy a licence');
+    expect(buttonsOf(tree).map(([id]) => id)).toEqual(['licence-buy', 'licence-make', 'licence-join', 'licence-check', 'licence-close']);
+    expect(buttonsOf(tree)[0]![1]).toBe('Buy a licence');
+    const looks = walk(tree).filter((v) => typeof propsOf(v)['testId'] === 'string' && typeof propsOf(v)['variant'] !== 'undefined');
+    expect(looks.map((v) => [propsOf(v)['testId'], propsOf(v)['variant']])).toEqual([['licence-buy', 'primary']]);
     expect(textOf(byTestId(tree, 'licence-bought-line'))).toBe('Thank you. Your licence is on.');
     const plain = LicencePageView({ i18n: en, view: view(), check: 'idle', clock: T0, button: () => idle, household: true });
     expect(byTestId(plain, 'licence-bought-line')).toHaveLength(0);
@@ -871,7 +981,7 @@ describe('the page’s thanks and its Buy button', () => {
     expect(byTestId(tree, 'licence-household-line')).toHaveLength(0);
     // Seated in a household: its code's buttons and line stay.
     const seated = LicencePageView({ i18n: en, view: { ...blocked, seats: 2, household: true }, check: 'idle', clock: T0, button: () => idle, household: true, buy: true });
-    expect(buttonsOf(seated).map(([id]) => id)).toEqual(['licence-check', 'licence-show', 'licence-tvs', 'licence-close']);
+    expect(buttonsOf(seated).map(([id]) => id)).toEqual(['licence-show', 'licence-tvs', 'licence-check', 'licence-close']);
     // (A seated, idle household's page has no household line either way.)
     const unblocked = LicencePageView({ i18n: en, view: { ...blocked, reason: 'over' }, check: 'idle', clock: T0, button: () => idle, household: true, buy: true });
     expect(byTestId(unblocked, 'licence-household-line')).toHaveLength(1);
@@ -1344,7 +1454,7 @@ describe('the Buy screen: "Buy on your phone" (step 78w4b2a)', () => {
 
   it('a create refused: the conflict line; failing, no answer, no id or a throw: the failure line; no QR, "Buy on your phone" focused', async () => {
     const cases: Array<[string, (t: ReturnType<typeof setup>) => Promise<void>, string]> = [
-      ['refused', (t) => phoneOk(t, answer('conflict')), 'conflict'],
+      ['refused', (t) => phoneOk(t, answer('conflict')), 'full'],
       ['failed', (t) => phoneOk(t, answer('network')), 'failed'],
       ['no answer', (t) => phoneOk(t, null), 'failed'],
       [
@@ -1563,8 +1673,8 @@ describe('the upgrade (decision 20, RELAY step 90c2)', () => {
     expect([ON_HOME, passCode, view({ seats: 1, household: true }), view(), null].map(upgradeOffered)).toEqual([false, false, false, false, false]);
     // A covered TV may buy it, and only so: the page has its button.
     expect([buyable(COVERED), buyable(ON_HOME), buyable(view({ ...COVERED, code: { kind: 'pass', until: T0 + DAY } }))]).toEqual([true, false, false]);
-    expect(licenceActions(COVERED, true, true)).toEqual(['check', 'show', 'tvs', 'buy', 'close']);
-    expect(licenceActions(ON_HOME, true, true)).toEqual(['check', 'show', 'tvs', 'close']);
+    expect(licenceActions(COVERED, true, true)).toEqual(['buy', 'show', 'tvs', 'check', 'close']);
+    expect(licenceActions(ON_HOME, true, true)).toEqual(['show', 'tvs', 'check', 'close']);
     expect([paidFor(COVERED), paidFor(ON_HOME), paidFor(ON_ONE), paidFor(pass)]).toEqual([true, true, false, false]);
   });
 

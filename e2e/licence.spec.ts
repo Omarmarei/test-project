@@ -64,6 +64,7 @@ function checkNow(page: Page): Promise<LabloLicenceView | null> {
 }
 
 const text = async (page: Page, id: string): Promise<string> => stripIsolates((await page.getByTestId(id).textContent()) ?? '');
+const testIds = (page: Page, selector: string): Promise<string[]> => page.locator(selector).evaluateAll((nodes) => nodes.map((n) => n.getAttribute('data-testid') ?? ''));
 
 for (const { locale, tag } of [
   { locale: 'en-US', tag: 'en' },
@@ -117,6 +118,9 @@ for (const { locale, tag } of [
 
     await test.step('"Check now": "Checking…", then that it couldn\'t (503)', async () => {
       const before = config.licence.requests.length;
+      // The page opened on "Buy a licence" (step 96k2, T3); "Check now" is just before "Close".
+      expect(await testIds(page, '.licence__buttons [data-testid]')).toEqual(['licence-buy', 'licence-make', 'licence-join', 'licence-check', 'licence-close']);
+      for (let i = 1; i <= 3; i++) await remote.go(next, `licence/actions/${i}`);
       await remote.press('OK');
       await expect(page.getByTestId('licence')).toHaveAttribute('data-check', 'failed', { timeout: 15_000 });
       expect(await text(page, 'licence-check-line')).toBe(words['licence.checkFailed']);
@@ -134,11 +138,12 @@ for (const { locale, tag } of [
       expect(await text(page, 'licence-seats')).toBe(says.seats);
       expect(await text(page, 'licence-check-line')).toBe(words['licence.checked']);
       await page.screenshot({ path: path.join(SHOTS, `licence-${tag}-pass.png`) });
-      // "Close" back to its row, then the live screen ("Type a Lablo code" between, step 73b1: two TVs, no code kept here;
-      // then "Buy a licence", step 74a3: a pass can still become a One or a Home).
-      await remote.go(next, 'licence/actions/1');
-      await remote.go(next, 'licence/actions/2');
+      // "Buy a licence" first (step 74a3: a pass can still become a One or a Home), then "Type a Lablo code"
+      // (step 73b1: two TVs, no code kept here); the focus stayed on "Check now" (step 96k2). "Close" back to
+      // its row, then the live screen.
+      expect(await testIds(page, '.licence__buttons [data-testid]')).toEqual(['licence-buy', 'licence-join', 'licence-check', 'licence-close']);
       expect(await text(page, 'licence-buy')).toBe(words['licence.buy']);
+      await remote.expectFocus('licence/actions/2');
       await remote.go(next, 'licence/actions/3');
       await goSettingsRow(remote, 'OK', 'licence');
       await remote.press('BACK');

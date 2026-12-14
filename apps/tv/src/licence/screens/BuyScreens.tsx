@@ -30,6 +30,7 @@ const PRODUCTS: Readonly<Record<StoreProduct, readonly [MessageKey, MessageKey]>
 
 const BUY_BUTTONS: Readonly<Record<BuyAction, readonly [MessageKey, string, 'primary' | undefined]>> = {
   phone: ['licence.phone', 'licence-buy-phone', undefined],
+  see: ['licence.seeTvs', 'licence-buy-see', undefined],
   voucher: ['licence.voucher', 'licence-buy-voucher', undefined],
   retry: ['loading.retry', 'licence-buy-retry', 'primary'],
   again: ['licence.checkAgain', 'licence-buy-again', 'primary'],
@@ -38,7 +39,9 @@ const BUY_BUTTONS: Readonly<Record<BuyAction, readonly [MessageKey, string, 'pri
 
 const BUY_NOTICES: Readonly<Record<BuyNotice, MessageKey>> = {
   failed: 'licence.buyFailed',
-  conflict: 'licence.makeConflict',
+  // A create refused (step 96k1, T10): "You haven't paid anything", then the cause.
+  full: 'licence.buyFull',
+  elsewhere: 'licence.buyElsewhere',
   changed: 'licence.upgradeChanged',
 };
 
@@ -139,6 +142,12 @@ export function BuyScreenView({
             })}
           </div>
         )}
+        {/* How to pay, under the offers (step 96k1, T9). */}
+        {offers.length > 0 && (
+          <p class="licence__p" data-testid="licence-buy-how">
+            {t('licence.buyHow')}
+          </p>
+        )}
         {english && offers.length > 0 && i18n.locale.language !== 'en' && (
           <p class="licence__p licence__check" data-testid="licence-buy-english">
             {t('licence.paymentEnglish')}
@@ -151,7 +160,7 @@ export function BuyScreenView({
         )}
       </div>
       <div class="licence__buttons">
-        {buyActions(phase, web).map((action, i) => {
+        {buyActions(phase, web, notice).map((action, i) => {
           const [words, testId, variant] = BUY_BUTTONS[action];
           return <Button key={action} label={t(words)} variant={variant} {...button(i)} testId={testId} />;
         })}

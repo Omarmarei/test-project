@@ -43,8 +43,9 @@ import { createVoucher } from './voucher';
  *   this TV is on its code already), the household's id, the store's purchase with it, then a
  *   purchase run (`checkNow({purchase})`) posting the receipt. While it runs: a line and "Close"
  *   only (Close leaves; the purchase goes on).
- * - **What can go wrong:** a create refused (`conflict`: the code is full, or this TV is on another
- *   one) or failing, or no id: nothing is bought. The viewer cancelling in the store: quietly back
+ * - **What can go wrong:** a create refused (`conflict`, told apart by `createNotice`, step 96k1:
+ *   the code is full, with "See the TVs", or this TV is on another one) or failing, or no id:
+ *   nothing is bought, and the line says so first. The viewer cancelling in the store: quietly back
  *   on the offer. The store failing: a line. A receipt the server didn't take (any failure, or no
  *   answer) stays here (`unconfirmed`): "Try again" posts the same receipt (the server takes a
  *   receipt once), and the screen opens so until it is taken.
@@ -73,10 +74,24 @@ export const LICENCE_BUY_SCREEN = 'licence-buy';
  * licence awaited, or not come after the checks.
  */
 export type BuyPhase = 'loading' | 'ready' | 'buying' | 'paying' | 'confirming' | 'late' | 'unconfirmed';
-/** Why a purchase didn't happen: it failed, the create was refused, or the code may no longer upgrade (step 90c2). */
-export type BuyNotice = 'failed' | 'conflict' | 'changed';
+/**
+ * Why a purchase didn't happen: it failed; the create was refused (step 96k1, T10) for a full code
+ * or for this TV on another one; or the code may no longer upgrade (step 90c2).
+ */
+export type BuyNotice = 'failed' | 'full' | 'elsewhere' | 'changed';
 /** The screen's buttons. */
-export type BuyAction = 'phone' | 'voucher' | 'retry' | 'again' | 'close';
+export type BuyAction = 'phone' | 'see' | 'voucher' | 'retry' | 'again' | 'close';
+
+/**
+ * The line of a create run that didn't work (`result`): refused (`conflict`), which the server
+ * sends for a full code and for this TV on another one alike, told apart as a join tells them
+ * (`joinNotice`, ./seats.ts) by the view held at the start: a TV with a seat is on another code,
+ * else its code is full; any other failure, or no answer, `failed`.
+ */
+export function createNotice(result: LicenceResult | null, held: LicenceView | null): BuyNotice {
+  if (result === null || result.failure !== 'conflict') return 'failed';
+  return held !== null && held.seats > 0 ? 'elsewhere' : 'full';
+}
 
 /** The checks after a purchase the store tells the server itself (step 75a2): at once, then every `CONFIRM_EVERY_MS`. */
 export const CONFIRM_CHECKS = 12;
@@ -84,14 +99,19 @@ export const CONFIRM_EVERY_MS = 5_000;
 
 /**
  * The buttons for `phase` (none while the store's own screens are open); with the offers,
- * "Buy on your phone" first where `phone` holds (step 78w4b2a: the config's `licence.web`).
+ * "Buy on your phone" first where `phone` holds (step 78w4b2a: the config's `licence.web`), then
+ * "See the TVs" after a create refused for a full code (`notice`, step 96k1, T10).
  */
-export function buyActions(phase: BuyPhase, phone = false): BuyAction[] {
+export function buyActions(phase: BuyPhase, phone = false, notice: BuyNotice | null = null): BuyAction[] {
   if (phase === 'paying') return [];
   if (phase === 'buying' || phase === 'confirming') return ['close'];
   if (phase === 'unconfirmed') return ['retry', 'close'];
   if (phase === 'late') return ['again', 'close'];
-  return phone && phase === 'ready' ? ['phone', 'voucher', 'close'] : ['voucher', 'close'];
+  if (phase !== 'ready') return ['voucher', 'close'];
+  const actions: BuyAction[] = phone ? ['phone'] : [];
+  if (notice === 'full') actions.push('see');
+  actions.push('voucher', 'close');
+  return actions;
 }
 
 /** Whether a One or a Home covers `view`'s TV: licensed with no end (decision 20: neither ends). */
@@ -215,6 +235,11 @@ export interface BuyOptions {
    * licence came (a purchase always; a voucher unless it was a reviewer's `lock` code, step 74b).
    */
   readonly done: (made: boolean, over: Screen | null, thanks: boolean) => void;
+  /**
+   * "See the TVs" after a create refused for a full code (step 96k1, T10): opens Your TVs over this
+   * screen, after the PIN when one is set (none: no button does anything).
+   */
+  readonly seeTvs?: () => void;
 }
 
 export interface BuyScreen {
@@ -260,7 +285,7 @@ export function createBuy(options: BuyOptions): BuyScreen {
   const offers = (): readonly StoreOffer[] => (phase.peek() === 'ready' ? (shelf.peek()?.offers ?? []) : []);
   const zones = (): ZoneSpec[] => [
     { kind: 'list', id: 'offers', axis: 'vertical', count: offers().length, neighbours: { down: 'actions' } },
-    { kind: 'list', id: 'actions', axis: 'horizontal', count: buyActions(phase.peek(), web.peek()).length, neighbours: { up: 'offers' } },
+    { kind: 'list', id: 'actions', axis: 'horizontal', count: buyActions(phase.peek(), web.peek(), notice.peek()).length, neighbours: { up: 'offers' } },
   ];
   const onTop = (): boolean => screen !== null && nav.top === screen;
   /** The zones follow the phase; the focus goes to `zone` (on top only). */
@@ -487,7 +512,7 @@ export function createBuy(options: BuyOptions): BuyScreen {
       const info = await host.info();
       const created = await licence.checkNow({ label: seatLabel(info) });
       if (created === null || created.failure !== null) {
-        back(created !== null && created.failure === 'conflict' ? 'conflict' : 'failed', index);
+        back(createNotice(created, held), index);
         return;
       }
       const id = await host.id();
@@ -575,7 +600,7 @@ export function createBuy(options: BuyOptions): BuyScreen {
       const info = await host.info();
       const created = await licence.checkNow({ label: seatLabel(info) });
       if (created === null || created.failure !== null) {
-        phoneBack(created !== null && created.failure === 'conflict' ? 'conflict' : 'failed', index);
+        phoneBack(createNotice(created, held), index);
         return;
       }
       const id = await host.id();
@@ -633,8 +658,9 @@ export function createBuy(options: BuyOptions): BuyScreen {
             if (offer !== undefined) void buy(offer, focus.index);
             return;
           }
-          const action = buyActions(phase.peek(), web.peek())[focus.index];
+          const action = buyActions(phase.peek(), web.peek(), notice.peek())[focus.index];
           if (action === 'phone') void buyOnPhone(focus.index);
+          else if (action === 'see') options.seeTvs?.();
           else if (action === 'voucher') voucher.open();
           else if (action === 'retry') void post();
           else if (action === 'again') confirm(1);

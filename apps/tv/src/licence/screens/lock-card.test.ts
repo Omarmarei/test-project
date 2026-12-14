@@ -11,7 +11,7 @@ import { ENGLISH } from '../../i18n/english';
 import { LICENCE_LOCK_SCREEN } from '../licence-lock';
 import type { LicenceView } from '../licence-schedule';
 import { createLicenceCheck, createLicencePage } from './licence-page';
-import { BLOCKED_ACTIONS, LICENCE_EXIT_SCREEN, LOCK_ACTIONS, createLockCard, lockActions } from './lock-card';
+import { BLOCKED_ACTIONS, LICENCE_EXIT_SCREEN, LOCK_ACTIONS, OFFLINE_ACTIONS, createLockCard, lockActions } from './lock-card';
 import { LockCardView, lockLine, tvIdLine } from './LockCard';
 
 // RELAY step 72c: licence.js's lock card. It says why Lablo is locked and what stays open, and
@@ -49,7 +49,7 @@ const textOf = (node: unknown): string => {
 const answer = (failure: LicenceResult['failure']): LicenceResult => ({ status: { state: 'locked', ends: null, reason: 'over', seats: 0, now: T0, changesAt: null }, token: failure === null ? 'fresh' : 'none', failure, household: false });
 const settle = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 0));
 
-function setup(reason: LicenceLockReason | null = 'over', rootBack: RootBackPolicy = 'exit-dialog') {
+function setup(reason: LicenceLockReason | null = 'over', rootBack: RootBackPolicy = 'exit-dialog', connection = true) {
   const nav = createNavigator({ root: { id: 'live', zones: [{ kind: 'list', id: 'channels', axis: 'vertical', count: 3 }] }, rootBack: 'exit-dialog', exit: () => undefined, exitDialog: () => undefined });
   const locked = signal<LicenceLockReason | null>(reason);
   const asks: Array<(r: LicenceResult | null) => void> = [];
@@ -69,6 +69,7 @@ function setup(reason: LicenceLockReason | null = 'over', rootBack: RootBackPoli
       page.open();
     },
     settings: () => calls.push('settings'),
+    ...(connection ? { connection: () => calls.push('connection') } : {}),
     rootBack,
     leave: () => calls.push('leave'),
   });
@@ -90,10 +91,65 @@ describe('the lock card’s state', () => {
     expect(card.reason.value).toBe('over');
   });
 
-  it('opens on "Check now" when Lablo couldn’t check for too long', () => {
-    const { nav, card } = setup('unchecked');
+  it('an offline card (step 96k3, T4): "Check now" first and focused, "Check the connection" next, Buy last', () => {
+    expect(OFFLINE_ACTIONS).toEqual(['check', 'connection', 'have', 'settings', 'buy']);
+    expect(lockActions('unchecked', true)).toEqual(OFFLINE_ACTIONS);
+    // No connection check to open: no such button, the rest in the same order.
+    expect(lockActions('unchecked', false)).toEqual(['check', 'have', 'settings', 'buy']);
+    expect(lockActions('over', true)).toEqual(LOCK_ACTIONS);
+    expect(lockActions('no-trial', true)).toEqual(LOCK_ACTIONS);
+    expect(lockActions(null, true)).toEqual(LOCK_ACTIONS);
+    const { nav, card, calls } = setup('unchecked');
+    expect(card.connection).toBe(true);
     card.open();
+    expect(nav.snapshot()).toMatchObject({ screen: 'licence-lock', zone: 'actions', index: 0 });
+    expect(nav.top.zone('actions')).toMatchObject({ count: 5 });
+    nav.handle('RIGHT');
+    nav.handle('OK');
+    expect(calls).toEqual(['connection']);
+    nav.handle('RIGHT');
+    nav.handle('OK');
+    expect(calls).toEqual(['connection', 'page']);
+    // Back from the page: the card, still on "I already have a licence".
+    nav.pop();
     expect(nav.snapshot()).toMatchObject({ screen: 'licence-lock', index: 2 });
+    nav.handle('RIGHT');
+    nav.handle('OK');
+    expect(calls).toEqual(['connection', 'page', 'settings']);
+    nav.handle('RIGHT');
+    expect(nav.snapshot()).toMatchObject({ index: 4 });
+    nav.handle('OK');
+    expect(calls).toEqual(['connection', 'page', 'settings', 'page']);
+  });
+
+  it('an offline card with no connection check to open has no such button: the second is "I already have a licence"', () => {
+    const { nav, card, calls } = setup('unchecked', 'exit-dialog', false);
+    expect(card.connection).toBe(false);
+    card.open();
+    expect(nav.snapshot()).toMatchObject({ index: 0 });
+    expect(nav.top.zone('actions')).toMatchObject({ count: 4 });
+    nav.handle('RIGHT');
+    nav.handle('OK');
+    expect(calls).toEqual(['page']);
+  });
+
+  it('a check that answers while the offline card is open changes its buttons, the focus staying on "Check now"', () => {
+    const { nav, card, locked, calls } = setup('unchecked');
+    card.open();
+    // The check reached the server: the trial is over. Four buttons, "Check now" third.
+    locked.value = 'over';
+    expect(nav.top.zone('actions')).toMatchObject({ count: 4 });
+    expect(nav.snapshot()).toMatchObject({ screen: 'licence-lock', index: 2 });
+    nav.handle('RIGHT');
+    nav.handle('OK');
+    expect(calls).toEqual(['settings']);
+    // Offline again (the next check failed for too long): five, "Check now" first.
+    locked.value = 'unchecked';
+    expect(nav.top.zone('actions')).toMatchObject({ count: 5 });
+    expect(nav.snapshot()).toMatchObject({ index: 0 });
+    nav.handle('RIGHT');
+    nav.handle('OK');
+    expect(calls).toEqual(['settings', 'connection']);
   });
 
   it('opens on Buy for a TV with no free trial (step 78x1b)', () => {
@@ -105,8 +161,9 @@ describe('the lock card’s state', () => {
 
   it('a blocked TV’s card (step 94c4): "Check now" and Settings only, opening on "Check now"', () => {
     expect(BLOCKED_ACTIONS).toEqual(['check', 'settings']);
-    expect(lockActions('blocked')).toEqual(['check', 'settings']);
-    expect(lockActions('over')).toEqual(LOCK_ACTIONS);
+    expect(lockActions('blocked', true)).toEqual(['check', 'settings']);
+    expect(lockActions('blocked', false)).toEqual(['check', 'settings']);
+    expect(lockActions('over', false)).toEqual(LOCK_ACTIONS);
     const { nav, card, asks, calls } = setup('blocked');
     card.open();
     expect(nav.snapshot()).toMatchObject({ screen: 'licence-lock', zone: 'actions', index: 0 });
@@ -294,7 +351,13 @@ describe('the lock card’s words', () => {
     expect([ENGLISH['lock.buy'], ENGLISH['lock.have'], ENGLISH['lock.open']]).toEqual(['Buy', 'I already have a licence', 'Settings, Check the connection, Help and your backup stay open.']);
     // Decision 20 (step 90b3): a TV locked `over` is always past its own free trial.
     expect(ENGLISH['lock.over']).toBe('Your free trial has ended. Buy a licence to keep watching, or add this TV to a licence you have.');
-    for (const key of ['lock.buy', 'lock.have', 'lock.open', 'lock.over', 'lock.noTrial', 'licence.noTrial', 'licence.oneElsewhere', 'licence.onesElsewhere', 'lock.blockedTitle', 'licence.blocked', 'settings.tvId'] as const) expect(AR[key], key).not.toMatch(/[A-Za-z]/);
+    // The offline card (step 96k3); "Check the connection" in Settings' words.
+    expect([ENGLISH['lock.offlineTitle'], ENGLISH['lock.stillOffline'], ENGLISH['lock.connection']]).toEqual(['Lablo needs the internet', "Lablo still can't reach the internet. Choose Check the connection to find out why.", 'Check the connection']);
+    for (const [key, words] of [['lock.connection', 'settings.connection']] as const) {
+      expect(AR[key], key).toBe(AR[words]);
+      expect(ENGLISH[key], key).toBe(ENGLISH[words]);
+    }
+    for (const key of ['lock.buy', 'lock.have', 'lock.open', 'lock.over', 'lock.noTrial', 'licence.noTrial', 'licence.oneElsewhere', 'licence.onesElsewhere', 'lock.blockedTitle', 'licence.blocked', 'settings.tvId', 'lock.offlineTitle', 'lock.stillOffline', 'lock.connection'] as const) expect(AR[key], key).not.toMatch(/[A-Za-z]/);
     expect(AR['licence.tvIdLine'].replace('{id}', '')).not.toMatch(/[A-Za-z]/);
   });
 
@@ -363,6 +426,37 @@ describe('the lock card as drawn', () => {
     expect(propsOf(line)['data-tone']).toBe('warn');
     expect(propsOf(byTestId(v, 'exit-dialog')[0])['title']).toBe(AR['exit.title']);
     expect(['exit-stay', 'exit-leave'].map((id) => propsOf(byTestId(v, id)[0])['label'])).toEqual([AR['exit.stay'], AR['exit.confirm']]);
+    // With "Check the connection" on the card (step 96k3): the failed check says to choose it.
+    const offline = LockCardView({ i18n: ar, reason: 'unchecked', check: 'failed', exit: false, button: () => idle, exitButton: () => idle, connection: true });
+    const still = byTestId(offline, 'licence-lock-check-line')[0];
+    expect(textOf(still)).toBe(AR['lock.stillOffline']);
+    expect(propsOf(still)['data-tone']).toBe('warn');
+    // Another reason's failed check keeps the page's line.
+    const over = LockCardView({ i18n: en, reason: 'over', check: 'failed', exit: false, button: () => idle, exitButton: () => idle, connection: true });
+    expect(textOf(byTestId(over, 'licence-lock-check-line'))).toBe(ENGLISH['licence.checkFailed']);
+  });
+
+  it('draws an offline card (step 96k3, T4): "Lablo needs the internet", "Check now" teal and first, "Check the connection", Buy last and plain', () => {
+    const v = LockCardView({ i18n: en, reason: 'unchecked', check: 'idle', exit: false, button: () => idle, exitButton: () => idle, connection: true });
+    expect(propsOf(byTestId(v, 'licence-lock')[0])['data-reason']).toBe('unchecked');
+    expect(textOf(byTestId(v, 'licence-lock-title'))).toBe('Lablo needs the internet');
+    // The reason's line still serves the Licence page too.
+    expect(textOf(byTestId(v, 'licence-lock-line'))).toBe(ENGLISH['licence.unchecked']);
+    const buttons = walk(v).filter((one) => typeof propsOf(one)['testId'] === 'string' && String(propsOf(one)['testId']).indexOf('lock-') === 0);
+    expect(buttons.map((one) => propsOf(one)['testId'])).toEqual(['lock-check', 'lock-connection', 'lock-have', 'lock-settings', 'lock-buy']);
+    expect(buttons.map((one) => propsOf(one)['label'])).toEqual(['Check now', 'Check the connection', 'I already have a licence', 'Settings', 'Buy']);
+    expect(propsOf(byTestId(v, 'lock-check')[0])['variant']).toBe('primary');
+    expect(propsOf(byTestId(v, 'lock-buy')[0])['variant']).toBeUndefined();
+    // A kids viewer's: "Who's watching?" in Settings' place; Arabic words.
+    const kids = LockCardView({ i18n: ar, reason: 'unchecked', check: 'idle', exit: false, button: () => idle, exitButton: () => idle, connection: true, who: true });
+    const kidsButtons = walk(kids).filter((one) => typeof propsOf(one)['testId'] === 'string' && String(propsOf(one)['testId']).indexOf('lock-') === 0);
+    expect(kidsButtons.map((one) => propsOf(one)['testId'])).toEqual(['lock-check', 'lock-connection', 'lock-have', 'lock-who', 'lock-buy']);
+    expect(textOf(byTestId(kids, 'licence-lock-title'))).toBe(AR['lock.offlineTitle']);
+    expect(propsOf(byTestId(kids, 'lock-connection')[0])['label']).toBe(AR['lock.connection']);
+    // No connection check to open: four buttons.
+    const plain = LockCardView({ i18n: en, reason: 'unchecked', check: 'idle', exit: false, button: () => idle, exitButton: () => idle });
+    expect(byTestId(plain, 'lock-connection')).toHaveLength(0);
+    expect(textOf(byTestId(plain, 'licence-lock-title'))).toBe('Lablo needs the internet');
   });
 
   it('draws a blocked TV’s card (step 94c4): its title, why, the TV ID, then "Check now" and Settings; no Buy, no join, no "One elsewhere"', () => {

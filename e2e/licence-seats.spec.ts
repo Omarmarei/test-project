@@ -129,7 +129,7 @@ for (const { locale, tag } of [
       await openSettings(remote, next);
       await toSettingsRow(remote, 'licence');
       await remote.go('OK', 'licence/actions/0');
-      expect(await testIds(page, '.licence__buttons [data-testid]')).toEqual(['licence-check', 'licence-make', 'licence-join', 'licence-buy', 'licence-close']);
+      expect(await testIds(page, '.licence__buttons [data-testid]')).toEqual(['licence-buy', 'licence-make', 'licence-join', 'licence-check', 'licence-close']);
       expect(await text(page, 'licence-join')).toBe(words['licence.have']);
       await remote.go(next, 'licence/actions/1');
       await remote.go(next, 'licence/actions/2');
@@ -159,7 +159,7 @@ for (const { locale, tag } of [
       await expect.poll(() => focus(page), { timeout: 60_000 }).toMatch(/^licence\/actions\//);
       expect(await text(page, 'licence-household-line')).toBe(words['licence.joined']);
       expect(await licence(page)).toMatchObject({ seats: 3, household: true });
-      expect(await testIds(page, '.licence__buttons [data-testid]')).toEqual(['licence-check', 'licence-show', 'licence-tvs', 'licence-buy', 'licence-close']);
+      expect(await testIds(page, '.licence__buttons [data-testid]')).toEqual(['licence-buy', 'licence-show', 'licence-tvs', 'licence-check', 'licence-close']);
       expect(await text(page, 'licence-tvs')).toBe(words['licence.tvs']);
     });
 
@@ -246,7 +246,7 @@ for (const { locale, tag } of [
       await expect.poll(() => licence(page).then((v) => (v === null ? null : [v.seats, v.household])), { timeout: 30_000 }).toEqual([0, true]);
       await remote.press('BACK');
       await expect.poll(() => focus(page)).toMatch(/^licence\/actions\//);
-      expect(await testIds(page, '.licence__buttons [data-testid]')).toEqual(['licence-check', 'licence-add', 'licence-join', 'licence-buy', 'licence-close']);
+      expect(await testIds(page, '.licence__buttons [data-testid]')).toEqual(['licence-buy', 'licence-add', 'licence-join', 'licence-check', 'licence-close']);
       expect(await text(page, 'licence-household-line')).toBe(words['licence.codeKept']);
       // Back where "Your TVs" was (the third button, now "Type a Lablo code"), then "Add this TV" before it.
       await remote.expectFocus('licence/actions/2');

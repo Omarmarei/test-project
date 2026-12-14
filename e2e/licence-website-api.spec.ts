@@ -233,8 +233,9 @@ for (const { locale, tag, product, goodsid, country, amount, currency, revenue }
         await test.step('the TV: Buy › "I have a voucher", the code typed as the page shows it; the real redeem route gives the order\'s product', async () => {
           await openSettings(remote, next);
           await toSettingsRow(remote, 'licence');
+          // (The page opens on "Buy a licence": step 96k2.)
           await remote.go('OK', 'licence/actions/0');
-          for (let i = 1; i <= 3; i++) await remote.go(next, `licence/actions/${i}`);
+          expect(await text(page, 'licence-buy')).toBe(words['licence.buy']);
           // (Home first, the focus on One: no code, step 90b3.)
           await remote.go('OK', 'licence-buy/offers/1');
           // (No website rule in this config: "Buy on your phone" isn't there.)
@@ -327,8 +328,9 @@ test('a code bought on the website from Egypt, locked to Egypt: a TV in Saudi Ar
         front.setCountry('SA');
         await openSettings(remote, 'RIGHT');
         await toSettingsRow(remote, 'licence');
+        // (The page opens on "Buy a licence": step 96k2.)
         await remote.go('OK', 'licence/actions/0');
-        for (let i = 1; i <= 3; i++) await remote.go('RIGHT', `licence/actions/${i}`);
+        expect(await text(page, 'licence-buy')).toBe(ENGLISH['licence.buy']);
         await remote.go('OK', 'licence-buy/offers/1');
         await remote.go('DOWN', 'licence-buy/actions/0');
         await remote.go('OK', 'licence-voucher/field/0');

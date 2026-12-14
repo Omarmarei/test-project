@@ -14,18 +14,20 @@ import './licence.css';
 /**
  * Settings › "Licence" as drawn (RELAY step 72b): the title, the state's heading and its line,
  * the TVs on the licence (when it has any), the household's line (step 73a), the check's line,
- * then "Check now", the Lablo code's buttons (73a, 73b1) and "Close".
+ * then "Buy a licence" when offered (first since step 96k2), the Lablo code's buttons (73a,
+ * 73b1), "Check now" and "Close".
  */
 
 /** Each button's words, test id and look. */
 const BUTTONS: Readonly<Record<LicenceAction, readonly [MessageKey, string, 'primary' | undefined]>> = {
-  check: ['licence.check', 'licence-check', 'primary'],
+  // Buy is the primary button (step 96k2, T3); with none, the page has no primary button.
+  buy: ['licence.buy', 'licence-buy', 'primary'],
   make: ['licence.make', 'licence-make', undefined],
   add: ['licence.add', 'licence-add', undefined],
   join: ['licence.have', 'licence-join', undefined],
   show: ['licence.show', 'licence-show', undefined],
   tvs: ['licence.tvs', 'licence-tvs', undefined],
-  buy: ['licence.buy', 'licence-buy', undefined],
+  check: ['licence.check', 'licence-check', undefined],
   close: ['action.close', 'licence-close', undefined],
 };
 

@@ -149,8 +149,8 @@ for (const { locale, tag } of [
     await test.step('Settings › Licence › "Buy a licence" › a One: the code it made; "Done": licensed with no end', async () => {
       config.licence.household = { state: 'trial', trialEnds: Date.now() + 40 * DAY };
       config.licence.purchase = { state: 'trial', trialEnds: Date.now() + 40 * DAY };
+      // (The page opens on "Buy a licence": step 96k2.)
       await openPage();
-      for (let i = 1; i <= 3; i++) await remote.go(next, `licence/actions/${i}`);
       expect(await text(page, 'licence-buy')).toBe(words['licence.buy']);
       // Home first, the focus on One: no code yet (step 90b3).
       await remote.go('OK', 'licence-buy/offers/1');
@@ -167,9 +167,9 @@ for (const { locale, tag } of [
       await expect.poll(() => focus(page)).toMatch(/^licence\/actions\//);
       expect(await text(page, 'licence-heading')).toBe(words['licence.one']);
       expect(await licence(page)).toMatchObject({ state: 'licensed', ends: null, seats: 1, household: true, kind: 'one' });
-      // The focus where "Buy a licence" was: "Close" now.
-      await remote.expectFocus('licence/actions/3');
-      await leave(3);
+      // The focus where "Buy a licence" was: the first button, "Show the Lablo code" now.
+      await remote.expectFocus('licence/actions/0');
+      await leave(0);
     });
 
     await test.step('reinstalled: the backup uploaded, the data wiped; the start restores it with no key pressed, the code with it; the first check says licensed, no card', async () => {
@@ -195,14 +195,15 @@ for (const { locale, tag } of [
       await openPage();
       await expect(page.getByTestId('licence')).toHaveAttribute('data-state', 'licensed');
       expect(await text(page, 'licence-heading')).toBe(words['licence.one']);
-      expect(await testIds(page, '.licence__buttons [data-testid]')).toEqual(['licence-check', 'licence-show', 'licence-tvs', 'licence-close']);
-      await remote.go(next, 'licence/actions/1');
+      expect(await testIds(page, '.licence__buttons [data-testid]')).toEqual(['licence-show', 'licence-tvs', 'licence-check', 'licence-close']);
+      // On "Show the Lablo code", the first button (step 96k2).
+      await remote.expectFocus('licence/actions/0');
       await remote.press('OK');
       await expect(page.getByTestId('licence-code-screen')).toBeVisible({ timeout: 30_000 });
       expect(await page.getByTestId('licence-code-value').getAttribute('data-code')).toBe(code);
       await page.screenshot({ path: path.join(SHOTS, `licence-reinstall-${tag}-code.png`) });
-      await remote.go('OK', 'licence/actions/1');
-      await leave(1);
+      await remote.go('OK', 'licence/actions/0');
+      await leave(0);
     });
 
     await test.step('refunded: the token holds until the next check, which says the trial is over: the card, its Buy offering the store again', async () => {

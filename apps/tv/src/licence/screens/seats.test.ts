@@ -8,7 +8,8 @@ import { appI18n } from '../../i18n';
 import type { PairTimers } from '../../pairing/pair-state';
 import type { LicenceCreate, LicenceView } from '../licence-schedule';
 import type { HouseholdHost, HouseholdSync } from './household';
-import { LICENCE_SCREEN, createLicencePage } from './licence-page';
+import type { LicenceAction } from './licence-page';
+import { LICENCE_SCREEN, createLicencePage, licenceActions } from './licence-page';
 import type { SyncLine } from './seats';
 import { JOIN_FIELD, LICENCE_JOIN_SCREEN, LICENCE_REMOVE_SCREEN, LICENCE_TVS_SCREEN, SYNC_TICK_MS, joinActions, joinNotice, syncLine, syncMinutes, tvsActions } from './seats';
 import { JoinScreenView, TvsScreenView, joinProblemText, seatName, syncText, syncWarns } from './SeatsScreens';
@@ -174,16 +175,9 @@ function setup(initial: LicenceView | null = view(), pin: PinSetting = 'none', e
   });
   const seats = page.seats!;
   /** Focuses the page's button `id` and presses OK. */
-  const press = (id: string): void => {
-    const index = ['check', 'make', 'add', 'join', 'show', 'tvs', 'close'].filter((a) => a === 'check' || a === 'close' || walkActions().indexOf(a) !== -1).indexOf(id);
-    nav.top.focus('actions', index);
+  const press = (id: LicenceAction): void => {
+    nav.top.focus('actions', licenceActions(shown.peek(), true, page.buy !== null).indexOf(id));
     nav.handle('OK');
-  };
-  const walkActions = (): string[] => {
-    const v = shown.peek();
-    if (v === null) return [];
-    if (v.seats === 0) return [v.household ? 'add' : 'make', 'join'];
-    return v.household ? ['show', 'tvs'] : ['join'];
   };
   /** The right PIN on the pad asked `n`th: the pad closes, then what was asked for goes on. */
   const rightPin = (n: number): void => {
@@ -524,8 +518,8 @@ describe('Your TVs', () => {
 });
 
 describe('Your TVs behind the parental PIN (step 78y1)', () => {
-  /** "Your TVs"' place among the page's buttons (check, show, tvs, close). */
-  const TVS = 2;
+  /** "Your TVs"' place among the page's buttons (show, tvs, check, close: step 96k2). */
+  const TVS = 1;
 
   it('asks the PIN first when one is set: Back opens nothing, the focus back on "Your TVs"; the right PIN opens the kept code’s list', async () => {
     const t = setup(view({ seats: 3, household: true }), 'set');

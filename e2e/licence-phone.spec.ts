@@ -84,12 +84,11 @@ async function onTrial(page: Page, remote: RemoteDriver, locale: string): Promis
   await expect.poll(() => licence(page).then((v) => (v === null ? null : [v.state, v.seats, v.household])), { timeout: 20_000 }).toEqual(['trial', 0, false]);
 }
 
-/** Settings › Licence › "Buy a licence" (with no seat: after Check now, Make, Type), the focus on One (Home first, no code: step 90b3). */
+/** Settings › Licence › "Buy a licence" (the page opens on it: step 96k2), the focus on One (Home first, no code: step 90b3). */
 async function openBuy(remote: RemoteDriver, next: 'LEFT' | 'RIGHT'): Promise<void> {
   await openSettings(remote, next);
   await toSettingsRow(remote, 'licence');
   await remote.go('OK', 'licence/actions/0');
-  for (let i = 1; i <= 3; i++) await remote.go(next, `licence/actions/${i}`);
   await remote.go('OK', 'licence-buy/offers/1');
 }
 
