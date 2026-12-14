@@ -115,24 +115,32 @@ function resultsZone(count: number): ZoneSpec {
   return { kind: 'list', id: CITY_RESULTS, axis: 'vertical', count, visible: CITY_VISIBLE, neighbours: { up: CITY_FIELD } };
 }
 
-export function createCityPicker(options: CityPickerOptions): CityPicker {
-  const { nav, book } = options;
-  const screen = signal<Screen | null>(null);
-  const query = signal('');
-  const found = signal<readonly City[]>([]);
-  /** Who the open picker answers. */
-  let waiting: ((city: City | null) => void) | null = null;
-  /** How many cities share each name in its country, by language (counted on the first row drawn). */
-  const repeats: Partial<Record<CityLanguage, Map<string, number>>> = {};
+/** A city's name in `language`: a city with no Arabic name keeps its English one. */
+function cityName(city: City, language: CityLanguage): string {
+  return language === 'ar' && city.ar !== null ? city.ar : city.en;
+}
 
-  const nameOf = (city: City, language: CityLanguage): string => (language === 'ar' && city.ar !== null ? city.ar : city.en);
+/** A city's words (`line`) and what a pick of it gives (`choice`), on one book. */
+export interface CityLines {
+  line(city: City, language: CityLanguage): CityLine;
+  choice(city: City): CityChoice;
+}
+
+/**
+ * The picker's rows and its pick, on `book` (step 96j3: cities.js' `choice` too, for the prayer
+ * offer's one-press city, so both store a city alike). How many cities share each name in its
+ * country is counted per language on the first line asked.
+ */
+export function createCityLines(book: CityBook): CityLines {
+  /** How many cities share each name in its country, by language. */
+  const repeats: Partial<Record<CityLanguage, Map<string, number>>> = {};
 
   const counted = (language: CityLanguage): Map<string, number> => {
     let counts = repeats[language];
     if (counts === undefined) {
       counts = new Map();
       for (const city of book.cities) {
-        const key = `${city.country}|${nameOf(city, language)}`;
+        const key = `${city.country}|${cityName(city, language)}`;
         counts.set(key, (counts.get(key) ?? 0) + 1);
       }
       repeats[language] = counts;
@@ -140,12 +148,37 @@ export function createCityPicker(options: CityPickerOptions): CityPicker {
     return counts;
   };
 
-  const lineOf = (city: City, language: CityLanguage): CityLine => {
-    const name = nameOf(city, language);
+  const line = (city: City, language: CityLanguage): CityLine => {
+    const name = cityName(city, language);
     const country = book.country(city.country);
     const repeated = counted(language).get(`${city.country}|${name}`)! > 1;
     return { name, region: repeated ? city.region : null, country: country === null ? city.country : country[language] };
   };
+
+  return {
+    line,
+    choice(city) {
+      const label = (language: CityLanguage): string => {
+        const words = line(city, language);
+        return words.name + cityWhere(words, language);
+      };
+      const country = book.country(city.country);
+      return {
+        city: { id: city.id, label: { en: label('en'), ar: label('ar') }, country: city.country, latitude: city.latitude, longitude: city.longitude },
+        method: country === null ? 'mwl' : country.method,
+      };
+    },
+  };
+}
+
+export function createCityPicker(options: CityPickerOptions): CityPicker {
+  const { nav, book } = options;
+  const screen = signal<Screen | null>(null);
+  const query = signal('');
+  const found = signal<readonly City[]>([]);
+  /** Who the open picker answers. */
+  let waiting: ((city: City | null) => void) | null = null;
+  const lines = createCityLines(book);
 
   /** Closes the picker and answers `city`. */
   const close = (city: City | null): void => {
@@ -164,18 +197,8 @@ export function createCityPicker(options: CityPickerOptions): CityPicker {
     editor,
     query,
     found,
-    line: lineOf,
-    choice(city) {
-      const label = (language: CityLanguage): string => {
-        const line = lineOf(city, language);
-        return line.name + cityWhere(line, language);
-      };
-      const country = book.country(city.country);
-      return {
-        city: { id: city.id, label: { en: label('en'), ar: label('ar') }, country: city.country, latitude: city.latitude, longitude: city.longitude },
-        method: country === null ? 'mwl' : country.method,
-      };
-    },
+    line: lines.line,
+    choice: lines.choice,
     open(answer) {
       const earlier = waiting;
       waiting = answer;

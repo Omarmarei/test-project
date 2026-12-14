@@ -2,7 +2,7 @@ import type { ComponentChildren } from 'preact';
 import type { Platform } from '@lablo/platform-api';
 import { MARK, MARK_NAME } from '@lablo/protocol/mark';
 import type { FocusableProps, ItemBinding, Language, LocaleSettings } from '@lablo/ui';
-import { Button, Dialog, ProgressBar, Spinner, TextField, connectRemote, focusClass, resolveLocale, useFocus, useZone } from '@lablo/ui';
+import { Button, Dialog, KeyHint, ProgressBar, Spinner, TextField, connectRemote, focusClass, resolveLocale, useFocus, useZone } from '@lablo/ui';
 import { useSignal } from '@preact/signals';
 import { useEffect } from 'preact/hooks';
 import type { AppI18n } from '../i18n';
@@ -343,6 +343,24 @@ function LoadingScreen({ ob, i18n }: ScreenProps) {
   );
 }
 
+/**
+ * Setup's "Good to know" (RELAY step 96j1, ux-pass L1), under the counts: the three keys that matter on day one, OK
+ * on the list, Green for the guide and Blue for search (the live screen's keys, `live/live-state.ts`).
+ */
+export function DoneTips({ i18n }: { i18n: AppI18n }) {
+  const { t } = i18n;
+  return (
+    <div class="onboarding__tips" data-testid="done-tips">
+      <p class="onboarding__tips-title">{t('done.tipsTitle')}</p>
+      <ul class="onboarding__tips-list">
+        <KeyHint remoteKey="ok" cap={t('done.keyOk')} label={t('done.tipOk')} />
+        <KeyHint remoteKey="green" label={t('done.tipGuide')} />
+        <KeyHint remoteKey="blue" label={t('done.tipSearch')} />
+      </ul>
+    </div>
+  );
+}
+
 function DoneScreen({ ob, i18n }: ScreenProps) {
   const { t } = i18n;
   // Under the exit dialog too: the done screen is the root then.
@@ -369,6 +387,7 @@ function DoneScreen({ ob, i18n }: ScreenProps) {
           {t('done.series', { n: result.series })}
         </li>
       </ul>
+      <DoneTips i18n={i18n} />
       {prompt && (
         <p class="onboarding__text" data-testid="done-pin">
           {t('done.pinNote', { settings: t('settings.title'), parental: t('settings.parental') })}

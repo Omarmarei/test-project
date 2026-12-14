@@ -8,6 +8,7 @@ import { P, U, listen, mock } from '../apps/mock-provider/test/helpers';
 import { AR } from '../apps/tv/src/i18n/ar';
 import { ENGLISH } from '../apps/tv/src/i18n/english';
 import { stripIsolates } from '../packages/core/src/bidi';
+import { answerTip } from './alerts';
 import { colours } from './colours';
 import { nowTitles, ordered, rows } from './live-rows';
 import { addXtreamAndWatch, settled, trackErrors } from './onboard';
@@ -349,6 +350,8 @@ for (const { locale, tag } of [
       await expect.poll(() => remote.focusPath(), { timeout: 20_000 }).toBe('player/actions/1');
       await remote.press('BACK');
       await remote.expectFocus('live/channels/1');
+      // An Arabic TV's first start after a play: the prayer offer (step 96j3) once the player closed; "Not now".
+      if (tag === 'ar') await answerTip(page, 'prayer-offer', () => remote.press('BACK'));
       await expect.poll(() => videoSrc(page)).toBeNull();
       await expect(column).toHaveCount(0);
       // Under load the stopped channel's last playlist request can land after Back (step 95c):

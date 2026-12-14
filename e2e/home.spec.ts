@@ -6,6 +6,7 @@ import { xtreamKey } from '@lablo/core';
 import { programmes } from '../apps/mock-provider/src/epg';
 import type { MockServer } from '../apps/mock-provider/src/server';
 import { P, U, listen, mock } from '../apps/mock-provider/test/helpers';
+import { answerTip } from './alerts';
 import { catalog, guideOf, ordered } from './live-rows';
 import { addXtreamAndWatch, settled, trackErrors } from './onboard';
 import { restartWith } from './profile-edit';
@@ -363,6 +364,8 @@ test.describe('Home by keys (RELAY step 28b1)', () => {
       await remote.expectFocus('player/actions/1');
       await expect(name).toHaveText('Lablo Kids Test');
       await remote.go('BACK', 'live/channels/0');
+      // An Arabic TV's first start after a play: the prayer offer (step 96j3) once the player closed; "Not now".
+      if (ar) await answerTip(page, 'prayer-offer', () => remote.press('BACK'));
       await settled(live);
       await remote.go('UP', 'live/header/0');
       for (let i = 1; i <= 3; i += 1) await remote.go(forward, `live/header/${i}`);

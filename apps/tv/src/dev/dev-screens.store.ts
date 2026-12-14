@@ -1,4 +1,4 @@
-import type { showDevScreen as DevScreens, whatsNewFixture as WhatsNewFixture } from './dev-screens';
+import type { showDevScreen as DevScreens, tourOn as TourOn, whatsNewFixture as WhatsNewFixture } from './dev-screens';
 
 /**
  * The store build's stand-in for dev-screens.tsx (RELAY step 35b): no developer screen, so
@@ -9,3 +9,6 @@ export const showDevScreen: typeof DevScreens = () => false;
 
 /** No "What's new" test entry (step 96i5): only `WHATS_NEW`'s own. */
 export const whatsNewFixture: typeof WhatsNewFixture = () => null;
+
+/** The welcome tour always may show (step 96j5): only the dev server and the test copy ask `?tour=on`. */
+export const tourOn: typeof TourOn = () => true;

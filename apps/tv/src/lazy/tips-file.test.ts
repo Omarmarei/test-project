@@ -187,6 +187,96 @@ describe('the tips’ host (step 96i2)', () => {
     expect(none.alerts.show).not.toHaveBeenCalled();
   });
 
+  it('waits for a card that waits (step 96j3): it shows once ready, a failed wait gives the start back; `then` hears a shown card’s answer only', async () => {
+    const card: TipCard = { text: () => ({ title: 'T', message: 'M', labels: ['Riyadh', 'Another city', 'Not now'] }), actions: ['show', 'other', 'later'] };
+    const t = setup();
+    let ready: (value: TipCard) => void = () => undefined;
+    const then = vi.fn();
+    t.offers.offer(
+      'prayer-offer',
+      () =>
+        new Promise<TipCard>((resolve) => {
+          ready = resolve;
+        }),
+      then,
+    );
+    await flush();
+    expect(t.alerts.show).not.toHaveBeenCalled();
+    ready(card);
+    await flush();
+    expect(t.specs[0]).toMatchObject({ id: 'tip-prayer-offer', priority: ALERT_PRIORITY.low, actions: ['show', 'other', 'later'] });
+    t.shown.value = t.specs[0]!;
+    t.answers[0]!('other');
+    await flush();
+    expect(then.mock.calls).toEqual([['other', card]]);
+    expect(t.answered.mock.calls).toEqual([['prayer-offer', 'other']]);
+    expect(t.open).not.toHaveBeenCalled();
+    // A failed wait (cities.js didn't load): no card, the start back, nothing heard.
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const failed = setup();
+    const unheard = vi.fn();
+    failed.offers.offer('prayer-offer', () => Promise.reject(new Error('cities.js')), unheard);
+    await flush();
+    expect(failed.budget.release).toHaveBeenCalledWith('prayer-offer');
+    expect(failed.alerts.show).not.toHaveBeenCalled();
+    expect(warn).toHaveBeenCalledTimes(1);
+    warn.mockRestore();
+    // Closed before it painted: nothing heard either.
+    const waiting = setup();
+    waiting.offers.offer('prayer-offer', () => card, unheard);
+    await flush();
+    waiting.answers[0]!('show');
+    await flush();
+    expect(unheard).not.toHaveBeenCalled();
+    expect(waiting.budget.release).toHaveBeenCalledWith('prayer-offer');
+  });
+
+  it('follows a chain (step 96j5, the welcome tour): "Next" shows the next card, spending and writing nothing more; one answer at its end, with the card answered', async () => {
+    const t = setup();
+    const then = vi.fn();
+    const cards = openTips().welcome('en', 'US');
+    t.offers.offer('welcome', () => cards[0]!, then);
+    await flush();
+    t.shown.value = t.specs[0]!;
+    expect(t.budget.painted).toHaveBeenCalledWith('welcome');
+    t.answers[0]!('next');
+    await flush();
+    expect(t.specs).toHaveLength(2);
+    expect(t.specs[1]).toMatchObject({ id: 'tip-welcome', priority: ALERT_PRIORITY.low, actions: ['show', 'next', 'later'] });
+    expect(t.specs[1]!.text(appI18n('en-US')).title).toBe('Welcome to Lablo (2 of 3)');
+    t.shown.value = t.specs[1]!;
+    t.answers[1]!('next');
+    await flush();
+    expect(t.specs[2]).toMatchObject({ actions: ['show', 'ok'] });
+    expect([t.answered.mock.calls, then.mock.calls]).toEqual([[], []]);
+    t.shown.value = t.specs[2]!;
+    t.answers[2]!('show');
+    await flush();
+    expect(t.answered.mock.calls).toEqual([['welcome', 'show']]);
+    expect(then.mock.calls).toEqual([['show', cards[2]]]);
+    expect([t.budget.offer.mock.calls.length, t.budget.painted.mock.calls.length, t.budget.release.mock.calls.length, t.open.mock.calls.length]).toEqual([1, 1, 0, 0]);
+
+    // "Skip" on the first card ends it there; the player opening over a later card ends it `closed`.
+    const skip = setup();
+    skip.offers.offer('welcome', () => cards[0]!);
+    await flush();
+    skip.shown.value = skip.specs[0]!;
+    skip.answers[0]!('later');
+    await flush();
+    expect([skip.specs.length, skip.answered.mock.calls]).toEqual([1, [['welcome', 'later']]]);
+    const player = setup();
+    player.offers.offer('welcome', () => cards[0]!);
+    await flush();
+    player.shown.value = player.specs[0]!;
+    player.answers[0]!('next');
+    await flush();
+    player.playerOpen.value = true;
+    await flush();
+    expect(player.closes[1]).toHaveBeenCalled();
+    expect(player.answered.mock.calls).toEqual([['welcome', 'closed']]);
+    expect(player.budget.release).not.toHaveBeenCalled();
+  });
+
   it('never shows over the player: open at load, nothing; opened while the card waits, it closes and gives the start back', async () => {
     const t = setup();
     t.playerOpen.value = true;

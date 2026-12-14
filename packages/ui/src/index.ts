@@ -68,6 +68,8 @@ export type { FocusableProps } from './components/focusable';
 export { focusClass } from './components/focusable';
 export type { GuideChannel, GuideGridProps } from './components/GuideGrid';
 export { GuideGrid } from './components/GuideGrid';
+export type { HintKey, KeyHintProps } from './components/KeyHint';
+export { KeyHint } from './components/KeyHint';
 export type { GuideLayout } from './components/guide-layout';
 export { GUIDE_COMPACT, GUIDE_LAYOUT, guideFits, guideHeight, guideWidth } from './components/guide-layout';
 export type { GuideCell, GuideRange, GuideSchedule } from './components/guide-cells';

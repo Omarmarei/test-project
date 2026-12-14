@@ -30,6 +30,31 @@ export const EN_TIPS = {
   // `whatsNew.<version>.<n>` keys, written out here when a version has some. OK ends it ("Show me" too when it names a row).
   'whatsNew.title': 'New in Lablo {version}',
   'whatsNew.ok': 'OK',
+  // The prayer offer (step 96j3, `prayer-offer`) on an Arabic or Gulf TV with no city: its first button is the TV country's
+  // main city by name (cities.js' words), then "Another city" (the city picker) and "Not now"; with no city for the country,
+  // "Choose your city". A city picked: "Prayer times are on", the city in `{city}` as Settings › "Prayer times" shows it.
+  'prayerOffer.title': 'Prayer times for your city',
+  'prayerOffer.body': "Lablo can show the day's prayer times and a short notice at each prayer. Pick your city once.",
+  'prayerOffer.other': 'Another city',
+  'prayerOffer.choose': 'Choose your city',
+  'prayerOffer.done': 'Prayer times are on',
+  'prayerOffer.doneBody': "A notice shows at each prayer time in {city}. The day's times are in Prayer times, in Settings.",
+  // Its Ramadan card (step 96j4, `prayer-ramadan`), on a start in Ramadan: "Choose your city" (the picker) and "Not now";
+  // a city picked stores the same as the offer, and says "Prayer times are on".
+  'prayerRamadan.title': 'Iftar and Suhoor beside the clock',
+  'prayerRamadan.body': 'Pick your city once, and Lablo shows the time left to Iftar and to the end of Suhoor beside the clock, with a short notice at each prayer.',
+  // The welcome tour (step 96j5, ../tips/tips.ts' `welcomeCards`): three cards after the first channel, each one short line
+  // under "Welcome to Lablo (1 of 3)". Every card's "Show me" (`tips.showMe`) opens its feature and ends the tour: the phone
+  // card "Phone remote" (`settings.remote`), the prayer card the prayer offer, the follow card "My teams" (`settings.follows`),
+  // the last card "Profiles" (`settings.viewerList`). "Next" goes on, "Skip" (BACK too) ends the tour, the last card's "Done" ends it.
+  'welcome.title': 'Welcome to Lablo ({n} of {count})',
+  'welcome.phone': 'Use your phone as a remote and a keyboard.',
+  'welcome.prayer': 'Prayer times and a notice at each prayer, for your city.',
+  'welcome.follow': 'Follow your teams and shows in My teams.',
+  'welcome.viewers': 'A profile for each person, children included.',
+  'tips.next': 'Next',
+  'tips.skip': 'Skip',
+  'tips.done': 'Done',
 } as const;
 
 /** The keys of tips.js's English words: part of the app's `MessageKey` (./en.ts). */

@@ -7,7 +7,7 @@ import { P, U, listen, mock } from '../apps/mock-provider/test/helpers';
 import { AR } from '../apps/tv/src/i18n/ar';
 import { ENGLISH } from '../apps/tv/src/i18n/english';
 import { stripIsolates } from '../packages/core/src/bidi';
-import { REMINDER, expectAnswer, expectShown, pushAlert } from './alerts';
+import { REMINDER, answerTip, expectAnswer, expectShown, pushAlert } from './alerts';
 import { addXtreamAndWatch, settled, trackErrors } from './onboard';
 import { chips, toLastEntry } from './parental-steps';
 import { pinFields, restartWith } from './profile-edit';
@@ -125,6 +125,8 @@ for (const { locale, tag } of [
         await restartWith(page, { player: player(theme) }, `/?locale=${locale}`);
         await remote.expectFocus('live/channels/0', 20_000);
         await settled(page.getByTestId('live'));
+        // An Arabic TV's first start after a play (the first theme's): the prayer offer (step 96j3); "Not now".
+        if (tag === 'ar' && THEMES.indexOf(theme) === 1) await answerTip(page, 'prayer-offer', () => remote.press('BACK'));
         if (theme === 'dark') await expect(html).not.toHaveAttribute('data-theme');
         else await expect(html).toHaveAttribute('data-theme', theme);
         expect(await colours(page)).toEqual(COLOURS[theme]);
