@@ -124,11 +124,11 @@ describe('the household’s button and label', () => {
     for (const state of ['licensed', 'locked', 'exempt'] as const) expect(householdActions(view({ state }))).toEqual(['make', 'join']);
   });
 
-  it('puts the buttons between "Check now" and "Close"', () => {
-    expect(licenceActions(view(), true)).toEqual(['check', 'make', 'join', 'close']);
-    expect(licenceActions(view({ household: true }), true)).toEqual(['check', 'add', 'join', 'close']);
-    expect(licenceActions(view({ seats: 1, household: true }), true)).toEqual(['check', 'show', 'tvs', 'close']);
-    expect(licenceActions(view({ seats: 1 }), true)).toEqual(['check', 'join', 'close']);
+  it('puts the buttons before "Check now" and "Close" (step 96k2)', () => {
+    expect(licenceActions(view(), true)).toEqual(['make', 'join', 'check', 'close']);
+    expect(licenceActions(view({ household: true }), true)).toEqual(['add', 'join', 'check', 'close']);
+    expect(licenceActions(view({ seats: 1, household: true }), true)).toEqual(['show', 'tvs', 'check', 'close']);
+    expect(licenceActions(view({ seats: 1 }), true)).toEqual(['join', 'check', 'close']);
     expect(licenceActions(null, true)).toEqual(['check', 'close']);
     // Without a household host (a page made without one): the two buttons.
     expect(licenceActions(view(), false)).toEqual(['check', 'close']);
@@ -150,7 +150,7 @@ describe('"Make a Lablo code"', () => {
     const t = setup(view(), { pin: true });
     t.page.open();
     expect(t.nav.top.zone('actions')).toMatchObject({ count: 4 });
-    t.nav.handle('RIGHT');
+    // (It opens on "Make a Lablo code", the first button with no Buy: step 96k2.)
     t.nav.handle('OK');
     await settle();
     expect(t.page.making.value).toBe('making');
@@ -170,7 +170,7 @@ describe('"Make a Lablo code"', () => {
     t.nav.handle('OK');
     expect(t.nav.top.id).toBe(LICENCE_SCREEN);
     expect(t.page.code.value).toBeNull();
-    expect(licenceActions(t.page.view.value, true)).toEqual(['check', 'show', 'tvs', 'close']);
+    expect(licenceActions(t.page.view.value, true)).toEqual(['show', 'tvs', 'check', 'close']);
   });
 
   it.each([
@@ -180,7 +180,6 @@ describe('"Make a Lablo code"', () => {
   ] as const)('says it couldn’t after %s, and shows no code', async (_name, settleIt, said) => {
     const t = setup();
     t.page.open();
-    t.nav.handle('RIGHT');
     t.nav.handle('OK');
     await settle();
     settleIt(t.asks[0]!.resolve);
@@ -194,7 +193,6 @@ describe('"Make a Lablo code"', () => {
     const t = setup(view({ household: true }), { pin: true });
     t.page.open();
     // "Add this TV" in place of "Make a Lablo code".
-    t.nav.handle('RIGHT');
     t.nav.handle('OK');
     expect([t.page.making.value, t.page.adding.value]).toEqual(['making', true]);
     await settle();
@@ -210,7 +208,6 @@ describe('"Make a Lablo code"', () => {
     // A failure words it as an add; the next opening forgets it.
     t.shown.value = view({ household: true });
     t.page.open();
-    t.nav.handle('RIGHT');
     t.nav.handle('OK');
     await settle();
     t.asks[1]!.resolve(answer('network'));
@@ -223,7 +220,6 @@ describe('"Make a Lablo code"', () => {
     // With no PIN set: the code screen at once.
     const none = setup(view({ household: true }));
     none.page.open();
-    none.nav.handle('RIGHT');
     none.nav.handle('OK');
     await settle();
     none.asks[0]!.resolve(answer(null));
@@ -234,7 +230,6 @@ describe('"Make a Lablo code"', () => {
   it('asks main’s schedule for a pull once this TV is on the code, its first sync (step 80g): after a make or an add that worked, none for one that failed', async () => {
     const t = setup(view(), { sync: true });
     t.page.open();
-    t.nav.handle('RIGHT');
     t.nav.handle('OK');
     await settle();
     t.asks[0]!.resolve(answer('network', 0));
@@ -250,7 +245,6 @@ describe('"Make a Lablo code"', () => {
     // "Add this TV" with the kept code.
     const add = setup(view({ household: true }), { sync: true });
     add.page.open();
-    add.nav.handle('RIGHT');
     add.nav.handle('OK');
     await settle();
     add.asks[0]!.resolve(answer(null));
@@ -261,7 +255,6 @@ describe('"Make a Lablo code"', () => {
   it('says it couldn’t when the run throws', async () => {
     const t = setup();
     t.page.open();
-    t.nav.handle('RIGHT');
     t.nav.handle('OK');
     await settle();
     t.asks[0]!.reject(new Error('gone'));
@@ -272,7 +265,6 @@ describe('"Make a Lablo code"', () => {
   it('shows no code when the page closed meanwhile (it waits behind the PIN), and none the worker doesn’t keep', async () => {
     const t = setup();
     t.page.open();
-    t.nav.handle('RIGHT');
     t.nav.handle('OK');
     await settle();
     t.nav.handle('BACK');
@@ -283,7 +275,6 @@ describe('"Make a Lablo code"', () => {
 
     const none = setup(view(), { code: null });
     none.page.open();
-    none.nav.handle('RIGHT');
     none.nav.handle('OK');
     await settle();
     none.asks[0]!.resolve(answer(null));
@@ -295,7 +286,6 @@ describe('"Make a Lablo code"', () => {
   it('starts each opening with no making’s line, unless one still runs', async () => {
     const t = setup();
     t.page.open();
-    t.nav.handle('RIGHT');
     t.nav.handle('OK');
     await settle();
     t.asks[0]!.resolve(answer('network', 0));
@@ -311,7 +301,6 @@ describe('"Show the Lablo code"', () => {
   it('asks the PIN when one is set, then shows the code; Back on the pad shows nothing', async () => {
     const t = setup(view({ seats: 2, household: true }), { pin: true });
     t.page.open();
-    t.nav.handle('RIGHT');
     t.nav.handle('OK');
     await settle();
     expect(t.nav.top.id).toBe('pin');
@@ -336,7 +325,6 @@ describe('"Show the Lablo code"', () => {
   it('shows it at once with no PIN set', async () => {
     const t = setup(view({ seats: 1, household: true }), { pin: false });
     t.page.open();
-    t.nav.handle('RIGHT');
     t.nav.handle('OK');
     await settle();
     expect(t.pads).toHaveLength(0);
@@ -389,20 +377,20 @@ describe('the household’s words and the code screen as drawn', () => {
   it('draws the page’s household button and line', () => {
     const tree = LicencePageView({ i18n: en, view: view(), check: 'idle', clock: T0, button: () => idle, household: true, making: 'idle' });
     expect(buttonsOf(tree)).toEqual([
-      ['licence-check', 'Check now'],
       ['licence-make', 'Make a Lablo code'],
       // Step 73b2a: the link screen, which offers the typed code too.
       ['licence-join', 'I have a Lablo code'],
+      ['licence-check', 'Check now'],
       ['licence-close', 'Close'],
     ]);
     const add = LicencePageView({ i18n: en, view: view({ household: true }), check: 'idle', clock: T0, button: () => idle, household: true, making: 'idle' });
-    expect(buttonsOf(add).map((b) => b[1])).toEqual(['Check now', 'Add this TV', 'I have a Lablo code', 'Close']);
+    expect(buttonsOf(add).map((b) => b[1])).toEqual(['Add this TV', 'I have a Lablo code', 'Check now', 'Close']);
     expect(textOf(byTestId(tree, 'licence-household-line'))).toBe('A Lablo code says these TVs are yours, with no account. Up to 5 TVs can share one code.');
     const making = LicencePageView({ i18n: en, view: view(), check: 'idle', clock: T0, button: () => idle, household: true, making: 'failed' });
     expect(propsOf(byTestId(making, 'licence-household-line')[0])['data-tone']).toBe('warn');
     expect(propsOf(byTestId(making, 'licence-household-line')[0])['role']).toBe('status');
     const show = LicencePageView({ i18n: ar, view: view({ seats: 1, household: true }), check: 'idle', clock: T0, button: () => idle, household: true, making: 'idle' });
-    expect(buttonsOf(show).map((b) => b[0])).toEqual(['licence-check', 'licence-show', 'licence-tvs', 'licence-close']);
+    expect(buttonsOf(show).map((b) => b[0])).toEqual(['licence-show', 'licence-tvs', 'licence-check', 'licence-close']);
     expect(byTestId(show, 'licence-household-line')).toHaveLength(0);
   });
 

@@ -319,9 +319,11 @@ describe('startApiFront', () => {
 
   it('answers 502 when the real API is down, and logs it with status 0', async () => {
     const up = await upstream(() => undefined);
-    const origin = up.origin;
+    // The front takes its port while the dead upstream still holds its own: started after the
+    // close, it could be given that freed port and forward to itself in a loop (PR #45's CI run:
+    // 28,191 forwards).
+    const made = await front(up.origin);
     await up.close();
-    const made = await front(origin);
     const answer = await call(made.origin, '/v1/pair', { method: 'POST', body: '{}' });
     expect(answer.status).toBe(502);
     expect(answer.headers['cache-control']).toBe('no-store');

@@ -187,7 +187,7 @@ for (const { locale, tag } of [
       };
       /**
        * From the page's button `at` to "Close" (the fifth: the One covers this TV, so "Upgrade to
-       * Home" is the fourth, step 90c2), then out of Settings to the live list.
+       * Home" is listed, step 90c2, first since step 96k2), then out of Settings to the live list.
        */
       const leave = async (at: number): Promise<void> => {
         for (let i = at + 1; i <= 4; i++) await remote.go(next, `licence/actions/${i}`);
@@ -200,8 +200,8 @@ for (const { locale, tag } of [
       let householdId = '';
       let receipt = '';
       await test.step('a One through the real household and purchase routes with the fake store, covering this TV; the backup uploaded', async () => {
+        // (The page opens on "Buy a licence": step 96k2.)
         await openPage();
-        for (let i = 1; i <= 3; i++) await remote.go(next, `licence/actions/${i}`);
         expect(await text(page, 'licence-buy')).toBe(words['licence.buy']);
         // Home first, the focus on One: no code yet (step 90b3).
         await remote.go('OK', 'licence-buy/offers/1');
@@ -218,7 +218,11 @@ for (const { locale, tag } of [
         await remote.press('OK');
         await expect.poll(() => focus(page)).toMatch(/^licence\/actions\//);
         expect(await licence(page)).toMatchObject({ state: 'licensed', ends: null, seats: 1, household: true });
-        await leave(3);
+        // Step 96k2: the focus follows its button. "Buy a licence" went while the TV was exempt (made, not paid yet), so
+        // the focus took "Show the Lablo code" at the first place and moved with it when "Upgrade to Home" came first.
+        expect(await testIds(page, '.licence__buttons [data-testid]')).toEqual(['licence-buy', 'licence-show', 'licence-tvs', 'licence-check', 'licence-close']);
+        await remote.expectFocus('licence/actions/1');
+        await leave(1);
         expect(['sent', 'same']).toContain(await page.evaluate(() => window.__LABLO_TEST__!.uploadBackup()));
       });
 
@@ -248,7 +252,7 @@ for (const { locale, tag } of [
         await openPage();
         expect(await text(page, 'licence-heading')).toBe(words['licence.one']);
         expect(await text(page, 'licence-line')).toBe(words['licence.oneLine']);
-        expect(await testIds(page, '.licence__buttons [data-testid]')).toEqual(['licence-check', 'licence-show', 'licence-tvs', 'licence-buy', 'licence-close']);
+        expect(await testIds(page, '.licence__buttons [data-testid]')).toEqual(['licence-buy', 'licence-show', 'licence-tvs', 'licence-check', 'licence-close']);
         expect(await text(page, 'licence-buy')).toBe(words['licence.upgrade']);
         await remote.go(next, 'licence/actions/1');
         await remote.press('OK');

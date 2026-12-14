@@ -105,20 +105,30 @@ for (const { locale, tag } of [
       await expect.poll(() => chipDays(page)).toBe(1);
     });
 
-    await test.step('day 43: the card says it couldn’t check, on "Check now", and what stays open', async () => {
+    await test.step('day 43: the card says Lablo needs the internet, on "Check now", and what stays open', async () => {
       await onDay(tv, t0, 43);
       expect(await checkNow(page)).toMatchObject({ state: 'locked', reason: 'unchecked' });
-      await expect.poll(() => focus(page), { timeout: 15_000 }).toBe('licence-lock/actions/2');
+      await expect.poll(() => focus(page), { timeout: 15_000 }).toBe('licence-lock/actions/0');
       await expect(page.getByTestId('licence-lock')).toHaveAttribute('data-reason', 'unchecked');
+      // Step 96k3 (T4): "Check now" first, "Check the connection" next, Buy last.
+      expect(await text(page, 'licence-lock-title')).toBe(words['lock.offlineTitle']);
+      expect(await page.locator('.licence__buttons [data-testid]').evaluateAll((all) => all.map((one) => one.getAttribute('data-testid')))).toEqual(['lock-check', 'lock-connection', 'lock-have', 'lock-settings', 'lock-buy']);
       expect(await text(page, 'licence-lock-line')).toBe(words['licence.unchecked']);
       expect(await text(page, 'licence-lock-open')).toBe(words['lock.open']);
       await page.screenshot({ path: path.join(SHOTS, `licence-never-online-${tag}-day43.png`) });
     });
 
-    await test.step('after a restart, still never online: the card at once', async () => {
+    await test.step('after a restart, still never online: the card at once; "Check the connection" loads Settings\' check over it, Back returns', async () => {
       await page.reload();
-      await expect.poll(() => focus(page), { timeout: 20_000 }).toBe('licence-lock/actions/2');
+      await expect.poll(() => focus(page), { timeout: 20_000 }).toBe('licence-lock/actions/0');
       await expect.poll(() => licence(page).then((v) => (v === null ? null : [v.state, v.reason])), { timeout: 20_000 }).toEqual(['locked', 'unchecked']);
+      // settings.js isn't loaded yet after the restart: its loading screen, then the check.
+      await remote.go(tag === 'ar' ? 'LEFT' : 'RIGHT', 'licence-lock/actions/1');
+      await remote.press('OK');
+      await expect.poll(() => focus(page), { timeout: 15_000 }).toBe('connection-check/actions/0');
+      await expect(page.getByTestId('connection-internet')).toBeVisible();
+      await remote.go('BACK', 'licence-lock/actions/1');
+      expect(await text(page, 'licence-lock-title')).toBe(words['lock.offlineTitle']);
     });
 
     await test.step('the server reached, its config keeps the lock off: the card goes', async () => {

@@ -280,14 +280,14 @@ for (const { locale, tag } of [
     await test.step('day 42\'s last seconds: at the trial\'s end the card comes by itself, on "Check now" (unchecked)', async () => {
       await tv.set(ends - LEAD_MS);
       expect((await checkNow(page))?.state).toBe('trial');
-      await expect.poll(() => focus(page), { timeout: LEAD_MS + 15_000 }).toBe('licence-lock/actions/2');
+      await expect.poll(() => focus(page), { timeout: LEAD_MS + 15_000 }).toBe('licence-lock/actions/0');
       await expect(page.getByTestId('licence-lock')).toHaveAttribute('data-reason', 'unchecked');
     });
 
     await test.step('day 43, after a restart: the card at once, the worker\'s answer locked', async () => {
       await onDay(tv, t0, 43);
       await page.reload();
-      await expect.poll(() => focus(page), { timeout: 20_000 }).toBe('licence-lock/actions/2');
+      await expect.poll(() => focus(page), { timeout: 20_000 }).toBe('licence-lock/actions/0');
       await expect.poll(() => licence(page).then((v) => (v === null ? null : [v.state, v.reason])), { timeout: 20_000 }).toEqual(['locked', 'unchecked']);
       await page.screenshot({ path: path.join(SHOTS, `licence-time-${tag}-day43.png`) });
     });
@@ -323,7 +323,7 @@ for (const { locale, tag } of [
     await test.step('the grace\'s last seconds: the card comes by itself when it ends (unchecked)', async () => {
       await tv.set(t0 + 14 * DAY - LEAD_MS);
       expect((await checkNow(page))?.state).toBe('trial');
-      await expect.poll(() => focus(page), { timeout: LEAD_MS + 15_000 }).toBe('licence-lock/actions/2');
+      await expect.poll(() => focus(page), { timeout: LEAD_MS + 15_000 }).toBe('licence-lock/actions/0');
       await expect(page.getByTestId('licence-lock')).toHaveAttribute('data-reason', 'unchecked');
     });
 
@@ -370,7 +370,7 @@ for (const { locale, tag } of [
       config.licence.next = { state: 'trial', trialEnds: ends, holdMs: LEAD_MS };
       expect((await checkNow(page))?.state).toBe('trial');
       config.licence.next = null;
-      await expect.poll(() => focus(page), { timeout: LEAD_MS + 15_000 }).toBe('licence-lock/actions/2');
+      await expect.poll(() => focus(page), { timeout: LEAD_MS + 15_000 }).toBe('licence-lock/actions/0');
       await expect(page.getByTestId('licence-lock')).toHaveAttribute('data-reason', 'unchecked');
     });
 
@@ -386,7 +386,7 @@ for (const { locale, tag } of [
       await tv.set(tv.now() - DAY);
       await setHidden(page, false);
       // (Before step 72d: not due on the set-back clock and no timer left, so the run never came.)
-      await expect.poll(() => focus(page), { timeout: 15_000 }).toBe('licence-lock/actions/2');
+      await expect.poll(() => focus(page), { timeout: 15_000 }).toBe('licence-lock/actions/0');
       await expect(page.getByTestId('licence-lock')).toHaveAttribute('data-reason', 'unchecked');
     });
 
@@ -408,7 +408,7 @@ for (const { locale, tag } of [
     await test.step('day 43 on its own count: the card', async () => {
       await onDay(tv, t0, 43);
       expect((await checkNow(page))?.state).toBe('locked');
-      await expect.poll(() => focus(page), { timeout: 15_000 }).toBe('licence-lock/actions/2');
+      await expect.poll(() => focus(page), { timeout: 15_000 }).toBe('licence-lock/actions/0');
     });
 
     await test.step('the config turns the lock off for this TV: the card goes, no chip, and no "Licence" row', async () => {
@@ -427,7 +427,7 @@ for (const { locale, tag } of [
     await test.step('the lock back on: the card again', async () => {
       config.serve(lockingConfig(t0));
       await page.evaluate(() => window.__LABLO_TEST__?.refreshConfig());
-      await expect.poll(() => focus(page), { timeout: 15_000 }).toBe('licence-lock/actions/2');
+      await expect.poll(() => focus(page), { timeout: 15_000 }).toBe('licence-lock/actions/0');
       await expect(page.getByTestId('licence-lock')).toHaveAttribute('data-reason', 'unchecked');
     });
 

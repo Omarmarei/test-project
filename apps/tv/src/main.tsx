@@ -660,6 +660,7 @@ function showLive(into: Element, language: Language | null, resume: LastChannel 
   };
   readFacts();
   let openSettings: () => void = () => undefined;
+  let openConnection: () => void = () => undefined;
   let openRemote: () => void = () => undefined;
   let lockEntry: () => void = () => undefined;
   let favourite: (item: CatalogItem) => void = () => undefined;
@@ -903,6 +904,8 @@ function showLive(into: Element, language: Language | null, resume: LastChannel 
     nav: live.nav,
     licence,
     settings: () => openSettings(),
+    // The offline card's "Check the connection" (step 96k3): Settings' check over the card, Back returns to it.
+    connection: () => openConnection(),
     who: kids ? plainStart : undefined,
     rootBack: platform.rootBackPolicy(),
     leave: () => platform.exitApp(),
@@ -1205,6 +1208,7 @@ function showLive(into: Element, language: Language | null, resume: LastChannel 
       }),
   });
   openSettings = () => settings.use((file) => file.settings.open());
+  openConnection = () => settings.use((file) => file.settings.connection?.open());
   // The city picker (step 69c2): cities.js loads the first time it opens, behind its own loading screen.
   cityPicker = createCityPickerHost({ nav: live.nav, platform });
   const cities = cityPicker;

@@ -971,6 +971,8 @@ for (const { locale, tag } of [
           // "Licence" (step 72b): "Check now" failing (the stand-in answers 503), then a pass with two TVs.
           if (item === 'licence') {
             const shown = page.getByTestId('licence');
+            // It opens on "Buy a licence" (step 96k2, T3); "Check now" is the fourth: the focus stays on it as the buttons change.
+            for (let i = 1; i <= 3; i++) await remote.go(next, `licence/actions/${i}`);
             await remote.press('OK');
             await expect(shown).toHaveAttribute('data-check', 'failed', { timeout: 15_000 });
             await look('settings-licence-failed');
@@ -1005,8 +1007,7 @@ for (const { locale, tag } of [
               await expect(join).toHaveAttribute('data-editing', '');
               await remote.expectFocus('licence-join/actions/0');
             };
-            await remote.go(next, 'licence/actions/1');
-            await remote.go(next, 'licence/actions/2');
+            await remote.go(back, 'licence/actions/2');
             // The link screen (step 73b2a): the code, its QR code and the phone's steps; a phone's full code then.
             await remote.go('OK', 'licence-link/actions/0');
             const linkScreen = page.getByTestId('licence-link');
@@ -1121,9 +1122,9 @@ for (const { locale, tag } of [
             await remote.press('OK');
             await expect.poll(() => focus(page)).toMatch(/^licence-tvs\//);
             await remote.go('BACK', 'licence/actions/2');
-            await remote.go(back, 'licence/actions/1');
             config.licence.household = null;
-            await remote.go(back, 'licence/actions/0');
+            // "Check now", just before "Close" (step 96k2).
+            await remote.go(next, 'licence/actions/3');
             // The lock card (step 72c): the server says locked; Back out of Settings meets the card. Then "Check now"
             // failing, "Exit Lablo?" over it, and the longer line of a TV not checked for too long; a trial lifts it again.
             // First a TV its code's One covers (step 90c2): the page's Buy button says "Upgrade to Home".
@@ -1138,7 +1139,8 @@ for (const { locale, tag } of [
             await expect(shown).toHaveAttribute('data-state', 'licensed', { timeout: 15_000 });
             await expect(page.locator('.licence__buttons [data-testid=licence-buy]')).toContainText(CATALOG[tag]['licence.upgrade']);
             await look('settings-licence-upgrade');
-            await remote.expectFocus('licence/actions/0');
+            // Still on "Check now" (step 96k2); "Upgrade to Home" first.
+            await remote.expectFocus('licence/actions/3');
             // From here the code holds a One that covers another TV (step 90b3): the page, the card and the Buy screen add
             // its line, the longer of the language's two (one One, or several).
             const ones = CATALOG[tag]['licence.onesElsewhere'].length > CATALOG[tag]['licence.oneElsewhere'].length ? 2 : 1;
@@ -1152,7 +1154,7 @@ for (const { locale, tag } of [
             await expect.poll(() => focus(page), { timeout: 10_000 }).toBe('licence-lock/actions/0');
             await look('licence-lock');
             // The Buy screen from the card's Buy (step 74a3): its offers; "I have a voucher" with a problem, then a
-            // voucher no one has; a refused create's line under the offers (73a's conflict, the longest); "Buy on your
+            // voucher no one has; a refused create's lines under the offers (step 96k1's two causes); "Buy on your
             // phone"'s QR screen (step 78w4b2b); a purchase not confirmed. The stand-in answers `locked` throughout, so
             // the card stays under it.
             await remote.go('OK', 'licence-buy/offers/0');
@@ -1224,9 +1226,22 @@ for (const { locale, tag } of [
             await remote.go('UP', 'licence-buy/offers/1');
             config.licence.household = { status: 409 };
             await remote.press('OK');
-            await expect(page.getByTestId('licence-buy')).toHaveAttribute('data-notice', 'conflict', { timeout: 30_000 });
+            // A seated TV: this TV is on another code (step 96k1, T10). Then a full code's line and its "See the TVs"
+            // before the voucher, drawn in, then the button taken out again.
+            await expect(page.getByTestId('licence-buy')).toHaveAttribute('data-notice', 'elsewhere', { timeout: 30_000 });
             await remote.expectFocus('licence-buy/offers/1');
-            await look('licence-buy-conflict');
+            await look('licence-buy-elsewhere');
+            await page.evaluate(
+              ([line, see]) => {
+                document.querySelector('[data-testid=licence-buy-notice]')!.textContent = line!;
+                const voucher = document.querySelector('[data-testid=licence-buy-voucher]')!;
+                voucher.insertAdjacentHTML('beforebegin', voucher.outerHTML.replace('licence-buy-voucher', 'licence-buy-see'));
+                document.querySelector('[data-testid=licence-buy-see] .z-button__label')!.textContent = see!;
+              },
+              [CATALOG[tag]['licence.buyFull'], CATALOG[tag]['licence.seeTvs']] as const,
+            );
+            await look('licence-buy-full');
+            await page.evaluate(() => document.querySelector('[data-testid=licence-buy-see]')!.remove());
             // The upgrade refused at its start (step 90c2): its line in the notice's place, drawn in.
             await page.evaluate((line) => {
               document.querySelector('[data-testid=licence-buy-notice]')!.textContent = line;
@@ -1270,7 +1285,44 @@ for (const { locale, tag } of [
             await page.evaluate((line) => {
               document.querySelector('[data-testid=licence-lock-line]')!.textContent = line;
             }, CATALOG[tag]['licence.unchecked']);
+            // The offline card (step 96k3, T4), drawn in over this one: its title, its failed check's line and its
+            // five buttons ("Check now" first and teal, "Check the connection", Buy last and plain). The stand-in can't
+            // make this TV `unchecked` here (licence-lock and licence-never-online walk the real card). Then the card's
+            // own title, line and buttons put back (Preact keeps its nodes: only their text and the row's display change).
+            await page.evaluate(
+              ([title, still, connection]) => {
+                const text = (id: string): Text => document.querySelector(`[data-testid=${id}]`)!.firstChild as Text;
+                const row = document.querySelector<HTMLElement>('[data-testid=licence-lock] .licence__buttons')!;
+                row.setAttribute('data-saved', JSON.stringify([text('licence-lock-title').data, text('licence-lock-check-line').data]));
+                text('licence-lock-title').data = title!;
+                text('licence-lock-check-line').data = still!;
+                const copy = row.cloneNode(true) as HTMLElement;
+                const by = (id: string): HTMLElement => copy.querySelector<HTMLElement>(`[data-testid=${id}]`)!;
+                const [check, have, settings, buy] = [by('lock-check'), by('lock-have'), by('lock-settings'), by('lock-buy')];
+                const added = have.cloneNode(true) as HTMLElement;
+                added.setAttribute('data-testid', 'lock-connection');
+                added.querySelector('.z-button__label')!.textContent = connection!;
+                copy.append(check, added, have, settings, buy);
+                buy.classList.remove('z-button--primary');
+                check.classList.add('z-button--primary');
+                copy.setAttribute('data-drawn', 'offline');
+                row.style.display = 'none';
+                row.after(copy);
+              },
+              [CATALOG[tag]['lock.offlineTitle'], CATALOG[tag]['lock.stillOffline'], CATALOG[tag]['lock.connection']] as const,
+            );
+            expect(await page.locator('[data-drawn=offline] [data-testid]').evaluateAll((all) => all.map((one) => one.getAttribute('data-testid')))).toEqual(['lock-check', 'lock-connection', 'lock-have', 'lock-settings', 'lock-buy']);
             await look('licence-lock-unchecked');
+            await page.evaluate(() => {
+              const text = (id: string): Text => document.querySelector(`[data-testid=${id}]`)!.firstChild as Text;
+              const row = document.querySelector<HTMLElement>('[data-testid=licence-lock] .licence__buttons:not([data-drawn])')!;
+              const [title, line] = JSON.parse(row.getAttribute('data-saved')!) as [string, string];
+              text('licence-lock-title').data = title;
+              text('licence-lock-check-line').data = line;
+              document.querySelector('[data-drawn=offline]')!.remove();
+              row.style.display = '';
+              row.removeAttribute('data-saved');
+            });
             // The longest line: a TV with no free trial (step 78x1b).
             await page.evaluate((line) => {
               document.querySelector('[data-testid=licence-lock-line]')!.textContent = line;

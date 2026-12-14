@@ -9,7 +9,7 @@ import type { PairFileFeedResult, PairSession } from '../../data/engine';
 import { PAIR_CODES, STATUS_TRIES } from '../../pairing/pair-state';
 import type { LicenceAsk, LicenceView } from '../licence-schedule';
 import type { HouseholdHost } from './household';
-import { LICENCE_SCREEN, createLicencePage } from './licence-page';
+import { LICENCE_SCREEN, createLicencePage, licenceActions } from './licence-page';
 import type { LinkView } from './link';
 import { LICENCE_LINK_SCREEN, createLink, linkActions, linkStatus } from './link';
 import { LICENCE_JOIN_SCREEN, LICENCE_TVS_SCREEN } from './seats';
@@ -639,8 +639,8 @@ describe('the link screen from the Licence page', () => {
     };
     const page = createLicencePage({ nav, licence, household: host, editor: { open: () => true } });
     page.open();
-    // The page's buttons with no seat and no code: check, make, join, close.
-    nav.top.focus('actions', 2);
+    // The page's buttons with no seat and no code: make, join, check, close (step 96k2).
+    nav.top.focus('actions', licenceActions(licence.view.peek(), true, page.buy !== null).indexOf('join'));
     nav.handle('OK');
     return { nav, page, sessions, runs, lists, asked };
   }

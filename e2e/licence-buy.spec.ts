@@ -82,6 +82,20 @@ function checkNow(page: Page): Promise<LabloLicenceView | null> {
 const focus = (page: Page): Promise<string> => page.evaluate(() => window.__LABLO_TEST__?.focusPath() ?? '');
 const text = async (page: Page, id: string): Promise<string> => stripIsolates((await page.getByTestId(id).textContent()) ?? '');
 const testIds = (page: Page, selector: string): Promise<string[]> => page.locator(selector).evaluateAll((nodes) => nodes.map((n) => n.getAttribute('data-testid') ?? ''));
+/** "Buy a licence"'s fill and border, and the theme's focus fill and accent (step 96k2, T3). */
+const buyLook = (page: Page): Promise<{ fill: string; border: string; focus: string; accent: string }> =>
+  page.evaluate(() => {
+    const probe = (name: string): string => {
+      const div = document.createElement('div');
+      div.style.background = `var(${name})`;
+      document.body.appendChild(div);
+      const colour = getComputedStyle(div).backgroundColor;
+      div.remove();
+      return colour;
+    };
+    const style = getComputedStyle(document.querySelector('[data-testid=licence-buy]')!);
+    return { fill: style.backgroundColor, border: style.borderTopColor, focus: probe('--color-focus'), accent: probe('--color-accent') };
+  });
 
 /** Types `typed` in the voucher's field, as a remote's keyboard would; the focus ends on "Redeem". */
 async function typeVoucher(remote: RemoteDriver, screen: Locator, typed: string): Promise<void> {
@@ -123,15 +137,24 @@ for (const { locale, tag } of [
     await settled(live);
     await expect.poll(() => licence(page).then((v) => (v === null ? null : [v.state, v.seats, v.household])), { timeout: 20_000 }).toEqual(['trial', 0, false]);
 
-    await test.step('Settings › Licence: "Buy a licence" before "Close"; the Buy screen and its two offers at the store\'s price text', async () => {
+    await test.step('Settings › Licence: it opens on "Buy a licence", first and primary (step 96k2, T3); the Buy screen and its two offers at the store\'s price text', async () => {
       await openSettings(remote, next);
       await toSettingsRow(remote, 'licence');
       await remote.go('OK', 'licence/actions/0');
-      expect(await testIds(page, '.licence__buttons [data-testid]')).toEqual(['licence-check', 'licence-make', 'licence-join', 'licence-buy', 'licence-close']);
+      expect(await testIds(page, '.licence__buttons [data-testid]')).toEqual(['licence-buy', 'licence-make', 'licence-join', 'licence-check', 'licence-close']);
       expect(await text(page, 'licence-buy')).toBe(words['licence.buy']);
+      // The page's one primary button, focused: the teal focus fill; idle, its accent border.
+      await expect(page.getByTestId('licence-buy')).toHaveClass(/z-button--primary/);
+      await expect(page.locator('.licence__buttons .z-button--primary')).toHaveCount(1);
+      const focused = await buyLook(page);
+      expect(focused.fill).toBe(focused.focus);
       await remote.go(next, 'licence/actions/1');
-      await remote.go(next, 'licence/actions/2');
-      await remote.go(next, 'licence/actions/3');
+      // (Polled: the focus look fades out.)
+      await expect.poll(async () => {
+        const idle = await buyLook(page);
+        return [idle.border === idle.accent, idle.fill === idle.focus];
+      }).toEqual([true, false]);
+      await remote.go(next === 'RIGHT' ? 'LEFT' : 'RIGHT', 'licence/actions/0');
       // Home first, the focus on One: no code yet (RELAY step 90b3, Q4).
       await remote.go('OK', 'licence-buy/offers/1');
       await expect(page.getByTestId('licence-buy-screen')).toHaveAttribute('data-language', tag);
@@ -142,6 +165,8 @@ for (const { locale, tag } of [
         [words['licence.home'], FAKE_STORE_PRICES.home],
         [words['licence.one'], FAKE_STORE_PRICES.one],
       ]);
+      // How to pay, under the offers (step 96k1, T9).
+      expect(await text(page, 'licence-buy-how')).toBe(words['licence.buyHow']);
       expect(await testIds(page, '.licence__buttons [data-testid]')).toEqual(['licence-buy-voucher', 'licence-buy-close']);
       expect(await text(page, 'licence-buy-voucher')).toBe(words['licence.voucher']);
       await page.screenshot({ path: path.join(SHOTS, `licence-buy-${tag}-offers.png`) });
@@ -190,11 +215,12 @@ for (const { locale, tag } of [
       await expect(page.getByTestId('licence')).toHaveAttribute('data-state', 'licensed');
       expect(await text(page, 'licence-heading')).toBe(words['licence.home']);
       expect(await text(page, 'licence-bought-line')).toBe(words['licence.thanks']);
-      expect(await testIds(page, '.licence__buttons [data-testid]')).toEqual(['licence-check', 'licence-show', 'licence-tvs', 'licence-close']);
+      expect(await testIds(page, '.licence__buttons [data-testid]')).toEqual(['licence-show', 'licence-tvs', 'licence-check', 'licence-close']);
       expect(await licence(page)).toMatchObject({ state: 'licensed', ends: null, seats: 1, household: true });
       await page.screenshot({ path: path.join(SHOTS, `licence-buy-${tag}-thanks.png`) });
-      // The focus where "Buy a licence" was: "Close" now.
-      await remote.expectFocus('licence/actions/3');
+      // The focus where "Buy a licence" was: the first button, "Show the Lablo code" now; "Close" last.
+      await remote.expectFocus('licence/actions/0');
+      for (let i = 1; i <= 3; i++) await remote.go(next, `licence/actions/${i}`);
       await goSettingsRow(remote, 'OK', 'licence');
     });
 
@@ -286,8 +312,8 @@ test('the store\'s answers: the viewer cancels, the store fails, the store can\'
     await expect.poll(() => licence(page).then((v) => v?.state ?? null), { timeout: 20_000 }).toBe('trial');
     await openSettings(remote, 'RIGHT');
     await toSettingsRow(remote, 'licence');
+    // (The page opens on "Buy a licence": step 96k2.)
     await remote.go('OK', 'licence/actions/0');
-    for (let i = 1; i <= 3; i++) await remote.go('RIGHT', `licence/actions/${i}`);
     expect(await text(page, 'licence-buy')).toBe(ENGLISH['licence.buy']);
     await remote.go('OK', at);
   };
@@ -317,6 +343,8 @@ test('the store\'s answers: the viewer cancels, the store fails, the store can\'
     await openBuy('none', 'licence-buy/actions/0');
     await expect(buy).toHaveAttribute('data-count', '0');
     expect(await text(page, 'licence-buy-line')).toBe(ENGLISH['licence.buyNone']);
+    // No offers: no line on how to pay (step 96k1, T9).
+    await expect(page.getByTestId('licence-buy-how')).toHaveCount(0);
     expect(await text(page, 'licence-buy-voucher')).toBe(ENGLISH['licence.voucher']);
   });
 

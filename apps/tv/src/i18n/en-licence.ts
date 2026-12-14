@@ -129,11 +129,16 @@ export const EN_LICENCE = {
   'lock.open': 'Settings, Check the connection, Help and your backup stay open.',
   'lock.buy': 'Buy',
   'lock.have': 'I already have a licence',
+  // The offline card (RELAY step 96k3, T4): about the internet, not the licence.
+  'lock.offlineTitle': 'Lablo needs the internet',
+  'lock.stillOffline': "Lablo still can't reach the internet. Choose Check the connection to find out why.",
+  'lock.connection': 'Check the connection',
   // The Buy screen and "I have a voucher" (RELAY step 74a3).
   'licence.buy': 'Buy a licence',
   'licence.buyTitle': 'Buy a licence',
   // Decision 20 (RELAY step 90b3, Q4): the promise beside the prices, then Home and One, each with its line.
-  'licence.buyPromise': 'Paid once. Moves to your next TV. Refund within 14 days.',
+  'licence.buyPromise': 'Pay once, no subscription. Refund within 14 days.',
+  'licence.buyHow': 'Choose one to pay on this TV.',
   'licence.one': 'One licence',
   'licence.buyOneLine': 'This TV.',
   'licence.home': 'Home licence',
@@ -145,6 +150,8 @@ export const EN_LICENCE = {
   'licence.buyNone': "This TV's store doesn't sell Lablo here. If you have a voucher, you can still use it.",
   'licence.buying': 'Completing your purchase…',
   'licence.buyFailed': "The purchase didn't go through. Try again later.",
+  'licence.buyFull': "You haven't paid anything. Your Lablo code has 5 TVs already: remove one in Your TVs, then buy.",
+  'licence.buyElsewhere': "You haven't paid anything. This TV is on another Lablo code: remove it there first, in Your TVs.",
   'licence.buyUnconfirmed': "Your purchase went through, but Lablo couldn't confirm it yet. Try again: you won't pay twice.",
   'licence.thanks': 'Thank you. Your licence is on.',
   'licence.paying': 'Finish paying on the payment screens.',

@@ -13,7 +13,9 @@ import './licence.css';
  * what stays open, the check's line, then Buy, "I already have a licence", "Check now" and
  * Settings. "Exit Lablo?" draws over it while its screen is on top. A kids viewer's card (step
  * 81e2, `who`) has "Who's watching?" in place of Settings, and no "what stays open" line (all of
- * it is in Settings).
+ * it is in Settings). An offline card (`unchecked`, step 96k3) is titled "Lablo needs the
+ * internet", with "Check now" first (the teal one), "Check the connection" next and Buy last; its
+ * failed check says the TV still can't reach the internet and where to find out why.
  */
 
 /**
@@ -36,8 +38,24 @@ const LOCK_BUTTONS: Readonly<Record<LockAction, readonly [MessageKey, string]>> 
   buy: ['lock.buy', 'lock-buy'],
   have: ['lock.have', 'lock-have'],
   check: ['licence.check', 'lock-check'],
+  connection: ['lock.connection', 'lock-connection'],
   settings: ['settings.open', 'lock-settings'],
 };
+
+/** The card's title for `reason`. */
+function titleKey(reason: LicenceLockReason | null): MessageKey {
+  if (reason === 'blocked') return 'lock.blockedTitle';
+  return reason === 'unchecked' ? 'lock.offlineTitle' : 'licence.locked';
+}
+
+/**
+ * The check's line: an offline card's failed check (step 96k3) says the TV still can't reach the
+ * internet and to choose "Check the connection" (when the card has it; else the page's line).
+ */
+function lockCheckLine(i18n: AppI18n, reason: LicenceLockReason | null, check: LicenceCheck, connection: boolean): string | null {
+  if (reason === 'unchecked' && check === 'failed' && connection) return i18n.t('lock.stillOffline');
+  return checkLine(i18n, check);
+}
 
 /** The card as drawn, hook-free. */
 export function LockCardView({
@@ -48,12 +66,15 @@ export function LockCardView({
   button,
   exitButton,
   who = false,
+  connection = false,
   elsewhere = null,
   tvId,
 }: {
   i18n: AppI18n;
   reason: LicenceLockReason | null;
   check: LicenceCheck;
+  /** "Check the connection" can open (step 96k3): an offline card has the button. */
+  connection?: boolean;
   /** That the Lablo code's Ones cover other TVs (decision 20, step 90b3: `elsewhereText`), or null. */
   elsewhere?: string | null;
   /** The TV ID a blocked card shows for support (step 94c4). */
@@ -66,14 +87,14 @@ export function LockCardView({
   exitButton: (index: number) => ItemBinding;
 }) {
   const { t } = i18n;
-  const line = checkLine(i18n, check);
+  const line = lockCheckLine(i18n, reason, check, connection);
   const blocked = reason === 'blocked';
   const id = blocked ? tvIdLine(i18n, tvId) : null;
   return (
     <div class="licence__page" data-testid="licence-lock" data-reason={reason ?? 'over'} data-check={check}>
       <header class="licence__header">
         <h1 class="licence__title" data-testid="licence-lock-title">
-          {t(blocked ? 'lock.blockedTitle' : 'licence.locked')}
+          {t(titleKey(reason))}
         </h1>
       </header>
       <div class="licence__body">
@@ -102,7 +123,7 @@ export function LockCardView({
         )}
       </div>
       <div class="licence__buttons">
-        {lockActions(reason).map((action, i) => {
+        {lockActions(reason, connection).map((action, i) => {
           const [words, testId] = who && action === 'settings' ? (['viewers.switch', 'lock-who'] as const) : LOCK_BUTTONS[action];
           return <Button key={action} label={t(words)} variant={i === 0 ? 'primary' : undefined} {...button(i)} testId={testId} />;
         })}
@@ -138,7 +159,7 @@ export function LockScreen({ lock, i18n, binding, focus }: { lock: LockCard; i18
       data-pointer={String(focus.pointer)}
       data-dir={focus.dir}
     >
-      <LockCardView i18n={i18n} reason={lock.reason.value} check={lock.check.value} exit={exit} button={(i) => buttons.item(i)} exitButton={(i) => exitButtons!.item(i)} who={lock.who} elsewhere={lock.view === undefined ? null : elsewhereText(i18n, lock.view.value)} tvId={lock.view?.value?.tvId} />
+      <LockCardView i18n={i18n} reason={lock.reason.value} check={lock.check.value} exit={exit} button={(i) => buttons.item(i)} exitButton={(i) => exitButtons!.item(i)} who={lock.who} connection={lock.connection} elsewhere={lock.view === undefined ? null : elsewhereText(i18n, lock.view.value)} tvId={lock.view?.value?.tvId} />
     </main>
   );
 }

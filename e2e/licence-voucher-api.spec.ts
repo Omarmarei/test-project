@@ -167,7 +167,8 @@ for (const { locale, tag } of [
         expect(typeof (await kvValue(page, 'licence.first'))).toBe('number');
         await putKv(page, 'licence.first', Date.now() - 43 * DAY);
         expect(await checkNow(page)).toMatchObject({ state: 'locked', reason: 'unchecked' });
-        await expect.poll(() => focus(page), { timeout: 15_000 }).toBe('licence-lock/actions/2');
+        // On "Check now", the offline card's first button (step 96k3).
+        await expect.poll(() => focus(page), { timeout: 15_000 }).toBe('licence-lock/actions/0');
         // None of its checks reached the server.
         expect(front.forwarded.filter((f) => f.path === '/v1/licence/check' && f.method === 'POST')).toEqual([]);
       });
@@ -203,7 +204,7 @@ for (const { locale, tag } of [
         await remote.go('OK', 'licence/actions/0');
         expect(await text(page, 'licence-heading')).toBe(words['licence.home']);
         expect(await text(page, 'licence-line')).toBe(words['licence.homeLine']);
-        // ("Make a Lablo code" and "Type a Lablo code" between, steps 73a and 73b1: no seat yet.)
+        // ("Make a Lablo code", "Type a Lablo code", then "Check now" before "Close": no seat yet, nothing to buy; steps 73a, 73b1 and 96k2.)
         await remote.go(next, 'licence/actions/1');
         await remote.go(next, 'licence/actions/2');
         await remote.go(next, 'licence/actions/3');

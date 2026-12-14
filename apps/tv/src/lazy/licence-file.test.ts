@@ -130,6 +130,20 @@ describe('createLicenceFileHost', () => {
     expect('who' in asked[1]!).toBe(false);
   });
 
+  it('hands licence.js the offline card’s "Check the connection" (step 96k3) when main gives one', () => {
+    const asked: LicenceFileOptions[] = [];
+    const load = (options: LicenceFileOptions): Promise<LicenceFile> => {
+      asked.push(options);
+      return new Promise<LicenceFile>(() => undefined);
+    };
+    const connection = (): void => undefined;
+    const { base } = setup();
+    createLicenceFileHost({ ...base, connection, load }).open();
+    createLicenceFileHost({ ...base, load }).open();
+    expect(asked[0]!.connection).toBe(connection);
+    expect('connection' in asked[1]!).toBe(false);
+  });
+
   it('shows the lock card the first time behind the same loading screen', async () => {
     const { nav, host } = setup();
     nav.pop();
@@ -138,6 +152,16 @@ describe('createLicenceFileHost', () => {
     await expect.poll(() => nav.top.id, LOAD).toBe(LICENCE_LOCK_SCREEN);
     expect(nav.snapshot().depth).toBe(2);
     expect(host.file.loaded.value!.lock.who).toBe(false);
+    expect(host.file.loaded.value!.lock.connection).toBe(false);
+  });
+
+  it('gives the card "Check the connection" through the real licence.js (step 96k3)', async () => {
+    const { nav, base } = setup();
+    nav.pop();
+    const host = createLicenceFileHost({ ...base, connection: () => undefined });
+    host.lock();
+    await expect.poll(() => nav.top.id, LOAD).toBe(LICENCE_LOCK_SCREEN);
+    expect(host.file.loaded.value!.lock.connection).toBe(true);
   });
 
   it('gives a kids viewer’s card "Who’s watching?" (step 81e2), through the real licence.js', async () => {

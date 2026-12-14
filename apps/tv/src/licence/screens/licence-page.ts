@@ -17,8 +17,8 @@ import { createSeats } from './seats';
 /**
  * Settings › "Licence" (RELAY step 72b), licence.js's page: the licence's state in words (the
  * trial's or the pass's days and end, lifetime, why it is locked, the lock off here) and the TVs
- * on it, then "Check now" (a licence run now: "Checking…", then "Checked just now" or that it
- * couldn't), the Lablo code's button (step 73a: household.ts) and "Close". Back closes it too.
+ * on it, then the Lablo code's button (step 73a: household.ts), "Check now" (a licence run now:
+ * "Checking…", then "Checked just now" or that it couldn't) and "Close". Back closes it too.
  *
  * The state is main's licence schedule's (`LicenceSource`): the page reads its view and asks it
  * for a run. A check started before the page closed keeps going; the page shows it at its next
@@ -29,9 +29,10 @@ import { createSeats } from './seats';
  * seat, "Show the Lablo code" with a seat and a code kept, neither with a seat and no code kept.
  * Step 73b1 adds "Type a Lablo code" (no seat, or a seat and no code kept), "Add this TV" (no seat
  * and a code kept, in place of "Make") and "Your TVs" (a seat and a code kept): household.ts.
- * Step 74a3 adds "Buy a licence" before "Close" (a trial, a lock or a pass: buy.ts) with a host
- * that names the household, and the thanks after a purchase or a voucher. (Step 87g2's "Get
- * reminders by email" went with the pass reminders: Q6, step 90b4b.)
+ * Step 74a3 adds "Buy a licence" (a trial, a lock or a pass: buy.ts) with a host that names the
+ * household, and the thanks after a purchase or a voucher. (Step 87g2's "Get reminders by email"
+ * went with the pass reminders: Q6, step 90b4b.) Step 96k2 (T3) puts Buy first, as the primary
+ * button the page opens on, and "Check now" just before "Close".
  *
  * licence.js code (a lazy file): main-safe as the settings are.
  */
@@ -39,7 +40,7 @@ import { createSeats } from './seats';
 export const LICENCE_SCREEN = 'licence';
 
 /** The page's buttons, in order (the household's when it has one: `licenceActions`). */
-export const LICENCE_ACTIONS = ['check', 'make', 'add', 'join', 'show', 'tvs', 'buy', 'close'] as const;
+export const LICENCE_ACTIONS = ['buy', 'make', 'add', 'join', 'show', 'tvs', 'check', 'close'] as const;
 export type LicenceAction = (typeof LICENCE_ACTIONS)[number];
 
 /** The TVs a licence holds (`LICENCE_SEATS_MAX` in `@lablo/protocol/licence`, which licence.js doesn't load: a test pins them equal). */
@@ -107,19 +108,20 @@ export function createLicenceCheck(licence: LicenceSource): LicenceChecker {
 }
 
 /**
- * The page's buttons for `view`: "Check now", the household's (with a host), "Buy a licence"
- * (with a Buy screen, step 74a3, when one can be bought), "Close". A blocked TV (step 94c4) has
- * no Buy (nor its voucher) and no make, add or join: the server refuses them all.
+ * The page's buttons for `view`: "Buy a licence" first (with a Buy screen, step 74a3, when one
+ * can be bought; step 96k2, T3: the page opens on it), the household's (with a host), "Check
+ * now", "Close". A blocked TV (step 94c4) has no Buy (nor its voucher) and no make, add or join:
+ * the server refuses them all.
  */
 export function licenceActions(view: LicenceView | null, household: boolean, buy = false): LicenceAction[] {
   const blocked = view !== null && view.reason === 'blocked';
-  const actions: LicenceAction[] = ['check'];
+  const actions: LicenceAction[] = [];
+  if (buy && !blocked && buyable(view)) actions.push('buy');
   if (household) {
     const own = householdActions(view);
     for (let i = 0; i < own.length; i++) if (!blocked || own[i] === 'show' || own[i] === 'tvs') actions.push(own[i]!);
   }
-  if (buy && !blocked && buyable(view)) actions.push('buy');
-  actions.push('close');
+  actions.push('check', 'close');
   return actions;
 }
 
@@ -286,6 +288,9 @@ export function createLicencePage(options: LicencePageOptions): LicencePage {
           store: options.store,
           editor: options.editor ?? { open: () => false },
           done: thank,
+          // A create refused for a full code (step 96k1, T10): Your TVs, after the PIN when set
+          // (`tvs.open`'s own). `seats` is there whenever `buy` is: both need the host.
+          seeTvs: () => seats?.tvs.open(null),
         });
 
   const actions = (): LicenceAction[] => licenceActions(licence.view.peek(), host !== undefined, buy !== null);
@@ -341,8 +346,15 @@ export function createLicencePage(options: LicencePageOptions): LicencePage {
         },
       });
       // The buttons follow the view (a create's answer, a check's): the zone's count with them.
+      // Focus stays on the button it was on (step 96k2): "Check now" moves when Buy comes or goes.
+      let shown = actions();
       watching = licence.view.subscribe(() => {
-        if (screen.open) screen.update(zone());
+        if (!screen.open) return;
+        const was = shown[screen.position('actions').index];
+        shown = actions();
+        screen.update(zone());
+        const at = was === undefined ? -1 : shown.indexOf(was);
+        if (at >= 0) screen.remember('actions', at);
       });
     },
   };

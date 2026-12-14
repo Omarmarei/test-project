@@ -116,8 +116,8 @@ for (const { locale, tag } of [
       config.licence.redeem = { state: 'locked' };
       await openSettings(remote, next);
       await toSettingsRow(remote, 'licence');
+      // (The page opens on "Buy a licence": step 96k2.)
       await remote.go('OK', 'licence/actions/0');
-      for (let i = 1; i <= 3; i++) await remote.go(next, `licence/actions/${i}`);
       expect(await text(page, 'licence-buy')).toBe(words['licence.buy']);
       await remote.go('OK', 'licence-buy/offers/1');
       await toVoucher(remote);
@@ -127,7 +127,7 @@ for (const { locale, tag } of [
       await expect(page.getByTestId('licence')).toHaveAttribute('data-state', 'locked');
       expect(await text(page, 'licence-heading')).toBe(words['licence.locked']);
       await expect(page.getByTestId('licence-bought-line')).toHaveCount(0);
-      expect(await testIds(page, '.licence__buttons [data-testid]')).toEqual(['licence-check', 'licence-make', 'licence-join', 'licence-buy', 'licence-close']);
+      expect(await testIds(page, '.licence__buttons [data-testid]')).toEqual(['licence-buy', 'licence-make', 'licence-join', 'licence-check', 'licence-close']);
       expect(await licence(page)).toMatchObject({ state: 'locked', reason: 'over' });
       expect(redeems()).toEqual([[LOCK, 200]]);
       // Used up, and no licence kept for the TV.

@@ -53,6 +53,8 @@ export interface LicenceFileOptions extends LicencePageOptions {
   readonly licence: LicencePageOptions['licence'] & { readonly locked: ReadonlySignal<LicenceLockReason | null> };
   /** Opens Settings over the card. */
   readonly settings: () => void;
+  /** Opens Settings' "Check the connection" over the card (step 96k3: the offline card's second button). */
+  readonly connection?: () => void;
   /** A kids viewer watches (step 81e2): the card's "Who's watching?", in place of Settings. */
   readonly who?: () => void;
   /** The platform's root Back. */
@@ -91,6 +93,7 @@ export function openLicence(options: LicenceFileOptions): LicenceFile {
     ...(buy === null ? {} : { buy: () => buy.open() }),
     ...(link === null ? {} : { have: () => link.open() }),
     settings: options.settings,
+    ...(options.connection === undefined ? {} : { connection: options.connection }),
     ...(options.who === undefined ? {} : { who: options.who }),
     rootBack: options.rootBack,
     leave: options.leave,

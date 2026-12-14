@@ -151,8 +151,9 @@ for (const { locale, tag } of [
         code = (await page.getByTestId('licence-code-value').getAttribute('data-code')) ?? '';
         key = await deriveHouseholdKey(code);
         await page.unroute(CHECK);
+        // Back where "Make a Lablo code" was: "Your TVs" now ("Show the Lablo code" first, "Check now" after them: step 96k2).
         await remote.go('OK', 'licence/actions/1');
-        await remote.go(next, 'licence/actions/2');
+        expect(await page.locator('.licence__buttons [data-testid]').evaluateAll((nodes) => nodes.map((n) => n.getAttribute('data-testid')))).toEqual(['licence-show', 'licence-tvs', 'licence-check', 'licence-close']);
         await remote.go('OK', 'licence-tvs/rows/0');
         await expect(page.getByTestId('licence-tvs')).toHaveAttribute('data-count', '1', { timeout: 60_000 });
         // Past "Keep this TV in sync" (step 80f3).

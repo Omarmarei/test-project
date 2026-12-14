@@ -128,7 +128,6 @@ for (const { locale, tag, given, country } of [
 ] as const) {
   const words = tag === 'ar' ? AR : ENGLISH;
   const next = tag === 'ar' ? 'LEFT' : 'RIGHT';
-  const back = tag === 'ar' ? 'RIGHT' : 'LEFT';
 
   test(`Samsung's lists read with the real route's CheckValues: the product list, then the household's purchase list page by page (${locale})`, async ({ page }) => {
     test.setTimeout(240_000);
@@ -153,14 +152,13 @@ for (const { locale, tag, given, country } of [
       const answered = (): number[] => front.forwarded.filter((f) => f.path === SAMSUNG_PATH && f.method === 'POST').map((f) => f.status);
 
       /**
-       * Settings › Licence › "Buy a licence" (the fourth button, after "Your TVs"; step 87g2's "Get reminders by email"
-       * went with the pass reminders, Q6), the focus at `at`.
+       * Settings › Licence › "Buy a licence" (the first button, the page opens on it: step 96k2; step 87g2's "Get
+       * reminders by email" went with the pass reminders, Q6), the focus at `at`.
        */
       const openBuy = async (at: string): Promise<void> => {
         await openSettings(remote, next);
         await toSettingsRow(remote, 'licence');
         await remote.go('OK', 'licence/actions/0');
-        for (let i = 1; i <= 3; i++) await remote.go(next, `licence/actions/${i}`);
         expect(await text(page, 'licence-buy')).toBe(words['licence.buy']);
         await remote.go('OK', at);
         await expect(buy).toHaveAttribute('data-phase', 'ready', { timeout: 30_000 });
@@ -197,13 +195,13 @@ for (const { locale, tag, given, country } of [
         expect(record.products).toEqual([{ appId: APP_ID, country, pageSize: 100, page: 1, checkValue: checkValue([APP_ID, country]), zone: ZONE }]);
         expect([record.purchases, record.buys]).toEqual([[], []]);
         expect(answered()).toEqual([401, 200]);
-        await remote.go('BACK', 'licence/actions/3');
+        await remote.go('BACK', 'licence/actions/0');
       });
 
       let code = '';
       await test.step('"Make a Lablo code": the real household route; nothing asked of Samsung', async () => {
-        await remote.go(back, 'licence/actions/2');
-        await remote.go(back, 'licence/actions/1');
+        // From "Buy a licence", the first, to the next one (step 96k2).
+        await remote.go(next, 'licence/actions/1');
         expect(await text(page, 'licence-make')).toBe(words['licence.make']);
         await remote.press('OK');
         await expect.poll(() => focus(page), { timeout: 60_000 }).toBe('licence-code/actions/0');

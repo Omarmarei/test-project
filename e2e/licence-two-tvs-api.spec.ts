@@ -135,6 +135,7 @@ async function post(front: ApiFront, route: string, body: unknown): Promise<{ st
 
 /** The token doc of a licence answer. */
 const tokenDoc = (answer: { body: unknown }): Record<string, unknown> => JSON.parse((answer.body as { doc: string }).doc) as Record<string, unknown>;
+const testIds = (page: Page, selector: string): Promise<string[]> => page.locator(selector).evaluateAll((nodes) => nodes.map((n) => n.getAttribute('data-testid') ?? ''));
 
 /** A TV's own check, sent by the test with that TV's id and secret: its token's doc. */
 async function checkAs(front: ApiFront, tv: LicenceKeys): Promise<Record<string, unknown>> {
@@ -356,9 +357,12 @@ test('a TV on a code whose One covers another TV: the Licence page, the Buy scre
     });
 
     await test.step('the Buy screen: on Home (two TVs on the code), the same line above the promise', async () => {
-      // The page's buttons: Check now, Show the Lablo code, Your TVs, Buy a licence, Close.
-      await b.remote.go(b.next, 'licence/actions/2');
-      await b.remote.go(b.next, 'licence/actions/3');
+      // The page's buttons: Buy a licence, Show the Lablo code, Your TVs, Check now, Close (step 96k2). The focus
+      // on "Your TVs", where the make left it: it moved with its button when the trial's check put "Buy a licence" first.
+      expect(await testIds(b.page, '.licence__buttons [data-testid]')).toEqual(['licence-buy', 'licence-show', 'licence-tvs', 'licence-check', 'licence-close']);
+      await b.remote.expectFocus('licence/actions/2');
+      await b.remote.go('LEFT', 'licence/actions/1');
+      await b.remote.go('LEFT', 'licence/actions/0');
       expect(await text(b.page, 'licence-buy')).toBe(b.words['licence.buy']);
       await b.remote.go('OK', 'licence-buy/offers/0');
       // The upgrade in Home's place (step 90c2): the code holds a One and no Home.
@@ -368,7 +372,7 @@ test('a TV on a code whose One covers another TV: the Licence page, the Buy scre
       const promise = await b.page.getByTestId('licence-buy-promise').boundingBox();
       expect(line!.y + line!.height).toBeLessThanOrEqual(promise!.y);
       await b.page.screenshot({ path: path.join(shots, 'licence-elsewhere-en-buy.png') });
-      await b.remote.go('BACK', 'licence/actions/3');
+      await b.remote.go('BACK', 'licence/actions/0');
     });
 
     await test.step('the trial ends: the lock card says why, and that the code’s One covers another TV', async () => {
@@ -423,8 +427,10 @@ test('the upgrade with the fake store: a trial TV on a One code buys a One, then
     await test.step('B, a trial: "Buy a licence", then the upgrade and One, the focus on the upgrade (two TVs on the code)', async () => {
       await asTrial(b.page, Date.now() + 20 * DAY, states);
       expect(await checkNow(b.page)).toMatchObject({ state: 'trial', seats: 2, household: true, code: { kind: 'one', ones: 1 } });
-      await b.remote.go(b.next, 'licence/actions/2');
-      await b.remote.go(b.next, 'licence/actions/3');
+      // From "Your TVs", where the make left the focus (the third button once the trial's "Buy a licence" is first: step 96k2).
+      await b.remote.expectFocus('licence/actions/2');
+      await b.remote.go('LEFT', 'licence/actions/1');
+      await b.remote.go('LEFT', 'licence/actions/0');
       expect(await text(b.page, 'licence-buy')).toBe(b.words['licence.buy']);
       await b.remote.go('OK', 'licence-buy/offers/0');
       await expect(buy).toHaveAttribute('data-count', '2');
@@ -445,7 +451,9 @@ test('the upgrade with the fake store: a trial TV on a One code buys a One, then
     });
 
     await test.step('B covered: "Upgrade to Home" on the Licence page; the upgrade alone on the Buy screen', async () => {
-      await b.remote.expectFocus('licence/actions/3');
+      // The focus back on the button it bought from, the first (step 96k2).
+      expect(await testIds(b.page, '.licence__buttons [data-testid]')).toEqual(['licence-buy', 'licence-show', 'licence-tvs', 'licence-check', 'licence-close']);
+      await b.remote.expectFocus('licence/actions/0');
       expect(await text(b.page, 'licence-buy')).toBe(b.words['licence.upgrade']);
       await b.page.screenshot({ path: path.join(shots, 'licence-upgrade-en-page.png') });
       await b.remote.go('OK', 'licence-buy/offers/0');

@@ -235,7 +235,7 @@ for (const { locale, tag } of [
         await expect(page.getByTestId('licence-code-screen')).toBeVisible({ timeout: 60_000 });
         const code = (await page.getByTestId('licence-code-value').getAttribute('data-code')) ?? '';
         expect(await text(page, 'licence-code-value')).toBe(groups(code));
-        // ("Show the Lablo code" and "Your TVs" between, steps 73a and 73b1.)
+        // Back on "Your TVs", where the make was; "Check now" and "Close" after it (steps 73a, 73b1 and 96k2).
         await remote.go('OK', 'licence/actions/1');
         await remote.go(next, 'licence/actions/2');
         await remote.go(next, 'licence/actions/3');
