@@ -58,6 +58,7 @@ function setup(options: { readonly noSettings?: boolean } = {}) {
           picture: 'fit',
           clock: false,
           still: null,
+          infoBar: 5,
           buffer: 'fast',
           preview: false,
           captionBg: 'none',

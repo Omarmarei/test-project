@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Timers } from '../live/live-state';
-import { DEFAULT_STILL_HOURS, PROMPT_SECONDS, PROMPT_TICK_MS, SLEEP_MINUTES, STILL_HOURS, createWatchGuard } from './watch-guard';
+import { DEFAULT_STILL_HOURS, PROMPT_SECONDS, PROMPT_TICK_MS, SLEEP_MINUTES, STILL_HOURS, createWatchGuard, nextSleep } from './watch-guard';
 
 /**
  * "Still watching?" and the sleep timer (RELAY step 39c): the two counts, the prompt they end in,
@@ -302,6 +302,18 @@ describe('"Still watching?": waiting for room (RELAY step 39c)', () => {
 });
 
 describe('the sleep timer (RELAY step 39c)', () => {
+  it('steps Off, 30, 60, 90, 120, then Off again, as the Edit panel and a movie\'s button press it (step 96n3, W5)', () => {
+    const seen: (number | null)[] = [];
+    let at: number | null = null;
+    for (let i = 0; i < 6; i += 1) {
+      at = nextSleep(at);
+      seen.push(at);
+    }
+    expect(seen).toEqual([30, 60, 90, 120, null, 30]);
+    // A value not in the list (none is set that way) starts again at the first.
+    expect(nextSleep(45)).toBe(30);
+  });
+
   it('ends on the wall clock after its minutes, asks when the player is open, and is off from then', () => {
     const t = setup(null);
     expect(t.guard.sleep.value).toBeNull();

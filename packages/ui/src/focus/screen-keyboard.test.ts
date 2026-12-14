@@ -631,10 +631,46 @@ describe('keys drawn as icons (RELAY step 58b)', () => {
     }
   });
 
+  it("shows a focused icon key's name on it (step 96n2, W3): one caption, moved with the focus, none on a letter or a word", () => {
+    const r = setup();
+    const captions = (): { at: string; text: string }[] => {
+      const found: { at: string; text: string }[] = [];
+      r.grid.children.forEach((row, i) =>
+        row.children.forEach((key, j) => {
+          for (const child of key.children) if (child.className === 'z-kbd__caption') found.push({ at: `${i},${j}`, text: child.textContent });
+        }),
+      );
+      return found;
+    };
+    // A digit has the focus at the start: no caption.
+    expect(r.focused()).toBe('1');
+    expect(captions()).toEqual([]);
+    // Down to Shift.
+    r.send(40);
+    r.send(40);
+    r.send(40);
+    expect(captions()).toEqual([{ at: '3,0', text: 'Shift' }]);
+    const caption = r.keyAt(3, 0).children[1]!;
+    expect(caption.attributes.get('aria-hidden')).toBe('true');
+    // A letter: none.
+    r.send(39);
+    expect(r.focused()).toBe('z');
+    expect(captions()).toEqual([]);
+    // The row's end: Delete.
+    for (let i = 0; i < 12; i++) r.send(39);
+    const last = r.grid.children[3]!.children.length - 1;
+    expect(captions()).toEqual([{ at: `3,${last}`, text: 'Delete' }]);
+    // Back to a letter, then up a row: none.
+    r.send(37);
+    r.send(38);
+    expect(captions()).toEqual([]);
+  });
+
   it('keeps its icon through a page change and Shift, and other keys have no child', () => {
     const r = setup();
     r.keyAt(3, 0).click();
-    expect(r.keyAt(3, 0).children).toHaveLength(1);
+    // The icon, and the focused key's caption (step 96n2).
+    expect(r.keyAt(3, 0).children).toHaveLength(2);
     expect(r.keyAt(3, 0).attributes.get('aria-pressed')).toBe('true');
     expect(r.keyAt(1, 0).textContent).toBe('Q');
     expect(r.keyAt(1, 0).children).toHaveLength(0);

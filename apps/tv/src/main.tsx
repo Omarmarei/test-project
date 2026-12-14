@@ -1077,6 +1077,7 @@ function showLive(into: Element, language: Language | null, resume: LastChannel 
           picture: made.picture.value,
           clock: made.watchClock.value,
           still: made.stillHours.value,
+          infoBar: made.infoBar.value,
           buffer: memory.bufferMode(),
           preview: memory.preview(),
           captionBg: memory.captionBackground(),
@@ -1096,6 +1097,7 @@ function showLive(into: Element, language: Language | null, resume: LastChannel 
       setClock: (on) => livePlayer().setWatchClock(on),
       // "Still watching?" and the sleep timer (step 39c): the player's; the timer's row reads its signal.
       setStill: (hours) => livePlayer().setStillHours(hours),
+      setInfoBar: (seconds) => livePlayer().setInfoBar(seconds),
       sleep: () => livePlayer().sleep.value,
       setSleep: (minutes) => livePlayer().setSleep(minutes),
       // "Buffering" (step 39d): the profile's, read at the next play.
@@ -1298,6 +1300,9 @@ function showLive(into: Element, language: Language | null, resume: LastChannel 
     // "Still watching?" (step 39c): its hours; the sleep timer lives in the player, for this run only.
     stillHours: memory.stillHours(),
     stillSet: (hours) => memory.setStillHours(hours),
+    // "Info bar stays" (step 96n1): its seconds.
+    infoBar: memory.infoBar(),
+    infoBarSet: (seconds) => memory.setInfoBar(seconds),
     // The Guide key on a channel (step 39a): the guide on the channel's row, over the live screen or the guide.
     toGuide: (under) =>
       guideFromPlayer(
@@ -1322,7 +1327,7 @@ function showLive(into: Element, language: Language | null, resume: LastChannel 
     favourites: { edit: (edit) => dataEngine().editProfile(edit), lists: live.lists, changed: () => live.listsChanged(), platform },
     // The info bar's pencil (step 36c): settings.js's "Edit channel" over the player.
     editChannel: {
-      open: (item, closed, stop) => settings.use((file) => file.settings.channel.openOver(item, closed, stop)),
+      open: (item, closed, stop, streamInfo, sleep) => settings.use((file) => file.settings.channel.openOver(item, closed, stop, streamInfo, sleep)),
       close: () => settings.loaded.value?.settings.channel.close(),
     },
     kids,

@@ -40,6 +40,7 @@
 }
 
 .z-kbd__key {
+  position: relative;
   flex-basis: 0;
   flex-shrink: 1;
   min-width: 0;
@@ -81,4 +82,32 @@
   border-color: var(--color-focus-ring);
   background: var(--color-focus);
   color: var(--color-on-focus);
+}
+
+/*
+ * The focused icon key's name (step 96n2, W3): above it, as the keyboard sits on the screen's
+ * bottom edge, on an opaque plate over the row above (later keys paint over earlier ones). The
+ * plate is the page's ground, ringed, so it does not read as one more key. Not mirrored: the
+ * keyboard is dir="ltr" inside an Arabic page, which matched both of rtlcss's rules (left and
+ * right 50 %) and pushed the name off the key (leg 601's shot).
+ */
+/* rtl:ignore */
+.z-kbd__caption {
+  position: absolute;
+  bottom: 100%;
+  left: 50%;
+  z-index: 1;
+  margin-bottom: var(--space-2);
+  padding: var(--space-1) var(--space-4);
+  border: 2px solid var(--color-border);
+  border-radius: var(--radius-pill);
+  background: var(--color-bg);
+  /* The page's text: the focused key turns --color-text to the on-focus colour (tokens.css). */
+  color: var(--color-text-page);
+  font-size: var(--font-size-label);
+  line-height: var(--line-height-label);
+  font-weight: var(--font-weight-bold);
+  white-space: nowrap;
+  transform: translateX(-50%);
+  pointer-events: none;
 }

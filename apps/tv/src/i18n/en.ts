@@ -471,8 +471,11 @@ export const EN = {
   'favourites.create': 'Create list',
   'favourites.full': 'This list is full.',
   'favourites.refused': "Couldn't make the list.",
-  // The info bar's pencil and its panel, and Settings › "Channels" (step 36c).
-  'player.editChannel': 'Edit channel',
+  // The info bar's pencil, with its word (steps 36c, 96n2); its panel's title, "Edit channel", is settings.js's.
+  'player.edit': 'Edit',
+  // The sleep timer over the player (step 96n3, W5): the Edit panel's row and a movie's button; on the bar's head while it runs ({time}: "42 min", "1 h 20 min").
+  'player.sleep': 'Sleep timer',
+  'player.sleepLeft': 'Stops in {time}',
   // A catch-up's seek bar and end (RELAY step 25d).
   'player.paused': 'Paused',
   'player.position': 'Position in the programme',

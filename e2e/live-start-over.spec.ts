@@ -16,7 +16,7 @@ import { RemoteDriver } from './remote-driver';
  * Start over (RELAY step 66c) by keys, in English and Arabic, after onboarding adds the mock
  * provider's Xtream login, on the real clock (the mock's guide and archive cover now):
  * - **The live info bar:** on "Lablo Test 1 SMPTE" (101, seven days of archive) "Start over"
- *   sits at the end of the programme's line, the seventh button after the row's six. OK on it
+ *   sits at the end of the programme's line, the button after the row's five. OK on it
  *   plays the programme on air from the archive: the mock is asked for the programme's own
  *   start (`X-Mock-Archive-Start`), and the bar of the catch-up has no "Start over". On "Lablo
  *   Test FR - Mire" (110, no archive) there is none.
@@ -95,7 +95,7 @@ test.describe('start over (RELAY step 66c)', () => {
     const words = locale === 'ar-SA' ? AR : EN;
     const next = dir === 'ltr' ? 'RIGHT' : 'LEFT';
 
-    test(`the live info bar's "Start over" at the end of the programme's line, the seventh button (${locale})`, async ({ page }) => {
+    test(`the live info bar's "Start over" at the end of the programme's line, the last button (${locale})`, async ({ page }) => {
       test.setTimeout(90_000);
       const errors = trackErrors(page);
       const remote = new RemoteDriver(page);
@@ -108,9 +108,9 @@ test.describe('start over (RELAY step 66c)', () => {
       const button = page.getByTestId('player-start-over');
       await expect(button).toBeVisible();
       expect(await text(page, 'player-start-over')).toBe(words['player.startOver']);
-      // On the programme's line, at its end: right in English, left in Arabic; the row of six below it.
+      // On the programme's line, at its end: right in English, left in Arabic; the row of five below it.
       await expect(page.getByTestId('player-now').getByTestId('player-start-over')).toHaveCount(1);
-      await expect(page.locator('.player__actions .z-button')).toHaveCount(6);
+      await expect(page.locator('.player__actions .z-button')).toHaveCount(5);
       const slot = await edges(page, '[data-testid=player-start-over]');
       const title = await edges(page, '[data-testid=player-now] .player__title');
       const row = await edges(page, '.player__actions');
@@ -122,11 +122,11 @@ test.describe('start over (RELAY step 66c)', () => {
       expect(slot.right).toBeLessThanOrEqual(bar.right);
       await page.screenshot({ path: path.join(SHOTS, `live-start-over-bar-${locale === 'ar-SA' ? 'ar' : 'en'}.png`), animations: 'disabled' });
 
-      // The seventh button: past the pencil.
-      for (let i = 2; i <= 6; i += 1) await remote.go(next, `player/actions/${i}`);
+      // The last button: past "Edit".
+      for (let i = 2; i <= 5; i += 1) await remote.go(next, `player/actions/${i}`);
       await expect(button).toHaveAttribute('data-state', 'focused');
       await remote.press(next);
-      await remote.expectFocus('player/actions/6');
+      await remote.expectFocus('player/actions/5');
 
       // OK: the programme on air from the archive, from its start.
       const asked = answers.length;
@@ -140,7 +140,7 @@ test.describe('start over (RELAY step 66c)', () => {
       await expectArchiveFrom(asked, start);
       // The catch-up's bar: no "Start over", the six buttons.
       await expect(button).toHaveCount(0);
-      await expect(page.locator('.player__actions .z-button')).toHaveCount(6);
+      await expect(page.locator('.player__actions .z-button')).toHaveCount(5);
       await page.screenshot({ path: path.join(SHOTS, `live-start-over-playing-${locale === 'ar-SA' ? 'ar' : 'en'}.png`), animations: 'disabled' });
 
       // A channel without catch-up: its programme on air shows, with no "Start over".
@@ -151,9 +151,9 @@ test.describe('start over (RELAY step 66c)', () => {
       await expect(page.getByTestId('player-now')).toBeVisible();
       await expect(player).toHaveAttribute('data-archive', '');
       await expect(button).toHaveCount(0);
-      for (let i = 1; i <= 5; i += 1) await remote.go(next, `player/actions/${i}`);
+      for (let i = 1; i <= 4; i += 1) await remote.go(next, `player/actions/${i}`);
       await remote.press(next);
-      await remote.expectFocus('player/actions/5');
+      await remote.expectFocus('player/actions/4');
       expect(errors).toEqual([]);
     });
 

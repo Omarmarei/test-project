@@ -106,15 +106,15 @@ for (const { locale, tag } of [
 
     await test.step('"Accessibility" last in Settings › "Player"; its page holds the two subtitle rows: defaults, nothing kept', async () => {
       await toPlayer();
-      for (let i = 1; i <= 9; i += 1) await remote.go('DOWN', `player-settings/rows/${i}`);
-      await expect(page.locator('[data-testid=player-settings] [role=menu]')).toHaveAttribute('data-count', '10');
+      for (let i = 1; i <= 10; i += 1) await remote.go('DOWN', `player-settings/rows/${i}`);
+      await expect(page.locator('[data-testid=player-settings] [role=menu]')).toHaveAttribute('data-count', '11');
       expect(await text(page, '[data-testid=player-settings-access] .settings__name')).toBe(words['playerSettings.access']);
       expect(await text(page, '[data-testid=player-settings-access] .settings__hint')).toBe(words['playerSettings.accessHint']);
       await expectInSafeArea(row('access'));
       for (const name of ['captionBg', 'captionColor', 'largeText']) await expect(row(name)).toHaveCount(0);
       // The arrows move nothing on it.
       await remote.press(next);
-      await remote.expectFocus('player-settings/rows/9');
+      await remote.expectFocus('player-settings/rows/10');
       await page.screenshot({ path: path.join(SHOTS, `access-row-${tag}.png`), animations: 'disabled' });
       await remote.go('OK', 'player-access/rows/0');
       await expect(page.getByTestId('player-settings')).toHaveCount(0);
@@ -134,7 +134,7 @@ for (const { locale, tag } of [
       await expect.poll(() => storedOptions(page)).toBeNull();
       await expect(page.locator('html')).not.toHaveAttribute('data-large-text', 'on');
       // Back comes back to its row, and OK opens the page again at its first row.
-      await remote.go('BACK', 'player-settings/rows/9');
+      await remote.go('BACK', 'player-settings/rows/10');
       await remote.go('OK', 'player-access/rows/0');
     });
 
@@ -159,7 +159,7 @@ for (const { locale, tag } of [
     });
 
     await test.step('"Larger text" from Appearance (step 96d): the root marked, kept, and Accessibility, Player, Settings and the live screen still fit', async () => {
-      await remote.go('BACK', 'player-settings/rows/9');
+      await remote.go('BACK', 'player-settings/rows/10');
       await remote.go('BACK', settingsRow('player'));
       await remote.go('DOWN', settingsRow('appearance'));
       await remote.go('OK', 'appearance/rows/0');
@@ -174,16 +174,16 @@ for (const { locale, tag } of [
       await remote.go('BACK', settingsRow('appearance'));
       await remote.go('UP', settingsRow('player'));
       await remote.go('OK', 'player-settings/rows/0');
-      for (let i = 1; i <= 9; i += 1) await remote.go('DOWN', `player-settings/rows/${i}`);
+      for (let i = 1; i <= 10; i += 1) await remote.go('DOWN', `player-settings/rows/${i}`);
       await remote.go('OK', 'player-access/rows/0');
       for (const name of ['captionBg', 'captionColor']) await expectInSafeArea(row(name));
       expect(await spilled(page, '[data-testid=player-access]')).toEqual([]);
       await page.screenshot({ path: path.join(SHOTS, `large-text-access-page-${tag}.png`), animations: 'disabled' });
-      await remote.go('BACK', 'player-settings/rows/9');
+      await remote.go('BACK', 'player-settings/rows/10');
       await expectInSafeArea(row('access'));
       expect(await spilled(page, '[data-testid=player-settings]')).toEqual([]);
       await page.screenshot({ path: path.join(SHOTS, `large-text-access-row-${tag}.png`), animations: 'disabled' });
-      for (let i = 8; i >= 0; i -= 1) await remote.go('UP', `player-settings/rows/${i}`);
+      for (let i = 9; i >= 0; i -= 1) await remote.go('UP', `player-settings/rows/${i}`);
       for (const name of ['audio', 'subtitles', 'size']) await expectInSafeArea(row(name));
       expect(await spilled(page, '[data-testid=player-settings]')).toEqual([]);
       await page.screenshot({ path: path.join(SHOTS, `large-text-player-settings-${tag}.png`), animations: 'disabled' });

@@ -51,6 +51,7 @@ function page(values: PlayerShown, modes: readonly PictureMode[] = ['fit', 'zoom
     picture: signal(values.picture),
     clock: signal(values.clock),
     still: signal(values.still),
+    infoBar: signal(values.infoBar),
     buffer: signal(values.buffer),
     preview: signal(values.preview),
     captionBg: signal(values.captionBg),
@@ -68,7 +69,7 @@ function page(values: PlayerShown, modes: readonly PictureMode[] = ['fit', 'zoom
   };
 }
 
-const START: PlayerShown = { audio: null, subtitles: null, size: 'm', picture: 'fit', clock: false, still: 4, sleep: null, buffer: 'fast', preview: true, captionBg: 'dark', captionColor: 'white', largeText: false, theme: 'dark', density: 'normal', logos: 'off', view: 'list', guideDensity: 'normal' };
+const START: PlayerShown = { audio: null, subtitles: null, size: 'm', picture: 'fit', clock: false, still: 4, infoBar: 5, sleep: null, buffer: 'fast', preview: true, captionBg: 'dark', captionColor: 'white', largeText: false, theme: 'dark', density: 'normal', logos: 'off', view: 'list', guideDensity: 'normal' };
 /** 21:30 on 2026-11-24 in the test's zone (the catalogs' times are the locale's). */
 const UNTIL = new Date(2026, 10, 24, 21, 30).getTime();
 const SLEEPING: SleepTimer = { minutes: 60, until: UNTIL };
@@ -115,6 +116,14 @@ describe('Settings › "Player" as drawn (RELAY step 38d3)', () => {
     expect(playerRowText(ar, 'sleep', { ...START, sleep: { minutes: 120, until: UNTIL } }).value).toBe(`${ar.number(120)} دقيقةً`);
   });
 
+  it('names "Info bar stays" with its seconds and a line, in English and Arabic (step 96n1, W4)', () => {
+    expect(playerRowText(en, 'infoBar', START)).toEqual({ name: 'Info bar stays', value: '5 seconds', hint: 'How long the info bar stays after the last button press' });
+    expect([10, 30].map((infoBar) => playerRowText(en, 'infoBar', { ...START, infoBar }).value)).toEqual(['10 seconds', '30 seconds']);
+    // Arabic: the plural for five and ten, the singular-accusative form for thirty.
+    expect(playerRowText(ar, 'infoBar', START)).toEqual({ name: 'مدة ظهور شريط المعلومات', value: `${ar.number(5)} ثوانٍ`, hint: 'المدة التي يبقى فيها شريط المعلومات ظاهرًا بعد آخر ضغطة زر' });
+    expect(playerRowText(ar, 'infoBar', { ...START, infoBar: 30 }).value).toBe(`${ar.number(30)} ثانيةً`);
+  });
+
   it('names "Buffering" with its value, and a line that says what the value does (step 39d)', () => {
     expect(playerRowText(en, 'buffer', START)).toEqual({ name: 'Buffering', value: 'Fast start', hint: 'Playback starts sooner, and a stalled stream reconnects quickly' });
     expect(playerRowText(en, 'buffer', { ...START, buffer: 'stable' })).toEqual({ name: 'Buffering', value: 'Stable', hint: 'For slow providers: waits longer before it reconnects, and may start later' });
@@ -158,11 +167,11 @@ describe('Settings › "Player" as drawn (RELAY step 38d3)', () => {
     const asked: number[] = [];
     const root = PlayerSettingsView({
       i18n: en,
-      page: page({ audio: 'ar', subtitles: null, size: 'l', picture: '4:3', clock: true, still: 6, sleep: SLEEPING, buffer: 'stable', preview: true, captionBg: 'dark', captionColor: 'white', largeText: false, theme: 'dark', density: 'normal', logos: 'off', view: 'list', guideDensity: 'normal' }, ['fit', 'stretch', '4:3']),
+      page: page({ audio: 'ar', subtitles: null, size: 'l', picture: '4:3', clock: true, still: 6, infoBar: 10, sleep: SLEEPING, buffer: 'stable', preview: true, captionBg: 'dark', captionColor: 'white', largeText: false, theme: 'dark', density: 'normal', logos: 'off', view: 'list', guideDensity: 'normal' }, ['fit', 'stretch', '4:3']),
       item: (i) => (asked.push(i), i === 1 ? focused : idle),
     });
     expect(asked).toEqual([0, 1, 2, 3, 4, 5, 6]);
-    expect(walk(root).find((v) => propsOf(v)['role'] === 'menu')?.props).toMatchObject({ 'data-top': 0, 'data-count': 10 });
+    expect(walk(root).find((v) => propsOf(v)['role'] === 'menu')?.props).toMatchObject({ 'data-top': 0, 'data-count': 11 });
     expect(byTestId(root, 'player-settings-buffer')).toEqual([]);
     expect(propsOf(byTestId(root, 'player-settings')[0])['data-modes']).toBe('fit stretch 4:3');
     const rows = ['audio', 'subtitles', 'size', 'picture', 'clock', 'still', 'sleep'].map((row) => propsOf(byTestId(root, `player-settings-${row}`)[0]));
@@ -190,7 +199,7 @@ describe('Settings › "Player" as drawn (RELAY step 38d3)', () => {
     const asked: number[] = [];
     const root = PlayerSettingsView({ i18n: ar, page: page({ ...START, buffer: 'stable' }), item: (i) => (asked.push(i), i === 7 ? focused : idle), top: 1 });
     expect(asked).toEqual([1, 2, 3, 4, 5, 6, 7]);
-    expect(walk(root).find((v) => propsOf(v)['role'] === 'menu')?.props).toMatchObject({ 'data-top': 1, 'data-count': 10 });
+    expect(walk(root).find((v) => propsOf(v)['role'] === 'menu')?.props).toMatchObject({ 'data-top': 1, 'data-count': 11 });
     expect(byTestId(root, 'player-settings-audio')).toEqual([]);
     const row = propsOf(byTestId(root, 'player-settings-buffer')[0]);
     expect(row).toMatchObject({ 'data-value': 'stable', 'data-state': 'focused' });
@@ -213,17 +222,29 @@ describe('Settings › "Player" as drawn (RELAY step 38d3)', () => {
     expect(textOf(byTestId(off, 'player-settings-preview-value')[0])).toBe('متوقفة');
   });
 
+  it('draws "Info bar stays" tenth, its value as stored: the seconds (step 96n1, W4)', () => {
+    const asked: number[] = [];
+    const root = PlayerSettingsView({ i18n: en, page: page({ ...START, infoBar: 30 }), item: (i) => (asked.push(i), i === 9 ? focused : idle), top: 3 });
+    expect(asked).toEqual([3, 4, 5, 6, 7, 8, 9]);
+    const row = propsOf(byTestId(root, 'player-settings-infoBar')[0]);
+    expect(row).toMatchObject({ role: 'menuitem', 'data-value': '30', 'data-state': 'focused' });
+    expect(textOf(byTestId(root, 'player-settings-infoBar')[0])).toBe('Info bar stays30 secondsHow long the info bar stays after the last button press');
+    expect(textOf(byTestId(root, 'player-settings-infoBar-value')[0])).toBe('30 seconds');
+    const five = PlayerSettingsView({ i18n: ar, page: page(START), item: () => idle, top: 3 });
+    expect(propsOf(byTestId(five, 'player-settings-infoBar')[0])['data-value']).toBe('5');
+  });
+
   it('draws "Accessibility" last as the settings list draws its rows: its name and what its page holds, no value (step 55)', () => {
     const asked: number[] = [];
-    const root = PlayerSettingsView({ i18n: en, page: page(START), item: (i) => (asked.push(i), i === 9 ? focused : idle), top: 3 });
-    expect(asked).toEqual([3, 4, 5, 6, 7, 8, 9]);
+    const root = PlayerSettingsView({ i18n: en, page: page(START), item: (i) => (asked.push(i), i === 10 ? focused : idle), top: 4 });
+    expect(asked).toEqual([4, 5, 6, 7, 8, 9, 10]);
     const row = byTestId(root, 'player-settings-access')[0];
     expect(propsOf(row)).toMatchObject({ class: 'settings__row is-focused', role: 'menuitem', 'data-state': 'focused' });
     expect(propsOf(row)['data-value']).toBeUndefined();
     expect(textOf(row)).toBe('AccessibilitySubtitle background and colour (Larger text is in Appearance)');
     // Step 43's rows are not on this page any more.
     for (const name of ['captionBg', 'captionColor', 'largeText']) expect(byTestId(root, `player-settings-${name}`)).toEqual([]);
-    const arabic = PlayerSettingsView({ i18n: ar, page: page(START), item: () => idle, top: 3 });
+    const arabic = PlayerSettingsView({ i18n: ar, page: page(START), item: () => idle, top: 4 });
     expect(textOf(byTestId(arabic, 'player-settings-access')[0])).toBe('إمكانية الوصولخلفية الترجمة ولونها (النص الأكبر في المظهر)');
   });
 

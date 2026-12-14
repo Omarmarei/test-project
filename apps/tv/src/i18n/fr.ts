@@ -433,6 +433,9 @@ export const FR: Readonly<Record<MessageKey, string>> = {
   'favourites.full': 'Cette liste est pleine.',
   'favourites.refused': 'Impossible de créer la liste.',
   'player.editChannel': 'Modifier la chaîne',
+  'player.edit': 'Modifier',
+  'player.sleep': 'Minuterie de veille',
+  'player.sleepLeft': 'Arrêt dans {time}',
   'player.paused': 'En pause',
   'player.position': "Position dans l'émission",
   'player.aired': 'Diffusion à {time}',
@@ -939,7 +942,7 @@ export const FR: Readonly<Record<MessageKey, string>> = {
   'settings.parentalHint': "Votre NIP, et les groupes et chaînes qu'il verrouille",
 
   'settings.player': 'Lecteur',
-  'settings.playerHint': 'Langues, sous-titres, image, horloge, veille et mémoire tampon',
+  'settings.playerHint': "Langues, sous-titres, image, barre d'info, horloge, veille et mémoire tampon",
   'playerSettings.audio': 'Langue audio',
   'playerSettings.audioHint': 'Lue en priorité quand une chaîne ou un film en propose plusieurs',
   'playerSettings.app': "Comme l'application",
@@ -959,6 +962,9 @@ export const FR: Readonly<Record<MessageKey, string>> = {
   'playerSettings.sleep': 'Minuterie de veille',
   'playerSettings.sleepHint': 'Arrête la lecture après ce délai',
   'playerSettings.sleepUntil': 'Arrête la lecture à {time}',
+  'playerSettings.infoBar': "Durée de la barre d'info",
+  'playerSettings.infoBarHint': "Temps d'affichage de la barre d'info après la dernière touche",
+  'playerSettings.infoBarFor': '{n, plural, one {# seconde} many {# de secondes} other {# secondes}}',
   'playerSettings.sleepOff': 'Désactivée',
   'playerSettings.sleepFor': '{n, plural, one {# minute} many {# de minutes} other {# minutes}}',
 

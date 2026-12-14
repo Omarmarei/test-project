@@ -125,11 +125,25 @@ describe('design tokens', () => {
 
   it('declares every theme colour again in each theme, as #rrggbb, and no picture colour (step 82a1)', () => {
     const colours = themeColours();
-    expect(colours).toHaveLength(30);
+    expect(colours).toHaveLength(31);
     for (const theme of THEMES) {
       const tokens = themeTokens(theme);
       for (const name of colours) expect([theme, name, tokens.get(name)]).toEqual([theme, name, expect.stringMatching(/^#[0-9a-f]{6}$/i)]);
       if (theme !== 'dark') expect([theme, [...themeBlock(theme).keys()].sort()]).toEqual([theme, [...colours].sort()]);
+    }
+  });
+
+  it("keeps the page's text colour for text inside a focused element that sits on the page (step 96n2)", () => {
+    // --color-text-page is --color-text in every theme, and the focused element's block leaves it
+    // alone, so an icon button's caption (on its own plate under the teal fill) stays readable.
+    for (const theme of THEMES) {
+      const tokens = themeTokens(theme);
+      expect([theme, tokens.get('--color-text-page')]).toEqual([theme, tokens.get('--color-text')]);
+    }
+    for (const file of ['packages/ui/src/components/Button.css', 'packages/ui/src/components/ScreenKeyboard.css']) {
+      const code = readFileSync(path.join(repo, file), 'utf8');
+      const caption = /__caption\s*\{([^}]*)\}/.exec(code)?.[1] ?? '';
+      expect([file, /\bcolor:\s*var\(--color-text-page\)/.test(caption)]).toEqual([file, true]);
     }
   });
 

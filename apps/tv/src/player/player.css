@@ -353,9 +353,10 @@ html[data-preview='on'] .player-stage {
 }
 
 /*
- * Ramadan's Iftar or Suhoor countdown (step 69f1) and the Hijri date (step 69f2): before the clock,
- * in that order; the channel's name gives them room.
+ * The sleep timer's time left (step 96n3), Ramadan's Iftar or Suhoor countdown (step 69f1) and the
+ * Hijri date (step 69f2): before the clock, in that order; the channel's name gives them room.
  */
+.player__sleep,
 .player__countdown,
 .player__hijri {
   flex: none;

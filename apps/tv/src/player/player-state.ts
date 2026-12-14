@@ -21,15 +21,16 @@ import type { StreamInfoPanel } from './stream-info';
 import { createStreamInfo } from './stream-info';
 import type { SubtitleSize, TrackMenu, TrackSection } from './track-menu';
 import { createTrackMenu } from './track-menu';
-import type { SleepTimer, StillPrompt, StillReason } from './watch-guard';
-import { DEFAULT_STILL_HOURS, createWatchGuard } from './watch-guard';
+import type { SleepControl, SleepTimer, StillPrompt, StillReason } from './watch-guard';
+import { DEFAULT_STILL_HOURS, createWatchGuard, nextSleep } from './watch-guard';
+import { asInfoBar } from './info-bar';
 
 /**
  * The player (RELAY step 20a, architecture.md §2 "Zapping"): the full-screen route that OK on a
  * channel of the live screen opens. It is a screen on the live screen's navigator:
  *
- *   actions  (the info bar's buttons: "Previous channel", "Audio and subtitles", "Stream info",
- *            "Picture", "Favourites", "Edit channel")
+ *   actions  (the info bar's buttons: "Previous channel", "Audio and subtitles", "Picture",
+ *            "Favourites", "Edit"; a movie's: "Audio and subtitles", "Stream info", "Picture")
  *   card     (the error card's "Try again" and "Channels", only once the player gave up)
  *
  * - **Zapping:** CH+/CH− and UP/DOWN move through the list the live screen showed, wrapping at
@@ -38,10 +39,12 @@ import { DEFAULT_STILL_HOURS, createWatchGuard } from './watch-guard';
  * - **Number entry:** digits collect for `DIGITS_MS` (OK ends it early, Back cancels it), then the
  *   channel with that number opens, or a note says no channel has it.
  * - **Previous channel:** PRE-CH, or the info bar's button: the channel watched before this one.
- * - **The info bar** shows on open, on a zap and on INFO, and hides `INFO_MS` after the last key
- *   once the stream has a picture. The error card keeps it up.
+ * - **The info bar** shows on open, on a zap and on INFO, and hides "Info bar stays"'s seconds
+ *   (step 96n1; 5 until set) after the last key once the stream has a picture. The error
+ *   card keeps it up.
  * - **Back** (or STOP) closes the player: playback stops, and the live list's focus goes to the
- *   channel that played. Back during number entry only cancels the entry.
+ *   channel that played. Back during number entry only cancels the entry; Back while the bar is up
+ *   and would hide by itself (a picture playing, step 96n1) only hides it, on a movie too.
  * - **The Guide key** (step 39a): on a channel, the player closes as Back does when the app says
  *   the key acts over the screen it opened on (`toGuide`), and the app then shows the guide on
  *   the channel's row. A movie takes it and does nothing.
@@ -58,8 +61,9 @@ import { DEFAULT_STILL_HOURS, createWatchGuard } from './watch-guard';
  *   list doesn't have yet (the profile's), plays it at once, and moves to its row once the list
  *   finds it (`locate`). Until then the info bar shows the profile's row, and zapping starts once
  *   the list is in. `tuned` tells the app each channel whose stream opens, with its row.
- * - **The stream info** (step 20c2a, `stream-info.ts`): the info bar's "Stream info" turns the
- *   panel on and off; it stays through zaps and goes when the player closes. Each play asks only
+ * - **The stream info** (step 20c2a, `stream-info.ts`): "Stream info" turns the panel on and off
+ *   (a channel's is the first row of its "Edit" panel since step 96n2, W3; a movie's is on its
+ *   bar); it stays through zaps and goes when the player closes. Each play asks only
  *   for the formats the source's account allows (`outputFormats`).
  * - **The picture** (step 20c2b): the info bar's "Picture" goes round the modes the engine can
  *   show (fit, zoom, stretch, 4:3; no zoom on AVPlay), for every channel from then on. The
@@ -134,8 +138,8 @@ import { DEFAULT_STILL_HOURS, createWatchGuard } from './watch-guard';
  *   the favourites. A movie has no pencil, nor a kids viewer's player (step 81e2, `kids`: Settings
  *   are an adult's). The menu closes with the player, and when a card shows.
  * - **"Start over"** (step 66c): while a channel plays live and its programme on air can be watched
- *   from its start (`startOver`), the info bar has a seventh button, last (`START_OVER_ACTION`),
- *   drawn at the end of the programme's line: the row of six has no room for it. It follows the
+ *   from its start (`startOver`), the info bar has one more button, last (`START_OVER_ACTION`),
+ *   drawn at the end of the programme's line: the row of buttons has no room for it. It follows the
  *   bar's channel (a waiting zap's too), the list's now/next and its minute (`listed`), and goes
  *   while a catch-up plays; the focus on it falls back to the pencil. OK plays the programme from
  *   the archive (`catchup`'s path, so 66b's live edge takes over at the archive's end).
@@ -154,7 +158,7 @@ import { DEFAULT_STILL_HOURS, createWatchGuard } from './watch-guard';
  *   from the target's minute once the keys rest. FF or RIGHT back to now before then leaves it
  *   live with no new play, and so does anything else that drops the waiting seek. While a
  *   catch-up came from live (a hold, a rewind, a play asked for on air), the info bar has "Go
- *   live", a seventh button, last (`GO_LIVE_ACTION`), drawn at the end of the seek bar's row: it
+ *   live", one more button, last (`GO_LIVE_ACTION`), drawn at the end of the seek bar's row: it
  *   plays the bar's channel live.
  * - **Catch-up from live, its edge cases** (step 66f): a catch-up that came from live (asked while
  *   its programme was on air, and every play that carries it on: a seek, a play-on, the run-on, a
@@ -195,7 +199,7 @@ export const DIGITS_MS = 1500;
 export const MAX_DIGITS = 5;
 /** "No channel 57" stays this long. */
 export const MISSING_MS = 2000;
-/** The info bar hides this long after the last key (once the stream shows a picture). */
+/** A hint over the bar stays this long (step 66d); the bar's own time is "Info bar stays" (`DEFAULT_INFO_BAR` until set). */
 export const INFO_MS = 5000;
 /** A catch-up seek happens this long after the last seek key (step 25d): a run of presses makes one. */
 export const SEEK_DELAY_MS = 600;
@@ -401,6 +405,10 @@ export interface PlayerOptions {
   readonly stillHours?: number | null;
   /** Settings › "Player" chose other hours (the app keeps them). */
   readonly stillSet?: (hours: number | null) => void;
+  /** "Info bar stays" (step 96n1, W4): the seconds the bar stays after the last key (the profile's; one of `info-bar.ts`'s `INFO_BAR_SECONDS`, else its default). */
+  readonly infoBar?: number;
+  /** Settings › "Player" chose other seconds (the app keeps them). */
+  readonly infoBarSet?: (seconds: number) => void;
   /**
    * The Guide key on a channel (step 39a), given the id of the screen the player opened over:
    * `null` when the key does nothing there; else what follows once the player has closed onto
@@ -471,8 +479,12 @@ export interface PlayerOptions {
 
 /** "Edit channel" over the player (step 36c): settings.js's menu, which main opens and closes. */
 export interface ChannelEditHost {
-  /** Opens it for `item`; `closed` runs once it closes, `stop` on STOP in it (the player closes). */
-  open(item: CatalogItem, closed: () => void, stop: () => void): void;
+  /**
+   * Opens it for `item`; `closed` runs once it closes, `stop` on STOP in it (the player closes),
+   * `streamInfo` on its "Stream info" row (step 96n2, W3: the panel on or off, after it closed),
+   * `sleep` for its "Sleep timer" row (step 96n3, W5).
+   */
+  open(item: CatalogItem, closed: () => void, stop: () => void, streamInfo: () => void, sleep: SleepControl): void;
   /** Closes it, if it shows (the player closing, or a card). */
   close(): void;
 }
@@ -525,6 +537,10 @@ export interface Player {
   readonly stillHours: ReadonlySignal<number | null>;
   /** Other hours from now on, kept (`stillSet`). */
   setStillHours(hours: number | null): void;
+  /** "Info bar stays" (step 96n1, W4): the seconds the info bar stays after the last key. */
+  readonly infoBar: ReadonlySignal<number>;
+  /** Other seconds from the bar's next showing, kept (`infoBarSet`). */
+  setInfoBar(seconds: number): void;
   /** The sleep timer (step 39c; `null`: off): for the app's run only. */
   readonly sleep: ReadonlySignal<SleepTimer | null>;
   /** Sets the sleep timer to `minutes` from now (`null`: off). */
@@ -628,33 +644,38 @@ export interface Player {
 const IDLE: PlayerStatus = { state: 'idle', session: 0, key: null, container: null, attempt: 0, failure: null, tracks: NO_TRACKS };
 const NO_SUBTITLES: SubtitleView = { feed: null, cues: [] };
 
-/** The info bar's buttons: "Previous channel", "Audio and subtitles", "Stream info", "Picture", "Favourites" and "Edit channel". */
-export const ACTIONS = 6;
+/**
+ * A channel's info bar buttons: "Previous channel", "Audio and subtitles", "Picture", "Favourites"
+ * and "Edit" (step 96n2, W3: "Stream info" moved into Edit's panel).
+ */
+export const ACTIONS = 5;
 /** The info bar's "Audio and subtitles". */
 export const TRACKS_ACTION = 1;
-/** The info bar's "Stream info". */
-export const STATS_ACTION = 2;
 /** The info bar's "Picture" (step 20c2b). */
-export const PICTURE_ACTION = 3;
-/** The info bar's "Favourites" (step 35c): last, so the others keep their places. */
-export const FAVOURITE_ACTION = 4;
-/** The info bar's "Edit channel" (step 36c): last, after the star. */
-export const EDIT_ACTION = 5;
-/** The info bar's "Start over" (step 66c): after the six, while the programme on air can start over; drawn on the programme's line. */
-export const START_OVER_ACTION = 6;
-/** The info bar's "Go live" (step 66e): after the six, while a catch-up came from live; drawn at the end of the seek bar's row. Never with "Start over". */
-export const GO_LIVE_ACTION = 6;
+export const PICTURE_ACTION = 2;
+/** The info bar's "Favourites" (step 35c). */
+export const FAVOURITE_ACTION = 3;
+/** The info bar's "Edit" (step 36c; a word with the pencil since step 96n2): last, after the star. */
+export const EDIT_ACTION = 4;
+/** The info bar's "Start over" (step 66c): after the five, while the programme on air can start over; drawn on the programme's line. */
+export const START_OVER_ACTION = 5;
+/** The info bar's "Go live" (step 66e): after the five, while a catch-up came from live; drawn at the end of the seek bar's row. Never with "Start over". */
+export const GO_LIVE_ACTION = 5;
+/** A movie's "Stream info" (step 26c), its second button. */
+export const MOVIE_STATS_ACTION = 1;
+/** A movie's "Sleep timer" (step 96n3, W5; a channel's is in its Edit panel), its last button. */
+export const MOVIE_SLEEP_ACTION = 3;
 
 /** An info bar button. */
-export type PlayerAction = 'previous' | 'tracks' | 'stats' | 'picture' | 'favourite' | 'edit' | 'startOver' | 'goLive';
-/** A channel's buttons (`ACTIONS` of them, at `TRACKS_ACTION`, `STATS_ACTION`, `PICTURE_ACTION`, `FAVOURITE_ACTION` and `EDIT_ACTION`). */
-export const CHANNEL_ACTIONS: readonly PlayerAction[] = ['previous', 'tracks', 'stats', 'picture', 'favourite', 'edit'];
+export type PlayerAction = 'previous' | 'tracks' | 'stats' | 'picture' | 'sleep' | 'favourite' | 'edit' | 'startOver' | 'goLive';
+/** A channel's buttons (`ACTIONS` of them, at `TRACKS_ACTION`, `PICTURE_ACTION`, `FAVOURITE_ACTION` and `EDIT_ACTION`). */
+export const CHANNEL_ACTIONS: readonly PlayerAction[] = ['previous', 'tracks', 'picture', 'favourite', 'edit'];
 /** A channel's buttons with "Start over" (step 66c), at `START_OVER_ACTION`. */
 const START_OVER_ACTIONS: readonly PlayerAction[] = [...CHANNEL_ACTIONS, 'startOver'];
 /** A channel's buttons with "Go live" (step 66e), at `GO_LIVE_ACTION`. */
 const GO_LIVE_ACTIONS: readonly PlayerAction[] = [...CHANNEL_ACTIONS, 'goLive'];
-/** A movie's (step 26c): no "Previous channel", no "Favourites", no "Edit channel". */
-export const MOVIE_ACTIONS: readonly PlayerAction[] = ['tracks', 'stats', 'picture'];
+/** A movie's (step 26c): no "Previous channel", no "Favourites", no "Edit channel"; "Sleep timer" last (step 96n3, W5: OK steps it). */
+export const MOVIE_ACTIONS: readonly PlayerAction[] = ['tracks', 'stats', 'picture', 'sleep'];
 
 function actionsZone(count: number): ZoneSpec {
   return { kind: 'list', id: 'actions', axis: 'horizontal', count, neighbours: { up: 'seek' } };
@@ -708,6 +729,7 @@ export function createPlayer(options: PlayerOptions): Player {
   const subtitles = signal<SubtitleView>(NO_SUBTITLES);
   const picture = signal<PictureMode>(options.picture ?? 'fit');
   const watchClock = signal(options.watchClock === true);
+  const infoBar = signal(asInfoBar(options.infoBar));
   const archive = signal<ArchiveProgramme | null>(null);
   const position = signal<ArchivePosition | null>(null);
   const behind = signal<number | null>(null);
@@ -867,20 +889,36 @@ export function createPlayer(options: PlayerOptions): Player {
     },
   });
 
-  /** Hides the info bar `INFO_MS` from now, unless the stream is opening, paused, ended or failed. */
+  /** The info bar stays up by itself: the stream is opening, paused, ended or failed, a pause on live holds, or a catch-up was refused (its card). */
+  const barStays = (): boolean => {
+    const state = status.value.state;
+    return refused.value !== null || held !== null || state === 'opening' || state === 'failed' || state === 'paused' || state === 'ended';
+  };
+
+  /** A picture plays (or buffers) with nothing holding the bar up: Back hides the bar first (step 96n1, W4). Not while a row waits for its chunk (`idle`), opens, fails, ends or is paused. */
+  const pictureShows = (): boolean => {
+    const state = status.value.state;
+    return refused.value === null && held === null && (state === 'playing' || state === 'buffering');
+  };
+
+  /** Hides the info bar (the timer, Back on a playing picture: step 96n1); hidden, a catch-up's keys are the seek bar's again. */
+  const hideInfo = (): void => {
+    infoTimer = clear(infoTimer);
+    info.value = false;
+    focusSeek();
+  };
+
+  /** Hides the info bar "Info bar stays"'s seconds from now, unless it stays by itself (`barStays`). */
   const armInfo = (): void => {
     infoTimer = clear(infoTimer);
     infoTimer = timers.set(() => {
       infoTimer = null;
-      const state = status.value.state;
-      if (refused.value !== null || held !== null || state === 'opening' || state === 'failed' || state === 'paused' || state === 'ended') {
+      if (barStays()) {
         armInfo();
         return;
       }
-      info.value = false;
-      // Hidden, a catch-up's keys are the seek bar's again.
-      focusSeek();
-    }, INFO_MS);
+      hideInfo();
+    }, infoBar.value * 1000);
   };
 
   /** Shows the info bar and arms its timer; never under "Still watching?" (step 39c), which has the screen to itself. */
@@ -1850,11 +1888,18 @@ export function createPlayer(options: PlayerOptions): Player {
     if (favourites !== null && row !== null && menuRoom()) favourites.show(row.item);
   };
 
+  /** The sleep timer's next value (step 96n3, W5): a movie's button and the Edit panel's row step it Off, 30, 60, 90, 120, Off. */
+  const stepSleep = (): void => {
+    const set = guard.sleep.peek();
+    guard.setSleep(nextSleep(set === null ? null : set.minutes));
+  };
+  const sleepControl: SleepControl = { timer: guard.sleep, step: stepSleep };
+
   /** "Edit channel" (step 36c) for the channel on the bar; the info bar makes room for it. */
   const openEdit = (): void => {
     const row = rowAt(target.value);
     const edit = options.editChannel;
-    if (edit !== undefined && row !== null && menuRoom()) edit.open(row.item, barAgain, () => close());
+    if (edit !== undefined && row !== null && menuRoom()) edit.open(row.item, barAgain, () => close(), () => streamInfo.toggle(), sleepControl);
   };
 
   /** The menus over the player go (a card shows, or the player closes): their screens are on top of its own. */
@@ -2082,6 +2127,8 @@ export function createPlayer(options: PlayerOptions): Player {
         return true;
       case 'BACK':
         if (entry.value !== null) cancelEntry();
+        // Step 96n1 (W4): a bar that would hide by itself goes first; a second Back leaves. "Connecting…", a card or a hold leave at once.
+        else if (info.value && pictureShows()) hideInfo();
         // A live stream may go on in the live list's box (step 67c).
         else close(true);
         return true;
@@ -2125,6 +2172,7 @@ export function createPlayer(options: PlayerOptions): Player {
     if (action === 'tracks') openMenu('audio');
     else if (action === 'stats') streamInfo.toggle();
     else if (action === 'picture') nextMode();
+    else if (action === 'sleep') stepSleep();
     else if (action === 'previous') previousChannel();
     else if (action === 'favourite') openFavourites();
     else if (action === 'edit') openEdit();
@@ -2208,7 +2256,7 @@ export function createPlayer(options: PlayerOptions): Player {
           if ((open.value || previewOpened) && controller !== null) controller.checkBlocklist();
         });
 
-  // "Start over" (step 66c): a channel's bar has its seventh button while the programme on air on
+  // "Start over" (step 66c): a channel's bar has one more button, last, while the programme on air on
   // the bar's channel can start over. It follows the bar's row, live or catch-up, and the list.
   // "Go live" (step 66e) takes the place while the catch-up came from live.
   const stopSlot = effect(() => {
@@ -2252,6 +2300,12 @@ export function createPlayer(options: PlayerOptions): Player {
       if (hours === guard.hours.value) return;
       guard.setHours(hours);
       if (options.stillSet !== undefined) options.stillSet(hours);
+    },
+    infoBar,
+    setInfoBar(seconds: number): void {
+      if (seconds === infoBar.value || asInfoBar(seconds) !== seconds) return;
+      infoBar.value = seconds;
+      if (options.infoBarSet !== undefined) options.infoBarSet(seconds);
     },
     sleep: guard.sleep,
     setSleep: (minutes) => guard.setSleep(minutes),

@@ -94,13 +94,15 @@ async function expectInSafeArea(page: Page, testId: string): Promise<void> {
   expect(box!.y + box!.height).toBeLessThanOrEqual(SAFE.bottom);
 }
 
-/** From the player's first button: along the info bar to the pencil, then OK. */
+/** From the player's first button: along the info bar to "Edit", then OK, then down to Rename (under "Stream info", step 96n2, and "Sleep timer", step 96n3). */
 async function openPencil(remote: RemoteDriver, next: 'LEFT' | 'RIGHT'): Promise<void> {
   // With no channel before, the bar opens on its second button (step 96b).
   await remote.expectFocus('player/actions/1');
-  for (let i = 2; i <= 5; i += 1) await remote.go(next, `player/actions/${i}`);
+  for (let i = 2; i <= 4; i += 1) await remote.go(next, `player/actions/${i}`);
   await remote.go('OK', 'channel-edit/actions/0');
   await expect(remote.page.getByTestId('channel-edit')).toHaveAttribute('data-pending', '0');
+  await remote.go('DOWN', 'channel-edit/actions/1');
+  await remote.go('DOWN', 'channel-edit/actions/2');
 }
 
 /** From the list's first row: the header's "Settings", then the "Channels" row (`row`'s words). */
@@ -138,21 +140,31 @@ for (const locale of ['en-US', 'ar-SA'] as const) {
         // With no channel before, the bar opens on its second button (step 96b).
         await remote.go('OK', 'player/actions/1');
         await expect(player).toHaveAttribute('data-playing', '0');
-        for (let i = 2; i <= 5; i += 1) await remote.go(next, `player/actions/${i}`);
-        // An icon button: its name for screen readers. The six buttons fit the bar in en and ar.
-        await expect(page.getByTestId('player-edit')).toHaveAttribute('aria-label', words['player.editChannel']);
+        for (let i = 2; i <= 4; i += 1) await remote.go(next, `player/actions/${i}`);
+        // The pencil with its word (step 96n2, W3). The five buttons fit the bar in en and ar.
+        expect(await text(page, 'player-edit')).toBe(words['player.edit']);
+        await expect(page.getByTestId('player-edit')).not.toHaveAttribute('aria-label');
         await expectInSafeArea(page, 'player-edit');
+        await expect(page.getByTestId('player-stats')).toHaveCount(0);
         await remote.go('OK', 'channel-edit/actions/0');
         const panel = page.getByTestId('channel-edit');
         await expect(panel).toHaveAttribute('data-pending', '0');
         await expect(panel).toHaveAttribute('data-over', 'true');
         expect(await text(page, 'channel-edit-name')).toBe('Lablo Test 1 SMPTE');
-        expect(await actions(page)).toEqual(['rename', 'number', 'hide', 'cancel']);
+        // "Stream info" first (step 96n2), then "Sleep timer" (step 96n3), a line between them and the channel's rows.
+        expect(await actions(page)).toEqual(['info', 'sleep', 'rename', 'number', 'hide', 'cancel']);
+        expect(await text(page, 'channel-edit-info')).toBe(words['player.streamInfo']);
+        expect(await text(page, 'channel-edit-sleep')).toBe(`${words['player.sleep']}${words['playerSettings.sleepOff']}`);
+        await expect(page.getByTestId('channel-edit-sleep')).toHaveAttribute('data-minutes', 'off');
+        await expect(page.getByTestId('channel-edit-sleep')).not.toHaveClass(/channel-edit__split/);
+        await expect(page.getByTestId('channel-edit-rename')).toHaveClass(/channel-edit__split/);
         expect(await text(page, 'channel-edit-rename')).toBe(words['groups.rename']);
         // The info bar makes room; the picture stays in view (the page over the stage is transparent).
         await expect(page.getByTestId('player-bar')).toHaveCount(0);
         await expectInSafeArea(page, 'channel-edit');
         await shoot(page, `channel-edit-panel-${tag}`);
+        await remote.go('DOWN', 'channel-edit/actions/1');
+        await remote.go('DOWN', 'channel-edit/actions/2');
         await remote.go('OK', 'channel-rename/field/0');
         const field = page.locator('#channel-name');
         await expect(field).toHaveValue('Lablo Test 1 SMPTE');
@@ -164,7 +176,7 @@ for (const locale of ['en-US', 'ar-SA'] as const) {
         await expect(page.getByTestId('channel-edit-over')).toHaveAttribute('data-editing', '');
         await remote.expectFocus('channel-rename/actions/0');
         await shoot(page, `channel-edit-rename-${tag}`);
-        await remote.go('OK', 'player/actions/5');
+        await remote.go('OK', 'player/actions/4');
         await expect.poll(() => text(page, 'player-name')).toBe(renamed);
         expect(await text(page, 'player-number')).toBe('1');
       });
@@ -173,9 +185,9 @@ for (const locale of ['en-US', 'ar-SA'] as const) {
         await remote.go('OK', 'channel-edit/actions/0');
         await expect(page.getByTestId('channel-edit')).toHaveAttribute('data-pending', '0');
         // Changed: "Undo my changes" now.
-        expect(await actions(page)).toEqual(['rename', 'number', 'hide', 'reset', 'cancel']);
+        expect(await actions(page)).toEqual(['info', 'sleep', 'rename', 'number', 'hide', 'reset', 'cancel']);
         expect(await text(page, 'channel-edit-name')).toBe(renamed);
-        await remote.go('DOWN', 'channel-edit/actions/1');
+        for (let i = 1; i <= 3; i += 1) await remote.go('DOWN', `channel-edit/actions/${i}`);
         await remote.go('OK', 'channel-number/field/0');
         const field = page.locator('#channel-number-input');
         await expect(field).toHaveValue('');
@@ -192,7 +204,7 @@ for (const locale of ['en-US', 'ar-SA'] as const) {
         await expect(field).toHaveValue('42');
         await expect(page.getByTestId('channel-number-field')).not.toHaveClass(/is-invalid/u);
         await shoot(page, `channel-edit-number-${tag}`);
-        await remote.go('OK', 'player/actions/5');
+        await remote.go('OK', 'player/actions/4');
         await expect.poll(() => text(page, 'player-number')).toBe('42');
         expect(await text(page, 'player-name')).toBe(renamed);
         // Away, then 42: the channel again.
@@ -205,13 +217,12 @@ for (const locale of ['en-US', 'ar-SA'] as const) {
       });
 
       await test.step('Hide channel: it plays on; the list and the rail leave it out, 42 still finds it', async () => {
-        await remote.expectFocus('player/actions/5');
+        await remote.expectFocus('player/actions/4');
         await remote.go('OK', 'channel-edit/actions/0');
         await expect(page.getByTestId('channel-edit')).toHaveAttribute('data-pending', '0');
-        await remote.go('DOWN', 'channel-edit/actions/1');
-        await remote.go('DOWN', 'channel-edit/actions/2');
+        for (let i = 1; i <= 4; i += 1) await remote.go('DOWN', `channel-edit/actions/${i}`);
         expect(await text(page, 'channel-edit-hide')).toBe(words['channels.hide']);
-        await remote.go('OK', 'player/actions/5');
+        await remote.go('OK', 'player/actions/4');
         await settled(player);
         // Still on show (over the list now), with its name and number.
         expect(await text(page, 'player-name')).toBe(renamed);
@@ -309,9 +320,9 @@ test('shows only our strings, bracketed, in "Edit channel", its forms and "Chann
     await remote.go('OK', 'channel-rename/field/0');
     expect(await untranslated(page, '[data-testid=channel-rename]')).toEqual([]);
     await shoot(page, 'channel-edit-rename-en-XA');
-    await remote.go('BACK', 'channel-edit/actions/0');
+    await remote.go('BACK', 'channel-edit/actions/2');
     // The number's form, with its error.
-    await remote.go('DOWN', 'channel-edit/actions/1');
+    await remote.go('DOWN', 'channel-edit/actions/3');
     await remote.go('OK', 'channel-number/field/0');
     await remote.press('DIGIT_0');
     await remote.go('DOWN', 'channel-number/actions/0');
@@ -321,16 +332,15 @@ test('shows only our strings, bracketed, in "Edit channel", its forms and "Chann
     await shoot(page, 'channel-edit-number-en-XA');
     // A number, then Hide: the menu with all its actions.
     await remote.press('DIGIT_7');
-    await remote.go('OK', 'player/actions/5');
+    await remote.go('OK', 'player/actions/4');
     await remote.go('OK', 'channel-edit/actions/0');
     await expect(page.getByTestId('channel-edit')).toHaveAttribute('data-pending', '0');
-    expect(await actions(page)).toEqual(['rename', 'number', 'hide', 'reset', 'cancel']);
+    expect(await actions(page)).toEqual(['info', 'sleep', 'rename', 'number', 'hide', 'reset', 'cancel']);
     expect(await untranslated(page, '[data-testid=channel-edit]')).toEqual([]);
-    await remote.go('DOWN', 'channel-edit/actions/1');
-    await remote.go('DOWN', 'channel-edit/actions/2');
-    await remote.go('OK', 'player/actions/5');
+    for (let i = 1; i <= 4; i += 1) await remote.go('DOWN', `channel-edit/actions/${i}`);
+    await remote.go('OK', 'player/actions/4');
     await settled(page.getByTestId('player'));
-    // The info bar's six buttons in words (the bar overflowed in en-XA before the pencil: "Picture" ends past the safe area).
+    // The info bar's five buttons in words (the bar overflowed in en-XA before the pencil: "Picture" ends past the safe area).
     expect(await untranslated(page, '[data-testid=player-bar] .player__actions')).toEqual([]);
     await shoot(page, 'channel-edit-bar-en-XA');
     await remote.press('BACK');

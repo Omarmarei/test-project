@@ -655,9 +655,38 @@ html[data-large-text='on'] .settings__row > .settings__hint {
   fill: currentColor;
 }
 
+/*
+ * "Edit channel" over the player (step 96n3, W5): wider than the track menu's 640 px, for "Sleep timer" and its
+ * value side by side (Spanish "Temporizador de apagado" and "120 minutos" in Larger text). Its words keep their
+ * width; the value takes the rest.
+ */
+.tracks.channel-edit {
+  width: 800px;
+}
+
+.channel-edit .tracks__name.favourites__name {
+  flex: none;
+}
+
 /* "Edit channel" over the player (step 36c): the channel's name under the panel's title, apart from its rows. */
 .tracks__note.channel-edit__name {
   margin-bottom: var(--space-4);
+}
+
+/* The channel's first row, after the player's (step 96n2, W3: "Stream info"): a line above it, outside its focus ring. */
+.tracks__row.channel-edit__split {
+  position: relative;
+  margin-top: var(--space-4);
+}
+
+.tracks__row.channel-edit__split::before {
+  content: '';
+  position: absolute;
+  top: calc(-1 * var(--space-2) - var(--focus-ring) - 1px);
+  left: var(--space-4);
+  right: var(--space-4);
+  height: 2px;
+  background: var(--color-border);
 }
 
 /*

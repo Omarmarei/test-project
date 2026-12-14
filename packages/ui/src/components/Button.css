@@ -85,6 +85,31 @@
   margin-right: 0;
 }
 
+/*
+ * A focused icon button's name (step 96n2, W3): under it, on an opaque plate, out of the flow, so
+ * nothing moves. It can lie over what is below (the live header's icons over the rail), so it
+ * stacks above it. Its end lines up with the button's end, as the icon buttons sit at the end of
+ * their headers: centred, "Who's watching?" under the last one ran past the screen's edge (rtlcss
+ * mirrors right).
+ */
+.z-button__caption {
+  position: absolute;
+  top: 100%;
+  right: 0;
+  z-index: 2;
+  margin-top: var(--space-2);
+  padding: var(--space-1) var(--space-4);
+  border-radius: var(--radius-pill);
+  background: var(--color-surface-raised);
+  /* The page's text: the focused button turns --color-text to the on-focus colour (tokens.css). */
+  color: var(--color-text-page);
+  font-size: var(--font-size-label);
+  line-height: var(--line-height-label);
+  font-weight: var(--font-weight-bold);
+  white-space: nowrap;
+  pointer-events: none;
+}
+
 .z-button__label {
   overflow: hidden;
   text-overflow: ellipsis;

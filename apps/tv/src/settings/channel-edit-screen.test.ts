@@ -7,6 +7,7 @@ import type { Focus, FocusBinding, ItemBinding, Screen } from '@lablo/ui';
 import { Button, Dialog, Spinner, TextField, VirtualList, createNavigator } from '@lablo/ui';
 import { describe, expect, it } from 'vitest';
 import { appI18n } from '../i18n';
+import type { SleepTimer } from '../player/watch-guard';
 import type { ChannelEditor, EditAction, EditProblem, EditTarget } from './channel-edit';
 import { CHANNEL_NAME_FIELD, CHANNEL_NUMBER_FIELD, EDIT_NUMBER, EDIT_RENAME, EDIT_SCREEN, NUMBER_DIGITS } from './channel-edit';
 import { ChannelEditOver, EditFormView, EditMenuView, EditPanelView, EditedItem, EditedPage, editLabels, editedLine } from './ChannelEditPage';
@@ -61,8 +62,9 @@ function edit(change: Partial<Pick<ChannelEdit, 'hidden' | 'name' | 'number' | '
 }
 
 /** An editor's signals as the views read them. */
-function editorOf(state: { target?: EditTarget | null; actions?: EditAction[]; problem?: EditProblem | null; text?: string; over?: boolean; pending?: number; editing?: string | null; screen?: Screen | null }): ChannelEditor {
+function editorOf(state: { target?: EditTarget | null; actions?: EditAction[]; problem?: EditProblem | null; text?: string; over?: boolean; pending?: number; editing?: string | null; screen?: Screen | null; sleep?: SleepTimer | null }): ChannelEditor {
   return {
+    sleepTimer: () => state.sleep ?? null,
     screen: signal(state.screen === undefined ? ({ id: EDIT_SCREEN } as Screen) : state.screen),
     target: signal(state.target === undefined ? { key: 'a', item: channel('LBO 1'), edit: null, name: 'LBO 1' } : state.target),
     actions: signal(state.actions ?? ['rename', 'number', 'hide', 'cancel']),
@@ -82,6 +84,8 @@ describe('the settings row and the menu’s words (RELAY step 36c)', () => {
 
   it('labels each action', () => {
     expect(editLabels(en.t)).toEqual({
+      info: 'Stream info',
+      sleep: 'Sleep timer',
       rename: 'Rename',
       number: 'Channel number',
       hide: 'Hide channel',
@@ -130,6 +134,25 @@ describe('the panel over the player', () => {
     expect(rows.map((r) => (r.props as Props).class)).toEqual(['tracks__row is-focused', 'tracks__row is-memory', 'tracks__row', 'tracks__row']);
     expect((rows[0]!.props as Props).role).toBe('menuitem');
     expect(byTestId(root, 'channel-edit-problem')).toEqual([]);
+  });
+
+  it('over the player: "Stream info", then "Sleep timer" with its value, then a line before the channel’s rows (steps 96n2, 96n3)', () => {
+    const actions: EditAction[] = ['info', 'sleep', 'rename', 'number', 'hide', 'cancel'];
+    const off = EditPanelView({ i18n: en, editor: editorOf({ actions }), item: () => idle });
+    const rows = actions.map((a) => byTestId(off, `channel-edit-${a}`)[0]!);
+    expect(rows.map((r) => textOf(r))).toEqual(['Stream info', 'Sleep timerOff', 'Rename', 'Channel number', 'Hide channel', 'Cancel']);
+    // The line goes after the player's last row only.
+    expect(rows.map((r) => (r.props as Props).class)).toEqual(['tracks__row', 'tracks__row', 'tracks__row channel-edit__split', 'tracks__row', 'tracks__row', 'tracks__row']);
+    expect((rows[1]!.props as Props)['data-minutes']).toBe('off');
+    expect((rows[0]!.props as Props)['data-minutes']).toBeUndefined();
+    // Running: its minutes, as Settings › "Player" says them.
+    const on = EditPanelView({ i18n: en, editor: editorOf({ actions, sleep: { minutes: 30, until: 0 } }), item: () => idle });
+    expect(textOf(byTestId(on, 'channel-edit-sleep')[0]!)).toBe('Sleep timer30 minutes');
+    expect((byTestId(on, 'channel-edit-sleep')[0]!.props as Props)['data-minutes']).toBe('30');
+    expect(stripIsolates(textOf(byTestId(EditPanelView({ i18n: ar, editor: editorOf({ actions, sleep: { minutes: 60, until: 0 } }), item: () => idle }), 'channel-edit-sleep')[0]!))).toMatch(/^مؤقّت النوم/);
+    // Without the sleep row (an older pencil): the line after "Stream info", as in step 96n2.
+    const info = EditPanelView({ i18n: en, editor: editorOf({ actions: ['info', 'rename', 'cancel'] }), item: () => idle });
+    expect((byTestId(info, 'channel-edit-rename')[0]!.props as Props).class).toBe('tracks__row channel-edit__split');
   });
 
   it('says a refused edit, and nothing for a wrong number (the form says it)', () => {

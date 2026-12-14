@@ -463,6 +463,9 @@ export const ES: Readonly<Record<MessageKey, string>> = {
   'favourites.refused': 'No se pudo crear la lista.',
 
   'player.editChannel': 'Editar canal',
+  'player.edit': 'Editar',
+  'player.sleep': 'Temporizador de apagado',
+  'player.sleepLeft': 'Se apaga en {time}',
 
   'player.paused': 'En pausa',
   'player.position': 'Posición en el programa',
@@ -978,7 +981,7 @@ export const ES: Readonly<Record<MessageKey, string>> = {
   'settings.parentalHint': 'Su PIN, y los grupos y canales que bloquea',
 
   'settings.player': 'Reproductor',
-  'settings.playerHint': 'Idiomas, subtítulos, imagen, reloj, apagado automático y búfer',
+  'settings.playerHint': 'Idiomas, subtítulos, imagen, barra de información, reloj, apagado automático y búfer',
   'playerSettings.audio': 'Idioma del audio',
   'playerSettings.audioHint': 'Se reproduce primero cuando un canal o una película tiene más de uno',
   'playerSettings.app': 'Igual que la aplicación',
@@ -1000,6 +1003,9 @@ export const ES: Readonly<Record<MessageKey, string>> = {
   'playerSettings.sleepUntil': 'Fin de la reproducción: {time}',
   'playerSettings.sleepOff': 'Desactivado',
   'playerSettings.sleepFor': '{n, plural, one {# minuto} many {# de minutos} other {# minutos}}',
+  'playerSettings.infoBar': 'Duración de la barra de información',
+  'playerSettings.infoBarHint': 'Tiempo que la barra de información sigue visible tras la última tecla',
+  'playerSettings.infoBarFor': '{n, plural, one {# segundo} many {# de segundos} other {# segundos}}',
 
   'playerSettings.buffer': 'Búfer',
   'playerSettings.fast': 'Inicio rápido',

@@ -34,6 +34,7 @@ function fakeSettings() {
         picture: 'fit',
         clock: false,
         still: null,
+        infoBar: 5,
         buffer: 'stable',
         preview: true,
         captionBg: now.bg,

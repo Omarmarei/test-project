@@ -9,6 +9,7 @@ import { asCaptionBackground, asCaptionColor, asDensity, asLogos, asTheme, asVie
 import type { BufferMode } from './play-tuning';
 import type { SubtitleSize } from './track-menu';
 import { DEFAULT_STILL_HOURS, STILL_HOURS } from './watch-guard';
+import { DEFAULT_INFO_BAR, asInfoBar } from './info-bar';
 
 /**
  * What the player keeps across starts (RELAY step 20c1, architecture.md §2 "Built in step 20c1"):
@@ -25,7 +26,8 @@ import { DEFAULT_STILL_HOURS, STILL_HOURS } from './watch-guard';
  *   preferences (`trackPreferences`);
  * - Settings › "Player"'s other rows, kept by name in the profile's `player.options` (step 39a:
  *   "Clock while watching", `clock: 'on'`, absent when off; step 39c: "Still watching?",
- *   `stillWatching: 'off'`, `'2'` or `'6'`, absent for its default 4 hours; step 39d:
+ *   `stillWatching: 'off'`, `'2'` or `'6'`, absent for its default 4 hours; step 96n1: "Info bar
+ *   stays", `infoBar: '10'` or `'30'`, absent for its default 5 seconds; step 39d:
  *   "Buffering", `buffer: 'stable'`, absent for Fast start), to the player; step 67c2:
  *   "Preview while browsing", `preview: 'off'`, absent when on, to the live screen;
  * - the channels played last (step 28b2, the profile's `channels`, version 7), to Home: the
@@ -73,6 +75,9 @@ export interface PlayerMemory {
   /** "Still watching?" (step 39c): the hours without a key before it asks (`null`: never; `DEFAULT_STILL_HOURS` until set). */
   stillHours(): number | null;
   setStillHours(hours: number | null): void;
+  /** "Info bar stays" (step 96n1): the info bar's seconds after the last key (`DEFAULT_INFO_BAR` until set). */
+  infoBar(): number;
+  setInfoBar(seconds: number): void;
   /** "Buffering" (step 39d): Fast start until set. */
   bufferMode(): BufferMode;
   setBufferMode(mode: BufferMode): void;
@@ -243,6 +248,7 @@ export function createPlayerMemory(options: PlayerMemoryOptions): PlayerMemory {
   let subtitleLang: TrackLang | null = null;
   let clock = false;
   let stillHours: number | null = DEFAULT_STILL_HOURS;
+  let infoBar = DEFAULT_INFO_BAR;
   let bufferMode: BufferMode = 'fast';
   let largeText = false;
   let captionBackground: CaptionBackground = 'dark';
@@ -333,6 +339,7 @@ export function createPlayerMemory(options: PlayerMemoryOptions): PlayerMemory {
       const storedOptions = doc['options'];
       clock = isRecord(storedOptions) && own(storedOptions, 'clock') === 'on';
       stillHours = asStillHours(isRecord(storedOptions) ? own(storedOptions, 'stillWatching') : undefined);
+      infoBar = asInfoBar(isRecord(storedOptions) ? own(storedOptions, 'infoBar') : undefined);
       // Anything but `stable` is Fast start.
       bufferMode = isRecord(storedOptions) && own(storedOptions, 'buffer') === 'stable' ? 'stable' : 'fast';
       largeText = isRecord(storedOptions) && own(storedOptions, 'largeText') === 'on';
@@ -392,6 +399,13 @@ export function createPlayerMemory(options: PlayerMemoryOptions): PlayerMemory {
       stillHours = hours;
       // The default leaves nothing stored.
       write({ field: 'option', name: 'stillWatching', value: hours === null ? 'off' : hours === DEFAULT_STILL_HOURS ? null : String(hours) });
+    },
+    infoBar: () => infoBar,
+    setInfoBar(seconds: number): void {
+      if (seconds === infoBar || asInfoBar(seconds) !== seconds) return;
+      infoBar = seconds;
+      // The default leaves nothing stored.
+      write({ field: 'option', name: 'infoBar', value: seconds === DEFAULT_INFO_BAR ? null : String(seconds) });
     },
     bufferMode: () => bufferMode,
     setBufferMode(mode: BufferMode): void {

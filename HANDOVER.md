@@ -1,4 +1,4 @@
-# Lablo IPTV: relay leg 598 opening prompt (written 2026-12-14 by leg 597)
+# Lablo IPTV: relay leg 603 opening prompt (written 2026-12-14 by leg 602)
 
 You are the next leg of relay run `iptv-20261101-214120`.
 - Worktree: `D:/Claude Code PlayGround/IPTV-relay-20261101-214120` (`<wt>`).
@@ -6,27 +6,34 @@ You are the next leg of relay run `iptv-20261101-214120`.
 - Omar's waiting items: `D:/Claude Code PlayGround/Lablo-docs/omar-checklist.md`, section 2.
 
 ## Git state to expect
-- HEAD = this handover's commit → `e88d174b` (96m4's partial note) → `188d2021` (96m3) → `6e41d5f8` → `407d214b` (96m2) → `13fc0938` → `bfbe0f4b` (96m1) → `ff28fc8b` → … → `0369a975` (PR #46's merge, `origin/main`). Not pushed since PR #46. Tree clean.
-- No PR is open. 96m1-96m3 are committed; 96m4 (the checks, then one PR for all of 96m) is half done.
+- HEAD = leg 602's handover commit → `ff31a5bb` (96n3 done) → `0748d6ae` → `44745ba8` → … → `a964b448` (PR #47's merge on main). Nothing after `a964b448` is pushed. Working tree clean.
+
+## Done in leg 602
+- **96n3 ticked** (`ff31a5bb`); what it did: `grep -n "Done (leg 602" <wt>/RELAY.md`. Two real finds: the bar chip read "Stops in 31 min" after setting 30 (fixed: minutes rounded down from the minute-tick clock, memory `iptv-bar-clock-minute-tick`), and Spanish Larger text cut the Edit panel's sleep row (the panel over the player is 800 px now: `.tracks.channel-edit` in `apps/tv/src/settings/settings.css`). 19/19 mutants killed (`<rd>/mutants-96n3.py`).
+- Green in leg 602: lint, typecheck, `pnpm test` (617 files), text-fit en/ar/fr/es × both sizes, `channel-edit-screens`, `parental-settings`, `hijri`, and `still-watching -g "step 96n3"`.
 
 ## Next
-1. **Finish 96m4:** `grep -n "96m4\." <wt>/RELAY.md` (about line 1336): the partial note lists what's done and what's left, in order.
-   - `verify:web`: leg 597 left it running in the background. If `<wt>/artifacts/597/verify-web.log` ends with `verify:web exit 0`, it passed on `188d2021` (only docs changed after that), so don't run it again. Otherwise run it. The Docker services (postgres, redis, s3) are up.
-   - Then `verify:admin`, then the PR (CLAUDE.md "Definition of done" item 2). Scan with `node .github/scripts/secrets-scan.mjs origin/relay/iptv-20261101-214120..HEAD`. The PR title is something like "96m: Your TVs says which TVs a licence covers; what a One covers on another TV (T8, T7)". The body says what ships and that the merge deploys lablo.net.
-   - When the merge notice arrives, do 96m4's live check (`RELAY.md` 96m4 line): deploy ok, `/v1/health` ok, and an unknown TV's `POST /v1/licence/seats` gets 401. Then tick 96m and log it.
-2. Then 96n, 96o and so on, in order. 96o is `[waits for Omar: question 4]`: build the recommended option.
-3. **94f6's live check, after 2026-12-15 06:00 UTC:** a read-only query should show `DailyStat` rows and a `JobRun` `daily`. Copy `artifacts/537-tools/prod-94f.cjs check`. Then tick 94f6 and 94f.
+1. **96n4** (`grep -n "96n4\." <wt>/RELAY.md`): checks and one PR, TV only. Still to run:
+   - `pnpm build:tv`: watch the budgets (main.js tizen 480.9/500 KB after 96m; settings.js got the panel CSS).
+   - One spec at a time: the whole `still-watching.spec.ts` (only its 96n3 cases ran), `themes`, `viewer-prefs`, `kids`, and `LABLO_E2E_MEDIA=1` `player-media.spec.ts --project playback-media` (the movie bar has 4 buttons now; 66f fails locally on base too, memory `iptv-66f-local-fail`).
+   - `pnpm verify:engines --self-test`: Button/keyboard CSS, the first `rtl:ignore`, the panel's width.
+   - `sync-tvs-api` is left to CI's web job.
+   - Then the PR with `--min-checks 20`, and tick 96n.
+2. **94f6's live check, after 2026-12-15 06:00 UTC:** a read-only query should show `DailyStat` rows and a `JobRun` `daily`. Copy `artifacts/537-tools/prod-94f.cjs check`. Then tick 94f6 and 94f.
 
-## What leg 597 learned
-- `added()` in `add-tv.ts` now returns `Promise<AddTvCover | null>`, and `seats.ts`'s `load()` returns the list's answer. A test that builds `createAddTv` must return a promise from `added`.
-- With a code holding a One, the e2e stand-in sends `codeLicence` only when the answer names it. `licence-add-tv.spec.ts` therefore sets it on both `config.licence.next` and `config.licence.household`; otherwise the check that runs beside the reload drops `code` from the view.
-- Screenshots read back into a leg cost a lot of context: this leg hit the context check at about 276k after six full-screen PNGs. Look at one or two per change.
+## What leg 602 learned (beyond memory)
+- The 800 px Edit panel covers the end of the centred "Connecting…" text when it is opened before the stream plays (text-fit shots, es). Accepted for now; if Omar dislikes it, the wait text could move left while a side panel is open.
+- text-fit ar and fr Larger text stopped once in the guide step at 4 workers (`moved` to `guide-now/` saw `programme/actions/0`), then passed on the next run. If it repeats, fix that wait before the PR.
+- `addXtreamAndWatch` ends on `live/channels/0`, not in the player: press OK before `expectFocus('player/actions/1')`.
 
-## Omar's press-these-keys (96m2 + 96m3)
-- `pnpm dev` has no licence API, so there is nothing to press there. Screenshots: `<wt>/artifacts/screenshots/licence-add-tv-{en,ar}-added.png` ("TV added": the One leaves it out), `licence-elsewhere-en-{page,lock}.png` (the "Upgrade to Home" line and button), `text-fit/fr-large-licence-lock.png`.
+## Omar's press-these-keys (96n2 + 96n3)
+- `pnpm mock` + `pnpm dev`: press UP to the header and move onto Search, then Settings. Each one's name shows under it in white.
+- Open a channel and press OK on "Edit": "Stream info", then "Sleep timer Off", then a line. OK on Sleep timer twice reads "60 minutes". Back: the bar's head says "Stops in 60 min".
+- A movie's bar ends with "Sleep timer"; OK there sets 30 minutes.
+- With `?keyboard=own`, open a text field and focus Shift: "Shift" shows centred above it, also in Arabic.
 
 ## Open items for Omar (unchanged)
 - UX pass questions 2, 3, 5, 6 and 7 are still open; legs build the recommended options.
 - `PaymentStart` rows; counsel lines; Samsung refunds; Paymentwall's `PAID_AMOUNT`; CI's 53 test rows; `ADMIN_SEAL_KEYS`; `LABLO_ALERT_NTFY_URL`; 94a's setup (his first sign-in on joudy.lablo.net).
-- Native reviews (step 46) in ar/fr/es: leg 590's list; the 96c-96l words; 96m2's `licence.tvCovered`, `tvsHint`, `syncWhat`, `syncOff`; and 96m3's `licence.upgradeHere`, `addTvHome`, `addTvOne`, `addTvUpgrade`, plus the reworded fr/es `oneElsewhere`, `onesElsewhere`, `oneOwned`, `buyUpgradeLine`.
+- Native reviews (step 46) in ar/fr/es: leg 590's list; the words from 96c to 96n3 (`player.sleep`, `player.sleepLeft`: مؤقّت النوم، يتوقف بعد {time}; fr Minuterie de veille / Arrêt dans {time}; es Temporizador de apagado / Se apaga en {time}).
 - At the first paid sale: Vercel Pro, Workers Paid, Neon Launch. Legs are capped at 700.

@@ -48,6 +48,14 @@ describe('TV CSS (tools/build/src/css.ts)', () => {
     expect(built.css).toMatch(/\.app \{\s*color: #fff;/);
   });
 
+  it('leaves a rule marked rtl:ignore unmirrored (step 96n2: the keyboard is left to right in both languages)', async () => {
+    const built = await buildCss([cssFile('kbd.css', '/* rtl:ignore */\n.kbd { left: 50%; transform: translateX(-50%); }\n.other { left: 0; }')]);
+    expect(built.css).toMatch(/\.kbd \{\s*left: 50%;\s*transform: translateX\(-50%\);/);
+    expect(built.css).not.toMatch(/\[dir="(ltr|rtl)"\] \.kbd/);
+    // The next rule still gets its pair.
+    expect(built.css).toMatch(/\[dir="rtl"\] \.other \{\s*right: 0;/);
+  });
+
   it('fails the build on CSS Chromium 68 lacks, and on assets it cannot ship', async () => {
     await expect(buildCss([cssFile('gap.css', '.a { display: flex; gap: 8px; }')])).rejects.toThrow(CssGateError);
     await expect(buildCss([cssFile('gap.css', '.a { display: flex; gap: 8px; }')])).rejects.toThrow(/gap\.css:1:21 {2}gap: 8px/);

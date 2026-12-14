@@ -191,9 +191,33 @@ test.describe('the search screen by keys (RELAY steps 28a and 92d)', () => {
       await remote.go(forward, 'live/header/3');
       await remote.go(forward, 'live/header/4');
       await expect(page.getByTestId('live-search')).toHaveAttribute('aria-label', says.open);
-      await expect(page.getByTestId('live-search')).toHaveText('');
       await expect(page.getByTestId('live-search').locator('svg')).toBeVisible();
       await expect(page.getByTestId('live-search')).toHaveAttribute('data-state', 'focused');
+      // Focused, its name under it on an opaque plate, inside the safe area (step 96n2, W3); the only text it has.
+      const caption = page.getByTestId('live-search').locator('.z-button__caption');
+      await expect(caption).toHaveText(says.open);
+      await expect(page.getByTestId('live-search')).toHaveText(says.open);
+      await expect(page.locator('.live__end .z-button__caption')).toHaveCount(1);
+      const plate = await caption.evaluate((el) => ({ box: el.getBoundingClientRect().toJSON() as { left: number; right: number; top: number; bottom: number }, button: el.parentElement!.getBoundingClientRect().bottom, background: getComputedStyle(el).backgroundColor }));
+      expect(plate.box.top).toBeGreaterThan(plate.button);
+      expect(plate.box.left).toBeGreaterThanOrEqual(SAFE.left);
+      expect(plate.box.right).toBeLessThanOrEqual(SAFE.right);
+      expect(plate.background).toMatch(/^rgb\(/);
+      // Drawn over what lies under it (the preview box below the header): the caption is the topmost
+      // element at its centre. It ignores pointer events, so it takes them for the probe alone.
+      const onTop = await caption.evaluate((el) => {
+        const r = el.getBoundingClientRect();
+        (el as HTMLElement).style.pointerEvents = 'auto';
+        const hit = document.elementFromPoint((r.left + r.right) / 2, (r.top + r.bottom) / 2);
+        (el as HTMLElement).style.pointerEvents = '';
+        return hit !== null && (hit === el || el.contains(hit)) ? 'caption' : `${hit?.tagName ?? 'none'}.${String(hit?.className ?? '')}`;
+      });
+      expect(onTop).toBe('caption');
+      // In the page's text colour, not the focused button's dark on-focus one (leg 600's shot: dark
+      // on the dark plate, as if dimmed).
+      const colours = await caption.evaluate((el) => ({ caption: getComputedStyle(el).color, page: getComputedStyle(document.body).color, button: getComputedStyle(el.parentElement!).color }));
+      expect(colours.caption).toBe(colours.page);
+      expect(colours.caption).not.toBe(colours.button);
       const buttons = await page.locator('.live__end .z-button').evaluateAll((els) => els.map((el) => el.getBoundingClientRect().toJSON() as { left: number; right: number; top: number }));
       expect(buttons).toHaveLength(6);
       for (const b of buttons) {
