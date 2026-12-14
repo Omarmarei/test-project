@@ -178,6 +178,16 @@ describe('LicenceStandIn', () => {
       [label(6), true],
       [label(7), false],
     ]);
+    // `covered` (step 96m2), as a seated TV is licensed: none with no licence; the household's covers
+    // all; else a TV's own (a voucher's), never a TV the test added.
+    const covered = async () => (JSON.parse(String((await standIn.answer('POST', LICENCE_SEATS_PATH, listBody(second))).body)) as { seats: { covered: unknown }[] }).seats.map((one) => one.covered);
+    expect(await covered()).toEqual([false, false, false]);
+    standIn.licensed(home, { kind: 'home' });
+    expect(await covered()).toEqual([true, true, true]);
+    standIn.licensed(home, null);
+    standIn.tvLicences.set(second, { kind: 'one' });
+    expect(await covered()).toEqual([false, true, false]);
+    standIn.tvLicences.clear();
     // Full at five: a sixth TV is refused (409); so is a TV seated in another household.
     standIn.seat(home, auth, label(8));
     standIn.seat(home, auth, label(9));

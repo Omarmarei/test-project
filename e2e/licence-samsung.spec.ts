@@ -383,7 +383,7 @@ test('a code whose purchase list holds an applied One (Samsung sells it once per
     await remote.go('BACK', 'licence/actions/0');
   });
 
-  await test.step('its own applied One: Home alone, "This Samsung account has bought a One licence already." above the promise, the focus on Home; nothing bought', async () => {
+  await test.step('its own applied One: Home alone, "This Samsung account has bought a One licence (1 TV) already." above the promise, the focus on Home; nothing bought', async () => {
     const home = household();
     await addInvoices(page, [{ customId: home, InvoiceID: 'DPIAPPLIED01', ItemID: FAKE_SAMSUNG_ITEMS.one.id, AppliedStatus: true, CancelStatus: false }]);
     await remote.press('OK');
@@ -427,10 +427,10 @@ test("a One code on Samsung (step 90c2): an uncovered TV sees the upgrade in Hom
     expect(await licence(page)).toMatchObject({ state: 'trial', household: true, seats: 2, code: one });
   });
 
-  await test.step('uncovered: "Buy a licence", then the upgrade at its price and One; the focus on the upgrade (two TVs)', async () => {
-    // ("Buy a licence" is first: step 96k2.)
+  await test.step('uncovered: "Upgrade to Home" (step 96m3, T7), then the upgrade at its price and One; the focus on the upgrade (two TVs)', async () => {
+    // (The Buy button is first: step 96k2.)
     await remote.go('LEFT', 'licence/actions/0');
-    expect(await text(page, 'licence-buy')).toBe(ENGLISH['licence.buy']);
+    expect(await text(page, 'licence-buy')).toBe(ENGLISH['licence.upgrade']);
     await remote.press('OK');
     await expect.poll(() => focus(page), { timeout: 30_000 }).toBe('licence-buy/offers/0');
     await expect(buy).toHaveAttribute('data-count', '2');

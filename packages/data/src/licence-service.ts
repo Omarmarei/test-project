@@ -185,6 +185,8 @@ export interface LicenceSeat {
   seenAt: number;
   /** This TV. */
   self: boolean;
+  /** A licence covers it now (RELAY step 96m1); false when the server didn't say. */
+  covered: boolean;
 }
 
 /**
@@ -616,7 +618,7 @@ export class LicenceService {
       const seats: LicenceSeat[] = [];
       for (let i = 0; i < list.data.seats.length; i++) {
         const one = list.data.seats[i]!;
-        seats.push({ seat: one.seat, label: openSeatLabel(one.label, household.labelKey), addedAt: one.addedAt, seenAt: one.seenAt, self: one.self });
+        seats.push({ seat: one.seat, label: openSeatLabel(one.label, household.labelKey), addedAt: one.addedAt, seenAt: one.seenAt, self: one.self, covered: one.covered === true });
       }
       return { ok: true, seats };
     } finally {

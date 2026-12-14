@@ -57,9 +57,9 @@ function view(fields: Partial<LicenceView> = {}): LicenceView {
 }
 const answer = (failure: LicenceResult['failure'], seats = 2): LicenceResult => ({ status: { state: 'trial', ends: null, reason: null, seats, now: T0, changesAt: null }, token: failure === null ? 'fresh' : 'none', failure, household: failure === null });
 
-const SELF: LicenceSeat = { seat: 'AQEBAQEBAQEBAQEBAQEBAQ', label: 'LG OLED55A1PVA', addedAt: T0 - 2 * DAY, seenAt: T0, self: true };
-const DEN: LicenceSeat = { seat: 'AgICAgICAgICAgICAgICAg', label: 'Samsung UA32T5300AUXEG', addedAt: T0 - DAY, seenAt: T0, self: false };
-const LOST: LicenceSeat = { seat: 'AwMDAwMDAwMDAwMDAwMDAw', label: null, addedAt: T0, seenAt: T0, self: false };
+const SELF: LicenceSeat = { seat: 'AQEBAQEBAQEBAQEBAQEBAQ', label: 'LG OLED55A1PVA', addedAt: T0 - 2 * DAY, seenAt: T0, self: true , covered: false };
+const DEN: LicenceSeat = { seat: 'AgICAgICAgICAgICAgICAg', label: 'Samsung UA32T5300AUXEG', addedAt: T0 - DAY, seenAt: T0, self: false , covered: false };
+const LOST: LicenceSeat = { seat: 'AwMDAwMDAwMDAwMDAwMDAw', label: null, addedAt: T0, seenAt: T0, self: false , covered: false };
 
 /** A list zone's count on the top screen. */
 const countOf = (nav: { top: { zone(id: string): unknown } }, id: string): number => (nav.top.zone(id) as { count: number }).count;
@@ -807,6 +807,35 @@ describe('the household’s screens as drawn', () => {
     expect(byTestId(tree, 'licence-remove')).toHaveLength(0);
     expect(seatName(en.t, LOST)).toBe('A TV');
     expect(seatName(ar.t, LOST)).toMatch(ARABIC);
+    // Step 96m2 (T8): how to remove one, under the list.
+    expect(textOf(byTestId(tree, 'licence-tvs-hint'))).toBe('Press OK on a TV to remove it.');
+  });
+
+  it('marks the TVs the code’s licences cover, "This TV" first in its accent; the hint only under a list with a TV (step 96m2, T8)', () => {
+    const badges = (tree: unknown, i: number) =>
+      walk(propsOf(byTestId(tree, 'licence-tv-' + i)[0])['badges']).filter((v) => typeof propsOf(v)['testId'] === 'string').map((v) => [propsOf(v)['testId'], propsOf(v)['label'], propsOf(v)['tone'] ?? 'neutral']);
+    const tree = TvsScreenView({ i18n: en, state: 'ready', seats: [{ ...SELF, covered: true }, { ...DEN, covered: true }, LOST], removing: null, remove: 'asking', row: () => idle, button: () => idle, dialogButton: () => idle });
+    expect([0, 1, 2].map((i) => badges(tree, i))).toEqual([
+      [
+        ['licence-tv-self', 'This TV', 'accent'],
+        ['licence-tv-covered', 'Covered', 'neutral'],
+      ],
+      [['licence-tv-covered', 'Covered', 'neutral']],
+      [],
+    ]);
+    // None covered (a trial's list): no badge but "This TV".
+    const trial = TvsScreenView({ i18n: en, state: 'ready', seats: [SELF, DEN], removing: null, remove: 'asking', row: () => idle, button: () => idle, dialogButton: () => idle });
+    expect([badges(trial, 0), badges(trial, 1)]).toEqual([[['licence-tv-self', 'This TV', 'accent']], []]);
+    const arabic = TvsScreenView({ i18n: ar, state: 'ready', seats: [{ ...DEN, covered: true }], removing: null, remove: 'asking', row: () => idle, button: () => idle, dialogButton: () => idle });
+    expect([String(badges(arabic, 0)[0]?.[1]), textOf(byTestId(arabic, 'licence-tvs-hint'))]).toEqual([expect.stringMatching(ARABIC), expect.stringMatching(ARABIC)]);
+    // No hint while loading, after a failure, or with no TV left.
+    for (const [state, seats] of [
+      ['loading', [SELF]],
+      ['failed', [SELF]],
+      ['ready', []],
+    ] as const) {
+      expect(byTestId(TvsScreenView({ i18n: en, state, seats, removing: null, remove: 'asking', row: () => idle, button: () => idle, dialogButton: () => idle }), 'licence-tvs-hint')).toHaveLength(0);
+    }
   });
 
   it('draws loading and the failure with "Try again"', () => {
@@ -859,13 +888,20 @@ describe('the household’s screens as drawn', () => {
     const synced = draw(en, 'synced');
     const row = byTestId(synced, 'licence-sync')[0];
     expect([propsOf(row)['role'], propsOf(row)['aria-checked'], propsOf(row)['data-line'], propsOf(row)['data-state'], propsOf(row)['class']]).toEqual(['switch', 'true', 'synced', 'idle', 'z-row']);
-    expect(textOf(row)).toBe('Keep this TV in syncSynced just now.On');
+    expect(textOf(row)).toBe('Keep this TV in syncSources, favourites and settings match your other TVs.Synced just now.On');
     expect([textOf(byTestId(synced, 'licence-sync-value')), textOf(byTestId(synced, 'licence-sync-line'))]).toEqual(['On', 'Synced just now.']);
+    // Step 96m2 (T8): what sync does, under its name; off, what the TV keeps instead, and no status line.
     const off = byTestId(draw(en, 'off'), 'licence-sync')[0];
     expect([propsOf(off)['aria-checked'], textOf(byTestId(off, 'licence-sync-value'))]).toEqual(['false', 'Off']);
+    expect([textOf(byTestId(off, 'licence-sync-what')), byTestId(off, 'licence-sync-line').length]).toEqual(['This TV keeps its own sources, favourites and settings.', 0]);
+    expect(textOf(off)).toBe('Keep this TV in syncThis TV keeps its own sources, favourites and settings.Off');
     const lines: SyncLine[] = ['off', 'syncing', 'waiting', 'gone', 'newer', 'too-large', 'failed'];
+    expect(lines.map((line) => textOf(byTestId(draw(en, line), 'licence-sync-what')))).toEqual([
+      'This TV keeps its own sources, favourites and settings.',
+      ...lines.slice(1).map(() => 'Sources, favourites and settings match your other TVs.'),
+    ]);
     expect(lines.map((line) => textOf(byTestId(draw(en, line), 'licence-sync-line')))).toEqual([
-      "This TV doesn't sync. It keeps what it has.",
+      '',
       'Syncing…',
       'Not synced yet.',
       "This TV can't sync: it's no longer on this Lablo code.",
@@ -883,6 +919,8 @@ describe('the household’s screens as drawn', () => {
     expect(new Set(arabic).size).toBe(arabic.length);
     expect(syncText(ar.t, { line: 'synced', minutes: 2 })).toContain('دقيقتين');
     expect(textOf(byTestId(draw(ar, 'off'), 'licence-sync-value'))).toBe(ar.t('backup.off'));
+    const whats = [textOf(byTestId(draw(ar, 'off'), 'licence-sync-what')), textOf(byTestId(draw(ar, 'synced'), 'licence-sync-what'))];
+    expect([whats, whats[0] === whats[1]]).toEqual([[expect.stringMatching(ARABIC), expect.stringMatching(ARABIC)], false]);
     // Focused and remembered as the TVs' rows; none without the row.
     const focused: ItemBinding = { ...idle, state: 'focused' };
     expect(propsOf(byTestId(draw(en, 'synced', 0, focused), 'licence-sync')[0])['class']).toBe('z-row is-focused');

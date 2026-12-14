@@ -172,3 +172,10 @@ export async function tvRows(page: Page): Promise<[string, boolean][]> {
     );
   return rows.map(([name, self]) => [stripIsolates(name), self]);
 }
+
+/** Your TVs' rows: whether each one shows "Covered" (step 96m2, T8). */
+export async function coveredRows(page: Page): Promise<boolean[]> {
+  return page
+    .locator('[data-testid^="licence-tv-"]')
+    .evaluateAll((nodes) => nodes.filter((row) => /^licence-tv-\d+$/.test(row.getAttribute('data-testid') ?? '')).map((row) => row.querySelector('[data-testid="licence-tv-covered"]') !== null));
+}

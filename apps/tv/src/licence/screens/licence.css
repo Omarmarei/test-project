@@ -135,7 +135,15 @@
   padding-bottom: var(--space-2);
 }
 
-/* "Keep this TV in sync" (step 80f3): a row as the TVs' under them, its value at the end, its line wrapping. */
+/* "Press OK on a TV to remove it." (step 96m2, T8): under the TVs, in the muted words of a row's line. */
+.licence__p.licence__tvs-hint {
+  margin: var(--space-3) 0 0;
+  color: var(--color-text-muted);
+  font-size: var(--font-size-caption);
+  line-height: var(--line-height-caption);
+}
+
+/* "Keep this TV in sync" (step 80f3): a row as the TVs' under them, its value at the end, its lines (what it does, then its state) wrapping. */
 .licence__sync {
   margin-top: var(--space-4);
 }

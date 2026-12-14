@@ -176,6 +176,9 @@ for (const { locale, tag } of [
         await expect(page.getByTestId('licence-tvs')).toHaveAttribute('data-count', '1');
         expect(stripIsolates((await page.getByTestId('licence-tv-0').locator('.z-row__name').textContent()) ?? '')).toBe(LABEL);
         await expect(page.getByTestId('licence-tv-0').getByTestId('licence-tv-self')).toBeVisible();
+        // Step 96m2 (T8): a trial's TV isn't "Covered" (the real list's `covered: false`); how to remove one under the list.
+        await expect(page.getByTestId('licence-tv-covered')).toHaveCount(0);
+        expect(await text(page, 'licence-tvs-hint')).toBe(words['licence.tvsHint']);
         expect(front.forwarded.filter((f) => f.path === '/v1/licence/seats' && f.method === 'POST').map((f) => f.status)).toEqual([200]);
       });
 
@@ -191,11 +194,18 @@ for (const { locale, tag } of [
         await remote.go('DOWN', 'licence-tvs/sync/0');
         await remote.press('OK');
         await expect(row).toHaveAttribute('aria-checked', 'false');
-        expect([await text(page, 'licence-sync-value'), await text(page, 'licence-sync-line')]).toEqual([words['backup.off'], words['licence.syncOff']]);
+        // Off (step 96m2, T8): what the TV keeps instead, and no status line.
+        expect([await text(page, 'licence-sync-value'), await text(page, 'licence-sync-what')]).toEqual([words['backup.off'], words['licence.syncOff']]);
+        await expect(page.getByTestId('licence-sync-line')).toHaveCount(0);
         expect(await focus(page)).toBe('licence-tvs/sync/0');
         await remote.press('OK');
         await expect(row).toHaveAttribute('data-line', 'synced', { timeout: 60_000 });
-        expect([await row.getAttribute('aria-checked'), await text(page, 'licence-sync-value'), await text(page, 'licence-sync-line')]).toEqual(['true', words['backup.on'], tag === 'ar' ? 'تمت المزامنة للتو.' : 'Synced just now.']);
+        expect([await row.getAttribute('aria-checked'), await text(page, 'licence-sync-value'), await text(page, 'licence-sync-what'), await text(page, 'licence-sync-line')]).toEqual([
+          'true',
+          words['backup.on'],
+          words['licence.syncWhat'],
+          tag === 'ar' ? 'تمت المزامنة للتو.' : 'Synced just now.',
+        ]);
         // The `off` run sent nothing; the `on` run pulled (and pushed what the server lacked), each taken.
         expect(pulls().length).toBe(before + 1);
         expect(synced().filter((status) => status !== 200)).toEqual([]);

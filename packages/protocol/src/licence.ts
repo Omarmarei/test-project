@@ -167,6 +167,11 @@ export const seatSchema = z.object({
   seenAt: epochMs,
   /** The TV that asked. */
   self: z.boolean(),
+  /**
+   * A licence covers this TV now: what its own check would say (RELAY step 96m1). Optional: a
+   * server before 96m sends none, and a TV before it strips the key (zod objects drop unknown keys).
+   */
+  covered: z.optional(z.boolean()),
 });
 export type Seat = z.infer<typeof seatSchema>;
 

@@ -451,6 +451,8 @@ export const SAMPLES: readonly ProtocolSample[] = [
   { name: 'licence.seat-list-five', schema: 'seatListResponse', input: { seats: [seat, seat, seat, seat, seat] }, issues: [] },
   { name: 'licence.seat-list-six', schema: 'seatListResponse', input: { seats: [seat, seat, seat, seat, seat, seat] }, issues: ['too_big@seats'] },
   { name: 'licence.seat-list-no-self', schema: 'seatListResponse', input: { seats: [{ seat: ID, label, addedAt: T0, seenAt: T1 }] }, issues: ['invalid_type@seats.0.self'] },
+  { name: 'licence.seat-list-covered', schema: 'seatListResponse', input: { seats: [{ ...seat, covered: true }, { ...seat, self: false, covered: false }] }, issues: [] },
+  { name: 'licence.seat-list-covered-text', schema: 'seatListResponse', input: { seats: [{ ...seat, covered: 'yes' }] }, issues: ['invalid_type@seats.0.covered'] },
   { name: 'licence.seat-remove-capped', schema: 'seatRemoveRefusal', input: { error: 'conflict', until: T1 }, issues: [] },
   { name: 'licence.seat-remove-capped-no-until', schema: 'seatRemoveRefusal', input: { error: 'conflict' }, issues: ['invalid_type@until'] },
   { name: 'licence.seat-remove-capped-other', schema: 'seatRemoveRefusal', input: { error: 'not_found', until: T1 }, issues: ['invalid_value@error'] },

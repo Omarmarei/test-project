@@ -11,9 +11,9 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { appI18n } from '../../i18n';
 import { EN_LICENCE } from '../../i18n/en-licence';
 import type { LicenceCreate, LicenceView } from '../licence-schedule';
-import type { AddTvNotice, AddTvPhase } from './add-tv';
-import { ADD_TV_FIELD, LICENCE_ADD_TV_SCREEN, LINK_CODE_LENGTH, addTvActions, createAddTv, doneNotice, linkCodeProblem, readLinkCode, sendNotice } from './add-tv';
-import { ADD_TV_NOTICES, AddTvScreenView, addTvProblemText } from './AddTvScreen';
+import type { AddTvCover, AddTvNotice, AddTvPhase } from './add-tv';
+import { ADD_TV_FIELD, LICENCE_ADD_TV_SCREEN, LINK_CODE_LENGTH, addTvActions, addedCover, createAddTv, doneNotice, linkCodeProblem, readLinkCode, sendNotice } from './add-tv';
+import { ADD_TV_COVERS, ADD_TV_NOTICES, AddTvScreenView, addTvProblemText } from './AddTvScreen';
 import type { HouseholdHost } from './household';
 import { LICENCE_SCREEN, createLicencePage } from './licence-page';
 import { LICENCE_TVS_SCREEN, tvsActions } from './seats';
@@ -92,6 +92,7 @@ function setup() {
   const edits: string[] = [];
   const listeners: Array<(event: LifecycleEvent) => void> = [];
   let added = 0;
+  const covers: Held<AddTvCover | null>[] = [];
   const pending = <T,>(list: Held<T>[], args: unknown[]): Promise<T> => new Promise<T>((resolve, reject) => list.push({ args, resolve, reject }));
   const add = createAddTv({
     nav,
@@ -118,6 +119,7 @@ function setup() {
     },
     added: () => {
       added += 1;
+      return pending(covers, []);
     },
   });
   /** The timers set and not cleared nor run. */
@@ -145,7 +147,7 @@ function setup() {
     await flush();
     expect(add.phase.value).toBe('waiting');
   };
-  return { nav, add, links, progress, timers, live, tick, edits, listeners, emit, send, waiting, added: () => added };
+  return { nav, add, links, progress, timers, live, tick, edits, listeners, emit, send, waiting, added: () => added, covers };
 }
 
 describe('"Add a TV": the code and its readings', () => {
@@ -333,6 +335,41 @@ describe('"Add a TV": sending and waiting', () => {
     t.nav.handle('OK');
     expect(t.nav.top.id).toBe('licence-tvs');
     expect(t.added()).toBe(1);
+  });
+
+  it('"TV added" takes what covers the new TV from `added()`’s answer (step 96m3, T7); dropped once the screen left, cleared on the next opening', async () => {
+    const t = setup();
+    t.add.open();
+    await t.waiting();
+    t.tick();
+    t.progress[0]!.resolve({ state: 'done', status: 'joined' });
+    await flush();
+    expect([t.add.phase.value, t.add.cover.value]).toEqual(['added', null]);
+    t.covers[0]!.resolve('upgrade');
+    await flush();
+    expect(t.add.cover.value).toBe('upgrade');
+    // Opened again: no cover until the next add answers.
+    t.nav.handle('OK');
+    t.add.open();
+    expect(t.add.cover.value).toBeNull();
+    await t.waiting();
+    t.tick();
+    t.progress[1]!.resolve({ state: 'done', status: 'joined' });
+    await flush();
+    // "Done" before the list answers: its answer is dropped.
+    t.nav.handle('OK');
+    t.covers[1]!.resolve('home');
+    await flush();
+    expect(t.add.cover.value).toBeNull();
+    // A list that fails to answer keeps the plain line.
+    t.add.open();
+    await t.waiting();
+    t.tick();
+    t.progress[2]!.resolve({ state: 'done', status: 'joined' });
+    await flush();
+    t.covers[2]!.reject(new Error('gone'));
+    await flush();
+    expect([t.add.phase.value, t.add.cover.value]).toEqual(['added', null]);
   });
 
   it('says why a send didn’t work, the focus on the field (a new code is needed) or the button (try again)', async () => {
@@ -562,6 +599,20 @@ describe('"Add a TV" as drawn', () => {
     expect(walk(tree).some((v) => propsOf(v)['size'] === 'm')).toBe(false);
   });
 
+  it('says what covers the new TV once known (step 96m3, T7): the Home, a One, or the upgrade; in Arabic too', () => {
+    const line = (cover: AddTvCover | null, i18n = en) => textOf(byTestId(AddTvScreenView({ i18n, phase: 'added', text: '', problem: null, notice: null, received: false, trouble: false, cover, field: idle, button: () => idle, edit: editing, onValue: () => undefined }), 'licence-add-tv-state'));
+    expect(line('home')).toBe('Your Home licence covers it.');
+    expect(line('one')).toBe('A One licence on your Lablo code covers it.');
+    expect(line('upgrade')).toBe('Your One licence still covers one TV. Upgrade to Home to watch on the new TV too.');
+    expect(line(null)).toBe('The new TV is on your Lablo code now.');
+    // Only "TV added" says it.
+    expect(textOf(byTestId(draw({ phase: 'waiting', cover: 'home' }), 'licence-add-tv-state'))).toBe('Waiting for the new TV…');
+    const arabic = (['home', 'one', 'upgrade'] as const).map((cover) => line(cover, ar));
+    expect(new Set(arabic).size).toBe(3);
+    for (const text of arabic) expect([text, ARABIC.test(text), LATIN.test(text)]).toEqual([text, true, false]);
+    expect(Object.keys(ADD_TV_COVERS).sort()).toEqual(['home', 'one', 'upgrade']);
+  });
+
   it('words every problem and notice in both languages, the Arabic with no Latin letter', () => {
     for (const i18n of [en, ar]) {
       const words = [
@@ -619,7 +670,7 @@ describe('Your TVs › "Add a TV"', () => {
     vi.useRealTimers();
   });
 
-  const SELF: LicenceSeat = { seat: 'AQEBAQEBAQEBAQEBAQEBAQ', label: 'LG OLED55A1PVA', addedAt: T0 - 2 * DAY, seenAt: T0, self: true };
+  const SELF: LicenceSeat = { seat: 'AQEBAQEBAQEBAQEBAQEBAQ', label: 'LG OLED55A1PVA', addedAt: T0 - 2 * DAY, seenAt: T0, self: true , covered: false };
 
   function page(options: { pin?: boolean; links?: boolean } = {}) {
     const nav = createNavigator({
@@ -655,7 +706,7 @@ describe('Your TVs › "Add a TV"', () => {
     };
     const made = createLicencePage({ nav, licence, household: host, editor: { open: () => true } });
     made.open();
-    return { nav, made, runs, lists, links, progress, asked };
+    return { nav, made, runs, lists, links, progress, asked, shown };
   }
 
   it('offers "Add a TV" before "Close" on the kept code’s list; not on a typed code’s, nor without a host that links', async () => {
@@ -705,6 +756,54 @@ describe('Your TVs › "Add a TV"', () => {
     expect([p.nav.top.id, p.asked.length]).toEqual([LICENCE_ADD_TV_SCREEN, 1]);
   });
 
+  /** Opens Your TVs on `[SELF]`, adds a TV and lets the new TV join. */
+  async function addOne(t: ReturnType<typeof page>) {
+    t.made.seats!.tvs.open(null);
+    await flush();
+    t.lists[0]!.resolve({ ok: true, seats: [SELF] });
+    await flush();
+    t.nav.top.focus('actions', 0);
+    t.nav.handle('OK');
+    await flush();
+    const add = t.made.seats!.add!;
+    add.setText('abcd efgh');
+    t.nav.top.focus('actions', 0);
+    t.nav.handle('OK');
+    t.links[0]!.resolve({ ok: true });
+    await flush();
+    vi.advanceTimersByTime(PAIR_POLL_MS);
+    t.progress[0]!.resolve({ state: 'done', status: 'joined' });
+    await flush();
+    return add;
+  }
+
+  it('"TV added" says what covers the new TV once the list answers (step 96m3, T7): its seat’s `covered` and the code’s holding', async () => {
+    vi.useFakeTimers();
+    const NEW: LicenceSeat = { seat: 'AgICAgICAgICAgICAgICAg', label: 'Samsung QE55', addedAt: T0, seenAt: T0, self: false, covered: false };
+    const cases: Array<[LicenceView['code'], boolean, AddTvCover | null]> = [
+      [{ kind: 'one', ones: 1 }, false, 'upgrade'],
+      [{ kind: 'one', ones: 2 }, true, 'one'],
+      [{ kind: 'home' }, true, 'home'],
+      [undefined, false, null],
+    ];
+    for (const [code, covered, cover] of cases) {
+      const t = page();
+      t.shown.value = { ...t.shown.peek()!, code };
+      const add = await addOne(t);
+      expect([add.phase.value, add.cover.value]).toEqual(['added', null]);
+      t.lists[1]!.resolve({ ok: true, seats: [SELF, { ...NEW, covered }] });
+      await flush();
+      expect([JSON.stringify(code), add.cover.value]).toEqual([JSON.stringify(code), cover]);
+    }
+    // A reload that fails: the plain line.
+    const failed = page();
+    failed.shown.value = { ...failed.shown.peek()!, code: { kind: 'one', ones: 1 } };
+    const add = await addOne(failed);
+    failed.lists[1]!.resolve({ ok: false, failure: 'network' });
+    await flush();
+    expect([add.phase.value, add.cover.value]).toEqual(['added', null]);
+  });
+
   it('a TV added: the list loads again and the licence runs (the page’s count)', async () => {
     vi.useFakeTimers();
     const t = page();
@@ -728,5 +827,32 @@ describe('Your TVs › "Add a TV"', () => {
     expect(add.phase.value).toBe('added');
     expect([t.lists.length, t.lists[1]!.args, t.runs]).toEqual([2, [null], [undefined]]);
     expect(t.made.seats!.tvs.state.value).toBe('loading');
+  });
+});
+
+describe('what covers the TV just added (`addedCover`, step 96m3, T7)', () => {
+  const seat = (id: string, covered: boolean, self = false): LicenceSeat => ({ seat: id, label: null, addedAt: T0, seenAt: T0, self, covered });
+  const BEFORE = [seat('A', true, true), seat('B', true)];
+  const ONE = { kind: 'one', ones: 1 } as const;
+
+  it('reads the one new seat: covered on a Home or a One, the upgrade when a One’s code leaves it out', () => {
+    expect(addedCover(BEFORE, { ok: true, seats: [...BEFORE, seat('C', true)] }, { kind: 'home' })).toBe('home');
+    expect(addedCover(BEFORE, { ok: true, seats: [...BEFORE, seat('C', true)] }, { kind: 'one', ones: 2 })).toBe('one');
+    expect(addedCover(BEFORE, { ok: true, seats: [seat('C', false), ...BEFORE] }, ONE)).toBe('upgrade');
+    // Another seat's `covered` changes nothing: only the new one's counts.
+    expect(addedCover(BEFORE, { ok: true, seats: [seat('A', false, true), seat('B', false), seat('C', true)] }, ONE)).toBe('one');
+  });
+
+  it('says nothing it can’t tell: no list before, a failed or late reload, no new seat or two, a pass, nothing known, a Home that leaves it out', () => {
+    const after: LicenceSeatsResult = { ok: true, seats: [...BEFORE, seat('C', false)] };
+    expect(addedCover(null, after, ONE)).toBeNull();
+    expect(addedCover(BEFORE, null, ONE)).toBeNull();
+    expect(addedCover(BEFORE, { ok: false, failure: 'network' }, ONE)).toBeNull();
+    expect(addedCover(BEFORE, { ok: true, seats: BEFORE }, ONE)).toBeNull();
+    expect(addedCover(BEFORE, { ok: true, seats: [...BEFORE, seat('C', false), seat('D', false)] }, ONE)).toBeNull();
+    expect(addedCover(BEFORE, after, { kind: 'pass', until: T0 + DAY })).toBeNull();
+    expect(addedCover(BEFORE, { ok: true, seats: [...BEFORE, seat('C', true)] }, { kind: 'pass', until: T0 + DAY })).toBeNull();
+    expect(addedCover(BEFORE, after, undefined)).toBeNull();
+    expect(addedCover(BEFORE, after, { kind: 'home' })).toBeNull();
   });
 });

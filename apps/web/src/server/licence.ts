@@ -569,16 +569,8 @@ export async function tokenFor(deps: LicenceDeps, tv: KnownTv, input: RuleInput,
   } else if (householdId === null) {
     licence = licenceAt(await ownerLicence(client, [{ tvIdHash: tv.tvIdHash }]), now);
   } else {
-    // The code's TVs, earliest added first, and every licence of the code or of one of them (decision 20).
-    const seatRows = await client.seat.findMany({ where: { householdId }, select: { tvIdHash: true, trial: { select: { blockedAt: true } } }, orderBy: [{ addedAt: 'asc' }, { id: 'asc' }] });
-    const tvs = seatRows.map((seat) => seat.tvIdHash);
-    const blocked = new Set(seatRows.filter((seat) => seat.trial.blockedAt !== null).map((seat) => seat.tvIdHash));
+    const { tvs, cover } = await coverOfCode(client, householdId, now);
     seats = Math.min(LICENCE_SEATS_MAX, tvs.length);
-    const rows = await client.licence.findMany({
-      where: { refundedAt: null, OR: [{ householdId }, { tvIdHash: { in: tvs } }] },
-      select: { id: true, householdId: true, tvIdHash: true, coveredTvIdHash: true, kind: true, until: true, createdAt: true },
-    });
-    const cover = codeCover(tvs, householdId, rows, now, blocked);
     licence = cover.covers.get(tv.tvIdHash) ?? null;
     codeLicence = cover.code;
   }
@@ -890,14 +882,49 @@ export function joinHousehold(deps: LicenceDeps, request: Request): Promise<Resp
   return seatIn(deps, request, false);
 }
 
-/** The household's seats in the order they came (then by id, byte by byte), the caller's marked. */
-async function seatsOf(client: PrismaClient, householdId: string, caller: string): Promise<Seat[]> {
+/**
+ * What a Lablo code's licences cover at `now` as a check reads it (decision 20): the code's TVs,
+ * earliest added first, those of them that are blocked, and `codeCover` over every unrefunded
+ * licence of the code or of one of its TVs. `tokenFor` and the seat list (`seatsOf`, RELAY step
+ * 96m1) read the same rows, so a seat the list shows covered is one whose own check says so.
+ */
+async function coverOfCode(
+  client: PrismaClient,
+  householdId: string,
+  now: number,
+): Promise<{ readonly tvs: readonly string[]; readonly blocked: ReadonlySet<string>; readonly cover: ReturnType<typeof codeCover> }> {
+  const seatRows = await client.seat.findMany({ where: { householdId }, select: { tvIdHash: true, trial: { select: { blockedAt: true } } }, orderBy: [{ addedAt: 'asc' }, { id: 'asc' }] });
+  const tvs = seatRows.map((seat) => seat.tvIdHash);
+  const blocked = new Set(seatRows.filter((seat) => seat.trial.blockedAt !== null).map((seat) => seat.tvIdHash));
+  const rows = await client.licence.findMany({
+    where: { refundedAt: null, OR: [{ householdId }, { tvIdHash: { in: tvs } }] },
+    select: { id: true, householdId: true, tvIdHash: true, coveredTvIdHash: true, kind: true, until: true, createdAt: true },
+  });
+  return { tvs, blocked, cover: codeCover(tvs, householdId, rows, now, blocked) };
+}
+
+/**
+ * The household's seats in the order they came (then by id, byte by byte), the caller's marked,
+ * and whether a licence covers each at `now` (`covered`, step 96m1: what its own check would say;
+ * never a blocked TV, nor any TV of a frozen household, whose checks answer `blocked`).
+ */
+async function seatsOf(client: PrismaClient, householdId: string, caller: string, now: number): Promise<Seat[]> {
   const rows = await client.$queryRaw<{ id: string; tvIdHash: string; labelNonce: string; labelCt: string; addedAt: Date; seenAt: Date }[]>`
     SELECT "id", "tvIdHash", "labelNonce", "labelCt", "addedAt", "seenAt" FROM "Seat"
     WHERE "householdId" = ${householdId}
     ORDER BY "addedAt", "id" COLLATE "C"
     LIMIT ${LICENCE_SEATS_MAX}`;
-  return rows.map((row) => ({ seat: row.id, label: { nonce: row.labelNonce, ct: row.labelCt }, addedAt: row.addedAt.getTime(), seenAt: row.seenAt.getTime(), self: row.tvIdHash === caller }));
+  const household = await client.household.findUnique({ where: { id: householdId }, select: { frozenAt: true } });
+  const { blocked, cover } = await coverOfCode(client, householdId, now);
+  const frozen = household === null || household.frozenAt !== null;
+  return rows.map((row) => ({
+    seat: row.id,
+    label: { nonce: row.labelNonce, ct: row.labelCt },
+    addedAt: row.addedAt.getTime(),
+    seenAt: row.seenAt.getTime(),
+    self: row.tvIdHash === caller,
+    covered: !frozen && !blocked.has(row.tvIdHash) && cover.covers.has(row.tvIdHash),
+  }));
 }
 
 /**
@@ -915,7 +942,7 @@ export async function listSeats(deps: LicenceDeps, request: Request): Promise<Re
   const row = await client.household.findUnique({ where: { id: body.value.householdId }, select: { authHash: true } });
   if (row === null) return refusedBy('unknown');
   if (!sameHash(row.authHash, tokenHash(body.value.auth)!)) return refusedBy('unauthorized');
-  return json({ seats: await seatsOf(client, body.value.householdId, tvIdHash) }, 200, TV_CORS);
+  return json({ seats: await seatsOf(client, body.value.householdId, tvIdHash, deps.now()) }, 200, TV_CORS);
 }
 
 /**
@@ -971,7 +998,7 @@ export async function removeSeat(deps: LicenceDeps, request: Request): Promise<R
   });
   if (typeof outcome === 'object') return json({ error: 'conflict', until: outcome.until } satisfies SeatRemoveRefusal, 409, TV_CORS);
   if (outcome !== 'removed') return refusedBy(outcome);
-  return json({ seats: await seatsOf(client, householdId, tvIdHash) }, 200, TV_CORS);
+  return json({ seats: await seatsOf(client, householdId, tvIdHash, now) }, 200, TV_CORS);
 }
 
 /**

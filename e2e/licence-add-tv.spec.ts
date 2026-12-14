@@ -116,8 +116,11 @@ for (const { locale, tag } of [
     const live = await addXtreamAndWatch(remote, { host, username: U, password: P }, `locale=${locale}&api=${encodeURIComponent(config.origin)}`);
     await settled(live);
     await expect.poll(() => licence(page).then((v) => (v === null ? null : [v.state, v.seats, v.household])), { timeout: 20_000 }).toEqual(['trial', 0, false]);
-    config.licence.next = { state: 'trial', trialEnds: Date.now() + 40 * DAY };
-    config.licence.household = { state: 'trial', trialEnds: Date.now() + 40 * DAY };
+    // The code holds a One that covers none of its TVs here (step 96m3, T7): "TV added" says to upgrade. Every
+    // answer names it, so the check that runs beside the list's reload keeps it in the view.
+    const one = { kind: 'one', ones: 1 } as const;
+    config.licence.next = { state: 'trial', trialEnds: Date.now() + 40 * DAY, codeLicence: one };
+    config.licence.household = { state: 'trial', trialEnds: Date.now() + 40 * DAY, codeLicence: one };
     const add = page.getByTestId('licence-add-tv');
     const addScreen = page.getByTestId('licence-add-tv-screen');
 
@@ -204,7 +207,7 @@ for (const { locale, tag } of [
       await expect.poll(() => session.linkReads, { timeout: 5_000, intervals: [100] }).toBeGreaterThan(hidden);
     });
 
-    await test.step('the new TV reads it, joins and says `joined`: "TV added"; "Done": three TVs, and the licence ran', async () => {
+    await test.step('the new TV reads it, joins and says `joined`: "TV added", and that the code’s One leaves it out (step 96m3, T7); "Done": three TVs, and the licence ran', async () => {
       await newTvReads(first);
       await expect(add).toHaveAttribute('data-progress', 'received', { timeout: 15_000 });
       expect(await text(page, 'licence-add-tv-state')).toBe(words['licence.addTvReceived']);
@@ -213,7 +216,8 @@ for (const { locale, tag } of [
       await newTvSays(first, 'joined');
       await expect(add).toHaveAttribute('data-phase', 'added', { timeout: 15_000 });
       expect(await text(page, 'licence-add-tv-title')).toBe(words['licence.addTvAdded']);
-      expect(await text(page, 'licence-add-tv-state')).toBe(words['licence.addTvJoined']);
+      // Once Your TVs' reload answers: the new seat isn't covered, and the code holds a One.
+      await expect.poll(() => text(page, 'licence-add-tv-state'), { timeout: 15_000 }).toBe(words['licence.addTvUpgrade']);
       expect(await text(page, 'licence-add-tv-done')).toBe(words['licence.codeDone']);
       await remote.expectFocus('licence-add-tv/actions/0');
       await page.screenshot({ path: path.join(SHOTS, `licence-add-tv-${tag}-added.png`) });

@@ -21,11 +21,14 @@ export const EN_LICENCE = {
   // A One's and a Home's line under their name (decision 20, RELAY step 90b3).
   'licence.oneLine': 'It covers this TV and has no end date.',
   'licence.homeLine': 'It covers all your TVs, up to 5, and has no end date.',
-  // A TV in its trial or locked on a code whose Ones cover other TVs (step 90b3).
-  'licence.oneElsewhere': "Your Lablo code's One licence covers another TV.",
-  'licence.onesElsewhere': "Your Lablo code's One licences cover other TVs.",
+  // A TV in its trial or locked on a code whose Ones cover other TVs (step 90b3); a sentence that
+  // names a licence says how many TVs it covers (step 96m3, T7).
+  'licence.oneElsewhere': "Your Lablo code's One licence (1 TV) covers another TV.",
+  'licence.onesElsewhere': "Your Lablo code's One licences (1 TV each) cover other TVs.",
+  // Under it, on the Licence page and the lock card (step 96m3, T7).
+  'licence.upgradeHere': 'Upgrade to Home to watch on this TV too.',
   // The Buy screen when the store account holds a One for the household already, so the shelf has none (step 90b3b).
-  'licence.oneOwned': 'This Samsung account has bought a One licence already.',
+  'licence.oneOwned': 'This Samsung account has bought a One licence (1 TV) already.',
   'licence.over': 'Your free trial has ended.',
   'licence.passOver': 'Your pass has ended.',
   'licence.unchecked': "Lablo couldn't check your licence for too long. Connect the TV to the internet, then choose Check now.",
@@ -75,9 +78,13 @@ export const EN_LICENCE = {
   'licence.tvUnnamed': 'A TV',
   'licence.tvSelf': 'This TV',
   'licence.tvAdded': 'Added {date}',
-  // Your TVs' sync row (RELAY step 80f3): the switch, then its line.
+  // Step 96m2 (T8): a TV the code's licences cover, and how to remove one (under the list).
+  'licence.tvCovered': 'Covered',
+  'licence.tvsHint': 'Press OK on a TV to remove it.',
+  // Your TVs' sync row (RELAY step 80f3): the switch, what it does (96m2: on, off), then its line while on.
   'licence.sync': 'Keep this TV in sync',
-  'licence.syncOff': "This TV doesn't sync. It keeps what it has.",
+  'licence.syncWhat': 'Sources, favourites and settings match your other TVs.',
+  'licence.syncOff': 'This TV keeps its own sources, favourites and settings.',
   'licence.syncing': 'Syncing…',
   'licence.syncWaiting': 'Not synced yet.',
   'licence.syncGone': "This TV can't sync: it's no longer on this Lablo code.",
@@ -117,6 +124,10 @@ export const EN_LICENCE = {
   'licence.addTvReceived': 'The new TV has it. Adding it to your Lablo code…',
   'licence.addTvAdded': 'TV added',
   'licence.addTvJoined': 'The new TV is on your Lablo code now.',
+  // In its place once Your TVs' reload says whether a licence covers the new TV (step 96m3, T7).
+  'licence.addTvHome': 'Your Home licence covers it.',
+  'licence.addTvOne': 'A One licence on your Lablo code covers it.',
+  'licence.addTvUpgrade': 'Your One licence still covers one TV. Upgrade to Home to watch on the new TV too.',
   'licence.addTvUnknown': 'No TV shows this link code. Check it on the new TV and try again.',
   'licence.addTvNewCode': "This link code can't be used anymore. Show a new link code on the new TV, then type it here.",
   'licence.addTvRate': 'Too many tries. Try again in a few minutes.',
@@ -147,7 +158,7 @@ export const EN_LICENCE = {
   'licence.home': 'Home licence',
   'licence.buyHomeLine': 'All your TVs, up to 5.',
   'licence.upgrade': 'Upgrade to Home',
-  'licence.buyUpgradeLine': 'Your One licence becomes a Home licence: all your TVs, up to 5.',
+  'licence.buyUpgradeLine': 'Your One licence (1 TV) becomes a Home licence (up to 5 TVs).',
   'licence.upgradeChanged': "Your Lablo code has changed: it can't be upgraded to Home now.",
   'licence.buyLoading': 'Loading the prices…',
   'licence.buyNone': "This TV's store doesn't sell Lablo here. If you have a voucher, you can still use it.",

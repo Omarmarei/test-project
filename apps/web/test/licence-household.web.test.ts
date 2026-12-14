@@ -540,7 +540,7 @@ describe('the seat list', () => {
     const rows = (await seatRows()).filter((row) => row.householdId === home.householdId);
     const added = [T0 + 1, T0 + 1000, T0 + 2000];
     expect(list).toStrictEqual(
-      rows.map((row, i) => ({ seat: row.id, label: { nonce: row.labelNonce, ct: row.labelCt }, addedAt: added[i], seenAt: i === 1 ? T0 + 5 * DAY : added[i], self: i === 1 })),
+      rows.map((row, i) => ({ seat: row.id, label: { nonce: row.labelNonce, ct: row.labelCt }, addedAt: added[i], seenAt: i === 1 ? T0 + 5 * DAY : added[i], self: i === 1, covered: false })),
     );
     expect(list.map((seat) => openSeatLabel(seat.label, home.labelKey))).toStrictEqual(['Living room', 'غرفة النوم', 'Kitchen']);
   });
@@ -562,6 +562,58 @@ describe('the seat list', () => {
     const before = await seatRows();
     expect(seatList(await seats(outsider, home)).map((seat) => seat.self)).toStrictEqual([false]);
     expect(await seatRows()).toStrictEqual(before);
+  });
+
+  it('says which TVs a licence covers, as their own checks do (step 96m1): a One covers one TV, a Home all', async () => {
+    const [one, two, three] = [newTv(), newTv(), newTv()];
+    const home = newHome();
+    tokenDoc(await create(one, home));
+    clock = T0 + 1000;
+    tokenDoc(await join(two, home));
+    clock = T0 + 2000;
+    tokenDoc(await join(three, home));
+    const covered = async (tv: LicenceKeys = one) => seatList(await seats(tv, home)).map((seat) => seat.covered);
+    // A trial code: none.
+    expect(await covered()).toStrictEqual([false, false, false]);
+    // A One redeemed by the second TV covers it, and only it; every TV of the code reads the same list.
+    const code = newCode();
+    await voucher(code, 1, 'one');
+    tokenDoc(await redeem(two, code));
+    expect(await covered()).toStrictEqual([false, true, false]);
+    expect(await covered(three)).toStrictEqual([false, true, false]);
+    expect(tokenDoc(await check(two, locked()))).toMatchObject({ state: 'licensed', licence: { kind: 'one' } });
+    expect(tokenDoc(await check(one, locked()))).toMatchObject({ state: 'trial' });
+    // The second TV blocked: its One goes to the earliest-added TV left, as that TV's check says.
+    await client.trial.update({ where: { tvIdHash: two.tvIdHash }, data: { blockedAt: new Date(T0) } });
+    expect(await covered()).toStrictEqual([true, false, false]);
+    expect(tokenDoc(await check(one, locked()))).toMatchObject({ state: 'licensed', licence: { kind: 'one' } });
+    await client.trial.update({ where: { tvIdHash: two.tvIdHash }, data: { blockedAt: null } });
+    // A Home covers every TV but none of a frozen code's.
+    const homeCode = newCode();
+    await voucher(homeCode);
+    tokenDoc(await redeem(three, homeCode));
+    expect(await covered()).toStrictEqual([true, true, true]);
+    // A blocked TV is never covered, even by a Home (its check answers `blocked`).
+    await client.trial.update({ where: { tvIdHash: three.tvIdHash }, data: { blockedAt: new Date(T0) } });
+    expect(await covered()).toStrictEqual([true, true, false]);
+    await client.trial.update({ where: { tvIdHash: three.tvIdHash }, data: { blockedAt: null } });
+    await client.household.update({ where: { id: home.householdId }, data: { frozenAt: new Date(T0) } });
+    expect(await covered()).toStrictEqual([false, false, false]);
+  });
+
+  it('marks a pass as covering only while it counts, in the list and in a removal’s answer', async () => {
+    const [tv, other] = [newTv(), newTv()];
+    const home = newHome();
+    tokenDoc(await create(tv, home));
+    tokenDoc(await join(other, home));
+    const code = newCode();
+    await voucher(code, 1, 'pass');
+    tokenDoc(await redeem(tv, code));
+    expect(seatList(await seats(tv, home)).map((seat) => seat.covered)).toStrictEqual([true, true]);
+    clock = T0 + 366 * DAY;
+    expect(seatList(await seats(tv, home)).map((seat) => seat.covered)).toStrictEqual([false, false]);
+    const gone = (await client.seat.findUnique({ where: { tvIdHash: other.tvIdHash } }))!.id;
+    expect(seatList(await remove(tv, home, gone)).map((seat) => seat.covered)).toStrictEqual([false]);
   });
 
   it('is refused to an unknown TV or another secret (401), another auth (401), and for an unknown household (404)', async () => {
@@ -589,7 +641,7 @@ describe('a seat’s removal', () => {
     const gone = (await client.seat.findUnique({ where: { tvIdHash: two.tvIdHash } }))!.id;
     clock = T0 + DAY;
     const list = seatList(await remove(one, home, gone));
-    expect(list.map((seat) => [seat.self, openSeatLabel(seat.label, home.labelKey)])).toStrictEqual([[true, 'Living room']]);
+    expect(list.map((seat) => [seat.self, openSeatLabel(seat.label, home.labelKey), seat.covered])).toStrictEqual([[true, 'Living room', true]]);
     expect([await client.trial.count(), await client.licence.count(), await client.household.count()]).toStrictEqual([2, 1, 1]);
     // The removed TV's next check: no seat, no licence.
     expect(tokenDoc(await check(two, locked()))).toMatchObject({ state: 'trial', seats: 0 });

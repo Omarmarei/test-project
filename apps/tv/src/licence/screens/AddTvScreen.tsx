@@ -2,7 +2,7 @@ import type { EditorBinding, FieldEditing, Focus, FocusBinding, ItemBinding } fr
 import { Button, Spinner, TextField, useZone } from '@lablo/ui';
 import type { AppI18n, MessageKey } from '../../i18n';
 import type { CodeProblem } from '../../onboarding/code-text';
-import type { AddTvAction, AddTvNotice, AddTvPhase, AddTvScreen as AddTv } from './add-tv';
+import type { AddTvAction, AddTvCover, AddTvNotice, AddTvPhase, AddTvScreen as AddTv } from './add-tv';
 import { ADD_TV_FIELD, LINK_CODE_LENGTH, addTvActions } from './add-tv';
 import './licence.css';
 
@@ -33,6 +33,13 @@ export const ADD_TV_NOTICES: Readonly<Record<AddTvNotice, MessageKey>> = {
   'join-failed': 'licence.addTvJoinFailed',
 };
 
+/** "TV added"'s line once it knows what covers the new TV (step 96m3, T7). */
+export const ADD_TV_COVERS: Readonly<Record<AddTvCover, MessageKey>> = {
+  home: 'licence.addTvHome',
+  one: 'licence.addTvOne',
+  upgrade: 'licence.addTvUpgrade',
+};
+
 const BUTTONS: Readonly<Record<AddTvAction, readonly [MessageKey, 'primary' | undefined]>> = {
   send: ['licence.send', 'primary'],
   close: ['action.close', undefined],
@@ -55,6 +62,7 @@ export function AddTvScreenView({
   notice,
   received,
   trouble,
+  cover = null,
   field,
   button,
   edit,
@@ -67,6 +75,8 @@ export function AddTvScreenView({
   notice: AddTvNotice | null;
   received: boolean;
   trouble: boolean;
+  /** Once added: what covers the new TV (`null`: the plain "on your Lablo code"). */
+  cover?: AddTvCover | null;
   field: ItemBinding;
   button: (index: number) => ItemBinding;
   edit: FieldEditing;
@@ -108,7 +118,7 @@ export function AddTvScreenView({
     );
   }
   const added = phase === 'added';
-  const line = added ? t('licence.addTvJoined') : phase === 'sending' ? t('licence.sending') : trouble ? t('pair.trouble') : received ? t('licence.addTvReceived') : t('licence.addTvWaiting');
+  const line = added ? t(cover === null ? 'licence.addTvJoined' : ADD_TV_COVERS[cover]) : phase === 'sending' ? t('licence.sending') : trouble ? t('pair.trouble') : received ? t('licence.addTvReceived') : t('licence.addTvWaiting');
   return (
     <div {...attrs}>
       <header class="licence__header">
@@ -156,6 +166,7 @@ export function AddTvScreen({ add, editor, i18n, binding, focus }: { add: AddTv;
         notice={add.notice.value}
         received={add.received.value}
         trouble={add.trouble.value}
+        cover={add.cover.value}
         field={field.item(0)}
         button={(i) => buttons.item(i)}
         edit={editor.field(ADD_TV_FIELD)}
