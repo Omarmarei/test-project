@@ -3453,8 +3453,37 @@ describe('the player: live pause and rewind shown (RELAY step 96o2, W1)', () => 
     expect(t.player.behind.value).toBe(1);
     expect(t.player.info.value).toBe(true);
     expect(t.at()).toBe('player · seek 0');
+    // The catch-up's own timeline takes the live one's place.
+    expect(t.player.liveSeek.value).toBeNull();
     t.clock.advance(SEEK_DELAY_MS);
     expect(starts(t)).toEqual(['live', (NOW_MIN - 1) * MIN]);
+    t.controller.set('playing');
+    expect(t.player.liveSeek.value).toBeNull();
+  });
+
+  it('keeps the timeline and its keys when a rewind from the hidden bar comes back to now before it played', async () => {
+    const t = playing(open());
+    // LEFT with the bar hidden (step 66e): a minute back, the bar up on the catch-up's seek bar.
+    await t.press('LEFT');
+    expect(t.player.archive.value).toEqual(ON_AIR);
+    expect(t.player.info.value).toBe(true);
+    expect(t.at()).toBe('player · seek 0');
+    // RIGHT back to now before it played (the keys take time: it lands inside the live edge): plainly
+    // live again once the keys rest, the focus still on the live timeline.
+    t.clock.advance(200);
+    await t.press('RIGHT');
+    t.clock.advance(SEEK_DELAY_MS);
+    expect(starts(t)).toEqual(['live']);
+    expect(t.player.archive.value).toBeNull();
+    expect(t.player.liveSeek.value).toEqual(ON_AIR);
+    expect(t.player.info.value).toBe(true);
+    expect(t.at()).toBe('player · seek 0');
+    // With the timeline's keys: UP zaps nothing, DOWN goes to the buttons.
+    await t.press('UP');
+    expect(t.player.target.value).toBe(4);
+    expect(t.at()).toBe('player · seek 0');
+    await t.press('DOWN');
+    expect(t.at()).toBe('player · actions 1');
   });
 
   it("keeps today's bar on a channel without catch-up, with no picture yet, or without the app's answer", async () => {

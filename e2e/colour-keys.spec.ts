@@ -187,6 +187,25 @@ for (const { locale, tag } of [
       const line = (await strip.locator('.tip-strip__line').boundingBox())!;
       expect(line.y + line.height).toBeLessThanOrEqual(above.y);
       await expect.poll(() => tipsShown(page)).toContain('colour-keys');
+      // It follows the bar while it shows (96o4: a line in the bar that came or went moved the bar's top and
+      // left the strip 32 px off): the bar 32 px taller, then as it was, the strip 16 px above it each time.
+      const infoBar = page.locator('.player__bar');
+      const gap = async (): Promise<number> => {
+        const [top, at] = [(await infoBar.boundingBox())!, (await strip.locator('.tip-strip__line').boundingBox())!];
+        return Math.round(top.y - (at.y + at.height));
+      };
+      expect(await gap()).toBe(16);
+      // Its content 32 px taller, as a line would make it (the observer watches the content box).
+      const before = (await infoBar.boundingBox())!;
+      await infoBar.evaluate((element, height) => {
+        (element as HTMLElement).style.minHeight = `${height}px`;
+      }, before.height + 32);
+      expect((await infoBar.boundingBox())!.y).toBeCloseTo(before.y - 32, 0);
+      await expect.poll(gap).toBe(16);
+      await infoBar.evaluate((element) => {
+        (element as HTMLElement).style.minHeight = '';
+      });
+      await expect.poll(gap).toBe(16);
       await page.screenshot({ path: path.join(SHOTS, `colour-keys-strip-${tag}.png`), animations: 'disabled' });
       // A key hides it.
       await remote.press('YELLOW');

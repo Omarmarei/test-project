@@ -3,7 +3,7 @@ import type { Intent, KeyLike } from '@lablo/platform-api';
 import { connectRemote } from '@lablo/ui';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { AppI18n } from '../i18n';
-import { STRIP_ABOVE_GAP, StripLine, TipStrip, bottomAbove } from '../tips/TipStrip';
+import { STRIP_ABOVE_GAP, StripLine, TipStrip, bottomAbove, followAbove } from '../tips/TipStrip';
 import { openTips } from '../tips/tips';
 import { STRIP_MS, TipStripRoot, createTipStrip } from './tip-strip';
 
@@ -96,6 +96,45 @@ describe('the key strip (RELAY step 96i4)', () => {
     expect(root.querySelector).toHaveBeenCalledTimes(2);
     expect((StripLine({ words: 'x', bottom: 466 }) as VNode).props).toMatchObject({ style: { bottom: '466px' } });
     expect((StripLine({ words: 'x' }) as VNode).props).toMatchObject({ style: undefined });
+  });
+
+  it("follows the element while it shows (96o4): each change of its size measures again, the stop lets go; none found or no observer, measured once", () => {
+    let top = 630;
+    const bar = { getBoundingClientRect: () => ({ top }) };
+    const root = { documentElement: { clientHeight: 1080 }, querySelector: (selector: string) => (selector === '.player__bar' ? bar : null) };
+    const made: FakeObserver[] = [];
+    class FakeObserver {
+      observed: unknown[] = [];
+      disconnected = false;
+      constructor(readonly changed: () => void) {
+        made.push(this);
+      }
+      observe(element: unknown): void {
+        this.observed.push(element);
+      }
+      disconnect(): void {
+        this.disconnected = true;
+      }
+    }
+    const set = vi.fn();
+    const stop = followAbove('.player__bar', set, root as never, FakeObserver);
+    expect(set.mock.calls).toEqual([[1080 - 630 + STRIP_ABOVE_GAP]]);
+    expect(made).toHaveLength(1);
+    expect(made[0]!.observed).toEqual([bar]);
+    // A line in the bar went: its top 32 px lower, the strip with it.
+    top = 662;
+    made[0]!.changed();
+    expect(set.mock.calls).toEqual([[1080 - 630 + STRIP_ABOVE_GAP], [1080 - 662 + STRIP_ABOVE_GAP]]);
+    expect(made[0]!.disconnected).toBe(false);
+    stop();
+    expect(made[0]!.disconnected).toBe(true);
+    const none = vi.fn();
+    followAbove('.player__gone', none, root as never, FakeObserver)();
+    expect(none.mock.calls).toEqual([[undefined]]);
+    const old = vi.fn();
+    followAbove('.player__bar', old, root as never, null)();
+    expect(old.mock.calls).toEqual([[1080 - 662 + STRIP_ABOVE_GAP]]);
+    expect(made).toHaveLength(1);
   });
 
   it("keeps what a strip sits above, for tips.js's strip; `hide` takes the strip on show away", async () => {

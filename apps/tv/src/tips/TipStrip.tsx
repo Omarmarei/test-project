@@ -90,14 +90,33 @@ export function bottomAbove(selector: string | undefined, root: Pick<Document, '
   return Math.round(root.documentElement.clientHeight - element.getBoundingClientRect().top + STRIP_ABOVE_GAP);
 }
 
+/** What `followAbove` needs of a ResizeObserver (Chromium 68 has one; `null`: none). */
+export type SizeObserver = new (changed: () => void) => { observe(element: Element): void; disconnect(): void };
+
+/**
+ * Sets `bottomAbove(selector)` now and again each time the element's size changes (96o4: the player's
+ * bar sits on the safe area's foot, so a line in it coming or going moves its top). Returns the stop.
+ */
+export function followAbove(
+  selector: string | undefined,
+  set: (bottom: number | undefined) => void,
+  root: Pick<Document, 'querySelector' | 'documentElement'> = document,
+  Observer: SizeObserver | null = typeof ResizeObserver === 'undefined' ? null : ResizeObserver,
+): () => void {
+  set(bottomAbove(selector, root));
+  const element = selector === undefined ? null : root.querySelector(selector);
+  if (element === null || Observer === null) return () => undefined;
+  const observer = new Observer(() => set(bottomAbove(selector, root)));
+  observer.observe(element);
+  return () => observer.disconnect();
+}
+
 /** The strip in the page's language (the TV's until the page has one), above `above`'s element when one shows. */
 export function TipStrip({ platform, text, above }: StripProps) {
   const tv = useTvLocale(platform);
-  // Measured as it paints, and again once painted: the element is another root's (the player's), whose
-  // own paint may come after this one's in the same pass.
+  // Measured as it paints, again once painted (the element is another root's, the player's, whose own
+  // paint may come after this one's in the same pass), and each time the element's size changes.
   const [bottom, setBottom] = useState(() => bottomAbove(above));
-  useEffect(() => {
-    setBottom(bottomAbove(above));
-  }, [above]);
+  useEffect(() => followAbove(above, setBottom), [above]);
   return tv === null ? null : <StripLine words={text(pageI18n(tv))} bottom={bottom} />;
 }
