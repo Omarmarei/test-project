@@ -26,6 +26,7 @@ function rowClass(base: string, item: ItemBinding): string {
 export function editLabels(t: Translate): Record<EditAction, string> {
   return {
     info: t('player.streamInfo'),
+    sleep: t('player.sleep'),
     rename: t('groups.rename'),
     number: t('channels.number'),
     hide: t('channels.hide'),
@@ -60,13 +61,16 @@ function Refused({ i18n, editor }: { i18n: AppI18n; editor: ChannelEditor }) {
 
 /**
  * The menu over the player as drawn, hook-free: "Edit channel", the channel's name, its actions as
- * the favourites panel's rows; a line after "Stream info" (step 96n2) parts the player's rows from
- * the channel's.
+ * the favourites panel's rows; a line after "Stream info" and "Sleep timer" (steps 96n2, 96n3)
+ * parts the player's rows from the channel's. "Sleep timer" shows the timer as it stands ("Off",
+ * "30 minutes"), as Settings › "Player"'s row does.
  */
 export function EditPanelView({ i18n, editor, item }: { i18n: AppI18n; editor: ChannelEditor; item: (index: number) => ItemBinding }) {
   const { t } = i18n;
   const shown = editor.target.value;
   const labels = editLabels(t);
+  const sleep = editor.sleepTimer();
+  const list = editor.actions.value;
   return (
     <aside class="tracks" data-testid="channel-edit" data-over="true" data-pending={editor.pending.value} data-problem={editor.problem.value ?? ''} data-key={shown === null ? '' : shown.key}>
       <h2 class="tracks__title">{t('player.editChannel')}</h2>
@@ -74,9 +78,10 @@ export function EditPanelView({ i18n, editor, item }: { i18n: AppI18n; editor: C
         {shown === null ? '' : shown.name}
       </p>
       <div class="tracks__list" role="menu">
-        {editor.actions.value.map((action, i) => {
+        {list.map((action, i) => {
           const at = item(i);
-          const after = i > 0 && editor.actions.value[i - 1] === 'info';
+          const before = list[i - 1];
+          const after = (before === 'info' || before === 'sleep') && action !== 'sleep';
           return (
             <div
               key={action}
@@ -84,10 +89,12 @@ export function EditPanelView({ i18n, editor, item }: { i18n: AppI18n; editor: C
               role="menuitem"
               data-testid={`channel-edit-${action}`}
               data-state={at.state}
+              data-minutes={action === 'sleep' ? (sleep === null ? 'off' : String(sleep.minutes)) : undefined}
               onMouseMove={at.onHover}
               onClick={at.onPress}
             >
               <span class="tracks__name favourites__name">{labels[action]}</span>
+              {action === 'sleep' && <span class="tracks__value">{sleep === null ? t('playerSettings.sleepOff') : t('playerSettings.sleepFor', { n: sleep.minutes })}</span>}
             </div>
           );
         })}

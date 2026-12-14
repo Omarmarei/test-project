@@ -6,7 +6,9 @@ import { MAX_CHANNEL_EDITS } from '@lablo/data/client';
 import type { Intent, KeyLike, TextKey } from '@lablo/platform-api';
 import type { EditableLike } from '@lablo/ui';
 import { createNavigator } from '@lablo/ui';
+import { signal } from '@preact/signals';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import type { SleepTimer } from '../player/watch-guard';
 import type { EditTarget } from './channel-edit';
 import { CHANNEL_NAME_FIELD, CHANNEL_NUMBER_FIELD, EDIT_NUMBER, EDIT_RENAME, EDIT_SCREEN, EDIT_SCREENS, FORM_CANCEL, FORM_SAVE, NO_LOCKS, createChannelEditor, editActions, editOf, readLocks, trimmed, typedNumber } from './channel-edit';
 import type { EditedEngine } from './edited-channels';
@@ -281,6 +283,42 @@ describe('"Edit channel" over the player (the info bar’s pencil)', () => {
     t.editor.open({ key: 'b', item: ITEMS.b!, edit: null, name: 'Beta' }, vi.fn());
     expect(t.editor.actions.value).toEqual(['rename', 'number', 'hide', 'cancel']);
     expect(editActions({ key: 'b', item: ITEMS.b!, edit: null, name: 'Beta' }, null, true)).toEqual(['info', 'rename', 'number', 'hide', 'cancel']);
+  });
+
+  it('over the player the panel offers the sleep timer after "Stream info", and OK sets 30 minutes, then 60, the menu still open (step 96n3, W5)', async () => {
+    const t = setup();
+    const timer = signal<SleepTimer | null>(null);
+    const steps: string[] = [];
+    const sleep = { timer, step: vi.fn(() => {
+      steps.push('step');
+      const next = timer.value === null ? 30 : timer.value.minutes + 30;
+      timer.value = { minutes: next, until: next * 60_000 };
+    }) };
+    t.editor.openOver(ITEMS.b!, t.closed, t.stop, vi.fn(), sleep);
+    await flush();
+    expect(t.editor.actions.value).toEqual(['info', 'sleep', 'rename', 'number', 'hide', 'cancel']);
+    // The row reads the player's timer as it stands.
+    expect(t.editor.sleepTimer()).toBeNull();
+    await t.press('DOWN');
+    expect(t.at()).toBe(`${EDIT_SCREEN} · actions 1`);
+    await t.press('OK');
+    expect(sleep.step).toHaveBeenCalledTimes(1);
+    expect(t.editor.sleepTimer()).toEqual({ minutes: 30, until: 1_800_000 });
+    // The menu stays, on the row: OK again steps on.
+    expect(t.editor.screen.value).not.toBeNull();
+    expect(t.closed).not.toHaveBeenCalled();
+    expect(t.at()).toBe(`${EDIT_SCREEN} · actions 1`);
+    await t.press('OK');
+    expect(t.editor.sleepTimer()).toMatchObject({ minutes: 60 });
+    expect(t.engine.edits).toEqual([]);
+    // Without it (from Settings › "Channels", or a pencil that gives none): no such row, no timer.
+    t.editor.close();
+    t.editor.openOver(ITEMS.b!, t.closed, t.stop, vi.fn());
+    await flush();
+    expect(t.editor.actions.value).toEqual(['info', 'rename', 'number', 'hide', 'cancel']);
+    expect(t.editor.sleepTimer()).toBeNull();
+    expect(editActions({ key: 'b', item: ITEMS.b!, edit: null, name: 'Beta' }, null, true, true)).toEqual(['info', 'sleep', 'rename', 'number', 'hide', 'cancel']);
+    expect(steps).toEqual(['step', 'step']);
   });
 
   it('offers what a channel with no changes has when the read fails', async () => {

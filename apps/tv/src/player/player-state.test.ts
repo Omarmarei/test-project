@@ -26,6 +26,7 @@ import {
   LIVE_EDGE_MS,
   MISSING_MS,
   MOVIE_ACTIONS,
+  MOVIE_SLEEP_ACTION,
   MOVIE_STATS_ACTION,
   NEWEST_MS,
   NEXT_COUNTDOWN_S,
@@ -44,6 +45,7 @@ import {
 import { STATS_MS } from './stream-info';
 import type { SubtitleSize } from './track-menu';
 import { DEFAULT_SUBTITLE_SIZE, DELAY_STEP_MS, MAX_DELAY_MS, MENU_ROWS } from './track-menu';
+import type { SleepControl } from './watch-guard';
 import { PROMPT_SECONDS, PROMPT_TICK_MS } from './watch-guard';
 
 const COUNT = 20;
@@ -3842,7 +3844,7 @@ describe('the player: a movie (RELAY step 26c)', () => {
     expect(t.controller.options).toEqual([{}]);
     expect(t.player.movie.value).toEqual({ item: film, lengthMs: 90 * MIN, fromMs: 0, episode: null });
     expect(t.player.actions.value).toEqual(MOVIE_ACTIONS);
-    expect(t.player.screen.value!.zone('actions')).toMatchObject({ count: 3 });
+    expect(t.player.screen.value!.zone('actions')).toMatchObject({ count: 4 });
     expect(t.player).toMatchObject({ plays: { value: 1 }, info: { value: true }, archive: { value: null } });
     expect(t.player.position.value).toEqual({ time: 0, seeking: false, live: false });
     // No channel: the live list isn't read, and the last channel isn't changed.
@@ -5256,10 +5258,10 @@ describe('the player: a channel of a hidden group (RELAY step 35d)', () => {
 describe("the info bar's pencil (RELAY step 36c)", () => {
   /** settings.js's "Edit channel" as main gives it: what it was opened for, and how often it was closed. */
   const host = () => {
-    const opened: { key: ContentKey; closed: () => void; stop: () => void; streamInfo: () => void }[] = [];
+    const opened: { key: ContentKey; closed: () => void; stop: () => void; streamInfo: () => void; sleep: SleepControl }[] = [];
     let closes = 0;
     const editChannel: NonNullable<PlayerOptions['editChannel']> = {
-      open: (item, closed, stop, streamInfo) => opened.push({ key: item.key, closed, stop, streamInfo }),
+      open: (item, closed, stop, streamInfo, sleep) => opened.push({ key: item.key, closed, stop, streamInfo, sleep }),
       close: () => {
         closes += 1;
       },
@@ -5275,8 +5277,10 @@ describe("the info bar's pencil (RELAY step 36c)", () => {
     expect(CHANNEL_ACTIONS.length).toBe(ACTIONS);
     // Five since step 96n2 (W3): "Stream info" is the Edit panel's; a movie keeps it on its bar.
     expect(CHANNEL_ACTIONS).toEqual(['previous', 'tracks', 'picture', 'favourite', 'edit']);
-    expect(MOVIE_ACTIONS).toEqual(['tracks', 'stats', 'picture']);
+    // A movie's "Sleep timer" last since step 96n3 (W5).
+    expect(MOVIE_ACTIONS).toEqual(['tracks', 'stats', 'picture', 'sleep']);
     expect(MOVIE_ACTIONS[MOVIE_STATS_ACTION]).toBe('stats');
+    expect(MOVIE_ACTIONS[MOVIE_SLEEP_ACTION]).toBe('sleep');
     expect(MOVIE_ACTIONS).not.toContain('edit');
     t.player.show(2);
     t.player.screen.value!.focus('actions', EDIT_ACTION);
@@ -5291,6 +5295,15 @@ describe("the info bar's pencil (RELAY step 36c)", () => {
     expect(t.player.streamInfo.shown.value).toBe(true);
     h.opened[0]!.streamInfo();
     expect(t.player.streamInfo.shown.value).toBe(false);
+    // Its "Sleep timer" row reads the player's timer and steps it (step 96n3): Off, 30, 60 … 120, Off.
+    expect(h.opened[0]!.sleep.timer).toBe(t.player.sleep);
+    expect(t.player.sleep.value).toBeNull();
+    h.opened[0]!.sleep.step();
+    expect(t.player.sleep.value).toMatchObject({ minutes: 30 });
+    for (let i = 0; i < 3; i += 1) h.opened[0]!.sleep.step();
+    expect(t.player.sleep.value).toMatchObject({ minutes: 120 });
+    h.opened[0]!.sleep.step();
+    expect(t.player.sleep.value).toBeNull();
     // STOP in it: the player closes.
     h.opened[0]!.stop();
     expect(t.player.open.value).toBe(false);

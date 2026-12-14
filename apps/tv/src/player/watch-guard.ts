@@ -29,6 +29,20 @@ export const STILL_HOURS: readonly number[] = [2, 4, 6];
 export const DEFAULT_STILL_HOURS = 4;
 /** The minutes the sleep timer can be set to. */
 export const SLEEP_MINUTES: readonly number[] = [30, 60, 90, 120];
+
+/** The value after `minutes` as one OK steps it (step 96n3, W5): Off, 30, 60, 90, 120, then Off again. */
+export function nextSleep(minutes: number | null): number | null {
+  const at = minutes === null ? -1 : SLEEP_MINUTES.indexOf(minutes);
+  if (minutes !== null && at === -1) return SLEEP_MINUTES[0]!;
+  return at + 1 < SLEEP_MINUTES.length ? SLEEP_MINUTES[at + 1]! : null;
+}
+
+/** The sleep timer as the Edit panel over the player reads it and steps it (step 96n3, W5). */
+export interface SleepControl {
+  readonly timer: ReadonlySignal<SleepTimer | null>;
+  /** One OK: the next of Off, 30, 60, 90, 120, from now. */
+  step(): void;
+}
 /** The prompt closes the player this many seconds after it shows. */
 export const PROMPT_SECONDS = 60;
 /** The countdown's step. */

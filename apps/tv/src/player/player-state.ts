@@ -21,8 +21,8 @@ import type { StreamInfoPanel } from './stream-info';
 import { createStreamInfo } from './stream-info';
 import type { SubtitleSize, TrackMenu, TrackSection } from './track-menu';
 import { createTrackMenu } from './track-menu';
-import type { SleepTimer, StillPrompt, StillReason } from './watch-guard';
-import { DEFAULT_STILL_HOURS, createWatchGuard } from './watch-guard';
+import type { SleepControl, SleepTimer, StillPrompt, StillReason } from './watch-guard';
+import { DEFAULT_STILL_HOURS, createWatchGuard, nextSleep } from './watch-guard';
 import { asInfoBar } from './info-bar';
 
 /**
@@ -481,9 +481,10 @@ export interface PlayerOptions {
 export interface ChannelEditHost {
   /**
    * Opens it for `item`; `closed` runs once it closes, `stop` on STOP in it (the player closes),
-   * `streamInfo` on its "Stream info" row (step 96n2, W3: the panel on or off, after it closed).
+   * `streamInfo` on its "Stream info" row (step 96n2, W3: the panel on or off, after it closed),
+   * `sleep` for its "Sleep timer" row (step 96n3, W5).
    */
-  open(item: CatalogItem, closed: () => void, stop: () => void, streamInfo: () => void): void;
+  open(item: CatalogItem, closed: () => void, stop: () => void, streamInfo: () => void, sleep: SleepControl): void;
   /** Closes it, if it shows (the player closing, or a card). */
   close(): void;
 }
@@ -662,17 +663,19 @@ export const START_OVER_ACTION = 5;
 export const GO_LIVE_ACTION = 5;
 /** A movie's "Stream info" (step 26c), its second button. */
 export const MOVIE_STATS_ACTION = 1;
+/** A movie's "Sleep timer" (step 96n3, W5; a channel's is in its Edit panel), its last button. */
+export const MOVIE_SLEEP_ACTION = 3;
 
 /** An info bar button. */
-export type PlayerAction = 'previous' | 'tracks' | 'stats' | 'picture' | 'favourite' | 'edit' | 'startOver' | 'goLive';
+export type PlayerAction = 'previous' | 'tracks' | 'stats' | 'picture' | 'sleep' | 'favourite' | 'edit' | 'startOver' | 'goLive';
 /** A channel's buttons (`ACTIONS` of them, at `TRACKS_ACTION`, `PICTURE_ACTION`, `FAVOURITE_ACTION` and `EDIT_ACTION`). */
 export const CHANNEL_ACTIONS: readonly PlayerAction[] = ['previous', 'tracks', 'picture', 'favourite', 'edit'];
 /** A channel's buttons with "Start over" (step 66c), at `START_OVER_ACTION`. */
 const START_OVER_ACTIONS: readonly PlayerAction[] = [...CHANNEL_ACTIONS, 'startOver'];
 /** A channel's buttons with "Go live" (step 66e), at `GO_LIVE_ACTION`. */
 const GO_LIVE_ACTIONS: readonly PlayerAction[] = [...CHANNEL_ACTIONS, 'goLive'];
-/** A movie's (step 26c): no "Previous channel", no "Favourites", no "Edit channel". */
-export const MOVIE_ACTIONS: readonly PlayerAction[] = ['tracks', 'stats', 'picture'];
+/** A movie's (step 26c): no "Previous channel", no "Favourites", no "Edit channel"; "Sleep timer" last (step 96n3, W5: OK steps it). */
+export const MOVIE_ACTIONS: readonly PlayerAction[] = ['tracks', 'stats', 'picture', 'sleep'];
 
 function actionsZone(count: number): ZoneSpec {
   return { kind: 'list', id: 'actions', axis: 'horizontal', count, neighbours: { up: 'seek' } };
@@ -1885,11 +1888,18 @@ export function createPlayer(options: PlayerOptions): Player {
     if (favourites !== null && row !== null && menuRoom()) favourites.show(row.item);
   };
 
+  /** The sleep timer's next value (step 96n3, W5): a movie's button and the Edit panel's row step it Off, 30, 60, 90, 120, Off. */
+  const stepSleep = (): void => {
+    const set = guard.sleep.peek();
+    guard.setSleep(nextSleep(set === null ? null : set.minutes));
+  };
+  const sleepControl: SleepControl = { timer: guard.sleep, step: stepSleep };
+
   /** "Edit channel" (step 36c) for the channel on the bar; the info bar makes room for it. */
   const openEdit = (): void => {
     const row = rowAt(target.value);
     const edit = options.editChannel;
-    if (edit !== undefined && row !== null && menuRoom()) edit.open(row.item, barAgain, () => close(), () => streamInfo.toggle());
+    if (edit !== undefined && row !== null && menuRoom()) edit.open(row.item, barAgain, () => close(), () => streamInfo.toggle(), sleepControl);
   };
 
   /** The menus over the player go (a card shows, or the player closes): their screens are on top of its own. */
@@ -2162,6 +2172,7 @@ export function createPlayer(options: PlayerOptions): Player {
     if (action === 'tracks') openMenu('audio');
     else if (action === 'stats') streamInfo.toggle();
     else if (action === 'picture') nextMode();
+    else if (action === 'sleep') stepSleep();
     else if (action === 'previous') previousChannel();
     else if (action === 'favourite') openFavourites();
     else if (action === 'edit') openEdit();

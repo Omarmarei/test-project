@@ -434,6 +434,8 @@ export const FR: Readonly<Record<MessageKey, string>> = {
   'favourites.refused': 'Impossible de créer la liste.',
   'player.editChannel': 'Modifier la chaîne',
   'player.edit': 'Modifier',
+  'player.sleep': 'Minuterie de veille',
+  'player.sleepLeft': 'Arrêt dans {time}',
   'player.paused': 'En pause',
   'player.position': "Position dans l'émission",
   'player.aired': 'Diffusion à {time}',

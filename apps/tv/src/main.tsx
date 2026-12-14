@@ -1327,7 +1327,7 @@ function showLive(into: Element, language: Language | null, resume: LastChannel 
     favourites: { edit: (edit) => dataEngine().editProfile(edit), lists: live.lists, changed: () => live.listsChanged(), platform },
     // The info bar's pencil (step 36c): settings.js's "Edit channel" over the player.
     editChannel: {
-      open: (item, closed, stop, streamInfo) => settings.use((file) => file.settings.channel.openOver(item, closed, stop, streamInfo)),
+      open: (item, closed, stop, streamInfo, sleep) => settings.use((file) => file.settings.channel.openOver(item, closed, stop, streamInfo, sleep)),
       close: () => settings.loaded.value?.settings.channel.close(),
     },
     kids,

@@ -981,6 +981,8 @@ export const AR: Readonly<Record<MessageKey, string>> = {
   'groups.noChannels': 'لا توجد قنوات في هذه القائمة.',
   'player.editChannel': 'تعديل القناة',
   'player.edit': 'تعديل',
+  'player.sleep': 'مؤقّت النوم',
+  'player.sleepLeft': 'يتوقف بعد {time}',
   'channels.number': 'رقم القناة',
   'channels.hide': 'إخفاء القناة',
   'channels.show': 'إظهار القناة',

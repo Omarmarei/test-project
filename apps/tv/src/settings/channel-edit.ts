@@ -9,6 +9,7 @@ import { DIGIT_INTENTS } from '@lablo/platform-api';
 import type { EditorBinding, Focus, Navigator, Screen, ScreenSpec, TextEditorOptions, ZoneSpec } from '@lablo/ui';
 import { bindEditor, createTextEditor } from '@lablo/ui';
 import { favouriteItem } from '../player/favourite-menu';
+import type { SleepControl, SleepTimer } from '../player/watch-guard';
 import type { ParentalAsk } from './parental-page';
 
 /**
@@ -22,6 +23,9 @@ import type { ParentalAsk } from './parental-page';
  *
  * - **Stream info** (step 96n2, W3: moved here from the info bar): the menu closes, then the
  *   player's stream info panel turns on or off.
+ * - **Sleep timer** (step 96n3, W5; over the player only, after "Stream info"): OK steps the
+ *   player's timer (Off, 30, 60, 90, 120, Off) and the menu stays, so OK again steps on; the row
+ *   shows the timer as it stands. A line parts these player rows from the channel's.
  * - **Rename** (`EDIT_RENAME`): onboarding's text editor in a field that starts with the name on
  *   show; empty is the provider's name again (`null`), the name on show makes no edit.
  * - **Channel number** (`EDIT_NUMBER`): the field starts with the user's number (empty with none);
@@ -61,8 +65,8 @@ export const FORM_CANCEL = 1;
 /** The most digits a channel number has (number entry's four). */
 export const NUMBER_DIGITS = 4;
 
-/** `info`: "Stream info", first over the player only (step 96n2, W3). */
-export type EditAction = 'info' | 'rename' | 'number' | 'hide' | 'show' | 'lock' | 'unlock' | 'reset' | 'cancel';
+/** `info`: "Stream info", first over the player only (step 96n2, W3); `sleep`: "Sleep timer", next (step 96n3, W5). */
+export type EditAction = 'info' | 'sleep' | 'rename' | 'number' | 'hide' | 'show' | 'lock' | 'unlock' | 'reset' | 'cancel';
 
 /** The channel a menu is for. */
 export interface EditTarget {
@@ -137,9 +141,12 @@ export interface ChannelEditor {
   readonly editor: EditorBinding;
   /**
    * The pencil: the menu over the player for `item`; `closed` runs when it closes, `stop` on STOP
-   * (the player closes), `streamInfo` on "Stream info", its first row (after it closed).
+   * (the player closes), `streamInfo` on "Stream info", its first row (after it closed), `sleep`
+   * the player's sleep timer for the next row (step 96n3).
    */
-  openOver(item: CatalogItem, closed: () => void, stop: () => void, streamInfo?: () => void): void;
+  openOver(item: CatalogItem, closed: () => void, stop: () => void, streamInfo?: () => void, sleep?: SleepControl): void;
+  /** The player's sleep timer as it stands, for the "Sleep timer" row (`null`: off, or no such row); a view that reads it follows it. */
+  sleepTimer(): SleepTimer | null;
   /** Settings › "Channels": the menu for `target` (`locks` as the page read them); `done` runs after each edit that went through. */
   open(target: EditTarget, done: () => void, locks?: EditLocks): void;
   setText(value: string): void;
@@ -151,10 +158,11 @@ export interface ChannelEditor {
 /**
  * The menu's actions for `target`; `locks` `null` without the PIN pad: no lock's. "Lock channel"
  * once a PIN is set, "Unlock channel" on a locked channel (step 38c1). `info` (over the player,
- * step 96n2): "Stream info" first.
+ * step 96n2): "Stream info" first; `sleep` (step 96n3): "Sleep timer" next.
  */
-export function editActions(target: EditTarget, locks: EditLocks | null = null, info = false): EditAction[] {
+export function editActions(target: EditTarget, locks: EditLocks | null = null, info = false, sleep = false): EditAction[] {
   const actions: EditAction[] = info ? ['info'] : [];
+  if (sleep) actions.push('sleep');
   if (target.item !== null) {
     actions.push('rename', 'number', target.edit !== null && target.edit.hidden === true ? 'show' : 'hide');
     if (target.edit !== null && target.edit.locked === true) {
@@ -217,8 +225,8 @@ export function createChannelEditor(options: ChannelEditOptions): ChannelEditor 
   const text = signal('');
   /** Bumps when the menu opens or closes: an answer for an earlier one only settles `pending`. */
   let seq = 0;
-  /** The pencil's ends: the player's (`null` from Settings); `info` toggles its stream info (absent: no such row). */
-  let ends: { readonly closed: () => void; readonly stop: () => void; readonly info?: () => void } | null = null;
+  /** The pencil's ends: the player's (`null` from Settings); `info` toggles its stream info, `sleep` is its sleep timer (absent: no such row). */
+  let ends: { readonly closed: () => void; readonly stop: () => void; readonly info?: () => void; readonly sleep?: SleepControl } | null = null;
   /** Settings' "read the rows again" (`null` over the player). */
   let done: (() => void) | null = null;
   /** The number form's text is the stored number until the first digit replaces it. */
@@ -244,7 +252,7 @@ export function createChannelEditor(options: ChannelEditOptions): ChannelEditor 
 
   const show = (next: EditTarget): void => {
     target.value = next;
-    actions.value = editActions(next, locks, ends !== null && ends.info !== undefined);
+    actions.value = editActions(next, locks, ends !== null && ends.info !== undefined, ends !== null && ends.sleep !== undefined);
     screen.value?.update(zone());
   };
 
@@ -361,6 +369,9 @@ export function createChannelEditor(options: ChannelEditOptions): ChannelEditor 
       const info = ends === null ? undefined : ends.info;
       close();
       if (info !== undefined) info();
+    } else if (action === 'sleep') {
+      // The player's timer steps on; the menu stays on the row, which shows the new value.
+      if (ends !== null && ends.sleep !== undefined) ends.sleep.step();
     } else if (action === 'reset') {
       // A locked channel's lock goes with its other changes: the PIN first (step 78f1).
       if (shown.edit !== null && shown.edit.locked === true) pad?.ask(() => run({ op: 'reset', key: shown.key }));
@@ -407,9 +418,12 @@ export function createChannelEditor(options: ChannelEditOptions): ChannelEditor 
     problem,
     text,
     editor,
-    openOver(item: CatalogItem, closed: () => void, stop: () => void, streamInfo?: () => void): void {
+    sleepTimer(): SleepTimer | null {
+      return ends === null || ends.sleep === undefined ? null : ends.sleep.timer.value;
+    },
+    openOver(item: CatalogItem, closed: () => void, stop: () => void, streamInfo?: () => void, sleep?: SleepControl): void {
       if (screen.value !== null) return;
-      ends = streamInfo === undefined ? { closed, stop } : { closed, stop, info: streamInfo };
+      ends = { closed, stop, ...(streamInfo === undefined ? {} : { info: streamInfo }), ...(sleep === undefined ? {} : { sleep }) };
       done = null;
       over.value = true;
       locks = null;
