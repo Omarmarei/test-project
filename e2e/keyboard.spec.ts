@@ -107,6 +107,32 @@ for (const { locale, tag } of [
       await page.keyboard.press('Backspace');
       await page.keyboard.press('Backspace');
       await iconKey('shift').click();
+      // Focused, Shift names itself above the key (step 96n2, W3), in the page's text colour on its
+      // plate (not the focused key's dark on-focus colour), over the row above, centred on the key
+      // in both languages (in Arabic the left-to-right keyboard met both mirrored rules: leg 601).
+      const caption = iconKey('shift').locator('.z-kbd__caption');
+      await expect(caption).toBeVisible();
+      await expect(keyboard.locator('.z-kbd__caption')).toHaveCount(1);
+      const look = await caption.evaluate((el) => {
+        const r = el.getBoundingClientRect();
+        const k = el.parentElement!.getBoundingClientRect();
+        el.style.pointerEvents = 'auto';
+        const hit = document.elementFromPoint((r.left + r.right) / 2, (r.top + r.bottom) / 2);
+        el.style.pointerEvents = '';
+        return {
+          caption: getComputedStyle(el).color,
+          page: getComputedStyle(document.body).color,
+          key: getComputedStyle(el.parentElement!).color,
+          onTop: hit === el,
+          above: r.bottom <= k.top,
+          offCentre: Math.abs((r.left + r.right) / 2 - (k.left + k.right) / 2),
+          fits: el.scrollWidth <= el.clientWidth,
+        };
+      });
+      expect([look.caption, look.onTop, look.above, look.fits]).toEqual([look.page, true, true, true]);
+      expect(look.offCentre).toBeLessThanOrEqual(1);
+      expect(look.key).not.toBe(look.page);
+      await page.screenshot({ path: path.join(SHOTS, `keyboard-shift-caption-${tag}.png`) });
       await key('Q').click();
       await key('q').click();
       await expect(input(0)).toHaveValue('Qq');

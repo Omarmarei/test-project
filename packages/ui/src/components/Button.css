@@ -101,7 +101,8 @@
   padding: var(--space-1) var(--space-4);
   border-radius: var(--radius-pill);
   background: var(--color-surface-raised);
-  color: var(--color-text);
+  /* The page's text: the focused button turns --color-text to the on-focus colour (tokens.css). */
+  color: var(--color-text-page);
   font-size: var(--font-size-label);
   line-height: var(--line-height-label);
   font-weight: var(--font-weight-bold);

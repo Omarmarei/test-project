@@ -20,6 +20,9 @@
   --color-plate: #1d2733;
   --color-border: #2a3644;
   --color-text: #e8eef5;
+  /* The same colour, which the focused element's block (below) leaves alone (step 96n2): for text
+     that sits on the page from inside a focused element, like an icon button's caption. */
+  --color-text-page: #e8eef5;
   --color-text-muted: #9aabbe;
   --color-text-disabled: #627285;
   --color-text-on-accent: #04110f;
@@ -136,6 +139,7 @@ html[data-theme='light']:not([data-player='on']) {
   --color-plate: #1d2733;
   --color-border: #c3ccd6;
   --color-text: #0e1620;
+  --color-text-page: #0e1620;
   --color-text-muted: #46535f;
   --color-text-disabled: #78838f;
   --color-text-on-accent: #ffffff;
@@ -170,6 +174,7 @@ html[data-theme='contrast']:not([data-player='on']) {
   --color-plate: #1a1a1a;
   --color-border: #8c8c8c;
   --color-text: #ffffff;
+  --color-text-page: #ffffff;
   --color-text-muted: #dcdcdc;
   --color-text-disabled: #8f8f8f;
   --color-text-on-accent: #000000;
@@ -204,6 +209,7 @@ html[data-theme='black']:not([data-player='on']) {
   --color-plate: #151b22;
   --color-border: #232c36;
   --color-text: #e8eef5;
+  --color-text-page: #e8eef5;
   --color-text-muted: #9aabbe;
   --color-text-disabled: #627285;
   --color-text-on-accent: #04110f;
