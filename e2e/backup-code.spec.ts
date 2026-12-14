@@ -6,7 +6,7 @@ import { stripIsolates } from '../packages/core/src/bidi';
 import { devSignedAnswer } from '../tools/engines/src/config';
 import type { ConfigServer } from './config-server';
 import { doc, startConfigServer } from './config-server';
-import { settled, startWatching, trackErrors, typeInto } from './onboard';
+import { settled, startWatching, toSourceRow, trackErrors, typeInto } from './onboard';
 import { RemoteDriver } from './remote-driver';
 import { SETTINGS_FIRST, toSettingsRow } from './settings-rows';
 
@@ -111,8 +111,8 @@ async function toSources(remote: RemoteDriver, rtl: boolean): Promise<Locator> {
 /** From the source screen's first row to its last, "Use a backup code", then its screen on the field. */
 async function toCodeScreen(remote: RemoteDriver, hint: string, label: string, shot: string): Promise<Locator> {
   for (let i = 1; i <= 3; i += 1) await remote.go('DOWN', `source/types/${i}`);
-  await expect(remote.page.getByTestId('type-restore')).toHaveText(label);
-  await expect(remote.page.getByTestId('type-hint')).toHaveText(hint);
+  await expect(remote.page.getByTestId('type-restore').locator('.onboarding__type-label')).toHaveText(label);
+  await expect(remote.page.getByTestId('type-restore-hint')).toHaveText(hint);
   await shoot(remote.page, shot);
   await remote.go('OK', 'restore-code/field/0');
   const screen = remote.page.getByTestId('restore-code');
@@ -154,7 +154,7 @@ test('English: the code from Settings typed after a wipe brings the sources back
     // Onboarding with "Not now" and a playlist; an upload under the backup code.
     await page.goto(`/?api=${server.origin}&locale=en-US`);
     const first = await toSources(remote, false);
-    await remote.go('DOWN', 'source/types/1');
+    await toSourceRow(remote, 'm3u');
     await remote.go('OK', 'form/fields/0');
     await typeInto(remote, first, 'playlist', `${host}/list.m3u`);
     await remote.go('DOWN', 'form/fields/2');

@@ -35,6 +35,8 @@ export const PHONE_LABEL_MAX = 256;
 export interface FieldInput {
   value: string;
   readonly type: string;
+  /** `data-kind`: a password shown as text at first start is still a password here (step 96f2). */
+  getAttribute?(name: string): string | null;
   /** -1 when the field has none. */
   readonly maxLength: number;
   dispatchEvent(event: Event): boolean;
@@ -98,7 +100,15 @@ export interface FoundField {
 
 const NONE: FoundField = { input: null, kind: 'none', label: '', value: '', max: 0 };
 
-function kindOf(type: string): RelayFieldInput {
+/**
+ * The attribute a shown password names its kind with (`@lablo/ui`'s `KIND_ATTRIBUTE`, step 96f2;
+ * a copy, as remote.js takes nothing from main's modules; phone-text.test.ts pins the two equal).
+ */
+export const FIELD_KIND_ATTRIBUTE = 'data-kind';
+
+function kindOf(input: FieldInput): RelayFieldInput {
+  const named = input.getAttribute?.(FIELD_KIND_ATTRIBUTE);
+  const type = named !== undefined && named !== null && named !== '' ? named : input.type;
   return type === 'url' || type === 'password' || type === 'tel' ? type : 'text';
 }
 
@@ -109,7 +119,7 @@ export function findField(doc: FieldDocument): FoundField {
   if (box === null || input === null) return NONE;
   const label = box.querySelector('.' + FIELD_LABEL_CLASS);
   const max = input.maxLength >= 0 && input.maxLength < PHONE_TEXT_MAX ? input.maxLength : PHONE_TEXT_MAX;
-  return { input, kind: kindOf(input.type), label: (label?.textContent ?? '').slice(0, PHONE_LABEL_MAX), value: input.value, max };
+  return { input, kind: kindOf(input), label: (label?.textContent ?? '').slice(0, PHONE_LABEL_MAX), value: input.value, max };
 }
 
 function same(a: FoundField, b: FoundField): boolean {

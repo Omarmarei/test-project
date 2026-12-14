@@ -5,7 +5,7 @@ import { expect, test } from '@playwright/test';
 import { devSignedAnswer } from '../tools/engines/src/config';
 import type { ConfigServer } from './config-server';
 import { doc, startConfigServer } from './config-server';
-import { addM3uAndWatch, settled, startWatching, trackErrors, typeInto } from './onboard';
+import { addM3uAndWatch, settled, startWatching, toSourceRow, trackErrors, typeInto } from './onboard';
 import { RemoteDriver } from './remote-driver';
 import { SETTINGS_FIRST, toSettingsRow } from './settings-rows';
 
@@ -140,7 +140,7 @@ async function onboardHere(remote: RemoteDriver, link: string, rtl: boolean): Pr
   await remote.go('OK', 'disclaimer/actions/0');
   await remote.go('OK', 'consent/actions/0');
   await remote.go('OK', 'source/types/0');
-  await remote.go('DOWN', 'source/types/1');
+  await toSourceRow(remote, 'm3u');
   await remote.go('OK', 'form/fields/0');
   await typeInto(remote, onboarding, 'playlist', link);
   await remote.expectFocus('form/fields/1');
@@ -190,7 +190,7 @@ test('English, "Not now": the backup code is shown in groups; off deletes the co
     await remote.go('OK', 'consent/actions/0');
     await remote.go('RIGHT', 'consent/actions/1');
     await remote.go('OK', 'source/types/0');
-    await remote.go('DOWN', 'source/types/1');
+    await toSourceRow(remote, 'm3u');
     await remote.go('OK', 'form/fields/0');
     await typeInto(remote, onboarding, 'playlist', `${host}/list.m3u`);
     await remote.go('DOWN', 'form/fields/2');

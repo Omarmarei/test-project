@@ -1,7 +1,7 @@
 import type { ComponentChildren } from 'preact';
 import type { Platform } from '@lablo/platform-api';
-import type { ItemBinding, Language, LocaleSettings } from '@lablo/ui';
-import { Button, Dialog, ProgressBar, Spinner, TextField, connectRemote, resolveLocale, useFocus, useZone } from '@lablo/ui';
+import type { FocusableProps, ItemBinding, Language, LocaleSettings } from '@lablo/ui';
+import { Button, Dialog, ProgressBar, Spinner, TextField, connectRemote, focusClass, resolveLocale, useFocus, useZone } from '@lablo/ui';
 import { useSignal } from '@preact/signals';
 import { useEffect } from 'preact/hooks';
 import type { AppI18n } from '../i18n';
@@ -11,7 +11,7 @@ import type { PairPage as PairPageView } from '../pairing/PairPage';
 import { PIN_SCREEN } from '../parental/parental';
 import { PinPadScreen } from '../parental/PinPad';
 import type { FieldId, FieldProblem } from './form';
-import { FORM_FIELDS } from './form';
+import { FIRST_START_FIELDS, SERVER_EXAMPLE } from './form';
 import { errorText, phaseText, refusalText } from './load-text';
 import type { LoadState, Onboarding, SourceRow } from './onboarding-state';
 import { DONE_LATER, DONE_SET_PIN, fieldDomId, sourceRows, titleLanguages } from './onboarding-state';
@@ -25,7 +25,7 @@ import './onboarding.css';
  */
 
 /** Technical names shown inside sentences: never translated (arguments, so they are isolated). */
-const NAMES = { name: 'Xtream', format: 'M3U', guide: 'XMLTV', http: 'http://', https: 'https://' } as const;
+const NAMES = { name: 'Xtream', format: 'M3U', http: 'http://', https: 'https://' } as const;
 
 type Translate = AppI18n['t'];
 
@@ -39,9 +39,9 @@ function fieldLabel(t: Translate, id: FieldId): string {
 }
 
 function fieldHint(t: Translate, id: FieldId): string | undefined {
-  if (id === 'server') return t('field.serverHint', { scheme: NAMES.http });
+  if (id === 'server') return t('field.serverHint', { example: SERVER_EXAMPLE, scheme: NAMES.http });
   if (id === 'playlist') return t('field.linkHint', { http: NAMES.http, https: NAMES.https });
-  if (id === 'epg') return t('field.epgHint', { format: NAMES.guide });
+  if (id === 'epg') return t('field.epgHint');
   if (id === 'name') return t('field.nameHint');
   return undefined;
 }
@@ -157,28 +157,59 @@ function rowLabel(t: Translate, row: SourceRow): string {
   return row === 'phone' ? t('onboarding.phone') : t('onboarding.restore');
 }
 
-function rowHint(t: Translate, row: SourceRow | undefined): string {
+function rowHint(t: Translate, row: SourceRow): string {
   if (row === 'xtream') return t('onboarding.xtreamHint');
   if (row === 'm3u') return t('onboarding.m3uHint');
-  if (row === 'phone') return t('onboarding.phoneHint');
-  return row === 'restore' ? t('onboarding.restoreHint') : '';
+  return row === 'phone' ? t('onboarding.phoneHint') : t('onboarding.restoreHint');
+}
+
+/**
+ * A row of the source screen (step 96f1, S1): its name and, under it, what it needs, on every row
+ * (no longer one hint for the focused row). The phone row carries "Easiest".
+ */
+function TypeRow({ label, hint, badge, state, onHover, onPress, testId }: FocusableProps & { label: string; hint: string; badge: string | null; testId: string }) {
+  return (
+    <div class={focusClass('onboarding__type', state)} role="button" data-testid={testId} data-state={state ?? 'idle'} onMouseMove={onHover} onClick={onPress}>
+      <span class="onboarding__type-name">
+        <span class="onboarding__type-label">{label}</span>
+        {badge !== null && (
+          <span class="onboarding__easiest" data-testid={`${testId}-easiest`}>
+            {badge}
+          </span>
+        )}
+      </span>
+      <span class="onboarding__type-hint" data-testid={`${testId}-hint`}>
+        {hint}
+      </span>
+    </div>
+  );
 }
 
 function SourceScreen({ ob, i18n }: ScreenProps) {
-  const { t } = i18n;
   const zone = useZone(ob.binding, ob.binding.nav.top, 'types');
-  const rows = sourceRows(ob.pairing !== null, ob.restoreCode !== null);
+  return <SourceView i18n={i18n} rows={sourceRows(ob.pairing !== null, ob.restoreCode !== null)} item={zone.item} />;
+}
+
+/** The source screen as drawn (step 96f1): its rows in `rows`' order, each with its hint. */
+export function SourceView({ i18n, rows, item }: { i18n: AppI18n; rows: readonly SourceRow[]; item: (index: number) => ItemBinding }) {
+  const { t } = i18n;
   return (
     <Panel title={t('onboarding.sourceTitle')}>
-      <p class="onboarding__text">{t('onboarding.sourceBody')}</p>
+      <p class="onboarding__text" data-testid="source-body">
+        {t('onboarding.sourceBody')}
+      </p>
       <div class="onboarding__types">
         {rows.map((row, i) => (
-          <Button key={row} label={rowLabel(t, row)} {...zone.item(i)} testId={`type-${row}`} />
+          <TypeRow
+            key={row}
+            label={rowLabel(t, row)}
+            hint={rowHint(t, row)}
+            badge={row === 'phone' ? t('onboarding.easiest') : null}
+            {...item(i)}
+            testId={`type-${row}`}
+          />
         ))}
       </div>
-      <p class="onboarding__note" data-testid="type-hint">
-        {rowHint(t, rows[zone.position.index])}
-      </p>
     </Panel>
   );
 }
@@ -196,13 +227,14 @@ function FormScreen({ ob, i18n }: ScreenProps) {
     <Panel title={title}>
       <p class="onboarding__note">{t('onboarding.typeHint')}</p>
       <div class="onboarding__fields">
-        {FORM_FIELDS[type].map((field, i) => (
+        {FIRST_START_FIELDS[type].map((field, i) => (
           <TextField
             key={field.id}
             id={fieldDomId(field.id)}
             label={fieldLabel(t, field.id)}
             value={values[field.id] ?? ''}
             kind={field.kind}
+            revealed={field.kind === 'password'}
             hint={fieldHint(t, field.id)}
             error={problemText(t, problems[field.id])}
             onValue={(value) => ob.setValue(field.id, value)}

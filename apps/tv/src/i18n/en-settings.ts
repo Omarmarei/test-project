@@ -336,6 +336,10 @@ export const EN_SETTINGS = {
   'sources.menuLine': 'Source: {name}',
   'sources.editLogin': 'Change server and login',
   'sources.editLink': 'Change link',
+  // A source's "Rename" (step 96f3).
+  'sources.rename': 'Rename',
+  'sources.renameTitle': 'Rename the source',
+  'sources.nameHint': 'Leave it empty to call it {host}',
   'sources.remove': 'Remove',
   'sources.removing': 'Removing…',
   'sources.removeTitle': 'Remove {name}?',

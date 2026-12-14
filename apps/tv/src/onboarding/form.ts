@@ -34,6 +34,22 @@ export const FORM_FIELDS: Readonly<Record<SourceType, readonly FieldSpec[]>> = {
   ],
 };
 
+/**
+ * Onboarding's shorter form (step 96f2, S3): a login is the server, the username and the password,
+ * since an Xtream panel brings its own guide (`packages/data/src/epg-sources.ts`) and the name is
+ * the host. Another guide goes in Settings › TV guides; Settings' Add form keeps `FORM_FIELDS`.
+ */
+export const FIRST_START_FIELDS: Readonly<Record<SourceType, readonly FieldSpec[]>> = {
+  xtream: FORM_FIELDS.xtream.filter((field) => field.id !== 'epg' && field.id !== 'name'),
+  m3u: FORM_FIELDS.m3u,
+};
+
+/**
+ * The server field's example (step 96f1, S2: `field.serverHint`'s `{example}`, an argument so the
+ * Arabic isolates it). `example.com` is reserved (RFC 2606) and names no provider.
+ */
+export const SERVER_EXAMPLE = 'tv.example.com:8080';
+
 /** Why a field is refused: empty, not an http(s) address, or a link with spaces in it. */
 export type FieldProblem = 'required' | 'url' | 'spaces';
 
@@ -107,12 +123,14 @@ export interface CheckedForm {
 /**
  * Checks the form: required fields filled, links that are http(s) addresses. Usernames and
  * passwords are trimmed: TV keyboards can add a space after a word, and providers' logins have
- * none at the ends. A missing name becomes the server's host.
+ * none at the ends. A missing name becomes the server's host. `fields` is the form's list
+ * (`FIRST_START_FIELDS` at first start): a field it doesn't show counts as empty.
  */
-export function checkForm(type: SourceType, values: FormValues): CheckedForm {
+export function checkForm(type: SourceType, values: FormValues, fields: readonly FieldSpec[] = FORM_FIELDS[type]): CheckedForm {
   const problems: FormProblems = {};
-  const text = (id: FieldId): string => (values[id] ?? '').trim();
-  for (const field of FORM_FIELDS[type]) {
+  const shown = (id: FieldId): boolean => fields.some((field) => field.id === id);
+  const text = (id: FieldId): string => (shown(id) ? (values[id] ?? '') : '').trim();
+  for (const field of fields) {
     if (field.required && text(field.id) === '') problems[field.id] = 'required';
   }
 
@@ -138,9 +156,8 @@ export function checkForm(type: SourceType, values: FormValues): CheckedForm {
   return { problems, draft: { type, name: text('name') || linkHost(url), url, epgUrls } };
 }
 
-/** The first refused field in screen order, or -1. */
-export function firstProblem(type: SourceType, problems: FormProblems): number {
-  const fields = FORM_FIELDS[type];
+/** The first refused field in screen order (`fields`, as `checkForm` had them), or -1. */
+export function firstProblem(type: SourceType, problems: FormProblems, fields: readonly FieldSpec[] = FORM_FIELDS[type]): number {
   for (let i = 0; i < fields.length; i++) {
     if (problems[fields[i]!.id] !== undefined) return i;
   }

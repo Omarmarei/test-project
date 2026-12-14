@@ -36,7 +36,7 @@ import type { SettingsItem } from './settings-items';
 import { settingsOrder } from './settings-items';
 import { LOGIN_SCREEN } from './source-login';
 import type { SourceLoginOptions, SourcesEngine, SourcesList, SourcesOptions } from './sources-state';
-import { SOURCE_MENU, SOURCE_REMOVE, SOURCES_SCREEN, createSourcesList } from './sources-state';
+import { SOURCE_MENU, SOURCE_REMOVE, SOURCE_RENAME, SOURCES_SCREEN, createSourcesList } from './sources-state';
 import { ADD_SCREEN } from './source-add';
 import type { ReportOptions, ReportRow } from './diag-report';
 import { createReportRow } from './diag-report';
@@ -97,6 +97,7 @@ export const SETTINGS_SCREENS: readonly string[] = [
   LOGIN_SCREEN,
   SOURCE_MENU,
   SOURCE_REMOVE,
+  SOURCE_RENAME,
   ADD_SCREEN,
   BACKUP_SCREEN,
   BACKUP_CONFIRM,

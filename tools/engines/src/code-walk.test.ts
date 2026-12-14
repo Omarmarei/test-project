@@ -284,8 +284,9 @@ describe('the steps', () => {
         { id: 'consent', label: 'OK on "Not now"', keys: [{ key: 'Enter', keyCode: 13 }], expect: { screen: 'source', zone: 'types', index: 0 }, wait: 'key' },
       ]);
     }
-    expect(keys(codeFirstSteps('en'))).toEqual(['(start)', 'Enter', 'Enter', 'ArrowRight', 'Enter', 'ArrowDown', 'ArrowDown', 'Enter', 'Enter']);
-    expect(keys(codeFirstSteps('ar'))).toEqual(['(start)', 'ArrowRight', 'Enter', 'Enter', 'ArrowLeft', 'Enter', 'ArrowDown', 'ArrowDown', 'Enter', 'Enter']);
+    // "Use your phone" is the first row (step 96f1): OK on it, no Downs.
+    expect(keys(codeFirstSteps('en'))).toEqual(['(start)', 'Enter', 'Enter', 'ArrowRight', 'Enter', 'Enter', 'Enter']);
+    expect(keys(codeFirstSteps('ar'))).toEqual(['(start)', 'ArrowRight', 'Enter', 'Enter', 'ArrowLeft', 'Enter', 'Enter', 'Enter']);
   });
 
   it('after the wipe: onboarding to "Use a backup code", the mistyped code, then the real one typed', () => {

@@ -83,8 +83,58 @@
   margin-top: var(--space-4);
 }
 
-.onboarding__types .z-button {
-  width: 640px;
+/*
+ * A source row (step 96f1, S1): its name, then what it needs, on every row. With larger text four
+ * rows of two lines still fit the safe height (about 4 x 128 px under the title and the body).
+ */
+.onboarding__type {
+  display: flex;
+  flex-direction: column;
+  box-sizing: border-box;
+  width: 1040px;
+  padding: var(--space-3) var(--space-6);
+  border: var(--focus-ring) solid transparent;
+  border-radius: var(--radius-m);
+  background: var(--color-surface-raised);
+  color: var(--color-text);
+  transition: background-color var(--motion-fast), border-color var(--motion-fast);
+}
+
+.onboarding__type.is-focused {
+  border-color: var(--color-focus-ring);
+  background: var(--color-focus);
+  color: var(--color-on-focus);
+}
+
+.onboarding__type-name {
+  display: flex;
+  align-items: center;
+  font-size: var(--font-size-body);
+  line-height: var(--line-height-body);
+  font-weight: var(--font-weight-bold);
+}
+
+.onboarding__type-hint {
+  color: var(--color-text-muted);
+  font-size: var(--font-size-label);
+  line-height: var(--line-height-label);
+}
+
+/* "Easiest" on the phone row: a small pill after its name. */
+.onboarding__easiest {
+  margin-left: var(--space-4);
+  padding: 0 var(--space-3);
+  border-radius: var(--radius-pill);
+  background: var(--color-accent);
+  color: var(--color-text-on-accent);
+  font-size: var(--font-size-caption);
+  line-height: var(--line-height-label);
+}
+
+/* On the focus fill the pill takes the fill's text colour, so it still stands apart from it. */
+.onboarding__type.is-focused .onboarding__easiest {
+  background: var(--color-on-focus);
+  color: var(--color-focus);
 }
 
 .onboarding__fields .z-field {

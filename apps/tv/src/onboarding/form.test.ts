@@ -1,7 +1,7 @@
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import type { FormValues } from './form';
-import { FORM_FIELDS, checkForm, firstProblem, linkHost, normalizeLink } from './form';
+import { FIRST_START_FIELDS, FORM_FIELDS, checkForm, firstProblem, linkHost, normalizeLink } from './form';
 
 describe('normalizeLink (a link typed on a remote)', () => {
   it.each([
@@ -130,6 +130,41 @@ describe('checkForm (before anything is fetched)', () => {
         for (const id of Object.keys(checked.problems)) expect(ids).toContain(id);
       }),
     );
+  });
+});
+
+describe('the first-start form (step 96f2, S3)', () => {
+  const ids = (fields: readonly { readonly id: string }[]): string[] => fields.map((field) => field.id);
+  const xtream: FormValues = { server: 'provider.example:8080', username: 'user1', password: 'secret' };
+
+  it('asks a login only for its server, username and password; a link keeps its guide and name', () => {
+    expect(ids(FIRST_START_FIELDS.xtream)).toEqual(['server', 'username', 'password']);
+    expect(ids(FIRST_START_FIELDS.m3u)).toEqual(['playlist', 'epg', 'name']);
+    // Settings' Add form keeps all five (sources-manage.spec.ts).
+    expect(ids(FORM_FIELDS.xtream)).toEqual(['server', 'username', 'password', 'epg', 'name']);
+  });
+
+  it('gives a login with no guide and the host as its name, whatever the hidden fields hold', () => {
+    expect(checkForm('xtream', xtream, FIRST_START_FIELDS.xtream).draft).toMatchObject({ name: 'provider.example', epgUrls: [] });
+    // Typed on the M3U form, then Back to Xtream: neither is shown, so neither counts.
+    const left = checkForm('xtream', { ...xtream, epg: 'http://guide example', name: 'Kitchen' }, FIRST_START_FIELDS.xtream);
+    expect(left.problems).toEqual({});
+    expect(left.draft).toMatchObject({ name: 'provider.example', epgUrls: [] });
+    // The full form still reads them.
+    expect(checkForm('xtream', { ...xtream, epg: 'guide.example/x.xml', name: 'Kitchen' }).draft).toMatchObject({ name: 'Kitchen', epgUrls: ['http://guide.example/x.xml'] });
+  });
+
+  it('refuses only shown fields, and finds the first in its own order', () => {
+    fc.assert(
+      fc.property(fc.constantFrom('xtream' as const, 'm3u' as const), fc.record({ server: fc.string(), username: fc.string(), password: fc.string(), playlist: fc.string(), epg: fc.string(), name: fc.string() }), (type, values) => {
+        const fields = FIRST_START_FIELDS[type];
+        const checked = checkForm(type, values, fields);
+        expect(checked.draft === null).toBe(Object.keys(checked.problems).length > 0);
+        for (const id of Object.keys(checked.problems)) expect(ids(fields)).toContain(id);
+      }),
+    );
+    expect(firstProblem('xtream', { password: 'required' }, FIRST_START_FIELDS.xtream)).toBe(2);
+    expect(firstProblem('xtream', { epg: 'url', name: 'required' }, FIRST_START_FIELDS.xtream)).toBe(-1);
   });
 });
 

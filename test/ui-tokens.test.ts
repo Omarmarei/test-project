@@ -171,7 +171,8 @@ describe('design tokens', () => {
 
   it('makes the focus fill the only teal fill: an idle primary is outlined, small marks only use the accent (step 96b, V1)', () => {
     // The accent fills a few small marks, never a focusable's ground.
-    const accentMarks = ['.z-badge--accent', '.z-progress__fill', '.z-field__caret', '.connection__bar', '.z-chip.is-selected::after'];
+    // (Step 96f1: the source screen's "Easiest" pill, a badge drawn in onboarding.css.)
+    const accentMarks = ['.z-badge--accent', '.z-progress__fill', '.z-field__caret', '.connection__bar', '.z-chip.is-selected::after', '.onboarding__easiest'];
     // The developer screens (never in the store build) may mark a state in teal.
     const devOnly = ['apps/tv/src/lab/lab.css', 'apps/tv/src/dev/dev-screens.css', 'apps/tv/src/gallery/gallery.css'];
     const filled = cssRules().filter((rule) => !rule.selector.includes('.is-focused') && !devOnly.includes(rule.file));

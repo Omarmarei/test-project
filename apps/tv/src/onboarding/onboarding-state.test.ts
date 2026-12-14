@@ -461,6 +461,24 @@ describe('the source form', () => {
     expect(s.ob.finished.value).toBe(true);
   });
 
+  it('asks only for the login at first start: three fields, no guide or name (step 96f2, S3)', async () => {
+    const s = setup();
+    toForm(s);
+    expect(s.ob.nav.top.zone('fields')).toMatchObject({ count: 3 });
+    s.ob.setValue('server', 'provider.example:8080');
+    s.ob.setValue('username', 'user1');
+    s.ob.setValue('password', 'pw');
+    // Left from the M3U form (values stay when the type changes): the Xtream form doesn't show them.
+    s.ob.setValue('epg', 'not a link');
+    s.ob.setValue('name', 'Other');
+    s.press('DOWN', 'DOWN', 'DOWN');
+    expect(s.at()).toBe('form · actions 0');
+    s.press('OK');
+    expect(s.at()).toBe('loading · actions 0');
+    expect(s.ob.draft.value).toMatchObject({ type: 'xtream', name: 'provider.example', epgUrls: [] });
+    await s.flush();
+  });
+
   it('reports progress while it loads', async () => {
     const s = setup();
     toForm(s, 'm3u');
@@ -741,20 +759,23 @@ describe('"Use your phone" (RELAY step 31c2a)', () => {
     return { s, pairing, made: () => made! };
   }
 
-  it("is the source screen's third row, and opens the pairing screen on onboarding's navigator", () => {
+  it("is the source screen's first row (step 96f1, S1), and opens the pairing screen on onboarding's navigator", () => {
     const { s, pairing, made } = withPairing();
     expect(s.ob.pairing).toBe(pairing);
     expect(made().nav).toBe(s.ob.nav);
     s.press('OK', 'OK', 'OK');
     expect(s.at()).toBe('source · types 0');
     expect((s.ob.nav.top.zone('types') as { count: number }).count).toBe(SOURCE_TYPES.length + 1);
-    s.press('DOWN', 'DOWN');
-    expect(s.at()).toBe(`source · types ${SOURCE_TYPES.length}`);
     s.press('OK');
     expect(pairing.open).toHaveBeenCalledTimes(1);
     // The pairing screen pushes itself: the source screen stays on top here.
-    expect(s.at()).toBe(`source · types ${SOURCE_TYPES.length}`);
+    expect(s.at()).toBe('source · types 0');
     expect(s.ob.type.value).toBe('xtream');
+    // The types follow it: the next row opens the Xtream form.
+    s.press('DOWN', 'OK');
+    expect(s.at()).toBe('form · fields 0');
+    expect(s.ob.type.value).toBe('xtream');
+    expect(pairing.open).toHaveBeenCalledTimes(1);
   });
 
   it("takes the phone's source to the done screen, as the new root", () => {

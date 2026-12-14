@@ -4,10 +4,10 @@ import type { RelayFieldInput } from '@lablo/protocol/relay-frames';
 import { RELAY_FIELD_INPUTS, RELAY_NAME_MAX_CHARS, RELAY_TEXT_MAX_CHARS } from '@lablo/protocol/relay-frames';
 import type { Intent } from '@lablo/platform-api';
 import type { TextFieldKind } from '@lablo/ui';
-import { TextField } from '@lablo/ui';
+import { KIND_ATTRIBUTE, TextField } from '@lablo/ui';
 import { describe, expect, it } from 'vitest';
 import type { FieldDocument, FieldNode } from './phone-text';
-import { FIELD_CLASS, FIELD_INPUT_CLASS, FIELD_LABEL_CLASS, FOCUSED_CLASS, PHONE_LABEL_MAX, PHONE_TEXT_MAX, createPhoneText, findField } from './phone-text';
+import { FIELD_CLASS, FIELD_INPUT_CLASS, FIELD_KIND_ATTRIBUTE, FIELD_LABEL_CLASS, FOCUSED_CLASS, PHONE_LABEL_MAX, PHONE_TEXT_MAX, createPhoneText, findField } from './phone-text';
 
 /**
  * A phone's typing on the TV (RELAY step 78c) over a fake document and navigator: the field found by
@@ -80,6 +80,16 @@ class FakeInput implements FieldNode {
   }
   blur(): void {
     this.blurs += 1;
+  }
+}
+
+/** A password shown as text (TextField's `revealed`, step 96f2): `type="text"`, `data-kind="password"`. */
+class ShownPassword extends FakeInput {
+  constructor(value: string, maxLength: number) {
+    super('text', value, maxLength);
+  }
+  getAttribute(name: string): string | null {
+    return name === FIELD_KIND_ATTRIBUTE ? 'password' : null;
   }
 }
 
@@ -209,6 +219,24 @@ describe('the field the phone hears', () => {
     const input = t.doc.focus(new FakeInput('password', 'secret', 64), 'Password');
     t.start();
     input.value = 'secret2';
+    t.doc.hear('input');
+    t.timers.fire();
+    expect(t.sent).toEqual([
+      { f: 1, input: 'password', label: 'Password', value: '', max: 64 },
+      { f: 2, input: 'password', label: 'Password', value: '', max: 64 },
+    ]);
+  });
+
+  it("never sends a password shown as text either: its data-kind says password (step 96f2, S4)", () => {
+    // The attribute TextField writes is the one read here (remote.js keeps its own copy).
+    expect(FIELD_KIND_ATTRIBUTE).toBe(KIND_ATTRIBUTE);
+    const drawn = walk(TextField({ id: 'p', label: 'Password', value: 'Pa55', kind: 'password', revealed: true, state: 'focused' }));
+    const input = drawn.find((v) => classOf(v) === FIELD_INPUT_CLASS)!;
+    expect([(input.props as Props)['type'], (input.props as Props)[FIELD_KIND_ATTRIBUTE]]).toEqual(['text', 'password']);
+    const t = setup();
+    const shown = t.doc.focus(new ShownPassword('Pa55', 64), 'Password');
+    t.start();
+    shown.value = 'Pa556';
     t.doc.hear('input');
     t.timers.fire();
     expect(t.sent).toEqual([

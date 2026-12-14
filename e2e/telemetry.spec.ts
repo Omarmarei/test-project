@@ -6,7 +6,7 @@ import { diagRequestSchema, readTelemetryEvents, telemetryBatchSchema } from '@l
 import { devSignedAnswer } from '../tools/engines/src/config';
 import type { ConfigServer } from './config-server';
 import { DIAG_STAND_IN_CODE, doc, startConfigServer } from './config-server';
-import { addM3uAndWatch, settled, startWatching, trackErrors, typeInto } from './onboard';
+import { addM3uAndWatch, settled, startWatching, toSourceRow, trackErrors, typeInto } from './onboard';
 import { RemoteDriver } from './remote-driver';
 import { SETTINGS_FIRST, fromSettingsRow, settingsRow, toSettingsRow } from './settings-rows';
 
@@ -207,7 +207,7 @@ async function toConsent(page: Page, server: ConfigServer, locale: string): Prom
 async function addPlaylistFromConsent(remote: RemoteDriver, server: ConfigServer): Promise<void> {
   const onboarding = remote.page.getByTestId('onboarding');
   await remote.go('OK', 'source/types/0');
-  await remote.go('DOWN', 'source/types/1');
+  await toSourceRow(remote, 'm3u');
   await remote.go('OK', 'form/fields/0');
   await typeInto(remote, onboarding, 'playlist', `${server.origin.replace(/^http:\/\//, '')}${LIST_PATH}`);
   await remote.expectFocus('form/fields/1');

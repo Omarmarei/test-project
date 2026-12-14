@@ -574,7 +574,7 @@ describe('the login form as drawn', () => {
       ['source-login-username', 'Username', '', 'text', 'source-login-username', 'idle'],
       ['source-login-password', 'Password', '', 'password', 'source-login-password', 'idle'],
     ]);
-    expect(fields.map((f) => (f.props as Props).hint)).toEqual(['As your provider sent it. http:// is added if you leave it out.', undefined, undefined]);
+    expect(fields.map((f) => (f.props as Props).hint)).toEqual(['For example: tv.example.com:8080. http:// is added if you leave it out.', undefined, undefined]);
     expect(fields.map((f) => (f.props as Props).error)).toEqual([null, null, null]);
     const buttons = walk(root).filter((v) => v.type === Button);
     expect(buttons.map((b) => [(b.props as Props).label, (b.props as Props).variant, (b.props as Props).testId])).toEqual([

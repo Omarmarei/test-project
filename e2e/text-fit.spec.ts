@@ -18,7 +18,7 @@ import { REMINDER, expectAnswer, expectShown, pushAlert } from './alerts';
 import type { ConfigServer } from './config-server';
 import { doc, startConfigServer } from './config-server';
 import { newTv, newTvReads, newTvSays } from './new-tv';
-import { settled, startWatching, toSourceTypes, typeInto } from './onboard';
+import { settled, startWatching, toSourceRow, toSourceTypes, typeInto } from './onboard';
 import { restartWith } from './profile-edit';
 import { toRemindable } from './reminder-clock';
 import { RemoteDriver } from './remote-driver';
@@ -270,14 +270,22 @@ for (const { locale, tag } of [
       await test.step('onboarding', async () => {
         // The consent screen first (step 78x1b: its note says "Not now" means no free trial too).
         const onboarding = await toSourceTypes(remote, `locale=${locale}`, 'allow', size === 'normal' ? () => look('onboarding-consent') : undefined);
-        if (size === 'normal') await look('onboarding-types');
+        if (size === 'normal') {
+          await look('onboarding-types');
+          // The M3U form too (step 96f2: since the Xtream form lost them, the guide link and the
+          // name show only here at first start, the guide's label the longest of the forms').
+          await toSourceRow(remote, 'm3u');
+          await remote.go('OK', 'form/fields/0');
+          await look('onboarding-form-m3u');
+          await remote.go('BACK', 'source/types/2');
+          await remote.go('UP', 'source/types/1');
+        } else await toSourceRow(remote, 'xtream');
         await remote.go('OK', 'form/fields/0');
         if (size === 'normal') await look('onboarding-form');
         await typeInto(remote, onboarding, 'server', host);
         await typeInto(remote, onboarding, 'username', U);
         await typeInto(remote, onboarding, 'password', P);
-        await remote.go('DOWN', 'form/fields/4');
-        await remote.go('DOWN', 'form/actions/0');
+        await remote.expectFocus('form/actions/0');
         await settled(await startWatching(remote, onboarding, 20_000));
       });
 
@@ -1228,6 +1236,10 @@ for (const { locale, tag } of [
           if (item === 'sources') {
             await moved('OK', /^(?!sources\/sources\/0$)/);
             await look('settings-sources-menu');
+            // "Rename" (step 96f3): the form with its hint, which names the server.
+            await remote.go('DOWN', 'source-menu/actions/1');
+            await remote.go('OK', 'source-rename/field/0');
+            await look('settings-sources-rename');
             await remote.go('BACK', 'sources/sources/0');
             await remote.go('UP', 'sources/header/0');
             await remote.go(next, 'sources/header/1');

@@ -1,22 +1,25 @@
-import type { FocusBinding, Screen } from '@lablo/ui';
+import type { FocusBinding, ItemBinding, Screen } from '@lablo/ui';
 import { Button, Dialog, ProgressBar, Spinner, TextField, useZone } from '@lablo/ui';
 import type { AppI18n } from '../i18n';
 import type { FieldId, FieldProblem, SourceType } from '../onboarding/form';
+import { SERVER_EXAMPLE } from '../onboarding/form';
 import { errorText, phaseText, refusalText } from '../onboarding/load-text';
 import type { AddAction, AddForm } from './source-add';
 import { ADD_TYPES, addFieldId, fieldKind } from './source-add';
-import type { SourceMenu, SourceRemoval, SourcesList } from './sources-state';
+import type { SourceMenu, SourceRemoval, SourceRow, SourcesList } from './sources-state';
+import { SOURCE_NAME_FIELD, SOURCE_NAME_MAX, SOURCE_RENAME_CANCEL, SOURCE_RENAME_SAVE, defaultSourceName } from './sources-state';
 
 /**
  * What the sources screen draws over itself or in its place (RELAY step 40f): the header's
- * buttons, a row's menu, the removal's confirm, and the "Add a source" page. The states are
- * `sources-state.ts` and `source-add.ts`; every text comes from the catalogs.
+ * buttons, a row's menu, the removal's confirm, the rename form (step 96f3), and the "Add a
+ * source" page. The states are `sources-state.ts` and `source-add.ts`; every text comes from the
+ * catalogs.
  */
 
 type Translate = AppI18n['t'];
 
 /** Technical names shown inside sentences: never translated (arguments, so they are isolated). */
-const NAMES = { guide: 'XMLTV', xtream: 'Xtream', m3u: 'M3U', http: 'http://', https: 'https://' } as const;
+const NAMES = { xtream: 'Xtream', m3u: 'M3U', http: 'http://', https: 'https://' } as const;
 
 /** The header's buttons: "Add from your phone" (step 31c2a) when the app can pair, then "Add a source". A hook of its own: the zone exists only when one of them does. */
 export function SourcesHeader({ i18n, binding, screen, list }: { i18n: AppI18n; binding: FocusBinding; screen: Screen; list: SourcesList }) {
@@ -34,7 +37,7 @@ export function SourcesHeader({ i18n, binding, screen, list }: { i18n: AppI18n; 
 export function SourceMenuDialog({ i18n, binding, menu }: { i18n: AppI18n; binding: FocusBinding; menu: SourceMenu }) {
   const { t } = i18n;
   const zone = useZone(binding, binding.nav.top, 'actions');
-  const labels = { edit: menu.row.type === 'xtream' ? t('sources.editLogin') : t('sources.editLink'), remove: t('sources.remove'), cancel: t('action.cancel') };
+  const labels = { edit: menu.row.type === 'xtream' ? t('sources.editLogin') : t('sources.editLink'), rename: t('sources.rename'), remove: t('sources.remove'), cancel: t('action.cancel') };
   return (
     <Dialog title={t('sources.menuTitle', { name: menu.row.name })} message={t('sources.menuLine', { name: menu.row.name })} testId="source-menu">
       <div class="guides__menu">
@@ -60,6 +63,40 @@ export function SourceRemoveDialog({ i18n, binding, removing }: { i18n: AppI18n;
   );
 }
 
+/** The rename form as drawn, hook-free (step 96f3): the name, then "Save" and "Cancel". Empty, the name is the server's host (the hint says it). */
+export function SourceRenameView({ i18n, list, row, field, action }: { i18n: AppI18n; list: SourcesList; row: SourceRow; field: ItemBinding; action: (index: number) => ItemBinding }) {
+  const { t } = i18n;
+  return (
+    <Dialog title={t('sources.renameTitle')} testId="source-rename">
+      <div class="guides__form">
+        <TextField
+          id={SOURCE_NAME_FIELD}
+          label={t('field.name')}
+          value={list.text.value}
+          hint={t('sources.nameHint', { host: defaultSourceName(row.host) })}
+          maxLength={SOURCE_NAME_MAX}
+          onValue={(value) => list.setText(value)}
+          edit={list.editor?.field(SOURCE_NAME_FIELD)}
+          {...field}
+          testId="source-rename-name"
+        />
+        <div class="guides__actions">
+          <Button label={t('sources.save')} variant="primary" {...action(SOURCE_RENAME_SAVE)} testId="source-rename-save" />
+          <Button label={t('action.cancel')} {...action(SOURCE_RENAME_CANCEL)} testId="source-rename-cancel" />
+        </div>
+      </div>
+    </Dialog>
+  );
+}
+
+/** The rename form over the sources screen (step 96f3). */
+export function SourceRenameDialog({ i18n, binding, list, row }: { i18n: AppI18n; binding: FocusBinding; list: SourcesList; row: SourceRow }) {
+  const screen = binding.nav.top;
+  const field = useZone(binding, screen, 'field');
+  const actions = useZone(binding, screen, 'actions');
+  return <SourceRenameView i18n={i18n} list={list} row={row} field={field.item(0)} action={(i) => actions.item(i)} />;
+}
+
 function fieldLabel(t: Translate, id: FieldId): string {
   if (id === 'server') return t('field.server');
   if (id === 'username') return t('field.username');
@@ -70,9 +107,9 @@ function fieldLabel(t: Translate, id: FieldId): string {
 }
 
 function fieldHint(t: Translate, id: FieldId): string | undefined {
-  if (id === 'server') return t('field.serverHint', { scheme: NAMES.http });
+  if (id === 'server') return t('field.serverHint', { example: SERVER_EXAMPLE, scheme: NAMES.http });
   if (id === 'playlist') return t('field.linkHint', { http: NAMES.http, https: NAMES.https });
-  if (id === 'epg') return t('field.epgHint', { format: NAMES.guide });
+  if (id === 'epg') return t('field.epgHint');
   if (id === 'name') return t('field.nameHint');
   return undefined;
 }

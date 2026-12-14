@@ -104,8 +104,8 @@ export function playlistLink(check: Pick<DataCheck, 'file'>): string {
 export const SOURCE_NAME = new URL(FIXTURE_ORIGIN).hostname;
 
 /** The boxes and labels of `layout()` in e2e/onboarding.spec.ts (test/engines-onboarding.test.ts keeps them equal). */
-export const LAYOUT_BOXES = '.z-button, .z-field, .z-progress, .z-spinner, .onboarding__title, .onboarding__text, .onboarding__note, .onboarding__counts';
-export const LAYOUT_LABELS = '.z-button__label, .onboarding__title, .z-field__label, .z-field__note';
+export const LAYOUT_BOXES = '.z-button, .onboarding__type, .z-field, .z-progress, .z-spinner, .onboarding__title, .onboarding__text, .onboarding__note, .onboarding__counts';
+export const LAYOUT_LABELS = '.z-button__label, .onboarding__type-label, .onboarding__title, .z-field__label, .z-field__note';
 
 /** The city picker's boxes and labels (step 69e1w; apps/tv cities/city-picker.css): the field, the title, each city's row; a name cut. */
 export const CITY_BOXES = '.z-field, .city-picker__title, .city-picker__row';
@@ -613,7 +613,8 @@ export function walkSteps(language: WalkLanguage, link: string, platform: TvPlat
     { id: 'consent-other', label: `${next.key} to "Not now"`, keys: [next], expect: { screen: 'consent', index: 1 }, wait: 'key' },
     { id: 'consent-back', label: `${back.key} back to "Allow"`, keys: [back], expect: { screen: 'consent', index: 0 }, wait: 'key' },
     { id: 'consent', label: 'OK on "Allow"', keys: [KEY.enter], expect: { screen: 'source', zone: 'types', index: 0 }, layout: 'source', wait: 'key' },
-    { id: 'source-m3u', label: 'ArrowDown to the M3U link', keys: [KEY.down], expect: { screen: 'source', index: 1 }, wait: 'key' },
+    // Step 96f1 (S1): "Use your phone" is the first row, then Xtream, then the M3U link.
+    { id: 'source-m3u', label: 'ArrowDown twice to the M3U link', keys: [KEY.down, KEY.down], expect: { screen: 'source', index: 2 }, wait: 'key' },
     { id: 'source', label: 'OK on the M3U link', keys: [KEY.enter], expect: { screen: 'form', zone: 'fields', index: 0, value: '' }, wait: 'key' },
     {
       id: 'open-field',

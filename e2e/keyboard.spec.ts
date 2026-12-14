@@ -4,7 +4,7 @@ import { expect, test } from '@playwright/test';
 import { AR } from '../apps/tv/src/i18n/ar';
 import { EN } from '../apps/tv/src/i18n/en';
 import { KEY_ICONS } from '../packages/ui/src/focus/keyboard-layouts';
-import { toSourceTypes } from './onboard';
+import { toSourceRow, toSourceTypes } from './onboard';
 import { RemoteDriver } from './remote-driver';
 
 /**
@@ -42,6 +42,7 @@ for (const { locale, tag } of [
     const iconKey = (action: 'shift' | 'delete' | 'native') => keyboard.locator(`.z-kbd__key:has(path[d="${KEY_ICONS[action]}"])`);
 
     await test.step('OK on the link field opens the keyboard: no Arabic key, left to right, read-only input', async () => {
+      await toSourceRow(remote, 'xtream');
       await remote.go('OK', 'form/fields/0');
       await remote.press('OK');
       await expect(keyboard).toBeVisible();
@@ -197,7 +198,7 @@ for (const { locale, tag } of [
       await expect(keyboard).toHaveCount(0);
     });
 
-    await test.step('a password shows dots on the keyboard', async () => {
+    await test.step('a password shows as typed at first start, on the Latin letters in every language (step 96f2, S4)', async () => {
       await remote.go('DOWN', 'form/fields/1');
       await remote.go('DOWN', 'form/fields/2');
       // A press of OK within the click window after a pointer click is that click's twin (step 11b): let it pass.
@@ -205,11 +206,16 @@ for (const { locale, tag } of [
       await expect(onboarding).toHaveAttribute('data-editing', '');
       await remote.press('OK');
       await expect(keyboard).toBeVisible();
+      // A text input that names itself a password keeps the password layout: Latin first, even in
+      // Arabic, where a name starts on the Arabic letters.
+      await expect(input(2)).toHaveAttribute('type', 'text');
+      await expect(input(2)).toHaveAttribute('data-kind', 'password');
+      await expect(key('q')).toHaveCount(1);
       await page.keyboard.type('s3cret');
       await expect(input(2)).toHaveValue('s3cret');
-      await expect(preview).toHaveText('••••••');
-      // The field draws the dots too, with its caret (step 51).
-      await expect(page.locator('[data-testid=onboarding] .z-field__typed')).toHaveText('••••••');
+      await expect(preview).toHaveText('s3cret');
+      // The field draws it too, with its caret (step 51). Settings' forms still show dots (sources-manage.spec.ts).
+      await expect(page.locator('[data-testid=onboarding] .z-field__typed')).toHaveText('s3cret');
       await remote.press('BACK');
       await expect(keyboard).toHaveCount(0);
     });

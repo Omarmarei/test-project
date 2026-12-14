@@ -2,7 +2,7 @@ import type { Intent, KeyLike, TextKey } from '@lablo/platform-api';
 import { describe, expect, it } from 'vitest';
 import { layoutRows, offersArabic, startLayout } from './keyboard-layouts';
 import type { KeyboardEnd, KeyboardInput } from './screen-keyboard';
-import { KEY_ICONS, LIFT_GAP, createScreenKeyboard, keyFace, setScreenKeyboardLabels } from './screen-keyboard';
+import { KEY_ICONS, KIND_ATTRIBUTE, LIFT_GAP, createScreenKeyboard, keyFace, setScreenKeyboardLabels } from './screen-keyboard';
 
 /** The few parts of the DOM the keyboard touches. */
 class FakeElement {
@@ -445,6 +445,25 @@ describe('createScreenKeyboard (step 40e)', () => {
     secret.keyAt(1, 1).click();
     expect(secret.input.value).toBe('qw');
     expect(secret.preview()).toBe('••');
+  });
+
+  it('a password shown as text (data-kind) keeps the password layout and shows what is typed (step 96f2, S4)', () => {
+    const shown = (lang: string, kind: string | null) => {
+      const r = setup('text', lang);
+      // Reopened on a text input that names itself (TextField's `revealed`).
+      const input = Object.assign(new FakeInput('text'), { getAttribute: (name: string) => (name === KIND_ATTRIBUTE ? kind : null) });
+      r.keyboard.open({ input, platform, onEnd: () => undefined });
+      const grid = r.doc.body.children[r.doc.body.children.length - 1]!.children[1]!;
+      grid.children[1]!.children[0]!.click();
+      grid.children[1]!.children[1]!.click();
+      const line = r.doc.body.children[r.doc.body.children.length - 1]!.children[0]!;
+      return { value: input.value, preview: line.children[0]!.textContent };
+    };
+    // In Arabic a name starts on the Arabic letters; a password, even shown, on the Latin ones.
+    expect(shown('ar', null).value).not.toBe('qw');
+    expect(shown('ar', 'password')).toEqual({ value: 'qw', preview: 'qw' });
+    expect(shown('en', 'password')).toEqual({ value: 'qw', preview: 'qw' });
+    expect(KIND_ATTRIBUTE).toBe('data-kind');
   });
 
   it('says its words in the language the app gave', () => {

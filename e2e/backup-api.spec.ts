@@ -15,7 +15,7 @@ import type { ApiFront } from './api-front';
 import { startApiFront } from './api-front';
 import { catalog } from './live-rows';
 import { leaks } from './no-plaintext';
-import { addXtreamAndWatch, startWatching, toSourceTypes, trackErrors, typeInto } from './onboard';
+import { addXtreamAndWatch, startWatching, toSourceRow, toSourceTypes, trackErrors, typeInto } from './onboard';
 import { playlistOnly } from './playlist-only';
 import { SHOTS, shoot } from './pairing-steps';
 import { RemoteDriver } from './remote-driver';
@@ -251,7 +251,7 @@ const ARABIC_NAME = 'قائمة غرفة الجلوس';
 /** Onboarding in Arabic with the mock's M3U link, its guide link and a name, then "Start watching". */
 async function addM3uWithGuide(remote: RemoteDriver, query: string): Promise<void> {
   const onboarding = await toSourceTypes(remote, query);
-  await remote.go('DOWN', 'source/types/1');
+  await toSourceRow(remote, 'm3u');
   await remote.go('OK', 'form/fields/0');
   // Typed the way a user would: no `http://` (the form adds it).
   await typeInto(remote, onboarding, 'playlist', m3uLink().replace(/^http:\/\//, ''));
