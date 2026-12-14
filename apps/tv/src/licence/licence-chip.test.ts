@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { LicenceView } from './licence-schedule';
-import { LICENCE_DAY_MS, PASS_NOTICE_DAYS, licenceChip, licenceDaysLeft } from './licence-chip';
+import { LICENCE_DAY_MS, LICENCE_URGENT_DAYS, PASS_NOTICE_DAYS, licenceChip, licenceDaysLeft } from './licence-chip';
 
 // RELAY step 72b: the live header's countdown, from the licence's view and the live screen's clock.
 
@@ -15,6 +15,7 @@ describe('licenceDaysLeft', () => {
   it('keeps its day and the pass’s notice by value: 24 h, 30 days', () => {
     expect(LICENCE_DAY_MS).toBe(DAY);
     expect(PASS_NOTICE_DAYS).toBe(30);
+    expect(LICENCE_URGENT_DAYS).toBe(7);
   });
 
   it.each([
@@ -48,8 +49,8 @@ describe('licenceDaysLeft', () => {
 
 describe('licenceChip', () => {
   it('shows a trial’s days from day 1 to its last', () => {
-    expect(licenceChip(view('trial', { ends: T0 + 42 * DAY }), T0)).toEqual({ kind: 'trial', days: 42 });
-    expect(licenceChip(view('trial', { ends: T0 + 1 }), T0)).toEqual({ kind: 'trial', days: 1 });
+    expect(licenceChip(view('trial', { ends: T0 + 42 * DAY }), T0)).toEqual({ kind: 'trial', days: 42, urgent: false });
+    expect(licenceChip(view('trial', { ends: T0 + 1 }), T0)).toEqual({ kind: 'trial', days: 1, urgent: true });
   });
 
   it('shows none for a trial past its end (the worker’s next run locks it)', () => {
@@ -58,10 +59,19 @@ describe('licenceChip', () => {
   });
 
   it('shows a pass’s days (a voucher’s: decision 20) only in its last 30', () => {
-    expect(licenceChip(view('licensed', { ends: T0 + 30 * DAY }), T0)).toEqual({ kind: 'pass', days: 30 });
+    expect(licenceChip(view('licensed', { ends: T0 + 30 * DAY }), T0)).toEqual({ kind: 'pass', days: 30, urgent: false });
     expect(licenceChip(view('licensed', { ends: T0 + 30 * DAY + 1 }), T0)).toBeNull();
     expect(licenceChip(view('licensed', { ends: T0 + 365 * DAY }), T0)).toBeNull();
-    expect(licenceChip(view('licensed', { ends: T0 + 2 * DAY }), T0)).toEqual({ kind: 'pass', days: 2 });
+    expect(licenceChip(view('licensed', { ends: T0 + 2 * DAY }), T0)).toEqual({ kind: 'pass', days: 2, urgent: true });
+  });
+
+  it('marks the last week urgent: 7 days left and fewer, a trial’s and a pass’s (step 96h1, ux-pass T1)', () => {
+    expect(licenceChip(view('trial', { ends: T0 + 7 * DAY }), T0)).toEqual({ kind: 'trial', days: 7, urgent: true });
+    expect(licenceChip(view('trial', { ends: T0 + 7 * DAY + 1 }), T0)).toEqual({ kind: 'trial', days: 8, urgent: false });
+    expect(licenceChip(view('licensed', { ends: T0 + 7 * DAY }), T0)).toEqual({ kind: 'pass', days: 7, urgent: true });
+    expect(licenceChip(view('licensed', { ends: T0 + 8 * DAY }), T0)).toEqual({ kind: 'pass', days: 8, urgent: false });
+    // On the trusted clock: a worker's clock 2 days ahead takes 9 days to 7.
+    expect(licenceChip(view('trial', { ends: T0 + 9 * DAY, ahead: 2 * DAY }), T0)).toEqual({ kind: 'trial', days: 7, urgent: true });
   });
 
   it('shows none for a licence with no end (a One, a Home), locked, exempt or no state yet', () => {

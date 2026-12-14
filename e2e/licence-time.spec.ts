@@ -9,7 +9,9 @@ import { devSignedAnswer } from '../tools/engines/src/config';
 import { lockingLicence } from '../tools/engines/src/licence-stand-in';
 import type { ConfigServer } from './config-server';
 import { doc, startConfigServer } from './config-server';
+import { shownAlert } from './alerts';
 import { addXtreamAndWatch, settled, trackErrors } from './onboard';
+import { appIdle, writeProfile } from './profile-edit';
 import { RemoteDriver } from './remote-driver';
 import { SETTINGS_ROWS, openSettings, toSettingsRow, goSettingsRow } from './settings-rows';
 import type { TvClock } from './tv-clock';
@@ -21,8 +23,9 @@ import { installTvClock, setHidden } from './tv-clock';
  * against the e2e config server (a config whose rule locks every TV, the trial 42 days) and its
  * licence stand-in (tokens signed with the dev licence key, at the server's time the test names).
  *
- * - **Days 1, 41, 42 and 43 on the server's token** (its clock agreeing with the TV's): "42 days
- *   left", "2 days left", "1 day left" (the chip; the page on day 42); in day 42's last seconds the
+ * - **Days 1, 35, 36, 41, 42 and 43 on the server's token** (its clock agreeing with the TV's): "Free
+ *   trial: 42 days", 8 days in the text's colour, 7 in the accent (step 96h1), "Free trial: 2 days",
+ *   "Free trial: 1 day" (the chip; the page on day 42); in day 42's last seconds the
  *   card comes by itself at the trial's end (`over`); on day 43 the server says `locked`.
  * - **The same days on the TV's own count** (no check ever answered): the card on day 43 says it
  *   couldn't check (`unchecked`), on "Check now", and stays after a restart.
@@ -36,6 +39,13 @@ import { installTvClock, setHidden } from './tv-clock';
  * - **The lock off by config:** locked by its own count, the rule turned off: the card goes, with
  *   no chip and no "Licence" row; the rule back: the card again. Locked by the server (`over`),
  *   the server then answering `exempt`: the card goes.
+ * - **The trial's warnings** (step 96h2): a check that brings the trial to 6 days shows no card
+ *   (the first view of a start only); a start on day 37 shows "6 days" (BACK: Later), a start the
+ *   same day none; shown again on day 40, "3 days", whose Buy opens the Buy screen; a start on day
+ *   42 that plays the last channel shows none over the player, then "within a day" once it closes.
+ * - **In Ramadan** (step 96h1, Makkah in the profile, 15 Ramadan at 14:00): 10 days left, Iftar's
+ *   countdown keeps the header's slot; 3 days left, the chip in the accent takes it and the
+ *   countdown goes from the header.
  */
 const SHOTS = path.resolve(import.meta.dirname, '../artifacts/screenshots');
 const DAY = 86_400_000;
@@ -44,6 +54,13 @@ const HOUR = 3_600_000;
 const TRIAL_DAYS = 42;
 /** How long before a change the TV's clock is set, so the change comes by itself while the test waits. */
 const LEAD_MS = 8_000;
+/** Makkah, as ramadan.spec.ts writes it into the profile (Umm al-Qura: Ramadan 1448 runs 8 February to 8 March 2027). */
+const MAKKAH = {
+  city: { id: 104515, label: { en: 'Makkah, Saudi Arabia', ar: 'مكة المكرمة، السعودية' }, country: 'SA', latitude: 21.43, longitude: 39.83 },
+  method: 'ummAlQura',
+} as const;
+/** 14:00 in Riyadh on 22 February 2027 (15 Ramadan): Iftar's countdown in the header. */
+const FAST = Date.UTC(2027, 1, 22, 11);
 
 let app: MockServer;
 let host: string;
@@ -84,6 +101,21 @@ async function chipDays(page: Page): Promise<number | null> {
   return Number(await chip.getAttribute('data-days'));
 }
 
+/** The chip's colour against the text's and the accent's, all as computed colours (step 96h1: the last week in the accent). */
+function chipColours(page: Page): Promise<{ chip: string; text: string; accent: string }> {
+  return page.evaluate(() => {
+    const probe = (token: string): string => {
+      const box = document.createElement('p');
+      box.style.color = `var(${token})`;
+      document.body.appendChild(box);
+      const colour = getComputedStyle(box).color;
+      box.remove();
+      return colour;
+    };
+    return { chip: getComputedStyle(document.querySelector('[data-testid=live-licence]')!).color, text: probe('--color-text'), accent: probe('--color-accent') };
+  });
+}
+
 /** The live screen painted again (the chip counts at each paint): down a row and back. */
 async function repaint(remote: RemoteDriver): Promise<void> {
   await remote.press('DOWN', 'UP');
@@ -106,11 +138,17 @@ for (const { locale, tag } of [
 ] as const) {
   // The key towards the reading end.
   const next = tag === 'ar' ? 'LEFT' : 'RIGHT';
+  // A trial reads as one (step 96h1, ux-pass T1).
   const chip =
     tag === 'ar'
-      ? { 42: 'تبقّى 42 يومًا', 33: 'تبقّى 33 يومًا', 2: 'تبقّى يومان', 1: 'تبقّى يوم واحد' }
-      : { 42: '42 days left', 33: '33 days left', 2: '2 days left', 1: '1 day left' };
+      ? { 42: 'تجربة مجانية: 42 يومًا', 33: 'تجربة مجانية: 33 يومًا', 8: 'تجربة مجانية: 8 أيام', 7: 'تجربة مجانية: 7 أيام', 3: 'تجربة مجانية: 3 أيام', 2: 'تجربة مجانية: يومان', 1: 'تجربة مجانية: يوم واحد' }
+      : { 42: 'Free trial: 42 days', 33: 'Free trial: 33 days', 8: 'Free trial: 8 days', 7: 'Free trial: 7 days', 3: 'Free trial: 3 days', 2: 'Free trial: 2 days', 1: 'Free trial: 1 day' };
   const lastDay = tag === 'ar' ? 'تبقّى يوم واحد، حتى ' : '1 day left, until ';
+  // The card before the trial ends (step 96h2, ux-pass T2).
+  const warn =
+    tag === 'ar'
+      ? { 6: 'تنتهي تجربتك المجانية خلال 6 أيام', 3: 'تنتهي تجربتك المجانية خلال 3 أيام', 1: 'تنتهي تجربتك المجانية خلال يوم واحد', labels: ['شراء', 'لاحقًا'] }
+      : { 6: 'Your free trial ends in 6 days', 3: 'Your free trial ends in 3 days', 1: 'Your free trial ends within a day', labels: ['Buy', 'Later'] };
   const start = (remote: RemoteDriver) => addXtreamAndWatch(remote, { host, username: U, password: P }, `locale=${locale}&api=${encodeURIComponent(config.origin)}`);
 
   /** The TV on `day` of its trial (day 1 starts at `t0`), `offset` into it. */
@@ -134,6 +172,28 @@ for (const { locale, tag } of [
       await expect.poll(() => licence(page).then((v) => v?.state ?? null), { timeout: 20_000 }).toBe('trial');
       await expect.poll(() => chipDays(page)).toBe(42);
       expect(await text(page, 'live-licence')).toBe(chip[42]);
+      await expect(page.getByTestId('live-licence')).not.toHaveAttribute('data-urgent');
+    });
+
+    await test.step('days 35 and 36: 8 days left in the text\'s colour, then 7 in the accent (step 96h1, ux-pass T1)', async () => {
+      await onDay(tv, t0, 35);
+      config.licence.next = trial();
+      expect((await checkNow(page))?.state).toBe('trial');
+      await expect.poll(() => chipDays(page)).toBe(8);
+      expect(await text(page, 'live-licence')).toBe(chip[8]);
+      await expect(page.getByTestId('live-licence')).not.toHaveAttribute('data-urgent');
+      const day35 = await chipColours(page);
+      expect(day35.text).not.toBe(day35.accent);
+      expect(day35.chip).toBe(day35.text);
+      await onDay(tv, t0, 36);
+      config.licence.next = trial();
+      expect((await checkNow(page))?.state).toBe('trial');
+      await expect.poll(() => chipDays(page)).toBe(7);
+      expect(await text(page, 'live-licence')).toBe(chip[7]);
+      await expect(page.getByTestId('live-licence')).toHaveAttribute('data-urgent', 'true');
+      const day36 = await chipColours(page);
+      expect(day36.chip).toBe(day36.accent);
+      await page.screenshot({ path: path.join(SHOTS, `licence-time-${tag}-day36.png`) });
     });
 
     await test.step('day 41: 2 days left; the licence worker reads the TV\'s clock as main does', async () => {
@@ -382,5 +442,134 @@ for (const { locale, tag } of [
     });
 
     expect(errors).toEqual([]);
+  });
+
+  test(`the trial's warnings at 7, 3 and 1 day(s) left: once each, Buy opens the Buy screen, never over the player (step 96h2, ux-pass T2) (${locale})`, async ({ page }) => {
+    test.setTimeout(180_000);
+    const errors = trackErrors(page);
+    const remote = new RemoteDriver(page);
+    const tv = await installTvClock(page);
+    const t0 = Date.now();
+    const ends = t0 + TRIAL_DAYS * DAY;
+    config.serve(lockingConfig(t0));
+    const trial = () => ({ state: 'trial' as const, trialEnds: ends, at: tv.now() });
+    config.licence.next = trial();
+    const live = await start(remote);
+    await settled(live);
+    /** The app started again on `day`: its first licence view. */
+    const restart = async (day: number): Promise<void> => {
+      await appIdle(page);
+      await onDay(tv, t0, day);
+      config.licence.next = trial();
+      await page.goto(`/?locale=${locale}&api=${encodeURIComponent(config.origin)}`);
+      await expect.poll(() => licence(page).then((v) => v?.state ?? null), { timeout: 20_000 }).toBe('trial');
+    };
+    /** The card on show, its words without isolates (`id` '' with none). */
+    const card = async () => {
+      const shown = await shownAlert(page);
+      return { id: shown.id, title: stripIsolates(shown.title), labels: shown.labels.map(stripIsolates), focused: shown.focused };
+    };
+    /** No card a while after the look's profile read. */
+    const noCard = async (): Promise<void> => {
+      await page.waitForTimeout(2_000);
+      expect((await card()).id).toBe('');
+    };
+
+    await test.step('day 1: 42 days, no card; day 37 by a check (no start): 6 days, still no card (the first view only)', async () => {
+      await expect.poll(() => chipDays(page), { timeout: 20_000 }).toBe(42);
+      await onDay(tv, t0, 37);
+      config.licence.next = trial();
+      expect((await checkNow(page))?.state).toBe('trial');
+      await expect.poll(() => chipDays(page)).toBe(6);
+      await noCard();
+    });
+
+    await test.step('day 37, a start: the card says 6 days on Buy; BACK answers Later; a start the same day: none', async () => {
+      await restart(37);
+      await expect.poll(() => card().then((c) => c.id), { timeout: 15_000 }).toBe('trial-ends');
+      expect(await card()).toEqual({ id: 'trial-ends', title: warn[6], labels: warn.labels, focused: 0 });
+      await page.screenshot({ path: path.join(SHOTS, `licence-time-${tag}-warn-day37.png`) });
+      await remote.press('BACK');
+      await expect.poll(() => card().then((c) => c.id)).toBe('');
+      await expect.poll(() => focus(page)).toMatch(/^live\//);
+      await restart(37);
+      await expect.poll(() => chipDays(page)).toBe(6);
+      await noCard();
+    });
+
+    await test.step('day 40, hidden and shown again: the card says 3 days; OK on Buy opens the Buy screen', async () => {
+      await setHidden(page, true);
+      await onDay(tv, t0, 40);
+      config.licence.next = trial();
+      await setHidden(page, false);
+      await expect.poll(() => card().then((c) => c.title), { timeout: 15_000 }).toBe(warn[3]);
+      await remote.press('OK');
+      await expect.poll(() => focus(page), { timeout: 15_000 }).toMatch(/^licence-buy\//);
+      expect((await card()).id).toBe('');
+      await remote.press('BACK');
+      await expect.poll(() => focus(page)).toMatch(/^live\/channels\//);
+    });
+
+    await test.step('day 42, a start that plays the last channel: no card over the player; it comes once the player closes', async () => {
+      await remote.press('OK');
+      await expect.poll(() => focus(page)).toMatch(/^player\//);
+      await restart(42);
+      await remote.expectFocus('player/actions/1');
+      await noCard();
+      await remote.press('BACK');
+      await expect.poll(() => focus(page)).toMatch(/^live\//);
+      await expect.poll(() => card().then((c) => c.title), { timeout: 15_000 }).toBe(warn[1]);
+      await remote.press('BACK');
+      await expect.poll(() => card().then((c) => c.id)).toBe('');
+    });
+
+    expect(errors).toEqual([]);
+  });
+
+  test.describe('in Ramadan', () => {
+    // Makkah's Iftar countdown is worked out on the TV's own day.
+    test.use({ timezoneId: 'Asia/Riyadh' });
+
+    test(`a trial's last week beats Ramadan's countdown in the header; 10 days left yields to it (step 96h1, ux-pass T1) (${locale})`, async ({ page }) => {
+      test.setTimeout(120_000);
+      const errors = trackErrors(page);
+      const remote = new RemoteDriver(page);
+      const tv = await installTvClock(page);
+      const t0 = Date.now();
+      config.serve(lockingConfig(t0));
+      const tenDays = FAST + 10 * DAY - HOUR;
+      config.licence.next = { state: 'trial', trialEnds: tenDays, at: tv.now() };
+      const live = await start(remote);
+      await settled(live);
+      // Makkah in the profile (the app stopped: the gallery page), then a start on 15 Ramadan at 14:00.
+      await appIdle(page);
+      await page.goto('/?screen=gallery');
+      await writeProfile(page, { prayer: MAKKAH });
+      await tv.set(FAST);
+      config.licence.next = { state: 'trial', trialEnds: tenDays, at: tv.now() };
+      await page.goto(`/?locale=${locale}&api=${encodeURIComponent(config.origin)}`);
+      await expect.poll(() => focus(page), { timeout: 20_000 }).toMatch(/^live\/channels\//);
+      await settled(live, 20_000);
+
+      await test.step('10 days left: Ramadan\'s countdown keeps the slot, no chip', async () => {
+        await expect.poll(() => licence(page).then((v) => (v === null ? null : `${v.state} ${String(v.ends)}`)), { timeout: 20_000 }).toBe(`trial ${String(tenDays)}`);
+        await expect(page.getByTestId('live-countdown')).toHaveAttribute('data-kind', 'iftar');
+        await expect(page.getByTestId('live-licence')).toHaveCount(0);
+      });
+
+      await test.step('3 days left: the chip in the accent takes the slot, Ramadan\'s countdown goes from the header', async () => {
+        config.licence.next = { state: 'trial', trialEnds: FAST + 3 * DAY - HOUR, at: tv.now() };
+        expect((await checkNow(page))?.state).toBe('trial');
+        await expect.poll(() => chipDays(page)).toBe(3);
+        await expect(page.getByTestId('live-licence')).toHaveAttribute('data-urgent', 'true');
+        expect(await text(page, 'live-licence')).toBe(chip[3]);
+        await expect(page.getByTestId('live-countdown')).toHaveCount(0);
+        const colours = await chipColours(page);
+        expect(colours.chip).toBe(colours.accent);
+        await page.screenshot({ path: path.join(SHOTS, `licence-time-${tag}-ramadan-day3.png`) });
+      });
+
+      expect(errors).toEqual([]);
+    });
   });
 }

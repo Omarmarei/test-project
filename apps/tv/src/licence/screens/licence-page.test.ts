@@ -236,9 +236,11 @@ describe('the Licence page’s words', () => {
     expect(licenceText(ar, view('licensed', { seats: 2, kind: 'home' }), T0)).toEqual({ heading: 'ترخيص لكل أجهزة التلفاز', line: 'يغطي كل أجهزة التلفاز لديك، حتى 5، ولا تاريخ لانتهائه.', seats: 'أجهزة التلفاز على رمز لابلو: 2 من 5', elsewhere: null });
   });
 
-  it('words the header’s chip (main’s catalog: the same for a trial and a pass, short enough for Arabic with Larger text)', () => {
-    expect([1, 2, 12].map((n) => en.t('licence.chip', { n }))).toEqual(['1 day left', '2 days left', '12 days left']);
-    expect([1, 2, 3, 12, 100].map((n) => ar.t('licence.chip', { n }))).toEqual(['تبقّى يوم واحد', 'تبقّى يومان', 'تبقّى 3 أيام', 'تبقّى 12 يومًا', 'تبقّى 100 يوم']);
+  it('words the header’s chip (main’s catalog: a trial reads as a trial, a pass as a pass, step 96h1; short enough for Arabic with Larger text)', () => {
+    expect([1, 2, 12, 42].map((n) => en.t('licence.chip', { n }))).toEqual(['Free trial: 1 day', 'Free trial: 2 days', 'Free trial: 12 days', 'Free trial: 42 days']);
+    expect([1, 2, 30].map((n) => en.t('licence.chipPass', { n }))).toEqual(['1-year pass: 1 day', '1-year pass: 2 days', '1-year pass: 30 days']);
+    expect([1, 2, 3, 12, 100].map((n) => ar.t('licence.chip', { n }))).toEqual(['تجربة مجانية: يوم واحد', 'تجربة مجانية: يومان', 'تجربة مجانية: 3 أيام', 'تجربة مجانية: 12 يومًا', 'تجربة مجانية: 100 يوم']);
+    expect([1, 2, 3, 12].map((n) => ar.t('licence.chipPass', { n }))).toEqual(['ترخيص لمدة سنة: يوم واحد', 'ترخيص لمدة سنة: يومان', 'ترخيص لمدة سنة: 3 أيام', 'ترخيص لمدة سنة: 12 يومًا']);
   });
 
   it('says the check’s state', () => {

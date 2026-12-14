@@ -73,6 +73,9 @@ export { applyHijri, hijriOf, sameHijri } from './hijri';
 // What was watched (step 92c): watched.ts imports nothing, so main reads it as stored.
 export type { WatchedEntry, WatchedKind } from './watched';
 export { watchedOf } from './watched';
+// The trial's warning shown (step 96h2): trial-warned.ts imports nothing, so main reads it as stored.
+export type { TrialWarnedDoc } from './trial-warned';
+export { trialWarnedOf } from './trial-warned';
 
 // The signed config's policy as the app keeps and enforces it (steps 30b2 and 30c): config-policy.ts
 // and config-constants.ts import no schema, so main gets none of the config worker's code.

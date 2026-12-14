@@ -3,6 +3,7 @@ import { render } from 'preact';
 import type { CatalogItem, ContentKey, DeviceTier, SearchHit } from '@lablo/core';
 import { normalizeLang } from '@lablo/core';
 import type { BackupCallRequest, DiagSendResult, LastChannel, LoadedProfile } from '@lablo/data';
+import { trialWarnedOf } from '@lablo/data/client';
 import type { Language, Navigator } from '@lablo/ui';
 import { Spinner, setScreenKeyboardLabels, sharedScreenKeyboard } from '@lablo/ui';
 import { backupRequest, consentOf, declinedOf } from './backup/backup-request';
@@ -13,6 +14,7 @@ import type { BackupStartOptions } from './backup/backup-start';
 import { lookupRequest } from './backup/lookup-request';
 import { createConfigSchedule } from './data/config-schedule';
 import { createLicenceSchedule, licencePolicyOf } from './licence/licence-schedule';
+import { startTrialWarn } from './licence/licence-warn';
 import type { LicenceLock } from './licence/licence-lock';
 import { createLicenceLock } from './licence/licence-lock';
 import type { DataEngine, SourceFacts } from './data/engine';
@@ -1311,6 +1313,17 @@ function showLive(into: Element, language: Language | null, resume: LastChannel 
     },
     lifecycle: (listener) => platform.onLifecycle(listener),
   }).start();
+  // The trial's warnings (step 96h2, ux-pass T2): a card at 7, 3 and 1 day(s) left, once each, never over the player; none for a kids viewer.
+  if (!kids)
+    startTrialWarn({
+      view: licence.view,
+      playing: watching.open,
+      lifecycle: (listener) => platform.onLifecycle(listener),
+      alerts,
+      warned: () => dataEngine().profile().then((profile) => (profile === null ? null : trialWarnedOf(profile.doc))),
+      mark: (warned) => void dataEngine().editProfile({ kind: 'trialWarned', ends: warned.ends, bucket: warned.bucket }),
+      buy: () => licencePage.buy(),
+    });
   // The prayer alerts (step 69e2a): a card at each alerted prayer's minute, while the app shows.
   // Pause and Mute (step 69e2b): the player, its controller once made, and the TV's screen reader.
   // From prayer.js (step 96a), loaded the first time the feature is on with a city; the Ramadan countdowns' maths too.

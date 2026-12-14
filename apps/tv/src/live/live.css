@@ -58,6 +58,11 @@
   color: var(--color-text);
 }
 
+/* The licence's last week (step 96h1, ux-pass T1): the accent colour, on the page's background (test/ui-tokens.test.ts: 4.5:1 in every theme). */
+.live__licence--urgent {
+  color: var(--color-accent);
+}
+
 /* The Hijri date (step 69f2), in the meta line's place too, beside the clock (rtlcss puts it on the left in Arabic). */
 .live__hijri {
   color: var(--color-text);

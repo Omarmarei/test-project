@@ -93,6 +93,29 @@ describe('createLicenceFileHost', () => {
     expect(asked).toHaveLength(1);
   });
 
+  it("opens the Buy screen for the trial's warning (step 96h2), behind the loading screen the first time; the page where there is none", async () => {
+    const opened: string[] = [];
+    let give: (file: LicenceFile) => void = () => undefined;
+    const { nav, licence, host } = setup(
+      () =>
+        new Promise<LicenceFile>((resolve) => {
+          give = resolve;
+        }),
+    );
+    host.buy();
+    expect(nav.top.id).toBe(LICENCE_LOADING);
+    const page = { view: licence.view, check: signal('idle'), open: () => opened.push('page'), buy: { open: () => opened.push('buy') } };
+    give({ page, lock: { open: () => opened.push('lock') }, Screen: () => null, screens: [LICENCE_SCREEN] } as unknown as LicenceFile);
+    await settle();
+    expect(opened).toEqual(['buy']);
+    host.buy();
+    expect(opened).toEqual(['buy', 'buy']);
+    // A TV whose page has no Buy screen (no host that names the household): the page.
+    (page as { buy: unknown }).buy = null;
+    host.buy();
+    expect(opened).toEqual(['buy', 'buy', 'page']);
+  });
+
   it('hands licence.js a kids viewer’s "Who’s watching?" (step 81e2), and none for an adult', () => {
     const asked: LicenceFileOptions[] = [];
     const load = (options: LicenceFileOptions): Promise<LicenceFile> => {

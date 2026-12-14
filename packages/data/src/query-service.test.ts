@@ -332,6 +332,25 @@ describe('QueryService', () => {
     expect('prayerOff' in (await client.call('profile'))!.doc).toBe(false);
     db.close();
   });
+
+  it("keeps the trial's warning over RPC (step 96h2): the first writes, the same bucket again nothing, a smaller one or another end replaces it", async () => {
+    const { db, svc } = await service();
+    const { port1, port2 } = new MessageChannel();
+    opened.push(port1, port2);
+    serveRpc(port1, svc.handlers());
+    const client = createDataClient(port2 as unknown as RpcPort);
+    const ends = 5_000_000_000;
+    expect(await client.call('editProfile', { kind: 'trialWarned', ends, bucket: 0 })).toBe(false);
+    expect(await client.call('editProfile', { kind: 'trialWarned', ends, bucket: 7 })).toBe(true);
+    expect((await client.call('profile'))!.doc).toMatchObject({ v: 10, trialWarned: { ends, bucket: 7 } });
+    expect(await client.call('editProfile', { kind: 'trialWarned', ends, bucket: 7 })).toBe(false);
+    expect(await client.call('editProfile', { kind: 'trialWarned', ends, bucket: 3 })).toBe(true);
+    expect(await client.call('editProfile', { kind: 'trialWarned', ends, bucket: 7 })).toBe(false);
+    expect((await client.call('profile'))!.doc.trialWarned).toEqual({ ends, bucket: 3 });
+    expect(await client.call('editProfile', { kind: 'trialWarned', ends: ends + 1, bucket: 7 })).toBe(true);
+    expect((await client.call('profile'))!.doc.trialWarned).toEqual({ ends: ends + 1, bucket: 7 });
+    db.close();
+  });
 });
 
 describe('QueryService.recent ("Recently added", RELAY step 26e)', () => {

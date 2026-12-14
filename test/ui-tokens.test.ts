@@ -254,6 +254,8 @@ describe.each(THEMES)('the %s theme', (theme) => {
       }
     }
     expect(contrast(get('--color-accent'), get('--color-text-on-accent'))).toBeGreaterThanOrEqual(4.5);
+    // The licence's last week in the live header: accent text on the page (step 96h1, `.live__licence--urgent`).
+    expect(contrast(get('--color-bg'), get('--color-accent'))).toBeGreaterThanOrEqual(4.5);
     // The focus fill and its ring stand out from the surfaces they sit on (WCAG 1.4.11: 3:1).
     for (const surface of ['--color-bg', '--color-surface', '--color-surface-raised']) {
       expect([surface, contrast(get(surface), get('--color-focus')) >= 3]).toEqual([surface, true]);

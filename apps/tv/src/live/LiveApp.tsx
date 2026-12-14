@@ -364,10 +364,11 @@ function LiveScreen({
   const heading = entry === undefined ? null : entryLabel(entry, t);
   const countdown = ramadan === null ? null : ramadan.value;
   const date = hijri === null ? null : hijri.value;
-  // The licence's countdown (step 72b) in the meta slot, after Ramadan's and before the Hijri date (`headerSlot`). Its days count
-  // on the time now: the minute tick (which paints the header again) lags it by up to a minute, which reads a day more on day 1.
+  // The licence's countdown (step 72b) in the meta slot, after Ramadan's and before the Hijri date (`headerSlot`); in its last week
+  // before Ramadan's too (step 96h1). Its days count on the time now: the minute tick (which paints the header again) lags it by up
+  // to a minute, which reads a day more on day 1.
   const chip = licence === null ? null : licenceChip(licence.value, Date.now());
-  const slot = headerSlot(countdown !== null, chip !== null, date !== null);
+  const slot = headerSlot(countdown !== null, chip === null ? 'none' : chip.urgent ? 'urgent' : 'chip', date !== null);
 
   return (
     <main
@@ -414,14 +415,21 @@ function LiveScreen({
             )}
           </p>
         )}
-        {countdown !== null && (
+        {slot === 'countdown' && countdown !== null && (
           <p class="live__meta live__countdown" data-testid="live-countdown" data-kind={countdown.kind} data-due={countdown.due}>
             {countdownText(i18n, countdown, live.clock.value)}
           </p>
         )}
+        {/* "Free trial: 12 days" or "1-year pass: 12 days" (step 96h1, ux-pass T1); the accent colour in the last week. */}
         {slot === 'licence' && chip !== null && (
-          <p class="live__meta live__licence" data-testid="live-licence" data-kind={chip.kind} data-days={chip.days}>
-            {t('licence.chip', { n: chip.days })}
+          <p
+            class={chip.urgent ? 'live__meta live__licence live__licence--urgent' : 'live__meta live__licence'}
+            data-testid="live-licence"
+            data-kind={chip.kind}
+            data-days={chip.days}
+            data-urgent={chip.urgent ? 'true' : undefined}
+          >
+            {chip.kind === 'trial' ? t('licence.chip', { n: chip.days }) : t('licence.chipPass', { n: chip.days })}
           </p>
         )}
         <p class="live__clock" data-testid="live-clock">

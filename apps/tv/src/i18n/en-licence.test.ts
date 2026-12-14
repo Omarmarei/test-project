@@ -70,6 +70,7 @@ describe("licence.js's English words", () => {
   it('finds the sources (the scan reads the screens and main alike)', () => {
     expect(read.get('licence.make')).toEqual(['licence/screens/LicencePage.tsx']);
     expect(read.get('licence.chip')).toEqual(['live/LiveApp.tsx']);
+    expect(read.get('licence.chipPass')).toEqual(['live/LiveApp.tsx']);
     expect(read.get('action.cancel')!.length).toBeGreaterThan(1);
   });
 
@@ -91,8 +92,9 @@ describe("licence.js's English words", () => {
   it("share no key with main's English, and together they are the app's English (Arabic has every key)", () => {
     expect(Object.keys(EN_LICENCE).filter((key) => key in EN)).toEqual([]);
     expect(Object.keys(AR).sort()).toEqual(Object.keys(ENGLISH).sort());
-    // Main's licence word: the live header's countdown.
+    // Main's licence words: the live header's countdown, a trial's and a pass's (step 96h1).
     expect('licence.chip' in EN).toBe(true);
+    expect('licence.chipPass' in EN).toBe(true);
     expect('licence.make' in EN).toBe(false);
   });
 });
