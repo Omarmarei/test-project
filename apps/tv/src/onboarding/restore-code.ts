@@ -1,12 +1,12 @@
 import type { ReadonlySignal } from '@preact/signals';
 import { signal } from '@preact/signals';
-import { BACKUP_CODE_LENGTH, readBackupCode } from '@lablo/crypto/backup-code';
 import type { LoadedProfile } from '@lablo/data';
 import type { BackupCodeRequest, BackupRestoreResult, CancelToken } from '@lablo/data/client';
 import { CancelSource } from '@lablo/data/client';
 import type { Navigator, Screen, TextEditor, ZoneSpec } from '@lablo/ui';
 import type { SchedulerTimers } from '../data/refresh-scheduler';
-import { codeGroups } from '../backup/code-groups';
+import type { CodeProblem } from './code-text';
+import { codeProblem, codeTyped } from './code-text';
 import { storedSources } from './engine-loader';
 
 /**
@@ -47,8 +47,9 @@ export const CODE_FIELD = 'onboarding-code';
 export const CODE_ZONE = 'field';
 export const CODE_ACTIONS = 'actions';
 
-/** Why the typed text can't be a code: nothing typed, too few or many characters, or a character no code has. */
-export type CodeProblem = 'required' | 'length' | 'invalid';
+// The field's helpers live in ./code-text (licence.js reads them too); this file is onboarding.js's.
+export type { CodeProblem } from './code-text';
+export { codeProblem, codeTyped } from './code-text';
 /** What an end that wasn't a restore says: the worker's answer, or `network` for the time limit too, `other` for a worker that died. */
 export type RestoreNotice = 'none' | 'newer' | 'unreadable' | 'network' | 'rate' | 'status' | 'other';
 export type RestorePhase = 'typing' | 'restoring' | 'restarting';
@@ -101,29 +102,6 @@ const REAL_TIMERS: SchedulerTimers = {
   set: (run, ms) => setTimeout(run, ms),
   clear: (handle) => clearTimeout(handle as ReturnType<typeof setTimeout>),
 };
-
-function skipped(char: string): boolean {
-  return char === ' ' || char === '-' || char === '\t' || char === '\n';
-}
-
-/** The field's text as drawn: spaces and dashes dropped, upper case, in groups of four. */
-export function codeTyped(value: string): string {
-  let plain = '';
-  for (let i = 0; i < value.length; i++) {
-    const char = value.charAt(i);
-    if (!skipped(char)) plain += char.toUpperCase();
-  }
-  return codeGroups(plain);
-}
-
-/** Why `typed` can't be a code (`null`: it can). */
-export function codeProblem(typed: string): CodeProblem | null {
-  if (readBackupCode(typed) !== null) return null;
-  let count = 0;
-  for (let i = 0; i < typed.length; i++) if (!skipped(typed.charAt(i))) count += 1;
-  if (count === 0) return 'required';
-  return count === BACKUP_CODE_LENGTH ? 'invalid' : 'length';
-}
 
 /** What an answer that isn't a restore says (`null` for `restored` and `kept`, which start the app again). */
 export function restoreNotice(result: BackupRestoreResult): RestoreNotice | null {

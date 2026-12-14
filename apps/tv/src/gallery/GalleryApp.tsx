@@ -23,7 +23,7 @@ import type { DemoChannel } from './gallery-data';
 import { DEMO_CATEGORIES, DEMO_CHANNELS, DEMO_TILES } from './gallery-data';
 import type { AppI18n } from '../i18n';
 import { LANGUAGE_NAMES, appI18n, languageTag, loadLanguage, stepLanguage } from '../i18n';
-import { LANGUAGES } from '../onboarding/onboarding-state';
+import { LANGUAGES } from '../onboarding/languages';
 import './gallery.css';
 
 /** The media timeline's demo position and length in seconds: 1:13:12 of 2:00:00, 61% (e2e checks the fill). */

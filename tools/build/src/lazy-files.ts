@@ -70,10 +70,24 @@ export interface LazyRule {
  *   81c2) and its own copies of data's viewers' reader and the parental.ts it imports
  *   (bundle.ts's `LAZY_COPIES`: `viewers.startup.ts`, `parental.startup.ts`): main.js keeps
  *   apps/tv/src/lazy/startup-file.ts's `import()`.
+ * - onboarding.js holds the first start's screens (step 96a: apps/tv/src/onboarding/onboarding.ts,
+ *   the screens, their state, "Restore with a backup code") and their English words
+ *   (apps/tv/src/i18n/en-onboarding.ts): main.js keeps the rest of apps/tv/src/onboarding/, which
+ *   the live screen, Settings, licence.js and the pairing screen read too, the pairing screen's
+ *   view (main passes it in), and apps/tv/src/lazy/onboarding-file.ts's `import()`. Its own
+ *   copies of the backup code's typing, grouping and reading (bundle.ts's `LAZY_COPIES`:
+ *   `code-text.onboarding.ts`, `code-groups.onboarding.ts`, `backup-code.onboarding.ts`), whose
+ *   originals licence.js holds;
+ *   settings.js's Backup page has its own copy of the grouping (`code-groups.settings.ts`).
+ * - prayer.js holds the prayer alerts' clock with its Pause and Mute, the Ramadan countdowns, the
+ *   day's times and core's prayer maths (step 96a: apps/tv/src/prayer/prayer.ts): main.js keeps the
+ *   prayer settings, the Hijri date, the countdown's words and apps/tv/src/lazy/prayer-file.ts's
+ *   `import()`. settings.js's "Prayer times" page has its own copies of the day's times and the maths
+ *   (bundle.ts's `LAZY_COPIES`: `day-times.settings.ts`, `prayer-times.settings.ts`).
  */
 export const APP_LAZY: LazyRule = {
   files: [
-    { file: 'settings.js', only: ['apps/tv/src/settings/', LEGAL_MODULE] },
+    { file: 'settings.js', only: ['apps/tv/src/settings/', LEGAL_MODULE, 'apps/tv/src/backup/code-groups.settings.ts', 'apps/tv/src/prayer/day-times.settings.ts', 'packages/core/src/prayer-times.settings.ts'] },
     { file: 'en-settings.js', only: ['apps/tv/src/i18n/en-settings.ts', 'apps/tv/src/i18n/help-en.ts', LEGAL_EN] },
     { file: 'ar.js', only: ['apps/tv/src/i18n/ar.ts', 'apps/tv/src/i18n/help-ar.ts', LEGAL_AR] },
     { file: 'fr.js', only: ['apps/tv/src/i18n/fr.ts', 'apps/tv/src/i18n/help-fr.ts', LEGAL_FR] },
@@ -84,6 +98,24 @@ export const APP_LAZY: LazyRule = {
     {
       file: 'startup.js',
       only: ['apps/tv/src/startup/', 'apps/tv/src/backup/backup-start.ts', 'apps/tv/src/backup/BackupStartApp.tsx', 'apps/tv/src/i18n/en-viewers.ts', 'packages/data/src/viewers.startup.ts', 'packages/data/src/parental.startup.ts'],
+    },
+    {
+      file: 'onboarding.js',
+      only: [
+        'apps/tv/src/onboarding/onboarding.ts',
+        'apps/tv/src/onboarding/onboarding-state.ts',
+        'apps/tv/src/onboarding/OnboardingApp.tsx',
+        'apps/tv/src/onboarding/restore-code.ts',
+        'apps/tv/src/onboarding/RestoreCodePage.tsx',
+        'apps/tv/src/i18n/en-onboarding.ts',
+        'apps/tv/src/onboarding/code-text.onboarding.ts',
+        'apps/tv/src/backup/code-groups.onboarding.ts',
+        'packages/crypto/src/backup-code.onboarding.ts',
+      ],
+    },
+    {
+      file: 'prayer.js',
+      only: ['apps/tv/src/prayer/prayer.ts', 'apps/tv/src/prayer/prayer-clock.ts', 'apps/tv/src/prayer/prayer-acts.ts', 'apps/tv/src/prayer/ramadan.ts', 'apps/tv/src/prayer/day-times.ts', 'packages/core/src/prayer-times.ts'],
     },
   ],
 };

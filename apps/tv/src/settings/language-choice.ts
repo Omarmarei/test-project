@@ -1,7 +1,7 @@
 import type { ReadonlySignal } from '@preact/signals';
 import { signal } from '@preact/signals';
 import type { Language, Navigator, Screen } from '@lablo/ui';
-import { LANGUAGES } from '../onboarding/onboarding-state';
+import { LANGUAGES } from '../onboarding/languages';
 
 /**
  * Settings › "Language" (RELAY step 38d2): OK on the row opens a dialog over the settings, a button

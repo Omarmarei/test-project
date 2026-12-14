@@ -8,7 +8,7 @@ import { P, U, listen, mock } from '../apps/mock-provider/test/helpers';
 import { ARABIC_FACE, LATIN_FACE, TITLE_FONTS, renderedFonts, renderedFontsUnder } from './fonts';
 import { TV_KEYS } from '../tools/engines/src/live';
 import { AR } from '../apps/tv/src/i18n/ar';
-import { EN } from '../apps/tv/src/i18n/en';
+import { EN_ONBOARDING } from '../apps/tv/src/i18n/en-onboarding';
 import { ES } from '../apps/tv/src/i18n/es';
 import { FR } from '../apps/tv/src/i18n/fr';
 import { ENGLISH } from '../apps/tv/src/i18n/english';
@@ -372,7 +372,9 @@ test.describe('an Arabic TV (RELAY step 61d)', () => {
       const main = readFileSync(path.join(copy, 'main.js'), 'utf8');
       expect(readFileSync(arJs, 'utf8')).toContain(words);
       expect(main).not.toContain(words);
-      expect(main).toContain(EN['onboarding.disclaimerTitle']);
+      // (Its English is onboarding.js's since step 96a.)
+      expect(main).not.toContain(EN_ONBOARDING['onboarding.disclaimerTitle']);
+      expect(readFileSync(path.join(copy, 'onboarding.js'), 'utf8')).toContain(EN_ONBOARDING['onboarding.disclaimerTitle']);
       expect(main).toContain(CHOOSE.ar);
       expect(readFileSync(arJs, 'utf8')).not.toContain(CHOOSE.ar);
       // French is fr.js's alone too (step 84c), and its title stays in main.js.
@@ -443,7 +445,7 @@ test.describe('an Arabic TV (RELAY step 61d)', () => {
       await page.keyboard.press('Enter');
       await expect(root).toHaveAttribute('data-screen', 'disclaimer');
       await expect(root).toHaveAttribute('data-language', 'en');
-      await expect(page.getByTestId('onboarding-title')).toHaveText(EN['onboarding.disclaimerTitle']);
+      await expect(page.getByTestId('onboarding-title')).toHaveText(EN_ONBOARDING['onboarding.disclaimerTitle']);
       await expect(page.locator('#boot-error')).toBeHidden();
       expect(errors).toEqual([]);
     });

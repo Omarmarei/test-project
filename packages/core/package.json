@@ -11,6 +11,7 @@
     ".": "./src/index.ts",
     "./check-qr": "./src/check-qr.ts",
     "./qr": "./src/qr.ts",
+    "./prayer-times": "./src/prayer-times.ts",
     "./sync-merge": "./src/sync-merge.ts"
   },
   "scripts": {

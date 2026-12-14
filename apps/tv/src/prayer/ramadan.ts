@@ -1,7 +1,7 @@
 import type { CivilDay, HijriAdjust } from '@lablo/core';
 import type { PrayerDoc } from '@lablo/data/client';
-import type { AppI18n } from '../i18n';
-import { civilDay, isRamadan, prayerDayTimes } from './prayer-store';
+import { prayerDayTimes } from './day-times';
+import { civilDay, isRamadan } from './prayer-store';
 
 /**
  * The Iftar and Suhoor countdowns (RELAY step 69f1, architecture.md "Built in step 69f1"), drawn in
@@ -14,7 +14,8 @@ import { civilDay, isRamadan, prayerDayTimes } from './prayer-store';
  * rows and the alerts show them; a day the maths can't give shows nothing. The month is the
  * table's with the viewer's Hijri adjust (`isRamadan`, step 69f2): the fast days move with it.
  *
- * Main-safe: core's maths and the table are main's already (prayer-store.ts).
+ * In prayer.js since step 96a, with the day's times (`./day-times.ts`) and core's maths: main.js
+ * computes the countdown once that file is in. The words are main's (`./ramadan-text.ts`).
  */
 
 /** What a Ramadan countdown counts down to. */
@@ -59,11 +60,3 @@ export function ramadanCountdown(doc: PrayerDoc | null, now: number, adjust: Hij
   return tomorrow === null ? null : { kind: 'suhoor', due: tomorrow.fajr };
 }
 
-/** "Iftar in 2 h 14 min", "Suhoor ends in 45 min": the minutes left rounded up (the clock shows the minute begun). */
-export function countdownText(i18n: AppI18n, countdown: RamadanCountdown, now: number): string {
-  const left = Math.ceil((countdown.due - now) / MINUTE);
-  const h = Math.floor(left / 60);
-  const m = left % 60;
-  const time = h > 0 ? i18n.t('movie.hours', { h: i18n.number(h), m: i18n.number(m) }) : i18n.t('movie.minutes', { m: i18n.number(m) });
-  return i18n.t(countdown.kind === 'iftar' ? 'ramadan.iftar' : 'ramadan.suhoor', { time });
-}

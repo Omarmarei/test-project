@@ -5,7 +5,7 @@ import { PRAYER_METHOD_NAMES } from '@lablo/data/client';
 import { createNavigator } from '@lablo/ui';
 import { describe, expect, it } from 'vitest';
 import type { CityChoice } from '../cities/city-picker';
-import { prayerDayTimes } from '../prayer/prayer-store';
+import { prayerDayTimes } from '../prayer/day-times';
 import {
   ALERT_CHOICES,
   FAR_CHOICES,

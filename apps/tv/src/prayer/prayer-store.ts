@@ -1,25 +1,24 @@
 import type { ReadonlySignal } from '@preact/signals';
 import { computed, signal } from '@preact/signals';
-import type { CivilDay, HijriAdjust, PrayerOptions, PrayerTimes } from '@lablo/core';
-import { hijriFromCivil, prayerTimes } from '@lablo/core';
+import type { CivilDay, HijriAdjust } from '@lablo/core';
+import { hijriFromCivil } from '@lablo/core';
 import type { LoadedProfile, ProfileEdit } from '@lablo/data';
 import type { HijriDoc, PrayerDoc } from '@lablo/data/client';
 import { hijriOf, prayerOf, prayerOffOf, sameHijri, samePrayer } from '@lablo/data/client';
 
 /**
- * Main's prayer settings and times (RELAY step 69e1, architecture.md "Built in step 69e1"): the
- * profile's `prayer` (packages/data/src/prayer.ts) as a signal, for Settings › "Prayer times" and
- * 69e2's alert clock, and the day's times from core's maths (`prayer-times.ts`, `hijri.ts`), which
- * run in main (69e's refine: 3.6 KB, and six times a day need no worker).
+ * Main's prayer settings (RELAY step 69e1, architecture.md "Built in step 69e1"): the profile's
+ * `prayer` (packages/data/src/prayer.ts) as a signal, for Settings › "Prayer times" and 69e2's
+ * alert clock. The day's times from core's maths are `./day-times.ts`'s, in prayer.js and
+ * settings.js since step 96a.
  *
  * - Read from the start's profile (`load`), checked (`prayerOf`).
  * - **A change shows at once**, as `prayerOf` reads it back, then goes to the profile whole; the
  *   settings shown again write nothing. After the last write's answer (or failure) the profile is
  *   read again, so a write that failed shows here too; a read that went out before a newer write is
  *   dropped, and one that finds the settings shown keeps them (their readers aren't woken).
- * - **The day's times** (`prayerDayTimes`): `day` is the TV's local date (`civilDay`), the times
- *   UTC epoch ms, shown in the TV's zone. Umm al-Qura's Isha moves to 120 minutes after Maghrib in
- *   the Hijri month of Ramadan (`isRamadan`), with the viewer's Hijri adjust (step 69f2).
+ * - **The TV's date** (`civilDay`), and whether it falls in the Hijri month of Ramadan
+ *   (`isRamadan`), with the viewer's Hijri adjust (step 69f2): the day's times take both.
  * - **The Hijri date's settings** (step 69f2, the profile's `hijri`): shown beside the clock, and
  *   the adjust (`adjust`: −1, 0 or +1 days on Umm al-Qura's table) that the times, the alert
  *   clock and the Ramadan countdowns all take. Written as the prayer settings are, each field
@@ -71,17 +70,6 @@ export function civilDay(ms: number): CivilDay {
 export function isRamadan(day: CivilDay, adjust: HijriAdjust): boolean {
   const hijri = hijriFromCivil(day, adjust);
   return hijri !== null && hijri.month === 9;
-}
-
-/**
- * `doc`'s times on `day` (UTC epoch ms), Ramadan's by the viewer's Hijri `adjust` (step 69f2),
- * with its minutes unless `withAdjust` is false (the computed times a prayer's page shows beside);
- * `null` when the maths can't give them.
- */
-export function prayerDayTimes(doc: PrayerDoc, day: CivilDay, adjust: HijriAdjust, withAdjust = true): PrayerTimes | null {
-  const base: PrayerOptions = { method: doc.method, asr: doc.asr ?? 'shafii', highLatitude: doc.highLatitude ?? 'middle', ramadan: isRamadan(day, adjust) };
-  const options: PrayerOptions = withAdjust && doc.adjust !== undefined ? { ...base, adjust: doc.adjust } : base;
-  return prayerTimes(day, doc.city, options);
 }
 
 /**

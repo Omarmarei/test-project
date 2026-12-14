@@ -10,6 +10,7 @@ import type { Parental } from '../parental/parental';
 import type { FieldId, FormProblems, FormValues, SourceDraft, SourceType } from './form';
 import { FORM_FIELDS, checkForm, firstProblem } from './form';
 import type { LoadErrorCode, LoadHandle, LoadProgress, LoadResult, SourceLoader } from './loader';
+import { LANGUAGES } from './languages';
 import { LoadError } from './loader';
 import type { RestoreCode, RestoreCodeHost } from './restore-code';
 import { createRestoreCode } from './restore-code';
@@ -44,13 +45,8 @@ import { createRestoreCode } from './restore-code';
  * nothing loads; a load that was already running when the rule came finishes.
  */
 
-/**
- * The languages offered (onboarding, Settings › Language, the phone helper), in the order the
- * language screen shows them. A language joins only in the step that adds its catalog (RELAY 84c,
- * 84d), so nothing offers a language that would show English. French joined in 84c, Spanish in
- * 84d.
- */
-export const LANGUAGES: readonly Language[] = ['en', 'ar', 'fr', 'es'];
+// (Main and settings.js read the offered languages from ./languages: this file is onboarding.js's.)
+export { LANGUAGES, offeredLanguage } from './languages';
 
 /**
  * The language screen's titles (RELAY step 84a2): the TV's language first when it is offered, then
@@ -60,12 +56,6 @@ export function titleLanguages(tv: Language, offered: readonly Language[] = LANG
   const titles: Language[] = offered.indexOf(tv) === -1 ? [] : [tv];
   for (let i = 0; i < offered.length; i++) if (offered[i] !== tv) titles.push(offered[i]!);
   return titles;
-}
-
-/** The offered language a normalized code names (`ar`, `en`; Settings reads the page's), else English. */
-export function offeredLanguage(code: string, offered: readonly Language[] = LANGUAGES): Language {
-  for (let i = 0; i < offered.length; i++) if (offered[i] === code) return offered[i]!;
-  return 'en';
 }
 
 export const SOURCE_TYPES: readonly SourceType[] = ['xtream', 'm3u'];

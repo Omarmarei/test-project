@@ -10,7 +10,7 @@ import { messageIn } from '../gate/gate-state';
 import type { AppI18n, MessageKey } from '../i18n';
 import type { Live, LiveRow } from '../live/live-state';
 import type { RamadanCountdown } from '../prayer/ramadan';
-import { countdownText } from '../prayer/ramadan';
+import { countdownText } from '../prayer/ramadan-text';
 import { hijriText } from '../prayer/hijri-date';
 import type { ArchiveProgramme } from './catchup';
 import type { EpisodeMark, Player, PlayerAction, PlayingMovie, UpNext } from './player-state';

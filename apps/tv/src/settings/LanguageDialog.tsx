@@ -3,7 +3,7 @@ import type { FocusBinding, ItemBinding, Language } from '@lablo/ui';
 import { Button, Dialog, useZone } from '@lablo/ui';
 import type { AppI18n } from '../i18n';
 import { LANGUAGE_NAMES } from '../i18n';
-import { LANGUAGES } from '../onboarding/onboarding-state';
+import { LANGUAGES } from '../onboarding/languages';
 
 /**
  * Settings › "Language" as drawn (RELAY step 38d2): the row's line and the dialog's buttons are

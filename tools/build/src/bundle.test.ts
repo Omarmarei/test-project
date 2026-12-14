@@ -403,12 +403,19 @@ describe('the split build (RELAY step 35e)', () => {
       await expect(build([{ module: SHARED, from: 'tools/build/test/fixtures/split/', as: 'lazy-shared.two.ts' }])).rejects.toThrow('lazy-shared.two.js is shared by lazy files');
     }, 60_000);
 
-    it("copies core's QR encoder into licence.js's screens, and data's viewers' reader with its parental.ts into startup.js (step 81c2), under names that are no files on disk", () => {
+    it("copies core's QR encoder into licence.js's screens, data's viewers' reader with its parental.ts into startup.js (step 81c2), the backup code's helpers into onboarding.js and settings.js, and the day's prayer times with core's maths into settings.js (step 96a), under names that are no files on disk", () => {
       const ROOT = path.resolve(import.meta.dirname, '../../..');
       expect(LAZY_COPIES).toEqual([
         { module: 'packages/core/src/qr.ts', from: 'apps/tv/src/licence/screens/', as: 'qr.licence.ts' },
         { module: 'packages/data/src/viewers.ts', from: 'apps/tv/src/startup/', as: 'viewers.startup.ts' },
         { module: 'packages/data/src/parental.ts', from: 'packages/data/src/viewers.startup.ts', as: 'parental.startup.ts' },
+        { module: 'apps/tv/src/onboarding/code-text.ts', from: 'apps/tv/src/onboarding/restore-code.ts', as: 'code-text.onboarding.ts' },
+        { module: 'apps/tv/src/backup/code-groups.ts', from: 'apps/tv/src/onboarding/code-text.onboarding.ts', as: 'code-groups.onboarding.ts' },
+        { module: 'apps/tv/src/backup/code-groups.ts', from: 'apps/tv/src/settings/BackupPage.tsx', as: 'code-groups.settings.ts' },
+        { module: 'packages/crypto/src/backup-code.ts', from: 'apps/tv/src/onboarding/code-text.onboarding.ts', as: 'backup-code.onboarding.ts' },
+        { module: 'packages/crypto/src/backup-code.ts', from: 'apps/tv/src/onboarding/RestoreCodePage.tsx', as: 'backup-code.onboarding.ts' },
+        { module: 'apps/tv/src/prayer/day-times.ts', from: 'apps/tv/src/settings/prayer-page.ts', as: 'day-times.settings.ts' },
+        { module: 'packages/core/src/prayer-times.ts', from: 'apps/tv/src/prayer/day-times.settings.ts', as: 'prayer-times.settings.ts' },
       ]);
       const ids = LAZY_COPIES.map((copy) => path.posix.join(path.posix.dirname(copy.module), copy.as));
       for (const copy of LAZY_COPIES) {

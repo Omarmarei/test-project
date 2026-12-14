@@ -4,7 +4,7 @@ import type { LicenceSeat } from '@lablo/data/client';
 import type { EditorBinding, FieldEditing, Focus, FocusBinding, ItemBinding } from '@lablo/ui';
 import { Badge, Button, Dialog, ListRow, Spinner, TextField, useZone } from '@lablo/ui';
 import type { AppI18n, MessageKey } from '../../i18n';
-import type { CodeProblem } from '../../onboarding/restore-code';
+import type { CodeProblem } from '../../onboarding/code-text';
 import { LICENCE_SEAT_LIMIT } from './licence-page';
 import type { JoinAction, JoinNotice, JoinPhase, RemoveState, Seats, SyncLine, SyncRow, TvsAction, TvsState } from './seats';
 import { JOIN_FIELD, LICENCE_REMOVE_SCREEN, joinActions, tvsActions } from './seats';
