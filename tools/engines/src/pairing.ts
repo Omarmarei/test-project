@@ -111,7 +111,7 @@ export function pairSteps(language: WalkLanguage): PairStep[] {
     },
     { id: 'disclaimer', label: 'OK on "I understand"', keys: [KEY.enter], expect: { screen: 'consent', zone: 'actions', index: 0 }, wait: 'key' },
     { id: 'consent', label: 'OK on "Allow"', keys: [KEY.enter], expect: { screen: 'source', zone: 'types', index: 0 }, wait: 'key' },
-    { id: 'to-phone', label: 'ArrowDown twice to "Use your phone"', keys: [KEY.down, KEY.down], expect: { screen: 'source', zone: 'types', index: 2 }, wait: 'key' },
+    // Step 96f1 (S1): "Use your phone" is the first row, so it has the focus already.
     { id: 'phone', label: 'OK on "Use your phone"', keys: [KEY.enter], expect: { screen: 'pair', zone: 'actions', index: 0 }, wait: 'key' },
     { id: 'added', label: "the phone's playlist added", expect: { screen: 'done', zone: 'actions', index: 0 }, wait: 'load' },
   );

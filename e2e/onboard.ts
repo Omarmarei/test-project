@@ -36,12 +36,13 @@ export async function addXtreamAndWatch(remote: RemoteDriver, login: XtreamLogin
 export async function fillXtream(remote: RemoteDriver, login: XtreamLogin, query: string, consent: Consent = 'allow'): Promise<Locator> {
   const onboarding = await toSourceTypes(remote, query, consent);
   // An Xtream login.
+  await toSourceRow(remote, 'xtream');
   await remote.go('OK', 'form/fields/0');
   await typeInto(remote, onboarding, 'server', login.host);
   await typeInto(remote, onboarding, 'username', login.username);
   await typeInto(remote, onboarding, 'password', login.password);
-  await remote.go('DOWN', 'form/fields/4');
-  await remote.go('DOWN', 'form/actions/0');
+  // Three fields at first start (step 96f2): Done on the password lands on "Add source".
+  await remote.expectFocus('form/actions/0');
   return onboarding;
 }
 
@@ -51,13 +52,24 @@ export async function fillXtream(remote: RemoteDriver, login: XtreamLogin, query
  */
 export async function addM3uAndWatch(remote: RemoteDriver, link: string, query: string, loadTimeout = 20_000): Promise<Locator> {
   const onboarding = await toSourceTypes(remote, query);
-  await remote.go('DOWN', 'source/types/1');
+  await toSourceRow(remote, 'm3u');
   await remote.go('OK', 'form/fields/0');
   await typeInto(remote, onboarding, 'playlist', link);
   await remote.expectFocus('form/fields/1');
   await remote.go('DOWN', 'form/fields/2');
   await remote.go('DOWN', 'form/actions/0');
   return startWatching(remote, onboarding, loadTimeout);
+}
+
+/**
+ * The source screen's rows (step 96f1, S1): "Use your phone" first, then the Xtream login, the
+ * M3U link and the backup code. The app can always pair and restore, so these never move in e2e.
+ */
+export const SOURCE_ROW = { phone: 0, xtream: 1, m3u: 2, restore: 3 } as const;
+
+/** From the source screen's first row down to `row`, a key at a time. */
+export async function toSourceRow(remote: RemoteDriver, row: keyof typeof SOURCE_ROW): Promise<void> {
+  for (let i = 1; i <= SOURCE_ROW[row]; i += 1) await remote.go('DOWN', `source/types/${i}`);
 }
 
 /** The answer to the TV's ID at onboarding's consent screen. */

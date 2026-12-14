@@ -338,6 +338,8 @@ describe('walkSteps', () => {
       'ArrowRight',
       'ArrowLeft',
       'Enter',
+      // Step 96f1 (S1): the phone row first, then Xtream, then the M3U link.
+      'ArrowDown',
       'ArrowDown',
       'Enter',
       'Enter',

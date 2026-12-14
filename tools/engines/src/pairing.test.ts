@@ -124,11 +124,11 @@ describe('the pairing walk', () => {
     expect(FILE_FRAMES).toBe(3);
   });
 
-  it('walks to the source screen\'s third row by keys and opens the pair screen, then waits for the done screen', () => {
+  it('opens the pair screen from the source screen\'s first row (step 96f1), then waits for the done screen', () => {
     const steps = pairSteps('en');
-    expect(steps.map((s) => s.id)).toEqual(['start', 'language', 'disclaimer', 'consent', 'to-phone', 'phone', 'added']);
+    expect(steps.map((s) => s.id)).toEqual(['start', 'language', 'disclaimer', 'consent', 'phone', 'added']);
     expect(steps[0]).toMatchObject({ navigate: true, wait: 'boot' });
-    expect(steps.find((s) => s.id === 'to-phone')).toMatchObject({ keys: [{ key: 'ArrowDown' }, { key: 'ArrowDown' }], expect: { screen: 'source', zone: 'types', index: 2 } });
+    expect(steps.find((s) => s.id === 'consent')).toMatchObject({ expect: { screen: 'source', zone: 'types', index: 0 } });
     expect(steps.find((s) => s.id === 'phone')).toMatchObject({ keys: [{ key: 'Enter' }], expect: { screen: 'pair', zone: 'actions', index: 0 } });
     expect(steps.find((s) => s.id === 'added')).toMatchObject({ expect: { screen: 'done', zone: 'actions', index: 0 }, wait: 'load' });
     expect(steps.find((s) => s.id === 'added')!.keys).toBeUndefined();
@@ -251,7 +251,7 @@ describe('evaluatePairWalk', () => {
   });
 
   it('stops at the first step that did not land, or a database it could not reset', () => {
-    const steps = walk().steps.slice(0, 5).concat([{ ...walk().steps[5]!, met: false, state: null }]);
+    const steps = walk().steps.slice(0, 4).concat([{ ...walk().steps[4]!, met: false, state: null }]);
     expect(evaluatePairWalk(walk({ steps }))).toEqual(['"OK on "Use your phone"" did not land: expected pair · actions 0, at nothing']);
     expect(evaluatePairWalk(walk({ reset: 'blocked' }))).toEqual(["the app's database could not be deleted before the walk (blocked)"]);
   });

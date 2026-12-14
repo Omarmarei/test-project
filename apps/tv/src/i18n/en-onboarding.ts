@@ -33,13 +33,17 @@ export const EN_ONBOARDING = {
   'onboarding.allow': 'Allow',
   'onboarding.notNow': 'Not now',
   'onboarding.sourceTitle': 'Add your source',
-  'onboarding.sourceBody': 'Use the details your provider gave you. Lablo comes with no sources of its own.',
+  // Step 96f1 (S2): what the provider's details look like, and where to find them.
+  'onboarding.sourceBody':
+    'Your provider sent you a playlist link, or a server address with a username and password, often by email or message. Lablo has no channels of its own.',
   'onboarding.xtream': '{name} login',
   'onboarding.xtreamHint': 'A server address, a username and a password',
   'onboarding.m3u': '{format} playlist link',
   'onboarding.m3uHint': 'A link to a playlist file',
   'onboarding.phone': 'Use your phone',
-  'onboarding.phoneHint': 'Scan a code on this screen, then type the details on your phone',
+  'onboarding.phoneHint': 'Scan a code, then type the details on your phone',
+  // The phone row's badge (step 96f1, S1): it is first and has the focus.
+  'onboarding.easiest': 'Easiest',
   'onboarding.restore': 'Use a backup code',
   'onboarding.restoreHint': 'If Lablo backed up your sources before, type the code it showed',
 

@@ -36,7 +36,7 @@ test.afterAll(async () => {
 });
 
 interface Stored {
-  readonly sources: Array<{ id: string }>;
+  readonly sources: Array<{ id: string; name: string }>;
   readonly favourites: Array<{ key: string; src: string }>;
   readonly favouriteLists?: Array<{ id: string; keys: string[] }>;
 }
@@ -145,22 +145,69 @@ for (const { locale, language } of [
       const menu = page.getByTestId('source-menu');
       await expect(menu).toBeVisible();
       await expect(page.getByTestId('source-menu-edit')).toBeVisible();
+      await expect(page.getByTestId('source-menu-rename')).toBeVisible();
       await expect(page.getByTestId('source-menu-remove')).toBeVisible();
       await expect(page.getByTestId('source-menu-cancel')).toBeVisible();
       if (words !== null) {
         expect(await text(page.getByTestId('source-menu-edit'))).toBe(stripIsolates(words['sources.editLogin']));
+        expect(await text(page.getByTestId('source-menu-rename'))).toBe(stripIsolates(words['sources.rename']));
         expect(await text(page.getByTestId('source-menu-remove'))).toBe(stripIsolates(words['sources.remove']));
       }
       // (The dialog's own box is the whole screen: its buttons are what must sit in the safe area.)
-      for (const id of ['edit', 'remove', 'cancel']) await inSafeArea(page.getByTestId(`source-menu-${id}`));
+      for (const id of ['edit', 'rename', 'remove', 'cancel']) await inSafeArea(page.getByTestId(`source-menu-${id}`));
       await shoot(page, `sources-menu-${locale}`);
       // Back closes it, nothing changed.
       await remote.go('BACK', 'sources/sources/0');
     });
 
+    await test.step('"Rename" (step 96f3): the name as it is, the hint names the server; a new name is stored, the catalog untouched', async () => {
+      const chunks = before.chunks['s1'];
+      await remote.go('OK', 'source-menu/actions/0');
+      await remote.go('DOWN', 'source-menu/actions/1');
+      await remote.go('OK', 'source-rename/field/0');
+      const dialog = page.getByTestId('source-rename');
+      await expect(dialog).toBeVisible();
+      const input = page.getByTestId('source-rename-name').locator('input');
+      // A source added at first start is named after its server's host (no name field there, step 96f2).
+      const server = host.replace(/:\d+$/, '');
+      await expect(input).toHaveValue(server);
+      await expect(input).toHaveAttribute('maxlength', '80');
+      if (words !== null) {
+        expect(await text(page.getByTestId('source-rename-name').locator('.z-field__note'))).toBe(stripIsolates(words['sources.nameHint'].replace('{host}', server)));
+        expect(await text(dialog.locator('.z-dialog__title'))).toBe(stripIsolates(words['sources.renameTitle']));
+      }
+      const name = language === 'ar' ? 'باقة البيت' : 'Living room panel';
+      await remote.press('OK');
+      await expect(root).toHaveAttribute('data-editing', 'source-name');
+      await page.keyboard.press('Control+A');
+      await page.keyboard.type(name);
+      await remote.press('OK');
+      await expect(root).toHaveAttribute('data-editing', '');
+      await remote.go('DOWN', 'source-rename/actions/0');
+      for (const id of ['name', 'save', 'cancel']) await inSafeArea(page.getByTestId(`source-rename-${id}`));
+      await shoot(page, `sources-rename-${locale}`);
+      await remote.go('OK', 'sources/sources/0');
+      await expect(page.getByTestId('source-0-name')).toHaveText(name);
+      await settled(root, 20_000);
+      const after = await stored(page);
+      expect(after.doc.sources.map((s) => s.name)).toEqual([name]);
+      // Only the name changed: the catalog wasn't read again.
+      expect(after.chunks['s1']).toBe(chunks);
+      // Cancel keeps it.
+      await remote.go('OK', 'source-menu/actions/0');
+      await remote.go('DOWN', 'source-menu/actions/1');
+      await remote.go('OK', 'source-rename/field/0');
+      await expect(input).toHaveValue(name);
+      await remote.go('DOWN', 'source-rename/actions/0');
+      await remote.go(next, 'source-rename/actions/1');
+      await remote.go('OK', 'sources/sources/0');
+      expect((await stored(page)).doc.sources.map((s) => s.name)).toEqual([name]);
+    });
+
     await test.step('the confirm: the favourites that go are named, "Cancel" has the focus, Back removes nothing', async () => {
       await remote.go('OK', 'source-menu/actions/0');
       await remote.go('DOWN', 'source-menu/actions/1');
+      await remote.go('DOWN', 'source-menu/actions/2');
       await remote.go('OK', 'source-remove/actions/1');
       const dialog = page.getByTestId('source-remove');
       await expect(dialog).toBeVisible();
@@ -178,6 +225,7 @@ for (const { locale, language } of [
     await test.step('"Remove": the row says so, then the source, its catalog, favourites and list keys are gone', async () => {
       await remote.go('OK', 'source-menu/actions/0');
       await remote.go('DOWN', 'source-menu/actions/1');
+      await remote.go('DOWN', 'source-menu/actions/2');
       await remote.go('OK', 'source-remove/actions/1');
       await remote.go(previous, 'source-remove/actions/0');
       await remote.press('OK');
@@ -248,6 +296,11 @@ for (const { locale, language } of [
       await remote.expectFocus('source-add/fields/2');
       await typeIn(remote, root, 'password', 'not-the-password');
       await remote.expectFocus('source-add/fields/3');
+      // Settings' form keeps five fields and hides the password (only first start shows it, step 96f2).
+      await expect(page.getByTestId('source-add').locator('.z-field')).toHaveCount(5);
+      const password = page.getByTestId('source-add-password').locator('input');
+      await expect(password).toHaveAttribute('type', 'password');
+      expect(await password.getAttribute('data-kind')).toBeNull();
       await remote.go('DOWN', 'source-add/fields/4');
       await remote.go('DOWN', 'source-add/actions/0');
       await remote.press('OK');
@@ -294,6 +347,7 @@ for (const { locale, language } of [
       await remote.go('DOWN', 'sources/sources/0');
       await remote.go('OK', 'source-menu/actions/0');
       await remote.go('DOWN', 'source-menu/actions/1');
+      await remote.go('DOWN', 'source-menu/actions/2');
       await remote.go('OK', 'source-remove/actions/1');
       await remote.go(previous, 'source-remove/actions/0');
       await remote.press('OK');

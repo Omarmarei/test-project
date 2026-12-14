@@ -252,7 +252,8 @@ export function codeFirstSteps(language: WalkLanguage): CodeStep[] {
 export function codeRestoreSteps(language: WalkLanguage, code: string): CodeStep[] {
   const first = codeFirstSteps(language);
   const intro = first
-    .slice(0, first.findIndex((step) => step.id === 'to-phone'))
+    // Up to the phone's row (the first, step 96f1): the code's row is three Downs from it.
+    .slice(0, first.findIndex((step) => step.id === 'phone'))
     .map((step): CodeStep => (step.id === 'start' ? { ...step, id: 'restart', label: 'the start after the wipe' } : step));
   const wrong = codeGroups(mistyped(code));
   const editing: Expectation = { screen: 'restore-code', zone: 'field', index: 0, editing: CODE_INPUT, active: CODE_INPUT };

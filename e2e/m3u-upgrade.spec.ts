@@ -5,7 +5,7 @@ import { expect, test } from '@playwright/test';
 import type { MockServer } from '../apps/mock-provider/src/server';
 import { P, U, listen, mock } from '../apps/mock-provider/test/helpers';
 import { stripIsolates } from '../packages/core/src/bidi';
-import { settled, toSourceTypes, toStartButton, trackErrors, typeInto } from './onboard';
+import { settled, toSourceRow, toSourceTypes, toStartButton, trackErrors, typeInto } from './onboard';
 import { storedProfile } from './pairing-steps';
 import { playlistOnly } from './playlist-only';
 import { RemoteDriver } from './remote-driver';
@@ -67,7 +67,7 @@ for (const [locale, language] of [
       const link = `${host}/get.php?username=${U}&password=${P}&type=m3u_plus&output=ts`;
 
       const onboarding = await toSourceTypes(remote, `locale=${locale}`);
-      await remote.go('DOWN', 'source/types/1');
+      await toSourceRow(remote, 'm3u');
       await remote.go('OK', 'form/fields/0');
       await typeInto(remote, onboarding, 'playlist', link);
       await remote.expectFocus('form/fields/1');

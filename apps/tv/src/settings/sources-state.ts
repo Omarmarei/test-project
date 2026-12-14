@@ -3,8 +3,8 @@ import { signal } from '@preact/signals';
 import type { IngestResult, LinkSource, LoadedProfile, ProfileDoc, ProfileEdit, SourceMeta, SourceRecord, StoredSource } from '@lablo/data';
 import { sourceFavouriteCount } from '@lablo/data/client';
 import type { Platform } from '@lablo/platform-api';
-import type { Navigator, Screen, ScreenSpec, TextEditorOptions, ZoneSpec } from '@lablo/ui';
-import { SCREEN, fits } from '@lablo/ui';
+import type { EditorBinding, Navigator, Screen, ScreenSpec, TextEditorOptions, ZoneSpec } from '@lablo/ui';
+import { SCREEN, bindEditor, createTextEditor, fits } from '@lablo/ui';
 import { sourceUrlOf } from '../data/engine';
 import { ingestSourceOf, loadError, needsLogin, storedSources } from '../onboarding/engine-loader';
 import type { LoadErrorCode, SourceLoader } from '../onboarding/loader';
@@ -42,6 +42,12 @@ import { createLoginForm } from './source-login';
  *   removal takes the source's catalog, favourites, locks, places and mappings with it
  *   (`DataEngine.removeSource`); the row says "Removing…" until it is done. One that fails leaves the
  *   row with its failure line. Adding the same source again starts fresh.
+ * - **"Rename"** (step 96f3, in the menu of a source with its login or link): a form with the name
+ *   (`SOURCE_RENAME`), "Save" and "Cancel". "Save" writes the source with its new name
+ *   (`editProfile`: the backup and the household's sync take it; the catalog isn't read again);
+ *   an empty name is the server's host, as when it was added. A phone's file has no "Rename": a
+ *   file sent again finds its source by name (`sameFile`). A source without its login has none
+ *   until it has its login again (the `source` edit stores a whole source).
  * - Back closes it (the navigator's own Back).
  */
 
@@ -49,6 +55,12 @@ export const SOURCES_SCREEN = 'sources';
 /** A row's menu and the removal's confirm (step 40f), over the sources screen. */
 export const SOURCE_MENU = 'source-menu';
 export const SOURCE_REMOVE = 'source-remove';
+/** The rename form (step 96f3): its screen, its input's DOM id, its buttons and the longest name (the phone's, `text(80)`). */
+export const SOURCE_RENAME = 'source-rename';
+export const SOURCE_NAME_FIELD = 'source-name';
+export const SOURCE_RENAME_SAVE = 0;
+export const SOURCE_RENAME_CANCEL = 1;
+export const SOURCE_NAME_MAX = 80;
 
 /** Under the header and its line, as on the guides screen; a source's row is a guide's. */
 export const SOURCES_BODY = SCREEN.height - 2 * SCREEN.safeY - GUIDES.headerHeight - GUIDES.headerGap - GUIDES.introHeight;
@@ -79,8 +91,8 @@ export type SaveAnswer = { readonly state: 'updating' } | { readonly state: 'rem
 const UPDATING: SaveAnswer = { state: 'updating' };
 const REMOVING: SaveAnswer = { state: 'removing' };
 
-/** What a row's menu offers (step 40f), in screen order. */
-export type SourceAction = 'edit' | 'remove' | 'cancel';
+/** What a row's menu offers (step 40f; "Rename", step 96f3), in screen order. */
+export type SourceAction = 'edit' | 'rename' | 'remove' | 'cancel';
 
 /** The menu on show: its source and its buttons. */
 export interface SourceMenu {
@@ -98,9 +110,19 @@ export interface SourceRemoval {
 export const REMOVE_CONFIRM = 0;
 export const REMOVE_CANCEL = 1;
 
-/** A row's menu buttons: "Change server and login" for a source that has a login or a link (never a phone's file), "Remove", "Cancel". */
+/**
+ * A row's menu buttons: "Change server and login" for a source that has a login or a link (never
+ * a phone's file), "Rename" once it has its login (step 96f3), "Remove", "Cancel". `canEdit`: the
+ * screen has the keyboard (both forms need it).
+ */
 export function menuActions(row: SourceRow, canEdit: boolean): readonly SourceAction[] {
-  return canEdit && row.type !== 'm3u-file' ? ['edit', 'remove', 'cancel'] : ['remove', 'cancel'];
+  if (!canEdit || row.type === 'm3u-file') return ['remove', 'cancel'];
+  return row.needs === null ? ['edit', 'rename', 'remove', 'cancel'] : ['edit', 'remove', 'cancel'];
+}
+
+/** The name a source takes when the rename form is left empty (step 96f3): its server's host, without the port, as when it was added. */
+export function defaultSourceName(host: string): string {
+  return host.replace(/:\d+$/, '');
 }
 
 export type SourcesStatus = 'loading' | 'ready' | 'failed';
@@ -175,12 +197,20 @@ export interface SourcesList {
   readonly menu: ReadonlySignal<SourceMenu | null>;
   /** The removal's confirm while it shows (step 40f). */
   readonly removing: ReadonlySignal<SourceRemoval | null>;
+  /** The source the rename form is for, while it shows (step 96f3). */
+  readonly renaming: ReadonlySignal<SourceRow | null>;
+  /** The rename form's name as typed. */
+  readonly text: ReadonlySignal<string>;
+  /** The rename form's keyboard (`null`: the screen has none, so no "Rename"). */
+  readonly editor: EditorBinding | null;
   /** The login form (step 32d4b), when the screen has one. */
   readonly form: LoginForm | null;
   /** Opens the screen and reads the sources. */
   open(): void;
   /** Reads the sources again while the screen is open (a source was added): the focus stays. */
   reload(): void;
+  /** The rename form's input (its `onValue`). */
+  setText(value: string): void;
   dispose(): void;
 }
 
@@ -259,6 +289,8 @@ export function createSourcesList(options: SourcesOptions): SourcesList {
   const screen = signal<Screen | null>(null);
   const menu = signal<SourceMenu | null>(null);
   const removing = signal<SourceRemoval | null>(null);
+  const renaming = signal<SourceRow | null>(null);
+  const text = signal('');
   let disposed = false;
   /** Bumps on each opening: an older opening's answer is dropped. */
   let openSeq = 0;
@@ -426,17 +458,80 @@ export function createSourcesList(options: SourcesOptions): SourcesList {
     shown.focus('actions', REMOVE_CANCEL);
   };
 
+  // The rename form's keyboard (step 96f3): the login form's, so only a screen with one has "Rename".
+  const login = options.login;
+  const textEditor = login === undefined ? null : createTextEditor({ platform: login.platform, nav, find: login.find, now: login.now });
+  const editor = textEditor === null ? null : bindEditor(textEditor);
+
+  /** The rename form's "Save" (step 96f3): the source with its new name, then the rows and the screens again (the live rail names it). */
+  const rename = (record: SourceRecord, name: string): void => {
+    if (disposed) return;
+    // (A whole source: the edit replaces the stored one under its id. No spread in TV code.)
+    const next: SourceRecord =
+      record.type === 'xtream'
+        ? { id: record.id, type: 'xtream', name, account: record.account, added: record.added }
+        : record.type === 'm3u'
+          ? { id: record.id, type: 'm3u', name, url: record.url, added: record.added }
+          : { id: record.id, type: 'm3u-file', name, added: record.added };
+    // A failed write leaves the old name on the row (a refresh's failure line stays as it was).
+    track(() => engine.editProfile({ kind: 'source', source: next }))
+      .then(
+        () => options.changed?.(),
+        (error: unknown) => console.warn('The source was not renamed', error),
+      )
+      .then(reload);
+  };
+
+  const closeRename = (): void => {
+    textEditor?.close();
+    renaming.value = null;
+    nav.pop();
+  };
+
+  /** The rename form (step 96f3): the name as it is, OK on it types; "Save" writes a changed name, an empty one the server's host. */
+  const openRename = (row: SourceRow, record: SourceRecord): void => {
+    if (textEditor === null) return;
+    renaming.value = row;
+    text.value = record.name;
+    nav.push({
+      id: SOURCE_RENAME,
+      zones: [
+        { kind: 'list', id: 'field', axis: 'vertical', count: 1, neighbours: { down: 'actions' } },
+        { kind: 'list', id: 'actions', axis: 'horizontal', count: 2, neighbours: { up: 'field' } },
+      ],
+      onIntent: (intent) => {
+        if (intent !== 'BACK') return false;
+        closeRename();
+        return true;
+      },
+      onSelect: (focus) => {
+        if (focus.zone === 'field') {
+          textEditor.open(SOURCE_NAME_FIELD);
+          return;
+        }
+        const typed = text.value.trim();
+        closeRename();
+        if (focus.index !== SOURCE_RENAME_SAVE) return;
+        const name = typed === '' ? defaultSourceName(row.host) : typed;
+        if (name !== record.name) rename(record, name);
+      },
+    });
+  };
+
   const act = (action: SourceAction | undefined, row: SourceRow): void => {
     closeMenu();
     if (action === 'remove') {
       confirmRemoval(row);
       return;
     }
-    if (action !== 'edit' || form === null) return;
+    if (action !== 'edit' && action !== 'rename') return;
     const records = storedSources(last === null ? null : last.profile);
     for (let i = 0; i < records.length; i += 1) {
       const record = records[i]!;
-      if (record.id === row.id && record.type !== 'm3u-file') form.open(record);
+      if (record.id !== row.id || record.type === 'm3u-file') continue;
+      if (action === 'edit') form?.open(record);
+      // (The menu offers "Rename" only to a source with its login: the check keeps the type exact.)
+      else if (!needsLogin(record)) openRename(row, record as SourceRecord);
     }
   };
 
@@ -474,6 +569,9 @@ export function createSourcesList(options: SourcesOptions): SourcesList {
     add,
     menu,
     removing,
+    renaming,
+    text,
+    editor,
     form,
     open(): void {
       if (disposed) return;
@@ -495,10 +593,15 @@ export function createSourcesList(options: SourcesOptions): SourcesList {
       read(openSeq);
     },
     reload,
+    setText(value: string): void {
+      text.value = value;
+    },
     dispose(): void {
       disposed = true;
       form?.dispose();
       add?.dispose();
+      editor?.dispose();
+      textEditor?.dispose();
     },
   };
 }

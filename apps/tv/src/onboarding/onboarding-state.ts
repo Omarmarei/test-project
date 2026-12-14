@@ -8,7 +8,7 @@ import type { Languages } from '../i18n';
 import type { Pairing } from '../pairing/pair-state';
 import type { Parental } from '../parental/parental';
 import type { FieldId, FormProblems, FormValues, SourceDraft, SourceType } from './form';
-import { FORM_FIELDS, checkForm, firstProblem } from './form';
+import { FIRST_START_FIELDS, checkForm, firstProblem } from './form';
 import type { LoadErrorCode, LoadHandle, LoadProgress, LoadResult, SourceLoader } from './loader';
 import { LANGUAGES } from './languages';
 import { LoadError } from './loader';
@@ -63,10 +63,13 @@ export const SOURCE_TYPES: readonly SourceType[] = ['xtream', 'm3u'];
 /** A row of the source screen: a type's form, "Use your phone" (step 31c2a), "Restore with a backup code" (step 32d3c). */
 export type SourceRow = SourceType | 'phone' | 'restore';
 
-/** The source screen's rows, in screen order: the types, then the phone and the code when the app can. */
+/**
+ * The source screen's rows, in screen order: "Use your phone" first when the app can pair (step
+ * 96f1, S1: the easiest way, so it has the first focus), then the types, then the code.
+ */
 export function sourceRows(pairing: boolean, restore: boolean): SourceRow[] {
-  const rows: SourceRow[] = SOURCE_TYPES.slice();
-  if (pairing) rows.push('phone');
+  const rows: SourceRow[] = pairing ? ['phone'] : [];
+  rows.push(...SOURCE_TYPES);
   if (restore) rows.push('restore');
   return rows;
 }
@@ -181,7 +184,7 @@ const TWO: ScreenSpec['zones'] = [{ kind: 'list', id: 'actions', axis: 'horizont
 
 function formZones(type: SourceType): ScreenSpec['zones'] {
   return [
-    { kind: 'list', id: 'fields', axis: 'vertical', count: FORM_FIELDS[type].length, neighbours: { down: 'actions' } },
+    { kind: 'list', id: 'fields', axis: 'vertical', count: FIRST_START_FIELDS[type].length, neighbours: { down: 'actions' } },
     { kind: 'list', id: 'actions', axis: 'horizontal', count: 1, neighbours: { up: 'fields' } },
   ];
 }
@@ -303,10 +306,11 @@ export function createOnboarding(options: OnboardingOptions): Onboarding {
   };
 
   const submit = (): void => {
-    const checked = checkForm(type.value, values.value);
+    const fields = FIRST_START_FIELDS[type.value];
+    const checked = checkForm(type.value, values.value, fields);
     problems.value = checked.problems;
     if (checked.draft === null) {
-      const first = firstProblem(type.value, checked.problems);
+      const first = firstProblem(type.value, checked.problems, fields);
       if (first >= 0) nav.top.focus('fields', first);
       return;
     }
@@ -324,7 +328,7 @@ export function createOnboarding(options: OnboardingOptions): Onboarding {
         submit();
         return;
       }
-      const field = FORM_FIELDS[source][focus.index];
+      const field = FIRST_START_FIELDS[source][focus.index];
       if (field !== undefined) textEditor.open(fieldDomId(field.id));
     },
   });

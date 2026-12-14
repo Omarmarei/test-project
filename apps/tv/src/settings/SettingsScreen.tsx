@@ -3,6 +3,7 @@ import type { EpgFailure, EpgSummary } from '@lablo/data';
 import type { Focus, FocusBinding, ItemBinding, Screen } from '@lablo/ui';
 import { Button, Dialog, Spinner, TextField, VirtualList, shapeDigits, useZone } from '@lablo/ui';
 import type { AppI18n } from '../i18n';
+import { SERVER_EXAMPLE } from '../onboarding/form';
 import { errorText } from '../onboarding/load-text';
 import { PAIR_SCREEN } from '../pairing/pair-state';
 import { PairPage } from '../pairing/PairPage';
@@ -46,9 +47,9 @@ import { settingsVisible, settingsWindow } from './settings-window';
 import type { LoginField, LoginForm, LoginSource } from './source-login';
 import { LOGIN_CANCEL, LOGIN_FIELDS, LOGIN_PHONE, LOGIN_SAVE, LOGIN_SCREEN, PHONE_CANCEL, PHONE_CHECK, loginFieldId } from './source-login';
 import type { SourceRow, SourcesList } from './sources-state';
-import { SOURCE_MENU, SOURCE_REMOVE, SOURCES_SCREEN, shownHost } from './sources-state';
+import { SOURCE_MENU, SOURCE_REMOVE, SOURCE_RENAME, SOURCES_SCREEN, shownHost } from './sources-state';
 import { ADD_SCREEN } from './source-add';
-import { SourceAddPage, SourceMenuDialog, SourceRemoveDialog, SourcesHeader } from './SourceDialogs';
+import { SourceAddPage, SourceMenuDialog, SourceRemoveDialog, SourceRenameDialog, SourcesHeader } from './SourceDialogs';
 import type { ReportRow, ReportState } from './diag-report';
 import type { TelemetrySwitch } from './telemetry-switch';
 import type { UnmatchedList } from './unmatched-state';
@@ -316,7 +317,7 @@ export function loginLabel(t: Translate, field: LoginField): string {
 }
 
 export function loginHint(t: Translate, field: LoginField, source: LoginSource): string | undefined {
-  if (field === 'server') return t('field.serverHint', { scheme: NAMES.http });
+  if (field === 'server') return t('field.serverHint', { example: SERVER_EXAMPLE, scheme: NAMES.http });
   if (field !== 'playlist') return undefined;
   // (A link given again: the host it was on; the PIN's check of one, step 38c2: the host it is on.)
   const host = source.type === 'm3u' ? shownHost(source.url === null ? source.origin : source.url) : '';
@@ -399,6 +400,7 @@ export function SourcesPage({ i18n, binding, focus, list }: { i18n: AppI18n; bin
   if (add !== null && focus.screen === ADD_SCREEN) return <SourceAddPage i18n={i18n} binding={binding} screen={binding.nav.top} add={add} />;
   const menu = list.menu.value;
   const removing = list.removing.value;
+  const renaming = list.renaming.value;
   return (
     <div class="settings__page" data-testid="sources" data-status={status} data-count={rows.length} data-blocked={blocked} data-needs={needs}>
       <header class="settings__header">
@@ -434,6 +436,7 @@ export function SourcesPage({ i18n, binding, focus, list }: { i18n: AppI18n; bin
       {focus.screen === LOGIN_SCREEN && form !== null && editing !== null && <LoginDialog i18n={i18n} binding={binding} form={form} source={editing} />}
       {focus.screen === SOURCE_MENU && menu !== null && <SourceMenuDialog i18n={i18n} binding={binding} menu={menu} />}
       {focus.screen === SOURCE_REMOVE && removing !== null && <SourceRemoveDialog i18n={i18n} binding={binding} removing={removing} />}
+      {focus.screen === SOURCE_RENAME && renaming !== null && <SourceRenameDialog i18n={i18n} binding={binding} list={list} row={renaming} />}
     </div>
   );
 }
@@ -962,7 +965,7 @@ export function SettingsScreen({ settings, i18n, binding, focus }: Props) {
       data-ready="true"
       data-language={i18n.locale.pseudo ? 'pseudo' : i18n.locale.language}
       data-pending={guides.pending.value + settings.unmatched.pending.value + mapping.pending.value + settings.sources.pending.value + (backup === null ? 0 : backup.pending.value) + (settings.telemetry === null ? 0 : settings.telemetry.pending.value) + (settings.report === null ? 0 : settings.report.pending.value) + (settings.connection === null ? 0 : settings.connection.pending.value) + groups.pending.value + settings.channel.pending.value + settings.channels.pending.value + (parental === null ? 0 : parental.pending.value + parental.check.pending.value) + (settings.reminders === null ? 0 : settings.reminders.pending.value) + (settings.follows === null ? 0 : settings.follows.pending.value) + (settings.helpers === null ? 0 : settings.helpers.pending.value)}
-      data-editing={guides.editor.editing.value ?? mapping.editor.editing.value ?? settings.sources.form?.editor.editing.value ?? settings.sources.add?.editor.editing.value ?? groups.editor.editing.value ?? settings.channel.editor.editing.value ?? parental?.check.form.editor.editing.value ?? settings.follows?.editor.editing.value ?? ''}
+      data-editing={guides.editor.editing.value ?? mapping.editor.editing.value ?? settings.sources.form?.editor.editing.value ?? settings.sources.add?.editor.editing.value ?? settings.sources.editor?.editing.value ?? groups.editor.editing.value ?? settings.channel.editor.editing.value ?? parental?.check.form.editor.editing.value ?? settings.follows?.editor.editing.value ?? ''}
       data-screen={focus.screen}
       data-zone={focus.zone}
       data-index={focus.index}
@@ -974,7 +977,7 @@ export function SettingsScreen({ settings, i18n, binding, focus }: Props) {
       {onGuides && <GuidesPage i18n={i18n} binding={binding} focus={focus} guides={guides} />}
       {focus.screen === 'unmatched' && <UnmatchedPage i18n={i18n} binding={binding} list={settings.unmatched} reading={mapping.reading.value} />}
       {focus.screen === MAPPING_SCREEN && <MappingPage i18n={i18n} binding={binding} mapping={mapping} />}
-      {(focus.screen === SOURCES_SCREEN || focus.screen === LOGIN_SCREEN || focus.screen === SOURCE_MENU || focus.screen === SOURCE_REMOVE || focus.screen === ADD_SCREEN) && <SourcesPage i18n={i18n} binding={binding} focus={focus} list={settings.sources} />}
+      {(focus.screen === SOURCES_SCREEN || focus.screen === LOGIN_SCREEN || focus.screen === SOURCE_MENU || focus.screen === SOURCE_REMOVE || focus.screen === SOURCE_RENAME || focus.screen === ADD_SCREEN) && <SourcesPage i18n={i18n} binding={binding} focus={focus} list={settings.sources} />}
       {focus.screen === PAIR_SCREEN && settings.pairing !== null && <PairPage pairing={settings.pairing} binding={binding} i18n={i18n} />}
       {(focus.screen === BACKUP_SCREEN || focus.screen === BACKUP_CONFIRM) && backup !== null && <BackupPageScreen i18n={i18n} binding={binding} focus={focus} page={backup} />}
       {!onChannels && GROUP_SCREENS.indexOf(focus.screen) !== -1 && <GroupsPage i18n={i18n} binding={binding} focus={focus} groups={groups} />}

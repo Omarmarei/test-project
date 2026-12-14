@@ -258,7 +258,8 @@ for (const platform of ['tizen', 'webos'] as const) {
     await expect(page.locator('#boot-error')).toBeHidden();
     await expect(root).toHaveAttribute('data-screen', 'language');
     // English, I understand, Allow, M3U link: the form, by the remote's own key codes.
-    for (const key of ['Enter', 'Enter', 'Enter', 'ArrowDown', 'Enter']) await page.keyboard.press(key);
+    // (Step 96f1: "Use your phone" is the first row, Xtream the second, the M3U link the third.)
+    for (const key of ['Enter', 'Enter', 'Enter', 'ArrowDown', 'ArrowDown', 'Enter']) await page.keyboard.press(key);
     await expect(root).toHaveAttribute('data-screen', 'form');
     // OK opens the app's own keyboard (step 40e: the TV default; nothing has DOM focus); its Done key ends the edit and moves on.
     await page.keyboard.press('Enter');

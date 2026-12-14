@@ -58,7 +58,8 @@ for (const platform of ['tizen', 'webos'] as const) {
     await expect.poll(() => asked).toContain('GET /v1/config');
     // The mock's playlist through onboarding (as in tv-bundle.spec.ts): English, I understand,
     // Allow, M3U link, the link on the app's own keyboard, Next, Later to the PIN, the live screen.
-    for (const key of ['Enter', 'Enter', 'Enter', 'ArrowDown', 'Enter']) await page.keyboard.press(key);
+    // (Step 96f1: the M3U link is the source screen's third row.)
+    for (const key of ['Enter', 'Enter', 'Enter', 'ArrowDown', 'ArrowDown', 'Enter']) await page.keyboard.press(key);
     await expect(root).toHaveAttribute('data-screen', 'form');
     await page.keyboard.press('Enter');
     await expect(page.locator('.z-kbd')).toBeVisible();

@@ -603,6 +603,23 @@ describe('TextField (RELAY step 13a)', () => {
     expect(at('text', 'ltr')).toMatchObject({ dir: 'ltr' });
   });
 
+  it('a revealed password is a text input that still names itself a password, and shows what is typed (step 96f2, S4)', () => {
+    const field = (revealed: boolean | undefined, typing: boolean) =>
+      expand(TextField({ id: 'f', label: 'L', value: 'Pa55', kind: 'password', revealed, edit: { ...edit(typing), typing } }));
+    const input = one(field(true, false), 'z-field__input').props;
+    expect(input).toMatchObject({ type: 'text', 'data-kind': 'password', dir: 'ltr', spellcheck: false, autocomplete: 'off', autocapitalize: 'off' });
+    expect(text(one(field(true, true), 'z-field__typed'))).toBe('Pa55');
+    // Not revealed (Settings' forms): hidden as before, with no data-kind.
+    const hidden = one(field(undefined, false), 'z-field__input').props;
+    expect(hidden.type).toBe('password');
+    expect(hidden['data-kind']).toBeUndefined();
+    expect(text(one(field(false, true), 'z-field__typed'))).toBe('••••');
+    // Only a password is revealed: a link stays a link.
+    const link = one(expand(TextField({ id: 'f', label: 'L', value: 'x', kind: 'url', revealed: true })), 'z-field__input').props;
+    expect(link.type).toBe('url');
+    expect(link['data-kind']).toBeUndefined();
+  });
+
   it('an error replaces the hint, marks the field and is announced', () => {
     const el = expand(TextField({ id: 'f', label: 'Server', value: 'x y', hint: 'Starts with http://', error: 'No spaces' }));
     expect(el.props.class).toBe('z-field is-invalid');

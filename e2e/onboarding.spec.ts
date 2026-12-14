@@ -117,14 +117,14 @@ interface Layout {
 function layout(page: Page): Promise<Layout> {
   return page.evaluate((safe) => {
     const name = (el: Element): string => `${el.className}: ${(el.textContent ?? '').slice(0, 40)}`;
-    const boxes = '.z-button, .z-field, .z-progress, .z-spinner, .onboarding__title, .onboarding__text, .onboarding__note, .onboarding__counts';
+    const boxes = '.z-button, .onboarding__type, .z-field, .z-progress, .z-spinner, .onboarding__title, .onboarding__text, .onboarding__note, .onboarding__counts';
     const outside: string[] = [];
     for (const el of Array.from(document.querySelectorAll(boxes))) {
       const r = el.getBoundingClientRect();
       if (r.left < safe.left || r.top < safe.top || r.right > safe.right + 0.5 || r.bottom > safe.bottom + 0.5) outside.push(name(el));
     }
     // tools/engines/src/onboarding.ts measures the same boxes and labels in Chromium 68.
-    const labels = '.z-button__label, .onboarding__title, .z-field__label, .z-field__note';
+    const labels = '.z-button__label, .onboarding__type-label, .onboarding__title, .z-field__label, .z-field__note';
     const cut = Array.from(document.querySelectorAll(labels))
       .filter((el) => el.scrollWidth > el.clientWidth + 1)
       .map(name);
@@ -227,56 +227,57 @@ test.describe('onboarding by keys (pnpm dev, the start screen)', () => {
       await checkScreen(page, `${locale}-consent`);
       await remote.press('OK');
 
+      // Step 96f1 (S1, S2): "Use your phone" first, focused and "Easiest" (the one badge); every
+      // row shows its own hint, whichever has the focus; the body says what the details look like.
       await remote.expectFocus('source/types/0');
-      await expect(page.getByTestId('type-hint')).toHaveText(ar ? 'عنوان خادم واسم مستخدم وكلمة مرور' : 'A server address, a username and a password');
+      await expect(page.getByTestId('type-phone')).toHaveAttribute('data-state', 'focused');
+      await expect(page.getByTestId('type-phone-easiest')).toHaveText(ar ? 'الأسهل' : 'Easiest');
+      await expect(page.locator('[data-testid$="-easiest"]')).toHaveCount(1);
+      await expect(page.getByTestId('source-body')).toContainText(ar ? 'غالبًا في بريد إلكتروني أو رسالة' : 'often by email or message');
+      await checkScreen(page, `${locale}-source`);
       await remote.press('DOWN');
-      await expect(page.getByTestId('type-hint')).toHaveText(ar ? 'رابط إلى ملف قائمة تشغيل' : 'A link to a playlist file');
-      await remote.press('UP', 'OK');
+      await remote.expectFocus('source/types/1');
+      await expect(page.getByTestId('type-phone-hint')).toHaveText(ar ? 'امسح رمزًا، ثم اكتب البيانات على هاتفك' : 'Scan a code, then type the details on your phone');
+      await expect(page.getByTestId('type-phone-hint')).toBeVisible();
+      await expect(page.getByTestId('type-xtream-hint')).toHaveText(ar ? 'عنوان خادم واسم مستخدم وكلمة مرور' : 'A server address, a username and a password');
+      await expect(page.getByTestId('type-m3u-hint')).toHaveText(ar ? 'رابط إلى ملف قائمة تشغيل' : 'A link to a playlist file');
+      await remote.press('OK');
 
       // The Xtream form: OK opens a field (DOM focus: the TV's keyboard), Enter ends it and moves on.
       await remote.expectFocus('form/fields/0');
-      await expect(page.locator('.z-field')).toHaveCount(5);
+      // Step 96f1 (S2): the server's note gives an example address.
+      await expect(page.getByTestId('field-server').locator('.z-field__note')).toContainText('tv.example.com:8080');
+      // Step 96f2 (S3): three fields at first start (the panel brings its own guide; the name is
+      // the host), and no XMLTV anywhere. The guide link and the name are on the M3U form (below).
+      await expect(page.locator('.z-field')).toHaveCount(3);
+      await expect(root).not.toContainText('XMLTV');
       // The mock provider's address and its test login (apps/mock-provider/fixtures).
       await typeInto(page, root, 'server', host);
       await remote.expectFocus('form/fields/1');
       await typeInto(page, root, 'username', U);
       await typeInto(page, root, 'password', P);
-      await remote.expectFocus('form/fields/3');
-      await expect(page.locator('#onboarding-password')).toHaveAttribute('type', 'password');
-      // A guide link with a space: refused on the TV, before anything is fetched.
-      await typeInto(page, root, 'epg', `${host}/xml tv.php`);
-      await remote.press('DOWN', 'OK');
-      await remote.expectFocus('form/fields/3');
-      await expect(page.getByTestId('field-epg')).toHaveClass(/is-invalid/);
-      await expect(page.getByTestId('field-epg').locator('.z-field__note')).toHaveText(ar ? 'لا يمكن أن يحتوي الرابط على مسافات' : "A link can't contain spaces");
-      await checkScreen(page, `${locale}-form-error`);
-
-      // Backspace deletes inside the field (it is Back elsewhere): the form stays.
-      await remote.press('OK');
-      for (let i = 0; i < 'xml tv.php'.length; i++) await page.keyboard.press('Backspace');
-      await page.keyboard.type(`xmltv.php?username=${U}&password=${P}`);
-      await remote.press('OK');
-      await remote.expectFocus('form/fields/4');
-      await expect(page.locator('#onboarding-epg')).toHaveValue(`${host}/xmltv.php?username=${U}&password=${P}`);
-      await expect(page.getByTestId('field-epg')).not.toHaveClass(/is-invalid/);
-      // A name in Arabic reads right to left in its own field.
-      await typeInto(page, root, 'name', 'البيت');
-      await expect(page.locator('#onboarding-name')).toHaveAttribute('dir', 'auto');
-      await expect(page.locator('#onboarding-server')).toHaveAttribute('dir', 'ltr');
       await remote.expectFocus('form/actions/0');
+      // S4: the password shows as typed at first start; the input still names itself a password
+      // (the app keyboard's layout, the phone remote: keyboard.spec.ts, phone-text.test.ts).
+      await expect(page.locator('#onboarding-password')).toHaveAttribute('type', 'text');
+      await expect(page.locator('#onboarding-password')).toHaveAttribute('data-kind', 'password');
+      await expect(page.locator('#onboarding-password')).toHaveValue(P);
+      await expect(page.locator('#onboarding-server')).toHaveAttribute('dir', 'ltr');
+      await checkScreen(page, `${locale}-form`);
       await recordPhases(page);
       await remote.press('OK');
 
-      // The login is checked, the catalog downloaded and saved, the guide read: then the mock's
-      // own counts. The source's name is isolated.
+      // The login is checked, the catalog downloaded and saved, the panel's own guide read: then
+      // the mock's own counts. The source's name (the host) is isolated.
       await expect(root).toHaveAttribute('data-screen', /loading|done/);
       await expect(root).toHaveAttribute('data-screen', 'done', { timeout: 20_000 });
       expect(await phasesSeen(page)).toEqual(expect.arrayContaining(['download', 'guide']));
       await remote.expectFocus('done/actions/0');
       // The mock's 18+ group is locked and no PIN is set: the screen offers one (step 38c3; parental-first-pin.spec.ts sets it).
       await expect(page.getByTestId('done-pin')).toBeVisible();
+      const named = host.split(':')[0];
       const title = stripIsolates((await page.locator('.onboarding__text').first().textContent()) ?? '');
-      expect(title).toBe(ar ? 'تمت إضافة البيت.' : 'البيت is ready.');
+      expect(title).toBe(ar ? `تمت إضافة ${named}.` : `${named} is ready.`);
       const counts = { live: catalog.live.length, movies: catalog.movies.length, series: catalog.series.length };
       for (const [kind, n] of Object.entries(counts)) await expect(page.getByTestId(`done-${kind}`)).toHaveAttribute('data-n', String(n));
       if (ar) {
@@ -290,15 +291,16 @@ test.describe('onboarding by keys (pnpm dev, the start screen)', () => {
       // Saved: the answers and the source (its login stays in IndexedDB; not printed here).
       const saved = await storedProfile(page);
       expect(saved?.onboarding).toEqual({ language, disclaimerAt: expect.any(Number), consent: true });
-      expect(saved?.sources.map((s) => [s.id, s.type, s.name])).toEqual([['s1', 'xtream', 'البيت']]);
-      // The guide link is in the guide list (profile version 4 on, step 22b), under the source's id.
+      expect(saved?.sources.map((s) => [s.id, s.type, s.name])).toEqual([['s1', 'xtream', named]]);
+      // No guide link typed: the guide list is empty (the panel's own guide comes with the login;
+      // a typed one is in the list, the M3U test below).
       expect(saved?.v).toBeGreaterThanOrEqual(4);
-      expect(saved?.guides).toEqual([{ id: 's1', url: `http://${host}/xmltv.php?username=${U}&password=${P}` }]);
+      expect(saved?.guides).toEqual([]);
       expect(saved?.sources[0]).not.toHaveProperty('epgUrl');
-      // Every glyph from the bundled faces.
+      // Every glyph from the bundled faces (the Arabic face in English: the M3U test's Arabic name).
       const faces = (await renderedFontsUnder(page, '[data-testid=onboarding]')).map((f) => [f.familyName, f.isCustomFont]);
       expect(faces).toContainEqual([LATIN_FACE, true]);
-      expect(faces).toContainEqual([ARABIC_FACE, true]);
+      if (ar) expect(faces).toContainEqual([ARABIC_FACE, true]);
       expect(faces.every(([, custom]) => custom)).toBe(true);
 
       // Done is the new root: Back offers to exit instead of going back into onboarding.
@@ -326,11 +328,10 @@ test.describe('onboarding by keys (pnpm dev, the start screen)', () => {
       const remote = new RemoteDriver(page);
       const root = await open(page, locale);
       const ar = language === 'ar';
-      await remote.press('OK', 'OK', 'OK', 'OK');
+      await remote.press('OK', 'OK', 'OK', 'DOWN', 'OK');
       await typeInto(page, root, 'server', host);
       await typeInto(page, root, 'username', U);
       await typeInto(page, root, 'password', 'wrong');
-      await remote.press('DOWN', 'DOWN');
       await remote.expectFocus('form/actions/0');
       await remote.press('OK');
       await expect(page.getByTestId('load-error')).toHaveAttribute('data-code', 'auth', { timeout: 20_000 });
@@ -343,17 +344,76 @@ test.describe('onboarding by keys (pnpm dev, the start screen)', () => {
       await expect(page.locator('#onboarding-server')).toHaveValue(host);
       await expect(page.locator('#onboarding-password')).toHaveValue('wrong');
       await remote.press('UP');
-      await remote.expectFocus('form/fields/4');
-      await remote.press('UP', 'UP', 'OK');
       await remote.expectFocus('form/fields/2');
+      await remote.press('OK');
       await expect(root).toHaveAttribute('data-editing', 'onboarding-password');
       for (let i = 0; i < 'wrong'.length; i++) await page.keyboard.press('Backspace');
       await page.keyboard.type(P);
-      await remote.press('OK', 'DOWN', 'DOWN', 'OK');
+      await remote.press('OK');
+      await remote.expectFocus('form/actions/0');
+      await remote.press('OK');
       await expect(root).toHaveAttribute('data-screen', 'done', { timeout: 20_000 });
       await expect(page.getByTestId('done-live')).toHaveAttribute('data-n', String(catalog.live.length));
       // The failed try saved nothing; the second is source s1.
       expect((await storedProfile(page))?.sources.map((s) => s.id)).toEqual(['s1']);
+      expect(errors).toEqual([]);
+    });
+
+    test(`the M3U form: a guide link with a space is refused on the TV, Backspace fixes it, an Arabic name reads right to left (${locale})`, async ({ page }) => {
+      const errors = trackErrors(page);
+      const remote = new RemoteDriver(page);
+      const root = await open(page, locale);
+      const ar = language === 'ar';
+      // The rows: the phone, Xtream, M3U (step 96f1).
+      await remote.press('OK', 'OK', 'OK', 'DOWN', 'DOWN', 'OK');
+      await remote.expectFocus('form/fields/0');
+      await expect(page.locator('.z-field')).toHaveCount(3);
+      // Step 96f2 (S3): "TV guide link", and no XMLTV in its note.
+      await expect(page.getByTestId('field-epg').locator('.z-field__label')).toHaveText(ar ? 'رابط دليل البرامج (اختياري)' : 'TV guide link (optional)');
+      await expect(page.getByTestId('field-epg').locator('.z-field__note')).toHaveText(ar ? 'إن أعطاك إياه مزوّد الخدمة' : 'If your provider gave you one');
+      await expect(root).not.toContainText('XMLTV');
+      // The panel's own M3U link (the mock's test login in it).
+      await typeInto(page, root, 'playlist', `${host}/get.php?username=${U}&password=${P}&type=m3u_plus`);
+      await remote.expectFocus('form/fields/1');
+      // A guide link with a space: refused on the TV, before anything is fetched.
+      await typeInto(page, root, 'epg', `${host}/xml tv.php`);
+      await remote.expectFocus('form/fields/2');
+      await remote.press('DOWN', 'OK');
+      await remote.expectFocus('form/fields/1');
+      await expect(page.getByTestId('field-epg')).toHaveClass(/is-invalid/);
+      await expect(page.getByTestId('field-epg').locator('.z-field__note')).toHaveText(ar ? 'لا يمكن أن يحتوي الرابط على مسافات' : "A link can't contain spaces");
+      await checkScreen(page, `${locale}-form-error`);
+
+      // Backspace deletes inside the field (it is Back elsewhere): the form stays.
+      await remote.press('OK');
+      for (let i = 0; i < 'xml tv.php'.length; i++) await page.keyboard.press('Backspace');
+      await page.keyboard.type(`xmltv.php?username=${U}&password=${P}`);
+      await remote.press('OK');
+      await remote.expectFocus('form/fields/2');
+      await expect(page.locator('#onboarding-epg')).toHaveValue(`${host}/xmltv.php?username=${U}&password=${P}`);
+      await expect(page.getByTestId('field-epg')).not.toHaveClass(/is-invalid/);
+      // A name in Arabic reads right to left in its own field.
+      await typeInto(page, root, 'name', 'البيت');
+      await expect(page.locator('#onboarding-name')).toHaveAttribute('dir', 'auto');
+      await expect(page.locator('#onboarding-playlist')).toHaveAttribute('dir', 'ltr');
+      await remote.expectFocus('form/actions/0');
+      await remote.press('OK');
+
+      // The source's name is isolated; the guide link is in the guide list (profile version 4 on,
+      // step 22b), under the source's id.
+      await expect(root).toHaveAttribute('data-screen', 'done', { timeout: 20_000 });
+      const title = stripIsolates((await page.locator('.onboarding__text').first().textContent()) ?? '');
+      expect(title).toBe(ar ? 'تمت إضافة البيت.' : 'البيت is ready.');
+      // Both faces, whatever the language: an Arabic name in the sentence.
+      const faces = (await renderedFontsUnder(page, '[data-testid=onboarding]')).map((f) => [f.familyName, f.isCustomFont]);
+      expect(faces).toContainEqual([LATIN_FACE, true]);
+      expect(faces).toContainEqual([ARABIC_FACE, true]);
+      expect(faces.every(([, custom]) => custom)).toBe(true);
+      // A panel's get.php link is read through its login and saved as one (step 37a), the name
+      // and the guide link the M3U form gave.
+      const saved = await storedProfile(page);
+      expect(saved?.sources.map((s) => [s.id, s.type, s.name])).toEqual([['s1', 'xtream', 'البيت']]);
+      expect(saved?.guides).toEqual([{ id: 's1', url: `http://${host}/xmltv.php?username=${U}&password=${P}` }]);
       expect(errors).toEqual([]);
     });
   }
@@ -361,16 +421,17 @@ test.describe('onboarding by keys (pnpm dev, the start screen)', () => {
   test("an expired or a banned account says so: the panel lets them in but serves them nothing", async ({ page }) => {
     const remote = new RemoteDriver(page);
     const root = await open(page, 'en-US');
-    await remote.press('OK', 'OK', 'OK', 'OK');
+    await remote.press('OK', 'OK', 'OK', 'DOWN', 'OK');
     await typeInto(page, root, 'server', host);
     // The mock's test accounts in those states (apps/mock-provider/fixtures/server.yaml).
     await typeInto(page, root, 'username', 'banned');
     await typeInto(page, root, 'password', 'banned-test');
-    await remote.press('DOWN', 'DOWN', 'OK');
+    await remote.expectFocus('form/actions/0');
+    await remote.press('OK');
     await expect(page.getByTestId('load-error')).toHaveAttribute('data-code', 'blocked', { timeout: 20_000 });
     await expect(page.getByTestId('load-error')).toHaveText('Your provider has blocked or turned off this account. Contact your provider.');
-    // Edit details, then the expired account.
-    await remote.press('OK', 'UP', 'UP', 'UP', 'UP');
+    // Edit details, then the expired account (three fields: "Add source" is two below the username).
+    await remote.press('OK', 'UP', 'UP');
     await remote.expectFocus('form/fields/1');
     await remote.press('OK');
     for (let i = 0; i < 'banned'.length; i++) await page.keyboard.press('Backspace');
@@ -378,7 +439,9 @@ test.describe('onboarding by keys (pnpm dev, the start screen)', () => {
     await remote.press('OK', 'OK');
     for (let i = 0; i < 'banned-test'.length; i++) await page.keyboard.press('Backspace');
     await page.keyboard.type('expired-test');
-    await remote.press('OK', 'DOWN', 'DOWN', 'OK');
+    await remote.press('OK');
+    await remote.expectFocus('form/actions/0');
+    await remote.press('OK');
     await expect(page.getByTestId('load-error')).toHaveAttribute('data-code', 'expired', { timeout: 20_000 });
     await expect(page.getByTestId('load-error')).toHaveText('This account has expired. Contact your provider.');
     // "Try again" asks the panel again: still expired.
@@ -431,10 +494,10 @@ test.describe('onboarding by keys (pnpm dev, the start screen)', () => {
   test('Back goes one screen back, through every screen to the exit dialog', async ({ page }) => {
     const remote = new RemoteDriver(page);
     await open(page, 'en-US');
-    await remote.press('OK', 'OK', 'OK', 'DOWN', 'OK');
+    await remote.press('OK', 'OK', 'OK', 'DOWN', 'DOWN', 'OK');
     await remote.expectFocus('form/fields/0');
     await expect(page.locator('.z-field')).toHaveCount(3);
-    for (const path of ['source/types/1', 'consent/actions/0', 'disclaimer/actions/0', 'language/languages/0', 'exit/actions/0']) {
+    for (const path of ['source/types/2', 'consent/actions/0', 'disclaimer/actions/0', 'language/languages/0', 'exit/actions/0']) {
       await remote.go('BACK', path);
     }
     await expect(page.getByTestId('exit-dialog')).toBeVisible();
@@ -443,7 +506,7 @@ test.describe('onboarding by keys (pnpm dev, the start screen)', () => {
   test('a field holds the keys while it is edited: Escape ends the edit and keeps the text', async ({ page }) => {
     const remote = new RemoteDriver(page);
     const root = await open(page, 'en-US');
-    await remote.press('OK', 'OK', 'OK', 'DOWN', 'OK');
+    await remote.press('OK', 'OK', 'OK', 'DOWN', 'DOWN', 'OK');
     await remote.press('OK');
     await page.keyboard.type('p.example/a');
     // Arrows left and right move the caret, not the focus; Backspace deletes.
@@ -463,7 +526,7 @@ test.describe('onboarding by keys (pnpm dev, the start screen)', () => {
   test('a pointer click opens a field, and its twin OK key is the same press', async ({ page }) => {
     const remote = new RemoteDriver(page);
     const root = await open(page, 'en-US');
-    await remote.press('OK', 'OK', 'OK', 'OK');
+    await remote.press('OK', 'OK', 'OK', 'DOWN', 'OK');
     // A click within 500 ms of the last OK key would be that key's twin (step 11b).
     await page.waitForTimeout(600);
     await page.getByTestId('field-username').click();
@@ -494,14 +557,14 @@ test.describe('onboarding by keys (pnpm dev, the start screen)', () => {
     await shot(page, 'en-XA-consent');
     await remote.press('OK');
     await check('source');
-    await remote.press('OK');
+    await remote.press('DOWN', 'OK');
     await remote.press('DOWN', 'DOWN', 'DOWN', 'DOWN', 'DOWN', 'OK');
     await expect(page.getByTestId('field-server')).toHaveClass(/is-invalid/);
     await check('form');
     await shot(page, 'en-XA-form-error');
     // The backup code's screen (step 32d3c), the source screen's last row, with a problem under its field.
-    await remote.go('BACK', 'source/types/0');
-    await remote.press('DOWN', 'DOWN', 'DOWN');
+    await remote.go('BACK', 'source/types/1');
+    await remote.press('DOWN', 'DOWN');
     await remote.go('OK', 'restore-code/field/0');
     await remote.go('DOWN', 'restore-code/actions/0');
     await remote.go('OK', 'restore-code/field/0');

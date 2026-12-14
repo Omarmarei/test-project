@@ -198,23 +198,24 @@ describe('the code as typed', () => {
 });
 
 describe("the source screen's row", () => {
-  it('lists the types, then the phone, then the code', () => {
+  it('lists the phone first (step 96f1, S1), then the types, then the code', () => {
     expect(sourceRows(false, false)).toEqual(['xtream', 'm3u']);
-    expect(sourceRows(true, false)).toEqual(['xtream', 'm3u', 'phone']);
+    expect(sourceRows(true, false)).toEqual(['phone', 'xtream', 'm3u']);
     expect(sourceRows(false, true)).toEqual(['xtream', 'm3u', 'restore']);
-    expect(sourceRows(true, true)).toEqual(['xtream', 'm3u', 'phone', 'restore']);
+    expect(sourceRows(true, true)).toEqual(['phone', 'xtream', 'm3u', 'restore']);
     // A fresh list each time: SOURCE_TYPES itself is never added to.
     expect(SOURCE_TYPES).toEqual(['xtream', 'm3u']);
   });
 
-  it("is the last row, after the phone's, and opens the code's screen on its field", () => {
+  it("is the last row, after the phone's and the types', and opens the code's screen on its field", () => {
     const s = setup({ pairing: true });
     s.press('OK', 'OK', 'RIGHT', 'OK');
     expect(s.at()).toBe('source · types 0');
     expect((s.ob.nav.top.zone('types') as { count: number }).count).toBe(4);
-    s.press('DOWN', 'DOWN', 'OK');
+    // The first row, with the focus, is the phone's.
+    s.press('OK');
     expect(s.pairing.open).toHaveBeenCalledTimes(1);
-    s.press('DOWN', 'OK');
+    s.press('DOWN', 'DOWN', 'DOWN', 'OK');
     expect(s.pairing.open).toHaveBeenCalledTimes(1);
     expect(s.at()).toBe(`${RESTORE_CODE_SCREEN} · field 0`);
     expect(s.fieldCount()).toBe(1);
@@ -238,8 +239,10 @@ describe("the source screen's row", () => {
     expect(s.ob.restoreCode).toBeNull();
     s.press('OK', 'OK', 'RIGHT', 'OK');
     expect((s.ob.nav.top.zone('types') as { count: number }).count).toBe(3);
-    s.press('DOWN', 'DOWN', 'OK');
+    s.press('OK');
     expect(s.pairing.open).toHaveBeenCalledTimes(1);
+    // The M3U link is the last row.
+    s.press('DOWN', 'DOWN', 'DOWN');
     expect(s.at()).toBe('source · types 2');
   });
 });

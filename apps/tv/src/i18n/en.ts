@@ -180,13 +180,14 @@ export const EN = {
 
   // The source form's fields.
   'field.server': 'Server address',
-  'field.serverHint': 'As your provider sent it. {scheme} is added if you leave it out.',
+  // Step 96f1 (S2): an example address (an argument, so it is isolated in Arabic).
+  'field.serverHint': 'For example: {example}. {scheme} is added if you leave it out.',
   'field.username': 'Username',
   'field.password': 'Password',
   'field.playlist': 'Playlist link',
   'field.linkHint': 'Starts with {http} or {https}',
-  'field.epg': 'Guide link (optional)',
-  'field.epgHint': 'An {format} link, if your provider gave you one',
+  'field.epg': 'TV guide link (optional)',
+  'field.epgHint': 'If your provider gave you one',
   'field.name': 'Name (optional)',
   'field.nameHint': 'Shown in your list of sources',
   'field.required': 'Fill this in',

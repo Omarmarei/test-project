@@ -87,10 +87,11 @@ test('onboarding by phone: an M3U link and its guides are added, ok reaches the 
   const remote = new RemoteDriver(page);
   await withServer(devSignedAnswer(doc()), async (server) => {
     const onboarding = await toSourceTypes(remote, `locale=en-US&api=${encodeURIComponent(server.origin)}`);
-    await remote.go('DOWN', 'source/types/1');
-    await remote.go('DOWN', 'source/types/2');
-    await expect(page.getByTestId('type-phone')).toHaveText('Use your phone');
-    await expect(page.getByTestId('type-hint')).toHaveText('Scan a code on this screen, then type the details on your phone');
+    // Step 96f1 (S1): the first row, with the focus, "Easiest", and its hint.
+    await remote.expectFocus('source/types/0');
+    await expect(page.getByTestId('type-phone').locator('.onboarding__type-label')).toHaveText('Use your phone');
+    await expect(page.getByTestId('type-phone-easiest')).toHaveText('Easiest');
+    await expect(page.getByTestId('type-phone-hint')).toHaveText('Scan a code, then type the details on your phone');
     await remote.go('OK', 'pair/actions/0');
     const code = await codeOnShow(page, server);
     await expect(page.getByTestId('pair-address')).toHaveText(`${server.origin.replace(/^http:\/\//, '')}/p`);
@@ -202,8 +203,6 @@ test('a code that ends is renewed; the config refusing new sources sends blocked
   const remote = new RemoteDriver(page);
   await withServer(devSignedAnswer(doc()), async (server) => {
     await toSourceTypes(remote, `locale=en-US&api=${encodeURIComponent(server.origin)}`);
-    await remote.go('DOWN', 'source/types/1');
-    await remote.go('DOWN', 'source/types/2');
     await remote.go('OK', 'pair/actions/0');
     const first = await codeOnShow(page, server);
 
@@ -228,7 +227,7 @@ test('a code that ends is renewed; the config refusing new sources sends blocked
     expect(await storedProfile(page)).toEqual({ sources: [], guides: [] });
 
     // Back: onboarding's source screen again.
-    await remote.go('BACK', 'source/types/2');
+    await remote.go('BACK', 'source/types/0');
     expect(errors).toEqual([]);
   });
 });

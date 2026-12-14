@@ -79,10 +79,10 @@ describe("the code walk's copies of the app (step 32d3d)", () => {
     expect(code).toContain(`export const CODE_FIELD = '${CODE_INPUT}';`);
     expect(code).toContain("export const RESTORE_CODE_SCREEN = 'restore-code';");
     expect(new Set(codeRestoreSteps('en', '0'.repeat(26)).map((step) => step.expect.screen))).toContain('restore-code');
-    // The rows: the two forms, "Use your phone", then "Use a backup code".
+    // The rows: "Use your phone" (first since step 96f1), the two forms, then "Use a backup code".
     const state = read('apps/tv/src/onboarding/onboarding-state.ts');
     expect(state).toContain("export const SOURCE_TYPES: readonly SourceType[] = ['xtream', 'm3u'];");
-    expect(state).toContain(["  const rows: SourceRow[] = SOURCE_TYPES.slice();", "  if (pairing) rows.push('phone');", "  if (restore) rows.push('restore');"].join('\n'));
+    expect(state).toContain(["  const rows: SourceRow[] = pairing ? ['phone'] : [];", '  rows.push(...SOURCE_TYPES);', "  if (restore) rows.push('restore');"].join('\n'));
     expect(CODE_ROW).toBe(3);
   });
 

@@ -158,7 +158,8 @@ async function onboardAndPlay(page: Page): Promise<string> {
   const root = page.getByTestId('onboarding');
   await expect(root).toHaveAttribute('data-screen', 'language');
   // English, I understand, Allow, M3U link: the form; OK opens the app's own keyboard.
-  for (const key of ['Enter', 'Enter', 'Enter', 'ArrowDown', 'Enter', 'Enter']) await page.keyboard.press(key);
+  // (Step 96f1: the M3U link is the source screen's third row.)
+  for (const key of ['Enter', 'Enter', 'Enter', 'ArrowDown', 'ArrowDown', 'Enter', 'Enter']) await page.keyboard.press(key);
   await expect(page.locator('.z-kbd')).toBeVisible();
   await page.keyboard.type(`${base.replace(/^http:\/\//, '')}/get.php?username=${U}&password=${P}&type=m3u_plus`);
   await page.locator('.z-kbd__row:last-child .z-kbd__key').last().click();

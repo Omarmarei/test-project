@@ -11,7 +11,7 @@ import type { ApiFront, Received } from './api-front';
 import { startApiFront } from './api-front';
 import { catalog } from './live-rows';
 import { leaks } from './no-plaintext';
-import { addXtreamAndWatch, settled, startWatching, toSourceTypes, trackErrors, typeInto } from './onboard';
+import { addXtreamAndWatch, settled, startWatching, toSourceRow, toSourceTypes, trackErrors, typeInto } from './onboard';
 import { playlistOnly } from './playlist-only';
 import { SHOTS, shoot } from './pairing-steps';
 import { restartWith } from './profile-edit';
@@ -170,7 +170,7 @@ const guideLink = (): string => `http://${host}/xmltv.php?username=${U}&password
 /** Onboarding with the mock's M3U link and its guide link (typed the way a user would), then "Start watching". */
 async function addM3uWithGuide(remote: RemoteDriver, query: string): Promise<void> {
   const onboarding = await toSourceTypes(remote, query);
-  await remote.go('DOWN', 'source/types/1');
+  await toSourceRow(remote, 'm3u');
   await remote.go('OK', 'form/fields/0');
   await typeInto(remote, onboarding, 'playlist', m3uLink().replace(/^http:\/\//, ''));
   await remote.expectFocus('form/fields/1');

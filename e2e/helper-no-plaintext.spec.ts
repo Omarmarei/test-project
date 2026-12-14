@@ -13,7 +13,7 @@ import { expectShown, shownAlert } from './alerts';
 import type { ApiFront } from './api-front';
 import { startApiFront } from './api-front';
 import { leaks } from './no-plaintext';
-import { settled, startWatching, toSourceTypes, trackErrors, typeInto } from './onboard';
+import { settled, startWatching, toSourceRow, toSourceTypes, trackErrors, typeInto } from './onboard';
 import { storedProfile } from './pairing-steps';
 import { chips } from './parental-steps';
 import { playlistOnly } from './playlist-only';
@@ -201,13 +201,14 @@ for (const { locale, tag, via, n } of [
 
     await withFront(async (front) => {
       const query = `locale=${locale}&api=${encodeURIComponent(front.origin)}`;
-      await test.step('the TV onboarded with a named Xtream source, then Settings › "Phone remote"', async () => {
+      await test.step('the TV onboarded with a named source (the panel as an M3U link), then Settings › "Phone remote"', async () => {
         const onboarding = await toSourceTypes(remote, query);
+        // A named source: since step 96f2 only the M3U form has a name at first start, so the
+        // panel's own M3U link, its login in it.
+        await toSourceRow(remote, 'm3u');
         await remote.go('OK', 'form/fields/0');
-        await typeInto(remote, onboarding, 'server', host);
-        await typeInto(remote, onboarding, 'username', U);
-        await typeInto(remote, onboarding, 'password', P);
-        await remote.go('DOWN', 'form/fields/4');
+        await typeInto(remote, onboarding, 'playlist', `${host}/get.php?username=${U}&password=${P}&type=m3u_plus`);
+        await remote.go('DOWN', 'form/fields/2');
         await typeInto(remote, onboarding, 'name', secret.source);
         await remote.expectFocus('form/actions/0');
         await settled(await startWatching(remote, onboarding, 20_000));

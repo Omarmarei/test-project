@@ -36,9 +36,23 @@ export interface KeyboardInput {
   value: string;
   readonly maxLength: number;
   readonly type: string;
+  /** `data-kind` (`KIND_ATTRIBUTE`): a password shown as text keeps the password layout (step 96f2). */
+  getAttribute?(name: string): string | null;
   dispatchEvent(event: Event): boolean;
   /** Finds the field around the input (`TextField`'s `.z-field`), to keep it above the panel. */
   closest?(selector: string): Element | null;
+}
+
+/**
+ * The attribute a field's input names its kind with when its `type` says otherwise: a password
+ * shown as text at first start (step 96f2, S4) is `type="text"` with `data-kind="password"`.
+ */
+export const KIND_ATTRIBUTE = 'data-kind';
+
+/** What an input is for: its `data-kind` first, then its `type` (the phone remote keeps its own copy). */
+function declaredKind(input: { readonly type: string; getAttribute?(name: string): string | null }): string {
+  const named = input.getAttribute?.(KIND_ATTRIBUTE);
+  return named !== undefined && named !== null && named !== '' ? named : input.type;
 }
 
 export type KeyboardEnd = 'done' | 'close' | 'native';
@@ -210,6 +224,8 @@ export function createScreenKeyboard(doc: Document): ScreenKeyboard {
   let lift = 0;
   let labels = DEFAULT_LABELS;
   let kind: KeyboardKind = 'text';
+  /** The preview hides the text: only a `type="password"` input, not one shown as text (step 96f2). */
+  let masked = false;
   let layout: LayoutName = 'latin';
   let shifted = false;
   let rows: KeyDef[][] = [];
@@ -217,8 +233,10 @@ export function createScreenKeyboard(doc: Document): ScreenKeyboard {
   let col = 0;
   let buttons: HTMLElement[][] = [];
 
-  const kindOf = (input: KeyboardInput): KeyboardKind =>
-    input.type === 'url' || input.type === 'password' || input.type === 'tel' ? input.type : 'text';
+  const kindOf = (input: KeyboardInput): KeyboardKind => {
+    const named = declaredKind(input);
+    return named === 'url' || named === 'password' || named === 'tel' ? named : 'text';
+  };
 
   const showText = (): void => {
     if (preview === null || typed === null || session === null) return;
@@ -229,7 +247,7 @@ export function createScreenKeyboard(doc: Document): ScreenKeyboard {
     preview.setAttribute('dir', runs === 'ltr' ? 'rtl' : 'ltr');
     preview.style.textAlign = runs === 'ltr' ? 'left' : 'right';
     typed.setAttribute('dir', runs);
-    typed.textContent = kind === 'password' ? maskText(value) : value;
+    typed.textContent = masked ? maskText(value) : value;
   };
 
   /** Moves the page's part that holds the field up until the field is above the panel (or back down). */
@@ -445,6 +463,7 @@ export function createScreenKeyboard(doc: Document): ScreenKeyboard {
       session = next;
       labels = labelSource();
       kind = kindOf(next.input);
+      masked = next.input.type === 'password';
       layout = startLayout(kind, doc.documentElement.lang);
       if (layout === 'arabic' && !offersArabic(kind)) layout = 'latin';
       shifted = false;

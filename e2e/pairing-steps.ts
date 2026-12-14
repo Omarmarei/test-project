@@ -75,10 +75,9 @@ export async function closeDone(remote: RemoteDriver, language: 'en' | 'ar'): Pr
   await remote.press('OK');
 }
 
-/** Onboarding's source types, down to "Use your phone", then OK: the pair screen's code. */
+/** Onboarding's source types: OK on "Use your phone", the first row (step 96f1): the pair screen's code. */
 export async function usePhone(remote: RemoteDriver): Promise<string> {
-  await remote.go('DOWN', 'source/types/1');
-  await remote.go('DOWN', 'source/types/2');
+  await remote.expectFocus('source/types/0');
   await remote.go('OK', 'pair/actions/0');
   return shownCode(remote.page);
 }

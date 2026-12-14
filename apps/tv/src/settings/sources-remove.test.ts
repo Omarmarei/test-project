@@ -1,14 +1,30 @@
 import type { LoadedProfile, ProfileDoc, ProfileEdit, SourceMeta, StoredSource } from '@lablo/data';
 import { emptyProfile } from '@lablo/data';
+import type { ItemBinding } from '@lablo/ui';
 import { createNavigator } from '@lablo/ui';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { stripIsolates } from '@lablo/core';
-import { appI18n } from '../i18n';
+import { appI18n, loadLanguage } from '../i18n';
 import { createFakeLoader } from '../onboarding/loader';
 import { statusText } from './SettingsScreen';
 import { ADD_SCREEN } from './source-add';
+import { SourceRenameView } from './SourceDialogs';
 import type { SourcesEngine, SourcesOptions } from './sources-state';
-import { REMOVE_CANCEL, REMOVE_CONFIRM, SOURCE_MENU, SOURCE_REMOVE, SOURCES_SCREEN, createSourcesList, menuActions } from './sources-state';
+import {
+  REMOVE_CANCEL,
+  REMOVE_CONFIRM,
+  SOURCE_MENU,
+  SOURCE_NAME_FIELD,
+  SOURCE_NAME_MAX,
+  SOURCE_REMOVE,
+  SOURCE_RENAME,
+  SOURCE_RENAME_CANCEL,
+  SOURCE_RENAME_SAVE,
+  SOURCES_SCREEN,
+  createSourcesList,
+  defaultSourceName,
+  menuActions,
+} from './sources-state';
 
 /**
  * A source's menu, its removal and the header's two add buttons (RELAY step 40f), over a fake
@@ -33,6 +49,8 @@ class FakeEngine implements SourcesEngine {
   readonly removed: string[] = [];
   readonly edits: ProfileEdit[] = [];
   fail = false;
+  /** Refuses each profile edit (the rename's write, step 96f3). */
+  failEdit = false;
   /** Holds each removal until `release()`. */
   hold = false;
   private held: (() => void)[] = [];
@@ -48,6 +66,9 @@ class FakeEngine implements SourcesEngine {
   }
   editProfile(edit: ProfileEdit): Promise<boolean> {
     this.edits.push(edit);
+    if (this.failEdit) return Promise.reject(new Error('The profile could not be written'));
+    // A source edit replaces the stored one under its id, as the query worker's does.
+    if (edit.kind === 'source') this.sources = this.sources.map((s) => (s.id === edit.source.id ? edit.source : s));
     return Promise.resolve(true);
   }
   removeSource(src: string): Promise<boolean> {
@@ -108,16 +129,18 @@ afterEach(() => {
 });
 
 describe('a source’s menu', () => {
-  it('offers "Change server and login" only when the screen has the login form, and never for a phone’s file', async () => {
-    const row = (type: StoredSource['type']) => ({ type }) as never;
-    expect(menuActions(row('xtream'), true)).toEqual(['edit', 'remove', 'cancel']);
-    expect(menuActions(row('m3u'), true)).toEqual(['edit', 'remove', 'cancel']);
+  it('offers "Change server and login" only when the screen has the login form, and never for a phone’s file; "Rename" once a source has its login (step 96f3)', async () => {
+    const row = (type: StoredSource['type'], needs: 'login' | 'link' | null = null) => ({ type, needs }) as never;
+    expect(menuActions(row('xtream'), true)).toEqual(['edit', 'rename', 'remove', 'cancel']);
+    expect(menuActions(row('m3u'), true)).toEqual(['edit', 'rename', 'remove', 'cancel']);
+    expect(menuActions(row('xtream', 'login'), true)).toEqual(['edit', 'remove', 'cancel']);
+    expect(menuActions(row('m3u', 'link'), true)).toEqual(['edit', 'remove', 'cancel']);
     expect(menuActions(row('m3u-file'), true)).toEqual(['remove', 'cancel']);
     expect(menuActions(row('xtream'), false)).toEqual(['remove', 'cancel']);
     const withForm = await opened({ login: keys });
     withForm.nav.handle('OK');
     expect(withForm.list.menu.value!.row.id).toBe('s1');
-    expect(withForm.list.menu.value!.actions).toEqual(['edit', 'remove', 'cancel']);
+    expect(withForm.list.menu.value!.actions).toEqual(['edit', 'rename', 'remove', 'cancel']);
     expect(withForm.at()).toBe(`${SOURCE_MENU} · actions 0`);
   });
 
@@ -131,12 +154,136 @@ describe('a source’s menu', () => {
     t.nav.handle('OK');
     t.nav.handle('DOWN');
     t.nav.handle('DOWN');
+    t.nav.handle('DOWN');
     t.nav.handle('OK');
     expect(t.at()).toBe(`${SOURCES_SCREEN} · sources 1`);
     expect(t.engine.removed).toEqual([]);
     t.nav.handle('OK');
     t.nav.handle('OK');
     expect(t.list.form!.source.value!.id).toBe('s2');
+  });
+});
+
+describe('a source’s "Rename" (step 96f3)', () => {
+  /** The rename form for the `index`-th row: OK on it, Down to "Rename", OK. */
+  async function renaming(index: number, extra: Partial<SourcesOptions> = {}, engine = new FakeEngine()) {
+    const t = await opened({ login: keys, ...extra }, engine);
+    for (let i = 0; i < index; i += 1) t.nav.handle('DOWN');
+    t.nav.handle('OK');
+    t.nav.handle('DOWN');
+    t.nav.handle('OK');
+    return t;
+  }
+
+  it('opens on the name as it is, for that source', async () => {
+    const t = await renaming(1);
+    expect(t.at()).toBe(`${SOURCE_RENAME} · field 0`);
+    expect(t.list.renaming.value!.id).toBe('s2');
+    expect(t.list.text.value).toBe('List');
+    expect(t.list.menu.value).toBeNull();
+  });
+
+  it('"Save" writes the whole source with its new name, trimmed; the rows are read again and the screens told once', async () => {
+    const changed = vi.fn();
+    const t = await renaming(0, { changed });
+    t.list.setText('  Home panel ');
+    t.nav.handle('DOWN');
+    expect(t.at()).toBe(`${SOURCE_RENAME} · actions ${SOURCE_RENAME_SAVE}`);
+    t.nav.handle('OK');
+    expect(t.at()).toBe(`${SOURCES_SCREEN} · sources 0`);
+    expect(t.list.renaming.value).toBeNull();
+    await flush();
+    expect(t.engine.edits).toEqual([{ kind: 'source', source: { id: 's1', type: 'xtream', name: 'Home panel', account: { base: 'http://panel.test', username: 'u', password: 'p' }, added: 1 } }]);
+    expect(changed).toHaveBeenCalledTimes(1);
+    expect(t.list.rows.value.map((row) => row.name)).toEqual(['Home panel', 'List', 'Phone']);
+    // Nothing else went: no removal, no refresh.
+    expect(t.engine.removed).toEqual([]);
+  });
+
+  it('keeps an M3U link’s link and when it was added', async () => {
+    const t = await renaming(1);
+    t.list.setText('Sports list');
+    t.nav.handle('DOWN');
+    t.nav.handle('OK');
+    await flush();
+    expect(t.engine.edits).toEqual([{ kind: 'source', source: { id: 's2', type: 'm3u', name: 'Sports list', url: 'http://lists.test/a.m3u', added: 2 } }]);
+  });
+
+  it('gives an empty name the server’s host, without its port', async () => {
+    const engine = new FakeEngine();
+    engine.sources = [{ id: 's1', type: 'xtream', name: 'My panel', account: { base: 'http://panel.test:8080', username: 'u', password: 'p' }, added: 1 }];
+    const t = await renaming(0, {}, engine);
+    t.list.setText('   ');
+    t.nav.handle('DOWN');
+    t.nav.handle('OK');
+    await flush();
+    expect(t.engine.edits).toEqual([{ kind: 'source', source: { id: 's1', type: 'xtream', name: 'panel.test', account: { base: 'http://panel.test:8080', username: 'u', password: 'p' }, added: 1 } }]);
+    expect(defaultSourceName('panel.test:8080')).toBe('panel.test');
+    expect(defaultSourceName('panel.test')).toBe('panel.test');
+    expect(defaultSourceName('[2001:db8::1]:8080')).toBe('[2001:db8::1]');
+  });
+
+  it('writes nothing for the same name, on "Cancel" or on Back', async () => {
+    const changed = vi.fn();
+    const t = await renaming(0, { changed });
+    t.list.setText(' My panel ');
+    t.nav.handle('DOWN');
+    t.nav.handle('OK');
+    expect(t.at()).toBe(`${SOURCES_SCREEN} · sources 0`);
+    t.nav.handle('OK');
+    t.nav.handle('DOWN');
+    t.nav.handle('OK');
+    t.list.setText('Other');
+    t.nav.handle('DOWN');
+    t.nav.handle('RIGHT');
+    expect(t.at()).toBe(`${SOURCE_RENAME} · actions ${SOURCE_RENAME_CANCEL}`);
+    t.nav.handle('OK');
+    expect(t.at()).toBe(`${SOURCES_SCREEN} · sources 0`);
+    t.nav.handle('OK');
+    t.nav.handle('DOWN');
+    t.nav.handle('OK');
+    t.list.setText('Other');
+    t.nav.handle('BACK');
+    expect(t.at()).toBe(`${SOURCES_SCREEN} · sources 0`);
+    expect(t.list.renaming.value).toBeNull();
+    await flush();
+    expect(t.engine.edits).toEqual([]);
+    expect(changed).not.toHaveBeenCalled();
+  });
+
+  it('leaves the old name when the write fails, and the screens are not told', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const changed = vi.fn();
+    const engine = new FakeEngine();
+    engine.failEdit = true;
+    const t = await renaming(0, { changed }, engine);
+    t.list.setText('Home panel');
+    t.nav.handle('DOWN');
+    t.nav.handle('OK');
+    await flush();
+    expect(t.engine.edits).toHaveLength(1);
+    expect(changed).not.toHaveBeenCalled();
+    expect(warn).toHaveBeenCalledWith('The source was not renamed', expect.any(Error));
+    expect(t.list.rows.value[0]).toMatchObject({ name: 'My panel', answer: null });
+  });
+
+  it('is not in the menu of a phone’s file, nor of a source without its login', async () => {
+    const engine = new FakeEngine();
+    engine.sources = [{ id: 's4', type: 'xtream', name: 'Restored', account: null, base: 'http://panel.test', added: 4 }, sources[2]!];
+    const t = await opened({ login: keys }, engine);
+    t.nav.handle('OK');
+    expect(t.list.menu.value!.actions).toEqual(['edit', 'remove', 'cancel']);
+    t.nav.handle('BACK');
+    t.nav.handle('DOWN');
+    t.nav.handle('OK');
+    expect(t.list.menu.value!.actions).toEqual(['remove', 'cancel']);
+  });
+
+  it('has no form without the keyboard (the login options)', async () => {
+    const t = await opened();
+    expect(t.list.editor).toBeNull();
+    t.nav.handle('OK');
+    expect(t.list.menu.value!.actions).toEqual(['remove', 'cancel']);
   });
 });
 
@@ -314,5 +461,53 @@ describe('the words of the removal (step 40f)', () => {
     expect(body(3)).toContain('3 مفضلات');
     expect(body(11)).toContain('11 مفضلةً');
     expect(body(100)).toContain('100 مفضلة.');
+  });
+});
+
+describe('the rename form as drawn (step 96f3)', () => {
+  const item = { focused: false, onPointer: () => undefined } as unknown as ItemBinding;
+  /** Every element under `node` with a `testId`, by it (components are not expanded: their props are read). */
+  function byTestId(node: unknown, found: Record<string, Record<string, unknown>> = {}): Record<string, Record<string, unknown>> {
+    if (node === null || typeof node !== 'object') return found;
+    if (Array.isArray(node)) {
+      for (const child of node) byTestId(child, found);
+      return found;
+    }
+    const props = (node as { props?: Record<string, unknown> }).props;
+    if (props === undefined) return found;
+    if (typeof props.testId === 'string') found[props.testId] = props;
+    byTestId(props.children, found);
+    return found;
+  }
+
+  it('draws the name, the hint with the server’s host, "Save" then "Cancel", in each language', async () => {
+    // A French or Spanish catalog reads English until its file has loaded.
+    expect(await loadLanguage('fr')).toBe('fr');
+    expect(await loadLanguage('es')).toBe('es');
+    // A server with a port: the hint names the host alone, as the name it would take.
+    const engine = new FakeEngine();
+    engine.sources = [{ id: 's1', type: 'xtream', name: 'My panel', account: { base: 'http://panel.test:8080', username: 'u', password: 'p' }, added: 1 }];
+    const t = await opened({ login: keys }, engine);
+    t.nav.handle('OK');
+    t.nav.handle('DOWN');
+    t.nav.handle('OK');
+    const row = t.list.renaming.value!;
+    const words = {
+      'en-US': ['Rename the source', 'Leave it empty to call it panel.test', 'Rename'],
+      'ar-SA': ['إعادة تسمية المصدر', 'اتركه فارغًا ليُسمّى «panel.test»', 'إعادة التسمية'],
+      'fr-CA': ['Renommer la source', 'Laissez vide pour la nommer panel.test', 'Renommer'],
+      'es-US': ['Renombrar la fuente', 'Déjelo vacío para que se llame panel.test', 'Renombrar'],
+    } as const;
+    for (const locale of Object.keys(words) as (keyof typeof words)[]) {
+      const i18n = appI18n(locale);
+      const drawn = byTestId(SourceRenameView({ i18n, list: t.list, row, field: item, action: () => item }));
+      expect(stripIsolates(String(drawn['source-rename']!.title))).toBe(words[locale][0]);
+      expect(stripIsolates(String(drawn['source-rename-name']!.hint))).toBe(words[locale][1]);
+      expect(stripIsolates(i18n.t('sources.rename'))).toBe(words[locale][2]);
+      expect(drawn['source-rename-name']).toMatchObject({ id: SOURCE_NAME_FIELD, value: 'My panel', maxLength: SOURCE_NAME_MAX });
+      expect(drawn['source-rename-save']!.label).toBe(i18n.t('sources.save'));
+      expect(drawn['source-rename-cancel']!.label).toBe(i18n.t('action.cancel'));
+    }
+    expect(SOURCE_NAME_MAX).toBe(80);
   });
 });

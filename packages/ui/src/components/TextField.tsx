@@ -17,6 +17,12 @@ export interface TextFieldProps extends FocusableProps {
   readonly value: string;
   /** `url` gets the TV keyboard's URL layout; `password` hides what is typed; `tel` its digits. */
   readonly kind?: TextFieldKind;
+  /**
+   * A password shown as text (step 96f2, S4: onboarding's form only, so a wrong capital letter can
+   * be seen before "Add source"): the input is `type="text"` with `data-kind="password"`, so the
+   * app keyboard keeps the password layout and the phone remote still never gets the value.
+   */
+  readonly revealed?: boolean;
   /** The line under the box: what to type. An error takes its place. */
   readonly hint?: string;
   readonly error?: string | null;
@@ -52,13 +58,15 @@ interface InputTarget {
  * long for the box spills out at the box's end edge (CSS Text 3; old Blink does the same), so the
  * line runs opposite to its text (`dir`): the text's end, where the caret is, stays in sight.
  */
-export function TextField({ id, label, value, kind = 'text', hint, error, dir, maxLength, onValue, edit, state, onHover, onPress, testId }: TextFieldProps) {
+export function TextField({ id, label, value, kind = 'text', revealed = false, hint, error, dir, maxLength, onValue, edit, state, onHover, onPress, testId }: TextFieldProps) {
   const editing = edit?.editing === true;
   const typing = editing && edit?.typing === true;
   const invalid = error !== undefined && error !== null && error !== '';
   const note = invalid ? error : (hint ?? '');
   const base = `z-field${editing ? ' is-editing' : ''}${typing ? ' is-typing' : ''}${invalid ? ' is-invalid' : ''}`;
   const reads = dir ?? (kind === 'text' ? 'auto' : 'ltr');
+  const shown = kind === 'password' && revealed;
+  const hidden = kind === 'password' && !revealed;
   // The typed text's own direction (a name is `auto`: its first letter decides, as the input's would).
   const runs = reads === 'ltr' ? 'ltr' : (firstStrongDirection(value) ?? 'ltr');
   const onInput = (event: InputTarget): void => {
@@ -81,7 +89,8 @@ export function TextField({ id, label, value, kind = 'text', hint, error, dir, m
         <input
           id={id}
           class="z-field__input"
-          type={kind}
+          type={shown ? 'text' : kind}
+          data-kind={shown ? 'password' : undefined}
           value={value}
           dir={reads}
           maxLength={maxLength}
@@ -100,7 +109,7 @@ export function TextField({ id, label, value, kind = 'text', hint, error, dir, m
         {typing ? (
           <span class="z-field__typed" dir={runs === 'ltr' ? 'rtl' : 'ltr'} aria-hidden="true">
             <span dir={runs}>
-              {kind === 'password' ? maskText(value) : value}
+              {hidden ? maskText(value) : value}
               <span class="z-field__caret" />
             </span>
           </span>
