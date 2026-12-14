@@ -1,0 +1,158 @@
+import type { ReadonlySignal } from '@preact/signals';
+import type { LifecycleEvent } from '@lablo/platform-api';
+import type { AlertHandle, AlertSpec, AlertWords } from '../alerts/alert-host';
+import { ALERT_PRIORITY } from '../alerts/alert-host';
+import type { AppI18n } from '../i18n';
+import { licenceDaysLeft } from './licence-chip';
+import type { LicenceView } from './licence-schedule';
+
+/**
+ * The warning before the free trial ends (RELAY step 96h2, docs/design/ux-pass.md T2): a card on
+ * main's alert host at 7, 3 and 1 day(s) left, once each, so the lock is never a surprise. The
+ * header's chip (T1) counts every day; this card asks once a bucket.
+ *
+ * - **When:** at the start's first licence view (it comes after the live screen's first paint,
+ *   never `lockState()`), and each time the app shows again (TVs resume more than they start).
+ * - **Never over the player:** while it is open the look waits, and runs when it closes; a card
+ *   queued when it opens (behind another alert) is closed and asked again after.
+ * - **Once a bucket:** the profile's `trialWarned` (`{ ends, bucket }`, @lablo/data's
+ *   trial-warned.ts) is written when the viewer answers. A TV first opened at 2 days left gets one
+ *   card (bucket 3), not three; a backup restored on another TV (another `ends`) warns there.
+ * - **Not for a kids viewer:** main starts none then (nor writes a mark: the next adult start warns).
+ * - Buy opens licence.js's Buy screen (`LicenceFileHost.buy`); Later does nothing.
+ *
+ * Main-bundle code.
+ */
+
+/** The buckets, smallest first: a warning at this many days left or fewer. */
+export const TRIAL_WARN_BUCKETS: readonly number[] = [1, 3, 7];
+/** The card's id on the alert host. */
+export const TRIAL_WARN_ID = 'trial-ends';
+/** Its buttons: Buy is focused, BACK answers Later. */
+export const TRIAL_WARN_ACTIONS: readonly string[] = ['buy', 'later'];
+
+/** The warning shown last (the profile's `trialWarned`). */
+export interface TrialWarned {
+  readonly ends: number;
+  readonly bucket: number;
+}
+
+/** A warning due: the days left and its bucket. */
+export interface TrialWarning {
+  readonly days: number;
+  readonly bucket: number;
+}
+
+/**
+ * The warning due for `view` at `clock` (the TV's), or null: a trial with `days` left of
+ * `TRIAL_WARN_BUCKETS`' biggest or fewer, in the smallest bucket that holds them, unless `warned`
+ * holds the same end with that bucket or a smaller one. Licensed, locked and exempt TVs: null.
+ */
+export function trialWarning(view: LicenceView | null, clock: number, warned: TrialWarned | null): TrialWarning | null {
+  if (view === null || view.state !== 'trial' || view.ends === null) return null;
+  const days = licenceDaysLeft(view, clock);
+  if (days === 0) return null;
+  let bucket = 0;
+  for (const each of TRIAL_WARN_BUCKETS) {
+    if (days <= each) {
+      bucket = each;
+      break;
+    }
+  }
+  if (bucket === 0) return null;
+  if (warned !== null && warned.ends === view.ends && warned.bucket <= bucket) return null;
+  return { days, bucket };
+}
+
+/** The card's words for `days` left. */
+export function trialWarnWords(i18n: AppI18n, days: number): AlertWords {
+  const { t } = i18n;
+  return { title: t('trialWarn.title', { n: days }), message: t('trialWarn.body'), labels: [t('trialWarn.buy'), t('trialWarn.later')] };
+}
+
+export interface TrialWarnOptions {
+  /** Main's licence view (`null` until the start's first answer). */
+  readonly view: ReadonlySignal<LicenceView | null>;
+  /** The player is open: no card meanwhile. */
+  readonly playing: ReadonlySignal<boolean>;
+  readonly lifecycle: (listener: (event: LifecycleEvent) => void) => () => void;
+  readonly alerts: { show(spec: AlertSpec): AlertHandle };
+  /** The warning shown last, from the profile (null: none, or the read failed). */
+  readonly warned: () => Promise<TrialWarned | null>;
+  /** Writes the warning shown into the profile. */
+  readonly mark: (warned: TrialWarned) => void;
+  /** Buy: licence.js's Buy screen. */
+  readonly buy: () => void;
+  /** The TV's clock (ms). Default `Date.now`. */
+  readonly clock?: () => number;
+}
+
+/** Starts the warnings (see the module's comment). Returns a stop. */
+export function startTrialWarn(options: TrialWarnOptions): () => void {
+  const { view, playing, alerts } = options;
+  const clock = options.clock ?? Date.now;
+  /** A look is asked (the first view, the app shown again, a card closed by the player). */
+  let due = true;
+  /** A look reads the profile, or a card is queued or shown. */
+  let busy = false;
+  let shown: AlertHandle | null = null;
+  let stopped = false;
+
+  const run = (): void => {
+    if (stopped || !due || busy || playing.peek() || view.peek() === null) return;
+    due = false;
+    busy = true;
+    const settle = (): void => {
+      busy = false;
+      run();
+    };
+    options.warned().then(
+      (warned) => {
+        const now = view.peek();
+        const warning = stopped ? null : trialWarning(now, clock(), warned);
+        if (warning === null || now === null || now.ends === null) {
+          busy = false;
+          return;
+        }
+        if (playing.peek()) {
+          due = true;
+          busy = false;
+          return;
+        }
+        const mark: TrialWarned = { ends: now.ends, bucket: warning.bucket };
+        const handle = alerts.show({ id: TRIAL_WARN_ID, priority: ALERT_PRIORITY.low, actions: TRIAL_WARN_ACTIONS, text: (i18n) => trialWarnWords(i18n, warning.days) });
+        shown = handle;
+        void handle.answer.then((answer) => {
+          shown = null;
+          if (answer === 'buy' || answer === 'later') {
+            options.mark(mark);
+            if (answer === 'buy') options.buy();
+          } else if (answer === 'closed' && !stopped) due = true;
+          settle();
+        });
+      },
+      () => {
+        busy = false;
+      },
+    );
+  };
+
+  const stopView = view.subscribe(() => run());
+  const stopPlaying = playing.subscribe((open) => {
+    // A card still queued behind another alert when the player opens: asked again after it closes.
+    if (open) shown?.close();
+    else run();
+  });
+  const stopLifecycle = options.lifecycle((event) => {
+    if (event !== 'visible') return;
+    due = true;
+    run();
+  });
+  return () => {
+    stopped = true;
+    stopView();
+    stopPlaying();
+    stopLifecycle();
+    shown?.close();
+  };
+}

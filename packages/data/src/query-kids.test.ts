@@ -412,6 +412,8 @@ describe('QueryService: what a kids viewer may change (step 81e1)', () => {
     },
     { kind: 'hijri', hijri: { show: true } },
     { kind: 'prayerOff', off: true },
+    // The trial's warning (step 96h2): a kids viewer sees none, so it writes none.
+    { kind: 'trialWarned', ends: 5_000_000_000, bucket: 7 },
     { kind: 'viewer', change: { op: 'name', id: 'grown', name: 'Zed' } },
     { kind: 'viewer', change: { op: 'add', id: 'v5', name: 'Quill', colour: 4 } },
   ];

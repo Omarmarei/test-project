@@ -154,7 +154,7 @@ describe('the live screen of the old-engine harness (RELAY step 14c)', () => {
 
   it('reads the marks the live screen, its virtual lists, rows and chips draw', () => {
     const marks: Array<[string, string[]]> = [
-      ['apps/tv/src/live/LiveApp.tsx', ['data-category={shown}', 'testId="rail"', 'testId="channels"', '<span class="live__category"', 'testId="exit-dialog"', 'data-testid="live-preview-info"', '<p class="live__info-name"', 'data-testid="live-preview-next"', '<span class="live__info-title"', 'data-testid="live-licence" data-kind={chip.kind} data-days={chip.days}']],
+      ['apps/tv/src/live/LiveApp.tsx', ['data-category={shown}', 'testId="rail"', 'testId="channels"', '<span class="live__category"', 'testId="exit-dialog"', 'data-testid="live-preview-info"', '<p class="live__info-name"', 'data-testid="live-preview-next"', '<span class="live__info-title"', 'data-testid="live-licence"', 'data-kind={chip.kind}', 'data-days={chip.days}']],
       ['packages/ui/src/components/VirtualList.tsx', ['<div key={i} class="z-vlist__item" data-index={i}', 'data-top={from}']],
       ['packages/ui/src/components/ListRow.tsx', ['<span class="z-row__number">', '<span class="z-row__name"', '<div class="z-row__now">', '<span class="z-row__title"', '<div class="z-row__next">', "data-state={state ?? 'idle'}"]],
       ['packages/ui/src/components/Chip.tsx', ["selected ? ' is-selected' : ''", '<span class="z-chip__label"', '<span class="z-chip__count">']],
@@ -173,7 +173,8 @@ describe('the live screen of the old-engine harness (RELAY step 14c)', () => {
     expect(TRIAL_DAYS).toBe(NEVER_ONLINE_TRIAL_DAYS);
     expect(LIVE_VIEW_FUNCTION).toContain('[data-testid="live-licence"]');
     expect(WALK_EXPRESSION).toContain('licence: view.licence,');
-    expect(read('apps/tv/src/live/header-slot.ts')).toContain("if (licence) return 'licence';");
+    // (Day 1's chip is no week from the end: the plain chip's place, before the Hijri date and the meta line; step 96h1.)
+    expect(read('apps/tv/src/live/header-slot.ts')).toContain("if (licence === 'chip') return 'licence';");
   });
 
   it("leaves webOS through PalmSystem.platformBack(), read when Back is pressed, and Tizen through its exit dialog", () => {

@@ -400,8 +400,15 @@ export const EN = {
   'viewers.switch': "Who's watching?",
   // Settings › "Viewers" (RELAY step 81d1): the row (its name and line), and the page's title in startup.js.
   'settings.viewerList': 'Profiles',
-  // The licence (RELAY step 72b): the live header's countdown. Its other words are licence.js's (en-licence.ts, step 74a1).
-  'licence.chip': '{n, plural, one {# day left} other {# days left}}',
+  // The licence (RELAY step 72b): the live header's countdown, a trial's or a pass's (step 96h1, ux-pass T1: a trial reads as
+  // one). Its other words are licence.js's (en-licence.ts, step 74a1).
+  'licence.chip': 'Free trial: {n, plural, one {# day} other {# days}}',
+  'licence.chipPass': '1-year pass: {n, plural, one {# day} other {# days}}',
+  // The card before the trial ends (RELAY step 96h2, ux-pass T2): at 7, 3 and 1 day(s) left, on the alert host.
+  'trialWarn.title': '{n, plural, one {Your free trial ends within a day} other {Your free trial ends in # days}}',
+  'trialWarn.body': 'When it ends, Lablo locks until you buy. Your sources and favourites stay.',
+  'trialWarn.buy': 'Buy',
+  'trialWarn.later': 'Later',
   'guides.title': 'TV guides',
   'guides.from': 'From {name}',
 

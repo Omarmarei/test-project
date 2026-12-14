@@ -391,7 +391,12 @@ export const ES: Readonly<Record<MessageKey, string>> = {
 
   'settings.viewerList': 'Perfiles',
 
-  'licence.chip': '{n, plural, one {Queda # día} many {Quedan # de días} other {Quedan # días}}',
+  'licence.chip': 'Prueba gratuita: {n, plural, one {# día} many {# de días} other {# días}}',
+  'licence.chipPass': 'Pase de 1 año: {n, plural, one {# día} many {# de días} other {# días}}',
+  'trialWarn.title': '{n, plural, one {Su prueba gratuita termina en menos de un día} many {Su prueba gratuita termina en # de días} other {Su prueba gratuita termina en # días}}',
+  'trialWarn.body': 'Después, Lablo se bloquea hasta que compre. Sus fuentes y favoritos se conservan.',
+  'trialWarn.buy': 'Comprar',
+  'trialWarn.later': 'Más tarde',
   'guides.title': 'Guías de programación',
   'guides.from': 'De {name}',
 

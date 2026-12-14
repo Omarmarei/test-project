@@ -15,6 +15,7 @@ import { devSignedAnswer } from '../tools/engines/src/config';
 import { LICENCE_CHECK_PATH, lockingLicence, webEveryTv } from '../tools/engines/src/licence-stand-in';
 import { phoneLinks } from '../tools/engines/src/pair-phone';
 import { REMINDER, expectAnswer, expectShown, pushAlert } from './alerts';
+import { setHidden } from './tv-clock';
 import type { ConfigServer } from './config-server';
 import { doc, startConfigServer } from './config-server';
 import { newTv, newTvReads, newTvSays } from './new-tv';
@@ -690,10 +691,23 @@ for (const { locale, tag } of [
       });
 
       await test.step('every Settings row, Player and Accessibility, Sources\' row menu and add form', async () => {
-        // The licence's chip in the header's meta slot (step 72b), and "Licence" in "This TV" (bought, step 96d).
+        // The licence's chip in the header's meta slot (step 72b), and "Licence" in "This TV" (bought, step 96d). At 7 days
+        // (step 96h1, ux-pass T1): "Free trial: 7 days" in the accent colour, the last week's chip. The TV keeps the token,
+        // and the check fails again from here ("Licence" below starts on a failed check).
+        config.licence.next = { state: 'trial', trialEnds: Date.now() + 7 * 86_400_000 - 3_600_000 };
         await licensed();
-        await expect(page.getByTestId('live-licence')).toBeVisible();
+        await expect(page.getByTestId('live-licence')).toHaveAttribute('data-urgent', 'true');
+        await expect(page.getByTestId('live-licence')).toHaveAttribute('data-days', '7');
+        // The trial's warning (step 96h2, ux-pass T2): the app shown again in the last week (this start's first view was the
+        // token kept before, at more days); BACK answers Later.
+        await setHidden(page, true);
+        await setHidden(page, false);
+        await expectShown(page, 'trial-ends');
+        await look('trial-warn');
+        await remote.press('BACK');
+        await expectShown(page, '');
         await look('live-licence');
+        config.licence.next = null;
         await openSettings(remote, next);
         await look('settings-top');
         await toSettingsRow(remote, SETTINGS_ROWS[SETTINGS_ROWS.length - 1]!);

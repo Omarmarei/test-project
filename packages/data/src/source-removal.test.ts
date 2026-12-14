@@ -72,6 +72,8 @@ function full(): ProfileDoc {
     hijri: { show: true, adjust: 1 },
     // Nor is the prayer feature's switch (step 69h).
     prayerOff: true,
+    // Nor is the trial's warning shown (step 96h2).
+    trialWarned: { ends: 5_000, bucket: 7 },
   };
 }
 
@@ -117,6 +119,7 @@ describe('removeSourceFromProfile (step 40f)', () => {
     expect(removed.prayer).toEqual(full().prayer);
     expect(removed.hijri).toEqual({ show: true, adjust: 1 });
     expect(removed.prayerOff).toBe(true);
+    expect(removed.trialWarned).toEqual({ ends: 5_000, bucket: 7 });
   });
 
   it('keeps the last channel when it is the other source’s, and the user’s own guides and offsets', () => {

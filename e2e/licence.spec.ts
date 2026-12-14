@@ -21,12 +21,12 @@ import { SETTINGS_ROWS, SETTINGS_TRIAL, goSettingsRow, openSettings, shownSettin
  * that answers 503 until the test gives a token (`tools/engines/src/licence-stand-in.ts`, signed
  * with the dev licence key the config lists).
  *
- * - With no token the TV counts its own trial from its first start (ADR-016 §E): "12 days left"
- *   in the live header's meta slot, from day 1.
+ * - With no token the TV counts its own trial from its first start (ADR-016 §E): "Free trial:
+ *   12 days" in the live header's meta slot, from day 1 (step 96h1: a trial reads as one).
  * - Settings' last row "Licence" opens licence.js's page: "Free trial", its days and end, "Check
  *   now" (it fails: 503), "Close".
  * - A pass (a voucher's) with 3 days left and 2 TVs: the page says so, and the header's chip says
- *   "3 days left" (`data-kind` "pass"). A Home (no end): no chip, the meta line back. The lock off for this TV
+ *   "1-year pass: 3 days" (`data-kind` "pass", `data-urgent`: its last week). A Home (no end): no chip, the meta line back. The lock off for this TV
  *   (`exempt`): no chip, and no "Licence" row at the next opening.
  * - Each check carries exactly the four fields (ADR-016 §A: no plaintext).
  */
@@ -74,8 +74,8 @@ for (const { locale, tag } of [
   const next = tag === 'ar' ? 'LEFT' : 'RIGHT';
   const says =
     tag === 'ar'
-      ? { trial: 'تبقّى 12 يومًا', pass: 'تبقّى 3 أيام', left: 'تبقّى 12 يومًا، حتى ', passLeft: 'تبقّى 3 أيام، حتى ', seats: 'أجهزة التلفاز على رمز لابلو: 2 من 5' }
-      : { trial: '12 days left', pass: '3 days left', left: '12 days left, until ', passLeft: '3 days left, until ', seats: 'TVs on your Lablo code: 2 of 5' };
+      ? { trial: 'تجربة مجانية: 12 يومًا', pass: 'ترخيص لمدة سنة: 3 أيام', left: 'تبقّى 12 يومًا، حتى ', passLeft: 'تبقّى 3 أيام، حتى ', seats: 'أجهزة التلفاز على رمز لابلو: 2 من 5' }
+      : { trial: 'Free trial: 12 days', pass: '1-year pass: 3 days', left: '12 days left, until ', passLeft: '3 days left, until ', seats: 'TVs on your Lablo code: 2 of 5' };
 
   test(`the licence's countdown and its page: a trial from day 1, a pass's last days, a Home, the lock off (${locale})`, async ({ page }) => {
     test.setTimeout(180_000);
@@ -146,6 +146,8 @@ for (const { locale, tag } of [
       await expect(page.getByTestId('live-licence')).toHaveAttribute('data-kind', 'pass');
       await expect(page.getByTestId('live-licence')).toHaveAttribute('data-days', '3');
       expect(await text(page, 'live-licence')).toBe(says.pass);
+      // A pass's last week is urgent too (step 96h1).
+      await expect(page.getByTestId('live-licence')).toHaveAttribute('data-urgent', 'true');
     });
 
     await test.step('a Home: no chip, the meta line back', async () => {

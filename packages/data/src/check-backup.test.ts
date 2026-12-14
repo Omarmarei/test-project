@@ -37,7 +37,7 @@ describe('checkBackup (the backup worker on the old engines, steps 32b, 32c1, 32
       'holds check-user; holds check-pass; holds check-token; holds get.php; holds guide.xml; holds /live/; lacks "origin":"http://lists.invalid"; lacks "origin":"http://epg.invalid"; ',
     );
     expect(backupLeaks('{}')).toBe(
-      'lacks "base":"http://panel.invalid:8080"; lacks "origin":"http://lists.invalid"; lacks "origin":"http://epg.invalid"; lacks "backupLogins":false; lacks "title":"Reminder kept"; lacks "text":"Follow kept","remind":true; lacks "reminderSkips":[{"key":"x:s1:live:7","start":29000120}]; lacks "en":"Prayer city kept"; lacks "hijri":{"show":true,"adjust":-1}; lacks "prayerOff":true; lacks "watched":[{"key":"x:s1:movie:9","kind":"movie","updated":4}]; ',
+      'lacks "base":"http://panel.invalid:8080"; lacks "origin":"http://lists.invalid"; lacks "origin":"http://epg.invalid"; lacks "backupLogins":false; lacks "title":"Reminder kept"; lacks "text":"Follow kept","remind":true; lacks "reminderSkips":[{"key":"x:s1:live:7","start":29000120}]; lacks "en":"Prayer city kept"; lacks "hijri":{"show":true,"adjust":-1}; lacks "prayerOff":true; lacks "watched":[{"key":"x:s1:movie:9","kind":"movie","updated":4}]; lacks "trialWarned":{"ends":39000000,"bucket":3}; ',
     );
     expect(loginsProfile().backupLogins).toBe(false);
     // A reminder holds no login (step 68a): the backup without logins keeps it whole.
@@ -52,6 +52,8 @@ describe('checkBackup (the backup worker on the old engines, steps 32b, 32c1, 32
     expect(withoutLogins(loginsProfile())['hijri']).toEqual({ show: true, adjust: -1 });
     // Nor does the prayer feature's switch (step 69h).
     expect(withoutLogins(loginsProfile())['prayerOff']).toBe(true);
+    // Nor does the trial's warning shown (step 96h2).
+    expect(withoutLogins(loginsProfile())['trialWarned']).toEqual({ ends: 39_000_000, bucket: 3 });
   });
 
   it("holds a new install's profile unlike the backup's (its source and language), so a restore that wrote nothing shows", () => {

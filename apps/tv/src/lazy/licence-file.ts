@@ -33,6 +33,11 @@ export interface LicenceFileHost {
   open(): void;
   /** Shows the lock card (after licence.js's loading screen the first time). */
   lock(): void;
+  /**
+   * Opens the Buy screen (after licence.js's loading screen the first time), or the Licence page
+   * where this TV has none: the trial's warning's Buy (step 96h2, licence/licence-warn.ts).
+   */
+  buy(): void;
 }
 
 /** The app's licence.js (the build names a lazy file after its module). */
@@ -47,5 +52,6 @@ export function createLicenceFileHost(options: LicenceFileHostOptions): LicenceF
     file,
     open: () => file.use((opened) => opened.page.open()),
     lock: () => file.use((opened) => opened.lock.open()),
+    buy: () => file.use((opened) => (opened.page.buy !== null ? opened.page.buy.open() : opened.page.open())),
   };
 }

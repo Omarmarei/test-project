@@ -119,13 +119,15 @@ export function loginsProfile(): ProfileDoc {
   doc.prayerOff = true;
   // What was watched (step 92c): keys, no login.
   doc.watched = [{ key: 'x:s1:movie:9', kind: 'movie', updated: 4 }];
+  // The trial's warning shown (step 96h2): an end and a bucket, no login.
+  doc.trialWarned = { ends: 39_000_000, bucket: 3 };
   doc.backupLogins = false;
   return doc;
 }
 
 /** What a backup without logins must never hold of `loginsProfile`, and what it must keep. */
 const LOGIN_MARKERS = ['check-user', 'check-pass', 'check-token', 'get.php', 'guide.xml', '/live/'];
-const KEPT_MARKERS = ['"base":"http://panel.invalid:8080"', '"origin":"http://lists.invalid"', '"origin":"http://epg.invalid"', '"backupLogins":false', '"title":"Reminder kept"', '"text":"Follow kept","remind":true', '"reminderSkips":[{"key":"x:s1:live:7","start":29000120}]', '"en":"Prayer city kept"', '"hijri":{"show":true,"adjust":-1}', '"prayerOff":true', '"watched":[{"key":"x:s1:movie:9","kind":"movie","updated":4}]'];
+const KEPT_MARKERS = ['"base":"http://panel.invalid:8080"', '"origin":"http://lists.invalid"', '"origin":"http://epg.invalid"', '"backupLogins":false', '"title":"Reminder kept"', '"text":"Follow kept","remind":true', '"reminderSkips":[{"key":"x:s1:live:7","start":29000120}]', '"en":"Prayer city kept"', '"hijri":{"show":true,"adjust":-1}', '"prayerOff":true', '"watched":[{"key":"x:s1:movie:9","kind":"movie","updated":4}]', '"trialWarned":{"ends":39000000,"bucket":3}'];
 
 /** What `text` (a backup's JSON of `loginsProfile`) holds that it must not, and lacks that it must keep: `''` when neither (step 32d4a). */
 export function backupLeaks(text: string): string {

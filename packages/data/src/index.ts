@@ -152,6 +152,8 @@ export type { HijriDoc } from './hijri';
 export { applyHijri, hijriOf, sameHijri } from './hijri';
 export type { WatchedEntry, WatchedKind } from './watched';
 export { isWatchedEntry, watchedOf, withWatched } from './watched';
+export type { TrialWarnedDoc } from './trial-warned';
+export { applyTrialWarned, trialWarnedOf } from './trial-warned';
 export type { LoadedCategories } from './lock-view';
 export { LockView } from './lock-view';
 
