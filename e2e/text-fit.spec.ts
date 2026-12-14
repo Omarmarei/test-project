@@ -312,8 +312,8 @@ for (const { locale, tag } of [
         // The cell on air of a channel with catch-up: "Watch live" or "Start over" (step 66c).
         await moved('OK', /^guide-now\//);
         await look('guide-now-menu');
-        // The next programme's details: "Remind me" first (step 68b1), then "Reminder set" with
-        // the cap's line as the dialog draws it (100 reminders are too many keys), then taken out
+        // The next programme's details: "Remind me" first (step 68b1), then "Remove reminder" under
+        // the "Reminder set" line (step 96c) with the cap's line as the dialog draws it (100 reminders are too many keys), then taken out
         // again: no reminder may alert in a later step's clock jump. (The one after when the next
         // starts within 3 minutes: at XX:59 its alert took the OK, step 90c0.)
         await moved('BACK', /^guide\//);
@@ -324,6 +324,7 @@ for (const { locale, tag } of [
         await look('guide-details-coming');
         await remote.press('OK');
         await expect(page.getByTestId('programme-body')).toHaveAttribute('data-reminded', 'true');
+        await expect(page.getByTestId('programme-reminded')).toBeVisible();
         await page.evaluate((text) => {
           const line = document.createElement('p');
           line.className = 'details__note details__full';

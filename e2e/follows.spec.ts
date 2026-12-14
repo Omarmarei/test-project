@@ -383,9 +383,10 @@ test.describe('a match’s details (RELAY step 68d2)', () => {
         await page.screenshot({ path: path.join(SHOTS, `follows-details-coming-${tag}.png`), animations: 'disabled' });
       });
 
-      await test.step('"Remind me": "Reminder set", the profile holds it', async () => {
+      await test.step('"Remind me": "Remove reminder" under "Reminder set", the profile holds it', async () => {
         await remote.press('OK');
-        await expect(page.getByTestId('programme-remind')).toHaveText(words['details.reminded']);
+        await expect(page.getByTestId('programme-remind')).toHaveText(words['details.unremind']);
+        await expect(page.getByTestId('programme-reminded')).toHaveText(words['details.reminded']);
         await expect.poll(() => storedReminders(page)).toEqual([{ start: coming.start, title: coming.title }]);
         await remote.expectFocus('follow-programme/actions/0');
       });

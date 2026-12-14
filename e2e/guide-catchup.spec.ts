@@ -14,7 +14,7 @@ import { RemoteDriver } from './remote-driver';
 /**
  * Catch-up from the guide (RELAY step 25a) by keys, in English and Arabic, after onboarding adds
  * the mock provider's Xtream login: a programme gone by on "Lablo Test 1 SMPTE" (101, seven days
- * of archive) opens its details with "From the start" first; OK on it plays the programme
+ * of archive) opens its details with "Start over" first; OK on it plays the programme
  * from the archive. The mock's archive answers (`X-Mock-Archive-*`) show the window it was asked
  * for: the programme's own start, and at least its length. The info bar names the programme, and
  * Back comes back to the guide on the same cell. A programme gone by on a channel without
@@ -27,8 +27,8 @@ const SHOTS = path.resolve(import.meta.dirname, '../artifacts/screenshots');
 const MINUTE = 60_000;
 
 const SAYS = {
-  en: { archive: 'From the start', watch: 'Watch the channel', mapping: 'Guide channel', close: 'Close' },
-  ar: { archive: 'من البداية', watch: 'شاهد القناة', mapping: 'قناة الدليل', close: 'إغلاق' },
+  en: { archive: 'Start over', watch: 'Watch the channel', mapping: 'Wrong guide?', close: 'Close' },
+  ar: { archive: 'ابدأ من البداية', watch: 'شاهد القناة', mapping: 'الدليل غير صحيح؟', close: 'إغلاق' },
 } as const;
 
 /** One archive answer of the mock: the path asked and the window it served. */

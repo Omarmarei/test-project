@@ -316,7 +316,8 @@ describe('markFailures (RELAY step 25c)', () => {
   it('catches a mark named wrong, sized wrong, outside its cell, or away from the inline start', () => {
     const change = (language: LiveLanguage, mark: (m: NonNullable<GridCell['mark']>, c: GridCell) => NonNullable<GridCell['mark']>): string[] =>
       markFailures(withCells(earlier(language), (c) => (c.mark === null ? c : { ...c, mark: mark(c.mark, c) })), ENTRY, language, NOW, rtl(language)).failures;
-    expect(change('en', (m) => ({ ...m, text: 'Catch-upCatch-up' }))[0]).toContain('row 15 cell 12:00: the mark is named "Catch-upCatch-up", expected "Catch-up"');
+    // (The old name, step 96c's "Catch-up", is a wrong one now.)
+    expect(change('en', (m) => ({ ...m, text: 'Catch-up' }))[0]).toContain('row 15 cell 12:00: the mark is named "Catch-up", expected "Replay"');
     expect(change('ar', (m) => ({ ...m, text: GUIDE_TEXT.en.catchUp }))[0]).toContain(`expected "${GUIDE_TEXT.ar.catchUp}"`);
     expect(change('en', (m) => ({ ...m, right: m.left + 8 }))[0]).toContain(`the mark is 8x${MARK_SIZE} px, expected ${MARK_SIZE}x${MARK_SIZE}`);
     expect(change('ar', (m) => ({ ...m, bottom: m.top + 8 }))[0]).toContain(`the mark is ${MARK_SIZE}x8 px, expected ${MARK_SIZE}x${MARK_SIZE}`);

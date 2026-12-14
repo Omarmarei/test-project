@@ -164,7 +164,7 @@ test('the first open from the guide\'s "Guide channel": the guide for a moment, 
   await remote.go('OK', 'programme/actions/0');
   await remote.go('RIGHT', 'programme/actions/1');
   await remote.go('RIGHT', 'programme/actions/2');
-  await expect(page.getByTestId('programme-map')).toHaveText('Guide channel');
+  await expect(page.getByTestId('programme-map')).toHaveText('Wrong guide?');
 
   // The details close and the guide stays painted (not the live screen) until the spinner.
   await watchPaints(page, '[data-testid=guide-screen]');

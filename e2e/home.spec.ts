@@ -60,6 +60,8 @@ const SAYS = {
     coming: 'Coming up for you',
     today: 'Today',
     remind: 'Remind me',
+    // (Step 96c, V4: the button "Remove reminder", the state on its own line.)
+    unremind: 'Remove reminder',
     reminded: 'Reminder set',
   },
   ar: {
@@ -75,6 +77,7 @@ const SAYS = {
     coming: 'برامج قادمة لك',
     today: 'اليوم',
     remind: 'ذكّرني',
+    unremind: 'إزالة التذكير',
     reminded: 'تم ضبط التذكير',
   },
 } as const;
@@ -485,10 +488,12 @@ test.describe('"Coming up for you" (RELAY step 68e2)', () => {
       expect(logo).toEqual([400, 'contain', '12px', '78px']);
       await page.screenshot({ path: path.join(SHOTS, `home-coming-${locale}.png`), animations: 'disabled' });
 
-      // OK on the first: the guide's details over Home, "Reminder set" focused, no "Guide channel".
+      // OK on the first: the guide's details over Home, "Remove reminder" focused under the
+      // "Reminder set" line, no "Wrong guide?".
       await remote.go('OK', 'home-programme/actions/0');
       await expect(dialog).toBeVisible();
-      await expect(page.getByTestId('programme-remind')).toHaveText(says.reminded);
+      await expect(page.getByTestId('programme-remind')).toHaveText(says.unremind);
+      await expect(page.getByTestId('programme-reminded')).toHaveText(says.reminded);
       await expect(page.getByTestId('programme-watch')).toBeVisible();
       await expect(page.getByTestId('programme-map')).toHaveCount(0);
       await expect(home).toBeVisible();

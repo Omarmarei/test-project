@@ -144,7 +144,7 @@ describe('Settings › "Player" as drawn (RELAY step 38d3)', () => {
   it('names each row with its value in Arabic', () => {
     expect(playerRowText(ar, 'audio', START)).toMatchObject({ name: 'لغة الصوت', value: 'مثل لغة التطبيق' });
     expect(playerRowText(ar, 'audio', { ...START, audio: 'en' }).value).toBe('الإنجليزية');
-    expect(playerRowText(ar, 'subtitles', START)).toMatchObject({ name: 'الترجمة', value: 'إيقاف' });
+    expect(playerRowText(ar, 'subtitles', START)).toMatchObject({ name: 'الترجمة', value: 'متوقفة' });
     expect(playerRowText(ar, 'subtitles', { ...START, subtitles: 'ar' }).value).toBe('العربية');
     expect(playerRowText(ar, 'audio', { ...START, audio: 'fr' }).value).toBe('الفرنسية');
     expect(playerRowText(ar, 'subtitles', { ...START, subtitles: 'es' }).value).toBe('الإسبانية');
@@ -268,7 +268,7 @@ describe('Settings › "Player" as drawn (RELAY step 38d3)', () => {
   it('names "Channel logos" (step 82c3) and its three values, in English and Arabic', () => {
     expect(playerRowText(en, 'logos', START)).toEqual({ name: 'Channel logos', value: 'Off', hint: 'Logos at the start of each row in the channel list.' });
     expect(['small', 'large'].map((logos) => playerRowText(en, 'logos', { ...START, logos: logos as 'small' | 'large' }).value)).toEqual(['Small', 'Large']);
-    expect(playerRowText(ar, 'logos', START)).toEqual({ name: 'شعارات القنوات', value: 'إيقاف', hint: 'شعار في بداية كل صف في قائمة القنوات.' });
+    expect(playerRowText(ar, 'logos', START)).toEqual({ name: 'شعارات القنوات', value: 'متوقفة', hint: 'شعار في بداية كل صف في قائمة القنوات.' });
     expect(['small', 'large'].map((logos) => playerRowText(ar, 'logos', { ...START, logos: logos as 'small' | 'large' }).value)).toEqual(['صغيرة', 'كبيرة']);
   });
 
@@ -318,7 +318,7 @@ describe('Settings › "Player" as drawn (RELAY step 38d3)', () => {
     expect(['theme', 'largeText', 'density', 'logos', 'view', 'guideDensity'].map((name) => propsOf(byTestId(arabic, `player-settings-${name}`)[0])['data-value'])).toEqual(['light', 'off', 'normal', 'off', 'list', 'compact']);
     expect(textOf(byTestId(arabic, 'player-settings-theme-value')[0])).toBe('فاتحة');
     expect(textOf(byTestId(arabic, 'player-settings-density-value')[0])).toBe('عادية');
-    expect(textOf(byTestId(arabic, 'player-settings-logos-value')[0])).toBe('إيقاف');
+    expect(textOf(byTestId(arabic, 'player-settings-logos-value')[0])).toBe('متوقفة');
     expect(textOf(byTestId(arabic, 'player-settings-view-value')[0])).toBe('قائمة');
     expect(textOf(byTestId(arabic, 'player-settings-guideDensity-value')[0])).toBe('مدمجة');
   });

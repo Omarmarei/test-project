@@ -58,7 +58,7 @@ import { NO_PRODUCTION_FLAGS } from '../tv-defines.config';
  * archive from the minute five minutes back (or the programme's start), the picture moving, behind
  * live; "Go live" at the end of the seek bar's row (fitting at both text sizes) plays it live again.
  *
- * Catch-up from the guide (RELAY step 25a): "From the start" in a programme's details plays it
+ * Catch-up from the guide (RELAY step 25a): "Start over" (step 96c) in a programme's details plays it
  * from the archive (the desktop refuses the `.ts` timeshift; its `.m3u8` form plays), and the
  * mock served the programme's own start.
  *
@@ -746,7 +746,7 @@ for (const [locale, lang] of [
   });
 }
 
-test('plays a programme gone by from the archive: "From the start" in its details, the picture moving (step 25a)', async ({ page }) => {
+test('plays a programme gone by from the archive: "Start over" in its details, the picture moving (steps 25a, 96c)', async ({ page }) => {
   test.setTimeout(120_000);
   const errors = trackErrors(page);
   const remote = new RemoteDriver(page);
@@ -763,7 +763,7 @@ test('plays a programme gone by from the archive: "From the start" in its detail
   await expect.poll(focusedStart).toBeLessThan(onAir);
   const start = await focusedStart();
   await remote.go('OK', 'programme/actions/0');
-  await expect(page.getByTestId('programme-archive')).toHaveText('From the start');
+  await expect(page.getByTestId('programme-archive')).toHaveText('Start over');
   const asked = archiveStarts.length;
   await remote.go('OK', 'player/seek/0');
   const player = page.getByTestId('player');
