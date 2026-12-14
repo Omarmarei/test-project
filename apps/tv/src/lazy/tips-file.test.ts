@@ -451,6 +451,15 @@ describe('tips.js (step 96i2)', () => {
     expect(words('ar-SA')).toEqual(['left ترجيع (يسار)', 'ok إيقاف مؤقت (موافق)']);
   });
 
+  it("gives the colour marks' strip (step 96o3, W2): one line above the info bar, no keys drawn, no card", () => {
+    const file = openTips();
+    expect(file.card('colour-keys')).toBeNull();
+    const strip = file.strip('colour-keys')!;
+    expect(strip.above).toBe('.player__bar');
+    expect(strip.text(appI18n('en-US'))).toBe('Coloured marks match the coloured keys on your remote');
+    expect(strip.text(appI18n('ar-SA', { isolate: false }))).toBe('العلامات الملوّنة تطابق الأزرار الملوّنة في جهاز التحكم');
+  });
+
   it("gives step 96i3's four cards: each its page, \"Player\"'s on \"Sleep timer\", its words in English", () => {
     const file = openTips();
     const cards = ['keyboard-phone', 'kids-after-pin', 'sleep-after-still', 'helper-after-remote'].map((id) => {

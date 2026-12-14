@@ -14,7 +14,7 @@ import { countdownText } from '../prayer/ramadan-text';
 import { hijriText } from '../prayer/hijri-date';
 import type { ArchiveProgramme } from './catchup';
 import type { EpisodeMark, Player, PlayerAction, PlayingMovie, UpNext } from './player-state';
-import { BLOCKLIST_REFUSAL } from './player-state';
+import { ACTION_KEYS, BLOCKLIST_REFUSAL } from './player-state';
 import { NEW_LIST_SCREEN } from './favourite-menu';
 import { FavouritePanel, NewListForm, star } from './FavouritePanel';
 import { RadioCard } from './RadioCard';
@@ -177,9 +177,9 @@ const PENCIL = (
 function actionButton(player: Player, i18n: AppI18n, action: PlayerAction, binding: ReturnType<typeof useZone>, index: number, starred: boolean) {
   const { t } = i18n;
   const item = binding.item(index);
-  if (action === 'favourite') return <Button key={action} label={t('player.favourites')} icon={star(starred)} colourKey="red" {...item} testId="player-favourite" />;
+  if (action === 'favourite') return <Button key={action} label={t('player.favourites')} icon={star(starred)} colourKey={ACTION_KEYS.favourite} {...item} testId="player-favourite" />;
   if (action === 'edit') return <Button key={action} label={t('player.edit')} icon={PENCIL} {...item} testId="player-edit" />;
-  if (action === 'previous') return <Button key={action} label={t('player.previous')} disabled={player.previous.value === -1} colourKey="yellow" {...item} testId="player-previous" />;
+  if (action === 'previous') return <Button key={action} label={t('player.previous')} disabled={player.previous.value === -1} colourKey={ACTION_KEYS.previous} {...item} testId="player-previous" />;
   if (action === 'tracks') return <Button key={action} label={t('player.tracks')} {...item} testId="player-tracks" />;
   if (action === 'stats') return <Button key={action} label={t('player.streamInfo')} {...item} testId="player-stats" />;
   if (action === 'sleep') return <Button key={action} label={t('player.sleep')} {...item} testId="player-sleep-button" />;

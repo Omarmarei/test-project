@@ -45,6 +45,9 @@ export const AR: Readonly<Record<MessageKey, string>> = {
   'guide.noInfoShort': 'لا معلومات',
   'guide.open': 'الدليل',
   'guide.title': 'دليل البرامج',
+  'guide.keyDetails': 'التفاصيل',
+  'guide.keyPage': 'صفحة',
+  'guide.keyClose': 'إغلاق',
   'details.archive': 'ابدأ من البداية',
   'details.watch': 'شاهد القناة',
   'details.close': 'إغلاق',
@@ -1270,6 +1273,7 @@ export const AR: Readonly<Record<MessageKey, string>> = {
   'tips.liveRewind.ok': 'إيقاف مؤقت',
   'tips.key.left': 'يسار',
   'tips.key.ok': 'موافق',
+  'tips.colourKeys': 'العلامات الملوّنة تطابق الأزرار الملوّنة في جهاز التحكم',
   'whatsNew.title': 'الجديد في لابلو {version}',
   'whatsNew.ok': 'حسنًا',
   // Step 96j3.

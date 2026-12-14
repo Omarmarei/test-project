@@ -1294,6 +1294,8 @@ function showLive(into: Element, language: Language | null, resume: LastChannel 
     liveProgramme: (row, at) => heldProgramme(row, live.list.guide(row.item.key), at),
     // The bar opened onto that timeline (step 96o2b): the start's tip may be its key strip, once.
     liveSeekOpened: () => tipOffers?.strip('catchup-keys'),
+    // The focus on a button with a colour key's mark (step 96o3, W2): the start's tip may be the strip that says what the marks are.
+    colourKeyFocused: () => tipOffers?.strip('colour-keys'),
     ...(kept === null ? {} : { subtitleSize: kept }),
     sized: (size) => memory.setSubtitleSize(size),
     ...(picture === null ? {} : { picture }),

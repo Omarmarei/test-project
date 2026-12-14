@@ -23,22 +23,26 @@
 }
 
 /*
- * The colour key's dot (step 39b) sits in the top-end corner, out of the flow: above the words'
- * capitals and past their end in a button padded 24 px or more (step 58c: 20 px in, it covered
- * the last letter of "Guide" in the live header, whose padding is 24 px).
+ * The colour key's mark (step 39b; a bar since step 96o3, ux-pass W2: the 12 px dot in the corner
+ * read as a status light): a 4 px bar under the label, out of the flow, 24 px in from each side
+ * (the live header's padding; a 32 px padded button's bar runs a little past its words). It sits
+ * 2 px above the foot of the button's inside: under the label's line box in a 72 px button at
+ * both text sizes (Larger text's 47 px line ends at 55.5 px of 64; the bar starts at 58), and under
+ * the baseline in the live header's 56 px ones. The same on both sides: rtlcss has nothing to mirror.
  */
 .z-button__key {
   position: absolute;
-  top: 4px;
-  right: 6px;
-  width: 12px;
-  height: 12px;
-  border: 2px solid transparent;
-  border-radius: 50%;
+  bottom: 2px;
+  left: var(--space-5);
+  right: var(--space-5);
+  height: 4px;
+  border-radius: 2px;
 }
 
+/* An icon button: under the icon, 12 px in (24 px of a 56 px square, 40 of a 72; the icon is 28). */
 .z-button--icon .z-button__key {
-  right: 10px;
+  left: var(--space-3);
+  right: var(--space-3);
 }
 
 .z-button__key--red {
@@ -135,9 +139,12 @@
   color: var(--color-on-focus);
 }
 
-/* A key's dot on a focused button: ringed, so it shows on the focus fill. */
+/*
+ * A key's bar on a focused button: outlined 2 px in the on-focus colour, so it shows on the focus
+ * fill (a key colour on the teal is under 3:1; each is 3:1 on its outline, test/ui-tokens.test.ts).
+ */
 .z-button.is-focused .z-button__key {
-  border-color: var(--color-on-focus);
+  box-shadow: 0 0 0 2px var(--color-on-focus);
 }
 
 .z-button.is-disabled {

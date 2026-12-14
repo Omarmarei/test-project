@@ -197,8 +197,9 @@ export function misfits(page: Page, root = 'body'): Promise<Misfit[]> {
         const r = button.getBoundingClientRect();
         check([{ l: r.left, t: r.top, r: r.right, b: r.bottom }], button.parentElement, `button ${(button.getAttribute('aria-label') ?? button.textContent ?? '').trim()}`, false);
       }
-      // A colour key's dot (step 58c) clear of its button's words: their ink, from the capitals' top
-      // (0.3 em under the glyph box's) to the baseline (0.25 em over its bottom).
+      // A colour key's mark (step 58c's dot; a bar under the label since step 96o3) clear of its
+      // button's words: their ink, from the capitals' top (0.3 em under the glyph box's) to the
+      // baseline (0.25 em over its bottom).
       const dots = start.querySelectorAll('.z-button__key');
       for (let i = 0; i < dots.length; i++) {
         const dot = dots[i]!;

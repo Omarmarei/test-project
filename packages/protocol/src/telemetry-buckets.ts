@@ -17,10 +17,11 @@ export type TelemetryKind = (typeof TELEMETRY_KINDS)[number];
  * cards (apps/tv/src/tips/tips.ts' `CARDS`), and `whats-new` for "What's new" (step 96i5), whose
  * version is the batch's `appVersion`, `prayer-offer` for the prayer times' offer (step 96j3,
  * ux-pass L5), `prayer-ramadan` for its Ramadan card (step 96j4), `welcome` for the welcome tour (step
- * 96j5, ux-pass U1: one event for its three cards) and `catchup-keys` for the live seek bar's key
- * strip (step 96o2b, ux-pass W1: tips.ts' `STRIPS`). Never free text.
+ * 96j5, ux-pass U1: one event for its three cards), `catchup-keys` for the live seek bar's key
+ * strip (step 96o2b, ux-pass W1: tips.ts' `STRIPS`) and `colour-keys` for the info bar's colour
+ * marks' strip (step 96o3, ux-pass W2). Never free text.
  */
-export const TIP_IDS = ['follow-after-reminder', 'keyboard-phone', 'kids-after-pin', 'sleep-after-still', 'helper-after-remote', 'whats-new', 'prayer-offer', 'prayer-ramadan', 'welcome', 'catchup-keys'] as const;
+export const TIP_IDS = ['follow-after-reminder', 'keyboard-phone', 'kids-after-pin', 'sleep-after-still', 'helper-after-remote', 'whats-new', 'prayer-offer', 'prayer-ramadan', 'welcome', 'catchup-keys', 'colour-keys'] as const;
 export type TipId = (typeof TIP_IDS)[number];
 
 /**

@@ -1,8 +1,10 @@
+import type { VNode } from 'preact';
 import type { GuideSchedule } from '@lablo/ui';
 import { guideZone } from '@lablo/ui';
 import { describe, expect, it } from 'vitest';
+import { appI18n } from '../i18n';
 import type { Guide } from './guide-state';
-import { guideDetails } from './GuideScreen';
+import { GuideKeys, guideDetails } from './GuideScreen';
 
 /** A guide from 1,000 to 2,440 (UTC minutes), 30-minute slots, with one row of programmes. */
 function guideOf(rows: (GuideSchedule | null)[]): Pick<Guide, 'schedule' | 'zone'> {
@@ -28,5 +30,25 @@ describe('the guide screen’s details line (RELAY step 23c)', () => {
     expect(guideDetails(guide, { index: 1, time: null }, 1_100)).toEqual({ title: null, from: 1_090, to: 1_120 });
     // Outside the guide: nothing.
     expect(guideDetails(guide, { index: 1, time: 5_000 }, 1_100)).toEqual({ title: null, from: 0, to: 0 });
+  });
+});
+
+describe("the guide screen's key line (RELAY step 96o3, W2)", () => {
+  type Part = VNode<{ 'data-key': string; children: unknown[] }>;
+  const line = (locale: string) => {
+    const root = GuideKeys({ t: appI18n(locale, { isolate: false }).t }) as VNode<{ 'data-testid': string; children: Part[] }>;
+    const parts = root.props.children;
+    return {
+      id: root.props['data-testid'],
+      keys: parts.map((part) => part.props['data-key']),
+      words: parts.map((part) => part.props.children.filter((child) => typeof child === 'string').join('')),
+      // A dot before every part but the first.
+      dots: parts.map((part) => part.props.children[0] !== false),
+    };
+  };
+
+  it('names OK, the channel keys and green, each with what it does in the guide, dots between', () => {
+    expect(line('en-US')).toEqual({ id: 'guide-keys', keys: ['ok', 'ch', 'green'], words: ['Details', 'Page', 'Close'], dots: [false, true, true] });
+    expect(line('ar-SA').words).toEqual(['التفاصيل', 'صفحة', 'إغلاق']);
   });
 });

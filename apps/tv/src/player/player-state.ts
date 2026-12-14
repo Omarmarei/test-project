@@ -6,7 +6,7 @@ import type { Intent, LifecycleEvent } from '@lablo/platform-api';
 import { DIGIT_INTENTS } from '@lablo/platform-api';
 import type { PictureMode, PlayerStatus, PlayOptions, PlayRequest, Rect, StreamStats, SubtitleView } from '@lablo/player';
 import { NO_TRACKS, nextPicture, streamCandidates } from '@lablo/player';
-import type { Focus, Navigator, Screen, ZoneSpec } from '@lablo/ui';
+import type { ColourKey, Focus, Navigator, Screen, ZoneSpec } from '@lablo/ui';
 import type { Refusal } from '../gate/gate-state';
 import type { LiveRow, Timers } from '../live/live-state';
 import { mark } from '../marks';
@@ -448,6 +448,12 @@ export interface PlayerOptions {
    * on its timeline, where Left rewinds and OK pauses. Main offers the key strip's tip (`catchup-keys`).
    */
   readonly liveSeekOpened?: () => void;
+  /**
+   * The focus rests on a bar's button with a colour key's mark (step 96o3, W2: `ACTION_KEYS`, a
+   * "Previous channel" that does something), the bar up. Told at each landing; main offers the key
+   * strip's tip (`colour-keys`), which shows once.
+   */
+  readonly colourKeyFocused?: () => void;
   readonly timers?: Timers;
   /** The clock the stream info measures its rates by, and held keys are timed by (ms; default `Date.now`). */
   readonly now?: () => number;
@@ -689,6 +695,8 @@ export const MOVIE_SLEEP_ACTION = 3;
 export type PlayerAction = 'previous' | 'tracks' | 'stats' | 'picture' | 'sleep' | 'favourite' | 'edit' | 'startOver' | 'goLive';
 /** A channel's buttons (`ACTIONS` of them, at `TRACKS_ACTION`, `PICTURE_ACTION`, `FAVOURITE_ACTION` and `EDIT_ACTION`). */
 export const CHANNEL_ACTIONS: readonly PlayerAction[] = ['previous', 'tracks', 'picture', 'favourite', 'edit'];
+/** The bar's buttons a colour key presses too (step 39b), drawn with its mark (PlayerScreen). */
+export const ACTION_KEYS: { readonly [action in PlayerAction]?: ColourKey } = { previous: 'yellow', favourite: 'red' };
 /** A channel's buttons with "Start over" (step 66c), at `START_OVER_ACTION`. */
 const START_OVER_ACTIONS: readonly PlayerAction[] = [...CHANNEL_ACTIONS, 'startOver'];
 /** A channel's buttons with "Go live" (step 66e), at `GO_LIVE_ACTION`. */
@@ -2383,6 +2391,19 @@ export function createPlayer(options: PlayerOptions): Player {
     if (!info.value) liveKeys = false;
   });
 
+  // The focus on a button with a colour key's mark, the bar up (step 96o3, W2): main's `colour-keys` tip. A
+  // key moving the focus tells the navigator's listeners; the bar showing over a focus already there, this effect.
+  const markFocused = (focus: Focus): void => {
+    if (!info.peek() || focus.screen !== 'player' || focus.zone !== 'actions') return;
+    const action = actions.peek()[focus.index];
+    if (action === undefined || ACTION_KEYS[action] === undefined || (action === 'previous' && previous.peek() === -1)) return;
+    options.colourKeyFocused?.();
+  };
+  const stopMarkFocus = nav.subscribe(markFocused);
+  const stopMarkBar = effect(() => {
+    if (info.value) untracked(() => markFocused(nav.snapshot()));
+  });
+
   return {
     open,
     screen,
@@ -2515,6 +2536,8 @@ export function createPlayer(options: PlayerOptions): Player {
       stopSlot();
       stopLiveSeek();
       stopLiveKeys();
+      stopMarkFocus();
+      stopMarkBar();
       liveTimer = clear(liveTimer);
       stopLifecycle();
       stopNetwork();

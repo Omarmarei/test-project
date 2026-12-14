@@ -196,6 +196,17 @@ describe('design tokens', () => {
     expect(teal.every((rule) => !colourTokens(rule.body, 'background').includes('--color-focus'))).toBe(true);
   });
 
+  it("draws a colour key's mark as a bar under the label, outlined 2 px in on-focus when focused (step 96o3, W2)", () => {
+    const rule = (selector: string): string => cssRules().find((r) => r.file.endsWith('/Button.css') && r.selector === selector)?.body ?? '';
+    const declared = (body: string): string[] => [...body.matchAll(/(?:^|[;\s])([a-z-]+)\s*:/g)].map((m) => m[1] ?? '').sort();
+    // Inset on both sides (no corner: no top, no width), at the foot, 4 to 6 px tall.
+    expect(declared(rule('.z-button__key'))).toEqual(['border-radius', 'bottom', 'height', 'left', 'position', 'right']);
+    const height = /height:\s*(\d+)px/.exec(rule('.z-button__key'))?.[1];
+    expect(Number(height)).toBeGreaterThanOrEqual(4);
+    expect(Number(height)).toBeLessThanOrEqual(6);
+    expect(rule('.z-button.is-focused .z-button__key')).toMatch(/box-shadow:\s*0 0 0 2px var\(--color-on-focus\)/);
+  });
+
   it('draws no memory ring: no `.is-memory` rule sets a border (step 96b, V1; question 6)', () => {
     const memory = cssRules().filter((rule) => rule.selector.includes('.is-memory'));
     expect(memory.filter((rule) => /border/.test(rule.body)).map((rule) => `${rule.file} ${rule.selector}`)).toEqual([]);
@@ -305,10 +316,13 @@ describe.each(THEMES)('the %s theme', (theme) => {
     expect(contrast(get('--color-surface-raised'), get('--color-accent'))).toBeGreaterThanOrEqual(3);
   });
 
-  it("shows the colour keys' dots on the buttons' surface (step 39b: 3:1), ringed in on-focus on the focus fill (step 96b)", () => {
+  it("shows the colour keys' marks on the buttons' surface (step 39b: 3:1), outlined in on-focus on the focus fill (steps 96b, 96o3)", () => {
     for (const key of ['--color-key-red', '--color-key-green', '--color-key-yellow', '--color-key-blue']) {
       expect([key, contrast(get('--color-surface-raised'), get(key)) >= 3]).toEqual([key, true]);
+      // Focused: the bar against its outline (a key colour on the teal fill itself is under 3:1).
+      expect([key, contrast(get('--color-on-focus'), get(key)) >= 3]).toEqual([key, true]);
     }
+    // The outline against the fill.
     expect(contrast(get('--color-focus'), get('--color-on-focus'))).toBeGreaterThanOrEqual(3);
   });
 

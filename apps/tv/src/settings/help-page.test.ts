@@ -143,6 +143,22 @@ describe('the help words', () => {
     expect(play.kind === 'item' && play.text).toContain(en.t('badge.catchUp'));
   });
 
+  it("splits yellow's two jobs: the last channel on a channel, the phone remote on the list (RELAY step 96o3, W2)", () => {
+    const items = (help: Readonly<Record<HelpTopic, HelpTopicText>>): string[][] => help.keys.blocks.slice(7, 9).map((b) => (b.kind === 'item' ? [b.term, b.text] : []));
+    const fr = appI18n('fr-CA', { isolate: false });
+    const es = appI18n('es-US', { isolate: false });
+    const lines = [
+      [items(englishHelp(helpNames(en))), 'Yellow', 'Phone remote'],
+      [items(arabicHelp(helpNames(ar))), 'الأصفر', 'التحكم بالهاتف'],
+      [items(frenchHelp(helpNames(fr))), 'Jaune', 'télécommande par téléphone'],
+      [items(spanishHelp(helpNames(es))), 'Amarillo', 'control por teléfono'],
+    ] as const;
+    for (const [[last, remote], yellow, name] of lines) {
+      expect(last![0]!.startsWith(yellow) && last![0] !== yellow).toBe(true);
+      expect([remote![0], remote![1]!.includes(name)]).toEqual([yellow, true]);
+    }
+  });
+
   it('has every topic in both languages with the same blocks in the same order', () => {
     for (const topic of HELP_TOPICS) {
       const e = helpTopic('en', helpNames(en), topic);

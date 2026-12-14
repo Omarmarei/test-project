@@ -27,8 +27,9 @@ export interface ButtonProps extends FocusableProps {
    */
   readonly lang?: string;
   /**
-   * The remote's colour key that presses this button too (RELAY step 39b): a small dot of its
-   * colour in the button's top-end corner, which takes no room (decorative: `aria-hidden`).
+   * The remote's colour key that presses this button too (RELAY step 39b): a bar of its colour
+   * under the label (step 96o3, W2; under the icon of an icon-only button), which takes no room
+   * (decorative: `aria-hidden`).
    */
   readonly colourKey?: ColourKey;
 }

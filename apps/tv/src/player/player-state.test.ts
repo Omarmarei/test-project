@@ -354,6 +354,7 @@ function setup(
     heldProgramme?: PlayerOptions['heldProgramme'];
     liveProgramme?: PlayerOptions['liveProgramme'];
     liveSeekOpened?: PlayerOptions['liveSeekOpened'];
+    colourKeyFocused?: PlayerOptions['colourKeyFocused'];
     /** The wall clock's time when the test starts (it moves with the test's clock). */
     wallAt?: number;
     refusal?: PlayerOptions['refusal'];
@@ -449,6 +450,7 @@ function setup(
     ...(kept.heldProgramme === undefined ? {} : { heldProgramme: kept.heldProgramme }),
     ...(kept.liveProgramme === undefined ? {} : { liveProgramme: kept.liveProgramme }),
     ...(kept.liveSeekOpened === undefined ? {} : { liveSeekOpened: kept.liveSeekOpened }),
+    ...(kept.colourKeyFocused === undefined ? {} : { colourKeyFocused: kept.colourKeyFocused }),
     ...(kept.wallAt === undefined ? {} : { clock: () => kept.wallAt! + clock.now() }),
     ...(kept.refusal === undefined ? {} : { refusal: kept.refusal }),
     ...(kept.blocklist === undefined ? {} : { blocklist: kept.blocklist }),
@@ -5875,6 +5877,51 @@ describe('the player: the clock over the video and the Guide key (RELAY step 39a
     await t.press('GUIDE');
     expect(asked).toEqual(['live', 'guide']);
     expect(t.nav.top.id).toBe('guide');
+  });
+
+  it("tells the app when the focus rests on a bar button with a colour key's mark (step 96o3, W2: the key strip's tip)", async () => {
+    const marked = vi.fn();
+    const t = setup('ltr', { colourKeyFocused: marked });
+    t.player.show(1);
+    t.controller.set('playing');
+    // The play's bar on its second button: "Previous channel" is dim with no channel before.
+    expect(t.at()).toBe('player · actions 1');
+    expect(t.player.info.value).toBe(true);
+    expect(marked).not.toHaveBeenCalled();
+    // The dim "Previous channel" (yellow) tells nothing; "Picture" neither; "Favourites" (red) does.
+    await t.press('LEFT');
+    expect(t.at()).toBe('player · actions 0');
+    await t.press('RIGHT', 'RIGHT');
+    expect(t.at()).toBe('player · actions 2');
+    expect(marked).not.toHaveBeenCalled();
+    await t.press('RIGHT');
+    expect(t.at()).toBe('player · actions 3');
+    expect(marked).toHaveBeenCalledTimes(1);
+    // Onto "Edit" and back: each landing tells (main's tip shows once).
+    await t.press('RIGHT', 'LEFT');
+    expect(marked).toHaveBeenCalledTimes(2);
+    // The bar hidden: nothing, whatever the focus.
+    t.clock.advance(INFO_MS);
+    expect(t.player.info.value).toBe(false);
+    expect(marked).toHaveBeenCalledTimes(2);
+    // A channel before: "Previous channel" works, and the focus on it tells.
+    await t.press('CH_UP');
+    t.clock.advance(ZAP_DELAY_MS);
+    await flush();
+    t.controller.set('playing');
+    const before = marked.mock.calls.length;
+    await t.press('LEFT', 'LEFT', 'LEFT');
+    expect(t.at()).toBe('player · actions 0');
+    expect(t.player.previous.value).toBe(1);
+    expect(marked.mock.calls.length).toBeGreaterThan(before);
+    // The bar showing again over a focus on it tells too (OK with the bar hidden).
+    t.clock.advance(INFO_MS);
+    expect(t.player.info.value).toBe(false);
+    const hidden = marked.mock.calls.length;
+    await t.press('OK');
+    expect(t.player.info.value).toBe(true);
+    expect(t.at()).toBe('player · actions 0');
+    expect(marked).toHaveBeenCalledTimes(hidden + 1);
   });
 });
 

@@ -59,6 +59,10 @@ export const EN = {
   // The guide screen (RELAY step 23c): the live screen's header button, and the screen's title.
   'guide.open': 'Guide',
   'guide.title': 'Guide',
+  // The guide's key line (step 96o3, ux-pass W2), each after its key drawn: OK, CH (up and down), the green key.
+  'guide.keyDetails': 'Details',
+  'guide.keyPage': 'Page',
+  'guide.keyClose': 'Close',
   // The programme details (RELAY step 24a): a dialog over the guide.
   // (Step 96c, V2: "from the beginning" has one name, the player's `player.startOver`; V3: the
   // mapping button asks what it fixes, the page keeps its title `mapping.title`.)

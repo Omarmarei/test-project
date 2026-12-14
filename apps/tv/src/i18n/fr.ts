@@ -53,6 +53,9 @@ export const FR: Readonly<Record<MessageKey, string>> = {
   'guide.noInfoShort': 'Aucune info',
   'guide.open': 'Guide',
   'guide.title': 'Guide',
+  'guide.keyDetails': 'Détails',
+  'guide.keyPage': 'Page',
+  'guide.keyClose': 'Fermer',
   'details.archive': 'Recommencer',
   'details.watch': 'Regarder la chaîne',
   'details.close': 'Fermer',
@@ -1304,6 +1307,7 @@ export const FR: Readonly<Record<MessageKey, string>> = {
   'tips.liveRewind.ok': 'Pause',
   'tips.key.left': 'Gauche',
   'tips.key.ok': 'OK',
+  'tips.colourKeys': 'Les marques de couleur sont les touches de couleur de votre télécommande',
   'whatsNew.title': 'Nouveau dans Lablo {version}',
   'whatsNew.ok': 'OK',
   // Step 96j3.

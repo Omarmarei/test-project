@@ -96,8 +96,8 @@ const words =
  */
 type CardId = Exclude<TipId, 'whats-new' | 'prayer-offer' | 'prayer-ramadan' | 'welcome' | StripId>;
 
-/** A key strip's tip id (step 96o2b): the usage report's too. */
-type StripId = Extract<TipId, 'catchup-keys'>;
+/** A key strip's tip id (steps 96o2b, 96o3): the usage report's too. */
+type StripId = Extract<TipId, 'catchup-keys' | 'colour-keys'>;
 
 const CARDS: { readonly [id in CardId]: TipCard } = {
   // After the first reminder set: follow a team, and Lablo lists its programmes to come.
@@ -115,7 +115,9 @@ const CARDS: { readonly [id in CardId]: TipCard } = {
 /**
  * The key strips (step 96o2b). `catchup-keys` (ux-pass W1): the first time the info bar opens onto a
  * live channel's timeline (player-state's `liveSeekOpened`), "◀ Rewind · OK Pause" just above the
- * bar: what Left and OK do there.
+ * bar: what Left and OK do there. `colour-keys` (step 96o3, ux-pass W2): the first time the focus rests
+ * on a bar's button with a colour key's mark (player-state's `colourKeyFocused`), one line just above
+ * the bar: a coloured mark is the remote's key of that colour.
  */
 const STRIPS: { readonly [id in StripId]: TipStripSpec } = {
   'catchup-keys': {
@@ -125,6 +127,7 @@ const STRIPS: { readonly [id in StripId]: TipStripSpec } = {
     ],
     above: '.player__bar',
   },
+  'colour-keys': { text: (i18n) => i18n.t('tips.colourKeys'), above: '.player__bar' },
 };
 
 /**
