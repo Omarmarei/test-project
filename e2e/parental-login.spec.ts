@@ -69,13 +69,16 @@ async function typeIn(remote: RemoteDriver, root: Locator, field: string, value:
   await expect(root).toHaveAttribute('data-editing', '');
 }
 
-/** The check's form for the panel, on its user name: types `password` after the user name, then "Check". */
+/**
+ * The check's form for the panel, on "Use your phone" (the app can pair: step 96e): Up to the user
+ * name, `password` after it, then Down lands on "Check" (not the phone), and OK.
+ */
 async function login(remote: RemoteDriver, root: Locator, password: string): Promise<void> {
-  await remote.expectFocus('pin-check/fields/1');
+  await remote.go('UP', 'pin-check/fields/1');
   await typeIn(remote, root, 'username', U);
   await remote.expectFocus('pin-check/fields/2');
   await typeIn(remote, root, 'password', password);
-  await remote.expectFocus('pin-check/actions/0');
+  await remote.expectFocus('pin-check/actions/1');
   await remote.press('OK');
 }
 
@@ -113,7 +116,7 @@ for (const { locale, tag } of [
       expect(await text(page, 'no-pin-set')).toBe(words['parental.set']);
       expect(await text(page, 'no-pin-cancel')).toBe(words['action.cancel']);
       await remote.press('OK');
-      await remote.expectFocus('pin-check/fields/1');
+      await remote.expectFocus('pin-check/actions/0');
       await expect(page.getByTestId('source-login-server').locator('input')).toHaveValue(`http://${host}`);
       await expect(page.getByTestId('source-login-username').locator('input')).toHaveValue('');
       expect(await text(page, 'source-login-save')).toBe(words['pinCheck.check']);
@@ -126,7 +129,7 @@ for (const { locale, tag } of [
       await shoot(page, `parental-login-mismatch-${tag}`);
       await remote.go('DOWN', 'pin-check/fields/2');
       await typeIn(remote, screen, 'password', P);
-      await remote.go('DOWN', 'pin-check/actions/0');
+      await remote.expectFocus('pin-check/actions/1');
       await remote.go('OK', 'pin/pad/0');
       expect(await pad(page)).toEqual({ purpose: 'set', typed: '0', problem: '' });
       await typePin(remote, FIRST_PIN);
@@ -235,9 +238,10 @@ test('shows only our strings, bracketed, on the check\'s pick, form, mismatch an
   expect(await untranslated(page, '[data-testid=pin-pick]')).toEqual([]);
   await shoot(page, 'parental-login-pick-en-XA');
   await remote.go('DOWN', 'pin-pick/rows/1');
-  await remote.go('OK', 'pin-check/fields/0');
+  await remote.go('OK', 'pin-check/actions/0');
+  await remote.go('UP', 'pin-check/fields/0');
   await typeIn(remote, screen, 'playlist', `http://${host}/other.m3u`);
-  await remote.go('DOWN', 'pin-check/actions/0');
+  await remote.expectFocus('pin-check/actions/1');
   await remote.press('OK');
   await expect(page.getByTestId('source-login-mismatch')).toHaveCount(1);
   expect(await untranslated(page, '[data-testid=source-login]')).toEqual([]);

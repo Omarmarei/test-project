@@ -8,6 +8,8 @@ import { Fnv1a } from './bytes';
 import type { SourceMeta } from './catalog-store';
 import { getSource, readCategories, readRecent } from './catalog-store';
 import { feedResponse } from './file-feed';
+import { FILE_SAMPLE, fileHolds } from './file-proof';
+import { sampleFileUrls } from './file-sample';
 import { openFileFrames, serveFileFrames } from './file-frames';
 import { onSuccess, openDatabase, transact } from './idb';
 import type { IngestOptions, IngestProgress, IngestSwap } from './ingest';
@@ -370,6 +372,84 @@ describe('runIngest: the M3U file from the phone (step 31d2a)', () => {
     await expect(runFile(feed.file, { chunkSize: 50 }).result).rejects.toBeTruthy();
     await new Promise((resolve) => setTimeout(resolve, 20));
     expect([feed.blob.cancelled, feed.ended()]).toEqual([1, 1]);
+  });
+
+  describe("the PIN's file proof (step 96e)", () => {
+    /** The file as the refresh stored it, under a profile that names `SRC` as `type`. */
+    async function stored(type: 'm3u-file' | 'm3u' = 'm3u-file'): Promise<QueryService> {
+      await runFile((await fileOf(padded(bigList()))).file).result;
+      const source = type === 'm3u-file' ? { id: SRC, type, name: 'Phone file', added: NOW } : { id: SRC, type, name: 'Link', url: URL, added: NOW };
+      await saveProfile(db, { ...emptyProfile(), sources: [source] } as ProfileDoc, { now: NOW });
+      return new QueryService({ openDb: async () => db });
+    }
+    /** A fixed "random" that keeps replacing (the reservoir's later entries win often). */
+    const sampleOf = async (text: string, random = () => 0.01) => sampleFileUrls((await fileOf(text)).file, { random });
+
+    it('samples 20 distinct addresses spread over the whole file, reads it to the end and writes nothing', async () => {
+      const feed = await fileOf(padded(bigList()));
+      const urls = await sampleFileUrls(feed.file, { random: () => 0.01 });
+      expect(urls).toHaveLength(FILE_SAMPLE);
+      expect(new Set(urls).size).toBe(FILE_SAMPLE);
+      const all = new Set(parseM3uCatalog(SRC, playlist(bigList())).items.map((i) => i.url));
+      expect(urls.every((u) => all.has(u))).toBe(true);
+      // (With 0.01 a later entry replaces slot 0 of the reservoir: the film and series lines at the end reach it.)
+      expect(urls.some((u) => u.includes('/series/'))).toBe(true);
+      expect(feed.blob.cancelled).toBe(0);
+      expect(await storedGens()).toEqual([]);
+      expect(await getSource(db, SRC)).toBeNull();
+    });
+
+    it('counts an address once: a file of one line repeated keeps one', async () => {
+      const one = playlist(Array.from({ length: 50 }, () => ({ name: 'Same', group: 'G' }))).replace(/\/(\d+)\.ts/g, '/1.ts');
+      expect(await sampleOf(one)).toEqual(['http://p.test/live/u/p/1.ts']);
+    });
+
+    it('matches the same file sent again, across every kind', async () => {
+      const query = await stored();
+      expect(await query.fileMatches(await sampleOf(padded(bigList())))).toBe(true);
+      expect(await query.fileMatches(await sampleOf(padded(bigList()), () => 0.5))).toBe(true);
+    });
+
+    it('refuses a sample with one address the stored file lacks', async () => {
+      const query = await stored();
+      const urls = await sampleOf(padded(bigList()));
+      expect(await query.fileMatches([...urls.slice(1), 'http://p.test/live/u/p/999999.ts'])).toBe(false);
+    });
+
+    it('refuses a file of a few lines copied out of the stored list', async () => {
+      const query = await stored();
+      const few = playlist(bigList().slice(0, 3));
+      const urls = await sampleOf(few);
+      expect(urls).toHaveLength(3);
+      expect(await query.fileMatches(urls)).toBe(false);
+    });
+
+    it("refuses the same addresses when the stored source is a link, not a file", async () => {
+      const query = await stored('m3u');
+      expect(await query.fileMatches(await sampleOf(padded(bigList())))).toBe(false);
+    });
+
+    it('refuses with no file source stored, and an empty sample', async () => {
+      const query = new QueryService({ openDb: async () => db });
+      expect(await query.fileMatches(await sampleOf(padded(bigList())))).toBe(false);
+      expect(await (await stored()).fileMatches([])).toBe(false);
+    });
+  });
+});
+
+describe('fileHolds (step 96e)', () => {
+  const urls = (n: number, from = 0): string[] => Array.from({ length: n }, (_, i) => `http://p.test/live/${from + i}.ts`);
+  it('needs every address, and FILE_SAMPLE of them or all of a smaller source', () => {
+    const big = new Set(urls(500));
+    expect(fileHolds(urls(FILE_SAMPLE), big)).toBe(true);
+    expect(fileHolds(urls(FILE_SAMPLE - 1), big)).toBe(false);
+    expect(fileHolds([...urls(FILE_SAMPLE - 1), 'http://p.test/other.ts'], big)).toBe(false);
+    const small = new Set(urls(5));
+    expect(fileHolds(urls(5), small)).toBe(true);
+    expect(fileHolds(urls(4), small)).toBe(false);
+    // (The same address twice counts once.)
+    expect(fileHolds([...urls(4), 'http://p.test/live/0.ts'], small)).toBe(false);
+    expect(fileHolds([], new Set())).toBe(false);
   });
 });
 

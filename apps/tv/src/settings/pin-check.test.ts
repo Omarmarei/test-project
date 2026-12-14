@@ -1,6 +1,6 @@
 import type { VNode } from 'preact';
 import { stripIsolates } from '@lablo/core';
-import type { LoadedProfile, SourceRecord, StoredSource } from '@lablo/data';
+import type { FileFeed, LoadedProfile, SourceRecord, StoredSource } from '@lablo/data';
 import { emptyProfile } from '@lablo/data';
 import type { KeyLike, TextKey } from '@lablo/platform-api';
 import type { EditableLike, ItemBinding } from '@lablo/ui';
@@ -10,11 +10,12 @@ import { appI18n } from '../i18n';
 import { GROUPS_VISIBLE } from './groups-state';
 import { PickItem, pickLine } from './ParentalPage';
 import type { PinCheckEngine } from './pin-check';
-import { CHECK_SCREEN, NONE_BUTTONS, NONE_SCREEN, PICK_HEADER, PICK_SCREEN, PIN_CHECK_SCREENS, createPinCheck } from './pin-check';
+import { CHECK_SCREEN, NONE_BUTTONS, NONE_CANCEL, NONE_SCREEN, NONE_SEND, PICK_HEADER, PICK_SCREEN, PIN_CHECK_SCREENS, createPinCheck } from './pin-check';
 import { LoginFormView, loginWords } from './SettingsScreen';
 import type { CheckSource, LoginSource } from './source-login';
-import { LOGIN_SCREEN, checkLogin, checkSources, checkValues, createLoginForm, loginOnTv, matchesLogin } from './source-login';
+import { LOGIN_PHONE, LOGIN_SCREEN, PHONE_CHECK, checkLogin, checkSources, checkValues, createLoginForm, loginOnTv, matchesLogin } from './source-login';
 import type { SourceDraft } from '../onboarding/form';
+import type { PairMatch } from '../pairing/pair-state';
 
 /**
  * The PIN's login check (RELAY step 38c2): which sources can be used, the comparison of a login
@@ -200,6 +201,13 @@ class FakeEngine implements PinCheckEngine {
   readonly held: (() => void)[] = [];
   hold = false;
   reads = 0;
+  /** The file proof's answer, and the feeds it was asked about (step 96e). */
+  fileAnswer = true;
+  readonly feeds: FileFeed[] = [];
+  fileMatches(feed: FileFeed): Promise<boolean> {
+    this.feeds.push(feed);
+    return Promise.resolve(this.fileAnswer);
+  }
   profile(): Promise<LoadedProfile | null> {
     this.reads += 1;
     if (this.fail) return Promise.reject(new Error('no IndexedDB'));
@@ -368,8 +376,8 @@ describe('the check by phone (RELAY step 38c4)', () => {
     const keys = keyboard();
     const engine = new FakeEngine();
     engine.sources = sources;
-    const asked: Array<{ matches: (source: SourceDraft) => boolean; matched: () => void }> = [];
-    const phone = (matches: (source: SourceDraft) => boolean, matched: () => void): void => {
+    const asked: Array<{ matches: PairMatch; matched: () => void }> = [];
+    const phone = (matches: PairMatch, matched: () => void): void => {
       asked.push({ matches, matched });
       nav.push({ id: 'pair', zones: [{ kind: 'list', id: 'actions', axis: 'horizontal', count: 1 }] });
     };
@@ -383,16 +391,78 @@ describe('the check by phone (RELAY step 38c4)', () => {
       nav.pop();
       asked[asked.length - 1]!.matched();
     };
-    return { nav, at, check, matched, run, asked, match };
+    return { nav, at, engine, check, matched, run, asked, match };
   }
 
-  it('offers "Use your phone" between "Check" and "Cancel" on the form; a match closes the form and goes on', async () => {
+  /** The phone's file as the pairing hands it over: `file()` gives its feed once fetched. */
+  const FEED = { port: {} as FileFeed['port'], size: 77 } as FileFeed;
+  const PHONE_FILE = (file: () => Promise<FileFeed> = () => Promise.resolve(FEED)): SourceDraft => ({ type: 'm3u-file', name: 'f', epgUrls: [], file });
+
+  it('offers the file again on a TV whose sources are all files (step 96e, F3): the pairing, then a match closes the dialog and goes on', async () => {
+    const t = setup([FILE, BARE_PANEL]);
+    await t.run();
+    expect(t.at()).toBe(`${NONE_SCREEN} · ${NONE_BUTTONS} ${NONE_SEND}`);
+    expect(t.nav.top.zone(NONE_BUTTONS)).toMatchObject({ count: 2 });
+    expect(t.check.noneFile.value).toBe(true);
+    t.nav.handle('OK');
+    expect(t.at()).toBe('pair · actions 0');
+    expect(t.asked).toHaveLength(1);
+    // The file is read and compared by the engine; a login can't match (no source keeps one).
+    expect(await t.asked[0]!.matches(PHONE_FILE())).toBe(true);
+    expect(t.engine.feeds).toEqual([FEED]);
+    t.engine.fileAnswer = false;
+    expect(await t.asked[0]!.matches(PHONE_FILE())).toBe(false);
+    expect(t.asked[0]!.matches(XTREAM({ base: 'http://bare.test', username: 'ann', password: 'pw' }))).toBe(false);
+    // Back on the pairing: the dialog again.
+    t.nav.handle('BACK');
+    expect(t.at()).toBe(`${NONE_SCREEN} · ${NONE_BUTTONS} ${NONE_SEND}`);
+    t.nav.handle('OK');
+    t.match();
+    expect(t.at()).toBe('settings · items 0');
+    expect(t.matched).toHaveBeenCalledTimes(1);
+  });
+
+  it('closes the file dialog on Cancel, nothing going on', async () => {
+    const t = setup([FILE]);
+    await t.run();
+    t.nav.top.focus(NONE_BUTTONS, NONE_CANCEL);
+    t.nav.handle('OK');
+    expect(t.at()).toBe('settings · items 0');
+    expect(t.asked).toEqual([]);
+    expect(t.matched).not.toHaveBeenCalled();
+  });
+
+  it('keeps the one OK with no file source, or without the pairing', async () => {
+    const bare = setup([BARE_PANEL, BARE_LIST]);
+    await bare.run();
+    expect(bare.nav.top.zone(NONE_BUTTONS)).toMatchObject({ count: 1 });
+    expect(bare.check.noneFile.value).toBe(false);
+    const typed = setup([FILE], false);
+    await typed.run();
+    expect(typed.nav.top.zone(NONE_BUTTONS)).toMatchObject({ count: 1 });
+    expect(typed.check.noneFile.value).toBe(false);
+    typed.nav.handle('OK');
+    expect(typed.at()).toBe('settings · items 0');
+    expect(typed.asked).toEqual([]);
+  });
+
+  it('takes a file from the form\'s phone too (step 96e); a file that never arrives does not match', async () => {
+    const t = setup([PANEL, FILE]);
+    await t.run();
+    t.nav.handle('OK');
+    expect(t.at()).toBe('pair · actions 0');
+    expect(await t.asked[0]!.matches(PHONE_FILE())).toBe(true);
+    await expect(t.asked[0]!.matches(PHONE_FILE(() => Promise.reject(new Error('gone'))))).rejects.toThrow('gone');
+    expect(t.engine.feeds).toEqual([FEED]);
+  });
+
+  it('opens the form on "Use your phone", before "Check" and "Cancel" (step 96e, F3); a match closes the form and goes on', async () => {
     const t = setup([PANEL]);
     expect(t.check.canUsePhone).toBe(true);
     await t.run();
     expect(t.check.form.phone.value).toBe(true);
     expect(t.nav.top.zone('actions')).toMatchObject({ count: 3 });
-    t.nav.top.focus('actions', 1);
+    expect(t.at()).toBe(`${CHECK_SCREEN} · actions ${LOGIN_PHONE}`);
     t.nav.handle('OK');
     expect(t.at()).toBe('pair · actions 0');
     expect(t.asked).toHaveLength(1);
@@ -400,7 +470,7 @@ describe('the check by phone (RELAY step 38c4)', () => {
     expect(t.asked[0]!.matches(XTREAM({ base: 'http://panel.test:8080', username: 'ann', password: 'pw' }))).toBe(true);
     // Back on the pairing screen: the form again.
     t.nav.handle('BACK');
-    expect(t.at()).toBe(`${CHECK_SCREEN} · actions 1`);
+    expect(t.at()).toBe(`${CHECK_SCREEN} · actions 0`);
     t.nav.handle('OK');
     t.match();
     expect(t.at()).toBe('settings · items 0');
@@ -416,6 +486,25 @@ describe('the check by phone (RELAY step 38c4)', () => {
     expect(t.at()).toBe('settings · items 0');
     expect(t.asked).toEqual([]);
     expect(t.matched).not.toHaveBeenCalled();
+  });
+
+  it('goes from the last field to "Check" once a field was opened: the login typed is checked, the phone not asked', async () => {
+    const t = setup([PANEL]);
+    await t.run();
+    t.nav.handle('UP');
+    expect(t.at()).toBe(`${CHECK_SCREEN} · fields 1`);
+    t.nav.top.focus('fields', 2);
+    t.nav.handle('OK');
+    expect(t.check.form.editor.editing.value).toBe('source-login-password');
+    t.check.form.editor.editor.close();
+    t.check.form.setValue('username', 'ann');
+    t.check.form.setValue('password', 'pw');
+    t.nav.handle('DOWN');
+    expect(t.at()).toBe(`${CHECK_SCREEN} · actions ${PHONE_CHECK}`);
+    t.nav.handle('OK');
+    expect(t.asked).toEqual([]);
+    expect(t.at()).toBe('settings · items 0');
+    expect(t.matched).toHaveBeenCalledTimes(1);
   });
 
   it('puts "Use your phone" in the pick’s header, UP from the rows; a match closes the pick and goes on', async () => {
@@ -443,9 +532,8 @@ describe('the check by phone (RELAY step 38c4)', () => {
     const t = setup([PANEL, LIST]);
     await t.run();
     t.nav.handle('OK');
-    expect(t.at()).toBe(`${CHECK_SCREEN} · fields 1`);
+    expect(t.at()).toBe(`${CHECK_SCREEN} · actions 0`);
     expect(t.check.form.phone.value).toBe(true);
-    t.nav.top.focus('actions', 1);
     t.nav.handle('OK');
     // Any usable source's login, not only the one picked.
     expect(t.asked[0]!.matches({ type: 'm3u', name: 'l', url: 'https://lists.test:8443/get.m3u?k=1', epgUrls: [] })).toBe(true);
@@ -464,6 +552,8 @@ describe('the check by phone (RELAY step 38c4)', () => {
     expect(t.at()).toBe(`${PICK_SCREEN} · rows 0`);
     t.nav.handle('OK');
     expect(t.check.form.phone.value).toBe(false);
+    // No phone: the form opens on the first field to type, as before.
+    expect(t.at()).toBe(`${CHECK_SCREEN} · fields 1`);
     expect(t.nav.top.zone('actions')).toMatchObject({ count: 2 });
     t.nav.top.focus('actions', 1);
     t.nav.handle('OK');
@@ -479,7 +569,7 @@ describe('the check by phone (RELAY step 38c4)', () => {
     expect(t.nav.top.zone('actions')).toMatchObject({ count: 2 });
   });
 
-  it('draws "Check", "Use your phone" and "Cancel" in their places, in English and Arabic', () => {
+  it('draws "Use your phone" (the primary one), "Check" and "Cancel" in their places, in English and Arabic', () => {
     const { nav } = navigator();
     const keys = keyboard();
     const form = createLoginForm({ nav, platform: keys.platform, find: keys.find, id: CHECK_SCREEN });
@@ -497,15 +587,19 @@ describe('the check by phone (RELAY step 38c4)', () => {
         },
       });
     const labels = (page: VNode): unknown[] => walk(page).filter((v) => v.type === Button).map((b) => (b.props as Props).label);
-    expect(labels(draw(en))).toEqual(['Check', 'Use your phone', 'Cancel']);
+    expect(labels(draw(en))).toEqual(['Use your phone', 'Check', 'Cancel']);
     expect(places).toEqual([0, 1, 2]);
-    expect(labels(draw(ar))[1]).toBe('استخدم هاتفك');
+    const variants = walk(draw(en))
+      .filter((v) => v.type === Button)
+      .map((b) => (b.props as Props).variant);
+    expect(variants).toEqual(['primary', undefined, undefined]);
+    expect(labels(draw(ar))[0]).toBe('استخدم هاتفك');
   });
 });
 
 describe('the check as drawn (RELAY step 38c2)', () => {
   it('words the form for the check: its title, its line and "Check"; a login given again as before', () => {
-    expect(loginWords(en.t, PANEL, true)).toEqual({ title: "Type My panel's login", body: "Lablo compares it with the one on this TV. It isn't sent anywhere.", save: 'Check' });
+    expect(loginWords(en.t, PANEL, true)).toEqual({ title: "Type My panel's login", body: "Only an adult should set a PIN. Lablo compares this login with the one on this TV; it isn't sent anywhere.", save: 'Check' });
     expect(stripIsolates(loginWords(en.t, LIST, true).title)).toBe("Type قائمتي's link");
     expect(loginWords(en.t, PANEL, false)).toEqual({ title: 'Login for My panel', body: 'Its channels come back once you save; your favourites stay.', save: 'Save' });
     const arabic = loginWords(ar.t, PANEL, true);

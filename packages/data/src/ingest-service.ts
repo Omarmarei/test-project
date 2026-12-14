@@ -9,6 +9,8 @@
  *   the port its plain frames come on from the pair worker (file-feed.ts, RELAY step 31d2a).
  * - `setBusy`: the UI is zapping or starting playback; the refresh pauses until it is idle.
  * - `prune`: at app start, removes what crashed or killed refreshes left behind, for every source.
+ * - `fileSample`: the PIN's file proof (RELAY step 96e, file-proof.ts): a sample of the phone's
+ *   file's stream addresses, read through its port as `run` would; nothing is written.
  * - `dropGuides`: the store is full and a profile save failed (RELAY step 39s1): deletes the stored
  *   guides to make room (storage-room.ts). A refresh makes its own room, with a `room` event.
  *
@@ -19,6 +21,7 @@ import type { ByteTransport } from './bytes';
 import { deleteSource, getSources, pruneGenerations } from './catalog-store';
 import type { FileFeed } from './file-feed';
 import { feedResponse } from './file-feed';
+import { sampleFileUrls } from './file-sample';
 import type { GunzipMode } from './gunzip';
 import type { IngestJob, IngestProgress, IngestResult, IngestSwap } from './ingest';
 import { runIngest } from './ingest';
@@ -79,6 +82,8 @@ export class IngestService {
       // Settings' "Check the connection" (step 40a): every source's server asked at once; nothing is written.
       probe: (arg: { sources: StoredSource[] }): Promise<SourceProbe[]> =>
         Promise.all(arg.sources.map((source) => probeSource(source, { transport: this.options.transport, now: () => (this.options.clock ?? REAL_CLOCK).now() }))),
+      // The PIN's file proof (step 96e): the phone's file read through for a sample of its addresses; nothing is written.
+      fileSample: (req: { file: FileFeed }): Promise<string[]> => sampleFileUrls(feedResponse(req.file), { gunzip: this.options.gunzip }),
     };
   }
 

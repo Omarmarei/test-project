@@ -1,13 +1,13 @@
 import type { ReadonlySignal } from '@preact/signals';
 import { signal } from '@preact/signals';
 import type { ContentKind } from '@lablo/core';
-import type { CategoryInfo, LoadedProfile, ProfileEdit } from '@lablo/data';
+import type { CategoryInfo, FileFeed, LoadedProfile, ProfileEdit } from '@lablo/data';
 import type { LockRef, ParentalChange } from '@lablo/data/client';
 import { parentalOf } from '@lablo/data/client';
 import type { LifecycleEvent, Platform } from '@lablo/platform-api';
 import type { Navigator, Screen, TextEditorOptions, ZoneSpec } from '@lablo/ui';
 import { storedSources } from '../onboarding/engine-loader';
-import type { SourceDraft } from '../onboarding/form';
+import type { PairMatch } from '../pairing/pair-state';
 import { GROUPS_VISIBLE } from './groups-state';
 import type { PinCheck } from './pin-check';
 import { PIN_CHECK_SCREENS, createPinCheck } from './pin-check';
@@ -68,6 +68,8 @@ export interface ParentalAsk {
 /** What the page needs from the data engine (a `DataEngine` fits; tests pass a fake). */
 export interface ParentalPageEngine {
   profile(): Promise<LoadedProfile | null>;
+  /** The PIN's file proof (step 96e): whether the phone's file is one of the TV's file sources. */
+  fileMatches(feed: FileFeed): Promise<boolean>;
   categories(src: string, kind: ContentKind): Promise<CategoryInfo[]>;
   editProfile(edit: ProfileEdit): Promise<boolean>;
 }
@@ -83,7 +85,7 @@ export interface ParentalPageOptions {
   /** The TV's keyboard for the PIN's login check (step 38c2). */
   readonly platform: Pick<Platform, 'textKey' | 'onSoftKeyboard'>;
   /** The pairing screen for the check by phone (step 38c4, `Pairing.check`); without it the check is typed only. */
-  readonly phone?: (matches: (source: SourceDraft) => boolean, matched: () => void) => void;
+  readonly phone?: (matches: PairMatch, matched: () => void) => void;
   /** Finds a field's input (tests). */
   readonly find?: TextEditorOptions['find'];
   /** The clock (the click pairing in the editor). */

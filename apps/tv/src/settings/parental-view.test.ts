@@ -153,7 +153,7 @@ describe('"Parental control" as drawn (RELAY step 38c1)', () => {
 
   it('writes "Set a PIN" and "Forgot your PIN?" (step 38c2), in both languages', () => {
     const state = { adult: true, failed: false, changedPin: false };
-    expect(parentalText(en.t, 'set', state)).toEqual({ name: 'Set a PIN', value: '', hint: "Keeps locked groups out of sight. You'll need one of your sources' logins", warn: false });
+    expect(parentalText(en.t, 'set', state)).toEqual({ name: 'Set a PIN', value: '', hint: "Keeps locked groups out of sight. An adult confirms it with a source's login", warn: false });
     expect(parentalText(en.t, 'forgot', state)).toEqual({ name: 'Forgot your PIN?', value: '', hint: "Set a new one with one of your sources' logins", warn: false });
     expect(parentalText(ar.t, 'set', state)).toMatchObject({ name: 'تعيين رمز سري' });
     expect(parentalText(ar.t, 'forgot', state)).toMatchObject({ name: 'هل نسيت رمزك السري؟' });
@@ -175,7 +175,7 @@ describe('"Parental control" as drawn (RELAY step 38c1)', () => {
   it('says why there are no rows: loading, a failed read; with no PIN, its one row', () => {
     expect(byTestId(ParentalView({ i18n: en, page: page({ rows: [], status: 'loading', pin: null }), item: () => idle }), 'parental-loading')).toHaveLength(1);
     const none = ParentalView({ i18n: en, page: page({ rows: ['set'], pin: false }), item: () => focused });
-    expect(textOf(byTestId(none, 'parental-set')[0])).toBe("Set a PINKeeps locked groups out of sight. You'll need one of your sources' logins");
+    expect(textOf(byTestId(none, 'parental-set')[0])).toBe("Set a PINKeeps locked groups out of sight. An adult confirms it with a source's login");
     expect(propsOf(byTestId(none, 'parental')[0])['data-pin']).toBe('false');
     expect(textOf(byTestId(ParentalView({ i18n: en, page: page({ rows: [], status: 'failed', pin: null }), item: () => idle }), 'parental-failed')[0])).toBe("Couldn't read parental control.");
     expect(propsOf(byTestId(ParentalView({ i18n: en, page: page({ rows: [], pin: null }), item: () => idle }), 'parental')[0])['data-pin']).toBe('');

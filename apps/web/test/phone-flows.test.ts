@@ -358,6 +358,32 @@ describe('send', () => {
       expect(d.state().view).toEqual({ kind: 'progress', code: CODE, state: 'sent', sentType: 'file', purpose: 'add' });
     });
 
+    it('uploads a check’s file the same way and seals it alone, without a name (RELAY step 96e)', async () => {
+      const checkView = reduce(reduce(initialState('en'), { type: 'qr', target: { code: CODE, tvPk: KEY, purpose: 'check' } }), {
+        type: 'progressAnswer',
+        code: CODE,
+        result: { ok: true, value: { state: 'open', exp: 5 } },
+      });
+      const ready = [
+        { type: 'sourceType', sourceType: 'file' },
+        { type: 'pickFile', file: picked('Living room.M3U8', bytes, []) },
+      ].reduce<PageState>((state, event) => reduce(state, event as PageEvent), checkView);
+      const { api, calls } = fakeApi({
+        uploadUrl: { ok: true, value: { url: PUT_URL, key: FILE_ID, exp: 5 } },
+        upload: { ok: true, value: null },
+        send: { ok: true, value: { state: 'sent' } },
+      });
+      const d = driver(ready);
+      await send(d.state(), { api, dispatch: d.dispatch });
+      expect(calls.map((call) => call[0])).toEqual(['uploadUrl', 'upload', 'send']);
+      const payload = opened(calls);
+      expect(payload).toEqual({ v: 1, source: { type: 'm3u-file', file: expect.objectContaining({ key: FILE_ID, size: SIZE }) } });
+      const uploaded = new Uint8Array(await (calls[1] as [string, string, Blob])[2].arrayBuffer());
+      const file = (payload.source as Extract<PairPayload['source'], { type: 'm3u-file' }>).file;
+      expect(same(openFile(uploaded, fromBase64Url(file.fileKey)!, fromBase64Url(file.base)!, SIZE), bytes)).toBe(true);
+      expect(d.state().view).toEqual({ kind: 'progress', code: CODE, state: 'sent', sentType: 'file', purpose: 'check' });
+    });
+
     it('keeps a typed name, and new keys for every send', async () => {
       const answers = {
         uploadUrl: { ok: true, value: { url: PUT_URL, key: FILE_ID, exp: 5 } },

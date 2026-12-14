@@ -24,8 +24,9 @@ import { checkForm, firstProblem } from '../onboarding/form';
  * values empty but for an Xtream server; "Check" compares what was typed (after onboarding's
  * checks and normalising) with the stored login (`matchesLogin`). The same: the form closes and
  * `matched` goes on. Another: the form stays, says so, and the focus goes back to the first field
- * the user had to type. When the app can pair (step 38c4) the check's actions are "Check", "Use
- * your phone" (the login sent from the phone instead: `phone`) and "Cancel".
+ * the user had to type. When the app can pair (step 38c4) the check's actions are "Use your
+ * phone" (the login sent from the phone instead: `phone`), "Check" and "Cancel", and the form
+ * opens on the first (step 96e, F3).
  */
 
 export const LOGIN_SCREEN = 'source-login';
@@ -33,8 +34,22 @@ export const LOGIN_SCREEN = 'source-login';
 /** The actions' buttons ("Check" is `LOGIN_SAVE`'s place). */
 export const LOGIN_SAVE = 0;
 export const LOGIN_CANCEL = 1;
-/** The check's "Use your phone" (step 38c4), between "Check" and "Cancel" when the app can pair. */
-export const LOGIN_PHONE = 1;
+/**
+ * The check's actions when the app can pair (step 38c4; step 96e, F3: the phone first): "Use your
+ * phone", "Check", "Cancel". The form opens on "Use your phone"; once a field is opened, Down
+ * from the last one lands on "Check".
+ */
+export const LOGIN_PHONE = 0;
+export const PHONE_CHECK = 1;
+export const PHONE_CANCEL = 2;
+
+export type LoginAction = 'save' | 'phone' | 'cancel';
+
+/** What the actions' button at `index` does: with "Use your phone" (`phone`) or without. */
+export function loginAction(index: number, phone: boolean): LoginAction {
+  if (phone) return index === LOGIN_PHONE ? 'phone' : index === PHONE_CHECK ? 'save' : 'cancel';
+  return index === LOGIN_SAVE ? 'save' : 'cancel';
+}
 
 /** A source the form gives a login: an Xtream source or an M3U playlist (a phone's file has none). */
 export type LoginSource = Exclude<StoredSource, { type: 'm3u-file' }>;
@@ -223,6 +238,7 @@ export function createLoginForm(options: LoginFormOptions): LoginForm {
 
   const show = (from: LoginSource, shown: FormValues): void => {
     const fields = LOGIN_FIELDS[from.type];
+    const byPhone = phone.value && against !== null && against.phone !== undefined;
     source.value = from;
     values.value = shown;
     problems.value = {};
@@ -239,9 +255,15 @@ export function createLoginForm(options: LoginFormOptions): LoginForm {
         return true;
       },
       onSelect: (focus) => {
-        if (focus.zone === 'fields') textEditor.open(loginFieldId(fields[focus.index]!));
-        else if (focus.index === LOGIN_SAVE) submit(from);
-        else if (focus.index === LOGIN_PHONE && phone.value && against !== null && against.phone !== undefined) {
+        if (focus.zone === 'fields') {
+          // Typing it is the way chosen: Down from the last field goes to "Check", not the phone.
+          if (byPhone) screen.remember('actions', PHONE_CHECK);
+          textEditor.open(loginFieldId(fields[focus.index]!));
+          return;
+        }
+        const act = loginAction(focus.index, byPhone);
+        if (act === 'save') submit(from);
+        else if (act === 'phone' && against !== null && against.phone !== undefined) {
           // The form stays under the pairing screen: Back there returns to it.
           textEditor.close();
           against.phone();
@@ -253,9 +275,11 @@ export function createLoginForm(options: LoginFormOptions): LoginForm {
       if (shown[fields[i]!] === '') {
         first = i;
         screen.focus('fields', i);
-        return;
+        break;
       }
     }
+    // The check with the phone opens on "Use your phone" (step 96e, F3), the fields above it.
+    if (byPhone) screen.focus('actions', LOGIN_PHONE);
   };
 
   return {

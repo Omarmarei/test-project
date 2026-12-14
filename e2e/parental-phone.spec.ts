@@ -8,12 +8,12 @@ import type { PairPayload } from '../packages/protocol/src/pairing';
 import { AR } from '../apps/tv/src/i18n/ar';
 import { ENGLISH } from '../apps/tv/src/i18n/english';
 import { devSignedAnswer } from '../tools/engines/src/config';
-import { phonePurpose, phoneSees, phoneSends } from '../tools/engines/src/pair-phone';
+import { phonePurpose, phoneSees, phoneSends, phoneSendsFile } from '../tools/engines/src/pair-phone';
 import type { ConfigServer } from './config-server';
 import { doc, startConfigServer } from './config-server';
 import { catalog } from './live-rows';
-import { addXtreamAndWatch, settled, trackErrors } from './onboard';
-import { SHOTS, shoot, shownCode } from './pairing-steps';
+import { addXtreamAndWatch, settled, toSourceTypes, toStartButton, trackErrors } from './onboard';
+import { SHOTS, shoot, shownCode, usePhone } from './pairing-steps';
 import { chips, pad, toLastEntry, typePin, untranslated } from './parental-steps';
 import { appIdle, restartWith } from './profile-edit';
 import { RemoteDriver } from './remote-driver';
@@ -30,8 +30,10 @@ import { SETTINGS_FIRST, toSettingsRow } from './settings-rows';
  * code", the right login (`match`), then the pad's new PIN typed twice and the session unlocked.
  * In ar-SA, with a playlist as a second source: Settings › "Parental control" › "Set a PIN", the
  * pick's "Use your phone", the playlist's link from the phone, the new PIN, the page with a PIN.
- * In en-XA: the pick with its header, the pairing screen's check and its mismatch show only our
- * strings.
+ * A file-only TV (step 96e, onboarded by phone with the playlist as a file): "Set a PIN" opens the
+ * file's dialog ("Send the file from your phone", Cancel) in en-US and ar-SA; another file is the
+ * file's mismatch, the same file again sets the PIN. In en-XA: the pick with its header, the
+ * pairing screen's check and its mismatch show only our strings.
  */
 
 const PIN = '2468';
@@ -141,15 +143,29 @@ test('sets a PIN from the rail with the panel\'s login sent from the phone, afte
     const live = await addXtreamAndWatch(remote, { host, username: U, password: P }, `locale=en-US&api=${encodeURIComponent(server.origin)}`);
     await settled(live);
 
-    await test.step('"Set a PIN" from the rail\'s dialog: the check\'s form offers "Use your phone"', async () => {
+    await test.step('"Set a PIN" from the rail\'s dialog: the check\'s form opens on "Use your phone" (step 96e)', async () => {
       await toLastEntry(remote, false, GROUPS.length + 2);
       await remote.go('OK', 'no-pin/buttons/0');
-      await remote.go('OK', 'pin-check/fields/1');
-      await remote.go('DOWN', 'pin-check/fields/2');
-      await remote.go('DOWN', 'pin-check/actions/0');
-      await remote.go('RIGHT', 'pin-check/actions/1');
+      await remote.go('OK', 'pin-check/actions/0');
       expect(await text(page, 'source-login-phone')).toBe(ENGLISH['pinCheck.usePhone']);
+      expect(await text(page, 'source-login-save')).toBe(ENGLISH['pinCheck.check']);
       expect(await text(page, 'source-login-cancel')).toBe(ENGLISH['action.cancel']);
+      expect(await page.locator('.guides__actions [data-testid]').evaluateAll((all) => all.map((b) => b.getAttribute('data-testid')))).toEqual([
+        'source-login-phone',
+        'source-login-save',
+        'source-login-cancel',
+      ]);
+      await shoot(page, 'parental-phone-form-en');
+      // A field opened: Down from the last one goes to "Check", not back to the phone.
+      await remote.go('UP', 'pin-check/fields/1');
+      await remote.go('DOWN', 'pin-check/fields/2');
+      await remote.press('OK');
+      await expect(page.getByTestId('settings-screen')).toHaveAttribute('data-editing', 'source-login-password');
+      await page.keyboard.type('x');
+      await remote.press('OK');
+      await expect(page.getByTestId('settings-screen')).toHaveAttribute('data-editing', '');
+      await remote.expectFocus('pin-check/actions/1');
+      await remote.go('LEFT', 'pin-check/actions/0');
       await remote.go('OK', 'pair/actions/0');
     });
 
@@ -216,6 +232,104 @@ test('sets a PIN from Settings with the playlist\'s link sent from the phone, fr
     await expect(page.getByTestId('parental')).toHaveAttribute('data-pin', 'true');
     await remote.expectFocus('parental/rows/0');
     expect(await text(page, 'parental-change-hint')).toBe(AR['parental.changed']);
+  });
+  expect(errors).toEqual([]);
+});
+
+test('sets a PIN on a file-only TV with the same file sent again from the phone, after another file (en-US, then ar-SA; step 96e)', async ({ page }) => {
+  test.setTimeout(300_000);
+  const errors = trackErrors(page);
+  const remote = new RemoteDriver(page);
+  const answer = await fetch(playlist());
+  expect(answer.status).toBe(200);
+  const file = new TextEncoder().encode(await answer.text());
+  const other = new TextEncoder().encode(`#EXTM3U\n#EXTINF:-1,Other channel\nhttp://${host}/live/other/other/1.ts\n`);
+  const focus = (): Promise<string> => page.evaluate(() => window.__LABLO_TEST__?.focusPath() ?? '');
+  await withServer(async (server) => {
+    const api = `api=${encodeURIComponent(server.origin)}`;
+    await test.step('onboarding by phone with the playlist as a file: the one source, no login on the TV', async () => {
+      const onboarding = await toSourceTypes(remote, `locale=en-US&${api}`);
+      const add = await usePhone(remote);
+      await phoneSendsFile(server.origin, add, file, { name: 'Phone file' });
+      await expect(onboarding).toHaveAttribute('data-screen', 'done', { timeout: 30_000 });
+      await toStartButton(remote, onboarding);
+      await remote.press('OK');
+      const live = page.getByTestId('live');
+      await expect(live).toHaveAttribute('data-status', 'ready');
+      await settled(live);
+      expect((await storedSources(page)).map((source) => source.type)).toEqual(['m3u-file']);
+    });
+
+    await test.step('"Set a PIN": the file\'s dialog opens on "Send the file from your phone"; Cancel closes it', async () => {
+      // Right after onboarding the config run and the backup are still going: a key along the
+      // header was lost while they ran (leg 562), so walk it once they are done and the lock state is in.
+      await appIdle(page);
+      await expect.poll(async () => (await chips(page)).filter((c) => c.startsWith('locked ')).length, { timeout: 30_000 }).toBe(1);
+      await expect.poll(focus).toMatch(/^live\/channels\/\d+$/);
+      await openParental(remote, 'RIGHT');
+      await expect(page.getByTestId('parental')).toHaveAttribute('data-pin', 'false');
+      await remote.go('OK', 'pin-none/buttons/0');
+      expect(await text(page, 'pin-none-send')).toBe(ENGLISH['pinCheck.fileSend']);
+      expect(await text(page, 'pin-none-cancel')).toBe(ENGLISH['action.cancel']);
+      await shoot(page, 'parental-phone-file-en');
+      await remote.go('RIGHT', 'pin-none/buttons/1');
+      await remote.go('OK', 'parental/rows/0');
+    });
+
+    // The app's language is the one onboarding kept: Arabic from here.
+    const onboarding = await page.evaluate(
+      () =>
+        new Promise<Record<string, unknown>>((resolve, reject) => {
+          const open = indexedDB.open('lablo');
+          open.onerror = () => reject(open.error);
+          open.onsuccess = () => {
+            const req = open.result.transaction('profile', 'readonly').objectStore('profile').get('current');
+            req.onsuccess = () => {
+              open.result.close();
+              resolve((req.result as { doc: { onboarding: Record<string, unknown> } }).doc.onboarding);
+            };
+            req.onerror = () => reject(req.error);
+          };
+        }),
+    );
+    await restartWith(page, { onboarding: { ...onboarding, language: 'ar' } }, `/?locale=ar-SA&${api}`);
+    await expect(page.locator('html')).toHaveAttribute('dir', 'rtl');
+    await expect(page.getByTestId('live')).toHaveAttribute('data-status', 'ready');
+    await settled(page.getByTestId('live'));
+    await appIdle(page);
+    await expect.poll(async () => (await chips(page)).filter((c) => c.startsWith('locked ')).length, { timeout: 30_000 }).toBe(1);
+    await expect.poll(focus).toMatch(/^live\/channels\/\d+$/);
+    await openParental(remote, 'LEFT');
+    await remote.go('OK', 'pin-none/buttons/0');
+    expect(await text(page, 'pin-none-send')).toBe(AR['pinCheck.fileSend']);
+    await shoot(page, 'parental-phone-file-ar');
+    await remote.go('OK', 'pair/actions/0');
+    const code = await checkCode(page, server, AR);
+
+    await test.step('another file: no_match on the phone, the file\'s mismatch here; then a new code', async () => {
+      await phoneSendsFile(server.origin, code, other);
+      await expect(page.getByTestId('pair')).toHaveAttribute('data-view', 'mismatch', { timeout: 20_000 });
+      await expect(page.getByTestId('pair')).toHaveAttribute('data-sent', 'no_match');
+      expect(await text(page, 'pair-mismatch')).toBe(AR['pair.mismatchFile']);
+      await expect.poll(() => phoneSees(server.origin, code)).toEqual({ state: 'done', status: 'no_match' });
+      await shoot(page, 'parental-phone-file-mismatch-ar');
+      await remote.expectFocus('pair/actions/0');
+      await remote.press('OK');
+    });
+
+    await test.step('the same file again: match there, the new PIN here; nothing added', async () => {
+      const again = await checkCode(page, server, AR);
+      expect(again).not.toBe(code);
+      await phoneSendsFile(server.origin, again, file);
+      await remote.expectFocus('pin/pad/0', 20_000);
+      expect(await pad(page)).toEqual({ purpose: 'set', typed: '0', problem: '' });
+      await expect.poll(() => phoneSees(server.origin, again)).toEqual({ state: 'done', status: 'match' });
+      expect((await storedSources(page)).length).toBe(1);
+      await typePin(remote, PIN);
+      await typePin(remote, PIN);
+      await expect(page.getByTestId('parental')).toHaveAttribute('data-pin', 'true');
+      await remote.expectFocus('parental/rows/0');
+    });
   });
   expect(errors).toEqual([]);
 });

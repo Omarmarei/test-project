@@ -271,12 +271,12 @@ describe("the PIN's login check (step 38c4)", () => {
     const views: PairView[] = [{ kind: 'opening', note: null }, { kind: 'code', code: CODE, trouble: false, note: null }, { kind: 'unavailable', failure: 'network' }, { kind: 'ended' }, { kind: 'mismatch' }];
     for (const view of views) {
       const page = draw(view, { check: true });
-      expect([view.kind, textOf(byTestId(page, 'pair-title')[0]!)]).toEqual([view.kind, 'Confirm a login from your phone']);
+      expect([view.kind, textOf(byTestId(page, 'pair-title')[0]!)]).toEqual([view.kind, 'Confirm a source from your phone']);
       expect(props(page)['data-purpose']).toBe('check');
     }
     expect(props(draw({ kind: 'opening', note: null }))['data-purpose']).toBe('add');
     const arabic = PairContent({ i18n: ar, view: { kind: 'mismatch' }, name: '', sent: 'no_match', zone: zone(), check: true }) as VNode;
-    expect(textOf(byTestId(arabic, 'pair-title')[0]!)).toBe('تأكيد بيانات الدخول من هاتفك');
+    expect(textOf(byTestId(arabic, 'pair-title')[0]!)).toBe('تأكيد مصدر من هاتفك');
   });
 
   it('mismatch: says so, as an alert, with only "Show a new code"', () => {
@@ -285,6 +285,9 @@ describe("the PIN's login check (step 38c4)", () => {
     const shown = expand(byType(page, Message)[0]!);
     expect(props(byTestId(shown, 'pair-mismatch')[0]!)).toMatchObject({ role: 'alert' });
     expect(textOf(shown)).toBe("That isn't the login of a source on this TV. Show a new code to send it again.");
+    // A file the TV doesn't hold (step 96e): the file's words.
+    const file = expand(byType(draw({ kind: 'mismatch', file: true }, { check: true }), Message)[0]!);
+    expect(textOf(file)).toBe("That isn't the file of a source on this TV. Show a new code to send it again.");
   });
 });
 

@@ -46,6 +46,9 @@ class FakeEngine implements ParentalPageEngine {
   readonly held: (() => void)[] = [];
   profileCalls = 0;
 
+  fileMatches(): Promise<boolean> {
+    return Promise.resolve(false);
+  }
   profile(): Promise<LoadedProfile | null> {
     this.profileCalls += 1;
     if (this.failRead) return Promise.reject(new Error('no IndexedDB'));

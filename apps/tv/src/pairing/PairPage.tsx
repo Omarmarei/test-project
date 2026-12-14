@@ -123,7 +123,7 @@ export function Message({ i18n, view, name, file = false, pin = false }: { i18n:
   if (view.kind === 'mismatch') {
     return (
       <p class="pair__text pair__error" role="alert" data-testid="pair-mismatch">
-        {t('pair.mismatch')}
+        {view.file === true ? t('pair.mismatchFile') : t('pair.mismatch')}
       </p>
     );
   }

@@ -275,7 +275,8 @@ for (const { locale, tag } of [
       await remote.go('DOWN', 'viewer-list/rows/1');
       await kindAction();
       await expect(page.getByTestId('viewer-menu-kids')).toContainText(words['viewers.makeKids']);
-      await remote.go('OK', 'pin-check/fields/1');
+      // The app can pair: the check opens on "Use your phone" (step 96e).
+      await remote.go('OK', 'pin-check/actions/0');
       await expect(page.getByTestId('source-login-server').locator('input')).toHaveValue(`http://${host}`);
       await expect(page.getByTestId('pin')).toHaveCount(0);
       await remote.go('BACK', 'viewer-list/rows/1');
@@ -286,11 +287,12 @@ for (const { locale, tag } of [
     await test.step('the right login, then the new PIN typed twice: Zed is a kids viewer', async () => {
       const screen = page.getByTestId('settings-screen');
       await kindAction();
-      await remote.go('OK', 'pin-check/fields/1');
+      await remote.go('OK', 'pin-check/actions/0');
+      await remote.go('UP', 'pin-check/fields/1');
       await typeIn(remote, screen, 'username', U);
       await remote.expectFocus('pin-check/fields/2');
       await typeIn(remote, screen, 'password', P);
-      await remote.go('DOWN', 'pin-check/actions/0');
+      await remote.expectFocus('pin-check/actions/1');
       await remote.go('OK', 'pin/pad/0');
       expect((await pad(page)).purpose).toBe('set');
       await typePin(remote, PIN);

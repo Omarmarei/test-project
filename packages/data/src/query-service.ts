@@ -121,6 +121,7 @@ import { ShortEpgCache, shortEpgNowNext, shortEpgTarget, textTransport } from '.
 import type { AccountCheck } from './account-check';
 import { checkAccount, sourceAccount } from './account-check';
 import type { StoredSource } from './profile';
+import { fileHolds } from './file-proof';
 import type { VodInfoRequest } from './vod-info';
 import { VodInfoCache, vodInfoTarget } from './vod-info';
 import type { SeriesInfoRequest } from './series-info';
@@ -582,7 +583,34 @@ export class QueryService {
       relock: (): Promise<void> => this.relock(),
       lockState: (): Promise<LockState> => this.lockState(),
       setPin: (arg: { pin: string }): Promise<boolean> => this.setPin(arg.pin),
+      fileMatches: (arg: { urls: string[] }): Promise<boolean> => this.fileMatches(arg.urls),
     };
+  }
+
+  /**
+   * The PIN's file proof (RELAY step 96e, file-proof.ts): whether one of the TV's file sources
+   * holds every address of the phone's sample (`fileHolds`: and the sample is big enough to tell).
+   * Each file source's active generation is read once, every kind; the addresses are never logged.
+   */
+  async fileMatches(urls: readonly string[]): Promise<boolean> {
+    await this.ensureLoaded();
+    const db = await this.db();
+    const doc = (await storedProfileDoc(db)) as { sources?: unknown } | undefined;
+    const sources = doc !== undefined && Array.isArray(doc.sources) ? (doc.sources as unknown[]) : [];
+    for (const source of sources) {
+      const { type, id } = source as { type?: unknown; id?: unknown };
+      if (type !== 'm3u-file' || typeof id !== 'string') continue;
+      const gen = this.activeGen(id);
+      if (gen === 0) continue;
+      const held = new Set<string>();
+      for (const kind of CONTENT_KINDS) {
+        await scanChunks(db, id, gen, kind, (_catIdx, _chunk, items) => {
+          for (const item of items) held.add(item.url);
+        });
+      }
+      if (fileHolds(urls, held)) return true;
+    }
+    return false;
   }
 
   /** For each URL, whether its host or one of the host's parents is on the cached config's blocklist. */

@@ -10,7 +10,7 @@ import { appI18n } from '../i18n';
 import { LoadError } from '../onboarding/loader';
 import { LoginFormView, SourceItem, SourcesPage, loginHint, loginLabel, statusText, warns } from './SettingsScreen';
 import type { LoginSource } from './source-login';
-import { LOGIN_CANCEL, LOGIN_FIELDS, LOGIN_SAVE, LOGIN_SCREEN, checkLogin, createLoginForm, loginFieldId, loginValues } from './source-login';
+import { LOGIN_CANCEL, LOGIN_FIELDS, LOGIN_PHONE, LOGIN_SAVE, LOGIN_SCREEN, PHONE_CANCEL, PHONE_CHECK, checkLogin, createLoginForm, loginAction, loginFieldId, loginValues } from './source-login';
 import type { SourceRow, SourcesEngine } from './sources-state';
 import { SOURCES_SCREEN, SOURCE_MENU, createSourcesList } from './sources-state';
 
@@ -43,6 +43,10 @@ describe('the login form’s pure parts', () => {
     expect(loginFieldId('password')).toBe('source-login-password');
     expect(LOGIN_SCREEN).toBe('source-login');
     expect([LOGIN_SAVE, LOGIN_CANCEL]).toEqual([0, 1]);
+    // The check with the phone (step 96e, F3): "Use your phone" first, then "Check" and "Cancel".
+    expect([LOGIN_PHONE, PHONE_CHECK, PHONE_CANCEL]).toEqual([0, 1, 2]);
+    expect([0, 1, 2].map((i) => loginAction(i, true))).toEqual(['phone', 'save', 'cancel']);
+    expect([0, 1].map((i) => loginAction(i, false))).toEqual(['save', 'cancel']);
   });
 
   it('fills in the server a source kept, or the login it was given last', () => {

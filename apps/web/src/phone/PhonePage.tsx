@@ -342,7 +342,7 @@ function FormView({ state, view, t, deps, heading }: ViewProps<'form'>): ReactNo
       </section>
     );
   }
-  // The PIN's login check (step 38c4): the login or the link alone.
+  // The PIN's check (step 38c4): the login, the link or (step 96e) the file alone.
   const check = view.target.purpose === 'check';
   return (
     <section className="phone__card" data-purpose={view.target.purpose}>
@@ -362,7 +362,7 @@ function FormView({ state, view, t, deps, heading }: ViewProps<'form'>): ReactNo
           <legend className="phone__label">{t('form.type')}</legend>
           {typeOption('xtream', t('type.xtream', { name: 'Xtream' }))}
           {typeOption('m3u', t('type.m3u', { format: 'M3U' }))}
-          {check ? null : typeOption('file', t('type.file', { format: 'M3U' }))}
+          {typeOption('file', t('type.file', { format: 'M3U' }))}
         </fieldset>
 
         {state.type === 'xtream' ? (
@@ -538,7 +538,7 @@ function ProgressView({ view, t, deps, heading, lang }: Omit<ViewProps<'progress
     return (
       <section className="phone__card">
         <h1 ref={heading} tabIndex={-1} className="phone__title">
-          {t(statusTitle(view.status))}
+          {t(statusTitle(view.status, view.sentType))}
         </h1>
         <ol className="phone__steps">
           {step('progress.sent', 'done')}
@@ -569,7 +569,7 @@ function ProgressView({ view, t, deps, heading, lang }: Omit<ViewProps<'progress
         {step('progress.result', received ? 'current' : 'pending')}
       </ol>
       <p role="status" aria-live="polite" className="phone__muted" data-testid="progress" data-state={view.state}>
-        {view.state === 'sent' ? t('progress.sentWaiting') : t(view.purpose === 'check' ? 'progress.receivedLogin' : view.purpose === 'link' ? 'progress.receivedLink' : 'progress.receivedChecking')}
+        {view.state === 'sent' ? t('progress.sentWaiting') : t(view.purpose === 'check' ? (view.sentType === 'file' ? 'progress.receivedFile' : 'progress.receivedLogin') : view.purpose === 'link' ? 'progress.receivedLink' : 'progress.receivedChecking')}
       </p>
     </section>
   );

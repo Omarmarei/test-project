@@ -72,8 +72,8 @@ export const ES: Readonly<Record<MessageKey, Message>> = {
   'form.sending': 'Enviando…',
   'form.sendingFile': 'Cifrando y enviando el archivo…',
 
-  'check.title': 'Confirme los datos de acceso en su televisor',
-  'check.body': 'Su televisor pide los datos de acceso de una de sus fuentes antes de crear un PIN. Escríbalos tal como se los dio su proveedor.',
+  'check.title': 'Confirme una fuente en su televisor',
+  'check.body': 'Su televisor pide los datos de acceso de una de sus fuentes antes de crear un PIN. Escríbalos tal como se los dio su proveedor, o elija el archivo de lista que agregó al televisor.',
 
   'link.title': 'Agregue su televisor a su código Lablo',
   'link.body': 'Escriba el código Lablo de un televisor que forme parte de él: allí, abra Configuración › Licencia › Mostrar el código Lablo.',
@@ -88,6 +88,7 @@ export const ES: Readonly<Record<MessageKey, Message>> = {
   'progress.received': 'Recibido por su televisor',
   'progress.receivedChecking': 'Su televisor ya lo recibió. Verificando la fuente…',
   'progress.receivedLogin': 'Su televisor ya lo recibió. Verificando los datos de acceso…',
+  'progress.receivedFile': 'Su televisor ya lo recibió. Comparando el archivo…',
   'progress.receivedLink': 'Su televisor ya lo recibió. Agregándolo a su código Lablo…',
   'progress.result': 'Resultado',
 
@@ -103,6 +104,10 @@ export const ES: Readonly<Record<MessageKey, Message>> = {
   'done.match': 'Su televisor reconoció los datos de acceso. Elija el nuevo PIN en su televisor.',
   'done.noMatchTitle': 'Sin confirmar',
   'done.no_match': 'Estos no son los datos de acceso de una fuente de su televisor.',
+  'done.matchFileTitle': 'Archivo confirmado',
+  'done.matchFile': 'Su televisor reconoció el archivo. Elija el nuevo PIN en su televisor.',
+  'done.noMatchFileTitle': 'Sin confirmar',
+  'done.noMatchFile': 'Este no es el archivo de una fuente de su televisor. Elija el mismo archivo que agregó.',
   'done.joinedTitle': 'Televisor agregado',
   'done.joined': 'Su televisor ya forma parte de su código Lablo.',
   'done.unknown_code': 'Ningún televisor usa este código Lablo. Compárelo con el de su otro televisor.',
