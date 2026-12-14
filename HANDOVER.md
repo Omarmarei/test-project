@@ -1,31 +1,30 @@
-# Lablo IPTV: relay leg 593 opening prompt (written 2026-12-14 by leg 592)
+# Lablo IPTV: relay leg 594 opening prompt (written 2026-12-14 by leg 593)
 
 You are the next leg of relay run `iptv-20261101-214120`.
 - Worktree: `D:/Claude Code PlayGround/IPTV-relay-20261101-214120` (`<wt>`).
-- Branch: `relay/iptv-20261101-214120`. Repo: `Omarmarei/test-project`, **public while PR #40's CI runs** (the watcher makes it private after the merge or a failure).
+- Branch: `relay/iptv-20261101-214120`. Repo: `Omarmarei/test-project`, **private** (no PR open).
 - Omar's waiting items: `D:/Claude Code PlayGround/Lablo-docs/omar-checklist.md`, section 2.
 
 ## Git state to expect
-- HEAD = this handover's commit (local only) → `2356ffbb` (96f, **pushed, PR #40**) → `58e7b300` (96e's tick) → `80cd7a72` (PR #39's merge, `origin/main`). Tree clean.
-- Leg 592 merged five PRs, each green on its first CI run: #35 (96a), #36 (96b), #37 (96c), #38 (96d), #39 (96e; lablo.net's `/p` checked live). 96a-96e are ticked with progress rows.
-- **PR #40 (96f) is armed** (`relay.py pr … --min-checks 20 --private-after --deploy-status --health-url https://lablo.net/v1/health`). Nothing else is pushed until it merges.
-- Parked patches in `C:/Users/Omarm/.claude/relay/iptv-20261101-214120/`: apply the single-part ones in order, `96g.patch` … `96l.patch`, each over the one before (checked on a temp index by leg 592). `96b.patch`, `96d.patch` and `96j.patch` were edited by leg 592 (originals `*.orig-592`); the cumulative `96ab…` files are stale.
+- HEAD = this handover's commit (local only) → `fb04bb06` (96h's tick, local) → `5030df93` (PR #42's merge, `origin/main`). Tree clean.
+- Leg 593 merged three PRs, each green on its first CI run: #40 (96f), #41 (96g; lablo.net serves the new build, and the site's mark is byte-identical), #42 (96h). 96f, 96g and 96h are ticked with progress rows. 96g5 (the Samsung smoke) stays open as a `[needs TV]` sub-step.
+- Parked patches in `C:/Users/Omarm/.claude/relay/iptv-20261101-214120/`: `96i.patch` … `96l.patch`, each to apply over the one before (all unchanged by leg 593; `96i.patch` applies cleanly over 96h).
 
-## When PR #40's notice arrives
-- **Merged:** `git -C <wt> fetch origin`, `git -C <wt> merge --no-edit origin/main` (the local handover commit means no fast-forward). Tick 96f (`grep -n "\- \[ \] 96f\." <wt>/RELAY.md`) with PR #40 and the merge commit, add a progress row, commit RELAY.md alone. Live check: the watcher's `deploy: ok` and `/v1/health` (96f is TV-only).
-- **Failed:** read the failed job's log, fix, scan (`node <wt>/.github/scripts/secrets-scan.mjs origin/main..HEAD`), flip public (own call), push, re-arm `relay.py pr --run iptv-20261101-214120 --number 40 …`.
-
-## Then, one PR at a time
-1. While #40 runs: `git apply` `96g.patch` uncommitted; its **Next:** line (`grep -n "after 96f's PR is merged" <wt>/RELAY.md`) asks for lint, typecheck, `pnpm test`, `build:tv`; also run the e2e specs it touches (`git -C <wt> status --short e2e apps/web/e2e`; specs matching `-api` or under `apps/web/e2e` run with `-c playwright.web.config.ts`; Docker's web DB is up). 96g says "A Samsung smoke of the new setup [needs TV]": park that check in RELAY, don't wait on it.
-2. After #40 merges and is ticked: commit 96g (the step's own commit message, from its Next line or title), rights-names test, scan, flip public, push, `gh pr create --body-file`, arm with `--min-checks 20`. Arming is refused while the previous PR is still in the watcher's `deploy` phase: wait for `deploy: ok`.
-3. Then 96h, 96i … 96l the same way, each part's **Next:** line saying what to re-run. A PR that changes `apps/web` deploys lablo.net: check the live page serves the change (fetch the page, grep its `/_next/static/…` chunks for a new string).
+## Next, one PR at a time
+1. **96i** (`grep -n "Leg 593 (partial" <wt>/RELAY.md`): `git apply` `96i.patch`. Lint, typecheck, `pnpm test` and `build:tv` passed on this exact tree in leg 593 (main.js tizen 478.2/500 KB, 96%) and 23 touched e2e tests passed. Then the system stopped the run for low memory. **Left, in order, one command at a time:** chromium `e2e/tips.spec.ts` (new, 7 tests), e2e:web `backup-api`, `phone-remote-api`, `relay-no-plaintext`, `sync-tvs-api` (`-c playwright.web.config.ts`; Docker's web DB is up), `pnpm test:web`, `pnpm build:web`, `pnpm test:admin`, `pnpm build:admin`. Re-run the gates only if HEAD moved. Then commit (title from 96i's line: the tip system and "What's new", L2, L8, tips per TV), run the rights-names test, scan (`node <wt>/.github/scripts/secrets-scan.mjs origin/main..HEAD`), flip public in its own call, push, `gh pr create --body-file`, arm with `--min-checks 20 --private-after --deploy-status --health-url https://lablo.net/v1/health`. 96i changes `apps/web` (telemetry's `tip` kind) and `apps/admin` (report page words), so lablo.net deploys on merge. Live check: the deploy, `/v1/health`, and new `/_next/static` chunks. The schema change is a comment only: no migration.
+2. Then 96j, 96k, 96l the same way. Each part's **Next:** line says what to re-run (`grep -n "after 96i's PR is merged" <wt>/RELAY.md`, and so on).
+3. On each merge notice: `git -C <wt> fetch origin`, `git -C <wt> merge --no-edit origin/main`, tick, add a progress row, commit RELAY.md alone.
 
 ## Also due
 - **94f6's live check, after 2026-12-15 06:00 UTC:** a read-only query shows `DailyStat` rows and `JobRun` `daily` (copy `artifacts/537-tools/prod-94f.cjs check`). Then tick 94f6 and 94f.
 
+## Gotchas from leg 593
+- main.js is at 96% of its budget after 96i (478.2/500 KB). Watch 96j-96l's build lines. If one goes over, cut a polyfill or move code to a lazy file (memory `iptv-lazy-file-shared-modules.md`).
+- Leg 593 ran three PRs' checks in a row before it was reaped. Run 96i's remaining checks in the foreground or one background command at a time, and check free memory first.
+
 ## Open items for Omar (unchanged)
-- Questions 2, 3, 5, 6 and 7 of the UX pass are still open; leg 592 shipped their recommended options (password shown at first start, "Rename", "Profile", the file sent again; tips "per TV" comes in 96i).
+- Questions 2, 3, 5, 6 and 7 of the UX pass are still open. Legs 592-593 shipped their recommended options; tips "per TV" comes in 96i.
 - `PaymentStart` rows; counsel lines; Samsung refunds; Paymentwall's `PAID_AMOUNT`; CI's 53 test rows; `ADMIN_SEAL_KEYS`; `LABLO_ALERT_NTFY_URL`; 94a's setup (his first sign-in on joudy.lablo.net checks the new pages).
-- Native reviews (step 46) in ar/fr/es: leg 590's list plus 96c's Arabic states, 96d's section headings, 96e's PIN words, 96f's `field.epg*` and `sources.rename*`.
-- For review in 96l's PR: a seated TV's "Type your Lablo code" opens the link screen first (a second press).
+- Native reviews (step 46) in ar/fr/es: leg 590's list plus the 96c-96f words, 96g's `done.pinNote`, `done.setPin`, `error.auth`, `loading.titleYours`, `loading.failedYours`, `done.bodyYours`, `loading.guideCount`, `loading.slow`, and 96h's `licence.chip`, `licence.chipPass`, `trialWarn.*`.
+- For review in 96l's PR: on a seated TV, "Type your Lablo code" opens the link screen first, so it takes a second press.
 - At the first paid sale: Vercel Pro, Workers Paid, Neon Launch. Legs are capped at 700.
