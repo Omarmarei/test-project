@@ -14,7 +14,7 @@
  * - `cursorFailures`: one focused cell, on the focused row, holding the time cursor.
  * - `markFailures` (step 25c): the catch-up mark on every programme gone by within its
  *   channel's archive days (the fixture's `hasCatchup` channels), inside its cell at the
- *   title's inline start, named "Catch-up"; on no other cell.
+ *   title's inline start, named "Replay" (step 96c); on no other cell.
  *
  * The layout constants, the selectors and our own words are kept equal to packages/ui's
  * guide-layout.ts, the e2e tests and the app's catalogs by test/engines-onboarding.test.ts
@@ -74,8 +74,8 @@ export const GUIDE_LABELS = '.guide__title, .guide__clock, .guide__when';
 
 /** Our own words in the grid, as the app's catalogs have them (`catchUp`: the archive mark's name). */
 export const GUIDE_TEXT: Record<LiveLanguage, { readonly open: string; readonly noInfo: string; readonly noInfoShort: string; readonly catchUp: string }> = {
-  en: { open: 'Guide', noInfo: 'No information', noInfoShort: 'No info', catchUp: 'Catch-up' },
-  ar: { open: 'الدليل', noInfo: 'لا توجد معلومات', noInfoShort: 'لا معلومات', catchUp: 'إعادة المشاهدة' },
+  en: { open: 'Guide', noInfo: 'No information', noInfoShort: 'No info', catchUp: 'Replay' },
+  ar: { open: 'الدليل', noInfo: 'لا توجد معلومات', noInfoShort: 'لا معلومات', catchUp: 'إعادة' },
 };
 
 /** The archive mark's size (GuideGrid.css `.z-guide__mark`), and how far from its cell's inline start it may sit. */
@@ -346,7 +346,7 @@ export function scheduleFailures(g: GridView, entry: ListedEntry, language: Live
  * The archive marks (step 25c) against the fixture, at `now` (UTC minutes): each programme of a
  * channel with catch-up that ended by `now` and started within its days has the mark, inside
  * its cell, `MARK_SIZE` square, within `MARK_REACH` px of the cell's inline start, its text the
- * language's "Catch-up"; no other cell has one. A cell that ends, or leaves the archive, within
+ * language's "Replay"; no other cell has one. A cell that ends, or leaves the archive, within
  * a minute of `now` may be drawn either way. `marks` counts the marks checked.
  */
 export function markFailures(g: GridView, entry: ListedEntry, language: LiveLanguage, now: number, rtl: boolean): { failures: string[]; marks: number } {

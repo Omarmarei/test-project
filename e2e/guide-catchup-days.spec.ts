@@ -16,7 +16,7 @@ import { RemoteDriver } from './remote-driver';
  * Arabic, after onboarding adds the mock provider's Xtream login. The mock's longest archive is
  * seven days ("Lablo Test 1 SMPTE", 101, and 112), so the guide reaches back to local midnight
  * seven days ago. Every programme gone by within its channel's archive days carries the
- * catch-up mark, named "Catch-up" in the cell's text; none on air, to come, older than the
+ * catch-up mark, named "Replay" in the cell's text (step 96c); none on air, to come, older than the
  * archive, or on a channel without one. A programme six days back on 101 plays from the start:
  * its details say how many days it has left, and the mock's archive answers it from its start.
  * The screenshots go to artifacts/screenshots.
@@ -26,8 +26,8 @@ const MINUTE = 60_000;
 const DAY = 1440;
 
 const SAYS = {
-  en: { mark: 'Catch-up', left: (n: number): string => (n === 0 ? 'Expires today' : n === 1 ? 'Expires in 1 day' : `Expires in ${n} days`) },
-  ar: { mark: 'إعادة المشاهدة', left: (n: number): string => (n === 0 ? 'ينتهي اليوم' : n === 1 ? 'ينتهي خلال يوم واحد' : 'ينتهي خلال يومين') },
+  en: { mark: 'Replay', left: (n: number): string => (n === 0 ? 'Expires today' : n === 1 ? 'Expires in 1 day' : `Expires in ${n} days`) },
+  ar: { mark: 'إعادة', left: (n: number): string => (n === 0 ? 'ينتهي اليوم' : n === 1 ? 'ينتهي خلال يوم واحد' : 'ينتهي خلال يومين') },
 } as const;
 
 interface ArchiveAnswer {

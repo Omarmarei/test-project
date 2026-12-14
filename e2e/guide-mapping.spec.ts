@@ -52,7 +52,8 @@ const SAYS = {
     reading: 'Reading the guides…',
     none: 'Every live channel has a guide.',
     noInfo: 'No information',
-    mapping: 'Guide channel',
+    // The details' button asks what it fixes (step 96c, V3); the page keeps its title.
+    mapping: 'Wrong guide?',
     /** Words typed, and the guide channel they find. */
     query: 'kids',
     found: 'lablo.kids',
@@ -68,7 +69,7 @@ const SAYS = {
     reading: 'جارٍ قراءة الأدلة…',
     none: 'لكل قناة مباشرة دليل.',
     noInfo: 'لا توجد معلومات',
-    mapping: 'قناة الدليل',
+    mapping: 'الدليل غير صحيح؟',
     query: 'الاختبار',
     found: 'lablo.ar4',
   },

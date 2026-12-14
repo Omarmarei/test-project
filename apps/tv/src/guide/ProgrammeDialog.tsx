@@ -9,7 +9,7 @@ const MINUTE_MS = 60_000;
 
 /** Each button's text and test id; the first one is the primary. */
 const ACTION_TEXT: Readonly<Record<DetailsAction, readonly [MessageKey, string]>> = {
-  // ("Reminder set" once it has one: step 68b1.)
+  // ("Remove reminder" once it has one, under the "Reminder set" line: steps 68b1, 96c.)
   remind: ['details.remind', 'programme-remind'],
   archive: ['details.archive', 'programme-archive'],
   watch: ['details.watch', 'programme-watch'],
@@ -19,6 +19,13 @@ const ACTION_TEXT: Readonly<Record<DetailsAction, readonly [MessageKey, string]>
   live: ['player.watchLive', 'programme-live'],
   startOver: ['player.startOver', 'programme-start-over'],
 };
+
+/** The check before "Reminder set" (step 96c, V4): ours, since Lablo Sans may lack ✓. */
+const CHECK_ICON = (
+  <svg class="details__check" viewBox="0 0 24 24" aria-hidden="true">
+    <path d="M9.5 15.6 5.4 11.5 3.3 13.6 9.5 19.8 20.7 8.6 18.6 6.5z" />
+  </svg>
+);
 
 /** The texts of the dialog's lines that come from the guide (`''`: the guide has none). */
 export interface DetailsLines {
@@ -47,8 +54,9 @@ interface Props {
  * 25c), then the sub-title, the category and episode, and the
  * description as the guide gives them. The guide's texts are the provider's data (`dir="auto"`,
  * `translate=false`); the times follow the page's direction, as in the guide's header. For a
- * programme to come, "Remind me" or "Reminder set" first (step 68b1), and the cap's line under
- * the times when an add was refused.
+ * programme to come, "Remind me" first (step 68b1), or once it has one "Remove reminder" with a
+ * "Reminder set" line under the times (step 96c, V4), and the cap's line there when an add was
+ * refused.
  */
 export function ProgrammeDialog({ details, i18n, binding }: Props) {
   const { t } = i18n;
@@ -88,6 +96,13 @@ export function ProgrammeDialog({ details, i18n, binding }: Props) {
           </span>
         )}
       </p>
+      {/* The reminder's state on its own line; the button says what OK does (step 96c, V4). */}
+      {reminded === true && (
+        <p class="details__reminded" data-testid="programme-reminded">
+          {CHECK_ICON}
+          <span>{t('details.reminded')}</span>
+        </p>
+      )}
       {/* An add refused at the cap (step 68b1). */}
       {details.full.value && (
         <p class="details__note details__full" data-testid="programme-full">
@@ -130,7 +145,7 @@ export function ProgrammeDialog({ details, i18n, binding }: Props) {
     <Dialog title={target.title === '' ? t('guide.noInfo') : target.title} data={target.title !== ''} body={body} wide testId="programme">
       {buttons.map((action, i) => {
         const [text, testId] = ACTION_TEXT[action];
-        const label = action === 'remind' && reminded === true ? 'details.reminded' : text;
+        const label = action === 'remind' && reminded === true ? 'details.unremind' : text;
         return <Button key={action} label={t(label)} variant={i === 0 ? 'primary' : 'secondary'} {...actions.item(i)} testId={testId} />;
       })}
     </Dialog>

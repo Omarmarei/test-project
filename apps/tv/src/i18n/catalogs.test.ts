@@ -74,6 +74,35 @@ describe('the catalogs', () => {
   });
 });
 
+describe('the words of the UX pass (RELAY step 96c)', () => {
+  const CATALOGS = { en: EN, ar: AR, fr: FR, es: ES } as const;
+
+  it('gives "from the beginning" one name in each language: the programme\u2019s, the movie\u2019s and the player\u2019s (V2)', () => {
+    for (const [language, catalog] of Object.entries(CATALOGS)) {
+      expect([catalog['details.archive'], catalog['movie.restart']], language).toEqual([catalog['player.startOver'], catalog['player.startOver']]);
+    }
+  });
+
+  it('names the archive "Replay", and says so when a channel has none (V2)', () => {
+    expect(EN['badge.catchUp']).toBe('Replay');
+    expect(EN['player.liveAgain']).toBe('This channel has no replay: back to live');
+    // The badge is short enough for a live row in Arabic too.
+    expect(AR['badge.catchUp']).toBe('\u0625\u0639\u0627\u062f\u0629');
+  });
+
+  it('asks "Wrong guide?" on the programme\u2019s mapping button, and keeps the page\u2019s title (V3)', () => {
+    expect([EN['details.mapping'], AR['details.mapping'], FR['details.mapping'], ES['details.mapping']]).toEqual(['Wrong guide?', '\u0627\u0644\u062f\u0644\u064a\u0644 \u063a\u064a\u0631 \u0635\u062d\u064a\u062d\u061f', 'Mauvais guide?', '\u00bfGu\u00eda incorrecta?']);
+    expect(EN['mapping.title']).toBe('Guide channel');
+  });
+
+  it('says in Arabic "allow" as a verb on the consent button, and "off" as a state, not the verb-noun \u0625\u064a\u0642\u0627\u0641 (V6)', () => {
+    expect(AR['onboarding.allow']).toBe('\u0627\u0633\u0645\u062d');
+    expect([AR['tracks.off'], AR['appearance.logos.off']]).toEqual(['\u0645\u062a\u0648\u0642\u0641\u0629', '\u0645\u062a\u0648\u0642\u0641\u0629']);
+    // A real "turn off" button keeps the verb-noun.
+    expect(AR['backup.offConfirm']).toBe('\u0625\u064a\u0642\u0627\u0641');
+  });
+});
+
 describe('the French catalog (RELAY step 84c)', () => {
   const NBSP = String.fromCharCode(0x00a0);
   afterEach(() => {

@@ -153,6 +153,23 @@
   margin-top: var(--space-4);
 }
 
+/* "Reminder set" (step 96c, V4): the state on a line of its own, after a check in the success colour. */
+.details__reminded {
+  display: flex;
+  align-items: center;
+  margin: var(--space-3) 0 0;
+  font-size: var(--font-size-body);
+  line-height: var(--line-height-body);
+}
+
+.details__check {
+  flex: none;
+  width: 32px;
+  height: 32px;
+  margin-right: var(--space-3);
+  fill: var(--color-success);
+}
+
 .details__tag {
   min-width: 0;
   max-width: 540px;

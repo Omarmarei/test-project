@@ -41,9 +41,9 @@ test.afterAll(async () => {
 });
 
 const SAYS = {
-  en: { open: 'Guide', title: 'Guide', noInfo: 'No information', remind: 'Remind me', watch: 'Watch the channel', mapping: 'Guide channel', close: 'Close', minutes: (n: number) => `${n} minutes`, filler: 'A long description of the programme. ' },
+  en: { open: 'Guide', title: 'Guide', noInfo: 'No information', remind: 'Remind me', watch: 'Watch the channel', mapping: 'Wrong guide?', close: 'Close', minutes: (n: number) => `${n} minutes`, filler: 'A long description of the programme. ' },
   // Every mock slot (30, 45, 60, 90 minutes) takes Arabic's "many" form (11–99).
-  ar: { open: 'الدليل', title: 'دليل البرامج', noInfo: 'لا توجد معلومات', remind: 'ذكّرني', watch: 'شاهد القناة', mapping: 'قناة الدليل', close: 'إغلاق', minutes: (n: number) => `${n} دقيقةً`, filler: 'وصف طويل للبرنامج على هذه القناة. ' },
+  ar: { open: 'الدليل', title: 'دليل البرامج', noInfo: 'لا توجد معلومات', remind: 'ذكّرني', watch: 'شاهد القناة', mapping: 'الدليل غير صحيح؟', close: 'إغلاق', minutes: (n: number) => `${n} دقيقةً`, filler: 'وصف طويل للبرنامج على هذه القناة. ' },
 } as const;
 
 /** The mock's programme of `channel` (through its guide's channel) that starts at `start` (UTC minutes). */

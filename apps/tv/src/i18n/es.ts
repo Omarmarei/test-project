@@ -57,13 +57,14 @@ export const ES: Readonly<Record<MessageKey, string>> = {
   'details.archive': 'Desde el inicio',
   'details.watch': 'Ver el canal',
   'details.close': 'Cerrar',
-  'details.mapping': 'Canal de la guía',
+  'details.mapping': '¿Guía incorrecta?',
   'details.length': '{n, plural, one {# minuto} many {# de minutos} other {# minutos}}',
   'details.noDescription': 'Sin descripción',
   'details.failed': 'No se pudieron leer los detalles.',
 
   'details.remind': 'Recordarme',
   'details.reminded': 'Recordatorio activo',
+  'details.unremind': 'Quitar recordatorio',
   'details.remindersFull': '{n, plural, one {Tiene # recordatorio. Elimínelo para agregar otro.} many {Tiene # de recordatorios. Elimine uno para agregar otro.} other {Tiene # recordatorios. Elimine uno para agregar otro.}}',
 
   'reminder.soon': 'Comienza en 1 minuto',
@@ -77,7 +78,7 @@ export const ES: Readonly<Record<MessageKey, string>> = {
 
   'badge.live': 'EN VIVO',
   'badge.new': 'NUEVO',
-  'badge.catchUp': 'Diferido',
+  'badge.catchUp': 'Repetir',
   'badge.expires': '{days, plural, =0 {Vence hoy} one {Vence en # día} many {Vence en # de días} other {Vence en # días}}',
 
   'play.title': '¿Ver {name}?',
@@ -325,7 +326,7 @@ export const ES: Readonly<Record<MessageKey, string>> = {
   'movie.play': 'Ver',
 
   'movie.resume': 'Reanudar desde {time}',
-  'movie.restart': 'Ver desde el inicio',
+  'movie.restart': 'Desde el inicio',
   'movie.back': 'Volver',
   'movie.reading': 'Leyendo los detalles de la película',
   'movie.failed': 'No se pudo leer más información sobre esta película.',
@@ -465,7 +466,7 @@ export const ES: Readonly<Record<MessageKey, string>> = {
   'player.startOver': 'Desde el inicio',
 
   'player.behind': '{n, plural, one {# min de retraso} many {# de min de retraso} other {# min de retraso}}',
-  'player.liveAgain': 'Este canal no permite ver en diferido: de vuelta en vivo',
+  'player.liveAgain': 'Este canal no tiene repetición: de vuelta en vivo',
 
   'player.goLive': 'Ver en vivo',
 

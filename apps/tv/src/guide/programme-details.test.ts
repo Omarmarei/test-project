@@ -494,7 +494,7 @@ describe('the details dialog as drawn', () => {
     const buttons = walk(props.children).filter((v) => typeof v.type === 'function');
     expect(buttons.map((b) => [(b.props as Props).label, (b.props as Props).testId, (b.props as Props).variant])).toEqual([
       ['Watch the channel', 'programme-watch', 'primary'],
-      ['Guide channel', 'programme-map', 'secondary'],
+      ['Wrong guide?', 'programme-map', 'secondary'],
       ['Close', 'programme-close', 'secondary'],
     ]);
   });
@@ -507,12 +507,13 @@ describe('the details dialog as drawn', () => {
       return walk((dialog.props as Props).children).filter((v) => typeof v.type === 'function').map((b) => [(b.props as Props).label, (b.props as Props).testId, (b.props as Props).variant, (b.props as Props).state]);
     };
     expect(draw('en-US')).toEqual([
-      ['From the start', 'programme-archive', 'primary', 'focused'],
+      // (Step 96c, V2: the player's and the movie's "Start over"; V3: "Wrong guide?".)
+      ['Start over', 'programme-archive', 'primary', 'focused'],
       ['Watch the channel', 'programme-watch', 'secondary', 'idle'],
-      ['Guide channel', 'programme-map', 'secondary', 'idle'],
+      ['Wrong guide?', 'programme-map', 'secondary', 'idle'],
       ['Close', 'programme-close', 'secondary', 'idle'],
     ]);
-    expect(draw('ar-SA').map((b) => b[0])).toEqual(['من البداية', 'شاهد القناة', 'قناة الدليل', 'إغلاق']);
+    expect(draw('ar-SA').map((b) => b[0])).toEqual(['ابدأ من البداية', 'شاهد القناة', 'الدليل غير صحيح؟', 'إغلاق']);
   });
 
   it('draws "Watch live" and "Start over" for a programme on air (step 68d2)', () => {
@@ -570,7 +571,7 @@ describe('the details dialog as drawn', () => {
     expect(byClass(none.props.body, 'details__note').map(textOf)).toEqual(['No description']);
   });
 
-  it('draws "Remind me" first, as the primary, for a programme to come, and "Reminder set" once it has one (step 68b1)', async () => {
+  it('draws "Remind me" first, as the primary, for a programme to come, and once it has one "Remove reminder" under a "Reminder set" line (steps 68b1, 96c)', async () => {
     const r = fakeReminders(1);
     const t = setup({ reminders: r.reminders });
     t.details.open(coming(600));
@@ -581,23 +582,36 @@ describe('the details dialog as drawn', () => {
         buttons: walk(props.children).filter((v) => typeof v.type === 'function').map((b) => [(b.props as Props).label, (b.props as Props).testId, (b.props as Props).variant, (b.props as Props).state]),
         reminded: (walk(props.body)[0]!.props as Props)['data-reminded'],
         full: byClass(props.body, 'details__full').map((v) => [textOf(v), (v.props as Props)['data-testid']]),
+        // The state's own line (step 96c, V4): a check and "Reminder set", under the times.
+        line: walk(props.body)
+          .filter((v) => (v.props as Props)['data-testid'] === 'programme-reminded')
+          .map((v) => [textOf(v), walk(v).some((n) => n.type === 'svg' && (n.props as Props)['aria-hidden'] === 'true')]),
       };
     };
     expect(drawn('en-US')).toEqual({
       buttons: [
         ['Remind me', 'programme-remind', 'primary', 'focused'],
         ['Watch the channel', 'programme-watch', 'secondary', 'idle'],
-        ['Guide channel', 'programme-map', 'secondary', 'idle'],
+        ['Wrong guide?', 'programme-map', 'secondary', 'idle'],
         ['Close', 'programme-close', 'secondary', 'idle'],
       ],
       reminded: 'false',
       full: [],
+      line: [],
     });
-    expect(drawn('ar-SA').buttons.map((b) => b[0])).toEqual(['ذكّرني', 'شاهد القناة', 'قناة الدليل', 'إغلاق']);
+    expect(drawn('ar-SA').buttons.map((b) => b[0])).toEqual(['ذكّرني', 'شاهد القناة', 'الدليل غير صحيح؟', 'إغلاق']);
     await t.press('OK');
-    expect(drawn('en-US').buttons[0]).toEqual(['Reminder set', 'programme-remind', 'primary', 'focused']);
+    // The button says what OK does now; the line says the state (step 96c, V4).
+    expect(drawn('en-US').buttons[0]).toEqual(['Remove reminder', 'programme-remind', 'primary', 'focused']);
     expect(drawn('en-US').reminded).toBe('true');
-    expect(drawn('ar-SA').buttons[0]![0]).toBe('تم ضبط التذكير');
+    expect(drawn('en-US').line).toEqual([['Reminder set', true]]);
+    expect(drawn('ar-SA').buttons[0]![0]).toBe('إزالة التذكير');
+    expect(drawn('ar-SA').line).toEqual([['تم ضبط التذكير', true]]);
+    // OK again takes it out: "Remind me", no line.
+    await t.press('OK');
+    expect(drawn('en-US').buttons[0]![0]).toBe('Remind me');
+    expect(drawn('en-US').line).toEqual([]);
+    await t.press('OK');
     // The cap's line (step 68a's 100: `MAX_REMINDERS`).
     await t.press('BACK');
     t.details.open(coming(630));

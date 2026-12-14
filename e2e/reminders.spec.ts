@@ -18,7 +18,8 @@ import { misfits } from './text-fit';
  * on `page.clock` (installed before the start, so the jumps fire the app's timers), on the mock's
  * panel in English and Arabic:
  * - the guide's next programme on the first channel: "Remind me" first and focused; OK makes it
- *   "Reminder set" (the dialog stays, its focus kept) and stores the reminder; OK again takes it
+ *   "Remove reminder" under a "Reminder set" line (step 96c; the dialog stays, its focus kept)
+ *   and stores the reminder; OK again takes it
  *   out, a third OK keeps it. The programme after it gets one too;
  * - a jump to a minute before the first: the alert over the guide ("Starting in 1 minute", the
  *   title, the channel, "Watch" focused and "Dismiss"); Watch plays the channel (the player over
@@ -44,9 +45,13 @@ test.afterAll(async () => {
 });
 
 const SAYS = {
-  en: { remind: 'Remind me', unremind: 'Reminder set', soon: 'Starting in 1 minute', on: ' on ', watch: 'Watch', dismiss: 'Dismiss' },
-  ar: { remind: 'ذكّرني', unremind: 'تم ضبط التذكير', soon: 'يبدأ بعد دقيقة', on: ' على ', watch: 'شاهد', dismiss: 'تجاهل' },
+  // (Step 96c, V4: once set, the button says what OK does, and a line says the state.)
+  en: { remind: 'Remind me', unremind: 'Remove reminder', reminded: 'Reminder set', soon: 'Starting in 1 minute', on: ' on ', watch: 'Watch', dismiss: 'Dismiss' },
+  ar: { remind: 'ذكّرني', unremind: 'إزالة التذكير', reminded: 'تم ضبط التذكير', soon: 'يبدأ بعد دقيقة', on: ' على ', watch: 'شاهد', dismiss: 'تجاهل' },
 } as const;
+
+/** The dark theme's `--color-success` (tokens.css), the check's colour before "Reminder set". */
+const SUCCESS = 'rgb(92, 201, 141)';
 
 function readGrid(page: Page): Promise<Grid> {
   return readAny(page, 'guide-screen', '.guide__header > *');
@@ -103,6 +108,7 @@ for (const { locale, tag } of [
     const onAir = focused(await readGrid(page));
     const body = page.getByTestId('programme-body');
     const remind = page.getByTestId('programme-remind');
+    const line = page.getByTestId('programme-reminded');
 
     // The next programme: "Remind me" first and focused.
     await remote.press(forward);
@@ -113,12 +119,16 @@ for (const { locale, tag } of [
     await expect(remind).toHaveText(says.remind);
     await expect(remind).toHaveAttribute('data-state', 'focused');
     await expect(body).toHaveAttribute('data-reminded', 'false');
+    await expect(line).toHaveCount(0);
     const key = await page.evaluate(() => window.__LABLO_TEST__!.focusPath());
     expect(key).toBe('programme/actions/0');
 
-    // OK: "Reminder set", the dialog open on it; stored. OK again takes it out; a third keeps it.
+    // OK: "Remove reminder" under a "Reminder set" line with a check in the success colour, the
+    // dialog open on it; stored. OK again takes it out (no line); a third keeps it.
     await remote.press('OK');
     await expect(remind).toHaveText(says.unremind);
+    await expect(line).toHaveText(says.reminded);
+    await expect(line.locator('svg')).toHaveCSS('fill', SUCCESS);
     await expect(body).toHaveAttribute('data-reminded', 'true');
     await remote.expectFocus('programme/actions/0');
     await expect.poll(() => stored(page)).toHaveLength(1);
@@ -128,6 +138,7 @@ for (const { locale, tag } of [
     await page.screenshot({ path: path.join(SHOTS, `reminder-details-${tag}.png`), animations: 'disabled' });
     await remote.press('OK');
     await expect(remind).toHaveText(says.remind);
+    await expect(line).toHaveCount(0);
     await expect.poll(() => stored(page)).toEqual([]);
     await remote.press('OK');
     await expect(remind).toHaveText(says.unremind);

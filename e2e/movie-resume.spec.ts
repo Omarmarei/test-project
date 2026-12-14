@@ -11,7 +11,7 @@ import { RemoteDriver } from './remote-driver';
  * Resume (RELAY step 26d) by keys, in English and Arabic. Big Buck Bunny (596 s) plays from its
  * details; FF and three RIGHTs move it to 5:30, and the movie plays again from there (no picture
  * to seek inside). Back keeps that place: the details offer "Resume from 5:30" first (focused),
- * then "Play from the start" and "Back"; the profile holds it; the grid's tile draws its bar at
+ * then "Start over" (step 96c) and "Back"; the profile holds it; the grid's tile draws its bar at
  * 55.4 % from the inline start. "Resume" asks the player for the stream from 5:30 (within 5 s of
  * where it was left). A relaunch keeps it all; "Resume" pressed there while the panel's
  * `get_vod_info` is still out (the mock holds it) plays with the length kept with the place, and
@@ -33,8 +33,8 @@ const LEFT_MS = 330_000;
 const LENGTH_MS = 596_000;
 
 const SAYS = {
-  en: { resume: 'Resume from 5:30', restart: 'Play from the start', play: 'Play', back: 'Back', left: (left: string, end: string) => `${left} left · Ends at ${end}`, periods: ['AM', 'PM'] },
-  ar: { resume: 'استئناف من 5:30', restart: 'التشغيل من البداية', play: 'تشغيل', back: 'رجوع', left: (left: string, end: string) => `المتبقي ${left} · ينتهي في ${end}`, periods: ['ص', 'م'] },
+  en: { resume: 'Resume from 5:30', restart: 'Start over', play: 'Play', back: 'Back', left: (left: string, end: string) => `${left} left · Ends at ${end}`, periods: ['AM', 'PM'] },
+  ar: { resume: 'استئناف من 5:30', restart: 'ابدأ من البداية', play: 'تشغيل', back: 'رجوع', left: (left: string, end: string) => `المتبقي ${left} · ينتهي في ${end}`, periods: ['ص', 'م'] },
 } as const;
 
 /** The marks and isolates the i18n runtime puts around a message's arguments (core's `isolateText`). */

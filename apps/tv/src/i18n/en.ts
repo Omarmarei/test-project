@@ -59,16 +59,20 @@ export const EN = {
   'guide.open': 'Guide',
   'guide.title': 'Guide',
   // The programme details (RELAY step 24a): a dialog over the guide.
-  'details.archive': 'From the start',
+  // (Step 96c, V2: "from the beginning" has one name, the player's `player.startOver`; V3: the
+  // mapping button asks what it fixes, the page keeps its title `mapping.title`.)
+  'details.archive': 'Start over',
   'details.watch': 'Watch the channel',
   'details.close': 'Close',
-  'details.mapping': 'Guide channel',
+  'details.mapping': 'Wrong guide?',
   'details.length': '{n, plural, one {# minute} other {# minutes}}',
   'details.noDescription': 'No description',
   'details.failed': "Couldn't read the details.",
-  // "Remind me" on a programme to come (step 68b1; "Reminder set" once it has one: OK takes it out), and the cap's line (`MAX_REMINDERS`).
+  // "Remind me" on a programme to come (step 68b1); once it has one, the "Reminder set" line and
+  // the button "Remove reminder" (step 96c, V4: OK takes it out); the cap's line (`MAX_REMINDERS`).
   'details.remind': 'Remind me',
   'details.reminded': 'Reminder set',
+  'details.unremind': 'Remove reminder',
   'details.remindersFull': '{n, plural, one {You have # reminder. Remove it to add another.} other {You have # reminders. Remove one to add another.}}',
   // A reminder's alert (step 68b1): its title, then what is on where and when.
   'reminder.soon': 'Starting in 1 minute',
@@ -85,7 +89,7 @@ export const EN = {
   // Badges.
   'badge.live': 'LIVE',
   'badge.new': 'NEW',
-  'badge.catchUp': 'Catch-up',
+  'badge.catchUp': 'Replay',
   'badge.expires': '{days, plural, =0 {Expires today} one {Expires in # day} other {Expires in # days}}',
 
   // Dialogs.
@@ -321,7 +325,7 @@ export const EN = {
   'movie.play': 'Play',
   // A movie left part way (RELAY step 26d): {time} is where it was left, as 12:34 or 1:02:03.
   'movie.resume': 'Resume from {time}',
-  'movie.restart': 'Play from the start',
+  'movie.restart': 'Start over',
   'movie.back': 'Back',
   'movie.reading': "Reading the movie's details",
   'movie.failed': "Couldn't read more about this movie.",
@@ -469,7 +473,7 @@ export const EN = {
   // Pause on live (RELAY step 66d): how far a catch-up of the channel's programme on air is behind live (the seek bar's end), and the hint when
   // a channel without catch-up plays on live after a pause.
   'player.behind': '{n, plural, one {# min behind live} other {# min behind live}}',
-  'player.liveAgain': 'This channel has no catch-up: back to live',
+  'player.liveAgain': 'This channel has no replay: back to live',
   // Rewind on live (RELAY step 66e): the info bar's button at the end of a catch-up's seek bar, while it came from live: the channel live again.
   'player.goLive': 'Go live',
   // Catch-up from live (RELAY step 66f): the provider refused the minutes asked for, and a minute further back: the channel plays live.
