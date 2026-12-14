@@ -130,7 +130,8 @@ test.describe('rewind on live, and "Go live" (RELAY step 66e)', () => {
       await expect(seek).toHaveAttribute('data-behind', /^[1-9]\d*$/);
       expect(stripIsolates((await page.getByTestId('player-aired').textContent()) ?? '')).toContain(tag === 'ar' ? 'متأخر عن البث المباشر' : 'min behind live');
 
-      // "Go live" at the end of the seek bar's row (right in English, left in Arabic); the row of five below it.
+      // "Go live" at the end of the seek bar's row, by the live end of the timeline: at the right in both
+      // languages (step 96o1, W9; it sat at the left in Arabic, beside 0:00); the row of five below it.
       const button = page.getByTestId('player-go-live');
       await expect(button).toBeVisible();
       expect(stripIsolates((await button.textContent()) ?? '')).toBe(words['player.goLive']);
@@ -140,8 +141,13 @@ test.describe('rewind on live, and "Go live" (RELAY step 66e)', () => {
       const bar = await edges(page, '[data-testid=player-seek]');
       const row = await edges(page, '.player__actions');
       const box = await edges(page, '[data-testid=player-bar]');
-      if (dir === 'ltr') expect(slot.left).toBeGreaterThanOrEqual(bar.right);
-      else expect(slot.right).toBeLessThanOrEqual(bar.left);
+      expect(slot.left).toBeGreaterThanOrEqual(bar.right);
+      // "… min behind live" after the timeline's live end, the Paused mark (when shown) before its start.
+      const aired = await edges(page, '[data-testid=player-aired]');
+      const length = await edges(page, '[data-testid=player-seek] .player__length');
+      const elapsed = await edges(page, '[data-testid=player-seek] .player__elapsed');
+      expect(aired.left).toBeGreaterThanOrEqual(length.right);
+      expect(elapsed.left).toBeLessThan(length.left);
       expect(slot.top).toBeLessThan(bar.bottom);
       expect(slot.bottom).toBeGreaterThan(bar.top);
       expect(slot.bottom).toBeLessThanOrEqual(row.top);

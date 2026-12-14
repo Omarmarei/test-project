@@ -452,7 +452,19 @@ html[data-preview='on'] .player-stage {
  * The timeline (elapsed, bar, length) is a `dir="ltr"` island, as video timelines are in every
  * language: its margins are the same on both sides, so mirroring changes nothing in it. Its
  * focus ring is a border that is always there, as a button's.
+ *
+ * In Arabic the row around it runs left to right too (step 96o1, W9): the paused mark by 0:00,
+ * "… behind live" and "Go live" by the live end, on the right. The texts keep the page's direction;
+ * only the order of the boxes is fixed. So the rows are reversed under an Arabic page, and their
+ * side margins are marked `rtl:ignore`: mirrored, they would land on the wrong side of a reversed
+ * row.
  */
+/* rtl:ignore */
+[dir='rtl'] .player__seek,
+[dir='rtl'] .player__seek-row {
+  flex-direction: row-reverse;
+}
+
 .player__seek {
   display: flex;
   align-items: center;
@@ -470,6 +482,7 @@ html[data-preview='on'] .player-stage {
   color: var(--color-on-focus);
 }
 
+/* rtl:ignore */
 .player__seek .z-badge {
   flex: none;
   margin-right: var(--space-5);
@@ -513,6 +526,7 @@ html[data-preview='on'] .player-stage {
   line-height: var(--line-height-label);
 }
 
+/* rtl:ignore */
 .player__aired {
   flex: none;
   margin-left: var(--space-5);
@@ -537,6 +551,7 @@ html[data-preview='on'] .player-stage {
   margin-top: 0;
 }
 
+/* rtl:ignore */
 .player__seek-row .z-button {
   flex: none;
   margin-left: var(--space-5);

@@ -159,13 +159,13 @@ test.describe("a catch-up's seek bar (RELAY step 25d)", () => {
       expect((await nextAnswer(asked)).start).toBe((before.start + 8) * 60);
       await expect(page.getByTestId('player-elapsed')).toHaveText('8:00');
 
-      // The timeline runs left to right in both languages; the time it aired sits on the language's end.
+      // The timeline runs left to right in both languages, and the time it aired sits after its end, on the
+      // right, in Arabic too (step 96o1, W9: it sat at the left there, beside the elapsed time).
       const parts = await readSeek(page);
       expect(parts.inside).toBe(true);
       expect(parts.lefts[0]!).toBeLessThan(parts.lefts[1]!);
       expect(parts.lefts[1]!).toBeLessThan(parts.lefts[2]!);
-      if (dir === 'ltr') expect(parts.lefts[3]!).toBeGreaterThan(parts.lefts[2]!);
-      else expect(parts.lefts[3]!).toBeLessThan(parts.lefts[0]!);
+      expect(parts.lefts[3]!).toBeGreaterThan(parts.lefts[2]!);
       expect(Number.parseFloat(parts.fill)).toBeCloseTo(800 / length, 0);
       await page.screenshot({ path: path.join(SHOTS, `guide-catchup-seek-${locale}.png`), animations: 'disabled' });
 
