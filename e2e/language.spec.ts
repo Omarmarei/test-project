@@ -175,7 +175,8 @@ for (const { locale, lang } of [
       await switchFrom(remote, lang, other, `settings-language-${lang}`);
       expect(await text(page, '[data-testid=settings] .settings__title')).toBe(WORDS[other]['settings.title']);
       expect(await text(page, '[data-testid=settings-language] .settings__name')).toBe(WORDS[other]['settings.language']);
-      expect(await text(page, '[data-testid=settings-parental] .settings__name')).toBe(WORDS[other]['settings.parental']);
+      // (A row in view: "Player", in "Watching" with "Language" since step 96d.)
+      expect(await text(page, '[data-testid=settings-player] .settings__name')).toBe(WORDS[other]['settings.player']);
       // The profile keeps it.
       await expect.poll(() => storedLanguage(page)).toBe(other);
     });

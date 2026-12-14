@@ -33,7 +33,7 @@ import type { PrayerHost, PrayerPage } from './prayer-page';
 import { PRAYER_REMOVE_SCREEN, PRAYER_SCREEN, PRAYER_TIME_SCREEN, createPrayerPage } from './prayer-page';
 import { APPEARANCE_SCREEN, PLAYER_ACCESS_SCREEN, PLAYER_SETTINGS_SCREEN, createPlayerSettings } from './player-settings';
 import type { SettingsItem } from './settings-items';
-import { SETTINGS_ITEMS } from './settings-items';
+import { settingsOrder } from './settings-items';
 import { LOGIN_SCREEN } from './source-login';
 import type { SourceLoginOptions, SourcesEngine, SourcesList, SourcesOptions } from './sources-state';
 import { SOURCE_MENU, SOURCE_REMOVE, SOURCES_SCREEN, createSourcesList } from './sources-state';
@@ -50,7 +50,7 @@ import type { TelemetrySwitch, TelemetrySwitchOptions } from './telemetry-switch
 import { createTelemetrySwitch } from './telemetry-switch';
 import type { UnmatchedEngine, UnmatchedList } from './unmatched-state';
 import { createUnmatchedList } from './unmatched-state';
-import { SETTINGS_VISIBLE } from './settings-window';
+import { settingsVisible } from './settings-window';
 
 /**
  * The settings screen (RELAY step 22b2): opened by the live screen's header "Settings" button,
@@ -212,7 +212,7 @@ export interface Settings {
   readonly prayer: PrayerPage | null;
   /** "Trusted phones" (step 79a2), when the app gives its engine for it. */
   readonly helpers: HelpersPage | null;
-  /** The settings screen's rows, as at the last opening (step 72b: "Licence" while `licenceListed`): `SETTINGS_ITEMS`, "Backup" only with its page, "Usage and crash reports" only with its switch, "Send a report to support" only with its send, "Check the connection" only with its options, "Parental control" only with the pad, "Player" and "Appearance" (step 82b) only with the player's values, "Language" only with the switch, "Reminders" only with main's reminders, "Phone remote" only with its host (step 78a1), "Trusted phones" only with its engine (step 79a2), "Who's watching?" only with main's switch (step 81c3). */
+  /** The settings screen's rows, as at the last opening (step 72b: "Licence" while `licenceListed`, on top in the trial or the lock, step 96d): `settingsOrder` of `SETTINGS_ITEMS`, "Backup" only with its page, "Usage and crash reports" only with its switch, "Send a report to support" only with its send, "Check the connection" only with its options, "Parental control" only with the pad, "Player" and "Appearance" (step 82b) only with the player's values, "Language" only with the switch, "Reminders" only with main's reminders, "Phone remote" only with its host (step 78a1), "Trusted phones" only with its engine (step 79a2), "Who's watching?" only with main's switch (step 81c3). */
   readonly items: readonly SettingsItem[];
   /**
    * The settings list's screen as last opened (step 72b): the live screen paints the list under
@@ -302,10 +302,12 @@ export function createSettings(options: SettingsOptions): Settings {
   const viewers = options.viewers;
   const viewerList = options.viewerList;
   // The rows: worked out at each opening ("Licence" follows the licence's state, step 72b).
-  const listed = (): SettingsItem[] =>
-    SETTINGS_ITEMS.filter(
+  // In the trial or the lock "Licence" is on top (step 96d, T3).
+  const listed = (): SettingsItem[] => {
+    const view = licence === undefined ? null : licence.view.peek();
+    return settingsOrder(
       (item) =>
-        (item !== 'licence' || (licence !== undefined && licenceListed(licence.view.peek()))) &&
+        (item !== 'licence' || licenceListed(view)) &&
         (item !== 'backup' || backup !== null) &&
         (item !== 'telemetry' || telemetry !== null) &&
         (item !== 'report' || report !== null) &&
@@ -321,14 +323,16 @@ export function createSettings(options: SettingsOptions): Settings {
         (item !== 'helpers' || helpers !== null) &&
         (item !== 'viewers' || viewers !== undefined) &&
         (item !== 'viewerList' || viewerList !== undefined),
+      view !== null && (view.state === 'trial' || view.state === 'locked'),
     );
+  };
   let items = listed();
   let list: Screen | null = null;
   const open = (): void => {
     items = listed();
     list = nav.push({
       id: 'settings',
-      zones: [{ kind: 'list', id: 'items', axis: 'vertical', count: items.length, visible: SETTINGS_VISIBLE }],
+      zones: [{ kind: 'list', id: 'items', axis: 'vertical', count: items.length, visible: settingsVisible(items) }],
       onSelect: (focus) => {
         const item = items[focus.index];
         if (item === 'guides') guides.open();

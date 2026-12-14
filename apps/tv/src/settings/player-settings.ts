@@ -60,11 +60,11 @@ export const PLAYER_ACCESS_SCREEN = 'player-access';
 /** Settings › "Appearance"'s page (step 82b), over the settings list. */
 export const APPEARANCE_SCREEN = 'appearance';
 
-/** "Accessibility"'s rows (step 43's, on their own page since step 55). */
-export type PlayerAccessRow = 'captionBg' | 'captionColor' | 'largeText';
-export const PLAYER_ACCESS_ROWS: readonly PlayerAccessRow[] = ['captionBg', 'captionColor', 'largeText'];
+/** "Accessibility"'s rows (step 43's, on their own page since step 55): the subtitles' look; "Larger text" is Appearance's alone since step 96d (G6). */
+export type PlayerAccessRow = 'captionBg' | 'captionColor';
+export const PLAYER_ACCESS_ROWS: readonly PlayerAccessRow[] = ['captionBg', 'captionColor'];
 
-/** "Appearance"'s rows (step 82b): the theme, "Larger text" (Accessibility's too), then the live list's density (step 82c2) and logos (step 82c3), the live screen's view (step 82d), and the guide's density (step 82e). */
+/** "Appearance"'s rows (step 82b): the theme, "Larger text" (its one place since step 96d), then the live list's density (step 82c2) and logos (step 82c3), the live screen's view (step 82d), and the guide's density (step 82e). */
 export type AppearanceRow = 'theme' | 'largeText' | 'density' | 'logos' | 'view' | 'guideDensity';
 export const APPEARANCE_ROWS: readonly AppearanceRow[] = ['theme', 'largeText', 'density', 'logos', 'view', 'guideDensity'];
 

@@ -70,17 +70,24 @@ function rowClass(item: ItemBinding): string {
 /** The list's rows' words. */
 export function aboutRowText(i18n: AppI18n, row: (typeof ABOUT_ROWS)[number]): { name: string; hint: string } {
   const chrome = textOf(i18n).chrome;
-  if (row === 'info') return { name: local(i18n, chrome.about), hint: local(i18n, chrome.aboutLine) };
+  // The first row's own TV words (step 96d, G6): the list's title already says "About Lablo".
+  if (row === 'info') return { name: i18n.t('about.infoRow'), hint: local(i18n, chrome.aboutLine) };
   return row === 'terms' ? { name: local(i18n, chrome.terms), hint: local(i18n, chrome.termsHint) } : { name: local(i18n, chrome.privacy), hint: local(i18n, chrome.privacyHint) };
 }
 
-/** The list as drawn, hook-free. */
-export function AboutListView({ i18n, item }: { i18n: AppI18n; item: (index: number) => ItemBinding }) {
+/** The list as drawn, hook-free: the version at its header's end (step 96d, G6), when the app has one. */
+export function AboutListView({ i18n, item, version = null }: { i18n: AppI18n; item: (index: number) => ItemBinding; version?: string | null }) {
   const { t } = i18n;
   return (
     <div class="settings__page" data-testid="about">
       <header class="settings__header">
         <h1 class="settings__title">{t('settings.about')}</h1>
+        {version === null ? null : (
+          // One text, so the pseudo-locale wraps it whole (numbers joined by dots keep their order in Arabic).
+          <span class="settings__end" data-testid="about-version-line">
+            {t('about.versionLine', { version })}
+          </span>
+        )}
       </header>
       <div class="settings__items" role="menu" data-count={ABOUT_ROWS.length}>
         {ABOUT_ROWS.map((row, n) => {
@@ -174,9 +181,9 @@ export function AboutDocView({ i18n, doc, page, pages, button }: { i18n: AppI18n
   );
 }
 
-export function AboutListPage({ i18n, binding }: { i18n: AppI18n; binding: FocusBinding }) {
+export function AboutListPage({ i18n, binding, page }: { i18n: AppI18n; binding: FocusBinding; page: AboutPage }) {
   const zone = useZone(binding, binding.nav.top, 'rows');
-  return <AboutListView i18n={i18n} item={(i) => zone.item(i)} />;
+  return <AboutListView i18n={i18n} item={(i) => zone.item(i)} version={page.version} />;
 }
 
 export function AboutInfoPage({ i18n, binding, page }: { i18n: AppI18n; binding: FocusBinding; page: AboutPage }) {

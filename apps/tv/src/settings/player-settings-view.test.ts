@@ -129,11 +129,11 @@ describe('Settings › "Player" as drawn (RELAY step 38d3)', () => {
     expect(playerRowText(ar, 'preview', { ...START, preview: false }).value).toBe('متوقفة');
   });
 
-  it('names the caption box and colour and "Larger text" (step 43), in English and Arabic', () => {
-    expect(playerRowText(en, 'captionBg', START)).toMatchObject({ name: 'Caption background', value: 'Dark' });
+  it('names the subtitle box and colour (step 96d: "subtitle", G6) and "Larger text" (step 43), in English and Arabic', () => {
+    expect(playerRowText(en, 'captionBg', START)).toMatchObject({ name: 'Subtitle background', value: 'Dark' });
     expect(playerRowText(en, 'captionBg', { ...START, captionBg: 'solid' }).value).toBe('Solid');
     expect(playerRowText(en, 'captionBg', { ...START, captionBg: 'none' }).value).toBe('None');
-    expect(playerRowText(en, 'captionColor', { ...START, captionColor: 'yellow' })).toMatchObject({ name: 'Caption colour', value: 'Yellow' });
+    expect(playerRowText(en, 'captionColor', { ...START, captionColor: 'yellow' })).toMatchObject({ name: 'Subtitle colour', value: 'Yellow' });
     expect(playerRowText(en, 'largeText', START)).toMatchObject({ name: 'Larger text', value: 'Off' });
     expect(playerRowText(en, 'largeText', { ...START, largeText: true }).value).toBe('On');
     expect(playerRowText(ar, 'captionBg', START).name).toBe('خلفية الترجمة');
@@ -220,35 +220,32 @@ describe('Settings › "Player" as drawn (RELAY step 38d3)', () => {
     const row = byTestId(root, 'player-settings-access')[0];
     expect(propsOf(row)).toMatchObject({ class: 'settings__row is-focused', role: 'menuitem', 'data-state': 'focused' });
     expect(propsOf(row)['data-value']).toBeUndefined();
-    expect(textOf(row)).toBe('AccessibilityCaption background and colour, and larger text');
+    expect(textOf(row)).toBe('AccessibilitySubtitle background and colour (Larger text is in Appearance)');
     // Step 43's rows are not on this page any more.
     for (const name of ['captionBg', 'captionColor', 'largeText']) expect(byTestId(root, `player-settings-${name}`)).toEqual([]);
     const arabic = PlayerSettingsView({ i18n: ar, page: page(START), item: () => idle, top: 3 });
-    expect(textOf(byTestId(arabic, 'player-settings-access')[0])).toBe('إمكانية الوصولخلفية الترجمة ولونها، والنص الأكبر');
+    expect(textOf(byTestId(arabic, 'player-settings-access')[0])).toBe('إمكانية الوصولخلفية الترجمة ولونها (النص الأكبر في المظهر)');
   });
 
-  it('draws "Accessibility"\'s page: its title and step 43\'s three rows with their values, in English and Arabic (step 55)', () => {
+  it('draws "Accessibility"\'s page: its title and step 43\'s two subtitle rows with their values ("Larger text" is Appearance\'s since step 96d), in English and Arabic (step 55)', () => {
     const asked: number[] = [];
     const root = PlayerAccessView({ i18n: en, page: page({ ...START, captionBg: 'solid', captionColor: 'cyan', largeText: true }), item: (i) => (asked.push(i), i === 1 ? focused : idle) });
-    expect(asked).toEqual([0, 1, 2]);
+    expect(asked).toEqual([0, 1]);
     expect(byTestId(root, 'player-access')).toHaveLength(1);
     expect(byTestId(root, 'player-settings')).toEqual([]);
     expect(textOf(walk(root).find((v) => propsOf(v)['class'] === 'settings__title'))).toBe('Accessibility');
-    expect(walk(root).find((v) => propsOf(v)['role'] === 'menu')?.props).toMatchObject({ 'data-top': 0, 'data-count': 3 });
-    const rows = ['captionBg', 'captionColor', 'largeText'].map((name) => byTestId(root, `player-settings-${name}`)[0]);
-    expect(rows.map((r) => propsOf(r)['data-value'])).toEqual(['solid', 'cyan', 'on']);
-    expect(rows.map((r) => propsOf(r)['data-state'])).toEqual(['idle', 'focused', 'idle']);
+    expect(walk(root).find((v) => propsOf(v)['role'] === 'menu')?.props).toMatchObject({ 'data-top': 0, 'data-count': 2 });
+    expect(byTestId(root, 'player-settings-largeText')).toEqual([]);
+    const rows = ['captionBg', 'captionColor'].map((name) => byTestId(root, `player-settings-${name}`)[0]);
+    expect(rows.map((r) => propsOf(r)['data-value'])).toEqual(['solid', 'cyan']);
+    expect(rows.map((r) => propsOf(r)['data-state'])).toEqual(['idle', 'focused']);
     expect(propsOf(rows[1])['class']).toBe('settings__row settings__switch is-focused');
-    expect(rows.map((r) => textOf(r))).toEqual([
-      'Caption backgroundSolidThe box behind subtitles: a dark tint, none, or solid black',
-      'Caption colourCyanThe colour of the subtitle text',
-      'Larger textOnMakes every text about a quarter bigger, in the whole app',
-    ]);
+    expect(rows.map((r) => textOf(r))).toEqual(['Subtitle backgroundSolidThe box behind subtitles: a dark tint, none, or solid black', 'Subtitle colourCyanThe colour of the subtitle text']);
     expect(textOf(byTestId(root, 'player-settings-captionColor-value')[0])).toBe('Cyan');
     const arabic = PlayerAccessView({ i18n: ar, page: page(START), item: () => idle });
     expect(textOf(walk(arabic).find((v) => propsOf(v)['class'] === 'settings__title'))).toBe('إمكانية الوصول');
-    expect(['captionBg', 'captionColor', 'largeText'].map((name) => propsOf(byTestId(arabic, `player-settings-${name}`)[0])['data-value'])).toEqual(['dark', 'white', 'off']);
-    expect(textOf(byTestId(arabic, 'player-settings-largeText-value')[0])).toBe('متوقفة');
+    expect(['captionBg', 'captionColor'].map((name) => propsOf(byTestId(arabic, `player-settings-${name}`)[0])['data-value'])).toEqual(['dark', 'white']);
+    expect(byTestId(arabic, 'player-settings-largeText')).toEqual([]);
   });
 
   it('names the theme (step 82b) and its four values, in English and Arabic', () => {

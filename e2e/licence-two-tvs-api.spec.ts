@@ -19,7 +19,7 @@ import { startApiFront } from './api-front';
 import { doc } from './config-server';
 import { leaks } from './no-plaintext';
 import { addXtreamAndWatch, settled } from './onboard';
-import { openSettings, settingsRow, toSettingsRow } from './settings-rows';
+import { openSettings, toSettingsRow, goSettingsRow } from './settings-rows';
 import type { Tv } from './two-tvs';
 import { checkNow, focus, licence, makeCode, openTvs, removeRow, secondContext, sendTo, shownLinkCode, text, tvOn, tvRows } from './two-tvs';
 
@@ -375,7 +375,7 @@ test('a TV on a code whose One covers another TV: the Licence page, the Buy scre
       await asTrial(b.page, Date.now() - 60_000, states);
       expect(await checkNow(b.page)).toMatchObject({ state: 'locked', reason: 'over', seats: 2, code: { kind: 'one', ones: 1 } });
       // Settings stays open under a lock; Back out of it meets the card.
-      await b.remote.go('BACK', settingsRow('licence'));
+      await goSettingsRow(b.remote, 'BACK', 'licence');
       await b.remote.press('BACK');
       await expect.poll(() => focus(b.page), { timeout: 15_000 }).toBe('licence-lock/actions/0');
       await expect(b.page.getByTestId('licence-lock')).toHaveAttribute('data-reason', 'over');

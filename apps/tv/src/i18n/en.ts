@@ -384,7 +384,7 @@ export const EN = {
   // Switching viewer (RELAY step 81c3): Settings' row (its name and line) and the live header's button, with more than one viewer.
   'viewers.switch': "Who's watching?",
   // Settings › "Viewers" (RELAY step 81d1): the row (its name and line), and the page's title in startup.js.
-  'settings.viewerList': 'Viewers',
+  'settings.viewerList': 'Profiles',
   // The licence (RELAY step 72b): the live header's countdown. Its other words are licence.js's (en-licence.ts, step 74a1).
   'licence.chip': '{n, plural, one {# day left} other {# days left}}',
   'guides.title': 'TV guides',

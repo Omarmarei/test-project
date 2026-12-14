@@ -29,13 +29,20 @@ export function languageNames(): VNode[] {
   ));
 }
 
-/** The dialog as drawn, hook-free: its title and line in the screen's language, then a button per language under its own name. */
+/** The mark on the screen's language (step 96d, C14), as the guide offset chooser draws it. */
+const CHECK = (
+  <svg viewBox="0 0 24 24" aria-hidden="true" data-testid="language-dialog-check">
+    <path d="M9 16.2 4.8 12l-1.4 1.4L9 19 21 7l-1.4-1.4z" />
+  </svg>
+);
+
+/** The dialog as drawn, hook-free: its title and line in the screen's language, then a button per language under its own name, the screen's own marked. */
 export function LanguageDialogView({ i18n, languages, item }: { i18n: AppI18n; languages: readonly Language[]; item: (index: number) => ItemBinding }) {
   const { t } = i18n;
   return (
     <Dialog title={t('settings.language')} message={t('settings.languageBody')} testId="language-dialog">
       {languages.map((language, i) => (
-        <Button key={language} label={LANGUAGE_NAMES[language]} lang={language} {...item(i)} testId={`language-dialog-${language}`} />
+        <Button key={language} label={LANGUAGE_NAMES[language]} lang={language} {...(language === i18n.locale.language ? { icon: CHECK } : {})} {...item(i)} testId={`language-dialog-${language}`} />
       ))}
     </Dialog>
   );

@@ -31,8 +31,8 @@ import { SETTINGS_FIRST, SETTINGS_SHOWN, fromSettingsRow, settingsRow, toSetting
 const SHOTS = path.resolve(import.meta.dirname, '../artifacts/screenshots');
 const PIN = '2468';
 const NEW_PIN = '1357';
-/** The settings rows in view (the app's `SETTINGS_VISIBLE`). */
-const IN_VIEW = 7;
+/** The settings rows in view with their section headings (the app's `settingsVisible` of these rows, step 96d). */
+const IN_VIEW = 6;
 const ADULT = catalog.live.find((c) => c.adult)!;
 const ADULT_GROUP = catalog.liveCategories.find((c) => c.id === ADULT.categoryId)!.name;
 /** The rail's groups by default: every one with channels but the adult one, which is the last. */
@@ -113,7 +113,7 @@ for (const { locale, tag } of [
     await settled(live);
     const screen = page.getByTestId('settings-screen');
 
-    await test.step('the settings list scrolls to its last row, seven in view; then "Parental control"', async () => {
+    await test.step('the settings list scrolls to its last row, six in view; then "Parental control"', async () => {
       // (No locking config here: "Licence" doesn't show, step 72b.)
       const firstRow = SETTINGS_SHOWN[0]!;
       const lastRow = SETTINGS_SHOWN[SETTINGS_SHOWN.length - 1]!;

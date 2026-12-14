@@ -353,7 +353,7 @@ describe('WhoView (RELAY step 81c2)', () => {
       ['grown', 'adult'],
     ]);
     expect(tiles.map((t) => textOf(byClass(t, 'who__circle')))).toEqual(['Q', 'K', '3']);
-    expect(tiles.map((t) => stripIsolates(textOf(byClass(t, 'who__name'))))).toEqual(['Quill', 'Kid', 'Viewer 3']);
+    expect(tiles.map((t) => stripIsolates(textOf(byClass(t, 'who__name'))))).toEqual(['Quill', 'Kid', 'Profile 3']);
     expect(tiles.map((t) => textOf(byClass(t, 'who__kids')))).toEqual(['', 'Kids', '']);
     // A name of the user's own is never translated, and reads in its own direction.
     expect(byClass(tiles[0], 'who__name')[0]!.props).toMatchObject({ dir: 'auto', translate: false });
@@ -364,7 +364,8 @@ describe('WhoView (RELAY step 81c2)', () => {
     const view = WhoView({ who: s.who, i18n: appI18n('ar-SA'), item: () => ITEM, focus: { screen: WHO_SCREEN, zone: WHO_ZONE, index: 0 } });
     expect(textOf(byTestId(view, 'who-title')[0])).toBe('من يشاهد؟');
     const third = byTestId(view, 'who-2')[0]!;
-    expect(stripIsolates(textOf(byClass(third, 'who__name')))).toBe(`المشاهد ${appI18n('ar-SA').number(3)}`);
+    // Step 96d (question 5): "Profile", not "viewer".
+    expect(stripIsolates(textOf(byClass(third, 'who__name')))).toBe(`الملف ${appI18n('ar-SA').number(3)}`);
     expect(textOf(byClass(byTestId(view, 'who-1')[0], 'who__kids'))).toBe('أطفال');
   });
 

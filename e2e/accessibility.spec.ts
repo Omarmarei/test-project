@@ -15,12 +15,12 @@ import { openSettings, settingsRow, toSettingsRow } from './settings-rows';
  * RELAY step 43 on the mock's panel, in English and Arabic, on "Accessibility"'s page since step 55
  * (Settings › "Player"'s last row opens it; the arrows move nothing on that row; Back comes back
  * to it):
- * - "Caption background" (Dark, None, Solid) and "Caption colour" (White, Yellow, Cyan, Green):
+ * - "Subtitle background" (Dark, None, Solid) and "Subtitle colour" (White, Yellow, Cyan, Green):
  *   the words, the value as stored, kept in the profile's `player.options` (nothing for the
  *   defaults);
- * - "Larger text": `<html data-large-text="on">`, kept as `largeText: 'on'`, still on after a
- *   restart; with it on the page, the live screen and Settings' list stay inside the safe area and
- *   no row's text spills out of its box.
+ * - "Larger text", on Appearance alone since step 96d (G6): `<html data-large-text="on">`, kept as
+ *   `largeText: 'on'`, still on after a restart; with it on the page, the live screen and Settings'
+ *   list stay inside the safe area and no row's text spills out of its box.
  */
 const SHOTS = path.resolve(import.meta.dirname, '../artifacts/screenshots');
 const SAFE = { left: 96, top: 54, right: 1824, bottom: 1026 };
@@ -104,7 +104,7 @@ for (const { locale, tag } of [
     };
     const row = (name: string): Locator => page.getByTestId(`player-settings-${name}`);
 
-    await test.step('"Accessibility" last in Settings › "Player"; its page holds the three rows: defaults, nothing kept', async () => {
+    await test.step('"Accessibility" last in Settings › "Player"; its page holds the two subtitle rows: defaults, nothing kept', async () => {
       await toPlayer();
       for (let i = 1; i <= 9; i += 1) await remote.go('DOWN', `player-settings/rows/${i}`);
       await expect(page.locator('[data-testid=player-settings] [role=menu]')).toHaveAttribute('data-count', '10');
@@ -125,10 +125,10 @@ for (const { locale, tag } of [
       await expectInSafeArea(row('captionBg'));
       await remote.go('DOWN', 'player-access/rows/1');
       await expect(row('captionColor')).toHaveAttribute('data-value', 'white');
-      await remote.go('DOWN', 'player-access/rows/2');
-      await expect(row('largeText')).toHaveAttribute('data-value', 'off');
-      expect(await text(page, '[data-testid=player-settings-largeText-value]')).toBe(words['playerSettings.off']);
-      await expectInSafeArea(row('largeText'));
+      expect(await text(page, '[data-testid=player-settings-captionColor] .settings__name')).toBe(words['playerSettings.captionColor']);
+      // Step 96d (G6): two rows; "Larger text" is Appearance's alone.
+      await expect(page.locator('[data-testid=player-access] [role=menu]')).toHaveAttribute('data-count', '2');
+      await expect(row('largeText')).toHaveCount(0);
       expect(await spilled(page, '[data-testid=player-access]')).toEqual([]);
       await page.screenshot({ path: path.join(SHOTS, `access-page-${tag}.png`), animations: 'disabled' });
       await expect.poll(() => storedOptions(page)).toBeNull();
@@ -158,14 +158,25 @@ for (const { locale, tag } of [
       await expect.poll(() => storedOptions(page)).toEqual({ captionColor: 'yellow', captionBg: 'none' });
     });
 
-    await test.step('"Larger text": the root marked, kept, and its page, Player, Settings and the live screen still fit', async () => {
-      await remote.go('DOWN', 'player-access/rows/1');
-      await remote.go('DOWN', 'player-access/rows/2');
+    await test.step('"Larger text" from Appearance (step 96d): the root marked, kept, and Accessibility, Player, Settings and the live screen still fit', async () => {
+      await remote.go('BACK', 'player-settings/rows/9');
+      await remote.go('BACK', settingsRow('player'));
+      await remote.go('DOWN', settingsRow('appearance'));
+      await remote.go('OK', 'appearance/rows/0');
+      await remote.go('DOWN', 'appearance/rows/1');
+      await expect(row('largeText')).toHaveAttribute('data-value', 'off');
+      expect(await text(page, '[data-testid=player-settings-largeText-value]')).toBe(words['playerSettings.off']);
       await remote.press('OK');
       await expect(row('largeText')).toHaveAttribute('data-value', 'on');
       await expect(page.locator('html')).toHaveAttribute('data-large-text', 'on');
       await expect.poll(() => storedOptions(page)).toEqual({ captionColor: 'yellow', captionBg: 'none', largeText: 'on' });
-      for (const name of ['captionBg', 'captionColor', 'largeText']) await expectInSafeArea(row(name));
+      await expectInSafeArea(row('largeText'));
+      await remote.go('BACK', settingsRow('appearance'));
+      await remote.go('UP', settingsRow('player'));
+      await remote.go('OK', 'player-settings/rows/0');
+      for (let i = 1; i <= 9; i += 1) await remote.go('DOWN', `player-settings/rows/${i}`);
+      await remote.go('OK', 'player-access/rows/0');
+      for (const name of ['captionBg', 'captionColor']) await expectInSafeArea(row(name));
       expect(await spilled(page, '[data-testid=player-access]')).toEqual([]);
       await page.screenshot({ path: path.join(SHOTS, `large-text-access-page-${tag}.png`), animations: 'disabled' });
       await remote.go('BACK', 'player-settings/rows/9');

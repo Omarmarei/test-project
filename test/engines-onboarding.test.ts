@@ -14,7 +14,7 @@ import { readScreen } from '../apps/tv/src/data/params';
 import { AR } from '../apps/tv/src/i18n/ar';
 import { EN } from '../apps/tv/src/i18n/en';
 import { FORM_FIELDS, checkForm } from '../apps/tv/src/onboarding/form';
-import { SETTINGS_ITEMS } from '../apps/tv/src/settings/settings-items';
+import { settingsOrder } from '../apps/tv/src/settings/settings-items';
 import { NEVER_ONLINE_TRIAL_DAYS } from '../packages/data/src/config-policy';
 import { DB_NAME, STORE } from '../packages/data/src/schema';
 import { buildTizenKeyMap } from '../packages/platform-tizen/src/keys';
@@ -365,7 +365,8 @@ describe('the movies screen of the old-engine harness (RELAY step 26b)', () => {
 
 describe('Settings › "Prayer times" and the city picker in the old-engine harness (RELAY step 69e1w)', () => {
   it('goes down to the "Prayer times" row by its place in the settings', () => {
-    expect(SETTINGS_PRAYER).toBe(SETTINGS_ITEMS.indexOf('prayer'));
+    // Step 96d: the sections, "Licence" on top in the built app's trial, one viewer.
+    expect(SETTINGS_PRAYER).toBe(settingsOrder((item) => item !== 'viewers', true).indexOf('prayer'));
     // The settings open on their first row (step 35e), and Back on the page puts the focus back on its row.
     expect(settingsSteps('en', 'tizen').find((s) => s.id === 'prayer-close')?.expect).toMatchObject({ screen: 'settings', zone: 'items', index: SETTINGS_PRAYER });
   });

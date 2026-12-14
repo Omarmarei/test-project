@@ -145,7 +145,13 @@ describe('the about views', () => {
   it('draws the list with the name and the line of each row, in both languages', () => {
     const view = AboutListView({ i18n: en, item: () => idle });
     expect(byTestId(view, 'about')).toHaveLength(1);
-    expect(textOf(byTestId(view, 'about-row-info')[0])).toBe('About LabloThe version, what Lablo is, the terms and the privacy policy');
+    // Step 96d (G6): the first row's own words (the title says "About Lablo"), and no version line without a version.
+    expect(textOf(byTestId(view, 'about-row-info')[0])).toBe('Version and what Lablo isThe version, what Lablo is, the terms and the privacy policy');
+    expect(byTestId(view, 'about-version-line')).toHaveLength(0);
+    const versioned = AboutListView({ i18n: en, item: () => idle, version: '1.2.3' });
+    expect(textOf(byTestId(versioned, 'about-version-line')[0])).toBe('Version 1.2.3');
+    expect(textOf(byTestId(AboutListView({ i18n: ar, item: () => idle, version: '1.2.3' }), 'about-version-line')[0])).toBe('الإصدار 1.2.3');
+    expect(aboutRowText(ar, 'info').name).toBe('الإصدار وما هو لابلو');
     expect(textOf(byTestId(view, 'about-row-terms')[0])).toBe('Terms of useWhat you may and may not do with Lablo');
     expect(textOf(byTestId(view, 'about-row-privacy')[0])).toBe('Privacy policyWhat stays on your TV, what is sent, and for how long');
     expect(aboutRowText(ar, 'terms').name).toBe('شروط الاستخدام');
@@ -404,7 +410,8 @@ describe("the about pages in the page's language (RELAY step 84e1: each language
     expect(textOf(byTestId(view, 'about-heading')[0])).toBe('');
     expect(textOf(byTestId(view, 'about-page-of')[0])).toBe('');
     expect(setup().page.pages('terms')).toBe(0);
-    expect(aboutRowText(en, 'info')).toEqual({ name: '', hint: '' });
+    // (The first row's name is the TV catalog's own since step 96d, G6: no legal text needed for it.)
+    expect(aboutRowText(en, 'info')).toEqual({ name: 'Version and what Lablo is', hint: '' });
     expect(legalText('en').lang).toBe('en');
   });
 });

@@ -95,7 +95,7 @@ for (const { locale, tag } of [
     const live = await addXtreamAndWatch(remote, { host, username: U, password: P }, `locale=${locale}`);
     await settled(live);
 
-    await test.step('the row, between "Viewers" and "Appearance" (step 82b)', async () => {
+    await test.step('the row, first in "Watching" above "Appearance" (steps 82b, 96d)', async () => {
       await openSettings(remote, next);
       await toSettingsRow(remote, 'player');
       if (words !== null) {

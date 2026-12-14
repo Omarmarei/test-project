@@ -1095,10 +1095,11 @@ describe('the settings screen', () => {
       platform: { textKey: () => null, onSoftKeyboard: () => () => undefined },
       backup: { engine: backupEngine as unknown as BackupPageEngine, host },
     });
-    expect(settings.items).toEqual(['sources', 'guides', 'groups', 'channels', 'backup', 'help', 'about']);
+    // Step 96d: "Backup" in "This TV", after "Help and support".
+    expect(settings.items).toEqual(['sources', 'guides', 'groups', 'channels', 'help', 'backup', 'about']);
     settings.open();
     expect((t.nav.top.zone('items') as { count: number }).count).toBe(7);
-    await t.press('DOWN', 'DOWN', 'DOWN', 'DOWN', 'OK');
+    await t.press('DOWN', 'DOWN', 'DOWN', 'DOWN', 'DOWN', 'OK');
     expect(t.at()).toBe('backup · switch 0');
     expect(settings.backup!.screen.value).toBe(t.nav.top);
     expect(backupEngine.backupStatus).toHaveBeenCalledTimes(1);
@@ -1133,7 +1134,8 @@ describe('the settings screen', () => {
       platform: { textKey: () => null, onSoftKeyboard: () => () => undefined },
       telemetry: { engine: switchEngine, setOn },
     });
-    expect(settings.items).toEqual(['sources', 'guides', 'groups', 'channels', 'telemetry', 'help', 'about']);
+    // Step 96d: in "This TV", after "Help and support".
+    expect(settings.items).toEqual(['sources', 'guides', 'groups', 'channels', 'help', 'telemetry', 'about']);
     expect(settings.telemetry).not.toBeNull();
     expect(switchEngine.profile).not.toHaveBeenCalled();
     settings.open();
@@ -1141,12 +1143,12 @@ describe('the settings screen', () => {
     expect((t.nav.top.zone('items') as { count: number }).count).toBe(7);
     await flush();
     expect(settings.telemetry!.value.value).toBe(true);
-    await t.press('DOWN', 'DOWN', 'DOWN', 'DOWN');
-    expect(t.at()).toBe('settings · items 4');
+    await t.press('DOWN', 'DOWN', 'DOWN', 'DOWN', 'DOWN');
+    expect(t.at()).toBe('settings · items 5');
     await t.press('OK');
     await flush();
     // Switched in place: no screen of its own.
-    expect(t.at()).toBe('settings · items 4');
+    expect(t.at()).toBe('settings · items 5');
     expect(switchEngine.editProfile).toHaveBeenCalledWith({ kind: 'telemetry', on: false });
     expect(setOn).toHaveBeenCalledWith(false);
     expect(settings.telemetry!.value.value).toBe(false);
@@ -1171,8 +1173,9 @@ describe('the settings screen', () => {
       backup: { engine: {} as unknown as BackupPageEngine, host: { schedule: { held: signal(false), last: signal(null) } } as unknown as BackupPageHost },
       telemetry: { engine: switchEngine, setOn },
     });
-    expect(both.items).toEqual(['sources', 'guides', 'groups', 'channels', 'backup', 'telemetry', 'help', 'about']);
-    expect(SETTINGS_ITEMS).toEqual(['sources', 'guides', 'groups', 'channels', 'reminders', 'follows', 'prayer', 'parental', 'viewerList', 'player', 'appearance', 'language', 'remote', 'helpers', 'backup', 'telemetry', 'connection', 'report', 'help', 'about', 'licence', 'viewers']);
+    expect(both.items).toEqual(['sources', 'guides', 'groups', 'channels', 'help', 'backup', 'telemetry', 'about']);
+    // Step 96d (G1): six sections, "Who's watching?" under the profiles, "Licence" in "This TV".
+    expect(SETTINGS_ITEMS).toEqual(['sources', 'guides', 'groups', 'channels', 'player', 'appearance', 'language', 'viewerList', 'viewers', 'parental', 'reminders', 'follows', 'prayer', 'remote', 'helpers', 'help', 'connection', 'report', 'backup', 'telemetry', 'licence', 'about']);
     both.dispose();
   });
 
@@ -1209,24 +1212,24 @@ describe('the settings screen', () => {
     expect(createSettings({ nav: t.nav, engine: t.engine, refreshNow: t.refresh.refreshNow, offsetChanged: t.offsetChanged, platform }).items).toEqual(['sources', 'guides', 'groups', 'channels', 'help', 'about']);
   });
 
-  it('lists "Who’s watching?" (step 81c3) last with main’s switch, after "Licence": OK asks main to switch', async () => {
+  it('lists "Who’s watching?" (step 81c3) in "Family" with main’s switch (step 96d), "Licence" on top in the trial: OK asks main to switch', async () => {
     const t = setup();
     const platform = { textKey: () => null, onSoftKeyboard: () => () => undefined };
     const open = vi.fn();
     const remote = vi.fn();
     const view = signal<LicenceView | null>({ state: 'trial', ends: 1, reason: null, seats: 0, household: false, ahead: 0 });
     const settings = createSettings({ nav: t.nav, engine: t.engine, refreshNow: t.refresh.refreshNow, offsetChanged: t.offsetChanged, platform, remote: { open: remote }, licence: { view, open: vi.fn() }, viewers: { open } });
-    expect(settings.items).toEqual(['sources', 'guides', 'groups', 'channels', 'remote', 'help', 'about', 'licence', 'viewers']);
+    expect(settings.items).toEqual(['licence', 'sources', 'guides', 'groups', 'channels', 'viewers', 'remote', 'help', 'about']);
     settings.open();
-    for (let i = 0; i < 8; i += 1) await t.press('DOWN');
-    expect(t.at()).toBe('settings · items 8');
+    for (let i = 0; i < 5; i += 1) await t.press('DOWN');
+    expect(t.at()).toBe('settings · items 5');
     await t.press('OK');
     expect(open).toHaveBeenCalledTimes(1);
     expect(remote).not.toHaveBeenCalled();
     settings.dispose();
     // Without it, no row; the others where they were.
     const without = createSettings({ nav: t.nav, engine: t.engine, refreshNow: t.refresh.refreshNow, offsetChanged: t.offsetChanged, platform, remote: { open: remote }, licence: { view, open: vi.fn() } });
-    expect(without.items).toEqual(['sources', 'guides', 'groups', 'channels', 'remote', 'help', 'about', 'licence']);
+    expect(without.items).toEqual(['licence', 'sources', 'guides', 'groups', 'channels', 'remote', 'help', 'about']);
     without.dispose();
   });
 
@@ -1268,11 +1271,12 @@ describe('the settings screen', () => {
       pad: { ask: vi.fn(), choose: vi.fn() },
       reminders,
     });
-    expect(settings.items).toEqual(['sources', 'guides', 'groups', 'channels', 'reminders', 'parental', 'help', 'about']);
+    // Step 96d: "Reminders" in "Extras", after "Family"'s parental control.
+    expect(settings.items).toEqual(['sources', 'guides', 'groups', 'channels', 'parental', 'reminders', 'help', 'about']);
     expect(settings.reminders).not.toBeNull();
     settings.open();
-    for (let i = 0; i < 4; i += 1) await t.press('DOWN');
-    expect(t.at()).toBe('settings · items 4');
+    for (let i = 0; i < 5; i += 1) await t.press('DOWN');
+    expect(t.at()).toBe('settings · items 5');
     await t.press('OK');
     expect(t.nav.top.id).toBe(REMINDERS_SCREEN);
     expect(settings.reminders!.screen.value).toBe(t.nav.top);
@@ -1280,11 +1284,11 @@ describe('the settings screen', () => {
     // (The fake engine finds no channel: no row.)
     expect(settings.reminders!.status.value).toBe('ready');
     await t.press('BACK');
-    expect(t.at()).toBe('settings · items 4');
+    expect(t.at()).toBe('settings · items 5');
     settings.dispose();
     // Disposed with the settings: it opens no more.
     settings.reminders!.open();
-    expect(t.at()).toBe('settings · items 4');
+    expect(t.at()).toBe('settings · items 5');
     // Without them: no row, no page.
     const fewer = createSettings({
       nav: t.nav,
@@ -1341,7 +1345,7 @@ describe('the settings screen', () => {
     expect(hosted.follows!.details).not.toBeNull();
   });
 
-  it('lists "Licence" last while the licence is a trial, a licence or locked (step 72b), worked out at each opening; OK opens main\'s page', async () => {
+  it('lists "Licence" while the licence is a trial, a licence or locked (step 72b), on top in the trial or the lock and in "This TV" once bought (step 96d, T3), worked out at each opening; OK opens main\'s page', async () => {
     const t = setup();
     const platform = { textKey: () => null, onSoftKeyboard: () => () => undefined };
     const without = createSettings({ nav: t.nav, engine: t.engine, refreshNow: t.refresh.refreshNow, offsetChanged: t.offsetChanged, platform });
@@ -1356,24 +1360,25 @@ describe('the settings screen', () => {
     expect(settings.items).not.toContain('licence');
     expect(settings.list).toBeNull();
     settings.open();
-    expect(settings.items).toEqual(['sources', 'guides', 'groups', 'channels', 'help', 'about', 'licence']);
+    // The trial: on top, the settings open on it.
+    expect(settings.items).toEqual(['licence', 'sources', 'guides', 'groups', 'channels', 'help', 'about']);
     expect((t.nav.top.zone('items') as { count: number }).count).toBe(7);
     // The list's own screen, which the live screen paints under licence.js's loading screen.
     expect(settings.list).toBe(t.nav.top);
-    for (let i = 0; i < 6; i += 1) await t.press('DOWN');
-    expect(t.at()).toBe('settings · items 6');
+    expect(t.at()).toBe('settings · items 0');
     await t.press('OK');
     expect(open).toHaveBeenCalledTimes(1);
     await t.press('BACK');
-    for (const [state, listed] of [
-      ['licensed', true],
-      ['locked', true],
-      ['exempt', false],
-      ['trial', true],
+    for (const [state, at] of [
+      ['licensed', 5],
+      ['locked', 0],
+      ['exempt', -1],
+      ['trial', 0],
     ] as const) {
       view.value = { state, ends: null, reason: state === 'locked' ? 'over' : null, seats: 0, household: false, ahead: 0 };
       settings.open();
-      expect(settings.items.indexOf('licence') !== -1, state).toBe(listed);
+      const listed = at !== -1;
+      expect(settings.items.indexOf('licence'), state).toBe(at);
       expect((t.nav.top.zone('items') as { count: number }).count).toBe(listed ? 7 : 6);
       await t.press('BACK');
     }
@@ -1421,11 +1426,13 @@ describe('the settings screen', () => {
       report: { send: vi.fn() },
       pad,
     });
-    expect(settings.items).toEqual(['sources', 'guides', 'groups', 'channels', 'parental', 'backup', 'telemetry', 'report', 'help', 'about']);
+    // Step 96d: "Help and support" before "This TV".
+    expect(settings.items).toEqual(['sources', 'guides', 'groups', 'channels', 'parental', 'help', 'report', 'backup', 'telemetry', 'about']);
     expect(settings.parental).not.toBeNull();
     expect(SETTINGS_VISIBLE).toBe(7);
     settings.open();
-    expect(t.nav.top.zone('items')).toMatchObject({ count: 10, visible: 7 });
+    // Four sections in ten rows, "Family" a single row: five rows and their headings fit (settingsVisible, step 96d).
+    expect(t.nav.top.zone('items')).toMatchObject({ count: 10, visible: 5 });
     for (let i = 0; i < 4; i += 1) await t.press('DOWN');
     expect(t.at()).toBe('settings · items 4');
     expect(t.nav.top.position('items').top).toBe(0);
@@ -1434,9 +1441,9 @@ describe('the settings screen', () => {
     expect(settings.parental!.screen.value).toBe(t.nav.top);
     await t.press('BACK');
     expect(t.at()).toBe('settings · items 4');
-    // The eighth row is out of view until the focus reaches it: the list scrolls by one.
-    for (let i = 0; i < 3; i += 1) await t.press('DOWN');
-    expect(t.at()).toBe('settings · items 7');
+    // The sixth row is out of view until the focus reaches it: the list scrolls by one.
+    await t.press('DOWN');
+    expect(t.at()).toBe('settings · items 5');
     expect(t.nav.top.position('items').top).toBe(1);
     settings.dispose();
   });
@@ -1456,22 +1463,23 @@ describe('the settings screen', () => {
       pad: { ask: vi.fn(), choose: vi.fn() },
       language,
     });
-    expect(settings.items).toEqual(['sources', 'guides', 'groups', 'channels', 'parental', 'language', 'backup', 'telemetry', 'report', 'help', 'about']);
+    // Step 96d: "Language" in "Watching", before "Family".
+    expect(settings.items).toEqual(['sources', 'guides', 'groups', 'channels', 'language', 'parental', 'help', 'report', 'backup', 'telemetry', 'about']);
     expect(settings.language).not.toBeNull();
     settings.open();
-    expect(t.nav.top.zone('items')).toMatchObject({ count: 11, visible: 7 });
-    for (let i = 0; i < 5; i += 1) await t.press('DOWN');
-    expect(t.at()).toBe('settings · items 5');
+    expect(t.nav.top.zone('items')).toMatchObject({ count: 11, visible: 5 });
+    for (let i = 0; i < 4; i += 1) await t.press('DOWN');
+    expect(t.at()).toBe('settings · items 4');
     await t.press('OK');
     expect(t.at()).toBe('language · languages 1');
     expect(settings.language!.under.value?.id).toBe('settings');
     await t.press('BACK');
-    expect(t.at()).toBe('settings · items 5');
+    expect(t.at()).toBe('settings · items 4');
     expect(language.set).not.toHaveBeenCalled();
     // OK on English (left of Arabic in this left-to-right test): closed on the row, then main switches.
     await t.press('OK', 'LEFT', 'OK');
     expect(language.set).toHaveBeenCalledWith('en');
-    expect(t.at()).toBe('settings · items 5');
+    expect(t.at()).toBe('settings · items 4');
     settings.dispose();
 
     // Without the pad: after "Channels".
@@ -1487,7 +1495,7 @@ describe('the settings screen', () => {
     fewer.dispose();
   });
 
-  it('lists "Player" (step 38d3) and "Appearance" (step 82b) between "Parental control" and "Language" with main’s values: OK opens each page on them, Back returns to the row', async () => {
+  it('lists "Player" (step 38d3) and "Appearance" (step 82b) before "Language" in "Watching" (step 96d) with main’s values: OK opens each page on them, Back returns to the row', async () => {
     const t = setup();
     const calls: string[] = [];
     const player = {
@@ -1531,13 +1539,13 @@ describe('the settings screen', () => {
       language: { current: vi.fn(() => 'en' as const), set: vi.fn() },
       player,
     });
-    expect(settings.items).toEqual(['sources', 'guides', 'groups', 'channels', 'parental', 'player', 'appearance', 'language', 'backup', 'telemetry', 'report', 'help', 'about']);
+    expect(settings.items).toEqual(['sources', 'guides', 'groups', 'channels', 'player', 'appearance', 'language', 'parental', 'help', 'report', 'backup', 'telemetry', 'about']);
     settings.open();
-    expect(t.nav.top.zone('items')).toMatchObject({ count: 13, visible: 7 });
+    expect(t.nav.top.zone('items')).toMatchObject({ count: 13, visible: 5 });
     // Nothing read before the page opens (its modes make the player's controller).
     expect(calls).toEqual([]);
-    for (let i = 0; i < 5; i += 1) await t.press('DOWN');
-    expect(t.at()).toBe('settings · items 5');
+    for (let i = 0; i < 4; i += 1) await t.press('DOWN');
+    expect(t.at()).toBe('settings · items 4');
     await t.press('OK');
     expect(t.at()).toBe('player-settings · rows 0');
     // The modes first, then the values.
@@ -1546,14 +1554,14 @@ describe('the settings screen', () => {
     expect([page.audio.value, page.subtitles.value, page.size.value, page.picture.value, page.clock.value, page.still.value, page.buffer.value, page.preview.value]).toEqual(['ar', null, 'l', 'stretch', true, 2, 'stable', false]);
     expect(page.modes.value).toEqual(['fit', 'stretch', '4:3']);
     await t.press('BACK');
-    expect(t.at()).toBe('settings · items 5');
+    expect(t.at()).toBe('settings · items 4');
     // "Appearance" (step 82b), the next row: its page on the values read again (no modes), Back returns to its row.
     await t.press('DOWN', 'OK');
     expect(t.at()).toBe('appearance · rows 0');
     expect(calls).toEqual(['modes', 'values', 'values']);
     expect([page.theme.value, page.largeText.value]).toEqual(['light', false]);
     await t.press('BACK');
-    expect(t.at()).toBe('settings · items 6');
+    expect(t.at()).toBe('settings · items 5');
     // Without main's values: neither row, "Language" after "Parental control".
     const fewer = createSettings({
       nav: t.nav,
@@ -1565,12 +1573,12 @@ describe('the settings screen', () => {
       language: { current: vi.fn(() => 'en' as const), set: vi.fn() },
     });
     expect(fewer.player).toBeNull();
-    expect(fewer.items).toEqual(['sources', 'guides', 'groups', 'channels', 'parental', 'language', 'help', 'about']);
+    expect(fewer.items).toEqual(['sources', 'guides', 'groups', 'channels', 'language', 'parental', 'help', 'about']);
     settings.dispose();
     fewer.dispose();
   });
 
-  it('lists "Send a report to support" (step 33d2) last: OK sends in place, and each opening clears its answer', async () => {
+  it('lists "Send a report to support" (step 33d2) after "Help" (step 96d): OK sends in place, and each opening clears its answer', async () => {
     const t = setup();
     const sends: ((result: DiagSendResult) => void)[] = [];
     const send = vi.fn(() => new Promise<DiagSendResult>((resolve) => sends.push(resolve)));
@@ -1582,13 +1590,14 @@ describe('the settings screen', () => {
       platform: { textKey: () => null, onSoftKeyboard: () => () => undefined },
       report: { send },
     });
-    expect(settings.items).toEqual(['sources', 'guides', 'groups', 'channels', 'report', 'help', 'about']);
+    // Step 96d: in "Help and support", after "Help".
+    expect(settings.items).toEqual(['sources', 'guides', 'groups', 'channels', 'help', 'report', 'about']);
     settings.open();
-    await t.press('DOWN', 'DOWN', 'DOWN', 'DOWN');
-    expect(t.at()).toBe('settings · items 4');
+    await t.press('DOWN', 'DOWN', 'DOWN', 'DOWN', 'DOWN');
+    expect(t.at()).toBe('settings · items 5');
     await t.press('OK');
     // In place: no screen of its own.
-    expect(t.at()).toBe('settings · items 4');
+    expect(t.at()).toBe('settings · items 5');
     expect(send).toHaveBeenCalledTimes(1);
     expect(settings.report!.state.value).toEqual({ state: 'sending' });
     // "Help" (step 40c) shows the support code the row gives, when it gives one.
@@ -1597,14 +1606,14 @@ describe('the settings screen', () => {
     await flush();
     expect(settings.report!.state.value).toEqual({ state: 'sent', code: 'K7M2Q9' });
     expect(settings.help.supportCode()).toBe('K7M2Q9');
-    // "Help" is the row after it: OK opens its list of topics, Back returns to the row.
-    await t.press('DOWN');
-    expect(t.at()).toBe('settings · items 5');
+    // "Help" is the row before it: OK opens its list of topics, Back returns to the row.
+    await t.press('UP');
+    expect(t.at()).toBe('settings · items 4');
     await t.press('OK');
     expect(t.at()).toBe('help · topics 0');
     await t.press('BACK');
-    expect(t.at()).toBe('settings · items 5');
-    await t.press('UP');
+    expect(t.at()).toBe('settings · items 4');
+    await t.press('DOWN');
     // The code stays while the settings are open; the next opening clears it.
     await t.press('BACK');
     settings.open();
@@ -1625,7 +1634,8 @@ describe('the settings screen', () => {
       offsetChanged: t.offsetChanged,
       platform: { textKey: () => null, onSoftKeyboard: () => () => undefined },
     });
-    expect(SETTINGS_ITEMS).toEqual(['sources', 'guides', 'groups', 'channels', 'reminders', 'follows', 'prayer', 'parental', 'viewerList', 'player', 'appearance', 'language', 'remote', 'helpers', 'backup', 'telemetry', 'connection', 'report', 'help', 'about', 'licence', 'viewers']);
+    // Step 96d (G1): in sections.
+    expect(SETTINGS_ITEMS).toEqual(['sources', 'guides', 'groups', 'channels', 'player', 'appearance', 'language', 'viewerList', 'viewers', 'parental', 'reminders', 'follows', 'prayer', 'remote', 'helpers', 'help', 'connection', 'report', 'backup', 'telemetry', 'licence', 'about']);
     expect(SETTINGS_SCREENS).toEqual(['settings', 'guides', 'guide-menu', 'guide-offset', 'guide-matches', 'guide-add', 'unmatched', 'guide-map', 'sources', 'pair', 'source-login', 'source-menu', 'source-remove', 'source-add', 'backup', 'backup-confirm', 'groups', 'group-menu', 'group-rename', 'group-delete', 'group-channels', 'group-channel-menu', 'channels', 'channel-edit', 'channel-rename', 'channel-number', 'reminders', 'reminder-menu', 'follows', 'follow-add', 'follow', 'follow-programme', 'prayer-times', 'prayer-time', 'prayer-remove', 'parental', 'locked-groups', 'pin-pick', 'pin-check', 'pin-none', 'player-settings', 'player-access', 'appearance', 'language', 'connection-check', 'test-stream', 'help', 'help-topic', 'about', 'about-info', 'about-doc', 'helpers', 'helper-remove']);
     // Without a backup page (step 32d2b) there is no "Backup" row, nor without a switch "Usage and crash reports" (step 33b3).
     expect(settings.backup).toBeNull();

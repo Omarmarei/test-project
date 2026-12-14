@@ -12,7 +12,7 @@ import { addXtreamAndWatch, settled, trackErrors } from './onboard';
 import { chips, setHidden, toLastEntry, typePin } from './parental-steps';
 import { pinFields, restartWith } from './profile-edit';
 import { RemoteDriver } from './remote-driver';
-import { SETTINGS_SHOWN, openSettings } from './settings-rows';
+import { SETTINGS_SHOWN, openSettings, shownSettingsRows, toSettingsRow } from './settings-rows';
 import { misfits } from './text-fit';
 
 /**
@@ -126,11 +126,12 @@ for (const { locale, tag } of [
   /** Towards the reading end: LEFT in Arabic. */
   const next = ar ? 'LEFT' : 'RIGHT';
 
-  /** From the first row of the settings just opened: DOWN to the last, "Who's watching?" (Licence hidden). */
+  /** From the first row of the settings just opened: DOWN to "Who's watching?", the row under "Profiles" (step 96d; Licence hidden). */
   async function toViewersRow(page: Page, remote: RemoteDriver): Promise<void> {
-    const rows = SETTINGS_SHOWN.length + 1;
-    await expect(page.locator('.settings__items')).toHaveAttribute('data-count', String(rows));
-    for (let i = 1; i < rows; i += 1) await remote.go('DOWN', `settings/items/${i}`);
+    await expect(page.locator('.settings__items')).toHaveAttribute('data-count', String(SETTINGS_SHOWN.length + 1));
+    const rows = await shownSettingsRows(remote);
+    expect(rows.indexOf('viewers')).toBe(rows.indexOf('viewerList') + 1);
+    await toSettingsRow(remote, 'viewers');
     await expect(page.getByTestId('settings-viewers')).toHaveAttribute('data-state', 'focused');
   }
 
@@ -197,7 +198,7 @@ for (const { locale, tag } of [
       await expect(page.getByTestId('live-who')).toHaveCount(1);
     });
 
-    await test.step('Settings ends with "Who’s watching?", every word in its box: OK starts again, Back on the picker keeps Zed', async () => {
+    await test.step('Settings has "Who’s watching?" under "Profiles", every word in its box: OK starts again, Back on the picker keeps Zed', async () => {
       await openSettings(remote, next);
       await toViewersRow(page, remote);
       expect(stripIsolates((await page.getByTestId('settings-viewers').textContent()) ?? '')).toBe(`${words['viewers.switch']}${words['settings.viewersHint']}`);

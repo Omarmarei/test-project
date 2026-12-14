@@ -22,7 +22,7 @@ import { englishLegal } from '../packages/protocol/src/legal-en';
 import { spanishLegal } from '../packages/protocol/src/legal-es';
 import { frenchLegal } from '../packages/protocol/src/legal-fr';
 import { RemoteDriver } from './remote-driver';
-import { SETTINGS_FIRST, settingsRow, toSettingsRow } from './settings-rows';
+import { SETTINGS_FIRST, goSettingsRow, toSettingsRow } from './settings-rows';
 
 /**
  * Boots the built TV bundles (pnpm build:tv) from file://, the way a packaged TV app loads,
@@ -340,7 +340,8 @@ for (const platform of ['tizen', 'webos'] as const) {
     await toSettingsRow(remote, 'language');
     await remote.go('OK', 'language/languages/0');
     await remote.go('RIGHT', 'language/languages/1');
-    await remote.go('OK', settingsRow('language'));
+    // (The built app counts the trial: "Licence" is on top, step 96d.)
+    await goSettingsRow(remote, 'OK', 'language');
     await expect(page.getByTestId('settings-screen')).toHaveAttribute('data-language', 'ar');
     await expect(page.locator('html')).toHaveAttribute('dir', 'rtl');
     // The Arabic catalog came by a script tag of its own (step 61d: ar.js), gone once in.

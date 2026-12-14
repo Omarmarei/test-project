@@ -20,7 +20,7 @@ import { FAKE_SAMSUNG_ITEMS, addInvoices, installSamsungBilling, samsungRecord }
 import { leaks } from './no-plaintext';
 import { addXtreamAndWatch, settled, trackErrors } from './onboard';
 import { RemoteDriver } from './remote-driver';
-import { openSettings, settingsRow, toSettingsRow } from './settings-rows';
+import { openSettings, toSettingsRow, goSettingsRow } from './settings-rows';
 
 /**
  * RELAY step 76a3: Samsung's store against the real `POST /v1/licence/samsung` (`next start` with
@@ -167,7 +167,7 @@ for (const { locale, tag, given, country } of [
       };
       /** From Settings › Licence back to the live list. */
       const toLive = async (): Promise<void> => {
-        await remote.go('BACK', settingsRow('licence'));
+        await goSettingsRow(remote, 'BACK', 'licence');
         await remote.press('BACK');
         await expect.poll(() => focus(page)).toMatch(/^live\//);
       };

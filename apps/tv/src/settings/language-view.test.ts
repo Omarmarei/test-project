@@ -76,6 +76,12 @@ describe('Settings › "Language" as drawn (RELAY step 38d2)', () => {
         ['language-dialog-ar', 'العربية', 'ar', 'focused'],
       ]);
     }
+    // Step 96d (C14): the screen's own language carries the check mark, the other none.
+    for (const [i18n, marked] of [[en, 'language-dialog-en'], [ar, 'language-dialog-ar']] as const) {
+      const dialog = LanguageDialogView({ i18n, languages: ['en', 'ar'], item: (i) => bindings[i]! });
+      const buttons = walk(propsOf(dialog).children).filter((v) => typeof propsOf(v)['testId'] === 'string');
+      expect(buttons.filter((b) => propsOf(b)['icon'] !== undefined).map((b) => propsOf(b)['testId'])).toEqual([marked]);
+    }
     expect(en.t('settings.languageBody')).toBe('Menus and buttons change at once. Channel and programme names stay as your provider sends them.');
     expect(ar.t('settings.language')).toBe('اللغة');
   });

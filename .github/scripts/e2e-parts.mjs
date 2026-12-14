@@ -73,6 +73,7 @@ export const PARTS = {
       'e2e/resume.spec.ts',
       'e2e/search-from.spec.ts',
       'e2e/search.spec.ts',
+      'e2e/settings-sections.spec.ts',
       'e2e/tv-bundle.spec.ts',
     ],
   },

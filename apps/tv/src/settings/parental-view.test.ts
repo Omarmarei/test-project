@@ -9,6 +9,7 @@ import { LockItem, ParentalView, lockLine, parentalText } from './ParentalPage';
 import { SettingsView, itemText } from './SettingsScreen';
 import type { SettingsItem } from './settings-state';
 import { SETTINGS_ITEMS } from './settings-state';
+import { settingsOrder } from './settings-items';
 
 /**
  * Settings' list window and "Parental control" as drawn (RELAY step 38c1): the seven rows in view
@@ -59,31 +60,66 @@ describe("the settings list's window (RELAY step 38c1)", () => {
       .map((v) => propsOf(v)['data-testid'])
       .filter((id): id is string => typeof id === 'string' && id.indexOf('settings-') === 0 && id.split('-').length === 2);
 
-  it('draws the seven rows from the top the focus engine gives, each with its own binding', () => {
+  // Step 96d (G1): the section headings drawn among the rows, and the chevrons while rows lie beyond the window.
+  const headingIds = (root: unknown): string[] =>
+    walk(root)
+      .map((v) => propsOf(v)['data-testid'])
+      .filter((id): id is string => typeof id === 'string' && id.indexOf('settings-section-') === 0);
+  const more = (root: unknown): string[] =>
+    walk(root)
+      .map((v) => propsOf(v)['data-testid'])
+      .filter((id): id is string => typeof id === 'string' && id.indexOf('settings-more-') === 0);
+
+  it('draws the six rows from the top the focus engine gives, in their sections, each with its own binding', () => {
     const list: readonly SettingsItem[] = SETTINGS_ITEMS;
     const asked: number[] = [];
     const first = SettingsView({ i18n: en, list, item: (i) => (asked.push(i), i === 0 ? focused : idle), telemetry: null });
-    expect(rowIds(first)).toEqual(['settings-sources', 'settings-guides', 'settings-groups', 'settings-channels', 'settings-reminders', 'settings-follows', 'settings-prayer']);
-    expect(asked).toEqual([0, 1, 2, 3, 4, 5, 6]);
-    expect(propsOf(walk(first).find((v) => propsOf(v)['role'] === 'menu'))).toMatchObject({ 'data-top': 0, 'data-count': 22 });
+    expect(rowIds(first)).toEqual(['settings-sources', 'settings-guides', 'settings-groups', 'settings-channels', 'settings-player', 'settings-appearance']);
+    expect(headingIds(first)).toEqual(['settings-section-channels', 'settings-section-watching']);
+    expect(textOf(byTestId(first, 'settings-section-watching')[0])).toBe('Watching');
+    expect(more(first)).toEqual(['settings-more-down']);
+    expect(asked).toEqual([0, 1, 2, 3, 4, 5]);
+    expect(propsOf(walk(first).find((v) => propsOf(v)['role'] === 'menu'))).toMatchObject({ 'data-top': 0, 'data-count': 22, 'data-items': SETTINGS_ITEMS.join(' ') });
+    // Each heading sits right above its section's first row.
+    const order = walk(first)
+      .map((v) => propsOf(v)['data-testid'])
+      .filter((id): id is string => typeof id === 'string' && id.indexOf('settings-') === 0 && id.indexOf('settings-more-') !== 0);
+    expect(order.slice(0, 2)).toEqual(['settings-section-channels', 'settings-sources']);
+    expect(order.indexOf('settings-section-watching')).toBe(order.indexOf('settings-player') - 1);
     asked.length = 0;
-    // The last window (step 72b: "Licence"; step 78a1: "Phone remote" after "Language"; step 79a2: "Trusted phones" after it; step 81c3: "Who's watching?" last; step 81d1: "Viewers" after "Parental control"; step 82b: twenty-two rows, "Appearance" after "Player").
-    const last = SettingsView({ i18n: en, list, item: (i) => (asked.push(i), idle), telemetry: null, top: 15 });
-    expect(rowIds(last)).toEqual(['settings-telemetry', 'settings-connection', 'settings-report', 'settings-help', 'settings-about', 'settings-licence', 'settings-viewers']);
-    expect(asked).toEqual([15, 16, 17, 18, 19, 20, 21]);
-    expect(textOf(byTestId(last, 'settings-viewers')[0])).toBe("Who's watching?Switch to another viewer. Lablo starts again.");
-    const middle = SettingsView({ i18n: en, list, item: (i) => (asked.push(i), idle), telemetry: null, top: 8 });
-    expect(rowIds(middle)).toContain('settings-remote');
-    expect(rowIds(middle)[0]).toBe('settings-viewerList');
-    expect(textOf(byTestId(middle, 'settings-viewerList')[0])).toBe('ViewersAdd a viewer, or change a name or a colour');
-    expect(rowIds(middle).slice(1, 4)).toEqual(['settings-player', 'settings-appearance', 'settings-language']);
-    expect(textOf(byTestId(middle, 'settings-appearance')[0])).toBe('AppearanceTheme, larger text, density, logos and channel view');
-    expect(textOf(byTestId(middle, 'settings-remote')[0])).toBe('Phone remoteUse your phone as a remote for this TV');
-    expect(textOf(byTestId(middle, 'settings-helpers')[0])).toBe('Trusted phonesPhones that can help with Lablo on this TV from anywhere');
+    // The last window: "Help and support" kept in sight above its rows from the window's top, then "This TV" with "Licence" (bought: no longer on top) and "About".
+    const last = SettingsView({ i18n: en, list, item: (i) => (asked.push(i), idle), telemetry: null, top: 16 });
+    expect(rowIds(last)).toEqual(['settings-connection', 'settings-report', 'settings-backup', 'settings-telemetry', 'settings-licence', 'settings-about']);
+    expect(headingIds(last)).toEqual(['settings-section-help', 'settings-section-tv']);
+    expect(more(last)).toEqual(['settings-more-up']);
+    expect(asked).toEqual([16, 17, 18, 19, 20, 21]);
+    const middle = SettingsView({ i18n: en, list, item: (i) => (asked.push(i), idle), telemetry: null, top: 7 });
+    expect(rowIds(middle)).toEqual(['settings-viewerList', 'settings-viewers', 'settings-parental', 'settings-reminders', 'settings-follows', 'settings-prayer']);
+    expect(headingIds(middle)).toEqual(['settings-section-family', 'settings-section-extras']);
+    expect(more(middle)).toEqual(['settings-more-up', 'settings-more-down']);
+    expect(textOf(byTestId(middle, 'settings-viewers')[0])).toBe("Who's watching?Switch to another profile. Lablo starts again.");
+    expect(textOf(byTestId(middle, 'settings-viewerList')[0])).toBe('ProfilesAdd a profile, or change a name or a colour');
+    const extras = SettingsView({ i18n: en, list, item: () => idle, telemetry: null, top: 10 });
+    expect(rowIds(extras)).toEqual(['settings-reminders', 'settings-follows', 'settings-prayer', 'settings-remote', 'settings-helpers', 'settings-help']);
+    expect(textOf(byTestId(first, 'settings-appearance')[0])).toBe('AppearanceTheme, larger text, density, logos and channel view');
+    expect(textOf(byTestId(extras, 'settings-remote')[0])).toBe('Phone remoteUse your phone as a remote for this TV');
+    expect(textOf(byTestId(extras, 'settings-helpers')[0])).toBe('Trusted phonesPhones that can help with Lablo on this TV from anywhere');
     expect(textOf(byTestId(last, 'settings-licence')[0])).toBe('LicenceYour trial or licence, and the TVs on it');
     expect(textOf(byTestId(last, 'settings-connection')[0])).toBe('Check the connectionIs it the app or your provider?');
-    expect(textOf(byTestId(last, 'settings-help')[0])).toBe("HelpAdding a source, error codes, the remote's keys and support");
+    expect(textOf(byTestId(extras, 'settings-help')[0])).toBe("HelpAdding a source, error codes, the remote's keys and support");
     expect(textOf(byTestId(last, 'settings-about')[0])).toBe('About LabloThe version, the terms of use and the privacy policy');
+  });
+
+  it('draws "Licence" on top with no heading in the trial (step 96d, T3), and the headings in Arabic', () => {
+    const list = settingsOrder(() => true, true);
+    const root = SettingsView({ i18n: ar, list, item: () => idle, telemetry: null });
+    expect(rowIds(root).slice(0, 2)).toEqual(['settings-licence', 'settings-sources']);
+    expect(headingIds(root)).toEqual(['settings-section-channels', 'settings-section-watching']);
+    expect(textOf(byTestId(root, 'settings-section-channels')[0])).toBe('القنوات');
+    const order = walk(root)
+      .map((v) => propsOf(v)['data-testid'])
+      .filter((id): id is string => typeof id === 'string' && id.indexOf('settings-') === 0);
+    expect(order.slice(0, 3)).toEqual(['settings-licence', 'settings-section-channels', 'settings-sources']);
   });
 
   it('keeps a short list whole', () => {
@@ -95,7 +131,7 @@ describe("the settings list's window (RELAY step 38c1)", () => {
 
   it('names the row in Arabic', () => {
     expect(itemText(ar.t, 'parental')).toEqual({ name: 'الرقابة الأبوية', hint: 'رمزك السري، والمجموعات والقنوات التي يقفلها' });
-    expect(itemText(ar.t, 'player')).toEqual({ name: 'المشغّل', hint: 'لغة الصوت والترجمة، وشكل الترجمة، والصورة والساعة ومؤقّت النوم والتخزين المؤقت والنص الأكبر' });
+    expect(itemText(ar.t, 'player')).toEqual({ name: 'المشغّل', hint: 'لغة الصوت والترجمة، وشكل الترجمة، والصورة والساعة ومؤقّت النوم والتخزين المؤقت' });
     expect(itemText(ar.t, 'connection')).toEqual({ name: 'فحص الاتصال', hint: 'هل المشكلة في التطبيق أم لدى مزوّد الخدمة؟' });
     expect(itemText(ar.t, 'help')).toEqual({ name: 'المساعدة', hint: 'إضافة مصدر ورموز الأخطاء وأزرار جهاز التحكم والدعم' });
   });

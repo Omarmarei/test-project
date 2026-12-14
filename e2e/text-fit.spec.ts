@@ -23,7 +23,7 @@ import { restartWith } from './profile-edit';
 import { toRemindable } from './reminder-clock';
 import { RemoteDriver } from './remote-driver';
 import { chooseAll } from './search-steps';
-import { SETTINGS_FIRST, SETTINGS_ROWS, fromSettingsRow, openSettings, settingsRow, toSettingsRow } from './settings-rows';
+import { SETTINGS_FIRST, SETTINGS_ROWS, fromSettingsRow, openSettings, settingsRow, toSettingsRow, goSettingsRow } from './settings-rows';
 import type { Misfit } from './text-fit';
 import { misfits } from './text-fit';
 
@@ -282,14 +282,11 @@ for (const { locale, tag } of [
       });
 
       if (size === 'large') {
-        await test.step('"Larger text" on (Settings › Player › Accessibility), kept from here on', async () => {
+        await test.step('"Larger text" on (Settings › Appearance, its one place since step 96d), kept from here on', async () => {
           await openSettings(remote, next);
-          await toSettingsRow(remote, 'player');
-          await remote.go('OK', 'player-settings/rows/0');
-          for (let i = 1; i <= 9; i += 1) await remote.go('DOWN', `player-settings/rows/${i}`);
-          await remote.go('OK', 'player-access/rows/0');
-          await remote.go('DOWN', 'player-access/rows/1');
-          await remote.go('DOWN', 'player-access/rows/2');
+          await toSettingsRow(remote, 'appearance');
+          await remote.go('OK', 'appearance/rows/0');
+          await remote.go('DOWN', 'appearance/rows/1');
           await remote.press('OK');
           await expect(page.locator('html')).toHaveAttribute('data-large-text', 'on');
         });
@@ -685,7 +682,7 @@ for (const { locale, tag } of [
       });
 
       await test.step('every Settings row, Player and Accessibility, Sources\' row menu and add form', async () => {
-        // The licence's chip in the header's meta slot (step 72b), and "Licence" the last row.
+        // The licence's chip in the header's meta slot (step 72b), and "Licence" in "This TV" (bought, step 96d).
         await licensed();
         await expect(page.getByTestId('live-licence')).toBeVisible();
         await look('live-licence');
@@ -1046,7 +1043,7 @@ for (const { locale, tag } of [
             await expect(shown).toHaveAttribute('data-state', 'locked', { timeout: 15_000 });
             await expect(page.getByTestId('licence-elsewhere')).toBeVisible();
             await look('settings-licence-elsewhere');
-            await remote.go('BACK', settingsRow('licence'));
+            await goSettingsRow(remote, 'BACK', 'licence');
             await remote.press('BACK');
             await expect.poll(() => focus(page), { timeout: 10_000 }).toBe('licence-lock/actions/0');
             await look('licence-lock');
@@ -1193,19 +1190,19 @@ for (const { locale, tag } of [
             await look('licence-lock-blocked');
             await remote.go(next, 'licence-lock/actions/1');
             await remote.go('OK', SETTINGS_FIRST);
-            await fromSettingsRow(remote, SETTINGS_ROWS[0]!, 'licence');
+            await toSettingsRow(remote, 'licence');
             await remote.go('OK', 'licence/actions/0');
             await expect(page.getByTestId('licence')).toHaveAttribute('data-reason', 'blocked');
             await expect(page.getByTestId('licence-tv-id')).toBeVisible();
             await look('settings-licence-blocked');
-            await remote.go('BACK', settingsRow('licence'));
+            await goSettingsRow(remote, 'BACK', 'licence');
             await fromSettingsRow(remote, 'licence', 'about');
             await remote.go('OK', 'about/rows/0');
             await remote.go('OK', 'about-info/actions/0');
             await expect(page.getByTestId('about-tv-id')).toBeVisible();
             await look('settings-about-info');
             await remote.go('BACK', 'about/rows/0');
-            await remote.go('BACK', settingsRow('about'));
+            await goSettingsRow(remote, 'BACK', 'about');
             await remote.go('BACK', 'licence-lock/actions/1');
             await remote.go(tag === 'ar' ? 'RIGHT' : 'LEFT', 'licence-lock/actions/0');
             config.licence.next = { state: 'trial', trialEnds: Date.now() + 42 * 86_400_000 };

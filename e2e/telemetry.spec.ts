@@ -8,7 +8,7 @@ import type { ConfigServer } from './config-server';
 import { DIAG_STAND_IN_CODE, doc, startConfigServer } from './config-server';
 import { addM3uAndWatch, settled, startWatching, trackErrors, typeInto } from './onboard';
 import { RemoteDriver } from './remote-driver';
-import { SETTINGS_FIRST, settingsRow, toSettingsRow } from './settings-rows';
+import { SETTINGS_FIRST, fromSettingsRow, settingsRow, toSettingsRow } from './settings-rows';
 
 /**
  * Telemetry in the app (RELAY step 33b1), against the stand-in API on the test's config server
@@ -769,8 +769,8 @@ for (const [locale, language] of [
       await settled(root);
       await shoot(page, `report-settings-sent-${language}`);
 
-      // "Help" (step 40c), the row after it: its support topic shows the same code, left to right.
-      await remote.go('DOWN', settingsRow('help'));
+      // "Help" (step 40c), first in the same section (step 96d): its support topic shows the same code, left to right.
+      await fromSettingsRow(remote, 'report', 'help');
       await remote.go('OK', 'help/topics/0');
       for (let i = 1; i <= 6; i += 1) await remote.go('DOWN', `help/topics/${i}`);
       await remote.go('OK', 'help-topic/actions/0');
@@ -778,7 +778,7 @@ for (const [locale, language] of [
       await expect(page.getByTestId('help-code-value')).toHaveAttribute('dir', 'ltr');
       await remote.go('BACK', 'help/topics/6');
       await remote.go('BACK', settingsRow('help'));
-      await remote.go('UP', settingsRow('report'));
+      await fromSettingsRow(remote, 'help', 'report');
 
       // What the server read: the dev app's platform swapped for a TV's, as telemetry's stand-in does.
       expect(server.diag.posts).toHaveLength(2);

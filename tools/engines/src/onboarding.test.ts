@@ -398,6 +398,13 @@ describe('walkSteps', () => {
       'ArrowRight',
       'ArrowRight',
       'Enter',
+      // Step 96d: twelve rows down to "Prayer times" (the sections, "Licence" on top).
+      'ArrowDown',
+      'ArrowDown',
+      'ArrowDown',
+      'ArrowDown',
+      'ArrowDown',
+      'ArrowDown',
       'ArrowDown',
       'ArrowDown',
       'ArrowDown',
@@ -635,8 +642,9 @@ describe('settingsSteps (RELAY step 35e)', () => {
 
   it("goes along the header to its last button, OK, and Back with the TV's own key", () => {
     expect(HEADER_SETTINGS).toBe(5);
-    expect(SETTINGS_PRAYER).toBe(6);
-    const prayer = [40, 40, 40, 40, 40, 40, 13, 13, 13, 13, 13];
+    expect(SETTINGS_PRAYER).toBe(12);
+    // Step 96d: twelve rows down to "Prayer times" (the sections, "Licence" on top).
+    const prayer = [40, 40, 40, 40, 40, 40, 40, 40, 40, 40, 40, 40, 13, 13, 13, 13, 13];
     expect(codes('tizen')).toEqual([39, 39, 39, 39, 13, ...prayer, 10009, 10009]);
     expect(codes('webos')).toEqual([39, 39, 39, 39, 13, ...prayer, 461, 461]);
     expect(codes('webos', 'ar')).toEqual([37, 37, 37, 37, 13, ...prayer, 461, 461]);

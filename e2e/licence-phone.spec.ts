@@ -14,7 +14,7 @@ import type { ConfigServer } from './config-server';
 import { doc, startConfigServer } from './config-server';
 import { addXtreamAndWatch, settled, trackErrors } from './onboard';
 import { RemoteDriver } from './remote-driver';
-import { openSettings, settingsRow, toSettingsRow } from './settings-rows';
+import { openSettings, toSettingsRow, goSettingsRow } from './settings-rows';
 import { misfits } from './text-fit';
 
 /**
@@ -180,7 +180,7 @@ for (const { locale, tag } of [
       expect(await text(page, 'licence-bought-line')).toBe(words['licence.thanks']);
       expect(await licence(page)).toMatchObject({ state: 'licensed', ends: null, seats: 1, household: true });
       await page.screenshot({ path: path.join(SHOTS, `licence-phone-${tag}-thanks.png`) });
-      await remote.go('BACK', settingsRow('licence'));
+      await goSettingsRow(remote, 'BACK', 'licence');
     });
 
     // The website told the server; the TV posted no purchase.

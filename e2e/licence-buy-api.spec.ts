@@ -19,7 +19,7 @@ import { doc } from './config-server';
 import { leaks } from './no-plaintext';
 import { addXtreamAndWatch, settled, trackErrors } from './onboard';
 import { RemoteDriver } from './remote-driver';
-import { openSettings, settingsRow, toSettingsRow } from './settings-rows';
+import { openSettings, toSettingsRow, goSettingsRow } from './settings-rows';
 
 /**
  * RELAY step 74a3: the Buy screen against the real API (`next start` and `lablo_e2e`, through the
@@ -185,7 +185,7 @@ for (const { locale, tag } of [
         expect(view).toMatchObject({ state: 'licensed', seats: 0, household: false });
         expect(view!.ends! - Date.now()).toBeGreaterThan(360 * DAY);
         expect((await licences(null, tokenHash(tv.tvId)!)).map((l) => [l.kind, l.store])).toEqual([['pass', 'voucher']]);
-        await remote.go('BACK', settingsRow('licence'));
+        await goSettingsRow(remote, 'BACK', 'licence');
         await remote.press('BACK');
         await expect.poll(() => focus(page)).toMatch(/^live\//);
       });
@@ -218,7 +218,7 @@ for (const { locale, tag } of [
         expect(await text(page, 'licence-bought-line')).toBe(words['licence.thanks']);
         expect(await testIds(page, '.licence__buttons [data-testid]')).toEqual(['licence-check', 'licence-show', 'licence-tvs', 'licence-close']);
         expect(await licence(page)).toMatchObject({ state: 'licensed', ends: null, seats: 1, household: true });
-        await remote.go('OK', settingsRow('licence'));
+        await goSettingsRow(remote, 'OK', 'licence');
       });
     });
     expect(errors).toEqual([]);

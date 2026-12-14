@@ -20,7 +20,7 @@ import { doc } from './config-server';
 import { leaks } from './no-plaintext';
 import { addXtreamAndWatch, settled, trackErrors } from './onboard';
 import { RemoteDriver } from './remote-driver';
-import { openSettings, settingsRow, toSettingsRow } from './settings-rows';
+import { openSettings, toSettingsRow, goSettingsRow } from './settings-rows';
 import { checkNow, makeCode, tvOn } from './two-tvs';
 
 /**
@@ -234,7 +234,7 @@ for (const { locale, tag, product, goodsid } of [
           expect(await text(page, 'licence-bought-line')).toBe(words['licence.thanks']);
           expect(await text(page, 'licence-heading')).toBe(words[product === 'one' ? 'licence.one' : 'licence.home']);
           expect(await licence(page)).toMatchObject({ state: 'licensed', ends: null, seats: 1, household: true, kind: product });
-          await remote.go('BACK', settingsRow('licence'));
+          await goSettingsRow(remote, 'BACK', 'licence');
           // The real server's token for this TV: the product covers it, and the code holds it.
           const answer = await fetch(`${front.origin}/v1/licence/check`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(tvCheck) });
           expect(answer.status).toBe(200);

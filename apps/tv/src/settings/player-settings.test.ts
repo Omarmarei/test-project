@@ -2,6 +2,7 @@ import type { Intent } from '@lablo/platform-api';
 import type { PictureMode } from '@lablo/player';
 import { createNavigator } from '@lablo/ui';
 import { describe, expect, it, vi } from 'vitest';
+import { EN_SETTINGS } from '../i18n/en-settings';
 import { CAPTION_BACKGROUNDS, CAPTION_COLORS, CHANNEL_VIEWS, DENSITIES, LOGO_SIZES, THEMES } from '../player/appearance';
 import type { SleepTimer } from '../player/watch-guard';
 import { DEFAULT_STILL_HOURS, SLEEP_MINUTES, STILL_HOURS } from '../player/watch-guard';
@@ -92,7 +93,10 @@ describe('Settings › "Player" (RELAY step 38d3)', () => {
     const t = setup({ audio: 'en', subtitles: 'ar', size: 'l', picture: 'stretch', clock: true, still: 6, buffer: 'stable', preview: false, captionBg: 'dark', captionColor: 'white', largeText: false, theme: 'dark', density: 'normal', logos: 'off', view: 'list', guideDensity: 'normal' }, ['fit', 'stretch', '4:3']);
     // Step 55: "Accessibility" last, which opens step 43's three rows on a page of their own; step 67c2's "Preview while browsing" before it.
     expect(PLAYER_SETTINGS_ROWS).toEqual(['audio', 'subtitles', 'size', 'picture', 'clock', 'still', 'sleep', 'buffer', 'preview', 'access']);
-    expect(PLAYER_ACCESS_ROWS).toEqual(['captionBg', 'captionColor', 'largeText']);
+    // Step 96d (G6): "Larger text" is Appearance's alone, and Settings' English says "subtitle", never "caption".
+    expect(PLAYER_ACCESS_ROWS).toEqual(['captionBg', 'captionColor']);
+    expect(Object.entries(EN_SETTINGS).filter(([, words]) => /caption/i.test(words)).map(([key]) => key)).toEqual([]);
+    expect([EN_SETTINGS['playerSettings.captionBg'], EN_SETTINGS['playerSettings.captionColor']]).toEqual(['Subtitle background', 'Subtitle colour']);
     expect(TRACK_CHOICES).toEqual([null, ...TRACK_LANGS]);
     expect(TRACK_CHOICES).toEqual([null, 'ar', 'en', 'fr', 'es']);
     expect(CLOCK_CHOICES).toEqual([false, true]);
@@ -342,7 +346,7 @@ describe('Settings › "Player" (RELAY step 38d3)', () => {
     expect(t.told).toEqual([]);
     t.press('OK');
     expect(t.nav.top.id).toBe(PLAYER_ACCESS_SCREEN);
-    expect(t.nav.top.zone('rows')).toMatchObject({ kind: 'list', axis: 'vertical', count: 3, visible: 7 });
+    expect(t.nav.top.zone('rows')).toMatchObject({ kind: 'list', axis: 'vertical', count: 2, visible: 7 });
     expect(t.at()).toBe('player-access · rows 0');
     expect(t.told).toEqual([]);
     t.press('DOWN', 'DOWN');
@@ -355,7 +359,7 @@ describe('Settings › "Player" (RELAY step 38d3)', () => {
     expect(t.at()).toBe('settings · items 5');
   });
 
-  it('steps the three accessibility rows (step 43) on their page and tells main once per change', () => {
+  it('steps the two accessibility rows (step 43; "Larger text" left for Appearance, step 96d) on their page and tells main once per change', () => {
     const t = setup(START);
     t.page.open();
     expect(CAPTION_BACKGROUNDS).toEqual(['dark', 'none', 'solid']);
@@ -368,18 +372,19 @@ describe('Settings › "Player" (RELAY step 38d3)', () => {
     expect(t.told).toEqual(['captionBg none', 'captionBg solid', 'captionBg dark']);
     t.press('DOWN', 'OK', 'OK');
     expect(t.told.slice(3)).toEqual(['captionColor yellow', 'captionColor cyan']);
-    t.press('DOWN', 'OK');
-    expect(t.at()).toBe('player-access · rows 2');
-    expect(t.told.slice(5)).toEqual(['largeText true']);
-    expect([t.page.captionBg.value, t.page.captionColor.value, t.page.largeText.value]).toEqual(['dark', 'cyan', true]);
-    // Stopped at the end by RIGHT (English), nothing told; LEFT goes back to Off.
+    // The last row: DOWN stays on it, nothing told.
+    t.press('DOWN');
+    expect(t.at()).toBe('player-access · rows 1');
+    expect(t.told).toHaveLength(5);
+    expect([t.page.captionBg.value, t.page.captionColor.value, t.page.largeText.value]).toEqual(['dark', 'cyan', false]);
+    t.press('RIGHT');
+    expect(t.told.slice(5)).toEqual(['captionColor green']);
+    expect(t.page.captionColor.value).toBe('green');
+    // Stopped at the end by RIGHT (English), nothing told; LEFT goes back.
     t.press('RIGHT');
     expect(t.told).toHaveLength(6);
     t.press('LEFT');
-    expect(t.told.slice(6)).toEqual(['largeText false']);
-    t.press('UP', 'RIGHT', 'RIGHT');
-    expect(t.told.slice(7)).toEqual(['captionColor green']);
-    expect(t.page.captionColor.value).toBe('green');
+    expect(t.told.slice(6)).toEqual(['captionColor cyan']);
   });
 
   it('steps the accessibility rows by LEFT towards the end in Arabic (step 55)', () => {
@@ -391,8 +396,8 @@ describe('Settings › "Player" (RELAY step 38d3)', () => {
     expect(t.at()).toBe('player-access · rows 0');
     t.press('LEFT', 'LEFT', 'LEFT', 'RIGHT');
     expect(t.told).toEqual(['captionBg none', 'captionBg solid', 'captionBg none']);
-    t.press('DOWN', 'DOWN', 'LEFT');
-    expect(t.told.slice(3)).toEqual(['largeText true']);
+    t.press('DOWN', 'LEFT');
+    expect(t.told.slice(3)).toEqual(['captionColor yellow']);
   });
 
   it('leaves other keys to the navigator', () => {

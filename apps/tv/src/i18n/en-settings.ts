@@ -200,6 +200,16 @@ export const EN_SETTINGS = {
   // "About Lablo" (step 40d): the row; its pages' words are in packages/protocol/src/legal-en.ts (this file's, step 84e1).
   'settings.about': 'About Lablo',
   'settings.aboutHint': 'The version, the terms of use and the privacy policy',
+  // About's list (step 96d, G6): its first row, and the version under its title.
+  'about.infoRow': 'Version and what Lablo is',
+  'about.versionLine': 'Version {version}',
+  // The list's section headings (step 96d, G1), in the list's order.
+  'settings.section.channels': 'Channels',
+  'settings.section.watching': 'Watching',
+  'settings.section.family': 'Family',
+  'settings.section.extras': 'Extras',
+  'settings.section.help': 'Help and support',
+  'settings.section.tv': 'This TV',
   'settings.licenceHint': 'Your trial or licence, and the TVs on it',
   // Settings › "Phone remote" (RELAY step 78a1): remote.js's screen.
   'settings.remote': 'Phone remote',
@@ -207,8 +217,8 @@ export const EN_SETTINGS = {
   // Settings › "Trusted phones" (RELAY step 79a2): the phones kept as family helpers; settings.js reads these.
   'settings.helpers': 'Trusted phones',
   'settings.helpersHint': 'Phones that can help with Lablo on this TV from anywhere',
-  'settings.viewersHint': 'Switch to another viewer. Lablo starts again.',
-  'settings.viewerListHint': 'Add a viewer, or change a name or a colour',
+  'settings.viewersHint': 'Switch to another profile. Lablo starts again.',
+  'settings.viewerListHint': 'Add a profile, or change a name or a colour',
   'helpers.intro': 'These phones can help with Lablo from anywhere while it is open. Press OK on one to remove it.',
   'helpers.none': 'No phones yet. A phone using Phone remote can ask to help from its page.',
   'helpers.added': 'Added {date}',
@@ -432,7 +442,7 @@ export const EN_SETTINGS = {
   'settings.parentalHint': 'Your PIN, and the groups and channels it locks',
   // Settings › "Player" (step 38d3): its values are the track menu's and the info bar's words (`lang.*`, `tracks.*`, `player.picture.*`).
   'settings.player': 'Player',
-  'settings.playerHint': 'Languages, caption look, picture, clock, sleep timer, buffering and larger text',
+  'settings.playerHint': 'Languages, subtitle look, picture, clock, sleep timer and buffering',
   'playerSettings.audio': 'Audio language',
   'playerSettings.audioHint': 'Plays first when a channel or film has more than one',
   'playerSettings.app': 'Same as the app',
@@ -460,12 +470,12 @@ export const EN_SETTINGS = {
   'playerSettings.stable': 'Stable',
   'playerSettings.fastHint': 'Playback starts sooner, and a stalled stream reconnects quickly',
   'playerSettings.stableHint': 'For slow providers: waits longer before it reconnects, and may start later',
-  'playerSettings.captionBg': 'Caption background',
+  'playerSettings.captionBg': 'Subtitle background',
   'playerSettings.captionBgHint': 'The box behind subtitles: a dark tint, none, or solid black',
   'playerSettings.bg.dark': 'Dark',
   'playerSettings.bg.none': 'None',
   'playerSettings.bg.solid': 'Solid',
-  'playerSettings.captionColor': 'Caption colour',
+  'playerSettings.captionColor': 'Subtitle colour',
   'playerSettings.captionColorHint': 'The colour of the subtitle text',
   'playerSettings.color.white': 'White',
   'playerSettings.color.yellow': 'Yellow',
@@ -476,7 +486,7 @@ export const EN_SETTINGS = {
   'playerSettings.preview': 'Preview while browsing',
   'playerSettings.previewHint': 'Plays the highlighted channel in a box beside the list',
   'playerSettings.access': 'Accessibility',
-  'playerSettings.accessHint': 'Caption background and colour, and larger text',
+  'playerSettings.accessHint': 'Subtitle background and colour (Larger text is in Appearance)',
   // Settings › "Appearance" (step 82b): the theme, then "Larger text" (Accessibility's row too).
   'settings.appearance': 'Appearance',
   'settings.appearanceHint': 'Theme, larger text, density, logos and channel view',
