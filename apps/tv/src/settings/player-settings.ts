@@ -167,8 +167,8 @@ export interface PlayerSettings {
   sleep(): SleepTimer | null;
   /** The picture modes the page offers (read at each opening). */
   readonly modes: ReadonlySignal<readonly PictureMode[]>;
-  /** Opens the page over the settings, its values read again. */
-  open(): void;
+  /** Opens the page over the settings, its values read again; on `row` (a tip's "Show me", step 96i3), else the first. */
+  open(row?: PlayerSettingsRow): void;
   /** Opens "Appearance"'s page over the settings (step 82b), its values read again. */
   openAppearance(): void;
 }
@@ -299,10 +299,10 @@ export function createPlayerSettings(nav: Navigator, options: PlayerSettingsOpti
         onSelect: (focus) => change(rowAt(focus.screen, focus.index), 0),
       });
     },
-    open(): void {
+    open(row?: PlayerSettingsRow): void {
       modes.value = options.modes();
       read();
-      nav.push({
+      const page = nav.push({
         id: PLAYER_SETTINGS_SCREEN,
         zones: [{ kind: 'list', id: 'rows', axis: 'vertical', count: PLAYER_SETTINGS_ROWS.length, visible: SETTINGS_VISIBLE }],
         onIntent,
@@ -321,6 +321,7 @@ export function createPlayerSettings(nav: Navigator, options: PlayerSettingsOpti
           });
         },
       });
+      if (row !== undefined) page.focus('rows', PLAYER_SETTINGS_ROWS.indexOf(row));
     },
   };
 }

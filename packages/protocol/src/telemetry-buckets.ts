@@ -9,8 +9,23 @@
 export const TELEMETRY_BODY_MAX_BYTES = 65536;
 export const TELEMETRY_BATCH_MAX = 200;
 
-export const TELEMETRY_KINDS = ['app_start', 'ingest_done', 'play_result', 'stall', 'epg_match', 'capability', 'crash', 'funnel'] as const;
+export const TELEMETRY_KINDS = ['app_start', 'ingest_done', 'play_result', 'stall', 'epg_match', 'capability', 'crash', 'funnel', 'tip'] as const;
 export type TelemetryKind = (typeof TELEMETRY_KINDS)[number];
+
+/**
+ * The one-time tips a `tip` event names (RELAY step 96i6, docs/design/ux-pass.md L2): the TV's
+ * cards (apps/tv/src/tips/tips.ts' `CARDS`), and `whats-new` for "What's new" (step 96i5), whose
+ * version is the batch's `appVersion`. Never free text.
+ */
+export const TIP_IDS = ['follow-after-reminder', 'keyboard-phone', 'kids-after-pin', 'sleep-after-still', 'helper-after-remote', 'whats-new'] as const;
+export type TipId = (typeof TIP_IDS)[number];
+
+/**
+ * A tip card's answer: "Show me", "Not now" (BACK too), "What's new"'s OK, or `closed` when the app
+ * closed the card first (the player opened over it). A card that never showed sends nothing.
+ */
+export const TIP_ANSWERS = ['show', 'later', 'ok', 'closed'] as const;
+export type TipAnswer = (typeof TIP_ANSWERS)[number];
 
 /**
  * The setup funnel's steps (RELAY step 63a), each sent once per install: the first start, the first

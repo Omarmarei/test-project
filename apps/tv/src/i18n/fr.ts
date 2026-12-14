@@ -1257,4 +1257,22 @@ export const FR: Readonly<Record<MessageKey, string>> = {
   'viewers.notAllowed': 'Accès bloqué',
   'viewers.ownList': 'Sa propre liste',
   'viewers.allowReadFailed': 'Impossible de lire les groupes.',
+
+  // tips.js's words (./en-tips.ts, step 96i2).
+  'tips.showMe': 'Me montrer',
+  'tips.later': 'Pas maintenant',
+  'tips.follow.title': 'Suivez vos équipes',
+  'tips.follow.body': 'Suivez une équipe ou une émission dans Mes équipes : Lablo liste tous les programmes à venir qui la nomment.',
+  // Step 96i3.
+  'tips.keyboard.title': 'Tapez avec votre téléphone',
+  'tips.keyboard.body': 'Taper avec la télécommande prend du temps. Avec Télécommande par téléphone, votre téléphone tape pour la télé : scannez le code une fois, puis tapez dessus.',
+  'tips.kids.title': 'Un profil pour les enfants',
+  'tips.kids.body': "Ajoutez un profil dans Profils et passez-le en Profil enfant : il n'affiche que les groupes choisis, et votre NIP protège le reste.",
+  'tips.sleep.title': 'Réglez une minuterie de veille',
+  'tips.sleep.body': 'Vous vous endormez devant la télé? La minuterie de veille, dans Lecteur, arrête la lecture après une demi-heure à deux heures.',
+  'tips.helper.title': 'Laissez votre téléphone aider',
+  'tips.helper.body': "Autorisez votre téléphone comme assistant : il pourra modifier favoris, groupes et chaînes de n'importe où tant que Lablo est ouvert. Il le demande depuis sa page.",
+  // Step 96i5.
+  'whatsNew.title': 'Nouveau dans Lablo {version}',
+  'whatsNew.ok': 'OK',
 };

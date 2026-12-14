@@ -23,6 +23,7 @@ import {
   recordPlayer,
   recordRefresh,
   stallEvent,
+  tipEvent,
 } from './usage-events';
 
 // RELAY step 33b2: the events of use, in the shape the server's schema reads.
@@ -179,6 +180,34 @@ describe('the funnel (RELAY step 63a)', () => {
       { kind: 'funnel', at: AT + 1, step: 'locked' },
     ]);
     for (const event of recorded) expect(serverReads(event)).toBe(true);
+  });
+});
+
+describe('tipEvent (RELAY step 96i6)', () => {
+  it("gives a card's id and its answer, each the server reads; \"What's new\" of any version as whats-new; the host's own ends as closed", () => {
+    const events = [
+      tipEvent(AT, 'follow-after-reminder', 'show'),
+      tipEvent(AT, 'kids-after-pin', 'later'),
+      tipEvent(AT, 'new-1.1.0', 'ok'),
+      tipEvent(AT, 'new-12.0.3', 'show'),
+      tipEvent(AT, 'helper-after-remote', 'closed'),
+      tipEvent(AT, 'sleep-after-still', 'timeout'),
+      tipEvent(AT, 'keyboard-phone', 'replaced'),
+    ];
+    expect(events).toEqual([
+      { kind: 'tip', at: AT, id: 'follow-after-reminder', answer: 'show' },
+      { kind: 'tip', at: AT, id: 'kids-after-pin', answer: 'later' },
+      { kind: 'tip', at: AT, id: 'whats-new', answer: 'ok' },
+      { kind: 'tip', at: AT, id: 'whats-new', answer: 'show' },
+      { kind: 'tip', at: AT, id: 'helper-after-remote', answer: 'closed' },
+      { kind: 'tip', at: AT, id: 'sleep-after-still', answer: 'closed' },
+      { kind: 'tip', at: AT, id: 'keyboard-phone', answer: 'closed' },
+    ]);
+    for (const event of events) expect(serverReads(event)).toBe(true);
+  });
+
+  it('gives nothing for an id the list lacks: a mark, a name, a near miss', () => {
+    expect([tipEvent(AT, 'remote-used', 'show'), tipEvent(AT, 'News 24', 'show'), tipEvent(AT, 'whats-new-x', 'ok'), tipEvent(AT, '', 'later')]).toEqual([null, null, null, null]);
   });
 });
 

@@ -1296,4 +1296,22 @@ export const ES: Readonly<Record<MessageKey, string>> = {
   'viewers.notAllowed': 'No permitido',
   'viewers.ownList': 'Su propia lista',
   'viewers.allowReadFailed': 'No se pudieron leer los grupos.',
+
+  // tips.js's words (./en-tips.ts, step 96i2).
+  'tips.showMe': 'Muéstreme',
+  'tips.later': 'Ahora no',
+  'tips.follow.title': 'Siga a sus equipos',
+  'tips.follow.body': 'Siga a un equipo o un programa en Mis equipos: Lablo muestra todos los programas por venir que lo nombran.',
+  // Step 96i3.
+  'tips.keyboard.title': 'Escriba con su teléfono',
+  'tips.keyboard.body': 'Escribir con el mando lleva tiempo. Con Control por teléfono, puede escribir en su teléfono: escanee el código una vez y listo.',
+  'tips.kids.title': 'Un perfil para niños',
+  'tips.kids.body': 'Agregue un perfil en Perfiles y cámbielo a niños: solo muestra los grupos que elija, y su PIN protege el resto.',
+  'tips.sleep.title': 'Ponga un temporizador',
+  'tips.sleep.body': '¿Se duerme mientras ve el televisor? El temporizador de apagado, en Reproductor, detiene la reproducción después de media hora a dos horas.',
+  'tips.helper.title': 'Deje que su teléfono ayude',
+  'tips.helper.body': 'Permita su teléfono como ayudante y podrá cambiar favoritos, grupos y canales desde cualquier lugar mientras Lablo esté abierto. Lo pide desde su página.',
+  // Step 96i5.
+  'whatsNew.title': 'Novedades de Lablo {version}',
+  'whatsNew.ok': 'Aceptar',
 };

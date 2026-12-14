@@ -3,6 +3,7 @@ import type { BackupUploadResult, ConfigResult, ConfigStatus, GuideScanRequest, 
 import type { EngineMute } from '@lablo/player';
 import type { Focus, Navigator } from '@lablo/ui';
 import type { AlertHandle, AlertSpec } from './alerts/alert-host';
+import type { AppI18n } from './i18n';
 import type { City } from './cities/city-book';
 import { ALERT_PRIORITY } from './alerts/alert-host';
 import type { LicenceView } from './licence/licence-schedule';
@@ -76,12 +77,19 @@ export interface LabloTestHook {
   licence(): LicenceView | null;
   /** A licence run now (`LicenceSchedule.checkNow`), resolving with its state (`null`: none ran). */
   checkLicence(): Promise<LicenceView | null>;
+  /** A key strip of the test's words (step 96i4: loads tips.js the first time), resolving true once it shows (`false`: tips.js failed; `null`: no strip here). */
+  tipStrip(words: TestWords): Promise<boolean | null>;
 }
 
 /** What the hook reads the licence from (main.tsx: the app's `LicenceSchedule`, step 72a). */
 export interface LicenceHookSource {
   readonly view: ReadonlySignal<LicenceView | null>;
   checkNow(): Promise<LicenceResult | null>;
+}
+
+/** What the hook shows a key strip through (main.tsx's strip host, step 96i4). */
+export interface StripHookSource {
+  show(text: (i18n: AppI18n) => string): Promise<boolean>;
 }
 
 /** A city as a test reads it (`LabloCity` in env.d.ts): its search words left out. */
@@ -155,9 +163,11 @@ export interface AlertHookSource {
   show(spec: AlertSpec): AlertHandle;
 }
 
+/** A test's words in `language` (English for a language it gave none in). */
+const pick = (words: TestWords, language: string): string => (language === 'ar' ? words.ar : ((language === 'fr' ? words.fr : language === 'es' ? words.es : undefined) ?? words.en));
+
 /** A test's alert as the host takes it: its words picked by the UI's language at each paint. */
 export function testAlert(alert: TestAlert): AlertSpec {
-  const pick = (words: TestWords, language: string): string => (language === 'ar' ? words.ar : ((language === 'fr' ? words.fr : language === 'es' ? words.es : undefined) ?? words.en));
   return {
     id: alert.id,
     priority: ALERT_PRIORITY[alert.priority ?? 'normal'],
@@ -244,6 +254,7 @@ export function installTestHook(
   cities: CitiesHookSource | null = null,
   player: MuteHookSource | null = null,
   licence: LicenceHookSource | null = null,
+  strip: StripHookSource | null = null,
 ): (nav: Pick<Navigator, 'snapshot'> | null) => void {
   let current: Pick<Navigator, 'snapshot'> | null = null;
   target.__LABLO_TEST__ = {
@@ -281,6 +292,7 @@ export function installTestHook(
     mute: (on) => (player === null ? null : player.setMuted(on)),
     licence: () => (licence === null ? null : licence.view.peek()),
     checkLicence: () => (licence === null ? Promise.resolve(null) : licence.checkNow().then((result) => (result === null ? null : licenceViewOf(result, Date.now())))),
+    tipStrip: (words) => (strip === null ? Promise.resolve(null) : strip.show((i18n) => pick(words, i18n.locale.language))),
   };
   return (nav) => {
     current = nav;

@@ -88,6 +88,12 @@ export interface ParentalOptions {
   readonly now?: () => number;
   /** The PIN's login check (step 38c2, settings.js): `matched` once a source's login was typed again. Without it the no-PIN dialog has only its OK. */
   readonly check?: (matched: () => void) => void;
+  /**
+   * The TV's first PIN kept (RELAY step 96i3, ux-pass L2's `kids-after-pin`): no PIN was set when
+   * the pad opened, and its `choose` wasn't `quiet`. Called while the pad is still on top; it then
+   * closes, and what was asked for goes on.
+   */
+  readonly kept?: () => void;
 }
 
 export interface Parental {
@@ -101,8 +107,11 @@ export interface Parental {
   toggle(): void;
   /** The pad, the session left as it is (step 38c): `done` after the right PIN; never after Back or Cancel. */
   ask(done: () => void): void;
-  /** The pad for a new PIN, typed twice (step 38c): `done` once it is kept; never after Back or Cancel. */
-  choose(done: () => void): void;
+  /**
+   * The pad for a new PIN, typed twice (step 38c): `done` once it is kept; never after Back or Cancel.
+   * `quiet` (step 96i3): a first PIN kept tells `kept` nothing ("Set as kids" makes a kids profile anyway).
+   */
+  choose(done: () => void, quiet?: boolean): void;
   /**
    * The platform's lifecycle for the player: `visible` after an unlocked session waits until the
    * return's pad takes the right PIN (the stream stays held, no picture or sound).
@@ -153,6 +162,10 @@ export function createParental(options: ParentalOptions): Parental {
   let first = '';
   /** The new PIN, once kept, unlocks the session (step 38c2: asked for from the rails' no-PIN dialog). */
   let unlockKept = false;
+  /** The open pad keeps the TV's first PIN (`kept`): read when a new PIN's pad opens. */
+  let firstPin = false;
+  /** Each pad's number: a late read of the PIN's state is for an earlier pad. */
+  let padSeq = 0;
 
   function track<T>(request: () => Promise<T>): Promise<T> {
     pending.value += 1;
@@ -281,6 +294,10 @@ export function createParental(options: ParentalOptions): Parental {
         if (ok) {
           // (A wait the worker held is over with a new PIN.)
           waitUntil = 0;
+          if (firstPin) {
+            firstPin = false;
+            options.kept?.();
+          }
           if (unlockKept) unlockWith(pin);
           else goOn();
         } else restart();
@@ -330,11 +347,23 @@ export function createParental(options: ParentalOptions): Parental {
     show(open.problem);
   };
 
-  const openPad = (purpose: PinPurpose, next: (() => void) | null = null, unlock = false): void => {
+  const openPad = (purpose: PinPurpose, next: (() => void) | null = null, unlock = false, quiet = false): void => {
     if (padScreen !== null) return;
     digits = '';
     after = next;
     unlockKept = unlock;
+    padSeq += 1;
+    firstPin = false;
+    const kept = options.kept;
+    if (purpose === 'set' && !quiet && kept !== undefined) {
+      const seq = padSeq;
+      engine.lockState().then(
+        (state) => {
+          if (seq === padSeq) firstPin = !state.pin;
+        },
+        () => undefined,
+      );
+    }
     pad.value = { purpose, typed: 0, problem: purpose !== 'set' && clockNow() < waitUntil ? 'wait' : null, busy: false };
     padScreen = nav.push({
       id: PIN_SCREEN,
@@ -436,8 +465,8 @@ export function createParental(options: ParentalOptions): Parental {
     ask(done: () => void): void {
       if (!disposed) openPad('check', done);
     },
-    choose(done: () => void): void {
-      if (!disposed) openPad('set', done);
+    choose(done: () => void, quiet = false): void {
+      if (!disposed) openPad('set', done, false, quiet);
     },
     heldLifecycle,
     dispose(): void {

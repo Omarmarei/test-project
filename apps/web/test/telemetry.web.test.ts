@@ -135,6 +135,14 @@ describe('POST /v1/telemetry', () => {
     ]);
   });
 
+  it('keeps a tip’s answer as a row of kind `tip` holding its id and answer alone (step 96i6); an id or an answer it doesn’t know is dropped', async () => {
+    const tip = { kind: 'tip', at: T0 - 2000, id: 'whats-new', answer: 'ok', version: '1.2.3', title: 'New in Lablo 1.2.3' };
+    const named = { kind: 'tip', at: T0 - 1500, id: 'follow News 24', answer: 'show' };
+    const timedOut = { kind: 'tip', at: T0 - 1000, id: 'kids-after-pin', answer: 'timeout' };
+    expect(await post(batch([tip, named, timedOut]))).toStrictEqual({ status: 200, body: { state: 'stored', stored: 1, dropped: 2 }, ...TV_ANSWER });
+    expect(await rows()).toStrictEqual([{ installId: INSTALL, kind: 'tip', platform: 'webos', appVersion: '1.2.3', data: { id: 'whats-new', answer: 'ok' }, at: new Date(T0 - 2000), receivedAt: new Date(T0) }]);
+  });
+
   it('scrubs a crash’s stack again before it keeps it', async () => {
     expect((await post(batch([CRASH]))).status).toBe(200);
     const [row] = await rows();

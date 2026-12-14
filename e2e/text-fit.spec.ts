@@ -342,6 +342,12 @@ for (const { locale, tag } of [
         await page.evaluate(() => document.querySelector('[data-testid=programme-full-copy]')?.remove());
         await remote.press('OK');
         await expect(page.getByTestId('programme-body')).toHaveAttribute('data-reminded', 'false');
+        // The dialog closed after the start's first reminder: "My teams"' tip (step 96i2); BACK answers "Not now".
+        await moved('BACK', /^guide\//);
+        await expectShown(page, 'tip-follow-after-reminder');
+        await look('tip-follow');
+        await remote.press('BACK');
+        await expectShown(page, '');
       });
 
       await test.step("the live list's preview: the column under the box, and the box's failure line (step 67b)", async () => {
@@ -659,6 +665,16 @@ for (const { locale, tag } of [
         await remote.press('OK');
         await expect(page.locator('.z-kbd')).toBeVisible();
         await look('keyboard');
+        // Its second opening in the start, closed again: "Phone remote"'s tip (step 96i3), the longest of the cards.
+        await remote.press('BACK');
+        await expect(page.locator('.z-kbd')).toHaveCount(0);
+        await remote.press('OK');
+        await expect(page.locator('.z-kbd')).toBeVisible();
+        await remote.press('BACK');
+        await expectShown(page, 'tip-keyboard-phone');
+        await look('tip-keyboard');
+        await remote.press('BACK');
+        await expectShown(page, '');
       });
 
       await test.step('the city picker (step 69c2): empty, the longest rows, a state, and the own keyboard', async () => {

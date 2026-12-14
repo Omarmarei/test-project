@@ -133,3 +133,27 @@ export const PACKAGES_DIR = 'dist/packages';
 export function packageNameProblems(files: readonly string[], id: string, version: string): string[] {
   return files.indexOf(`${id}_${version}_all.ipk`) === -1 ? [`${PACKAGES_DIR} has no ${id}_${version}_all.ipk (the webOS package of this version)`] : [];
 }
+
+/** "What's new"'s entries (RELAY step 96i5) and the catalogs that hold their words: English (tips.js's), Arabic, French, Spanish. */
+export const WHATS_NEW_FILE = 'apps/tv/src/tips/whats-new.ts';
+export const WHATS_NEW_CATALOGS: readonly string[] = ['apps/tv/src/i18n/en-tips.ts', 'apps/tv/src/i18n/ar.ts', 'apps/tv/src/i18n/fr.ts', 'apps/tv/src/i18n/es.ts'];
+
+/**
+ * "What's new" for the version (step 96i5, docs/design/ux-pass.md L8): `WHATS_NEW` (in `source`,
+ * whats-new.ts read as text) has an entry for it, an empty `lines: []` being a deliberate "nothing
+ * new", and each of its lines' keys is in the four catalogs (`catalogs`: path and text).
+ */
+export function whatsNewProblems(version: string, source: string, catalogs: ReadonlyArray<{ readonly name: string; readonly text: string }>): string[] {
+  const list = /export const WHATS_NEW\b[^=]*=\s*\[([\s\S]*?)\];/.exec(source);
+  if (list === null) return [`${WHATS_NEW_FILE} has no \`export const WHATS_NEW = [...];\``];
+  const entry = /\{\s*version:\s*'([^']*)',\s*lines:\s*\[([^\]]*)\]/g;
+  for (let found = entry.exec(list[1]!); found !== null; found = entry.exec(list[1]!)) {
+    if (found[1] !== version) continue;
+    const keys = [...found[2]!.matchAll(/'([^']+)'/g)].map((key) => key[1]!);
+    const problems: string[] = [];
+    for (const key of keys)
+      for (const catalog of catalogs) if (catalog.text.indexOf(`'${key}':`) === -1) problems.push(`${key} (WHATS_NEW ${version}) is missing from ${catalog.name}`);
+    return problems;
+  }
+  return [`${WHATS_NEW_FILE} has no WHATS_NEW entry for ${version}: add one (\`lines: []\` says nothing is new) and match the store listings' "What's new"`];
+}

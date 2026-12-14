@@ -7,6 +7,7 @@ import { P, U, listen, mock } from '../apps/mock-provider/test/helpers';
 import { AR } from '../apps/tv/src/i18n/ar';
 import { ENGLISH } from '../apps/tv/src/i18n/english';
 import { stripIsolates } from '../packages/core/src/bidi';
+import { shownAlert } from './alerts';
 import { addXtreamAndWatch, settled, trackErrors } from './onboard';
 import { untranslated } from './parental-steps';
 import { appIdle } from './profile-edit';
@@ -229,7 +230,18 @@ for (const { locale, tag } of [
       await page.clock.fastForward('00:01:01');
       await remote.expectFocus('live/channels/0');
       await expect(player).toHaveCount(0);
-      // Again, and "Channels" this time.
+      // The first "Still watching?" of the start, the player closed: the sleep timer's tip (step 96i3); "Show me" opens
+      // "Player" on "Sleep timer".
+      await expect.poll(() => shownAlert(page).then((shown) => shown.id), { timeout: 15_000 }).toBe('tip-sleep-after-still');
+      const tip = await shownAlert(page);
+      if (words !== null) expect([tip.title, tip.message, tip.labels]).toEqual([words['tips.sleep.title'], words['tips.sleep.body'], [words['tips.showMe'], words['tips.later']]]);
+      expect(tip.focused).toBe(0);
+      await remote.go('OK', 'player-settings/rows/6');
+      await expect(page.getByTestId('player-settings-sleep')).toHaveAttribute('data-state', 'focused');
+      await remote.go('BACK', settingsRow('player'));
+      // (The settings opened over the list: Back lands where the list was.)
+      await remote.go('BACK', 'live/channels/0');
+      // Again, and "Channels" this time: no tip now (the start's one is spent, and this one is written).
       await remote.press('OK');
       await remote.expectFocus('player/actions/1');
       await page.clock.fastForward('02:00:05');
@@ -237,6 +249,8 @@ for (const { locale, tag } of [
       await remote.go(next, 'player/card/1');
       await remote.go('OK', 'live/channels/0');
       await expect(player).toHaveCount(0);
+      await page.waitForTimeout(1_000);
+      expect((await shownAlert(page)).id).toBe('');
     });
 
     await test.step('the sleep timer: its row says when playback stops; at its time the prompt says so; unanswered, the player closes and the row is Off again', async () => {

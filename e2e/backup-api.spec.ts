@@ -206,7 +206,7 @@ const FOLLOW_TEXTS = ['Lighthouse keepers weekly', 'Mountain rescue diaries'];
 /** The prayer settings' city (step 69e1): its labels in the clear only on the TV and inside the opened envelope too. */
 const PRAYER = { city: { id: 104515, label: { en: 'Makkah, Saudi Arabia', ar: 'مكة المكرمة، السعودية' }, country: 'SA', latitude: 21.43, longitude: 39.83 }, method: 'ummAlQura' } as const;
 
-function placesFor(now: number): Pick<Doc, 'favourites' | 'progress' | 'shows' | 'watched' | 'reminders' | 'follows' | 'prayer' | 'hijri' | 'prayerOff' | 'trialWarned'> {
+function placesFor(now: number): Pick<Doc, 'favourites' | 'progress' | 'shows' | 'watched' | 'reminders' | 'follows' | 'prayer' | 'hijri' | 'prayerOff' | 'trialWarned' | 'tipsShown'> {
   const channels = [catalog.live[0]!, catalog.live[3]!];
   const movie = catalog.movies[0]!;
   const show = catalog.series[0]!;
@@ -238,6 +238,8 @@ function placesFor(now: number): Pick<Doc, 'favourites' | 'progress' | 'shows' |
     prayerOff: true,
     // The trial's warning shown (step 96h2): the TV's own, but inside the sealed profile too.
     trialWarned: { ends: now + 7 * 86_400_000, bucket: 7 },
+    // The tips shown (step 96i1): the TV's own too, so a restore on a new TV doesn't teach again.
+    tipsShown: ['follow-after-reminder', 'new-1.1.0'],
   };
 }
 
@@ -345,6 +347,7 @@ for (const language of ['en', 'ar'] as const) {
         expect(opened!.hijri).toEqual({ show: true, adjust: -1 });
         expect(opened!.prayerOff).toBe(true);
         expect(opened!.trialWarned).toMatchObject({ bucket: 7 });
+        expect(opened!.tipsShown).toEqual(['follow-after-reminder', 'new-1.1.0']);
       } else {
         expect(opened!.guides).toEqual([{ id: 's1', url: guideLink() }]);
       }
@@ -400,6 +403,7 @@ for (const language of ['en', 'ar'] as const) {
       expect(restored.hijri).toEqual(opened!.hijri);
       expect(restored.prayerOff).toEqual(opened!.prayerOff);
       expect(restored.trialWarned).toEqual(opened!.trialWarned);
+      expect(restored.tipsShown).toEqual(opened!.tipsShown);
       await appIdle(page);
     });
     expect(errors).toEqual([]);

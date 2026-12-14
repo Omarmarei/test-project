@@ -71,6 +71,12 @@ export interface ScreenKeyboard {
   close(): void;
   /** Ends as Back does: the session hears `close` (a phone's typing takes over, step 78c). Nothing when closed. */
   dismiss(): void;
+  /**
+   * Hears each opening (`true`, once the panel is up) and each closing (`false`, the panel gone),
+   * whoever ends it; an opening over an open keyboard is a closing, then an opening (RELAY step
+   * 96i3: main counts the openings for the phone remote's tip). Returns the unsubscribe.
+   */
+  subscribe(listener: (open: boolean) => void): () => void;
 }
 
 /** The words on the keys, from the catalogs (`setScreenKeyboardLabels`). */
@@ -440,7 +446,15 @@ export function createScreenKeyboard(doc: Document): ScreenKeyboard {
     }
   };
 
+  /** Who hears the openings and closings (`subscribe`). */
+  let listeners: Array<(open: boolean) => void> = [];
+  const tell = (open: boolean): void => {
+    const now = listeners.slice();
+    for (let i = 0; i < now.length; i += 1) now[i]!(open);
+  };
+
   const teardown = (): void => {
+    const wasOpen = session !== null;
     doc.removeEventListener('keydown', onKey, true);
     if (root !== null && root.parentNode !== null) root.parentNode.removeChild(root);
     if (lifted !== null) lifted.style.transform = '';
@@ -452,6 +466,7 @@ export function createScreenKeyboard(doc: Document): ScreenKeyboard {
     grid = null;
     buttons = [];
     session = null;
+    if (wasOpen) tell(false);
   };
 
   return {
@@ -491,12 +506,19 @@ export function createScreenKeyboard(doc: Document): ScreenKeyboard {
       // Start on Done: the usual next move once the text is in is OK.
       showText();
       doc.addEventListener('keydown', onKey, true);
+      tell(true);
     },
     close(): void {
       if (session !== null) teardown();
     },
     dismiss(): void {
       finish('close');
+    },
+    subscribe(listener) {
+      listeners = listeners.concat([listener]);
+      return () => {
+        listeners = listeners.filter((each) => each !== listener);
+      };
     },
   };
 }

@@ -2,6 +2,7 @@ import type { LicenceKey } from './en-licence';
 import type { OnboardingKey } from './en-onboarding';
 import type { RemoteKey } from './en-remote';
 import type { SettingsKey } from './en-settings';
+import type { TipsKey } from './en-tips';
 import type { ViewersKey } from './en-viewers';
 
 /**
@@ -576,5 +577,5 @@ export const EN = {
   'parental.set': 'Set a PIN',
 } as const;
 
-/** Every key of the app's catalogs: main's English, licence.js's (./en-licence.ts), remote.js's (./en-remote.ts), startup.js's (./en-viewers.ts) and Settings' (./en-settings.ts); type-only imports, so no words come with them. */
-export type MessageKey = keyof typeof EN | LicenceKey | OnboardingKey | RemoteKey | SettingsKey | ViewersKey;
+/** Every key of the app's catalogs: main's English, licence.js's (./en-licence.ts), remote.js's (./en-remote.ts), startup.js's (./en-viewers.ts), tips.js's (./en-tips.ts) and Settings' (./en-settings.ts); type-only imports, so no words come with them. */
+export type MessageKey = keyof typeof EN | LicenceKey | OnboardingKey | RemoteKey | SettingsKey | TipsKey | ViewersKey;

@@ -83,6 +83,13 @@ export interface TrialWarnOptions {
   readonly mark: (warned: TrialWarned) => void;
   /** Buy: licence.js's Buy screen. */
   readonly buy: () => void;
+  /** Its card takes the start's one tip (step 96i1, tips/tip-budget.ts `claim`): called as each card is asked for. */
+  readonly claim?: () => void;
+  /**
+   * The start's first look ended (step 96i5): no warning due, the profile's read failed, or a card
+   * asked for (after `claim`). Called once; "What's new" waits for it, so the trial's card wins the start.
+   */
+  readonly settled?: () => void;
   /** The TV's clock (ms). Default `Date.now`. */
   readonly clock?: () => number;
 }
@@ -97,6 +104,13 @@ export function startTrialWarn(options: TrialWarnOptions): () => void {
   let busy = false;
   let shown: AlertHandle | null = null;
   let stopped = false;
+  /** The first look's end, told once (`settled`). */
+  let first = true;
+  const firstEnded = (): void => {
+    if (!first) return;
+    first = false;
+    options.settled?.();
+  };
 
   const run = (): void => {
     if (stopped || !due || busy || playing.peek() || view.peek() === null) return;
@@ -112,6 +126,7 @@ export function startTrialWarn(options: TrialWarnOptions): () => void {
         const warning = stopped ? null : trialWarning(now, clock(), warned);
         if (warning === null || now === null || now.ends === null) {
           busy = false;
+          firstEnded();
           return;
         }
         if (playing.peek()) {
@@ -120,8 +135,10 @@ export function startTrialWarn(options: TrialWarnOptions): () => void {
           return;
         }
         const mark: TrialWarned = { ends: now.ends, bucket: warning.bucket };
+        options.claim?.();
         const handle = alerts.show({ id: TRIAL_WARN_ID, priority: ALERT_PRIORITY.low, actions: TRIAL_WARN_ACTIONS, text: (i18n) => trialWarnWords(i18n, warning.days) });
         shown = handle;
+        firstEnded();
         void handle.answer.then((answer) => {
           shown = null;
           if (answer === 'buy' || answer === 'later') {
@@ -133,6 +150,7 @@ export function startTrialWarn(options: TrialWarnOptions): () => void {
       },
       () => {
         busy = false;
+        firstEnded();
       },
     );
   };

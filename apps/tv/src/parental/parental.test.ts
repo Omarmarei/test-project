@@ -76,7 +76,7 @@ class FakeEngine implements ParentalEngine {
   }
 }
 
-function setup(options: { dir?: 'ltr' | 'rtl'; engine?: FakeEngine; check?: (matched: () => void) => void } = {}) {
+function setup(options: { dir?: 'ltr' | 'rtl'; engine?: FakeEngine; check?: (matched: () => void) => void; kept?: () => void } = {}) {
   const engine = options.engine ?? new FakeEngine();
   const nav = createNavigator({
     root: { id: 'live', zones: [{ kind: 'list', id: 'rail', axis: 'vertical', count: 5 }] },
@@ -94,7 +94,7 @@ function setup(options: { dir?: 'ltr' | 'rtl'; engine?: FakeEngine; check?: (mat
   };
   const changed = vi.fn();
   const restart = vi.fn();
-  const parental = createParental({ nav, engine, lifecycle, changed, restart, now: () => now, check: options.check });
+  const parental = createParental({ nav, engine, lifecycle, changed, restart, now: () => now, check: options.check, kept: options.kept });
   const at = (): string => {
     const f = nav.snapshot();
     return `${f.screen} · ${f.zone} ${f.index}`;
@@ -777,5 +777,79 @@ describe('a new PIN (RELAY step 38c)', () => {
     t.parental.ask(() => undefined);
     expect(t.parental.pad.value).toBeNull();
     expect(t.at()).toBe('live · rail 0');
+  });
+});
+
+describe('the TV’s first PIN kept (RELAY step 96i3)', () => {
+  /** `kept`'s calls, each with the navigator's top screen then. */
+  function withKept(check?: (matched: () => void) => void) {
+    const tops: string[] = [];
+    const t = setup({ check, kept: () => tops.push(t.nav.top.id) });
+    t.engine.state = { pin: false, unlocked: false, kinds: ['live'] };
+    return { ...t, tops };
+  }
+  const twice = (digit: Intent): Intent[] => [digit, digit, digit, digit, digit, digit, digit, digit];
+
+  it('tells `kept` while the pad is on top, before what was asked for goes on; not for a PIN set already', async () => {
+    const t = withKept();
+    const done = vi.fn(() => expect(t.tops).toHaveLength(1));
+    t.parental.choose(done);
+    await t.press(...twice('DIGIT_5'));
+    expect(t.engine.kept).toEqual(['5555']);
+    expect(t.tops).toEqual([PIN_SCREEN]);
+    expect(done).toHaveBeenCalledTimes(1);
+    expect(t.at()).toBe('live · rail 0');
+    // A PIN now: a new one (Settings' "Change") tells nothing.
+    t.engine.state = { ...t.engine.state, pin: true };
+    t.parental.choose(() => undefined);
+    await t.press(...twice('DIGIT_6'));
+    expect(t.engine.kept).toEqual(['5555', '6666']);
+    expect(t.tops).toHaveLength(1);
+  });
+
+  it('tells nothing for a `quiet` choose, a refused or failed save, or Back; a refused save then kept tells it once', async () => {
+    const t = withKept();
+    t.parental.choose(() => undefined, true);
+    await t.press(...twice('DIGIT_5'));
+    expect(t.engine.kept).toEqual(['5555']);
+    expect(t.tops).toEqual([]);
+    t.parental.choose(() => undefined);
+    await t.press('DIGIT_1', 'BACK');
+    expect(t.parental.pad.value).toBeNull();
+    expect(t.tops).toEqual([]);
+    t.engine.refuseSet = true;
+    t.parental.choose(() => undefined);
+    await t.press(...twice('DIGIT_7'));
+    expect(t.parental.pad.value).toMatchObject({ problem: 'unsaved' });
+    t.engine.refuseSet = false;
+    t.engine.failSet = true;
+    await t.press(...twice('DIGIT_7'));
+    expect(t.parental.pad.value).toMatchObject({ problem: 'unsaved' });
+    expect(t.tops).toEqual([]);
+    t.engine.failSet = false;
+    await t.press(...twice('DIGIT_7'));
+    expect(t.engine.kept).toEqual(['5555', '7777']);
+    expect(t.tops).toEqual([PIN_SCREEN]);
+  });
+
+  it('tells it from the no-PIN dialog’s "Set a PIN" too, then the session unlocks', async () => {
+    const asked: (() => void)[] = [];
+    const t = withKept((matched) => asked.push(matched));
+    await t.open();
+    await t.press('OK');
+    asked[0]!();
+    await flush();
+    await t.press(...twice('DIGIT_4'));
+    expect(t.tops).toEqual([PIN_SCREEN]);
+    expect(t.changed).toHaveBeenCalledWith(true);
+  });
+
+  it('tells nothing when the PIN’s state can’t be read', async () => {
+    const t = withKept();
+    t.engine.failState = true;
+    t.parental.choose(() => undefined);
+    await t.press(...twice('DIGIT_5'));
+    expect(t.engine.kept).toEqual(['5555']);
+    expect(t.tops).toEqual([]);
   });
 });

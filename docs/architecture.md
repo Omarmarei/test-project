@@ -3308,7 +3308,7 @@ envelope    = {v: 1, nonce, ct: secretbox(gzip(JSON({v, section, rev, pruned, it
 
 ### 3.4 Telemetry
 
-- **Events:** `app_start` (tier, cold-start ms, catalog size bucket), `ingest_done` (kind, ms, size buckets), `play_result` (engine, container, ttffMs, error class and code), `stall` (recovered, attempts), `epg_match` (rate bucket), `capability` (model, firmware, Chromium version, spike-style feature probes), `crash` (scrubbed stack), `funnel` (step 63a: `install`, `first_source`, `first_play`, `return_d7`, each once per install ID).
+- **Events:** `app_start` (tier, cold-start ms, catalog size bucket), `ingest_done` (kind, ms, size buckets), `play_result` (engine, container, ttffMs, error class and code), `stall` (recovered, attempts), `epg_match` (rate bucket), `capability` (model, firmware, Chromium version, spike-style feature probes), `crash` (scrubbed stack), `funnel` (step 63a: `install`, `first_source`, `first_play`, `return_d7`, each once per install ID), `tip` (step 96i6: a one-time tip card's id from `TIP_IDS`, `whats-new` for "What's new" whatever its version, and its answer `show`, `later`, `ok` or `closed`, once per card shown; never the card's words).
 - **Never collected:** URLs, hostnames, channel or VOD names, credentials, or IP addresses.
 - **Identity:** a random installId that changes after a wipe.
 - **Scrubbing:** the server drops fields not in the schema, and a URL/credential scrubber with tests acts as defense in depth.

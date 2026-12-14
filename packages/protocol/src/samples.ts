@@ -622,6 +622,10 @@ export const SAMPLES: readonly ProtocolSample[] = [
     issues: [],
     output: { kind: 'funnel', at: T0, step: 'first_source' },
   },
+  // A one-time tip's answer (step 96i6): the tip's id and the answer, from fixed lists.
+  { name: 'telemetry.tip', schema: 'telemetryEvent', input: { kind: 'tip', at: T0, id: 'kids-after-pin', answer: 'show' }, issues: [] },
+  { name: 'telemetry.tip-id-unknown', schema: 'telemetryEvent', input: { kind: 'tip', at: T0, id: 'new-1.1.0', answer: 'ok' }, issues: ['invalid_value@id'] },
+  { name: 'telemetry.tip-answer-unknown', schema: 'telemetryEvent', input: { kind: 'tip', at: T0, id: 'whats-new', answer: 'timeout' }, issues: ['invalid_value@answer'] },
   // The relay (step 77a): a room's id and end, and the relay's own notice.
   { name: 'relay.open', schema: 'relayOpenResponse', input: { room: ID, exp: T0 }, issues: [] },
   { name: 'relay.open-fields-dropped', schema: 'relayOpenResponse', input: { room: ID, exp: T0, seat: 'tv' }, issues: [], output: { room: ID, exp: T0 } },

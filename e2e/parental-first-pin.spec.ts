@@ -9,6 +9,7 @@ import { AR } from '../apps/tv/src/i18n/ar';
 import { ENGLISH } from '../apps/tv/src/i18n/english';
 import { devSignedAnswer } from '../tools/engines/src/config';
 import { phoneSends } from '../tools/engines/src/pair-phone';
+import { shownAlert } from './alerts';
 import type { ConfigServer } from './config-server';
 import { doc, startConfigServer } from './config-server';
 import { catalog } from './live-rows';
@@ -198,6 +199,17 @@ for (const { locale, tag } of [
       // Kept: the pairing screen closes to Sources, which lists both.
       await remote.expectFocus('sources/header/0');
       await expect(page.getByTestId('sources')).toHaveAttribute('data-count', '2');
+      // The TV's first PIN, its pad closed: the kids profile's tip (step 96i3); "Show me" opens Profiles over the
+      // settings, Back comes back to Sources.
+      await expect.poll(() => shownAlert(page).then((shown) => shown.id), { timeout: 15_000 }).toBe('tip-kids-after-pin');
+      const tip = await shownAlert(page);
+      expect([tip.title, tip.message, tip.labels]).toEqual([words['tips.kids.title'], words['tips.kids.body'], [words['tips.showMe'], words['tips.later']]]);
+      expect(tip.focused).toBe(0);
+      await shoot(page, `tips-kids-${tag}`);
+      await remote.press('OK');
+      await expect.poll(() => remote.focusPath(), { timeout: 20_000 }).toMatch(/^viewer-list\//);
+      await remote.go('BACK', settingsRow('viewerList'));
+      await remote.go('BACK', 'sources/header/0');
 
       // Back on the list, "Locked groups" asks for the new PIN.
       await remote.go('BACK', settingsRow('sources'));

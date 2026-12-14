@@ -74,6 +74,8 @@ function full(): ProfileDoc {
     prayerOff: true,
     // Nor is the trial's warning shown (step 96h2).
     trialWarned: { ends: 5_000, bucket: 7 },
+    // Nor are the tips shown (step 96i1).
+    tipsShown: ['follow-after-reminder'],
   };
 }
 
@@ -120,6 +122,7 @@ describe('removeSourceFromProfile (step 40f)', () => {
     expect(removed.hijri).toEqual({ show: true, adjust: 1 });
     expect(removed.prayerOff).toBe(true);
     expect(removed.trialWarned).toEqual({ ends: 5_000, bucket: 7 });
+    expect(removed.tipsShown).toEqual(['follow-after-reminder']);
   });
 
   it('keeps the last channel when it is the other source’s, and the user’s own guides and offsets', () => {

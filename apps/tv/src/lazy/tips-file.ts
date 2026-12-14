@@ -1,0 +1,115 @@
+import type { ReadonlySignal } from '@preact/signals';
+import type { Navigator, Screen } from '@lablo/ui';
+import type { AlertHandle, AlertSpec } from '../alerts/alert-host';
+import { ALERT_PRIORITY } from '../alerts/alert-host';
+import type { TipBudget } from '../tips/tip-budget';
+import type { TipCard, TipRow, TipTarget, TipsFile } from '../tips/tips';
+
+/**
+ * Main's host of the one-time tips (RELAY step 96i2, docs/design/ux-pass.md L2). `offer(id)` asks
+ * the start's budget (../tips/tip-budget.ts); a yes loads tips.js quietly (its `import()` lives
+ * here, in main, as a lazy file may depend only on main) and shows the tip's card on the alert
+ * host, low priority, so a reminder or a prayer alert goes first.
+ *
+ * - The card's first paint (the host's `shown` holds it) writes the tip (`budget.painted`): any
+ *   answer then ends it for good. A card that never painted (tips.js failed to load, it had no card,
+ *   the player opened while it waited) gives the start back (`budget.release`).
+ * - The player opening closes the card: a tip never shows over the picture.
+ * - "Show me" opens the card's Settings page (`open`).
+ * - A card that painted tells its answer (`answered`, step 96i6): the usage report counts it.
+ * - "What's new" (step 96i5) offers its own card (`offer`'s `card`: main keeps its entries).
+ */
+export interface TipOffersOptions {
+  readonly budget: TipBudget;
+  readonly alerts: { show(spec: AlertSpec): AlertHandle; readonly shown: ReadonlySignal<AlertSpec | null> };
+  readonly playerOpen: ReadonlySignal<boolean>;
+  /** The navigator whose screens `afterClose` watches. */
+  readonly nav: Pick<Navigator, 'subscribe'>;
+  /** "Show me": opens the target's page (on `row`, for "Player"'s). */
+  readonly open: (target: TipTarget, row?: TipRow) => void;
+  /** Default: the app's tips.js. */
+  readonly load?: () => Promise<TipsFile>;
+  /** A card that showed has its answer (step 96i6: the usage report's `tip` event): a button's id, or the host's end. */
+  readonly answered?: (id: string, answer: string) => void;
+}
+
+export interface TipOffers {
+  /** Offers tip `id` now (see the module's comment); `card` makes its card from tips.js (default the file's own for `id`). */
+  offer(id: string, card?: (file: TipsFile) => TipCard | null): void;
+  /** Offers tip `id` once `screen` has left the navigator (a dialog closed); a later call replaces a waiting one. */
+  afterClose(screen: Pick<Screen, 'open'>, id: string): void;
+  /** Writes mark `id` among the tips shown, with no card (`remote-used`, step 96i3: Home's "More" row reads it). */
+  note(id: string): void;
+}
+
+/** A tip card's buttons: "Show me" is focused, BACK answers "Not now". */
+export const TIP_ACTIONS: readonly string[] = ['show', 'later'];
+
+/** tips.js, loaded quietly (no loading screen); the cards and the key strip (./tip-strip.tsx) both come from it. */
+export const loadTips = (): Promise<TipsFile> => import('../tips/tips').then((file) => file.openTips());
+
+export function createTipOffers(options: TipOffersOptions): TipOffers {
+  const { budget, alerts, playerOpen } = options;
+  const load = options.load ?? loadTips;
+  let stopWaiting: (() => void) | null = null;
+
+  const show = (id: string, file: TipsFile, cardOf?: (file: TipsFile) => TipCard | null): void => {
+    const card = cardOf === undefined ? file.card(id) : cardOf(file);
+    if (card === null || playerOpen.peek()) {
+      budget.release(id);
+      return;
+    }
+    const spec: AlertSpec = { id: `tip-${id}`, priority: ALERT_PRIORITY.low, actions: card.actions ?? TIP_ACTIONS, text: card.text };
+    const handle = alerts.show(spec);
+    let painted = false;
+    const stopShown = alerts.shown.subscribe((now) => {
+      if (now !== spec || painted) return;
+      painted = true;
+      budget.painted(id);
+    });
+    const stopPlayer = playerOpen.subscribe((open) => {
+      if (open) handle.close();
+    });
+    void handle.answer.then((answer) => {
+      stopShown();
+      stopPlayer();
+      if (!painted) {
+        budget.release(id);
+        return;
+      }
+      options.answered?.(id, answer);
+      if (answer === 'show' && card.target !== undefined) options.open(card.target, card.row);
+    });
+  };
+
+  const offer = (id: string, cardOf?: (file: TipsFile) => TipCard | null): void => {
+    if (!budget.offer(id)) return;
+    load().then(
+      (file) => show(id, file, cardOf),
+      (error: unknown) => {
+        budget.release(id);
+        console.warn('tips.js could not be loaded', error);
+      },
+    );
+  };
+
+  return {
+    offer,
+    note: (id) => budget.note(id),
+    afterClose(screen, id) {
+      stopWaiting?.();
+      let done = false;
+      const stop = options.nav.subscribe(() => {
+        if (done || screen.open) return;
+        done = true;
+        // After the navigator's own change: the offer shows nothing until tips.js is in anyway.
+        void Promise.resolve().then(() => {
+          stop();
+          if (stopWaiting === stop) stopWaiting = null;
+          offer(id);
+        });
+      });
+      stopWaiting = stop;
+    },
+  };
+}

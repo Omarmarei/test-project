@@ -81,6 +81,8 @@ interface Window {
     licence(): LabloLicenceView | null;
     /** A licence run now, resolving with its state (null: none ran). */
     checkLicence(): Promise<LabloLicenceView | null>;
+    /** A key strip of these words (RELAY step 96i4: loads tips.js the first time), resolving true once it shows (`false`: tips.js failed; `null`: no strip here). */
+    tipStrip(words: LabloTestWords): Promise<boolean | null>;
   };
 }
 

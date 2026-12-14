@@ -575,6 +575,8 @@ interface Props {
   readonly viewersPage?: ViewersHost | null;
   /** The page's language is in (`<html lang>` set): at the start, and after each switch (step 79b3b: the helper listener's language). */
   readonly onLanguage?: () => void;
+  /** Each remote key this screen hears (step 96i4: the key strip hides). */
+  readonly onKey?: () => void;
 }
 
 /**
@@ -585,7 +587,7 @@ interface Props {
  * first (step 61d: ar.js): the spinner, or on a switch the old language, stays meanwhile; a file
  * that fails gives English in the region.
  */
-export function LiveApp({ platform, live, language, player = null, settings = null, cities = null, guide = null, movies = null, series = null, details = null, show = null, search = null, home = null, parental = null, favourites = null, storageFull, ramadan = null, hijri = null, licence = null, licencePage = null, remotePage = null, viewersPage = null, onLanguage }: Props) {
+export function LiveApp({ platform, live, language, player = null, settings = null, cities = null, guide = null, movies = null, series = null, details = null, show = null, search = null, home = null, parental = null, favourites = null, storageFull, ramadan = null, hijri = null, licence = null, licencePage = null, remotePage = null, viewersPage = null, onLanguage, onKey }: Props) {
   const i18n = useSignal<AppI18n | null>(null);
   useEffect(() => {
     let closed = false;
@@ -612,7 +614,8 @@ export function LiveApp({ platform, live, language, player = null, settings = nu
     };
   }, [platform, live, language]);
   // The remote's keys, apart from the language: a switch keeps them connected. Each key is told to
-  // the refresh schedule (it pauses) and to the player ("Still watching?" counts from it, step 39c).
+  // the refresh schedule (it pauses), to the player ("Still watching?" counts from it, step 39c) and
+  // to `onKey` (the key strip, step 96i4).
   useEffect(
     () =>
       connectRemote({
@@ -622,9 +625,10 @@ export function LiveApp({ platform, live, language, player = null, settings = nu
         onIntent: () => {
           live.activity();
           if (player !== null) player.activity();
+          onKey?.();
         },
       }),
-    [platform, live, player],
+    [platform, live, player, onKey],
   );
 
   if (i18n.value === null) {

@@ -970,7 +970,9 @@ is in `apps/web/src/server/telemetry.ts`; `src/app/v1/telemetry/route.ts` is a t
   `pnpm test` runs the scrubber's own tests (`packages/protocol/src/scrub.test.ts`) and its bundle
   in the Chromium 53 stand-in realm (`test/scrub-bundle.test.ts`).
 - **Reading it:** saved SQL to start with (§3.4), e.g. `SELECT kind, count(*) FROM "TelemetryEvent"
-  WHERE "receivedAt" > now() - interval '1 day' GROUP BY kind`.
+  WHERE "receivedAt" > now() - interval '1 day' GROUP BY kind`. The one-time tips (step 96i6):
+  `SELECT data->>'id' AS tip, data->>'answer' AS answer, count(*) AS cards FROM "TelemetryEvent"
+  WHERE kind = 'tip' AND "receivedAt" > now() - interval '30 days' GROUP BY 1, 2 ORDER BY 1, 2`.
 - **No migration:** the `TelemetryEvent` table is step 29a's. Nothing here is in production
   before step 34.
 

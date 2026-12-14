@@ -85,3 +85,33 @@ export function shownAlert(page: Page): Promise<{ id: string; title: string; mes
 export async function expectShown(page: Page, id: string): Promise<void> {
   await expect.poll(async () => (await shownAlert(page)).id, { message: `the alert on show should be "${id}"` }).toBe(id);
 }
+
+/** The profile's `tipsShown` (step 96i1; `null`: none written). */
+export function tipsShown(page: Page): Promise<string[] | null> {
+  return page.evaluate(
+    () =>
+      new Promise<string[] | null>((resolve, reject) => {
+        const open = indexedDB.open('lablo');
+        open.onerror = () => reject(open.error);
+        open.onsuccess = () => {
+          const db = open.result;
+          const req = db.transaction('profile').objectStore('profile').get('current');
+          req.onsuccess = () => {
+            db.close();
+            resolve((req.result as { doc?: { tipsShown?: string[] } } | undefined)?.doc?.tipsShown ?? null);
+          };
+          req.onerror = () => reject(req.error);
+        };
+      }),
+  );
+}
+
+/**
+ * Waits for tip `id`'s card (step 96i2), answers it "Not now" by `back` (the TV's BACK, or a phone's) and waits for it
+ * to go. A phone taken shows "Trusted phones"' tip once the screen it was taken on closes (step 96i3).
+ */
+export async function answerTip(page: Page, id: string, back: () => Promise<void>): Promise<void> {
+  await expect.poll(async () => (await shownAlert(page)).id, { message: `tip ${id}'s card should show`, timeout: 15_000 }).toBe(`tip-${id}`);
+  await back();
+  await expectShown(page, '');
+}

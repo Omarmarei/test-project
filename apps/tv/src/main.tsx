@@ -3,7 +3,7 @@ import { render } from 'preact';
 import type { CatalogItem, ContentKey, DeviceTier, SearchHit } from '@lablo/core';
 import { normalizeLang } from '@lablo/core';
 import type { BackupCallRequest, DiagSendResult, LastChannel, LoadedProfile } from '@lablo/data';
-import { trialWarnedOf } from '@lablo/data/client';
+import { tipsShownOf, trialWarnedOf } from '@lablo/data/client';
 import type { Language, Navigator } from '@lablo/ui';
 import { Spinner, setScreenKeyboardLabels, sharedScreenKeyboard } from '@lablo/ui';
 import { backupRequest, consentOf, declinedOf } from './backup/backup-request';
@@ -15,6 +15,8 @@ import { lookupRequest } from './backup/lookup-request';
 import { createConfigSchedule } from './data/config-schedule';
 import { createLicenceSchedule, licencePolicyOf } from './licence/licence-schedule';
 import { startTrialWarn } from './licence/licence-warn';
+import { createTipBudget } from './tips/tip-budget';
+import { WHATS_NEW, whatsNewEntry, whatsNewId } from './tips/whats-new';
 import type { LicenceLock } from './licence/licence-lock';
 import { createLicenceLock } from './licence/licence-lock';
 import type { DataEngine, SourceFacts } from './data/engine';
@@ -28,6 +30,9 @@ import { createCityPickerHost, loadCities } from './lazy/cities-file';
 import { createLicenceFileHost } from './lazy/licence-file';
 import { loadOnboarding } from './lazy/onboarding-file';
 import { loadPrayerWhenOn } from './lazy/prayer-file';
+import type { TipOffers } from './lazy/tips-file';
+import { createTipOffers } from './lazy/tips-file';
+import { TipStripRoot, createTipStrip } from './lazy/tip-strip';
 import type { RemoteFileHost } from './lazy/remote-file';
 import { createRemoteFileHost, remoteKeys, remoteLineup, remoteSearch } from './lazy/remote-file';
 import { createHelperLink, linkedHelpers } from './lazy/helper-link';
@@ -43,7 +48,7 @@ import { createAppDataEngine } from './data/workers';
 import type { Languages } from './i18n';
 import { appI18n, hasLanguage, loadLanguage } from './i18n';
 import { HELP, LEGAL, addEnglish } from './i18n/loaded';
-import { showDevScreen } from './dev/dev-screens';
+import { showDevScreen, whatsNewFixture } from './dev/dev-screens';
 import { AlertApp } from './alerts/AlertApp';
 import { createAlertHost } from './alerts/alert-host';
 import { GateApp } from './gate/GateApp';
@@ -103,7 +108,7 @@ import { createCrashReporter, listenForCrashes } from './telemetry/crash-state';
 import { appStartEvent, capabilityEvent, deviceProbes, diagParts } from './telemetry/telemetry-events';
 import { onboardingSends } from './telemetry/onboarding-sends';
 import { createTelemetry, telemetryOn } from './telemetry/telemetry-state';
-import { createFunnel, licenceStep, recordPlayer, recordRefresh } from './telemetry/usage-events';
+import { createFunnel, licenceStep, recordPlayer, recordRefresh, tipEvent } from './telemetry/usage-events';
 import { installTestHook } from './test-hook';
 
 /**
@@ -356,6 +361,10 @@ const playRefusal = computed(() => refusalFor(config.policy.value, 'disable-play
 let gated: { readonly stop: () => void; readonly resume: () => void } | null = null;
 /** The gate stops the app now: a paired source's load that ends meanwhile leaves the refreshes stopped. */
 let gateStopped = false;
+/** This version's "What's new" (step 96i5, ux-pass L8), or null: nothing to tell. The test copy's `?whatsNew=fixture` gives it one. */
+const whatsNew = whatsNewFixture(location.search) ?? whatsNewEntry(WHATS_NEW, __APP_VERSION__);
+/** Setup ended in this page (step 96i5): the start after it marks "What's new" with no card, a fresh install having nothing new to hear. */
+let setupEnded = false;
 
 /** How often a restore waiting for the refresh slot looks again (step 32d2b). */
 const SLOT_LOOK_MS = 100;
@@ -446,6 +455,9 @@ const alerts = createAlertHost({
   activity: () => alertKey(),
 });
 
+/** The key strip (RELAY step 96i4): tips.js's line in a root of its own under the alerts'; the first key the live screen or an alert hears hides it. */
+const tipStrip = createTipStrip();
+
 /** remote.js's host, made by the live screen (`showLive`): the helper's mark comes from it (step 79b3b), and a helper's answers (79d1). */
 const remoteHost = signal<RemoteFileHost | null>(null);
 /** The TV's helper phones (RELAY step 79b3a): a relay worker of its own listens at the TV's door while Lablo is open; remote.js answers them. */
@@ -494,6 +506,8 @@ const showFocus = installTestHook(
   },
   // The licence's state and a run now (step 72a).
   licence,
+  // A key strip of a test's words (step 96i4).
+  tipStrip,
 );
 
 /**
@@ -774,9 +788,20 @@ function showLive(into: Element, language: Language | null, resume: LastChannel 
   };
   const search = createSearch({ nav: live.nav, engine: dataEngine(), platform, select: openFound, tier: () => tier });
   // "Remind me" on a programme to come (step 68b1): in the guide's details, over "My teams" (step 68d2) and over Home (step 68e2).
-  const detailsReminders: DetailsReminders = {
+  const followsReminders: DetailsReminders = {
     has: (target) => reminders.has(target.key, target.start),
     toggle: (target) => reminders.toggle({ key: target.key, start: target.start, end: target.end, title: target.title }),
+  };
+  // The first reminder set in the guide or over Home (step 96i2, ux-pass L2): "My teams"' tip once its details dialog
+  // closes (the host is made with the start's tips, below). Over "My teams" itself, no tip.
+  let tipOffers: TipOffers | null = null;
+  const detailsReminders: DetailsReminders = {
+    has: followsReminders.has,
+    toggle: (target) => {
+      const done = followsReminders.toggle(target);
+      if (done === 'added') tipOffers?.afterClose(live.nav.top, 'follow-after-reminder');
+      return done;
+    },
   };
   // A programme's channel from its details over "My teams" (step 68d2) or Home (step 68e2): Watch and
   // Watch live play it live, Start over the programme from its archive; the channel from its group,
@@ -912,7 +937,9 @@ function showLive(into: Element, language: Language | null, resume: LastChannel 
   // The PIN pad below (Parental control's too): "Set as kids" asks a new PIN while none is set, "Set as adult" the PIN (step 81d2a);
   // the new PIN only after the login check below, as Parental's "Set a PIN" (step 81i).
   const pad = { ask: (done: () => void) => parental.ask(done), choose: (done: () => void) => parental.choose(done), check: (matched: () => void) => pinLoginCheck(matched) };
-  const viewersPage = createViewersHost({ nav: live.nav, engine: dataEngine(), platform, several, restart: plainStart, pad });
+  // "Set as kids" makes a kids profile anyway: the TV's first PIN set there brings no kids tip (step 96i3).
+  const viewersPad = { ask: pad.ask, choose: (done: () => void) => parental.choose(done, true), check: pad.check };
+  const viewersPage = createViewersHost({ nav: live.nav, engine: dataEngine(), platform, several, restart: plainStart, pad: viewersPad });
   const remotePage = createRemoteFileHost({
     nav: live.nav,
     session: () => dataEngine().relay(),
@@ -944,6 +971,12 @@ function showLive(into: Element, language: Language | null, resume: LastChannel 
     tv: platform.id === 'webos' ? 'webos' : 'tizen',
     // A phone kept as a helper (step 79b3a): the TV listens for it.
     trusted: () => helperLink.start(),
+    // A phone taken (step 96i3): the `remote-used` mark (Home's "More" row, L6), and "Trusted phones"' tip once the screen
+    // it was taken on closed.
+    connected: () => {
+      tipOffers?.note('remote-used');
+      tipOffers?.afterClose(live.nav.top, 'helper-after-remote');
+    },
     // A helper's settings (step 79d2): Settings' own language and player options, made below.
     settings: () => settingsOptions,
   });
@@ -1124,7 +1157,7 @@ function showLive(into: Element, language: Language | null, resume: LastChannel 
     follows: {
       engine: dataEngine(),
       host: {
-        reminders: detailsReminders,
+        reminders: followsReminders,
         watch: watchProgramme,
         // "Remind me of all" turned on (step 68e1): the reminders now.
         remindAll: () => void followReminders.run(),
@@ -1195,16 +1228,19 @@ function showLive(into: Element, language: Language | null, resume: LastChannel 
     restart: plainStart,
     // The no-PIN dialog's "Set a PIN" (step 38c2): settings.js's login check first.
     check: pinLoginCheck,
+    // The TV's first PIN (step 96i3, `kids-after-pin`): "Profiles"' tip once the pad closed.
+    kept: () => tipOffers?.afterClose(live.nav.top, 'kids-after-pin'),
   });
   lockEntry = () => parental.toggle();
   playerLifecycle = parental.heldLifecycle;
   // OK on a channel opens the player on the live navigator (step 20a); Back returns to its row.
   const kept = memory.subtitleSize();
   const picture = memory.picture();
-  // A key on an alert counts as the live screen's and the player's (the refresh pause, "Still watching?").
+  // A key on an alert counts as the live screen's and the player's (the refresh pause, "Still watching?"), and hides the key strip (step 96i4).
   alertKey = () => {
     live.activity();
     player?.activity();
+    tipStrip.key();
   };
   player = createPlayer({
     nav: live.nav,
@@ -1313,6 +1349,75 @@ function showLive(into: Element, language: Language | null, resume: LastChannel 
     },
     lifecycle: (listener) => platform.onLifecycle(listener),
   }).start();
+  // The start's one tip (step 96i1, ux-pass L2): the trial's warning, "What's new" and every one-time hint share it.
+  const tips = createTipBudget({
+    shown: () => dataEngine().profile().then((profile) => (profile === null ? [] : tipsShownOf(profile.doc))),
+    kids,
+    playerOpen: watching.open,
+    infoBar: watching.info,
+    mark: (id) => void dataEngine().editProfile({ kind: 'tip', id }),
+  });
+  // The tips' cards (step 96i2): tips.js loads quietly when one is offered; "Show me" opens its Settings page.
+  tipOffers = createTipOffers({
+    budget: tips,
+    alerts,
+    playerOpen: watching.open,
+    nav: live.nav,
+    open: (target, row) => settings.use((file) => file.settings.openItem(target, row)),
+    // The usage report counts each card shown and its answer (step 96i6): the id and the answer only.
+    answered: (id, answer) => {
+      const event = tipEvent(Date.now(), id, answer);
+      if (event !== null) telemetry.record(event);
+    },
+  });
+  // The TV's own keyboard (step 96i3, ux-pass L2's `keyboard-phone`): its second opening in a start earns "Phone remote"'s
+  // tip, offered once that keyboard closed and stayed closed (never over the keys).
+  const screenKeyboard = sharedScreenKeyboard();
+  let keyboardOpens = 0;
+  let keyboardTip = false;
+  screenKeyboard.subscribe((open) => {
+    if (open) {
+      keyboardOpens += 1;
+      if (keyboardOpens === 2) keyboardTip = true;
+    } else if (keyboardTip)
+      void Promise.resolve().then(() => {
+        if (!keyboardTip || screenKeyboard.isOpen) return;
+        keyboardTip = false;
+        tipOffers?.offer('keyboard-phone');
+      });
+  });
+  // The first "Still watching?" (step 96i3, `sleep-after-still`): the sleep timer's tip once the player closed. Not after
+  // the sleep timer's own end: that one is known already.
+  let stillAsked = false;
+  watching.still.subscribe((prompt) => {
+    if (prompt !== null && prompt.reason === 'idle') stillAsked = true;
+  });
+  watching.open.subscribe((open) => {
+    if (open || !stillAsked) return;
+    stillAsked = false;
+    tipOffers?.offer('sleep-after-still');
+  });
+  // "What's new" (step 96i5, ux-pass L8): this version's card once, after the trial's first look (its card wins the start)
+  // and with the player closed. The start after setup or a restore marks it with no card: nothing new to hear on this TV.
+  let offerWhatsNew = (): void => undefined;
+  if (!kids && whatsNew !== null) {
+    const entry = whatsNew;
+    const id = whatsNewId(entry.version);
+    if (setupEnded || restored) tips.note(id);
+    else
+      offerWhatsNew = () => {
+        let asked = false;
+        let stop = (): void => undefined;
+        stop = watching.open.subscribe((open) => {
+          if (open || asked) return;
+          asked = true;
+          // (A call inside `subscribe` itself stops nothing yet: the line after it does.)
+          stop();
+          tipOffers?.offer(id, (file) => file.whatsNew(entry));
+        });
+        if (asked) stop();
+      };
+  }
   // The trial's warnings (step 96h2, ux-pass T2): a card at 7, 3 and 1 day(s) left, once each, never over the player; none for a kids viewer.
   if (!kids)
     startTrialWarn({
@@ -1323,6 +1428,8 @@ function showLive(into: Element, language: Language | null, resume: LastChannel 
       warned: () => dataEngine().profile().then((profile) => (profile === null ? null : trialWarnedOf(profile.doc))),
       mark: (warned) => void dataEngine().editProfile({ kind: 'trialWarned', ends: warned.ends, bucket: warned.bucket }),
       buy: () => licencePage.buy(),
+      claim: () => tips.claim('trial'),
+      settled: () => offerWhatsNew(),
     });
   // The prayer alerts (step 69e2a): a card at each alerted prayer's minute, while the app shows.
   // Pause and Mute (step 69e2b): the player, its controller once made, and the TV's screen reader.
@@ -1364,7 +1471,7 @@ function showLive(into: Element, language: Language | null, resume: LastChannel 
   });
   const hijriDate = computed(() => shownHijri(prayer.shownHijri.value, live.clock.value));
   showFocus(live.nav);
-  paint = () => render(<LiveApp platform={platform} live={live} language={shown} player={player} settings={settings} cities={cities} guide={guide} movies={movies} series={series} details={details} show={show} search={search} home={home} parental={parental} favourites={listFavourites} storageFull={storage.full} ramadan={ramadan} hijri={hijriDate} licence={licence.view} licencePage={licencePage} remotePage={remotePage} viewersPage={viewersPage} onLanguage={listenForHelpers} />, into);
+  paint = () => render(<LiveApp platform={platform} live={live} language={shown} player={player} settings={settings} cities={cities} guide={guide} movies={movies} series={series} details={details} show={show} search={search} home={home} parental={parental} favourites={listFavourites} storageFull={storage.full} ramadan={ramadan} hijri={hijriDate} licence={licence.view} licencePage={licencePage} remotePage={remotePage} viewersPage={viewersPage} onLanguage={listenForHelpers} onKey={tipStrip.key} />, into);
   paint();
   // The player's engines (AVPlay's object on Tizen) take most of a second to make on the Samsung TV
   // (step 39s4): made once the live screen has painted, while the query worker answers the check
@@ -1422,8 +1529,8 @@ function showLive(into: Element, language: Language | null, resume: LastChannel 
   licenceLock.start();
   // (A kids viewer's start: a restore's logins wait for an adult, step 81e2.)
   if (!kids) {
-    if (toSources) settings.use((file) => file.settings.openSources());
-    else if (toGuides) settings.use((file) => file.settings.openGuides());
+    if (toSources) settings.use((file) => file.settings.openItem('sources'));
+    else if (toGuides) settings.use((file) => file.settings.openItem('guides'));
   }
   // Under the gate's `disable-app` or update (step 30c2a): the player closes, the refreshes and the backup's uploads stop, until it lifts.
   gated = {
@@ -1514,6 +1621,7 @@ function openOnboarding(into: Element, { createOnboarding, OnboardingApp }: Onbo
   showFocus(started.nav);
   const finish = (): void => {
     const picked = started.language.peek();
+    setupEnded = true;
     started.dispose();
     showLive(into, picked);
   };
@@ -1562,6 +1670,10 @@ function startWith(into: Element, profile: LoadedProfile | null, restored: boole
   const markRoot = document.createElement('div');
   document.body.appendChild(markRoot);
   render(<HelperMarkRoot platform={platform} host={remoteHost} link={helperLink} />, markRoot);
+  // The key strip (step 96i4), in its own root after the mark's, before the alerts' (under them and the gate): it takes no key.
+  const stripRoot = document.createElement('div');
+  document.body.appendChild(stripRoot);
+  render(<TipStripRoot platform={platform} host={tipStrip} />, stripRoot);
   // The alerts over every screen (step 62a), in their own root before the gate's: the host starts once it can draw.
   const alertRoot = document.createElement('div');
   document.body.appendChild(alertRoot);

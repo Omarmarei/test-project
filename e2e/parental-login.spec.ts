@@ -7,6 +7,7 @@ import { P, U, listen, mock } from '../apps/mock-provider/test/helpers';
 import { stripIsolates } from '../packages/core/src/bidi';
 import { AR } from '../apps/tv/src/i18n/ar';
 import { ENGLISH } from '../apps/tv/src/i18n/english';
+import { expectShown } from './alerts';
 import { catalog } from './live-rows';
 import { addXtreamAndWatch, settled, trackErrors } from './onboard';
 import { chips, pad, toLastEntry, typePin, untranslated } from './parental-steps';
@@ -136,6 +137,10 @@ for (const { locale, tag } of [
       await expect(page.getByTestId('pin')).toHaveAttribute('data-purpose', 'again');
       await typePin(remote, FIRST_PIN);
       await expect.poll(() => chips(page)).toEqual([words['category.all'], ...GROUPS, `open ${ADULT_GROUP}`, `locked ${words['parental.lockAgain']}`]);
+      // The TV's first PIN: the kids profile's tip once the pad has closed (step 96i3); Back = "Not now".
+      await expectShown(page, 'tip-kids-after-pin');
+      await remote.press('BACK');
+      await expectShown(page, '');
       await remote.expectFocus(`live/rail/${GROUPS.length + 1}`);
       await settled(live);
       await shoot(page, `parental-login-unlocked-${tag}`);

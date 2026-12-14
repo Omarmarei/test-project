@@ -3,7 +3,8 @@
  *
  *   1. legal text is final (legal-gate.ts) and no catalog is still a draft for native review
  *      (catalog-gate.ts, step 84c): the same checks as `build:tv --release`
- *   2. one version: apps/tv/package.json feeds both manifests and About
+ *   2. one version: apps/tv/package.json feeds both manifests and About; "What's new" has an entry
+ *      for it, its lines in the four catalogs (step 96i5)
  *   3. the store documents: the domain filled in; the form-only placeholders (the test server's
  *      accounts, the reviewers' vouchers, Samsung's test buyer and card) still there, since their
  *      values go in the store's form only; no voucher code in them (step 85b)
@@ -30,6 +31,9 @@ import {
   storePlaceholderProblems,
   trackedFileProblems,
   versionProblems,
+  WHATS_NEW_CATALOGS,
+  WHATS_NEW_FILE,
+  whatsNewProblems,
 } from './src/release-check';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
@@ -56,6 +60,7 @@ function main(): void {
   const tizen = read('platforms/tizen/config.xml');
   const webos = read('platforms/webos/appinfo.json');
   problems.push(...versionProblems(version, tizen, webos));
+  problems.push(...whatsNewProblems(version, read(WHATS_NEW_FILE), WHATS_NEW_CATALOGS.map((name) => ({ name, text: read(name) }))));
 
   const storeDir = path.join(ROOT, 'docs', 'store');
   const storeFiles = readdirSync(storeDir)
