@@ -357,7 +357,7 @@ describe('the lock card’s words', () => {
       expect(AR[key], key).toBe(AR[words]);
       expect(ENGLISH[key], key).toBe(ENGLISH[words]);
     }
-    for (const key of ['lock.buy', 'lock.have', 'lock.open', 'lock.over', 'lock.noTrial', 'licence.noTrial', 'licence.oneElsewhere', 'licence.onesElsewhere', 'lock.blockedTitle', 'licence.blocked', 'settings.tvId', 'lock.offlineTitle', 'lock.stillOffline', 'lock.connection'] as const) expect(AR[key], key).not.toMatch(/[A-Za-z]/);
+    for (const key of ['lock.buy', 'lock.have', 'lock.open', 'lock.over', 'lock.noTrial', 'licence.noTrial', 'licence.oneElsewhere', 'licence.onesElsewhere', 'licence.upgradeHere', 'lock.blockedTitle', 'licence.blocked', 'settings.tvId', 'lock.offlineTitle', 'lock.stillOffline', 'lock.connection'] as const) expect(AR[key], key).not.toMatch(/[A-Za-z]/);
     expect(AR['licence.tvIdLine'].replace('{id}', '')).not.toMatch(/[A-Za-z]/);
   });
 
@@ -396,8 +396,25 @@ describe('the lock card as drawn', () => {
     expect(textOf(byTestId(v, 'licence-lock-elsewhere'))).toBe(AR['licence.oneElsewhere']);
     const order = walk(v)
       .map((one) => propsOf(one)['data-testid'])
-      .filter((id) => id === 'licence-lock-line' || id === 'licence-lock-elsewhere' || id === 'licence-lock-open');
-    expect(order).toEqual(['licence-lock-line', 'licence-lock-elsewhere', 'licence-lock-open']);
+      .filter((id) => id === 'licence-lock-line' || id === 'licence-lock-elsewhere' || id === 'licence-lock-upgrade' || id === 'licence-lock-open');
+    expect(order).toEqual(['licence-lock-line', 'licence-lock-elsewhere', 'licence-lock-upgrade', 'licence-lock-open']);
+    expect(textOf(byTestId(v, 'licence-lock-upgrade'))).toBe(AR['licence.upgradeHere']);
+  });
+
+  it('on a code holding a One, "Buy" says "Upgrade to Home" and the card says how to watch here (step 96m3, T7)', () => {
+    const v = LockCardView({ i18n: en, reason: 'over', check: 'idle', exit: false, button: () => idle, exitButton: () => idle, elsewhere: ENGLISH['licence.oneElsewhere'], upgrade: true });
+    expect(textOf(byTestId(v, 'licence-lock-upgrade'))).toBe('Upgrade to Home to watch on this TV too.');
+    expect(propsOf(byTestId(v, 'lock-buy')[0])['label']).toBe('Upgrade to Home');
+    expect(propsOf(byTestId(v, 'lock-buy')[0])['variant']).toBe('primary');
+    // Offline, "Buy" is last and still says it.
+    const offline = LockCardView({ i18n: ar, reason: 'unchecked', check: 'idle', exit: false, button: () => idle, exitButton: () => idle, connection: true, elsewhere: AR['licence.oneElsewhere'], upgrade: true });
+    expect(propsOf(byTestId(offline, 'lock-buy')[0])['label']).toBe(AR['licence.upgrade']);
+    // No code holding a One: "Buy", and no line.
+    const plain = LockCardView({ i18n: en, reason: 'over', check: 'idle', exit: false, button: () => idle, exitButton: () => idle });
+    expect([propsOf(byTestId(plain, 'lock-buy')[0])['label'], byTestId(plain, 'licence-lock-upgrade').length]).toEqual(['Buy', 0]);
+    // Blocked: neither line, and no "Buy" to rename.
+    const blocked = LockCardView({ i18n: en, reason: 'blocked', check: 'idle', exit: false, button: () => idle, exitButton: () => idle, elsewhere: ENGLISH['licence.oneElsewhere'], upgrade: true });
+    expect([byTestId(blocked, 'licence-lock-upgrade').length, byTestId(blocked, 'lock-buy').length]).toEqual([0, 0]);
   });
 
   it('draws a kids viewer’s card (step 81e2): "Who’s watching?" last, no Settings and no "what stays open" line', () => {

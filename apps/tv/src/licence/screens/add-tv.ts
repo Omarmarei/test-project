@@ -1,6 +1,6 @@
 import type { ReadonlySignal } from '@preact/signals';
 import { batch, signal } from '@preact/signals';
-import type { LicenceLinkFailure, LicenceLinkProgress, LicenceLinkResult } from '@lablo/data/client';
+import type { LicenceLinkFailure, LicenceLinkProgress, LicenceLinkResult, LicenceSeat, LicenceSeatsResult } from '@lablo/data/client';
 import { PAIR_POLL_MS } from '@lablo/data/client';
 import type { LifecycleEvent } from '@lablo/platform-api';
 import type { PairStatus } from '@lablo/protocol';
@@ -8,6 +8,7 @@ import type { Navigator, Screen, TextEditor, ZoneSpec } from '@lablo/ui';
 import type { CodeProblem } from '../../onboarding/code-text';
 import { codeTyped } from '../../onboarding/code-text';
 import type { PairTimers } from '../../pairing/pair-state';
+import type { LicenceView } from '../licence-schedule';
 
 /**
  * Your TVs › "Add a TV" (RELAY step 73b2b2, ADR-016 §B; PLAN-2 §6.2), licence.js's screen on a TV
@@ -24,7 +25,8 @@ import type { PairTimers } from '../../pairing/pair-state';
  *   "The new TV has it" once received, "still trying" while a read fails (it keeps polling).
  *   Stopped while the app is hidden, asked at once when it shows. "Close".
  * - **added:** the new TV joined: "TV added", "Done"; `added()` (Your TVs loads again, and the
- *   licence runs for the page's count).
+ *   licence runs for the page's count). Once the list answers, the line says what covers the new
+ *   TV (`cover`, step 96m3, T7: `addedCover`), else that it is on the code.
  * - **A failure** goes back to typing with a notice: no TV shows the code (`unknown`), the code
  *   was used or ended (`new-code`), too many tries (`rate`), the rest (`failed`), or the new TV's
  *   own status: `full`, `elsewhere`, anything else `join-failed`. The focus goes to the field,
@@ -47,6 +49,11 @@ export type AddTvPhase = 'typing' | 'sending' | 'waiting' | 'added';
 /** Why the code didn't get the new TV on: what a failed send or the new TV's status says. */
 export type AddTvNotice = 'unknown' | 'new-code' | 'rate' | 'failed' | 'full' | 'elsewhere' | 'join-failed';
 export type AddTvAction = 'send' | 'close' | 'done';
+/**
+ * What covers the TV just added (step 96m3, T7): the code's Home, one of its Ones, or none while
+ * the code holds a One (`upgrade`: "Upgrade to Home to watch on the new TV too").
+ */
+export type AddTvCover = 'home' | 'one' | 'upgrade';
 
 /** What the screen needs from main (the licence worker's calls, on the API's base). */
 export interface AddTvHost {
@@ -63,8 +70,11 @@ export interface AddTvOptions {
   /** The app's hidden and shown: no poll while hidden. */
   readonly lifecycle?: (listener: (event: LifecycleEvent) => void) => () => void;
   readonly timers?: PairTimers;
-  /** The new TV joined: Your TVs loads again and the licence runs. */
-  readonly added: () => void;
+  /**
+   * The new TV joined: Your TVs loads again and the licence runs. Its answer (`addedCover`), when
+   * the screen still shows "TV added", picks the line; `null` keeps "The new TV is on your Lablo code".
+   */
+  readonly added: () => Promise<AddTvCover | null>;
 }
 
 export interface AddTvScreen {
@@ -77,6 +87,8 @@ export interface AddTvScreen {
   readonly received: ReadonlySignal<boolean>;
   /** While waiting: the last read of the progress failed ("still trying"). */
   readonly trouble: ReadonlySignal<boolean>;
+  /** Once added: what covers the new TV (`null`: not known, or nothing to say). */
+  readonly cover: ReadonlySignal<AddTvCover | null>;
   /** Each change of the field: drawn again, its problem and the last notice cleared. */
   setText(value: string): void;
   /** Pushes the screen with an empty field. */
@@ -122,6 +134,22 @@ export function doneNotice(status: PairStatus): AddTvNotice | null {
   return status === 'elsewhere' ? 'elsewhere' : 'join-failed';
 }
 
+/**
+ * What covers the TV just added (step 96m3, T7), from Your TVs before the add (`before`, `null`
+ * when it wasn't drawn) and its reload (`after`), whose one new seat says `covered` (step 96m1),
+ * and what the code holds (`code`, this TV's view: an add changes no licence). `null` when that
+ * can't be told: no list before, a failed reload, no new seat or more than one, a code holding
+ * nothing known or a pass.
+ */
+export function addedCover(before: readonly LicenceSeat[] | null, after: LicenceSeatsResult | null, code: LicenceView['code']): AddTvCover | null {
+  if (before === null || after === null || !after.ok || code === undefined || code.kind === 'pass') return null;
+  const known = before.map((seat) => seat.seat);
+  const fresh = after.seats.filter((seat) => known.indexOf(seat.seat) < 0);
+  if (fresh.length !== 1) return null;
+  if (fresh[0]!.covered) return code.kind;
+  return code.kind === 'one' ? 'upgrade' : null;
+}
+
 /** The phase's buttons: while typing, "Send" then a plain "Close" (T11); otherwise one. */
 export function addTvActions(phase: AddTvPhase): AddTvAction[] {
   if (phase === 'typing') return ['send', 'close'];
@@ -149,6 +177,7 @@ export function createAddTv(options: AddTvOptions): AddTvScreen {
   const phase = signal<AddTvPhase>('typing');
   const received = signal(false);
   const trouble = signal(false);
+  const cover = signal<AddTvCover | null>(null);
 
   let screen: Screen | null = null;
   /** Bumps with each send and when the screen leaves: an older call's answer is dropped. */
@@ -199,7 +228,15 @@ export function createAddTv(options: AddTvOptions): AddTvScreen {
         return;
       }
       show('added', false);
-      options.added();
+      const mine = seq;
+      options.added().then(
+        (found) => {
+          if (mine === seq) cover.value = found;
+        },
+        (error: unknown) => {
+          console.warn('The TVs could not be read after the add', error);
+        },
+      );
       return;
     }
     if (progress.state === 'ended') {
@@ -247,6 +284,7 @@ export function createAddTv(options: AddTvOptions): AddTvScreen {
       notice.value = null;
       received.value = false;
       trouble.value = false;
+      cover.value = null;
     });
     show('sending', false);
     host.link(code).then(
@@ -286,6 +324,7 @@ export function createAddTv(options: AddTvOptions): AddTvScreen {
     phase,
     received,
     trouble,
+    cover,
     setText(value) {
       batch(() => {
         text.value = codeTyped(value);
@@ -303,6 +342,7 @@ export function createAddTv(options: AddTvOptions): AddTvScreen {
         phase.value = 'typing';
         received.value = false;
         trouble.value = false;
+        cover.value = null;
       });
       const pushed = nav.push({
         id: LICENCE_ADD_TV_SCREEN,

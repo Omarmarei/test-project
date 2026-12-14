@@ -352,6 +352,8 @@ test('a TV on a code whose One covers another TV: the Licence page, the Buy scre
       await asTrial(b.page, Date.now() + 20 * DAY, states);
       expect(await checkNow(b.page)).toMatchObject({ state: 'trial', seats: 2, household: true, code: { kind: 'one', ones: 1 } });
       await expect.poll(() => text(b.page, 'licence-elsewhere')).toBe(b.words['licence.oneElsewhere']);
+      // And how to watch here (step 96m3, T7).
+      expect(await text(b.page, 'licence-upgrade-line')).toBe(b.words['licence.upgradeHere']);
       expect(await text(b.page, 'licence-heading')).toBe(b.words['licence.trial']);
       await b.page.screenshot({ path: path.join(shots, 'licence-elsewhere-en-page.png') });
     });
@@ -380,7 +382,8 @@ test('a TV on a code whose One covers another TV: the Licence page, the Buy scre
       await b.remote.expectFocus('licence/actions/2');
       await b.remote.go('LEFT', 'licence/actions/1');
       await b.remote.go('LEFT', 'licence/actions/0');
-      expect(await text(b.page, 'licence-buy')).toBe(b.words['licence.buy']);
+      // Every TV on a code holding a One is offered the upgrade, covered or not: the button says so (step 96m3, T7).
+      expect(await text(b.page, 'licence-buy')).toBe(b.words['licence.upgrade']);
       await b.remote.go('OK', 'licence-buy/offers/0');
       // The upgrade in Home's place (step 90c2): the code holds a One and no Home.
       expect(await text(b.page, 'licence-buy-offer-0')).toContain(b.words['licence.upgrade']);
@@ -402,6 +405,9 @@ test('a TV on a code whose One covers another TV: the Licence page, the Buy scre
       await expect(b.page.getByTestId('licence-lock')).toHaveAttribute('data-reason', 'over');
       expect(await text(b.page, 'licence-lock-line')).toBe(b.words['lock.over']);
       expect(await text(b.page, 'licence-lock-elsewhere')).toBe(b.words['licence.oneElsewhere']);
+      // How to watch here, and "Buy" says "Upgrade to Home" (step 96m3, T7).
+      expect(await text(b.page, 'licence-lock-upgrade')).toBe(b.words['licence.upgradeHere']);
+      expect(await text(b.page, 'lock-buy')).toBe(b.words['licence.upgrade']);
       await b.page.screenshot({ path: path.join(shots, 'licence-elsewhere-en-lock.png') });
     });
 
@@ -441,14 +447,14 @@ test('the upgrade with the fake store: a trial TV on a One code buys a One, then
       expect([redeemed.status, tokenDoc(redeemed)]).toMatchObject([200, { state: 'licensed', licence: { kind: 'one' }, codeLicence: { kind: 'one', ones: 1 } }]);
     });
 
-    await test.step('B, a trial: "Buy a licence", then the upgrade and One, the focus on the upgrade (two TVs on the code)', async () => {
+    await test.step('B, a trial: "Upgrade to Home" (step 96m3, T7), then the upgrade and One, the focus on the upgrade (two TVs on the code)', async () => {
       await asTrial(b.page, Date.now() + 20 * DAY, states);
       expect(await checkNow(b.page)).toMatchObject({ state: 'trial', seats: 2, household: true, code: { kind: 'one', ones: 1 } });
       // From "Your TVs", where the make left the focus (the third button once the trial's "Buy a licence" is first: step 96k2).
       await b.remote.expectFocus('licence/actions/2');
       await b.remote.go('LEFT', 'licence/actions/1');
       await b.remote.go('LEFT', 'licence/actions/0');
-      expect(await text(b.page, 'licence-buy')).toBe(b.words['licence.buy']);
+      expect(await text(b.page, 'licence-buy')).toBe(b.words['licence.upgrade']);
       await b.remote.go('OK', 'licence-buy/offers/0');
       await expect(buy).toHaveAttribute('data-count', '2');
       expect(await text(b.page, 'licence-buy-offer-0')).toContain(b.words['licence.upgrade']);

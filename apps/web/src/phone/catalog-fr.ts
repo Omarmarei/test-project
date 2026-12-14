@@ -365,7 +365,7 @@ export const FR: Readonly<Record<MessageKey, Message>> = {
   'buy.home': 'Licence Home',
   'buy.homeLine': 'Toutes vos télés, jusqu’à 5.',
   'buy.upgrade': 'Passer à Home',
-  'buy.upgradeLine': 'Votre licence One devient une licence Home, pour toutes vos télés, jusqu’à 5.',
+  'buy.upgradeLine': 'Votre licence One (1 télé) devient une licence Home (jusqu’à 5 télés).',
   'buy.buy': 'Acheter pour {price}',
   'buy.howTitle': 'Comment ça fonctionne',
   'buy.how1': 'Choisissez une licence et payez sur la page de Paymentwall.',

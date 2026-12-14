@@ -374,7 +374,7 @@ export const EN = {
   'buy.home': 'Home licence',
   'buy.homeLine': 'All your TVs, up to 5.',
   'buy.upgrade': 'Upgrade to Home',
-  'buy.upgradeLine': 'Your One licence becomes a Home licence: all your TVs, up to 5.',
+  'buy.upgradeLine': 'Your One licence (1 TV) becomes a Home licence (up to 5 TVs).',
   'buy.buy': 'Buy for {price}',
   'buy.howTitle': 'How it works',
   'buy.how1': 'Pick a licence and pay on Paymentwall’s page.',

@@ -196,12 +196,12 @@ describe('the Licence page’s words', () => {
   it('says when the code’s One covers another TV (or its Ones other TVs), in the trial or locked only (step 90b3)', () => {
     const one = { kind: 'one', ones: 1 } as const;
     const two = { kind: 'one', ones: 2 } as const;
-    expect(licenceText(en, view('trial', { ends: T0 + DAY, seats: 2, code: one }), T0).elsewhere).toBe("Your Lablo code's One licence covers another TV.");
+    expect(licenceText(en, view('trial', { ends: T0 + DAY, seats: 2, code: one }), T0).elsewhere).toBe("Your Lablo code's One licence (1 TV) covers another TV.");
     expect(licenceText(en, view('locked', { reason: 'over', seats: 3, code: two }), T0)).toEqual({
       heading: 'Lablo is locked',
       line: 'Your free trial has ended.',
       seats: 'TVs on your Lablo code: 3 of 5',
-      elsewhere: "Your Lablo code's One licences cover other TVs.",
+      elsewhere: "Your Lablo code's One licences (1 TV each) cover other TVs.",
     });
     // Licensed (this TV's own One, a Home), exempt, a code holding a Home or a pass, or nothing: none.
     for (const shown of [view('licensed', { kind: 'one', code: one }), view('exempt', { code: one }), view('trial', { ends: T0 + DAY, code: { kind: 'home' } }), view('locked', { code: { kind: 'pass', until: T0 } }), view('trial', { ends: T0 + DAY })]) {
@@ -261,6 +261,7 @@ describe('the Licence page as drawn', () => {
     expect(textOf(byTestId(tree, 'licence-line'))).toBe(`3 days left, until ${en.date(new Date(T0 + 3 * DAY), 'full')}.`);
     expect(textOf(byTestId(tree, 'licence-seats'))).toBe('TVs on your Lablo code: 2 of 5');
     expect(byTestId(tree, 'licence-elsewhere')).toHaveLength(0);
+    expect(byTestId(tree, 'licence-upgrade-line')).toHaveLength(0);
     expect(textOf(byTestId(tree, 'licence-check-line'))).toBe("Lablo couldn't check it. Try again later.");
     expect(propsOf(byTestId(tree, 'licence-check-line')[0])['data-tone']).toBe('warn');
     // The buttons (their `testId`, which the Button puts on its element).
@@ -272,13 +273,21 @@ describe('the Licence page as drawn', () => {
     ]);
   });
 
-  it('draws the line that the code’s One covers another TV between the state’s line and the seats (step 90b3)', () => {
+  it('draws the line that the code’s One covers another TV between the state’s line and the seats (step 90b3), then how to watch here (step 96m3, T7)', () => {
     const tree = LicencePageView({ i18n: en, view: view('trial', { ends: T0 + DAY, seats: 2, code: { kind: 'one', ones: 1 } }), check: 'idle', clock: T0, button: () => idle });
-    expect(textOf(byTestId(tree, 'licence-elsewhere'))).toBe("Your Lablo code's One licence covers another TV.");
+    expect(textOf(byTestId(tree, 'licence-elsewhere'))).toBe("Your Lablo code's One licence (1 TV) covers another TV.");
+    expect(textOf(byTestId(tree, 'licence-upgrade-line'))).toBe('Upgrade to Home to watch on this TV too.');
     const order = walk(tree)
       .map((v) => propsOf(v)['data-testid'])
-      .filter((id) => id === 'licence-line' || id === 'licence-elsewhere' || id === 'licence-seats');
-    expect(order).toEqual(['licence-line', 'licence-elsewhere', 'licence-seats']);
+      .filter((id) => id === 'licence-line' || id === 'licence-elsewhere' || id === 'licence-upgrade-line' || id === 'licence-seats');
+    expect(order).toEqual(['licence-line', 'licence-elsewhere', 'licence-upgrade-line', 'licence-seats']);
+    // Not on a TV a licence covers, nor on a code holding a Home, nor with an old view that names no code.
+    const none = [
+      view('licensed', { ends: null, seats: 2, kind: 'one', code: { kind: 'one', ones: 1 } }),
+      view('trial', { ends: T0 + DAY, seats: 2, code: { kind: 'home' } }),
+      view('trial', { ends: T0 + DAY, seats: 2 }),
+    ];
+    for (const shown of none) expect(byTestId(LicencePageView({ i18n: en, view: shown, check: 'idle', clock: T0, button: () => idle }), 'licence-upgrade-line')).toHaveLength(0);
   });
 
   it('draws no seats’ line with none, no check’s line before a check, and the unknown state', () => {

@@ -860,21 +860,21 @@ describe('the Buy screen as drawn', () => {
 
   it('says that the code’s One covers another TV above the promise, when it is given (step 90b3)', () => {
     const line = elsewhereText(en, view({ code: { kind: 'one', ones: 1 } }));
-    expect(line).toBe("Your Lablo code's One licence covers another TV.");
+    expect(line).toBe("Your Lablo code's One licence (1 TV) covers another TV.");
     const tree = draw({ elsewhere: line });
     expect(textOf(byTestId(tree, 'licence-buy-elsewhere'))).toBe(line);
     const order = walk(tree)
       .map((v) => propsOf(v)['data-testid'] ?? propsOf(v)['testId'])
       .filter((id) => id === 'licence-buy-elsewhere' || id === 'licence-buy-promise' || id === 'licence-buy-offer-0');
     expect(order).toEqual(['licence-buy-elsewhere', 'licence-buy-promise', 'licence-buy-offer-0']);
-    expect(textOf(byTestId(draw({ elsewhere: elsewhereText(en, view({ code: { kind: 'one', ones: 3 } })) }), 'licence-buy-elsewhere'))).toBe("Your Lablo code's One licences cover other TVs.");
+    expect(textOf(byTestId(draw({ elsewhere: elsewhereText(en, view({ code: { kind: 'one', ones: 3 } })) }), 'licence-buy-elsewhere'))).toBe("Your Lablo code's One licences (1 TV each) cover other TVs.");
   });
 
   it('says that the store account holds a One already, after the elsewhere line and above the promise, when told (step 90b3b)', () => {
     expect(byTestId(draw(), 'licence-buy-owned')).toHaveLength(0);
     expect(byTestId(draw({ oneOwned: false }), 'licence-buy-owned')).toHaveLength(0);
     const tree = draw({ oneOwned: true, shelf: HOME_ONLY, elsewhere: elsewhereText(en, view({ code: { kind: 'one', ones: 1 } })) });
-    expect(textOf(byTestId(tree, 'licence-buy-owned'))).toBe('This Samsung account has bought a One licence already.');
+    expect(textOf(byTestId(tree, 'licence-buy-owned'))).toBe('This Samsung account has bought a One licence (1 TV) already.');
     const order = walk(tree)
       .map((v) => propsOf(v)['data-testid'] ?? propsOf(v)['testId'])
       .filter((id) => id === 'licence-buy-elsewhere' || id === 'licence-buy-owned' || id === 'licence-buy-promise' || id === 'licence-buy-offer-0');
@@ -884,7 +884,7 @@ describe('the Buy screen as drawn', () => {
     expect(arabic).toBe(AR['licence.oneOwned']);
     expect(arabic).toMatch(ARABIC);
     expect(arabic).not.toMatch(/[A-Za-z]/);
-    expect(FR['licence.oneOwned']).toBe('Ce compte Samsung a déjà acheté une licence One.');
+    expect(FR['licence.oneOwned']).toBe('Ce compte Samsung a déjà acheté une licence One (1 télé).');
   });
 
   it('loading: a spinner and its line; no shelf: the store can’t sell here', () => {
@@ -1864,7 +1864,7 @@ describe('the upgrade (decision 20, RELAY step 90c2)', () => {
     const tree = BuyScreenView({ i18n: en, phase: 'ready', shelf: { country: 'AE', offers: [UP_AE, ONE_AE] }, notice: 'changed', row: () => idle, button: () => idle });
     const offers = [0, 1].map((i) => propsOf(byTestId(tree, 'licence-buy-offer-' + i)[0]));
     expect(offers.map((o) => [o['name'], o['placeholder']])).toEqual([
-      ['Upgrade to Home', 'Your One licence becomes a Home licence: all your TVs, up to 5.'],
+      ['Upgrade to Home', 'Your One licence (1 TV) becomes a Home licence (up to 5 TVs).'],
       ['One licence', 'This TV.'],
     ]);
     expect(pricesOf(tree).map((b) => b['label'])).toEqual(['AED 44.07', 'AED 73.49']);
@@ -1875,10 +1875,15 @@ describe('the upgrade (decision 20, RELAY step 90c2)', () => {
     expect([row['name'], row['placeholder'], textOf(byTestId(arabic, 'licence-buy-notice'))].every((text) => ARABIC.test(String(text)))).toBe(true);
   });
 
-  it('the page’s Buy button says "Upgrade to Home" on a covered TV, "Buy a licence" on an uncovered one', () => {
+  it('the page’s Buy button says "Upgrade to Home" on every TV of a code holding a One, covered or not (step 96m3, T7); "Buy a licence" otherwise', () => {
     const page = (shown: LicenceView, i18n = en) => buttonsOf(LicencePageView({ i18n, view: shown, check: 'idle', clock: T0, button: () => idle, household: true, buy: true })).find(([id]) => id === 'licence-buy');
     expect(page(COVERED)).toEqual(['licence-buy', 'Upgrade to Home']);
-    expect(page(ON_ONE)).toEqual(['licence-buy', 'Buy a licence']);
+    expect(page(ON_ONE)).toEqual(['licence-buy', 'Upgrade to Home']);
+    expect(page(view({ ...ON_ONE, state: 'locked', ends: null, reason: 'over' }))).toEqual(['licence-buy', 'Upgrade to Home']);
+    // A code holding nothing, a pass, or an old view that names no code.
+    expect(page(view({ seats: 2, household: true }))).toEqual(['licence-buy', 'Buy a licence']);
+    expect(page(view({ seats: 2, household: true, code: { kind: 'pass', until: T0 + 30 * DAY } }))).toEqual(['licence-buy', 'Buy a licence']);
     expect(page(COVERED, ar)![1]).toBe(AR['licence.upgrade']);
+    expect(page(ON_ONE, ar)![1]).toBe(AR['licence.upgrade']);
   });
 });

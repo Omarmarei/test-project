@@ -8,7 +8,7 @@ import type { CodeProblem } from '../../onboarding/code-text';
 import type { PairTimers } from '../../pairing/pair-state';
 import { codeProblem, codeTyped } from '../../onboarding/code-text';
 import type { AddTvScreen } from './add-tv';
-import { createAddTv } from './add-tv';
+import { addedCover, createAddTv } from './add-tv';
 import type { HouseholdHost } from './household';
 import { seatLabel } from './household';
 import type { LicenceSource } from './licence-page';
@@ -269,20 +269,24 @@ export function createSeats(options: SeatsOptions): Seats {
     if (seats.peek().length === 0 || !result.ok) list.focus('actions', 0);
   };
 
-  const load = (): void => {
+  /** Reads the list again; its answer (`null`: a failure, or a later load's turn). */
+  const load = (): Promise<LicenceSeatsResult | null> => {
     const mine = ++loads;
     batch(() => {
       state.value = 'loading';
       seats.value = [];
     });
     if (list !== null && list.open) for (const zone of tvsZones('loading', 0, adds.peek(), syncs.peek())) list.update(zone);
-    host.seats(named).then(
+    return host.seats(named).then(
       (result) => {
-        if (mine === loads) showList(result);
+        if (mine !== loads) return null;
+        showList(result);
+        return result;
       },
       (error: unknown) => {
         console.warn('The TVs could not be read', error);
         if (mine === loads) showList({ ok: false, failure: 'status' });
+        return null;
       },
     );
   };
@@ -358,10 +362,13 @@ export function createSeats(options: SeatsOptions): Seats {
           host: sender,
           editor,
           lifecycle: options.lifecycle,
-          // (The add screen sits over the list: the list is open.)
+          // (The add screen sits over the list: the list is open.) The new seat in the reload says
+          // what covers it (step 96m3, T7), against the list as it was drawn.
           added: () => {
-            load();
+            const before = state.peek() === 'ready' ? seats.peek() : null;
+            const listed = load();
             void licence.checkNow();
+            return listed.then((after) => addedCover(before, after, licence.view.peek()?.code));
           },
         });
 

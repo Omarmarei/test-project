@@ -3,6 +3,7 @@ import type { Focus, FocusBinding, ItemBinding } from '@lablo/ui';
 import { Button, Dialog, useZone } from '@lablo/ui';
 import type { AppI18n, MessageKey } from '../../i18n';
 import type { LicenceCheck } from './licence-page';
+import { upgradeOffered } from './buy';
 import { checkLine, elsewhereText } from './LicencePage';
 import type { LockAction, LockCard } from './lock-card';
 import { LICENCE_EXIT_SCREEN, lockActions } from './lock-card';
@@ -68,6 +69,7 @@ export function LockCardView({
   who = false,
   connection = false,
   elsewhere = null,
+  upgrade = false,
   tvId,
 }: {
   i18n: AppI18n;
@@ -77,6 +79,8 @@ export function LockCardView({
   connection?: boolean;
   /** That the Lablo code's Ones cover other TVs (decision 20, step 90b3: `elsewhereText`), or null. */
   elsewhere?: string | null;
+  /** The code holds a One and no Home (`upgradeOffered`, step 96m3, T7): "Buy" says "Upgrade to Home". */
+  upgrade?: boolean;
   /** The TV ID a blocked card shows for support (step 94c4). */
   tvId?: string | undefined;
   /** "Exit Lablo?" over it. */
@@ -111,6 +115,12 @@ export function LockCardView({
             {elsewhere}
           </p>
         )}
+        {elsewhere !== null && !blocked && (
+          // The fix, one press away (step 96m3, T7).
+          <p class="licence__p" data-testid="licence-lock-upgrade">
+            {t('licence.upgradeHere')}
+          </p>
+        )}
         {!who && (
           <p class="licence__p licence__check" data-testid="licence-lock-open">
             {t('lock.open')}
@@ -124,7 +134,8 @@ export function LockCardView({
       </div>
       <div class="licence__buttons">
         {lockActions(reason, connection).map((action, i) => {
-          const [words, testId] = who && action === 'settings' ? (['viewers.switch', 'lock-who'] as const) : LOCK_BUTTONS[action];
+          const [named, testId] = who && action === 'settings' ? (['viewers.switch', 'lock-who'] as const) : LOCK_BUTTONS[action];
+          const words = action === 'buy' && upgrade ? 'licence.upgrade' : named;
           return <Button key={action} label={t(words)} variant={i === 0 ? 'primary' : undefined} {...button(i)} testId={testId} />;
         })}
       </div>
@@ -159,7 +170,7 @@ export function LockScreen({ lock, i18n, binding, focus }: { lock: LockCard; i18
       data-pointer={String(focus.pointer)}
       data-dir={focus.dir}
     >
-      <LockCardView i18n={i18n} reason={lock.reason.value} check={lock.check.value} exit={exit} button={(i) => buttons.item(i)} exitButton={(i) => exitButtons!.item(i)} who={lock.who} connection={lock.connection} elsewhere={lock.view === undefined ? null : elsewhereText(i18n, lock.view.value)} tvId={lock.view?.value?.tvId} />
+      <LockCardView i18n={i18n} reason={lock.reason.value} check={lock.check.value} exit={exit} button={(i) => buttons.item(i)} exitButton={(i) => exitButtons!.item(i)} who={lock.who} connection={lock.connection} elsewhere={lock.view === undefined ? null : elsewhereText(i18n, lock.view.value)} upgrade={lock.view !== undefined && upgradeOffered(lock.view.value)} tvId={lock.view?.value?.tvId} />
     </main>
   );
 }

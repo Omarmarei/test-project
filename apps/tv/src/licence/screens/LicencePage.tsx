@@ -4,7 +4,7 @@ import type { AppI18n, MessageKey } from '../../i18n';
 import { PASS_NOTICE_DAYS, licenceDaysLeft } from '../licence-chip';
 import type { LicenceView } from '../licence-schedule';
 import { onesElsewhere } from '../licence-schedule';
-import { paidFor } from './buy';
+import { upgradeOffered } from './buy';
 import type { HouseholdMaking } from './household';
 import { householdLine } from './household';
 import type { LicenceAction, LicenceCheck, LicencePage } from './licence-page';
@@ -150,6 +150,12 @@ export function LicencePageView({
             {text.elsewhere}
           </p>
         )}
+        {text.elsewhere !== null && (
+          // The fix, one press away on Buy (step 96m3, T7).
+          <p class="licence__p" data-testid="licence-upgrade-line">
+            {t('licence.upgradeHere')}
+          </p>
+        )}
         {text.seats !== null && (
           <p class="licence__p" data-testid="licence-seats">
             {text.seats}
@@ -184,8 +190,9 @@ export function LicencePageView({
       <div class="licence__buttons">
         {actions.map((action, i) => {
           const [words, testId, variant] = BUTTONS[action];
-          // A TV a One covers buys only the upgrade (step 90c2): the button says so.
-          const shown = action === 'buy' && paidFor(view) ? 'licence.upgrade' : action === 'join' && view !== null && view.seats > 0 ? 'licence.join' : words;
+          // Every TV on a code holding a One and no Home is offered the upgrade in Home's place (step
+          // 90c2), covered or not: the button says so (step 96m3, T7; the Buy screen still lists a One).
+          const shown = action === 'buy' && upgradeOffered(view) ? 'licence.upgrade' : action === 'join' && view !== null && view.seats > 0 ? 'licence.join' : words;
           return <Button key={action} label={t(shown)} variant={variant} {...button(i)} testId={testId} />;
         })}
       </div>
