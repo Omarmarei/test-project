@@ -10,8 +10,10 @@ import { ProgrammeDialog } from '../guide/ProgrammeDialog';
 import { appI18n, loadLanguage } from '../i18n';
 import type { Timers } from '../live/live-state';
 import type { ShelfId } from './home-state';
-import { HOME, HOME_CHANNELS, HOME_COMING, HOME_CONTINUE, HOME_DETAILS, HOME_MOVIES, HOME_SERIES, SHELF_ORDER, createHome } from './home-state';
+import { HOME, HOME_CHANNELS, HOME_COMING, HOME_CONTINUE, HOME_DETAILS, HOME_HEADER, HOME_MOVIES, HOME_SERIES, SHELF_ORDER, createHome } from './home-state';
 import { HomeScreen, SHELF_TITLES, comingWhen } from './HomeScreen';
+import { HeaderButtons } from '../live/HeaderButtons';
+import { HEADER_HOME } from '../live/live-state';
 
 /**
  * Home as drawn (RELAY step 28b1): the page in each state and its tiles, called as functions over
@@ -119,7 +121,9 @@ const REMINDERS: Reminder[] = [
   { key: LOGO.key, start: at(new Date(2026, 10, 17, 9, 0)), end: at(new Date(2026, 10, 17, 10, 0)), title: '' },
 ];
 
-async function draw(options: { movies?: number; series?: number; left?: boolean; fail?: boolean; hold?: boolean; channels?: LastChannel[]; reminders?: Reminder[] } = {}) {
+async function draw(
+  options: { movies?: number; series?: number; left?: boolean; fail?: boolean; hold?: boolean; channels?: LastChannel[]; reminders?: Reminder[]; header?: { who?: boolean; kids?: boolean } } = {},
+) {
   const nav = createNavigator({
     root: { id: 'live', zones: [{ kind: 'list', id: 'header', axis: 'horizontal', count: 6 }] },
     rootBack: 'exit-dialog',
@@ -157,6 +161,19 @@ async function draw(options: { movies?: number; series?: number; left?: boolean;
     progress,
     ...(channels === undefined ? {} : { channels: { recent: () => channels } }),
     ...(options.reminders === undefined ? {} : { coming }),
+    ...(options.header === undefined
+      ? {}
+      : {
+          header: {
+            guide: () => undefined,
+            movies: () => undefined,
+            series: () => undefined,
+            search: () => undefined,
+            settings: () => undefined,
+            ...(options.header.who === true ? { switchViewer: () => undefined } : {}),
+            ...(options.header.kids === true ? { kids: true } : {}),
+          },
+        }),
   });
   home.open();
   await flush();
@@ -221,6 +238,43 @@ describe('Home as drawn (step 28b1)', () => {
     const moved = t.page();
     expect(props(moved as VNode)).toMatchObject({ 'data-top': 1, 'data-zone': HOME_SERIES });
     expect(byClass(moved, 'home__shelf-title').map(textOf)).toEqual(['Recently added movies', 'Recently updated series']);
+  });
+
+  it('draws the live header\'s buttons in its header, "Live TV" where "Home" sits (step 96p1); none without them', async () => {
+    const buttonsOf = (page: unknown): VNode | undefined => walk(page).find((v) => v.type === HeaderButtons);
+    // (Its buttons, the component called as a function.)
+    const expand = (buttons: VNode): unknown => HeaderButtons(buttons.props as unknown as Parameters<typeof HeaderButtons>[0]);
+    const ids = (buttons: VNode): unknown[] =>
+      walk(expand(buttons))
+        .map((v) => props(v).testId)
+        .filter((id) => id !== undefined);
+    const t = await draw({ header: {} });
+    const header = byClass(t.page(), 'home__header')[0]!;
+    const buttons = buttonsOf(header)!;
+    expect(props(buttons)).toMatchObject({ on: 'home', kids: false, viewerSwitch: false });
+    expect(ids(buttons)).toEqual(['home-guide', 'home-movies', 'home-series', 'home-live', 'home-search', 'home-settings']);
+    const drawn = expand(buttons);
+    expect(props(byTestId(drawn, 'home-live')[0]!).label).toBe('Live TV');
+    // On the header's zone: UP from the first shelf focuses "Guide"; "Live TV" is the live header's "Home" place.
+    t.nav.handle('UP');
+    const focused = expand(buttonsOf(t.page())!);
+    expect(props(byTestId(focused, 'home-guide')[0]!).state).toBe('focused');
+    expect(props(byTestId(focused, 'home-live')[0]!).state).toBe('idle');
+    t.home.screen.value!.focus(HOME_HEADER, HEADER_HOME);
+    const onLive = expand(buttonsOf(t.page())!);
+    expect(props(byTestId(onLive, 'home-live')[0]!).state).toBe('focused');
+    // In Arabic: its words.
+    const arabic = expand(buttonsOf(t.page('ar-SA'))!);
+    expect(props(byTestId(arabic, 'home-live')[0]!).label).toBe('البث المباشر');
+    // "Who's watching?" last; a kids viewer's header has no "Settings".
+    const who = await draw({ header: { who: true } });
+    expect(ids(buttonsOf(who.page())!)).toEqual(['home-guide', 'home-movies', 'home-series', 'home-live', 'home-search', 'home-settings', 'home-who']);
+    const kids = await draw({ header: { who: true, kids: true } });
+    expect(props(buttonsOf(kids.page())!)).toMatchObject({ kids: true, viewerSwitch: true });
+    expect(ids(buttonsOf(kids.page())!)).toEqual(['home-guide', 'home-movies', 'home-series', 'home-live', 'home-search', 'home-who']);
+    // Without them: the title and the clock alone.
+    const none = await draw();
+    expect(buttonsOf(none.page())).toBeUndefined();
   });
 
   it("draws a tile's poster tile: the name (an episode's mark under it), its bar, its state", async () => {

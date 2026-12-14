@@ -50,6 +50,7 @@ const LEFT_MS = 40_000;
 const SAYS = {
   en: {
     home: 'Home',
+    live: 'Live TV',
     search: 'Search',
     settings: 'Settings',
     continue: 'Continue watching',
@@ -67,6 +68,7 @@ const SAYS = {
   },
   ar: {
     home: 'الرئيسية',
+    live: 'البث المباشر',
     search: 'البحث',
     settings: 'الإعدادات',
     continue: 'متابعة المشاهدة',
@@ -250,6 +252,23 @@ test.describe('Home by keys (RELAY step 28b1)', () => {
       await remote.go('BACK', 'home/continue/0');
       await settled(home);
 
+      // Home's header (step 96p1, ux-pass W6): UP from the first shelf reaches the live header's six buttons, "Live TV" where "Home" sits,
+      // in the safe area, mirrored in Arabic. Settings opens over Home: Back returns to its button; DOWN to the shelf.
+      await remote.go('UP', 'home/header/0');
+      await expect(page.getByTestId('home-guide')).toHaveAttribute('data-state', 'focused');
+      await expect(page.getByTestId('home-live')).toHaveText(says.live);
+      const homeButtons = await page.locator('.home__header .live__end .z-button').evaluateAll((els) => els.map((el) => [el.getAttribute('data-testid'), Math.round(el.getBoundingClientRect().left)] as const));
+      expect(homeButtons.map((b) => b[0])).toEqual(['home-guide', 'home-movies', 'home-series', 'home-live', 'home-search', 'home-settings']);
+      if (language === 'ar') expect(homeButtons[0]![1]).toBeGreaterThan(homeButtons[5]![1]);
+      else expect(homeButtons[0]![1]).toBeLessThan(homeButtons[5]![1]);
+      expect(await drawn(page)).toMatchObject({ outside: [], cut: [] });
+      for (let i = 1; i <= 5; i += 1) await remote.go(forward, `home/header/${i}`);
+      await page.screenshot({ path: path.join(SHOTS, `home-header-buttons-${locale}.png`), animations: 'disabled' });
+      await remote.go('OK', 'settings/items/0');
+      await remote.go('BACK', 'home/header/5');
+      await expect(home).toHaveAttribute('data-status', 'ready');
+      await remote.go('DOWN', 'home/continue/0');
+
       // DOWN twice: the series, the shelves moved up one; OK on the first show opens its details; Back returns to it.
       await remote.go('DOWN', 'home/movies/0');
       await remote.go('DOWN', 'home/series/0');
@@ -274,7 +293,10 @@ test.describe('Home by keys (RELAY step 28b1)', () => {
       await remote.go('OK', 'home/continue/0');
       await settled(home);
       await expect(page.getByTestId('home-continue-0')).toContainText('Big Buck Bunny');
-      await remote.go('BACK', 'live/header/3');
+      // The green key on Home (step 96p1): Home closes and the guide opens on the list's row; Back returns to the list.
+      await remote.go('GREEN', 'guide/grid/0');
+      await expect(home).toHaveCount(0);
+      await remote.go('BACK', 'live/channels/0');
       expect(errors).toEqual([]);
     });
 

@@ -8,12 +8,13 @@ import { describe, expect, it, vi } from 'vitest';
 import type { DetailsTarget } from '../guide/programme-details';
 import { DETAILS_SCREEN } from '../guide/programme-details';
 import type { Timers } from '../live/live-state';
-import { LIVE, LIVE_BODY } from '../live/live-state';
+import { HEADER_GUIDE, HEADER_HOME, HEADER_MOVIES, HEADER_SEARCH, HEADER_SERIES, HEADER_SETTINGS, HEADER_WHO, LIVE, LIVE_BODY } from '../live/live-state';
 import { CONTINUE_MAX } from '../movies/movies-state';
 import { POSTER_TIERS } from '../movies/posters';
 import { FOLLOW_DETAILS } from '../settings/follows-page';
-import type { HomeComing, HomeEngine, HomeOptions, ShelfId } from './home-state';
+import type { HomeComing, HomeEngine, HomeHeader, HomeOptions, ShelfId } from './home-state';
 import {
+  HOME_HEADER,
   CHANNEL_SHELF_HEIGHT,
   CHANNEL_TILES,
   HOME,
@@ -229,6 +230,8 @@ async function setup(
     play?: (channel: LastChannel) => void;
     /** Main's reminders (step 68e2); absent: no "Coming up for you". */
     reminders?: Reminder[];
+    /** The header's buttons (step 96p1): `true` for spies on every one; `who` adds "Who's watching?". Absent: none. */
+    header?: { who?: boolean; kids?: boolean } | true;
   } = {},
 ) {
   const engine = options.engine ?? new FakeEngine();
@@ -269,6 +272,29 @@ async function setup(
     },
     watch: vi.fn(),
   };
+  const wanted = options.header === true ? {} : options.header;
+  // Each button's spy; "Guide" writes down whether Home had closed when it ran.
+  const guideAfterClose: boolean[] = [];
+  const opens = {
+    guide: vi.fn(() => guideAfterClose.push(home.screen.peek() === null && nav.snapshot().screen === 'live')),
+    movies: vi.fn(),
+    series: vi.fn(),
+    search: vi.fn(),
+    settings: vi.fn(),
+    switchViewer: vi.fn(),
+  };
+  const header: HomeHeader | undefined =
+    wanted === undefined
+      ? undefined
+      : {
+          guide: opens.guide,
+          movies: opens.movies,
+          series: opens.series,
+          search: opens.search,
+          settings: opens.settings,
+          ...(wanted.who === true ? { switchViewer: opens.switchViewer } : {}),
+          ...(wanted.kids === true ? { kids: true } : {}),
+        };
   const home = createHome({
     nav,
     engine,
@@ -280,6 +306,7 @@ async function setup(
     ...(options.channels === undefined ? {} : { channels: memory }),
     ...(options.tier === undefined ? {} : { tier: () => options.tier! }),
     ...(progress === undefined ? {} : { progress }),
+    ...(header === undefined ? {} : { header }),
   });
   if (options.open !== false) {
     home.open();
@@ -343,7 +370,7 @@ async function setup(
     for (let i = 0; i < n && home.programme(i) !== null; i += 1) out.push(home.programme(i)!.title);
     return out;
   };
-  return { engine, clock, nav, home, kept, select, play, at, press, shelf, withPosters, rest, away, played, setRecent, list, coming, toggles, setNow, titles };
+  return { engine, clock, nav, home, kept, select, play, at, press, shelf, withPosters, rest, away, played, setRecent, list, coming, toggles, setNow, titles, opens, guideAfterClose };
 }
 
 /** The tests' wall clock: 2026-11-30 18:00 UTC. */
@@ -710,6 +737,174 @@ describe('Home (RELAY step 28b1): keys', () => {
     await flush();
     expect(t.engine.recentCalls).toHaveLength(4);
     expect(t.nav.snapshot().depth).toBe(2);
+  });
+});
+
+describe("Home (RELAY step 96p1, ux-pass W6): the header's buttons", () => {
+  const count = (t: Awaited<ReturnType<typeof setup>>): number => {
+    const zone = t.home.screen.value!.zone(HOME_HEADER);
+    return zone.kind === 'list' ? zone.count : -1;
+  };
+
+  it('has the live header\'s buttons: 6, 7 with "Who\'s watching?", one less for a kids viewer; none without `header`', async () => {
+    const plain = await setup({ header: true });
+    expect(count(plain)).toBe(6);
+    expect(plain.home.header).toEqual({ kids: false, viewerSwitch: false });
+    const who = await setup({ header: { who: true } });
+    expect(count(who)).toBe(7);
+    expect(who.home.header).toEqual({ kids: false, viewerSwitch: true });
+    const kids = await setup({ header: { who: true, kids: true } });
+    expect(count(kids)).toBe(6);
+    expect(kids.home.header).toEqual({ kids: true, viewerSwitch: true });
+    const none = await setup();
+    expect(count(none)).toBe(0);
+    expect(none.home.header).toBeNull();
+    // Without them, UP from the first shelf goes nowhere, as before.
+    await none.press('UP');
+    expect(none.at()).toBe('home · continue 0');
+  });
+
+  it('goes UP from the first shelf shown to the header and DOWN back to that shelf, each keeping its place', async () => {
+    const t = await setup({ header: true });
+    await t.press('RIGHT', 'UP');
+    expect(t.at()).toBe('home · header 0');
+    await t.press('RIGHT', 'RIGHT');
+    expect(t.at()).toBe('home · header 2');
+    await t.press('DOWN');
+    expect(t.at()).toBe('home · continue 1');
+    await t.press('DOWN', 'UP', 'UP');
+    expect(t.at()).toBe('home · header 2');
+    // Nothing left part way: the first shelf shown is the newest movies'.
+    const later = await setup({ header: true, left: [] });
+    expect(later.at()).toBe('home · movies 0');
+    await later.press('UP');
+    expect(later.at()).toBe('home · header 0');
+    await later.press('DOWN');
+    expect(later.at()).toBe('home · movies 0');
+    // "Coming up for you" first (step 68e2): from it.
+    const coming = await setup({ header: true, engine: knowing(live('s1', 1)), reminders: [rem('s1', 1, 60, 'Later')], left: [] });
+    expect(coming.at()).toBe('home · coming 0');
+    await coming.press('UP');
+    expect(coming.at()).toBe('home · header 0');
+    await coming.press('DOWN');
+    expect(coming.at()).toBe('home · coming 0');
+  });
+
+  it('opens each button\'s screen over Home on OK; "Live TV" closes Home, as Back does', async () => {
+    const t = await setup({ header: { who: true } });
+    t.home.screen.value!.focus(HOME_HEADER, HEADER_MOVIES);
+    await t.press('OK');
+    expect(t.opens.movies).toHaveBeenCalledTimes(1);
+    t.home.screen.value!.focus(HOME_HEADER, HEADER_SERIES);
+    await t.press('OK');
+    expect(t.opens.series).toHaveBeenCalledTimes(1);
+    t.home.screen.value!.focus(HOME_HEADER, HEADER_SEARCH);
+    await t.press('OK');
+    expect(t.opens.search).toHaveBeenCalledTimes(1);
+    t.home.screen.value!.focus(HOME_HEADER, HEADER_SETTINGS);
+    await t.press('OK');
+    expect(t.opens.settings).toHaveBeenCalledTimes(1);
+    t.home.screen.value!.focus(HOME_HEADER, HEADER_WHO);
+    await t.press('OK');
+    expect(t.opens.switchViewer).toHaveBeenCalledTimes(1);
+    // Each opened over Home: it is still open, and nothing else ran.
+    expect(t.home.screen.value).not.toBeNull();
+    expect(t.opens.guide).not.toHaveBeenCalled();
+    expect(t.opens.movies).toHaveBeenCalledTimes(1);
+    expect(t.opens.series).toHaveBeenCalledTimes(1);
+    expect(t.opens.search).toHaveBeenCalledTimes(1);
+    expect(t.opens.settings).toHaveBeenCalledTimes(1);
+    t.home.screen.value!.focus(HOME_HEADER, HEADER_HOME);
+    await t.press('OK');
+    expect(t.home.screen.value).toBeNull();
+    expect(t.at()).toBe('live · header 3');
+    expect(t.home.shelves.value).toEqual([]);
+    expect(t.opens.guide).not.toHaveBeenCalled();
+    // A kids viewer's "Who's watching?" sits where "Settings" was.
+    const kids = await setup({ header: { who: true, kids: true } });
+    kids.home.screen.value!.focus(HOME_HEADER, HEADER_SETTINGS);
+    await kids.press('OK');
+    expect(kids.opens.switchViewer).toHaveBeenCalledTimes(1);
+    expect(kids.opens.settings).not.toHaveBeenCalled();
+  });
+
+  it('closes Home before it opens the guide: "Guide", the green key and the Guide key', async () => {
+    const t = await setup({ header: true });
+    await t.press('UP');
+    expect(t.at()).toBe(`home · header ${HEADER_GUIDE}`);
+    await t.press('OK');
+    expect(t.opens.guide).toHaveBeenCalledTimes(1);
+    expect(t.guideAfterClose).toEqual([true]);
+    expect(t.home.screen.value).toBeNull();
+    for (const key of ['GREEN', 'GUIDE'] as const) {
+      t.home.open();
+      await flush();
+      await t.press(key);
+      expect(t.home.screen.value).toBeNull();
+    }
+    expect(t.guideAfterClose).toEqual([true, true, true]);
+    expect(t.opens.search).not.toHaveBeenCalled();
+  });
+
+  it('opens the search on the blue key from a shelf; without the buttons the colour keys do nothing', async () => {
+    const t = await setup({ header: true });
+    await t.press('DOWN', 'BLUE');
+    expect(t.opens.search).toHaveBeenCalledTimes(1);
+    expect(t.at()).toBe('home · movies 0');
+    const none = await setup();
+    for (const key of ['GREEN', 'GUIDE', 'BLUE'] as const) await none.press(key);
+    expect(none.at()).toBe('home · continue 0');
+    expect(none.home.screen.value).not.toBeNull();
+  });
+
+  it('keeps a focus in the header through a read: the first one (UP while it loads), a swap, a refresh, a failure', async () => {
+    const engine = new FakeEngine();
+    engine.newest = { movie: dated('movie', 3), series: dated('series', 2) };
+    for (const item of LEFT) engine.known[item.key] = item;
+    engine.hold = new Set(['profile']);
+    const t = await setup({ header: true, engine });
+    expect(t.home.status.value).toBe('loading');
+    await t.press('UP', 'RIGHT');
+    expect(t.at()).toBe('home · header 1');
+    engine.hold = new Set();
+    engine.held.profile.shift()!.resolve(engine.profileDoc);
+    await flush();
+    expect(t.home.status.value).toBe('ready');
+    expect(t.at()).toBe('home · header 1');
+    // A catalog swap reads every shelf again.
+    t.home.catalogChanged();
+    await flush();
+    expect(t.engine.recentCalls.length).toBeGreaterThan(2);
+    expect(t.at()).toBe('home · header 1');
+    // "Continue watching" read again (a save while a screen was over Home).
+    await t.away([keyOf(3)]);
+    expect(t.shelf(HOME_CONTINUE, 5)).toEqual([LEFT[3]!.name]);
+    expect(t.at()).toBe('home · header 1');
+    // A failed read: "Try again" waits under it.
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    engine.failRecent = true;
+    t.home.catalogChanged();
+    await flush();
+    expect(t.home.status.value).toBe('failed');
+    expect(t.at()).toBe('home · header 1');
+    await t.press('DOWN');
+    expect(t.at()).toBe('home · retry 0');
+    await t.press('UP');
+    expect(t.at()).toBe('home · header 1');
+    warn.mockRestore();
+  });
+
+  it('leaves the shelves where they are while the focus is in the header (a pointer there)', async () => {
+    const t = await setup({ header: true });
+    await t.press('DOWN', 'DOWN');
+    expect(t.home.top.value).toBe(1);
+    t.home.screen.value!.focus(HOME_HEADER, HEADER_SEARCH);
+    await flush();
+    expect(t.at()).toBe(`home · header ${HEADER_SEARCH}`);
+    expect(t.home.top.value).toBe(1);
+    await t.press('DOWN');
+    expect(t.at()).toBe('home · continue 0');
+    expect(t.home.top.value).toBe(0);
   });
 });
 

@@ -1832,6 +1832,21 @@ describe("the header's Guide and Settings buttons (RELAY steps 22b2 and 23c)", (
     expect(openGuide).not.toHaveBeenCalled();
   });
 
+  it("opens the guide on the list's focused row from elsewhere, as the header's \"Guide\" does (Home's \"Guide\", step 96p1)", async () => {
+    const openGuide = vi.fn();
+    const t = await setup({ openGuide });
+    await t.press('DOWN', 'DOWN');
+    t.live.openGuide();
+    expect(openGuide).toHaveBeenCalledTimes(1);
+    expect(openGuide).toHaveBeenLastCalledWith(2);
+    // While the list still loads: none.
+    const engine = new FakeEngine();
+    engine.hold = new Set(['profile']);
+    const loading = await setup({ engine, openGuide });
+    loading.live.openGuide();
+    expect(openGuide).toHaveBeenCalledTimes(1);
+  });
+
   it('opens the series on OK on "Series", whatever the list is doing (RELAY step 27a)', async () => {
     const openMovies = vi.fn();
     const openSeries = vi.fn();

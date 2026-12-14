@@ -8,7 +8,7 @@ import { LAYOUT, SCREEN, fits } from '@lablo/ui';
 import type { Details, DetailsEngine, DetailsReminders } from '../guide/programme-details';
 import { createDetails } from '../guide/programme-details';
 import type { Timers } from '../live/live-state';
-import { KEY_BATCH, LIVE } from '../live/live-state';
+import { HEADER_HOME, HEADER_MOVIES, HEADER_SEARCH, HEADER_SERIES, HEADER_SETTINGS, KEY_BATCH, LIVE, whoAt } from '../live/live-state';
 import type { MovieShares } from '../movies/movie-progress';
 import { CONTINUE_MAX } from '../movies/movies-state';
 import { POSTER_TIERS, PosterLoader } from '../movies/posters';
@@ -48,9 +48,16 @@ import { canWatchFromStart } from '../player/catchup';
  *   Read again alone whenever main's list changes while Home shows a shelf or none (also under the
  *   dialog or the player: an alert's minute, "Reminder set", "Remind me of all"'s adds).
  * - **Keys:** LEFT/RIGHT along a shelf (mirrored in Arabic), UP/DOWN between the shelves shown,
- *   each keeping its place; UP from the first shelf goes nowhere. OK on a tile: `select` (a
- *   movie's details, a show's details, as on their own screens); Back from them returns to the
- *   tile. Back on Home closes it: the live screen's header keeps the focus on "Home".
+ *   each keeping its place. OK on a tile: `select` (a movie's details, a show's details, as on
+ *   their own screens); Back from them returns to the tile. Back on Home closes it: the live
+ *   screen's header keeps the focus on "Home".
+ * - **The header's buttons** (step 96p1, ux-pass W6; with `header`): the live header's, in its
+ *   order and at its places (`HEADER_*`, `whoAt`), with "Live TV" where "Home" sits. UP from the
+ *   first shelf shown (or from "Try again") goes to them, DOWN from them to the first shelf shown;
+ *   a focus there stays there through a read. "Live TV" is Back. "Guide" (and the green and Guide
+ *   keys) closes Home, then the guide opens on the live list's row (the guide belongs to the
+ *   list); Movies, Series, Search (and the blue key), Settings and "Who's watching?" open over
+ *   Home, so Back returns to it.
  * - **The shelves in view:** `HOME_SHELVES` at a time from `top`, which moves as little as it
  *   can to keep the focused shelf in view.
  * - **Read again:** "Continue watching" alone when Home is back on top after a save changed the
@@ -71,6 +78,8 @@ export const HOME_CHANNELS = 'channels';
 export const HOME_MOVIES = 'movies';
 export const HOME_SERIES = 'series';
 export const HOME_RETRY = 'retry';
+/** The header's buttons (step 96p1): the live header's indexes, "Live TV" at `HEADER_HOME`. */
+export const HOME_HEADER = 'header';
 /** A programme's details over Home (step 68e2): the guide's dialog under its own id (the guide paints for `programme`). */
 export const HOME_DETAILS = 'home-programme';
 
@@ -147,6 +156,23 @@ export interface HomeOptions {
   readonly coming?: HomeComing;
   /** The wall clock (ms): the reminders not ended, and the details' buttons. Default `Date.now`. */
   readonly clock?: () => number;
+  /** The header's buttons (step 96p1): what each opens. Absent: none (the header has the title and the clock only). */
+  readonly header?: HomeHeader;
+}
+
+/** What Home's header buttons open (step 96p1), as the live header's (`LiveOptions`). */
+export interface HomeHeader {
+  /** "Guide", the green key and the Guide key, once Home has closed: the guide on the live list's row. */
+  guide(): void;
+  movies(): void;
+  series(): void;
+  /** "Search" and the blue key. */
+  search(): void;
+  settings(): void;
+  /** "Who's watching?": without it the header has no such button. */
+  readonly switchViewer?: () => void;
+  /** A kids viewer watches: no "Settings". */
+  readonly kids?: boolean;
 }
 
 /** What "Coming up for you" needs from main (step 68e2). */
@@ -187,6 +213,8 @@ export interface Home {
   programme(index: number): Reminder | null;
   /** A programme's details over Home (step 68e2; `null` without `coming`). */
   readonly details: Details | null;
+  /** The header's buttons (step 96p1; `null`: none): which of them it has. */
+  readonly header: { readonly kids: boolean; readonly viewerSwitch: boolean } | null;
   /** The poster tile `index` of `shelf` draws (`undefined`: none, its title on the tile's background). */
   poster(shelf: ShelfId, index: number): string | undefined;
   /**
@@ -226,18 +254,26 @@ const defaultTimers: Timers = {
   clear: (handle) => clearTimeout(handle as ReturnType<typeof setTimeout>),
 };
 
+/**
+ * Shelf `id`'s zone. The first shelf's UP is the header (step 96p1) and the last's DOWN "Try
+ * again": the navigator skips the empty ones on the way, so UP from the first shelf shown reaches
+ * the header, and DOWN from the header the first shelf shown, else "Try again".
+ */
 function shelfZone(id: ShelfId, count: number): ZoneSpec {
   const at = SHELF_ORDER.indexOf(id);
-  const up = SHELF_ORDER[at - 1];
-  const down = SHELF_ORDER[at + 1];
-  const neighbours: { up?: string; down?: string } = {};
-  if (up !== undefined) neighbours.up = up;
-  if (down !== undefined) neighbours.down = down;
-  return { kind: 'list', id, axis: 'horizontal', count, visible: tilesInView(id), neighbours };
+  const up = SHELF_ORDER[at - 1] ?? HOME_HEADER;
+  const down = SHELF_ORDER[at + 1] ?? HOME_RETRY;
+  return { kind: 'list', id, axis: 'horizontal', count, visible: tilesInView(id), neighbours: { up, down } };
 }
 
 function retryZone(count: number): ZoneSpec {
-  return { kind: 'list', id: HOME_RETRY, axis: 'horizontal', count };
+  return { kind: 'list', id: HOME_RETRY, axis: 'horizontal', count, neighbours: { up: HOME_HEADER } };
+}
+
+/** The header's buttons (step 96p1; none without `header`): 6, 7 with "Who's watching?", one less for a kids viewer. */
+function headerZone(header: HomeHeader | undefined): ZoneSpec {
+  const count = header === undefined ? 0 : (header.switchViewer !== undefined ? 7 : 6) - (header.kids === true ? 1 : 0);
+  return { kind: 'list', id: HOME_HEADER, axis: 'horizontal', count, neighbours: { down: SHELF_ORDER[0]! } };
 }
 
 /** Every shelf's items: what a read gives ("Recent channels": the channels as kept; "Coming up for you": the programmes). */
@@ -319,13 +355,14 @@ export function createHome(options: HomeOptions): Home {
 
   /**
    * Moves `top` as little as it can to show the focused shelf, within the shelves shown (none
-   * shown: 0). A ready Home's focus is always on a shelf shown.
+   * shown: 0). A ready Home's focus is on a shelf shown, or in the header (step 96p1), where the
+   * shelves stay as they were.
    */
   const syncTop = (shown: Screen): void => {
     const order = shelves.value;
     const at = order.indexOf(shown.active as ShelfId);
     let first = top.value;
-    if (at < first) first = at;
+    if (at !== -1 && at < first) first = at;
     else if (at >= first + HOME_SHELVES) first = at - HOME_SHELVES + 1;
     top.value = Math.max(0, Math.min(first, order.length - HOME_SHELVES));
   };
@@ -363,8 +400,9 @@ export function createHome(options: HomeOptions): Home {
     restTimer = null;
   };
 
-  /** The focused tile as it is now (a ready Home's focus is on a tile). */
-  const keep = (shown: Screen): Kept => {
+  /** The focused tile as it is now (`null`: the focus is in the header, step 96p1, and stays there). */
+  const keep = (shown: Screen): Kept | null => {
+    if (shown.active === HOME_HEADER) return null;
     const zone = shown.active as ShelfId;
     const index = shown.position(zone).index;
     return { zone, index, id: tileId(zone, index) };
@@ -372,7 +410,8 @@ export function createHome(options: HomeOptions): Home {
 
   /**
    * Shows `next` (every shelf, or the ones a refresh read again). `kept`: the focused tile to find
-   * again (`null`: a first read, the first shelf's first tile).
+   * again (`null`: a first read, the first shelf's first tile). A focus in the header (step 96p1:
+   * UP while it loaded, or before a refresh) stays there.
    */
   const apply = (shown: Screen, next: Lists, kept: Kept | null): void => {
     lists = next;
@@ -384,7 +423,9 @@ export function createHome(options: HomeOptions): Home {
     // (A new list: the screen draws again.)
     shelves.value = order;
     status.value = order.length === 0 ? 'empty' : 'ready';
-    if (kept !== null && next[kept.zone].length > 0) {
+    if (shown.active === HOME_HEADER) {
+      // (In the header: it stays.)
+    } else if (kept !== null && next[kept.zone].length > 0) {
       let place = kept.index;
       for (let i = 0; i < next[kept.zone].length; i += 1) if (tileId(kept.zone, i) === kept.id) place = i;
       shown.focus(kept.zone, place);
@@ -489,8 +530,8 @@ export function createHome(options: HomeOptions): Home {
     return { ids, lists: { coming: read[4], continue: read[0], channels: read[3], movies: items(read[1]), series: items(read[2]) } };
   };
 
-  /** Reads every shelf. `kept`: a catalog swap's focused tile; without it, the loading screen first. */
-  const load = (kept?: Kept): void => {
+  /** Reads every shelf. `kept`: a catalog swap's focused tile (`null`: the focus in the header); without it, the loading screen first. */
+  const load = (kept?: Kept | null): void => {
     seq += 1;
     // (A read of "Continue watching" or "Coming up for you" alone still out is dropped: this load reads them too.)
     continueSeq += 1;
@@ -518,7 +559,7 @@ export function createHome(options: HomeOptions): Home {
         shelves.value = [];
         for (const id of SHELF_ORDER) shown.update(shelfZone(id, 0));
         shown.update(retryZone(1));
-        shown.focus(HOME_RETRY, 0);
+        if (shown.active !== HOME_HEADER) shown.focus(HOME_RETRY, 0);
       },
     );
   };
@@ -620,15 +661,36 @@ export function createHome(options: HomeOptions): Home {
     nav.pop();
   };
 
-  const onIntent = (intent: string): boolean => {
-    if (intent !== 'BACK') return false;
+  const header = options.header;
+  /** "Guide", the green key and the Guide key (step 96p1): Home closes, then the guide opens on the live list's row. */
+  const toGuide = (opens: HomeHeader): void => {
     close();
+    opens.guide();
+  };
+
+  const onIntent = (intent: string): boolean => {
+    if (intent === 'BACK') close();
+    else if (header !== undefined && (intent === 'GUIDE' || intent === 'GREEN')) toGuide(header);
+    else if (header !== undefined && intent === 'BLUE') header.search();
+    else return false;
     return true;
   };
 
-  /** OK on a tile (one is always there: the navigator selects only an item) or on "Try again". */
+  /** OK on a header button (step 96p1): the live header's indexes, "Live TV" where "Home" sits. */
+  const selectHeader = (opens: HomeHeader, index: number): void => {
+    if (opens.switchViewer !== undefined && index === whoAt(opens.kids === true)) opens.switchViewer();
+    else if (index === HEADER_SETTINGS) opens.settings();
+    else if (index === HEADER_SEARCH) opens.search();
+    else if (index === HEADER_HOME) close();
+    else if (index === HEADER_MOVIES) opens.movies();
+    else if (index === HEADER_SERIES) opens.series();
+    else toGuide(opens);
+  };
+
+  /** OK on a tile (one is always there: the navigator selects only an item), on "Try again" or on a header button. */
   const onSelect = (focus: Focus): void => {
-    if (focus.zone === HOME_RETRY) load();
+    if (focus.zone === HOME_HEADER) selectHeader(header!, focus.index);
+    else if (focus.zone === HOME_RETRY) load();
     else if (focus.zone === HOME_COMING) openProgramme(focus.index);
     else if (focus.zone === HOME_CHANNELS) options.play?.(lists.channels[focus.index]!);
     else options.select?.(itemAt(focus.zone as ShelfId, focus.index)!);
@@ -661,6 +723,7 @@ export function createHome(options: HomeOptions): Home {
       return lists.coming[i]?.reminder ?? null;
     },
     details,
+    header: header === undefined ? null : { kids: header.kids === true, viewerSwitch: header.switchViewer !== undefined },
     poster(shelf: ShelfId, i: number): string | undefined {
       const item = itemAt(shelf, i);
       return item === null ? undefined : posters.src(item.logo);
@@ -689,7 +752,7 @@ export function createHome(options: HomeOptions): Home {
       posters = new PosterLoader(POSTER_TIERS[tier()].parallel);
       const zones: ZoneSpec[] = [];
       for (const id of SHELF_ORDER) zones.push(shelfZone(id, 0));
-      zones.push(retryZone(0));
+      zones.push(retryZone(0), headerZone(header));
       screen.value = nav.push({ id: HOME_SCREEN, zones, initial: HOME_CONTINUE, onIntent, onSelect });
       load();
     },

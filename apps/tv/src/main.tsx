@@ -841,6 +841,17 @@ function showLive(into: Element, language: Language | null, resume: LastChannel 
     channels: memory,
     play: (channel) => void live.playKept(railRefOf(channel), channel.item.key, channel.index, { item: channel.item, number: channel.number }),
     coming: { list: reminders.list, reminders: detailsReminders, watch: watchProgramme },
+    // The live header's buttons on Home (step 96p1, ux-pass W6), opening over Home what they open over the list; "Guide" closes Home
+    // first (the guide belongs to the list), Search opens on the live channels as from "All channels".
+    header: {
+      guide: () => live.openGuide(),
+      movies: () => movies.open(),
+      series: () => series.open(),
+      search: () => search.open({ kind: 'live' }),
+      settings: () => openSettings(),
+      switchViewer,
+      kids,
+    },
   });
   // The header's "Guide" (step 23c): the grid over the list's category; OK on air plays, Back returns to the list.
   const guide = createGuide({

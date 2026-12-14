@@ -224,7 +224,9 @@ describe('the grid guide of the old-engine harness (RELAY step 23e)', () => {
     expect(read('packages/ui/src/components/GuideGrid.tsx')).toContain(`{marked && <span class="z-guide__mark">{archiveName ?? ''}</span>}`);
     expect(read('e2e/guide-grid.ts')).toContain("mark: cell.querySelector('.z-guide__mark')?.textContent ?? null,");
     expect(read('apps/tv/src/live/live-state.ts')).toContain('export const HEADER_GUIDE = 0;');
-    expect(read('apps/tv/src/live/LiveApp.tsx')).toContain('<Button label={t(\'guide.open\')} colourKey="green" {...header.item(HEADER_GUIDE)} testId="live-guide" />');
+    // (The live header's buttons are drawn by `HeaderButtons`, shared with Home's header since step 96p1: `on="live"` makes the test id "live-guide".)
+    expect(read('apps/tv/src/live/HeaderButtons.tsx')).toContain('<Button label={t(\'guide.open\')} colourKey="green" {...zone.item(HEADER_GUIDE)} testId={`${on}-guide`} />');
+    expect(read('apps/tv/src/live/LiveApp.tsx')).toContain('<HeaderButtons i18n={i18n} zone={header} kids={live.kids} viewerSwitch={live.viewerSwitch} on="live" />');
     expect(read('apps/tv/src/live/live-state.ts')).toContain("neighbours: { start: 'rail', up: 'header' }");
     expect(guideSteps('en', 'tizen').find((s) => s.id === 'guide-header')?.expect).toMatchObject({ zone: 'header', index: 0 });
   });
@@ -320,7 +322,8 @@ describe('the movies screen of the old-engine harness (RELAY step 26b)', () => {
     expect(MOVIES_TEXT.en).toEqual({ open: EN['movies.open'], all: EN['movies.all'] });
     expect(MOVIES_TEXT.ar).toEqual({ open: AR['movies.open'], all: AR['movies.all'] });
     expect(read('apps/tv/src/live/live-state.ts')).toContain('export const HEADER_MOVIES = 1;');
-    expect(read('apps/tv/src/live/LiveApp.tsx')).toContain("<Button label={t('movies.open')} {...header.item(HEADER_MOVIES)} testId=\"live-movies\" />");
+    expect(read('apps/tv/src/live/HeaderButtons.tsx')).toContain("<Button label={t('movies.open')} {...zone.item(HEADER_MOVIES)} testId={`${on}-movies`} />");
+    expect(read('apps/tv/src/live/LiveApp.tsx')).toContain('<HeaderButtons i18n={i18n} zone={header} kids={live.kids} viewerSwitch={live.viewerSwitch} on="live" />');
     expect(walkSteps('en', '', 'tizen').find((s) => s.id === 'movies-to')?.expect).toMatchObject({ zone: 'header', index: 1 });
   });
 

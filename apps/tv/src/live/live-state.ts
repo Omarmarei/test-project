@@ -385,6 +385,11 @@ export interface Live {
    */
   focusRow(index: number, kept?: boolean): void;
   /**
+   * The guide on the list's focused row, as the header's "Guide" opens it (Home's "Guide", step
+   * 96p1): none while the list loads, failed or is empty.
+   */
+  openGuide(): void;
+  /**
    * "Preview while browsing" (step 67c2): on, the box's column beside the list; off, the list at
    * its full width and nothing previews.
    */
@@ -1953,6 +1958,7 @@ export function createLive(options: LiveOptions): Live {
     playFound,
     playKept,
     shownCategory,
+    openGuide: toGuide,
     activity(): void {
       engine.noteActivity();
       if (previewRest.peek() === null) return;
