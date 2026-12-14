@@ -235,7 +235,8 @@ test.describe('the guide screen by keys (pnpm dev, after onboarding)', () => {
       // "Start over" (step 66c, live-start-over.spec.ts); "Watch live" plays the channel, and Back
       // from the player comes back here.
       await remote.go('OK', 'guide-now/actions/0');
-      await remote.go('OK', 'player/actions/0');
+      // With no channel before, the bar opens on its second button (step 96b).
+      await remote.go('OK', 'player/actions/1');
       await expect(page.getByTestId('player')).toHaveAttribute('data-playing', '0');
       await remote.go('BACK', 'guide/grid/0');
       await expect(page.getByTestId('player')).toHaveCount(0);
@@ -413,7 +414,7 @@ test.describe('the guide screen by keys (pnpm dev, after onboarding)', () => {
       // and Back from it to the guide.
       expect(d.buttons.map((b) => b.id)).toEqual(['programme-archive', 'programme-watch', 'programme-map', 'programme-close']);
       await remote.go(forward, 'programme/actions/1');
-      await remote.go('OK', 'player/actions/0');
+      await remote.go('OK', 'player/actions/1');
       await expect(page.getByTestId('player')).toHaveAttribute('data-playing', '0');
       await expect(page.getByTestId('player')).toHaveAttribute('data-archive', '');
       await remote.go('BACK', 'guide/grid/0');

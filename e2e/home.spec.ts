@@ -296,7 +296,7 @@ test.describe('Home by keys (RELAY step 28b1)', () => {
       await remote.expectFocus(`live/rail/${KIDS}`);
       await remote.press('OK');
       await expect(live).toHaveAttribute('data-category', String(KIDS));
-      await remote.go('OK', 'player/actions/0');
+      await remote.go('OK', 'player/actions/1');
       await expect(name).toHaveText('Lablo Kids Test');
       await remote.go('BACK', 'live/channels/0');
       // A channel played: "Recently watched" leads the rail now, one before "All channels" (step 92b).
@@ -357,7 +357,7 @@ test.describe('Home by keys (RELAY step 28b1)', () => {
 
       // A relaunch plays the last channel (step 20c1); the list is kept (the profile, version 7).
       await page.reload();
-      await remote.expectFocus('player/actions/0');
+      await remote.expectFocus('player/actions/1');
       await expect(name).toHaveText('Lablo Kids Test');
       await remote.go('BACK', 'live/channels/0');
       await settled(live);
@@ -505,7 +505,7 @@ test.describe('"Coming up for you" (RELAY step 68e2)', () => {
       // "Watch the channel" on the next: 101 plays, the player over Home; Back returns to Home.
       await remote.go('OK', 'home-programme/actions/0');
       await remote.go(forward, 'home-programme/actions/1');
-      await remote.go('OK', 'player/actions/0');
+      await remote.go('OK', 'player/actions/1');
       await expect(page.getByTestId('player-name')).toHaveText(CHANNEL.name);
       await remote.go('BACK', 'home/coming/0');
       await settled(home);

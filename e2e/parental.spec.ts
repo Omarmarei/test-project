@@ -161,7 +161,7 @@ for (const { locale, tag } of [
       await page.waitForTimeout(1_500);
       expect(streamAsks()).toBe(resting);
       await expect(page.getByTestId('live-preview')).toHaveAttribute('data-on', 'false');
-      await remote.go('OK', 'player/actions/0');
+      await remote.go('OK', 'player/actions/1');
       await expect.poll(streamAsks).toBeGreaterThan(resting);
       // (The dev server's mock streams don't play in this browser: the player keeps opening, and a
       // hidden app's opening stream is opened again when it shows, unless the pad holds it.)
@@ -175,7 +175,7 @@ for (const { locale, tag } of [
       await page.waitForTimeout(1_500);
       expect(streamAsks()).toBe(held);
       await typePin(remote, PIN);
-      await remote.expectFocus('player/actions/0');
+      await remote.expectFocus('player/actions/1');
       await expect.poll(streamAsks).toBeGreaterThan(held);
       await remote.go('BACK', 'live/channels/0');
     });

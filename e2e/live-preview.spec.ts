@@ -186,8 +186,9 @@ for (const [locale, lang] of [
     await expect(html).toHaveAttribute('data-preview', 'on');
 
     // OK opens the player on the preview's stream (step 67c): the whole screen, the hole closed, one play, no new preview.
+    // The session's first play: no previous channel, so the bar opens on its first working button (step 96b).
     await remote.press('OK');
-    await expect.poll(() => remote.focusPath()).toMatch(/^player\/(actions|card)\/0$/);
+    await expect.poll(() => remote.focusPath()).toBe('player/actions/1');
     await expect(html).toHaveAttribute('data-preview', 'off');
     await expect(html).toHaveAttribute('data-player', 'on');
     await expect(page.getByTestId('player')).toHaveAttribute('data-plays', '1');
@@ -308,7 +309,8 @@ for (const { locale, tag } of [
     await test.step('off: OK plays the channel afresh; Back stops its stream (nothing kept in a box)', async () => {
       const from = streams.length;
       await remote.press('OK');
-      await expect.poll(() => remote.focusPath()).toMatch(/^player\/(actions|card)\/0$/);
+      // The session's first play: the bar opens past "Previous" (step 96b).
+      await expect.poll(() => remote.focusPath()).toBe('player/actions/1');
       await expect(page.getByTestId('player')).toHaveAttribute('data-plays', '1');
       await expect.poll(() => streams.length).toBeGreaterThan(from);
       await remote.press('BACK');
@@ -343,8 +345,8 @@ for (const { locale, tag } of [
       await expect.poll(() => storedOptions(page)).toEqual({ preview: 'off' });
       await appIdle(page);
       await page.goto(`/?locale=${locale}`);
-      // The last channel (row 1) plays by itself.
-      await expect.poll(() => remote.focusPath(), { timeout: 20_000 }).toMatch(/^player\/(actions|card)\/0$/);
+      // The last channel (row 1) plays by itself: a load's first play, so the bar opens past "Previous" (step 96b).
+      await expect.poll(() => remote.focusPath(), { timeout: 20_000 }).toBe('player/actions/1');
       await remote.press('BACK');
       await remote.expectFocus('live/channels/1');
       await expect.poll(() => videoSrc(page)).toBeNull();

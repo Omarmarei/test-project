@@ -137,11 +137,9 @@
   text-overflow: ellipsis;
 }
 
-.z-row.is-memory {
-  border-color: var(--color-border-memory);
-}
-
+/* The one focus look (step 96b, V1); the row's muted text, badges and progress follow it. */
 .z-row.is-focused {
-  border-color: var(--color-focus);
-  background: var(--color-surface-focus);
+  border-color: var(--color-focus-ring);
+  background: var(--color-focus);
+  color: var(--color-on-focus);
 }

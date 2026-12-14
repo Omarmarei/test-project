@@ -176,7 +176,7 @@ test.describe("a catch-up's seek bar (RELAY step 25d)", () => {
       expect((await nextAnswer(asked)).start).toBe(before.start * 60);
 
       // DOWN to the buttons and UP back; Back returns to the guide.
-      await remote.go('DOWN', 'player/actions/0');
+      await remote.go('DOWN', 'player/actions/1');
       await expect(seek).not.toHaveClass(/is-focused/);
       await remote.go('UP', 'player/seek/0');
       await remote.go('BACK', 'guide/grid/0');

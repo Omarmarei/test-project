@@ -139,7 +139,7 @@ for (const { locale, tag } of [
 
       await test.step(`${theme}: the player in the dark colours, then the theme's again`, async () => {
         await remote.press('OK');
-        await remote.expectFocus('player/actions/0');
+        await remote.expectFocus('player/actions/1');
         await expect(html).toHaveAttribute('data-player', 'on');
         expect(await colours(page)).toEqual(IN_PLAYER);
         await page.screenshot({ path: path.join(SHOTS, `${tag}-${theme}-player.png`), animations: 'disabled' });

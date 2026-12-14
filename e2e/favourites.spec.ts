@@ -91,8 +91,9 @@ function untranslated(page: Page, selector: string): Promise<string[]> {
 async function toStar(remote: RemoteDriver, next: 'LEFT' | 'RIGHT'): Promise<void> {
   await remote.go('DOWN', 'live/channels/1');
   await remote.press('OK');
-  await remote.expectFocus('player/actions/0');
-  for (let i = 1; i <= 4; i += 1) await remote.go(next, `player/actions/${i}`);
+  // With no channel before, the bar opens on its second button (step 96b).
+  await remote.expectFocus('player/actions/1');
+  for (let i = 2; i <= 4; i += 1) await remote.go(next, `player/actions/${i}`);
 }
 
 for (const locale of ['en-US', 'ar-SA'] as const) {

@@ -24,13 +24,10 @@
   background: var(--color-surface);
 }
 
-.mapping__row.is-memory {
-  border-color: var(--color-border-memory);
-}
-
 .mapping__row.is-focused {
-  border-color: var(--color-focus);
-  background: var(--color-surface-focus);
+  border-color: var(--color-focus-ring);
+  background: var(--color-focus);
+  color: var(--color-on-focus);
 }
 
 /* The current match's check, on the screen's side (an empty box keeps the rows' text aligned). */

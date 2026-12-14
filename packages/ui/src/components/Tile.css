@@ -85,10 +85,20 @@
   border-radius: 0;
 }
 
-.z-tile.is-memory {
-  border-color: var(--color-border-memory);
+/*
+ * The one focus look on a picture (step 96b, V1): the ring around the tile, the focus fill on
+ * the caption strip; the picture keeps its plate.
+ */
+.z-tile.is-focused {
+  border-color: var(--color-focus-ring);
 }
 
-.z-tile.is-focused {
-  border-color: var(--color-focus);
+.z-tile.is-focused .z-tile__caption {
+  padding-top: var(--space-2);
+  background: var(--color-focus);
+  color: var(--color-on-focus);
+}
+
+.z-tile.is-focused .z-tile__subtitle {
+  color: var(--color-on-focus-muted);
 }

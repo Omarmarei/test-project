@@ -126,7 +126,7 @@ test("at play: an M3U link on an allowed host adds, its streams' blocked host is
     const player = page.getByTestId('player');
     await expect(player).toHaveAttribute('data-plays', '2');
     await expect(player).toHaveAttribute('data-refused', '');
-    await remote.expectFocus('player/actions/0');
+    await remote.expectFocus('player/actions/1');
     // The stage holds its stream (the mock's synthetic streams don't decode outside the media run).
     await expect.poll(() => stageStopped(page)).toBe(false);
     expect(errors).toEqual([]);
@@ -141,7 +141,7 @@ test('while a channel plays: a refresh that blocks its host stops it, and a zap 
     await configFresh(page);
     await remote.press('OK');
     const player = page.getByTestId('player');
-    await remote.expectFocus('player/actions/0');
+    await remote.expectFocus('player/actions/1');
     await expect.poll(() => stageStopped(page)).toBe(false);
 
     // The operator blocks the host: the refresh brings it, and the stream on show stops.

@@ -96,8 +96,9 @@ async function expectInSafeArea(page: Page, testId: string): Promise<void> {
 
 /** From the player's first button: along the info bar to the pencil, then OK. */
 async function openPencil(remote: RemoteDriver, next: 'LEFT' | 'RIGHT'): Promise<void> {
-  await remote.expectFocus('player/actions/0');
-  for (let i = 1; i <= 5; i += 1) await remote.go(next, `player/actions/${i}`);
+  // With no channel before, the bar opens on its second button (step 96b).
+  await remote.expectFocus('player/actions/1');
+  for (let i = 2; i <= 5; i += 1) await remote.go(next, `player/actions/${i}`);
   await remote.go('OK', 'channel-edit/actions/0');
   await expect(remote.page.getByTestId('channel-edit')).toHaveAttribute('data-pending', '0');
 }
@@ -134,9 +135,9 @@ for (const locale of ['en-US', 'ar-SA'] as const) {
       const player = page.getByTestId('player');
 
       await test.step('the pencil: "Edit channel" over the player, then Rename', async () => {
-        await remote.go('OK', 'player/actions/0');
+        // With no channel before, the bar opens on its second button (step 96b).
+        await remote.go('OK', 'player/actions/1');
         await expect(player).toHaveAttribute('data-playing', '0');
-        await remote.go(next, 'player/actions/1');
         for (let i = 2; i <= 5; i += 1) await remote.go(next, `player/actions/${i}`);
         // An icon button: its name for screen readers. The six buttons fit the bar in en and ar.
         await expect(page.getByTestId('player-edit')).toHaveAttribute('aria-label', words['player.editChannel']);
@@ -300,7 +301,7 @@ test('shows only our strings, bracketed, in "Edit channel", its forms and "Chann
     const remote = new RemoteDriver(page);
     const live = await addM3uAndWatch(remote, m.link, 'locale=en-XA');
     await settled(live);
-    await remote.go('OK', 'player/actions/0');
+    await remote.go('OK', 'player/actions/1');
     await openPencil(remote, 'RIGHT');
     expect(await untranslated(page, '[data-testid=player]')).toEqual([]);
     await shoot(page, 'channel-edit-panel-en-XA');

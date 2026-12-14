@@ -1250,7 +1250,7 @@ for (const { locale, tag } of [
         await look('player');
         await inBar('player');
         // "Picture" twice: fit, zoom, stretch, the row's longest words (step 66e).
-        for (let i = 1; i <= 3; i += 1) await remote.go(next, `player/actions/${i}`);
+        for (let i = 2; i <= 3; i += 1) await remote.go(next, `player/actions/${i}`);
         await remote.press('OK', 'OK');
         await expect(page.getByTestId('player-picture')).toContainText({ en: 'Stretch', ar: 'تمديد', fr: 'Étirer', es: 'Estirar' }[tag]);
         await look('player-stretch');
@@ -1269,7 +1269,7 @@ for (const { locale, tag } of [
         await page.goto(`/?locale=${locale}`);
         // The player drawn with its focus, as live.spec.ts waits after a relaunch: a Back pressed when
         // only the engine's focus was there was lost twice at 4 workers (leg 372; CI once, leg 248).
-        await remote.expectFocus('player/actions/0', 20_000);
+        await remote.expectFocus('player/actions/1', 20_000);
         // Back: the stream goes on in the box, and four hours with no key end it. (The longer of its two lines: no key.)
         await moved('BACK', /^live\/channels\//);
         await expect(page.getByTestId('live-preview')).toHaveAttribute('data-on', 'true', { timeout: 10_000 });

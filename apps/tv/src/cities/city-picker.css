@@ -58,13 +58,10 @@
   line-height: var(--line-height-heading);
 }
 
-.city-picker__row.is-memory {
-  border-color: var(--color-border-memory);
-}
-
 .city-picker__row.is-focused {
-  border-color: var(--color-focus);
-  background: var(--color-surface-focus);
+  border-color: var(--color-focus-ring);
+  background: var(--color-focus);
+  color: var(--color-on-focus);
 }
 
 /* A name is data (dir=auto): on the page's side all the same. */

@@ -141,7 +141,7 @@ test('disable-playback arriving while a channel plays: the stream stops, the car
     await configHas(page, null);
     await openChannel(remote, 1);
     const player = page.getByTestId('player');
-    await remote.expectFocus('player/actions/0');
+    await remote.expectFocus('player/actions/1');
     await expect(player).toHaveAttribute('data-plays', '1');
     await expect.poll(() => stageStopped(page)).toBe(false);
 

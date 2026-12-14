@@ -139,7 +139,8 @@ for (const [locale, lang] of [
 
     // OK: the player takes the preview's stream over (no new stream); Back: it goes on in the box.
     await remote.press('OK');
-    await expect.poll(() => remote.focusPath()).toMatch(/^player\/(actions|card)\/0$/);
+    // The session's first play: no previous channel, so the bar opens on its first working button (step 96b).
+    await expect.poll(() => remote.focusPath()).toBe('player/actions/1');
     await expect(page.getByTestId('player')).toHaveAttribute('data-plays', '1');
     await page.waitForTimeout(1_500);
     await remote.press('BACK');

@@ -206,23 +206,35 @@
   padding-left: var(--space-2);
 }
 
-.z-guide__cell.is-memory {
-  border-color: var(--color-border-memory);
-}
-
+/* The one focus look (step 96b, V1): a past or on-air cell's text follows it too. */
 .z-guide__cell.is-focused {
-  border-color: var(--color-focus);
-  background: var(--color-surface-focus);
-  color: var(--color-text);
+  border-color: var(--color-focus-ring);
+  background: var(--color-focus);
+  color: var(--color-on-focus);
 }
 
+/*
+ * The "now" line (step 96b, W10): in the time ruler only, with a notch at its foot pointing at
+ * the rows, so it never crosses a programme's title; the on-air cells keep their own ground.
+ * The notch ends at the ruler's foot too: compact density's row gap (4 px) is smaller than it.
+ */
 .z-guide__now {
   position: absolute;
   top: 0;
-  bottom: 0;
   left: var(--x);
   width: 4px;
+  height: var(--z-guide-head);
   margin-left: -2px;
   background: var(--color-live);
   pointer-events: none;
+}
+
+.z-guide__now::after {
+  content: '';
+  position: absolute;
+  bottom: 0;
+  left: -4px;
+  border-right: 6px solid transparent;
+  border-left: 6px solid transparent;
+  border-top: 8px solid var(--color-live);
 }

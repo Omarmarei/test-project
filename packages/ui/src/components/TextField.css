@@ -58,13 +58,11 @@
   line-height: var(--line-height-caption);
 }
 
-.z-field.is-memory .z-field__box {
-  border-color: var(--color-border-memory);
-}
-
+/* The one focus look on the box (step 96b, V1); the label and note above and below stay on the page. */
 .z-field.is-focused .z-field__box {
-  border-color: var(--color-focus);
-  background: var(--color-surface-focus);
+  border-color: var(--color-focus-ring);
+  background: var(--color-focus);
+  color: var(--color-on-focus);
 }
 
 .z-field.is-focused .z-field__label {
@@ -124,5 +122,5 @@
 }
 
 .z-field.is-invalid.is-focused .z-field__box {
-  border-color: var(--color-focus);
+  border-color: var(--color-focus-ring);
 }

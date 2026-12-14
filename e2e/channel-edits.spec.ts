@@ -236,7 +236,7 @@ for (const locale of ['en-US', 'ar-SA'] as const) {
 
       await test.step('the player: its names and numbers, CH+ past the hidden channel, and number entry', async () => {
         const player = page.getByTestId('player');
-        await remote.go('OK', 'player/actions/0');
+        await remote.go('OK', 'player/actions/1');
         await expect(player).toHaveAttribute('data-playing', '0');
         expect(await text(page, 'player-number')).toBe('1');
         expect(await text(page, 'player-name')).toBe(renamed);

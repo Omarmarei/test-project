@@ -109,6 +109,8 @@ describe('GuideGrid (RELAY step 23b)', () => {
       '--z-guide-channel': '400px',
       '--z-guide-gap': '8px',
       '--z-guide-row-gap': '8px',
+      // The now line's height: the ruler's, no further (step 96b, W10).
+      '--z-guide-head': '56px',
     });
     expect(guideWidth(120)).toBe(1728);
     expect(guideHeight(VISIBLE)).toBe(56 + 9 * 88);
@@ -381,6 +383,7 @@ describe('GuideGrid at "Guide density: Compact" (RELAY step 82e)', () => {
       '--z-guide-channel': '460px',
       '--z-guide-gap': '8px',
       '--z-guide-row-gap': '4px',
+      '--z-guide-head': '56px',
     });
     expect(byClass(el, 'z-guide__row').map((r) => r.key)).toEqual(Array.from({ length: 14 }, (_, i) => i));
     expect(byClass(el, 'z-guide__row').map((r) => r.props.style)).toEqual(Array.from({ length: 14 }, () => ({ height: '52px' })));

@@ -92,7 +92,9 @@ describe('the about pages (RELAY step 40d)', () => {
       page.open();
       nav.top.focus('rows', i);
       nav.handle('OK');
-      expect(nav.snapshot()).toMatchObject({ screen: ABOUT_DOC_SCREEN, zone: 'actions', index: 0 });
+      // On Next, never on the dimmed Previous (step 96b, V1).
+      expect(nav.snapshot()).toMatchObject({ screen: ABOUT_DOC_SCREEN, zone: 'actions', index: 1 });
+      expect(DOC_BUTTONS[1]).toBe('next');
       expect(nav.top.zone('actions')).toMatchObject({ count: DOC_BUTTONS.length });
       expect(page.doc.value).toBe(i === 1 ? 'terms' : 'privacy');
       expect(page.page.value).toBe(0);

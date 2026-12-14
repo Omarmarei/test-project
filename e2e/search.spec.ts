@@ -265,7 +265,7 @@ test.describe('the search screen by keys (RELAY steps 28a and 92d)', () => {
 
       // OK on "Lablo Test FR - Mire": it plays; Back returns to its tile.
       for (let i = CHANNELS.length - 2; i >= 2; i -= 1) await remote.go(back, `search/live/${i}`);
-      await remote.go('OK', 'player/actions/0');
+      await remote.go('OK', 'player/actions/1');
       await expect(page.getByTestId('player-name')).toHaveText('Lablo Test FR - Mire');
       await remote.go('BACK', 'search/live/2');
       await expect(root).toHaveAttribute('data-answered', 'lablo test');

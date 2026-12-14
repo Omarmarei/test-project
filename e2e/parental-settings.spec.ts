@@ -254,8 +254,8 @@ for (const { locale, tag } of [
     const first = stripIsolates((await rows(page))[0]!.name);
 
     await test.step('a channel locked from the pencil in a locked session: the player closes, the channel out of sight', async () => {
-      await remote.go('OK', 'player/actions/0');
-      for (let i = 1; i <= 5; i += 1) await remote.go(next, `player/actions/${i}`);
+      await remote.go('OK', 'player/actions/1');
+      for (let i = 2; i <= 5; i += 1) await remote.go(next, `player/actions/${i}`);
       await remote.go('OK', 'channel-edit/actions/0');
       await expect(page.getByTestId('channel-edit')).toHaveAttribute('data-pending', '0');
       expect(await menuActions(page)).toEqual(['rename', 'number', 'hide', 'lock', 'cancel']);

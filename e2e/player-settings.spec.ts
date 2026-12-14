@@ -175,9 +175,10 @@ for (const { locale, tag } of [
       await remote.go('BACK', 'live/header/5');
       await remote.go('DOWN', 'live/channels/0');
       await remote.press('OK');
-      await remote.expectFocus('player/actions/0');
+      // With no channel before, the bar opens on its second button (step 96b).
+      await remote.expectFocus('player/actions/1');
       await expectApplied();
-      for (let i = 1; i <= 3; i += 1) await remote.go(next, `player/actions/${i}`);
+      for (let i = 2; i <= 3; i += 1) await remote.go(next, `player/actions/${i}`);
       if (words !== null) expect(await text(page, '[data-testid=player-picture]')).toBe(words['player.picture'].replace('{mode}', words['player.picture.stretch']));
       // The info bar's button goes on from the mode chosen in Settings.
       await remote.press('OK');
@@ -190,7 +191,7 @@ for (const { locale, tag } of [
     await test.step('a restart: the last channel plays as chosen, and the page shows the same values', async () => {
       await appIdle(page);
       await page.goto(`/?locale=${locale}`);
-      await remote.expectFocus('player/actions/0');
+      await remote.expectFocus('player/actions/1');
       await expectApplied();
       await remote.go('BACK', 'live/channels/0');
       await openSettings(remote, next);

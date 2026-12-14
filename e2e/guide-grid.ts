@@ -59,7 +59,8 @@ export interface Grid {
   readonly rows: Array<{ row: number; top: number; bottom: number; channel: { left: number; right: number }; line: { left: number; right: number; top: number; bottom: number }; name: string; number: string }>;
   readonly cells: Cell[];
   readonly slots: Array<{ minute: number; text: string; left: number; right: number }>;
-  readonly now: { minute: number; centre: number } | null;
+  /** The "now" line: its minute, the centre of its x, and its foot (step 96b, W10: in the ruler only). */
+  readonly now: { minute: number; centre: number; bottom: number } | null;
   readonly outside: string[];
   readonly scroll: readonly [number, number];
 }
@@ -132,7 +133,7 @@ export function readGrid(page: Page, root: string, header: string): Promise<Grid
         rows,
         cells,
         slots,
-        now: line === null ? null : { minute: num(line, 'data-minute'), centre: (rect(line).left + rect(line).right) / 2 },
+        now: line === null ? null : { minute: num(line, 'data-minute'), centre: (rect(line).left + rect(line).right) / 2, bottom: rect(line).bottom },
         outside,
         scroll: [document.documentElement.scrollWidth, document.documentElement.scrollHeight] as const,
       };
@@ -195,6 +196,10 @@ export function checkGeometry(g: Grid, shape: GridShape = NORMAL): void {
   if (g.now !== null) {
     const centre = rtl ? line.right - g.now.centre : g.now.centre - line.left;
     expect(centre).toBeCloseTo(offset(g, g.now.minute, L), 0);
+    // In the time ruler only, its notch included (`::after`, drawn inside it): it ends above the
+    // first row, so it never crosses an on-air programme's title (step 96b, W10). (`pointer-events:
+    // none` keeps it out of `elementFromPoint`, so its box is the check.)
+    expect(g.now.bottom).toBeLessThanOrEqual(g.rows[0]!.top + 0.5);
   }
 }
 

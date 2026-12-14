@@ -60,7 +60,8 @@ export function createAboutPage(options: AboutOptions): AboutPage {
   const openDoc = (id: LegalDocId): void => {
     doc.value = id;
     page.value = 0;
-    nav.push({
+    // It opens on Next, never on Previous (dimmed on the first page): Close for a single page (step 96b, V1).
+    const screen = nav.push({
       id: ABOUT_DOC_SCREEN,
       zones: [{ kind: 'list', id: 'actions', axis: 'horizontal', count: DOC_BUTTONS.length }],
       onSelect: (focus) => {
@@ -72,6 +73,7 @@ export function createAboutPage(options: AboutOptions): AboutPage {
         } else nav.pop();
       },
     });
+    screen.focus('actions', pages(id) > 1 ? 1 : 2);
   };
   const openInfo = (): void => {
     nav.push({ id: ABOUT_INFO_SCREEN, zones: [{ kind: 'list', id: 'actions', axis: 'horizontal', count: 1 }], onSelect: () => nav.pop() });

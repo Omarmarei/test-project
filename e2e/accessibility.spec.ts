@@ -187,7 +187,7 @@ for (const { locale, tag } of [
 
     await test.step('the player draws captions with the chosen box and colour', async () => {
       await remote.press('OK');
-      await remote.expectFocus('player/actions/0');
+      await remote.expectFocus('player/actions/1');
       const player = page.getByTestId('player');
       await expect(player).toHaveAttribute('data-caption-bg', 'none');
       await expect(player).toHaveAttribute('data-caption-color', 'yellow');

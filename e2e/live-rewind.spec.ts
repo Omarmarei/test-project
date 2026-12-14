@@ -109,7 +109,7 @@ test.describe('rewind on live, and "Go live" (RELAY step 66e)', () => {
       await settled(live);
       await remote.go('DOWN', 'live/channels/1');
       await remote.go('UP', 'live/channels/0');
-      await remote.go('OK', 'player/actions/0');
+      await remote.go('OK', 'player/actions/1');
       const player = page.getByTestId('player');
       await expect(page.getByTestId('player-now')).toBeVisible();
       await expect(player).toHaveAttribute('data-archive', '');
@@ -150,8 +150,8 @@ test.describe('rewind on live, and "Go live" (RELAY step 66e)', () => {
       await page.screenshot({ path: path.join(SHOTS, `live-rewind-${tag}.png`), animations: 'disabled' });
 
       // The seventh button, past the pencil; OK: the channel live, nothing more from the archive.
-      await remote.go('DOWN', 'player/actions/0');
-      for (let i = 1; i <= 6; i += 1) await remote.go(next, `player/actions/${i}`);
+      await remote.go('DOWN', 'player/actions/1');
+      for (let i = 2; i <= 6; i += 1) await remote.go(next, `player/actions/${i}`);
       await expect(button).toHaveAttribute('data-state', 'focused');
       const plays = Number(await player.getAttribute('data-plays'));
       asked = answers.length;
@@ -190,7 +190,7 @@ test.describe('rewind on live, and "Go live" (RELAY step 66e)', () => {
       await settled(live);
       await remote.go('DOWN', 'live/channels/1');
       await remote.go('UP', 'live/channels/0');
-      await remote.go('OK', 'player/actions/0');
+      await remote.go('OK', 'player/actions/1');
       const player = page.getByTestId('player');
       const seek = page.getByTestId('player-seek');
       await expect(page.getByTestId('player-now')).toBeVisible();
@@ -204,7 +204,7 @@ test.describe('rewind on live, and "Go live" (RELAY step 66e)', () => {
       await page.waitForTimeout(1500);
       expect(answers.length).toBe(asked);
       await expect(player).toHaveAttribute('data-plays', String(plays));
-      await remote.expectFocus('player/actions/0');
+      await remote.expectFocus('player/actions/1');
 
       // 110: no archive. RW does nothing; LEFT with the bar hidden shows it.
       await remote.press('CH_UP', 'CH_UP');

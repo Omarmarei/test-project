@@ -256,7 +256,7 @@ test("the audio menu on a stream with three languages: the UI's language first, 
 
   // A relaunch (step 20c1): the last channel plays at once, in the Arabic the profile kept for it.
   await page.reload();
-  await remote.expectFocus('player/actions/0');
+  await remote.expectFocus('player/actions/1');
   await expect(player).toHaveAttribute('data-state', 'playing', { timeout: 30_000 });
   await expect(player).toHaveAttribute('data-playing', '5');
   await expect.poll(() => enabledAudio(page)).toEqual(['ara']);
@@ -363,8 +363,7 @@ test('the stream info on real live channels: the size, a measured frame rate and
   // Lablo Test 1 SMPTE: 960x540 at 25 fps, about 0.5 Mb/s of video.
   await remote.press('OK');
   const player = page.getByTestId('player');
-  await remote.expectFocus('player/actions/0');
-  await remote.go('RIGHT', 'player/actions/1');
+  await remote.expectFocus('player/actions/1');
   await remote.go('RIGHT', 'player/actions/2');
   await remote.press('OK');
   await expect(player).toHaveAttribute('data-stats', 'true');
@@ -501,8 +500,7 @@ test('the picture in 4:3 on a real live channel: the 16:9 bars squeezed into the
   // Fit: the 16:9 picture fills the 16:9 screen, edge to edge (above the info bar).
   const edges = [[24, 200], [1896, 200]] as const;
   expect((await colours(page, edges)).map(dark)).toEqual([false, false]);
-  await remote.expectFocus('player/actions/0');
-  await remote.go('RIGHT', 'player/actions/1');
+  await remote.expectFocus('player/actions/1');
   await remote.go('RIGHT', 'player/actions/2');
   await remote.go('RIGHT', 'player/actions/3');
   await remote.press('OK');
@@ -924,13 +922,13 @@ for (const [locale, tag] of [
     await expect.poll(async () => {
       await remote.press('DOWN');
       return remote.focusPath();
-    }).toBe('player/actions/0');
+    }).toBe('player/actions/1');
     const button = page.getByTestId('player-go-live');
     await expect(button).toBeVisible();
     expect(stripIsolates((await button.textContent()) ?? '')).toBe(words['player.goLive']);
     await expectFits(page, '[data-testid=player-bar]');
     await page.screenshot({ path: path.join(SHOTS, `player-live-rewound-${tag}.png`), animations: 'disabled' });
-    for (let i = 1; i <= 6; i += 1) await remote.go(next, `player/actions/${i}`);
+    for (let i = 2; i <= 6; i += 1) await remote.go(next, `player/actions/${i}`);
     const plays = Number(await player.getAttribute('data-plays'));
     const served = archiveStarts.length;
     await remote.press('OK');
@@ -985,7 +983,7 @@ for (const [locale, tag] of [
       await expect.poll(async () => {
         await remote.press('DOWN');
         return remote.focusPath();
-      }).toBe('player/actions/0');
+      }).toBe('player/actions/1');
       await expect(page.getByTestId('player-seek')).toHaveAttribute('data-behind', /^[2-9]$/);
       await expect(page.getByTestId('player-go-live')).toBeVisible();
       await page.screenshot({ path: path.join(SHOTS, `player-live-stepped-${tag}.png`), animations: 'disabled' });

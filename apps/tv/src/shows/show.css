@@ -172,13 +172,10 @@
   transition: background-color var(--motion-fast), border-color var(--motion-fast);
 }
 
-.show__episode.is-memory {
-  border-color: var(--color-border-memory);
-}
-
 .show__episode.is-focused {
-  border-color: var(--color-focus);
-  background: var(--color-surface-focus);
+  border-color: var(--color-focus-ring);
+  background: var(--color-focus);
+  color: var(--color-on-focus);
 }
 
 .show__episode-number {

@@ -121,6 +121,25 @@ for (const { locale, language } of [
     await expect(page.getByTestId('sources')).toHaveAttribute('data-status', 'ready');
     await expect(page.getByTestId('sources')).toHaveAttribute('data-count', '1');
 
+    await test.step('one focus look (step 96b, V1): the focused row has the focus fill, the idle "Add from your phone" never has it', async () => {
+      await remote.expectFocus('sources/sources/0');
+      const focusFill = await page.evaluate(() => {
+        const probe = document.createElement('div');
+        probe.style.background = 'var(--color-focus)';
+        document.querySelector('[data-testid=sources]')!.appendChild(probe);
+        const fill = getComputedStyle(probe).backgroundColor;
+        probe.remove();
+        return fill;
+      });
+      expect(focusFill).toMatch(/^rgb\(/);
+      const focused = page.locator('[data-testid=sources] .is-focused');
+      await expect(focused).toHaveCount(1);
+      expect(await focused.evaluate((el) => getComputedStyle(el).backgroundColor)).toBe(focusFill);
+      const phone = page.getByTestId('sources-add-phone');
+      await expect(phone).not.toHaveClass(/is-focused/);
+      expect(await phone.evaluate((el) => getComputedStyle(el).backgroundColor)).not.toBe(focusFill);
+    });
+
     await test.step("OK on the row: its menu, \"Change server and login\" first, \"Remove\" in red", async () => {
       await remote.go('OK', 'source-menu/actions/0');
       const menu = page.getByTestId('source-menu');

@@ -41,6 +41,19 @@ async function chips(page: Page): Promise<string[]> {
 }
 
 /** The list's channel names as drawn. */
+/**
+ * OK on a row: the player, its bar on "Previous channel" while it has a channel to go back to, else
+ * on the next button, never on the dim one (step 96b). Each play here moves "Recently watched", and
+ * a list change may drop PRE-CH's channel, so the button's own state says which. True: it was dim.
+ */
+async function play(page: Page, remote: RemoteDriver): Promise<boolean> {
+  await remote.press('OK');
+  await expect.poll(() => remote.focusPath()).toMatch(/^player\/actions\/[01]$/);
+  const dim = (await page.getByTestId('player-previous').getAttribute('aria-disabled')) === 'true';
+  await remote.expectFocus(`player/actions/${dim ? 1 : 0}`);
+  return dim;
+}
+
 async function names(page: Page): Promise<string[]> {
   return (await rows(page)).map((r) => stripIsolates(r.name));
 }
@@ -66,7 +79,9 @@ for (const [locale, words] of [
     // Three channels of "All channels", one after the other.
     for (let i = 0; i < 3; i += 1) {
       await remote.expectFocus(`live/channels/${i}`);
-      await remote.go('OK', 'player/actions/0');
+      const dim = await play(page, remote);
+      // (The first play has nothing to go back to.)
+      if (i === 0) expect(dim).toBe(true);
       await expect(name).toHaveText(ordered[i]!.name);
       await remote.go('BACK', `live/channels/${i}`);
       // Back on top: the entry comes first, "All channels" stays on show.
@@ -92,7 +107,7 @@ for (const [locale, words] of [
     await remote.go('DOWN', 'live/rail/1');
     await remote.go('OK', 'live/channels/0');
     for (let i = 1; i <= 3; i += 1) await remote.go('DOWN', `live/channels/${i}`);
-    await remote.go('OK', 'player/actions/0');
+    await play(page, remote);
     await expect(name).toHaveText(ordered[3]!.name);
     await remote.go('BACK', 'live/channels/3');
     await expect(page.getByTestId('chip-0').locator('.z-chip__count')).toHaveText('4');
@@ -104,7 +119,7 @@ for (const [locale, words] of [
     // One played from "Recently watched" itself moves first, the focus with it.
     await remote.go('DOWN', 'live/channels/1');
     await remote.go('DOWN', 'live/channels/2');
-    await remote.go('OK', 'player/actions/0');
+    await play(page, remote);
     await expect(name).toHaveText(ordered[1]!.name);
     // (Back lands on row 2, and the re-read moves the focus to row 0 within milliseconds.)
     await remote.press('BACK');
@@ -119,7 +134,7 @@ for (const [locale, words] of [
     const group = groups.findIndex((c) => c.id === last.categoryId);
     const row = ordered.filter((ch) => ch.categoryId === last.categoryId).indexOf(last);
     await page.reload();
-    await remote.expectFocus('player/actions/0');
+    await remote.expectFocus('player/actions/1');
     await expect(name).toHaveText(last.name);
     await remote.go('BACK', `live/channels/${row}`);
     await settled(live);

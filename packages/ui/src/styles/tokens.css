@@ -18,21 +18,25 @@
   /* A picture's ground (step 82a3): a tile, a details screen's poster box. Dark in every theme,
      since a channel's logo is mostly white art on a clear ground; text on it is --color-on-scrim. */
   --color-plate: #1d2733;
-  --color-surface-focus: #1c3f3c;
   --color-border: #2a3644;
-  --color-border-memory: #3b4b5d;
   --color-text: #e8eef5;
   --color-text-muted: #9aabbe;
   --color-text-disabled: #627285;
   --color-text-on-accent: #04110f;
   --color-accent: #2fb5a8;
+  /* One focus look on every screen (step 96b, V1): the focus fill, its ring in the theme's text
+     colour, and the text and muted text on the fill (4.5:1, test/ui-tokens.test.ts). Inside a
+     focused element the text colours turn to these (the `.is-focused` block below). */
   --color-focus: #3fd0c2;
+  --color-focus-ring: #e8eef5;
+  --color-on-focus: #04110f;
+  --color-on-focus-muted: #124540;
   --color-warn: #f2b84b;
   --color-danger: #ff6b63;
   --color-success: #5cc98d;
   --color-live: #ff5a5f;
   /* The remote's colour keys (RELAY step 39b): the dot on the button a key presses, 3:1 on the
-     buttons' surfaces (test/ui-tokens.test.ts). */
+     buttons' surface, ringed in --color-on-focus on a focused one (test/ui-tokens.test.ts). */
   --color-key-red: #ff5a5f;
   --color-key-green: #4cc66a;
   --color-key-yellow: #f2c94c;
@@ -130,15 +134,16 @@ html[data-theme='light']:not([data-player='on']) {
   --color-surface: #f7f9fb;
   --color-surface-raised: #ffffff;
   --color-plate: #1d2733;
-  --color-surface-focus: #cfe9e5;
   --color-border: #c3ccd6;
-  --color-border-memory: #8e9bab;
   --color-text: #0e1620;
   --color-text-muted: #46535f;
   --color-text-disabled: #78838f;
   --color-text-on-accent: #ffffff;
   --color-accent: #00756b;
   --color-focus: #00695f;
+  --color-focus-ring: #0e1620;
+  --color-on-focus: #ffffff;
+  --color-on-focus-muted: #cde6e2;
   --color-warn: #8a5800;
   --color-danger: #b3261e;
   --color-success: #1d7445;
@@ -163,15 +168,16 @@ html[data-theme='contrast']:not([data-player='on']) {
   --color-surface: #0d0d0d;
   --color-surface-raised: #1a1a1a;
   --color-plate: #1a1a1a;
-  --color-surface-focus: #12324a;
   --color-border: #8c8c8c;
-  --color-border-memory: #5a5a5a;
   --color-text: #ffffff;
   --color-text-muted: #dcdcdc;
   --color-text-disabled: #8f8f8f;
   --color-text-on-accent: #000000;
   --color-accent: #ffd60a;
   --color-focus: #ffd60a;
+  --color-focus-ring: #ffffff;
+  --color-on-focus: #000000;
+  --color-on-focus-muted: #3a2f00;
   --color-warn: #ffb84d;
   --color-danger: #ff7070;
   --color-success: #5cff9d;
@@ -196,15 +202,16 @@ html[data-theme='black']:not([data-player='on']) {
   --color-surface: #0a0d10;
   --color-surface-raised: #151b22;
   --color-plate: #151b22;
-  --color-surface-focus: #10302d;
   --color-border: #232c36;
-  --color-border-memory: #3b4b5d;
   --color-text: #e8eef5;
   --color-text-muted: #9aabbe;
   --color-text-disabled: #627285;
   --color-text-on-accent: #04110f;
   --color-accent: #2fb5a8;
   --color-focus: #3fd0c2;
+  --color-focus-ring: #e8eef5;
+  --color-on-focus: #04110f;
+  --color-on-focus-muted: #124540;
   --color-warn: #f2b84b;
   --color-danger: #ff6b63;
   --color-success: #5cc98d;
@@ -221,6 +228,25 @@ html[data-theme='black']:not([data-player='on']) {
   --color-viewer-5: #f59e0b;
   --color-viewer-6: #f2c94c;
   --color-viewer-7: #5cc98d;
+}
+
+/*
+ * Inside a focused element (step 96b, V1): the focus fill is bright, so the text, muted text,
+ * disabled text and coloured status words in it turn to the on-focus colours, and every child
+ * that uses those tokens follows without a rule of its own. The ring is --color-focus-ring, never
+ * --color-text, so it keeps the page's text colour. Fills that carry their own text (a badge, a
+ * key dot) have their focused rules in their component's CSS. A text field's label and note sit
+ * on the page, so only its box turns.
+ */
+.is-focused:not(.z-field),
+.z-field.is-focused .z-field__box {
+  --color-text: var(--color-on-focus);
+  --color-text-muted: var(--color-on-focus-muted);
+  --color-text-disabled: var(--color-on-focus-muted);
+  --color-accent: var(--color-on-focus);
+  --color-warn: var(--color-on-focus);
+  --color-danger: var(--color-on-focus);
+  --color-success: var(--color-on-focus);
 }
 
 *,
