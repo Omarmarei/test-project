@@ -89,7 +89,7 @@ export function frenchHelp(n: HelpNames): HelpTopicTexts {
       hint: 'Touches de couleur, de chaîne et les autres',
       blocks: [
         key('OK', 'Choisir. Sur une chaîne : afficher la barre d’info.'),
-        key('Retour', 'Revenir à l’écran précédent. Sur une chaîne : la fermer.'),
+        key('Retour', 'Revenir à l’écran précédent. Sur une chaîne : masquer la barre d’info, puis fermer la chaîne.'),
         key('Haut, Bas, CH+, CH−', 'Sur une chaîne : la chaîne suivante et la précédente.'),
         key('0–9', 'Entrez un numéro de chaîne, puis appuyez sur OK.'),
         key('Info', 'Afficher ou masquer la barre d’info.'),

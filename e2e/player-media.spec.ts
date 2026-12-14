@@ -143,6 +143,22 @@ async function expectMoving(page: Page): Promise<void> {
   expect((after?.time ?? 0) - (before?.time ?? 0), 'the picture moves').toBeGreaterThan(0.5);
 }
 
+/**
+ * Back over a playing picture with the info bar up only hides the bar, and the player stays
+ * (step 96n1, W4): the caller's next Back leaves. The bar is shown afresh first (once it has hidden
+ * by itself), so its own timer can't hide it between INFO and Back.
+ */
+async function backHidesBar(page: Page, remote: RemoteDriver): Promise<void> {
+  const player = page.getByTestId('player');
+  await expect(player).toHaveAttribute('data-state', /^(playing|buffering)$/);
+  await expect(player).toHaveAttribute('data-info', 'false', { timeout: 15_000 });
+  await remote.press('INFO');
+  await expect(player).toHaveAttribute('data-info', 'true');
+  await remote.press('BACK');
+  await expect(player).toHaveAttribute('data-info', 'false');
+  expect(await remote.focusPath()).toMatch(/^player\//);
+}
+
 test('plays a live channel in the app, zaps to the next, and shows "Reconnecting…" through a broken stream until it comes back', async ({ page }) => {
   test.setTimeout(180_000);
   const errors = trackErrors(page);
@@ -178,6 +194,7 @@ test('plays a live channel in the app, zaps to the next, and shows "Reconnecting
   await expect(page.getByTestId('player-reconnecting')).toHaveCount(0);
   await expectMoving(page);
 
+  await backHidesBar(page, remote);
   await remote.press('BACK');
   await remote.expectFocus('live/channels/1');
   // The stream goes on in the live list's box (step 67c); to the rail, it stops: the stage's element holds no source.
@@ -251,7 +268,10 @@ test("the audio menu on a stream with three languages: the UI's language first, 
   await expect.poll(() => enabledAudio(page)).toEqual(['ara']);
   await remote.press('AUDIO');
   await remote.expectFocus('tracks/audio/0');
-  await remote.press('BACK', 'BACK');
+  await remote.press('BACK');
+  await expect(player).toHaveAttribute('data-menu', 'false');
+  await backHidesBar(page, remote);
+  await remote.press('BACK');
   await remote.expectFocus('live/channels/5');
 
   // A relaunch (step 20c1): the last channel plays at once, in the Arabic the profile kept for it.
@@ -260,6 +280,7 @@ test("the audio menu on a stream with three languages: the UI's language first, 
   await expect(player).toHaveAttribute('data-state', 'playing', { timeout: 30_000 });
   await expect(player).toHaveAttribute('data-playing', '5');
   await expect.poll(() => enabledAudio(page)).toEqual(['ara']);
+  await backHidesBar(page, remote);
   await remote.press('BACK');
   await remote.expectFocus('live/channels/5');
   expect(errors).toEqual([]);
@@ -390,6 +411,7 @@ test('the stream info on real live channels: the size, a measured frame rate and
   await expect(figure(page, 'fps')).toHaveText(/^(4[5-9]|5[0-5]) fps$/, { timeout: 10_000 });
   await expect.poll(() => kbps(page), { timeout: 10_000 }).toBeGreaterThan(1000);
 
+  await backHidesBar(page, remote);
   await remote.press('BACK');
   await remote.expectFocus('live/channels/8');
 
@@ -517,8 +539,82 @@ test('the picture in 4:3 on a real live channel: the 16:9 bars squeezed into the
   await remote.press('OK');
   await expect(player).toHaveAttribute('data-picture', 'fit');
   expect((await colours(page, edges)).map(dark)).toEqual([false, false]);
+  await backHidesBar(page, remote);
   await remote.press('BACK');
   await remote.expectFocus('live/channels/0');
+  expect(errors).toEqual([]);
+});
+
+/** Settings › "Player"'s "Info bar stays" as the profile keeps it (`player.options.infoBar`; absent for 5 s). */
+function storedInfoBar(page: Page): Promise<unknown> {
+  return page.evaluate(
+    () =>
+      new Promise<unknown>((resolve, reject) => {
+        const open = indexedDB.open('lablo');
+        open.onerror = () => reject(open.error);
+        open.onsuccess = () => {
+          const db = open.result;
+          const req = db.transaction('profile').objectStore('profile').get('current');
+          req.onsuccess = () => {
+            db.close();
+            const player = (req.result as { doc: { player: { options?: Record<string, unknown> } } }).doc.player;
+            resolve(player.options?.['infoBar'] ?? null);
+          };
+          req.onerror = () => reject(req.error);
+        };
+      }),
+  );
+}
+
+/**
+ * The bar still up 16 s after `opened` (the player opened about then), Back hides it while the
+ * picture plays on, the second leaves onto `focus`. At 5 s the bar would be gone by then: its timer
+ * runs from the opening in 5 s steps and hides it at the first step after the picture came, here
+ * within 10 s.
+ */
+async function barStays30(page: Page, remote: RemoteDriver, opened: number, focus: string): Promise<void> {
+  const player = page.getByTestId('player');
+  await expect(player).toHaveAttribute('data-state', 'playing', { timeout: 30_000 });
+  await expect(player).toHaveAttribute('data-info', 'true');
+  expect(Date.now() - opened, 'the picture came within 10 s').toBeLessThan(10_000);
+  await page.waitForTimeout(Math.max(0, opened + 16_000 - Date.now()));
+  await expect(player).toHaveAttribute('data-state', /^(playing|buffering)$/);
+  await expect(player).toHaveAttribute('data-info', 'true');
+  await remote.press('BACK');
+  await expect(player).toHaveAttribute('data-info', 'false');
+  expect(await remote.focusPath()).toMatch(/^player\//);
+  await expectMoving(page);
+  await remote.press('BACK');
+  await remote.expectFocus(focus);
+}
+
+test('"Info bar stays" at 30 s on a real live channel (step 96n1, W4): kept in the profile, the bar still up 16 s after the channel opened, Back hides it, a second Back leaves; the same after a relaunch', async ({ page }) => {
+  test.setTimeout(150_000);
+  const errors = trackErrors(page);
+  const remote = new RemoteDriver(page);
+  await addXtreamAndWatch(remote, { host, username: U, password: P }, 'locale=en-US');
+  await openSettings(remote, 'RIGHT');
+  await toSettingsRow(remote, 'player');
+  await remote.go('OK', 'player-settings/rows/0');
+  for (let i = 1; i <= 9; i += 1) await remote.go('DOWN', `player-settings/rows/${i}`);
+  const row = page.getByTestId('player-settings-infoBar');
+  await expect(row).toHaveAttribute('data-value', '5');
+  expect(await storedInfoBar(page)).toBeNull();
+  // OK round 5, 10 and 30 seconds.
+  await remote.press('OK', 'OK');
+  await expect(row).toHaveAttribute('data-value', '30');
+  await expect(page.getByTestId('player-settings-infoBar-value')).toHaveText('30 seconds');
+  await expect.poll(() => storedInfoBar(page)).toBe('30');
+  await remote.go('BACK', settingsRow('player'));
+  await remote.go('BACK', 'live/header/5');
+  await remote.go('DOWN', 'live/channels/0');
+  // Settings' seconds reach the player of this run.
+  await remote.press('OK');
+  await barStays30(page, remote, Date.now(), 'live/channels/0');
+  // A relaunch: the last channel plays at once, with the profile's seconds.
+  await page.reload();
+  await remote.expectFocus('player/actions/1', 10_000);
+  await barStays30(page, remote, Date.now(), 'live/channels/0');
   expect(errors).toEqual([]);
 });
 
@@ -555,7 +651,8 @@ for (const [locale, lang] of [
     await expect(page.locator('html')).toHaveAttribute('data-preview', 'off');
     await expectMoving(page);
     expect((await colours(page, [[24, 200], [1896, 200]])).map(dark)).toEqual([false, false]);
-    // Back: the same stream in the box at once, still playing: no new preview.
+    // Back (after a first that hides the bar, step 96n1): the same stream in the box at once, still playing: no new preview.
+    await backHidesBar(page, remote);
     await remote.press('BACK');
     await remote.expectFocus('live/channels/0');
     await expect(column).toHaveAttribute('data-on', 'true');
@@ -800,6 +897,7 @@ test('plays a programme gone by from the archive: "Start over" in its details, t
   await remote.press('PLAY_PAUSE');
   await expect(player).toHaveAttribute('data-state', 'playing');
   await expectMoving(page);
+  await backHidesBar(page, remote);
   await remote.go('BACK', 'guide/grid/0');
   expect(errors).toEqual([]);
 });
@@ -1065,7 +1163,8 @@ test('resumes a movie within 5 s of where it was left, inside its file (step 26d
   await expect(player).toHaveAttribute('data-state', 'playing', { timeout: 30_000 });
   await expectMoving(page);
 
-  // Back: the place the picture was at, to the second (it plays on while the key goes in).
+  // Back (after a first that hides the bar, step 96n1): the place the picture was at, to the second (it plays on while the key goes in).
+  await backHidesBar(page, remote);
   const left = (await video(page))!.time * 1000;
   await remote.go('BACK', 'movie/actions/0');
   await expect(details).not.toHaveAttribute('data-resume', '');
@@ -1083,6 +1182,7 @@ test('resumes a movie within 5 s of where it was left, inside its file (step 26d
   expect(Math.abs(at - kept), `resumed at ${Math.round(at)} ms, left at ${kept} ms`).toBeLessThanOrEqual(5_000);
   await expectMoving(page);
   await page.screenshot({ path: path.join(SHOTS, 'player-movie-resumed-en.png'), animations: 'disabled' });
+  await backHidesBar(page, remote);
   await remote.go('BACK', 'movie/actions/0');
   expect(errors).toEqual([]);
 });
@@ -1115,7 +1215,8 @@ test('resumes an episode within 5 s of where it was left, inside its file, and i
   await expect(player).toHaveAttribute('data-state', 'playing', { timeout: 30_000 });
   await expectMoving(page);
 
-  // Back: the details on that episode, its place to the second (it plays on while the key goes in).
+  // Back (after a first that hides the bar, step 96n1): the details on that episode, its place to the second (it plays on while the key goes in).
+  await backHidesBar(page, remote);
   const left = (await video(page))!.time * 1000;
   await remote.go('BACK', 'show/episodes/0');
   const row = page.getByTestId('episode-0');
@@ -1152,7 +1253,8 @@ test('resumes an episode within 5 s of where it was left, inside its file, and i
   await expect(page.getByTestId('player-ended')).toHaveCount(0);
   await expectMoving(page);
   await page.screenshot({ path: path.join(SHOTS, 'player-episode-next-en.png'), animations: 'disabled' });
-  // Back: the details on S1 E2; S1 E1 is watched (no place kept).
+  // Back (after a first that hides the bar, step 96n1): the details on S1 E2; S1 E1 is watched (no place kept).
+  await backHidesBar(page, remote);
   await remote.go('BACK', 'show/episodes/1');
   await expect(row).toHaveAttribute('data-resume', '');
   expect(errors).toEqual([]);
@@ -1207,6 +1309,7 @@ test('"Watched" (step 92c): a film played is there beside "Continue watching"; f
   await expect(player).toHaveAttribute('data-state', 'playing', { timeout: 30_000 });
   await remote.press('FF');
   await expect.poll(async () => (await video(page))!.time, { timeout: 15_000 }).toBeGreaterThan(300);
+  await backHidesBar(page, remote);
   await remote.go('BACK', 'movie/actions/0');
   await remote.go('BACK', 'movies/grid/0');
   await expect(movies).toHaveAttribute('data-pending', '0', { timeout: 10_000 });
@@ -1257,6 +1360,7 @@ test('"Watched" (step 92c): a film played is there beside "Continue watching"; f
   await remote.go('OK', 'player/seek/0');
   await expect(player).toHaveAttribute('data-movie', /:episode:3001$/);
   await expect(player).toHaveAttribute('data-state', 'playing', { timeout: 30_000 });
+  await backHidesBar(page, remote);
   await remote.go('BACK', 'show/episodes/0');
   await remote.go('BACK', 'show/seasons/0');
   await remote.go('BACK', 'series/grid/1');

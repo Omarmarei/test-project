@@ -320,6 +320,41 @@ describe('createPlayerMemory', () => {
     expect([again.stillHours(), again.clock()]).toEqual([null, true]);
   });
 
+  it('keeps "Info bar stays" (step 96n1) in the profile\'s options: 5 seconds with nothing stored, else its seconds as text', () => {
+    const { memory, edits } = rig();
+    expect(memory.infoBar()).toBe(5);
+    const read = (options: unknown): number => {
+      memory.load(profile({ options }));
+      return memory.infoBar();
+    };
+    expect([read({ infoBar: '10' }), read({ infoBar: '30' }), read({ infoBar: '5' })]).toEqual([10, 30, 5]);
+    // Anything else is the default: other seconds, no options, an inherited name.
+    for (const options of [{ infoBar: '7' }, { infoBar: 'off' }, { infoBar: null }, { clock: 'on' }, {}, null, undefined, Object.create({ infoBar: '30' })]) {
+      expect(read(options)).toBe(5);
+    }
+    memory.load(profile({}));
+    memory.setInfoBar(5);
+    memory.setInfoBar(7);
+    expect(edits).toEqual([]);
+    memory.setInfoBar(30);
+    memory.setInfoBar(30);
+    memory.setInfoBar(10);
+    memory.setInfoBar(5);
+    expect(changes(edits)).toEqual([
+      { field: 'option', name: 'infoBar', value: '30' },
+      { field: 'option', name: 'infoBar', value: '10' },
+      { field: 'option', name: 'infoBar', value: null },
+    ]);
+    // The profile after the writes reads back the same, beside the clock's option.
+    let doc: ProfileDoc = { ...emptyProfile(), player: { ...emptyProfile().player, options: { clock: 'on' } } };
+    memory.setInfoBar(30);
+    for (const edit of edits) doc = applyProfileEdit(doc, edit) ?? doc;
+    expect(doc.player.options).toEqual({ clock: 'on', infoBar: '30' });
+    const again = rig().memory;
+    again.load({ doc, newer: false, migratedFrom: null });
+    expect([again.infoBar(), again.clock()]).toEqual([30, true]);
+  });
+
   it('keeps the caption box and colour and "Larger text" (step 43) in the options: nothing for the defaults', () => {
     const { memory, edits } = rig();
     expect([memory.captionBackground(), memory.captionColor(), memory.largeText()]).toEqual(['dark', 'white', false]);

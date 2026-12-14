@@ -361,6 +361,7 @@ function setup(
     toGuide?: PlayerOptions['toGuide'];
     /** "Still watching?"'s hours as the app kept them (step 39c; `null`: never; left out: the default). */
     stillHours?: number | null;
+    infoBar?: number;
     /** The box Back keeps a live channel's stream in (step 67c). */
     keep?: PlayerOptions['keep'];
     /** A prayer alert's end gives the preview back (step 69e2b). */
@@ -375,6 +376,7 @@ function setup(
   const watchClocked: boolean[] = [];
   /** Each "Still watching?" setting the player told the app (step 39c). */
   const stillSet: (number | null)[] = [];
+  const infoBarSet: number[] = [];
   const controller = new FakeController();
   const clock = manualTimers();
   const nav = createNavigator({
@@ -431,6 +433,8 @@ function setup(
     ...(kept.toGuide === undefined ? {} : { toGuide: kept.toGuide }),
     stillSet: (hours) => stillSet.push(hours),
     ...(kept.stillHours === undefined ? {} : { stillHours: kept.stillHours }),
+    infoBarSet: (seconds) => infoBarSet.push(seconds),
+    ...(kept.infoBar === undefined ? {} : { infoBar: kept.infoBar }),
     ...(kept.subtitleSize === undefined ? {} : { subtitleSize: kept.subtitleSize }),
     ...(kept.outputFormats === undefined ? {} : { outputFormats: kept.outputFormats }),
     ...(kept.picture === undefined ? {} : { picture: kept.picture }),
@@ -481,7 +485,7 @@ function setup(
     }
     await flush();
   };
-  return { list, controller, clock, nav, player, chrome, closed, backKept, rested, tuned, sized, pictured, watchClocked, stillSet, saved, started, emit, listening: () => lifecycleListeners.length, online, networks: () => networkListeners.length, press, key, at, made: () => made };
+  return { list, controller, clock, nav, player, chrome, closed, backKept, rested, tuned, sized, pictured, watchClocked, stillSet, infoBarSet, saved, started, emit, listening: () => lifecycleListeners.length, online, networks: () => networkListeners.length, press, key, at, made: () => made };
 }
 
 describe('the player: opening and closing (RELAY step 20a)', () => {
@@ -581,6 +585,74 @@ describe('the player: opening and closing (RELAY step 20a)', () => {
     // A second close changes nothing.
     t.player.close();
     expect(t.closed).toEqual([4]);
+  });
+
+  it('hides the bar on the first Back while a channel plays with it up, and closes on the second (step 96n1, W4)', async () => {
+    const t = setup();
+    t.player.show(4);
+    t.controller.set('playing');
+    expect(t.player.info.value).toBe(true);
+    await t.press('BACK');
+    expect(t.player.open.value).toBe(true);
+    expect(t.player.info.value).toBe(false);
+    expect(t.closed).toEqual([]);
+    expect(t.controller.stops).toBe(0);
+    await t.press('BACK');
+    expect(t.closed).toEqual([4]);
+    // The bar gone by itself: one Back leaves.
+    const u = setup();
+    u.player.show(4);
+    u.controller.set('playing');
+    u.clock.advance(INFO_MS);
+    expect(u.player.info.value).toBe(false);
+    await u.press('BACK');
+    expect(u.closed).toEqual([4]);
+  });
+
+  it('closes at once on Back while Connecting…, on the error card or on a hold: the bar stays up there by itself (step 96n1)', async () => {
+    const opening = setup();
+    opening.player.show(1);
+    expect(opening.player.info.value).toBe(true);
+    await opening.press('BACK');
+    expect(opening.closed).toEqual([1]);
+    const failed = setup();
+    failed.player.show(1);
+    failed.controller.set('failed', NOT_FOUND);
+    await failed.press('BACK');
+    expect(failed.closed).toEqual([1]);
+    const held = setup();
+    held.player.show(1);
+    held.controller.set('playing');
+    await held.press('PLAY_PAUSE');
+    expect(held.player.status.value.state).toBe('paused');
+    expect(held.player.info.value).toBe(true);
+    await held.press('BACK');
+    expect(held.closed).toEqual([1]);
+  });
+
+  it("hides the bar after the profile's seconds; Settings' new seconds count from its next showing, kept (step 96n1)", async () => {
+    const t = setup('ltr', { infoBar: 30 });
+    expect(t.player.infoBar.value).toBe(30);
+    t.player.show(1);
+    t.controller.set('playing');
+    t.clock.advance(INFO_MS);
+    expect(t.player.info.value).toBe(true);
+    t.clock.advance(30_000 - INFO_MS);
+    expect(t.player.info.value).toBe(false);
+    // 10 s from now on, kept once; a value the row doesn't offer changes nothing.
+    t.player.setInfoBar(10);
+    t.player.setInfoBar(7);
+    t.player.setInfoBar(10);
+    expect(t.infoBarSet).toEqual([10]);
+    expect(t.player.infoBar.value).toBe(10);
+    await t.press('INFO');
+    t.clock.advance(9_999);
+    expect(t.player.info.value).toBe(true);
+    t.clock.advance(1);
+    expect(t.player.info.value).toBe(false);
+    // Nothing kept, or a value the row doesn't offer: 5 s.
+    expect(setup().player.infoBar.value).toBe(5);
+    expect(setup('ltr', { infoBar: 7 }).player.infoBar.value).toBe(5);
   });
 
   it('closes on STOP too, and dispose lets go of the controller', async () => {
@@ -3887,8 +3959,8 @@ describe('the player: a movie (RELAY step 26c)', () => {
     expect(t.player.streamInfo.shown.value).toBe(true);
     await t.press('RIGHT', 'OK');
     expect(t.pictured).toEqual(['zoom']);
-    // A channel's buttons again after it: "Previous channel" first.
-    await t.press('BACK');
+    // A channel's buttons again after it: "Previous channel" first. The first Back hides the bar over the picture (step 96n1).
+    await t.press('BACK', 'BACK');
     t.player.show(2);
     expect(t.player.actions.value).toEqual(CHANNEL_ACTIONS);
     expect(t.player.screen.value!.zone('actions')).toMatchObject({ count: ACTIONS });
@@ -3987,7 +4059,8 @@ describe('the player: a movie (RELAY step 26c)', () => {
     };
     await t.press('RIGHT');
     t.clock.advance(SEEK_DELAY_MS);
-    await t.press('BACK');
+    // The first Back hides the bar over the picture (step 96n1).
+    await t.press('BACK', 'BACK');
     t.player.playMovie({ item: film, request, lengthMs: null, closed: () => undefined });
     answer(false);
     await flush();
@@ -3997,6 +4070,11 @@ describe('the player: a movie (RELAY step 26c)', () => {
   it('closes onto the details on Back, never onto the live list', async () => {
     const t = watch();
     showing(t);
+    // Step 96n1 (W4): with the bar up over the picture, the first Back only hides it, on a movie too.
+    await t.press('BACK');
+    expect(t.player.open.value).toBe(true);
+    expect(t.player.info.value).toBe(false);
+    expect(t.back).toEqual([]);
     await t.press('BACK');
     expect(t.back).toEqual(['details']);
     expect(t.closed).toEqual([]);
@@ -4114,8 +4192,8 @@ describe("the player: a movie's position (RELAY step 26d)", () => {
     expect(t.controller.plays).toHaveLength(3);
     t.controller.set('playing');
     expect(t.started).toEqual([film.key]);
-    // Played again from its details: a new play, said again.
-    await t.press('BACK');
+    // Played again from its details: a new play, said again. The first Back hides the bar (step 96n1).
+    await t.press('BACK', 'BACK');
     t.player.playMovie({ item: film, request, lengthMs: 15 * MIN, closed: () => undefined });
     expect(t.started).toEqual([film.key]);
     t.controller.set('playing');
@@ -4173,6 +4251,9 @@ describe("the player: a movie's position (RELAY step 26d)", () => {
     showing(t, 600_000);
     t.clock.advance(POSITION_MS);
     t.controller.media = 603_000;
+    // The first Back hides the bar over the picture (step 96n1); nothing is saved by it.
+    await t.press('BACK');
+    expect(t.saved).toEqual([]);
     await t.press('BACK');
     expect(t.saved).toEqual([at(603_000)]);
     expect(t.back).toEqual(['details']);
@@ -4184,7 +4265,8 @@ describe("the player: a movie's position (RELAY step 26d)", () => {
     const w = watch();
     showing(w, 600_000);
     await w.press('FF');
-    await w.press('BACK');
+    // The seek showed the bar: the first Back hides it (step 96n1).
+    await w.press('BACK', 'BACK');
     expect(w.saved).toEqual([at(600_000)]);
     // A failure: where it was last seen, and again on Back from the card (the app keeps it once).
     const f = watch();
@@ -4331,7 +4413,8 @@ describe("the player: a show's episode (RELAY step 27c1)", () => {
     t.controller.set('playing');
     t.clock.advance(POSITION_MS);
     expect(t.saved).toEqual([at(30_000)]);
-    await t.press('BACK');
+    // The first Back hides the bar over the picture (step 96n1).
+    await t.press('BACK', 'BACK');
     expect(t.saved).toEqual([at(30_000), at(30_000)]);
     expect(t.back).toEqual(['details']);
     const u = watch();
@@ -5034,6 +5117,8 @@ describe("the player: the config's blocklist (RELAY step 30c3b)", () => {
     // Back from a channel keeps its stream in the box: asked about too.
     t.player.show(3);
     t.controller.set('playing');
+    // The first Back hides the bar over the picture (step 96n1).
+    await t.key('BACK');
     await t.key('BACK');
     expect(t.player).toMatchObject({ open: { value: false }, previewing: { value: 3 } });
     answers.value = 4;
@@ -6301,7 +6386,7 @@ describe('the player: to full screen and back (RELAY step 67c)', () => {
   const TAKEN = ['preview off', 'box none', 'player on'];
   /** Back drawing the player's stream into `BOX`: the page opaque, the box, the hole; no stop. */
   const KEPT = ['player off', 'box 1184,134,640,360', 'preview on'];
-  /** The player on row `n` playing live with a picture, its stream kept in `BOX` on Back (each ask in `asked`). */
+  /** The player on row `n` playing live with a picture, its stream kept in `BOX` on Back (each ask in `asked`). Its bar is up: the first Back hides it (step 96n1), the second leaves. */
   const watching = (n: number, box: Rect | null = BOX, kept: Parameters<typeof setup>[1] = {}) => {
     const asked: string[] = [];
     /** The screen on top when the app was asked (the player's is gone by then). */
@@ -6443,6 +6528,10 @@ describe('the player: to full screen and back (RELAY step 67c)', () => {
   it("BACK draws a live channel's stream into the box the app gives: the page opaque, then the box, then the hole; no stop", async () => {
     const t = watching(2);
     await t.press('BACK');
+    // The bar went first (step 96n1): nothing kept or asked yet.
+    expect(t.controller.order).toEqual(['player on', 'play x:s1:live:2']);
+    expect(t.asked).toEqual([]);
+    await t.press('BACK');
     expect(t.controller.order).toEqual(['player on', 'play x:s1:live:2', ...KEPT]);
     expect(t.controller.stops).toBe(0);
     expect(t.asked).toEqual(['x:s1:live:2 @2']);
@@ -6463,6 +6552,13 @@ describe('the player: to full screen and back (RELAY step 67c)', () => {
     for (const state of ['opening', 'reconnecting', 'buffering'] as const) {
       const t = watching(2);
       t.controller.set(state);
+      // Opening or reconnecting, Back leaves at once; buffering, a picture shows, so the bar goes first (step 96n1).
+      if (state === 'buffering') {
+        await t.press('BACK');
+        expect(t.player.open.value).toBe(true);
+        expect(t.player.info.value).toBe(false);
+        expect(t.controller.order).toEqual(['player on', 'play x:s1:live:2']);
+      }
       await t.press('BACK');
       expect(t.controller.order).toEqual(['player on', 'play x:s1:live:2', ...KEPT]);
       t.player.preview(2, LOWER);
@@ -6473,12 +6569,12 @@ describe('the player: to full screen and back (RELAY step 67c)', () => {
 
   it('takes the kept stream over again on OK; another row asked ends it first', async () => {
     const t = watching(2);
-    await t.press('BACK');
+    await t.press('BACK', 'BACK');
     t.player.show(2);
     expect(t.controller.order).toEqual(['player on', 'play x:s1:live:2', ...KEPT, ...TAKEN]);
     expect(t.controller.plays).toHaveLength(1);
     expect(t.player.plays.value).toBe(2);
-    await t.press('BACK');
+    await t.press('BACK', 'BACK');
     t.player.preview(4, BOX);
     expect(t.controller.order).toEqual(['player on', 'play x:s1:live:2', ...KEPT, ...TAKEN, ...KEPT, ...ENDS, ...opens(4)]);
   });
@@ -6487,7 +6583,7 @@ describe('the player: to full screen and back (RELAY step 67c)', () => {
     const t = watching(2);
     await t.press('UP');
     expect(t.player.target.value).toBe(3);
-    await t.press('BACK');
+    await t.press('BACK', 'BACK');
     expect(t.asked).toEqual(['x:s1:live:2 @2']);
     expect(t.closed).toEqual([2]);
     expect(t.player.previewing.value).toBe(2);
@@ -6497,7 +6593,7 @@ describe('the player: to full screen and back (RELAY step 67c)', () => {
 
   it('stops as before when the app gives no box', async () => {
     const t = watching(2, null);
-    await t.press('BACK');
+    await t.press('BACK', 'BACK');
     expect(t.controller.order).toEqual(['player on', 'play x:s1:live:2', 'player off', 'stop']);
     expect(t.asked).toEqual(['x:s1:live:2 @2']);
     expect(t.backKept).toEqual([false]);
@@ -6544,10 +6640,10 @@ describe('the player: to full screen and back (RELAY step 67c)', () => {
     const archived = watching(2, BOX, {
       catchupRequest: (r) => ({ key: r.item.key, src: r.item.src, mode: 'catchup', candidates: [{ url: `http://panel.test/timeshift/u/p/60/1/${r.number + 99}.ts`, container: 'ts' }] }),
     });
-    await archived.press('BACK');
+    await archived.press('BACK', 'BACK');
     archived.player.catchup(2, evening);
     archived.controller.set('playing');
-    await archived.press('BACK');
+    await archived.press('BACK', 'BACK');
     expect(archived.controller.order.slice(-2)).toEqual(['player off', 'stop']);
     expect(archived.asked).toEqual(['x:s1:live:2 @2']);
 
@@ -6559,16 +6655,16 @@ describe('the player: to full screen and back (RELAY step 67c)', () => {
     movie.player.close();
     movie.player.playMovie({ item: film, request: { key: film.key, src: 's1', mode: 'vod', candidates: [{ url: film.url, container: 'mkv' }] }, lengthMs: null, closed: () => undefined });
     movie.controller.set('playing');
-    await movie.press('BACK');
+    await movie.press('BACK', 'BACK');
     expect(movie.controller.order.slice(-2)).toEqual(['player off', 'stop']);
     expect(movie.player.previewing.value).toBe(-1);
 
     // A channel the list doesn't hold at that row (step 35d).
     const over = watching(2);
-    await over.press('BACK');
+    await over.press('BACK', 'BACK');
     over.player.over(row(17), 3);
     over.controller.set('playing');
-    await over.press('BACK');
+    await over.press('BACK', 'BACK');
     expect(over.controller.order.slice(-2)).toEqual(['player off', 'stop']);
     expect(over.asked).toEqual(['x:s1:live:2 @2']);
   });

@@ -59,6 +59,7 @@ export function playerRowText(i18n: AppI18n, row: PlayerValueRow, values: Player
   if (row === 'still') {
     return { name: t('player.still.title'), value: values.still === null ? t('playerSettings.stillNever') : t('playerSettings.stillAfter', { n: values.still }), hint: t('playerSettings.stillHint') };
   }
+  if (row === 'infoBar') return { name: t('playerSettings.infoBar'), value: t('playerSettings.infoBarFor', { n: values.infoBar }), hint: t('playerSettings.infoBarHint') };
   if (row === 'captionBg') return { name: t('playerSettings.captionBg'), value: t(BACKGROUND_TEXT[values.captionBg]), hint: t('playerSettings.captionBgHint') };
   if (row === 'captionColor') return { name: t('playerSettings.captionColor'), value: t(COLOR_TEXT[values.captionColor]), hint: t('playerSettings.captionColorHint') };
   if (row === 'largeText') return { name: t('playerSettings.largeText'), value: t(values.largeText ? 'playerSettings.on' : 'playerSettings.off'), hint: t('playerSettings.largeTextHint') };
@@ -89,6 +90,7 @@ function rawValue(row: PlayerValueRow, values: PlayerShown): string {
   if (row === 'clock') return values.clock ? 'on' : 'off';
   if (row === 'still') return values.still === null ? 'off' : String(values.still);
   if (row === 'sleep') return values.sleep === null ? 'off' : String(values.sleep.minutes);
+  if (row === 'infoBar') return String(values.infoBar);
   if (row === 'buffer') return values.buffer;
   if (row === 'captionBg') return values.captionBg;
   if (row === 'captionColor') return values.captionColor;
@@ -106,6 +108,7 @@ function shown(page: PlayerSettings): PlayerShown {
     picture: page.picture.value,
     clock: page.clock.value,
     still: page.still.value,
+    infoBar: page.infoBar.value,
     buffer: page.buffer.value,
     preview: page.preview.value,
     captionBg: page.captionBg.value,

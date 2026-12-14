@@ -82,7 +82,7 @@ export function englishHelp(n: HelpNames): HelpTopicTexts {
       hint: 'Colour keys, channel keys and the rest',
       blocks: [
         key('OK', 'Choose. On a channel: show the info bar.'),
-        key('Back', 'One screen back. On a channel: close it.'),
+        key('Back', 'One screen back. On a channel: hide the info bar, then close the channel.'),
         key('Up, Down, CH+, CH−', 'On a channel: the next and the previous channel.'),
         key('0–9', 'Type a channel number, then OK.'),
         key('Info', 'Show or hide the info bar.'),

@@ -86,7 +86,7 @@ export function spanishHelp(n: HelpNames): HelpTopicTexts {
       hint: 'Teclas de colores, de canales y las demás',
       blocks: [
         key('OK', 'Elegir. En un canal: mostrar la barra de información.'),
-        key('Atrás', 'Volver una pantalla. En un canal: cerrarlo.'),
+        key('Atrás', 'Volver una pantalla. En un canal: ocultar la barra de información y luego cerrar el canal.'),
         key('Arriba, Abajo, CH+, CH−', 'En un canal: el canal siguiente y el anterior.'),
         key('0–9', 'Escriba un número de canal y luego presione OK.'),
         key('Info', 'Mostrar u ocultar la barra de información.'),

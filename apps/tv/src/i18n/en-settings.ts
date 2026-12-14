@@ -446,7 +446,7 @@ export const EN_SETTINGS = {
   'settings.parentalHint': 'Your PIN, and the groups and channels it locks',
   // Settings › "Player" (step 38d3): its values are the track menu's and the info bar's words (`lang.*`, `tracks.*`, `player.picture.*`).
   'settings.player': 'Player',
-  'settings.playerHint': 'Languages, subtitle look, picture, clock, sleep timer and buffering',
+  'settings.playerHint': 'Languages, subtitle look, picture, info bar, clock, sleep timer and buffering',
   'playerSettings.audio': 'Audio language',
   'playerSettings.audioHint': 'Plays first when a channel or film has more than one',
   'playerSettings.app': 'Same as the app',
@@ -468,6 +468,10 @@ export const EN_SETTINGS = {
   'playerSettings.sleepUntil': 'Stops playback at {time}',
   'playerSettings.sleepOff': 'Off',
   'playerSettings.sleepFor': '{n, plural, one {# minute} other {# minutes}}',
+  // "Info bar stays" (RELAY step 96n1, W4): the player's bar's seconds after the last key.
+  'playerSettings.infoBar': 'Info bar stays',
+  'playerSettings.infoBarHint': 'How long the info bar stays after the last button press',
+  'playerSettings.infoBarFor': '{n, plural, one {# second} other {# seconds}}',
   // "Buffering" (RELAY step 39d): its line says what the value does.
   'playerSettings.buffer': 'Buffering',
   'playerSettings.fast': 'Fast start',

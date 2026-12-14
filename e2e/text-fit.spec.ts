@@ -1371,7 +1371,8 @@ for (const { locale, tag } of [
             config.licence.next = null;
           }
           if (item === 'player') {
-            for (let i = 1; i <= 9; i += 1) await remote.go('DOWN', `player-settings/rows/${i}`);
+            // Step 96n1: "Info bar stays" at 9, "Accessibility" last at 10.
+            for (let i = 1; i <= 10; i += 1) await remote.go('DOWN', `player-settings/rows/${i}`);
             await look('settings-player-bottom');
             await remote.go('OK', 'player-access/rows/0');
             await look('settings-player-access');

@@ -23,6 +23,7 @@ import type { SubtitleSize, TrackMenu, TrackSection } from './track-menu';
 import { createTrackMenu } from './track-menu';
 import type { SleepTimer, StillPrompt, StillReason } from './watch-guard';
 import { DEFAULT_STILL_HOURS, createWatchGuard } from './watch-guard';
+import { asInfoBar } from './info-bar';
 
 /**
  * The player (RELAY step 20a, architecture.md §2 "Zapping"): the full-screen route that OK on a
@@ -38,10 +39,12 @@ import { DEFAULT_STILL_HOURS, createWatchGuard } from './watch-guard';
  * - **Number entry:** digits collect for `DIGITS_MS` (OK ends it early, Back cancels it), then the
  *   channel with that number opens, or a note says no channel has it.
  * - **Previous channel:** PRE-CH, or the info bar's button: the channel watched before this one.
- * - **The info bar** shows on open, on a zap and on INFO, and hides `INFO_MS` after the last key
- *   once the stream has a picture. The error card keeps it up.
+ * - **The info bar** shows on open, on a zap and on INFO, and hides "Info bar stays"'s seconds
+ *   (step 96n1; 5 until set) after the last key once the stream has a picture. The error
+ *   card keeps it up.
  * - **Back** (or STOP) closes the player: playback stops, and the live list's focus goes to the
- *   channel that played. Back during number entry only cancels the entry.
+ *   channel that played. Back during number entry only cancels the entry; Back while the bar is up
+ *   and would hide by itself (a picture playing, step 96n1) only hides it, on a movie too.
  * - **The Guide key** (step 39a): on a channel, the player closes as Back does when the app says
  *   the key acts over the screen it opened on (`toGuide`), and the app then shows the guide on
  *   the channel's row. A movie takes it and does nothing.
@@ -195,7 +198,7 @@ export const DIGITS_MS = 1500;
 export const MAX_DIGITS = 5;
 /** "No channel 57" stays this long. */
 export const MISSING_MS = 2000;
-/** The info bar hides this long after the last key (once the stream shows a picture). */
+/** A hint over the bar stays this long (step 66d); the bar's own time is "Info bar stays" (`DEFAULT_INFO_BAR` until set). */
 export const INFO_MS = 5000;
 /** A catch-up seek happens this long after the last seek key (step 25d): a run of presses makes one. */
 export const SEEK_DELAY_MS = 600;
@@ -401,6 +404,10 @@ export interface PlayerOptions {
   readonly stillHours?: number | null;
   /** Settings › "Player" chose other hours (the app keeps them). */
   readonly stillSet?: (hours: number | null) => void;
+  /** "Info bar stays" (step 96n1, W4): the seconds the bar stays after the last key (the profile's; one of `info-bar.ts`'s `INFO_BAR_SECONDS`, else its default). */
+  readonly infoBar?: number;
+  /** Settings › "Player" chose other seconds (the app keeps them). */
+  readonly infoBarSet?: (seconds: number) => void;
   /**
    * The Guide key on a channel (step 39a), given the id of the screen the player opened over:
    * `null` when the key does nothing there; else what follows once the player has closed onto
@@ -525,6 +532,10 @@ export interface Player {
   readonly stillHours: ReadonlySignal<number | null>;
   /** Other hours from now on, kept (`stillSet`). */
   setStillHours(hours: number | null): void;
+  /** "Info bar stays" (step 96n1, W4): the seconds the info bar stays after the last key. */
+  readonly infoBar: ReadonlySignal<number>;
+  /** Other seconds from the bar's next showing, kept (`infoBarSet`). */
+  setInfoBar(seconds: number): void;
   /** The sleep timer (step 39c; `null`: off): for the app's run only. */
   readonly sleep: ReadonlySignal<SleepTimer | null>;
   /** Sets the sleep timer to `minutes` from now (`null`: off). */
@@ -708,6 +719,7 @@ export function createPlayer(options: PlayerOptions): Player {
   const subtitles = signal<SubtitleView>(NO_SUBTITLES);
   const picture = signal<PictureMode>(options.picture ?? 'fit');
   const watchClock = signal(options.watchClock === true);
+  const infoBar = signal(asInfoBar(options.infoBar));
   const archive = signal<ArchiveProgramme | null>(null);
   const position = signal<ArchivePosition | null>(null);
   const behind = signal<number | null>(null);
@@ -867,20 +879,36 @@ export function createPlayer(options: PlayerOptions): Player {
     },
   });
 
-  /** Hides the info bar `INFO_MS` from now, unless the stream is opening, paused, ended or failed. */
+  /** The info bar stays up by itself: the stream is opening, paused, ended or failed, a pause on live holds, or a catch-up was refused (its card). */
+  const barStays = (): boolean => {
+    const state = status.value.state;
+    return refused.value !== null || held !== null || state === 'opening' || state === 'failed' || state === 'paused' || state === 'ended';
+  };
+
+  /** A picture plays (or buffers) with nothing holding the bar up: Back hides the bar first (step 96n1, W4). Not while a row waits for its chunk (`idle`), opens, fails, ends or is paused. */
+  const pictureShows = (): boolean => {
+    const state = status.value.state;
+    return refused.value === null && held === null && (state === 'playing' || state === 'buffering');
+  };
+
+  /** Hides the info bar (the timer, Back on a playing picture: step 96n1); hidden, a catch-up's keys are the seek bar's again. */
+  const hideInfo = (): void => {
+    infoTimer = clear(infoTimer);
+    info.value = false;
+    focusSeek();
+  };
+
+  /** Hides the info bar "Info bar stays"'s seconds from now, unless it stays by itself (`barStays`). */
   const armInfo = (): void => {
     infoTimer = clear(infoTimer);
     infoTimer = timers.set(() => {
       infoTimer = null;
-      const state = status.value.state;
-      if (refused.value !== null || held !== null || state === 'opening' || state === 'failed' || state === 'paused' || state === 'ended') {
+      if (barStays()) {
         armInfo();
         return;
       }
-      info.value = false;
-      // Hidden, a catch-up's keys are the seek bar's again.
-      focusSeek();
-    }, INFO_MS);
+      hideInfo();
+    }, infoBar.value * 1000);
   };
 
   /** Shows the info bar and arms its timer; never under "Still watching?" (step 39c), which has the screen to itself. */
@@ -2082,6 +2110,8 @@ export function createPlayer(options: PlayerOptions): Player {
         return true;
       case 'BACK':
         if (entry.value !== null) cancelEntry();
+        // Step 96n1 (W4): a bar that would hide by itself goes first; a second Back leaves. "Connecting…", a card or a hold leave at once.
+        else if (info.value && pictureShows()) hideInfo();
         // A live stream may go on in the live list's box (step 67c).
         else close(true);
         return true;
@@ -2252,6 +2282,12 @@ export function createPlayer(options: PlayerOptions): Player {
       if (hours === guard.hours.value) return;
       guard.setHours(hours);
       if (options.stillSet !== undefined) options.stillSet(hours);
+    },
+    infoBar,
+    setInfoBar(seconds: number): void {
+      if (seconds === infoBar.value || asInfoBar(seconds) !== seconds) return;
+      infoBar.value = seconds;
+      if (options.infoBarSet !== undefined) options.infoBarSet(seconds);
     },
     sleep: guard.sleep,
     setSleep: (minutes) => guard.setSleep(minutes),

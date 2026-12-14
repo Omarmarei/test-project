@@ -1533,7 +1533,7 @@ describe('the settings screen', () => {
       }),
       values: vi.fn(() => {
         calls.push('values');
-        return { audio: 'ar' as const, subtitles: null, size: 'l' as const, picture: 'stretch' as const, clock: true, still: 2, buffer: 'stable' as const, preview: false, captionBg: 'dark' as const, captionColor: 'white' as const, largeText: false, theme: 'light' as const, density: 'normal' as const, logos: 'off' as const, view: 'list' as const, guideDensity: 'normal' as const };
+        return { audio: 'ar' as const, subtitles: null, size: 'l' as const, picture: 'stretch' as const, clock: true, still: 2, infoBar: 5, buffer: 'stable' as const, preview: false, captionBg: 'dark' as const, captionColor: 'white' as const, largeText: false, theme: 'light' as const, density: 'normal' as const, logos: 'off' as const, view: 'list' as const, guideDensity: 'normal' as const };
       }),
       setAudio: vi.fn(),
       setSubtitles: vi.fn(),
@@ -1541,6 +1541,7 @@ describe('the settings screen', () => {
       setPicture: vi.fn(),
       setClock: vi.fn(),
       setStill: vi.fn(),
+      setInfoBar: vi.fn(),
       sleep: vi.fn(() => null),
       setSleep: vi.fn(),
       setBuffer: vi.fn(),

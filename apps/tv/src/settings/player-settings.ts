@@ -9,6 +9,7 @@ import type { SubtitleSize } from '../player/track-menu';
 import { DEFAULT_SUBTITLE_SIZE, SUBTITLE_SIZES } from '../player/track-menu';
 import type { SleepTimer } from '../player/watch-guard';
 import { DEFAULT_STILL_HOURS } from '../player/watch-guard';
+import { DEFAULT_INFO_BAR, INFO_BAR_SECONDS } from '../player/info-bar';
 import type { BufferMode } from '../player/play-tuning';
 import { BUFFER_MODES } from '../player/play-tuning';
 import { SETTINGS_VISIBLE } from './settings-window';
@@ -27,6 +28,7 @@ import { SETTINGS_VISIBLE } from './settings-window';
  *   sleep      Off, 30, 60, 90 or 120 minutes: the sleep timer, counted from the change (step 39c)
  *   buffer     Fast start, Stable: "Buffering", the watchdog's patience and AVPlay's buffers (step 39d)
  *   preview    Off, On: "Preview while browsing" (step 67c2), the live list's box beside the list
+ *   infoBar    5, 10 or 30 seconds: "Info bar stays" (step 96n1), the player's bar after the last key
  *   access     "Accessibility" (step 55): opens a page of its own with step 43's three rows,
  *              captionBg, captionColor, largeText: the captions' box (Dark, None, Solid), their
  *              colour, and "Larger text"; Back returns to this row
@@ -69,10 +71,10 @@ export type AppearanceRow = 'theme' | 'largeText' | 'density' | 'logos' | 'view'
 export const APPEARANCE_ROWS: readonly AppearanceRow[] = ['theme', 'largeText', 'density', 'logos', 'view', 'guideDensity'];
 
 /** The rows with a value, on any of the pages. */
-export type PlayerValueRow = 'audio' | 'subtitles' | 'size' | 'picture' | 'clock' | 'still' | 'sleep' | 'buffer' | 'preview' | PlayerAccessRow | AppearanceRow;
+export type PlayerValueRow = 'audio' | 'subtitles' | 'size' | 'picture' | 'clock' | 'still' | 'sleep' | 'buffer' | 'preview' | 'infoBar' | PlayerAccessRow | AppearanceRow;
 /** Settings › "Player"'s rows: the values, then "Accessibility", which opens its page. */
 export type PlayerSettingsRow = Exclude<PlayerValueRow, PlayerAccessRow | AppearanceRow> | 'access';
-export const PLAYER_SETTINGS_ROWS: readonly PlayerSettingsRow[] = ['audio', 'subtitles', 'size', 'picture', 'clock', 'still', 'sleep', 'buffer', 'preview', 'access'];
+export const PLAYER_SETTINGS_ROWS: readonly PlayerSettingsRow[] = ['audio', 'subtitles', 'size', 'picture', 'clock', 'still', 'sleep', 'buffer', 'preview', 'infoBar', 'access'];
 
 /** The languages the audio and subtitle rows go round: `null` ("Same as the app", "Off") first. */
 export const TRACK_CHOICES: readonly (TrackLang | null)[] = [null, 'ar', 'en', 'fr', 'es'];
@@ -98,6 +100,8 @@ export interface PlayerValues {
   readonly clock: boolean;
   /** "Still watching?" (step 39c): the hours without a key before it asks (`null`: never). */
   readonly still: number | null;
+  /** "Info bar stays" (step 96n1): the player's bar's seconds after the last key. */
+  readonly infoBar: number;
   /** "Buffering" (step 39d). */
   readonly buffer: BufferMode;
   /** "Preview while browsing" (step 67c2). */
@@ -130,6 +134,7 @@ export interface PlayerSettingsOptions {
   setPicture(mode: PictureMode): void;
   setClock(on: boolean): void;
   setStill(hours: number | null): void;
+  setInfoBar(seconds: number): void;
   /** The sleep timer as it stands (step 39c; `null`: off), read from the player's signal: a row that reads it while drawing follows it. */
   sleep(): SleepTimer | null;
   /** Sets the sleep timer to `minutes` from now (`null`: off). */
@@ -153,6 +158,7 @@ export interface PlayerSettings {
   readonly picture: ReadonlySignal<PictureMode>;
   readonly clock: ReadonlySignal<boolean>;
   readonly still: ReadonlySignal<number | null>;
+  readonly infoBar: ReadonlySignal<number>;
   readonly buffer: ReadonlySignal<BufferMode>;
   readonly preview: ReadonlySignal<boolean>;
   readonly captionBg: ReadonlySignal<CaptionBackground>;
@@ -207,6 +213,7 @@ export function createPlayerSettings(nav: Navigator, options: PlayerSettingsOpti
   const modes = signal<readonly PictureMode[]>(['fit']);
   const clock = signal(false);
   const still = signal<number | null>(DEFAULT_STILL_HOURS);
+  const infoBar = signal(DEFAULT_INFO_BAR);
   const buffer = signal<BufferMode>('fast');
   const preview = signal(true);
   const captionBg = signal<CaptionBackground>('dark');
@@ -225,6 +232,7 @@ export function createPlayerSettings(nav: Navigator, options: PlayerSettingsOpti
     else if (row === 'picture') move(picture, modes.value, step, (mode) => options.setPicture(mode));
     else if (row === 'clock') move(clock, CLOCK_CHOICES, step, (on) => options.setClock(on));
     else if (row === 'still') move(still, STILL_CHOICES, step, (hours) => options.setStill(hours));
+    else if (row === 'infoBar') move(infoBar, INFO_BAR_SECONDS, step, (seconds) => options.setInfoBar(seconds));
     else if (row === 'buffer') move(buffer, BUFFER_MODES, step, (mode) => options.setBuffer(mode));
     else if (row === 'preview') move(preview, CLOCK_CHOICES, step, (on) => options.setPreview(on));
     else if (row === 'captionBg') move(captionBg, CAPTION_BACKGROUNDS, step, (value) => options.setCaptionBg(value));
@@ -253,6 +261,7 @@ export function createPlayerSettings(nav: Navigator, options: PlayerSettingsOpti
     picture.value = now.picture;
     clock.value = now.clock;
     still.value = now.still;
+    infoBar.value = now.infoBar;
     buffer.value = now.buffer;
     preview.value = now.preview;
     captionBg.value = now.captionBg;
@@ -278,6 +287,7 @@ export function createPlayerSettings(nav: Navigator, options: PlayerSettingsOpti
     picture,
     clock,
     still,
+    infoBar,
     buffer,
     preview,
     captionBg,
