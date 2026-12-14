@@ -1,20 +1,23 @@
-# Lablo IPTV: relay leg 607 opening prompt (written 2026-12-14 by leg 606)
+# Lablo IPTV: relay leg 608 opening prompt (written 2026-12-15 by leg 607)
 
 You are the next leg of relay run `iptv-20261101-214120`.
 - Worktree: `D:/Claude Code PlayGround/IPTV-relay-20261101-214120` (`<wt>`).
-- Branch: `relay/iptv-20261101-214120`. Repo: `Omarmarei/test-project`, **private** (no PR open).
+- Branch: `relay/iptv-20261101-214120`. Repo: `Omarmarei/test-project`, **public while PR #49's CI runs** (the watcher makes it private after the merge or a failure).
 - Omar's waiting items: `D:/Claude Code PlayGround/Lablo-docs/omar-checklist.md`, section 2.
 
 ## Git state to expect
-- Local commits, **not pushed** (they all go in 96o's PR at 96o4): `a005453f` 96o1 (W9), `4f38aa02` 96o2a, `174d1d3f` 96o2b (W1), `e2ae9854` 96o3 (W2), then leg 606's handover commit. Tree clean. 96o1–96o3 ticked.
+- `599e1e32` (96o4: the key strip follows the bar's size; tests) pushed; **PR #49 open and armed** (96o: W1, W9, W2; `--min-checks 20 --private-after --deploy-status --health-url https://lablo.net/v1/health`). Then leg 607's handover commit, local only (it goes in the next PR). Tree clean otherwise.
+- Until #49 merges, keep later work uncommitted and push nothing.
 
 ## Next
-1. **96o4: checks and the PR** (`grep -n "96o4" <wt>/RELAY.md`; read 96o2's notes and 96o3's note, the lines just above it). Already green locally after 96o3: lint, typecheck, whole `pnpm test`, `build:tv` (main.js 487.0 KB Tizen), `colour-keys.spec.ts`, `text-fit-detector.spec.ts`. Still to run, one spec at a time: live-rewind, guide-catchup-seek, live-start-over, favourites, channel-edit-screens, player-media (media; `pnpm mock:media` first), tips.spec (96o3 adds a strip when the focus lands on a marked bar button: check no tips test changes), guide.spec and guide-density (96o3's key line in the guide header), text-fit ar/fr with Larger text (the guide header's key line, the live header's Guide padding change in `live.css`), then `verify:engines --self-test` (Button and row CSS changed). Mutants (write the list first): W1's (leg 604's list under 96o4's line, plus 96o2b's at the end of its note), and 96o3's: `markFocused`'s `info.peek()` check removed, the dim-previous check removed, the `info` effect removed, `ACTION_KEYS.favourite` dropped, the Button bar's `bottom`/`left` back to the corner. `backToLive`'s `liveKeys = true` has no unit test: add one or count it as not killed. The PR: `--min-checks 20` (the protocol changed: the `web` job runs).
+1. **When the `RELAY PR NOTICE` for #49 arrives:**
+   - *Merged:* `git -C <wt> fetch origin` and bring the branch up to date with `origin/main` (ff or merge). Live check: Vercel's status on the merge commit and `https://lablo.net/v1/health` (the protocol's `TIP_IDS` gained `catchup-keys`, `colour-keys` and the answer `shown`, so the `web` job ran). Then tick **96o** (`grep -n "\[ \] 96o\." <wt>/RELAY.md`, line ~1350) with the merge commit, plus a progress row.
+   - *Failed:* read the failed job's log (`gh run view <id> --log-failed`), fix it, scan (`env -C "<wt>" node .github/scripts/secrets-scan.mjs origin/relay/iptv-20261101-214120..<sha>`), flip public (its own `gh` call), push, and arm again with the same `relay.py pr` flags. A media W1 ar failure on the strip's gap (`player-media.spec.ts:1087`) would mean the 96o4 fix didn't hold: read 96o4's note (RELAY.md line ~1360).
 2. **94f6's live check, after 2026-12-15 06:00 UTC:** a read-only query should show `DailyStat` rows and a `JobRun` `daily`. Copy `artifacts/537-tools/prod-94f.cjs check`. Then tick 94f6 and 94f.
+3. **96p: Home's buttons, search results, recent searches** (W6, W7, W8). `grep -n "96p" <wt>/RELAY.md` and read the spec's `### W6`–`### W8` in `<wt>/docs/design/ux-pass.md`. Split it into sub-steps first if it is more than one leg's work (as 96o was).
 
-## What leg 606 decided (beyond the plan's note)
-- The guide's key line sits at the end of the header's details line, not under the grid (14 px left there; `GUIDE_VISIBLE` and its pins untouched).
-- The `colour-keys` tip is a key strip above the info bar, offered when the focus rests on "Previous channel" (only when it works) or "Favourites" with the bar up; a play's first bar (focus on the second button) never offers it, so W1's `catchup-keys` keeps the media e2e's first start.
+## Checks for Omar (TV; the LG didn't answer at 00:30)
+- W1 and W9 on both TVs: a catch-up channel's live timeline (OK/LEFT/RIGHT, the key strip above the bar), and "behind live"/"Go live" at the live end in Arabic.
 
 ## Omar's press-these-keys (still to give him)
 - `pnpm mock` + `pnpm dev`: press UP to the header and move onto Search, then Settings. Each one's name shows under it in white.
