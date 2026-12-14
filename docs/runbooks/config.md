@@ -6,8 +6,9 @@ a JSON doc signed offline with an Ed25519 key; the backend serves it as committe
 (`GET /v1/config`), and the TV checks the signature against the public keys it embeds before it
 uses anything in it (RELAY step 30b), then enforces it (step 30c).
 
-Built in RELAY step 30a: the files, `pnpm sign-config` (`tools/sign-config`), the host form in
-`@lablo/core` (`blocklistHost`, `blocklistCandidates`) and `GET /v1/config` in `apps/web`.
+Built in RELAY step 30a: the files, `pnpm sign-config` (`tools/sign-config`), the host form
+(`blocklistHost`, `blocklistCandidates`; in `@lablo/core` until step 94g2 moved it to
+`@lablo/crypto`, beside `blocklistHash`, for the admin panel's blocklist form) and `GET /v1/config` in `apps/web`.
 
 ## The files
 
@@ -48,6 +49,7 @@ Both config files are committed, so git history is the audit trail. `pnpm test` 
 | `pnpm sign-config pubkey --key <file>` | Prints a seed file's public key. |
 | `pnpm sign-config sign --key <file>` | Dates `config/config.json` (`issuedAt` now, `expiresAt` in 180 days; `--days N` for 1 to 400), checks it and signs it into `config/config.signed.json`. The key must be one of `keys.json`'s production keys. |
 | `pnpm sign-config sign --dev` | The same with the dev key, allowed only while there are no production keys. |
+| `pnpm sign-config sign --key <file> --in <draft> [--out <file>]` | The same for a draft downloaded from the admin panel's control room (RELAY step 94g1): signs it into `--out`, by default the draft's name with `.signed.json` (`draft.json` gives `draft.signed.json`), and leaves `config/` alone. Paths are relative to the repo's root. It refuses `--out` without `--in`, the draft itself or a `config/` file as `--out`, and a draft with dates (the panel's download has none). Upload the signed file on the panel's control room page. |
 | `pnpm sign-config verify` | Checks `config.signed.json`: a trusted key's signature, a valid doc, the same doc as `config.json`, not expired. Prints the days left. |
 | `pnpm sign-config block <host>...` | Adds the hosts' hashes to `config.json`'s blocklist (sorted, no duplicates). |
 | `pnpm sign-config unblock <host>...` | Takes them out. |
@@ -95,7 +97,10 @@ config is a normal change: sign, verify, commit.
   range, a country list from the request's geo header); a rule with no conditions matches
   everyone. Modes, weakest to strongest: `notice` (shown once per rule `id`; it needs a
   `message`), `block-new-sources`, `disable-playback`, `disable-app`. The message is the doc's own,
-  in English and Arabic. What the TV shows for each: "What the TV shows" below.
+  in English and Arabic, plus `fr` and `es` when given (step 94h1): a TV in French or Spanish
+  shows its own language's text, or the English when the message has none. Apps before 1.1 drop
+  `fr`/`es` (unknown fields) and show the English. What the TV shows for each: "What the TV
+  shows" below.
 - **`minVersion`** per platform: older apps ask to be updated.
 - **`blocklist`:** `hashes` are `b64url(SHA-256(salt + host))` of the blocked hosts; the TV hashes a
   source's host and each parent domain, so blocking `example.com` blocks `tv.example.com` too. The
@@ -162,8 +167,8 @@ accept a config it signs, which matters only to someone who can also answer for 
 
 `{"doc": "<the signed text>", "sig": "<base64url>", "country": "AE" | null}`, status 200.
 
-- `doc` and `sig` are `config.signed.json`'s, bundled into the function at build time (no file
-  read, no database). The function checks the file's shape when it loads (`loadSignedConfig`).
+- `doc` and `sig` are the live config's ("Releases" below); its fallback is `config.signed.json`,
+  bundled into the function at build time. The function checks the file's shape when it loads.
 - `country` comes from Vercel's `x-vercel-ip-country` header when it is two capital letters, else
   `null` (locally there is no such header). It isn't signed: it only picks which kill rules apply,
   and it comes over HTTPS.
@@ -174,6 +179,17 @@ accept a config it signs, which matters only to someone who can also answer for 
 
 Try it: `pnpm build:web`, `pnpm --filter @lablo/web start`, then
 `curl -H "x-vercel-ip-country: AE" http://localhost:3100/v1/config`.
+
+**Releases (steps 94f1 and 94g1).** Since 94f1 `doc` and `sig` are the live config's
+(`apps/web/src/server/live-config.ts`): the newest `ConfigRelease` that passes its checks, or the
+bundled file when that is newer. The control room's upload takes a file from `sign --in` only if
+(`checkUpload`, 94g1; the panel's write is 94g3):
+- it is signed with a production key, never the dev key, even outside Vercel;
+- its doc passes the schema and keeps the trial's days;
+- it keeps every token key of the bundled file (the panel holds no licence key, and the site
+  refuses a licence key the bundled file doesn't list);
+- it hasn't expired, it is newer than the live config and the bundled file, and it was issued at
+  most a day ahead of the server's clock.
 
 ## On the TV
 

@@ -88,6 +88,7 @@ export default defineConfig({
     {
       // The price book's server (step 94e1), for apps/web/e2e/price-book.spec.ts only: its own database, so the book's rows
       // never reach the first two servers, and the first server's made-up prices, which the book's rows must override.
+      // Also the website notice's (step 94h3, apps/web/e2e/site-notice.spec.ts): its notice shows on no other spec's pages.
       command: `pnpm --filter @lablo/web exec next start --port ${E2E_BOOK_PORT} --hostname 127.0.0.1`,
       url: `http://127.0.0.1:${E2E_BOOK_PORT}/p`,
       reuseExistingServer: false,

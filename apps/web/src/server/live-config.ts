@@ -21,7 +21,7 @@
  */
 import { fromBase64Url, signKeyPairFromSeed, toBase64Url, utf8, verifySignature } from '@lablo/crypto';
 import type { ConfigDoc, LicencePolicy, SignedConfig } from '@lablo/protocol';
-import { configDocSchema, signedConfigSchema } from '@lablo/protocol';
+import { CONFIG_DOC_MAX_CHARS, configDocSchema, signedConfigSchema } from '@lablo/protocol';
 import { LICENCE_TERMS } from '@lablo/protocol/legal-common';
 import signedFile from '../../../../config/config.signed.json';
 import keysFile from '../../../../config/keys.json';
@@ -99,6 +99,13 @@ function keyBytes(keys: readonly string[]): Uint8Array[] {
   return out;
 }
 
+/** A policy's problem: the trial's days changed, or a token key in `tokenKeys` missing from it. */
+function policyProblem(policy: LicencePolicy | null, tokenKeys: readonly string[]): 'trial-days' | 'token-keys' | null {
+  if (policy === null) return null;
+  if (policy.trialDays !== LICENCE_TERMS.trialDays) return 'trial-days';
+  return tokenKeys.every((key) => policy.tokenKeys.includes(key)) ? null : 'token-keys';
+}
+
 /** The release's config, or the check it failed. */
 export function checkRelease(row: ConfigReleaseRow, keys: readonly string[], licenceKey: string | null): LiveConfig | ReleaseSkip {
   const sig = fromBase64Url(row.sig);
@@ -110,10 +117,88 @@ export function checkRelease(row: ConfigReleaseRow, keys: readonly string[], lic
     return 'doc';
   }
   if (config.doc.issuedAt !== row.issuedAt.getTime() || config.doc.expiresAt !== row.expiresAt.getTime()) return 'times';
-  const policy = config.policy;
-  if (policy !== null && policy.trialDays !== LICENCE_TERMS.trialDays) return 'trial-days';
-  if (policy !== null && licenceKey !== null && !policy.tokenKeys.includes(licenceKey)) return 'token-keys';
-  return config;
+  return policyProblem(config.policy, licenceKey === null ? [] : [licenceKey]) ?? config;
+}
+
+/**
+ * The longest upload: the signed file is `{doc, sig}` as JSON, whose escapes can double the doc
+ * (a doc is JSON already, so it holds no control character; only `"` and `\` grow).
+ */
+export const UPLOAD_MAX_CHARS = 2 * CONFIG_DOC_MAX_CHARS + 1024;
+/** How far past the server's clock an upload's `issuedAt` may be (a PC clock that runs fast). */
+export const UPLOAD_AHEAD_MS = 86_400_000;
+
+/**
+ * Why an upload is refused, in the order the checks run: too long, not JSON, not a signed file
+ * (`{doc, sig}`), signed with the dev key, signed with no production key, a doc the schema
+ * refuses, the trial's days changed, a token key of the bundled file missing, expired, not newer
+ * than the live config and the bundled file, issued more than `UPLOAD_AHEAD_MS` ahead.
+ */
+export type UploadRefusal = 'too-long' | 'not-json' | 'not-signed-file' | 'dev-key' | 'signature' | 'doc' | 'trial-days' | 'token-keys' | 'expired' | 'not-newer' | 'ahead';
+
+/** A `ConfigRelease` row to store, but its id. */
+export interface UploadRelease {
+  readonly doc: string;
+  readonly sig: string;
+  readonly issuedAt: Date;
+  readonly expiresAt: Date;
+  /** The production key that signed it. */
+  readonly keyId: string;
+}
+
+export type UploadCheck = { readonly ok: true; readonly release: UploadRelease; readonly config: LiveConfig } | { readonly ok: false; readonly refusal: UploadRefusal };
+
+/** The keys an upload may be signed with: `config/keys.json`'s production keys, on Vercel or not. */
+export function uploadKeys(): readonly string[] {
+  return keysFile.production;
+}
+
+const refuse = (refusal: UploadRefusal): UploadCheck => ({ ok: false, refusal });
+
+/**
+ * Checks a signed file uploaded to the control room (RELAY step 94g1; admin-panel.md §9,
+ * "Publishing" 4) against `live`, the live config as the panel reads it, at `now`. The same
+ * checks as `checkRelease` with these differences:
+ *
+ * - **The production keys only**, never the dev key, even outside Vercel (where `releaseKeys` lets
+ *   it verify, for tests and the dev server). `keys` is for tests; the dev key is dropped from it.
+ * - **The token keys:** the panel has no `LABLO_LICENCE_KEY`, so it can't name the server's key.
+ *   The site refuses to start its licence service unless the bundled file's `tokenKeys` list its
+ *   key (`licenceSetupFrom`), so an upload must keep every one of the bundled file's token keys.
+ * - **Newer** than the live config and the bundled file: a TV refuses an older doc, and the live
+ *   config serves the newest release only when it is newer than the bundled file.
+ * - **Not expired, and not issued more than a day ahead** (a far-future `issuedAt` would refuse
+ *   every later upload until that day, since signing stamps the PC's clock).
+ */
+export function checkUpload(text: string, live: LiveConfig, now: number, keys: readonly string[] = uploadKeys()): UploadCheck {
+  if (text.length > UPLOAD_MAX_CHARS) return refuse('too-long');
+  let raw: unknown;
+  try {
+    raw = JSON.parse(text);
+  } catch {
+    return refuse('not-json');
+  }
+  const signed = signedConfigSchema.safeParse(raw);
+  if (!signed.success) return refuse('not-signed-file');
+  const { doc, sig } = signed.data;
+  const sigBytes = fromBase64Url(sig);
+  const message = utf8(doc);
+  const verifiedBy = (key: string): boolean => sigBytes !== null && verifySignature(message, sigBytes, keyBytes([key]));
+  const keyId = keys.find((key) => key !== keysFile.dev && verifiedBy(key));
+  if (keyId === undefined) return refuse(verifiedBy(keysFile.dev) ? 'dev-key' : 'signature');
+  let config: LiveConfig;
+  try {
+    config = configOf({ doc, sig }, 'release', null);
+  } catch {
+    return refuse('doc');
+  }
+  const problem = policyProblem(config.policy, bundledConfig().policy?.tokenKeys ?? []);
+  if (problem !== null) return refuse(problem);
+  const { issuedAt, expiresAt } = config.doc;
+  if (now >= expiresAt) return refuse('expired');
+  if (issuedAt <= Math.max(live.doc.issuedAt, bundledConfig().doc.issuedAt)) return refuse('not-newer');
+  if (issuedAt > now + UPLOAD_AHEAD_MS) return refuse('ahead');
+  return { ok: true, release: { doc, sig, issuedAt: new Date(issuedAt), expiresAt: new Date(expiresAt), keyId }, config };
 }
 
 /** The newest release that passes, if it is newer than the bundled file; else the bundled file. */

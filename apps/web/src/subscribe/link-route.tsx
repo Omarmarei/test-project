@@ -13,6 +13,7 @@ import type { MessageKey } from '../phone/catalog';
 import { t } from '../phone/catalog';
 import type { Lang } from '../phone/lang';
 import { pickLang } from '../phone/lang';
+import { siteNotice } from '../server/site-notice';
 import { SiteFooter } from '../ui/SiteFooter';
 import type { SubscribeAction } from './flow';
 import { SubscribePage } from './SubscribePage';
@@ -41,5 +42,5 @@ export async function linkMetadata(action: SubscribeAction, props: LinkPageProps
 export async function linkPage(action: SubscribeAction, props: LinkPageProps): Promise<ReactNode> {
   const lang = await langOf(props);
   const token = first((await props.searchParams).t);
-  return <SubscribePage lang={lang} action={action} token={token} hours={EMAIL_CONFIRM_HOURS} contact={LEGAL_CONTACT} footer={<SiteFooter lang={lang} testPrefix="subscribe-foot" />} />;
+  return <SubscribePage lang={lang} action={action} token={token} hours={EMAIL_CONFIRM_HOURS} contact={LEGAL_CONTACT} footer={<SiteFooter lang={lang} testPrefix="subscribe-foot" />} notice={await siteNotice(lang)} />;
 }

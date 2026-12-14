@@ -8,7 +8,6 @@
     "typecheck": "tsc --noEmit -p tsconfig.json"
   },
   "dependencies": {
-    "@lablo/core": "workspace:*",
     "@lablo/crypto": "workspace:*",
     "@lablo/protocol": "workspace:*"
   },

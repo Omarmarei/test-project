@@ -63,7 +63,7 @@ describe('the admin migrations', () => {
     expect(diff.status).toBe(0);
   });
 
-  it('make the panel’s ten tables, plus Prisma’s own', async () => {
+  it('make the panel’s thirteen tables, plus Prisma’s own', async () => {
     const { rows } = await raw.query<{ name: string }>("SELECT t.table_name AS name FROM information_schema.tables AS t WHERE t.table_schema = 'public'");
     expect(rows.map((row) => row.name).sort()).toStrictEqual([
       'AdminAudit',
@@ -73,8 +73,11 @@ describe('the admin migrations', () => {
       'AdminPasskey',
       'AdminRecovery',
       'AdminSession',
+      'AdminSetting',
       'AdminSetup',
       'AdminTotp',
+      'ConfigDraft',
+      'StoreSubmission',
       'WatchClosed',
       '_prisma_migrations',
     ]);
@@ -89,6 +92,7 @@ describe('the admin migrations', () => {
       const deploy = prisma(['migrate', 'deploy'], withDatabase(url, second));
       expect(deploy.output).toContain('20261211140000_admin_tables');
       expect(deploy.output).toContain('20261212200000_watch_closed');
+      expect(deploy.output).toContain('20261218100000_config_draft');
       expect(deploy.status).toBe(0);
     } finally {
       await raw.query(`DROP DATABASE IF EXISTS ${second} WITH (FORCE)`);
@@ -131,8 +135,14 @@ describe('the panel’s runtime role, lablo_admin_app', () => {
       AdminPasskey: all,
       AdminRecovery: all,
       AdminSession: all,
+      // The reports' time zone and week start (step 94h5b): read, added and changed, never deleted.
+      AdminSetting: ['INSERT', 'SELECT', 'UPDATE'],
       AdminSetup: ['DELETE', 'SELECT'],
       AdminTotp: all,
+      // The control room's drafts (step 94g2): read, saved and discarded.
+      ConfigDraft: all,
+      // The release tracker's store statuses (step 94h2): read, added and moved on, never deleted.
+      StoreSubmission: ['INSERT', 'SELECT', 'UPDATE'],
       // The watch's closed flags (step 94c5): read, added and moved on, never deleted.
       WatchClosed: ['INSERT', 'SELECT', 'UPDATE'],
     });

@@ -87,6 +87,19 @@ describe('the helpers', () => {
     expect(messageIn(MESSAGE, 'ar')).toBe(MESSAGE.ar);
     expect(messageIn(MESSAGE, 'en')).toBe(MESSAGE.en);
     expect(messageIn(MESSAGE, 'fr')).toBe(MESSAGE.en);
+    expect(messageIn(MESSAGE, 'es')).toBe(MESSAGE.en);
+    expect(messageIn(MESSAGE, 'pseudo')).toBe(MESSAGE.en);
+  });
+
+  it('picks French and Spanish when the doc gives them, each only for its own language (step 94h1)', () => {
+    const four = { ...MESSAGE, fr: 'Lablo 1.0.4 corrige la lecture.', es: 'Lablo 1.0.4 corrige la reproducción.' };
+    expect(messageIn(four, 'fr')).toBe(four.fr);
+    expect(messageIn(four, 'es')).toBe(four.es);
+    expect(messageIn(four, 'ar')).toBe(four.ar);
+    expect(messageIn(four, 'en')).toBe(four.en);
+    expect(messageIn(four, 'pseudo')).toBe(four.en);
+    expect(messageIn({ ...MESSAGE, es: four.es }, 'fr')).toBe(MESSAGE.en);
+    expect(messageIn({ ...MESSAGE, fr: four.fr }, 'es')).toBe(MESSAGE.en);
   });
 
   it('reads the notices a profile has shown: rule ids only, in order', () => {

@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ConfigReleaseRow, LiveConfigDeps } from '../src/server/live-config';
-import { bundledConfig, LIVE_CONFIG_READ_MS, LIVE_CONFIG_TTL_MS, liveConfig, liveConfigDeps, pickConfig, releaseKeys, resetLiveConfig } from '../src/server/live-config';
-import { committedConfig, committedDoc, CONFIG_DEV_PUBLIC_KEY, configKeys, releaseRow } from './config-release';
+import { bundledConfig, checkUpload, LIVE_CONFIG_READ_MS, LIVE_CONFIG_TTL_MS, liveConfig, liveConfigDeps, pickConfig, releaseKeys, resetLiveConfig, UPLOAD_AHEAD_MS, UPLOAD_MAX_CHARS, uploadKeys } from '../src/server/live-config';
+import { committedConfig, committedDoc, CONFIG_DEV_PUBLIC_KEY, CONFIG_STRANGER_PUBLIC_KEY, configKeys, releaseRow, uploadText } from './config-release';
 
 /**
  * The live config (RELAY step 94f1, review lines 1, 2, 10, 11): which release `/v1/config` and the
@@ -193,5 +193,84 @@ describe('liveConfig', () => {
       }),
     ).toBe(bundledConfig());
     errors.mockRestore();
+  });
+});
+
+describe('checkUpload (step 94g1)', () => {
+  /** The `stranger` key stands in for a production key: no test holds a production seed. */
+  const PRODUCTION = [CONFIG_STRANGER_PUBLIC_KEY];
+  const TOKEN_KEYS = committedDoc.licence.tokenKeys as string[];
+  const check = (text: string, live = bundledConfig(), keys: readonly string[] = PRODUCTION) => checkUpload(text, live, clock, keys);
+  const refusal = (got: ReturnType<typeof checkUpload>) => (got.ok ? 'ok' : got.refusal);
+
+  it('takes a signed file newer than the live config: the row to store, its signing key, and its config', () => {
+    const text = uploadText({ laterDays: 2 });
+    const signed = JSON.parse(text) as { doc: string; sig: string };
+    const got = check(text);
+    if (!got.ok) throw new Error(`refused: ${got.refusal}`);
+    const issuedAt = committedDoc.issuedAt + 2 * DAY;
+    expect(got.release).toStrictEqual({ doc: signed.doc, sig: signed.sig, issuedAt: new Date(issuedAt), expiresAt: new Date(issuedAt + 180 * DAY), keyId: CONFIG_STRANGER_PUBLIC_KEY });
+    expect(got.config).toMatchObject({ signed, source: 'release', releaseId: null, doc: { issuedAt } });
+    expect(got.config.policy?.tokenKeys).toStrictEqual(TOKEN_KEYS);
+  });
+
+  it('the production keys only: keys.json’s, and never the dev key, even passed in or off Vercel', () => {
+    expect(uploadKeys()).toStrictEqual(configKeys.production);
+    expect(uploadKeys()).not.toContain(configKeys.dev);
+    const dev = uploadText({ key: 'dev' });
+    expect(refusal(checkUpload(dev, bundledConfig(), clock))).toBe('dev-key');
+    expect(refusal(check(dev, bundledConfig(), [CONFIG_DEV_PUBLIC_KEY]))).toBe('dev-key');
+    expect(refusal(check(dev, bundledConfig(), [CONFIG_DEV_PUBLIC_KEY, ...PRODUCTION]))).toBe('dev-key');
+    // A key keys.json doesn't list is refused by the default keys.
+    expect(refusal(checkUpload(uploadText(), bundledConfig(), clock))).toBe('signature');
+    expect(refusal(check(uploadText()))).toBe('ok');
+  });
+
+  it('each check refuses its file', () => {
+    const tampered = JSON.parse(uploadText()) as { doc: string; sig: string };
+    const cases: Array<[ReturnType<typeof refusal>, string]> = [
+      ['too-long', ' '.repeat(UPLOAD_MAX_CHARS + 1)],
+      ['not-json', ' '.repeat(UPLOAD_MAX_CHARS)],
+      ['not-json', '{"doc": "{}", "sig": '],
+      ['not-signed-file', '[]'],
+      ['not-signed-file', JSON.stringify({ doc: tampered.doc })],
+      ['not-signed-file', JSON.stringify({ doc: tampered.doc, sig: tampered.sig.slice(1) })],
+      ['signature', JSON.stringify({ doc: tampered.doc.replace('"v":1', '"v": 1'), sig: tampered.sig })],
+      ['doc', uploadText({ text: '{"v":2}' })],
+      ['trial-days', uploadText({ licence: { trialDays: 30 } })],
+      ['token-keys', uploadText({ licence: { tokenKeys: [OTHER_KEY] } })],
+      ['expired', uploadText({ doc: { expiresAt: clock } })],
+      ['not-newer', uploadText({ laterDays: 0 })],
+      ['not-newer', uploadText({ laterDays: -3 })],
+      ['ahead', uploadText({ doc: { issuedAt: clock + UPLOAD_AHEAD_MS + 1 } })],
+      ['ok', uploadText({ doc: { issuedAt: clock + UPLOAD_AHEAD_MS, expiresAt: clock + 9 * DAY } })],
+      ['ok', uploadText({ doc: { expiresAt: clock + 1 } })],
+    ];
+    expect(tampered.doc).toContain('"v":1');
+    expect(cases.map(([, text]) => refusal(check(text)))).toStrictEqual(cases.map(([why]) => why));
+  });
+
+  it('the token keys: the bundled file’s must all stay; others may be added', () => {
+    expect(TOKEN_KEYS).toStrictEqual([SERVER_KEY]);
+    expect(refusal(check(uploadText({ licence: { tokenKeys: [...TOKEN_KEYS, OTHER_KEY] } })))).toBe('ok');
+    expect(refusal(check(uploadText({ licence: { tokenKeys: [OTHER_KEY, ...TOKEN_KEYS] } })))).toBe('ok');
+  });
+
+  it('newer than a live release too, and than the bundled file even when the live config passed in is older', () => {
+    const live = check(uploadText({ laterDays: 5 }));
+    if (!live.ok) throw new Error(`refused: ${live.refusal}`);
+    expect(refusal(check(uploadText({ laterDays: 3 }), live.config))).toBe('not-newer');
+    expect(refusal(check(uploadText({ laterDays: 5 }), live.config))).toBe('not-newer');
+    expect(refusal(check(uploadText({ laterDays: 6 }), live.config))).toBe('ok');
+    const older = { ...bundledConfig(), doc: { ...bundledConfig().doc, issuedAt: committedDoc.issuedAt - 30 * DAY } };
+    expect(refusal(check(uploadText({ laterDays: 0 }), older))).toBe('not-newer');
+  });
+
+  it('runs the checks in order: the signature before the doc, the policy before the dates', () => {
+    expect(refusal(check(uploadText({ key: 'dev', text: '{"v":2}' })))).toBe('dev-key');
+    expect(refusal(check(uploadText({ key: 'dev', laterDays: 0 })))).toBe('dev-key');
+    expect(refusal(check(uploadText({ licence: { trialDays: 30 }, laterDays: 0 })))).toBe('trial-days');
+    expect(refusal(check(uploadText({ licence: { tokenKeys: [OTHER_KEY] }, doc: { expiresAt: clock } })))).toBe('token-keys');
+    expect(refusal(check(uploadText({ laterDays: 0, doc: { expiresAt: clock } })))).toBe('expired');
   });
 });

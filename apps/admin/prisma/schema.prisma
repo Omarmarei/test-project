@@ -151,3 +151,62 @@ model WatchClosed {
 
   @@id([kind, subject])
 }
+
+/// A control-room draft (RELAY step 94g2; docs/design/admin-panel.md §9 "Publishing"): the next
+/// config's source in `config/config.json`'s form, without `issuedAt` or `expiresAt` (so `pnpm
+/// sign-config sign --in` dates it), saved from any device. The control page edits the newest one.
+model ConfigDraft {
+  /// "d" and 32 lowercase hex characters, made by the panel (CHECK `ConfigDraft_id`).
+  id           String   @id
+  /// The draft's text: JSON, as it downloads.
+  doc          String
+  /// The config it started from: a `ConfigRelease` id, or "bundled".
+  baseId       String
+  /// That config's `issuedAt`.
+  baseIssuedAt DateTime
+  /// Moved on by every save: a save names the revision it changed, so an older form is refused.
+  revision     Int      @default(0)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @default(now())
+  /// Who saved it last: the session's token hash, as `AdminAudit` keeps it.
+  sessionHash  String
+
+  @@index([updatedAt])
+}
+
+/// A store submission's status (RELAY step 94h2; docs/design/admin-panel.md "### 12. More"): one row
+/// per platform and version, set by hand on the release tracker as LG's or Samsung's portal moves
+/// it on. A change replaces the row (the audit keeps each step); nothing deletes one: a submission
+/// taken back is `withdrawn`.
+model StoreSubmission {
+  /// "tizen" or "webos" (CHECK `StoreSubmission_platform`).
+  platform    String
+  /// The app's version, "1.2.3" (CHECK `StoreSubmission_version`).
+  version     String
+  /// `STORE_STATUSES` in apps/admin/src/server/releases.ts (CHECK `StoreSubmission_status`).
+  status      String
+  /// Omar's note: the portal's reference, why it was refused. At most 500 characters.
+  note        String   @default("")
+  /// Who set it last: the session's token hash, as `AdminAudit` keeps it.
+  sessionHash String
+  at          DateTime @default(now())
+
+  @@id([platform, version])
+}
+
+/// The reports' time zone and week start (RELAY step 94h5b; docs/design/admin-panel.md: "Reports use
+/// Cairo time, with the week starting Sunday; both can be changed in the panel's settings"). One row
+/// at most; none means Cairo and Sunday. The home's live today and yesterday take the zone; the
+/// sales and app health weeks take the week start; the daily totals stay Cairo days.
+model AdminSetting {
+  /// Always "reports" (CHECK `AdminSetting_id`): the one row.
+  id          String   @id
+  /// An IANA zone as Intl names it, "Africa/Cairo" (CHECK `AdminSetting_zone`: its shape only;
+  /// report-settings.ts asks Intl).
+  zone        String
+  /// The weekday a week starts on: 0 Sunday … 6 Saturday (CHECK `AdminSetting_weekStart`).
+  weekStart   Int
+  /// Who set it last: the session's token hash, as `AdminAudit` keeps it.
+  sessionHash String
+  at          DateTime @default(now())
+}

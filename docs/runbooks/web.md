@@ -302,6 +302,11 @@ Vercel and a gitignored `apps/web/.env` by Omar himself, never into the repo or 
 
 ### Vercel's environment
 
+**Only `main` deploys** (Omar, 2026-12-13): `vercel.json`'s `git.deploymentEnabled` is
+`{"**": false, "main": true}` here and in `apps/admin` (`test/vercel-main-only.test.ts`), because
+branch previews spent the Hobby plan's 100 deployments a day and a merge's production deploy was
+then refused ("Deployment rate limited — retry in 24 hours"). A branch push shows no Vercel build.
+
 Set each name for Production (and for Preview, if previews should work: without the services
 they answer 503).
 
@@ -1582,7 +1587,7 @@ policy's "Emails about your purchase" and "How long we keep an email" say the sa
 | Route | Who calls it | Answer |
 |---|---|---|
 | `POST /v1/licence/order` with `email` (and `gift`) | the buy page's optional box | 201 as before; the order's `BuyerMail` row and the sealed code in the same statement |
-| `GET /v1/cron/daily` | Vercel's cron, 06:00 UTC (`apps/web/vercel.json`), `Authorization: Bearer <CRON_SECRET>` | 200 with the counts (`codeMails`, `mailsToday`, each sweep's, `reminderRows` among them), `no-store`; 401 another header; 503 no `CRON_SECRET` or the job failed |
+| `GET /v1/cron/daily` | Vercel's cron, 06:00 UTC (`apps/web/vercel.json`), `Authorization: Bearer <CRON_SECRET>` | 200 with the counts (`codeMails`, `mailsToday`, each sweep's, `reminderRows` among them; `env`: which of the "Vercel's environment" names are set, never a value, for the panel's `/settings`, step 94h5a), `no-store`; 401 another header; 503 no `CRON_SECRET` or the job failed |
 | `POST /v1/licence/lost` `{email, lang}` | `/buy/lost` | 202 `{}` before any lookup, whoever bought |
 | `POST /v1/licence/lost/new?t=` | `/buy/lost/new`'s button | 200 `{code, product}`; 409 used or refunded; 404 a dead link |
 | `POST /v1/buyer/stop?t=` | `/remind/stop`'s button, and a mail app's one-click POST (RFC 8058) | `{status: 'stopped'}`: every row of the address and its claimed reminders gone; 404 a bad signature |

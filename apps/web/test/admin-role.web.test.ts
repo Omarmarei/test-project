@@ -55,6 +55,16 @@ const DESK_GRANTS = [
   ...['usd', 'updatedAt'].map((column) => `PriceFloor.${column} UPDATE`),
   ...['id', 'channel', 'country', 'product', 'priceId', 'doneAt', 'createdAt'].map((column) => `PortalTask.${column} INSERT`),
   'PortalTask.doneAt UPDATE',
+  // 94g1 (`20261217100000_config_release_upload`): the control room's upload stores a release;
+  // every column on INSERT, and nothing edits one.
+  ...['id', 'doc', 'sig', 'issuedAt', 'expiresAt', 'keyId', 'note', 'createdAt'].map((column) => `ConfigRelease.${column} INSERT`),
+  // 94g4 (`20261219100000_takedown`): the takedown register records a notice; every column on
+  // INSERT, and nothing edits or deletes one.
+  ...['id', 'host', 'requester', 'reference', 'receivedOn', 'action', 'ruleId', 'createdAt'].map((column) => `Takedown.${column} INSERT`),
+  // 94h3 (`20261221100000_site_notice`): the website notice is set (every column on INSERT) and
+  // ended (`endsAt` alone); nothing deletes one.
+  ...['id', 'en', 'ar', 'fr', 'es', 'startsAt', 'endsAt', 'createdAt'].map((column) => `SiteNotice.${column} INSERT`),
+  'SiteNotice.endsAt UPDATE',
 ].sort();
 /** The tables `lablo_admin` may delete rows from. */
 const DESK_DELETES = ['BuyerMail', 'BuyerReminder', 'Household', 'Licence', 'PaymentStart', 'Seat', 'Subscriber', 'SyncSlot'];
@@ -62,7 +72,7 @@ const DESK_DELETES = ['BuyerMail', 'BuyerReminder', 'Household', 'Licence', 'Pay
  * The tables it may insert into, on some columns only: `INSERT … DEFAULT VALUES` names no column,
  * so Postgres lets it through on any column's grant, and the row's NOT NULL key refuses it (23502).
  */
-const DESK_INSERTS = ['Voucher', 'VoucherBatch', 'PriceBook', 'PriceCountry', 'PriceFloor', 'PortalTask'];
+const DESK_INSERTS = ['Voucher', 'VoucherBatch', 'PriceBook', 'PriceCountry', 'PriceFloor', 'PortalTask', 'ConfigRelease', 'Takedown', 'SiteNotice'];
 let raw: pg.Client;
 
 beforeAll(async () => {
@@ -278,6 +288,31 @@ describe('the lablo_admin role (RELAY step 94a2)', () => {
     ['nothing on a purchase’s price', 'SELECT "amount", "currency", "usd", "country" FROM "Licence" WHERE false', 'UPDATE "Licence" SET "amount" = NULL, "currency" = NULL WHERE false'],
     ['nothing on an order’s price', 'SELECT "amount", "currency", "usd", "country" FROM "WebOrder" WHERE false', 'UPDATE "WebOrder" SET "usd" = NULL WHERE false'],
   ])('94e grants %s, and nothing beside it', async (_what, granted, beside) => {
+    expect(await asAdmin(granted)).toBeNull();
+    expect(await asAdmin(beside)).toBe('42501');
+  });
+
+  it.each([
+    [
+      'a takedown, as Prisma writes it',
+      `INSERT INTO "Takedown" ("id", "host", "requester", "reference", "receivedOn", "action", "ruleId", "createdAt") SELECT 't', 'h', 'r', 'f', current_date, 'none', NULL, now() WHERE false`,
+      'UPDATE "Takedown" SET "action" = "action" WHERE false',
+    ],
+    ['a takedown read, and no delete', 'SELECT "host", "requester", "reference" FROM "Takedown" WHERE false', 'DELETE FROM "Takedown" WHERE false'],
+  ])('94g4 grants %s, and nothing beside it', async (_what, granted, beside) => {
+    expect(await asAdmin(granted)).toBeNull();
+    expect(await asAdmin(beside)).toBe('42501');
+  });
+
+  it.each([
+    [
+      'a notice set, as Prisma writes it',
+      `INSERT INTO "SiteNotice" ("id", "en", "ar", "fr", "es", "startsAt", "endsAt", "createdAt") SELECT 'n', 'e', NULL, NULL, NULL, now(), NULL, now() WHERE false`,
+      'UPDATE "SiteNotice" SET "en" = "en" WHERE false',
+    ],
+    ['a notice ended, and no delete', 'UPDATE "SiteNotice" SET "endsAt" = now() WHERE false', 'DELETE FROM "SiteNotice" WHERE false'],
+    ['the advisory lock its writes take, and no start moved', 'SELECT pg_advisory_xact_lock(94803::bigint)', 'UPDATE "SiteNotice" SET "startsAt" = now() WHERE false'],
+  ])('94h3 grants %s, and nothing beside it', async (_what, granted, beside) => {
     expect(await asAdmin(granted)).toBeNull();
     expect(await asAdmin(beside)).toBe('42501');
   });

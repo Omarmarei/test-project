@@ -6,7 +6,12 @@
  *   sign (--key <file> | --dev) [--days N]
  *                                   dates config/config.json, checks it and signs it into
  *                                   config/config.signed.json (N days, default 180, at most 400)
- *   verify                          checks config/config.signed.json against config/keys.json,
+ *   sign --key <file> --in <draft> [--out <file>] [--days N]
+ *                                   the same for a draft from the admin panel's control room (step
+ *                                   94g1): signs it into --out (default: the draft's name with
+ *                                   .signed.json), the file the panel's upload takes; config/ is
+ *                                   left alone. Paths are relative to the repo's root.
+ *   verify                         checks config/config.signed.json against config/keys.json,
  *                                   config/config.json and today's date
  *   block <host>...                 adds the hosts' hashes to config/config.json's blocklist
  *   unblock <host>...               takes them out
@@ -57,6 +62,7 @@ const USAGE = [
   'pnpm sign-config keygen --out <file outside the repo>',
   'pnpm sign-config pubkey --key <seed file>',
   'pnpm sign-config sign (--key <seed file> | --dev) [--days N]',
+  'pnpm sign-config sign --key <seed file> --in <draft from the panel> [--out <file>] [--days N]',
   'pnpm sign-config verify',
   'pnpm sign-config block <host>...',
   'pnpm sign-config unblock <host>...',
@@ -67,7 +73,7 @@ interface Args {
   readonly rest: readonly string[];
 }
 
-const VALUE_FLAGS = new Set(['--out', '--key', '--days']);
+const VALUE_FLAGS = new Set(['--out', '--key', '--days', '--in']);
 const BARE_FLAGS = new Set(['--dev']);
 
 function parseArgs(args: readonly string[]): Args {
@@ -92,10 +98,11 @@ function value(args: Args, flag: string): string | undefined {
   return typeof found === 'string' ? found : undefined;
 }
 
-function readJson(env: CliEnv, file: string): unknown {
+/** A JSON file at `full`, named `file` in the errors. */
+function readJsonAt(full: string, file: string): unknown {
   let text: string;
   try {
-    text = readFileSync(path.join(env.root, file), 'utf8');
+    text = readFileSync(full, 'utf8');
   } catch {
     throw new ConfigError([`can't read ${file}`]);
   }
@@ -106,8 +113,47 @@ function readJson(env: CliEnv, file: string): unknown {
   }
 }
 
+function readJson(env: CliEnv, file: string): unknown {
+  return readJsonAt(path.join(env.root, file), file);
+}
+
+function writeJsonAt(full: string, data: unknown): void {
+  writeFileSync(full, `${JSON.stringify(data, null, 2)}\n`);
+}
+
 function writeJson(env: CliEnv, file: string, data: unknown): void {
-  writeFileSync(path.join(env.root, file), `${JSON.stringify(data, null, 2)}\n`);
+  writeJsonAt(path.join(env.root, file), data);
+}
+
+/** `--in`'s default `--out`: `draft.json` gives `draft.signed.json`. */
+export function signedNameOf(draft: string): string {
+  return draft.toLowerCase().endsWith('.json') ? `${draft.slice(0, -'.json'.length)}.signed.json` : `${draft}.signed.json`;
+}
+
+/** Where `sign` reads and writes: config/'s two files, or a panel draft and its signed file. */
+interface SignFiles {
+  readonly source: unknown;
+  /** The signed file's full path and its name in the log. */
+  readonly out: string;
+  readonly outName: string;
+}
+
+function signFiles(env: CliEnv, args: Args): SignFiles {
+  const draft = value(args, '--in');
+  const out = value(args, '--out');
+  if (draft === undefined) {
+    if (out !== undefined) throw new ConfigError([`sign --out needs --in <draft>: without it, sign writes ${CONFIG_FILES.signed}`]);
+    return { source: readJson(env, CONFIG_FILES.source), out: path.join(env.root, CONFIG_FILES.signed), outName: CONFIG_FILES.signed };
+  }
+  const outName = out ?? signedNameOf(draft);
+  const draftPath = path.resolve(env.root, draft);
+  const outPath = path.resolve(env.root, outName);
+  if (outPath === draftPath) throw new ConfigError([`--out ${outName} is the draft itself: name another file`]);
+  // The bundled file is signed from config.json alone, which `verify` and CI check.
+  for (const file of [CONFIG_FILES.signed, CONFIG_FILES.source, CONFIG_FILES.keys]) {
+    if (outPath === path.resolve(env.root, file)) throw new ConfigError([`--out ${outName} is ${file}: a panel draft is signed into a file of its own`]);
+  }
+  return { source: readJsonAt(draftPath, draft), out: outPath, outName };
 }
 
 /** True when `file` is the repo's root or inside it. */
@@ -160,13 +206,18 @@ function sign(env: CliEnv, args: Args): void {
         : `this seed's public key ${publicKey} is not in config/keys.json's production keys`,
     ]);
   }
-  const source = readJson(env, CONFIG_FILES.source);
-  const signed = signConfig(source, seed, env.now, days);
+  const files = signFiles(env, args);
+  const signed = signConfig(files.source, seed, env.now, days);
   // What verify checks against keys.json (the licence's token keys, step 70a), before anything is written.
-  verifyConfig(signed, source, keys);
-  writeJson(env, CONFIG_FILES.signed, signed);
-  env.log(`Signed ${CONFIG_FILES.signed} with the ${dev ? 'dev' : 'production'} key ${publicKey}.`);
+  verifyConfig(signed, files.source, keys);
+  try {
+    writeJsonAt(files.out, signed);
+  } catch {
+    throw new ConfigError([`can't write ${files.outName}: does its folder exist?`]);
+  }
+  env.log(`Signed ${files.outName} with the ${dev ? 'dev' : 'production'} key ${publicKey}.`);
   env.log(`It holds until ${new Date(env.now + days * DAY_MS).toISOString()} (${days} days).`);
+  if (value(args, '--in') !== undefined) env.log("Upload it on the admin panel's control room page.");
 }
 
 function verify(env: CliEnv): void {

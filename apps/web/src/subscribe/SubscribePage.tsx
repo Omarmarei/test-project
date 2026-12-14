@@ -19,6 +19,7 @@ import type { Lang } from '../phone/lang';
 import { dirOf } from '../phone/lang';
 import type { PressView, SubscribeAction } from './flow';
 import { firstPressView, pressShown } from './flow';
+import type { NoticeShown } from '../server/site-notice';
 import { SiteHeader } from '../ui/SiteHeader';
 import { switchHref } from '../ui/switch-href';
 import '../ui/form.css';
@@ -68,9 +69,11 @@ export interface SubscribePageProps {
   readonly api?: SubscribeApi;
   /** The site's footer, drawn by the server (step 89e): its legal titles stay out of the page's script. */
   readonly footer?: ReactNode;
+  /** The website's notice (step 94h3, `siteNotice`), drawn above the header. */
+  readonly notice?: NoticeShown | null;
 }
 
-export function SubscribePage({ lang, action, token, hours, contact, api: givenApi, footer }: SubscribePageProps): ReactNode {
+export function SubscribePage({ lang, action, token, hours, contact, api: givenApi, footer, notice = null }: SubscribePageProps): ReactNode {
   const api = useMemo(() => givenApi ?? createSubscribeApi(), [givenApi]);
   const [ready, setReady] = useState(false);
   const [view, setView] = useState<PressView>(() => firstPressView(action, token));
@@ -91,7 +94,7 @@ export function SubscribePage({ lang, action, token, hours, contact, api: givenA
   const warn = view === 'dead' || view === 'limited' || view === 'unavailable';
   return (
     <div className="site site-page" lang={lang} dir={dirOf(lang)} data-testid="subscribe" data-action={action} data-lang={lang} data-view={view}>
-      <SiteHeader lang={lang} switchTestId="subscribe-switch" switchHref={switchHref(`/subscribe/${action}`, { t: token })} />
+      <SiteHeader lang={lang} switchTestId="subscribe-switch" switchHref={switchHref(`/subscribe/${action}`, { t: token })} notice={notice} />
       <main className="site-page__main">
         <h1 className="site-page__title" data-testid="subscribe-title">
           {t(lang, words.title)}

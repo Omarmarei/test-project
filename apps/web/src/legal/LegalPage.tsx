@@ -12,6 +12,7 @@ import { LEGAL_CHROME, LEGAL_CONTACT, LEGAL_UPDATED, legalDoc } from '@lablo/pro
 import { dirOf } from '../phone/lang';
 import type { Lang } from '../phone/lang';
 import { SiteFooter } from '../ui/SiteFooter';
+import type { NoticeShown } from '../server/site-notice';
 import { SiteHeader } from '../ui/SiteHeader';
 import { legalLangOf, legalPath } from './legal-lang';
 import '../ui/page.css';
@@ -53,14 +54,14 @@ function paragraph(text: string, n: number): ReactNode {
  * `legalLangOf(lang)`'s; `data-lang` keeps the language asked for, which the links carry on. The
  * server draws it whole (the footer holds the legal text too): no `'use client'` here.
  */
-export function LegalPage({ lang, id }: { readonly lang: Lang; readonly id: LegalDocId }): ReactNode {
+export function LegalPage({ lang, id, notice = null }: { readonly lang: Lang; readonly id: LegalDocId; readonly notice?: NoticeShown | null }): ReactNode {
   const text = legalLangOf(lang);
   const chrome = LEGAL_CHROME[text];
   const doc = legalDoc(text, id);
   const other: LegalDocId = id === 'terms' ? 'privacy' : 'terms';
   return (
     <div className="site site-page legal" lang={text} dir={dirOf(text)} data-testid="legal" data-doc={id} data-lang={lang} data-text-lang={text}>
-      <SiteHeader lang={lang} switchTestId="legal-switch" switchHref={(to) => `${legalPath(id)}?lang=${to}`} />
+      <SiteHeader lang={lang} switchTestId="legal-switch" switchHref={(to) => `${legalPath(id)}?lang=${to}`} notice={notice} />
       <main className="site-page__main">
         <h1 className="site-page__title legal__title" data-testid="legal-title">
           {doc.title}

@@ -202,6 +202,10 @@ export const SAMPLES: readonly ProtocolSample[] = [
   { name: 'config.kill-platform-unknown', schema: 'configDoc', input: withKill({ match: { platform: 'android' } }), issues: ['invalid_value@kill.0.match.platform'] },
   { name: 'config.kill-message-no-ar', schema: 'configDoc', input: withKill({ message: { en: 'Update.' } }), issues: ['invalid_type@kill.0.message.ar'] },
   { name: 'config.kill-message-blank', schema: 'configDoc', input: withKill({ message: { en: '   ', ar: AR } }), issues: ['invalid_format@kill.0.message.en'] },
+  // Step 94h1: French and Spanish are optional; an app before 1.1 drops them (unknown fields).
+  { name: 'config.kill-message-fr-es', schema: 'configDoc', input: withKill({ message: { en: 'Update.', ar: AR, fr: 'Mettez à jour.', es: 'Actualice.' } }), issues: [] },
+  { name: 'config.kill-message-fr-blank', schema: 'configDoc', input: withKill({ message: { en: 'Update.', ar: AR, fr: '  ' } }), issues: ['invalid_format@kill.0.message.fr'] },
+  { name: 'config.kill-message-es-long', schema: 'configDoc', input: withKill({ message: { en: 'Update.', ar: AR, es: 'a'.repeat(401) } }), issues: ['too_big@kill.0.message.es'] },
   { name: 'config.blocklist-salt-short', schema: 'configDoc', input: config({ blocklist: { salt: 'short', hashes: [] } }), issues: ['invalid_format@blocklist.salt'] },
   { name: 'config.blocklist-hash-unused-bits', schema: 'configDoc', input: config({ blocklist: { salt: 'salt-of-sixteen-', hashes: [`${'x'.repeat(42)}x`] } }), issues: ['invalid_format@blocklist.hashes.0'] },
   { name: 'config.blocklist-hash-padded', schema: 'configDoc', input: config({ blocklist: { salt: 'salt-of-sixteen-', hashes: [`${KEY}=`] } }), issues: ['invalid_format@blocklist.hashes.0'] },

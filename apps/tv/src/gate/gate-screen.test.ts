@@ -4,7 +4,7 @@ import type { ConfigPolicy } from '@lablo/data';
 import { noPolicy } from '@lablo/data';
 import { stripIsolates } from '@lablo/core';
 import { describe, expect, it, vi } from 'vitest';
-import { appI18n } from '../i18n';
+import { appI18n, loadLanguage } from '../i18n';
 import { GateScreen } from './GateApp';
 import { createGate } from './gate-state';
 
@@ -113,6 +113,21 @@ describe('GateScreen', () => {
     const ar = GateScreen({ gate, i18n: appI18n('ar-SA') });
     expect(props(byTestId(ar, 'gate-notice')[0])).toMatchObject({ title: 'رسالة من لابلو', message: MESSAGE.ar });
     expect(props(byTestId(ar, 'gate-ok')[0]).label).toBe('حسنًا');
+  });
+
+  it("draws the doc's French and Spanish when it has them, and its English when it has not (step 94h1)", async () => {
+    // A French locale reads English until fr.js has loaded.
+    expect(await loadLanguage('fr')).toBe('fr');
+    expect(await loadLanguage('es')).toBe('es');
+    const four = { ...MESSAGE, fr: 'Lablo 1.0.4 corrige la lecture.', es: 'Lablo 1.0.4 corrige la reproducción.' };
+    const notice = (message: typeof four | typeof MESSAGE) => gateFor({ notices: [{ id: 'news', mode: 'notice', message }] });
+    const fr = GateScreen({ gate: notice(four), i18n: appI18n('fr-CA') });
+    expect(props(byTestId(fr, 'gate')[0])['data-language']).toBe('fr');
+    expect(props(byTestId(fr, 'gate-notice')[0]).message).toBe(four.fr);
+    expect(props(byTestId(GateScreen({ gate: notice(four), i18n: appI18n('es-US') }), 'gate-notice')[0]).message).toBe(four.es);
+    expect(props(byTestId(GateScreen({ gate: notice(MESSAGE), i18n: appI18n('es-US') }), 'gate-notice')[0]).message).toBe(MESSAGE.en);
+    const disabled = gateFor({ kill: { id: 'court-order', mode: 'disable-app', message: four } });
+    expect(textOf(byTestId(GateScreen({ gate: disabled, i18n: appI18n('fr-CA') }), 'gate-message'))).toBe(four.fr);
   });
 
   it('says when Close Lablo was asked for', () => {

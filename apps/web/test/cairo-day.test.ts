@@ -1,5 +1,5 @@
 import { afterAll, describe, expect, it } from 'vitest';
-import { addDays, cairoDay, cairoDayStart, weekOf } from '../src/server/cairo-day';
+import { addDays, CAIRO_ZONE, cairoDay, cairoDayStart, dayIn, dayStartIn, weekOf } from '../src/server/cairo-day';
 
 /**
  * Cairo days and Sunday weeks (RELAY step 94f, "Rules for every part"), at both of 2026's clock
@@ -72,6 +72,37 @@ describe.each(['Africa/Cairo', 'UTC'])('under TZ=%s', (zone) => {
     expect(weekOf('2026-12-19')).toBe('2026-12-13');
     expect(weekOf('2026-12-20')).toBe('2026-12-20');
     expect(weekOf('2027-01-01')).toBe('2026-12-27');
+  });
+
+  it('starts a week on the weekday the panel picks (step 94h5b)', () => {
+    process.env.TZ = zone;
+    // Monday weeks: 14 December 2026 is a Monday.
+    expect(weekOf('2026-12-13', 1)).toBe('2026-12-07');
+    expect(weekOf('2026-12-14', 1)).toBe('2026-12-14');
+    expect(weekOf('2026-12-20', 1)).toBe('2026-12-14');
+    // Saturday weeks, across a year's end.
+    expect(weekOf('2026-12-18', 6)).toBe('2026-12-12');
+    expect(weekOf('2026-12-19', 6)).toBe('2026-12-19');
+    expect(weekOf('2027-01-01', 6)).toBe('2026-12-26');
+    expect(weekOf('2026-12-19', 0)).toBe(weekOf('2026-12-19'));
+  });
+
+  it('reads the day of any zone the panel picks (step 94h5b)', () => {
+    process.env.TZ = zone;
+    // Dubai: UTC+4 all year.
+    expect(dayStartIn('2026-12-13', 'Asia/Dubai')).toBe(Date.UTC(2026, 11, 12, 20));
+    expect(dayIn(Date.UTC(2026, 11, 12, 20), 'Asia/Dubai')).toBe('2026-12-13');
+    expect(dayIn(Date.UTC(2026, 11, 12, 20) - 1, 'Asia/Dubai')).toBe('2026-12-12');
+    // New York: the clocks go forward at 02:00 on 8 March 2026, so that day has 23 hours.
+    expect(dayStartIn('2026-03-08', 'America/New_York')).toBe(Date.UTC(2026, 2, 8, 5));
+    expect(dayStartIn('2026-03-09', 'America/New_York')).toBe(Date.UTC(2026, 2, 9, 4));
+    expect(dayIn(Date.UTC(2026, 11, 13, 3), 'America/New_York')).toBe('2026-12-12');
+    // Cairo's own functions are the zone's, and another zone's formatter never answers for Cairo:
+    // 23:00 in Cairo on the 12th is already the 13th in Dubai.
+    expect(dayStartIn('2026-04-24', CAIRO_ZONE)).toBe(cairoDayStart('2026-04-24'));
+    expect(cairoDay(Date.UTC(2026, 11, 12, 21))).toBe('2026-12-12');
+    expect(dayIn(Date.UTC(2026, 11, 12, 21), 'Asia/Dubai')).toBe('2026-12-13');
+    expect(() => dayIn(0, 'Not/AZone')).toThrow(RangeError);
   });
 });
 

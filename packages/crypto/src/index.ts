@@ -37,6 +37,7 @@ export {
 export type { SignKeyPair } from './sign';
 export { signDetached, signKeyPairFromSeed, verifySignature } from './sign';
 export { blocklistHash } from './blocklist';
+export { BLOCKLIST_HOST_MAX, blocklistCandidates, blocklistHost } from './blocklist-host';
 export type { HouseholdKeys, SealedSeatLabel } from './household';
 export {
   HOUSEHOLD_SALT,

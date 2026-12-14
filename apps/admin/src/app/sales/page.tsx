@@ -2,6 +2,8 @@ import type { SalesLine } from '@lablo/web/admin';
 import { SALES_PERIODS, salesFacts, salesPeriodOf } from '@lablo/web/admin';
 import { panelMainDb } from '../../server/desk';
 import { requirePageSession } from '../../server/guarded';
+import { panelDeps } from '../../server/live';
+import { reportSettings } from '../../server/settings';
 import { DeskTable } from '../../ui/DeskParts';
 import { WORDS } from '../../ui/words';
 
@@ -18,7 +20,8 @@ const lineRow = (label: string, line: SalesLine): string[] => [label, String(lin
 export default async function SalesPage({ searchParams }: { readonly searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   await requirePageSession();
   const now = Date.now();
-  const period = salesPeriodOf(await searchParams, now);
+  const { weekStart } = await reportSettings(panelDeps().db);
+  const period = salesPeriodOf(await searchParams, now, weekStart);
   const facts = await salesFacts(panelMainDb(), period, now);
   const { total } = facts;
   const firstMissing = facts.days.missing[0];
@@ -36,7 +39,7 @@ export default async function SalesPage({ searchParams }: { readonly searchParam
           <select name="period" defaultValue={period.kind} data-testid="sales-period">
             {SALES_PERIODS.map((kind) => (
               <option key={kind} value={kind}>
-                {words.periods[kind]}
+                {WORDS.sales.periodLabel(kind, weekStart)}
               </option>
             ))}
           </select>

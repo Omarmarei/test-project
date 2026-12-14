@@ -156,6 +156,23 @@ describe('configPolicy', () => {
     expect(policy.kill?.message).not.toBe(d.kill[0]!.message);
   });
 
+  it('copies French and Spanish when the doc has them, and adds no empty languages (step 94h1)', () => {
+    const fr = { ...MESSAGE, fr: 'Mettez à jour.' };
+    const both = { ...fr, es: 'Actualice.' };
+    const d = doc({
+      kill: [
+        { id: 'a', match: {}, mode: 'notice', message: both },
+        { id: 'b', match: {}, mode: 'notice', message: fr },
+        { id: 'c', match: {}, mode: 'notice', message: { ...MESSAGE } },
+      ],
+    });
+    const [a, b, c] = configPolicy(d, TV).notices.map((rule) => rule.message!);
+    expect(a).toEqual(both);
+    expect(b).toEqual(fr);
+    expect(Object.keys(b!)).toEqual(['en', 'ar', 'fr']);
+    expect(Object.keys(c!)).toEqual(['en', 'ar']);
+  });
+
   it('asks for an update below the platform minimum only', () => {
     const minVersion = { webos: '1.4.3', tizen: '2.0.0' };
     expect(configPolicy(doc({ minVersion }), TV)).toMatchObject({ updateRequired: true, minVersion: '1.4.3' });

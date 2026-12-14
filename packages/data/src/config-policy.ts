@@ -34,8 +34,16 @@ export interface PolicyRule {
   /** The rule's stable name (a notice is shown once per id). */
   id: string;
   mode: KillMode;
-  /** The doc's own text in both languages, `null` when the rule has none (the app's own text then). */
-  message: { en: string; ar: string } | null;
+  /** The doc's own text, `null` when the rule has none (the app's own text then). */
+  message: PolicyMessage | null;
+}
+
+/** A rule's text: English and Arabic always, French and Spanish when the doc has them (step 94h1). */
+export interface PolicyMessage {
+  en: string;
+  ar: string;
+  fr?: string;
+  es?: string;
 }
 
 export interface ConfigPolicy {
@@ -130,7 +138,15 @@ export function ruleMatches(rule: KillRule, input: PolicyInput): boolean {
 }
 
 function policyRule(rule: KillRule): PolicyRule {
-  return { id: rule.id, mode: rule.mode, message: rule.message === undefined ? null : { en: rule.message.en, ar: rule.message.ar } };
+  return { id: rule.id, mode: rule.mode, message: rule.message === undefined ? null : policyMessage(rule.message) };
+}
+
+/** A copy of the doc's message (never shared with the doc), with only the languages it has. */
+function policyMessage(message: NonNullable<KillRule['message']>): PolicyMessage {
+  const copy: PolicyMessage = { en: message.en, ar: message.ar };
+  if (message.fr !== undefined) copy.fr = message.fr;
+  if (message.es !== undefined) copy.es = message.es;
+  return copy;
 }
 
 /** The doc's licence policy for this TV, `null` without a `licence` block. */

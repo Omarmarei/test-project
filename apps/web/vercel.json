@@ -1,3 +1,4 @@
 {
-  "crons": [{ "path": "/v1/cron/daily", "schedule": "0 6 * * *" }]
+  "crons": [{ "path": "/v1/cron/daily", "schedule": "0 6 * * *" }],
+  "git": { "deploymentEnabled": { "**": false, "main": true } }
 }

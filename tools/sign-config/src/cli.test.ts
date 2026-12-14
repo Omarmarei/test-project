@@ -2,7 +2,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { CONFIG_FILES, insideRepo, runSignConfig, type CliEnv } from './cli';
+import { CONFIG_FILES, insideRepo, runSignConfig, signedNameOf, type CliEnv } from './cli';
 import { DAY_MS, devPublicKey, formatSeed, licenceDevPublicKey, publicKeyOf, verifyConfig, parseKeys } from './config';
 
 /** `pnpm sign-config`'s commands on a throwaway repo (RELAY step 30a). */
@@ -223,6 +223,102 @@ describe('sign and verify', () => {
     lines = [];
     expect(run(['sign', '--dev'])).toBe(1);
     expect(lines).toStrictEqual([`error: ${CONFIG_FILES.keys} is not JSON`]);
+  });
+});
+
+describe('sign --in: a draft from the panel (step 94g1)', () => {
+  const PRODUCTION = publicKeyOf(new Uint8Array(32).fill(1));
+  const draft = { ...source, kill: [{ id: 'note', match: {}, mode: 'notice', message: { en: 'Hello', ar: 'مرحبا' } }] };
+
+  function withProductionKey(): string {
+    writeJson(CONFIG_FILES.keys, { production: [PRODUCTION], dev: devPublicKey() });
+    return seedFile(1);
+  }
+
+  const configFiles = (): string[] => [CONFIG_FILES.source, CONFIG_FILES.keys].map((file) => readFileSync(path.join(root, file), 'utf8'));
+
+  it('signs the draft into its .signed.json beside it with a production key, and leaves config/ alone', () => {
+    const key = withProductionKey();
+    writeJson('draft.json', draft);
+    const before = configFiles();
+    expect(run(['sign', '--key', key, '--in', 'draft.json', '--days', '365'])).toBe(0);
+    expect(lines).toStrictEqual([
+      `Signed draft.signed.json with the production key ${PRODUCTION}.`,
+      `It holds until ${new Date(NOW + 365 * DAY_MS).toISOString()} (365 days).`,
+      "Upload it on the admin panel's control room page.",
+    ]);
+    const signed = readJson('draft.signed.json') as { doc: string; sig: string };
+    expect(readFileSync(path.join(root, 'draft.signed.json'), 'utf8')).toBe(`${JSON.stringify(signed, null, 2)}\n`);
+    expect(verifyConfig(signed, draft, parseKeys(readJson(CONFIG_FILES.keys)))).toMatchObject({ signedBy: 'production', doc: { issuedAt: NOW, expiresAt: NOW + 365 * DAY_MS } });
+    expect(existsSync(path.join(root, CONFIG_FILES.signed))).toBe(false);
+    expect(configFiles()).toStrictEqual(before);
+  });
+
+  it('--out names the file, inside the repo or outside it', () => {
+    const key = withProductionKey();
+    const drafts = path.join(outside, 'Downloads');
+    mkdirSync(drafts);
+    writeFileSync(path.join(drafts, 'lablo-draft.json'), JSON.stringify(draft));
+    expect(run(['sign', '--key', key, '--in', path.join(drafts, 'lablo-draft.json')])).toBe(0);
+    expect(verifyConfig(JSON.parse(readFileSync(path.join(drafts, 'lablo-draft.signed.json'), 'utf8')), draft, parseKeys(readJson(CONFIG_FILES.keys))).signedBy).toBe('production');
+    const out = path.join(outside, 'upload-me.json');
+    expect(run(['sign', '--key', key, '--in', path.join(drafts, 'lablo-draft.json'), '--out', out])).toBe(0);
+    expect(lines[lines.length - 3]).toBe(`Signed ${out} with the production key ${PRODUCTION}.`);
+    expect(existsSync(out)).toBe(true);
+    lines = [];
+    expect(run(['sign', '--key', key, '--in', path.join(drafts, 'lablo-draft.json'), '--out', 'signed/x.json'])).toBe(1);
+    expect(lines).toStrictEqual(["error: can't write signed/x.json: does its folder exist?"]);
+    mkdirSync(path.join(root, 'signed'));
+    expect(run(['sign', '--key', key, '--in', path.join(drafts, 'lablo-draft.json'), '--out', 'signed/x.json'])).toBe(0);
+    expect(existsSync(path.join(root, 'signed', 'x.json'))).toBe(true);
+  });
+
+  it('refuses --out without --in, the draft itself and config/ as the signed file, and writes nothing', () => {
+    const key = withProductionKey();
+    writeJson('draft.json', draft);
+    const before = readFileSync(path.join(root, 'draft.json'), 'utf8');
+    const cases: Array<[string[], string]> = [
+      [['--out', 'x.json'], `error: sign --out needs --in <draft>: without it, sign writes ${CONFIG_FILES.signed}`],
+      [['--in', 'draft.json', '--out', 'draft.json'], 'error: --out draft.json is the draft itself: name another file'],
+      [['--in', 'draft.json', '--out', path.join(root, 'draft.json')], `error: --out ${path.join(root, 'draft.json')} is the draft itself: name another file`],
+      [['--in', 'draft.json', '--out', CONFIG_FILES.signed], `error: --out ${CONFIG_FILES.signed} is ${CONFIG_FILES.signed}: a panel draft is signed into a file of its own`],
+      [['--in', 'draft.json', '--out', CONFIG_FILES.source], `error: --out ${CONFIG_FILES.source} is ${CONFIG_FILES.source}: a panel draft is signed into a file of its own`],
+      [['--in', 'draft.json', '--out', CONFIG_FILES.keys], `error: --out ${CONFIG_FILES.keys} is ${CONFIG_FILES.keys}: a panel draft is signed into a file of its own`],
+    ];
+    for (const [args, error] of cases) {
+      lines = [];
+      expect(run(['sign', '--key', key, ...args])).toBe(1);
+      expect(lines).toStrictEqual([error]);
+    }
+    expect(existsSync(path.join(root, CONFIG_FILES.signed))).toBe(false);
+    expect(existsSync(path.join(root, 'x.json'))).toBe(false);
+    expect(readFileSync(path.join(root, 'draft.json'), 'utf8')).toBe(before);
+  });
+
+  it('refuses a stamped, broken, missing or bad draft, and the dev key, and writes nothing', () => {
+    const key = withProductionKey();
+    const cases: Array<[string | null, string[], string]> = [
+      [JSON.stringify({ ...draft, issuedAt: NOW, expiresAt: NOW + DAY_MS }), ['--key', key], 'error: config.json: leave out issuedAt and expiresAt (signing sets them)'],
+      ['{"v": 1,', ['--key', key], 'error: draft.json is not JSON'],
+      [null, ['--key', key], "error: can't read draft.json"],
+      [JSON.stringify({ ...draft, flag: {} }), ['--key', key], 'error: flag: not a field of the config (a typo?)'],
+      [JSON.stringify(draft), ['--dev'], 'error: production keys exist in config/keys.json: the live config must be signed with one of them'],
+    ];
+    for (const [text, keyArgs, error] of cases) {
+      rmSync(path.join(root, 'draft.json'), { force: true });
+      if (text !== null) writeFileSync(path.join(root, 'draft.json'), text);
+      lines = [];
+      expect(run(['sign', ...keyArgs, '--in', 'draft.json'])).toBe(1);
+      expect(lines).toStrictEqual([error]);
+      expect(existsSync(path.join(root, 'draft.signed.json'))).toBe(false);
+    }
+  });
+
+  it('names the signed file after the draft', () => {
+    expect(signedNameOf('draft.json')).toBe('draft.signed.json');
+    expect(signedNameOf('C:/Users/x/Downloads/DRAFT.JSON')).toBe('C:/Users/x/Downloads/DRAFT.signed.json');
+    expect(signedNameOf('draft')).toBe('draft.signed.json');
+    expect(signedNameOf('draft.json.txt')).toBe('draft.json.txt.signed.json');
   });
 });
 

@@ -6,9 +6,11 @@ import { expect, test } from '@playwright/test';
 import type { BrowserContext, CDPSession, Page, TestInfo } from '@playwright/test';
 import type * as Pg from 'pg';
 import { hotp, totpStep } from '../src/server/totp';
+import { CONSOLE_LINKS } from '../src/ui/links';
 import { WORDS } from '../src/ui/words';
 import { EMAIL } from '../test/access-token';
 import { ADMIN } from '../test/admin-db';
+import { committedDoc, DEV_KEY, signed } from '../test/config-files';
 import { tvIdLabel } from '@lablo/protocol';
 import { ISSUER_ORIGIN, mainOwnerUrl, ownerUrl } from './admin-e2e';
 import {
@@ -1145,4 +1147,543 @@ test('app health over a day picked, the retention proof, and the VAT export (ste
   expect(vat.headers()['content-disposition']).toBe(`attachment; filename="lablo-vat-${lastMonth.slice(0, 7)}.csv"`);
   expect((await vat.text()).split('\r\n')).toContain(`${lastMonth.slice(0, 7)},QA,samsung,home,QAR,1,45.50,0,0.00,45.50,12.50,0.00,12.50`);
   expect(problems).toEqual([]);
+});
+
+test('the control room: a draft started, a lock rule saved with its TVs counted, a form from an older page refused, the rule removed, the draft discarded (step 94g2b)', async ({ page, context }, info) => {
+  if (app === null) throw new Error('the walk test keeps the authenticator app’s key');
+  const key = app;
+  test.setTimeout(90_000);
+  const problems = await watched(page);
+  await behindAccess(context);
+  const words = WORDS.control;
+  // Two TVs that checked in today from a country no other step uses, and one that last checked 20 days ago.
+  const tv = (n: number) => `walk-ctl${n}${'c'.repeat(34)}`;
+  const day = (ago: number) => new Date(Date.now() - ago * 86_400_000).toISOString();
+  await mainRows(
+    `INSERT INTO "Trial" ("tvIdHash", "secretHash", "platform", "firstSeen", "lastCheckAt", "lastAppVersion", "country") VALUES ('${tv(1)}', 's', 'webos', '${day(30)}', '${day(0)}', '0.0.97', 'BV'), ('${tv(2)}', 's', 'tizen', '${day(30)}', '${day(1)}', '0.0.97', 'BV'), ('${tv(3)}', 's', 'webos', '${day(30)}', '${day(20)}', '0.0.97', 'BV')
+     ON CONFLICT ("tvIdHash") DO NOTHING RETURNING "tvIdHash"`,
+  );
+  await asOwner('DELETE FROM "ConfigDraft"');
+
+  // A login with the authenticator app counts as a step-up for the next 5 minutes.
+  await page.goto('/login');
+  await expect.poll(() => totpStep(Date.now()) >= key.used, { timeout: 35_000, intervals: [1000] }).toBe(true);
+  const step = nextCode(key.secret, key.used);
+  app = { ...key, used: step.step };
+  await page.getByTestId('login-code').fill(step.code);
+  await page.getByTestId('login-code').press('Enter');
+  await expect(page.getByTestId('signed-in')).toHaveText(WORDS.signedInBy('totp'));
+  await page.getByTestId('to-control').click();
+  await expect(page).toHaveURL(/\/control$/);
+  await expect(page.getByTestId('control-live')).toContainText(words.facts.trial);
+  await expect(page.getByTestId('control-no-draft')).toHaveText(words.noDraft);
+
+  await page.getByTestId('control-start-button').click();
+  await expect(page.getByTestId('control-draft-from')).toContainText('Not changed yet.');
+  const lock = page.getByTestId('control-form-lock.add');
+  await lock.getByTestId('control-lock.add-id').fill('bv-lock');
+  await lock.getByTestId('control-lock.add-lockFrom').fill('2027-01-15');
+  await lock.getByTestId('control-lock.add-countries').fill('bv');
+  await lock.getByTestId('control-form-lock.add-save').click();
+  const rules = page.getByTestId('control-lock-rules');
+  await expect(rules.locator('tbody tr')).toHaveCount(1);
+  await expect(rules).toContainText('bv-lock');
+  await expect(rules).toContainText('in BV');
+  // The two TVs seen in the last 14 days, not the one seen 20 days ago.
+  await expect(rules).toContainText(words.about(2));
+  await expect(page.getByTestId('control-draft-from')).toContainText('Changed once');
+  await shot(page, info, '29-control');
+
+  // An announcement with French but no Spanish (step 94h1): the draft keeps the French, and the row names its languages.
+  const kill = page.getByTestId('control-form-kill.add');
+  await kill.getByTestId('control-kill.add-id').fill('walk-news');
+  await kill.getByTestId('control-kill.add-mode').selectOption('notice');
+  await kill.getByTestId('control-kill.add-messageEn').fill('Walk news.');
+  await kill.getByTestId('control-kill.add-messageAr').fill('أخبار الجولة.');
+  await kill.getByTestId('control-kill.add-messageFr').fill('Nouvelles de la visite.');
+  await kill.getByTestId('control-form-kill.add-save').click();
+  await expect(page.getByTestId('control-kill-rules')).toContainText(words.killMessage('notice', 'Walk news.', ['en', 'ar', 'fr']));
+  await expect(page.getByTestId('control-draft-from')).toContainText('Changed 2 times');
+  const [saved] = await ownerRows(`SELECT "doc" AS "doc" FROM "ConfigDraft"`);
+  expect((JSON.parse(String(saved!.doc)) as { kill: unknown[] }).kill).toStrictEqual([
+    { id: 'walk-news', match: {}, mode: 'notice', message: { en: 'Walk news.', ar: 'أخبار الجولة.', fr: 'Nouvelles de la visite.' } },
+  ]);
+
+  // Another tab saves first: this page's form is at an older revision, so its save is refused.
+  await asOwner('UPDATE "ConfigDraft" SET "revision" = "revision" + 1');
+  const grace = page.getByTestId('control-form-grace');
+  await grace.getByTestId('control-grace-days').fill('3');
+  await grace.getByTestId('control-form-grace-save').click();
+  await expect(page.getByTestId('control-form-grace-note')).toContainText(words.reasons.stale);
+  await page.reload();
+  await expect(page.getByTestId('control-grace')).toHaveText(words.graceShown(7));
+
+  await page.getByTestId('control-lock-0-remove-button').click();
+  await expect(page.getByTestId('control-lock-rules')).toHaveCount(0);
+  await page.getByTestId('control-discard-button').click();
+  await expect(page.getByTestId('control-no-draft')).toHaveText(words.noDraft);
+  expect(await ownerRows(`SELECT "action" AS "action", "outcome" AS "outcome" FROM "AdminAudit" WHERE "action" LIKE 'control.%' AND "outcome" <> 'start' ORDER BY "id"`)).toStrictEqual([
+    { action: 'control.start', outcome: 'ok' },
+    { action: 'control.save', outcome: 'ok' },
+    { action: 'control.save', outcome: 'ok' },
+    { action: 'control.save', outcome: 'refused' },
+    { action: 'control.save', outcome: 'ok' },
+    { action: 'control.discard', outcome: 'ok' },
+  ]);
+  expect(problems).toEqual([]);
+});
+
+test('the control room’s publishing: the expiry warning, a rollback drafted from an older release, its diff, its download, and a dev-key file refused (step 94g3)', async ({ page, context }, info) => {
+  if (app === null) throw new Error('the walk test keeps the authenticator app’s key');
+  const key = app;
+  test.setTimeout(90_000);
+  const problems = await watched(page);
+  await behindAccess(context);
+  const words = WORDS.control;
+  // Two releases the dev key signed (the panel runs off Vercel here, so the dev key verifies them):
+  // the live one, newer than the bundled file and 10 days from its expiry, and an older one with a 2-day grace.
+  const expiresAt = Date.now() + 10 * 86_400_000 + 3_600_000;
+  const liveRelease = signed(1, 'dev', { expiresAt });
+  const older = signed(-1, 'dev', { licence: { ...committedDoc.licence, graceDays: 2 } });
+  const releases = async (rows: readonly ReturnType<typeof signed>[]) => {
+    const client = new pg.Client({ connectionString: mainOwnerUrl(), connectionTimeoutMillis: 5000 });
+    await client.connect();
+    try {
+      await client.query(`DELETE FROM "ConfigRelease" WHERE "keyId" = $1`, [DEV_KEY]);
+      for (const row of rows) await client.query(`INSERT INTO "ConfigRelease" ("id", "doc", "sig", "issuedAt", "expiresAt", "keyId") VALUES ($1, $2, $3, $4, $5, $6)`, [row.id, row.doc, row.sig, row.issuedAt, row.expiresAt, row.keyId]);
+    } finally {
+      await client.end();
+    }
+  };
+  await releases([liveRelease, older]);
+  await asOwner('DELETE FROM "ConfigDraft"');
+
+  try {
+    await page.goto('/login');
+    await expect.poll(() => totpStep(Date.now()) >= key.used, { timeout: 35_000, intervals: [1000] }).toBe(true);
+    const step = nextCode(key.secret, key.used);
+    app = { ...key, used: step.step };
+    await page.getByTestId('login-code').fill(step.code);
+    await page.getByTestId('login-code').press('Enter');
+    await expect(page.getByTestId('signed-in')).toHaveText(WORDS.signedInBy('totp'));
+    await page.goto('/control');
+    await expect(page.getByTestId('control-live')).toContainText(words.source(liveRelease.id));
+    // Under 30 days left: the warning, in the alert colour.
+    await expect(page.getByTestId('control-expiry')).toHaveText(words.expiry(new Date(expiresAt).toISOString().slice(0, 16).replace('T', ' ') + ' UTC', 10, false));
+    await expect(page.getByTestId('control-expiry')).toHaveCSS('color', 'rgb(179, 38, 30)');
+
+    // The earlier configs: the older release, then the bundled file (the live release is not listed).
+    const history = page.getByTestId('control-history-rows');
+    await expect(history.locator('tbody tr')).toHaveCount(2);
+    await expect(history.locator('tbody tr').nth(0)).toContainText(words.releaseName(older.id));
+    await expect(history.locator('tbody tr').nth(0)).toContainText(words.changeCount(1));
+    await expect(history.locator('tbody tr').nth(1)).toContainText(words.bundledName);
+    // Nothing to sign yet, but a signed file can be uploaded.
+    await expect(page.getByTestId('control-download')).toHaveCount(0);
+    await page.getByTestId('control-upload-button').click();
+    await expect(page.getByTestId('control-upload-note')).toHaveText(words.noFile);
+
+    await page.getByTestId('control-rollback-0-button').click();
+    await expect(page.getByTestId('control-draft-from')).toContainText(`release ${older.id}`);
+    // A draft exists: no more rollbacks until it is discarded.
+    await expect(page.getByTestId('control-rollback-0')).toHaveCount(0);
+    const diff = page.getByTestId('control-diff');
+    await expect(diff.locator('tbody tr')).toHaveCount(1);
+    await expect(diff.locator('tbody tr').nth(0).locator('td')).toHaveText(['licence.graceDays', words.changes.changed, '7', '2']);
+    await shot(page, info, '30-control-publish');
+
+    // The download: the draft at the revision shown, as the signer reads it.
+    const draftRow = await ownerRows('SELECT "id" AS "id" FROM "ConfigDraft"');
+    const href = `/control/draft?id=${String(draftRow[0]?.id)}&revision=0`;
+    await expect(page.getByTestId('control-download')).toHaveAttribute('href', href);
+    await expect(page.getByTestId('control-download')).toHaveAttribute('download', 'lablo-draft-0.json');
+    await expect(page.getByTestId('control-download')).toHaveText('Download the draft (not changed yet)');
+    const answer = await page.request.get(href);
+    expect(answer.status()).toBe(200);
+    expect(answer.headers()['content-disposition']).toBe('attachment; filename="lablo-draft-0.json"');
+    const draft = JSON.parse(await answer.text()) as { licence: { graceDays: number }; issuedAt?: number };
+    expect(draft.licence.graceDays).toBe(2);
+    expect(draft.issuedAt).toBeUndefined();
+    await expect(page.getByTestId('control-sign-help')).toContainText('pnpm sign-config sign --in lablo-draft-0.json --days 365');
+
+    // Signed with the dev key, not the production one: refused, and nothing is stored.
+    const devSigned = signed(2, 'dev', draft);
+    await page.getByTestId('control-upload-file').setInputFiles({ name: 'lablo-draft-0.signed.json', mimeType: 'application/json', buffer: Buffer.from(devSigned.file) });
+    await page.getByTestId('control-upload-button').click();
+    await expect(page.getByTestId('control-upload-note')).toHaveText(words.uploadRefusals['dev-key']);
+    expect(await mainRows(`SELECT count(*)::int AS "n" FROM "ConfigRelease"`)).toStrictEqual([{ n: 2 }]);
+
+    await page.getByTestId('control-discard-button').click();
+    await expect(page.getByTestId('control-no-draft')).toHaveText(words.noDraft);
+    expect(await ownerRows(`SELECT "action" AS "action", "outcome" AS "outcome", "after" AS "after" FROM "AdminAudit" WHERE "action" IN ('control.rollback', 'control.upload') AND "outcome" <> 'start' ORDER BY "id"`)).toStrictEqual([
+      { action: 'control.rollback', outcome: 'ok', after: { baseId: older.id, revision: 0 } },
+      { action: 'control.upload', outcome: 'refused', after: { refusal: 'dev-key' } },
+    ]);
+    expect(problems).toEqual([]);
+  } finally {
+    // The bundled file is the live config again for the steps after this one.
+    await releases([]);
+  }
+});
+
+test('the takedown register: a notice recorded once its host is blocked in the draft, a kill rule that isn’t there refused (step 94g4)', async ({ page, context }, info) => {
+  if (app === null) throw new Error('the walk test keeps the authenticator app’s key');
+  const key = app;
+  test.setTimeout(90_000);
+  const problems = await watched(page);
+  await behindAccess(context);
+  const words = WORDS.takedowns;
+  await asOwner('DELETE FROM "ConfigDraft"');
+  await mainRows('DELETE FROM "Takedown"');
+  try {
+    await page.goto('/login');
+    await expect.poll(() => totpStep(Date.now()) >= key.used, { timeout: 35_000, intervals: [1000] }).toBe(true);
+    const step = nextCode(key.secret, key.used);
+    app = { ...key, used: step.step };
+    await page.getByTestId('login-code').fill(step.code);
+    await page.getByTestId('login-code').press('Enter');
+    await expect(page.getByTestId('signed-in')).toHaveText(WORDS.signedInBy('totp'));
+    // The host blocked in a draft first: the register links to it.
+    await page.goto('/control');
+    await page.getByTestId('control-start-button').click();
+    const block = page.getByTestId('control-form-block');
+    await block.getByTestId('control-block-hosts').fill('nw.example.net');
+    await block.getByTestId('control-form-block-save').click();
+    await expect(page.getByTestId('control-blocked')).toHaveText(WORDS.control.blocklist(1));
+
+    await page.getByTestId('to-takedowns').click();
+    await expect(page).toHaveURL(/\/takedowns$/);
+    await expect(page.getByTestId('takedowns-none')).toHaveText(words.none);
+    const form = page.getByTestId('takedown-form');
+    await form.getByTestId('takedown-host').fill('NW.Example.net');
+    await form.getByTestId('takedown-requester').fill('Northwind Rights Agency');
+    await form.getByTestId('takedown-reference').fill('NW-2026-0042');
+    await form.getByTestId('takedown-receivedOn').fill('2026-12-12');
+    await form.getByTestId('takedown-action').selectOption('blocklist');
+    await form.getByTestId('takedown-record').click();
+    await expect(page.getByTestId('takedown-note')).toHaveText(words.recorded);
+    const rows = page.getByTestId('takedowns').locator('tbody tr');
+    await expect(rows).toHaveCount(1);
+    await expect(rows.nth(0).locator('td').nth(0)).toHaveText('2026-12-12');
+    await expect(rows.nth(0).locator('td').nth(1)).toHaveText('nw.example.net');
+    await expect(rows.nth(0).locator('td').nth(4)).toHaveText(words.actions.blocklist ?? '');
+    await expect(rows.nth(0).locator('td').nth(6)).toHaveText(words.states.draft ?? '');
+    await expect(page.getByTestId('takedowns-count')).toHaveText(words.count(1, 1));
+    // The form was cleared: a kill rule the draft doesn't hold is refused, and nothing is stored.
+    await expect(form.getByTestId('takedown-host')).toHaveValue('');
+    await form.getByTestId('takedown-host').fill('nw.example.net');
+    await form.getByTestId('takedown-requester').fill('Northwind Rights Agency');
+    await form.getByTestId('takedown-reference').fill('NW-2026-0043');
+    await form.getByTestId('takedown-receivedOn').fill('2026-12-12');
+    await form.getByTestId('takedown-action').selectOption('kill');
+    await form.getByTestId('takedown-ruleId').fill('nw-missing');
+    await form.getByTestId('takedown-record').click();
+    await expect(page.getByTestId('takedown-note')).toHaveText(words.notLinked('kill'));
+    await expect(rows).toHaveCount(1);
+    await shot(page, info, '31-takedowns');
+    expect(await mainRows(`SELECT "host" AS "host", "action" AS "action", "ruleId" AS "ruleId" FROM "Takedown"`)).toStrictEqual([{ host: 'nw.example.net', action: 'blocklist', ruleId: null }]);
+    expect(await ownerRows(`SELECT "outcome" AS "outcome", "after" AS "after" FROM "AdminAudit" WHERE "action" = 'takedown.add' AND "outcome" <> 'start' ORDER BY "id"`)).toStrictEqual([
+      { outcome: 'ok', after: { action: 'blocklist', ruleId: null, receivedOn: '2026-12-12' } },
+      { outcome: 'refused', after: { reason: 'not-linked' } },
+    ]);
+    expect(problems).toEqual([]);
+  } finally {
+    await asOwner('DELETE FROM "ConfigDraft"');
+    await mainRows('DELETE FROM "Takedown"');
+  }
+});
+
+test('the release tracker: a version’s store status set and moved on, its TVs counted, and “Set as minimum” filling the control room’s form in (step 94h2)', async ({ page, context }, info) => {
+  if (app === null) throw new Error('the walk test keeps the authenticator app’s key');
+  const key = app;
+  test.setTimeout(90_000);
+  const problems = await watched(page);
+  await behindAccess(context);
+  const words = WORDS.releases;
+  // Two LG TVs on 0.0.98 that checked in this week.
+  const tv = (n: number) => `walk-rel${n}${'r'.repeat(34)}`;
+  const day = (ago: number) => new Date(Date.now() - ago * 86_400_000).toISOString();
+  await mainRows(
+    `INSERT INTO "Trial" ("tvIdHash", "secretHash", "platform", "firstSeen", "lastCheckAt", "lastAppVersion", "country") VALUES ('${tv(1)}', 's', 'webos', '${day(30)}', '${day(0)}', '0.0.98', 'BV'), ('${tv(2)}', 's', 'webos', '${day(30)}', '${day(2)}', '0.0.98', 'BV')
+     ON CONFLICT ("tvIdHash") DO NOTHING RETURNING "tvIdHash"`,
+  );
+  await asOwner('DELETE FROM "ConfigDraft"');
+  await asOwner('DELETE FROM "StoreSubmission"');
+  try {
+    await page.goto('/login');
+    await expect.poll(() => totpStep(Date.now()) >= key.used, { timeout: 35_000, intervals: [1000] }).toBe(true);
+    const step = nextCode(key.secret, key.used);
+    app = { ...key, used: step.step };
+    await page.getByTestId('login-code').fill(step.code);
+    await page.getByTestId('login-code').press('Enter');
+    await expect(page.getByTestId('signed-in')).toHaveText(WORDS.signedInBy('totp'));
+    await page.getByTestId('to-releases').click();
+    await expect(page).toHaveURL(/\/releases$/);
+    const lg = page.getByTestId('releases-webos-rows').locator('tbody tr');
+    // A version's row: its first cell is the version, then " (below the minimum)" when it is.
+    const versionRow = (version: string) => lg.filter({ has: page.locator('td:first-child', { hasText: new RegExp(`^${version.replaceAll('.', '\\.')}( |$)`) }) });
+    await expect(versionRow('0.0.98').locator('td').nth(1)).toHaveText('2');
+
+    // A new version submitted to LG, then approved: one row, moved on.
+    const form = page.getByTestId('release-form');
+    for (const [state, note] of [
+      ['submitted', 'LG ref 4471'],
+      ['approved', ''],
+    ] as const) {
+      await form.getByTestId('release-platform').selectOption('webos');
+      await form.getByTestId('release-version').fill('0.0.99');
+      await form.getByTestId('release-status').selectOption(state);
+      await form.getByTestId('release-note').fill(note);
+      await form.getByTestId('release-save').click();
+      await expect(page.getByTestId('release-form-note')).toHaveText(words.saved);
+      await expect(versionRow('0.0.99').locator('td').nth(5)).toHaveText(words.statuses[state] ?? '');
+    }
+    await expect(versionRow('0.0.99')).toHaveCount(1);
+    await expect(versionRow('0.0.99').locator('td').nth(1)).toHaveText('0');
+    await expect(versionRow('0.0.99').locator('td').nth(6)).toHaveText('—');
+    // A version that isn't one is refused, and nothing is stored.
+    await form.getByTestId('release-version').fill('1.2');
+    await form.getByTestId('release-save').click();
+    await expect(page.getByTestId('release-form-note')).toHaveText(words.bad(words.fields.version ?? ''));
+    await shot(page, info, '32-releases');
+
+    // "Set as minimum" opens the control room with the forced-update form filled in; saved into a new draft.
+    await versionRow('0.0.98').getByText(words.setMinimum).click();
+    await expect(page).toHaveURL(/\/control\?minPlatform=webos&minVersion=0\.0\.98#control-min-version$/);
+    await page.getByTestId('control-start-button').click();
+    await expect(page.getByTestId('control-min-version-from')).toHaveText(WORDS.control.minVersionFrom);
+    const min = page.getByTestId('control-form-minVersion');
+    await expect(min.getByTestId('control-minVersion-forPlatform')).toHaveValue('webos');
+    await expect(min.getByTestId('control-minVersion-version')).toHaveValue('0.0.98');
+    await min.getByTestId('control-form-minVersion-save').click();
+    await expect(page.getByTestId('control-draft-from')).toContainText('Changed once');
+    await expect(page.getByTestId('control-min-version-rows').locator('tbody tr').nth(1).locator('td').nth(1)).toHaveText('0.0.98');
+
+    expect(await ownerRows(`SELECT "platform" AS "platform", "version" AS "version", "status" AS "status", "note" AS "note" FROM "StoreSubmission"`)).toStrictEqual([{ platform: 'webos', version: '0.0.99', status: 'approved', note: '' }]);
+    expect(await ownerRows(`SELECT "target" AS "target", "before" AS "before", "after" AS "after" FROM "AdminAudit" WHERE "action" = 'release.status' AND "outcome" <> 'start' ORDER BY "id"`)).toStrictEqual([
+      { target: 'webos 0.0.99', before: null, after: { status: 'submitted' } },
+      { target: 'webos 0.0.99', before: { status: 'submitted' }, after: { status: 'approved' } },
+    ]);
+    expect(problems).toEqual([]);
+  } finally {
+    await asOwner('DELETE FROM "ConfigDraft"');
+    await asOwner('DELETE FROM "StoreSubmission"');
+  }
+});
+
+test('the website notice: one set now in two languages, a later one ending it at its start, an English left out refused, both ended (step 94h3)', async ({ page, context }, info) => {
+  if (app === null) throw new Error('the walk test keeps the authenticator app’s key');
+  const key = app;
+  test.setTimeout(90_000);
+  const problems = await watched(page);
+  await behindAccess(context);
+  const words = WORDS.notice;
+  const en = 'The store pages are being updated tonight.';
+  const ar = 'صفحات المتجر قيد التحديث الليلة.';
+  await mainRows('DELETE FROM "SiteNotice"');
+  try {
+    await page.goto('/login');
+    await expect.poll(() => totpStep(Date.now()) >= key.used, { timeout: 35_000, intervals: [1000] }).toBe(true);
+    const step = nextCode(key.secret, key.used);
+    app = { ...key, used: step.step };
+    await page.getByTestId('login-code').fill(step.code);
+    await page.getByTestId('login-code').press('Enter');
+    await expect(page.getByTestId('signed-in')).toHaveText(WORDS.signedInBy('totp'));
+    await page.getByTestId('to-notice').click();
+    await expect(page).toHaveURL(/\/notice$/);
+    await expect(page.getByTestId('notice-none')).toHaveText(words.none);
+
+    // One now, until ended, in English and Arabic.
+    const form = page.getByTestId('notice-form');
+    await form.getByTestId('notice-en').fill(en);
+    await form.getByTestId('notice-ar').fill(ar);
+    await form.getByTestId('notice-set').click();
+    await expect(page.getByTestId('notice-note')).toHaveText(words.saved);
+    const rows = page.getByTestId('notices').locator('tbody tr');
+    await expect(rows).toHaveCount(1);
+    await expect(rows.nth(0).locator('td').nth(1)).toHaveText('en, ar');
+    await expect(rows.nth(0).locator('td').nth(3)).toHaveText(words.untilEnded);
+    await expect(rows.nth(0).locator('td').nth(4)).toHaveText(words.states.live ?? '');
+    await expect(rows.nth(0).getByTestId('notice-text-ar')).toHaveAttribute('dir', 'rtl');
+    await expect(rows.nth(0).getByTestId('notice-text-ar')).toHaveText(ar);
+
+    // English left out: refused, nothing stored.
+    await form.getByTestId('notice-fr').fill('Seulement en français.');
+    await form.getByTestId('notice-set').click();
+    await expect(page.getByTestId('notice-note')).toHaveText(words.bad(words.fields.en ?? ''));
+    await expect(rows).toHaveCount(1);
+
+    // A later one, in French too: the first now ends at its start.
+    await form.getByTestId('notice-en').fill('Maintenance on 1 January.');
+    await form.getByTestId('notice-startsAt').fill('2030-01-01T10:00');
+    await form.getByTestId('notice-endsAt').fill('2030-01-01T12:00');
+    await form.getByTestId('notice-set').click();
+    await expect(page.getByTestId('notice-note')).toHaveText(words.saved);
+    await expect(rows).toHaveCount(2);
+    await expect(rows.nth(0).locator('td').nth(2)).toHaveText('2030-01-01 10:00 Cairo');
+    await expect(rows.nth(0).locator('td').nth(4)).toHaveText(words.states.scheduled ?? '');
+    await expect(rows.nth(1).locator('td').nth(3)).toHaveText('2030-01-01 10:00 Cairo');
+    await shot(page, info, '33-notice');
+
+    // Ending the scheduled one cancels it; ending the live one ends it now.
+    await rows.nth(0).getByTestId('notice-end').click();
+    await expect(rows.nth(0).locator('td').nth(4)).toHaveText(words.states.cancelled ?? '');
+    await rows.nth(1).getByTestId('notice-end').click();
+    await expect(rows.nth(1).locator('td').nth(4)).toHaveText(words.states.ended ?? '');
+    await expect(page.getByTestId('notice-end')).toHaveCount(0);
+
+    expect(await mainRows(`SELECT "en" AS "en", "ar" AS "ar", "fr" AS "fr", "es" AS "es" FROM "SiteNotice" ORDER BY "startsAt"`)).toStrictEqual([
+      { en, ar, fr: null, es: null },
+      { en: 'Maintenance on 1 January.', ar: null, fr: 'Seulement en français.', es: null },
+    ]);
+    const audit = await ownerRows(`SELECT "action" AS "action", "outcome" AS "outcome", "before" AS "before", "after" AS "after" FROM "AdminAudit" WHERE "action" LIKE 'notice.%' AND "outcome" <> 'start' ORDER BY "id"`);
+    expect(audit.map((row) => `${String(row.action)} ${String(row.outcome)}`)).toStrictEqual(['notice.set ok', 'notice.set ok', 'notice.end ok', 'notice.end ok']);
+    expect((audit[1]?.before as { langs?: unknown }).langs).toStrictEqual(['en', 'fr']);
+    // The audit keeps no text.
+    expect(JSON.stringify(audit)).not.toMatch(/store|Maintenance|français|صفحات/);
+    expect(problems).toEqual([]);
+  } finally {
+    await mainRows('DELETE FROM "SiteNotice"');
+  }
+});
+
+test('the security page’s sessions and sign-in history with this session named by its tag, and the links hub (step 94h4)', async ({ page, context }, info) => {
+  if (app === null) throw new Error('the walk test keeps the authenticator app’s key');
+  const key = app;
+  test.setTimeout(90_000);
+  const problems = await watched(page);
+  await behindAccess(context);
+  const words = WORDS.security;
+  await page.goto('/login');
+  await expect.poll(() => totpStep(Date.now()) >= key.used, { timeout: 35_000, intervals: [1000] }).toBe(true);
+  const step = nextCode(key.secret, key.used);
+  app = { ...key, used: step.step };
+  await page.getByTestId('login-code').fill(step.code);
+  await page.getByTestId('login-code').press('Enter');
+  await expect(page.getByTestId('signed-in')).toHaveText(WORDS.signedInBy('totp'));
+  await page.getByTestId('to-security').click();
+  await expect(page).toHaveURL(/\/security$/);
+
+  // This session is the newest, by the app's code, and the only one named as this one.
+  const sessions = page.getByTestId('sessions').locator('tbody tr');
+  await expect(sessions.nth(0).locator('td').nth(1)).toHaveText(words.factors.totp ?? '');
+  await expect(sessions.nth(0).locator('td').nth(5)).toHaveText(words.thisSession);
+  await expect(page.getByTestId('sessions').getByText(words.thisSession, { exact: true })).toHaveCount(1);
+  // The walk's earlier sessions are listed too, each signed out, idle or still open.
+  expect(await sessions.count()).toBeGreaterThan(1);
+  const tag = (await sessions.nth(0).locator('td').nth(0).textContent()) ?? '';
+  expect(tag).toMatch(/^[0-9a-f]{6}$/);
+  const [newest] = await ownerRows('SELECT "tokenHash" AS "hash" FROM "AdminSession" ORDER BY "createdAt" DESC LIMIT 1');
+  const hash = String(newest?.hash);
+  expect(hash.startsWith(tag)).toBe(true);
+  expect(await page.content()).not.toContain(hash);
+
+  // The history's newest row is this sign-in, with the same tag.
+  const history = page.getByTestId('history').locator('tbody tr');
+  await expect(history.nth(0).locator('td').nth(1)).toHaveText(words.actions.login ?? '');
+  await expect(history.nth(0).locator('td').nth(2)).toHaveText(words.factors.totp ?? '');
+  await expect(history.nth(0).locator('td').nth(3)).toHaveText('OK');
+  await expect(history.nth(0).locator('td').nth(4)).toHaveText(tag);
+  await shot(page, info, '34-security');
+
+  // The links hub: every console, opening in a new tab without the panel's address.
+  await page.getByRole('link', { name: words.back }).click();
+  await page.getByTestId('to-links').click();
+  await expect(page).toHaveURL(/\/links$/);
+  const links = page.getByTestId('links').locator('tbody tr a');
+  await expect(links).toHaveCount(CONSOLE_LINKS.length);
+  for (const [index, link] of CONSOLE_LINKS.entries()) {
+    await expect(links.nth(index)).toHaveText(link.name);
+    await expect(links.nth(index)).toHaveAttribute('href', link.url);
+    await expect(links.nth(index)).toHaveAttribute('target', '_blank');
+    await expect(links.nth(index)).toHaveAttribute('rel', 'noopener noreferrer');
+  }
+  await shot(page, info, '35-links');
+  expect(problems).toEqual([]);
+});
+
+test('the settings page: the panel’s names set or not, the website’s as its daily job noted them, the switches, the zone; never a value (step 94h5a); the zone and week start set (step 94h5b)', async ({ page, context }, info) => {
+  if (app === null) throw new Error('the walk test keeps the authenticator app’s key');
+  const key = app;
+  test.setTimeout(90_000);
+  const problems = await watched(page);
+  await behindAccess(context);
+  const words = WORDS.settings;
+  // The home test's daily run (step 94f3) now notes four of the website's names; the rest are not noted (an older release's run).
+  const env = { CRON_SECRET: true, LABLO_WEB_PRICES: true, LABLO_STORE_TIZEN: true, LABLO_STORE_WEBOS: false };
+  const [daily] = await mainRows(`UPDATE "JobRun" SET "counts" = "counts" || '${JSON.stringify({ env })}'::jsonb WHERE "name" = 'daily' RETURNING "startedAt" AS "at"`);
+  expect(daily).toBeDefined();
+  const [book] = await mainRows(`SELECT count(*)::int AS "web" FROM "PriceBook" WHERE "channel" = 'web'`);
+  try {
+    await page.goto('/login');
+    await expect.poll(() => totpStep(Date.now()) >= key.used, { timeout: 35_000, intervals: [1000] }).toBe(true);
+    const step = nextCode(key.secret, key.used);
+    app = { ...key, used: step.step };
+    await page.getByTestId('login-code').fill(step.code);
+    await page.getByTestId('login-code').press('Enter');
+    await expect(page.getByTestId('signed-in')).toHaveText(WORDS.signedInBy('totp'));
+    await page.getByTestId('to-settings').click();
+    await expect(page).toHaveURL(/\/settings$/);
+
+    // The panel's own names: the sign-in's first, set (the panel would not open otherwise).
+    const panel = page.getByTestId('settings-panel').locator('tbody tr');
+    await expect(panel.nth(0).locator('td')).toHaveText(['LABLO_ACCESS_TEAM', words.groups.signIn ?? '', words.set(true)]);
+    await expect(panel.filter({ hasText: 'ADMIN_DATABASE_URL' }).locator('td').nth(2)).toHaveText(words.set(true));
+    expect(await panel.count()).toBeGreaterThan(14);
+    await expect(page.getByTestId('settings-forbidden')).toContainText('LABLO_LICENCE_KEY, PAYMENTWALL_PROJECT_KEY');
+
+    // The website's names, as noted: set, not set, or not noted.
+    const site = page.getByTestId('settings-site').locator('tbody tr');
+    await expect(site.filter({ hasText: 'CRON_SECRET' }).locator('td').nth(1)).toHaveText(words.set(true));
+    await expect(site.filter({ hasText: 'LABLO_STORE_WEBOS' }).locator('td').nth(1)).toHaveText(words.set(false));
+    await expect(site.filter({ hasText: 'RESEND_API_KEY' }).locator('td').nth(1)).toHaveText(words.set(null));
+
+    // The switches: the sale follows the price book once it has a website price (the prices test adds some).
+    const switches = page.getByTestId('settings-switches').locator('tbody tr');
+    await expect(switches.nth(0).locator('td').nth(1)).toHaveText((Number(book?.web) > 0 ? words.saleState.book : words.saleState.on) ?? '');
+    await expect(switches.nth(1).locator('td').nth(1)).toHaveText(words.storeState.on ?? '');
+    await expect(switches.nth(2).locator('td').nth(1)).toHaveText(words.storeState.off ?? '');
+    await expect(page.getByTestId('settings-zone')).toHaveText(words.zone('Africa/Cairo', 0));
+
+    // Never a value: no database address, key or topic is on the page.
+    expect(await page.content()).not.toMatch(/postgres(?:ql)?:\/\/|ntfy\.sh\/|re_[A-Za-z0-9]{8}/);
+    await shot(page, info, '36-settings');
+
+    // The zone and week start (step 94h5b; the authenticator sign-in is the step-up): a wrong zone is refused, then Dubai and Monday saved.
+    await expect(page.getByTestId('settings-zone-name')).toHaveValue('Africa/Cairo');
+    await expect(page.getByTestId('settings-week-start')).toHaveValue('sunday');
+    await page.getByTestId('settings-zone-name').fill('Mars/Olympus');
+    await page.getByTestId('settings-zone-save').click();
+    await expect(page.getByTestId('settings-zone-note')).toHaveText(words.zoneBad(words.zoneFields.zone ?? ''));
+    await page.getByTestId('settings-zone-name').fill('asia/dubai');
+    await page.getByTestId('settings-week-start').selectOption('monday');
+    await page.getByTestId('settings-zone-save').click();
+    await expect(page.getByTestId('settings-zone-note')).toHaveText(words.zoneSaved);
+    await expect(page.getByTestId('settings-zone')).toHaveText(words.zone('Asia/Dubai', 1));
+    await expect(page.getByTestId('settings-zone-name')).toHaveValue('Asia/Dubai');
+    await shot(page, info, '37-settings-zone');
+    const [audit] = await ownerRows(`SELECT "after" AS "after" FROM "AdminAudit" WHERE "action" = 'settings.reports' AND "outcome" = 'ok' ORDER BY "id" DESC LIMIT 1`);
+    expect(audit?.after).toStrictEqual({ zone: 'Asia/Dubai', weekStart: 'monday' });
+
+    // The home's today and yesterday are Dubai days; the sales weeks start on Monday (still Cairo days).
+    await page.goto('/');
+    await expect(page.getByRole('heading', { name: WORDS.home.daysHeading('Asia/Dubai') })).toBeVisible();
+    await page.goto('/sales');
+    await expect(page.getByTestId('sales-period').locator('option:checked')).toHaveText(WORDS.sales.periodLabel('week', 1));
+    const from = await page.getByTestId('sales-from').inputValue();
+    expect(new Date(`${from}T00:00:00Z`).getUTCDay(), from).toBe(1);
+    await page.goto('/app-health');
+    await expect(page.getByTestId('health-period').locator('option:checked')).toHaveText(WORDS.sales.periodLabel('week', 1));
+
+    // Back to Cairo and Sunday through the form.
+    await page.goto('/settings');
+    await page.getByTestId('settings-zone-name').fill('Africa/Cairo');
+    await page.getByTestId('settings-week-start').selectOption('sunday');
+    await page.getByTestId('settings-zone-save').click();
+    await expect(page.getByTestId('settings-zone')).toHaveText(words.zone('Africa/Cairo', 0));
+    expect(problems).toEqual([]);
+  } finally {
+    await mainRows(`UPDATE "JobRun" SET "counts" = "counts" - 'env' WHERE "name" = 'daily' RETURNING "name"`);
+    await asOwner('DELETE FROM "AdminSetting"');
+  }
 });

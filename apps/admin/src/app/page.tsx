@@ -132,7 +132,7 @@ async function Facts() {
       <Health facts={facts} />
       <h2>{words.countdownHeading}</h2>
       <Countdown facts={facts} />
-      <h2>{words.daysHeading}</h2>
+      <h2>{words.daysHeading(view.zone)}</h2>
       <DeskTable testId="home-days" columns={words.dayColumns} rows={[totalsRow(words.todayRow(facts.today), facts.totals.today), totalsRow(words.yesterdayRow(facts.yesterday), facts.totals.yesterday)]} />
       <h2>{words.redHeading}</h2>
       <p>{words.redHelp}</p>
@@ -204,6 +204,31 @@ export default async function Home() {
       <p>
         <a href="/vat" data-testid="to-vat">
           {WORDS.toVat}
+        </a>
+      </p>
+      <p>
+        <a href="/control" data-testid="to-control">
+          {WORDS.toControl}
+        </a>
+      </p>
+      <p>
+        <a href="/releases" data-testid="to-releases">
+          {WORDS.toReleases}
+        </a>
+      </p>
+      <p>
+        <a href="/notice" data-testid="to-notice">
+          {WORDS.toNotice}
+        </a>
+      </p>
+      <p>
+        <a href="/links" data-testid="to-links">
+          {WORDS.toLinks}
+        </a>
+      </p>
+      <p>
+        <a href="/settings" data-testid="to-settings">
+          {WORDS.toSettings}
         </a>
       </p>
       <DeskSearch />

@@ -24,6 +24,7 @@ import { MailRefusal } from '../src/server/resend-sender';
 import type { SaleDeps } from '../src/server/sale';
 import { createOrder, ORDER_UNPAID_KEPT_MS, saleRoute, salePricesFrom } from '../src/server/sale';
 import { sealCode } from '../src/server/seal';
+import { envPresent, SITE_ENV } from '../src/server/site-env';
 import type { PaymentwallSetup } from '../src/server/stores/paymentwall';
 import { storeRefHash } from '../src/server/stores/products';
 import type { SamsungCheckout } from '../src/server/stores/samsung-dpi';
@@ -106,6 +107,8 @@ const dailyDeps = (changes: Partial<DailyDeps> = {}): DailyDeps => ({
   blobs: () => store,
   // Asked only for a Samsung licence to read again (step 94f6c).
   samsung: noSamsung,
+  // The names noted for the panel (step 94h5a): none set, whatever the test process's own env holds.
+  env: {},
   ...changes,
 });
 const run = (changes: Partial<DailyDeps> = {}, limits?: DailyLimits): Promise<DailyCounts> => dailyJob(dailyDeps(changes), ORIGIN, limits);
@@ -135,6 +138,7 @@ function counts(changes: Partial<DailyCounts> = {}): DailyCounts {
     samsung: { read: 0, cancelled: 0, missing: 0, left: 0 },
     // The daily totals (step 94f2): how many days depends on the days earlier tests wrote; every day due is reached.
     stats: expect.objectContaining({ left: 0, snapshots: true }) as DailyCounts['stats'],
+    env: envPresent({}),
     ...changes,
   };
 }
@@ -403,6 +407,18 @@ describe('the code mails still due', () => {
     const { licence: _gone, ...bare } = doc;
     expect(dailyConfig({ ...bundledConfig(), doc: bare }).tokenKeys).toBeNull();
     expect((await client.jobRun.findUniqueOrThrow({ where: { name: 'daily' } })).counts).toMatchObject({ services: down, config: { source: 'release', releaseId: 'rel-1' } });
+  });
+
+  it('notes which of the site’s env names are set, never a value: the panel can’t read them (step 94h5a)', async () => {
+    const value = 'value-that-must-stay-here-1234567890';
+    const env = { CRON_SECRET: value, LABLO_WEB_PRICES: '', LABLO_STORE_TIZEN: `https://${value}.example`, NOT_A_SITE_NAME: value };
+    const got = await run({ env });
+    const expected = Object.fromEntries(SITE_ENV.map((name) => [name, name === 'CRON_SECRET' || name === 'LABLO_STORE_TIZEN']));
+    expect(got.env).toStrictEqual(expected);
+    const stored = (await client.jobRun.findUniqueOrThrow({ where: { name: 'daily' } })).counts;
+    expect(stored).toMatchObject({ env: expected });
+    expect(JSON.stringify(stored)).not.toContain(value);
+    expect(JSON.stringify(stored)).not.toContain('NOT_A_SITE_NAME');
   });
 
   it('goes on after any other refusal: a rate refusal, a refused mail or a provider down stops nothing', async () => {

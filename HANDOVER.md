@@ -1,50 +1,27 @@
-# Lablo IPTV: relay leg 539 opening prompt (written 2026-12-13 by leg 538)
+# Lablo IPTV: relay leg 591 opening prompt (written 2026-12-14 by leg 590)
 
 You are the next leg of relay run `iptv-20261101-214120`.
 - Worktree: `D:/Claude Code PlayGround/IPTV-relay-20261101-214120` (`<wt>`).
 - Branch: `relay/iptv-20261101-214120`. Repo: `Omarmarei/test-project`, **private** (no PR open).
-- Lablo is a content-free IPTV player for Samsung and LG TVs. Phase 2 builds 1.1 ([docs/PLAN-2.md](docs/PLAN-2.md)).
 - Omar's waiting items: `D:/Claude Code PlayGround/Lablo-docs/omar-checklist.md`, section 2.
 
 ## Git state to expect
-- HEAD = this handover's commit on top of `0d12298e` (plan: PR #32 merged, 94g split) → `77efc897` (PR #32's merge commit = `origin/main`). `0d12298e` and the handover commit are **not pushed yet**: push them with your own work. Lablo-docs at `52c46c5`, pushed.
-- **PR #32 (PR B, 94f2-94f6) is merged.** Both production migrations ran in leg 538 and were checked by query. The watcher's `pr.json` still says "failed", because leg 538 merged by hand; ignore it.
+- HEAD = this handover's commit → `219ac3c6` (96l3 parked) → `7b024392` (96l2 parked) → `f3e68f8f` (16 progress rows archived; RELAY.md under 400 KB) → `743ec2bf` → … → `a0dcbdaa` (Vercel main only, **pushed**) … → `ada1948a` (PR #33's merge = `origin/main`). Only `a0dcbdaa` and earlier are on origin. **Tree clean** (the parked work reversed with `git apply -R`).
+- Parked patches in `C:/Users/Omarm/.claude/relay/iptv-20261101-214120/`: `96a` … `96l`, each over the one before; cumulative `96ab` … `96abcdefghijkl`. **96j and 96k are whole; 96l has 96l1–96l3 of four parts** (`96l.patch` 28 files; `96abcdefghijkl.patch` 366 files). Copies in `<wt>/artifacts/590/` with `park.sh` (base `96abcdefghijk`, outputs `96l`/`96abcdefghijkl`; run with `OUT=<job tmp>`), `mutants.py` (96l2, 12/12) and `mutants-l3.py` (96l3, 9/9).
+- 96g5 (Samsung smoke `[needs TV]`) is still waiting. Each 96 step stays unticked until its own PR merges. The watcher's `pr.json` still says "PR #33 failed": ignore it.
 
-## First: get lablo.net deployed (DoD 4 for PR B)
-- Vercel refused the site's production deploy of `77efc897`: "Deployment rate limited — retry in 24 hours" (Hobby's 100 a day). The panel deployed fine. lablo.net still runs PR #31's code (health 200).
-- The next merge to `main` deploys the site. So once you have commits, push them as a small PR the project's way: scan, flip public, `gh pr create`, `relay.py pr ... --min-checks 20 --private-after --deploy-status --health-url https://lablo.net/v1/health`.
-- A docs-only PR is fine and runs only lint and unit.
-- **If its Vercel checks fail with "rate limited" while every CI job is green:**
-  - The watcher calls it red. Merge it yourself: `gh pr merge <N> --merge`, then make the repo private if the watcher hasn't.
-  - Then read `gh api repos/Omarmarei/test-project/commits/<merge>/statuses`. `Vercel – lablo` must reach success. If it is refused again, the limit hasn't freed: say so in the handover and try with the next PR.
-- **Live check once the site deploys:**
-  - `/v1/cron/daily` without the secret is refused.
-  - After 06:00 UTC, a read-only query shows `DailyStat` rows and `JobRun` `daily`. The first run also sends last week's digest.
-  - Whether `LABLO_ALERT_NTFY_URL` is set on Vercel can't be read without a Vercel login. Omar's production.env holds an ntfy topic URL.
+## Check the time first (`date -u`; the test logs print Cairo time, UTC+2)
 
-## Then: 94g1
-Read `<wt>/RELAY.md`: grep `94g split in four` and read that block (94g1 to 94g4, with file paths and line ranges). Do 94g1, "Sign and check":
-- `sign-config sign --in`;
-- `checkUpload` in apps/web: production keys only, never the dev key; newer than the live and the bundled release;
-- its export through `@lablo/web/admin`;
-- the `ConfigRelease` INSERT grant migration.
+### A. Before about 12:30Z on 2026-12-14 (Vercel's daily limit): 96l4, the checks
+1. `git apply` `96abcdefghijkl.patch`.
+2. `grep -n "96l4\." <wt>/RELAY.md`: the whole chromium `pnpm e2e` in foreground chunks under 10 minutes (`--workers=2`; 96b's `live-preview-scale` ×2 known red); the e2e:web `-api` specs that walk a licence form (`playwright.web.config.ts --project=tv`), **including the four 96l3 edited: `licence-link-api`, `licence-seats-api`, `licence-two-tvs-api`, `sync-tvs-api`** (their join button now reads `lock.have`); `build:tv` budgets (licence.js). Then re-park (`park.sh`), tick 96l4 (96l stays unticked until its PR), log it.
+3. If 12:30Z comes first: park what is green (a `96l-wip` note in the plan for what is left) and go to B.
 
-PR C opens at the end of 94g4. After 94g comes 94h.
+### B. From about 12:30Z on 2026-12-14: PR C (RELAY: grep `94g4. Takedown`)
+Unchanged from leg 588's prompt (RELAY's 94g4 lines and the 96 steps' per-PR lines hold it): PR C = everything after `ada1948a`; leave the tree clean except RELAY.md; secrets scan `origin/main..HEAD`; flip public in its own call, push, `gh pr create`; count the checks, arm `relay.py pr … --min-checks <count> --private-after --deploy-status --health-url https://lablo.net/v1/health`, and fix CLAUDE.md's "--min-checks 20" (and 23) line in the same PR; the six production migrations before the merge with `bash <wt>/artifacts/510-tools/prod-migrate.sh "D:/My Secrets/Lablo/production.env" "<ABSOLUTE wt>" main|admin` (main: `20261217100000_config_release_upload`, `20261219100000_takedown`, `20261221100000_site_notice`; admin: `20261218100000_config_draft`, `20261220100000_store_submission`, `20261222100000_admin_setting`; pre-flight first, a schema query after each; `AdminSetting`: three CHECKs, `lablo_admin_app` SELECT/INSERT/UPDATE, no row); after the merge the 94g4 live checks, then tick 94g4, 94h and 94; then one PR each from the parked patches 96a … 96l.
 
-## Open items for Omar (carry forward)
-- **New (leg 538):** Vercel's daily deploy limit. (a) wait (default); (b) Vercel Pro now; (c) his "Redeploy" once it frees.
-- Leg 534: `PaymentStart` rows. (a) keep them (built), or (b) sweep the unpaid ones after 30 days.
-- Leg 529: the counsel line for "Daily totals".
-- Leg 527: "Samsung refunds to apply". (a) both (built). The VAT export's columns are his accountant's call.
-- Leg 525: Paymentwall's `PAID_AMOUNT`/`PAID_CURRENCY`; counsel on "What a purchase cost".
-- Prices go in the panel (`/prices`).
-- CI's 53 test `Trial`/`TvCountry` rows: erase (a) or keep (b). Redeem-by day: (a) built.
-- `ADMIN_SEAL_KEYS` on the panel's Vercel project.
-- Earlier ones, unchanged:
-  - 94a's Vercel setup; the UX pass's 9 questions; 94c6's counsel line.
-  - The Samsung questions; step 42's TV checks.
-  - Native reviews (fr/es, 97's Arabic, 94f2's words); Paymentwall's reply.
-- At the first paid sale: Vercel Pro, Workers Paid, Neon Launch. The config expires on 2027-06-07. No secret rotation is pending. Legs are capped at 700; leg 539 is next.
-
-## Gotchas (not in memory)
-- The 94g map came from an Explore agent at `24f493fd`. Check each line range before relying on it.
+## Open items for Omar (unchanged, plus 96l's)
+- Vercel's daily limit; `PaymentStart` rows; counsel lines; Samsung refunds; Paymentwall's `PAID_AMOUNT`; CI's 53 test rows; `ADMIN_SEAL_KEYS`; `LABLO_ALERT_NTFY_URL`; 94a's Vercel setup; question 7 (tips per TV or per profile: built "per TV").
+- Native reviews (step 46) in ar/fr/es: leg 583's list, `welcome.*`, `tips.next/skip/done`, 96k's `licence.buyHow`/`buyFull`/`buyElsewhere`/`buyPromise`, the website's `buy.promise`, `lock.offlineTitle`/`stillOffline`/`connection`; **96l2:** `licence.linkStep1`, `linkStep2`, `linkPhoneRoute`, `newLinkCode`, `addTvBody`, `addTvField`, `addTvRequired`, `addTvLength`, `addTvInvalid`, `addTvUnknown`, `addTvNewCode`, `addTvFailed`, `addTvJoinFailed` ("link code" = ar "رمز الربط", fr "code de liaison", es "código de vinculación"); **96l3:** `licence.about`, `codeBody`, `join`, `linkType`, `send`, `removeCappedTitle`.
+- For review in 96l's PR (RELAY 96l3's note): a seated TV's "Type your Lablo code" still opens the link screen, whose own button types the code (a second press); routing it straight to the typing screen was left out of T12's scope.
+- At the first paid sale: Vercel Pro, Workers Paid, Neon Launch. Legs are capped at 700. Omar keeps the repo flip (decision 14).

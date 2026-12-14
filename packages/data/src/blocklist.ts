@@ -4,8 +4,8 @@
  * The app asks when a source is added (its API host), on refresh, and before playing (the
  * stream's host, and on Tizen the host after redirects), step 30c.
  *
- * Hosts are compared in the blocklist's form (`blocklistHost` in `@lablo/core`, which the signer
- * uses too): ASCII, lowercase, no trailing dot. A Unicode host is first mapped the way browsers
+ * Hosts are compared in the blocklist's form (`blocklistHost` in `@lablo/crypto`, which the signer
+ * and the admin panel use too): ASCII, lowercase, no trailing dot. A Unicode host is first mapped the way browsers
  * map one (UTS #46, simplified: NFKC, each code point lowercased, the ignored code points
  * dropped, NFC, the ideographic full stops read as dots, each non-ASCII label as `xn--`
  * punycode), so it hashes as its `xn--` form, the one an operator gives the signer. It follows the
@@ -27,8 +27,7 @@
  * TV code (the query worker): no `URL` (core-js's URL polyfill is about 25 KB), no `split`, no
  * `Array.from`, no regex built from a string, no `Set`; non-ASCII code points are numbers.
  */
-import { blocklistCandidates, blocklistHost } from '@lablo/core';
-import { blocklistHash } from '@lablo/crypto';
+import { blocklistCandidates, blocklistHash, blocklistHost } from '@lablo/crypto';
 
 /** Schemes whose URLs browsers parse as "special": `\` is a slash, and any slashes may follow the colon. */
 const SPECIAL_SCHEMES = ['http', 'https', 'ws', 'wss', 'ftp'];

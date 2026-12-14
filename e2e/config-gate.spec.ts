@@ -161,6 +161,32 @@ test('in Arabic: the notice and disable-app over onboarding, in the doc\'s Arabi
   });
 });
 
+test('in French (step 94h1): the doc\'s French when the notice has it, its English when it has not', async ({ page }) => {
+  const errors = trackErrors(page);
+  const remote = new RemoteDriver(page);
+  const four = { ...NEWS, fr: 'Lablo 1.0.4 corrige la lecture sur cette télé. Mettez-le à jour depuis la boutique.', es: 'Lablo 1.0.4 corrige la reproducción en esta tele.' };
+  await withServer(devSignedAnswer(doc({ kill: [{ ...notices[1], message: four }, notices[2]] })), async (server) => {
+    await page.goto(`/?locale=fr-CA&api=${encodeURIComponent(server.origin)}`);
+    await expect(page.getByTestId('onboarding')).toHaveAttribute('data-ready', 'true');
+    const gate = page.getByTestId('gate');
+    await expect(gate).toHaveAttribute('data-id', 'news');
+    await expect(gate).toHaveAttribute('data-language', 'fr');
+    const dialog = page.getByTestId('gate-notice');
+    await expect(dialog.locator('.z-dialog__title')).toHaveText('Un message de Lablo');
+    await expect(dialog.locator('.z-dialog__message')).toHaveText(four.fr);
+    await page.evaluate(() => document.fonts.ready.then(() => undefined));
+    await page.screenshot({ path: path.join(SHOTS, 'gate-notice-fr.png'), animations: 'disabled' });
+    // The next notice has no French: its English, under the French title.
+    await remote.press('OK');
+    await expect(gate).toHaveAttribute('data-id', 'second');
+    await expect(dialog.locator('.z-dialog__title')).toHaveText('Un message de Lablo');
+    await expect(dialog.locator('.z-dialog__message')).toHaveText(SECOND.en);
+    await remote.press('OK');
+    await expect(gate).toHaveCount(0);
+    expect(errors).toEqual([]);
+  });
+});
+
 test("disable-app arriving while the live list's preview plays (step 67b): the preview ends under the gate", async ({ page }) => {
   const errors = trackErrors(page);
   const remote = new RemoteDriver(page);

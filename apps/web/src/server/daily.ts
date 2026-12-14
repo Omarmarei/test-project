@@ -32,7 +32,8 @@
  *
  * Each run also notes what the admin panel can't see for itself (step 94f3, review line 9): the
  * blob store's and the limiter's status, the mails Resend counted today against its caps (a UTC
- * day: Resend's caps reset at 00:00 UTC), and the live config the site serves.
+ * day: Resend's caps reset at 00:00 UTC), and the live config the site serves; and which of the
+ * site's env names are set, never a value (step 94h5a, site-env.ts).
  *
  * Each run is recorded in `JobRun('daily')` (job-run.ts): started, then ended with its counts or its
  * error's kind (the error is then thrown as before). The route answers the counts; the log gets an
@@ -72,6 +73,8 @@ import { sweepTelemetry } from './telemetry';
 import { sweepBackups } from './backup';
 import type { BlobStore } from './blob-store';
 import { sweepPairs } from './pair';
+import type { DailyEnv } from './site-env';
+import { envPresent } from './site-env';
 
 /** The route Vercel's cron calls (`vercel.json`'s `path`). */
 export const DAILY_PATH = '/v1/cron/daily';
@@ -117,6 +120,8 @@ export interface DailyDeps {
   readonly samsung: () => SamsungCheckout;
   /** The push to Omar's phone, or why there is none (step 94f6b, `alertFrom`); unset, the run pushes nothing and keeps no state. */
   readonly alert?: () => AlertPush | string;
+  /** The env whose names the run notes as set or not (step 94h5a); unset, the process's own. */
+  readonly env?: Env;
 }
 
 // The three below are types, not interfaces: `JobRun.counts` takes them as JSON objects.
@@ -176,6 +181,8 @@ export interface DailyCounts {
   /** The blob store's and the limiter's status at the run's start (step 94f3). */
   readonly services: DailyServices;
   readonly config: DailyConfig;
+  /** Which of the site's env names were set at the run (step 94h5a): the panel can't read them. */
+  readonly env: DailyEnv;
 }
 
 /** What the panel's countdown needs from `config` (step 94f3). */
@@ -296,6 +303,7 @@ async function dailyTasks(deps: DailyDeps, client: PrismaClient, start: number, 
     stats,
     services: servicesStatus,
     config: dailyConfig(config),
+    env: envPresent(deps.env ?? process.env),
   };
 }
 

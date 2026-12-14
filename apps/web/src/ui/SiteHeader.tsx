@@ -7,6 +7,7 @@
  * and its addresses (`switchTestId`, `switchHref`).
  */
 import type { ReactNode } from 'react';
+import type { NoticeShown } from '../server/site-notice';
 import { t } from '../phone/catalog';
 import type { Lang } from '../phone/lang';
 import { LangLinks } from '../phone/LangSwitch';
@@ -25,23 +26,35 @@ export interface SiteHeaderProps {
    * of sight until it has the focus.
    */
   readonly skipTo?: string;
+  /**
+   * The website's notice (step 94h3, `siteNotice`): a line above the header, in its own language
+   * and direction (the English on a page whose language the notice lacks). None while unset.
+   */
+  readonly notice?: NoticeShown | null;
   readonly children?: ReactNode;
 }
 
-export function SiteHeader({ lang, switchTestId, switchHref, skipTo, children }: SiteHeaderProps): ReactNode {
+export function SiteHeader({ lang, switchTestId, switchHref, skipTo, notice, children }: SiteHeaderProps): ReactNode {
   return (
-    <header className="site-header" data-testid="site-header">
-      {skipTo === undefined ? null : (
-        <a className="site-skip" href={`#${skipTo}`} data-testid="site-skip">
-          {t(lang, 'site.skip')}
-        </a>
+    <>
+      {notice === undefined || notice === null ? null : (
+        <p className="site-notice" role="note" lang={notice.lang} dir={notice.dir} data-testid="site-notice">
+          {notice.text}
+        </p>
       )}
-      <a className="site-header__home" href={`/?lang=${lang}`} data-testid="site-home">
-        <Mark />
-        <span translate="no">{t(lang, 'app.name')}</span>
-      </a>
-      {children}
-      <LangLinks lang={lang} label={t(lang, 'lang.switch')} className="site-header__langs" itemClassName="site-lang" testId={switchTestId} href={switchHref} />
-    </header>
+      <header className="site-header" data-testid="site-header">
+        {skipTo === undefined ? null : (
+          <a className="site-skip" href={`#${skipTo}`} data-testid="site-skip">
+            {t(lang, 'site.skip')}
+          </a>
+        )}
+        <a className="site-header__home" href={`/?lang=${lang}`} data-testid="site-home">
+          <Mark />
+          <span translate="no">{t(lang, 'app.name')}</span>
+        </a>
+        {children}
+        <LangLinks lang={lang} label={t(lang, 'lang.switch')} className="site-header__langs" itemClassName="site-lang" testId={switchTestId} href={switchHref} />
+      </header>
+    </>
   );
 }

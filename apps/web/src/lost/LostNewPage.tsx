@@ -22,6 +22,7 @@ import { t } from '../phone/catalog';
 import type { Lang } from '../phone/lang';
 import { dirOf } from '../phone/lang';
 import type { LostNewView } from './flow';
+import type { NoticeShown } from '../server/site-notice';
 import { SiteHeader } from '../ui/SiteHeader';
 import { switchHref } from '../ui/switch-href';
 import { firstLostNewView, lostPressShown } from './flow';
@@ -66,9 +67,11 @@ export interface LostNewPageProps {
   readonly api?: LostApi;
   /** The site's footer, drawn by the server (step 89e): its legal titles stay out of the page's script. */
   readonly footer?: ReactNode;
+  /** The website's notice (step 94h3, `siteNotice`), drawn above the header. */
+  readonly notice?: NoticeShown | null;
 }
 
-export function LostNewPage({ lang, token, api: givenApi, footer }: LostNewPageProps): ReactNode {
+export function LostNewPage({ lang, token, api: givenApi, footer, notice = null }: LostNewPageProps): ReactNode {
   const api = useMemo(() => givenApi ?? createLostApi(), [givenApi]);
   const [ready, setReady] = useState(false);
   const [view, setView] = useState<LostNewView>(() => firstLostNewView(token));
@@ -86,7 +89,7 @@ export function LostNewPage({ lang, token, api: givenApi, footer }: LostNewPageP
     result.current?.focus();
   }
 
-  return <LostNewBody lang={lang} token={token} view={view} made={made} ready={ready} onPress={() => void press()} resultRef={result} footer={footer} />;
+  return <LostNewBody lang={lang} token={token} view={view} made={made} ready={ready} onPress={() => void press()} resultRef={result} footer={footer} notice={notice} />;
 }
 
 export interface LostNewBodyProps {
@@ -102,15 +105,16 @@ export interface LostNewBodyProps {
   /** The result line, focused after the press. */
   readonly resultRef?: Ref<HTMLParagraphElement>;
   readonly footer?: ReactNode;
+  readonly notice?: NoticeShown | null;
 }
 
 /** What the page draws for a view: no state of its own, so tests draw each view to markup. */
-export function LostNewBody({ lang, token = null, view, made, ready, onPress, resultRef, footer }: LostNewBodyProps): ReactNode {
+export function LostNewBody({ lang, token = null, view, made, ready, onPress, resultRef, footer, notice = null }: LostNewBodyProps): ReactNode {
   const key = resultKey(view);
   const warn = view !== 'ready' && view !== 'pressing' && view !== 'code';
   return (
     <div className="site site-page" lang={lang} dir={dirOf(lang)} data-testid="lost-new" data-lang={lang} data-view={view}>
-      <SiteHeader lang={lang} switchTestId="lost-new-switch" switchHref={switchHref('/buy/lost/new', { t: token })} />
+      <SiteHeader lang={lang} switchTestId="lost-new-switch" switchHref={switchHref('/buy/lost/new', { t: token })} notice={notice} />
       <main className="site-page__main">
         <h1 className="site-page__title" data-testid="lost-new-title">
           {t(lang, view === 'code' ? 'lost.new.doneTitle' : 'lost.new.title')}

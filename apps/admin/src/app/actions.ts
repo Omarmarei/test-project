@@ -15,6 +15,11 @@ import { addPasskeyFinish, addPasskeyStart, signOut, signOutEverywhere, stepUpSt
 import { loginStart, loginWithCode, loginWithPasskey, setupFinish, setupStart } from '../server/sign-in';
 import { closeRed } from '../server/home';
 import { closeFlag } from '../server/watch';
+import { discardDraft, panelOnVercel, rollbackDraft, saveDraft, startDraft, uploadRelease } from '../server/control';
+import { addTakedown } from '../server/takedowns';
+import { setSubmission } from '../server/releases';
+import { endNotice, setNotice } from '../server/site-notice';
+import { setReportSettings } from '../server/settings';
 
 // --- /setup and /login: no session yet --------------------------------------------------------
 
@@ -154,6 +159,33 @@ export const closeWatchAction = guardedAction('write', 'watch.close', ({ deps, s
 
 // The home's red list (step 94f3): Close with a reason, in the panel's own database too.
 export const closeRedAction = guardedAction('write', 'red.close', ({ deps, session }, input) => closeRed(deps, session, input));
+
+// --- The control room's draft (step 94g2b): the panel's own database; Start reads the live config --
+
+export const startDraftAction = guardedAction('write', 'control.start', ({ deps, session }) => startDraft(deps, session, panelMainDb(), panelOnVercel()));
+
+export const saveDraftAction = guardedAction('write', 'control.save', ({ deps, session }, input) => saveDraft(deps, session, input));
+
+export const discardDraftAction = guardedAction('write', 'control.discard', ({ deps, session }, input) => discardDraft(deps, session, input));
+
+// The rollback and the upload (step 94g3): a draft from an older release; a signed file stored as a release in the main database.
+export const rollbackDraftAction = guardedAction('write', 'control.rollback', ({ deps, session }, input) => rollbackDraft(deps, session, panelMainDb(), panelOnVercel(), input));
+
+export const uploadReleaseAction = guardedAction('write', 'control.upload', ({ deps, session }, input) => uploadRelease(deps, session, panelMainDb(), panelOnVercel(), input));
+
+// The takedown register (step 94g4): a notice recorded in the main database, once its rule is in the draft or the live config.
+export const addTakedownAction = guardedAction('write', 'takedown.add', ({ deps, session }, input) => addTakedown(deps, session, panelMainDb(), panelOnVercel(), input));
+
+// The release tracker (step 94h2): a version's store status, in the panel's own database.
+export const setReleaseStatusAction = guardedAction('write', 'release.status', ({ deps, session }, input) => setSubmission(deps, session, input));
+
+// The website notice (step 94h3): set and end the banner, in the main database, audited without its text.
+export const setNoticeAction = guardedAction('write', 'notice.set', ({ deps, session }, input) => setNotice(deps, session, panelMainDb(), input));
+
+export const endNoticeAction = guardedAction('write', 'notice.end', ({ deps, session }, input) => endNotice(deps, session, panelMainDb(), input));
+
+// The reports' time zone and week start (step 94h5b), in the panel's own database.
+export const setReportSettingsAction = guardedAction('write', 'settings.reports', ({ deps, session }, input) => setReportSettings(deps, session, input));
 
 // --- Factor changes: a fresh step-up ----------------------------------------------------------
 

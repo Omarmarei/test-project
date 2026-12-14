@@ -2,6 +2,8 @@ import type { VersionLine } from '@lablo/web/admin';
 import { appHealthFacts, CRASHES_SHOWN, SALES_PERIODS, salesPeriodOf } from '@lablo/web/admin';
 import { panelMainDb } from '../../server/desk';
 import { requirePageSession } from '../../server/guarded';
+import { panelDeps } from '../../server/live';
+import { reportSettings } from '../../server/settings';
 import { DeskTable } from '../../ui/DeskParts';
 import { WORDS } from '../../ui/words';
 
@@ -17,7 +19,8 @@ const versionRows = (versions: readonly VersionLine[]): string[][] => versions.m
 export default async function AppHealthPage({ searchParams }: { readonly searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   await requirePageSession();
   const now = Date.now();
-  const period = salesPeriodOf(await searchParams, now);
+  const { weekStart } = await reportSettings(panelDeps().db);
+  const period = salesPeriodOf(await searchParams, now, weekStart);
   const facts = await appHealthFacts(panelMainDb(), period, now);
   return (
     <main className="admin-main">
@@ -35,7 +38,7 @@ export default async function AppHealthPage({ searchParams }: { readonly searchP
           <select name="period" defaultValue={period.kind} data-testid="health-period">
             {SALES_PERIODS.map((kind) => (
               <option key={kind} value={kind}>
-                {WORDS.sales.periods[kind]}
+                {WORDS.sales.periodLabel(kind, weekStart)}
               </option>
             ))}
           </select>

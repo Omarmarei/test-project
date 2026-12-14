@@ -24,6 +24,22 @@
 }
 
 /*
+ * The website's notice (step 94h3): one line above the header, the width of the page, in the
+ * accent's soft tint. Its text keeps its own direction (`dir`), centred either way.
+ */
+.site-notice {
+  margin: 0;
+  padding: 10px var(--gutter);
+  border-bottom: 1px solid var(--color-line-strong);
+  background: var(--color-accent-soft);
+  color: var(--color-text);
+  font-size: var(--text-small);
+  line-height: 1.5;
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+
+/*
  * The skip link (step 89d): out of sight and out of the layout until it has the focus, then a pill
  * at the top of the page's start corner, above everything.
  */

@@ -33,6 +33,7 @@ import { t as translate } from '../phone/catalog';
 import type { Lang } from '../phone/lang';
 import { dirOf } from '../phone/lang';
 import { EMAIL_MAX, normalEmail } from '../subscribe/email';
+import type { NoticeShown } from '../server/site-notice';
 import { SiteHeader } from '../ui/SiteHeader';
 import type { BuyView } from './flow';
 import { firstView, pollOrder, startOrder, startTvOrder, viewAfterPoll } from './flow';
@@ -62,6 +63,8 @@ export interface BuyPageProps {
   readonly contact: string;
   /** The site's footer with the legal pages' links, drawn by the server (step 89e): the legal text stays out of the page's script. */
   readonly footer?: ReactNode;
+  /** The website's notice (step 94h3, `siteNotice`), drawn above the header. */
+  readonly notice?: NoticeShown | null;
   /** Tests may pass their own API; the page's own calls its origin. */
   readonly api?: BuyApi;
 }
@@ -72,7 +75,7 @@ const LINE: Readonly<Record<LicenceProduct, MessageKey>> = { one: 'buy.oneLine',
 const localStore: StorageOf = () => window.localStorage;
 const wait = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
 
-export function BuyPage({ lang, model, order: givenOrder, household = null, paid = false, mail = false, locked = null, contact, footer, api: givenApi }: BuyPageProps): ReactNode {
+export function BuyPage({ lang, model, order: givenOrder, household = null, paid = false, mail = false, locked = null, contact, footer, notice = null, api: givenApi }: BuyPageProps): ReactNode {
   const api = useMemo(() => givenApi ?? createBuyApi(), [givenApi]);
   // A TV's QR (step 78w4a) wins over an order: no code, no poll.
   const tv = household !== null && isHouseholdId(household) ? household : null;
@@ -496,7 +499,7 @@ export function BuyPage({ lang, model, order: givenOrder, household = null, paid
 
   return (
     <div className="site site-page buy" lang={lang} dir={dirOf(lang)} data-testid="buy" data-view={view.kind} data-lang={lang}>
-      <SiteHeader lang={lang} switchTestId="buy-switch" switchHref={(other) => `/buy?lang=${other}${keptQuery}`} />
+      <SiteHeader lang={lang} switchTestId="buy-switch" switchHref={(other) => `/buy?lang=${other}${keptQuery}`} notice={notice} />
       <main className="site-page__main">
         <h1 className="site-page__title" ref={title} tabIndex={-1} data-testid="buy-title">
           {t(titleKey())}
