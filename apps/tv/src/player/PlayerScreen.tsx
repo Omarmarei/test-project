@@ -232,12 +232,14 @@ function barHijri(i18n: AppI18n, date: HijriDate | null) {
 
 /**
  * The sleep timer on the info bar's head (step 96n3, W5), before the Ramadan countdown and the
- * clock: "Stops in 42 min", the minutes left rounded up as the countdown's are; nothing while it is
- * off or once its time has passed. Hook-free, so a test can draw it.
+ * clock: "Stops in 42 min"; nothing while it is off or once its time has passed. `now` is the bar's
+ * clock at its last minute tick, up to a minute behind: the whole minutes from it, rounded down
+ * (so a timer just set reads what was set, not a minute more), and 1 in its last minute.
+ * Hook-free, so a test can draw it.
  */
 export function SleepLeftView({ i18n, timer, now }: { i18n: AppI18n; timer: SleepTimer | null; now: number }) {
   if (timer === null || timer.until <= now) return null;
-  const left = Math.ceil((timer.until - now) / MINUTE_MS);
+  const left = Math.max(1, Math.floor((timer.until - now) / MINUTE_MS));
   const h = Math.floor(left / 60);
   const m = left % 60;
   const time = h > 0 ? i18n.t('movie.hours', { h: i18n.number(h), m: i18n.number(m) }) : i18n.t('movie.minutes', { m: i18n.number(m) });

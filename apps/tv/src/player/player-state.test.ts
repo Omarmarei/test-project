@@ -3856,6 +3856,31 @@ describe('the player: a movie (RELAY step 26c)', () => {
     expect(t.controller.plays).toHaveLength(1);
   });
 
+  it('its last button, "Sleep timer" (step 96n3, W5): OK steps the timer Off, 30 … 120, Off, and the bar stays on it', async () => {
+    const t = watch();
+    showing(t);
+    t.player.screen.value!.focus('actions', MOVIE_SLEEP_ACTION);
+    expect(t.player.sleep.value).toBeNull();
+    await t.press('OK');
+    expect(t.player.sleep.value).toMatchObject({ minutes: 30 });
+    // The bar is still up, on the same button: OK again goes on stepping.
+    expect(t.player.info.value).toBe(true);
+    expect(t.at()).toBe(`player · actions ${MOVIE_SLEEP_ACTION}`);
+    await t.press('OK');
+    expect(t.player.sleep.value).toMatchObject({ minutes: 60 });
+    await t.press('OK');
+    expect(t.player.sleep.value).toMatchObject({ minutes: 90 });
+    await t.press('OK');
+    expect(t.player.sleep.value).toMatchObject({ minutes: 120 });
+    await t.press('OK');
+    expect(t.player.sleep.value).toBeNull();
+    // Nothing else moved: the movie plays on, no menu, no pause.
+    expect(t.controller.plays).toHaveLength(1);
+    expect(t.controller.pauses).toEqual([]);
+    expect(t.player.menu.screen.value).toBeNull();
+    expect(t.at()).toBe(`player · actions ${MOVIE_SLEEP_ACTION}`);
+  });
+
   it("reads the position every second, and takes the engine's length once it knows one", () => {
     const t = watch(null);
     expect(t.player.movie.value!.lengthMs).toBeNull();

@@ -30,7 +30,10 @@ import { openSettings, settingsRow, toSettingsRow } from './settings-rows';
  *   ended; unanswered, the player closes, and the row reads Off again; a timer that ends while
  *   its page shows turns the row Off in place;
  * - a restart: the last channel plays by itself, and with no key for the kept two hours the
- *   prompt asks.
+ *   prompt asks;
+ * - (step 96n3, en and ar) the sleep timer from the player: the Edit panel's "Sleep timer" row
+ *   steps it and the panel stays; the bar's head says "Stops in 30 min"; at its time the prompt
+ *   asks, and "Keep watching" leaves the head without it.
  */
 const SHOTS = path.resolve(import.meta.dirname, '../artifacts/screenshots');
 const SAFE = { left: 96, top: 54, right: 1824, bottom: 1026 };
@@ -316,6 +319,76 @@ for (const { locale, tag } of [
       await expect(stillRow).toHaveAttribute('data-value', '2');
       // The sleep timer didn't come back with the app.
       await expect(sleepRow).toHaveAttribute('data-value', 'off');
+    });
+
+    expect(errors).toEqual([]);
+  });
+}
+
+for (const { locale, tag } of [
+  { locale: 'en-US', tag: 'en' },
+  { locale: 'ar-SA', tag: 'ar' },
+] as const) {
+  const words = tag === 'ar' ? AR : ENGLISH;
+  const next = tag === 'ar' ? 'LEFT' : 'RIGHT';
+
+  test(`the sleep timer from the player (step 96n3, W5): the Edit panel's second row steps it, the bar's head counts it down, and at its time the prompt asks (${locale})`, async ({ page }) => {
+    test.setTimeout(120_000);
+    const errors = trackErrors(page);
+    await page.clock.install();
+    const remote = new RemoteDriver(page);
+    const live = await addXtreamAndWatch(remote, { host, username: U, password: P }, `locale=${locale}`);
+    await settled(live);
+    const player = page.getByTestId('player');
+    const row = page.getByTestId('channel-edit-sleep');
+
+    await test.step('"Edit", then "Sleep timer" under "Stream info": OK steps it to 30 minutes and the panel stays on it', async () => {
+      // With no channel before, the bar opens on its second button (step 96b); "Edit" is its fifth.
+      await remote.expectFocus('live/channels/0');
+      await remote.press('OK');
+      await remote.expectFocus('player/actions/1');
+      for (let i = 2; i <= 4; i += 1) await remote.go(next, `player/actions/${i}`);
+      await remote.go('OK', 'channel-edit/actions/0');
+      await expect(page.getByTestId('channel-edit')).toHaveAttribute('data-pending', '0');
+      await expect(page.getByTestId('player-sleep')).toHaveCount(0);
+      await remote.go('DOWN', 'channel-edit/actions/1');
+      await expect(row).toHaveAttribute('data-minutes', 'off');
+      expect(await text(page, '[data-testid=channel-edit-sleep] .tracks__name')).toBe(words['player.sleep']);
+      expect(await text(page, '[data-testid=channel-edit-sleep] .tracks__value')).toBe(words['playerSettings.sleepOff']);
+      await remote.go('OK', 'channel-edit/actions/1');
+      await expect(row).toHaveAttribute('data-minutes', '30');
+      if (tag === 'en') expect(await text(page, '[data-testid=channel-edit-sleep] .tracks__value')).toBe('30 minutes');
+      await expectInSafeArea(page.getByTestId('channel-edit'));
+      await page.screenshot({ path: path.join(SHOTS, `player-edit-sleep-${tag}.png`), animations: 'disabled' });
+    });
+
+    await test.step("Back: the bar again, its head saying when playback stops", async () => {
+      await remote.go('BACK', 'player/actions/4');
+      await expect(page.getByTestId('channel-edit')).toHaveCount(0);
+      const chip = page.getByTestId('player-sleep');
+      await expect(chip).toBeVisible();
+      const said = await text(page, '[data-testid=player-sleep]');
+      expect(said.startsWith(lead(words['player.sleepLeft']))).toBe(true);
+      if (tag === 'en') expect(said).toBe('Stops in 30 min');
+      await expectInSafeArea(chip);
+      await page.screenshot({ path: path.join(SHOTS, `player-sleep-bar-${tag}.png`), animations: 'disabled' });
+    });
+
+    await test.step('at its time the prompt says the timer ended; "Keep watching" plays on with the timer off', async () => {
+      await page.clock.fastForward('00:29:00');
+      await expect(player).toHaveAttribute('data-still', '');
+      await page.clock.fastForward('00:01:05');
+      await expect(player).toHaveAttribute('data-still', 'sleep');
+      await remote.expectFocus('player/card/0');
+      expect(await text(page, '[data-testid=player-still-text]')).toBe(words['player.still.sleep']);
+      await remote.press('OK');
+      await expect(player).toHaveAttribute('data-still', '');
+      await expect(page.getByTestId('player-still')).toHaveCount(0);
+      // The bar again: no time on its head any more.
+      await expect(player).toHaveAttribute('data-info', 'false', { timeout: 10_000 });
+      await remote.press('INFO');
+      await expect(player).toHaveAttribute('data-info', 'true');
+      await expect(page.getByTestId('player-sleep')).toHaveCount(0);
     });
 
     expect(errors).toEqual([]);

@@ -248,6 +248,20 @@ for (const { locale, tag } of [
       expect(await page.locator('.player__head > *').evaluateAll((parts) => parts.slice(-3).map((p) => p.className))).toEqual(['player__countdown', 'player__hijri', 'player__clock']);
       expect(await misfits(page, '[data-testid="player-bar"]')).toEqual([]);
       await shot(page, `hijri-bar-ramadan-large-${locale}`);
+      // The sleep timer at its longest too (step 96n3, W5): "Edit" (the bar's fifth), "Sleep timer" stepped to 120 minutes;
+      // the head's widest, its chip before the countdown.
+      const edit = Number((await remote.focusPath())!.split('/')[2]);
+      for (let i = edit + 1; i <= 4; i += 1) await remote.go(next, `player/actions/${i}`);
+      await remote.go('OK', 'channel-edit/actions/0');
+      await expect(page.getByTestId('channel-edit')).toHaveAttribute('data-pending', '0');
+      await remote.go('DOWN', 'channel-edit/actions/1');
+      await remote.press('OK', 'OK', 'OK', 'OK');
+      await expect(page.getByTestId('channel-edit-sleep')).toHaveAttribute('data-minutes', '120');
+      await remote.go('BACK', 'player/actions/4');
+      await expect(page.getByTestId('player-sleep')).toBeVisible();
+      expect(await page.locator('.player__head > *').evaluateAll((parts) => parts.slice(-4).map((p) => p.className))).toEqual(['player__sleep', 'player__countdown', 'player__hijri', 'player__clock']);
+      expect(await misfits(page, '[data-testid="player-bar"]')).toEqual([]);
+      await shot(page, `hijri-bar-ramadan-sleep-large-${locale}`);
     });
 
     for (const large of [false, true]) {

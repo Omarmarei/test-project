@@ -72,7 +72,7 @@ export function EditPanelView({ i18n, editor, item }: { i18n: AppI18n; editor: C
   const sleep = editor.sleepTimer();
   const list = editor.actions.value;
   return (
-    <aside class="tracks" data-testid="channel-edit" data-over="true" data-pending={editor.pending.value} data-problem={editor.problem.value ?? ''} data-key={shown === null ? '' : shown.key}>
+    <aside class="tracks channel-edit" data-testid="channel-edit" data-over="true" data-pending={editor.pending.value} data-problem={editor.problem.value ?? ''} data-key={shown === null ? '' : shown.key}>
       <h2 class="tracks__title">{t('player.editChannel')}</h2>
       <p class="tracks__note channel-edit__name" dir="auto" translate={false} data-testid="channel-edit-name">
         {shown === null ? '' : shown.name}

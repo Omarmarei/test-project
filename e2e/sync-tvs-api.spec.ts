@@ -356,14 +356,16 @@ async function pushedAfter(tv: Tv, front: ApiFront, pushes: number): Promise<voi
   await idle(tv.page);
 }
 
-/** From the info bar's first button that does something: "Edit" (its fifth), Rename (under "Stream info"), `name` typed over the channel's own; back on "Edit". */
+/** From the info bar's first button that does something: "Edit" (its fifth), Rename (under "Stream info" and "Sleep timer"), `name` typed over the channel's own; back on "Edit". */
 async function rename(tv: Tv, name: string): Promise<void> {
   await barTo(tv, 4);
   expect(await text(tv.page, 'player-edit')).toBe(tv.words['player.edit']);
   await tv.remote.go('OK', 'channel-edit/actions/0');
   await expect(tv.page.getByTestId('channel-edit')).toHaveAttribute('data-pending', '0');
   expect(await text(tv.page, 'channel-edit-rename')).toBe(tv.words['groups.rename']);
+  // Under "Stream info" and "Sleep timer" (steps 96n2, 96n3).
   await tv.remote.go('DOWN', 'channel-edit/actions/1');
+  await tv.remote.go('DOWN', 'channel-edit/actions/2');
   await tv.remote.go('OK', 'channel-rename/field/0');
   await tv.remote.press('OK');
   const over = tv.page.getByTestId('channel-edit-over');

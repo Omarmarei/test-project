@@ -577,8 +577,18 @@ for (const { locale, tag } of [
         });
         await moved('OK', /^player\/seek\//);
         await expect(page.getByTestId('player-left')).toBeVisible();
+        // Its four buttons, "Sleep timer" last (step 96n3, W5).
+        await expect(page.locator('[data-testid=player-bar] .player__actions .z-button')).toHaveCount(4);
+        await expect(page.getByTestId('player-sleep-button')).toBeVisible();
         await look('player-movie');
         await inBar('player-movie');
+        // OK on it: 30 minutes, and the head says when playback stops, beside the time left.
+        await remote.go('DOWN', 'player/actions/0');
+        for (let i = 1; i <= 3; i += 1) await remote.go(next, `player/actions/${i}`);
+        await remote.go('OK', 'player/actions/3');
+        await expect(page.getByTestId('player-sleep')).toBeVisible();
+        await look('player-movie-sleep');
+        await inBar('player-movie-sleep');
         await page.unroute('**/movie/**');
         await fresh();
         await header(2);
@@ -1418,8 +1428,21 @@ for (const { locale, tag } of [
         await expect(page.getByTestId('player-picture')).toContainText({ en: 'Stretch', ar: 'تمديد', fr: 'Étirer', es: 'Estirar' }[tag]);
         await look('player-stretch');
         await inBar('player-stretch');
+        // "Edit": "Sleep timer" under "Stream info", stepped to its longest, 120 minutes (step 96n3, W5).
+        for (let i = 3; i <= 4; i += 1) await remote.go(next, `player/actions/${i}`);
+        await remote.go('OK', 'channel-edit/actions/0');
+        await expect(page.getByTestId('channel-edit')).toHaveAttribute('data-pending', '0');
+        await remote.go('DOWN', 'channel-edit/actions/1');
+        await remote.press('OK', 'OK', 'OK', 'OK');
+        await expect(page.getByTestId('channel-edit-sleep')).toHaveAttribute('data-minutes', '120');
+        await look('player-edit-sleep');
+        // Back: the bar's head with "Stops in 2 h 0 min" before the clock, and the programme's "Start over".
+        await remote.go('BACK', 'player/actions/4');
+        await expect(page.getByTestId('player-sleep')).toBeVisible();
+        await look('player-sleep');
+        await inBar('player-sleep');
         // "Start over" plays the programme on air from the archive: its seek bar ends with the time behind live (step 66d) and "Go live" (step 66e).
-        for (let i = 3; i <= 5; i += 1) await remote.go(next, `player/actions/${i}`);
+        await remote.go(next, 'player/actions/5');
         await remote.go('OK', 'player/seek/0');
         await expect(page.getByTestId('player-seek')).toHaveAttribute('data-behind', /^[1-9]\d*$/);
         await expect(page.getByTestId('player-go-live')).toBeVisible();
