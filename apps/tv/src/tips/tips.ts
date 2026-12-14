@@ -10,6 +10,7 @@ import type { PlayerSettingsRow } from '../settings/player-settings';
 import type { SettingsItem } from '../settings/settings-items';
 import { mainCity } from './main-city';
 import { prayerMarket } from './prayer-market';
+import type { StripProps } from './TipStrip';
 import { TipStrip } from './TipStrip';
 import type { WhatsNewEntry } from './whats-new';
 
@@ -72,6 +73,14 @@ export interface TipsFile {
   welcome(language: string, country: string | null): readonly WelcomeCard[];
   /** The key strip (step 96i4): main's root paints it while main's host shows one (apps/tv/src/lazy/tip-strip.tsx). */
   readonly Strip: typeof TipStrip;
+  /** Tip `id`'s key strip (step 96o2b), or null for an id with none. */
+  strip(id: string): TipStripSpec | null;
+}
+
+/** A tip's key strip (step 96o2b): its words, and the element it sits above (`StripProps`). */
+export interface TipStripSpec {
+  readonly text: StripProps['text'];
+  readonly above?: string;
 }
 
 /** A card's words: its title and its line, then "Show me" and "Not now". */
@@ -83,9 +92,12 @@ const words =
  * A card's id: the usage report's tip ids but "What's new"'s (step 96i6, `@lablo/protocol`'s
  * `TIP_IDS`), so a card the report can't name doesn't build, and neither does a listed id with no card.
  * The prayer offer's cards are their own (`prayerOffer`, made per TV; `prayerRamadan`), and so are
- * the welcome tour's (`welcomeCards`).
+ * the welcome tour's (`welcomeCards`); a key strip's tip has no card (`STRIPS`).
  */
-type CardId = Exclude<TipId, 'whats-new' | 'prayer-offer' | 'prayer-ramadan' | 'welcome'>;
+type CardId = Exclude<TipId, 'whats-new' | 'prayer-offer' | 'prayer-ramadan' | 'welcome' | StripId>;
+
+/** A key strip's tip id (step 96o2b): the usage report's too. */
+type StripId = Extract<TipId, 'catchup-keys'>;
 
 const CARDS: { readonly [id in CardId]: TipCard } = {
   // After the first reminder set: follow a team, and Lablo lists its programmes to come.
@@ -98,6 +110,21 @@ const CARDS: { readonly [id in CardId]: TipCard } = {
   'sleep-after-still': { target: 'player', row: 'sleep', text: words('tips.sleep.title', 'tips.sleep.body') },
   // The first phone taken (once its screen closed): a phone can help from anywhere (step 96i3).
   'helper-after-remote': { target: 'helpers', text: words('tips.helper.title', 'tips.helper.body') },
+};
+
+/**
+ * The key strips (step 96o2b). `catchup-keys` (ux-pass W1): the first time the info bar opens onto a
+ * live channel's timeline (player-state's `liveSeekOpened`), "◀ Rewind · OK Pause" just above the
+ * bar: what Left and OK do there.
+ */
+const STRIPS: { readonly [id in StripId]: TipStripSpec } = {
+  'catchup-keys': {
+    text: (i18n) => [
+      { key: 'left', word: i18n.t('tips.liveRewind.left'), name: i18n.t('tips.key.left') },
+      { key: 'ok', word: i18n.t('tips.liveRewind.ok'), name: i18n.t('tips.key.ok') },
+    ],
+    above: '.player__bar',
+  },
 };
 
 /**
@@ -233,5 +260,6 @@ export function openTips(): TipsFile {
     prayerDone: prayerDoneCard,
     welcome: welcomeCards,
     Strip: TipStrip,
+    strip: (id) => (Object.prototype.hasOwnProperty.call(STRIPS, id) ? STRIPS[id as StripId] : null),
   };
 }

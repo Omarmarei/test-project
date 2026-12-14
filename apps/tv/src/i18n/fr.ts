@@ -1300,6 +1300,10 @@ export const FR: Readonly<Record<MessageKey, string>> = {
   'tips.helper.title': 'Laissez votre téléphone aider',
   'tips.helper.body': "Autorisez votre téléphone comme assistant : il pourra modifier favoris, groupes et chaînes de n'importe où tant que Lablo est ouvert. Il le demande depuis sa page.",
   // Step 96i5.
+  'tips.liveRewind.left': 'Reculer',
+  'tips.liveRewind.ok': 'Pause',
+  'tips.key.left': 'Gauche',
+  'tips.key.ok': 'OK',
   'whatsNew.title': 'Nouveau dans Lablo {version}',
   'whatsNew.ok': 'OK',
   // Step 96j3.

@@ -1339,6 +1339,10 @@ export const ES: Readonly<Record<MessageKey, string>> = {
   'tips.helper.title': 'Deje que su teléfono ayude',
   'tips.helper.body': 'Permita su teléfono como ayudante y podrá cambiar favoritos, grupos y canales desde cualquier lugar mientras Lablo esté abierto. Lo pide desde su página.',
   // Step 96i5.
+  'tips.liveRewind.left': 'Retroceder',
+  'tips.liveRewind.ok': 'Pausa',
+  'tips.key.left': 'Izquierda',
+  'tips.key.ok': 'OK',
   'whatsNew.title': 'Novedades de Lablo {version}',
   'whatsNew.ok': 'Aceptar',
   // Step 96j3.

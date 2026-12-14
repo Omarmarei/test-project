@@ -443,6 +443,11 @@ export interface PlayerOptions {
    * the bar shows it, so apart from `heldProgramme`, which a pause and a rewind ask.
    */
   readonly liveProgramme?: (row: LiveRow, at: number) => ArchiveProgramme | null;
+  /**
+   * The bar opened onto the live seek bar (step 96o2b): OK, INFO or RIGHT with the bar hidden, focus
+   * on its timeline, where Left rewinds and OK pauses. Main offers the key strip's tip (`catchup-keys`).
+   */
+  readonly liveSeekOpened?: () => void;
   readonly timers?: Timers;
   /** The clock the stream info measures its rates by, and held keys are timed by (ms; default `Date.now`). */
   readonly now?: () => number;
@@ -1443,6 +1448,7 @@ export function createPlayer(options: PlayerOptions): Player {
     top.focus('seek', 0);
     showInfo();
     liveKeys = true;
+    options.liveSeekOpened?.();
     return true;
   }
 

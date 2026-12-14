@@ -1266,6 +1266,10 @@ export const AR: Readonly<Record<MessageKey, string>> = {
   'tips.helper.title': 'دع هاتفك يساعد',
   'tips.helper.body': 'اسمح لهاتفك بأن يكون مساعدًا، فيستطيع تغيير المفضّلة والمجموعات والقنوات من أي مكان ما دام لابلو مفتوحًا. يطلب ذلك من صفحته.',
   // Step 96i5.
+  'tips.liveRewind.left': 'ترجيع',
+  'tips.liveRewind.ok': 'إيقاف مؤقت',
+  'tips.key.left': 'يسار',
+  'tips.key.ok': 'موافق',
   'whatsNew.title': 'الجديد في لابلو {version}',
   'whatsNew.ok': 'حسنًا',
   // Step 96j3.

@@ -8,12 +8,14 @@ import type { MockServer } from '../apps/mock-provider/src/server';
 import { P, U, listen, mock } from '../apps/mock-provider/test/helpers';
 import { AR } from '../apps/tv/src/i18n/ar';
 import { EN } from '../apps/tv/src/i18n/en';
+import { EN_TIPS } from '../apps/tv/src/i18n/en-tips';
 import { stripIsolates } from '../packages/core/src/bidi';
 import { devSignedAnswer } from '../tools/engines/src/config';
 import { colours } from './colours';
 import { doc, startConfigServer } from './config-server';
 import { programmes } from '../apps/mock-provider/src/epg';
 import { guideOf, ordered } from './live-rows';
+import { tipsShown } from './alerts';
 import { addXtreamAndWatch, trackErrors } from './onboard';
 import { RemoteDriver } from './remote-driver';
 import { openSettings, settingsRow, toSettingsRow } from './settings-rows';
@@ -1067,13 +1069,36 @@ for (const [locale, tag] of [
     await expect(seek).toHaveClass(/is-focused/);
     await expect(player).toHaveAttribute('data-plays', '1');
     await expectFits(page, '[data-testid=player-bar]');
+
+    // The start's tip (step 96o2b, `catchup-keys`): the key strip "◀ Rewind · OK Pause" just above the bar, centred,
+    // the Left key's arrow unturned in Arabic too; written once it showed. It takes no key: LEFT below still rewinds.
+    const strip = page.getByTestId('tip-strip');
+    await expect(strip).toBeVisible();
+    const tips = tag === 'ar' ? AR : EN_TIPS;
+    const parts = strip.locator('.tip-strip__part');
+    await expect(parts).toHaveCount(2);
+    await expect(parts.nth(0)).toContainText(tips['tips.liveRewind.left']);
+    await expect(parts.nth(1)).toContainText(tips['tips.liveRewind.ok']);
+    expect(await strip.locator('.tip-strip__key').evaluateAll((keys) => keys.map((key) => [key.getAttribute('data-key'), key.getAttribute('aria-label')]))).toEqual([
+      ['left', tips['tips.key.left']],
+      ['ok', tips['tips.key.ok']],
+    ]);
+    const [line, bar] = [(await strip.locator('.tip-strip__line').boundingBox())!, (await page.getByTestId('player-bar').boundingBox())!];
+    expect(bar.y - (line.y + line.height)).toBeCloseTo(16, 0);
+    expect(Math.abs(line.x + line.width / 2 - 960)).toBeLessThanOrEqual(1);
+    // In Arabic the parts run right to left (Rewind first, at the right); the arrow's tip is at its left either way.
+    const [rewindBox, pauseBox] = [(await parts.nth(0).boundingBox())!, (await parts.nth(1).boundingBox())!];
+    expect(tag === 'ar' ? rewindBox.x > pauseBox.x : rewindBox.x < pauseBox.x).toBe(true);
+    expect(await strip.locator('.tip-strip__arrow').evaluate((arrow) => getComputedStyle(arrow).transform)).toBe('none');
+    await expect.poll(() => tipsShown(page)).toContain('catchup-keys');
     await page.screenshot({ path: path.join(SHOTS, `player-live-seek-${tag}.png`), animations: 'disabled' });
 
-    // LEFT (in Arabic too: the timeline runs left to right): a minute back, then the archive from that minute.
+    // LEFT (in Arabic too: the timeline runs left to right): a minute back, then the archive from that minute; the strip goes.
     const asked = archiveStarts.length;
     const pressed = Date.now();
     await remote.press('LEFT');
     await expect(seek).toHaveAttribute('data-behind', '1');
+    await expect(strip).toHaveCount(0);
     await expect.poll(() => archiveStarts.length, { timeout: 15_000 }).toBeGreaterThan(asked);
     const answered = Date.now();
     const onAir = Number(await player.getAttribute('data-archive'));
@@ -1102,6 +1127,8 @@ for (const [locale, tag] of [
     await expect(seek).toHaveAttribute('data-behind', '1');
     await expect(player).toHaveAttribute('data-plays', String(plays));
     await remote.expectFocus('player/seek/0');
+    // The strip was the start's one tip: the bar opening onto the timeline again shows none.
+    await expect(strip).toHaveCount(0);
     expect(errors).toEqual([]);
   });
 

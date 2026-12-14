@@ -26,6 +26,12 @@ export const EN_TIPS = {
   // The first phone taken (`helper-after-remote`): "Trusted phones" (`settings.helpers`); a phone asks to help from its page (`helpers.none`).
   'tips.helper.title': 'Let your phone help',
   'tips.helper.body': 'Allow your phone as a helper and it can change favourites, groups and channels from anywhere while Lablo is open. It asks from its page.',
+  // The key strip over a live channel's timeline (`catchup-keys`, step 96o2b, ux-pass W1): "◀ Rewind · OK Pause", the
+  // keys drawn, each with what it does there; the keys' names are for a screen reader.
+  'tips.liveRewind.left': 'Rewind',
+  'tips.liveRewind.ok': 'Pause',
+  'tips.key.left': 'Left',
+  'tips.key.ok': 'OK',
   // "What's new" after an update (step 96i5, ../tips/whats-new.ts): its title names the version; its lines are
   // `whatsNew.<version>.<n>` keys, written out here when a version has some. OK ends it ("Show me" too when it names a row).
   'whatsNew.title': 'New in Lablo {version}',

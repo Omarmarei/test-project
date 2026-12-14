@@ -7,7 +7,7 @@ import type { Intent, LifecycleEvent } from '@lablo/platform-api';
 import type { PictureMode, PlaybackFailure, PlayerState, PlayerStatus, PlayerTracks, PlayOptions, PlayRequest, Rect, StreamStats, SubtitleView } from '@lablo/player';
 import { NO_STATS, NO_TRACKS } from '@lablo/player';
 import { createNavigator } from '@lablo/ui';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import type { Refusal } from '../gate/gate-state';
 import type { LiveRow, Timers } from '../live/live-state';
 import { SAVE_EVERY_MS } from '../movies/movie-progress';
@@ -353,6 +353,7 @@ function setup(
     listed?: PlayerOptions['listed'];
     heldProgramme?: PlayerOptions['heldProgramme'];
     liveProgramme?: PlayerOptions['liveProgramme'];
+    liveSeekOpened?: PlayerOptions['liveSeekOpened'];
     /** The wall clock's time when the test starts (it moves with the test's clock). */
     wallAt?: number;
     refusal?: PlayerOptions['refusal'];
@@ -447,6 +448,7 @@ function setup(
     ...(kept.listed === undefined ? {} : { listed: kept.listed }),
     ...(kept.heldProgramme === undefined ? {} : { heldProgramme: kept.heldProgramme }),
     ...(kept.liveProgramme === undefined ? {} : { liveProgramme: kept.liveProgramme }),
+    ...(kept.liveSeekOpened === undefined ? {} : { liveSeekOpened: kept.liveSeekOpened }),
     ...(kept.wallAt === undefined ? {} : { clock: () => kept.wallAt! + clock.now() }),
     ...(kept.refusal === undefined ? {} : { refusal: kept.refusal }),
     ...(kept.blocklist === undefined ? {} : { blocklist: kept.blocklist }),
@@ -3327,9 +3329,9 @@ describe('the player: live pause and rewind shown (RELAY step 96o2, W1)', () => 
   });
   const starts = (t: ReturnType<typeof setup>): (number | string)[] => t.controller.plays.map((p) => (p.mode === 'catchup' ? Number(p.candidates[0]!.url.split('/')[4]) : 'live'));
   /** The player with catch-up on the rows in `can` (a fresh copy of the programme on air at each question, as the app's). */
-  const open = (can: Set<number> = new Set([4])) => {
+  const open = (can: Set<number> = new Set([4]), liveSeekOpened?: () => void) => {
     const onAir = (r: LiveRow): ArchiveProgramme | null => (can.has(r.number - 1) ? { ...ON_AIR } : null);
-    return setup('ltr', { catchupRequest: archiveOf, wallAt: WALL, heldProgramme: onAir, liveProgramme: onAir });
+    return setup('ltr', { catchupRequest: archiveOf, wallAt: WALL, heldProgramme: onAir, liveProgramme: onAir, ...(liveSeekOpened === undefined ? {} : { liveSeekOpened }) });
   };
   /** Row 4 playing live with a picture, the play's bar hidden. */
   const playing = (t: ReturnType<typeof open>) => {
@@ -3377,6 +3379,42 @@ describe('the player: live pause and rewind shown (RELAY step 96o2, W1)', () => 
     expect(t.at()).toBe('player · seek 0');
     expect(t.player.archive.value).toBeNull();
     expect(starts(t)).toEqual(['live']);
+  });
+
+  it("tells the app each time the bar opens onto the timeline (step 96o2b: the key strip's tip), never for a play's or a zap's bar", async () => {
+    const opened = vi.fn();
+    const t = open(new Set([4, 6]), opened);
+    t.player.show(4);
+    t.controller.set('playing');
+    // The play's bar shows the timeline with the focus on the buttons: OK there is no pause.
+    expect(seekCount(t)).toBe(1);
+    expect(opened).not.toHaveBeenCalled();
+    t.clock.advance(INFO_MS);
+    await t.press('OK');
+    expect(t.at()).toBe('player · seek 0');
+    expect(t.player.info.value).toBe(true);
+    expect(opened).toHaveBeenCalledTimes(1);
+    // OK and LEFT on it, DOWN and UP: the bar was open already.
+    await t.press('DOWN', 'UP');
+    expect(opened).toHaveBeenCalledTimes(1);
+    // INFO and RIGHT with the bar hidden: again each time.
+    t.clock.advance(INFO_MS);
+    await t.press('INFO');
+    t.clock.advance(INFO_MS);
+    await t.press('RIGHT');
+    expect(opened).toHaveBeenCalledTimes(3);
+    // A zap's bar keeps the buttons; neither the zap nor the next channel's picture tells.
+    await t.press('CH_UP', 'UP');
+    t.clock.advance(ZAP_DELAY_MS);
+    t.controller.set('playing');
+    expect(t.player.playing.value).toBe(6);
+    expect(seekCount(t)).toBe(1);
+    expect(opened).toHaveBeenCalledTimes(3);
+    // A channel without catch-up: OK opens the bar on its buttons, untold.
+    const u = playing(open(new Set(), opened));
+    await u.press('OK');
+    expect(u.at()).toBe('player · actions 1');
+    expect(opened).toHaveBeenCalledTimes(3);
   });
 
   it('holds the channel on OK on the timeline, as PLAY_PAUSE does', async () => {

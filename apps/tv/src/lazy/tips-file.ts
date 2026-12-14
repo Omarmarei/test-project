@@ -4,6 +4,7 @@ import type { AlertHandle, AlertSpec } from '../alerts/alert-host';
 import { ALERT_PRIORITY } from '../alerts/alert-host';
 import type { TipBudget } from '../tips/tip-budget';
 import type { TipCard, TipRow, TipTarget, TipsFile } from '../tips/tips';
+import type { TipStripHost } from './tip-strip';
 
 /**
  * Main's host of the one-time tips (RELAY step 96i2, docs/design/ux-pass.md L2). `offer(id)` asks
@@ -29,8 +30,10 @@ export interface TipOffersOptions {
   readonly open: (target: TipTarget, row?: TipRow) => void;
   /** Default: the app's tips.js. */
   readonly load?: () => Promise<TipsFile>;
-  /** A card that showed has its answer (step 96i6: the usage report's `tip` event): a button's id, or the host's end. */
+  /** A card that showed has its answer (step 96i6: the usage report's `tip` event): a button's id, or the host's end; a key strip's is `shown`. */
   readonly answered?: (id: string, answer: string) => void;
+  /** The key strip's host (./tip-strip.tsx) and the player's info bar it sits above (step 96o2b; none: `strip` offers nothing). */
+  readonly strip?: { readonly host: Pick<TipStripHost, 'show' | 'hide' | 'shown'>; readonly infoBar: ReadonlySignal<boolean> };
 }
 
 /**
@@ -55,6 +58,13 @@ export interface TipOffers {
   afterClose(screen: Pick<Screen, 'open'>, id: string): void;
   /** Writes mark `id` among the tips shown, with no card (`remote-used`, step 96i3: Home's "More" row reads it). */
   note(id: string): void;
+  /**
+   * Offers tip `id`'s key strip (step 96o2b: `catchup-keys`, ux-pass W1) over the player's info bar:
+   * the budget's player tip. tips.js's strip for `id` shows if the bar is still up once it loaded,
+   * above the bar; showing writes the tip and tells the usage report `shown`. The bar going hides
+   * it. One that never showed (no strip, the bar gone, tips.js failed) gives the start back.
+   */
+  strip(id: string): void;
 }
 
 /** A tip card's buttons: "Show me" is focused, BACK answers "Not now". */
@@ -122,8 +132,45 @@ export function createTipOffers(options: TipOffersOptions): TipOffers {
       );
   };
 
+  const strip = (id: string): void => {
+    const { strip: bar } = options;
+    if (bar === undefined || !budget.offer(id, true)) return;
+    load()
+      .then((file) => {
+        const spec = file.strip(id);
+        if (spec === null || !playerOpen.peek() || !bar.infoBar.peek()) return false;
+        return bar.host.show(spec.text, spec.above);
+      })
+      .then(
+        (shown) => {
+          if (!shown) {
+            budget.release(id);
+            return;
+          }
+          budget.painted(id);
+          options.answered?.(id, 'shown');
+          // The bar going takes the strip with it (a key hides it anyway: the bar's own timer is the one that needs this).
+          const view = bar.host.shown.peek();
+          let stopBar: (() => void) | null = null;
+          const stopShown = bar.host.shown.subscribe((now) => {
+            if (now === view) return;
+            stopBar?.();
+            stopShown();
+          });
+          stopBar = bar.infoBar.subscribe((up) => {
+            if (!up && bar.host.shown.peek() === view) bar.host.hide();
+          });
+        },
+        (error: unknown) => {
+          budget.release(id);
+          console.warn('A tip could not be shown', error);
+        },
+      );
+  };
+
   return {
     offer,
+    strip,
     note: (id) => budget.note(id),
     afterClose(screen, id) {
       stopWaiting?.();
