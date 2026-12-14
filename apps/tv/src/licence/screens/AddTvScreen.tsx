@@ -1,7 +1,7 @@
 import type { EditorBinding, FieldEditing, Focus, FocusBinding, ItemBinding } from '@lablo/ui';
 import { Button, Spinner, TextField, useZone } from '@lablo/ui';
 import type { AppI18n, MessageKey } from '../../i18n';
-import type { CodeProblem } from '../../onboarding/restore-code';
+import type { CodeProblem } from '../../onboarding/code-text';
 import type { AddTvAction, AddTvNotice, AddTvPhase, AddTvScreen as AddTv } from './add-tv';
 import { ADD_TV_FIELD, LINK_CODE_LENGTH, addTvActions } from './add-tv';
 import './licence.css';

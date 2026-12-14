@@ -6,7 +6,8 @@ import type { AlertedPrayer, HijriDoc, PrayerAlert, PrayerAlertKind, PrayerDoc }
 import { PRAYER_ADJUST_MAX, PRAYER_ALERT_DEFAULT, PRAYER_ALERT_KINDS, PRAYER_ALERT_MINUTES, PRAYER_METHOD_NAMES } from '@lablo/data/client';
 import type { Navigator, Screen, ScreenSpec, ZoneSpec } from '@lablo/ui';
 import type { CityChoice } from '../cities/city-picker';
-import { civilDay, prayerDayTimes } from '../prayer/prayer-store';
+import { prayerDayTimes } from '../prayer/day-times';
+import { civilDay } from '../prayer/prayer-store';
 import { nextValue } from './player-settings';
 import { SETTINGS_VISIBLE } from './settings-window';
 

@@ -24,6 +24,8 @@ import { createStorageState } from './data/storage-state';
 import type { CityPickerHost } from './lazy/cities-file';
 import { createCityPickerHost, loadCities } from './lazy/cities-file';
 import { createLicenceFileHost } from './lazy/licence-file';
+import { loadOnboarding } from './lazy/onboarding-file';
+import { loadPrayerWhenOn } from './lazy/prayer-file';
 import type { RemoteFileHost } from './lazy/remote-file';
 import { createRemoteFileHost, remoteKeys, remoteLineup, remoteSearch } from './lazy/remote-file';
 import { createHelperLink, linkedHelpers } from './lazy/helper-link';
@@ -65,10 +67,11 @@ import { HOME_DETAILS, HOME_SCREEN, createHome } from './home/home-state';
 import { createEngineLoader } from './onboarding/engine-loader';
 import type { SourceDraft } from './onboarding/form';
 import type { LoadResult, SourceLoader } from './onboarding/loader';
-import { OnboardingApp } from './onboarding/OnboardingApp';
+import type { OnboardingFile } from './onboarding/onboarding';
 import type { Onboarding } from './onboarding/onboarding-state';
 import type { Pairing } from './pairing/pair-state';
 import { createPairing } from './pairing/pair-state';
+import { PairPage } from './pairing/PairPage';
 import { appPlayer, trackPreferences } from './player/app-player';
 import { catchupRequest, heldProgramme, startOverProgramme } from './player/catchup';
 import { createLastPlay } from './player/last-play';
@@ -76,10 +79,8 @@ import { appearance } from './player/appearance';
 import { createPlayerMemory, railRefOf } from './player/player-memory';
 import { createReminderClock } from './reminders/reminder-clock';
 import { createReminderStore } from './reminders/reminder-store';
-import { createPrayerClock } from './prayer/prayer-clock';
-import { playerActs } from './prayer/prayer-acts';
+import type { PrayerFile } from './prayer/prayer';
 import { createPrayerStore } from './prayer/prayer-store';
-import { ramadanCountdown } from './prayer/ramadan';
 import { shownHijri } from './prayer/hijri-date';
 import { createFollowReminders } from './reminders/follow-reminders';
 import { foundOf, watchFound, watchReminder } from './reminders/reminder-watch';
@@ -91,7 +92,7 @@ import type { Player } from './player/player-state';
 import { networkReturns } from './player/network-return';
 import { createPlayer } from './player/player-state';
 import { createStage, setPlayerChrome, setPreviewChrome } from './player/stage';
-import { createOnboarding, offeredLanguage } from './onboarding/onboarding-state';
+import { offeredLanguage } from './onboarding/languages';
 import type { LifecycleSource } from './parental/parental';
 import { createParental } from './parental/parental';
 import { answerEdit, readStartProfile, startPoint } from './onboarding/start';
@@ -1312,14 +1313,22 @@ function showLive(into: Element, language: Language | null, resume: LastChannel 
   }).start();
   // The prayer alerts (step 69e2a): a card at each alerted prayer's minute, while the app shows.
   // Pause and Mute (step 69e2b): the player, its controller once made, and the TV's screen reader.
-  createPrayerClock({
-    // The settings while the prayer feature is on (step 69h): off, no alert, and a card on show closes.
-    settings: prayer.active,
-    adjust: prayer.adjust,
-    alerts,
-    lifecycle: (listener) => platform.onLifecycle(listener),
-    act: playerActs({ player: watching, controller: () => (watched ? watchedPlayer() : null), screenReader: () => platform.screenReader() }),
-  }).start();
+  // From prayer.js (step 96a), loaded the first time the feature is on with a city; the Ramadan countdowns' maths too.
+  const countdownOf = signal<PrayerFile['ramadanCountdown'] | null>(null);
+  loadPrayerWhenOn({
+    active: prayer.active,
+    opened: ({ createPrayerClock, playerActs, ramadanCountdown }) => {
+      createPrayerClock({
+        // The settings while the prayer feature is on (step 69h): off, no alert, and a card on show closes.
+        settings: prayer.active,
+        adjust: prayer.adjust,
+        alerts,
+        lifecycle: (listener) => platform.onLifecycle(listener),
+        act: playerActs({ player: watching, controller: () => (watched ? watchedPlayer() : null), screenReader: () => platform.screenReader() }),
+      }).start();
+      countdownOf.value = ramadanCountdown;
+    },
+  });
   // The storage line came or went (step 39s1): the preview's box moves with the list.
   const previewed = player;
   storage.full.subscribe((full) => {
@@ -1335,7 +1344,11 @@ function showLive(into: Element, language: Language | null, resume: LastChannel 
   // Ramadan's Iftar and Suhoor countdowns (step 69f1): on the live screen's minute tick, with a city chosen; the fast days by the
   // viewer's Hijri adjust (step 69f2). The Hijri date beside the clock (step 69f2), with its option on.
   // Neither while the prayer feature is off (step 69h).
-  const ramadan = computed(() => ramadanCountdown(prayer.active.value, live.clock.value, prayer.adjust.value));
+  // (None until prayer.js is in: it holds the maths.)
+  const ramadan = computed(() => {
+    const countdown = countdownOf.value;
+    return countdown === null ? null : countdown(prayer.active.value, live.clock.value, prayer.adjust.value);
+  });
   const hijriDate = computed(() => shownHijri(prayer.shownHijri.value, live.clock.value));
   showFocus(live.nav);
   paint = () => render(<LiveApp platform={platform} live={live} language={shown} player={player} settings={settings} cities={cities} guide={guide} movies={movies} series={series} details={details} show={show} search={search} home={home} parental={parental} favourites={listFavourites} storageFull={storage.full} ramadan={ramadan} hijri={hijriDate} licence={licence.view} licencePage={licencePage} remotePage={remotePage} viewersPage={viewersPage} onLanguage={listenForHelpers} />, into);
@@ -1430,8 +1443,14 @@ function showLive(into: Element, language: Language | null, resume: LastChannel 
  * Telemetry's sends start once the consent screen's note has said what they carry (step 63b), so
  * a dropout after it is seen; at once when an earlier start showed it (`noted`: the profile holds
  * a consent answer). The gate's `disable-app` stops them meanwhile, as on the live screen.
+ *
+ * The screens come from onboarding.js (step 96a), with the start's spinner up while it loads.
  */
 function showOnboarding(into: Element, language: Language | null, noted: boolean): void {
+  void loadOnboarding().then((file) => openOnboarding(into, file, language, noted));
+}
+
+function openOnboarding(into: Element, { createOnboarding, OnboardingApp }: OnboardingFile, language: Language | null, noted: boolean): void {
   const data = dataEngine();
   let onboarding: Onboarding | null = null;
   const sends = onboardingSends(telemetry, () => gateStopped);
@@ -1485,7 +1504,8 @@ function showOnboarding(into: Element, language: Language | null, noted: boolean
     started.dispose();
     showLive(into, picked);
   };
-  render(<OnboardingApp platform={platform} onboarding={started} onFinish={finish} />, into);
+  // (The pairing screen's view from main.js, which settings.js, licence.js and remote.js share.)
+  render(<OnboardingApp platform={platform} onboarding={started} PairPage={PairPage} onFinish={finish} />, into);
 }
 
 /**

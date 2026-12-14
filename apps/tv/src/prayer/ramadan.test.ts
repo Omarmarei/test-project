@@ -2,9 +2,11 @@ import { describe, expect, it } from 'vitest';
 import type { CivilDay } from '@lablo/core';
 import type { PrayerDoc } from '@lablo/data/client';
 import { appI18n } from '../i18n';
-import { civilDay, prayerDayTimes } from './prayer-store';
+import { prayerDayTimes } from './day-times';
+import { civilDay } from './prayer-store';
 import type { RamadanCountdown } from './ramadan';
-import { countdownText, ramadanCountdown } from './ramadan';
+import { ramadanCountdown } from './ramadan';
+import { countdownText } from './ramadan-text';
 
 /**
  * The Iftar and Suhoor countdowns (RELAY step 69f1): on Ramadan's fast days and the nights before

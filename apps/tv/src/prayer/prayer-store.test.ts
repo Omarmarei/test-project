@@ -2,7 +2,8 @@ import { describe, expect, it, vi } from 'vitest';
 import { prayerTimes } from '@lablo/core';
 import type { LoadedProfile, ProfileEdit } from '@lablo/data';
 import type { PrayerDoc } from '@lablo/data/client';
-import { civilDay, createPrayerStore, isRamadan, prayerDayTimes } from './prayer-store';
+import { prayerDayTimes } from './day-times';
+import { civilDay, createPrayerStore, isRamadan } from './prayer-store';
 
 const MIN = 60_000;
 

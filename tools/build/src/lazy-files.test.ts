@@ -7,14 +7,14 @@ const ROOT = path.resolve('/repo');
 const at = (file: string): string => path.join(ROOT, ...file.split('/'));
 const lazy = (fileName: string, modules: string[] = []) => ({ fileName, code: '', inlinedBytes: 0, modules: modules.map(at) });
 /** A build that keeps every rule: each file with one module of its own. */
-const files = () => [lazy('settings.js', ['apps/tv/src/settings/settings.ts']), lazy('en-settings.js', ['apps/tv/src/i18n/en-settings.ts']), lazy('ar.js', ['apps/tv/src/i18n/ar.ts']), lazy('fr.js', ['apps/tv/src/i18n/fr.ts']), lazy('es.js', ['apps/tv/src/i18n/es.ts']), lazy('cities.js', ['apps/tv/src/cities/cities.ts', 'apps/tv/src/cities/cities-data.ts']), lazy('licence.js', ['apps/tv/src/licence/screens/licence.ts', 'packages/core/src/qr.licence.ts']), lazy('remote.js', ['apps/tv/src/remote/remote.ts', 'packages/core/src/qr.ts']), lazy('startup.js', ['apps/tv/src/startup/startup.ts', 'apps/tv/src/backup/backup-start.ts', 'apps/tv/src/backup/BackupStartApp.tsx'])];
+const files = () => [lazy('settings.js', ['apps/tv/src/settings/settings.ts']), lazy('en-settings.js', ['apps/tv/src/i18n/en-settings.ts']), lazy('ar.js', ['apps/tv/src/i18n/ar.ts']), lazy('fr.js', ['apps/tv/src/i18n/fr.ts']), lazy('es.js', ['apps/tv/src/i18n/es.ts']), lazy('cities.js', ['apps/tv/src/cities/cities.ts', 'apps/tv/src/cities/cities-data.ts']), lazy('licence.js', ['apps/tv/src/licence/screens/licence.ts', 'packages/core/src/qr.licence.ts']), lazy('remote.js', ['apps/tv/src/remote/remote.ts', 'packages/core/src/qr.ts']), lazy('startup.js', ['apps/tv/src/startup/startup.ts', 'apps/tv/src/backup/backup-start.ts', 'apps/tv/src/backup/BackupStartApp.tsx']), lazy('onboarding.js', ['apps/tv/src/onboarding/onboarding.ts', 'apps/tv/src/onboarding/code-text.onboarding.ts']), lazy('prayer.js', ['apps/tv/src/prayer/prayer.ts', 'packages/core/src/prayer-times.ts'])];
 const MAIN = [at('apps/tv/src/main.tsx'), at('apps/tv/src/i18n/index.ts'), at('apps/tv/src/i18n/en.ts')];
 
-describe('the lazy files of a split app build (RELAY steps 35e, 61d, 69c1, 72b, 74a1, 78a1, 81c1, 82c1, 84c and 84d)', () => {
-  it("wants settings.js with all of apps/tv/src/settings/ and the legal text, en-settings.js with Settings' English words, ar.js, fr.js and es.js with the Arabic, French and Spanish catalogs, cities.js with all of apps/tv/src/cities/, licence.js with all of apps/tv/src/licence/screens/ and its English words, remote.js with all of apps/tv/src/remote/, its English words and the QR encoder, and startup.js with all of apps/tv/src/startup/, the start screens of the backup and the English words of the picker", () => {
+describe('the lazy files of a split app build (RELAY steps 35e, 61d, 69c1, 72b, 74a1, 78a1, 81c1, 82c1, 84c, 84d and 96a)', () => {
+  it("wants settings.js with all of apps/tv/src/settings/ and the legal text, en-settings.js with Settings' English words, ar.js, fr.js and es.js with the Arabic, French and Spanish catalogs, cities.js with all of apps/tv/src/cities/, licence.js with all of apps/tv/src/licence/screens/ and its English words, remote.js with all of apps/tv/src/remote/, its English words and the QR encoder, startup.js with all of apps/tv/src/startup/, the start screens of the backup and the English words of the picker, onboarding.js with the first start's screens, their words and its copies of the backup code's helpers, and prayer.js with the prayer alerts' clock, the Ramadan countdowns and the prayer maths, of which settings.js has its own copies", () => {
     expect(APP_LAZY).toEqual({
       files: [
-        { file: 'settings.js', only: ['apps/tv/src/settings/', 'packages/protocol/src/legal-common.ts'] },
+        { file: 'settings.js', only: ['apps/tv/src/settings/', 'packages/protocol/src/legal-common.ts', 'apps/tv/src/backup/code-groups.settings.ts', 'apps/tv/src/prayer/day-times.settings.ts', 'packages/core/src/prayer-times.settings.ts'] },
         { file: 'en-settings.js', only: ['apps/tv/src/i18n/en-settings.ts', 'apps/tv/src/i18n/help-en.ts', 'packages/protocol/src/legal-en.ts'] },
         { file: 'ar.js', only: ['apps/tv/src/i18n/ar.ts', 'apps/tv/src/i18n/help-ar.ts', 'packages/protocol/src/legal-ar.ts'] },
         { file: 'fr.js', only: ['apps/tv/src/i18n/fr.ts', 'apps/tv/src/i18n/help-fr.ts', 'packages/protocol/src/legal-fr.ts'] },
@@ -26,8 +26,64 @@ describe('the lazy files of a split app build (RELAY steps 35e, 61d, 69c1, 72b, 
           file: 'startup.js',
           only: ['apps/tv/src/startup/', 'apps/tv/src/backup/backup-start.ts', 'apps/tv/src/backup/BackupStartApp.tsx', 'apps/tv/src/i18n/en-viewers.ts', 'packages/data/src/viewers.startup.ts', 'packages/data/src/parental.startup.ts'],
         },
+        {
+          file: 'onboarding.js',
+          only: [
+            'apps/tv/src/onboarding/onboarding.ts',
+            'apps/tv/src/onboarding/onboarding-state.ts',
+            'apps/tv/src/onboarding/OnboardingApp.tsx',
+            'apps/tv/src/onboarding/restore-code.ts',
+            'apps/tv/src/onboarding/RestoreCodePage.tsx',
+            'apps/tv/src/i18n/en-onboarding.ts',
+            'apps/tv/src/onboarding/code-text.onboarding.ts',
+            'apps/tv/src/backup/code-groups.onboarding.ts',
+            'packages/crypto/src/backup-code.onboarding.ts',
+          ],
+        },
+        {
+          file: 'prayer.js',
+          only: ['apps/tv/src/prayer/prayer.ts', 'apps/tv/src/prayer/prayer-clock.ts', 'apps/tv/src/prayer/prayer-acts.ts', 'apps/tv/src/prayer/ramadan.ts', 'apps/tv/src/prayer/day-times.ts', 'packages/core/src/prayer-times.ts'],
+        },
       ],
     });
+  });
+
+  it("names onboarding.js's modules in main.js (step 96a), not the onboarding modules main keeps, nor the originals of its copies", () => {
+    const kept = ['engine-loader.ts', 'form.ts', 'loader.ts', 'load-text.ts', 'start.ts', 'languages.ts', 'code-text.ts'].map((name) => at(`apps/tv/src/onboarding/${name}`));
+    expect(lazyProblems({ modules: [...MAIN, ...kept, at('apps/tv/src/backup/code-groups.ts'), at('packages/crypto/src/backup-code.ts'), at('apps/tv/src/lazy/onboarding-file.ts')], lazy: files() }, APP_LAZY, ROOT)).toEqual([]);
+    expect(lazyProblems({ modules: [...MAIN, at('apps/tv/src/onboarding/onboarding-state.ts'), at('apps/tv/src/onboarding/RestoreCodePage.tsx'), at('apps/tv/src/i18n/en-onboarding.ts'), at('apps/tv/src/backup/code-groups.onboarding.ts')], lazy: files() }, APP_LAZY, ROOT)).toEqual([
+      'apps/tv/src/onboarding/onboarding-state.ts is in main.js: something main.js holds imports it statically (only the import() that loads onboarding.js may)',
+      'apps/tv/src/onboarding/RestoreCodePage.tsx is in main.js: something main.js holds imports it statically (only the import() that loads onboarding.js may)',
+      'apps/tv/src/i18n/en-onboarding.ts is in main.js: something main.js holds imports it statically (only the import() that loads onboarding.js may)',
+      'apps/tv/src/backup/code-groups.onboarding.ts is in main.js: something main.js holds imports it statically (only the import() that loads onboarding.js may)',
+    ]);
+    // settings.js's copy of the grouping is settings.js's alone.
+    const settingsCopyInLicence = files().map((file) => (file.fileName === 'licence.js' ? lazy('licence.js', ['apps/tv/src/licence/screens/licence.ts', 'apps/tv/src/backup/code-groups.settings.ts']) : file));
+    expect(lazyProblems({ modules: MAIN, lazy: settingsCopyInLicence }, APP_LAZY, ROOT)).toEqual([
+      'apps/tv/src/backup/code-groups.settings.ts is in licence.js: something licence.js holds imports it statically (only the import() that loads settings.js may)',
+    ]);
+  });
+
+  it("names prayer.js's modules in main.js (step 96a), not the prayer modules main keeps, and settings.js's copies anywhere else", () => {
+    const kept = ['prayer-store.ts', 'hijri-date.ts', 'ramadan-text.ts'].map((name) => at(`apps/tv/src/prayer/${name}`));
+    expect(lazyProblems({ modules: [...MAIN, ...kept, at('apps/tv/src/lazy/prayer-file.ts'), at('packages/core/src/hijri.ts')], lazy: files() }, APP_LAZY, ROOT)).toEqual([]);
+    expect(lazyProblems({ modules: [...MAIN, at('apps/tv/src/prayer/prayer-clock.ts'), at('apps/tv/src/prayer/day-times.ts'), at('packages/core/src/prayer-times.ts')], lazy: files() }, APP_LAZY, ROOT)).toEqual([
+      'apps/tv/src/prayer/prayer-clock.ts is in main.js: something main.js holds imports it statically (only the import() that loads prayer.js may)',
+      'apps/tv/src/prayer/day-times.ts is in main.js: something main.js holds imports it statically (only the import() that loads prayer.js may)',
+      'packages/core/src/prayer-times.ts is in main.js: something main.js holds imports it statically (only the import() that loads prayer.js may)',
+    ]);
+    // The maths in settings.js itself (not its copy) is prayer.js's; the copy in prayer.js is settings.js's.
+    const swapped = files().map((file) =>
+      file.fileName === 'settings.js'
+        ? lazy('settings.js', ['apps/tv/src/settings/settings.ts', 'packages/core/src/prayer-times.ts'])
+        : file.fileName === 'prayer.js'
+          ? lazy('prayer.js', ['apps/tv/src/prayer/prayer.ts', 'apps/tv/src/prayer/day-times.settings.ts'])
+          : file,
+    );
+    expect(lazyProblems({ modules: MAIN, lazy: swapped }, APP_LAZY, ROOT)).toEqual([
+      'packages/core/src/prayer-times.ts is in settings.js: something settings.js holds imports it statically (only the import() that loads prayer.js may)',
+      'apps/tv/src/prayer/day-times.settings.ts is in prayer.js: something prayer.js holds imports it statically (only the import() that loads settings.js may)',
+    ]);
   });
 
   it('passes a build whose main.js holds none of those modules (a file rule names that file alone), in whatever order Rollup writes the files', () => {
@@ -101,7 +157,7 @@ describe('the lazy files of a split app build (RELAY steps 35e, 61d, 69c1, 72b, 
   });
 
   it("names a language's legal text that settings.js or another language's file holds (step 84e1)", () => {
-    const build = { modules: MAIN, lazy: [lazy('settings.js', ['apps/tv/src/settings/settings.ts', 'packages/protocol/src/legal-common.ts', 'packages/protocol/src/legal-en.ts']), lazy('en-settings.js', ['apps/tv/src/i18n/en-settings.ts', 'packages/protocol/src/legal-en.ts']), lazy('ar.js', ['apps/tv/src/i18n/ar.ts', 'packages/protocol/src/legal-ar.ts', 'packages/protocol/src/legal-common.ts']), lazy('fr.js', ['packages/protocol/src/legal-ar.ts', 'packages/protocol/src/legal-fr.ts', 'packages/protocol/src/legal-es.ts']), lazy('es.js', ['packages/protocol/src/legal-es.ts', 'packages/protocol/src/legal-fr.ts']), lazy('cities.js'), lazy('licence.js'), lazy('remote.js'), lazy('startup.js')] };
+    const build = { modules: MAIN, lazy: [lazy('settings.js', ['apps/tv/src/settings/settings.ts', 'packages/protocol/src/legal-common.ts', 'packages/protocol/src/legal-en.ts']), lazy('en-settings.js', ['apps/tv/src/i18n/en-settings.ts', 'packages/protocol/src/legal-en.ts']), lazy('ar.js', ['apps/tv/src/i18n/ar.ts', 'packages/protocol/src/legal-ar.ts', 'packages/protocol/src/legal-common.ts']), lazy('fr.js', ['packages/protocol/src/legal-ar.ts', 'packages/protocol/src/legal-fr.ts', 'packages/protocol/src/legal-es.ts']), lazy('es.js', ['packages/protocol/src/legal-es.ts', 'packages/protocol/src/legal-fr.ts']), lazy('cities.js'), lazy('licence.js'), lazy('remote.js'), lazy('startup.js'), lazy('onboarding.js'), lazy('prayer.js')] };
     expect(lazyProblems(build, APP_LAZY, ROOT)).toEqual([
       'packages/protocol/src/legal-en.ts is in settings.js: something settings.js holds imports it statically (only the import() that loads en-settings.js may)',
       'packages/protocol/src/legal-common.ts is in ar.js: something ar.js holds imports it statically (only the import() that loads settings.js may)',
@@ -112,12 +168,12 @@ describe('the lazy files of a split app build (RELAY steps 35e, 61d, 69c1, 72b, 
   });
 
   it("names a module of one lazy file's that another lazy file holds", () => {
-    const build = { modules: MAIN, lazy: [lazy('settings.js', ['apps/tv/src/settings/settings.ts', 'apps/tv/src/i18n/ar.ts', 'apps/tv/src/cities/countries.ts']), lazy('en-settings.js'), lazy('ar.js', ['apps/tv/src/i18n/ar.ts']), lazy('fr.js'), lazy('es.js'), lazy('cities.js', ['apps/tv/src/cities/cities.ts']), lazy('licence.js'), lazy('remote.js'), lazy('startup.js')] };
+    const build = { modules: MAIN, lazy: [lazy('settings.js', ['apps/tv/src/settings/settings.ts', 'apps/tv/src/i18n/ar.ts', 'apps/tv/src/cities/countries.ts']), lazy('en-settings.js'), lazy('ar.js', ['apps/tv/src/i18n/ar.ts']), lazy('fr.js'), lazy('es.js'), lazy('cities.js', ['apps/tv/src/cities/cities.ts']), lazy('licence.js'), lazy('remote.js'), lazy('startup.js'), lazy('onboarding.js'), lazy('prayer.js')] };
     expect(lazyProblems(build, APP_LAZY, ROOT)).toEqual([
       'apps/tv/src/i18n/ar.ts is in settings.js: something settings.js holds imports it statically (only the import() that loads ar.js may)',
       'apps/tv/src/cities/countries.ts is in settings.js: something settings.js holds imports it statically (only the import() that loads cities.js may)',
     ]);
-    const own = { modules: MAIN, lazy: [lazy('settings.js', ['apps/tv/src/settings/settings.ts']), lazy('en-settings.js'), lazy('ar.js', ['apps/tv/src/i18n/ar.ts', 'apps/tv/src/settings/language-choice.ts']), lazy('fr.js'), lazy('es.js'), lazy('cities.js', ['apps/tv/src/cities/cities.ts']), lazy('licence.js'), lazy('remote.js'), lazy('startup.js')] };
+    const own = { modules: MAIN, lazy: [lazy('settings.js', ['apps/tv/src/settings/settings.ts']), lazy('en-settings.js'), lazy('ar.js', ['apps/tv/src/i18n/ar.ts', 'apps/tv/src/settings/language-choice.ts']), lazy('fr.js'), lazy('es.js'), lazy('cities.js', ['apps/tv/src/cities/cities.ts']), lazy('licence.js'), lazy('remote.js'), lazy('startup.js'), lazy('onboarding.js'), lazy('prayer.js')] };
     expect(lazyProblems(own, APP_LAZY, ROOT)).toEqual([
       'apps/tv/src/settings/language-choice.ts is in ar.js: something ar.js holds imports it statically (only the import() that loads settings.js may)',
     ]);
@@ -125,13 +181,13 @@ describe('the lazy files of a split app build (RELAY steps 35e, 61d, 69c1, 72b, 
 
   it('wants exactly the lazy files named', () => {
     const modules = MAIN;
-    const all = 'settings.js, en-settings.js, ar.js, fr.js, es.js, cities.js, licence.js, remote.js, startup.js';
+    const all = 'settings.js, en-settings.js, ar.js, fr.js, es.js, cities.js, licence.js, remote.js, startup.js, onboarding.js, prayer.js';
     expect(lazyProblems({ modules, lazy: [] }, APP_LAZY, ROOT)).toEqual([`the lazy files are none, not ${all}`]);
     expect(lazyProblems({ modules, lazy: [...files(), lazy('help.js')] }, APP_LAZY, ROOT)).toEqual([`the lazy files are ${all}, help.js, not ${all}`]);
     expect(lazyProblems({ modules, lazy: [lazy('settings.js')] }, APP_LAZY, ROOT)).toEqual([`the lazy files are settings.js, not ${all}`]);
-    expect(lazyProblems({ modules, lazy: [lazy('settings2.js'), lazy('en-settings.js'), lazy('ar.js'), lazy('fr.js'), lazy('es.js'), lazy('cities.js'), lazy('licence.js'), lazy('remote.js'), lazy('startup.js')] }, APP_LAZY, ROOT)).toEqual([`the lazy files are settings2.js, en-settings.js, ar.js, fr.js, es.js, cities.js, licence.js, remote.js, startup.js, not ${all}`]);
+    expect(lazyProblems({ modules, lazy: [lazy('settings2.js'), lazy('en-settings.js'), lazy('ar.js'), lazy('fr.js'), lazy('es.js'), lazy('cities.js'), lazy('licence.js'), lazy('remote.js'), lazy('startup.js'), lazy('onboarding.js'), lazy('prayer.js')] }, APP_LAZY, ROOT)).toEqual([`the lazy files are settings2.js, en-settings.js, ar.js, fr.js, es.js, cities.js, licence.js, remote.js, startup.js, onboarding.js, prayer.js, not ${all}`]);
     // Settings without its words (step 82c1).
-    expect(lazyProblems({ modules, lazy: files().filter((file) => file.fileName !== 'en-settings.js') }, APP_LAZY, ROOT)).toEqual([`the lazy files are settings.js, ar.js, fr.js, es.js, cities.js, licence.js, remote.js, startup.js, not ${all}`]);
+    expect(lazyProblems({ modules, lazy: files().filter((file) => file.fileName !== 'en-settings.js') }, APP_LAZY, ROOT)).toEqual([`the lazy files are settings.js, ar.js, fr.js, es.js, cities.js, licence.js, remote.js, startup.js, onboarding.js, prayer.js, not ${all}`]);
     expect(lazyProblems({ modules, lazy: [lazy('settings.js'), lazy('ar.js'), lazy('cities.js')] }, APP_LAZY, ROOT)).toEqual([`the lazy files are settings.js, ar.js, cities.js, not ${all}`]);
   });
 

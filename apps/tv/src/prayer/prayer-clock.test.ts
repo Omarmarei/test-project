@@ -11,7 +11,8 @@ import { appI18n } from '../i18n';
 import type { Timers } from '../live/live-state';
 import type { PrayerActs } from './prayer-clock';
 import { PRAYER_ALERT_ACTIONS, PRAYER_CHECK_MS, SCREEN_READER_WAIT_MS, createPrayerClock, prayerAlertId, prayerWords } from './prayer-clock';
-import { civilDay, prayerDayTimes } from './prayer-store';
+import { prayerDayTimes } from './day-times';
+import { civilDay } from './prayer-store';
 
 /**
  * The prayer clock (RELAY step 69e2a): a card at each alerted prayer's minute, through the alert

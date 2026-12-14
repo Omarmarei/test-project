@@ -8,7 +8,8 @@ import { ALERT_PRIORITY } from '../alerts/alert-host';
 import type { AppI18n, MessageKey } from '../i18n';
 import type { Timers } from '../live/live-state';
 import type { LifecycleSource } from '../parental/parental';
-import { civilDay, prayerDayTimes } from './prayer-store';
+import { prayerDayTimes } from './day-times';
+import { civilDay } from './prayer-store';
 
 /**
  * The prayer clock (RELAY step 69e2a, architecture.md "Built in step 69e2a"): a card at each

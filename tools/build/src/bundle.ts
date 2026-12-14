@@ -301,11 +301,23 @@ export interface LazyCopy {
  * reader: startup.js's own copy for the "Who's watching?" picker (step 81c2), which it imports as
  * `@lablo/data/viewers`, and a copy of the parental.ts that copy imports (`from` names the first
  * copy's id): settings.js holds parental.ts, and a module both files import is a shared chunk.
+ * The backup code's typing, grouping and reading (step 96a): licence.js holds them; onboarding.js's
+ * "Restore with a backup code" gets its own copies (a `from` may name an earlier copy's id; two
+ * entries with one `as` share one copy), and settings.js's Backup page its own of the grouping.
+ * The day's prayer times and core's maths (step 96a, imported as `@lablo/core/prayer-times`):
+ * prayer.js holds them; settings.js's "Prayer times" page gets its own copies.
  */
 export const LAZY_COPIES: readonly LazyCopy[] = [
   { module: 'packages/core/src/qr.ts', from: 'apps/tv/src/licence/screens/', as: 'qr.licence.ts' },
   { module: 'packages/data/src/viewers.ts', from: 'apps/tv/src/startup/', as: 'viewers.startup.ts' },
   { module: 'packages/data/src/parental.ts', from: 'packages/data/src/viewers.startup.ts', as: 'parental.startup.ts' },
+  { module: 'apps/tv/src/onboarding/code-text.ts', from: 'apps/tv/src/onboarding/restore-code.ts', as: 'code-text.onboarding.ts' },
+  { module: 'apps/tv/src/backup/code-groups.ts', from: 'apps/tv/src/onboarding/code-text.onboarding.ts', as: 'code-groups.onboarding.ts' },
+  { module: 'apps/tv/src/backup/code-groups.ts', from: 'apps/tv/src/settings/BackupPage.tsx', as: 'code-groups.settings.ts' },
+  { module: 'packages/crypto/src/backup-code.ts', from: 'apps/tv/src/onboarding/code-text.onboarding.ts', as: 'backup-code.onboarding.ts' },
+  { module: 'packages/crypto/src/backup-code.ts', from: 'apps/tv/src/onboarding/RestoreCodePage.tsx', as: 'backup-code.onboarding.ts' },
+  { module: 'apps/tv/src/prayer/day-times.ts', from: 'apps/tv/src/settings/prayer-page.ts', as: 'day-times.settings.ts' },
+  { module: 'packages/core/src/prayer-times.ts', from: 'apps/tv/src/prayer/day-times.settings.ts', as: 'prayer-times.settings.ts' },
 ];
 
 /**

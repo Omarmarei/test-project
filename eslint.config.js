@@ -405,7 +405,9 @@ export default defineConfig(
       // (through the index, its polyfills would reach main.js). data's `@lablo/data/viewers` is the
       // viewers' reader alone, which startup.js's picker imports for a copy of its own (step 81c2,
       // the build's `LAZY_COPIES`: through the index, viewers.ts's parental.ts would be one module
-      // shared with settings.js).
+      // shared with settings.js). core's `@lablo/core/prayer-times` is the prayer maths alone, which
+      // apps/tv's day-times.ts imports so that settings.js gets a copy of its own (step 96a, the
+      // build's `LAZY_COPIES`: prayer.js holds the module).
       'boundaries/entry-point': [
         'error',
         {
@@ -413,7 +415,7 @@ export default defineConfig(
           rules: [
             { target: ['*'], allow: 'src/index.ts' },
             { target: ['data'], allow: ['src/client.ts', 'src/query.worker.ts', 'src/ingest.worker.ts', 'src/epg.worker.ts', 'src/config.worker.ts', 'src/pair.worker.ts', 'src/backup.worker.ts', 'src/telemetry.worker.ts', 'src/extras.worker.ts', 'src/licence.worker.ts', 'src/relay.worker.ts', 'src/sync.worker.ts', 'src/check-backup.ts', 'src/viewers.ts'] },
-            { target: ['core'], allow: ['src/check-qr.ts', 'src/qr.ts', 'src/sync-merge.ts'] },
+            { target: ['core'], allow: ['src/check-qr.ts', 'src/qr.ts', 'src/prayer-times.ts', 'src/sync-merge.ts'] },
             { target: ['crypto'], allow: ['src/check-vectors.ts', 'src/backup-code.ts'] },
             // The backend's one entry for the admin panel (step 94a1): `@lablo/web/admin`, outside its src/.
             { target: ['app-web'], allow: ['admin/index.ts'] },

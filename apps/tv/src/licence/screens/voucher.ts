@@ -2,7 +2,7 @@ import type { ReadonlySignal } from '@preact/signals';
 import { batch, signal } from '@preact/signals';
 import type { LicenceResult } from '@lablo/data/client';
 import type { Navigator, Screen, TextEditor, ZoneSpec } from '@lablo/ui';
-import { codeTyped } from '../../onboarding/restore-code';
+import { codeTyped } from '../../onboarding/code-text';
 import type { LicenceSource } from './licence-page';
 
 /**

@@ -12,6 +12,7 @@ import { describe, expect, it } from 'vitest';
 import { restartUrl } from '../apps/tv/src/data/params';
 import { AR } from '../apps/tv/src/i18n/ar';
 import { EN } from '../apps/tv/src/i18n/en';
+import { EN_ONBOARDING } from '../apps/tv/src/i18n/en-onboarding';
 import { BACKUP_CODE_KEY } from '../packages/data/src/backup-service';
 import { STORE } from '../packages/data/src/schema';
 import { DEVICE_ID_URI, readLgudid } from '../packages/platform-webos/src/luna';
@@ -94,7 +95,7 @@ describe("the code walk's copies of the app (step 32d3d)", () => {
 
   it('shows the code screen, "Opening your backup…" and the answer as the catalogs give them', () => {
     expect(CODE_TEXT).toEqual({
-      en: { title: EN['restore.title'], opening: EN['restore.opening'], none: EN['restore.none'] },
+      en: { title: EN_ONBOARDING['restore.title'], opening: EN_ONBOARDING['restore.opening'], none: EN_ONBOARDING['restore.none'] },
       ar: { title: AR['restore.title'], opening: AR['restore.opening'], none: AR['restore.none'] },
     });
   });

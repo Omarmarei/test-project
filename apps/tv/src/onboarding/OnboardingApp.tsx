@@ -7,7 +7,7 @@ import { useEffect } from 'preact/hooks';
 import type { AppI18n } from '../i18n';
 import { CHOOSE_LANGUAGE, LANGUAGE_NAMES, appI18n, loadLanguage, pickedLocale } from '../i18n';
 import { PAIR_SCREEN } from '../pairing/pair-state';
-import { PairPage } from '../pairing/PairPage';
+import type { PairPage as PairPageView } from '../pairing/PairPage';
 import { PIN_SCREEN } from '../parental/parental';
 import { PinPadScreen } from '../parental/PinPad';
 import type { FieldId, FieldProblem } from './form';
@@ -308,7 +308,7 @@ function ExitDialog({ ob, i18n }: ScreenProps) {
   );
 }
 
-function OnboardingScreen({ ob, i18n, tv }: ScreenProps & { tv: Language }) {
+function OnboardingScreen({ ob, i18n, tv, PairPage }: ScreenProps & { tv: Language; PairPage: PairView }) {
   const focus = useFocus(ob.binding);
   const editing = ob.editor.editing.value;
   // The done screen's "Set a PIN" (step 38c3): the pad over everything, as on the live screen.
@@ -342,9 +342,16 @@ function OnboardingScreen({ ob, i18n, tv }: ScreenProps & { tv: Language }) {
   );
 }
 
+/**
+ * The pairing screen's view (step 31c2a), from main.js (step 96a): settings.js, licence.js and
+ * remote.js draw it or its QR too, so main.js holds it, and a lazy file may import only main.js.
+ */
+type PairView = typeof PairPageView;
+
 interface Props {
   readonly platform: Platform;
   readonly onboarding: Onboarding;
+  readonly PairPage: PairView;
   /** "Start watching" on the last screen (the live screen takes over from here, step 14a). */
   readonly onFinish?: () => void;
 }
@@ -356,7 +363,7 @@ interface Props {
  * language and a pick an earlier start saved load behind the spinner (step 84a2); any other pick
  * loads its file before the next screen (`OnboardingOptions.catalogs`).
  */
-export function OnboardingApp({ platform, onboarding, onFinish }: Props) {
+export function OnboardingApp({ platform, onboarding, PairPage, onFinish }: Props) {
   const i18n = useSignal<AppI18n | null>(null);
   const tv = useSignal<Language | null>(null);
   useEffect(() => {
@@ -412,5 +419,5 @@ export function OnboardingApp({ platform, onboarding, onFinish }: Props) {
       </main>
     );
   }
-  return <OnboardingScreen ob={onboarding} i18n={i18n.value} tv={tv.value} />;
+  return <OnboardingScreen ob={onboarding} i18n={i18n.value} tv={tv.value} PairPage={PairPage} />;
 }

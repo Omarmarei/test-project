@@ -5,8 +5,8 @@ import { PAIR_POLL_MS } from '@lablo/data/client';
 import type { LifecycleEvent } from '@lablo/platform-api';
 import type { PairStatus } from '@lablo/protocol';
 import type { Navigator, Screen, TextEditor, ZoneSpec } from '@lablo/ui';
-import type { CodeProblem } from '../../onboarding/restore-code';
-import { codeTyped } from '../../onboarding/restore-code';
+import type { CodeProblem } from '../../onboarding/code-text';
+import { codeTyped } from '../../onboarding/code-text';
 import type { PairTimers } from '../../pairing/pair-state';
 
 /**

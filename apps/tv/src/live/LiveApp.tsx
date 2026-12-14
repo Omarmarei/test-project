@@ -47,7 +47,7 @@ import type { LoadedSettings } from '../settings/settings';
 import { railIcon } from '../parental/icons';
 import type { Parental } from '../parental/parental';
 import type { RamadanCountdown } from '../prayer/ramadan';
-import { countdownText } from '../prayer/ramadan';
+import { countdownText } from '../prayer/ramadan-text';
 import { hijriText } from '../prayer/hijri-date';
 import { NO_PIN_SCREEN, PIN_SCREEN } from '../parental/parental';
 import { NoPinScreen, PinPadScreen } from '../parental/PinPad';
