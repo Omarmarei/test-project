@@ -184,7 +184,7 @@ export const EN_SETTINGS = {
   'prayer.removeYes': 'Remove',
 
   // The settings screen and the guides screen (RELAY step 22b2). Links are data; XMLTV is an argument.
-  'settings.guides': 'TV guides',
+  'settings.guides': 'Guide sources',
   'settings.guidesHint': 'Where the programmes in your channel list come from',
   'settings.sources': 'Sources',
   'settings.sourcesHint': 'Your playlists and logins, and when they were updated',

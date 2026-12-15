@@ -634,7 +634,7 @@ function startRefreshes(live: Live, guide: Guide, posters: readonly Movies[], se
  * `restored` (step 32c2): the profile has just come back from a backup, with none of its catalogs:
  * the refresh schedule's first check comes at once. `toSources` (step 32d4b): a restored source
  * needs its login again, so Settings › Sources opens over the live screen; `toGuides` (step
- * 32d4c): else a guide of the user's needs its link, so Settings › TV guides does. Settings ›
+ * 32d4c): else a guide of the user's needs its link, so Settings › Guide sources does. Settings ›
  * "Language" (step 38d2) switches the language in place: the profile's answer, then the live
  * screen painted again in it. `kids` (step 81e2): a kids viewer watches, so no door leads to
  * Settings (the header's button, the info bar's pencil, the guide's "Guide channel", the lock

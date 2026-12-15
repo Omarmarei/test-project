@@ -30,7 +30,7 @@ Paste into the store's test-information field at submission. The values in angle
 - Phone remote (needs a phone with a camera and internet): Settings › "Phone remote", scan the code: the phone works as a remote and a keyboard, and can search and edit the channels.
 - My teams: Settings › "My teams" › "Add a team or show", type a word from the guide's titles: the programmes to come that hold it are listed; "Remind me" on one shows an alert a minute before it starts.
 - Prayer times: Settings › "Prayer times", choose a city: today's five times show; each prayer's alert can be a notice, a pause or a mute.
-- Viewers: Settings › "Viewers" › "Add a viewer", then "Set as kids" on it: the next start asks "Who's watching?", and the kids viewer sees only what is allowed.
+- Profiles: Settings › "Profiles" › "Add a profile", then "Set as kids" on it: the next start asks "Who's watching?", and the kids profile sees only what is allowed.
 - Appearance: Settings › "Appearance" › Theme › Light.
 - Settings › Check the connection: the connection's speed and whether it is enough for SD, HD or 4K.
 

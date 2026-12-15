@@ -37,7 +37,7 @@ export const FORM_FIELDS: Readonly<Record<SourceType, readonly FieldSpec[]>> = {
 /**
  * Onboarding's shorter form (step 96f2, S3): a login is the server, the username and the password,
  * since an Xtream panel brings its own guide (`packages/data/src/epg-sources.ts`) and the name is
- * the host. Another guide goes in Settings › TV guides; Settings' Add form keeps `FORM_FIELDS`.
+ * the host. Another guide goes in Settings › Guide sources; Settings' Add form keeps `FORM_FIELDS`.
  */
 export const FIRST_START_FIELDS: Readonly<Record<SourceType, readonly FieldSpec[]>> = {
   xtream: FORM_FIELDS.xtream.filter((field) => field.id !== 'epg' && field.id !== 'name'),

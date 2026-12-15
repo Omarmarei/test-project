@@ -62,7 +62,7 @@ const SAYS: Record<
   }
 > = {
   en: {
-    settings: 'TV guides',
+    settings: 'Guide sources',
     mine: 'Added by you',
     until: /^Programmes until \w{3}, \w{3} \d{1,2}, \d{1,2}:\d{2} [AP]M$/,
     matched: 'Channels matched: 11 of 12 (92%)',
@@ -72,7 +72,7 @@ const SAYS: Record<
     actions: { up: 'Move up', down: 'Move down', offset: 'Time offset', matches: 'Matches', remove: 'Remove', cancel: 'Cancel' },
   },
   ar: {
-    settings: 'أدلة التلفزيون',
+    settings: 'مصادر الدليل',
     mine: 'أضفته أنت',
     until: /^البرامج حتى \S.*، \d{1,2}:\d{2} \S+$/,
     matched: 'القنوات المطابقة: 11 من 12 (92%)',

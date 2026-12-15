@@ -529,7 +529,7 @@ describe('"Welcome back" with guides missing their link (RELAY step 32d4c)', () 
     await expect(nothing.done).resolves.toEqual({ profile: empty, restored: false, toSources: false, toGuides: false });
   });
 
-  it('says so in a line of its own: where the guides are when Sources opens next, else that TV guides opens next', async () => {
+  it('says so in a line of its own: where the guides are when Sources opens next, else that Guide sources opens next', async () => {
     const draw = (start: BackupStart, tag = 'en-US') => BackupStartView({ start, i18n: appI18n(tag), item: ITEM, focus: FOCUS });
     const alone = await welcomed([WITHOUT_LOGINS[3]!]);
     expect(byTestId(draw(alone), 'backup-guides')).toEqual([]);
@@ -542,21 +542,21 @@ describe('"Welcome back" with guides missing their link (RELAY step 32d4c)', () 
     expect((next.props as Props)['data-guides']).toBe(2);
     const line = byTestId(next, 'backup-guides')[0]!;
     expect((line.props as Props).class).toBe('onboarding__note');
-    expect(stripIsolates(textOf(line))).toBe('2 TV guides need their links again: TV guides in Settings opens next.');
-    expect(stripIsolates(textOf(byTestId(draw(s.start, 'ar-SA'), 'backup-guides')[0]))).toBe('يحتاج دليلان إلى الرابط مرة أخرى: تُفتح أدلة التلفزيون في الإعدادات بعد ذلك.');
+    expect(stripIsolates(textOf(line))).toBe('2 TV guides need their links again: Guide sources in Settings opens next.');
+    expect(stripIsolates(textOf(byTestId(draw(s.start, 'ar-SA'), 'backup-guides')[0]))).toBe('يحتاج دليلان إلى الرابط مرة أخرى: تُفتح مصادر الدليل في الإعدادات بعد ذلك.');
     const t = setup();
     t.engine.stored = () => Promise.resolve(withGuides([WITHOUT_LOGINS[0]!], [BARE_GUIDES[0]!]));
     t.engine.settle?.resolve({ state: 'restored', language: 'en', sources: 1 });
     await flush();
     const after = draw(t.start);
     expect(byTestId(after, 'backup-logins')).toHaveLength(1);
-    expect(stripIsolates(textOf(byTestId(after, 'backup-guides')[0]))).toBe('One TV guide needs its link again: in Settings, open TV guides.');
-    expect(stripIsolates(textOf(byTestId(draw(t.start, 'ar-SA'), 'backup-guides')[0]))).toBe('يحتاج دليل واحد إلى الرابط مرة أخرى: في الإعدادات، افتح أدلة التلفزيون.');
+    expect(stripIsolates(textOf(byTestId(after, 'backup-guides')[0]))).toBe('One TV guide needs its link again: in Settings, open Guide sources.');
+    expect(stripIsolates(textOf(byTestId(draw(t.start, 'ar-SA'), 'backup-guides')[0]))).toBe('يحتاج دليل واحد إلى الرابط مرة أخرى: في الإعدادات، افتح مصادر الدليل.');
     const two = setup();
     two.engine.stored = () => Promise.resolve(withGuides([WITHOUT_LOGINS[0]!], BARE_GUIDES));
     two.engine.settle?.resolve({ state: 'restored', language: 'en', sources: 1 });
     await flush();
-    expect(stripIsolates(textOf(byTestId(draw(two.start), 'backup-guides')[0]))).toBe('2 TV guides need their links again: in Settings, open TV guides.');
+    expect(stripIsolates(textOf(byTestId(draw(two.start), 'backup-guides')[0]))).toBe('2 TV guides need their links again: in Settings, open Guide sources.');
   });
 });
 

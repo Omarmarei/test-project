@@ -1,7 +1,7 @@
 # Store listing: French (Canada)
 
 The Canada listing's French copy (RELAY step 84g, 2026-12-07): LG's Canada page, and Samsung Canada once the Partner contract is signed (`samsung-submission.md`). It follows `listing-en.md` line for line, with two differences:
-- **No "free".** Lablo is a paid app (PLAN-2 §2, decision 1). The paragraph "Six semaines pour tout essayer" holds the trial, the licence and the 5 TVs, as in every listing (step 85b). It goes in only where the lock is on, with "Vos télés synchronisées" right before it, and no listing names a price (`listing-en.md`, "The paid paragraph").
+- **No "free".** Lablo is a paid app (PLAN-2 §2, decision 1). The paragraph "Six semaines pour tout essayer" holds the trial, the licence and the 5 TVs, as in every listing (step 85b). It goes in only where the lock is on, with "Vos télés synchronisées" right before it and the first paragraph's last sentence ("Essayez tout Lablo…"), and no listing names a price (`listing-en.md`, "The paid paragraph").
 - **The language paragraph names the four languages.**
 - **The longest listing.** French runs about a quarter longer than English: keep the long description under about 3,800 of Samsung's 4,000 characters (`listing-en.md`, "Phase 2's features and the length"; step 85d).
 
@@ -12,18 +12,18 @@ It is in the app's own Quebec French (`apps/tv/src/i18n/fr.ts`): « télé », N
 - **Title on the TV (app manifest):** Lablo
 
 ## Short description (max 80 characters)
-> Lecteur rapide pour votre liste IPTV. Français, anglais, arabe et espagnol.
+> Regardez votre propre service IPTV sur la télé. Configuration par téléphone.
 
 ## Tagline (one line, for banners)
 > Votre liste. Votre télé. Rien entre les deux.
 
 ## Long description
 
-**Lablo ne fournit aucun contenu.** Lablo est un lecteur. Vous ajoutez votre propre liste de lecture (un lien M3U ou des identifiants Xtream) d'un service que vous avez le droit de regarder, et Lablo la lit. L'application ne contient aucune chaîne, aucune liste de lecture et aucun abonnement.
+**Lablo ne fournit aucun contenu.** Lablo est un lecteur. Vous ajoutez votre propre liste de lecture (un lien M3U ou des identifiants Xtream) d'un service que vous avez le droit de regarder, et Lablo la lit. L'application ne contient aucune chaîne, aucune liste de lecture et aucun abonnement. Essayez tout Lablo pendant 6 semaines, puis achetez une licence une seule fois.
 
 **Démarre vite, avec un vrai guide télé.** Lablo s'ouvre sur la dernière chaîne regardée et reste fluide avec de très grandes listes. Parcourez sept jours d'émissions et, quand votre fournisseur offre le rattrapage, regardez les émissions passées, recommencez celle en cours, ou mettez le direct en pause et reculez.
 
-**Configuration avec votre téléphone.** Balayez le code à l'écran et tapez votre liste sur votre téléphone, ou sur la télé. Votre téléphone sert ensuite de télécommande et de clavier, et le téléphone de confiance d'un proche peut aider sur la télé d'un parent, de n'importe où, pendant que Lablo est ouvert.
+**Configuration avec votre téléphone.** Balayez le code à l'écran et tapez votre liste sur votre téléphone, ou sur la télé. Votre téléphone sert ensuite de télécommande et de clavier, et l'aide des proches permet de modifier les favoris et certains paramètres sur la télé d'un parent, de n'importe où, pendant que Lablo est ouvert.
 
 **En français, en anglais, en arabe et en espagnol.** Choisissez la langue de Lablo, peu importe celle de la télé. En arabe, l'écran se lit de droite à gauche et la télécommande suit.
 
@@ -36,10 +36,10 @@ It is in the app's own Quebec French (`apps/tv/src/i18n/fr.ts`): « télé », N
 - Les heures de prière de votre ville avec une alerte, une pause ou le son coupé, la date hégirienne et les comptes à rebours du ramadan
 - Des profils avec leurs propres favoris, et un profil Enfants qui ne voit que ce que vous autorisez
 - Des thèmes sombre, clair, contraste élevé et noir, des listes compactes et une grille de chaînes
-- Langue audio et sous-titres, vos propres fichiers de sous-titres, format de l'image et minuterie de veille
+- Langue audio et sous-titres, fichiers de sous-titres de votre fournisseur, format de l'image et minuterie de veille
 - Une vérification qui vous dit si un problème vient du fournisseur ou de l'application, et qui mesure la vitesse de votre connexion
 
-**Vie privée et sécurité.** Aucune publicité, aucune inscription. Votre liste de lecture et vos identifiants ne quittent la télé que chiffrés, et nos serveurs ne peuvent pas les lire. Une sauvegarde chiffrée ramène vos favoris et paramètres après une réinstallation. Un NIP verrouille des chaînes, et les groupes qui semblent réservés aux adultes sont verrouillés dès le départ.
+**Vie privée et sécurité.** Aucune publicité, aucune inscription. Votre liste de lecture et vos identifiants ne quittent la télé que chiffrés, et nos serveurs ne peuvent pas les lire. Une sauvegarde chiffrée ramène vos favoris et paramètres après une réinstallation. Un NIP verrouille des chaînes, et certains groupes sont verrouillés dès le départ.
 
 **Accessibilité.** Texte plus grand, sous-titres, guide vocal si la télé le permet, et le pointeur de la Magic Remote ou les flèches.
 
@@ -59,7 +59,7 @@ Do NOT use: any broadcaster, league or provider name; « gratuit » (Lablo is 
 As `listing-en.md`.
 
 ## What's new (first release)
-> Première version. Ajoutez votre propre liste M3U ou Xtream, parcourez le guide et regardez en français, en anglais, en arabe ou en espagnol.
+> Utilisez votre téléphone comme télécommande. Les heures de prière de votre ville. Un profil Enfants.
 
 ## Links to give the store
 - Privacy policy: `https://lablo.net/privacy?lang=fr` (the French draft, step 84e3)

@@ -1,7 +1,7 @@
 # Store listing: Spanish (US)
 
 The US listing's Spanish copy (RELAY step 84g, 2026-12-07), for each store's US page where its form takes a Spanish description. It follows `listing-en.md` line for line, with two differences:
-- **No "free".** Lablo is a paid app (PLAN-2 §2, decision 1). The paragraph "Seis semanas para probarlo todo" holds the trial, the licence and the 5 TVs, as in every listing (step 85b). It goes in only where the lock is on, with "Sus televisores sincronizados" right before it, and no listing names a price (`listing-en.md`, "The paid paragraph"). The long description stays within Samsung's 4,000 characters (`listing-en.md`, "Phase 2's features and the length"; step 85d).
+- **No "free".** Lablo is a paid app (PLAN-2 §2, decision 1). The paragraph "Seis semanas para probarlo todo" holds the trial, the licence and the 5 TVs, as in every listing (step 85b). It goes in only where the lock is on, with "Sus televisores sincronizados" right before it and the first paragraph's last sentence ("Pruebe todo Lablo…"), and no listing names a price (`listing-en.md`, "The paid paragraph"). The long description stays within Samsung's 4,000 characters (`listing-en.md`, "Phase 2's features and the length"; step 85d).
 - **The language paragraph names the four languages.**
 
 It is in the app's own US Spanish (`apps/tv/src/i18n/es.ts`): "televisor", "lista de reproducción", "datos de acceso", "diferido" for catch-up, PIN, "temporizador de apagado", and "usted" throughout. It is a draft for the native reviewer (step 84h, with the catalogs) and counsel (the disclaimer). If a feature is cut, cut its line in every listing.
@@ -11,18 +11,18 @@ It is in the app's own US Spanish (`apps/tv/src/i18n/es.ts`): "televisor", "list
 - **Title on the TV (app manifest):** Lablo
 
 ## Short description (max 80 characters)
-> Reproductor rápido para su lista IPTV. Español, inglés, árabe y francés.
+> Vea su propio servicio IPTV en su televisor. Configúrelo con su teléfono.
 
 ## Tagline (one line, for banners)
 > Su lista. Su televisor. Nada de por medio.
 
 ## Long description
 
-**Lablo no ofrece contenido.** Lablo es un reproductor. Usted agrega su propia lista de reproducción (un enlace M3U o los datos de acceso de Xtream) de un servicio que tenga derecho a ver, y Lablo la reproduce. La aplicación no incluye canales, listas de reproducción ni suscripciones.
+**Lablo no ofrece contenido.** Lablo es un reproductor. Usted agrega su propia lista de reproducción (un enlace M3U o los datos de acceso de Xtream) de un servicio que tenga derecho a ver, y Lablo la reproduce. La aplicación no incluye canales, listas de reproducción ni suscripciones. Pruebe todo Lablo durante 6 semanas y luego compre una licencia una sola vez.
 
 **Inicia rápido, con una guía de TV de verdad.** Lablo abre en el último canal que vio y sigue fluido con listas muy grandes. Explore siete días de programas y, cuando su proveedor ofrezca diferido, vea programas anteriores, vea desde el inicio el que se transmite ahora, o pause y retroceda la TV en vivo.
 
-**Configúrelo con su teléfono.** Escanee el código de la pantalla y escriba su lista en el teléfono, o en el televisor. Luego su teléfono sirve de control remoto y teclado, y el teléfono de confianza de un familiar puede ayudar en el televisor de sus padres desde cualquier lugar mientras Lablo esté abierto.
+**Configúrelo con su teléfono.** Escanee el código de la pantalla y escriba su lista en el teléfono, o en el televisor. Luego su teléfono sirve de control remoto y teclado, y un ayudante de la familia puede cambiar los favoritos y algunos ajustes en el televisor de sus padres desde cualquier lugar mientras Lablo esté abierto.
 
 **En español, inglés, árabe y francés.** Elija el idioma de Lablo, sin importar el del televisor. En árabe, la pantalla se lee de derecha a izquierda y el control remoto sigue esa dirección.
 
@@ -35,10 +35,10 @@ It is in the app's own US Spanish (`apps/tv/src/i18n/es.ts`): "televisor", "list
 - Horarios de oración de su ciudad con aviso, pausa o sonido apagado, la fecha hégira y las cuentas regresivas del ramadán
 - Perfiles con sus propios favoritos, y un perfil de niños que solo ve lo que usted permita
 - Temas oscuro, claro, alto contraste y negro, listas compactas y una cuadrícula de canales
-- Idioma del audio y subtítulos, sus propios archivos de subtítulos, tamaño de imagen y temporizador de apagado
+- Idioma del audio y subtítulos, archivos de subtítulos de su proveedor, tamaño de imagen y temporizador de apagado
 - Una verificación que le indica si un problema está en su proveedor o en la aplicación, y mide la velocidad de su conexión
 
-**Su privacidad y seguridad.** Sin anuncios y sin registro. Su lista y sus datos de acceso solo salen del televisor cifrados, y nuestros servidores no pueden leerlos. Una copia de seguridad cifrada recupera sus favoritos y ajustes tras una reinstalación. Un PIN bloquea canales, y los grupos que parecen para adultos empiezan bloqueados.
+**Su privacidad y seguridad.** Sin anuncios y sin registro. Su lista y sus datos de acceso solo salen del televisor cifrados, y nuestros servidores no pueden leerlos. Una copia de seguridad cifrada recupera sus favoritos y ajustes tras una reinstalación. Un PIN bloquea canales, y algunos grupos empiezan bloqueados.
 
 **Accesibilidad.** Texto más grande, subtítulos, guía de voz donde el televisor lo admita, y el puntero del Magic Remote o las flechas.
 
@@ -58,7 +58,7 @@ Do NOT use: any broadcaster, league or provider name; "gratis" or "gratuito" (La
 As `listing-en.md`.
 
 ## What's new (first release)
-> Primera versión. Agregue su propia lista M3U o Xtream, explore la guía y vea en español, inglés, árabe o francés.
+> Use su teléfono como control remoto. Horarios de oración de su ciudad. Un perfil de niños.
 
 ## Links to give the store
 - Privacy policy: `https://lablo.net/privacy?lang=es` (the Spanish draft, step 84e3)

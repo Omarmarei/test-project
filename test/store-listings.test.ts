@@ -21,13 +21,19 @@ import { WHATS_NEW, whatsNewEntry, whatsNewFixture } from '../apps/tv/src/tips/w
  * Phase 2's features (step 85d): every listing has a paragraph or a bullet for each of the English
  * one's, and the long description ends with the sync paragraph, then the paid one. Both go in only
  * where the lock is on (a Lablo code needs Settings › Licence, which the app hides where the lock is
- * off), so they sit together at the end, where a store's copy can drop them as one block. Each long
+ * off), so they sit together at the end, where a store's copy can drop them as one block. Since step
+ * 96z the first paragraph's last sentence names the trial too, and leaves with them. Each long
  * description, the "###" note included, fits Samsung's description field: "up to 4000 characters"
  * per language (Seller Office's "Entering application information", read 2026-12-07).
  *
  * "What's new" (step 96i5, ux-pass L8): each listing's "What's new" quote is the app's card for the
  * version (apps/tv/src/tips/whats-new.ts) in its language, so store and TV say one thing; while the
- * app has nothing new to tell for its version, the listing says it is the first release.
+ * app has nothing new to tell for its version, the listing says it is the first release, and its quote
+ * names the phone remote, the prayer times and the kids profile (step 96z, ux-pass K2).
+ *
+ * The words (step 96z, ux-pass K1 and K2): the short description fits its 80 characters; no copy says
+ * "adult", a name the app dropped ("viewers", "trusted phone"), or that the viewer's own subtitle
+ * files load (the app reads only those the provider lists: apps/tv/src/player/subtitle-loader.ts).
  */
 
 const root = join(import.meta.dirname, '..');
@@ -43,6 +49,9 @@ const LISTINGS = [
   { file: 'listing-es.md', short: '## Short description', long: '## Long description', title: '**Seis semanas para probarlo todo.**', sync: '**Sus televisores sincronizados.**', weeks: 'semanas', tvs: 'de sus televisores', days: 'días' },
 ] as const;
 
+/** The short description's length, as each listing's heading gives it. */
+const SHORT_DESCRIPTION_MAX = 80;
+
 /** Samsung Seller Office's description field, per language. */
 const SAMSUNG_DESCRIPTION_MAX = 4000;
 
@@ -53,6 +62,47 @@ const WHATS_NEW_OF: Readonly<Record<(typeof LISTINGS)[number]['file'], { heading
   'listing-fr.md': { heading: "## What's new", first: '(first release)', catalog: FR },
   'listing-es.md': { heading: "## What's new", first: '(first release)', catalog: ES },
 };
+
+/**
+ * Words no listing's copy may have (step 96z), per language: "adult", the names the app dropped in
+ * 96s and 96u, and the claim that the viewer's own subtitle files load. Then the app's names that
+ * took their place, each in the copy, and the three features the first release's "What's new" names.
+ */
+const WORDS: Readonly<Record<(typeof LISTINGS)[number]['file'], { never: RegExp; names: readonly string[]; first: readonly string[] }>> = {
+  'listing-en.md': {
+    never: /adult|\bviewers?\b|trusted phone|your own subtitle files/i,
+    names: ['a kids profile', 'a family helper', 'subtitle files from your provider'],
+    first: ['your phone as a remote', 'Prayer times', 'A kids profile'],
+  },
+  'listing-ar.md': {
+    never: /للكبار|بالغ|مشاهدون|هاتف موثوق|ملفات ترجمة خاصة بك/,
+    names: ['ملف أطفال', 'مساعدي العائلة', 'ملفات الترجمة من مزوّدك'],
+    first: ['هاتفك كجهاز تحكم', 'مواقيت الصلاة', 'ملف للأطفال'],
+  },
+  'listing-fr.md': {
+    never: /adulte|spectateur|téléphone de confiance|vos propres fichiers de sous-titres/i,
+    names: ['un profil Enfants', "l'aide des proches", 'fichiers de sous-titres de votre fournisseur'],
+    first: ['votre téléphone comme télécommande', 'heures de prière', 'Un profil Enfants'],
+  },
+  'listing-es.md': {
+    never: /adulto|espectador|teléfono de confianza|sus propios archivos de subtítulos/i,
+    names: ['un perfil de niños', 'un ayudante de la familia', 'archivos de subtítulos de su proveedor'],
+    first: ['su teléfono como control remoto', 'Horarios de oración', 'Un perfil de niños'],
+  },
+};
+
+/** The short description: the quoted line under its heading. */
+function shortDescription(text: string, short: string): string {
+  const quote = text.slice(text.indexOf(short)).split('\n').find((line) => line.startsWith('> '));
+  expect(quote, short).toBeDefined();
+  return quote!.slice(2);
+}
+
+/** The long description's first paragraph, as its sentences. */
+function firstParagraph(text: string, long: string): string[] {
+  const paragraph = longDescription(text, long).split('\n')[0]!;
+  return paragraph.split(/(?<=\.)\s+/);
+}
 
 /** A listing's "What's new": its heading line and the quoted line under it (without "> "). */
 function whatsNewOf(text: string, heading: string): { heading: string; quote: string } {
@@ -136,6 +186,27 @@ describe('the store listings (step 85b)', () => {
         expect(paragraph).toMatch(numberThen(LICENCE_TERMS.refundDays, listing.days));
       });
 
+      it('tells the trial up front: the first paragraph ends with its weeks, said nowhere before (step 96z, K1)', () => {
+        const sentences = firstParagraph(text, listing.long);
+        const weeks = numberThen(LICENCE_TERMS.trialDays / 7, listing.weeks);
+        expect(sentences.at(-1)).toMatch(weeks);
+        // One sentence to take out where the lock is off (listing-en.md, "The paid paragraph").
+        expect(sentences.slice(0, -1).join(' ')).not.toMatch(weeks);
+        expect(sentences.length).toBeGreaterThan(3);
+      });
+
+      it(`keeps its short description within ${SHORT_DESCRIPTION_MAX} characters, with the phone in it (step 96z, K1)`, () => {
+        const line = shortDescription(text, listing.short);
+        expect(line.length).toBeLessThanOrEqual(SHORT_DESCRIPTION_MAX);
+        expect(line).toMatch(/phone|هاتفك|téléphone|teléfono/);
+        expect(line).toContain('IPTV');
+      });
+
+      it("uses the app's names, and says no word it dropped (step 96z, K1 and K2)", () => {
+        expect(copy.match(WORDS[listing.file].never)?.[0]).toBeUndefined();
+        for (const name of WORDS[listing.file].names) expect(copy).toContain(name);
+      });
+
       it('names no price', () => {
         expect(copy).not.toMatch(/[$€£]\s?[0-9]|[0-9]\s?(USD|CAD|AED|SAR)\b/);
       });
@@ -157,7 +228,10 @@ describe('the store listings (step 85b)', () => {
       it(`quotes the app's "What's new" for ${VERSION}, or says first release while the app tells nothing (step 96i5)`, () => {
         const { heading, quote } = whatsNewOf(text, WHATS_NEW_OF[listing.file].heading);
         const entry = whatsNewEntry(WHATS_NEW, VERSION);
-        if (entry === null) expect(heading).toContain(WHATS_NEW_OF[listing.file].first);
+        if (entry === null) {
+          expect(heading).toContain(WHATS_NEW_OF[listing.file].first);
+          for (const name of WORDS[listing.file].first) expect(quote).toContain(name);
+        }
         else expect(quote).toBe(whatsNewText(entry, WHATS_NEW_OF[listing.file].catalog));
       });
     });

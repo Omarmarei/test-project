@@ -319,7 +319,7 @@ stops plays and adds, and `disable-playback` also stops adds.
     next start), and its guides on that server are no longer read (their stored programmes stay);
   - **Settings → Sources** lists each source with its server (host and port only) and when it
     was last updated; a blocked one says "Not updated since <day>, <time>: this server can't be
-    used with Lablo.". **Settings → TV guides** says "Not read: this server can't be used with
+    used with Lablo.". **Settings → Guide sources** says "Not read: this server can't be used with
     Lablo." for a guide on a blocked server;
   - if the TV can't read its cached config (a broken database), nothing counts as blocked.
   - **Not covered:** the host an M3U link redirects to (the download follows redirects).
