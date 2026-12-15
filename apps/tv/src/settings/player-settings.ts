@@ -17,7 +17,8 @@ import { SETTINGS_VISIBLE } from './settings-window';
 /**
  * Settings › "Player" (RELAY step 38d3): a page of rows, each with its value beside its name.
  * OK goes round a row's values; LEFT and RIGHT step towards the reading end (RIGHT in English,
- * LEFT in Arabic) and stop at the ends, as the track menu's style rows do.
+ * LEFT in Arabic) and stop at the ends, as the track menu's style rows do. The focused row's value
+ * has a chevron on each side that says so, the one towards an end dimmed (`valueEnds`, step 96s).
  *
  *   audio      "Same as the app", Arabic, English: the sound a stream plays first
  *   subtitles  Off, Arabic, English: the subtitles turned on when a stream has them
@@ -197,6 +198,46 @@ export function nextValue<T>(list: readonly T[], value: T, step: 0 | 1 | -1): T 
   return list[to < 0 ? 0 : to >= list.length ? list.length - 1 : to]!;
 }
 
+/** Which way LEFT or RIGHT steps a value: RIGHT towards the list's end in English, LEFT in Arabic. */
+export function stepOf(intent: 'LEFT' | 'RIGHT', dir: 'ltr' | 'rtl'): 1 | -1 {
+  return (intent === 'RIGHT') === (dir === 'ltr') ? 1 : -1;
+}
+
+/** Where a row's value stands in its list (step 96s, G3): at an end, LEFT or RIGHT goes no further that way. */
+export interface ValueEnds {
+  readonly first: boolean;
+  readonly last: boolean;
+}
+
+/** `value`'s place in `list`; a value the list lacks is at neither end (`nextValue` moves it to the first). */
+export function endsOf<T>(list: readonly T[], value: T): ValueEnds {
+  const at = list.indexOf(value);
+  return { first: at === 0, last: at >= 0 && at === list.length - 1 };
+}
+
+/** An Off / On switch's: Off first. */
+export function switchEnds(on: boolean): ValueEnds {
+  return { first: !on, last: on };
+}
+
+/** Row `row`'s value's place among what `change` steps it through; the picture's are the `modes` the TV can show. */
+export function valueEnds(row: PlayerValueRow, values: PlayerValues & { readonly sleep: SleepTimer | null }, modes: readonly PictureMode[]): ValueEnds {
+  if (row === 'audio' || row === 'subtitles') return endsOf(TRACK_CHOICES, values[row]);
+  if (row === 'size') return endsOf(SUBTITLE_SIZES, values.size);
+  if (row === 'picture') return endsOf(modes, values.picture);
+  if (row === 'still') return endsOf(STILL_CHOICES, values.still);
+  if (row === 'sleep') return endsOf(SLEEP_CHOICES, values.sleep === null ? null : values.sleep.minutes);
+  if (row === 'infoBar') return endsOf(INFO_BAR_SECONDS, values.infoBar);
+  if (row === 'buffer') return endsOf(BUFFER_MODES, values.buffer);
+  if (row === 'captionBg') return endsOf(CAPTION_BACKGROUNDS, values.captionBg);
+  if (row === 'captionColor') return endsOf(CAPTION_COLORS, values.captionColor);
+  if (row === 'theme') return endsOf(THEMES, values.theme);
+  if (row === 'density' || row === 'guideDensity') return endsOf(DENSITIES, values[row]);
+  if (row === 'logos') return endsOf(LOGO_SIZES, values.logos);
+  if (row === 'view') return endsOf(CHANNEL_VIEWS, values.view);
+  return switchEnds(values[row]);
+}
+
 /** `value` moved in `list` by `step`; a new value is shown and told once (`set`). */
 function move<T>(value: Signal<T>, list: readonly T[], step: 0 | 1 | -1, set: (next: T) => void): void {
   const next = nextValue(list, value.value, step);
@@ -275,8 +316,8 @@ export function createPlayerSettings(nav: Navigator, options: PlayerSettingsOpti
   };
   const onIntent: ScreenSpec['onIntent'] = (intent, focus) => {
     if (intent !== 'LEFT' && intent !== 'RIGHT') return false;
-    // RIGHT goes towards the reading end in English, LEFT in Arabic ("Accessibility"'s row has no value: nothing moves).
-    change(rowAt(focus.screen, focus.index), (intent === 'RIGHT') === (focus.dir === 'ltr') ? 1 : -1);
+    // ("Accessibility"'s row has no value: nothing moves.)
+    change(rowAt(focus.screen, focus.index), stepOf(intent, focus.dir));
     return true;
   };
 

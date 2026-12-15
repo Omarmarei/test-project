@@ -1236,7 +1236,7 @@ describe('the settings screen', () => {
     without.dispose();
   });
 
-  it('lists "Trusted phones" (step 79a2) after "Phone remote" with main’s helpers engine: OK opens the page and reads the phones; disposed, a late read is dropped', async () => {
+  it('lists "Family helpers" (step 79a2) after "Phone remote" with main’s helpers engine: OK opens the page and reads the phones; disposed, a late read is dropped', async () => {
     const t = setup();
     let answer: (list: never[]) => void = () => undefined;
     const helpers = { helpers: vi.fn(() => new Promise<never[]>((resolve) => (answer = resolve))), forgetHelper: vi.fn(async () => true), connected: signal<readonly string[]>([]) };
@@ -1260,6 +1260,44 @@ describe('the settings screen', () => {
     expect(without.items).not.toContain('helpers');
     expect(without.helpers).toBeNull();
     without.dispose();
+  });
+
+  it('opens the guide from "Reminders" with none (step 96s): Settings closes, then the Guide key’s way from the live list, or from Home over it', async () => {
+    for (const home of [false, true]) {
+      const t = setup();
+      const keys: string[] = [];
+      const under = (id: string) => ({
+        id,
+        zones: [{ kind: 'list' as const, id: 'channels', axis: 'vertical' as const, count: 3 }],
+        onIntent: (intent: Intent): boolean => {
+          keys.push(`${id} ${intent}`);
+          return intent === 'GUIDE';
+        },
+      });
+      t.nav.push(under('list'));
+      if (home) t.nav.push(under('home'));
+      const ready = vi.fn(() => true);
+      const settings = createSettings({
+        nav: t.nav,
+        engine: t.engine,
+        refreshNow: t.refresh.refreshNow,
+        offsetChanged: t.offsetChanged,
+        platform: { textKey: () => null, onSoftKeyboard: () => () => undefined },
+        reminders: { list: signal([]), remove: vi.fn(() => true) },
+        guideReady: ready,
+      });
+      settings.open();
+      t.nav.top.focus('items', settings.items.indexOf('reminders'));
+      await t.press('OK');
+      await flush();
+      expect(ready).toHaveBeenCalled();
+      expect(t.at()).toBe(`${REMINDERS_SCREEN} · actions 0`);
+      await t.press('OK');
+      expect(t.nav.top.id).toBe(home ? 'home' : 'list');
+      expect(keys).toEqual([home ? 'home GUIDE' : 'list GUIDE']);
+      expect(settings.reminders!.screen.value).toBeNull();
+      settings.dispose();
+    }
   });
 
   it('lists "Reminders" (step 68b2) after "Channels" with main’s reminders: OK opens the page, Back returns to the row', async () => {

@@ -7,9 +7,11 @@ import type { LockRow, PageStatus, ParentalPage, ParentalRow } from './parental-
 import { LOCKED_SCREEN, PARENTAL_SCREEN } from './parental-page';
 import type { PinCheck } from './pin-check';
 import { CHECK_SCREEN, NONE_BUTTONS, NONE_CANCEL, NONE_SCREEN, NONE_SEND, PICK_HEADER, PICK_SCREEN } from './pin-check';
+import { switchEnds } from './player-settings';
 import type { CheckSource } from './source-login';
 import { settingsWindow } from './settings-window';
 import { shownHost } from './sources-state';
+import { steppedValue } from './stepped-value';
 
 /**
  * Settings › "Parental control" and "Locked groups" (RELAY step 38c1): the page's rows as the
@@ -88,11 +90,7 @@ export function ParentalView({ i18n, page, item }: { i18n: AppI18n; page: Parent
               >
                 <div class="settings__top">
                   <span class="settings__name">{text.name}</span>
-                  {text.value !== '' && (
-                    <span class="settings__value" data-testid={`parental-${row}-value`}>
-                      {text.value}
-                    </span>
-                  )}
+                  {text.value !== '' && steppedValue(text.value, `parental-${row}-value`, switchEnds(state.adult === true), binding)}
                 </div>
                 <span class={text.warn ? 'settings__hint settings__warn' : 'settings__hint'} data-testid={`parental-${row}-hint`}>
                   {text.hint}

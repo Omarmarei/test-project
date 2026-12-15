@@ -1,7 +1,7 @@
 import { signal } from '@preact/signals';
 import type { Intent } from '@lablo/platform-api';
 import type { HijriDoc, PrayerDoc } from '@lablo/data/client';
-import { PRAYER_METHOD_NAMES } from '@lablo/data/client';
+import { PRAYER_ALERT_MINUTES, PRAYER_METHOD_NAMES } from '@lablo/data/client';
 import { createNavigator } from '@lablo/ui';
 import { describe, expect, it } from 'vitest';
 import type { CityChoice } from '../cities/city-picker';
@@ -22,7 +22,10 @@ import {
   SWITCH_CHOICES,
   createPrayerPage,
   prayerTimeRows,
+  prayerValueEnds,
+  timeValueEnds,
 } from './prayer-page';
+import type { ValueEnds } from './player-settings';
 
 /**
  * Settings › "Prayer times" (RELAY step 69e1): the city by the picker, the method, Asr, the
@@ -740,5 +743,58 @@ describe('"Remove the city" (RELAY step 69h)', () => {
     t.page.open();
     expect(t.page.rows.value.indexOf('countdown')).toBe(-1);
     expect(t.page.rows.value.indexOf('remove')).toBe(-1);
+  });
+});
+
+describe("a value's ends (RELAY step 96s, ux-pass G3)", () => {
+  /** Every store's writes so far. */
+  const writes = (t: ReturnType<typeof setup>): number => t.sets.length + t.hijriSets.length + t.enabledSets.length;
+  const MANY = 80;
+
+  /** From its start to its end by RIGHT: `ends` says at each value what LEFT and RIGHT do there. */
+  function walkValues(t: ReturnType<typeof setup>, ends: () => ValueEnds | null): number {
+    for (let i = 0; i < MANY; i += 1) t.press('LEFT');
+    let seen = 1;
+    for (; seen < MANY; seen += 1) {
+      const before = writes(t);
+      const now = ends();
+      expect(now?.first).toBe(seen === 1);
+      t.press('RIGHT');
+      expect(now?.last).toBe(writes(t) === before);
+      if (writes(t) === before) return seen;
+    }
+    return seen;
+  }
+
+  it('are where LEFT or RIGHT changes nothing, on every row they step', () => {
+    const counts: Record<string, number> = {};
+    for (const row of ['enabled', 'method', 'school', 'far', 'hijri', 'hijriAdjust', 'countdown'] as const) {
+      const t = setup(chosen(MAKKAH));
+      t.page.open();
+      t.nav.top.focus('rows', PRAYER_ROWS.indexOf(row));
+      counts[row] = walkValues(t, () => prayerValueEnds(row, t.settings.value, t.hijri.value, t.enabled.value));
+    }
+    expect(counts).toEqual({ enabled: 2, method: PRAYER_METHOD_NAMES.length, school: 2, far: FAR_CHOICES.length, hijri: 2, hijriAdjust: HIJRI_ADJUST_CHOICES.length, countdown: 2 });
+  });
+
+  it('are none on the rows they step nowhere: the city, a time, the removal; nor on a setting with no city', () => {
+    const doc = chosen(MAKKAH);
+    for (const row of ['city', 'fajr', 'isha', 'remove'] as const) expect([row, prayerValueEnds(row, doc, {}, true)]).toEqual([row, null]);
+    expect(prayerValueEnds('method', null, {}, true)).toBeNull();
+    expect(prayerValueEnds('hijri', null, {}, true)).toEqual({ first: true, last: false });
+  });
+
+  it("are where LEFT or RIGHT changes nothing on a prayer's page: its minutes, its alert, the alert's length", () => {
+    const counts: Record<string, number> = {};
+    (['move', 'alert', 'for'] as const).forEach((row, index) => {
+      const t = setup(chosen(MAKKAH, { alerts: { fajr: { kind: 'pause' } } }));
+      t.page.open();
+      t.nav.top.focus('rows', PRAYER_ROWS.indexOf('fajr'));
+      t.press('OK');
+      t.nav.top.focus('rows', index);
+      const doc = (): PrayerDoc => t.settings.value!;
+      counts[row] = walkValues(t, () => timeValueEnds(row, doc().adjust?.fajr ?? 0, doc().alerts?.fajr));
+    });
+    expect(counts).toEqual({ move: 61, alert: 4, for: PRAYER_ALERT_MINUTES.length });
   });
 });

@@ -4,11 +4,11 @@ import type { HelperListItem } from '@lablo/data/client';
 import type { ItemBinding } from '@lablo/ui';
 import { describe, expect, it } from 'vitest';
 import { appI18n } from '../i18n';
-import { HelperItem, HelperRemoveView, HelpersView, helperLine, helpersIntro } from './HelpersPage';
+import { HelperItem, HelperRemoveView, HelpersView, helperLine } from './HelpersPage';
 import { itemText } from './SettingsScreen';
 
 /**
- * Settings › "Trusted phones" as drawn (RELAY step 79a2): the Settings row's words, a row's name
+ * Settings › "Family helpers" as drawn (RELAY step 79a2): the Settings row's words, a row's name
  * (the phone's user typed it: data) and the day it was added, the empty, loading, failed and
  * failed-removal states, and OK's dialog.
  */
@@ -44,10 +44,10 @@ const focused: ItemBinding = { state: 'focused', onHover: () => undefined, onPre
 const ADDED = Date.UTC(2026, 11, 1, 20, 0);
 const ROW: HelperListItem = { id: 'AAAAAAAAAAA', name: 'هاتف هدى', added: ADDED };
 
-describe('Settings › "Trusted phones" as drawn (RELAY step 79a2)', () => {
+describe('Settings › "Family helpers" as drawn (RELAY step 79a2)', () => {
   it('names the Settings row in both languages', () => {
-    expect(itemText(en.t, 'helpers')).toEqual({ name: 'Trusted phones', hint: 'Phones that can help with Lablo on this TV from anywhere' });
-    expect(itemText(ar.t, 'helpers')).toEqual({ name: 'الهواتف الموثوقة', hint: 'هواتف تستطيع المساعدة في لابلو على هذا التلفاز من أي مكان' });
+    expect(itemText(en.t, 'helpers')).toEqual({ name: 'Family helpers', hint: 'Let family fix this TV from their phone' });
+    expect(itemText(ar.t, 'helpers')).toEqual({ name: 'مساعدو العائلة', hint: 'دع عائلتك تضبط هذا التلفاز من هواتفها' });
   });
 
   it("writes a row's line: the day the TV added the phone", () => {
@@ -78,30 +78,41 @@ describe('Settings › "Trusted phones" as drawn (RELAY step 79a2)', () => {
 
   it('says so with no phones, while reading, when the read failed and after a failed removal; the list only with rows', () => {
     const list = h('div', { 'data-testid': 'the-list' });
-    const none = HelpersView({ i18n: en, status: 'ready', count: 0, removeFailed: false, list: null, dialog: null })!;
+    const none = HelpersView({ i18n: en, status: 'ready', count: 0, lead: null, removeFailed: false, list: null, dialog: null })!;
     expect(propsOf(none)).toMatchObject({ 'data-testid': 'helpers', 'data-status': 'ready', 'data-count': 0, 'data-failed': 'false' });
-    expect(textOf(byTestId(none, 'helpers-title')[0])).toBe('Trusted phones');
-    expect(textOf(byTestId(none, 'helpers-intro')[0])).toBe('No phones yet. A phone using Phone remote can ask to help from its page.');
+    expect(textOf(byTestId(none, 'helpers-title')[0])).toBe('Family helpers');
+    expect(textOf(byTestId(none, 'helpers-intro')[0])).toBe(en.t('helpers.none'));
     expect(propsOf(byTestId(none, 'helpers-intro')[0]).role).toBeUndefined();
     expect(byTestId(none, 'helpers-ready')).toHaveLength(0);
-    const some = HelpersView({ i18n: ar, status: 'ready', count: 3, removeFailed: false, list, dialog: null })!;
+    const some = HelpersView({ i18n: ar, status: 'ready', count: 3, lead: null, removeFailed: false, list, dialog: null })!;
     expect(textOf(byTestId(some, 'helpers-intro')[0])).toBe(ar.t('helpers.intro'));
-    expect(textOf(byTestId(some, 'helpers-title')[0])).toBe('الهواتف الموثوقة');
+    expect(textOf(byTestId(some, 'helpers-title')[0])).toBe('مساعدو العائلة');
     expect(byTestId(some, 'the-list')).toHaveLength(1);
     expect(propsOf(some)).toMatchObject({ 'data-count': 3 });
-    const loading = HelpersView({ i18n: en, status: 'loading', count: 0, removeFailed: false, list: null, dialog: null })!;
+    const loading = HelpersView({ i18n: en, status: 'loading', count: 0, lead: null, removeFailed: false, list: null, dialog: null })!;
     expect(textOf(byTestId(loading, 'helpers-intro')[0])).toBe(en.t('helpers.intro'));
     expect(byTestId(loading, 'helpers-loading')).toHaveLength(1);
-    const failed = HelpersView({ i18n: en, status: 'failed', count: 0, removeFailed: false, list: null, dialog: null })!;
-    expect(textOf(byTestId(failed, 'helpers-failed')[0])).toBe("Couldn't read the trusted phones.");
-    const removal = HelpersView({ i18n: en, status: 'ready', count: 2, removeFailed: true, list, dialog: null })!;
+    const failed = HelpersView({ i18n: en, status: 'failed', count: 0, lead: null, removeFailed: false, list: null, dialog: null })!;
+    expect(textOf(byTestId(failed, 'helpers-failed')[0])).toBe("Couldn't read the family helpers.");
+    const removal = HelpersView({ i18n: en, status: 'ready', count: 2, lead: null, removeFailed: true, list, dialog: null })!;
     expect(propsOf(removal)).toMatchObject({ 'data-failed': 'true' });
     expect(propsOf(byTestId(removal, 'helpers-intro')[0])).toMatchObject({ role: 'alert' });
     expect(textOf(byTestId(removal, 'helpers-intro')[0])).toBe("Couldn't remove the phone. Try again.");
-    // A failed removal says so even when no rows are left to show.
-    expect(helpersIntro(en, 'ready', 0, true)).toBe("Couldn't remove the phone. Try again.");
     // One line at Larger text (`.guides__intro` doesn't wrap; e2e's text-fit cut the longer one): the question lists what a helper can change.
     expect(en.t('helpers.intro')).toBe('These phones can help with Lablo from anywhere while it is open. Press OK on one to remove it.');
+  });
+
+  it('draws the way on under the words with no phone (step 96s), and only then', () => {
+    const leads = (root: unknown): Props[] => walk(root).map((v) => v.props as Props).filter((p) => p.testId === 'helpers-lead');
+    for (const i18n of [en, ar]) {
+      const none = HelpersView({ i18n, status: 'ready', count: 0, lead: focused, removeFailed: false, list: null, dialog: null })!;
+      expect(leads(none)).toMatchObject([{ label: i18n.t('helpers.openRemote'), variant: 'primary', state: 'focused' }]);
+      expect(textOf(byTestId(none, 'helpers-intro')[0])).toBe(i18n.t('helpers.none'));
+    }
+    expect(en.t('helpers.openRemote')).toBe('Open Phone remote');
+    expect(leads(HelpersView({ i18n: en, status: 'ready', count: 0, lead: null, removeFailed: false, list: null, dialog: null }))).toEqual([]);
+    expect(leads(HelpersView({ i18n: en, status: 'ready', count: 2, lead: focused, removeFailed: false, list: null, dialog: null }))).toEqual([]);
+    expect(leads(HelpersView({ i18n: en, status: 'loading', count: 0, lead: focused, removeFailed: false, list: null, dialog: null }))).toEqual([]);
   });
 
   it("draws OK's dialog: \"Remove ‹name›?\", what removing does, \"Remove\" then \"Cancel\"", () => {

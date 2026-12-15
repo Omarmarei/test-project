@@ -11,6 +11,7 @@ import type { PairMatch } from '../pairing/pair-state';
 import { GROUPS_VISIBLE } from './groups-state';
 import type { PinCheck } from './pin-check';
 import { PIN_CHECK_SCREENS, createPinCheck } from './pin-check';
+import { stepOf } from './player-settings';
 
 /**
  * Settings › "Parental control" (RELAY step 38c1, architecture.md §1.4 item 10 "Built in step
@@ -25,7 +26,8 @@ import { PIN_CHECK_SCREENS, createPinCheck } from './pin-check';
  * - **"Change the PIN":** the pad's new PIN, typed twice (`ParentalAsk.choose`); then the row's
  *   line says it changed.
  * - **"Lock adult groups":** OK switches it (the `parental` edit `adult`), as "Usage and crash
- *   reports" does; the screens read again (`changed`).
+ *   reports" does, and so does LEFT or RIGHT towards its other value (step 96s); the screens
+ *   read again (`changed`).
  * - **"Locked groups"** (`LOCKED_SCREEN`): every group of every source, live, then movies, then
  *   series, each with its lock (the worker's `categories` marks them, names included); OK switches
  *   one (the `parental` edit `group`, kept both ways), then the rows and the screens read again.
@@ -307,6 +309,19 @@ export function createParentalPage(options: ParentalPageOptions): ParentalPage {
     } else openGroups();
   };
 
+  /** OK on row `index`: the PIN first, once per opening. */
+  const press = (index: number): void => {
+    const row = rows.value[index];
+    if (row === undefined || pending.value > 0) return;
+    if (granted || row === 'set' || row === 'forgot') act(row);
+    else
+      pad.ask(() => {
+        if (disposed) return;
+        granted = true;
+        act(row);
+      });
+  };
+
   const stopLifecycle =
     options.lifecycle === undefined
       ? () => undefined
@@ -336,18 +351,13 @@ export function createParentalPage(options: ParentalPageOptions): ParentalPage {
       screen.value = nav.push({
         id: PARENTAL_SCREEN,
         zones: [zone(rows.value.length)],
-        onSelect: (focus) => {
-          const row = rows.value[focus.index];
-          if (row === undefined || pending.value > 0) return;
-          if (granted || row === 'set' || row === 'forgot') act(row);
-          else
-            pad.ask(() => {
-              if (disposed) return;
-              granted = true;
-              act(row);
-            });
-        },
-        onIntent: (intent) => {
+        onSelect: (focus) => press(focus.index),
+        onIntent: (intent, focus) => {
+          if ((intent === 'LEFT' || intent === 'RIGHT') && rows.value[focus.index] === 'adult') {
+            // The switch's other value is that way (step 96s, G3): as OK, its PIN asked too.
+            if (adult.value !== null && adult.value !== (stepOf(intent, focus.dir) === 1)) press(focus.index);
+            return true;
+          }
           if (intent !== 'BACK') return false;
           readSeq += 1;
           screen.value = null;

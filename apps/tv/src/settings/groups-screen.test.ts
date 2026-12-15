@@ -61,8 +61,8 @@ function channel(name: string): CatalogItem {
 
 describe('the settings row (RELAY step 35d)', () => {
   it('names "Channel groups", last', () => {
-    expect(itemText(en.t, 'groups')).toEqual({ name: 'Channel groups', hint: 'Your favourites lists, and which groups show and in what order' });
-    expect(itemText(ar.t, 'groups')).toEqual({ name: 'مجموعات القنوات', hint: 'قوائم مفضلتك، والمجموعات التي تظهر وترتيبها' });
+    expect(itemText(en.t, 'groups')).toEqual({ name: 'Channel groups', hint: 'Favourites lists, and hide or reorder groups' });
+    expect(itemText(ar.t, 'groups')).toEqual({ name: 'مجموعات القنوات', hint: 'قوائم المفضلة، وإخفاء المجموعات أو إعادة ترتيبها' });
   });
 });
 
@@ -230,7 +230,7 @@ describe('the pages as drawn', () => {
     expect([(draw(0, idle).props as Props).moving, (draw(1, idle).props as Props).moving]).toEqual([false, true]);
     const still = groupsPage(groupsOf({ rows: [LIST, NEWS] }));
     expect((still.props as Props)['data-moving']).toBe(-1);
-    expect(textOf(byTestId(still, 'groups-intro'))).toBe('Your favourites lists, then your groups in the order they show.');
+    expect(textOf(byTestId(still, 'groups-intro'))).toBe('Your favourites lists, then your groups in the order they show. Press OK on one to change it.');
   });
 
   it('shows a list’s channels: reading until they are in, then the rows or why there are none, a moving one marked', () => {

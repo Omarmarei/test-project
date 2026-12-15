@@ -885,7 +885,7 @@ for (const { locale, tag } of [
           if (item === 'reminders') {
             await remote.go('OK', 'reminder-menu/actions/0');
             await look('settings-reminders-menu');
-            await remote.go('OK', 'reminders/rows/-1');
+            await remote.go('OK', 'reminders/actions/0');
             await expect(page.getByTestId('reminders')).toHaveAttribute('data-count', '0');
             await look('settings-reminders-none');
           }

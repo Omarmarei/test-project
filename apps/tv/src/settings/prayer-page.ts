@@ -8,7 +8,8 @@ import type { Navigator, Screen, ScreenSpec, ZoneSpec } from '@lablo/ui';
 import type { CityChoice } from '../cities/city-picker';
 import { prayerDayTimes } from '../prayer/day-times';
 import { civilDay } from '../prayer/prayer-store';
-import { nextValue } from './player-settings';
+import type { ValueEnds } from './player-settings';
+import { endsOf, nextValue, stepOf, switchEnds } from './player-settings';
 import { SETTINGS_VISIBLE } from './settings-window';
 
 /**
@@ -107,6 +108,25 @@ const WITH_LENGTH: readonly PrayerTimeRow[] = ['move', 'alert', 'for'];
 export function prayerTimeRows(name: Prayer, alert: PrayerAlert | undefined): readonly PrayerTimeRow[] {
   if (name === 'sunrise') return MOVE_ONLY;
   return alert === undefined || alert.kind === 'notice' ? WITH_ALERT : WITH_LENGTH;
+}
+
+/** Row `row`'s value's place among what LEFT and RIGHT step it through (step 96s, G3); `null`: they don't (the city, a prayer's time, the removal). */
+export function prayerValueEnds(row: PrayerPageRow, doc: PrayerDoc | null, hijri: HijriDoc, enabled: boolean): ValueEnds | null {
+  if (row === 'enabled') return switchEnds(enabled);
+  if (row === 'hijri') return switchEnds(hijri.show === true);
+  if (row === 'hijriAdjust') return endsOf(HIJRI_ADJUST_CHOICES, hijri.adjust ?? 0);
+  if (doc === null) return null;
+  if (row === 'method') return endsOf(PRAYER_METHOD_NAMES, doc.method);
+  if (row === 'school') return endsOf(SCHOOL_CHOICES, doc.asr ?? 'shafii');
+  if (row === 'far') return endsOf(FAR_CHOICES, doc.highLatitude ?? 'middle');
+  return row === 'countdown' ? switchEnds(doc.countdown !== false) : null;
+}
+
+/** The same for a prayer's page's row: its minutes, its alert, the alert's length. */
+export function timeValueEnds(row: PrayerTimeRow, minutes: number, alert: PrayerAlert | undefined): ValueEnds {
+  if (row === 'move') return endsOf(MOVE_CHOICES, minutes);
+  if (row === 'alert') return endsOf(ALERT_CHOICES, alert === undefined ? 'off' : alert.kind);
+  return endsOf(PRAYER_ALERT_MINUTES, alert?.minutes ?? PRAYER_ALERT_DEFAULT);
 }
 
 /** What main gives (step 69e1): its prayer store, and the city picker's host. */
@@ -342,9 +362,6 @@ export function createPrayerPage(nav: Navigator, host: PrayerHost): PrayerPage {
     else if (row === 'alert') changeAlert(step);
     else if (row === 'for') changeLength(step);
   };
-
-  /** RIGHT goes towards the reading end in English, LEFT in Arabic. */
-  const stepOf = (intent: string, dir: string): 1 | -1 => ((intent === 'RIGHT') === (dir === 'ltr') ? 1 : -1);
 
   const openPrayer = (name: Prayer): void => {
     prayer.value = name;

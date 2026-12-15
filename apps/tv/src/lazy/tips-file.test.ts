@@ -43,6 +43,7 @@ function setup(allow = true, file: TipsFile | Error = openTips()) {
   const playerOpen = signal(false);
   const listeners = new Set<(focus: Focus) => void>();
   const nav = {
+    top: { id: 'live' },
     subscribe: (listener: (focus: Focus) => void) => {
       listeners.add(listener);
       return (): void => {
@@ -58,7 +59,7 @@ function setup(allow = true, file: TipsFile | Error = openTips()) {
   const host = createTipStrip(() => (file instanceof Error ? Promise.reject(file) : Promise.resolve(file)));
   const infoBar = signal(false);
   const offers = createTipOffers({ budget, alerts, playerOpen, nav, open, load, answered, strip: { host, infoBar } });
-  return { budget, alerts, shown, specs, answers, closes, playerOpen, listeners, changed, load, open, answered, offers, host, infoBar };
+  return { budget, alerts, shown, specs, answers, closes, playerOpen, nav, listeners, changed, load, open, answered, offers, host, infoBar };
 }
 
 describe('the tips’ host (step 96i2)', () => {
@@ -330,6 +331,29 @@ describe('the tips’ host (step 96i2)', () => {
   });
 });
 
+describe("a tip that leads to the page the viewer is back on (step 96s)", () => {
+  it('is written as known, not offered; back anywhere else, it is offered', async () => {
+    const t = setup();
+    const dialog = { open: true };
+    t.offers.afterClose(dialog, 'helper-after-remote', 'helpers');
+    dialog.open = false;
+    t.nav.top = { id: 'helpers' };
+    t.changed();
+    await flush();
+    expect(t.budget.note.mock.calls).toEqual([['helper-after-remote']]);
+    expect(t.budget.offer).not.toHaveBeenCalled();
+    expect(t.listeners.size).toBe(0);
+    const again = { open: true };
+    t.offers.afterClose(again, 'helper-after-remote', 'helpers');
+    again.open = false;
+    t.nav.top = { id: 'settings' };
+    t.changed();
+    await flush();
+    expect(t.budget.offer.mock.calls).toEqual([['helper-after-remote']]);
+    expect(t.budget.note).toHaveBeenCalledTimes(1);
+  });
+});
+
 describe("the live seek bar's key strip (step 96o2b, ux-pass W1)", () => {
   /** The player open with its bar up, as when the bar opened onto a live channel's timeline. */
   const barUp = (allow = true, file?: TipsFile | Error) => {
@@ -418,7 +442,7 @@ describe("the live seek bar's key strip (step 96o2b, ux-pass W1)", () => {
 
   it('offers nothing without a strip host (a host made without one)', async () => {
     const t = barUp();
-    const offers = createTipOffers({ budget: t.budget, alerts: t.alerts, playerOpen: t.playerOpen, nav: { subscribe: () => () => undefined }, open: t.open, load: t.load });
+    const offers = createTipOffers({ budget: t.budget, alerts: t.alerts, playerOpen: t.playerOpen, nav: { top: { id: 'live' }, subscribe: () => () => undefined }, open: t.open, load: t.load });
     offers.strip('catchup-keys');
     await flush();
     expect(t.budget.offer).not.toHaveBeenCalled();

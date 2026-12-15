@@ -22,6 +22,8 @@ export const EN_SETTINGS = {
   'reminders.title': 'Reminders',
   'reminders.intro': 'Lablo reminds you a minute before each programme, while it is open. Press OK on one to remove it.',
   'reminders.none': 'You have no reminders. In the guide, open a programme to come and choose "Remind me".',
+  // The empty page's way on (step 96s, G4).
+  'reminders.openGuide': 'Open the guide',
   'reminders.failedRead': "Couldn't read your reminders.",
   'reminders.line': '{channel} · {day} · {start} – {end}',
   'reminders.remove': 'Remove reminder',
@@ -194,7 +196,7 @@ export const EN_SETTINGS = {
   'settings.reportFailed': "Couldn't send it. Check your internet connection and try again.",
   // "Check the connection" (step 40a): the row, its page's lines and its verdict.
   'settings.connection': 'Check the connection',
-  'settings.connectionHint': 'Is it the app or your provider?',
+  'settings.connectionHint': 'Is it the app or your provider? And your internet speed',
   'settings.help': 'Help',
   'settings.helpHint': "What Lablo can do, the remote's keys, error codes and support",
   // A help page in parts (step 96r1): beside "Close", the key that turns it.
@@ -215,21 +217,22 @@ export const EN_SETTINGS = {
   'settings.section.extras': 'Extras',
   'settings.section.help': 'Help and support',
   'settings.section.tv': 'This TV',
-  'settings.licenceHint': 'Your trial or licence, and the TVs on it',
+  'settings.licenceHint': 'Your trial or licence, your TVs, and keeping them in sync',
   // Settings › "Phone remote" (RELAY step 78a1): remote.js's screen.
   'settings.remote': 'Phone remote',
-  'settings.remoteHint': 'Use your phone as a remote for this TV',
-  // Settings › "Trusted phones" (RELAY step 79a2): the phones kept as family helpers; settings.js reads these.
-  'settings.helpers': 'Trusted phones',
-  'settings.helpersHint': 'Phones that can help with Lablo on this TV from anywhere',
+  'settings.remoteHint': 'A remote and keyboard on your phone',
+  // Settings › "Family helpers" (RELAY step 79a2; "Trusted phones" until 96s): the phones kept as family helpers; settings.js reads these.
+  'settings.helpers': 'Family helpers',
+  'settings.helpersHint': 'Let family fix this TV from their phone',
   'settings.viewersHint': 'Switch to another profile. Lablo starts again.',
-  'settings.viewerListHint': 'Add a profile, or change a name or a colour',
+  'settings.viewerListHint': 'Family members, and a kids profile',
   'helpers.intro': 'These phones can help with Lablo from anywhere while it is open. Press OK on one to remove it.',
-  'helpers.none': 'No phones yet. A phone using Phone remote can ask to help from its page.',
+  'helpers.none': "No helpers yet. A relative's phone can change favourites and some settings for you from their home. Connect it with Phone remote, then ask to help from its page.",
+  'helpers.openRemote': 'Open Phone remote',
   'helpers.added': 'Added {date}',
   // A phone connected as a helper now (RELAY step 79b3b): before the day on its row's line.
   'helpers.connected': 'Connected now',
-  'helpers.failedRead': "Couldn't read the trusted phones.",
+  'helpers.failedRead': "Couldn't read the family helpers.",
   'helpers.removeTitle': 'Remove {name}?',
   'helpers.removeBody': "It won't be able to help on this TV any more.",
   'helpers.remove': 'Remove',
@@ -282,7 +285,7 @@ export const EN_SETTINGS = {
   'connection.verdict.ok': "Your internet and your provider answer. If a channel doesn't play, try it again, or send a report to support.",
   // "Channel groups" (step 35d): the favourites lists and the live groups.
   'settings.groups': 'Channel groups',
-  'settings.groupsHint': 'Your favourites lists, and which groups show and in what order',
+  'settings.groupsHint': 'Favourites lists, and hide or reorder groups',
   // "Channels" (step 36c): "Clean channel names", and the channels the user changed.
   'settings.channels': 'Channels',
   'settings.channelsHint': 'Clean names, and the channels you renamed, renumbered, hid or locked',
@@ -290,9 +293,9 @@ export const EN_SETTINGS = {
   'settings.reminders': 'Reminders',
   'settings.remindersHint': 'The programmes Lablo reminds you of, a minute before they start',
   'settings.follows': 'My teams',
-  'settings.followsHint': 'The programmes to come whose titles hold your words',
+  'settings.followsHint': 'Follow a team or show, and get reminders',
   'settings.prayer': 'Prayer times',
-  'settings.prayerHint': 'Prayer times for your city, and the Hijri date',
+  'settings.prayerHint': 'Prayer times and alerts, the Hijri date and Ramadan',
   'guides.add': 'Add a guide',
   'guides.intro': 'Programmes come from the first guide in this list that has the channel. Your own guides come first.',
   'guides.empty': 'No guides yet. Add an {format} link, or a playlist or panel that has its own guide.',
@@ -404,7 +407,7 @@ export const EN_SETTINGS = {
   // The player (RELAY step 20a). Codes are data (PRV-HTTP-404): they stay as they are.
   // Settings › "Channel groups" (step 35d): the rows, their menus, the rename form, the delete question and a list's channels.
   'groups.title': 'Channel groups',
-  'groups.intro': 'Your favourites lists, then your groups in the order they show.',
+  'groups.intro': 'Your favourites lists, then your groups in the order they show. Press OK on one to change it.',
   'groups.moving': 'Press UP or DOWN to move it, then OK to put it there or Back to undo.',
   'groups.kindList': 'Favourites list',
   'groups.hidden': 'Hidden',

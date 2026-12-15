@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { HELPERS_SCREEN, HELPER_CANCEL_BUTTON, HELPER_REMOVE, HELPER_REMOVE_BUTTON, createHelpersPage } from './helpers-page';
 
 /**
- * Settings › "Trusted phones" (RELAY step 79a2) over a fake data engine and a real navigator: the
+ * Settings › "Family helpers" (RELAY step 79a2) over a fake data engine and a real navigator: the
  * read at each opening and its failure, OK's dialog, a removal (read again after it, its failure
  * said, nothing on Cancel or Back), and calls answered after the page closed.
  */
@@ -54,10 +54,10 @@ class FakeEngine {
   }
 }
 
-function setup() {
+function setup(remote?: { open(): void }) {
   const nav = createNavigator({ root: { id: 'settings', zones: [{ kind: 'list', id: 'items', axis: 'vertical', count: 5 }] }, rootBack: 'platform-back', exit: () => undefined, exitDialog: () => undefined });
   const engine = new FakeEngine();
-  const page = createHelpersPage(nav, engine);
+  const page = createHelpersPage(nav, engine, remote);
   /** OK on a row, then on a dialog's button. */
   const pick = (row: number): void => {
     nav.top.focus('rows', row);
@@ -79,7 +79,7 @@ async function withPhones() {
   return t;
 }
 
-describe('Settings › "Trusted phones" (step 79a2)', () => {
+describe('Settings › "Family helpers" (step 79a2)', () => {
   afterEach(() => {
     vi.restoreAllMocks();
   });
@@ -225,5 +225,117 @@ describe('Settings › "Trusted phones" (step 79a2)', () => {
     t.nav.handle('BACK');
     t.page.open();
     expect(t.nav.top.id).toBe('settings');
+  });
+});
+
+describe('with no phone, the way to "Phone remote" (RELAY step 96s, ux-pass G4)', () => {
+  /** The page open with no phone kept; "Phone remote" is a screen over it. */
+  async function empty() {
+    const remote = { open: vi.fn(() => void t.nav.push({ id: 'remote', zones: [{ kind: 'list', id: 'buttons', axis: 'horizontal', count: 1 }] })) };
+    const t = setup(remote);
+    t.page.open();
+    expect(t.page.lead.value).toBe(false);
+    await t.engine.give([]);
+    const at = (): string => `${t.nav.top.id} · ${t.nav.snapshot().zone} ${t.nav.snapshot().index}`;
+    return { ...t, remote, at };
+  }
+
+  it('has a button once read, focused: OK opens it over the page', async () => {
+    const t = await empty();
+    expect(t.page.lead.value).toBe(true);
+    expect(t.at()).toBe(`${HELPERS_SCREEN} · actions 0`);
+    t.nav.handle('OK');
+    expect(t.remote.open).toHaveBeenCalledTimes(1);
+    expect(t.nav.top.id).toBe('remote');
+    expect(t.page.screen.value?.open).toBe(true);
+  });
+
+  it('has the button, focused, at the next opening too', async () => {
+    const t = await empty();
+    t.nav.handle('BACK');
+    expect(t.page.screen.value).toBeNull();
+    t.page.open();
+    expect(t.page.lead.value).toBe(false);
+    await t.engine.give([]);
+    expect(t.page.lead.value).toBe(true);
+    expect(t.at()).toBe(`${HELPERS_SCREEN} · actions 0`);
+  });
+
+  it('has none without "Phone remote", nor with a phone', async () => {
+    const t = setup();
+    t.page.open();
+    await t.engine.give([]);
+    expect(t.page.lead.value).toBe(false);
+    t.nav.handle('OK');
+    expect(t.nav.top.id).toBe(HELPERS_SCREEN);
+    const some = setup({ open: vi.fn() });
+    some.page.open();
+    await some.engine.give([phone(1)]);
+    expect(some.page.lead.value).toBe(false);
+    expect(some.nav.snapshot().zone).toBe('rows');
+  });
+
+  it('reads the phones again once back from it: one kept there is a row, with the focus; none keeps the button', async () => {
+    const t = await empty();
+    t.nav.handle('OK');
+    expect(t.engine.reads).toHaveLength(1);
+    t.nav.pop();
+    expect(t.engine.reads).toHaveLength(2);
+    await t.engine.give([]);
+    expect(t.at()).toBe(`${HELPERS_SCREEN} · actions 0`);
+    t.nav.handle('OK');
+    t.nav.pop();
+    await t.engine.give([phone(1)]);
+    expect([t.page.rows.value, t.page.lead.value]).toEqual([[phone(1)], false]);
+    expect(t.at()).toBe(`${HELPERS_SCREEN} · rows 0`);
+    // Its own dialog over it reads nothing again.
+    t.nav.handle('OK');
+    expect(t.nav.top.id).toBe(HELPER_REMOVE);
+    t.nav.handle('BACK');
+    expect(t.engine.reads).toHaveLength(3);
+  });
+
+  it('takes the focus when the last phone is removed', async () => {
+    const t = setup({ open: vi.fn() });
+    t.page.open();
+    await t.engine.give([phone(1)]);
+    t.pick(0);
+    await t.button(HELPER_REMOVE_BUTTON);
+    t.engine.forgets[0]!.answer.resolve(true);
+    await flush();
+    await t.engine.give([]);
+    expect(t.page.lead.value).toBe(true);
+    expect([t.nav.top.id, t.nav.snapshot().zone]).toEqual([HELPERS_SCREEN, 'actions']);
+  });
+
+  it('leaves nothing to press when that read fails: no button, no row', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const t = await empty();
+    t.nav.handle('OK');
+    t.nav.pop();
+    t.engine.reads[1]!.reject(new Error('worker gone'));
+    await flush();
+    expect([t.page.status.value, t.page.lead.value]).toEqual(['failed', false]);
+    t.nav.handle('OK');
+    expect(t.remote.open).toHaveBeenCalledTimes(1);
+    // With rows: the read after a removal.
+    const some = await withPhones();
+    some.pick(0);
+    await some.button(HELPER_REMOVE_BUTTON);
+    some.engine.forgets[0]!.answer.resolve(true);
+    await flush();
+    some.engine.reads[1]!.reject(new Error('worker gone'));
+    await flush();
+    expect([some.page.status.value, some.page.rows.value]).toEqual(['failed', []]);
+    some.nav.handle('OK');
+    expect(some.nav.top.id).toBe(HELPERS_SCREEN);
+  });
+
+  it('follows the navigator no more once disposed', async () => {
+    const t = await empty();
+    t.nav.handle('OK');
+    t.page.dispose();
+    t.nav.pop();
+    expect(t.engine.reads).toHaveLength(1);
   });
 });

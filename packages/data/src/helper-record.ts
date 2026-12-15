@@ -2,7 +2,7 @@
  * The TV's family helpers as `kv` keeps them (RELAY step 79a1, ADR-017 "The family helper"): the
  * TV's own helper key pair (79b's room key, made with the first phone allowed) and the phones it
  * trusts, each by the long-term public key the phone made for this TV. The companion worker writes
- * it (relay-service.ts: "Allow" on the TV, and Settings › Trusted phones' remove); the backup
+ * it (relay-service.ts: "Allow" on the TV, and Settings › Family helpers' remove); the backup
  * worker seals it in the backup and keeps a restored one where the TV keeps none
  * (backup-service.ts). A module of its own with no schema, so the backup worker doesn't load the
  * relay's bodies.

@@ -1,5 +1,6 @@
 import type { FocusBinding, ItemBinding } from '@lablo/ui';
 import { useZone } from '@lablo/ui';
+import type { PictureMode } from '@lablo/player';
 import type { AppI18n, MessageKey } from '../i18n';
 import type { CaptionBackground, CaptionColor, ChannelView, Density, Logos, Theme } from '../player/appearance';
 import type { TrackLang } from '../player/player-memory';
@@ -7,8 +8,9 @@ import { PICTURE_TEXT } from '../player/PlayerScreen';
 import { SIZE_KEYS } from '../player/TrackMenuPanel';
 import type { SleepTimer } from '../player/watch-guard';
 import type { PlayerSettings, PlayerValueRow, PlayerValues } from './player-settings';
-import { APPEARANCE_ROWS, PLAYER_ACCESS_ROWS, PLAYER_SETTINGS_ROWS } from './player-settings';
+import { APPEARANCE_ROWS, PLAYER_ACCESS_ROWS, PLAYER_SETTINGS_ROWS, valueEnds } from './player-settings';
 import { settingsWindow } from './settings-window';
+import { steppedValue } from './stepped-value';
 
 /**
  * Settings › "Player" as drawn (RELAY step 38d3): each row its name, its value beside it and a line
@@ -124,7 +126,7 @@ function shown(page: PlayerSettings): PlayerShown {
 }
 
 /** A row with its value: its name, the value beside it and the line under it (called, not a component, so VNode tests see it). */
-function valueRow(i18n: AppI18n, row: PlayerValueRow, values: PlayerShown, binding: ItemBinding) {
+function valueRow(i18n: AppI18n, row: PlayerValueRow, values: PlayerShown, modes: readonly PictureMode[], binding: ItemBinding) {
   const text = playerRowText(i18n, row, values);
   return (
     <div
@@ -139,9 +141,7 @@ function valueRow(i18n: AppI18n, row: PlayerValueRow, values: PlayerShown, bindi
     >
       <div class="settings__top">
         <span class="settings__name">{text.name}</span>
-        <span class="settings__value" data-testid={`player-settings-${row}-value`}>
-          {text.value}
-        </span>
+        {steppedValue(text.value, `player-settings-${row}-value`, valueEnds(row, values, modes), binding)}
       </div>
       <span class="settings__hint">{text.hint}</span>
     </div>
@@ -161,7 +161,7 @@ export function PlayerSettingsView({ i18n, page, item, top = 0, at }: { i18n: Ap
       <div class="settings__items" role="menu" data-top={from} data-count={PLAYER_SETTINGS_ROWS.length} style={{ '--settings-row': `${height}px` }}>
         {PLAYER_SETTINGS_ROWS.slice(from, to).map((row, n) => {
           const binding = item(from + n);
-          if (row !== 'access') return valueRow(i18n, row, values, binding);
+          if (row !== 'access') return valueRow(i18n, row, values, page.modes.value, binding);
           return (
             <div key={row} class={rowClass('settings__row', binding)} role="menuitem" data-testid="player-settings-access" data-state={binding.state} onMouseMove={binding.onHover} onClick={binding.onPress}>
               <span class="settings__name">{t('playerSettings.access')}</span>
@@ -184,7 +184,7 @@ export function PlayerAccessView({ i18n, page, item, top = 0, at }: { i18n: AppI
         <h1 class="settings__title">{i18n.t('playerSettings.access')}</h1>
       </header>
       <div class="settings__items" role="menu" data-top={from} data-count={PLAYER_ACCESS_ROWS.length} style={{ '--settings-row': `${height}px` }}>
-        {PLAYER_ACCESS_ROWS.slice(from, to).map((row, n) => valueRow(i18n, row, values, item(from + n)))}
+        {PLAYER_ACCESS_ROWS.slice(from, to).map((row, n) => valueRow(i18n, row, values, page.modes.value, item(from + n)))}
       </div>
     </div>
   );
@@ -200,7 +200,7 @@ export function AppearanceView({ i18n, page, item, top = 0, at }: { i18n: AppI18
         <h1 class="settings__title">{i18n.t('settings.appearance')}</h1>
       </header>
       <div class="settings__items" role="menu" data-top={from} data-count={APPEARANCE_ROWS.length} style={{ '--settings-row': `${height}px` }}>
-        {APPEARANCE_ROWS.slice(from, to).map((row, n) => valueRow(i18n, row, values, item(from + n)))}
+        {APPEARANCE_ROWS.slice(from, to).map((row, n) => valueRow(i18n, row, values, page.modes.value, item(from + n)))}
       </div>
     </div>
   );

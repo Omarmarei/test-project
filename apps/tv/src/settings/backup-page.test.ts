@@ -748,7 +748,7 @@ describe('the backup page’s words', () => {
     expect(itemText(en.t, 'backup')).toEqual({ name: 'Backup', hint: 'An encrypted copy of your sources and settings, and its code' });
     expect(itemText(ar.t, 'backup').name).toBe('النسخ الاحتياطي');
     // Step 72b's row.
-    expect(itemText(en.t, 'licence')).toEqual({ name: 'Licence', hint: 'Your trial or licence, and the TVs on it' });
+    expect(itemText(en.t, 'licence')).toEqual({ name: 'Licence', hint: 'Your trial or licence, your TVs, and keeping them in sync' });
     expect(itemText(ar.t, 'licence').name).toBe('الترخيص');
   });
 
@@ -989,5 +989,90 @@ describe('the confirm dialog as drawn', () => {
       ['إلغاء', undefined],
     ]);
     expect((BackupConfirmView({ i18n: en, question: 'replace', item: () => idle }).props as Props).title).toBe('Replace the backup on the server?');
+  });
+});
+
+describe('the backup page’s switches by LEFT and RIGHT (RELAY step 96s, ux-pass G3)', () => {
+  it('asks before "Off" on LEFT as on OK, and does nothing on RIGHT while on', async () => {
+    const t = setup();
+    t.page.open();
+    await flush();
+    t.nav.handle('RIGHT');
+    expect(t.page.question.value).toBeNull();
+    t.nav.handle('LEFT');
+    expect(t.at()).toBe(`${BACKUP_CONFIRM} · actions 1`);
+    expect(t.page.question.value).toBe('off');
+    expect(t.engine.switches).toEqual([]);
+  });
+
+  it('turns on by RIGHT while off, by LEFT in Arabic; the other way does nothing', async () => {
+    for (const [dir, back, on] of [['ltr', 'LEFT', 'RIGHT'], ['rtl', 'RIGHT', 'LEFT']] as const) {
+      const t = setup();
+      t.nav.setDir(dir);
+      t.engine.answers = [status({ on: false, code: null }), status()];
+      t.engine.switchAnswer = { state: 'on' };
+      t.page.open();
+      await flush();
+      t.nav.handle(back);
+      await flush();
+      expect([dir, t.page.question.value, t.engine.switches.length]).toEqual([dir, null, 0]);
+      t.nav.handle(on);
+      await flush();
+      expect(t.engine.switches).toMatchObject([{ on: true }]);
+      expect(t.page.info.value?.on).toBe(true);
+    }
+  });
+
+  it('turns the logins off by LEFT and on by RIGHT, with no question; nothing while it runs', async () => {
+    const t = setup();
+    t.page.open();
+    await flush();
+    t.nav.handle('DOWN');
+    t.nav.handle('RIGHT');
+    expect(t.engine.edits).toEqual([]);
+    t.nav.handle('LEFT');
+    expect(t.page.busy.value).toBe('logins');
+    t.nav.handle('LEFT');
+    await flush();
+    expect(t.engine.edits).toEqual([{ kind: 'backupLogins', on: false }]);
+    expect(t.page.logins.value).toBe(false);
+    t.nav.handle('RIGHT');
+    await flush();
+    expect(t.engine.edits.slice(1)).toEqual([{ kind: 'backupLogins', on: true }]);
+    expect(t.page.question.value).toBeNull();
+    expect(t.at()).toBe(`${BACKUP_SCREEN} · switch 1`);
+  });
+
+  it('leaves LEFT and RIGHT to the held box’s buttons there', async () => {
+    const t = setup();
+    t.held.value = true;
+    t.page.open();
+    await flush();
+    t.nav.handle('DOWN');
+    t.nav.handle('DOWN');
+    expect(t.at()).toBe(`${BACKUP_SCREEN} · held 0`);
+    t.nav.handle('RIGHT');
+    expect(t.at()).toBe(`${BACKUP_SCREEN} · held 1`);
+    expect(t.page.question.value).toBeNull();
+  });
+
+  it('draws a chevron on each side of the focused switch’s value, none on the other, and none while one runs', async () => {
+    const t = setup();
+    t.page.open();
+    await flush();
+    bindFocus(t.nav);
+    const steps = (at: number): unknown[] => {
+      const root = BackupView({ i18n: en, page: t.page, switchItem: (i) => (i === at ? item : idle), heldItem: () => idle });
+      return ['backup-value', 'backup-logins-value'].map((value) => ['back', 'on'].map((side) => String((byTestId(root, `${value}-${side}`)[0]?.props as Props | undefined)?.['class'] ?? '').replace(/settings__step(--)?/g, '').trim()));
+    };
+    expect(steps(0)).toEqual([['back', 'on is-end'], ['', '']]);
+    expect(steps(1)).toEqual([['', ''], ['back', 'on is-end']]);
+    t.nav.handle('DOWN');
+    t.nav.handle('OK');
+    expect(t.page.busy.value).toBe('logins');
+    expect(steps(0)).toEqual([['', ''], ['', '']]);
+    expect(steps(1)).toEqual([['', ''], ['', '']]);
+    await flush();
+    expect(steps(1)).toEqual([['', ''], ['back is-end', 'on']]);
   });
 });

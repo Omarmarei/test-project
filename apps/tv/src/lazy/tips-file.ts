@@ -25,7 +25,7 @@ export interface TipOffersOptions {
   readonly alerts: { show(spec: AlertSpec): AlertHandle; readonly shown: ReadonlySignal<AlertSpec | null> };
   readonly playerOpen: ReadonlySignal<boolean>;
   /** The navigator whose screens `afterClose` watches. */
-  readonly nav: Pick<Navigator, 'subscribe'>;
+  readonly nav: Pick<Navigator, 'subscribe'> & { readonly top: Pick<Screen, 'id'> };
   /** "Show me": opens the target's page (on `row`, for "Player"'s). */
   readonly open: (target: TipTarget, row?: TipRow) => void;
   /** Default: the app's tips.js. */
@@ -54,8 +54,11 @@ export interface TipOffers {
    * (step 96j5, the welcome tour): the tip answers once, at the chain's end.
    */
   offer(id: string, card?: TipCardOf, then?: TipThen): void;
-  /** Offers tip `id` once `screen` has left the navigator (a dialog closed); a later call replaces a waiting one. */
-  afterClose(screen: Pick<Screen, 'open'>, id: string): void;
+  /**
+   * Offers tip `id` once `screen` has left the navigator (a dialog closed); a later call replaces a
+   * waiting one. Back on screen `there`, the page the tip leads to, the viewer knows it: never offered (step 96s).
+   */
+  afterClose(screen: Pick<Screen, 'open'>, id: string, there?: string): void;
   /** Writes mark `id` among the tips shown, with no card (`remote-used`, step 96i3: Home's "More" row reads it). */
   note(id: string): void;
   /**
@@ -172,7 +175,7 @@ export function createTipOffers(options: TipOffersOptions): TipOffers {
     offer,
     strip,
     note: (id) => budget.note(id),
-    afterClose(screen, id) {
+    afterClose(screen, id, there) {
       stopWaiting?.();
       let done = false;
       const stop = options.nav.subscribe(() => {
@@ -182,7 +185,8 @@ export function createTipOffers(options: TipOffersOptions): TipOffers {
         void Promise.resolve().then(() => {
           stop();
           if (stopWaiting === stop) stopWaiting = null;
-          offer(id);
+          if (options.nav.top.id === there) budget.note(id);
+          else offer(id);
         });
       });
       stopWaiting = stop;

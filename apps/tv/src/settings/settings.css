@@ -180,6 +180,11 @@ html[data-large-text='on'] .settings__row > .settings__hint {
   text-align: center;
 }
 
+/* An empty page's way on (step 96s): its button under the words. */
+.settings__lead {
+  margin-top: var(--space-6);
+}
+
 .guides__intro {
   flex: none;
   height: 56px;
@@ -470,12 +475,62 @@ html[data-large-text='on'] .settings__row > .settings__hint {
   min-width: 0;
 }
 
-.backup__value,
 .settings__value {
   flex: none;
   margin-left: var(--space-6);
   font-size: var(--font-size-heading);
   line-height: var(--line-height-heading);
+}
+
+/*
+ * A value LEFT and RIGHT step (step 96s, G3): while its row is focused, a chevron on each side (two borders of a turned box,
+ * no glyph; mirrored in Arabic), the one towards an end dimmed. Their 32 px are kept on every row, so the value stays still.
+ */
+.settings__choice {
+  position: relative;
+  flex: none;
+  margin-left: var(--space-6);
+  padding: 0 32px;
+}
+
+.settings__choice .settings__value {
+  margin-left: 0;
+}
+
+.settings__step {
+  position: absolute;
+  top: 50%;
+  box-sizing: border-box;
+  width: 16px;
+  height: 16px;
+  margin-top: -8px;
+}
+
+.settings__step--back {
+  left: 4px;
+  border-left: 4px solid;
+  border-bottom: 4px solid;
+  transform: rotate(45deg);
+}
+
+.settings__step--on {
+  right: 4px;
+  border-right: 4px solid;
+  border-top: 4px solid;
+  transform: rotate(45deg);
+}
+
+.settings__step.is-end {
+  opacity: 0.4;
+}
+
+/* A pointer's click is OK, which only goes on, round the list: no way back to show, and no end. */
+.settings[data-pointer='true'] .settings__step--back {
+  visibility: hidden;
+}
+
+.settings[data-pointer='true'] .settings__step--on {
+  opacity: 1;
 }
 
 /* The report's support code (step 33d2): data, left to right in both languages, in large type beside the row's name. */

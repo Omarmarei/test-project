@@ -79,21 +79,34 @@ describe('Settings › "Reminders" as drawn (RELAY step 68b2)', () => {
 
   it('says so with no reminders, while reading, and when the read failed; the list only with rows', () => {
     const list = h('div', { 'data-testid': 'the-list' });
-    const none = RemindersView({ i18n: en, status: 'ready', count: 0, list: null, dialog: null })!;
+    const none = RemindersView({ i18n: en, status: 'ready', count: 0, lead: null, list: null, dialog: null })!;
     expect(propsOf(none)).toMatchObject({ 'data-testid': 'reminders', 'data-status': 'ready', 'data-count': 0 });
     expect(textOf(byTestId(none, 'reminders-title')[0])).toBe('Reminders');
     expect(textOf(byTestId(none, 'reminders-intro')[0])).toBe('You have no reminders. In the guide, open a programme to come and choose "Remind me".');
     expect(byTestId(none, 'reminders-ready')).toHaveLength(0);
-    const some = RemindersView({ i18n: ar, status: 'ready', count: 3, list, dialog: null })!;
+    const some = RemindersView({ i18n: ar, status: 'ready', count: 3, lead: null, list, dialog: null })!;
     expect(textOf(byTestId(some, 'reminders-intro')[0])).toBe(ar.t('reminders.intro'));
     expect(byTestId(some, 'the-list')).toHaveLength(1);
     expect(propsOf(some)).toMatchObject({ 'data-count': 3 });
-    const loading = RemindersView({ i18n: en, status: 'loading', count: 0, list: null, dialog: null })!;
+    const loading = RemindersView({ i18n: en, status: 'loading', count: 0, lead: null, list: null, dialog: null })!;
     expect(textOf(byTestId(loading, 'reminders-intro')[0])).toBe(en.t('reminders.intro'));
     expect(byTestId(loading, 'reminders-loading')).toHaveLength(1);
-    const failed = RemindersView({ i18n: en, status: 'failed', count: 0, list: null, dialog: null })!;
+    const failed = RemindersView({ i18n: en, status: 'failed', count: 0, lead: null, list: null, dialog: null })!;
     expect(textOf(byTestId(failed, 'reminders-failed')[0])).toBe("Couldn't read your reminders.");
     expect(en.t('reminders.intro')).toBe('Lablo reminds you a minute before each programme, while it is open. Press OK on one to remove it.');
+  });
+
+  it('draws the way on under the words with no reminder (step 96s), and only then', () => {
+    const leads = (root: unknown): Props[] => walk(root).map((v) => v.props as Props).filter((p) => p.testId === 'reminders-lead');
+    for (const i18n of [en, ar]) {
+      const none = RemindersView({ i18n, status: 'ready', count: 0, lead: focused, list: null, dialog: null })!;
+      expect(leads(none)).toMatchObject([{ label: i18n.t('reminders.openGuide'), variant: 'primary', state: 'focused' }]);
+      expect(textOf(byTestId(none, 'reminders-intro')[0])).toBe(i18n.t('reminders.none'));
+    }
+    expect(en.t('reminders.openGuide')).toBe('Open the guide');
+    expect(leads(RemindersView({ i18n: en, status: 'ready', count: 0, lead: null, list: null, dialog: null }))).toEqual([]);
+    expect(leads(RemindersView({ i18n: en, status: 'ready', count: 2, lead: focused, list: null, dialog: null }))).toEqual([]);
+    expect(leads(RemindersView({ i18n: en, status: 'loading', count: 0, lead: focused, list: null, dialog: null }))).toEqual([]);
   });
 
   it('draws OK’s dialog: the title, the row’s line, "Remove reminder" then "Cancel"', () => {

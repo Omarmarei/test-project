@@ -7,8 +7,9 @@ import { Button, Dialog, useZone } from '@lablo/ui';
 import type { AppI18n, MessageKey } from '../i18n';
 import { hijriText } from '../prayer/hijri-date';
 import type { PrayerAlertChoice, PrayerPage, PrayerPageRow, PrayerTimeRow } from './prayer-page';
-import { REMOVE_NO, REMOVE_YES, isPrayer } from './prayer-page';
+import { REMOVE_NO, REMOVE_YES, isPrayer, prayerValueEnds, timeValueEnds } from './prayer-page';
 import { settingsWindow } from './settings-window';
+import { steppedValue } from './stepped-value';
 
 /**
  * Settings › "Prayer times" as drawn (RELAY step 69e1): "Player"'s rows (the name, the value beside
@@ -172,9 +173,7 @@ function prayerRow(i18n: AppI18n, row: PrayerPageRow, doc: PrayerDoc | null, tim
     >
       <div class="settings__top">
         <span class="settings__name">{text.name}</span>
-        <span class="settings__value" data-testid={`prayer-${row}-value`}>
-          {text.value}
-        </span>
+        {steppedValue(text.value, `prayer-${row}-value`, prayerValueEnds(row, doc, hijri, enabled), binding)}
       </div>
       <span class="settings__hint">{text.hint}</span>
     </div>
@@ -254,9 +253,7 @@ function timeRow(i18n: AppI18n, row: PrayerTimeRow, minutes: number, alert: Pray
     <div key={row} class={rowClass('settings__row settings__switch', binding)} role="menuitem" data-testid={`prayer-${row}`} data-state={binding.state} data-value={text.raw} onMouseMove={binding.onHover} onClick={binding.onPress}>
       <div class="settings__top">
         <span class="settings__name">{text.name}</span>
-        <span class="settings__value" data-testid={`prayer-${row}-value`}>
-          {text.value}
-        </span>
+        {steppedValue(text.value, `prayer-${row}-value`, timeValueEnds(row, minutes, alert), binding)}
       </div>
       <span class="settings__hint">{text.hint}</span>
     </div>

@@ -3,12 +3,13 @@ import type { HelperListItem } from '@lablo/data/client';
 import type { Focus, FocusBinding, ItemBinding } from '@lablo/ui';
 import { Button, Dialog, Spinner, VirtualList, useZone } from '@lablo/ui';
 import type { AppI18n } from '../i18n';
+import { emptyPage } from './empty-page';
 import { GROUPS } from './groups-state';
 import type { HelpersPage, HelpersStatus } from './helpers-page';
-import { HELPER_CANCEL_BUTTON, HELPER_REMOVE, HELPER_REMOVE_BUTTON } from './helpers-page';
+import { HELPERS_LEAD, HELPER_CANCEL_BUTTON, HELPER_REMOVE, HELPER_REMOVE_BUTTON } from './helpers-page';
 
 /**
- * Settings › "Trusted phones" (RELAY step 79a2): a header, a line under it, then a row per phone
+ * Settings › "Family helpers" (RELAY step 79a2): a header, a line under it, then a row per phone
  * drawn as the reminders' rows are (settings.css's `groups__*`: no CSS of its own): the phone's
  * name on top as data (`dir=auto`, `translate=false`: the phone's user typed it), the day it was
  * added under it, after "Connected now" while the phone is (step 79b3b: the helper link's). OK's
@@ -68,16 +69,15 @@ function HelperRemoveDialog({ i18n, binding, row }: { i18n: AppI18n; binding: Fo
   return <HelperRemoveView i18n={i18n} row={row} item={zone.item} />;
 }
 
-/** The line under the header: a failed removal, none yet, or what the page does. */
-export function helpersIntro(i18n: AppI18n, status: HelpersStatus, count: number, removeFailed: boolean): string {
+/**
+ * The page as drawn: the line under the header (what the page does, or a failed removal, whose row
+ * stays); a spinner while reading, or the read's failure; the list with rows. With none, how a
+ * phone asks, in the page's middle, over the way to "Phone remote" (`lead`, step 96s: its button's
+ * binding, `null` without one).
+ */
+export function HelpersView({ i18n, status, count, lead, removeFailed, list, dialog }: { i18n: AppI18n; status: HelpersStatus; count: number; lead: ItemBinding | null; removeFailed: boolean; list: ComponentChildren; dialog: ComponentChildren }) {
   const { t } = i18n;
-  if (removeFailed) return t('helpers.removeFailed');
-  return status === 'ready' && count === 0 ? t('helpers.none') : t('helpers.intro');
-}
-
-/** The page as drawn: the line under the header; a spinner while reading, or the read's failure; the list with rows. */
-export function HelpersView({ i18n, status, count, removeFailed, list, dialog }: { i18n: AppI18n; status: HelpersStatus; count: number; removeFailed: boolean; list: ComponentChildren; dialog: ComponentChildren }) {
-  const { t } = i18n;
+  const none = status === 'ready' && count === 0;
   return (
     <div class="settings__page" data-testid="helpers" data-status={status} data-count={count} data-failed={String(removeFailed)}>
       <header class="settings__header">
@@ -85,9 +85,13 @@ export function HelpersView({ i18n, status, count, removeFailed, list, dialog }:
           {t('settings.helpers')}
         </h1>
       </header>
-      <p class="guides__intro" role={removeFailed ? 'alert' : undefined} data-testid="helpers-intro">
-        {helpersIntro(i18n, status, count, removeFailed)}
-      </p>
+      {none ? (
+        emptyPage('helpers', t('helpers.none'), t('helpers.openRemote'), lead)
+      ) : (
+        <p class="guides__intro" role={removeFailed ? 'alert' : undefined} data-testid="helpers-intro">
+          {t(removeFailed ? 'helpers.removeFailed' : 'helpers.intro')}
+        </p>
+      )}
       {status !== 'ready' && (
         <div class="settings__message" data-testid={`helpers-${status}`}>
           {status === 'loading' ? <Spinner size="l" /> : <p class="settings__text">{t('helpers.failedRead')}</p>}
@@ -107,11 +111,13 @@ export function HelpersPageScreen({ i18n, binding, focus, page }: { i18n: AppI18
   const menu = page.menu.value;
   const connected = page.connected.value;
   const count = status === 'ready' ? rows.length : 0;
+  const lead = useZone(binding, screen, HELPERS_LEAD);
   return (
     <HelpersView
       i18n={i18n}
       status={status}
       count={count}
+      lead={page.lead.value ? lead.item(0) : null}
       removeFailed={page.removeFailed.value}
       list={
         count === 0 ? null : (

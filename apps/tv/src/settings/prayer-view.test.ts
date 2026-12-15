@@ -345,3 +345,45 @@ describe('the switch, the countdown and the removal as drawn (RELAY step 69h)', 
     expect(walk(root)).toContain(dialog);
   });
 });
+
+describe("the focused row's chevrons (RELAY step 96s, ux-pass G3)", () => {
+  /** A value's two chevrons, as their classes past `settings__step` (`null`: none drawn). */
+  const steps = (root: unknown, value: string): Array<string | null> =>
+    ['back', 'on'].map((side) => {
+      const step = byTestId(root, `${value}-${side}`)[0];
+      return step === undefined ? null : String(propsOf(step)['class']).replace(/^settings__step /, '').replace('settings__step--', '');
+    });
+  /** The page with `row` focused. */
+  const on = (row: PrayerPageRow, doc: PrayerDoc | null = MAKKAH, hijri: HijriDoc = {}) => {
+    const at = PRAYER_ROWS.indexOf(row);
+    const top = Math.max(0, at - 6);
+    return PrayerTimesView({ i18n: en, page: page(doc, TIMES, null, hijri), item: (i) => (i === at ? focused : idle), top, at });
+  };
+
+  it('are on each side of a setting LEFT and RIGHT step, dimmed towards an end; none on the other rows', () => {
+    expect(steps(on('method'), 'prayer-method-value')).toEqual(['back is-end', 'on']);
+    expect(steps(on('far', { ...MAKKAH, highLatitude: 'seventh' }), 'prayer-far-value')).toEqual(['back', 'on']);
+    expect(steps(on('school'), 'prayer-school-value')).toEqual(['back is-end', 'on']);
+    expect(steps(on('school', { ...MAKKAH, asr: 'hanafi' }), 'prayer-school-value')).toEqual(['back', 'on is-end']);
+    expect(steps(on('hijri'), 'prayer-hijri-value')).toEqual(['back is-end', 'on']);
+    expect(steps(on('hijri', MAKKAH, { show: true }), 'prayer-hijri-value')).toEqual(['back', 'on is-end']);
+    const root = on('method');
+    for (const row of ['enabled', 'city', 'school', 'far', 'fajr']) expect([row, ...steps(root, `prayer-${row}-value`)]).toEqual([row, null, null]);
+  });
+
+  it('are not on the focused city nor on a focused time: LEFT and RIGHT step neither', () => {
+    expect(steps(on('city'), 'prayer-city-value')).toEqual([null, null]);
+    expect(steps(on('fajr'), 'prayer-fajr-value')).toEqual([null, null]);
+  });
+
+  it("are on a prayer's page: its minutes, its alert and the alert's length", () => {
+    const draw = (doc: PrayerDoc) => PrayerTimeView({ i18n: en, page: page(doc, TIMES, 'isha'), item: () => focused });
+    const none = draw(MAKKAH);
+    expect(steps(none, 'prayer-move-value')).toEqual(['back', 'on']);
+    expect(steps(none, 'prayer-alert-value')).toEqual(['back is-end', 'on']);
+    const ends = draw({ ...MAKKAH, adjust: { isha: 30 }, alerts: { isha: { kind: 'mute', minutes: 5 } } });
+    expect(steps(ends, 'prayer-move-value')).toEqual(['back', 'on is-end']);
+    expect(steps(ends, 'prayer-alert-value')).toEqual(['back', 'on is-end']);
+    expect(steps(ends, 'prayer-for-value')).toEqual(['back is-end', 'on']);
+  });
+});

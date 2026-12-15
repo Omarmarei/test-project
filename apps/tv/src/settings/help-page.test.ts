@@ -349,7 +349,7 @@ describe('the help words', () => {
 
   it("quotes the screen's own words for the rows and buttons it names", () => {
     const names = helpNames(en);
-    expect(names).toMatchObject({ sources: 'Sources', addPhone: 'Add from your phone', connection: 'Check the connection', report: 'Send a report', watching: "Who's watching?", profiles: 'Profiles', phones: 'Trusted phones' });
+    expect(names).toMatchObject({ sources: 'Sources', addPhone: 'Add from your phone', connection: 'Check the connection', report: 'Send a report', watching: "Who's watching?", profiles: 'Profiles', phones: 'Family helpers' });
     // Every name is a word of the catalogs, never a key that is not in (en-viewers.js's words come later).
     for (const name of Object.keys(HELP_NAMES) as (keyof HelpNames)[]) expect(names[name], name).not.toBe(HELP_NAMES[name]);
     const add = helpTopic('en', names, 'add').blocks.map((b) => (b.kind === 'p' ? b.text : '')).join(' ');

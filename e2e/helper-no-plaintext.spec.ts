@@ -37,7 +37,7 @@ import { everyRow } from './web-rows';
  * a source" tab adds an Xtream login (a second panel, the fixture's account with a `+`, an `@`, a
  * space and an "é") and an M3U link (a third panel's `get.php`, kept a playlist), each under a name;
  * each add ends `pin`, not `ok`: the first panel's 18+ group is locked and the TV has no PIN. Last,
- * with the TV on Settings › "Trusted phones", the phone connects and the TV removes it: its session
+ * with the TV on Settings › "Family helpers", the phone connects and the TV removes it: its session
  * ends.
  *
  * The secrets the helper's life carries (the helper's name; the three sources' servers, logins,
@@ -54,7 +54,7 @@ import { everyRow } from './web-rows';
  * - the phone page's own requests (the front's pages, the relay's room opens and knocks) and the
  *   TV's requests to the relay.
  * None may appear. The controls: the TV asked about the helper by its name, marked it connected and
- * listed it under "Trusted phones" by it; its profile keeps the sources, the list and the new name in
+ * listed it under "Family helpers" by it; its profile keeps the sources, the list and the new name in
  * the clear, so the search would find them; the relay's logs hold the phone's joins of each room and
  * its knocks on the TV's door.
  *
@@ -347,7 +347,7 @@ for (const { locale, tag, via, n } of [
           await disconnect(since, 'the two adds');
         });
 
-        await test.step('Settings › "Trusted phones" lists the helper by its name; a third connect, and the TV removes it: its session ends', async () => {
+        await test.step('Settings › "Family helpers" lists the helper by its name; a third connect, and the TV removes it: its session ends', async () => {
           await openSettings(remote, next);
           await toSettingsRow(remote, 'helpers');
           await remote.go('OK', 'helpers/rows/0');

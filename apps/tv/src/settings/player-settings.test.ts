@@ -7,10 +7,11 @@ import { CAPTION_BACKGROUNDS, CAPTION_COLORS, CHANNEL_VIEWS, DENSITIES, LOGO_SIZ
 import type { SleepTimer } from '../player/watch-guard';
 import { DEFAULT_STILL_HOURS, SLEEP_MINUTES, STILL_HOURS } from '../player/watch-guard';
 import { BUFFER_MODES } from '../player/play-tuning';
+import { SUBTITLE_SIZES } from '../player/track-menu';
 import { INFO_BAR_SECONDS } from '../player/info-bar';
 import { TRACK_LANGS } from '../player/player-memory';
-import type { PlayerValues } from './player-settings';
-import { APPEARANCE_ROWS, APPEARANCE_SCREEN, CLOCK_CHOICES, PLAYER_ACCESS_ROWS, PLAYER_ACCESS_SCREEN, PLAYER_SETTINGS_ROWS, PLAYER_SETTINGS_SCREEN, SLEEP_CHOICES, STILL_CHOICES, TRACK_CHOICES, createPlayerSettings, nextValue } from './player-settings';
+import type { PlayerValueRow, PlayerValues } from './player-settings';
+import { APPEARANCE_ROWS, APPEARANCE_SCREEN, CLOCK_CHOICES, PLAYER_ACCESS_ROWS, PLAYER_ACCESS_SCREEN, PLAYER_SETTINGS_ROWS, PLAYER_SETTINGS_SCREEN, SLEEP_CHOICES, STILL_CHOICES, TRACK_CHOICES, createPlayerSettings, nextValue, valueEnds } from './player-settings';
 
 /**
  * Settings › "Player" (RELAY step 38d3): four rows, each changed in place by OK (round its values)
@@ -603,5 +604,78 @@ describe('Settings › "Appearance" (RELAY step 82b)', () => {
     expect(t.told).toEqual(['theme light', 'theme contrast', 'theme light']);
     t.press('DOWN', 'LEFT');
     expect(t.told.slice(3)).toEqual(['largeText true']);
+  });
+});
+
+describe('valueEnds (RELAY step 96s, ux-pass G3)', () => {
+  const MODES: readonly PictureMode[] = ['fit', 'zoom', 'stretch', '4:3'];
+  const SWITCH = [false, true];
+  /** Every row's values in order. */
+  const LISTS: Record<PlayerValueRow, readonly unknown[]> = {
+    audio: TRACK_CHOICES,
+    subtitles: TRACK_CHOICES,
+    size: SUBTITLE_SIZES,
+    picture: MODES,
+    clock: SWITCH,
+    still: STILL_CHOICES,
+    sleep: SLEEP_CHOICES,
+    buffer: BUFFER_MODES,
+    preview: SWITCH,
+    infoBar: INFO_BAR_SECONDS,
+    captionBg: CAPTION_BACKGROUNDS,
+    captionColor: CAPTION_COLORS,
+    theme: THEMES,
+    largeText: SWITCH,
+    density: DENSITIES,
+    logos: LOGO_SIZES,
+    view: CHANNEL_VIEWS,
+    guideDensity: DENSITIES,
+  };
+
+  /** The page that holds `row`, open on it. */
+  function openOn(row: PlayerValueRow, values: PlayerValues, sleep: SleepTimer | null) {
+    const t = setup(values, MODES);
+    t.timer.set = sleep;
+    const down = (times: number): void => {
+      for (let i = 0; i < times; i += 1) t.press('DOWN');
+    };
+    if (APPEARANCE_ROWS.some((r) => r === row)) {
+      t.page.openAppearance();
+      down(APPEARANCE_ROWS.findIndex((r) => r === row));
+    } else if (PLAYER_ACCESS_ROWS.some((r) => r === row)) {
+      t.page.open('access');
+      t.press('OK');
+      down(PLAYER_ACCESS_ROWS.findIndex((r) => r === row));
+    } else t.page.open(row as Exclude<PlayerValueRow, 'captionBg' | 'captionColor' | (typeof APPEARANCE_ROWS)[number]>);
+    return t;
+  }
+
+  it('is at an end exactly where LEFT or RIGHT changes nothing, for every row and every value', () => {
+    for (const row of Object.keys(LISTS) as PlayerValueRow[]) {
+      const list = LISTS[row];
+      list.forEach((value, n) => {
+        const values = { ...START, ...(row === 'sleep' ? {} : { [row]: value }) } as PlayerValues;
+        const sleep: SleepTimer | null = row === 'sleep' && value !== null ? { minutes: value as number, until: 1 } : null;
+        const ends = valueEnds(row, { ...values, sleep }, MODES);
+        expect([row, value, ends]).toEqual([row, value, { first: n === 0, last: n === list.length - 1 }]);
+        for (const dir of ['ltr', 'rtl'] as const) {
+          const still = (key: Intent): boolean => {
+            const t = openOn(row, values, sleep);
+            t.nav.setDir(dir);
+            t.press(key);
+            return t.told.length === 0;
+          };
+          const [back, on]: [Intent, Intent] = dir === 'ltr' ? ['LEFT', 'RIGHT'] : ['RIGHT', 'LEFT'];
+          expect([row, value, dir, still(back), still(on)]).toEqual([row, value, dir, ends.first, ends.last]);
+        }
+      });
+    }
+  });
+
+  it("takes the picture's ends from the modes the TV can show; a mode it lacks is at neither", () => {
+    const values = { ...START, sleep: null };
+    expect(valueEnds('picture', { ...values, picture: 'stretch' }, ['fit', 'stretch'])).toEqual({ first: false, last: true });
+    expect(valueEnds('picture', { ...values, picture: 'zoom' }, ['fit', 'stretch'])).toEqual({ first: false, last: false });
+    expect(valueEnds('picture', values, ['fit'])).toEqual({ first: true, last: true });
   });
 });

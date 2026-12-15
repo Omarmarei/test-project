@@ -169,7 +169,7 @@ for (const { locale, tag, via } of [
         await test.step("the pad takes the TV to its search field; the phone's box types there", async () => {
           await tap('BACK');
           await remote.expectFocus(settingsRow('remote'));
-          // "Trusted phones"' tip once the remote screen closed (step 96i3): "Not now" from the phone.
+          // "Family helpers"' tip once the remote screen closed (step 96i3): "Not now" from the phone.
           await answerTip(page, 'helper-after-remote', () => tap('BACK'));
           await remote.expectFocus(settingsRow('remote'));
           await tap('BACK');

@@ -1,8 +1,9 @@
 import type { ReadonlySignal } from '@preact/signals';
 import { effect, signal } from '@preact/signals';
 import type { BackupCallRequest, BackupPrepareRequest, BackupRestoreResult, BackupStatus, BackupSwitchRequest, BackupSwitchResult, BackupUploadResult, LoadedProfile, ProfileEdit } from '@lablo/data';
-import type { Navigator, Screen, ZoneSpec } from '@lablo/ui';
+import type { Focus, Navigator, Screen, ZoneSpec } from '@lablo/ui';
 import type { BackupSchedule } from '../backup/backup-schedule';
+import { stepOf } from './player-settings';
 
 /**
  * Settings' backup page (RELAY step 32d2b, architecture.md §3.3 B), opened by the settings
@@ -314,6 +315,22 @@ export function createBackupPage(options: BackupPageOptions): BackupPage {
     shown.focus('actions', CONFIRM_NO);
   };
 
+  /** OK: a switch's other value, or a held backup's question. */
+  const press = (focus: Focus): void => {
+    if (busy.peek() !== null) return;
+    const now = info.peek();
+    if (focus.zone === 'switch') {
+      if (now === null) return;
+      const included = logins.peek();
+      // (The logins' row is there only while on, with the profile read.)
+      if (focus.index === SWITCH_LOGINS && included !== null) setLogins(!included);
+      else if (now.on) ask('off');
+      else turn(true);
+    } else if (focus.zone === 'held') {
+      ask(focus.index === HELD_RESTORE ? 'restore' : 'replace');
+    }
+  };
+
   return {
     screen,
     status,
@@ -334,19 +351,13 @@ export function createBackupPage(options: BackupPageOptions): BackupPage {
       screen.value = nav.push({
         id: BACKUP_SCREEN,
         zones: [switchZone(1), heldZone(0)],
-        onSelect: (focus) => {
-          if (busy.peek() !== null) return;
-          const now = info.peek();
-          if (focus.zone === 'switch') {
-            if (now === null) return;
-            const included = logins.peek();
-            // (The logins' row is there only while on, with the profile read.)
-            if (focus.index === SWITCH_LOGINS && included !== null) setLogins(!included);
-            else if (now.on) ask('off');
-            else turn(true);
-          } else if (focus.zone === 'held') {
-            ask(focus.index === HELD_RESTORE ? 'restore' : 'replace');
-          }
+        onSelect: press,
+        onIntent: (intent, focus) => {
+          if (focus.zone !== 'switch' || (intent !== 'LEFT' && intent !== 'RIGHT')) return false;
+          // A switch's other value is that way (step 96s, G3): as OK, the question before "Off" too.
+          const now = focus.index === SWITCH_LOGINS ? logins.peek() : (info.peek()?.on ?? null);
+          if (now !== null && now !== (stepOf(intent, focus.dir) === 1)) press(focus);
+          return true;
         },
       });
       void read();

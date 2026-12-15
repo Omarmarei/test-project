@@ -75,6 +75,22 @@ function picture(page: Page) {
 
 const ROWS = ['audio', 'subtitles', 'size', 'picture'] as const;
 
+/** A row's chevrons as drawn (step 96s): each one's opacity (`null`: not drawn) and the side of the value it is on, the value between them. */
+function chevrons(page: Page, row: string) {
+  return page.evaluate((id) => {
+    const box = (suffix: string) => document.querySelector(`[data-testid="player-settings-${id}-value${suffix}"]`);
+    const value = box('')!.getBoundingClientRect();
+    const side = (suffix: string) => {
+      const el = box(suffix);
+      if (el === null) return null;
+      const r = el.getBoundingClientRect();
+      const style = getComputedStyle(el);
+      return { opacity: style.visibility === 'hidden' ? 'hidden' : style.opacity, side: r.right <= value.left ? 'left' : r.left >= value.right ? 'right' : 'over', edge: style.borderTopWidth };
+    };
+    return { back: side('-back'), on: side('-on'), left: Math.round(value.left), width: Math.round(value.width) };
+  }, row);
+}
+
 /** Each row's value as stored (`data-value`). */
 function values(page: Page): Promise<(string | null)[]> {
   return Promise.all(ROWS.map((row) => page.getByTestId(`player-settings-${row}`).getAttribute('data-value')));
@@ -140,12 +156,32 @@ for (const { locale, tag } of [
       await remote.press(next);
       await remote.expectFocus('player-settings/rows/1');
       await expect(page.getByTestId('player-settings-subtitles')).toHaveAttribute('data-value', 'es');
+      // Its chevrons (step 96s, G3): the reading end's on the next key's side, dimmed here at the end.
+      const [start, end] = tag === 'ar' ? ['right', 'left'] : ['left', 'right'];
+      const atEnd = await chevrons(page, 'subtitles');
+      expect(atEnd).toMatchObject({ back: { opacity: '1', side: start }, on: { opacity: '0.4', side: end } });
+      expect(await chevrons(page, 'audio')).toMatchObject({ back: null, on: null });
+      await page.screenshot({ path: path.join(SHOTS, `settings-player-chevrons-${tag}.png`), animations: 'disabled' });
+      // With the pointer a click is OK, round the list: the way back hides, the other never dims.
+      const row = (await page.getByTestId('player-settings-subtitles').boundingBox())!;
+      await page.mouse.move(row.x + 200, row.y + 20);
+      await page.mouse.move(row.x + 220, row.y + 24);
+      await expect.poll(async () => (await chevrons(page, 'subtitles')).back?.opacity).toBe('hidden');
+      expect((await chevrons(page, 'subtitles')).on?.opacity).toBe('1');
+      await remote.press(next);
+      await expect.poll(async () => (await chevrons(page, 'subtitles')).back?.opacity).toBe('1');
+      await remote.expectFocus('player-settings/rows/1');
+      await expect(page.getByTestId('player-settings-subtitles')).toHaveAttribute('data-value', 'es');
       for (const lang of ['fr', 'en', 'ar']) {
         await remote.press(back);
         await expect(page.getByTestId('player-settings-subtitles')).toHaveAttribute('data-value', lang);
       }
+      // Between the ends neither dims; off the row they go and the value stays where it was.
+      const middle = await chevrons(page, 'subtitles');
+      expect(middle).toMatchObject({ back: { opacity: '1' }, on: { opacity: '1' } });
       // Size: one step larger.
       await remote.go('DOWN', 'player-settings/rows/2');
+      expect(await chevrons(page, 'subtitles')).toEqual({ ...middle, back: null, on: null });
       await remote.press(next);
       await expect(page.getByTestId('player-settings-size')).toHaveAttribute('data-value', 'l');
       // Picture: OK twice, Zoom then Stretch.

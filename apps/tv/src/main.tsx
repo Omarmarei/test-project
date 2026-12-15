@@ -1021,11 +1021,11 @@ function showLive(into: Element, language: Language | null, resume: LastChannel 
     tv: platform.id === 'webos' ? 'webos' : 'tizen',
     // A phone kept as a helper (step 79b3a): the TV listens for it.
     trusted: () => helperLink.start(),
-    // A phone taken (step 96i3): the `remote-used` mark (Home's "More" row, L6), and "Trusted phones"' tip once the screen
-    // it was taken on closed.
+    // A phone taken (step 96i3): the `remote-used` mark (Home's "More" row, L6), and "Family helpers"' tip once the screen
+    // it was taken on closed; none back on that page itself (`HELPERS_SCREEN`: its "Open Phone remote", step 96s).
     connected: () => {
       tipOffers?.note(REMOTE_USED);
-      tipOffers?.afterClose(live.nav.top, 'helper-after-remote');
+      tipOffers?.afterClose(live.nav.top, 'helper-after-remote', 'helpers');
     },
     // A helper's settings (step 79d2): Settings' own language and player options, made below.
     settings: () => settingsOptions,
@@ -1203,6 +1203,8 @@ function showLive(into: Element, language: Language | null, resume: LastChannel 
     storageFull: (src) => storage.sourceFull(src),
     // Settings › "Reminders" (step 68b2): main's list, so a removal reaches the alert clock and the guide's details at once.
     reminders,
+    // Its empty page's "Open the guide" (step 96s).
+    guideReady: () => live.status.peek() === 'ready',
     // Settings › "My teams" (step 68d1): the followed texts' scans. A match's details (step 68d2): "Remind me" on
     // main's reminders; Watch and Start over play the channel from its group, the player over the page (as from the
     // search; nothing when it is gone or locked now).
@@ -1232,7 +1234,7 @@ function showLive(into: Element, language: Language | null, resume: LastChannel 
     licence: { view: licence.view, open: () => licencePage.open() },
     // Settings › "Phone remote" (step 78a1): its screen in remote.js.
     remote: { open: () => remotePage.open() },
-    // "Trusted phones" (step 79a2): the phones kept as helpers, each call through a relay worker of its own; a removal reaches the listener (79b3a).
+    // "Family helpers" (step 79a2): the phones kept as helpers, each call through a relay worker of its own; a removal reaches the listener (79b3a).
     helpers: linkedHelpers(dataEngine(), helperLink),
     // Settings › "Who's watching?" (step 81c3): the row only with more than one viewer.
     viewers: switchViewer && { open: switchViewer },

@@ -892,7 +892,7 @@ export class DataEngine {
   }
 
   /**
-   * The phones this TV trusts as helpers (step 79a1, Settings › Trusted phones): ids, names and
+   * The phones this TV trusts as helpers (step 79a1, Settings › Family helpers): ids, names and
    * dates, the last added first, from a companion worker of its own, started now and ended when it
    * answers. Rejects when the worker can't read them.
    */
