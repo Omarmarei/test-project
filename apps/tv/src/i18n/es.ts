@@ -68,6 +68,8 @@ export const ES: Readonly<Record<MessageKey, string>> = {
   'details.remind': 'Recordarme',
   'details.reminded': 'Recordatorio activo',
   'details.unremind': 'Quitar recordatorio',
+  'details.follow': 'Seguir',
+  'details.following': 'Siguiendo',
   'details.remindersFull': '{n, plural, one {Tiene # recordatorio. Elimínelo para agregar otro.} many {Tiene # de recordatorios. Elimine uno para agregar otro.} other {Tiene # recordatorios. Elimine uno para agregar otro.}}',
 
   'reminder.soon': 'Comienza en 1 minuto',
@@ -307,6 +309,13 @@ export const ES: Readonly<Record<MessageKey, string>> = {
   'home.loading': 'Cargando Inicio',
   'home.empty': 'Aquí aparecerá lo que vea y lo que agreguen sus fuentes.',
   'home.failed': 'No se pudieron leer sus fuentes.',
+  'home.comingLine': 'De sus recordatorios y Mis equipos',
+  'home.more': 'Aproveche más Lablo',
+  'home.moreFollow': 'Sus equipos y programas',
+  'home.morePrayer': 'Horarios de oración',
+  'home.morePhone': 'Control por teléfono',
+  'home.moreViewers': 'Un perfil para cada persona',
+  'home.moreHide': 'Ocultar esta fila',
 
   'search.open': 'Buscar',
   'search.title': 'Buscar',

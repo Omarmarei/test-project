@@ -6,7 +6,9 @@ import { episodeLabel } from '../movies/movies-state';
 import { localDay } from '../reminders/local-day';
 import type { Home, ShelfId } from './home-state';
 import { HeaderButtons } from '../live/HeaderButtons';
-import { HOME, HOME_CHANNELS, HOME_COMING, HOME_HEADER, HOME_RETRY, HOME_SHELVES } from './home-state';
+import { HOME, HOME_COMING, HOME_HEADER, HOME_MORE, HOME_RETRY, HOME_SHELVES, landscapeShelf } from './home-state';
+import { MORE_ICONS } from './more-icons';
+import type { MoreTile } from './home-more';
 import './home.css';
 
 const MINUTE_MS = 60_000;
@@ -18,6 +20,16 @@ export const SHELF_TITLES: Readonly<Record<ShelfId, MessageKey>> = {
   channels: 'home.channels',
   movies: 'home.movies',
   series: 'home.series',
+  more: 'home.more',
+};
+
+/** Each tile's words in "Get more from Lablo" (step 96q1). */
+export const MORE_TEXT: Readonly<Record<MoreTile, MessageKey>> = {
+  follow: 'home.moreFollow',
+  prayer: 'home.morePrayer',
+  phone: 'home.morePhone',
+  viewers: 'home.moreViewers',
+  hide: 'home.moreHide',
 };
 
 /**
@@ -53,7 +65,10 @@ interface Props {
  * landscape channel tiles: the logo whole over the name, else the name. Names are the provider's
  * data (`Tile`: `dir="auto"`, `translate=false`). "Coming up for you" (step 68e2) has channel tiles
  * too: the channel's logo whole (else its name at the top), over the programme's title and when it
- * starts (`comingWhen`, at the clock's minute); its details open over Home (`ProgrammeDialog`).
+ * starts (`comingWhen`, at the clock's minute); its details open over Home (`ProgrammeDialog`), and
+ * a line beside its title says where its programmes come from (step 96q1). "Get more from Lablo"
+ * (step 96q1) has landscape tiles with an icon over our own words, two lines at most; alone, the
+ * empty screen's line stands above it.
  */
 export function HomeScreen({ home, i18n, binding, focus, clock }: Props) {
   const { t } = i18n;
@@ -113,12 +128,26 @@ export function HomeScreen({ home, i18n, binding, focus, clock }: Props) {
       )}
       {status === 'ready' && (
         <div class="home__body">
+          {shelves[0] === HOME_MORE && (
+            <p class="home__text home__text--above" data-testid="home-empty">
+              {t('home.empty')}
+            </p>
+          )}
           {inView.map((shelf) => {
-            // ("Recent channels" and "Coming up for you" have landscape channel tiles.)
-            const channels = shelf === HOME_CHANNELS || shelf === HOME_COMING;
+            const channels = landscapeShelf(shelf);
+            const title = <h2 class="home__shelf-title">{t(SHELF_TITLES[shelf])}</h2>;
             return (
               <section key={shelf} class={channels ? 'home__shelf home__shelf--channels' : 'home__shelf'} data-testid={`home-shelf-${shelf}`}>
-                <h2 class="home__shelf-title">{t(SHELF_TITLES[shelf])}</h2>
+                {shelf === HOME_COMING ? (
+                  <div class="home__shelf-head">
+                    {title}
+                    <p class="home__shelf-note" data-testid="home-coming-note">
+                      {t('home.comingLine')}
+                    </p>
+                  </div>
+                ) : (
+                  title
+                )}
                 <VirtualList
                   binding={binding}
                   screen={screen}
@@ -128,6 +157,11 @@ export function HomeScreen({ home, i18n, binding, focus, clock }: Props) {
                   class={channels ? 'home__tiles home__tiles--channels' : 'home__tiles'}
                   testId={`home-${shelf}`}
                   renderItem={(i, item) => {
+                    if (shelf === HOME_MORE) {
+                      const tile = home.invite(i);
+                      if (tile === null) return null;
+                      return <Tile ours class="home__more" title={t(MORE_TEXT[tile])} badge={MORE_ICONS[tile]} {...item} testId={`home-more-${tile}`} />;
+                    }
                     const found = home.item(shelf, i);
                     const poster = home.poster(shelf, i);
                     if (shelf === HOME_COMING) {

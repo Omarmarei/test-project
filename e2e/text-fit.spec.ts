@@ -19,7 +19,7 @@ import { setHidden } from './tv-clock';
 import type { ConfigServer } from './config-server';
 import { doc, startConfigServer } from './config-server';
 import { newTv, newTvReads, newTvSays } from './new-tv';
-import { settled, startWatching, toSourceRow, toSourceTypes, typeInto } from './onboard';
+import { addXtreamAndWatch, settled, startWatching, toSourceRow, toSourceTypes, typeInto } from './onboard';
 import { restartWith } from './profile-edit';
 import { toRemindable } from './reminder-clock';
 import { RemoteDriver } from './remote-driver';
@@ -45,7 +45,8 @@ import { misfits } from './text-fit';
  * logos beside the preview (step 82c3: the tightest rows), "Channel view: Grid"'s tiles beside the
  * preview and at full width (step 82d: 2 and 4 columns), movies and a film (and its player, the time left under
  * the seek bar: step 92a), series and a
- * show (both rails with "Watched", step 92c: a film and a show written into the profile), home, home's "Coming up for you" and a programme's details over it (step 68e2: three
+ * show (both rails with "Watched", step 92c: a film and a show written into the profile), home, its last shelf "Get more
+ * from Lablo" (step 96q1; alone on Home in a test of its own, below), home's "Coming up for you" and a programme's details over it (step 68e2: three
  * reminders written into the profile, one on a channel with no logo, its name drawn instead; taken
  * out again after the look), search (empty, with results, and the app's own keyboard), the city
  * picker (step 69c2: empty, its longest rows, and the app's own keyboard), every
@@ -384,6 +385,18 @@ for (const { locale, tag } of [
         await remote.press('OK');
         await expect(page.getByTestId('programme-body')).toHaveAttribute('data-reminded', 'true');
         await expect(page.getByTestId('programme-reminded')).toBeVisible();
+        // Its five buttons on one line (step 96q2), the first one at its longest, with 24 px or more to spare: letters are a few
+        // pixels wider on another system (French had 1 px left here and wrapped on CI, PR #51).
+        expect(await page.getByTestId('programme').locator('.z-dialog__actions .z-button').evaluateAll((all) => [all.length, new Set(all.map((b) => Math.round(b.getBoundingClientRect().top))).size])).toEqual([5, 1]);
+        const spare = await page.getByTestId('programme').locator('.z-dialog__actions').evaluate((row) => {
+          let used = 0;
+          for (const button of row.querySelectorAll('.z-button')) {
+            const style = getComputedStyle(button);
+            used += button.getBoundingClientRect().width + parseFloat(style.marginLeft) + parseFloat(style.marginRight);
+          }
+          return row.clientWidth - used;
+        });
+        expect(spare).toBeGreaterThanOrEqual(24);
         await page.evaluate((text) => {
           const line = document.createElement('p');
           line.className = 'details__note details__full';
@@ -607,6 +620,27 @@ for (const { locale, tag } of [
         await header(3);
         await moved('OK', /^home\//);
         await look('home');
+        // "Get more from Lablo", Home's last shelf (step 96q1): on a Gulf TV, so prayer times is among its
+        // tiles in every language; then "profiles", which waits its turn behind it, with My teams followed.
+        for (const [name, fields] of [
+          ['home-more', {}],
+          ['home-more-viewers', { follows: [{ text: 'clock' }] }],
+        ] as const) {
+          await restartWith(page, fields, `/?locale=${locale}&country=SA`);
+          await expect.poll(() => focus(page), { timeout: 20_000 }).toMatch(/^live\//);
+          await settled(page.getByTestId('live'));
+          await header(3);
+          await moved('OK', /^home\//);
+          await settled(page.getByTestId('home-screen'));
+          for (let i = 0; i < 6 && !/^home\/more\//.test(await focus(page)); i += 1) await remote.press('DOWN');
+          await remote.expectFocus('home/more/0');
+          await expect(page.getByTestId('home-more-prayer')).toBeVisible();
+          await expect(page.getByTestId(name === 'home-more' ? 'home-more-follow' : 'home-more-viewers')).toBeVisible();
+          await look(name);
+        }
+        // (Nothing followed again: "My teams" is looked at empty.)
+        await restartWith(page, { follows: [] }, `/?locale=${locale}`);
+        await expect.poll(() => focus(page), { timeout: 20_000 }).toMatch(/^live\//);
       });
 
       await test.step('home: "Coming up for you" and a programme\'s details over it (step 68e2)', async () => {
@@ -1504,4 +1538,35 @@ for (const { locale, tag } of [
       expect(found).toEqual({});
     });
   }
+}
+
+/** Home with nothing but "Get more from Lablo" (step 96q1): a source of live channels only, so the empty screen's line above the shelf. */
+for (const [locale, next, words] of [
+  ['en-US', 'RIGHT', ENGLISH],
+  ['ar-SA', 'LEFT', AR],
+  ['fr-CA', 'RIGHT', FR],
+  ['es-US', 'RIGHT', ES],
+] as const) {
+  test(`"Get more from Lablo" alone on Home fits its box, with Larger text (${locale})`, async ({ page }) => {
+    test.setTimeout(60_000);
+    for (const action of ['get_vod_streams', 'get_series']) {
+      await page.route(new RegExp(`/player_api\\.php\\?.*action=${action}(&|$)`), (route) => route.fulfill({ contentType: 'application/json', body: '[]' }));
+    }
+    const remote = new RemoteDriver(page);
+    await settled(await addXtreamAndWatch(remote, { host, username: U, password: P }, `locale=${locale}`));
+    await restartWith(page, { player: { options: { largeText: 'on' } } }, `/?locale=${locale}`);
+    await expect.poll(() => focus(page), { timeout: 20_000 }).toMatch(/^live\//);
+    await expect(page.locator('html')).toHaveAttribute('data-large-text', 'on');
+    await settled(page.getByTestId('live'));
+    await remote.go('UP', 'live/header/0');
+    for (let i = 1; i <= 3; i += 1) await remote.go(next, `live/header/${i}`);
+    await remote.go('OK', 'home/more/0');
+    const home = page.getByTestId('home-screen');
+    await settled(home);
+    await expect(home).toHaveAttribute('data-shelves', 'more');
+    await expect(page.getByTestId('home-empty')).toHaveText(words['home.empty']);
+    await page.waitForTimeout(300);
+    await page.screenshot({ path: path.join(SHOTS, `${locale.slice(0, 2)}-large-home-more-alone.png`), animations: 'disabled' });
+    expect(await misfits(page)).toEqual([]);
+  });
 }

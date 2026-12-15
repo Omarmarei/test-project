@@ -5,7 +5,7 @@ import type { Intent } from '@lablo/platform-api';
 import { bindFocus, createNavigator } from '@lablo/ui';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { signal } from '@preact/signals';
-import type { DetailsReminders, DetailsShown, DetailsTarget } from './programme-details';
+import type { DetailsFollow, DetailsReminders, DetailsShown, DetailsTarget } from './programme-details';
 import { DETAILS_ACTIONS, DETAILS_SCREEN, createDetails, detailsActions } from './programme-details';
 import { appI18n } from '../i18n';
 import { ProgrammeDialog, detailsLines } from './ProgrammeDialog';
@@ -45,7 +45,7 @@ function fakeReminders(cap = 100) {
   return { on, toggle, reminders };
 }
 
-function setup(options: { reminders?: DetailsReminders } = {}) {
+function setup(options: { reminders?: DetailsReminders; follow?: DetailsFollow } = {}) {
   const held: Held[] = [];
   const engine = {
     programme: (req: ProgrammeRequest): Promise<EpgProgramme | null> => new Promise((resolve, reject) => held.push({ req, resolve, reject })),
@@ -72,6 +72,7 @@ function setup(options: { reminders?: DetailsReminders } = {}) {
       return request();
     },
     ...(options.reminders === undefined ? {} : { reminders: options.reminders }),
+    follow: options.follow,
   });
   const press = async (...keys: Intent[]): Promise<void> => {
     for (const key of keys) nav.handle(key);
@@ -369,6 +370,97 @@ describe('"Remind me" in the details (RELAY step 68b1)', () => {
   });
 });
 
+describe('"Follow" in the details (RELAY step 96q2)', () => {
+  /** Main's "My teams": each title's answer held until the test gives it. */
+  function fakeFollow() {
+    const asked: { readonly title: string; readonly answer: (on: boolean) => void; readonly fail: (error: unknown) => void }[] = [];
+    const open = vi.fn();
+    const follow: DetailsFollow = { has: (title) => new Promise((resolve, reject) => asked.push({ title, answer: resolve, fail: reject })), open };
+    return { asked, open, follow };
+  }
+
+  it('is second in every list, never first', () => {
+    expect(detailsActions(false, true, true, false, true)).toEqual(['remind', 'follow', 'watch', 'map', 'close']);
+    expect(detailsActions(true, false, true, false, true)).toEqual(['archive', 'follow', 'watch', 'map', 'close']);
+    expect(detailsActions(false, false, true, false, true)).toEqual(['watch', 'follow', 'map', 'close']);
+    expect(detailsActions(true, false, false, true, true)).toEqual(['live', 'follow', 'startOver', 'close']);
+    expect(detailsActions(false, false, false, true, true)).toEqual(['live', 'follow', 'close']);
+    expect(detailsActions(false, true, false, false, true)).toEqual(['remind', 'follow', 'watch', 'close']);
+  });
+
+  it('closes the dialog, then hands the title over', async () => {
+    const f = fakeFollow();
+    const t = setup({ reminders: fakeReminders().reminders, follow: f.follow });
+    t.details.open(coming(600, 'Desert Falcons'));
+    // The focus still starts on "Remind me".
+    expect(t.at()).toBe(`${DETAILS_SCREEN} · ${DETAILS_ACTIONS} 0`);
+    expect(t.nav.top.zone(DETAILS_ACTIONS)).toMatchObject({ count: 5 });
+    let top = '';
+    let shown: DetailsShown | null | undefined;
+    f.open.mockImplementation(() => {
+      top = t.nav.top.id;
+      shown = t.details.shown.value;
+    });
+    await t.press('RIGHT', 'OK');
+    expect(f.open.mock.calls).toEqual([['Desert Falcons']]);
+    expect([top, shown]).toEqual(['guide', null]);
+    expect([t.watch.mock.calls.length, t.map.mock.calls.length]).toEqual([0, 0]);
+    // The buttons after it still do their own.
+    t.details.open(coming(630));
+    await t.press('RIGHT', 'RIGHT', 'OK');
+    expect(t.watch).toHaveBeenCalledWith(coming(630));
+    t.details.open(coming(660));
+    await t.press('RIGHT', 'RIGHT', 'RIGHT', 'OK');
+    expect(t.map).toHaveBeenCalledWith(coming(660));
+    expect(f.open).toHaveBeenCalledTimes(1);
+  });
+
+  it('says a title is followed once the profile is read, for the programme on show only', async () => {
+    const f = fakeFollow();
+    const t = setup({ follow: f.follow });
+    t.details.open(target(600, 'Desert Falcons'));
+    expect(f.asked.map((a) => a.title)).toEqual(['Desert Falcons']);
+    expect(t.details.followed.value).toBe(false);
+    f.asked[0]!.answer(true);
+    await settle();
+    expect(t.details.followed.value).toBe(true);
+    // Closed and opened on another programme: not followed until its own answer.
+    await t.press('BACK');
+    expect(t.details.followed.value).toBe(false);
+    t.details.open(target(630));
+    await t.press('BACK');
+    t.details.open(target(660));
+    f.asked[1]!.answer(true);
+    await settle();
+    expect(t.details.followed.value).toBe(false);
+    f.asked[2]!.answer(false);
+    await settle();
+    expect(t.details.followed.value).toBe(false);
+  });
+
+  it('stays "Follow" when the profile cannot be read', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const f = fakeFollow();
+    const t = setup({ follow: f.follow });
+    t.details.open(target(600));
+    f.asked[0]!.fail(new Error('no profile'));
+    await settle();
+    expect(t.details.followed.value).toBe(false);
+    expect(warn).toHaveBeenCalledTimes(1);
+    await t.press('RIGHT', 'OK');
+    expect(f.open).toHaveBeenCalledWith('At 600');
+  });
+
+  it('is absent for a programme with no title, and asks nothing', () => {
+    const f = fakeFollow();
+    const t = setup({ follow: f.follow });
+    t.details.open(target(600, ' '));
+    expect(t.details.actions(target(600, ' '))).toEqual(['watch', 'map', 'close']);
+    expect(t.nav.top.zone(DETAILS_ACTIONS)).toMatchObject({ count: 3 });
+    expect(f.asked).toEqual([]);
+  });
+});
+
 describe('the details over "My teams" (RELAY step 68d2)', () => {
   /** A programme on air; `archive`: its archive holds it from its start. */
   const onAir = (start: number, archive: boolean): DetailsTarget => ({ ...target(start), onAir: true, archive });
@@ -529,6 +621,25 @@ describe('the details dialog as drawn', () => {
       ['Close', 'programme-close', 'secondary'],
     ]);
     expect(draw('ar-SA').map((b) => b[0])).toEqual(['شاهد البث المباشر', 'ابدأ من البداية', 'إغلاق']);
+  });
+
+  it('draws "Follow" second, "Following" once the title is followed (step 96q2)', async () => {
+    const t = setup({ follow: { has: () => Promise.resolve(true), open: vi.fn() } });
+    t.details.open(target(600));
+    const draw = (locale: string) => {
+      const dialog = ProgrammeDialog({ details: t.details, i18n: appI18n(locale, { isolate: false }), binding: bindFocus(t.nav) })!;
+      return walk((dialog.props as Props).children).filter((v) => typeof v.type === 'function').map((b) => [(b.props as Props).label, (b.props as Props).testId, (b.props as Props).variant]);
+    };
+    expect(draw('en-US')).toEqual([
+      ['Watch the channel', 'programme-watch', 'primary'],
+      ['Follow', 'programme-follow', 'secondary'],
+      ['Wrong guide?', 'programme-map', 'secondary'],
+      ['Close', 'programme-close', 'secondary'],
+    ]);
+    expect(draw('ar-SA')[1]).toEqual(['متابعة', 'programme-follow', 'secondary']);
+    await settle();
+    expect(draw('en-US').map((b) => b[0])).toEqual(['Watch the channel', 'Following', 'Wrong guide?', 'Close']);
+    expect(draw('ar-SA')[1]).toEqual(['تتابعه', 'programme-follow', 'secondary']);
   });
 
   it('says how many days a programme in the archive has left (step 25c), and nothing without them', () => {

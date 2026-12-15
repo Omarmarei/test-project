@@ -187,7 +187,7 @@ for (const { locale, tag } of [
       expect(shown.filter((c) => /^(locked|open) /.test(c))).toEqual([]);
     });
 
-    await test.step('the guide: a programme\'s details have no "Guide channel"', async () => {
+    await test.step('the guide: a programme\'s details have no "Guide channel" and no "Follow"', async () => {
       await remote.go('GREEN', 'guide/grid/0');
       const guide = page.getByTestId('guide-screen');
       await settled(guide);
@@ -197,8 +197,23 @@ for (const { locale, tag } of [
       await remote.go('OK', 'programme/actions/0');
       await expect(page.getByTestId('programme-body')).toBeVisible();
       await expect(page.getByTestId('programme-map')).toHaveCount(0);
+      await expect(page.getByTestId('programme-follow')).toHaveCount(0);
       await remote.go('BACK', 'guide/grid/0');
       await remote.go('BACK', 'live/channels/0');
+    });
+
+    await test.step('Home has no "Get more from Lablo" (step 96q1)', async () => {
+      await toHeaderEnd(remote, 3);
+      await remote.press('OK');
+      const home = page.getByTestId('home-screen');
+      await settled(home);
+      // (It may see no movie and no series, and has played nothing: an adult's Home would show this row alone.)
+      await expect(home).toHaveAttribute('data-status', 'empty');
+      await expect(home).toHaveAttribute('data-shelves', '');
+      await expect(page.getByTestId('home-shelf-more')).toHaveCount(0);
+      await remote.press('BACK');
+      await onLive(page, remote);
+      await remote.go('DOWN', 'live/channels/0');
     });
 
     await test.step('search finds its group\'s channel and its list\'s; never the adult channel, another group\'s, or a list it may not see', async () => {

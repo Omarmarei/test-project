@@ -5,13 +5,14 @@ import type { Reminder } from '@lablo/data/client';
 import type { Intent } from '@lablo/platform-api';
 import { LAYOUT, createNavigator, fits } from '@lablo/ui';
 import { describe, expect, it, vi } from 'vitest';
-import type { DetailsTarget } from '../guide/programme-details';
+import type { DetailsFollow, DetailsTarget } from '../guide/programme-details';
 import { DETAILS_SCREEN } from '../guide/programme-details';
 import type { Timers } from '../live/live-state';
 import { HEADER_GUIDE, HEADER_HOME, HEADER_MOVIES, HEADER_SEARCH, HEADER_SERIES, HEADER_SETTINGS, HEADER_WHO, LIVE, LIVE_BODY } from '../live/live-state';
 import { CONTINUE_MAX } from '../movies/movies-state';
 import { POSTER_TIERS } from '../movies/posters';
 import { FOLLOW_DETAILS } from '../settings/follows-page';
+import type { MoreTile } from './home-more';
 import type { HomeComing, HomeEngine, HomeHeader, HomeOptions, ShelfId } from './home-state';
 import {
   HOME_HEADER,
@@ -23,6 +24,7 @@ import {
   HOME_COMING,
   HOME_CONTINUE,
   HOME_DETAILS,
+  HOME_MORE,
   HOME_MOVIES,
   HOME_RETRY,
   HOME_SCREEN,
@@ -33,6 +35,7 @@ import {
   SHELF_HEIGHT,
   SHELF_ORDER,
   createHome,
+  landscapeShelf,
   mergeByKeys,
   tilesInView,
 } from './home-state';
@@ -230,8 +233,11 @@ async function setup(
     play?: (channel: LastChannel) => void;
     /** Main's reminders (step 68e2); absent: no "Coming up for you". */
     reminders?: Reminder[];
+    follow?: DetailsFollow;
     /** The header's buttons (step 96p1): `true` for spies on every one; `who` adds "Who's watching?". Absent: none. */
     header?: { who?: boolean; kids?: boolean } | true;
+    /** "Get more from Lablo"'s tiles (step 96q1); absent: no such shelf. */
+    more?: readonly MoreTile[];
   } = {},
 ) {
   const engine = options.engine ?? new FakeEngine();
@@ -270,6 +276,7 @@ async function setup(
         return had ? 'removed' : 'added';
       },
     },
+    follow: options.follow,
     watch: vi.fn(),
   };
   const wanted = options.header === true ? {} : options.header;
@@ -295,11 +302,28 @@ async function setup(
           ...(wanted.who === true ? { switchViewer: opens.switchViewer } : {}),
           ...(wanted.kids === true ? { kids: true } : {}),
         };
+  // "Get more from Lablo" (step 96q1): the tiles main gives now, each OK written down, and the docs it was asked with.
+  let tiles: readonly MoreTile[] | Error = options.more ?? [];
+  const docs: unknown[] = [];
+  const used = signal(0);
+  const more = {
+    tiles: vi.fn((doc: unknown) => {
+      docs.push(doc);
+      return tiles instanceof Error ? Promise.reject(tiles) : Promise.resolve(tiles);
+    }),
+    open: vi.fn(),
+    hide: vi.fn(),
+    used,
+  };
+  const setMore = (next: readonly MoreTile[] | Error): void => {
+    tiles = next;
+  };
   const home = createHome({
     nav,
     engine,
     timers: clock.timers,
     clock: () => now,
+    ...(options.more === undefined ? {} : { more }),
     select,
     play,
     ...(options.reminders === undefined ? {} : { coming }),
@@ -370,7 +394,7 @@ async function setup(
     for (let i = 0; i < n && home.programme(i) !== null; i += 1) out.push(home.programme(i)!.title);
     return out;
   };
-  return { engine, clock, nav, home, kept, select, play, at, press, shelf, withPosters, rest, away, played, setRecent, list, coming, toggles, setNow, titles, opens, guideAfterClose };
+  return { engine, clock, nav, home, kept, select, play, at, press, shelf, withPosters, rest, away, played, setRecent, list, coming, toggles, setNow, titles, opens, guideAfterClose, more, setMore, docs, used };
 }
 
 /** The tests' wall clock: 2026-11-30 18:00 UTC. */
@@ -421,7 +445,7 @@ describe('Home (RELAY step 28b1): the layout', () => {
     expect(8 * LAYOUT.posterWidth + 7 * HOME.tileGap).toBeLessThanOrEqual(LIVE.width);
     // home.css uses the same numbers.
     expect(HOME).toEqual({ headerHeight: 56, headerGap: 24, titleHeight: 44, titleGap: 12, tileGap: 24, shelfGap: 32 });
-    expect(SHELF_ORDER).toEqual([HOME_COMING, HOME_CONTINUE, HOME_CHANNELS, HOME_MOVIES, HOME_SERIES]);
+    expect(SHELF_ORDER).toEqual([HOME_COMING, HOME_CONTINUE, HOME_CHANNELS, HOME_MOVIES, HOME_SERIES, HOME_MORE]);
     expect(HOME_SHELF_MAX).toBe(20);
     expect(CONTINUE_MAX).toBe(HOME_SHELF_MAX);
   });
@@ -432,7 +456,8 @@ describe('Home (RELAY step 28b1): the layout', () => {
     expect(CHANNEL_TILES).toBe(6);
     expect(CHANNEL_TILES).toBe(fits(LIVE.width, LAYOUT.tileWidth, HOME.tileGap));
     expect(6 * LAYOUT.tileWidth + 5 * HOME.tileGap).toBeLessThanOrEqual(LIVE.width);
-    expect(SHELF_ORDER.map(tilesInView)).toEqual([6, 8, 6, 8, 8]);
+    expect(SHELF_ORDER.map(tilesInView)).toEqual([6, 8, 6, 8, 8, 6]);
+    expect(SHELF_ORDER.filter(landscapeShelf)).toEqual([HOME_COMING, HOME_CHANNELS, HOME_MORE]);
     // The poster shelves are the tallest: two of anything fit, three of the shortest don't.
     expect(CHANNEL_SHELF_HEIGHT).toBeLessThan(SHELF_HEIGHT);
     expect(HOME_BODY - (CHANNEL_SHELF_HEIGHT + 2 * SHELF_HEIGHT + 2 * HOME.shelfGap)).toBeLessThan(0);
@@ -1592,6 +1617,18 @@ describe('Home (RELAY step 68e2): "Coming up for you"', () => {
     expect(t.home.status.value).toBe('failed');
   });
 
+  it('has "Follow" second in the details over Home, and hands the title over once they close (step 96q2)', async () => {
+    const open = vi.fn();
+    const t = await setup({ engine: knowing(A, B), reminders: [rem('s1', 1, 30, 'First'), rem('s2', 2, 90, 'Second')], follow: { has: () => Promise.resolve(false), open } });
+    await t.press('RIGHT', 'OK');
+    const details = t.home.details!;
+    expect(details.actions(details.shown.value!.target)).toEqual(['remind', 'follow', 'watch', 'close']);
+    await t.press('RIGHT', 'OK');
+    expect(open.mock.calls).toEqual([['Second']]);
+    expect(t.at()).toBe('home · coming 1');
+    expect(t.coming.watch).not.toHaveBeenCalled();
+  });
+
   it('opens the guide\'s details over Home on OK, under their own id: to come, "Remind me" first, no "Guide channel"', async () => {
     const engine = knowing(A, B);
     engine.hold.add('programme');
@@ -1907,5 +1944,200 @@ describe('Home (RELAY step 68e2): "Coming up for you"', () => {
     await t.rest();
     expect(t.withPosters(HOME_COMING, 0, 8)).toEqual([0, 1, 2, 4, 5]);
     expect(t.home.poster(HOME_COMING, 0)).toBe(items[0]!.logo);
+  });
+});
+
+describe('"Get more from Lablo" (step 96q1, ux-pass L6)', () => {
+  const FOUR = ['follow', 'phone', 'viewers', 'hide'] as const;
+  const invites = (home: { invite(i: number): MoreTile | null }): (MoreTile | null)[] => [0, 1, 2, 3, 4].map((i) => home.invite(i));
+
+  it("is the last shelf, with main's tiles for the profile as read, and draws no poster", async () => {
+    const t = await setup({ more: FOUR });
+    expect(t.home.shelves.value).toEqual([HOME_CONTINUE, HOME_MOVIES, HOME_SERIES, HOME_MORE]);
+    expect(invites(t.home)).toEqual(['follow', 'phone', 'viewers', 'hide', null]);
+    expect(t.docs).toEqual([t.engine.profileDoc!.doc]);
+    expect(t.at()).toBe('home · continue 0');
+    await t.press('DOWN', 'DOWN', 'DOWN');
+    expect(t.at()).toBe('home · more 0');
+    expect(t.home.top.value).toBe(2);
+    await t.rest();
+    expect(t.home.item(HOME_MORE, 0)).toBeNull();
+    expect(t.home.poster(HOME_MORE, 0)).toBeUndefined();
+    // (The series shelf's two posters, in view above it.)
+    expect(t.home.pending.value).toBe(2);
+    // Four tiles, then the row's end.
+    await t.press('RIGHT', 'RIGHT', 'RIGHT', 'RIGHT');
+    expect(t.at()).toBe('home · more 3');
+  });
+
+  it('opens the feature of the tile on OK, and never a movie', async () => {
+    const t = await setup({ left: [], more: FOUR });
+    await t.press('DOWN', 'DOWN', 'OK');
+    expect(t.more.open.mock.calls).toEqual([['follow']]);
+    await t.press('RIGHT', 'OK', 'RIGHT', 'OK');
+    expect(t.more.open.mock.calls).toEqual([['follow'], ['phone'], ['viewers']]);
+    expect(t.more.hide).not.toHaveBeenCalled();
+    expect(t.select).not.toHaveBeenCalled();
+  });
+
+  it('has no such shelf without it (a kids viewer), or with no tile', async () => {
+    const without = await setup();
+    expect(without.home.shelves.value).toEqual([HOME_CONTINUE, HOME_MOVIES, HOME_SERIES]);
+    expect(without.home.invite(0)).toBeNull();
+    const none = await setup({ more: [] });
+    expect(none.home.shelves.value).toEqual([HOME_CONTINUE, HOME_MOVIES, HOME_SERIES]);
+  });
+
+  it('takes the place of the empty screen when nothing else shows, the first invitation focused', async () => {
+    const engine = new FakeEngine();
+    const t = await setup({ engine, left: [], more: FOUR });
+    expect(t.home.status.value).toBe('ready');
+    expect(t.home.shelves.value).toEqual([HOME_MORE]);
+    expect(t.at()).toBe('home · more 0');
+  });
+
+  it('reads the tiles again when a screen over Home closes: the used one goes, the focus on its place', async () => {
+    const t = await setup({ more: FOUR });
+    await t.press('DOWN', 'DOWN', 'DOWN', 'RIGHT');
+    expect(t.more.tiles).toHaveBeenCalledTimes(1);
+    const version = t.home.shelves.value;
+    // Nothing used there: nothing changes.
+    await t.away(null);
+    expect(t.more.tiles).toHaveBeenCalledTimes(2);
+    expect(t.home.shelves.value).toBe(version);
+    // Moving along Home asks nothing.
+    await t.press('RIGHT', 'LEFT');
+    expect(t.more.tiles).toHaveBeenCalledTimes(2);
+    t.setMore(['follow', 'viewers', 'hide']);
+    await t.away(null);
+    expect(invites(t.home)).toEqual(['follow', 'viewers', 'hide', null, null]);
+    expect(t.at()).toBe('home · more 1');
+    // The tile before the focused one used: the focus stays on its own tile.
+    t.setMore(['viewers', 'hide']);
+    await t.away(null);
+    expect(t.at()).toBe('home · more 0');
+    // A feature dropped again (a followed team removed): its tile is back.
+    t.setMore(['follow', 'viewers', 'hide']);
+    await t.away(null);
+    expect(t.at()).toBe('home · more 1');
+  });
+
+  it("reads them again when a feature was used with no screen over Home (the prayer offer's card)", async () => {
+    const t = await setup({ more: ['follow', 'prayer', 'phone', 'hide'] });
+    t.setMore(FOUR);
+    t.used.value += 1;
+    await flush();
+    expect(invites(t.home)).toEqual(['follow', 'phone', 'viewers', 'hide', null]);
+    // Closed: nothing is read.
+    await t.press('BACK');
+    const asked = t.more.tiles.mock.calls.length;
+    t.used.value += 1;
+    await flush();
+    expect(t.more.tiles).toHaveBeenCalledTimes(asked);
+  });
+
+  it('brings the row back on an empty Home once there is a feature to offer', async () => {
+    const engine = new FakeEngine();
+    const t = await setup({ engine, left: [], more: [] });
+    expect(t.home.status.value).toBe('empty');
+    t.setMore(['follow', 'hide']);
+    await t.away(null);
+    expect(t.home.shelves.value).toEqual([HOME_MORE]);
+    expect(t.at()).toBe('home · more 0');
+  });
+
+  it('"Hide this row" takes the row away at once, for good, the focus on the shelf above at its place', async () => {
+    const t = await setup({ more: FOUR });
+    await t.press('DOWN', 'DOWN', 'RIGHT', 'DOWN', 'RIGHT', 'RIGHT', 'RIGHT');
+    expect(t.at()).toBe('home · more 3');
+    await t.press('OK');
+    expect(t.more.hide).toHaveBeenCalledTimes(1);
+    expect(t.more.open).not.toHaveBeenCalled();
+    expect(t.home.shelves.value).toEqual([HOME_CONTINUE, HOME_MOVIES, HOME_SERIES]);
+    expect(t.at()).toBe('home · series 1');
+    expect(t.home.top.value).toBe(1);
+    // Main still gives tiles (the mark not written yet): none shows, on a return or at the next opening.
+    await t.away(null);
+    t.used.value += 1;
+    await flush();
+    expect(t.home.shelves.value).toEqual([HOME_CONTINUE, HOME_MOVIES, HOME_SERIES]);
+    await t.press('BACK');
+    t.home.open();
+    await flush();
+    expect(t.home.shelves.value).toEqual([HOME_CONTINUE, HOME_MOVIES, HOME_SERIES]);
+  });
+
+  it('"Hide this row" on a Home with nothing else: the empty screen, the focus on the header\'s "Live TV"', async () => {
+    const t = await setup({ engine: new FakeEngine(), left: [], more: ['follow', 'hide'], header: true });
+    await t.press('RIGHT', 'OK');
+    expect(t.home.status.value).toBe('empty');
+    expect(t.home.shelves.value).toEqual([]);
+    expect(t.at()).toBe(`home · header ${HEADER_HOME}`);
+    // With no header, nothing to focus: Back still closes it.
+    const bare = await setup({ engine: new FakeEngine(), left: [], more: ['follow', 'hide'] });
+    await bare.press('RIGHT', 'OK');
+    expect(bare.home.status.value).toBe('empty');
+    await bare.press('BACK');
+    expect(bare.home.screen.value).toBeNull();
+  });
+
+  it('drops a read still out when the row is hidden, and one a catalog swap replaced', async () => {
+    const t = await setup({ more: FOUR });
+    let answer: (tiles: readonly MoreTile[]) => void = () => undefined;
+    t.more.tiles.mockImplementationOnce(() => new Promise((resolve) => (answer = resolve)));
+    await t.press('DOWN', 'DOWN', 'DOWN', 'RIGHT', 'RIGHT', 'RIGHT');
+    await t.away(null);
+    await t.press('OK');
+    answer(['viewers', 'hide']);
+    await flush();
+    expect(t.home.shelves.value).toEqual([HOME_CONTINUE, HOME_MOVIES, HOME_SERIES]);
+    const other = await setup({ more: FOUR });
+    other.more.tiles.mockImplementationOnce(() => new Promise((resolve) => (answer = resolve)));
+    await other.away(null);
+    other.setMore(['phone', 'hide']);
+    other.home.catalogChanged();
+    await flush();
+    answer(['viewers', 'hide']);
+    await flush();
+    expect(invites(other.home).slice(0, 2)).toEqual(['phone', 'hide']);
+  });
+
+  it('keeps the row away when it was hidden while a catalog swap read every shelf', async () => {
+    const t = await setup({ more: FOUR });
+    let answer: (tiles: readonly MoreTile[]) => void = () => undefined;
+    await t.press('DOWN', 'DOWN', 'DOWN', 'RIGHT', 'RIGHT', 'RIGHT');
+    t.more.tiles.mockImplementationOnce(() => new Promise((resolve) => (answer = resolve)));
+    t.home.catalogChanged();
+    await flush();
+    expect(t.more.tiles).toHaveBeenCalledTimes(2);
+    await t.press('OK');
+    expect(t.home.shelves.value).toEqual([HOME_CONTINUE, HOME_MOVIES, HOME_SERIES]);
+    answer(['viewers', 'hide']);
+    await flush();
+    expect(t.home.shelves.value).toEqual([HOME_CONTINUE, HOME_MOVIES, HOME_SERIES]);
+  });
+
+  it("shows the other shelves when main can't give the tiles, and keeps those on show after a failed read", async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const t = await setup({ more: FOUR, open: false });
+    t.setMore(new Error('no country'));
+    t.home.open();
+    await flush();
+    expect(t.home.shelves.value).toEqual([HOME_CONTINUE, HOME_MOVIES, HOME_SERIES]);
+    expect(warn).toHaveBeenCalledTimes(1);
+    const kept = await setup({ more: FOUR });
+    kept.engine.failProfile = true;
+    await kept.away(null);
+    expect(kept.home.shelves.value).toEqual([HOME_CONTINUE, HOME_MOVIES, HOME_SERIES, HOME_MORE]);
+    expect(warn).toHaveBeenCalledTimes(2);
+    warn.mockRestore();
+  });
+
+  it('stops following the features once disposed', async () => {
+    const t = await setup({ more: FOUR });
+    t.home.dispose();
+    t.used.value += 1;
+    await flush();
+    expect(t.more.tiles).toHaveBeenCalledTimes(1);
   });
 });

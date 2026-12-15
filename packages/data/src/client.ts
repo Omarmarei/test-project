@@ -63,7 +63,7 @@ export type { Reminder, ReminderChange, ReminderSkip } from './reminders';
 export { MAX_REMINDERS, MAX_REMINDER_SKIPS, REMINDER_AUTO_AHEAD_MS, REMINDER_AUTO_MAX, REMINDER_TITLE_MAX, applyReminderChange, reminderSkipsAfter, reminderSkipsOf, remindersOf } from './reminders';
 // The followed texts (step 68d1): follows.ts imports nothing, so settings.js reads them as stored.
 export type { Follow, FollowChange } from './follows';
-export { FOLLOW_TEXT_MAX, MAX_FOLLOWS, followText, followsOf, sameFollow } from './follows';
+export { FOLLOW_TEXT_MAX, MAX_FOLLOWS, followText, followsOf, sameFollow, titleFollow } from './follows';
 // The prayer settings (step 69e1): prayer.ts imports nothing at run time, so main and settings.js read them as stored.
 export type { AlertedPrayer, PrayerAlert, PrayerAlertKind, PrayerCity, PrayerDoc, StoredHighLatitude } from './prayer';
 export { ALERTED_PRAYERS, PRAYER_ADJUST_MAX, PRAYER_ALERT_DEFAULT, PRAYER_ALERT_KINDS, PRAYER_ALERT_MINUTES, PRAYER_LABEL_MAX, PRAYER_METHOD_NAMES, applyPrayer, applyPrayerOff, prayerOf, prayerOffOf, samePrayer } from './prayer';

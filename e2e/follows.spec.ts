@@ -35,6 +35,10 @@ import { misfits } from './text-fit';
  *   "Watch the channel" plays the channel live, the player over the page; Back returns to it;
  * - the one on air: "Watch live" (focused), "Start over", "Close"; "Start over" plays the
  *   programme from the archive, from its start (the mock is asked for it); "Watch live" plays live.
+ *
+ * RELAY step 96q2, "Follow" on a programme's details in the guide: "My teams" over the guide with
+ * its add form filled in; OK follows the title (its row, the profile), Back returns to the guide's
+ * cell. Its details then read "Following", and OK on that opens "My teams" on its row.
  */
 const SHOTS = path.resolve(import.meta.dirname, '../artifacts/screenshots');
 const MINUTE = 60_000;
@@ -440,6 +444,55 @@ test.describe('a match’s details (RELAY step 68d2)', () => {
         await expect(player).toHaveAttribute('data-archive', '');
         await remote.go('BACK', 'follow/rows/2');
       });
+      expect(errors).toEqual([]);
+    });
+  }
+});
+
+test.describe('"Follow" on a programme in the guide (RELAY step 96q2)', () => {
+  for (const { locale, tag } of [
+    { locale: 'en-US', tag: 'en' },
+    { locale: 'ar-SA', tag: 'ar' },
+  ] as const) {
+    const words = tag === 'ar' ? AR : ENGLISH;
+    const next = tag === 'ar' ? 'LEFT' : 'RIGHT';
+
+    test(`two OKs follow the programme's title, and its details then say so (${locale})`, async ({ page }) => {
+      test.setTimeout(120_000);
+      const errors = trackErrors(page);
+      const remote = new RemoteDriver(page);
+      const live = await addXtreamAndWatch(remote, { host, username: U, password: P }, `locale=${locale}`);
+      await settled(live);
+      await remote.go('GREEN', 'guide/grid/0');
+      const guide = page.getByTestId('guide-screen');
+      await settled(guide);
+      const onAir = Number(await guide.getAttribute('data-time'));
+      await remote.press(next);
+      await expect.poll(async () => Number(await guide.getAttribute('data-time'))).toBeGreaterThan(onAir);
+      const at = await guide.getAttribute('data-time');
+
+      await remote.go('OK', 'programme/actions/0');
+      const title = (await page.getByTestId('programme').locator('.z-dialog__title').textContent())!;
+      expect(title.length).toBeGreaterThan(0);
+      await remote.go(next, 'programme/actions/1');
+      await expect(page.getByTestId('programme-follow')).toHaveText(words['details.follow']);
+      await remote.go('OK', 'follow-add/actions/0');
+      await expect(page.locator('#follow-text-input')).toHaveValue(title);
+      await expect(page.getByTestId('programme')).toHaveCount(0);
+      await remote.go('OK', 'follows/rows/1');
+      await expect(page.getByTestId('follows-row-1-text')).toHaveText(title);
+      expect(await stored(page)).toEqual([title]);
+      await remote.go('BACK', 'guide/grid/0');
+      await expect(guide).toHaveAttribute('data-time', at!);
+
+      await remote.go('OK', 'programme/actions/0');
+      await expect(page.getByTestId('programme-follow')).toHaveText(words['details.following']);
+      await page.screenshot({ path: path.join(SHOTS, `guide-details-following-${tag}.png`), animations: 'disabled' });
+      await remote.go(next, 'programme/actions/1');
+      await remote.go('OK', 'follows/rows/1');
+      await expect(page.getByTestId('follow-add')).toHaveCount(0);
+      expect(await stored(page)).toEqual([title]);
+      await remote.go('BACK', 'guide/grid/0');
       expect(errors).toEqual([]);
     });
   }

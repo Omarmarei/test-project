@@ -32,6 +32,12 @@ export interface TileProps extends FocusableProps {
    * "Lablo Sports T… HD" (step 96p2, ux-pass W7). One line only (not a poster's two).
    */
   readonly keepEnd?: boolean;
+  /**
+   * The title is the app's own words (step 96q1, Home's "Get more from Lablo"): the page's
+   * direction and language, two lines before it is cut. No picture: the tile is a surface, the
+   * focus fills it.
+   */
+  readonly ours?: boolean;
 }
 
 /** A tag a channel's name ends with: 1–4 capitals, digits or a plus (`HD`, `FHD`, `4K`, `+1`, `HEVC`), never a word such as "Mire". */
@@ -50,8 +56,8 @@ export function splitEnd(title: string): readonly [string, string] | null {
  * A channel tile, `--tile-width` × `--tile-height` (LAYOUT.tileWidth/tileHeight), or a poster
  * tile, `--poster-width` × `--poster-height` (LAYOUT.posterWidth/posterHeight).
  */
-export function Tile({ title, subtitle, providerSubtitle, image, progress, badge, class: extra, poster, onImageLoad, onImageError, keepEnd, state, onHover, onPress, testId }: TileProps) {
-  const classes = `z-tile${poster === true ? ' z-tile--poster' : ''}${extra === undefined ? '' : ` ${extra}`}`;
+export function Tile({ title, subtitle, providerSubtitle, image, progress, badge, class: extra, poster, onImageLoad, onImageError, keepEnd, ours, state, onHover, onPress, testId }: TileProps) {
+  const classes = `z-tile${poster === true ? ' z-tile--poster' : ours === true ? ' z-tile--ours' : ''}${extra === undefined ? '' : ` ${extra}`}`;
   const split = keepEnd === true ? splitEnd(title) : null;
   return (
     <div
@@ -65,7 +71,7 @@ export function Tile({ title, subtitle, providerSubtitle, image, progress, badge
       {image !== undefined && <img class="z-tile__image" src={image} alt="" onLoad={onImageLoad} onError={onImageError} />}
       {badge !== undefined && <span class="z-tile__badge">{badge}</span>}
       <div class="z-tile__caption">
-        <span class="z-tile__title" dir="auto" translate={false}>
+        <span class="z-tile__title" dir={ours === true ? undefined : 'auto'} translate={ours === true ? undefined : false}>
           {split === null ? (
             title
           ) : (

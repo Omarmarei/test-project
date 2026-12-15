@@ -9,7 +9,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { LiveRow, Timers } from '../live/live-state';
 import type { GuideEngine, GuideList } from './guide-state';
 import { GUIDE, GUIDE_ASK_MS, GUIDE_COMPACT_SPAN, GUIDE_COMPACT_VISIBLE, GUIDE_DAYS, GUIDE_GRID, GUIDE_KEEP, GUIDE_REACH, GUIDE_SCREEN, GUIDE_VISIBLE, askedDays, createGuide, dayOf, guideDays, guideFromPlayer, guideRange, guideShape, mergeDays } from './guide-state';
-import type { DetailsReminders } from './programme-details';
+import type { DetailsFollow, DetailsReminders } from './programme-details';
 import { DETAILS_SCREEN } from './programme-details';
 import { NOW_ACTIONS, NOW_SCREEN } from './now-menu';
 
@@ -236,7 +236,7 @@ const flush = async (): Promise<void> => {
   for (let i = 0; i < 10; i += 1) await Promise.resolve();
 };
 
-function setupGuide(options: { count?: number; chunks?: number[]; start?: number; engine?: FakeEngine; list?: FakeList; tier?: 'full' | 'low'; reminders?: DetailsReminders; density?: () => Density } = {}) {
+function setupGuide(options: { count?: number; chunks?: number[]; start?: number; engine?: FakeEngine; list?: FakeList; tier?: 'full' | 'low'; follow?: DetailsFollow; reminders?: DetailsReminders; density?: () => Density } = {}) {
   const engine = options.engine ?? new FakeEngine();
   const count = options.count ?? 1000;
   const list = options.list ?? new FakeList(count, options.chunks ?? range(0, Math.ceil(count / 100)));
@@ -252,7 +252,7 @@ function setupGuide(options: { count?: number; chunks?: number[]; start?: number
   const closed = vi.fn();
   const map = vi.fn();
   const catchup = vi.fn();
-  const guide = createGuide({ nav, engine, list, play, closed, map, catchup, now: clock.now, timers: clock.timers, tier: () => options.tier ?? 'full', ...(options.reminders === undefined ? {} : { reminders: options.reminders }), ...(options.density === undefined ? {} : { density: options.density }) });
+  const guide = createGuide({ nav, engine, list, play, closed, map, catchup, now: clock.now, timers: clock.timers, tier: () => options.tier ?? 'full', ...(options.reminders === undefined ? {} : { reminders: options.reminders }), follow: options.follow, ...(options.density === undefined ? {} : { density: options.density }) });
   const at = (): string => {
     const f = nav.snapshot();
     return `${f.screen} · ${f.zone} ${f.index}${f.time === null ? '' : ` @${f.time - midnight(0)}`}`;
@@ -922,6 +922,23 @@ describe('OK and Back in the guide', () => {
     await flush();
     expect(nav.top.id).toBe(GUIDE_SCREEN);
     expect(bare.details.shown.value).toBeNull();
+  });
+
+  it('has "Follow" second for a programme with a title, and hands the title over once the details close (step 96q2)', async () => {
+    const open = vi.fn();
+    const asked: string[] = [];
+    const t = setup({ follow: { has: (title) => Promise.resolve(asked.push(title) > 0), open } });
+    t.open(2);
+    await flush();
+    const title = `P2-${onAir(2, NOW) + 1}`;
+    await t.press('RIGHT', 'OK');
+    expect(t.guide.details.actions(t.guide.details.shown.value!.target)).toEqual(['watch', 'follow', 'map', 'close']);
+    expect(asked).toEqual([title]);
+    expect(t.guide.details.followed.value).toBe(true);
+    await t.press('RIGHT', 'OK');
+    expect(open.mock.calls).toEqual([[title]]);
+    expect(t.at()).toMatch(/^guide · grid 2 @/);
+    expect([t.play.mock.calls.length, t.map.mock.calls.length]).toEqual([0, 0]);
   });
 
   it('offers "Watch from the start" for a programme gone by on a channel with catch-up, and plays it from the archive (step 25a)', async () => {

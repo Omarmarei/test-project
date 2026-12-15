@@ -62,6 +62,7 @@ const SAYS = {
     coming: 'Coming up for you',
     today: 'Today',
     remind: 'Remind me',
+    follow: 'Follow',
     // (Step 96c, V4: the button "Remove reminder", the state on its own line.)
     unremind: 'Remove reminder',
     reminded: 'Reminder set',
@@ -80,6 +81,7 @@ const SAYS = {
     coming: 'برامج قادمة لك',
     today: 'اليوم',
     remind: 'ذكّرني',
+    follow: 'متابعة',
     unremind: 'إزالة التذكير',
     reminded: 'تم ضبط التذكير',
   },
@@ -209,7 +211,7 @@ test.describe('Home by keys (RELAY step 28b1)', () => {
       await remote.go('OK', 'home/movies/0');
       await expect(home).toHaveAttribute('data-status', 'ready');
       await settled(home);
-      await expect(home).toHaveAttribute('data-shelves', 'movies series');
+      await expect(home).toHaveAttribute('data-shelves', 'movies series more');
       let shown = await drawn(page);
       expect(shown.shelves).toEqual([
         { title: says.movies, tiles: expect.arrayContaining(['Big Buck Bunny', 'Sintel']) as unknown as string[] },
@@ -232,7 +234,7 @@ test.describe('Home by keys (RELAY step 28b1)', () => {
       await remote.go('BACK', 'movie/actions/0');
       // Back on Home: "Continue watching" leads with it, its bar drawn; the focus on the tile it was played from.
       await remote.go('BACK', 'home/movies/0');
-      await expect(home).toHaveAttribute('data-shelves', 'continue movies series');
+      await expect(home).toHaveAttribute('data-shelves', 'continue movies series more');
       await settled(home);
       await remote.expectFocus('home/movies/0');
       shown = await drawn(page);
@@ -342,7 +344,7 @@ test.describe('Home by keys (RELAY step 28b1)', () => {
       for (let i = 1; i <= 3; i += 1) await remote.go(forward, `live/header/${i}`);
       await remote.go('OK', 'home/channels/0');
       await settled(home);
-      await expect(home).toHaveAttribute('data-shelves', 'channels movies series');
+      await expect(home).toHaveAttribute('data-shelves', 'channels movies series more');
       let shown = await drawn(page);
       expect(shown.shelves[0]).toEqual({ title: says.channels, tiles: ['Lablo Test 2 Clock', 'Lablo Kids Test'] });
       expect(shown.shelves[1]!.title).toBe(says.movies);
@@ -532,9 +534,20 @@ test.describe('"Coming up for you" (RELAY step 68e2)', () => {
       await remote.go('BACK', 'home/coming/0');
       await expect(dialog).toHaveCount(0);
 
+      // "Follow" on the next (step 96q2): My teams over Home, its add form filled in, "Follow" focused; Back twice returns to the tile.
+      await remote.go('OK', 'home-programme/actions/0');
+      await remote.go(forward, 'home-programme/actions/1');
+      await expect(page.getByTestId('programme-follow')).toHaveText(says.follow);
+      await remote.go('OK', 'follow-add/actions/0');
+      await expect(page.locator('#follow-text-input')).toHaveValue(second!.title);
+      await expect(dialog).toHaveCount(0);
+      await remote.go('BACK', 'follows/rows/0');
+      await remote.go('BACK', 'home/coming/0');
+
       // "Watch the channel" on the next: 101 plays, the player over Home; Back returns to Home.
       await remote.go('OK', 'home-programme/actions/0');
       await remote.go(forward, 'home-programme/actions/1');
+      await remote.go(forward, 'home-programme/actions/2');
       await remote.go('OK', 'player/actions/1');
       await expect(page.getByTestId('player-name')).toHaveText(CHANNEL.name);
       await remote.go('BACK', 'home/coming/0');
@@ -547,3 +560,63 @@ test.describe('"Coming up for you" (RELAY step 68e2)', () => {
     });
   }
 });
+
+for (const locale of ['en-US', 'ar-SA'] as const) {
+  const forward = locale === 'ar-SA' ? 'LEFT' : 'RIGHT';
+
+  /**
+   * "Get more from Lablo" (step 96q1, ux-pass L6): a new profile's last shelf. Its first tile opens
+   * My teams' add form, Back twice returns to the tile; "Hide this row" takes the row away, and it
+   * is still gone after a restart.
+   */
+  test(`Home's "Get more from Lablo" opens a feature and hides for good (${locale})`, async ({ page }) => {
+    test.setTimeout(120_000);
+    const errors = trackErrors(page);
+    const remote = new RemoteDriver(page);
+    const live = await addXtreamAndWatch(remote, { host, username: U, password: P }, `locale=${locale}`);
+    await settled(live);
+    const home = page.getByTestId('home-screen');
+    const openHome = async (): Promise<void> => {
+      await remote.expectFocus('live/channels/0');
+      await remote.go('UP', 'live/header/0');
+      for (let i = 1; i <= 3; i += 1) await remote.go(forward, `live/header/${i}`);
+      await remote.go('OK', 'home/movies/0');
+      await settled(home);
+    };
+    await openHome();
+    await remote.go('DOWN', 'home/series/0');
+    await remote.go('DOWN', 'home/more/0');
+    // Arabic is a prayer market: its invitation comes second, and "profiles" waits its turn.
+    const names = locale === 'ar-SA' ? ['follow', 'prayer', 'phone', 'hide'] : ['follow', 'phone', 'viewers', 'hide'];
+    expect(await page.getByTestId('home-shelf-more').locator('.z-tile').evaluateAll((tiles) => tiles.map((tile) => tile.getAttribute('data-testid')))).toEqual(names.map((name) => `home-more-${name}`));
+    const shown = await drawn(page);
+    expect(shown).toMatchObject({ outside: [], cut: [] });
+    // Focused, the whole tile takes the focus fill, its words and icon the colour on it.
+    const colours = await page.getByTestId('home-more-follow').evaluate((tile) => {
+      const root = getComputedStyle(document.documentElement);
+      const probe = document.createElement('i');
+      document.body.appendChild(probe);
+      const of = (name: string): string => {
+        probe.style.color = root.getPropertyValue(name);
+        return getComputedStyle(probe).color;
+      };
+      const want = [of('--color-focus'), of('--color-on-focus'), of('--color-on-focus')];
+      probe.remove();
+      return { want, got: [getComputedStyle(tile).backgroundColor, getComputedStyle(tile.querySelector('.z-tile__title')!).color, getComputedStyle(tile.querySelector('svg')!).fill] };
+    });
+    expect(colours.got).toEqual(colours.want);
+    await page.screenshot({ path: path.join(SHOTS, `home-more-${locale}.png`), animations: 'disabled' });
+
+    await remote.go('OK', 'follow-add/field/0');
+    await remote.go('BACK', 'follows/rows/0');
+    await remote.go('BACK', 'home/more/0');
+
+    for (let i = 1; i <= 3; i += 1) await remote.go(forward, `home/more/${i}`);
+    await remote.go('OK', 'home/series/0');
+    await expect(home).toHaveAttribute('data-shelves', 'movies series');
+    await page.reload();
+    await openHome();
+    await expect(home).toHaveAttribute('data-shelves', 'movies series');
+    expect(errors.filter((e) => !/Failed to load resource/.test(e))).toEqual([]);
+  });
+}

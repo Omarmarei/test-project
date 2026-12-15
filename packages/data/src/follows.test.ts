@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { SCAN_TEXTS_MAX } from './extras-service';
 import type { Follow } from './follows';
-import { FOLLOW_TEXT_MAX, MAX_FOLLOWS, applyFollowChange, followText, followsOf, sameFollow } from './follows';
+import { FOLLOW_TEXT_MAX, MAX_FOLLOWS, applyFollowChange, followText, followsOf, sameFollow, titleFollow } from './follows';
 import type { ProfileDoc } from './profile';
 import { applyProfileEdit, emptyProfile } from './profile';
 
@@ -174,5 +174,28 @@ describe('"Remind me of all": a follow’s switch (step 68e1)', () => {
     expect(on.v).toBe(10);
     expect(applyProfileEdit(on, { kind: 'follow', change: { op: 'remind', text: 'Clock', on: true } })).toBeNull();
     expect(applyProfileEdit(on, { kind: 'follow', change: { op: 'remind', text: 'Clock', on: false } })).toEqual(one);
+  });
+});
+
+describe("titleFollow (step 96q): a programme's title as a follow", () => {
+  it('is the title as followText leaves it, when it fits', () => {
+    expect(titleFollow('  Desert   Falcons ')).toBe('Desert Falcons');
+    expect(titleFollow('')).toBe('');
+    const fits = `${'x'.repeat(FOLLOW_TEXT_MAX - 2)} y`;
+    expect(titleFollow(fits)).toBe(fits);
+  });
+
+  it("is cut at a word's end when it is longer", () => {
+    expect(titleFollow('Desert Falcons against Harbour United: second half')).toBe('Desert Falcons against Harbour United:');
+    // The cut falls right after a word: that word stays whole.
+    const head = `Falcons ${'x'.repeat(FOLLOW_TEXT_MAX - 8)}`;
+    expect(head).toHaveLength(FOLLOW_TEXT_MAX);
+    expect(titleFollow(`${head} more`)).toBe(head);
+    // One word longer than the limit: cut inside it, as followText.
+    expect(titleFollow('y'.repeat(FOLLOW_TEXT_MAX + 5))).toBe('y'.repeat(FOLLOW_TEXT_MAX));
+  });
+
+  it('gives a text a follow keeps as it is', () => {
+    for (const title of ['Desert Falcons against Harbour United: second half', 'a '.repeat(60), 'short']) expect(followText(titleFollow(title))).toBe(titleFollow(title));
   });
 });

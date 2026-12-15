@@ -5,7 +5,7 @@ import type { KeyItemsRequest, LastChannel, LoadedProfile, RecentItem, RecentReq
 import type { Reminder } from '@lablo/data/client';
 import type { Focus, Navigator, Screen, ZoneSpec } from '@lablo/ui';
 import { LAYOUT, SCREEN, fits } from '@lablo/ui';
-import type { Details, DetailsEngine, DetailsReminders } from '../guide/programme-details';
+import type { Details, DetailsEngine, DetailsFollow, DetailsReminders } from '../guide/programme-details';
 import { createDetails } from '../guide/programme-details';
 import type { Timers } from '../live/live-state';
 import { HEADER_HOME, HEADER_MOVIES, HEADER_SEARCH, HEADER_SERIES, HEADER_SETTINGS, KEY_BATCH, LIVE, whoAt } from '../live/live-state';
@@ -15,6 +15,7 @@ import { POSTER_TIERS, PosterLoader } from '../movies/posters';
 import { storedSources } from '../onboarding/engine-loader';
 import type { ArchiveProgramme } from '../player/catchup';
 import { canWatchFromStart } from '../player/catchup';
+import type { HomeMore, MoreTile } from './home-more';
 
 /**
  * Home (RELAY step 28b1, architecture.md §1.2 "Built in step 28b1"): shelves of poster tiles,
@@ -26,6 +27,7 @@ import { canWatchFromStart } from '../player/catchup';
  *   channels  ("Recent channels": the channels played last, newest first; step 28b2)
  *   movies    ("Recently added movies": the newest movies across the sources)
  *   series    ("Recently updated series": the shows the panels changed last)
+ *   more      ("Get more from Lablo": up to three features not used yet, then "Hide this row"; step 96q1)
  *   retry     ("Try again" after a failed read)
  *
  * - **The shelves:** at most `HOME_SHELF_MAX` tiles each, read on each opening. "Continue
@@ -47,6 +49,12 @@ import { canWatchFromStart } from '../player/catchup';
  *   Watch and Start over go to `coming.watch` once the dialog has closed (the player over Home).
  *   Read again alone whenever main's list changes while Home shows a shelf or none (also under the
  *   dialog or the player: an alert's minute, "Reminder set", "Remind me of all"'s adds).
+ * - **Get more from Lablo** (step 96q1, ux-pass L6; `home-more.ts`): main's tiles for the profile
+ *   (none for a kids viewer), landscape tiles with an icon. OK opens the feature over Home; its tile
+ *   goes once it is used, read again each time Home is back on top, and when `more.used` changes.
+ *   "Hide this row" takes the row away for good, at once. The row gone, the focus goes to the shelf
+ *   above it, at its place, else to the header. With this shelf alone the screen says the empty
+ *   line above it.
  * - **Keys:** LEFT/RIGHT along a shelf (mirrored in Arabic), UP/DOWN between the shelves shown,
  *   each keeping its place. OK on a tile: `select` (a movie's details, a show's details, as on
  *   their own screens); Back from them returns to the tile. Back on Home closes it: the live
@@ -77,6 +85,8 @@ export const HOME_CONTINUE = 'continue';
 export const HOME_CHANNELS = 'channels';
 export const HOME_MOVIES = 'movies';
 export const HOME_SERIES = 'series';
+/** "Get more from Lablo" (step 96q1, home-more.ts). */
+export const HOME_MORE = 'more';
 export const HOME_RETRY = 'retry';
 /** The header's buttons (step 96p1): the live header's indexes, "Live TV" at `HEADER_HOME`. */
 export const HOME_HEADER = 'header';
@@ -84,10 +94,10 @@ export const HOME_HEADER = 'header';
 export const HOME_DETAILS = 'home-programme';
 
 /** A shelf: its zone's id. */
-export type ShelfId = typeof HOME_COMING | typeof HOME_CONTINUE | typeof HOME_CHANNELS | typeof HOME_MOVIES | typeof HOME_SERIES;
+export type ShelfId = typeof HOME_COMING | typeof HOME_CONTINUE | typeof HOME_CHANNELS | typeof HOME_MOVIES | typeof HOME_SERIES | typeof HOME_MORE;
 
-/** The shelves, top to bottom ("Coming up for you" first: it runs out of time). */
-export const SHELF_ORDER: readonly ShelfId[] = [HOME_COMING, HOME_CONTINUE, HOME_CHANNELS, HOME_MOVIES, HOME_SERIES];
+/** The shelves, top to bottom ("Coming up for you" first: it runs out of time; "Get more from Lablo" last). */
+export const SHELF_ORDER: readonly ShelfId[] = [HOME_COMING, HOME_CONTINUE, HOME_CHANNELS, HOME_MOVIES, HOME_SERIES, HOME_MORE];
 
 /** A shelf lists this many tiles at most ("Continue watching": `CONTINUE_MAX`, the same 20). */
 export const HOME_SHELF_MAX = 20;
@@ -119,9 +129,14 @@ export const HOME_TILES = fits(LIVE.width, LAYOUT.posterWidth, HOME.tileGap);
 /** "Recent channels"' tiles in view at once (landscape channel tiles, step 28b2). */
 export const CHANNEL_TILES = fits(LIVE.width, LAYOUT.tileWidth, HOME.tileGap);
 
-/** Shelf `id`'s tiles in view at once ("Recent channels" and "Coming up for you" have channel tiles). */
+/** Whether shelf `id` has landscape tiles: "Recent channels", "Coming up for you" and "Get more from Lablo". */
+export function landscapeShelf(id: ShelfId): boolean {
+  return id === HOME_CHANNELS || id === HOME_COMING || id === HOME_MORE;
+}
+
+/** Shelf `id`'s tiles in view at once. */
 export function tilesInView(id: ShelfId): number {
-  return id === HOME_CHANNELS || id === HOME_COMING ? CHANNEL_TILES : HOME_TILES;
+  return landscapeShelf(id) ? CHANNEL_TILES : HOME_TILES;
 }
 
 const MINUTE_MS = 60_000;
@@ -158,6 +173,8 @@ export interface HomeOptions {
   readonly clock?: () => number;
   /** The header's buttons (step 96p1): what each opens. Absent: none (the header has the title and the clock only). */
   readonly header?: HomeHeader;
+  /** "Get more from Lablo" (step 96q1). Absent (a kids viewer): no such shelf. */
+  readonly more?: HomeMore;
 }
 
 /** What Home's header buttons open (step 96p1), as the live header's (`LiveOptions`). */
@@ -181,6 +198,8 @@ export interface HomeComing {
   readonly list: ReadonlySignal<readonly Reminder[]>;
   /** "Remind me" and "Reminder set" in the details. */
   readonly reminders: DetailsReminders;
+  /** "Follow" in the details (step 96q2): main's "My teams" (none for a kids viewer). */
+  readonly follow?: DetailsFollow | undefined;
   /**
    * "Watch the channel" and "Watch live" (`programme` null), or "Start over" (that programme from
    * the channel's archive): channel `key` from its group, the player over Home. Nothing plays when
@@ -211,6 +230,8 @@ export interface Home {
   item(shelf: ShelfId, index: number): CatalogItem | null;
   /** The reminder of "Coming up for you"'s tile `index` (`null`: none). */
   programme(index: number): Reminder | null;
+  /** Tile `index` of "Get more from Lablo" (`null`: none). */
+  invite(index: number): MoreTile | null;
   /** A programme's details over Home (step 68e2; `null` without `coming`). */
   readonly details: Details | null;
   /** The header's buttons (step 96p1; `null`: none): which of them it has. */
@@ -277,10 +298,10 @@ function headerZone(header: HomeHeader | undefined): ZoneSpec {
 }
 
 /** Every shelf's items: what a read gives ("Recent channels": the channels as kept; "Coming up for you": the programmes). */
-type Lists = Record<Exclude<ShelfId, typeof HOME_CHANNELS | typeof HOME_COMING>, CatalogItem[]> & { channels: LastChannel[]; coming: ComingProgramme[] };
+type Lists = Record<typeof HOME_CONTINUE | typeof HOME_MOVIES | typeof HOME_SERIES, CatalogItem[]> & { channels: LastChannel[]; coming: ComingProgramme[]; more: readonly MoreTile[] };
 
 function noLists(): Lists {
-  return { coming: [], continue: [], channels: [], movies: [], series: [] };
+  return { coming: [], continue: [], channels: [], movies: [], series: [], more: [] };
 }
 
 /** The focused tile before a shelf changed: its shelf, its place and what it shows (`tileId`). */
@@ -318,6 +339,12 @@ export function createHome(options: HomeOptions): Home {
   let comingRead: readonly Reminder[] | null = null;
   /** Bumps on each read of "Coming up for you" alone (and with each load): answers from before are dropped. */
   let comingSeq = 0;
+  /** Bumps on each read of "Get more from Lablo" alone (and with each load): answers from before are dropped. */
+  let moreSeq = 0;
+  /** "Hide this row" was pressed: no such shelf from then on, whatever the profile's write is at. */
+  let moreHidden = false;
+  /** A screen has been over Home since the tiles were last read (a feature may have been used there). */
+  let covered = false;
   let lists: Lists = noLists();
   let requests = 0;
   let restTimer: unknown = null;
@@ -344,10 +371,17 @@ export function createHome(options: HomeOptions): Home {
   }
 
   const itemAt = (shelf: ShelfId, i: number): CatalogItem | null =>
-    shelf === HOME_CHANNELS ? (lists.channels[i]?.item ?? null) : shelf === HOME_COMING ? (lists.coming[i]?.channel ?? null) : (lists[shelf][i] ?? null);
+    shelf === HOME_CHANNELS
+      ? (lists.channels[i]?.item ?? null)
+      : shelf === HOME_COMING
+        ? (lists.coming[i]?.channel ?? null)
+        : shelf === HOME_MORE
+          ? null
+          : (lists[shelf][i] ?? null);
 
-  /** What tile `i` of `shelf` shows: its item's key; on "Coming up for you", its programme (a channel can have several). */
+  /** What tile `i` of `shelf` shows: its item's key; on "Coming up for you", its programme (a channel can have several); on "Get more from Lablo", its tile. */
   const tileId = (shelf: ShelfId, i: number): string => {
+    if (shelf === HOME_MORE) return lists.more[i]!;
     if (shelf !== HOME_COMING) return itemAt(shelf, i)!.key;
     const { reminder } = lists.coming[i]!;
     return `${reminder.start} ${reminder.key}`;
@@ -429,6 +463,11 @@ export function createHome(options: HomeOptions): Home {
       let place = kept.index;
       for (let i = 0; i < next[kept.zone].length; i += 1) if (tileId(kept.zone, i) === kept.id) place = i;
       shown.focus(kept.zone, place);
+    } else if (kept !== null && kept.zone === HOME_MORE) {
+      // "Get more from Lablo" gone: the shelf above it, at its place; with none, the header's "Live TV".
+      const above = order[order.length - 1];
+      if (above !== undefined) shown.focus(above, shown.position(above).index);
+      else if (header !== undefined) shown.focus(HOME_HEADER, HEADER_HOME);
     } else if (order.length > 0) {
       // A first read, or the focused shelf gone: the first shelf's first tile.
       shown.focus(order[0]!, 0);
@@ -515,9 +554,23 @@ export function createHome(options: HomeOptions): Home {
     });
   };
 
+  /** "Get more from Lablo"'s tiles for `profile` (none without `more`, once hidden, or when main can't say). */
+  const readMore = (profile: LoadedProfile | null): Promise<readonly MoreTile[]> => {
+    covered = false;
+    if (options.more === undefined || moreHidden) return Promise.resolve([]);
+    return options.more.tiles(profile === null ? null : profile.doc).then(
+      (tiles) => (moreHidden ? [] : tiles),
+      (error: unknown) => {
+        console.warn('"Get more from Lablo" could not be read', error);
+        return [];
+      },
+    );
+  };
+
   /** The stored sources, then every shelf. */
   const readShelves = async (): Promise<{ ids: string[]; lists: Lists }> => {
-    const records = storedSources(await engine.profile());
+    const profile = await engine.profile();
+    const records = storedSources(profile);
     const ids: string[] = [];
     for (const r of records) ids.push(r.id);
     const read = await Promise.all([
@@ -526,16 +579,18 @@ export function createHome(options: HomeOptions): Home {
       engine.recent({ sources: ids, kind: 'series', limit: HOME_SHELF_MAX }),
       readChannels(ids),
       readComing(ids),
+      readMore(profile),
     ] as const);
-    return { ids, lists: { coming: read[4], continue: read[0], channels: read[3], movies: items(read[1]), series: items(read[2]) } };
+    return { ids, lists: { coming: read[4], continue: read[0], channels: read[3], movies: items(read[1]), series: items(read[2]), more: read[5] } };
   };
 
   /** Reads every shelf. `kept`: a catalog swap's focused tile (`null`: the focus in the header); without it, the loading screen first. */
   const load = (kept?: Kept | null): void => {
     seq += 1;
-    // (A read of "Continue watching" or "Coming up for you" alone still out is dropped: this load reads them too.)
+    // (A read of "Continue watching", "Coming up for you" or "Get more from Lablo" alone still out is dropped: this load reads them too.)
     continueSeq += 1;
     comingSeq += 1;
+    moreSeq += 1;
     const mine = seq;
     if (kept === undefined) {
       status.value = 'loading';
@@ -575,7 +630,7 @@ export function createHome(options: HomeOptions): Home {
         // (A load since bumped the number.)
         const shown = screen.value;
         if (disposed || mine !== continueSeq || shown === null) return;
-        apply(shown, { coming: lists.coming, continue: found, channels: lists.channels, movies: lists.movies, series: lists.series }, keep(shown));
+        apply(shown, { ...lists, continue: found }, keep(shown));
       },
       // (The next opening reads it again.)
       (error: unknown) => console.warn('"Continue watching" could not be read', error),
@@ -591,7 +646,7 @@ export function createHome(options: HomeOptions): Home {
       (channels) => {
         // (A load since reads them too.)
         if (disposed || mine !== seq || screen.value !== shown) return;
-        apply(shown, { coming: lists.coming, continue: lists.continue, channels, movies: lists.movies, series: lists.series }, keep(shown));
+        apply(shown, { ...lists, channels }, keep(shown));
       },
       (error: unknown) => console.warn('"Recent channels" could not be read', error),
     );
@@ -613,11 +668,44 @@ export function createHome(options: HomeOptions): Home {
       (found) => {
         // (A load or a newer read since bumped the number.)
         if (disposed || mine !== comingSeq || screen.value !== shown) return;
-        apply(shown, { coming: found, continue: lists.continue, channels: lists.channels, movies: lists.movies, series: lists.series }, status.value === 'ready' ? keep(shown) : null);
+        apply(shown, { ...lists, coming: found }, status.value === 'ready' ? keep(shown) : null);
       },
       (error: unknown) => console.warn('"Coming up for you" could not be read', error),
     );
   }
+
+  /**
+   * Reads "Get more from Lablo" again while Home shows its shelves or none: a screen over Home has
+   * closed, or a feature was used on a card. The same tiles: nothing changes.
+   */
+  const refreshMore = (): void => {
+    const shown = screen.value;
+    const state = status.value;
+    if (options.more === undefined || moreHidden || shown === null || (state !== 'ready' && state !== 'empty')) return;
+    moreSeq += 1;
+    const mine = moreSeq;
+    track(engine.profile().then(readMore)).then(
+      (more) => {
+        // (A load, a newer read, or "Hide this row" since bumped the number.)
+        if (disposed || mine !== moreSeq || screen.value !== shown || more.join() === lists.more.join()) return;
+        apply(shown, { ...lists, more }, status.value === 'ready' ? keep(shown) : null);
+      },
+      (error: unknown) => console.warn('"Get more from Lablo" could not be read', error),
+    );
+  };
+
+  /** OK on a tile of "Get more from Lablo": its feature, or "Hide this row". */
+  const selectMore = (shown: Screen, more: HomeMore, tile: MoreTile): void => {
+    if (tile !== 'hide') {
+      more.open(tile);
+      return;
+    }
+    const kept = keep(shown);
+    moreHidden = true;
+    moreSeq += 1;
+    more.hide();
+    apply(shown, { ...lists, more: [] }, kept);
+  };
 
   /** A programme's details over Home (step 68e2): the guide's dialog under its own id, with no "Guide channel". */
   const details =
@@ -629,6 +717,7 @@ export function createHome(options: HomeOptions): Home {
           engine,
           track: (request) => track(request()),
           reminders: options.coming.reminders,
+          follow: options.coming.follow,
           watch: (target) => options.coming!.watch(target.key, null),
           fromStart: (target) => options.coming!.watch(target.key, { start: target.start, end: target.end, title: target.title }),
         });
@@ -693,12 +782,17 @@ export function createHome(options: HomeOptions): Home {
     else if (focus.zone === HOME_RETRY) load();
     else if (focus.zone === HOME_COMING) openProgramme(focus.index);
     else if (focus.zone === HOME_CHANNELS) options.play?.(lists.channels[focus.index]!);
+    else if (focus.zone === HOME_MORE) selectMore(screen.value!, options.more!, lists.more[focus.index]!);
     else options.select?.(itemAt(focus.zone as ShelfId, focus.index)!);
   };
 
   const stopFollowing = nav.subscribe((focus) => {
     const shown = screen.value;
-    if (focus.screen !== HOME_SCREEN || shown === null) return;
+    if (shown === null) return;
+    if (focus.screen !== HOME_SCREEN) {
+      covered = true;
+      return;
+    }
     syncTop(shown);
     // No poster starts while the keys go down: the ones still waiting wait for the next rest.
     posters.hold();
@@ -707,9 +801,12 @@ export function createHome(options: HomeOptions): Home {
     // moving with its channel notifies again, and finds the places already asked for).
     refreshContinued();
     refreshChannels(shown);
+    if (covered) refreshMore();
   });
   // Main's reminders changed (an alert's minute, "Reminder set", "Remind me of all"): "Coming up for you" again.
   const stopComing = options.coming === undefined ? null : options.coming.list.subscribe(refreshComing);
+  // A feature used on a card, with no screen over Home (the prayer offer's city): "Get more from Lablo" again.
+  const stopMore = options.more === undefined ? null : options.more.used.subscribe(refreshMore);
 
   return {
     screen,
@@ -721,6 +818,9 @@ export function createHome(options: HomeOptions): Home {
     item: itemAt,
     programme(i: number): Reminder | null {
       return lists.coming[i]?.reminder ?? null;
+    },
+    invite(i: number): MoreTile | null {
+      return lists.more[i] ?? null;
     },
     details,
     header: header === undefined ? null : { kids: header.kids === true, viewerSwitch: header.switchViewer !== undefined },
@@ -769,6 +869,7 @@ export function createHome(options: HomeOptions): Home {
       stopRest();
       stopFollowing();
       stopComing?.();
+      stopMore?.();
       details?.dispose();
       lists = noLists();
       posters.clear();

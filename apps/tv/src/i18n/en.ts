@@ -78,6 +78,9 @@ export const EN = {
   'details.remind': 'Remind me',
   'details.reminded': 'Reminder set',
   'details.unremind': 'Remove reminder',
+  // "Follow" on a programme (step 96q2): this title isn't followed yet, or is.
+  'details.follow': 'Follow',
+  'details.following': 'Following',
   'details.remindersFull': '{n, plural, one {You have # reminder. Remove it to add another.} other {You have # reminders. Remove one to add another.}}',
   // A reminder's alert (step 68b1): its title, then what is on where and when.
   'reminder.soon': 'Starting in 1 minute',
@@ -307,6 +310,14 @@ export const EN = {
   'home.loading': 'Loading Home',
   'home.empty': 'What you watch and what your sources add shows up here.',
   'home.failed': "Couldn't read your sources.",
+  // "Get more from Lablo" (RELAY step 96q1): a tile has two short lines, about 14 letters each at Larger text.
+  'home.comingLine': 'From your reminders and My teams',
+  'home.more': 'Get more from Lablo',
+  'home.moreFollow': 'Follow a team or a show',
+  'home.morePrayer': 'Prayer times for your city',
+  'home.morePhone': 'Your phone as a remote',
+  'home.moreViewers': 'A profile for each person',
+  'home.moreHide': 'Hide this row',
 
   // The search screen (RELAY step 28a): the channels, movies and series whose names hold every word typed.
   'search.open': 'Search',

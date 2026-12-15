@@ -398,6 +398,64 @@ describe('the add dialog (step 68d1)', () => {
     expect(t.page.adding.value).toBe(false);
   });
 
+  it("opens from another screen on the empty form (step 96q1, Home's tile); Back leaves the page under it", async () => {
+    const t = setup(new FakeEngine().withFollows('Bars'));
+    t.page.openAdd();
+    // Not before the texts are read: the page alone, with no row yet.
+    expect(t.where()).toBe(`${FOLLOWS_SCREEN} · rows -1`);
+    expect(t.page.adding.value).toBe(false);
+    await flush();
+    expect(t.where()).toBe(`${FOLLOW_ADD} · field 0`);
+    expect(t.page.text.value).toBe('');
+    await t.press('BACK');
+    expect(t.where()).toBe(`${FOLLOWS_SCREEN} · rows 0`);
+    await t.press('BACK');
+    expect(t.where()).toBe('settings · items 0');
+  });
+
+  it("opens filled in with a programme's title, the focus on Follow: one OK follows it (step 96q)", async () => {
+    const t = setup(new FakeEngine().withFollows('Bars'));
+    t.page.openAdd(' Desert  Falcons ');
+    await flush();
+    expect(t.where()).toBe(`${FOLLOW_ADD} · actions ${FOLLOW_SAVE}`);
+    expect(t.page.text.value).toBe('Desert Falcons');
+    await t.press('OK');
+    expect(t.engine.doc.follows).toEqual([{ text: 'Bars' }, { text: 'Desert Falcons' }]);
+    expect(t.where()).toBe(`${FOLLOWS_SCREEN} · rows 2`);
+    // "Add" on the page afterwards is empty again.
+    await t.ok(0);
+    expect(t.page.text.value).toBe('');
+    expect(t.where()).toBe(`${FOLLOW_ADD} · field 0`);
+  });
+
+  it('opens no form for a title followed already (its row focused), with no room left, or over a screen opened meanwhile', async () => {
+    const followed = setup(new FakeEngine().withFollows('Bars', 'desert falcons'));
+    followed.page.openAdd('Desert Falcons');
+    await flush();
+    expect(followed.where()).toBe(`${FOLLOWS_SCREEN} · rows 2`);
+    expect(followed.page.adding.value).toBe(false);
+    const full = setup(new FakeEngine().withFollows(...Array.from({ length: MAX_FOLLOWS }, (_, i) => `Text ${i}`)));
+    full.page.openAdd('Desert Falcons');
+    await flush();
+    expect(full.where()).toBe(`${FOLLOWS_SCREEN} · rows 0`);
+    expect(full.page.adding.value).toBe(false);
+    const early = setup();
+    early.page.openAdd('Desert Falcons');
+    // (A reminder's Watch, say: the player over the page.)
+    early.nav.push({ id: 'player', zones: [{ kind: 'list', id: 'seek', axis: 'horizontal', count: 1 }] });
+    await flush();
+    expect(early.where()).toBe('player · seek 0');
+    expect(early.page.adding.value).toBe(false);
+    early.nav.pop();
+    expect(early.where()).toBe(`${FOLLOWS_SCREEN} · rows 0`);
+    const left = setup();
+    left.page.openAdd('Desert Falcons');
+    left.nav.handle('BACK');
+    await flush();
+    expect(left.where()).toBe('settings · items 0');
+    expect(left.page.adding.value).toBe(false);
+  });
+
   it('follows the text as followText leaves it: the new row focused, every text scanned again', async () => {
     const engine = new FakeEngine().withFollows('Bars');
     const t = await opened(engine);

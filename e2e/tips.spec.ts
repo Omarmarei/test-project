@@ -578,6 +578,49 @@ test('the prayer offer on an Arabic TV that names no country (step 96j3): "Choos
   expect(errors).toEqual([]);
 });
 
+test(`"Prayer times" on Home's last shelf (step 96q1): OK makes the prayer offer, a start's tip spent or not; the city stored, the tile goes`, async ({ page }) => {
+  test.setTimeout(120_000);
+  const errors = trackErrors(page);
+  const remote = new RemoteDriver(page);
+  const query = 'locale=ar-SA&country=SA';
+  await settled(await addXtreamAndWatch(remote, { host, username: U, password: P }, query));
+  await appIdle(page);
+  // (No prayer's alert can come due, and nothing was played: no offer of its own at the start.)
+  await page.clock.install({ time: PINNED });
+  await page.goto(`/?${query}`);
+  await expect.poll(() => remote.focusPath(), { timeout: 20_000 }).toMatch(/^live\/channels\//);
+  await settled(page.getByTestId('live'));
+  const home = page.getByTestId('home-screen');
+  const tiles = (): Promise<(string | null)[]> => page.getByTestId('home-shelf-more').locator('.z-tile').evaluateAll((all) => all.map((tile) => tile.getAttribute('data-testid')));
+  await remote.go('UP', 'live/header/0');
+  for (let i = 1; i <= 3; i += 1) await remote.go('LEFT', `live/header/${i}`);
+  await remote.go('OK', 'home/movies/0');
+  await settled(home);
+  await remote.go('DOWN', 'home/series/0');
+  await remote.go('DOWN', 'home/more/0');
+  expect(await tiles()).toEqual(['home-more-follow', 'home-more-prayer', 'home-more-phone', 'home-more-hide']);
+  await remote.go('LEFT', 'home/more/1');
+  await remote.press('OK');
+  await expect.poll(() => shownAlert(page).then((shown) => shown.id), { timeout: 20_000 }).toBe('tip-prayer-offer');
+  // "Not now" leaves the tile where it was, and it asks again.
+  await remote.press('BACK');
+  await expect.poll(() => shownAlert(page).then((shown) => shown.id)).toBe('');
+  await remote.expectFocus('home/more/1');
+  expect(await tiles()).toContain('home-more-prayer');
+  expect(await profileField(page, 'prayer')).toBeNull();
+  await remote.press('OK');
+  await expect.poll(() => shownAlert(page).then((shown) => shown.id), { timeout: 20_000 }).toBe('tip-prayer-offer');
+  // The first city: Riyadh. "Prayer times are on", then Home without the tile, "profiles" in its turn.
+  await remote.press('OK');
+  await expect.poll(() => shownAlert(page).then((shown) => shown.id)).toBe('tip-prayer-done');
+  await expect.poll(() => profileField(page, 'prayer')).toMatchObject({ city: { id: 108410, country: 'SA' } });
+  await remote.press('OK');
+  await expect.poll(() => shownAlert(page).then((shown) => shown.id)).toBe('');
+  await expect.poll(tiles).toEqual(['home-more-follow', 'home-more-phone', 'home-more-viewers', 'home-more-hide']);
+  await remote.expectFocus('home/more/1');
+  expect(errors).toEqual([]);
+});
+
 /** 06:00 UTC on 22 February 2027: 15 Ramadan 1448 (Umm al-Qura), hours from Makkah's Dhuhr and Maghrib. */
 const RAMADAN = Date.UTC(2027, 1, 22, 6, 0);
 

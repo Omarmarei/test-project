@@ -12,7 +12,7 @@ import type { ZapList } from '../player/player-state';
 import type { MappingTarget } from '../settings/mapping-state';
 import type { NowMenu } from './now-menu';
 import { createNowMenu } from './now-menu';
-import type { Details, DetailsEngine, DetailsReminders, DetailsTarget } from './programme-details';
+import type { Details, DetailsEngine, DetailsFollow, DetailsReminders, DetailsTarget } from './programme-details';
 import { createDetails } from './programme-details';
 
 /**
@@ -240,6 +240,8 @@ export interface GuideOptions {
   readonly catchup?: (index: number, programme: ArchiveProgramme) => void;
   /** "Remind me" in the details of a programme to come (step 68b1): main's reminders. */
   readonly reminders?: DetailsReminders;
+  /** "Follow" in the details (step 96q2): main's "My teams" (none for a kids viewer). */
+  readonly follow?: DetailsFollow | undefined;
   /** "Guide density" (step 82e, default normal): read at each open, for the grid's rows and minutes in view. */
   readonly density?: () => Density;
   /** The wall clock in ms (the range, the cursor's start, what is on air). */
@@ -570,6 +572,7 @@ export function createGuide(options: GuideOptions): Guide {
     fromStart: fromArchive,
     // "Remind me" (step 68b1).
     ...(options.reminders === undefined ? {} : { reminders: options.reminders }),
+    follow: options.follow,
   });
 
   // The cell on air's menu (step 66c): "Watch live", "Start over".
