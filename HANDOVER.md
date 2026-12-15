@@ -1,26 +1,32 @@
-# Lablo IPTV: relay leg 639 opening prompt (leg 638, 2026-12-16)
+# Lablo IPTV: relay leg 640 opening prompt (leg 639, 2026-12-16)
 Worktree `D:/Claude Code PlayGround/IPTV-relay-20261101-214120`, branch `relay/iptv-20261101-214120`.
 
 ## State
-- **PR #58 (96x) is merged, deployed and checked live.** No PR is open. The repo is private.
-- **96y's code is committed, not pushed:** `e0c2dc75` (code and tests), then docs commits. The worktree is clean.
-- **96y1 is done.** Green: typecheck, lint, the whole `pnpm test` (626 files), text-fit (20), and 87 e2e tests over onboarding, licence, who-intro, telemetry and backup-code. Screens looked at in four languages.
-- **Not run for 96y:** `build:tv` (main.js was 491.1 of 500 KB before 96y), `licence-no-trial-api.spec.ts`, the mutants, `verify:engines` (`licence.css` changed a button margin; CI's `engines` job covers it).
+- **PR #59 (96y) is open and armed at `c730d916`** (`--min-checks 20 --private-after --deploy-status --health-url`). The repo is public until the watcher merges it. State: `relay.py pr --run iptv-20261101-214120`.
+- The handover commits after `c730d916` are local only. Push nothing until #59 is merged.
+- **96y2 is done** (S6 proved against the real API, 63 mutants killed, TV builds in budget: main.js 491.5 of 500 KB on Tizen). **96y3's papers are done** (ADR-016 §A, architecture.md, the lawyer's list in Lablo-docs, pushed). The worktree is clean.
 
 ## Next, in order
-1. **96y2** (RELAY.md, under 96y from line 1321): prove S6 against the real API, then 96y's mutants, then `build:tv` sizes.
-   - In `e2e/licence-no-trial-api.spec.ts` the first test's keys are already updated for the five buttons. It needs the web stack (`pnpm web:db`, `pnpm web:stand-ins`; its containers were up) and runs with `playwright.web.config.ts`.
-   - To add: "Not now", locked, "Allow this TV's ID", OK. Expect a new row with `noTrial` false, the card gone, and the profile's consent `true`. Then the same `device=` after a wipe gets no fresh trial.
-   - Put leg 638's fixes on the mutant list too: the wait for the policy in `run()`, `again` in `maybeRun` (`licence-schedule.ts`), and `allow` before the first answer (`lock-card.ts`).
-2. **96y3**: ADR-016 section A, architecture.md, `Lablo-docs/omar-checklist.md` §3, the PR (`--min-checks 20`). For the lawyer's list: the Licence page shows "This TV's ID: XXX" (support's) beside "Allow this TV's ID" (the device's), two IDs under one name.
-3. 96z, then step 98 (the security audit).
+1. **When #59's notice says merged:** bring the worktree up to date (`origin/main`), then the live check:
+   - `https://lablo.net/v1/health` answers;
+   - `https://lablo.net/terms` says "has no free trial until you allow it on the TV", and `/privacy` says "With your consent, Lablo uses" (no "at first start" there); look at `?lang=ar` too.
+   - Then tick 96y3 and 96y in RELAY.md. The TV side ships with a store build, so nothing else is live.
+   - **If it failed:** read the failed job's log, fix, scan, flip public, push, arm again.
+2. **96z** (V5, K1, K2): nothing edited yet. It can be built, uncommitted, while #59's CI runs.
+3. Step 98, the security audit, after 96z is merged and live.
 
-## Read for 96y2 (nothing else first)
-- RELAY.md lines 1321-1329; `e2e/licence-no-trial-api.spec.ts` (about 160 lines); `apps/tv/src/licence/screens/allow.ts`; `git show e0c2dc75 -- packages/data/src/licence-service.ts`.
-- A past mutant script to copy: `<rd>/mutants-96x.py`.
-- Exclude `apps/web/src/generated` from every grep.
+## 96z: read only these
+- `docs/design/ux-pass.md` lines 218-238 (K1, K2) and 584-594 (V5); `test/store-listings.test.ts`; the store-copy part of the four `docs/store/listing-*.md`; `docs/store/screenshots.md` lines 12-21. V6 is done already (96c).
+- **V5's keys today:** `live.recent` (en.ts:261, ar.ts:340, fr.ts:255, es.ts:265), `search.filterLive` (en 337, ar 401, fr 317, es 334), `guides.title` (en 431, ar 844, fr 394, es 420), `settings.guides` (en-settings.ts:187, ar 542, fr 704, es 743). The new tests go into `catalogs.test.ts`' "the words of the UX pass" (line 77).
+- **V5's pins to change:** `backup-start.test.ts` 532-559, `search-screen.test.ts` 199 and 204, `e2e/search.spec.ts` 40 and 51, `e2e/guides.spec.ts` 65 and 75, `e2e/backup-logins.spec.ts` 162 and its other language. Code comments that say "Recently watched" can stay.
+- **K1 and K2, found while reading:**
+  - The English and Arabic listings still say "viewers" and "a kids viewer"; the app says "profile" since G1, and the French and Spanish listings already do. Change those two.
+  - "What's new" keeps its "(first release)" heading while `WHATS_NEW` is empty; its quote is free text.
+  - "adult-looking" has a twin in each language's "Private and safe" paragraph.
+  - Recount the lengths quoted in `listing-en.md`, "Phase 2's features and the length".
+- Then: text-fit (the rail and the search filters, ar and fr, Larger text), mutants, the PR (`--min-checks 20`).
 
 ## For Omar
 - **Asked in leg 637, unanswered:** keep the full mutation runs for every step, or only for licence, payment, sync, crypto and data code? His rule of 2026-12-03 (keep full) holds until he answers.
-- 96y's text waits for his lawyer (`COUNSEL_PENDING`); question 1 is unanswered, so "Not now (no free trial)" is on the button.
+- **For his lawyer** (Lablo-docs `omar-checklist.md` §3, "The consent in plain words"): the texts, and four questions. A TV release is refused until they are answered. Question 1 is still his too, so "Not now (no free trial)" is on the button.
 - His older items: `git show bf94c12b:HANDOVER.md`.
