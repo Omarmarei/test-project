@@ -436,7 +436,8 @@ export interface LockState {
 /**
  * The edits a kids viewer may make (step 81e1): its own favourites and lists, where it stopped,
  * what it watched (step 92c), its player's choices, reminders, teams and notices. Every other one
- * (Settings, the locks, the channels and groups, the viewers) is an adult's, and answers `false`.
+ * (Settings, the locks, the channels and groups, the viewers) is an adult's, and answers `false`;
+ * so is a recent search (step 96p3: a kids viewer keeps none).
  */
 const KIDS_EDITS: readonly ProfileEdit['kind'][] = ['favourite', 'progress', 'episode', 'watched', 'player', 'reminder', 'follow', 'notice'];
 

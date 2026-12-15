@@ -416,6 +416,9 @@ describe('QueryService: what a kids viewer may change (step 81e1)', () => {
     { kind: 'trialWarned', ends: 5_000_000_000, bucket: 7 },
     // A tip (step 96i1): a kids viewer is offered none, so it marks none.
     { kind: 'tip', id: 'follow-after-reminder' },
+    // A recent search (step 96p3): a kids viewer keeps none, and has none to clear.
+    { kind: 'search', text: 'Clock' },
+    { kind: 'searchesClear' },
     { kind: 'viewer', change: { op: 'name', id: 'grown', name: 'Zed' } },
     { kind: 'viewer', change: { op: 'add', id: 'v5', name: 'Quill', colour: 4 } },
   ];

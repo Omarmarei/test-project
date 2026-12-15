@@ -1,10 +1,10 @@
 import type { ContentKind } from '@lablo/core';
 import type { Focus, FocusBinding, ItemBinding } from '@lablo/ui';
-import { Chip, Spinner, TextField, Tile, VirtualGrid, VirtualList, useZone } from '@lablo/ui';
+import { Chip, ListRow, Spinner, TextField, Tile, VirtualGrid, VirtualList, useZone } from '@lablo/ui';
 import type { AppI18n, MessageKey } from '../i18n';
 import { episodeLabel } from '../movies/movies-state';
 import type { Search, SearchCategoryOnShow, SearchFilter } from './search-state';
-import { SEARCH, SEARCH_FIELD, SEARCH_FIELD_ID, SEARCH_FILTERS, SEARCH_FILTER_ORDER, SEARCH_RESULTS, SEARCH_ROWS_SHOWN, SEARCH_SCOPE, tileSize } from './search-state';
+import { SEARCH, SEARCH_FIELD, SEARCH_FIELD_ID, SEARCH_FILTERS, SEARCH_FILTER_ORDER, SEARCH_RECENT, SEARCH_RESULTS, SEARCH_ROWS_SHOWN, SEARCH_SCOPE, tileSize } from './search-state';
 import './search.css';
 
 /**
@@ -15,7 +15,9 @@ import './search.css';
  * channel shows its logo, a movie or a show its poster; until the image is drawn, the name on the
  * tile's background. Names are data (`dir=auto`, `translate=false`). Opened on a screen's
  * category (step 92e), a line between the field and the results names it ("In Action"; the name
- * is isolated by the catalog's argument), with one button, "Search everything".
+ * is isolated by the catalog's argument), with one button, "Search everything". While nothing is
+ * typed, the viewer's recent searches (step 96p3) take the results' place: "Recent searches", a
+ * row each (as typed: `dir=auto`, `translate=false`), then "Clear recent searches".
  */
 
 const FILTER_WORDS: Readonly<Record<SearchFilter, MessageKey>> = {
@@ -107,6 +109,8 @@ export function SearchScreen({ search, i18n, binding, focus }: Props) {
   const field = useZone(binding, screen, SEARCH_FIELD);
   const filters = useZone(binding, screen, SEARCH_FILTERS);
   const scoped = useZone(binding, screen, SEARCH_SCOPE);
+  const recentRows = useZone(binding, screen, SEARCH_RECENT);
+  const recent = search.recent.value;
   const scope = search.scope.value;
   const status = search.status.value;
   const count = search.count.value;
@@ -134,6 +138,7 @@ export function SearchScreen({ search, i18n, binding, focus }: Props) {
       data-total={search.total.value}
       data-drawn={drawn}
       data-pending={search.pending.value}
+      data-recent={recent.length}
       data-editing={search.editor.editing.value ?? ''}
       data-screen={focus.screen}
       data-zone={focus.zone}
@@ -177,6 +182,15 @@ export function SearchScreen({ search, i18n, binding, focus }: Props) {
           </span>
           <Chip label={t('search.everything')} {...scoped.item(0)} testId="search-everything" />
         </div>
+      )}
+      {recent.length > 0 && (
+        <section class="search__recent" data-testid="search-recent">
+          <h2 class="search__shelf-title">{t('search.recent')}</h2>
+          {recent.map((text, i) => (
+            <ListRow key={`${i} ${text}`} name={text} {...recentRows.item(i)} testId={`search-recent-${i}`} />
+          ))}
+          <ListRow key="clear" name={t('search.recentClear')} {...recentRows.item(recent.length)} testId="search-recent-clear" />
+        </section>
       )}
       {count > 0 && layout === 'all' && (
         <div class="search__body">

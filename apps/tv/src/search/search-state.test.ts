@@ -1,6 +1,6 @@
 import type { CatalogItem, ContentKey, ContentKind, DeviceTier, SearchHit, SearchResult } from '@lablo/core';
-import type { CancelToken, EpgNowNext, ItemRef, LoadedProfile, ProfileDoc, SearchRequest, SourceRecord } from '@lablo/data';
-import { CancelError, emptyProfile } from '@lablo/data';
+import type { CancelToken, EpgNowNext, ItemRef, LoadedProfile, ProfileDoc, ProfileEdit, SearchRequest, SourceRecord } from '@lablo/data';
+import { CancelError, applyProfileEdit, emptyProfile } from '@lablo/data';
 import type { Intent, KeyLike, TextKey } from '@lablo/platform-api';
 import type { EditableLike } from '@lablo/ui';
 import { LAYOUT, SCREEN, createNavigator } from '@lablo/ui';
@@ -16,6 +16,7 @@ import {
   SEARCH_FILTERS,
   SEARCH_FILTER_ORDER,
   SEARCH_KINDS,
+  SEARCH_RECENT,
   SEARCH_RESULTS,
   SEARCH_ROWS_SHOWN,
   SEARCH_ROW_HEIGHT,
@@ -93,6 +94,10 @@ class FakeEngine implements SearchEngine {
   readonly guideAsks: { readonly keys: number[]; readonly at: number | undefined }[] = [];
   /** The time the programmes on now end (every channel's but the fifth's, which has no guide). */
   showEnds = 20_000;
+  /** The profile's edits (step 96p3), each applied to `doc` as the query worker does. */
+  readonly edits: ProfileEdit[] = [];
+  /** A kids viewer watching: its edits are refused (query-service's `KIDS_EDITS`). */
+  kids = false;
 
   private answer<T>(kind: Kind, value: () => T, cancel?: CancelToken): Promise<T> {
     const run = (): T => {
@@ -169,6 +174,13 @@ class FakeEngine implements SearchEngine {
         return { key, epgSrc: now === null ? null : 's1', channel: now === null ? null : `c${n}`, method: null, now, next: null };
       }),
     );
+  }
+
+  editProfile(edit: ProfileEdit): Promise<boolean> {
+    this.edits.push(edit);
+    const next = this.kids ? null : applyProfileEdit(this.doc, edit);
+    if (next !== null) this.doc = next;
+    return Promise.resolve(next !== null);
   }
 
   /** The first tile of each read, by its catalog number. */
@@ -1144,5 +1156,115 @@ describe('the search screen', () => {
     await flush();
     await t.press('DOWN');
     expect(engine.held.items.length).toBe(1);
+  });
+});
+
+describe('recent searches (step 96p3, ux-pass W8)', () => {
+  const recentCount = (t: ReturnType<typeof setup>): number => {
+    const zone = t.search.screen.value!.zone(SEARCH_RECENT);
+    return zone.kind === 'list' ? zone.count : -1;
+  };
+  const last = (engine: FakeEngine): string => engine.finds[engine.finds.length - 1]!.query;
+
+  it("lists the viewer's searches under the empty field, then Clear; DOWN goes to them, OK types one and searches it", async () => {
+    const engine = new FakeEngine();
+    engine.doc = { ...engine.doc, searches: ['movie 30', 'series'] };
+    const t = await opened(engine);
+    expect(t.search.recent.value).toEqual(['movie 30', 'series']);
+    expect(recentCount(t)).toBe(3);
+    expect(t.at()).toBe('search · field 0');
+    await t.press('DOWN');
+    expect(t.at()).toBe('search · recent 0');
+    await t.press('DOWN', 'DOWN');
+    expect(t.at()).toBe('search · recent 2');
+    // UP from the first goes to the field (the category's line is empty), and so does Back.
+    await t.press('UP', 'UP', 'UP');
+    expect(t.at()).toBe('search · field 0');
+    await t.press('DOWN', 'BACK');
+    expect(t.at()).toBe('search · field 0');
+    expect(t.search.screen.value).not.toBeNull();
+    await t.press('DOWN', 'DOWN', 'OK');
+    expect(t.search.query.value).toBe('series');
+    expect(last(engine)).toBe('series');
+    // Typed: no recent searches, the focus on the field; DOWN goes to the tiles.
+    expect(t.search.recent.value).toEqual([]);
+    expect(recentCount(t)).toBe(0);
+    expect(t.at()).toBe('search · field 0');
+    await t.press('DOWN');
+    expect(t.at()).toBe('search · series 0');
+    // Picked, not opened: nothing kept.
+    expect(engine.edits).toEqual([]);
+  });
+
+  it('hides them while something is typed, and shows them again when the field is empty', async () => {
+    const engine = new FakeEngine();
+    engine.doc = { ...engine.doc, searches: ['news'] };
+    engine.hold.add('profile');
+    const t = await opened(engine);
+    // Typed before the profile is read: none on show once it is.
+    t.search.setQuery('lab');
+    engine.held.profile.splice(0).forEach((h) => h.resolve());
+    await flush();
+    expect(t.search.recent.value).toEqual([]);
+    t.search.setQuery('');
+    await flush();
+    expect(t.search.recent.value).toEqual(['news']);
+    expect(recentCount(t)).toBe(2);
+  });
+
+  it('keeps the text when a tile found for it is opened, not as it is typed; the next opening lists it first', async () => {
+    const engine = new FakeEngine();
+    engine.doc = { ...engine.doc, searches: ['old'] };
+    const t = await opened(engine);
+    t.search.setQuery('m');
+    t.search.setQuery('movie 3');
+    await flush();
+    expect(engine.edits).toEqual([]);
+    await t.press('DOWN', 'OK');
+    expect(t.select).toHaveBeenCalledTimes(1);
+    expect(engine.edits).toEqual([{ kind: 'search', text: 'movie 3' }]);
+    expect(engine.doc.searches).toEqual(['movie 3', 'old']);
+    // Back to the field, the text gone: the kept one first.
+    await t.press('BACK');
+    t.search.setQuery('');
+    await flush();
+    expect(t.search.recent.value).toEqual(['movie 3', 'old']);
+    await t.press('BACK');
+    expect(t.search.screen.value).toBeNull();
+    t.search.open();
+    await flush();
+    expect(t.search.recent.value).toEqual(['movie 3', 'old']);
+  });
+
+  it("keeps none for a kids viewer: its edit is refused, and none show", async () => {
+    const engine = new FakeEngine();
+    engine.kids = true;
+    const t = await opened(engine);
+    expect(recentCount(t)).toBe(0);
+    t.search.setQuery('movie 3');
+    await flush();
+    await t.press('DOWN', 'OK');
+    expect(engine.edits).toEqual([{ kind: 'search', text: 'movie 3' }]);
+    await t.press('BACK');
+    t.search.setQuery('');
+    await flush();
+    expect(t.search.recent.value).toEqual([]);
+    // DOWN from the field passes the empty zone.
+    await t.press('DOWN');
+    expect(t.at()).toBe('search · field 0');
+  });
+
+  it('clears them on the last row: the field goes from the profile, the focus to the field', async () => {
+    const engine = new FakeEngine();
+    engine.doc = { ...engine.doc, searches: ['news', 'sport'] };
+    const t = await opened(engine);
+    await t.press('DOWN', 'DOWN', 'DOWN');
+    expect(t.at()).toBe('search · recent 2');
+    await t.press('OK');
+    expect(engine.edits).toEqual([{ kind: 'searchesClear' }]);
+    expect(engine.doc).not.toHaveProperty('searches');
+    expect(t.search.recent.value).toEqual([]);
+    expect(t.at()).toBe('search · field 0');
+    expect(t.search.query.value).toBe('');
   });
 });

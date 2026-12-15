@@ -88,6 +88,8 @@ interface Options {
   /** The channel's number from the provider (its `chno`), and its place in the provider's whole list (step 96p2; default: none, unknown). */
   readonly chno?: number;
   readonly place?: number;
+  /** The viewer's recent searches (step 96p3; default: none). */
+  readonly searches?: string[];
 }
 
 async function draw(options: Options = {}) {
@@ -98,7 +100,9 @@ async function draw(options: Options = {}) {
     exitDialog: () => undefined,
   });
   const engine = {
-    profile: (): Promise<LoadedProfile | null> => Promise.resolve({ doc: emptyProfile(), newer: false, migratedFrom: null }),
+    profile: (): Promise<LoadedProfile | null> =>
+      Promise.resolve({ doc: options.searches === undefined ? emptyProfile() : { ...emptyProfile(), searches: options.searches }, newer: false, migratedFrom: null }),
+    editProfile: (): Promise<boolean> => Promise.resolve(true),
     find: (req: SearchRequest): Promise<SearchResult> => {
       if (options.fail === true) return Promise.reject(new Error('worker gone'));
       if (options.hold === true) return new Promise<SearchResult>(() => undefined);
@@ -152,6 +156,29 @@ const item = (state: ItemBinding['state']): ItemBinding => ({ state, onHover: ()
 const ar = appI18n('ar-SA', { isolate: false });
 
 describe('the search screen as drawn (steps 28a and 92d)', () => {
+  it('draws the recent searches while nothing is typed (step 96p3): a row each as typed, then "Clear recent searches"', async () => {
+    const none = await draw();
+    expect(none.page()!.props['data-recent']).toBe(0);
+    expect(byTestId(none.page(), 'search-recent')).toEqual([]);
+    const t = await draw({ searches: ['قناة الأخبار', 'Sport'] });
+    t.nav.handle('DOWN');
+    const page = t.page();
+    expect(page!.props).toMatchObject({ 'data-recent': 2, 'data-zone': 'recent', 'data-index': 0 });
+    expect(textOf(byClass(byTestId(page, 'search-recent'), 'search__shelf-title'))).toBe('Recent searches');
+    const rows = [0, 1].map((i) => props(byTestId(page, `search-recent-${i}`)[0]));
+    expect(rows.map((r) => [r.name, r.state])).toEqual([
+      ['قناة الأخبار', 'focused'],
+      ['Sport', 'idle'],
+    ]);
+    expect(props(byTestId(page, 'search-recent-clear')[0])).toMatchObject({ name: 'Clear recent searches', state: 'idle' });
+    expect(props(byTestId(t.page('ar-SA'), 'search-recent-clear')[0]).name).toBe('مسح عمليات البحث الأخيرة');
+    expect(textOf(byClass(byTestId(t.page('ar-SA'), 'search-recent'), 'search__shelf-title'))).toBe('عمليات البحث الأخيرة');
+    // Typed: none drawn.
+    t.search.setQuery('x');
+    expect(byTestId(t.page(), 'search-recent')).toEqual([]);
+    expect(t.page()!.props['data-recent']).toBe(0);
+  });
+
   it('draws nothing once closed', async () => {
     const t = await draw();
     t.nav.handle('BACK');

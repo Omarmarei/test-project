@@ -98,6 +98,17 @@
   margin-left: var(--space-6);
 }
 
+/* The recent searches (step 96p3): the title's band, then six rows at most, stacked: 716 px with Larger text, under the body's 726. */
+.search__recent {
+  flex: none;
+  width: 960px;
+}
+
+/* Under the category's line: 16 px, as the grid. */
+.search__scope + .search__recent {
+  margin-top: var(--space-4);
+}
+
 .search__body {
   flex: none;
   height: 726px;

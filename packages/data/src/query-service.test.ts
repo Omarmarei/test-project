@@ -365,6 +365,23 @@ describe('QueryService', () => {
     expect((await client.call('profile'))!.doc).toMatchObject({ v: 10, tipsShown: ['follow-after-reminder', 'new-1.2.0'] });
     db.close();
   });
+
+  it('keeps the recent searches over RPC (step 96p3): newest first, each once; a blank one, or the first again, writes nothing', async () => {
+    const { db, svc } = await service();
+    const { port1, port2 } = new MessageChannel();
+    opened.push(port1, port2);
+    serveRpc(port1, svc.handlers());
+    const client = createDataClient(port2 as unknown as RpcPort);
+    expect(await client.call('editProfile', { kind: 'search', text: '   ' })).toBe(false);
+    expect(await client.call('editProfile', { kind: 'search', text: 'news' })).toBe(true);
+    expect(await client.call('editProfile', { kind: 'search', text: 'Clock' })).toBe(true);
+    expect(await client.call('editProfile', { kind: 'search', text: 'Clock' })).toBe(false);
+    expect(await client.call('editProfile', { kind: 'search', text: 'News ' })).toBe(true);
+    expect((await client.call('profile'))!.doc.searches).toEqual(['News', 'Clock']);
+    expect(await client.call('editProfile', { kind: 'searchesClear' })).toBe(true);
+    expect((await client.call('profile'))!.doc).not.toHaveProperty('searches');
+    db.close();
+  });
 });
 
 describe('QueryService.recent ("Recently added", RELAY step 26e)', () => {

@@ -22,7 +22,7 @@ import type { BackupCallRequest, BackupPrepareRequest } from './backup-service';
 import { BACKUP_CODE_KEY, BACKUP_MASTER_KEY, BackupService, readMasterRecord, secretCheck } from './backup-service';
 import { backupStandIn } from './backup-stand-in';
 import { deleteDatabase, getValue, openDatabase, transact } from './idb';
-import { withoutLogins } from './logins';
+import { backupDoc } from './logins';
 import type { ProfileDoc, ProfileSnapshot } from './profile';
 import { emptyProfile, listSnapshots, saveProfile, storedProfileDoc } from './profile';
 import { STORE } from './schema';
@@ -123,12 +123,14 @@ export function loginsProfile(): ProfileDoc {
   doc.trialWarned = { ends: 39_000_000, bucket: 3 };
   // The tips shown (step 96i1): ids, no login.
   doc.tipsShown = ['follow-after-reminder', 'new-1.1.0'];
+  // A recent search (step 96p3): this TV's only, never sent.
+  doc.searches = ['Search never sent'];
   doc.backupLogins = false;
   return doc;
 }
 
-/** What a backup without logins must never hold of `loginsProfile`, and what it must keep. */
-const LOGIN_MARKERS = ['check-user', 'check-pass', 'check-token', 'get.php', 'guide.xml', '/live/'];
+/** What a backup without logins must never hold of `loginsProfile` (its logins and links, and its recent search: step 96p3), and what it must keep. */
+const LOGIN_MARKERS = ['check-user', 'check-pass', 'check-token', 'get.php', 'guide.xml', '/live/', 'Search never sent'];
 const KEPT_MARKERS = ['"base":"http://panel.invalid:8080"', '"origin":"http://lists.invalid"', '"origin":"http://epg.invalid"', '"backupLogins":false', '"title":"Reminder kept"', '"text":"Follow kept","remind":true', '"reminderSkips":[{"key":"x:s1:live:7","start":29000120}]', '"en":"Prayer city kept"', '"hijri":{"show":true,"adjust":-1}', '"prayerOff":true', '"watched":[{"key":"x:s1:movie:9","kind":"movie","updated":4}]', '"trialWarned":{"ends":39000000,"bucket":3}', '"tipsShown":["follow-after-reminder","new-1.1.0"]'];
 
 /** What `text` (a backup's JSON of `loginsProfile`) holds that it must not, and lacks that it must keep: `''` when neither (step 32d4a). */
@@ -206,8 +208,8 @@ export async function checkBackup(vector: BackupCheckVector, factory: IDBFactory
   let code: unknown;
   /** The code the send under the backup code made (step 32d3b), to type back. */
   let sentCode: unknown;
-  /** The document a backup without logins sends of `loginsProfile` (step 32d4a). */
-  const bare = JSON.stringify(withoutLogins(loginsProfile()));
+  /** The document a backup without logins sends of `loginsProfile` (step 32d4a), its recent search left out (step 96p3). */
+  const bare = JSON.stringify(backupDoc(loginsProfile()));
 
   const checks: Array<{ name: string; run: () => Promise<string> | string }> = [
     { name: 'backup.reset', run: () => deleteDatabase(factory, name).then(() => '') },

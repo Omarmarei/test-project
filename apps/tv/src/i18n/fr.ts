@@ -298,6 +298,8 @@ export const FR: Readonly<Record<MessageKey, string>> = {
   'search.field': 'Chaînes, films et séries',
   'search.hint': "Une partie d'un nom, dans n'importe quelle langue",
   'search.none': 'Aucun résultat pour ces mots.',
+  'search.recent': 'Recherches récentes',
+  'search.recentClear': 'Effacer les recherches récentes',
   'search.failed': 'Impossible de rechercher dans vos sources.',
   'search.count': '{n, plural, one {# résultat} many {# de résultats} other {# résultats}}',
   'search.more': 'Les {n} meilleurs sur {total}',

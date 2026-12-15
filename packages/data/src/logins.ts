@@ -13,6 +13,7 @@
  * - **Kept:** everything else: ids, names, order, favourites, places, offsets, mappings, an Xtream
  *   source's server (`base`, which `normalizeXtreamBase` keeps free of logins) and a link's origin
  *   (`scheme://host[:port]`; `''` when the link has none that is only a host and a port).
+ * - **Never sent**, whatever the setting: every viewer's recent searches (step 96p3, `backupDoc`).
  * - **Stripping** works on the stored document as it is, field by field, and keeps each field's
  *   place: a document stripped twice, or stripped after a login was given back, gives the same
  *   JSON, so the backup's `same` holds.
@@ -148,7 +149,34 @@ export function withoutLogins(doc: AnyProfile): AnyProfile {
   return out;
 }
 
-/** What a backup sends of `doc` (step 32d4a): the document, without its logins and links when it says so. */
+/** A viewer (2 to 5) without its recent searches; one without any as it is. */
+function viewerWithoutSearches(viewer: unknown): unknown {
+  if (!isRecord(viewer) || !isRecord(viewer['data']) || !('searches' in viewer['data'])) return viewer;
+  const data = copyOf(viewer['data']);
+  delete data['searches'];
+  const out = copyOf(viewer);
+  out['data'] = data;
+  return out;
+}
+
+/**
+ * `doc` without any viewer's recent searches (step 96p3, searches.ts: this TV's only, never
+ * backed up): a new document, or `doc` itself when it holds none, so the backup's JSON is the same
+ * whatever was searched.
+ */
+function withoutSearches(doc: AnyProfile): AnyProfile {
+  const viewers = doc['viewers'];
+  let found = 'searches' in doc;
+  if (Array.isArray(viewers)) for (let i = 0; i < viewers.length && !found; i += 1) found = viewerWithoutSearches(viewers[i]) !== viewers[i];
+  if (!found) return doc;
+  const out = copyOf(doc) as AnyProfile;
+  delete out['searches'];
+  each(doc, out, 'viewers', viewerWithoutSearches);
+  return out;
+}
+
+/** What a backup sends of `doc` (step 32d4a): the document without its recent searches (step 96p3), and without its logins and links when it says so. */
 export function backupDoc(doc: AnyProfile): AnyProfile {
-  return doc['backupLogins'] === false ? withoutLogins(doc) : doc;
+  const sent = withoutSearches(doc);
+  return sent['backupLogins'] === false ? withoutLogins(sent) : sent;
 }

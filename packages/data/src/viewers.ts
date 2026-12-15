@@ -74,6 +74,8 @@ export type ViewerData = {
   watched?: WatchedEntry[];
   /** Its player choices (step 81f). Absent: none set. */
   prefs?: ViewerPrefs;
+  /** What it searched for (step 96p3, searches.ts). Absent: nothing yet (as the profile's own field). This TV's only. */
+  searches?: string[];
 };
 
 /**
@@ -110,7 +112,13 @@ export type Viewer = {
 };
 
 /** The profile's fields that are each viewer's own, in a stored document's order. */
-export const VIEWER_FIELDS: readonly (keyof ViewerData)[] = ['favourites', 'favouriteLists', 'progress', 'shows', 'channels', 'watched'];
+export const VIEWER_FIELDS: readonly (keyof ViewerData)[] = ['favourites', 'favouriteLists', 'progress', 'shows', 'channels', 'watched', 'searches'];
+
+/**
+ * The fields of `VIEWER_FIELDS` that are lists a viewer may lack (no field until the first), in a
+ * stored document's order: read, copied and written in one loop each (the query worker's budget).
+ */
+const OPTIONAL_LISTS = ['favouriteLists', 'watched', 'searches'] as const;
 
 /** The main viewer as version 10's migration adds it: no name yet, the first colour. */
 export function mainViewer(): Viewer {
@@ -154,8 +162,10 @@ function dataOf(value: unknown): ViewerData {
     shows: isObject(stored['shows']) ? ({ ...stored['shows'] } as Record<string, ShowProgress>) : {},
     channels: Array.isArray(stored['channels']) ? (stored['channels'].slice() as LastChannel[]) : [],
   };
-  if (Array.isArray(stored['favouriteLists'])) data.favouriteLists = stored['favouriteLists'].slice() as FavouriteList[];
-  if (Array.isArray(stored['watched'])) data.watched = stored['watched'].slice() as WatchedEntry[];
+  for (const key of OPTIONAL_LISTS) {
+    const list = stored[key];
+    if (Array.isArray(list)) (data as Record<string, unknown>)[key] = list.slice();
+  }
   const prefs = prefsIn(stored['prefs'], false);
   if (prefs !== null) data.prefs = prefs;
   return data;
@@ -416,11 +426,10 @@ function storedIndex(stored: readonly unknown[], id: string): number {
   return -1;
 }
 
-/** `doc`'s own fields of `VIEWER_FIELDS` as a viewer's data (no `favouriteLists` or `watched` when it has none). */
+/** `doc`'s own fields of `VIEWER_FIELDS` as a viewer's data (no `favouriteLists`, `watched` or `searches` when it has none). */
 function topData(doc: ProfileDoc): ViewerData {
   const data: ViewerData = { favourites: doc.favourites, progress: doc.progress, shows: doc.shows, channels: doc.channels };
-  if (doc.favouriteLists !== undefined) data.favouriteLists = doc.favouriteLists;
-  if (doc.watched !== undefined) data.watched = doc.watched;
+  for (const key of OPTIONAL_LISTS) if (doc[key] !== undefined) (data as Record<string, unknown>)[key] = doc[key];
   const prefs = prefsIn(doc.player, true);
   if (prefs !== null) data.prefs = prefs;
   return data;
@@ -429,10 +438,10 @@ function topData(doc: ProfileDoc): ViewerData {
 /** `doc` with `data` as its own fields of `VIEWER_FIELDS`, its player choices among them. */
 function withTop(doc: ProfileDoc, data: ViewerData): ProfileDoc {
   const next: ProfileDoc = { ...doc, favourites: data.favourites, progress: data.progress, shows: data.shows, channels: data.channels };
-  if (data.favouriteLists === undefined) delete next.favouriteLists;
-  else next.favouriteLists = data.favouriteLists;
-  if (data.watched === undefined) delete next.watched;
-  else next.watched = data.watched;
+  for (const key of OPTIONAL_LISTS) {
+    if (data[key] === undefined) delete next[key];
+    else (next as Record<string, unknown>)[key] = data[key];
+  }
   next.player = withPrefs(doc.player, data.prefs);
   return next;
 }

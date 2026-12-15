@@ -27,7 +27,8 @@
  * `telemetry`, step 33b1; `favouriteLists`, `hiddenGroups` and `groupOrder`, step 35a;
  * `channelEdits` and `cleanNames`, step 36a; `PlayerMemoryDoc.audioLang` and `subtitleLang`,
  * step 38d3; `PlayerMemoryDoc.options`, step 39a; `reminders`, step 68a; `follows`, step 68d1;
- * `prayer`, step 69e1; `hijri`, step 69f2; `prayerOff`, step 69h; `trialWarned`, step 96h2; `tipsShown`, step 96i1).
+ * `prayer`, step 69e1; `hijri`, step 69f2; `prayerOff`, step 69h; `trialWarned`, step 96h2; `tipsShown`, step 96i1;
+ * `searches`, step 96p3).
  */
 
 import type { CatalogItem, ContentKey, ContentKind, EpgOverride, XtreamAccount } from '@lablo/core';
@@ -61,6 +62,7 @@ import { getValue, onSuccess, transact } from './idb';
 import { MAX_CHANNELS, MAX_PROGRESS, MAX_SHOWS, MAX_WATCHED } from './profile-caps';
 import type { WatchedEntry } from './watched';
 import { isWatchedEntry, watchedOf, withWatched } from './watched';
+import { withSearch } from './searches';
 import { STORE } from './schema';
 import { isQuotaError } from './storage-room';
 import type { StampOptions } from './sync-write';
@@ -425,6 +427,13 @@ export type ProfileV10 = Omit<ProfileV9, 'v'> & {
    * documents written before it need no migration; no field until the first tip.
    */
   tipsShown?: string[];
+  /**
+   * The texts searched for and opened (step 96p3, searches.ts), newest first, the latest
+   * `MAX_SEARCHES`. The main viewer's; viewers 2 to 5 keep theirs in `data`. This TV's only: no
+   * sync section, and the backup leaves it out. Optional, so version 10 documents written before
+   * it need no migration; no field when there are none.
+   */
+  searches?: string[];
 };
 
 /** The current profile shape. */
@@ -643,6 +652,13 @@ export type ProfileEdit =
   | { kind: 'trialWarned'; ends: number; bucket: number }
   /** A tip showed (step 96i1, tips.ts): its id joins `tipsShown`. One that isn't a tip's id, or is there already, changes nothing. */
   | { kind: 'tip'; id: string }
+  /**
+   * A search's result opened (step 96p3, searches.ts): `text` leads `searches`, its earlier copy
+   * out. One that is blank, or leads it already, changes nothing.
+   */
+  | { kind: 'search'; text: string }
+  /** "Clear recent searches" (step 96p3): the field goes. None kept changes nothing. */
+  | { kind: 'searchesClear' }
   /**
    * A change to the viewers themselves (step 81d1, viewers.ts' `applyViewerChange`). The query
    * worker applies it to the stored document, never `applyProfileEdit` (which answers `null`):
@@ -1012,6 +1028,14 @@ export function applyProfileEdit(doc: ProfileDoc, edit: ProfileEdit, caps: Viewe
   if (edit.kind === 'tip') {
     const tipsShown = applyTip(doc, edit.id);
     return tipsShown === undefined ? null : { ...doc, tipsShown };
+  }
+  if (edit.kind === 'search' || edit.kind === 'searchesClear') {
+    // (One branch: the query worker's budget. Cleared, the field goes; none kept writes nothing.)
+    const searches = edit.kind === 'search' ? withSearch(doc.searches, edit.text) : doc.searches === undefined ? null : [];
+    if (searches === null) return null;
+    const next: ProfileDoc = { ...doc, searches };
+    if (searches.length === 0) delete next.searches;
+    return next;
   }
   if (edit.kind === 'cleanNames') {
     if (typeof edit.on !== 'boolean' || edit.on === (doc.cleanNames === true)) return null;
