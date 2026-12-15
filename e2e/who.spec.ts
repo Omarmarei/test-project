@@ -391,12 +391,24 @@ for (const { locale, words, forward, back } of [
       await page.screenshot({ path: path.join(SHOTS, `who-forgot-${locale}.png`), animations: 'disabled' });
     });
 
+    await test.step("settings.js doesn't load: the picker says so, Back goes to the tiles", async () => {
+      await page.route(/\/src\/settings\/settings\.ts(\?.*)?$/, (route) => route.abort());
+      await remote.press('OK');
+      await expect(page.getByTestId('lazy-loading-failed')).toContainText(words['lazy.failed']);
+      await expect(page.getByTestId('lazy-loading')).toHaveAttribute('data-screen', 'pin-check-loading');
+      expect(await misfits(page)).toEqual([]);
+      await page.screenshot({ path: path.join(SHOTS, `who-forgot-failed-${locale}.png`), animations: 'disabled' });
+      await remote.go('BACK', 'who/forgot/0');
+      await page.unrouteAll();
+    });
+
     await test.step("another login is refused, the phone is offered, Back goes to the tiles", async () => {
       await remote.go('OK', 'pin-check/actions/0');
       expect(await text('source-login-save')).toBe(words['pinCheck.check']);
       expect(await misfits(page)).toEqual([]);
       await remote.press('OK');
       await expect.poll(() => remote.focusPath()).toMatch(/^pair\//);
+      await expect(page.getByTestId('pair-title')).toBeVisible();
       await remote.go('BACK', 'pin-check/actions/0');
       await remote.go('BACK', 'who/forgot/0');
       await remote.go('OK', 'pin-check/actions/0');

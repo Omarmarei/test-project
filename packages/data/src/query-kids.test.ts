@@ -9,12 +9,14 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { CatalogItem, ContentKind } from '@lablo/core';
 import type { ChannelChange } from './channel-changes';
 import type { FavouriteList } from './favourite-lists';
-import { openDatabase } from './idb';
+import { newSourceMeta } from './catalog-store';
+import { openDatabase, transact } from './idb';
 import type { LockRef, ParentalChange } from './parental';
 import type { ProfileDoc, ProfileEdit } from './profile';
 import { emptyProfile, saveProfile, storedProfileDoc } from './profile';
 import type { ItemRef } from './query-service';
 import { QueryService, UNLOCK_TRIES, UNLOCK_WAIT_MS } from './query-service';
+import { STORE } from './schema';
 import { favItem, freshFactory, ingest, item } from './test-support';
 import type { ViewerData } from './viewers';
 
@@ -359,6 +361,10 @@ describe('QueryService: leaving a kids viewer (step 81b2)', () => {
       await as('kid');
       expect(await q.setViewer('grown')).toEqual(ASKS);
       await bare([]);
+      await as('main');
+      // A source whose first load never finished is no catalog.
+      await bare([XTREAM]);
+      await transact<void>(db, STORE.sources, 'readwrite', (tx) => void tx.objectStore(STORE.sources).put(newSourceMeta('s1')));
       await as('main');
     });
 

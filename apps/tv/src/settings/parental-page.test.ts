@@ -357,6 +357,12 @@ describe('"Ask the PIN for adult profiles" (RELAY step 96u2)', () => {
     expect(t.page.adults.value).toBe(true);
     await t.press('UP', 'OK');
     expect(t.page.failed.value).toBe('adult');
+    // The call itself failing is said on the same row.
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    t.engine.failEdit = true;
+    await t.press('DOWN', 'OK');
+    expect(t.page.failed.value).toBe('adults');
+    expect(t.page.adults.value).toBe(true);
     // Closed and opened again: nothing said.
     await t.press('BACK');
     await t.open();

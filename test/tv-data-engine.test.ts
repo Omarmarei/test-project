@@ -524,6 +524,10 @@ describe('DataEngine (the app wiring of the data workers)', () => {
     expect(await s.engine.setViewer('main', '1234')).toEqual({ result: 'wrong', waitMs: 0 });
     expect(await s.engine.setViewer('main', '5678')).toEqual({ result: 'ok', waitMs: 0 });
     expect(await s.engine.viewer()).toBe('main');
+    // A source that can play, so a start as the adult asks; one an adult's session made itself doesn't (step 96u).
+    await s.engine.editProfile({ kind: 'source', source: { id: 'pl', type: 'm3u', name: 'List', url: 'http://list.test/a.m3u', added: 1 } });
+    expect(await s.engine.setViewer('main')).toEqual({ result: 'pin', waitMs: 0 });
+    expect(await s.engine.setViewer('main', undefined, true)).toEqual({ result: 'ok', waitMs: 0 });
     expect(await s.engine.setViewer('gone')).toEqual({ result: 'no-viewer', waitMs: 0 });
   });
 

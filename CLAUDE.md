@@ -63,7 +63,8 @@ The TV build targets Chromium 68 ([ADR-012](docs/adr/ADR-012-lg-minimum-webos5.m
 
 | Feature | Rule |
 |---|---|
-| `Object.fromEntries`, `Array.prototype.flat` / `flatMap` / `at`, `String.prototype.replaceAll` / `matchAll`, `Promise.allSettled`, `Object.hasOwn` | core-js polyfill (usage-based). Each adds 2–5 KB to main.js the first time it is used there: prefer a loop. |
+| `Array.prototype.at`, `String.prototype.at` | No polyfill since step 96u (a field named `at` pulled it in): never call `.at()`. The `lib` (ES2017) refuses it. |
+| `Object.fromEntries`, `Array.prototype.flat` / `flatMap`, `String.prototype.replaceAll` / `matchAll`, `Promise.allSettled`, `Object.hasOwn` | core-js polyfill (usage-based). Each adds 2–5 KB to main.js the first time it is used there: prefer a loop. |
 | `globalThis`, `queueMicrotask` | core-js polyfill (`queueMicrotask`'s is in main.js already). |
 | Stable `Array.prototype.sort`, well-formed `JSON.stringify` | Not native (V8 6.8): core-js replaces both. The sort polyfill is in main.js already (Preact uses it); `JSON.stringify` adds about 5 KB there, and so does a `Uint8Array` value (core-js's typed-array `set` and `sort`). |
 | `structuredClone` | Avoid; copy explicitly. |

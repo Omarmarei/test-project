@@ -475,6 +475,14 @@ describe('createWho: every adult needs the PIN with a kids viewer in the househo
     await flush();
     expect(s.ended()).toBeUndefined();
     expect(s.who.nav.top.id).toBe(WHO_SCREEN);
+    // The next pick is judged by its own answer: one the worker lets in starts.
+    press(s.who, 'LEFT', 'LEFT', 'OK');
+    s.engine.switches[1]!.settle.resolve({ result: 'ok', waitMs: 0 });
+    await flush();
+    const read = profileOf(HOUSE, 'en', 'main view');
+    s.engine.profileReads[1]!.resolve(read);
+    await flush();
+    expect(s.ended()).toBe(read);
   });
 
   it('holds the adult tiles when the viewer stored cannot be read', async () => {
@@ -626,6 +634,15 @@ describe('createWho: "Forgot your PIN?" (RELAY step 96u3)', () => {
     await flush();
     expect(s.engine.switches.map((x) => x.id)).toEqual(['main']);
     expect(s.check.runs).toHaveLength(1);
+  });
+
+  it('opens nothing before the viewer stored is known', async () => {
+    const check = new FakeCheck();
+    const who = createWho({ engine: new FakeEngine(), profile: profileOf(HOUSE, 'en', 'stored', { parental: PINNED }), warn: () => undefined, loadCheck: check.load });
+    press(who, 'DOWN', 'OK');
+    await flush();
+    expect(check.loads).toBe(0);
+    expect(who.nav.top.id).toBe(WHO_SCREEN);
   });
 
   it('ends the check with the picker', async () => {

@@ -212,7 +212,7 @@ describe('the plain start again (RELAY step 81c3)', () => {
     expect(readChosen('?api=x&chosen=1')).toBe(true);
     // A restore an adult asked for: Settings' "Restore it", or a backup code.
     expect(readChosen('?restored=1')).toBe(true);
-    for (const search of ['', '?chosen=0', '?chosen', '?xchosen=1', '?source=http://p/a.m3u?chosen=1']) expect(readChosen(search), search).toBe(false);
+    for (const search of ['', '?chosen=0', '?chosen', '?xchosen=1', '?source=http://p/a.m3u?chosen=1', '?source=http://p/a.m3u?u=1&chosen=1']) expect(readChosen(search), search).toBe(false);
   });
 
   it('reads the mark, and only its own value', () => {

@@ -1,12 +1,13 @@
 import type { VNode } from 'preact';
 import { signal } from '@preact/signals';
 import { stripIsolates } from '@lablo/core';
-import type { ItemBinding } from '@lablo/ui';
+import type { Focus, FocusBinding, ItemBinding } from '@lablo/ui';
 import { describe, expect, it } from 'vitest';
 import { appI18n } from '../i18n';
 import type { LockRow, PageStatus, ParentalPage, ParentalRow } from './parental-page';
+import { LOCKED_SCREEN } from './parental-page';
 import type { ParentalShown } from './ParentalPage';
-import { LockItem, ParentalView, lockLine, parentalText } from './ParentalPage';
+import { LockItem, ParentalPageScreen, ParentalView, lockLine, parentalText } from './ParentalPage';
 import { SettingsView, itemText } from './SettingsScreen';
 import type { SettingsItem } from './settings-state';
 import { SETTINGS_ITEMS } from './settings-state';
@@ -226,6 +227,17 @@ describe('"Locked groups" as drawn (RELAY step 38c1)', () => {
     expect(lockLine(en.t, row({ kind: 'movie', adult: true }))).toBe('Movies · Adult');
     expect(stripIsolates(lockLine(en.t, row({ kind: 'series', source: 'Panel' })))).toBe('Series · From Panel');
     expect(stripIsolates(lockLine(ar.t, row({ adult: true })))).toBe('البث المباشر · للبالغين');
+  });
+
+  it('says over the groups that one did not change, and not that a switch on the page before did not (step 96u2)', () => {
+    const intro = (failed?: 'adult' | 'adults' | 'group'): [string, boolean] => {
+      const shown = { ...page({ failed }), lockedScreen: signal({}), lockedStatus: signal('ready'), groups: signal([]) } as unknown as ParentalPage;
+      const root = ParentalPageScreen({ i18n: en, binding: {} as FocusBinding, focus: { screen: LOCKED_SCREEN } as Focus, page: shown }) as VNode;
+      const line = byTestId((root.type as (props: unknown) => unknown)(root.props), 'locked-groups-intro')[0];
+      return [textOf(line), String(propsOf(line)['class']).indexOf('settings__warn') !== -1];
+    };
+    expect(intro('group')).toEqual([en.t('parental.refused'), true]);
+    for (const other of ['adult', 'adults', undefined] as const) expect(intro(other)).toEqual([en.t('parental.groupsIntro'), false]);
   });
 
   it('draws a group: its name as data, its lock beside it, its line', () => {

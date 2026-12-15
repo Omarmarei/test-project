@@ -1274,7 +1274,11 @@ Decisions 1 and 2 apply from leg 481 on. Decision 3 applies once 95b is merged.
       - **Room:** core-js's `.at` and `RegExp.flags` left every bundle (`UNUSED_POLYFILLS`): fields with those names had pulled them in.
       - Checked: the whole `pnpm test` (622 files), typecheck, lint, `build:tv`; e2e who (new: en and ar at Larger text), who-switch, viewers-page, parental-login, -phone, -settings, -first-pin, kids (36 tests). The phone's match at the picker is not walked end to end (only that its screen opens and closes).
       - Sizes (Tizen): main.js 489.6 of 500 KB (-2.3), settings.js 192.7 of 200, startup.js 28.8, the query worker 148.7 of 150 (-1.2).
-    - [ ] 96u4. Mutants, the sizes, `verify:engines`, architecture.md "Built in step 96u", the PR.
+    - [x] 96u4. **Proved and sent** (leg 626).
+      - **Mutants 126 of 126 killed** (`<rd>/mutants-96u.py`), each read. Tests added for what the list found bare: a source whose first load never finished is no catalog; the mark `chosen` through the engine, and one inside a source's own address; a pick after a viewer went; "Forgot your PIN?" before the viewer stored is known; settings.js not loading there (e2e, both languages); the phone's screen really drawn there; a failed call said on its own row; "Locked groups" silent on a switch's refusal; the header's circle after a sync (`sync-tvs-api` 81g4).
+      - Not covered by a test: main's retry every 3 s when startup.js isn't loaded and the worker fails too (the unit test proves `startUnasked` rejects; the timer is main's).
+      - `verify:engines --self-test` green (44 runs, 31 seeded failures caught); lint, typecheck, the whole `pnpm test` (622 files), and the e2e of the five specs touched (24), `sync-tvs-api` 81g4. Sizes as in 96u3.
+      - architecture.md "Built in step 96u"; CLAUDE.md and tv-build.md say `.at()` has no polyfill.
   - [ ] 96v. **A kids profile in one flow, "+ Add" on Who's watching** (F1, F4).
   - [ ] 96w. **Who's watching introduced once, and avatars** (F5, F6). Avatars drawn in code (original shapes and initials), no outside artwork.
   - [ ] 96x. **The phone** (P1, P2, P3, P4). `verify:web`, `test:relay`, `load:relay`; P3 on a real phone; P4 `[needs TV]` on the LG, `[waits for Omar: question 8]` (build "Mute only on the LG" if unanswered).
@@ -1335,3 +1339,4 @@ Decisions 1 and 2 apply from leg 481 on. Decision 3 applies once 95b is merged.
 | 623 | 2026-12-15 | 96u1 | the PIN for every adult's start: the rule, the worker, the picker and the start without it; 96u split in four | `adcaa6e3` |
 | 624 | 2026-12-15 | 96u2 | the switch on Parental control, the line on Profiles, the viewer's circle in the live and Home headers; four languages, unit and e2e | `ff33f117` |
 | 625 | 2026-12-15 | 96u3 | "Forgot your PIN?" under "Who's watching?": the login check on the picker, the worker's `proven`, no PIN while nothing can play; two polyfills out of every bundle | `cc4375d6`, `b421163e` |
+| 626 | 2026-12-15 | 96u4 | 96u proved: 126 mutants, the old-engine check, tests for the gaps found, architecture.md; the PR | this commit |
