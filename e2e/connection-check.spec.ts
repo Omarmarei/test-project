@@ -9,7 +9,7 @@ import { AR } from '../apps/tv/src/i18n/ar';
 import { ENGLISH } from '../apps/tv/src/i18n/english';
 import { stripIsolates } from '../packages/core/src/bidi';
 import { devSignedAnswer } from '../tools/engines/src/config';
-import { doc, startConfigServer } from './config-server';
+import { DIAG_STAND_IN_CODE, doc, startConfigServer } from './config-server';
 import { addXtreamAndWatch, settled, trackErrors } from './onboard';
 import { untranslated } from './parental-steps';
 import { misfits } from './text-fit';
@@ -297,6 +297,34 @@ for (const { locale, tag } of [
           expect(await untranslated(page, '[data-testid=settings-screen]')).toEqual([]);
         }
         await page.screenshot({ path: path.join(SHOTS, `connection-test-${tag}.png`), animations: 'disabled' });
+      });
+
+      await test.step('"Send a report" (step 96r2), which this verdict asks for: refused, it says so; OK again, and the code shows in the verdict\'s place', async () => {
+        await remote.go(next, 'connection-check/actions/2');
+        server.diag.statuses.push(503);
+        await remote.press('OK');
+        const report = page.getByTestId('connection-report');
+        await expect(report).toHaveAttribute('data-report', 'failed');
+        await expect(page.getByTestId('connection-verdict')).toHaveCount(0);
+        if (words !== null) expect(await text(page, 'connection-report')).toBe(words['settings.reportFailed']);
+        await remote.press('OK');
+        await expect(report).toHaveAttribute('data-report', 'sent');
+        const code = page.getByTestId('connection-report-code');
+        await expect(code).toHaveText(DIAG_STAND_IN_CODE);
+        await expect(code).toHaveAttribute('dir', 'ltr');
+        await remote.expectFocus('connection-check/actions/2');
+        expect(server.diag.posts).toHaveLength(2);
+        // The line and its code in the safe area, whole, and the buttons still there.
+        for (const id of ['connection-report', 'connection-report-code', 'connection-report-send', 'connection-close']) {
+          const box = (await page.getByTestId(id).boundingBox())!;
+          expect(box.x, id).toBeGreaterThanOrEqual(SAFE.left);
+          expect(box.x + box.width, id).toBeLessThanOrEqual(SAFE.right);
+          expect(box.y + box.height, id).toBeLessThanOrEqual(SAFE.bottom);
+        }
+        expect(await misfits(page, '[data-testid=connection]')).toEqual([]);
+        if (words === null) expect(await untranslated(page, '[data-testid=settings-screen]')).toEqual([]);
+        await page.screenshot({ path: path.join(SHOTS, `connection-report-${tag}.png`), animations: 'disabled' });
+        await remote.go(previous, 'connection-check/actions/1');
       });
 
       if (tag === 'en') {
