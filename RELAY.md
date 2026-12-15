@@ -1247,7 +1247,11 @@ Decisions 1 and 2 apply from leg 481 on. Decision 3 applies once 95b is merged.
       - The far-north row also shows below 48 degrees while a rule is stored: core applies a stored rule at every latitude, so hiding it would leave times moved by a setting nobody can see.
       - "Calculation"'s page says the five prayers' times above its rows (not in the spec): the method's effect was visible on the old page.
       - A Saudi TV's suggestions start with Jeddah, then Riyadh: that is the book's population order (the spec expected Riyadh first).
-    - **Left, in order:** `e2e/prayer-settings.spec.ts` (rows, the method on its own page, the spec's "each prayer row's hint ends Notice", a suggested city picked); `e2e/city-picker.spec.ts` (an en-US TV's country, and its empty list); the `prayer` walk and `ALERTED_ROWS` in `e2e/text-fit.spec.ts`, with looks for the new page; the new strings measured at Larger text; mutants; the whole `pnpm test`; `build:tv` and the size of settings.js; `verify:engines --self-test`; docs/architecture.md's "The page" (step 69e1); the PR.
+    - **Finished in leg 622 (2026-12-15):**
+      - e2e: `prayer-settings.spec.ts` moved to the new rows, with "Alert for all prayers" (the five lines, "Mixed", one write), "Calculation"'s page and its times, and a second test on a Saudi TV (eight cities suggested, the first picked; Oslo's far-north rule, kept on show for Makkah); the text-fit walk with the new page, the longest method and a prayer's longest line (12 of 12; every new string fits one line at Larger text in four languages).
+      - **Mutants 48 of 48 killed** (`<rd>/mutants-96t.py`), each by its named test.
+      - Lint, typecheck, the whole `pnpm test` (621 files), `build:tv` green. **Sizes (Tizen):** main.js 489.3 of 500 KB; **settings.js 192.3 of 200 KB (+2.1)**; cities.js 114.3; the query worker 149.7 of 150 KB (unchanged: **96u's `startAs` needs room there first**).
+      - docs/architecture.md, "Built in step 96t".
   - [ ] 96u. **A PIN for adult profiles** (F2).
   - [ ] 96v. **A kids profile in one flow, "+ Add" on Who's watching** (F1, F4).
   - [ ] 96w. **Who's watching introduced once, and avatars** (F5, F6). Avatars drawn in code (original shapes and initials), no outside artwork.
@@ -1304,3 +1308,4 @@ Decisions 1 and 2 apply from leg 481 on. Decision 3 applies once 95b is merged.
 | 620 | 2026-12-15 | 96r, 96s | PR #52 merged and checked live (96r done); 96s finished: three strings cut at Larger text shortened, its e2e, 52 mutants, builds and engines green, its PR opened; the plan archived (391 to 232 KB) | `2a219732`, `52f15017` |
 | 621 | 2026-12-15 | 96t | partial: the simpler Prayer times page built with its unit tests and three of its e2e specs green; the rest of its e2e, mutants, builds and the PR left (`<rd>/96t.patch`); PR #53 still in CI | 96t not committed |
 | 622 | 2026-12-15 | 96s | PR #53 merged and checked live | `eff3d16c` |
+| 622 | 2026-12-15 | 96t | finished: its e2e, 48 mutants, builds and engines; its PR opened | `441647ae` |
