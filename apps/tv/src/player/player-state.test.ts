@@ -361,6 +361,7 @@ function setup(
     blocklist?: PlayerOptions['blocklist'];
     favourites?: PlayerOptions['favourites'];
     editChannel?: PlayerOptions['editChannel'];
+    help?: PlayerOptions['help'];
     kids?: boolean;
     watchClock?: boolean;
     toGuide?: PlayerOptions['toGuide'];
@@ -456,6 +457,7 @@ function setup(
     ...(kept.blocklist === undefined ? {} : { blocklist: kept.blocklist }),
     ...(kept.favourites === undefined ? {} : { favourites: kept.favourites }),
     ...(kept.editChannel === undefined ? {} : { editChannel: kept.editChannel }),
+    ...(kept.help === undefined ? {} : { help: kept.help }),
     ...(kept.kids === undefined ? {} : { kids: kept.kids }),
     ...(kept.keep === undefined ? {} : { keep: kept.keep }),
     ...(kept.previewAgain === undefined ? {} : { previewAgain: kept.previewAgain }),
@@ -5623,6 +5625,102 @@ describe("the info bar's pencil (RELAY step 36c)", () => {
     u.player.show(7);
     u.player.screen.value!.focus('actions', EDIT_ACTION);
     await u.press('OK');
+    expect(h.opened).toEqual([]);
+  });
+});
+
+describe('"Help" on the error card (RELAY step 96r2, L4)', () => {
+  const OFFLINE: PlaybackFailure = { category: 'internet', code: 'NET-OFFLINE', detail: 'X', account: null };
+  /** settings.js's Help as main gives it: the topics opened, their STOP, and how often it was closed. */
+  const host = () => {
+    const opened: { topic: string; stop: () => void }[] = [];
+    let closes = 0;
+    const help: NonNullable<PlayerOptions['help']> = {
+      open: (topic, stop) => opened.push({ topic, stop }),
+      close: () => {
+        closes += 1;
+      },
+    };
+    return { opened, help, closes: () => closes };
+  };
+  const cards = (t: ReturnType<typeof setup>): number => (t.player.screen.value!.zone('card') as { count: number }).count;
+
+  it('is its third button, the focus on "Try again": OK opens the codes, or "A channel doesn\'t play" with no internet; STOP there closes the player', async () => {
+    const h = host();
+    const t = setup('ltr', { help: h.help });
+    expect(t.player.helps).toBe(true);
+    t.player.show(2);
+    expect(cards(t)).toBe(0);
+    t.controller.set('failed', NOT_FOUND);
+    expect([cards(t), t.at()]).toEqual([3, 'player · card 0']);
+    const before = t.controller.played().length;
+    await t.press('RIGHT', 'RIGHT', 'OK');
+    expect(h.opened.map((o) => o.topic)).toEqual(['codes']);
+    expect([t.at(), t.player.open.value, t.controller.played().length]).toEqual(['player · card 2', true, before]);
+    // The failure told again (its account read) leaves the page open.
+    const closes = h.closes();
+    t.controller.set('failed', { ...NOT_FOUND, detail: 'again' });
+    expect(h.closes()).toBe(closes);
+    // "Try again" goes on as before, and the card going closes the page.
+    t.player.screen.value!.focus('card', 0);
+    await t.press('OK');
+    expect(t.controller.played()).toHaveLength(before + 1);
+    t.controller.set('playing');
+    expect([cards(t), h.closes() > closes]).toEqual([0, true]);
+    t.controller.set('failed', OFFLINE);
+    t.player.screen.value!.focus('card', 2);
+    await t.press('OK');
+    expect(h.opened.map((o) => o.topic)).toEqual(['codes', 'play']);
+    h.opened[1]!.stop();
+    expect(t.player.open.value).toBe(false);
+  });
+
+  it("is on a movie's error card, not on its end's, and not where playback is turned off, which closes the page", async () => {
+    const h = host();
+    const refusal = signal<Refusal | null>(null);
+    const t = setup('ltr', { help: h.help, refusal });
+    t.player.show(2);
+    t.controller.set('failed', NOT_FOUND);
+    expect(cards(t)).toBe(3);
+    const closes = h.closes();
+    refusal.value = { id: 'r1', message: null };
+    expect([cards(t), h.closes() > closes]).toEqual([1, true]);
+    await t.press('RIGHT', 'RIGHT', 'OK');
+    expect([h.opened.length, t.player.open.value]).toEqual([0, false]);
+    refusal.value = null;
+    const MOVIE: CatalogItem = { ...row(0).item, key: 'x:s1:movie:201', kind: 'movie', name: 'Sintel', url: 'http://panel.test/movie/u/p/201.mkv' };
+    t.player.playMovie({ item: MOVIE, request: { key: MOVIE.key, src: 's1', mode: 'vod', candidates: [{ url: MOVIE.url, container: 'mkv' }] }, lengthMs: null, closed: () => undefined });
+    t.controller.set('failed', NOT_FOUND);
+    expect(cards(t)).toBe(3);
+    await t.press('RIGHT', 'RIGHT', 'OK');
+    expect([h.opened.map((o) => o.topic), t.player.open.value]).toEqual([['codes'], true]);
+    t.controller.set('playing');
+    t.controller.set('ended');
+    expect(cards(t)).toBe(1);
+  });
+
+  it('closes with the player, before its screen goes (the page is on top of it)', () => {
+    const open: boolean[] = [];
+    const t = setup('ltr', { help: { open: () => undefined, close: () => open.push(t.player.open.value) } });
+    t.player.show(2);
+    t.controller.set('failed', NOT_FOUND);
+    open.length = 0;
+    t.player.close();
+    expect(open[0]).toBe(true);
+  });
+
+  it("is not on a kids viewer's card, nor without the app's side", async () => {
+    const h = host();
+    const kids = setup('ltr', { help: h.help, kids: true });
+    const none = setup();
+    for (const t of [kids, none]) {
+      expect(t.player.helps).toBe(false);
+      t.player.show(2);
+      t.controller.set('failed', NOT_FOUND);
+      expect(cards(t)).toBe(2);
+      await t.press('RIGHT', 'RIGHT');
+      expect(t.at()).toBe('player · card 1');
+    }
     expect(h.opened).toEqual([]);
   });
 });

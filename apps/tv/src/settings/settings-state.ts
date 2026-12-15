@@ -267,14 +267,13 @@ export function createSettings(options: SettingsOptions): Settings {
   const backup = options.backup === undefined ? null : createBackupPage({ nav, engine: options.backup.engine, host: options.backup.host });
   const telemetry = options.telemetry === undefined ? null : createTelemetrySwitch(options.telemetry);
   const report = options.report === undefined ? null : createReportRow(options.report);
-  const connection = options.connection === undefined ? null : createConnectionCheck(nav, options.engine, options.connection);
-  // The support topic shows the code the report row gave, read where the page is drawn (the row can't send while Help is open).
+  const connection = options.connection === undefined ? null : createConnectionCheck(nav, options.engine, options.connection, report);
+  // Help's pages do their step as the settings' own rows do (step 96r2), and the support topic follows the report's row.
   const help = createHelpPage({
     nav,
-    supportCode: () => {
-      const sent = report === null ? null : report.state.peek();
-      return sent !== null && sent.state === 'sent' ? sent.code : null;
-    },
+    report: report === null ? null : report.state,
+    act: (action) => (items.indexOf(action) === -1 ? null : () => choose(action)),
+    listed: (row) => listed().indexOf(row) !== -1,
   });
   const licenceRow = options.licence;
   const about = createAboutPage({

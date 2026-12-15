@@ -172,7 +172,7 @@ export function AboutDocView({ i18n, doc, page, pages, button }: { i18n: AppI18n
           {local(i18n, chrome.pageOf(page + 1, pages))}
         </p>
       </div>
-      <div class="help__buttons about__buttons">
+      <div class="help__buttons">
         <Button label={local(i18n, chrome.previous)} disabled={page === 0} {...button(0)} testId="about-previous" />
         <Button label={local(i18n, chrome.next)} disabled={page === pages - 1} {...button(1)} testId="about-next" />
         <Button label={local(i18n, chrome.close)} variant="primary" {...button(2)} testId="about-close" />

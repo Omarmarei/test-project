@@ -40,6 +40,8 @@ import { TipStripRoot, createTipStrip } from './lazy/tip-strip';
 import type { RemoteFileHost } from './lazy/remote-file';
 import { createRemoteFileHost, remoteKeys, remoteLineup, remoteSearch } from './lazy/remote-file';
 import { createHelperLink, linkedHelpers } from './lazy/helper-link';
+import type { SearchHost } from './lazy/search-file';
+import { createSearchHost } from './lazy/search-file';
 import { createViewersHost, loadStartup } from './lazy/startup-file';
 import { HelperMarkRoot, loadMarkOnConnect } from './lazy/helper-mark-root';
 import { serveHelpers } from './lazy/helper-serve';
@@ -71,8 +73,7 @@ import { SHOW_SCREEN, createShowDetails } from './shows/show-details';
 import { MOVIE_SCREEN, createMovieDetails, movieFacts, movieRequest } from './movies/movie-details';
 import type { ResumePoint } from './movies/movie-progress';
 import { createMovieProgress } from './movies/movie-progress';
-import type { Search } from './search/search-state';
-import { SEARCH_SCREEN, createSearch } from './search/search-state';
+import { SEARCH_SCREEN } from './search/search-id';
 import type { Home } from './home/home-state';
 import { HOME_DETAILS, HOME_SCREEN, createHome } from './home/home-state';
 import type { HomeMore } from './home/home-more';
@@ -573,7 +574,7 @@ let refreshes: RefreshScheduler | null = null;
  * Starts the refresh schedule for the live screen: stale catalogs and due guides are read in the
  * background, and the screen picks up what swapped in (`readFormats`: the accounts' formats again).
  */
-function startRefreshes(live: Live, guide: Guide, posters: readonly Movies[], search: Search, home: Home, readFacts: () => void, firstMs?: number): void {
+function startRefreshes(live: Live, guide: Guide, posters: readonly Movies[], search: SearchHost, home: Home, readFacts: () => void, firstMs?: number): void {
   refreshes?.dispose();
   refreshes = createRefreshScheduler({
     engine: dataEngine(),
@@ -793,7 +794,7 @@ function showLive(into: Element, language: Language | null, resume: LastChannel 
     if (player === null) void live.playFound(found);
     else watchFound(player, (picked) => void live.playFound(picked), found);
   };
-  const search = createSearch({ nav: live.nav, engine: dataEngine(), platform, select: openFound, tier: () => tier, place: (hit) => live.placeOf(hit) });
+  const search = createSearchHost({ nav: live.nav, engine: dataEngine(), platform, select: openFound, tier: () => tier, place: (hit) => live.placeOf(hit) });
   // "Remind me" on a programme to come (step 68b1): in the guide's details, over "My teams" (step 68d2) and over Home (step 68e2).
   const followsReminders: DetailsReminders = {
     has: (target) => reminders.has(target.key, target.start),
@@ -1378,6 +1379,11 @@ function showLive(into: Element, language: Language | null, resume: LastChannel 
       open: (item, closed, stop, streamInfo, sleep) => settings.use((file) => file.settings.channel.openOver(item, closed, stop, streamInfo, sleep)),
       close: () => settings.loaded.value?.settings.channel.close(),
     },
+    // The error card's "Help" (step 96r2): settings.js's page about the failure, over the player.
+    help: {
+      open: (topic, stop) => settings.use((file) => file.settings.help.openOver(topic, stop)),
+      close: () => settings.loaded.peek()?.settings.help.closeOver(),
+    },
     kids,
   });
   // The channel watched last plays once the query worker gives it (step 38b): a locked one, or one
@@ -1655,7 +1661,7 @@ function showLive(into: Element, language: Language | null, resume: LastChannel 
   });
   const hijriDate = computed(() => shownHijri(prayer.shownHijri.value, live.clock.value));
   showFocus(live.nav);
-  paint = () => render(<LiveApp platform={platform} live={live} language={shown} player={player} settings={settings} cities={cities} guide={guide} movies={movies} series={series} details={details} show={show} search={search} home={home} parental={parental} favourites={listFavourites} storageFull={storage.full} ramadan={ramadan} hijri={hijriDate} licence={licence.view} licencePage={licencePage} remotePage={remotePage} viewersPage={viewersPage} onLanguage={listenForHelpers} onKey={tipStrip.key} />, into);
+  paint = () => render(<LiveApp platform={platform} live={live} language={shown} player={player} settings={settings} cities={cities} guide={guide} movies={movies} series={series} details={details} show={show} searchPage={search} home={home} parental={parental} favourites={listFavourites} storageFull={storage.full} ramadan={ramadan} hijri={hijriDate} licence={licence.view} licencePage={licencePage} remotePage={remotePage} viewersPage={viewersPage} onLanguage={listenForHelpers} onKey={tipStrip.key} />, into);
   paint();
   // The player's engines (AVPlay's object on Tizen) take most of a second to make on the Samsung TV
   // (step 39s4): made once the live screen has painted, while the query worker answers the check

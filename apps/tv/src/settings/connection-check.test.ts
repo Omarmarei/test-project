@@ -1,7 +1,7 @@
 import { signal } from '@preact/signals';
 import type { VNode } from 'preact';
 import { stripIsolates } from '@lablo/core';
-import type { LoadedProfile, SourceProbe, StoredSource } from '@lablo/data';
+import type { DiagSendResult, LoadedProfile, SourceProbe, StoredSource } from '@lablo/data';
 import type { PlaybackFailure, PlayerState, PlayerStatus, PlayRequest } from '@lablo/player';
 import { NO_TRACKS } from '@lablo/player';
 import type { ItemBinding } from '@lablo/ui';
@@ -9,7 +9,7 @@ import { createNavigator } from '@lablo/ui';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { appI18n } from '../i18n';
 import type { LastPlay } from '../player/last-play';
-import type { ConnectionState, SpeedHost, SpeedLine, TestPlayer, TestResult, TestStreamHost } from './connection-check';
+import type { ConnectionButton, ConnectionState, SpeedHost, SpeedLine, TestPlayer, TestResult, TestStreamHost } from './connection-check';
 import {
   CONNECTION_SCREEN,
   CONNECTION_SOURCES_MAX,
@@ -18,11 +18,14 @@ import {
   TEST_SOURCE,
   accountVerdict,
   answersBadly,
+  connectionButtons,
   connectionVerdict,
   createConnectionCheck,
   testRequest,
 } from './connection-check';
 import { ConnectionView, TestStreamView, internetText, lastText, seconds, sourceText, speedNumber, speedText, testText, testViewText } from './ConnectionPage';
+import type { ReportRow } from './diag-report';
+import { createReportRow } from './diag-report';
 import type { SpeedFile, SpeedResult, SpeedRun } from './speed-test';
 
 /**
@@ -153,7 +156,7 @@ function testHost(link: string | null = LINK) {
   return { host, fake, told, control, setNow: (ms: number) => (at = ms) };
 }
 
-function setup(options: { online?: () => boolean; last?: () => LastPlay | null; test?: TestStreamHost; speed?: SpeedHost } = {}) {
+function setup(options: { online?: () => boolean; last?: () => LastPlay | null; test?: TestStreamHost; speed?: SpeedHost; report?: ReportRow } = {}) {
   const nav = createNavigator({
     root: { id: 'live', zones: [{ kind: 'list', id: 'channels', axis: 'vertical', count: 3 }] },
     rootBack: 'exit-dialog',
@@ -173,6 +176,7 @@ function setup(options: { online?: () => boolean; last?: () => LastPlay | null; 
       ...(options.test === undefined ? {} : { test: options.test }),
       ...(options.speed === undefined ? {} : { speed: options.speed }),
     },
+    options.report,
   );
   return { nav, page, profile, check };
 }
@@ -318,6 +322,123 @@ describe('the connection check (RELAY step 40a)', () => {
     profile.calls[0]!.resolve(profileOf([source('a')]));
     await flush();
     expect(page.state.value.sources).toBeNull();
+  });
+});
+
+describe('the report to support (RELAY step 96r2, L4)', () => {
+  const FAILED: TestResult = { state: 'failed', failure: { category: 'device', code: 'TV-UNSUPPORTED', detail: 'X', account: null } };
+
+  /** The settings' report row, and its sends to answer. */
+  function reportRow() {
+    const sends: ((result: DiagSendResult) => void)[] = [];
+    const row = createReportRow({ send: () => new Promise<DiagSendResult>((resolve) => sends.push(resolve)) });
+    return { row, sends };
+  }
+
+  it('has the button on the verdicts whose line asks for a report, and only with a report to send', () => {
+    const on = (state: ConnectionState, reports = true): readonly ConnectionButton[] => connectionButtons(state, reports);
+    expect(on(stateOf([ACTIVE]))).toEqual(['again', 'report', 'close']);
+    expect(on(stateOf([ACTIVE]), false)).toEqual(['again', 'close']);
+    expect(on(stateOf([], { failed: true }))).toEqual(['again', 'report', 'close']);
+    expect(on(stateOf([ACTIVE], { testable: true, test: FAILED }))).toEqual(['again', 'test', 'report', 'close']);
+    // Not before the verdict, nor on the provider's, the TV's or the user's own problem.
+    expect(on(stateOf([null]))).toEqual(['again', 'close']);
+    expect(on(stateOf([null], { testable: true }))).toEqual(['again', 'test', 'close']);
+    expect(on(stateOf([{ kind: 'timeout' }]))).toEqual(['again', 'close']);
+    expect(on(stateOf([ACTIVE], { online: false }))).toEqual(['again', 'close']);
+    expect(on(stateOf([ACTIVE], { last: failure('device', 'TV-UNSUPPORTED') }))).toEqual(['again', 'close']);
+  });
+
+  it('brings the button in with the verdict, and the focus stays on "Close"; "Check again" takes it away', async () => {
+    const { row, sends } = reportRow();
+    const { nav, page, profile, check } = setup({ report: row });
+    page.open();
+    expect(nav.top.zone('actions')).toMatchObject({ count: 2 });
+    nav.handle('RIGHT');
+    expect(nav.snapshot().index).toBe(1);
+    profile.calls[0]!.resolve(profileOf([source('a')]));
+    await flush();
+    check.calls[0]!.resolve([ACTIVE]);
+    await flush();
+    expect(page.buttons.value).toEqual(['again', 'report', 'close']);
+    expect(nav.top.zone('actions')).toMatchObject({ count: 3 });
+    expect(nav.snapshot()).toMatchObject({ screen: CONNECTION_SCREEN, zone: 'actions', index: 2 });
+    // "Check again" while on "Close": back to two buttons, still on "Close", which closes and sends nothing.
+    page.again();
+    expect(page.buttons.value).toEqual(['again', 'close']);
+    expect(nav.snapshot().index).toBe(1);
+    nav.handle('OK');
+    expect(nav.snapshot().screen).toBe('settings');
+    expect(sends).toHaveLength(0);
+    // The next opening starts without the last answers' button.
+    check.calls.length = 0;
+    page.open();
+    expect(nav.top.zone('actions')).toMatchObject({ count: 2 });
+    expect(nav.snapshot().index).toBe(0);
+  });
+
+  it('puts the focus on "Close" when its button goes, never on "Send a report"', async () => {
+    const { row } = reportRow();
+    const test = testHost();
+    const { nav, page, profile, check } = setup({ report: row, test: test.host });
+    page.open();
+    profile.calls[0]!.resolve(profileOf([source('a')]));
+    await flush();
+    check.calls[0]!.resolve([ACTIVE]);
+    await flush();
+    expect(page.buttons.value).toEqual(['again', 'test', 'report', 'close']);
+    nav.handle('RIGHT');
+    nav.handle('OK');
+    test.control.link = null;
+    nav.handle('OK');
+    expect(page.buttons.value).toEqual(['again', 'report', 'close']);
+    expect(nav.snapshot()).toMatchObject({ screen: CONNECTION_SCREEN, zone: 'actions', index: 2 });
+  });
+
+  it("presses the settings' row once, shows the report in the verdict's place, and gives it up at the next check", async () => {
+    const { row, sends } = reportRow();
+    const { nav, page, profile } = setup({ report: row });
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    page.open();
+    profile.calls[0]!.reject(new Error('no profile'));
+    await flush();
+    expect(connectionVerdict(page.state.value)).toBe('app');
+    const drawn = (i18n = en): VNode[] => walk(ConnectionView({ i18n, check: page, button: () => idle }));
+    const shown = (id: string, i18n = en): VNode | undefined => drawn(i18n).find((v) => (v.props as Props)['data-testid'] === id);
+    expect(page.reported.value).toBeNull();
+    expect(textOf(shown('connection-verdict'))).toBe('Something went wrong in Lablo. If it keeps happening, send a report to support.');
+    expect(drawn().filter((v) => typeof (v.props as Props)['testId'] === 'string').map((v) => [(v.props as Props)['testId'], (v.props as Props)['label']])).toEqual([
+      ['connection-again', 'Check again'],
+      ['connection-report-send', 'Send a report'],
+      ['connection-close', 'Close'],
+    ]);
+    nav.handle('RIGHT');
+    nav.handle('OK');
+    nav.handle('OK');
+    expect(sends).toHaveLength(1);
+    expect(nav.snapshot()).toMatchObject({ screen: CONNECTION_SCREEN, index: 1 });
+    expect(page.reported.value).toEqual({ state: 'sending' });
+    expect(shown('connection-verdict')).toBeUndefined();
+    expect([textOf(shown('connection-report')), (shown('connection-report')!.props as Props)['class']]).toEqual(['Sending…', 'connection__verdict is-checking']);
+    sends[0]!({ state: 'sent', code: 'K7M2Q9' });
+    await flush();
+    expect(textOf(shown('connection-report'))).toBe('Your support code: give it to support with your questionK7M2Q9');
+    expect((shown('connection-report')!.props as Props)['class']).toBe('connection__verdict is-info');
+    expect(shown('connection-report-code', ar)!.props).toMatchObject({ dir: 'ltr', translate: false });
+    // Sent again and refused: why, in the warning colour.
+    nav.handle('OK');
+    sends[1]!({ state: 'failed', failure: 'status', status: 500 });
+    await flush();
+    expect([textOf(shown('connection-report')), (shown('connection-report')!.props as Props)['class']]).toEqual(["Couldn't send it. Check your internet connection and try again.", 'connection__verdict is-warn']);
+    // The next check shows its own verdict again; so does the next opening.
+    page.again();
+    expect(page.reported.value).toBeNull();
+    expect(textOf(shown('connection-verdict'))).toBe('Checking…');
+    // A code from the settings' row itself is the row's to show.
+    row.press();
+    sends[2]!({ state: 'sent', code: 'AAAAAA' });
+    await flush();
+    expect(page.reported.value).toBeNull();
   });
 });
 
@@ -1145,7 +1266,7 @@ describe('the page in words', () => {
   it('says every verdict in its own words', () => {
     const verdicts: [ConnectionState, string][] = [
       [{ online: false, sources: [], failed: false, last: null, testable: false, test: null }, "This TV isn't connected to the internet. Check its network settings, then check again."],
-      [{ online: true, sources: [], failed: true, last: null, testable: false, test: null }, 'Something went wrong in Lablo. If it keeps happening, send a report to support from Settings.'],
+      [{ online: true, sources: [], failed: true, last: null, testable: false, test: null }, 'Something went wrong in Lablo. If it keeps happening, send a report to support.'],
       [stateOf([]), 'Lablo has no playlist or login to check yet.'],
       [stateOf([{ kind: 'timeout' }]), "No server answered. Check the TV's internet connection. If other apps work, the problem is on your provider's side."],
       [stateOf([{ kind: 'answered', status: 200, ms: 1, account: { auth: false, status: '', expDate: null, activeCons: null, maxConnections: null }, playlist: null }]), "Your provider didn't accept the login. Check the username and password."],
@@ -1154,12 +1275,12 @@ describe('the page in words', () => {
       [stateOf([{ kind: 'no-login' }]), 'A source has no login on this TV. Give it again in Settings › Sources.'],
       [stateOf([ACTIVE], { last: failure('device', 'TV-UNSUPPORTED') }), "Your internet and your provider answer, but this TV can't play the last stream's format. Other channels may play."],
       [stateOf([ACTIVE], { last: failure('provider', 'PRV-STALLED') }), "Your internet and your provider answer, but the provider didn't send the last stream. Ask your provider about that channel."],
-      [stateOf([ACTIVE], { test: { state: 'failed', failure: { category: 'internet', code: 'NET-HTTP', detail: 'X', account: null } } }), "Lablo's test stream didn't play on this TV. Restart the TV, then try again. If it still doesn't play, send a report to support from Settings."],
+      [stateOf([ACTIVE], { test: { state: 'failed', failure: { category: 'internet', code: 'NET-HTTP', detail: 'X', account: null } } }), "Lablo's test stream didn't play on this TV. Restart the TV, then try again. If it still doesn't play, send a report to support."],
       [stateOf([ACTIVE], { test: { state: 'played', container: 'hls', ms: 1 }, last: failure('provider', 'PRV-STALLED') }), "This TV and Lablo play video: the problem is with your provider's streams. Ask your provider about the channels that don't play."],
-      [stateOf([ACTIVE]), "Your internet and your provider answer. If a channel doesn't play, try it again, or send a report to support from Settings."],
+      [stateOf([ACTIVE]), "Your internet and your provider answer. If a channel doesn't play, try it again, or send a report to support."],
     ];
     for (const [state, words] of verdicts) {
-      const page = { state: { value: state }, pending: { value: 0 }, speed: { value: null } } as unknown as Parameters<typeof ConnectionView>[0]['check'];
+      const page = { state: { value: state }, pending: { value: 0 }, speed: { value: null }, reported: { value: null }, buttons: { value: connectionButtons(state, true) } } as unknown as Parameters<typeof ConnectionView>[0]['check'];
       const drawn = ConnectionView({ i18n: en, check: page, button: () => idle });
       const verdict = walk(drawn).filter((v) => (v.props as Props)['data-testid'] === 'connection-verdict');
       expect(textOf(verdict)).toBe(words);

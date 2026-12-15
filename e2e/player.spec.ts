@@ -11,6 +11,7 @@ import { stripIsolates } from '../packages/core/src/bidi';
 import { addXtreamAndWatch, settled, trackErrors } from './onboard';
 import { openSources } from './pairing-steps';
 import { RemoteDriver } from './remote-driver';
+import { openSettings } from './settings-rows';
 
 /**
  * The player in the app (RELAY step 20a) by keys, without generated media (`pnpm e2e`): OK on a
@@ -195,6 +196,23 @@ for (const locale of ['en-US', 'ar-SA'] as const) {
     await expect(page.getByTestId('player-bar')).toBeVisible();
     await expectInSafeArea(page);
     await page.screenshot({ path: path.join(SHOTS, `player-card-${locale === 'ar-SA' ? 'ar' : 'en'}.png`), animations: 'disabled' });
+
+    // "Help" (step 96r2), the third button: the error codes over the player, on the settings' own page colour; Back returns to the card.
+    const side = locale === 'ar-SA' ? (['LEFT', 'RIGHT'] as const) : (['RIGHT', 'LEFT'] as const);
+    await remote.go(side[0], 'player/card/1');
+    await remote.go(side[0], 'player/card/2');
+    await expect(page.getByTestId('player-help')).toHaveText(catalog['player.help']);
+    await remote.go('OK', 'help-topic/actions/0');
+    await expect(page.getByTestId('help-page')).toHaveAttribute('data-topic', 'codes');
+    await expect(page.getByTestId('help-action')).toHaveCount(0);
+    const colour = (selector: string): Promise<string> => page.locator(selector).evaluate((el) => getComputedStyle(el).backgroundColor);
+    expect(await colour('html')).toBe('rgba(0, 0, 0, 0)');
+    expect(await colour('[data-testid=settings-screen]')).toMatch(/^rgb\(/);
+    await page.screenshot({ path: path.join(SHOTS, `player-help-${locale === 'ar-SA' ? 'ar' : 'en'}.png`), animations: 'disabled' });
+    await remote.go('BACK', 'player/card/2');
+    await expect(card).toBeVisible();
+    await remote.go(side[1], 'player/card/1');
+    await remote.go(side[1], 'player/card/0');
 
     // "Try again" opens it again; the card comes back when it gives up again. The controller
     // remembers the 404: each URL is asked before the <video> opens it, and neither opens.
@@ -403,6 +421,39 @@ test("the TV's network back under the internet's card: the channel plays again w
   await remote.press('BACK');
   await remote.expectFocus('live/channels/0');
   // The offline requests' failures are the browser's; nothing else went wrong.
+  expect(errors.filter((e) => e.indexOf('ERR_INTERNET_DISCONNECTED') === -1)).toEqual([]);
+});
+
+test("Help open over the internet's card: the network back closes it, and the channel plays (RELAY step 96r2)", async ({ page }) => {
+  const errors = trackErrors(page);
+  const remote = new RemoteDriver(page);
+  await addXtreamAndWatch(remote, { host, username: U, password: P }, 'locale=en-US');
+  // The settings' file and its words once in: the dev app reads them from its server, which the TV's own package never needs.
+  await openSettings(remote, 'RIGHT');
+  await remote.go('BACK', 'live/header/5');
+  await remote.go('DOWN', 'live/channels/0');
+  await page.context().setOffline(true);
+  await remote.press('OK');
+  const player = page.getByTestId('player');
+  const card = page.getByTestId('player-card');
+  await expect(player).toHaveAttribute('data-state', 'failed', { timeout: 20_000 });
+  await expect(card).toHaveAttribute('data-category', 'internet');
+  await remote.expectFocus('player/card/0');
+  const plays = Number(await player.getAttribute('data-plays'));
+  await remote.go('RIGHT', 'player/card/1');
+  await remote.go('RIGHT', 'player/card/2');
+  await remote.go('OK', 'help-topic/actions/0');
+  // No internet is not a code to look up: "A channel doesn't play".
+  await expect(page.getByTestId('help-page')).toHaveAttribute('data-topic', 'play');
+  await expect(page.getByTestId('help-action')).toHaveCount(0);
+  // The network back, and no key: Help goes with the card it was about.
+  await page.context().setOffline(false);
+  await expect(page.getByTestId('help-page')).toHaveCount(0, { timeout: 10_000 });
+  await expect(player).toHaveAttribute('data-plays', String(plays + 1));
+  await expect(card).toHaveCount(0);
+  await remote.expectFocus('player/actions/1');
+  await remote.press('BACK');
+  await remote.expectFocus('live/channels/0');
   expect(errors.filter((e) => e.indexOf('ERR_INTERNET_DISCONNECTED') === -1)).toEqual([]);
 });
 

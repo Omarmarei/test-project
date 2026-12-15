@@ -31,12 +31,10 @@ import { MOVIE_SCREEN } from '../movies/movie-details';
 import { ShowDetailsScreen } from '../shows/ShowDetailsScreen';
 import type { ShowDetails } from '../shows/show-details';
 import { SHOW_SCREEN } from '../shows/show-details';
-import { SearchScreen } from '../search/SearchScreen';
-import type { Search } from '../search/search-state';
-import { SEARCH_SCREEN } from '../search/search-state';
 import type { CityPickerHost } from '../lazy/cities-file';
 import type { LicenceFileHost } from '../lazy/licence-file';
 import type { RemoteFileHost } from '../lazy/remote-file';
+import type { SearchHost } from '../lazy/search-file';
 import type { ViewersHost } from '../lazy/startup-file';
 import type { LicenceView } from '../licence/licence-schedule';
 import { licenceChip } from '../licence/licence-chip';
@@ -223,7 +221,7 @@ function LiveScreen({
   series,
   details,
   show,
-  search,
+  searchPage,
   shelves,
   parental,
   favourites,
@@ -246,7 +244,8 @@ function LiveScreen({
   series: Movies | null;
   details: MovieDetails | null;
   show: ShowDetails | null;
-  search: Search | null;
+  /** search.js (step 96r0): its loading screen, then the search screen it gives. */
+  searchPage: SearchHost | null;
   /** Home (step 28b1): its shelves (`live.home` is the live screen itself). */
   shelves: Home | null;
   /** Parental control (step 38b): the PIN pad and the no-PIN dialog paint over everything. */
@@ -271,7 +270,7 @@ function LiveScreen({
   const { t } = i18n;
   const { binding, home } = live;
   let focus = useFocus(binding);
-  // settings.js loading (step 35e), cities.js for the city picker (step 69c2), or licence.js (step 72b), each on its own loading screen: its first moments paint the screen under it, then a spinner or its failure.
+  // settings.js loading (step 35e), cities.js for the city picker (step 69c2), or licence.js (step 72b) and the others, each on its own loading screen: its first moments paint the screen under it, then a spinner or its failure.
   const loading =
     settings !== null && focus.screen === settings.id
       ? settings
@@ -283,7 +282,9 @@ function LiveScreen({
             ? remotePage.file
             : viewersPage !== null && focus.screen === viewersPage.file.id
               ? viewersPage.file
-              : null;
+              : searchPage !== null && focus.screen === searchPage.file.id
+                ? searchPage.file
+                : null;
   if (loading !== null) {
     const phase = loading.phase.value;
     if (phase !== 'quiet') return <LoadingScreen phase={phase} i18n={i18n} binding={binding} focus={focus} />;
@@ -324,8 +325,9 @@ function LiveScreen({
   if (details !== null && focus.screen === MOVIE_SCREEN) return <MovieDetailsScreen details={details} i18n={i18n} binding={binding} focus={focus} clock={live.clock.value} />;
   // A show's details (step 27b) paint instead of the series screen.
   if (show !== null && focus.screen === SHOW_SCREEN) return <ShowDetailsScreen details={show} i18n={i18n} binding={binding} focus={focus} clock={live.clock.value} />;
-  // The search (step 28a) paints instead of the live screen; the player and the details open over it.
-  if (search !== null && focus.screen === SEARCH_SCREEN) return <SearchScreen search={search} i18n={i18n} binding={binding} focus={focus} />;
+  // The search (step 28a), once search.js is in (step 96r0), paints instead of the live screen; the player and the details open over it.
+  const finding = searchPage === null ? null : searchPage.file.loaded.value;
+  if (finding !== null && finding.screens.indexOf(focus.screen) !== -1) return <finding.Screen search={finding.search} i18n={i18n} binding={binding} focus={focus} />;
   // Home (step 28b1) paints instead of the live screen; the details open over it, and a programme's (step 68e2) in it.
   if (shelves !== null && (focus.screen === HOME_SCREEN || focus.screen === HOME_DETAILS)) return <HomeScreen home={shelves} i18n={i18n} binding={binding} focus={focus} clock={live.clock.value} />;
   const status = live.status.value;
@@ -528,8 +530,8 @@ interface Props {
   readonly details?: MovieDetails | null;
   /** A show's details, opened from the series screen (step 27b; `null`: none paint). */
   readonly show?: ShowDetails | null;
-  /** The search the header's "Search" opens (step 28a; `null`: none paints). */
-  readonly search?: Search | null;
+  /** The search the header's "Search" opens (step 28a, in search.js since 96r0; `null`: none paints). */
+  readonly searchPage?: SearchHost | null;
   /** Home, which the header's "Home" opens (step 28b1; `null`: none paints). */
   readonly home?: Home | null;
   /** Parental control (step 38b; `null`: no PIN pad paints). */
@@ -564,7 +566,7 @@ interface Props {
  * first (step 61d: ar.js): the spinner, or on a switch the old language, stays meanwhile; a file
  * that fails gives English in the region.
  */
-export function LiveApp({ platform, live, language, player = null, settings = null, cities = null, guide = null, movies = null, series = null, details = null, show = null, search = null, home = null, parental = null, favourites = null, storageFull, ramadan = null, hijri = null, licence = null, licencePage = null, remotePage = null, viewersPage = null, onLanguage, onKey }: Props) {
+export function LiveApp({ platform, live, language, player = null, settings = null, cities = null, guide = null, movies = null, series = null, details = null, show = null, searchPage = null, home = null, parental = null, favourites = null, storageFull, ramadan = null, hijri = null, licence = null, licencePage = null, remotePage = null, viewersPage = null, onLanguage, onKey }: Props) {
   const i18n = useSignal<AppI18n | null>(null);
   useEffect(() => {
     let closed = false;
@@ -615,5 +617,5 @@ export function LiveApp({ platform, live, language, player = null, settings = nu
       </main>
     );
   }
-  return <LiveScreen live={live} i18n={i18n.value} player={player} settings={settings} cities={cities} guide={guide} movies={movies} series={series} details={details} show={show} search={search} shelves={home} parental={parental} favourites={favourites} storageFull={storageFull?.value === true} ramadan={ramadan} hijri={hijri} licence={licence} licencePage={licencePage} remotePage={remotePage} viewersPage={viewersPage} />;
+  return <LiveScreen live={live} i18n={i18n.value} player={player} settings={settings} cities={cities} guide={guide} movies={movies} series={series} details={details} show={show} searchPage={searchPage} shelves={home} parental={parental} favourites={favourites} storageFull={storageFull?.value === true} ramadan={ramadan} hijri={hijri} licence={licence} licencePage={licencePage} remotePage={remotePage} viewersPage={viewersPage} />;
 }

@@ -54,3 +54,8 @@ Chromium 53 (the oldest engine the build targets) has no `import()`: Chromium 63
 ## The tips' cards (RELAY step 96i2, 2026-12-14)
 - **`tips.js`** (`apps/tv/src/tips/tips.ts`) holds the one-time tips' cards (docs/design/ux-pass.md L2) and their English words (`en-tips.ts`, added as the file loads). main.js keeps the start's budget (`tips/tip-budget.ts`) and the host (`lazy/tips-file.ts`): a tip the budget allows loads the file quietly (no loading screen; a failed load gives the start back), then shows its card on the alert host. main.js had 25.7 KB left on Tizen, and the tips' words, cards and key strip (96i4) would have spent it.
 - **The key strip** (RELAY step 96i4: `tips/TipStrip.tsx`) is tips.js's too. main.js keeps its host and root (`lazy/tip-strip.tsx`): the root sits in a node of its own under the alerts', and the strip listens to no key; the live screen and the alert host tell the host of each key, and the first one (or 8 s) hides it.
+
+## Search on its first open (RELAY step 96r0, 2026-12-15)
+- **Why:** main.js had 495.4 of 500 KB on Tizen, and Help's button on the player's error card (96r2) and Settings' hints (96s) come next.
+- **`search.js`** (`apps/tv/src/search/search.ts`) holds the search screen's state and view. Main keeps the host (`lazy/search-file.ts`: `open(from)` behind the usual loading screen, `catalogChanged()`, which loads nothing), the screen's id (`search-id.ts`, for the licence's lock), the header button's icon and the English words. A phone's search (remote.js) asks the data engine itself, so it needs no search.js.
+- **Result:** main.js 488.4 KB on Tizen (476.4 on webOS); search.js 13.0 KB.

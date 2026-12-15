@@ -60,7 +60,7 @@ const holder = (file: string): string =>
           ? 'settings.js'
           : 'elsewhere';
 
-/** Each key and the sources that read it (its quoted literal: the screens call `t('licence.make')`). */
+/** Each key and the sources that read it (its quoted literal: the screens call `t('licence.make')`), sorted: a folder's own order is another on Linux (CI) than on Windows. */
 function readers(keys: readonly string[]): Map<string, string[]> {
   const all = sources();
   const found = new Map<string, string[]>();
@@ -68,7 +68,7 @@ function readers(keys: readonly string[]): Map<string, string[]> {
     const quoted = new RegExp(`['"\`]${key.replace(/\./g, '\\.')}['"\`]`);
     found.set(
       key,
-      all.filter(([, text]) => quoted.test(text)).map(([file]) => file),
+      all.filter(([, text]) => quoted.test(text)).map(([file]) => file).sort(),
     );
   }
   return found;
@@ -114,7 +114,7 @@ describe("remote.js's English words (step 78a1)", () => {
 
   it("finds the remote's screen and Settings' row", () => {
     expect(read.get('remote.disconnect')).toEqual(['remote/RemoteScreen.tsx']);
-    expect(read.get('settings.remote')).toEqual(['settings/SettingsScreen.tsx']);
+    expect(read.get('settings.remote')).toEqual(['settings/SettingsScreen.tsx', 'settings/help-text.ts']);
   });
 
   it('are read by remote.js alone, every one of them', () => {

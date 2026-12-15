@@ -360,7 +360,7 @@ function InfoBar({ live, player, i18n, screen, binding, row, guide, archive, mov
   );
 }
 
-function ErrorCard({ failure, i18n, screen, binding, movie }: { failure: PlaybackFailure; i18n: AppI18n; screen: Screen; binding: FocusBinding; movie: boolean }) {
+function ErrorCard({ failure, i18n, screen, binding, movie, helps }: { failure: PlaybackFailure; i18n: AppI18n; screen: Screen; binding: FocusBinding; movie: boolean; helps: boolean }) {
   const { t } = i18n;
   const [title, advice] = CATEGORY_TEXT[failure.category];
   const own = ACCOUNT_TEXT[failure.code];
@@ -386,6 +386,7 @@ function ErrorCard({ failure, i18n, screen, binding, movie }: { failure: Playbac
       <div class="player__card-buttons">
         <Button label={t('player.retry')} variant="primary" {...buttons.item(0)} testId="player-retry" />
         <Button label={t(movie ? 'movie.back' : 'player.channels')} {...buttons.item(1)} testId="player-close" />
+        {helps && <Button label={t('player.help')} {...buttons.item(2)} testId="player-help" />}
       </div>
     </section>
   );
@@ -658,7 +659,7 @@ export function PlayerScreen({
       {favourites !== null && focus.screen === NEW_LIST_SCREEN && <NewListForm i18n={i18n} menu={favourites} binding={binding} />}
       {over}
       {screen !== null && refused !== null && <RefusedCard refusal={refused} i18n={i18n} screen={screen} binding={binding} movie={movie !== null} />}
-      {screen !== null && failure !== null && <ErrorCard failure={failure} i18n={i18n} screen={screen} binding={binding} movie={movie !== null} />}
+      {screen !== null && failure !== null && <ErrorCard failure={failure} i18n={i18n} screen={screen} binding={binding} movie={movie !== null} helps={player.helps} />}
       {screen !== null && ended && archive !== null && <EndCard archive={archive} i18n={i18n} screen={screen} binding={binding} />}
       {screen !== null && ended && movie !== null && <MovieEndCard movie={movie} upNext={upNext} i18n={i18n} screen={screen} binding={binding} />}
       {screen !== null && still !== null && <StillCard prompt={still} i18n={i18n} screen={screen} binding={binding} movie={movie !== null} />}

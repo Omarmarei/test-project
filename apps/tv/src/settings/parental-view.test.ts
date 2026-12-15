@@ -106,7 +106,7 @@ describe("the settings list's window (RELAY step 38c1)", () => {
     expect(textOf(byTestId(extras, 'settings-helpers')[0])).toBe('Trusted phonesPhones that can help with Lablo on this TV from anywhere');
     expect(textOf(byTestId(last, 'settings-licence')[0])).toBe('LicenceYour trial or licence, and the TVs on it');
     expect(textOf(byTestId(last, 'settings-connection')[0])).toBe('Check the connectionIs it the app or your provider?');
-    expect(textOf(byTestId(extras, 'settings-help')[0])).toBe("HelpAdding a source, error codes, the remote's keys and support");
+    expect(textOf(byTestId(extras, 'settings-help')[0])).toBe("HelpWhat Lablo can do, the remote's keys, error codes and support");
     expect(textOf(byTestId(last, 'settings-about')[0])).toBe('About LabloThe version, the terms of use and the privacy policy');
   });
 
@@ -133,7 +133,7 @@ describe("the settings list's window (RELAY step 38c1)", () => {
     expect(itemText(ar.t, 'parental')).toEqual({ name: 'الرقابة الأبوية', hint: 'رمزك السري، والمجموعات والقنوات التي يقفلها' });
     expect(itemText(ar.t, 'player')).toEqual({ name: 'المشغّل', hint: 'اللغات، وشكل الترجمة، والصورة وشريط المعلومات والساعة ومؤقّت النوم والتخزين المؤقت' });
     expect(itemText(ar.t, 'connection')).toEqual({ name: 'فحص الاتصال', hint: 'هل المشكلة في التطبيق أم لدى مزوّد الخدمة؟' });
-    expect(itemText(ar.t, 'help')).toEqual({ name: 'المساعدة', hint: 'إضافة مصدر ورموز الأخطاء وأزرار جهاز التحكم والدعم' });
+    expect(itemText(ar.t, 'help')).toEqual({ name: 'المساعدة', hint: 'ما يقدّمه لابلو وأزرار جهاز التحكم ورموز الأخطاء والدعم' });
   });
 });
 

@@ -1,5 +1,6 @@
 import type { ReadonlySignal } from '@preact/signals';
 import type { CatalogItem, SearchHit } from '@lablo/core';
+import { SEARCH_LIMIT } from '@lablo/core';
 import type { LocateRequest, LocatedChannel } from '@lablo/data/client';
 import type { LifecycleEvent } from '@lablo/platform-api';
 import { isEditable } from '@lablo/ui';
@@ -9,7 +10,6 @@ import type { FoundChannel } from '../live/live-state';
 import { storedSources } from '../onboarding/engine-loader';
 import { foundOf } from '../reminders/reminder-watch';
 import type { SearchEngine } from '../search/search-state';
-import { SEARCH } from '../search/search-state';
 import type { PhoneLineupEngine } from '../remote/phone-lineup';
 import type { RemoteFile, RemoteFileOptions } from '../remote/remote';
 import type { LazyFile } from './lazy-file';
@@ -67,7 +67,7 @@ export interface RemoteSearchSources {
 
 /**
  * remote.js's view of main for a phone's search: the TV's search over the profile's sources in its
- * order, at most `SEARCH.limit` hits (as the search screen asks), the hits' items, the licence's
+ * order, at most `SEARCH_LIMIT` hits (as the search screen asks), the hits' items, the licence's
  * lock and what OK on a hit opens.
  */
 export function remoteSearch(sources: RemoteSearchSources): RemoteFileOptions['search'] {
@@ -76,7 +76,7 @@ export function remoteSearch(sources: RemoteSearchSources): RemoteFileOptions['s
     find: (query, kinds) =>
       engine.profile().then((profile) => {
         const order = storedSources(profile).map((s) => s.id);
-        return engine.find(kinds === undefined ? { query, sources: order, limit: SEARCH.limit } : { query, kinds: kinds.slice(), sources: order, limit: SEARCH.limit });
+        return engine.find(kinds === undefined ? { query, sources: order, limit: SEARCH_LIMIT } : { query, kinds: kinds.slice(), sources: order, limit: SEARCH_LIMIT });
       }),
     items: (refs) => engine.items(refs),
     locked: () => sources.locked(),
