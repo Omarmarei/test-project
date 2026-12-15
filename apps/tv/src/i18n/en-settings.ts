@@ -546,6 +546,9 @@ export const EN_SETTINGS = {
   'parental.changed': 'PIN changed.',
   'parental.adultGroups': 'Lock adult groups',
   'parental.adultHint': 'Groups with adult names, or that your provider marks as adult',
+  // Adults' starts ask the PIN while there is a kids profile (RELAY step 96u2).
+  'parental.adults': 'Ask the PIN for adult profiles',
+  'parental.adultsHint': 'At each start, so a child can only open a kids profile',
   'parental.on': 'On',
   'parental.off': 'Off',
   'parental.refused': "Couldn't change it. Try again.",

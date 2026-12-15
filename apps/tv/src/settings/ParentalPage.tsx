@@ -1,4 +1,5 @@
 import type { VNode } from 'preact';
+import type { ParentalChange } from '@lablo/data/client';
 import type { Focus, FocusBinding, ItemBinding, Screen } from '@lablo/ui';
 import { Button, Dialog, Spinner, VirtualList, useZone } from '@lablo/ui';
 import type { AppI18n } from '../i18n';
@@ -30,12 +31,31 @@ function rowClass(base: string, item: ItemBinding): string {
   return item.state === 'focused' ? `${base} is-focused` : item.state === 'memory' ? `${base} is-memory` : base;
 }
 
+/** What the rows write: the switches' values, the change that didn't take, the PIN changed. */
+export interface ParentalShown {
+  readonly adult: boolean | null;
+  readonly adults: boolean | null;
+  readonly failed: ParentalChange['op'] | null;
+  readonly changedPin: boolean;
+}
+
+/** A switch row's value (`null`: another row, or not read yet). */
+function switchValue(row: ParentalRow, page: ParentalShown): boolean | null {
+  return row === 'adult' ? page.adult : row === 'adults' ? page.adults : null;
+}
+
 /** A row's name, its value (`''`: none) and the line under it. */
-export function parentalText(t: Translate, row: ParentalRow, page: { adult: boolean | null; failed: boolean; changedPin: boolean }): { name: string; value: string; hint: string; warn: boolean } {
+export function parentalText(t: Translate, row: ParentalRow, page: ParentalShown): { name: string; value: string; hint: string; warn: boolean } {
   if (row === 'change') return { name: t('parental.change'), value: '', hint: t(page.changedPin ? 'parental.changed' : 'parental.changeHint'), warn: false };
-  if (row === 'adult') {
-    const value = page.adult === null ? '' : t(page.adult ? 'parental.on' : 'parental.off');
-    return { name: t('parental.adultGroups'), value, hint: t(page.failed ? 'parental.refused' : 'parental.adultHint'), warn: page.failed };
+  if (row === 'adult' || row === 'adults') {
+    const on = switchValue(row, page);
+    const warn = page.failed === row;
+    return {
+      name: t(row === 'adult' ? 'parental.adultGroups' : 'parental.adults'),
+      value: on === null ? '' : t(on ? 'parental.on' : 'parental.off'),
+      hint: t(warn ? 'parental.refused' : row === 'adult' ? 'parental.adultHint' : 'parental.adultsHint'),
+      warn,
+    };
   }
   if (row === 'groups') return { name: t('parental.lockedGroups'), value: '', hint: t('parental.groupsHint'), warn: false };
   if (row === 'forgot') return { name: t('parental.forgot'), value: '', hint: t('parental.forgotHint'), warn: false };
@@ -65,7 +85,7 @@ export function ParentalView({ i18n, page, item }: { i18n: AppI18n; page: Parent
   const { t } = i18n;
   const rows = page.rows.value;
   const status = page.status.value;
-  const state = { adult: page.adult.value, failed: page.failed.value, changedPin: page.changedPin.value };
+  const state: ParentalShown = { adult: page.adult.value, adults: page.adults.value, failed: page.failed.value, changedPin: page.changedPin.value };
   return (
     <div class="settings__page" data-testid="parental" data-status={status} data-pin={page.pin.value === null ? '' : String(page.pin.value)}>
       <header class="settings__header">
@@ -77,6 +97,7 @@ export function ParentalView({ i18n, page, item }: { i18n: AppI18n; page: Parent
           {rows.map((row, i) => {
             const binding = item(i);
             const text = parentalText(t, row, state);
+            const on = switchValue(row, state);
             return (
               <div
                 key={row}
@@ -84,13 +105,13 @@ export function ParentalView({ i18n, page, item }: { i18n: AppI18n; page: Parent
                 role="menuitem"
                 data-testid={`parental-${row}`}
                 data-state={binding.state}
-                data-value={row === 'adult' && state.adult !== null ? String(state.adult) : ''}
+                data-value={on === null ? '' : String(on)}
                 onMouseMove={binding.onHover}
                 onClick={binding.onPress}
               >
                 <div class="settings__top">
                   <span class="settings__name">{text.name}</span>
-                  {text.value !== '' && steppedValue(text.value, `parental-${row}-value`, switchEnds(state.adult === true), binding)}
+                  {text.value !== '' && steppedValue(text.value, `parental-${row}-value`, switchEnds(on === true), binding)}
                 </div>
                 <span class={text.warn ? 'settings__hint settings__warn' : 'settings__hint'} data-testid={`parental-${row}-hint`}>
                   {text.hint}
@@ -248,13 +269,14 @@ function Groups({ i18n, binding, page }: { i18n: AppI18n; binding: FocusBinding;
   if (screen === null) return null;
   const rows = page.groups.value;
   const status = page.lockedStatus.value;
+  const refused = page.failed.value === 'group';
   return (
     <div class="settings__page" data-testid="locked-groups" data-status={status} data-count={rows.length}>
       <header class="settings__header">
         <h1 class="settings__title">{t('parental.lockedGroups')}</h1>
       </header>
-      <p class={page.failed.value ? 'guides__intro settings__warn' : 'guides__intro'} data-testid="locked-groups-intro">
-        {t(page.failed.value ? 'parental.refused' : 'parental.groupsIntro')}
+      <p class={refused ? 'guides__intro settings__warn' : 'guides__intro'} data-testid="locked-groups-intro">
+        {t(refused ? 'parental.refused' : 'parental.groupsIntro')}
       </p>
       {rows.length === 0 && message(status, t(status === 'failed' ? 'parental.failedRead' : 'parental.noGroups'), 'locked-groups')}
       {rows.length > 0 && (

@@ -76,6 +76,9 @@ function chan(src: string, n: number, category: LastChannel['category'] = { src,
   };
 }
 
+/** The viewer watching, for "Who's watching?" (step 96u2). */
+const VIEWER = signal({ name: 'Zed', place: 2, colour: 1 });
+
 const S1: SourceRecord = { id: 's1', type: 'm3u', name: 'Home', url: 'http://lists.test/a.m3u', added: 1 };
 const S2: SourceRecord = { id: 's2', type: 'xtream', name: 'Panel', account: { base: 'http://panel.test', username: 'u', password: 'p' }, added: 2 };
 
@@ -299,7 +302,7 @@ async function setup(
           series: opens.series,
           search: opens.search,
           settings: opens.settings,
-          ...(wanted.who === true ? { switchViewer: opens.switchViewer } : {}),
+          ...(wanted.who === true ? { switchViewer: opens.switchViewer, viewer: VIEWER } : {}),
           ...(wanted.kids === true ? { kids: true } : {}),
         };
   // "Get more from Lablo" (step 96q1): the tiles main gives now, each OK written down, and the docs it was asked with.
@@ -777,10 +780,10 @@ describe("Home (RELAY step 96p1, ux-pass W6): the header's buttons", () => {
     expect(plain.home.header).toEqual({ kids: false, viewerSwitch: false });
     const who = await setup({ header: { who: true } });
     expect(count(who)).toBe(7);
-    expect(who.home.header).toEqual({ kids: false, viewerSwitch: true });
+    expect(who.home.header).toEqual({ kids: false, viewerSwitch: true, viewer: VIEWER });
     const kids = await setup({ header: { who: true, kids: true } });
     expect(count(kids)).toBe(6);
-    expect(kids.home.header).toEqual({ kids: true, viewerSwitch: true });
+    expect(kids.home.header).toEqual({ kids: true, viewerSwitch: true, viewer: VIEWER });
     const none = await setup();
     expect(count(none)).toBe(0);
     expect(none.home.header).toBeNull();

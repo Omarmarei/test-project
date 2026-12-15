@@ -226,7 +226,7 @@ describe('the grid guide of the old-engine harness (RELAY step 23e)', () => {
     expect(read('apps/tv/src/live/live-state.ts')).toContain('export const HEADER_GUIDE = 0;');
     // (The live header's buttons are drawn by `HeaderButtons`, shared with Home's header since step 96p1: `on="live"` makes the test id "live-guide".)
     expect(read('apps/tv/src/live/HeaderButtons.tsx')).toContain('<Button label={t(\'guide.open\')} colourKey="green" {...zone.item(HEADER_GUIDE)} testId={`${on}-guide`} />');
-    expect(read('apps/tv/src/live/LiveApp.tsx')).toContain('<HeaderButtons i18n={i18n} zone={header} kids={live.kids} viewerSwitch={live.viewerSwitch} on="live" />');
+    expect(read('apps/tv/src/live/LiveApp.tsx')).toContain('<HeaderButtons i18n={i18n} zone={header} kids={live.kids} viewerSwitch={live.viewerSwitch} viewer={live.viewer} on="live" />');
     expect(read('apps/tv/src/live/live-state.ts')).toContain("neighbours: { start: 'rail', up: 'header' }");
     expect(guideSteps('en', 'tizen').find((s) => s.id === 'guide-header')?.expect).toMatchObject({ zone: 'header', index: 0 });
   });
@@ -323,7 +323,7 @@ describe('the movies screen of the old-engine harness (RELAY step 26b)', () => {
     expect(MOVIES_TEXT.ar).toEqual({ open: AR['movies.open'], all: AR['movies.all'] });
     expect(read('apps/tv/src/live/live-state.ts')).toContain('export const HEADER_MOVIES = 1;');
     expect(read('apps/tv/src/live/HeaderButtons.tsx')).toContain("<Button label={t('movies.open')} {...zone.item(HEADER_MOVIES)} testId={`${on}-movies`} />");
-    expect(read('apps/tv/src/live/LiveApp.tsx')).toContain('<HeaderButtons i18n={i18n} zone={header} kids={live.kids} viewerSwitch={live.viewerSwitch} on="live" />');
+    expect(read('apps/tv/src/live/LiveApp.tsx')).toContain('<HeaderButtons i18n={i18n} zone={header} kids={live.kids} viewerSwitch={live.viewerSwitch} viewer={live.viewer} on="live" />');
     expect(walkSteps('en', '', 'tizen').find((s) => s.id === 'movies-to')?.expect).toMatchObject({ zone: 'header', index: 1 });
   });
 

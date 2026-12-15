@@ -104,6 +104,21 @@
   padding: 0;
 }
 
+/* "Who's watching?" drawn as the viewer watching (step 96u2): the picker's circle, 40 px over the icon's 28 px box. */
+.live__viewer {
+  display: block;
+  width: 40px;
+  height: 40px;
+  margin: -6px;
+  border-radius: 50%;
+  overflow: hidden;
+  color: var(--color-text-on-accent);
+  font-size: var(--font-size-label);
+  line-height: 40px;
+  font-weight: var(--font-weight-bold);
+  text-align: center;
+}
+
 /*
  * A seventh button, "Who's watching?" (step 81c3, an icon too): the buttons 12 px apart and the
  * words' sides 16 px ("Guide"'s green key is a bar under its words since step 96o3: no side kept

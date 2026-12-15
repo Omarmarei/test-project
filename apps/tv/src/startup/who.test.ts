@@ -8,7 +8,7 @@ import { appI18n } from '../i18n';
 import { PIN_SCREEN } from '../parental/parental';
 import type { Who, WhoEngine } from './who';
 import { WHO_SCREEN, WHO_ZONE, createWho } from './who';
-import { WhoView, viewerMark } from './WhoApp';
+import { WhoView } from './WhoApp';
 
 // RELAY step 81c2: "Who's watching?" at the start, when the profile has more than one viewer.
 
@@ -541,15 +541,5 @@ describe('WhoView (RELAY step 81c2)', () => {
     press(s.who, 'RIGHT', 'OK');
     const view = WhoView({ who: s.who, i18n: appI18n('en-US'), item: () => ITEM, focus: { screen: WHO_SCREEN, zone: WHO_ZONE, index: 1 } });
     expect(((view as VNode).props as Props)['data-busy']).toBe('true');
-  });
-});
-
-describe('viewerMark', () => {
-  it("is a name's first letter in capitals (a surrogate pair kept whole), else the place's number", () => {
-    expect(viewerMark('quill', '1')).toBe('Q');
-    expect(viewerMark('نجم', '1')).toBe('ن');
-    const smile = String.fromCodePoint(0x1f600);
-    expect(viewerMark(smile + 'x', '1')).toBe(smile);
-    expect(viewerMark(null, '٣')).toBe('٣');
   });
 });

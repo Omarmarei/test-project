@@ -1090,6 +1090,8 @@ export const ES: Readonly<Record<MessageKey, string>> = {
   'parental.changed': 'Se cambió el PIN.',
   'parental.adultGroups': 'Bloquear grupos para adultos',
   'parental.adultHint': 'Grupos con nombres para adultos, o que su proveedor marca como para adultos',
+  'parental.adults': 'Pedir el PIN para los perfiles de adultos',
+  'parental.adultsHint': 'En cada inicio, para que un niño solo abra un perfil para niños',
   'parental.on': 'Activado',
   'parental.off': 'Desactivado',
   'parental.refused': 'No se pudo cambiar. Inténtelo de nuevo.',
@@ -1325,6 +1327,7 @@ export const ES: Readonly<Record<MessageKey, string>> = {
   'viewers.watching': 'Viendo ahora',
 
   'viewers.intro': 'Cada perfil guarda sus favoritos, sus listas y dónde se quedó. Presione OK en uno para cambiarlo.',
+  'viewers.introPin': 'Los perfiles de adultos piden el PIN en cada inicio. Puede desactivarlo en {parental}.',
   'viewers.full': 'Un televisor guarda hasta {n} perfiles.',
   'viewers.failed': 'Ese cambio no se guardó. Inténtelo de nuevo.',
   'viewers.readFailed': 'No se pudieron leer los perfiles.',

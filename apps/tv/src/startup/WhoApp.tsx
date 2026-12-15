@@ -7,19 +7,13 @@ import type { TvLocale } from '../backup/BackupStartApp';
 import { startLocale } from '../backup/BackupStartApp';
 import type { AppI18n } from '../i18n';
 import { appI18n, loadLanguage } from '../i18n';
+import { viewerMark } from '../live/viewer-badge';
 import { PinPadScreen } from '../parental/PinPad';
 import { PIN_SCREEN } from '../parental/parental';
 import type { Who } from './who';
 import { WHO_ZONE } from './who';
 import '../onboarding/onboarding.css';
 import './who.css';
-
-/** The circle's mark: a named viewer's first letter (a surrogate pair kept whole), else its place's number. */
-export function viewerMark(name: string | null, place: string): string {
-  if (name === null) return place;
-  const first = name.charCodeAt(0);
-  return (first >= 0xd800 && first <= 0xdbff ? name.substring(0, 2) : name.charAt(0)).toUpperCase();
-}
 
 /**
  * "Who's watching?" (RELAY step 81c2): the title and a tile per viewer in a row, each a circle in

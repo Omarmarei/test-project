@@ -156,6 +156,51 @@ describe('Settings › "Viewers" (step 81d1)', () => {
     expect(t.page.screen.value).toBe(t.nav.top);
   });
 
+  it("knows that adults' starts ask the PIN (step 96u2), as each read finds it: a PIN and a kids profile", async () => {
+    const t = setup();
+    expect(t.page.asks.value).toBe(false);
+    t.page.open();
+    await flush();
+    expect(t.page.asks.value).toBe(true);
+    // The kids profile set as adult: the page's next read finds none.
+    t.pick(1);
+    await t.press('actions', 1);
+    await t.press('colours', 5);
+    await t.engine.answer(true, [main, zed]);
+    expect(t.page.asks.value).toBe(false);
+    const bare = setup();
+    bare.engine.pin = false;
+    bare.page.open();
+    await flush();
+    expect(bare.page.asks.value).toBe(false);
+  });
+
+  it('tells of each change that went through (step 96u2), the page closed since too; not of one refused or failed', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const changed = vi.fn();
+    const t = await opened({ changed });
+    const recolour = async (colour: number): Promise<void> => {
+      t.pick(1);
+      await t.press('actions', 1);
+      await t.press('colours', colour);
+    };
+    await recolour(5);
+    expect(changed).not.toHaveBeenCalled();
+    await t.engine.answer(false);
+    expect(changed).not.toHaveBeenCalled();
+    await recolour(6);
+    await t.engine.answer(true);
+    expect(changed).toHaveBeenCalledTimes(1);
+    await recolour(7);
+    t.engine.edits[2]!.answer.reject(new Error('gone'));
+    await flush();
+    expect(changed).toHaveBeenCalledTimes(1);
+    await recolour(4);
+    t.page.dispose();
+    await t.engine.answer(true);
+    expect(changed).toHaveBeenCalledTimes(2);
+  });
+
   it('has no "Add a viewer" row at five viewers', async () => {
     const t = setup();
     t.engine.viewers = [main, zed, kid, { ...zed, id: 'b' }, { ...zed, id: 'c' }];

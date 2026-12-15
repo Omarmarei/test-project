@@ -62,6 +62,7 @@ import { createGate, noticesShownOf, refusalFor } from './gate/gate-state';
 import { LiveApp } from './live/LiveApp';
 import type { FoundChannel, Live } from './live/live-state';
 import { createLive, previewBox } from './live/live-state';
+import { createViewerBadge } from './live/viewer-badge';
 import type { Guide } from './guide/guide-state';
 import { GUIDE_SCREEN, createGuide, guideFromPlayer } from './guide/guide-state';
 import { NOW_SCREEN } from './guide/now-menu';
@@ -679,6 +680,9 @@ function showLive(into: Element, language: Language | null, resume: LastChannel 
   // plain address, and the start asks. So no screen stays on the viewer before, and main reads nothing again.
   const plainStart = (): void => startAgain(plainUrl(location.href));
   const switchViewer = several ? plainStart : undefined;
+  // That button is the viewer watching's circle (step 96u2), read again when a profile changes here or by the sync.
+  const whoWatches = several ? createViewerBadge(dataEngine()) : undefined;
+  if (whoWatches !== undefined) afterPaint(whoWatches.read);
   const live = createLive({
     platform,
     engine: dataEngine(),
@@ -701,6 +705,7 @@ function showLive(into: Element, language: Language | null, resume: LastChannel 
     openRemote: () => openRemote(),
     openHome: () => home.open(),
     switchViewer,
+    viewer: whoWatches?.badge,
     kids,
     // The rail's "Locked groups" / "Lock again" (step 38b).
     lockEntry: () => lockEntry(),
@@ -880,6 +885,7 @@ function showLive(into: Element, language: Language | null, resume: LastChannel 
       search: () => search.open({ kind: 'live' }),
       settings: () => openSettings(),
       switchViewer,
+      viewer: whoWatches?.badge,
       kids,
     },
     more: kids ? undefined : more,
@@ -990,7 +996,7 @@ function showLive(into: Element, language: Language | null, resume: LastChannel 
   const pad = { ask: (done: () => void) => parental.ask(done), choose: (done: () => void) => parental.choose(done), check: (matched: () => void) => pinLoginCheck(matched) };
   // "Set as kids" makes a kids profile anyway: the TV's first PIN set there brings no kids tip (step 96i3).
   const viewersPad = { ask: pad.ask, choose: (done: () => void) => parental.choose(done, true), check: pad.check };
-  const viewersPage = createViewersHost({ nav: live.nav, engine: dataEngine(), platform, several, restart: () => startAgain(chosenUrl(location.href)), pad: viewersPad });
+  const viewersPage = createViewersHost({ nav: live.nav, engine: dataEngine(), platform, several, restart: () => startAgain(chosenUrl(location.href)), pad: viewersPad, changed: () => whoWatches?.read() });
   const remotePage = createRemoteFileHost({
     nav: live.nav,
     session: () => dataEngine().relay(),
@@ -1695,6 +1701,7 @@ function showLive(into: Element, language: Language | null, resume: LastChannel 
         told: (settings) => {
           sourceAdded();
           backup.changed();
+          whoWatches?.read();
           if (settings) {
             void dataEngine().profile().then((profile) => prayer.load(profile));
             void followReminders.run();

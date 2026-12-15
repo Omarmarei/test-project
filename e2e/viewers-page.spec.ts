@@ -12,7 +12,7 @@ import { addXtreamAndWatch, settled, trackErrors } from './onboard';
 import { chips, pad, typePin } from './parental-steps';
 import { pinFields, restartWith } from './profile-edit';
 import { RemoteDriver } from './remote-driver';
-import { openSettings, toSettingsRow } from './settings-rows';
+import { goSettingsRow, openSettings, toSettingsRow } from './settings-rows';
 import { misfits } from './text-fit';
 
 /**
@@ -303,7 +303,10 @@ for (const { locale, tag } of [
       await pageSettled(page, 2);
       await expect(page.getByTestId('viewers-row-1')).toHaveAttribute('data-kind', 'kids');
       expect(await text(page, 'viewers-row-1-line')).toBe(words['viewers.kids']);
-      expect(await text(page, 'viewers-intro')).toBe(words['viewers.intro']);
+      // Adults' starts ask the PIN from now on (step 96u2): the page says it and where it turns off.
+      expect(stripIsolates(await text(page, 'viewers-intro'))).toBe(words['viewers.introPin'].replace('{parental}', words['settings.parental']));
+      expect(await misfits(page)).toEqual([]);
+      await page.screenshot({ path: path.join(SHOTS, `viewers-pin-${tag}.png`), animations: 'disabled' });
     });
 
     await test.step('"Set as adult": the PIN first, then Zed is an adult again', async () => {
@@ -316,6 +319,23 @@ for (const { locale, tag } of [
       await pageSettled(page, 2);
       await expect(page.getByTestId('viewers-row-1')).toHaveAttribute('data-kind', 'adult');
       expect(await text(page, 'viewers-row-1-line')).toBe(words['viewers.adult']);
+      expect(await text(page, 'viewers-intro')).toBe(words['viewers.intro']);
+    });
+
+    await test.step('the viewer watching takes another colour: the header\'s circle follows with no start again (step 96u2)', async () => {
+      const header = page.locator('[data-testid=live-who] [data-testid=header-viewer]');
+      await remote.go('UP', 'viewer-list/rows/0');
+      await remote.go('OK', 'viewer-menu/actions/0');
+      await remote.go('DOWN', 'viewer-menu/actions/1');
+      await remote.go('OK', 'viewer-colour/colours/0');
+      await remote.go(next, 'viewer-colour/colours/1');
+      await remote.go('OK', 'viewer-list/rows/0');
+      await pageSettled(page, 2);
+      await mark(page);
+      await goSettingsRow(remote, 'BACK', 'viewerList');
+      await remote.go('BACK', 'live/header/5');
+      await expect(header).toHaveAttribute('data-viewer-colour', '1');
+      expect(await page.evaluate(() => (window as { marked?: boolean }).marked)).toBe(true);
     });
 
     expect(errors).toEqual([]);

@@ -1051,6 +1051,8 @@ export const FR: Readonly<Record<MessageKey, string>> = {
   'parental.changed': 'NIP modifié.',
   'parental.adultGroups': 'Verrouiller les groupes adultes',
   'parental.adultHint': 'Les groupes au nom pour adultes, ou que votre fournisseur marque comme tels',
+  'parental.adults': 'Demander le NIP pour les profils adultes',
+  'parental.adultsHint': "À chaque démarrage, pour qu'un enfant n'ouvre qu'un profil enfant",
   'parental.on': 'Activé',
   'parental.off': 'Désactivé',
   'parental.refused': 'Impossible de le modifier. Réessayez.',
@@ -1286,6 +1288,7 @@ export const FR: Readonly<Record<MessageKey, string>> = {
   'viewers.watching': 'Regarde maintenant',
 
   'viewers.intro': 'Chaque profil a ses propres favoris, listes et points de reprise. Appuyez sur OK pour en modifier un.',
+  'viewers.introPin': 'Les profils adultes demandent le NIP à chaque démarrage. Cela se désactive dans {parental}.',
   'viewers.full': "Une télé peut garder jusqu'à {n} profils.",
   'viewers.failed': "Cette modification n'a pas été enregistrée. Réessayez.",
   'viewers.readFailed': 'Impossible de lire les profils.',

@@ -107,7 +107,7 @@ export function HomeScreen({ home, i18n, binding, focus, clock }: Props) {
           {i18n.time(new Date(clock))}
         </p>
         {/* The live header's buttons (step 96p1), "Live TV" where "Home" sits. */}
-        {header !== null && <HeaderButtons i18n={i18n} zone={buttons} kids={header.kids} viewerSwitch={header.viewerSwitch} on="home" />}
+        {header !== null && <HeaderButtons i18n={i18n} zone={buttons} kids={header.kids} viewerSwitch={header.viewerSwitch} viewer={header.viewer} on="home" />}
       </header>
 
       {status === 'loading' && (

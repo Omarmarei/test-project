@@ -9,6 +9,7 @@ import type { Details, DetailsEngine, DetailsFollow, DetailsReminders } from '..
 import { createDetails } from '../guide/programme-details';
 import type { Timers } from '../live/live-state';
 import { HEADER_HOME, HEADER_MOVIES, HEADER_SEARCH, HEADER_SERIES, HEADER_SETTINGS, KEY_BATCH, LIVE, whoAt } from '../live/live-state';
+import type { ViewerBadge } from '../live/viewer-badge';
 import type { MovieShares } from '../movies/movie-progress';
 import { CONTINUE_MAX } from '../movies/movies-state';
 import { POSTER_TIERS, PosterLoader } from '../movies/posters';
@@ -188,6 +189,8 @@ export interface HomeHeader {
   settings(): void;
   /** "Who's watching?": without it the header has no such button. */
   readonly switchViewer?: () => void;
+  /** The viewer watching (step 96u2), drawn on that button. */
+  readonly viewer?: ReadonlySignal<ViewerBadge | null>;
   /** A kids viewer watches: no "Settings". */
   readonly kids?: boolean;
 }
@@ -235,7 +238,7 @@ export interface Home {
   /** A programme's details over Home (step 68e2; `null` without `coming`). */
   readonly details: Details | null;
   /** The header's buttons (step 96p1; `null`: none): which of them it has. */
-  readonly header: { readonly kids: boolean; readonly viewerSwitch: boolean } | null;
+  readonly header: { readonly kids: boolean; readonly viewerSwitch: boolean; readonly viewer: ReadonlySignal<ViewerBadge | null> | undefined } | null;
   /** The poster tile `index` of `shelf` draws (`undefined`: none, its title on the tile's background). */
   poster(shelf: ShelfId, index: number): string | undefined;
   /**
@@ -823,7 +826,7 @@ export function createHome(options: HomeOptions): Home {
       return lists.more[i] ?? null;
     },
     details,
-    header: header === undefined ? null : { kids: header.kids === true, viewerSwitch: header.switchViewer !== undefined },
+    header: header === undefined ? null : { kids: header.kids === true, viewerSwitch: header.switchViewer !== undefined, viewer: header.viewer },
     poster(shelf: ShelfId, i: number): string | undefined {
       const item = itemAt(shelf, i);
       return item === null ? undefined : posters.src(item.logo);

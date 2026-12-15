@@ -5,6 +5,7 @@ import type { ItemBinding } from '@lablo/ui';
 import { describe, expect, it } from 'vitest';
 import { appI18n } from '../i18n';
 import type { LockRow, PageStatus, ParentalPage, ParentalRow } from './parental-page';
+import type { ParentalShown } from './ParentalPage';
 import { LockItem, ParentalView, lockLine, parentalText } from './ParentalPage';
 import { SettingsView, itemText } from './SettingsScreen';
 import type { SettingsItem } from './settings-state';
@@ -43,13 +44,14 @@ const ar = appI18n('ar-SA');
 const idle: ItemBinding = { state: 'idle', onHover: () => undefined, onPress: () => undefined };
 const focused: ItemBinding = { state: 'focused', onHover: () => undefined, onPress: () => undefined };
 
-function page(patch: { rows?: ParentalRow[]; status?: PageStatus; pin?: boolean | null; adult?: boolean | null; failed?: boolean; changedPin?: boolean }): ParentalPage {
+function page(patch: { rows?: ParentalRow[]; status?: PageStatus; pin?: boolean | null; adult?: boolean | null; adults?: boolean | null; failed?: 'adult' | 'adults' | 'group'; changedPin?: boolean }): ParentalPage {
   return {
     rows: signal(patch.rows ?? ['change', 'adult', 'groups']),
     status: signal(patch.status ?? 'ready'),
     pin: signal(patch.pin === undefined ? true : patch.pin),
     adult: signal(patch.adult === undefined ? true : patch.adult),
-    failed: signal(patch.failed ?? false),
+    adults: signal(patch.adults === undefined ? true : patch.adults),
+    failed: signal(patch.failed ?? null),
     changedPin: signal(patch.changedPin ?? false),
   } as unknown as ParentalPage;
 }
@@ -139,20 +141,39 @@ describe("the settings list's window (RELAY step 38c1)", () => {
 
 describe('"Parental control" as drawn (RELAY step 38c1)', () => {
   it('writes each row: the PIN, "Lock adult groups" with its value, "Locked groups"', () => {
-    const state = { adult: true, failed: false, changedPin: false };
+    const state: ParentalShown = { adult: true, adults: true, failed: null, changedPin: false };
     expect(parentalText(en.t, 'change', state)).toEqual({ name: 'Change the PIN', value: '', hint: 'Your PIN opens locked groups and this page', warn: false });
     expect(parentalText(en.t, 'change', { ...state, changedPin: true }).hint).toBe('PIN changed.');
     expect(parentalText(en.t, 'adult', state)).toEqual({ name: 'Lock adult groups', value: 'On', hint: 'Groups with adult names, or that your provider marks as adult', warn: false });
     expect(parentalText(en.t, 'adult', { ...state, adult: false }).value).toBe('Off');
     expect(parentalText(en.t, 'adult', { ...state, adult: null }).value).toBe('');
-    expect(parentalText(en.t, 'adult', { ...state, failed: true })).toMatchObject({ hint: "Couldn't change it. Try again.", warn: true });
+    expect(parentalText(en.t, 'adult', { ...state, failed: 'adult' })).toMatchObject({ hint: "Couldn't change it. Try again.", warn: true });
     expect(parentalText(en.t, 'groups', state)).toEqual({ name: 'Locked groups', value: '', hint: 'Lock or open any group', warn: false });
     expect(parentalText(ar.t, 'adult', state)).toMatchObject({ name: 'إقفال مجموعات البالغين', value: 'مفعّل' });
     expect(parentalText(ar.t, 'adult', { ...state, adult: false }).value).toBe('متوقف');
   });
 
+  it('writes "Ask the PIN for adult profiles" (step 96u2) with its own value, and a refusal on the switch refused only', () => {
+    const state: ParentalShown = { adult: false, adults: true, failed: null, changedPin: false };
+    expect(parentalText(en.t, 'adults', state)).toEqual({ name: 'Ask the PIN for adult profiles', value: 'On', hint: 'At each start, so a child can only open a kids profile', warn: false });
+    expect(parentalText(en.t, 'adults', { ...state, adult: true, adults: false }).value).toBe('Off');
+    expect(parentalText(en.t, 'adults', { ...state, adults: null }).value).toBe('');
+    expect(parentalText(ar.t, 'adults', state)).toMatchObject({ name: 'طلب الرمز السري لملفات البالغين', value: 'مفعّل' });
+    const said = { hint: "Couldn't change it. Try again.", warn: true };
+    expect(parentalText(en.t, 'adults', { ...state, failed: 'adults' })).toMatchObject(said);
+    expect(parentalText(en.t, 'adult', { ...state, failed: 'adults' }).warn).toBe(false);
+    expect(parentalText(en.t, 'adults', { ...state, failed: 'adult' }).warn).toBe(false);
+    expect([parentalText(en.t, 'adult', { ...state, failed: 'group' }).warn, parentalText(en.t, 'adults', { ...state, failed: 'group' }).warn]).toEqual([false, false]);
+    // Drawn: the row's own value, chevrons and end.
+    const root = ParentalView({ i18n: en, page: page({ rows: ['change', 'adult', 'adults', 'groups', 'forgot'], adult: true, adults: false }), item: (i) => (i === 2 ? focused : idle) });
+    expect(propsOf(byTestId(root, 'parental-adults')[0])['data-value']).toBe('false');
+    expect(propsOf(byTestId(root, 'parental-adult')[0])['data-value']).toBe('true');
+    expect(textOf(byTestId(root, 'parental-adults-value')[0])).toBe('Off');
+    expect(propsOf(byTestId(root, 'parental-adults-value-back')[0])['class']).toBe('settings__step settings__step--back is-end');
+  });
+
   it('writes "Set a PIN" and "Forgot your PIN?" (step 38c2), in both languages', () => {
-    const state = { adult: true, failed: false, changedPin: false };
+    const state: ParentalShown = { adult: true, adults: true, failed: null, changedPin: false };
     expect(parentalText(en.t, 'set', state)).toEqual({ name: 'Set a PIN', value: '', hint: "Keeps locked groups out of sight. An adult confirms it with a source's login", warn: false });
     expect(parentalText(en.t, 'forgot', state)).toEqual({ name: 'Forgot your PIN?', value: '', hint: "Set a new one with one of your sources' logins", warn: false });
     expect(parentalText(ar.t, 'set', state)).toMatchObject({ name: 'تعيين رمز سري' });
@@ -171,7 +192,7 @@ describe('"Parental control" as drawn (RELAY step 38c1)', () => {
 
   it('draws the rows with their bindings, the value beside its name, the warning in its colour', () => {
     const bindings = [idle, focused, idle];
-    const root = ParentalView({ i18n: en, page: page({ failed: true, adult: false }), item: (i) => bindings[i]! });
+    const root = ParentalView({ i18n: en, page: page({ failed: 'adult', adult: false }), item: (i) => bindings[i]! });
     expect(propsOf(byTestId(root, 'parental')[0])).toMatchObject({ 'data-status': 'ready', 'data-pin': 'true' });
     expect(textOf(byTestId(root, 'parental-change')[0])).toBe('Change the PINYour PIN opens locked groups and this page');
     const adult = byTestId(root, 'parental-adult')[0]!;

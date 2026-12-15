@@ -7,12 +7,15 @@ import { P, U, listen, mock } from '../apps/mock-provider/test/helpers';
 import { stripIsolates } from '../packages/core/src/bidi';
 import { AR } from '../apps/tv/src/i18n/ar';
 import { ENGLISH } from '../apps/tv/src/i18n/english';
+import { ES } from '../apps/tv/src/i18n/es';
+import { FR } from '../apps/tv/src/i18n/fr';
 import { catalog, rows } from './live-rows';
 import { addXtreamAndWatch, settled, trackErrors } from './onboard';
 import { chips, pad, setHidden, toLastEntry, typePin, untranslated } from './parental-steps';
 import { pinFields, restartWith } from './profile-edit';
 import { RemoteDriver } from './remote-driver';
-import { SETTINGS_FIRST, SETTINGS_SHOWN, fromSettingsRow, settingsRow, toSettingsRow } from './settings-rows';
+import { SETTINGS_FIRST, SETTINGS_SHOWN, fromSettingsRow, goSettingsRow, settingsRow, toSettingsRow } from './settings-rows';
+import { misfits } from './text-fit';
 
 /**
  * Settings › "Parental control" (RELAY step 38c1) on the mock's panel, a PIN written to the
@@ -25,7 +28,8 @@ import { SETTINGS_FIRST, SETTINGS_SHOWN, fromSettingsRow, settingsRow, toSetting
  * typed differently, then twice alike, and the new PIN opening the locked groups; a channel locked
  * from the info bar's pencil in a locked session (the player closes, the channel out of sight);
  * Settings › "Channels" leaving it out while locked, listing it as locked once unlocked, and
- * "Unlock channel" asking the PIN. In en-XA: the pages, the pad's modes and the menu show only
+ * "Unlock channel" asking the PIN. "Ask the PIN for adult profiles" (step 96u2), there only with a
+ * kids profile, turned off and on again, and what the next start asks then. In en-XA: the pages, the pad's modes and the menu show only
  * our strings.
  */
 const SHOTS = path.resolve(import.meta.dirname, '../artifacts/screenshots');
@@ -310,6 +314,115 @@ for (const { locale, tag } of [
     expect(errors).toEqual([]);
   });
 }
+
+/** The main viewer and a kids one. */
+const HOUSEHOLD = [
+  { id: 'main', name: 'Quill', colour: 0, kind: 'adult' },
+  { id: 'kid', name: 'Pip', colour: 3, kind: 'kids', kids: { lists: [], groups: [] } },
+];
+
+for (const { locale, tag } of [
+  { locale: 'en-US', tag: 'en' },
+  { locale: 'ar-SA', tag: 'ar' },
+] as const) {
+  const ar = tag === 'ar';
+  const words = ar ? AR : ENGLISH;
+  const next = ar ? 'LEFT' : 'RIGHT';
+
+  test(`turns "Ask the PIN for adult profiles" off with the PIN: the next start asks none (${locale}, step 96u2)`, async ({ page }) => {
+    test.setTimeout(180_000);
+    const errors = trackErrors(page);
+    const remote = new RemoteDriver(page);
+    const live = await addXtreamAndWatch(remote, { host, username: U, password: P }, `locale=${locale}`);
+    await settled(live);
+    const screen = page.getByTestId('settings-screen');
+    const row = page.getByTestId('parental-adults');
+
+    await test.step('with no kids profile there is no such switch', async () => {
+      await restartWith(page, { parental: pinFields(PIN) }, `/?locale=${locale}`);
+      await remote.expectFocus('live/channels/0', 20_000);
+      await openParental(remote, next);
+      await expect(page.getByTestId('parental-adult')).toHaveCount(1);
+      await expect(row).toHaveCount(0);
+    });
+
+    await test.step('with one, the start as the adult asks the PIN; the switch is on, under "Lock adult groups"', async () => {
+      await restartWith(page, { viewers: HOUSEHOLD }, `/?locale=${locale}`);
+      await remote.expectFocus('who/viewers/0', 20_000);
+      await remote.go('OK', 'pin/pad/0');
+      await typePin(remote, PIN);
+      await remote.expectFocus('live/channels/0', 20_000);
+      await settled(live);
+      await openParental(remote, next);
+      await remote.go('DOWN', 'parental/rows/1');
+      await remote.go('DOWN', 'parental/rows/2');
+      await expect(row).toHaveAttribute('data-state', 'focused');
+      await expect(row).toHaveAttribute('data-value', 'true');
+      expect(await text(page, 'parental-adults-value')).toBe(words['parental.on']);
+      expect(await text(page, 'parental-adults-hint')).toBe(words['parental.adultsHint']);
+      await shoot(page, `parental-adults-${tag}`);
+    });
+
+    await test.step('off towards "Off", the PIN asked first; the next start as the adult asks nothing', async () => {
+      await remote.go(ar ? 'RIGHT' : 'LEFT', 'pin/pad/0');
+      await typePin(remote, PIN);
+      await remote.expectFocus('parental/rows/2');
+      await expect(row).toHaveAttribute('data-value', 'false');
+      await expect(page.getByTestId('parental-adult')).toHaveAttribute('data-value', 'true');
+      await settled(screen);
+      await page.goto(`/?locale=${locale}`);
+      await remote.expectFocus('who/viewers/0', 20_000);
+      await remote.press('OK');
+      await remote.expectFocus('live/channels/0', 20_000);
+      await settled(live);
+    });
+
+    await test.step('on again: the start asks again', async () => {
+      await openParental(remote, next);
+      await remote.go('DOWN', 'parental/rows/1');
+      await remote.go('DOWN', 'parental/rows/2');
+      await expect(row).toHaveAttribute('data-value', 'false');
+      await remote.go('OK', 'pin/pad/0');
+      await typePin(remote, PIN);
+      await expect(row).toHaveAttribute('data-value', 'true');
+      await settled(screen);
+      await page.goto(`/?locale=${locale}`);
+      await remote.expectFocus('who/viewers/0', 20_000);
+      await remote.go('OK', 'pin/pad/0');
+    });
+
+    expect(errors).toEqual([]);
+  });
+}
+
+// (One start per language, "Larger text" on: text-fit.spec.ts walks these pages with no kids profile.)
+test('fits the switch and the line on Profiles in every language with "Larger text" (step 96u2)', async ({ page }) => {
+  test.setTimeout(240_000);
+  const remote = new RemoteDriver(page);
+  const live = await addXtreamAndWatch(remote, { host, username: U, password: P }, 'locale=en-US');
+  await settled(live);
+  for (const [locale, words] of [['en-US', ENGLISH], ['ar-SA', AR], ['fr-CA', FR], ['es-US', ES]] as const) {
+    const tag = locale.slice(0, 2);
+    // (An adult's own start again, so no PIN at the picker.)
+    const fields = { onboarding: { language: tag, disclaimerAt: 1, consent: true }, viewers: HOUSEHOLD, parental: pinFields(PIN), player: { options: { largeText: 'on' } } };
+    await restartWith(page, fields, `/?chosen=1&locale=${locale}`);
+    await remote.expectFocus('who/viewers/0', 20_000);
+    await remote.press('OK');
+    await remote.expectFocus('live/channels/0', 20_000);
+    await settled(live);
+    await openParental(remote, tag === 'ar' ? 'LEFT' : 'RIGHT');
+    expect(await text(page, 'parental-adults')).toContain(words['parental.adults']);
+    expect(await misfits(page), locale).toEqual([]);
+    await shoot(page, `parental-adults-large-${tag}`);
+    await goSettingsRow(remote, 'BACK', 'parental');
+    await fromSettingsRow(remote, 'parental', 'viewerList');
+    await remote.go('OK', 'viewer-list/rows/0');
+    await expect(page.getByTestId('viewers')).toHaveAttribute('data-status', 'ready');
+    expect(await text(page, 'viewers-intro')).toBe(words['viewers.introPin'].replace('{parental}', words['settings.parental']));
+    expect(await misfits(page), locale).toEqual([]);
+    await shoot(page, `viewers-pin-large-${tag}`);
+  }
+});
 
 test('shows only our strings, bracketed, on "Parental control", the pad\'s new modes and "Locked groups" (en-XA)', async ({ page }) => {
   test.setTimeout(150_000);
