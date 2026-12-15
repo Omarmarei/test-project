@@ -11,7 +11,7 @@
 export const EN_REMOTE = {
   // The phone remote's screen (RELAY step 78a1). The phone page calls the feature "Phone remote" too (apps/web).
   'remote.title': 'Phone remote',
-  'remote.what': 'Your phone becomes a remote for this TV.',
+  'remote.what': 'Your phone becomes a remote and keyboard for this TV.',
   'remote.joining': 'Your phone is connecting…',
   'remote.reconnecting': "Can't reach the phone remote's service. Still trying…",
   'remote.private': 'Only your phone and this TV can read what they send each other.',

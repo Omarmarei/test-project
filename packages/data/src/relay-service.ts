@@ -510,7 +510,7 @@ export class RelayService {
     return helperList(readHelpers(await this.storedHelpers()));
   }
 
-  /** Forgets the trusted phone `id` (Settings › Trusted phones): false when there is none. Rejects when `kv` can't be written. */
+  /** Forgets the trusted phone `id` (Settings › Family helpers): false when there is none. Rejects when `kv` can't be written. */
   async forgetHelper(id: string): Promise<boolean> {
     const db = await this.openDb();
     try {

@@ -349,3 +349,39 @@ describe('Settings › "Player" as drawn (RELAY step 38d3)', () => {
     expect(textOf(byTestId(PlayerSettingsView({ i18n: en, page: live, item: () => idle }), 'player-settings-sleep-value')[0])).toBe('Off');
   });
 });
+
+describe("the focused row's chevrons (RELAY step 96s, ux-pass G3)", () => {
+  /** A value's two chevrons, as their classes past `settings__step` (`null`: none drawn). */
+  const steps = (root: unknown, value: string): Array<string | null> =>
+    ['back', 'on'].map((side) => {
+      const step = byTestId(root, `${value}-${side}`)[0];
+      return step === undefined ? null : String(propsOf(step)['class']).replace(/^settings__step /, '').replace('settings__step--', '');
+    });
+
+  it('are on each side of the value LEFT and RIGHT step, the one towards an end dimmed; the other rows have none', () => {
+    const draw = (patch: Partial<PlayerShown>) => PlayerSettingsView({ i18n: en, page: page({ ...START, ...patch }), item: (i) => (i === 1 ? focused : idle) });
+    expect(steps(draw({}), 'player-settings-subtitles-value')).toEqual(['back is-end', 'on']);
+    expect(steps(draw({ subtitles: 'en' }), 'player-settings-subtitles-value')).toEqual(['back', 'on']);
+    expect(steps(draw({ subtitles: 'es' }), 'player-settings-subtitles-value')).toEqual(['back', 'on is-end']);
+    const root = draw({});
+    for (const row of ['audio', 'size', 'picture', 'clock', 'still', 'sleep']) expect([row, ...steps(root, `player-settings-${row}-value`)]).toEqual([row, null, null]);
+    // Outside the value's own text, in a room every row keeps.
+    expect(textOf(byTestId(root, 'player-settings-subtitles-value')[0])).toBe('Off');
+    expect(walk(root).filter((v) => propsOf(v)['class'] === 'settings__choice')).toHaveLength(7);
+  });
+
+  it("follow the modes this TV's picture has", () => {
+    // ("Zoom" is the last one here; with every mode, "Stretch" comes after it.)
+    const root = PlayerSettingsView({ i18n: en, page: page({ ...START, picture: 'zoom' }, ['fit', 'zoom']), item: (i) => (i === 3 ? focused : idle) });
+    expect(steps(root, 'player-settings-picture-value')).toEqual(['back', 'on is-end']);
+  });
+
+  it('are on "Accessibility"\'s and "Appearance"\'s rows too, and not on the row that opens "Accessibility"', () => {
+    const access = PlayerAccessView({ i18n: en, page: page(START), item: (i) => (i === 1 ? focused : idle) });
+    expect(steps(access, 'player-settings-captionColor-value')).toEqual(['back is-end', 'on']);
+    const look = AppearanceView({ i18n: en, page: page({ ...START, largeText: true }), item: (i) => (i === 1 ? focused : idle) });
+    expect(steps(look, 'player-settings-largeText-value')).toEqual(['back', 'on is-end']);
+    const link = PlayerSettingsView({ i18n: en, page: page(START), item: () => focused, top: 4 });
+    expect(walk(byTestId(link, 'player-settings-access')[0]).filter((v) => String(propsOf(v)['class']).indexOf('settings__step') === 0)).toEqual([]);
+  });
+});

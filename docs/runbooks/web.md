@@ -827,7 +827,7 @@ step 79e2"). Its wire recorder and the relay's record are step 78i's, shared in 
   stay with a name and "Allow" keeps it; the app starts again; on `/h` three connects, since a room
   lives 30 s here: the lineup (a new list, a renamed channel) and "Larger text"; an Xtream add and an
   M3U add (each ends `pin`: the first panel's 18+ group is locked and the TV has no PIN); then the TV
-  removes the phone from Settings › "Trusted phones" while it is connected.
+  removes the phone from Settings › "Family helpers" while it is connected.
 - **What is searched:** step 78i's places, plus `/h`'s own requests to the relay (its room opens and
   knocks) and the TV's requests to the relay. The secrets: the helper's name; the three sources'
   servers, logins, passwords, link and names; the list's name, the new channel name, the channels'

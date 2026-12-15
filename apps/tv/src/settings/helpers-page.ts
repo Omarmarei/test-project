@@ -5,7 +5,7 @@ import type { Navigator, Screen, ZoneSpec } from '@lablo/ui';
 import { GROUPS_VISIBLE } from './groups-state';
 
 /**
- * Settings › "Trusted phones" (RELAY step 79a2, ADR-017 "The family helper"): the phones this TV
+ * Settings › "Family helpers" (RELAY step 79a2, ADR-017 "The family helper"; "Trusted phones" until step 96s): the phones this TV
  * keeps as helpers (step 79a1's record, which a relay worker of its own reads for each call),
  * pushed on the live navigator from the settings screen.
  *
@@ -13,8 +13,10 @@ import { GROUPS_VISIBLE } from './groups-state';
  *           (step 79b3b); the newest first; OK opens the dialog)
  *   remove  (`HELPER_REMOVE`: "Remove ‹name›?", "Remove", focused, and "Cancel")
  *
- * - **The rows** are read at each opening (`helpers()`); a read that fails says so. With none, the
- *   line under the header says how a phone asks.
+ * - **The rows** are read at each opening (`helpers()`); a read that fails says so.
+ * - **With none** (step 96s, ux-pass G4) the page says how a phone asks, over a button of its own
+ *   zone (`actions`, focused) that opens "Phone remote" over the page. Back from any screen over
+ *   it, the rows are read again: the phone may have been kept there.
  * - **Remove** forgets the phone (`forgetHelper(id)`; one already gone is no failure), then the
  *   rows are read again and the focus stays where it was, clamped. One that fails keeps the rows
  *   and says so under the header until the next removal or opening. The dialog closes at once;
@@ -28,6 +30,8 @@ export const HELPERS_SCREEN = 'helpers';
 export const HELPER_REMOVE = 'helper-remove';
 /** The screens the page puts on the live navigator. */
 export const HELPER_SCREENS: readonly string[] = [HELPERS_SCREEN, HELPER_REMOVE];
+/** The empty page's button's zone (step 96s). */
+export const HELPERS_LEAD = 'actions';
 /** The dialog's buttons. */
 export const HELPER_REMOVE_BUTTON = 0;
 export const HELPER_CANCEL_BUTTON = 1;
@@ -49,6 +53,8 @@ export interface HelpersPage {
   readonly rows: ReadonlySignal<readonly HelperListItem[]>;
   /** The phone OK's dialog is about (`null`: no dialog). */
   readonly menu: ReadonlySignal<HelperListItem | null>;
+  /** The empty page's button shows: "Open Phone remote" (step 96s). */
+  readonly lead: ReadonlySignal<boolean>;
   /** The last removal failed. */
   readonly removeFailed: ReadonlySignal<boolean>;
   /** The ids of the phones connected now (the engine's). */
@@ -60,11 +66,13 @@ export interface HelpersPage {
   dispose(): void;
 }
 
-export function createHelpersPage(nav: Navigator, engine: HelpersEngine): HelpersPage {
+/** `remote`: opens "Phone remote" (main's); without it the empty page has no button. */
+export function createHelpersPage(nav: Navigator, engine: HelpersEngine, remote?: { open(): void }): HelpersPage {
   const screen = signal<Screen | null>(null);
   const status = signal<HelpersStatus>('loading');
   const rows = signal<readonly HelperListItem[]>([]);
   const menu = signal<HelperListItem | null>(null);
+  const lead = signal(false);
   const removeFailed = signal(false);
   const pending = signal(0);
   let disposed = false;
@@ -73,26 +81,45 @@ export function createHelpersPage(nav: Navigator, engine: HelpersEngine): Helper
 
   const zone = (count: number): ZoneSpec => ({ kind: 'list', id: 'rows', axis: 'vertical', count, visible: GROUPS_VISIBLE });
 
+  const leadZone = (shown: boolean): ZoneSpec => ({ kind: 'list', id: HELPERS_LEAD, axis: 'horizontal', count: shown ? 1 : 0 });
+
   const settle = (): void => {
     pending.value -= 1;
   };
 
-  /** Reads the phones for opening `mine`; the zone follows. */
+  /** The phones read: the zones follow, and the focus when the empty page's button comes or goes. */
+  const show = (list: readonly HelperListItem[]): void => {
+    rows.value = list;
+    status.value = 'ready';
+    // (A read for a closed page never gets here.)
+    const shown = screen.peek()!;
+    const leads = list.length === 0 && remote !== undefined;
+    shown.update(zone(list.length));
+    shown.update(leadZone(leads));
+    if (leads === lead.peek()) return;
+    lead.value = leads;
+    shown.focus(leads ? HELPERS_LEAD : 'rows', 0);
+  };
+
+  /** Reads the phones for opening `mine`. */
   const read = (mine: number): void => {
     pending.value += 1;
     engine.helpers().then(
       (list) => {
         settle();
-        if (mine !== opening) return;
-        rows.value = list;
-        status.value = 'ready';
-        screen.peek()?.update(zone(list.length));
+        if (mine === opening) show(list);
       },
       (error: unknown) => {
         settle();
         if (mine !== opening) return;
         console.warn('The trusted phones could not be read', error);
         status.value = 'failed';
+        // What an earlier read showed is off the screen now: no row or button left to press.
+        const shown = screen.peek()!;
+        rows.value = [];
+        lead.value = false;
+        shown.update(zone(0));
+        shown.update(leadZone(false));
       },
     );
   };
@@ -148,11 +175,23 @@ export function createHelpersPage(nav: Navigator, engine: HelpersEngine): Helper
     });
   };
 
+  /** A screen of another's went over the page ("Phone remote", step 96s). */
+  let left = false;
+  const stopFollowing = nav.subscribe((focus) => {
+    if (screen.peek() === null) return;
+    if (HELPER_SCREENS.indexOf(focus.screen) === -1) left = true;
+    else if (left) {
+      left = false;
+      read(opening);
+    }
+  });
+
   return {
     screen,
     status,
     rows,
     menu,
+    lead,
     removeFailed,
     connected: engine.connected,
     pending,
@@ -161,11 +200,13 @@ export function createHelpersPage(nav: Navigator, engine: HelpersEngine): Helper
       opening += 1;
       rows.value = [];
       status.value = 'loading';
+      lead.value = false;
+      left = false;
       removeFailed.value = false;
       screen.value = nav.push({
         id: HELPERS_SCREEN,
-        zones: [zone(0)],
-        onSelect: (focus) => openMenu(focus.index),
+        zones: [zone(0), leadZone(false)],
+        onSelect: (focus) => (focus.zone === HELPERS_LEAD ? remote?.open() : openMenu(focus.index)),
         onIntent: (intent) => {
           if (intent !== 'BACK') return false;
           close();
@@ -176,6 +217,7 @@ export function createHelpersPage(nav: Navigator, engine: HelpersEngine): Helper
     },
     dispose(): void {
       disposed = true;
+      stopFollowing();
       opening += 1;
     },
   };

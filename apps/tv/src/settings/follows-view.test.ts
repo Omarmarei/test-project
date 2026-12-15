@@ -53,8 +53,8 @@ const ROW: FollowRow = { match: { key: 'k1', start: at(3, 21), end: at(3, 21) + 
 
 describe('Settings › "My teams" as drawn (RELAY step 68d1)', () => {
   it('names the Settings row in both languages', () => {
-    expect(itemText(en.t, 'follows')).toEqual({ name: 'My teams', hint: 'The programmes to come whose titles hold your words' });
-    expect(itemText(ar.t, 'follows')).toEqual({ name: 'فرقي', hint: 'البرامج القادمة التي تحمل عناوينها كلماتك' });
+    expect(itemText(en.t, 'follows')).toEqual({ name: 'My teams', hint: 'Follow a team or show, and get reminders' });
+    expect(itemText(ar.t, 'follows')).toEqual({ name: 'فرقي', hint: 'تابع فريقًا أو برنامجًا، واحصل على تذكيرات' });
   });
 
   it('names a day "Today", "Tomorrow", else as the details write it', () => {

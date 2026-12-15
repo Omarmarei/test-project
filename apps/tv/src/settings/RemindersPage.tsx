@@ -2,9 +2,10 @@ import type { ComponentChildren } from 'preact';
 import type { Focus, FocusBinding, ItemBinding } from '@lablo/ui';
 import { Button, Dialog, Spinner, VirtualList, useZone } from '@lablo/ui';
 import type { AppI18n } from '../i18n';
+import { emptyPage } from './empty-page';
 import { GROUPS } from './groups-state';
 import type { ReminderRow, RemindersPage, RemindersStatus } from './reminders-page';
-import { REMINDER_CANCEL, REMINDER_MENU, REMINDER_REMOVE } from './reminders-page';
+import { REMINDERS_LEAD, REMINDER_CANCEL, REMINDER_MENU, REMINDER_REMOVE } from './reminders-page';
 
 /**
  * Settings › "Reminders" (RELAY step 68b2): a header, a line under it, then a row per reminder
@@ -80,9 +81,14 @@ function ReminderMenuDialog({ i18n, binding, row }: { i18n: AppI18n; binding: Fo
   return <ReminderMenuView i18n={i18n} row={row} item={zone.item} />;
 }
 
-/** The page as drawn: the line under the header says what to do, or that there are none; a spinner while reading; the list with rows. */
-export function RemindersView({ i18n, status, count, list, dialog }: { i18n: AppI18n; status: RemindersStatus; count: number; list: ComponentChildren; dialog: ComponentChildren }) {
+/**
+ * The page as drawn: the line under the header says what to do; a spinner while reading; the list
+ * with rows. With none, that they are none and how to set one, in the page's middle, over the way
+ * to the guide (`lead`, step 96s: its button's binding, `null` without one).
+ */
+export function RemindersView({ i18n, status, count, lead, list, dialog }: { i18n: AppI18n; status: RemindersStatus; count: number; lead: ItemBinding | null; list: ComponentChildren; dialog: ComponentChildren }) {
   const { t } = i18n;
+  const none = status === 'ready' && count === 0;
   return (
     <div class="settings__page" data-testid="reminders" data-status={status} data-count={count}>
       <header class="settings__header">
@@ -90,9 +96,13 @@ export function RemindersView({ i18n, status, count, list, dialog }: { i18n: App
           {t('reminders.title')}
         </h1>
       </header>
-      <p class="guides__intro" data-testid="reminders-intro">
-        {status === 'ready' && count === 0 ? t('reminders.none') : t('reminders.intro')}
-      </p>
+      {none ? (
+        emptyPage('reminders', t('reminders.none'), t('reminders.openGuide'), lead)
+      ) : (
+        <p class="guides__intro" data-testid="reminders-intro">
+          {t('reminders.intro')}
+        </p>
+      )}
       {status !== 'ready' && (
         <div class="settings__message" data-testid={`reminders-${status}`}>
           {status === 'loading' ? <Spinner size="l" /> : <p class="settings__text">{t('reminders.failedRead')}</p>}
@@ -111,11 +121,13 @@ export function RemindersPageScreen({ i18n, binding, focus, page }: { i18n: AppI
   const rows = page.rows.value;
   const menu = page.menu.value;
   const count = status === 'ready' ? rows.length : 0;
+  const lead = useZone(binding, screen, REMINDERS_LEAD);
   return (
     <RemindersView
       i18n={i18n}
       status={status}
       count={count}
+      lead={page.lead.value ? lead.item(0) : null}
       list={
         count === 0 ? null : (
           <VirtualList

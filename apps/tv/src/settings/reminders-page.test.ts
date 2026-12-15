@@ -9,7 +9,7 @@ import { createNavigator } from '@lablo/ui';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { KEY_BATCH } from '../live/live-state';
 import { GROUPS_VISIBLE } from './groups-state';
-import type { RemindersEngine, RemindersHost } from './reminders-page';
+import type { RemindersEngine, RemindersGuide, RemindersHost } from './reminders-page';
 import { REMINDER_CANCEL, REMINDER_MENU, REMINDER_REMOVE, REMINDER_SCREENS, REMINDERS_SCREEN, createRemindersPage, reminderRows } from './reminders-page';
 
 /**
@@ -104,7 +104,7 @@ const flush = async (): Promise<void> => {
   for (let i = 0; i < 30; i += 1) await Promise.resolve();
 };
 
-function setup(list: readonly Reminder[] = [r('b', 1_060, 1_120), r('a', 1_030, 1_090), r('c', 1_030, 1_060)], engine = new FakeEngine()) {
+function setup(list: readonly Reminder[] = [r('b', 1_060, 1_120), r('a', 1_030, 1_090), r('c', 1_030, 1_060)], engine = new FakeEngine(), guide?: RemindersGuide) {
   const nav = createNavigator({
     root: { id: 'settings', zones: [{ kind: 'list', id: 'items', axis: 'vertical', count: 6 }] },
     rootBack: 'exit-dialog',
@@ -113,7 +113,7 @@ function setup(list: readonly Reminder[] = [r('b', 1_060, 1_120), r('a', 1_030, 
     now: () => 0,
   });
   const store = host(list);
-  const page = createRemindersPage({ nav, engine, reminders: store, clock: () => NOW });
+  const page = createRemindersPage({ nav, engine, reminders: store, clock: () => NOW, ...(guide === undefined ? {} : { guide }) });
   const at = (): string => {
     const f = nav.snapshot();
     return `${f.screen} · ${f.zone} ${f.index}`;
@@ -451,5 +451,78 @@ describe('Settings › "Reminders": the page (RELAY step 68b2)', () => {
     } finally {
       ITEMS.b = kept;
     }
+  });
+});
+
+describe('with no reminder, the way to the guide (RELAY step 96s, ux-pass G4)', () => {
+  it('has a button, focused (nothing to read: the page is ready at once): OK closes the page, then opens the guide', async () => {
+    const under: string[] = [];
+    const guide = { ready: vi.fn(() => true), open: vi.fn(() => void under.push(t.nav.top.id)) };
+    const t = setup([], new FakeEngine(), guide);
+    expect(t.page.lead.value).toBe(false);
+    t.page.open();
+    expect([t.page.status.value, t.page.lead.value]).toEqual(['ready', true]);
+    await flush();
+    expect(t.at()).toBe(`${REMINDERS_SCREEN} · actions 0`);
+    expect(guide.open).not.toHaveBeenCalled();
+    await t.press('OK');
+    // Settings is on top again by then: `open` closes it.
+    expect(under).toEqual(['settings']);
+    expect(t.page.screen.value).toBeNull();
+    // The next opening has it too, and can have none: the guide is asked each time.
+    t.page.open();
+    await flush();
+    expect(t.at()).toBe(`${REMINDERS_SCREEN} · actions 0`);
+    await t.press('BACK');
+    guide.ready.mockReturnValue(false);
+    t.page.open();
+    await flush();
+    expect(t.page.lead.value).toBe(false);
+  });
+
+  it('has none without a guide to open, while the guide can’t open, with a reminder, and when the read failed', async () => {
+    const none = setup([]);
+    none.page.open();
+    await flush();
+    expect([none.page.status.value, none.page.lead.value]).toEqual(['ready', false]);
+    const early = setup([], new FakeEngine(), { ready: () => false, open: vi.fn() });
+    early.page.open();
+    await flush();
+    expect(early.page.lead.value).toBe(false);
+    await early.press('OK');
+    expect(early.nav.top.id).toBe(REMINDERS_SCREEN);
+    const some = setup(undefined, new FakeEngine(), { ready: () => true, open: vi.fn() });
+    some.page.open();
+    await flush();
+    expect(some.page.lead.value).toBe(false);
+    expect(some.at()).toBe(`${REMINDERS_SCREEN} · rows 0`);
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const engine = new FakeEngine();
+    engine.failRead = true;
+    const failed = setup([r('a', 1_030, 1_090)], engine, { ready: () => true, open: vi.fn() });
+    failed.page.open();
+    await flush();
+    failed.store.list.value = [];
+    await flush();
+    expect([failed.page.status.value, failed.page.lead.value]).toEqual(['failed', false]);
+  });
+
+  it('takes the focus when the last reminder goes, and gives it to the rows when one comes', async () => {
+    const t = setup([r('a', 1_030, 1_090)], new FakeEngine(), { ready: () => true, open: vi.fn() });
+    t.page.open();
+    await flush();
+    await t.press('OK');
+    expect(t.nav.top.id).toBe(REMINDER_MENU);
+    await t.press('OK');
+    expect(t.store.removed).toEqual(['a@1030']);
+    expect(t.at()).toBe(`${REMINDERS_SCREEN} · actions 0`);
+    expect(t.page.lead.value).toBe(true);
+    t.store.list.value = [r('a', 1_040, 1_090)];
+    await flush();
+    expect(t.page.lead.value).toBe(false);
+    expect(t.at()).toBe(`${REMINDERS_SCREEN} · rows 0`);
+    // The button is gone from the keys too.
+    await t.press('DOWN', 'OK');
+    expect(t.nav.top.id).toBe(REMINDER_MENU);
   });
 });

@@ -102,7 +102,7 @@ import { misfits } from './text-fit';
  * `busy` while it waits. OK on "Allow" (no parental PIN) has the relay worker keep the phone (the
  * first run of relay.worker.ts's `openDb`) and answer `trusted` with the TV's helper key and
  * `tizen` (the dev browser); BACK refuses. A new room's phone fills the list to 8, and a ninth gets
- * `full` with no question. Settings › "Trusted phones" lists them newest first; its dialog's Cancel
+ * `full` with no question. Settings › "Family helpers" lists them newest first; its dialog's Cancel
  * keeps one and Remove forgets it, down to none. The question's card fits at both sizes by
  * `html[data-large-text]`; the page's rows and dialog by the real "Larger text" (rows scale).
  *
@@ -200,7 +200,7 @@ const PAD_ALERT = notice('pad', {
 });
 
 /** The latency harness's taps, and the loose gate on each median (this PC's timings swing 3×). */
-/** "Trusted phones"' tip (step 96i3): shown once a phone was taken and the screen it was taken on closed. */
+/** "Family helpers"' tip (step 96i3): shown once a phone was taken and the screen it was taken on closed. */
 const HELPER_TIP = 'helper-after-remote';
 
 const LATENCY_TAPS = 20;
@@ -1062,8 +1062,8 @@ for (const { locale, tag, n } of [
           await expect(pad.locator('[data-key="OK"]')).toBeEnabled();
           await tap('BACK');
           await remote.expectFocus(settingsRow('remote'));
-          // The phone taken and its screen closed: "Trusted phones"' tip (step 96i3), answered from the phone. "Show me"
-          // opens Trusted phones in a Settings of its own, over this one: Back to its row, Back again to this one's.
+          // The phone taken and its screen closed: "Family helpers"' tip (step 96i3), answered from the phone. "Show me"
+          // opens Family helpers in a Settings of its own, over this one: Back to its row, Back again to this one's.
           await expect.poll(() => shownAlert(page).then((shown) => shown.id), { timeout: 15_000 }).toBe(`tip-${HELPER_TIP}`);
           expect(await shownAlert(page)).toEqual({
             id: `tip-${HELPER_TIP}`,
@@ -1326,7 +1326,7 @@ for (const { locale, tag, n } of [
   { locale: 'en-US', tag: 'en', n: 1 },
   { locale: 'ar-SA', tag: 'ar', n: 2 },
 ] as const) {
-  test(`the helper's question (step 79a2): a phone's "trust" allowed on the TV, refused, the ninth full; Settings › "Trusted phones" lists and removes them (${locale})`, async ({ page }) => {
+  test(`the helper's question (step 79a2): a phone's "trust" allowed on the TV, refused, the ninth full; Settings › "Family helpers" lists and removes them (${locale})`, async ({ page }) => {
     test.setTimeout(240_000);
     const words = tag === 'ar' ? AR : ENGLISH;
     const next = tag === 'ar' ? 'LEFT' : 'RIGHT';
@@ -1448,7 +1448,7 @@ for (const { locale, tag, n } of [
           }
           expect(await ask(phone.relay, helperName(9))).toEqual(acked('full'));
           expect((await shownAlert(page)).id).toBe('');
-          // The phone goes; Back closes the remote screen, and the phones taken bring "Trusted phones"' tip (step 96i3).
+          // The phone goes; Back closes the remote screen, and the phones taken bring "Family helpers"' tip (step 96i3).
           phone.relay.close();
           await expect(screen).toHaveAttribute('data-phone', 'left');
           await remote.go('BACK', settingsRow('remote'));
@@ -1456,7 +1456,7 @@ for (const { locale, tag, n } of [
           await remote.expectFocus(settingsRow('remote'));
         });
 
-        await test.step('Settings › "Trusted phones": the 8 newest first; Cancel keeps one, Remove forgets it', async () => {
+        await test.step('Settings › "Family helpers": the 8 newest first; Cancel keeps one, Remove forgets it', async () => {
           await fromSettingsRow(remote, 'remote', 'helpers');
           await expect(page.getByTestId('settings-helpers')).toContainText(words['settings.helpers']);
           await remote.go('OK', 'helpers/rows/0');
@@ -1499,6 +1499,8 @@ for (const { locale, tag, n } of [
           for (let left = 6; left >= 0; left -= 1) await removeFirst(left);
           await expect(page.getByTestId('helpers-intro')).toHaveText(words['helpers.none']);
           await expect(page.getByTestId('helpers-list')).toHaveCount(0);
+          await remote.expectFocus('helpers/actions/0');
+          await expect(page.getByTestId('helpers-lead')).toHaveText(words['helpers.openRemote']);
           await lookBoth('empty');
           await remote.go('BACK', settingsRow('helpers'));
         });
@@ -1511,6 +1513,57 @@ for (const { locale, tag, n } of [
     expect(errors).toEqual([]);
   });
 }
+
+test('"Family helpers" with none (step 79a2, button of step 96s): its button opens "Phone remote" over the page; a phone kept there is a row on Back, and no tip leads to the page it is on', async ({ page }) => {
+  test.setTimeout(120_000);
+  const errors = trackErrors(page);
+  const remote = new RemoteDriver(page);
+  await routeRooms(page, `2001:db8:96a5:${SEED.toString(16)}::1`);
+  const screen: Locator = page.getByTestId('remote');
+  const helpers = page.getByTestId('helpers');
+  let phone: PhoneRelay | null = null;
+  try {
+    await withFront(async (front) => {
+      await settled(await addXtreamAndWatch(remote, { host, username: U, password: P }, `locale=en-US&api=${encodeURIComponent(front.origin)}`));
+      await openSettings(remote, 'RIGHT');
+      await toSettingsRow(remote, 'helpers');
+      await remote.go('OK', 'helpers/actions/0');
+      await expect(page.getByTestId('helpers-intro')).toHaveText(ENGLISH['helpers.none']);
+
+      // Looked at and closed with no phone: the page as it was.
+      await remote.press('OK');
+      await expect(screen).toHaveAttribute('data-up', 'true', { timeout: 15_000 });
+      await remote.go('BACK', 'helpers/actions/0');
+      await expect(helpers).toHaveAttribute('data-status', 'ready');
+
+      await remote.press('OK');
+      await expect(screen).toHaveAttribute('data-up', 'true', { timeout: 15_000 });
+      const paired = await nodePhone((await screen.getAttribute('data-link'))!, 'en');
+      phone = paired.relay;
+      await expect(screen).toHaveAttribute('data-view', 'paired');
+      const asked = phone.request({ k: 'trust', key: helperKey(), name: "Mum's phone" });
+      await expectShown(page, 'phone-trust');
+      await remote.press('OK');
+      expect(await asked).toMatchObject({ ok: true, answer: { k: 'trusted' } });
+      await expectShown(page, '');
+      phone.close();
+      await expect(screen).toHaveAttribute('data-phone', 'left');
+      await remote.go('BACK', 'helpers/rows/0');
+      await expect(helpers).toHaveAttribute('data-count', '1');
+      await expect(page.getByTestId('helpers-row-0-name')).toHaveText("Mum's phone");
+      await expect(page.getByTestId('helpers-lead')).toHaveCount(0);
+      // The tip that leads here is written as known, and never shown.
+      await expect.poll(async () => (await tipsShown(page)) ?? []).toContain(HELPER_TIP);
+      expect((await shownAlert(page)).id).toBe('');
+      await remote.go('BACK', settingsRow('helpers'));
+      await page.waitForTimeout(500);
+      expect((await shownAlert(page)).id).toBe('');
+    });
+  } finally {
+    (phone as PhoneRelay | null)?.close();
+  }
+  expect(errors).toEqual([]);
+});
 
 for (const { locale, tag, n } of [
   { locale: 'en-US', tag: 'en', n: 1 },
@@ -1678,7 +1731,7 @@ test('the helper listener (step 79b3a): "Allow" opens the TV\'s door; a helper\'
         await taken(helperPhone(tvKey), door);
       });
 
-      await test.step('Settings › "Trusted phones": removing the phone says bye to its session, and closes the door', async () => {
+      await test.step('Settings › "Family helpers": removing the phone says bye to its session, and closes the door', async () => {
         const phone = helperPhone(tvKey);
         await taken(phone, door);
         await openSettings(remote, 'RIGHT');
@@ -1704,7 +1757,7 @@ test('the helper listener (step 79b3a): "Allow" opens the TV\'s door; a helper\'
  * Step 79b3b, what the TV shows of its helpers: two phones kept through the QR's "Allow" (the second
  * with a name of the most characters a phone may give), a reload, then each knocks from its own
  * /64. The first knock loads remote.js quietly for the mark; the mark keeps a line per helper over
- * every screen, and Settings › "Trusted phones" says "Connected now" on their rows. A removal ends
+ * every screen, and Settings › "Family helpers" says "Connected now" on their rows. A removal ends
  * its line while the other stays, and the removed phone's next knock is refused.
  */
 for (const { locale, tag, n } of [
@@ -1786,7 +1839,7 @@ for (const { locale, tag, n } of [
       if (tag === 'ar') expect(placed.left).toBeLessThan(placed.width / 2);
       else expect(placed.right).toBeGreaterThan(placed.width / 2);
     };
-    /** Row `i` of "Trusted phones": its name, whether it says "Connected now". */
+    /** Row `i` of "Family helpers": its name, whether it says "Connected now". */
     const expectRow = async (i: number, name: string, connected: boolean): Promise<void> => {
       await expect(page.getByTestId(`helpers-row-${i}-name`)).toHaveText(name);
       await expect(page.getByTestId(`helpers-row-${i}`)).toHaveAttribute('data-connected', String(connected));
@@ -1854,7 +1907,7 @@ for (const { locale, tag, n } of [
           await lookMark('two');
         });
 
-        await test.step('Settings › "Trusted phones": "Connected now" on both rows, the mark over the settings', async () => {
+        await test.step('Settings › "Family helpers": "Connected now" on both rows, the mark over the settings', async () => {
           await openSettings(remote, next);
           await toSettingsRow(remote, 'helpers');
           await remote.go('OK', 'helpers/rows/0');
@@ -2147,7 +2200,7 @@ for (const { locale, tag, n } of [
 
         await test.step('the TV removes this phone (Gran keeps its door open): Connect → removed, with Forget this TV', async () => {
           await remote.go('BACK', settingsRow('remote'));
-          // The phones taken on the remote screen: "Trusted phones"' tip once it closed (step 96i3).
+          // The phones taken on the remote screen: "Family helpers"' tip once it closed (step 96i3).
           await answerTip(page, HELPER_TIP, () => remote.press('BACK'));
           await remote.expectFocus(settingsRow('remote'));
           await fromSettingsRow(remote, 'remote', 'helpers');

@@ -17,7 +17,7 @@ import type { HelpersEngine } from '../settings/helpers-page';
  *   itself, so a TV with no helper (`none`), or one whose record can't be read (`failed`), ends that
  *   worker at once and opens no socket. With a listener sitting at the door, the record is read
  *   again (`helpersChanged`), so a phone just allowed is known before it knocks.
- * - `changed()`: Settings › Trusted phones removed a phone (`linkedHelpers`). The listener reads
+ * - `changed()`: Settings › "Family helpers" removed a phone (`linkedHelpers`). The listener reads
  *   the record again and ends a removed phone's session with a bye; with no phone left (false) the
  *   listener ends.
  * - A call that comes while `listen` is still answering waits for it: then the record is read
@@ -165,7 +165,7 @@ export function createHelperLink(options: HelperLinkOptions): HelperLink {
 }
 
 /**
- * Settings › Trusted phones' engine (step 79b3a): the data engine's calls, each removal told to
+ * Settings › "Family helpers"' engine (step 79b3a): the data engine's calls, each removal told to
  * the link, and the ids of the phones the link has connected now (step 79b3b: "Connected now").
  */
 export function linkedHelpers(engine: Pick<HelpersEngine, 'helpers' | 'forgetHelper'>, link: Pick<HelperLink, 'changed' | 'connected'>): HelpersEngine {

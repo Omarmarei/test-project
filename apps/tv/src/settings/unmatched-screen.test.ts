@@ -204,7 +204,7 @@ describe('"Channels without a guide" as drawn (step 24c)', () => {
     const follows = { pending: signal(2048), editor: { editing: signal<string | null>(null) } };
     const withFollows = { ...settings, follows } as unknown as Settings;
     expect((SettingsScreen({ settings: withFollows, i18n: t.i18n, binding: t.binding, focus: t.nav.snapshot() }).props as Props)['data-pending']).toBe(4095);
-    // And "Trusted phones"' reads and removals (step 79a2).
+    // And "Family helpers"' reads and removals (step 79a2).
     const withHelpers = { ...settings, helpers: { pending: signal(4096) } } as unknown as Settings;
     expect((SettingsScreen({ settings: withHelpers, i18n: t.i18n, binding: t.binding, focus: t.nav.snapshot() }).props as Props)['data-pending']).toBe(6143);
     follows.editor.editing.value = 'follow-text-input';

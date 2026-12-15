@@ -26,7 +26,8 @@ import { misfits } from './text-fit';
  *   loses it;
  * - a jump to a minute before the removed one's start: no alert (the removal reached main's alert
  *   clock); a jump to a minute before the other's: its alert, which BACK dismisses;
- * - the page again: "You have no reminders…", no list.
+ * - the page again: "You have no reminders…", no list, and "Open the guide", from the live list
+ *   and from Home (step 96s).
  * Each look fits its boxes (the text-fit check; both sizes in text-fit.spec.ts).
  */
 const SHOTS = path.resolve(import.meta.dirname, '../artifacts/screenshots');
@@ -45,8 +46,8 @@ test.afterAll(async () => {
 });
 
 const SAYS = {
-  en: { title: 'Reminders', none: 'You have no reminders. In the guide, open a programme to come and choose "Remind me".', remove: 'Remove reminder', cancel: 'Cancel' },
-  ar: { title: 'التذكيرات', none: 'ليس لديك أي تذكير. افتح في الدليل برنامجًا قادمًا واختر «ذكّرني».', remove: 'حذف التذكير', cancel: 'إلغاء' },
+  en: { title: 'Reminders', none: 'You have no reminders. In the guide, open a programme to come and choose "Remind me".', remove: 'Remove reminder', cancel: 'Cancel', openGuide: 'Open the guide' },
+  ar: { title: 'التذكيرات', none: 'ليس لديك أي تذكير. افتح في الدليل برنامجًا قادمًا واختر «ذكّرني».', remove: 'حذف التذكير', cancel: 'إلغاء', openGuide: 'افتح الدليل' },
 } as const;
 
 function readGrid(page: Page): Promise<Grid> {
@@ -190,16 +191,45 @@ for (const { locale, tag } of [
       await expect.poll(() => stored(page)).toEqual([]);
     });
 
-    await test.step('the page again: none, and no list', async () => {
+    await test.step('the page again: none, no list, and the way to the guide (step 96s)', async () => {
       await toPage();
       await expect(reminders).toHaveAttribute('data-count', '0');
       await expect(page.getByTestId('reminders-intro')).toHaveText(says.none);
       await expect(page.getByTestId('reminders-list')).toHaveCount(0);
-      // (An empty zone focuses nothing.)
-      await remote.expectFocus('reminders/rows/-1');
+      await expect(page.getByTestId('reminders-lead')).toHaveText(says.openGuide);
+      await remote.expectFocus('reminders/actions/0');
       expect(await misfits(page)).toEqual([]);
       await page.screenshot({ path: path.join(SHOTS, `reminders-none-${tag}.png`), animations: 'disabled' });
       await remote.go('BACK', settingsRow('reminders'));
+      // OK: Settings closes and the guide opens on the list's channel; Back from it is the live list's.
+      await remote.go('OK', 'reminders/actions/0');
+      await remote.go('OK', 'guide/grid/0');
+      await settled(page.getByTestId('guide-screen'));
+      await expect(page.getByTestId('settings-screen')).toHaveCount(0);
+      await remote.go('BACK', 'live/channels/0');
+    });
+
+    await test.step('the same from Home: Home closes too, and the guide opens on the live list', async () => {
+      const before = tag === 'ar' ? 'RIGHT' : 'LEFT';
+      // (The header's own last button, "Settings".)
+      await remote.go('UP', 'live/header/5');
+      await remote.go(before, 'live/header/4');
+      await remote.go(before, 'live/header/3');
+      await remote.press('OK');
+      await expect(page.getByTestId('home-screen')).toHaveAttribute('data-status', 'ready', { timeout: 10_000 });
+      await settled(page.getByTestId('home-screen'));
+      await remote.go('UP', 'home/header/0');
+      for (let i = 1; i <= 5; i += 1) await remote.go(next, `home/header/${i}`);
+      await remote.go('OK', 'settings/items/0');
+      await toSettingsRow(remote, 'reminders');
+      await remote.go('OK', 'reminders/actions/0');
+      await remote.go('OK', 'guide/grid/0');
+      await settled(page.getByTestId('guide-screen'));
+      await expect(page.getByTestId('home-screen')).toHaveCount(0);
+      await expect(page.getByTestId('settings-screen')).toHaveCount(0);
+      await remote.press('BACK');
+      await expect(page.getByTestId('guide-screen')).toHaveCount(0);
+      await expect(page.getByTestId('live')).toBeVisible();
     });
     expect(errors).toEqual([]);
   });

@@ -6,6 +6,8 @@ import type { AppI18n } from '../i18n';
 import type { BackupBusy, BackupNotice, BackupPage, BackupQuestion } from './backup-state';
 import { codeGroups } from '../backup/code-groups';
 import { BACKUP_CONFIRM, CONFIRM_NO, CONFIRM_YES, HELD_REPLACE, HELD_RESTORE, SWITCH_BACKUP, SWITCH_LOGINS, showsHeld, switchRows } from './backup-state';
+import { switchEnds } from './player-settings';
+import { steppedValue } from './stepped-value';
 
 /**
  * Settings' backup page (RELAY step 32d2b, `backup-state.ts`): the switch row and its line, while
@@ -128,9 +130,7 @@ export function BackupView({
           >
             <div class="backup__top">
               <span class="settings__name">{t('backup.switch')}</span>
-              <span class="backup__value" data-testid="backup-value">
-                {info.on ? t('backup.on') : t('backup.off')}
-              </span>
+              {steppedValue(info.on ? t('backup.on') : t('backup.off'), 'backup-value', busy === null ? switchEnds(info.on) : null, backupItem)}
             </div>
             <span class="settings__hint" data-testid="backup-line">
               {switchLine(i18n, info, page.last.value, busy)}
@@ -148,9 +148,7 @@ export function BackupView({
             >
               <div class="backup__top">
                 <span class="settings__name">{t('backup.logins')}</span>
-                <span class="backup__value" data-testid="backup-logins-value">
-                  {logins ? t('backup.on') : t('backup.off')}
-                </span>
+                {steppedValue(logins ? t('backup.on') : t('backup.off'), 'backup-logins-value', busy === null ? switchEnds(logins) : null, loginsItem)}
               </div>
               <span class="settings__hint" data-testid="backup-logins-line">
                 {loginsLine(t, logins, busy)}

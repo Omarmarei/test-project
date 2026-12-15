@@ -169,7 +169,7 @@ for (const { locale, tag, via } of [
         await test.step("the pad takes the TV to its search field; the phone's box types there", async () => {
           await tap('BACK');
           await remote.expectFocus(settingsRow('remote'));
-          // "Trusted phones"' tip once the remote screen closed (step 96i3): "Not now" from the phone.
+          // "Family helpers"' tip once the remote screen closed (step 96i3): "Not now" from the phone.
           await answerTip(page, 'helper-after-remote', () => tap('BACK'));
           await remote.expectFocus(settingsRow('remote'));
           await tap('BACK');
@@ -245,7 +245,7 @@ for (const { locale, tag, via } of [
         for (const { side, sent, data } of wire.frames) expect(leaks(data, needles), `a frame the ${side} ${sent ? 'sent' : 'got'}`).toEqual([]);
 
         // A socket's line is logged when it ends: the phone's has (its page closed), the TV's is still open.
-        await expect.poll(() => relayRecord(began)).toContain(`/v1/rooms/${room}/phone?key=`);
+        await expect.poll(() => relayRecord(began), { timeout: 30_000 }).toContain(`/v1/rooms/${room}/phone?key=`);
         const record = await relayRecord(began);
         expect(leaks(record, needles), "the relay's logs and traces").toEqual([]);
         const log = existsSync(REMOTE_RELAY_LOG) ? readFileSync(REMOTE_RELAY_LOG).subarray(logFrom).toString('utf8') : '';

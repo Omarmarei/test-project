@@ -26,6 +26,9 @@ import { GROUPS_VISIBLE } from './groups-state';
  * - **OK on a row:** a dialog ("Remove reminder", focused, and "Cancel"). Remove goes through the
  *   store (main's list at once, then the profile), so the alert clock and the guide's details
  *   follow. A dialog whose reminder went meanwhile removes nothing more; it closes either way.
+ * - **With none** (step 96s, ux-pass G4) the page leads on: a button of its own zone (`actions`,
+ *   focused) opens the guide, where a reminder is set. Without `guide`, or while the guide can't
+ *   open (no channel in the list), the line alone. The focus goes to the rows when one comes in.
  * - `pending` counts the reads in flight: 0 means the page is settled (e2e).
  */
 
@@ -34,6 +37,8 @@ export const REMINDERS_SCREEN = 'reminders';
 export const REMINDER_MENU = 'reminder-menu';
 /** The screens the page puts on the live navigator. */
 export const REMINDER_SCREENS: readonly string[] = [REMINDERS_SCREEN, REMINDER_MENU];
+/** The empty page's button's zone (step 96s). */
+export const REMINDERS_LEAD = 'actions';
 /** The dialog's buttons. */
 export const REMINDER_REMOVE = 0;
 export const REMINDER_CANCEL = 1;
@@ -54,6 +59,14 @@ export interface RemindersHost {
   remove(key: ContentKey, start: number): boolean;
 }
 
+/** The way to the guide from the empty page (step 96s). */
+export interface RemindersGuide {
+  /** The guide can open: the live list is in, with a channel. */
+  ready(): boolean;
+  /** Closes Settings (the page has closed) and opens the guide. */
+  open(): void;
+}
+
 /** A row: the reminder and its channel's name, as the worker gives it. */
 export interface ReminderRow {
   readonly reminder: Reminder;
@@ -64,6 +77,8 @@ export interface RemindersPageOptions {
   readonly nav: Navigator;
   readonly engine: RemindersEngine;
   readonly reminders: RemindersHost;
+  /** The empty page's way to the guide (step 96s); without it, no button. */
+  readonly guide?: RemindersGuide;
   /** The wall clock (ms). Default `Date.now`. */
   readonly clock?: () => number;
 }
@@ -75,6 +90,8 @@ export interface RemindersPage {
   readonly rows: ReadonlySignal<readonly ReminderRow[]>;
   /** The row OK's dialog is about (`null`: no dialog). */
   readonly menu: ReadonlySignal<ReminderRow | null>;
+  /** The empty page's button shows: "Open the guide" (step 96s). */
+  readonly lead: ReadonlySignal<boolean>;
   /** Reads in flight: 0 means settled (e2e). */
   readonly pending: ReadonlySignal<number>;
   /** Opens the page and reads the channels' names. */
@@ -100,6 +117,7 @@ export function createRemindersPage(options: RemindersPageOptions): RemindersPag
   const status = signal<RemindersStatus>('loading');
   const rows = signal<readonly ReminderRow[]>([]);
   const menu = signal<ReminderRow | null>(null);
+  const lead = signal(false);
   const pending = signal(0);
   let disposed = false;
   /** Bumps when the page closes or is disposed: a read for an earlier opening is dropped. */
@@ -112,11 +130,20 @@ export function createRemindersPage(options: RemindersPageOptions): RemindersPag
 
   const zone = (count: number): ZoneSpec => ({ kind: 'list', id: 'rows', axis: 'vertical', count, visible: GROUPS_VISIBLE });
 
-  /** The rows again from main's list and the names; the zone follows. */
+  const leadZone = (shown: boolean): ZoneSpec => ({ kind: 'list', id: REMINDERS_LEAD, axis: 'horizontal', count: shown ? 1 : 0 });
+
+  /** The rows again from main's list and the names; the zones follow, and the focus when the empty page's button comes or goes. */
   const show = (list: readonly Reminder[]): void => {
     const next = reminderRows(list, names, clock());
     rows.value = next;
-    screen.peek()?.update(zone(next.length));
+    const shown = screen.peek();
+    if (shown === null) return;
+    const leads = next.length === 0 && status.peek() === 'ready' && options.guide !== undefined && options.guide.ready();
+    shown.update(zone(next.length));
+    shown.update(leadZone(leads));
+    if (leads === lead.peek()) return;
+    lead.value = leads;
+    shown.focus(leads ? REMINDERS_LEAD : 'rows', 0);
   };
 
   /** Reads the names of `keys` for opening `mine`; `first`: the opening's own read, whose failure says so. */
@@ -199,16 +226,25 @@ export function createRemindersPage(options: RemindersPageOptions): RemindersPag
     status,
     rows,
     menu,
+    lead,
     pending,
     open(): void {
       if (disposed) return;
       names = new Map();
       asked = new Set();
       status.value = 'loading';
+      lead.value = false;
       screen.value = nav.push({
         id: REMINDERS_SCREEN,
-        zones: [zone(0)],
-        onSelect: (focus) => openMenu(focus.index),
+        zones: [zone(0), leadZone(false)],
+        onSelect: (focus) => {
+          if (focus.zone !== REMINDERS_LEAD) {
+            openMenu(focus.index);
+            return;
+          }
+          close();
+          options.guide?.open();
+        },
         onIntent: (intent) => {
           if (intent !== 'BACK') return false;
           close();

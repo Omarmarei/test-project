@@ -98,14 +98,14 @@ describe("the settings list's window (RELAY step 38c1)", () => {
     expect(headingIds(middle)).toEqual(['settings-section-family', 'settings-section-extras']);
     expect(more(middle)).toEqual(['settings-more-up', 'settings-more-down']);
     expect(textOf(byTestId(middle, 'settings-viewers')[0])).toBe("Who's watching?Switch to another profile. Lablo starts again.");
-    expect(textOf(byTestId(middle, 'settings-viewerList')[0])).toBe('ProfilesAdd a profile, or change a name or a colour');
+    expect(textOf(byTestId(middle, 'settings-viewerList')[0])).toBe('ProfilesFamily members, and a kids profile');
     const extras = SettingsView({ i18n: en, list, item: () => idle, telemetry: null, top: 10 });
     expect(rowIds(extras)).toEqual(['settings-reminders', 'settings-follows', 'settings-prayer', 'settings-remote', 'settings-helpers', 'settings-help']);
     expect(textOf(byTestId(first, 'settings-appearance')[0])).toBe('AppearanceTheme, larger text, density, logos and channel view');
-    expect(textOf(byTestId(extras, 'settings-remote')[0])).toBe('Phone remoteUse your phone as a remote for this TV');
-    expect(textOf(byTestId(extras, 'settings-helpers')[0])).toBe('Trusted phonesPhones that can help with Lablo on this TV from anywhere');
-    expect(textOf(byTestId(last, 'settings-licence')[0])).toBe('LicenceYour trial or licence, and the TVs on it');
-    expect(textOf(byTestId(last, 'settings-connection')[0])).toBe('Check the connectionIs it the app or your provider?');
+    expect(textOf(byTestId(extras, 'settings-remote')[0])).toBe('Phone remoteA remote and keyboard on your phone');
+    expect(textOf(byTestId(extras, 'settings-helpers')[0])).toBe('Family helpersLet family fix this TV from their phone');
+    expect(textOf(byTestId(last, 'settings-licence')[0])).toBe('LicenceYour trial or licence, your TVs, and keeping them in sync');
+    expect(textOf(byTestId(last, 'settings-connection')[0])).toBe('Check the connectionIs it the app or your provider? And your internet speed');
     expect(textOf(byTestId(extras, 'settings-help')[0])).toBe("HelpWhat Lablo can do, the remote's keys, error codes and support");
     expect(textOf(byTestId(last, 'settings-about')[0])).toBe('About LabloThe version, the terms of use and the privacy policy');
   });
@@ -132,7 +132,7 @@ describe("the settings list's window (RELAY step 38c1)", () => {
   it('names the row in Arabic', () => {
     expect(itemText(ar.t, 'parental')).toEqual({ name: 'الرقابة الأبوية', hint: 'رمزك السري، والمجموعات والقنوات التي يقفلها' });
     expect(itemText(ar.t, 'player')).toEqual({ name: 'المشغّل', hint: 'اللغات، وشكل الترجمة، والصورة وشريط المعلومات والساعة ومؤقّت النوم والتخزين المؤقت' });
-    expect(itemText(ar.t, 'connection')).toEqual({ name: 'فحص الاتصال', hint: 'هل المشكلة في التطبيق أم لدى مزوّد الخدمة؟' });
+    expect(itemText(ar.t, 'connection')).toEqual({ name: 'فحص الاتصال', hint: 'هل المشكلة في التطبيق أم لدى مزوّد الخدمة؟ وسرعة الإنترنت لديك' });
     expect(itemText(ar.t, 'help')).toEqual({ name: 'المساعدة', hint: 'ما يقدّمه لابلو وأزرار جهاز التحكم ورموز الأخطاء والدعم' });
   });
 });
@@ -157,6 +157,16 @@ describe('"Parental control" as drawn (RELAY step 38c1)', () => {
     expect(parentalText(en.t, 'forgot', state)).toEqual({ name: 'Forgot your PIN?', value: '', hint: "Set a new one with one of your sources' logins", warn: false });
     expect(parentalText(ar.t, 'set', state)).toMatchObject({ name: 'تعيين رمز سري' });
     expect(parentalText(ar.t, 'forgot', state)).toMatchObject({ name: 'هل نسيت رمزك السري؟' });
+  });
+
+  it('gives the focused "Lock adult groups" a chevron on each side of its value, the one towards its end dimmed (step 96s)', () => {
+    const steps = (adult: boolean, at: number): unknown[] => {
+      const root = ParentalView({ i18n: en, page: page({ adult }), item: (i) => (i === at ? focused : idle) });
+      return ['back', 'on'].map((side) => propsOf(byTestId(root, `parental-adult-value-${side}`)[0])['class']);
+    };
+    expect(steps(true, 1)).toEqual(['settings__step settings__step--back', 'settings__step settings__step--on is-end']);
+    expect(steps(false, 1)).toEqual(['settings__step settings__step--back is-end', 'settings__step settings__step--on']);
+    expect(steps(true, 0)).toEqual([undefined, undefined]);
   });
 
   it('draws the rows with their bindings, the value beside its name, the warning in its colour', () => {

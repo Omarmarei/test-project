@@ -2,7 +2,7 @@
  * The settings screen's rows by id, in sections (RELAY step 96d, G1): "Channels" (the sources,
  * their guides, the groups and channels), "Watching" (the player, "Appearance" and the language),
  * "Family" (the profiles, "Who's watching?" under them, and parental control), "Extras" (the
- * reminders, "My teams", "Prayer times", "Phone remote" and "Trusted phones"), "Help and support"
+ * reminders, "My teams", "Prayer times", "Phone remote" and "Family helpers"), "Help and support"
  * (Help, "Check the connection" and the report to support) and "This TV" (the backup, the usage
  * reports, "Licence" and "About Lablo"). Rows that hide ("Licence" where the lock is off, "Who's
  * watching?" with one viewer, a row whose page the app doesn't give) leave their section's place.

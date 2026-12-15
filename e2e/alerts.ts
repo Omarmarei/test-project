@@ -108,7 +108,7 @@ export function tipsShown(page: Page): Promise<string[] | null> {
 
 /**
  * Waits for tip `id`'s card (step 96i2), answers it "Not now" by `back` (the TV's BACK, or a phone's) and waits for it
- * to go. A phone taken shows "Trusted phones"' tip once the screen it was taken on closes (step 96i3).
+ * to go. A phone taken shows "Family helpers"' tip once the screen it was taken on closes (step 96i3).
  */
 export async function answerTip(page: Page, id: string, back: () => Promise<void>): Promise<void> {
   await expect.poll(async () => (await shownAlert(page)).id, { message: `tip ${id}'s card should show`, timeout: 15_000 }).toBe(`tip-${id}`);

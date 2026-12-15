@@ -384,6 +384,38 @@ describe('"Lock adult groups" (RELAY step 38c1)', () => {
     expect(t.at()).toBe(`${PARENTAL_SCREEN} · rows 1`);
   });
 
+  it('goes to its other value by LEFT or RIGHT too (step 96s): Off by LEFT, On by RIGHT, the PIN asked as by OK; nothing past an end', async () => {
+    const t = setup();
+    await t.open();
+    // On: no further that way, so nothing is asked either.
+    await t.press('DOWN', 'RIGHT');
+    expect(t.pad.asks).toHaveLength(0);
+    await t.press('LEFT');
+    expect(t.pad.asks).toHaveLength(1);
+    expect(t.engine.edits).toEqual([]);
+    t.pad.asks[0]!();
+    await flush();
+    expect(t.page.adult.value).toBe(false);
+    await t.press('LEFT');
+    expect(t.engine.edits).toHaveLength(1);
+    await t.press('RIGHT');
+    expect(t.page.adult.value).toBe(true);
+    expect(t.engine.edits).toHaveLength(2);
+    expect(t.pad.asks).toHaveLength(1);
+    expect(t.at()).toBe(`${PARENTAL_SCREEN} · rows 1`);
+    // Arabic reads the other way: LEFT is On, RIGHT is Off.
+    t.nav.setDir('rtl');
+    await t.press('LEFT');
+    expect(t.engine.edits).toHaveLength(2);
+    await t.press('RIGHT');
+    expect(t.page.adult.value).toBe(false);
+    // A row with no value: LEFT and RIGHT do nothing.
+    await t.press('UP', 'LEFT', 'RIGHT');
+    expect(t.pad.chooses).toHaveLength(0);
+    expect(t.engine.edits).toHaveLength(3);
+    expect(t.at()).toBe(`${PARENTAL_SCREEN} · rows 0`);
+  });
+
   it('says so when the change did not take, refused or failed; the next one clears it', async () => {
     const t = setup();
     vi.spyOn(console, 'warn').mockImplementation(() => undefined);

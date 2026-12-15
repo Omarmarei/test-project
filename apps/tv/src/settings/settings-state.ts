@@ -155,6 +155,8 @@ export interface SettingsOptions extends Omit<GuidesOptions, 'openUnmatched' | '
   readonly player?: PlayerSettingsOptions;
   /** Main's reminders (step 68b2, its store); without them there is no "Reminders" row. */
   readonly reminders?: RemindersHost;
+  /** Whether the guide can open (step 96s: the live list is in, with a channel): "Reminders" with none has a button to it; without it, none. */
+  readonly guideReady?: () => boolean;
   /** "My teams" (step 68d1): the engine's guide scan with the profile; without it there is no row. `host`: a match's details (step 68d2). */
   readonly follows?: { readonly engine: FollowsEngine; readonly host?: FollowsHost };
   /** "Prayer times" (step 69e1): main's prayer store and the city picker's host; without them there is no row. */
@@ -163,7 +165,7 @@ export interface SettingsOptions extends Omit<GuidesOptions, 'openUnmatched' | '
   readonly licence?: LicenceRow;
   /** "Phone remote" (step 78a1): opens its screen (remote.js, main's host); without it there is no row. */
   readonly remote?: { open(): void };
-  /** "Trusted phones" (step 79a2): the phones kept as helpers, read and removed through the data engine; without it there is no row. */
+  /** "Family helpers" (step 79a2): the phones kept as helpers, read and removed through the data engine; without it there is no row. */
   readonly helpers?: HelpersEngine;
   /** "Who's watching?" (step 81c3): main's start again, where the start asks; given only while the TV has more than one viewer, else no row. */
   readonly viewers?: { open(): void };
@@ -211,9 +213,9 @@ export interface Settings {
   readonly follows: FollowsPage | null;
   /** "Prayer times" (step 69e1), when the app gives its store and picker. */
   readonly prayer: PrayerPage | null;
-  /** "Trusted phones" (step 79a2), when the app gives its engine for it. */
+  /** "Family helpers" (step 79a2), when the app gives its engine for it. */
   readonly helpers: HelpersPage | null;
-  /** The settings screen's rows, as at the last opening (step 72b: "Licence" while `licenceListed`, on top in the trial or the lock, step 96d): `settingsOrder` of `SETTINGS_ITEMS`, "Backup" only with its page, "Usage and crash reports" only with its switch, "Send a report to support" only with its send, "Check the connection" only with its options, "Parental control" only with the pad, "Player" and "Appearance" (step 82b) only with the player's values, "Language" only with the switch, "Reminders" only with main's reminders, "Phone remote" only with its host (step 78a1), "Trusted phones" only with its engine (step 79a2), "Who's watching?" only with main's switch (step 81c3). */
+  /** The settings screen's rows, as at the last opening (step 72b: "Licence" while `licenceListed`, on top in the trial or the lock, step 96d): `settingsOrder` of `SETTINGS_ITEMS`, "Backup" only with its page, "Usage and crash reports" only with its switch, "Send a report to support" only with its send, "Check the connection" only with its options, "Parental control" only with the pad, "Player" and "Appearance" (step 82b) only with the player's values, "Language" only with the switch, "Reminders" only with main's reminders, "Phone remote" only with its host (step 78a1), "Family helpers" only with its engine (step 79a2), "Who's watching?" only with main's switch (step 81c3). */
   readonly items: readonly SettingsItem[];
   /**
    * The settings list's screen as last opened (step 72b): the live screen paints the list under
@@ -296,12 +298,25 @@ export function createSettings(options: SettingsOptions): Settings {
       : createParentalPage({ nav, engine: options.engine, pad, changed: options.locksChanged, lifecycle: options.lifecycle, platform: options.platform, find: options.find, now: options.now, phone });
   const language = options.language === undefined ? null : createLanguageChoice(nav, options.language);
   const player = options.player === undefined ? null : createPlayerSettings(nav, options.player);
-  const reminders = options.reminders === undefined ? null : createRemindersPage({ nav, engine: options.engine, reminders: options.reminders });
+  // "Open the guide" (step 96s): Settings' list closes, then the Guide key's own way from what is under it (Home closes first; the live list opens it).
+  const guide =
+    options.guideReady === undefined
+      ? {}
+      : {
+          guide: {
+            ready: options.guideReady,
+            open: () => {
+              nav.pop();
+              nav.handle('GUIDE');
+            },
+          },
+        };
+  const reminders = options.reminders === undefined ? null : createRemindersPage({ nav, engine: options.engine, reminders: options.reminders, ...guide });
   const follows = options.follows === undefined ? null : createFollowsPage({ nav, engine: options.follows.engine, platform: options.platform, find: options.find, ...(options.follows.host === undefined ? {} : { host: options.follows.host }) });
   const prayer = options.prayer === undefined ? null : createPrayerPage(nav, options.prayer);
   const licence = options.licence;
   const remote = options.remote;
-  const helpers = options.helpers === undefined ? null : createHelpersPage(nav, options.helpers);
+  const helpers = options.helpers === undefined ? null : createHelpersPage(nav, options.helpers, options.remote);
   const viewers = options.viewers;
   const viewerList = options.viewerList;
   // The rows: worked out at each opening ("Licence" follows the licence's state, step 72b).
