@@ -110,6 +110,7 @@ export const PARTS = {
       'e2e/text-fit-detector.spec.ts',
       'e2e/themes.spec.ts',
       'e2e/viewers-page.spec.ts',
+      'e2e/who-intro.spec.ts',
       'e2e/who-switch.spec.ts',
     ],
   },

@@ -15,7 +15,7 @@
  * 1. the first start reads the ID with no consent asked and looks for a backup: none (`GET` 404),
  *    so onboarding opens; then onboarding by phone as the pairing walk (the language, the
  *    disclaimer, "Allow", "Use your phone", the scripted phone sends the fixture's playlist link)
- *    and "Start watching";
+ *    and "Start watching", there and on the one viewer's intro (step 96w);
  * 2. an upload now (the test hook's `uploadBackup()`, which the schedule would run 60 s on): the
  *    first send asks `GET` (404), then `PUT` (200);
  * 3. **the wipe:** the app's database deleted from the blank page, then the same address loaded
@@ -52,6 +52,7 @@ import {
   WALK_LANGUAGES,
   describeExpectation,
   describeState,
+  introStep,
   resetDatabase,
   stepLanded,
   stepStuck,
@@ -121,20 +122,21 @@ export function backupWalkUrl(variant: string): string {
   return `file:///app/${variant}/${WEBOS_SIM}/index.html?keyboard=native&api=${encodeURIComponent(PAIR_ORIGIN)}`;
 }
 
-export type BackupStepId = PairStepId | 'watch';
+export type BackupStepId = PairStepId | 'who-intro' | 'watch';
 
 export interface BackupStep extends Omit<PairStep, 'id'> {
   readonly id: BackupStepId;
 }
 
-/** Onboarding by phone (the pairing walk's steps), then "Start watching": the live screen in the walk's language. */
+/** Onboarding by phone (the pairing walk's steps), then "Start watching" there and on the one viewer's intro (step 96w): the live screen in the walk's language. */
 export function backupSteps(language: WalkLanguage): BackupStep[] {
   const ar = language === 'ar';
   return [
     ...pairSteps(language),
+    introStep(language),
     {
       id: 'watch',
-      label: 'OK on "Start watching"',
+      label: 'OK on the intro\'s "Start watching"',
       keys: [KEY.enter],
       expect: { live: true, liveIdle: true, screen: 'live', zone: 'channels', index: 0, language, dir: ar ? 'rtl' : 'ltr' },
       wait: 'boot',

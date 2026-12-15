@@ -10,7 +10,7 @@
  *
  * **Each walk** (English, then Arabic), from a fresh database:
  * 1. onboarding by phone as the pairing walk, but "Not now" at the consent (RIGHT in English, LEFT
- *    in Arabic); "Start watching"; an upload now (the test hook's `uploadBackup()`): `GET 404`,
+ *    in Arabic); "Start watching", there and on the one viewer's intro; an upload now (the test hook's `uploadBackup()`): `GET 404`,
  *    `PUT 200`, under the new code's lookup ID;
  * 2. the code read from the app's database (`kv` `backup.code`) by an ES5 read through CDP: the app
  *    has no hook that shows the code, and must not grow one. Its lookup ID is derived here
@@ -201,6 +201,7 @@ export interface KeptCode {
 
 export type CodeStepId =
   | PairStepId
+  | 'who-intro'
   | 'watch'
   | 'not-now'
   | 'restart'

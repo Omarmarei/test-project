@@ -285,8 +285,9 @@ describe('the steps', () => {
       ]);
     }
     // "Use your phone" is the first row (step 96f1): OK on it, no Downs.
-    expect(keys(codeFirstSteps('en'))).toEqual(['(start)', 'Enter', 'Enter', 'ArrowRight', 'Enter', 'Enter', 'Enter']);
-    expect(keys(codeFirstSteps('ar'))).toEqual(['(start)', 'ArrowRight', 'Enter', 'Enter', 'ArrowLeft', 'Enter', 'Enter', 'Enter']);
+    // The last two: "Start watching", there and on the one viewer's intro (step 96w).
+    expect(keys(codeFirstSteps('en'))).toEqual(['(start)', 'Enter', 'Enter', 'ArrowRight', 'Enter', 'Enter', 'Enter', 'Enter']);
+    expect(keys(codeFirstSteps('ar'))).toEqual(['(start)', 'ArrowRight', 'Enter', 'Enter', 'ArrowLeft', 'Enter', 'Enter', 'Enter', 'Enter']);
   });
 
   it('after the wipe: onboarding to "Use a backup code", the mistyped code, then the real one typed', () => {
@@ -529,7 +530,7 @@ describe('evaluateCodeWalk', () => {
     expect(evaluateCodeWalk(walk({ steps }), CATEGORIES)).toEqual(['"ArrowRight to "Not now"" did not land: expected consent · actions 1, at consent · actions 0, no DOM focus, language en, dir="ltr"']);
     const unread = walk().steps.map((s) => (s.id === 'watch' ? { ...s, met: false, state: null } : s));
     expect(evaluateCodeWalk(walk({ steps: unread }), CATEGORIES)).toEqual([
-      '"OK on "Start watching"" did not land: expected the live screen, its data requests answered, live · channels 0, language en, dir="ltr", at nothing',
+      '"OK on the intro\'s "Start watching"" did not land: expected the live screen, its data requests answered, live · channels 0, language en, dir="ltr", at nothing',
     ]);
     expect(evaluateCodeWalk(walk({ phoneError: 'the stand-in has no session' }), CATEGORIES)).toEqual(['the phone: the stand-in has no session']);
   });

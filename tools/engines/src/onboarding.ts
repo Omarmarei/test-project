@@ -15,7 +15,9 @@
  *    field instead of going back, and OK (key 13) ends the edit.
  * 4. "Add source": loading, then done with the fixture's counts (`data-n`), through the real
  *    data workers. The profile read back from IndexedDB holds the source `s1` and the language.
- * 5. "Start watching" opens the live screen (RELAY step 14a) in the language picked, with the
+ * 5. "Start watching" opens the one viewer's "Who's watching?" (step 96w: the store build always
+ *    introduces it, once), the focus on its own "Start watching", every word in its box; OK there
+ *    opens the live screen (RELAY step 14a) in the language picked, with the
  *    fixture's live channels, and a relaunch skips onboarding to it. The walk leaves the live
  *    screen only once its data requests have all answered (`data-pending="0"`): leaving while
  *    the workers were still in the database once left Chromium 53 (on CI) with a delete that
@@ -45,7 +47,7 @@
  *    shows its ten rows with Makkah's id on the city's. The picker is measured by its own boxes
  *    (the field, the title, the rows; a name cut). Back twice to the header.
  * Each screen on the way is measured as in the e2e test (1920x1080, the safe area, no label
- * cut), and the form, done, live, category, (Tizen) exit, guide, movies, settings, city picker and
+ * cut), and the form, done, who-intro, live, category, (Tizen) exit, guide, movies, settings, city picker and
  * prayer screens are saved as screenshots.
  * At every step the focus engine (`window.__LABLO_TEST__`, step 14b) and the screen drawing it
  * must agree.
@@ -111,6 +113,10 @@ export const LAYOUT_LABELS = '.z-button__label, .onboarding__type-label, .onboar
 export const CITY_BOXES = '.z-field, .city-picker__title, .city-picker__row';
 export const CITY_LABELS = '.city-picker__title, .z-field__label, .z-field__note, .city-picker__name';
 
+/** The intro's boxes and labels (step 96w; apps/tv startup/who.css): the title, its line, the tiles, "Start watching"; a name cut. */
+export const WHO_BOXES = '.who__title, .who__line, .who__tile, .z-button';
+export const WHO_LABELS = '.who__title, .who__line, .who__name, .z-button__label';
+
 /** Onboarding and the live screen as the harness sees them. */
 export interface WalkState extends LiveView {
   readonly href: string;
@@ -150,6 +156,8 @@ export interface WalkState extends LiveView {
   readonly films: MoviesView | null;
   /** `[data-testid=settings-screen]`: the settings show, their file loaded (RELAY step 35e: settings.js). */
   readonly settings: boolean;
+  /** `[data-testid=who-start]`: "Who's watching?" shows as the one viewer's intro, startup.js loaded (RELAY step 96w). */
+  readonly intro: boolean;
   /** `[data-testid=city-picker][data-ready=true]`: the city picker shows, cities.js loaded (RELAY step 69c2). */
   readonly picker: boolean;
   /** The picker's field text (`data-query`), how many cities it found (`data-count`), and the first one's GeoNames id (null elsewhere). */
@@ -213,13 +221,14 @@ export const WALK_EXPRESSION = `(function () {
   var movies = document.querySelector('[data-testid="movies-screen"]');
   var settings = document.querySelector('[data-testid="settings-screen"]') || document.querySelector('[data-testid="lazy-loading"]');
   var picker = document.querySelector('[data-testid="city-picker"]');
-  var shown = ob || live || guide || movies || settings || picker;
+  var who = document.querySelector('[data-testid="who"]');
+  var shown = ob || live || guide || movies || settings || picker || who;
   var outside = [];
-  all(live ? '${LIVE_BOXES}' : guide ? '${GUIDE_BOXES}' : movies ? '${MOVIES_BOXES}' : picker ? '${CITY_BOXES}' : '${LAYOUT_BOXES}').forEach(function (el) {
+  all(live ? '${LIVE_BOXES}' : guide ? '${GUIDE_BOXES}' : movies ? '${MOVIES_BOXES}' : picker ? '${CITY_BOXES}' : who ? '${WHO_BOXES}' : '${LAYOUT_BOXES}').forEach(function (el) {
     var r = el.getBoundingClientRect();
     if (r.left < SAFE.left || r.top < SAFE.top || r.right > SAFE.right + 0.5 || r.bottom > SAFE.bottom + 0.5) outside.push(name(el));
   });
-  var cut = all(live ? '${LIVE_LABELS}' : guide ? '${GUIDE_LABELS}' : movies ? '${MOVIES_LABELS}' : picker ? '${CITY_LABELS}' : '${LAYOUT_LABELS}')
+  var cut = all(live ? '${LIVE_LABELS}' : guide ? '${GUIDE_LABELS}' : movies ? '${MOVIES_LABELS}' : picker ? '${CITY_LABELS}' : who ? '${WHO_LABELS}' : '${LAYOUT_LABELS}')
     .filter(function (el) { return el.scrollWidth > el.clientWidth + 1; })
     .map(name);
   var view = liveView(live);
@@ -258,6 +267,7 @@ export const WALK_EXPRESSION = `(function () {
     moviesTop: films ? films.top : null,
     films: films,
     settings: document.querySelector('[data-testid="settings-screen"]') !== null,
+    intro: who !== null && who.querySelector('[data-testid="who-start"]') !== null,
     picker: picker !== null && picker.getAttribute('data-ready') === 'true',
     query: picker ? picker.getAttribute('data-query') : null,
     found: picker ? Number(picker.getAttribute('data-count')) : null,
@@ -429,6 +439,8 @@ export interface Expectation {
   readonly moviesTop?: number;
   /** The settings show (their file loaded, step 35e). */
   readonly settings?: boolean;
+  /** "Who's watching?" shows as the one viewer's intro (step 96w). */
+  readonly intro?: boolean;
   /** The city picker shows (cities.js loaded, step 69c2); the text in its field, the cities found, the first one's id. */
   readonly picker?: boolean;
   readonly query?: string;
@@ -440,8 +452,8 @@ export interface Expectation {
 }
 
 export type Key = { readonly key: string; readonly keyCode: number };
-/** The screens a walk saves: the typed form, the done screen, the live screen, a category, the exit dialog (Tizen), the guide as it opens, later on and earlier, the movies screen and a category of it, the settings, the city picker with the city typed, and the prayer page with it set. */
-export type WalkShot = 'form' | 'done' | 'live' | 'category' | 'exit' | 'guide' | 'guide-later' | 'guide-earlier' | 'movies' | 'movies-category' | 'settings' | 'cities' | 'prayer' | LookId | 'guide-compact';
+/** The screens a walk saves: the typed form, the done screen, the one viewer's intro, the live screen, a category, the exit dialog (Tizen), the guide as it opens, later on and earlier, the movies screen and a category of it, the settings, the city picker with the city typed, and the prayer page with it set. */
+export type WalkShot = 'form' | 'done' | 'who-intro' | 'live' | 'category' | 'exit' | 'guide' | 'guide-later' | 'guide-earlier' | 'movies' | 'movies-category' | 'settings' | 'cities' | 'prayer' | LookId | 'guide-compact';
 export const KEY = {
   enter: { key: 'Enter', keyCode: 13 },
   up: { key: 'ArrowUp', keyCode: 38 },
@@ -467,6 +479,7 @@ export type StepId =
   | 'end-edit'
   | 'to-add'
   | 'add'
+  | 'who-intro'
   | 'start-watching'
   | 'relaunch'
   | 'live-down'
@@ -642,9 +655,10 @@ export function walkSteps(language: WalkLanguage, link: string, platform: TvPlat
     },
     { id: 'to-add', label: 'ArrowDown twice to "Add source"', keys: [KEY.down, KEY.down], expect: { screen: 'form', zone: 'actions', index: 0 }, wait: 'key' },
     { id: 'add', label: 'OK on "Add source"', keys: [KEY.enter], expect: { screen: 'done', zone: 'actions', index: 0 }, layout: 'done', shot: 'done', wait: 'load' },
+    { ...introStep(language), shot: 'who-intro' },
     {
       id: 'start-watching',
-      label: 'OK on "Start watching"',
+      label: 'OK on the intro\'s "Start watching"',
       keys: [KEY.enter],
       expect: { ...onLive, live: true, liveIdle: true },
       shot: 'live',
@@ -669,6 +683,18 @@ export function walkSteps(language: WalkLanguage, link: string, platform: TvPlat
     ...lookSteps(language, platform),
   );
   return steps;
+}
+
+/** "Start watching" on the done screen: the one viewer's intro (step 96w), measured, the focus on its own "Start watching". The pairing walks that go on past the done screen take it too. */
+export function introStep(language: WalkLanguage) {
+  return {
+    id: 'who-intro',
+    label: 'OK on "Start watching"',
+    keys: [KEY.enter],
+    expect: { screen: 'who', zone: 'start', index: 0, intro: true, language, dir: language === 'ar' ? 'rtl' : 'ltr' },
+    layout: 'intro',
+    wait: 'boot',
+  } as const satisfies WalkStep;
 }
 
 /** The rail entry whose channels the guide lists: the category the live steps end on. */
@@ -1050,7 +1076,7 @@ export function describeState(state: WalkState): string {
   if (state.guide) parts.push(state.guideIdle ? 'the guide' : 'the guide, its data requests still running');
   if (state.screen !== null) parts.push(`${state.screen} · ${state.zone ?? '-'} ${state.index ?? '-'}`);
   else if (!state.live) parts.push(state.onboarding ? 'onboarding' : 'no screen yet');
-  if (state.screen !== null && !state.onboarding && !state.live && !state.guide && !state.movies && !state.settings && !state.picker) parts.push('not ready');
+  if (state.screen !== null && !state.onboarding && !state.live && !state.guide && !state.movies && !state.settings && !state.picker && !state.intro) parts.push('not ready');
   const drawn = drawnPath(state);
   if (drawn !== null && state.hook !== drawn) parts.push(`the focus engine at ${state.hook ?? 'nothing'}`);
   if (state.live) parts.push(`category ${state.category ?? '-'}, rows from ${state.top ?? '-'}`);
@@ -1059,6 +1085,7 @@ export function describeState(state: WalkState): string {
   }
   if (state.movies) parts.push(`${state.moviesIdle ? 'the movies screen' : 'the movies screen, its reads or posters still running'}: category ${state.moviesCategory ?? '-'}, rows from ${state.moviesTop ?? '-'}`);
   if (state.settings) parts.push('the settings');
+  if (state.intro) parts.push("the one viewer's intro");
   if (state.picker) parts.push(`the city picker: "${state.query ?? ''}", ${state.found ?? 'none'} found${state.firstCity === null ? '' : `, ${state.firstCity} first`}`);
   // (Other walks' states, read before step 69e1w, may lack the page's fields.)
   if (typeof state.prayerRows === 'number') {
@@ -1093,6 +1120,7 @@ export function describeExpectation(expect: Expectation): string {
   if (expect.movies === false) parts.push('no movies screen');
   if (expect.settings === true) parts.push('the settings');
   if (expect.settings === false) parts.push('no settings');
+  if (expect.intro === true) parts.push("the one viewer's intro");
   if (expect.picker === true) parts.push('the city picker');
   if (expect.picker === false) parts.push('no city picker');
   if (expect.query !== undefined) parts.push(`"${expect.query}" in its field`);

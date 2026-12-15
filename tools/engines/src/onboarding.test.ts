@@ -52,6 +52,8 @@ import {
   PRAYER_PAGE_ROWS,
   CITY_BOXES,
   CITY_LABELS,
+  WHO_BOXES,
+  WHO_LABELS,
   playlistLink,
   profileFailures,
   resetDatabase,
@@ -143,6 +145,7 @@ const BASE: WalkState = {
   moviesCategory: null,
   moviesTop: null,
   films: null,
+  intro: false,
   picker: false,
   query: null,
   found: null,
@@ -319,11 +322,18 @@ describe('the onboarding probes', () => {
     expect(WALK_EXPRESSION).toContain(`picker.querySelector('[data-testid="city-0"]')`);
     expect(WALK_EXPRESSION).toContain(`document.querySelector('[data-testid="prayer-times"]')`);
     expect(WALK_EXPRESSION).toContain(`document.querySelector('[data-testid="prayer-city"]')`);
-    expect(WALK_EXPRESSION).toContain('var shown = ob || live || guide || movies || settings || picker;');
+    expect(WALK_EXPRESSION).toContain('var shown = ob || live || guide || movies || settings || picker || who;');
     expect(WALK_EXPRESSION).toContain(`picker ? '${CITY_BOXES}'`);
     expect(WALK_EXPRESSION).toContain(`picker ? '${CITY_LABELS}'`);
     // The picker's field is edited as onboarding's: its data-editing and the input's DOM focus.
     expect(WALK_EXPRESSION).toContain("var editor = ob || picker;");
+  });
+
+  it('reads the one viewer\'s intro by its "Start watching" (step 96w), and measures it by its own boxes and labels', () => {
+    expect(WALK_EXPRESSION).toContain(`var who = document.querySelector('[data-testid="who"]');`);
+    expect(WALK_EXPRESSION).toContain(`intro: who !== null && who.querySelector('[data-testid="who-start"]') !== null,`);
+    expect(WALK_EXPRESSION).toContain(`who ? '${WHO_BOXES}'`);
+    expect(WALK_EXPRESSION).toContain(`who ? '${WHO_LABELS}'`);
   });
 });
 
@@ -348,6 +358,8 @@ describe('walkSteps', () => {
       'Enter',
       'ArrowDown',
       'ArrowDown',
+      'Enter',
+      // Step 96w: "Start watching" on the done screen, then on the intro.
       'Enter',
       'Enter',
       '(start)',
@@ -448,6 +460,25 @@ describe('walkSteps', () => {
     expect(steps.find((s) => s.id === 'end-edit')?.expect).toMatchObject({ editing: '', active: 'BODY', value: LINK, index: 1 });
   });
 
+  it('meets the one viewer\'s intro after the done screen\'s "Start watching" (step 96w), measured and saved, on its own "Start watching"', () => {
+    const ids = walkSteps('en', LINK, 'tizen').map((s) => s.id);
+    expect(ids.slice(ids.indexOf('add'), ids.indexOf('relaunch'))).toEqual(['add', 'who-intro', 'start-watching']);
+    expect(stepOf('who-intro')).toEqual({
+      id: 'who-intro',
+      label: 'OK on "Start watching"',
+      keys: [KEY.enter],
+      expect: { screen: 'who', zone: 'start', index: 0, intro: true, language: 'en', dir: 'ltr' },
+      layout: 'intro',
+      shot: 'who-intro',
+      wait: 'boot',
+    });
+    expect(stepOf('who-intro', 'webos', 'ar').expect).toEqual({ screen: 'who', zone: 'start', index: 0, intro: true, language: 'ar', dir: 'rtl' });
+    expect(evaluateWalk(stoppedAt('en', 'who-intro', { screen: 'done', zone: 'actions', index: 0, intro: false, onboarding: true, hook: 'done/actions/0' }), CHECK)[0]).toMatch(
+      /^OK on "Start watching": expected who · start 0, language en, dir="ltr", the one viewer's intro; saw done · actions 0, /,
+    );
+    expect(describeState(state({ screen: 'who', zone: 'start', index: 0, intro: true, onboarding: false }))).toMatch(/^who · start 0, the one viewer's intro, /);
+  });
+
   it('ends onboarding on the live screen in the language picked, then relaunches into it with no onboarding, leaving each only once its data requests have answered', () => {
     const live = { screen: 'live', zone: 'channels', index: 0, live: true, liveIdle: true };
     expect(stepOf('start-watching')).toMatchObject({ shot: 'live', wait: 'boot' });
@@ -464,17 +495,18 @@ describe('walkSteps', () => {
     expect(stepOf('add')).toMatchObject({ wait: 'load', shot: 'done', layout: 'done' });
   });
 
-  it('measures the six screens of the e2e test on the way, then the live screen, its next window, a category, (Tizen) the exit dialog, the guide, the movies screen and the city picker; saves the settings, the picker and the prayer page', () => {
+  it('measures the six screens of the e2e test on the way, then the intro, the live screen, its next window, a category, (Tizen) the exit dialog, the guide, the movies screen and the city picker; saves the settings, the picker and the prayer page', () => {
     const six = ['language', 'disclaimer', 'consent', 'source', 'form', 'done'];
     const guide = ['guide', 'paged guide', 'later guide', 'earlier guide'];
     const movies = ['movies', 'paged movies', 'movies category'];
     const looks = ["dark look's live", "light look's live", "contrast look's live", "black look's live", 'compact guide'];
     const lookShots = ['look-dark', 'look-light', 'look-contrast', 'look-black', 'guide-compact'];
-    expect(walkSteps('ar', LINK, 'tizen').flatMap((s) => (s.layout === undefined ? [] : [s.layout]))).toEqual([...six, 'live', 'paged live', 'category', 'exit dialog', ...guide, ...movies, 'city picker', ...looks]);
-    expect(walkSteps('en', LINK, 'webos').flatMap((s) => (s.layout === undefined ? [] : [s.layout]))).toEqual([...six, 'live', 'paged live', 'category', ...guide, ...movies, 'city picker', ...looks]);
+    expect(walkSteps('ar', LINK, 'tizen').flatMap((s) => (s.layout === undefined ? [] : [s.layout]))).toEqual([...six, 'intro', 'live', 'paged live', 'category', 'exit dialog', ...guide, ...movies, 'city picker', ...looks]);
+    expect(walkSteps('en', LINK, 'webos').flatMap((s) => (s.layout === undefined ? [] : [s.layout]))).toEqual([...six, 'intro', 'live', 'paged live', 'category', ...guide, ...movies, 'city picker', ...looks]);
     expect(walkSteps('en', LINK, 'tizen').flatMap((s) => (s.shot === undefined ? [] : [s.shot]))).toEqual([
       'form',
       'done',
+      'who-intro',
       'live',
       'category',
       'exit',
@@ -491,6 +523,7 @@ describe('walkSteps', () => {
     expect(walkSteps('en', LINK, 'webos').flatMap((s) => (s.shot === undefined ? [] : [s.shot]))).toEqual([
       'form',
       'done',
+      'who-intro',
       'live',
       'category',
       'guide',
@@ -919,10 +952,10 @@ describe('evaluateWalk', () => {
 
   it('reports a live screen in the wrong language, one still busy, and one with the wrong channel count', () => {
     expect(evaluateWalk(stoppedAt('ar', 'start-watching', { language: 'en', dir: 'ltr' }), CHECK)[0]).toMatch(
-      /^OK on "Start watching": expected the live screen, its data requests answered, live · channels 0, language ar, dir="rtl"; saw the live screen, live · channels 0, .*language en, dir="ltr"$/,
+      /^OK on the intro's "Start watching": expected the live screen, its data requests answered, live · channels 0, language ar, dir="rtl"; saw the live screen, live · channels 0, .*language en, dir="ltr"$/,
     );
     expect(evaluateWalk(stoppedAt('en', 'relaunch', { liveIdle: false }), CHECK)[0]).toMatch(/^the relaunch: .*; saw the live screen, its data requests still running, live · channels 0/);
-    expect(evaluateWalk(changedAt('en', 'start-watching', () => ({ liveCount: 2399 })), CHECK)).toEqual(['OK on "Start watching": the live screen lists 2399 channels, expected 2400']);
+    expect(evaluateWalk(changedAt('en', 'start-watching', () => ({ liveCount: 2399 })), CHECK)).toEqual(['OK on the intro\'s "Start watching": the live screen lists 2399 channels, expected 2400']);
     expect(evaluateWalk(changedAt('en', 'relaunch', () => ({ liveCount: 2399 })), CHECK)).toEqual(['the relaunch: the header counts 2399 channels, expected 2400']);
   });
 
@@ -931,7 +964,7 @@ describe('evaluateWalk', () => {
     for (const id of ['start-watching', 'relaunch', 'live-category']) expect(evaluateWalk(changedAt('en', id, trial), CHECK), id).toEqual([]);
     expect(evaluateWalk(changedAt('ar', 'relaunch', trial), CHECK)).toEqual([]);
     const miscounted = (there: WalkState): Partial<WalkState> => ({ ...trial(), chips: there.chips.map((chip) => (chip.i === 0 ? { ...chip, count: '2,399' } : chip)) });
-    expect(evaluateWalk(changedAt('en', 'start-watching', miscounted), CHECK)).toContain('OK on "Start watching": the live screen lists 2399 channels, expected 2400');
+    expect(evaluateWalk(changedAt('en', 'start-watching', miscounted), CHECK)).toContain('OK on the intro\'s "Start watching": the live screen lists 2399 channels, expected 2400');
     expect(evaluateWalk(changedAt('en', 'relaunch', miscounted), CHECK)).toEqual(['the relaunch: rail: chip 0: count "2,399", expected 2400', 'the relaunch: the header counts 2399 channels, expected 2400']);
     expect(evaluateWalk(changedAt('en', 'relaunch', () => ({ ...trial(), licence: { kind: 'pass', days: 30 } })), CHECK)).toEqual([
       `the relaunch: the header's licence countdown is pass at 30 days, expected the trial at ${TRIAL_DAYS}`,

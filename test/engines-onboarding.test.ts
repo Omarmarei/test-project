@@ -56,6 +56,8 @@ import {
   SOURCE_NAME,
   WALK_EXPRESSION,
   WALK_LANGUAGES,
+  WHO_BOXES,
+  WHO_LABELS,
   guideSteps,
   onboardingUrl,
   playlistLink,
@@ -66,6 +68,35 @@ import { CSS_SEEDS, GUIDE_CELL_X, WALK_SEEDS, seedCss } from '../tools/engines/s
 
 const ROOT = path.resolve(import.meta.dirname, '..');
 const read = (file: string): string => readFileSync(path.join(ROOT, file), 'utf8');
+
+describe("the one viewer's intro in the walks (RELAY step 96w)", () => {
+  it('reads the marks the intro draws, its focus where the app puts it', () => {
+    const marks: ReadonlyArray<readonly [string, readonly string[]]> = [
+      [
+        'apps/tv/src/startup/WhoApp.tsx',
+        [
+          'data-testid="who"',
+          'data-screen={focus.screen}',
+          'data-zone={focus.zone}',
+          'data-index={focus.index}',
+          "data-language={i18n.locale.pseudo ? 'pseudo' : i18n.locale.language}",
+          'testId="who-start"',
+          '<h1 class="onboarding__title who__title"',
+          '<p class="who__line"',
+          "focusClass('who__tile'",
+          '<span class="who__name">',
+        ],
+      ],
+      ['apps/tv/src/startup/who.ts', ["export const WHO_SCREEN = 'who';", "export const WHO_START = 'start';"]],
+    ];
+    for (const [file, wanted] of marks) {
+      const source = read(file);
+      for (const mark of wanted) expect(source, `${file}: ${mark}`).toContain(mark);
+    }
+    expect(WHO_BOXES).toBe('.who__title, .who__line, .who__tile, .z-button');
+    expect(WHO_LABELS).toBe('.who__title, .who__line, .who__name, .z-button__label');
+  });
+});
 
 describe('the onboarding walk of the old-engine harness', () => {
   it('opens the start screen, as a TV does', () => {
@@ -275,7 +306,7 @@ describe('the grid guide of the old-engine harness (RELAY step 23e)', () => {
     for (const mark of ['[data-testid="guide"]', "'.z-guide__row'", "'.z-guide__cell'", "'.z-guide__slot'", "'.z-guide__now'", "'data-programme'", "'data-state'"]) expect(GRID_VIEW_FUNCTION).toContain(mark);
     expect(WALK_EXPRESSION).toContain(`var guide = document.querySelector('[data-testid="guide-screen"]');`);
     expect(WALK_EXPRESSION).toContain(`guide.getAttribute('data-pending') === '0'`);
-    expect(WALK_EXPRESSION).toContain('var shown = ob || live || guide || movies || settings || picker;');
+    expect(WALK_EXPRESSION).toContain('var shown = ob || live || guide || movies || settings || picker || who;');
   });
 
   it("takes the cells' left: var(--x) and its mirror out of GuideGrid.css as the TV build makes it, and nothing else", async () => {
