@@ -1,7 +1,7 @@
 import { PAIR_STATUSES } from '@lablo/protocol';
 import { describe, expect, it } from 'vitest';
 import type { ShareMessage, ShareNavigator } from '../src/phone/share';
-import { growthShown, ratePage, shareLink, shareUrl } from '../src/phone/share';
+import { growthShown, ratePage, remoteShown, shareLink, shareUrl } from '../src/phone/share';
 
 /**
  * The success screen's "Share with family" and "Rate Lablo" (RELAY step 83b, src/phone/share.ts):
@@ -43,6 +43,12 @@ const named = (name: string): Error => Object.assign(new Error(name), { name });
 describe('where share and rate show', () => {
   it('on an add that worked and a TV that joined, never on a failure or a check’s end', () => {
     expect(PAIR_STATUSES.filter(growthShown)).toStrictEqual(['ok', 'joined']);
+  });
+});
+
+describe('where "Use this phone as the remote" shows', () => {
+  it('on a source added only: not on a TV that joined, a failure or a check’s end (step 96x)', () => {
+    expect(PAIR_STATUSES.filter((status) => remoteShown(status))).toEqual(['ok']);
   });
 });
 

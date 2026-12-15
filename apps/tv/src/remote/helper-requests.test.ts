@@ -172,7 +172,7 @@ describe("a helper's requests on the TV (step 79d1)", () => {
     ]);
   });
 
-  it('refuses what would drive what the TV shows (a key, text, search, a play) and a trust, making nothing', async () => {
+  it('refuses what would drive what the TV shows (a key, a sound button, text, search, a play) and a trust, making nothing', async () => {
     const t = setup();
     const bodies = [
       { k: 'key', n: 1, key: 'OK' },
@@ -180,10 +180,11 @@ describe("a helper's requests on the TV (step 79d1)", () => {
       { k: 'search', n: 3, query: 'news', from: 0 },
       { k: 'play', n: 4, key: 'x:s1:live:1' },
       { k: 'trust', n: 5, key: 'k', name: 'Gran' },
+      { k: 'sound', n: 6, op: 'mute' },
     ] as unknown as RelayRequest[];
     for (const body of bodies) t.ask(7, body);
     await flush();
-    expect(t.answers).toEqual([1, 2, 3, 4, 5].map((n) => [7, { k: 'ack', re: n, why: 'refused' }]));
+    expect(t.answers).toEqual([1, 2, 3, 4, 5, 6].map((n) => [7, { k: 'ack', re: n, why: 'refused' }]));
     expect([t.lineups, t.edits.asked]).toEqual([[], []]);
   });
 

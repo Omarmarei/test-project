@@ -33,6 +33,9 @@ export const EN_REMOTE = {
   'remote.trustBody': 'A helper can change your favourites, groups, channels and some settings from anywhere while Lablo is open, never parental control. Allow it only if the phone shows {sas}.',
   // The mark over every screen while a helper is connected (RELAY step 79b3b): a line per helper, so no plural forms.
   'remote.helperConnected': '{name} is connected',
+  'remote.typeHere': 'Type on your phone',
+  // While the phone's Mute is on and the TV's own remote can't end it (LG, step 96x).
+  'remote.soundOff': 'Sound turned off from the phone',
 } as const;
 
 /** The keys of remote.js's English words: part of the app's `MessageKey` (./en.ts). */

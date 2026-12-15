@@ -17,12 +17,14 @@ function setup(made = true, kind: EngineMute = 'stream') {
   const open = signal(false);
   const previewing = signal(-1);
   const state = signal<PlayerStatus>(status('idle'));
-  const control: MuteControl & { muted: boolean } = {
+  const control: MuteControl & { muted: boolean; mutes: number } = {
     muted: false,
+    mutes: 0,
     muteKind: kind,
     setMuted(on) {
       log.push(`muted ${String(on)}`);
       this.muted = on;
+      this.mutes += 1;
     },
   };
   let reader: Promise<{ on: boolean | null; detail: string }> = Promise.resolve({ on: false, detail: '' });
@@ -132,6 +134,18 @@ describe("the prayer clock's acts on main's player (RELAY step 69e2b)", () => {
     u.acts.unmute();
     expect(u.log).toEqual(['muted true', 'muted false']);
     expect(u.control.muted).toBe(true);
+  });
+
+  it("leaves a phone's mute on at its end: the phone turned its sound on, then off again (step 96x)", () => {
+    const t = setup();
+    t.open.value = true;
+    t.play('playing');
+    expect(t.acts.mute()).toBe(true);
+    t.control.setMuted(false);
+    t.control.setMuted(true);
+    t.acts.unmute();
+    expect(t.control.muted).toBe(true);
+    expect(t.log).toEqual(['muted true', 'muted false', 'muted true']);
   });
 
   it("answers the controller's mute kind, none before anything played", () => {

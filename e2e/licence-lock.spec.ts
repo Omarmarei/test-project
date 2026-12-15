@@ -7,6 +7,7 @@ import { P, U, listen, mock } from '../apps/mock-provider/test/helpers';
 import { AR } from '../apps/tv/src/i18n/ar';
 import { ENGLISH } from '../apps/tv/src/i18n/english';
 import { stripIsolates } from '../packages/core/src/bidi';
+import { KEY_ICONS } from '../packages/ui/src/focus/keyboard-layouts';
 import { devSignedAnswer } from '../tools/engines/src/config';
 import { devLicenceTokenKey, lockingLicence } from '../tools/engines/src/licence-stand-in';
 import { expectAnswer, expectShown, notice, pushAlert, shownAlert } from './alerts';
@@ -385,6 +386,44 @@ for (const { locale, tag } of [
     expect(errors).toEqual([]);
   });
 }
+
+test('the keyboard\'s "Phone" key (step 96x): on Search, but not on the voucher\'s field over the lock, where Phone remote can\'t open', async ({ page }) => {
+  test.setTimeout(180_000);
+  const errors = trackErrors(page);
+  const remote = new RemoteDriver(page);
+  config.serve(devSignedAnswer(doc({ licence: lockingLicence(12, Date.now() - DAY) })));
+  config.licence.next = { state: 'trial', trialEnds: Date.now() + 12 * DAY };
+  const query = `locale=en-US&api=${encodeURIComponent(config.origin)}`;
+  await settled(await addXtreamAndWatch(remote, { host, username: U, password: P }, query));
+  // Onboarded on the desktop's keyboard, then the TV starts again with its own.
+  await page.goto(`/?${query}&keyboard=own`);
+  await expect.poll(() => focus(page), { timeout: 20_000 }).toMatch(/^live\//);
+  await settled(page.getByTestId('live'));
+  await expect.poll(() => licence(page).then((v) => v?.state ?? null), { timeout: 20_000 }).toBe('trial');
+  const keyboard = page.locator('.z-kbd');
+  const phoneKey = page.locator(`.z-kbd__key:has(path[d="${KEY_ICONS['phone']}"])`);
+
+  await remote.go('UP', 'live/header/0');
+  for (let i = 1; i <= 4; i += 1) await remote.go('RIGHT', `live/header/${i}`);
+  await remote.go('OK', 'search/field/0');
+  await remote.press('OK');
+  await expect(keyboard).toBeVisible();
+  await expect(phoneKey).toHaveCount(1);
+  await remote.press('BACK');
+  await expect(keyboard).toHaveCount(0);
+
+  config.licence.next = { state: 'locked' };
+  await expect.poll(() => checkNow(page).then((v) => v?.state ?? null), { timeout: 15_000 }).toBe('locked');
+  await expect.poll(() => focus(page), { timeout: 15_000 }).toBe('licence-lock/actions/0');
+  await remote.go('OK', 'licence-buy/offers/1');
+  await remote.go('DOWN', 'licence-buy/actions/0');
+  await remote.go('OK', 'licence-voucher/field/0');
+  await remote.press('OK');
+  await expect(keyboard).toBeVisible();
+  await expect(keyboard.locator('.z-kbd__key').first()).toBeVisible();
+  await expect(phoneKey).toHaveCount(0);
+  expect(errors).toEqual([]);
+});
 
 test('per store and country: a rule for another country or platform leaves the TV exempt; one for its country from a later day counts the trial from that day', async ({ page }) => {
   test.setTimeout(180_000);

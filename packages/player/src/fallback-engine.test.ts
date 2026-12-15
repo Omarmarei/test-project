@@ -306,7 +306,7 @@ describe('FallbackEngine: the mute (RELAY step 69d)', () => {
   }
 
   it('mutes and unmutes both engines, so either plays silent', async () => {
-    const { clock, primary, fallback, engine } = pair('device', 'stream');
+    const { clock, primary, fallback, engine } = pair('none', 'stream');
     engine.setMuted(true);
     expect([primary.muted, fallback.muted]).toEqual([true, true]);
     void engine.load(HLS, 1);
@@ -316,6 +316,14 @@ describe('FallbackEngine: the mute (RELAY step 69d)', () => {
     expect([primary.muted, fallback.muted]).toEqual([false, false]);
     expect(primary.log.filter((line) => line.startsWith('muted'))).toEqual(['muted true', 'muted false']);
     expect(fallback.log.filter((line) => line.startsWith('muted'))).toEqual(['muted true', 'muted false']);
+  });
+
+  it("leaves the <video> its sound where the primary's mute is the TV's own: the viewer's keys end that one (step 96x)", () => {
+    const { primary, fallback, engine } = pair('device', 'stream');
+    engine.setMuted(true);
+    expect([primary.muted, fallback.muted]).toEqual([true, false]);
+    engine.setMuted(false);
+    expect([primary.muted, fallback.muted]).toEqual([false, false]);
   });
 
   it("says device when either engine's mute is the TV's, whichever plays", async () => {

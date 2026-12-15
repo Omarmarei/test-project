@@ -14,6 +14,7 @@ import type { PhoneOutcome, PhoneRelayEvents, PhoneSocket } from '../apps/web/sr
 import { PhoneRelay, newPhoneSeatKey } from '../apps/web/src/remote/phone-relay';
 import { stripIsolates } from '../packages/core/src/bidi';
 import { fromBase64Url, newBoxKeyPair, toBase64Url } from '@lablo/crypto';
+import { KEY_ICONS } from '../packages/ui/src/focus/keyboard-layouts';
 import { RELAY_TRUST_ASK_MS } from '@lablo/protocol/relay-frames';
 import { HelperPhone, socketAt, until } from './helper-phone';
 import { answerTip, expectAnswer, expectShown, notice, pushAlert, shownAlert, tipsShown } from './alerts';
@@ -64,6 +65,20 @@ import { misfits } from './text-fit';
  * English, `keyboard=own`; the TV's own, a DOM focus, in Arabic), and the phone's typing closes it
  * and fills the field, whose search answers; Done moves the TV to the results; Back to the field
  * shows its text on the phone again.
+ *
+ * Step 96x, the keyboard's "Phone" key (`keyboard=own`): with no phone, Search's field hands over to
+ * "Phone remote", whose screen closes by itself once a phone joined from its QR, back on the field
+ * with the text typed so far, which that phone shows at once; the mark says "Type on your phone"
+ * until it types. With the phone here the key opens no screen, only the mark, which goes by itself;
+ * its press was the second opening of the keyboard, and the tip that names the phone stays away.
+ * Back on the code opens nothing: the field again, with no mark.
+ *
+ * Step 96x, the phone's sound buttons: a TV whose volume no app may turn gives Mute alone, refused
+ * with its own line until something played. With a channel on, Mute turns the `<video>`'s sound off
+ * and the TV says so over the player, under an alert too; again, and the sound is back with no
+ * mark. A mute ends with the phone: the TV's "Disconnect the phone" (en), the phone's page closed
+ * (ar). In Arabic the TV has a volume (`volume=own`, which logs each call): three buttons, a held
+ * one repeats, and a step up ends the mute.
  *
  * Step 78d, the phone's search: the pad's Back leaves the TV on Settings; the phone's Search tab
  * searches "lablo test" and lists the TV's own results (its channels, the movie, the show, each
@@ -448,7 +463,285 @@ for (const { locale, tag, keyboard } of [
   });
 }
 
+/** The TV keyboard's "Phone" key, by its icon (no text in it). */
+const phoneKey = (page: Page): Locator => page.locator(`.z-kbd__key:has(path[d="${KEY_ICONS['phone']}"])`);
+
+/** From the open keyboard's first focus to its "Phone" key by the remote: down to the last row, then along it. */
+async function toPhoneKey(page: Page, remote: RemoteDriver): Promise<void> {
+  const inLastRow = (): Promise<boolean> => page.locator('.z-kbd__row').last().locator('.is-focused').count().then((n) => n === 1);
+  for (let i = 0; i < 5 && !(await inLastRow()); i += 1) await remote.press('DOWN');
+  expect(await inLastRow()).toBe(true);
+  const onPhone = (): Promise<boolean> => phoneKey(page).evaluate((key) => key.classList.contains('is-focused'));
+  const along = (await page.locator('.z-kbd').getAttribute('dir')) === 'rtl' ? 'LEFT' : 'RIGHT';
+  for (let i = 0; i < 8 && !(await onPhone()); i += 1) await remote.press(along);
+  expect(await onPhone()).toBe(true);
+}
+
+for (const { locale, tag, n } of [
+  { locale: 'en-US', tag: 'en', n: 1 },
+  { locale: 'ar-SA', tag: 'ar', n: 2 },
+] as const) {
+  test(`the keyboard's "Phone" key (step 96x): no phone, "Phone remote" until one joins, back on the field; a phone here, only "Type on your phone" (${locale})`, async ({ page, browser }) => {
+    test.setTimeout(150_000);
+    const words = tag === 'ar' ? AR : ENGLISH;
+    const next = tag === 'ar' ? 'LEFT' : 'RIGHT';
+    const errors = trackErrors(page);
+    const remote = new RemoteDriver(page);
+    const rooms = await routeRooms(page, `2001:db8:96a0:${(n * 0x100 + SEED).toString(16)}::1`);
+    const keyboard = page.locator('.z-kbd');
+    const screen = page.getByTestId('remote');
+    const field = page.getByTestId('search-field').locator('input');
+    const mark = page.getByTestId('phone-typing');
+    await withFront(async (front) => {
+      const query = `locale=${locale}&api=${encodeURIComponent(front.origin)}`;
+      await settled(await addXtreamAndWatch(remote, { host, username: U, password: P }, query));
+      // Onboarded on the desktop's keyboard, then the TV starts again with its own.
+      await page.goto(`/?${query}&keyboard=own`);
+      await expect.poll(() => remote.focusPath(), { timeout: 20_000 }).toMatch(/^live\//);
+      await settled(page.getByTestId('live'));
+      await remote.go('UP', 'live/header/0');
+      for (let i = 1; i <= 4; i += 1) await remote.go(next, `live/header/${i}`);
+      await remote.go('OK', 'search/field/0');
+
+      let link = '';
+      await test.step('the key sits before Done, named under it; OK ends the edit, its text kept, and opens "Phone remote"', async () => {
+        await remote.press('OK');
+        await expect(keyboard).toBeVisible();
+        await page.keyboard.type('lab');
+        await toPhoneKey(page, remote);
+        await expect(phoneKey(page)).toHaveAttribute('aria-label', words['keyboard.phone']);
+        await expect(phoneKey(page).locator('.z-kbd__caption')).toHaveText(words['keyboard.phone']);
+        expect(await phoneKey(page).evaluate((key) => key.nextElementSibling?.textContent)).toBe(words['keyboard.done']);
+        // Its name under it is whole, and so is each key of the row with one key more.
+        expect(await page.locator('.z-kbd__row').last().locator('.z-kbd__key').evaluateAll((keys) => keys.filter((key) => key.scrollWidth > key.clientWidth).length)).toBe(0);
+        await page.screenshot({ path: `artifacts/screenshots/keyboard-phone-key-${tag}.png`, animations: 'disabled' });
+        await remote.press('OK');
+        await expect(keyboard).toHaveCount(0);
+        await expect(screen).toHaveAttribute('data-view', 'code', { timeout: 15_000 });
+        await expect.poll(() => remote.focusPath()).toMatch(/^phone-remote\//);
+        await expect(mark).toHaveCount(0);
+      });
+
+      await test.step('Back on the code: the field again, its text kept, no mark', async () => {
+        await remote.go('BACK', 'search/field/0');
+        await expect(screen).toHaveCount(0);
+        await expect(field).toHaveValue('lab');
+        await expect(mark).toHaveCount(0);
+      });
+
+      // The keyboard's second opening in this start: the tip that names the phone would follow it.
+      await test.step('the key again: a new code', async () => {
+        await remote.press('OK');
+        await expect(keyboard).toBeVisible();
+        await toPhoneKey(page, remote);
+        await remote.press('OK');
+        await expect(screen).toHaveAttribute('data-view', 'code', { timeout: 15_000 });
+        await expect(screen).toHaveAttribute('data-up', 'true', { timeout: 10_000 });
+        link = (await screen.getAttribute('data-link'))!;
+        expect(rooms.opened()).toBe(2);
+      });
+
+      const context = await browser.newContext({ ...devices['Pixel 7'], locale });
+      try {
+        const phone = await context.newPage();
+        const phoneErrors = trackErrors(phone);
+        const box = phone.getByTestId('type-input');
+
+        await test.step('a phone joins: the screen closes by itself, the field has the focus, and the phone shows its text', async () => {
+          await phone.goto(link);
+          await expect(phone.getByTestId('remote')).toHaveAttribute('data-view', 'connected', { timeout: 15_000 });
+          await expect(screen).toHaveCount(0);
+          await remote.expectFocus('search/field/0');
+          await expect(mark).toHaveText(words['remote.typeHere']);
+          await expect(box).toBeEnabled();
+          await expect(box).toHaveValue('lab');
+          await expect(phone.getByTestId('type-label')).toHaveText(words['search.field']);
+          await page.screenshot({ path: `artifacts/screenshots/keyboard-phone-mark-${tag}.png`, animations: 'disabled' });
+        });
+
+        await test.step('the phone types: the field fills, and the mark goes', async () => {
+          await box.fill('lablo test');
+          await expect(field).toHaveValue('lablo test');
+          await expect(mark).toHaveCount(0);
+          await expect(page.getByTestId('search-screen')).toHaveAttribute('data-answered', 'lablo test');
+        });
+
+        await test.step('the key with that phone here: no screen, only the mark, which goes by itself', async () => {
+          await remote.press('OK');
+          await expect(keyboard).toBeVisible();
+          await toPhoneKey(page, remote);
+          await remote.press('OK');
+          await expect(keyboard).toHaveCount(0);
+          await expect(mark).toHaveText(words['remote.typeHere']);
+          await remote.expectFocus('search/field/0');
+          await expect(screen).toHaveCount(0);
+          await expect(mark).toHaveCount(0, { timeout: 12_000 });
+          expect(rooms.opened()).toBe(2);
+        });
+
+        await test.step("no card over the field; the helpers' waits until Search closes, and the keyboard's never came", async () => {
+          expect((await shownAlert(page)).id).toBe('');
+          await remote.go('BACK', 'live/header/4');
+          await answerTip(page, HELPER_TIP, () => remote.press('BACK'));
+          // (`remote-used`: the mark that a phone was taken, no card.)
+          await expect.poll(() => tipsShown(page)).toEqual(['remote-used', HELPER_TIP]);
+        });
+        expect(phoneErrors).toEqual([]);
+      } finally {
+        await context.close();
+      }
+    });
+    expect(errors).toEqual([]);
+  });
+}
+
 /** "lablo test" as the TV's search ranks it (e2e/search.spec.ts): its kind, name and group. */
+/** The stage's `<video>`s: how many, and whether the first's sound is off (`null`: nothing has played). */
+const stageVideo = (page: Page): Promise<{ count: number; muted: boolean | null }> =>
+  page.evaluate(() => {
+    const all = document.querySelectorAll<HTMLVideoElement>('#stage video');
+    return { count: all.length, muted: all.length === 0 ? null : all[0]!.muted };
+  });
+
+for (const { locale, tag, own, keys, n } of [
+  { locale: 'en-US', tag: 'en', own: false, keys: ['MUTE'], n: 1 },
+  { locale: 'ar-SA', tag: 'ar', own: true, keys: ['VOL_DOWN', 'MUTE', 'VOL_UP'], n: 2 },
+] as const) {
+  test(`the phone's sound buttons (step 96x): ${own ? "the TV's volume and Mute" : 'Mute alone'}; refused with nothing played, the sound off and on, back when the phone goes (${locale})`, async ({ page, browser }) => {
+    test.setTimeout(150_000);
+    const words = tag === 'ar' ? AR : ENGLISH;
+    const say = tag === 'ar' ? PHONE_AR : PHONE_EN;
+    const next = tag === 'ar' ? 'LEFT' : 'RIGHT';
+    const errors = trackErrors(page);
+    const turned: string[] = [];
+    page.on('console', (message) => {
+      if (message.text().startsWith('[lablo] TV volume: ')) turned.push(message.text().slice(19));
+    });
+    const remote = new RemoteDriver(page);
+    await routeRooms(page, `2001:db8:96a0:${(0x800 + n * 0x100 + SEED).toString(16)}::1`);
+    const screen = page.getByTestId('remote');
+    const mark = page.getByTestId('phone-muted');
+    await withFront(async (front) => {
+      const query = `locale=${locale}&api=${encodeURIComponent(front.origin)}${own ? '&volume=own' : ''}`;
+      await settled(await addXtreamAndWatch(remote, { host, username: U, password: P }, query));
+      // Started again with the list's preview off: nothing plays in this run until the phone asks.
+      await restartWith(page, { player: { last: null, containers: {}, redirects: {}, tracks: {}, options: { preview: 'off' } } }, `/?${query}`);
+      await expect.poll(() => remote.focusPath(), { timeout: 20_000 }).toMatch(/^live\//);
+      await settled(page.getByTestId('live'));
+      await openSettings(remote, next);
+      await toSettingsRow(remote, 'remote');
+      await remote.press('OK');
+      await expect(screen).toHaveAttribute('data-view', 'code', { timeout: 15_000 });
+      await expect(screen).toHaveAttribute('data-up', 'true', { timeout: 10_000 });
+      const link = (await screen.getAttribute('data-link'))!;
+
+      const context = await browser.newContext({ ...devices['Pixel 7'], viewport: { width: 320, height: 700 }, locale });
+      try {
+        const phone = await context.newPage();
+        const phoneErrors = trackErrors(phone);
+        const pad = phone.getByTestId('pad');
+        const key = (name: string): Locator => pad.locator(`[data-key="${name}"]`);
+        const sounds = pad.locator('[data-key="VOL_DOWN"], [data-key="MUTE"], [data-key="VOL_UP"]');
+        const note = phone.getByTestId('key-note');
+
+        await test.step('the buttons the TV takes, in one row that fits, each with its name', async () => {
+          await phone.goto(link);
+          await expect(phone.getByTestId('remote')).toHaveAttribute('data-view', 'connected', { timeout: 15_000 });
+          expect(await sounds.evaluateAll((buttons) => buttons.map((button) => button.getAttribute('data-key')))).toEqual(keys);
+          for (const name of keys) await expect(key(name)).toHaveAttribute('aria-label', say[`remote.key.${name}`] as string);
+          const boxes = await sounds.evaluateAll((buttons) => buttons.map((button) => ({ top: Math.round(button.getBoundingClientRect().top), cut: button.scrollWidth > button.clientWidth, height: button.getBoundingClientRect().height })));
+          expect(new Set(boxes.map((box) => box.top)).size).toBe(1);
+          for (const box of boxes) expect([box.cut, box.height >= 48]).toEqual([false, true]);
+          expect(await phone.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
+        });
+
+        await test.step('Mute with nothing played: refused, with its own line', async () => {
+          expect(await stageVideo(page)).toEqual({ count: 0, muted: null });
+          await key('MUTE').click();
+          await expect(note).toHaveText(say['remote.soundRefused'] as string);
+          await expect(note).toHaveAttribute('data-refused', 'sound');
+          await expect(mark).toHaveCount(0);
+          await phone.screenshot({ path: `artifacts/screenshots/phone-remote-${tag}-sound.png`, fullPage: true });
+        });
+
+        await test.step('with a channel on, Mute turns its sound off, and the TV says so over the player', async () => {
+          await key('BACK').click();
+          await remote.expectFocus(settingsRow('remote'));
+          await answerTip(page, HELPER_TIP, () => key('BACK').click());
+          await phone.getByTestId('tab-search').click();
+          await phone.getByTestId('search-input').fill('lablo test 2');
+          await phone.getByTestId('hit').first().click();
+          await expect(page.getByTestId('player-name')).toHaveText('Lablo Test 2 Clock');
+          await phone.getByTestId('tab-pad').click();
+          expect((await stageVideo(page)).muted).toBe(false);
+          await key('MUTE').click();
+          await expect.poll(() => stageVideo(page)).toEqual({ count: 1, muted: true });
+          await expect(mark).toHaveText(words['remote.soundOff']);
+          await expect(note).toHaveCount(0);
+          await page.screenshot({ path: `artifacts/screenshots/phone-muted-${tag}.png`, animations: 'disabled' });
+        });
+
+        await test.step('Mute again: the sound back, no mark; under an alert too, which stays', async () => {
+          await key('MUTE').click();
+          await expect.poll(() => stageVideo(page)).toEqual({ count: 1, muted: false });
+          await expect(mark).toHaveCount(0);
+          await pushAlert(page, PAD_ALERT);
+          await expectShown(page, 'pad');
+          await key('MUTE').click();
+          await expect.poll(() => stageVideo(page)).toEqual({ count: 1, muted: true });
+          await expectShown(page, 'pad');
+          await remote.press('OK');
+          await expectAnswer(page, 'pad', 'first');
+          await expect(mark).toHaveText(words['remote.soundOff']);
+        });
+
+        if (own) {
+          await test.step("the TV's volume: a step up ends the mute, a held step down repeats", async () => {
+            expect(turned).toEqual([]);
+            await key('VOL_UP').click();
+            await expect.poll(() => turned).toEqual(['up']);
+            await expect.poll(() => stageVideo(page)).toEqual({ count: 1, muted: false });
+            await expect(mark).toHaveCount(0);
+            await key('VOL_DOWN').hover();
+            await phone.mouse.down();
+            await expect.poll(() => turned.length, { timeout: 10_000 }).toBeGreaterThanOrEqual(4);
+            await phone.mouse.up();
+            expect(new Set(turned.slice(1))).toEqual(new Set(['down']));
+            await key('MUTE').click();
+            await expect.poll(() => stageVideo(page)).toEqual({ count: 1, muted: true });
+            await expect(mark).toHaveCount(1);
+          });
+
+          await test.step("the phone's page closed: the sound back, no mark", async () => {
+            await phone.goto('about:blank');
+            await expect.poll(() => stageVideo(page), { timeout: 10_000 }).toEqual({ count: 1, muted: false });
+            await expect(mark).toHaveCount(0);
+          });
+        } else {
+          await test.step('"Disconnect the phone" on the TV: the sound back, no mark', async () => {
+            expect(turned).toEqual([]);
+            await key('BACK').click();
+            await remote.expectFocus(settingsRow('remote'));
+            await expect(mark).toHaveCount(1);
+            await remote.go('OK', 'phone-remote/actions/0');
+            await remote.go(next, 'phone-remote/actions/1');
+            await remote.go(next, 'phone-remote/actions/2');
+            expect((await stageVideo(page)).muted).toBe(true);
+            await remote.press('OK');
+            await expect(phone.getByTestId('remote')).toHaveAttribute('data-view', 'ended', { timeout: 10_000 });
+            await expect.poll(() => stageVideo(page)).toEqual({ count: 1, muted: false });
+            await expect(mark).toHaveCount(0);
+          });
+        }
+        expect(phoneErrors).toEqual([]);
+      } finally {
+        await context.close();
+      }
+    });
+    expect(errors).toEqual([]);
+  });
+}
+
 const LABLO_TEST = [
   ['live', 'Lablo Test 1 SMPTE', 'Test News'],
   ['live', 'Lablo Test 2 Clock', 'Test News'],
@@ -1058,7 +1351,7 @@ for (const { locale, tag, n } of [
           const pad = phone.getByTestId('pad');
           const tap = (key: string): Promise<void> => pad.locator(`[data-key="${key}"]`).click();
           await expect(pad).toHaveAttribute('dir', 'ltr');
-          await expect(pad.locator('button')).toHaveCount(23);
+          await expect(pad.locator('button')).toHaveCount(24);
           await expect(pad.locator('[data-key="OK"]')).toBeEnabled();
           await tap('BACK');
           await remote.expectFocus(settingsRow('remote'));
@@ -2112,6 +2405,13 @@ for (const { locale, tag, n } of [
           await expect(phone.getByTestId('tv-name')).toHaveText(platform);
           expect(stripIsolates((await phone.getByTestId('tv-added').textContent()) ?? '')).toContain(String(new Date().getFullYear()));
           await expect(screen).toHaveAttribute('data-phone', 'left');
+          // The browser says the page can go on the home screen (step 96x): the button under the TVs, gone once it asked.
+          await phone.evaluate(() => window.dispatchEvent(Object.assign(new Event('beforeinstallprompt'), { prompt: () => Promise.resolve() })));
+          await expect(phone.getByTestId('install')).toHaveText(say('install.add'));
+          await phoneFits(phone, `helper-page-${tag}-install`, found);
+          await phone.getByTestId('install').click();
+          await expect(phone.getByTestId('install')).toHaveCount(0);
+          await expect(title).toBeFocused();
           expect(await phone.title()).toBe(say('helper.meta.title'));
           // The page's own head, as a link's preview reads it: `?lang=` before the browser's language.
           const head = await phone.request.get(new URL(`/h?lang=${tag}`, phone.url()).href, { headers: { 'Accept-Language': tag === 'ar' ? 'en' : 'ar' } });

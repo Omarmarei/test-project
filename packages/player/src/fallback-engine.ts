@@ -65,7 +65,7 @@ export class FallbackEngine implements PlayerEngine {
   /**
    * The active engine's, but the fits both have: the picture's mode is chosen once for every
    * channel, and either engine may play the next one. The mute (step 69d) is `device` when either
-   * engine's is: both are muted together, so the TV's own mute (AVPlay's) covers the `<video>` too.
+   * engine's is: the TV's own mute (AVPlay's) covers the `<video>` too.
    */
   get caps(): EngineCaps {
     const fallback = this.fallback.caps;
@@ -122,10 +122,14 @@ export class FallbackEngine implements PlayerEngine {
     this.fallback.setFit(fit);
   }
 
-  /** Both engines, like the rect: either may play while the mute lasts. */
+  /**
+   * Both engines, like the rect: either may play while the mute lasts. But where the primary's is the
+   * TV's own, that one alone: it covers the `<video>`, and the viewer's keys end it, after which a
+   * `<video>` muted too would stay silent (step 96x).
+   */
   setMuted(muted: boolean): void {
     this.primary.setMuted(muted);
-    this.fallback.setMuted(muted);
+    this.fallback.setMuted(muted && this.primary.caps.mute !== 'device');
   }
 
   getTracks(): { audio: Track[]; text: Track[] } {

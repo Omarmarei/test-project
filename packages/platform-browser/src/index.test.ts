@@ -121,6 +121,15 @@ describe('createBrowserPlatform', () => {
     expect(listener).not.toHaveBeenCalled();
   });
 
+  it("has no volume of its own, but a test's with ?volume=own, which says each call (step 96x)", () => {
+    expect('volume' in createBrowserPlatform(fakeEnv())).toBe(false);
+    expect('volume' in createBrowserPlatform(fakeEnv({ search: '?volume=no' }))).toBe(false);
+    const calls: string[] = [];
+    const { volume } = createBrowserPlatform(fakeEnv({ search: '?volume=own', onVolume: (call) => calls.push(call) }));
+    expect([volume!.up(), volume!.down(), volume!.muted(), volume!.unmute()]).toEqual([true, true, false, true]);
+    expect(calls).toEqual(['up', 'down', 'unmute']);
+  });
+
   it('has no soft keyboard (the desktop types on a real one)', () => {
     const listener = vi.fn();
     const off = createBrowserPlatform(fakeEnv()).onSoftKeyboard(listener);

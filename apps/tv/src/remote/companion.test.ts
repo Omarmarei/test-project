@@ -4,6 +4,7 @@ import type { RelayAnswer, RelayCodeResult, RelayKey, RelayOpenResult, RelayRequ
 import { REMOTE_CODE_TTL_MS } from '@lablo/protocol/relay';
 import type { RelayTvPlatform } from '@lablo/protocol/relay-frames';
 import { RELAY_TRUST_ASK_MS } from '@lablo/protocol/relay-frames';
+import type { LifecycleEvent } from '@lablo/platform-api';
 import { createNavigator } from '@lablo/ui';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { RelayField } from '@lablo/data/client';
@@ -11,6 +12,7 @@ import type { AlertSpec } from '../alerts/alert-host';
 import type { RelaySession, RelaySessionEvents } from '../data/engine';
 import type { CompanionOptions, RemoteView } from './companion';
 import {
+  PHONE_TYPE_MS,
   REMOTE_ACTIONS,
   REMOTE_CODE_RENEW_MS,
   REMOTE_CODE_RETRY_MS,
@@ -93,7 +95,7 @@ class FakeTimers {
 
 /** One companion worker's session: calls held or recorded, events sent by the test. */
 class FakeSession implements RelaySession {
-  readonly opens: Array<{ base: string; lang: string; answer: Held<RelayOpenResult> }> = [];
+  readonly opens: Array<{ base: string; lang: string; sound: readonly string[] | undefined; answer: Held<RelayOpenResult> }> = [];
   readonly codes: Array<{ api: string; answer: Held<RelayCodeResult> }> = [];
   readonly takes: Array<{ session: number; answer: Held<boolean> }> = [];
   readonly refuses: number[] = [];
@@ -102,9 +104,9 @@ class FakeSession implements RelaySession {
   readonly listeners = new Map<string, Listener[]>();
   closed = 0;
 
-  open(base: string, lang: string): Promise<RelayOpenResult> {
+  open(base: string, lang: string, sound?: readonly string[]): Promise<RelayOpenResult> {
     const answer = held<RelayOpenResult>();
-    this.opens.push({ base, lang, answer });
+    this.opens.push({ base, lang, sound, answer });
     return answer.promise;
   }
   code(api: string): Promise<RelayCodeResult> {
@@ -270,6 +272,7 @@ function setup(options: Partial<CompanionOptions> = {}) {
       },
       lifecycle: () => () => undefined,
     },
+    sound: { player: () => null, volume: undefined },
     search: {
       find: (query) => {
         found.finds += 1;
@@ -643,6 +646,110 @@ describe('a phone taken', () => {
     expect(t.activity()).toBe(0);
   });
 
+  /** The player's mute for a phone's sound buttons (step 96x). */
+  function playing(): CompanionOptions['sound'] & { readonly control: { muted: boolean } } {
+    const control = {
+      muted: false,
+      mutes: 0,
+      muteKind: 'stream' as const,
+      setMuted(on: boolean): void {
+        control.muted = on;
+        control.mutes += 1;
+      },
+    };
+    return { control, player: () => control, volume: undefined };
+  }
+  const MUTE = { k: 'sound', op: 'mute' } as const;
+
+  it("offers the room the sound buttons the TV takes (step 96x): Mute, and the volume's where the TV has it", async () => {
+    expect((await withCode()).last().opens.map((open) => open.sound)).toEqual([['mute']]);
+    const volume = { up: () => true, down: () => true, muted: () => false, unmute: () => true };
+    const t = await withCode({ sound: { player: () => null, volume } });
+    expect(t.last().opens.map((open) => open.sound)).toEqual([['up', 'down', 'mute']]);
+  });
+
+  it('turns the sound off and on by the phone (step 96x), with nothing on screen moved and no activity; refused before anything played', async () => {
+    const sound = playing();
+    const t = await withPhone({ sound });
+    expect(t.companion.muted.value).toBe(false);
+    t.last().emit('request', { session: 1, body: { ...MUTE, n: 4 } });
+    expect([sound.control.muted, t.companion.muted.value]).toEqual([true, true]);
+    t.last().emit('request', { session: 1, body: { ...MUTE, n: 5 } });
+    expect([sound.control.muted, t.companion.muted.value]).toEqual([false, false]);
+    expect(t.last().answers).toEqual([
+      { k: 'ack', re: 4 },
+      { k: 'ack', re: 5 },
+    ]);
+    expect([t.nav.top.id, t.activity()]).toEqual([REMOTE_SCREEN, 0]);
+    const none = await withPhone();
+    none.last().emit('request', { session: 1, body: { ...MUTE, n: 4 } });
+    expect(none.last().answers).toEqual([{ k: 'ack', re: 4, why: 'refused' }]);
+  });
+
+  it("takes a sound button while the TV asks about the phone, as the TV's own keys; refuses it under the gate and while Lablo is hidden", async () => {
+    const sound = playing();
+    let lifecycle: (event: LifecycleEvent) => void = () => undefined;
+    let gated = false;
+    const keys = {
+      gated: () => gated,
+      alert: () => null,
+      typing: () => false,
+      keyboard: () => ({ isOpen: false, dismiss: () => undefined }),
+      activity: () => undefined,
+      lifecycle: (listener: (event: LifecycleEvent) => void) => {
+        lifecycle = listener;
+        return () => undefined;
+      },
+    };
+    const t = await withPhone({ sound, keys });
+    t.last().emit('request', { session: 1, body: { k: 'trust', n: 4, name: 'Huda’s phone' } });
+    await flush();
+    expect(t.alerted).toHaveLength(1);
+    t.last().emit('request', { session: 1, body: { ...MUTE, n: 5 } });
+    expect([t.last().answers, sound.control.muted]).toEqual([[{ k: 'ack', re: 5 }], true]);
+    gated = true;
+    t.last().emit('request', { session: 1, body: { ...MUTE, n: 6 } });
+    gated = false;
+    lifecycle('hidden');
+    t.last().emit('request', { session: 1, body: { ...MUTE, n: 7 } });
+    expect([t.last().answers.slice(1), sound.control.muted]).toEqual([
+      [
+        { k: 'ack', re: 6, why: 'refused' },
+        { k: 'ack', re: 7, why: 'refused' },
+      ],
+      true,
+    ]);
+    lifecycle('visible');
+    t.last().emit('request', { session: 1, body: { ...MUTE, n: 8 } });
+    expect([t.last().answers.at(-1), sound.control.muted]).toEqual([{ k: 'ack', re: 8 }, false]);
+  });
+
+  it("gives the sound back when the phone goes (step 96x): its bye, the TV's Disconnect, another phone's code, the room's end; not for a lost link", async () => {
+    const muted = async () => {
+      const sound = playing();
+      const t = await withPhone({ sound });
+      t.last().emit('request', { session: 1, body: { ...MUTE, n: 4 } });
+      expect([sound.control.muted, t.companion.muted.value]).toEqual([true, true]);
+      return { ...t, sound };
+    };
+    type Muted = Awaited<ReturnType<typeof muted>>;
+    const ends: Record<string, (t: Muted) => unknown> = {
+      bye: (t) => t.last().emit('left', { session: 1 }),
+      disconnect: (t) => t.press('disconnect'),
+      'new code': (t) => t.press('new-code'),
+      'another phone': (t) => t.last().ask(2, 'code'),
+      end: (t) => t.last().emit('ended', { why: 'time' }),
+    };
+    for (const [name, end] of Object.entries(ends)) {
+      const t = await muted();
+      await end(t);
+      expect([name, t.sound.control.muted, t.companion.muted.value]).toEqual([name, false, false]);
+    }
+    const away = await muted();
+    away.last().emit('link', { connected: false, peer: false });
+    expect([away.sound.control.muted, away.companion.muted.value]).toEqual([true, true]);
+  });
+
   it('answers an edit once written (step 78f1): acked when it went through, its reason when not; main reads again only after one that went through', async () => {
     const t = await withPhone();
     t.last().emit('request', { session: 1, body: { k: 'edit', n: 9, edit: { kind: 'channel', change: { op: 'hide', key: 'x:s1:live:2' } } } });
@@ -868,6 +975,63 @@ describe('a phone taken', () => {
       ]);
       expect([t.found.opened, t.lined.played], leaving).toEqual([[], []]);
     }
+  });
+
+  it('the keyboard\'s "Phone" key with a phone here: no screen, "Type on your phone" until it types (step 96x)', async () => {
+    const t = await withCode();
+    t.doc.field('ne');
+    t.last().emit('link', { connected: true, peer: true });
+    await t.last().hello(1);
+    await t.press('done');
+    expect([t.nav.snapshot().screen, t.companion.typing.value]).toEqual(['live', false]);
+    t.companion.type();
+    expect([t.nav.snapshot().screen, t.companion.typing.value]).toEqual(['live', true]);
+    expect(t.timers.waits()).toContain(PHONE_TYPE_MS);
+    const { f } = t.last().fields[t.last().fields.length - 1]!;
+    // A text that went nowhere is no typing.
+    t.last().emit('request', { session: 1, body: { k: 'text', n: 6, f: f + 9, text: 'news', done: false } });
+    expect(t.companion.typing.value).toBe(true);
+    t.last().emit('request', { session: 1, body: { k: 'text', n: 7, f, text: 'news', done: false } });
+    expect(t.companion.typing.value).toBe(false);
+    expect(t.timers.waits()).not.toContain(PHONE_TYPE_MS);
+    // Nothing typed: the wait ends it. A phone that leaves ends it too.
+    t.companion.type();
+    t.timers.fire();
+    expect(t.companion.typing.value).toBe(false);
+    t.companion.type();
+    t.last().emit('left', { session: 1 });
+    expect(t.companion.typing.value).toBe(false);
+  });
+
+  it('the "Phone" key with no phone: the screen, closed by the phone taken, before main hears of it (step 96x)', async () => {
+    const tops: string[] = [];
+    const t = setup({ connected: () => tops.push(t.nav.snapshot().screen) });
+    t.companion.type();
+    await t.last().gives();
+    expect([t.nav.snapshot().screen, t.companion.typing.value]).toEqual([REMOTE_SCREEN, false]);
+    t.last().emit('link', { connected: true, peer: true });
+    await t.last().hello(1);
+    expect([t.nav.snapshot().screen, t.companion.typing.value, tops]).toEqual(['live', true, ['live']]);
+    // The phone away, then back: the key waits on the screen, and the phone's return closes it.
+    t.last().emit('link', { connected: true, peer: false });
+    t.companion.type();
+    expect(t.nav.snapshot().screen).toBe(REMOTE_SCREEN);
+    t.last().emit('link', { connected: true, peer: true });
+    expect([t.nav.snapshot().screen, t.companion.typing.value]).toEqual(['live', true]);
+  });
+
+  it('a screen opened from Settings, or left with Back after the "Phone" key, stays the phone remote\'s own (step 96x)', async () => {
+    const opened = await withPhone();
+    expect([opened.nav.snapshot().screen, opened.companion.typing.value]).toEqual([REMOTE_SCREEN, false]);
+    const left = setup();
+    left.companion.type();
+    await left.last().gives();
+    left.nav.handle('BACK');
+    left.companion.open();
+    await left.last().gives();
+    left.last().emit('link', { connected: true, peer: true });
+    await left.last().hello(1);
+    expect([left.nav.snapshot().screen, left.companion.typing.value]).toEqual([REMOTE_SCREEN, false]);
   });
 
   it('tells the taken phone the focused field from its take, and types its text there (step 78c)', async () => {

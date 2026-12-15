@@ -81,14 +81,14 @@ describe("the phone's client under wrangler dev", () => {
     opened.push(phone);
     const phoneNamed = <K extends keyof PhoneRelayEvents>(name: K): PhoneRelayEvents[K][] => phoneEvents.filter((e) => e.name === name).map((e) => e.value as PhoneRelayEvents[K]);
 
-    const room = await tv.open(base, 'en');
+    const room = await tv.open(base, 'en', ['mute']);
     if (!room.ok) throw new Error(`no room: ${room.failure}`);
     phone.join({ base, room: room.room, key: room.key, seat: newPhoneSeatKey(), lang: 'ar' });
 
     // The handshake: the same digits on both, each side's language at the other.
     await until("the phone's hello at the TV", () => tvNamed('hello').length > 0);
     const [phoneHello] = phoneNamed('hello');
-    expect(phoneHello).toEqual({ sas: expect.stringMatching(/^\d{6}$/), lang: 'en' });
+    expect(phoneHello).toEqual({ sas: expect.stringMatching(/^\d{6}$/), lang: 'en', sound: ['mute'] });
     expect(tvNamed('hello')).toEqual([{ session: 1, sas: phoneHello!.sas, lang: 'ar', via: 'qr' }]);
     expect(tv.take(1)).toBe(true);
     await until('taken', () => phoneNamed('taken').length > 0);

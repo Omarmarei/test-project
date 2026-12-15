@@ -205,7 +205,7 @@ import {
   lacksLogin,
 } from '@lablo/data/client';
 import type { PairPurpose, PairStatus, Platform } from '@lablo/protocol';
-import type { RelayTvPlatform } from '@lablo/protocol/relay-frames';
+import type { RelaySoundOp, RelayTvPlatform } from '@lablo/protocol/relay-frames';
 import type { StorageItem, StorageWatch } from './storage-state';
 import { isStorageError } from './storage-state';
 
@@ -252,8 +252,8 @@ export type RelaySessionEvents = Omit<RelayEvents, 'ended'> & { readonly ended: 
  * comes after it. A worker that dies ends the session: `ended` with `failed`.
  */
 export interface RelaySession {
-  /** A new room (ending the one before it): its id, its end and T's public key (the QR's), or why not. `lang`: the TV's two letters. */
-  open(base: string, lang: string): Promise<RelayOpenResult>;
+  /** A new room (ending the one before it): its id, its end and T's public key (the QR's), or why not. `lang`: the TV's two letters; `sound`: the phone's sound buttons this TV takes (step 96x). */
+  open(base: string, lang: string, sound?: readonly RelaySoundOp[]): Promise<RelayOpenResult>;
   /** A typed code for the room (step 78a2b): its second key registered with our API at `api` (an http(s) origin); each call a new code. */
   code(api: string): Promise<RelayCodeResult>;
   /** Takes the session whose `hello` came: false when it isn't waiting any more. */
@@ -815,7 +815,7 @@ export class DataEngine {
   relay(): RelaySession {
     const { client, on, close } = this.relayWorker(createRelayClient, 'ended', 'close');
     return {
-      open: (base, lang) => client.call('open', { base, lang }),
+      open: (base, lang, sound) => client.call('open', sound === undefined ? { base, lang } : { base, lang, sound }),
       code: (api) => client.call('code', { api }),
       take: (session) => client.call('take', { session }),
       refuse: (session) => client.call('refuse', { session }),

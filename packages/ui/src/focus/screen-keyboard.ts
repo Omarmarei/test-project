@@ -26,6 +26,9 @@ export { KEY_ICONS } from './keyboard-layouts';
  * A field low on the screen would sit under the panel (step 51): while the keyboard is up, the
  * part of the page that holds the field (the body's child it is in) is moved up until the field,
  * its note line included, is above the panel; it goes back when the keyboard closes.
+ *
+ * A "Phone" key before Done (step 96x) while the app can hand the field to a phone
+ * (`setScreenKeyboardPhone`): the edit ends as with Back, its text kept, then the app takes over.
  */
 
 /** The room between a lifted field and the panel, in px. */
@@ -93,6 +96,8 @@ export interface KeyboardLabels {
   readonly latin: string;
   /** The key to the accented letters (step 84b). */
   readonly accents: string;
+  /** The key that hands the field to a phone (step 96x). */
+  readonly phone: string;
 }
 
 const DEFAULT_LABELS: KeyboardLabels = {
@@ -107,6 +112,7 @@ const DEFAULT_LABELS: KeyboardLabels = {
   arabic: 'Arabic letters',
   latin: 'English letters',
   accents: 'Accented letters',
+  phone: 'Phone',
 };
 
 let labelSource: () => KeyboardLabels = () => DEFAULT_LABELS;
@@ -114,6 +120,13 @@ let labelSource: () => KeyboardLabels = () => DEFAULT_LABELS;
 /** The app gives the words in the page's language; read each time the keyboard opens. */
 export function setScreenKeyboardLabels(source: () => KeyboardLabels): void {
   labelSource = source;
+}
+
+let phoneSource: () => (() => void) | null = () => null;
+
+/** What the "Phone" key does once the edit ended, or null for no key (step 96x); asked each time the keyboard opens. */
+export function setScreenKeyboardPhone(source: () => (() => void) | null): void {
+  phoneSource = source;
 }
 
 /** What a password shows: a dot for each character (the keyboard's line and the field, step 51). */
@@ -173,6 +186,8 @@ function actionName(key: KeyDef, labels: KeyboardLabels): string {
       return labels.native;
     case 'space':
       return labels.space;
+    case 'phone':
+      return labels.phone;
     default:
       return labels.done;
   }
@@ -229,6 +244,8 @@ export function createScreenKeyboard(doc: Document): ScreenKeyboard {
   let lifted: HTMLElement | null = null;
   let lift = 0;
   let labels = DEFAULT_LABELS;
+  /** The "Phone" key's act, or null for no key. */
+  let phone: (() => void) | null = null;
   let kind: KeyboardKind = 'text';
   /** The preview hides the text: only a `type="password"` input, not one shown as text (step 96f2). */
   let masked = false;
@@ -322,7 +339,7 @@ export function createScreenKeyboard(doc: Document): ScreenKeyboard {
 
   const build = (): void => {
     if (grid === null) return;
-    rows = layoutRows(layout, kind, shifted);
+    rows = layoutRows(layout, kind, shifted, phone !== null);
     if (row >= rows.length) row = rows.length - 1;
     if (col >= rows[row]!.length) col = rows[row]!.length - 1;
     while (grid.firstChild !== null) grid.removeChild(grid.firstChild);
@@ -414,6 +431,10 @@ export function createScreenKeyboard(doc: Document): ScreenKeyboard {
       case 'native':
         finish('native');
         return;
+      case 'phone':
+        finish('close');
+        phone?.();
+        return;
     }
   };
 
@@ -494,6 +515,7 @@ export function createScreenKeyboard(doc: Document): ScreenKeyboard {
       if (session !== null) teardown();
       session = next;
       labels = labelSource();
+      phone = phoneSource();
       kind = kindOf(next.input);
       masked = next.input.type === 'password';
       layout = startLayout(kind, doc.documentElement.lang);

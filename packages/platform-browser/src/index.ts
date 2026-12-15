@@ -7,7 +7,7 @@
  * 32c2: the backup's look-up and keys; a desktop has none of its own).
  */
 import { chromiumMajorFromUserAgent } from '@lablo/core';
-import type { DeviceInfo, Intent, KeyLike, KeyRegistration, LifecycleEvent, Platform, PlatformCall, ScreenReaderState, TextKey } from '@lablo/platform-api';
+import type { DeviceInfo, Intent, KeyLike, KeyRegistration, LifecycleEvent, Platform, PlatformCall, ScreenReaderState, TextKey, TvVolume } from '@lablo/platform-api';
 import { DIGIT_INTENTS } from '@lablo/platform-api';
 import { Html5Engine, createStageVideo } from '@lablo/player';
 import { createFakeStore } from './fake-store';
@@ -97,6 +97,8 @@ export interface BrowserEnv {
   readonly document: VisibilitySource;
   /** Called by `exitApp()`; the browser cannot close a tab it did not open. */
   readonly onExit: () => void;
+  /** Told of each call to the fake TV volume (`?volume=own`). */
+  readonly onVolume?: (call: 'up' | 'down' | 'unmute') => void;
 }
 
 function defaultEnv(): BrowserEnv {
@@ -106,6 +108,7 @@ function defaultEnv(): BrowserEnv {
     search: location.search,
     document,
     onExit: () => console.info('[lablo] exitApp(): ignored in the desktop browser'),
+    onVolume: (call) => console.info('[lablo] TV volume: ' + call),
   };
 }
 
@@ -129,6 +132,16 @@ function fakeDeviceInfo(env: BrowserEnv): DeviceInfo {
 function fakeDeviceId(env: BrowserEnv): string | null {
   const id = new URLSearchParams(env.search).get('device');
   return id === null || id === '' ? null : id;
+}
+
+/** A test's TV volume (`?volume=own`, step 96x), else none: a page can't turn a desktop's. It only says each call. */
+function fakeVolume(env: BrowserEnv): { readonly volume?: TvVolume } {
+  if (new URLSearchParams(env.search).get('volume') !== 'own') return {};
+  const call = (what: 'up' | 'down' | 'unmute'): boolean => {
+    env.onVolume?.(what);
+    return true;
+  };
+  return { volume: { up: () => call('up'), down: () => call('down'), muted: () => false, unmute: () => call('unmute') } };
 }
 
 export function createBrowserPlatform(env: BrowserEnv = defaultEnv()): Platform {
@@ -160,6 +173,7 @@ export function createBrowserPlatform(env: BrowserEnv = defaultEnv()): Platform 
     speak: (): Promise<PlatformCall> => Promise.resolve('unsupported'),
     // The desktop's fake store (step 74a2), steered by the page's query; its purchases last as long as the page.
     store: createFakeStore({ search: env.search }),
+    ...fakeVolume(env),
     exitApp: () => env.onExit(),
   };
 }

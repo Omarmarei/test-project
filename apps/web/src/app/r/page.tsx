@@ -10,6 +10,7 @@ import type { ReactNode } from 'react';
 import { t } from '../../phone/catalog';
 import type { Lang } from '../../phone/lang';
 import { pickLang } from '../../phone/lang';
+import { remoteApp } from '../../remote/manifest';
 import { RemotePage } from '../../remote/RemotePage';
 
 interface PageProps {
@@ -22,7 +23,7 @@ async function langOf({ searchParams }: PageProps): Promise<Lang> {
 
 export async function generateMetadata(props: PageProps): Promise<Metadata> {
   const lang = await langOf(props);
-  return { title: t(lang, 'remote.meta.title'), description: t(lang, 'remote.meta.description') };
+  return { title: t(lang, 'remote.meta.title'), description: t(lang, 'remote.meta.description'), ...remoteApp(lang) };
 }
 
 export default async function Page(props: PageProps): Promise<ReactNode> {

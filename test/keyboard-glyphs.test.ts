@@ -40,6 +40,7 @@ function labels(words: Record<string, string>): KeyboardLabels {
     arabic: t('keyboard.arabic'),
     latin: t('keyboard.latin'),
     accents: t('keyboard.accents'),
+    phone: t('keyboard.phone'),
   };
 }
 
@@ -70,9 +71,9 @@ describe('the own keyboard keys and the bundled font (step 58b)', () => {
     expect(shown).toBeGreaterThan(1000);
   });
 
-  it('the icons stand for the three characters the font lacks', async () => {
+  it('the icons stand for the three characters the font lacks, and a phone (step 96x)', async () => {
     const font = await regularCharacters();
-    expect(Object.keys(KEY_ICONS).sort()).toEqual(['delete', 'native', 'shift']);
+    expect(Object.keys(KEY_ICONS).sort()).toEqual(['delete', 'native', 'phone', 'shift']);
     // U+21E7 U+232B U+2328: Shift, Delete and a keyboard.
     for (const code of [0x21e7, 0x232b, 0x2328]) expect(font.has(code)).toBe(false);
   });

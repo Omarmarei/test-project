@@ -177,7 +177,7 @@ describe("the remote page's controller", () => {
     // The TV's six digits, from the reveal the phone committed to: the page shows the same.
     const sas = session.confirm(fromBase64Url((hello as { np: string }).np)!);
     expect(sas).toMatch(/^\d{6}$/);
-    expect(s.events.slice(2)).toEqual([{ type: 'link', connected: true, tv: true }, { type: 'hello', sas, lang: 'en' }]);
+    expect(s.events.slice(2)).toEqual([{ type: 'link', connected: true, tv: true }, { type: 'hello', sas, lang: 'en', sound: [] }]);
     s.socket().frame(session.seal(utf8(JSON.stringify({ k: 'ack', re: (hello as { n: number }).n }))));
     expect(s.events.at(-1)).toEqual({ type: 'taken', sas });
     s.socket().frame(session.seal(utf8(JSON.stringify({ k: 'field', f: 1, input: 'text', label: 'Search', value: 'ne', max: 64 }))));
@@ -203,6 +203,28 @@ describe("the remote page's controller", () => {
     expect(s.events.slice(count)).toEqual([
       { type: 'keyAnswer', taken: true },
       { type: 'keyAnswer', taken: false },
+    ]);
+  });
+
+  it("passes on the sound buttons the TV takes, sends each as its own request, and passes the answer on (step 96x)", async () => {
+    const s = setup();
+    s.socket().held(true);
+    accept(s.socket(), { k: 'hello', v: 1, lang: 'en', sound: ['up', 'down', 'mute'] });
+    expect(s.events.filter((e) => e.type === 'hello')).toMatchObject([{ sound: ['up', 'down', 'mute'] }]);
+    const t = setup();
+    const tv = taken(t);
+    const count = t.events.length;
+    const answered = t.remote.sound('mute');
+    expect(read(tv, t.socket().sent[t.socket().sent.length - 1]!)).toEqual({ k: 'sound', n: 2, op: 'mute' });
+    t.socket().frame(tv.seal(utf8(JSON.stringify({ k: 'ack', re: 2 }))));
+    await answered;
+    void t.remote.sound('up');
+    expect(read(tv, t.socket().sent[t.socket().sent.length - 1]!)).toEqual({ k: 'sound', n: 3, op: 'up' });
+    t.socket().frame(tv.seal(utf8(JSON.stringify({ k: 'ack', re: 3, why: 'refused' }))));
+    await Promise.resolve();
+    expect(t.events.slice(count)).toEqual([
+      { type: 'soundAnswer', taken: true },
+      { type: 'soundAnswer', taken: false },
     ]);
   });
 
@@ -812,6 +834,7 @@ describe("the remote page's controller", () => {
     for (const hash of ['', `#r=${ROOM}`]) {
       const s = setup(hash);
       s.remote.key('OK');
+      void s.remote.sound('mute');
       s.remote.type('a');
       s.remote.submit();
       expect(s.sockets).toEqual([]);
@@ -822,7 +845,7 @@ describe("the remote page's controller", () => {
     const s = setup();
     s.socket().held(true);
     accept(s.socket(), { k: 'hello', v: 1, lang: 'ar' });
-    expect(s.events.filter((e) => e.type === 'hello')).toEqual([{ type: 'hello', sas: expect.stringMatching(/^\d{6}$/) as unknown as string, lang: 'ar' }]);
+    expect(s.events.filter((e) => e.type === 'hello')).toEqual([{ type: 'hello', sas: expect.stringMatching(/^\d{6}$/) as unknown as string, lang: 'ar', sound: [] }]);
   });
 
   it('joins in the page’s language at the time', () => {

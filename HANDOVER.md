@@ -1,23 +1,18 @@
-# Lablo IPTV: relay leg 633 opening prompt (leg 632, 2026-12-15)
-Worktree `D:/Claude Code PlayGround/IPTV-relay-20261101-214120`, branch `relay/iptv-20261101-214120`. No open PR, nothing uncommitted, the repo private. Local commits from `9024f5b9` (96w) on are not pushed.
+# Lablo IPTV: relay leg 637 opening prompt (leg 636, 2026-12-15)
+Worktree `D:/Claude Code PlayGround/IPTV-relay-20261101-214120`, branch `relay/iptv-20261101-214120`.
 
-## Done in leg 632 (96w, partial)
-- `0382bea5`: `e2e/who-intro.spec.ts` (seven tests, en and ar) in part `e2e 2/4`, `e2e/play-steps.ts`, and the intro's step in the engine walks. `80e4b6a2`: the code walk has none, because "Not now" on a store build skips the intro.
-- Green: the whole `pnpm test`, typecheck, lint, `build:tv`, e2e who-intro and tips, `verify:engines` (all six walks). The self-test's 31 seeds were caught in the run before the code-walk fix; it was not run again after it.
-- The intro was looked at in both languages: fine. "Me"'s circle shows "1", as the header does.
+## State
+- **96x (the phone, P1 to P4) is complete in code and proved.** P4's code is `428db391`, its docs and the relay test `5a0bf99c`. Working tree clean.
+- **96x's PR:** leg 636 pushes the branch, opens the PR and arms it right after writing this. `RELAY pr --run iptv-20261101-214120` shows its number and state. If it shows PR #57 (96w, merged), the PR was never opened: scan, flip public, push, `gh pr create`, arm (CLAUDE.md, "Definition of done" item 2; `--min-checks 20`).
+- Green on this PC: typecheck, lint, the whole `pnpm test` (624 files), `build:tv` (main.js 491.1 of 500 KB on Tizen, relay worker 126.1 of 150), `build:web`, `test:relay`, `load:relay`, the e2e of the sound buttons, the keyboard's "Phone" key and the QR's test (en, ar). 32 of 32 P4 mutants killed. Not run here: the whole `e2e:web` (CI's).
 
-## Next: finish 96w (RELAY.md lines 1296–1308, "Left, in order")
-1. `e2e/start-throttled.spec.ts`: `--project throttled --no-deps` (changed in `9024f5b9`, never run).
-2. e2e text-fit; `sync-tvs-api` (e2e:web).
-3. The mutants: `<rd>/mutants-96w.py` (63 listed, originals checked, none run; it needs `mutants-96v.py` beside it). Add these checks to `e2e/who-intro.spec.ts` first:
-   - G3: the rename dialog's hint contains `viewers.me`.
-   - H4: after "Not now", a second setup with "Allow" meets the lock at once, with no intro (seen in leg 632).
-   - H9, H10: main's `channels` and `progress` seeded with `sources: []` and `tipsShown: []`, then "+ Add" and a start as the new one: no Recent channels and no Continue watching on Home; as "Me", both. Models: `e2e/who.spec.ts` lines 41 (`played`) and 113–126 (`recentOnHome`).
-   - H11: `live-who` shows right after "+ Add" and that start, and not after "Me"'s.
-   - Not in the list: startup.js not loaded must still reach the live screen (route at `who.spec.ts` line 241).
-4. architecture.md "Built in step 96w".
-5. The PR (CLAUDE.md "Definition of done" item 2), then 96x, 96y, 96z.
+## Next, in order
+1. **When the PR's notice comes.** Merged: `git fetch`, bring the worktree up to `origin/main`, do the live check (https://lablo.net/r and `/remote.webmanifest?lang=en` answer, `/v1/health` is ok), tick 96x in RELAY.md (line 1308) and add a log row. Failed: fix it before anything else.
+2. **96y, consent and the no-trial lock** (RELAY.md line 1321). Until the PR merges, keep its work uncommitted. Read `docs/design/ux-pass.md` lines 16, 60, 70, 147-170 (S5, S6) and 309-316 (T5), and `docs/adr/ADR-016*.md` lines 70-76 and 202. Build with draft text marked `[draft for counsel]`; question 1 is unanswered, so build (a), "Not now (no free trial)" on the button. ADR-016 section A is amended for S6.
+3. 96z (RELAY.md line 1322), then **step 98, the security audit Omar asked for** (line 1326): findings go to the private `Lablo-docs`, attacks only on the local stack.
 
-Query worker: 149.4 of 150 KB.
-
-Omar's open items and press-these-keys: `git show 82309e78:HANDOVER.md`. Keys for 96w (`pnpm dev`): `?intro=on` and set up a source, "Start watching" → the intro; Settings › Profiles › a profile › Picture. He can still answer "B" for Microsoft's pictures (MIT, github.com/microsoft/fluentui-emoji, commit `1ffb34c7`).
+## For Omar (add to his list)
+- P4 on real TVs `[needs TV]`: both Samsungs (5.5 and 6.5) for volume up, down and Mute, and the sound back after leaving Lablo muted; the LG for Mute. His question 8 is still unanswered; "Mute only on the LG" is what was built.
+- On an LG, a phone that dies without saying goodbye leaves the sound off until "Disconnect the phone" or the room's end: the TV says "Sound turned off from the phone". Ending it as soon as the phone is out of reach would bring the sound back each time a phone locks, so it wasn't built.
+- P4's keys: `pnpm dev`, add `&volume=own` for the volume buttons; Settings › "Phone remote", join from a phone, play a channel, press Mute.
+- P3 on real phones once live, and his older items: `git show 449b781a:HANDOVER.md`.

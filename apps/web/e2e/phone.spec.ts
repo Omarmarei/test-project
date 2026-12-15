@@ -1,4 +1,4 @@
-import type { Page } from '@playwright/test';
+import type { Locator, Page } from '@playwright/test';
 import type { Platform } from '@lablo/protocol';
 import { PAIR_STATUSES, pairStatusFits } from '@lablo/protocol';
 import { misfits } from '../../../e2e/text-fit';
@@ -214,6 +214,14 @@ test('every TV status of an add, in English', async ({ page, tv }) => {
     // Share and rate (step 83b) only when it worked, though the TV named its store each time.
     await expect(page.getByTestId('growth')).toHaveCount(status === 'ok' ? 1 : 0);
     await expect(page.getByTestId('rate')).toHaveCount(status === 'ok' ? 1 : 0);
+    // "Use this phone as the remote" (step 96x): only when it worked, above "Add another source" and share.
+    await expect(page.getByTestId('done-remote')).toHaveCount(status === 'ok' ? 1 : 0);
+    if (status === 'ok') {
+      await expect(page.getByTestId('done-remote')).toHaveText(EN['done.remoteTitle'] + EN['done.remoteHow'] + EN['done.helper']);
+      const top = async (locator: Locator): Promise<number> => (await locator.boundingBox())!.y;
+      const at = [await top(page.getByTestId('result')), await top(page.getByTestId('done-remote')), await top(phone(page).getByRole('button', { name: EN['done.another'] })), await top(page.getByTestId('share'))];
+      expect([...at].sort((a, b) => a - b)).toEqual(at);
+    }
   }
 });
 
@@ -529,6 +537,8 @@ test.describe('the link to a Lablo code (RELAY step 73b2a)', () => {
     await expect(page.getByText(EN['done.newCode'])).toHaveCount(0);
     await expect(phone(page).getByRole('button', { name: EN['done.fix'] })).toHaveCount(0);
     await expect(phone(page).getByRole('button', { name: EN['done.another'] })).toHaveCount(0);
+    // Joined, the source may be days old: no "Use this phone as the remote" (step 96x).
+    await expect(page.getByTestId('done-remote')).toHaveCount(0);
     // A TV on the code: share and rate (step 83b), the Samsung TV's store.
     await expect(page.getByTestId('share')).toHaveText(EN['done.share']);
     await expect(page.getByTestId('rate')).toHaveAttribute('href', E2E_STORE_ENV.LABLO_STORE_TIZEN);
@@ -620,6 +630,16 @@ test.describe('share and rate on the success screen (RELAY step 83b)', () => {
       if (list.length > 0) found[`${name}-${width}`] = list;
       const rate = (await page.getByTestId('rate').count()) === 0 ? null : await page.getByTestId('rate').boundingBox();
       if (rate !== null && rate.height < 47.5) found[`${name}-${width}-rate`] = rate.height;
+      // Its words in the middle of it, as a button's are (step 96x): it is a link.
+      if (rate !== null) {
+        const off = await page.getByTestId('rate').evaluate((el) => {
+          const words = document.createRange();
+          words.selectNodeContents(el);
+          const [inner, outer] = [words.getBoundingClientRect(), el.getBoundingClientRect()];
+          return Math.max(Math.abs((inner.top + inner.bottom - outer.top - outer.bottom) / 2), Math.abs((inner.left + inner.right - outer.left - outer.right) / 2));
+        });
+        if (off > 2) found[`${name}-${width}-rate-off`] = off;
+      }
       const wide = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
       if (wide > 0) found[`${name}-${width}-scroll`] = wide;
       await shot(page, `${name}-${width}`);

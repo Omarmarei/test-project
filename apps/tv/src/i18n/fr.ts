@@ -122,6 +122,7 @@ export const FR: Readonly<Record<MessageKey, string>> = {
   'keyboard.arabic': 'Lettres arabes',
   'keyboard.latin': 'Lettres latines',
   'keyboard.accents': 'Lettres accentuées',
+  'keyboard.phone': 'Téléphone',
 
   'onboarding.allow': 'Autoriser',
   'onboarding.notNow': 'Plus tard',
@@ -1279,6 +1280,8 @@ export const FR: Readonly<Record<MessageKey, string>> = {
   'remote.trustBody': "Un téléphone de confiance peut modifier vos favoris, groupes, chaînes et certains paramètres de n'importe où pendant que Lablo est ouvert, mais jamais le contrôle parental. Autorisez-le seulement si le téléphone affiche {sas}.",
 
   'remote.helperConnected': '{name} est en ligne',
+  'remote.typeHere': 'Écrivez sur votre téléphone',
+  'remote.soundOff': 'Son coupé depuis le téléphone',
 
   'viewers.pickTitle': 'Qui regarde?',
 
