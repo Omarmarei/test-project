@@ -686,7 +686,7 @@ describe('settingsSteps (RELAY step 35e)', () => {
     expect(CITY_QUERY).toEqual({ en: 'mecca', ar: 'مكة' });
     expect(settingsSteps('en', 'webos').find((s) => s.id === 'city-type')).toMatchObject({ type: 'mecca', expect: { query: 'mecca', language: 'en', dir: 'ltr' } });
     expect(MAKKAH).toBe('104515');
-    expect(PRAYER_PAGE_ROWS).toBe(15);
+    expect(PRAYER_PAGE_ROWS).toBe(14);
     expect(PRAYER_EMPTY_ROWS).toBe(4);
   });
 
@@ -701,7 +701,7 @@ describe('settingsSteps (RELAY step 35e)', () => {
   it('stops a walk whose pick left the page without the city, and says so', () => {
     const walk = stoppedAt('en', 'city-pick', { prayerRows: PRAYER_EMPTY_ROWS, city: '' });
     expect(evaluateWalk(walk, CHECK)[0]).toBe(
-      'OK on the first city: expected prayer-times · rows 1, language en, dir="ltr", the settings, no city picker, the prayer page with 15 rows, city 104515 set; saw prayer-times · rows 1, the settings, the prayer page: 4 rows, no city set, no DOM focus, language en, dir="ltr"',
+      'OK on the first city: expected prayer-times · rows 1, language en, dir="ltr", the settings, no city picker, the prayer page with 14 rows, city 104515 set; saw prayer-times · rows 1, the settings, the prayer page: 4 rows, no city set, no DOM focus, language en, dir="ltr"',
     );
   });
 

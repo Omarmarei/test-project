@@ -34,7 +34,7 @@ const flush = async (): Promise<void> => {
   for (let i = 0; i < 10; i += 1) await Promise.resolve();
 };
 
-function setup(cities: readonly City[] = CITIES) {
+function setup(cities: readonly City[] = CITIES, country: string | null | undefined = null) {
   const nav = createNavigator({
     root: { id: 'live', zones: [{ kind: 'list', id: 'header', axis: 'horizontal', count: 5 }] },
     rootBack: 'exit-dialog',
@@ -64,7 +64,7 @@ function setup(cities: readonly City[] = CITIES) {
     },
   };
   const book = createCityBook(cities, COUNTRIES);
-  const picker = createCityPicker({ nav, book, platform, find, now: () => 10_000 });
+  const picker = createCityPicker({ nav, book, platform, country, find, now: () => 10_000 });
   const answers: Array<number | null> = [];
   const answer = (found: City | null): void => {
     answers.push(found === null ? null : found.id);
@@ -125,6 +125,50 @@ describe('the city picker', () => {
     t.picker.setQuery('  ');
     expect(t.ids()).toEqual([]);
     expect(t.picker.query.value).toBe('  ');
+  });
+
+  it("lists the TV country's largest cities while nothing is typed (step 96t): DOWN and OK pick one", async () => {
+    const t = setup(CITIES, 'US');
+    t.picker.open(t.answer);
+    expect(t.picker.query.value).toBe('');
+    expect(t.ids()).toEqual([2, 4, 5, 6, 7, 8]);
+    expect(t.at()).toBe('city-picker · field 0');
+    await t.press('DOWN', 'DOWN', 'DOWN');
+    expect(t.at()).toBe('city-picker · results 2');
+    await t.press('OK');
+    expect(t.answers).toEqual([5]);
+    // The next opening lists them again, from the field.
+    t.picker.open(t.answer);
+    expect(t.ids()).toEqual([2, 4, 5, 6, 7, 8]);
+    expect(t.at()).toBe('city-picker · field 0');
+  });
+
+  it('gives the suggestions their place back as the text goes, and none to a text with no words', async () => {
+    const t = setup(CITIES, 'CA');
+    t.picker.open(t.answer);
+    expect(t.ids()).toEqual([3, 11]);
+    t.picker.setQuery('spring');
+    expect(t.ids()).toEqual([2, 4, 9]);
+    t.picker.setQuery('-');
+    expect(t.ids()).toEqual([]);
+    t.picker.setQuery(' ');
+    expect(t.ids()).toEqual([3, 11]);
+    t.picker.setQuery('');
+    expect(t.ids()).toEqual([3, 11]);
+    await t.press('DOWN', 'DOWN');
+    expect(t.at()).toBe('city-picker · results 1');
+  });
+
+  it('suggests 8 cities at most, and none for a country not in the book or a TV that can’t say its own', () => {
+    const many = Array.from({ length: 12 }, (_, i) => city(i + 1, `Town ${i}`, null, i === 0 ? 'SA' : 'US'));
+    const t = setup(many, 'US');
+    t.picker.open(t.answer);
+    expect(t.ids()).toEqual([2, 3, 4, 5, 6, 7, 8, 9]);
+    for (const country of ['FR', null, undefined]) {
+      const none = setup(CITIES, country);
+      none.picker.open(none.answer);
+      expect(none.ids()).toEqual([]);
+    }
   });
 
   it('lists at most 50 rows', () => {

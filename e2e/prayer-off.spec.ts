@@ -41,8 +41,8 @@ const FAST = Date.UTC(2027, 1, 22, 14 - RIYADH_HOURS);
 /** The prayer page's rows (step 69h): the switch, the city's, the countdown's and the removal's. */
 const SWITCH_ROW = 0;
 const CITY_ROW = 1;
-const COUNTDOWN_ROW = 13;
-const REMOVE_ROW = 14;
+const COUNTDOWN_ROW = 12;
+const REMOVE_ROW = 13;
 
 test.use({ timezoneId: 'Asia/Riyadh' });
 
@@ -157,7 +157,7 @@ for (const { locale, tag } of [
 
     await test.step('the switch above the city: Off leaves it alone on the page, and the profile says so', async () => {
       await openPrayer(CITY_ROW);
-      await expect(root).toHaveAttribute('data-count', '15');
+      await expect(root).toHaveAttribute('data-count', '14');
       const enabled = page.getByTestId('prayer-enabled');
       await expect(enabled).toHaveAttribute('data-value', 'on');
       await remote.go('UP', `prayer-times/rows/${SWITCH_ROW}`);
@@ -191,7 +191,7 @@ for (const { locale, tag } of [
       await openPrayer(SWITCH_ROW);
       await expect(root).toHaveAttribute('data-count', '1');
       await remote.press('OK');
-      await expect(root).toHaveAttribute('data-count', '15');
+      await expect(root).toHaveAttribute('data-count', '14');
       await expect.poll(async () => 'prayerOff' in (await storedDoc(page))).toBe(false);
       await toLive();
       await expect(countdown).toHaveAttribute('data-kind', 'iftar');

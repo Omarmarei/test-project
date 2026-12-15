@@ -3,7 +3,7 @@ import { computed, signal } from '@preact/signals';
 import type { AsrSchool, CivilDay, HighLatitudeRule, HijriAdjust, HijriDate, Prayer, PrayerTimes } from '@lablo/core';
 import { hijriFromCivil } from '@lablo/core';
 import type { AlertedPrayer, HijriDoc, PrayerAlert, PrayerAlertKind, PrayerDoc } from '@lablo/data/client';
-import { PRAYER_ADJUST_MAX, PRAYER_ALERT_DEFAULT, PRAYER_ALERT_KINDS, PRAYER_ALERT_MINUTES, PRAYER_METHOD_NAMES } from '@lablo/data/client';
+import { ALERTED_PRAYERS, PRAYER_ADJUST_MAX, PRAYER_ALERT_DEFAULT, PRAYER_ALERT_KINDS, PRAYER_ALERT_MINUTES, PRAYER_METHOD_NAMES } from '@lablo/data/client';
 import type { Navigator, Screen, ScreenSpec, ZoneSpec } from '@lablo/ui';
 import type { CityChoice } from '../cities/city-picker';
 import { prayerDayTimes } from '../prayer/day-times';
@@ -21,10 +21,17 @@ import { SETTINGS_VISIBLE } from './settings-window';
  *            screen the first time). Back in the picker keeps everything; the city set again
  *            changes nothing; a new city brings its country's method and drops the minutes (they
  *            followed the old city's mosque), keeping Asr and the far-north rule.
- *   method   core's eight methods
- *   school   Asr: standard (Shafi'i, Maliki, Hanbali), Hanafi
- *   far      the far-north rule: the middle of the night, a seventh of it, the twilight angle
+ *   alertAll (step 96t, ux-pass G5) the five prayers' alert at once: Off, Notice, Pause, Mute; "Mixed"
+ *            while they differ, which no key sets (LEFT gives Off; OK and RIGHT give Notice). A
+ *            prayer's own length of a pause or a mute stays its own.
  *   fajr … isha   today's times (sunrise among them); OK opens the prayer's page
+ *   calc     (step 96t) "Calculation": OK opens its page (`PRAYER_CALC_SCREEN`), today's five times
+ *            over the rows that decide them:
+ *              method   core's eight methods
+ *              school   Asr: standard (Shafi'i, Maliki, Hanbali), Hanafi
+ *              far      the far-north rule: the middle of the night, a seventh of it, the twilight
+ *                       angle. Only for a city at `FAR_NORTH_LAT` or nearer a pole, or while a
+ *                       rule other than the first is stored (it moves the times anywhere).
  *   hijri    (step 69f2) the Hijri date beside the clock: Off, On; its line says today's date
  *   hijriAdjust      a day behind Umm al-Qura's table, as it, a day ahead (the times and the
  *            Ramadan countdowns follow it). These two show before a city is chosen too.
@@ -55,6 +62,8 @@ import { SETTINGS_VISIBLE } from './settings-window';
 export const PRAYER_SCREEN = 'prayer-times';
 /** A prayer's page, over the prayer times. */
 export const PRAYER_TIME_SCREEN = 'prayer-time';
+/** "Calculation", over the prayer times (step 96t). */
+export const PRAYER_CALC_SCREEN = 'prayer-calc';
 /** "Remove the city"'s question, over the prayer times (step 69h). */
 export const PRAYER_REMOVE_SCREEN = 'prayer-remove';
 /** The question's buttons: "Remove", then "Cancel" (which has the focus). */
@@ -62,17 +71,33 @@ export const REMOVE_YES = 0;
 export const REMOVE_NO = 1;
 
 /**
- * The page's rows: the switch (step 69h), the settings, the six times, the Hijri date's two (step
- * 69f2), the countdown and the removal (step 69h).
+ * The page's rows (their order is step 96t's): the switch (step 69h), the city, every prayer's
+ * alert, the six times, "Calculation", the Hijri date's two (step 69f2), the countdown and the
+ * removal (step 69h).
  */
-export type PrayerPageRow = 'enabled' | 'city' | 'method' | 'school' | 'far' | Prayer | 'hijri' | 'hijriAdjust' | 'countdown' | 'remove';
-export const PRAYER_ROWS: readonly PrayerPageRow[] = ['enabled', 'city', 'method', 'school', 'far', 'fajr', 'sunrise', 'dhuhr', 'asr', 'maghrib', 'isha', 'hijri', 'hijriAdjust', 'countdown', 'remove'];
+export type PrayerPageRow = 'enabled' | 'city' | 'alertAll' | Prayer | 'calc' | 'hijri' | 'hijriAdjust' | 'countdown' | 'remove';
+export const PRAYER_ROWS: readonly PrayerPageRow[] = ['enabled', 'city', 'alertAll', 'fajr', 'sunrise', 'dhuhr', 'asr', 'maghrib', 'isha', 'calc', 'hijri', 'hijriAdjust', 'countdown', 'remove'];
 /** The page's rows while no city is chosen: the date needs none (step 69f2). */
 export const NO_CITY_ROWS: readonly PrayerPageRow[] = ['enabled', 'city', 'hijri', 'hijriAdjust'];
 /** The page's rows while the prayer feature is off (step 69h): the switch alone. */
 export const OFF_ROWS: readonly PrayerPageRow[] = ['enabled'];
 /** The city's row while on: the page opens on it. */
 const CITY_ROW = 1;
+
+/** "Calculation"'s rows (step 96t), and those with no far-north rule to choose. */
+export type PrayerCalcRow = 'method' | 'school' | 'far';
+export const CALC_ROWS: readonly PrayerCalcRow[] = ['method', 'school', 'far'];
+export const NEAR_CALC_ROWS: readonly PrayerCalcRow[] = ['method', 'school'];
+/** A row of either page. */
+export type PrayerRow = PrayerPageRow | PrayerCalcRow;
+
+/** Degrees from the equator where twilight can last all night in summer: the far-north rule shows from here. */
+export const FAR_NORTH_LAT = 48;
+
+/** "Calculation"'s rows for `doc`: the far-north rule where it can matter, or where one is stored (see the module's comment). */
+export function calcRowsOf(doc: PrayerDoc | null): readonly PrayerCalcRow[] {
+  return doc !== null && (Math.abs(doc.city.latitude) >= FAR_NORTH_LAT || doc.highLatitude !== undefined) ? CALC_ROWS : NEAR_CALC_ROWS;
+}
 
 /** An Off / On row's values (the switch, the countdown, the Hijri date): off first. */
 export const SWITCH_CHOICES: readonly boolean[] = [false, true];
@@ -100,6 +125,12 @@ export type PrayerTimeRow = 'move' | 'alert' | 'for';
 export type PrayerAlertChoice = 'off' | PrayerAlertKind;
 export const ALERT_CHOICES: readonly PrayerAlertChoice[] = ['off', ...PRAYER_ALERT_KINDS];
 
+/** What "Alert for all prayers" shows (step 96t): the five prayers' one alert, or that they differ. */
+export function alertOfAll(doc: PrayerDoc): PrayerAlertChoice | 'mixed' {
+  const kinds = ALERTED_PRAYERS.map((name): PrayerAlertChoice => doc.alerts?.[name]?.kind ?? 'off');
+  return kinds.every((kind) => kind === kinds[0]) ? kinds[0]! : 'mixed';
+}
+
 const MOVE_ONLY: readonly PrayerTimeRow[] = ['move'];
 const WITH_ALERT: readonly PrayerTimeRow[] = ['move', 'alert'];
 const WITH_LENGTH: readonly PrayerTimeRow[] = ['move', 'alert', 'for'];
@@ -110,12 +141,14 @@ export function prayerTimeRows(name: Prayer, alert: PrayerAlert | undefined): re
   return alert === undefined || alert.kind === 'notice' ? WITH_ALERT : WITH_LENGTH;
 }
 
-/** Row `row`'s value's place among what LEFT and RIGHT step it through (step 96s, G3); `null`: they don't (the city, a prayer's time, the removal). */
-export function prayerValueEnds(row: PrayerPageRow, doc: PrayerDoc | null, hijri: HijriDoc, enabled: boolean): ValueEnds | null {
+/** Row `row`'s value's place among what LEFT and RIGHT step it through (step 96s, G3); `null`: they don't (the city, a prayer's time, "Calculation", the removal). */
+export function prayerValueEnds(row: PrayerRow, doc: PrayerDoc | null, hijri: HijriDoc, enabled: boolean): ValueEnds | null {
   if (row === 'enabled') return switchEnds(enabled);
   if (row === 'hijri') return switchEnds(hijri.show === true);
   if (row === 'hijriAdjust') return endsOf(HIJRI_ADJUST_CHOICES, hijri.adjust ?? 0);
   if (doc === null) return null;
+  // ("Mixed" is none of the choices: at neither end.)
+  if (row === 'alertAll') return endsOf<PrayerAlertChoice | 'mixed'>(ALERT_CHOICES, alertOfAll(doc));
   if (row === 'method') return endsOf(PRAYER_METHOD_NAMES, doc.method);
   if (row === 'school') return endsOf(SCHOOL_CHOICES, doc.asr ?? 'shafii');
   if (row === 'far') return endsOf(FAR_CHOICES, doc.highLatitude ?? 'middle');
@@ -175,6 +208,8 @@ export interface PrayerPage {
   readonly prayer: ReadonlySignal<Prayer | null>;
   /** That prayer's page's rows (step 69e2a). */
   readonly timeRows: ReadonlySignal<readonly PrayerTimeRow[]>;
+  /** "Calculation"'s rows, as its last opening found them (step 96t: they stay while it is open). */
+  readonly calcRows: ReadonlySignal<readonly PrayerCalcRow[]>;
   /** Opens the page over the settings. */
   open(): void;
   /** Stops following the store. */
@@ -182,7 +217,7 @@ export interface PrayerPage {
 }
 
 /** Whether `row` is one of the six times. */
-export function isPrayer(row: PrayerPageRow | undefined): row is Prayer {
+export function isPrayer(row: PrayerRow | undefined): row is Prayer {
   return row === 'fajr' || row === 'sunrise' || row === 'dhuhr' || row === 'asr' || row === 'maghrib' || row === 'isha';
 }
 
@@ -211,6 +246,12 @@ function lasting(kind: PrayerAlertKind, minutes: number): PrayerAlert {
   return minutes === PRAYER_ALERT_DEFAULT ? { kind } : { kind, minutes };
 }
 
+/** `choice` as an alert in `was`'s place (`null`: Off): a pause's length goes to a mute, and back. */
+function chosenAlert(choice: PrayerAlertChoice, was: PrayerAlert | undefined): PrayerAlert | null {
+  if (choice === 'off') return null;
+  return choice === 'notice' ? { kind: choice } : lasting(choice, was?.minutes ?? PRAYER_ALERT_DEFAULT);
+}
+
 export function createPrayerPage(nav: Navigator, host: PrayerHost): PrayerPage {
   const clock = host.clock ?? Date.now;
   const { settings, hijri, enabled } = host;
@@ -227,6 +268,7 @@ export function createPrayerPage(nav: Navigator, host: PrayerHost): PrayerPage {
     if (name === null) return MOVE_ONLY;
     return prayerTimeRows(name, name === 'sunrise' ? undefined : settings.value?.alerts?.[name]);
   });
+  const calcRows = signal<readonly PrayerCalcRow[]>(NEAR_CALC_ROWS);
   let unfollow: (() => void) | null = null;
   let unfollowTime: (() => void) | null = null;
 
@@ -277,8 +319,18 @@ export function createPrayerPage(nav: Navigator, host: PrayerHost): PrayerPage {
     });
   };
 
+  /** Every prayer's alert moved by `step` (step 96t), in one write; from "Mixed", LEFT is Off and the rest Notice. */
+  const changeAll = (doc: PrayerDoc, step: 0 | 1 | -1): void => {
+    const now = alertOfAll(doc);
+    const next = now === 'mixed' ? (step === -1 ? 'off' : 'notice') : nextValue(ALERT_CHOICES, now, step);
+    if (next === now) return;
+    let out = doc;
+    for (const name of ALERTED_PRAYERS) out = alerted(out, name, chosenAlert(next, doc.alerts?.[name]));
+    store(out);
+  };
+
   /** Row `row`'s value moved by `step` (OK: 0, round the values; LEFT/RIGHT: towards an end). */
-  const change = (row: PrayerPageRow | undefined, step: 0 | 1 | -1): void => {
+  const change = (row: PrayerRow | undefined, step: 0 | 1 | -1): void => {
     if (row === 'hijri' || row === 'hijriAdjust') {
       changeHijri(row, step);
       return;
@@ -291,7 +343,8 @@ export function createPrayerPage(nav: Navigator, host: PrayerHost): PrayerPage {
     }
     const doc = settings.peek();
     if (doc === null) return;
-    if (row === 'method') {
+    if (row === 'alertAll') changeAll(doc, step);
+    else if (row === 'method') {
       const method = nextValue(PRAYER_METHOD_NAMES, doc.method, step);
       if (method !== doc.method) store({ ...doc, method });
     } else if (row === 'school') {
@@ -340,7 +393,7 @@ export function createPrayerPage(nav: Navigator, host: PrayerHost): PrayerPage {
     const now: PrayerAlertChoice = alert?.kind ?? 'off';
     const next = nextValue(ALERT_CHOICES, now, step);
     if (next === now) return;
-    store(alerted(doc, name, next === 'off' ? null : next === 'notice' ? { kind: next } : lasting(next, alert?.minutes ?? PRAYER_ALERT_DEFAULT)));
+    store(alerted(doc, name, chosenAlert(next, alert)));
   };
 
   /** The open prayer's pause or mute made `step` longer or shorter. */
@@ -385,6 +438,25 @@ export function createPrayerPage(nav: Navigator, host: PrayerHost): PrayerPage {
     unfollowTime = timeRows.subscribe((list) => opened.update(zone(list.length)));
   };
 
+  /** "Calculation" (step 96t): the method, Asr and, where it matters, the far-north rule. */
+  const openCalc = (): void => {
+    calcRows.value = calcRowsOf(settings.peek());
+    nav.push({
+      id: PRAYER_CALC_SCREEN,
+      zones: [zone(calcRows.peek().length)],
+      onIntent: (intent, focus) => {
+        if (intent === 'BACK') {
+          nav.pop();
+          return true;
+        }
+        if (intent !== 'LEFT' && intent !== 'RIGHT') return false;
+        change(calcRows.peek()[focus.index], stepOf(intent, focus.dir));
+        return true;
+      },
+      onSelect: (focus) => change(calcRows.peek()[focus.index], 0),
+    });
+  };
+
   /** "Remove the city" (step 69h): asks first, "Cancel" focused; "Remove" takes the settings out, the focus on the city's row. */
   const askRemove = (): void => {
     const asked = nav.push({
@@ -423,7 +495,7 @@ export function createPrayerPage(nav: Navigator, host: PrayerHost): PrayerPage {
         return true;
       }
       if (intent !== 'LEFT' && intent !== 'RIGHT') return false;
-      // (The city's row and the times have no value: nothing moves.)
+      // (The city's row, the times and "Calculation" have no value: nothing moves.)
       change(rows.peek()[focus.index], stepOf(intent, focus.dir));
       return true;
     },
@@ -431,6 +503,7 @@ export function createPrayerPage(nav: Navigator, host: PrayerHost): PrayerPage {
       const row = rows.peek()[focus.index];
       if (row === 'city') pickCity();
       else if (isPrayer(row)) openPrayer(row);
+      else if (row === 'calc') openCalc();
       else if (row === 'remove') askRemove();
       else change(row, 0);
     },
@@ -448,6 +521,7 @@ export function createPrayerPage(nav: Navigator, host: PrayerHost): PrayerPage {
     computed: computedTimes,
     prayer,
     timeRows,
+    calcRows,
     open(): void {
       day.value = civilDay(clock());
       const opened = nav.push({ ...spec, zones: [zone(rows.peek().length)] });

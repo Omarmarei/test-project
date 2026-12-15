@@ -30,7 +30,7 @@ import { HELPER_SCREENS, createHelpersPage } from './helpers-page';
 import type { FollowsEngine, FollowsHost, FollowsPage } from './follows-page';
 import { FOLLOW_SCREENS, createFollowsPage } from './follows-page';
 import type { PrayerHost, PrayerPage } from './prayer-page';
-import { PRAYER_REMOVE_SCREEN, PRAYER_SCREEN, PRAYER_TIME_SCREEN, createPrayerPage } from './prayer-page';
+import { PRAYER_CALC_SCREEN, PRAYER_REMOVE_SCREEN, PRAYER_SCREEN, PRAYER_TIME_SCREEN, createPrayerPage } from './prayer-page';
 import { APPEARANCE_SCREEN, PLAYER_ACCESS_SCREEN, PLAYER_SETTINGS_SCREEN, createPlayerSettings } from './player-settings';
 import type { SettingsItem } from './settings-items';
 import { settingsOrder } from './settings-items';
@@ -101,7 +101,7 @@ export const SETTINGS_SCREENS: readonly string[] = [
   ADD_SCREEN,
   BACKUP_SCREEN,
   BACKUP_CONFIRM,
-].concat(GROUP_SCREENS, [CHANNELS_SCREEN], EDIT_SCREENS, REMINDER_SCREENS, FOLLOW_SCREENS, [PRAYER_SCREEN, PRAYER_TIME_SCREEN, PRAYER_REMOVE_SCREEN], PARENTAL_SCREENS, [PLAYER_SETTINGS_SCREEN, PLAYER_ACCESS_SCREEN, APPEARANCE_SCREEN, LANGUAGE_SCREEN, CONNECTION_SCREEN, TEST_SCREEN, HELP_SCREEN, HELP_TOPIC_SCREEN, ABOUT_SCREEN, ABOUT_INFO_SCREEN, ABOUT_DOC_SCREEN], HELPER_SCREENS);
+].concat(GROUP_SCREENS, [CHANNELS_SCREEN], EDIT_SCREENS, REMINDER_SCREENS, FOLLOW_SCREENS, [PRAYER_SCREEN, PRAYER_TIME_SCREEN, PRAYER_CALC_SCREEN, PRAYER_REMOVE_SCREEN], PARENTAL_SCREENS, [PLAYER_SETTINGS_SCREEN, PLAYER_ACCESS_SCREEN, APPEARANCE_SCREEN, LANGUAGE_SCREEN, CONNECTION_SCREEN, TEST_SCREEN, HELP_SCREEN, HELP_TOPIC_SCREEN, ABOUT_SCREEN, ABOUT_INFO_SCREEN, ABOUT_DOC_SCREEN], HELPER_SCREENS);
 
 /** "Licence" (step 72b): main's licence state, and its page (licence.js, main's host). */
 export interface LicenceRow {

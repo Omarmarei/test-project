@@ -114,13 +114,16 @@ function focus(page: Page): Promise<string> {
   return page.evaluate(() => window.__LABLO_TEST__?.focusPath() ?? '');
 }
 
-/** "Prayer times"' rows of the prayers that take an alert (sunrise, row 6, takes none), Isha first. */
+/** The calculation method with the longest name in every language. */
+const LONGEST_METHOD = 'mwl';
+
+/** "Prayer times"' rows of the prayers that take an alert (sunrise, row 4, takes none), Isha first. */
 const ALERTED_ROWS = [
-  ['isha', 10],
-  ['maghrib', 9],
-  ['asr', 8],
-  ['dhuhr', 7],
-  ['fajr', 5],
+  ['isha', 8],
+  ['maghrib', 7],
+  ['asr', 6],
+  ['dhuhr', 5],
+  ['fajr', 3],
 ] as const;
 
 /**
@@ -944,19 +947,33 @@ for (const { locale, tag } of [
             const prayer = page.getByTestId('prayer-times');
             // (No city yet: the switch, the city's row and the Hijri date's two, steps 69f2 and 69h.)
             if ((await prayer.getAttribute('data-count')) === '4') {
-              await remote.press('OK');
-              await expect.poll(() => focus(page), { timeout: 10_000 }).toBe('city-picker/field/0');
-              const picker = page.getByTestId('city-picker');
-              await remote.press('OK');
-              await expect(picker).toHaveAttribute('data-editing', 'city-field');
-              await page.keyboard.type('riviere des prairies');
-              await expect(picker).toHaveAttribute('data-query', 'riviere des prairies');
-              await expect(picker).not.toHaveAttribute('data-count', '0');
-              await remote.press('OK');
-              await expect.poll(() => focus(page)).toBe('city-picker/results/0');
-              await remote.go('OK', 'prayer-times/rows/1');
+              const choose = async (text: string): Promise<void> => {
+                await remote.press('OK');
+                await expect.poll(() => focus(page), { timeout: 10_000 }).toBe('city-picker/field/0');
+                const picker = page.getByTestId('city-picker');
+                await remote.press('OK');
+                await expect(picker).toHaveAttribute('data-editing', 'city-field');
+                await page.keyboard.type(text);
+                await expect(picker).toHaveAttribute('data-query', text);
+                await expect(picker).not.toHaveAttribute('data-count', '0');
+                await remote.press('OK');
+                await expect.poll(() => focus(page)).toBe('city-picker/results/0');
+                await remote.go('OK', 'prayer-times/rows/1');
+              };
+              // (The far-north rule's row shows for a city that far, and then while one is stored, step 96t: a
+              // seventh of the night, its longest value, chosen in Oslo and kept for the looks below.)
+              await choose('oslo');
+              for (let i = 2; i <= 9; i += 1) await remote.go('DOWN', `prayer-times/rows/${i}`);
+              await remote.go('OK', 'prayer-calc/rows/0');
+              await remote.go('DOWN', 'prayer-calc/rows/1');
+              await remote.go('DOWN', 'prayer-calc/rows/2');
+              await remote.press(next);
+              await expect(page.getByTestId('prayer-far')).toHaveAttribute('data-value', 'seventh');
+              await remote.go('BACK', 'prayer-times/rows/9');
+              for (let i = 8; i >= 1; i -= 1) await remote.go('UP', `prayer-times/rows/${i}`);
+              await choose('riviere des prairies');
             }
-            await expect(prayer).toHaveAttribute('data-count', '15');
+            await expect(prayer).toHaveAttribute('data-count', '14');
             // (The city's label, for the card below: its row is drawn only at the page's top.)
             const city = (await page.getByTestId('prayer-city').locator('.settings__name').textContent()) ?? '';
             await look('settings-prayer-city');
@@ -967,34 +984,48 @@ for (const { locale, tag } of [
             await expect(page.getByTestId('prayer-enabled')).toHaveAttribute('data-value', 'off');
             await look('settings-prayer-off');
             await remote.press('OK');
-            await expect(prayer).toHaveAttribute('data-count', '15');
+            await expect(prayer).toHaveAttribute('data-count', '14');
             await remote.go('DOWN', 'prayer-times/rows/1');
-            for (let i = 2; i <= 10; i += 1) await remote.go('DOWN', `prayer-times/rows/${i}`);
+            for (let i = 2; i <= 8; i += 1) await remote.go('DOWN', `prayer-times/rows/${i}`);
             await look('settings-prayer-bottom');
+            // "Calculation" (step 96t) with the longest method: its page, with the far-north rule chosen above, and its line.
+            await remote.go('DOWN', 'prayer-times/rows/9');
+            await remote.go('OK', 'prayer-calc/rows/0');
+            await expect(page.getByTestId('prayer-calc-page')).toHaveAttribute('data-count', '3');
+            await expect(page.getByTestId('prayer-far')).toHaveAttribute('data-value', 'seventh');
+            const was = (await page.getByTestId('prayer-method').getAttribute('data-value'))!;
+            for (let i = 0; i < 12 && (await page.getByTestId('prayer-method').getAttribute('data-value')) !== LONGEST_METHOD; i += 1) await remote.press('OK');
+            await expect(page.getByTestId('prayer-method')).toHaveAttribute('data-value', LONGEST_METHOD);
+            await look('settings-prayer-calc');
+            await remote.go('BACK', 'prayer-times/rows/9');
+            await look('settings-prayer-calc-line');
+            await remote.go('OK', 'prayer-calc/rows/0');
+            for (let i = 0; i < 12 && (await page.getByTestId('prayer-method').getAttribute('data-value')) !== was; i += 1) await remote.press('OK');
+            await remote.go('BACK', 'prayer-times/rows/9');
             // The Hijri date's rows (step 69f2): on, a day ahead (today's date on the line), then as they were.
-            await remote.go('DOWN', 'prayer-times/rows/11');
+            await remote.go('DOWN', 'prayer-times/rows/10');
             await remote.press('OK');
             await expect(page.getByTestId('prayer-hijri')).toHaveAttribute('data-value', 'on');
-            await remote.go('DOWN', 'prayer-times/rows/12');
+            await remote.go('DOWN', 'prayer-times/rows/11');
             await remote.press(next);
             await expect(page.getByTestId('prayer-hijriAdjust')).toHaveAttribute('data-value', '1');
             await look('settings-prayer-hijri');
             await remote.press(back);
             await expect(page.getByTestId('prayer-hijriAdjust')).toHaveAttribute('data-value', '0');
             // The countdown's row and "Remove the city" end the page (step 69h); the removal's question, then Back.
+            await remote.go('DOWN', 'prayer-times/rows/12');
             await remote.go('DOWN', 'prayer-times/rows/13');
-            await remote.go('DOWN', 'prayer-times/rows/14');
             await look('settings-prayer-end');
             await remote.go('OK', 'prayer-remove/actions/1');
             await look('settings-prayer-remove');
-            await remote.go('BACK', 'prayer-times/rows/14');
-            await remote.go('UP', 'prayer-times/rows/13');
+            await remote.go('BACK', 'prayer-times/rows/13');
             await remote.go('UP', 'prayer-times/rows/12');
             await remote.go('UP', 'prayer-times/rows/11');
+            await remote.go('UP', 'prayer-times/rows/10');
             await remote.press('OK');
             await expect(page.getByTestId('prayer-hijri')).toHaveAttribute('data-value', 'off');
             // (A prayer whose alert can't come due in these steps: Isha unless the clock is near it.)
-            const alerted = await upToPrayerClearOfNow(page, remote, 11);
+            const alerted = await upToPrayerClearOfNow(page, remote, 10);
             await remote.go('OK', 'prayer-time/rows/0');
             await remote.press(next);
             await expect(page.getByTestId('prayer-move')).not.toHaveAttribute('data-value', '0');
@@ -1005,7 +1036,11 @@ for (const { locale, tag } of [
             await expect(page.getByTestId('prayer-alert')).toHaveAttribute('data-value', 'pause');
             await remote.go('DOWN', 'prayer-time/rows/2');
             await look('settings-prayer-alert');
-            await remote.go('UP', 'prayer-time/rows/1');
+            // (Its row's line at its longest, step 96t: how far it is moved, then the pause and its length.)
+            await remote.go('BACK', `prayer-times/rows/${alerted}`);
+            await look('settings-prayer-line');
+            await remote.go('OK', 'prayer-time/rows/0');
+            await remote.go('DOWN', 'prayer-time/rows/1');
             await remote.press(back, back);
             await expect(page.getByTestId('prayer-alert')).toHaveAttribute('data-value', 'off');
             await expect(page.getByTestId('prayer-for')).toHaveCount(0);

@@ -63,12 +63,16 @@ export interface Country {
 
 /** At most this many results a search. */
 export const CITY_SEARCH_LIMIT = 50;
+/** The picker's suggestions with nothing typed (step 96t): this many of the TV country's cities. */
+export const CITY_TOP = 8;
 
 export interface CityBook {
   /** Every city, in population order. */
   readonly cities: readonly City[];
   /** The cities whose names have a word starting with each word of `text`, in row order; [] for no words. */
   search(text: string, limit?: number): City[];
+  /** The `limit` largest cities of the country `code` (either case), most people first; [] for a country not in the book. */
+  top(code: string, limit: number): City[];
   byId(id: number): City | null;
   /** A country of the list by its code, or null. */
   country(code: string): Country | null;
@@ -198,6 +202,10 @@ export function createCityBook(cities: readonly City[], countries: Readonly<Reco
         if (typed.every((start) => own.some((word) => word.indexOf(start) === 0))) found.push(cities[i]!);
       }
       return found;
+    },
+    top(code, limit) {
+      const country = code.toUpperCase();
+      return cities.filter((city) => city.country === country).slice(0, limit);
     },
     byId: (id) => byId.get(id) ?? null,
     country: (code) => (Object.prototype.hasOwnProperty.call(countries, code) ? countries[code]! : null),

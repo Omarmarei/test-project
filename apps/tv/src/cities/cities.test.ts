@@ -4,7 +4,7 @@
 import { createNavigator } from '@lablo/ui';
 import { describe, expect, it } from 'vitest';
 import type { City } from './city-book';
-import { foldText, parseCities, textWords } from './city-book';
+import { CITY_TOP, foldText, parseCities, textWords } from './city-book';
 import { openCities } from './cities';
 import { CITY_DATA, GEONAMES_DATE } from './cities-data';
 import { CITY_PICKER_SCREEN } from './city-picker';
@@ -190,6 +190,16 @@ describe('openCities (cities.js)', () => {
     expect(nav.top.id).toBe(CITY_PICKER_SCREEN);
     picker.setQuery('makkah');
     expect(picker.found.value[0]).toBe(book.byId(104515));
+  });
+
+  it("suggests a Saudi TV its 8 largest cities by GeoNames' population, Jeddah and Riyadh first (step 96t)", () => {
+    const top = book.top('SA', CITY_TOP);
+    expect(top).toHaveLength(8);
+    expect(top.slice(0, 2).map((city) => city.en)).toEqual(['Jeddah', 'Riyadh']);
+    expect(top.map((city) => city.id)).toContain(104515);
+    expect(top.every((city) => city.country === 'SA')).toBe(true);
+    // A launch country each (the GCC, the US and Canada) has its own.
+    for (const code of ['SA', 'AE', 'KW', 'QA', 'BH', 'OM', 'US', 'CA']) expect([code, book.top(code, CITY_TOP).length > 0]).toEqual([code, true]);
   });
 
   it('finds the large cities first, in English and Arabic', () => {

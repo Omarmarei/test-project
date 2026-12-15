@@ -3,7 +3,7 @@
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import type { City, CityData, Country } from './city-book';
-import { CITY_SEARCH_LIMIT, createCityBook, foldText, parseCities, textWords } from './city-book';
+import { CITY_SEARCH_LIMIT, CITY_TOP, createCityBook, foldText, parseCities, textWords } from './city-book';
 
 const DATA: CityData = {
   ids: '108410,291074,104515',
@@ -251,6 +251,15 @@ describe('createCityBook', () => {
     const mountains = city(7, 'Jibal', 'جبال');
     expect(createCityBook([mountains], COUNTRIES).search('ال')).toEqual([]);
     expect(createCityBook([mountains], COUNTRIES).search('جب')).toEqual([mountains]);
+  });
+
+  it("gives a country's largest cities in the rows' order, at most the limit, its code in either case (step 96t)", () => {
+    expect(CITY_TOP).toBe(8);
+    expect(book.top('AE', 8)).toEqual([RAK, AL_AIN, ABU_DHABI]);
+    expect(book.top('AE', 2)).toEqual([RAK, AL_AIN]);
+    expect(book.top('sa', 8)).toEqual([RIYADH, MAKKAH]);
+    expect(book.top('ZZ', 8)).toEqual([]);
+    expect(book.top('', 8)).toEqual([]);
   });
 
   it('gives a city by its id', () => {

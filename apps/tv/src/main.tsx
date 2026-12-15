@@ -1257,7 +1257,7 @@ function showLive(into: Element, language: Language | null, resume: LastChannel 
   openSettings = () => settings.use((file) => file.settings.open());
   openConnection = () => settings.use((file) => file.settings.connection?.open());
   // The city picker (step 69c2): cities.js loads the first time it opens, behind its own loading screen.
-  cityPicker = createCityPickerHost({ nav: live.nav, platform });
+  cityPicker = createCityPickerHost({ nav: live.nav, platform, country: tvCountry });
   const cities = cityPicker;
   // Before a first PIN (step 38c2): settings.js' login check, `matched` once a source's login was typed again.
   // The rails' no-PIN dialog and Settings › "Viewers"' "Set as kids" (step 81i) run it.

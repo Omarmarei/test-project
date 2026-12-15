@@ -5,6 +5,7 @@ import { SCREEN, bindEditor, createTextEditor, fits } from '@lablo/ui';
 import type { PrayerMethod } from '@lablo/core';
 import type { PrayerCity } from '@lablo/data/client';
 import type { City, CityBook } from './city-book';
+import { CITY_TOP } from './city-book';
 
 /**
  * The city picker (RELAY step 69c2, PLAN-2 §6.8): where a viewer picks the place prayer times are
@@ -12,10 +13,13 @@ import type { City, CityBook } from './city-book';
  * apps/tv/src/lazy/cities-file.ts's `createCityPickerHost`; Settings › "Prayer times" will, 69e).
  *
  *   field    (the city's name: OK opens the keyboard; each change searches again)
- *   results  (the cities found, in the book's order: the most people first; OK picks one)
+ *   results  (the cities found, in the book's order: the most people first; OK picks one; with
+ *             nothing typed, the TV country's largest, step 96t)
  *
  * - **A search per change of the text**, synchronous (`book.search`: at most 50 rows); new text
- *   lists from the top. Nothing typed (or no words) lists nothing.
+ *   lists from the top. Nothing typed lists the TV country's `CITY_TOP` largest cities (step 96t;
+ *   none when the TV can't say its country, or the book has no city there); text with no words in
+ *   it lists nothing.
  * - **OK on a row** closes the picker and answers that city; **Back** in the results goes to the
  *   field, and on the field closes the picker and answers null. An open while it shows answers the
  *   earlier caller null and serves the new one: every open is answered once.
@@ -85,6 +89,8 @@ export interface CityPickerOptions {
   readonly nav: Navigator;
   readonly book: CityBook;
   readonly platform: TextEditorOptions['platform'];
+  /** The TV's country (`platform.info().country`; default `null`, a TV that can't say): its largest cities show with nothing typed. */
+  readonly country?: string | null;
   /** Finds the field's input (tests); default `document.getElementById`. */
   readonly find?: TextEditorOptions['find'];
   /** The clock (the click pairing in the editor). */
@@ -97,7 +103,7 @@ export interface CityPicker {
   readonly editor: EditorBinding;
   /** What is typed in the field. */
   readonly query: ReadonlySignal<string>;
-  /** The rows: the cities the text finds, at most 50. */
+  /** The rows: the cities the text finds, at most 50; the suggestions with nothing typed. */
   readonly found: ReadonlySignal<readonly City[]>;
   /** A row's words in `language`. */
   line(city: City, language: CityLanguage): CityLine;
@@ -179,6 +185,8 @@ export function createCityPicker(options: CityPickerOptions): CityPicker {
   /** Who the open picker answers. */
   let waiting: ((city: City | null) => void) | null = null;
   const lines = createCityLines(book);
+  /** The rows with nothing typed. */
+  const suggested: readonly City[] = typeof options.country === 'string' ? book.top(options.country, CITY_TOP) : [];
 
   /** Closes the picker and answers `city`. */
   const close = (city: City | null): void => {
@@ -207,10 +215,10 @@ export function createCityPicker(options: CityPickerOptions): CityPicker {
         return;
       }
       query.value = '';
-      found.value = [];
+      found.value = suggested;
       screen.value = nav.push({
         id: CITY_PICKER_SCREEN,
-        zones: [FIELD_ZONE, resultsZone(0)],
+        zones: [FIELD_ZONE, resultsZone(suggested.length)],
         onIntent: (intent, focus) => {
           if (intent !== 'BACK') return false;
           if (focus.zone === CITY_RESULTS) screen.value!.focus(CITY_FIELD, 0);
@@ -228,7 +236,7 @@ export function createCityPicker(options: CityPickerOptions): CityPicker {
       // (The field shows only with the picker.)
       const shown = screen.value;
       if (shown === null) return;
-      const cities = book.search(value);
+      const cities = value.trim() === '' ? suggested : book.search(value);
       found.value = cities;
       shown.reset(CITY_RESULTS);
       shown.update(resultsZone(cities.length));

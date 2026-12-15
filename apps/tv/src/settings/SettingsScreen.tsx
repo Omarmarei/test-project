@@ -32,8 +32,8 @@ import { APPEARANCE_SCREEN, PLAYER_ACCESS_SCREEN, PLAYER_SETTINGS_SCREEN } from 
 import { CONNECTION_SCREEN, TEST_SCREEN } from './connection-check';
 import { ConnectionPage, TestStreamPage } from './ConnectionPage';
 import { AppearancePage, PlayerAccessPage, PlayerSettingsPage } from './PlayerSettingsPage';
-import { PRAYER_REMOVE_SCREEN, PRAYER_SCREEN, PRAYER_TIME_SCREEN } from './prayer-page';
-import { PrayerTimePage, PrayerTimesPage } from './PrayerPage';
+import { PRAYER_CALC_SCREEN, PRAYER_REMOVE_SCREEN, PRAYER_SCREEN, PRAYER_TIME_SCREEN } from './prayer-page';
+import { PrayerCalcPage, PrayerTimePage, PrayerTimesPage } from './PrayerPage';
 import { ABOUT_DOC_SCREEN, ABOUT_INFO_SCREEN, ABOUT_SCREEN } from './about-page';
 import { AboutDocPage, AboutInfoPage, AboutListPage } from './AboutPage';
 import { HELP_SCREEN, HELP_TOPIC_SCREEN } from './help-page';
@@ -981,6 +981,7 @@ export function SettingsScreen({ settings, i18n, binding, focus }: Props) {
       {settings.prayer !== null && (focus.screen === PRAYER_SCREEN || focus.screen === PRAYER_REMOVE_SCREEN) && (
         <PrayerTimesPage i18n={i18n} binding={binding} page={settings.prayer} asking={focus.screen === PRAYER_REMOVE_SCREEN} />
       )}
+      {settings.prayer !== null && focus.screen === PRAYER_CALC_SCREEN && <PrayerCalcPage i18n={i18n} binding={binding} page={settings.prayer} />}
       {settings.prayer !== null && focus.screen === PRAYER_TIME_SCREEN && <PrayerTimePage i18n={i18n} binding={binding} page={settings.prayer} />}
       {settings.player !== null && focus.screen === PLAYER_SETTINGS_SCREEN && <PlayerSettingsPage i18n={i18n} binding={binding} page={settings.player} />}
       {settings.player !== null && focus.screen === PLAYER_ACCESS_SCREEN && <PlayerAccessPage i18n={i18n} binding={binding} page={settings.player} />}
