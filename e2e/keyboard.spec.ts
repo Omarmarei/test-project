@@ -39,7 +39,7 @@ for (const { locale, tag } of [
     const input = (n: number) => page.locator('[data-testid=onboarding] .z-field__input').nth(n);
     const key = (label: string) => keyboard.locator('.z-kbd__key', { hasText: new RegExp(`^${label}$`) });
     /** A key drawn as an icon (step 58b): Shift, Delete, the TV keyboard. */
-    const iconKey = (action: 'shift' | 'delete' | 'native') => keyboard.locator(`.z-kbd__key:has(path[d="${KEY_ICONS[action]}"])`);
+    const iconKey = (action: 'shift' | 'delete' | 'native' | 'phone') => keyboard.locator(`.z-kbd__key:has(path[d="${KEY_ICONS[action]}"])`);
 
     await test.step('OK on the link field opens the keyboard: no Arabic key, left to right, read-only input', async () => {
       await toSourceRow(remote, 'xtream');
@@ -52,6 +52,8 @@ for (const { locale, tag } of [
       await expect(key('ع')).toHaveCount(0);
       // Nor the accented letters (step 84b): a link is plain Latin.
       await expect(key('àé')).toHaveCount(0);
+      // No "Phone" key (step 96x): onboarding has no Phone remote (e2e/phone-remote-api.spec.ts has the key on Search).
+      await expect(iconKey('phone')).toHaveCount(0);
       if (words !== null) await expect(keyboard).toHaveAttribute('aria-label', words['keyboard.title']);
       // Shift, Delete and the TV keyboard drawn as icons, no font needed (step 58b): 36 px, inside their keys, no text.
       for (const action of ['shift', 'delete', 'native'] as const) {

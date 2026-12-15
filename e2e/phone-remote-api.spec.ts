@@ -14,6 +14,7 @@ import type { PhoneOutcome, PhoneRelayEvents, PhoneSocket } from '../apps/web/sr
 import { PhoneRelay, newPhoneSeatKey } from '../apps/web/src/remote/phone-relay';
 import { stripIsolates } from '../packages/core/src/bidi';
 import { fromBase64Url, newBoxKeyPair, toBase64Url } from '@lablo/crypto';
+import { KEY_ICONS } from '../packages/ui/src/focus/keyboard-layouts';
 import { RELAY_TRUST_ASK_MS } from '@lablo/protocol/relay-frames';
 import { HelperPhone, socketAt, until } from './helper-phone';
 import { answerTip, expectAnswer, expectShown, notice, pushAlert, shownAlert, tipsShown } from './alerts';
@@ -64,6 +65,13 @@ import { misfits } from './text-fit';
  * English, `keyboard=own`; the TV's own, a DOM focus, in Arabic), and the phone's typing closes it
  * and fills the field, whose search answers; Done moves the TV to the results; Back to the field
  * shows its text on the phone again.
+ *
+ * Step 96x, the keyboard's "Phone" key (`keyboard=own`): with no phone, Search's field hands over to
+ * "Phone remote", whose screen closes by itself once a phone joined from its QR, back on the field
+ * with the text typed so far, which that phone shows at once; the mark says "Type on your phone"
+ * until it types. With the phone here the key opens no screen, only the mark, which goes by itself;
+ * its press was the second opening of the keyboard, and the tip that names the phone stays away.
+ * Back on the code opens nothing: the field again, with no mark.
  *
  * Step 78d, the phone's search: the pad's Back leaves the TV on Settings; the phone's Search tab
  * searches "lablo test" and lists the TV's own results (its channels, the movie, the show, each
@@ -438,6 +446,138 @@ for (const { locale, tag, keyboard } of [
           await remote.expectFocus('search/field/0');
           await expect(box).toBeEnabled();
           await expect(box).toHaveValue('lablo test');
+        });
+        expect(phoneErrors).toEqual([]);
+      } finally {
+        await context.close();
+      }
+    });
+    expect(errors).toEqual([]);
+  });
+}
+
+/** The TV keyboard's "Phone" key, by its icon (no text in it). */
+const phoneKey = (page: Page): Locator => page.locator(`.z-kbd__key:has(path[d="${KEY_ICONS['phone']}"])`);
+
+/** From the open keyboard's first focus to its "Phone" key by the remote: down to the last row, then along it. */
+async function toPhoneKey(page: Page, remote: RemoteDriver): Promise<void> {
+  const inLastRow = (): Promise<boolean> => page.locator('.z-kbd__row').last().locator('.is-focused').count().then((n) => n === 1);
+  for (let i = 0; i < 5 && !(await inLastRow()); i += 1) await remote.press('DOWN');
+  expect(await inLastRow()).toBe(true);
+  const onPhone = (): Promise<boolean> => phoneKey(page).evaluate((key) => key.classList.contains('is-focused'));
+  const along = (await page.locator('.z-kbd').getAttribute('dir')) === 'rtl' ? 'LEFT' : 'RIGHT';
+  for (let i = 0; i < 8 && !(await onPhone()); i += 1) await remote.press(along);
+  expect(await onPhone()).toBe(true);
+}
+
+for (const { locale, tag, n } of [
+  { locale: 'en-US', tag: 'en', n: 1 },
+  { locale: 'ar-SA', tag: 'ar', n: 2 },
+] as const) {
+  test(`the keyboard's "Phone" key (step 96x): no phone, "Phone remote" until one joins, back on the field; a phone here, only "Type on your phone" (${locale})`, async ({ page, browser }) => {
+    test.setTimeout(150_000);
+    const words = tag === 'ar' ? AR : ENGLISH;
+    const next = tag === 'ar' ? 'LEFT' : 'RIGHT';
+    const errors = trackErrors(page);
+    const remote = new RemoteDriver(page);
+    const rooms = await routeRooms(page, `2001:db8:96a0:${(n * 0x100 + SEED).toString(16)}::1`);
+    const keyboard = page.locator('.z-kbd');
+    const screen = page.getByTestId('remote');
+    const field = page.getByTestId('search-field').locator('input');
+    const mark = page.getByTestId('phone-typing');
+    await withFront(async (front) => {
+      const query = `locale=${locale}&api=${encodeURIComponent(front.origin)}`;
+      await settled(await addXtreamAndWatch(remote, { host, username: U, password: P }, query));
+      // Onboarded on the desktop's keyboard, then the TV starts again with its own.
+      await page.goto(`/?${query}&keyboard=own`);
+      await expect.poll(() => remote.focusPath(), { timeout: 20_000 }).toMatch(/^live\//);
+      await settled(page.getByTestId('live'));
+      await remote.go('UP', 'live/header/0');
+      for (let i = 1; i <= 4; i += 1) await remote.go(next, `live/header/${i}`);
+      await remote.go('OK', 'search/field/0');
+
+      let link = '';
+      await test.step('the key sits before Done, named under it; OK ends the edit, its text kept, and opens "Phone remote"', async () => {
+        await remote.press('OK');
+        await expect(keyboard).toBeVisible();
+        await page.keyboard.type('lab');
+        await toPhoneKey(page, remote);
+        await expect(phoneKey(page)).toHaveAttribute('aria-label', words['keyboard.phone']);
+        await expect(phoneKey(page).locator('.z-kbd__caption')).toHaveText(words['keyboard.phone']);
+        expect(await phoneKey(page).evaluate((key) => key.nextElementSibling?.textContent)).toBe(words['keyboard.done']);
+        // Its name under it is whole, and so is each key of the row with one key more.
+        expect(await page.locator('.z-kbd__row').last().locator('.z-kbd__key').evaluateAll((keys) => keys.filter((key) => key.scrollWidth > key.clientWidth).length)).toBe(0);
+        await page.screenshot({ path: `artifacts/screenshots/keyboard-phone-key-${tag}.png`, animations: 'disabled' });
+        await remote.press('OK');
+        await expect(keyboard).toHaveCount(0);
+        await expect(screen).toHaveAttribute('data-view', 'code', { timeout: 15_000 });
+        await expect.poll(() => remote.focusPath()).toMatch(/^phone-remote\//);
+        await expect(mark).toHaveCount(0);
+      });
+
+      await test.step('Back on the code: the field again, its text kept, no mark', async () => {
+        await remote.go('BACK', 'search/field/0');
+        await expect(screen).toHaveCount(0);
+        await expect(field).toHaveValue('lab');
+        await expect(mark).toHaveCount(0);
+      });
+
+      // The keyboard's second opening in this start: the tip that names the phone would follow it.
+      await test.step('the key again: a new code', async () => {
+        await remote.press('OK');
+        await expect(keyboard).toBeVisible();
+        await toPhoneKey(page, remote);
+        await remote.press('OK');
+        await expect(screen).toHaveAttribute('data-view', 'code', { timeout: 15_000 });
+        await expect(screen).toHaveAttribute('data-up', 'true', { timeout: 10_000 });
+        link = (await screen.getAttribute('data-link'))!;
+        expect(rooms.opened()).toBe(2);
+      });
+
+      const context = await browser.newContext({ ...devices['Pixel 7'], locale });
+      try {
+        const phone = await context.newPage();
+        const phoneErrors = trackErrors(phone);
+        const box = phone.getByTestId('type-input');
+
+        await test.step('a phone joins: the screen closes by itself, the field has the focus, and the phone shows its text', async () => {
+          await phone.goto(link);
+          await expect(phone.getByTestId('remote')).toHaveAttribute('data-view', 'connected', { timeout: 15_000 });
+          await expect(screen).toHaveCount(0);
+          await remote.expectFocus('search/field/0');
+          await expect(mark).toHaveText(words['remote.typeHere']);
+          await expect(box).toBeEnabled();
+          await expect(box).toHaveValue('lab');
+          await expect(phone.getByTestId('type-label')).toHaveText(words['search.field']);
+          await page.screenshot({ path: `artifacts/screenshots/keyboard-phone-mark-${tag}.png`, animations: 'disabled' });
+        });
+
+        await test.step('the phone types: the field fills, and the mark goes', async () => {
+          await box.fill('lablo test');
+          await expect(field).toHaveValue('lablo test');
+          await expect(mark).toHaveCount(0);
+          await expect(page.getByTestId('search-screen')).toHaveAttribute('data-answered', 'lablo test');
+        });
+
+        await test.step('the key with that phone here: no screen, only the mark, which goes by itself', async () => {
+          await remote.press('OK');
+          await expect(keyboard).toBeVisible();
+          await toPhoneKey(page, remote);
+          await remote.press('OK');
+          await expect(keyboard).toHaveCount(0);
+          await expect(mark).toHaveText(words['remote.typeHere']);
+          await remote.expectFocus('search/field/0');
+          await expect(screen).toHaveCount(0);
+          await expect(mark).toHaveCount(0, { timeout: 12_000 });
+          expect(rooms.opened()).toBe(2);
+        });
+
+        await test.step("no card over the field; the helpers' waits until Search closes, and the keyboard's never came", async () => {
+          expect((await shownAlert(page)).id).toBe('');
+          await remote.go('BACK', 'live/header/4');
+          await answerTip(page, HELPER_TIP, () => remote.press('BACK'));
+          // (`remote-used`: the mark that a phone was taken, no card.)
+          await expect.poll(() => tipsShown(page)).toEqual(['remote-used', HELPER_TIP]);
         });
         expect(phoneErrors).toEqual([]);
       } finally {

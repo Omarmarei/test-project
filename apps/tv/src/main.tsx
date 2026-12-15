@@ -1461,10 +1461,10 @@ function showLive(into: Element, language: Language | null, resume: LastChannel 
         tipOffers?.offer('keyboard-phone');
       });
   });
-  // The keyboard's "Phone" key (step 96x, ux-pass P2): the field goes to a phone. None on a screen the gate or the licence's
-  // lock shows (Phone remote can't open over it), nor in onboarding. Its press answers the tip above.
+  // The keyboard's "Phone" key (step 96x, ux-pass P2): the field goes to a phone. None on a screen the licence's lock shows
+  // (Phone remote can't open over it), nor in onboarding; the gate ends any edit itself. Its press answers the tip above.
   setScreenKeyboardPhone(() =>
-    gate.view.peek() !== null || (licenceLock !== null && licenceLock.holds())
+    licenceLock !== null && licenceLock.holds()
       ? null
       : () => {
           keyboardTip = false;
