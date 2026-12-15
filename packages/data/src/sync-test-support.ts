@@ -92,6 +92,7 @@ export const settingsArb = fc.record({
 export const parentalArb = fc.record({
   pin: fc.option(fc.constantFrom('salt1', 'salt2'), { nil: null }),
   adult: fc.boolean(),
+  adults: fc.boolean(),
   groups: fc.uniqueArray(fc.record({ src: fc.constantFrom(...SRCS), kind: fc.constantFrom('live' as const, 'movie' as const, 'series' as const), name: fc.constantFrom('Adults', 'A:b', ''), locked: fc.boolean() }), {
     selector: (g) => [g.src, g.kind, g.name].join('|'),
     maxLength: 4,
@@ -214,6 +215,7 @@ export const profileFor = (types: Record<'s1' | 's2' | 's3', SourceType>): fc.Ar
       parental.hash = 'hash of ' + g.parental.pin;
     }
     if (!g.parental.adult) parental.adult = false;
+    if (!g.parental.adults) parental.adults = false;
     if (g.parental.groups.length > 0) parental.groups = g.parental.groups;
     if (Object.keys(parental).length > 0) out.parental = parental;
     // sources

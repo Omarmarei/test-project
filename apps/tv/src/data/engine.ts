@@ -1370,11 +1370,13 @@ export class DataEngine {
 
   /**
    * Makes viewer `id` the one watching (step 81c2: the start's picker): `profile()` is its view
-   * after `ok`. Leaving a kids viewer for an adult while a PIN is set answers `pin` without
-   * `pin`, else `wrong` or `wait` as `checkPin` does (the same tries and wait).
+   * after `ok`. Where the start asks the PIN for an adult (from a kids viewer, or with one in the
+   * household, step 96u), it answers `pin` without `pin`, else `wrong` or `wait` as `checkPin`
+   * does (the same tries and wait). `chosen`: an adult's session has just started the app again
+   * by itself, so only leaving a kids viewer asks.
    */
-  setViewer(id: string, pin?: string): Promise<ViewerAnswer> {
-    return this.query.call('setViewer', pin === undefined ? { id } : { id, pin });
+  setViewer(id: string, pin?: string, chosen = false): Promise<ViewerAnswer> {
+    return this.query.call('setViewer', { id, pin, chosen });
   }
 
   /** Locks the session again (step 38: the app hidden, or "Lock again"). */

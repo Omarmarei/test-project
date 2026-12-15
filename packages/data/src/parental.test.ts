@@ -40,7 +40,7 @@ describe('isLockRef and lockId (step 38)', () => {
 describe('parentalOf (step 38)', () => {
   it('reads no PIN, adult groups locked and no choices from a document without the field, or no document', () => {
     for (const doc of [null, undefined, 'x', {}, { v: 9 }, withParental(null), withParental('x'), withParental({})]) {
-      expect(parentalOf(doc)).toEqual({ pin: null, adult: true, groups: [] });
+      expect(parentalOf(doc)).toEqual({ pin: null, adult: true, adults: true, groups: [] });
     }
   });
 
@@ -55,6 +55,10 @@ describe('parentalOf (step 38)', () => {
   it('reads "Lock adult groups" off only from a stored false', () => {
     expect(parentalOf(withParental({ adult: false })).adult).toBe(false);
     for (const adult of [true, 0, null, 'false']) expect(parentalOf(withParental({ adult })).adult).toBe(true);
+    // "Ask the PIN for adult profiles" (step 96u): the same, each its own.
+    expect(parentalOf(withParental({ adults: false }))).toMatchObject({ adult: true, adults: false });
+    expect(parentalOf(withParental({ adult: false }))).toMatchObject({ adult: false, adults: true });
+    for (const adults of [true, 0, null, 'false']) expect(parentalOf(withParental({ adults })).adults).toBe(true);
   });
 
   it('reads the choices that are a group and a boolean, the first of a repeat, as copies', () => {
@@ -114,6 +118,19 @@ describe('applyParentalChange (step 38)', () => {
     expect(apply(undefined, { op: 'adult', on: true })).toBeUndefined();
     expect(apply({ adult: false }, { op: 'adult', on: false })).toBeUndefined();
     expect(apply(undefined, { op: 'adult', on: 'no' } as unknown as ParentalChange)).toBeUndefined();
+  });
+
+  it('turns "Ask the PIN for adult profiles" off and on beside it (step 96u)', () => {
+    expect(apply(undefined, { op: 'adults', on: false })).toEqual({ adults: false });
+    expect(apply({ adults: false }, { op: 'adults', on: true })).toBeNull();
+    expect(apply({ adult: false, salt: 's', hash: 'h' }, { op: 'adults', on: false })).toEqual({ adult: false, adults: false, salt: 's', hash: 'h' });
+    expect(apply({ adult: false, adults: false }, { op: 'adult', on: true })).toEqual({ adults: false });
+    expect(apply(undefined, { op: 'adults', on: true })).toBeUndefined();
+    expect(apply({ adults: false }, { op: 'adults', on: false })).toBeUndefined();
+    expect(apply(undefined, { op: 'adults', on: 0 } as unknown as ParentalChange)).toBeUndefined();
+    // A PIN or a group changed keeps it.
+    expect(apply({ adults: false }, { op: 'pin', salt: 's', hash: 'h' })).toEqual({ salt: 's', hash: 'h', adults: false });
+    expect(apply({ adults: false }, { op: 'group', group: NEWS, locked: true })).toEqual({ adults: false, groups: [{ ...NEWS, locked: true }] });
   });
 
   it("keeps a group's newest choice in its place, a new one at the end", () => {

@@ -24,7 +24,7 @@ import type { CityChoice } from './cities/city-picker';
 import type { LicenceLock } from './licence/licence-lock';
 import { createLicenceLock } from './licence/licence-lock';
 import type { DataEngine, SourceFacts } from './data/engine';
-import { plainUrl, readApiBase, readNeverOnline, readRestored, readScreen, restartUrl } from './data/params';
+import { chosenUrl, plainUrl, readApiBase, readChosen, readNeverOnline, readRestored, readScreen, restartUrl } from './data/params';
 import { createRefreshHold } from './data/refresh-hold';
 import type { RefreshScheduler } from './data/refresh-scheduler';
 import { createRefreshScheduler } from './data/refresh-scheduler';
@@ -42,7 +42,7 @@ import { createRemoteFileHost, remoteKeys, remoteLineup, remoteSearch } from './
 import { createHelperLink, linkedHelpers } from './lazy/helper-link';
 import type { SearchHost } from './lazy/search-file';
 import { createSearchHost } from './lazy/search-file';
-import { createViewersHost, loadStartup } from './lazy/startup-file';
+import { createViewersHost, loadStartup, startUnasked } from './lazy/startup-file';
 import { HelperMarkRoot, loadMarkOnConnect } from './lazy/helper-mark-root';
 import { serveHelpers } from './lazy/helper-serve';
 import { createLazyFile } from './lazy/lazy-file';
@@ -983,13 +983,14 @@ function showLive(into: Element, language: Language | null, resume: LastChannel 
   // remote.js (step 78a1): the phone remote, loaded the first time Settings' "Phone remote" or the live list's yellow key opens it;
   // its companion worker opens a room on the relay, and the QR leads the phone to the API's `/r`.
   // Settings › "Viewers" (step 81d1), in startup.js behind its own loading screen: its Back starts the app again when
-  // the TV went from one viewer to more, or back, so the header's button, Settings' row and the picker follow.
+  // the TV went from one viewer to more, or back, so the header's button, Settings' row and the picker follow
+  // (which asks the adult who was here no PIN, this once: step 96u).
   // The PIN pad below (Parental control's too): "Set as kids" asks a new PIN while none is set, "Set as adult" the PIN (step 81d2a);
   // the new PIN only after the login check below, as Parental's "Set a PIN" (step 81i).
   const pad = { ask: (done: () => void) => parental.ask(done), choose: (done: () => void) => parental.choose(done), check: (matched: () => void) => pinLoginCheck(matched) };
   // "Set as kids" makes a kids profile anyway: the TV's first PIN set there brings no kids tip (step 96i3).
   const viewersPad = { ask: pad.ask, choose: (done: () => void) => parental.choose(done, true), check: pad.check };
-  const viewersPage = createViewersHost({ nav: live.nav, engine: dataEngine(), platform, several, restart: plainStart, pad: viewersPad });
+  const viewersPage = createViewersHost({ nav: live.nav, engine: dataEngine(), platform, several, restart: () => startAgain(chosenUrl(location.href)), pad: viewersPad });
   const remotePage = createRemoteFileHost({
     nav: live.nav,
     session: () => dataEngine().relay(),
@@ -1920,11 +1921,14 @@ function backupStart(into: Element, options: BackupStartOptions, fallback: () =>
 /**
  * "Who's watching?" (step 81c2), from startup.js, then `go` with the profile it ends with: the
  * picked viewer's view, or `profile` (Back, a viewer gone, a failure, or the file not loaded).
+ * Where an adult needs the PIN (step 96u) `profile` is only ever a kids viewer's: with the file
+ * not loaded the start is the first kids viewer's (`startUnasked`), and while the worker fails
+ * there the picker is tried again, the spinner up.
  */
 function whoStart(into: Element, profile: LoadedProfile, go: (picked: LoadedProfile) => void): void {
   loadStartup().then(
     (file) => {
-      const who = file.createWho({ engine: dataEngine(), profile });
+      const who = file.createWho({ engine: dataEngine(), profile, chosen: readChosen(location.search) });
       showFocus(who.nav);
       render(<file.WhoApp platform={platform} who={who} />, into);
       void who.done.then((picked) => {
@@ -1932,7 +1936,7 @@ function whoStart(into: Element, profile: LoadedProfile, go: (picked: LoadedProf
         go(picked);
       });
     },
-    () => go(profile),
+    () => void startUnasked(dataEngine(), profile).then(go, () => setTimeout(() => whoStart(into, profile, go), 3_000)),
   );
 }
 

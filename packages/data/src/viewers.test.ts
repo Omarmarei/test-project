@@ -12,7 +12,7 @@ import type { FavouriteRef, LastChannel, PlayerMemoryDoc, ProfileDoc, ShowProgre
 import { MAX_CHANNELS, MAX_PROGRESS, MAX_SHOWS, MAX_TRACK_CHOICES, MAX_WATCHED, applyProfileEdit, emptyProfile } from './profile';
 import { MAX_REMINDERS } from './reminders';
 import type { Viewer, ViewerChange, ViewerData, ViewerPrefs } from './viewers';
-import { MAIN_VIEWER, MAX_VIEWERS, VIEWER_CAPS, VIEWER_COLOURS, VIEWER_NAME_MAX, applyViewerChange, asViewer, eachViewer, fromViewer, isViewerId, mainViewer, viewersOf } from './viewers';
+import { MAIN_VIEWER, MAX_VIEWERS, VIEWER_CAPS, VIEWER_COLOURS, VIEWER_NAME_MAX, applyViewerChange, asViewer, asksAtStart, eachViewer, fromViewer, isViewerId, mainViewer, viewersOf } from './viewers';
 import type { WatchedEntry } from './watched';
 
 /** Longer than `VIEWER_NAME_MAX`, every letter different: a cut from the wrong end shows (step 86a's mutation sample). */
@@ -94,6 +94,30 @@ describe('viewersOf (step 81a)', () => {
   it('takes viewer ids of 1 to 16 lower-case letters or digits', () => {
     for (const id of ['a', '0', 'main', 'k1', 'z'.repeat(16), 'abc123']) expect(isViewerId(id)).toBe(true);
     for (const id of ['', 'A', 'a-b', 'a/b', 'a b', 'z'.repeat(17), 'é', 1, null, undefined]) expect(isViewerId(id)).toBe(false);
+  });
+});
+
+describe('asksAtStart (step 96u)', () => {
+  const KID = { id: 'kid', name: null, colour: 1, kind: 'kids' };
+  const GROWN = { id: 'grown', name: null, colour: 2, kind: 'adult' };
+  const ME = { id: 'main', name: null, colour: 0, kind: 'adult' };
+  const PIN = { salt: 's', hash: 'h' };
+
+  it('is on with a PIN and a kids viewer, unless the switch is off', () => {
+    expect(asksAtStart({ viewers: [ME, KID], parental: PIN })).toBe(true);
+    expect(asksAtStart({ viewers: [ME, GROWN, KID], parental: { ...PIN, adult: false } })).toBe(true);
+    expect(asksAtStart({ viewers: [ME, KID], parental: { ...PIN, adults: false } })).toBe(false);
+  });
+
+  it('is off with no PIN, with no kids viewer, and for one that cannot be read', () => {
+    expect(asksAtStart({ viewers: [ME, KID] })).toBe(false);
+    expect(asksAtStart({ viewers: [ME, KID], parental: { salt: 's' } })).toBe(false);
+    expect(asksAtStart({ viewers: [ME, GROWN], parental: PIN })).toBe(false);
+    expect(asksAtStart({ viewers: [ME, { ...KID, id: 'BAD ID' }], parental: PIN })).toBe(false);
+    // The main viewer is always an adult, whatever is stored.
+    expect(asksAtStart({ viewers: [{ ...ME, kind: 'kids' }, GROWN], parental: PIN })).toBe(false);
+    expect(asksAtStart({ parental: PIN })).toBe(false);
+    expect(asksAtStart(null)).toBe(false);
   });
 });
 

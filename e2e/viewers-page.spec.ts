@@ -213,7 +213,8 @@ for (const { locale, tag } of [
     await test.step('Back with two viewers now: the app starts again, and the picker asks', async () => {
       await mark(page);
       await remote.press('BACK');
-      await startedAgain(page, `?locale=${locale}`);
+      // (The adult here made this start: "Who's watching?" asks them no PIN, step 96u.)
+      await startedAgain(page, `?chosen=1&locale=${locale}`);
       await remote.expectFocus('who/viewers/0', 20_000);
       await expect(page.getByTestId('who-1')).toContainText('Quill');
       await remote.press('OK');
@@ -243,7 +244,7 @@ for (const { locale, tag } of [
       await pageSettled(page, 1);
       await mark(page);
       await remote.press('BACK');
-      await startedAgain(page, `?locale=${locale}`);
+      await startedAgain(page, `?chosen=1&locale=${locale}`);
       await onLive(page, remote);
       await expect(page.getByTestId('who')).toHaveCount(0);
       await expect(page.getByTestId('live-who')).toHaveCount(0);
@@ -329,7 +330,9 @@ for (const { locale, tag } of [
     const name = ar ? 'نجم' : 'Kid';
     await restartWith(page, { parental: pinFields(PIN), viewers: [{ id: 'main', name: null, colour: 0, kind: 'adult' }, kidWith(name)] }, `/?locale=${locale}`);
     await remote.expectFocus('who/viewers/0', 20_000);
-    await remote.press('OK');
+    // (With a kids profile the parent's start asks the PIN, step 96u.)
+    await remote.go('OK', 'pin/pad/0');
+    await typePin(remote, PIN);
     await onLive(page, remote);
     await openViewers(page, remote, 2);
     const group = GROUPS.indexOf(KIDS.name) + 1;

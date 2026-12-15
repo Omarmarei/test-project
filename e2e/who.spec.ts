@@ -26,6 +26,9 @@ import { misfits } from './text-fit';
  * the tiles, a wrong PIN stays on the pad, the right one starts as the main viewer; with "Larger
  * text" the picker has it, every word in its box; startup.js not loaded starts as the viewer
  * stored; a profile with viewers and no source goes to onboarding with nothing asked.
+ *
+ * That household has "Ask the PIN for adult profiles" off (step 96u), as every start was before.
+ * The second test has it on, the default: each way into an adult's start asks the PIN or stays.
  */
 const SHOTS = path.resolve(import.meta.dirname, '../artifacts/screenshots');
 const PIN = '2468';
@@ -142,7 +145,7 @@ for (const { locale, tag } of [
     });
 
     await test.step('three viewers ask, the focus on the viewer stored, every word in its box', async () => {
-      await restartWith(page, { viewers: VIEWERS, parental: pinFields(PIN), channels: [played(2)] }, `/?locale=${locale}`);
+      await restartWith(page, { viewers: VIEWERS, parental: { ...pinFields(PIN), adults: false }, channels: [played(2)] }, `/?locale=${locale}`);
       await remote.expectFocus('who/viewers/0', 20_000);
       const who = page.getByTestId('who');
       await expect(who).toHaveAttribute('data-language', tag);
@@ -249,3 +252,76 @@ for (const { locale, tag } of [
     expect(errors.filter((e) => !/Failed to load resource/.test(e))).toEqual([]);
   });
 }
+
+test('asks the PIN for every adult once the TV has a kids profile (RELAY step 96u)', async ({ page }) => {
+  test.setTimeout(240_000);
+  const errors = trackErrors(page);
+  const remote = new RemoteDriver(page);
+  const HOME = '/?locale=en-US';
+  const favourites = ENGLISH['category.favourites'];
+  const live = await addXtreamAndWatch(remote, { host, username: U, password: P }, 'locale=en-US');
+  await settled(live);
+
+  await test.step('OK on the parent who watched last asks; Back never starts as them', async () => {
+    await restartWith(page, { viewers: VIEWERS, parental: pinFields(PIN) }, HOME);
+    await remote.expectFocus('who/viewers/0', 20_000);
+    await remote.go('OK', 'pin/pad/0');
+    expect(await pad(page)).toEqual({ purpose: 'check', typed: '0', problem: '' });
+    await typePin(remote, '1357');
+    await expect.poll(() => pad(page)).toEqual({ purpose: 'check', typed: '0', problem: 'wrong' });
+    await remote.go('BACK', 'who/viewers/0');
+    await remote.press('BACK');
+    // Still on the tiles, with the keys working.
+    await remote.go('RIGHT', 'who/viewers/1');
+    await expect(page.getByTestId('live')).toHaveCount(0);
+  });
+
+  await test.step('another adult asks too, and starts with the right PIN', async () => {
+    await remote.go('OK', 'pin/pad/0');
+    await typePin(remote, PIN);
+    await onLive(page, remote);
+    expect(await storedViewer(page)).toBe('zed');
+    expect(await chips(page)).toContain(favourites);
+  });
+
+  await test.step('startup.js not loaded: the start is the kids profile, never the adult stored', async () => {
+    await page.route(/\/src\/startup\/startup\.ts(\?.*)?$/, (route) => route.abort());
+    await page.goto(HOME);
+    await onLive(page, remote);
+    expect(await storedViewer(page)).toBe('kid');
+    // A kids start: its one allowed group, and no door to Settings.
+    expect(await chips(page)).not.toContain(favourites);
+    await expect(page.getByTestId('live-settings')).toHaveCount(0);
+    await page.unrouteAll();
+  });
+
+  await test.step('Back starts as a kids profile stored, and its own tile is free', async () => {
+    await page.goto(HOME);
+    await remote.expectFocus('who/viewers/2', 20_000);
+    await remote.press('BACK');
+    await onLive(page, remote);
+    expect(await storedViewer(page)).toBe('kid');
+    await page.goto(HOME);
+    await remote.expectFocus('who/viewers/2', 20_000);
+    await remote.press('OK');
+    await onLive(page, remote);
+  });
+
+  await test.step("a start an adult's session made itself asks nothing, and the next one asks again", async () => {
+    await page.goto(HOME);
+    await remote.expectFocus('who/viewers/2', 20_000);
+    await remote.go('LEFT', 'who/viewers/1');
+    await remote.go('OK', 'pin/pad/0');
+    await typePin(remote, PIN);
+    await onLive(page, remote);
+    await page.goto(`${HOME}&chosen=1`);
+    await remote.expectFocus('who/viewers/1', 20_000);
+    await remote.press('OK');
+    await onLive(page, remote);
+    await page.goto(HOME);
+    await remote.expectFocus('who/viewers/1', 20_000);
+    await remote.go('OK', 'pin/pad/0');
+  });
+
+  expect(errors.filter((e) => !/Failed to load resource/.test(e))).toEqual([]);
+});

@@ -288,6 +288,56 @@ describe('QueryService: leaving a kids viewer (step 81b2)', () => {
     expect(await q.viewer()).toBe('main');
   });
 
+  it('asks the PIN for every adult at a start with a kids viewer in the household, the one watching too (step 96u)', async () => {
+    expect(await q.setPin(PIN)).toBe(true);
+    const ASKS = { result: 'pin', waitMs: 0 };
+    // The main viewer watched last: the same one again, and another adult.
+    expect(await q.setViewer('main')).toEqual(ASKS);
+    expect(await q.setViewer('grown')).toEqual(ASKS);
+    expect(await q.setViewer('main', '0000')).toEqual(WRONG);
+    expect(await q.viewer()).toBe('main');
+    expect(await q.setViewer('main', PIN)).toEqual(OK);
+    expect(await q.setViewer('grown', PIN)).toEqual(OK);
+    expect(await q.viewer()).toBe('grown');
+    // A kids viewer is free from an adult.
+    await as('kid');
+  });
+
+  it("asks nothing more at a start an adult's session made itself, but still holds a kids viewer (step 96u)", async () => {
+    expect(await q.setPin(PIN)).toBe(true);
+    expect(await q.handlers().setViewer({ id: 'grown', chosen: true })).toEqual(OK);
+    expect(await q.setViewer('main', undefined, true)).toEqual(OK);
+    expect(await q.setViewer('main', undefined, false)).toEqual({ result: 'pin', waitMs: 0 });
+    await as('kid');
+    expect(await q.setViewer('main', undefined, true)).toEqual({ result: 'pin', waitMs: 0 });
+  });
+
+  it('asks an adult only from a kids viewer with "Ask the PIN for adult profiles" off, or no kids viewer left (step 96u)', async () => {
+    expect(await q.setPin(PIN)).toBe(true);
+    expect(await parental({ op: 'adults', on: false })).toBe(true);
+    await as('grown');
+    await as('kid');
+    expect(await q.setViewer('grown')).toEqual({ result: 'pin', waitMs: 0 });
+    await as('main', PIN);
+    expect(await parental({ op: 'adults', on: true })).toBe(true);
+    expect(await q.setViewer('grown')).toEqual({ result: 'pin', waitMs: 0 });
+    for (const id of ['kid', 'kid2']) expect(await q.editProfile({ kind: 'viewer', change: { op: 'remove', id } })).toBe(true);
+    await as('grown');
+  });
+
+  it('keeps the viewer already watching without a write: a TV with no storage left still starts (step 96u)', async () => {
+    expect(await q.setPin(PIN)).toBe(true);
+    await as('kid');
+    const open = db.transaction.bind(db);
+    db.transaction = ((names: string | string[], mode?: IDBTransactionMode) => {
+      if (mode === 'readwrite') throw new DOMException('full', 'QuotaExceededError');
+      return open(names, mode);
+    }) as typeof db.transaction;
+    await as('kid');
+    await expect(q.setViewer('kid2')).rejects.toThrow('full');
+    expect(await q.viewer()).toBe('kid');
+  });
+
   it('is free with no PIN set', async () => {
     await as('kid');
     await as('main');

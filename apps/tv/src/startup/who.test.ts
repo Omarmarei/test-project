@@ -19,8 +19,13 @@ const HOUSE: Viewer[] = [
   { id: 'grown', name: null, colour: 5, kind: 'adult' },
 ];
 
-function profileOf(viewers: unknown[] | undefined, language: string | null = 'en', mark = 'stored'): LoadedProfile {
-  return { doc: { v: 10, mark, onboarding: { language, disclaimerAt: 1, consent: true }, sources: [{ id: 's1', type: 'm3u' }], viewers } as never, newer: false, migratedFrom: null };
+function profileOf(viewers: unknown[] | undefined, language: string | null = 'en', mark = 'stored', more: { parental?: unknown; kids?: true } = {}): LoadedProfile {
+  return {
+    doc: { v: 10, mark, onboarding: { language, disclaimerAt: 1, consent: true }, sources: [{ id: 's1', type: 'm3u' }], viewers, parental: more.parental } as never,
+    newer: false,
+    migratedFrom: null,
+    ...(more.kids === true ? { kids: true as const } : {}),
+  };
 }
 
 type Settle<T> = { resolve(value: T): void; reject(error: unknown): void };
@@ -28,16 +33,16 @@ type Settle<T> = { resolve(value: T): void; reject(error: unknown): void };
 /** A data engine whose answers the test settles. */
 class FakeEngine implements WhoEngine {
   viewerAsk: Settle<string> | null = null;
-  switches: { id: string; pin: string | undefined; settle: Settle<ViewerAnswer> }[] = [];
+  switches: { id: string; pin: string | undefined; chosen: boolean | undefined; settle: Settle<ViewerAnswer> }[] = [];
   profileReads: Settle<LoadedProfile | null>[] = [];
   viewer(): Promise<string> {
     return new Promise((resolve, reject) => {
       this.viewerAsk = { resolve, reject };
     });
   }
-  setViewer(id: string, pin?: string): Promise<ViewerAnswer> {
+  setViewer(id: string, pin?: string, chosen?: boolean): Promise<ViewerAnswer> {
     return new Promise((resolve, reject) => {
-      this.switches.push({ id, pin, settle: { resolve, reject } });
+      this.switches.push({ id, pin, chosen, settle: { resolve, reject } });
     });
   }
   profile(): Promise<LoadedProfile | null> {
@@ -75,11 +80,10 @@ interface Setup {
   ended: () => LoadedProfile | undefined;
 }
 
-function setup(viewers: unknown[] | undefined = HOUSE, language: string | null = 'en'): Setup {
+function setup(viewers: unknown[] | undefined = HOUSE, language: string | null = 'en', profile = profileOf(viewers, language), chosen?: boolean): Setup {
   const engine = new FakeEngine();
-  const profile = profileOf(viewers, language);
   const warned: string[] = [];
-  const who = createWho({ engine, profile, warn: (message) => warned.push(message) });
+  const who = createWho({ engine, profile, chosen, warn: (message) => warned.push(message) });
   let ended: LoadedProfile | undefined;
   void who.done.then((value) => {
     ended = value;
@@ -310,6 +314,169 @@ describe("createWho: leaving a kids viewer for an adult asks the PIN (RELAY step
     press(s.who, 'RIGHT', 'OK');
     await flush();
     expect(s.ended()).toBe(s.profile);
+  });
+});
+
+describe('createWho: every adult needs the PIN with a kids viewer in the household (RELAY step 96u)', () => {
+  const PINNED = { salt: 's', hash: 'h' };
+
+  /** The picker up on a household with a PIN: `stored` watched last (the profile read is its view). */
+  async function guarded(stored: string, parental: unknown = PINNED, chosen?: boolean): Promise<Setup> {
+    const kids = stored === 'kid' ? (true as const) : undefined;
+    const s = setup(HOUSE, 'en', profileOf(HOUSE, 'en', 'stored', { parental, kids }), chosen);
+    s.engine.viewerAsk!.resolve(stored);
+    await flush();
+    return s;
+  }
+
+  it('opens the pad on the adult stored, and on another one, before anything is switched', async () => {
+    for (const keys of [['OK'], ['RIGHT', 'RIGHT', 'OK']] as Intent[][]) {
+      const s = await guarded('main');
+      press(s.who, ...keys);
+      expect(s.who.nav.top.id).toBe(PIN_SCREEN);
+      expect(s.who.parental.pad.value).toMatchObject({ purpose: 'check', typed: 0 });
+      await flush();
+      expect(s.engine.switches).toEqual([]);
+      expect(s.ended()).toBeUndefined();
+    }
+  });
+
+  it('starts as the adult stored only after the right PIN', async () => {
+    const s = await guarded('main');
+    press(s.who, 'OK');
+    typePin(s.who, '0000');
+    expect(s.engine.switches.map((x) => [x.id, x.pin, x.chosen])).toEqual([['main', '0000', false]]);
+    s.engine.switches[0]!.settle.resolve({ result: 'wrong', waitMs: 0 });
+    await flush();
+    expect(s.who.parental.pad.value).toMatchObject({ problem: 'wrong', typed: 0 });
+    expect(s.ended()).toBeUndefined();
+    typePin(s.who, '4821');
+    s.engine.switches[1]!.settle.resolve({ result: 'ok', waitMs: 0 });
+    await flush();
+    const read = profileOf(HOUSE, 'en', 'main view');
+    s.engine.profileReads[0]!.resolve(read);
+    await flush();
+    expect(s.ended()).toBe(read);
+  });
+
+  it('stays on the tiles on Back with an adult stored, from the pad and from the tiles', async () => {
+    const s = await guarded('main');
+    press(s.who, 'BACK');
+    await flush();
+    expect(s.ended()).toBeUndefined();
+    press(s.who, 'OK', 'BACK');
+    expect(focusOf(s.who)).toEqual([WHO_SCREEN, WHO_ZONE, 0]);
+    press(s.who, 'BACK');
+    await flush();
+    expect(s.ended()).toBeUndefined();
+    expect(s.engine.switches).toEqual([]);
+    // Another key still works: the tiles are not stuck.
+    press(s.who, 'RIGHT');
+    expect(focusOf(s.who)).toEqual([WHO_SCREEN, WHO_ZONE, 1]);
+  });
+
+  it('goes on as a kids viewer stored on Back, and at once on its own tile', async () => {
+    const back = await guarded('kid');
+    press(back.who, 'BACK');
+    await flush();
+    expect(back.ended()).toBe(back.profile);
+    const own = await guarded('kid');
+    press(own.who, 'OK');
+    await flush();
+    expect(own.ended()).toBe(own.profile);
+    expect(own.engine.switches).toEqual([]);
+  });
+
+  it('keeps the kids tiles free from an adult', async () => {
+    const s = await guarded('main');
+    press(s.who, 'RIGHT', 'OK');
+    expect(s.engine.switches.map((x) => [x.id, x.pin])).toEqual([['kid', undefined]]);
+    s.engine.switches[0]!.settle.resolve({ result: 'ok', waitMs: 0 });
+    await flush();
+    const read = profileOf(HOUSE, 'en', 'kid view', { parental: PINNED, kids: true });
+    s.engine.profileReads[0]!.resolve(read);
+    await flush();
+    expect(s.ended()).toBe(read);
+  });
+
+  it('stays on the tiles when a kids pick fails, rather than start as the adult stored', async () => {
+    const gone = await guarded('main');
+    press(gone.who, 'RIGHT', 'OK');
+    gone.engine.switches[0]!.settle.resolve({ result: 'no-viewer', waitMs: 0 });
+    await flush();
+    expect(gone.ended()).toBeUndefined();
+    const failed = await guarded('main');
+    press(failed.who, 'RIGHT', 'OK');
+    failed.engine.switches[0]!.settle.reject(new Error('worker gone'));
+    await flush();
+    expect(failed.ended()).toBeUndefined();
+    expect(failed.who.busy.value).toBe(false);
+    // The switch went through, its view didn't: the profile in hand is the adult's.
+    for (const settle of [(s: Setup) => s.engine.profileReads[0]!.reject(new Error('worker gone')), (s: Setup) => s.engine.profileReads[0]!.resolve(null)]) {
+      const unread = await guarded('main');
+      press(unread.who, 'RIGHT', 'OK');
+      unread.engine.switches[0]!.settle.resolve({ result: 'ok', waitMs: 0 });
+      await flush();
+      settle(unread);
+      await flush();
+      expect(unread.ended()).toBeUndefined();
+      expect(unread.who.busy.value).toBe(false);
+      // Picked again, it is asked for again.
+      press(unread.who, 'OK');
+      expect(unread.engine.switches).toHaveLength(2);
+    }
+  });
+
+  it('never starts as the adult stored when the one asked for went while the pad was up: no PIN was checked', async () => {
+    const s = await guarded('main');
+    press(s.who, 'RIGHT', 'RIGHT', 'OK');
+    typePin(s.who, '0000');
+    s.engine.switches[0]!.settle.resolve({ result: 'no-viewer', waitMs: 0 });
+    await flush();
+    s.engine.profileReads[0]!.resolve(s.profile);
+    await flush();
+    expect(s.ended()).toBeUndefined();
+    expect(s.who.nav.top.id).toBe(WHO_SCREEN);
+  });
+
+  it('holds the adult tiles when the viewer stored cannot be read', async () => {
+    const s = setup(HOUSE, 'en', profileOf(HOUSE, 'en', 'stored', { parental: PINNED }));
+    s.engine.viewerAsk!.reject(new Error('worker gone'));
+    await flush();
+    press(s.who, 'OK');
+    expect(s.who.nav.top.id).toBe(PIN_SCREEN);
+    expect(s.ended()).toBeUndefined();
+  });
+
+  it('asks nothing with the switch off, or no PIN: the stored adult starts on OK and on Back', async () => {
+    for (const parental of [{ ...PINNED, adults: false }, null]) {
+      for (const key of ['OK', 'BACK'] as Intent[]) {
+        const s = await guarded('main', parental);
+        press(s.who, key);
+        await flush();
+        expect(s.ended()).toBe(s.profile);
+      }
+    }
+  });
+
+  it("asks nothing at a start an adult's session made itself, and tells the worker so", async () => {
+    const own = await guarded('main', PINNED, true);
+    press(own.who, 'OK');
+    await flush();
+    expect(own.ended()).toBe(own.profile);
+    const other = await guarded('main', PINNED, true);
+    press(other.who, 'RIGHT', 'RIGHT', 'OK');
+    expect(other.engine.switches.map((x) => [x.id, x.pin, x.chosen])).toEqual([['grown', undefined, true]]);
+    // From a kids viewer the worker still asks, and the pad's check says the same.
+    const kid = await guarded('kid', PINNED, true);
+    press(kid.who, 'LEFT', 'OK');
+    kid.engine.switches[0]!.settle.resolve({ result: 'pin', waitMs: 0 });
+    await flush();
+    typePin(kid.who, '4821');
+    expect(kid.engine.switches.map((x) => [x.id, x.pin, x.chosen])).toEqual([
+      ['main', undefined, true],
+      ['main', '4821', true],
+    ]);
   });
 });
 
