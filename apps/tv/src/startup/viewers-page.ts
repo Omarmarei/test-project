@@ -6,20 +6,21 @@ import type { CategoryInfo, KidsAllow, LoadedProfile, LockRef, ProfileEdit, View
 import { MAIN_VIEWER, MAX_VIEWERS, VIEWER_COLOURS, asksAtStart, parentalOf, viewersOf } from '@lablo/data/viewers';
 import type { Intent, Platform } from '@lablo/platform-api';
 import type { EditorBinding, Navigator, Screen, TextEditorOptions, ZoneSpec } from '@lablo/ui';
-import { SCREEN, bindEditor, createTextEditor, fits } from '@lablo/ui';
+import { SCREEN, fits } from '@lablo/ui';
 import { storedSources } from '../onboarding/engine-loader';
-import { blank } from '../player/favourite-menu';
+import { VIEWER_NAME, VIEWER_OK, createNameForm, freeColour, randomId } from './name-form';
 
 /**
  * Settings › "Viewers" (RELAY step 81d1, PLAN-2 §6.9), in startup.js: the TV's viewers, and a new
  * one, on the live navigator over the settings screen.
  *
  *   rows    a viewer each (its circle, its name, "Kids", "Watching now"), the main one first, then
- *           "Add a viewer" while the TV has fewer than `MAX_VIEWERS`
+ *           "Add a viewer" and "Add a kids viewer" (step 96v) while the TV has fewer than
+ *           `MAX_VIEWERS`
  *   menu    (`VIEWER_MENU`) OK on a viewer: "Rename", "Colour", and for viewers 2 to 5 but the
  *           one watching "Set as kids" (an adult) or "Set as adult" (a kids viewer), for a kids
  *           viewer "What they can watch", then "Remove"
- *   name    (`VIEWER_NAME`) the name form: a new viewer's ("Add a viewer"), or a rename; empty is
+ *   name    (`VIEWER_NAME`, name-form.ts) the name form: a new viewer's, or a rename; empty is
  *           "Viewer {n}" (`null`); "Save" and "Cancel"
  *   colour  (`VIEWER_COLOUR`) the eight colours in a row, the focus on the viewer's own
  *   remove  (`VIEWER_REMOVE`) "Remove ‹name›?": "Remove", focused, and "Cancel"
@@ -36,6 +37,12 @@ import { blank } from '../player/favourite-menu';
  *   it asks nothing while a PIN is set, and a new PIN first while none is (only the PIN leaves
  *   kids), after a source's login (`pad.check`, step 81i); "Set as adult" frees a child, so it asks
  *   the PIN first (nothing while none is set). Back on the check or the pad changes nothing.
+ * - **A kids viewer in one go** (step 96v): "Add a kids viewer" is the name, then that same first PIN
+ *   while none is set, then one `add` of a kids viewer; once it is kept, and after "Set as kids"
+ *   too, "What they can watch" opens by itself (nothing is allowed yet), after the PIN unless it was
+ *   set in this same go: a kids viewer starts with no PIN, so what it may open outlives the adult
+ *   session it was made in. `open`'s `kids` (Parental control's "Kids profile") starts the focus on
+ *   the first kids viewer, or on "Add a kids viewer".
  * - **What a kids viewer can watch** (step 81d2b) frees it, so it asks the PIN first (nothing while
  *   none is set). The groups are read at each opening: live, then movies, then series, each
  *   source's in its order, as parental's "Locked groups" lists them, but for the adult ones and
@@ -51,18 +58,12 @@ import { blank } from '../player/favourite-menu';
 
 export const VIEWERS_SCREEN = 'viewer-list';
 export const VIEWER_MENU = 'viewer-menu';
-export const VIEWER_NAME = 'viewer-name';
 export const VIEWER_COLOUR = 'viewer-colour';
 export const VIEWER_REMOVE = 'viewer-remove';
 export const VIEWER_ALLOW = 'viewer-allow';
 /** The screens the page puts on the live navigator. */
 export const VIEWER_SCREENS: readonly string[] = [VIEWERS_SCREEN, VIEWER_MENU, VIEWER_NAME, VIEWER_COLOUR, VIEWER_REMOVE, VIEWER_ALLOW];
-/** The DOM id of the name form's input (the text editor finds it by this). */
-export const VIEWER_NAME_FIELD = 'viewer-name-input';
-/** The name form's buttons, and the removal's: "Save" or "Remove", then "Cancel". */
-export const VIEWER_OK = 0;
-export const VIEWER_CANCEL = 1;
-/** Every row shows: the viewers and "Add a viewer". */
+/** Every row shows: four viewers and the two "Add" rows at most, or five viewers. */
 export const VIEWER_ROWS = MAX_VIEWERS + 1;
 /** The allow-list's rows in sight: the safe area less the header (56 px and a 24 px gap) and the line under it (56 px), as settings/groups-state.ts' `GROUPS_VISIBLE`. */
 export const ALLOW_ROWS = fits(SCREEN.height - 2 * SCREEN.safeY - 56 - 24 - 56, 88, 8);
@@ -128,6 +129,8 @@ export interface ViewersPage {
   readonly watching: ReadonlySignal<string>;
   /** The viewer the menu and what it opened are for (`null`: none, or the new viewer's form). */
   readonly target: ReadonlySignal<Viewer | null>;
+  /** The kind the new viewer's form is for (step 96v). */
+  readonly adding: ReadonlySignal<ViewerKind>;
   /** The menu's actions. */
   readonly actions: ReadonlySignal<readonly ViewerAction[]>;
   /** The allow-list while it is on the stack (step 81d2b), for `target`. */
@@ -146,13 +149,10 @@ export interface ViewersPage {
   /** Calls in flight: 0 means settled (e2e). */
   readonly pending: ReadonlySignal<number>;
   setText(value: string): void;
-  /** Opens the page and reads the viewers. */
-  open(): void;
+  /** Opens the page and reads the viewers. `kids`: from Parental control's "Kids profile" (step 96v); `closed` runs once the page closed, unless the app starts again. */
+  open(kids?: { closed(): void }): void;
   dispose(): void;
 }
-
-/** A new viewer's id: "v" and up to eight base-36 letters (viewers.ts' `isViewerId`). */
-const randomId = (): string => `v${Math.random().toString(36).slice(2, 10)}`;
 
 /** `viewer`'s own lists as rows (an entry with no id left out), then `groups`. */
 export function allowRows(viewer: Viewer | null, groups: readonly AllowGroup[]): AllowRow[] {
@@ -208,6 +208,9 @@ export function allowGroups(found: readonly { readonly src: string; readonly nam
   return groups;
 }
 
+/** A viewer just made a kids one, and whether its allow-list asks the PIN (not one set in the same go). */
+type Made = { readonly id: string; readonly ask: boolean };
+
 export function createViewersPage(options: ViewersOptions): ViewersPage {
   const { nav, engine } = options;
   const newId = options.newId ?? randomId;
@@ -217,7 +220,7 @@ export function createViewersPage(options: ViewersOptions): ViewersPage {
   const watching = signal(MAIN_VIEWER);
   const target = signal<Viewer | null>(null);
   const actions = signal<readonly ViewerAction[]>([]);
-  const text = signal('');
+  const adding = signal<ViewerKind>('adult');
   const failed = signal(false);
   const pending = signal(0);
   const asks = signal(false);
@@ -231,11 +234,14 @@ export function createViewersPage(options: ViewersOptions): ViewersPage {
   let opening = 0;
   /** A PIN is set, as last read. */
   let pin = false;
+  /** This opening is Parental control's "Kids profile" (step 96v). */
+  let forKids: { closed(): void } | undefined;
+  /** Its focus waits for the first read. */
+  let placing = false;
 
-  const textEditor = createTextEditor({ platform: options.platform, nav, find: options.find, now: options.now });
-  const editor = bindEditor(textEditor);
+  const form = createNameForm({ nav, platform: options.platform, back: () => toPage(), find: options.find, now: options.now });
 
-  const rows = (count: number): ZoneSpec => ({ kind: 'list', id: 'rows', axis: 'vertical', count: count < MAX_VIEWERS ? count + 1 : count, visible: VIEWER_ROWS });
+  const rows = (count: number): ZoneSpec => ({ kind: 'list', id: 'rows', axis: 'vertical', count: count < MAX_VIEWERS ? count + 2 : count, visible: VIEWER_ROWS });
   const allowZone = (count: number): ZoneSpec => ({ kind: 'list', id: 'rows', axis: 'vertical', count, visible: ALLOW_ROWS });
 
   /** Runs `request`, counting it in `pending` until it settles either way. */
@@ -248,8 +254,14 @@ export function createViewersPage(options: ViewersOptions): ViewersPage {
     return request;
   }
 
-  /** Reads the viewers and the one watching for opening `mine`; the rows follow. */
-  const read = (mine: number): void => {
+  /** Where Parental control's "Kids profile" starts: the first kids viewer, else "Add a kids viewer" (the first row on a full TV). */
+  const kidsRow = (list: readonly Viewer[]): number => {
+    for (let i = 0; i < list.length; i += 1) if (list[i]!.kind === 'kids') return i;
+    return list.length < MAX_VIEWERS ? list.length + 1 : 0;
+  };
+
+  /** Reads the viewers and the one watching for opening `mine`; the rows follow. `made`: the viewer just made a kids one, whose allow-list then opens (`ask`: after the PIN). */
+  const read = (mine: number, made?: Made): void => {
     track(Promise.all([engine.profile(), engine.viewer()])).then(
       ([profile, id]) => {
         if (mine !== opening) return;
@@ -260,9 +272,20 @@ export function createViewersPage(options: ViewersOptions): ViewersPage {
         viewers.value = list;
         watching.value = id;
         status.value = 'ready';
-        screen.peek()?.update(rows(list.length));
+        const at = screen.peek()!;
+        at.update(rows(list.length));
+        if (placing) at.focus('rows', kidsRow(list));
+        placing = false;
         const allowing = allowScreen.peek();
-        if (allowing === null) return;
+        if (allowing === null) {
+          for (let i = 0; i < list.length; i += 1) {
+            if (made === undefined || list[i]!.id !== made.id || list[i]!.kind !== 'kids') continue;
+            at.focus('rows', i);
+            if (made.ask) allow(list[i]!);
+            else openAllow(list[i]!);
+          }
+          return;
+        }
         // The allow-list follows its viewer as read now; gone, or no longer kids, it closes.
         const shown = target.peek()!;
         const now = list.filter((v) => v.id === shown.id)[0];
@@ -283,7 +306,7 @@ export function createViewersPage(options: ViewersOptions): ViewersPage {
 
   /** Back to the page: the editor, the allow-list and every dialog over it go. */
   const toPage = (): void => {
-    textEditor.close();
+    form.close();
     target.value = null;
     allowScreen.value = null;
     while (nav.top.id !== VIEWERS_SCREEN && VIEWER_SCREENS.indexOf(nav.top.id) !== -1) nav.pop();
@@ -295,8 +318,8 @@ export function createViewersPage(options: ViewersOptions): ViewersPage {
     return true;
   };
 
-  /** Sends `change`, then reads the viewers again. */
-  const send = (change: ViewerChange): void => {
+  /** Sends `change`, then reads the viewers again (`made`: as `read`'s). */
+  const send = (change: ViewerChange, made?: Made): void => {
     const mine = opening;
     failed.value = false;
     track(engine.editProfile({ kind: 'viewer', change })).then(
@@ -304,7 +327,7 @@ export function createViewersPage(options: ViewersOptions): ViewersPage {
         if (ok) options.changed?.();
         if (mine !== opening) return;
         failed.value = !ok;
-        read(mine);
+        read(mine, ok ? made : undefined);
       },
       (error: unknown) => {
         if (mine !== opening) return;
@@ -320,40 +343,23 @@ export function createViewersPage(options: ViewersOptions): ViewersPage {
     send(change);
   };
 
-  /** The first colour no viewer has (never all taken: "Add a viewer" shows at four viewers at most, `viewersOf` reads five at most). */
-  const freeColour = (): number => {
-    const list = viewers.peek();
-    let c = 0;
-    while (list.some((v) => v.colour === c)) c += 1;
-    return c;
-  };
-
-  /** The name form's "Save": a new viewer, or the rename unless it changes nothing. */
-  const save = (): void => {
-    const shown = target.peek();
-    const name = blank(text.peek()) ? null : text.peek();
-    if (shown === null) run({ op: 'add', id: newId(), name, colour: freeColour() });
-    else if (name === shown.name) toPage();
-    else run({ op: 'name', id: shown.id, name });
-  };
-
-  /** The name form for `shown` (`null`: a new viewer). */
-  const openName = (shown: Viewer | null): void => {
+  /** The name form for a rename of `shown`, unless it changes nothing. */
+  const openRename = (shown: Viewer): void => {
     target.value = shown;
-    text.value = shown === null || shown.name === null ? '' : shown.name;
-    nav.push({
-      id: VIEWER_NAME,
-      zones: [
-        { kind: 'list', id: 'field', axis: 'vertical', count: 1, neighbours: { down: 'actions' } },
-        { kind: 'list', id: 'actions', axis: 'horizontal', count: 2, neighbours: { up: 'field' } },
-      ],
-      initial: 'field',
-      onIntent: back,
-      onSelect: (focus) => {
-        if (focus.zone === 'field') textEditor.open(VIEWER_NAME_FIELD);
-        else if (focus.index === VIEWER_OK) save();
-        else toPage();
-      },
+    form.open(shown.name, (name) => {
+      if (name === shown.name) toPage();
+      else run({ op: 'name', id: shown.id, name });
+    });
+  };
+
+  /** The name form for a new viewer of `kind`. */
+  const openAdd = (kind: ViewerKind): void => {
+    target.value = null;
+    adding.value = kind;
+    form.open(null, (name) => {
+      const change = { op: 'add', id: newId(), name, colour: freeColour(viewers.peek()) } as const;
+      if (kind === 'kids') makeKids({ ...change, kind });
+      else run(change);
     });
   };
 
@@ -384,26 +390,37 @@ export function createViewersPage(options: ViewersOptions): ViewersPage {
   };
 
   /**
-   * "Set as kids" or "Set as adult": through the pad unless kids while a PIN is set, or adult while
-   * none is. Kids with no PIN sets the first one, so a source's login comes first (step 81i), as
+   * `change`, which makes a kids viewer ("Set as kids", "Add a kids viewer"), then its allow-list.
+   * With no PIN it sets the first one before, so a source's login comes first (step 81i), as
    * Parental's "Set a PIN": whoever sets the PIN holds the adult groups.
    */
-  const setKind = (shown: Viewer, kind: ViewerKind): void => {
-    const change: ViewerChange = { op: 'kind', id: shown.id, kind };
-    if (pin === (kind === 'kids')) {
-      run(change);
+  const makeKids = (change: ViewerChange): void => {
+    const mine = opening;
+    const ask = pin;
+    const go = (): void => {
+      if (mine !== opening) return;
+      toPage();
+      send(change, { id: change.id, ask });
+    };
+    if (ask) {
+      go();
       return;
     }
-    const mine = opening;
     toPage();
-    const done = (): void => {
-      if (mine === opening) run(change);
+    options.pad.check(() => {
+      if (mine === opening) options.pad.choose(go);
+    });
+  };
+
+  /** "Set as adult": the PIN first while one is set. */
+  const makeAdult = (shown: Viewer): void => {
+    const mine = opening;
+    const go = (): void => {
+      if (mine === opening) run({ op: 'kind', id: shown.id, kind: 'adult' });
     };
-    if (kind === 'kids') {
-      options.pad.check(() => {
-        if (mine === opening) options.pad.choose(done);
-      });
-    } else options.pad.ask(done);
+    toPage();
+    if (pin) options.pad.ask(go);
+    else go();
   };
 
   /**
@@ -459,13 +476,13 @@ export function createViewersPage(options: ViewersOptions): ViewersPage {
     else done();
   };
 
-  /** OK on row `index`: a viewer's menu, or the new viewer's form. Waits while anything is out, and for a read that went through. */
+  /** OK on row `index`: a viewer's menu, or a new viewer's form. Waits while anything is out, and for a read that went through. */
   const select = (index: number): void => {
     if (pending.peek() > 0 || status.peek() !== 'ready') return;
     const list = viewers.peek();
     const shown = list[index];
     if (shown === undefined) {
-      openName(null);
+      openAdd(index === list.length ? 'adult' : 'kids');
       return;
     }
     target.value = shown;
@@ -476,9 +493,10 @@ export function createViewersPage(options: ViewersOptions): ViewersPage {
       onIntent: back,
       onSelect: (focus) => {
         const action = actions.peek()[focus.index];
-        if (action === 'rename') openName(shown);
+        if (action === 'rename') openRename(shown);
         else if (action === 'colour') openColours(shown);
-        else if (action === 'kids' || action === 'adult') setKind(shown, action);
+        else if (action === 'kids') makeKids({ op: 'kind', id: shown.id, kind: 'kids' });
+        else if (action === 'adult') makeAdult(shown);
         else if (action === 'allowed') allow(shown);
         else openRemove(shown);
       },
@@ -492,6 +510,7 @@ export function createViewersPage(options: ViewersOptions): ViewersPage {
     screen.value = null;
     nav.pop();
     if (several !== options.several) options.restart();
+    else forKids?.closed();
   };
 
   return {
@@ -500,21 +519,22 @@ export function createViewersPage(options: ViewersOptions): ViewersPage {
     viewers,
     watching,
     target,
+    adding,
     actions,
     allowScreen,
     allowStatus,
     allowRows: rowsAllowed,
-    text,
-    editor,
+    text: form.text,
+    editor: form.editor,
     failed,
     pending,
     asks,
-    setText(value: string): void {
-      text.value = value;
-    },
-    open(): void {
+    setText: form.setText,
+    open(kids): void {
       if (disposed) return;
       opening += 1;
+      forKids = kids;
+      placing = kids !== undefined;
       viewers.value = [];
       status.value = 'loading';
       failed.value = false;
@@ -535,7 +555,7 @@ export function createViewersPage(options: ViewersOptions): ViewersPage {
       disposed = true;
       opening += 1;
       allowScreen.value = null;
-      textEditor.close();
+      form.close();
     },
   };
 }

@@ -155,7 +155,7 @@ for (const { locale, tag } of [
       await remote.go(next, 'live/channels/0');
       await openParental(remote, next);
       await expect(page.getByTestId('parental')).toHaveAttribute('data-pin', 'true');
-      for (let i = 1; i <= 3; i += 1) await remote.go('DOWN', `parental/rows/${i}`);
+      for (let i = 1; i <= 4; i += 1) await remote.go('DOWN', `parental/rows/${i}`);
       expect(await text(page, 'parental-forgot')).toBe(`${words['parental.forgot']}${words['parental.forgotHint']}`);
       await shoot(page, `parental-login-page-${tag}`);
       await remote.press('OK');
@@ -164,10 +164,11 @@ for (const { locale, tag } of [
       expect(await pad(page)).toEqual({ purpose: 'set', typed: '0', problem: '' });
       await typePin(remote, SECOND_PIN);
       await typePin(remote, SECOND_PIN);
-      await remote.expectFocus('parental/rows/3');
+      await remote.expectFocus('parental/rows/4');
       await settled(screen);
       expect(await text(page, 'parental-change-hint')).toBe(words['parental.changed']);
       // Granted by the login: "Lock adult groups" switches with no PIN asked.
+      await remote.go('UP', 'parental/rows/3');
       await remote.go('UP', 'parental/rows/2');
       await remote.go('UP', 'parental/rows/1');
       await remote.press('OK');

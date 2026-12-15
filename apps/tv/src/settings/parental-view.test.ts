@@ -2,7 +2,8 @@ import type { VNode } from 'preact';
 import { signal } from '@preact/signals';
 import { stripIsolates } from '@lablo/core';
 import type { Focus, FocusBinding, ItemBinding } from '@lablo/ui';
-import { describe, expect, it } from 'vitest';
+import { LARGE_TEXT_ROWS, setRowScale } from '@lablo/ui';
+import { afterEach, describe, expect, it } from 'vitest';
 import { appI18n } from '../i18n';
 import type { LockRow, PageStatus, ParentalPage, ParentalRow } from './parental-page';
 import { LOCKED_SCREEN } from './parental-page';
@@ -141,6 +142,8 @@ describe("the settings list's window (RELAY step 38c1)", () => {
 });
 
 describe('"Parental control" as drawn (RELAY step 38c1)', () => {
+  afterEach(() => setRowScale(1));
+
   it('writes each row: the PIN, "Lock adult groups" with its value, "Locked groups"', () => {
     const state: ParentalShown = { adult: true, adults: true, failed: null, changedPin: false };
     expect(parentalText(en.t, 'change', state)).toEqual({ name: 'Change the PIN', value: '', hint: 'Your PIN opens locked groups and this page', warn: false });
@@ -171,6 +174,30 @@ describe('"Parental control" as drawn (RELAY step 38c1)', () => {
     expect(propsOf(byTestId(root, 'parental-adult')[0])['data-value']).toBe('true');
     expect(textOf(byTestId(root, 'parental-adults-value')[0])).toBe('Off');
     expect(propsOf(byTestId(root, 'parental-adults-value-back')[0])['class']).toBe('settings__step settings__step--back is-end');
+  });
+
+  it('lists "Kids profile" (step 96v) with what it opens', () => {
+    const root = ParentalView({ i18n: en, page: page({ rows: ['set', 'kids'], pin: false }), item: (i) => (i === 1 ? focused : idle) });
+    expect(textOf(byTestId(root, 'parental-kids')[0])).toBe('Kids profileAdd one, or choose what they can watch');
+  });
+
+  it('draws all six rows at the normal size, and with "Larger text" five of them from the top the focus engine gives (step 96v)', () => {
+    const six: ParentalRow[] = ['change', 'adult', 'adults', 'groups', 'kids', 'forgot'];
+    const asked: number[] = [];
+    const drawn = (top?: number, at?: number): string[] => {
+      asked.length = 0;
+      const root = ParentalView({ i18n: en, page: page({ rows: six }), item: (i) => (asked.push(i), idle), top, at });
+      return walk(root)
+        .filter((v) => propsOf(v)['role'] === 'menuitem')
+        .map((v) => String(propsOf(v)['data-testid']));
+    };
+    expect(drawn(0, 5)).toEqual(six.map((row) => `parental-${row}`));
+    setRowScale(LARGE_TEXT_ROWS);
+    expect(drawn()).toEqual(['parental-change', 'parental-adult', 'parental-adults', 'parental-groups', 'parental-kids']);
+    expect(drawn(1, 5)).toEqual(['parental-adult', 'parental-adults', 'parental-groups', 'parental-kids', 'parental-forgot']);
+    expect(asked).toEqual([1, 2, 3, 4, 5]);
+    // "Larger text" turned on over a window from the normal size: the focused row stays drawn.
+    expect(drawn(0, 5)).toContain('parental-forgot');
   });
 
   it('writes "Set a PIN" and "Forgot your PIN?" (step 38c2), in both languages', () => {

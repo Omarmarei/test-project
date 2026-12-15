@@ -1227,6 +1227,13 @@ Off-the-shelf libraries such as Norigin measure the DOM on every move. That figh
 - **The header's "Who's watching?"**, on the live screen and on Home, is the circle of the viewer watching, as the picker's tile draws it. Main reads the viewer's entry raw (`badgeOf`) after the first paint, after a change on Profiles, and after a sync.
 - **Polyfills:** core-js's `.at` and `RegExp.flags` are in no bundle (`UNUSED_POLYFILLS`); fields named `at` and `flags` had pulled them in. The TypeScript `lib` (ES2017) refuses `.at()` in the source.
 
+**Built in step 96v (legs 627 to 629; ux-pass F1 and F4): a kids profile in one go, and "+ Add" on "Who's watching?"** (`packages/data/src/viewers.ts`, `query-service.ts`; `startup/viewers-page.ts`, `name-form.ts`, `who.ts`; `settings/parental-page.ts`):
+- **The edit:** `ViewerChange`'s `add` takes a `kind`. A kids viewer starts with nothing allowed, and is refused while no PIN is set, as "Set as kids" is.
+- **"Add a kids profile"** on Profiles, under "Add a profile": the name, then, while no PIN is set, a source's login and the first PIN, then one `add`. "What they can watch" then opens by itself, also after "Set as kids". It asks the PIN first, unless the PIN was set in the same go: a kids profile starts with no PIN, so what it may open outlives the adult session it was made in. The profile's line counts what is allowed.
+- **"Kids profile"** on Parental control opens Profiles with the focus on the kids profile, or on "Add a kids profile" when there is none; Back returns to that row, with the rows read again. The page has six rows, so with "Larger text" it scrolls as Settings' list does (`SETTINGS_VISIBLE`, `settingsWindow`).
+- **"+ Add"** is the picker's last tile while there are fewer than `MAX_VIEWERS`: the name form (`name-form.ts`, shared with Profiles), then a new adult, whose tile takes the focus.
+- **The PIN for "+ Add":** the query worker's `addViewer(id, name, colour, pin?)` asks it whenever the household has a PIN and a kids viewer. Neither "Ask the PIN for adult profiles" nor the one-shot mark changes that, and an adult's session is asked as a child's is. The picker's pad only collects it. From a kids session `addViewer` is the one way to write a viewer, and it can make an adult only.
+
 **State:**
 - Signals hold UI and session state.
 - Domain stores are plain classes that expose signals: `ProfileStore`, `SourceStore`, `PlayerStore` (mirrors the controller) and `SettingsStore`.

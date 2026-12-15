@@ -12,14 +12,15 @@ import { GROUPS_VISIBLE } from './groups-state';
 import type { PinCheck } from './pin-check';
 import { PIN_CHECK_SCREENS, createPinCheck } from './pin-check';
 import { stepOf } from './player-settings';
+import { SETTINGS_VISIBLE } from './settings-window';
 
 /**
  * Settings › "Parental control" (RELAY step 38c1, architecture.md §1.4 item 10 "Built in step
  * 38c1"), pushed on the live navigator from the settings screen:
  *
  *   rows  (with a PIN: "Change the PIN", "Lock adult groups" with its value, with a kids profile
- *         "Ask the PIN for adult profiles" with its own, "Locked groups", "Forgot your PIN?"; with
- *         none, "Set a PIN")
+ *         "Ask the PIN for adult profiles" with its own, "Locked groups", "Kids profile", "Forgot
+ *         your PIN?"; with none, "Set a PIN" and "Kids profile")
  *
  * - **The PIN, once a visit:** the first row chosen asks it on the PIN pad (`ParentalAsk.ask`:
  *   the query worker checks it, the session left as it is); the page then stays open until it
@@ -37,6 +38,9 @@ import { stepOf } from './player-settings';
  * - **"Set a PIN" and "Forgot your PIN?"** (step 38c2) ask no PIN: one source's login typed again
  *   (`pin-check.ts`), or sent from the phone (step 38c4, `phone`), then the pad's new PIN; once
  *   kept, the page reads again and the visit counts as granted (the login was just given).
+ * - **"Kids profile"** (step 96v, `kids`): Settings › "Profiles" over this page, the focus on the
+ *   kids profile or on "Add a kids profile"; no PIN, as from Settings' own row. Back here, the page
+ *   reads again (a first PIN, a first kids profile) with the focus still on this row.
  *
  * Main-safe as the settings are: no `trim`, `.sort(` or regex.
  */
@@ -46,7 +50,7 @@ export const LOCKED_SCREEN = 'locked-groups';
 /** The page's screens, for the settings' list of screens (the PIN's check, step 38c2, too). */
 export const PARENTAL_SCREENS: readonly string[] = [PARENTAL_SCREEN, LOCKED_SCREEN].concat(PIN_CHECK_SCREENS);
 
-export type ParentalRow = 'change' | 'adult' | 'adults' | 'groups' | 'forgot' | 'set';
+export type ParentalRow = 'change' | 'adult' | 'adults' | 'groups' | 'kids' | 'forgot' | 'set';
 
 /** The kinds in "Locked groups"' order. */
 export const LOCK_KINDS: readonly ContentKind[] = ['live', 'movie', 'series'];
@@ -91,6 +95,8 @@ export interface ParentalPageOptions {
   readonly platform: Pick<Platform, 'textKey' | 'onSoftKeyboard'>;
   /** The pairing screen for the check by phone (step 38c4, `Pairing.check`); without it the check is typed only. */
   readonly phone?: (matches: PairMatch, matched: () => void) => void;
+  /** Opens Settings › "Profiles" on its kids profile (step 96v); `closed` once it closed. Without it there is no "Kids profile" row. */
+  readonly kids?: (closed: () => void) => void;
   /** Finds a field's input (tests). */
   readonly find?: TextEditorOptions['find'];
   /** The clock (the click pairing in the editor). */
@@ -128,10 +134,13 @@ export interface ParentalPage {
 /**
  * The page's rows: with a PIN, the three behind it and "Forgot your PIN?"; with none, "Set a PIN"
  * (step 38c2). `kids` (step 96u): the TV has a kids profile, so adults' starts can ask the PIN.
+ * `profiles` (step 96v): "Kids profile" can open Settings › "Profiles".
  */
-export function parentalRows(pin: boolean, kids: boolean): ParentalRow[] {
-  if (!pin) return ['set'];
-  return kids ? ['change', 'adult', 'adults', 'groups', 'forgot'] : ['change', 'adult', 'groups', 'forgot'];
+export function parentalRows(pin: boolean, kids: boolean, profiles: boolean): ParentalRow[] {
+  const rows: ParentalRow[] = !pin ? ['set'] : kids ? ['change', 'adult', 'adults', 'groups'] : ['change', 'adult', 'groups'];
+  if (profiles) rows.push('kids');
+  if (pin) rows.push('forgot');
+  return rows;
 }
 
 /** Whether `doc` has a kids profile, read raw (settings.js carries no viewers' reader); the main one is never one. */
@@ -207,11 +216,11 @@ export function createParentalPage(options: ParentalPageOptions): ParentalPage {
     return running;
   }
 
-  const zone = (count: number): ZoneSpec => ({ kind: 'list', id: 'rows', axis: 'vertical', count });
+  const zone = (count: number): ZoneSpec => ({ kind: 'list', id: 'rows', axis: 'vertical', count, visible: SETTINGS_VISIBLE });
   const groupsZone = (count: number): ZoneSpec => ({ kind: 'list', id: 'rows', axis: 'vertical', count, visible: GROUPS_VISIBLE });
 
-  /** Reads the PIN and the switches again. */
-  const read = (): void => {
+  /** Reads the PIN and the switches again. `back`: from "Profiles", the focus kept on "Kids profile". */
+  const read = (back = false): void => {
     readSeq += 1;
     const seq = readSeq;
     track(() => engine.profile()).then(
@@ -222,9 +231,10 @@ export function createParentalPage(options: ParentalPageOptions): ParentalPage {
         pin.value = state.pin !== null;
         adult.value = state.adult;
         adults.value = state.adults;
-        rows.value = parentalRows(state.pin !== null, hasKids(doc));
+        rows.value = parentalRows(state.pin !== null, hasKids(doc), options.kids !== undefined);
         status.value = 'ready';
         screen.value?.update(zone(rows.value.length));
+        if (back) screen.value?.focus('rows', rows.value.indexOf('kids'));
       },
       (error: unknown) => {
         if (disposed || seq !== readSeq) return;
@@ -319,9 +329,10 @@ export function createParentalPage(options: ParentalPageOptions): ParentalPage {
   /** A switch's row (its value), or `null`. */
   const switchOf = (row: ParentalRow | undefined): Signal<boolean | null> | null => (row === 'adult' ? adult : row === 'adults' ? adults : null);
 
-  /** What a row does once the PIN was given ("Set a PIN" and "Forgot your PIN?" need none). */
+  /** What a row does once the PIN was given ("Set a PIN", "Kids profile" and "Forgot your PIN?" need none). */
   const act = (row: ParentalRow): void => {
     if (row === 'set' || row === 'forgot') newPin();
+    else if (row === 'kids') options.kids?.(() => read(true));
     else if (row === 'change') {
       pad.choose(() => {
         if (!disposed) changedPin.value = true;
@@ -341,7 +352,7 @@ export function createParentalPage(options: ParentalPageOptions): ParentalPage {
   const press = (index: number): void => {
     const row = rows.value[index];
     if (row === undefined || pending.value > 0) return;
-    if (granted || row === 'set' || row === 'forgot') act(row);
+    if (granted || row === 'set' || row === 'kids' || row === 'forgot') act(row);
     else
       pad.ask(() => {
         if (disposed) return;

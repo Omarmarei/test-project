@@ -1253,7 +1253,7 @@ Decisions 1 and 2 apply from leg 481 on. Decision 3 applies once 95b is merged.
       - Lint, typecheck, the whole `pnpm test` (621 files), `build:tv` green. **Sizes (Tizen):** main.js 489.3 of 500 KB; **settings.js 192.3 of 200 KB (+2.1)**; cities.js 114.3; the query worker 149.7 of 150 KB (unchanged: **96u's `startAs` needs room there first**).
       - docs/architecture.md, "Built in step 96t".
     - **Merged and live** (leg 623, 2026-12-15): PR #54, merge commit `1d2b791c`; repo private, Vercel green, health 200.
-  - [ ] 96u. **A PIN for adult profiles** (F2).
+  - [x] 96u. **A PIN for adult profiles** (F2).
     - **Split in leg 623 (2026-12-15); one PR for all of it. 96u1 must not ship without 96u2 and 96u3**: without the switch a parent can't turn it off, and without 96u3 a parent who forgot the PIN is locked out of the app.
     - [x] 96u1. **The rule, the worker and the picker** (leg 623).
       - `asksAtStart(doc)` (`packages/data/src/viewers.ts`) is the one rule: a PIN, `parental.adults` not `false`, a readable kids viewer. `setViewer(id, pin?, chosen?)` applies it in the query worker (strict by default; the viewer already watching is kept without a write, so a full TV still starts); `who.ts` applies it on the tiles.
@@ -1279,8 +1279,28 @@ Decisions 1 and 2 apply from leg 481 on. Decision 3 applies once 95b is merged.
       - Not covered by a test: main's retry every 3 s when startup.js isn't loaded and the worker fails too (the unit test proves `startUnasked` rejects; the timer is main's).
       - `verify:engines --self-test` green (44 runs, 31 seeded failures caught); lint, typecheck, the whole `pnpm test` (622 files), and the e2e of the five specs touched (24), `sync-tvs-api` 81g4. Sizes as in 96u3.
       - architecture.md "Built in step 96u"; CLAUDE.md and tv-build.md say `.at()` has no polyfill.
+    - **Merged and live** (leg 627, 2026-12-15): PR #55, merge commit `471eefa9`; repo private, Vercel green (both projects), health 200.
   - [ ] 96v. **A kids profile in one flow, "+ Add" on Who's watching** (F1, F4).
+    - **Built in legs 627 and 628 (2026-12-15), all committed** (`22423a73` data, `0dd93df1` app and e2e, then the PIN before a new kids profile's allow-list); the mutants, `verify:engines`, the docs and the PR are left.
+    - **Built:**
+      - Data: `add` takes `kind` (`kids` refused while no PIN is set); the query worker's `addViewer(id, name, colour, pin?)` asks the PIN itself with a PIN and a kids profile in the household, from a kids session and from an adult's, whatever "Ask the PIN for adult profiles" says.
+      - Profiles: "Add a kids profile" under "Add a profile"; name, then the login check and a first PIN while none is set, then one `add`, then "What they can watch" by itself (also after "Set as kids"), after the PIN unless it was set in the same go (a kids profile starts with no PIN, so what it may open outlives the adult session); "Choose what {name} can watch. Nothing is allowed yet."; a kids row's line counts what is allowed.
+      - Parental control: "Kids profile" above "Forgot your PIN?" (and under "Set a PIN"): opens Profiles on the kids profile or on "Add a kids profile"; Back reads the page again, the focus still on that row.
+      - The picker: "+ Add" last while there are fewer than five profiles; the pad first (also right after an adult's own restart), then the name form (`startup/name-form.ts`, shared with Profiles), then the new tile with the focus.
+      - The kids tip's words; four languages.
+      - Against the spec: never six tiles or seven rows (an "Add" shows only while there is room), so no width or `VIEWER_ROWS` change.
+    - Checked: typecheck, lint, the whole `pnpm test` (622 files), `build:tv`; e2e viewers-page, who (13), who-switch and parental-login. Sizes (Tizen): main.js 489.7 of 500 KB, settings.js 193.1 of 200, startup.js 31.6, the query worker 149.1 of 150.
+    - **Leg 628:** Parental control's rows scroll with Larger text (five of six in view); the "+" on a focused "Add" circle reads (it was dark on dark, on Profiles too); e2e in en and ar with Larger text: the kids profile end to end, Parental control's row there and back, "+ Add" on the picker with and without the PIN, five profiles. Green: the whole `pnpm test` (before the last fix; `startup` alone after it), typecheck, lint, `build:tv`; e2e viewers-page, who (x3), parental-settings, -phone, -first-pin, -login, kids, text-fit, who-switch, and 81g4 of sync-tvs-api.
+    - **Leg 629:** 122 mutants, all killed, after six test gaps were filled (the worker's PIN with the switch off, the page closed while the first PIN is set, the engine's `addViewer`, OK while an add is on its way, the picker not ready or gone, Settings' own row after Parental control's). `verify:engines --self-test` green (44 runs); the whole `pnpm test` (622 files), typecheck, lint; e2e who, viewers-page and parental-settings. architecture.md "Built in step 96v".
+    - **Left:** the PR, its merge, the live check.
+    - **Leg 630:** PR #56's CI failed on `tips.spec.ts` (old Arabic words pinned); fixed in `7ff78925`, not pushed yet.
   - [ ] 96w. **Who's watching introduced once, and avatars** (F5, F6). Avatars drawn in code (original shapes and initials), no outside artwork.
+    - **Read and designed in leg 629, nothing built.** Avatars (F6) first, because the intro's tiles draw them too. Order: data, art, Profiles, picker, then F5.
+    - **F6, data** (`viewers.ts`): `Viewer.avatar?: number` (0 to 15; absent: the letter), written in the reader (`viewersOf`'s main viewer and `readViewer`) and by a `ViewerChange` `{ op: 'avatar'; id; avatar: number | null }` (any viewer, as `colour`; `null` takes it off; the same one again changes nothing). One exported helper that sets or deletes the field serves the reader, the change and the sync.
+    - **F6, sync** (`sync-viewers.ts`): `avatar` in `viewersValues`' item fields and in the `main` register, each only when set; `applyViewers` sets or deletes it on both. The query worker has 0.9 KB left (149.1 of 150): check its size first.
+    - **F6, screens:** `startup/avatars.tsx` (16 inline SVGs, `currentColor`); "Picture" after "Colour" in the menu (the action lists pinned in `viewers-page.test.ts` change); a dialog as the colours' one, but a 4 x 4 grid zone with "None" first. Draw it in `WhoApp.tsx`'s tile and `ViewersPage.tsx`'s row, in place of `viewerMark`. The header (main.js) keeps the letter.
+    - **F5:** the spec in `docs/design/ux-pass.md` stands; `createWho` ends at once with one viewer (`who.ts`, `if (list.length < 2) finish(profile)`), which is where the intro goes.
+    - **Leg 630 (partial):** F6 built and green but uncommitted until #56 merges (`<rd>/96w-f6.patch`); its mutants, engines run, docs, e2e who and sync-tvs-api are left. F5 is designed in the handover, not built.
   - [ ] 96x. **The phone** (P1, P2, P3, P4). `verify:web`, `test:relay`, `load:relay`; P3 on a real phone; P4 `[needs TV]` on the LG, `[waits for Omar: question 8]` (build "Mute only on the LG" if unanswered).
   - [ ] 96y. **Consent and the no-trial lock** (S5, S6, T5). `[needs Omar: the lawyer's text]`, built with draft text; `[waits for Omar: question 1]` (build "Not now (no free trial)" on the button if unanswered). ADR-016 §A amended for S6.
   - [ ] 96z. **The last words sweep and the store listing** (V5, K1, K2). Last, so the listing uses the final names.
@@ -1340,3 +1360,6 @@ Decisions 1 and 2 apply from leg 481 on. Decision 3 applies once 95b is merged.
 | 624 | 2026-12-15 | 96u2 | the switch on Parental control, the line on Profiles, the viewer's circle in the live and Home headers; four languages, unit and e2e | `ff33f117` |
 | 625 | 2026-12-15 | 96u3 | "Forgot your PIN?" under "Who's watching?": the login check on the picker, the worker's `proven`, no PIN while nothing can play; two polyfills out of every bundle | `cc4375d6`, `b421163e` |
 | 626 | 2026-12-15 | 96u4 | 96u proved: 126 mutants, the old-engine check, tests for the gaps found, architecture.md; the PR | this commit |
+| 627 | 2026-12-15 | 96v | partial: PR #55 (96u) merged and live; 96v's data half committed, its app half built and uncommitted (Parental control's six rows don't fit at Larger text yet) | this commit |
+| 628 | 2026-12-15 | 96v | partial: the app half, its e2e and the sync spec committed; a new kids profile's allow-list asks the PIN; mutants, engines, docs and the PR left | `0dd93df1` and the fix after it |
+| 629 | 2026-12-15 | 96v, 96w | partial: 96v's 122 mutants, engines run and docs done, PR #56 armed; 96w designed, nothing built | `0138ba10` |

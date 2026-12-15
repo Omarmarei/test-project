@@ -7,7 +7,8 @@ import { createNavigator } from '@lablo/ui';
 import { GROUPS_VISIBLE } from '../settings/groups-state';
 import { LOCK_KINDS } from '../settings/parental-page';
 import type { AllowRow, ViewersOptions } from './viewers-page';
-import { ALLOW_KINDS, ALLOW_ROWS, VIEWERS_SCREEN, VIEWER_ALLOW, VIEWER_CANCEL, VIEWER_COLOUR, VIEWER_MENU, VIEWER_NAME, VIEWER_OK, VIEWER_REMOVE, allowRows, createViewersPage, isAllowed, toggled } from './viewers-page';
+import { VIEWER_CANCEL, VIEWER_NAME, VIEWER_OK } from './name-form';
+import { ALLOW_KINDS, ALLOW_ROWS, VIEWERS_SCREEN, VIEWER_ALLOW, VIEWER_COLOUR, VIEWER_MENU, VIEWER_REMOVE, VIEWER_ROWS, allowRows, createViewersPage, isAllowed, toggled } from './viewers-page';
 
 /**
  * Settings › "Viewers" (RELAY step 81d1) over a fake data engine and a real navigator: the read at
@@ -152,7 +153,7 @@ describe('Settings › "Viewers" (step 81d1)', () => {
     expect(t.nav.top.id).toBe(VIEWERS_SCREEN);
     expect([t.page.status.value, t.page.pending.value]).toEqual(['loading', 1]);
     await flush();
-    expect([t.page.status.value, t.page.viewers.value, t.page.watching.value, t.page.pending.value, t.count()]).toEqual(['ready', [main, zed, kid].map(read), 'zed', 0, 4]);
+    expect([t.page.status.value, t.page.viewers.value, t.page.watching.value, t.page.pending.value, t.count()]).toEqual(['ready', [main, zed, kid].map(read), 'zed', 0, 5]);
     expect(t.page.screen.value).toBe(t.nav.top);
   });
 
@@ -244,6 +245,106 @@ describe('Settings › "Viewers" (step 81d1)', () => {
     expect([t.page.target.value!.id, t.page.actions.value]).toEqual(['zed', ['rename', 'colour', 'kids', 'remove']]);
   });
 
+  it('"Add a kids viewer" with a PIN: the name, one `add` of a kids viewer, then the PIN before what they can watch (step 96v)', async () => {
+    const t = await opened();
+    // The row after "Add a viewer".
+    expect(t.count()).toBe(5);
+    t.pick(4);
+    expect([t.nav.top.id, t.page.target.value, t.page.adding.value]).toEqual([VIEWER_NAME, null, 'kids']);
+    t.page.setText('Sam');
+    await t.press('actions', VIEWER_OK);
+    expect([t.nav.top.id, t.asked, t.engine.edits.map((e) => e.change)]).toEqual([VIEWERS_SCREEN, [], [{ op: 'add', id: 'new1', name: 'Sam', colour: 2, kind: 'kids' }]]);
+    const sam = read({ id: 'new1', name: 'Sam', colour: 2, kind: 'kids', kids: { lists: [], groups: [] } });
+    await t.engine.answer(true, [main, zed, kid, sam]);
+    // It starts with no PIN, so what it may open outlives this adult's session: nothing opens until the PIN.
+    expect([t.nav.top.id, t.page.target.value, t.asked.map((a) => a.purpose)]).toEqual([VIEWERS_SCREEN, null, ['ask']]);
+    t.asked[0]!.done();
+    await flush();
+    expect([t.nav.top.id, t.page.target.value, t.page.allowStatus.value, t.asked.length]).toEqual([VIEWER_ALLOW, sam, 'ready', 1]);
+    // Back on the viewers, the focus is on the new one, whose row is above the one chosen.
+    await t.back();
+    expect([t.nav.top.id, t.nav.snapshot().index]).toEqual([VIEWERS_SCREEN, 3]);
+    // The other "Add" is an adult's, with no kind.
+    t.pick(4);
+    expect(t.page.adding.value).toBe('adult');
+  });
+
+  it('"Add a kids viewer" refused, or with no PIN given after all: nothing opens (step 96v)', async () => {
+    const t = setup();
+    t.engine.pin = false;
+    t.page.open();
+    await flush();
+    t.pick(4);
+    await t.press('actions', VIEWER_OK);
+    // No PIN yet: a source's login, then the new PIN, then the one edit.
+    expect([t.nav.top.id, t.asked.map((a) => a.purpose), t.engine.edits.length]).toEqual([VIEWERS_SCREEN, ['check'], 0]);
+    t.asked[0]!.done();
+    expect([t.asked.map((a) => a.purpose), t.engine.edits.length]).toEqual([['check', 'choose'], 0]);
+    t.asked[1]!.done();
+    expect(t.engine.edits.map((e) => e.change)).toEqual([{ op: 'add', id: 'new1', name: null, colour: 2, kind: 'kids' }]);
+    await t.engine.answer(false);
+    expect([t.nav.top.id, t.page.failed.value]).toEqual([VIEWERS_SCREEN, true]);
+  });
+
+  it('"Add a kids viewer" with a first PIN set in the same go: what they can watch opens with no second ask (step 96v)', async () => {
+    const t = setup();
+    t.engine.pin = false;
+    t.page.open();
+    await flush();
+    t.pick(4);
+    await t.press('actions', VIEWER_OK);
+    t.asked[0]!.done();
+    t.asked[1]!.done();
+    t.engine.pin = true;
+    await t.engine.answer(true, [main, zed, kid, read({ id: 'new1', name: null, colour: 2, kind: 'kids', kids: { lists: [], groups: [] } })]);
+    expect([t.nav.top.id, t.page.target.value?.id, t.asked.length]).toEqual([VIEWER_ALLOW, 'new1', 2]);
+  });
+
+  it('"Set as kids" opens what they can watch once it took, after the PIN (step 96v)', async () => {
+    const t = await opened();
+    t.pick(1);
+    await t.press('actions', 2);
+    await t.engine.answer(true, [main, { ...zed, kind: 'kids', kids: { lists: [], groups: [] } }, kid]);
+    expect([t.nav.top.id, t.asked.map((a) => a.purpose)]).toEqual([VIEWERS_SCREEN, ['ask']]);
+    t.asked[0]!.done();
+    expect([t.nav.top.id, t.page.target.value?.id, t.asked.length]).toEqual([VIEWER_ALLOW, 'zed', 1]);
+  });
+
+  it("starts on the kids viewer, or on \"Add a kids viewer\", from Parental control, and tells it once it closed (step 96v)", async () => {
+    const starts = async (viewers: Viewer[]): Promise<number> => {
+      const t = setup();
+      t.engine.viewers = viewers;
+      const closed = vi.fn();
+      t.page.open({ closed });
+      await flush();
+      const at = t.nav.snapshot().index;
+      // A later read leaves the focus where the user put it.
+      t.pick(0);
+      await t.press('actions', 1);
+      await t.press('colours', 7);
+      await t.engine.answer(true);
+      expect(t.nav.snapshot().index).toBe(0);
+      expect(closed).not.toHaveBeenCalled();
+      await t.back();
+      expect([closed.mock.calls.length, t.restart.mock.calls.length]).toEqual(viewers.length > 1 ? [1, 0] : [0, 1]);
+      // Opened from Settings' own row after it: on the first row, and Parental control hears nothing.
+      t.page.open();
+      await flush();
+      expect(t.nav.snapshot().index).toBe(0);
+      await t.back();
+      expect(closed).toHaveBeenCalledTimes(viewers.length > 1 ? 1 : 0);
+      return at;
+    };
+    expect(await starts([main, zed, kid])).toBe(2);
+    expect(await starts([main, zed])).toBe(3);
+    expect(await starts([main])).toBe(2);
+    const grown = ['a', 'b', 'c', 'd'].map((id) => ({ ...zed, id }));
+    expect(await starts([main, ...grown])).toBe(0);
+    // Opened from Settings' own row, it starts on the first one.
+    const t = await opened();
+    expect([t.nav.snapshot().index, VIEWER_ROWS]).toEqual([0, 6]);
+  });
+
   it('"Set as kids" while a PIN is set: the edit at once, then a read; refused, it says so', async () => {
     const t = await opened();
     t.pick(1);
@@ -294,6 +395,19 @@ describe('Settings › "Viewers" (step 81d1)', () => {
       t.asked[0]!.done();
       await flush();
       expect([t.asked.map((a) => a.purpose), t.engine.edits]).toEqual([['check'], []]);
+      // So is a first PIN kept since: it makes nobody a kids viewer.
+      const u = setup();
+      u.engine.pin = false;
+      u.page.open();
+      await flush();
+      u.pick(1);
+      await u.press('actions', 2);
+      u.asked[0]!.done();
+      if (end === 'close') await u.back();
+      else u.page.dispose();
+      u.asked[1]!.done();
+      await flush();
+      expect([u.asked.map((a) => a.purpose), u.engine.edits]).toEqual([['check', 'choose'], []]);
     }
   });
 
@@ -338,7 +452,7 @@ describe('Settings › "Viewers" (step 81d1)', () => {
     expect(t.page.pending.value).toBe(1);
     const reads = t.engine.reads;
     await t.engine.answer(true, [main, zed, kid, { id: 'new1', name: null, colour: 2, kind: 'adult' }]);
-    expect([t.engine.reads, t.page.viewers.value.length, t.page.failed.value, t.page.pending.value, t.count()]).toEqual([reads + 1, 4, false, 0, 5]);
+    expect([t.engine.reads, t.page.viewers.value.length, t.page.failed.value, t.page.pending.value, t.count()]).toEqual([reads + 1, 4, false, 0, 6]);
     t.pick(4);
     t.page.setText('Nour');
     await t.press('actions', VIEWER_OK);

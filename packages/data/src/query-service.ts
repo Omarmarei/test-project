@@ -577,6 +577,7 @@ export class QueryService {
       editProfile: (edit: ProfileEdit): Promise<boolean> => this.editProfile(edit),
       viewer: (): Promise<string> => this.viewer(),
       setViewer: (arg: { id: string; pin?: string; chosen?: boolean }): Promise<ViewerAnswer> => this.setViewer(arg.id, arg.pin, arg.chosen),
+      addViewer: (arg: { id: string; name: string | null; colour: number; pin?: string }): Promise<ViewerAnswer> => this.addViewer(arg.id, arg.name, arg.colour, arg.pin),
       blocked: (arg: { urls: string[] }): Promise<boolean[]> => this.blocked(arg.urls),
       reloadConfig: (): Promise<number> => this.reloadConfig(),
       unlock: (arg: { pin: string }): Promise<UnlockAnswer> => this.unlock(arg.pin),
@@ -1422,10 +1423,8 @@ export class QueryService {
     const current = await this.storedViewer();
     const from = viewers.find((v) => v.id === current);
     if (to.kind !== 'kids' && ((from !== undefined && from.kind === 'kids' && parentalOf(doc).pin !== null) || (chosen !== true && asksAtStart(doc) && (await this.playable(db, doc))))) {
-      if (pin === undefined) return { result: 'pin', waitMs: 0 };
-      const answer = await this.checkPin(pin);
-      // (`no-pin`: the PIN went since the read, so nothing holds the switch.)
-      if (answer.result === 'wrong' || answer.result === 'wait') return { result: answer.result, waitMs: answer.waitMs };
+      const held = await this.held(pin);
+      if (held !== null) return held;
     }
     if (id === current) return { result: 'ok', waitMs: 0 };
     // (The number and the viewer change together: an edit that started earlier, for the viewer
@@ -1448,6 +1447,29 @@ export class QueryService {
     return { result: 'ok', waitMs: 0 };
   }
 
+  /**
+   * A new adult viewer from the start's picker (RELAY step 96v, "+ Add"), where the stored viewer
+   * may be a kids one: with a PIN and a kids viewer in the household it needs `pin` (`checkPin`'s
+   * check, its wrong tries and wait shared), so a child can't make itself an adult. `no-viewer`:
+   * refused, as Settings' own add is (a TV with every viewer it keeps), or not written.
+   */
+  async addViewer(id: string, name: string | null, colour: number, pin?: string): Promise<ViewerAnswer> {
+    const doc = await storedProfileDoc(await this.db());
+    if (parentalOf(doc).pin !== null && viewersOf(doc).some((v) => v.kind === 'kids')) {
+      const held = await this.held(pin);
+      if (held !== null) return held;
+    }
+    return { result: (await this.editProfile({ kind: 'viewer', change: { op: 'add', id, name, colour } }, true)) ? 'ok' : 'no-viewer', waitMs: 0 };
+  }
+
+  /** What `pin` leaves of an act that needs it: `pin` while there is none, `checkPin`'s `wrong` or `wait`, or `null`: go on. */
+  private async held(pin: string | undefined): Promise<ViewerAnswer | null> {
+    if (pin === undefined) return { result: 'pin', waitMs: 0 };
+    const answer = await this.checkPin(pin);
+    // (`no-pin`: the PIN went since the read, so nothing holds it.)
+    return answer.result === 'wrong' || answer.result === 'wait' ? { result: answer.result, waitMs: answer.waitMs } : null;
+  }
+
   /** Whether a source of `doc` could play (step 96u3): it has its login or its link (a phone's file has neither), or a catalog is stored. */
   private async playable(db: IDBDatabase, doc: unknown): Promise<boolean> {
     const { sources } = doc as { sources?: unknown };
@@ -1466,7 +1488,7 @@ export class QueryService {
    * caps (`viewerCaps`: viewers 2 to 5 keep less), and put back (`fromViewer`). A viewer gone since
    * it was chosen edits the main viewer's. A `viewer` edit (step 81d1: the viewers themselves)
    * applies to the document as stored (`applyViewerChange`, with the viewer watching). `proven`:
-   * `setPin`'s, never an RPC caller's own.
+   * `setPin`'s and `addViewer`'s, never an RPC caller's own.
    */
   async editProfile(edit: ProfileEdit, proven?: boolean): Promise<boolean> {
     const db = await this.db();

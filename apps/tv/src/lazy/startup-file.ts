@@ -66,8 +66,8 @@ export interface ViewersHostOptions extends ViewersOptions {
 export interface ViewersHost {
   /** The loading screen's phase and the file once loaded: the live screen paints both. */
   readonly file: LazyFile<ViewersFile>;
-  /** Opens Settings › "Viewers" (step 81d1), after startup.js's loading screen the first time. Back on the loading screen opens nothing. */
-  open(): void;
+  /** Opens Settings › "Viewers" (step 81d1), after startup.js's loading screen the first time. Back on the loading screen opens nothing. `kids`: as `ViewersPage.open`'s (step 96v). */
+  open(kids?: { closed(): void }): void;
 }
 
 const loadViewers = (options: ViewersOptions): Promise<ViewersFile> => import('../startup/startup').then((file) => file.openViewers(options));
@@ -76,5 +76,5 @@ const loadViewers = (options: ViewersOptions): Promise<ViewersFile> => import('.
 export function createViewersHost(options: ViewersHostOptions): ViewersHost {
   const load = options.load ?? loadViewers;
   const file = createLazyFile<ViewersFile>({ nav: options.nav, id: VIEWERS_LOADING, timers: options.timers, load: () => load(options) });
-  return { file, open: () => file.use((opened) => opened.page.open()) };
+  return { file, open: (kids) => file.use((opened) => opened.page.open(kids)) };
 }

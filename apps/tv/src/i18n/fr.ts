@@ -1057,6 +1057,8 @@ export const FR: Readonly<Record<MessageKey, string>> = {
   'parental.off': 'Désactivé',
   'parental.refused': 'Impossible de le modifier. Réessayez.',
   'parental.groupsHint': 'Verrouiller ou ouvrir un groupe',
+  'parental.kids': 'Profil enfant',
+  'parental.kidsHint': "Ajoutez-en un, ou choisissez ce qu'il peut regarder",
   'parental.groupsIntro': 'Choisissez un groupe à verrouiller ou non. Les groupes verrouillés restent cachés sans votre NIP.',
   'parental.locked': 'Verrouillé',
   'parental.open': 'Ouvert',
@@ -1286,6 +1288,9 @@ export const FR: Readonly<Record<MessageKey, string>> = {
 
   'viewers.main': 'Profil principal',
   'viewers.adult': 'Adulte',
+  'viewers.addTile': 'Ajouter',
+  'viewers.kidsAllowed': 'Enfants · {n, plural, one {# groupe autorisé} many {# de groupes autorisés} other {# groupes autorisés}}',
+  'viewers.kidsNone': "Enfants · Rien n'est encore autorisé",
   'viewers.watching': 'Regarde maintenant',
 
   'viewers.intro': 'Chaque profil a ses propres favoris, listes et points de reprise. Appuyez sur OK pour en modifier un.',
@@ -1295,6 +1300,7 @@ export const FR: Readonly<Record<MessageKey, string>> = {
   'viewers.readFailed': 'Impossible de lire les profils.',
 
   'viewers.add': 'Ajouter un profil',
+  'viewers.addKids': 'Ajouter un profil enfant',
   'viewers.rename': 'Renommer',
   'viewers.colour': 'Couleur',
   'viewers.remove': 'Supprimer',
@@ -1313,6 +1319,7 @@ export const FR: Readonly<Record<MessageKey, string>> = {
   'viewers.allowList': 'Contenu autorisé',
   'viewers.allowTitle': 'Ce que {name} peut regarder',
   'viewers.allowIntro': 'Choisissez une liste ou un groupe à autoriser ou non. Les enfants ne voient que ce qui est autorisé.',
+  'viewers.allowFirst': "Choisissez ce que {name} peut regarder. Rien n'est encore autorisé.",
   'viewers.allowed': 'Accès autorisé',
   'viewers.notAllowed': 'Accès bloqué',
   'viewers.ownList': 'Sa propre liste',
@@ -1327,7 +1334,7 @@ export const FR: Readonly<Record<MessageKey, string>> = {
   'tips.keyboard.title': 'Tapez avec votre téléphone',
   'tips.keyboard.body': 'Taper avec la télécommande prend du temps. Avec Télécommande par téléphone, votre téléphone tape pour la télé : scannez le code une fois, puis tapez dessus.',
   'tips.kids.title': 'Un profil pour les enfants',
-  'tips.kids.body': "Ajoutez un profil dans Profils et passez-le en Profil enfant : il n'affiche que les groupes choisis, et votre NIP protège le reste.",
+  'tips.kids.body': "Ajoutez un profil enfant dans Profils : il n'affiche que les groupes choisis, et votre NIP protège le reste.",
   'tips.sleep.title': 'Réglez une minuterie de veille',
   'tips.sleep.body': 'Vous vous endormez devant la télé? La minuterie de veille, dans Lecteur, arrête la lecture après une demi-heure à deux heures.',
   'tips.helper.title': 'Laissez votre téléphone aider',

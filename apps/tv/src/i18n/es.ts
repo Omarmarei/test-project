@@ -1096,6 +1096,8 @@ export const ES: Readonly<Record<MessageKey, string>> = {
   'parental.off': 'Desactivado',
   'parental.refused': 'No se pudo cambiar. Inténtelo de nuevo.',
   'parental.groupsHint': 'Bloquee o desbloquee cualquier grupo',
+  'parental.kids': 'Perfil para niños',
+  'parental.kidsHint': 'Agregue uno, o elija qué puede ver',
   'parental.groupsIntro': 'Seleccione un grupo para bloquearlo o no. Los grupos bloqueados quedan ocultos sin su PIN.',
   'parental.locked': 'Bloqueado',
   'parental.open': 'Abierto',
@@ -1325,6 +1327,9 @@ export const ES: Readonly<Record<MessageKey, string>> = {
 
   'viewers.main': 'Perfil principal',
   'viewers.adult': 'Adulto',
+  'viewers.addTile': 'Agregar',
+  'viewers.kidsAllowed': 'Niños · {n, plural, one {# grupo permitido} many {# de grupos permitidos} other {# grupos permitidos}}',
+  'viewers.kidsNone': 'Niños · Nada permitido todavía',
   'viewers.watching': 'Viendo ahora',
 
   'viewers.intro': 'Cada perfil guarda sus favoritos, sus listas y dónde se quedó. Presione OK en uno para cambiarlo.',
@@ -1334,6 +1339,7 @@ export const ES: Readonly<Record<MessageKey, string>> = {
   'viewers.readFailed': 'No se pudieron leer los perfiles.',
 
   'viewers.add': 'Agregar un perfil',
+  'viewers.addKids': 'Agregar un perfil para niños',
   'viewers.rename': 'Cambiar nombre',
   'viewers.colour': 'Color',
   'viewers.remove': 'Eliminar',
@@ -1352,6 +1358,7 @@ export const ES: Readonly<Record<MessageKey, string>> = {
   'viewers.allowList': 'Qué puede ver',
   'viewers.allowTitle': 'Qué puede ver {name}',
   'viewers.allowIntro': 'Seleccione una lista o un grupo para permitirlo o no. Los niños solo ven lo que está permitido.',
+  'viewers.allowFirst': 'Elija qué puede ver {name}. Todavía no hay nada permitido.',
   'viewers.allowed': 'Permitido',
   'viewers.notAllowed': 'No permitido',
   'viewers.ownList': 'Su propia lista',
@@ -1366,7 +1373,7 @@ export const ES: Readonly<Record<MessageKey, string>> = {
   'tips.keyboard.title': 'Escriba con su teléfono',
   'tips.keyboard.body': 'Escribir con el mando lleva tiempo. Con Control por teléfono, puede escribir en su teléfono: escanee el código una vez y listo.',
   'tips.kids.title': 'Un perfil para niños',
-  'tips.kids.body': 'Agregue un perfil en Perfiles y cámbielo a niños: solo muestra los grupos que elija, y su PIN protege el resto.',
+  'tips.kids.body': 'Agregue un perfil para niños en Perfiles: solo muestra los grupos que elija, y su PIN protege el resto.',
   'tips.sleep.title': 'Ponga un temporizador',
   'tips.sleep.body': '¿Se duerme mientras ve el televisor? El temporizador de apagado, en Reproductor, detiene la reproducción después de media hora a dos horas.',
   'tips.helper.title': 'Deje que su teléfono ayude',

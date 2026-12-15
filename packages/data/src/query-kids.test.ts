@@ -555,6 +555,45 @@ describe('QueryService: what a kids viewer may change (step 81e1)', () => {
     await as('main', '9753');
   });
 
+  it("adds an adult from the start's picker only with the PIN, from a kids session and from an adult's (step 96v)", async () => {
+    const add = (id: string, pin?: string) => q.handlers().addViewer({ id, name: ' Zed ', colour: 4, pin });
+    const ids = async (): Promise<string[]> => ((await storedProfileDoc(db)) as ProfileDoc).viewers.map((v) => v.id);
+    expect(await q.setPin(PIN)).toBe(true);
+    const before = await ids();
+    // "Ask the PIN for adult profiles" on, then off: the add asks either way.
+    for (const on of [true, false]) {
+      if (!on) expect(await q.editProfile({ kind: 'parental', change: { op: 'adults', on } })).toBe(true);
+      for (const watching of ['kid', 'main']) {
+        await as(watching, PIN);
+        expect(await add('zed')).toEqual({ result: 'pin', waitMs: 0 });
+        expect(await add('zed', '0000')).toEqual(WRONG);
+        expect(await ids()).toEqual(before);
+      }
+    }
+    await as('kid');
+    expect(await add('zed', PIN)).toEqual({ result: 'ok', waitMs: 0 });
+    expect(await ids()).toEqual(before.concat('zed'));
+    expect(((await storedProfileDoc(db)) as ProfileDoc).viewers.slice(-1)).toEqual([{ id: 'zed', name: 'Zed', colour: 4, kind: 'adult' }]);
+    // The kids viewer still watches, and Settings' own edit is still refused.
+    expect(await q.viewer()).toBe('kid');
+    expect(await q.editProfile({ kind: 'viewer', change: { op: 'remove', id: 'zed' } })).toBe(false);
+    // Refused as Settings' add is (the id is taken), and the wrong tries wait as everywhere.
+    expect(await add('zed', PIN)).toEqual({ result: 'no-viewer', waitMs: 0 });
+    for (let i = 1; i <= UNLOCK_TRIES; i += 1) await add('yan', '0000');
+    expect((await add('yan', PIN)).result).toBe('wait');
+    expect(await ids()).toEqual(before.concat('zed'));
+  });
+
+  it("adds an adult from the picker with no PIN while none is set, or while no kids viewer is there (step 96v)", async () => {
+    await as('kid');
+    expect(await q.addViewer('zed', null, 4)).toEqual({ result: 'ok', waitMs: 0 });
+    await as('main');
+    expect(await q.setPin(PIN)).toBe(true);
+    const doc = (await storedProfileDoc(db)) as ProfileDoc;
+    for (const viewer of doc.viewers) if (viewer.kind === 'kids') expect(await q.editProfile({ kind: 'viewer', change: { op: 'remove', id: viewer.id } })).toBe(true);
+    expect(await q.addViewer('yan', null, 5)).toEqual({ result: 'ok', waitMs: 0 });
+  });
+
   it('makes its own edits: favourites, progress, the player, reminders, teams and notices', async () => {
     await as('kid');
     expect(await each(OWN)).toEqual(kinds(OWN, true));
