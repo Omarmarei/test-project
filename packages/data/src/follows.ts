@@ -55,6 +55,17 @@ export function followText(text: string): string {
   return (last >= 0xd800 && last <= 0xdbff ? cut.slice(0, -1) : cut).trim();
 }
 
+/**
+ * The follow a programme's `title` makes (step 96q): as `followText`, but a long title is cut at a
+ * word's end, since the add form shows it (half a word would read as a fault).
+ */
+export function titleFollow(title: string): string {
+  const joined = title.trim().split(/\s+/).join(' ');
+  if (joined.length <= FOLLOW_TEXT_MAX) return joined;
+  const end = joined.lastIndexOf(' ', FOLLOW_TEXT_MAX);
+  return end > 0 ? joined.slice(0, end) : followText(joined);
+}
+
 /** Whether `a` and `b` are the same text to follow (case ignored). */
 export function sameFollow(a: string, b: string): boolean {
   return a.toLowerCase() === b.toLowerCase();

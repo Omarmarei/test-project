@@ -22,8 +22,9 @@
   height: var(--poster-height);
 }
 
-/* A poster is narrow: its title takes two lines before it is cut (Chromium 53 has the line clamp). */
-.z-tile--poster .z-tile__title {
+/* A poster is narrow, and our own words are whole sentences: two lines before a cut (Chromium 53 has the line clamp). */
+.z-tile--poster .z-tile__title,
+.z-tile--ours .z-tile__title {
   display: -webkit-box;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;
@@ -124,4 +125,39 @@
 
 .z-tile.is-focused .z-tile__subtitle {
   color: var(--color-on-focus-muted);
+}
+
+/*
+ * Our own words with an icon, no picture (step 96q1): a surface in the theme's colours, the icon
+ * at the top (the badge's place), the words at the bottom; focused, the whole tile takes the fill.
+ */
+.z-tile--ours {
+  background: var(--color-surface-raised);
+  color: var(--color-text);
+}
+
+.z-tile--ours .z-tile__caption {
+  background: none;
+  color: inherit;
+}
+
+.z-tile--ours .z-tile__badge {
+  top: var(--space-3);
+  left: var(--space-3);
+}
+
+.z-tile--ours .z-tile__badge svg {
+  display: block;
+  width: 36px;
+  height: 36px;
+  fill: currentColor;
+}
+
+.z-tile--ours.is-focused {
+  background: var(--color-focus);
+  color: var(--color-on-focus);
+}
+
+.z-tile--ours.is-focused .z-tile__caption {
+  background: none;
 }

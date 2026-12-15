@@ -10,8 +10,10 @@ import { ProgrammeDialog } from '../guide/ProgrammeDialog';
 import { appI18n, loadLanguage } from '../i18n';
 import type { Timers } from '../live/live-state';
 import type { ShelfId } from './home-state';
-import { HOME, HOME_CHANNELS, HOME_COMING, HOME_CONTINUE, HOME_DETAILS, HOME_HEADER, HOME_MOVIES, HOME_SERIES, SHELF_ORDER, createHome } from './home-state';
-import { HomeScreen, SHELF_TITLES, comingWhen } from './HomeScreen';
+import { HOME, HOME_CHANNELS, HOME_COMING, HOME_CONTINUE, HOME_DETAILS, HOME_HEADER, HOME_MORE, HOME_MOVIES, HOME_SERIES, SHELF_ORDER, createHome } from './home-state';
+import { HomeScreen, MORE_TEXT, SHELF_TITLES, comingWhen } from './HomeScreen';
+import type { MoreTile } from './home-more';
+import { MORE_ICONS } from './more-icons';
 import { HeaderButtons } from '../live/HeaderButtons';
 import { HEADER_HOME } from '../live/live-state';
 
@@ -122,7 +124,7 @@ const REMINDERS: Reminder[] = [
 ];
 
 async function draw(
-  options: { movies?: number; series?: number; left?: boolean; fail?: boolean; hold?: boolean; channels?: LastChannel[]; reminders?: Reminder[]; header?: { who?: boolean; kids?: boolean } } = {},
+  options: { movies?: number; series?: number; left?: boolean; fail?: boolean; hold?: boolean; channels?: LastChannel[]; reminders?: Reminder[]; header?: { who?: boolean; kids?: boolean }; more?: readonly MoreTile[] } = {},
 ) {
   const nav = createNavigator({
     root: { id: 'live', zones: [{ kind: 'list', id: 'header', axis: 'horizontal', count: 6 }] },
@@ -159,6 +161,7 @@ async function draw(
     timers: clock.timers,
     clock: () => NOW,
     progress,
+    ...(options.more === undefined ? {} : { more: { tiles: () => Promise.resolve(options.more!), open: () => undefined, hide: () => undefined, used: signal(0) } }),
     ...(channels === undefined ? {} : { channels: { recent: () => channels } }),
     ...(options.reminders === undefined ? {} : { coming }),
     ...(options.header === undefined
@@ -201,8 +204,8 @@ function tile(page: unknown, shelf: ShelfId, i: number, state: ItemBinding['stat
 describe('Home as drawn (step 28b1)', () => {
   it('titles every shelf in both catalogs', () => {
     expect(Object.keys(SHELF_TITLES)).toEqual(SHELF_ORDER.slice());
-    expect(SHELF_ORDER.map((s) => en.t(SHELF_TITLES[s]))).toEqual(['Coming up for you', 'Continue watching', 'Recent channels', 'Recently added movies', 'Recently updated series']);
-    expect(SHELF_ORDER.map((s) => ar.t(SHELF_TITLES[s]))).toEqual(['برامج قادمة لك', 'متابعة المشاهدة', 'القنوات الأخيرة', 'أفلام أضيفت حديثًا', 'مسلسلات حُدّثت مؤخرًا']);
+    expect(SHELF_ORDER.map((s) => en.t(SHELF_TITLES[s]))).toEqual(['Coming up for you', 'Continue watching', 'Recent channels', 'Recently added movies', 'Recently updated series', 'Get more from Lablo']);
+    expect(SHELF_ORDER.map((s) => ar.t(SHELF_TITLES[s]))).toEqual(['برامج قادمة لك', 'متابعة المشاهدة', 'القنوات الأخيرة', 'أفلام أضيفت حديثًا', 'مسلسلات حُدّثت مؤخرًا', 'استفد أكثر من لابلو']);
     expect([en.t('home.open'), ar.t('home.open'), en.t('home.title'), ar.t('home.title')]).toEqual(['Home', 'الرئيسية', 'Home', 'الرئيسية']);
   });
 
@@ -409,6 +412,10 @@ describe('"Coming up for you" as drawn (step 68e2)', () => {
     expect(byClass(page, 'home__shelf-title').map(textOf)).toEqual(['Coming up for you', 'Continue watching']);
     expect(byClass(t.page('ar-SA'), 'home__shelf-title').map(textOf)).toEqual(['برامج قادمة لك', 'متابعة المشاهدة']);
     expect(props(byTestId(page, 'home-shelf-coming')[0]!).class).toBe('home__shelf home__shelf--channels');
+    // Where its programmes come from, beside its title only (step 96q1).
+    expect(byTestId(page, 'home-coming-note').map(textOf)).toEqual(['From your reminders and My teams']);
+    expect(byTestId(t.page('ar-SA'), 'home-coming-note').map(textOf)).toEqual(['من تذكيراتك و«فرقي»']);
+    expect(byClass(page, 'home__shelf-head')).toHaveLength(1);
     expect(props(byTestId(page, 'home-coming')[0]!)).toMatchObject({ zone: HOME_COMING, itemSize: LAYOUT.tileWidth, gap: HOME.tileGap, class: 'home__tiles home__tiles--channels' });
     // On air: "On now"; no logo: the channel's name at the top, the provider's text.
     const onAir = tile(page, HOME_COMING, 0, 'focused');
@@ -461,5 +468,44 @@ describe('"Coming up for you" as drawn (step 68e2)', () => {
     // Without main's reminders: no dialog.
     const without = await draw();
     expect(walk(without.page()).some((v) => v.type === ProgrammeDialog)).toBe(false);
+  });
+});
+
+describe('"Get more from Lablo" as drawn (step 96q1)', () => {
+  const FOUR = ['follow', 'prayer', 'phone', 'hide'] as const;
+
+  it('draws landscape tiles of our own words, each with its icon, "Hide this row" last', async () => {
+    const t = await draw({ movies: 0, left: false, more: FOUR });
+    t.nav.handle('DOWN');
+    const page = t.page();
+    expect(props(page as VNode)).toMatchObject({ 'data-shelves': 'series more', 'data-zone': HOME_MORE });
+    expect(props(byTestId(page, 'home-shelf-more')[0]!).class).toBe('home__shelf home__shelf--channels');
+    expect(props(byTestId(page, 'home-more')[0]!)).toMatchObject({ zone: HOME_MORE, itemSize: LAYOUT.tileWidth, class: 'home__tiles home__tiles--channels' });
+    const first = tile(page, HOME_MORE, 0, 'focused');
+    expect(props(first)).toMatchObject({ ours: true, title: 'Follow a team or a show', state: 'focused', testId: 'home-more-follow', badge: MORE_ICONS.follow });
+    expect(props(first).image).toBeUndefined();
+    expect([0, 1, 2, 3].map((i) => props(tile(page, HOME_MORE, i)).title)).toEqual(['Follow a team or a show', 'Prayer times for your city', 'Use your phone as a remote', 'Hide this row']);
+    expect([0, 1, 2, 3].map((i) => props(tile(t.page('ar-SA'), HOME_MORE, i)).title)).toEqual(['تابع فريقًا أو برنامجًا', 'مواقيت الصلاة لمدينتك', 'استخدم هاتفك جهاز تحكم', 'إخفاء هذا الصف']);
+    expect(tile(page, HOME_MORE, 4)).toBeNull();
+    // The other shelves show: no empty line.
+    expect(byTestId(page, 'home-empty')).toEqual([]);
+    expect(byTestId(page, 'home-coming-note')).toEqual([]);
+  });
+
+  it('has an icon of its own for each tile, hidden from a screen reader', () => {
+    const tiles = Object.keys(MORE_TEXT) as MoreTile[];
+    expect(tiles).toEqual(['follow', 'prayer', 'phone', 'viewers', 'hide']);
+    expect(Object.keys(MORE_ICONS)).toEqual(tiles);
+    for (const name of tiles) expect(props(MORE_ICONS[name] as VNode)['aria-hidden']).toBe('true');
+    expect(new Set(tiles.map((name) => props(props(MORE_ICONS[name] as VNode).children as VNode).d)).size).toBe(tiles.length);
+    expect(new Set(tiles.map((name) => en.t(MORE_TEXT[name]))).size).toBe(tiles.length);
+  });
+
+  it('says the empty line above it when it is the only shelf', async () => {
+    const t = await draw({ movies: 0, series: 0, left: false, more: FOUR });
+    const page = t.page();
+    expect(props(page as VNode)).toMatchObject({ 'data-status': 'ready', 'data-shelves': 'more' });
+    expect(byTestId(page, 'home-empty').map(textOf)).toEqual(['What you watch and what your sources add shows up here.']);
+    expect(byTestId(page, 'home-shelf-more')).toHaveLength(1);
   });
 });

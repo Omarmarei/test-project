@@ -17,7 +17,7 @@ import { createLicenceSchedule, licencePolicyOf } from './licence/licence-schedu
 import { startTrialWarn } from './licence/licence-warn';
 import { createTipBudget } from './tips/tip-budget';
 import type { PrayerOfferId } from './tips/prayer-market';
-import { offeredPrayer, prayerOfferFor } from './tips/prayer-market';
+import { offeredPrayer, prayerMarket, prayerOfferFor } from './tips/prayer-market';
 import type { PrayerOffer, TipsFile, WelcomeCard } from './tips/tips';
 import { WHATS_NEW, whatsNewEntry, whatsNewId } from './tips/whats-new';
 import type { CityChoice } from './cities/city-picker';
@@ -35,7 +35,7 @@ import { createLicenceFileHost } from './lazy/licence-file';
 import { loadOnboarding } from './lazy/onboarding-file';
 import { loadPrayerWhenOn } from './lazy/prayer-file';
 import type { TipOffers } from './lazy/tips-file';
-import { TIP_ACTIONS, createTipOffers } from './lazy/tips-file';
+import { TIP_ACTIONS, createTipOffers, loadTips } from './lazy/tips-file';
 import { TipStripRoot, createTipStrip } from './lazy/tip-strip';
 import type { RemoteFileHost } from './lazy/remote-file';
 import { createRemoteFileHost, remoteKeys, remoteLineup, remoteSearch } from './lazy/remote-file';
@@ -75,6 +75,8 @@ import type { Search } from './search/search-state';
 import { SEARCH_SCREEN, createSearch } from './search/search-state';
 import type { Home } from './home/home-state';
 import { HOME_DETAILS, HOME_SCREEN, createHome } from './home/home-state';
+import type { HomeMore } from './home/home-more';
+import { MORE_HIDDEN, REMOTE_USED, moreTiles } from './home/home-more';
 import { createEngineLoader } from './onboarding/engine-loader';
 import type { SourceDraft } from './onboarding/form';
 import type { LoadResult, SourceLoader } from './onboarding/loader';
@@ -829,6 +831,26 @@ function showLive(into: Element, language: Language | null, resume: LastChannel 
   // The header's "Home" (step 28b1): shelves of what was left part way, the newest movies and the series updated last; OK on a tile opens its details, as on its own screen.
   // "Recent channels" (step 28b2): OK plays the channel from its group on the live list, the player over Home; Back returns to Home.
   // "Coming up for you" (step 68e2): main's reminders; OK opens the programme's details over Home.
+  // "Get more from Lablo" (step 96q1, ux-pass L6), last, never for a kids viewer: the features not used yet, each opening over Home.
+  const tvCountry = (): Promise<string | null> => platform.info().then((info) => info.country, () => null);
+  const uiLanguage = (): string => offeredLanguage(normalizeLang(document.documentElement.lang));
+  const more: HomeMore = {
+    tiles: (doc) =>
+      tvCountry().then((country) => moreTiles(doc, prayer.settings.peek() === null && prayer.enabled.peek() && prayerMarket(uiLanguage(), country))),
+    open: (invite) => {
+      if (invite === 'follow') settings.use((file) => file.settings.follows?.openAdd());
+      else if (invite === 'phone') remotePage.open();
+      else if (invite === 'viewers') viewersPage.open();
+      // The prayer offer's card (step 96j3), as the welcome tour shows it: pressed for, so past the start's one tip.
+      else
+        void Promise.all([loadTips(), tvCountry()]).then(
+          ([file, country]) => tourPrayer(file, country),
+          (error: unknown) => console.warn('The prayer offer could not be shown', error),
+        );
+    },
+    hide: () => tipOffers?.note(MORE_HIDDEN),
+    used: prayer.settings,
+  };
   const home = createHome({
     nav: live.nav,
     engine: dataEngine(),
@@ -852,6 +874,7 @@ function showLive(into: Element, language: Language | null, resume: LastChannel 
       switchViewer,
       kids,
     },
+    more: kids ? undefined : more,
   });
   // The header's "Guide" (step 23c): the grid over the list's category; OK on air plays, Back returns to the list.
   const guide = createGuide({
@@ -992,7 +1015,7 @@ function showLive(into: Element, language: Language | null, resume: LastChannel 
     // A phone taken (step 96i3): the `remote-used` mark (Home's "More" row, L6), and "Trusted phones"' tip once the screen
     // it was taken on closed.
     connected: () => {
-      tipOffers?.note('remote-used');
+      tipOffers?.note(REMOTE_USED);
       tipOffers?.afterClose(live.nav.top, 'helper-after-remote');
     },
     // A helper's settings (step 79d2): Settings' own language and player options, made below.
@@ -1457,13 +1480,13 @@ function showLive(into: Element, language: Language | null, resume: LastChannel 
   // In Ramadan (step 96j4), its Ramadan card instead: Iftar and Suhoor beside the clock, the picker its one way to a city.
   const offerPrayer = (): void => {
     if (kids || setupEnded || restored) return;
-    void Promise.all([dataEngine().profile(), platform.info().then((info) => info.country, () => null)]).then(
+    void Promise.all([dataEngine().profile(), tvCountry()]).then(
       ([profile, country]) => {
         if (profile === null) return;
         // The channels played last (the viewer's own): none before the first play.
         const channels = (profile.doc as { channels?: unknown }).channels;
         const id = prayerOfferFor({
-          language: offeredLanguage(normalizeLang(document.documentElement.lang)),
+          language: uiLanguage(),
           country,
           city: prayerOf(profile.doc) !== null,
           off: prayerOffOf(profile.doc),
@@ -1532,31 +1555,25 @@ function showLive(into: Element, language: Language | null, resume: LastChannel 
     );
   };
   const tour = (): void => {
-    void platform
-      .info()
-      .then(
-        (info) => info.country,
-        () => null,
-      )
-      .then((country) => {
-        const language = offeredLanguage(normalizeLang(document.documentElement.lang));
-        let file: TipsFile | null = null;
-        tipOffers?.offer(
-          'welcome',
-          (tipsFile) => {
-            file = tipsFile;
-            return tipsFile.welcome(language, country)[0] ?? null;
-          },
-          (answer, card) => {
-            const step = (card as Partial<WelcomeCard>).step;
-            if (answer !== 'show' || file === null) return;
-            if (step === 'phone') remotePage.open();
-            else if (step === 'follow') settings.use((loaded) => loaded.settings.openItem('follows'));
-            else if (step === 'viewers') viewersPage.open();
-            else if (step === 'prayer') tourPrayer(file, country);
-          },
-        );
-      });
+    void tvCountry().then((country) => {
+      const language = uiLanguage();
+      let file: TipsFile | null = null;
+      tipOffers?.offer(
+        'welcome',
+        (tipsFile) => {
+          file = tipsFile;
+          return tipsFile.welcome(language, country)[0] ?? null;
+        },
+        (answer, card) => {
+          const step = (card as Partial<WelcomeCard>).step;
+          if (answer !== 'show' || file === null) return;
+          if (step === 'phone') remotePage.open();
+          else if (step === 'follow') settings.use((loaded) => loaded.settings.openItem('follows'));
+          else if (step === 'viewers') viewersPage.open();
+          else if (step === 'prayer') tourPrayer(file, country);
+        },
+      );
+    });
   };
   if (!kids && tourOn(location.search)) {
     let wasOpen = watching.open.peek();

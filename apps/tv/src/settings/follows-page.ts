@@ -3,7 +3,7 @@ import { signal } from '@preact/signals';
 import type { CatalogItem, ContentKey } from '@lablo/core';
 import type { GuideScanRequest, LoadedProfile, ProfileEdit } from '@lablo/data';
 import type { Follow, KeyItemsRequest, ProgrammeMatch } from '@lablo/data/client';
-import { MAX_FOLLOWS, followText, followsOf, sameFollow } from '@lablo/data/client';
+import { MAX_FOLLOWS, followText, followsOf, sameFollow, titleFollow } from '@lablo/data/client';
 import type { Platform } from '@lablo/platform-api';
 import type { EditorBinding, Focus, Navigator, Screen, TextEditorOptions, ZoneSpec } from '@lablo/ui';
 import { bindEditor, createTextEditor } from '@lablo/ui';
@@ -163,6 +163,13 @@ export interface FollowsPage {
   setText(value: string): void;
   /** Opens the texts' page and reads them. */
   open(): void;
+  /**
+   * Opens the texts' page, then, once they are read, the add form on top: empty (step 96q1, Home's
+   * "Follow a team or a show"), or filled in with programme `title`'s follow and the focus on
+   * "Follow" (step 96q2, the programme's details). A title followed already: its row has the focus,
+   * no form. No room left: the page, whose "Add" says so.
+   */
+  openAdd(title?: string): void;
   dispose(): void;
 }
 
@@ -302,8 +309,8 @@ export function createFollowsPage(options: FollowsPageOptions): FollowsPage {
     );
   };
 
-  /** Reads the profile's texts for opening `mine` (the opening's read, or again after an edit answered `false`). */
-  const read = (mine: number, first: boolean): Promise<void> =>
+  /** Reads the profile's texts for opening `mine` (the opening's read, or again after an edit answered `false`); `then` once they are in. */
+  const read = (mine: number, first: boolean, then?: () => void): Promise<void> =>
     track(engine.profile()).then(
       (profile) => {
         if (mine !== opening) return;
@@ -312,6 +319,7 @@ export function createFollowsPage(options: FollowsPageOptions): FollowsPage {
         status.value = 'ready';
         showTexts();
         scan(mine);
+        then?.();
       },
       (error: unknown) => {
         if (mine !== opening) return;
@@ -368,14 +376,15 @@ export function createFollowsPage(options: FollowsPageOptions): FollowsPage {
     );
   };
 
-  const openAdd = (): void => {
-    text.value = '';
+  /** The add form, empty with the focus on its field; with `typed`, filled in and the focus on "Follow" (step 96q). */
+  const openForm = (typed = ''): void => {
+    text.value = typed;
     problem.value = null;
     adding.value = true;
     nav.push({
       id: FOLLOW_ADD,
       zones: FORM_ZONES,
-      initial: 'field',
+      initial: typed === '' ? 'field' : 'actions',
       onIntent: (intent) => {
         if (intent !== 'BACK') return false;
         closeAdd();
@@ -563,6 +572,34 @@ export function createFollowsPage(options: FollowsPageOptions): FollowsPage {
     });
   };
 
+  const open = (then?: () => void): void => {
+    if (disposed) return;
+    opening += 1;
+    status.value = 'loading';
+    texts.value = [];
+    answers.value = new Map();
+    sources = [];
+    screen.value = nav.push({
+      id: FOLLOWS_SCREEN,
+      zones: [zone(0)],
+      onSelect: (focus) => {
+        if (focus.index === FOLLOW_ADD_ROW) {
+          if (texts.peek().length < MAX_FOLLOWS) openForm();
+          return;
+        }
+        openText(texts.peek()[focus.index - 1]!.text);
+      },
+      onIntent: (intent) => {
+        if (intent !== 'BACK') return false;
+        opening += 1;
+        screen.value = null;
+        nav.pop();
+        return true;
+      },
+    });
+    void read(opening, true, then);
+  };
+
   return {
     screen,
     status,
@@ -582,32 +619,17 @@ export function createFollowsPage(options: FollowsPageOptions): FollowsPage {
       text.value = value;
       if (problem.peek() === 'empty') problem.value = null;
     },
-    open(): void {
-      if (disposed) return;
-      opening += 1;
-      status.value = 'loading';
-      texts.value = [];
-      answers.value = new Map();
-      sources = [];
-      screen.value = nav.push({
-        id: FOLLOWS_SCREEN,
-        zones: [zone(0)],
-        onSelect: (focus) => {
-          if (focus.index === FOLLOW_ADD_ROW) {
-            if (texts.peek().length < MAX_FOLLOWS) openAdd();
-            return;
-          }
-          openText(texts.peek()[focus.index - 1]!.text);
-        },
-        onIntent: (intent) => {
-          if (intent !== 'BACK') return false;
-          opening += 1;
-          screen.value = null;
-          nav.pop();
-          return true;
-        },
+    open,
+    openAdd(title = ''): void {
+      const typed = titleFollow(title);
+      open(() => {
+        // (A key meanwhile opened something on the page: no form over it.)
+        if (nav.top !== screen.peek()) return;
+        const list = texts.peek();
+        const at = list.findIndex((f) => sameFollow(f.text, typed));
+        if (at !== -1) showTexts(at + 1);
+        else if (list.length < MAX_FOLLOWS) openForm(typed);
       });
-      void read(opening, true);
     },
     dispose(): void {
       disposed = true;

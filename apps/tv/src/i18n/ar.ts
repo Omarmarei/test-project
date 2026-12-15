@@ -378,6 +378,13 @@ export const AR: Readonly<Record<MessageKey, string>> = {
   'home.loading': 'جارٍ تحميل الرئيسية',
   'home.empty': 'يظهر هنا ما تشاهده وما تضيفه مصادرك.',
   'home.failed': 'تعذّرت قراءة مصادرك.',
+  'home.comingLine': 'من تذكيراتك و«فرقي»',
+  'home.more': 'استفد أكثر من لابلو',
+  'home.moreFollow': 'تابع فريقًا أو برنامجًا',
+  'home.morePrayer': 'مواقيت الصلاة لمدينتك',
+  'home.morePhone': 'استخدم هاتفك جهاز تحكم',
+  'home.moreViewers': 'ملف شخصي لكل فرد',
+  'home.moreHide': 'إخفاء هذا الصف',
 
   'search.open': 'البحث',
   'search.title': 'البحث',

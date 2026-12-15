@@ -293,6 +293,14 @@ describe('Tile', () => {
     expect(expand(Tile({ title: 'Film', poster: false })).props.class).toBe('z-tile');
   });
 
+  it("draws the app's own words (`ours`, step 96q1) in the page's direction and language, on a surface of its own", () => {
+    const el = expand(Tile({ title: 'Hide this row', ours: true, class: 'x', badge: 'i' }));
+    expect(el.props.class).toBe('z-tile z-tile--ours x');
+    expect(one(el, 'z-tile__title').props).toMatchObject({ dir: undefined, translate: undefined });
+    expect(text(one(el, 'z-tile__title'))).toBe('Hide this row');
+    expect(one(expand(Tile({ title: 'Lablo News' })), 'z-tile__title').props).toMatchObject({ dir: 'auto', translate: false });
+  });
+
   it('keeps a last tag whole when the title is cut (`keepEnd`, step 96p2): a head that shrinks, then the tag with its space', () => {
     const el = expand(Tile({ title: 'Lablo Sports Test HD', keepEnd: true }));
     const title = one(el, 'z-tile__title');

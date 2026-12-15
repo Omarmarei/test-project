@@ -292,6 +292,13 @@ export const FR: Readonly<Record<MessageKey, string>> = {
   'home.loading': "Chargement de l'accueil",
   'home.empty': 'Ce que vous regardez et ce que vos sources ajoutent apparaît ici.',
   'home.failed': 'Impossible de lire vos sources.',
+  'home.comingLine': 'De vos rappels et de Mes équipes',
+  'home.more': 'Tirez le meilleur de Lablo',
+  'home.moreFollow': 'Vos équipes et émissions',
+  'home.morePrayer': 'Heures de prière',
+  'home.morePhone': 'Télécommande par téléphone',
+  'home.moreViewers': 'Un profil pour chaque personne',
+  'home.moreHide': 'Masquer cette ligne',
 
   'search.open': 'Rechercher',
   'search.title': 'Recherche',

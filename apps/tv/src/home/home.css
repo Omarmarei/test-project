@@ -67,6 +67,29 @@
   font-weight: var(--font-weight-bold);
 }
 
+/* Where its programmes come from (step 96q1): beside the title, on its baseline, quieter. */
+.home__shelf-head {
+  display: flex;
+  align-items: baseline;
+}
+
+.home__shelf-head .home__shelf-title {
+  flex: none;
+}
+
+.home__shelf-note {
+  flex: 1;
+  min-width: 0;
+  margin: 0 0 0 var(--space-4);
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  text-align: left;
+  color: var(--color-text-muted);
+  font-size: var(--font-size-label);
+  line-height: var(--line-height-label);
+}
+
 .home__tiles {
   height: 276px;
 }
@@ -118,6 +141,11 @@
   flex-direction: column;
   align-items: center;
   justify-content: center;
+}
+
+/* The empty screen's line above "Get more from Lablo" alone (step 96q1). */
+.home__text--above {
+  text-align: left;
 }
 
 .home__text {
