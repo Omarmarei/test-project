@@ -1341,7 +1341,7 @@ Decisions 1 and 2 apply from leg 481 on. Decision 3 applies once 95b is merged.
     - [ ] 98c2. Prices and refunds.
   - [ ] 98d. **Abusive use of our infrastructure.** Each public route's rate limit, per address and in all; body sizes; what one attacker can spend on Vercel, Neon, Upstash, R2, Resend and Cloudflare against each plan's limit; relay rooms and sockets held open; mail sent to strangers; backup and sync storage filled. What stops it, what it costs first, and an alert to Omar before a limit is reached.
     - **Taken first** (leg 641): lablo.net and the relay are public today, while no TV is locked and nothing is sold yet.
-    - [ ] 98d1. The calls: limits, mail, the firewall rule for Omar.
+    - [x] 98d1. The calls: limits, mail, the firewall rule for Omar. **Built in leg 642 (`9582cbfe`):** each instance counts the limits itself before it asks Upstash (`layered-rate-limiter.ts`), 40 email sign-ups a day in all, our pages' own routes take our own pages' requests only; 38 mutants killed. It has a PR of its own (it grew past one with 98d2 and 98d3); the live check follows its merge. The firewall rule and the database plan are in `omar-checklist.md` §2.
     - [ ] 98d2. What is stored and what cleans it, and the alert before a plan's limit.
     - [ ] 98d3. The relay.
   - [ ] 98e. **Known attacks on the web and admin apps.** The OWASP Top 10 list: injection, XSS, CSRF, SSRF (our servers never fetch a user's URL), broken access control on every endpoint, sessions, headers and CSP, secrets in bundles and logs, dependencies with known holes.
@@ -1421,3 +1421,4 @@ Decisions 1 and 2 apply from leg 481 on. Decision 3 applies once 95b is merged.
 | 639 | 2026-12-16 | 96y2, 96y3 | 96y2 done: the ID allowed later proved against the real API, 63 mutants killed, the TV builds within budget. 96y3: ADR-016, architecture.md, the lawyer's list and the legal text done; 96y's PR opened | this leg's commits |
 | 640 | 2026-12-16 | 96y, 96z | 96y merged (PR #59, `f56787ec`), deployed, live check passed. 96z built: one name per thing (V5), the listings and the home page in the app's final words (K1, K2), 21 mutants killed; 96z's PR opened | this leg's commits |
 | 641 | 2026-12-16 | 96z, 98a | 96z merged (PR #60, `52b01655`), deployed, live check passed: step 96 is ticked (96g5 waits for a TV). **98a done**: the map and the work list are in Lablo-docs; 98b-98f split into parts, 98d first | this leg's commits |
+| 642 | 2026-12-16 | 98d1 | Built, 38 mutants killed, the touched e2e green (67 web, 15 TV), its own PR opened. Two items for Omar in the checklist: Vercel's firewall rule, the database's plan | `9582cbfe`, this leg's commits |
