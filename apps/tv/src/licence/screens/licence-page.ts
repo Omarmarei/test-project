@@ -32,7 +32,8 @@ import { createSeats } from './seats';
  * Step 74a3 adds "Buy a licence" (a trial, a lock or a pass: buy.ts) with a host that names the
  * household, and the thanks after a purchase or a voucher. (Step 87g2's "Get reminders by email"
  * went with the pass reminders: Q6, step 90b4b.) Step 96k2 (T3) puts Buy first, as the primary
- * button the page opens on, and "Check now" just before "Close".
+ * button the page opens on, and "Check now" just before "Close". Step 96y (S6) adds "Allow this
+ * TV's ID" after it, on a TV that said "Not now" at setup (allow.ts).
  *
  * licence.js code (a lazy file): main-safe as the settings are.
  */
@@ -40,7 +41,7 @@ import { createSeats } from './seats';
 export const LICENCE_SCREEN = 'licence';
 
 /** The page's buttons, in order (the household's when it has one: `licenceActions`). */
-export const LICENCE_ACTIONS = ['buy', 'make', 'add', 'join', 'show', 'tvs', 'check', 'close'] as const;
+export const LICENCE_ACTIONS = ['buy', 'allow', 'make', 'add', 'join', 'show', 'tvs', 'check', 'close'] as const;
 export type LicenceAction = (typeof LICENCE_ACTIONS)[number];
 
 /** The TVs a licence holds (`LICENCE_SEATS_MAX` in `@lablo/protocol/licence`, which licence.js doesn't load: a test pins them equal). */
@@ -71,6 +72,8 @@ export interface LicencePageOptions {
   readonly lifecycle?: (listener: (event: LifecycleEvent) => void) => () => void;
   /** The platform's store, for the Buy screen (step 74a3; none: it says so, and takes vouchers). */
   readonly store?: Store;
+  /** Opens "Allow this TV's ID" (step 96y: allow.ts); none: no such button. */
+  readonly allow?: () => void;
   /** Your TVs' sync row: its clock and redraws (step 80f3; default `Date.now` and `setTimeout`). */
   readonly now?: () => number;
   readonly timers?: PairTimers;
@@ -111,15 +114,18 @@ export function createLicenceCheck(licence: LicenceSource): LicenceChecker {
  * The page's buttons for `view`: "Buy a licence" first (with a Buy screen, step 74a3, when one
  * can be bought; step 96k2, T3: the page opens on it), the household's (with a host), "Check
  * now", "Close". A blocked TV (step 94c4) has no Buy (nor its voucher) and no make, add or join:
- * the server refuses them all.
+ * the server refuses them all. "Allow this TV's ID" (`allow`, step 96y) while the TV may, with no
+ * "Make a Lablo code" then: a code is for a licence, and a TV that keeps one can't allow its ID.
  */
-export function licenceActions(view: LicenceView | null, household: boolean, buy = false): LicenceAction[] {
+export function licenceActions(view: LicenceView | null, household: boolean, buy = false, allow = false): LicenceAction[] {
   const blocked = view !== null && view.reason === 'blocked';
   const actions: LicenceAction[] = [];
   if (buy && !blocked && buyable(view)) actions.push('buy');
+  const allowing = allow && view !== null && view.canAllow === true;
+  if (allowing) actions.push('allow');
   if (household) {
     const own = householdActions(view);
-    for (let i = 0; i < own.length; i++) if (!blocked || own[i] === 'show' || own[i] === 'tvs') actions.push(own[i]!);
+    for (let i = 0; i < own.length; i++) if (blocked ? own[i] === 'show' || own[i] === 'tvs' : !(allowing && own[i] === 'make')) actions.push(own[i]!);
   }
   actions.push('check', 'close');
   return actions;
@@ -131,6 +137,8 @@ export interface LicencePage {
   readonly check: ReadonlySignal<LicenceCheck>;
   /** Whether the page has the household's button (a host). */
   readonly household: boolean;
+  /** Whether "Allow this TV's ID" can open (step 96y). */
+  readonly allow: boolean;
   /** "Make a Lablo code"'s state (step 73a). */
   readonly making: ReadonlySignal<HouseholdMaking>;
   /** The making is "Add this TV"'s (step 73b1): its line words it as an add. */
@@ -293,7 +301,7 @@ export function createLicencePage(options: LicencePageOptions): LicencePage {
           seeTvs: () => seats?.tvs.open(null),
         });
 
-  const actions = (): LicenceAction[] => licenceActions(licence.view.peek(), host !== undefined, buy !== null);
+  const actions = (): LicenceAction[] => licenceActions(licence.view.peek(), host !== undefined, buy !== null, options.allow !== undefined);
   const zone = (): ZoneSpec => ({ kind: 'list', id: 'actions', axis: 'horizontal', count: actions().length });
 
   const show = (): void => {
@@ -311,6 +319,7 @@ export function createLicencePage(options: LicencePageOptions): LicencePage {
     view: licence.view,
     check: checker.check,
     household: host !== undefined,
+    allow: options.allow !== undefined,
     making,
     adding,
     code,
@@ -342,6 +351,7 @@ export function createLicencePage(options: LicencePageOptions): LicencePage {
           }
           else if (action === 'tvs') seats?.tvs.open(null);
           else if (action === 'buy') buy?.open();
+          else if (action === 'allow') options.allow?.();
           else nav.pop();
         },
       });

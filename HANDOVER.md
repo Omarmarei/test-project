@@ -1,18 +1,26 @@
-# Lablo IPTV: relay leg 637 opening prompt (leg 636, 2026-12-15)
+# Lablo IPTV: relay leg 639 opening prompt (leg 638, 2026-12-16)
 Worktree `D:/Claude Code PlayGround/IPTV-relay-20261101-214120`, branch `relay/iptv-20261101-214120`.
 
 ## State
-- **96x (the phone, P1 to P4) is complete in code and proved.** P4's code is `428db391`, its docs and the relay test `5a0bf99c`. Working tree clean.
-- **96x's PR:** leg 636 pushes the branch, opens the PR and arms it right after writing this. `RELAY pr --run iptv-20261101-214120` shows its number and state. If it shows PR #57 (96w, merged), the PR was never opened: scan, flip public, push, `gh pr create`, arm (CLAUDE.md, "Definition of done" item 2; `--min-checks 20`).
-- Green on this PC: typecheck, lint, the whole `pnpm test` (624 files), `build:tv` (main.js 491.1 of 500 KB on Tizen, relay worker 126.1 of 150), `build:web`, `test:relay`, `load:relay`, the e2e of the sound buttons, the keyboard's "Phone" key and the QR's test (en, ar). 32 of 32 P4 mutants killed. Not run here: the whole `e2e:web` (CI's).
+- **PR #58 (96x) is merged, deployed and checked live.** No PR is open. The repo is private.
+- **96y's code is committed, not pushed:** `e0c2dc75` (code and tests), then docs commits. The worktree is clean.
+- **96y1 is done.** Green: typecheck, lint, the whole `pnpm test` (626 files), text-fit (20), and 87 e2e tests over onboarding, licence, who-intro, telemetry and backup-code. Screens looked at in four languages.
+- **Not run for 96y:** `build:tv` (main.js was 491.1 of 500 KB before 96y), `licence-no-trial-api.spec.ts`, the mutants, `verify:engines` (`licence.css` changed a button margin; CI's `engines` job covers it).
 
 ## Next, in order
-1. **When the PR's notice comes.** Merged: `git fetch`, bring the worktree up to `origin/main`, do the live check (https://lablo.net/r and `/remote.webmanifest?lang=en` answer, `/v1/health` is ok), tick 96x in RELAY.md (line 1308) and add a log row. Failed: fix it before anything else.
-2. **96y, consent and the no-trial lock** (RELAY.md line 1321). Until the PR merges, keep its work uncommitted. Read `docs/design/ux-pass.md` lines 16, 60, 70, 147-170 (S5, S6) and 309-316 (T5), and `docs/adr/ADR-016*.md` lines 70-76 and 202. Build with draft text marked `[draft for counsel]`; question 1 is unanswered, so build (a), "Not now (no free trial)" on the button. ADR-016 section A is amended for S6.
-3. 96z (RELAY.md line 1322), then **step 98, the security audit Omar asked for** (line 1326): findings go to the private `Lablo-docs`, attacks only on the local stack.
+1. **96y2** (RELAY.md, under 96y from line 1321): prove S6 against the real API, then 96y's mutants, then `build:tv` sizes.
+   - In `e2e/licence-no-trial-api.spec.ts` the first test's keys are already updated for the five buttons. It needs the web stack (`pnpm web:db`, `pnpm web:stand-ins`; its containers were up) and runs with `playwright.web.config.ts`.
+   - To add: "Not now", locked, "Allow this TV's ID", OK. Expect a new row with `noTrial` false, the card gone, and the profile's consent `true`. Then the same `device=` after a wipe gets no fresh trial.
+   - Put leg 638's fixes on the mutant list too: the wait for the policy in `run()`, `again` in `maybeRun` (`licence-schedule.ts`), and `allow` before the first answer (`lock-card.ts`).
+2. **96y3**: ADR-016 section A, architecture.md, `Lablo-docs/omar-checklist.md` §3, the PR (`--min-checks 20`). For the lawyer's list: the Licence page shows "This TV's ID: XXX" (support's) beside "Allow this TV's ID" (the device's), two IDs under one name.
+3. 96z, then step 98 (the security audit).
 
-## For Omar (add to his list)
-- P4 on real TVs `[needs TV]`: both Samsungs (5.5 and 6.5) for volume up, down and Mute, and the sound back after leaving Lablo muted; the LG for Mute. His question 8 is still unanswered; "Mute only on the LG" is what was built.
-- On an LG, a phone that dies without saying goodbye leaves the sound off until "Disconnect the phone" or the room's end: the TV says "Sound turned off from the phone". Ending it as soon as the phone is out of reach would bring the sound back each time a phone locks, so it wasn't built.
-- P4's keys: `pnpm dev`, add `&volume=own` for the volume buttons; Settings › "Phone remote", join from a phone, play a channel, press Mute.
-- P3 on real phones once live, and his older items: `git show 449b781a:HANDOVER.md`.
+## Read for 96y2 (nothing else first)
+- RELAY.md lines 1321-1329; `e2e/licence-no-trial-api.spec.ts` (about 160 lines); `apps/tv/src/licence/screens/allow.ts`; `git show e0c2dc75 -- packages/data/src/licence-service.ts`.
+- A past mutant script to copy: `<rd>/mutants-96x.py`.
+- Exclude `apps/web/src/generated` from every grep.
+
+## For Omar
+- **Asked in leg 637, unanswered:** keep the full mutation runs for every step, or only for licence, payment, sync, crypto and data code? His rule of 2026-12-03 (keep full) holds until he answers.
+- 96y's text waits for his lawyer (`COUNSEL_PENDING`); question 1 is unanswered, so "Not now (no free trial)" is on the button.
+- His older items: `git show bf94c12b:HANDOVER.md`.

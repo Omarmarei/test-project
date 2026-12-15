@@ -77,7 +77,7 @@ describe('the Licence page’s state', () => {
   it('keeps its screen, its buttons and the seats’ limit by value', () => {
     expect(LICENCE_SCREEN).toBe('licence');
     // (No "Get reminders by email" since Q6, step 90b4b.)
-    expect(LICENCE_ACTIONS).toEqual(['buy', 'make', 'add', 'join', 'show', 'tvs', 'check', 'close']);
+    expect(LICENCE_ACTIONS).toEqual(['buy', 'allow', 'make', 'add', 'join', 'show', 'tvs', 'check', 'close']);
     expect(LICENCE_SEAT_LIMIT).toBe(5);
     expect(LICENCE_SEAT_LIMIT).toBe(LICENCE_SEATS_MAX);
   });
@@ -219,8 +219,8 @@ describe('the Licence page’s words', () => {
       elsewhere: null,
     });
     // A TV with no free trial (step 78x1b).
-    expect(licenceText(en, view('locked', { reason: 'no-trial' }), T0)).toEqual({ heading: 'Lablo is locked', line: "This TV has no free trial, as its ID wasn't allowed when Lablo was set up.", seats: null, elsewhere: null });
-    expect(licenceText(ar, view('locked', { reason: 'no-trial' }), T0).line).toBe('لا توجد فترة تجريبية مجانية لهذا التلفاز، لأن معرّفه لم يُسمح به عند إعداد لابلو.');
+    expect(licenceText(en, view('locked', { reason: 'no-trial' }), T0)).toEqual({ heading: 'Lablo is locked', line: "You chose not to use this TV's ID at setup, so it has no free trial.", seats: null, elsewhere: null });
+    expect(licenceText(ar, view('locked', { reason: 'no-trial' }), T0).line).toBe('اخترت عدم استخدام معرّف هذا التلفاز عند الإعداد، فليست له فترة تجريبية مجانية.');
   });
 
   it('says the lock is off here, or that it hasn’t checked yet', () => {

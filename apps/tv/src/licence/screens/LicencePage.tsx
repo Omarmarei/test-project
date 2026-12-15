@@ -15,13 +15,14 @@ import './licence.css';
  * Settings › "Licence" as drawn (RELAY step 72b): the title, the state's heading and its line,
  * the TVs on the licence (when it has any), the household's line (step 73a), the check's line,
  * then "Buy a licence" when offered (first since step 96k2), the Lablo code's buttons (73a,
- * 73b1), "Check now" and "Close".
+ * 73b1), "Check now" and "Close". "Allow this TV's ID" (step 96y) comes after Buy.
  */
 
 /** Each button's words, test id and look. */
 const BUTTONS: Readonly<Record<LicenceAction, readonly [MessageKey, string, 'primary' | undefined]>> = {
   // Buy is the primary button (step 96k2, T3); with none, the page has no primary button.
   buy: ['licence.buy', 'licence-buy', 'primary'],
+  allow: ['licence.allow', 'licence-allow-open', undefined],
   make: ['licence.make', 'licence-make', undefined],
   add: ['licence.add', 'licence-add', undefined],
   // The lock card's words with no seat; a seated TV whose code isn't kept says "Type your Lablo code" (step 96l3, T12).
@@ -111,6 +112,7 @@ export function LicencePageView({
   making = 'idle',
   adding = false,
   buy = false,
+  allow = false,
   bought = false,
 }: {
   i18n: AppI18n;
@@ -122,6 +124,8 @@ export function LicencePageView({
   making?: HouseholdMaking;
   adding?: boolean;
   buy?: boolean;
+  /** "Allow this TV's ID" can open (step 96y). */
+  allow?: boolean;
   bought?: boolean;
 }) {
   const { t } = i18n;
@@ -130,7 +134,7 @@ export function LicencePageView({
   // A blocked TV with no code has none of the code's buttons (step 94c4): no line about what one is for.
   const codeless = view !== null && view.reason === 'blocked' && view.seats === 0;
   const home = household && !codeless ? householdLine(i18n, view, making, adding) : null;
-  const actions = licenceActions(view, household, buy);
+  const actions = licenceActions(view, household, buy, allow);
   return (
     <div class="licence__page" data-testid="licence" data-state={view === null ? 'unknown' : view.state} data-reason={view === null || view.reason === null ? '' : view.reason} data-check={check}>
       <header class="licence__header">
@@ -219,7 +223,7 @@ export function LicenceScreen({ page, i18n, binding, focus }: { page: LicencePag
       data-pointer={String(focus.pointer)}
       data-dir={focus.dir}
     >
-      <LicencePageView i18n={i18n} view={page.view.value} check={page.check.value} clock={Date.now()} button={(i) => buttons.item(i)} household={page.household} making={page.making.value} adding={page.adding.value} buy={page.buy !== null} bought={page.bought.value} />
+      <LicencePageView i18n={i18n} view={page.view.value} check={page.check.value} clock={Date.now()} button={(i) => buttons.item(i)} household={page.household} making={page.making.value} adding={page.adding.value} buy={page.buy !== null} allow={page.allow} bought={page.bought.value} />
     </main>
   );
 }

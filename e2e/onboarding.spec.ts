@@ -244,29 +244,29 @@ test.describe('onboarding by keys (pnpm dev, the start screen)', () => {
       await remote.press('OK');
       await remote.expectFocus('consent/actions/0');
       await expectStep(page, 3);
-      await expect(root).toContainText(ar ? 'النسخ الاحتياطي مفعّل افتراضيًا' : 'The backup is on by default');
-      // "Not now" means no free trial too (step 78x1b), in the backup code's note.
-      await expect(page.getByTestId('consent-no')).toHaveText(
+      // The consent in plain words (step 96y, S5). This start has no config, so no free trial is at stake:
+      // the backup alone, and a plain "Not now" (licence-no-trial.spec walks the trial's words).
+      await expect(page.getByTestId('onboarding-title')).toHaveText(ar ? 'هل تسمح للابلو باستخدام معرّف هذا التلفاز؟' : "Allow Lablo to use this TV's ID?");
+      await expect(page.locator('.onboarding__text')).toHaveText(
         ar
-          ? 'إن لم تسمح بذلك، تعرض الإعدادات رمزًا احتياطيًا لتدوّنه بدلًا منه. وبدونه لا يحصل هذا التلفاز أيضًا على فترة تجريبية مجانية حيث يحتاج لابلو إلى ترخيص.'
-          : "If you don't allow it, Settings shows a backup code for you to note down instead. Without it, this TV also has no free trial where Lablo needs a licence.",
+          ? ['يحتفظ به لابلو بنسخة احتياطية مشفّرة من قنواتك ومفضلتك.', 'لا يغادر المعرّف هذا التلفاز أبدًا.']
+          : ['It keeps an encrypted backup of your channels and favourites.', 'The ID never leaves this TV.'],
       );
-      // The usage reports (step 33b3): a note under the buttons, which answer the TV ID only; the setup steps since step 85a2.
-      await expect(page.getByTestId('consent-telemetry')).toHaveText(
+      await expect(page.getByTestId('action-0')).toHaveText(ar ? 'اسمح' : 'Allow');
+      await expect(page.getByTestId('action-1')).toHaveText(ar ? 'ليس الآن' : 'Not now');
+      // One note, under the buttons, which answer the TV ID only: the usage reports and the setup steps (steps
+      // 33b3, 85a2), and where the privacy policy is (step 40d, in this note since 96y).
+      await expect(page.locator('.onboarding__note')).toHaveText([
         ar
-          ? 'يرسل لابلو أيضًا تقارير استخدام وأعطال مجهولة الهوية وبضع خطوات إعداد لتحسين التطبيق، ولا تتضمن أبدًا روابطك أو بيانات دخولك أو أسماء قنواتك. يمكنك إيقافها من الإعدادات.'
-          : 'Lablo also sends anonymous usage and crash reports, and a few setup steps, to improve the app, never your links, logins or channel names. You can turn them off in Settings.',
-      );
-      // The ID also makes the TV's licence ID (step 85a2).
-      await expect(root).toContainText(ar ? 'ولإنشاء معرّف ترخيصه' : 'and to make its licence ID');
+          ? 'يرسل لابلو أيضًا تقارير استخدام وأعطال مجهولة الهوية وبضع خطوات إعداد، ولا تتضمن أبدًا روابطك أو بيانات دخولك أو أسماء قنواتك. يمكنك إيقافها من الإعدادات، وفيها أيضًا سياسة الخصوصية تحت «عن لابلو».'
+          : 'Lablo also sends anonymous usage and crash reports, and a few setup steps, never your links, logins or channel names. You can turn them off in Settings; the privacy policy is there too, under "About Lablo".',
+      ]);
       const below = await page.evaluate(() => {
         const note = document.querySelector('[data-testid=consent-telemetry]')!.getBoundingClientRect();
         const buttons = document.querySelector('.onboarding__actions')!.getBoundingClientRect();
         return note.top - buttons.bottom;
       });
       expect(below).toBeGreaterThan(0);
-      // The privacy policy (step 40d): the note points at its place in Settings, after the usage note.
-      await expect(page.getByTestId('consent-privacy')).toHaveText(ar ? 'تجد سياسة الخصوصية كاملة في الإعدادات تحت «عن لابلو».' : 'The full privacy policy is in Settings, under "About Lablo".');
       // The buttons' row mirrors in Arabic: "Not now" is to the left of "Allow" there.
       await remote.press(ar ? 'LEFT' : 'RIGHT');
       await remote.expectFocus('consent/actions/1');

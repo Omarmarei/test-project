@@ -17,21 +17,19 @@ export const EN_ONBOARDING = {
   'onboarding.disclaimerBody': 'Lablo provides no channels, films or other content, and it is not linked to any provider.',
   'onboarding.disclaimerAdd': 'To watch, add a playlist or a login from a provider you have the right to use. You are responsible for what you add.',
   'onboarding.understand': 'I understand',
-  'onboarding.consentTitle': "Use this TV's ID for your backup?",
-  // Since step 85a2 also the licence ID (step 72a, ADR-016 §A). Counsel's draft (Lablo-docs/omar-checklist.md §3).
-  'onboarding.consentBody':
-    "Lablo can use this TV's device ID to find and encrypt a backup of your sources and favourites, so they come back after an app update or a reset, and to make its licence ID. The ID itself never leaves your TV.",
-  'onboarding.backupNote':
-    "The backup is on by default and is encrypted on your TV before it is sent, so we can't read it. You can turn it off, or leave out your login details, in Settings.",
-  'onboarding.consentNo': "If you don't allow it, Settings shows a backup code for you to note down instead.",
-  // After consentNo (RELAY step 78x1b, decision 11). Counsel's draft (Lablo-docs/omar-checklist.md §3).
-  'onboarding.consentTrial': 'Without it, this TV also has no free trial where Lablo needs a licence.',
-  // Under the consent's buttons (step 33b3): they answer the TV ID only. The setup steps since step 85a2 (`FUNNEL_STEPS`).
+  // The consent in plain words (step 96y, S5): counsel's drafts (`COUNSEL_PENDING` in ./counsel.ts, Lablo-docs/omar-checklist.md §3).
+  // The trial's weeks (=0: under one) where a lock may come, the backup alone elsewhere, as the button's "no free trial".
+  'onboarding.consentTitle': "Allow Lablo to use this TV's ID?",
+  'onboarding.consentTrial':
+    '{weeks, plural, =0 {It starts your free trial} one {It starts your #-week free trial} other {It starts your #-week free trial}} and keeps an encrypted backup of your channels and favourites.',
+  'onboarding.consentBackup': 'It keeps an encrypted backup of your channels and favourites.',
+  'onboarding.consentId': 'The ID never leaves this TV.',
+  // Under the consent's buttons (step 33b3): they answer the TV ID only. The setup steps since step 85a2 (`FUNNEL_STEPS`), the policy's place since 96y.
   'onboarding.telemetryNote':
-    'Lablo also sends anonymous usage and crash reports, and a few setup steps, to improve the app, never your links, logins or channel names. You can turn them off in Settings.',
-  'onboarding.privacyNote': 'The full privacy policy is in Settings, under "About Lablo".',
+    'Lablo also sends anonymous usage and crash reports, and a few setup steps, never your links, logins or channel names. You can turn them off in Settings; the privacy policy is there too, under "About Lablo".',
   'onboarding.allow': 'Allow',
   'onboarding.notNow': 'Not now',
+  'onboarding.notNowNoTrial': 'Not now (no free trial)',
   'onboarding.sourceTitle': 'Add your source',
   // Step 96f1 (S2): what the provider's details look like, and where to find them.
   'onboarding.sourceBody':

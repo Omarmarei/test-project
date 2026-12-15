@@ -1,12 +1,12 @@
 import { signal } from '@preact/signals';
 import type { ConfigResult } from '@lablo/data';
-import type { LicenceResult, LicenceRunRequest, LicenceStatus, PolicyLicence } from '@lablo/data/client';
+import type { LicenceLockReason, LicenceResult, LicenceRunRequest, LicenceStatus, PolicyLicence } from '@lablo/data/client';
 import { neverOnlinePolicy, noPolicy } from '@lablo/data/client';
 import type { LifecycleEvent } from '@lablo/platform-api';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { SchedulerTimers } from '../data/refresh-scheduler';
-import type { HintStorage, LicenceEngine, RunningClock } from './licence-schedule';
-import { LICENCE_CHECK_MS, LICENCE_COUNT_MS, LICENCE_COUNTED_KEY, LICENCE_JUMP_MS, LICENCE_LOCKED_KEY, LICENCE_RETRY_MS, createLicenceSchedule, licencePolicyOf, licenceViewOf, lockReasonOf, onesElsewhere, readLockHint, runningClock } from './licence-schedule';
+import type { HintStorage, LicenceBuildRequest, LicenceEngine, RunningClock } from './licence-schedule';
+import { LICENCE_CHECK_MS, LICENCE_COUNT_MS, LICENCE_COUNTED_KEY, LICENCE_JUMP_MS, LICENCE_LOCKED_KEY, LICENCE_RETRY_MS, createLicenceSchedule, licencePolicyOf, licenceViewOf, lockReasonOf, onesElsewhere, readLockHint, runningClock, trialWeeksAtStake } from './licence-schedule';
 
 // RELAY step 72a (ADR-016 §E): when main asks the licence worker, and what it keeps of the answer.
 
@@ -97,7 +97,7 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-function setup(options: { policy?: PolicyLicence | null | undefined; lifecycle?: boolean; request?: () => Promise<typeof BUILD>; hint?: HintStorage | null } = {}) {
+function setup(options: { policy?: PolicyLicence | null | undefined; lifecycle?: boolean; request?: (allow: boolean) => Promise<LicenceBuildRequest>; hint?: HintStorage | null } = {}) {
   const engine = new FakeEngine();
   const time = manualTimers(T0);
   const policy = signal<PolicyLicence | null | undefined>('policy' in options ? options.policy : POLICY);
@@ -548,6 +548,47 @@ describe('createLicenceSchedule', () => {
     expect(await asked).toEqual(result(status('licensed')));
   });
 
+  it('asked before the config is known (a press just after a start), waits for it: a run with no policy would lift the lock (step 96y)', async () => {
+    const t = setup({ policy: undefined, hint: hintStorage('no-trial') });
+    const locks: (LicenceLockReason | null)[] = [];
+    t.schedule.locked.subscribe((reason) => locks.push(reason));
+    t.schedule.start();
+    t.paint();
+    const asked = t.schedule.checkNow({ allow: true });
+    await settle();
+    expect(t.engine.runs).toEqual([]);
+    t.policy.value = POLICY;
+    await settle();
+    expect(t.engine.runs.map((r) => [r.request.policy, r.request.allow])).toEqual([[POLICY, true]]);
+    const locked = result(status('locked', { reason: 'no-trial' }));
+    t.engine.last.resolve(locked);
+    expect(await asked).toEqual(locked);
+    await settle();
+    // That run was the start's too, and the lock never lifted.
+    expect(t.engine.runs).toHaveLength(1);
+    expect(locks).toEqual(['no-trial']);
+  });
+
+  it('asked while a later config fetch leaves the policy unknown (never online), runs once it is known, the same or not', async () => {
+    const t = setup();
+    t.schedule.start();
+    t.paint();
+    await settle();
+    t.engine.last.resolve(result(status('trial')));
+    await settle();
+    t.policy.value = undefined;
+    const asked = t.schedule.checkNow();
+    await settle();
+    expect(t.engine.runs).toHaveLength(1);
+    t.policy.value = { ...POLICY };
+    await settle();
+    expect(t.engine.runs.map((r) => r.request.policy)).toEqual([POLICY, POLICY]);
+    t.engine.last.resolve(result(status('licensed')));
+    expect(await asked).toEqual(result(status('licensed')));
+    await settle();
+    expect(t.engine.runs).toHaveLength(2);
+  });
+
   it('makes the household when asked (step 73a): that run alone carries the create, after the run in progress; its answer says a code is kept', async () => {
     const t = setup();
     t.schedule.start();
@@ -615,6 +656,27 @@ describe('createLicenceSchedule', () => {
     expect(t.engine.last.request).toEqual({ ...BUILD, policy: POLICY, counted: 0 });
     t.engine.last.resolve(result(status('licensed', { seats: 1 }), 'fresh', null, true));
     await checked;
+  });
+
+  it("allows the TV's ID when asked (step 96y): that run alone reads the request with the ID and says so; the view says when it may", async () => {
+    const asked: boolean[] = [];
+    const t = setup({ request: (allow: boolean) => (asked.push(allow), Promise.resolve(allow ? { ...BUILD, secret: 'ID-1' } : BUILD)) });
+    t.schedule.start();
+    t.paint();
+    await settle();
+    t.engine.last.resolve({ ...result(status('locked')), canAllow: true });
+    await settle();
+    expect(t.schedule.view.value?.canAllow).toBe(true);
+    void t.schedule.checkNow({ allow: true });
+    await settle();
+    expect(t.engine.last.request).toEqual({ ...BUILD, secret: 'ID-1', policy: POLICY, counted: 0, allow: true });
+    t.engine.last.resolve(result(status('trial')));
+    await settle();
+    expect(t.schedule.view.value?.canAllow).toBeUndefined();
+    void t.schedule.checkNow();
+    await settle();
+    expect(t.engine.last.request).toEqual({ ...BUILD, policy: POLICY, counted: 0 });
+    expect(asked).toEqual([false, true, false]);
   });
 
   it('redeems a voucher when asked (step 74a2): that run alone carries the code; a failure answers as it is; the next run is a check', async () => {
@@ -792,6 +854,18 @@ describe('the lock at start (step 72c): the last answer’s reason, kept for the
     t.engine.last.resolve(result(status('exempt')));
     await expect(asked).resolves.toEqual(result(status('exempt')));
     expect(t.schedule.locked.value).toBeNull();
+  });
+});
+
+describe('trialWeeksAtStake: what "Not now" to the TV’s ID costs (step 96y)', () => {
+  it('is the policy’s trial in whole weeks where a rule locks, the default before a config is read, none where none locks', () => {
+    expect(trialWeeksAtStake(POLICY)).toBe(6);
+    expect(trialWeeksAtStake({ ...POLICY, trialDays: 30 })).toBe(4);
+    expect(trialWeeksAtStake({ ...POLICY, trialDays: 5 })).toBe(0);
+    expect(trialWeeksAtStake(undefined)).toBe(6);
+    expect(trialWeeksAtStake(neverOnlinePolicy())).toBe(6);
+    expect(trialWeeksAtStake({ ...POLICY, lockFrom: null })).toBeNull();
+    expect(trialWeeksAtStake(null)).toBeNull();
   });
 });
 

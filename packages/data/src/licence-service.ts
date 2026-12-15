@@ -14,6 +14,14 @@
  *   `"trial":false` after the four fields, so the server makes the TV's row with no trial, and the
  *   state counts none before the first token either (`licenceStatus`'s `trial`). A seed chosen with
  *   no ID otherwise (the platform gave none) keeps its trial until Omar decides that case.
+ * - **The ID allowed later** (step 96y, S6): a run with `allow` takes a TV that said "Not now" to
+ *   its device ID's identity: the device ID's master, chosen as above, sends the check, and only
+ *   once its token is taken does it replace the seed, with that token, in one transaction. The
+ *   server keeps one trial per device ID, so an ID that had one gets what is left of it, or
+ *   `locked`. Any failure keeps the seed. Only a seed with no trial may (`canAllow`): not with a
+ *   Lablo code kept or a licence on the seed (either would be lost), nor blocked, nor where no
+ *   trial is at stake; otherwise `refused`, nothing sent. A TV whose ID is blocked keeps its seed.
+ *   On a TV that has its device ID's master already, it is the check.
  * - **The clock and the first start** (`licence-state.ts`): the floor grows by main's running-time
  *   count (`counted`) and takes a fresh token's `serverNow`; `licence.first` is the trusted time
  *   of the first run.
@@ -90,7 +98,7 @@ import type { PolicyLicence } from './config-policy';
 import type { HouseholdRecord } from './household-record';
 import { LICENCE_HOUSEHOLD_KEY, isHouseholdCode, readHousehold } from './household-record';
 import { getValue, transact } from './idb';
-import type { LicenceMasterRecord } from './licence-master';
+import type { LicenceMasterRecord, LicenceSource } from './licence-master';
 import { LICENCE_MASTER_KEY, readKeptMaster } from './licence-master';
 import type { LicenceClock, LicenceStatus } from './licence-state';
 import { advanceClock, licenceStatus, readLicenceClock, trustedNow } from './licence-state';
@@ -133,6 +141,8 @@ export interface LicenceRunRequest {
    * free trial. Only the first run that chooses reads it; absent is `false` (the platform gave no ID).
    */
   declined?: boolean;
+  /** The user allows the device ID after "Not now" (step 96y): `secret` is it; in place of the check. */
+  allow?: boolean;
   /** The config's licence policy for this TV (`ConfigPolicy.licence`), `null` without one. */
   policy: PolicyLicence | null;
   /** The app's running time this install has counted, in ms (main's count). */
@@ -283,6 +293,8 @@ export interface LicenceResult {
   household: boolean;
   /** This TV's ID (`tvIdLabel`, step 94c4) for the Licence page, About and the blocked screen; absent before it has keys (no licence policy, or storage that failed). */
   tvId?: string;
+  /** This TV said "Not now" to its device ID, and allowing it now would start (or find) its trial (step 96y); absent: it wouldn't. */
+  canAllow?: true;
 }
 
 /** Events the licence worker pushes. */
@@ -334,6 +346,7 @@ function checkRequest(request: LicenceRunRequest): void {
   if (typeof appId !== 'string' || appId === '') throw new TypeError('A licence run needs the app id');
   if (secret !== null && (typeof secret !== 'string' || secret === '')) throw new TypeError("A licence run's secret is a device ID or null");
   if (request.declined !== undefined && typeof request.declined !== 'boolean') throw new TypeError("A licence run's `declined` is true or false");
+  if (request.allow !== undefined && typeof request.allow !== 'boolean') throw new TypeError("A licence run's `allow` is true or false");
   if (policy !== null && !isPolicy(policy)) throw new TypeError("A licence run's policy is the config's, or null");
   if (typeof counted !== 'number' || !isFinite(counted) || counted < 0) throw new TypeError("A licence run's count is a time in ms");
   if (household !== undefined && household !== null && (typeof household !== 'object' || !isLabel(household.label))) throw new TypeError("A create's label is text of 1 to 160 bytes");
@@ -341,7 +354,7 @@ function checkRequest(request: LicenceRunRequest): void {
   const { purchase, voucher } = request;
   const buying = purchase !== undefined && purchase !== null;
   const redeeming = voucher !== undefined && voucher !== null;
-  if ((household !== undefined && household !== null ? 1 : 0) + (buying ? 1 : 0) + (redeeming ? 1 : 0) > 1) throw new TypeError('A licence run is a check, a create, a purchase or a voucher: one at a time');
+  if ((household !== undefined && household !== null ? 1 : 0) + (buying ? 1 : 0) + (redeeming ? 1 : 0) + (request.allow === true ? 1 : 0) > 1) throw new TypeError('A licence run is a check, a create, a purchase, a voucher or an allow: one at a time');
   if (buying && !isPurchase(purchase)) throw new TypeError("A purchase is the store's country, store, product and receipt");
   const store = request.storeCountry;
   if (store !== undefined && store !== null && (typeof store !== 'string' || !/^[A-Z]{2}$/.test(store))) throw new TypeError("A licence run's store country is two capital letters");
@@ -394,10 +407,22 @@ function readLicenceMaster(record: unknown): Uint8Array | null {
   return kept === null ? null : kept.master;
 }
 
-/** The TV's licence keys, and whether it has a free trial (step 78x1a). */
+/** The TV's licence keys, where they came from, and whether it has a free trial (step 78x1a). */
 interface TvKeys {
   readonly keys: LicenceKeys;
+  readonly source: LicenceSource;
   readonly trial: boolean;
+}
+
+/**
+ * Whether a TV whose seed has no trial may allow its device ID now (step 96y): locked for want of
+ * one, past a pass, or free only until a rule's later day. Not licensed, blocked, past a token's
+ * hold (that token may hold a licence), where no rule locks, or before any config (it counts a
+ * trial whatever it said, and no key could verify the answer).
+ */
+function mayAllow(policy: PolicyLicence | null, status: LicenceStatus): boolean {
+  if (policy === null || policy.neverOnline === true) return false;
+  return status.state === 'trial' || (status.state === 'locked' && (status.reason === 'no-trial' || status.reason === 'over'));
 }
 
 /** The text's JSON value, `undefined` when it isn't JSON. */
@@ -495,15 +520,28 @@ export class LicenceService {
       // couldn't be kept goes by what it would have chosen.
       let trial = true;
       let tvId: string | null = null;
+      // A seed with no trial: "Allow this TV's ID" may replace it (step 96y).
+      let seedNoTrial = false;
       if (policy !== null) {
-        const keys = await this.keys(db, request);
+        let keys = await this.keys(db, request);
         trial = keys !== null ? keys.trial : request.secret !== null || request.declined !== true;
+        seedNoTrial = keys !== null && keys.source === 'seed' && !keys.trial;
         if (keys !== null) {
           tvId = tvIdLabel(keys.keys.tvIdHash);
           token = readToken(await kvValue(db, LICENCE_TOKEN_KEY), policy.tokenKeys, keys.keys);
           if (token !== null) source = 'cached';
         }
-        if (onCached) onCached(this.result(policy, token, first, clock, source, null, household, trial, tvId));
+        const cached = this.result(policy, token, first, clock, source, null, household, trial, tvId, seedNoTrial);
+        if (onCached) onCached(cached);
+        // The device ID's identity (step 96y), kept only once its token is taken.
+        let allowed: LicenceMasterRecord | null = null;
+        if (request.allow === true && keys !== null && keys.source === 'seed') {
+          if (request.secret === null || cached.canAllow !== true) failure = 'refused';
+          else {
+            allowed = await this.device(db, request, request.secret);
+            keys = { keys: licenceKeys(fromBase64Url(allowed.master)!), source: 'device', trial: true };
+          }
+        }
         // A create keeps its household first: a code that can't be kept is never sent.
         const made = keys !== null && create ? (joining !== null ? { code: joining, key: await this.deriveHousehold(joining) } : await this.household(db)) : null;
         if (made !== null && joining === null) household = true;
@@ -511,6 +549,8 @@ export class LicenceService {
         const paying = keys !== null && buying !== null ? await this.named(db, null) : null;
         if (keys === null || (create && made === null)) {
           failure = 'storage';
+        } else if (failure !== null) {
+          // An allow this TV can't have (step 96y): nothing is sent.
         } else if (buying !== null && paying === null) {
           failure = 'refused';
         } else {
@@ -531,7 +571,16 @@ export class LicenceService {
             const doc = readToken(value, policy.tokenKeys, keys.keys);
             if (doc === null || (token !== null && doc.serverNow < token.serverNow)) {
               failure = 'bad-token';
+            } else if (allowed !== null && doc.state === 'locked' && doc.blocked === true) {
+              failure = 'blocked';
+            } else if (allowed !== null && !(await this.keepAllowed(db, allowed, value))) {
+              failure = 'storage';
             } else {
+              if (allowed !== null) {
+                trial = true;
+                seedNoTrial = false;
+                tvId = tvIdLabel(keys.keys.tvIdHash);
+              }
               token = doc;
               source = 'fresh';
               fresh = value;
@@ -545,20 +594,21 @@ export class LicenceService {
           }
         }
       } else {
-        if (onCached) onCached(this.result(null, null, first, clock, source, null, household, trial, tvId));
-        // No key could verify the token of a create, a purchase or a voucher.
-        if (create || buying !== null || voucher !== null) failure = 'refused';
+        if (onCached) onCached(this.result(null, null, first, clock, source, null, household, trial, tvId, seedNoTrial));
+        // No key could verify the token of a create, a purchase, a voucher or an allow.
+        if (create || buying !== null || voucher !== null || request.allow === true) failure = 'refused';
       }
       await this.keep(db, clock, keptFirst === null ? first : null, fresh);
-      return this.result(policy, token, first, clock, source, failure, household, trial, tvId);
+      return this.result(policy, token, first, clock, source, failure, household, trial, tvId, seedNoTrial);
     } finally {
       db.close();
     }
   }
 
-  private result(policy: PolicyLicence | null, token: LicenceTokenDoc | null, first: number, clock: LicenceClock, source: LicenceTokenSource, failure: LicenceFailure | null, household: boolean, trial: boolean, tvId: string | null): LicenceResult {
+  private result(policy: PolicyLicence | null, token: LicenceTokenDoc | null, first: number, clock: LicenceClock, source: LicenceTokenSource, failure: LicenceFailure | null, household: boolean, trial: boolean, tvId: string | null, seedNoTrial: boolean): LicenceResult {
     const result: LicenceResult = { status: licenceStatus({ policy, token, first, now: trustedNow(clock, this.clock.now()), trial }), token: source, failure, household };
     if (tvId !== null) result.tvId = tvId;
+    if (seedNoTrial && !household && mayAllow(policy, result.status)) result.canAllow = true;
     return result;
   }
 
@@ -747,13 +797,10 @@ export class LicenceService {
    */
   private async keys(db: IDBDatabase, request: LicenceRunRequest): Promise<TvKeys | null> {
     const kept = readKeptMaster(await kvValue(db, LICENCE_MASTER_KEY));
-    if (kept !== null) return { keys: licenceKeys(kept.master), trial: kept.trial };
+    if (kept !== null) return { keys: licenceKeys(kept.master), source: kept.source, trial: kept.trial };
     let record: LicenceMasterRecord;
     if (request.secret !== null) {
-      const check = secretCheck(request.platform, request.appId, request.secret);
-      const backup = readMasterRecord(await kvValue(db, BACKUP_MASTER_KEY), check);
-      const master = backup !== null ? backup : await this.derive(request.secret, request.platform, request.appId);
-      record = { source: 'device', master: toBase64Url(master) };
+      record = await this.device(db, request, request.secret);
     } else if (request.declined === true) {
       record = { source: 'seed', master: toBase64Url(this.random(32)), trial: false };
     } else {
@@ -766,7 +813,29 @@ export class LicenceService {
     } catch {
       return null;
     }
-    return { keys: licenceKeys(fromBase64Url(record.master)!), trial: record.trial !== false };
+    return { keys: licenceKeys(fromBase64Url(record.master)!), source: record.source, trial: record.trial !== false };
+  }
+
+  /** The device ID's master: the backup's kept one when it is that ID's, else derived (scrypt). */
+  private async device(db: IDBDatabase, request: LicenceRunRequest, secret: string): Promise<LicenceMasterRecord> {
+    const check = secretCheck(request.platform, request.appId, secret);
+    const backup = readMasterRecord(await kvValue(db, BACKUP_MASTER_KEY), check);
+    const master = backup !== null ? backup : await this.derive(secret, request.platform, request.appId);
+    return { source: 'device', master: toBase64Url(master) };
+  }
+
+  /** Keeps the device ID's master in the seed's place with its token, both or neither (step 96y; `false`: the seed stays). */
+  private async keepAllowed(db: IDBDatabase, record: LicenceMasterRecord, token: unknown): Promise<boolean> {
+    try {
+      await transact(db, STORE.kv, 'readwrite', (tx) => {
+        const kv = tx.objectStore(STORE.kv);
+        kv.put(record, LICENCE_MASTER_KEY);
+        kv.put(token, LICENCE_TOKEN_KEY);
+      });
+      return true;
+    } catch {
+      return false;
+    }
   }
 
   /** Keeps the clock, the first start (when new) and a fresh token: best effort, the next run tries again. */

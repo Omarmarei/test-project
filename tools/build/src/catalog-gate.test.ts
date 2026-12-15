@@ -2,7 +2,7 @@ import { spawnSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { DRAFTED_CATALOGS, catalogReleaseProblems, checkCatalogRelease } from './catalog-gate';
+import { COUNSEL_FILE, DRAFTED_CATALOGS, catalogReleaseProblems, checkCatalogRelease, counselProblems } from './catalog-gate';
 
 /**
  * The release check of the drafted catalogs (RELAY step 84c): a build with `--release` (and step
@@ -56,9 +56,22 @@ describe('the catalogs release check', () => {
   });
 
   it('judges the real files as they are: each catalog is refused while it is the draft', () => {
-    const problems = checkCatalogRelease(ROOT);
+    const waiting = counselProblems(readFileSync(path.join(ROOT, COUNSEL_FILE), 'utf8'));
+    const all = checkCatalogRelease(ROOT);
+    // After the catalogs, the words that wait for counsel (step 96y).
+    expect(all.slice(all.length - waiting.length)).toEqual(waiting);
+    const problems = all.slice(0, all.length - waiting.length);
     expect(problems.map((problem) => problem.slice(0, problem.indexOf(' is still the draft for native review')))).toEqual(stillDrafts());
-    expect(checkCatalogRelease(ROOT, [])).toEqual([]);
+    expect(checkCatalogRelease(ROOT, [])).toEqual(waiting);
+  });
+
+  it('refuses each word that waits for counsel, and a list it can’t read (step 96y)', () => {
+    const file = (list: string): string => `/** COUNSEL_PENDING: a comment. */\nexport const COUNSEL_PENDING: readonly string[] = [${list}];\n`;
+    expect(counselProblems(file(''))).toEqual([]);
+    const problems = counselProblems(file("\n  'a.b',\n  'c.d',\n"));
+    expect(problems.map((problem) => problem.split(' ')[0])).toEqual(['a.b', 'c.d']);
+    expect(problems[0]).toContain('waits for counsel');
+    expect(counselProblems('export const PENDING = [];')[0]).toContain('has no');
   });
 
   it('stops `build:tv --release` before it builds anything while a catalog is a draft, naming each', () => {

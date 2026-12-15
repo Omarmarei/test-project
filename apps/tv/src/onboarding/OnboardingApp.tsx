@@ -160,30 +160,35 @@ function DisclaimerScreen({ ob, i18n }: ScreenProps) {
   );
 }
 
-function ConsentScreen({ ob, i18n }: ScreenProps) {
+/**
+ * The consent to the TV's ID as drawn (step 96y, S5), hook-free. `trial`: the weeks of the free
+ * trial "Not now" costs (0: under one), where a lock may come; `null`: none is at stake, so the
+ * words speak of the backup only and the button is the plain "Not now" (never a trial promised
+ * where there is no countdown).
+ */
+export function ConsentView({ i18n, trial, item }: { i18n: AppI18n; trial: number | null; item: (index: number) => ItemBinding }) {
   const { t } = i18n;
-  const zone = useZone(ob.binding, ob.binding.nav.top, 'actions');
   return (
     <Panel title={t('onboarding.consentTitle')}>
-      <p class="onboarding__text">{t('onboarding.consentBody')}</p>
-      <p class="onboarding__text">{t('onboarding.backupNote')}</p>
-      {/* "Not now" means no free trial too (step 78x1b): one note with the backup code's line. */}
-      <p class="onboarding__note" data-testid="consent-no">
-        {t('onboarding.consentNo')} {t('onboarding.consentTrial')}
+      <p class="onboarding__text" data-testid="consent-use">
+        {trial === null ? t('onboarding.consentBackup') : t('onboarding.consentTrial', { weeks: trial })}
       </p>
+      <p class="onboarding__text">{t('onboarding.consentId')}</p>
       <div class="onboarding__actions">
-        <Button label={t('onboarding.allow')} variant="primary" {...zone.item(0)} testId="action-0" />
-        <Button label={t('onboarding.notNow')} {...zone.item(1)} testId="action-1" />
+        <Button label={t('onboarding.allow')} variant="primary" {...item(0)} testId="action-0" />
+        <Button label={trial === null ? t('onboarding.notNow') : t('onboarding.notNowNoTrial')} {...item(1)} testId="action-1" />
       </div>
-      {/* The usage reports (step 33b3), under the buttons: they answer the TV ID only. */}
+      {/* The usage reports (step 33b3) and the privacy policy's place, under the buttons: they answer the TV ID only. */}
       <p class="onboarding__note onboarding__note--after" data-testid="consent-telemetry">
         {t('onboarding.telemetryNote')}
       </p>
-      <p class="onboarding__note onboarding__note--after" data-testid="consent-privacy">
-        {t('onboarding.privacyNote')}
-      </p>
     </Panel>
   );
+}
+
+function ConsentScreen({ ob, i18n }: ScreenProps) {
+  const zone = useZone(ob.binding, ob.binding.nav.top, 'actions');
+  return <ConsentView i18n={i18n} trial={ob.trial.value} item={(i) => zone.item(i)} />;
 }
 
 function rowLabel(t: Translate, row: SourceRow): string {

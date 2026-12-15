@@ -9,6 +9,8 @@ import { EN_LICENCE } from '../../i18n/en-licence';
 import { addEnglish } from '../../i18n/loaded';
 import { LICENCE_LOCK_SCREEN } from '../licence-lock';
 import { LICENCE_ADD_TV_SCREEN } from './add-tv';
+import type { AllowScreen } from './allow';
+import { LICENCE_ALLOW_SCREEN, createAllow } from './allow';
 import { LICENCE_BUY_SCREEN } from './buy';
 import type { LicencePage, LicencePageOptions } from './licence-page';
 import { LICENCE_CODE_SCREEN } from './household';
@@ -41,6 +43,8 @@ import { LICENCE_VOUCHER_SCREEN } from './voucher';
 export interface LicenceFile {
   readonly page: LicencePage;
   readonly lock: LockCard;
+  /** "Allow this TV's ID" (step 96y), over the page or the card. */
+  readonly allow: AllowScreen;
   /** Paints the page or the card while one of `screens` is on top. */
   readonly Screen: typeof LicenceScreens;
   readonly screens: readonly string[];
@@ -81,7 +85,8 @@ export function openLicence(options: LicenceFileOptions): LicenceFile {
   const host = options.household;
   const samsungList = host === undefined || host.samsungList === undefined ? undefined : (ask: SamsungAsk) => host.samsungList!(ask);
   const samsung = (__PLATFORM__ === 'tizen' && __SAMSUNG_CHECKOUT__) || (__PLATFORM__ === 'browser' && SAMSUNG_QUERY.test(location.search)) ? checkoutStore(samsungBilling(window), samsungList) : undefined;
-  const page = createLicencePage({ nav: options.nav, licence: options.licence, check, household: host, editor: textEditor, lifecycle, store: samsung ?? platform.store });
+  const allow = createAllow({ nav: options.nav, licence: options.licence });
+  const page = createLicencePage({ nav: options.nav, licence: options.licence, check, allow: () => allow.open(), household: host, editor: textEditor, lifecycle, store: samsung ?? platform.store });
   const { link, buy } = page;
   const lock = createLockCard({
     nav: options.nav,
@@ -92,6 +97,7 @@ export function openLicence(options: LicenceFileOptions): LicenceFile {
     page: () => page.open(),
     ...(buy === null ? {} : { buy: () => buy.open() }),
     ...(link === null ? {} : { have: () => link.open() }),
+    allow: () => allow.open(),
     settings: options.settings,
     ...(options.connection === undefined ? {} : { connection: options.connection }),
     ...(options.who === undefined ? {} : { who: options.who }),
@@ -101,8 +107,9 @@ export function openLicence(options: LicenceFileOptions): LicenceFile {
   return {
     page,
     lock,
+    allow,
     Screen: LicenceScreens,
-    screens: [LICENCE_SCREEN, LICENCE_CODE_SCREEN, LICENCE_LINK_SCREEN, LICENCE_JOIN_SCREEN, LICENCE_TVS_SCREEN, LICENCE_REMOVE_SCREEN, LICENCE_ADD_TV_SCREEN, LICENCE_BUY_SCREEN, LICENCE_VOUCHER_SCREEN, LICENCE_PHONE_SCREEN, LICENCE_LOCK_SCREEN, LICENCE_EXIT_SCREEN],
+    screens: [LICENCE_SCREEN, LICENCE_CODE_SCREEN, LICENCE_LINK_SCREEN, LICENCE_JOIN_SCREEN, LICENCE_TVS_SCREEN, LICENCE_REMOVE_SCREEN, LICENCE_ADD_TV_SCREEN, LICENCE_BUY_SCREEN, LICENCE_VOUCHER_SCREEN, LICENCE_PHONE_SCREEN, LICENCE_ALLOW_SCREEN, LICENCE_LOCK_SCREEN, LICENCE_EXIT_SCREEN],
     editor: bindEditor(textEditor),
   };
 }

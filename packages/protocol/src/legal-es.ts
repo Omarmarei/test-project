@@ -42,7 +42,7 @@ function terms(k: LegalFacts): LegalDoc {
         heading: 'La prueba gratuita',
         paragraphs: [
           `Cada televisor recibe la aplicación completa gratis durante ${k.licence.trialDays} días desde su primer inicio, con una cuenta regresiva desde el primer día. Después, para ver contenido se necesita una licencia; Configuración, el diagnóstico, el soporte y la copia de seguridad siguen disponibles.`,
-          `Donde los pagos aún no están activados para la tienda y el país de su televisor, no hay cuenta regresiva ni bloqueo. Si se activan más adelante, cada televisor allí recibe ${k.licence.trialDays} días desde ese día. Un televisor que rechazó el uso de su ID de dispositivo en el primer inicio no tiene prueba gratuita.`,
+          `Donde los pagos aún no están activados para la tienda y el país de su televisor, no hay cuenta regresiva ni bloqueo. Si se activan más adelante, cada televisor allí recibe ${k.licence.trialDays} días desde ese día. Un televisor que rechazó el uso de su ID de dispositivo no tiene prueba gratuita hasta que usted lo permita en el televisor.`,
         ],
       },
       {
@@ -128,7 +128,7 @@ function privacy(k: LegalFacts): LegalDoc {
       {
         heading: 'El ID del televisor y su copia de seguridad',
         paragraphs: [
-          'Con su consentimiento en el primer inicio, Lablo usa el ID de dispositivo de este televisor para encontrar y cifrar una copia de seguridad de sus fuentes y favoritos, para que vuelvan después de una actualización o un restablecimiento, y para crear el ID de licencia del televisor. El ID en sí nunca sale de su televisor.',
+          'Con su consentimiento, Lablo usa el ID de dispositivo de este televisor para encontrar y cifrar una copia de seguridad de sus fuentes y favoritos, para que vuelvan después de una actualización o un restablecimiento, y para crear el ID de licencia del televisor. El ID en sí nunca sale de su televisor.',
           `La copia se cifra en el televisor antes de enviarse, así que no podemos leerla. Se guarda con un ID que no puede vincularse con usted y se elimina tras ${k.retention.backup} días sin actualizarse. Puede desactivarla, o excluir sus credenciales, en Configuración.`,
         ],
       },

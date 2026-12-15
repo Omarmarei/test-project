@@ -285,12 +285,13 @@ describe('the about views', () => {
   it("quotes the screen's own words: the support button's name, and the onboarding note's row name", () => {
     expect(legalDoc('en', 'privacy').sections[8]!.paragraphs[0]).toContain(`"${en.t('settings.report')}"`);
     expect(legalDoc('ar', 'privacy').sections[8]!.paragraphs[0]).toContain(`«${ar.t('settings.report')}»`);
-    expect(en.t('onboarding.privacyNote')).toContain(`"${en.t('settings.about')}"`);
-    expect(ar.t('onboarding.privacyNote')).toContain(`«${ar.t('settings.about')}»`);
+    expect(en.t('onboarding.telemetryNote')).toContain(`"${en.t('settings.about')}"`);
+    expect(ar.t('onboarding.telemetryNote')).toContain(`«${ar.t('settings.about')}»`);
     expect(en.t('settings.about')).toBe('About Lablo');
   });
 
-  it('says on the consent screen what the privacy policy says: the ID also makes the licence ID, the reports carry the setup steps (step 85a2)', () => {
+  // (The consent no longer names the licence ID, the trial says it: step 96y, S5. The policy still does.)
+  it('says on the consent screen what the privacy policy says: the reports carry the setup steps (step 85a2)', () => {
     LOADED.fr = FR;
     LOADED.es = ES;
     try {
@@ -305,7 +306,6 @@ describe('the about views', () => {
       ] as const;
       for (const [lang, i18n, licenceId, steps, heading] of SAID) {
         const privacy = legalDoc(lang, 'privacy').sections;
-        expect(i18n.t('onboarding.consentBody'), lang).toContain(licenceId);
         expect(privacy[2]!.paragraphs[0], lang).toContain(licenceId);
         expect(i18n.t('onboarding.telemetryNote'), lang).toContain(steps);
         expect(privacy[7]!.heading.toLowerCase(), lang).toContain(heading.toLowerCase());

@@ -31,10 +31,10 @@ export async function addXtreamAndWatch(remote: RemoteDriver, login: XtreamLogin
 
 /**
  * Onboarding by keys up to the Xtream form, filled, its "Add source" focused (RELAY step 30c2b);
- * `consent` answers the TV's ID ("Allow" unless it says `not-now`, step 78x1b).
+ * `consent` answers the TV's ID ("Allow" unless it says `not-now`, step 78x1b), `atConsent` runs before it.
  */
-export async function fillXtream(remote: RemoteDriver, login: XtreamLogin, query: string, consent: Consent = 'allow'): Promise<Locator> {
-  const onboarding = await toSourceTypes(remote, query, consent);
+export async function fillXtream(remote: RemoteDriver, login: XtreamLogin, query: string, consent: Consent = 'allow', atConsent?: () => Promise<void>): Promise<Locator> {
+  const onboarding = await toSourceTypes(remote, query, consent, atConsent);
   // An Xtream login.
   await toSourceRow(remote, 'xtream');
   await remote.go('OK', 'form/fields/0');

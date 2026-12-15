@@ -8,7 +8,7 @@
  */
 import { fromBase64Url } from '@lablo/crypto';
 
-/** `kv`'s key for the licence's master (`LicenceMasterRecord`), chosen once per install. */
+/** `kv`'s key for the licence's master (`LicenceMasterRecord`), chosen once per install; "Allow this TV's ID" may replace a seed with no trial (step 96y). */
 export const LICENCE_MASTER_KEY = 'licence.master';
 
 /** Where the licence's master came from: the device ID's backup master, or a seed of the TV's own. */
@@ -25,12 +25,12 @@ export interface LicenceMasterRecord {
   trial?: boolean;
 }
 
-/** The kept master record's bytes and whether the TV has a trial (step 78x1a), or `null` when it isn't one. */
-export function readKeptMaster(record: unknown): { master: Uint8Array; trial: boolean } | null {
+/** The kept master record's source, its bytes and whether the TV has a trial (step 78x1a), or `null` when it isn't one. */
+export function readKeptMaster(record: unknown): { source: LicenceSource; master: Uint8Array; trial: boolean } | null {
   if (typeof record !== 'object' || record === null) return null;
   const { source, master, trial } = record as Partial<LicenceMasterRecord>;
   if ((source !== 'device' && source !== 'seed') || typeof master !== 'string') return null;
   if (trial !== undefined && typeof trial !== 'boolean') return null;
   const bytes = fromBase64Url(master);
-  return bytes !== null && bytes.length === 32 ? { master: bytes, trial: trial !== false } : null;
+  return bytes !== null && bytes.length === 32 ? { source, master: bytes, trial: trial !== false } : null;
 }

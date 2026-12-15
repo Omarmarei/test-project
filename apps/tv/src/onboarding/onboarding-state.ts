@@ -103,6 +103,8 @@ export interface Onboarding {
   readonly language: ReadonlySignal<Language | null>;
   /** The answer on the device-ID screen; `null` until then. */
   readonly consent: ReadonlySignal<boolean | null>;
+  /** The weeks of the free trial "Not now" costs on the consent screen (step 96y), or `null`. */
+  readonly trial: ReadonlySignal<number | null>;
   readonly type: ReadonlySignal<SourceType>;
   readonly values: ReadonlySignal<FormValues>;
   /** The fields the last "Add source" refused. A field's problem clears when it changes. */
@@ -170,6 +172,11 @@ export interface OnboardingOptions {
    * Without it the done screen never offers "Set a PIN".
    */
   readonly pad?: (nav: Navigator) => Parental;
+  /**
+   * The weeks of the free trial a "Not now" to the TV's ID costs (step 96y, S5: main's
+   * `trialWeeksAtStake`), `null` where none is at stake. The consent screen follows it.
+   */
+  readonly trial?: ReadonlySignal<number | null>;
   /**
    * Told each time the consent screen shows (step 63b): its note says what telemetry sends, and
    * the app starts sending from there.
@@ -469,6 +476,7 @@ export function createOnboarding(options: OnboardingOptions): Onboarding {
     offered,
     language,
     consent,
+    trial: options.trial ?? signal<number | null>(null),
     type,
     values,
     problems,
