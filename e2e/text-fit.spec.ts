@@ -385,8 +385,18 @@ for (const { locale, tag } of [
         await remote.press('OK');
         await expect(page.getByTestId('programme-body')).toHaveAttribute('data-reminded', 'true');
         await expect(page.getByTestId('programme-reminded')).toBeVisible();
-        // Its five buttons on one line (step 96q2), the first one at its longest.
+        // Its five buttons on one line (step 96q2), the first one at its longest, with 24 px or more to spare: letters are a few
+        // pixels wider on another system (French had 1 px left here and wrapped on CI, PR #51).
         expect(await page.getByTestId('programme').locator('.z-dialog__actions .z-button').evaluateAll((all) => [all.length, new Set(all.map((b) => Math.round(b.getBoundingClientRect().top))).size])).toEqual([5, 1]);
+        const spare = await page.getByTestId('programme').locator('.z-dialog__actions').evaluate((row) => {
+          let used = 0;
+          for (const button of row.querySelectorAll('.z-button')) {
+            const style = getComputedStyle(button);
+            used += button.getBoundingClientRect().width + parseFloat(style.marginLeft) + parseFloat(style.marginRight);
+          }
+          return row.clientWidth - used;
+        });
+        expect(spare).toBeGreaterThanOrEqual(24);
         await page.evaluate((text) => {
           const line = document.createElement('p');
           line.className = 'details__note details__full';

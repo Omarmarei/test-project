@@ -21,8 +21,8 @@
 }
 
 /*
- * The programme details (step 24a): room for their five buttons on one line (step 96q2, "Follow"),
- * French's the longest ("Supprimer le rappel", "Suivre"): 1,364 px of 1,400 in the app.
+ * The programme details (step 24a): room for their five buttons on one line (step 96q2, "Follow").
+ * In the app every language has 90 px or more left, at both text sizes; e2e/text-fit.spec.ts wants 24.
  */
 .z-dialog__panel--wide {
   width: 1500px;

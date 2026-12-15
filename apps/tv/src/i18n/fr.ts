@@ -57,7 +57,7 @@ export const FR: Readonly<Record<MessageKey, string>> = {
   'guide.keyPage': 'Page',
   'guide.keyClose': 'Fermer',
   'details.archive': 'Recommencer',
-  'details.watch': 'Regarder la chaîne',
+  'details.watch': 'Voir la chaîne',
   'details.close': 'Fermer',
   'details.mapping': 'Mauvais guide?',
   'details.length': '{n, plural, one {# minute} many {# de minutes} other {# minutes}}',
