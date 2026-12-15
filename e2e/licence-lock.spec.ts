@@ -179,6 +179,14 @@ for (const { locale, tag } of [
       await expectAnswer(page, 'under-lock', 'ok');
     });
 
+    await test.step('locked again with Search open (search.js, step 96r0): the card covers it', async () => {
+      await remote.go('BLUE', 'search/field/0');
+      config.licence.next = { state: 'locked' };
+      await expect.poll(() => checkNow(page).then((v) => v?.state ?? null), { timeout: 15_000 }).toBe('locked');
+      await expect.poll(() => focus(page), { timeout: 15_000 }).toBe('licence-lock/actions/0');
+      await expect(page.getByTestId('search-screen')).toHaveCount(0);
+    });
+
     expect(errors).toEqual([]);
   });
 
