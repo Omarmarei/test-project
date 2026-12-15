@@ -40,7 +40,7 @@ function terms(k: LegalFacts): LegalDoc {
         heading: 'The free trial',
         paragraphs: [
           `Each TV gets the whole app free for ${k.licence.trialDays} days from its first start, with a countdown from the first day. After that, watching needs a licence; Settings, diagnostics, support and backup stay open.`,
-          `Where payments are not yet switched on for your TV's store and country, there is no countdown and no lock. If they are switched on later, each TV there gets ${k.licence.trialDays} days from that day. A TV that refused the use of its device ID at first start has no free trial.`,
+          `Where payments are not yet switched on for your TV's store and country, there is no countdown and no lock. If they are switched on later, each TV there gets ${k.licence.trialDays} days from that day. A TV that refused the use of its device ID has no free trial until you allow it on the TV.`,
         ],
       },
       {
@@ -126,7 +126,7 @@ function privacy(k: LegalFacts): LegalDoc {
       {
         heading: "The TV's ID and your backup",
         paragraphs: [
-          "With your consent at first start, Lablo uses this TV's device ID to find and encrypt a backup of your sources and favourites, so they come back after an update or a reset, and to make the TV's licence ID. The ID itself never leaves your TV.",
+          "With your consent, Lablo uses this TV's device ID to find and encrypt a backup of your sources and favourites, so they come back after an update or a reset, and to make the TV's licence ID. The ID itself never leaves your TV.",
           `The backup is encrypted on the TV before it is sent, so we cannot read it. It is kept under an ID that cannot be traced to you, and deleted after ${k.retention.backup} days without an update. You can turn it off, or leave out your logins, in Settings.`,
         ],
       },

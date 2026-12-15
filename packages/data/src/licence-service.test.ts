@@ -556,7 +556,8 @@ describe("LicenceService: allowing the TV's ID later (step 96y)", () => {
   /** A TV that said "Not now" and has its first `locked` token; `then` answers what comes after. */
   async function declined(...then: FakeResponse[]) {
     const t = setup({ respond: inTurn({ body: answer(LOCKED) }, ...then) });
-    await t.service.run(DECLINED);
+    // Offered from the very run that chose the seed.
+    expect((await t.service.run(DECLINED)).canAllow).toBe(true);
     return t;
   }
 

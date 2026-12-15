@@ -170,7 +170,8 @@ export function createLockCard(options: LockCardOptions): LockCard {
       card = screen;
       // The buttons follow the reason (steps 94c4, 96k3): when they change, the focus goes to "Check now",
       // the button that most often changed them. When only "Allow this TV's ID" comes or goes (step
-      // 96y: the first answer after a start), it stays on its button; on that one, it goes to Buy.
+      // 96y: the first answer after a start), it stays on its button; on that one, gone, it goes to Buy
+      // (the navigator takes -1 as the first).
       let was = shown.peek();
       watching = shown.subscribe((now) => {
         if (!screen.open || now === was) {
@@ -178,7 +179,7 @@ export function createLockCard(options: LockCardOptions): LockCard {
           return;
         }
         const plain = now[0] === 'buy' && was[0] === 'buy';
-        const at = plain ? Math.max(0, now.indexOf(was[screen.position('actions').index]!)) : now.indexOf('check');
+        const at = plain ? now.indexOf(was[screen.position('actions').index]!) : now.indexOf('check');
         was = now;
         screen.update(actionsZone(now));
         screen.focus('actions', at);

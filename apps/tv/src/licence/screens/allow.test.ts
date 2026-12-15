@@ -118,6 +118,20 @@ describe('"Allow this TV\'s ID" (step 96y)', () => {
     expect(t.nav.top.id).toBe('licence');
   });
 
+  it('opened again while it runs: it still says so, and OK asks nothing more', async () => {
+    const t = setup();
+    t.allow.open();
+    t.nav.handle('OK');
+    t.nav.handle('BACK');
+    t.allow.open();
+    expect(t.allow.state.value).toBe('allowing');
+    t.nav.handle('OK');
+    expect(t.asks).toHaveLength(1);
+    t.asks[0]!.resolve(answer(null));
+    await settle();
+    expect(t.nav.top.id).toBe('live');
+  });
+
   it('draws the question, what the ID is for, and the line of each state', () => {
     const line = (state: AllowState) => byId(AllowScreenView({ i18n: en, state, button: () => idle }), 'licence-allow-line');
     const drawn = AllowScreenView({ i18n: en, state: 'idle', button: () => idle });

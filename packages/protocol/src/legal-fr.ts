@@ -51,7 +51,7 @@ function terms(k: LegalFacts): LegalDoc {
         heading: 'L’essai gratuit',
         paragraphs: [
           `Chaque télé profite gratuitement de toute l’application pendant ${k.licence.trialDays}${NB}jours dès son premier démarrage, avec un compte à rebours dès le premier jour. Ensuite, regarder exige une licence; les Paramètres, les diagnostics, le soutien et la sauvegarde restent accessibles.`,
-          `Là où les paiements ne sont pas encore activés pour la boutique et le pays de votre télé, il n’y a ni compte à rebours ni verrouillage. S’ils le sont plus tard, chaque télé y obtient ${k.licence.trialDays}${NB}jours à partir de ce jour. Une télé qui a refusé l’usage de son ID d’appareil au premier démarrage n’a pas d’essai gratuit.`,
+          `Là où les paiements ne sont pas encore activés pour la boutique et le pays de votre télé, il n’y a ni compte à rebours ni verrouillage. S’ils le sont plus tard, chaque télé y obtient ${k.licence.trialDays}${NB}jours à partir de ce jour. Une télé qui a refusé l’usage de son ID d’appareil n’a pas d’essai gratuit tant que vous ne l’autorisez pas sur la télé.`,
         ],
       },
       {
@@ -137,7 +137,7 @@ function privacy(k: LegalFacts): LegalDoc {
       {
         heading: 'L’ID de la télé et votre sauvegarde',
         paragraphs: [
-          'Avec votre consentement au premier démarrage, Lablo utilise l’ID d’appareil de cette télé pour trouver et chiffrer une sauvegarde de vos sources et de vos favoris, pour les retrouver après une mise à jour ou une réinitialisation, et pour créer l’ID de licence de la télé. L’ID lui-même ne quitte jamais votre télé.',
+          'Avec votre consentement, Lablo utilise l’ID d’appareil de cette télé pour trouver et chiffrer une sauvegarde de vos sources et de vos favoris, pour les retrouver après une mise à jour ou une réinitialisation, et pour créer l’ID de licence de la télé. L’ID lui-même ne quitte jamais votre télé.',
           `La sauvegarde est chiffrée sur la télé avant l’envoi; nous ne pouvons donc pas la lire. Elle est conservée sous un ID qui ne peut pas être relié à vous, et supprimée après ${k.retention.backup}${NB}jours sans mise à jour. Vous pouvez la désactiver, ou en exclure vos identifiants, dans les Paramètres.`,
         ],
       },
