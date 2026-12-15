@@ -71,6 +71,12 @@ describe('recent searches (step 96p3, ux-pass W8)', () => {
     const cleared = fromViewer(applyProfileEdit(asViewer(back, 'sara')!, { kind: 'searchesClear' })!, 'sara');
     expect(cleared.viewers[1]!.data).not.toHaveProperty('searches');
     expect(cleared.searches).toEqual(['main one']);
+    // A viewer with none sees none: never the main viewer's, and its first one leaves theirs alone.
+    const empty = asViewer(cleared, 'sara')!;
+    expect(empty).not.toHaveProperty('searches');
+    const first = fromViewer(search(empty, 'sara three')!, 'sara');
+    expect(first.viewers[1]!.data!.searches).toEqual(['sara three']);
+    expect(first.searches).toEqual(['main one']);
   });
 
   it("stay when a source is removed (they name none), a viewer's too", () => {
