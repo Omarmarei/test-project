@@ -1,33 +1,32 @@
-# Lablo IPTV: relay leg 623 opening prompt (written 2026-12-15 by leg 622)
+# Lablo IPTV: relay leg 624 opening prompt (written 2026-12-15 by leg 623)
 
 You are the next leg of relay run `iptv-20261101-214120`.
 - Worktree: `D:/Claude Code PlayGround/IPTV-relay-20261101-214120` (`<wt>`). `<rd>` = `C:/Users/Omarm/.claude/relay/iptv-20261101-214120`.
-- Branch: `relay/iptv-20261101-214120`. Repo `Omarmarei/test-project`.
+- Branch: `relay/iptv-20261101-214120`. Repo `Omarmarei/test-project` (private now).
 - Omar's waiting items: `D:/Claude Code PlayGround/Lablo-docs/omar-checklist.md`, section 2.
 
 ## Git state to expect
-- **PR #54 (96t, the simpler Prayer times page) is open and armed** at `e9b2a0a2`; the repo is public until the watcher merges it. `python "C:/Users/Omarm/.claude/skills/relay/relay.py" pr --run iptv-20261101-214120` shows its state (in CI when this was written).
-- One local commit is not pushed: this handover (`HANDOVER.md`). The tree is clean.
-- PR #53 (96s) is merged, live and ticked.
+- No PR is open. PR #54 (96t) is merged, live and ticked.
+- The tree is clean. Local commits not pushed: `adcaa6e3` (96u1's code), two docs commits, and this handover.
+- **Don't open a PR for 96u1 alone.** 96u ships as one PR after 96u2 and 96u3: without the switch a parent can't turn the PIN off, and without "Forgot your PIN?" at the picker a parent who forgot it is locked out of the app.
 
 ## Next
-1. **When the notice for PR #54 comes:**
-   - Merged: `git -C <wt> fetch`, merge `origin/main` into the branch, check that the repo is private, Vercel's status on the merge commit is green and https://lablo.net/v1/health answers 200. It changes only the TV app, so there is nothing else to see live. Then tick 96t in `RELAY.md` (line 1243, grep `96t`), with a progress row.
-   - Failed: read the failed job's log, fix it alone, scan, flip public, push, arm again with `--min-checks 20 --private-after --deploy-status --health-url https://lablo.net/v1/health`.
-2. **96u: a PIN for adult profiles** (F2). The spec: `docs/design/ux-pass.md`, grep `### F2` (about 16 lines: the change, every path to guard, the tests). Until PR #54 is merged, keep the work uncommitted. Code to read first:
-   - `packages/data/src/query-service.ts` 410-420 and 1400-1430 (`setViewer` and its answers); `packages/data/src/parental.ts`; `packages/data/src/sync-sections.ts`, grep `parental`.
-   - `apps/tv/src/startup/who.ts` (about 200 lines; Back at 110, the stored viewer's shortcut at 145) and `who.test.ts`; `e2e/who.spec.ts`, grep "startup.js".
-   - **Room first:** the query worker is at 149.7 of 150 KB and F2 adds `startAs` and the `adults` register to it. Find room before building (memory `iptv-settings-sources-gotchas.md`, "Where code lives is a budget question"). settings.js has 7.7 KB left, main.js 10.7 KB.
-   - F2 changes who can open an adult profile, so list every path into an adult session (the spec's "Cons to guard against") and give each one a guard and a test. Split the step in the plan if it doesn't fit one leg: data and worker first, then the picker, then the switch row and the header.
-3. Then 96v (a kids profile in one flow, F1 and F4).
+1. **96u2: the switch row, the line on Profiles, the header's circle.** The design, the words and the tests to change are in `RELAY.md` lines 1263-1268 (grep `96u2`). Read:
+   - `apps/tv/src/settings/parental-page.ts` 46, 120-126, 185-215, 225-250, 285-325, 350-365; `ParentalPage.tsx` 30-100.
+   - `apps/tv/src/startup/ViewersPage.tsx` 232-260 and `viewers-page.ts` 246-262 (`pin` is set there).
+   - `apps/tv/src/live/HeaderButtons.tsx` (70 lines) and `LiveApp.tsx` 426; `main.tsx` 660-705 and 882. Home draws the same buttons.
+2. **96u3: "Forgot your PIN?" at the picker.** `RELAY.md` 1269-1273. Find room in the query worker first (149.9 of 150 KB; about 1 KB, which 96v needs too). Then `apps/tv/src/settings/pin-check.ts` (the check needs a nav, `fileMatches` and the phone's pairing), `who.ts`, and `main.tsx`'s `whoStart` and `pinLoginCheck` (grep both).
+   - This one changes who can set a PIN: list every path that can (step 96's archive, `docs/relay-archive/step-96-finished-parts.md:35`, has the seven of today), guard the new one, and test each.
+3. **96u4:** the mutant list first, then the mutants, `pnpm verify:engines`, architecture.md "Built in step 96u", the PR (`--min-checks 20 --private-after --deploy-status --health-url https://lablo.net/v1/health`).
+4. Then 96v (a kids profile in one flow, F1 and F4).
 
-## Sizes (Tizen, with 96t)
-- main.js 489.3 of 500 KB; settings.js 192.3 of 200 KB (past about 195 KB, plan a split, as search.js in 96r0); cities.js 114.3; the query worker 149.7 of 150 KB.
+## What 96u1 checked, and what it didn't
+- Green at `adcaa6e3`: typecheck, lint, the whole `pnpm test` (621 files), `build:tv`, and the e2e specs who, who-switch, viewers-page, viewer-prefs, kids, tips, themes, episode-resume, backup-logins. viewers-page had two tests changed for the new rule and passed after.
+- Not run: mutants, `verify:engines`, `sync-tvs-api.spec.ts` (it has a kids profile but no PIN; CI runs it), any TV.
+- In `RELAY.md` 1258-1262: the rule, every path into an adult's session with its guard, and the one place I went against the spec (Back on the pad after the TV was hidden asks again).
 
-## The 3 riskiest changes in PR #54
-- "Alert for all prayers" overwrites the five prayers' alerts in one press. From "Mixed", OK gives Notice for all; a pause or mute length set on one prayer is lost once all are put on Off or Notice.
-- The calculation method, Asr and the far-north rule are one level deeper, and the far-north rule is hidden for cities under 48 degrees unless one is stored.
-- The rows' order changed, so a remote habit (DOWN n times) lands on another row.
+## Sizes (Tizen, with 96u1)
+- main.js 490.8 of 500 KB; settings.js 191.5 of 200 KB (past about 195 KB, plan a split); startup.js 27.4; the query worker 149.9 of 150 KB; the sync worker 154.4 of 160 KB.
 
 ## Omar's press-these-keys (still to give him)
 - **(96t)** `pnpm dev`, open `?country=SA`, then Settings › "Prayer times":
@@ -40,8 +39,8 @@ You are the next leg of relay run `iptv-20261101-214120`.
 - W1 and W9 on both TVs: a catch-up channel's live timeline (OK/LEFT/RIGHT, the key strip above the bar), and "behind live"/"Go live" at the live end in Arabic.
 
 ## Open items for Omar
-- UX pass questions 1-9 are open (§2); legs build option (a), and L6 follows its default (the prayer tile only on Arabic or Gulf TVs). F2 has two open questions of its own in `ux-pass.md` (where the switch lives, what Back does): build the spec's answer.
+- UX pass questions 1-9 are open (§2); legs build option (a), and L6 follows its default (the prayer tile only on Arabic or Gulf TVs). F2's two questions are built as the spec answers them: the switch on Parental control, and Back stays on the tiles.
 - `PaymentStart` rows; counsel lines; Samsung refunds; Paymentwall's `PAID_AMOUNT`; CI's 53 test rows; `ADMIN_SEAL_KEYS`; 94a's setup (his first sign-in on joudy.lablo.net).
 - `LABLO_ALERT_NTFY_URL`: whether the admin Vercel project has it was not checked.
-- Native reviews (step 46) in ar/fr/es: the list in `git -C <wt> show 10a1c3b7:HANDOVER.md` ("Native reviews"), leg 620's rewordings (French `helpers.openRemote` and `groups.intro`, Spanish `groups.intro` and `viewers.intro`), and 96t's eight new keys (`prayer.calc`, `calcHint`, `alert.mixed`, `alertOff`, `alertAll`, `alertAllHint`, `hijriAdjust.none`, `enabledHint.noCity`).
+- Native reviews (step 46) in ar/fr/es: the list in `git -C <wt> show 10a1c3b7:HANDOVER.md` ("Native reviews"), leg 620's rewordings (French `helpers.openRemote` and `groups.intro`, Spanish `groups.intro` and `viewers.intro`), 96t's eight new keys (`prayer.calc`, `calcHint`, `alert.mixed`, `alertOff`, `alertAll`, `alertAllHint`, `hijriAdjust.none`, `enabledHint.noCity`), and 96u2's when written.
 - At the first paid sale: Vercel Pro, Workers Paid, Neon Launch. Legs are capped at 700.
