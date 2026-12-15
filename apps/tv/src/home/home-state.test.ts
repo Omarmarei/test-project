@@ -2102,6 +2102,21 @@ describe('"Get more from Lablo" (step 96q1, ux-pass L6)', () => {
     expect(invites(other.home).slice(0, 2)).toEqual(['phone', 'hide']);
   });
 
+  it('keeps the row away when it was hidden while a catalog swap read every shelf', async () => {
+    const t = await setup({ more: FOUR });
+    let answer: (tiles: readonly MoreTile[]) => void = () => undefined;
+    await t.press('DOWN', 'DOWN', 'DOWN', 'RIGHT', 'RIGHT', 'RIGHT');
+    t.more.tiles.mockImplementationOnce(() => new Promise((resolve) => (answer = resolve)));
+    t.home.catalogChanged();
+    await flush();
+    expect(t.more.tiles).toHaveBeenCalledTimes(2);
+    await t.press('OK');
+    expect(t.home.shelves.value).toEqual([HOME_CONTINUE, HOME_MOVIES, HOME_SERIES]);
+    answer(['viewers', 'hide']);
+    await flush();
+    expect(t.home.shelves.value).toEqual([HOME_CONTINUE, HOME_MOVIES, HOME_SERIES]);
+  });
+
   it("shows the other shelves when main can't give the tiles, and keeps those on show after a failed read", async () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
     const t = await setup({ more: FOUR, open: false });
