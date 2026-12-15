@@ -21,10 +21,15 @@ import { HELP } from '../i18n/loaded';
 /** The support address, public on purpose (Omar, step 40; info@lablo.net since step 34, decision 18). */
 export const SUPPORT_EMAIL = 'info@lablo.net';
 
-export type HelpTopic = 'add' | 'play' | 'account' | 'stream' | 'other' | 'keys' | 'support';
+export type HelpTopic = 'add' | 'play' | 'features' | 'phone' | 'family' | 'prayer' | 'licence' | 'keys' | 'support' | 'codes';
 
-/** The topics in the order of the page. */
-export const HELP_TOPICS: readonly HelpTopic[] = ['add', 'play', 'account', 'stream', 'other', 'keys', 'support'];
+/** The topics in the order of the page: "how do I…" first, the error codes on one page at the end (step 96r1, L3). */
+export const HELP_TOPICS: readonly HelpTopic[] = ['add', 'play', 'features', 'phone', 'family', 'prayer', 'licence', 'keys', 'support', 'codes'];
+
+/** The topics about a settings row that can hide ("Licence" where the lock is off, "Prayer times" without its page): listed while `listed` says their row is. */
+export function helpTopics(listed: (row: 'prayer' | 'licence') => boolean): HelpTopic[] {
+  return HELP_TOPICS.filter((topic) => (topic !== 'prayer' && topic !== 'licence') || listed(topic));
+}
 
 /** One block of a topic's page. */
 export type HelpBlock =
@@ -47,12 +52,37 @@ export interface HelpTopicText {
 /** Every topic's words in one language. */
 export type HelpTopicTexts = Readonly<Record<HelpTopic, HelpTopicText>>;
 
-/** The catalog names a help line quotes: the screen's own words. */
-export interface HelpNames {
-  readonly sources: string;
-  readonly addPhone: string;
-  readonly connection: string;
-  readonly report: string;
+/** The catalog names a help line quotes, the screen's own words, by their keys (the licence's buttons are typed: their words come with licence.js, and help-page.test.ts pins them). */
+export const HELP_NAMES = {
+  sources: 'settings.sources',
+  addPhone: 'sources.addPhone',
+  connection: 'settings.connection',
+  report: 'settings.report',
+  home: 'home.title',
+  search: 'search.title',
+  remind: 'details.remind',
+  follows: 'settings.follows',
+  reminders: 'settings.reminders',
+  prayer: 'settings.prayer',
+  profiles: 'settings.viewerList',
+  watching: 'viewers.switch',
+  parental: 'settings.parental',
+  channels: 'settings.channels',
+  appearance: 'settings.appearance',
+  player: 'settings.player',
+  backup: 'settings.backup',
+  remote: 'settings.remote',
+  phones: 'settings.helpers',
+  licence: 'settings.licence',
+} as const;
+
+export type HelpNames = Readonly<Record<keyof typeof HELP_NAMES, string>>;
+
+/** Every name as `of` says it: the catalog's word for its key (the page), or a mark (the tests). */
+export function helpNamesBy(of: (key: (typeof HELP_NAMES)[keyof HelpNames], name: keyof HelpNames) => string): HelpNames {
+  const names = {} as Record<keyof HelpNames, string>;
+  for (const name of Object.keys(HELP_NAMES) as (keyof HelpNames)[]) names[name] = of(HELP_NAMES[name], name);
+  return names;
 }
 
 /** One language's help, with the catalog's names put in (help-<language>.ts's export). */

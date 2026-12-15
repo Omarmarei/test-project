@@ -114,7 +114,7 @@ describe("remote.js's English words (step 78a1)", () => {
 
   it("finds the remote's screen and Settings' row", () => {
     expect(read.get('remote.disconnect')).toEqual(['remote/RemoteScreen.tsx']);
-    expect(read.get('settings.remote')).toEqual(['settings/SettingsScreen.tsx']);
+    expect(read.get('settings.remote')).toEqual(['settings/help-text.ts', 'settings/SettingsScreen.tsx']);
   });
 
   it('are read by remote.js alone, every one of them', () => {

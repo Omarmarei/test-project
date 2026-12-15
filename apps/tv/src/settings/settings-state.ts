@@ -275,6 +275,7 @@ export function createSettings(options: SettingsOptions): Settings {
       const sent = report === null ? null : report.state.peek();
       return sent !== null && sent.state === 'sent' ? sent.code : null;
     },
+    listed: (row) => listed().indexOf(row) !== -1,
   });
   const licenceRow = options.licence;
   const about = createAboutPage({

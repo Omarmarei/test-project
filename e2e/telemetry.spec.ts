@@ -9,6 +9,7 @@ import { DIAG_STAND_IN_CODE, doc, startConfigServer } from './config-server';
 import { addM3uAndWatch, settled, startWatching, toSourceRow, trackErrors, typeInto } from './onboard';
 import { RemoteDriver } from './remote-driver';
 import { SETTINGS_FIRST, fromSettingsRow, settingsRow, toSettingsRow } from './settings-rows';
+import { HELP_TOPICS } from '../apps/tv/src/settings/help-text';
 
 /**
  * Telemetry in the app (RELAY step 33b1), against the stand-in API on the test's config server
@@ -772,11 +773,14 @@ for (const [locale, language] of [
       // "Help" (step 40c), first in the same section (step 96d): its support topic shows the same code, left to right.
       await fromSettingsRow(remote, 'report', 'help');
       await remote.go('OK', 'help/topics/0');
-      for (let i = 1; i <= 6; i += 1) await remote.go('DOWN', `help/topics/${i}`);
+      // Its place in the list: "Your licence" is above it only where Settings has its row.
+      const rows = Number(await page.locator('[data-testid=help] .settings__items').getAttribute('data-count'));
+      const support = HELP_TOPICS.indexOf('support') - (HELP_TOPICS.length - rows);
+      for (let i = 1; i <= support; i += 1) await remote.go('DOWN', `help/topics/${i}`);
       await remote.go('OK', 'help-topic/actions/0');
       await expect(page.getByTestId('help-code-value')).toHaveText(DIAG_STAND_IN_CODE);
       await expect(page.getByTestId('help-code-value')).toHaveAttribute('dir', 'ltr');
-      await remote.go('BACK', 'help/topics/6');
+      await remote.go('BACK', `help/topics/${support}`);
       await remote.go('BACK', settingsRow('help'));
       await fromSettingsRow(remote, 'help', 'report');
 

@@ -14,6 +14,7 @@ import { FR } from '../apps/tv/src/i18n/fr';
 import { ENGLISH } from '../apps/tv/src/i18n/english';
 import { arabicHelp } from '../apps/tv/src/i18n/help-ar';
 import { englishHelp } from '../apps/tv/src/i18n/help-en';
+import { helpNamesBy } from '../apps/tv/src/settings/help-text';
 import { spanishHelp } from '../apps/tv/src/i18n/help-es';
 import { frenchHelp } from '../apps/tv/src/i18n/help-fr';
 import { LEGAL_FACTS } from '../packages/protocol/src/legal-common';
@@ -416,7 +417,7 @@ test.describe('an Arabic TV (RELAY step 61d)', () => {
         ['es.js', spanishHelp],
       ] as const;
       for (const [file, help] of helps) {
-        const first = help({ sources: '', addPhone: '', connection: '', report: '' }).support.blocks[0]!;
+        const first = help(helpNamesBy(() => '')).support.blocks[0]!;
         const line = first.kind === 'p' ? first.text : '';
         expect(line.length, file).toBeGreaterThan(20);
         for (const [other] of helps) expect(readFileSync(path.join(copy, other), 'utf8').includes(line), `${line} in ${other}`).toBe(other === file);

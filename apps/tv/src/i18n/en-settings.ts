@@ -196,7 +196,10 @@ export const EN_SETTINGS = {
   'settings.connection': 'Check the connection',
   'settings.connectionHint': 'Is it the app or your provider?',
   'settings.help': 'Help',
-  'settings.helpHint': "Adding a source, error codes, the remote's keys and support",
+  'settings.helpHint': "What Lablo can do, the remote's keys, error codes and support",
+  // A help page in parts (step 96r1): beside "Close", the key that turns it.
+  'help.down': 'Press Down for more',
+  'help.up': 'Press Up to go back',
   // "About Lablo" (step 40d): the row; its pages' words are in packages/protocol/src/legal-en.ts (this file's, step 84e1).
   'settings.about': 'About Lablo',
   'settings.aboutHint': 'The version, the terms of use and the privacy policy',

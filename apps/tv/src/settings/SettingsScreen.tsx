@@ -996,7 +996,7 @@ export function SettingsScreen({ settings, i18n, binding, focus }: Props) {
       {settings.player !== null && focus.screen === PLAYER_ACCESS_SCREEN && <PlayerAccessPage i18n={i18n} binding={binding} page={settings.player} />}
       {settings.player !== null && focus.screen === APPEARANCE_SCREEN && <AppearancePage i18n={i18n} binding={binding} page={settings.player} />}
       {settings.connection !== null && focus.screen === CONNECTION_SCREEN && <ConnectionPage i18n={i18n} binding={binding} check={settings.connection} />}
-      {focus.screen === HELP_SCREEN && <HelpListPage i18n={i18n} binding={binding} />}
+      {focus.screen === HELP_SCREEN && <HelpListPage i18n={i18n} binding={binding} page={settings.help} />}
       {focus.screen === HELP_TOPIC_SCREEN && <HelpTopicPage i18n={i18n} binding={binding} page={settings.help} />}
       {focus.screen === ABOUT_SCREEN && <AboutListPage i18n={i18n} binding={binding} page={settings.about} />}
       {focus.screen === ABOUT_INFO_SCREEN && <AboutInfoPage i18n={i18n} binding={binding} page={settings.about} />}

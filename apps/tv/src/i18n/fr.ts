@@ -713,7 +713,9 @@ export const FR: Readonly<Record<MessageKey, string>> = {
   'settings.connection': 'Vérifier la connexion',
   'settings.connectionHint': "Est-ce l'application ou votre fournisseur?",
   'settings.help': 'Aide',
-  'settings.helpHint': "Ajouter une source, codes d'erreur, touches de la télécommande et soutien",
+  'settings.helpHint': "Ce que fait Lablo, touches de la télécommande, codes d'erreur et soutien",
+  'help.down': 'Appuyez sur Bas pour la suite',
+  'help.up': 'Appuyez sur Haut pour revenir',
 
   'settings.about': 'À propos de Lablo',
   'settings.section.channels': 'Chaînes',
