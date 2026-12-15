@@ -1,4 +1,4 @@
-# Lablo IPTV: relay leg 619 opening prompt (written 2026-12-15 by leg 618)
+# Lablo IPTV: relay leg 620 opening prompt (written 2026-12-15 by leg 619)
 
 You are the next leg of relay run `iptv-20261101-214120`.
 - Worktree: `D:/Claude Code PlayGround/IPTV-relay-20261101-214120` (`<wt>`). `<rd>` = `C:/Users/Omarm/.claude/relay/iptv-20261101-214120`.
@@ -6,28 +6,27 @@ You are the next leg of relay run `iptv-20261101-214120`.
 - Omar's waiting items: `D:/Claude Code PlayGround/Lablo-docs/omar-checklist.md`, section 2.
 
 ## Git state to expect
-- **PR #52 (96r) is open and armed** at `03e93c7a`; the repo is public until the watcher merges it. `python "C:/Users/Omarm/.claude/skills/relay/relay.py" pr --run iptv-20261101-214120` shows its state (still pending when this was written).
-- Two local commits are not pushed: leg 617's and leg 618's handovers.
-- **The tree is dirty on purpose: all of 96s is uncommitted**, because PR #52 was still open. About 37 files under `apps/tv/src` and `apps/web/src/phone`, two of them new: `apps/tv/src/settings/stepped-value.tsx` and `empty-page.tsx`. The same work is in `<rd>/96s.patch`.
-- Checked on it: `pnpm typecheck`, `pnpm lint:cached`, and the unit tests under `apps/tv/src/settings` and `apps/tv/src/lazy` (54 files). **Not run:** the whole `pnpm test`, any e2e, `build:tv`, the web tests. Nobody has looked at it in a browser yet, and the new behaviour has no tests of its own.
+- **PR #52 (96r) is open and armed** at `df899e79`; the repo is public until the watcher merges it. `python "C:/Users/Omarm/.claude/skills/relay/relay.py" pr --run iptv-20261101-214120` shows its state (still pending when this was written).
+  - Its first CI failed in `verify (unit)`: `en-licence.test.ts` pinned a list in the order Windows gives the files, and Linux gives another. The fix sorts the list; a copy of the test with the folders read backwards failed before it and passes after it. Every other job of that run was green.
+- One local commit is not pushed: leg 619's handover.
+- **The tree is dirty on purpose: all of 96s is uncommitted**, because PR #52 was still open. 50 files under `apps/tv/src`, `apps/web/src/phone`, `e2e` and `test`, three of them new: `apps/tv/src/settings/stepped-value.tsx`, `apps/tv/src/settings/empty-page.tsx`, `test/family-helper-words.test.ts`. The same work is in `<rd>/96s.patch`.
+- Checked on it: typecheck, lint, the unit tests under `settings`, `lazy` and `i18n` with the new `test/` file, `e2e/reminders-page.spec.ts` (2) and `e2e/player-settings.spec.ts` (3). **Not run:** the whole `pnpm test` since the new tests were added, `text-fit`, the other e2e specs, the phone tests, mutants, `build:tv`, the web tests, engines.
 
 ## Next
 1. **When the notice for PR #52 comes:**
-   - Merged: `git -C <wt> fetch`, merge `origin/main` into the branch, check that the repo is private, Vercel's status on the merge commit is green and https://lablo.net/v1/health answers 200. Then tick 96r3 and 96r in `RELAY.md` (grep `96r3`), with a progress row. It has no server change, so that is the whole live check. After that 96s can be committed as its parts pass.
-   - Failed: read the failed job's log, fix it alone (96s is not in that PR: set it aside with the patch if the fix needs a clean tree), scan, flip public, push, arm again with `--min-checks 20 --private-after --deploy-status --health-url https://lablo.net/v1/health`.
-2. **Finish 96s.** `RELAY.md` under `- [ ] 96s.` (line 1398 on) says what is built and lists what is left in order: unit tests, e2e, the remaining "Trusted phones" in docs and test comments, then the whole suite, mutants, `build:tv`, `verify:web`, engines and the PR. Spec: `docs/design/ux-pass.md` lines 792-832.
-   - Start by reading the diff (`git -C <wt> diff -- apps/tv/src/settings apps/tv/src/lazy apps/tv/src/main.tsx ':!*.test.ts'`).
-   - **Look first at these, they are unproven:**
-     - The lines under the header are one line, so `groups.intro` and `viewers.intro` may be cut in French or Spanish at Larger text. `e2e/text-fit.spec.ts` reports that as `cut`.
-     - Every value on the Player, Appearance, Accessibility, Prayer, Parental and Backup pages now keeps 64 px for its chevrons, so a long name beside it may wrap or spill.
-     - `nav.handle('GUIDE')` runs inside the page's own `onSelect` (`settings-state.ts`, the reminders page's `guide.open`). Only reading the code says this works, from the live list and from Home.
-     - `helpers-page.ts` reads the phones again each time another screen over it closes; a lazy file's loading screen may cause one extra read.
-3. Then 96t: a simpler Prayer times page (G5), `docs/design/ux-pass.md` from line 834.
+   - Merged: `git -C <wt> fetch`, merge `origin/main` into the branch, check that the repo is private, Vercel's status on the merge commit is green and https://lablo.net/v1/health answers 200. Then tick 96r3 and 96r in `RELAY.md` (grep `96r3`), with a progress row. It has no server change, so that is the whole live check. After that 96s can be committed.
+   - Failed: read the failed job's log, fix it alone (commit only the fix; 96s stays uncommitted), scan, flip public, push, arm again with `--min-checks 20 --private-after --deploy-status --health-url https://lablo.net/v1/health`.
+2. **Finish 96s.** `RELAY.md` under `- [ ] 96s.` (grep it) says what is built, what leg 619 tested and what is left, in order: the rest of the e2e, the remaining "Trusted phones", then the whole suite, mutants, `build:tv`, `verify:web`, engines and the PR. Spec: `docs/design/ux-pass.md` lines 792-832.
+   - **Unproven, look first:** the lines under the header are one line, so `groups.intro` and `viewers.intro` may be cut in French or Spanish at Larger text (`e2e/text-fit.spec.ts` reports `cut`); every value on the Player, Appearance, Accessibility, Prayer, Parental and Backup pages keeps 64 px for its chevrons, so a long name beside it may wrap or spill.
+   - The new phone test is `"Family helpers" with none` in `e2e/phone-remote-api.spec.ts` (project `tv-helpers` of `playwright.web.config.ts`, after `build:web`). It is the only check that the tip `helper-after-remote` is marked known, not shown, through main's own wiring. If it adds too much to its CI part, `test/ci-e2e-parts.test.ts` says so.
+   - Mutants worth having: `endsOf`'s two ends and a value not in the list, `switchEnds`, `stepOf`'s direction, the `granted` PIN on LEFT, `busy` on Backup's LEFT, `lead`'s conditions and focus on both pages, `left` and the read after "Phone remote", the zones emptied by a failed read, `there` in `afterClose`, the order of `nav.pop` and `GUIDE`.
+3. Then 96t: a simpler Prayer times page (G5), `docs/design/ux-pass.md` from line 834. Its page now has `prayerValueEnds`, which the new `alertAll` row needs too ("Mixed" is at neither end).
 
 ## Choices made in 96s that the spec left open
 - Backup's main switch steps with LEFT/RIGHT as its spec recommends, and "Off" still asks its question. "Usage reports", "Remind me", "Clean channel names" and the locked groups stay OK-only, with no chevrons.
 - With the pointer in use the back chevron is hidden, because a click is OK and OK only goes forward.
 - The tip "Let your phone help" is marked as known, not shown, when the remote closes back onto "Family helpers".
+- A read of the helpers that fails empties the page (its failure line, nothing to press), also when an earlier read had shown phones.
 
 ## Omar's press-these-keys (still to give him)
 - (96o) `git -C <wt> show 99546983:HANDOVER.md`, section "Omar's press-these-keys".
