@@ -1,36 +1,34 @@
-# Lablo IPTV: relay leg 626 opening prompt (written 2026-12-15 by leg 625)
+# Lablo IPTV: relay leg 627 opening prompt (written 2026-12-15 by leg 626)
 
 You are the next leg of relay run `iptv-20261101-214120`.
 - Worktree: `D:/Claude Code PlayGround/IPTV-relay-20261101-214120` (`<wt>`). `<rd>` = `C:/Users/Omarm/.claude/relay/iptv-20261101-214120`.
-- Branch: `relay/iptv-20261101-214120`. Repo `Omarmarei/test-project` (private now).
+- Branch: `relay/iptv-20261101-214120`. Repo `Omarmarei/test-project` (public while PR #55's CI runs; the watcher makes it private after).
 - Omar's waiting items: `D:/Claude Code PlayGround/Lablo-docs/omar-checklist.md`, section 2.
 
 ## Git state to expect
-- No PR is open. The tree is clean. Local commits not pushed: 96u1 (`adcaa6e3`), 96u2 (`ff33f117`), 96u3 (`cc4375d6` the polyfills, `b421163e` the feature), docs commits and this handover.
-- 96u1 to 96u3 ship together as one PR, from 96u4. Nothing holds that PR back any more except 96u4's own checks.
+- **PR #55 is open and armed** at `37b684c4`: all of 96u (a PIN for adult profiles), 13 commits. The tree is clean. Only this handover's commit is local; don't push it while the PR is open.
+- **When its notice arrives:**
+  - Merged: merge `origin/main` into the branch, check the repo is private, Vercel green and `https://lablo.net/v1/health` 200, then tick 96u (`RELAY.md` 1256) with the PR and merge commit, as 96t's "Merged and live" line does. It changes the TV app only, so there is nothing else to see live. Give Omar 96u's press-these-keys and the decision below.
+  - Failed: read the job's log, fix, scan, flip public, push, arm again (`--min-checks 20 --private-after --deploy-status --health-url https://lablo.net/v1/health`).
 
 ## Next
-1. **96u4: prove 96u and ship it.** `RELAY.md` 1252-1283 says what each part does. In this order:
-   - **The mutant list first**, then the run (the pattern: `<rd>/mutants-96t.py`). For 96u3, at least:
-     - `query-service.ts`: `setPin` without `proven`; `editProfile`'s `proven !== true` dropped; `playable` always true, always false, its login half, its catalog half; leaving a kids viewer made to depend on `playable`.
-     - `who.ts`: when `loadCheck` is offered (no PIN, the switch off, `chosen`); `choose` opened before the match; `setPin` without `true`; `changedPin`; the focus after it; the `to.kind === 'kids'` half of the stored tile's shortcut.
-     - `WhoApp.tsx` (the button, the line, the loading phase), `PinCheckStart.tsx` (`start`, the pairing screen), `bundle.ts` (each of the two new exclusions).
-     - 96u1 and 96u2: their tests are named in `RELAY.md` 1254-1268.
-   - `pnpm verify:engines --self-test` (Docker): the polyfill list changed, so it must run locally.
-   - `docs/architecture.md` "Built in step 96u", after line 1213's "Built in step 96t".
-   - The PR: the secrets scan (range form), public, `gh pr create`, then arm with `--min-checks 20 --private-after --deploy-status --health-url https://lablo.net/v1/health`.
-2. **96v** (a kids profile in one flow, "+ Add" on Who's watching): `docs/design/ux-pass.md` 861-915. Two things 96u3 changed for it: the picker's root now has a second zone (`WHO_FORGOT`) under the tiles, and the worker refuses a `viewer` edit from a kids session, so "+ Add" from there needs the PIN and an adult's session, or a `proven` of its own.
+1. **96v** (a kids profile in one flow, "+ Add" on Who's watching; F1 and F4): `docs/design/ux-pass.md` 861-915, `RELAY.md` 1282. Keep it uncommitted until PR #55 is merged. What 96u changed for it:
+   - The picker's root has a second zone, `WHO_FORGOT`, under the tiles (`apps/tv/src/startup/who.ts`, `zones` and `loadCheck`; drawn by `WhoTilesForgot` in `WhoApp.tsx`).
+   - The worker refuses a `viewer` edit from a kids session (`query-service.ts`, `editProfile`'s `KIDS_EDITS` line). So "+ Add" from the picker needs the PIN and an adult's session, or a `proven` of its own. Only `setPin` takes `proven` now, and a test pins that no handler lets an edit say it (`query-kids.test.ts`, "keeps a new PIN once the login check proved an adult").
+   - The first kids profile turns the start's question on for every adult (`asksAtStart`), so the flow's end is the moment to say it; Profiles' line `viewers.introPin` already does.
+   - Profiles' start again on one ↔ several goes to `?chosen=1` (`chosenUrl`), so the adult who just made the profile isn't asked.
+2. Then 96w to 96z, `RELAY.md` 1283-1286.
 
-## What 96u3 checked, and what it didn't
-- Green: the whole `pnpm test` (622 files), typecheck, lint, `build:tv`, and e2e who, who-switch, viewers-page, parental-login, parental-phone, parental-settings, parental-first-pin, kids (36 tests).
-- Not run: mutants, `verify:engines`, `text-fit.spec.ts` (the new screens have their own fit check at Larger text in en and ar; French and Spanish `pinCheck.noneStart` were not drawn), any TV.
-- Not walked end to end: the phone's match at the picker (only that its screen opens and Back returns), and a pick among several sources there. Both are the same `createPinCheck` that `parental-phone.spec.ts` and `parental-login.spec.ts` walk in Settings.
+## What leg 626 checked, and what it didn't
+- Green: `verify:engines --self-test` (44 runs), lint, typecheck, the whole `pnpm test` (622 files), e2e who, who-switch, viewers-page, parental-settings, kids (24), parental-login, `sync-tvs-api` 81g4. Mutants 126 of 126 (`<rd>/mutants-96u.py`).
+- Not run: `text-fit.spec.ts`, any TV. French and Spanish `pinCheck.noneStart` were not drawn.
+- No test: main's retry every 3 s when startup.js isn't loaded and the worker fails too.
 
-## A decision 96u3 made (tell Omar when it ships)
+## A decision in 96u (tell Omar when it ships)
 - While nothing on the TV can play (no source with its login or link, and no stored channels), an adult's start asks no PIN, as before 96u. Without that, a parent who forgot the PIN and whose backup has no logins could never get back in. Choosing a new PIN freely there was refused, because it would sync to the home's other TVs.
 
-## Sizes (Tizen, with 96u3)
-- main.js 489.6 of 500 KB; settings.js 192.7 of 200 KB (past about 195 KB, plan a split); startup.js 28.8; the query worker 148.7 of 150 KB; the sync worker was 154.4 of 160 KB before the polyfills left (not read again).
+## Sizes (Tizen)
+- main.js 489.6 of 500 KB; settings.js 192.7 of 200 KB (past about 195 KB, plan a split); startup.js 28.8; the query worker 148.7 of 150 KB.
 
 ## Omar's press-these-keys (still to give him)
 - **(96u, once it ships)** `pnpm dev`, a home with two profiles, one of them kids, and a PIN:
