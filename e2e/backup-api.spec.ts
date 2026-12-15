@@ -332,7 +332,9 @@ for (const language of ['en', 'ar'] as const) {
       expect(plain).not.toBeNull();
       const opened = readBackupPlain(plain!) as Doc | null;
       const stored = await storedDoc(page);
-      expect(opened).toEqual(stored);
+      // (All of it but the recent searches, step 96p3: they stay on the TV.)
+      expect(stored?.searches).toEqual(language === 'en' ? ['Searched on this TV'] : undefined);
+      expect(opened).toEqual({ ...stored, searches: undefined });
       // Sealed, not only compressed (a gzip stream hides its text from a byte search too): the
       // ciphertext reads as no gzip, and another device's key doesn't open it.
       expect(readBackupPlain(fromBase64Url(envelope!.ct)!)).toBeNull();
