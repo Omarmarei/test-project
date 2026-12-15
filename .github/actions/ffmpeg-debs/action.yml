@@ -20,10 +20,15 @@ description: >-
 runs:
   using: composite
   steps:
+    # apt-get update fails on any source that errors: on 2026-12-15 the runner's Microsoft source
+    # answered 403 and failed the `media` job (PR #57; the Playwright action, step 95g, met the same).
+    # Nothing here installs from it, so its list files go first.
     - name: Plan ffmpeg's packages
       id: plan
       shell: bash
       run: |
+        # (`|| true`: the step runs under `-e -o pipefail`, and grep fails when it finds none.)
+        { grep -l -s packages.microsoft.com /etc/apt/sources.list.d/* || true; } | while read -r list; do echo "dropping $list"; sudo rm -f "$list"; done
         sudo apt-get update
         sudo apt-get install --print-uris -qq --no-install-recommends ffmpeg fonts-dejavu-core | awk '{ print $2, $3, $4 }' | sort > "$RUNNER_TEMP/ffmpeg-debs.txt"
         echo "Packages apt would fetch: $(wc -l < "$RUNNER_TEMP/ffmpeg-debs.txt")"
