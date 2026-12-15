@@ -1,38 +1,34 @@
-# Lablo IPTV: relay leg 612 opening prompt (written 2026-12-15 by leg 611)
+# Lablo IPTV: relay leg 613 opening prompt (written 2026-12-15 by leg 612)
 
 You are the next leg of relay run `iptv-20261101-214120`.
 - Worktree: `D:/Claude Code PlayGround/IPTV-relay-20261101-214120` (`<wt>`). `<rd>` = `C:/Users/Omarm/.claude/relay/iptv-20261101-214120`.
-- Branch: `relay/iptv-20261101-214120`. Repo `Omarmarei/test-project`: **public only while PR #50's CI runs**; the watcher makes it private after.
+- Branch: `relay/iptv-20261101-214120`. Repo `Omarmarei/test-project`: private now.
 - Omar's waiting items: `D:/Claude Code PlayGround/Lablo-docs/omar-checklist.md`, section 2.
 
 ## Git state to expect
-- Clean tree. **PR #50 is open and armed at `9e316da3`** (step 96p: W6, W7, W8; `--min-checks 20 --private-after --deploy-status --health-url https://lablo.net/v1/health`). No migration, no server change.
-- One local commit after it, **not pushed**: this handover's. Until #50 merges, later work stays uncommitted and nothing is pushed.
+- Clean tree, **no open PR**. PR #50 (96p) merged as `f02afebf` and checked live; `origin/main` is merged into the branch (`553d2fe2`).
+- Local commits not pushed (they go out with 96q's PR): leg 611's handover, `586fb9df` (96q1), the merge, `0a46d42d` (plan), this handover's.
 
 ## Next
-1. **PR #50's notice** (`relay.py pr --run iptv-20261101-214120` shows the state).
-   - **Merged:** `git -C <wt> fetch origin`, merge `origin/main` into the branch, check the repo is private and `https://lablo.net/v1/health` is 200, then tick 96p4 and 96p in `<wt>/RELAY.md` (line 1370; 96p is its parent) with a log row. The TV app has no deploy stage before the store submission: say so.
-   - **Failed:** read the failed job's log, fix, scan (`env -C <wt> node .github/scripts/secrets-scan.mjs origin/relay/iptv-20261101-214120..HEAD`), flip public in its own call, push, arm again with the same flags.
-2. **96q** (`RELAY.md` line 1372): L6, Home's "Get more from Lablo" shelf, and L7, "Follow" on a programme's details. Spec: `<wt>/docs/design/ux-pass.md` lines 683-707, and line 92 (L6's default: the Prayer times tile only on Arabic or Gulf TVs). First check with `git log` that none of it exists, then split it into parts in the plan as 96p was. **Budgets are tight:** main.js (Tizen) 491.5 of 500 KB, the query worker 153,328 of 153,600 bytes (272 left). Plan for a lazy file, or for no query-worker code, before building.
+1. **96q2, "Follow" on a programme's details** (`<wt>/RELAY.md`: grep `96q2`; its line holds the design, the files and every pin to move). Read: `apps/tv/src/guide/programme-details.ts` 44-211, `apps/tv/src/guide/ProgrammeDialog.tsx` 10-22 and 60-80 and 140-155, `apps/tv/src/home/home-state.ts` (grep `createDetails`, `HomeComing`), `apps/tv/src/main.tsx` (grep `createGuide(`, `coming: { list`). Already built in 96q1: `settings.follows.openAdd(title)` and `titleFollow(title)`. So main only needs the label's state and the callback.
+2. **96q3, the checks and the PR** (grep `96q3`). 96q1's text-fit, themes, kids, the prayer tile's walk, the Arabic and light-theme screenshots, engines and mutants are **not done yet**; only `home.spec.ts` ran in e2e. PR flags: `--min-checks 20 --private-after --deploy-status --health-url https://lablo.net/v1/health`.
+3. **Budgets:** main.js (Tizen) 494.8 of 500 KB, the query worker 272 bytes left. Before 96r, move something out of main.js (a lazy file), or the next parts won't fit.
 
 ## Omar's press-these-keys (still to give him)
 - (96o) `git -C <wt> show 99546983:HANDOVER.md`, section "Omar's press-these-keys".
-- (96p1) `pnpm mock` + `pnpm dev`: header › Home; UP from the first shelf: the live header's buttons, with "Live TV" where "Home" was. RIGHT to the gear, OK: Settings; Back: Home, on the gear. DOWN: the first shelf. Green on Home: the guide. In Arabic the buttons run from the right.
-- (96p2) header › Search, "All", type `lablo test`: the channel tiles show their numbers in the corner (the two "Lablo Test 1 SMPTE" are 1 and 12) and the programme on now under the name. Settings › Larger text: "Lablo Sports T… HD" keeps its HD.
-- (96p3) Search, type `lablo`, open a tile, Back until the live screen, open Search again: "Recent searches" lists `lablo`; OK on it searches it. Empty the field: the list is back; its last row clears it.
+- (96p) `git -C <wt> show a4b57a11:HANDOVER.md`, the same section.
+- (96q1) `pnpm mock` + `pnpm dev`: header › Home, DOWN to the last row, "Get more from Lablo". OK on "Follow a team or a show": My teams' add form; Back twice: Home, on the same tile. On the last tile, "Hide this row": the row goes, the focus on the row above, and it stays gone after Ctrl+R. With `?locale=ar-SA` the second tile is prayer times: OK shows the offer's card.
 
 ## Checks for Omar (TV)
 - W1 and W9 on both TVs: a catch-up channel's live timeline (OK/LEFT/RIGHT, the key strip above the bar), and "behind live"/"Go live" at the live end in Arabic.
 
 ## Open items for Omar
-- UX pass questions 1-9 are open (§2); legs build option (a). W8 follows the spec's default (ux-pass.md:88): searches stay on this TV, per profile, never backed up or synced.
+- UX pass questions 1-9 are open (§2); legs build option (a), and L6 follows its default (the prayer tile only on Arabic or Gulf TVs).
 - `PaymentStart` rows; counsel lines; Samsung refunds; Paymentwall's `PAID_AMOUNT`; CI's 53 test rows; `ADMIN_SEAL_KEYS`; 94a's setup (his first sign-in on joudy.lablo.net).
-- `LABLO_ALERT_NTFY_URL` is set on the site's Vercel project (seen in the daily run's `counts.env`); whether the admin project has it was not checked.
-- Native reviews (step 46) in ar/fr/es: leg 607's list, plus `search.recent` and `search.recentClear` (ar: "عمليات البحث الأخيرة", "مسح عمليات البحث الأخيرة").
+- `LABLO_ALERT_NTFY_URL`: whether the admin Vercel project has it was not checked.
+- Native reviews (step 46) in ar/fr/es: leg 607's list, `search.recent`, `search.recentClear`, and now `home.more`, `home.moreFollow`, `home.morePrayer`, `home.morePhone`, `home.moreViewers`, `home.moreHide`, `home.comingLine`.
 - At the first paid sale: Vercel Pro, Workers Paid, Neon Launch. Legs are capped at 700.
 
 ## Done this leg
-- 96p3 (recent searches) finished and committed; 94f6's live check passed on production (daily run ok at 06:07 UTC), so **94f is done**; 96p4's checks, the Chromium 68 self-test and 58 mutants are green.
-- The 3 riskiest changes in PR #50: `viewers.ts` reads and writes the optional lists in one loop (every viewer switch uses it); `backupDoc` leaves the recent searches out of what is sent; Home has a new focus zone above its shelves.
-- The background security review of `c4ef3f45` did not complete (HTTP 429; `C:/Users/Omarm/.claude/security/log.txt`).
-- This leg's gotchas are in memory ("Leg 611" in the data-layer, parser-test, old-engine-walk and UI-test notes).
+- 96p merged, checked live and ticked. 96q split into three; 96q1 (Home's last shelf) built: lint, typecheck, whole `pnpm test`, `build:tv` and `home.spec.ts` green.
+- This leg's gotchas are in memory ("Leg 612" in the UI-test note and the git-mv note).
