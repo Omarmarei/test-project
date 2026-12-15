@@ -10,6 +10,7 @@ import { createDb } from '../src/server/db';
 import { devMail, devMailRefuse } from '../src/server/dev-mail';
 import type { Mail, MailSender, MailSetup } from '../src/server/mail';
 import { createMailSetup, mailSetup, MemoryMailSender, OUTBOX_MAX, resetMailSetup } from '../src/server/mail';
+import { MAIL_DAY_CAP } from '../src/server/mail-meter';
 import { MemoryRateLimiter } from '../src/server/rate-limit';
 import { resetServices } from '../src/server/services';
 import type { SubscribeDeps } from '../src/server/subscribe';
@@ -25,6 +26,7 @@ import {
   stopTokenId,
   SUBSCRIBE_BODY_MAX_BYTES,
   SUBSCRIBE_CONFIRM_MS,
+  SUBSCRIBE_DAY_MAX,
   SUBSCRIBE_LIMITS,
   subscribeRequestSchema,
   subscribeRoute,
@@ -63,8 +65,8 @@ function deps(changes: Partial<SubscribeDeps> = {}): SubscribeDeps {
   return { db: () => client, limiter, rateSecret: 'r'.repeat(32), mail: setup(), now: () => clock, random, ...changes };
 }
 
-function request(path: string, content: unknown, options: { readonly ip?: string; readonly type?: string } = {}): Request {
-  const headers = { 'x-forwarded-for': options.ip ?? '203.0.113.1', 'content-type': options.type ?? 'application/json' };
+function request(path: string, content: unknown, options: { readonly ip?: string; readonly type?: string; readonly headers?: Readonly<Record<string, string>> } = {}): Request {
+  const headers = { 'x-forwarded-for': options.ip ?? '203.0.113.1', 'content-type': options.type ?? 'application/json', ...options.headers };
   const body = typeof content === 'string' ? content : JSON.stringify(content);
   return new Request(`http://localhost:3100${path}`, { method: 'POST', headers, body });
 }
@@ -314,6 +316,36 @@ describe('POST /v1/subscribe', () => {
     expect(sender.sentTo('late@example.com')).toHaveLength(0);
     // Another caller still gets through.
     expect((await signUp('late@example.com', 'en', { ip: '203.0.113.2' })).status).toBe(202);
+  });
+
+  it('counts the addresses of one IPv6 line as one caller (step 98d1)', async () => {
+    const { limit } = SUBSCRIBE_LIMITS.post.rule;
+    for (let i = 0; i < limit; i++) expect((await signUp(`viewer${i}@example.com`, 'en', { ip: `2001:db8:77:1::${i + 1}` })).status).toBe(202);
+    expect((await signUp('late@example.com', 'en', { ip: '2001:db8:77:1:ffff::1' })).status).toBe(429);
+    expect((await signUp('late@example.com', 'en', { ip: '2001:db8:77:2::1' })).status).toBe(202);
+  });
+
+  it('takes so many sign-ups a day from all callers, and then answers every address alike (step 98d1)', async () => {
+    const ip = (i: number): string => `198.51.100.${i}`;
+    await signUp('listed@example.com', 'en', { ip: ip(250) });
+    expect((await confirm(tokenIn(linksOf(lastMail('listed@example.com')).confirm))).status).toBe(200);
+    for (let i = 1; i < SUBSCRIBE_DAY_MAX; i++) expect((await signUp(`viewer${i}@example.com`, 'en', { ip: ip(i) })).status).toBe(202);
+    const [unknown, listed] = [await signUp('late@example.com', 'en', { ip: ip(251) }), await signUp('listed@example.com', 'en', { ip: ip(252) })];
+    expect(unknown).toStrictEqual({ status: 429, body: { error: 'rate_limited' }, ...SAME_ORIGIN, retryAfter: unknown.retryAfter });
+    expect(listed).toStrictEqual(unknown);
+    expect(sender.sentTo('late@example.com')).toHaveLength(0);
+    // What is left of the provider's day is for the mails of buyers.
+    expect(MAIL_DAY_CAP - SUBSCRIBE_DAY_MAX).toBeGreaterThanOrEqual(60);
+    clock += 24 * HOUR;
+    expect((await signUp('late@example.com', 'en', { ip: ip(251) })).status).toBe(202);
+  });
+
+  it('takes a sign-up from our own pages only (step 98d1)', async () => {
+    const body = { email: 'viewer@example.com', lang: 'en' };
+    const post = (headers: Record<string, string>): Promise<Answer> => answer(postSubscribe(deps(), request('/v1/subscribe', body, { headers })));
+    expect(await post({ 'sec-fetch-site': 'cross-site', 'content-type': 'text/plain' })).toStrictEqual({ status: 403, body: { error: 'other_site' }, ...SAME_ORIGIN });
+    expect(sender.sentTo('viewer@example.com')).toHaveLength(0);
+    expect((await post({ 'sec-fetch-site': 'same-origin' })).status).toBe(202);
   });
 
   it('limits confirmation mails per address a day, still answering 202', async () => {

@@ -6,6 +6,7 @@ import {
   HEALTH_TIMEOUT_MS,
   health,
   SERVICES_CHECK_REUSE_MS,
+  databaseCheck,
   servicesCheck,
   type HealthProbe,
   type ServicesStatus,
@@ -276,6 +277,29 @@ describe('servicesCheck', () => {
     await status();
     await status();
     expect(p.counts).toStrictEqual({ blobs: 2, limiter: 2 });
+  });
+});
+
+describe('databaseCheck (step 98d1)', () => {
+  it('asks the database once for every caller of 10 s, then again', async () => {
+    let now = 1_000_000;
+    let asks = 0;
+    let answer = up;
+    const status = databaseCheck(() => ({ ping: () => (asks++, answer.ping()) }), { now: () => now });
+    expect(await Promise.all(Array.from({ length: 200 }, () => status()))).toStrictEqual(Array.from({ length: 200 }, () => 'up'));
+    answer = failing(new Error('x'));
+    now += SERVICES_CHECK_REUSE_MS - 1;
+    expect([await status(), asks]).toStrictEqual(['up', 1]);
+    now += 1;
+    expect([await status(), asks]).toStrictEqual(['down', 2]);
+  });
+
+  it('is down when the probe cannot be made (no DATABASE_URL)', async () => {
+    expect(
+      await databaseCheck(() => {
+        throw new Error('DATABASE_URL is not set');
+      })(),
+    ).toBe('down');
   });
 });
 

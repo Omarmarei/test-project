@@ -19,7 +19,7 @@ import { resetServices } from '../src/server/services';
 import type { PriceBookDeps } from '../src/server/price-book';
 import { homeSaleOn, PRICE_BOOK_CACHE_MS, priceBook, resetPriceBook } from '../src/server/price-book';
 import type { SaleDeps, SalePrices } from '../src/server/sale';
-import { createOrder, ORDER_BODY_MAX_BYTES, ORDER_UNPAID_KEPT_MS, orderState, qrUpgradable, resetSalePrices, saleModel, saleRoute, salePricesFrom } from '../src/server/sale';
+import { createOrder, ORDER_BODY_MAX_BYTES, ORDER_UNPAID_KEPT_MS, orderState, qrReadAllowed, qrUpgradable, SALE_LIMITS, resetSalePrices, saleModel, saleRoute, salePricesFrom } from '../src/server/sale';
 import type { PaymentwallSetup } from '../src/server/stores/paymentwall';
 import { resetPaymentwallSetup, widgetSignature } from '../src/server/stores/paymentwall';
 import { storeRefHash } from '../src/server/stores/products';
@@ -194,6 +194,22 @@ beforeEach(async () => {
 afterEach(() => vi.restoreAllMocks());
 
 describe('an order (POST /v1/licence/order)', () => {
+  it('is taken from our own pages only, before anything is counted or written (step 98d1)', async () => {
+    const other = orderRequest({ product: 'home', lang: 'en' }, 'US');
+    other.headers.set('sec-fetch-site', 'cross-site');
+    const refusing = saleDeps({
+      limiter: {
+        limit: () => Promise.reject(new Error('asked')),
+        ping: () => Promise.resolve(),
+      },
+    });
+    const refused = await createOrder(refusing, other);
+    expect([refused.status, await refused.json()]).toStrictEqual([403, { error: 'other_site' }]);
+    const own = orderRequest({ product: 'home', lang: 'en' }, 'US');
+    own.headers.set('sec-fetch-site', 'same-origin');
+    expect((await createOrder(saleDeps(), own)).status).toBe(201);
+  });
+
   it('makes an order and its code, kept as its hash, and answers the signed widget URL', async () => {
     const response = await order({ product: 'home', lang: 'en' });
     expect(response.status).toBe(201);
@@ -580,6 +596,22 @@ describe('a TV’s QR (POST /v1/licence/order with a household, step 78w4a)', ()
     // Years later it still covers that TV.
     clock += 3 * 365 * DAY;
     expect((await states([tv]))[0]).toStrictEqual({ state: 'licensed', kind: 'one', code: { kind: 'one', ones: 1 } });
+  });
+});
+
+describe('the household read of a buy page (step 98d1)', () => {
+  it('is allowed so many times per caller, and not without the services', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const from = (address: string): Headers => new Headers({ 'x-forwarded-for': address });
+    const { limit } = SALE_LIMITS.qr.rule;
+    for (let i = 0; i < limit; i++) expect(await qrReadAllowed(from('203.0.113.61'), () => saleDeps())).toBe(true);
+    expect(await qrReadAllowed(from('203.0.113.61'), () => saleDeps())).toBe(false);
+    expect(await qrReadAllowed(from('203.0.113.62'), () => saleDeps())).toBe(true);
+    expect(
+      await qrReadAllowed(from('203.0.113.63'), () => {
+        throw new Error('on Vercel the services need more');
+      }),
+    ).toBe(false);
   });
 });
 

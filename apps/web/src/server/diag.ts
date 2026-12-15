@@ -20,7 +20,7 @@ import { DIAG_BODY_MAX_BYTES, diagRequestSchema, scrubText } from '@lablo/protoc
 import type { Prisma, PrismaClient } from '../generated/prisma/client';
 import { db } from './db';
 import { errorKind } from './health';
-import { apiError, clientIp, json, readBody, TV_CORS } from './http';
+import { apiError, callerKey, json, readBody, TV_CORS } from './http';
 import { CROCKFORD } from './pair';
 import type { RateLimiter, RateRule } from './rate-limit';
 import { rateKey, retryAfterSeconds } from './rate-limit';
@@ -78,7 +78,7 @@ export async function sweepDiag(deps: Pick<DiagDeps, 'db'>, now: number, max: nu
 
 /** `POST /v1/diag`: the report kept under a new code, which the answer gives. */
 export async function postDiag(deps: DiagDeps, request: Request): Promise<Response> {
-  const decision = await deps.limiter.limit(rateKey(DIAG_LIMIT.scope, clientIp(request.headers), deps.rateSecret), DIAG_LIMIT.rule);
+  const decision = await deps.limiter.limit(rateKey(DIAG_LIMIT.scope, callerKey(request.headers), deps.rateSecret), DIAG_LIMIT.rule);
   if (!decision.ok) return apiError(429, 'rate_limited', { ...TV_CORS, 'retry-after': retryAfterSeconds(decision) });
   const body = await readBody(request, DIAG_BODY_MAX_BYTES, diagRequestSchema, TV_CORS);
   if (!body.ok) return body.response;

@@ -21,7 +21,7 @@ import { REMOTE_CODE_TTL_MS, remoteCodeRequestSchema } from '@lablo/protocol/rel
 import type { PrismaClient } from '../generated/prisma/client';
 import { db } from './db';
 import { errorKind } from './health';
-import { apiError, clientIp, json, readBody, TV_CORS } from './http';
+import { apiError, callerKey, json, readBody, TV_CORS } from './http';
 import { codeHash, newPairCode, PAIR_CREATE_ATTEMPTS, PAIR_SMALL_BODY_BYTES } from './pair';
 import type { RateLimiter, RateRule } from './rate-limit';
 import { rateKey, retryAfterSeconds } from './rate-limit';
@@ -52,7 +52,7 @@ function isUniqueClash(error: unknown): boolean {
 /** Counts the request against the caller's limit: null to go ahead, else the 429 answer. */
 async function limited(deps: RemoteCodeDeps, request: Request, which: keyof typeof REMOTE_LIMITS, headers?: Readonly<Record<string, string>>): Promise<Response | null> {
   const { scope, rule } = REMOTE_LIMITS[which];
-  const decision = await deps.limiter.limit(rateKey(scope, clientIp(request.headers), deps.rateSecret), rule);
+  const decision = await deps.limiter.limit(rateKey(scope, callerKey(request.headers), deps.rateSecret), rule);
   return decision.ok ? null : apiError(429, 'rate_limited', { ...headers, 'retry-after': retryAfterSeconds(decision) });
 }
 

@@ -206,3 +206,48 @@ describe('scrubText over random text', () => {
     fc.assert(fc.property(fc.string({ maxLength: 6000 }), (text) => scrubText(text).length <= SCRUB_MAX_CHARS));
   });
 });
+
+/** Each rule written as one pattern: what the scrubber's answers are held to. */
+function byPatterns(text: string): string {
+  const url = /(blob:)?[A-Za-z][A-Za-z0-9+.-]*:\/\/[^\s"'`<>()[\]{}]*/g;
+  const email = /[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)*/g;
+  const ipv4 = /\d{1,3}(\.\d{1,3}){3}(:\d{1,5})?/g;
+  const ipv6 = /\[?(([0-9A-Fa-f]{1,4}:){7}[0-9A-Fa-f]{1,4}|[0-9A-Fa-f:]*::[0-9A-Fa-f:]*)(%[A-Za-z0-9]+)?\]?(:\d{1,5})?/g;
+  const host = /([A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?\.)+([A-Za-z]{2,24})(?![A-Za-z0-9-])/g;
+  return text
+    .replace(url, '[url]')
+    .replace(email, '[email]')
+    .replace(ipv4, '[ip]')
+    .replace(ipv6, '[ip]')
+    .replace(host, (name: string, _label: string, tld: string) => (isTld(tld) && /[A-Za-z]/.test(name.slice(0, name.length - tld.length)) ? '[host]' : name));
+}
+
+describe('scrubText reads its text once (step 98d1)', () => {
+  const piece = fc.oneof(
+    { weight: 6, arbitrary: fc.constantFrom('a', 'b1', '9', '.', '-', ':', '@', '::', '://', 'blob:', 'http', 'com', 'tv', 'js', 'xyzw', '[', ']', '%', ' ', '/', '+', '_', '1.2.3.4', 'a:b:c:d:1:2:3:4') },
+    { weight: 1, arbitrary: fc.constantFrom('x'.repeat(62), 'y'.repeat(63), 'z'.repeat(64), `-${'w'.repeat(70)}`) },
+  );
+
+  it('answers as the pattern of each rule does, over text made of their marks', () => {
+    const text = fc.array(piece, { maxLength: 24 }).map((parts) => parts.join(''));
+    fc.assert(
+      fc.property(text, (t) => scrubText(t) === byPatterns(t)),
+      { numRuns: 20_000 },
+    );
+  });
+
+  it('takes the longest stack of one long run in a few milliseconds, whatever the run is made of', () => {
+    const runs = ['a.', `${'a'.repeat(62)}.`, 'a', 'x-', 'a:', 'a%', '1.', '"key":"', '/live/a/', 'a://"', 'a@', '::'];
+    for (const run of runs) {
+      const text = run.repeat(Math.ceil(SCRUB_MAX_CHARS / run.length)).slice(0, SCRUB_MAX_CHARS - 2) + ' 1';
+      // 20 of them, the best of three rounds: a few milliseconds here, so the cap leaves room for a slow machine.
+      let best = Infinity;
+      for (let round = 0; round < 3; round++) {
+        const from = performance.now();
+        for (let i = 0; i < 20; i++) scrubText(text);
+        best = Math.min(best, performance.now() - from);
+      }
+      expect(best, `the run of ${run.slice(0, 8)}`).toBeLessThan(120);
+    }
+  });
+});

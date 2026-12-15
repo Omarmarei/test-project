@@ -29,7 +29,7 @@ import { t } from '../phone/catalog';
 import type { Lang } from '../phone/lang';
 import { db } from './db';
 import { errorKind } from './health';
-import { apiError, clientIp, json } from './http';
+import { apiError, callerKey, json } from './http';
 import type { Mail, MailSetup } from './mail';
 import { mailSetup } from './mail';
 import { BUYER_STOP, recipientHash, signedId, signedIdOf } from './mail-token';
@@ -366,7 +366,7 @@ const tokenOf = (request: Request): string => new URL(request.url).searchParams.
 /** `POST /v1/buyer/stop?t=`: `{ status: 'stopped' }`; 404 for a token that isn't signed or whose row is gone. */
 export async function postBuyerStop(deps: BuyerMailDeps, request: Request): Promise<Response> {
   const { stop } = BUYER_MAIL_LIMITS;
-  const decision = await deps.limiter.limit(rateKey(stop.scope, clientIp(request.headers), deps.rateSecret), stop.rule);
+  const decision = await deps.limiter.limit(rateKey(stop.scope, callerKey(request.headers), deps.rateSecret), stop.rule);
   if (!decision.ok) return apiError(429, 'rate_limited', { 'retry-after': retryAfterSeconds(decision) });
   const id = buyerStopTokenId(tokenOf(request), deps.mail.secret);
   if (id === null) return apiError(404, 'not_found');

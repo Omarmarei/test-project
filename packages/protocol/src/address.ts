@@ -1,6 +1,6 @@
 /**
- * The key the relay's per-address limits count a request under (ADR-017, RELAY step 77e), from
- * Cloudflare's `cf-connecting-ip`:
+ * The group a server's per-address limits count an address under: the relay's (ADR-017, RELAY step
+ * 77e, from Cloudflare's `cf-connecting-ip`) and the website's (step 98d1, `callerKey` in http.ts):
  *
  * - an IPv4 address, as it came;
  * - an IPv6 address, by its /64 (`2001:db8:77:1::/64`): a device sets the last 64 bits itself and
@@ -9,7 +9,8 @@
  * - an IPv4-mapped IPv6 address (`::ffff:203.0.113.9`), as its IPv4 address;
  * - no address, `unknown`; text that is no address (only a local client can send it), as it came.
  *
- * The key is only the counter's: nothing keeps or logs it.
+ * The group is only the counter's: nothing keeps or logs it. No import, and not in the index
+ * (`@lablo/protocol/address`).
  */
 
 export const UNKNOWN_ADDRESS = 'unknown';
@@ -48,7 +49,7 @@ function hextets(text: string): number[] | null {
   return [...head, ...zeros, ...tail].map((group) => parseInt(group, 16));
 }
 
-export function rateKey(address: string | null): string {
+export function addressGroup(address: string | null): string {
   if (address === null || address === '') return UNKNOWN_ADDRESS;
   const groups = hextets(address);
   // IPv4 (two groups at most, never eight), or text that is no address: as it came.

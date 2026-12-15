@@ -198,6 +198,8 @@ test('the landing page: the faces load under its own policy, unchanged; the icon
   const iconHref = await page.locator('link[rel=icon]').getAttribute('href');
   const icon = await request.get(iconHref!);
   expect([icon.status(), icon.headers()['content-type']]).toEqual([200, 'image/svg+xml']);
+  // No page uses next/image: its route answers nothing (step 98d1).
+  expect((await request.get(`/_next/image?url=${encodeURIComponent(iconHref!)}&w=64&q=75`)).status()).toBe(404);
   expect(await icon.text()).toBe(markSvg(ICON_LOOK));
 
   // The Apple icon and the share image: PNGs of their size (the IHDR's width and height); the share image's address on the site's own.

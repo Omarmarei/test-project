@@ -266,8 +266,8 @@ describe('the pairing constants', () => {
     expect(PAIR_LIMITS).toStrictEqual({
       create: { scope: 'pair-new', rule: { limit: 20, windowMs: 600_000 } },
       code: { scope: 'pair-code', rule: { limit: 30, windowMs: 600_000 } },
-      phone: { scope: 'pair-phone', rule: { limit: 400, windowMs: 600_000 } },
-      tv: { scope: 'pair-tv', rule: { limit: 400, windowMs: 600_000 } },
+      phone: { scope: 'pair-phone', rule: { limit: 400, windowMs: 600_000, counted: 'here' } },
+      tv: { scope: 'pair-tv', rule: { limit: 400, windowMs: 600_000, counted: 'here' } },
     });
   });
 

@@ -18,7 +18,7 @@ import { readTelemetryEvents, scrubText, TELEMETRY_BODY_MAX_BYTES, telemetryBatc
 import type { Prisma, PrismaClient } from '../generated/prisma/client';
 import { db } from './db';
 import { errorKind } from './health';
-import { apiError, clientIp, json, readBody, TV_CORS } from './http';
+import { apiError, callerKey, json, readBody, TV_CORS } from './http';
 import type { RateLimiter, RateRule } from './rate-limit';
 import { rateKey, retryAfterSeconds } from './rate-limit';
 import { services } from './services';
@@ -30,9 +30,9 @@ export const TELEMETRY_SWEEP_MAX = 1000;
 
 /**
  * The rate limit per caller. A TV sends at most every 15 minutes and when it is hidden; several
- * TVs may share one address.
+ * TVs may share one address. Each instance counts its own (step 98d1).
  */
-export const TELEMETRY_LIMIT: { readonly scope: string; readonly rule: RateRule } = { scope: 'telemetry', rule: { limit: 60, windowMs: 600_000 } };
+export const TELEMETRY_LIMIT: { readonly scope: string; readonly rule: RateRule } = { scope: 'telemetry', rule: { limit: 60, windowMs: 600_000, counted: 'here' } };
 
 export interface TelemetryDeps {
   readonly db: () => PrismaClient;
@@ -65,7 +65,7 @@ export async function sweepTelemetry(deps: Pick<TelemetryDeps, 'db'>, now: numbe
 
 /** `POST /v1/telemetry`: the batch's readable events, one row each. */
 export async function postTelemetry(deps: TelemetryDeps, request: Request): Promise<Response> {
-  const decision = await deps.limiter.limit(rateKey(TELEMETRY_LIMIT.scope, clientIp(request.headers), deps.rateSecret), TELEMETRY_LIMIT.rule);
+  const decision = await deps.limiter.limit(rateKey(TELEMETRY_LIMIT.scope, callerKey(request.headers), deps.rateSecret), TELEMETRY_LIMIT.rule);
   if (!decision.ok) return apiError(429, 'rate_limited', { ...TV_CORS, 'retry-after': retryAfterSeconds(decision) });
   const body = await readBody(request, TELEMETRY_BODY_MAX_BYTES, telemetryBatchSchema, TV_CORS);
   if (!body.ok) return body.response;

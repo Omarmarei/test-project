@@ -1,8 +1,11 @@
 /**
  * What the `/v1` routes share (RELAY step 31a): JSON answers that no cache keeps, bodies read
- * with a byte cap before they are parsed, the bearer token, the caller's address for the rate
- * limiter, and the CORS answers of the routes the TV calls.
+ * with a byte cap before they are parsed, the bearer token, the caller's address and its group for
+ * the rate limiter, the CORS answers of the routes the TV calls, and the check that a request to
+ * one of our pages' routes comes from our pages (step 98d1).
  */
+import { addressGroup } from '@lablo/protocol/address';
+
 /** The error codes an answer's `{error}` can hold; the HTTP status says the rest. */
 export type ApiError =
   | 'bad_request'
@@ -13,6 +16,8 @@ export type ApiError =
   | 'other_country'
   /** The admin panel blocked the TV or froze the household (RELAY step 94c3a): a 403 with no more detail. */
   | 'blocked'
+  /** A page of another site asked a route of our own pages (step 98d1): a 403. */
+  | 'other_site'
   | 'expired'
   | 'rate_limited'
   | 'unavailable';
@@ -98,8 +103,8 @@ export function bearerToken(headers: Headers): string | null {
 }
 
 /**
- * The caller's address, for the rate limiter only (it keys on an HMAC of it, never the address):
- * Vercel's `x-forwarded-for` (its edge sets it; Next's own server sets it from the socket), its
+ * The caller's address, whole: for `callerKey`, and for the checks of a list of addresses (the
+ * VPN's, Paymentwall's). Vercel's `x-forwarded-for` (its edge sets it; Next's own server sets it from the socket), its
  * first entry; else `x-real-ip`; else `unknown`, which all such callers share.
  */
 export function clientIp(headers: Headers): string {
@@ -108,6 +113,38 @@ export function clientIp(headers: Headers): string {
   if (first !== '') return first;
   const real = headers.get('x-real-ip')?.trim() ?? '';
   return real === '' ? 'unknown' : real;
+}
+
+/**
+ * Who the rate limiter counts a request under (step 98d1): the caller's address for IPv4, its /64
+ * for IPv6, as the relay counts. Only `rateKey` takes it, so only its HMAC is ever kept.
+ */
+export function callerKey(headers: Headers): string {
+  return addressGroup(clientIp(headers));
+}
+
+/**
+ * Whether a browser sent this from a page of another site (step 98d1). The routes our own pages
+ * call refuse it (403): `Sec-Fetch-Site` says so in today's browsers, and an older one's `Origin`
+ * names a host other than the one it asked. A request without either isn't from another page.
+ */
+export function fromOtherSite(headers: Headers): boolean {
+  const site = headers.get('sec-fetch-site');
+  if (site !== null) return site !== 'same-origin' && site !== 'none';
+  const origin = headers.get('origin');
+  if (origin === null) return false;
+  const host = headers.get('x-forwarded-host') ?? headers.get('host');
+  try {
+    return new URL(origin).host !== host;
+  } catch {
+    // `null`, a page without an origin of its own.
+    return true;
+  }
+}
+
+/** The answer to `fromOtherSite`: 403, or null to go ahead. */
+export function otherSiteRefused(request: Request): Response | null {
+  return fromOtherSite(request.headers) ? apiError(403, 'other_site') : null;
 }
 
 /**

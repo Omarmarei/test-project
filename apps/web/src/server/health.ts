@@ -25,9 +25,9 @@ export interface HealthBody extends ServicesStatus {
 export const HEALTH_TIMEOUT_MS = 2000;
 
 /**
- * How long one instance reuses the services' answer. The route is public, and each check is a paid
- * R2 read and an Upstash command: this bounds them to one each per instance every 10 s, whoever
- * asks. The database's check stays per request.
+ * How long one instance reuses its answers. The route is public, and each check is a paid R2 read,
+ * an Upstash command and a database query: this bounds them to one each per instance every 10 s,
+ * whoever asks (the database's too since step 98d1).
  */
 export const SERVICES_CHECK_REUSE_MS = 10_000;
 
@@ -68,29 +68,38 @@ export interface ServicesCheckOptions {
   readonly timeoutMs?: number;
 }
 
-/**
- * The blob store's and the limiter's status, both pinged at once, the answer reused for
- * `reuseMs` after it came; callers during a check share it.
- */
-export function servicesCheck(services: () => { readonly blobs: HealthProbe; readonly limiter: HealthProbe }, options: ServicesCheckOptions = {}): () => Promise<ServicesStatus> {
+/** `ask`'s answer, reused for `reuseMs` after it came; callers during an ask share it. `ask` never rejects. */
+function reused<T>(ask: () => Promise<T>, options: ServicesCheckOptions): () => Promise<T> {
   const reuseMs = options.reuseMs ?? SERVICES_CHECK_REUSE_MS;
   const now = options.now ?? Date.now;
-  const timeoutMs = options.timeoutMs ?? HEALTH_TIMEOUT_MS;
-  let last: Promise<ServicesStatus> | null = null;
+  let last: Promise<T> | null = null;
   let cameAt: number | null = null;
   return () => {
     if (last !== null && (cameAt === null || now() - cameAt < reuseMs)) return last;
-    const mine = Promise.all([check('the blob store', () => services().blobs, timeoutMs), check('the rate limiter', () => services().limiter, timeoutMs)]).then(
-      ([blobs, limiter]) => {
-        // (`check` never rejects.)
-        if (last === mine) cameAt = now();
-        return { blobs, limiter };
-      },
-    );
+    const mine = ask().then((answer) => {
+      if (last === mine) cameAt = now();
+      return answer;
+    });
     last = mine;
     cameAt = null;
     return mine;
   };
+}
+
+/** The blob store's and the limiter's status, both pinged at once, the answer reused (`reused`). */
+export function servicesCheck(services: () => { readonly blobs: HealthProbe; readonly limiter: HealthProbe }, options: ServicesCheckOptions = {}): () => Promise<ServicesStatus> {
+  return reused(async () => {
+    const [blobs, limiter] = await Promise.all([
+      check('the blob store', () => services().blobs, options.timeoutMs),
+      check('the rate limiter', () => services().limiter, options.timeoutMs),
+    ]);
+    return { blobs, limiter };
+  }, options);
+}
+
+/** The database's status, the answer reused the same way (step 98d1). */
+export function databaseCheck(probe: () => HealthProbe, options: ServicesCheckOptions = {}): () => Promise<Status> {
+  return reused(() => check('the database', probe, options.timeoutMs), options);
 }
 
 export interface HealthChecks {

@@ -449,7 +449,8 @@ describe('the sale’s constants', () => {
     expect(ORDER_UNPAID_KEPT_MS).toBe(30 * 86_400_000);
     expect(SALE_LIMITS).toStrictEqual({
       order: { scope: 'sale-order', rule: { limit: 30, windowMs: 3_600_000 } },
-      state: { scope: 'sale-state', rule: { limit: 120, windowMs: 600_000 } },
+      state: { scope: 'sale-state', rule: { limit: 120, windowMs: 600_000, counted: 'here' } },
+      qr: { scope: 'sale-qr', rule: { limit: 60, windowMs: 600_000, counted: 'here' } },
     });
   });
 });

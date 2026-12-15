@@ -263,6 +263,13 @@ describe('POST /v1/licence/lost', () => {
     expect(sender.sentTo('nobody@example.com')).toStrictEqual([]);
   });
 
+  it('takes an ask and a press from our own pages only (step 98d1)', async () => {
+    const other = { 'x-forwarded-for': '198.51.100.240', 'content-type': 'text/plain', 'sec-fetch-site': 'cross-site' };
+    const asked = await postLostCode(lostDeps(), new Request(`${ORIGIN}/v1/licence/lost`, { method: 'POST', headers: other, body: JSON.stringify({ email: BUYER, lang: 'en' }) }));
+    const pressed = await postLostNew(lostDeps(), new Request(`${ORIGIN}/v1/licence/lost/new?t=x`, { method: 'POST', headers: other }));
+    for (const refused of [asked, pressed]) expect([refused.status, await refused.json()]).toStrictEqual([403, { error: 'other_site' }]);
+  });
+
   it('refuses a malformed body with 400, and the eleventh ask in an hour from one caller with 429', async () => {
     const bad = new Request(`${ORIGIN}/v1/licence/lost`, { method: 'POST', headers: { 'x-forwarded-for': '198.51.100.251', 'content-type': 'application/json' }, body: JSON.stringify({ email: 'not an address', lang: 'en' }) });
     expect((await postLostCode(lostDeps(), bad)).status).toBe(400);

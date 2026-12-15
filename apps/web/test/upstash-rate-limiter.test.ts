@@ -45,7 +45,7 @@ async function serviceError(work: Promise<unknown>): Promise<string> {
 }
 
 describe('UpstashRateLimiter', () => {
-  it('sends one EVAL of the sliding-window script, with the key, the clock, the rule and a fresh member', async () => {
+  it('sends one EVAL of the sliding-window script, with the key, the clock and the rule', async () => {
     const { limiter, calls } = upstash(() => json({ result: [1, 2] }));
     expect(await limiter.limit('pair-new:abc', { limit: 3, windowMs: 60_000 })).toStrictEqual({ ok: true, remaining: 2 });
     await limiter.limit('pair-new:abc', { limit: 3, windowMs: 60_000 });
@@ -55,11 +55,7 @@ describe('UpstashRateLimiter', () => {
     expect(init.method).toBe('POST');
     expect(init.headers).toStrictEqual({ authorization: `Bearer ${TOKEN}`, 'content-type': 'application/json' });
     const body = JSON.parse(init.body as string) as string[];
-    expect(body.slice(0, 7)).toStrictEqual(['EVAL', SLIDING_WINDOW_SCRIPT, '1', 'pair-new:abc', String(NOW), '60000', '3']);
-    expect(body).toHaveLength(8);
-    expect(body[7]).toMatch(/^1800000000000-[A-Za-z0-9_-]{16}$/);
-    // Two requests in the same millisecond are two entries in the log.
-    expect((JSON.parse(calls[1]!.init.body as string) as string[])[7]).not.toBe(body[7]);
+    expect(body).toStrictEqual(['EVAL', SLIDING_WINDOW_SCRIPT, '1', 'log:pair-new:abc', String(NOW), '60000', '3']);
     expect(init.redirect).toBe('error');
     expect(init.cache).toBe('no-store');
     expect(init.signal).toBeInstanceOf(AbortSignal);
@@ -70,10 +66,11 @@ describe('UpstashRateLimiter', () => {
     expect(await limiter.limit('k', { limit: 3, windowMs: 60_000 })).toStrictEqual({ ok: false, retryAfterMs: 35_000 });
   });
 
-  it('keeps the script as the memory limiter decides: trim, count, refuse uncounted, else add and expire', () => {
-    // The order of the calls is the decision (the contract suite proves it against Redis).
+  it('spends two commands inside the script for a call let in, one for a call refused (step 98d1: each is billed)', () => {
+    // The contract suite proves the decisions against Redis, and the count there.
     const calls = [...SLIDING_WINDOW_SCRIPT.matchAll(/redis\.call\('([A-Z]+)'/g)].map((m) => m[1]);
-    expect(calls).toStrictEqual(['ZREMRANGEBYSCORE', 'ZCARD', 'ZRANGE', 'ZADD', 'PEXPIRE']);
+    expect(calls).toStrictEqual(['GET', 'SET']);
+    expect(SLIDING_WINDOW_SCRIPT.indexOf("'SET'")).toBeGreaterThan(SLIDING_WINDOW_SCRIPT.indexOf('return {0'));
   });
 
   it('throws a ServiceError for an HTTP error, an error answer or an answer it cannot read', async () => {

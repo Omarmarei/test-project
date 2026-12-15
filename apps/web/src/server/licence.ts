@@ -85,7 +85,7 @@ import { requestCountry } from './config';
 import { db } from './db';
 import { errorKind } from './health';
 import type { ApiError, BodyResult } from './http';
-import { apiError, clientIp, json, readBody, TV_CORS } from './http';
+import { apiError, callerKey, clientIp, json, readBody, TV_CORS } from './http';
 import type { LicenceSigner } from './licence-setup';
 import { licenceSetup, LicenceSetupError } from './licence-setup';
 import { liveConfig } from './live-config';
@@ -242,7 +242,7 @@ export function voucherReceiptHash(codeHash: string, tvIdHash: string): string {
 /** Counts the request against the caller's limit: null to go ahead, else the 429 answer. */
 async function limited(deps: LicenceDeps, request: Request, which: keyof typeof LICENCE_LIMITS): Promise<Response | null> {
   const { scope, rule } = LICENCE_LIMITS[which];
-  const decision = await deps.limiter.limit(rateKey(scope, clientIp(request.headers), deps.rateSecret), rule);
+  const decision = await deps.limiter.limit(rateKey(scope, callerKey(request.headers), deps.rateSecret), rule);
   return decision.ok ? null : apiError(429, 'rate_limited', { ...TV_CORS, 'retry-after': retryAfterSeconds(decision) });
 }
 

@@ -187,7 +187,7 @@ describe('POST /v1/telemetry', () => {
   });
 
   it('limits each caller to 60 posts in 10 minutes, keyed on an HMAC of its address, with Retry-After', async () => {
-    expect(TELEMETRY_LIMIT).toStrictEqual({ scope: 'telemetry', rule: { limit: 60, windowMs: 600_000 } });
+    expect(TELEMETRY_LIMIT).toStrictEqual({ scope: 'telemetry', rule: { limit: 60, windowMs: 600_000, counted: 'here' } });
     const limits = vi.spyOn(limiter, 'limit');
     for (let i = 0; i < 60; i++) expect((await post(batch([APP_START]), { ip: '198.51.100.7' })).status).toBe(200);
     clock += 1000;
