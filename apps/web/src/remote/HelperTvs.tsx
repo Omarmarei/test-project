@@ -18,6 +18,8 @@ import { LOCALES } from '../phone/lang';
 import type { HelperAddActs } from './HelperAdd';
 import { HelperAdd } from './HelperAdd';
 import { HelperPrefs } from './HelperPrefs';
+import type { InstallView } from './InstallNote';
+import { InstallNote } from './InstallNote';
 import type { HelperEnd, HelperTvRow, HelperTvsForm, RemoteLineup, RemoteLink, RemoteTab, RemoteView } from './state';
 
 type T = (key: MessageKey, values?: Readonly<Record<string, string | number>>) => string;
@@ -51,6 +53,9 @@ export interface HelperPage {
   readonly row: HelperTvRow | null;
   readonly acts: HelperActs;
   readonly lineup: (lineup: RemoteLineup, enabled: boolean) => ReactNode;
+  /** The page on the phone's home screen (step 96x), and `/r`'s typed code in the page's language. */
+  readonly install: InstallView;
+  readonly code: string;
 }
 
 /** A TV as this phone names it: the helper's own name, else its platform's. */
@@ -83,7 +88,7 @@ export function helperView(view: RemoteView, t: T, heading: RefObject<HTMLHeadin
   const row = page.row;
   switch (view.kind) {
     case 'tvs':
-      return <HelperTvs t={t} lang={page.lang} view={view} heading={heading} acts={page.acts} />;
+      return <HelperTvs t={t} lang={page.lang} view={view} heading={heading} acts={page.acts} install={page.install} code={page.code} />;
     case 'connecting':
     case 'waiting':
     case 'pairing':
@@ -103,8 +108,26 @@ type TvsView = Extract<RemoteView, { kind: 'tvs' }>;
  * The list (the `tvs` view): the newest kept first, each its name, the day it was kept, Connect,
  * then Rename and Forget side by side; an open form takes their place. A failed write's note sits
  * over the list; a store that won't open says only that. A TV forgotten takes the focus to the title.
+ * Under the TVs, the way to the home screen (step 96x). With none, `/r`'s typed code; opened from the
+ * home screen the words name only that, for a camera's scan opens the browser.
  */
-function HelperTvs({ t, lang, view, heading, acts }: { readonly t: T; readonly lang: Lang; readonly view: TvsView; readonly heading: RefObject<HTMLHeadingElement | null>; readonly acts: HelperActs }): ReactNode {
+function HelperTvs({
+  t,
+  lang,
+  view,
+  heading,
+  acts,
+  install,
+  code,
+}: {
+  readonly t: T;
+  readonly lang: Lang;
+  readonly view: TvsView;
+  readonly heading: RefObject<HTMLHeadingElement | null>;
+  readonly acts: HelperActs;
+  readonly install: InstallView;
+  readonly code: string;
+}): ReactNode {
   const { rows, form, note } = view;
   const count = useRef(rows.length);
   useEffect(() => {
@@ -124,7 +147,14 @@ function HelperTvs({ t, lang, view, heading, acts }: { readonly t: T; readonly l
         <p role="status" data-testid="tvs-empty">
           {t('helper.tvs.empty')}
         </p>
-        <p className="phone__muted">{t('helper.tvs.emptyHow')}</p>
+        <p className="phone__muted" data-testid="tvs-how">
+          {t(install.kind === 'app' ? 'helper.tvs.emptyApp' : 'helper.tvs.emptyHow')}
+        </p>
+        <a className="phone__act" href={code} data-testid="tvs-code">
+          {t('helper.tvs.typeCode')}
+        </a>
+        {/* With no TV to open, Android's button waits; an iPhone's own app is where the TV belongs. */}
+        {install.kind === 'ios' ? <InstallNote t={t} install={install} heading={heading} /> : null}
       </>
     );
   } else {
@@ -141,6 +171,7 @@ function HelperTvs({ t, lang, view, heading, acts }: { readonly t: T; readonly l
             <TvRow key={row.id} t={t} lang={lang} id={`tv-${index}`} row={row} form={form?.id === row.id ? form : null} other={form !== null && form.id !== row.id} acts={acts} />
           ))}
         </ul>
+        <InstallNote t={t} install={install} heading={heading} />
       </>
     );
   }

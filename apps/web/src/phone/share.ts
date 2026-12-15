@@ -1,5 +1,5 @@
 /**
- * The success screen's two growth links (RELAY step 83b), under the result of an add that worked
+ * The success screen's "Use this phone as the remote" (`remoteShown`) and its two growth links (RELAY step 83b), under the result of an add that worked
  * or a TV that joined its code:
  *
  * - "Share with family" sends the landing page's address in the page's language: the phone's share
@@ -15,6 +15,11 @@ import type { Lang } from './lang';
 /** Whether the two show: an add that worked, or a TV on the code now. Never on a failure, nor at a check's end. */
 export function growthShown(status: PairStatus): boolean {
   return status === 'ok' || status === 'joined';
+}
+
+/** Whether the end card names the phone's next use, the remote (step 96x, ux-pass P1): after a source added. */
+export function remoteShown(status: PairStatus): boolean {
+  return status === 'ok';
 }
 
 /** The landing page in `lang`, on `origin` (this page's). */

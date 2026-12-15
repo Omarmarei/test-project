@@ -17,11 +17,11 @@
  * 78f2b). Under the tabs, "Keep this phone as a helper" (step 79a3) asks the TV to keep this phone
  * (`helper-store.ts` keeps the TV's key on this phone), and its done note links to the helper's
  * page. That page, `/h` (step 79c2), is this one in its helper entry: no fragment, the list of this
- * phone's TVs and a connect to one (`remote.ts`'s `startHelpers`), drawn by `HelperTvs.tsx`. Every
- * text comes from `catalog.ts`.
+ * phone's TVs and a connect to one (`remote.ts`'s `startHelpers`), drawn by `HelperTvs.tsx`. Both
+ * offer `/h` on the phone's home screen (step 96x, `install.ts`). Every text comes from `catalog.ts`.
  */
 import type { ReactNode, RefObject } from 'react';
-import { useEffect, useMemo, useReducer, useRef } from 'react';
+import { useEffect, useMemo, useReducer, useRef, useSyncExternalStore } from 'react';
 import type { RelayEdit, RelayRow } from '@lablo/protocol/relay-frames';
 import { RELAY_CHANNEL_NAME_MAX, RELAY_CHANNEL_NUMBER_MAX, RELAY_HELPER_NAME_MAX, RELAY_LIST_NAME_MAX, RELAY_QUERY_MAX_CHARS, RELAY_SEARCH_ROWS_MAX } from '@lablo/protocol/relay-frames';
 import { createRemoteApi } from '../phone/api';
@@ -35,6 +35,10 @@ import { submitRemoteCode } from './code-entry';
 import { openHelperStore } from './helper-store';
 import type { HelperActs, HelperPage } from './HelperTvs';
 import { helperView } from './HelperTvs';
+import { pageInstall } from './install';
+import type { InstallView } from './InstallNote';
+import { InstallNote } from './InstallNote';
+import { manifestUrl } from './manifest';
 import type { KeyRepeat, PadKey } from './pad';
 import { createKeyRepeat, PAD_ARROWS, PAD_CHANNELS, PAD_COLOURS, PAD_DIGITS, PAD_LABELS, PAD_TOP, padDigit } from './pad';
 import type { PhoneEndReason } from './phone-relay';
@@ -141,6 +145,8 @@ export function RemotePage({ initialLang, base, entry = 'remote' }: RemotePagePr
   const { lang, view } = state;
   const t: T = (key, values) => translate(lang, key, values);
   const remote = useRef<Remote | null>(null);
+  // The page on the phone's home screen (step 96x); the server draws no offer.
+  const install: InstallView = { kind: useSyncExternalStore(pageInstall.subscribe, pageInstall.get, () => 'none'), ask: pageInstall.ask };
   // The helper's page's controller (step 79c2): the same session's requests, and its list and forms.
   const helpers = useRef<Helpers | null>(null);
   const langNow = useRef<Lang>(initialLang);
@@ -197,6 +203,8 @@ export function RemotePage({ initialLang, base, entry = 'remote' }: RemotePagePr
     document.documentElement.lang = lang;
     document.documentElement.dir = dirOf(lang);
     document.title = translate(lang, entry === 'helper' ? 'helper.meta.title' : 'remote.meta.title');
+    // The app a phone installs speaks the page's language too (step 96x).
+    document.querySelector('link[rel="manifest"]')?.setAttribute('href', manifestUrl(lang));
   }, [lang, entry]);
 
   // A new view takes the focus to its heading (a screen reader starts there).
@@ -326,6 +334,7 @@ export function RemotePage({ initialLang, base, entry = 'remote' }: RemotePagePr
     close: () => dispatch({ type: 'helperClose' }),
     button: helperButton,
     tvs: `/h?lang=${lang}`,
+    install,
   };
   // The helper's page (step 79c2): its list's forms here, the rest the controller's.
   const tvsActs: HelperActs = {
@@ -352,7 +361,7 @@ export function RemotePage({ initialLang, base, entry = 'remote' }: RemotePagePr
   const helperLining: Lining = { ...lining, play: null };
   const helperPage: HelperPage | null =
     entry === 'helper'
-      ? { lang, row: state.helping, acts: tvsActs, lineup: (shown, enabled) => <LineupPanel t={t} lineup={shown} enabled={enabled} lining={helperLining} editing={editing} /> }
+      ? { lang, row: state.helping, acts: tvsActs, lineup: (shown, enabled) => <LineupPanel t={t} lineup={shown} enabled={enabled} lining={helperLining} editing={editing} />, install, code: `/r?lang=${lang}` }
       : null;
   // A helper's connect opens the lineup's home once the link is up (as `/r`'s tab does on its first open).
   const helperHome = entry === 'helper' && view.kind === 'connected' && view.link === 'up' && view.lineup.shelves.length === 0;
@@ -404,6 +413,7 @@ export function RemotePage({ initialLang, base, entry = 'remote' }: RemotePagePr
       window.history.replaceState(window.history.state, '', window.location.pathname + window.location.search);
       dispatch({ type: 'code' });
     },
+    tvs: install.kind === 'app' ? `/h?lang=${lang}` : null,
   };
 
   return (
@@ -427,6 +437,8 @@ interface Entry {
   readonly input: (input: string) => void;
   readonly submit: () => void;
   readonly typeCode: () => void;
+  /** The way back to this phone's TVs, in the app on the home screen (step 96x: it has no Back of its own); null in a browser. */
+  readonly tvs: string | null;
 }
 
 /** The box's text as typed, and Enter (step 78c). */
@@ -1436,6 +1448,8 @@ interface Helping {
   readonly button: RefObject<HTMLButtonElement | null>;
   /** The helper's page in the page's language (step 79c2), for the done note's link. */
   readonly tvs: string;
+  /** The page on the phone's home screen (step 96x). */
+  readonly install: InstallView;
 }
 
 const HELPER_NOTE_TEXT: Readonly<Record<HelperNote, MessageKey>> = {
@@ -1466,6 +1480,8 @@ function HelperPanel({ t, helper, sas, enabled, helping }: { readonly t: T; read
         data-testid="helper-form"
       >
         <p className="phone__hint">{t('remote.helperBody')}</p>
+        {/* Before the TV is asked: an iPhone's Home Screen app has its own storage, so the key belongs there (step 96x). */}
+        {helping.install.kind === 'ios' ? <InstallNote t={t} install={helping.install} heading={title} /> : null}
         <label className="phone__label" htmlFor="helper-name">
           {t('remote.helperName')}
         </label>
@@ -1519,6 +1535,7 @@ function HelperPanel({ t, helper, sas, enabled, helping }: { readonly t: T; read
         <a className="phone__act" href={helping.tvs} data-testid="helper-tvs">
           {t('remote.helperTvs')}
         </a>
+        {helping.install.kind === 'offer' ? <InstallNote t={t} install={helping.install} heading={title} /> : null}
       </>
     );
   } else {
@@ -1664,7 +1681,10 @@ function CodeEntry({ view, t, heading, entry }: { view: Extract<RemoteView, { ki
     heading,
     'remote.codeTitle',
     <>
-      <p className="phone__muted">{t('remote.codeBody')}</p>
+      {/* In the app on the home screen, only the code: a camera's scan opens the browser (step 96x). */}
+      <p className="phone__muted" data-testid="code-how">
+        {t(entry.tvs === null ? 'remote.codeBody' : 'helper.tvs.emptyApp')}
+      </p>
       <form
         noValidate
         onSubmit={(event) => {
@@ -1701,6 +1721,11 @@ function CodeEntry({ view, t, heading, entry }: { view: Extract<RemoteView, { ki
           {view.busy ? t('code.checking') : t('remote.codeContinue')}
         </button>
       </form>
+      {entry.tvs === null ? null : (
+        <a className="phone__act phone__act--cancel" href={entry.tvs} data-testid="code-tvs">
+          {t('helper.tvs.back')}
+        </a>
+      )}
       <p className="phone__private">{t('remote.private')}</p>
     </>,
   );

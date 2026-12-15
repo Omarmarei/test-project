@@ -2113,6 +2113,9 @@ test('the typed code: the field, its errors, a broken link’s way to it, and a 
   await expect(remote(page)).toHaveAttribute('data-view', 'code');
   await expect(page.locator('h1')).toHaveText(EN['remote.codeTitle']);
   await expect(page.getByTestId('code-submit')).toHaveText(EN['remote.codeContinue']);
+  await expect(page.getByTestId('code-how')).toHaveText(EN['remote.codeBody']);
+  // A browser has its own Back (step 96x).
+  await expect(page.getByTestId('code-tvs')).toHaveCount(0);
   await fits(page, 'remote-code-en');
 
   // What can't be a code is refused on the phone; no request goes.
@@ -2196,6 +2199,20 @@ const HELPER_NOTES: ReadonlyArray<readonly [RelayAckReason, MessageKey]> = [
   ['locked', 'remote.searchLocked'],
   ['full', 'remote.helperFull'],
 ];
+
+/** The browser's event that the page can be installed, as Chrome on Android fires it (Playwright's never does): its ask only counts. */
+async function offerInstall(page: Page): Promise<void> {
+  await page.evaluate(() => {
+    const counted = window as Window & { installAsks?: number };
+    counted.installAsks = 0;
+    const prompt = (): Promise<void> => {
+      counted.installAsks = (counted.installAsks ?? 0) + 1;
+      return Promise.resolve();
+    };
+    window.dispatchEvent(Object.assign(new Event('beforeinstallprompt', { cancelable: true }), { prompt }));
+  });
+}
+const installAsks = (page: Page): Promise<number | undefined> => page.evaluate(() => (window as Window & { installAsks?: number }).installAsks);
 
 /** A phone taken by a new TV room of the helper's /64, in `lang`. */
 async function helperStart(page: Page, lang: Lang): Promise<{ tv: Tv; sas: string }> {
@@ -2293,6 +2310,15 @@ async function helperFlow(page: Page, lang: Lang): Promise<void> {
       },
     ]);
     expect((await second.tv.service.helpers()).map((phone) => phone.name)).toEqual([name]);
+    // The browser says the page can go on the home screen (step 96x): the button, one ask, then gone with the focus kept.
+    await expect(page.getByTestId('install')).toHaveCount(0);
+    await offerInstall(page);
+    await expect(page.getByTestId('install')).toHaveText(say('install.add'));
+    await fits(page, `remote-helper-install-${lang}`);
+    await page.getByTestId('install').click();
+    await expect(page.getByTestId('install')).toHaveCount(0);
+    expect(await installAsks(page)).toBe(1);
+    await expect(page.getByTestId('helper-title')).toBeFocused();
     await page.getByTestId('helper-finish').click();
     await expect(open).toBeFocused();
   } finally {
@@ -2320,6 +2346,75 @@ async function helperFlow(page: Page, lang: Lang): Promise<void> {
     third.tv.close();
   }
 }
+
+test('the remote on the home screen: Chromium finds nothing missing on /h and /r, and /p has no app (step 96x)', async ({ page }) => {
+  const cdp = await page.context().newCDPSession(page);
+  for (const path of ['/h?lang=ar', '/r?lang=ar']) {
+    await page.goto(path);
+    const { url, errors, data } = await cdp.send('Page.getAppManifest');
+    expect(new URL(url).pathname + new URL(url).search, path).toBe('/remote.webmanifest?lang=ar');
+    expect(errors, path).toEqual([]);
+    expect(JSON.parse(data!), path).toMatchObject({ start_url: '/h?lang=ar', display: 'standalone', name: translate('ar', 'install.name') });
+    // The icons are read and measured too. A test's own context counts as a private window.
+    const { installabilityErrors } = await cdp.send('Page.getInstallabilityErrors');
+    expect(installabilityErrors.map((error) => error.errorId).filter((id) => id !== 'in-incognito'), path).toEqual([]);
+    await expect(page.locator('meta[name="apple-mobile-web-app-title"]')).toHaveAttribute('content', 'Lablo');
+    // Another language on the page: the app a phone installs now speaks it.
+    await page.getByTestId('lang-en').click();
+    await expect(page.locator('link[rel="manifest"]')).toHaveAttribute('href', '/remote.webmanifest?lang=en');
+  }
+  for (const size of [192, 512]) {
+    const icon = await page.request.get(`/remote-icon/${size}`);
+    expect([icon.status(), icon.headers()['content-type']]).toEqual([200, 'image/png']);
+    const png = await icon.body();
+    expect([png.readUInt32BE(16), png.readUInt32BE(20)]).toEqual([size, size]);
+  }
+  await page.goto('/p');
+  await expect(page.locator('link[rel="manifest"]')).toHaveCount(0);
+});
+
+test.describe('on an iPhone', () => {
+  test.use({ userAgent: devices['iPhone 14'].userAgent });
+
+  test('Safari says how to add it, before the TV is asked and on /h; the app there takes the typed code (step 96x)', async ({ page }) => {
+    const { tv } = await helperStart(page, 'en');
+    try {
+      await page.getByTestId('helper-open').click();
+      await expect(helperName(page)).toHaveValue(EN['remote.helperName.iphone']);
+      await expect(page.getByTestId('install-ios')).toHaveText(EN['install.ios']);
+      await fits(page, 'remote-helper-form-iphone-en');
+    } finally {
+      tv.close();
+    }
+    for (const lang of ['en', 'ar', 'fr', 'es'] as const) {
+      await page.goto(`/h?lang=${lang}`);
+      await expect(page.getByTestId('tvs-empty')).toHaveText(translate(lang, 'helper.tvs.empty'));
+      await expect(page.getByTestId('tvs-how')).toHaveText(translate(lang, 'helper.tvs.emptyHow'));
+      await expect(page.getByTestId('install-ios')).toHaveText(translate(lang, 'install.ios'));
+      await fits(page, `helper-page-iphone-${lang}`);
+    }
+
+    // Opened from the Home Screen: only the typed code, and the way back to the list.
+    await page.addInitScript(() => Object.defineProperty(navigator, 'standalone', { value: true }));
+    for (const lang of ['en', 'ar', 'fr', 'es'] as const) {
+      await page.goto(`/h?lang=${lang}`);
+      await expect(page.getByTestId('tvs-how')).toHaveText(translate(lang, 'helper.tvs.emptyApp'));
+      await expect(page.getByTestId('install-ios')).toHaveCount(0);
+      await expect(page.getByTestId('tvs-code')).toHaveText(translate(lang, 'helper.tvs.typeCode'));
+      await fits(page, `helper-page-app-${lang}`);
+      await page.getByTestId('tvs-code').click();
+      await expect(page).toHaveURL(new RegExp(`/r\\?lang=${lang}$`));
+      await expect(remote(page)).toHaveAttribute('data-view', 'code');
+      await expect(page.getByTestId('code-how')).toHaveText(translate(lang, 'helper.tvs.emptyApp'));
+      await expect(page.getByTestId('code-tvs')).toHaveText(translate(lang, 'helper.tvs.back'));
+      const [connect, back] = await Promise.all(['code-submit', 'code-tvs'].map((id) => page.getByTestId(id).boundingBox()));
+      expect(back!.y - (connect!.y + connect!.height), 'the two buttons apart').toBeGreaterThanOrEqual(8);
+      await fits(page, `remote-code-app-${lang}`);
+      await page.getByTestId('code-tvs').click();
+      await expect(page).toHaveURL(new RegExp(`/h\\?lang=${lang}$`));
+    }
+  });
+});
 
 test('keep this phone as a helper: the form, the digits while the TV asks, its notes, Allow kept on the phone, refused storage (step 79a3)', async ({ page }) => {
   test.setTimeout(120_000);

@@ -530,9 +530,47 @@ button.phone__hit {
   text-align: center;
 }
 
-/* The done note's link to the helper's page, drawn as its buttons. */
+/* A link drawn as the buttons beside it (the helper's page, "Rate Lablo"): a button centres its words by itself, a link doesn't. */
 a.phone__act {
+  display: flex;
+  align-items: center;
+  justify-content: center;
   text-decoration: none;
+}
+
+/* The way to the phone's home screen (step 96x), under this phone's TVs: the list's items end with a line of their own. */
+.phone__install {
+  margin: 1rem 0 0;
+  text-align: center;
+}
+
+p.phone__install {
+  text-align: start;
+}
+
+/* Under another button, as the buttons above it; and the typed code's way back, in the app on the home screen. */
+.phone__helper > .phone__act + .phone__install,
+.phone__card > form + .phone__act {
+  margin-top: 0.5rem;
+}
+
+/* The success screen's "Use this phone as the remote" (step 96x): a quiet panel between the result and the next button. */
+.phone__next {
+  margin: 1.25rem 0 0;
+  padding: 1rem 1rem 0.75rem;
+  border-radius: 20px;
+  background: var(--surface);
+}
+
+.phone__next-title {
+  margin: 0 0 var(--space-8);
+  font-size: 1.125rem;
+  line-height: 1.35;
+}
+
+.phone__next p {
+  margin: 0 0 0.25rem;
+  color: var(--muted);
 }
 
 /* The success screen's share and rate (step 83b): under the result and its button, one per line. */

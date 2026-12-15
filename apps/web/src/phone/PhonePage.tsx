@@ -26,7 +26,7 @@ import { dirOf } from './lang';
 import { LangButtons } from './LangSwitch';
 import { pollProgress } from './progress';
 import type { ShareOutcome } from './share';
-import { growthShown, ratePage, shareLink, shareUrl } from './share';
+import { growthShown, ratePage, remoteShown, shareLink, shareUrl } from './share';
 import type { PageState, TextField, View } from './state';
 import { initialState, reduce } from './state';
 import { Mark } from '../ui/Mark';
@@ -549,6 +549,15 @@ function ProgressView({ view, t, deps, heading, lang }: Omit<ViewProps<'progress
           {t(statusKey(view.status, view.sentType))}
         </p>
         {ok ? null : <p className="phone__muted">{t('done.newCode')}</p>}
+        {remoteShown(view.status) ? (
+          <section className="phone__next" aria-labelledby="done-remote" data-testid="done-remote">
+            <h2 id="done-remote" className="phone__next-title">
+              {t('done.remoteTitle')}
+            </h2>
+            <p>{t('done.remoteHow')}</p>
+            <p>{t('done.helper')}</p>
+          </section>
+        ) : null}
         {view.status === 'match' || view.status === 'joined' ? null : (
           <button type="button" className="phone__button" onClick={() => deps.dispatch({ type: 'again', keep: !ok })}>
             {ok ? t('done.another') : t('done.fix')}

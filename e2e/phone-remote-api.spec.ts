@@ -2112,6 +2112,13 @@ for (const { locale, tag, n } of [
           await expect(phone.getByTestId('tv-name')).toHaveText(platform);
           expect(stripIsolates((await phone.getByTestId('tv-added').textContent()) ?? '')).toContain(String(new Date().getFullYear()));
           await expect(screen).toHaveAttribute('data-phone', 'left');
+          // The browser says the page can go on the home screen (step 96x): the button under the TVs, gone once it asked.
+          await phone.evaluate(() => window.dispatchEvent(Object.assign(new Event('beforeinstallprompt'), { prompt: () => Promise.resolve() })));
+          await expect(phone.getByTestId('install')).toHaveText(say('install.add'));
+          await phoneFits(phone, `helper-page-${tag}-install`, found);
+          await phone.getByTestId('install').click();
+          await expect(phone.getByTestId('install')).toHaveCount(0);
+          await expect(title).toBeFocused();
           expect(await phone.title()).toBe(say('helper.meta.title'));
           // The page's own head, as a link's preview reads it: `?lang=` before the browser's language.
           const head = await phone.request.get(new URL(`/h?lang=${tag}`, phone.url()).href, { headers: { 'Accept-Language': tag === 'ar' ? 'en' : 'ar' } });

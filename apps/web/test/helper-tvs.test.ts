@@ -8,6 +8,7 @@ import { t as translate } from '../src/phone/catalog';
 import type { Lang } from '../src/phone/lang';
 import type { HelperActs } from '../src/remote/HelperTvs';
 import { helperView, tvName } from '../src/remote/HelperTvs';
+import type { Install } from '../src/remote/install';
 import type { Editing, Lining } from '../src/remote/RemotePage';
 import { LineupPanel } from '../src/remote/RemotePage';
 import type { HelperEnd, HelperTvRow, HelperTvsForm, LineupView, RemoteAdd, RemoteAddField, RemoteAddType, RemoteLineup, RemoteLink, RemotePrefs, RemoteTab, RemoteView } from '../src/remote/state';
@@ -20,7 +21,7 @@ import { EMPTY_ADD, EMPTY_LINEUP, EMPTY_PREFS, NO_EDIT, scopesOf } from '../src/
  * rest: a removed TV's Forget on its way or failed, the TV's bye, a newer TV, a TV the relay never
  * sat, a connect's way, a store that won't open, a form while its write goes. Step 79d1 adds the
  * TV's lineup on the connected card, its channels no play buttons; step 79d2 its tabs and the
- * TV's settings.
+ * TV's settings; step 96x the way to the phone's home screen.
  */
 
 const DEN: HelperTvRow = { id: 'den', name: 'Den', tv: 'tizen', added: Date.UTC(2026, 11, 4, 12) };
@@ -31,8 +32,8 @@ const ACTS: HelperActs = { list: nothing, connect: nothing, disconnect: nothing,
 const SLOT = (lineup: RemoteLineup, enabled: boolean): ReactNode => createElement('i', { 'data-testid': 'lineup-slot', 'data-view': lineup.view.t, 'data-enabled': String(enabled) });
 
 /** The view as the helper's page builds it (undefined: one it leaves to `/r`'s). */
-function build(view: RemoteView, row: HelperTvRow | null = DEN, lang: Lang = 'en', acts: HelperActs = ACTS): ReactNode | undefined {
-  return helperView(view, (key, values) => translate(lang, key, values), { current: null }, { lang, row, acts, lineup: SLOT });
+function build(view: RemoteView, row: HelperTvRow | null = DEN, lang: Lang = 'en', acts: HelperActs = ACTS, install: Install = 'none'): ReactNode | undefined {
+  return helperView(view, (key, values) => translate(lang, key, values), { current: null }, { lang, row, acts, lineup: SLOT, install: { kind: install, ask: nothing }, code: `/r?lang=${lang}` });
 }
 
 /** The view as the helper's page draws it, or null for one it leaves to `/r`'s (`helperView`'s undefined). */
@@ -224,6 +225,28 @@ describe("the helper's page's views (step 79c2)", () => {
     const failed = draw(tvs([DEN], null, 'failed'));
     expect(one(failed, 'tvs-note')).toEqual({ tag: expect.stringContaining('data-note="failed"') as string, text: say('helper.tvs.failed') });
     expect(all(failed, 'tv')).toHaveLength(1);
+  });
+
+  it("leads to the home screen under this phone's TVs, and to the typed code with none (step 96x)", () => {
+    const list = (rows: readonly HelperTvRow[], install: Install, note: 'storage' | null = null): string => renderToStaticMarkup(build(tvs(rows, null, note), DEN, 'en', ACTS, install));
+    const ids = (page: string): string[] => ['tvs', 'tvs-code', 'install', 'install-ios'].filter((id) => all(page, id).length === 1);
+    expect(ids(list([DEN], 'none'))).toEqual(['tvs']);
+    expect(ids(list([DEN], 'app'))).toEqual(['tvs']);
+    expect(ids(list([DEN], 'offer'))).toEqual(['tvs', 'install']);
+    expect(ids(list([DEN], 'ios'))).toEqual(['tvs', 'install-ios']);
+    // With none, Android's button has nothing to open yet; an iPhone's app is where its TV belongs.
+    expect(ids(list([], 'none'))).toEqual(['tvs-code']);
+    expect(ids(list([], 'offer'))).toEqual(['tvs-code']);
+    expect(ids(list([], 'ios'))).toEqual(['tvs-code', 'install-ios']);
+    expect(one(list([], 'none'), 'tvs-code')).toEqual({ tag: expect.stringContaining('href="/r?lang=en"') as string, text: say('helper.tvs.typeCode') });
+    // A store that won't open has no TVs to keep, here or in an app.
+    for (const install of ['offer', 'ios', 'app'] as const) expect(ids(list([], install, 'storage'))).toEqual([]);
+  });
+
+  it('names only the typed code in the app on the home screen: a scan opens the browser (step 96x)', () => {
+    const how = (install: Install): string => one(renderToStaticMarkup(build(tvs([]), DEN, 'en', ACTS, install)), 'tvs-how').text;
+    expect(how('app')).toBe(say('helper.tvs.emptyApp'));
+    for (const install of ['none', 'offer', 'ios'] as const) expect(how(install)).toBe(say('helper.tvs.emptyHow'));
   });
 
   it("opens one form at a time, in its TV's place: the others' Rename and Forget wait, Connect doesn't", () => {

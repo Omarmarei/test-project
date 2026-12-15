@@ -10,11 +10,20 @@ import type { Lang } from '../apps/web/src/phone/lang';
 /**
  * Where the phone's pages send someone to the TV's "Family helpers" (RELAY step 96s, ux-pass G2):
  * they name Settings and its row in the words the TV shows, in all four languages. A phone that
- * says "Settings › Trusted phones" sends them to a row the TV no longer has.
+ * says "Settings › Trusted phones" sends them to a row the TV no longer has. The same for the end
+ * card's "Use this phone as the remote" (step 96x, P1) and Settings' "Phone remote".
  */
 
 /** The TV's catalogs; English keeps Settings' words in a file of their own. */
 const TV: Readonly<Record<Lang, Readonly<Record<string, string>>>> = { en: { ...EN, ...EN_SETTINGS }, ar: AR, fr: FR, es: ES };
+
+describe("the phone's way to the TV's phone remote", () => {
+  for (const lang of Object.keys(TV) as Lang[]) {
+    it(`names the TV's row in its words: ${lang}`, () => {
+      expect(t(lang, 'done.remoteHow')).toContain(`${TV[lang]['settings.title']!} › ${TV[lang]['settings.remote']!}`);
+    });
+  }
+});
 
 describe("the phone's way to the TV's helpers", () => {
   for (const lang of Object.keys(TV) as Lang[]) {
