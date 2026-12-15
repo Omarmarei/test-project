@@ -1,41 +1,47 @@
-# Lablo IPTV: relay leg 627 opening prompt (written 2026-12-15 by leg 626)
+# Lablo IPTV: relay leg 628 opening prompt (written 2026-12-15 by leg 627)
 
 You are the next leg of relay run `iptv-20261101-214120`.
 - Worktree: `D:/Claude Code PlayGround/IPTV-relay-20261101-214120` (`<wt>`). `<rd>` = `C:/Users/Omarm/.claude/relay/iptv-20261101-214120`.
-- Branch: `relay/iptv-20261101-214120`. Repo `Omarmarei/test-project` (public while PR #55's CI runs; the watcher makes it private after).
+- Branch: `relay/iptv-20261101-214120`. Repo `Omarmarei/test-project` (private now).
 - Omar's waiting items: `D:/Claude Code PlayGround/Lablo-docs/omar-checklist.md`, section 2.
 
 ## Git state to expect
-- **PR #55 is open and armed** at `37b684c4`: all of 96u (a PIN for adult profiles), 13 commits. The tree is clean. Only this handover's commit is local; don't push it while the PR is open.
-- **When its notice arrives:**
-  - Merged: merge `origin/main` into the branch, check the repo is private, Vercel green and `https://lablo.net/v1/health` 200, then tick 96u (`RELAY.md` 1256) with the PR and merge commit, as 96t's "Merged and live" line does. It changes the TV app only, so there is nothing else to see live. Give Omar 96u's press-these-keys and the decision below.
-  - Failed: read the job's log, fix, scan, flip public, push, arm again (`--min-checks 20 --private-after --deploy-status --health-url https://lablo.net/v1/health`).
+- **No PR is open.** PR #55 (96u, a PIN for adult profiles) is merged and live: merge commit `471eefa9`, repo private, Vercel green, health 200. `origin/main` is merged into the branch.
+- Local commits not pushed: 96v's data half (`22423a73`), the plan, this handover.
+- **Uncommitted on purpose: 96v's app half**, 22 modified files under `apps/tv/src` and `e2e/`, and the new `apps/tv/src/startup/name-form.ts`. A copy of all of 96v, the data half included, is `<rd>/96v.patch`. It is not committed because one e2e fails (item 1 below).
 
-## Next
-1. **96v** (a kids profile in one flow, "+ Add" on Who's watching; F1 and F4): `docs/design/ux-pass.md` 861-915, `RELAY.md` 1282. Keep it uncommitted until PR #55 is merged. What 96u changed for it:
-   - The picker's root has a second zone, `WHO_FORGOT`, under the tiles (`apps/tv/src/startup/who.ts`, `zones` and `loadCheck`; drawn by `WhoTilesForgot` in `WhoApp.tsx`).
-   - The worker refuses a `viewer` edit from a kids session (`query-service.ts`, `editProfile`'s `KIDS_EDITS` line). So "+ Add" from the picker needs the PIN and an adult's session, or a `proven` of its own. Only `setPin` takes `proven` now, and a test pins that no handler lets an edit say it (`query-kids.test.ts`, "keeps a new PIN once the login check proved an adult").
-   - The first kids profile turns the start's question on for every adult (`asksAtStart`), so the flow's end is the moment to say it; Profiles' line `viewers.introPin` already does.
-   - Profiles' start again on one ↔ several goes to `?chosen=1` (`chosenUrl`), so the adult who just made the profile isn't asked.
-2. Then 96w to 96z, `RELAY.md` 1283-1286.
+## Next: finish 96v (`RELAY.md`, grep "96v": "Built", "Left, in order")
+1. **Parental control's rows don't fit with Larger text.** With a PIN and a kids profile there are six, and "Forgot your PIN?" is cut by 120 px (`e2e/parental-settings.spec.ts:415`, "fits the switch and the line on Profiles").
+   - `ParentalView` (`apps/tv/src/settings/ParentalPage.tsx` 84-125) draws every row with `settingsWindow(0, rows.length)`. `PlayerSettingsPage.tsx` 150-205 is the pattern: `settingsWindow(top, count, at)` gives `from`, `to`, `height`.
+   - The zone is `parental-page.ts`'s `zone(count)`: it has no `visible` yet.
+   - Then commit the app half.
+2. **The e2e that is missing**, en and ar, with Larger text screenshots to look at:
+   - Profiles: "Add a kids profile", "Sam", a first PIN (the login check first), one group allowed, the row reads "Kids · 1 group allowed"; a restart shows Sam's tile. Steps to copy: `e2e/viewers-page.spec.ts` 268-315.
+   - Parental control: "Kids profile" there and back (the focus on its row, the new rows read).
+   - The picker: "+ Add", "Zed", OK starts as Zed; with a kids profile and a PIN the pad comes first. Steps to copy: `e2e/who.spec.ts` 137-170 and 258-285.
+   - Run too: `parental-settings`, `parental-phone`, `parental-first-pin`, `kids`, `text-fit`, `sync-tvs-api`.
+3. The mutant list, then the run (`<rd>/mutants-96u.py` is the latest script). `pnpm build:tv`, then `pnpm verify:engines --self-test`.
+4. `docs/architecture.md` "Built in step 96v", then the PR: secrets scan, flip public, `gh pr create`, arm it with `--min-checks 20 --private-after --deploy-status --health-url https://lablo.net/v1/health`.
+5. Then 96w to 96z, `RELAY.md` just under 96v.
 
-## What leg 626 checked, and what it didn't
-- Green: `verify:engines --self-test` (44 runs), lint, typecheck, the whole `pnpm test` (622 files), e2e who, who-switch, viewers-page, parental-settings, kids (24), parental-login, `sync-tvs-api` 81g4. Mutants 126 of 126 (`<rd>/mutants-96u.py`).
-- Not run: `text-fit.spec.ts`, any TV. French and Spanish `pinCheck.noneStart` were not drawn.
-- No test: main's retry every 3 s when startup.js isn't loaded and the worker fails too.
+## What leg 627 checked, and what it didn't
+- Green with the app half in place: typecheck, lint, the whole `pnpm test` (622 files), `build:tv`; e2e `viewers-page` and `who` (13 tests), `who-switch`, `parental-login`, and `parental-settings` but for the one test above.
+- Not run: the mutants, `verify:engines`, the specs listed in item 2, any TV. No screenshot was looked at.
 
-## A decision in 96u (tell Omar when it ships)
-- While nothing on the TV can play (no source with its login or link, and no stored channels), an adult's start asks no PIN, as before 96u. Without that, a parent who forgot the PIN and whose backup has no logins could never get back in. Choosing a new PIN freely there was refused, because it would sync to the home's other TVs.
+## Decisions made in 96v (not asked; tell Omar when it ships)
+- "+ Add" on the picker asks the PIN whenever the home has a PIN and a kids profile, even with "Ask the PIN for adult profiles" off, and right after an adult's own restart. The query worker checks it (`addViewer`), not only the screen.
+- Choosing what a new kids profile can watch asks no PIN: the child gets no more than the adult on that page already has.
 
 ## Sizes (Tizen)
-- main.js 489.6 of 500 KB; settings.js 192.7 of 200 KB (past about 195 KB, plan a split); startup.js 28.8; the query worker 148.7 of 150 KB.
+- main.js 489.7 of 500 KB; settings.js 193.1 of 200 KB (past about 195 KB, plan a split); startup.js 31.6; the query worker 149.1 of 150 KB (96w needs room there if it adds anything to it).
 
 ## Omar's press-these-keys (still to give him)
-- **(96u, once it ships)** `pnpm dev`, a home with two profiles, one of them kids, and a PIN:
+- **(96u, live in the code since PR #55)** `pnpm dev`, a home with two profiles, one of them kids, and a PIN:
   1. Start: OK on the adult's tile asks the PIN; the kids tile doesn't.
   2. DOWN from the tiles, OK on "Forgot your PIN?": type the source's login, then a new PIN twice. The tiles say "PIN changed."; the old PIN is wrong now.
   3. The live header's last button is the circle of who is watching, in their colour. Change the colour in Settings › Profiles and go Back: the circle follows.
   4. Settings › Parental control › "Ask the PIN for adult profiles": LEFT, the PIN, "Off". The next start asks nothing.
+  - A decision in it: while nothing on the TV can play (no source with its login or link, and no stored channels), an adult's start asks no PIN, so a parent who forgot it and whose backup has no logins can get back in.
 - **(96t)** `pnpm dev`, open `?country=SA`, then Settings › "Prayer times":
   1. With no city: OK on the city's row lists eight Saudi cities before anything is typed; DOWN and OK pick one.
   2. "Alert for all prayers": RIGHT to Notice, and each prayer's line ends with "Notice". Open Isha, put its alert on Pause, Back: the row says "Mixed".
@@ -49,6 +55,6 @@ You are the next leg of relay run `iptv-20261101-214120`.
 - UX pass questions 1-9 are open (§2); legs build option (a), and L6 follows its default (the prayer tile only on Arabic or Gulf TVs). F2's two questions are built as the spec answers them: the switch on Parental control, and Back stays on the tiles.
 - `PaymentStart` rows; counsel lines; Samsung refunds; Paymentwall's `PAID_AMOUNT`; CI's 53 test rows; `ADMIN_SEAL_KEYS`; 94a's setup (his first sign-in on joudy.lablo.net).
 - `LABLO_ALERT_NTFY_URL`: whether the admin Vercel project has it was not checked.
-- Native reviews (step 46) in ar/fr/es: the list in `git -C <wt> show 10a1c3b7:HANDOVER.md` ("Native reviews"), leg 620's rewordings (French `helpers.openRemote` and `groups.intro`, Spanish `groups.intro` and `viewers.intro`), 96t's eight new keys (`prayer.calc`, `calcHint`, `alert.mixed`, `alertOff`, `alertAll`, `alertAllHint`, `hijriAdjust.none`, `enabledHint.noCity`), 96u2's three (`parental.adults`, `parental.adultsHint`, `viewers.introPin`), and 96u3's one (`pinCheck.noneStart`).
+- Native reviews (step 46) in ar/fr/es: the list in `git -C <wt> show 10a1c3b7:HANDOVER.md` ("Native reviews"), leg 620's rewordings (French `helpers.openRemote` and `groups.intro`, Spanish `groups.intro` and `viewers.intro`), 96t's eight new keys (`prayer.calc`, `calcHint`, `alert.mixed`, `alertOff`, `alertAll`, `alertAllHint`, `hijriAdjust.none`, `enabledHint.noCity`), 96u2's three (`parental.adults`, `parental.adultsHint`, `viewers.introPin`), 96u3's one (`pinCheck.noneStart`), and 96v's seven (`viewers.addTile`, `addKids`, `kidsAllowed`, `kidsNone`, `allowFirst`, `parental.kids`, `kidsHint`) plus the new `tips.kids.body`.
 - At the first paid sale: Vercel Pro, Workers Paid, Neon Launch. Legs are capped at 700.
-- He asked on 2026-12-15 how many legs remain; the answer then was about 15 to 18, and 6 features he isn't needed for (96u to 96z).
+- He asked on 2026-12-15 how many legs remain; the answer then was about 15 to 18, and 6 features he isn't needed for (96u to 96z; 96u is done).
