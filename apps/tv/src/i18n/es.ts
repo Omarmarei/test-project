@@ -262,7 +262,7 @@ export const ES: Readonly<Record<MessageKey, string>> = {
   'live.title': 'En vivo',
   'live.channels': '{n, plural, one {# canal} many {# de canales} other {# canales}}',
   'live.noGroup': 'Otros canales',
-  'live.recent': 'Vistos recientemente',
+  'live.recent': 'Canales recientes',
   'live.loading': 'Cargando sus canales',
   'live.empty': 'Sus fuentes no tienen canales en vivo.',
   'live.failed': 'No se pudieron leer sus canales.',
@@ -331,7 +331,7 @@ export const ES: Readonly<Record<MessageKey, string>> = {
   'search.more': 'Los mejores {n} de {total}',
 
   'search.filterAll': 'Todo',
-  'search.filterLive': 'En directo',
+  'search.filterLive': 'Canales',
   'search.filterMovies': 'Películas',
   'search.filterSeries': 'Series',
 
@@ -417,7 +417,7 @@ export const ES: Readonly<Record<MessageKey, string>> = {
   'trialWarn.body': 'Después, Lablo se bloquea hasta que compre. Sus fuentes y favoritos se conservan.',
   'trialWarn.buy': 'Comprar',
   'trialWarn.later': 'Más tarde',
-  'guides.title': 'Guías de programación',
+  'guides.title': 'Fuentes de la guía',
   'guides.from': 'De {name}',
 
   'sources.title': 'Fuentes',
@@ -740,7 +740,7 @@ export const ES: Readonly<Record<MessageKey, string>> = {
   'prayer.removeBody': 'También se quitan sus horarios de oración, los minutos que ajustó y los avisos. La fecha hégira se mantiene.',
   'prayer.removeYes': 'Quitar',
 
-  'settings.guides': 'Guías de programación',
+  'settings.guides': 'Fuentes de la guía',
   'settings.guidesHint': 'De dónde vienen los programas de su lista de canales',
   'settings.sources': 'Fuentes',
   'settings.sourcesHint': 'Sus listas de reproducción y credenciales, y cuándo se actualizaron',

@@ -152,7 +152,7 @@ export const EN = {
   'backup.welcomeBack': 'Your sources, favourites and settings are back.',
   'backup.welcomeFiles': 'Files sent from your phone need to be sent again: in {settings}, open {sources}, then {add}.',
   // A backup made without logins and links (RELAY step 32d4b): the sources screen opens next.
-  // The user's TV guides without their link (RELAY step 32d4c): where they are when Sources opens next, or that TV guides does.
+  // The user's TV guides without their link (RELAY step 32d4c): where they are when Sources opens next, or that Guide sources does.
   'backup.welcomeGuides': '{n, plural, one {One TV guide needs its link again} other {# TV guides need their links again}}: in {settings}, open {guides}.',
   'backup.welcomeGuidesNext': '{n, plural, one {One TV guide needs its link again} other {# TV guides need their links again}}: {guides} in {settings} opens next.',
   'backup.welcomeLogins':
@@ -258,7 +258,7 @@ export const EN = {
   'live.channels': '{n, plural, one {# channel} other {# channels}}',
   'live.noGroup': 'Other channels',
   // The rail's first entry (step 92b): the channels played last, newest first.
-  'live.recent': 'Recently watched',
+  'live.recent': 'Recent channels',
   'live.loading': 'Loading your channels',
   'live.empty': 'Your sources have no live channels.',
   'live.failed': "Couldn't read your channels.",
@@ -334,7 +334,7 @@ export const EN = {
   'search.more': 'The best {n} of {total}',
   // The filter buttons at the field's end (step 92d): every kind, or one.
   'search.filterAll': 'All',
-  'search.filterLive': 'Live',
+  'search.filterLive': 'Channels',
   'search.filterMovies': 'Movies',
   'search.filterSeries': 'Series',
   // With "All", a row of results per kind, each titled.
@@ -428,7 +428,7 @@ export const EN = {
   'trialWarn.body': 'When it ends, Lablo locks until you buy. Your sources and favourites stay.',
   'trialWarn.buy': 'Buy',
   'trialWarn.later': 'Later',
-  'guides.title': 'TV guides',
+  'guides.title': 'Guide sources',
   'guides.from': 'From {name}',
 
   // The sources screen (RELAY step 30c3a).

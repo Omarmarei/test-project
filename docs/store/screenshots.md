@@ -11,10 +11,10 @@ Rules (PLAN.md §7, research 03 "risk-minimization checklist"):
 | # | Screen | What it shows | Mock setup |
 |---|---|---|---|
 | 1 | Live TV with the channel list | Category rail, list, a test-pattern video behind | `lablo` account, a category with 8+ channels |
-| 2 | Guide grid | Now/next across several channels, a catch-up mark | the generated guide |
-| 3 | Movies | Poster grid with "Continue watching" | Blender titles |
-| 4 | Series detail | Episode list with progress | a series in the catalog |
-| 5 | Setup with the phone | QR code, the three ways to add a source | Onboarding |
+| 2 | Setup with the phone | The pairing screen: the QR code and the typed code beside it ("Set up with your phone" in the short description) | `pairing.spec.ts` (its stand-in pairing API: never a live code) |
+| 3 | Guide grid | Now/next across several channels, a catch-up mark | the generated guide |
+| 4 | Movies | Poster grid with "Continue watching" | Blender titles |
+| 5 | Series detail | Episode list with progress | a series in the catalog |
 | 6 | Player with info banner | Audio and subtitle picker open | a test channel with two audio tracks |
 
 ## Phase 2's features (step 85b)
@@ -24,7 +24,7 @@ Lablo 1.1 ships all of PLAN-2's features in the first store build, so the listin
 |---|---|---|---|
 | 7 | Live preview while browsing | The channel list with the focused channel playing in its preview | `live-preview.spec.ts` |
 | 8 | Pause and rewind live | The player paused behind live, the time behind live and "Start over" | `live-rewind.spec.ts`, `live-start-over.spec.ts` |
-| 9 | Who's watching | The viewer picker with a kids profile; viewer names invented (`test/rights-names.test.ts`' rule) | `who.spec.ts`, `kids.spec.ts` |
+| 9 | Who's watching | The profile picker with a kids profile; profile names invented (`test/rights-names.test.ts`' rule) | `who.spec.ts`, `kids.spec.ts` |
 | 10 | Prayer times | The prayer-times screen for a GCC city; in Arabic first, the Ramadan view in its season | `prayer-settings.spec.ts`, `ramadan.spec.ts` (Arabic and English sets only, unless a store's French or Spanish page asks) |
 | 11 | Follow a team | A followed team's next match and its reminder. Team names from the mock catalog only: **never a real club, league or broadcaster** | `follows.spec.ts`, `reminders.spec.ts` |
 | 12 | Themes | Live TV in the light theme | `themes.spec.ts` |

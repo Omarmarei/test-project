@@ -196,11 +196,11 @@ describe('the search screen as drawn (steps 28a and 92d)', () => {
     expect(filters.map((f) => [f.label, f.selected, f.state])).toEqual([
       // (The zone's place: where RIGHT from the field lands.)
       ['All', true, 'memory'],
-      ['Live', false, 'idle'],
+      ['Channels', false, 'idle'],
       ['Movies', false, 'idle'],
       ['Series', false, 'idle'],
     ]);
-    expect(['all', 'live', 'movie', 'series'].map((f) => props(byTestId(t.page('ar-SA'), `search-filter-${f}`)[0]).label)).toEqual(['الكل', 'مباشر', 'أفلام', 'مسلسلات']);
+    expect(['all', 'live', 'movie', 'series'].map((f) => props(byTestId(t.page('ar-SA'), `search-filter-${f}`)[0]).label)).toEqual(['الكل', 'القنوات', 'أفلام', 'مسلسلات']);
     expect(byTestId(page, 'search-count')).toHaveLength(0);
     expect(byTestId(page, 'search-spinner')).toHaveLength(0);
     expect(byClass(page, 'search__body')).toHaveLength(0);

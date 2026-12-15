@@ -25,7 +25,7 @@ import type { Languages } from '../i18n';
  *   logins and links (step 32d4b) brought sources back without them: one line says how many, and
  *   the end opens Settings › Sources (`toSources`), however it comes. The user's guides without
  *   their link (step 32d4c) get a line of their own; with no source to give its login, the end
- *   opens Settings › TV guides (`toGuides`).
+ *   opens Settings › Guide sources (`toGuides`).
  * - **After Settings' "Restore it"** (step 32d2b) the app starts again with `restored`: no look-up,
  *   "Welcome back" on that profile at once.
  */

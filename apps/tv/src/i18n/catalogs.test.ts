@@ -101,6 +101,20 @@ describe('the words of the UX pass (RELAY step 96c)', () => {
     // A real "turn off" button keeps the verb-noun.
     expect(AR['backup.offConfirm']).toBe('\u0625\u064a\u0642\u0627\u0641');
   });
+
+  it('gives the channels played last one name, and Search\u2019s channels one, in each language (V5, step 96z)', () => {
+    for (const [language, catalog] of Object.entries(CATALOGS)) {
+      // The live rail's entry and Home's shelf; Search's filter and the row it narrows to.
+      expect(catalog['live.recent'], language).toBe(catalog['home.channels']);
+      expect(catalog['search.filterLive'], language).toBe(catalog['search.rowLive']);
+    }
+    expect([EN['live.recent'], EN['search.filterLive']]).toEqual(['Recent channels', 'Channels']);
+  });
+
+  it('names the guides\u2019 page for what it lists, not as the header\u2019s guide: "Guide sources", in its row and its title (V5, step 96z)', () => {
+    for (const [language, catalog] of Object.entries(CATALOGS)) expect(catalog['settings.guides'], language).toBe(catalog['guides.title']);
+    expect([EN['guides.title'], AR['guides.title'], FR['guides.title'], ES['guides.title']]).toEqual(['Guide sources', '\u0645\u0635\u0627\u062f\u0631 \u0627\u0644\u062f\u0644\u064a\u0644', 'Sources du guide', 'Fuentes de la gu\u00eda']);
+  });
 });
 
 describe('the end of setup (RELAY step 96g1)', () => {
