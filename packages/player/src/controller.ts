@@ -326,6 +326,7 @@ export class PlayerController {
   /** The picture mode shown (step 20c2b), kept so the preview box (step 67a) can place it again. */
   private mode: PictureMode = 'fit';
   private mutedOn = false;
+  private muteCalls = 0;
   /** The preview box (step 67a): every picture is drawn inside it; `null`: the whole screen. */
   private box: Rect | null = null;
   private readonly unsubscribe: () => void;
@@ -681,10 +682,14 @@ export class PlayerController {
     };
   }
 
-  /** The picture modes the engine can show (step 20c2b): `fit` always, `zoom` only where it crops (not AVPlay). */
   /** Whether the sound is off (`setMuted`, step 69d). */
   get muted(): boolean {
     return this.mutedOn;
+  }
+
+  /** How many times `setMuted` was called: whoever turned the sound off sees by it whether the mute on now is still its own (step 96x: a prayer alert and a phone share it). */
+  get mutes(): number {
+    return this.muteCalls;
   }
 
   /** What a mute silences on this TV (`caps.mute`): 69e's alerts choose by it. */
@@ -698,9 +703,11 @@ export class PlayerController {
    */
   setMuted(muted: boolean): void {
     this.mutedOn = muted;
+    this.muteCalls += 1;
     this.engine.setMuted(muted);
   }
 
+  /** The picture modes the engine can show (step 20c2b): `fit` always, `zoom` only where it crops (not AVPlay). */
   get pictureModes(): PictureMode[] {
     return pictureModes(this.engine.caps.fits);
   }

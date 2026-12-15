@@ -39,6 +39,8 @@ export interface PhoneKeysOptions {
 export interface PhoneKeys {
   /** A phone's key: true when a screen took it (the TV acks it), false when nothing may (`refused`). */
   press(intent: Intent): boolean;
+  /** Lablo isn't the app on show: hidden, or stopped by the gate (the sound buttons, step 96x: as the TV's own keys, they work under an alert). */
+  stopped(): boolean;
   /** Nothing is in a phone's way: no gate, no alert, the app not hidden (a phone's text, step 78c). */
   free(): boolean;
 }
@@ -48,12 +50,14 @@ export function createPhoneKeys(options: PhoneKeysOptions): PhoneKeys {
   options.lifecycle((event) => {
     hidden = event === 'hidden';
   });
+  const stopped = (): boolean => hidden || options.gated();
   return {
+    stopped,
     free(): boolean {
-      return !hidden && !options.gated() && options.alert() === null;
+      return !stopped() && options.alert() === null;
     },
     press(intent: Intent): boolean {
-      if (hidden || options.gated()) return false;
+      if (stopped()) return false;
       const alert = options.alert();
       if (alert !== null) {
         options.activity();

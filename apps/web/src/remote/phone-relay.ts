@@ -50,8 +50,8 @@ import {
   relayId,
   relayNoticeSchema,
 } from '@lablo/protocol/relay';
-import type { RelayPhoneBody, RelayTvBody } from '@lablo/protocol/relay-frames';
-import { RELAY_BODY_VERSION, RELAY_TRUST_ASK_MS, readTvBody, relayPhoneBodySchema } from '@lablo/protocol/relay-frames';
+import type { RelayPhoneBody, RelaySoundOp, RelayTvBody } from '@lablo/protocol/relay-frames';
+import { RELAY_BODY_VERSION, RELAY_SOUND_OPS, RELAY_TRUST_ASK_MS, readTvBody, relayPhoneBodySchema } from '@lablo/protocol/relay-frames';
 
 /** A margin under one of the relay's buckets: 80% of its burst, 90% of its rate (as the TV's client). */
 function paced(rate: RelayRate): RelayRate {
@@ -155,8 +155,8 @@ export type PhoneEndReason = 'time' | 'gone' | 'taken' | 'replaced' | 'refused' 
 export type PhoneRelayEvents = {
   /** This seat is held (from the relay's notice) or not, and whether the TV holds its seat. */
   link: { readonly connected: boolean; readonly tv: boolean };
-  /** The TV's accept opened: the six digits to compare, and the TV's language. */
-  hello: { readonly sas: string; readonly lang: string };
+  /** The TV's accept opened: the six digits to compare, the TV's language, and the sound buttons it takes (step 96x; none from an older TV). */
+  hello: { readonly sas: string; readonly lang: string; readonly sound: readonly RelaySoundOp[] };
   /** The TV took the session: requests may go. */
   taken: { readonly sas: string };
   /** The TV's focused field. */
@@ -527,7 +527,9 @@ export class PhoneRelay {
     // A helper's proof (step 79c1) is over this session's handshake, so it can't be replayed into another.
     const helper = target.helper === null ? {} : { helper: { key: target.helper.key, proof: toBase64Url(session.helperProof(target.helper.secretKey)) } };
     this.send(session.seal(utf8(JSON.stringify({ k: 'hello', n: this.hello, v: hello.v, lang: target.lang, np: toBase64Url(session.reveal), ...helper }))));
-    this.options.emit('hello', { sas: session.sas, lang: hello.lang });
+    const offered = hello.sound ?? [];
+    // A later TV's own buttons are left out: this page has none for them.
+    this.options.emit('hello', { sas: session.sas, lang: hello.lang, sound: RELAY_SOUND_OPS.filter((op) => offered.includes(op)) });
   }
 
   private sealed(frame: Uint8Array): void {

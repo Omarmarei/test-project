@@ -11,13 +11,16 @@ import type { PrayerActs } from './prayer-clock';
  *   catch-up pauses, live is held (66d), the live list's preview ends and comes back at the end.
  * - **Mute** is the controller's (69d's `setMuted`), shared by the player and the preview: only
  *   while a stream sounds (opening or playing, the player's or the preview's), and not when the
- *   sound is off already. The end gives back only the sound the alert took.
+ *   sound is off already. The end gives back only the sound the alert took: a phone's Mute may have
+ *   turned it on and off again since (step 96x), and that one stays.
  * - **The mute's kind** is the controller's (`none` before anything played: nothing to mute).
  * - **The screen reader** is the platform's (`on`; a refusal is `null`).
  */
 
 /** The controller's mute (step 69d). */
 export interface MuteControl {
+  /** How many times `setMuted` was called. */
+  readonly mutes: number;
   readonly muted: boolean;
   readonly muteKind: EngineMute;
   setMuted(muted: boolean): void;
@@ -35,8 +38,8 @@ const SOUNDING: readonly string[] = ['opening', 'playing', 'buffering', 'reconne
 
 export function playerActs(options: PlayerActsOptions): PrayerActs {
   const { player } = options;
-  /** The alert turned the sound off: its end turns it on again. */
-  let took = false;
+  /** The alert turned the sound off, by this call (`mutes`): its end turns it on again. 0: it didn't. */
+  let took = 0;
   const sounding = (): boolean => (player.open.peek() || player.previewing.peek() !== -1) && SOUNDING.indexOf(player.status.peek().state) !== -1;
   return {
     pause: () => player.pauseForAlert(),
@@ -45,14 +48,15 @@ export function playerActs(options: PlayerActsOptions): PrayerActs {
       const control = options.controller();
       if (control === null || control.muted || !sounding()) return false;
       control.setMuted(true);
-      took = true;
+      took = control.mutes;
       return true;
     },
     unmute(): void {
-      if (!took) return;
-      took = false;
+      if (took === 0) return;
+      const mine = took;
+      took = 0;
       const control = options.controller();
-      if (control !== null && control.muted) control.setMuted(false);
+      if (control !== null && control.muted && control.mutes === mine) control.setMuted(false);
     },
     muteKind: () => options.controller()?.muteKind ?? 'none',
     screenReader: () =>

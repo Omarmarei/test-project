@@ -3,7 +3,7 @@
  * frames `@lablo/crypto`'s relay session seals. A body is a JSON object, as UTF-8; the relay sees
  * only the sealed bytes.
  *
- *   phone → TV   hello key text search play lineup edit trust prefs add bye       (each but bye with `n`)
+ *   phone → TV   hello key sound text search play lineup edit trust prefs add bye (each but bye with `n`)
  *   TV → phone   hello ack results lineup field trusted prefs added bye           (answers carry `re: n`)
  *
  * Every phone body but `bye` gets exactly one answer: `results` for `search`, `lineup` for
@@ -99,6 +99,14 @@ export const RELAY_KEYS = [
   'SUBTITLES',
 ] as const;
 export type RelayKey = (typeof RELAY_KEYS)[number];
+
+/**
+ * The phone's sound buttons (step 96x, ux-pass P4): the TV's volume a step up or down, and its mute
+ * on or off. The TV's hello lists the ones it can do; keys of their own, as no Intent stands for
+ * them (on both TVs they are the system's).
+ */
+export const RELAY_SOUND_OPS = ['up', 'down', 'mute'] as const;
+export type RelaySoundOp = (typeof RELAY_SOUND_OPS)[number];
 
 /** core's `CONTENT_KINDS`. */
 export const RELAY_CONTENT_KINDS = ['live', 'movie', 'series'] as const;
@@ -236,6 +244,7 @@ export const relayPhoneBodySchema = z.discriminatedUnion('k', [
    */
   z.object({ k: z.literal('hello'), n: requestNumber, v: version, lang, np: bytes32, helper: z.optional(z.object({ key: bytes32, proof: bytes32 })) }),
   z.object({ k: z.literal('key'), n: requestNumber, key: z.enum(RELAY_KEYS) }),
+  z.object({ k: z.literal('sound'), n: requestNumber, op: z.enum(RELAY_SOUND_OPS) }),
   /**
    * The focused field's whole text, or null to keep it (Enter on a box not typed in: a password's
    * starts empty); `done` is the phone's Enter. `f` is the `field` it was typed for (step 78c).
@@ -288,8 +297,12 @@ export type RelayRow = z.infer<typeof row>;
 
 /** A TV's body. */
 export const relayTvBodySchema = z.discriminatedUnion('k', [
-  /** The accept's body. */
-  z.object({ k: z.literal('hello'), v: version, lang }),
+  /**
+   * The accept's body. `sound` (step 96x): the sound buttons this TV takes; none on a helper's room
+   * and from an older TV. Any short names, so a later TV's new one doesn't end an older phone's
+   * session: the phone shows those it knows.
+   */
+  z.object({ k: z.literal('hello'), v: version, lang, sound: z.optional(z.array(z.string().check(z.maxLength(16))).check(z.maxLength(8))) }),
   z.object({ k: z.literal('ack'), re: requestNumber, why: z.optional(z.enum(RELAY_ACK_REASONS)) }),
   z.object({ k: z.literal('results'), re: requestNumber, total: count, from: position, rows: z.array(itemRow).check(z.maxLength(RELAY_PAGE_ROWS_MAX)) }),
   z.object({ k: z.literal('lineup'), re: requestNumber, total: count, from: position, rows: z.array(row).check(z.maxLength(RELAY_PAGE_ROWS_MAX)) }),

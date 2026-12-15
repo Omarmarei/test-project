@@ -394,8 +394,8 @@ describe("the mute on a Samsung (RELAY step 69d: the TV's own, through tizen.tva
     engine.setMuted(true);
     expect(calls).toEqual(['setMute true']);
     expect(store.items['lablo.tvMuted']).toBe('1');
-    // The <video> fallback is muted too.
-    expect((made[0] as unknown as { muted: boolean }).muted).toBe(true);
+    // The TV's own mute covers the <video> fallback, which keeps its sound for the viewer's keys (step 96x).
+    expect((made[0] as unknown as { muted: boolean }).muted).toBe(false);
     platform.exitApp();
     expect(calls).toEqual(['setMute true', 'setMute false', 'exit']);
     expect(store.items['lablo.tvMuted']).toBeUndefined();
@@ -456,6 +456,19 @@ describe("the mute on a Samsung (RELAY step 69d: the TV's own, through tizen.tva
     expect(engine.caps.mute).toBe('stream');
     engine.setMuted(true);
     expect((made[0] as unknown as { muted: boolean }).muted).toBe(true);
+  });
+
+  it("gives the app the TV's volume where tvaudiocontrol turns it (step 96x), and none where it doesn't", () => {
+    const calls: string[] = [];
+    const api = Object.assign(audio(calls), { setVolumeUp: () => void calls.push('up'), setVolumeDown: () => void calls.push('down') });
+    tv(calls, api);
+    const { volume } = createTizenPlatform();
+    expect([volume!.up(), volume!.down(), volume!.muted()]).toEqual([true, true, false]);
+    expect(calls).toEqual(['up', 'down']);
+    tv(calls, audio(calls));
+    expect('volume' in createTizenPlatform()).toBe(false);
+    tv(calls, undefined);
+    expect('volume' in createTizenPlatform()).toBe(false);
   });
 
   it('gives createTizenEngines the mute it is handed', () => {

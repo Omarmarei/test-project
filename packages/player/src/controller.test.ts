@@ -1172,8 +1172,10 @@ describe('PlayerController: the mute (RELAY step 69d)', () => {
   it('gives the engine the mute, which stays across zaps, stops and hide/show', async () => {
     const r = rig();
     expect(r.player.muted).toBe(false);
+    expect(r.player.mutes).toBe(0);
     r.player.setMuted(true);
     expect(r.player.muted).toBe(true);
+    expect(r.player.mutes).toBe(1);
     expect(r.engine.muted).toBe(true);
     void r.player.play(live(1));
     await r.clock.advance(500);
@@ -1191,6 +1193,7 @@ describe('PlayerController: the mute (RELAY step 69d)', () => {
     expect(r.player.muted).toBe(true);
     r.player.setMuted(false);
     expect(r.player.muted).toBe(false);
+    expect(r.player.mutes).toBe(2);
     expect(r.engine.muted).toBe(false);
     expect(r.engine.log.filter((entry) => entry.startsWith('muted'))).toEqual(['muted true', 'muted false']);
   });

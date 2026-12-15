@@ -72,7 +72,7 @@ import {
   relayOpenResponseSchema,
   remoteCodeResponseSchema,
 } from '@lablo/protocol/relay';
-import type { RelayAckReason, RelayPhoneBody, RelayRow, RelayTvBody, RelayTvPlatform } from '@lablo/protocol/relay-frames';
+import type { RelayAckReason, RelayPhoneBody, RelayRow, RelaySoundOp, RelayTvBody, RelayTvPlatform } from '@lablo/protocol/relay-frames';
 import { RELAY_BODY_VERSION, RELAY_PAGE_ROWS_MAX, readPhoneBody, relayPageRows, relayRequestNumber, relayUtf8Bytes } from '@lablo/protocol/relay-frames';
 import type { ByteResponse, ByteTransport } from './bytes';
 import { decodeUtf8, tapBytes } from './bytes';
@@ -227,6 +227,8 @@ interface Room {
   /** T; null at a door, which carries no session. */
   readonly keys: BoxKeyPair | null;
   readonly lang: string;
+  /** The sound buttons the hello offers (step 96x); none on a helper's room. */
+  readonly sound: readonly RelaySoundOp[];
   /** T2, from the room's first `code` call. */
   code: BoxKeyPair | null;
   /** A helper's room (step 79b2b): how its hello's key is checked against the record. Null otherwise. */
@@ -371,8 +373,8 @@ export class RelayService {
     };
   }
 
-  /** A new room, ending the one before it. Throws for a base that isn't an http(s) origin or a language that isn't two letters. */
-  async open(base: string, lang: string): Promise<RelayOpenResult> {
+  /** A new room, ending the one before it; `sound`: the sound buttons its hello offers (step 96x). Throws for a base that isn't an http(s) origin or a language that isn't two letters. */
+  async open(base: string, lang: string, sound: readonly RelaySoundOp[] = []): Promise<RelayOpenResult> {
     checkRelayBase(base);
     checkRelayLang(lang);
     this.close();
@@ -388,7 +390,7 @@ export class RelayService {
     const keys = this.keyPair();
     const seat = toBase64Url(this.random(SEAT_KEY_BYTES));
     // http → ws, https → wss.
-    this.room = { id: room, url: 'ws' + base.slice(4) + '/v1/rooms/' + room + '/tv?key=' + seat, keys, lang, code: null, helper: null };
+    this.room = { id: room, url: 'ws' + base.slice(4) + '/v1/rooms/' + room + '/tv?key=' + seat, keys, lang, sound, code: null, helper: null };
     this.attempt = 0;
     this.connect();
     return { ok: true, room, exp, key: toBase64Url(keys.publicKey) };
@@ -405,7 +407,7 @@ export class RelayService {
     if (!relayId.safeParse(room).success) throw new Error('The room must be a relay id');
     this.close();
     const seat = toBase64Url(this.random(SEAT_KEY_BYTES));
-    this.room = { id: room, url: 'ws' + base.slice(4) + '/v1/rooms/' + room + '/tv?key=' + seat, keys, lang, code: null, helper: check };
+    this.room = { id: room, url: 'ws' + base.slice(4) + '/v1/rooms/' + room + '/tv?key=' + seat, keys, lang, sound: [], code: null, helper: check };
     this.attempt = 0;
     this.connect();
   }
@@ -415,7 +417,7 @@ export class RelayService {
     checkRelayBase(base);
     this.close();
     const url = 'ws' + base.slice(4) + '/v1/doors/' + toBase64Url(relayDoorName(doorKey)) + '?key=' + toBase64Url(doorKey);
-    this.room = { id: '', url, keys: null, lang: '', code: null, helper: null };
+    this.room = { id: '', url, keys: null, lang: '', sound: [], code: null, helper: null };
     this.attempt = 0;
     this.connect();
   }
@@ -712,7 +714,8 @@ export class RelayService {
   /** A phone's open: a new session, replacing the one before it. Accepted under T, then under T2 when the room has it. */
   private accept(frame: Uint8Array, keys: BoxKeyPair): void {
     const room = this.room!;
-    const hello = utf8(JSON.stringify({ k: 'hello', v: RELAY_BODY_VERSION, lang: room.lang }));
+    // (`undefined` leaves `sound` out: a TV with none says the hello it always did.)
+    const hello = utf8(JSON.stringify({ k: 'hello', v: RELAY_BODY_VERSION, lang: room.lang, sound: room.sound.length === 0 ? undefined : room.sound }));
     const accepted = acceptRelaySession(keys, frame, hello);
     if (accepted === null) return;
     // The same open, so the same answer for a low-order key: never null here.
@@ -1006,7 +1009,7 @@ export class RelayService {
 export function relayHandlers(options: RelayServiceOptions) {
   const service = new RelayService(options);
   return {
-    open: (req: { base: string; lang: string }): Promise<RelayOpenResult> => service.open(req.base, req.lang),
+    open: (req: { base: string; lang: string; sound?: readonly RelaySoundOp[] }): Promise<RelayOpenResult> => service.open(req.base, req.lang, req.sound),
     code: (req: { api: string }): Promise<RelayCodeResult> => service.code(req.api),
     take: (req: { session: number }): boolean => service.take(req.session),
     refuse: (req: { session: number }): boolean => service.refuse(req.session),

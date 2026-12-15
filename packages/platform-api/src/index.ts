@@ -306,6 +306,21 @@ export interface PingbackStore extends StoreShop {
 export type Store = ReceiptStore | PingbackStore;
 
 /**
+ * The TV's own volume, where an app may turn it (step 96x: the phone's sound buttons). Samsung:
+ * `tizen.tvaudiocontrol`. Each call says whether the TV took it.
+ */
+export interface TvVolume {
+  /** One step louder; the TV brings the sound back if it was muted. */
+  up(): boolean;
+  /** One step quieter; the same. */
+  down(): boolean;
+  /** Whether the TV's sound is off now, whoever turned it off. */
+  muted(): boolean;
+  /** Brings the sound back, whoever turned it off. */
+  unmute(): boolean;
+}
+
+/**
  * The only seam between the app and a TV platform. Later steps add the optional extras listed
  * in docs/architecture.md §1.1.
  */
@@ -390,6 +405,11 @@ export interface Platform {
    * Checkout's store itself (step 76a2, `@lablo/platform-tizen/checkout`), so main.js never holds it.
    */
   readonly store?: Store;
+  /**
+   * The TV's own volume (step 96x). Absent where an app can't turn it: webOS has no public call
+   * for it (a phone's Mute there is the player's own), and a desktop browser.
+   */
+  readonly volume?: TvVolume;
   /** Leaves the app the platform's way (on webOS this is Back to the launcher). */
   exitApp(): void;
 }

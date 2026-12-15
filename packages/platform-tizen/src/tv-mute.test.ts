@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { MarkStorage, MuteMark, MutePage, TvAudioControl } from './tv-mute';
-import { TV_MUTE_MARK, TvMute, browserMutePage, recoverTvMute, storageMark, tvAudioControl } from './tv-mute';
+import { TV_MUTE_MARK, TvMute, browserMutePage, recoverTvMute, storageMark, tvAudioControl, tvVolume } from './tv-mute';
 
 /**
  * RELAY step 69d: Lablo's mute on AVPlay is the TV's own (`tizen.tvaudiocontrol`), which outlives
@@ -380,5 +380,47 @@ describe('tvAudioControl and browserMutePage', () => {
     const doc = { hidden: false, addEventListener: () => undefined };
     expect(browserMutePage(undefined, { addEventListener: () => undefined })).toBeNull();
     expect(browserMutePage(doc, undefined)).toBeNull();
+  });
+});
+
+describe("the TV's volume (RELAY step 96x: the phone's sound buttons)", () => {
+  /** A fake with the volume's calls too: a step brings a muted TV's sound back, as Samsung's pages say. */
+  class FakeVolume extends FakeAudio {
+    level = 10;
+    setVolumeUp(): void {
+      if (this.refuse) throw new Error('refused');
+      this.on = false;
+      this.level += 1;
+    }
+    setVolumeDown(): void {
+      if (this.refuse) throw new Error('refused');
+      this.on = false;
+      this.level -= 1;
+    }
+  }
+
+  it('turns the volume a step up or down, and brings the sound back', () => {
+    const api = new FakeVolume();
+    const volume = tvVolume({ tvaudiocontrol: api })!;
+    expect([volume.up(), volume.up(), volume.down(), api.level]).toEqual([true, true, true, 11]);
+    expect(volume.muted()).toBe(false);
+    api.on = true;
+    expect(volume.muted()).toBe(true);
+    expect([volume.unmute(), api.on, api.calls]).toEqual([true, false, [false]]);
+  });
+
+  it('says when the TV refuses a call, and reads an unreadable mute as none', () => {
+    const api = new FakeVolume();
+    api.on = true;
+    api.refuse = true;
+    const volume = tvVolume({ tvaudiocontrol: api })!;
+    expect([volume.up(), volume.down(), volume.unmute()]).toEqual([false, false, false]);
+    api.unreadable = true;
+    expect(volume.muted()).toBe(false);
+  });
+
+  it('is none without the API or its volume calls', () => {
+    const { setMute, isMute } = FakeAudio.prototype;
+    for (const tizen of [undefined, null, {}, { tvaudiocontrol: { setMute, isMute } }, { tvaudiocontrol: { setMute, isMute, setVolumeUp: () => undefined } }, { tvaudiocontrol: { setMute, isMute, setVolumeDown: () => undefined } }]) expect(tvVolume(tizen)).toBeNull();
   });
 });

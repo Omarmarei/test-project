@@ -1,8 +1,10 @@
-import { RELAY_KEYS } from '@lablo/protocol/relay-frames';
+import { RELAY_KEYS, RELAY_SOUND_OPS } from '@lablo/protocol/relay-frames';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AR, EN } from '../src/phone/catalog';
-import type { PadKey } from '../src/remote/pad';
-import { createKeyRepeat, PAD_ARROWS, PAD_CHANNELS, PAD_COLOURS, PAD_DIGITS, PAD_LABELS, PAD_REPEATS, PAD_TOP, padDigit, REPEAT_DELAY_MS, REPEAT_EVERY_MS } from '../src/remote/pad';
+import { ES } from '../src/phone/catalog-es';
+import { FR } from '../src/phone/catalog-fr';
+import type { PadPress } from '../src/remote/pad';
+import { createKeyRepeat, isPadSound, PAD_ARROWS, PAD_CHANNELS, PAD_COLOURS, PAD_DIGITS, PAD_LABELS, PAD_REPEATS, PAD_SOUND, PAD_TOP, padDigit, REPEAT_DELAY_MS, REPEAT_EVERY_MS, SOUND_OPS } from '../src/remote/pad';
 
 /** The remote page's pad (RELAY step 78b1): the keys it sends and their names. */
 
@@ -24,18 +26,31 @@ describe("the remote page's pad", () => {
     expect(ALL).not.toContain('HOME');
   });
 
-  it('names every key but the digits in both languages', () => {
-    expect(Object.keys(PAD_LABELS).sort()).toEqual([...PAD_TOP, ...PAD_ARROWS, ...PAD_CHANNELS, ...PAD_COLOURS].sort());
+  it('has the sound buttons apart from the keys, each its own request (step 96x)', () => {
+    expect(PAD_SOUND).toEqual(['VOL_DOWN', 'MUTE', 'VOL_UP']);
+    expect(SOUND_OPS).toEqual({ VOL_DOWN: 'down', MUTE: 'mute', VOL_UP: 'up' });
+    expect(PAD_SOUND.map((key) => SOUND_OPS[key]).sort()).toEqual([...RELAY_SOUND_OPS].sort());
+    for (const key of PAD_SOUND) {
+      expect([key, isPadSound(key)]).toEqual([key, true]);
+      expect(RELAY_KEYS).not.toContain(key);
+    }
+    for (const key of ALL) expect([key, isPadSound(key)]).toEqual([key, false]);
+  });
+
+  it('names every key but the digits in four languages', () => {
+    expect(Object.keys(PAD_LABELS).sort()).toEqual([...PAD_TOP, ...PAD_ARROWS, ...PAD_CHANNELS, ...PAD_SOUND, ...PAD_COLOURS].sort());
     for (const [key, label] of Object.entries(PAD_LABELS)) {
       expect(label).toBe(`remote.key.${key}`);
       expect(EN[label]).not.toBe('');
       expect(AR[label]).not.toBe(EN[label]);
+      // OK is OK in French and Spanish too.
+      if (key !== 'OK') for (const words of [FR, ES]) expect([key, words[label]]).not.toEqual([key, EN[label]]);
     }
   });
 });
 
 /**
- * A held key (RELAY step 78h2): the arrows and the channel keys repeat as on the remotes, after
+ * A held key (RELAY step 78h2): the arrows, the channel keys and the volume repeat as on the remotes, after
  * 400 ms held, then every 150 ms, each after the last one's answer. A tap is one key on the click.
  */
 describe("the pad's held keys", () => {
@@ -48,7 +63,7 @@ describe("the pad's held keys", () => {
 
   /** A repeat over fake timers, its keys sent and their answers: at once, or held until `answer()`. */
   function setup(answers: 'at once' | 'held' | 'fail' = 'at once') {
-    const sent: PadKey[] = [];
+    const sent: PadPress[] = [];
     const waiting: Array<() => void> = [];
     const repeat = createKeyRepeat(
       (key) => {
@@ -67,8 +82,8 @@ describe("the pad's held keys", () => {
   }
   const wait = (ms: number): Promise<void> => vi.advanceTimersByTimeAsync(ms).then(() => undefined);
 
-  it('repeats the arrows and the channel keys only, after 400 ms held, then every 150 ms', () => {
-    expect(PAD_REPEATS).toEqual(['UP', 'DOWN', 'LEFT', 'RIGHT', 'CH_UP', 'CH_DOWN']);
+  it('repeats the arrows, the channel keys and the volume only, after 400 ms held, then every 150 ms', () => {
+    expect(PAD_REPEATS).toEqual(['UP', 'DOWN', 'LEFT', 'RIGHT', 'CH_UP', 'CH_DOWN', 'VOL_UP', 'VOL_DOWN']);
     expect(REPEAT_DELAY_MS).toBe(400);
     expect(REPEAT_EVERY_MS).toBe(150);
   });
@@ -144,8 +159,8 @@ describe("the pad's held keys", () => {
     s.repeat.stop();
   });
 
-  it('never repeats OK, Back, Play/Pause, the colours or the digits: one key on the click', async () => {
-    for (const key of ['OK', 'BACK', 'PLAY_PAUSE', 'RED', 'BLUE', 'DIGIT_5', 'DIGIT_0'] as const) {
+  it('never repeats OK, Back, Play/Pause, Mute, the colours or the digits: one key on the click', async () => {
+    for (const key of ['OK', 'BACK', 'PLAY_PAUSE', 'MUTE', 'RED', 'BLUE', 'DIGIT_5', 'DIGIT_0'] as const) {
       const s = setup();
       s.repeat.down(key);
       await wait(2_000);

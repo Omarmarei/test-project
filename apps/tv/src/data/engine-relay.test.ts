@@ -293,6 +293,17 @@ describe('the data engine: relay (step 77c2a)', () => {
     expect(t.reports).toEqual([]);
   });
 
+  it("passes the TV's sound buttons to the room's hello (step 96x)", async () => {
+    const t = setup();
+    const session = t.engine.relay();
+    expect((await session.open(BASE, 'en', ['up', 'down', 'mute'])).ok).toBe(true);
+    const socket = t.sockets[0]!;
+    socket.seat(true);
+    const phone = new Phone(socket);
+    expect(phone.join()).toEqual({ k: 'hello', v: 1, lang: 'en', sound: ['up', 'down', 'mute'] });
+    session.close();
+  });
+
   it("refuses a phone's hello: its ack says refused, and the session leaves", async () => {
     const t = setup();
     const session = t.engine.relay();

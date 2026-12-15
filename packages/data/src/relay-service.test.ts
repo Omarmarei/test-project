@@ -331,6 +331,17 @@ describe('a phone joining', () => {
     expect(phone.read(s.socket())).toEqual([]);
   });
 
+  it("lists the sound buttons the TV takes in its hello, and only where it has some (step 96x)", async () => {
+    const s = setup();
+    expect((await s.service.open(BASE, 'en', ['mute'])).ok).toBe(true);
+    s.socket().open();
+    expect(new Phone(s.keys.publicKey).join(s.socket())).toEqual({ k: 'hello', v: 1, lang: 'en', sound: ['mute'] });
+    // A new room says its own; none leaves the hello as an older TV's.
+    expect((await s.service.open(BASE, 'en', [])).ok).toBe(true);
+    s.socket().open();
+    expect(new Phone(s.keys.publicKey).join(s.socket())).toEqual({ k: 'hello', v: 1, lang: 'en' });
+  });
+
   it('sends one accept while the room has no typed code (no T2)', async () => {
     const s = await seated(true);
     new Phone(s.keys.publicKey).join(s.socket());
@@ -1546,6 +1557,16 @@ describe("a helper's room (step 79b2b)", () => {
     expect(s.phone.read(s.socket())).toHaveLength(1);
     return s;
   }
+
+  it("offers a helper no sound buttons (step 96x), after a phone's room that had some", async () => {
+    const s = setup();
+    await s.service.open(BASE, 'en', ['up', 'down', 'mute']);
+    const tv = newBoxKeyPair();
+    s.service.join(BASE, ROOM, tv, 'en', () => Promise.resolve(MUM));
+    s.socket().open();
+    s.socket().notice(true);
+    expect(new Phone(tv.publicKey).join(s.socket())).toEqual({ k: 'hello', v: 1, lang: 'en' });
+  });
 
   it("joins the room's tv seat with a new seat key and no POST; throws for a bad base, language or room first", () => {
     const s = joined();

@@ -1252,6 +1252,7 @@ export const AR: Readonly<Record<MessageKey, string>> = {
   'remote.trustBody': 'يستطيع المساعد تغيير قوائمك المفضّلة ومجموعاتك وقنواتك وبعض الإعدادات من أي مكان ما دام لابلو مفتوحًا، لكن ليس الرقابة الأبوية. اسمح بذلك فقط إن كان الهاتف يعرض {sas}.',
   'remote.helperConnected': '{name} متصل',
   'remote.typeHere': 'اكتب على هاتفك',
+  'remote.soundOff': 'تم كتم الصوت من الهاتف',
   'viewers.pickTitle': 'من يشاهد؟',
   'viewers.introTitle': 'هذا ملفك. هل تريد إضافة من يشاهدون معك؟',
   'viewers.introStart': 'ابدأ المشاهدة',

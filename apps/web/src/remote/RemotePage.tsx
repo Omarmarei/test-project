@@ -22,7 +22,7 @@
  */
 import type { ReactNode, RefObject } from 'react';
 import { useEffect, useMemo, useReducer, useRef, useSyncExternalStore } from 'react';
-import type { RelayEdit, RelayRow } from '@lablo/protocol/relay-frames';
+import type { RelayEdit, RelayRow, RelaySoundOp } from '@lablo/protocol/relay-frames';
 import { RELAY_CHANNEL_NAME_MAX, RELAY_CHANNEL_NUMBER_MAX, RELAY_HELPER_NAME_MAX, RELAY_LIST_NAME_MAX, RELAY_QUERY_MAX_CHARS, RELAY_SEARCH_ROWS_MAX } from '@lablo/protocol/relay-frames';
 import { createRemoteApi } from '../phone/api';
 import type { MessageKey } from '../phone/catalog';
@@ -39,8 +39,8 @@ import { pageInstall } from './install';
 import type { InstallView } from './InstallNote';
 import { InstallNote } from './InstallNote';
 import { manifestUrl } from './manifest';
-import type { KeyRepeat, PadKey } from './pad';
-import { createKeyRepeat, PAD_ARROWS, PAD_CHANNELS, PAD_COLOURS, PAD_DIGITS, PAD_LABELS, PAD_TOP, padDigit } from './pad';
+import type { KeyRepeat, PadPress } from './pad';
+import { createKeyRepeat, PAD_ARROWS, PAD_CHANNELS, PAD_COLOURS, PAD_DIGITS, PAD_LABELS, PAD_SOUND, PAD_TOP, SOUND_OPS, isPadSound, padDigit } from './pad';
 import type { PhoneEndReason } from './phone-relay';
 import { REAL_PHONE_TIMERS } from './phone-relay';
 import type { Helpers, Remote } from './remote';
@@ -228,8 +228,11 @@ export function RemotePage({ initialLang, base, entry = 'remote' }: RemotePagePr
     if (END_ACTIONS[why] === 'reload') window.location.reload();
     else remote.current?.rejoin();
   };
-  // The pad's presses (step 78h2): a tap's key, a held arrow's or channel key's repeated.
-  const pad = useMemo(() => createKeyRepeat((key) => remote.current?.key(key) ?? Promise.resolve(), REAL_PHONE_TIMERS), []);
+  // The pad's presses (step 78h2): a tap's key, a held arrow's, channel key's or volume's (step 96x) repeated.
+  const pad = useMemo(
+    () => createKeyRepeat((key) => (isPadSound(key) ? remote.current?.sound(SOUND_OPS[key]) : remote.current?.key(key)) ?? Promise.resolve(), REAL_PHONE_TIMERS),
+    [],
+  );
   const typing: Typing = {
     type: (text) => {
       dispatch({ type: 'typeInput', text });
@@ -425,7 +428,7 @@ export function RemotePage({ initialLang, base, entry = 'remote' }: RemotePagePr
         </span>
         <LangButtons lang={lang} label={t('lang.switch')} className="phone__langs" itemClassName="site-lang phone__lang" testId="lang" onPick={pickLang} />
       </header>
-      <main className="phone__main">{(helperPage === null ? undefined : helperView(view, t, heading, helperPage)) ?? body(view, t, heading, act, coding, pad, typing, searching, lining, editing, helping, dirOf(lang), state.tvLang)}</main>
+      <main className="phone__main">{(helperPage === null ? undefined : helperView(view, t, heading, helperPage)) ?? body(view, t, heading, act, coding, pad, typing, searching, lining, editing, helping, dirOf(lang), state.tvLang, state.sound)}</main>
     </div>
   );
 }
@@ -455,7 +458,7 @@ interface Searching {
   readonly play: (key: string) => void;
 }
 
-const REFUSED_TEXT: Readonly<Record<RemoteRefusal, MessageKey>> = { key: 'remote.keyRefused', text: 'remote.typeRefused' };
+const REFUSED_TEXT: Readonly<Record<RemoteRefusal, MessageKey>> = { key: 'remote.keyRefused', sound: 'remote.soundRefused', text: 'remote.typeRefused' };
 
 /** `/r`'s tabs (a helper's settings tab is the helper's page's, step 79d2). */
 const TABS = ['pad', 'search', 'lineup'] as const;
@@ -1588,6 +1591,16 @@ function Chevron(): ReactNode {
   );
 }
 
+/** Mute's face: a speaker with a cross. */
+function Muted(): ReactNode {
+  return (
+    <svg className="phone__icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+      <path className="phone__icon-fill" d="M3 9.5v5h3.5L12 19V5L6.5 9.5z" />
+      <path d="M16 9.5l5 5M21 9.5l-5 5" />
+    </svg>
+  );
+}
+
 /** Play and pause, side by side. */
 function PlayPause(): ReactNode {
   return (
@@ -1602,9 +1615,11 @@ function PlayPause(): ReactNode {
  * The pad (step 78b1): left to right in both languages, as the remote (the arrows are physical; the
  * TV's navigator swaps LEFT and RIGHT in its right-to-left screens itself). A button's own text
  * reads in the page's direction. Its keys wait while the link isn't up. A held arrow or channel key
- * repeats (step 78h2); a long press opens no menu.
+ * repeats (step 78h2), and so does the volume; a long press opens no menu. `sound`: the sound
+ * buttons the TV takes (step 96x), no row without one.
  */
-function Pad({ t, enabled, pad, dir }: { readonly t: T; readonly enabled: boolean; readonly pad: KeyRepeat; readonly dir: 'ltr' | 'rtl' }): ReactNode {
+function Pad({ t, enabled, pad, dir, sound }: { readonly t: T; readonly enabled: boolean; readonly pad: KeyRepeat; readonly dir: 'ltr' | 'rtl'; readonly sound: readonly RelaySoundOp[] }): ReactNode {
+  const sounds = PAD_SOUND.filter((key) => sound.includes(SOUND_OPS[key]));
   // A hold ends with the link (its keys go disabled, and a disabled key's up may never come).
   useEffect(() => {
     if (!enabled) pad.stop();
@@ -1620,7 +1635,7 @@ function Pad({ t, enabled, pad, dir }: { readonly t: T; readonly enabled: boolea
       pad.stop();
     };
   }, [pad]);
-  const button = (key: PadKey, face: ReactNode, label: string | undefined, className: string): ReactNode => (
+  const button = (key: PadPress, face: ReactNode, label: string | undefined, className: string): ReactNode => (
     <button
       key={key}
       type="button"
@@ -1642,12 +1657,13 @@ function Pad({ t, enabled, pad, dir }: { readonly t: T; readonly enabled: boolea
       {face}
     </button>
   );
-  const named = (key: Exclude<PadKey, (typeof PAD_DIGITS)[number]>, face: ReactNode, className = ''): ReactNode => button(key, face, t(PAD_LABELS[key]), className);
+  const named = (key: Exclude<PadPress, (typeof PAD_DIGITS)[number]>, face: ReactNode, className = ''): ReactNode => button(key, face, t(PAD_LABELS[key]), className);
   return (
     <div className="phone__pad" dir="ltr" role="group" aria-label={t('remote.pad')} data-testid="pad">
       <div className="phone__pad-row">{PAD_TOP.map((key) => named(key, key === 'BACK' ? t('remote.key.BACK') : <PlayPause />))}</div>
       <div className="phone__dpad">{PAD_ARROWS.map((key) => named(key, key === 'OK' ? t('remote.key.OK') : <Chevron />, `phone__key--${key.toLowerCase()}`))}</div>
       <div className="phone__pad-row">{PAD_CHANNELS.map((key) => named(key, t(key === 'CH_UP' ? 'remote.chUp' : 'remote.chDown')))}</div>
+      {sounds.length > 0 && <div className="phone__pad-row">{sounds.map((key) => named(key, key === 'MUTE' ? <Muted /> : t(key === 'VOL_UP' ? 'remote.volUp' : 'remote.volDown')))}</div>}
       <div className="phone__pad-row phone__pad-row--colours">{PAD_COLOURS.map((key) => named(key, null, `phone__key--colour phone__key--${key.toLowerCase()}`))}</div>
       <div className="phone__digits">{PAD_DIGITS.map((key) => button(key, padDigit(key), undefined, key === 'DIGIT_0' ? 'phone__key--zero' : ''))}</div>
     </div>
@@ -1745,6 +1761,7 @@ function body(
   helping: Helping,
   dir: 'ltr' | 'rtl',
   tvLang: string | null,
+  sound: readonly RelaySoundOp[],
 ): ReactNode {
   switch (view.kind) {
     // The helper's list and its ends: `HelperTvs.tsx` draws them on `/h` (step 79c2); `/r` never reaches them.
@@ -1827,7 +1844,7 @@ function body(
                       </p>
                     )}
                     <TypeBox t={t} field={view.field} typed={view.typed} enabled={view.link === 'up'} typing={typing} tvLang={tvLang} />
-                    <Pad t={t} enabled={view.link === 'up'} pad={pad} dir={dir} />
+                    <Pad t={t} enabled={view.link === 'up'} pad={pad} dir={dir} sound={sound} />
                   </>
                 )}
               </div>

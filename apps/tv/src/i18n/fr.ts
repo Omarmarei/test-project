@@ -1281,6 +1281,7 @@ export const FR: Readonly<Record<MessageKey, string>> = {
 
   'remote.helperConnected': '{name} est en ligne',
   'remote.typeHere': 'Écrivez sur votre téléphone',
+  'remote.soundOff': 'Son coupé depuis le téléphone',
 
   'viewers.pickTitle': 'Qui regarde?',
 

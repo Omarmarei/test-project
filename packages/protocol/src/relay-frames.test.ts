@@ -21,6 +21,7 @@ import {
   RELAY_GROUP_OPS,
   RELAY_HELPER_NAME_MAX,
   RELAY_KEYS,
+  RELAY_SOUND_OPS,
   RELAY_LIST_ID_MAX,
   RELAY_LIST_NAME_MAX,
   RELAY_NAME_MAX_CHARS,
@@ -100,6 +101,7 @@ describe('the relay bodies (ADR-017, step 77b2)', () => {
     expect(RELAY_FAVOURITE_OPS).toEqual(['add', 'remove', 'move', 'newList', 'rename', 'removeList', 'moveList']);
     expect(RELAY_GROUP_OPS).toEqual(['hide', 'show', 'move']);
     expect(RELAY_CHANNEL_OPS).toEqual(['hide', 'show', 'rename', 'number', 'reset']);
+    expect(RELAY_SOUND_OPS).toEqual(['up', 'down', 'mute']);
     expect(RELAY_KEYS).toHaveLength(31);
     expect(RELAY_KEYS.slice(0, 8)).toEqual(['UP', 'DOWN', 'LEFT', 'RIGHT', 'OK', 'BACK', 'CH_UP', 'CH_DOWN']);
   });

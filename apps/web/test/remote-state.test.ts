@@ -79,8 +79,8 @@ const ended = (why: PhoneEndReason): RemoteState => run(connected, { type: 'ende
 
 describe('the views', () => {
   it('start with nothing shown, in the page’s language', () => {
-    expect(start).toEqual({ lang: 'en', tvLang: null, helping: null, view: { kind: 'starting' } });
-    expect(initialRemoteState('ar')).toEqual({ lang: 'ar', tvLang: null, helping: null, view: { kind: 'starting' } });
+    expect(start).toEqual({ lang: 'en', tvLang: null, sound: [], helping: null, view: { kind: 'starting' } });
+    expect(initialRemoteState('ar')).toEqual({ lang: 'ar', tvLang: null, sound: [], helping: null, view: { kind: 'starting' } });
   });
 
   it('say a link that doesn’t work, whatever showed', () => {
@@ -174,6 +174,9 @@ describe('the views', () => {
     expect(reduceRemote(refused, { type: 'textAnswer', taken: false })).toBe(refused);
     expect(run(refused, { type: 'keyAnswer', taken: false }).view).toMatchObject({ refused: 'key' });
     expect(run(refused, { type: 'keyAnswer', taken: true }).view).toMatchObject({ refused: null });
+    // A sound button's refusal has its own words (step 96x), and one it takes clears any.
+    expect(run(refused, { type: 'soundAnswer', taken: false }).view).toMatchObject({ refused: 'sound' });
+    expect(run(refused, { type: 'soundAnswer', taken: true }).view).toMatchObject({ refused: null });
     expect(run(refused, { type: 'textAnswer', taken: true }).view).toMatchObject({ refused: null });
     expect(run(run(connected, { type: 'keyAnswer', taken: false }), { type: 'textAnswer', taken: false }).view).toMatchObject({ refused: 'text' });
     expect(reduceRemote(connected, { type: 'textAnswer', taken: true })).toBe(connected);
@@ -218,6 +221,15 @@ describe('the views', () => {
     // A later hello's speaks for the TV now; one with none drops it.
     expect(run(arabic, { type: 'hello', sas: '000111', lang: 'en' }).tvLang).toBe('en');
     expect(run(arabic, { type: 'hello', sas: '000111' }).tvLang).toBeNull();
+  });
+
+  it("keeps the sound buttons the TV's hello lists, through a lost link, until the next hello (step 96x)", () => {
+    const mute = run(connecting, { type: 'hello', sas: '123456', lang: 'en', sound: ['mute'] });
+    expect(mute.sound).toEqual(['mute']);
+    expect(run(mute, { type: 'taken', sas: '123456' }, { type: 'link', connected: false, tv: false }, { type: 'link', connected: true, tv: true }).sound).toEqual(['mute']);
+    // Another TV app on the same room: its own, or none (an older one).
+    expect(run(mute, { type: 'hello', sas: '000111', lang: 'en', sound: ['up', 'down', 'mute'] }).sound).toEqual(['up', 'down', 'mute']);
+    expect(run(mute, { type: 'hello', sas: '000111', lang: 'en' }).sound).toEqual([]);
     // Outside a join, no hello moves anything.
     expect(reduceRemote(start, { type: 'hello', sas: '123456', lang: 'ar' })).toBe(start);
   });
@@ -1158,7 +1170,7 @@ describe("the helper's page (step 79c1)", () => {
   const helperConnected = run(helperPairing, { type: 'taken', sas: '654321' });
 
   it('lists the TVs as the controller read them, or says the browser won’t keep them', () => {
-    expect(listed).toEqual({ lang: 'en', tvLang: null, helping: null, view: { kind: 'tvs', rows: [DEN, LG], form: null, note: null } });
+    expect(listed).toEqual({ lang: 'en', tvLang: null, sound: [], helping: null, view: { kind: 'tvs', rows: [DEN, LG], form: null, note: null } });
     expect(run(start, { type: 'tvs', rows: [] }).view).toEqual({ kind: 'tvs', rows: [], form: null, note: null });
     expect(run(start, { type: 'tvs', rows: null }).view).toEqual({ kind: 'tvs', rows: [], form: null, note: 'storage' });
   });
@@ -1219,7 +1231,7 @@ describe("the helper's page (step 79c1)", () => {
   });
 
   it("connects from the list: the TV it helps kept, then the client's views as a QR's session", () => {
-    expect(helping).toEqual({ lang: 'en', tvLang: null, helping: DEN, view: { kind: 'connecting' } });
+    expect(helping).toEqual({ lang: 'en', tvLang: null, sound: [], helping: DEN, view: { kind: 'connecting' } });
     expect(helperWaiting.view).toEqual({ kind: 'waiting' });
     expect(helperPairing).toMatchObject({ tvLang: 'ar', helping: DEN, view: { kind: 'pairing', sas: '654321' } });
     expect(helperConnected).toMatchObject({ helping: DEN, view: { kind: 'connected', link: 'up', helper: null } });
@@ -1266,7 +1278,7 @@ describe("the helper's page (step 79c1)", () => {
 
   it("goes back to the list (Disconnect, Back), forgetting the TV it helped", () => {
     for (const state of [helping, helperConnected, run(helperConnected, { type: 'helperEnded', why: 'over' })]) {
-      expect(run(state, { type: 'tvs', rows: [LG] })).toEqual({ lang: 'en', tvLang: state.tvLang, helping: null, view: { kind: 'tvs', rows: [LG], form: null, note: null } });
+      expect(run(state, { type: 'tvs', rows: [LG] })).toEqual({ lang: 'en', tvLang: state.tvLang, sound: [], helping: null, view: { kind: 'tvs', rows: [LG], form: null, note: null } });
     }
   });
 

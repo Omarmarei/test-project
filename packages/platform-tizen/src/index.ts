@@ -18,7 +18,7 @@ import type { AvplayMute } from './avplay-engine';
 import { AvplayEngine, createAvplayPlane } from './avplay-engine';
 import { tizenChromiumVersion, tizenModelYear } from './device';
 import type { MarkStorage } from './tv-mute';
-import { TvMute, browserMutePage, recoverTvMute, storageMark, tvAudioControl } from './tv-mute';
+import { TvMute, browserMutePage, recoverTvMute, storageMark, tvAudioControl, tvVolume } from './tv-mute';
 import type { TizenKey, TvInputDevice } from './keys';
 import { createRedirectProbe } from './redirect-probe';
 import { buildTizenKeyMap, registerTizenKeys, tizenTextKey } from './keys';
@@ -40,7 +40,7 @@ export { tizenScreenReader, tizenSetScreenSaver, voiceGuideOn } from './tv-setti
 /** The slice of the Tizen Web Device API this adapter uses. */
 interface TizenApi {
   readonly tvinputdevice?: TvInputDevice;
-  /** The TV's own mute (step 69d, `tv-mute.ts`). */
+  /** The TV's own mute (step 69d) and volume (step 96x, `tv-mute.ts`). */
   readonly tvaudiocontrol?: unknown;
   readonly systeminfo?: {
     getCapability(key: string): unknown;
@@ -155,6 +155,7 @@ export function createTizenPlatform(options: PlatformOptions = {}): Platform {
   const mark = storageMark(pageStorage());
   recoverTvMute(audio(), mark);
   let tvMute: TvMute | null = null;
+  const volume = attempt(() => tvVolume(globals().tizen), null);
   const createEngines = (stage: HTMLElement): PlayerEngine[] => {
     const api = audio();
     if (api !== null && tvMute === null) tvMute = new TvMute(api, mark, browserMutePage(pageDocument(), pageWindow()));
@@ -202,6 +203,7 @@ export function createTizenPlatform(options: PlatformOptions = {}): Platform {
     storeCountry: (): Promise<string | null> => Promise.resolve(storeCountry === undefined ? (storeCountry = tizenServiceCountry(globals().webapis)) : storeCountry),
     // No speech API for Tizen web apps: Voice Guide reads the focused element and aria-live regions.
     speak: (): Promise<PlatformCall> => Promise.resolve('unsupported'),
+    ...(volume === null ? {} : { volume }),
     exitApp(): void {
       // The TV's mute outlives the app: Lablo's own goes first.
       tvMute?.release();

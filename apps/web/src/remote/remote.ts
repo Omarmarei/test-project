@@ -54,7 +54,7 @@
  */
 import type { BoxKeyPair } from '@lablo/crypto';
 import { newBoxKeyPair, randomBytes, toBase64Url } from '@lablo/crypto';
-import type { RelayAddPayload, RelayEdit, RelayKey, RelayPrefsSet } from '@lablo/protocol/relay-frames';
+import type { RelayAddPayload, RelayEdit, RelayKey, RelayPrefsSet, RelaySoundOp } from '@lablo/protocol/relay-frames';
 import type { FormValues } from '../phone/form';
 import { checkForm } from '../phone/form';
 import type { HelperStore, HelperTv } from './helper-store';
@@ -104,6 +104,8 @@ export interface Remote {
    * 78h2: a held key's next waits for it).
    */
   key(key: RelayKey): Promise<void>;
+  /** A sound button (step 96x): as a key, its answer `soundAnswer`. */
+  sound(op: RelaySoundOp): Promise<void>;
   /** The box's whole text, typed for the TV's field (step 78c). */
   type(text: string): void;
   /** Enter in the box: the field is done (the TV moves on). */
@@ -140,6 +142,7 @@ const NOTHING: Remote = {
   rejoin: () => undefined,
   close: () => undefined,
   key: () => Promise.resolve(),
+  sound: () => Promise.resolve(),
   type: () => undefined,
   submit: () => undefined,
   search: () => undefined,
@@ -231,9 +234,9 @@ function startSession(deps: SessionDeps, hooks: SessionHooks): { readonly relay:
       deps.dispatch({ type: 'link', connected: link.connected, tv: link.tv });
       hooks.link?.(link);
     } else if (name === 'hello') {
-      // The TV's language too (step 78h1): the page marks the TV's own words with it.
-      const hello = value as { sas: string; lang: string };
-      deps.dispatch({ type: 'hello', sas: hello.sas, lang: hello.lang });
+      // The TV's language too (step 78h1): the page marks the TV's own words with it; its sound buttons (step 96x): the pad shows those.
+      const hello = value as { sas: string; lang: string; sound: readonly RelaySoundOp[] };
+      deps.dispatch({ type: 'hello', sas: hello.sas, lang: hello.lang, sound: hello.sound });
     } else if (name === 'taken') {
       hooks.taken?.();
       deps.dispatch({ type: 'taken', sas: (value as { sas: string }).sas });
@@ -252,6 +255,10 @@ function startSession(deps: SessionDeps, hooks: SessionHooks): { readonly relay:
   const key = (name: RelayKey): Promise<void> =>
     relay.request({ k: 'key', key: name }).then((outcome) => {
       if (outcome.ok && outcome.answer.k === 'ack') deps.dispatch({ type: 'keyAnswer', taken: outcome.answer.why === undefined });
+    });
+  const sound = (op: RelaySoundOp): Promise<void> =>
+    relay.request({ k: 'sound', op }).then((outcome) => {
+      if (outcome.ok && outcome.answer.k === 'ack') deps.dispatch({ type: 'soundAnswer', taken: outcome.answer.why === undefined });
     });
   const send = (): void => {
     const f = typing.field;
@@ -424,7 +431,7 @@ function startSession(deps: SessionDeps, hooks: SessionHooks): { readonly relay:
       deps.dispatch({ type: 'addEnd', end: addEnd(outcome) });
     });
   };
-  return { relay, requests: { key, type, submit, search, more, play, lineup, lineupMore, edit, lists, trust, prefs, add } };
+  return { relay, requests: { key, sound, type, submit, search, more, play, lineup, lineupMore, edit, lists, trust, prefs, add } };
 }
 
 /**

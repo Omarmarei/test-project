@@ -19,12 +19,19 @@
  *   TV still muted is a mute Lablo left behind (a crash, the TV switched off), and
  *   `recoverTvMute` gives the sound back.
  */
+import type { TvVolume } from '@lablo/platform-api';
 import type { AvplayMute } from './avplay-engine';
 
 /** The slice of `tizen.tvaudiocontrol` the mute uses (Tizen 2.3+, public). */
 export interface TvAudioControl {
   setMute(mute: boolean): void;
   isMute(): boolean;
+}
+
+/** Its volume calls (the same API, public), for the phone's sound buttons (step 96x). */
+interface TvVolumeControl extends TvAudioControl {
+  setVolumeUp(): void;
+  setVolumeDown(): void;
 }
 
 /** Where Lablo notes that the TV's mute on now is its own. */
@@ -63,6 +70,32 @@ export const TV_MUTE_MARK = 'lablo.tvMuted';
 export function tvAudioControl(tizen: unknown): TvAudioControl | null {
   const api = (tizen as { tvaudiocontrol?: Partial<TvAudioControl> | null } | null | undefined)?.tvaudiocontrol;
   return api !== undefined && api !== null && typeof api.setMute === 'function' && typeof api.isMute === 'function' ? (api as TvAudioControl) : null;
+}
+
+/**
+ * The TV's volume for `Platform.volume` (step 96x), where `tizen.tvaudiocontrol` has the calls, else
+ * null. A step brings a muted TV's sound back by itself ("If setVolumeUp or setVolumeDown functions
+ * are used, then mute is disabled"). Lablo's own mute never goes through here, but through `TvMute`:
+ * `unmute` is for the viewer's.
+ */
+export function tvVolume(tizen: unknown): TvVolume | null {
+  const api = tvAudioControl(tizen) as Partial<TvVolumeControl> & TvAudioControl | null;
+  if (api === null || typeof api.setVolumeUp !== 'function' || typeof api.setVolumeDown !== 'function') return null;
+  const control = api as TvVolumeControl;
+  const went = (call: () => void): boolean => {
+    try {
+      call();
+      return true;
+    } catch {
+      return false;
+    }
+  };
+  return {
+    up: () => went(() => control.setVolumeUp()),
+    down: () => went(() => control.setVolumeDown()),
+    muted: () => tvMuted(control, false),
+    unmute: () => setMute(control, false),
+  };
 }
 
 /** The mark in `storage`; a storage that is missing or throws holds none. */

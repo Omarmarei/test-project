@@ -30,7 +30,7 @@ export function loadMarkOnConnect(link: Pick<HelperLink, 'connected'>, host: Mar
 /**
  * The mark's root (main.tsx's own, before the alerts'): a polite live region that is always in the
  * page, so the TV's reader says each new line; remote.js's mark inside it once the file is in, with
- * the keyboard's "Type on your phone" (step 96x).
+ * the keyboard's "Type on your phone" and the phone's mute (step 96x).
  */
 export function HelperMarkRoot({ platform, host, link }: { platform: Pick<Platform, 'info'>; host: MarkHost; link: Pick<HelperLink, 'connected'> }) {
   const helpers = link.connected.value;
@@ -39,7 +39,7 @@ export function HelperMarkRoot({ platform, host, link }: { platform: Pick<Platfo
   const Mark = file === null ? null : file.Mark;
   return (
     <div role="status" aria-live="polite" data-testid="helper-mark-root">
-      {Mark !== null && <Mark platform={platform} helpers={helpers} typing={file!.companion.typing.value} />}
+      {Mark !== null && <Mark platform={platform} helpers={helpers} typing={file!.companion.typing.value} muted={file!.companion.muted.value} />}
     </div>
   );
 }

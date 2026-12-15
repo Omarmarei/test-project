@@ -298,10 +298,27 @@ describe('the handshake', () => {
     expect(hello).toMatchObject({ k: 'hello', n: 1, v: 1, lang: 'ar' });
     const sas = tv.session!.confirm(Uint8Array.from(Buffer.from(hello.np, 'base64url')));
     expect(sas).toMatch(/^\d{6}$/);
-    expect(s.named('hello')).toEqual([{ sas, lang: 'en' }]);
+    // An older TV's hello lists no sound buttons.
+    expect(s.named('hello')).toEqual([{ sas, lang: 'en', sound: [] }]);
     expect(s.named('taken')).toEqual([]);
     tv.send(s.socket(), { k: 'ack', re: 1 });
     expect(s.named('taken')).toEqual([{ sas }]);
+  });
+
+  it("says the sound buttons the TV takes, in this page's order, and leaves out the ones it doesn't know (step 96x)", () => {
+    for (const [offered, sound] of [
+      [['mute'], ['mute']],
+      [['mute', 'down', 'up'], ['up', 'down', 'mute']],
+      [['mute', 'surround'], ['mute']],
+      [['surround'], []],
+    ] as const) {
+      const s = setup();
+      s.phone.join(JOIN);
+      s.socket().open();
+      s.socket().notice(true);
+      expect(new Tv().accept(s.socket(), { k: 'hello', v: 1, lang: 'en', sound: offered })).toBe(true);
+      expect(s.named('hello').map((hello) => hello.sound)).toEqual([sound]);
+    }
   });
 
   it("ignores an accept that doesn't open under its open (another key's), and takes the TV's after it", () => {

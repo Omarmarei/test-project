@@ -130,9 +130,9 @@ export interface RemoteFileHost {
 const loadRemote = (options: RemoteFileOptions): Promise<RemoteFile> => import('../remote/remote').then((file) => file.openRemote(options));
 
 export function createRemoteFileHost(options: RemoteFileHostOptions): RemoteFileHost {
-  const { nav, session, relay, api, lang, keys, search, lineup, edits, alerts, pin, tv, trusted, connected, settings } = options;
+  const { nav, session, relay, api, lang, keys, sound, search, lineup, edits, alerts, pin, tv, trusted, connected, settings } = options;
   const load = options.load ?? loadRemote;
-  const file = createLazyFile<RemoteFile>({ nav, id: REMOTE_LOADING, timers: options.timers, load: () => load({ nav, session, relay, api, lang, keys, search, lineup, edits, alerts, pin, tv, trusted, connected, settings }) });
+  const file = createLazyFile<RemoteFile>({ nav, id: REMOTE_LOADING, timers: options.timers, load: () => load({ nav, session, relay, api, lang, keys, sound, search, lineup, edits, alerts, pin, tv, trusted, connected, settings }) });
   return {
     file,
     open: () => file.use((opened) => opened.companion.open()),

@@ -34,7 +34,7 @@
  *   (`HelperEnd`); the list again clears `helping`. Neither view follows the client's events.
  */
 import type { RemoteTargetResponse } from '@lablo/protocol/relay';
-import type { RelayAddStatus, RelayEdit, RelayPhoneBody, RelayPrefs, RelayPrefsSet, RelayRow, RelayTvPlatform } from '@lablo/protocol/relay-frames';
+import type { RelayAddStatus, RelayEdit, RelayPhoneBody, RelayPrefs, RelayPrefsSet, RelayRow, RelaySoundOp, RelayTvPlatform } from '@lablo/protocol/relay-frames';
 import { RELAY_CHANNEL_NUMBER_MAX, RELAY_HELPER_NAME_MAX, RELAY_LISTS_MAX, RELAY_SEARCH_ROWS_MAX } from '@lablo/protocol/relay-frames';
 import type { ApiResult } from '../phone/api';
 import { normalizeCode } from '../phone/code';
@@ -53,8 +53,8 @@ export interface RemoteField {
   readonly max: number;
 }
 
-/** What the TV refused last: a pad key or the box's text. */
-export type RemoteRefusal = 'key' | 'text';
+/** What the TV refused last: a pad key, a sound button (step 96x) or the box's text. */
+export type RemoteRefusal = 'key' | 'sound' | 'text';
 
 /** The connected card's tabs: the pad and the box, the search (step 78d), the lineup (step 78e2); a helper's settings (step 79d2) and its add (79d3), the helper's page only. */
 export type RemoteTab = 'pad' | 'search' | 'lineup' | 'settings' | 'add';
@@ -562,6 +562,8 @@ export interface RemoteState {
    * its own language; this marks the TV's own words (the box's label) for a screen reader's voice.
    */
   readonly tvLang: string | null;
+  /** The sound buttons the TV takes, from its hello (step 96x); none from an older TV. */
+  readonly sound: readonly RelaySoundOp[];
   /** The TV a helper's connect is with (step 79c1), from "Connect" until the list again; null on a QR's or a typed code's session. */
   readonly helping: HelperTvRow | null;
   readonly view: RemoteView;
@@ -576,11 +578,13 @@ export type RemoteEvent =
   | { readonly type: 'join' }
   | { readonly type: 'lang'; readonly lang: Lang }
   | { readonly type: 'link'; readonly connected: boolean; readonly tv: boolean }
-  /** The TV's accept: the six digits, and the TV's UI language as its hello says it (step 78h1). */
-  | { readonly type: 'hello'; readonly sas: string; readonly lang?: string }
+  /** The TV's accept: the six digits, the TV's UI language as its hello says it (step 78h1), and its sound buttons (step 96x). */
+  | { readonly type: 'hello'; readonly sas: string; readonly lang?: string; readonly sound?: readonly RelaySoundOp[] }
   | { readonly type: 'taken'; readonly sas: string }
   /** The TV's answer to a pad key: taken (acked) or refused (step 78b1). */
   | { readonly type: 'keyAnswer'; readonly taken: boolean }
+  /** Its answer to a sound button (step 96x). */
+  | { readonly type: 'soundAnswer'; readonly taken: boolean }
   /** The TV's focused field, as it said (step 78c). */
   | { readonly type: 'field'; readonly field: PhoneField }
   /** The box's text as typed. */
@@ -679,8 +683,11 @@ export const END_ACTIONS: Readonly<Record<PhoneEndReason, 'rejoin' | 'reload' | 
   version: 'reload',
 };
 
+/** What each refused answer was about. */
+const REFUSALS = { keyAnswer: 'key', soundAnswer: 'sound', textAnswer: 'text' } as const;
+
 export function initialRemoteState(lang: Lang): RemoteState {
-  return { lang, tvLang: null, helping: null, view: { kind: 'starting' } };
+  return { lang, tvLang: null, sound: [], helping: null, view: { kind: 'starting' } };
 }
 
 /** A language from the TV's hello as the page marks the TV's words with it: two lower-case letters, else null. */
@@ -775,7 +782,7 @@ export function reduceRemote(state: RemoteState, event: RemoteEvent): RemoteStat
       return { ...state, view: event.connected && !event.tv ? { kind: 'waiting' } : { kind: 'connecting' } };
     }
     case 'hello':
-      return following(view) ? { ...state, tvLang: tvLangOf(event.lang), view: { kind: 'pairing', sas: event.sas } } : state;
+      return following(view) ? { ...state, tvLang: tvLangOf(event.lang), sound: event.sound ?? [], view: { kind: 'pairing', sas: event.sas } } : state;
     case 'taken':
       return following(view)
         ? { ...state, view: { kind: 'connected', sas: event.sas, link: 'up', refused: null, field: null, typed: '', tab: 'pad', search: EMPTY_SEARCH, lineup: EMPTY_LINEUP, helper: null, prefs: EMPTY_PREFS, add: EMPTY_ADD } }
@@ -788,9 +795,10 @@ export function reduceRemote(state: RemoteState, event: RemoteEvent): RemoteStat
     case 'helperClose':
       return view.kind === 'connected' ? helped(state, view, event) : state;
     case 'keyAnswer':
+    case 'soundAnswer':
     case 'textAnswer': {
       if (view.kind !== 'connected') return state;
-      const refused: RemoteRefusal | null = event.taken ? null : event.type === 'keyAnswer' ? 'key' : 'text';
+      const refused: RemoteRefusal | null = event.taken ? null : REFUSALS[event.type];
       return view.refused === refused ? state : { ...state, view: { ...view, refused } };
     }
     case 'field': {

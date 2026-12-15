@@ -648,6 +648,10 @@ export const SAMPLES: readonly ProtocolSample[] = [
   { name: 'relay.phone-hello-v-0', schema: 'relayPhoneBody', input: { k: 'hello', n: 1, v: 0, lang: 'ar', np: KEY }, issues: ['too_small@v'] },
   { name: 'relay.phone-key', schema: 'relayPhoneBody', input: { k: 'key', n: 2, key: 'DIGIT_7' }, issues: [] },
   { name: 'relay.phone-key-unknown', schema: 'relayPhoneBody', input: { k: 'key', n: 2, key: 'POWER' }, issues: ['invalid_value@key'] },
+  // The phone's sound buttons (step 96x): the TV's hello lists the ones it takes, by any short name.
+  { name: 'relay.phone-sound', schema: 'relayPhoneBody', input: { k: 'sound', n: 2, op: 'mute' }, issues: [] },
+  { name: 'relay.phone-sound-op-unknown', schema: 'relayPhoneBody', input: { k: 'sound', n: 2, op: 'bass' }, issues: ['invalid_value@op'] },
+  { name: 'relay.phone-sound-no-op', schema: 'relayPhoneBody', input: { k: 'sound', n: 2 }, issues: ['invalid_value@op'] },
   { name: 'relay.phone-n-0', schema: 'relayPhoneBody', input: { k: 'key', n: 0, key: 'OK' }, issues: ['too_small@n'] },
   { name: 'relay.phone-n-over-32-bits', schema: 'relayPhoneBody', input: { k: 'key', n: 4294967296, key: 'OK' }, issues: ['too_big@n'] },
   { name: 'relay.phone-n-fraction', schema: 'relayPhoneBody', input: { k: 'key', n: 1.5, key: 'OK' }, issues: ['invalid_type@n'] },
@@ -696,6 +700,10 @@ export const SAMPLES: readonly ProtocolSample[] = [
   // The TV's bodies (step 77b2).
   { name: 'relay.tv-hello', schema: 'relayTvBody', input: { k: 'hello', v: 1, lang: 'en' }, issues: [] },
   { name: 'relay.tv-hello-no-lang', schema: 'relayTvBody', input: { k: 'hello', v: 1 }, issues: ['invalid_type@lang'] },
+  { name: 'relay.tv-hello-sound', schema: 'relayTvBody', input: { k: 'hello', v: 1, lang: 'en', sound: ['up', 'down', 'mute'] }, issues: [] },
+  { name: 'relay.tv-hello-sound-later-name', schema: 'relayTvBody', input: { k: 'hello', v: 1, lang: 'en', sound: ['mute', 'surround'] }, issues: [] },
+  { name: 'relay.tv-hello-sound-name-long', schema: 'relayTvBody', input: { k: 'hello', v: 1, lang: 'en', sound: ['s'.repeat(17)] }, issues: ['too_big@sound.0'] },
+  { name: 'relay.tv-hello-sound-nine', schema: 'relayTvBody', input: { k: 'hello', v: 1, lang: 'en', sound: ['1', '2', '3', '4', '5', '6', '7', '8', '9'] }, issues: ['too_big@sound'] },
   { name: 'relay.tv-ack', schema: 'relayTvBody', input: { k: 'ack', re: 1 }, issues: [] },
   { name: 'relay.tv-ack-locked', schema: 'relayTvBody', input: { k: 'ack', re: 4294967295, why: 'locked' }, issues: [] },
   { name: 'relay.tv-ack-why-unknown', schema: 'relayTvBody', input: { k: 'ack', re: 2, why: 'nope' }, issues: ['invalid_value@why'] },

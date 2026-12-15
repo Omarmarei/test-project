@@ -75,18 +75,21 @@ describe("main's helper mark (RELAY step 79b3b)", () => {
     t.host.value = { file: { loaded: t.loaded, fetch: t.fetch } };
     expect(((HelperMarkRoot({ platform, host: t.host as never, link: t.link }) as VNode).props as Props).children).toBe(false);
     const typing = signal(false);
-    t.loaded.value = { Mark, companion: { typing } } as unknown as RemoteFile;
+    const muted = signal(false);
+    t.loaded.value = { Mark, companion: { typing, muted } } as unknown as RemoteFile;
     t.connected.value = [helper(1), helper(2)];
     const shown = (HelperMarkRoot({ platform, host: t.host as never, link: t.link }) as VNode).props as Props;
     const mark = shown.children as VNode;
     expect(mark.type).toBe(Mark);
-    expect(mark.props).toEqual({ platform, helpers: [helper(1), helper(2)], typing: false });
+    expect(mark.props).toEqual({ platform, helpers: [helper(1), helper(2)], typing: false, muted: false });
     // Mounted from the load on, with no helper too (the mark draws nothing then): its language is read once.
     t.connected.value = [];
     // The keyboard's "Phone" key (step 96x): the companion says when to type on the phone.
     typing.value = true;
+    // The phone's mute, where the TV's remote can't end it.
+    muted.value = true;
     const none = ((HelperMarkRoot({ platform, host: t.host as never, link: t.link }) as VNode).props as Props).children as VNode;
     expect(none.type).toBe(Mark);
-    expect(none.props).toEqual({ platform, helpers: [], typing: true });
+    expect(none.props).toEqual({ platform, helpers: [], typing: true, muted: true });
   });
 });

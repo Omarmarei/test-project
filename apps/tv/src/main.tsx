@@ -1015,6 +1015,8 @@ function showLive(into: Element, language: Language | null, resume: LastChannel 
       activity: () => alertKey(),
       lifecycle: (listener) => platform.onLifecycle(listener),
     }),
+    // Its sound buttons (step 96x): the player's mute once something played, and the TV's volume where an app may turn it (Samsung).
+    sound: { player: () => (watched ? watchedPlayer() : null), volume: platform.volume },
     // A phone's search (step 78d): the TV's own, its pick opened as OK on the TV's search (a channel as `playPicked`), none under the licence's lock.
     search: remoteSearch({
       engine: dataEngine(),

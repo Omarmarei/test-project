@@ -17,6 +17,8 @@ import type { PhoneLineupSources } from './phone-lineup';
 import { createPhoneLineup } from './phone-lineup';
 import type { PhoneSearchSources } from './phone-search';
 import { createPhoneSearch } from './phone-search';
+import type { PhoneSoundOptions } from './phone-sound';
+import { createPhoneSound } from './phone-sound';
 import type { FieldDocument, TvKeyboard } from './phone-text';
 import { createPhoneText } from './phone-text';
 
@@ -151,6 +153,8 @@ export interface CompanionOptions {
   readonly lang: () => string;
   /** Where a phone's keys may go (step 78b1): main's gate, alerts, keyboard, activity and lifecycle; the TV's keyboard for its text (step 78c). */
   readonly keys: Omit<PhoneKeysOptions, 'nav'> & { readonly keyboard: () => TvKeyboard };
+  /** What a phone's sound buttons turn (step 96x): main's player and the platform's volume. */
+  readonly sound: PhoneSoundOptions;
   /** The TV's search for a phone's (step 78d): main's `remoteSearch`. */
   readonly search: PhoneSearchSources;
   /** The TV's lineup for a phone's (step 78e1): main's `remoteLineup`. */
@@ -187,6 +191,8 @@ export interface Companion {
   readonly view: ReadonlySignal<RemoteView>;
   /** "Type on your phone" (step 96x): from the keyboard's "Phone" key, with a phone here, until it types or `PHONE_TYPE_MS` pass. */
   readonly typing: ReadonlySignal<boolean>;
+  /** The player's own sound is off by the phone (step 96x): the mark says so. */
+  readonly muted: ReadonlySignal<boolean>;
   /** Pushes the screen; opens a room when there is none. */
   open(): void;
   /**
@@ -212,6 +218,7 @@ export function createCompanion(options: CompanionOptions): Companion {
   const now = options.now ?? Date.now;
   const view = signal<RemoteView>({ kind: 'opening' });
   const keys = createPhoneKeys({ ...options.keys, nav });
+  const sound = createPhoneSound(options.sound);
   /** The `trust` the TV asks about (step 79a2): its session and number, and its alert's close. */
   let asked: { readonly session: number; readonly n: number; close(): void } | null = null;
   /** The last hello's session and six digits (step 79a2: the question shows them). */
@@ -288,6 +295,7 @@ export function createCompanion(options: CompanionOptions): Companion {
   /** No taken phone any more: its field unheard, its search and lineup forgotten. */
   const forget = (): void => {
     typed();
+    sound.stop();
     text.stop();
     search.stop();
     lineup.stop();
@@ -511,6 +519,8 @@ export function createCompanion(options: CompanionOptions): Companion {
         else if (body.k === 'prefs' || body.k === 'add') acked('refused');
         // A key goes where the remote's would (step 78b1), a text into the focused field (78c), neither while a question waits (79a2). Each gets its one answer.
         else if (body.k === 'key') acked(asked === null && keys.press(body.key) ? null : 'refused');
+        // The sound (step 96x) as the TV's own keys: under an alert or a question too.
+        else if (body.k === 'sound') acked(!keys.stopped() && sound.press(body.op) ? null : 'refused');
         else {
           const why = text.type(body.f, body.text, body.done);
           if (why === null) typed();
@@ -560,7 +570,7 @@ export function createCompanion(options: CompanionOptions): Companion {
     }
     session = opened;
     listen(mine, opened);
-    opened.open(options.relay, remoteLang(options.lang())).then(
+    opened.open(options.relay, remoteLang(options.lang()), sound.ops).then(
       (result) => {
         if (mine !== seq) return;
         if (!result.ok) {
@@ -656,6 +666,7 @@ export function createCompanion(options: CompanionOptions): Companion {
   return {
     view,
     typing,
+    muted: sound.off,
     open,
     type(): void {
       wanted = true;
