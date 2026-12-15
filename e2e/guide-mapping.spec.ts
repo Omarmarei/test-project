@@ -401,9 +401,10 @@ test.describe('the manual mapping by keys (pnpm dev, after onboarding)', () => {
         await expect.poll(async () => (await readGrid(page)).time).toBeGreaterThan(onAir);
         await remote.go('OK', 'programme/actions/0');
         await expect(page.getByTestId('programme-map')).toHaveText(says.mapping);
-        // ("Remind me" first for a programme to come, step 68b1.)
+        // ("Remind me" first for a programme to come, step 68b1, then "Follow", step 96q2.)
         await remote.go(forward, 'programme/actions/1');
         await remote.go(forward, 'programme/actions/2');
+        await remote.go(forward, 'programme/actions/3');
         await remote.go('OK', 'guide-map/search/0');
         await expect(picker).toHaveAttribute('data-status', 'ready');
         await settled(root);

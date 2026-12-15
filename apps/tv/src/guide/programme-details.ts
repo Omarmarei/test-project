@@ -35,6 +35,10 @@ import type { GuideChannel, Navigator } from '@lablo/ui';
  *   (`id`), with no "Guide channel" (no `map`). A programme on air (`target.onAir`) has **Watch
  *   live** (focused: `watch`), then **Start over** when its archive holds it from its start
  *   (`target.archive`: `fromStart`), then "Close".
+ * - **Follow** (step 96q2, ux-pass L7) is second, in the guide and over Home (`follow`; none over
+ *   "My teams", nor for a kids viewer), for a programme with a title. OK closes the dialog and hands
+ *   the title to `follow.open`: "My teams" with its add form filled in. A title followed already
+ *   reads "Following" (`followed`, read as the dialog opens), and OK opens "My teams" on it.
  */
 
 /** The dialog's id on the navigator, and its one zone's. */
@@ -43,9 +47,9 @@ export const DETAILS_ACTIONS = 'actions';
 
 /**
  * The dialog's buttons: "Remind me", "Watch from the start", "Watch the channel", "Guide channel",
- * "Close"; on air (step 68d2), "Watch live" and "Start over".
+ * "Close"; on air (step 68d2), "Watch live" and "Start over"; "Follow" (step 96q2).
  */
-export type DetailsAction = 'remind' | 'archive' | 'watch' | 'map' | 'close' | 'live' | 'startOver';
+export type DetailsAction = 'remind' | 'archive' | 'watch' | 'map' | 'close' | 'live' | 'startOver' | 'follow';
 
 const ARCHIVE_ACTIONS: readonly DetailsAction[] = ['archive', 'watch', 'map', 'close'];
 const COMING_ACTIONS: readonly DetailsAction[] = ['remind', 'watch', 'map', 'close'];
@@ -57,11 +61,12 @@ const LIVE_ACTIONS: readonly DetailsAction[] = ['live', 'close'];
  * The buttons in order: "Watch from the start" first for a programme in the archive, "Remind me"
  * first for one to come that can be reminded of (step 68b1); "Guide channel" only when the dialog
  * can map (`map`). On air (step 68d2): "Watch live", then "Start over" when the archive holds it.
+ * "Follow" (step 96q2) is always second.
  */
-export function detailsActions(archive: boolean, remind = false, map = true, onAir = false): readonly DetailsAction[] {
-  if (onAir) return archive ? ON_AIR_ACTIONS : LIVE_ACTIONS;
-  const actions = archive ? ARCHIVE_ACTIONS : remind ? COMING_ACTIONS : PLAIN_ACTIONS;
-  return map ? actions : actions.filter((action) => action !== 'map');
+export function detailsActions(archive: boolean, remind = false, map = true, onAir = false, follow = false): readonly DetailsAction[] {
+  const all = onAir ? (archive ? ON_AIR_ACTIONS : LIVE_ACTIONS) : archive ? ARCHIVE_ACTIONS : remind ? COMING_ACTIONS : PLAIN_ACTIONS;
+  const actions = map ? all : all.filter((action) => action !== 'map');
+  return follow ? [actions[0]!, 'follow', ...actions.slice(1)] : actions;
 }
 
 /** A programme the grid shows, as the dialog opens on it. */
@@ -91,6 +96,14 @@ export interface DetailsReminders {
   has(target: DetailsTarget): boolean;
   /** Adds `target`'s reminder, or takes it out when it has one: `full` for an add refused at the cap. */
   toggle(target: DetailsTarget): 'added' | 'removed' | 'full' | 'unchanged';
+}
+
+/** What "Follow" (step 96q2) does: main's "My teams". */
+export interface DetailsFollow {
+  /** Whether `title` is followed already. */
+  has(title: string): Promise<boolean>;
+  /** Opens "My teams" on `title`: its add form filled in, or its row once followed. */
+  open(title: string): void;
 }
 
 /** `reading`: the read is out; `read`: it answered (`programme` may still be `null`); `failed`: it didn't. */
@@ -124,6 +137,8 @@ export interface DetailsOptions {
   readonly track?: <T>(request: () => Promise<T>) => Promise<T>;
   /** "Remind me" for a programme to come (step 68b1; absent: none). */
   readonly reminders?: DetailsReminders;
+  /** "Follow" for a programme with a title (step 96q2; absent: none). The dialog has closed at its `open`. */
+  readonly follow?: DetailsFollow | undefined;
 }
 
 export interface Details {
@@ -131,6 +146,8 @@ export interface Details {
   readonly shown: ReadonlySignal<DetailsShown | null>;
   /** An add was refused at the cap (step 68b1): the dialog says so. */
   readonly full: ReadonlySignal<boolean>;
+  /** The programme's title is followed (step 96q2): the button says so. */
+  readonly followed: ReadonlySignal<boolean>;
   /** The buttons for `target`, in order. */
   actions(target: DetailsTarget): readonly DetailsAction[];
   /** Whether the programme on show has a reminder (`false` while none shows, or without reminders). */
@@ -141,19 +158,21 @@ export interface Details {
 }
 
 export function createDetails(options: DetailsOptions): Details {
-  const { nav, engine } = options;
+  const { nav, engine, follow } = options;
   const track = options.track ?? (<T>(request: () => Promise<T>): Promise<T> => request());
   const shown = signal<DetailsShown | null>(null);
   const full = signal(false);
+  const followed = signal(false);
   /** Bumps on each close and dispose (an open always follows one, or none yet): an answer from before is dropped. */
   let seq = 0;
 
-  const actionsOf = (target: DetailsTarget): readonly DetailsAction[] => detailsActions(target.archive === true, target.coming === true && options.reminders !== undefined, options.map !== undefined, target.onAir === true);
+  const actionsOf = (target: DetailsTarget): readonly DetailsAction[] => detailsActions(target.archive === true, target.coming === true && options.reminders !== undefined, options.map !== undefined, target.onAir === true, follow !== undefined && target.title.trim() !== '');
 
   const close = (): void => {
     seq += 1;
     shown.value = null;
     full.value = false;
+    followed.value = false;
     nav.pop();
   };
 
@@ -165,6 +184,7 @@ export function createDetails(options: DetailsOptions): Details {
   return {
     shown,
     full,
+    followed,
     actions: actionsOf,
     reminded(): boolean {
       const on = shown.value;
@@ -194,8 +214,17 @@ export function createDetails(options: DetailsOptions): Details {
           if (action === 'archive' || action === 'startOver') options.fromStart?.(target);
           else if (action === 'watch' || action === 'live') options.watch(target);
           else if (action === 'map') options.map?.(target);
+          else if (action === 'follow') follow!.open(target.title);
         },
       });
+      // (A profile that can't be read: "Follow"; "My teams" finds its row all the same.)
+      if (actions[1] === 'follow')
+        follow!.has(target.title).then(
+          (on) => {
+            if (mine === seq) followed.value = on;
+          },
+          (error: unknown) => console.warn('The follows could not be read', error),
+        );
       track(() => engine.programme({ key: target.key, start: target.start })).then(
         (programme) => settle(mine, target, 'read', programme),
         (error: unknown) => {

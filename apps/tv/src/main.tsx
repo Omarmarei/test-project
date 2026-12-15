@@ -3,7 +3,7 @@ import { render } from 'preact';
 import type { CatalogItem, ContentKey, DeviceTier, SearchHit } from '@lablo/core';
 import { normalizeLang } from '@lablo/core';
 import type { BackupCallRequest, DiagSendResult, LastChannel, LoadedProfile } from '@lablo/data';
-import { prayerOf, prayerOffOf, tipsShownOf, trialWarnedOf } from '@lablo/data/client';
+import { followsOf, prayerOf, prayerOffOf, sameFollow, tipsShownOf, titleFollow, trialWarnedOf } from '@lablo/data/client';
 import type { Language, Navigator } from '@lablo/ui';
 import { Spinner, setScreenKeyboardLabels, sharedScreenKeyboard } from '@lablo/ui';
 import { backupRequest, consentOf, declinedOf } from './backup/backup-request';
@@ -97,7 +97,7 @@ import { civilDay, createPrayerStore, isRamadan } from './prayer/prayer-store';
 import { shownHijri } from './prayer/hijri-date';
 import { createFollowReminders } from './reminders/follow-reminders';
 import { foundOf, watchFound, watchReminder } from './reminders/reminder-watch';
-import type { DetailsReminders } from './guide/programme-details';
+import type { DetailsFollow, DetailsReminders } from './guide/programme-details';
 import { DETAILS_SCREEN } from './guide/programme-details';
 import type { ArchiveProgramme } from './player/catchup';
 import { playTuning } from './player/play-tuning';
@@ -810,6 +810,13 @@ function showLive(into: Element, language: Language | null, resume: LastChannel 
       return done;
     },
   };
+  // "Follow" in the guide's and Home's details (step 96q2, ux-pass L7): "My teams" on the programme's title (in settings.js).
+  const detailsFollow: DetailsFollow | undefined = kids
+    ? undefined
+    : {
+        has: (title) => dataEngine().profile().then((profile) => profile !== null && followsOf(profile.doc).some((follow) => sameFollow(follow.text, titleFollow(title)))),
+        open: (title) => settings.use((file) => file.settings.follows?.openAdd(title)),
+      };
   // A programme's channel from its details over "My teams" (step 68d2) or Home (step 68e2): Watch and
   // Watch live play it live, Start over the programme from its archive; the channel from its group,
   // the player over the screen (as from the search). Nothing plays when it is gone or locked now.
@@ -862,7 +869,7 @@ function showLive(into: Element, language: Language | null, resume: LastChannel 
     progress,
     channels: memory,
     play: (channel) => void live.playKept(railRefOf(channel), channel.item.key, channel.index, { item: channel.item, number: channel.number }),
-    coming: { list: reminders.list, reminders: detailsReminders, watch: watchProgramme },
+    coming: { list: reminders.list, reminders: detailsReminders, follow: detailsFollow, watch: watchProgramme },
     // The live header's buttons on Home (step 96p1, ux-pass W6), opening over Home what they open over the list; "Guide" closes Home
     // first (the guide belongs to the list), Search opens on the live channels as from "All channels".
     header: {
@@ -890,6 +897,7 @@ function showLive(into: Element, language: Language | null, resume: LastChannel 
     catchup: (index, programme) => player?.catchup(index, programme),
     // "Remind me" on a programme to come (step 68b1).
     reminders: detailsReminders,
+    follow: detailsFollow,
     // "Guide density" (step 82e): read at each open.
     density: () => memory.guideDensity(),
   });

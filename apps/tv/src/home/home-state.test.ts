@@ -5,7 +5,7 @@ import type { Reminder } from '@lablo/data/client';
 import type { Intent } from '@lablo/platform-api';
 import { LAYOUT, createNavigator, fits } from '@lablo/ui';
 import { describe, expect, it, vi } from 'vitest';
-import type { DetailsTarget } from '../guide/programme-details';
+import type { DetailsFollow, DetailsTarget } from '../guide/programme-details';
 import { DETAILS_SCREEN } from '../guide/programme-details';
 import type { Timers } from '../live/live-state';
 import { HEADER_GUIDE, HEADER_HOME, HEADER_MOVIES, HEADER_SEARCH, HEADER_SERIES, HEADER_SETTINGS, HEADER_WHO, LIVE, LIVE_BODY } from '../live/live-state';
@@ -233,6 +233,7 @@ async function setup(
     play?: (channel: LastChannel) => void;
     /** Main's reminders (step 68e2); absent: no "Coming up for you". */
     reminders?: Reminder[];
+    follow?: DetailsFollow;
     /** The header's buttons (step 96p1): `true` for spies on every one; `who` adds "Who's watching?". Absent: none. */
     header?: { who?: boolean; kids?: boolean } | true;
     /** "Get more from Lablo"'s tiles (step 96q1); absent: no such shelf. */
@@ -275,6 +276,7 @@ async function setup(
         return had ? 'removed' : 'added';
       },
     },
+    follow: options.follow,
     watch: vi.fn(),
   };
   const wanted = options.header === true ? {} : options.header;
@@ -1613,6 +1615,18 @@ describe('Home (RELAY step 68e2): "Coming up for you"', () => {
     engine.failKeys = true;
     const t = await setup({ engine, reminders: [rem('s1', 1, 30, 'First')], left: [] });
     expect(t.home.status.value).toBe('failed');
+  });
+
+  it('has "Follow" second in the details over Home, and hands the title over once they close (step 96q2)', async () => {
+    const open = vi.fn();
+    const t = await setup({ engine: knowing(A, B), reminders: [rem('s1', 1, 30, 'First'), rem('s2', 2, 90, 'Second')], follow: { has: () => Promise.resolve(false), open } });
+    await t.press('RIGHT', 'OK');
+    const details = t.home.details!;
+    expect(details.actions(details.shown.value!.target)).toEqual(['remind', 'follow', 'watch', 'close']);
+    await t.press('RIGHT', 'OK');
+    expect(open.mock.calls).toEqual([['Second']]);
+    expect(t.at()).toBe('home · coming 1');
+    expect(t.coming.watch).not.toHaveBeenCalled();
   });
 
   it('opens the guide\'s details over Home on OK, under their own id: to come, "Remind me" first, no "Guide channel"', async () => {

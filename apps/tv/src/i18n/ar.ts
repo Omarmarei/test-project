@@ -58,6 +58,8 @@ export const AR: Readonly<Record<MessageKey, string>> = {
   'details.remind': 'ذكّرني',
   'details.reminded': 'تم ضبط التذكير',
   'details.unremind': 'إزالة التذكير',
+  'details.follow': 'متابعة',
+  'details.following': 'تتابعه',
   'reminder.soon': 'يبدأ بعد دقيقة',
   'reminder.onNow': 'يُعرض الآن',
   'reminder.message': '{title} على {channel}، {times}.',

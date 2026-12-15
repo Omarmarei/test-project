@@ -18,6 +18,8 @@ const ACTION_TEXT: Readonly<Record<DetailsAction, readonly [MessageKey, string]>
   // On air, over "My teams" (step 68d2): the guide's now menu's words.
   live: ['player.watchLive', 'programme-live'],
   startOver: ['player.startOver', 'programme-start-over'],
+  // ("Following" once the title is followed: step 96q2.)
+  follow: ['details.follow', 'programme-follow'],
 };
 
 /** The check before "Reminder set" (step 96c, V4): ours, since Lablo Sans may lack ✓. */
@@ -56,7 +58,7 @@ interface Props {
  * `translate=false`); the times follow the page's direction, as in the guide's header. For a
  * programme to come, "Remind me" first (step 68b1), or once it has one "Remove reminder" with a
  * "Reminder set" line under the times (step 96c, V4), and the cap's line there when an add was
- * refused.
+ * refused. "Follow" second (step 96q2), "Following" for a title followed already.
  */
 export function ProgrammeDialog({ details, i18n, binding }: Props) {
   const { t } = i18n;
@@ -145,7 +147,7 @@ export function ProgrammeDialog({ details, i18n, binding }: Props) {
     <Dialog title={target.title === '' ? t('guide.noInfo') : target.title} data={target.title !== ''} body={body} wide testId="programme">
       {buttons.map((action, i) => {
         const [text, testId] = ACTION_TEXT[action];
-        const label = action === 'remind' && reminded === true ? 'details.unremind' : text;
+        const label = action === 'remind' && reminded === true ? 'details.unremind' : action === 'follow' && details.followed.value ? 'details.following' : text;
         return <Button key={action} label={t(label)} variant={i === 0 ? 'primary' : 'secondary'} {...actions.item(i)} testId={testId} />;
       })}
     </Dialog>

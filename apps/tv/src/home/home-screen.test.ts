@@ -484,7 +484,7 @@ describe('"Get more from Lablo" as drawn (step 96q1)', () => {
     const first = tile(page, HOME_MORE, 0, 'focused');
     expect(props(first)).toMatchObject({ ours: true, title: 'Follow a team or a show', state: 'focused', testId: 'home-more-follow', badge: MORE_ICONS.follow });
     expect(props(first).image).toBeUndefined();
-    expect([0, 1, 2, 3].map((i) => props(tile(page, HOME_MORE, i)).title)).toEqual(['Follow a team or a show', 'Prayer times for your city', 'Use your phone as a remote', 'Hide this row']);
+    expect([0, 1, 2, 3].map((i) => props(tile(page, HOME_MORE, i)).title)).toEqual(['Follow a team or a show', 'Prayer times for your city', 'Your phone as a remote', 'Hide this row']);
     expect([0, 1, 2, 3].map((i) => props(tile(t.page('ar-SA'), HOME_MORE, i)).title)).toEqual(['تابع فريقًا أو برنامجًا', 'مواقيت الصلاة لمدينتك', 'استخدم هاتفك جهاز تحكم', 'إخفاء هذا الصف']);
     expect(tile(page, HOME_MORE, 4)).toBeNull();
     // The other shelves show: no empty line.

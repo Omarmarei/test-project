@@ -66,6 +66,8 @@ export const FR: Readonly<Record<MessageKey, string>> = {
   'details.remind': 'Me le rappeler',
   'details.reminded': 'Rappel activé',
   'details.unremind': 'Supprimer le rappel',
+  'details.follow': 'Suivre',
+  'details.following': 'Suivi',
   'details.remindersFull': '{n, plural, one {Vous avez # rappel. Retirez-le pour en ajouter un autre.} many {Vous avez # de rappels. Retirez-en un pour en ajouter un autre.} other {Vous avez # rappels. Retirez-en un pour en ajouter un autre.}}',
   'reminder.soon': 'Commence dans 1 minute',
   'reminder.onNow': 'En ce moment',
@@ -297,7 +299,7 @@ export const FR: Readonly<Record<MessageKey, string>> = {
   'home.moreFollow': 'Vos équipes et émissions',
   'home.morePrayer': 'Heures de prière',
   'home.morePhone': 'Télécommande par téléphone',
-  'home.moreViewers': 'Un profil pour chaque personne',
+  'home.moreViewers': 'Un profil par personne',
   'home.moreHide': 'Masquer cette ligne',
 
   'search.open': 'Rechercher',

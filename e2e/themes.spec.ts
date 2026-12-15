@@ -378,6 +378,10 @@ test('every screen in each theme, for checking by eye (en-US, step 82a3)', async
       expect(await ground(page, '[data-testid=home-coming-0]')).toEqual(PLATE[theme]);
       // The name of a channel with no logo, on the plate too.
       expect(await ground(page, '[data-testid=home-coming-1] .home__programme-channel')).toEqual({ ...PLATE[theme], background: 'rgba(0, 0, 0, 0)' });
+      // "Get more from Lablo" last (step 96q1).
+      for (let i = 0; i < 6 && !/^home\/more\//.test(await focus()); i += 1) await remote.press('DOWN');
+      await remote.expectFocus('home/more/0');
+      await look('home-more');
     });
 
     await test.step(`${theme}: search, the own keyboard and the PIN pad`, async () => {

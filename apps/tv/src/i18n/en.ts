@@ -78,6 +78,9 @@ export const EN = {
   'details.remind': 'Remind me',
   'details.reminded': 'Reminder set',
   'details.unremind': 'Remove reminder',
+  // "Follow" on a programme (step 96q2): this title isn't followed yet, or is.
+  'details.follow': 'Follow',
+  'details.following': 'Following',
   'details.remindersFull': '{n, plural, one {You have # reminder. Remove it to add another.} other {You have # reminders. Remove one to add another.}}',
   // A reminder's alert (step 68b1): its title, then what is on where and when.
   'reminder.soon': 'Starting in 1 minute',
@@ -312,7 +315,7 @@ export const EN = {
   'home.more': 'Get more from Lablo',
   'home.moreFollow': 'Follow a team or a show',
   'home.morePrayer': 'Prayer times for your city',
-  'home.morePhone': 'Use your phone as a remote',
+  'home.morePhone': 'Your phone as a remote',
   'home.moreViewers': 'A profile for each person',
   'home.moreHide': 'Hide this row',
 

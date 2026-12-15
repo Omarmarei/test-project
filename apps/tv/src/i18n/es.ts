@@ -68,6 +68,8 @@ export const ES: Readonly<Record<MessageKey, string>> = {
   'details.remind': 'Recordarme',
   'details.reminded': 'Recordatorio activo',
   'details.unremind': 'Quitar recordatorio',
+  'details.follow': 'Seguir',
+  'details.following': 'Siguiendo',
   'details.remindersFull': '{n, plural, one {Tiene # recordatorio. Elimínelo para agregar otro.} many {Tiene # de recordatorios. Elimine uno para agregar otro.} other {Tiene # recordatorios. Elimine uno para agregar otro.}}',
 
   'reminder.soon': 'Comienza en 1 minuto',

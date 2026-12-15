@@ -147,8 +147,8 @@
 }
 
 /*
- * The programme details (RELAY step 24a) in the Dialog's wide panel: 1,200 px, so 1,104 px of
- * text between its 48 px paddings. At most 1,000 characters of description (the full tier's
+ * The programme details (RELAY step 24a) in the Dialog's wide panel: 1,500 px for its
+ * buttons (step 96q2); the description keeps a line of 1,104 px. At most 1,000 characters of description (the full tier's
  * cap) take about 13 lines; 8 show, the rest is cut with an ellipsis, so the panel stays about
  * 760 px tall, inside the 972 px of the safe area.
  */
@@ -256,6 +256,7 @@
  */
 .details__desc {
   display: -webkit-box;
+  max-width: 1104px;
   margin: var(--space-5) 0 0;
   overflow: hidden;
   -webkit-box-orient: vertical;

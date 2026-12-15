@@ -20,15 +20,22 @@
   background: var(--color-surface);
 }
 
-/* The programme details (step 24a): room for a description over several lines. */
+/*
+ * The programme details (step 24a): room for their five buttons on one line (step 96q2, "Follow"),
+ * French's the longest ("Supprimer le rappel", "Suivre"): 1,364 px of 1,400 in the app.
+ */
 .z-dialog__panel--wide {
-  width: 1200px;
+  width: 1500px;
+}
+
+html[data-large-text='on'] .z-dialog__panel--wide {
+  width: 1700px;
 }
 
 /*
- * Its buttons (four with catch-up's "From the start", step 25a) go onto a second line in a
- * language with longer words rather than out of the panel. Each button's leading margin is taken
- * back by the row, so every line starts at the panel's edge (Chromium 53-68 have no flex `gap`).
+ * Longer words yet (the pseudo-locale) go onto a second line rather than out of the panel. Each
+ * button's leading margin is taken back by the row, so every line starts at the panel's edge
+ * (Chromium 53-68 have no flex `gap`).
  */
 .z-dialog__panel--wide .z-dialog__actions {
   flex-wrap: wrap;

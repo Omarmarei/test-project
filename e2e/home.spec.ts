@@ -62,6 +62,7 @@ const SAYS = {
     coming: 'Coming up for you',
     today: 'Today',
     remind: 'Remind me',
+    follow: 'Follow',
     // (Step 96c, V4: the button "Remove reminder", the state on its own line.)
     unremind: 'Remove reminder',
     reminded: 'Reminder set',
@@ -80,6 +81,7 @@ const SAYS = {
     coming: 'برامج قادمة لك',
     today: 'اليوم',
     remind: 'ذكّرني',
+    follow: 'متابعة',
     unremind: 'إزالة التذكير',
     reminded: 'تم ضبط التذكير',
   },
@@ -532,9 +534,20 @@ test.describe('"Coming up for you" (RELAY step 68e2)', () => {
       await remote.go('BACK', 'home/coming/0');
       await expect(dialog).toHaveCount(0);
 
+      // "Follow" on the next (step 96q2): My teams over Home, its add form filled in, "Follow" focused; Back twice returns to the tile.
+      await remote.go('OK', 'home-programme/actions/0');
+      await remote.go(forward, 'home-programme/actions/1');
+      await expect(page.getByTestId('programme-follow')).toHaveText(says.follow);
+      await remote.go('OK', 'follow-add/actions/0');
+      await expect(page.locator('#follow-text-input')).toHaveValue(second!.title);
+      await expect(dialog).toHaveCount(0);
+      await remote.go('BACK', 'follows/rows/0');
+      await remote.go('BACK', 'home/coming/0');
+
       // "Watch the channel" on the next: 101 plays, the player over Home; Back returns to Home.
       await remote.go('OK', 'home-programme/actions/0');
       await remote.go(forward, 'home-programme/actions/1');
+      await remote.go(forward, 'home-programme/actions/2');
       await remote.go('OK', 'player/actions/1');
       await expect(page.getByTestId('player-name')).toHaveText(CHANNEL.name);
       await remote.go('BACK', 'home/coming/0');

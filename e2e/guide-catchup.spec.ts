@@ -27,8 +27,8 @@ const SHOTS = path.resolve(import.meta.dirname, '../artifacts/screenshots');
 const MINUTE = 60_000;
 
 const SAYS = {
-  en: { archive: 'Start over', watch: 'Watch the channel', mapping: 'Wrong guide?', close: 'Close' },
-  ar: { archive: 'ابدأ من البداية', watch: 'شاهد القناة', mapping: 'الدليل غير صحيح؟', close: 'إغلاق' },
+  en: { archive: 'Start over', follow: 'Follow', watch: 'Watch the channel', mapping: 'Wrong guide?', close: 'Close' },
+  ar: { archive: 'ابدأ من البداية', follow: 'متابعة', watch: 'شاهد القناة', mapping: 'الدليل غير صحيح؟', close: 'إغلاق' },
 } as const;
 
 /** One archive answer of the mock: the path asked and the window it served. */
@@ -158,12 +158,12 @@ test.describe('catch-up from the guide (RELAY step 25a)', () => {
       const mock = programmes(guideOf(channel)!, before.start * MINUTE, before.start * MINUTE + 1)[0]!;
       expect([mock.start, mock.stop, mock.title]).toEqual([before.start * MINUTE, before.end * MINUTE, before.title]);
 
-      // Its details: "From the start" first and focused, then the other three, on one line inside the panel.
+      // Its details: "From the start" first and focused, then the other four, on one line inside the panel.
       await remote.go('OK', 'programme/actions/0');
       await settled(screen);
       const b = await readButtons(page);
-      expect(b.ids).toEqual(['programme-archive', 'programme-watch', 'programme-map', 'programme-close']);
-      expect(b.texts).toEqual([says.archive, says.watch, says.mapping, says.close]);
+      expect(b.ids).toEqual(['programme-archive', 'programme-follow', 'programme-watch', 'programme-map', 'programme-close']);
+      expect(b.texts).toEqual([says.archive, says.follow, says.watch, says.mapping, says.close]);
       // In the language's order: left to right in English, right to left in Arabic.
       for (let i = 1; i < b.lefts.length; i += 1) {
         if (dir === 'ltr') expect(b.lefts[i]!).toBeGreaterThan(b.lefts[i - 1]!);
@@ -216,7 +216,7 @@ test.describe('catch-up from the guide (RELAY step 25a)', () => {
       const other = focused(await readGrid(page));
       expect(other.end * MINUTE).toBeLessThanOrEqual(Date.now());
       await remote.go('OK', 'programme/actions/0');
-      expect((await readButtons(page)).ids).toEqual(['programme-watch', 'programme-map', 'programme-close']);
+      expect((await readButtons(page)).ids).toEqual(['programme-watch', 'programme-follow', 'programme-map', 'programme-close']);
       await remote.go('BACK', 'guide/grid/2');
       // Every archive answer since the OK was the programme's window (the .ts form, then the .m3u8).
       for (const a of answers.slice(asked)) expect([a.status, a.channel, a.start]).toEqual([200, 101, before.start * 60]);
@@ -224,7 +224,7 @@ test.describe('catch-up from the guide (RELAY step 25a)', () => {
     });
   }
 
-  test('keeps the four buttons inside the panel in the pseudo-locale, a line of their own if need be (en-XA)', async ({ page }) => {
+  test('keeps the five buttons inside the panel in the pseudo-locale, a line of their own if need be (en-XA)', async ({ page }) => {
     const remote = new RemoteDriver(page);
     const live = await addXtreamAndWatch(remote, { host: utc.host, username: U, password: P }, 'locale=en-XA');
     await settled(live);
@@ -238,7 +238,7 @@ test.describe('catch-up from the guide (RELAY step 25a)', () => {
     await remote.go('OK', 'programme/actions/0');
     await settled(screen);
     const b = await readButtons(page);
-    expect(b.ids).toEqual(['programme-archive', 'programme-watch', 'programme-map', 'programme-close']);
+    expect(b.ids).toEqual(['programme-archive', 'programme-follow', 'programme-watch', 'programme-map', 'programme-close']);
     expect(b.texts.every((text) => text.startsWith('[') && text.endsWith(']'))).toBe(true);
     expect(b.cut).toEqual([]);
     expect(b.outside).toEqual([]);

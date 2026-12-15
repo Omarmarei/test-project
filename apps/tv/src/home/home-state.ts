@@ -5,7 +5,7 @@ import type { KeyItemsRequest, LastChannel, LoadedProfile, RecentItem, RecentReq
 import type { Reminder } from '@lablo/data/client';
 import type { Focus, Navigator, Screen, ZoneSpec } from '@lablo/ui';
 import { LAYOUT, SCREEN, fits } from '@lablo/ui';
-import type { Details, DetailsEngine, DetailsReminders } from '../guide/programme-details';
+import type { Details, DetailsEngine, DetailsFollow, DetailsReminders } from '../guide/programme-details';
 import { createDetails } from '../guide/programme-details';
 import type { Timers } from '../live/live-state';
 import { HEADER_HOME, HEADER_MOVIES, HEADER_SEARCH, HEADER_SERIES, HEADER_SETTINGS, KEY_BATCH, LIVE, whoAt } from '../live/live-state';
@@ -198,6 +198,8 @@ export interface HomeComing {
   readonly list: ReadonlySignal<readonly Reminder[]>;
   /** "Remind me" and "Reminder set" in the details. */
   readonly reminders: DetailsReminders;
+  /** "Follow" in the details (step 96q2): main's "My teams" (none for a kids viewer). */
+  readonly follow?: DetailsFollow | undefined;
   /**
    * "Watch the channel" and "Watch live" (`programme` null), or "Start over" (that programme from
    * the channel's archive): channel `key` from its group, the player over Home. Nothing plays when
@@ -715,6 +717,7 @@ export function createHome(options: HomeOptions): Home {
           engine,
           track: (request) => track(request()),
           reminders: options.coming.reminders,
+          follow: options.coming.follow,
           watch: (target) => options.coming!.watch(target.key, null),
           fromStart: (target) => options.coming!.watch(target.key, { start: target.start, end: target.end, title: target.title }),
         });

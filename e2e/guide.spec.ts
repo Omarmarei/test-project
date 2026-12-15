@@ -41,9 +41,9 @@ test.afterAll(async () => {
 });
 
 const SAYS = {
-  en: { open: 'Guide', title: 'Guide', noInfo: 'No information', remind: 'Remind me', watch: 'Watch the channel', mapping: 'Wrong guide?', close: 'Close', minutes: (n: number) => `${n} minutes`, filler: 'A long description of the programme. ' },
+  en: { open: 'Guide', title: 'Guide', noInfo: 'No information', remind: 'Remind me', follow: 'Follow', watch: 'Watch the channel', mapping: 'Wrong guide?', close: 'Close', minutes: (n: number) => `${n} minutes`, filler: 'A long description of the programme. ' },
   // Every mock slot (30, 45, 60, 90 minutes) takes Arabic's "many" form (11–99).
-  ar: { open: 'الدليل', title: 'دليل البرامج', noInfo: 'لا توجد معلومات', remind: 'ذكّرني', watch: 'شاهد القناة', mapping: 'الدليل غير صحيح؟', close: 'إغلاق', minutes: (n: number) => `${n} دقيقةً`, filler: 'وصف طويل للبرنامج على هذه القناة. ' },
+  ar: { open: 'الدليل', title: 'دليل البرامج', noInfo: 'لا توجد معلومات', remind: 'ذكّرني', follow: 'متابعة', watch: 'شاهد القناة', mapping: 'الدليل غير صحيح؟', close: 'إغلاق', minutes: (n: number) => `${n} دقيقةً`, filler: 'وصف طويل للبرنامج على هذه القناة. ' },
 } as const;
 
 /** The mock's programme of `channel` (through its guide's channel) that starts at `start` (UTC minutes). */
@@ -331,7 +331,7 @@ test.describe('the guide screen by keys (pnpm dev, after onboarding)', () => {
       expect(d.day).not.toBe('');
       // The wide panel; the title and the description (data, dir=auto) start on the page's side,
       // after the panel's 48 px padding, whatever their own direction; the time line's parts apart.
-      expect(d.panel.right - d.panel.left).toBe(1200);
+      expect(d.panel.right - d.panel.left).toBe(1500);
       for (const text of [d.titleText, d.descText!]) {
         if (dir === 'ltr') expect(text.left - d.panel.left).toBeCloseTo(48 + 2, 0);
         else expect(d.panel.right - text.right).toBeCloseTo(48 + 2, 0);
@@ -346,13 +346,14 @@ test.describe('the guide screen by keys (pnpm dev, after onboarding)', () => {
       expect(d.cut).toEqual([]);
       expect(d.buttons.map((b) => [b.id, b.text])).toEqual([
         ['programme-remind', says.remind],
+        ['programme-follow', says.follow],
         ['programme-watch', says.watch],
         ['programme-map', says.mapping],
         ['programme-close', says.close],
       ]);
-      const [remind, watch, map, close] = d.buttons;
-      if (dir === 'ltr') expect(remind!.box.right < watch!.box.left && watch!.box.right < map!.box.left && map!.box.right < close!.box.left).toBe(true);
-      else expect(remind!.box.left > watch!.box.right && watch!.box.left > map!.box.right && map!.box.left > close!.box.right).toBe(true);
+      const [remind, follow, watch, map, close] = d.buttons;
+      if (dir === 'ltr') expect(remind!.box.right < follow!.box.left && follow!.box.right < watch!.box.left && watch!.box.right < map!.box.left && map!.box.right < close!.box.left).toBe(true);
+      else expect(remind!.box.left > follow!.box.right && follow!.box.left > watch!.box.right && watch!.box.left > map!.box.right && map!.box.left > close!.box.right).toBe(true);
       // A description at the full tier's cap (1,000 characters), on a copy of the dialog (the
       // app's own nodes untouched): cut at eight lines of 38 px, the panel inside the safe area.
       const long = await page.evaluate(
@@ -383,10 +384,11 @@ test.describe('the guide screen by keys (pnpm dev, after onboarding)', () => {
       expect((await readGrid(page)).cells.filter((c) => c.state !== 'idle').map((c) => [c.state, c.start])).toEqual([['memory', next.start]]);
       await page.screenshot({ path: path.join(SHOTS, `guide-details-${locale}.png`), animations: 'disabled' });
 
-      // "Close" (the forward arrow three times, the language's way) and Back close it on the same cell.
+      // "Close" (the forward arrow four times, the language's way) and Back close it on the same cell.
       await remote.go(forward, 'programme/actions/1');
       await remote.go(forward, 'programme/actions/2');
       await remote.go(forward, 'programme/actions/3');
+      await remote.go(forward, 'programme/actions/4');
       await remote.go('OK', 'guide/grid/0');
       await expect(page.getByTestId('programme')).toHaveCount(0);
       expect((await readGrid(page)).time).toBe(next.start);
@@ -410,10 +412,11 @@ test.describe('the guide screen by keys (pnpm dev, after onboarding)', () => {
       await page.screenshot({ path: path.join(SHOTS, `guide-details-past-${locale}.png`), animations: 'disabled' });
 
       // On this channel (seven days of catch-up) "From the start" comes first (step 25a,
-      // guide-catchup.spec.ts); "Watch the channel" is next: the player over the guide, live,
+      // guide-catchup.spec.ts), then "Follow" (step 96q2); "Watch the channel" is next: the player over the guide, live,
       // and Back from it to the guide.
-      expect(d.buttons.map((b) => b.id)).toEqual(['programme-archive', 'programme-watch', 'programme-map', 'programme-close']);
+      expect(d.buttons.map((b) => b.id)).toEqual(['programme-archive', 'programme-follow', 'programme-watch', 'programme-map', 'programme-close']);
       await remote.go(forward, 'programme/actions/1');
+      await remote.go(forward, 'programme/actions/2');
       await remote.go('OK', 'player/actions/1');
       await expect(page.getByTestId('player')).toHaveAttribute('data-playing', '0');
       await expect(page.getByTestId('player')).toHaveAttribute('data-archive', '');

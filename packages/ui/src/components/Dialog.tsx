@@ -9,7 +9,7 @@ export interface DialogProps {
   readonly message?: string;
   /** Content between the message and the actions (the programme details' lines). */
   readonly body?: ComponentChildren;
-  /** A 1,200 px panel instead of 1,000 px, for text over several lines. */
+  /** A 1,500 px panel instead of 1,000 px (1,700 with Larger text), for text over several lines and five buttons. */
   readonly wide?: boolean;
   /** The actions: Buttons bound to the dialog screen's zone. */
   readonly children: ComponentChildren;
