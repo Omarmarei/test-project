@@ -5,7 +5,7 @@ import { normalizeLang } from '@lablo/core';
 import type { BackupCallRequest, DiagSendResult, LastChannel, LoadedProfile } from '@lablo/data';
 import { followsOf, prayerOf, prayerOffOf, sameFollow, tipsShownOf, titleFollow, trialWarnedOf } from '@lablo/data/client';
 import type { Language, Navigator } from '@lablo/ui';
-import { Spinner, setScreenKeyboardLabels, sharedScreenKeyboard } from '@lablo/ui';
+import { Spinner, setScreenKeyboardLabels, setScreenKeyboardPhone, sharedScreenKeyboard } from '@lablo/ui';
 import { backupRequest, consentOf, declinedOf } from './backup/backup-request';
 import { createBackupSchedule } from './backup/backup-schedule';
 import { applySync } from './sync/sync-apply';
@@ -152,6 +152,7 @@ setScreenKeyboardLabels(() => {
     arabic: t('keyboard.arabic'),
     latin: t('keyboard.latin'),
     accents: t('keyboard.accents'),
+    phone: t('keyboard.phone'),
   };
 });
 /** The device's tier once the platform says it (the guide's days). */
@@ -1460,6 +1461,16 @@ function showLive(into: Element, language: Language | null, resume: LastChannel 
         tipOffers?.offer('keyboard-phone');
       });
   });
+  // The keyboard's "Phone" key (step 96x, ux-pass P2): the field goes to a phone. None on a screen the gate or the licence's
+  // lock shows (Phone remote can't open over it), nor in onboarding. Its press answers the tip above.
+  setScreenKeyboardPhone(() =>
+    gate.view.peek() !== null || (licenceLock !== null && licenceLock.holds())
+      ? null
+      : () => {
+          keyboardTip = false;
+          remotePage.type();
+        },
+  );
   // The first "Still watching?" (step 96i3, `sleep-after-still`): the sleep timer's tip once the player closed. Not after
   // the sleep timer's own end: that one is known already.
   let stillAsked = false;

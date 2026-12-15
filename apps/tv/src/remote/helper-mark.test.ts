@@ -52,6 +52,15 @@ describe("the helper's mark as drawn (RELAY step 79b3b)", () => {
     expect(lines.map((line) => line.key)).toEqual([4, 2]);
   });
 
+  it('says "Type on your phone" under the helpers, or alone (step 96x)', () => {
+    const alone = HelperMarkView({ i18n: en, helpers: [], typing: true })!;
+    expect(byTestId(alone, 'phone-typing').map(textOf)).toEqual(['Type on your phone']);
+    expect(byTestId(alone, 'helper-mark-line')).toEqual([]);
+    const both = HelperMarkView({ i18n: en, helpers: [helper(4, 'Sara')], typing: true })!;
+    expect([byTestId(both, 'helper-mark-line').length, byTestId(both, 'phone-typing').length]).toEqual([1, 1]);
+    expect(byTestId(HelperMarkView({ i18n: en, helpers: [helper(4, 'Sara')] }), 'phone-typing')).toEqual([]);
+  });
+
   it('says it in Arabic', () => {
     const mark = HelperMarkView({ i18n: ar, helpers: [helper(1, 'Sara')] })!;
     expect(byTestId(mark, 'helper-mark-line').map(textOf)).toEqual(['Sara متصل']);

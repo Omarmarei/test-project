@@ -11,6 +11,7 @@ import type { AlertSpec } from '../alerts/alert-host';
 import type { RelaySession, RelaySessionEvents } from '../data/engine';
 import type { CompanionOptions, RemoteView } from './companion';
 import {
+  PHONE_TYPE_MS,
   REMOTE_ACTIONS,
   REMOTE_CODE_RENEW_MS,
   REMOTE_CODE_RETRY_MS,
@@ -868,6 +869,63 @@ describe('a phone taken', () => {
       ]);
       expect([t.found.opened, t.lined.played], leaving).toEqual([[], []]);
     }
+  });
+
+  it('the keyboard\'s "Phone" key with a phone here: no screen, "Type on your phone" until it types (step 96x)', async () => {
+    const t = await withCode();
+    t.doc.field('ne');
+    t.last().emit('link', { connected: true, peer: true });
+    await t.last().hello(1);
+    await t.press('done');
+    expect([t.nav.snapshot().screen, t.companion.typing.value]).toEqual(['live', false]);
+    t.companion.type();
+    expect([t.nav.snapshot().screen, t.companion.typing.value]).toEqual(['live', true]);
+    expect(t.timers.waits()).toContain(PHONE_TYPE_MS);
+    const { f } = t.last().fields[t.last().fields.length - 1]!;
+    // A text that went nowhere is no typing.
+    t.last().emit('request', { session: 1, body: { k: 'text', n: 6, f: f + 9, text: 'news', done: false } });
+    expect(t.companion.typing.value).toBe(true);
+    t.last().emit('request', { session: 1, body: { k: 'text', n: 7, f, text: 'news', done: false } });
+    expect(t.companion.typing.value).toBe(false);
+    expect(t.timers.waits()).not.toContain(PHONE_TYPE_MS);
+    // Nothing typed: the wait ends it. A phone that leaves ends it too.
+    t.companion.type();
+    t.timers.fire();
+    expect(t.companion.typing.value).toBe(false);
+    t.companion.type();
+    t.last().emit('left', { session: 1 });
+    expect(t.companion.typing.value).toBe(false);
+  });
+
+  it('the "Phone" key with no phone: the screen, closed by the phone taken, before main hears of it (step 96x)', async () => {
+    const tops: string[] = [];
+    const t = setup({ connected: () => tops.push(t.nav.snapshot().screen) });
+    t.companion.type();
+    await t.last().gives();
+    expect([t.nav.snapshot().screen, t.companion.typing.value]).toEqual([REMOTE_SCREEN, false]);
+    t.last().emit('link', { connected: true, peer: true });
+    await t.last().hello(1);
+    expect([t.nav.snapshot().screen, t.companion.typing.value, tops]).toEqual(['live', true, ['live']]);
+    // The phone away, then back: the key waits on the screen, and the phone's return closes it.
+    t.last().emit('link', { connected: true, peer: false });
+    t.companion.type();
+    expect(t.nav.snapshot().screen).toBe(REMOTE_SCREEN);
+    t.last().emit('link', { connected: true, peer: true });
+    expect([t.nav.snapshot().screen, t.companion.typing.value]).toEqual(['live', true]);
+  });
+
+  it('a screen opened from Settings, or left with Back after the "Phone" key, stays the phone remote\'s own (step 96x)', async () => {
+    const opened = await withPhone();
+    expect([opened.nav.snapshot().screen, opened.companion.typing.value]).toEqual([REMOTE_SCREEN, false]);
+    const left = setup();
+    left.companion.type();
+    await left.last().gives();
+    left.nav.handle('BACK');
+    left.companion.open();
+    await left.last().gives();
+    left.last().emit('link', { connected: true, peer: true });
+    await left.last().hello(1);
+    expect([left.nav.snapshot().screen, left.companion.typing.value]).toEqual([REMOTE_SCREEN, false]);
   });
 
   it('tells the taken phone the focused field from its take, and types its text there (step 78c)', async () => {

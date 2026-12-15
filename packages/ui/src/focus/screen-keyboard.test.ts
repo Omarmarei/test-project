@@ -2,7 +2,7 @@ import type { Intent, KeyLike, TextKey } from '@lablo/platform-api';
 import { describe, expect, it } from 'vitest';
 import { layoutRows, offersArabic, startLayout } from './keyboard-layouts';
 import type { KeyboardEnd, KeyboardInput } from './screen-keyboard';
-import { KEY_ICONS, KIND_ATTRIBUTE, LIFT_GAP, createScreenKeyboard, keyFace, setScreenKeyboardLabels } from './screen-keyboard';
+import { KEY_ICONS, KIND_ATTRIBUTE, LIFT_GAP, createScreenKeyboard, keyFace, setScreenKeyboardLabels, setScreenKeyboardPhone } from './screen-keyboard';
 
 /** The few parts of the DOM the keyboard touches. */
 class FakeElement {
@@ -342,6 +342,37 @@ describe('createScreenKeyboard (step 40e)', () => {
     expect(r.keyAt(3, 0).attributes.get('aria-pressed')).toBe('false');
   });
 
+  it('has a "Phone" key before Done while the app can hand the field to a phone, Space giving it its width (step 96x)', () => {
+    const last = (phone: boolean) => (['latin', 'arabic', 'symbols', 'accents'] as const).map((layout) => layoutRows(layout, 'text', false, phone).slice(-1)[0]!);
+    const ends = (phone: boolean): string[][] => last(phone).map((row) => row.slice(-5).map((key) => key.action ?? key.text!));
+    for (const row of ends(true)) expect(row).toEqual(['space', '.', 'native', 'phone', 'done']);
+    for (const row of ends(false)) expect(row.slice(-4)).toEqual(['space', '.', 'native', 'done']);
+    const width = (row: readonly { readonly weight?: number }[]): number => row.reduce((sum, key) => sum + (key.weight ?? 1), 0);
+    expect(last(true).map(width)).toEqual(last(false).map(width));
+    expect(layoutRows('digits', 'tel', false, true)).toEqual(layoutRows('digits', 'tel', false));
+  });
+
+  it('the "Phone" key ends the edit as Back does, its text kept, then the app takes over (step 96x)', () => {
+    const order: string[] = [];
+    let able = true;
+    setScreenKeyboardPhone(() => (able ? () => order.push('phone') : null));
+    try {
+      const r = setup();
+      r.keyAt(1, 0).click();
+      expect(r.keyAt(4, 6).attributes.get('aria-label')).toBe('Phone');
+      const seen = r.keyboard.subscribe((open) => order.push(open ? 'open' : 'closed'));
+      r.keyAt(4, 6).click();
+      seen();
+      expect([r.ends, r.input.value, r.keyboard.isOpen]).toEqual([['close'], 'q', false]);
+      expect(order).toEqual(['closed', 'phone']);
+      // Asked again at each opening: none on a screen that can't hand it over.
+      able = false;
+      expect(setup().keyAt(4, 6).attributes.get('aria-label')).toBe('Done');
+    } finally {
+      setScreenKeyboardPhone(() => null);
+    }
+  });
+
   it('the TV-keyboard key ends the session as native, keeping the text', () => {
     const r = setup();
     r.keyAt(1, 0).click();
@@ -498,7 +529,7 @@ describe('createScreenKeyboard (step 40e)', () => {
   });
 
   it('says its words in the language the app gave', () => {
-    setScreenKeyboardLabels(() => ({ title: 'T', done: 'D', native: 'N', space: 'S', delete: 'X', shift: 'H', symbols: 'Y', letters: 'L', arabic: 'A', latin: 'E', accents: 'C' }));
+    setScreenKeyboardLabels(() => ({ title: 'T', done: 'D', native: 'N', space: 'S', delete: 'X', shift: 'H', symbols: 'Y', letters: 'L', arabic: 'A', latin: 'E', accents: 'C', phone: 'P' }));
     try {
       const r = setup();
       expect(r.root.attributes.get('aria-label')).toBe('T');
@@ -507,7 +538,7 @@ describe('createScreenKeyboard (step 40e)', () => {
       expect(r.keyAt(4, 2).attributes.get('aria-label')).toBe('C');
       expect(r.keyAt(3, 8).attributes.get('aria-label')).toBe('X');
     } finally {
-      setScreenKeyboardLabels(() => ({ title: 'Keyboard', done: 'Done', native: 'TV keyboard', space: 'Space', delete: 'Delete', shift: 'Shift', symbols: 'Numbers and symbols', letters: 'Letters', arabic: 'Arabic letters', latin: 'English letters', accents: 'Accented letters' }));
+      setScreenKeyboardLabels(() => ({ title: 'Keyboard', done: 'Done', native: 'TV keyboard', space: 'Space', delete: 'Delete', shift: 'Shift', symbols: 'Numbers and symbols', letters: 'Letters', arabic: 'Arabic letters', latin: 'English letters', accents: 'Accented letters', phone: 'Phone' }));
     }
   });
 
@@ -679,7 +710,7 @@ describe('keys drawn as icons (RELAY step 58b)', () => {
   });
 
   it('keyFace: a letter (upper-case under Shift on the Latin and accents pages), a word, or nothing for an icon', () => {
-    const labels = { title: 'T', done: 'D', native: 'N', space: 'S', delete: 'X', shift: 'H', symbols: 'Y', letters: 'L', arabic: 'A', latin: 'E', accents: 'C' };
+    const labels = { title: 'T', done: 'D', native: 'N', space: 'S', delete: 'X', shift: 'H', symbols: 'Y', letters: 'L', arabic: 'A', latin: 'E', accents: 'C', phone: 'P' };
     expect(keyFace({ text: 'q' }, labels, 'latin', true)).toBe('Q');
     expect(keyFace({ text: 'q' }, labels, 'latin', false)).toBe('q');
     expect(keyFace({ text: 'ب' }, labels, 'arabic', true)).toBe('ب');
@@ -690,6 +721,6 @@ describe('keys drawn as icons (RELAY step 58b)', () => {
     expect(keyFace({ action: 'space' }, labels, 'latin', false)).toBe('S');
     expect(keyFace({ action: 'done' }, labels, 'latin', false)).toBe('D');
     expect(keyFace({ action: 'symbols' }, labels, 'latin', false)).toBe('123');
-    for (const action of ['shift', 'delete', 'native'] as const) expect(keyFace({ action }, labels, 'latin', false)).toBe('');
+    for (const action of ['shift', 'delete', 'native', 'phone'] as const) expect(keyFace({ action }, labels, 'latin', false)).toBe('');
   });
 });

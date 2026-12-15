@@ -122,6 +122,8 @@ export interface RemoteFileHost {
   readonly file: LazyFile<RemoteFile>;
   /** Opens the phone remote's screen (after remote.js's loading screen the first time). Back on the loading screen opens nothing. */
   open(): void;
+  /** The TV keyboard's "Phone" key (step 96x): the companion's `type`, behind the same loading screen. */
+  type(): void;
 }
 
 /** The app's remote.js (the build names a lazy file after its module). */
@@ -134,5 +136,6 @@ export function createRemoteFileHost(options: RemoteFileHostOptions): RemoteFile
   return {
     file,
     open: () => file.use((opened) => opened.companion.open()),
+    type: () => file.use((opened) => opened.companion.type()),
   };
 }

@@ -180,10 +180,20 @@ const REAL_TIMERS: SchedulerTimers = {
   clear: (handle) => clearTimeout(handle as ReturnType<typeof setTimeout>),
 };
 
+/** How long the mark says "Type on your phone" while nothing is typed (step 96x). */
+export const PHONE_TYPE_MS = 8000;
+
 export interface Companion {
   readonly view: ReadonlySignal<RemoteView>;
+  /** "Type on your phone" (step 96x): from the keyboard's "Phone" key, with a phone here, until it types or `PHONE_TYPE_MS` pass. */
+  readonly typing: ReadonlySignal<boolean>;
   /** Pushes the screen; opens a room when there is none. */
   open(): void;
+  /**
+   * The keyboard's "Phone" key (step 96x): with a phone here, the mark says to type on it; else the
+   * screen, which closes by itself once a phone is, back on the field that phone types into.
+   */
+  type(): void;
   /** Closes the room (a taken phone gets the bye) and the screen. */
   dispose(): void;
 }
@@ -239,6 +249,25 @@ export function createCompanion(options: CompanionOptions): Companion {
   /** A taken phone is in its seat (step 78c: it hears the field again when it comes back). */
   let phoneHere = false;
 
+  /** The "Phone" key waits for a phone (step 96x): the screen on show is its. */
+  let wanted = false;
+  const typing = signal(false);
+  let typingOff: unknown = null;
+  const typed = (): void => {
+    if (typingOff !== null) timers.clear(typingOff);
+    typingOff = null;
+    typing.value = false;
+  };
+  /** The phone the key waits for is here: back to the field, and the mark says so. */
+  const toField = (): void => {
+    if (!wanted) return;
+    wanted = false;
+    close();
+    typed();
+    typing.value = true;
+    typingOff = timers.set(typed, PHONE_TYPE_MS);
+  };
+
   /** No more typed codes for the QR on show: its timer off, an answer on its way dropped. */
   const stopCodes = (): void => {
     codeSeq += 1;
@@ -258,6 +287,7 @@ export function createCompanion(options: CompanionOptions): Companion {
 
   /** No taken phone any more: its field unheard, its search and lineup forgotten. */
   const forget = (): void => {
+    typed();
     text.stop();
     search.stop();
     lineup.stop();
@@ -415,13 +445,15 @@ export function createCompanion(options: CompanionOptions): Companion {
     const shown = view.peek();
     // A taken phone back in its seat hears the field again: the relay dropped what went while it was away.
     const here = connected && inRoom && shown.kind === 'paired' && shown.phone !== 'left';
-    if (here && !phoneHere) text.again();
+    const back = here && !phoneHere;
+    if (back) text.again();
     phoneHere = here;
     if (shown.kind === 'code') show({ kind: 'code', link: shown.link, qr: shown.qr, up: connected, phone: connected ? inRoom : shown.phone, typed: shown.typed });
     else if (shown.kind === 'paired') {
       // While the TV's own link is down nobody knows where the phone is: it stays as it was.
       const phone: RemotePhone = !connected ? shown.phone : inRoom ? (shown.phone === 'left' ? 'left' : 'here') : shown.phone === 'left' ? 'left' : 'away';
       show({ kind: 'paired', up: connected, phone });
+      if (back) toField();
     }
   };
 
@@ -478,7 +510,12 @@ export function createCompanion(options: CompanionOptions): Companion {
         // A helper's settings (step 79d2) and its add (79d3) are a helper's only.
         else if (body.k === 'prefs' || body.k === 'add') acked('refused');
         // A key goes where the remote's would (step 78b1), a text into the focused field (78c), neither while a question waits (79a2). Each gets its one answer.
-        else acked(body.k === 'key' ? (asked === null && keys.press(body.key) ? null : 'refused') : text.type(body.f, body.text, body.done));
+        else if (body.k === 'key') acked(asked === null && keys.press(body.key) ? null : 'refused');
+        else {
+          const why = text.type(body.f, body.text, body.done);
+          if (why === null) typed();
+          acked(why);
+        }
       }),
       opened.on('left', ({ session: id }) => {
         if (!current()) return;
@@ -561,6 +598,8 @@ export function createCompanion(options: CompanionOptions): Companion {
     text.start((field) => {
       opened.field(field).catch(ignore);
     });
+    // Before main's word: its tip waits for the screen then on top to close, the field's own here.
+    if (phoneHere) toField();
     options.connected?.();
   };
 
@@ -593,26 +632,35 @@ export function createCompanion(options: CompanionOptions): Companion {
     }
   };
 
+  const open = (): void => {
+    if (screen !== null && screen.open) return;
+    const shown = view.peek();
+    const pushed = nav.push({ id: REMOTE_SCREEN, zones: [actionsZone(shown.kind)], onSelect: (focus) => select(focus.index) });
+    screen = pushed;
+    const stopNav = nav.subscribe(() => {
+      if (pushed.open) return;
+      stopNav();
+      // Opened again in the same batch (a newer screen on the same room): that screen keeps the room.
+      if (screen !== pushed) return;
+      screen = null;
+      wanted = false;
+      // Off the screen, only a taken phone keeps its room; Back on the question refuses the phone first.
+      if (view.peek().kind !== 'paired') {
+        refuseAsked();
+        stop();
+      }
+    });
+    if (session === null) start();
+  };
+
   return {
     view,
-    open(): void {
-      if (screen !== null && screen.open) return;
-      const shown = view.peek();
-      const pushed = nav.push({ id: REMOTE_SCREEN, zones: [actionsZone(shown.kind)], onSelect: (focus) => select(focus.index) });
-      screen = pushed;
-      const stopNav = nav.subscribe(() => {
-        if (pushed.open) return;
-        stopNav();
-        // Opened again in the same batch (a newer screen on the same room): that screen keeps the room.
-        if (screen !== pushed) return;
-        screen = null;
-        // Off the screen, only a taken phone keeps its room; Back on the question refuses the phone first.
-        if (view.peek().kind !== 'paired') {
-          refuseAsked();
-          stop();
-        }
-      });
-      if (session === null) start();
+    typing,
+    open,
+    type(): void {
+      wanted = true;
+      if (phoneHere) toField();
+      else open();
     },
     dispose(): void {
       stop();

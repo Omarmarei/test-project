@@ -134,6 +134,7 @@ export const EN = {
   'keyboard.arabic': 'Arabic letters',
   'keyboard.latin': 'English letters',
   'keyboard.accents': 'Accented letters',
+  'keyboard.phone': 'Phone',
   // Onboarding's form (step 13), which Settings › Sources shares.
   'onboarding.typeHint': 'Press OK on a field to type, and OK again when you are done.',
   'onboarding.add': 'Add source',
