@@ -1,26 +1,18 @@
-# Lablo IPTV: relay leg 636 opening prompt (leg 635, 2026-12-15)
+# Lablo IPTV: relay leg 637 opening prompt (leg 636, 2026-12-15)
 Worktree `D:/Claude Code PlayGround/IPTV-relay-20261101-214120`, branch `relay/iptv-20261101-214120`.
 
 ## State
-- No PR is open; the repo is private. The branch is ahead of `origin` by leg 634's commits and this leg's, **not pushed**: `59ca8952` (P2's proof), `91d7a5be` (plan), and this handover.
-- Green at `59ca8952`: typecheck, lint, the whole `pnpm test` (623 files), `build:tv` (main.js 490.6 of 500 KB on Tizen, relay worker 125.9 of 150), `build:web`, and the e2e of keyboard, licence-lock, tips, city-picker, text-fit, themes, plus phone-remote-api's 78c and 96x tests.
-- **Uncommitted on purpose: P4's code (25 files in `apps/` and `packages/`, with the new `apps/tv/src/remote/phone-sound.ts`).** Not green, no tests yet. The same changes are in `<rd>/96x-p4.patch`.
+- **96x (the phone, P1 to P4) is complete in code and proved.** P4's code is `428db391`, its docs and the relay test `5a0bf99c`. Working tree clean.
+- **96x's PR:** leg 636 pushes the branch, opens the PR and arms it right after writing this. `RELAY pr --run iptv-20261101-214120` shows its number and state. If it shows PR #57 (96w, merged), the PR was never opened: scan, flip public, push, `gh pr create`, arm (CLAUDE.md, "Definition of done" item 2; `--min-checks 20`).
+- Green on this PC: typecheck, lint, the whole `pnpm test` (624 files), `build:tv` (main.js 491.1 of 500 KB on Tizen, relay worker 126.1 of 150), `build:web`, `test:relay`, `load:relay`, the e2e of the sound buttons, the keyboard's "Phone" key and the QR's test (en, ar). 32 of 32 P4 mutants killed. Not run here: the whole `e2e:web` (CI's).
 
-## Next: finish 96x, in one PR (RELAY.md, grep "P4 as designed" and "P4 left")
-1. **Make P4 green.** `pnpm typecheck` stopped at one error: `apps/web/test/remote-pad.test.ts:55` (its `send` takes `PadPress` now). Packages after it may have more: fixtures without `sound` (companion.test.ts's options, lazy/remote-file.test.ts:33-56, helper-mark and helper-mark-root props `muted`).
-2. **Unit tests:**
-   - protocol: `samples.ts` by lines 649 and 697 (`sound`, an unknown op, a hello with `sound`, with an unknown name), `relay-frames.test.ts:82` (`RELAY_SOUND_OPS`).
-   - `relay-service.test.ts` (hello lists `sound` from `open`; none from `join`; the old exact hellos still pass), `engine-relay.test.ts`.
-   - New `phone-sound.test.ts`: mute on and off, nothing played, kind `none`, Samsung's sound brought back by its keys and then Mute, the viewer's own mute, up/down end the mute, `stop` ends only its own.
-   - `companion.test.ts`: the third argument of `open`, under an alert taken, gate and hidden refused, the bye ends the mute. `helper-requests.test.ts:175` (`sound` refused). Tizen `tv-mute.test.ts` and `index.test.ts:341`. Browser `?volume=own`.
-   - Web: `phone-relay.test.ts:152, 301` and `remote-controller.test.ts:180, 825` (the hello event has `sound` now), `remote-state.test.ts:211`, `remote-pad.test.ts` (labels, repeats).
-3. **e2e** in `e2e/phone-remote-api.spec.ts` (copy the 96x test's start): Mute alone by default; Mute before anything played is refused with its line; with a channel playing, the `<video>` is muted (`e2e/mute.spec.ts:26-65` reads it) and `phone-muted` shows; again, sound and no mark; "Disconnect the phone" while muted gives the sound back. With `&volume=own`: three buttons, and the console says `[lablo] TV volume: up`. Look at the row at 320 px in en and ar, and the mark.
-4. **Mutants** `P4a…` in `<rd>/mutants-96x.py` (P1, P2, P3 all killed).
-5. ADR-017's "Kinds" lines (56-57), architecture.md ("Built in step 96x"), then the whole unit suite, `build:tv`, `verify:web`, `test:relay`, `load:relay`, and the PR: `--min-checks 20`, or 23 if the diff touches the ffmpeg workflow.
-6. Then 96y, 96z, then **step 98, the security audit Omar asked for** (RELAY.md, "Phase 28"): findings go to the private `Lablo-docs`, attacks only on the local stack.
+## Next, in order
+1. **When the PR's notice comes.** Merged: `git fetch`, bring the worktree up to `origin/main`, do the live check (https://lablo.net/r and `/remote.webmanifest?lang=en` answer, `/v1/health` is ok), tick 96x in RELAY.md (line 1308) and add a log row. Failed: fix it before anything else.
+2. **96y, consent and the no-trial lock** (RELAY.md line 1321). Until the PR merges, keep its work uncommitted. Read `docs/design/ux-pass.md` lines 16, 60, 70, 147-170 (S5, S6) and 309-316 (T5), and `docs/adr/ADR-016*.md` lines 70-76 and 202. Build with draft text marked `[draft for counsel]`; question 1 is unanswered, so build (a), "Not now (no free trial)" on the button. ADR-016 section A is amended for S6.
+3. 96z (RELAY.md line 1322), then **step 98, the security audit Omar asked for** (line 1326): findings go to the private `Lablo-docs`, attacks only on the local stack.
 
 ## For Omar (add to his list)
-- P4 on real TVs `[needs TV]`: Samsung 5.5 and 6.5 (volume up, down, mute; the sound back after leaving Lablo muted), the LG (Mute only). His question 8 is still unanswered; "Mute only on the LG" is being built.
-- Keys for P2 (`pnpm dev`, `?keyboard=own`): Search, OK on the field, the phone icon beside Done.
-- He asked on 2026-12-15 how long Android would take: answered about 20-30 legs for Android TV (an estimate, not planned; add it only if he says so).
+- P4 on real TVs `[needs TV]`: both Samsungs (5.5 and 6.5) for volume up, down and Mute, and the sound back after leaving Lablo muted; the LG for Mute. His question 8 is still unanswered; "Mute only on the LG" is what was built.
+- On an LG, a phone that dies without saying goodbye leaves the sound off until "Disconnect the phone" or the room's end: the TV says "Sound turned off from the phone". Ending it as soon as the phone is out of reach would bring the sound back each time a phone locks, so it wasn't built.
+- P4's keys: `pnpm dev`, add `&volume=own` for the volume buttons; Settings › "Phone remote", join from a phone, play a channel, press Mute.
 - P3 on real phones once live, and his older items: `git show 449b781a:HANDOVER.md`.
