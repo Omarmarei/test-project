@@ -245,7 +245,7 @@ describe('Settings › "Viewers" (step 81d1)', () => {
     expect([t.page.target.value!.id, t.page.actions.value]).toEqual(['zed', ['rename', 'colour', 'kids', 'remove']]);
   });
 
-  it('"Add a kids viewer" with a PIN: the name, one `add` of a kids viewer, then what they can watch, no PIN asked (step 96v)', async () => {
+  it('"Add a kids viewer" with a PIN: the name, one `add` of a kids viewer, then the PIN before what they can watch (step 96v)', async () => {
     const t = await opened();
     // The row after "Add a viewer".
     expect(t.count()).toBe(5);
@@ -256,7 +256,11 @@ describe('Settings › "Viewers" (step 81d1)', () => {
     expect([t.nav.top.id, t.asked, t.engine.edits.map((e) => e.change)]).toEqual([VIEWERS_SCREEN, [], [{ op: 'add', id: 'new1', name: 'Sam', colour: 2, kind: 'kids' }]]);
     const sam = read({ id: 'new1', name: 'Sam', colour: 2, kind: 'kids', kids: { lists: [], groups: [] } });
     await t.engine.answer(true, [main, zed, kid, sam]);
-    expect([t.nav.top.id, t.page.target.value, t.page.allowStatus.value, t.asked]).toEqual([VIEWER_ALLOW, sam, 'ready', []]);
+    // It starts with no PIN, so what it may open outlives this adult's session: nothing opens until the PIN.
+    expect([t.nav.top.id, t.page.target.value, t.asked.map((a) => a.purpose)]).toEqual([VIEWERS_SCREEN, null, ['ask']]);
+    t.asked[0]!.done();
+    await flush();
+    expect([t.nav.top.id, t.page.target.value, t.page.allowStatus.value, t.asked.length]).toEqual([VIEWER_ALLOW, sam, 'ready', 1]);
     // Back on the viewers, the focus is on the new one, whose row is above the one chosen.
     await t.back();
     expect([t.nav.top.id, t.nav.snapshot().index]).toEqual([VIEWERS_SCREEN, 3]);
@@ -282,12 +286,28 @@ describe('Settings › "Viewers" (step 81d1)', () => {
     expect([t.nav.top.id, t.page.failed.value]).toEqual([VIEWERS_SCREEN, true]);
   });
 
-  it('"Set as kids" opens what they can watch once it took (step 96v)', async () => {
+  it('"Add a kids viewer" with a first PIN set in the same go: what they can watch opens with no second ask (step 96v)', async () => {
+    const t = setup();
+    t.engine.pin = false;
+    t.page.open();
+    await flush();
+    t.pick(4);
+    await t.press('actions', VIEWER_OK);
+    t.asked[0]!.done();
+    t.asked[1]!.done();
+    t.engine.pin = true;
+    await t.engine.answer(true, [main, zed, kid, read({ id: 'new1', name: null, colour: 2, kind: 'kids', kids: { lists: [], groups: [] } })]);
+    expect([t.nav.top.id, t.page.target.value?.id, t.asked.length]).toEqual([VIEWER_ALLOW, 'new1', 2]);
+  });
+
+  it('"Set as kids" opens what they can watch once it took, after the PIN (step 96v)', async () => {
     const t = await opened();
     t.pick(1);
     await t.press('actions', 2);
     await t.engine.answer(true, [main, { ...zed, kind: 'kids', kids: { lists: [], groups: [] } }, kid]);
-    expect([t.nav.top.id, t.page.target.value?.id, t.asked]).toEqual([VIEWER_ALLOW, 'zed', []]);
+    expect([t.nav.top.id, t.asked.map((a) => a.purpose)]).toEqual([VIEWERS_SCREEN, ['ask']]);
+    t.asked[0]!.done();
+    expect([t.nav.top.id, t.page.target.value?.id, t.asked.length]).toEqual([VIEWER_ALLOW, 'zed', 1]);
   });
 
   it("starts on the kids viewer, or on \"Add a kids viewer\", from Parental control, and tells it once it closed (step 96v)", async () => {

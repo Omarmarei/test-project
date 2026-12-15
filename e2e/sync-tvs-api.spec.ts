@@ -94,6 +94,8 @@ const lockingConfig = (): ReturnType<typeof devSignedAnswer> => devSignedAnswer(
 /** 81g4's viewers' names (long enough that no sealed byte run reads as one by chance). */
 const ZED = 'Zephyrine';
 const KID = 'نجمة الصغيرة';
+/** Its line on Profiles (step 96v): one list and one group allowed, on A (ar-SA) and on B (en-US). */
+const KIDS_LINE = { a: 'أطفال · مجموعتان مسموحتان', b: 'Kids · 2 groups allowed' } as const;
 const IVY = 'Ivy Larkspur';
 /** Zed's favourite; the kids viewer's group ("Kids Test") and its channel; the channel in the kids viewer's list, from another group. */
 const ZED_CHANNEL = ordered[0]!;
@@ -1154,7 +1156,7 @@ test('81g4: viewers made on one TV appear on the other with their favourites and
         await toLive(b);
         await openViewers(b, 4);
         expect(await text(b.page, 'viewers-row-0-line')).toBe(`${b.words['viewers.main']} · ${b.words['viewers.watching']}`);
-        expect(await viewerRows(b, [1, 2, 3])).toEqual([`${ZED} 4 ${b.words['viewers.adult']}`, `${KID} 5 ${b.words['viewers.kids']}`, `${IVY} 2 ${b.words['viewers.adult']}`]);
+        expect(await viewerRows(b, [1, 2, 3])).toEqual([`${ZED} 4 ${b.words['viewers.adult']}`, `${KID} 5 ${KIDS_LINE.b}`, `${IVY} 2 ${b.words['viewers.adult']}`]);
         await startsAgain(b, 'BACK');
         for (const [i, name] of [
           [1, ZED],
@@ -1185,7 +1187,7 @@ test('81g4: viewers made on one TV appear on the other with their favourites and
         await a.remote.go('OK', 'viewer-remove/actions/0');
         await a.remote.go('OK', 'viewer-list/rows/1');
         await viewersSettled(a.page, 3);
-        expect(await viewerRows(a, [1, 2])).toEqual([`${KID} 5 ${a.words['viewers.kids']}`, `${IVY} 2 ${a.words['viewers.adult']}`]);
+        expect(await viewerRows(a, [1, 2])).toEqual([`${KID} 5 ${KIDS_LINE.a}`, `${IVY} 2 ${a.words['viewers.adult']}`]);
         expect(await viewersSeen(a.page)).toEqual(others);
         await pushedAfter(a, fa!, pushes);
       });
@@ -1203,7 +1205,7 @@ test('81g4: viewers made on one TV appear on the other with their favourites and
         await expect(b.page.locator('[data-testid=live-who] [data-testid=header-viewer]')).toHaveAttribute('data-viewer-colour', '0');
         await openViewers(b, 3);
         expect(await text(b.page, 'viewers-row-0-line')).toBe(`${b.words['viewers.main']} · ${b.words['viewers.watching']}`);
-        expect(await viewerRows(b, [1, 2])).toEqual([`${KID} 5 ${b.words['viewers.kids']}`, `${IVY} 2 ${b.words['viewers.adult']}`]);
+        expect(await viewerRows(b, [1, 2])).toEqual([`${KID} 5 ${KIDS_LINE.b}`, `${IVY} 2 ${b.words['viewers.adult']}`]);
       });
 
       await test.step('B started again as the kids viewer sees its group alone, and its list’s channel from another group', async () => {

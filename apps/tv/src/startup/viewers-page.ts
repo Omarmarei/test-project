@@ -39,9 +39,10 @@ import { VIEWER_NAME, VIEWER_OK, createNameForm, freeColour, randomId } from './
  *   the PIN first (nothing while none is set). Back on the check or the pad changes nothing.
  * - **A kids viewer in one go** (step 96v): "Add a kids viewer" is the name, then that same first PIN
  *   while none is set, then one `add` of a kids viewer; once it is kept, and after "Set as kids"
- *   too, "What they can watch" opens by itself (nothing is allowed yet) and asks no PIN: the child
- *   gets no more than the adult on this page has. `open`'s `kids` (Parental control's "Kids
- *   profile") starts the focus on the first kids viewer, or on "Add a kids viewer".
+ *   too, "What they can watch" opens by itself (nothing is allowed yet), after the PIN unless it was
+ *   set in this same go: a kids viewer starts with no PIN, so what it may open outlives the adult
+ *   session it was made in. `open`'s `kids` (Parental control's "Kids profile") starts the focus on
+ *   the first kids viewer, or on "Add a kids viewer".
  * - **What a kids viewer can watch** (step 81d2b) frees it, so it asks the PIN first (nothing while
  *   none is set). The groups are read at each opening: live, then movies, then series, each
  *   source's in its order, as parental's "Locked groups" lists them, but for the adult ones and
@@ -207,6 +208,9 @@ export function allowGroups(found: readonly { readonly src: string; readonly nam
   return groups;
 }
 
+/** A viewer just made a kids one, and whether its allow-list asks the PIN (not one set in the same go). */
+type Made = { readonly id: string; readonly ask: boolean };
+
 export function createViewersPage(options: ViewersOptions): ViewersPage {
   const { nav, engine } = options;
   const newId = options.newId ?? randomId;
@@ -256,8 +260,8 @@ export function createViewersPage(options: ViewersOptions): ViewersPage {
     return list.length < MAX_VIEWERS ? list.length + 1 : 0;
   };
 
-  /** Reads the viewers and the one watching for opening `mine`; the rows follow. `made`: the viewer just made a kids one, whose allow-list then opens. */
-  const read = (mine: number, made?: string): void => {
+  /** Reads the viewers and the one watching for opening `mine`; the rows follow. `made`: the viewer just made a kids one, whose allow-list then opens (`ask`: after the PIN). */
+  const read = (mine: number, made?: Made): void => {
     track(Promise.all([engine.profile(), engine.viewer()])).then(
       ([profile, id]) => {
         if (mine !== opening) return;
@@ -275,9 +279,10 @@ export function createViewersPage(options: ViewersOptions): ViewersPage {
         const allowing = allowScreen.peek();
         if (allowing === null) {
           for (let i = 0; i < list.length; i += 1) {
-            if (list[i]!.id !== made || list[i]!.kind !== 'kids') continue;
+            if (made === undefined || list[i]!.id !== made.id || list[i]!.kind !== 'kids') continue;
             at.focus('rows', i);
-            openAllow(list[i]!);
+            if (made.ask) allow(list[i]!);
+            else openAllow(list[i]!);
           }
           return;
         }
@@ -314,7 +319,7 @@ export function createViewersPage(options: ViewersOptions): ViewersPage {
   };
 
   /** Sends `change`, then reads the viewers again (`made`: as `read`'s). */
-  const send = (change: ViewerChange, made?: string): void => {
+  const send = (change: ViewerChange, made?: Made): void => {
     const mine = opening;
     failed.value = false;
     track(engine.editProfile({ kind: 'viewer', change })).then(
@@ -391,12 +396,13 @@ export function createViewersPage(options: ViewersOptions): ViewersPage {
    */
   const makeKids = (change: ViewerChange): void => {
     const mine = opening;
+    const ask = pin;
     const go = (): void => {
       if (mine !== opening) return;
       toPage();
-      send(change, change.id);
+      send(change, { id: change.id, ask });
     };
-    if (pin) {
+    if (ask) {
       go();
       return;
     }
