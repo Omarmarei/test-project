@@ -32,6 +32,8 @@ import { misfits } from './text-fit';
  * The third is "Forgot your PIN?" under the tiles (step 96u3), from a kids viewer's session: the
  * panel's login, a new PIN, the old one wrong; with no login on the TV, what the dialog says, and
  * an adult's start with no PIN once nothing can play.
+ * The fourth is "+ Add" (step 96v), with "Larger text": a name, the new tile with the focus on it, OK
+ * starts as them; with a kids viewer and a PIN, the PIN first; no "+ Add" beside five viewers.
  */
 const SHOTS = path.resolve(import.meta.dirname, '../artifacts/screenshots');
 const PIN = '2468';
@@ -115,6 +117,8 @@ async function onLive(page: Page, remote: RemoteDriver): Promise<void> {
 
 /** Home by the live header's fourth button, from the channels' first row: the names on its "Recent channels". */
 async function recentOnHome(page: Page, remote: RemoteDriver, forward: 'LEFT' | 'RIGHT'): Promise<string[]> {
+  // (The rows first: they take the focus when they arrive, from the header too.)
+  await remote.expectFocus('live/channels/0', 20_000);
   await remote.go('UP', 'live/header/0');
   for (let i = 1; i <= 3; i += 1) await remote.go(forward, `live/header/${i}`);
   await remote.press('OK');
@@ -155,7 +159,7 @@ for (const { locale, tag } of [
       await expect(page.locator('html')).toHaveAttribute('dir', ar ? 'rtl' : 'ltr');
       await expect(page.getByTestId('who-title')).toHaveText(words['viewers.pickTitle']);
       const viewer = (n: number): string => words['viewers.defaultName'].replace('{n}', String(n));
-      expect(await tiles(page)).toEqual([`main ${viewer(1)}`, 'zed Zed', `kid ${viewer(3)} [${words['viewers.kids']}]`]);
+      expect(await tiles(page)).toEqual([`main ${viewer(1)}`, 'zed Zed', `kid ${viewer(3)} [${words['viewers.kids']}]`, `null ${words['viewers.addTile']}`]);
       // The row runs in the language's direction: the second tile after the first.
       const first = (await page.getByTestId('who-0').boundingBox())!;
       const second = (await page.getByTestId('who-1').boundingBox())!;
@@ -472,5 +476,117 @@ for (const { locale, words, forward, back } of [
       await expect(page.getByTestId('who')).toHaveCount(0);
     });
     expect(errors.filter((e) => !/Failed to load resource/.test(e))).toEqual([]);
+  });
+}
+
+for (const { locale, tag, words, forward } of [
+  { locale: 'en-US', tag: 'en', words: ENGLISH, forward: 'RIGHT' },
+  { locale: 'ar-SA', tag: 'ar', words: AR, forward: 'LEFT' },
+] as const) {
+  test(`adds a profile from "Who's watching?" (RELAY step 96v, ${locale})`, async ({ page }) => {
+    test.setTimeout(240_000);
+    const errors = trackErrors(page);
+    const remote = new RemoteDriver(page);
+    const HOME = `/?locale=${locale}`;
+    const player = { options: { largeText: 'on' } };
+    const add = `null ${words['viewers.addTile']}`;
+    const names = async (): Promise<string[]> => (await tiles(page)).map((tile) => tile.slice(tile.indexOf(' ') + 1));
+    const shoot = (name: string) => page.screenshot({ path: path.join(SHOTS, `${name}-${tag}.png`), animations: 'disabled' });
+
+    /** On the name form: `name` typed (`''`: left empty), then Save. */
+    async function typeName(name: string): Promise<void> {
+      await remote.expectFocus('viewer-name/field/0');
+      if (name === '') await remote.go('DOWN', 'viewer-name/actions/0');
+      else {
+        const field = page.getByTestId('viewer-name-field');
+        await remote.press('OK');
+        await expect(field).toHaveAttribute('data-editing', 'true');
+        await page.keyboard.type(name);
+        await remote.press('OK');
+        await expect(field).toHaveAttribute('data-editing', 'false');
+        await remote.expectFocus('viewer-name/actions/0');
+      }
+      await remote.press('OK');
+    }
+
+    const live = await addXtreamAndWatch(remote, { host, username: U, password: P }, `locale=${locale}`);
+    await settled(live);
+
+    await test.step('with no kids viewer: the name form at once; Back goes to the tiles', async () => {
+      await restartWith(page, { viewers: [VIEWERS[0], { id: 'ann', name: 'Ann', colour: 1, kind: 'adult' }], player }, HOME);
+      await remote.expectFocus('who/viewers/0', 20_000);
+      await remote.go(forward, 'who/viewers/1');
+      await remote.go(forward, 'who/viewers/2');
+      expect((await tiles(page))[2]).toBe(add);
+      await expect(page.getByTestId('who-add')).toHaveAttribute('data-state', 'focused');
+      // The "+" reads on its circle with the focus on it: the fill's colour on its dark muted one.
+      const plus = page.getByTestId('who-add').locator('.who__circle');
+      await expect(plus).toHaveCSS('color', 'rgb(63, 208, 194)');
+      await expect(plus).toHaveCSS('background-color', 'rgb(18, 69, 64)');
+      expect(await misfits(page)).toEqual([]);
+      await shoot('who-add');
+      await remote.go('OK', 'viewer-name/field/0');
+      await expect(page.getByTestId('pin')).toHaveCount(0);
+      await expect(page.getByTestId('viewer-name').locator('.z-dialog__title')).toHaveText(words['viewers.add']);
+      expect(await misfits(page)).toEqual([]);
+      await shoot('who-add-name');
+      await remote.go('BACK', 'who/viewers/2');
+      expect(await tiles(page)).toHaveLength(3);
+    });
+
+    await test.step('"Zed" typed: the new tile has the focus, and OK starts as them', async () => {
+      await remote.press('OK');
+      await typeName('Zed');
+      await remote.expectFocus('who/viewers/2');
+      await expect.poll(names).toEqual([words['viewers.defaultName'].replace('{n}', '1'), 'Ann', 'Zed', words['viewers.addTile']]);
+      const id = await page.getByTestId('who-2').getAttribute('data-viewer');
+      expect(await misfits(page)).toEqual([]);
+      await shoot('who-added');
+      await remote.press('OK');
+      await onLive(page, remote);
+      expect(await storedViewer(page)).toBe(id);
+      // Kept, and watching: the next start's focus is on them.
+      await page.goto(HOME);
+      await remote.expectFocus('who/viewers/2', 20_000);
+      expect((await names())[2]).toBe('Zed');
+    });
+
+    await test.step('with a kids viewer and a PIN: the PIN first, the switch off or on; Back and a wrong one add nothing', async () => {
+      await restartWith(page, { viewers: VIEWERS, parental: { ...pinFields(PIN), adults: false } }, HOME);
+      await remote.expectFocus('who/viewers/0', 20_000);
+      for (let i = 1; i <= 3; i += 1) await remote.go(forward, `who/viewers/${i}`);
+      await remote.go('OK', 'pin/pad/0');
+      await remote.go('BACK', 'who/viewers/3');
+      await remote.go('OK', 'pin/pad/0');
+      await typePin(remote, '1357');
+      await expect.poll(() => pad(page)).toEqual({ purpose: 'check', typed: '0', problem: 'wrong' });
+      await typePin(remote, PIN);
+      await typeName('Nora');
+      await remote.expectFocus('who/viewers/3');
+      await expect.poll(async () => (await names()).slice(3)).toEqual(['Nora', words['viewers.addTile']]);
+      await restartWith(page, { parental: pinFields(PIN) }, HOME);
+      await remote.expectFocus('who/viewers/0', 20_000);
+      for (let i = 1; i <= 4; i += 1) await remote.go(forward, `who/viewers/${i}`);
+      await remote.go('OK', 'pin/pad/0');
+      await typePin(remote, PIN);
+      // (No name: "Profile 5", by its place.)
+      await typeName('');
+      await remote.expectFocus('who/viewers/4');
+    });
+
+    await test.step('five viewers: no "+ Add", every word in its box; the new adult\'s start asks the PIN', async () => {
+      await expect(page.getByTestId('who-add')).toHaveCount(0);
+      expect(await names()).toHaveLength(5);
+      expect((await names())[4]).toBe(words['viewers.defaultName'].replace('{n}', '5'));
+      expect(await misfits(page)).toEqual([]);
+      await shoot('who-five');
+      const id = await page.getByTestId('who-4').getAttribute('data-viewer');
+      await remote.go('OK', 'pin/pad/0');
+      await typePin(remote, PIN);
+      await onLive(page, remote);
+      expect(await storedViewer(page)).toBe(id);
+    });
+
+    expect(errors).toEqual([]);
   });
 }

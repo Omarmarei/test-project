@@ -6,14 +6,16 @@ import type { Focus, FocusBinding, ItemBinding, Screen } from '@lablo/ui';
 import { Button, Dialog, Spinner, TextField, VirtualList, useZone } from '@lablo/ui';
 import type { AppI18n } from '../i18n';
 import { viewerMark } from '../live/viewer-badge';
+import type { NameForm } from './name-form';
+import { VIEWER_CANCEL, VIEWER_NAME, VIEWER_NAME_FIELD, VIEWER_OK } from './name-form';
 import type { AllowRow, ViewerAction, ViewersPage, ViewersStatus } from './viewers-page';
-import { VIEWER_ALLOW, VIEWER_CANCEL, VIEWER_COLOUR, VIEWER_MENU, VIEWER_NAME, VIEWER_NAME_FIELD, VIEWER_OK, VIEWER_REMOVE, isAllowed } from './viewers-page';
+import { VIEWER_ALLOW, VIEWER_COLOUR, VIEWER_MENU, VIEWER_REMOVE, isAllowed } from './viewers-page';
 import './who.css';
 
 /**
  * Settings › "Viewers" (RELAY step 81d1), in startup.js: a header, a line under it, then a row per
  * viewer drawn as Settings' rows are (settings.css's `groups__*`), with the picker's circle in
- * the viewer's colour before its name (who.css), and "Add a viewer". A viewer's name is data
+ * the viewer's colour before its name (who.css), "Add a viewer" and "Add a kids viewer" (step 96v). A viewer's name is data
  * (`dir=auto`, `translate=false`: the user typed it). The menu, the name form, the colours and the
  * removal are dialogs over the page. A kids viewer's allow-list (step 81d2b) is drawn instead of
  * the page, its rows as parental's "Locked groups" (a list or group's name, "Allowed" or "Not
@@ -32,10 +34,16 @@ export function viewerName(i18n: AppI18n, viewer: Viewer, index: number): string
   return viewer.name === null ? i18n.t('viewers.defaultName', { n: index + 1 }) : viewer.name;
 }
 
-/** The line under a viewer's name: the main viewer, kids or adult, then "Watching now" for the one watching. */
+/** A kids viewer's line (step 96v): how many lists and groups it may open, or that nothing is allowed yet. */
+function kidsLine({ t }: AppI18n, viewer: Viewer): string {
+  const n = viewer.kids === undefined ? 0 : viewer.kids.lists.length + viewer.kids.groups.length;
+  return n === 0 ? t('viewers.kidsNone') : t('viewers.kidsAllowed', { n });
+}
+
+/** The line under a viewer's name: the main viewer, kids (with what is allowed) or adult, then "Watching now" for the one watching. */
 export function viewerLine(i18n: AppI18n, viewer: Viewer, watching: boolean): string {
   const { t } = i18n;
-  const kind = viewer.id === MAIN_VIEWER ? t('viewers.main') : viewer.kind === 'kids' ? t('viewers.kids') : t('viewers.adult');
+  const kind = viewer.id === MAIN_VIEWER ? t('viewers.main') : viewer.kind === 'kids' ? kidsLine(i18n, viewer) : t('viewers.adult');
   return watching ? `${kind} · ${t('viewers.watching')}` : kind;
 }
 
@@ -70,14 +78,15 @@ export function ViewerRow({ i18n, viewer, index, watching, item }: { i18n: AppI1
   );
 }
 
-export function AddRow({ i18n, index, item }: { i18n: AppI18n; index: number; item: ItemBinding }) {
+/** "Add a viewer", or "Add a kids viewer" (`kids`, step 96v). */
+export function AddRow({ i18n, index, kids = false, item }: { i18n: AppI18n; index: number; kids?: boolean; item: ItemBinding }) {
   return (
-    <div class={rowClass('groups__row viewers__row', item)} role="option" aria-selected={item.state === 'focused' ? 'true' : 'false'} data-testid="viewers-add" data-index={index} data-state={item.state} onMouseMove={item.onHover} onClick={item.onPress}>
+    <div class={rowClass('groups__row viewers__row', item)} role="option" aria-selected={item.state === 'focused' ? 'true' : 'false'} data-testid={kids ? 'viewers-add-kids' : 'viewers-add'} data-index={index} data-state={item.state} onMouseMove={item.onHover} onClick={item.onPress}>
       <span class="who__circle viewers__dot viewers__dot--add" aria-hidden="true">
         +
       </span>
       <div class="viewers__text">
-        <span class="groups__name">{i18n.t('viewers.add')}</span>
+        <span class="groups__name">{i18n.t(kids ? 'viewers.addKids' : 'viewers.add')}</span>
       </div>
     </div>
   );
@@ -98,24 +107,24 @@ export function ViewerMenuView({ i18n, viewer, index, actions, item }: { i18n: A
   );
 }
 
-/** The name form as drawn: a new viewer's or a rename, then "Save" and "Cancel". */
-export function ViewerNameView({ i18n, page, place, field, action }: { i18n: AppI18n; page: ViewersPage; place: number; field: ItemBinding; action: (index: number) => ItemBinding }) {
+/** The name form as drawn (name-form.ts): a new viewer's or a rename, as `title` says, then "Save" and "Cancel". The picker's too (step 96v), so its classes are who.css's own. */
+export function ViewerNameView({ i18n, title, form, place, field, action }: { i18n: AppI18n; title: string; form: Pick<NameForm, 'text' | 'editor' | 'setText'>; place: number; field: ItemBinding; action: (index: number) => ItemBinding }) {
   const { t } = i18n;
   return (
-    <Dialog title={t(page.target.value === null ? 'viewers.add' : 'viewers.rename')} testId="viewer-name">
-      <div class="guides__form">
+    <Dialog title={title} testId="viewer-name">
+      <div class="viewers__form">
         <TextField
           id={VIEWER_NAME_FIELD}
           label={t('field.name')}
-          value={page.text.value}
+          value={form.text.value}
           hint={t('viewers.nameHint', { name: t('viewers.defaultName', { n: place }) })}
           maxLength={VIEWER_NAME_MAX}
-          onValue={(value) => page.setText(value)}
-          edit={page.editor.field(VIEWER_NAME_FIELD)}
+          onValue={(value) => form.setText(value)}
+          edit={form.editor.field(VIEWER_NAME_FIELD)}
           {...field}
           testId="viewer-name-field"
         />
-        <div class="guides__actions">
+        <div class="viewers__actions">
           <Button label={t('sources.save')} variant="primary" {...action(VIEWER_OK)} testId="viewer-name-save" />
           <Button label={t('action.cancel')} {...action(VIEWER_CANCEL)} testId="viewer-name-cancel" />
         </div>
@@ -206,8 +215,8 @@ export function AllowItem({ i18n, row, index, allowed, item }: { i18n: AppI18n; 
   );
 }
 
-/** The allow-list as drawn (step 81d2b): the title with the viewer's name, the line under it (or a change that didn't go through), why there are no rows, the rows. */
-export function AllowView({ i18n, title, status, count, failed, pending = 0, list }: { i18n: AppI18n; title: string; status: ViewersStatus; count: number; failed: boolean; pending?: number; list: ComponentChildren }) {
+/** The allow-list as drawn (step 81d2b): the title with the viewer's name, the line under it (or a change that didn't go through; `first`: what to do while nothing is allowed, step 96v), why there are no rows, the rows. */
+export function AllowView({ i18n, title, first = null, status, count, failed, pending = 0, list }: { i18n: AppI18n; title: string; first?: string | null; status: ViewersStatus; count: number; failed: boolean; pending?: number; list: ComponentChildren }) {
   const { t } = i18n;
   return (
     <div class="settings__page" data-testid="viewer-allow" data-status={status} data-count={count} data-failed={String(failed)} data-pending={pending}>
@@ -217,7 +226,7 @@ export function AllowView({ i18n, title, status, count, failed, pending = 0, lis
         </h1>
       </header>
       <p class="guides__intro" role={failed ? 'alert' : undefined} data-testid="viewer-allow-intro">
-        {t(failed ? 'viewers.failed' : 'viewers.allowIntro')}
+        {failed ? t('viewers.failed') : first ?? t('viewers.allowIntro')}
       </p>
       {count === 0 && (
         <div class="settings__message" data-testid={`viewer-allow-${status}`}>
@@ -269,11 +278,12 @@ function MenuDialog({ i18n, binding, page, index }: { i18n: AppI18n; binding: Fo
   return <ViewerMenuView i18n={i18n} viewer={page.target.value!} index={index} actions={page.actions.value} item={zone.item} />;
 }
 
-function NameDialog({ i18n, binding, page, place }: { i18n: AppI18n; binding: FocusBinding; page: ViewersPage; place: number }) {
+/** The name form on top of `binding`'s navigator: this page's, and the picker's (step 96v). */
+export function NameDialog({ i18n, binding, title, form, place }: { i18n: AppI18n; binding: FocusBinding; title: string; form: Pick<NameForm, 'text' | 'editor' | 'setText'>; place: number }) {
   const screen = binding.nav.top;
   const field = useZone(binding, screen, 'field');
   const actions = useZone(binding, screen, 'actions');
-  return <ViewerNameView i18n={i18n} page={page} place={place} field={field.item(0)} action={(i) => actions.item(i)} />;
+  return <ViewerNameView i18n={i18n} title={title} form={form} place={place} field={field.item(0)} action={(i) => actions.item(i)} />;
 }
 
 function ColoursDialog({ i18n, binding, viewer }: { i18n: AppI18n; binding: FocusBinding; viewer: Viewer }) {
@@ -290,7 +300,10 @@ function RemoveDialog({ i18n, binding, viewer, index }: { i18n: AppI18n; binding
 function dialogOf(i18n: AppI18n, binding: FocusBinding, page: ViewersPage, focus: Focus): ComponentChildren {
   const viewers = page.viewers.value;
   const target = page.target.value;
-  if (focus.screen === VIEWER_NAME) return <NameDialog i18n={i18n} binding={binding} page={page} place={(target === null ? viewers.length : viewers.indexOf(target)) + 1} />;
+  if (focus.screen === VIEWER_NAME) {
+    const title = i18n.t(target !== null ? 'viewers.rename' : page.adding.value === 'kids' ? 'viewers.addKids' : 'viewers.add');
+    return <NameDialog i18n={i18n} binding={binding} title={title} form={page} place={(target === null ? viewers.length : viewers.indexOf(target)) + 1} />;
+  }
   if (target === null) return null;
   const index = viewers.indexOf(target);
   if (focus.screen === VIEWER_MENU) return <MenuDialog i18n={i18n} binding={binding} page={page} index={index} />;
@@ -333,10 +346,12 @@ function AllowPage({ i18n, binding, page }: { i18n: AppI18n; binding: FocusBindi
   const rows = page.allowRows.value;
   const count = rows.length;
   const kids = viewer.kids!;
+  const name = viewerName(i18n, viewer, page.viewers.value.indexOf(viewer));
   return (
     <AllowView
       i18n={i18n}
-      title={i18n.t('viewers.allowTitle', { name: viewerName(i18n, viewer, page.viewers.value.indexOf(viewer)) })}
+      title={i18n.t('viewers.allowTitle', { name })}
+      first={kids.lists.length + kids.groups.length === 0 ? i18n.t('viewers.allowFirst', { name }) : null}
       status={status}
       count={count}
       failed={page.failed.value}
@@ -389,7 +404,7 @@ function ViewersBody({ i18n, binding, page, focus, screen }: { i18n: AppI18n; bi
             testId="viewers-list"
             renderItem={(i, item) => {
               const viewer = viewers[i];
-              return viewer === undefined ? <AddRow i18n={i18n} index={i} item={item} /> : <ViewerRow i18n={i18n} viewer={viewer} index={i} watching={viewer.id === watching} item={item} />;
+              return viewer === undefined ? <AddRow i18n={i18n} index={i} kids={i > viewers.length} item={item} /> : <ViewerRow i18n={i18n} viewer={viewer} index={i} watching={viewer.id === watching} item={item} />;
             }}
           />
         )

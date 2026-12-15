@@ -1,6 +1,6 @@
 /*
  * "Who's watching?" (RELAY step 81c2), in onboarding's centred page: the title, then a row of up
- * to five tiles (5 x 264 px and 4 gaps of 32 px: 1448 of the 1728 px safe width). Blocks only, no
+ * to five tiles ("+ Add", step 96v, only while there are fewer viewers) (5 x 264 px and 4 gaps of 32 px: 1448 of the 1728 px safe width). Blocks only, no
  * flex gap (Chromium 53-68). Physical properties for LTR; postcss-rtlcss mirrors them.
  */
 .who__panel {
@@ -67,6 +67,16 @@
   color: var(--color-text-muted);
   font-size: var(--font-size-label);
   line-height: var(--line-height-label);
+}
+
+.who__circle--add {
+  background: var(--color-text-muted);
+}
+
+/* Focused, the circle is the fill's muted text colour: its "+" is the fill's own (the Profiles rows' too). */
+.is-focused .who__circle--add,
+.is-focused .viewers__dot--add {
+  color: var(--color-focus);
 }
 
 /* "Forgot your PIN?" (RELAY step 96u3) under the tiles, then "PIN changed.". */
@@ -149,6 +159,21 @@
 .viewers__text {
   flex: 1;
   min-width: 0;
+}
+
+/* The name form, as Settings' forms (settings.css's `guides__form`, which isn't loaded at the picker in the dev server). */
+.viewers__form {
+  flex: 1;
+  min-width: 0;
+}
+
+.viewers__actions {
+  display: flex;
+  margin-top: var(--space-6);
+}
+
+.viewers__actions > * + * {
+  margin-left: var(--space-4);
 }
 
 /* On the page's side, as a dialog's buttons (the dialog's actions row shrinks it to its circles). */

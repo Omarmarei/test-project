@@ -492,7 +492,7 @@ describe('tips.js (step 96i2)', () => {
     });
     expect(cards).toEqual([
       ['keyboard-phone', 'remote', undefined, { title: 'Type with your phone', message: 'Typing with the remote takes a while. With Phone remote, your phone types for the TV: scan the code once, then type there.', labels: ['Show me', 'Not now'] }],
-      ['kids-after-pin', 'viewerList', undefined, { title: 'A profile for children', message: 'Add a profile in Profiles and set it as kids: it shows only the groups you choose, and your PIN guards the rest.', labels: ['Show me', 'Not now'] }],
+      ['kids-after-pin', 'viewerList', undefined, { title: 'A profile for children', message: 'Add a kids profile in Profiles: it shows only the groups you choose, and your PIN guards the rest.', labels: ['Show me', 'Not now'] }],
       ['sleep-after-still', 'player', 'sleep', { title: 'Set a sleep timer', message: 'Dozing off while you watch? The sleep timer in Player stops playback after half an hour to two hours.', labels: ['Show me', 'Not now'] }],
       ['helper-after-remote', 'helpers', undefined, { title: 'Let your phone help', message: 'Allow your phone as a helper and it can change favourites, groups and channels from anywhere while Lablo is open. It asks from its page.', labels: ['Show me', 'Not now'] }],
     ]);
@@ -508,7 +508,7 @@ describe('tips.js (step 96i2)', () => {
     // (Without the bidi marks around the version: isolateText's own tests pin those.)
     expect(card.text(appI18n('en-US', { isolate: false }))).toEqual({
       title: 'New in Lablo 9.9.9',
-      message: 'Follow a team or a show in My teams: Lablo lists every programme to come that names it. Add a profile in Profiles and set it as kids: it shows only the groups you choose, and your PIN guards the rest.',
+      message: 'Follow a team or a show in My teams: Lablo lists every programme to come that names it. Add a kids profile in Profiles: it shows only the groups you choose, and your PIN guards the rest.',
       labels: ['Show me', 'OK'],
     });
     const plain = file.whatsNew({ version: '9.9.9', lines: ['tips.sleep.body'] });

@@ -3,8 +3,9 @@ import { signal } from '@preact/signals';
 import type { LoadedProfile, Viewer } from '@lablo/data';
 import type { ViewerAnswer } from '@lablo/data/client';
 // (startup.js's own copy of the reader: the build's `LAZY_COPIES`.)
-import { MAIN_VIEWER, asksAtStart, parentalOf, viewersOf } from '@lablo/data/viewers';
-import type { FocusBinding, Language, Navigator, Screen, ZoneSpec } from '@lablo/ui';
+import { MAIN_VIEWER, MAX_VIEWERS, asksAtStart, parentalOf, viewersOf } from '@lablo/data/viewers';
+import type { Platform } from '@lablo/platform-api';
+import type { FocusBinding, Language, Navigator, Screen, TextEditorOptions, ZoneSpec } from '@lablo/ui';
 import { bindFocus, createNavigator } from '@lablo/ui';
 import type { LazyFile } from '../lazy/lazy-file';
 import { createLazyFile } from '../lazy/lazy-file';
@@ -12,6 +13,8 @@ import { startPoint } from '../onboarding/start';
 import type { Parental, ParentalEngine } from '../parental/parental';
 import { createParental } from '../parental/parental';
 import type { StartPinCheck } from '../settings/settings';
+import type { NameForm } from './name-form';
+import { createNameForm, freeColour, randomId } from './name-form';
 
 /**
  * "Who's watching?" (RELAY step 81c2, PLAN-2 §6.9), in startup.js: asked at each start that goes
@@ -39,6 +42,10 @@ import type { StartPinCheck } from '../settings/settings';
  *   login check (settings.js, its screens on this navigator) and, only after its match, the pad's
  *   new PIN, kept as `proven` (the viewer stored may be a kids one). Then the tiles again, the
  *   focus on the viewer stored, and "PIN changed.".
+ * - **"+ Add"** (step 96v): the last tile while the TV has fewer than `MAX_VIEWERS`: the name form,
+ *   then a new adult viewer (`addViewer`), its tile in the row with the focus on it. With a PIN and a
+ *   kids viewer in the household the pad asks the PIN first, `chosen` or not, and the worker checks
+ *   it again at the add, so a child can't make itself an adult. A kids viewer is made in Settings.
  * - **Back:** the start goes on as the viewer stored.
  * - **One viewer readable** (the raw list had more): `done` settles at once, nothing asked.
  */
@@ -54,6 +61,8 @@ export const CHECK_LOADING = 'pin-check-loading';
 export interface WhoEngine extends ParentalEngine {
   viewer(): Promise<string>;
   setViewer(id: string, pin?: string, chosen?: boolean): Promise<ViewerAnswer>;
+  /** A new adult viewer (step 96v): `ok`, or why not. */
+  addViewer(viewer: { id: string; name: string | null; colour: number }, pin?: string): Promise<ViewerAnswer>;
   /** `proven`: the login check's match just proved an adult (step 96u3). */
   setPin(pin: string, proven?: boolean): Promise<boolean>;
   profile(): Promise<LoadedProfile | null>;
@@ -63,12 +72,18 @@ export interface WhoOptions {
   readonly engine: WhoEngine;
   /** The profile as the start read it: the stored viewer's view. */
   readonly profile: LoadedProfile;
+  /** The TV's keyboard, for the new viewer's name (step 96v). */
+  readonly platform: Pick<Platform, 'textKey' | 'onSoftKeyboard'>;
   /** An adult's session started the app again by itself (`readChosen`, step 96u): no PIN for an adult, this once. */
   readonly chosen?: boolean;
   /** settings.js' login check on the picker's navigator (step 96u3). Without it there is no "Forgot your PIN?". */
   readonly loadCheck?: (nav: Navigator) => Promise<StartPinCheck>;
   /** Where a failed call is told (default: `console.warn`). */
   readonly warn?: (message: string, detail: unknown) => void;
+  /** Finds the name's input (tests); default `document.getElementById`. */
+  readonly find?: TextEditorOptions['find'];
+  /** A new viewer's id (tests); default random. */
+  readonly newId?: () => string;
 }
 
 export interface Who {
@@ -80,8 +95,12 @@ export interface Who {
   readonly check: LazyFile<StartPinCheck> | null;
   /** A new PIN was kept here. */
   readonly changedPin: ReadonlySignal<boolean>;
-  /** The tiles: the profile's viewers, the main one first. */
-  readonly viewers: readonly Viewer[];
+  /** The tiles: the profile's viewers, the main one first (then "+ Add" while there is room). */
+  readonly viewers: ReadonlySignal<readonly Viewer[]>;
+  /** The new viewer's name form, a screen on `nav` (step 96v). */
+  readonly form: NameForm;
+  /** The last new viewer was not added. */
+  readonly failed: ReadonlySignal<boolean>;
   /** The profile's language (`null`: the TV's). */
   readonly language: Language | null;
   /** The viewer stored on this TV is known: the tiles show, the focus on it. */
@@ -99,9 +118,11 @@ export interface Who {
 }
 
 export function createWho(options: WhoOptions): Who {
-  const { engine, profile } = options;
+  const { engine } = options;
+  /** The profile the start goes on with as the viewer stored: read again once a viewer was added. */
+  let profile = options.profile;
   const warn = options.warn ?? ((message: string, detail: unknown) => console.warn(message, detail));
-  const viewers = viewersOf(profile.doc);
+  const viewers = signal<readonly Viewer[]>(viewersOf(profile.doc));
   const chosen = options.chosen === true;
   /** An adult needs the PIN here (step 96u). */
   const asks = !chosen && asksAtStart(profile.doc);
@@ -109,6 +130,7 @@ export function createWho(options: WhoOptions): Who {
   const stored = signal(MAIN_VIEWER);
   const busy = signal(false);
   const changedPin = signal(false);
+  const failed = signal(false);
   /** The stored viewer's tile. */
   let storedAt = 0;
   let disposed = false;
@@ -116,8 +138,8 @@ export function createWho(options: WhoOptions): Who {
   const done = new Promise<LoadedProfile>((resolve) => {
     settle = resolve;
   });
-  /** The viewer the pad is asking the PIN for. */
-  let asked = '';
+  /** The pad's check: a switch, or the PIN for "+ Add". */
+  let tried: (pin: string) => Promise<{ result: 'ok' | 'wrong' | 'wait' | 'no-pin'; waitMs: number }> = (pin) => engine.checkPin(pin);
   /** That viewer went while the pad was up: no PIN was checked. */
   let gone = false;
 
@@ -152,7 +174,9 @@ export function createWho(options: WhoOptions): Who {
 
   /** A PIN that a tile here can ask for: at the start, or on leaving the kids viewer stored. */
   const loadCheck = parentalOf(profile.doc).pin !== null && (asks || profile.kids === true) ? options.loadCheck : undefined;
-  const zones: ZoneSpec[] = [{ kind: 'list', id: WHO_ZONE, axis: 'horizontal', count: viewers.length, ...(loadCheck === undefined ? {} : { neighbours: { down: WHO_FORGOT } }) }];
+  /** The tiles' zone: a viewer each, then "+ Add" while there is room. */
+  const tiles = (): ZoneSpec => ({ kind: 'list', id: WHO_ZONE, axis: 'horizontal', count: Math.min(viewers.peek().length + 1, MAX_VIEWERS), ...(loadCheck === undefined ? {} : { neighbours: { down: WHO_FORGOT } }) });
+  const zones: ZoneSpec[] = [tiles()];
   if (loadCheck !== undefined) zones.push({ kind: 'list', id: WHO_FORGOT, axis: 'horizontal', count: 1, neighbours: { up: WHO_ZONE } });
 
   const nav: Navigator = createNavigator({
@@ -167,6 +191,7 @@ export function createWho(options: WhoOptions): Who {
       },
       onSelect: (focus) => {
         if (focus.zone === WHO_FORGOT) forgot();
+        else if (focus.index === viewers.peek().length) add();
         else pick(focus.index);
       },
     },
@@ -186,21 +211,76 @@ export function createWho(options: WhoOptions): Who {
       // (Only `forgot` opens the pad for a new PIN, after the login check's match.)
       setPin: (pin) => engine.setPin(pin, true),
       relock: () => engine.relock(),
-      // The pad's check is the switch: `wrong` and `wait` stay on the pad; anything else goes on
-      // (`ok`, or `no-viewer`: the profile read then is the stored viewer's).
-      checkPin: (pin) =>
-        engine.setViewer(asked, pin, chosen).then((answer) => {
-          gone = answer.result === 'no-viewer';
-          return { result: answer.result === 'wrong' || answer.result === 'wait' ? answer.result : 'ok', waitMs: answer.waitMs };
-        }),
+      checkPin: (pin) => tried(pin),
     },
     changed: () => undefined,
     restart: () => undefined,
   });
 
+  /** The PIN for viewer `id`. The pad's check is the switch: `wrong` and `wait` stay on the pad; anything else goes on (`ok`, or `no-viewer`: the profile read then is the stored viewer's). */
   const ask = (id: string): void => {
-    asked = id;
+    tried = (pin) =>
+      engine.setViewer(id, pin, chosen).then((answer) => {
+        gone = answer.result === 'no-viewer';
+        return { result: answer.result === 'wrong' || answer.result === 'wait' ? answer.result : 'ok', waitMs: answer.waitMs };
+      });
     parental.ask(reread);
+  };
+
+  const closeForm = (): void => {
+    form.close();
+    nav.pop();
+  };
+  const form = createNameForm({ nav, platform: options.platform, back: closeForm, find: options.find });
+
+  /** The form's "Save": the viewer is added, and its tile takes the focus. */
+  const send = (name: string | null, pin: string | undefined): void => {
+    const added = { id: (options.newId ?? randomId)(), name, colour: freeColour(viewers.peek()) };
+    busy.value = true;
+    engine
+      .addViewer(added, pin)
+      .then((answer) => (answer.result === 'ok' ? engine.profile().catch(() => null) : undefined))
+      .then(
+        (read) => {
+          busy.value = false;
+          if (disposed) return;
+          failed.value = read === undefined;
+          if (read === undefined) return;
+          if (read !== null) profile = read;
+          const list = viewersOf(profile.doc);
+          // (A read that failed: the tile as it was sent.)
+          if (!list.some((v) => v.id === added.id)) list.push({ ...added, kind: 'adult' });
+          viewers.value = list;
+          home.update(tiles());
+          home.focus(WHO_ZONE, list.length - 1);
+        },
+        (error: unknown) => {
+          busy.value = false;
+          failed.value = true;
+          warn('The viewer could not be added', error);
+        },
+      );
+  };
+
+  /** "+ Add": the PIN where the household has one and a kids viewer, then the name. */
+  const add = (): void => {
+    if (!ready.peek() || busy.peek()) return;
+    failed.value = false;
+    let given: string | undefined;
+    const name = (): void =>
+      form.open(null, (typed) => {
+        closeForm();
+        send(typed, given);
+      });
+    if (parentalOf(profile.doc).pin === null || !viewers.peek().some((v) => v.kind === 'kids')) {
+      name();
+      return;
+    }
+    tried = (pin) => {
+      given = pin;
+      return engine.checkPin(pin);
+    };
+    parental.ask(name);
   };
 
   const forgot = (): void => {
@@ -216,7 +296,7 @@ export function createWho(options: WhoOptions): Who {
   };
 
   const pick = (index: number): void => {
-    const to = viewers[index];
+    const to = viewers.peek()[index];
     if (to === undefined || !ready.peek() || busy.peek()) return;
     if (to.id === stored.peek() && free && (!asks || to.kind === 'kids')) {
       finish(profile);
@@ -241,7 +321,8 @@ export function createWho(options: WhoOptions): Who {
     );
   };
 
-  if (viewers.length < 2) finish(profile);
+  const list = viewers.peek();
+  if (list.length < 2) finish(profile);
   else {
     engine
       .viewer()
@@ -252,8 +333,8 @@ export function createWho(options: WhoOptions): Who {
       .then((id) => {
         if (disposed) return;
         let at = 0;
-        for (let i = 0; i < viewers.length; i += 1) if (viewers[i]!.id === id) at = i;
-        stored.value = viewers[at]!.id;
+        for (let i = 0; i < list.length; i += 1) if (list[i]!.id === id) at = i;
+        stored.value = list[at]!.id;
         storedAt = at;
         nav.top.focus(WHO_ZONE, at);
         ready.value = true;
@@ -267,6 +348,8 @@ export function createWho(options: WhoOptions): Who {
     check,
     changedPin,
     viewers,
+    form,
+    failed,
     language: startPoint(profile).language,
     ready,
     stored,
@@ -275,6 +358,7 @@ export function createWho(options: WhoOptions): Who {
     done,
     dispose() {
       disposed = true;
+      form.close();
       parental.dispose();
       check?.loaded.peek()?.dispose();
       binding.dispose();

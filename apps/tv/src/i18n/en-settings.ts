@@ -552,6 +552,9 @@ export const EN_SETTINGS = {
   'parental.off': 'Off',
   'parental.refused': "Couldn't change it. Try again.",
   'parental.groupsHint': 'Lock or open any group',
+  // "Profiles" on its kids profile, or on "Add a kids profile" (RELAY step 96v).
+  'parental.kids': 'Kids profile',
+  'parental.kidsHint': 'Add one, or choose what they can watch',
   'parental.groupsIntro': 'Select a group to lock or open it. Locked groups stay out of sight until your PIN.',
   'parental.locked': 'Locked',
   'parental.open': 'Open',

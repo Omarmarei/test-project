@@ -1,11 +1,12 @@
 import type { VNode } from 'preact';
 import type { ItemBinding } from '@lablo/ui';
+import { stripIsolates } from '@lablo/core';
 import { describe, expect, it } from 'vitest';
 import { appI18n } from '../i18n';
 import { EN_VIEWERS } from '../i18n/en-viewers';
 import { addEnglish } from '../i18n/loaded';
 import type { AllowRow } from './viewers-page';
-import { AllowItem, AllowView, ViewersView, allowLine, viewersIntro } from './ViewersPage';
+import { AddRow, AllowItem, AllowView, ViewersView, allowLine, viewerLine, viewersIntro } from './ViewersPage';
 
 /**
  * A kids viewer's allow-list as drawn (RELAY step 81d2b), hook-free: each row's name, state and
@@ -62,6 +63,14 @@ describe("a kids viewer's allow-list as drawn (step 81d2b)", () => {
     expect(allowLine(en, group('movie', 'G', 'Home'))).toBe(`Movies · ${en.t('guides.from', { name: 'Home' })}`);
   });
 
+  it("counts what a kids viewer may open in its line, its lists and groups (step 96v), and names the two Add rows apart", () => {
+    const kid = (lists: string[], groups: number): string =>
+      viewerLine(en, { id: 'sam', name: 'Sam', colour: 1, kind: 'kids', kids: { lists, groups: Array.from({ length: groups }, (_, i) => ({ src: 's1', kind: 'live' as const, name: `G${i}` })) } }, false);
+    expect([kid(['k1'], 2), kid([], 1), kid([], 0)].map(stripIsolates)).toEqual(['Kids · 3 groups allowed', 'Kids · 1 group allowed', 'Kids · Nothing allowed yet']);
+    const add = (kids: boolean) => AddRow({ i18n: en, index: 3, kids, item: idle });
+    expect([textOf(byTestId(add(false), 'viewers-add')[0]), textOf(byTestId(add(true), 'viewers-add-kids')[0])]).toEqual(['+Add a profile', '+Add a kids profile']);
+  });
+
   it("draws a row's name as data (a list's, a group's) or the catalog's words, and whether it is allowed", () => {
     const named = AllowItem({ i18n: en, row: { type: 'list', id: 'k2', name: 'Cartoons' }, index: 2, allowed: true, item: focused });
     expect(propsOf(named)).toMatchObject({ 'data-testid': 'allow-2', 'data-type': 'list', 'data-name': 'k2', 'data-allowed': 'true', 'aria-selected': 'true', class: 'groups__row is-focused' });
@@ -90,6 +99,9 @@ describe("a kids viewer's allow-list as drawn (step 81d2b)", () => {
     expect(textOf(byTestId(view('failed', 0, false), 'viewer-allow-failed')[0])).toBe(EN_VIEWERS['viewers.allowReadFailed']);
     expect(textOf(byTestId(view('ready', 0, false), 'viewer-allow-ready')[0])).toBe(en.t('parental.noGroups'));
     expect(propsOf(view('ready', 3, false))).toMatchObject({ 'data-status': 'ready', 'data-count': 3, 'data-failed': 'false', 'data-pending': 0 });
+    // While nothing is allowed (step 96v): what to do first; a change that failed still says so.
+    const first = (failed: boolean) => textOf(intro(AllowView({ i18n: en, title: 'T', first: 'Choose', status: 'ready', count: 3, failed, list: null })));
+    expect([first(false), first(true)]).toEqual(['Choose', EN_VIEWERS['viewers.failed']]);
     expect(textOf(byTestId(view('ready', 3, false), 'viewer-allow-title')[0])).toBe('T');
   });
 });

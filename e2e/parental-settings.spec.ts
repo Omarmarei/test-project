@@ -414,6 +414,13 @@ test('fits the switch and the line on Profiles in every language with "Larger te
     expect(await text(page, 'parental-adults')).toContain(words['parental.adults']);
     expect(await misfits(page), locale).toEqual([]);
     await shoot(page, `parental-adults-large-${tag}`);
+    // Six rows where five fit (step 96v): the last one comes into view with the focus, whole.
+    await expect(page.getByTestId('parental-forgot')).toHaveCount(0);
+    for (let i = 1; i <= 5; i += 1) await remote.go('DOWN', `parental/rows/${i}`);
+    await expect(page.getByTestId('parental-forgot')).toBeVisible();
+    expect(await text(page, 'parental-kids')).toBe(`${words['parental.kids']}${words['parental.kidsHint']}`);
+    expect(await misfits(page), locale).toEqual([]);
+    await shoot(page, `parental-forgot-large-${tag}`);
     await goSettingsRow(remote, 'BACK', 'parental');
     await fromSettingsRow(remote, 'parental', 'viewerList');
     await remote.go('OK', 'viewer-list/rows/0');

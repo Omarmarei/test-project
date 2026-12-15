@@ -1246,7 +1246,7 @@ function showLive(into: Element, language: Language | null, resume: LastChannel 
     // Settings › "Who's watching?" (step 81c3): the row only with more than one viewer.
     viewers: switchViewer && { open: switchViewer },
     // Settings › "Viewers" (step 81d1).
-    viewerList: { open: () => viewersPage.open() },
+    viewerList: { open: (kids) => viewersPage.open(kids) },
   };
   // settings.js loads the first time Settings opens (or the guide's "Guide channel"): a loading screen meanwhile, Back cancels.
   // Its English words come with it (`loadSettingsFile`), added before Settings paints.
@@ -1948,7 +1948,7 @@ const startPinCheck = (nav: Navigator): Promise<StartPinCheck> =>
 function whoStart(into: Element, profile: LoadedProfile, go: (picked: LoadedProfile) => void): void {
   loadStartup().then(
     (file) => {
-      const who = file.createWho({ engine: dataEngine(), profile, chosen: readChosen(location.search), loadCheck: startPinCheck });
+      const who = file.createWho({ engine: dataEngine(), platform, profile, chosen: readChosen(location.search), loadCheck: startPinCheck });
       showFocus(who.nav);
       render(<file.WhoApp platform={platform} who={who} />, into);
       void who.done.then((picked) => {

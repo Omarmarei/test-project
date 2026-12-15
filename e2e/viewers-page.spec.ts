@@ -12,7 +12,7 @@ import { addXtreamAndWatch, settled, trackErrors } from './onboard';
 import { chips, pad, typePin } from './parental-steps';
 import { pinFields, restartWith } from './profile-edit';
 import { RemoteDriver } from './remote-driver';
-import { goSettingsRow, openSettings, toSettingsRow } from './settings-rows';
+import { fromSettingsRow, goSettingsRow, openSettings, toSettingsRow } from './settings-rows';
 import { misfits } from './text-fit';
 
 /**
@@ -29,6 +29,9 @@ import { misfits } from './text-fit';
  * (live, movies, series); a list and a group allowed, the kids viewer picked sees that group alone
  * and the list's channel from another group (step 81d2b). With "Larger text", the page, each
  * dialog and the allow-list (at once with no PIN set) keep every word in its box, as without.
+ * "Add a kids profile" in one go (step 96v), with "Larger text": the name, the source's login, a
+ * first PIN, a group allowed, then the picker's tile; and Parental control's "Kids profile" there
+ * and back, before (on "Add a kids profile") and after (on the kids profile, its rows read again).
  */
 const SHOTS = path.resolve(import.meta.dirname, '../artifacts/screenshots');
 
@@ -299,10 +302,14 @@ for (const { locale, tag } of [
       await typePin(remote, PIN);
       await expect(page.getByTestId('pin')).toHaveAttribute('data-purpose', 'again');
       await typePin(remote, PIN);
-      await remote.expectFocus('viewer-list/rows/1');
+      // What they can watch opens by itself, with nothing allowed yet (step 96v).
+      await remote.expectFocus('viewer-allow/rows/0');
+      await allowSettled(page, GROUPS.length);
+      expect(stripIsolates(await text(page, 'viewer-allow-intro'))).toBe(words['viewers.allowFirst'].replace('{name}', 'Zed'));
+      await remote.go('BACK', 'viewer-list/rows/1');
       await pageSettled(page, 2);
       await expect(page.getByTestId('viewers-row-1')).toHaveAttribute('data-kind', 'kids');
-      expect(await text(page, 'viewers-row-1-line')).toBe(words['viewers.kids']);
+      expect(await text(page, 'viewers-row-1-line')).toBe(words['viewers.kidsNone']);
       // Adults' starts ask the PIN from now on (step 96u2): the page says it and where it turns off.
       expect(stripIsolates(await text(page, 'viewers-intro'))).toBe(words['viewers.introPin'].replace('{parental}', words['settings.parental']));
       expect(await misfits(page)).toEqual([]);
@@ -369,7 +376,7 @@ for (const { locale, tag } of [
       await remote.expectFocus('viewer-allow/rows/0');
       await allowSettled(page, GROUPS.length + 1);
       expect(stripIsolates(await text(page, 'viewer-allow-title'))).toBe(words['viewers.allowTitle'].replace('{name}', name));
-      expect(await text(page, 'viewer-allow-intro')).toBe(words['viewers.allowIntro']);
+      expect(stripIsolates(await text(page, 'viewer-allow-intro'))).toBe(words['viewers.allowFirst'].replace('{name}', ar ? 'نجم' : 'Kid'));
       expect(await text(page, 'allow-0-name')).toBe(words['category.favourites']);
       expect(await text(page, 'allow-0-line')).toBe(words['viewers.ownList']);
       expect(await text(page, 'allow-0-value')).toBe(words['viewers.notAllowed']);
@@ -419,6 +426,120 @@ for (const { locale, tag } of [
     expect(errors).toEqual([]);
   });
 
+  test(`adds a kids profile in one go, and finds it from Parental control (${locale}, step 96v)`, async ({ page }) => {
+    test.setTimeout(240_000);
+    const errors = trackErrors(page);
+    const remote = new RemoteDriver(page);
+    const name = ar ? 'سام' : 'Sam';
+    const screen = page.getByTestId('settings-screen');
+    const parentalRows = (): Promise<(string | null)[]> => page.locator('[data-testid=parental] [role=menuitem]').evaluateAll((all) => all.map((row) => row.getAttribute('data-testid')));
+    const live = await addXtreamAndWatch(remote, { host, username: U, password: P }, `locale=${locale}`);
+    await settled(live);
+    await restartWith(page, { player: { options: { largeText: 'on' } } }, `/?locale=${locale}`);
+    await onLive(page, remote);
+
+    await test.step('Parental control\'s "Kids profile" with none: on "Add a kids profile", no PIN asked; Back is on its row', async () => {
+      await openSettings(remote, next);
+      await toSettingsRow(remote, 'parental');
+      await remote.go('OK', 'parental/rows/0');
+      expect(await parentalRows()).toEqual(['parental-set', 'parental-kids']);
+      await remote.go('DOWN', 'parental/rows/1');
+      await expect(page.getByTestId('parental-kids')).toContainText(words['parental.kids']);
+      await remote.go('OK', 'viewer-list/rows/2');
+      await pageSettled(page, 1);
+      await expect(page.getByTestId('viewers-add-kids')).toHaveAttribute('data-state', 'focused');
+      await expect(page.getByTestId('viewers-add-kids')).toContainText(words['viewers.addKids']);
+      // Its "+" reads with the focus on it, and without (who.css).
+      const plus = (id: string): Locator => page.getByTestId(id).locator('.who__circle');
+      await expect(plus('viewers-add-kids')).toHaveCSS('color', 'rgb(63, 208, 194)');
+      await expect(plus('viewers-add-kids')).toHaveCSS('background-color', 'rgb(18, 69, 64)');
+      await expect(plus('viewers-add')).toHaveCSS('color', 'rgb(4, 17, 15)');
+      await expect(plus('viewers-add')).toHaveCSS('background-color', 'rgb(154, 171, 190)');
+      expect(await misfits(page)).toEqual([]);
+      await remote.go('BACK', 'parental/rows/1');
+      expect(await parentalRows()).toEqual(['parental-set', 'parental-kids']);
+      await goSettingsRow(remote, 'BACK', 'parental');
+    });
+
+    await test.step('"Add a kids profile": the name, the source\'s login, a first PIN, then what they can watch', async () => {
+      await fromSettingsRow(remote, 'parental', 'viewerList');
+      await remote.go('OK', 'viewer-list/rows/0');
+      await pageSettled(page, 1);
+      await remote.go('DOWN', 'viewer-list/rows/1');
+      await remote.go('DOWN', 'viewer-list/rows/2');
+      await remote.go('OK', 'viewer-name/field/0');
+      expect(await text(page, 'viewer-name')).toContain(words['viewers.addKids']);
+      expect(await misfits(page)).toEqual([]);
+      await page.screenshot({ path: path.join(SHOTS, `viewers-add-kids-${tag}.png`), animations: 'disabled' });
+      await typeName(page, remote, name);
+      await remote.expectFocus('pin-check/actions/0');
+      await remote.go('UP', 'pin-check/fields/1');
+      await typeIn(remote, screen, 'username', U);
+      await remote.expectFocus('pin-check/fields/2');
+      await typeIn(remote, screen, 'password', P);
+      await remote.expectFocus('pin-check/actions/1');
+      await remote.go('OK', 'pin/pad/0');
+      expect((await pad(page)).purpose).toBe('set');
+      await typePin(remote, PIN);
+      await expect(page.getByTestId('pin')).toHaveAttribute('data-purpose', 'again');
+      await typePin(remote, PIN);
+      await remote.expectFocus('viewer-allow/rows/0');
+      await allowSettled(page, GROUPS.length);
+      expect(stripIsolates(await text(page, 'viewer-allow-title'))).toBe(words['viewers.allowTitle'].replace('{name}', name));
+      expect(stripIsolates(await text(page, 'viewer-allow-intro'))).toBe(words['viewers.allowFirst'].replace('{name}', name));
+      expect(await misfits(page)).toEqual([]);
+      await page.screenshot({ path: path.join(SHOTS, `viewers-allow-first-${tag}.png`), animations: 'disabled' });
+    });
+
+    await test.step('one group allowed: the row counts it', async () => {
+      await remote.press('OK');
+      await allowSettled(page, GROUPS.length);
+      await expect(page.getByTestId('allow-0')).toHaveAttribute('data-allowed', 'true');
+      expect(await text(page, 'viewer-allow-intro')).toBe(words['viewers.allowIntro']);
+      await remote.go('BACK', 'viewer-list/rows/1');
+      await pageSettled(page, 2);
+      expect(await text(page, 'viewers-row-1-name')).toBe(name);
+      expect(stripIsolates(await text(page, 'viewers-row-1-line'))).toBe(ar ? 'أطفال · مجموعة واحدة مسموحة' : 'Kids · 1 group allowed');
+      expect(await misfits(page)).toEqual([]);
+      await page.screenshot({ path: path.join(SHOTS, `viewers-kids-row-${tag}.png`), animations: 'disabled' });
+    });
+
+    await test.step('Back with two profiles now: the app starts again, the picker shows the kids one', async () => {
+      await mark(page);
+      await remote.press('BACK');
+      await startedAgain(page, `?chosen=1&locale=${locale}`);
+      await remote.expectFocus('who/viewers/0', 20_000);
+      await expect(page.getByTestId('who-1')).toContainText(name);
+      await expect(page.getByTestId('who-1')).toContainText(words['viewers.kids']);
+      await remote.press('OK');
+      await onLive(page, remote);
+    });
+
+    await test.step('Parental control\'s "Kids profile" is on that profile now; a change there, and Back is on its row with the rows read again', async () => {
+      await openSettings(remote, next);
+      await toSettingsRow(remote, 'parental');
+      await remote.go('OK', 'parental/rows/0');
+      for (let i = 1; i <= 4; i += 1) await remote.go('DOWN', `parental/rows/${i}`);
+      await expect(page.getByTestId('parental-kids')).toHaveAttribute('data-state', 'focused');
+      await remote.go('OK', 'viewer-list/rows/1');
+      await pageSettled(page, 2);
+      // (An adult again: "Ask the PIN for adult profiles" has no kids profile to keep in.)
+      await remote.go('OK', 'viewer-menu/actions/0');
+      await remote.go('DOWN', 'viewer-menu/actions/1');
+      await remote.go('DOWN', 'viewer-menu/actions/2');
+      await remote.go('OK', 'pin/pad/0');
+      await typePin(remote, PIN);
+      await remote.expectFocus('viewer-list/rows/1');
+      await pageSettled(page, 2);
+      await remote.go('BACK', 'parental/rows/3');
+      await expect(page.getByTestId('parental-kids')).toHaveAttribute('data-state', 'focused');
+      expect(await parentalRows()).toEqual(['parental-change', 'parental-adult', 'parental-groups', 'parental-kids', 'parental-forgot']);
+      expect(await misfits(page)).toEqual([]);
+    });
+
+    expect(errors).toEqual([]);
+  });
+
   test(`keeps every word in its box with Larger text (${locale})`, async ({ page }) => {
     test.setTimeout(180_000);
     const remote = new RemoteDriver(page);
@@ -434,7 +555,7 @@ for (const { locale, tag } of [
     await remote.press('OK');
     await onLive(page, remote);
     await openViewers(page, remote, 3);
-    expect(await text(page, 'viewers-row-2-line')).toBe(words['viewers.kids']);
+    expect(await text(page, 'viewers-row-2-line')).toBe(words['viewers.kidsNone']);
     expect(await misfits(page)).toEqual([]);
     await page.screenshot({ path: path.join(SHOTS, `viewers-page-large-${tag}.png`), animations: 'disabled' });
     for (const [steps, screen] of [

@@ -4,10 +4,10 @@ import { applyProfileEdit, emptyProfile, lockId } from '@lablo/data';
 import { parentalOf } from '@lablo/data/client';
 import type { Intent, KeyLike, LifecycleEvent, TextKey } from '@lablo/platform-api';
 import type { EditableLike } from '@lablo/ui';
-import { createNavigator } from '@lablo/ui';
+import { LARGE_TEXT_ROWS, createNavigator, setRowScale } from '@lablo/ui';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { GROUPS_VISIBLE } from './groups-state';
-import type { ParentalAsk, ParentalPageEngine } from './parental-page';
+import type { ParentalAsk, ParentalPageEngine, ParentalPageOptions } from './parental-page';
 import { LOCKED_SCREEN, LOCK_KINDS, PARENTAL_SCREEN, PARENTAL_SCREENS, createParentalPage, lockRows, parentalRows } from './parental-page';
 import { CHECK_SCREEN, NONE_SCREEN, PICK_SCREEN } from './pin-check';
 
@@ -96,7 +96,7 @@ class FakePad implements ParentalAsk {
   }
 }
 
-function setup(engine = new FakeEngine()) {
+function setup(engine = new FakeEngine(), more: Pick<ParentalPageOptions, 'kids'> = {}) {
   const nav = createNavigator({
     root: { id: 'settings', zones: [{ kind: 'list', id: 'items', axis: 'vertical', count: 8 }] },
     rootBack: 'exit-dialog',
@@ -120,7 +120,7 @@ function setup(engine = new FakeEngine()) {
     textKey: (event: KeyLike): TextKey | null => (event.key === 'Enter' ? 'done' : null),
     onSoftKeyboard: () => () => undefined,
   };
-  const page = createParentalPage({ nav, engine, pad, changed, lifecycle, platform, find });
+  const page = createParentalPage({ nav, engine, pad, changed, lifecycle, platform, find, ...more });
   const at = (): string => {
     const f = nav.snapshot();
     return `${f.screen} · ${f.zone} ${f.index}`;
@@ -143,16 +143,56 @@ function setup(engine = new FakeEngine()) {
 
 afterEach(() => {
   vi.restoreAllMocks();
+  setRowScale(1);
 });
 
 describe('the rows (RELAY step 38c1)', () => {
   it('are the three behind the PIN and "Forgot your PIN?" with one, "Set a PIN" without (step 38c2)', () => {
-    expect(parentalRows(true, false)).toEqual(['change', 'adult', 'groups', 'forgot']);
-    expect(parentalRows(false, false)).toEqual(['set']);
+    expect(parentalRows(true, false, false)).toEqual(['change', 'adult', 'groups', 'forgot']);
+    expect(parentalRows(false, false, false)).toEqual(['set']);
     // With a kids profile: "Ask the PIN for adult profiles" too, only while there is a PIN (step 96u2).
-    expect(parentalRows(true, true)).toEqual(['change', 'adult', 'adults', 'groups', 'forgot']);
-    expect(parentalRows(false, true)).toEqual(['set']);
+    expect(parentalRows(true, true, false)).toEqual(['change', 'adult', 'adults', 'groups', 'forgot']);
+    expect(parentalRows(false, true, false)).toEqual(['set']);
+    // "Kids profile" (step 96v) where "Profiles" can open, with a PIN or none.
+    expect(parentalRows(true, true, true)).toEqual(['change', 'adult', 'adults', 'groups', 'kids', 'forgot']);
+    expect(parentalRows(false, false, true)).toEqual(['set', 'kids']);
     expect(PARENTAL_SCREENS).toEqual([PARENTAL_SCREEN, LOCKED_SCREEN, PICK_SCREEN, CHECK_SCREEN, NONE_SCREEN]);
+  });
+
+  it('"Kids profile" opens "Profiles" with no PIN asked; back here it reads again, the focus still on it (step 96v)', async () => {
+    const engine = new FakeEngine();
+    const pinned = engine.doc;
+    engine.doc = { ...emptyProfile(), sources: [S1] } as ProfileDoc;
+    const closes: (() => void)[] = [];
+    const t = setup(engine, { kids: (closed) => void closes.push(closed) });
+    await t.open();
+    expect(t.page.rows.value).toEqual(['set', 'kids']);
+    await t.press('DOWN', 'OK');
+    expect([closes.length, t.pad.asks.length, t.page.check.pending.value]).toEqual([1, 0, 0]);
+    // There, the first PIN and a kids profile.
+    engine.doc = { ...pinned, viewers: [{ id: 'main', name: null, colour: 0, kind: 'adult' }, { id: 'sam', name: 'Sam', colour: 1, kind: 'kids' }] } as ProfileDoc;
+    closes[0]!();
+    await flush();
+    expect(t.page.rows.value).toEqual(['change', 'adult', 'adults', 'groups', 'kids', 'forgot']);
+    expect(t.at()).toBe(`${PARENTAL_SCREEN} · rows 4`);
+    // The PIN given there grants nothing here.
+    await t.press('UP', 'OK');
+    expect(t.pad.asks).toHaveLength(1);
+  });
+
+  it('scrolls its six rows with "Larger text", where five fit; not at the normal size (step 96v)', async () => {
+    const engine = new FakeEngine();
+    engine.doc = { ...engine.doc, viewers: [{ id: 'main', name: null, colour: 0, kind: 'adult' }, { id: 'sam', name: 'Sam', colour: 1, kind: 'kids' }] } as ProfileDoc;
+    const t = setup(engine, { kids: () => undefined });
+    await t.open();
+    await t.press('DOWN', 'DOWN', 'DOWN', 'DOWN', 'DOWN');
+    expect([t.at(), t.nav.top.position('rows').top]).toEqual([`${PARENTAL_SCREEN} · rows 5`, 0]);
+    await t.press('UP', 'UP', 'UP', 'UP', 'UP');
+    setRowScale(LARGE_TEXT_ROWS);
+    await t.press('DOWN', 'DOWN', 'DOWN', 'DOWN');
+    expect(t.nav.top.position('rows').top).toBe(0);
+    await t.press('DOWN');
+    expect([t.at(), t.nav.top.position('rows').top]).toEqual([`${PARENTAL_SCREEN} · rows 5`, 1]);
   });
 
   it('opens on the first row once read, the PIN and "Lock adult groups" as stored', async () => {

@@ -14,9 +14,14 @@ export const EN_VIEWERS = {
   'viewers.defaultName': 'Profile {n}',
   // Under a kids viewer's name.
   'viewers.kids': 'Kids',
+  // The picker's last tile, under a "+" (RELAY step 96v): a new adult viewer.
+  'viewers.addTile': 'Add',
   // Settings › "Viewers" (RELAY step 81d1): the line under each viewer's name (the main one, kids or adult, then the one watching).
   'viewers.main': 'Main profile',
   'viewers.adult': 'Adult',
+  // A kids viewer's (RELAY step 96v): {n} counts the lists and groups it may open.
+  'viewers.kidsAllowed': 'Kids · {n, plural, one {# group allowed} other {# groups allowed}}',
+  'viewers.kidsNone': 'Kids · Nothing allowed yet',
   'viewers.watching': 'Watching now',
   // The line under the page's header: what it is for, a TV with every viewer it keeps, a change that didn't go through.
   'viewers.intro': 'Each profile has its own favourites, lists and where they stopped. Press OK on one to change it.',
@@ -25,8 +30,9 @@ export const EN_VIEWERS = {
   'viewers.full': 'A TV keeps up to {n} profiles.',
   'viewers.failed': "That change wasn't saved. Try again.",
   'viewers.readFailed': "The profiles couldn't be read.",
-  // The last row, its form's title, and the menu's actions.
+  // The last two rows (the kids one: RELAY step 96v), their form's title, and the menu's actions.
   'viewers.add': 'Add a profile',
+  'viewers.addKids': 'Add a kids profile',
   'viewers.rename': 'Rename',
   'viewers.colour': 'Colour',
   'viewers.remove': 'Remove',
@@ -45,6 +51,8 @@ export const EN_VIEWERS = {
   'viewers.allowList': 'What they can watch',
   'viewers.allowTitle': 'What {name} can watch',
   'viewers.allowIntro': 'Select a list or a group to allow it or not. Kids see only what is allowed.',
+  // In its place while nothing is allowed (RELAY step 96v): the page opens by itself for a new kids viewer.
+  'viewers.allowFirst': 'Choose what {name} can watch. Nothing is allowed yet.',
   'viewers.allowed': 'Allowed',
   'viewers.notAllowed': 'Not allowed',
   'viewers.ownList': 'Their own list',

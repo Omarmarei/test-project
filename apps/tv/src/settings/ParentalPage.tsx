@@ -58,6 +58,7 @@ export function parentalText(t: Translate, row: ParentalRow, page: ParentalShown
     };
   }
   if (row === 'groups') return { name: t('parental.lockedGroups'), value: '', hint: t('parental.groupsHint'), warn: false };
+  if (row === 'kids') return { name: t('parental.kids'), value: '', hint: t('parental.kidsHint'), warn: false };
   if (row === 'forgot') return { name: t('parental.forgot'), value: '', hint: t('parental.forgotHint'), warn: false };
   return { name: t('parental.set'), value: '', hint: t('parental.setHint'), warn: false };
 }
@@ -80,12 +81,13 @@ export function pickLine(source: CheckSource): string {
   return shownHost(source.type === 'xtream' ? source.account.base : source.url);
 }
 
-/** The page as drawn, hook-free: its rows, or why there are none. */
-export function ParentalView({ i18n, page, item }: { i18n: AppI18n; page: ParentalPage; item: (index: number) => ItemBinding }) {
+/** The page as drawn, hook-free: the rows in its window from `top` (step 96v: with larger text six are more than fit), or why there are none. */
+export function ParentalView({ i18n, page, item, top = 0, at }: { i18n: AppI18n; page: ParentalPage; item: (index: number) => ItemBinding; top?: number; at?: number }) {
   const { t } = i18n;
   const rows = page.rows.value;
   const status = page.status.value;
   const state: ParentalShown = { adult: page.adult.value, adults: page.adults.value, failed: page.failed.value, changedPin: page.changedPin.value };
+  const { from, to, height } = settingsWindow(top, rows.length, at);
   return (
     <div class="settings__page" data-testid="parental" data-status={status} data-pin={page.pin.value === null ? '' : String(page.pin.value)}>
       <header class="settings__header">
@@ -93,9 +95,9 @@ export function ParentalView({ i18n, page, item }: { i18n: AppI18n; page: Parent
       </header>
       {rows.length === 0 && message(status, t('parental.failedRead'), 'parental')}
       {rows.length > 0 && (
-        <div class="settings__items" role="menu" style={{ '--settings-row': `${settingsWindow(0, rows.length).height}px` }}>
-          {rows.map((row, i) => {
-            const binding = item(i);
+        <div class="settings__items" role="menu" data-top={from} data-count={rows.length} style={{ '--settings-row': `${height}px` }}>
+          {rows.slice(from, to).map((row, n) => {
+            const binding = item(from + n);
             const text = parentalText(t, row, state);
             const on = switchValue(row, state);
             return (
@@ -169,7 +171,7 @@ export function LockItem({ i18n, row, index, item }: { i18n: AppI18n; row: LockR
 
 function Rows({ i18n, binding, page, screen }: { i18n: AppI18n; binding: FocusBinding; page: ParentalPage; screen: Screen }) {
   const zone = useZone(binding, screen, 'rows');
-  return <ParentalView i18n={i18n} page={page} item={(i) => zone.item(i)} />;
+  return <ParentalView i18n={i18n} page={page} item={(i) => zone.item(i)} top={zone.position.top} at={zone.position.index} />;
 }
 
 /** A source on the PIN's pick. */

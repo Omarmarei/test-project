@@ -17,9 +17,9 @@ export const EN_TIPS = {
   // The second time the TV's own keyboard opened in a start (`keyboard-phone`, step 96i3): "Phone remote" (`settings.remote`).
   'tips.keyboard.title': 'Type with your phone',
   'tips.keyboard.body': 'Typing with the remote takes a while. With Phone remote, your phone types for the TV: scan the code once, then type there.',
-  // The TV's first PIN kept (`kids-after-pin`): "Profiles" (`settings.viewerList`) and its "Set as kids" (`viewers.makeKids`).
+  // The TV's first PIN kept (`kids-after-pin`): "Profiles" (`settings.viewerList`) and its "Add a kids profile" (`viewers.addKids`).
   'tips.kids.title': 'A profile for children',
-  'tips.kids.body': 'Add a profile in Profiles and set it as kids: it shows only the groups you choose, and your PIN guards the rest.',
+  'tips.kids.body': 'Add a kids profile in Profiles: it shows only the groups you choose, and your PIN guards the rest.',
   // The first "Still watching?" (`sleep-after-still`): "Player"'s "Sleep timer" (`settings.player`, `playerSettings.sleep`).
   'tips.sleep.title': 'Set a sleep timer',
   'tips.sleep.body': 'Dozing off while you watch? The sleep timer in Player stops playback after half an hour to two hours.',

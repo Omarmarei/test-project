@@ -170,7 +170,7 @@ export interface SettingsOptions extends Omit<GuidesOptions, 'openUnmatched' | '
   /** "Who's watching?" (step 81c3): main's start again, where the start asks; given only while the TV has more than one viewer, else no row. */
   readonly viewers?: { open(): void };
   /** "Viewers" (step 81d1): opens the page (startup.js, main's host); without it there is no row. */
-  readonly viewerList?: { open(): void };
+  readonly viewerList?: { open(kids?: { closed(): void }): void };
 }
 
 export interface Settings {
@@ -292,10 +292,11 @@ export function createSettings(options: SettingsOptions): Settings {
   const pad = options.pad;
   // The PIN's check by phone (step 38c4): the same pairing screen, in its check mode.
   const phone = pairing === null ? undefined : (matches: PairMatch, matched: () => void) => pairing.check(matches, matched);
+  const viewerList = options.viewerList;
   const parental =
     pad === undefined
       ? null
-      : createParentalPage({ nav, engine: options.engine, pad, changed: options.locksChanged, lifecycle: options.lifecycle, platform: options.platform, find: options.find, now: options.now, phone });
+      : createParentalPage({ ...(viewerList === undefined ? {} : { kids: (closed: () => void) => viewerList.open({ closed }) }), nav, engine: options.engine, pad, changed: options.locksChanged, lifecycle: options.lifecycle, platform: options.platform, find: options.find, now: options.now, phone });
   const language = options.language === undefined ? null : createLanguageChoice(nav, options.language);
   const player = options.player === undefined ? null : createPlayerSettings(nav, options.player);
   // "Open the guide" (step 96s): Settings' list closes, then the Guide key's own way from what is under it (Home closes first; the live list opens it).
@@ -318,7 +319,6 @@ export function createSettings(options: SettingsOptions): Settings {
   const remote = options.remote;
   const helpers = options.helpers === undefined ? null : createHelpersPage(nav, options.helpers, options.remote);
   const viewers = options.viewers;
-  const viewerList = options.viewerList;
   // The rows: worked out at each opening ("Licence" follows the licence's state, step 72b).
   // In the trial or the lock "Licence" is on top (step 96d, T3).
   const listed = (): SettingsItem[] => {
