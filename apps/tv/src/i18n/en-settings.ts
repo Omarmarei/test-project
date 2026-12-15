@@ -108,6 +108,9 @@ export const EN_SETTINGS = {
   // Settings › "Prayer times" (RELAY step 69e1). The city's row is the picker's data; times are the TV's.
   'prayer.chooseHint': 'Lablo computes the prayer times for the city you choose',
   'prayer.cityHint': "Today's times are computed for this city. OK to change it",
+  // Step 96t (ux-pass G5): "Calculation" and its line; every prayer's alert at once.
+  'prayer.calc': 'Calculation',
+  'prayer.calcHint': 'Method: {method}. Asr: {school}',
   'prayer.method': 'Calculation method',
   'prayer.methodHint': "Chosen with your city's country. Follow your local mosque",
   'prayer.method.ummAlQura': 'Umm al-Qura',
@@ -142,6 +145,10 @@ export const EN_SETTINGS = {
   'prayer.alert.notice': 'Notice',
   'prayer.alert.pause': 'Pause',
   'prayer.alert.mute': 'Mute',
+  'prayer.alert.mixed': 'Mixed',
+  'prayer.alertOff': 'Alert: Off',
+  'prayer.alertAll': 'Alert for all prayers',
+  'prayer.alertAllHint': 'Sets all five at once. Open a prayer to set it alone',
   'prayer.alertHint.off': "No alert at this prayer's time",
   'prayer.alertHint.notice': "A card at the prayer's time, for {n} minutes",
   'prayer.alertHint.pause': "Playback pauses at the prayer's time, then plays on",
@@ -156,6 +163,7 @@ export const EN_SETTINGS = {
   'prayer.hijriHint': 'Today {date}. Shown beside the clock when on',
   'prayer.hijriAdjust': 'Adjust the Hijri date',
   'prayer.hijriAdjust.behind': '1 day behind',
+  'prayer.hijriAdjust.none': 'No change',
   'prayer.hijriAdjust.ahead': '1 day ahead',
   'prayer.hijriAdjustHint': 'If your country starts the month a day before or after Umm al-Qura',
   // Step 69h: the prayer feature's switch, the Ramadan countdown's row, and "Remove the city" with its question.
@@ -163,6 +171,7 @@ export const EN_SETTINGS = {
   'prayer.enabled.on': 'On',
   'prayer.enabled.off': 'Off',
   'prayer.enabledHint.on': 'Off hides the times, alerts, Hijri date and Ramadan countdown',
+  'prayer.enabledHint.noCity': 'Choose a city to see the times',
   'prayer.enabledHint.off': 'Nothing about prayer shows. Your settings are kept',
   'prayer.countdown': 'Ramadan countdown',
   'prayer.countdown.on': 'On',

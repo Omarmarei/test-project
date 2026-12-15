@@ -1210,6 +1210,13 @@ Off-the-shelf libraries such as Norigin measure the DOM on every move. That figh
 - **Mutation:** 59 of 59 killed (`artifacts/mutate69h.py`: 52 unit, 7 e2e); one mutant left the list as equivalent (the navigator clamps the opening focus on a one-row page).
 - **Sizes:** main.js 480.4 of 500 KB on Tizen (+1.2), 464.8 on webOS; settings.js 186.1 (+1.7); ar.js 63.5 (+1.0); query worker 117.8 (+0.5).
 
+**Built in step 96t (legs 621 and 622; ux-pass G5): a simpler Prayer times page** (`settings/prayer-page.ts`, `PrayerPage.tsx`; `cities/city-book.ts`, `city-picker.ts`; `lazy/cities-file.ts`). It replaces 69e1's and 69h's row order:
+- **The rows** (`PRAYER_ROWS`, 14 with a city): the switch, the city, "Alert for all prayers" (`alertAll`), the six times, "Calculation" (`calc`), the Hijri date's two, the countdown, "Remove the city". With no city the switch's line asks for one; the Hijri adjust at 0 reads "No change".
+- **"Alert for all prayers"** is derived (`alertOfAll`), never stored: the one alert the five prayers have, or "Mixed". A change writes the five alerts at once, each keeping its own pause or mute length. From "Mixed", LEFT gives Off, OK and RIGHT give Notice.
+- **Each prayer's line ends with its alert**, "Alert: Off" for none; Sunrise's has none.
+- **"Calculation"** is a screen of its own (`PRAYER_CALC_SCREEN`, `prayer-calc`, in `SETTINGS_SCREENS`): the five prayers' times today in one line, then the method, Asr, and the far-north rule. The rule's row shows from 48 degrees north or south (`FAR_NORTH_LAT`), and at any latitude while a rule is stored, because core applies a stored rule everywhere. The rows are the opening's (`calcRows`), so the row under the focus stays while its rule goes back to the default.
+- **The city picker** lists the TV country's 8 largest cities with nothing typed (`book.top`, `CITY_TOP`), in the book's population order. The country is `platform.info().country`, asked with cities.js; a TV that can't say its country, or a country not in the book, gets the empty list as before.
+
 **State:**
 - Signals hold UI and session state.
 - Domain stores are plain classes that expose signals: `ProfileStore`, `SourceStore`, `PlayerStore` (mirrors the controller) and `SettingsStore`.

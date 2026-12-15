@@ -147,6 +147,7 @@ for (const { locale, tag } of [
       await page.unroute(/\/src\/cities\/cities\.ts/);
     });
 
+    // (The address says no country, so nothing is suggested, step 96t: prayer-settings.spec.ts has a Saudi TV's.)
     await test.step('opens over the live screen on the field: the title, the label and the hint, no rows', async () => {
       await expect(root).toHaveAttribute('data-language', tag);
       await expect(page.locator('.city-picker__title')).toHaveText(words['cities.title']);

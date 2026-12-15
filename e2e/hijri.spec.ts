@@ -45,9 +45,8 @@ const FIRST = Date.UTC(2027, 1, 8, 14 - RIYADH_HOURS);
 /** 14:00 in Riyadh on 9 December 2026 (29 Jumada al-Akhirah 1448). */
 const LONGEST = Date.UTC(2026, 11, 9, 14 - RIYADH_HOURS);
 /** The prayer page's rows: Isha's, the Hijri date's and its adjust's. */
-const ISHA_ROW = 10;
-const HIJRI_ROW = 11;
-const ADJUST_ROW = 12;
+const ISHA_ROW = 8;
+const ADJUST_ROW = 11;
 
 test.use({ timezoneId: 'Asia/Riyadh' });
 
@@ -165,7 +164,7 @@ for (const { locale, tag } of [
       const date = page.getByTestId('prayer-hijri');
       await expect(date).toHaveAttribute('data-value', 'off');
       expect(await textOf(date)).toBe(`${words['prayer.hijri']}${words['prayer.hijri.off']}${hijriHint(dateText(9, 15))}`);
-      expect(await textOf(page.getByTestId('prayer-hijriAdjust'))).toBe(`${words['prayer.hijriAdjust']}${words['prayer.method.ummAlQura']}${words['prayer.hijriAdjustHint']}`);
+      expect(await textOf(page.getByTestId('prayer-hijriAdjust'))).toBe(`${words['prayer.hijriAdjust']}${words['prayer.hijriAdjust.none']}${words['prayer.hijriAdjustHint']}`);
       await remote.go('DOWN', `prayer-times/rows/2`);
       await remote.press('OK');
       await expect(date).toHaveAttribute('data-value', 'on');
@@ -213,15 +212,14 @@ for (const { locale, tag } of [
       expect(await textOf(header)).toBe(dateText(8, 30));
       await expect(page.getByTestId('live-countdown')).toHaveCount(0);
       await openPrayer();
-      await expect(root).toHaveAttribute('data-count', '15');
+      await expect(root).toHaveAttribute('data-count', '14');
       for (let i = 2; i <= ISHA_ROW; i += 1) await remote.go('DOWN', `prayer-times/rows/${i}`);
       const out = firstDay(false);
       const fast = firstDay(true);
       expect(fast.isha - out.isha).toBe(30 * MINUTE);
       await expect(page.getByTestId('prayer-maghrib')).toHaveAttribute('data-time', String(out.maghrib));
       await expect(page.getByTestId('prayer-isha')).toHaveAttribute('data-time', String(out.isha));
-      await remote.go('DOWN', `prayer-times/rows/${HIJRI_ROW}`);
-      await remote.go('DOWN', `prayer-times/rows/${ADJUST_ROW}`);
+      for (let i = ISHA_ROW + 1; i <= ADJUST_ROW; i += 1) await remote.go('DOWN', `prayer-times/rows/${i}`);
       await remote.press(next);
       await expect(page.getByTestId('prayer-hijriAdjust')).toHaveAttribute('data-value', '0');
       expect(stripIsolates((await page.getByTestId('prayer-hijri').locator('.settings__hint').textContent()) ?? '')).toBe(hijriHint(dateText(9, 1)));

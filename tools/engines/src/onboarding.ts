@@ -804,10 +804,10 @@ export const MAKKAH = '104515';
 
 /**
  * The prayer page's rows once a city is set (apps/tv `PRAYER_ROWS`): the prayer feature's switch
- * (step 69h), the city, method, Asr, far north, the six times, the Hijri date and its adjust (step
- * 69f2), the Ramadan countdown and "Remove the city" (step 69h).
+ * (step 69h), the city, every prayer's alert (step 96t), the six times, "Calculation" (step 96t),
+ * the Hijri date and its adjust (step 69f2), the Ramadan countdown and "Remove the city" (step 69h).
  */
-export const PRAYER_PAGE_ROWS = 15;
+export const PRAYER_PAGE_ROWS = 14;
 /** The prayer page's rows with no city yet (apps/tv `NO_CITY_ROWS`): the switch, the city's, the Hijri date and its adjust. */
 export const PRAYER_EMPTY_ROWS = 4;
 /** The row the prayer page opens on while the feature is on (apps/tv `CITY_ROW`): the city's, below the switch (step 69h). */

@@ -82,6 +82,8 @@ export interface CityPickerHostOptions {
   /** The live screen's navigator. */
   readonly nav: Navigator;
   readonly platform: CityPickerOptions['platform'];
+  /** The TV's country, asked with the file (step 96t: the picker's suggestions); null when the TV can't say. */
+  readonly country: () => Promise<string | null>;
   /** Default: the app's cities.js (`loadCitiesFile`). */
   readonly load?: () => Promise<CitiesFile>;
   readonly timers?: SchedulerTimers;
@@ -104,13 +106,13 @@ export interface CityPickerHost {
  * (step 69e1), and the test hook (`__LABLO_TEST__.openCityPicker`).
  */
 export function createCityPickerHost(options: CityPickerHostOptions): CityPickerHost {
-  const { nav, platform } = options;
+  const { nav, platform, country } = options;
   const load = options.load ?? loadCitiesFile;
   const file = createLazyFile<OpenedCities>({
     nav,
     id: CITIES_LOADING,
     timers: options.timers,
-    load: () => load().then((loaded) => ({ file: loaded, picker: loaded.createPicker({ nav, platform }) })),
+    load: () => Promise.all([load(), country()]).then(([loaded, tv]) => ({ file: loaded, picker: loaded.createPicker({ nav, platform, country: tv }) })),
   });
   return {
     file,

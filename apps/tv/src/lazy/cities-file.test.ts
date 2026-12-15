@@ -97,7 +97,7 @@ const flush = async (): Promise<void> => {
 /** Timers that never fire: the loading screen stays quiet. */
 const still: SchedulerTimers = { set: () => 0, clear: () => undefined };
 
-function host() {
+function host(country: () => Promise<string | null> = () => Promise.resolve('SA')) {
   const nav = createNavigator({
     root: { id: 'live', zones: [{ kind: 'list', id: 'header', axis: 'horizontal', count: 6 }] },
     rootBack: 'exit-dialog',
@@ -116,7 +116,7 @@ function host() {
     return new Promise<CitiesFile>((resolve, reject) => (settle = { resolve, reject }));
   };
   const platform = { textKey: () => null, onSoftKeyboard: () => () => undefined };
-  const made = createCityPickerHost({ nav, platform, load, timers: still });
+  const made = createCityPickerHost({ nav, platform, country, load, timers: still });
   const path = (): string => {
     const f = nav.snapshot();
     return `${f.screen}/${f.zone}/${f.index}`;
@@ -135,7 +135,7 @@ describe('createCityPickerHost (step 69c2)', () => {
     t.settle().resolve(t.file);
     await flush();
     expect(t.createPicker).toHaveBeenCalledTimes(1);
-    expect(t.createPicker).toHaveBeenCalledWith({ nav: t.nav, platform: t.platform });
+    expect(t.createPicker).toHaveBeenCalledWith({ nav: t.nav, platform: t.platform, country: 'SA' });
     expect(t.open).toHaveBeenCalledTimes(1);
     expect(t.path()).toBe('live/header/0');
     expect(t.made.file.loaded.value).toEqual({ file: t.file, picker: t.picker });
@@ -144,6 +144,15 @@ describe('createCityPickerHost (step 69c2)', () => {
     expect(t.open).toHaveBeenCalledTimes(2);
     expect(t.createPicker).toHaveBeenCalledTimes(1);
     expect(t.asks()).toBe(1);
+  });
+
+  it('opens the picker with no country on a TV that can’t say it (step 96t)', async () => {
+    const t = host(() => Promise.resolve(null));
+    t.made.pick(() => undefined);
+    t.settle().resolve(t.file);
+    await flush();
+    expect(t.createPicker).toHaveBeenCalledWith({ nav: t.nav, platform: t.platform, country: null });
+    expect(t.open).toHaveBeenCalledTimes(1);
   });
 
   it("answers the picker's choice for the city picked (step 69e1), and null on Back", async () => {

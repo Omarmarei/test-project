@@ -1,4 +1,4 @@
-# Lablo IPTV: relay leg 620 opening prompt (written 2026-12-15 by leg 619)
+# Lablo IPTV: relay leg 622 opening prompt (written 2026-12-15 by leg 621)
 
 You are the next leg of relay run `iptv-20261101-214120`.
 - Worktree: `D:/Claude Code PlayGround/IPTV-relay-20261101-214120` (`<wt>`). `<rd>` = `C:/Users/Omarm/.claude/relay/iptv-20261101-214120`.
@@ -6,34 +6,37 @@ You are the next leg of relay run `iptv-20261101-214120`.
 - Omar's waiting items: `D:/Claude Code PlayGround/Lablo-docs/omar-checklist.md`, section 2.
 
 ## Git state to expect
-- **PR #52 (96r) is open and armed** at `df899e79`; the repo is public until the watcher merges it. `python "C:/Users/Omarm/.claude/skills/relay/relay.py" pr --run iptv-20261101-214120` shows its state (still pending when this was written).
-  - Its first CI failed in `verify (unit)`: `en-licence.test.ts` pinned a list in the order Windows gives the files, and Linux gives another. The fix sorts the list; a copy of the test with the folders read backwards failed before it and passes after it. Every other job of that run was green.
-- One local commit is not pushed: leg 619's handover.
-- **The tree is dirty on purpose: all of 96s is uncommitted**, because PR #52 was still open. 50 files under `apps/tv/src`, `apps/web/src/phone`, `e2e` and `test`, three of them new: `apps/tv/src/settings/stepped-value.tsx`, `apps/tv/src/settings/empty-page.tsx`, `test/family-helper-words.test.ts`. The same work is in `<rd>/96s.patch`.
-- Checked on it: typecheck, lint, the unit tests under `settings`, `lazy` and `i18n` with the new `test/` file, `e2e/reminders-page.spec.ts` (2) and `e2e/player-settings.spec.ts` (3). **Not run:** the whole `pnpm test` since the new tests were added, `text-fit`, the other e2e specs, the phone tests, mutants, `build:tv`, the web tests, engines.
+- **PR #53 (96s) is open and armed** at `49b8f6d2`; the repo is public until the watcher merges it. `python "C:/Users/Omarm/.claude/skills/relay/relay.py" pr --run iptv-20261101-214120` shows its state (still in CI when this was written).
+- Three local commits are not pushed, all docs: leg 620's handover, `6a8b2d33` (96t's notes), leg 621's handover.
+- **96t is in the tree, uncommitted on purpose** (23 or so files under `apps/tv/src`, `tools/engines/src` and `e2e/`); `<rd>/96t.patch` is the same work. If PR #53 needs a fix first, `git diff --binary > <rd>/96t.patch` again, revert those files, fix, then apply it back.
 
 ## Next
-1. **When the notice for PR #52 comes:**
-   - Merged: `git -C <wt> fetch`, merge `origin/main` into the branch, check that the repo is private, Vercel's status on the merge commit is green and https://lablo.net/v1/health answers 200. Then tick 96r3 and 96r in `RELAY.md` (grep `96r3`), with a progress row. It has no server change, so that is the whole live check. After that 96s can be committed.
-   - Failed: read the failed job's log, fix it alone (commit only the fix; 96s stays uncommitted), scan, flip public, push, arm again with `--min-checks 20 --private-after --deploy-status --health-url https://lablo.net/v1/health`.
-2. **Finish 96s.** `RELAY.md` under `- [ ] 96s.` (grep it) says what is built, what leg 619 tested and what is left, in order: the rest of the e2e, the remaining "Trusted phones", then the whole suite, mutants, `build:tv`, `verify:web`, engines and the PR. Spec: `docs/design/ux-pass.md` lines 792-832.
-   - **Unproven, look first:** the lines under the header are one line, so `groups.intro` and `viewers.intro` may be cut in French or Spanish at Larger text (`e2e/text-fit.spec.ts` reports `cut`); every value on the Player, Appearance, Accessibility, Prayer, Parental and Backup pages keeps 64 px for its chevrons, so a long name beside it may wrap or spill.
-   - The new phone test is `"Family helpers" with none` in `e2e/phone-remote-api.spec.ts` (project `tv-helpers` of `playwright.web.config.ts`, after `build:web`). It is the only check that the tip `helper-after-remote` is marked known, not shown, through main's own wiring. If it adds too much to its CI part, `test/ci-e2e-parts.test.ts` says so.
-   - Mutants worth having: `endsOf`'s two ends and a value not in the list, `switchEnds`, `stepOf`'s direction, the `granted` PIN on LEFT, `busy` on Backup's LEFT, `lead`'s conditions and focus on both pages, `left` and the read after "Phone remote", the zones emptied by a failed read, `there` in `afterClose`, the order of `nav.pop` and `GUIDE`.
-3. Then 96t: a simpler Prayer times page (G5), `docs/design/ux-pass.md` from line 834. Its page now has `prayerValueEnds`, which the new `alertAll` row needs too ("Mixed" is at neither end).
+1. **When the notice for PR #53 comes:**
+   - Merged: `git -C <wt> fetch`, merge `origin/main` into the branch, check that the repo is private, Vercel's status on the merge commit is green and https://lablo.net/v1/health answers 200. **It changes the phone's pages**, so also check that production serves the new words: `remote.helperFull` and `helper.tvs.forgetBody` say "Settings › Family helpers" (find "Family helpers" in the scripts `https://lablo.net/h` loads). Then tick 96s in `RELAY.md` (grep `96s`), with a progress row.
+   - Failed: read the failed job's log, fix it alone, scan, flip public, push, arm again with `--min-checks 20 --private-after --deploy-status --health-url https://lablo.net/v1/health`.
+2. **Finish 96t.** `RELAY.md`, grep `96t`: what is built, what was decided, what is left in order. The rows with a city are now 0 enabled, 1 city, 2 alertAll, 3 fajr, 4 sunrise, 5 dhuhr, 6 asr, 7 maghrib, 8 isha, 9 calc, 10 hijri, 11 hijriAdjust, 12 countdown, 13 remove (14 in all). The calculation page is the screen `prayer-calc`, zone `rows`: method, school, then far where it shows. Test ids: `prayer-calc` is the row, `prayer-calc-page` the page, `prayer-calc-times` its line of times.
+   - `e2e/prayer-settings.spec.ts` lines 120-193: '15' is '14'; the method, school and far checks move to the calculation page (OK on row 9; Makkah has no far row); Isha is row 8; the times' walk is rows 2 to 8. Add: "Alert for all prayers" on Notice, each of the five rows' lines ends with it; and a suggested city picked with nothing typed (`?country=SA`).
+   - `e2e/city-picker.spec.ts` lines 150-160 and 205-220: rows `[]` and count '0' hold only if the page has no `country` in its address (the browser adapter takes it from `?country=`, null without it). Check that, and add a look with `&country=SA`.
+   - `e2e/text-fit.spec.ts` lines 118-124 (`ALERTED_ROWS`: isha 8, maghrib 7, asr 6, dhuhr 5, fajr 3) and 942-1013 (the walk: counts '14', bottom at 8, hijri 10, adjust 11, countdown 12, remove 13, `upToPrayerClearOfNow(page, remote, 10)`); add looks at the calculation page and at "Mixed". Its city (a Montreal borough, 45.6 N) has no far row: the far row's look needs a city above 48 N.
+   - New one-line texts under 1,700 px at 35 px in French and Spanish: `node <wt>/artifacts/84f-tools/measure.mjs <wt> <input.json>` (`prayer.alertAllHint`, `prayer.calcHint` with the longest method, a moved prayer's line with ` · ` and `prayer.alertOff`, and the five times in one line).
+   - Then mutants (list first), the whole `pnpm test`, `pnpm build:tv`, `pnpm verify:engines --self-test`, the architecture note, the PR once #53 is merged.
+3. Then 96u: a PIN for adult profiles (F2), `docs/design/ux-pass.md`, grep `### F2`.
 
-## Choices made in 96s that the spec left open
-- Backup's main switch steps with LEFT/RIGHT as its spec recommends, and "Off" still asks its question. "Usage reports", "Remind me", "Clean channel names" and the locked groups stay OK-only, with no chevrons.
-- With the pointer in use the back chevron is hidden, because a click is OK and OK only goes forward.
-- The tip "Let your phone help" is marked as known, not shown, when the remote closes back onto "Family helpers".
-- A read of the helpers that fails empties the page (its failure line, nothing to press), also when an earlier read had shown phones.
+## Sizes (Tizen, at 96s; 96t not built yet)
+- main.js 489.2 of 500 KB. **settings.js 190.2 of 200 KB**; 96t was estimated at 2 KB. If it passes about 195 KB, plan a split (a lazy file for one page, as search.js in 96r0) before 96u.
+- The query worker 149.7 of 150 KB.
 
 ## Omar's press-these-keys (still to give him)
-- (96o) `git -C <wt> show 99546983:HANDOVER.md`, section "Omar's press-these-keys".
-- (96p) `git -C <wt> show a4b57a11:HANDOVER.md`, the same section.
-- (96q1, 96q2) `git -C <wt> show 3bb0b517:HANDOVER.md`, the same section.
-- (96r0, 96r1) `git -C <wt> show f13003bb:HANDOVER.md`, the same section.
-- (96r2) `git -C <wt> show 11f2dd24:HANDOVER.md`, the same section.
+- **(96t, once built)** `pnpm dev`, Settings › "Prayer times":
+  1. With no city: OK on the city's row with `?country=SA` lists Saudi cities before anything is typed; DOWN and OK pick one.
+  2. "Alert for all prayers": RIGHT to Notice, and each prayer's line ends with "Notice". Change one prayer alone: the row says "Mixed".
+  3. "Calculation": RIGHT on the method moves the times in the line above.
+- **(96s)** `git -C <wt> show d3ce0fdd:HANDOVER.md`, section "Omar's press-these-keys"; it also lists where 96o to 96r2's are.
+
+## The 3 riskiest changes in PR #53
+- LEFT and RIGHT on Parental's and Backup's switches now change them (before, only OK did). The PIN and the "Off" question still come first.
+- "Open the guide" closes Settings (and Home) by the Guide key's own way.
+- The phone pages' two strings change on lablo.net at the merge. A TV on an older build still says "Trusted phones" until it updates.
 
 ## Checks for Omar (TV)
 - W1 and W9 on both TVs: a catch-up channel's live timeline (OK/LEFT/RIGHT, the key strip above the bar), and "behind live"/"Go live" at the live end in Arabic.
@@ -42,8 +45,5 @@ You are the next leg of relay run `iptv-20261101-214120`.
 - UX pass questions 1-9 are open (§2); legs build option (a), and L6 follows its default (the prayer tile only on Arabic or Gulf TVs).
 - `PaymentStart` rows; counsel lines; Samsung refunds; Paymentwall's `PAID_AMOUNT`; CI's 53 test rows; `ADMIN_SEAL_KEYS`; 94a's setup (his first sign-in on joudy.lablo.net).
 - `LABLO_ALERT_NTFY_URL`: whether the admin Vercel project has it was not checked.
-- Native reviews (step 46) in ar/fr/es: leg 607's list, `search.recent`, `search.recentClear`, `home.more`, `home.moreFollow`, `home.morePrayer`, `home.morePhone`, `home.moreViewers`, `home.moreHide`, `home.comingLine`, `details.follow`, `details.following`, French `details.watch` ("Voir la chaîne"), `settings.helpHint`, `help.down`, `help.up`, five Help topics (`features`, `phone`, `family`, `prayer`, `licence` in `i18n/help-{ar,fr,es}.ts`) with the last line of `play` and the title and line of `codes`, `help.openSources`, `help.sendReport`, `player.help`, the third line of Help's `support`, and `connection.verdict.app`, `.test`, `.ok`. **96s adds:** `settings.helpers` and its hint (French "Aide des proches", Arabic «مساعدو العائلة»), the hints of follows, remote, connection, prayer, licence, viewerList and groups, `helpers.none`, `helpers.failedRead`, `helpers.openRemote`, `reminders.openGuide`, `groups.intro`, `viewers.intro`, `remote.what`.
+- Native reviews (step 46) in ar/fr/es: the list in `git -C <wt> show 10a1c3b7:HANDOVER.md` ("Native reviews"), leg 620's rewordings (French `helpers.openRemote` and `groups.intro`, Spanish `groups.intro` and `viewers.intro`), and 96t's eight new keys (`prayer.calc`, `calcHint`, `alert.mixed`, `alertOff`, `alertAll`, `alertAllHint`, `hijriAdjust.none`, `enabledHint.noCity`).
 - At the first paid sale: Vercel Pro, Workers Paid, Neon Launch. Legs are capped at 700.
-
-## Sizes
-- At 96r: main.js 489.1 of 500 KB and settings.js 187.2 of 200 KB (Tizen); the query worker 149.7 of 150 KB. 96s was not built, so its sizes are unknown.

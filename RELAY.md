@@ -1224,7 +1224,7 @@ Decisions 1 and 2 apply from leg 481 on. Decision 3 applies once 95b is merged.
   - [x] 96p. **Home's buttons, search results, recent searches** Done; details: [docs/relay-archive/step-96-finished-parts.md](docs/relay-archive/step-96-finished-parts.md).
   - [x] 96q. **Home's "Get more from Lablo" and "Follow" on a programme** Done; details: [docs/relay-archive/step-96-finished-parts.md](docs/relay-archive/step-96-finished-parts.md).
   - [x] 96r. **Help as "how do I…", Help that does the step** Done; details: [docs/relay-archive/step-96-finished-parts.md](docs/relay-archive/step-96-finished-parts.md).
-  - [ ] 96s. **Settings hints, value cues, empty pages** (G2, G3, G4). The phone's catalogs change: lablo.net deploys on merge.
+  - [x] 96s. **Settings hints, value cues, empty pages** (G2, G3, G4). The phone's catalogs change: lablo.net deploys on merge. **Done:** PR #53 merged 2026-12-15 (`eff3d16c`); live check in leg 622: the repo private, Vercel green, `/v1/health` 200, lablo.net/h's scripts say "Settings › Family helpers" twice and "Trusted phones" nowhere.
     - **Built in leg 618 (2026-12-15), not committed** (PR #52 was still open; a copy is `<rd>/96s.patch`). Typecheck and lint green, the settings and lazy unit tests green (54 files); the new behaviour has no tests of its own yet.
       - **G2, words:** the nine hints, `viewers.intro`, `remote.what` (E8) in en/ar/fr/es. "Trusted phones" is "Family helpers" / «مساعدو العائلة» / "Aide des proches" / "Ayudantes de la familia" on the TV and in the phone's `remote.helperFull` and `helper.tvs.forgetBody`. French keeps "téléphone de confiance" for a phone itself. The listing's and home page's "a family member's trusted phone" wait for 96z (K2).
       - **G3, chevrons:** `settings/stepped-value.tsx` (`steppedValue`), `valueEnds`/`endsOf`/`switchEnds`/`stepOf` in `player-settings.ts`, `prayerValueEnds`/`timeValueEnds` in `prayer-page.ts`, CSS `.settings__choice`/`.settings__step`. LEFT/RIGHT now step Parental's "Lock adult groups" (`press` in `parental-page.ts`: the PIN asked as for OK) and Backup's two switches (`backup-state.ts`: "Off" asks its question as OK does). With the pointer in use the back chevron hides and the other never dims (a click is OK, which only goes on).
@@ -1241,6 +1241,17 @@ Decisions 1 and 2 apply from leg 481 on. Decision 3 applies once 95b is merged.
       - **Mutants 52 of 52 killed** (`<rd>/mutants-96s.py`), each by its named test or one of the same rule. One survived first: the test for the TV's own picture modes used "Stretch", last in every list; it uses "Zoom" now. Two tests added for the next opening of both empty pages.
       - Typecheck, lint, the whole `pnpm test` (621 files), `test:web` (32), `build:tv`, `build:web` green. **Sizes (Tizen):** main.js 489.2 of 500 KB; **settings.js 190.2 of 200 KB (+3.0)**: 96t adds about 2 KB, so look at the size before 96u and after.
   - [ ] 96t. **A simpler Prayer times page** (G5).
+    - **Built in leg 621 (2026-12-15), not committed** (PR #53 was still in CI; `<rd>/96t.patch` is the whole of it, tests included). Done: the rows' new order with "Alert for all prayers" and "Calculation" (its own screen, `prayer-calc`), each prayer's line ending with its alert, the far-north rule by latitude, "No change", the no-city line, the city picker's suggestions, four languages; their unit tests, typecheck and lint green; `hijri`, `prayer-alerts` and `prayer-off` e2e moved to the new rows and green (7 of 7).
+    - **Decided while building:**
+      - From "Mixed", LEFT gives Off, OK and RIGHT give Notice (`nextValue` alone would have given Off for all three, so one OK would have wiped the alerts). Each prayer keeps its own pause or mute length.
+      - The far-north row also shows below 48 degrees while a rule is stored: core applies a stored rule at every latitude, so hiding it would leave times moved by a setting nobody can see.
+      - "Calculation"'s page says the five prayers' times above its rows (not in the spec): the method's effect was visible on the old page.
+      - A Saudi TV's suggestions start with Jeddah, then Riyadh: that is the book's population order (the spec expected Riyadh first).
+    - **Finished in leg 622 (2026-12-15):**
+      - e2e: `prayer-settings.spec.ts` moved to the new rows, with "Alert for all prayers" (the five lines, "Mixed", one write), "Calculation"'s page and its times, and a second test on a Saudi TV (eight cities suggested, the first picked; Oslo's far-north rule, kept on show for Makkah); the text-fit walk with the new page, the longest method and a prayer's longest line (12 of 12; every new string fits one line at Larger text in four languages).
+      - **Mutants 48 of 48 killed** (`<rd>/mutants-96t.py`), each by its named test.
+      - Lint, typecheck, the whole `pnpm test` (621 files), `build:tv` green. **Sizes (Tizen):** main.js 489.3 of 500 KB; **settings.js 192.3 of 200 KB (+2.1)**; cities.js 114.3; the query worker 149.7 of 150 KB (unchanged: **96u's `startAs` needs room there first**).
+      - docs/architecture.md, "Built in step 96t".
   - [ ] 96u. **A PIN for adult profiles** (F2).
   - [ ] 96v. **A kids profile in one flow, "+ Add" on Who's watching** (F1, F4).
   - [ ] 96w. **Who's watching introduced once, and avatars** (F5, F6). Avatars drawn in code (original shapes and initials), no outside artwork.
@@ -1295,3 +1306,6 @@ Decisions 1 and 2 apply from leg 481 on. Decision 3 applies once 95b is merged.
 | 618 | 2026-12-15 | 96s | partial: G2, G3 and G4 built, their tests, e2e and mutants left; not committed while PR #52 waits for CI (`<rd>/96s.patch`) | not committed |
 | 619 | 2026-12-15 | 96r3, 96s | partial: PR #52's first CI failed on a file order that differs on Linux (`en-licence.test.ts`), fixed and armed again; 96s's unit tests and two of its e2e specs written and green, the rest of its e2e, mutants and checks left (`<rd>/96s.patch`) | `df899e79`, 96s not committed |
 | 620 | 2026-12-15 | 96r, 96s | PR #52 merged and checked live (96r done); 96s finished: three strings cut at Larger text shortened, its e2e, 52 mutants, builds and engines green, its PR opened; the plan archived (391 to 232 KB) | `2a219732`, `52f15017` |
+| 621 | 2026-12-15 | 96t | partial: the simpler Prayer times page built with its unit tests and three of its e2e specs green; the rest of its e2e, mutants, builds and the PR left (`<rd>/96t.patch`); PR #53 still in CI | 96t not committed |
+| 622 | 2026-12-15 | 96s | PR #53 merged and checked live | `eff3d16c` |
+| 622 | 2026-12-15 | 96t | finished: its e2e, 48 mutants, builds and engines; its PR opened | `441647ae` |

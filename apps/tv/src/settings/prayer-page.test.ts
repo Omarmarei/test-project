@@ -1,25 +1,32 @@
 import { signal } from '@preact/signals';
 import type { Intent } from '@lablo/platform-api';
 import type { HijriDoc, PrayerDoc } from '@lablo/data/client';
-import { PRAYER_ALERT_MINUTES, PRAYER_METHOD_NAMES } from '@lablo/data/client';
+import { ALERTED_PRAYERS, PRAYER_ALERT_MINUTES, PRAYER_METHOD_NAMES } from '@lablo/data/client';
 import { createNavigator } from '@lablo/ui';
 import { describe, expect, it } from 'vitest';
 import type { CityChoice } from '../cities/city-picker';
 import { prayerDayTimes } from '../prayer/day-times';
+import type { PrayerPageRow } from './prayer-page';
 import {
   ALERT_CHOICES,
+  CALC_ROWS,
   FAR_CHOICES,
+  FAR_NORTH_LAT,
   HIJRI_ADJUST_CHOICES,
   HIJRI_SHOW_CHOICES,
   MOVE_CHOICES,
+  NEAR_CALC_ROWS,
   NO_CITY_ROWS,
   OFF_ROWS,
+  PRAYER_CALC_SCREEN,
   PRAYER_REMOVE_SCREEN,
   PRAYER_ROWS,
   PRAYER_SCREEN,
   PRAYER_TIME_SCREEN,
   SCHOOL_CHOICES,
   SWITCH_CHOICES,
+  alertOfAll,
+  calcRowsOf,
   createPrayerPage,
   prayerTimeRows,
   prayerValueEnds,
@@ -44,6 +51,10 @@ const MAKKAH: CityChoice = {
 const DUBAI: CityChoice = {
   city: { id: 292223, label: { en: 'Dubai, United Arab Emirates', ar: 'دبي، الإمارات' }, country: 'AE', latitude: 25.08, longitude: 55.31 },
   method: 'dubai',
+};
+const OSLO: CityChoice = {
+  city: { id: 3143244, label: { en: 'Oslo, Norway', ar: 'أوسلو، النرويج' }, country: 'NO', latitude: 59.91, longitude: 10.75 },
+  method: 'mwl',
 };
 
 function setup(start: PrayerDoc | null = null, startHijri: HijriDoc = {}, startEnabled = true) {
@@ -93,19 +104,27 @@ function setup(start: PrayerDoc | null = null, startHijri: HijriDoc = {}, startE
   const press = (...keys: Intent[]): void => {
     for (const key of keys) nav.handle(key);
   };
+  /** DOWN from the page's city to `row` (with a city: its rows' order is pinned below). */
+  const to = (row: PrayerPageRow): void => {
+    for (let i = 1; i < PRAYER_ROWS.indexOf(row); i += 1) nav.handle('DOWN');
+  };
+  /** The top screen's rows. */
+  const count = (): number => (nav.top.zone('rows') as { count: number }).count;
   /** The picker answers: it closes first, as the real one does. */
   const answer = (choice: CityChoice | null): void => {
     nav.pop();
     picks[picks.length - 1]!(choice);
   };
-  return { nav, page, settings, sets, hijri, hijriSets, enabled, enabledSets, picks, at, press, answer, setNow: (ms: number) => (now = ms) };
+  return { nav, page, settings, sets, hijri, hijriSets, enabled, enabledSets, picks, at, press, to, count, answer, setNow: (ms: number) => (now = ms) };
 }
 
 const chosen = (choice: CityChoice, more: Partial<PrayerDoc> = {}): PrayerDoc => ({ city: choice.city, method: choice.method, ...more });
 
 describe('the rows', () => {
-  it('are the switch, the city, the method, Asr, the far-north rule, the six times, the Hijri date and its adjust, the countdown and the removal', () => {
-    expect(PRAYER_ROWS).toEqual(['enabled', 'city', 'method', 'school', 'far', 'fajr', 'sunrise', 'dhuhr', 'asr', 'maghrib', 'isha', 'hijri', 'hijriAdjust', 'countdown', 'remove']);
+  it("are the switch, the city, every prayer's alert, the six times, the calculation, the Hijri date and its adjust, the countdown and the removal (step 96t)", () => {
+    expect(PRAYER_ROWS).toEqual(['enabled', 'city', 'alertAll', 'fajr', 'sunrise', 'dhuhr', 'asr', 'maghrib', 'isha', 'calc', 'hijri', 'hijriAdjust', 'countdown', 'remove']);
+    expect(CALC_ROWS).toEqual(['method', 'school', 'far']);
+    expect(NEAR_CALC_ROWS).toEqual(['method', 'school']);
     // With no city (step 69f2): the switch (step 69h), the city's row and the Hijri date's two.
     expect(NO_CITY_ROWS).toEqual(['enabled', 'city', 'hijri', 'hijriAdjust']);
     // Off (step 69h): the switch alone.
@@ -156,7 +175,7 @@ describe('Settings › "Prayer times" (RELAY step 69e1)', () => {
     t.answer(MAKKAH);
     expect(t.sets).toEqual([chosen(MAKKAH)]);
     expect(t.page.rows.value).toEqual(PRAYER_ROWS);
-    expect((t.nav.top.zone('rows') as { count: number }).count).toBe(15);
+    expect(t.count()).toBe(14);
     expect(t.at()).toBe(`${PRAYER_SCREEN} · rows 1`);
     t.press('DOWN', 'DOWN');
     expect(t.at()).toBe(`${PRAYER_SCREEN} · rows 3`);
@@ -201,7 +220,8 @@ describe('Settings › "Prayer times" (RELAY step 69e1)', () => {
   it('goes round the methods on OK, and steps towards the reading end on LEFT and RIGHT, stopping at the ends', () => {
     const t = setup(chosen(MAKKAH));
     t.page.open();
-    t.press('DOWN', 'OK');
+    t.to('calc');
+    t.press('OK', 'OK');
     expect(t.sets.map((s) => s!.method)).toEqual(['mwl']);
     t.press('RIGHT', 'RIGHT');
     expect(t.sets.map((s) => s!.method)).toEqual(['mwl', 'isna', 'egypt']);
@@ -220,9 +240,10 @@ describe('Settings › "Prayer times" (RELAY step 69e1)', () => {
   });
 
   it('switches Asr and the far-north rule, storing the defaults as no field', () => {
-    const t = setup(chosen(MAKKAH));
+    const t = setup(chosen(OSLO));
     t.page.open();
-    t.press('DOWN', 'DOWN', 'OK');
+    t.to('calc');
+    t.press('OK', 'DOWN', 'OK');
     expect(t.settings.value!.asr).toBe('hanafi');
     t.press('OK');
     expect(t.settings.value!.asr).toBeUndefined();
@@ -293,19 +314,19 @@ describe('a prayer’s page', () => {
   it('opens on OK on a time, with its two rows, and Back returns to that time', () => {
     const t = setup(chosen(MAKKAH));
     t.page.open();
-    for (let i = 0; i < 6; i += 1) t.press('DOWN');
+    t.to('dhuhr');
     t.press('OK');
     expect(t.page.prayer.value).toBe('dhuhr');
     expect(t.at()).toBe(`${PRAYER_TIME_SCREEN} · rows 0`);
     expect((t.nav.top.zone('rows') as { count: number }).count).toBe(2);
     t.press('BACK');
-    expect(t.at()).toBe(`${PRAYER_SCREEN} · rows 7`);
+    expect(t.at()).toBe(`${PRAYER_SCREEN} · rows 5`);
   });
 
   it('moves the time a minute with LEFT and RIGHT, towards the reading end, up to 30 either way', () => {
     const t = setup(chosen(MAKKAH));
     t.page.open();
-    for (let i = 0; i < 4; i += 1) t.press('DOWN');
+    t.to('fajr');
     t.press('OK');
     expect(t.page.prayer.value).toBe('fajr');
     t.press('RIGHT', 'RIGHT');
@@ -329,7 +350,7 @@ describe('a prayer’s page', () => {
   it('keeps the other prayers’ minutes, and wraps from 30 later to 30 earlier on OK', () => {
     const t = setup(chosen(MAKKAH, { adjust: { isha: 30, fajr: 4 } }));
     t.page.open();
-    for (let i = 0; i < 9; i += 1) t.press('DOWN');
+    t.to('isha');
     t.press('OK');
     expect(t.page.prayer.value).toBe('isha');
     t.press('OK');
@@ -339,10 +360,159 @@ describe('a prayer’s page', () => {
   it('opens for sunrise too', () => {
     const t = setup(chosen(MAKKAH));
     t.page.open();
-    for (let i = 0; i < 5; i += 1) t.press('DOWN');
+    t.to('sunrise');
     t.press('OK', 'RIGHT');
     expect(t.page.prayer.value).toBe('sunrise');
     expect(t.settings.value!.adjust).toEqual({ sunrise: 1 });
+  });
+});
+
+describe('"Alert for all prayers" (RELAY step 96t, ux-pass G5)', () => {
+  type Alerts = NonNullable<PrayerDoc['alerts']>;
+  const all = (alert: Alerts['fajr']): Alerts => ({ fajr: alert!, dhuhr: alert!, asr: alert!, maghrib: alert!, isha: alert! });
+
+  /** Settings at Makkah with `alerts`, the page open on the row. */
+  function onAll(alerts?: Alerts) {
+    const t = setup(chosen(MAKKAH, alerts === undefined ? {} : { alerts }));
+    t.page.open();
+    t.to('alertAll');
+    expect(t.at()).toBe(`${PRAYER_SCREEN} · rows 2`);
+    return t;
+  }
+
+  it('is the one alert the five prayers have, or "mixed"', () => {
+    expect(ALERTED_PRAYERS).toEqual(['fajr', 'dhuhr', 'asr', 'maghrib', 'isha']);
+    expect(alertOfAll(chosen(MAKKAH))).toBe('off');
+    expect(alertOfAll(chosen(MAKKAH, { alerts: all({ kind: 'pause' }) }))).toBe('pause');
+    // Different lengths are still one alert.
+    expect(alertOfAll(chosen(MAKKAH, { alerts: { ...all({ kind: 'mute' }), isha: { kind: 'mute', minutes: 30 } } }))).toBe('mute');
+    // One prayer without it, the first or the last, or one with another.
+    const { fajr: _fajr, ...noFajr } = all({ kind: 'notice' });
+    const { isha: _isha, ...noIsha } = all({ kind: 'notice' });
+    expect(alertOfAll(chosen(MAKKAH, { alerts: noFajr }))).toBe('mixed');
+    expect(alertOfAll(chosen(MAKKAH, { alerts: noIsha }))).toBe('mixed');
+    expect(alertOfAll(chosen(MAKKAH, { alerts: { ...all({ kind: 'notice' }), asr: { kind: 'mute' } } }))).toBe('mixed');
+  });
+
+  it('gives the five prayers the alert in one write each step, and takes them all out at Off', () => {
+    const t = onAll();
+    t.press('RIGHT');
+    expect(t.sets).toEqual([chosen(MAKKAH, { alerts: all({ kind: 'notice' }) })]);
+    t.press('RIGHT');
+    expect(t.sets[1]).toEqual(chosen(MAKKAH, { alerts: all({ kind: 'pause' }) }));
+    t.press('RIGHT');
+    expect(t.sets[2]).toEqual(chosen(MAKKAH, { alerts: all({ kind: 'mute' }) }));
+    t.press('RIGHT');
+    expect(t.sets.length).toBe(3);
+    t.press('OK');
+    expect(t.sets[3]).toEqual(chosen(MAKKAH));
+    expect('alerts' in t.sets[3]!).toBe(false);
+    t.press('LEFT');
+    expect(t.sets.length).toBe(4);
+    t.nav.setDir('rtl');
+    t.press('LEFT');
+    expect(t.sets[4]).toEqual(chosen(MAKKAH, { alerts: all({ kind: 'notice' }) }));
+    expect(t.sets.length).toBe(5);
+    expect(t.at()).toBe(`${PRAYER_SCREEN} · rows 2`);
+  });
+
+  it("keeps each prayer's own length from a pause to a mute, and the moved minutes", () => {
+    const t = setup(chosen(MAKKAH, { adjust: { asr: 4 }, alerts: { ...all({ kind: 'pause' }), isha: { kind: 'pause', minutes: 30 } } }));
+    t.page.open();
+    t.to('alertAll');
+    t.press('RIGHT');
+    expect(t.sets).toEqual([chosen(MAKKAH, { adjust: { asr: 4 }, alerts: { ...all({ kind: 'mute' }), isha: { kind: 'mute', minutes: 30 } } })]);
+  });
+
+  it('sets all five from "mixed", which it never writes: LEFT to Off, RIGHT and OK to Notice', () => {
+    const mixed: Alerts = { fajr: { kind: 'mute', minutes: 5 }, isha: { kind: 'notice' } };
+    const left = onAll(mixed);
+    left.press('LEFT');
+    expect(left.sets).toEqual([chosen(MAKKAH)]);
+    for (const key of ['RIGHT', 'OK'] as const) {
+      const t = onAll(mixed);
+      t.press(key);
+      expect(t.sets).toEqual([chosen(MAKKAH, { alerts: all({ kind: 'notice' }) })]);
+    }
+    // In Arabic, RIGHT is towards the reading start: Off.
+    const ar = onAll(mixed);
+    ar.nav.setDir('rtl');
+    ar.press('RIGHT');
+    expect(ar.sets).toEqual([chosen(MAKKAH)]);
+  });
+});
+
+describe('"Calculation" (RELAY step 96t, ux-pass G5)', () => {
+  const city = (latitude: number): PrayerDoc => ({ ...chosen(MAKKAH), city: { ...MAKKAH.city, latitude } });
+
+  it('has the far-north rule only from 48 degrees of the equator, or while one is stored', () => {
+    expect(FAR_NORTH_LAT).toBe(48);
+    // Riyadh, Dubai; Oslo; the parallel itself and just under it; the far south.
+    expect(calcRowsOf(city(24.69))).toBe(NEAR_CALC_ROWS);
+    expect(calcRowsOf(chosen(DUBAI))).toBe(NEAR_CALC_ROWS);
+    expect(calcRowsOf(chosen(OSLO))).toBe(CALC_ROWS);
+    expect(calcRowsOf(city(48))).toBe(CALC_ROWS);
+    expect(calcRowsOf(city(47.99))).toBe(NEAR_CALC_ROWS);
+    expect(calcRowsOf(city(-54.81))).toBe(CALC_ROWS);
+    expect(calcRowsOf(city(-33.87))).toBe(NEAR_CALC_ROWS);
+    // A stored rule moves the times at any latitude: it must stay in reach.
+    expect(calcRowsOf(chosen(MAKKAH, { highLatitude: 'seventh' }))).toBe(CALC_ROWS);
+    expect(calcRowsOf(null)).toBe(NEAR_CALC_ROWS);
+  });
+
+  it('opens on OK on its row over the page, with its rows, and Back returns to the row', () => {
+    const t = setup(chosen(MAKKAH));
+    t.page.open();
+    t.to('calc');
+    expect(t.at()).toBe(`${PRAYER_SCREEN} · rows 9`);
+    t.press('LEFT', 'RIGHT');
+    expect(t.at()).toBe(`${PRAYER_SCREEN} · rows 9`);
+    t.press('OK');
+    expect(t.at()).toBe(`${PRAYER_CALC_SCREEN} · rows 0`);
+    expect(t.page.calcRows.value).toEqual(['method', 'school']);
+    expect(t.count()).toBe(2);
+    // The page under it keeps its own screen.
+    expect(t.page.screen.value!.id).toBe(PRAYER_SCREEN);
+    t.press('DOWN', 'DOWN');
+    expect(t.at()).toBe(`${PRAYER_CALC_SCREEN} · rows 1`);
+    t.press('BACK');
+    expect(t.at()).toBe(`${PRAYER_SCREEN} · rows 9`);
+    expect(t.sets).toEqual([]);
+    t.press('BACK');
+    expect(t.at()).toBe(`settings · items ${ROW}`);
+  });
+
+  it('has the third row for Oslo', () => {
+    const t = setup(chosen(OSLO));
+    t.page.open();
+    t.to('calc');
+    t.press('OK');
+    expect(t.count()).toBe(3);
+    t.press('DOWN', 'DOWN');
+    expect(t.at()).toBe(`${PRAYER_CALC_SCREEN} · rows 2`);
+  });
+
+  it('keeps the far-north row under the focus as its stored rule goes; the next opening leaves it out', () => {
+    const t = setup(chosen(MAKKAH, { highLatitude: 'seventh' }));
+    t.page.open();
+    t.to('calc');
+    t.press('OK', 'DOWN', 'DOWN', 'LEFT');
+    expect(t.sets).toEqual([chosen(MAKKAH)]);
+    expect(t.page.calcRows.value).toEqual(CALC_ROWS);
+    expect(t.at()).toBe(`${PRAYER_CALC_SCREEN} · rows 2`);
+    t.press('RIGHT');
+    expect(t.sets[1]).toEqual(chosen(MAKKAH, { highLatitude: 'seventh' }));
+    t.press('LEFT', 'BACK', 'OK');
+    expect(t.page.calcRows.value).toEqual(NEAR_CALC_ROWS);
+    expect(t.count()).toBe(2);
+  });
+
+  it("moves today's times with the method", () => {
+    const t = setup(chosen(MAKKAH));
+    t.page.open();
+    t.to('calc');
+    t.press('OK', 'RIGHT');
+    expect(t.page.times.value).toEqual(prayerDayTimes(chosen(MAKKAH, { method: 'mwl' }), { year: 2026, month: 11, day: 30 }, 0));
   });
 });
 
@@ -352,23 +522,22 @@ describe('dispose', () => {
     t.page.open();
     t.page.dispose();
     t.settings.value = null;
-    expect((t.nav.top.zone('rows') as { count: number }).count).toBe(15);
+    expect(t.count()).toBe(14);
   });
 });
 
 describe('a prayer’s alert (RELAY step 69e2a)', () => {
-  /** Settings at Makkah with `more`, the page open `row` rows below the city's (4 Fajr … 9 Isha), its page opened. */
-  function onPrayer(row: number, more: Partial<PrayerDoc> = {}) {
+  /** Settings at Makkah with `more`, the page open on `row`, its page opened. */
+  function onPrayer(row: PrayerPageRow, more: Partial<PrayerDoc> = {}) {
     const t = setup(chosen(MAKKAH, more));
     t.page.open();
-    for (let i = 0; i < row; i += 1) t.press('DOWN');
+    t.to(row);
     t.press('OK');
-    const count = (): number => (t.nav.top.zone('rows') as { count: number }).count;
-    return { ...t, count };
+    return t;
   }
 
   it('steps through Off, Notice, Pause and Mute on the alert’s row, towards the reading end, stopping at the ends', () => {
-    const t = onPrayer(9);
+    const t = onPrayer('isha');
     expect(t.page.prayer.value).toBe('isha');
     t.press('DOWN');
     expect(t.at()).toBe(`${PRAYER_TIME_SCREEN} · rows 1`);
@@ -389,7 +558,7 @@ describe('a prayer’s alert (RELAY step 69e2a)', () => {
   });
 
   it('goes round the alerts on OK, keeping the other prayers’ alerts and the minutes', () => {
-    const t = onPrayer(6, { adjust: { dhuhr: 2 }, alerts: { fajr: { kind: 'mute', minutes: 5 } } });
+    const t = onPrayer('dhuhr', { adjust: { dhuhr: 2 }, alerts: { fajr: { kind: 'mute', minutes: 5 } } });
     expect(t.page.prayer.value).toBe('dhuhr');
     t.press('DOWN');
     const seen: unknown[] = [];
@@ -402,7 +571,7 @@ describe('a prayer’s alert (RELAY step 69e2a)', () => {
   });
 
   it('shows "For" only for a pause or a mute: the zone follows', () => {
-    const t = onPrayer(7);
+    const t = onPrayer('asr');
     expect(t.page.prayer.value).toBe('asr');
     expect(t.page.timeRows.value).toEqual(['move', 'alert']);
     expect(t.count()).toBe(2);
@@ -419,7 +588,7 @@ describe('a prayer’s alert (RELAY step 69e2a)', () => {
   });
 
   it('steps the length from 5 to 30 minutes on "For", storing 10 as none, and keeps it from a pause to a mute', () => {
-    const t = onPrayer(8, { alerts: { maghrib: { kind: 'pause' } } });
+    const t = onPrayer('maghrib', { alerts: { maghrib: { kind: 'pause' } } });
     expect(t.page.prayer.value).toBe('maghrib');
     t.press('DOWN', 'DOWN');
     t.press('RIGHT');
@@ -451,7 +620,7 @@ describe('a prayer’s alert (RELAY step 69e2a)', () => {
   });
 
   it('gives Sunrise no alert: its page keeps its one row', () => {
-    const t = onPrayer(5);
+    const t = onPrayer('sunrise');
     expect(t.page.prayer.value).toBe('sunrise');
     expect(t.count()).toBe(1);
     t.press('DOWN', 'RIGHT');
@@ -460,7 +629,7 @@ describe('a prayer’s alert (RELAY step 69e2a)', () => {
   });
 
   it('follows the store while a prayer’s page is open, and stops after Back', () => {
-    const t = onPrayer(4);
+    const t = onPrayer('fajr');
     t.settings.value = chosen(MAKKAH, { alerts: { fajr: { kind: 'mute' } } });
     expect(t.count()).toBe(3);
     const fajr = t.nav.top;
@@ -471,17 +640,17 @@ describe('a prayer’s alert (RELAY step 69e2a)', () => {
       update(spec);
     };
     t.press('BACK');
-    expect(t.at()).toBe(`${PRAYER_SCREEN} · rows 5`);
+    expect(t.at()).toBe(`${PRAYER_SCREEN} · rows 3`);
     const top = t.nav.top;
     t.settings.value = chosen(MAKKAH);
     expect(t.nav.top).toBe(top);
-    expect((top.zone('rows') as { count: number }).count).toBe(15);
+    expect((top.zone('rows') as { count: number }).count).toBe(14);
     // The closed page's screen hears no more.
     expect(updates).toEqual([]);
   });
 
   it('stops following the store at dispose, a prayer’s page open', () => {
-    const t = onPrayer(4, { alerts: { fajr: { kind: 'mute' } } });
+    const t = onPrayer('fajr', { alerts: { fajr: { kind: 'mute' } } });
     const fajr = t.nav.top;
     const updates: number[] = [];
     const update = fajr.update.bind(fajr);
@@ -552,8 +721,8 @@ describe('the Hijri date’s rows (RELAY step 69f2)', () => {
     expect((t.page.times.value!.isha - t.page.times.value!.maghrib) / 60_000).toBe(90);
     expect(t.page.computed.value).toEqual(prayerDayTimes(chosen(MAKKAH), day, -1, false));
     expect(t.page.hijriDate.value).toEqual({ year: 1448, month: 8, day: 30 });
-    for (let i = 0; i < 11; i += 1) t.press('DOWN');
-    expect(t.at()).toBe(`${PRAYER_SCREEN} · rows 12`);
+    t.to('hijriAdjust');
+    expect(t.at()).toBe(`${PRAYER_SCREEN} · rows 11`);
     t.press('RIGHT');
     expect(t.hijriSets).toEqual([{}]);
     expect((t.page.times.value!.isha - t.page.times.value!.maghrib) / 60_000).toBe(120);
@@ -613,7 +782,7 @@ describe('the prayer feature’s switch (RELAY step 69h)', () => {
     t.press('RIGHT');
     expect(t.enabledSets[1]).toBe(true);
     expect(t.page.rows.value).toEqual(PRAYER_ROWS);
-    expect((t.nav.top.zone('rows') as { count: number }).count).toBe(15);
+    expect(t.count()).toBe(14);
     expect(t.at()).toBe(`${PRAYER_SCREEN} · rows 0`);
     t.press('RIGHT');
     expect(t.enabledSets.length).toBe(2);
@@ -644,7 +813,7 @@ describe('the prayer feature’s switch (RELAY step 69h)', () => {
     expect((t.nav.top.zone('rows') as { count: number }).count).toBe(1);
     expect(t.at()).toBe(`${PRAYER_SCREEN} · rows 0`);
     t.enabled.value = true;
-    expect((t.nav.top.zone('rows') as { count: number }).count).toBe(15);
+    expect(t.count()).toBe(14);
   });
 
   it('has no city, Hijri or time rows to act on while off: OK and LEFT/RIGHT touch only the switch', () => {
@@ -657,16 +826,11 @@ describe('the prayer feature’s switch (RELAY step 69h)', () => {
 });
 
 describe('the Ramadan countdown’s row (RELAY step 69h)', () => {
-  /** The countdown's row: 13 rows below the city's (the switch is row 0). */
-  const toCountdown = (t: ReturnType<typeof setup>): void => {
-    for (let i = 0; i < 12; i += 1) t.press('DOWN');
-  };
-
   it('switches the countdown off and on, on stored as no field', () => {
     const t = setup(chosen(MAKKAH));
     t.page.open();
-    toCountdown(t);
-    expect(t.at()).toBe(`${PRAYER_SCREEN} · rows 13`);
+    t.to('countdown');
+    expect(t.at()).toBe(`${PRAYER_SCREEN} · rows 12`);
     t.press('OK');
     expect(t.sets).toEqual([chosen(MAKKAH, { countdown: false })]);
     t.press('LEFT');
@@ -692,17 +856,17 @@ describe('the Ramadan countdown’s row (RELAY step 69h)', () => {
 });
 
 describe('"Remove the city" (RELAY step 69h)', () => {
-  /** The page at Makkah with `more`, the focus on "Remove the city" (14 rows below the city's... the last row). */
+  /** The page at Makkah with `more`, the focus on "Remove the city" (the last row). */
   function onRemove(more: Partial<PrayerDoc> = {}, hijri: HijriDoc = {}) {
     const t = setup(chosen(MAKKAH, more), hijri);
     t.page.open();
-    for (let i = 0; i < 13; i += 1) t.press('DOWN');
+    t.to('remove');
     return t;
   }
 
   it('is the last row, and asks first: OK opens the question with "Cancel" focused', () => {
     const t = onRemove();
-    expect(t.at()).toBe(`${PRAYER_SCREEN} · rows 14`);
+    expect(t.at()).toBe(`${PRAYER_SCREEN} · rows 13`);
     t.press('LEFT', 'RIGHT');
     expect(t.sets).toEqual([]);
     t.press('OK');
@@ -715,10 +879,10 @@ describe('"Remove the city" (RELAY step 69h)', () => {
     const t = onRemove();
     t.press('OK', 'OK');
     expect(t.sets).toEqual([]);
-    expect(t.at()).toBe(`${PRAYER_SCREEN} · rows 14`);
+    expect(t.at()).toBe(`${PRAYER_SCREEN} · rows 13`);
     t.press('OK', 'BACK');
     expect(t.sets).toEqual([]);
-    expect(t.at()).toBe(`${PRAYER_SCREEN} · rows 14`);
+    expect(t.at()).toBe(`${PRAYER_SCREEN} · rows 13`);
   });
 
   it('takes the settings out on "Remove": the city’s row with the focus, the Hijri date and the switch kept', () => {
@@ -768,18 +932,31 @@ describe("a value's ends (RELAY step 96s, ux-pass G3)", () => {
 
   it('are where LEFT or RIGHT changes nothing, on every row they step', () => {
     const counts: Record<string, number> = {};
-    for (const row of ['enabled', 'method', 'school', 'far', 'hijri', 'hijriAdjust', 'countdown'] as const) {
+    for (const row of ['enabled', 'alertAll', 'hijri', 'hijriAdjust', 'countdown'] as const) {
       const t = setup(chosen(MAKKAH));
       t.page.open();
       t.nav.top.focus('rows', PRAYER_ROWS.indexOf(row));
       counts[row] = walkValues(t, () => prayerValueEnds(row, t.settings.value, t.hijri.value, t.enabled.value));
     }
-    expect(counts).toEqual({ enabled: 2, method: PRAYER_METHOD_NAMES.length, school: 2, far: FAR_CHOICES.length, hijri: 2, hijriAdjust: HIJRI_ADJUST_CHOICES.length, countdown: 2 });
+    // "Calculation"'s page (step 96t).
+    for (const row of CALC_ROWS) {
+      const t = setup(chosen(OSLO));
+      t.page.open();
+      t.nav.top.focus('rows', PRAYER_ROWS.indexOf('calc'));
+      t.press('OK');
+      t.nav.top.focus('rows', CALC_ROWS.indexOf(row));
+      counts[row] = walkValues(t, () => prayerValueEnds(row, t.settings.value, t.hijri.value, t.enabled.value));
+    }
+    expect(counts).toEqual({ enabled: 2, alertAll: ALERT_CHOICES.length, method: PRAYER_METHOD_NAMES.length, school: 2, far: FAR_CHOICES.length, hijri: 2, hijriAdjust: HIJRI_ADJUST_CHOICES.length, countdown: 2 });
   });
 
-  it('are none on the rows they step nowhere: the city, a time, the removal; nor on a setting with no city', () => {
+  it('is at neither end while the alerts differ (step 96t): LEFT and RIGHT both change them', () => {
+    expect(prayerValueEnds('alertAll', chosen(MAKKAH, { alerts: { fajr: { kind: 'mute' } } }), {}, true)).toEqual({ first: false, last: false });
+  });
+
+  it('are none on the rows they step nowhere: the city, a time, "Calculation", the removal; nor on a setting with no city', () => {
     const doc = chosen(MAKKAH);
-    for (const row of ['city', 'fajr', 'isha', 'remove'] as const) expect([row, prayerValueEnds(row, doc, {}, true)]).toEqual([row, null]);
+    for (const row of ['city', 'fajr', 'isha', 'calc', 'remove'] as const) expect([row, prayerValueEnds(row, doc, {}, true)]).toEqual([row, null]);
     expect(prayerValueEnds('method', null, {}, true)).toBeNull();
     expect(prayerValueEnds('hijri', null, {}, true)).toEqual({ first: true, last: false });
   });
