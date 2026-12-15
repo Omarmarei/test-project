@@ -231,7 +231,7 @@ for (const platform of ['tizen', 'webos'] as const) {
     expect(errors).toEqual([]);
   });
 
-  test(`the ${platform} bundle starts on onboarding from file://, types into a field by remote keys, loads settings.js on the first open of Settings (step 35e) and switches to Arabic there (step 38d2)`, async ({ page }) => {
+  test(`the ${platform} bundle starts on onboarding from file://, types into a field by remote keys, loads search.js and settings.js on the first open of Search (step 96r0) and Settings (step 35e) and switches to Arabic there (step 38d2)`, async ({ page }) => {
     expect(existsSync(path.join(DIST, platform, 'index.html')), `${DIST} is missing: run pnpm build:tv before pnpm e2e`).toBe(true);
     // A copy of the store build: its settings.js and Settings' English words (step 82c1: en-settings.js) are taken away for a while.
     const copy = test.info().outputPath(platform);
@@ -239,7 +239,9 @@ for (const platform of ['tizen', 'webos'] as const) {
     const index = path.join(copy, 'index.html');
     const settingsJs = path.join(copy, 'settings.js');
     const wordsJs = path.join(copy, 'en-settings.js');
+    const searchJs = path.join(copy, 'search.js');
     renameSync(settingsJs, `${settingsJs}.away`);
+    renameSync(searchJs, `${searchJs}.away`);
     renameSync(wordsJs, `${wordsJs}.away`);
     const errors: string[] = [];
     // The files the page asked for and didn't find, by name.
@@ -299,10 +301,25 @@ for (const platform of ['tizen', 'webos'] as const) {
     await expect(page.getByTestId('onboarding')).toHaveCount(0);
     await expect(page.getByTestId('live')).toHaveAttribute('data-pending', '0', { timeout: 10_000 });
 
-    // Settings (step 35e): main.js loads settings.js by a script tag the first time. Not there: the failure, "Try again" focused.
+    // Search (step 96r0): the header's button loads search.js the first time. Not there: the failure; once it is, "Try again" opens Search on its field.
     const remote = new RemoteDriver(page);
     await remote.go('UP', 'live/header/0');
-    for (let i = 1; i <= 5; i += 1) await remote.go('RIGHT', `live/header/${i}`);
+    for (let i = 1; i <= 4; i += 1) await remote.go('RIGHT', `live/header/${i}`);
+    await remote.go('OK', 'search-loading/retry/0');
+    await expect(page.getByTestId('lazy-loading')).toHaveAttribute('data-phase', 'failed');
+    await expect.poll(() => missed('search.js')).toBe(1);
+    renameSync(`${searchJs}.away`, searchJs);
+    await remote.go('OK', 'search/field/0');
+    await expect(page.getByTestId('search-screen')).toContainText(ENGLISH['search.hint']);
+    await pressBack(page, platform);
+    await remote.expectFocus('live/header/4');
+    await remote.go('OK', 'search/field/0');
+    expect(await page.evaluate(() => document.querySelectorAll('script[src="search.js"]').length)).toBe(0);
+    await pressBack(page, platform);
+    await remote.expectFocus('live/header/4');
+
+    // Settings (step 35e): main.js loads settings.js by a script tag the first time. Not there: the failure, "Try again" focused.
+    await remote.go('RIGHT', 'live/header/5');
     await remote.go('OK', 'lazy-loading/retry/0');
     const loading = page.getByTestId('lazy-loading');
     await expect(loading).toHaveAttribute('data-phase', 'failed');

@@ -10,6 +10,7 @@ import type { Timers } from '../live/live-state';
 import { LIVE } from '../live/live-state';
 import { POSTER_TIERS, PosterLoader } from '../movies/posters';
 import { storedSources } from '../onboarding/engine-loader';
+import { SEARCH_SCREEN } from './search-id';
 
 /**
  * The search screen (RELAY step 28a, architecture.md §1.2 "Built in step 28a"; tiles and the
@@ -49,8 +50,9 @@ import { storedSources } from '../onboarding/engine-loader';
  *   scope    (that button: between the field and the results, only while there is a category)
  */
 
-/** The screen's id on the navigator, and its zones'. */
-export const SEARCH_SCREEN = 'search';
+export { SEARCH_SCREEN };
+
+/** The zones' ids on the screen (`SEARCH_SCREEN`). */
 export const SEARCH_FIELD = 'field';
 export const SEARCH_FILTERS = 'filters';
 /** One kind's grid (a filter other than "All"). "All"'s rows are zones named by their kinds. */
