@@ -162,7 +162,7 @@ describe('bundleIife (Rollup IIFE + Babel chrome 68 + core-js)', () => {
 
   it('injects no polyfills for the ES2019+ APIs nothing can call, and still the ones that are needed', async () => {
     const result = await bundleIife({ input: fixture('collections.ts'), platform: 'webos' });
-    expect((runWithoutModernApis(result.code) as { run(): string }).run()).toBe('n3,n1,n2|3,2|007|7|3');
+    expect((runWithoutModernApis(result.code) as { run(): string }).run()).toBe('6|n3,n1,n2|3,2|007|7|3');
     // Method names the excluded core-js modules define (terser keeps property names), and the
     // error text of the JSON.parse source-text polyfill (`esnext.json.parse` → `es.json.parse`).
     const excluded = ['toBase64', 'setFromHex', 'getOrInsert', 'symmetricDifference', 'isDisjointFrom', 'toSorted', 'transferToFixedLength'];
@@ -171,6 +171,8 @@ describe('bundleIife (Rollup IIFE + Babel chrome 68 + core-js)', () => {
     }
     // Chromium 68 has padStart (57): no polyfill. It lacks Object.fromEntries (73): core-js fills it.
     expect(coreJs(result.modules)).not.toEqual(expect.arrayContaining(['es.string.pad-start']));
+    // A field named `at` or `flags` brings in nothing (step 96u3).
+    for (const name of ['es.array.at', 'es.string.at-alternative', 'es.regexp.flags']) expect(coreJs(result.modules)).not.toContain(name);
     expect(coreJs(result.modules)).toEqual(expect.arrayContaining(['es.object.from-entries']));
   }, 60_000);
 

@@ -173,6 +173,8 @@ export const UNUSED_POLYFILLS: readonly RegExp[] = [
   /^es(next)?\.set\.[a-z-]+\.v2$/, // Set methods: union, intersection… (ES2025)
   /^es(next)?\.(weak-)?map\.get-or-insert/, // Map upsert (ES2026)
   /^es(next)?\.uint8-array\./, // Uint8Array base64 and hex (ES2026)
+  // `.at()` (ES2022): a field named `at` (a time, a place) brought in both, about 2.5 KB per bundle (step 96u3).
+  /^es(next)?\.(array\.at|string\.at(-alternative)?)$/,
   /^es(next)?\.typed-array\.(at|find-last|find-last-index|to-reversed|to-sorted|with)$/, // ES2022-ES2023
   /^es(next)?\.array-buffer\.(detached|transfer|transfer-to-fixed-length)$/, // ES2024
   /^es\.error\.cause$/, // ES2022
@@ -180,6 +182,8 @@ export const UNUSED_POLYFILLS: readonly RegExp[] = [
   // `es.json.parse`. Native JSON.parse is used without a reviver anyway.
   /^es(next)?\.json\.parse$/,
   /^es\.symbol\.description$/, // ES2019, not in lib ES2017
+  // Chromium 49+ has it: core-js only mends newer engines' `d` and `v` flags, and a programme's field named `flags` brought it in.
+  /^es\.regexp\.flags$/,
 ];
 const WORKER_SUFFIX = '?worker';
 const WORKER_PREFIX = '\0lablo-worker:';
