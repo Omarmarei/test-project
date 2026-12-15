@@ -1,21 +1,21 @@
-# Lablo IPTV: relay leg 634 opening prompt (leg 633, 2026-12-15)
+# Lablo IPTV: relay leg 635 opening prompt (leg 634, 2026-12-15)
 Worktree `D:/Claude Code PlayGround/IPTV-relay-20261101-214120`, branch `relay/iptv-20261101-214120`.
 
-## The open PR: #57 (96w, profile pictures and the one-time intro)
-Armed at `21e54aca` with `--min-checks 23` (it changes `.github/actions/ffmpeg-debs`, so that workflow runs too). The repo is public until the watcher merges it. Local docs commits after `21e54aca` are not pushed: push nothing until the notice.
-- **Merged:** `git fetch`, merge `origin/main` into the branch, check `https://lablo.net/v1/health` and the site (96w has no server change), tick 96w in RELAY.md (line 1296) and its row 633, then commit P1 (below).
-- **Failed:** its first run failed only in `media`: the runner's Microsoft package source answered 403. `21e54aca` drops that source, as the Playwright action does. Read the failed job's log; fix or re-run; scan, public, push, arm again with the same flags.
+## State
+- No PR is open. #57 (96w) merged as `f08c5e95`, deploy ok, the repo is private again, and lablo.net's health, `/`, `/h` and `/p` answered 200.
+- The branch has `origin/main` merged in, plus this leg's commits, **not pushed**: `32bba6fe` (96x P1 and P3), `dda42bb5` (P2, its e2e left), `93176a4c` (plan), and this handover. The tree is clean.
+- Green at `93176a4c`: lint, typecheck, the whole `pnpm test` (623 files). Not run since P2: `build:tv`, any TV e2e, `verify:web`, `test:relay`, `load:relay`.
 
-## Uncommitted, on purpose (until #57 merges): 96x's P1, green
-`apps/web/src/phone/{PhonePage.tsx,share.ts,phone.css,catalog.ts,catalog-fr.ts,catalog-es.ts}`, `apps/web/test/phone-share.test.ts`, `apps/web/e2e/phone.spec.ts`, `test/family-helper-words.test.ts`. A copy: `<rd>/96x-p1.patch`. Its unit tests, `build:web` and phone.spec (19) pass; five mutants killed. Commit as `feat(web): the phone's end card names the remote (step 96x, P1)`.
+## Next: finish 96x, in one PR (RELAY.md, "96x. **The phone**", with leg 634's notes under it)
+1. **P2's proof.** How it is built: RELAY's "P2 as built". Code: `packages/ui/src/focus/keyboard-layouts.ts` (`lastKeys`), `screen-keyboard.ts` (`setScreenKeyboardPhone`), `apps/tv/src/main.tsx` (grep `setScreenKeyboardPhone`), `apps/tv/src/remote/companion.ts` (`type`, `toField`, `typing`), `HelperMark.tsx`, `lazy/helper-mark-root.tsx`.
+   - `pnpm build:tv` first: main.js was 490.1 of 500 KB before P2.
+   - e2e to write: in `e2e/phone-remote-api.spec.ts` (its "phone's keyboard (step 78c)" test, line 350, uses `keyboard=own`): Search → the keyboard → Phone → the `phone-remote` screen; a phone taken → back on the search field, focused, `phone-typing` shown; the phone types → the text in, the mark gone; Phone again with that phone here → no screen, only the mark. Also: no Phone key in onboarding, and the tip `keyboard-phone` not offered after a press on the second opening.
+   - e2e to run: keyboard, tips, text-fit, themes, city-picker, phone-remote-api. Look at the key's icon, its caption and the mark in en and ar.
+   - Mutants P2a… in `<rd>/mutants-96x.py` (P1's 5 and P3's 17 are there, all killed).
+2. **P4**, sound buttons: `docs/design/ux-pass.md`, "### P4". Omar's question 8 is unanswered: build "Mute only on the LG". `[needs TV]`. Relay worker: 126.5 of 150 KB (the spec's figure).
+3. The whole unit suite, `verify:web`, `test:relay`, `load:relay`, architecture.md ("Built in step 96x"), then the PR. `--min-checks 20`, or 23 if the diff touches the ffmpeg workflow. Then 96y, 96z.
 
-## Next: 96x (RELAY.md, "96x. **The phone**", with leg 633's notes under it)
-Spec: `docs/design/ux-pass.md` lines 730–768 (P2, P3, P4). One PR for the whole part.
-1. **P3**, the home-screen shortcut (`apps/web` only; read `apps/web/src/app/h/page.tsx`, `app/r/page.tsx`, `src/remote/HelperTvs.tsx`, and `RemotePage.tsx` around line 1519). `helper.tvs.empty` and `helper.tvs.emptyHow` already exist, so P3's "`/h` with no TVs" line is probably built: check first. The iPhone storage question needs a real phone: build it, list the check for Omar.
-2. **P2**, the "Phone" key on Lablo's keyboard (`packages/ui/src/focus/screen-keyboard.ts`, `keyboard-layouts.ts`, main.tsx's `sharedScreenKeyboard`, `apps/tv/src/remote/`). main.js was 490.1 of 500 KB: measure early.
-3. **P4**, sound buttons. Omar's question 8 is unanswered: build "Mute only on the LG". `[needs TV]`.
-4. Mutants go in `<rd>/mutants-96x.py` (P1's five are there). Then the whole unit suite, `verify:web`, `test:relay`, `load:relay`, architecture.md, the PR. Then 96y, 96z.
-
-Query worker: 149.4 of 150 KB. Relay worker: 126.5 of 150 (the spec's figure).
-
-Omar's open items and press-these-keys: `git show 82309e78:HANDOVER.md`. Keys for 96w (`pnpm dev`): `?intro=on` and set up a source, "Start watching" → the intro; Settings › Profiles › a profile › Picture. Keys for P1: `/p` on a phone, add a source → the card under "Added". He can still answer "B" for Microsoft's pictures (MIT, github.com/microsoft/fluentui-emoji, commit `1ffb34c7`).
+## For Omar (add to his list)
+- P3 on real phones once it is live. Android: `lablo.net/h` with a TV kept → "Add to Home screen" → the icon opens "Your TVs". iPhone, in Safari: Share → "Add to Home Screen" → open the icon, "Type your TV's code", keep the phone as a helper, close and open the icon: is the TV still listed? Did a TV kept in Safari show there too? (The app's words assume it doesn't; that is not checked on a phone.)
+- Keys for P2 (`pnpm dev`, `?keyboard=own`): Search, OK on the field, the phone icon beside Done.
+- His older open items and press-these-keys: `git show 82309e78:HANDOVER.md`. Keys for 96w: `?intro=on` and set up a source, "Start watching" → the intro; Settings › Profiles › a profile › Picture. Keys for P1: `/p` on a phone, add a source → the card under "Added". He can still answer "B" for Microsoft's pictures (MIT, github.com/microsoft/fluentui-emoji, commit `1ffb34c7`).
