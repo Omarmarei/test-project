@@ -9,25 +9,26 @@ import { startLocale } from '../backup/BackupStartApp';
 import type { AppI18n } from '../i18n';
 import { appI18n, loadLanguage } from '../i18n';
 import { LoadingScreen } from '../lazy/LoadingScreen';
-import { viewerMark } from '../live/viewer-badge';
 import { PinPadScreen } from '../parental/PinPad';
 import { PIN_SCREEN } from '../parental/parental';
+import { viewerFace } from './avatars';
 import { VIEWER_NAME } from './name-form';
-import { NameDialog } from './ViewersPage';
+import { NameDialog, viewerName } from './ViewersPage';
 import type { Who } from './who';
-import { WHO_FORGOT, WHO_ZONE } from './who';
+import { WHO_FORGOT, WHO_START, WHO_ZONE } from './who';
 import '../onboarding/onboarding.css';
 import './who.css';
 
 /**
  * "Who's watching?" (RELAY step 81c2): the title and a tile per viewer in a row, each a circle in
- * its colour with its mark, its name (no name: "Viewer {n}" by its place) and "Kids" for a kids
+ * its colour with its picture or its mark (step 96w), its name (no name: "Me" for the main one, "Viewer {n}" by its place) and "Kids" for a kids
  * viewer; "+ Add" last while there is room (step 96v); under them "Forgot your PIN?" where the PIN
  * may be asked (step 96u3, `forgot`), that the PIN changed once a new one was kept, and that a new
- * viewer wasn't added. The root carries the focus as onboarding's does (`data-screen`, `data-zone`,
+ * viewer wasn't added. The one viewer's intro as setup ends (step 96w, `start`): its own title, a
+ * line on what a profile is, and "Start watching" under the tiles. The root carries the focus as onboarding's does (`data-screen`, `data-zone`,
  * `data-index`), for the e2e's remote driver.
  */
-export function WhoView({ who, i18n, item, forgot, focus }: { who: Who; i18n: AppI18n; item: (index: number) => ItemBinding; forgot?: ItemBinding; focus: Pick<Focus, 'screen' | 'zone' | 'index'> }) {
+export function WhoView({ who, i18n, item, forgot, start, focus }: { who: Who; i18n: AppI18n; item: (index: number) => ItemBinding; forgot?: ItemBinding; start?: ItemBinding; focus: Pick<Focus, 'screen' | 'zone' | 'index'> }) {
   const { t } = i18n;
   const viewers = who.viewers.value;
   const tiles = viewers.map((viewer, i) => {
@@ -46,10 +47,10 @@ export function WhoView({ who, i18n, item, forgot, focus }: { who: Who; i18n: Ap
         onClick={bound.onPress}
       >
         <span class="who__circle" aria-hidden="true">
-          {viewerMark(viewer.name, place)}
+          {viewerFace(viewer, place)}
         </span>
         {viewer.name === null ? (
-          <span class="who__name">{t('viewers.defaultName', { n: i + 1 })}</span>
+          <span class="who__name">{viewerName(i18n, viewer, i)}</span>
         ) : (
           <span class="who__name" dir="auto" translate={false}>
             {viewer.name}
@@ -83,11 +84,21 @@ export function WhoView({ who, i18n, item, forgot, focus }: { who: Who; i18n: Ap
     >
       <div class="who__panel">
         <h1 class="onboarding__title who__title" data-testid="who-title">
-          {t('viewers.pickTitle')}
+          {start === undefined ? t('viewers.pickTitle') : t('viewers.introTitle')}
         </h1>
+        {start !== undefined && (
+          <p class="who__line" data-testid="who-line">
+            {t('viewers.intro')}
+          </p>
+        )}
         <div class="who__tiles">{tiles}</div>
+        {start !== undefined && (
+          <div class="who__under">
+            <Button label={t('viewers.introStart')} variant="primary" {...start} testId="who-start" />
+          </div>
+        )}
         {forgot !== undefined && (
-          <div class="who__forgot">
+          <div class="who__under">
             <Button label={t('parental.forgot')} {...forgot} testId="who-forgot" />
           </div>
         )}
@@ -121,12 +132,16 @@ function WhoScreen({ who, i18n }: { who: Who; i18n: AppI18n }) {
       focus = check.under.value ?? focus;
     }
   }
-  const under = check === null ? <WhoTiles who={who} i18n={i18n} focus={focus} /> : <WhoTilesForgot who={who} i18n={i18n} focus={focus} />;
+  const under = who.intro.value ? <WhoTilesStart who={who} i18n={i18n} focus={focus} /> : check === null ? <WhoTiles who={who} i18n={i18n} focus={focus} /> : <WhoTilesForgot who={who} i18n={i18n} focus={focus} />;
   if (focus.screen !== VIEWER_NAME) return under;
   return (
     <>
       {under}
-      <NameDialog i18n={i18n} binding={who.binding} title={i18n.t('viewers.add')} form={who.form} place={who.viewers.value.length + 1} />
+      {who.renaming.value ? (
+        <NameDialog i18n={i18n} binding={who.binding} title={i18n.t('viewers.rename')} form={who.form} place={1} />
+      ) : (
+        <NameDialog i18n={i18n} binding={who.binding} title={i18n.t('viewers.add')} form={who.form} place={who.viewers.value.length + 1} />
+      )}
     </>
   );
 }
@@ -134,6 +149,13 @@ function WhoScreen({ who, i18n }: { who: Who; i18n: AppI18n }) {
 function WhoTiles({ who, i18n, focus }: { who: Who; i18n: AppI18n; focus: Focus }) {
   const zone = useZone(who.binding, who.home, WHO_ZONE);
   return <WhoView who={who} i18n={i18n} item={(i) => zone.item(i)} focus={focus} />;
+}
+
+/** The intro: the tile with "Start watching" under it (step 96w). */
+function WhoTilesStart({ who, i18n, focus }: { who: Who; i18n: AppI18n; focus: Focus }) {
+  const zone = useZone(who.binding, who.home, WHO_ZONE);
+  const start = useZone(who.binding, who.home, WHO_START);
+  return <WhoView who={who} i18n={i18n} item={(i) => zone.item(i)} start={start.item(0)} focus={focus} />;
 }
 
 /** The tiles with "Forgot your PIN?" under them (step 96u3). */

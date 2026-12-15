@@ -8,7 +8,7 @@ import { GROUPS_VISIBLE } from '../settings/groups-state';
 import { LOCK_KINDS } from '../settings/parental-page';
 import type { AllowRow, ViewersOptions } from './viewers-page';
 import { VIEWER_CANCEL, VIEWER_NAME, VIEWER_OK } from './name-form';
-import { ALLOW_KINDS, ALLOW_ROWS, VIEWERS_SCREEN, VIEWER_ALLOW, VIEWER_COLOUR, VIEWER_MENU, VIEWER_REMOVE, VIEWER_ROWS, allowRows, createViewersPage, isAllowed, toggled } from './viewers-page';
+import { ALLOW_KINDS, ALLOW_ROWS, VIEWERS_SCREEN, VIEWER_ALLOW, VIEWER_AVATAR, VIEWER_COLOUR, VIEWER_MENU, VIEWER_REMOVE, VIEWER_ROWS, allowRows, createViewersPage, isAllowed, toggled } from './viewers-page';
 
 /**
  * Settings › "Viewers" (RELAY step 81d1) over a fake data engine and a real navigator: the read at
@@ -222,27 +222,27 @@ describe('Settings › "Viewers" (step 81d1)', () => {
     expect(t.nav.top.id).toBe(VIEWERS_SCREEN);
   });
 
-  it("offers Rename and Colour for the main viewer and the one watching, and kids or adult then Remove for the others", async () => {
+  it("offers Rename, Colour and Picture for the main viewer and the one watching, and kids or adult then Remove for the others", async () => {
     const t = await opened({});
     t.engine.watching = 'zed';
     t.page.open();
     await flush();
     t.pick(0);
-    expect([t.nav.top.id, t.page.target.value, t.page.actions.value]).toEqual([VIEWER_MENU, main, ['rename', 'colour']]);
+    expect([t.nav.top.id, t.page.target.value, t.page.actions.value]).toEqual([VIEWER_MENU, main, ['rename', 'colour', 'avatar']]);
     await t.back();
     t.pick(1);
-    expect(t.page.actions.value).toEqual(['rename', 'colour']);
+    expect(t.page.actions.value).toEqual(['rename', 'colour', 'avatar']);
     await t.back();
     t.pick(2);
-    expect([t.page.target.value!.id, t.page.actions.value]).toEqual(['kid', ['rename', 'colour', 'adult', 'allowed', 'remove']]);
-    expect((t.nav.top.zone('actions') as { count: number }).count).toBe(5);
+    expect([t.page.target.value!.id, t.page.actions.value]).toEqual(['kid', ['rename', 'colour', 'avatar', 'adult', 'allowed', 'remove']]);
+    expect((t.nav.top.zone('actions') as { count: number }).count).toBe(6);
     await t.back();
     expect([t.nav.top.id, t.page.target.value]).toEqual([VIEWERS_SCREEN, null]);
     t.engine.watching = 'kid';
     t.page.open();
     await flush();
     t.pick(1);
-    expect([t.page.target.value!.id, t.page.actions.value]).toEqual(['zed', ['rename', 'colour', 'kids', 'remove']]);
+    expect([t.page.target.value!.id, t.page.actions.value]).toEqual(['zed', ['rename', 'colour', 'avatar', 'kids', 'remove']]);
   });
 
   it('"Add a kids viewer" with a PIN: the name, one `add` of a kids viewer, then the PIN before what they can watch (step 96v)', async () => {
@@ -303,7 +303,7 @@ describe('Settings › "Viewers" (step 81d1)', () => {
   it('"Set as kids" opens what they can watch once it took, after the PIN (step 96v)', async () => {
     const t = await opened();
     t.pick(1);
-    await t.press('actions', 2);
+    await t.press('actions', 3);
     await t.engine.answer(true, [main, { ...zed, kind: 'kids', kids: { lists: [], groups: [] } }, kid]);
     expect([t.nav.top.id, t.asked.map((a) => a.purpose)]).toEqual([VIEWERS_SCREEN, ['ask']]);
     t.asked[0]!.done();
@@ -348,7 +348,7 @@ describe('Settings › "Viewers" (step 81d1)', () => {
   it('"Set as kids" while a PIN is set: the edit at once, then a read; refused, it says so', async () => {
     const t = await opened();
     t.pick(1);
-    await t.press('actions', 2);
+    await t.press('actions', 3);
     expect([t.nav.top.id, t.asked, t.engine.edits.map((e) => e.change)]).toEqual([VIEWERS_SCREEN, [], [{ op: 'kind', id: 'zed', kind: 'kids' }]]);
     await t.engine.answer(false);
     expect([t.page.failed.value, t.engine.reads]).toEqual([true, 2]);
@@ -360,17 +360,17 @@ describe('Settings › "Viewers" (step 81d1)', () => {
     t.page.open();
     await flush();
     t.pick(1);
-    await t.press('actions', 2);
+    await t.press('actions', 3);
     // The login check alone: no pad before it matched.
     expect([t.nav.top.id, t.asked.map((a) => a.purpose), t.engine.edits.length]).toEqual([VIEWERS_SCREEN, ['check'], 0]);
     // (A failed check, or Back on it, or "No login to check": `matched` never comes, the viewer stays adult with no PIN.)
     t.pick(1);
-    await t.press('actions', 2);
+    await t.press('actions', 3);
     t.asked[1]!.done();
     expect([t.asked.map((a) => a.purpose), t.engine.edits.length]).toEqual([['check', 'check', 'choose'], 0]);
     // (Back on the pad: `done` never comes, and the page is as it was.)
     t.pick(1);
-    await t.press('actions', 2);
+    await t.press('actions', 3);
     t.asked[3]!.done();
     t.asked[4]!.done();
     expect([t.nav.top.id, t.asked.map((a) => a.purpose), t.engine.edits.map((e) => e.change)]).toEqual([VIEWERS_SCREEN, ['check', 'check', 'choose', 'check', 'choose'], [{ op: 'kind', id: 'zed', kind: 'kids' }]]);
@@ -378,7 +378,7 @@ describe('Settings › "Viewers" (step 81d1)', () => {
     t.engine.pin = true;
     await t.engine.answer(false);
     t.pick(1);
-    await t.press('actions', 2);
+    await t.press('actions', 3);
     expect([t.asked.length, t.engine.edits.length]).toEqual([5, 2]);
   });
 
@@ -389,7 +389,7 @@ describe('Settings › "Viewers" (step 81d1)', () => {
       t.page.open();
       await flush();
       t.pick(1);
-      await t.press('actions', 2);
+      await t.press('actions', 3);
       if (end === 'close') await t.back();
       else t.page.dispose();
       t.asked[0]!.done();
@@ -401,7 +401,7 @@ describe('Settings › "Viewers" (step 81d1)', () => {
       u.page.open();
       await flush();
       u.pick(1);
-      await u.press('actions', 2);
+      await u.press('actions', 3);
       u.asked[0]!.done();
       if (end === 'close') await u.back();
       else u.page.dispose();
@@ -414,7 +414,7 @@ describe('Settings › "Viewers" (step 81d1)', () => {
   it('"Set as adult" asks the PIN first while one is set (nothing until it is right), and nothing while none is', async () => {
     const t = await opened();
     t.pick(2);
-    await t.press('actions', 2);
+    await t.press('actions', 3);
     expect([t.nav.top.id, t.asked.map((a) => a.purpose), t.engine.edits.length]).toEqual([VIEWERS_SCREEN, ['ask'], 0]);
     t.asked[0]!.done();
     expect(t.engine.edits.map((e) => e.change)).toEqual([{ op: 'kind', id: 'kid', kind: 'adult' }]);
@@ -424,7 +424,7 @@ describe('Settings › "Viewers" (step 81d1)', () => {
     u.page.open();
     await flush();
     u.pick(2);
-    await u.press('actions', 2);
+    await u.press('actions', 3);
     expect([u.nav.top.id, u.asked, u.engine.edits.map((e) => e.change)]).toEqual([VIEWERS_SCREEN, [], [{ op: 'kind', id: 'kid', kind: 'adult' }]]);
   });
 
@@ -432,7 +432,7 @@ describe('Settings › "Viewers" (step 81d1)', () => {
     for (const end of ['close', 'dispose'] as const) {
       const t = await opened();
       t.pick(2);
-      await t.press('actions', 2);
+      await t.press('actions', 3);
       if (end === 'close') await t.back();
       else t.page.dispose();
       t.asked[0]!.done();
@@ -511,19 +511,49 @@ describe('Settings › "Viewers" (step 81d1)', () => {
     expect([t.nav.top.id, t.engine.edits.map((e) => e.change)]).toEqual([VIEWERS_SCREEN, [{ op: 'colour', id: 'kid', colour: 6 }]]);
   });
 
+  it("picks a picture, or none: the focus starts on the viewer's own, which changes nothing (step 96w)", async () => {
+    const t = await opened();
+    const changes = (): unknown[] => t.engine.edits.map((e) => e.change);
+    // No picture yet: the letter, first.
+    t.pick(2);
+    await t.press('actions', 2);
+    expect([t.nav.top.id, t.nav.top.position('avatars').index, (t.nav.top.zone('avatars') as { count: number }).count]).toEqual([VIEWER_AVATAR, 0, 33]);
+    await t.press('avatars', 0);
+    expect([t.nav.top.id, t.page.target.value, changes()]).toEqual([VIEWERS_SCREEN, null, []]);
+    t.pick(2);
+    await t.press('actions', 2);
+    await t.back();
+    expect([t.nav.top.id, changes()]).toEqual([VIEWERS_SCREEN, []]);
+    t.pick(2);
+    await t.press('actions', 2);
+    await t.press('avatars', 2);
+    expect([t.nav.top.id, changes()]).toEqual([VIEWERS_SCREEN, [{ op: 'avatar', id: 'kid', avatar: 1 }]]);
+    // The main viewer, with the last one: its own again changes nothing, the letter takes it off.
+    await t.engine.answer(true, [{ ...main, avatar: 31 }, zed, { ...kid, avatar: 1 }]);
+    t.pick(0);
+    await t.press('actions', 2);
+    expect(t.nav.top.position('avatars').index).toBe(32);
+    await t.press('avatars', 32);
+    expect(changes()).toHaveLength(1);
+    t.pick(0);
+    await t.press('actions', 2);
+    await t.press('avatars', 0);
+    expect(changes().slice(1)).toEqual([{ op: 'avatar', id: 'main', avatar: null }]);
+  });
+
   it('removes after the question; Cancel and Back remove nothing', async () => {
     const t = await opened();
     t.pick(2);
-    await t.press('actions', 4);
+    await t.press('actions', 5);
     expect(t.nav.top.id).toBe(VIEWER_REMOVE);
     await t.press('actions', VIEWER_CANCEL);
     expect([t.nav.top.id, t.engine.edits.length]).toEqual([VIEWERS_SCREEN, 0]);
     t.pick(2);
-    await t.press('actions', 4);
+    await t.press('actions', 5);
     await t.back();
     expect([t.nav.top.id, t.engine.edits.length]).toEqual([VIEWERS_SCREEN, 0]);
     t.pick(2);
-    await t.press('actions', 4);
+    await t.press('actions', 5);
     await t.press('actions', VIEWER_OK);
     expect([t.nav.top.id, t.engine.edits.map((e) => e.change)]).toEqual([VIEWERS_SCREEN, [{ op: 'remove', id: 'kid' }]]);
   });
@@ -567,7 +597,7 @@ describe('Settings › "Viewers" (step 81d1)', () => {
 
     const u = await opened({ several: true });
     u.pick(2);
-    await u.press('actions', 4);
+    await u.press('actions', 5);
     await u.press('actions', VIEWER_OK);
     await u.engine.answer(true, [main]);
     await u.back();
@@ -665,7 +695,7 @@ describe("a kids viewer's allow-list (step 81d2b)", () => {
     t.page.open();
     await flush();
     t.pick(2);
-    await t.press('actions', 3);
+    await t.press('actions', 4);
     if (t.engine.pin) t.asked[t.asked.length - 1]!.done();
     await flush();
     return t;
@@ -682,7 +712,7 @@ describe("a kids viewer's allow-list (step 81d2b)", () => {
     t.page.open();
     await flush();
     t.pick(2);
-    await t.press('actions', 3);
+    await t.press('actions', 4);
     expect([t.nav.top.id, t.page.target.value, t.asked.map((a) => a.purpose), t.engine.catCalls]).toEqual([VIEWERS_SCREEN, null, ['ask'], []]);
     t.asked[0]!.done();
     expect([t.nav.top.id, t.page.target.value!.id, t.page.allowScreen.value]).toEqual([VIEWER_ALLOW, 'kid', t.nav.top]);
@@ -697,7 +727,7 @@ describe("a kids viewer's allow-list (step 81d2b)", () => {
       t.page.open();
       await flush();
       t.pick(2);
-      await t.press('actions', 3);
+      await t.press('actions', 4);
       if (end === 'close') await t.back();
       else t.page.dispose();
       t.asked[0]!.done();
@@ -739,7 +769,7 @@ describe("a kids viewer's allow-list (step 81d2b)", () => {
     t.page.open();
     await flush();
     t.pick(2);
-    await t.press('actions', 3);
+    await t.press('actions', 4);
     t.asked[0]!.done();
     await flush();
     expect([t.page.allowStatus.value, t.page.allowRows.value, zone(t).count, t.page.pending.value]).toEqual(['failed', [], 0, 0]);
@@ -805,7 +835,7 @@ describe("a kids viewer's allow-list (step 81d2b)", () => {
     expect([t.nav.top.id, t.page.target.value, t.page.allowScreen.value, t.restart.mock.calls.length]).toEqual([VIEWERS_SCREEN, null, null, 0]);
     t.engine.holdCats = true;
     t.pick(2);
-    await t.press('actions', 3);
+    await t.press('actions', 4);
     t.asked[t.asked.length - 1]!.done();
     await flush();
     expect([t.nav.top.id, t.page.allowStatus.value, t.page.allowRows.value, zone(t).count]).toEqual([VIEWER_ALLOW, 'loading', [], 0]);
@@ -820,7 +850,7 @@ describe("a kids viewer's allow-list (step 81d2b)", () => {
       const t = await allowing({ hold: true });
       await t.back();
       t.pick(2);
-      await t.press('actions', 3);
+      await t.press('actions', 4);
       t.asked[t.asked.length - 1]!.done();
       const first = t.engine.heldCats.slice(0, 3);
       for (const answer of first) {

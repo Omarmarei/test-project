@@ -32,6 +32,8 @@ export { parentalOf };
 export const MAX_VIEWERS = 5;
 /** The colours a viewer can take (indexes into the UI's palette). */
 export const VIEWER_COLOURS = 8;
+/** The pictures a viewer can take in place of its letter (step 96w; indexes into the UI's drawings). */
+export const VIEWER_AVATARS = 32;
 /** The longest name a viewer keeps, in UTF-16 code units. */
 export const VIEWER_NAME_MAX = 20;
 /** The main viewer's id (`viewers[0]`). */
@@ -104,6 +106,8 @@ export type Viewer = {
   /** `null`: the UI's default name, in its language. */
   name: string | null;
   colour: number;
+  /** Its picture (step 96w), one of `VIEWER_AVATARS`. Absent: its name's first letter. */
+  avatar?: number;
   kind: ViewerKind;
   /** Viewers 2 to 5 only (absent: nothing of its own yet). */
   data?: ViewerData;
@@ -144,13 +148,21 @@ export function nameOf(value: unknown): string | null {
   return name === '' ? null : name.length > VIEWER_NAME_MAX ? name.slice(0, VIEWER_NAME_MAX) : name;
 }
 
-function isColour(value: unknown): value is number {
-  return typeof value === 'number' && value % 1 === 0 && value >= 0 && value < VIEWER_COLOURS;
+/** Whether `value` is an index into a list of `count` (the colours, the pictures). */
+function isIndex(value: unknown, count: number): value is number {
+  return typeof value === 'number' && value % 1 === 0 && value >= 0 && value < count;
 }
 
 /** A viewer's colour as kept: the first for one that isn't. */
 export function colourOf(value: unknown): number {
-  return isColour(value) ? value : 0;
+  return isIndex(value, VIEWER_COLOURS) ? value : 0;
+}
+
+/** Gives `viewer` the picture `value` as kept (step 96w), or takes its own off for one that isn't. */
+export function setAvatar(viewer: object, value: unknown): void {
+  const entry = viewer as { avatar?: number };
+  if (isIndex(value, VIEWER_AVATARS)) entry.avatar = value;
+  else delete entry.avatar;
 }
 
 /** A viewer's data as stored, each field of the wrong type read as empty. Copies the containers only. */
@@ -238,13 +250,13 @@ export function kidsOf(value: unknown): KidsAllow {
  * The viewers of a profile document of any version, the main one first: before version 10, or
  * with no readable list, the main viewer alone.
  *
- * - The main viewer's name and colour are read; it is always `MAIN_VIEWER`, an adult, with no
+ * - The main viewer's name, colour and picture are read; it is always `MAIN_VIEWER`, an adult, with no
  *   `data` or `kids`.
  * - Another entry is left out (it stays in the document) when it isn't an object, its id isn't a
  *   viewer's id or is one already read (`MAIN_VIEWER` among them), or its kind is neither: a kind
  *   read wrong would let a child into Settings, or an adult into a kids viewer.
  * - A name that isn't a string, or is blank, is `null`; a longer one is cut to `VIEWER_NAME_MAX`. A
- *   colour that isn't one is the first.
+ *   colour that isn't one is the first, a picture that isn't one is none.
  * - At most `MAX_VIEWERS`.
  */
 export function viewersOf(doc: unknown): Viewer[] {
@@ -255,6 +267,7 @@ export function viewersOf(doc: unknown): Viewer[] {
   if (isObject(first)) {
     main.name = nameOf(first['name']);
     main.colour = colourOf(first['colour']);
+    setAvatar(main, first['avatar']);
   }
   const out: Viewer[] = [main];
   const at = readable(stored);
@@ -277,6 +290,7 @@ function readViewer(entry: Record<string, unknown>): Viewer {
   const kind = entry['kind'] as ViewerKind;
   const viewer: Viewer = { id: entry['id'] as string, name: nameOf(entry['name']), colour: colourOf(entry['colour']), kind, data: dataOf(entry['data']) };
   if (kind === 'kids') viewer.kids = kidsOf(entry['kids']);
+  setAvatar(viewer, entry['avatar']);
   return viewer;
 }
 
@@ -346,6 +360,8 @@ export type ViewerChange =
   /** A new name (`null` or blank: the UI's default name). */
   | { op: 'name'; id: string; name: string | null }
   | { op: 'colour'; id: string; colour: number }
+  /** A picture in place of its letter (step 96w), or `null`: the letter again. */
+  | { op: 'avatar'; id: string; avatar: number | null }
   /** Kids or adult (viewers 2 to 5): a new kids viewer's allow-list is empty, an adult keeps none. */
   | { op: 'kind'; id: string; kind: ViewerKind }
   /** A kids viewer's allow-list, whole (read as `viewersOf` reads one). */
@@ -361,7 +377,7 @@ export type ViewerChange =
  * - **Add:** refused when the TV has `MAX_VIEWERS`, for an id that isn't a viewer's or that a
  *   stored entry has (the main viewer's among them), for a colour or a kind that isn't one, and
  *   for a kids viewer while no PIN is set (step 96v).
- * - **Name and colour:** any viewer `viewersOf` reads, the main one and the one watching among
+ * - **Name, colour and picture:** any viewer `viewersOf` reads, the main one and the one watching among
  *   them. The name is kept as `viewersOf` reads it (trimmed, cut, blank as `null`).
  * - **Kind, allow-list and removal:** never the main viewer, never the one watching (a kids viewer
  *   can't free itself, and the app's viewer never goes from under it). A kids viewer is refused
@@ -376,7 +392,7 @@ export function applyViewerChange(doc: ProfileDoc, change: ViewerChange, watchin
   if (!isObject(stored[0])) stored[0] = mainViewer();
   const id = change.id;
   if (change.op === 'add') {
-    if (readable(stored).length >= MAX_VIEWERS - 1 || !isViewerId(id) || id === MAIN_VIEWER || !isColour(change.colour)) return null;
+    if (readable(stored).length >= MAX_VIEWERS - 1 || !isViewerId(id) || id === MAIN_VIEWER || !isIndex(change.colour, VIEWER_COLOURS)) return null;
     for (let i = 0; i < stored.length; i += 1) {
       const entry: unknown = stored[i];
       if (isObject(entry) && entry['id'] === id) return null;
@@ -394,8 +410,13 @@ export function applyViewerChange(doc: ProfileDoc, change: ViewerChange, watchin
     if (name === nameOf(entry['name'])) return null;
     entry['name'] = name;
   } else if (change.op === 'colour') {
-    if (!isColour(change.colour) || change.colour === colourOf(entry['colour'])) return null;
+    if (!isIndex(change.colour, VIEWER_COLOURS) || change.colour === colourOf(entry['colour'])) return null;
     entry['colour'] = change.colour;
+  } else if (change.op === 'avatar') {
+    const was = entry['avatar'];
+    setAvatar(entry, change.avatar);
+    // (One that isn't a picture is refused, never read as "none".)
+    if (entry['avatar'] === was || (change.avatar !== null && entry['avatar'] === undefined)) return null;
   } else if (at === 0 || id === watching) {
     return null;
   } else if (change.op === 'remove') {

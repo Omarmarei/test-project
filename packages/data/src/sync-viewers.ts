@@ -4,10 +4,10 @@
  * carry of its own (`sync-sections.ts`' scopes). Pure, and worker code: no `split`, `Map` or
  * `Set`; ids that are Object.prototype's names are own properties.
  *
- * - **Items** `v:<vid>`: `{name, colour, kind}`, and a kids viewer's allow-list `kids`: its lists
+ * - **Items** `v:<vid>`: `{name, colour, kind}`, its picture `avatar` when it has one (step 96w), and a kids viewer's allow-list `kids`: its lists
  *   by household `lid` (the id map keys a viewer's list `<vid>/<local id>`) and its groups as
  *   `{sid, kind, name}`, each sorted (an allow-list is a set). At most `MAX_VIEWERS - 1`.
- * - **Registers:** `main`, the main viewer's `{name, colour}`; `order`, the vids in order.
+ * - **Registers:** `main`, the main viewer's `{name, colour}` and its `avatar`; `order`, the vids in order.
  * - **The data stay the other sections'**: a viewer new to this TV comes with none, and fav,
  *   watch and recent, applied after this section, fill it. Player choices never sync.
  * - **Pending:** an allow-list's list or group this TV can't map (a list fav hasn't brought yet, a
@@ -29,7 +29,7 @@ import type { ProfileDoc } from './profile';
 import type { SectionValues, SyncIds } from './sync-refs';
 import { invert, liveItems, own, put, table } from './sync-refs';
 import type { KidsAllow, Viewer } from './viewers';
-import { MAX_VIEWERS, colourOf, isViewerId, kidsOf, mainViewer, nameOf, viewerEntries, viewersOf } from './viewers';
+import { MAX_VIEWERS, colourOf, isViewerId, kidsOf, mainViewer, nameOf, setAvatar, viewerEntries, viewersOf } from './viewers';
 
 /** A kids viewer's group in household ids. */
 type GroupFields = { sid: string; kind: string; name: string };
@@ -65,12 +65,15 @@ export function viewersValues(profile: ProfileDoc, ids: SyncIds, base?: SyncDoc 
   for (let v = 1; v < viewers.length; v += 1) {
     const viewer = viewers[v] as Viewer;
     const fields: Record<string, unknown> = { name: viewer.name, colour: viewer.colour, kind: viewer.kind };
+    setAvatar(fields, viewer.avatar);
     if (viewer.kids !== undefined) fields.kids = kidsFields(viewer.id, viewer.kids, ids, base);
     put(items, 'v:' + viewer.id, fields);
     order.push(viewer.id);
   }
-  const main = viewers[0] as Viewer;
-  return { items, registers: { main: { name: main.name, colour: main.colour }, order } };
+  const { name, colour, avatar } = viewers[0] as Viewer;
+  const main = { name, colour };
+  setAvatar(main, avatar);
+  return { items, registers: { main, order } };
 }
 
 /** A kids viewer's allow-list in household ids, with the base's entries this TV can't map. */
@@ -108,7 +111,7 @@ function kidsFields(vid: string, kids: KidsAllow, ids: SyncIds, base: SyncDoc | 
 
 /**
  * The profile with the household's viewers (see the header): `doc`'s live ones in its order, each
- * keeping this TV's data; the main viewer's name and colour from `main`.
+ * keeping this TV's data; the main viewer's name, colour and picture from `main`.
  */
 export function applyViewers(profile: ProfileDoc, doc: SyncDoc, ids: SyncIds): ProfileDoc {
   const theirs = table<Record<string, unknown>>();
@@ -124,13 +127,16 @@ export function applyViewers(profile: ProfileDoc, doc: SyncDoc, ids: SyncIds): P
   const first: unknown = Array.isArray(stored) ? stored[0] : undefined;
   const main: unknown = own(doc.registers, 'main')?.value;
   const named = isObject(main) ? main : {};
-  const viewers: unknown[] = [{ ...(isObject(first) ? first : mainViewer()), name: nameOf(named.name), colour: colourOf(named.colour) }];
+  const mainEntry = { ...(isObject(first) ? first : mainViewer()), name: nameOf(named.name), colour: colourOf(named.colour) };
+  setAvatar(mainEntry, named.avatar);
+  const viewers: unknown[] = [mainEntry];
   for (const vid of orderedIds(own(doc.registers, 'order')?.value, members).slice(0, MAX_VIEWERS - 1)) {
     const item = theirs[vid] as Record<string, unknown>;
     const mine = local[vid];
     const entry: Record<string, unknown> = mine === undefined ? { id: vid } : { ...mine };
     entry.name = nameOf(item.name);
     entry.colour = colourOf(item.colour);
+    setAvatar(entry, item.avatar);
     entry.kind = item.kind;
     if (item.kind === 'kids') entry.kids = localKids(vid, item.kids, ids, mine === undefined || mine.kind !== 'kids' ? null : kidsOf(mine.kids));
     else delete entry.kids;

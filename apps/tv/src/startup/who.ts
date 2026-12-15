@@ -1,6 +1,6 @@
 import type { ReadonlySignal } from '@preact/signals';
 import { signal } from '@preact/signals';
-import type { LoadedProfile, Viewer } from '@lablo/data';
+import type { LoadedProfile, ProfileEdit, Viewer } from '@lablo/data';
 import type { ViewerAnswer } from '@lablo/data/client';
 // (startup.js's own copy of the reader: the build's `LAZY_COPIES`.)
 import { MAIN_VIEWER, MAX_VIEWERS, asksAtStart, parentalOf, viewersOf } from '@lablo/data/viewers';
@@ -48,12 +48,20 @@ import { createNameForm, freeColour, randomId } from './name-form';
  *   it again at the add, so a child can't make itself an adult. A kids viewer is made in Settings.
  * - **Back:** the start goes on as the viewer stored.
  * - **One viewer readable** (the raw list had more): `done` settles at once, nothing asked.
+ * - **The intro** (step 96w, ux-pass F5; `intro`, main asks for it once, as setup ends): the one
+ *   viewer's tile ("Me"), "+ Add", and "Start watching" under them with the focus; it and Back go
+ *   on. OK on the tile renames it. Shown, it is marked (the tip `WHO_INTRO`), so no setup shows it
+ *   again. Once a second viewer is added it is the usual picker, with no "Start watching".
  */
 
 export const WHO_SCREEN = 'who';
 export const WHO_ZONE = 'viewers';
 /** "Forgot your PIN?" under the tiles (step 96u3). */
 export const WHO_FORGOT = 'forgot';
+/** The intro's "Start watching" under the tiles (step 96w); empty once there are two viewers. */
+export const WHO_START = 'start';
+/** The intro's mark among the profile's tips shown (`tipsShown`). */
+export const WHO_INTRO = 'who-intro';
 /** The loading screen while settings.js loads for it. */
 export const CHECK_LOADING = 'pin-check-loading';
 
@@ -65,6 +73,8 @@ export interface WhoEngine extends ParentalEngine {
   addViewer(viewer: { id: string; name: string | null; colour: number }, pin?: string): Promise<ViewerAnswer>;
   /** `proven`: the login check's match just proved an adult (step 96u3). */
   setPin(pin: string, proven?: boolean): Promise<boolean>;
+  /** The intro's mark and its rename (step 96w). */
+  editProfile(edit: ProfileEdit): Promise<boolean>;
   profile(): Promise<LoadedProfile | null>;
 }
 
@@ -76,6 +86,8 @@ export interface WhoOptions {
   readonly platform: Pick<Platform, 'textKey' | 'onSoftKeyboard'>;
   /** An adult's session started the app again by itself (`readChosen`, step 96u): no PIN for an adult, this once. */
   readonly chosen?: boolean;
+  /** Setup has just ended: the one viewer's intro (step 96w). With two or more it is the usual picker. */
+  readonly intro?: boolean;
   /** settings.js' login check on the picker's navigator (step 96u3). Without it there is no "Forgot your PIN?". */
   readonly loadCheck?: (nav: Navigator) => Promise<StartPinCheck>;
   /** Where a failed call is told (default: `console.warn`). */
@@ -99,8 +111,12 @@ export interface Who {
   readonly viewers: ReadonlySignal<readonly Viewer[]>;
   /** The new viewer's name form, a screen on `nav` (step 96v). */
   readonly form: NameForm;
-  /** The last new viewer was not added. */
+  /** The form renames the intro's viewer; else it names a new one. */
+  readonly renaming: ReadonlySignal<boolean>;
+  /** The last new viewer was not added, or the intro's rename not kept. */
   readonly failed: ReadonlySignal<boolean>;
+  /** The intro shows: one viewer, "Start watching" under its tile (step 96w). */
+  readonly intro: ReadonlySignal<boolean>;
   /** The profile's language (`null`: the TV's). */
   readonly language: Language | null;
   /** The viewer stored on this TV is known: the tiles show, the focus on it. */
@@ -131,6 +147,8 @@ export function createWho(options: WhoOptions): Who {
   const busy = signal(false);
   const changedPin = signal(false);
   const failed = signal(false);
+  const renaming = signal(false);
+  const intro = signal(options.intro === true && viewers.peek().length < 2);
   /** The stored viewer's tile. */
   let storedAt = 0;
   let disposed = false;
@@ -174,10 +192,13 @@ export function createWho(options: WhoOptions): Who {
 
   /** A PIN that a tile here can ask for: at the start, or on leaving the kids viewer stored. */
   const loadCheck = parentalOf(profile.doc).pin !== null && (asks || profile.kids === true) ? options.loadCheck : undefined;
+  /** The button under the tiles: "Start watching" in the intro, "Forgot your PIN?" where one may be asked (never both: one viewer is asked none). */
+  const under = intro.peek() ? WHO_START : loadCheck === undefined ? null : WHO_FORGOT;
   /** The tiles' zone: a viewer each, then "+ Add" while there is room. */
-  const tiles = (): ZoneSpec => ({ kind: 'list', id: WHO_ZONE, axis: 'horizontal', count: Math.min(viewers.peek().length + 1, MAX_VIEWERS), ...(loadCheck === undefined ? {} : { neighbours: { down: WHO_FORGOT } }) });
+  const tiles = (): ZoneSpec => ({ kind: 'list', id: WHO_ZONE, axis: 'horizontal', count: Math.min(viewers.peek().length + 1, MAX_VIEWERS), ...(under === null ? {} : { neighbours: { down: under } }) });
+  const button = (id: string, count: number): ZoneSpec => ({ kind: 'list', id, axis: 'horizontal', count, neighbours: { up: WHO_ZONE } });
   const zones: ZoneSpec[] = [tiles()];
-  if (loadCheck !== undefined) zones.push({ kind: 'list', id: WHO_FORGOT, axis: 'horizontal', count: 1, neighbours: { up: WHO_ZONE } });
+  if (under !== null) zones.push(button(under, 1));
 
   const nav: Navigator = createNavigator({
     root: {
@@ -191,7 +212,9 @@ export function createWho(options: WhoOptions): Who {
       },
       onSelect: (focus) => {
         if (focus.zone === WHO_FORGOT) forgot();
+        else if (focus.zone === WHO_START) pick(0);
         else if (focus.index === viewers.peek().length) add();
+        else if (intro.peek()) rename();
         else pick(focus.index);
       },
     },
@@ -233,13 +256,12 @@ export function createWho(options: WhoOptions): Who {
   };
   const form = createNameForm({ nav, platform: options.platform, back: closeForm, find: options.find });
 
-  /** The form's "Save": the viewer is added, and its tile takes the focus. */
-  const send = (name: string | null, pin: string | undefined): void => {
-    const added = { id: (options.newId ?? randomId)(), name, colour: freeColour(viewers.peek()) };
+  /** A viewer's change `sent` to the worker: then the profile read again (a read that failed: `patched` makes the tiles as they were sent), the focus on the last tile. */
+  const change = (sent: Promise<boolean>, patched: (list: Viewer[]) => Viewer[], message: string): void => {
+    failed.value = false;
     busy.value = true;
-    engine
-      .addViewer(added, pin)
-      .then((answer) => (answer.result === 'ok' ? engine.profile().catch(() => null) : undefined))
+    sent
+      .then((ok) => (ok ? engine.profile().catch(() => null) : undefined))
       .then(
         (read) => {
           busy.value = false;
@@ -247,19 +269,47 @@ export function createWho(options: WhoOptions): Who {
           failed.value = read === undefined;
           if (read === undefined) return;
           if (read !== null) profile = read;
-          const list = viewersOf(profile.doc);
-          // (A read that failed: the tile as it was sent.)
-          if (!list.some((v) => v.id === added.id)) list.push({ ...added, kind: 'adult' });
+          const list = patched(viewersOf(profile.doc));
           viewers.value = list;
+          if (intro.peek() && list.length > 1) {
+            intro.value = false;
+            home.update(button(WHO_START, 0));
+          }
           home.update(tiles());
           home.focus(WHO_ZONE, list.length - 1);
         },
         (error: unknown) => {
           busy.value = false;
           failed.value = true;
-          warn('The viewer could not be added', error);
+          warn(message, error);
         },
       );
+  };
+
+  /** The form's "Save": the viewer is added, and its tile takes the focus. */
+  const send = (name: string | null, pin: string | undefined): void => {
+    const added = { id: (options.newId ?? randomId)(), name, colour: freeColour(viewers.peek()) };
+    change(
+      engine.addViewer(added, pin).then((answer) => answer.result === 'ok'),
+      (list) => (list.some((v) => v.id === added.id) ? list : list.concat({ ...added, kind: 'adult' })),
+      'The viewer could not be added',
+    );
+  };
+
+  /** OK on the intro's tile: its name. */
+  const rename = (): void => {
+    const me = viewers.peek()[0];
+    if (me === undefined || !ready.peek() || busy.peek()) return;
+    renaming.value = true;
+    form.open(me.name, (name) => {
+      closeForm();
+      if (name === me.name) return;
+      change(
+        engine.editProfile({ kind: 'viewer', change: { op: 'name', id: me.id, name } }),
+        (list) => list.map((v) => (v.id === me.id ? { ...v, name } : v)),
+        'The viewer could not be renamed',
+      );
+    });
   };
 
   /** "+ Add": the PIN where the household has one and a kids viewer, then the name. */
@@ -267,11 +317,13 @@ export function createWho(options: WhoOptions): Who {
     if (!ready.peek() || busy.peek()) return;
     failed.value = false;
     let given: string | undefined;
-    const name = (): void =>
+    const name = (): void => {
+      renaming.value = false;
       form.open(null, (typed) => {
         closeForm();
         send(typed, given);
       });
+    };
     if (parentalOf(profile.doc).pin === null || !viewers.peek().some((v) => v.kind === 'kids')) {
       name();
       return;
@@ -322,7 +374,7 @@ export function createWho(options: WhoOptions): Who {
   };
 
   const list = viewers.peek();
-  if (list.length < 2) finish(profile);
+  if (list.length < 2 && !intro.peek()) finish(profile);
   else {
     engine
       .viewer()
@@ -336,7 +388,10 @@ export function createWho(options: WhoOptions): Who {
         for (let i = 0; i < list.length; i += 1) if (list[i]!.id === id) at = i;
         stored.value = list[at]!.id;
         storedAt = at;
-        nav.top.focus(WHO_ZONE, at);
+        if (intro.peek()) {
+          home.focus(WHO_START, 0);
+          engine.editProfile({ kind: 'tip', id: WHO_INTRO }).catch((error: unknown) => warn('The intro could not be marked as shown', error));
+        } else home.focus(WHO_ZONE, at);
         ready.value = true;
       });
   }
@@ -349,7 +404,9 @@ export function createWho(options: WhoOptions): Who {
     changedPin,
     viewers,
     form,
+    renaming,
     failed,
+    intro,
     language: startPoint(profile).language,
     ready,
     stored,

@@ -10,7 +10,11 @@
 export const EN_VIEWERS = {
   // The picker's title (RELAY step 81c2): asked at each start when the TV has more than one viewer.
   'viewers.pickTitle': "Who's watching?",
-  // A viewer with no name of its own, by its place among the TV's viewers (the first is the main one).
+  // The picker's title in the one viewer's intro as setup ends (RELAY step 96w; `viewers.intro` under it), and its button.
+  'viewers.introTitle': 'This is you. Add the people who watch?',
+  'viewers.introStart': 'Start watching',
+  // A viewer with no name of its own: the main one (step 96w), then the others by their place among the TV's viewers.
+  'viewers.me': 'Me',
   'viewers.defaultName': 'Profile {n}',
   // Under a kids viewer's name.
   'viewers.kids': 'Kids',
@@ -35,6 +39,7 @@ export const EN_VIEWERS = {
   'viewers.addKids': 'Add a kids profile',
   'viewers.rename': 'Rename',
   'viewers.colour': 'Colour',
+  'viewers.avatar': 'Picture',
   'viewers.remove': 'Remove',
   // The menu's kind for viewers 2 to 5 (RELAY step 81d2a), before "Remove": only the PIN leaves kids.
   'viewers.makeKids': 'Set as kids',
@@ -44,6 +49,10 @@ export const EN_VIEWERS = {
   // The colours' dialog, and each colour's spoken name.
   'viewers.colourTitle': 'Pick a colour',
   'viewers.colourN': 'Colour {n}',
+  // The pictures' dialog (RELAY step 96w), each picture's spoken name, and the first choice's: the profile's letter, no picture.
+  'viewers.avatarTitle': 'Pick a picture',
+  'viewers.avatarN': 'Picture {n}',
+  'viewers.avatarNone': 'No picture',
   // Removing a viewer: everything of its own goes with it.
   'viewers.removeTitle': 'Remove {name}?',
   'viewers.removeBody': 'Their favourites, lists and places go with them.',

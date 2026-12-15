@@ -10,7 +10,7 @@ import type { SyncIds } from './sync-sections';
 import { LV3, LV9, SA, SB, SC, VIEWER_IDS, docOf, fav, profile, viewersArb } from './sync-test-support';
 import { applyViewers, viewersValues } from './sync-viewers';
 import type { Viewer, ViewerData } from './viewers';
-import { MAX_VIEWERS, VIEWER_COLOURS, VIEWER_NAME_MAX, viewersOf } from './viewers';
+import { MAX_VIEWERS, VIEWER_AVATARS, VIEWER_COLOURS, VIEWER_NAME_MAX, setAvatar, viewersOf } from './viewers';
 
 const K1 = 'x:s1:live:1';
 const LZ = 'ListZ_________________';
@@ -33,6 +33,14 @@ describe('the viewers section: values (step 81g4)', () => {
       },
       registers: { main: { name: 'Dad', colour: 3 }, order: ['v3', 'v2'] },
     });
+  });
+
+  it('sends a picture only for a viewer that has one, the main one too (step 96w)', () => {
+    const { items, registers } = viewersValues(profile({ viewers: [{ ...MAIN, avatar: 0 }, { ...V2, avatar: 15 }, V3] }), IDS3);
+    expect(registers.main).toEqual({ name: 'Dad', colour: 3, avatar: 0 });
+    expect(items['v:v2']).toEqual({ name: 'Sara', colour: 2, kind: 'adult', avatar: 15 });
+    expect(Object.keys(items['v:v3']!).sort()).toEqual(['colour', 'kids', 'kind', 'name']);
+    expect(Object.keys(viewersValues(mine, IDS3).registers.main as object)).toEqual(['name', 'colour']);
   });
 
   it('sends the main viewer alone as registers at their defaults, and no items', () => {
@@ -74,6 +82,16 @@ describe('the viewers section: apply (step 81g4)', () => {
     ]);
     // The rest of the profile is this TV's.
     expect({ ...applyViewers(mine, doc, IDS3), viewers: undefined }).toEqual({ ...mine, viewers: undefined });
+  });
+
+  it("takes the household's pictures, and takes off one the household took off or that isn't one (step 96w)", () => {
+    const item = (avatar?: unknown) => ({ name: 'Sara', colour: 2, kind: 'adult', ...(avatar === undefined ? {} : { avatar }) });
+    const taken = (here: Partial<Viewer>, main: object, theirs: object) =>
+      (applyViewers(profile({ viewers: [{ ...MAIN, ...here }, { ...V2, ...here }] }), viewersDoc({ 'v:v2': { ...item(), ...theirs } }, { main: { name: 'Dad', colour: 3, ...main }, order: ['v2'] }), IDS3).viewers ?? []).map((v) => ('avatar' in v ? v.avatar : 'none'));
+    expect(taken({}, { avatar: 0 }, { avatar: 7 })).toEqual([0, 7]);
+    expect(taken({ avatar: 3 }, { avatar: 5 }, { avatar: 15 })).toEqual([5, 15]);
+    expect(taken({ avatar: 3 }, {}, {})).toEqual(['none', 'none']);
+    expect(taken({ avatar: 3 }, { avatar: 32 }, { avatar: 'owl' })).toEqual(['none', 'none']);
   });
 
   it("keeps this TV's allow-list entries it can't send yet, and drops the household's it can't map", () => {
@@ -125,8 +143,8 @@ describe('the viewers section: apply (step 81g4)', () => {
     );
   });
 
-  it("brings any household's viewers to a TV without them, names, colours, kinds and order kept (a property)", () => {
-    const viewerArb = fc.record({ name: fc.option(fc.string({ minLength: 1, maxLength: VIEWER_NAME_MAX }).filter((s) => s.trim() === s && s !== ''), { nil: null }), colour: fc.nat(VIEWER_COLOURS - 1), kids: fc.boolean() });
+  it("brings any household's viewers to a TV without them, names, colours, pictures, kinds and order kept (a property)", () => {
+    const viewerArb = fc.record({ name: fc.option(fc.string({ minLength: 1, maxLength: VIEWER_NAME_MAX }).filter((s) => s.trim() === s && s !== ''), { nil: null }), colour: fc.nat(VIEWER_COLOURS - 1), avatar: fc.option(fc.nat(VIEWER_AVATARS - 1), { nil: undefined }), kids: fc.boolean() });
     fc.assert(
       fc.property(fc.uniqueArray(fc.stringMatching(/^[a-z0-9]{1,16}$/), { minLength: 0, maxLength: MAX_VIEWERS - 1 }).filter((ids) => ids.indexOf('main') === -1), fc.array(viewerArb, { minLength: MAX_VIEWERS - 1, maxLength: MAX_VIEWERS - 1 }), (ids, shapes) => {
         const viewers: Viewer[] = [{ id: 'main', name: 'Main', colour: 3, kind: 'adult' }];
@@ -134,6 +152,7 @@ describe('the viewers section: apply (step 81g4)', () => {
           const s = shapes[i] as (typeof shapes)[number];
           viewers.push(s.kids ? { id, name: s.name, colour: s.colour, kind: 'kids', kids: { lists: [], groups: [] } } : { id, name: s.name, colour: s.colour, kind: 'adult' });
         });
+        viewers.forEach((v, i) => setAvatar(v, shapes[i]?.avatar));
         const theirs = profile({ viewers });
         const out = applyViewers(profile(), docOf('viewers', viewersValues(theirs, VIEWER_IDS)), VIEWER_IDS);
         expect(viewersOf(out)).toEqual(viewersOf(theirs));

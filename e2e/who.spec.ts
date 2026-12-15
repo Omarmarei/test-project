@@ -159,7 +159,7 @@ for (const { locale, tag } of [
       await expect(page.locator('html')).toHaveAttribute('dir', ar ? 'rtl' : 'ltr');
       await expect(page.getByTestId('who-title')).toHaveText(words['viewers.pickTitle']);
       const viewer = (n: number): string => words['viewers.defaultName'].replace('{n}', String(n));
-      expect(await tiles(page)).toEqual([`main ${viewer(1)}`, 'zed Zed', `kid ${viewer(3)} [${words['viewers.kids']}]`, `null ${words['viewers.addTile']}`]);
+      expect(await tiles(page)).toEqual([`main ${words['viewers.me']}`, 'zed Zed', `kid ${viewer(3)} [${words['viewers.kids']}]`, `null ${words['viewers.addTile']}`]);
       // The row runs in the language's direction: the second tile after the first.
       const first = (await page.getByTestId('who-0').boundingBox())!;
       const second = (await page.getByTestId('who-1').boundingBox())!;
@@ -540,7 +540,7 @@ for (const { locale, tag, words, forward } of [
       await remote.press('OK');
       await typeName('Zed');
       await remote.expectFocus('who/viewers/2');
-      await expect.poll(names).toEqual([words['viewers.defaultName'].replace('{n}', '1'), 'Ann', 'Zed', words['viewers.addTile']]);
+      await expect.poll(names).toEqual([words['viewers.me'], 'Ann', 'Zed', words['viewers.addTile']]);
       const id = await page.getByTestId('who-2').getAttribute('data-viewer');
       expect(await misfits(page)).toEqual([]);
       await shoot('who-added');

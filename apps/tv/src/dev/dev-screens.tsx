@@ -63,6 +63,15 @@ export function tourOn(search: string): boolean {
   return new URLSearchParams(search).get('tour') === 'on';
 }
 
+/**
+ * Whether the one viewer's intro may show as setup ends (RELAY step 96w, ux-pass F5): in the dev
+ * server and the test copy only with `?intro=on`, as it would stand between setup and the live
+ * screen in every walk; e2e/who-intro.spec.ts asks for it. The store build's stand-in answers true.
+ */
+export function introOn(search: string): boolean {
+  return new URLSearchParams(search).get('intro') === 'on';
+}
+
 /** Shows `screen` into `into` when it is a developer screen, and answers whether it was one. */
 export function showDevScreen(screen: AppScreen, into: Element, context: DevScreenContext): boolean {
   const { platform, showFocus } = context;

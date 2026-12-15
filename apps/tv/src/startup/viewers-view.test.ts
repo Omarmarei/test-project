@@ -5,8 +5,10 @@ import { describe, expect, it } from 'vitest';
 import { appI18n } from '../i18n';
 import { EN_VIEWERS } from '../i18n/en-viewers';
 import { addEnglish } from '../i18n/loaded';
+import { VIEWER_AVATARS } from '@lablo/data/viewers';
+import { AVATARS, FACES, avatarIcon } from './avatars';
 import type { AllowRow } from './viewers-page';
-import { AddRow, AllowItem, AllowView, ViewersView, allowLine, viewerLine, viewersIntro } from './ViewersPage';
+import { AddRow, AllowItem, AllowView, ViewerAvatarsView, ViewerMenuView, ViewerRow, ViewersView, allowLine, viewerLine, viewersIntro } from './ViewersPage';
 
 /**
  * A kids viewer's allow-list as drawn (RELAY step 81d2b), hook-free: each row's name, state and
@@ -53,6 +55,75 @@ describe("Profiles' line under the header", () => {
     expect(viewersIntro(en, 'ready', 2, true, true)).toBe("That change wasn't saved. Try again.");
     const drawn = (on?: boolean): string => textOf(byTestId(ViewersView({ i18n: en, status: 'ready', count: 2, failed: false, asks: on, list: null, dialog: null }), 'viewers-intro')[0]);
     expect([drawn(true), drawn(false), drawn()]).toEqual([asks, plain, plain]);
+  });
+});
+
+describe('the pictures (RELAY step 96w)', () => {
+  const avatarOf = (node: unknown): unknown => walk(node).map((v) => (v.props as Props)['data-avatar']).filter((a) => a !== undefined)[0];
+  const sara = { id: 'sara', name: 'Sara', colour: 2, kind: 'adult' as const };
+
+  it('has one drawing for each, every one its own, in the 64 x 64 box', () => {
+    expect(AVATARS).toHaveLength(VIEWER_AVATARS);
+    expect(new Set(AVATARS.map((shapes) => shapes.map(([, d]) => d).join(' '))).size).toBe(VIEWER_AVATARS);
+    for (const shapes of AVATARS) {
+      expect(shapes.length).toBeGreaterThan(0);
+      // (The paths are the drawing's keys.)
+      expect(new Set(shapes.map(([, d]) => d)).size).toBe(shapes.length);
+      for (const [fill, d, line] of shapes) {
+        expect(d).toMatch(/^M[\d.]+ [\d.]+[a-zA-Z\d. -]*$/);
+        // A filled shape is closed; a line has no fill, and a width.
+        if (fill === '') expect(line).toBeGreaterThan(0);
+        else expect(d).toMatch(/z$/);
+      }
+    }
+  });
+
+  it("draws the faces first, each in colours of its own, then the plain shapes in the circle's text colour", () => {
+    expect(FACES).toBe(16);
+    for (let a = 0; a < VIEWER_AVATARS; a += 1) {
+      const fills = new Set(AVATARS[a]!.map(([fill]) => fill).filter((fill) => fill !== ''));
+      if (a < FACES) {
+        expect(fills.size).toBeGreaterThanOrEqual(4);
+        for (const fill of fills) expect(fill).toMatch(/^#[0-9a-f]{6}$/);
+      } else expect([...fills]).toEqual(['currentColor']);
+    }
+    const drawn = (a: number): Props => (avatarIcon(a) as VNode).props as Props;
+    expect([0, 15, 16, 31].map((a) => [drawn(a).class, drawn(a)['fill-rule']])).toEqual([
+      ['who__avatar who__avatar--face', 'nonzero'],
+      ['who__avatar who__avatar--face', 'nonzero'],
+      ['who__avatar', 'evenodd'],
+      ['who__avatar', 'evenodd'],
+    ]);
+    // The boy: his ears filled and outlined; the girl's wink is a line with no fill.
+    const paths = (a: number): Props[] => walk(avatarIcon(a)).filter((v) => v.type === 'path').map((v) => v.props as Props);
+    expect(paths(0)[0]).toMatchObject({ fill: '#f6c08f', stroke: '#2b2130', 'stroke-width': 2 });
+    expect(paths(1).filter((p) => p.fill === 'none').length).toBeGreaterThan(0);
+    expect(paths(16)[0]!.stroke).toBeUndefined();
+  });
+
+  it("draws a row's picture in place of its letter", () => {
+    const row = (avatar?: number): VNode => ViewerRow({ i18n: en, viewer: { ...sara, ...(avatar === undefined ? {} : { avatar }) }, index: 1, watching: false, item: idle });
+    const circle = (node: VNode): VNode => walk(node).filter((v) => String((v.props as Props).class ?? '').indexOf('viewers__dot') !== -1)[0]!;
+    expect([avatarOf(row()), textOf(circle(row()))]).toEqual([undefined, 'S']);
+    expect([avatarOf(row(0)), textOf(circle(row(0)))]).toEqual([0, '']);
+  });
+
+  it('offers them in the menu, and draws the letter first, then each one, the own one marked and named', () => {
+    const menu = ViewerMenuView({ i18n: en, viewer: sara, index: 1, actions: ['rename', 'colour', 'avatar'], item: () => idle });
+    expect(walk(menu).filter((v) => (v.props as Props).testId === 'viewer-menu-avatar').map((v) => (v.props as Props).label)).toEqual(['Picture']);
+    const draw = (avatar?: number): VNode[] => {
+      const view = ViewerAvatarsView({ i18n: en, viewer: { ...sara, ...(avatar === undefined ? {} : { avatar }) }, index: 1, item: (i) => (i === 4 ? focused : idle) });
+      expect((view.props as Props).title).toBe('Pick a picture');
+      return walk(view).filter((v) => (v.props as Props).role === 'radio');
+    };
+    const none = draw();
+    expect(none).toHaveLength(33);
+    expect(none.map(avatarOf)).toEqual([undefined, ...Array.from({ length: 32 }, (_, i) => i)]);
+    expect(textOf(none[0])).toBe('S');
+    expect(none.map((v) => propsOf(v)['aria-label']).slice(0, 2)).toEqual(['No picture', 'Picture 1']);
+    expect(propsOf(none[4]).class).toBe('viewers__swatch who__tile--c2 is-focused');
+    const marked = (swatches: VNode[]): number[] => swatches.map((v, i) => (propsOf(v)['aria-checked'] === 'true' ? i : -1)).filter((i) => i !== -1);
+    expect([marked(none), marked(draw(0)), marked(draw(31))]).toEqual([[0], [1], [32]]);
   });
 });
 

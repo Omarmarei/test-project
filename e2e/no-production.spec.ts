@@ -70,6 +70,9 @@ for (const platform of ['tizen', 'webos'] as const) {
     await expect(root).toHaveAttribute('data-screen', 'done', { timeout: 20_000 });
     // "Start watching", first (step 96g1).
     await page.keyboard.press('Enter');
+    // A store build's setup ends with the one viewer's intro (step 96w): its "Start watching" has the focus.
+    await expect(page.getByTestId('who')).toHaveAttribute('data-zone', 'start', { timeout: 10_000 });
+    await page.keyboard.press('Enter');
     await expect(page.getByTestId('live')).toHaveAttribute('data-status', 'ready');
     // Once the live screen has painted, the licence check: the call that wrote the production rows.
     await expect.poll(() => asked, { timeout: 20_000 }).toContain('POST /v1/licence/check');

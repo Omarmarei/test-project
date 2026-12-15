@@ -1,5 +1,5 @@
 import type { VNode } from 'preact';
-import type { LoadedProfile, Viewer } from '@lablo/data';
+import type { LoadedProfile, ProfileEdit, Viewer } from '@lablo/data';
 import type { LockState, UnlockAnswer, ViewerAnswer } from '@lablo/data/client';
 import { stripIsolates } from '@lablo/core';
 import type { Intent } from '@lablo/platform-api';
@@ -9,7 +9,8 @@ import { PIN_SCREEN } from '../parental/parental';
 import type { StartPinCheck } from '../settings/settings';
 import { VIEWER_CANCEL, VIEWER_NAME, VIEWER_OK } from './name-form';
 import type { Who, WhoEngine, WhoOptions } from './who';
-import { WHO_FORGOT, WHO_SCREEN, WHO_ZONE, createWho } from './who';
+import { WHO_FORGOT, WHO_INTRO, WHO_SCREEN, WHO_START, WHO_ZONE, createWho } from './who';
+import { AVATARS } from './avatars';
 import { WhoView } from './WhoApp';
 
 // RELAY step 81c2: "Who's watching?" at the start, when the profile has more than one viewer.
@@ -56,6 +57,12 @@ class FakeEngine implements WhoEngine {
   addViewer(viewer: { id: string; name: string | null; colour: number }, pin?: string): Promise<ViewerAnswer> {
     return new Promise((resolve, reject) => {
       this.adds.push({ viewer, pin, settle: { resolve, reject } });
+    });
+  }
+  edits: { edit: ProfileEdit; settle: Settle<boolean> }[] = [];
+  editProfile(edit: ProfileEdit): Promise<boolean> {
+    return new Promise((resolve, reject) => {
+      this.edits.push({ edit, settle: { resolve, reject } });
     });
   }
   lockState(): Promise<LockState> {
@@ -824,6 +831,174 @@ const textOf = (node: unknown): string => {
   if (node === null || typeof node !== 'object' || !('props' in node)) return '';
   return textOf(((node as VNode).props as Props).children);
 };
+describe('createWho: the one viewer\'s intro as setup ends (RELAY step 96w)', () => {
+  const ME: Viewer = { id: 'main', name: null, colour: 0, kind: 'adult' };
+  const SHOWN = { kind: 'tip', id: WHO_INTRO };
+  const down = (who: Who): unknown => who.home.zone(WHO_ZONE).neighbours?.down;
+
+  function begin(viewers: Viewer[] | undefined, intro?: boolean): Setup {
+    const engine = new FakeEngine();
+    const warned: string[] = [];
+    const profile = profileOf(viewers);
+    const who = createWho({ ...KEYS, engine, profile, intro, newId: () => 'new', warn: (message) => warned.push(message) });
+    let ended: LoadedProfile | undefined;
+    void who.done.then((value) => {
+      ended = value;
+    });
+    return { engine, who, profile, warned, ended: () => ended };
+  }
+  async function shown(viewers: Viewer[] | undefined = undefined): Promise<Setup> {
+    const s = begin(viewers, true);
+    s.engine.viewerAsk!.resolve('main');
+    await flush();
+    return s;
+  }
+  const save = async (s: Setup, name: string): Promise<void> => {
+    s.who.form.setText(name);
+    s.who.nav.top.focus('actions', VIEWER_OK);
+    press(s.who, 'OK');
+    await flush();
+  };
+
+  it('shows the one viewer and "+ Add" with the focus on "Start watching", and is marked as shown once it is', async () => {
+    const s = begin(undefined, true);
+    press(s.who, 'OK');
+    await flush();
+    expect([s.who.intro.value, s.who.ready.value, s.ended(), s.engine.edits]).toEqual([true, false, undefined, []]);
+    s.engine.viewerAsk!.resolve('main');
+    await flush();
+    expect(s.who.viewers.value).toEqual([ME]);
+    expect(focusOf(s.who)).toEqual([WHO_SCREEN, WHO_START, 0]);
+    expect(s.engine.edits.map((e) => e.edit)).toEqual([SHOWN]);
+    expect(s.ended()).toBeUndefined();
+    // The tile is above it, "+ Add" beside that.
+    press(s.who, 'UP', 'RIGHT', 'RIGHT');
+    expect(focusOf(s.who)).toEqual([WHO_SCREEN, WHO_ZONE, 1]);
+    press(s.who, 'DOWN');
+    expect(focusOf(s.who)).toEqual([WHO_SCREEN, WHO_START, 0]);
+    // It goes on with the profile read: no switch.
+    press(s.who, 'OK');
+    await flush();
+    expect([s.ended() === s.profile, s.engine.switches, s.engine.edits.length]).toEqual([true, [], 1]);
+  });
+
+  it('goes on with Back, and when the mark is not kept', async () => {
+    const s = await shown();
+    s.engine.edits[0]!.settle.reject(new Error('full'));
+    await flush();
+    expect(s.warned).toEqual(['The intro could not be marked as shown']);
+    press(s.who, 'BACK');
+    await flush();
+    expect(s.ended()).toBe(s.profile);
+  });
+
+  it('is for one viewer, and only when asked: else the usual picker, or no question', async () => {
+    const several = begin(HOUSE, true);
+    several.engine.viewerAsk!.resolve('grown');
+    await flush();
+    expect([several.who.intro.value, focusOf(several.who), down(several.who), several.engine.edits]).toEqual([false, [WHO_SCREEN, WHO_ZONE, 2], undefined, []]);
+    const one = begin([ME], undefined);
+    await flush();
+    expect([one.who.intro.value, one.ended() === one.profile, one.engine.viewerAsk, one.engine.edits]).toEqual([false, true, null, []]);
+  });
+
+  it('renames the one viewer on its tile: the name kept shows, and the start goes on with the profile read since', async () => {
+    const s = await shown();
+    press(s.who, 'UP', 'OK');
+    expect([s.who.nav.top.id, s.who.form.text.value, s.who.renaming.value]).toEqual([VIEWER_NAME, '', true]);
+    // No name still: nothing to keep.
+    await save(s, ' ');
+    expect([s.who.nav.top.id, s.engine.edits.length, s.who.busy.value]).toEqual([WHO_SCREEN, 1, false]);
+    press(s.who, 'OK');
+    await save(s, 'Quill');
+    expect(s.engine.edits.slice(1).map((e) => e.edit)).toEqual([{ kind: 'viewer', change: { op: 'name', id: 'main', name: 'Quill' } }]);
+    // On its way: nothing else is taken.
+    press(s.who, 'OK');
+    expect([s.who.nav.top.id, s.who.busy.value]).toEqual([WHO_SCREEN, true]);
+    press(s.who, 'DOWN', 'OK', 'BACK');
+    await flush();
+    expect(s.ended()).toBeUndefined();
+    s.engine.edits[1]!.settle.resolve(true);
+    await flush();
+    const after = profileOf([{ ...ME, name: 'Quill' }], 'en', 'after');
+    s.engine.profileReads[0]!.resolve(after);
+    await flush();
+    expect([s.who.viewers.value, s.who.intro.value, s.who.failed.value, focusOf(s.who)]).toEqual([[{ ...ME, name: 'Quill' }], true, false, [WHO_SCREEN, WHO_ZONE, 0]]);
+    // The form opens with it the next time.
+    press(s.who, 'OK');
+    expect(s.who.form.text.value).toBe('Quill');
+    press(s.who, 'BACK', 'DOWN', 'OK');
+    await flush();
+    expect(s.ended()).toBe(after);
+  });
+
+  it('says a rename not kept, refused or failed, until the next try; a read that fails after it still shows the name', async () => {
+    const s = await shown();
+    const rename = async (name: string): Promise<void> => {
+      s.who.home.focus(WHO_ZONE, 0);
+      press(s.who, 'OK');
+      await save(s, name);
+    };
+    await rename('A');
+    s.engine.edits[1]!.settle.resolve(false);
+    await flush();
+    expect([s.who.failed.value, s.who.viewers.value[0]!.name, s.who.busy.value]).toEqual([true, null, false]);
+    await rename('B');
+    expect(s.who.failed.value).toBe(false);
+    s.engine.edits[2]!.settle.reject(new Error('gone'));
+    await flush();
+    expect([s.who.failed.value, s.warned, s.who.busy.value]).toEqual([true, ['The viewer could not be renamed'], false]);
+    await rename('C');
+    s.engine.edits[3]!.settle.resolve(true);
+    await flush();
+    s.engine.profileReads[0]!.reject(new Error('gone'));
+    await flush();
+    expect([s.who.failed.value, s.who.viewers.value]).toEqual([false, [{ ...ME, name: 'C' }]]);
+  });
+
+  it('is the usual picker once a second viewer is added: no "Start watching", and a tile starts as its viewer', async () => {
+    const s = await shown();
+    expect(down(s.who)).toBe(WHO_START);
+    press(s.who, 'UP', 'OK', 'BACK', 'RIGHT', 'OK');
+    // (A rename left before: the form is a new viewer's now.)
+    expect([s.who.nav.top.id, s.who.renaming.value]).toEqual([VIEWER_NAME, false]);
+    await save(s, 'Zed');
+    expect(s.engine.adds.map((a) => [a.viewer, a.pin])).toEqual([[{ id: 'new', name: 'Zed', colour: 1 }, undefined]]);
+    s.engine.adds[0]!.settle.resolve({ result: 'ok', waitMs: 0 });
+    await flush();
+    const zed: Viewer = { id: 'new', name: 'Zed', colour: 1, kind: 'adult' };
+    const after = profileOf([ME, zed], 'en', 'after');
+    s.engine.profileReads[0]!.resolve(after);
+    await flush();
+    expect([s.who.intro.value, focusOf(s.who)]).toEqual([false, [WHO_SCREEN, WHO_ZONE, 1]]);
+    press(s.who, 'DOWN');
+    expect(focusOf(s.who)).toEqual([WHO_SCREEN, WHO_ZONE, 1]);
+    press(s.who, 'OK');
+    expect(s.engine.switches.map((x) => x.id)).toEqual(['new']);
+    s.engine.switches[0]!.settle.resolve({ result: 'ok', waitMs: 0 });
+    await flush();
+    const theirs = profileOf([ME, zed], 'en', 'theirs');
+    s.engine.profileReads[1]!.resolve(theirs);
+    await flush();
+    expect(s.ended()).toBe(theirs);
+  });
+
+  it("starts as the one viewer on its tile once there are two: no rename", async () => {
+    const s = await shown();
+    press(s.who, 'UP', 'RIGHT', 'OK');
+    await save(s, 'Zed');
+    s.engine.adds[0]!.settle.resolve({ result: 'ok', waitMs: 0 });
+    await flush();
+    // (The read fails: the tiles as they were sent.)
+    s.engine.profileReads[0]!.reject(new Error('gone'));
+    await flush();
+    expect(s.who.viewers.value.map((v) => v.name)).toEqual([null, 'Zed']);
+    press(s.who, 'LEFT', 'OK');
+    await flush();
+    expect([s.who.nav.top.id, s.ended() === s.profile]).toEqual([WHO_SCREEN, true]);
+  });
+});
+
 const ITEM = { state: 'idle' as const, onHover: () => undefined, onPress: () => undefined };
 
 describe('WhoView (RELAY step 81c2)', () => {
@@ -848,6 +1023,27 @@ describe('WhoView (RELAY step 81c2)', () => {
     expect(tiles.map((t) => textOf(byClass(t, 'who__kids')))).toEqual(['', 'Kids', '']);
     // A name of the user's own is never translated, and reads in its own direction.
     expect(byClass(tiles[0], 'who__name')[0]!.props).toMatchObject({ dir: 'auto', translate: false });
+  });
+
+  it("draws a viewer's picture in place of its mark (step 96w)", async () => {
+    const s = await ready('main', [{ ...HOUSE[0]!, avatar: 0 }, { ...HOUSE[1]!, avatar: 3 }, HOUSE[2]!]);
+    const view = WhoView({ who: s.who, i18n: appI18n('en-US'), item: () => ITEM, focus: { screen: WHO_SCREEN, zone: WHO_ZONE, index: 0 } });
+    const circles = [0, 1, 2].map((i) => byClass(byTestId(view, `who-${i}`)[0]!, 'who__circle')[0]!);
+    expect(circles.map((c) => [byClass(c, 'who__avatar').map((a) => (a.props as Props)['data-avatar']), textOf(c)])).toEqual([[[0], ''], [[3], ''], [[], '3']]);
+    expect(walk(circles[1]).filter((v) => v.type === 'path').map((v) => (v.props as Props).d)).toEqual(AVATARS[3]!.map(([, d]) => d));
+  });
+
+  it('calls the main viewer with no name "Me", and draws the intro: its title, its line and "Start watching" (step 96w)', async () => {
+    const s = await ready('main', [{ ...HOUSE[0]!, name: null }, HOUSE[2]!]);
+    const draw = (start?: typeof ITEM): VNode => WhoView({ who: s.who, i18n: appI18n('en-US'), item: () => ITEM, start, focus: { screen: WHO_SCREEN, zone: WHO_ZONE, index: 0 } });
+    const button = (root: VNode): unknown[] => walk(root).filter((v) => (v.props as Props).testId === 'who-start').map((v) => [(v.props as Props).label, (v.props as Props).variant]);
+    expect([0, 1].map((i) => stripIsolates(textOf(byClass(byTestId(draw(), `who-${i}`)[0]!, 'who__name'))))).toEqual(['Me', 'Profile 2']);
+    expect([textOf(byTestId(draw(), 'who-title')[0]), byTestId(draw(), 'who-line'), button(draw())]).toEqual(["Who's watching?", [], []]);
+    expect([textOf(byTestId(draw(ITEM), 'who-title')[0]), textOf(byTestId(draw(ITEM), 'who-line')[0]), button(draw(ITEM))]).toEqual([
+      'This is you. Add the people who watch?',
+      'Each profile has its own favourites, lists and where they stopped. Press OK on one to change it.',
+      [['Start watching', 'primary']],
+    ]);
   });
 
   it('draws "+ Add" last while there is room, and a viewer not added (step 96v)', async () => {
