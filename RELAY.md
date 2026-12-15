@@ -1240,7 +1240,7 @@ Decisions 1 and 2 apply from leg 481 on. Decision 3 applies once 95b is merged.
       - **"Trusted phones"** is "Family helpers" in both store submissions, `web.md`, the comments and the test titles. The decision records (ADR-017, architecture.md) keep the old name as history.
       - **Mutants 52 of 52 killed** (`<rd>/mutants-96s.py`), each by its named test or one of the same rule. One survived first: the test for the TV's own picture modes used "Stretch", last in every list; it uses "Zoom" now. Two tests added for the next opening of both empty pages.
       - Typecheck, lint, the whole `pnpm test` (621 files), `test:web` (32), `build:tv`, `build:web` green. **Sizes (Tizen):** main.js 489.2 of 500 KB; **settings.js 190.2 of 200 KB (+3.0)**: 96t adds about 2 KB, so look at the size before 96u and after.
-  - [ ] 96t. **A simpler Prayer times page** (G5).
+  - [x] 96t. **A simpler Prayer times page** (G5).
     - **Built in leg 621 (2026-12-15), not committed** (PR #53 was still in CI; `<rd>/96t.patch` is the whole of it, tests included). Done: the rows' new order with "Alert for all prayers" and "Calculation" (its own screen, `prayer-calc`), each prayer's line ending with its alert, the far-north rule by latitude, "No change", the no-city line, the city picker's suggestions, four languages; their unit tests, typecheck and lint green; `hijri`, `prayer-alerts` and `prayer-off` e2e moved to the new rows and green (7 of 7).
     - **Decided while building:**
       - From "Mixed", LEFT gives Off, OK and RIGHT give Notice (`nextValue` alone would have given Off for all three, so one OK would have wiped the alerts). Each prayer keeps its own pause or mute length.
@@ -1252,7 +1252,23 @@ Decisions 1 and 2 apply from leg 481 on. Decision 3 applies once 95b is merged.
       - **Mutants 48 of 48 killed** (`<rd>/mutants-96t.py`), each by its named test.
       - Lint, typecheck, the whole `pnpm test` (621 files), `build:tv` green. **Sizes (Tizen):** main.js 489.3 of 500 KB; **settings.js 192.3 of 200 KB (+2.1)**; cities.js 114.3; the query worker 149.7 of 150 KB (unchanged: **96u's `startAs` needs room there first**).
       - docs/architecture.md, "Built in step 96t".
+    - **Merged and live** (leg 623, 2026-12-15): PR #54, merge commit `1d2b791c`; repo private, Vercel green, health 200.
   - [ ] 96u. **A PIN for adult profiles** (F2).
+    - **Split in leg 623 (2026-12-15); one PR for all of it. 96u1 must not ship without 96u2 and 96u3**: without the switch a parent can't turn it off, and without 96u3 a parent who forgot the PIN is locked out of the app.
+    - [x] 96u1. **The rule, the worker and the picker** (leg 623).
+      - `asksAtStart(doc)` (`packages/data/src/viewers.ts`) is the one rule: a PIN, `parental.adults` not `false`, a readable kids viewer. `setViewer(id, pin?, chosen?)` applies it in the query worker (strict by default; the viewer already watching is kept without a write, so a full TV still starts); `who.ts` applies it on the tiles.
+      - **Every path into an adult's session, its guard and its test:** the stored adult's tile and another adult's (the pad at once; `who.test.ts`, `who.spec.ts`); Back (stays on the tiles); a viewer gone, a switch or a read that fails (stays); the adult asked for gone while the pad is up (no PIN was checked: stays); startup.js not loaded (`startUnasked`, `lazy/startup-file.ts`: the first kids viewer, retried every 3 s while the worker fails); the header's and the lock card's "Who's watching?" (a plain start: asks); another TV turning the switch off or on (the sync register `adults`).
+      - **Decided while building:** only the starts an adult's own session makes carry the one-shot mark (`?chosen=1` from Settings › Profiles on one ↔ several; `?restored=1` counts too: Settings' "Restore it" or a typed backup code). Parental's `restart` (Back on the pad after the TV was hidden) does **not**, against the spec: whoever presses Back there didn't give the PIN.
+      - Not a start, so unchanged: the TV woken from standby with the app still open stays in the adult's session.
+    - [ ] 96u2. **The switch and who is watching.**
+      - Parental control: a row "Ask the PIN for adult profiles" (`ParentalRow` `'adults'`, after "Lock adult groups"), only while a kids viewer exists (`viewersOf` is not in settings.js or main: read it raw or through `parentalOf`'s neighbour, and look at the sizes); OK and LEFT/RIGHT as the `adult` row, the PIN asked once a visit. `ParentalPage.tsx` 30-95, `parental-page.ts` 46, 120-126, 190-205, 300-310, 350-360.
+      - One line on Profiles (startup.js) saying the PIN is asked; the header's `live-who` button shows the viewer's circle and initial (`LiveApp.tsx`, grep `VIEWER_ICON`; main.js has 9.2 KB left); four languages; `text-fit.spec.ts`.
+    - [ ] 96u3. **"Forgot your PIN?" at the picker.** Found in leg 623, not in the spec: the only way to a new PIN is Settings › Parental control, which needs an adult's session, and the picker now asks the PIN for every one. (The trap was there before for a home whose kids profile watched last.)
+      - The way: a button under the tiles while a PIN can be asked (a PIN and a kids viewer) → the login check (`settings/pin-check.ts`, in settings.js: it needs a nav, `fileMatches`, the phone's pairing) on the picker's own nav → `who.parental.choose` → back on the tiles.
+      - The worker refuses `setPin` while a kids viewer watches (`KIDS_EDITS` in `editProfile`, pinned by `query-kids.test.ts` "refuses its edits of Settings"): it needs a `proven` flag that only the matched login check passes.
+      - A home where no source keeps a login or a file (a restore without logins) has nothing to check: decide what it may do; today's dialog only says so.
+      - **The query worker is at 149.9 of 150 KB:** find about 1 KB of room first (measure its modules from the build), which 96v's kids add needs too.
+    - [ ] 96u4. Mutants, the sizes, `verify:engines`, architecture.md "Built in step 96u", the PR.
   - [ ] 96v. **A kids profile in one flow, "+ Add" on Who's watching** (F1, F4).
   - [ ] 96w. **Who's watching introduced once, and avatars** (F5, F6). Avatars drawn in code (original shapes and initials), no outside artwork.
   - [ ] 96x. **The phone** (P1, P2, P3, P4). `verify:web`, `test:relay`, `load:relay`; P3 on a real phone; P4 `[needs TV]` on the LG, `[waits for Omar: question 8]` (build "Mute only on the LG" if unanswered).
@@ -1309,3 +1325,5 @@ Decisions 1 and 2 apply from leg 481 on. Decision 3 applies once 95b is merged.
 | 621 | 2026-12-15 | 96t | partial: the simpler Prayer times page built with its unit tests and three of its e2e specs green; the rest of its e2e, mutants, builds and the PR left (`<rd>/96t.patch`); PR #53 still in CI | 96t not committed |
 | 622 | 2026-12-15 | 96s | PR #53 merged and checked live | `eff3d16c` |
 | 622 | 2026-12-15 | 96t | finished: its e2e, 48 mutants, builds and engines; its PR opened | `441647ae` |
+| 623 | 2026-12-15 | 96t | PR #54 merged and checked live | `1d2b791c` |
+| 623 | 2026-12-15 | 96u1 | the PIN for every adult's start: the rule, the worker, the picker and the start without it; 96u split in four | `adcaa6e3` |
