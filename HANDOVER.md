@@ -1,43 +1,49 @@
-# Lablo IPTV: relay leg 629 opening prompt (written 2026-12-15 by leg 628)
+# Lablo IPTV: relay leg 630 opening prompt (written 2026-12-15 by leg 629)
 
 You are the next leg of relay run `iptv-20261101-214120`.
 - Worktree: `D:/Claude Code PlayGround/IPTV-relay-20261101-214120` (`<wt>`). `<rd>` = `C:/Users/Omarm/.claude/relay/iptv-20261101-214120`.
-- Branch: `relay/iptv-20261101-214120`. Repo `Omarmarei/test-project` (private now).
+- Branch: `relay/iptv-20261101-214120`. Repo `Omarmarei/test-project` (public while PR #56's CI runs; the watcher makes it private again).
 - Omar's waiting items: `D:/Claude Code PlayGround/Lablo-docs/omar-checklist.md`, section 2.
 
 ## Git state to expect
-- **No PR is open.** PR #55 (96u) is merged and live (`471eefa9`), and `origin/main` is merged into the branch.
-- The worktree is clean. 96v is committed but not pushed: `22423a73` (data), `0dd93df1` (app and e2e), `919b905e` (the PIN before a new kids profile's allow-list, and the sync spec), plus docs commits.
-- `<rd>/96v.patch` is older than these commits: ignore it.
+- **PR #56 is open and armed at `0138ba10`** (96v: a kids profile in one go, "+ Add" on Who's watching). When this was written, CI had 2 checks passed, 15 running, 2 skipped. State: `RELAY pr --run iptv-20261101-214120`.
+- The branch is ahead of `origin` by docs commits only (`806b5217` and this handover). Don't push them until the PR is merged.
+- The worktree is clean. Nothing of 96w is built.
 
-## Next: finish 96v (`RELAY.md`, grep "96v": "Left, in order")
-1. **The mutant list, then the run.** `<rd>/mutants-96u.py` is the latest script and has the helpers (`unit`, `e2e`, the controls). Where 96v's behaviour is:
-   - `packages/data/src/viewers.ts`: `asKind` and `add`'s `kind`; tests `viewers.test.ts`.
-   - `packages/data/src/query-service.ts`: `addViewer` and `held`; tests `query-kids.test.ts`.
-   - `apps/tv/src/startup/who.ts`: `add`, `send`, `tiles`; tests `who.test.ts`, and e2e `who` "adds a profile from".
-   - `apps/tv/src/startup/viewers-page.ts`: `makeKids`, `read`'s `made` (`ask`), `kidsRow`, `close`; tests `viewers-page.test.ts`, `viewers-view.test.ts`, and e2e `viewers-page` "adds a kids profile in one go".
-   - `apps/tv/src/startup/name-form.ts`.
-   - `apps/tv/src/settings/parental-page.ts`: `parentalRows`, `read(back)`, the zone's `visible`. `ParentalPage.tsx`: the window. Tests `parental-page.test.ts`, `parental-view.test.ts`.
-2. `pnpm verify:engines --self-test`. `dist/` is older than `919b905e`, so run `pnpm build:tv` first.
-3. `docs/architecture.md` "Built in step 96v", then the whole `pnpm test` (it last ran before `919b905e`; after that only `apps/tv/src/startup` did).
-4. The PR: secrets scan, flip public, `gh pr create`, then arm it with `--min-checks 20 --private-after --deploy-status --health-url https://lablo.net/v1/health`.
-5. While CI runs, 96w (`RELAY.md`, just under 96v; spec `docs/design/ux-pass.md`, grep "### F5" and "### F6"), uncommitted. Then 96x to 96z.
+## When PR #56's notice comes
+- **Merged:**
+  1. `git -C <wt> fetch`, then merge `origin/main` into the branch.
+  2. 96v's live check: `https://lablo.net/v1/health`, and Vercel's status on the merge commit. 96v changes no web code and has no migration.
+  3. Tick 96v in `RELAY.md` (line 1283), and replace its "Left" line.
+- **Failed:** read the failed job's log and fix it before anything else. Then scan, flip public, push, and arm again with `--min-checks 20 --private-after --deploy-status --health-url https://lablo.net/v1/health`.
 
-## What leg 628 checked, and what it didn't
-- Green: typecheck, lint, `build:tv`. e2e: `viewers-page` (again after `919b905e`), `who` (three times over), `parental-settings`, `parental-phone`, `parental-first-pin`, `parental-login`, `kids`, `text-fit`, `who-switch`, and the 81g4 test of `sync-tvs-api`.
-- I looked at the en and ar screenshots of the picker, the name form, the allow-list and Profiles, and at two of Parental control. I did not look at fr and es.
-- Not run: the mutants, `verify:engines`, the rest of `sync-tvs-api`, any TV.
+## Next: 96w, avatars and the one-time intro (`RELAY.md` lines 1296-1301: leg 629's design)
+Spec: `docs/design/ux-pass.md`, "### F5" and "### F6" (lines 913-935). Build F6 first, uncommitted until #56 is merged.
+1. **Data:** `packages/data/src/viewers.ts`: lines 96-108 (`Viewer`), 148-155 (`colourOf`), 250-282 (the reader), 342-412 (`ViewerChange`, `applyViewerChange`). Tests in `viewers.test.ts`.
+2. **Sync:** `packages/data/src/sync-viewers.ts`: lines 60-74 (values) and 113-141 (apply).
+3. **Art:** a new `apps/tv/src/startup/avatars.tsx`.
+4. **Profiles:** `apps/tv/src/startup/viewers-page.ts`: line 73 (`ViewerAction`), lines 366-379 (`openColours`, the pattern to copy), lines 490-503 (the menu). `ViewersPage.tsx`: lines 51-80 (the row), 136-163 (the colours' dialog), 296-316 (`dialogOf`). `who.css`: lines 37-49 and 118-215.
+5. **Picker:** `WhoApp.tsx` lines 30-72 (the tiles).
+6. **Words:** `i18n/en-viewers.ts`, and `ar.ts`, `fr.ts`, `es.ts` (grep `viewers.colour`).
+7. **F5:** `who.ts`, grep `list.length < 2`; `profile.ts` for the `whoIntro` mark; main's start order.
+
+Then 96x, 96y and 96z (`RELAY.md`, just under 96w).
+
+## What leg 629 checked for 96v, and what it didn't
+- 122 mutants, all killed (`<rd>/mutants-96v.py`), after six test gaps were filled.
+- Green: `verify:engines --self-test` (44 runs), the whole `pnpm test` (622 files), typecheck, lint, `build:tv`, and e2e `who`, `viewers-page` and `parental-settings`. Leg 628 ran the other touched specs.
+- Not run here: the rest of `sync-tvs-api` (CI runs it), any TV.
 
 ## Decisions made in 96v (not asked; tell Omar when it ships)
 - "+ Add" on the picker asks the PIN whenever the home has a PIN and a kids profile, even with "Ask the PIN for adult profiles" off, and right after an adult's own restart. The query worker checks it too.
-- Choosing what a new kids profile can watch asks the PIN, unless it was set in the same go. Leg 627 had it ask nothing; the automated security review of the commit flagged that, and it was right: a kids profile starts with no PIN, so a child in a parent's open session could have kept the access.
+- Choosing what a new kids profile can watch asks the PIN, unless it was set in the same go.
 - With Larger text, Parental control shows five of its six rows and scrolls, with no arrow saying there is more (Player's page does the same).
 
-## Sizes (Tizen, built before `919b905e`)
-- main.js 489.7 of 500 KB; startup.js 31.6 of 200. From leg 627's build: settings.js 193.1 of 200 KB (past about 195 KB, plan a split), the query worker 149.1 of 150 KB (96w needs room there if it adds anything to it).
+## Sizes (Tizen; from legs 627 and 628, not read again in leg 629)
+- main.js 489.7 of 500 KB; startup.js 31.6 of 200; settings.js 193.1 of 200 (past about 195, plan a split); the query worker 149.1 of 150 (96w's avatar field must fit in the 0.9 left).
 
 ## Omar's press-these-keys (still to give him)
-- **(96v, once its PR is merged)** `pnpm dev`, a home with one profile and no PIN:
+- **(96v, once #56 is merged)** `pnpm dev`, a home with one profile and no PIN:
   1. Settings › Parental control › "Kids profile": it opens Profiles on "Add a kids profile". OK, type a name, Save, the source's login, a new PIN twice. "What they can watch" opens: OK on a group, Back. The row says "Kids · 1 group allowed".
   2. Back: the app starts again and the tiles show the kids profile.
   3. On the tiles, the last one is "+ Add": OK asks the PIN, then a name; the new tile has the focus.
@@ -52,4 +58,4 @@ You are the next leg of relay run `iptv-20261101-214120`.
 - `LABLO_ALERT_NTFY_URL`: whether the admin Vercel project has it was not checked.
 - Native reviews (step 46) in ar/fr/es: the full list is in `git -C <wt> show 80fa280c:HANDOVER.md`, "Open items for Omar" (96v's seven keys are in it).
 - At the first paid sale: Vercel Pro, Workers Paid, Neon Launch. Legs are capped at 700.
-- He asked on 2026-12-15 how many legs remain; the answer then was about 15 to 18, and 6 features he isn't needed for (96u to 96z; 96u is done).
+- He asked on 2026-12-15 how many legs remain; the answer then was about 15 to 18. Features he isn't needed for: 96w to 96z are left (96u is done, 96v is in PR #56).
