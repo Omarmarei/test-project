@@ -6,6 +6,8 @@ import type { MockServer } from '../apps/mock-provider/src/server';
 import { P, U, listen, mock } from '../apps/mock-provider/test/helpers';
 import { AR } from '../apps/tv/src/i18n/ar';
 import { ENGLISH } from '../apps/tv/src/i18n/english';
+import { ES } from '../apps/tv/src/i18n/es';
+import { FR } from '../apps/tv/src/i18n/fr';
 import { stripIsolates } from '../packages/core/src/bidi';
 import { devSignedAnswer } from '../tools/engines/src/config';
 import { lockingLicence } from '../tools/engines/src/licence-stand-in';
@@ -29,6 +31,7 @@ import { misfits } from './text-fit';
  *   "Me" renamed ("Sami"); "+ Add" makes it the usual picker, with no "Start watching", and OK
  *   starts as the new one. A setup after that asks nothing: the mark is kept. With the mark gone and
  *   "Larger text" on, it shows again, and Back goes on as the main viewer.
+ * - **French and Spanish:** every word of it and of its "Rename" in its box, and with "Larger text".
  * - **The start's one tip:** no welcome tour in the intro's own start, and the tour at the next.
  * - **A lock:** "Not now" to the TV's ID where the config locks TVs meets the lock card with no
  *   intro and no mark; "Allow" there (a trial) has the intro.
@@ -197,6 +200,35 @@ for (const { locale, tag, words, forward } of [
       expect(await storedNames(page)).toEqual([null]);
     });
 
+    expect(errors).toEqual([]);
+  });
+}
+
+for (const { locale, tag, words } of [
+  { locale: 'fr-CA', tag: 'fr', words: FR },
+  { locale: 'es-US', tag: 'es', words: ES },
+] as const) {
+  test(`the intro's words fit, with "Larger text" too (${locale})`, async ({ page }) => {
+    test.setTimeout(120_000);
+    const errors = trackErrors(page);
+    const remote = new RemoteDriver(page);
+    const query = `locale=${locale}&intro=on`;
+    for (const large of [false, true]) {
+      if (large) await restartWith(page, { sources: [], tipsShown: [], player: { options: { largeText: 'on' } } }, '/?screen=gallery');
+      await finishSetup(remote, query);
+      await remote.expectFocus('who/start/0', 20_000);
+      expect(await page.locator('html').getAttribute('data-large-text')).toBe(large ? 'on' : null);
+      await expect(page.getByTestId('who-title')).toHaveText(words['viewers.introTitle']);
+      await page.evaluate(() => document.fonts.ready.then(() => undefined));
+      expect(await misfits(page)).toEqual([]);
+      await page.screenshot({ path: path.join(SHOTS, `who-intro-${tag}${large ? '-large' : ''}.png`), animations: 'disabled' });
+      await remote.go('UP', 'who/viewers/0');
+      await remote.go('OK', 'viewer-name/field/0');
+      expect(await misfits(page)).toEqual([]);
+      await remote.go('BACK', 'who/viewers/0');
+      await remote.press('BACK');
+      await onLive(page, remote);
+    }
     expect(errors).toEqual([]);
   });
 }

@@ -107,11 +107,12 @@ const LISTED_KEY = `x:s1:live:${LISTED.id}`;
 const favouriteOf = (channel: { name: string }, key: string) => ({ key, src: 's1', kind: 'live', normName: channel.name.toLowerCase(), added: 1, missingSince: null });
 /** A's viewers before the household: the main one, Zed, the kids viewer, and Ivy with nothing set. */
 const VIEWERS = [
-  { id: 'main', name: null, colour: 0, kind: 'adult' },
+  { id: 'main', name: null, colour: 0, avatar: 7, kind: 'adult' },
   {
     id: 'zed',
     name: ZED,
     colour: 4,
+    avatar: 0,
     kind: 'adult',
     data: { favourites: [favouriteOf(ZED_CHANNEL, ZED_KEY)], favouriteLists: [{ id: 'z1', name: null, keys: [ZED_KEY] }], progress: {}, shows: {}, channels: [] },
   },
@@ -123,7 +124,7 @@ const VIEWERS = [
     kids: { lists: ['k1'], groups: [{ src: 's1', kind: 'live', name: KIDS_GROUP.name }] },
     data: { favourites: [favouriteOf(LISTED, LISTED_KEY)], favouriteLists: [{ id: 'k1', name: null, keys: [LISTED_KEY] }], progress: {}, shows: {}, channels: [] },
   },
-  { id: 'ivy', name: IVY, colour: 2, kind: 'adult' },
+  { id: 'ivy', name: IVY, colour: 2, avatar: 31, kind: 'adult' },
 ];
 
 /** One Home voucher, made as support makes one: `pnpm licence voucher --kind home --yes` on `lablo_e2e`. */
@@ -550,6 +551,8 @@ interface ViewerSeen {
   readonly id: string;
   readonly name: string | null;
   readonly colour: number;
+  /** Its picture (step 96w); none: the letter. */
+  readonly avatar?: number;
   readonly kind: string;
   readonly kids?: { lists: string[]; groups: unknown[] };
   readonly favourites: string[];
@@ -563,6 +566,7 @@ async function viewersSeen(page: Page): Promise<ViewerSeen[]> {
     id: string;
     name: string | null;
     colour: number;
+    avatar?: number;
     kind: string;
     kids?: { lists: string[]; groups: unknown[] };
     data?: { favourites?: { key: string }[]; favouriteLists?: { id: string; name: string | null; keys: string[] }[] };
@@ -572,6 +576,7 @@ async function viewersSeen(page: Page): Promise<ViewerSeen[]> {
     id: v.id,
     name: v.name,
     colour: v.colour,
+    ...(v.avatar === undefined ? {} : { avatar: v.avatar }),
     kind: v.kind,
     ...(v.kids === undefined ? {} : { kids: v.kids }),
     favourites: (v.data?.favourites ?? []).map((f) => f.key).sort(),
@@ -613,8 +618,8 @@ function scopedItems(page: Page, section: string, vid: string): Promise<[string,
 
 /** `VIEWERS` as each TV of the household holds them (list ids aside). */
 const SEEN = [
-  { id: 'main', name: null, colour: 0, kind: 'adult', favourites: [], lists: [], listIds: [] },
-  { id: 'zed', name: ZED, colour: 4, kind: 'adult', favourites: [ZED_KEY], lists: [[null, [ZED_KEY]]], listIds: [expect.any(String)] },
+  { id: 'main', name: null, colour: 0, avatar: 7, kind: 'adult', favourites: [], lists: [], listIds: [] },
+  { id: 'zed', name: ZED, colour: 4, avatar: 0, kind: 'adult', favourites: [ZED_KEY], lists: [[null, [ZED_KEY]]], listIds: [expect.any(String)] },
   {
     id: 'kid',
     name: KID,
@@ -625,7 +630,7 @@ const SEEN = [
     lists: [[null, [LISTED_KEY]]],
     listIds: [expect.any(String)],
   },
-  { id: 'ivy', name: IVY, colour: 2, kind: 'adult', favourites: [], lists: [], listIds: [] },
+  { id: 'ivy', name: IVY, colour: 2, avatar: 31, kind: 'adult', favourites: [], lists: [], listIds: [] },
 ];
 
 /** Settings › Viewers settled: read, nothing out, `count` viewers. */
@@ -1157,7 +1162,12 @@ test('81g4: viewers made on one TV appear on the other with their favourites and
         await openViewers(b, 4);
         expect(await text(b.page, 'viewers-row-0-line')).toBe(`${b.words['viewers.main']} · ${b.words['viewers.watching']}`);
         expect(await viewerRows(b, [1, 2, 3])).toEqual([`${ZED} 4 ${b.words['viewers.adult']}`, `${KID} 5 ${KIDS_LINE.b}`, `${IVY} 2 ${b.words['viewers.adult']}`]);
+        // Their pictures came too, the main one's as well (step 96w); the kids viewer has none.
+        const pictures = (id: string): Promise<(string | null)[]> =>
+          Promise.all([0, 1, 2, 3].map(async (i) => ((await b.page.locator(`[data-testid=${id}-${i}] [data-avatar]`).count()) === 0 ? null : b.page.locator(`[data-testid=${id}-${i}] [data-avatar]`).getAttribute('data-avatar'))));
+        expect(await pictures('viewers-row')).toEqual(['7', '0', null, '31']);
         await startsAgain(b, 'BACK');
+        expect(await pictures('who')).toEqual(['7', '0', null, '31']);
         for (const [i, name] of [
           [1, ZED],
           [2, KID],
@@ -1182,7 +1192,7 @@ test('81g4: viewers made on one TV appear on the other with their favourites and
         await a.remote.go('DOWN', 'viewer-list/rows/1');
         expect(await text(a.page, 'viewers-row-1-name')).toBe(ZED);
         await a.remote.go('OK', 'viewer-menu/actions/0');
-        for (let i = 1; i <= 3; i += 1) await a.remote.go('DOWN', `viewer-menu/actions/${i}`);
+        for (let i = 1; i <= 4; i += 1) await a.remote.go('DOWN', `viewer-menu/actions/${i}`);
         await expect(a.page.getByTestId('viewer-menu-remove')).toContainText(a.words['viewers.remove']!);
         await a.remote.go('OK', 'viewer-remove/actions/0');
         await a.remote.go('OK', 'viewer-list/rows/1');
