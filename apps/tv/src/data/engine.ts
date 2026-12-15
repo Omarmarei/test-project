@@ -1392,9 +1392,11 @@ export class DataEngine {
   /**
    * Keeps `pin` as the PIN (step 38: a new salt and its hash in the profile). Resolves `false` for
    * one that isn't four digits; a changed profile is told to the backup schedule, as an edit is.
+   * `proven` (step 96u3): the start's "Forgot your PIN?", after the login check's match alone; it
+   * goes through while a kids viewer is the one stored.
    */
-  setPin(pin: string): Promise<boolean> {
-    return this.query.call('setPin', { pin }).then((changed) => {
+  setPin(pin: string, proven?: boolean): Promise<boolean> {
+    return this.query.call('setPin', proven === true ? { pin, proven } : { pin }).then((changed) => {
       if (changed) this.options.onProfileChanged?.();
       return changed;
     });

@@ -6,8 +6,9 @@ import type { Intent } from '@lablo/platform-api';
 import { describe, expect, it } from 'vitest';
 import { appI18n } from '../i18n';
 import { PIN_SCREEN } from '../parental/parental';
+import type { StartPinCheck } from '../settings/settings';
 import type { Who, WhoEngine } from './who';
-import { WHO_SCREEN, WHO_ZONE, createWho } from './who';
+import { WHO_FORGOT, WHO_SCREEN, WHO_ZONE, createWho } from './who';
 import { WhoView } from './WhoApp';
 
 // RELAY step 81c2: "Who's watching?" at the start, when the profile has more than one viewer.
@@ -329,21 +330,55 @@ describe('createWho: every adult needs the PIN with a kids viewer in the househo
     return s;
   }
 
-  it('opens the pad on the adult stored, and on another one, before anything is switched', async () => {
-    for (const keys of [['OK'], ['RIGHT', 'RIGHT', 'OK']] as Intent[][]) {
+  /** OK on an adult's tile asked the worker with no PIN, and it wants one: the pad. */
+  async function wantsPin(s: Setup): Promise<void> {
+    expect(s.engine.switches.map((x) => x.pin)).toEqual([undefined]);
+    s.engine.switches.pop()!.settle.resolve({ result: 'pin', waitMs: 0 });
+    await flush();
+    expect(s.who.nav.top.id).toBe(PIN_SCREEN);
+  }
+
+  it('asks the worker on the adult stored, and on another one, and opens the pad when it wants the PIN', async () => {
+    for (const [id, keys] of [
+      ['main', ['OK']],
+      ['grown', ['RIGHT', 'RIGHT', 'OK']],
+    ] as [string, Intent[]][]) {
       const s = await guarded('main');
       press(s.who, ...keys);
-      expect(s.who.nav.top.id).toBe(PIN_SCREEN);
-      expect(s.who.parental.pad.value).toMatchObject({ purpose: 'check', typed: 0 });
       await flush();
-      expect(s.engine.switches).toEqual([]);
+      expect(s.engine.switches.map((x) => [x.id, x.pin, x.chosen])).toEqual([[id, undefined, false]]);
+      expect(s.ended()).toBeUndefined();
+      await wantsPin(s);
+      expect(s.who.parental.pad.value).toMatchObject({ purpose: 'check', typed: 0 });
       expect(s.ended()).toBeUndefined();
     }
+  });
+
+  it('starts as the adult with no PIN when the worker asks none: nothing on the TV can play (step 96u3)', async () => {
+    const s = await guarded('main');
+    press(s.who, 'OK');
+    s.engine.switches[0]!.settle.resolve({ result: 'ok', waitMs: 0 });
+    await flush();
+    const read = profileOf(HOUSE, 'en', 'main view');
+    s.engine.profileReads[0]!.resolve(read);
+    await flush();
+    expect(s.ended()).toBe(read);
+  });
+
+  it('stays on the tiles when the worker fails on an adult', async () => {
+    const s = await guarded('main');
+    press(s.who, 'OK');
+    s.engine.switches[0]!.settle.reject(new Error('worker gone'));
+    await flush();
+    expect(s.ended()).toBeUndefined();
+    expect(s.who.busy.value).toBe(false);
+    expect(s.who.nav.top.id).toBe(WHO_SCREEN);
   });
 
   it('starts as the adult stored only after the right PIN', async () => {
     const s = await guarded('main');
     press(s.who, 'OK');
+    await wantsPin(s);
     typePin(s.who, '0000');
     expect(s.engine.switches.map((x) => [x.id, x.pin, x.chosen])).toEqual([['main', '0000', false]]);
     s.engine.switches[0]!.settle.resolve({ result: 'wrong', waitMs: 0 });
@@ -364,7 +399,9 @@ describe('createWho: every adult needs the PIN with a kids viewer in the househo
     press(s.who, 'BACK');
     await flush();
     expect(s.ended()).toBeUndefined();
-    press(s.who, 'OK', 'BACK');
+    press(s.who, 'OK');
+    await wantsPin(s);
+    press(s.who, 'BACK');
     expect(focusOf(s.who)).toEqual([WHO_SCREEN, WHO_ZONE, 0]);
     press(s.who, 'BACK');
     await flush();
@@ -430,6 +467,7 @@ describe('createWho: every adult needs the PIN with a kids viewer in the househo
   it('never starts as the adult stored when the one asked for went while the pad was up: no PIN was checked', async () => {
     const s = await guarded('main');
     press(s.who, 'RIGHT', 'RIGHT', 'OK');
+    await wantsPin(s);
     typePin(s.who, '0000');
     s.engine.switches[0]!.settle.resolve({ result: 'no-viewer', waitMs: 0 });
     await flush();
@@ -444,8 +482,16 @@ describe('createWho: every adult needs the PIN with a kids viewer in the househo
     s.engine.viewerAsk!.reject(new Error('worker gone'));
     await flush();
     press(s.who, 'OK');
-    expect(s.who.nav.top.id).toBe(PIN_SCREEN);
+    await wantsPin(s);
     expect(s.ended()).toBeUndefined();
+    // A kids viewer's view in hand is no adult's start either: the main tile is asked for, not taken from it.
+    const kid = setup(HOUSE, 'en', profileOf(HOUSE, 'en', 'stored', { parental: PINNED, kids: true }));
+    kid.engine.viewerAsk!.reject(new Error('worker gone'));
+    await flush();
+    press(kid.who, 'OK');
+    await flush();
+    expect(kid.ended()).toBeUndefined();
+    await wantsPin(kid);
   });
 
   it('asks nothing with the switch off, or no PIN: the stored adult starts on OK and on Back', async () => {
@@ -477,6 +523,117 @@ describe('createWho: every adult needs the PIN with a kids viewer in the househo
       ['main', undefined, true],
       ['main', '4821', true],
     ]);
+  });
+});
+
+describe('createWho: "Forgot your PIN?" (RELAY step 96u3)', () => {
+  const PINNED = { salt: 's', hash: 'h' };
+
+  /** settings.js' login check, the test's to match. */
+  class FakeCheck {
+    runs: (() => void)[] = [];
+    loads = 0;
+    disposed = 0;
+    readonly file = { check: { run: (matched: () => void) => void this.runs.push(matched) }, dispose: () => void (this.disposed += 1) } as unknown as StartPinCheck;
+    readonly load = (): Promise<StartPinCheck> => {
+      this.loads += 1;
+      return Promise.resolve(this.file);
+    };
+  }
+
+  async function forgetful(stored: string, more: { parental?: unknown; chosen?: boolean; load?: boolean } = {}): Promise<Setup & { check: FakeCheck; kept: [string, boolean | undefined][] }> {
+    const { parental = PINNED, chosen, load = true } = more;
+    const check = new FakeCheck();
+    const engine = new FakeEngine();
+    const kept: [string, boolean | undefined][] = [];
+    engine.setPin = (pin?: string, proven?: boolean) => {
+      kept.push([pin!, proven]);
+      return Promise.resolve(true);
+    };
+    const profile = profileOf(HOUSE, 'en', 'stored', { parental, kids: stored === 'kid' ? true : undefined });
+    const who = createWho({ engine, profile, chosen, warn: () => undefined, loadCheck: load ? check.load : undefined });
+    let ended: LoadedProfile | undefined;
+    void who.done.then((value) => {
+      ended = value;
+    });
+    engine.viewerAsk!.resolve(stored);
+    await flush();
+    return { engine, who, profile, warned: [], ended: () => ended, check, kept };
+  }
+
+  it('is under the tiles only where a tile can ask the PIN', async () => {
+    const offered = async (stored: string, more?: Parameters<typeof forgetful>[1]): Promise<boolean> => {
+      const s = await forgetful(stored, more);
+      press(s.who, 'DOWN');
+      const there = focusOf(s.who)[1] === WHO_FORGOT;
+      expect(s.who.check !== null).toBe(there);
+      if (there) {
+        press(s.who, 'UP');
+        expect(focusOf(s.who)[1]).toBe(WHO_ZONE);
+      }
+      return there;
+    };
+    expect(await offered('main')).toBe(true);
+    expect(await offered('kid')).toBe(true);
+    // The switch off: only leaving a kids viewer asks.
+    expect(await offered('main', { parental: { ...PINNED, adults: false } })).toBe(false);
+    expect(await offered('kid', { parental: { ...PINNED, adults: false } })).toBe(true);
+    // No PIN, a start an adult's session made itself, no settings.js given.
+    expect(await offered('kid', { parental: null })).toBe(false);
+    expect(await offered('main', { chosen: true })).toBe(false);
+    expect(await offered('main', { load: false })).toBe(false);
+  });
+
+  it("opens the pad for a new PIN only after the login check's match, and keeps it as proven", async () => {
+    const s = await forgetful('grown');
+    press(s.who, 'DOWN', 'OK');
+    await flush();
+    expect(s.check.loads).toBe(1);
+    expect(s.check.runs).toHaveLength(1);
+    // Asked, not matched: no pad, nothing kept, nothing started.
+    expect(s.who.nav.top.id).toBe(WHO_SCREEN);
+    expect(s.who.parental.pad.value).toBeNull();
+    s.check.runs[0]!();
+    expect(s.who.parental.pad.value).toMatchObject({ purpose: 'set' });
+    typePin(s.who, '9753');
+    typePin(s.who, '9750');
+    await flush();
+    expect(s.kept).toEqual([]);
+    expect(s.who.changedPin.value).toBe(false);
+    typePin(s.who, '9753');
+    typePin(s.who, '9753');
+    await flush();
+    expect(s.kept).toEqual([['9753', true]]);
+    // The tiles again, on the viewer stored, nothing started: the new PIN is asked there.
+    expect(s.who.changedPin.value).toBe(true);
+    expect(focusOf(s.who)).toEqual([WHO_SCREEN, WHO_ZONE, 2]);
+    expect(s.ended()).toBeUndefined();
+    press(s.who, 'OK');
+    expect(s.engine.switches.map((x) => [x.id, x.pin])).toEqual([['grown', undefined]]);
+  });
+
+  it('keeps nothing when the pad is closed, and waits for a pick on its way', async () => {
+    const s = await forgetful('kid');
+    press(s.who, 'DOWN', 'OK');
+    await flush();
+    s.check.runs[0]!();
+    press(s.who, 'BACK');
+    await flush();
+    expect(s.kept).toEqual([]);
+    expect(s.who.changedPin.value).toBe(false);
+    expect(focusOf(s.who)).toEqual([WHO_SCREEN, WHO_FORGOT, 0]);
+    press(s.who, 'UP', 'LEFT', 'OK', 'DOWN', 'OK');
+    await flush();
+    expect(s.engine.switches.map((x) => x.id)).toEqual(['main']);
+    expect(s.check.runs).toHaveLength(1);
+  });
+
+  it('ends the check with the picker', async () => {
+    const s = await forgetful('main');
+    press(s.who, 'DOWN', 'OK');
+    await flush();
+    s.who.dispose();
+    expect(s.check.disposed).toBe(1);
   });
 });
 
@@ -534,6 +691,17 @@ describe('WhoView (RELAY step 81c2)', () => {
     // Step 96d (question 5): "Profile", not "viewer".
     expect(stripIsolates(textOf(byClass(third, 'who__name')))).toBe(`الملف ${appI18n('ar-SA').number(3)}`);
     expect(textOf(byClass(byTestId(view, 'who-1')[0], 'who__kids'))).toBe('أطفال');
+  });
+
+  it('draws "Forgot your PIN?" under the tiles when given it, and that the PIN changed after one (step 96u3)', async () => {
+    const s = await ready('main');
+    const draw = (forgot?: typeof ITEM): VNode => WhoView({ who: s.who, i18n: appI18n('en-US'), item: () => ITEM, forgot, focus: { screen: WHO_SCREEN, zone: WHO_ZONE, index: 0 } });
+    const button = (root: VNode): VNode[] => walk(root).filter((v) => (v.props as Props).testId === 'who-forgot');
+    expect(button(draw())).toEqual([]);
+    expect(button(draw(ITEM)).map((v) => (v.props as Props).label)).toEqual(['Forgot your PIN?']);
+    expect(byTestId(draw(ITEM), 'who-pin-changed')).toEqual([]);
+    (s.who.changedPin as { value: boolean }).value = true;
+    expect(textOf(byTestId(draw(ITEM), 'who-pin-changed'))).toBe('PIN changed.');
   });
 
   it('marks a pick on its way', async () => {

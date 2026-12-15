@@ -1,4 +1,4 @@
-import type { VNode } from 'preact';
+import type { ComponentChildren, VNode } from 'preact';
 import type { ParentalChange } from '@lablo/data/client';
 import type { Focus, FocusBinding, ItemBinding, Screen } from '@lablo/ui';
 import { Button, Dialog, Spinner, VirtualList, useZone } from '@lablo/ui';
@@ -7,7 +7,7 @@ import { GROUPS } from './groups-state';
 import type { LockRow, PageStatus, ParentalPage, ParentalRow } from './parental-page';
 import { LOCKED_SCREEN, PARENTAL_SCREEN } from './parental-page';
 import type { PinCheck } from './pin-check';
-import { CHECK_SCREEN, NONE_BUTTONS, NONE_CANCEL, NONE_SCREEN, NONE_SEND, PICK_HEADER, PICK_SCREEN } from './pin-check';
+import { NONE_BUTTONS, NONE_CANCEL, NONE_SCREEN, NONE_SEND, PICK_HEADER, PIN_CHECK_SCREENS } from './pin-check';
 import { switchEnds } from './player-settings';
 import type { CheckSource } from './source-login';
 import { settingsWindow } from './settings-window';
@@ -235,8 +235,8 @@ function Pick({ i18n, binding, check, screen }: { i18n: AppI18n; binding: FocusB
   );
 }
 
-/** No source keeps a login (step 38c2): why, and one OK; with a file source and the phone (step 96e), the file again or Cancel. */
-function NoLogin({ i18n, binding, file }: { i18n: AppI18n; binding: FocusBinding; file: boolean }) {
+/** No source keeps a login (step 38c2): why, and one OK; with a file source and the phone (step 96e), the file again or Cancel. At the `start` (step 96u3) Settings is out of reach, so it says another way. */
+function NoLogin({ i18n, binding, file, start }: { i18n: AppI18n; binding: FocusBinding; file: boolean; start: boolean }) {
   const { t } = i18n;
   const zone = useZone(binding, binding.nav.top, NONE_BUTTONS);
   if (file) {
@@ -248,18 +248,26 @@ function NoLogin({ i18n, binding, file }: { i18n: AppI18n; binding: FocusBinding
     );
   }
   return (
-    <Dialog title={t('pinCheck.noneTitle')} message={t('pinCheck.noneMessage')} testId="pin-none">
+    <Dialog title={t('pinCheck.noneTitle')} message={t(start ? 'pinCheck.noneStart' : 'pinCheck.noneMessage')} testId="pin-none">
       <Button label={t('parental.ok')} variant="primary" {...zone.item(0)} testId="pin-none-ok" />
     </Dialog>
   );
 }
 
-/** What is under the PIN's form or its dialog: the pick, else the page when the check came from it. */
-function Under({ i18n, binding, page }: { i18n: AppI18n; binding: FocusBinding; page: ParentalPage }) {
-  const pick = page.check.pickScreen.value;
-  if (pick !== null) return <Pick i18n={i18n} binding={binding} check={page.check} screen={pick} />;
-  const screen = page.screen.value;
-  return screen === null ? null : <Rows i18n={i18n} binding={binding} page={page} screen={screen} />;
+/**
+ * The PIN's check as drawn, but for its form (the screen's own): the pick; under the form and the
+ * NONE dialog the pick it came from, else `under`. `start` (step 96u3): at "Who's watching?".
+ */
+export function PinCheckPages({ i18n, binding, focus, check, under, start = false }: { i18n: AppI18n; binding: FocusBinding; focus: Focus; check: PinCheck; under: ComponentChildren; start?: boolean }) {
+  const pick = check.pickScreen.value;
+  const below = pick === null ? under : <Pick i18n={i18n} binding={binding} check={check} screen={pick} />;
+  if (focus.screen !== NONE_SCREEN) return <>{below}</>;
+  return (
+    <div>
+      {below}
+      <NoLogin i18n={i18n} binding={binding} file={check.noneFile.value} start={start} />
+    </div>
+  );
 }
 
 /** "Locked groups" as drawn: the title, a line on what OK does, then the groups. */
@@ -303,16 +311,7 @@ export function ParentalPageScreen({ i18n, binding, focus, page }: { i18n: AppI1
   if (focus.screen === LOCKED_SCREEN) return <Groups i18n={i18n} binding={binding} page={page} />;
   const screen = page.screen.value;
   if (focus.screen === PARENTAL_SCREEN && screen !== null) return <Rows i18n={i18n} binding={binding} page={page} screen={screen} />;
-  const pick = page.check.pickScreen.value;
-  if (focus.screen === PICK_SCREEN && pick !== null) return <Pick i18n={i18n} binding={binding} check={page.check} screen={pick} />;
-  if (focus.screen === CHECK_SCREEN) return <Under i18n={i18n} binding={binding} page={page} />;
-  if (focus.screen === NONE_SCREEN) {
-    return (
-      <div>
-        <Under i18n={i18n} binding={binding} page={page} />
-        <NoLogin i18n={i18n} binding={binding} file={page.check.noneFile.value} />
-      </div>
-    );
-  }
-  return null;
+  if (PIN_CHECK_SCREENS.indexOf(focus.screen) === -1) return null;
+  // (From the rails or Profiles the page isn't open: nothing under the form.)
+  return <PinCheckPages i18n={i18n} binding={binding} focus={focus} check={page.check} under={screen === null ? null : <Rows i18n={i18n} binding={binding} page={page} screen={screen} />} />;
 }

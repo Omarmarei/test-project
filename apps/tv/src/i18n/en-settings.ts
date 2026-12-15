@@ -543,7 +543,6 @@ export const EN_SETTINGS = {
   'settings.languageBody': 'Menus and buttons change at once. Channel and programme names stay as your provider sends them.',
   'parental.change': 'Change the PIN',
   'parental.changeHint': 'Your PIN opens locked groups and this page',
-  'parental.changed': 'PIN changed.',
   'parental.adultGroups': 'Lock adult groups',
   'parental.adultHint': 'Groups with adult names, or that your provider marks as adult',
   // Adults' starts ask the PIN while there is a kids profile (RELAY step 96u2).
@@ -559,7 +558,6 @@ export const EN_SETTINGS = {
   'parental.adult': 'Adult',
   'parental.failedRead': "Couldn't read parental control.",
   'parental.setHint': "Keeps locked groups out of sight. An adult confirms it with a source's login",
-  'parental.forgot': 'Forgot your PIN?',
   'parental.forgotHint': "Set a new one with one of your sources' logins",
   'pinCheck.pickTitle': 'Choose a source',
   'pinCheck.pickIntro': 'So that only an adult can set a PIN, type the login of one of these sources.',
@@ -570,6 +568,8 @@ export const EN_SETTINGS = {
   'pinCheck.mismatch': "That isn't this source's login. Check it and try again.",
   'pinCheck.noneTitle': 'No login to check',
   'pinCheck.noneMessage': "None of your sources has a login Lablo can check. A file sent from your phone has none, and a source brought back without its login needs it again in Settings, under Sources.",
+  // The same at "Who's watching?" (RELAY step 96u3), where Settings is out of reach.
+  'pinCheck.noneStart': "No source on this TV has a login Lablo can check. Try an adult profile first: it may open without the PIN. If it doesn't, remove Lablo from this TV and install it again.",
   'pinCheck.fileTitle': 'Send your file again',
   'pinCheck.fileMessage': "Your sources came as a file from your phone, so there's no login to type. So that only an adult can set a PIN, send the same file from your phone again. Lablo compares it with the one on this TV, and doesn't keep it or send it anywhere.",
   'pinCheck.fileSend': 'Send the file from your phone',

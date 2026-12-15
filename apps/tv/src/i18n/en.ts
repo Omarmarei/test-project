@@ -596,6 +596,9 @@ export const EN = {
   'player.still.keep': 'Keep watching',
   'parental.noGroups': 'Your sources have no groups.',
   'parental.set': 'Set a PIN',
+  // Parental control's row, and the button under "Who's watching?" (RELAY step 96u3); then what each says once a new PIN is kept.
+  'parental.forgot': 'Forgot your PIN?',
+  'parental.changed': 'PIN changed.',
 } as const;
 
 /** Every key of the app's catalogs: main's English, licence.js's (./en-licence.ts), remote.js's (./en-remote.ts), startup.js's (./en-viewers.ts), tips.js's (./en-tips.ts) and Settings' (./en-settings.ts); type-only imports, so no words come with them. */

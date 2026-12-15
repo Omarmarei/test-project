@@ -1113,6 +1113,7 @@ export const ES: Readonly<Record<MessageKey, string>> = {
   'pinCheck.mismatch': 'Esas no son las credenciales de esta fuente. Verifíquelas e inténtelo de nuevo.',
   'pinCheck.noneTitle': 'Nada que verificar',
   'pinCheck.noneMessage': 'Ninguna de sus fuentes tiene credenciales que Lablo pueda verificar. Un archivo enviado desde su teléfono no las tiene, y a una fuente recuperada sin sus credenciales hay que volver a dárselas en Configuración, en Fuentes.',
+  'pinCheck.noneStart': 'Ninguna fuente de este televisor tiene credenciales que Lablo pueda verificar. Pruebe primero un perfil de adulto: puede que se abra sin el PIN. Si no, elimine Lablo de este televisor y vuelva a instalarlo.',
   'pinCheck.fileTitle': 'Envíe su archivo de nuevo',
   'pinCheck.fileMessage': 'Sus fuentes llegaron en un archivo desde su teléfono, así que no hay credenciales que escribir. Para que solo un adulto pueda crear un PIN, envíe de nuevo el mismo archivo desde su teléfono. Lablo lo compara con el de este televisor, y no lo guarda ni lo envía a ningún sitio.',
   'pinCheck.fileSend': 'Enviar el archivo desde su teléfono',

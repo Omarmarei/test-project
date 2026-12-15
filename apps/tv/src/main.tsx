@@ -46,7 +46,7 @@ import { createViewersHost, loadStartup, startUnasked } from './lazy/startup-fil
 import { HelperMarkRoot, loadMarkOnConnect } from './lazy/helper-mark-root';
 import { serveHelpers } from './lazy/helper-serve';
 import { createLazyFile } from './lazy/lazy-file';
-import type { LoadedSettings } from './settings/settings';
+import type { LoadedSettings, StartPinCheck } from './settings/settings';
 import type { SettingsOptions } from './settings/settings-state';
 import { afterPaint } from './data/after-paint';
 import { mark } from './marks';
@@ -1249,17 +1249,10 @@ function showLive(into: Element, language: Language | null, resume: LastChannel 
     viewerList: { open: () => viewersPage.open() },
   };
   // settings.js loads the first time Settings opens (or the guide's "Guide channel"): a loading screen meanwhile, Back cancels.
-  // Its English words are en-settings.js (step 82c1), asked at the same time and added before Settings paints,
-  // with the English "Help" and legal text (step 84e1; the other languages' come with their catalogs).
+  // Its English words come with it (`loadSettingsFile`), added before Settings paints.
   const settings = createLazyFile<LoadedSettings>({
     nav: live.nav,
-    load: () =>
-      Promise.all([import('./settings/settings'), import('./i18n/en-settings')]).then(([file, words]) => {
-        addEnglish(words.EN_SETTINGS);
-        HELP.en = words.englishHelp;
-        LEGAL.en = words.englishLegal;
-        return file.loadSettings(settingsOptions);
-      }),
+    load: () => loadSettingsFile().then((file) => file.loadSettings(settingsOptions)),
   });
   openSettings = () => settings.use((file) => file.settings.open());
   openConnection = () => settings.use((file) => file.settings.connection?.open());
@@ -1925,6 +1918,26 @@ function backupStart(into: Element, options: BackupStartOptions, fallback: () =>
   }, fallback);
 }
 
+/** settings.js with its English words (en-settings.js, step 82c1), and the English "Help" and legal text (step 84e1; the other languages' come with their catalogs). */
+const loadSettingsFile = () =>
+  Promise.all([import('./settings/settings'), import('./i18n/en-settings')]).then(([file, words]) => {
+    addEnglish(words.EN_SETTINGS);
+    HELP.en = words.englishHelp;
+    LEGAL.en = words.englishLegal;
+    return file;
+  });
+
+/** "Forgot your PIN?" at "Who's watching?" (step 96u3): settings.js' login check on the picker's navigator. (Its pairing screen adds no source.) */
+const startPinCheck = (nav: Navigator): Promise<StartPinCheck> =>
+  loadSettingsFile().then((file) =>
+    file.openPinCheck({
+      nav,
+      engine: dataEngine(),
+      platform,
+      pairing: (on) => pairingOn(on, () => undefined, createEngineLoader({ engine: dataEngine(), tier: () => Promise.resolve('full'), languages: () => [] })),
+    }),
+  );
+
 /**
  * "Who's watching?" (step 81c2), from startup.js, then `go` with the profile it ends with: the
  * picked viewer's view, or `profile` (Back, a viewer gone, a failure, or the file not loaded).
@@ -1935,7 +1948,7 @@ function backupStart(into: Element, options: BackupStartOptions, fallback: () =>
 function whoStart(into: Element, profile: LoadedProfile, go: (picked: LoadedProfile) => void): void {
   loadStartup().then(
     (file) => {
-      const who = file.createWho({ engine: dataEngine(), profile, chosen: readChosen(location.search) });
+      const who = file.createWho({ engine: dataEngine(), profile, chosen: readChosen(location.search), loadCheck: startPinCheck });
       showFocus(who.nav);
       render(<file.WhoApp platform={platform} who={who} />, into);
       void who.done.then((picked) => {

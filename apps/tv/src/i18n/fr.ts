@@ -1074,6 +1074,7 @@ export const FR: Readonly<Record<MessageKey, string>> = {
   'pinCheck.mismatch': 'Ce ne sont pas les identifiants de cette source. Vérifiez-les et réessayez.',
   'pinCheck.noneTitle': 'Aucun identifiant à vérifier',
   'pinCheck.noneMessage': "Aucune de vos sources n'a d'identifiants que Lablo peut vérifier. Un fichier envoyé depuis votre téléphone n'en a pas, et une source restaurée sans ses identifiants attend que vous les entriez de nouveau dans Paramètres, sous Sources.",
+  'pinCheck.noneStart': "Aucune source de cette télé n'a d'identifiants que Lablo peut vérifier. Essayez d'abord un profil adulte, il s'ouvrira peut-être sans NIP. Sinon, supprimez Lablo de cette télé et installez-le de nouveau.",
   'pinCheck.fileTitle': 'Renvoyez votre fichier',
   'pinCheck.fileMessage': "Vos sources viennent d'un fichier envoyé depuis votre téléphone, il n'y a donc pas d'identifiants à entrer. Pour que seul un adulte puisse définir un NIP, renvoyez le même fichier depuis votre téléphone. Lablo le compare avec celui de cette télé, sans le garder ni l'envoyer nulle part.",
   'pinCheck.fileSend': 'Envoyer le fichier depuis votre téléphone',

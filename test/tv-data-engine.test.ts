@@ -516,7 +516,13 @@ describe('DataEngine (the app wiring of the data workers)', () => {
     expect(await s.engine.setViewer('main')).toEqual({ result: 'pin', waitMs: 0 });
     expect(await s.engine.setViewer('main', '4321')).toEqual({ result: 'wrong', waitMs: 0 });
     expect(await s.engine.viewer()).toBe('kid');
-    expect(await s.engine.setViewer('main', '1234')).toEqual({ result: 'ok', waitMs: 0 });
+    // A new PIN from the kids viewer's session only once the login check proved an adult (step 96u3).
+    expect(await s.engine.setPin('5678')).toBe(false);
+    const changes = s.profileChanges.n;
+    expect(await s.engine.setPin('5678', true)).toBe(true);
+    expect(s.profileChanges.n).toBe(changes + 1);
+    expect(await s.engine.setViewer('main', '1234')).toEqual({ result: 'wrong', waitMs: 0 });
+    expect(await s.engine.setViewer('main', '5678')).toEqual({ result: 'ok', waitMs: 0 });
     expect(await s.engine.viewer()).toBe('main');
     expect(await s.engine.setViewer('gone')).toEqual({ result: 'no-viewer', waitMs: 0 });
   });
