@@ -3,7 +3,7 @@ import { computed, signal } from '@preact/signals';
 import type { ContentKind } from '@lablo/core';
 import type { CategoryInfo, KidsAllow, LoadedProfile, LockRef, ProfileEdit, Viewer, ViewerChange, ViewerKind } from '@lablo/data';
 // (startup.js's own copy of the reader: the build's `LAZY_COPIES`.)
-import { MAIN_VIEWER, MAX_VIEWERS, VIEWER_COLOURS, asksAtStart, parentalOf, viewersOf } from '@lablo/data/viewers';
+import { MAIN_VIEWER, MAX_VIEWERS, VIEWER_AVATARS, VIEWER_COLOURS, asksAtStart, parentalOf, viewersOf } from '@lablo/data/viewers';
 import type { Intent, Platform } from '@lablo/platform-api';
 import type { EditorBinding, Navigator, Screen, TextEditorOptions, ZoneSpec } from '@lablo/ui';
 import { SCREEN, fits } from '@lablo/ui';
@@ -17,12 +17,14 @@ import { VIEWER_NAME, VIEWER_OK, createNameForm, freeColour, randomId } from './
  *   rows    a viewer each (its circle, its name, "Kids", "Watching now"), the main one first, then
  *           "Add a viewer" and "Add a kids viewer" (step 96v) while the TV has fewer than
  *           `MAX_VIEWERS`
- *   menu    (`VIEWER_MENU`) OK on a viewer: "Rename", "Colour", and for viewers 2 to 5 but the
+ *   menu    (`VIEWER_MENU`) OK on a viewer: "Rename", "Colour", "Picture", and for viewers 2 to 5 but the
  *           one watching "Set as kids" (an adult) or "Set as adult" (a kids viewer), for a kids
  *           viewer "What they can watch", then "Remove"
  *   name    (`VIEWER_NAME`, name-form.ts) the name form: a new viewer's, or a rename; empty is
  *           "Viewer {n}" (`null`); "Save" and "Cancel"
  *   colour  (`VIEWER_COLOUR`) the eight colours in a row, the focus on the viewer's own
+ *   picture (`VIEWER_AVATAR`, step 96w) the viewer's letter (no picture), then the pictures, in rows
+ *           of `AVATAR_COLUMNS`, the focus on the viewer's own
  *   remove  (`VIEWER_REMOVE`) "Remove ‹name›?": "Remove", focused, and "Cancel"
  *   allow   (`VIEWER_ALLOW`, step 81d2b) a page over the page: the kids viewer's own lists, then
  *           each source's groups (`allowRows`), each allowed or not
@@ -59,18 +61,21 @@ import { VIEWER_NAME, VIEWER_OK, createNameForm, freeColour, randomId } from './
 export const VIEWERS_SCREEN = 'viewer-list';
 export const VIEWER_MENU = 'viewer-menu';
 export const VIEWER_COLOUR = 'viewer-colour';
+export const VIEWER_AVATAR = 'viewer-avatar';
 export const VIEWER_REMOVE = 'viewer-remove';
 export const VIEWER_ALLOW = 'viewer-allow';
 /** The screens the page puts on the live navigator. */
-export const VIEWER_SCREENS: readonly string[] = [VIEWERS_SCREEN, VIEWER_MENU, VIEWER_NAME, VIEWER_COLOUR, VIEWER_REMOVE, VIEWER_ALLOW];
+export const VIEWER_SCREENS: readonly string[] = [VIEWERS_SCREEN, VIEWER_MENU, VIEWER_NAME, VIEWER_COLOUR, VIEWER_AVATAR, VIEWER_REMOVE, VIEWER_ALLOW];
 /** Every row shows: four viewers and the two "Add" rows at most, or five viewers. */
 export const VIEWER_ROWS = MAX_VIEWERS + 1;
+/** The pictures' columns (who.css' `viewers__avatars`): four rows with the letter. */
+export const AVATAR_COLUMNS = 9;
 /** The allow-list's rows in sight: the safe area less the header (56 px and a 24 px gap) and the line under it (56 px), as settings/groups-state.ts' `GROUPS_VISIBLE`. */
 export const ALLOW_ROWS = fits(SCREEN.height - 2 * SCREEN.safeY - 56 - 24 - 56, 88, 8);
 /** The kinds in parental's "Locked groups" order (settings/parental-page.ts' `LOCK_KINDS`, which settings.js holds). */
 export const ALLOW_KINDS: readonly ContentKind[] = ['live', 'movie', 'series'];
 
-export type ViewerAction = 'rename' | 'colour' | 'kids' | 'adult' | 'allowed' | 'remove';
+export type ViewerAction = 'rename' | 'colour' | 'avatar' | 'kids' | 'adult' | 'allowed' | 'remove';
 export type ViewersStatus = 'loading' | 'ready' | 'failed';
 
 /** A group on the allow-list: `source` its source's name when there are two sources or more (`''`: one source). */
@@ -377,6 +382,21 @@ export function createViewersPage(options: ViewersOptions): ViewersPage {
       .focus('colours', shown.colour);
   };
 
+  const openAvatars = (shown: Viewer): void => {
+    const own = shown.avatar === undefined ? 0 : shown.avatar + 1;
+    nav
+      .push({
+        id: VIEWER_AVATAR,
+        zones: [{ kind: 'grid', id: 'avatars', columns: AVATAR_COLUMNS, count: VIEWER_AVATARS + 1 }],
+        onIntent: back,
+        onSelect: (focus) => {
+          if (focus.index === own) toPage();
+          else run({ op: 'avatar', id: shown.id, avatar: focus.index === 0 ? null : focus.index - 1 });
+        },
+      })
+      .focus('avatars', own);
+  };
+
   const openRemove = (shown: Viewer): void => {
     nav.push({
       id: VIEWER_REMOVE,
@@ -486,7 +506,7 @@ export function createViewersPage(options: ViewersOptions): ViewersPage {
       return;
     }
     target.value = shown;
-    actions.value = index === 0 || shown.id === watching.peek() ? ['rename', 'colour'] : shown.kind === 'kids' ? ['rename', 'colour', 'adult', 'allowed', 'remove'] : ['rename', 'colour', 'kids', 'remove'];
+    actions.value = index === 0 || shown.id === watching.peek() ? ['rename', 'colour', 'avatar'] : shown.kind === 'kids' ? ['rename', 'colour', 'avatar', 'adult', 'allowed', 'remove'] : ['rename', 'colour', 'avatar', 'kids', 'remove'];
     nav.push({
       id: VIEWER_MENU,
       zones: [{ kind: 'list', id: 'actions', axis: 'vertical', count: actions.value.length }],
@@ -495,6 +515,7 @@ export function createViewersPage(options: ViewersOptions): ViewersPage {
         const action = actions.peek()[focus.index];
         if (action === 'rename') openRename(shown);
         else if (action === 'colour') openColours(shown);
+        else if (action === 'avatar') openAvatars(shown);
         else if (action === 'kids') makeKids({ op: 'kind', id: shown.id, kind: 'kids' });
         else if (action === 'adult') makeAdult(shown);
         else if (action === 'allowed') allow(shown);

@@ -12,7 +12,7 @@ import type { FavouriteRef, LastChannel, PlayerMemoryDoc, ProfileDoc, ShowProgre
 import { MAX_CHANNELS, MAX_PROGRESS, MAX_SHOWS, MAX_TRACK_CHOICES, MAX_WATCHED, applyProfileEdit, emptyProfile } from './profile';
 import { MAX_REMINDERS } from './reminders';
 import type { Viewer, ViewerChange, ViewerData, ViewerPrefs } from './viewers';
-import { MAIN_VIEWER, MAX_VIEWERS, VIEWER_CAPS, VIEWER_COLOURS, VIEWER_NAME_MAX, applyViewerChange, asViewer, asksAtStart, eachViewer, fromViewer, isViewerId, mainViewer, viewersOf } from './viewers';
+import { MAIN_VIEWER, MAX_VIEWERS, VIEWER_AVATARS, VIEWER_CAPS, VIEWER_COLOURS, VIEWER_NAME_MAX, applyViewerChange, asViewer, asksAtStart, eachViewer, fromViewer, isViewerId, mainViewer, viewersOf } from './viewers';
 import type { WatchedEntry } from './watched';
 
 /** Longer than `VIEWER_NAME_MAX`, every letter different: a cut from the wrong end shows (step 86a's mutation sample). */
@@ -69,6 +69,13 @@ describe('viewersOf (step 81a)', () => {
     for (const [name, read] of names) expect(viewersOf(household({ ...viewer('v2', 2), name }))[1]!.name).toBe(read);
     for (const colour of [-1, VIEWER_COLOURS, 1.5, '2', null]) expect(viewersOf(household({ ...viewer('v2', 2), colour }))[1]!.colour).toBe(0);
     expect(viewersOf(household({ ...viewer('v2', 2), colour: VIEWER_COLOURS - 1 }))[1]!.colour).toBe(VIEWER_COLOURS - 1);
+  });
+
+  it("reads each viewer's picture, the main one's too, and one that isn't one as none (step 96w)", () => {
+    const read = (avatar: unknown): unknown[] => viewersOf({ viewers: [{ ...mainViewer(), avatar }, { ...viewer('v2', 2), avatar }] }).map((v) => ('avatar' in v ? v.avatar : 'none'));
+    expect(VIEWER_AVATARS).toBe(32);
+    for (const avatar of [0, 3, VIEWER_AVATARS - 1]) expect(read(avatar)).toEqual([avatar, avatar]);
+    for (const avatar of [undefined, null, '3', -1, VIEWER_AVATARS, 1.5, NaN]) expect(read(avatar)).toEqual(['none', 'none']);
   });
 
   it('reads data of the wrong type as empty, and no data as none yet', () => {
@@ -546,6 +553,25 @@ describe('applyViewerChange (step 81d1)', () => {
       expect(apply(doc, { op: 'name', id, name: 'New' })).toBeNull();
       expect(apply(doc, { op: 'colour', id, colour: 4 })).toBeNull();
     }
+  });
+
+  it('gives any viewer a picture, the main one and the one watching among them, and takes it off (step 96w)', () => {
+    const doc = household(zed(), { id: 'gone', kind: 'x' });
+    expect(apply(doc, { op: 'avatar', id: MAIN_VIEWER, avatar: 0 })).toEqual([{ ...doc.viewers[0], avatar: 0 }, zed(), doc.viewers[2]]);
+    const owl = apply(doc, { op: 'avatar', id: 'zed', avatar: 1 }, 'zed')!;
+    expect(owl).toEqual([doc.viewers[0], zed({ avatar: 1 }), doc.viewers[2]]);
+    // (The stored entry is left alone: the change is on a copy.)
+    expect(doc.viewers[1]).toEqual(zed());
+    const with1 = household(zed({ avatar: 1 }));
+    expect(apply(with1, { op: 'avatar', id: 'zed', avatar: 31 })![1]).toEqual(zed({ avatar: 31 }));
+    const off = apply(with1, { op: 'avatar', id: 'zed', avatar: null })![1]!;
+    expect(off).toEqual(zed());
+    expect('avatar' in off).toBe(false);
+    // The same one again, none again, one that isn't one, and a viewer viewersOf doesn't read change nothing.
+    expect(apply(with1, { op: 'avatar', id: 'zed', avatar: 1 })).toBeNull();
+    expect(apply(doc, { op: 'avatar', id: 'zed', avatar: null })).toBeNull();
+    for (const avatar of [-1, VIEWER_AVATARS, 0.5]) expect(apply(with1, { op: 'avatar', id: 'zed', avatar })).toBeNull();
+    for (const id of ['gone', 'nobody']) expect(apply(doc, { op: 'avatar', id, avatar: 4 })).toBeNull();
   });
 
   it('removes viewers 2 to 5 with everything of their own, never the main one or the one watching', () => {

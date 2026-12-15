@@ -170,7 +170,7 @@ for (const { locale, tag } of [
       await openViewers(page, remote, 1);
       expect(await text(page, 'viewers-title')).toBe(words['settings.viewerList']);
       expect(await text(page, 'viewers-intro')).toBe(words['viewers.intro']);
-      expect(await text(page, 'viewers-row-0-name')).toContain(words['viewers.defaultName'].split(' {n}')[0]!);
+      expect(await text(page, 'viewers-row-0-name')).toContain(words['viewers.me']);
       expect(await text(page, 'viewers-row-0-line')).toBe(`${words['viewers.main']} · ${words['viewers.watching']}`);
       await expect(page.getByTestId('viewers-add')).toContainText(words['viewers.add']);
       expect(await misfits(page)).toEqual([]);
@@ -192,7 +192,7 @@ for (const { locale, tag } of [
 
     await test.step('its menu: rename, then a colour (the focus starts on its own)', async () => {
       await remote.go('OK', 'viewer-menu/actions/0');
-      for (const [action, label] of [['rename', 'viewers.rename'], ['colour', 'viewers.colour'], ['kids', 'viewers.makeKids'], ['remove', 'viewers.remove']] as const) await expect(page.getByTestId(`viewer-menu-${action}`)).toContainText(words[label]);
+      for (const [action, label] of [['rename', 'viewers.rename'], ['colour', 'viewers.colour'], ['avatar', 'viewers.avatar'], ['kids', 'viewers.makeKids'], ['remove', 'viewers.remove']] as const) await expect(page.getByTestId(`viewer-menu-${action}`)).toContainText(words[label]);
       expect(await misfits(page)).toEqual([]);
       await remote.go('OK', 'viewer-name/field/0');
       await expect(page.locator('#viewer-name-input')).toHaveValue('Zed');
@@ -213,6 +213,42 @@ for (const { locale, tag } of [
       await expect(page.getByTestId('viewers-row-1')).toHaveAttribute('data-colour', '3');
     });
 
+    await test.step('a picture (step 96w): the letter first, then the girl, kept on the row; its own marked the next time', async () => {
+      const own = page.locator('[data-testid^=viewer-avatar-][aria-checked=true]');
+      await remote.go('OK', 'viewer-menu/actions/0');
+      await remote.go('DOWN', 'viewer-menu/actions/1');
+      await remote.go('DOWN', 'viewer-menu/actions/2');
+      await remote.go('OK', 'viewer-avatar/avatars/0');
+      await expect(page.getByTestId('viewer-avatar')).toContainText(words['viewers.avatarTitle']);
+      await expect(page.locator('[data-testid^=viewer-avatar-]')).toHaveCount(33);
+      await expect(own).toHaveAttribute('data-testid', 'viewer-avatar-0');
+      expect(await misfits(page)).toEqual([]);
+      // Nine to a row, four rows, inside the panel.
+      const tops = await page.locator('[data-testid^=viewer-avatar-]').evaluateAll((all) => all.map((el) => Math.round(el.getBoundingClientRect().top)));
+      expect([0, 1, 2, 3].map((row) => tops.filter((top) => top === [...new Set(tops)][row]).length)).toEqual([9, 9, 9, 6]);
+      await remote.go(next, 'viewer-avatar/avatars/1');
+      await remote.go(next, 'viewer-avatar/avatars/2');
+      // DOWN goes to the one right under it.
+      const left = async (n: number): Promise<number> => Math.round((await page.getByTestId(`viewer-avatar-${n}`).boundingBox())!.x);
+      await remote.go('DOWN', 'viewer-avatar/avatars/11');
+      expect(await left(11)).toBe(await left(2));
+      await remote.go('UP', 'viewer-avatar/avatars/2');
+      await page.screenshot({ path: path.join(SHOTS, `viewers-avatar-${tag}.png`), animations: 'disabled' });
+      await remote.go('OK', 'viewer-list/rows/1');
+      await pageSettled(page, 2);
+      await expect(page.locator('[data-testid=viewers-row-1] [data-avatar]')).toHaveAttribute('data-avatar', '1');
+      await expect(page.locator('[data-testid=viewers-row-0] [data-avatar]')).toHaveCount(0);
+      await remote.go('OK', 'viewer-menu/actions/0');
+      await remote.go('DOWN', 'viewer-menu/actions/1');
+      await remote.go('DOWN', 'viewer-menu/actions/2');
+      await remote.go('OK', 'viewer-avatar/avatars/2');
+      await expect(own).toHaveAttribute('data-testid', 'viewer-avatar-2');
+      // The bar under its own one, in the text's colour.
+      const bar = await own.evaluate((el) => [getComputedStyle(el, '::after').backgroundColor, getComputedStyle(el).color, getComputedStyle(el, '::after').width]);
+      expect(bar).toEqual(['rgb(232, 238, 245)', 'rgb(232, 238, 245)', '32px']);
+      await remote.go('BACK', 'viewer-list/rows/1');
+    });
+
     await test.step('Back with two viewers now: the app starts again, and the picker asks', async () => {
       await mark(page);
       await remote.press('BACK');
@@ -220,6 +256,11 @@ for (const { locale, tag } of [
       await startedAgain(page, `?chosen=1&locale=${locale}`);
       await remote.expectFocus('who/viewers/0', 20_000);
       await expect(page.getByTestId('who-1')).toContainText('Quill');
+      // The picker's tile has the picture too, over the viewer's colour.
+      const face = page.locator('[data-testid=who-1] .who__avatar');
+      await expect(face).toHaveAttribute('data-avatar', '1');
+      expect((await face.boundingBox())!.width).toBeGreaterThan(120);
+      await page.screenshot({ path: path.join(SHOTS, `who-avatar-${tag}.png`), animations: 'disabled' });
       await remote.press('OK');
       await onLive(page, remote);
       await expect(page.getByTestId('live-who')).toHaveCount(1);
@@ -232,6 +273,7 @@ for (const { locale, tag } of [
       await remote.go('DOWN', 'viewer-menu/actions/1');
       await remote.go('DOWN', 'viewer-menu/actions/2');
       await remote.go('DOWN', 'viewer-menu/actions/3');
+      await remote.go('DOWN', 'viewer-menu/actions/4');
       await remote.go('OK', 'viewer-remove/actions/0');
       expect(await text(page, 'viewer-remove')).toContain(words['viewers.removeBody']);
       expect(await misfits(page)).toEqual([]);
@@ -242,6 +284,7 @@ for (const { locale, tag } of [
       await remote.go('DOWN', 'viewer-menu/actions/1');
       await remote.go('DOWN', 'viewer-menu/actions/2');
       await remote.go('DOWN', 'viewer-menu/actions/3');
+      await remote.go('DOWN', 'viewer-menu/actions/4');
       await remote.go('OK', 'viewer-remove/actions/0');
       await remote.go('OK', 'viewer-list/rows/1');
       await pageSettled(page, 1);
@@ -273,6 +316,7 @@ for (const { locale, tag } of [
       await remote.go('OK', 'viewer-menu/actions/0');
       await remote.go('DOWN', 'viewer-menu/actions/1');
       await remote.go('DOWN', 'viewer-menu/actions/2');
+      await remote.go('DOWN', 'viewer-menu/actions/3');
     }
 
     await test.step('"Set as kids" with no PIN: the source\'s login first, no pad (step 81i); Back on it changes nothing', async () => {
@@ -367,7 +411,7 @@ for (const { locale, tag } of [
     await test.step('"What they can watch": the PIN first, then its list and the groups, none allowed', async () => {
       await remote.go('DOWN', 'viewer-list/rows/1');
       await remote.go('OK', 'viewer-menu/actions/0');
-      for (let i = 1; i <= 3; i += 1) await remote.go('DOWN', `viewer-menu/actions/${i}`);
+      for (let i = 1; i <= 4; i += 1) await remote.go('DOWN', `viewer-menu/actions/${i}`);
       await expect(page.getByTestId('viewer-menu-allowed')).toContainText(words['viewers.allowList']);
       expect(await misfits(page)).toEqual([]);
       await remote.go('OK', 'pin/pad/0');
@@ -527,6 +571,7 @@ for (const { locale, tag } of [
       await remote.go('OK', 'viewer-menu/actions/0');
       await remote.go('DOWN', 'viewer-menu/actions/1');
       await remote.go('DOWN', 'viewer-menu/actions/2');
+      await remote.go('DOWN', 'viewer-menu/actions/3');
       await remote.go('OK', 'pin/pad/0');
       await typePin(remote, PIN);
       await remote.expectFocus('viewer-list/rows/1');
@@ -561,7 +606,8 @@ for (const { locale, tag } of [
     for (const [steps, screen] of [
       [[] as const, 'viewer-menu/actions/0'],
       [['DOWN'] as const, 'viewer-colour/colours/4'],
-      [['DOWN', 'DOWN', 'DOWN'] as const, 'viewer-remove/actions/0'],
+      [['DOWN', 'DOWN'] as const, 'viewer-avatar/avatars/0'],
+      [['DOWN', 'DOWN', 'DOWN', 'DOWN'] as const, 'viewer-remove/actions/0'],
     ] as const) {
       await remote.go('DOWN', 'viewer-list/rows/1');
       await remote.go('OK', 'viewer-menu/actions/0');
@@ -581,7 +627,7 @@ for (const { locale, tag } of [
     await expect(page.getByTestId('viewer-menu-allowed')).toContainText(words['viewers.allowList']);
     expect(await misfits(page)).toEqual([]);
     // Its allow-list: at once, with no PIN set; no list of its own, so the groups alone.
-    for (let i = 1; i <= 3; i += 1) await remote.go('DOWN', `viewer-menu/actions/${i}`);
+    for (let i = 1; i <= 4; i += 1) await remote.go('DOWN', `viewer-menu/actions/${i}`);
     await remote.go('OK', 'viewer-allow/rows/0');
     await allowSettled(page, GROUPS.length);
     expect(await misfits(page)).toEqual([]);

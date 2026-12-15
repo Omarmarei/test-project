@@ -31,6 +31,7 @@ import {
 } from './backup-walk';
 import { LIVE_TEXT, TRIAL_DAYS } from './live';
 import type { WalkCheck, WalkLanguage, WalkState } from './onboarding';
+import { introStep } from './onboarding';
 import { PHONE_NAMES, pairSteps } from './pairing';
 import { SAFE_AREA } from './gallery';
 
@@ -238,13 +239,14 @@ describe('stageWebosSim', () => {
 });
 
 describe('the walk', () => {
-  it('walks onboarding by phone, then "Start watching" to the live screen in the walk\'s language', () => {
+  it('walks onboarding by phone, then "Start watching" to the one viewer\'s intro (step 96w) and to the live screen in the walk\'s language', () => {
     for (const language of ['en', 'ar'] as const) {
       const steps = backupSteps(language);
-      expect(steps.slice(0, -1)).toEqual(pairSteps(language));
+      expect(steps.slice(0, -2)).toEqual(pairSteps(language));
+      expect(steps[steps.length - 2]).toEqual(introStep(language));
       expect(steps[steps.length - 1]).toEqual({
         id: 'watch',
-        label: 'OK on "Start watching"',
+        label: 'OK on the intro\'s "Start watching"',
         keys: [{ key: 'Enter', keyCode: 13 }],
         expect: { live: true, liveIdle: true, screen: 'live', zone: 'channels', index: 0, language, dir: language === 'ar' ? 'rtl' : 'ltr' },
         wait: 'boot',
@@ -438,7 +440,7 @@ describe('evaluateBackupWalk', () => {
     const steps = walk().steps.map((s) => (s.id === 'watch' ? { ...s, met: false, state: liveState({ live: false, liveIdle: false, screen: 'done', zone: 'actions', index: 0, onboarding: true, bootError: '', editing: null, active: null, value: null, phase: null, error: null, guide: false, movies: false, hook: 'done/actions/0' }) } : s));
     const failures = evaluateBackupWalk(walk({ steps }), LOOKUP, CATEGORIES);
     expect(failures).toHaveLength(1);
-    expect(failures[0]).toMatch(/^"OK on "Start watching"" did not land: expected the live screen, its data requests answered, live · channels 0, language en, dir="ltr", at /);
+    expect(failures[0]).toMatch(/^"OK on the intro's "Start watching"" did not land: expected the live screen, its data requests answered, live · channels 0, language en, dir="ltr", at /);
     expect(evaluateBackupWalk(walk({ phoneError: 'the stand-in has no session' }), LOOKUP, CATEGORIES)).toEqual(['the phone: the stand-in has no session']);
   });
 

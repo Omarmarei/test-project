@@ -1,15 +1,23 @@
-# Lablo IPTV: relay leg 631 opening prompt (leg 630, 2026-12-15)
-Worktree `D:/Claude Code PlayGround/IPTV-relay-20261101-214120`, branch `relay/iptv-20261101-214120`.
-## FIRST: PR #56 failed CI (a real failure, fixed, NOT pushed)
-- Job e2e 1/4: `e2e/tips.spec.ts:307` pinned the old Arabic `tips.kids.body`, which 96v changed. Fixed in the last `test(tv)` commit, passes locally (2 tests): `pnpm exec playwright test tips --project chromium --no-deps -g "What's new"`.
-- Then: secrets scan, flip public, push, arm #56 again (`--min-checks 20 --private-after --deploy-status --health-url https://lablo.net/v1/health`). The repo is private now. Keep 96w's files out of the push.
-- Merged: merge origin/main, live check, tick 96v (RELAY.md line 1283).
-## 96w: F6 (pictures) built, UNCOMMITTED in the worktree; copy in `<rd>/96w-f6.patch`
-- Green: lint, typecheck, `pnpm test` (622 files), build:tv, e2e viewers-page (10). Query worker 149.4 of 150 KB, startup.js 36.3, main.js 489.7.
-- Left for F6: e2e who and sync-tvs-api, mutants, engines, architecture.md. Differs from the spec: 6 columns x 3 rows, the letter first (not 4 x 4).
-## 96w: F5 (the intro) NOT built. Design:
-- Main shows it at onboarding's `finish` (main.tsx, `openOnboarding`), one viewer only, through `whoStart` with `intro`; not after "Not now" where a licence policy locks.
-- Mark: `tipsShown` id `who-intro` (edit `tip`), no new field; `showLive` then does `tips.claim('who-intro')`.
-- Dev and test copies only with `?intro=on` (as `tourOn` in dev/dev-screens.tsx and .store.ts), so other walks don't change.
-- `who.ts`: zone `start` ("Start watching", focused) under the tiles; OK on "Me" renames (`editProfile` viewer name); once a second viewer is added it is the usual picker. "Me" (`viewers.me`) for the main viewer with no name: WhoApp, ViewersPage `viewerName`, the name form's hint.
-Then 96x, 96y, 96z. Omar's items and press-these-keys: `git show 82309e78:HANDOVER.md`.
+# Lablo IPTV: relay leg 633 opening prompt (leg 632, 2026-12-15)
+Worktree `D:/Claude Code PlayGround/IPTV-relay-20261101-214120`, branch `relay/iptv-20261101-214120`. No open PR, nothing uncommitted, the repo private. Local commits from `9024f5b9` (96w) on are not pushed.
+
+## Done in leg 632 (96w, partial)
+- `0382bea5`: `e2e/who-intro.spec.ts` (seven tests, en and ar) in part `e2e 2/4`, `e2e/play-steps.ts`, and the intro's step in the engine walks. `80e4b6a2`: the code walk has none, because "Not now" on a store build skips the intro.
+- Green: the whole `pnpm test`, typecheck, lint, `build:tv`, e2e who-intro and tips, `verify:engines` (all six walks). The self-test's 31 seeds were caught in the run before the code-walk fix; it was not run again after it.
+- The intro was looked at in both languages: fine. "Me"'s circle shows "1", as the header does.
+
+## Next: finish 96w (RELAY.md lines 1296–1308, "Left, in order")
+1. `e2e/start-throttled.spec.ts`: `--project throttled --no-deps` (changed in `9024f5b9`, never run).
+2. e2e text-fit; `sync-tvs-api` (e2e:web).
+3. The mutants: `<rd>/mutants-96w.py` (63 listed, originals checked, none run; it needs `mutants-96v.py` beside it). Add these checks to `e2e/who-intro.spec.ts` first:
+   - G3: the rename dialog's hint contains `viewers.me`.
+   - H4: after "Not now", a second setup with "Allow" meets the lock at once, with no intro (seen in leg 632).
+   - H9, H10: main's `channels` and `progress` seeded with `sources: []` and `tipsShown: []`, then "+ Add" and a start as the new one: no Recent channels and no Continue watching on Home; as "Me", both. Models: `e2e/who.spec.ts` lines 41 (`played`) and 113–126 (`recentOnHome`).
+   - H11: `live-who` shows right after "+ Add" and that start, and not after "Me"'s.
+   - Not in the list: startup.js not loaded must still reach the live screen (route at `who.spec.ts` line 241).
+4. architecture.md "Built in step 96w".
+5. The PR (CLAUDE.md "Definition of done" item 2), then 96x, 96y, 96z.
+
+Query worker: 149.4 of 150 KB.
+
+Omar's open items and press-these-keys: `git show 82309e78:HANDOVER.md`. Keys for 96w (`pnpm dev`): `?intro=on` and set up a source, "Start watching" → the intro; Settings › Profiles › a profile › Picture. He can still answer "B" for Microsoft's pictures (MIT, github.com/microsoft/fluentui-emoji, commit `1ffb34c7`).

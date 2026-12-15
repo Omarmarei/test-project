@@ -287,6 +287,9 @@ for (const platform of ['tizen', 'webos'] as const) {
     await expect(page.getByTestId('action-1')).toBeVisible();
     await expect(root).toHaveAttribute('data-index', '0');
     await page.keyboard.press('Enter');
+    // A store build's setup ends with the one viewer's intro (step 96w): its "Start watching" has the focus.
+    await expect(page.getByTestId('who')).toHaveAttribute('data-zone', 'start', { timeout: 10_000 });
+    await page.keyboard.press('Enter');
     const live = page.getByTestId('live');
     await expect(live).toHaveAttribute('data-status', 'ready');
     await expect(live).toHaveAttribute('data-pending', '0', { timeout: 10_000 });

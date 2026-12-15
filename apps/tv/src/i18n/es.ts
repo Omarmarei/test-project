@@ -1321,6 +1321,9 @@ export const ES: Readonly<Record<MessageKey, string>> = {
 
   'viewers.pickTitle': '¿Quién está viendo?',
 
+  'viewers.introTitle': 'Este es su perfil. ¿Agregar a quienes también ven?',
+  'viewers.introStart': 'Empezar a ver',
+  'viewers.me': 'Yo',
   'viewers.defaultName': 'Perfil {n}',
 
   'viewers.kids': 'Niños',
@@ -1342,6 +1345,7 @@ export const ES: Readonly<Record<MessageKey, string>> = {
   'viewers.addKids': 'Agregar un perfil para niños',
   'viewers.rename': 'Cambiar nombre',
   'viewers.colour': 'Color',
+  'viewers.avatar': 'Imagen',
   'viewers.remove': 'Eliminar',
 
   'viewers.makeKids': 'Cambiar a niños',
@@ -1351,6 +1355,10 @@ export const ES: Readonly<Record<MessageKey, string>> = {
 
   'viewers.colourTitle': 'Elija un color',
   'viewers.colourN': 'Color {n}',
+  // The pictures (RELAY step 96w): the dialog, each one's spoken name, and the profile's letter.
+  'viewers.avatarTitle': 'Elija una imagen',
+  'viewers.avatarN': 'Imagen {n}',
+  'viewers.avatarNone': 'Sin imagen',
 
   'viewers.removeTitle': '¿Eliminar {name}?',
   'viewers.removeBody': 'Sus favoritos, listas y progreso de visualización también se eliminarán.',

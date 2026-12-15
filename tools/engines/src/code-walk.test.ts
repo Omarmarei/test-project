@@ -272,13 +272,14 @@ describe('the steps', () => {
   const keys = (steps: readonly CodeStep[]): string[] =>
     steps.flatMap((s) => [...(s.navigate === true ? ['(start)'] : []), ...(s.keys ?? []).map((k) => k.key), ...(s.type === undefined ? [] : [`"${s.type}"`])]);
 
-  it('walks onboarding by phone as the wipe walk does, with "Not now" for "Allow"', () => {
+  it('walks onboarding by phone as the wipe walk does, with "Not now" for "Allow" and no intro after it (step 96w)', () => {
     for (const language of ['en', 'ar'] as const) {
       const steps = codeFirstSteps(language);
       const backup = backupSteps(language);
       const at = backup.findIndex((s) => s.id === 'consent');
       expect(steps.slice(0, at)).toEqual(backup.slice(0, at));
-      expect(steps.slice(at + 2)).toEqual(backup.slice(at + 1));
+      expect(steps.slice(at + 2)).toEqual(backup.slice(at + 1).flatMap((s) => (s.id === 'who-intro' ? [] : [s.id === 'watch' ? { ...s, label: 'OK on "Start watching"' } : s])));
+      expect(steps.map((s) => s.id)).not.toContain('who-intro');
       expect(steps.slice(at, at + 2)).toEqual([
         { id: 'not-now', label: `${language === 'ar' ? 'ArrowLeft' : 'ArrowRight'} to "Not now"`, keys: [{ key: language === 'ar' ? 'ArrowLeft' : 'ArrowRight', keyCode: language === 'ar' ? 37 : 39 }], expect: { screen: 'consent', zone: 'actions', index: 1 }, wait: 'key' },
         { id: 'consent', label: 'OK on "Not now"', keys: [{ key: 'Enter', keyCode: 13 }], expect: { screen: 'source', zone: 'types', index: 0 }, wait: 'key' },

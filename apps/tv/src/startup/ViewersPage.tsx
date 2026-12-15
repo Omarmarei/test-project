@@ -1,23 +1,23 @@
 import type { ComponentChildren } from 'preact';
 import type { Viewer } from '@lablo/data';
 // (startup.js's own copy: the build's `LAZY_COPIES`.)
-import { MAIN_VIEWER, MAX_VIEWERS, VIEWER_COLOURS, VIEWER_NAME_MAX } from '@lablo/data/viewers';
+import { MAIN_VIEWER, MAX_VIEWERS, VIEWER_AVATARS, VIEWER_COLOURS, VIEWER_NAME_MAX } from '@lablo/data/viewers';
 import type { Focus, FocusBinding, ItemBinding, Screen } from '@lablo/ui';
 import { Button, Dialog, Spinner, TextField, VirtualList, useZone } from '@lablo/ui';
 import type { AppI18n } from '../i18n';
-import { viewerMark } from '../live/viewer-badge';
+import { avatarIcon, viewerFace } from './avatars';
 import type { NameForm } from './name-form';
 import { VIEWER_CANCEL, VIEWER_NAME, VIEWER_NAME_FIELD, VIEWER_OK } from './name-form';
 import type { AllowRow, ViewerAction, ViewersPage, ViewersStatus } from './viewers-page';
-import { VIEWER_ALLOW, VIEWER_COLOUR, VIEWER_MENU, VIEWER_REMOVE, isAllowed } from './viewers-page';
+import { VIEWER_ALLOW, VIEWER_AVATAR, VIEWER_COLOUR, VIEWER_MENU, VIEWER_REMOVE, isAllowed } from './viewers-page';
 import './who.css';
 
 /**
  * Settings › "Viewers" (RELAY step 81d1), in startup.js: a header, a line under it, then a row per
  * viewer drawn as Settings' rows are (settings.css's `groups__*`), with the picker's circle in
  * the viewer's colour before its name (who.css), "Add a viewer" and "Add a kids viewer" (step 96v). A viewer's name is data
- * (`dir=auto`, `translate=false`: the user typed it). The menu, the name form, the colours and the
- * removal are dialogs over the page. A kids viewer's allow-list (step 81d2b) is drawn instead of
+ * (`dir=auto`, `translate=false`: the user typed it). The menu, the name form, the colours,
+ * the pictures (step 96w) and the removal are dialogs over the page. A kids viewer's allow-list (step 81d2b) is drawn instead of
  * the page, its rows as parental's "Locked groups" (a list or group's name, "Allowed" or "Not
  * allowed" beside it).
  */
@@ -29,9 +29,14 @@ function rowClass(base: string, item: ItemBinding): string {
   return item.state === 'focused' ? `${base} is-focused` : item.state === 'memory' ? `${base} is-memory` : base;
 }
 
-/** A viewer's name as shown: its own, or "Viewer {n}" by its place. */
+/** What a viewer with no name is called: "Me" for the main one, the first (step 96w), or "Viewer {n}" by its place. */
+export function unnamed(i18n: AppI18n, place: number): string {
+  return place === 1 ? i18n.t('viewers.me') : i18n.t('viewers.defaultName', { n: place });
+}
+
+/** A viewer's name as shown: its own, or `unnamed`. */
 export function viewerName(i18n: AppI18n, viewer: Viewer, index: number): string {
-  return viewer.name === null ? i18n.t('viewers.defaultName', { n: index + 1 }) : viewer.name;
+  return viewer.name === null ? unnamed(i18n, index + 1) : viewer.name;
 }
 
 /** A kids viewer's line (step 96v): how many lists and groups it may open, or that nothing is allowed yet. */
@@ -62,7 +67,7 @@ export function ViewerRow({ i18n, viewer, index, watching, item }: { i18n: AppI1
       onClick={item.onPress}
     >
       <span class="who__circle viewers__dot" aria-hidden="true">
-        {viewerMark(viewer.name, i18n.number(index + 1))}
+        {viewerFace(viewer, i18n.number(index + 1))}
       </span>
       <div class="viewers__text">
         <div class="groups__top">
@@ -95,7 +100,7 @@ export function AddRow({ i18n, index, kids = false, item }: { i18n: AppI18n; ind
 /** The menu as drawn: the viewer's name as the title, its actions in a column. */
 export function ViewerMenuView({ i18n, viewer, index, actions, item }: { i18n: AppI18n; viewer: Viewer; index: number; actions: readonly ViewerAction[]; item: (index: number) => ItemBinding }) {
   const { t } = i18n;
-  const labels: Record<ViewerAction, string> = { rename: t('viewers.rename'), colour: t('viewers.colour'), kids: t('viewers.makeKids'), adult: t('viewers.makeAdult'), allowed: t('viewers.allowList'), remove: t('viewers.remove') };
+  const labels: Record<ViewerAction, string> = { rename: t('viewers.rename'), colour: t('viewers.colour'), avatar: t('viewers.avatar'), kids: t('viewers.makeKids'), adult: t('viewers.makeAdult'), allowed: t('viewers.allowList'), remove: t('viewers.remove') };
   return (
     <Dialog title={viewerName(i18n, viewer, index)} data={viewer.name !== null} testId="viewer-menu">
       <div class="guides__menu">
@@ -117,7 +122,7 @@ export function ViewerNameView({ i18n, title, form, place, field, action }: { i1
           id={VIEWER_NAME_FIELD}
           label={t('field.name')}
           value={form.text.value}
-          hint={t('viewers.nameHint', { name: t('viewers.defaultName', { n: place }) })}
+          hint={t('viewers.nameHint', { name: unnamed(i18n, place) })}
           maxLength={VIEWER_NAME_MAX}
           onValue={(value) => form.setText(value)}
           edit={form.editor.field(VIEWER_NAME_FIELD)}
@@ -157,6 +162,35 @@ export function ViewerColoursView({ i18n, viewer, item }: { i18n: AppI18n; viewe
   return (
     <Dialog title={i18n.t('viewers.colourTitle')} testId="viewer-colour">
       <div class="viewers__colours">{swatches}</div>
+    </Dialog>
+  );
+}
+
+/** The pictures as drawn (step 96w): in rows, each in the viewer's colour, its letter first (no picture), its own marked. */
+export function ViewerAvatarsView({ i18n, viewer, index, item }: { i18n: AppI18n; viewer: Viewer; index: number; item: (index: number) => ItemBinding }) {
+  const { t } = i18n;
+  const swatches: ComponentChildren[] = [];
+  for (let a = 0; a <= VIEWER_AVATARS; a += 1) {
+    const at = item(a);
+    swatches.push(
+      <div
+        key={a}
+        class={rowClass(`viewers__swatch who__tile--c${viewer.colour}`, at)}
+        role="radio"
+        aria-checked={a === (viewer.avatar === undefined ? 0 : viewer.avatar + 1) ? 'true' : 'false'}
+        aria-label={a === 0 ? t('viewers.avatarNone') : t('viewers.avatarN', { n: a })}
+        data-testid={`viewer-avatar-${a}`}
+        data-state={at.state}
+        onMouseMove={at.onHover}
+        onClick={at.onPress}
+      >
+        <span class="who__circle viewers__dot viewers__dot--avatar">{a === 0 ? viewerFace({ name: viewer.name }, i18n.number(index + 1)) : avatarIcon(a - 1)}</span>
+      </div>,
+    );
+  }
+  return (
+    <Dialog title={t('viewers.avatarTitle')} wide testId="viewer-avatar">
+      <div class="viewers__avatars">{swatches}</div>
     </Dialog>
   );
 }
@@ -291,6 +325,11 @@ function ColoursDialog({ i18n, binding, viewer }: { i18n: AppI18n; binding: Focu
   return <ViewerColoursView i18n={i18n} viewer={viewer} item={zone.item} />;
 }
 
+function AvatarsDialog({ i18n, binding, viewer, index }: { i18n: AppI18n; binding: FocusBinding; viewer: Viewer; index: number }) {
+  const zone = useZone(binding, binding.nav.top, 'avatars');
+  return <ViewerAvatarsView i18n={i18n} viewer={viewer} index={index} item={zone.item} />;
+}
+
 function RemoveDialog({ i18n, binding, viewer, index }: { i18n: AppI18n; binding: FocusBinding; viewer: Viewer; index: number }) {
   const zone = useZone(binding, binding.nav.top, 'actions');
   return <ViewerRemoveView i18n={i18n} viewer={viewer} index={index} item={zone.item} />;
@@ -308,6 +347,7 @@ function dialogOf(i18n: AppI18n, binding: FocusBinding, page: ViewersPage, focus
   const index = viewers.indexOf(target);
   if (focus.screen === VIEWER_MENU) return <MenuDialog i18n={i18n} binding={binding} page={page} index={index} />;
   if (focus.screen === VIEWER_COLOUR) return <ColoursDialog i18n={i18n} binding={binding} viewer={target} />;
+  if (focus.screen === VIEWER_AVATAR) return <AvatarsDialog i18n={i18n} binding={binding} viewer={target} index={index} />;
   if (focus.screen === VIEWER_REMOVE) return <RemoveDialog i18n={i18n} binding={binding} viewer={target} index={index} />;
   return null;
 }

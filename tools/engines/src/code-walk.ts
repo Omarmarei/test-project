@@ -10,7 +10,7 @@
  *
  * **Each walk** (English, then Arabic), from a fresh database:
  * 1. onboarding by phone as the pairing walk, but "Not now" at the consent (RIGHT in English, LEFT
- *    in Arabic); "Start watching"; an upload now (the test hook's `uploadBackup()`): `GET 404`,
+ *    in Arabic); "Start watching" (no intro after "Not now": no free trial, main's `introDue`); an upload now (the test hook's `uploadBackup()`): `GET 404`,
  *    `PUT 200`, under the new code's lookup ID;
  * 2. the code read from the app's database (`kv` `backup.code`) by an ES5 read through CDP: the app
  *    has no hook that shows the code, and must not grow one. Its lookup ID is derived here
@@ -201,6 +201,7 @@ export interface KeptCode {
 
 export type CodeStepId =
   | PairStepId
+  | 'who-intro'
   | 'watch'
   | 'not-now'
   | 'restart'
@@ -243,9 +244,13 @@ function notNowSteps(language: WalkLanguage): CodeStep[] {
   ];
 }
 
-/** Before the wipe: the wipe walk's (onboarding by phone, "Start watching"), with "Not now" for "Allow". */
+/** Before the wipe: the wipe walk's (onboarding by phone, "Start watching"), with "Not now" for "Allow", which has no intro after it (step 96w). */
 export function codeFirstSteps(language: WalkLanguage): CodeStep[] {
-  return backupSteps(language).flatMap((step): CodeStep[] => (step.id === 'consent' ? notNowSteps(language) : [step]));
+  return backupSteps(language).flatMap((step): CodeStep[] => {
+    if (step.id === 'consent') return notNowSteps(language);
+    if (step.id === 'who-intro') return [];
+    return [step.id === 'watch' ? { ...step, label: 'OK on "Start watching"' } : step];
+  });
 }
 
 /** After the wipe, with the code read before it: onboarding to "Use a backup code", a mistyped code, then the real one typed. */

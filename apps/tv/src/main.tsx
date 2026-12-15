@@ -54,7 +54,7 @@ import { createAppDataEngine } from './data/workers';
 import type { Languages } from './i18n';
 import { appI18n, hasLanguage, loadLanguage } from './i18n';
 import { HELP, LEGAL, addEnglish } from './i18n/loaded';
-import { showDevScreen, tourOn, whatsNewFixture } from './dev/dev-screens';
+import { introOn, showDevScreen, tourOn, whatsNewFixture } from './dev/dev-screens';
 import { AlertApp } from './alerts/AlertApp';
 import { ALERT_PRIORITY, createAlertHost } from './alerts/alert-host';
 import { GateApp } from './gate/GateApp';
@@ -373,6 +373,8 @@ let gateStopped = false;
 const whatsNew = whatsNewFixture(location.search) ?? whatsNewEntry(WHATS_NEW, __APP_VERSION__);
 /** Setup ended in this page (step 96i5): the start after it marks "What's new" with no card, a fresh install having nothing new to hear. */
 let setupEnded = false;
+/** The one viewer's intro showed in this page (step 96w): it was the start's one tip. */
+let introShown = false;
 
 /** How often a restore waiting for the refresh slot looks again (step 32d2b). */
 const SLOT_LOOK_MS = 100;
@@ -1426,6 +1428,7 @@ function showLive(into: Element, language: Language | null, resume: LastChannel 
     infoBar: watching.info,
     mark: (id) => void dataEngine().editProfile({ kind: 'tip', id }),
   });
+  if (introShown) tips.claim('who-intro');
   // The usage report counts each card shown and its answer (step 96i6): the id and the answer only.
   const recordTip = (id: string, answer: string): void => {
     const event = tipEvent(Date.now(), id, answer);
@@ -1816,10 +1819,54 @@ function openOnboarding(into: Element, { createOnboarding, OnboardingApp }: Onbo
     const picked = started.language.peek();
     setupEnded = true;
     started.dispose();
-    showLive(into, picked);
+    const live = (several = false): void => showLive(into, picked, null, false, false, false, several);
+    if (!introOn(location.search)) {
+      live();
+      return;
+    }
+    // The one viewer's intro (step 96w), once; what the viewer picked there keeps is read before the live screen.
+    data.profile().then(
+      (profile) => {
+        if (profile === null || !introDue(profile)) {
+          live();
+          return;
+        }
+        introShown = true;
+        whoStart(into, profile, (after) => {
+          memory.load(after);
+          loadViewer(after);
+          live(severalIn(after));
+        }, true);
+      },
+      () => live(),
+    );
   };
   // (The pairing screen's view from main.js, which settings.js, licence.js and remote.js share.)
   render(<OnboardingApp platform={platform} onboarding={started} PairPage={PairPage} onFinish={finish} />, into);
+}
+
+/** More than one viewer in the profile. (The raw list's length: main reads no viewer; startup.js asks nothing if only one is readable.) */
+function severalIn(profile: LoadedProfile | null): boolean {
+  const viewers = profile === null ? undefined : (profile.doc as { viewers?: unknown }).viewers;
+  return Array.isArray(viewers) && viewers.length > 1;
+}
+
+/**
+ * Whether setup ends with the one viewer's intro (step 96w): one viewer, the intro not shown yet
+ * on this TV, and no lock on the live screen: the licence's, or the one a "Not now" to the consent
+ * brings where the config locks TVs (no free trial).
+ */
+function introDue(profile: LoadedProfile): boolean {
+  if (severalIn(profile) || tipsShownOf(profile.doc).indexOf('who-intro') !== -1 || licence.locked.peek() !== null) return false;
+  const policy = licencePolicyOf(config.last.peek(), neverOnline);
+  return consentOf(profile) !== false || policy === null || policy === undefined || policy.lockFrom === null;
+}
+
+/** What main keeps of the viewer watching, beside the player's memory. */
+function loadViewer(profile: LoadedProfile | null): void {
+  progress.load(profile);
+  reminders.load(profile);
+  prayer.load(profile);
 }
 
 /**
@@ -1843,16 +1890,12 @@ function startWith(into: Element, profile: LoadedProfile | null, restored: boole
   appearance.setLargeText(memory.largeText());
   appearance.setTheme(memory.theme());
   const start = startPoint(profile);
-  // (The raw list's length: main reads no viewer; startup.js asks nothing if only one is readable.)
-  const viewers = profile === null ? undefined : (profile.doc as { viewers?: unknown }).viewers;
-  const several = Array.isArray(viewers) && viewers.length > 1;
+  const several = severalIn(profile);
   if (!asked && start.screen === 'home' && several) {
     whoStart(into, profile!, (picked) => startWith(into, picked, restored, toSources, toGuides, true));
     return;
   }
-  progress.load(profile);
-  reminders.load(profile);
-  prayer.load(profile);
+  loadViewer(profile);
   // Telemetry's switch (step 33b1): on unless the profile says `telemetry: false`.
   telemetry.load(telemetryOn(profile));
   // (A picked viewer's view keeps the TV's viewers: the header's "Who's watching?" and Settings' row, step 81c3.)
@@ -1943,12 +1986,12 @@ const startPinCheck = (nav: Navigator): Promise<StartPinCheck> =>
  * picked viewer's view, or `profile` (Back, a viewer gone, a failure, or the file not loaded).
  * Where an adult needs the PIN (step 96u) `profile` is only ever a kids viewer's: with the file
  * not loaded the start is the first kids viewer's (`startUnasked`), and while the worker fails
- * there the picker is tried again, the spinner up.
+ * there the picker is tried again, the spinner up. `intro` (step 96w): the one viewer's, as setup ends.
  */
-function whoStart(into: Element, profile: LoadedProfile, go: (picked: LoadedProfile) => void): void {
+function whoStart(into: Element, profile: LoadedProfile, go: (picked: LoadedProfile) => void, intro = false): void {
   loadStartup().then(
     (file) => {
-      const who = file.createWho({ engine: dataEngine(), platform, profile, chosen: readChosen(location.search), loadCheck: startPinCheck });
+      const who = file.createWho({ engine: dataEngine(), platform, profile, chosen: readChosen(location.search), intro, loadCheck: startPinCheck });
       showFocus(who.nav);
       render(<file.WhoApp platform={platform} who={who} />, into);
       void who.done.then((picked) => {

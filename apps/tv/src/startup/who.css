@@ -50,6 +50,20 @@
   overflow: hidden;
 }
 
+/* A picture in its circle (RELAY step 96w): 62 % of it, centred (a percentage margin is of the width, and the circle is as tall as wide). A face fills more of it. */
+.who__avatar {
+  display: block;
+  width: 62%;
+  height: 62%;
+  margin: 19% auto 0;
+}
+
+.who__avatar--face {
+  width: 82%;
+  height: 82%;
+  margin-top: 9%;
+}
+
 .who__name {
   display: block;
   margin-top: var(--space-4);
@@ -79,8 +93,17 @@
   color: var(--color-focus);
 }
 
-/* "Forgot your PIN?" (RELAY step 96u3) under the tiles, then "PIN changed.". */
-.who__forgot {
+/* The intro's line under its title (RELAY step 96w), closer to it than the tiles are. */
+.who__line {
+  margin-top: calc(-1 * var(--space-5));
+  margin-bottom: var(--space-8);
+  color: var(--color-text-muted);
+  font-size: var(--font-size-body);
+  line-height: var(--line-height-body);
+}
+
+/* The button under the tiles: "Forgot your PIN?" (RELAY step 96u3) or the intro's "Start watching" (96w); then "PIN changed.". */
+.who__under {
   display: flex;
   justify-content: center;
   margin-top: var(--space-8);
@@ -128,7 +151,7 @@
 /*
  * Settings › "Viewers" (RELAY step 81d1): Settings' rows (settings.css's `groups__*`) with the
  * picker's circle, smaller, before the name; the colours as circles in a row (8 x 88 px and 7 gaps
- * of 12 px: 788 px, within the dialog). A row's `who__tile--cN` colours its circle. Two classes
+ * of 12 px: 788 px, within the dialog), and the pictures in rows of nine. A row's `who__tile--cN` colours its circle. Two classes
  * against `.groups__row`'s one: which file's rules come later differs (the dev server adds a
  * file's CSS as it loads, and startup.js loads before settings.js when the picker showed).
  */
@@ -181,7 +204,15 @@
   display: flex;
 }
 
+/* The pictures (RELAY step 96w): nine 104 px circles to a row (9 x 136 px and 9 margins of 12 px: 1332 of the wide panel's 1400 px), the row's width kept so a tenth never joins it. */
+.viewers__avatars {
+  display: flex;
+  flex-wrap: wrap;
+  width: 1332px;
+}
+
 .viewers__swatch {
+  position: relative;
   flex: none;
   padding: var(--space-3);
   border: var(--focus-ring) solid transparent;
@@ -192,6 +223,30 @@
   margin-left: var(--space-3);
 }
 
+.viewers__avatars .viewers__swatch {
+  margin: 0 var(--space-3) var(--space-4) 0;
+}
+
+.viewers__dot--avatar {
+  width: 104px;
+  height: 104px;
+  font-size: var(--font-size-title);
+  line-height: 104px;
+}
+
 .viewers__swatch.is-focused {
   border-color: var(--color-focus-ring);
+}
+
+/* The viewer's own colour or picture: a bar under its circle, wherever the focus is (step 96w). In the page's text colour: a focused item has the fill's own `--color-text`, and a swatch has no fill. */
+.viewers__swatch[aria-checked='true']::after {
+  content: '';
+  position: absolute;
+  bottom: -8px;
+  left: 50%;
+  width: 32px;
+  height: 4px;
+  margin-left: -16px;
+  border-radius: 2px;
+  background: currentColor;
 }
