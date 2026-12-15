@@ -528,6 +528,8 @@ for (const { locale, tag, words, forward } of [
       await remote.go('OK', 'viewer-name/field/0');
       await expect(page.getByTestId('pin')).toHaveCount(0);
       await expect(page.getByTestId('viewer-name').locator('.z-dialog__title')).toHaveText(words['viewers.add']);
+      // Left empty it is "Profile 3", by its place.
+      await expect(page.getByTestId('viewer-name')).toContainText(words['viewers.defaultName'].replace('{n}', '3'));
       expect(await misfits(page)).toEqual([]);
       await shoot('who-add-name');
       await remote.go('BACK', 'who/viewers/2');

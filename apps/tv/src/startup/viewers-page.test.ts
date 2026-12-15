@@ -327,6 +327,12 @@ describe('Settings › "Viewers" (step 81d1)', () => {
       expect(closed).not.toHaveBeenCalled();
       await t.back();
       expect([closed.mock.calls.length, t.restart.mock.calls.length]).toEqual(viewers.length > 1 ? [1, 0] : [0, 1]);
+      // Opened from Settings' own row after it: on the first row, and Parental control hears nothing.
+      t.page.open();
+      await flush();
+      expect(t.nav.snapshot().index).toBe(0);
+      await t.back();
+      expect(closed).toHaveBeenCalledTimes(viewers.length > 1 ? 1 : 0);
       return at;
     };
     expect(await starts([main, zed, kid])).toBe(2);
@@ -389,6 +395,19 @@ describe('Settings › "Viewers" (step 81d1)', () => {
       t.asked[0]!.done();
       await flush();
       expect([t.asked.map((a) => a.purpose), t.engine.edits]).toEqual([['check'], []]);
+      // So is a first PIN kept since: it makes nobody a kids viewer.
+      const u = setup();
+      u.engine.pin = false;
+      u.page.open();
+      await flush();
+      u.pick(1);
+      await u.press('actions', 2);
+      u.asked[0]!.done();
+      if (end === 'close') await u.back();
+      else u.page.dispose();
+      u.asked[1]!.done();
+      await flush();
+      expect([u.asked.map((a) => a.purpose), u.engine.edits]).toEqual([['check', 'choose'], []]);
     }
   });
 

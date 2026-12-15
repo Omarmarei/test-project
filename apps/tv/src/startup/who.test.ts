@@ -707,7 +707,9 @@ describe('createWho: "+ Add" (RELAY step 96v)', () => {
     expect(s.engine.adds.map((a) => [a.viewer, a.pin])).toEqual([[{ id: 'new', name: 'Zed', colour: 0 }, undefined]]);
     // On its way: the tiles again, and nothing else is taken (OK, Back).
     expect([s.who.nav.top.id, s.who.busy.value]).toEqual([WHO_SCREEN, true]);
-    press(s.who, 'OK', 'BACK');
+    press(s.who, 'OK');
+    expect(s.who.nav.top.id).toBe(WHO_SCREEN);
+    press(s.who, 'BACK');
     await flush();
     expect([s.engine.switches.length, s.engine.adds.length, s.ended()]).toEqual([0, 1, undefined]);
     s.engine.adds[0]!.settle.resolve({ result: 'ok', waitMs: 0 });
@@ -746,6 +748,21 @@ describe('createWho: "+ Add" (RELAY step 96v)', () => {
     await save(s, '  ');
     expect(s.engine.adds.map((a) => [a.viewer.name, a.pin])).toEqual([[null, '1234']]);
     expect(s.engine.switches).toEqual([]);
+  });
+
+  it('opens nothing before the viewer stored is known, and takes no answer once the picker is gone', async () => {
+    const early = setup(ADULTS);
+    await add(early);
+    expect(early.who.nav.top.id).toBe(WHO_SCREEN);
+    const s = await up(ADULTS);
+    await add(s);
+    await save(s, 'Zed');
+    s.who.dispose();
+    s.engine.adds[0]!.settle.resolve({ result: 'ok', waitMs: 0 });
+    await flush();
+    s.engine.profileReads[0]!.resolve(profileOf([...ADULTS, { id: 'new', name: 'Zed', colour: 0, kind: 'adult' }], 'en', 'after'));
+    await flush();
+    expect(s.who.viewers.value).toHaveLength(2);
   });
 
   it('adds nothing on Back from the pad or the form, or on Cancel', async () => {

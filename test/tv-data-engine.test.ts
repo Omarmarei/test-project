@@ -531,6 +531,28 @@ describe('DataEngine (the app wiring of the data workers)', () => {
     expect(await s.engine.setViewer('gone')).toEqual({ result: 'no-viewer', waitMs: 0 });
   });
 
+  it("adds a viewer from the start's picker through the query worker, with the PIN, and tells a change only once it is kept (step 96v)", async () => {
+    const s = setup(() => ({ body: '' }));
+    const db = await openDatabase(s.factory);
+    await saveProfile(db, {
+      ...emptyProfile(),
+      viewers: [
+        { id: 'main', name: null, colour: 0, kind: 'adult' },
+        { id: 'kid', name: 'Kid', colour: 1, kind: 'kids', kids: { lists: [], groups: [] } },
+      ],
+    });
+    db.close();
+    expect(await s.engine.setPin('1234')).toBe(true);
+    const changes = s.profileChanges.n;
+    const zed = { id: 'zed', name: 'Zed', colour: 2 };
+    expect(await s.engine.addViewer(zed)).toEqual({ result: 'pin', waitMs: 0 });
+    expect(await s.engine.addViewer(zed, '4321')).toEqual({ result: 'wrong', waitMs: 0 });
+    expect(s.profileChanges.n).toBe(changes);
+    expect(await s.engine.addViewer(zed, '1234')).toEqual({ result: 'ok', waitMs: 0 });
+    expect(s.profileChanges.n).toBe(changes + 1);
+    expect((await s.engine.profile())!.doc).toMatchObject({ viewers: [{ id: 'main' }, { id: 'kid' }, { id: 'zed', name: 'Zed', colour: 2, kind: 'adult' }] });
+  });
+
   it('tells telemetry each refresh that resolved, with the source type; nothing for a refused or failed one, or a guide refresh with nothing due (step 33b2)', async () => {
     let status = 200;
     // An Xtream panel with one live channel, beside the playlist and its guide.

@@ -1291,10 +1291,8 @@ Decisions 1 and 2 apply from leg 481 on. Decision 3 applies once 95b is merged.
       - Against the spec: never six tiles or seven rows (an "Add" shows only while there is room), so no width or `VIEWER_ROWS` change.
     - Checked: typecheck, lint, the whole `pnpm test` (622 files), `build:tv`; e2e viewers-page, who (13), who-switch and parental-login. Sizes (Tizen): main.js 489.7 of 500 KB, settings.js 193.1 of 200, startup.js 31.6, the query worker 149.1 of 150.
     - **Leg 628:** Parental control's rows scroll with Larger text (five of six in view); the "+" on a focused "Add" circle reads (it was dark on dark, on Profiles too); e2e in en and ar with Larger text: the kids profile end to end, Parental control's row there and back, "+ Add" on the picker with and without the PIN, five profiles. Green: the whole `pnpm test` (before the last fix; `startup` alone after it), typecheck, lint, `build:tv`; e2e viewers-page, who (x3), parental-settings, -phone, -first-pin, -login, kids, text-fit, who-switch, and 81g4 of sync-tvs-api.
-    - **Left, in order:**
-      1. The mutant list, then the run.
-      2. `pnpm verify:engines --self-test` (who.css, the windowed rows).
-      3. architecture.md "Built in step 96v"; the whole `pnpm test`; the PR.
+    - **Leg 629:** 122 mutants, all killed, after six test gaps were filled (the worker's PIN with the switch off, the page closed while the first PIN is set, the engine's `addViewer`, OK while an add is on its way, the picker not ready or gone, Settings' own row after Parental control's). `verify:engines --self-test` green (44 runs); the whole `pnpm test` (622 files), typecheck, lint; e2e who, viewers-page and parental-settings. architecture.md "Built in step 96v".
+    - **Left:** the PR, its merge, the live check.
   - [ ] 96w. **Who's watching introduced once, and avatars** (F5, F6). Avatars drawn in code (original shapes and initials), no outside artwork.
   - [ ] 96x. **The phone** (P1, P2, P3, P4). `verify:web`, `test:relay`, `load:relay`; P3 on a real phone; P4 `[needs TV]` on the LG, `[waits for Omar: question 8]` (build "Mute only on the LG" if unanswered).
   - [ ] 96y. **Consent and the no-trial lock** (S5, S6, T5). `[needs Omar: the lawyer's text]`, built with draft text; `[waits for Omar: question 1]` (build "Not now (no free trial)" on the button if unanswered). ADR-016 §A amended for S6.

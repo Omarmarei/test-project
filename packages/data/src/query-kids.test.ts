@@ -560,11 +560,15 @@ describe('QueryService: what a kids viewer may change (step 81e1)', () => {
     const ids = async (): Promise<string[]> => ((await storedProfileDoc(db)) as ProfileDoc).viewers.map((v) => v.id);
     expect(await q.setPin(PIN)).toBe(true);
     const before = await ids();
-    for (const watching of ['kid', 'main']) {
-      await as(watching, PIN);
-      expect(await add('zed')).toEqual({ result: 'pin', waitMs: 0 });
-      expect(await add('zed', '0000')).toEqual(WRONG);
-      expect(await ids()).toEqual(before);
+    // "Ask the PIN for adult profiles" on, then off: the add asks either way.
+    for (const on of [true, false]) {
+      if (!on) expect(await q.editProfile({ kind: 'parental', change: { op: 'adults', on } })).toBe(true);
+      for (const watching of ['kid', 'main']) {
+        await as(watching, PIN);
+        expect(await add('zed')).toEqual({ result: 'pin', waitMs: 0 });
+        expect(await add('zed', '0000')).toEqual(WRONG);
+        expect(await ids()).toEqual(before);
+      }
     }
     await as('kid');
     expect(await add('zed', PIN)).toEqual({ result: 'ok', waitMs: 0 });
