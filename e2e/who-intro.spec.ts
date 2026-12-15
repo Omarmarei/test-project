@@ -14,6 +14,7 @@ import type { ConfigServer } from './config-server';
 import { doc, startConfigServer } from './config-server';
 import type { Consent } from './onboard';
 import { fillXtream, settled, toStartButton, trackErrors } from './onboard';
+import { catalog, ordered } from './live-rows';
 import { playOnce, profileField, startAfterPlay } from './play-steps';
 import { appIdle, pinFields, restartWith } from './profile-edit';
 import { RemoteDriver } from './remote-driver';
@@ -31,10 +32,14 @@ import { misfits } from './text-fit';
  * - **The start's one tip:** no welcome tour in the intro's own start, and the tour at the next.
  * - **A lock:** "Not now" to the TV's ID where the config locks TVs meets the lock card with no
  *   intro and no mark; "Allow" there (a trial) has the intro.
- * - **Two profiles at setup's end, or the mark:** no intro.
+ * - **What the new one starts with:** nothing of the main viewer's, though main read the main
+ *   viewer's channels and places before setup; the header's picture of who watches shows at once.
+ * - **Two profiles at setup's end, the mark, or startup.js not loaded:** no intro, the live screen.
  */
 const SHOTS = path.resolve(import.meta.dirname, '../artifacts/screenshots');
 const DAY = 86_400_000;
+const LAST = ordered[2]!;
+const MOVIE = catalog.movies[0]!;
 
 let app: MockServer;
 let host: string;
@@ -72,6 +77,17 @@ async function finishSetup(remote: RemoteDriver, query: string, consent: Consent
 async function onLive(page: Page, remote: RemoteDriver): Promise<void> {
   await remote.expectFocus('live/channels/0', 20_000);
   await settled(page.getByTestId('live'));
+}
+
+/** Home by the live header's fourth button, from the channels' first row: its shelves, once read. */
+async function shelvesOnHome(page: Page, remote: RemoteDriver): Promise<string | null> {
+  const home = page.getByTestId('home-screen');
+  await remote.go('UP', 'live/header/0');
+  for (let i = 1; i <= 3; i += 1) await remote.go('RIGHT', `live/header/${i}`);
+  await remote.press('OK');
+  await expect(home).toHaveAttribute('data-status', 'ready', { timeout: 20_000 });
+  await settled(home);
+  return home.getAttribute('data-shelves');
 }
 
 /** On the name form: `name` typed, then Save. */
@@ -122,6 +138,7 @@ for (const { locale, tag, words, forward } of [
       await shoot('who-intro-me');
       await remote.go('OK', 'viewer-name/field/0');
       await expect(page.getByTestId('viewer-name').locator('.z-dialog__title')).toHaveText(words['viewers.rename']);
+      expect(stripIsolates((await page.getByTestId('viewer-name').textContent()) ?? '')).toContain(words['viewers.nameHint'].replace('{name}', words['viewers.me']));
       expect(await misfits(page)).toEqual([]);
       await remote.go('BACK', 'who/viewers/0');
       expect(await names(page)).toEqual([words['viewers.me'], words['viewers.addTile']]);
@@ -150,7 +167,8 @@ for (const { locale, tag, words, forward } of [
       await remote.press('OK');
       await onLive(page, remote);
       expect(await storedNames(page)).toEqual(['Sami', 'Nora']);
-      // (The header's picture of who watches: the live screen knows there are two.)
+      // The header's picture of who watches: the live screen knows there are two.
+      await expect(page.getByTestId('live-who')).toHaveCount(1);
       await page.goto(`/?${query}`);
       await remote.expectFocus('who/viewers/1', 20_000);
       await expect(page.getByTestId('who-start')).toHaveCount(0);
@@ -175,6 +193,7 @@ for (const { locale, tag, words, forward } of [
       await remote.press('BACK');
       await onLive(page, remote);
       await expect(page.locator('html')).toHaveAttribute('data-large-text', 'on');
+      await expect(page.getByTestId('live-who')).toHaveCount(0);
       expect(await storedNames(page)).toEqual([null]);
     });
 
@@ -208,13 +227,20 @@ for (const consent of ['not-now', 'allow'] as const) {
     const remote = new RemoteDriver(page);
     // The lock on for every TV since yesterday, a 12-day trial; the licence check fails (503).
     config.serve(devSignedAnswer(doc({ licence: lockingLicence(12, Date.now() - DAY) })));
-    await finishSetup(remote, `locale=en-US&intro=on&api=${encodeURIComponent(config.origin)}`, consent);
+    const query = `locale=en-US&intro=on&api=${encodeURIComponent(config.origin)}`;
+    await finishSetup(remote, query, consent);
     if (consent === 'allow') {
       await remote.expectFocus('who/start/0', 20_000);
       await remote.press('OK');
       await onLive(page, remote);
       expect(await tipsShown(page)).toEqual(['who-intro']);
     } else {
+      await expect.poll(() => remote.focusPath(), { timeout: 20_000 }).toBe('licence-lock/actions/0');
+      await expect(page.getByTestId('who')).toHaveCount(0);
+      expect((await tipsShown(page)) ?? []).toEqual([]);
+      // Setup again, with "Allow": the lock is still on, so it is met at once, again with no intro.
+      await restartWith(page, { sources: [] }, '/?screen=gallery');
+      await finishSetup(remote, query);
       await expect.poll(() => remote.focusPath(), { timeout: 20_000 }).toBe('licence-lock/actions/0');
       await expect(page.getByTestId('who')).toHaveCount(0);
       expect((await tipsShown(page)) ?? []).toEqual([]);
@@ -245,4 +271,62 @@ test('two profiles as setup ends: no intro; the picker at the next start', async
   await remote.expectFocus('who/viewers/0', 20_000);
   expect(await names(page)).toEqual([ENGLISH['viewers.me'], 'Lulu', ENGLISH['viewers.addTile']]);
   expect(errors).toEqual([]);
+});
+
+test('the profile added in the intro starts with nothing of the main one\'s; "Me" has it all', async ({ page }) => {
+  test.setTimeout(180_000);
+  const errors = trackErrors(page);
+  const remote = new RemoteDriver(page);
+  const query = 'locale=en-US&intro=on';
+  await finishSetup(remote, query);
+  await remote.expectFocus('who/start/0', 20_000);
+  await remote.press('OK');
+  await onLive(page, remote);
+  // A main viewer with a channel played last and a movie left part way, at setup again (whose source is the TV's second, `s2`).
+  await restartWith(
+    page,
+    {
+      sources: [],
+      tipsShown: [],
+      channels: [{ item: { key: `x:s2:live:${LAST.id}`, src: 's2', kind: 'live', name: LAST.name, url: '' }, number: 3, category: null, index: 2, started: 1 }],
+      progress: { [`x:s2:movie:${MOVIE.id}`]: { positionMs: 40_000, lengthMs: 600_000, updated: Date.now() } },
+    },
+    '/?screen=gallery',
+  );
+  await finishSetup(remote, query);
+  await remote.expectFocus('who/start/0', 20_000);
+  expect(await profileField(page, 'sources')).toMatchObject([{ id: 's2' }]);
+  await remote.go('UP', 'who/viewers/0');
+  await remote.go('RIGHT', 'who/viewers/1');
+  await remote.go('OK', 'viewer-name/field/0');
+  await typeName(page, remote, 'Nora');
+  await remote.expectFocus('who/viewers/1');
+  await remote.press('OK');
+  await onLive(page, remote);
+  expect(await shelvesOnHome(page, remote)).toBe('movies series more');
+  await appIdle(page);
+  await page.goto(`/?${query}`);
+  await remote.expectFocus('who/viewers/1', 20_000);
+  await remote.go('LEFT', 'who/viewers/0');
+  await remote.press('OK');
+  await onLive(page, remote);
+  expect(await shelvesOnHome(page, remote)).toBe('continue channels movies series more');
+  expect(errors).toEqual([]);
+});
+
+test('startup.js not loaded as setup ends: the live screen, no mark', async ({ page }) => {
+  test.setTimeout(120_000);
+  const errors = trackErrors(page);
+  const remote = new RemoteDriver(page);
+  let asked = 0;
+  await page.route(/\/src\/startup\/startup\.ts(\?.*)?$/, (route) => {
+    asked += 1;
+    return route.abort();
+  });
+  await finishSetup(remote, 'locale=en-US&intro=on');
+  await onLive(page, remote);
+  expect(asked).toBe(1);
+  await expect(page.getByTestId('who')).toHaveCount(0);
+  expect((await tipsShown(page)) ?? []).toEqual([]);
+  expect(errors.filter((e) => !/Failed to load resource/.test(e))).toEqual([]);
 });
