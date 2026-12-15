@@ -371,7 +371,8 @@ describe("the focused row's chevrons (RELAY step 96s, ux-pass G3)", () => {
   });
 
   it("follow the modes this TV's picture has", () => {
-    const root = PlayerSettingsView({ i18n: en, page: page({ ...START, picture: 'stretch' }, ['fit', 'stretch']), item: (i) => (i === 3 ? focused : idle) });
+    // ("Zoom" is the last one here; with every mode, "Stretch" comes after it.)
+    const root = PlayerSettingsView({ i18n: en, page: page({ ...START, picture: 'zoom' }, ['fit', 'zoom']), item: (i) => (i === 3 ? focused : idle) });
     expect(steps(root, 'player-settings-picture-value')).toEqual(['back', 'on is-end']);
   });
 

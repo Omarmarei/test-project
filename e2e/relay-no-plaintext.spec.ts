@@ -245,7 +245,7 @@ for (const { locale, tag, via } of [
         for (const { side, sent, data } of wire.frames) expect(leaks(data, needles), `a frame the ${side} ${sent ? 'sent' : 'got'}`).toEqual([]);
 
         // A socket's line is logged when it ends: the phone's has (its page closed), the TV's is still open.
-        await expect.poll(() => relayRecord(began)).toContain(`/v1/rooms/${room}/phone?key=`);
+        await expect.poll(() => relayRecord(began), { timeout: 30_000 }).toContain(`/v1/rooms/${room}/phone?key=`);
         const record = await relayRecord(began);
         expect(leaks(record, needles), "the relay's logs and traces").toEqual([]);
         const log = existsSync(REMOTE_RELAY_LOG) ? readFileSync(REMOTE_RELAY_LOG).subarray(logFrom).toString('utf8') : '';

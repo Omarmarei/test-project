@@ -410,12 +410,12 @@ for (const { locale, tag, via, n } of [
         for (const { side, url } of wire.urls) expect(leaks(url, needles), `the ${side}'s socket`).toEqual([]);
         for (const { side, sent, data } of wire.frames) expect(leaks(data, needles), `a frame the ${side} ${sent ? 'sent' : 'got'}`).toEqual([]);
 
-        // A socket's line is logged when it ends: the phone's have (its page closed).
+        // A socket's line is logged when it ends: the phone's have (its page closed). (The local store can be seconds behind with many rooms open.)
         const phoneRooms = wire.urls.filter((u) => u.side === 'phone').flatMap((u) => roomOf(u.url) ?? []);
         await expect.poll(async () => {
           const now = await relayRecord(began);
           return phoneRooms.filter((room) => !now.includes(`/v1/rooms/${room}/phone?key=`));
-        }).toEqual([]);
+        }, { timeout: 30_000 }).toEqual([]);
         const log = await relayRecord(began);
         expect(log).toMatch(/\/v1\/doors\/[A-Za-z0-9_-]+\/knock/);
         expect(leaks(log, needles), "the relay's logs and traces").toEqual([]);
