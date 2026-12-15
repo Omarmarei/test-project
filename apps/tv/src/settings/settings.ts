@@ -1,5 +1,7 @@
 import { EDIT_SCREENS } from './channel-edit';
 import { ChannelEditOver } from './ChannelEditPage';
+export type { StartPinCheck } from './PinCheckStart';
+export { openPinCheck } from './PinCheckStart';
 import { SettingsScreen } from './SettingsScreen';
 import type { Settings, SettingsOptions } from './settings-state';
 import { SETTINGS_SCREENS, createSettings } from './settings-state';

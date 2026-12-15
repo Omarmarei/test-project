@@ -379,7 +379,7 @@ export function LoginFormView({ i18n, form, source, field, action }: { i18n: App
   );
 }
 
-function LoginDialog({ i18n, binding, form, source }: { i18n: AppI18n; binding: FocusBinding; form: LoginForm; source: LoginSource }) {
+export function LoginDialog({ i18n, binding, form, source }: { i18n: AppI18n; binding: FocusBinding; form: LoginForm; source: LoginSource }) {
   const fields = useZone(binding, binding.nav.top, 'fields');
   const actions = useZone(binding, binding.nav.top, 'actions');
   return <LoginFormView i18n={i18n} form={form} source={source} field={(i) => fields.item(i)} action={(i) => actions.item(i)} />;

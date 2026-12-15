@@ -3,7 +3,7 @@ import { computed, signal } from '@preact/signals';
 import type { ContentKind } from '@lablo/core';
 import type { CategoryInfo, KidsAllow, LoadedProfile, LockRef, ProfileEdit, Viewer, ViewerChange, ViewerKind } from '@lablo/data';
 // (startup.js's own copy of the reader: the build's `LAZY_COPIES`.)
-import { MAIN_VIEWER, MAX_VIEWERS, VIEWER_COLOURS, parentalOf, viewersOf } from '@lablo/data/viewers';
+import { MAIN_VIEWER, MAX_VIEWERS, VIEWER_COLOURS, asksAtStart, parentalOf, viewersOf } from '@lablo/data/viewers';
 import type { Intent, Platform } from '@lablo/platform-api';
 import type { EditorBinding, Navigator, Screen, TextEditorOptions, ZoneSpec } from '@lablo/ui';
 import { SCREEN, bindEditor, createTextEditor, fits } from '@lablo/ui';
@@ -108,6 +108,8 @@ export interface ViewersOptions {
   /** Starts the app again on the plain address (main's `startAgain`). */
   readonly restart: () => void;
   readonly pad: ViewersPad;
+  /** A viewer changed (step 96u2): the header's circle reads the one watching again. */
+  readonly changed?: () => void;
   /** Finds the name's input (tests); default `document.getElementById`. */
   readonly find?: TextEditorOptions['find'];
   /** The wall clock (epoch ms), for the editor's click pairing. */
@@ -139,6 +141,8 @@ export interface ViewersPage {
   readonly editor: EditorBinding;
   /** The last change was refused or failed. */
   readonly failed: ReadonlySignal<boolean>;
+  /** Adults' starts ask the PIN (step 96u, `asksAtStart`), as last read: the page says so. */
+  readonly asks: ReadonlySignal<boolean>;
   /** Calls in flight: 0 means settled (e2e). */
   readonly pending: ReadonlySignal<number>;
   setText(value: string): void;
@@ -216,6 +220,7 @@ export function createViewersPage(options: ViewersOptions): ViewersPage {
   const text = signal('');
   const failed = signal(false);
   const pending = signal(0);
+  const asks = signal(false);
   const allowScreen = signal<Screen | null>(null);
   const allowStatus = signal<ViewersStatus>('loading');
   const groups = signal<readonly AllowGroup[]>([]);
@@ -251,6 +256,7 @@ export function createViewersPage(options: ViewersOptions): ViewersPage {
         const doc = profile === null ? null : profile.doc;
         const list = viewersOf(doc);
         pin = parentalOf(doc).pin !== null;
+        asks.value = asksAtStart(doc);
         viewers.value = list;
         watching.value = id;
         status.value = 'ready';
@@ -295,6 +301,7 @@ export function createViewersPage(options: ViewersOptions): ViewersPage {
     failed.value = false;
     track(engine.editProfile({ kind: 'viewer', change })).then(
       (ok) => {
+        if (ok) options.changed?.();
         if (mine !== opening) return;
         failed.value = !ok;
         read(mine);
@@ -501,6 +508,7 @@ export function createViewersPage(options: ViewersOptions): ViewersPage {
     editor,
     failed,
     pending,
+    asks,
     setText(value: string): void {
       text.value = value;
     },

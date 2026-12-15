@@ -1,3 +1,6 @@
+import type { LoadedProfile } from '@lablo/data';
+import type { ViewerAnswer } from '@lablo/data/client';
+import { parentalOf } from '@lablo/data/client';
 import type { SchedulerTimers } from '../data/refresh-scheduler';
 import type { StartupFile, ViewersFile } from '../startup/startup';
 import type { ViewersOptions } from '../startup/viewers-page';
@@ -15,6 +18,40 @@ import { createLazyFile } from './lazy-file';
  */
 export function loadStartup(): Promise<StartupFile> {
   return import('../startup/startup').then((file) => file.openStartup());
+}
+
+/** What a start without the picker needs from the data engine (a `DataEngine` fits; tests pass a fake). */
+export interface UnaskedEngine {
+  setViewer(id: string): Promise<ViewerAnswer>;
+  profile(): Promise<LoadedProfile | null>;
+}
+
+/**
+ * The profile a start goes on with when startup.js didn't load, so "Who's watching?" can't ask:
+ * `profile`, the stored viewer's view; where an adult's start needs the PIN (RELAY step 96u:
+ * a PIN, its switch on, a kids viewer), the first kids viewer's instead, never an adult's. Main
+ * reads the viewers raw: the worker's `no-viewer` says one isn't a viewer. Rejects when the
+ * worker fails there; with nothing to guard it is asked nothing.
+ */
+export function startUnasked(engine: UnaskedEngine, profile: LoadedProfile): Promise<LoadedProfile> {
+  const { pin, adults } = parentalOf(profile.doc);
+  const viewers = (profile.doc as { viewers?: unknown }).viewers;
+  if (profile.kids === true || pin === null || !adults || !Array.isArray(viewers)) return Promise.resolve(profile);
+  const from = (at: number): Promise<LoadedProfile> => {
+    for (let i = at; i < viewers.length; i += 1) {
+      const viewer = viewers[i] as { id?: unknown; kind?: unknown } | null;
+      if (typeof viewer !== 'object' || viewer === null || viewer.kind !== 'kids') continue;
+      return engine.setViewer(viewer.id as string).then((answer) => {
+        if (answer.result !== 'ok') return from(i + 1);
+        return engine.profile().then((read) => {
+          if (read === null || read.kids !== true) throw new Error("The kids profile's view could not be read");
+          return read;
+        });
+      });
+    }
+    return Promise.resolve(profile);
+  };
+  return from(0);
 }
 
 /** The loading screen's id while startup.js loads for Settings › "Viewers" (licence.js's is `LICENCE_LOADING`). */

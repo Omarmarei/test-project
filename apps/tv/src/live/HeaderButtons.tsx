@@ -1,8 +1,11 @@
+import type { ReadonlySignal } from '@preact/signals';
 import type { ZoneView } from '@lablo/ui';
 import { Button } from '@lablo/ui';
 import type { AppI18n } from '../i18n';
 import { SEARCH_ICON } from '../search/icon';
 import { HEADER_GUIDE, HEADER_HOME, HEADER_MOVIES, HEADER_SEARCH, HEADER_SERIES, HEADER_SETTINGS, whoAt } from './live-state';
+import type { ViewerBadge } from './viewer-badge';
+import { viewerMark } from './viewer-badge';
 
 /** The header's "Settings" (step 28b1): a gear, ours, drawn in the text's colour. */
 const SETTINGS_ICON = (
@@ -14,12 +17,21 @@ const SETTINGS_ICON = (
   </svg>
 );
 
-/** The header's "Who's watching?" (step 81c3): a person, ours, drawn in the text's colour. */
+/** The header's "Who's watching?" (step 81c3) until the viewer watching is known: a person, ours, drawn in the text's colour. */
 const VIEWER_ICON = (
   <svg viewBox="0 0 24 24" aria-hidden="true">
     <path d="M12 2.5a4.75 4.75 0 1 0 0 9.5 4.75 4.75 0 1 0 0-9.5zM2.5 21.5c0-5 4.25-8 9.5-8s9.5 3 9.5 8z" />
   </svg>
 );
+
+/** The viewer watching (step 96u2), as the picker's tile draws it: the circle in its colour, its mark in it. */
+function viewerIcon(i18n: AppI18n, viewer: ViewerBadge) {
+  return (
+    <span class="live__viewer" style={{ background: `var(--color-viewer-${viewer.colour})` }} data-testid="header-viewer" data-viewer-colour={viewer.colour}>
+      {viewerMark(viewer.name, i18n.number(viewer.place))}
+    </span>
+  );
+}
 
 interface Props {
   readonly i18n: AppI18n;
@@ -29,6 +41,8 @@ interface Props {
   readonly kids: boolean;
   /** The TV has more than one viewer (step 81c3): "Who's watching?" last. */
   readonly viewerSwitch: boolean;
+  /** The viewer watching (step 96u2): its circle on "Who's watching?"; a person while there is none. */
+  readonly viewer?: ReadonlySignal<ViewerBadge | null>;
   /** Whose header: on Home (step 96p1) "Live TV" sits where the live screen has "Home". */
   readonly on: 'live' | 'home';
 }
@@ -41,8 +55,9 @@ interface Props {
  * viewer's header has no "Settings", six buttons at the seven's spacing ("One channel" in Arabic
  * with Larger text needs it on the live screen).
  */
-export function HeaderButtons({ i18n, zone, kids, viewerSwitch, on }: Props) {
+export function HeaderButtons({ i18n, zone, kids, viewerSwitch, viewer, on }: Props) {
   const { t } = i18n;
+  const watching = viewer === undefined ? null : viewer.value;
   return (
     <div class={viewerSwitch ? 'live__end live__end--seven' : 'live__end'}>
       <Button label={t('guide.open')} colourKey="green" {...zone.item(HEADER_GUIDE)} testId={`${on}-guide`} />
@@ -55,7 +70,7 @@ export function HeaderButtons({ i18n, zone, kids, viewerSwitch, on }: Props) {
       )}
       <Button label={t('search.open')} icon={SEARCH_ICON} iconOnly colourKey="blue" {...zone.item(HEADER_SEARCH)} testId={`${on}-search`} />
       {!kids && <Button label={t('settings.open')} icon={SETTINGS_ICON} iconOnly {...zone.item(HEADER_SETTINGS)} testId={`${on}-settings`} />}
-      {viewerSwitch && <Button label={t('viewers.switch')} icon={VIEWER_ICON} iconOnly {...zone.item(whoAt(kids))} testId={`${on}-who`} />}
+      {viewerSwitch && <Button label={t('viewers.switch')} icon={watching === null ? VIEWER_ICON : viewerIcon(i18n, watching)} iconOnly {...zone.item(whoAt(kids))} testId={`${on}-who`} />}
     </div>
   );
 }

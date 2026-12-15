@@ -25,6 +25,8 @@ import { misfits } from './text-fit';
  * "Welcome back" again), the picker asks with the focus on the viewer stored, and Zed picked
  * starts with Zed's favourites; Settings' last row "Who's watching?" starts again too, and Back on
  * the picker keeps Zed; with "Larger text" the header and the row keep every word in its box.
+ * The button, on the live screen and on Home, is the circle of the viewer watching as the picker
+ * drew it (step 96u2): the main one's, then Zed's.
  * Parental's start again after a restore (Back on the pad that asks when the app comes back) goes
  * to the plain address too: no "Welcome back" again.
  */
@@ -112,6 +114,15 @@ function headerWidth(page: Page): Promise<number> {
   return page.locator('.live__end').evaluate((end) => end.getBoundingClientRect().width);
 }
 
+/** A viewer's circle as drawn: its mark, its colours and its size. */
+function circle(page: Page, within: string): Promise<{ mark: string; background: string; colour: string; round: boolean }> {
+  return page.locator(within).evaluate((el) => {
+    const style = getComputedStyle(el);
+    const box = el.getBoundingClientRect();
+    return { mark: el.textContent ?? '', background: style.backgroundColor, colour: style.color, round: box.width === box.height && style.borderTopLeftRadius === '50%' };
+  });
+}
+
 async function onLive(page: Page, remote: RemoteDriver): Promise<void> {
   await expect.poll(() => remote.focusPath(), { timeout: 20_000 }).toMatch(/^live\//);
   await settled(page.getByTestId('live'));
@@ -164,8 +175,11 @@ for (const { locale, tag } of [
       await expect(page.getByTestId('backup-start')).toHaveAttribute('data-screen', 'welcome');
       await remote.press('OK');
       await remote.expectFocus('who/viewers/0', 20_000);
+      const tile = await circle(page, '[data-testid=who-0] .who__circle');
       await remote.press('OK');
       await onLive(page, remote);
+      expect(tile.round).toBe(true);
+      await expect.poll(() => circle(page, '[data-testid=live-who] .live__viewer')).toEqual(tile);
       // (The viewer stored, the main one, ends the picker at once: nothing written.)
       expect(await storedViewer(page)).toBeNull();
       expect(await chips(page)).not.toContain(words['category.favourites']);
@@ -191,11 +205,23 @@ for (const { locale, tag } of [
       await remote.expectFocus('who/viewers/0', 20_000);
       await expect(page.getByTestId('backup-start')).toHaveCount(0);
       await remote.go(next, 'who/viewers/1');
+      const tile = await circle(page, '[data-testid=who-1] .who__circle');
       await remote.press('OK');
       await onLive(page, remote);
       expect(await storedViewer(page)).toBe('zed');
       expect(await chips(page)).toContain(words['category.favourites']);
       await expect(page.getByTestId('live-who')).toHaveCount(1);
+      expect(tile.mark).toBe('Z');
+      await expect.poll(() => circle(page, '[data-testid=live-who] .live__viewer')).toEqual(tile);
+      await page.screenshot({ path: path.join(SHOTS, `who-header-zed-${tag}.png`), animations: 'disabled' });
+      // Home's header has it too.
+      await remote.go('UP', 'live/header/0');
+      for (let i = 1; i <= 3; i += 1) await remote.go(next, `live/header/${i}`);
+      await remote.press('OK');
+      await expect.poll(() => remote.focusPath()).toMatch(/^home\//);
+      expect(await circle(page, '[data-testid=home-who] .live__viewer')).toEqual(tile);
+      await remote.go('BACK', 'live/header/3');
+      await remote.go('DOWN', 'live/channels/0');
     });
 
     await test.step('Settings has "Who’s watching?" under "Profiles", every word in its box: OK starts again, Back on the picker keeps Zed', async () => {

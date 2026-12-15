@@ -106,7 +106,7 @@ import {
   updateProfile,
   viewerCaps,
 } from './profile';
-import { MAIN_VIEWER, VIEWER_KEY, allowNewLists, applyViewerChange, asViewer, fromViewer, isViewerId, kidsAllowOf, viewersOf } from './viewers';
+import { MAIN_VIEWER, VIEWER_KEY, allowNewLists, applyViewerChange, asViewer, asksAtStart, fromViewer, isViewerId, kidsAllowOf, viewersOf } from './viewers';
 import type { ParentalState } from './parental';
 import { isPin, parentalOf } from './parental';
 import type { KidsLocks, LoadedCategories } from './lock-view';
@@ -413,8 +413,8 @@ export interface UnlockAnswer {
 
 /**
  * `setViewer`'s answer (step 81b2): `ok`, switched; `no-viewer`, the id is no viewer of the
- * profile. Leaving a kids viewer for an adult while a PIN is set: `pin`, none was given (no try
- * counted); `wrong` or `wait`, as `checkPin`'s.
+ * profile. An adult while a PIN is set, from a kids viewer or at a start (step 96u, `asksAtStart`):
+ * `pin`, none was given (no try counted); `wrong` or `wait`, as `checkPin`'s.
  */
 export interface ViewerAnswer {
   result: 'ok' | 'no-viewer' | 'pin' | 'wrong' | 'wait';
@@ -521,7 +521,7 @@ export class QueryService {
   /** The cached config's blocklist (step 30b2): read when first asked, again after `reloadConfig`. */
   private blocklist: Promise<Blocklist> | null = null;
   /** Parental control (step 38): the profile's part, and the edit number it was read at. */
-  private parental: ParentalState = { pin: null, adult: true, groups: [] };
+  private parental: ParentalState = { pin: null, adult: true, adults: true, groups: [] };
   private parentalFrom = 0;
   /** Whether this session is unlocked (a new worker starts locked). */
   private unlocked = false;
@@ -576,14 +576,14 @@ export class QueryService {
       profile: (): Promise<LoadedProfile | null> => this.profile(),
       editProfile: (edit: ProfileEdit): Promise<boolean> => this.editProfile(edit),
       viewer: (): Promise<string> => this.viewer(),
-      setViewer: (arg: { id: string; pin?: string }): Promise<ViewerAnswer> => this.setViewer(arg.id, arg.pin),
+      setViewer: (arg: { id: string; pin?: string; chosen?: boolean }): Promise<ViewerAnswer> => this.setViewer(arg.id, arg.pin, arg.chosen),
       blocked: (arg: { urls: string[] }): Promise<boolean[]> => this.blocked(arg.urls),
       reloadConfig: (): Promise<number> => this.reloadConfig(),
       unlock: (arg: { pin: string }): Promise<UnlockAnswer> => this.unlock(arg.pin),
       checkPin: (arg: { pin: string }): Promise<UnlockAnswer> => this.checkPin(arg.pin),
       relock: (): Promise<void> => this.relock(),
       lockState: (): Promise<LockState> => this.lockState(),
-      setPin: (arg: { pin: string }): Promise<boolean> => this.setPin(arg.pin),
+      setPin: (arg: { pin: string; proven?: boolean }): Promise<boolean> => this.setPin(arg.pin, arg.proven),
       fileMatches: (arg: { urls: string[] }): Promise<boolean> => this.fileMatches(arg.urls),
     };
   }
@@ -876,11 +876,15 @@ export class QueryService {
    * Keeps `pin` as the PIN (step 38): a new salt and its hash in the profile; a wait after wrong
    * PINs ends with it (step 38c: the old PIN or a login was just given). Resolves `false` for one
    * that isn't four digits, or when the profile can't be written (from a newer app version).
+   *
+   * From a kids viewer's session it is refused, as every edit of Settings is, unless `proven`: the
+   * start's "Forgot your PIN?" (step 96u3), where the stored viewer may be a kids one and the login
+   * check has just proved an adult. Only that check's match may say so.
    */
-  async setPin(pin: string): Promise<boolean> {
+  async setPin(pin: string, proven?: boolean): Promise<boolean> {
     if (!isPin(pin)) return false;
     const salt = toBase64Url((this.options.random ?? randomBytes)(16));
-    const ok = await this.editProfile({ kind: 'parental', change: { op: 'pin', salt, hash: pinHash(salt, pin) } });
+    const ok = await this.editProfile({ kind: 'parental', change: { op: 'pin', salt, hash: pinHash(salt, pin) } }, proven);
     if (ok) {
       this.wrongTries = 0;
       this.waitUntil = 0;
@@ -1399,9 +1403,16 @@ export class QueryService {
    * `profile()` and every edit after it are that viewer's, and so are the favourites search boosts
    * and, for a kids viewer, the locks (step 81b2: its allow-list; a switch to one locks the session
    * again). Leaving a kids viewer for an adult needs `pin` while a PIN is set (`checkPin`'s check,
-   * its wrong tries and wait shared); another kids viewer is free.
+   * its wrong tries and wait shared); a kids viewer is free.
+   *
+   * Each call is a start's (the picker), so with a kids viewer in the household every adult needs
+   * the PIN, the one already watching too (step 96u, `asksAtStart`); not when `chosen` says an
+   * adult's session has just started the app again by itself, nor while nothing on the TV can play
+   * (step 96u3, `playable`: the app installed again and its sources back without their logins),
+   * so a parent who forgot the PIN can give a login, then a new PIN. The viewer already watching is kept
+   * without a write: a TV with no storage left still starts.
    */
-  async setViewer(id: string, pin?: string): Promise<ViewerAnswer> {
+  async setViewer(id: string, pin?: string, chosen?: boolean): Promise<ViewerAnswer> {
     if (!isViewerId(id)) return { result: 'no-viewer', waitMs: 0 };
     const db = await this.db();
     const doc = await storedProfileDoc(db);
@@ -1410,12 +1421,13 @@ export class QueryService {
     if (to === undefined) return { result: 'no-viewer', waitMs: 0 };
     const current = await this.storedViewer();
     const from = viewers.find((v) => v.id === current);
-    if (from !== undefined && from.kind === 'kids' && to.kind !== 'kids' && parentalOf(doc).pin !== null) {
+    if (to.kind !== 'kids' && ((from !== undefined && from.kind === 'kids' && parentalOf(doc).pin !== null) || (chosen !== true && asksAtStart(doc) && (await this.playable(db, doc))))) {
       if (pin === undefined) return { result: 'pin', waitMs: 0 };
       const answer = await this.checkPin(pin);
       // (`no-pin`: the PIN went since the read, so nothing holds the switch.)
       if (answer.result === 'wrong' || answer.result === 'wait') return { result: answer.result, waitMs: answer.waitMs };
     }
+    if (id === current) return { result: 'ok', waitMs: 0 };
     // (The number and the viewer change together: an edit that started earlier, for the viewer
     // before, has a lower number, so its favourites never replace this viewer's.)
     const seq = ++this.offsetSeq;
@@ -1436,6 +1448,13 @@ export class QueryService {
     return { result: 'ok', waitMs: 0 };
   }
 
+  /** Whether a source of `doc` could play (step 96u3): it has its login or its link (a phone's file has neither), or a catalog is stored. */
+  private async playable(db: IDBDatabase, doc: unknown): Promise<boolean> {
+    const { sources } = doc as { sources?: unknown };
+    if (Array.isArray(sources) && (sources as { account?: unknown; url?: unknown }[]).some((s) => (s.account ?? s.url ?? null) !== null)) return true;
+    return (await getSources(db)).some((meta) => meta.gen > 0);
+  }
+
   /**
    * Applies `edit` to the profile in one read-modify-write transaction, creating the profile when
    * there is none (onboarding's first answer does). Resolves `false` when nothing changed, or when
@@ -1446,9 +1465,10 @@ export class QueryService {
    * The edit is the viewer watching's (step 81b1): applied to its view (`asViewer`), within its
    * caps (`viewerCaps`: viewers 2 to 5 keep less), and put back (`fromViewer`). A viewer gone since
    * it was chosen edits the main viewer's. A `viewer` edit (step 81d1: the viewers themselves)
-   * applies to the document as stored (`applyViewerChange`, with the viewer watching).
+   * applies to the document as stored (`applyViewerChange`, with the viewer watching). `proven`:
+   * `setPin`'s, never an RPC caller's own.
    */
-  async editProfile(edit: ProfileEdit): Promise<boolean> {
+  async editProfile(edit: ProfileEdit, proven?: boolean): Promise<boolean> {
     const db = await this.db();
     const viewer = await this.storedViewer();
     /** The view as written: the viewer's own fields its, the rest shared. */
@@ -1462,7 +1482,7 @@ export class QueryService {
       (doc) => {
         // A kids viewer edits only what is its own (step 81e1): Settings, the locks and the viewers are an adult's.
         const allow = kidsAllowOf(doc, viewer);
-        if (allow !== null && KIDS_EDITS.indexOf(edit.kind) === -1) return null;
+        if (allow !== null && proven !== true && KIDS_EDITS.indexOf(edit.kind) === -1) return null;
         // A change to the viewers themselves (step 81d1) is the stored document's, never a view's.
         if (edit.kind === 'viewer') {
           const viewers = applyViewerChange(doc, edit.change, viewer);

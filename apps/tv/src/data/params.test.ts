@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { plainUrl, readApiBase, readChecks, readDebugParams, readNeverOnline, readParams, readRestored, readScreen, restartUrl } from './params';
+import { chosenUrl, plainUrl, readApiBase, readChecks, readChosen, readDebugParams, readNeverOnline, readParams, readRestored, readScreen, restartUrl } from './params';
 
 const MOCK = 'http://127.0.0.1:8080/get.php?username=u&password=p&type=m3u_plus';
 
@@ -198,6 +198,21 @@ describe('the plain start again (RELAY step 81c3)', () => {
     expect(plainUrl('http://h/?restored=1&source=http://p/a.m3u')).toBe('http://h/?source=http://p/a.m3u');
     expect(readRestored(new URL(plainUrl('http://h/?restored=1&api=x')).search)).toBe(false);
     expect(plainUrl(restartUrl('http://h/?api=x&source=http://p/a.m3u'))).toBe('http://h/?api=x&source=http://p/a.m3u');
+  });
+
+  it("marks a start an adult's session made itself, for that start only (step 96u)", () => {
+    expect(chosenUrl('file:///opt/app/index.html')).toBe('file:///opt/app/index.html?chosen=1');
+    expect(chosenUrl('http://h/?restored=1&api=x#top')).toBe('http://h/?chosen=1&api=x');
+    expect(chosenUrl('http://h/?api=x&source=http://p/a.m3u?chosen=1')).toBe('http://h/?chosen=1&api=x&source=http://p/a.m3u?chosen=1');
+    expect(plainUrl('http://h/?chosen=1')).toBe('http://h/');
+    expect(plainUrl('http://h/?chosen&api=x&chosen=1')).toBe('http://h/?api=x');
+    expect(plainUrl('http://h/?chosenx=1&xchosen=1')).toBe('http://h/?chosenx=1&xchosen=1');
+    expect(restartUrl('http://h/?chosen=1&api=x')).toBe('http://h/?restored=1&api=x');
+    expect(readChosen('?chosen=1&api=x')).toBe(true);
+    expect(readChosen('?api=x&chosen=1')).toBe(true);
+    // A restore an adult asked for: Settings' "Restore it", or a backup code.
+    expect(readChosen('?restored=1')).toBe(true);
+    for (const search of ['', '?chosen=0', '?chosen', '?xchosen=1', '?source=http://p/a.m3u?chosen=1', '?source=http://p/a.m3u?u=1&chosen=1']) expect(readChosen(search), search).toBe(false);
   });
 
   it('reads the mark, and only its own value', () => {

@@ -5,7 +5,7 @@ import { appI18n } from '../i18n';
 import { EN_VIEWERS } from '../i18n/en-viewers';
 import { addEnglish } from '../i18n/loaded';
 import type { AllowRow } from './viewers-page';
-import { AllowItem, AllowView, allowLine } from './ViewersPage';
+import { AllowItem, AllowView, ViewersView, allowLine, viewersIntro } from './ViewersPage';
 
 /**
  * A kids viewer's allow-list as drawn (RELAY step 81d2b), hook-free: each row's name, state and
@@ -41,6 +41,19 @@ const en = appI18n('en-US', { isolate: false });
 const idle: ItemBinding = { state: 'idle', onHover: () => undefined, onPress: () => undefined };
 const focused: ItemBinding = { state: 'focused', onHover: () => undefined, onPress: () => undefined };
 const group = (kind: 'live' | 'movie' | 'series', name: string, source = ''): AllowRow => ({ type: 'group', group: { src: 's1', kind, name }, source });
+
+describe("Profiles' line under the header", () => {
+  it("says that adults' starts ask the PIN and where that turns off (step 96u2), behind a failure and a full TV", () => {
+    const asks = 'Adult profiles ask the PIN at each start. You can turn that off in Parental control.';
+    const plain = 'Each profile has its own favourites, lists and where they stopped. Press OK on one to change it.';
+    expect(viewersIntro(en, 'ready', 2, false, true)).toBe(asks);
+    expect(viewersIntro(en, 'ready', 2, false, false)).toBe(plain);
+    expect(viewersIntro(en, 'ready', 5, false, true)).toBe('A TV keeps up to 5 profiles.');
+    expect(viewersIntro(en, 'ready', 2, true, true)).toBe("That change wasn't saved. Try again.");
+    const drawn = (on?: boolean): string => textOf(byTestId(ViewersView({ i18n: en, status: 'ready', count: 2, failed: false, asks: on, list: null, dialog: null }), 'viewers-intro')[0]);
+    expect([drawn(true), drawn(false), drawn()]).toEqual([asks, plain, plain]);
+  });
+});
 
 describe("a kids viewer's allow-list as drawn (step 81d2b)", () => {
   it("says under each row whether it is the viewer's list, or a group's kind and its source with two or more", () => {

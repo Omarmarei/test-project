@@ -40,7 +40,8 @@
  * - `recent`: `c:<key>` a channel played last.
  * - `settings`: `w:<text in lower case>` a followed text; the registers `prayer`, `hijri` and
  *   `prayerOff`.
- * - `parental`: `g:<sid>:<kind>:<name>` a group locked or opened; the registers `pin` and `adult`.
+ * - `parental`: `g:<sid>:<kind>:<name>` a group locked or opened; the registers `pin`, `adult` and
+ *   `adults` (step 96u).
  * - `viewers` (`sync-viewers.ts`, step 81g4): `v:<vid>` viewer 2 to 5; the registers `main` and
  *   `order`.
  *
@@ -924,11 +925,11 @@ function parentalValues(profile: ProfileDoc, ids: SyncIds): SectionValues {
     const sid = own(ids.sources, group.src);
     if (sid !== undefined) put(items, 'g:' + sid + ':' + group.kind + ':' + group.name, { locked: group.locked });
   }
-  return { items, registers: { pin: state.pin, adult: state.adult } };
+  return { items, registers: { pin: state.pin, adult: state.adult, adults: state.adults } };
 }
 
 /**
- * The household's PIN, "Lock adult groups" and group choices (this TV's order, then new ones
+ * The household's PIN, its two switches and group choices (this TV's order, then new ones
  * oldest first), with this TV's choices it can't send kept in their places.
  */
 function applyParental(profile: ProfileDoc, doc: SyncDoc, ids: SyncIds): ProfileDoc {
@@ -957,9 +958,10 @@ function applyParental(profile: ProfileDoc, doc: SyncDoc, ids: SyncIds): Profile
     out.hash = pin.hash;
   }
   if (own(doc.registers, 'adult')?.value === false) out.adult = false;
+  if (own(doc.registers, 'adults')?.value === false) out.adults = false;
   if (groups.length > 0) out.groups = groups;
   const next: ProfileDoc = { ...profile };
-  if (out.salt !== undefined || out.adult !== undefined || out.groups !== undefined) next.parental = out;
+  if (Object.keys(out).length > 0) next.parental = out;
   else delete next.parental;
   return next;
 }

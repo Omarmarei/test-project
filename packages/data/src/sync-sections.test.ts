@@ -806,12 +806,23 @@ describe('parental', () => {
     },
   });
 
-  it("sends each group choice in household ids, and the PIN and \"Lock adult groups\" as registers", () => {
+  it('sends each group choice in household ids, and the PIN and the two switches as registers', () => {
     expect(sectionValues(start, 'parental', IDS)).toEqual({
       items: { [`g:${SA}:live:Adults`]: { locked: false }, [`g:${SB}:series:A:b`]: { locked: true } },
-      registers: { pin: { salt: 'salt1', hash: 'hash1' }, adult: false },
+      registers: { pin: { salt: 'salt1', hash: 'hash1' }, adult: false, adults: true },
     });
-    expect(sectionValues(profile(), 'parental', IDS)).toEqual({ items: {}, registers: { pin: null, adult: true } });
+    expect(sectionValues(profile(), 'parental', IDS)).toEqual({ items: {}, registers: { pin: null, adult: true, adults: true } });
+  });
+
+  it('carries "Ask the PIN for adult profiles" both ways (step 96u)', () => {
+    const off = profile({ parental: { adults: false } });
+    expect(sectionValues(off, 'parental', IDS).registers).toEqual({ pin: null, adult: true, adults: false });
+    const apply = (to: ProfileDoc, registers: Record<string, unknown>): ProfileDoc => applySection(to, 'parental', docOf('parental', { items: {}, registers }), IDS).profile;
+    expect(apply(profile(), { adults: false }).parental).toEqual({ adults: false });
+    expect('parental' in apply(off, { adults: true })).toBe(false);
+    // A household from before it has none: on.
+    expect('parental' in apply(off, { pin: null, adult: true })).toBe(false);
+    expect(apply(profile(), { pin: { salt: 's', hash: 'h' }, adult: false, adults: 'no' }).parental).toEqual({ salt: 's', hash: 'h', adult: false });
   });
 
   it('gives back the same profile from its own values', () => {

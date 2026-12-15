@@ -19,6 +19,7 @@ import type { SearchFrom } from '../search/search-state';
 import { storedSources } from '../onboarding/engine-loader';
 import type { ChunkRef, ItemAddress, ListPart } from './channel-index';
 import { ChannelIndex, chunkId, storedOffset } from './channel-index';
+import type { ViewerBadge } from './viewer-badge';
 
 /**
  * The live browse screen (RELAY step 14a, PLAN 4.5): a category rail at the inline start and a
@@ -297,6 +298,8 @@ export interface LiveOptions {
   readonly openHome?: () => void;
   /** OK on the header's "Who's watching?" (step 81c3): main starts the app again, and the start asks. Without it the header has no such button. */
   readonly switchViewer?: () => void;
+  /** The viewer watching (step 96u2), drawn on that button. */
+  readonly viewer?: ReadonlySignal<ViewerBadge | null>;
   /** A kids viewer watches (step 81e2): the header has no "Settings". */
   readonly kids?: boolean;
   /** OK on the rail's last entry (step 38b): "Locked groups" or "Lock again". */
@@ -371,6 +374,8 @@ export interface Live {
   readonly exitRequested: ReadonlySignal<boolean>;
   /** Whether the header has its "Who's watching?" button (step 81c3: `switchViewer` given). */
   readonly viewerSwitch: boolean;
+  /** The viewer watching, drawn on it (step 96u2). */
+  readonly viewer: ReadonlySignal<ViewerBadge | null> | undefined;
   /** Whether a kids viewer watches (step 81e2): the header has no "Settings". */
   readonly kids: boolean;
   /** Row `index` of the list on show, or `null` while its chunk loads. */
@@ -1902,6 +1907,7 @@ export function createLive(options: LiveOptions): Live {
     selected,
     exitRequested,
     viewerSwitch,
+    viewer: options.viewer,
     kids,
     list,
     row: rowAt,

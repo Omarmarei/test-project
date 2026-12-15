@@ -69,6 +69,20 @@
   line-height: var(--line-height-label);
 }
 
+/* "Forgot your PIN?" (RELAY step 96u3) under the tiles, then "PIN changed.". */
+.who__forgot {
+  display: flex;
+  justify-content: center;
+  margin-top: var(--space-8);
+}
+
+.who__changed {
+  margin-top: var(--space-5);
+  color: var(--color-text-muted);
+  font-size: var(--font-size-body);
+  line-height: var(--line-height-body);
+}
+
 .who__tile--c0 .who__circle {
   background: var(--color-viewer-0);
 }

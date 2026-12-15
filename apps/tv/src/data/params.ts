@@ -140,6 +140,21 @@ export function readRestored(search: string): boolean {
   return readParam(headOf(search), 'restored') === '1';
 }
 
+/** The mark in the address of a start an adult's session made by itself (RELAY step 96u). */
+const CHOSEN = 'chosen=1';
+/** The marks an address carries to one start only. */
+const MARKS = ['restored', 'chosen'];
+
+/**
+ * A start an adult's session made by itself (RELAY step 96u): Settings › "Profiles" when the TV
+ * went from one profile to several (`?chosen=1`), or a restore (`?restored=1`: Settings' "Restore
+ * it", or a backup code typed). "Who's watching?" then asks no PIN for an adult, this once:
+ * every other start again goes to the plain address, without the mark.
+ */
+export function readChosen(search: string): boolean {
+  return readRestored(search) || readParam(headOf(search), 'chosen') === '1';
+}
+
 /**
  * The never-online count (RELAY step 78x2): the build's `__NEVER_ONLINE_LOCK__`, or on the desktop
  * dev app (`devApp`) `?never-online=1`, so an e2e test can run it. A TV build ignores the address.
@@ -150,9 +165,10 @@ export function readNeverOnline(search: string, built: boolean, devApp: boolean)
 
 /**
  * The address a plain start again goes to (RELAY step 81c3: a viewer switch, parental's restart):
- * this one without a fragment and without any `restored` before a `source` (whose value runs to
- * the end of the address and is the source's own), so a start after a restore doesn't show
- * "Welcome back" again. Empty pairs go too; the others stay as they are, in order.
+ * this one without a fragment and without any `restored` or `chosen` before a `source` (whose
+ * value runs to the end of the address and is the source's own), so a start after a restore
+ * doesn't show "Welcome back" again, and "Who's watching?" asks the PIN again (step 96u). Empty
+ * pairs go too; the others stay as they are, in order.
  */
 export function plainUrl(href: string): string {
   const hash = href.indexOf('#');
@@ -164,19 +180,26 @@ export function plainUrl(href: string): string {
   const kept = head
     .slice(1)
     .split('&')
-    .filter((pair) => pair !== '' && pair !== 'restored' && pair.slice(0, 9) !== 'restored=');
+    .filter((pair) => pair !== '' && MARKS.indexOf(pair.split('=')[0]!) === -1);
   // The source's pair: after the `?` or `&` before it.
   const source = search.slice(head.length + 1);
   if (source !== '') kept.push(source);
   return kept.length === 0 ? base.slice(0, q) : `${base.slice(0, q)}?${kept.join('&')}`;
 }
 
-/**
- * The address the app starts again on after "Restore it": the plain one (`plainUrl`) with
- * `restored=1` first in its query, before a `source`.
- */
-export function restartUrl(href: string): string {
+/** The plain address (`plainUrl`) with `mark` first in its query, before a `source`. */
+function marked(href: string, mark: string): string {
   const plain = plainUrl(href);
   const q = plain.indexOf('?');
-  return q === -1 ? `${plain}?${RESTORED}` : `${plain.slice(0, q)}?${RESTORED}&${plain.slice(q + 1)}`;
+  return q === -1 ? `${plain}?${mark}` : `${plain.slice(0, q)}?${mark}&${plain.slice(q + 1)}`;
+}
+
+/** The address the app starts again on after "Restore it": the plain one with `restored=1`. */
+export function restartUrl(href: string): string {
+  return marked(href, RESTORED);
+}
+
+/** The address an adult's session starts the app again on by itself (`readChosen`): the plain one with `chosen=1`. */
+export function chosenUrl(href: string): string {
+  return marked(href, CHOSEN);
 }

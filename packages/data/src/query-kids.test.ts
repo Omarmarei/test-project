@@ -9,12 +9,14 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { CatalogItem, ContentKind } from '@lablo/core';
 import type { ChannelChange } from './channel-changes';
 import type { FavouriteList } from './favourite-lists';
-import { openDatabase } from './idb';
+import { newSourceMeta } from './catalog-store';
+import { openDatabase, transact } from './idb';
 import type { LockRef, ParentalChange } from './parental';
 import type { ProfileDoc, ProfileEdit } from './profile';
 import { emptyProfile, saveProfile, storedProfileDoc } from './profile';
 import type { ItemRef } from './query-service';
 import { QueryService, UNLOCK_TRIES, UNLOCK_WAIT_MS } from './query-service';
+import { STORE } from './schema';
 import { favItem, freshFactory, ingest, item } from './test-support';
 import type { ViewerData } from './viewers';
 
@@ -288,6 +290,95 @@ describe('QueryService: leaving a kids viewer (step 81b2)', () => {
     expect(await q.viewer()).toBe('main');
   });
 
+  it('asks the PIN for every adult at a start with a kids viewer in the household, the one watching too (step 96u)', async () => {
+    expect(await q.setPin(PIN)).toBe(true);
+    const ASKS = { result: 'pin', waitMs: 0 };
+    // The main viewer watched last: the same one again, and another adult.
+    expect(await q.setViewer('main')).toEqual(ASKS);
+    expect(await q.setViewer('grown')).toEqual(ASKS);
+    expect(await q.setViewer('main', '0000')).toEqual(WRONG);
+    expect(await q.viewer()).toBe('main');
+    expect(await q.setViewer('main', PIN)).toEqual(OK);
+    expect(await q.setViewer('grown', PIN)).toEqual(OK);
+    expect(await q.viewer()).toBe('grown');
+    // A kids viewer is free from an adult.
+    await as('kid');
+  });
+
+  it("asks nothing more at a start an adult's session made itself, but still holds a kids viewer (step 96u)", async () => {
+    expect(await q.setPin(PIN)).toBe(true);
+    expect(await q.handlers().setViewer({ id: 'grown', chosen: true })).toEqual(OK);
+    expect(await q.setViewer('main', undefined, true)).toEqual(OK);
+    expect(await q.setViewer('main', undefined, false)).toEqual({ result: 'pin', waitMs: 0 });
+    await as('kid');
+    expect(await q.setViewer('main', undefined, true)).toEqual({ result: 'pin', waitMs: 0 });
+  });
+
+  it('asks an adult only from a kids viewer with "Ask the PIN for adult profiles" off, or no kids viewer left (step 96u)', async () => {
+    expect(await q.setPin(PIN)).toBe(true);
+    expect(await parental({ op: 'adults', on: false })).toBe(true);
+    await as('grown');
+    await as('kid');
+    expect(await q.setViewer('grown')).toEqual({ result: 'pin', waitMs: 0 });
+    await as('main', PIN);
+    expect(await parental({ op: 'adults', on: true })).toBe(true);
+    expect(await q.setViewer('grown')).toEqual({ result: 'pin', waitMs: 0 });
+    for (const id of ['kid', 'kid2']) expect(await q.editProfile({ kind: 'viewer', change: { op: 'remove', id } })).toBe(true);
+    await as('grown');
+  });
+
+  it('keeps the viewer already watching without a write: a TV with no storage left still starts (step 96u)', async () => {
+    expect(await q.setPin(PIN)).toBe(true);
+    await as('kid');
+    const open = db.transaction.bind(db);
+    db.transaction = ((names: string | string[], mode?: IDBTransactionMode) => {
+      if (mode === 'readwrite') throw new DOMException('full', 'QuotaExceededError');
+      return open(names, mode);
+    }) as typeof db.transaction;
+    await as('kid');
+    await expect(q.setViewer('kid2')).rejects.toThrow('full');
+    expect(await q.viewer()).toBe('kid');
+  });
+
+  describe('while nothing on the TV can play (step 96u3)', () => {
+    const XTREAM = { id: 's1', type: 'xtream', name: 'Panel', account: null, base: 'http://panel.test', added: 1 } as const;
+    const LINK = { id: 's2', type: 'm3u', name: 'List', url: null, origin: 'http://list.test', added: 2 } as const;
+    const FILE = { id: 's3', type: 'm3u-file', name: 'File', added: 3 } as const;
+    const ASKS = { result: 'pin', waitMs: 0 };
+    /** A TV with the household, these sources and no catalog, `PIN` set. */
+    const bare = async (sources: ProfileDoc['sources']): Promise<void> => {
+      db.close();
+      db = await openDatabase(freshFactory());
+      await saveProfile(db, { ...household(), sources });
+      q = make();
+      expect(await q.setPin(PIN)).toBe(true);
+    };
+
+    it('starts an adult with no PIN when no source has its login and no catalog is stored, but never from a kids viewer', async () => {
+      await bare([XTREAM, LINK, FILE]);
+      await as('main');
+      await as('grown');
+      await as('kid');
+      expect(await q.setViewer('grown')).toEqual(ASKS);
+      await bare([]);
+      await as('main');
+      // A source whose first load never finished is no catalog.
+      await bare([XTREAM]);
+      await transact<void>(db, STORE.sources, 'readwrite', (tx) => void tx.objectStore(STORE.sources).put(newSourceMeta('s1')));
+      await as('main');
+    });
+
+    it('asks again once a source has its login or its link, or a catalog is stored', async () => {
+      await bare([LINK, { id: 's1', type: 'xtream', name: 'Panel', account: { base: 'http://panel.test', username: 'u', password: 'p' }, added: 1 }]);
+      expect(await q.setViewer('main')).toEqual(ASKS);
+      await bare([XTREAM, { id: 's2', type: 'm3u', name: 'List', url: 'http://list.test/a.m3u', added: 2 }]);
+      expect(await q.setViewer('main')).toEqual(ASKS);
+      await bare([FILE]);
+      await ingest(db, 's3', TW, { chunkSize: 2 });
+      expect(await q.setViewer('main')).toEqual(ASKS);
+    });
+  });
+
   it('is free with no PIN set', async () => {
     await as('kid');
     await as('main');
@@ -438,6 +529,30 @@ describe('QueryService: what a kids viewer may change (step 81e1)', () => {
     expect((await q.lockState()).pin).toBe(false);
     await as('grown');
     expect(await each(ADULTS)).toEqual(kinds(ADULTS, true));
+  });
+
+  it('keeps a new PIN once the login check proved an adult, and nothing else of Settings (step 96u3)', async () => {
+    expect(await q.setPin(PIN)).toBe(true);
+    await as('kid');
+    expect(await q.handlers().setPin({ pin: '9753' })).toBe(false);
+    expect(await q.handlers().setPin({ pin: '97x3', proven: true })).toBe(false);
+    // Wrong tries of the old one, and their wait, end with it.
+    for (let i = 1; i <= UNLOCK_TRIES; i += 1) await q.setViewer('main', '0000');
+    expect((await q.setViewer('main', PIN)).result).toBe('wait');
+    const before = (await storedProfileDoc(db)) as ProfileDoc;
+    expect(await q.handlers().setPin({ pin: '9753', proven: true })).toBe(true);
+    const after = (await storedProfileDoc(db)) as ProfileDoc;
+    expect(after.viewers).toEqual(before.viewers);
+    expect(after.sources).toEqual(before.sources);
+    // The kids viewer still watches, its other edits of Settings still refused.
+    expect(await q.viewer()).toBe('kid');
+    expect(await each(ADULTS)).toEqual(kinds(ADULTS, false));
+    expect((await q.lockState()).unlocked).toBe(false);
+    // (No handler lets an edit say it: `editProfile` takes the edit alone.)
+    const said = q.handlers().editProfile as (edit: unknown, proven: boolean) => Promise<boolean>;
+    expect(await said({ kind: 'parental', change: { op: 'adults', on: false } }, true)).toBe(false);
+    expect(await q.setViewer('main', PIN)).toEqual(WRONG);
+    await as('main', '9753');
   });
 
   it('makes its own edits: favourites, progress, the player, reminders, teams and notices', async () => {

@@ -24,7 +24,7 @@ import type { CityChoice } from './cities/city-picker';
 import type { LicenceLock } from './licence/licence-lock';
 import { createLicenceLock } from './licence/licence-lock';
 import type { DataEngine, SourceFacts } from './data/engine';
-import { plainUrl, readApiBase, readNeverOnline, readRestored, readScreen, restartUrl } from './data/params';
+import { chosenUrl, plainUrl, readApiBase, readChosen, readNeverOnline, readRestored, readScreen, restartUrl } from './data/params';
 import { createRefreshHold } from './data/refresh-hold';
 import type { RefreshScheduler } from './data/refresh-scheduler';
 import { createRefreshScheduler } from './data/refresh-scheduler';
@@ -42,11 +42,11 @@ import { createRemoteFileHost, remoteKeys, remoteLineup, remoteSearch } from './
 import { createHelperLink, linkedHelpers } from './lazy/helper-link';
 import type { SearchHost } from './lazy/search-file';
 import { createSearchHost } from './lazy/search-file';
-import { createViewersHost, loadStartup } from './lazy/startup-file';
+import { createViewersHost, loadStartup, startUnasked } from './lazy/startup-file';
 import { HelperMarkRoot, loadMarkOnConnect } from './lazy/helper-mark-root';
 import { serveHelpers } from './lazy/helper-serve';
 import { createLazyFile } from './lazy/lazy-file';
-import type { LoadedSettings } from './settings/settings';
+import type { LoadedSettings, StartPinCheck } from './settings/settings';
 import type { SettingsOptions } from './settings/settings-state';
 import { afterPaint } from './data/after-paint';
 import { mark } from './marks';
@@ -62,6 +62,7 @@ import { createGate, noticesShownOf, refusalFor } from './gate/gate-state';
 import { LiveApp } from './live/LiveApp';
 import type { FoundChannel, Live } from './live/live-state';
 import { createLive, previewBox } from './live/live-state';
+import { createViewerBadge } from './live/viewer-badge';
 import type { Guide } from './guide/guide-state';
 import { GUIDE_SCREEN, createGuide, guideFromPlayer } from './guide/guide-state';
 import { NOW_SCREEN } from './guide/now-menu';
@@ -679,6 +680,9 @@ function showLive(into: Element, language: Language | null, resume: LastChannel 
   // plain address, and the start asks. So no screen stays on the viewer before, and main reads nothing again.
   const plainStart = (): void => startAgain(plainUrl(location.href));
   const switchViewer = several ? plainStart : undefined;
+  // That button is the viewer watching's circle (step 96u2), read again when a profile changes here or by the sync.
+  const whoWatches = several ? createViewerBadge(dataEngine()) : undefined;
+  if (whoWatches !== undefined) afterPaint(whoWatches.read);
   const live = createLive({
     platform,
     engine: dataEngine(),
@@ -701,6 +705,7 @@ function showLive(into: Element, language: Language | null, resume: LastChannel 
     openRemote: () => openRemote(),
     openHome: () => home.open(),
     switchViewer,
+    viewer: whoWatches?.badge,
     kids,
     // The rail's "Locked groups" / "Lock again" (step 38b).
     lockEntry: () => lockEntry(),
@@ -880,6 +885,7 @@ function showLive(into: Element, language: Language | null, resume: LastChannel 
       search: () => search.open({ kind: 'live' }),
       settings: () => openSettings(),
       switchViewer,
+      viewer: whoWatches?.badge,
       kids,
     },
     more: kids ? undefined : more,
@@ -983,13 +989,14 @@ function showLive(into: Element, language: Language | null, resume: LastChannel 
   // remote.js (step 78a1): the phone remote, loaded the first time Settings' "Phone remote" or the live list's yellow key opens it;
   // its companion worker opens a room on the relay, and the QR leads the phone to the API's `/r`.
   // Settings › "Viewers" (step 81d1), in startup.js behind its own loading screen: its Back starts the app again when
-  // the TV went from one viewer to more, or back, so the header's button, Settings' row and the picker follow.
+  // the TV went from one viewer to more, or back, so the header's button, Settings' row and the picker follow
+  // (which asks the adult who was here no PIN, this once: step 96u).
   // The PIN pad below (Parental control's too): "Set as kids" asks a new PIN while none is set, "Set as adult" the PIN (step 81d2a);
   // the new PIN only after the login check below, as Parental's "Set a PIN" (step 81i).
   const pad = { ask: (done: () => void) => parental.ask(done), choose: (done: () => void) => parental.choose(done), check: (matched: () => void) => pinLoginCheck(matched) };
   // "Set as kids" makes a kids profile anyway: the TV's first PIN set there brings no kids tip (step 96i3).
   const viewersPad = { ask: pad.ask, choose: (done: () => void) => parental.choose(done, true), check: pad.check };
-  const viewersPage = createViewersHost({ nav: live.nav, engine: dataEngine(), platform, several, restart: plainStart, pad: viewersPad });
+  const viewersPage = createViewersHost({ nav: live.nav, engine: dataEngine(), platform, several, restart: () => startAgain(chosenUrl(location.href)), pad: viewersPad, changed: () => whoWatches?.read() });
   const remotePage = createRemoteFileHost({
     nav: live.nav,
     session: () => dataEngine().relay(),
@@ -1242,17 +1249,10 @@ function showLive(into: Element, language: Language | null, resume: LastChannel 
     viewerList: { open: () => viewersPage.open() },
   };
   // settings.js loads the first time Settings opens (or the guide's "Guide channel"): a loading screen meanwhile, Back cancels.
-  // Its English words are en-settings.js (step 82c1), asked at the same time and added before Settings paints,
-  // with the English "Help" and legal text (step 84e1; the other languages' come with their catalogs).
+  // Its English words come with it (`loadSettingsFile`), added before Settings paints.
   const settings = createLazyFile<LoadedSettings>({
     nav: live.nav,
-    load: () =>
-      Promise.all([import('./settings/settings'), import('./i18n/en-settings')]).then(([file, words]) => {
-        addEnglish(words.EN_SETTINGS);
-        HELP.en = words.englishHelp;
-        LEGAL.en = words.englishLegal;
-        return file.loadSettings(settingsOptions);
-      }),
+    load: () => loadSettingsFile().then((file) => file.loadSettings(settingsOptions)),
   });
   openSettings = () => settings.use((file) => file.settings.open());
   openConnection = () => settings.use((file) => file.settings.connection?.open());
@@ -1694,6 +1694,7 @@ function showLive(into: Element, language: Language | null, resume: LastChannel 
         told: (settings) => {
           sourceAdded();
           backup.changed();
+          whoWatches?.read();
           if (settings) {
             void dataEngine().profile().then((profile) => prayer.load(profile));
             void followReminders.run();
@@ -1917,14 +1918,37 @@ function backupStart(into: Element, options: BackupStartOptions, fallback: () =>
   }, fallback);
 }
 
+/** settings.js with its English words (en-settings.js, step 82c1), and the English "Help" and legal text (step 84e1; the other languages' come with their catalogs). */
+const loadSettingsFile = () =>
+  Promise.all([import('./settings/settings'), import('./i18n/en-settings')]).then(([file, words]) => {
+    addEnglish(words.EN_SETTINGS);
+    HELP.en = words.englishHelp;
+    LEGAL.en = words.englishLegal;
+    return file;
+  });
+
+/** "Forgot your PIN?" at "Who's watching?" (step 96u3): settings.js' login check on the picker's navigator. (Its pairing screen adds no source.) */
+const startPinCheck = (nav: Navigator): Promise<StartPinCheck> =>
+  loadSettingsFile().then((file) =>
+    file.openPinCheck({
+      nav,
+      engine: dataEngine(),
+      platform,
+      pairing: (on) => pairingOn(on, () => undefined, createEngineLoader({ engine: dataEngine(), tier: () => Promise.resolve('full'), languages: () => [] })),
+    }),
+  );
+
 /**
  * "Who's watching?" (step 81c2), from startup.js, then `go` with the profile it ends with: the
  * picked viewer's view, or `profile` (Back, a viewer gone, a failure, or the file not loaded).
+ * Where an adult needs the PIN (step 96u) `profile` is only ever a kids viewer's: with the file
+ * not loaded the start is the first kids viewer's (`startUnasked`), and while the worker fails
+ * there the picker is tried again, the spinner up.
  */
 function whoStart(into: Element, profile: LoadedProfile, go: (picked: LoadedProfile) => void): void {
   loadStartup().then(
     (file) => {
-      const who = file.createWho({ engine: dataEngine(), profile });
+      const who = file.createWho({ engine: dataEngine(), profile, chosen: readChosen(location.search), loadCheck: startPinCheck });
       showFocus(who.nav);
       render(<file.WhoApp platform={platform} who={who} />, into);
       void who.done.then((picked) => {
@@ -1932,7 +1956,7 @@ function whoStart(into: Element, profile: LoadedProfile, go: (picked: LoadedProf
         go(picked);
       });
     },
-    () => go(profile),
+    () => void startUnasked(dataEngine(), profile).then(go, () => setTimeout(() => whoStart(into, profile, go), 3_000)),
   );
 }
 

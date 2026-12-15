@@ -147,8 +147,11 @@ afterEach(() => {
 
 describe('the rows (RELAY step 38c1)', () => {
   it('are the three behind the PIN and "Forgot your PIN?" with one, "Set a PIN" without (step 38c2)', () => {
-    expect(parentalRows(true)).toEqual(['change', 'adult', 'groups', 'forgot']);
-    expect(parentalRows(false)).toEqual(['set']);
+    expect(parentalRows(true, false)).toEqual(['change', 'adult', 'groups', 'forgot']);
+    expect(parentalRows(false, false)).toEqual(['set']);
+    // With a kids profile: "Ask the PIN for adult profiles" too, only while there is a PIN (step 96u2).
+    expect(parentalRows(true, true)).toEqual(['change', 'adult', 'adults', 'groups', 'forgot']);
+    expect(parentalRows(false, true)).toEqual(['set']);
     expect(PARENTAL_SCREENS).toEqual([PARENTAL_SCREEN, LOCKED_SCREEN, PICK_SCREEN, CHECK_SCREEN, NONE_SCREEN]);
   });
 
@@ -270,6 +273,7 @@ describe('"Change the PIN" (RELAY step 38c1)', () => {
     t.pad.asks[0]!();
     await flush();
     expect(t.pad.chooses).toHaveLength(1);
+    expect(t.engine.edits).toEqual([]);
     expect(t.page.changedPin.value).toBe(false);
     t.pad.chooses[0]!();
     expect(t.page.changedPin.value).toBe(true);
@@ -277,6 +281,92 @@ describe('"Change the PIN" (RELAY step 38c1)', () => {
     await t.press('BACK');
     await t.open();
     expect(t.page.changedPin.value).toBe(false);
+  });
+});
+
+describe('"Ask the PIN for adult profiles" (RELAY step 96u2)', () => {
+  const KID = { id: 'k', name: 'Pip', colour: 1, kind: 'kids' };
+  const household = (viewers: readonly unknown[], parental: Record<string, unknown> = PIN): FakeEngine => {
+    const engine = new FakeEngine();
+    engine.doc = { ...emptyProfile(), sources: [S1], parental, viewers } as ProfileDoc;
+    return engine;
+  };
+  const MAIN = emptyProfile().viewers[0]!;
+
+  it('is after "Lock adult groups" while the TV has a kids profile, on unless it was turned off', async () => {
+    const t = setup(household([MAIN, { id: 'z', name: 'Zed', colour: 2, kind: 'adult' }, KID]));
+    await t.open();
+    expect(t.page.rows.value).toEqual(['change', 'adult', 'adults', 'groups', 'forgot']);
+    expect(t.page.adults.value).toBe(true);
+    const off = setup(household([MAIN, KID], { ...PIN, adults: false }));
+    await off.open();
+    expect(off.page.adults.value).toBe(false);
+    expect(off.page.adult.value).toBe(true);
+  });
+
+  it('is not there with no kids profile (an adult, the main one marked kids, no profile at all, none stored)', async () => {
+    const rest: readonly (readonly unknown[])[] = [[MAIN, { ...KID, kind: 'adult' }, null, 'kids'], [{ ...MAIN, kind: 'kids' }], []];
+    for (const viewers of rest) {
+      const t = setup(household(viewers));
+      await t.open();
+      expect(t.page.rows.value).toEqual(['change', 'adult', 'groups', 'forgot']);
+    }
+    const bare = household([]);
+    delete (bare.doc as { viewers?: unknown }).viewers;
+    const t = setup(bare);
+    await t.open();
+    expect(t.page.rows.value).toEqual(['change', 'adult', 'groups', 'forgot']);
+  });
+
+  it('turns off with the PIN, by OK or LEFT, and on again; the other switch stays and no screen reads again', async () => {
+    const t = setup(household([MAIN, KID]));
+    await t.open();
+    await t.press('DOWN', 'DOWN', 'RIGHT');
+    expect(t.pad.asks).toHaveLength(0);
+    await t.press('OK');
+    expect(t.pad.asks).toHaveLength(1);
+    expect(t.engine.edits).toEqual([]);
+    t.pad.asks[0]!();
+    await flush();
+    expect(t.engine.edits).toEqual([{ kind: 'parental', change: { op: 'adults', on: false } }]);
+    expect(t.page.adults.value).toBe(false);
+    expect(t.page.adult.value).toBe(true);
+    expect(parentalOf(t.engine.doc)).toMatchObject({ adult: true, adults: false });
+    await t.press('RIGHT');
+    expect(t.page.adults.value).toBe(true);
+    await t.press('LEFT');
+    expect(t.page.adults.value).toBe(false);
+    expect(t.engine.edits).toHaveLength(3);
+    expect(t.pad.asks).toHaveLength(1);
+    expect(t.at()).toBe(`${PARENTAL_SCREEN} · rows 2`);
+    expect(t.changed).not.toHaveBeenCalled();
+    // "Lock adult groups" beside it still has them read again.
+    await t.press('UP', 'OK');
+    expect(t.page.adult.value).toBe(false);
+    expect(t.changed).toHaveBeenCalledTimes(1);
+  });
+
+  it('says on its own row that it did not change', async () => {
+    const t = setup(household([MAIN, KID]));
+    t.engine.refuseEdit = true;
+    await t.open();
+    await t.press('DOWN', 'DOWN', 'OK');
+    t.pad.asks[0]!();
+    await flush();
+    expect(t.page.failed.value).toBe('adults');
+    expect(t.page.adults.value).toBe(true);
+    await t.press('UP', 'OK');
+    expect(t.page.failed.value).toBe('adult');
+    // The call itself failing is said on the same row.
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    t.engine.failEdit = true;
+    await t.press('DOWN', 'OK');
+    expect(t.page.failed.value).toBe('adults');
+    expect(t.page.adults.value).toBe(true);
+    // Closed and opened again: nothing said.
+    await t.press('BACK');
+    await t.open();
+    expect(t.page.failed.value).toBeNull();
   });
 });
 
@@ -424,15 +514,15 @@ describe('"Lock adult groups" (RELAY step 38c1)', () => {
     await t.press('DOWN', 'OK');
     t.pad.asks[0]!();
     await flush();
-    expect(t.page.failed.value).toBe(true);
+    expect(t.page.failed.value).toBe('adult');
     expect(t.page.adult.value).toBe(true);
     t.engine.refuseEdit = false;
     t.engine.failEdit = true;
     await t.press('OK');
-    expect(t.page.failed.value).toBe(true);
+    expect(t.page.failed.value).toBe('adult');
     t.engine.failEdit = false;
     await t.press('OK');
-    expect(t.page.failed.value).toBe(false);
+    expect(t.page.failed.value).toBeNull();
     expect(t.page.adult.value).toBe(false);
     expect(t.changed).toHaveBeenCalledTimes(1);
   });
@@ -519,7 +609,7 @@ describe('"Locked groups" (RELAY step 38c1)', () => {
     await toGroups(t);
     t.engine.refuseEdit = true;
     await t.press('OK');
-    expect(t.page.failed.value).toBe(true);
+    expect(t.page.failed.value).toBe('group');
     expect(t.groups()[0]).toBe('live:News');
     expect(t.changed).not.toHaveBeenCalled();
   });

@@ -20,6 +20,8 @@ export const EN_VIEWERS = {
   'viewers.watching': 'Watching now',
   // The line under the page's header: what it is for, a TV with every viewer it keeps, a change that didn't go through.
   'viewers.intro': 'Each profile has its own favourites, lists and where they stopped. Press OK on one to change it.',
+  // In its place while adults' starts ask the PIN (RELAY step 96u2); {parental} is "Parental control".
+  'viewers.introPin': 'Adult profiles ask the PIN at each start. You can turn that off in {parental}.',
   'viewers.full': 'A TV keeps up to {n} profiles.',
   'viewers.failed': "That change wasn't saved. Try again.",
   'viewers.readFailed': "The profiles couldn't be read.",

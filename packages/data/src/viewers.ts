@@ -262,6 +262,16 @@ export function viewersOf(doc: unknown): Viewer[] {
   return out;
 }
 
+/**
+ * Whether a start as an adult asks the PIN (step 96u): one is set, "Ask the PIN for adult profiles"
+ * is on, and the household has a kids viewer. The one rule of the query worker (`setViewer`) and
+ * of the start's picker ("Who's watching?").
+ */
+export function asksAtStart(doc: unknown): boolean {
+  const state = parentalOf(doc);
+  return state.pin !== null && state.adults && viewersOf(doc).some((v) => v.kind === 'kids');
+}
+
 /** An entry `readable` keeps, read (its data and allow-list copied). */
 function readViewer(entry: Record<string, unknown>): Viewer {
   const kind = entry['kind'] as ViewerKind;

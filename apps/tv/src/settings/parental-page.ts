@@ -1,4 +1,4 @@
-import type { ReadonlySignal } from '@preact/signals';
+import type { ReadonlySignal, Signal } from '@preact/signals';
 import { signal } from '@preact/signals';
 import type { ContentKind } from '@lablo/core';
 import type { CategoryInfo, FileFeed, LoadedProfile, ProfileEdit } from '@lablo/data';
@@ -17,8 +17,9 @@ import { stepOf } from './player-settings';
  * Settings › "Parental control" (RELAY step 38c1, architecture.md §1.4 item 10 "Built in step
  * 38c1"), pushed on the live navigator from the settings screen:
  *
- *   rows  (with a PIN: "Change the PIN", "Lock adult groups" with its value, "Locked groups",
- *         "Forgot your PIN?"; with none, "Set a PIN")
+ *   rows  (with a PIN: "Change the PIN", "Lock adult groups" with its value, with a kids profile
+ *         "Ask the PIN for adult profiles" with its own, "Locked groups", "Forgot your PIN?"; with
+ *         none, "Set a PIN")
  *
  * - **The PIN, once a visit:** the first row chosen asks it on the PIN pad (`ParentalAsk.ask`:
  *   the query worker checks it, the session left as it is); the page then stays open until it
@@ -28,6 +29,8 @@ import { stepOf } from './player-settings';
  * - **"Lock adult groups":** OK switches it (the `parental` edit `adult`), as "Usage and crash
  *   reports" does, and so does LEFT or RIGHT towards its other value (step 96s); the screens
  *   read again (`changed`).
+ * - **"Ask the PIN for adult profiles"** (step 96u, the `parental` edit `adults`): switched the
+ *   same way. It is the start's rule (`asksAtStart`), so no lock moves and no screen reads again.
  * - **"Locked groups"** (`LOCKED_SCREEN`): every group of every source, live, then movies, then
  *   series, each with its lock (the worker's `categories` marks them, names included); OK switches
  *   one (the `parental` edit `group`, kept both ways), then the rows and the screens read again.
@@ -43,7 +46,7 @@ export const LOCKED_SCREEN = 'locked-groups';
 /** The page's screens, for the settings' list of screens (the PIN's check, step 38c2, too). */
 export const PARENTAL_SCREENS: readonly string[] = [PARENTAL_SCREEN, LOCKED_SCREEN].concat(PIN_CHECK_SCREENS);
 
-export type ParentalRow = 'change' | 'adult' | 'groups' | 'forgot' | 'set';
+export type ParentalRow = 'change' | 'adult' | 'adults' | 'groups' | 'forgot' | 'set';
 
 /** The kinds in "Locked groups"' order. */
 export const LOCK_KINDS: readonly ContentKind[] = ['live', 'movie', 'series'];
@@ -102,9 +105,11 @@ export interface ParentalPage {
   readonly pin: ReadonlySignal<boolean | null>;
   /** "Lock adult groups" (`null`: not read yet). */
   readonly adult: ReadonlySignal<boolean | null>;
+  /** "Ask the PIN for adult profiles" (step 96u; `null`: not read yet). */
+  readonly adults: ReadonlySignal<boolean | null>;
   readonly rows: ReadonlySignal<readonly ParentalRow[]>;
-  /** The last change didn't take. */
-  readonly failed: ReadonlySignal<boolean>;
+  /** The last change, when it didn't take: its row (or "Locked groups") says so. */
+  readonly failed: ReadonlySignal<ParentalChange['op'] | null>;
   /** The PIN was changed in this visit. */
   readonly changedPin: ReadonlySignal<boolean>;
   /** "Locked groups" while it is on the stack. */
@@ -120,9 +125,24 @@ export interface ParentalPage {
   dispose(): void;
 }
 
-/** The page's rows: with a PIN, the three behind it and "Forgot your PIN?"; with none, "Set a PIN" (step 38c2). */
-export function parentalRows(pin: boolean): ParentalRow[] {
-  return pin ? ['change', 'adult', 'groups', 'forgot'] : ['set'];
+/**
+ * The page's rows: with a PIN, the three behind it and "Forgot your PIN?"; with none, "Set a PIN"
+ * (step 38c2). `kids` (step 96u): the TV has a kids profile, so adults' starts can ask the PIN.
+ */
+export function parentalRows(pin: boolean, kids: boolean): ParentalRow[] {
+  if (!pin) return ['set'];
+  return kids ? ['change', 'adult', 'adults', 'groups', 'forgot'] : ['change', 'adult', 'groups', 'forgot'];
+}
+
+/** Whether `doc` has a kids profile, read raw (settings.js carries no viewers' reader); the main one is never one. */
+function hasKids(doc: unknown): boolean {
+  const viewers = (doc as { viewers?: unknown }).viewers;
+  if (!Array.isArray(viewers)) return false;
+  for (let i = 1; i < viewers.length; i += 1) {
+    const viewer = viewers[i] as { kind?: unknown } | null;
+    if (typeof viewer === 'object' && viewer !== null && viewer.kind === 'kids') return true;
+  }
+  return false;
 }
 
 /**
@@ -155,8 +175,9 @@ export function createParentalPage(options: ParentalPageOptions): ParentalPage {
   const status = signal<PageStatus>('loading');
   const pin = signal<boolean | null>(null);
   const adult = signal<boolean | null>(null);
+  const adults = signal<boolean | null>(null);
   const rows = signal<readonly ParentalRow[]>([]);
-  const failed = signal(false);
+  const failed = signal<ParentalChange['op'] | null>(null);
   const changedPin = signal(false);
   const lockedScreen = signal<Screen | null>(null);
   const lockedStatus = signal<PageStatus>('loading');
@@ -189,17 +210,19 @@ export function createParentalPage(options: ParentalPageOptions): ParentalPage {
   const zone = (count: number): ZoneSpec => ({ kind: 'list', id: 'rows', axis: 'vertical', count });
   const groupsZone = (count: number): ZoneSpec => ({ kind: 'list', id: 'rows', axis: 'vertical', count, visible: GROUPS_VISIBLE });
 
-  /** Reads the PIN and "Lock adult groups" again. */
+  /** Reads the PIN and the switches again. */
   const read = (): void => {
     readSeq += 1;
     const seq = readSeq;
     track(() => engine.profile()).then(
       (profile) => {
         if (disposed || seq !== readSeq) return;
-        const state = parentalOf(profile === null ? null : profile.doc);
+        const doc = profile === null ? {} : profile.doc;
+        const state = parentalOf(doc);
         pin.value = state.pin !== null;
         adult.value = state.adult;
-        rows.value = parentalRows(state.pin !== null);
+        adults.value = state.adults;
+        rows.value = parentalRows(state.pin !== null, hasKids(doc));
         status.value = 'ready';
         screen.value?.update(zone(rows.value.length));
       },
@@ -238,22 +261,22 @@ export function createParentalPage(options: ParentalPageOptions): ParentalPage {
     );
   };
 
-  /** A `parental` edit; once it went through, `after` and the screens read again; refused, the page says so. */
+  /** A `parental` edit; once it went through, `after` and, where a lock moved, the screens read again; refused, its row says so. */
   const edit = (change: ParentalChange, after: () => void): void => {
-    failed.value = false;
+    failed.value = null;
     track(() => engine.editProfile({ kind: 'parental', change })).then(
       (ok) => {
         if (disposed) return;
         if (!ok) {
-          failed.value = true;
+          failed.value = change.op;
           return;
         }
         after();
-        options.changed?.();
+        if (change.op !== 'adults') options.changed?.();
       },
       (error: unknown) => {
         if (disposed) return;
-        failed.value = true;
+        failed.value = change.op;
         console.warn('Parental control was not changed', error);
       },
     );
@@ -293,6 +316,9 @@ export function createParentalPage(options: ParentalPageOptions): ParentalPage {
     });
   };
 
+  /** A switch's row (its value), or `null`. */
+  const switchOf = (row: ParentalRow | undefined): Signal<boolean | null> | null => (row === 'adult' ? adult : row === 'adults' ? adults : null);
+
   /** What a row does once the PIN was given ("Set a PIN" and "Forgot your PIN?" need none). */
   const act = (row: ParentalRow): void => {
     if (row === 'set' || row === 'forgot') newPin();
@@ -300,13 +326,15 @@ export function createParentalPage(options: ParentalPageOptions): ParentalPage {
       pad.choose(() => {
         if (!disposed) changedPin.value = true;
       });
-    } else if (row === 'adult') {
-      const on = adult.value;
+    } else if (row === 'groups') openGroups();
+    else {
+      const value = switchOf(row)!;
+      const on = value.value;
       if (on === null) return;
-      edit({ op: 'adult', on: !on }, () => {
-        adult.value = !on;
+      edit({ op: row, on: !on }, () => {
+        value.value = !on;
       });
-    } else openGroups();
+    }
   };
 
   /** OK on row `index`: the PIN first, once per opening. */
@@ -334,6 +362,7 @@ export function createParentalPage(options: ParentalPageOptions): ParentalPage {
     status,
     pin,
     adult,
+    adults,
     rows,
     failed,
     changedPin,
@@ -345,7 +374,7 @@ export function createParentalPage(options: ParentalPageOptions): ParentalPage {
     open(): void {
       if (disposed || screen.value !== null) return;
       granted = false;
-      failed.value = false;
+      failed.value = null;
       changedPin.value = false;
       status.value = 'loading';
       screen.value = nav.push({
@@ -353,9 +382,10 @@ export function createParentalPage(options: ParentalPageOptions): ParentalPage {
         zones: [zone(rows.value.length)],
         onSelect: (focus) => press(focus.index),
         onIntent: (intent, focus) => {
-          if ((intent === 'LEFT' || intent === 'RIGHT') && rows.value[focus.index] === 'adult') {
+          const value = switchOf(rows.value[focus.index]);
+          if ((intent === 'LEFT' || intent === 'RIGHT') && value !== null) {
             // The switch's other value is that way (step 96s, G3): as OK, its PIN asked too.
-            if (adult.value !== null && adult.value !== (stepOf(intent, focus.dir) === 1)) press(focus.index);
+            if (value.value !== null && value.value !== (stepOf(intent, focus.dir) === 1)) press(focus.index);
             return true;
           }
           if (intent !== 'BACK') return false;

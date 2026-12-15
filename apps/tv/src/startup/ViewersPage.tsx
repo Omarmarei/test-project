@@ -5,9 +5,9 @@ import { MAIN_VIEWER, MAX_VIEWERS, VIEWER_COLOURS, VIEWER_NAME_MAX } from '@labl
 import type { Focus, FocusBinding, ItemBinding, Screen } from '@lablo/ui';
 import { Button, Dialog, Spinner, TextField, VirtualList, useZone } from '@lablo/ui';
 import type { AppI18n } from '../i18n';
+import { viewerMark } from '../live/viewer-badge';
 import type { AllowRow, ViewerAction, ViewersPage, ViewersStatus } from './viewers-page';
 import { VIEWER_ALLOW, VIEWER_CANCEL, VIEWER_COLOUR, VIEWER_MENU, VIEWER_NAME, VIEWER_NAME_FIELD, VIEWER_OK, VIEWER_REMOVE, isAllowed } from './viewers-page';
-import { viewerMark } from './WhoApp';
 import './who.css';
 
 /**
@@ -229,15 +229,19 @@ export function AllowView({ i18n, title, status, count, failed, pending = 0, lis
   );
 }
 
-/** The line under the header: a change that didn't go through, a full TV, or what the page is for. */
-export function viewersIntro(i18n: AppI18n, status: ViewersStatus, count: number, failed: boolean): string {
+/**
+ * The line under the header: a change that didn't go through, a full TV, that adults' starts ask
+ * the PIN (`asks`, step 96u2) and where that turns off, or what the page is for.
+ */
+export function viewersIntro(i18n: AppI18n, status: ViewersStatus, count: number, failed: boolean, asks: boolean): string {
   const { t } = i18n;
   if (failed) return t('viewers.failed');
-  return status === 'ready' && count >= MAX_VIEWERS ? t('viewers.full', { n: MAX_VIEWERS }) : t('viewers.intro');
+  if (status === 'ready' && count >= MAX_VIEWERS) return t('viewers.full', { n: MAX_VIEWERS });
+  return asks ? t('viewers.introPin', { parental: t('settings.parental') }) : t('viewers.intro');
 }
 
 /** The page as drawn: the line under the header; a spinner while reading, or the read's failure; the rows; a dialog. */
-export function ViewersView({ i18n, status, count, failed, pending = 0, editing = '', list, dialog }: { i18n: AppI18n; status: ViewersStatus; count: number; failed: boolean; pending?: number; editing?: string; list: ComponentChildren; dialog: ComponentChildren }) {
+export function ViewersView({ i18n, status, count, failed, asks = false, pending = 0, editing = '', list, dialog }: { i18n: AppI18n; status: ViewersStatus; count: number; failed: boolean; asks?: boolean; pending?: number; editing?: string; list: ComponentChildren; dialog: ComponentChildren }) {
   const { t } = i18n;
   return (
     <div class="settings__page" data-testid="viewers" data-status={status} data-count={count} data-failed={String(failed)} data-pending={pending} data-editing={editing}>
@@ -247,7 +251,7 @@ export function ViewersView({ i18n, status, count, failed, pending = 0, editing 
         </h1>
       </header>
       <p class="guides__intro" role={failed ? 'alert' : undefined} data-testid="viewers-intro">
-        {viewersIntro(i18n, status, count, failed)}
+        {viewersIntro(i18n, status, count, failed, asks)}
       </p>
       {status !== 'ready' && (
         <div class="settings__message" data-testid={`viewers-${status}`}>
@@ -370,6 +374,7 @@ function ViewersBody({ i18n, binding, page, focus, screen }: { i18n: AppI18n; bi
       status={status}
       count={count}
       failed={page.failed.value}
+      asks={page.asks.value}
       pending={page.pending.value}
       editing={page.editor.editing.value ?? ''}
       list={

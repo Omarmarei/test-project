@@ -1,3 +1,4 @@
+import { signal } from '@preact/signals';
 import type { CatalogItem, ContentKey, ContentKind, EpgProgramme } from '@lablo/core';
 import type { CategoryInfo, EpgNowNext, LastChannel, LoadedProfile, ShortEpgNowNext, SourceRecord } from '@lablo/data';
 import type { KeyItemsRequest, LockState, NumberRequest, NumberedChannel } from '@lablo/data/client';
@@ -9,7 +10,7 @@ import type { FocusedChannel } from '../data/engine';
 import { POSTER_TIERS } from '../movies/posters';
 import type { ChannelView, Density, Logos } from '../player/appearance';
 import type { SearchFrom } from '../search/search-state';
-import type { LiveEngine, LiveRow, RailRef, Timers } from './live-state';
+import type { LiveEngine, LiveOptions, LiveRow, RailRef, Timers } from './live-state';
 import {
   CHANNELS_VISIBLE,
   CHUNK_CACHE,
@@ -307,6 +308,7 @@ async function setup(
     openRemote?: () => void;
     openHome?: () => void;
     switchViewer?: () => void;
+    viewer?: LiveOptions['viewer'];
     kids?: boolean;
     lockEntry?: () => void;
     favourite?: (item: CatalogItem) => void;
@@ -339,6 +341,7 @@ async function setup(
     ...(options.openSearch === undefined ? {} : { openSearch: options.openSearch }),
     ...(options.openHome === undefined ? {} : { openHome: options.openHome }),
     ...(options.switchViewer === undefined ? {} : { switchViewer: options.switchViewer }),
+    ...(options.viewer === undefined ? {} : { viewer: options.viewer }),
     ...(options.kids === undefined ? {} : { kids: options.kids }),
     ...(options.lockEntry === undefined ? {} : { lockEntry: options.lockEntry }),
     ...(options.favourite === undefined ? {} : { favourite: options.favourite }),
@@ -1763,9 +1766,12 @@ describe("the header's Guide and Settings buttons (RELAY steps 22b2 and 23c)", (
   it('has "Who’s watching?" last in the header with a viewer switch, and OK on it switches (RELAY step 81c3)', async () => {
     const switchViewer = vi.fn();
     const openSettings = vi.fn();
-    const t = await setup({ switchViewer, openSettings });
+    const viewer = signal({ name: 'Zed', place: 2, colour: 1 });
+    const t = await setup({ switchViewer, openSettings, viewer });
     expect(HEADER_WHO).toBe(6);
     expect(t.live.viewerSwitch).toBe(true);
+    // The viewer watching, for that button's circle (step 96u2).
+    expect(t.live.viewer).toBe(viewer);
     await t.press('UP', 'RIGHT', 'RIGHT', 'RIGHT', 'RIGHT', 'RIGHT', 'OK');
     expect(t.at()).toBe('live · header 5');
     expect(openSettings).toHaveBeenCalledTimes(1);

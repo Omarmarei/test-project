@@ -2,32 +2,28 @@ import { useSignal } from '@preact/signals';
 import { useEffect, useLayoutEffect, useMemo } from 'preact/hooks';
 import type { Platform } from '@lablo/platform-api';
 import type { Focus, ItemBinding } from '@lablo/ui';
-import { Spinner, connectRemote, focusClass, useFocus, useZone } from '@lablo/ui';
+import { Button, Spinner, connectRemote, focusClass, useFocus, useZone } from '@lablo/ui';
 import type { TvLocale } from '../backup/BackupStartApp';
 import { startLocale } from '../backup/BackupStartApp';
 import type { AppI18n } from '../i18n';
 import { appI18n, loadLanguage } from '../i18n';
+import { LoadingScreen } from '../lazy/LoadingScreen';
+import { viewerMark } from '../live/viewer-badge';
 import { PinPadScreen } from '../parental/PinPad';
 import { PIN_SCREEN } from '../parental/parental';
 import type { Who } from './who';
-import { WHO_ZONE } from './who';
+import { WHO_FORGOT, WHO_ZONE } from './who';
 import '../onboarding/onboarding.css';
 import './who.css';
-
-/** The circle's mark: a named viewer's first letter (a surrogate pair kept whole), else its place's number. */
-export function viewerMark(name: string | null, place: string): string {
-  if (name === null) return place;
-  const first = name.charCodeAt(0);
-  return (first >= 0xd800 && first <= 0xdbff ? name.substring(0, 2) : name.charAt(0)).toUpperCase();
-}
 
 /**
  * "Who's watching?" (RELAY step 81c2): the title and a tile per viewer in a row, each a circle in
  * its colour with its mark, its name (no name: "Viewer {n}" by its place) and "Kids" for a kids
- * viewer. The root carries the focus as onboarding's does (`data-screen`, `data-zone`,
+ * viewer; under them "Forgot your PIN?" where the PIN may be asked (step 96u3, `forgot`), and that
+ * the PIN changed once a new one was kept. The root carries the focus as onboarding's does (`data-screen`, `data-zone`,
  * `data-index`), for the e2e's remote driver.
  */
-export function WhoView({ who, i18n, item, focus }: { who: Who; i18n: AppI18n; item: (index: number) => ItemBinding; focus: Pick<Focus, 'screen' | 'zone' | 'index'> }) {
+export function WhoView({ who, i18n, item, forgot, focus }: { who: Who; i18n: AppI18n; item: (index: number) => ItemBinding; forgot?: ItemBinding; focus: Pick<Focus, 'screen' | 'zone' | 'index'> }) {
   const { t } = i18n;
   const tiles = who.viewers.map((viewer, i) => {
     const place = i18n.number(i + 1);
@@ -74,6 +70,16 @@ export function WhoView({ who, i18n, item, focus }: { who: Who; i18n: AppI18n; i
           {t('viewers.pickTitle')}
         </h1>
         <div class="who__tiles">{tiles}</div>
+        {forgot !== undefined && (
+          <div class="who__forgot">
+            <Button label={t('parental.forgot')} {...forgot} testId="who-forgot" />
+          </div>
+        )}
+        {who.changedPin.value && (
+          <p class="who__changed" role="status" data-testid="who-pin-changed">
+            {t('parental.changed')}
+          </p>
+        )}
       </div>
     </main>
   );
@@ -81,14 +87,32 @@ export function WhoView({ who, i18n, item, focus }: { who: Who; i18n: AppI18n; i
 
 function WhoScreen({ who, i18n }: { who: Who; i18n: AppI18n }) {
   // Re-renders on each focus change (the tiles' state).
-  const focus = useFocus(who.binding);
+  let focus = useFocus(who.binding);
   if (focus.screen === PIN_SCREEN) return <PinPadScreen parental={who.parental} i18n={i18n} binding={who.binding} focus={focus} />;
-  return <WhoTiles who={who} i18n={i18n} focus={focus} />;
+  // "Forgot your PIN?" (step 96u3): settings.js' login check once it is in; its loading screen first (the tiles stay for its first moments).
+  const check = who.check;
+  if (check !== null) {
+    const opened = check.loaded.value;
+    if (opened !== null && opened.screens.indexOf(focus.screen) !== -1) return <opened.Screen opened={opened} i18n={i18n} binding={who.binding} focus={focus} />;
+    if (focus.screen === check.id) {
+      const phase = check.phase.value;
+      if (phase !== 'quiet') return <LoadingScreen phase={phase} i18n={i18n} binding={who.binding} focus={focus} />;
+      focus = check.under.value ?? focus;
+    }
+  }
+  return check === null ? <WhoTiles who={who} i18n={i18n} focus={focus} /> : <WhoTilesForgot who={who} i18n={i18n} focus={focus} />;
 }
 
 function WhoTiles({ who, i18n, focus }: { who: Who; i18n: AppI18n; focus: Focus }) {
-  const zone = useZone(who.binding, who.binding.nav.top, WHO_ZONE);
+  const zone = useZone(who.binding, who.home, WHO_ZONE);
   return <WhoView who={who} i18n={i18n} item={(i) => zone.item(i)} focus={focus} />;
+}
+
+/** The tiles with "Forgot your PIN?" under them (step 96u3). */
+function WhoTilesForgot({ who, i18n, focus }: { who: Who; i18n: AppI18n; focus: Focus }) {
+  const zone = useZone(who.binding, who.home, WHO_ZONE);
+  const forgot = useZone(who.binding, who.home, WHO_FORGOT);
+  return <WhoView who={who} i18n={i18n} item={(i) => zone.item(i)} forgot={forgot.item(0)} focus={focus} />;
 }
 
 /**

@@ -33,6 +33,8 @@ export type ParentalDoc = {
   hash?: string;
   /** `false`: "Lock adult groups" is off. No field: on. */
   adult?: false;
+  /** `false`: a start as an adult asks no PIN (step 96u). No field: it does, with a PIN and a kids viewer (`asksAtStart`, viewers.ts). */
+  adults?: false;
   /** The user's choices, in the order made (a group's newest choice in its place). */
   groups?: GroupLock[];
 };
@@ -42,6 +44,8 @@ export type ParentalState = {
   pin: ParentalPin | null;
   /** "Lock adult groups". */
   adult: boolean;
+  /** "Ask the PIN for adult profiles" (step 96u). */
+  adults: boolean;
   groups: GroupLock[];
 };
 
@@ -49,8 +53,8 @@ export type ParentalState = {
 export type ParentalChange =
   /** A new PIN (the query worker hashes it: `QueryService.setPin`). */
   | { op: 'pin'; salt: string; hash: string }
-  /** "Lock adult groups" on or off. */
-  | { op: 'adult'; on: boolean }
+  /** "Lock adult groups" on or off; "Ask the PIN for adult profiles" (step 96u) the same. */
+  | { op: 'adult' | 'adults'; on: boolean }
   /** A group locked or opened by the user. */
   | { op: 'group'; group: LockRef; locked: boolean };
 
@@ -92,7 +96,7 @@ export function lockId(group: LockRef): string {
 
 /**
  * The parental part of a profile document of any version: the PIN when its salt and hash are both
- * strings; "Lock adult groups" off only when stored `false`; the choices that are a group and a
+ * strings; a switch off only when stored `false`; the choices that are a group and a
  * boolean, a repeated group's later one left out, at most `MAX_GROUP_LOCKS`. Copies, field by field.
  */
 export function parentalOf(doc: unknown): ParentalState {
@@ -102,6 +106,7 @@ export function parentalOf(doc: unknown): ParentalState {
   const out: ParentalState = {
     pin: typeof salt === 'string' && typeof hash === 'string' ? { salt, hash } : null,
     adult: field(stored, 'adult') !== false,
+    adults: field(stored, 'adults') !== false,
     groups: [],
   };
   const groups = field(stored, 'groups');
@@ -127,8 +132,9 @@ function docOf(state: ParentalState): ParentalDoc | null {
     out.hash = state.pin.hash;
   }
   if (!state.adult) out.adult = false;
+  if (!state.adults) out.adults = false;
   if (state.groups.length > 0) out.groups = state.groups;
-  return out.salt === undefined && out.adult === undefined && out.groups === undefined ? null : out;
+  return Object.keys(out).length === 0 ? null : out;
 }
 
 /**
@@ -144,9 +150,9 @@ export function applyParentalChange(doc: unknown, change: ParentalChange): Paren
     state.pin = { salt, hash };
     return docOf(state);
   }
-  if (change.op === 'adult') {
-    if (typeof change.on !== 'boolean' || change.on === state.adult) return undefined;
-    state.adult = change.on;
+  if (change.op === 'adult' || change.op === 'adults') {
+    if (typeof change.on !== 'boolean' || change.on === state[change.op]) return undefined;
+    state[change.op] = change.on;
     return docOf(state);
   }
   // (An op this version doesn't know changes nothing.)

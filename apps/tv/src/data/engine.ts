@@ -1370,11 +1370,13 @@ export class DataEngine {
 
   /**
    * Makes viewer `id` the one watching (step 81c2: the start's picker): `profile()` is its view
-   * after `ok`. Leaving a kids viewer for an adult while a PIN is set answers `pin` without
-   * `pin`, else `wrong` or `wait` as `checkPin` does (the same tries and wait).
+   * after `ok`. Where the start asks the PIN for an adult (from a kids viewer, or with one in the
+   * household, step 96u), it answers `pin` without `pin`, else `wrong` or `wait` as `checkPin`
+   * does (the same tries and wait). `chosen`: an adult's session has just started the app again
+   * by itself, so only leaving a kids viewer asks.
    */
-  setViewer(id: string, pin?: string): Promise<ViewerAnswer> {
-    return this.query.call('setViewer', pin === undefined ? { id } : { id, pin });
+  setViewer(id: string, pin?: string, chosen = false): Promise<ViewerAnswer> {
+    return this.query.call('setViewer', { id, pin, chosen });
   }
 
   /** Locks the session again (step 38: the app hidden, or "Lock again"). */
@@ -1390,9 +1392,11 @@ export class DataEngine {
   /**
    * Keeps `pin` as the PIN (step 38: a new salt and its hash in the profile). Resolves `false` for
    * one that isn't four digits; a changed profile is told to the backup schedule, as an edit is.
+   * `proven` (step 96u3): the start's "Forgot your PIN?", after the login check's match alone; it
+   * goes through while a kids viewer is the one stored.
    */
-  setPin(pin: string): Promise<boolean> {
-    return this.query.call('setPin', { pin }).then((changed) => {
+  setPin(pin: string, proven?: boolean): Promise<boolean> {
+    return this.query.call('setPin', proven === true ? { pin, proven } : { pin }).then((changed) => {
       if (changed) this.options.onProfileChanged?.();
       return changed;
     });

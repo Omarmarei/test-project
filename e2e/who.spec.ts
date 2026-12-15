@@ -26,6 +26,12 @@ import { misfits } from './text-fit';
  * the tiles, a wrong PIN stays on the pad, the right one starts as the main viewer; with "Larger
  * text" the picker has it, every word in its box; startup.js not loaded starts as the viewer
  * stored; a profile with viewers and no source goes to onboarding with nothing asked.
+ *
+ * That household has "Ask the PIN for adult profiles" off (step 96u), as every start was before.
+ * The second test has it on, the default: each way into an adult's start asks the PIN or stays.
+ * The third is "Forgot your PIN?" under the tiles (step 96u3), from a kids viewer's session: the
+ * panel's login, a new PIN, the old one wrong; with no login on the TV, what the dialog says, and
+ * an adult's start with no PIN once nothing can play.
  */
 const SHOTS = path.resolve(import.meta.dirname, '../artifacts/screenshots');
 const PIN = '2468';
@@ -142,7 +148,7 @@ for (const { locale, tag } of [
     });
 
     await test.step('three viewers ask, the focus on the viewer stored, every word in its box', async () => {
-      await restartWith(page, { viewers: VIEWERS, parental: pinFields(PIN), channels: [played(2)] }, `/?locale=${locale}`);
+      await restartWith(page, { viewers: VIEWERS, parental: { ...pinFields(PIN), adults: false }, channels: [played(2)] }, `/?locale=${locale}`);
       await remote.expectFocus('who/viewers/0', 20_000);
       const who = page.getByTestId('who');
       await expect(who).toHaveAttribute('data-language', tag);
@@ -246,6 +252,225 @@ for (const { locale, tag } of [
       await expect(page.getByTestId('who')).toHaveCount(0);
     });
 
+    expect(errors.filter((e) => !/Failed to load resource/.test(e))).toEqual([]);
+  });
+}
+
+test('asks the PIN for every adult once the TV has a kids profile (RELAY step 96u)', async ({ page }) => {
+  test.setTimeout(240_000);
+  const errors = trackErrors(page);
+  const remote = new RemoteDriver(page);
+  const HOME = '/?locale=en-US';
+  const favourites = ENGLISH['category.favourites'];
+  const live = await addXtreamAndWatch(remote, { host, username: U, password: P }, 'locale=en-US');
+  await settled(live);
+
+  await test.step('OK on the parent who watched last asks; Back never starts as them', async () => {
+    await restartWith(page, { viewers: VIEWERS, parental: pinFields(PIN) }, HOME);
+    await remote.expectFocus('who/viewers/0', 20_000);
+    await remote.go('OK', 'pin/pad/0');
+    expect(await pad(page)).toEqual({ purpose: 'check', typed: '0', problem: '' });
+    await typePin(remote, '1357');
+    await expect.poll(() => pad(page)).toEqual({ purpose: 'check', typed: '0', problem: 'wrong' });
+    await remote.go('BACK', 'who/viewers/0');
+    await remote.press('BACK');
+    // Still on the tiles, with the keys working.
+    await remote.go('RIGHT', 'who/viewers/1');
+    await expect(page.getByTestId('live')).toHaveCount(0);
+  });
+
+  await test.step('another adult asks too, and starts with the right PIN', async () => {
+    await remote.go('OK', 'pin/pad/0');
+    await typePin(remote, PIN);
+    await onLive(page, remote);
+    expect(await storedViewer(page)).toBe('zed');
+    expect(await chips(page)).toContain(favourites);
+  });
+
+  await test.step('startup.js not loaded: the start is the kids profile, never the adult stored', async () => {
+    await page.route(/\/src\/startup\/startup\.ts(\?.*)?$/, (route) => route.abort());
+    await page.goto(HOME);
+    await onLive(page, remote);
+    expect(await storedViewer(page)).toBe('kid');
+    // A kids start: its one allowed group, and no door to Settings.
+    expect(await chips(page)).not.toContain(favourites);
+    await expect(page.getByTestId('live-settings')).toHaveCount(0);
+    await page.unrouteAll();
+  });
+
+  await test.step('Back starts as a kids profile stored, and its own tile is free', async () => {
+    await page.goto(HOME);
+    await remote.expectFocus('who/viewers/2', 20_000);
+    await remote.press('BACK');
+    await onLive(page, remote);
+    expect(await storedViewer(page)).toBe('kid');
+    await page.goto(HOME);
+    await remote.expectFocus('who/viewers/2', 20_000);
+    await remote.press('OK');
+    await onLive(page, remote);
+  });
+
+  await test.step("a start an adult's session made itself asks nothing, and the next one asks again", async () => {
+    await page.goto(HOME);
+    await remote.expectFocus('who/viewers/2', 20_000);
+    await remote.go('LEFT', 'who/viewers/1');
+    await remote.go('OK', 'pin/pad/0');
+    await typePin(remote, PIN);
+    await onLive(page, remote);
+    await page.goto(`${HOME}&chosen=1`);
+    await remote.expectFocus('who/viewers/1', 20_000);
+    await remote.press('OK');
+    await onLive(page, remote);
+    await page.goto(HOME);
+    await remote.expectFocus('who/viewers/1', 20_000);
+    await remote.go('OK', 'pin/pad/0');
+  });
+
+  expect(errors.filter((e) => !/Failed to load resource/.test(e))).toEqual([]);
+});
+
+/** OK on the focused field of the login check's form, `value` typed over what it held, OK again. */
+async function typeLogin(remote: RemoteDriver, field: string, value: string): Promise<void> {
+  const root = remote.page.getByTestId('pin-check-screen');
+  await remote.press('OK');
+  await expect(root).toHaveAttribute('data-editing', `source-login-${field}`);
+  await remote.page.keyboard.press('Control+A');
+  await remote.page.keyboard.type(value);
+  await remote.press('OK');
+  await expect(root).toHaveAttribute('data-editing', '');
+}
+
+/** No catalog on the TV, as after the app is installed again (from the gallery: nothing has the database in use). */
+function dropCatalogs(page: Page): Promise<void> {
+  return page.evaluate(
+    () =>
+      new Promise<void>((resolve, reject) => {
+        const open = indexedDB.open('lablo');
+        open.onerror = () => reject(open.error);
+        open.onsuccess = () => {
+          const db = open.result;
+          const tx = db.transaction('sources_meta', 'readwrite');
+          tx.objectStore('sources_meta').clear();
+          tx.oncomplete = () => {
+            db.close();
+            resolve();
+          };
+          tx.onerror = () => reject(tx.error);
+        };
+      }),
+  );
+}
+
+for (const { locale, words, forward, back } of [
+  { locale: 'en-US', words: ENGLISH, forward: 'RIGHT', back: 'LEFT' },
+  { locale: 'ar-SA', words: AR, forward: 'LEFT', back: 'RIGHT' },
+] as const) {
+  test(`gives a parent who forgot the PIN a new one under "Who's watching?" (RELAY step 96u3, ${locale})`, async ({ page }) => {
+    test.setTimeout(240_000);
+    const errors = trackErrors(page);
+    const remote = new RemoteDriver(page);
+    const HOME = `/?locale=${locale}`;
+    const NEW_PIN = '9753';
+    const text = async (id: string): Promise<string> => stripIsolates((await page.getByTestId(id).first().textContent()) ?? '');
+    const live = await addXtreamAndWatch(remote, { host, username: U, password: P }, `locale=${locale}`);
+    await settled(live);
+    const player = { options: { largeText: 'on' } };
+
+    await test.step('the kids viewer watched last: the button is under the tiles', async () => {
+      await restartWith(page, { viewers: VIEWERS, parental: pinFields(PIN), player }, HOME);
+      await remote.expectFocus('who/viewers/0', 20_000);
+      await remote.go(forward, 'who/viewers/1');
+      await remote.go(forward, 'who/viewers/2');
+      await remote.press('OK');
+      await onLive(page, remote);
+      await page.goto(HOME);
+      await remote.expectFocus('who/viewers/2', 20_000);
+      await remote.go('DOWN', 'who/forgot/0');
+      expect(await text('who-forgot')).toBe(words['parental.forgot']);
+      expect(await misfits(page)).toEqual([]);
+      await page.screenshot({ path: path.join(SHOTS, `who-forgot-${locale}.png`), animations: 'disabled' });
+    });
+
+    await test.step("settings.js doesn't load: the picker says so, Back goes to the tiles", async () => {
+      await page.route(/\/src\/settings\/settings\.ts(\?.*)?$/, (route) => route.abort());
+      await remote.press('OK');
+      await expect(page.getByTestId('lazy-loading-failed')).toContainText(words['lazy.failed']);
+      await expect(page.getByTestId('lazy-loading')).toHaveAttribute('data-screen', 'pin-check-loading');
+      expect(await misfits(page)).toEqual([]);
+      await page.screenshot({ path: path.join(SHOTS, `who-forgot-failed-${locale}.png`), animations: 'disabled' });
+      await remote.go('BACK', 'who/forgot/0');
+      await page.unrouteAll();
+    });
+
+    await test.step("another login is refused, the phone is offered, Back goes to the tiles", async () => {
+      await remote.go('OK', 'pin-check/actions/0');
+      expect(await text('source-login-save')).toBe(words['pinCheck.check']);
+      expect(await misfits(page)).toEqual([]);
+      await remote.press('OK');
+      await expect.poll(() => remote.focusPath()).toMatch(/^pair\//);
+      await expect(page.getByTestId('pair-title')).toBeVisible();
+      await remote.go('BACK', 'pin-check/actions/0');
+      await remote.go('BACK', 'who/forgot/0');
+      await remote.go('OK', 'pin-check/actions/0');
+      await remote.go('UP', 'pin-check/fields/1');
+      await typeLogin(remote, 'username', U);
+      await remote.expectFocus('pin-check/fields/2');
+      await typeLogin(remote, 'password', 'wrong');
+      await remote.expectFocus('pin-check/actions/1');
+      await remote.go('OK', 'pin-check/fields/1');
+      expect(await text('source-login-mismatch')).toBe(words['pinCheck.mismatch']);
+      await page.screenshot({ path: path.join(SHOTS, `who-forgot-form-${locale}.png`), animations: 'disabled' });
+    });
+
+    await test.step("the panel's login: a new PIN, then the tiles again", async () => {
+      await remote.go('DOWN', 'pin-check/fields/2');
+      await typeLogin(remote, 'password', P);
+      await remote.expectFocus('pin-check/actions/1');
+      await remote.go('OK', 'pin/pad/0');
+      expect((await pad(page)).purpose).toBe('set');
+      await typePin(remote, NEW_PIN);
+      await expect.poll(async () => (await pad(page)).purpose).toBe('again');
+      await typePin(remote, NEW_PIN);
+      await remote.expectFocus('who/viewers/2');
+      expect(await text('who-pin-changed')).toBe(words['parental.changed']);
+      expect(await misfits(page)).toEqual([]);
+      await page.screenshot({ path: path.join(SHOTS, `who-forgot-changed-${locale}.png`), animations: 'disabled' });
+    });
+
+    await test.step('the old PIN is wrong now; the new one starts the parent', async () => {
+      await remote.go(back, 'who/viewers/1');
+      await remote.go('OK', 'pin/pad/0');
+      await typePin(remote, PIN);
+      await expect.poll(async () => (await pad(page)).problem).toBe('wrong');
+      await typePin(remote, NEW_PIN);
+      await onLive(page, remote);
+      expect(await storedViewer(page)).toBe('zed');
+    });
+
+    await test.step('no source keeps its login: the dialog says the way out', async () => {
+      const sources = [{ id: 's1', type: 'xtream', name: 'Panel', account: null, base: `http://${host}`, added: 1 }];
+      await restartWith(page, { sources }, HOME);
+      await remote.expectFocus('who/viewers/1', 20_000);
+      await remote.go('DOWN', 'who/forgot/0');
+      await remote.go('OK', 'pin-none/buttons/0');
+      expect(await text('pin-none')).toContain(words['pinCheck.noneStart']);
+      expect(await misfits(page)).toEqual([]);
+      await page.screenshot({ path: path.join(SHOTS, `who-forgot-none-${locale}.png`), animations: 'disabled' });
+      await remote.go('OK', 'who/forgot/0');
+      // A catalog is stored, so the PIN still holds an adult's start.
+      await remote.go('UP', 'who/viewers/1');
+      await remote.go('OK', 'pin/pad/0');
+    });
+
+    await test.step('and no catalog either: nothing can play, an adult starts with no PIN', async () => {
+      await page.goto('/?screen=gallery');
+      await dropCatalogs(page);
+      await page.goto(HOME);
+      await remote.expectFocus('who/viewers/1', 20_000);
+      await remote.press('OK');
+      await expect.poll(() => remote.focusPath(), { timeout: 20_000 }).not.toMatch(/^(who|pin)\//);
+      await expect(page.getByTestId('who')).toHaveCount(0);
+    });
     expect(errors.filter((e) => !/Failed to load resource/.test(e))).toEqual([]);
   });
 }

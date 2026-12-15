@@ -1,4 +1,5 @@
-import type { VNode } from 'preact';
+import type { ComponentChildren, VNode } from 'preact';
+import type { ParentalChange } from '@lablo/data/client';
 import type { Focus, FocusBinding, ItemBinding, Screen } from '@lablo/ui';
 import { Button, Dialog, Spinner, VirtualList, useZone } from '@lablo/ui';
 import type { AppI18n } from '../i18n';
@@ -6,7 +7,7 @@ import { GROUPS } from './groups-state';
 import type { LockRow, PageStatus, ParentalPage, ParentalRow } from './parental-page';
 import { LOCKED_SCREEN, PARENTAL_SCREEN } from './parental-page';
 import type { PinCheck } from './pin-check';
-import { CHECK_SCREEN, NONE_BUTTONS, NONE_CANCEL, NONE_SCREEN, NONE_SEND, PICK_HEADER, PICK_SCREEN } from './pin-check';
+import { NONE_BUTTONS, NONE_CANCEL, NONE_SCREEN, NONE_SEND, PICK_HEADER, PIN_CHECK_SCREENS } from './pin-check';
 import { switchEnds } from './player-settings';
 import type { CheckSource } from './source-login';
 import { settingsWindow } from './settings-window';
@@ -30,12 +31,31 @@ function rowClass(base: string, item: ItemBinding): string {
   return item.state === 'focused' ? `${base} is-focused` : item.state === 'memory' ? `${base} is-memory` : base;
 }
 
+/** What the rows write: the switches' values, the change that didn't take, the PIN changed. */
+export interface ParentalShown {
+  readonly adult: boolean | null;
+  readonly adults: boolean | null;
+  readonly failed: ParentalChange['op'] | null;
+  readonly changedPin: boolean;
+}
+
+/** A switch row's value (`null`: another row, or not read yet). */
+function switchValue(row: ParentalRow, page: ParentalShown): boolean | null {
+  return row === 'adult' ? page.adult : row === 'adults' ? page.adults : null;
+}
+
 /** A row's name, its value (`''`: none) and the line under it. */
-export function parentalText(t: Translate, row: ParentalRow, page: { adult: boolean | null; failed: boolean; changedPin: boolean }): { name: string; value: string; hint: string; warn: boolean } {
+export function parentalText(t: Translate, row: ParentalRow, page: ParentalShown): { name: string; value: string; hint: string; warn: boolean } {
   if (row === 'change') return { name: t('parental.change'), value: '', hint: t(page.changedPin ? 'parental.changed' : 'parental.changeHint'), warn: false };
-  if (row === 'adult') {
-    const value = page.adult === null ? '' : t(page.adult ? 'parental.on' : 'parental.off');
-    return { name: t('parental.adultGroups'), value, hint: t(page.failed ? 'parental.refused' : 'parental.adultHint'), warn: page.failed };
+  if (row === 'adult' || row === 'adults') {
+    const on = switchValue(row, page);
+    const warn = page.failed === row;
+    return {
+      name: t(row === 'adult' ? 'parental.adultGroups' : 'parental.adults'),
+      value: on === null ? '' : t(on ? 'parental.on' : 'parental.off'),
+      hint: t(warn ? 'parental.refused' : row === 'adult' ? 'parental.adultHint' : 'parental.adultsHint'),
+      warn,
+    };
   }
   if (row === 'groups') return { name: t('parental.lockedGroups'), value: '', hint: t('parental.groupsHint'), warn: false };
   if (row === 'forgot') return { name: t('parental.forgot'), value: '', hint: t('parental.forgotHint'), warn: false };
@@ -65,7 +85,7 @@ export function ParentalView({ i18n, page, item }: { i18n: AppI18n; page: Parent
   const { t } = i18n;
   const rows = page.rows.value;
   const status = page.status.value;
-  const state = { adult: page.adult.value, failed: page.failed.value, changedPin: page.changedPin.value };
+  const state: ParentalShown = { adult: page.adult.value, adults: page.adults.value, failed: page.failed.value, changedPin: page.changedPin.value };
   return (
     <div class="settings__page" data-testid="parental" data-status={status} data-pin={page.pin.value === null ? '' : String(page.pin.value)}>
       <header class="settings__header">
@@ -77,6 +97,7 @@ export function ParentalView({ i18n, page, item }: { i18n: AppI18n; page: Parent
           {rows.map((row, i) => {
             const binding = item(i);
             const text = parentalText(t, row, state);
+            const on = switchValue(row, state);
             return (
               <div
                 key={row}
@@ -84,13 +105,13 @@ export function ParentalView({ i18n, page, item }: { i18n: AppI18n; page: Parent
                 role="menuitem"
                 data-testid={`parental-${row}`}
                 data-state={binding.state}
-                data-value={row === 'adult' && state.adult !== null ? String(state.adult) : ''}
+                data-value={on === null ? '' : String(on)}
                 onMouseMove={binding.onHover}
                 onClick={binding.onPress}
               >
                 <div class="settings__top">
                   <span class="settings__name">{text.name}</span>
-                  {text.value !== '' && steppedValue(text.value, `parental-${row}-value`, switchEnds(state.adult === true), binding)}
+                  {text.value !== '' && steppedValue(text.value, `parental-${row}-value`, switchEnds(on === true), binding)}
                 </div>
                 <span class={text.warn ? 'settings__hint settings__warn' : 'settings__hint'} data-testid={`parental-${row}-hint`}>
                   {text.hint}
@@ -214,8 +235,8 @@ function Pick({ i18n, binding, check, screen }: { i18n: AppI18n; binding: FocusB
   );
 }
 
-/** No source keeps a login (step 38c2): why, and one OK; with a file source and the phone (step 96e), the file again or Cancel. */
-function NoLogin({ i18n, binding, file }: { i18n: AppI18n; binding: FocusBinding; file: boolean }) {
+/** No source keeps a login (step 38c2): why, and one OK; with a file source and the phone (step 96e), the file again or Cancel. At the `start` (step 96u3) Settings is out of reach, so it says another way. */
+function NoLogin({ i18n, binding, file, start }: { i18n: AppI18n; binding: FocusBinding; file: boolean; start: boolean }) {
   const { t } = i18n;
   const zone = useZone(binding, binding.nav.top, NONE_BUTTONS);
   if (file) {
@@ -227,18 +248,26 @@ function NoLogin({ i18n, binding, file }: { i18n: AppI18n; binding: FocusBinding
     );
   }
   return (
-    <Dialog title={t('pinCheck.noneTitle')} message={t('pinCheck.noneMessage')} testId="pin-none">
+    <Dialog title={t('pinCheck.noneTitle')} message={t(start ? 'pinCheck.noneStart' : 'pinCheck.noneMessage')} testId="pin-none">
       <Button label={t('parental.ok')} variant="primary" {...zone.item(0)} testId="pin-none-ok" />
     </Dialog>
   );
 }
 
-/** What is under the PIN's form or its dialog: the pick, else the page when the check came from it. */
-function Under({ i18n, binding, page }: { i18n: AppI18n; binding: FocusBinding; page: ParentalPage }) {
-  const pick = page.check.pickScreen.value;
-  if (pick !== null) return <Pick i18n={i18n} binding={binding} check={page.check} screen={pick} />;
-  const screen = page.screen.value;
-  return screen === null ? null : <Rows i18n={i18n} binding={binding} page={page} screen={screen} />;
+/**
+ * The PIN's check as drawn, but for its form (the screen's own): the pick; under the form and the
+ * NONE dialog the pick it came from, else `under`. `start` (step 96u3): at "Who's watching?".
+ */
+export function PinCheckPages({ i18n, binding, focus, check, under, start = false }: { i18n: AppI18n; binding: FocusBinding; focus: Focus; check: PinCheck; under: ComponentChildren; start?: boolean }) {
+  const pick = check.pickScreen.value;
+  const below = pick === null ? under : <Pick i18n={i18n} binding={binding} check={check} screen={pick} />;
+  if (focus.screen !== NONE_SCREEN) return <>{below}</>;
+  return (
+    <div>
+      {below}
+      <NoLogin i18n={i18n} binding={binding} file={check.noneFile.value} start={start} />
+    </div>
+  );
 }
 
 /** "Locked groups" as drawn: the title, a line on what OK does, then the groups. */
@@ -248,13 +277,14 @@ function Groups({ i18n, binding, page }: { i18n: AppI18n; binding: FocusBinding;
   if (screen === null) return null;
   const rows = page.groups.value;
   const status = page.lockedStatus.value;
+  const refused = page.failed.value === 'group';
   return (
     <div class="settings__page" data-testid="locked-groups" data-status={status} data-count={rows.length}>
       <header class="settings__header">
         <h1 class="settings__title">{t('parental.lockedGroups')}</h1>
       </header>
-      <p class={page.failed.value ? 'guides__intro settings__warn' : 'guides__intro'} data-testid="locked-groups-intro">
-        {t(page.failed.value ? 'parental.refused' : 'parental.groupsIntro')}
+      <p class={refused ? 'guides__intro settings__warn' : 'guides__intro'} data-testid="locked-groups-intro">
+        {t(refused ? 'parental.refused' : 'parental.groupsIntro')}
       </p>
       {rows.length === 0 && message(status, t(status === 'failed' ? 'parental.failedRead' : 'parental.noGroups'), 'locked-groups')}
       {rows.length > 0 && (
@@ -281,16 +311,7 @@ export function ParentalPageScreen({ i18n, binding, focus, page }: { i18n: AppI1
   if (focus.screen === LOCKED_SCREEN) return <Groups i18n={i18n} binding={binding} page={page} />;
   const screen = page.screen.value;
   if (focus.screen === PARENTAL_SCREEN && screen !== null) return <Rows i18n={i18n} binding={binding} page={page} screen={screen} />;
-  const pick = page.check.pickScreen.value;
-  if (focus.screen === PICK_SCREEN && pick !== null) return <Pick i18n={i18n} binding={binding} check={page.check} screen={pick} />;
-  if (focus.screen === CHECK_SCREEN) return <Under i18n={i18n} binding={binding} page={page} />;
-  if (focus.screen === NONE_SCREEN) {
-    return (
-      <div>
-        <Under i18n={i18n} binding={binding} page={page} />
-        <NoLogin i18n={i18n} binding={binding} file={page.check.noneFile.value} />
-      </div>
-    );
-  }
-  return null;
+  if (PIN_CHECK_SCREENS.indexOf(focus.screen) === -1) return null;
+  // (From the rails or Profiles the page isn't open: nothing under the form.)
+  return <PinCheckPages i18n={i18n} binding={binding} focus={focus} check={page.check} under={screen === null ? null : <Rows i18n={i18n} binding={binding} page={page} screen={screen} />} />;
 }

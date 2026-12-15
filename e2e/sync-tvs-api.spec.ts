@@ -1168,6 +1168,7 @@ test('81g4: viewers made on one TV appear on the other with their favourites and
         await settled(b.page.getByTestId('live'));
         await openChip(b, 0, 1);
         await expect.poll(() => listed(b)).toEqual([ZED_CHANNEL.name]);
+        await expect(b.page.locator('[data-testid=live-who] [data-testid=header-viewer]')).toHaveAttribute('data-viewer-colour', '4');
         // Back on "All", so the list has channels whoever watches.
         await openChip(b, 1, 0);
       });
@@ -1198,6 +1199,8 @@ test('81g4: viewers made on one TV appear on the other with their favourites and
         expect(leaks(JSON.stringify(await profileDoc(b.page)), [ZED, KID])).toEqual([KID]);
         expect(await favourites(b.page)).toEqual([]);
         await toLive(b);
+        // The header's circle follows the sync with no start again: Zed's, then the main viewer's (step 96u2).
+        await expect(b.page.locator('[data-testid=live-who] [data-testid=header-viewer]')).toHaveAttribute('data-viewer-colour', '0');
         await openViewers(b, 3);
         expect(await text(b.page, 'viewers-row-0-line')).toBe(`${b.words['viewers.main']} · ${b.words['viewers.watching']}`);
         expect(await viewerRows(b, [1, 2])).toEqual([`${KID} 5 ${b.words['viewers.kids']}`, `${IVY} 2 ${b.words['viewers.adult']}`]);

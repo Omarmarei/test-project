@@ -423,7 +423,7 @@ function LiveScreen({
           {i18n.time(new Date(live.clock.value))}
         </p>
         {/* The header's buttons (one list with Home's, step 96p1); a kids viewer's (step 81e2) has no "Settings". */}
-        <HeaderButtons i18n={i18n} zone={header} kids={live.kids} viewerSwitch={live.viewerSwitch} on="live" />
+        <HeaderButtons i18n={i18n} zone={header} kids={live.kids} viewerSwitch={live.viewerSwitch} viewer={live.viewer} on="live" />
       </header>
       {storageFull && (
         <p class="live__storage" role="status" data-testid="live-storage">
