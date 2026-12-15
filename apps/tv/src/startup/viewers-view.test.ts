@@ -124,6 +124,8 @@ describe('the pictures (RELAY step 96w)', () => {
     expect(propsOf(none[4]).class).toBe('viewers__swatch who__tile--c2 is-focused');
     const marked = (swatches: VNode[]): number[] => swatches.map((v, i) => (propsOf(v)['aria-checked'] === 'true' ? i : -1)).filter((i) => i !== -1);
     expect([marked(none), marked(draw(0)), marked(draw(31))]).toEqual([[0], [1], [32]]);
+    // The first stays the letter for a viewer with a picture: it is what "No picture" gives back.
+    expect([avatarOf(draw(31)[0]!), textOf(draw(31)[0])]).toEqual([undefined, 'S']);
   });
 });
 

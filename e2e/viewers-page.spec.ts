@@ -228,6 +228,11 @@ for (const { locale, tag } of [
       expect([0, 1, 2, 3].map((row) => tops.filter((top) => top === [...new Set(tops)][row]).length)).toEqual([9, 9, 9, 6]);
       await remote.go(next, 'viewer-avatar/avatars/1');
       await remote.go(next, 'viewer-avatar/avatars/2');
+      // DOWN goes to the one right under it.
+      const left = async (n: number): Promise<number> => Math.round((await page.getByTestId(`viewer-avatar-${n}`).boundingBox())!.x);
+      await remote.go('DOWN', 'viewer-avatar/avatars/11');
+      expect(await left(11)).toBe(await left(2));
+      await remote.go('UP', 'viewer-avatar/avatars/2');
       await page.screenshot({ path: path.join(SHOTS, `viewers-avatar-${tag}.png`), animations: 'disabled' });
       await remote.go('OK', 'viewer-list/rows/1');
       await pageSettled(page, 2);

@@ -300,6 +300,8 @@ test('the profile added in the intro starts with nothing of the main one\'s; "Me
   await remote.go('RIGHT', 'who/viewers/1');
   await remote.go('OK', 'viewer-name/field/0');
   await typeName(page, remote, 'Nora');
+  // (Its tile first: until it is there, "+ Add" is the one at that place, and an OK on it is lost.)
+  await expect.poll(() => names(page)).toEqual([ENGLISH['viewers.me'], 'Nora', ENGLISH['viewers.addTile']]);
   await remote.expectFocus('who/viewers/1');
   await remote.press('OK');
   await onLive(page, remote);

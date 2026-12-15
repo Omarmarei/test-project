@@ -517,7 +517,9 @@ describe('Settings › "Viewers" (step 81d1)', () => {
     // No picture yet: the letter, first.
     t.pick(2);
     await t.press('actions', 2);
-    expect([t.nav.top.id, t.nav.top.position('avatars').index, (t.nav.top.zone('avatars') as { count: number }).count]).toEqual([VIEWER_AVATAR, 0, 33]);
+    expect([t.nav.top.id, t.nav.top.position('avatars').index]).toEqual([VIEWER_AVATAR, 0]);
+    // (Nine to a row, as who.css draws them: DOWN goes to the one under it.)
+    expect(t.nav.top.zone('avatars')).toMatchObject({ count: 33, columns: 9 });
     await t.press('avatars', 0);
     expect([t.nav.top.id, t.page.target.value, changes()]).toEqual([VIEWERS_SCREEN, null, []]);
     t.pick(2);
