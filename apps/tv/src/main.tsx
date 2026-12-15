@@ -1379,6 +1379,11 @@ function showLive(into: Element, language: Language | null, resume: LastChannel 
       open: (item, closed, stop, streamInfo, sleep) => settings.use((file) => file.settings.channel.openOver(item, closed, stop, streamInfo, sleep)),
       close: () => settings.loaded.value?.settings.channel.close(),
     },
+    // The error card's "Help" (step 96r2): settings.js's page about the failure, over the player.
+    help: {
+      open: (topic, stop) => settings.use((file) => file.settings.help.openOver(topic, stop)),
+      close: () => settings.loaded.peek()?.settings.help.closeOver(),
+    },
     kids,
   });
   // The channel watched last plays once the query worker gives it (step 38b): a locked one, or one

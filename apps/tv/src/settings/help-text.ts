@@ -31,6 +31,12 @@ export function helpTopics(listed: (row: 'prayer' | 'licence') => boolean): Help
   return HELP_TOPICS.filter((topic) => (topic !== 'prayer' && topic !== 'licence') || listed(topic));
 }
 
+/** What a topic's page can do itself, with its first button (step 96r2, L4): open "Sources", "Check the connection", or send the report to support. */
+export type HelpAction = 'sources' | 'connection' | 'report';
+
+/** The topics whose page does its step. */
+export const HELP_ACTIONS: { readonly [T in HelpTopic]?: HelpAction } = { add: 'sources', play: 'connection', support: 'report' };
+
 /** One block of a topic's page. */
 export type HelpBlock =
   /** A paragraph. */
@@ -39,7 +45,7 @@ export type HelpBlock =
   | { readonly kind: 'item'; readonly term: string; readonly text: string; readonly ltr: boolean }
   /** The support address, left to right in every language, after its label. */
   | { readonly kind: 'mail'; readonly text: string }
-  /** The support code "Send a report to support" showed (its label), or `none` when it hasn't sent one. */
+  /** The support code a sent report gave (its label), or `none` when none was sent. */
   | { readonly kind: 'code'; readonly text: string; readonly none: string };
 
 export interface HelpTopicText {
@@ -57,7 +63,7 @@ export const HELP_NAMES = {
   sources: 'settings.sources',
   addPhone: 'sources.addPhone',
   connection: 'settings.connection',
-  report: 'settings.report',
+  report: 'help.sendReport',
   home: 'home.title',
   search: 'search.title',
   remind: 'details.remind',

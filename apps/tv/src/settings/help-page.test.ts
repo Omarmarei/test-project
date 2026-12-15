@@ -16,8 +16,9 @@ import { HELP, LOADED } from '../i18n/loaded';
 import { HELP_SCREEN, HELP_TOPIC_SCREEN, createHelpPage, helpParts } from './help-page';
 import { SETTINGS_VISIBLE } from './settings-window';
 import { HelpListView, HelpTopicView, helpNames, topicText } from './HelpPage';
-import type { HelpBlock, HelpNames, HelpTexts, HelpTopic, HelpTopicText } from './help-text';
-import { HELP_NAMES, HELP_TOPICS, SUPPORT_EMAIL, helpNamesBy, helpTopic } from './help-text';
+import type { ReportState } from './diag-report';
+import type { HelpAction, HelpBlock, HelpNames, HelpTexts, HelpTopic, HelpTopicText } from './help-text';
+import { HELP_ACTIONS, HELP_NAMES, HELP_TOPICS, SUPPORT_EMAIL, helpNamesBy, helpTopic } from './help-text';
 
 /**
  * Settings › "Help" (RELAY step 40c): the pages' state, the words in both languages (every code
@@ -40,6 +41,7 @@ function walk(node: unknown, out: VNode[] = []): VNode[] {
 
 const propsOf = (v: unknown): Props => ((v as VNode | undefined)?.props ?? {}) as Props;
 const byTestId = (root: unknown, id: string): VNode[] => walk(root).filter((v) => propsOf(v)['data-testid'] === id);
+const byButton = (root: unknown, id: string): VNode | undefined => walk(root).find((v) => propsOf(v)['testId'] === id);
 const textOf = (node: unknown): string => {
   if (Array.isArray(node)) return node.map(textOf).join('');
   if (typeof node === 'string' || typeof node === 'number') return String(node);
@@ -61,7 +63,10 @@ function hasArabic(text: string): boolean {
 
 const idle: ItemBinding = { state: 'idle', onHover: () => undefined, onPress: () => undefined } as unknown as ItemBinding;
 
-function setup(code: () => string | null = () => null, listed: (row: 'prayer' | 'licence') => boolean = () => true) {
+/** `pages`: the buttons' pages this app has (all three); `ran`: the steps the pages' buttons ran. */
+function setup(listed: (row: 'prayer' | 'licence') => boolean = () => true, pages: readonly HelpAction[] = ['sources', 'connection', 'report']) {
+  const ran: HelpAction[] = [];
+  const report = signal<ReportState>({ state: 'idle' });
   const nav = createNavigator({
     root: { id: 'live', zones: [{ kind: 'list', id: 'channels', axis: 'vertical', count: 3 }] },
     rootBack: 'exit-dialog',
@@ -69,7 +74,8 @@ function setup(code: () => string | null = () => null, listed: (row: 'prayer' | 
     exitDialog: () => undefined,
   });
   nav.push({ id: 'settings', zones: [{ kind: 'list', id: 'items', axis: 'vertical', count: 12, visible: 7 }] });
-  return { nav, page: createHelpPage({ nav, supportCode: code, listed }) };
+  const act = (action: HelpAction): (() => void) | null => (pages.indexOf(action) === -1 ? null : () => void ran.push(action));
+  return { nav, ran, report, page: createHelpPage({ nav, report, act, listed }) };
 }
 
 describe('the help pages (RELAY step 40c)', () => {
@@ -97,7 +103,7 @@ describe('the help pages (RELAY step 40c)', () => {
 
   it('lists "Your licence" and "Prayer times" only while the settings list has their rows, asked at each opening', () => {
     const rows = { prayer: true, licence: false };
-    const { nav, page } = setup(undefined, (row) => rows[row]);
+    const { nav, page } = setup((row) => rows[row]);
     page.open();
     expect(page.topics).toEqual(['add', 'play', 'features', 'phone', 'family', 'prayer', 'keys', 'support', 'codes']);
     expect(nav.top.zone('topics')).toMatchObject({ count: 9 });
@@ -179,12 +185,71 @@ describe('the help pages (RELAY step 40c)', () => {
     }
   });
 
-  it('gives the support code as the report row has it now', () => {
-    const shown = signal<string | null>(null);
-    const { page } = setup(() => shown.value);
-    expect(page.supportCode()).toBeNull();
-    shown.value = 'ABCD-1234';
-    expect(page.supportCode()).toBe('ABCD-1234');
+  it("has the button that does the topic's step before \"Close\" on three topics (RELAY step 96r2, L4)", () => {
+    expect(HELP_ACTIONS).toEqual({ add: 'sources', play: 'connection', support: 'report' });
+    const { nav, page, ran } = setup();
+    page.open();
+    for (const topic of HELP_TOPICS) {
+      const step = HELP_ACTIONS[topic] ?? null;
+      ran.length = 0;
+      page.openTopic(topic);
+      expect(page.action.value, topic).toBe(step);
+      expect(nav.top.zone('actions'), topic).toMatchObject({ count: step === null ? 1 : 2 });
+      expect(nav.snapshot(), topic).toMatchObject({ screen: HELP_TOPIC_SCREEN, zone: 'actions', index: 0 });
+      if (step !== null) {
+        // OK runs the step and leaves the page open; "Close" is the second button.
+        nav.handle('OK');
+        expect(nav.snapshot().screen, topic).toBe(HELP_TOPIC_SCREEN);
+        nav.handle('RIGHT');
+        expect(nav.snapshot(), topic).toMatchObject({ zone: 'actions', index: 1 });
+      }
+      nav.handle('OK');
+      expect(nav.snapshot().screen, topic).toBe(HELP_SCREEN);
+      expect(ran, topic).toEqual(step === null ? [] : [step]);
+    }
+    // A step this app has no page for: "Close" alone.
+    const none = setup(undefined, ['sources']);
+    none.page.openTopic('support');
+    expect(none.page.action.value).toBeNull();
+    expect(none.nav.top.zone('actions')).toMatchObject({ count: 1 });
+    none.nav.handle('OK');
+    expect([none.ran, none.nav.snapshot().screen]).toEqual([[], 'settings']);
+  });
+
+  it('opens one topic over the player with "Close" alone (RELAY step 96r2, L4): Back and "Close" go back, STOP closes the player too', () => {
+    const { nav, page, ran } = setup();
+    const stops: string[] = [];
+    const open = (): void => page.openOver('play', () => stops.push(nav.snapshot().screen));
+    nav.push({ id: 'player', zones: [{ kind: 'list', id: 'card', axis: 'horizontal', count: 3 }] });
+    nav.top.focus('card', 2);
+    expect(page.over.value).toBe(false);
+    for (const key of ['BACK', 'OK'] as const) {
+      open();
+      expect([page.over.value, page.topic.value, page.action.value]).toEqual([true, 'play', null]);
+      expect(nav.snapshot()).toMatchObject({ screen: HELP_TOPIC_SCREEN, index: 0 });
+      expect(nav.top.zone('actions')).toMatchObject({ count: 1 });
+      nav.handle(key);
+      expect(nav.snapshot(), key).toMatchObject({ screen: 'player', zone: 'card', index: 2 });
+    }
+    expect([ran, stops]).toEqual([[], []]);
+    // STOP: the page is gone when the player closes.
+    open();
+    nav.handle('STOP');
+    expect(stops).toEqual(['player']);
+    // The player closing, or its card going, takes the page with it, once.
+    open();
+    page.closeOver();
+    expect(nav.snapshot().screen).toBe('player');
+    page.closeOver();
+    expect(nav.snapshot().screen).toBe('player');
+    nav.pop();
+    // From Help's own list STOP does nothing, and the player has no page to close.
+    page.openTopic('play');
+    expect([page.over.value, page.action.value]).toEqual([false, 'connection']);
+    nav.handle('STOP');
+    page.closeOver();
+    expect(nav.snapshot().screen).toBe(HELP_TOPIC_SCREEN);
+    expect(stops).toHaveLength(1);
   });
 });
 
@@ -284,7 +349,7 @@ describe('the help words', () => {
 
   it("quotes the screen's own words for the rows and buttons it names", () => {
     const names = helpNames(en);
-    expect(names).toMatchObject({ sources: 'Sources', addPhone: 'Add from your phone', connection: 'Check the connection', report: 'Send a report to support', watching: "Who's watching?", profiles: 'Profiles', phones: 'Trusted phones' });
+    expect(names).toMatchObject({ sources: 'Sources', addPhone: 'Add from your phone', connection: 'Check the connection', report: 'Send a report', watching: "Who's watching?", profiles: 'Profiles', phones: 'Trusted phones' });
     // Every name is a word of the catalogs, never a key that is not in (en-viewers.js's words come later).
     for (const name of Object.keys(HELP_NAMES) as (keyof HelpNames)[]) expect(names[name], name).not.toBe(HELP_NAMES[name]);
     const add = helpTopic('en', names, 'add').blocks.map((b) => (b.kind === 'p' ? b.text : '')).join(' ');
@@ -294,7 +359,7 @@ describe('the help words', () => {
     const arAdd = helpTopic('ar', arNames, 'add').blocks.map((b) => (b.kind === 'p' ? b.text : '')).join(' ');
     expect(arAdd).toContain(`«${arNames.addPhone}»`);
     const support = helpTopic('en', names, 'support').blocks.map((b) => (b.kind === 'p' ? b.text : '')).join(' ');
-    expect(support).toContain('“Send a report to support”');
+    expect(support).toContain('“Send a report”');
   });
 });
 
@@ -448,7 +513,7 @@ describe('the help in French and Spanish (RELAY step 84e1)', () => {
   it("draws the page's language: its help once its file is in, else English's", () => {
     const fr = appI18n('fr-CA', { isolate: false });
     expect(topicText(fr, 'add').title).toBe(frenchHelp(helpNames(fr)).add.title);
-    const support = HelpTopicView({ i18n: fr, topic: 'support', code: null, button: () => idle });
+    const support = HelpTopicView({ i18n: fr, topic: 'support', report: null, button: () => idle });
     expect(textOf(byTestId(support, 'help-mail')[0])).toBe(`Écrivez-nous à ${SUPPORT_EMAIL}`);
     const es = appI18n('es-US', { isolate: false });
     expect(textOf(walk(HelpListView({ i18n: es, item: () => idle, top: 3 })).find((v) => propsOf(v)['data-testid'] === 'help-topic-keys'))).toBe(
@@ -495,7 +560,7 @@ describe('the help view', () => {
   });
 
   it('draws the error codes left to right, each with its meaning', () => {
-    const root = HelpTopicView({ i18n: ar, topic: 'codes', code: null, button: () => idle });
+    const root = HelpTopicView({ i18n: ar, topic: 'codes', report: null, button: () => idle });
     const items = walk(root).filter((v) => String(propsOf(v)['data-testid'] ?? '').indexOf('help-item-') === 0);
     expect(items).toHaveLength(13);
     const term = walk(items[0]).find((v) => String(propsOf(v)['class'] ?? '').indexOf('help__term') !== -1);
@@ -504,14 +569,22 @@ describe('the help view', () => {
   });
 
   it('shows the address, and the support code when the report gave one', () => {
-    const none = HelpTopicView({ i18n: en, topic: 'support', code: null, button: () => idle });
+    const none = HelpTopicView({ i18n: en, topic: 'support', report: null, button: () => idle });
     expect(textOf(byTestId(none, 'help-mail')[0])).toBe(`Write to ${SUPPORT_EMAIL}`);
     expect(textOf(byTestId(none, 'help-code')[0])).toBe('No code yet.');
     expect(byTestId(none, 'help-code-value')).toHaveLength(0);
-    const given = HelpTopicView({ i18n: en, topic: 'support', code: 'K7Q2-M9XA', button: () => idle });
+    const given = HelpTopicView({ i18n: en, topic: 'support', report: { state: 'sent', code: 'K7Q2-M9XA' }, button: () => idle });
     expect(textOf(byTestId(given, 'help-code')[0])).toBe('Your support code K7Q2-M9XA');
     expect(propsOf(byTestId(given, 'help-code-value')[0])['dir']).toBe('ltr');
-    const arabic = HelpTopicView({ i18n: ar, topic: 'support', code: null, button: () => idle });
+    // The page sends the report too (step 96r2): it says so while it goes, and why it didn't.
+    const said = (report: ReportState): [string, unknown] => {
+      const line = byTestId(HelpTopicView({ i18n: en, topic: 'support', report, button: () => idle }), 'help-code')[0];
+      return [textOf(line), propsOf(line)['class']];
+    };
+    expect(said({ state: 'idle' })).toEqual(['No code yet.', 'help__p help__none']);
+    expect(said({ state: 'sending' })).toEqual(['Sending…', 'help__p help__none']);
+    expect(said({ state: 'failed' })).toEqual(["Couldn't send it. Check your internet connection and try again.", 'help__p help__warn']);
+    const arabic = HelpTopicView({ i18n: ar, topic: 'support', report: null, button: () => idle });
     expect(textOf(byTestId(arabic, 'help-mail')[0])).toBe(`راسلنا على ${SUPPORT_EMAIL}`);
     // The address is left to right in both languages, and the Arabic names the report row as the screen does.
     const address = walk(arabic).filter((v) => String(propsOf(v)['class'] ?? '') === 'help__address');
@@ -532,15 +605,33 @@ describe('the help view', () => {
 
   it('closes with one primary button', () => {
     const asked: number[] = [];
-    const root = HelpTopicView({ i18n: en, topic: 'keys', code: null, button: (i) => (asked.push(i), idle) });
+    const root = HelpTopicView({ i18n: en, topic: 'keys', report: null, button: (i) => (asked.push(i), idle) });
     expect(asked).toEqual([0]);
+    expect(propsOf(byButton(root, 'help-close'))).toMatchObject({ label: 'Close', variant: 'primary' });
+    expect(byButton(root, 'help-action')).toBeUndefined();
     expect(propsOf(byTestId(root, 'help-page')[0])).toMatchObject({ 'data-topic': 'keys' });
     const topics: HelpTopic[] = HELP_TOPICS.slice();
     expect(topics).toContain('keys');
   });
 
+  it("draws the topic's own button first, in its words, and \"Close\" after it (RELAY step 96r2)", () => {
+    const words = (i18n: typeof en, action: HelpAction): unknown[] => {
+      const asked: number[] = [];
+      const root = HelpTopicView({ i18n, topic: 'add', report: null, action, button: (i) => (asked.push(i), idle) });
+      const buttons = walk(root).filter((v) => typeof propsOf(v)['testId'] === 'string');
+      expect(asked).toEqual([0, 1]);
+      expect(buttons.map((v) => propsOf(v)['testId'])).toEqual(['help-action', 'help-close']);
+      expect(buttons.map((v) => propsOf(v)['variant'])).toEqual(['primary', undefined]);
+      return buttons.map((v) => propsOf(v)['label']);
+    };
+    expect(words(en, 'sources')).toEqual(['Open Sources', 'Close']);
+    expect(words(en, 'connection')).toEqual(['Check the connection', 'Close']);
+    expect(words(en, 'report')).toEqual(['Send a report', 'Close']);
+    expect(words(ar, 'report')).toEqual(['إرسال تقرير', 'إغلاق']);
+  });
+
   it('says beside "Close" how to turn a page in parts, and turns it for the pointer (RELAY step 96r1)', () => {
-    const view = (part: number, parts: number, turned: number[] = []): VNode | undefined => byTestId(HelpTopicView({ i18n: en, topic: 'codes', code: null, button: () => idle, part, parts, turn: (by) => void turned.push(by) }), 'help-turn')[0];
+    const view = (part: number, parts: number, turned: number[] = []): VNode | undefined => byTestId(HelpTopicView({ i18n: en, topic: 'codes', report: null, button: () => idle, part, parts, turn: (by) => void turned.push(by) }), 'help-turn')[0];
     expect(view(0, 1)).toBeUndefined();
     expect(textOf(view(0, 3))).toBe('Press Down for more');
     expect(textOf(view(1, 3))).toBe('Press Down for more');

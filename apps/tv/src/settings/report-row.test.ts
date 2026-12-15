@@ -6,7 +6,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { appI18n } from '../i18n';
 import type { ReportRow, ReportState } from './diag-report';
 import { createReportRow } from './diag-report';
-import { ReportItem, SettingsView, itemText, reportText } from './SettingsScreen';
+import { reportText } from './report-text';
+import { ReportItem, SettingsView, itemText } from './SettingsScreen';
 
 /**
  * Settings' "Send a report to support" row (RELAY step 33d2): its state (`diag-report.ts`) and as

@@ -129,7 +129,7 @@ export function englishHelp(n: HelpNames): HelpTopicTexts {
       blocks: [
         p('Tell us what happens, on which channel, and what the screen says.'),
         { kind: 'mail', text: 'Write to' },
-        p(`Choose “${n.report}” in Settings first. It sends your TV’s model, the app’s state and recent errors, never your links or logins, and shows a support code. Give us that code with your question.`),
+        p(`Choose “${n.report}” first. It sends your TV’s model, the app’s state and recent errors, never your links or logins, and shows a support code. Give us that code with your question.`),
         { kind: 'code', text: 'Your support code', none: 'No code yet.' },
       ],
     },

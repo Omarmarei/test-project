@@ -133,7 +133,7 @@ export function spanishHelp(n: HelpNames): HelpTopicTexts {
       blocks: [
         p('Cuéntenos qué pasa, en qué canal y qué dice la pantalla.'),
         { kind: 'mail', text: 'Escríbanos a' },
-        p(`Primero elija “${n.report}” en Configuración. Envía el modelo de su televisor, el estado de la aplicación y los errores recientes, nunca sus enlaces ni credenciales, y muestra un código de soporte. Compártanos ese código junto con su pregunta.`),
+        p(`Primero elija “${n.report}”. Envía el modelo de su televisor, el estado de la aplicación y los errores recientes, nunca sus enlaces ni credenciales, y muestra un código de soporte. Compártanos ese código junto con su pregunta.`),
         { kind: 'code', text: 'Su código de soporte', none: 'Aún no hay código.' },
       ],
     },

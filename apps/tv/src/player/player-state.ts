@@ -31,7 +31,7 @@ import { asInfoBar } from './info-bar';
  *
  *   actions  (the info bar's buttons: "Previous channel", "Audio and subtitles", "Picture",
  *            "Favourites", "Edit"; a movie's: "Audio and subtitles", "Stream info", "Picture")
- *   card     (the error card's "Try again" and "Channels", only once the player gave up)
+ *   card     (the error card's "Try again", "Channels" and "Help", only once the player gave up)
  *
  * - **Zapping:** CH+/CH− and UP/DOWN move through the list the live screen showed, wrapping at
  *   its ends. The info bar shows the new channel at once; its stream opens `ZAP_DELAY_MS` after
@@ -137,6 +137,10 @@ import { asInfoBar } from './info-bar';
  *   channel" menu over the player for the channel on the bar (`editChannel`), as the star opens
  *   the favourites. A movie has no pencil, nor a kids viewer's player (step 81e2, `kids`: Settings
  *   are an adult's). The menu closes with the player, and when a card shows.
+ * - **"Help" on the error card** (step 96r2, L4; `options.help`): settings.js's page about the
+ *   failure over the player: the error codes, or "A channel doesn't play" with no internet. Back
+ *   returns to the card; the page closes when the card goes (the network came back), when the
+ *   config refuses playback, and with the player. A kids viewer's card has no "Help".
  * - **"Start over"** (step 66c): while a channel plays live and its programme on air can be watched
  *   from its start (`startOver`), the info bar has one more button, last (`START_OVER_ACTION`),
  *   drawn at the end of the programme's line: the row of buttons has no room for it. It follows the
@@ -491,8 +495,18 @@ export interface PlayerOptions {
   readonly favourites?: FavouriteHost;
   /** "Edit channel" (step 36c, settings.js's; absent: the pencil does nothing). */
   readonly editChannel?: ChannelEditHost;
-  /** A kids viewer watches (step 81e2): the info bar has no pencil. */
+  /** Help over the player (step 96r2, settings.js's; absent: the error card has no "Help"). */
+  readonly help?: PlayerHelpHost;
+  /** A kids viewer watches (step 81e2): the info bar has no pencil, the error card no "Help". */
   readonly kids?: boolean;
+}
+
+/** Help over the player (step 96r2): settings.js's page about the failure on the card, which main opens and closes. */
+export interface PlayerHelpHost {
+  /** Opens the page about `topic`; `stop` runs on STOP in it (the player closes). */
+  open(topic: 'codes' | 'play', stop: () => void): void;
+  /** Closes it, if it shows. */
+  close(): void;
 }
 
 /** "Edit channel" over the player (step 36c): settings.js's menu, which main opens and closes. */
@@ -547,6 +561,8 @@ export interface Player {
   setSubtitleSize(size: SubtitleSize): void;
   /** "Clock while watching" (step 39a): the time over the video while the info bar is hidden. */
   readonly watchClock: ReadonlySignal<boolean>;
+  /** The error card has "Help" (step 96r2). */
+  readonly helps: boolean;
   /** Turns the clock over the video on or off from now on, kept (`watchClocked`). */
   setWatchClock(on: boolean): void;
   /** "Still watching?" (step 39c; `null`: not asked now): why it asks, and the seconds before the player closes. */
@@ -768,6 +784,7 @@ export function createPlayer(options: PlayerOptions): Player {
   const liveSeek = signal<ArchiveProgramme | null>(null);
   const movie = signal<PlayingMovie | null>(null);
   // A kids viewer's buttons (step 81e2): the channel's without the pencil, each list made once (the effect below compares them).
+  const helps = options.help !== undefined && options.kids !== true;
   const own = (list: readonly PlayerAction[]): readonly PlayerAction[] => (options.kids === true ? list.filter((action) => action !== 'edit') : list);
   const channelActions = own(CHANNEL_ACTIONS);
   const startOverActions = own(START_OVER_ACTIONS);
@@ -1053,15 +1070,19 @@ export function createPlayer(options: PlayerOptions): Player {
       cancelSeek();
       // "Still watching?" (step 39c) gives way to the card, and waits for it to go.
       guard.covered();
-    } else menu.sync();
+    } else {
+      menu.sync();
+      // "Help" over the card goes with it (step 96r2: the network came back, and it plays again).
+      options.help?.close();
+    }
     const top = screen.value;
     if (top === null || card === carded) return;
     carded = card;
     // An episode's end (step 27c2): the next one, when its show has one.
     const filmEnded = card && s.state === 'ended' && film !== null;
     if (filmEnded) offerNext();
-    // A movie's end has one button, "Back"; an episode's with a next one has "Play now" first.
-    top.update(cardZone(!card ? 0 : filmEnded && upNext.value === null ? 1 : 2));
+    // The error card has "Help" last (step 96r2). A movie's end has one button, "Back"; an episode's with a next one has "Play now" first.
+    top.update(cardZone(!card ? 0 : helps && s.state === 'failed' && refused.value === null ? 3 : filmEnded && upNext.value === null ? 1 : 2));
     if (card) {
       top.focus('card', 0);
       showInfo();
@@ -1130,6 +1151,7 @@ export function createPlayer(options: PlayerOptions): Player {
     positionTimer = clear(positionTimer);
     stopNext();
     closeMenus();
+    options.help?.close();
     guard.covered();
     resumeFrame = false;
     // The card first: the stopped stream's states then find it shown.
@@ -2068,6 +2090,7 @@ export function createPlayer(options: PlayerOptions): Player {
     keepFilm();
     // The menus' screens are on top of the player's: they go first.
     closeMenus();
+    options.help?.close();
     streamInfo.hide();
     seq += 1;
     zapTimer = clear(zapTimer);
@@ -2290,6 +2313,8 @@ export function createPlayer(options: PlayerOptions): Player {
     }
     // The config's refusal (step 30c2b): its one button closes the player.
     else if (focus.zone === 'card' && refused.value !== null) close();
+    // The error card's "Help" (step 96r2; no other card has a third button).
+    else if (focus.zone === 'card' && focus.index === 2) options.help?.open(status.value.failure?.category === 'internet' ? 'play' : 'codes', () => close());
     // A movie's cards (step 26c): the error card's "Try again" plays on from where it was; "Back" closes the player.
     else if (focus.zone === 'card' && film !== null && focus.index === 0 && status.value.state === 'failed') playFilm(lastAt);
     // An episode's end (step 27c2): "Play now" plays the next one; "Back" closes the player.
@@ -2423,6 +2448,7 @@ export function createPlayer(options: PlayerOptions): Player {
     setPicture: choosePicture,
     setSubtitleSize: (size) => menu.setSize(size),
     watchClock,
+    helps,
     setWatchClock(on: boolean): void {
       if (on === watchClock.value) return;
       watchClock.value = on;

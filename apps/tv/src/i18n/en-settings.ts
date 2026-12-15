@@ -200,6 +200,8 @@ export const EN_SETTINGS = {
   // A help page in parts (step 96r1): beside "Close", the key that turns it.
   'help.down': 'Press Down for more',
   'help.up': 'Press Up to go back',
+  'help.openSources': 'Open Sources',
+  'help.sendReport': 'Send a report',
   // "About Lablo" (step 40d): the row; its pages' words are in packages/protocol/src/legal-en.ts (this file's, step 84e1).
   'settings.about': 'About Lablo',
   'settings.aboutHint': 'The version, the terms of use and the privacy policy',
@@ -268,16 +270,16 @@ export const EN_SETTINGS = {
   'connection.speed.sd': 'Enough for SD, not for HD',
   'connection.speed.slow': 'Too slow for smooth video',
   'connection.verdict.offline': "This TV isn't connected to the internet. Check its network settings, then check again.",
-  'connection.verdict.app': 'Something went wrong in Lablo. If it keeps happening, send a report to support from Settings.',
+  'connection.verdict.app': 'Something went wrong in Lablo. If it keeps happening, send a report to support.',
   'connection.verdict.none': 'Lablo has no playlist or login to check yet.',
   'connection.verdict.noAnswer': "No server answered. Check the TV's internet connection. If other apps work, the problem is on your provider's side.",
   'connection.verdict.provider': "Your provider's server isn't answering properly. The problem is on the provider's side: try again later, or contact your provider.",
   'connection.verdict.login': 'A source has no login on this TV. Give it again in Settings › Sources.',
   'connection.verdict.device': "Your internet and your provider answer, but this TV can't play the last stream's format. Other channels may play.",
   'connection.verdict.channel': "Your internet and your provider answer, but the provider didn't send the last stream. Ask your provider about that channel.",
-  'connection.verdict.test': "Lablo's test stream didn't play on this TV. Restart the TV, then try again. If it still doesn't play, send a report to support from Settings.",
+  'connection.verdict.test': "Lablo's test stream didn't play on this TV. Restart the TV, then try again. If it still doesn't play, send a report to support.",
   'connection.verdict.streams': "This TV and Lablo play video: the problem is with your provider's streams. Ask your provider about the channels that don't play.",
-  'connection.verdict.ok': "Your internet and your provider answer. If a channel doesn't play, try it again, or send a report to support from Settings.",
+  'connection.verdict.ok': "Your internet and your provider answer. If a channel doesn't play, try it again, or send a report to support.",
   // "Channel groups" (step 35d): the favourites lists and the live groups.
   'settings.groups': 'Channel groups',
   'settings.groupsHint': 'Your favourites lists, and which groups show and in what order',

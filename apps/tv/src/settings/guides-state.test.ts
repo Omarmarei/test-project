@@ -1629,12 +1629,12 @@ describe('the settings screen', () => {
     expect(t.at()).toBe('settings · items 5');
     expect(send).toHaveBeenCalledTimes(1);
     expect(settings.report!.state.value).toEqual({ state: 'sending' });
-    // "Help" (step 40c) shows the support code the row gives, when it gives one.
-    expect(settings.help.supportCode()).toBeNull();
+    // "Help" (step 40c) follows the row: sending, then the code it gives.
+    expect(settings.help.report!.value).toEqual({ state: 'sending' });
     sends[0]!({ state: 'sent', code: 'K7M2Q9' });
     await flush();
     expect(settings.report!.state.value).toEqual({ state: 'sent', code: 'K7M2Q9' });
-    expect(settings.help.supportCode()).toBe('K7M2Q9');
+    expect(settings.help.report!.value).toEqual({ state: 'sent', code: 'K7M2Q9' });
     // "Help" is the row before it: OK opens its list of topics, Back returns to the row.
     await t.press('UP');
     expect(t.at()).toBe('settings · items 4');
@@ -1647,11 +1647,78 @@ describe('the settings screen', () => {
     await t.press('BACK');
     settings.open();
     expect(settings.report!.state.value).toEqual({ state: 'idle' });
-    expect(settings.help.supportCode()).toBeNull();
+    expect(settings.help.report!.value).toEqual({ state: 'idle' });
     settings.dispose();
     // Disposed with the settings: OK sends no more.
     settings.report!.press();
     expect(send).toHaveBeenCalledTimes(1);
+  });
+
+  it("does a Help topic's step from its page (RELAY step 96r2, L4): Sources, the connection check, the report; Back returns to the page", async () => {
+    const t = setup();
+    const send = vi.fn(() => Promise.resolve<DiagSendResult>({ state: 'sent', code: 'K7M2Q9' }));
+    const options = {
+      nav: t.nav,
+      engine: t.engine,
+      refreshNow: t.refresh.refreshNow,
+      offsetChanged: t.offsetChanged,
+      platform: { textKey: () => null, onSoftKeyboard: () => () => undefined },
+    };
+    const settings = createSettings({ ...options, report: { send }, connection: { online: () => false, last: () => null, checkSources: () => Promise.resolve([]) } });
+    settings.open();
+    settings.help.openTopic('add');
+    await t.press('OK');
+    expect(t.at()).toMatch(/^sources · /);
+    await t.press('BACK');
+    expect(t.at()).toBe('help-topic · actions 0');
+    await t.press('BACK');
+    settings.help.openTopic('play');
+    await t.press('OK');
+    expect(t.at()).toBe('connection-check · actions 0');
+    await t.press('BACK', 'BACK');
+    settings.help.openTopic('support');
+    await t.press('OK');
+    expect(t.at()).toBe('help-topic · actions 0');
+    expect(send).toHaveBeenCalledTimes(1);
+    expect(settings.report!.state.value).toEqual({ state: 'sent', code: 'K7M2Q9' });
+    settings.dispose();
+    while (t.nav.pop()) {
+      // Down to the live list.
+    }
+    // Without the report or the connection check their topics have "Close" alone.
+    const fewer = createSettings(options);
+    fewer.open();
+    for (const topic of ['play', 'support'] as const) {
+      fewer.help.openTopic(topic);
+      expect(fewer.help.action.value, topic).toBeNull();
+      await t.press('OK');
+      expect(t.at(), topic).toMatch(/^settings · /);
+    }
+    expect(fewer.help.report).toBeNull();
+    fewer.dispose();
+  });
+
+  it('gives the connection check the report row (RELAY step 96r2): its button sends the same report', async () => {
+    const t = setup();
+    t.engine.failRead = true;
+    const send = vi.fn(() => Promise.resolve<DiagSendResult>({ state: 'sent', code: 'K7M2Q9' }));
+    const settings = createSettings({
+      nav: t.nav,
+      engine: t.engine,
+      refreshNow: t.refresh.refreshNow,
+      offsetChanged: t.offsetChanged,
+      platform: { textKey: () => null, onSoftKeyboard: () => () => undefined },
+      report: { send },
+      connection: { online: () => true, last: () => null, checkSources: () => Promise.resolve([]) },
+    });
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    settings.connection!.open();
+    await flush();
+    expect(settings.connection!.buttons.value).toEqual(['again', 'report', 'close']);
+    await t.press('RIGHT', 'OK');
+    expect(send).toHaveBeenCalledTimes(1);
+    expect(settings.report!.state.value).toEqual({ state: 'sent', code: 'K7M2Q9' });
+    settings.dispose();
   });
 
   it('lists "TV guides" second, which opens the guides screen; Back goes back one screen at a time', async () => {

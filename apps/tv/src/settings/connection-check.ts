@@ -1,11 +1,12 @@
 import type { ReadonlySignal } from '@preact/signals';
-import { effect, signal } from '@preact/signals';
+import { computed, effect, signal } from '@preact/signals';
 import type { LoadedProfile, SourceProbe, StoredSource } from '@lablo/data';
 import type { Container, PlaybackFailure, PlayerStatus, PlayRequest } from '@lablo/player';
 import { accountProblemCode, containerOf } from '@lablo/player';
-import type { Navigator, Screen } from '@lablo/ui';
+import type { Navigator, Screen, ZoneSpec } from '@lablo/ui';
 import { storedSources } from '../onboarding/engine-loader';
 import type { LastPlay } from '../player/last-play';
+import type { ReportRow, ReportState } from './diag-report';
 import type { SpeedFile, SpeedResult, SpeedRun } from './speed-test';
 import { measureSpeed } from './speed-test';
 
@@ -36,6 +37,12 @@ import { measureSpeed } from './speed-test';
  * doesn't slow their answers), it measures the file (`speed-test.ts`, at most 8 s): the line says
  * the speed and what it is enough for. Offline it measures nothing. "Check again", the page
  * closing, the test stream starting and dispose stop it. It is not in `pending`. Nothing is sent.
+ *
+ * **The report to support** (step 96r2, L4): on a verdict whose line asks for one (`REPORTED`) the
+ * page has a "Send a report" button, which presses the settings' own row (`diag-report.ts`). The
+ * page then shows the report in the verdict's place (`reported`: sending, its code, or not sent)
+ * until the next check. The buttons come and go with the answers (`connectionButtons`), and the
+ * focus stays on the button it was on.
  *
  * Main-safe as the settings are: no `trim`, `.sort(`, regex, `for…of` or object spread.
  */
@@ -160,6 +167,10 @@ export interface ConnectionCheck {
   readonly testView: ReadonlySignal<TestView>;
   /** The speed line (step 64b); `null` when the config named no file at this check. */
   readonly speed: ReadonlySignal<SpeedLine | null>;
+  /** The page's buttons now, in their order. */
+  readonly buttons: ReadonlySignal<readonly ConnectionButton[]>;
+  /** The report this page sent since its last check (`null`: none), shown in the verdict's place. */
+  readonly reported: ReadonlySignal<ReportState | null>;
   /** Opens the page and checks. */
   open(): void;
   /** "Check again". */
@@ -239,12 +250,23 @@ export function testRequest(url: string): PlayRequest {
   return { key: TEST_SOURCE, src: TEST_SOURCE, mode: 'vod', candidates: [{ url, container: containerOf(url) }] };
 }
 
-/** The page's buttons: "Check again", "Test stream" with a link, "Close". */
-function actionsCount(testable: boolean): number {
-  return testable ? 3 : 2;
+/** The page's buttons: "Check again", "Test stream", "Send a report", "Close". */
+export type ConnectionButton = 'again' | 'test' | 'report' | 'close';
+
+/** The verdicts whose line asks for a report to support. */
+const REPORTED: readonly (ConnectionVerdict | null)[] = ['app', 'test', 'ok'];
+
+/** The buttons for `state`: the test stream's with a link, the report's on a verdict that asks for one, where the app has one to send. */
+export function connectionButtons(state: ConnectionState, reports: boolean): ConnectionButton[] {
+  const buttons: ConnectionButton[] = ['again'];
+  if (state.testable) buttons.push('test');
+  if (reports && REPORTED.indexOf(connectionVerdict(state)) !== -1) buttons.push('report');
+  buttons.push('close');
+  return buttons;
 }
 
-export function createConnectionCheck(nav: Navigator, engine: ConnectionEngine, options: ConnectionOptions): ConnectionCheck {
+/** `report`: the settings' "Send a report to support" row (`null`: none). */
+export function createConnectionCheck(nav: Navigator, engine: ConnectionEngine, options: ConnectionOptions, report: ReportRow | null = null): ConnectionCheck {
   const state = signal<ConnectionState>({ online: true, sources: null, failed: false, last: null, testable: false, test: null });
   const pending = signal(0);
   const testView = signal<TestView>({ phase: 'opening', failure: null });
@@ -259,16 +281,32 @@ export function createConnectionCheck(nav: Navigator, engine: ConnectionEngine, 
   /** The speed measurement running, and the removal of its watch on the page. */
   let measuring: { readonly run: SpeedRun; readonly unfollow: () => void } | null = null;
 
+  const buttons = computed(() => connectionButtons(state.value, report !== null));
+  /** "Send a report" was pressed since the last check. */
+  const asked = signal(false);
+
   const testable = (): boolean => options.test !== undefined && options.test.link() !== null;
+
+  const actions = (): ZoneSpec => ({ kind: 'list', id: 'actions', axis: 'horizontal', count: buttons.peek().length });
+
+  /** The new state; the open page's buttons follow it, the focus on the one it was on ("Close" stays "Close" as "Send a report" comes before it), or on "Close" when that one went (never on "Send a report" by itself). */
+  const set = (next: ConnectionState): void => {
+    const on = page === null || !page.open ? undefined : buttons.peek()[page.position('actions').index];
+    state.value = next;
+    if (page === null || on === undefined) return;
+    page.update(actions());
+    const index = buttons.peek().indexOf(on);
+    page.remember('actions', index === -1 ? buttons.peek().length - 1 : index);
+  };
 
   /** A new state, keeping the test's result as it is now (a test may end while servers answer). */
   const put = (online: boolean, sources: readonly SourceLine[] | null, failed: boolean, last: LastPlay | null, canTest: boolean): void => {
-    state.value = { online, sources, failed, last, testable: canTest, test: state.peek().test };
+    set({ online, sources, failed, last, testable: canTest, test: state.peek().test });
   };
 
   const setTest = (test: TestResult | null): void => {
     const now = state.peek();
-    state.value = { online: now.online, sources: now.sources, failed: now.failed, last: now.last, testable: now.testable, test };
+    set({ online: now.online, sources: now.sources, failed: now.failed, last: now.last, testable: now.testable, test });
   };
 
   /** Stops the speed measurement; its result is dropped. */
@@ -310,7 +348,7 @@ export function createConnectionCheck(nav: Navigator, engine: ConnectionEngine, 
     const file = options.speed === undefined ? null : options.speed.file();
     stopSpeed();
     speed.value = file === null ? null : { state: online ? 'waiting' : 'none' };
-    if (page !== null && page.open) page.update({ kind: 'list', id: 'actions', axis: 'horizontal', count: actionsCount(canTest) });
+    asked.value = false;
     put(online, online ? null : [], false, last, canTest);
     if (!online) return;
     pending.value += 1;
@@ -380,8 +418,7 @@ export function createConnectionCheck(nav: Navigator, engine: ConnectionEngine, 
   const dropTest = (): void => {
     const now = state.peek();
     if (!now.testable || testable()) return;
-    state.value = { online: now.online, sources: now.sources, failed: now.failed, last: now.last, testable: false, test: now.test };
-    if (page !== null && page.open) page.update({ kind: 'list', id: 'actions', axis: 'horizontal', count: actionsCount(false) });
+    set({ online: now.online, sources: now.sources, failed: now.failed, last: now.last, testable: false, test: now.test });
   };
 
   const endTest = (): void => {
@@ -461,16 +498,22 @@ export function createConnectionCheck(nav: Navigator, engine: ConnectionEngine, 
     pending,
     testView,
     speed,
+    buttons,
+    reported: computed(() => (report === null || !asked.value || report.state.value.state === 'idle' ? null : report.state.value)),
     open(): void {
-      setTest(null);
-      const canTest = testable();
+      // (The last opening's answers go before the page shows: its buttons are the unanswered page's.)
+      set({ online: true, sources: null, failed: false, last: null, testable: testable(), test: null });
       page = nav.push({
         id: CONNECTION_SCREEN,
-        zones: [{ kind: 'list', id: 'actions', axis: 'horizontal', count: actionsCount(canTest) }],
+        zones: [actions()],
         onSelect: (focus) => {
-          if (focus.index === 0) check();
-          else if (focus.index === 1 && state.peek().testable) startTest();
-          else nav.pop();
+          const button = buttons.peek()[focus.index];
+          if (button === 'again') check();
+          else if (button === 'test') startTest();
+          else if (button === 'report') {
+            asked.value = true;
+            report?.press();
+          } else nav.pop();
         },
       });
       check();

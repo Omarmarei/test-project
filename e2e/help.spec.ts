@@ -13,7 +13,7 @@ import { englishHelp } from '../apps/tv/src/i18n/help-en';
 import { spanishHelp } from '../apps/tv/src/i18n/help-es';
 import { frenchHelp } from '../apps/tv/src/i18n/help-fr';
 import type { HelpTexts } from '../apps/tv/src/settings/help-text';
-import { HELP_TOPICS, SUPPORT_EMAIL, helpNamesBy } from '../apps/tv/src/settings/help-text';
+import { HELP_ACTIONS, HELP_TOPICS, SUPPORT_EMAIL, helpNamesBy } from '../apps/tv/src/settings/help-text';
 import { stripIsolates } from '../packages/core/src/bidi';
 import { devSignedAnswer } from '../tools/engines/src/config';
 import { lockingLicence } from '../tools/engines/src/licence-stand-in';
@@ -153,7 +153,8 @@ for (const { locale, tag } of [
         // Nothing is clipped: at the normal size each page shows all its words at once (the pseudo-locale's longer ones in two parts); the title and "Close" are in the safe area.
         const parts = await walkParts(page, remote, topic);
         expect(parts, `${topic} parts`).toBeLessThanOrEqual(words === null ? 2 : 1);
-        for (const id of ['help-title', 'help-close']) {
+        const step = HELP_ACTIONS[topic];
+        for (const id of step === undefined ? ['help-title', 'help-close'] : ['help-title', 'help-action', 'help-close']) {
           const box = await page.getByTestId(id).boundingBox();
           expect(box, id).not.toBeNull();
           expect(box!.x, id).toBeGreaterThanOrEqual(SAFE.left);
@@ -177,6 +178,13 @@ for (const { locale, tag } of [
           await expect(page.getByTestId('help-code')).toBeVisible();
           await expect(page.getByTestId('help-code-value')).toHaveCount(0);
         }
+        // The topic's own button comes first (step 96r2): "Sources" and the check open over the page, and Back returns to it.
+        if (step === 'sources' || step === 'connection') {
+          await remote.press('OK');
+          await expect(page.getByTestId(step)).toBeVisible();
+          await remote.go('BACK', 'help-topic/actions/0');
+        }
+        if (step !== undefined) await remote.go(next, 'help-topic/actions/1');
         await remote.go('OK', `help/topics/${i}`);
       });
     }
@@ -220,13 +228,15 @@ for (const { locale, tag } of [
         const parts = await walkParts(page, remote, topic);
         if (parts > 1) long += 1;
         // "Close" and the line beside it stay in the safe area.
-        for (const id of parts > 1 ? ['help-close', 'help-turn'] : ['help-close']) {
+        const step = HELP_ACTIONS[topic];
+        for (const id of ['help-close'].concat(parts > 1 ? ['help-turn'] : [], step === undefined ? [] : ['help-action'])) {
           const box = (await page.getByTestId(id).boundingBox())!;
           expect(box.x, id).toBeGreaterThanOrEqual(SAFE.left);
           expect(box.x + box.width, id).toBeLessThanOrEqual(SAFE.right);
           expect(box.y + box.height, id).toBeLessThanOrEqual(SAFE.bottom);
         }
         await page.screenshot({ path: path.join(SHOTS, `help-large-${topic}-${tag}.png`), animations: 'disabled' });
+        if (step !== undefined) await remote.go(tag === 'ar' ? 'LEFT' : 'RIGHT', 'help-topic/actions/1');
         await remote.go('OK', `help/topics/${i}`);
       });
     }

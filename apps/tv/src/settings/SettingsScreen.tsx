@@ -50,7 +50,8 @@ import type { SourceRow, SourcesList } from './sources-state';
 import { SOURCE_MENU, SOURCE_REMOVE, SOURCE_RENAME, SOURCES_SCREEN, shownHost } from './sources-state';
 import { ADD_SCREEN } from './source-add';
 import { SourceAddPage, SourceMenuDialog, SourceRemoveDialog, SourceRenameDialog, SourcesHeader } from './SourceDialogs';
-import type { ReportRow, ReportState } from './diag-report';
+import type { ReportRow } from './diag-report';
+import { reportText } from './report-text';
 import type { TelemetrySwitch } from './telemetry-switch';
 import type { UnmatchedList } from './unmatched-state';
 import { UNMATCHED } from './unmatched-state';
@@ -516,17 +517,6 @@ export function TelemetryRow({ i18n, item, telemetry }: { i18n: AppI18n; item: I
   );
 }
 
-/**
- * The report's line and its code (step 33d2): what it holds; "Sending…"; the support code beside
- * the name, with a line saying what to do with it; or why it failed, in the warning colour.
- */
-export function reportText(t: Translate, state: ReportState): { hint: string; code: string | null; warn: boolean } {
-  if (state.state === 'sending') return { hint: t('settings.reportSending'), code: null, warn: false };
-  if (state.state === 'sent') return { hint: t('settings.reportSent'), code: state.code, warn: false };
-  if (state.state === 'failed') return { hint: t('settings.reportFailed'), code: null, warn: true };
-  return { hint: t('settings.reportHint'), code: null, warn: false };
-}
-
 /** "Send a report to support" (step 33d2): OK sends it, then its support code shows beside the name, left to right in both languages. */
 export function ReportItem({ i18n, item, report }: { i18n: AppI18n; item: ItemBinding; report: ReportRow }) {
   const { t } = i18n;
@@ -960,7 +950,7 @@ export function SettingsScreen({ settings, i18n, binding, focus }: Props) {
   const listScreen = focus.screen === 'settings' ? (settings.list ?? binding.nav.top) : underLanguage;
   return (
     <main
-      class="settings"
+      class={focus.screen === HELP_TOPIC_SCREEN && settings.help.over.value ? 'settings settings--over' : 'settings'}
       data-testid="settings-screen"
       data-ready="true"
       data-language={i18n.locale.pseudo ? 'pseudo' : i18n.locale.language}

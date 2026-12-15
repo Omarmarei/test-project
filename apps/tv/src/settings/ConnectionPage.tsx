@@ -7,8 +7,10 @@ import type { AppI18n, MessageKey } from '../i18n';
 import type { LastPlay } from '../player/last-play';
 import { ACCOUNT_TEXT, CATEGORY_TEXT } from '../player/PlayerScreen';
 import { containerName } from '../player/stream-info';
-import type { ConnectionCheck, ConnectionState, ConnectionVerdict, SpeedLine, TestResult, TestView } from './connection-check';
+import type { ConnectionButton, ConnectionCheck, ConnectionState, ConnectionVerdict, SpeedLine, TestResult, TestView } from './connection-check';
 import { connectionVerdict } from './connection-check';
+import type { ReportState } from './diag-report';
+import { reportText } from './report-text';
 import type { SpeedVerdict } from './speed-test';
 import { SPEED_LIMIT_MS, speedVerdict } from './speed-test';
 
@@ -26,6 +28,9 @@ import { SPEED_LIMIT_MS, speedVerdict } from './speed-test';
  * With a speed test file in the config (step 64b) the page has a "Connection speed" line after
  * the internet's: "Measuring…" with a bar that fills over the test's 8 s, then the speed and what
  * it is enough for.
+ *
+ * On a verdict that asks for a report (step 96r2) the page has "Send a report" before "Close"; once
+ * pressed, the report's line takes the verdict's place: sending, its support code, or not sent.
  */
 
 /** How a line reads: `ok`, `warn` (the warning colour), `info`, or `checking`. */
@@ -54,6 +59,14 @@ const VERDICT_TEXT: Readonly<Record<ConnectionVerdict, MessageKey>> = {
   streams: 'connection.verdict.streams',
   channel: 'connection.verdict.channel',
   ok: 'connection.verdict.ok',
+};
+
+/** The buttons' words and test ids. */
+const BUTTON_TEXT: Readonly<Record<ConnectionButton, readonly [MessageKey, string]>> = {
+  again: ['connection.again', 'connection-again'],
+  test: ['connection.test', 'connection-test-play'],
+  report: ['help.sendReport', 'connection-report-send'],
+  close: ['action.close', 'connection-close'],
 };
 
 /** What the speed is enough for, in words (step 64b). */
@@ -193,6 +206,21 @@ function lineView(name: string, text: LineText, testId: string, own: boolean, ba
   );
 }
 
+/** The report's line in the verdict's place (step 96r2): the support code left to right in every language. */
+function reportView(i18n: AppI18n, report: ReportState): VNode {
+  const text = reportText(i18n.t, report);
+  return (
+    <p class={`connection__verdict is-${text.warn ? 'warn' : text.code === null ? 'checking' : 'info'}`} role="status" aria-live="polite" data-testid="connection-report" data-report={report.state}>
+      {text.hint}
+      {text.code !== null && (
+        <span class="connection__code" dir="ltr" translate={false} data-testid="connection-report-code">
+          {text.code}
+        </span>
+      )}
+    </p>
+  );
+}
+
 /** The page as drawn, hook-free (the buttons' bindings come from `ConnectionPage`). */
 export function ConnectionView({ i18n, check, button }: { i18n: AppI18n; check: ConnectionCheck; button: (index: number) => ItemBinding }) {
   const { t } = i18n;
@@ -201,14 +229,19 @@ export function ConnectionView({ i18n, check, button }: { i18n: AppI18n; check: 
   const tone = verdictTone(verdict);
   const sources = state.sources ?? [];
   const speed = check.speed.value;
+  const reported = check.reported.value;
   return (
     <div class="settings__page connection" data-testid="connection" data-verdict={verdict ?? ''}>
       <header class="settings__header">
         <h1 class="settings__title">{t('settings.connection')}</h1>
       </header>
-      <p class={`connection__verdict is-${tone}`} role="status" aria-live="polite" data-testid="connection-verdict">
-        {verdict === null ? t('connection.checking') : t(VERDICT_TEXT[verdict])}
-      </p>
+      {reported !== null ? (
+        reportView(i18n, reported)
+      ) : (
+        <p class={`connection__verdict is-${tone}`} role="status" aria-live="polite" data-testid="connection-verdict">
+          {verdict === null ? t('connection.checking') : t(VERDICT_TEXT[verdict])}
+        </p>
+      )}
       <div class="connection__lines">
         {lineView(t('connection.internet'), internetText(i18n, state), 'connection-internet', false)}
         {speed !== null && lineView(t('connection.speed'), speedText(i18n, speed), 'connection-speed', false, speed.state === 'measuring')}
@@ -217,9 +250,9 @@ export function ConnectionView({ i18n, check, button }: { i18n: AppI18n; check: 
         {state.testable && lineView(t('connection.test'), testText(i18n, state.test), 'connection-test', false)}
       </div>
       <div class="connection__buttons">
-        <Button label={t('connection.again')} variant="primary" {...button(0)} testId="connection-again" />
-        {state.testable && <Button label={t('connection.test')} {...button(1)} testId="connection-test-play" />}
-        <Button label={t('action.close')} {...button(state.testable ? 2 : 1)} testId="connection-close" />
+        {check.buttons.value.map((id, i) => (
+          <Button key={id} label={t(BUTTON_TEXT[id][0])} {...(i === 0 ? { variant: 'primary' as const } : {})} {...button(i)} testId={BUTTON_TEXT[id][1]} />
+        ))}
       </div>
     </div>
   );

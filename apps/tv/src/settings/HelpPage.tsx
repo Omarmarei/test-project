@@ -2,16 +2,19 @@ import type { Ref, VNode } from 'preact';
 import { useLayoutEffect, useRef } from 'preact/hooks';
 import type { FocusBinding, ItemBinding } from '@lablo/ui';
 import { Button, pseudoLocalize, useZone } from '@lablo/ui';
-import type { AppI18n } from '../i18n';
+import type { AppI18n, MessageKey } from '../i18n';
+import type { ReportState } from './diag-report';
 import type { HelpPage } from './help-page';
 import { helpParts } from './help-page';
-import type { HelpBlock, HelpNames, HelpTopic, HelpTopicText } from './help-text';
+import type { HelpAction, HelpBlock, HelpNames, HelpTopic, HelpTopicText } from './help-text';
 import { HELP_TOPICS, SUPPORT_EMAIL, helpNamesBy, helpTopic } from './help-text';
+import { reportText } from './report-text';
 import { settingsWindow } from './settings-window';
 
 /**
  * Settings › "Help" as drawn (RELAY step 40c): the topics as rows (the name, the line under it),
- * and a topic's page: its title, its blocks in order, "Close". The words are the app's language's
+ * and a topic's page: its title, its blocks in order, the button that does its step when it has
+ * one (step 96r2), "Close". The words are the app's language's
  * (`helpTopic`: they came with its catalog's file, step 84e1; en-XA through `pseudoLocalize`, as
  * the catalogs are); the names of the app's own rows and buttons they quote come from the
  * catalogs. Error codes, the address and the support code are left to right in every language and
@@ -40,12 +43,19 @@ export function topicText(i18n: AppI18n, topic: HelpTopic): HelpTopicText {
   return { title: pseudoLocalize(text.title), hint: pseudoLocalize(text.hint), blocks };
 }
 
+/** A topic's own button in words (step 96r2). */
+const ACTION_TEXT: Readonly<Record<HelpAction, MessageKey>> = {
+  sources: 'help.openSources',
+  connection: 'settings.connection',
+  report: 'help.sendReport',
+};
+
 function rowClass(item: ItemBinding): string {
   return item.state === 'focused' ? 'settings__row is-focused' : item.state === 'memory' ? 'settings__row is-memory' : 'settings__row';
 }
 
 /** One block, a plain function (not a component: the view's tests read its markup whole). */
-function blockView(block: HelpBlock, n: number, code: string | null): VNode {
+function blockView(i18n: AppI18n, block: HelpBlock, n: number, report: ReportState | null): VNode {
   if (block.kind === 'item') {
     return (
       <div key={n} class="help__item" data-testid={`help-item-${n}`}>
@@ -71,9 +81,12 @@ function blockView(block: HelpBlock, n: number, code: string | null): VNode {
     );
   }
   if (block.kind === 'code') {
+    // The report as it goes (step 96r2: this page sends it too): none yet, sending, its code, or why it failed.
+    const said = report === null || report.state === 'idle' ? null : reportText(i18n.t, report);
+    const code = said === null ? null : said.code;
     return code === null ? (
-      <p key={n} class="help__p help__none" data-testid="help-code">
-        {block.none}
+      <p key={n} class={said !== null && said.warn ? 'help__p help__warn' : 'help__p help__none'} data-testid="help-code">
+        {said === null ? block.none : said.hint}
       </p>
     ) : (
       <p key={n} class="help__p help__mail" data-testid="help-code">
@@ -123,7 +136,9 @@ export function HelpListView({ i18n, item, topics = HELP_TOPICS, top = 0, at }: 
 interface TopicViewProps {
   i18n: AppI18n;
   topic: HelpTopic;
-  code: string | null;
+  report: ReportState | null;
+  /** The page's own button, before "Close" (`null`: none). */
+  action?: HelpAction | null;
   button: (index: number) => ItemBinding;
   /** The page's part in view, of `parts`; `turn` is the pointer's way to turn it. */
   part?: number;
@@ -133,7 +148,7 @@ interface TopicViewProps {
 }
 
 /** A topic's page as drawn, hook-free. */
-export function HelpTopicView({ i18n, topic, code, button, part = 0, parts = 1, turn, body }: TopicViewProps) {
+export function HelpTopicView({ i18n, topic, report, action = null, button, part = 0, parts = 1, turn, body }: TopicViewProps) {
   const { t } = i18n;
   const text = topicText(i18n, topic);
   const last = part === parts - 1;
@@ -145,10 +160,11 @@ export function HelpTopicView({ i18n, topic, code, button, part = 0, parts = 1, 
         </h1>
       </header>
       <div class="help__body" ref={body}>
-        {text.blocks.map((block, n) => blockView(block, n, code))}
+        {text.blocks.map((block, n) => blockView(i18n, block, n, report))}
       </div>
       <div class="help__buttons">
-        <Button label={t('action.close')} variant="primary" {...button(0)} testId="help-close" />
+        {action !== null && <Button label={t(ACTION_TEXT[action])} variant="primary" {...button(0)} testId="help-action" />}
+        <Button label={t('action.close')} {...(action === null ? { variant: 'primary' as const } : {})} {...button(action === null ? 0 : 1)} testId="help-close" />
         {parts > 1 && (
           <span class="help__turn" data-testid="help-turn" onClick={turn === undefined ? undefined : () => turn(last ? -1 : 1)}>
             {t(last ? 'help.up' : 'help.down')}
@@ -168,7 +184,7 @@ export function HelpTopicPage({ i18n, binding, page }: { i18n: AppI18n; binding:
   const buttons = useZone(binding, binding.nav.top, 'actions');
   const body = useRef<HTMLDivElement>(null);
   const topic = page.topic.value;
-  const code = page.supportCode();
+  const report = page.report === null ? null : page.report.value;
   const part = page.part.value;
   // Drawn whole, then measured: the part's blocks stay, the others hide (a half-cut line never shows).
   useLayoutEffect(() => {
@@ -182,6 +198,6 @@ export function HelpTopicPage({ i18n, binding, page }: { i18n: AppI18n; binding:
     for (let i = 0; i < blocks.length; i++) blocks[i]!.style.visibility = i >= shown.from && i < shown.to ? '' : 'hidden';
     el.scrollTop = shown.top;
     page.measured(parts.length);
-  }, [page, i18n, topic, code, part]);
-  return <HelpTopicView i18n={i18n} topic={topic} code={code} part={part} parts={page.parts.value} turn={page.turn} body={body} button={(i) => buttons.item(i)} />;
+  }, [page, i18n, topic, report, part]);
+  return <HelpTopicView i18n={i18n} topic={topic} report={report} action={page.action.value} part={part} parts={page.parts.value} turn={page.turn} body={body} button={(i) => buttons.item(i)} />;
 }

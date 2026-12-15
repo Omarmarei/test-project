@@ -196,6 +196,23 @@ for (const locale of ['en-US', 'ar-SA'] as const) {
     await expectInSafeArea(page);
     await page.screenshot({ path: path.join(SHOTS, `player-card-${locale === 'ar-SA' ? 'ar' : 'en'}.png`), animations: 'disabled' });
 
+    // "Help" (step 96r2), the third button: the error codes over the player, on the settings' own page colour; Back returns to the card.
+    const side = locale === 'ar-SA' ? (['LEFT', 'RIGHT'] as const) : (['RIGHT', 'LEFT'] as const);
+    await remote.go(side[0], 'player/card/1');
+    await remote.go(side[0], 'player/card/2');
+    await expect(page.getByTestId('player-help')).toHaveText(catalog['player.help']);
+    await remote.go('OK', 'help-topic/actions/0');
+    await expect(page.getByTestId('help-page')).toHaveAttribute('data-topic', 'codes');
+    await expect(page.getByTestId('help-action')).toHaveCount(0);
+    const colour = (selector: string): Promise<string> => page.locator(selector).evaluate((el) => getComputedStyle(el).backgroundColor);
+    expect(await colour('html')).toBe('rgba(0, 0, 0, 0)');
+    expect(await colour('[data-testid=settings-screen]')).toMatch(/^rgb\(/);
+    await page.screenshot({ path: path.join(SHOTS, `player-help-${locale === 'ar-SA' ? 'ar' : 'en'}.png`), animations: 'disabled' });
+    await remote.go('BACK', 'player/card/2');
+    await expect(card).toBeVisible();
+    await remote.go(side[1], 'player/card/1');
+    await remote.go(side[1], 'player/card/0');
+
     // "Try again" opens it again; the card comes back when it gives up again. The controller
     // remembers the 404: each URL is asked before the <video> opens it, and neither opens.
     const plays = Number(await player.getAttribute('data-plays'));

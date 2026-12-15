@@ -205,7 +205,10 @@ for (const { locale, tag } of [
     }
 
     await test.step('"Close" and Back return to its row', async () => {
+      // All is well: "Send a report" is between the two (step 96r2); in English the last verdict is the channel's, with no report to ask for.
+      await expect(page.getByTestId('connection-report-send')).toHaveCount(tag === 'en' ? 0 : 1);
       await remote.go(next, 'connection-check/actions/1');
+      if (tag !== 'en') await remote.go(next, 'connection-check/actions/2');
       await remote.go('OK', settingsRow('connection'));
       await remote.go('OK', 'connection-check/actions/0');
       await remote.go('BACK', settingsRow('connection'));
@@ -342,8 +345,8 @@ for (const { locale, tag } of [
           await expect(page.locator('html')).toHaveAttribute('data-player', 'off');
           expect(await text(page, 'test-stream-state')).toBe(ENGLISH['player.refused.title']);
           await page.screenshot({ path: path.join(SHOTS, 'test-stream-off-en.png'), animations: 'disabled' });
-          // Close: the page, "Close" now second, and no "Test stream".
-          await remote.go('OK', 'connection-check/actions/1');
+          // Close: the page on its own "Close", after "Send a report" (step 96r2), and no "Test stream".
+          await remote.go('OK', 'connection-check/actions/2');
           await expect(page.getByTestId('connection-test-play')).toHaveCount(0);
           await expect(page.getByTestId('connection-close')).toHaveAttribute('data-state', 'focused');
         });

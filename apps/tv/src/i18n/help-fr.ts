@@ -136,7 +136,7 @@ export function frenchHelp(n: HelpNames): HelpTopicTexts {
       blocks: [
         p('Dites-nous ce qui se passe, sur quelle chaîne, et ce qu’affiche l’écran.'),
         { kind: 'mail', text: 'Écrivez-nous à' },
-        p(`Choisissez d’abord «${NB}${n.report}${NB}» dans les Paramètres. Cette option envoie le modèle de votre télé, l’état de l’application et les erreurs récentes, jamais vos liens ni vos identifiants, et affiche un code de soutien. Donnez-nous ce code avec votre question.`),
+        p(`Choisissez d’abord «${NB}${n.report}${NB}». Ce bouton envoie le modèle de votre télé, l’état de l’application et les erreurs récentes, jamais vos liens ni vos identifiants, et affiche un code de soutien. Donnez-nous ce code avec votre question.`),
         { kind: 'code', text: 'Votre code de soutien', none: 'Aucun code pour l’instant.' },
       ],
     },

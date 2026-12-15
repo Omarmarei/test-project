@@ -15,6 +15,11 @@
   overflow: hidden;
 }
 
+/* Over the player (step 96r2: the error card's "Help") the page behind is the stage: the settings paint their own. */
+.settings--over {
+  background: var(--color-bg);
+}
+
 .settings__page {
   display: flex;
   flex: 1;
@@ -719,6 +724,14 @@ html[data-large-text='on'] .settings__row > .settings__hint {
   color: var(--color-text-muted);
 }
 
+/* The report's support code after its line (step 96r2). */
+.connection__code {
+  margin-left: var(--space-4);
+  unicode-bidi: isolate;
+  color: var(--color-accent);
+  letter-spacing: 4px;
+}
+
 .connection__lines {
   flex: 1;
   min-height: 0;
@@ -976,6 +989,10 @@ html[data-large-text='on'] .settings__row > .settings__hint {
   color: var(--color-text-muted);
 }
 
+.help__warn {
+  color: var(--color-warn);
+}
+
 .help__buttons {
   display: flex;
   flex: none;
@@ -991,7 +1008,12 @@ html[data-large-text='on'] .settings__row > .settings__hint {
 }
 
 .help__buttons .z-button {
+  flex: none;
   height: 56px;
+}
+
+.help__buttons .z-button + .z-button {
+  margin-left: var(--space-4);
 }
 
 /*
@@ -1022,10 +1044,6 @@ html[data-large-text='on'] .settings__row > .settings__hint {
   margin: 0;
   font-size: var(--font-size-body);
   color: var(--color-text-muted);
-}
-
-.about__buttons .z-button {
-  margin-right: var(--space-4);
 }
 
 /* "Add a source" on the TV (step 40f): the header's two buttons, the kind's buttons, the load's progress and the counts. */

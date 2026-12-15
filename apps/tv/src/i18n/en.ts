@@ -443,6 +443,7 @@ export const EN = {
   'player.noChannel': 'No channel {number}',
   'player.retry': 'Try again',
   'player.channels': 'Channels',
+  'player.help': 'Help',
   'player.code': 'Code {code}',
   'player.internet.title': 'No internet connection',
   'player.internet.advice': 'Check that the TV is connected to the internet, then try again.',

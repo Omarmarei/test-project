@@ -780,12 +780,22 @@ for (const [locale, language] of [
       await remote.go('OK', 'help-topic/actions/0');
       await expect(page.getByTestId('help-code-value')).toHaveText(DIAG_STAND_IN_CODE);
       await expect(page.getByTestId('help-code-value')).toHaveAttribute('dir', 'ltr');
+      // The page sends the report too (step 96r2): refused, it says so; OK again, and the code shows.
+      server.diag.statuses.push(503);
+      await remote.go('OK', 'help-topic/actions/0');
+      await expect(page.getByTestId('help-code')).toHaveText(says.failed);
+      await expect(page.getByTestId('help-code')).toHaveClass(/help__warn/);
+      await settled(root);
+      await remote.go('OK', 'help-topic/actions/0');
+      await expect(page.getByTestId('help-code-value')).toHaveText(DIAG_STAND_IN_CODE);
+      await settled(root);
       await remote.go('BACK', `help/topics/${support}`);
       await remote.go('BACK', settingsRow('help'));
       await fromSettingsRow(remote, 'help', 'report');
 
       // What the server read: the dev app's platform swapped for a TV's, as telemetry's stand-in does.
-      expect(server.diag.posts).toHaveLength(2);
+      // Two from the row, two from Help's page.
+      expect(server.diag.posts).toHaveLength(4);
       const body = JSON.parse(server.diag.posts[1]!) as { platform: string; report: Record<string, unknown> };
       expect(body.platform).toBe('browser');
       const read = diagRequestSchema.parse({ ...body, platform: 'webos' });
