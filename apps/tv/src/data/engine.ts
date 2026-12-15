@@ -1379,6 +1379,17 @@ export class DataEngine {
     return this.query.call('setViewer', { id, pin, chosen });
   }
 
+  /**
+   * A new adult viewer from the start's picker (step 96v): where the household has a PIN and a
+   * kids viewer it answers as `setViewer` does without the right `pin`; `no-viewer`, not added.
+   */
+  addViewer(viewer: { id: string; name: string | null; colour: number }, pin?: string): Promise<ViewerAnswer> {
+    return this.query.call('addViewer', { ...viewer, pin }).then((answer) => {
+      if (answer.result === 'ok') this.options.onProfileChanged?.();
+      return answer;
+    });
+  }
+
   /** Locks the session again (step 38: the app hidden, or "Lock again"). */
   relock(): Promise<void> {
     return this.query.call('relock');

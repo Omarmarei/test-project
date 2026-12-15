@@ -341,8 +341,8 @@ export function allowNewLists(doc: ProfileDoc, id: string, before: readonly Favo
 
 /** A change to the viewers themselves (step 81d1: Settings › "Viewers"), the query worker's `viewer` edit. */
 export type ViewerChange =
-  /** A new adult viewer, last, with nothing of its own yet. The page makes its id. */
-  | { op: 'add'; id: string; name: string | null; colour: number }
+  /** A new viewer, last, with nothing of its own yet: an adult, or a kids one (step 96v) with nothing allowed. The page makes its id. */
+  | { op: 'add'; id: string; name: string | null; colour: number; kind?: ViewerKind }
   /** A new name (`null` or blank: the UI's default name). */
   | { op: 'name'; id: string; name: string | null }
   | { op: 'colour'; id: string; colour: number }
@@ -359,7 +359,8 @@ export type ViewerChange =
  * viewer watching on this TV.
  *
  * - **Add:** refused when the TV has `MAX_VIEWERS`, for an id that isn't a viewer's or that a
- *   stored entry has (the main viewer's among them), and for a colour that isn't one.
+ *   stored entry has (the main viewer's among them), for a colour or a kind that isn't one, and
+ *   for a kids viewer while no PIN is set (step 96v).
  * - **Name and colour:** any viewer `viewersOf` reads, the main one and the one watching among
  *   them. The name is kept as `viewersOf` reads it (trimmed, cut, blank as `null`).
  * - **Kind, allow-list and removal:** never the main viewer, never the one watching (a kids viewer
@@ -380,7 +381,9 @@ export function applyViewerChange(doc: ProfileDoc, change: ViewerChange, watchin
       const entry: unknown = stored[i];
       if (isObject(entry) && entry['id'] === id) return null;
     }
-    stored.push({ id, name: nameOf(change.name), colour: change.colour, kind: 'adult' });
+    const added: Record<string, unknown> = { id, name: nameOf(change.name), colour: change.colour, kind: 'adult' };
+    if (change.kind !== undefined && !asKind(doc, added, change.kind)) return null;
+    stored.push(added);
     return stored as Viewer[];
   }
   const at = id === MAIN_VIEWER ? 0 : storedIndex(stored, id);
@@ -399,17 +402,22 @@ export function applyViewerChange(doc: ProfileDoc, change: ViewerChange, watchin
     stored.splice(at, 1);
     return stored as Viewer[];
   } else if (change.op === 'kind') {
-    const kind = change.kind;
-    if (kind === entry['kind'] || (kind !== 'adult' && kind !== 'kids') || (kind === 'kids' && parentalOf(doc).pin === null)) return null;
-    entry['kind'] = kind;
-    if (kind === 'kids') entry['kids'] = { lists: [], groups: [] };
-    else delete entry['kids'];
+    if (change.kind === entry['kind'] || !asKind(doc, entry, change.kind)) return null;
   } else {
     if (entry['kind'] !== 'kids') return null;
     entry['kids'] = kidsOf(change.kids);
   }
   stored[at] = entry;
   return stored as Viewer[];
+}
+
+/** Makes `entry` a viewer of `kind`: a kids one with nothing allowed, an adult with no allow-list. `false`: no such kind, or kids while no PIN is set. */
+function asKind(doc: ProfileDoc, entry: Record<string, unknown>, kind: ViewerKind): boolean {
+  if ((kind !== 'adult' && kind !== 'kids') || (kind === 'kids' && parentalOf(doc).pin === null)) return false;
+  entry['kind'] = kind;
+  if (kind === 'kids') entry['kids'] = { lists: [], groups: [] };
+  else delete entry['kids'];
+  return true;
 }
 
 /** The indexes in `stored` of the entries after the first that `viewersOf` reads, in order (at most `MAX_VIEWERS - 1`). */

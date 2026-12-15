@@ -505,6 +505,13 @@ describe('applyViewerChange (step 81d1)', () => {
     for (const id of ['', 'Quill', 'a-b', 'x'.repeat(17), MAIN_VIEWER, 'zed', 'gone']) expect(apply(doc, { op: 'add', id, name: null, colour: 1 })).toBeNull();
     for (const colour of [-1, VIEWER_COLOURS, 1.5, '1' as unknown as number, Number.NaN]) expect(apply(doc, { op: 'add', id: 'quill', name: null, colour })).toBeNull();
     expect(apply(doc, { op: 'add', id: 'x'.repeat(16), name: null, colour: VIEWER_COLOURS - 1 })).toHaveLength(4);
+    // A kids viewer in one edit (step 96v): with nothing allowed, and only while a PIN is set; no other kind.
+    const sam = { op: 'add', id: 'sam', name: 'Sam', colour: 4, kind: 'kids' } as const;
+    expect(apply({ ...doc, parental: { adult: true } } as unknown as ProfileDoc, sam)).toBeNull();
+    const pinned = { ...doc, parental: { salt: 's', hash: 'h' } } as unknown as ProfileDoc;
+    expect(apply(pinned, sam)!.slice(-1)).toEqual([{ id: 'sam', name: 'Sam', colour: 4, kind: 'kids', kids: { lists: [], groups: [] } }]);
+    expect(apply(pinned, { ...sam, kind: 'adult' })!.slice(-1)).toEqual([{ id: 'sam', name: 'Sam', colour: 4, kind: 'adult' }]);
+    expect(apply(pinned, { ...sam, kind: 'boss' as never })).toBeNull();
     // (The main viewer's id, also while the first entry has no id of its own.)
     expect(apply({ ...emptyProfile(), viewers: [{ name: 'Hala' }] as unknown as Viewer[] }, { op: 'add', id: MAIN_VIEWER, name: null, colour: 1 })).toBeNull();
   });
