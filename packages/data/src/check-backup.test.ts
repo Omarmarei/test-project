@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import type { BackupCheckVector } from './check-backup';
 import { BACKUP_CHECK_DB, BACKUP_CHECK_NAMES, backupLeaks, checkBackup, checkProfile, loginsProfile, otherProfile } from './check-backup';
-import { withoutLogins } from './logins';
+import { backupDoc, withoutLogins } from './logins';
 import { toBase64Url } from '@lablo/crypto';
 import { BACKUP_CODE_KEY, BACKUP_MASTER_KEY, secretCheck } from './backup-service';
 import { getValue, openDatabase, transact } from './idb';
@@ -31,10 +31,10 @@ describe('checkBackup (the backup worker on the old engines, steps 32b, 32c1, 32
   }, 20_000);
 
   it('names every login the profile without logins holds, and every server it keeps (step 32d4a)', () => {
-    const bare = JSON.stringify(withoutLogins(loginsProfile()));
+    const bare = JSON.stringify(backupDoc(loginsProfile()));
     expect(backupLeaks(bare)).toBe('');
     expect(backupLeaks(JSON.stringify(loginsProfile()))).toBe(
-      'holds check-user; holds check-pass; holds check-token; holds get.php; holds guide.xml; holds /live/; lacks "origin":"http://lists.invalid"; lacks "origin":"http://epg.invalid"; ',
+      'holds check-user; holds check-pass; holds check-token; holds get.php; holds guide.xml; holds /live/; holds Search never sent; lacks "origin":"http://lists.invalid"; lacks "origin":"http://epg.invalid"; ',
     );
     expect(backupLeaks('{}')).toBe(
       'lacks "base":"http://panel.invalid:8080"; lacks "origin":"http://lists.invalid"; lacks "origin":"http://epg.invalid"; lacks "backupLogins":false; lacks "title":"Reminder kept"; lacks "text":"Follow kept","remind":true; lacks "reminderSkips":[{"key":"x:s1:live:7","start":29000120}]; lacks "en":"Prayer city kept"; lacks "hijri":{"show":true,"adjust":-1}; lacks "prayerOff":true; lacks "watched":[{"key":"x:s1:movie:9","kind":"movie","updated":4}]; lacks "trialWarned":{"ends":39000000,"bucket":3}; lacks "tipsShown":["follow-after-reminder","new-1.1.0"]; ',

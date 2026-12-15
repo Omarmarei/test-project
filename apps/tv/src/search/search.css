@@ -98,6 +98,17 @@
   margin-left: var(--space-6);
 }
 
+/* The recent searches (step 96p3): the title's band, then six rows at most, stacked: 716 px with Larger text, under the body's 726. */
+.search__recent {
+  flex: none;
+  width: 960px;
+}
+
+/* Under the category's line: 16 px, as the grid. */
+.search__scope + .search__recent {
+  margin-top: var(--space-4);
+}
+
 .search__body {
   flex: none;
   height: 726px;
@@ -150,10 +161,28 @@
   height: 148px;
 }
 
-/* A channel's logo whole, above its name (the caption's 48 px), as Home's. */
+/*
+ * A channel's logo whole, above its name and the programme on now, clear of its number at the
+ * start: as the live grid's tile (step 96p2, W7; live.css `.live__tile`).
+ */
 .search__channel .z-tile__image {
-  padding: 16px 24px 48px;
+  padding: 12px 24px calc(var(--line-height-label) + var(--line-height-caption) + 16px) calc(4 * var(--space-2) + 4ch);
+  /* The plate's font, for `ch`. */
+  font-size: var(--font-size-caption);
+  font-weight: var(--font-weight-bold);
   object-fit: contain;
+}
+
+.search__number {
+  display: block;
+  padding: 0 var(--space-2);
+  border-radius: var(--radius-s);
+  /* Over the picture's plate: the same in every theme. */
+  background: var(--color-scrim);
+  color: var(--color-on-scrim);
+  font-size: var(--font-size-caption);
+  line-height: var(--line-height-caption);
+  font-weight: var(--font-weight-bold);
 }
 
 /* 16 px under the field's note, which Larger text pushes past the field's 150 px (the body has room: 680 of 726 px for channels). */

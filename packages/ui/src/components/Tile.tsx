@@ -27,14 +27,32 @@ export interface TileProps extends FocusableProps {
   readonly onImageLoad?: () => void;
   /** The image failed: its screen draws the tile without it from then on. */
   readonly onImageError?: () => void;
+  /**
+   * A title ending in a tag (`HD`, `FHD`, `4K`, `+1`: `splitEnd`) keeps that tag when it is cut:
+   * "Lablo Sports T… HD" (step 96p2, ux-pass W7). One line only (not a poster's two).
+   */
+  readonly keepEnd?: boolean;
+}
+
+/** A tag a channel's name ends with: 1–4 capitals, digits or a plus (`HD`, `FHD`, `4K`, `+1`, `HEVC`), never a word such as "Mire". */
+const END_TAG = /^[A-Z0-9+]{1,4}$/;
+
+/**
+ * A title cut before its last word when that word is a tag (`END_TAG`) and something comes before
+ * it: the head and the tail (its space first), else `null`.
+ */
+export function splitEnd(title: string): readonly [string, string] | null {
+  const at = title.lastIndexOf(' ');
+  return at > 0 && END_TAG.test(title.slice(at + 1)) && title.slice(0, at).trim() !== '' ? [title.slice(0, at), title.slice(at)] : null;
 }
 
 /**
  * A channel tile, `--tile-width` × `--tile-height` (LAYOUT.tileWidth/tileHeight), or a poster
  * tile, `--poster-width` × `--poster-height` (LAYOUT.posterWidth/posterHeight).
  */
-export function Tile({ title, subtitle, providerSubtitle, image, progress, badge, class: extra, poster, onImageLoad, onImageError, state, onHover, onPress, testId }: TileProps) {
+export function Tile({ title, subtitle, providerSubtitle, image, progress, badge, class: extra, poster, onImageLoad, onImageError, keepEnd, state, onHover, onPress, testId }: TileProps) {
   const classes = `z-tile${poster === true ? ' z-tile--poster' : ''}${extra === undefined ? '' : ` ${extra}`}`;
+  const split = keepEnd === true ? splitEnd(title) : null;
   return (
     <div
       class={focusClass(classes, state)}
@@ -48,7 +66,14 @@ export function Tile({ title, subtitle, providerSubtitle, image, progress, badge
       {badge !== undefined && <span class="z-tile__badge">{badge}</span>}
       <div class="z-tile__caption">
         <span class="z-tile__title" dir="auto" translate={false}>
-          {title}
+          {split === null ? (
+            title
+          ) : (
+            <span class="z-tile__fit">
+              <span class="z-tile__head">{split[0]}</span>
+              <span class="z-tile__tail">{split[1]}</span>
+            </span>
+          )}
         </span>
         {subtitle !== undefined &&
           (providerSubtitle === true ? (

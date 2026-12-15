@@ -5,7 +5,8 @@ import type { AppI18n, MessageKey } from '../i18n';
 import { episodeLabel } from '../movies/movies-state';
 import { localDay } from '../reminders/local-day';
 import type { Home, ShelfId } from './home-state';
-import { HOME, HOME_CHANNELS, HOME_COMING, HOME_RETRY, HOME_SHELVES } from './home-state';
+import { HeaderButtons } from '../live/HeaderButtons';
+import { HOME, HOME_CHANNELS, HOME_COMING, HOME_HEADER, HOME_RETRY, HOME_SHELVES } from './home-state';
 import './home.css';
 
 const MINUTE_MS = 60_000;
@@ -44,7 +45,8 @@ interface Props {
 
 /**
  * Home (RELAY step 28b1), painted instead of the live screen while it is on top of the live
- * navigator: a header with the title and the clock, then the shelves in view (`HOME_SHELVES` from
+ * navigator: a header with the title, the clock and the live header's buttons (step 96p1,
+ * `HeaderButtons`: "Live TV" where "Home" sits), then the shelves in view (`HOME_SHELVES` from
  * `home.top`), each its title over a row of poster tiles (`VirtualList`, the tiles in view only).
  * A tile draws its poster when `home.poster` gives one, else its title on the tile's background,
  * and its bar when the item was left part way. "Recent channels" (step 28b2) is a row of
@@ -63,6 +65,8 @@ export function HomeScreen({ home, i18n, binding, focus, clock }: Props) {
   // Read here so the tiles draw again when the shelves or the posters change.
   const version = home.version.value;
   const retry = useZone(binding, screen, HOME_RETRY);
+  const buttons = useZone(binding, screen, HOME_HEADER);
+  const header = home.header;
   const inView = shelves.slice(top, top + HOME_SHELVES);
 
   return (
@@ -87,6 +91,8 @@ export function HomeScreen({ home, i18n, binding, focus, clock }: Props) {
         <p class="home__clock" data-testid="home-clock">
           {i18n.time(new Date(clock))}
         </p>
+        {/* The live header's buttons (step 96p1), "Live TV" where "Home" sits. */}
+        {header !== null && <HeaderButtons i18n={i18n} zone={buttons} kids={header.kids} viewerSwitch={header.viewerSwitch} on="home" />}
       </header>
 
       {status === 'loading' && (

@@ -231,6 +231,12 @@ const LONG_LABEL = { en: LATIN_LABEL, ar: 'تلفاز غرفة المعيشة ا
 /** The live header's meta line's spare room with Larger text, in px (step 84f: Spanish's clock is up to 25 px wider). */
 const HEADER_ROOM = 40;
 
+/** Five recent searches (step 96p3) of the longest kept (`MAX_SEARCH_CHARS`, 60), as typed: wide Latin letters, or Arabic. */
+function recentSearches(arabic: boolean): string[] {
+  const words = arabic ? 'قناة الاختبار الإخبارية ' : 'WWW Lablo Test Mire ';
+  return [1, 2, 3, 4, 5].map((n) => `${n} ${words.repeat(4)}`.slice(0, 60).trimEnd());
+}
+
 for (const { locale, tag } of [
   { locale: 'en-US', tag: 'en' },
   { locale: 'ar-SA', tag: 'ar' },
@@ -641,13 +647,24 @@ for (const { locale, tag } of [
       });
 
       await test.step('search: empty, with results, and the own keyboard', async () => {
+        // Five recent searches of the longest (step 96p3), on show while nothing is typed.
+        await restartWith(page, { searches: recentSearches(tag === 'ar') }, '/?screen=gallery');
         await fresh();
         await header(4);
         await moved('OK', /^search\//);
         // Opened from Live on "Live" (step 92e); "All" for the rows' look.
         await chooseAll(remote, tag === 'ar');
-        await look('search-empty');
         const root = page.getByTestId('search-screen');
+        await expect(root).toHaveAttribute('data-recent', '5');
+        await look('search-empty');
+        /** How far the recent searches' last row ("Clear recent searches") ends above the screen's safe margin (negative: past it). */
+        const recentRoom = (): Promise<number> =>
+          page.evaluate(() => {
+            const screen = document.querySelector('[data-testid=search-screen]')!;
+            const foot = screen.getBoundingClientRect().bottom - parseFloat(getComputedStyle(screen).paddingBottom);
+            return Math.floor(foot - document.querySelector('[data-testid=search-recent-clear]')!.getBoundingClientRect().bottom);
+          });
+        expect(await recentRoom()).toBeGreaterThanOrEqual(0);
         await remote.press('OK');
         await expect(root).toHaveAttribute('data-editing', 'search-field');
         await page.keyboard.type(tag === 'ar' ? 'اختبار' : 'test');
@@ -697,6 +714,14 @@ for (const { locale, tag } of [
         await moved('OK', /^movies\/grid\//);
         await moved('BLUE', /^search\/field\//);
         await expect(root).toHaveAttribute('data-scoped', 'true');
+        // The five recent searches under the category's line too, "Clear recent searches" inside the safe margin.
+        await expect(root).toHaveAttribute('data-recent', '5');
+        await look('search-scoped-recent');
+        expect(await recentRoom()).toBeGreaterThanOrEqual(0);
+        const overRecent = await page.evaluate(
+          () => document.querySelector('[data-testid=search-recent]')!.getBoundingClientRect().top - document.querySelector('[data-testid=search-scope]')!.getBoundingClientRect().bottom,
+        );
+        expect(Math.round(overRecent)).toBe(16);
         await remote.press('OK');
         await expect(root).toHaveAttribute('data-editing', 'search-field');
         await page.keyboard.type('tears');

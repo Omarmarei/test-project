@@ -1,35 +1,34 @@
-# Lablo IPTV: relay leg 608 opening prompt (written 2026-12-15 by leg 607)
+# Lablo IPTV: relay leg 611 opening prompt (written 2026-12-15 by leg 610)
 
 You are the next leg of relay run `iptv-20261101-214120`.
-- Worktree: `D:/Claude Code PlayGround/IPTV-relay-20261101-214120` (`<wt>`).
-- Branch: `relay/iptv-20261101-214120`. Repo: `Omarmarei/test-project`, **public while PR #49's CI runs** (the watcher makes it private after the merge or a failure).
+- Worktree: `D:/Claude Code PlayGround/IPTV-relay-20261101-214120` (`<wt>`). `<rd>` = `C:/Users/Omarm/.claude/relay/iptv-20261101-214120`.
+- Branch: `relay/iptv-20261101-214120`. Repo `Omarmarei/test-project`: **private**, no PR open.
 - Omar's waiting items: `D:/Claude Code PlayGround/Lablo-docs/omar-checklist.md`, section 2.
 
 ## Git state to expect
-- `599e1e32` (96o4: the key strip follows the bar's size; tests) pushed; **PR #49 open and armed** (96o: W1, W9, W2; `--min-checks 20 --private-after --deploy-status --health-url https://lablo.net/v1/health`). Then leg 607's handover commit, local only (it goes in the next PR). Tree clean otherwise.
-- Until #49 merges, keep later work uncommitted and push nothing.
+- Local commits, **not pushed** (they go out with 96p's PR at 96p4): `3a197d11`, `4076a237` (merge of origin/main), `5785cd3d` 96p1, `ff615819` 96p2, `bd40ea88` (leg 609 handover), `35c29227` (leg 610's 96p3 note), then this handover's commit.
+- **Uncommitted on purpose: 96p3's code, 24 files** (22 modified + new `packages/data/src/searches.ts` and `searches.test.ts`). Not green: the query worker is **61 bytes over** its budget (153,661 of 153,600 bytes). A copy is in `<rd>/96p3.patch`. `tools/build/src/budgets.ts` is back as it was (not in the diff).
 
 ## Next
-1. **When the `RELAY PR NOTICE` for #49 arrives:**
-   - *Merged:* `git -C <wt> fetch origin` and bring the branch up to date with `origin/main` (ff or merge). Live check: Vercel's status on the merge commit and `https://lablo.net/v1/health` (the protocol's `TIP_IDS` gained `catchup-keys`, `colour-keys` and the answer `shown`, so the `web` job ran). Then tick **96o** (`grep -n "\[ \] 96o\." <wt>/RELAY.md`, line ~1350) with the merge commit, plus a progress row.
-   - *Failed:* read the failed job's log (`gh run view <id> --log-failed`), fix it, scan (`env -C "<wt>" node .github/scripts/secrets-scan.mjs origin/relay/iptv-20261101-214120..<sha>`), flip public (its own `gh` call), push, and arm again with the same `relay.py pr` flags. A media W1 ar failure on the strip's gap (`player-media.spec.ts:1087`) would mean the 96o4 fix didn't hold: read 96o4's note (RELAY.md line ~1360).
-2. **94f6's live check, after 2026-12-15 06:00 UTC:** a read-only query should show `DailyStat` rows and a `JobRun` `daily`. Copy `artifacts/537-tools/prod-94f.cjs check`. Then tick 94f6 and 94f.
-3. **96p: Home's buttons, search results, recent searches** (W6, W7, W8). `grep -n "96p" <wt>/RELAY.md` and read the spec's `### W6`–`### W8` in `<wt>/docs/design/ux-pass.md`. Split it into sub-steps first if it is more than one leg's work (as 96o was).
-
-## Checks for Omar (TV; the LG didn't answer at 00:30)
-- W1 and W9 on both TVs: a catch-up channel's live timeline (OK/LEFT/RIGHT, the key strip above the bar), and "behind live"/"Go live" at the live end in Arabic.
+1. **94f6's live check, after 2026-12-15 06:00 UTC (08:00 Cairo):** a read-only query should show `DailyStat` rows and a `JobRun` `daily` (copy `artifacts/537-tools/prod-94f.cjs check`). Then tick 94f6 and 94f.
+2. **Finish 96p3:** read its note in `<wt>/RELAY.md` (`grep -n "Leg 610 (2026-12-15), partial" <wt>/RELAY.md`): what is done, file by file, and what is left, in order. First, take at least 61 bytes (aim ~300) out of the query worker. The code that lands there: `withSearch` (`packages/data/src/searches.ts`), the one `search`/`searchesClear` branch in `profile.ts` `applyProfileEdit`, and the `searches` lines in `viewers.ts` `dataOf`/`topData`/`withTop`. Ideas: dedupe by exact match (drop `toLowerCase`, and update searches.test's case test), or anything else in those lines. To read exact bytes, add ` [${bytes}]` to `kb()` in `tools/build/src/budgets.ts` for one build, then revert it. Then do the rest of the list: `build:tv` (main.js was 489.8 of 500), lint, `pnpm typecheck`, `pnpm test`, e2e `search.spec.ts` recent walk, text-fit ar/fr Larger text, mutants, commit.
+3. **96p4:** lint, typecheck, `pnpm test`, `build:tv`, then the touched e2e one spec at a time (home, search, channel-edits, text-fit, hero shots, backup-api), then the mutants: `python -X utf8 -I <rd>/mutants-96p.py "<wt>" "<log dir>"` (M1–M36 written; add 96p3's before any run), then the PR (`--min-checks 20 --private-after --deploy-status --health-url https://lablo.net/v1/health`).
 
 ## Omar's press-these-keys (still to give him)
-- `pnpm mock` + `pnpm dev`: press UP to the header and move onto Search, then Settings. Each one's name shows under it in white.
-- Open a channel and press OK on "Edit": "Stream info", then "Sleep timer Off", then a line. OK on Sleep timer twice reads "60 minutes". Back: the bar's head says "Stops in 60 min".
-- A movie's bar ends with "Sleep timer"; OK there sets 30 minutes.
-- With `?keyboard=own`, open a text field and focus Shift: "Shift" shows centred above it, also in Arabic.
-- (96o1) `?locale=ar-SA`: open a catch-up channel and press RW. "متأخر عن البث المباشر" and "انتقل إلى البث المباشر" sit at the right, after the timeline's end.
-- (96o2, needs `pnpm mock:media` first) open "Lablo Test 1 SMPTE", wait for the picture: the bar shows a timeline ending in "Live". Back hides the bar; OK opens it with the timeline selected, and (first time in a start) a strip "◀ Rewind · OK Pause" shows just above the bar; OK pauses; Left goes a minute back. Up/Down move between the timeline and the buttons.
-- (96o3) the live header's "Guide" has a green bar under its word, "Search" a blue one under its icon; in a channel's bar, "Previous channel" yellow and "Favourites" red. Change channel (CH+), then Left onto "Previous channel": a strip "Coloured marks match the coloured keys on your remote" shows above the bar (first time in a start). Green opens the guide: its header ends in "OK Details · CH Page · ● Close". Settings › Help › The remote's keys: two yellow lines.
+- (96o) `git -C <wt> show 99546983:HANDOVER.md`, section "Omar's press-these-keys".
+- (96p1) `pnpm mock` + `pnpm dev`: header › Home; UP from the first shelf: the live header's buttons, with "Live TV" where "Home" was. RIGHT to the gear, OK: Settings; Back: Home, on the gear. DOWN: the first shelf. Green on Home: the guide. In Arabic the buttons run from the right.
+- (96p2) header › Search, "All", type `lablo test`: the channel tiles show their numbers in the corner (the two "Lablo Test 1 SMPTE" are 1 and 12) and the programme on now under the name. Settings › Larger text: "Lablo Sports T… HD" keeps its HD.
+- (96p3, once done) Search, type `lablo`, open a tile, Back, Back, open Search again: "Recent searches" lists `lablo`; OK on it searches it; the last row clears the list.
+
+## Checks for Omar (TV)
+- W1 and W9 on both TVs: a catch-up channel's live timeline (OK/LEFT/RIGHT, the key strip above the bar), and "behind live"/"Go live" at the live end in Arabic.
 
 ## Open items for Omar (unchanged)
-- UX pass questions 1–9 are still open (§2); legs build option (a).
+- UX pass questions 1–9 are open (§2); legs build option (a). W8 follows the spec's default (ux-pass.md:88): searches stay on this TV, per profile, and are never backed up or synced.
 - `PaymentStart` rows; counsel lines; Samsung refunds; Paymentwall's `PAID_AMOUNT`; CI's 53 test rows; `ADMIN_SEAL_KEYS`; `LABLO_ALERT_NTFY_URL`; 94a's setup (his first sign-in on joudy.lablo.net).
-- Native reviews (step 46) in ar/fr/es: leg 590's list, plus `player.edit`, `player.sleep`, `player.sleepLeft`, `playerSettings.infoBar`, the Help › keys lines of 96o2a and 96o3, 96o2b's `tips.liveRewind.left/ok`, `tips.key.left/ok`, and 96o3's `tips.colourKeys`, `guide.keyDetails/keyPage/keyClose`.
+- Native reviews (step 46) in ar/fr/es: leg 607's list, plus 96p3's `search.recent` and `search.recentClear` (ar: "عمليات البحث الأخيرة", "مسح عمليات البحث الأخيرة").
 - At the first paid sale: Vercel Pro, Workers Paid, Neon Launch. Legs are capped at 700.
+
+## Gotchas found this leg (not yet elsewhere)
+- 96p3 refuses a search text over 60 characters instead of cutting it, and keeps `search`/`searchesClear` in one `applyProfileEdit` branch, both for the query worker's budget. The spec's tests still hold.
+- check-backup's `bare` is now `backupDoc(loginsProfile())`, not `withoutLogins(...)`: the backup also drops the searches.

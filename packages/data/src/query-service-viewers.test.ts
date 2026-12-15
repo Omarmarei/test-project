@@ -209,6 +209,14 @@ describe('QueryService: who is watching (step 81b1)', () => {
     expect(await svc.editProfile({ kind: 'watched', entry })).toBe(true);
     expect((await stored(db)).viewers[1]!.data!.watched).toEqual([entry]);
     expect((await stored(db)).watched).toBeUndefined();
+    // Recent searches (step 96p3): the viewer's own too, read back in its view; cleared, the field goes.
+    expect(await svc.editProfile({ kind: 'search', text: 'Lablo' })).toBe(true);
+    expect((await stored(db)).viewers[1]!.data!.searches).toEqual(['Lablo']);
+    expect((await stored(db)).searches).toBeUndefined();
+    expect((await svc.profile())!.doc.searches).toEqual(['Lablo']);
+    expect(await svc.editProfile({ kind: 'searchesClear' })).toBe(true);
+    expect((await stored(db)).viewers[1]!.data!).not.toHaveProperty('searches');
+    expect(await svc.editProfile({ kind: 'searchesClear' })).toBe(false);
   });
 });
 

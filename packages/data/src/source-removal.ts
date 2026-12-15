@@ -111,6 +111,8 @@ function dataWithout(data: ViewerData, src: string): ViewerData | null {
   const left = watched ?? data.watched;
   if (left !== undefined && left.length > 0) next.watched = left;
   if (data.prefs !== undefined) next.prefs = data.prefs;
+  // Recent searches (step 96p3) name no source: kept.
+  if (data.searches !== undefined) next.searches = data.searches;
   return next;
 }
 

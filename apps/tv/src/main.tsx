@@ -791,7 +791,7 @@ function showLive(into: Element, language: Language | null, resume: LastChannel 
     if (player === null) void live.playFound(found);
     else watchFound(player, (picked) => void live.playFound(picked), found);
   };
-  const search = createSearch({ nav: live.nav, engine: dataEngine(), platform, select: openFound, tier: () => tier });
+  const search = createSearch({ nav: live.nav, engine: dataEngine(), platform, select: openFound, tier: () => tier, place: (hit) => live.placeOf(hit) });
   // "Remind me" on a programme to come (step 68b1): in the guide's details, over "My teams" (step 68d2) and over Home (step 68e2).
   const followsReminders: DetailsReminders = {
     has: (target) => reminders.has(target.key, target.start),
@@ -841,6 +841,17 @@ function showLive(into: Element, language: Language | null, resume: LastChannel 
     channels: memory,
     play: (channel) => void live.playKept(railRefOf(channel), channel.item.key, channel.index, { item: channel.item, number: channel.number }),
     coming: { list: reminders.list, reminders: detailsReminders, watch: watchProgramme },
+    // The live header's buttons on Home (step 96p1, ux-pass W6), opening over Home what they open over the list; "Guide" closes Home
+    // first (the guide belongs to the list), Search opens on the live channels as from "All channels".
+    header: {
+      guide: () => live.openGuide(),
+      movies: () => movies.open(),
+      series: () => series.open(),
+      search: () => search.open({ kind: 'live' }),
+      settings: () => openSettings(),
+      switchViewer,
+      kids,
+    },
   });
   // The header's "Guide" (step 23c): the grid over the list's category; OK on air plays, Back returns to the list.
   const guide = createGuide({

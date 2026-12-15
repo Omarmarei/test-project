@@ -1,8 +1,8 @@
 import type { ReadonlySignal } from '@preact/signals';
 import { signal } from '@preact/signals';
-import type { CatalogItem, ContentKind, DeviceTier, SearchHit, SearchResult } from '@lablo/core';
-import type { CancelToken, ItemRef, LoadedProfile, SearchRequest } from '@lablo/data';
-import { CancelSource } from '@lablo/data/client';
+import type { CatalogItem, ContentKey, ContentKind, DeviceTier, SearchHit, SearchResult } from '@lablo/core';
+import type { CancelToken, EpgNowNext, ItemRef, LoadedProfile, ProfileEdit, SearchRequest } from '@lablo/data';
+import { CancelSource, searchesOf, withSearch } from '@lablo/data/client';
 import type { Platform } from '@lablo/platform-api';
 import type { EditorBinding, Focus, Navigator, Screen, TextEditorOptions, ZoneSpec } from '@lablo/ui';
 import { LAYOUT, SCREEN, bindEditor, createTextEditor, fits } from '@lablo/ui';
@@ -17,6 +17,7 @@ import { storedSources } from '../onboarding/engine-loader';
  * typed, across the sources. Pushed on the live navigator by the header's "Search".
  *
  *   field    (the search field: OK opens the TV's keyboard; each change searches again)
+ *   recent   (step 96p3: the recent searches, a row each, then "Clear recent searches"; only while nothing is typed)
  *   filters  (All, Live, Movies, Series: at the field's end; OK searches the text again in that kind)
  *   live, movie, series  ("All": a row of tiles per kind, each sideways, its own best first)
  *   results  (one kind: its tiles in a grid)
@@ -30,8 +31,16 @@ import { storedSources } from '../onboarding/engine-loader';
  * - **The tiles' items** are read a page at a time (`SEARCH.page` hits, through `items`), only
  *   the pages around each row's window; every page of the answer on show is kept.
  * - **The images** (channel logos, posters: `posters.ts`) are asked once the view has rested.
+ * - **A channel's tile** (step 96p2, ux-pass W7) has its number, as the live list's: the
+ *   provider's or the user's (the item's `chno`), else its place in the provider's whole list
+ *   (`place`). Its programme on now comes from one `nowNext` call for the channels in view once
+ *   the view has rested; each is asked again when its programme has ended.
  * - **OK on a tile** whose item is read calls `select` with the item and its hit; the screen stays
  *   under what opens (the player, the details), and Back there returns to the same tile.
+ * - **Recent searches** (step 96p3, ux-pass W8): the viewer's (the profile's `searches`, read at
+ *   each opening), a row each under the field while nothing is typed; OK on one types it and
+ *   searches it, OK on the last row clears them. A text is kept when a tile found for it is opened
+ *   (`editProfile` `search`), not as it is typed; a kids viewer's edit is refused, so it keeps none.
  * - **Back** in the filters or the results goes to the field; on the field it closes the screen.
  * - **A catalog swap** (`catalogChanged`) searches the text again; the focus keeps its tile.
  * - **Opened from a screen** (step 92e: `open(from)`): its kind is the filter chosen, and the
@@ -48,6 +57,8 @@ export const SEARCH_FILTERS = 'filters';
 export const SEARCH_RESULTS = 'results';
 /** The category's line: its "Search everything" button (step 92e). */
 export const SEARCH_SCOPE = 'scope';
+/** The recent searches' rows, then "Clear recent searches" (step 96p3). */
+export const SEARCH_RECENT = 'recent';
 /** The DOM id of the search field's input (the text editor finds it by this). */
 export const SEARCH_FIELD_ID = 'search-field';
 
@@ -132,6 +143,9 @@ export interface SearchEngine {
   profile(): Promise<LoadedProfile | null>;
   find(req: SearchRequest, cancel?: CancelToken): Promise<SearchResult>;
   items(refs: ItemRef[]): Promise<(CatalogItem | null)[]>;
+  nowNext(keys: ContentKey[], at?: number): Promise<EpgNowNext[]>;
+  /** A recent search kept or cleared (step 96p3): `true` when written. */
+  editProfile(edit: ProfileEdit): Promise<boolean>;
 }
 
 export interface SearchOptions {
@@ -147,8 +161,13 @@ export interface SearchOptions {
   readonly timers?: Timers;
   /** Finds the search field's input (tests); default `document.getElementById`. */
   readonly find?: TextEditorOptions['find'];
-  /** The clock (the click pairing in the editor). */
+  /** The clock (the click pairing in the editor; the programmes on now). Default `Date.now`. */
   readonly now?: () => number;
+  /**
+   * A channel hit's place in the provider's whole list, as the live list counts it (main: the live
+   * screen's `placeOf`; -1: unknown, no number shown). Default: unknown.
+   */
+  readonly place?: (hit: SearchHit) => number;
 }
 
 export interface Search {
@@ -178,6 +197,8 @@ export interface Search {
   readonly pending: ReadonlySignal<number>;
   /** The category searched in (step 92e; `null`: none). */
   readonly scope: ReadonlySignal<SearchCategoryOnShow | null>;
+  /** The recent searches on show, newest first (step 96p3): none while something is typed. */
+  readonly recent: ReadonlySignal<readonly string[]>;
   /** Kind `kind`'s tiles on show. */
   listed(kind: ContentKind): number;
   /** How many items of kind `kind` matched (more than `listed` when its list is cut). */
@@ -190,6 +211,10 @@ export interface Search {
   hit(kind: ContentKind, index: number): SearchHit | null;
   /** Tile `index`'s image to draw (`undefined`: none yet, its name on the tile's background). */
   image(kind: ContentKind, index: number): string | undefined;
+  /** Channel tile `index`'s number (`null`: its item isn't read, or its place is unknown). */
+  number(index: number): number | null;
+  /** Channel tile `index`'s programme on now (`undefined`: not asked yet, none, or no guide). */
+  onNow(index: number): string | undefined;
   imageLoaded(url: string): void;
   imageFailed(url: string): void;
   /**
@@ -221,13 +246,21 @@ const nothing = (hits: SearchHit[] = [], total = 0): Found => ({ hits, total, pa
 
 const noAnswer = (): Record<ContentKind, Found> => ({ live: nothing(), movie: nothing(), series: nothing() });
 
+/** No recent searches (one list, so a change is a new one). */
+const NO_SEARCHES: readonly string[] = [];
+
 // (DOWN and UP pass the category's line when it is empty: the navigator skips an empty zone.)
 const FIELD_ZONE: ZoneSpec = { kind: 'list', id: SEARCH_FIELD, axis: 'vertical', count: 1, neighbours: { end: SEARCH_FILTERS, down: SEARCH_SCOPE } };
 const FILTERS_ZONE: ZoneSpec = { kind: 'list', id: SEARCH_FILTERS, axis: 'horizontal', count: SEARCH_FILTER_ORDER.length, neighbours: { start: SEARCH_FIELD, down: SEARCH_SCOPE } };
 
 /** The category's line: one button while there is a category. */
 function scopeZone(shown: boolean): ZoneSpec {
-  return { kind: 'list', id: SEARCH_SCOPE, axis: 'horizontal', count: shown ? 1 : 0, neighbours: { up: SEARCH_FIELD, down: 'live' } };
+  return { kind: 'list', id: SEARCH_SCOPE, axis: 'horizontal', count: shown ? 1 : 0, neighbours: { up: SEARCH_FIELD, down: SEARCH_RECENT } };
+}
+
+/** The recent searches (step 96p3): `count` rows, the last "Clear recent searches" (0: none on show). Never beside the results. */
+function recentZone(count: number): ZoneSpec {
+  return { kind: 'list', id: SEARCH_RECENT, axis: 'vertical', count, neighbours: { up: SEARCH_SCOPE, down: 'live' } };
 }
 
 /** "All"'s row of `kind`: UP to the row above (the field from the first), DOWN to the next (the grid after the last: empty then). */
@@ -239,12 +272,12 @@ function rowZone(kind: ContentKind, count: number): ZoneSpec {
     axis: 'horizontal',
     count,
     visible: tilesAcross(kind),
-    neighbours: { up: SEARCH_KINDS[at - 1] ?? SEARCH_SCOPE, down: SEARCH_KINDS[at + 1] ?? SEARCH_RESULTS },
+    neighbours: { up: SEARCH_KINDS[at - 1] ?? SEARCH_RECENT, down: SEARCH_KINDS[at + 1] ?? SEARCH_RESULTS },
   };
 }
 
 function gridZone(kind: ContentKind, count: number, scoped: boolean): ZoneSpec {
-  return { kind: 'grid', id: SEARCH_RESULTS, columns: tilesAcross(kind), count, visibleRows: gridRowsShown(kind, scoped), neighbours: { up: SEARCH_SCOPE } };
+  return { kind: 'grid', id: SEARCH_RESULTS, columns: tilesAcross(kind), count, visibleRows: gridRowsShown(kind, scoped), neighbours: { up: SEARCH_RECENT } };
 }
 
 /** Where a hit's item is stored. */
@@ -274,6 +307,9 @@ export function createSearch(options: SearchOptions): Search {
   const drawn = signal(0);
   const pending = signal(0);
   const scope = signal<SearchCategoryOnShow | null>(null);
+  const recent = signal<readonly string[]>(NO_SEARCHES);
+  /** The viewer's recent searches, read at the opening (step 96p3). */
+  let searches: readonly string[] = NO_SEARCHES;
   let disposed = false;
   /** Bumps at each search, and when the screen closes or is disposed: answers for an older one are dropped. */
   let searchSeq = 0;
@@ -287,6 +323,13 @@ export function createSearch(options: SearchOptions): Search {
   let restTimer: unknown = null;
   let placing = false;
   let posters = new PosterLoader(POSTER_TIERS[tier()].parallel);
+  const clock = options.now ?? ((): number => Date.now());
+  const placeOf = options.place ?? ((): number => -1);
+  /** The channels' now/next by key, and the keys asked (step 96p2), since the opening. */
+  let guides = new Map<ContentKey, EpgNowNext>();
+  let askingGuides = new Set<ContentKey>();
+  /** Bumps when `guides` starts again (an opening, a close, the dispose): older answers are dropped. */
+  let guideSeq = 0;
 
   const syncPending = (): void => {
     pending.value = requests + (restTimer === null ? 0 : 1) + posters.inFlight();
@@ -371,8 +414,49 @@ export function createSearch(options: SearchOptions): Search {
       for (let i = first; i < first + size; i += 1) urls.push(item(kind, i)?.logo ?? null);
     }
     posters.rest(urls);
+    if (kinds.indexOf('live') !== -1) {
+      const { first, size } = inView(shown, 'live');
+      askGuides(first, first + size);
+    }
     syncPending();
     bump();
+  };
+
+  /** Whether a now/next is out of date at `t`: its programme on now ended, or the next one began. */
+  const ended = (guide: EpgNowNext, t: number): boolean => (guide.now !== null ? guide.now.end <= t : guide.next !== null && guide.next.start <= t);
+
+  /** Asks now/next, in one call, for the channel tiles `from` to `to - 1` read whose answer is missing or out of date. */
+  function askGuides(from: number, to: number): void {
+    const t = clock();
+    const keys: ContentKey[] = [];
+    for (let i = from; i < to; i += 1) {
+      const key = item('live', i)?.key;
+      if (key === undefined || askingGuides.has(key) || keys.indexOf(key) !== -1) continue;
+      const known = guides.get(key);
+      if (known === undefined || ended(known, t)) keys.push(key);
+    }
+    if (keys.length === 0) return;
+    const seq = guideSeq;
+    for (const key of keys) askingGuides.add(key);
+    track(engine.nowNext(keys, t)).then(
+      (answers) => {
+        if (seq !== guideSeq) return;
+        for (const key of keys) askingGuides.delete(key);
+        for (const answer of answers) guides.set(answer.key, answer);
+        bump();
+      },
+      (error: unknown) => {
+        if (seq !== guideSeq) return;
+        for (const key of keys) askingGuides.delete(key);
+        console.warn('Now and next could not be read', error);
+      },
+    );
+  }
+
+  const forgetGuides = (): void => {
+    guideSeq += 1;
+    guides = new Map();
+    askingGuides = new Set();
   };
 
   function scheduleRest(): void {
@@ -431,6 +515,44 @@ export function createSearch(options: SearchOptions): Search {
     total.value = 0;
     status.value = next;
     place(shown, false);
+  };
+
+  /** The recent searches on show: the viewer's while nothing is typed (step 96p3). A focus on them left with none goes to the field. */
+  const showRecent = (shown: Screen): void => {
+    const next = query.value === '' ? searches : NO_SEARCHES;
+    if (next === recent.value) return;
+    recent.value = next;
+    placing = true;
+    shown.update(recentZone(next.length === 0 ? 0 : next.length + 1));
+    if (shown.active === SEARCH_RECENT && next.length === 0) shown.focus(SEARCH_FIELD, 0);
+    placing = false;
+  };
+
+  /** Keeps `text` first in the viewer's recent searches (a tile found for it opened). */
+  const remember = (text: string): void => {
+    const next = withSearch(searches, text);
+    if (next === null) return;
+    track(engine.editProfile({ kind: 'search', text })).then(
+      // (A kids viewer's is refused: it keeps none.)
+      (written) => {
+        if (written) searches = next;
+      },
+      (error: unknown) => console.warn('The search was not kept', error),
+    );
+  };
+
+  /** OK on a recent search: it is typed and searched; on the last row, they are cleared. */
+  const pickRecent = (shown: Screen, index: number): void => {
+    const text = recent.value[index];
+    if (text === undefined) {
+      searches = NO_SEARCHES;
+      showRecent(shown);
+      track(engine.editProfile({ kind: 'searchesClear' })).catch((error: unknown) => console.warn('The recent searches were not cleared', error));
+      return;
+    }
+    query.value = text;
+    showRecent(shown);
+    run(text, false);
   };
 
   /** Takes a search's answer (one result per kind of `kinds`): it replaces the tiles on show. */
@@ -495,6 +617,7 @@ export function createSearch(options: SearchOptions): Search {
   /** Back on the field (the keyboard is closed: Back while it shows closes it first). */
   const close = (): void => {
     searchSeq += 1;
+    forgetGuides();
     running?.cancel();
     // (The images first: `stopRest` counts what is still in flight.)
     posters.clear();
@@ -541,10 +664,16 @@ export function createSearch(options: SearchOptions): Search {
       setFilter(SEARCH_FILTER_ORDER[focus.index]!);
       return;
     }
+    if (focus.zone === SEARCH_RECENT) {
+      pickRecent(screen.value!, focus.index);
+      return;
+    }
     const kind = kindIn(focus.zone);
     const chosen = kind === null ? null : item(kind, focus.index);
     // Its page may still be on its way (a tile read is a hit's).
-    if (chosen !== null) options.select(chosen, found[kind!].hits[focus.index]!);
+    if (chosen === null) return;
+    remember(answered.value);
+    options.select(chosen, found[kind!].hits[focus.index]!);
   };
 
   const textEditor = createTextEditor({ platform: options.platform, nav, find: options.find, now: options.now });
@@ -576,6 +705,7 @@ export function createSearch(options: SearchOptions): Search {
     drawn,
     pending,
     scope,
+    recent,
     listed: (kind) => found[kind].hits.length,
     matched: (kind) => found[kind].total,
     zoneOf,
@@ -595,6 +725,19 @@ export function createSearch(options: SearchOptions): Search {
       syncPending();
       bump();
     },
+    number(index: number): number | null {
+      const at = item('live', index);
+      if (at === null) return null;
+      if (at.chno !== null) return at.chno;
+      // (A tile read is a hit's.)
+      const place = placeOf(found.live.hits[index]!);
+      return place < 0 ? null : place + 1;
+    },
+    onNow(index: number): string | undefined {
+      const at = item('live', index);
+      const now = at === null ? undefined : guides.get(at.key)?.now;
+      return now === undefined || now === null || now.title === '' ? undefined : now.title;
+    },
     open(from?: SearchFrom): void {
       if (disposed || screen.value !== null) return;
       const chosen: SearchFilter = from === undefined ? 'all' : from.kind;
@@ -602,6 +745,7 @@ export function createSearch(options: SearchOptions): Search {
       query.value = '';
       filter.value = chosen;
       scope.value = category !== undefined && category.parts.length > 0 ? category : null;
+      // (The programmes on now were forgotten at the close.)
       found = noAnswer();
       answered.value = '';
       layout.value = chosen;
@@ -610,16 +754,19 @@ export function createSearch(options: SearchOptions): Search {
       count.value = 0;
       total.value = 0;
       status.value = 'idle';
+      searches = NO_SEARCHES;
+      recent.value = NO_SEARCHES;
       // (The tier can change from one opening to the next.)
       posters = new PosterLoader(POSTER_TIERS[tier()].parallel);
-      sources = track(engine.profile()).then(
+      const read = track(engine.profile());
+      sources = read.then(
         (profile) => storedSources(profile).map((s) => s.id),
         (error: unknown) => {
           console.warn('The sources could not be read', error);
           return [];
         },
       );
-      const zones: ZoneSpec[] = [FIELD_ZONE, FILTERS_ZONE, scopeZone(scope.value !== null)];
+      const zones: ZoneSpec[] = [FIELD_ZONE, FILTERS_ZONE, scopeZone(scope.value !== null), recentZone(0)];
       for (const kind of SEARCH_KINDS) zones.push(rowZone(kind, 0));
       zones.push(gridZone(chosen === 'all' ? 'live' : chosen, 0, scope.value !== null));
       screen.value = nav.push({
@@ -633,11 +780,24 @@ export function createSearch(options: SearchOptions): Search {
         },
         onSelect,
       });
+      const opened = screen.value;
+      // The viewer's recent searches (step 96p3), once this opening's profile is read (its error is the sources').
+      read.then(
+        (profile) => {
+          if (screen.value !== opened || opened === null) return;
+          const kept = searchesOf(profile === null ? undefined : profile.doc.searches);
+          searches = kept.length === 0 ? NO_SEARCHES : kept;
+          showRecent(opened);
+        },
+        () => undefined,
+      );
     },
     setQuery(value: string): void {
       query.value = value;
       // (The field shows only with the screen.)
-      if (screen.value === null) return;
+      const shown = screen.value;
+      if (shown === null) return;
+      showRecent(shown);
       run(value, false);
     },
     setFilter,
@@ -650,6 +810,7 @@ export function createSearch(options: SearchOptions): Search {
     dispose(): void {
       disposed = true;
       searchSeq += 1;
+      forgetGuides();
       found = noAnswer();
       running?.cancel();
       posters.clear();

@@ -384,6 +384,8 @@ export const AR: Readonly<Record<MessageKey, string>> = {
   'search.field': 'القنوات والأفلام والمسلسلات',
   'search.hint': 'جزء من الاسم، بأي لغة',
   'search.none': 'لا يوجد ما يحتوي هذه الكلمات.',
+  'search.recent': 'عمليات البحث الأخيرة',
+  'search.recentClear': 'مسح عمليات البحث الأخيرة',
   'search.failed': 'تعذّر البحث في مصادرك.',
   'search.count': '{n, plural, zero {لا توجد نتائج} one {نتيجة واحدة} two {نتيجتان} few {# نتائج} many {# نتيجةً} other {# نتيجة}}',
   'search.more': 'أفضل {n} من {total}',

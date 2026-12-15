@@ -39,6 +39,8 @@ const SAYS = {
     count: (n: number) => `${n} ${n === 1 ? 'result' : 'results'}`,
     filters: ['All', 'Live', 'Movies', 'Series'],
     rows: { live: 'Channels', movie: 'Movies', series: 'Series' },
+    recent: 'Recent searches',
+    recentClear: 'Clear recent searches',
   },
   ar: {
     open: 'البحث',
@@ -48,6 +50,8 @@ const SAYS = {
     count: (n: number) => (n === 0 ? 'لا توجد نتائج' : n === 1 ? 'نتيجة واحدة' : n === 2 ? 'نتيجتان' : n <= 10 ? `${n} نتائج` : `${n} نتيجة`),
     filters: ['الكل', 'مباشر', 'أفلام', 'مسلسلات'],
     rows: { live: 'القنوات', movie: 'الأفلام', series: 'المسلسلات' },
+    recent: 'عمليات البحث الأخيرة',
+    recentClear: 'مسح عمليات البحث الأخيرة',
   },
 } as const;
 
@@ -169,7 +173,7 @@ test.describe('the search screen by keys (RELAY steps 28a and 92d)', () => {
     ['en-US', 'en'],
     ['ar-SA', 'ar'],
   ] as const) {
-    test(`rows and filters, a channel played, a show's and a movie's details, nothing found (${locale})`, async ({ page }) => {
+    test(`rows and filters, a channel played, a show's and a movie's details, nothing found, recent searches (${locale})`, async ({ page }) => {
       test.setTimeout(150_000);
       const errors = trackErrors(page);
       const says = SAYS[language];
@@ -279,6 +283,39 @@ test.describe('the search screen by keys (RELAY steps 28a and 92d)', () => {
       expect(drawn.images).toEqual([...CHANNELS.slice(0, 6).map((_, i) => `result-live-${i}:400`), 'result-movie-0:300']);
       // (Western digits in Arabic too, ADR-011.)
       await expect(page.getByTestId('search-row-live-count')).toHaveText('8');
+      // Each channel's number in its badge corner, as the live list's (step 96p2, W7): the two "Lablo Test 1 SMPTE" told apart.
+      const numbers = await Promise.all([0, 1, 2, 3, 4, 5].map((i) => page.getByTestId(`result-live-${i}`).locator('.search__number').textContent()));
+      expect(numbers).toEqual(['1', '2', '10', '12', '5', '6']);
+      // The programme on now under the name: the provider's text, in its own direction.
+      const onNow = page.getByTestId('result-live-0').locator('.z-tile__subtitle');
+      await expect(onNow).toHaveAttribute('dir', 'auto');
+      await expect(onNow).toHaveText(/\S/);
+      // The number clear of the logo, and both lines inside the tile.
+      const tile0 = await page.getByTestId('result-live-0').evaluate((tile) => {
+        const box = (el: Element | null): DOMRect => el!.getBoundingClientRect();
+        const t = box(tile);
+        const logo = tile.querySelector<HTMLImageElement>('.z-tile__image')!;
+        const style = getComputedStyle(logo);
+        // The logo's content box: inside its padding.
+        const content = { left: box(logo).left + parseFloat(style.paddingLeft), right: box(logo).right - parseFloat(style.paddingRight), bottom: box(logo).bottom - parseFloat(style.paddingBottom) };
+        const number = box(tile.querySelector('.search__number'));
+        const lines = [box(tile.querySelector('.z-tile__title')), box(tile.querySelector('.z-tile__subtitle'))];
+        return {
+          numberClear: document.documentElement.dir === 'rtl' ? number.left >= content.right - 0.5 : number.right <= content.left + 0.5,
+          logoAbove: content.bottom <= lines[0]!.top + 0.5,
+          linesInside: lines.every((l) => l.top >= t.top - 0.5 && l.bottom <= t.bottom + 0.5),
+        };
+      });
+      expect(tile0).toEqual({ numberClear: true, logoAbove: true, linesInside: true });
+      // "Lablo Sports Test HD" keeps its "HD" after the name (step 96p2: the head is what a cut shortens).
+      const kept = await page.getByTestId('result-live-5').evaluate((tile) => {
+        const title = tile.querySelector('.z-tile__title')!.getBoundingClientRect();
+        const head = tile.querySelector('.z-tile__head')!.getBoundingClientRect();
+        const tail = tile.querySelector('.z-tile__tail')!;
+        const end = tail.getBoundingClientRect();
+        return { tail: tail.textContent, inside: end.left >= title.left - 0.5 && end.right <= title.right + 0.5, after: head.right <= end.left + 0.5 };
+      });
+      expect(kept).toEqual({ tail: ' HD', inside: true, after: true });
       await shot(page, `search-results-${locale}`);
       // Along the channels' row: the view follows to the last two.
       for (let i = 1; i < CHANNELS.length; i += 1) await remote.go(forward, `search/live/${i}`);
@@ -423,6 +460,65 @@ test.describe('the search screen by keys (RELAY steps 28a and 92d)', () => {
       // Back closes it, on the header's "Search"; the live list shows the channel's group, on it.
       await remote.go('BACK', 'live/header/4');
       await expect(page.getByTestId('live-search')).toHaveAttribute('data-state', 'focused');
+
+      // Opened again (step 96p3, W8): nothing typed, so the recent searches, newest first and as typed: the texts whose results
+      // were opened ("الاخباريه" and "zzzz" opened none), then "Clear recent searches". Opened on the played channel's group,
+      // its line comes first: DOWN passes it.
+      await remote.go('OK', 'search/field/0');
+      await expect(root).toHaveAttribute('data-scoped', 'true');
+      await expect(root).toHaveAttribute('data-recent', '3');
+      const recent = page.getByTestId('search-recent');
+      await expect(recent.locator('.search__shelf-title')).toHaveText(says.recent);
+      await expect(recent.locator('.z-row__name')).toHaveText(['sintel', 'اختبار', 'lablo test', says.recentClear]);
+      await expect(page.getByTestId('search-recent-1').locator('.z-row__name')).toHaveAttribute('dir', 'auto');
+      await remote.go('DOWN', 'search/scope/0');
+      await remote.go('DOWN', 'search/recent/0');
+      await shot(page, `search-recent-${locale}`);
+      for (let i = 1; i <= 3; i += 1) await remote.go('DOWN', `search/recent/${i}`);
+      await remote.go('UP', 'search/recent/2');
+      await remote.go('UP', 'search/recent/1');
+      await remote.go('DOWN', 'search/recent/2');
+      // OK on "lablo test": typed and searched; the rows go, the focus to the field.
+      await remote.go('OK', 'search/field/0');
+      await expect(page.locator('input#search-field')).toHaveValue('lablo test');
+      await expect(root).toHaveAttribute('data-answered', 'lablo test');
+      await expect(root).toHaveAttribute('data-recent', '0');
+      await expect(recent).toHaveCount(0);
+      await settled(root);
+      // The field emptied: the rows again (searching one keeps no new one); OK on the last row clears them, for the next opening too.
+      await remote.go('OK', 'search/field/0');
+      await expect(root).toHaveAttribute('data-editing', 'search-field');
+      await page.keyboard.press('Control+A');
+      await page.keyboard.press('Backspace');
+      await expect(root).toHaveAttribute('data-recent', '3');
+      // (The keyboard's OK moves the focus down: the category's button.)
+      await remote.press('OK');
+      await expect(root).toHaveAttribute('data-editing', '');
+      await remote.expectFocus('search/scope/0');
+      await remote.go('DOWN', 'search/recent/0');
+      for (let i = 1; i <= 3; i += 1) await remote.go('DOWN', `search/recent/${i}`);
+      await remote.go('OK', 'search/field/0');
+      await expect(root).toHaveAttribute('data-recent', '0');
+      await expect(recent).toHaveCount(0);
+      await remote.go('BACK', 'live/header/4');
+      // Opened again: none. (A search answered means this opening's profile read is in: it gives the sources.)
+      await remote.go('OK', 'search/field/0');
+      await searchFor(remote, root, 'sintel', 0, 'search/scope/0');
+      await remote.go('UP', 'search/field/0');
+      await remote.go('OK', 'search/field/0');
+      await expect(root).toHaveAttribute('data-editing', 'search-field');
+      await page.keyboard.press('Control+A');
+      await page.keyboard.press('Backspace');
+      await expect(root).toHaveAttribute('data-answered', '');
+      await remote.press('OK');
+      await expect(root).toHaveAttribute('data-editing', '');
+      await remote.expectFocus('search/scope/0');
+      await expect(root).toHaveAttribute('data-recent', '0');
+      await expect(recent).toHaveCount(0);
+      // (DOWN finds nothing under the button.)
+      await remote.go('DOWN', 'search/scope/0');
+      await remote.go('UP', 'search/field/0');
+      await remote.go('BACK', 'live/header/4');
       await remote.go('DOWN', 'live/channels/2');
       // (Second on the rail: "Recently watched" leads it once a channel played, step 92b.)
       await expect(live).toHaveAttribute('data-category', '2');

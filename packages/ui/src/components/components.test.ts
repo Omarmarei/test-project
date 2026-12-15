@@ -292,6 +292,29 @@ describe('Tile', () => {
     expect(all(bare).map((e) => e.props.class)).toEqual(['z-tile z-tile--poster', 'z-tile__caption', 'z-tile__title']);
     expect(expand(Tile({ title: 'Film', poster: false })).props.class).toBe('z-tile');
   });
+
+  it('keeps a last tag whole when the title is cut (`keepEnd`, step 96p2): a head that shrinks, then the tag with its space', () => {
+    const el = expand(Tile({ title: 'Lablo Sports Test HD', keepEnd: true }));
+    const title = one(el, 'z-tile__title');
+    expect(title.props).toMatchObject({ dir: 'auto', translate: false });
+    expect(all(title).map((e) => e.props.class)).toEqual(['z-tile__title', 'z-tile__fit', 'z-tile__head', 'z-tile__tail']);
+    expect(text(one(title, 'z-tile__head'))).toBe('Lablo Sports Test');
+    expect(text(one(title, 'z-tile__tail'))).toBe(' HD');
+    // The whole name reads as before.
+    expect(text(title)).toBe('Lablo Sports Test HD');
+    // A last word that is no tag (five capitals, a word in small letters, an Arabic word), a single word, or no `keepEnd`: the title whole.
+    for (const title of ['Lablo Test SMPTE', 'Lablo Test FR - Mire', 'Lablo hd', 'قناة الاختبار', 'HD']) {
+      expect(all(one(expand(Tile({ title, keepEnd: true })), 'z-tile__title')).map((e) => e.props.class)).toEqual(['z-tile__title']);
+    }
+    expect(all(one(expand(Tile({ title: 'Lablo Sports Test HD' })), 'z-tile__title')).map((e) => e.props.class)).toEqual(['z-tile__title']);
+    expect(['4K', '+1', 'FHD', 'HEVC', '1'].map((end) => text(one(one(expand(Tile({ title: `Lablo ${end}`, keepEnd: true })), 'z-tile__title'), 'z-tile__tail')))).toEqual([
+      ' 4K',
+      ' +1',
+      ' FHD',
+      ' HEVC',
+      ' 1',
+    ]);
+  });
 });
 
 describe('ProgressBar', () => {

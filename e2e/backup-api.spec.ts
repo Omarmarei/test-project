@@ -206,7 +206,7 @@ const FOLLOW_TEXTS = ['Lighthouse keepers weekly', 'Mountain rescue diaries'];
 /** The prayer settings' city (step 69e1): its labels in the clear only on the TV and inside the opened envelope too. */
 const PRAYER = { city: { id: 104515, label: { en: 'Makkah, Saudi Arabia', ar: 'مكة المكرمة، السعودية' }, country: 'SA', latitude: 21.43, longitude: 39.83 }, method: 'ummAlQura' } as const;
 
-function placesFor(now: number): Pick<Doc, 'favourites' | 'progress' | 'shows' | 'watched' | 'reminders' | 'follows' | 'prayer' | 'hijri' | 'prayerOff' | 'trialWarned' | 'tipsShown'> {
+function placesFor(now: number): Pick<Doc, 'favourites' | 'progress' | 'shows' | 'watched' | 'reminders' | 'follows' | 'prayer' | 'hijri' | 'prayerOff' | 'trialWarned' | 'tipsShown' | 'searches'> {
   const channels = [catalog.live[0]!, catalog.live[3]!];
   const movie = catalog.movies[0]!;
   const show = catalog.series[0]!;
@@ -240,6 +240,8 @@ function placesFor(now: number): Pick<Doc, 'favourites' | 'progress' | 'shows' |
     trialWarned: { ends: now + 7 * 86_400_000, bucket: 7 },
     // The tips shown (step 96i1): the TV's own too, so a restore on a new TV doesn't teach again.
     tipsShown: ['follow-after-reminder', 'new-1.1.0'],
+    // A recent search (step 96p3): this TV's only, never in the backup.
+    searches: ['Searched on this TV'],
   };
 }
 
@@ -330,7 +332,9 @@ for (const language of ['en', 'ar'] as const) {
       expect(plain).not.toBeNull();
       const opened = readBackupPlain(plain!) as Doc | null;
       const stored = await storedDoc(page);
-      expect(opened).toEqual(stored);
+      // (All of it but the recent searches, step 96p3: they stay on the TV.)
+      expect(stored?.searches).toEqual(language === 'en' ? ['Searched on this TV'] : undefined);
+      expect(opened).toEqual({ ...stored, searches: undefined });
       // Sealed, not only compressed (a gzip stream hides its text from a byte search too): the
       // ciphertext reads as no gzip, and another device's key doesn't open it.
       expect(readBackupPlain(fromBase64Url(envelope!.ct)!)).toBeNull();
@@ -348,6 +352,7 @@ for (const language of ['en', 'ar'] as const) {
         expect(opened!.prayerOff).toBe(true);
         expect(opened!.trialWarned).toMatchObject({ bucket: 7 });
         expect(opened!.tipsShown).toEqual(['follow-after-reminder', 'new-1.1.0']);
+        expect(opened!).not.toHaveProperty('searches');
       } else {
         expect(opened!.guides).toEqual([{ id: 's1', url: guideLink() }]);
       }
@@ -404,6 +409,7 @@ for (const language of ['en', 'ar'] as const) {
       expect(restored.prayerOff).toEqual(opened!.prayerOff);
       expect(restored.trialWarned).toEqual(opened!.trialWarned);
       expect(restored.tipsShown).toEqual(opened!.tipsShown);
+      expect(restored).not.toHaveProperty('searches');
       await appIdle(page);
     });
     expect(errors).toEqual([]);

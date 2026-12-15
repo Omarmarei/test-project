@@ -1832,6 +1832,21 @@ describe("the header's Guide and Settings buttons (RELAY steps 22b2 and 23c)", (
     expect(openGuide).not.toHaveBeenCalled();
   });
 
+  it("opens the guide on the list's focused row from elsewhere, as the header's \"Guide\" does (Home's \"Guide\", step 96p1)", async () => {
+    const openGuide = vi.fn();
+    const t = await setup({ openGuide });
+    await t.press('DOWN', 'DOWN');
+    t.live.openGuide();
+    expect(openGuide).toHaveBeenCalledTimes(1);
+    expect(openGuide).toHaveBeenLastCalledWith(2);
+    // While the list still loads: none.
+    const engine = new FakeEngine();
+    engine.hold = new Set(['profile']);
+    const loading = await setup({ engine, openGuide });
+    loading.live.openGuide();
+    expect(openGuide).toHaveBeenCalledTimes(1);
+  });
+
   it('opens the series on OK on "Series", whatever the list is doing (RELAY step 27a)', async () => {
     const openMovies = vi.fn();
     const openSeries = vi.fn();
@@ -2103,6 +2118,25 @@ describe("the header's Guide and Settings buttons (RELAY steps 22b2 and 23c)", (
     const bare = await setup();
     await bare.press('GUIDE');
     expect(bare.at()).toBe('live · channels 0');
+  });
+
+  it('gives a stored channel’s place in the provider’s whole list, as the list numbers it (step 96p2: a search hit’s number)', async () => {
+    const t = await setup();
+    // News (3) first, the empty category counts nothing, Sports (1200) from 3, then the second source's Kids from 1203.
+    expect(t.live.placeOf({ src: 's1', catIdx: 0, chunk: 0, slot: 2 })).toBe(2);
+    expect(t.live.placeOf({ src: 's1', catIdx: 2, chunk: 1, slot: 5 })).toBe(508);
+    expect(t.live.placeOf({ src: 's2', catIdx: 0, chunk: 0, slot: 1 })).toBe(1204);
+    // The list's own numbers agree: Sports' first row is 4 (place 3), Kids' second is 1205.
+    await t.press('LEFT', 'DOWN', 'DOWN', 'DOWN', 'OK');
+    expect(t.rows()[1]).toBe('1205 Channel s2 0-1');
+    // A category with no channels, or one the sources don't have: -1.
+    expect(t.live.placeOf({ src: 's1', catIdx: 1, chunk: 0, slot: 0 })).toBe(-1);
+    expect(t.live.placeOf({ src: 's9', catIdx: 0, chunk: 0, slot: 0 })).toBe(-1);
+    // Nothing loaded yet: -1.
+    const engine = new FakeEngine();
+    engine.hold = new Set(['profile']);
+    const loading = await setup({ engine });
+    expect(loading.live.placeOf({ src: 's1', catIdx: 0, chunk: 0, slot: 2 })).toBe(-1);
   });
 
   it('asks no short guide while it has the focus', async () => {

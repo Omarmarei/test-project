@@ -155,6 +155,7 @@ export { isWatchedEntry, watchedOf, withWatched } from './watched';
 export type { TrialWarnedDoc } from './trial-warned';
 export { applyTrialWarned, trialWarnedOf } from './trial-warned';
 export { MAX_TIPS, applyTip, isTipId, tipsShownOf } from './tips';
+export { MAX_SEARCHES, MAX_SEARCH_CHARS, searchesOf, withSearch } from './searches';
 export type { LoadedCategories } from './lock-view';
 export { LockView } from './lock-view';
 

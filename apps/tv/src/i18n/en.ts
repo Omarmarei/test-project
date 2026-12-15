@@ -314,6 +314,8 @@ export const EN = {
   'search.field': 'Channels, movies and series',
   'search.hint': 'Part of a name, in any language',
   'search.none': 'Nothing has these words.',
+  'search.recent': 'Recent searches',
+  'search.recentClear': 'Clear recent searches',
   'search.failed': "Couldn't search your sources.",
   'search.count': '{n, plural, one {# result} other {# results}}',
   // More matched than are listed: the best {n} are listed, of {total} that matched.
