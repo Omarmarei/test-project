@@ -26,6 +26,9 @@ import type { SchedulerTimers } from '../data/refresh-scheduler';
  *   when the app hides. The worker's clock floor grows by it, so a clock set back while the server
  *   is blocked still runs out a token.
  * - **One at a time:** a run never starts while another runs.
+ * - **Never without the config** (step 96y): a run asked for before the config's policy is known
+ *   ("Check now" just after a start) waits for it; run without one it answered `exempt`, and the
+ *   lock lifted until the next run.
  * - **The lock at start** (step 72c): each answer keeps its lock reason in `localStorage`
  *   (`LICENCE_LOCKED_KEY`; removed when it isn't locked), so the next start knows a locked TV at
  *   its first paint, before the worker answers: `locked` reads the hint until the first answer.
@@ -36,6 +39,8 @@ import type { SchedulerTimers } from '../data/refresh-scheduler';
  * - **A purchase or a voucher** (step 74a2): `checkNow({purchase})` makes the next run post the
  *   store's receipt for the kept household, `checkNow({voucher})` redeem a voucher, each in place of
  *   the check; their answers set `view` as a check's.
+ * - **The TV's ID allowed later** (step 96y): `checkNow({allow: true})` makes the next run the
+ *   device ID's check after "Not now", its request read with the ID (`request(true)`).
  * - **The TV's clock set** (step 72d): at the 5-minute tick and when the app shows, the TV's clock
  *   is compared with the running time (`performance.now`). A move of more than `LICENCE_JUMP_MS`
  *   either way since the last look (a clock set back or ahead, a sleep) runs the licence again:
@@ -83,12 +88,14 @@ export interface LicenceView {
   readonly code?: LicenceStatus['code'];
   /** The TV ID support asks for (`tvIdLabel`, step 94c4); absent before the TV has its keys. */
   readonly tvId?: string;
+  /** "Allow this TV's ID" would start its trial (step 96y: `LicenceResult.canAllow`); absent: it wouldn't. */
+  readonly canAllow?: boolean;
 }
 
 /** An answer as main shows it at `at` (the TV's clock): its state, and its trusted time as `ahead`. */
 export function licenceViewOf(result: LicenceResult, at: number): LicenceView {
   const s = result.status;
-  return { state: s.state, ends: s.ends, reason: s.reason, seats: s.seats, household: result.household, ahead: s.now - at, kind: s.kind, code: s.code, tvId: result.tvId };
+  return { state: s.state, ends: s.ends, reason: s.reason, seats: s.seats, household: result.household, ahead: s.now - at, kind: s.kind, code: s.code, tvId: result.tvId, canAllow: result.canAllow };
 }
 
 /**
@@ -182,7 +189,7 @@ export function runningClock(storage: CountStorage | null, perfNow: () => number
  * The run's request but the policy, the count and what was asked: the build's, the device ID after
  * "Allow", and `declined` after "Not now" (step 78x1b).
  */
-export type LicenceBuildRequest = Omit<LicenceRunRequest, 'policy' | 'counted' | 'household' | 'purchase' | 'voucher'>;
+export type LicenceBuildRequest = Omit<LicenceRunRequest, 'policy' | 'counted' | 'household' | 'purchase' | 'voucher' | 'allow'>;
 
 /** A create (step 73a): this TV's label in the household; with a typed `code`, a join (step 73b1). */
 export interface LicenceCreate {
@@ -201,13 +208,18 @@ export interface LicenceRedeem {
   readonly voucher: string;
 }
 
+/** The TV's ID allowed after "Not now" (step 96y). */
+export interface LicenceAllow {
+  readonly allow: true;
+}
+
 /** What a run asked for does in place of the check. */
-export type LicenceAsk = LicenceCreate | LicenceBuy | LicenceRedeem;
+export type LicenceAsk = LicenceCreate | LicenceBuy | LicenceRedeem | LicenceAllow;
 
 export interface LicenceScheduleOptions {
   readonly engine: LicenceEngine;
-  /** The next run's request, read afresh for each run (the profile's consent decides the device ID). */
-  readonly request: () => Promise<LicenceBuildRequest>;
+  /** The next run's request, read afresh for each run (the profile's consent decides the device ID; `allow`: with it, whatever the profile says). */
+  readonly request: (allow: boolean) => Promise<LicenceBuildRequest>;
   /** The config's licence policy for this TV: `undefined` until the config's cached copy is read, `null` with none. */
   readonly policy: ReadonlySignal<PolicyLicence | null | undefined>;
   /** Runs `run` once the next frame has painted (default: an animation frame, then a task). */
@@ -239,7 +251,7 @@ export interface LicenceSchedule {
    * A run now, or right after the one in progress, resolving with its answer (`null`: its worker
    * died, before `start()`, or once disposed). With a create (step 73a), that run makes the
    * household and seats this TV in it, in place of the check; with a purchase or a voucher (step
-   * 74a2), it posts that instead.
+   * 74a2), it posts that instead; with an allow (step 96y) it checks as the TV's device ID.
    */
   checkNow(ask?: LicenceAsk): Promise<LicenceResult | null>;
   /** No licence worker is running (none is in the database). */
@@ -280,6 +292,16 @@ export function licencePolicyOf(last: ConfigResult | null, neverOnline: boolean)
   return last.failure === null ? undefined : neverOnlinePolicy();
 }
 
+/**
+ * The weeks of the free trial that a "Not now" to the TV's ID costs (step 96y, S5), for the consent
+ * screen: the policy's trial where a rule locks this TV, the never-online default before any config
+ * is read, 0 for a trial of less than a week (said without a number); `null`: no lock, no trial.
+ */
+export function trialWeeksAtStake(policy: PolicyLicence | null | undefined): number | null {
+  if (policy === null || (policy !== undefined && policy.lockFrom === null)) return null;
+  return Math.floor((policy ?? neverOnlinePolicy()).trialDays / 7);
+}
+
 /** `localStorage`, or none where reading it throws. */
 function localStore(): Storage | null {
   try {
@@ -317,7 +339,7 @@ export function createLicenceSchedule(options: LicenceScheduleOptions): LicenceS
   /** The first run has started (later policy changes run again). */
   let ran = false;
   let busy = false;
-  /** A run was asked for during a run (a policy change). */
+  /** A run was asked for during a run (a policy change), or before the policy was known. */
   let again = false;
   let hidden = false;
   let disposed = false;
@@ -364,7 +386,9 @@ export function createLicenceSchedule(options: LicenceScheduleOptions): LicenceS
 
   async function run(): Promise<void> {
     if (disposed) return;
-    if (busy) {
+    // Without the config's policy a run answers `exempt`, which lifts the lock: one asked for waits
+    // for it (step 96y: a press just after a start), and `maybeRun` makes it.
+    if (busy || options.policy.peek() === undefined) {
       again = true;
       return;
     }
@@ -382,7 +406,7 @@ export function createLicenceSchedule(options: LicenceScheduleOptions): LicenceS
     let next = LICENCE_RETRY_MS;
     let answer: LicenceResult | null = null;
     try {
-      const build = await options.request();
+      const build = await options.request(ask !== null && 'allow' in ask);
       const request: LicenceRunRequest = {
         base: build.base,
         platform: build.platform,
@@ -399,6 +423,7 @@ export function createLicenceSchedule(options: LicenceScheduleOptions): LicenceS
       if (ask !== null) {
         if ('purchase' in ask) request.purchase = ask.purchase;
         else if ('voucher' in ask) request.voucher = ask.voucher;
+        else if ('allow' in ask) request.allow = true;
         else request.household = ask.code === undefined ? { label: ask.label } : { label: ask.label, code: ask.code };
       }
       running.keep();
@@ -427,7 +452,7 @@ export function createLicenceSchedule(options: LicenceScheduleOptions): LicenceS
   /** Runs once the start has painted and the policy is known, the first time; later, when the policy changed. */
   const maybeRun = (): void => {
     if (disposed || !painted || options.policy.peek() === undefined) return;
-    if (!ran || policyKey(options.policy.peek()) !== ranWith) void run();
+    if (!ran || again || policyKey(options.policy.peek()) !== ranWith) void run();
   };
 
   return {

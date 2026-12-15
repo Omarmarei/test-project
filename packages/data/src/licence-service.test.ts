@@ -453,7 +453,7 @@ describe('LicenceService: no free trial after "Not now" (step 78x1a)', () => {
     const t = setup({ respond: lockedAnswer });
     const result = await t.service.run(DECLINED);
     // The server's `locked` says why on this TV: it has no free trial (step 78x1b).
-    expect(result).toEqual({ status: { state: 'locked', ends: null, reason: 'no-trial', seats: 0, now: T0, changesAt: T0 + 14 * DAY }, token: 'fresh', failure: null, household: false, tvId: TV_ID });
+    expect(result).toEqual({ status: { state: 'locked', ends: null, reason: 'no-trial', seats: 0, now: T0, changesAt: T0 + 14 * DAY }, token: 'fresh', failure: null, household: false, tvId: TV_ID, canAllow: true });
     expect(t.randoms).toEqual([32]);
     expect(await kv(t.factory, LICENCE_MASTER_KEY)).toEqual({ source: 'seed', master: toBase64Url(SEED), trial: false });
     expect(t.sent.map((s) => s.body)).toEqual([APP + '}']);
@@ -522,7 +522,7 @@ describe('LicenceService: no free trial after "Not now" (step 78x1a)', () => {
   it('offline before its first token, where its rule locks: locked from its first start, never a trial', async () => {
     const t = setup({ respond: () => 'offline' });
     const result = await t.service.run(DECLINED);
-    expect(result).toEqual({ status: { state: 'locked', ends: null, reason: 'no-trial', seats: 0, now: T0, changesAt: null }, token: 'none', failure: 'network', household: false, tvId: TV_ID });
+    expect(result).toEqual({ status: { state: 'locked', ends: null, reason: 'no-trial', seats: 0, now: T0, changesAt: null }, token: 'none', failure: 'network', household: false, tvId: TV_ID, canAllow: true });
     // The lock off for its rule: exempt, as any TV.
     expect((await t.service.run({ ...DECLINED, policy: { ...POLICY, lockFrom: null } })).status.state).toBe('exempt');
   });
@@ -540,6 +540,145 @@ describe('LicenceService: no free trial after "Not now" (step 78x1a)', () => {
     for (const declined of ['yes', 1, null]) {
       await expect(t.service.run({ ...REQUEST, declined } as unknown as LicenceRunRequest), String(declined)).rejects.toThrow(TypeError);
     }
+    expect(t.sent).toEqual([]);
+  });
+});
+
+describe("LicenceService: allowing the TV's ID later (step 96y)", () => {
+  const DECLINED: LicenceRunRequest = { ...REQUEST, declined: true };
+  const ALLOW: LicenceRunRequest = { ...REQUEST, secret: DEVICE_ID, allow: true };
+  const LOCKED = { state: 'locked', trialEnds: undefined };
+  const NO_TRIAL_SEED = { source: 'seed', master: toBase64Url(SEED), trial: false };
+  const DEVICE_RECORD = { source: 'device', master: toBase64Url(DEVICE_MASTER) };
+  const DEVICE_TV_ID = tvIdLabel(DEVICE_KEYS.tvIdHash)!;
+  const asDevice = (fields: Record<string, unknown> = {}): FakeResponse => ({ body: answer(fields, DEV, DEVICE_KEYS.tvIdHash) });
+
+  /** A TV that said "Not now" and has its first `locked` token; `then` answers what comes after. */
+  async function declined(...then: FakeResponse[]) {
+    const t = setup({ respond: inTurn({ body: answer(LOCKED) }, ...then) });
+    await t.service.run(DECLINED);
+    return t;
+  }
+
+  it('checks as the device ID, and on its token keeps that identity in place of the seed: a trial, no `"trial":false`', async () => {
+    const t = await declined(asDevice({ serverNow: T0 + 5 }));
+    const cached: LicenceResult[] = [];
+    const result = await t.service.run(ALLOW, (found) => cached.push(found));
+    // The seed's own state first, then the device ID's.
+    expect(cached.map((found) => [found.status.state, found.canAllow, found.tvId])).toEqual([['locked', true, TV_ID]]);
+    expect(result).toEqual({ status: { state: 'trial', ends: T0 + 40 * DAY, reason: null, seats: 0, now: T0 + 5, changesAt: T0 + 14 * DAY }, token: 'fresh', failure: null, household: false, tvId: DEVICE_TV_ID });
+    expect(t.derived).toEqual([`${DEVICE_ID}|webos|com.lablo.iptv`]);
+    expect(t.sent[1]).toMatchObject({ url: `${BASE}/v1/licence/check`, body: `{"tvId":"${DEVICE_KEYS.tvId}","secret":"${DEVICE_KEYS.secret}","platform":"webos","appVersion":"1.1.0"}` });
+    expect(await kv(t.factory, LICENCE_MASTER_KEY)).toStrictEqual(DEVICE_RECORD);
+    expect(await kv(t.factory, LICENCE_TOKEN_KEY)).toEqual(JSON.parse(asDevice({ serverNow: T0 + 5 }).body as string));
+    expect(await kv(t.factory, LICENCE_FIRST_KEY)).toBe(T0);
+    // Later runs are the device ID's, whatever they carry.
+    const later = await t.service.run(DECLINED);
+    expect(t.sent[2]!.body).toBe(t.sent[1]!.body);
+    expect(later).toMatchObject({ status: { state: 'trial' }, tvId: DEVICE_TV_ID });
+    expect(later.canAllow).toBeUndefined();
+  });
+
+  it('takes the kept backup’s master when it is that ID’s, with nothing derived', async () => {
+    const t = await declined(asDevice());
+    const other = fakeMaster('kept', 'webos', 'com.lablo.iptv');
+    const keys = licenceKeys(other);
+    await put(t.factory, BACKUP_MASTER_KEY, { source: 'device', check: secretCheck('webos', 'com.lablo.iptv', DEVICE_ID), master: toBase64Url(other) });
+    await t.service.run(ALLOW);
+    expect(t.derived).toEqual([]);
+    expect(t.sent[1]!.body).toContain(`"tvId":"${keys.tvId}"`);
+  });
+
+  it('an ID whose trial is used up: the answer is kept, and the lock says the trial ended', async () => {
+    const t = await declined(asDevice(LOCKED));
+    const result = await t.service.run(ALLOW);
+    expect(result).toMatchObject({ status: { state: 'locked', reason: 'over' }, failure: null, tvId: DEVICE_TV_ID });
+    expect(result.canAllow).toBeUndefined();
+    expect(await kv(t.factory, LICENCE_MASTER_KEY)).toStrictEqual(DEVICE_RECORD);
+  });
+
+  it('keeps the seed and its token when the check fails, the token is bad, or the ID is blocked', async () => {
+    const cases: [string, FakeResponse][] = [
+      ['status', { status: 500, body: '' }],
+      ['rate', { status: 429, body: '' }],
+      ['refused', { status: 401, body: '' }],
+      ['bad-token', { body: answer({}, OTHER, DEVICE_KEYS.tvIdHash) }],
+      // The seed's own token isn't the device ID's.
+      ['bad-token', { body: answer() }],
+      // Older than the kept one.
+      ['bad-token', asDevice({ serverNow: T0 - 1 })],
+      ['blocked', asDevice({ ...LOCKED, blocked: true })],
+    ];
+    for (const [failure, response] of cases) {
+      const t = await declined(response);
+      const before = await kv(t.factory, LICENCE_TOKEN_KEY);
+      const result = await t.service.run(ALLOW);
+      expect(result, failure).toMatchObject({ status: { state: 'locked', reason: 'no-trial' }, token: 'cached', failure, tvId: TV_ID, canAllow: true });
+      expect(t.sent, failure).toHaveLength(2);
+      expect(await kv(t.factory, LICENCE_MASTER_KEY), failure).toStrictEqual(NO_TRIAL_SEED);
+      expect(await kv(t.factory, LICENCE_TOKEN_KEY), failure).toEqual(before);
+    }
+  });
+
+  it('keeps the seed when the new identity can’t be kept', async () => {
+    const t = await declined(asDevice());
+    const readOnly = setup({ factory: t.factory, readOnly: true, respond: () => asDevice() });
+    expect(await readOnly.service.run(ALLOW)).toMatchObject({ status: { state: 'locked', reason: 'no-trial' }, token: 'cached', failure: 'storage', tvId: TV_ID, canAllow: true });
+    expect(readOnly.sent).toHaveLength(1);
+    expect(await kv(t.factory, LICENCE_MASTER_KEY)).toStrictEqual(NO_TRIAL_SEED);
+  });
+
+  it('refuses, with nothing sent, without an ID, with a Lablo code kept, on a licence, blocked, offline too long, or with no lock here', async () => {
+    const licensed = { state: 'licensed', trialEnds: undefined, licence: { kind: 'one' } };
+    const cases: [string, Partial<LicenceRunRequest>, Record<string, unknown>, string | null][] = [
+      ['no ID', { secret: null }, LOCKED, null],
+      ['a code', {}, LOCKED, CODES[0]!],
+      ['a licence', {}, licensed, null],
+      ['a pass that runs', {}, { ...licensed, licence: { kind: 'pass', until: T0 + DAY } }, null],
+      ['blocked', {}, { ...LOCKED, blocked: true }, null],
+      ['past the hold', {}, { ...licensed, serverNow: T0 - 20 * DAY, expiresAt: T0 - 13 * DAY }, null],
+      ['no lock here', { policy: { ...POLICY, lockFrom: null } }, { state: 'exempt', trialEnds: undefined }, null],
+      ['no config', { policy: null }, LOCKED, null],
+      ['never online', { policy: { ...POLICY, neverOnline: true, tokenKeys: [] } }, LOCKED, null],
+    ];
+    for (const [name, fields, token, code] of cases) {
+      const t = setup();
+      await put(t.factory, LICENCE_MASTER_KEY, NO_TRIAL_SEED);
+      await put(t.factory, LICENCE_TOKEN_KEY, JSON.parse(answer(token)));
+      if (code !== null) await put(t.factory, LICENCE_HOUSEHOLD_KEY, { code });
+      const result = await t.service.run({ ...ALLOW, ...fields });
+      expect(result.failure, name).toBe('refused');
+      expect(result.canAllow, name).toBe(name === 'no ID' ? true : undefined);
+      expect(t.sent, name).toEqual([]);
+      expect(await kv(t.factory, LICENCE_MASTER_KEY), name).toStrictEqual(NO_TRIAL_SEED);
+    }
+  });
+
+  it('may after a pass that ended, and while free until a rule’s later day', async () => {
+    const pass = { state: 'licensed', trialEnds: undefined, licence: { kind: 'pass', until: T0 - 1 }, serverNow: T0 - DAY, expiresAt: T0 + 6 * DAY };
+    for (const [token, fields] of [[pass, {}], [{ trialEnds: T0 + 2 * DAY }, { policy: { ...POLICY, lockFrom: T0 + 2 * DAY } }]] as const) {
+      const t = setup({ respond: () => asDevice() });
+      await put(t.factory, LICENCE_MASTER_KEY, NO_TRIAL_SEED);
+      await put(t.factory, LICENCE_TOKEN_KEY, JSON.parse(answer(token)));
+      expect(await t.service.run({ ...ALLOW, ...fields })).toMatchObject({ status: { state: 'trial' }, failure: null });
+      expect(await kv(t.factory, LICENCE_MASTER_KEY)).toStrictEqual(DEVICE_RECORD);
+    }
+  });
+
+  it('is the check on a TV that has its ID’s identity already, and refused on a seed with a trial', async () => {
+    const t = setup({ respond: () => asDevice() });
+    await put(t.factory, LICENCE_MASTER_KEY, DEVICE_RECORD);
+    expect(await t.service.run(ALLOW)).toMatchObject({ status: { state: 'trial' }, token: 'fresh', failure: null });
+    const trial = setup();
+    expect((await trial.service.run(REQUEST)).canAllow).toBeUndefined();
+    expect(await trial.service.run(ALLOW)).toMatchObject({ failure: 'refused' });
+    expect(trial.sent).toHaveLength(1);
+  });
+
+  it('refuses an `allow` that isn’t true or false, or beside a create, a purchase or a voucher', async () => {
+    const t = setup();
+    const beside = [{ allow: 'yes' }, { allow: 1 }, { allow: true, household: { label: 'TV' } }, { allow: true, voucher: '0123456789AB' }, { allow: true, purchase: { country: 'SA', store: 'fake', product: 'home', receipt: 'fake-AbC_12-xyz' } }];
+    for (const fields of beside) await expect(t.service.run({ ...ALLOW, ...fields } as unknown as LicenceRunRequest), JSON.stringify(fields)).rejects.toThrow(TypeError);
     expect(t.sent).toEqual([]);
   });
 });

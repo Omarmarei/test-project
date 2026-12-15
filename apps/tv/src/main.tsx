@@ -13,7 +13,7 @@ import { createSyncSchedule } from './sync/sync-schedule';
 import type { BackupStartOptions } from './backup/backup-start';
 import { lookupRequest } from './backup/lookup-request';
 import { createConfigSchedule } from './data/config-schedule';
-import { createLicenceSchedule, licencePolicyOf } from './licence/licence-schedule';
+import { createLicenceSchedule, licencePolicyOf, trialWeeksAtStake } from './licence/licence-schedule';
 import { startTrialWarn } from './licence/licence-warn';
 import { createTipBudget } from './tips/tip-budget';
 import type { PrayerOfferId } from './tips/prayer-market';
@@ -83,7 +83,7 @@ import { createEngineLoader } from './onboarding/engine-loader';
 import type { SourceDraft } from './onboarding/form';
 import type { LoadResult, SourceLoader } from './onboarding/loader';
 import type { OnboardingFile } from './onboarding/onboarding';
-import type { Onboarding } from './onboarding/onboarding-state';
+import type { Onboarding, OnboardingAnswer } from './onboarding/onboarding-state';
 import type { Pairing } from './pairing/pair-state';
 import { createPairing } from './pairing/pair-state';
 import { PairPage } from './pairing/PairPage';
@@ -227,17 +227,24 @@ const PAIR_PLATFORM = __PLATFORM__ === 'browser' ? null : __PLATFORM__;
  * afresh, the device ID only after "Allow" (`backupRequest`), else the backup code.
  */
 function backupCall(): Promise<BackupCallRequest> {
-  return consentCall().then((asked) => asked.call);
+  return consentCall(false).then((asked) => asked.call);
 }
 
-/** The profile's consent read afresh, and the backup's request for it. */
-function consentCall(): Promise<{ consent: boolean | null; call: BackupCallRequest }> {
+/** The profile's consent read afresh, and the backup's request for it; `allow` (step 96y): the user has just said "Allow". */
+function consentCall(allow: boolean): Promise<{ consent: boolean | null; call: BackupCallRequest }> {
   return dataEngine()
     .profile()
     .then((profile) => {
-      const consent = consentOf(profile);
+      const consent = allow || consentOf(profile);
       return backupRequest(platform, consent, BACKUP_BUILD).then((prepared) => ({ consent, call: { platform: prepared.platform, appId: prepared.appId, secret: prepared.secret, base: configRequest.base } }));
     });
+}
+
+/** Keeps an onboarding answer in the profile. Best effort: one that can't be saved is asked again on the next start. */
+function saveAnswer(answer: OnboardingAnswer): void {
+  dataEngine()
+    .editProfile(answerEdit(answer))
+    .catch((error: unknown) => console.warn('The onboarding answer was not saved', error));
 }
 
 /**
@@ -287,9 +294,18 @@ const config = createConfigSchedule({
  */
 const neverOnline = readNeverOnline(location.search, __NEVER_ONLINE_LOCK__, __PLATFORM__ === 'browser');
 const licence = createLicenceSchedule({
-  engine: { checkLicence: (request, onCached) => dataEngine().checkLicence(request, onCached) },
-  request: () =>
-    Promise.all([consentCall(), platform.storeCountry === undefined ? null : platform.storeCountry()]).then(([{ consent, call }, storeCountry]) => ({ base: call.base, platform: __PLATFORM__, appVersion: __APP_VERSION__, appId: call.appId, secret: call.secret, declined: declinedOf(consent), storeCountry })),
+  engine: {
+    checkLicence: (request, onCached) =>
+      dataEngine()
+        .checkLicence(request, onCached)
+        .then((result) => {
+          // "Allow this TV's ID" (step 96y), once the server's answer is kept: the profile says so too, and the backup follows it.
+          if (request.allow === true && result.failure === null) saveAnswer({ consent: true });
+          return result;
+        }),
+  },
+  request: (allow) =>
+    Promise.all([consentCall(allow), platform.storeCountry === undefined ? null : platform.storeCountry()]).then(([{ consent, call }, storeCountry]) => ({ base: call.base, platform: __PLATFORM__, appVersion: __APP_VERSION__, appId: call.appId, secret: call.secret, declined: declinedOf(consent), storeCountry })),
   policy: computed(() => licencePolicyOf(config.last.value, neverOnline)),
   lifecycle: (listener) => platform.onLifecycle(listener),
 });
@@ -1820,10 +1836,9 @@ function openOnboarding(into: Element, { createOnboarding, OnboardingApp }: Onbo
     },
     // The done screen's "Set a PIN" (step 38c3): a pad of onboarding's own, with no session to end on hide (nothing is unlocked).
     pad: (nav) => createParental({ nav, engine: data, changed: () => undefined, restart: () => location.reload() }),
-    answer: (answer) => {
-      // Best effort: an answer that can't be saved is asked again on the next start.
-      data.editProfile(answerEdit(answer)).catch((error: unknown) => console.warn('The onboarding answer was not saved', error));
-    },
+    answer: saveAnswer,
+    // What "Not now" costs (step 96y, S5): the trial where the config locks this TV, followed while the consent shows.
+    trial: computed(() => trialWeeksAtStake(licencePolicyOf(config.last.value, neverOnline))),
     noted: () => sends.shown(),
   });
   onboarding = started;

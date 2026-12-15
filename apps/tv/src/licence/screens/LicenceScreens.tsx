@@ -2,6 +2,8 @@ import type { Focus, FocusBinding } from '@lablo/ui';
 import type { AppI18n } from '../../i18n';
 import { LICENCE_ADD_TV_SCREEN } from './add-tv';
 import { AddTvScreen } from './AddTvScreen';
+import { LICENCE_ALLOW_SCREEN } from './allow';
+import { AllowScreenOn } from './AllowScreen';
 import { LICENCE_BUY_SCREEN } from './buy';
 import { BuyScreenOn, PhoneScreenOn, VoucherScreenOn } from './BuyScreens';
 import { CodeScreen } from './CodeScreen';
@@ -21,9 +23,10 @@ import { LICENCE_VOUCHER_SCREEN } from './voucher';
  * licence.js's screens as the live screen paints them (RELAY step 72c): the Licence page, the
  * Lablo code (step 73a), the link screen (step 73b2a), "Type a Lablo code" and Your TVs with its
  * dialog (step 73b1), Your TVs › "Add a TV" (step 73b2b2), the Buy screen and "I have a voucher"
- * (step 74a3), "Buy on your phone" (step 78w4b2a), or the lock card with its exit dialog.
+ * (step 74a3), "Buy on your phone" (step 78w4b2a), "Allow this TV's ID" (step 96y), or the lock card
+ * with its exit dialog.
  */
-export function LicenceScreens({ file, i18n, binding, focus }: { file: Pick<LicenceFile, 'page' | 'lock' | 'editor'>; i18n: AppI18n; binding: FocusBinding; focus: Focus }) {
+export function LicenceScreens({ file, i18n, binding, focus }: { file: Pick<LicenceFile, 'page' | 'lock' | 'allow' | 'editor'>; i18n: AppI18n; binding: FocusBinding; focus: Focus }) {
   const seats = file.page.seats;
   if (focus.screen === LICENCE_SCREEN) return <LicenceScreen page={file.page} i18n={i18n} binding={binding} focus={focus} />;
   if (focus.screen === LICENCE_CODE_SCREEN) return <CodeScreen page={file.page} i18n={i18n} binding={binding} focus={focus} />;
@@ -35,5 +38,6 @@ export function LicenceScreens({ file, i18n, binding, focus }: { file: Pick<Lice
   if (buy !== null && focus.screen === LICENCE_BUY_SCREEN) return <BuyScreenOn buy={buy} i18n={i18n} binding={binding} focus={focus} />;
   if (buy !== null && focus.screen === LICENCE_VOUCHER_SCREEN) return <VoucherScreenOn voucher={buy.voucher} editor={file.editor} i18n={i18n} binding={binding} focus={focus} />;
   if (buy !== null && focus.screen === LICENCE_PHONE_SCREEN) return <PhoneScreenOn phone={buy.phone} i18n={i18n} binding={binding} focus={focus} />;
+  if (focus.screen === LICENCE_ALLOW_SCREEN) return <AllowScreenOn allow={file.allow} i18n={i18n} binding={binding} focus={focus} />;
   return <LockScreen lock={file.lock} i18n={i18n} binding={binding} focus={focus} />;
 }

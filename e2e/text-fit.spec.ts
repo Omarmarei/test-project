@@ -19,7 +19,7 @@ import { setHidden } from './tv-clock';
 import type { ConfigServer } from './config-server';
 import { doc, startConfigServer } from './config-server';
 import { newTv, newTvReads, newTvSays } from './new-tv';
-import { addXtreamAndWatch, settled, startWatching, toSourceRow, toSourceTypes, typeInto } from './onboard';
+import { addXtreamAndWatch, fillXtream, settled, startWatching, toSourceRow, toSourceTypes, typeInto } from './onboard';
 import { restartWith } from './profile-edit';
 import { toRemindable } from './reminder-clock';
 import { RemoteDriver } from './remote-driver';
@@ -61,9 +61,9 @@ import { misfits } from './text-fit';
  * TV, so a start on the config server shows the trial's chip in the header, Settings' last row
  * "Licence", and its page (the trial, "Check now" failing, a pass with two TVs; step 73a: "Make a
  * Lablo code" failing, then the code screen); then the lock card
- * (step 72c: "Check now" failing, "Exit Lablo?" over it, the longer line of a TV not checked, and
- * step 78x1b's longest, a TV with no free trial; step 94c4: a blocked TV's card with its TV ID,
- * its Licence page and About's page with the ID). At
+ * (step 72c: "Check now" failing, "Exit Lablo?" over it, the longer line of a TV not checked;
+ * step 94c4: a blocked TV's card with its TV ID, its Licence page and About's page with the ID).
+ * A TV with no free trial has a test of its own, below (step 96y). At
  * each look at the player no button of the info bar may reach into its padding (`misfits` measures
  * a box's border, not its padding). Screenshots: artifacts/screenshots/text-fit/.
  * "Check the connection" opens with a config naming the test stream and the speed test file (step
@@ -325,7 +325,7 @@ for (const { locale, tag } of [
       };
 
       await test.step('onboarding', async () => {
-        // The consent screen first (step 78x1b: its note says "Not now" means no free trial too).
+        // The consent screen first (step 78x1b), with no trial at stake; the trial's words are in the test of a TV with none, below.
         const onboarding = await toSourceTypes(remote, `locale=${locale}`, 'allow', size === 'normal' ? () => look('onboarding-consent') : undefined);
         if (size === 'normal') {
           await look('onboarding-types');
@@ -1431,11 +1431,6 @@ for (const { locale, tag } of [
               row.style.display = '';
               row.removeAttribute('data-saved');
             });
-            // The longest line: a TV with no free trial (step 78x1b).
-            await page.evaluate((line) => {
-              document.querySelector('[data-testid=licence-lock-line]')!.textContent = line;
-            }, CATALOG[tag]['lock.noTrial']);
-            await look('licence-lock-no-trial');
             await remote.go('BACK', 'licence-exit/buttons/0');
             await look('licence-lock-exit');
             await remote.go('OK', 'licence-lock/actions/2');
@@ -1569,6 +1564,100 @@ for (const { locale, tag } of [
         await expect(page.getByTestId('chip-0').locator('.z-chip__label')).toHaveText({ en: ENGLISH, ar: AR, fr: FR, es: ES }[tag]['live.recent']);
         await look('live-recent');
       });
+
+      expect(found).toEqual({});
+    });
+  }
+}
+
+/**
+ * A TV that said "Not now" to its ID where the config locks it (step 96y): the consent with the trial's words and "Not
+ * now (no free trial)" (at the normal size: a first start is never large), the lock card with its five buttons, both
+ * its lines and a failed "Check now", "Allow this TV's ID" (with no ID to give, then with the server down), and the
+ * Licence page with "Allow this TV's ID". No text is written in: every screen is the app's own.
+ */
+for (const { locale, tag } of [
+  { locale: 'en-US', tag: 'en' },
+  { locale: 'ar-SA', tag: 'ar' },
+  { locale: 'fr-CA', tag: 'fr' },
+  { locale: 'es-US', tag: 'es' },
+] as const) {
+  for (const size of ['normal', 'large'] as const) {
+    test(`a TV with no free trial: every text fits its box (${locale}, ${size} text)`, async ({ page }) => {
+      test.setTimeout(120_000);
+      const next: Key = tag === 'ar' ? 'LEFT' : 'RIGHT';
+      const remote = new RemoteDriver(page);
+      const query = `locale=${locale}&api=${encodeURIComponent(config.origin)}`;
+      const found: Record<string, Misfit[]> = {};
+      const look = async (name: string): Promise<void> => {
+        await page.waitForTimeout(300);
+        const list = await misfits(page);
+        if (list.length > 0) found[name] = list;
+        await page.screenshot({ path: path.join(SHOTS, `${tag}-${size}-${name}.png`), animations: 'disabled' });
+      };
+      const locked = (): Promise<void> => expect.poll(() => focus(page), { timeout: 20_000 }).toBe('licence-lock/actions/0');
+      /** The space between the buttons' lines where they wrap (Spanish and French with Larger text), in px; `null`: one line. */
+      const lineGap = (): Promise<number | null> =>
+        page.evaluate(() => {
+          const boxes = [...document.querySelectorAll('.licence__buttons .z-button')].map((button) => button.getBoundingClientRect());
+          const below = boxes.filter((box) => box.top > boxes[0]!.top + 1);
+          return below.length === 0 ? null : Math.min(...below.map((box) => box.top)) - boxes[0]!.bottom;
+        });
+      const apart = async (): Promise<void> => {
+        const gap = await lineGap();
+        if (gap !== null) expect(gap).toBeGreaterThanOrEqual(12);
+      };
+
+      config.licence.next = null;
+      const onboarding = await fillXtream(remote, { host, username: U, password: P }, query, 'not-now', async () => {
+        await expect(page.getByTestId('action-1')).toHaveText(CATALOG[tag]['onboarding.notNowNoTrial']);
+        if (size === 'normal') await look('onboarding-consent-trial');
+      });
+      await remote.press('OK');
+      await expect(onboarding).toHaveAttribute('data-screen', 'done', { timeout: 20_000 });
+      await remote.press('OK');
+      await locked();
+      if (size === 'large') {
+        await restartWith(page, { player: { options: { largeText: 'on' } } }, `/?${query}`);
+        await locked();
+        await expect(page.locator('html')).toHaveAttribute('data-large-text', 'on');
+      }
+
+      // The card: "Check now" fails (the stand-in answers 503), so its line is there too.
+      for (let i = 1; i <= 3; i += 1) await remote.go(next, `licence-lock/actions/${i}`);
+      await remote.press('OK');
+      await expect(page.getByTestId('licence-lock')).toHaveAttribute('data-check', 'failed', { timeout: 15_000 });
+      await expect(page.locator('[data-testid=licence-lock] .licence__buttons .z-button')).toHaveCount(5);
+      await look('licence-lock-no-trial');
+      await apart();
+
+      // "Allow this TV's ID": this browser has none to give.
+      await remote.go(tag === 'ar' ? 'RIGHT' : 'LEFT', 'licence-lock/actions/2');
+      await remote.go(tag === 'ar' ? 'RIGHT' : 'LEFT', 'licence-lock/actions/1');
+      await remote.go('OK', 'licence-allow/actions/0');
+      await look('licence-allow');
+      await remote.press('OK');
+      await expect(page.getByTestId('licence-allow')).toHaveAttribute('data-state', 'no-id', { timeout: 15_000 });
+      await look('licence-allow-no-id');
+      await remote.go('BACK', 'licence-lock/actions/1');
+
+      // Settings › Licence.
+      for (let i = 2; i <= 4; i += 1) await remote.go(next, `licence-lock/actions/${i}`);
+      await remote.go('OK', 'settings/items/0');
+      await toSettingsRow(remote, 'licence');
+      await remote.go('OK', 'licence/actions/0');
+      await expect(page.getByTestId('licence-allow-open')).toBeVisible();
+      await look('settings-licence-no-trial');
+      await apart();
+
+      // With an ID, the server still down.
+      await page.goto(`/?${query}&device=text-fit-96y`);
+      await locked();
+      await remote.go(next, 'licence-lock/actions/1');
+      await remote.go('OK', 'licence-allow/actions/0');
+      await remote.press('OK');
+      await expect(page.getByTestId('licence-allow')).toHaveAttribute('data-state', 'failed', { timeout: 30_000 });
+      await look('licence-allow-failed');
 
       expect(found).toEqual({});
     });

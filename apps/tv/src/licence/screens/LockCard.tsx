@@ -16,7 +16,8 @@ import './licence.css';
  * 81e2, `who`) has "Who's watching?" in place of Settings, and no "what stays open" line (all of
  * it is in Settings). An offline card (`unchecked`, step 96k3) is titled "Lablo needs the
  * internet", with "Check now" first (the teal one), "Check the connection" next and Buy last; its
- * failed check says the TV still can't reach the internet and where to find out why.
+ * failed check says the TV still can't reach the internet and where to find out why. "Allow this
+ * TV's ID" (step 96y) is after Buy while the TV may, with its line under the reason.
  */
 
 /**
@@ -37,6 +38,7 @@ export function tvIdLine(i18n: AppI18n, tvId: string | undefined): string | null
 /** Each button's words and test id; the fourth is "Who's watching?" on a kids viewer's card. */
 const LOCK_BUTTONS: Readonly<Record<LockAction, readonly [MessageKey, string]>> = {
   buy: ['lock.buy', 'lock-buy'],
+  allow: ['licence.allow', 'lock-allow'],
   have: ['lock.have', 'lock-have'],
   check: ['licence.check', 'lock-check'],
   connection: ['lock.connection', 'lock-connection'],
@@ -68,6 +70,7 @@ export function LockCardView({
   exitButton,
   who = false,
   connection = false,
+  allow = false,
   elsewhere = null,
   upgrade = false,
   tvId,
@@ -77,6 +80,8 @@ export function LockCardView({
   check: LicenceCheck;
   /** "Check the connection" can open (step 96k3): an offline card has the button. */
   connection?: boolean;
+  /** The card has "Allow this TV's ID" (step 96y), and a line that says what it brings. */
+  allow?: boolean;
   /** That the Lablo code's Ones cover other TVs (decision 20, step 90b3: `elsewhereText`), or null. */
   elsewhere?: string | null;
   /** The code holds a One and no Home (`upgradeOffered`, step 96m3, T7): "Buy" says "Upgrade to Home". */
@@ -105,6 +110,11 @@ export function LockCardView({
         <p class="licence__p" data-testid="licence-lock-line">
           {lockLine(i18n, reason)}
         </p>
+        {allow && reason === 'no-trial' && (
+          <p class="licence__p" data-testid="licence-lock-allow">
+            {t('lock.noTrialChange')}
+          </p>
+        )}
         {id !== null && (
           <p class="licence__p" data-testid="licence-lock-tv-id">
             {id}
@@ -133,7 +143,7 @@ export function LockCardView({
         )}
       </div>
       <div class="licence__buttons">
-        {lockActions(reason, connection).map((action, i) => {
+        {lockActions(reason, connection, allow).map((action, i) => {
           const [named, testId] = who && action === 'settings' ? (['viewers.switch', 'lock-who'] as const) : LOCK_BUTTONS[action];
           const words = action === 'buy' && upgrade ? 'licence.upgrade' : named;
           return <Button key={action} label={t(words)} variant={i === 0 ? 'primary' : undefined} {...button(i)} testId={testId} />;
@@ -170,7 +180,7 @@ export function LockScreen({ lock, i18n, binding, focus }: { lock: LockCard; i18
       data-pointer={String(focus.pointer)}
       data-dir={focus.dir}
     >
-      <LockCardView i18n={i18n} reason={lock.reason.value} check={lock.check.value} exit={exit} button={(i) => buttons.item(i)} exitButton={(i) => exitButtons!.item(i)} who={lock.who} connection={lock.connection} elsewhere={lock.view === undefined ? null : elsewhereText(i18n, lock.view.value)} upgrade={lock.view !== undefined && upgradeOffered(lock.view.value)} tvId={lock.view?.value?.tvId} />
+      <LockCardView i18n={i18n} reason={lock.reason.value} check={lock.check.value} exit={exit} button={(i) => buttons.item(i)} exitButton={(i) => exitButtons!.item(i)} who={lock.who} connection={lock.connection} allow={lock.allow.value} elsewhere={lock.view === undefined ? null : elsewhereText(i18n, lock.view.value)} upgrade={lock.view !== undefined && upgradeOffered(lock.view.value)} tvId={lock.view?.value?.tvId} />
     </main>
   );
 }

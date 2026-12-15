@@ -107,15 +107,14 @@ export const ES: Readonly<Record<MessageKey, string>> = {
   'onboarding.disclaimerBody': 'Lablo no ofrece canales, películas ni ningún otro contenido, y no está afiliado a ningún proveedor.',
   'onboarding.disclaimerAdd': 'Para ver contenido, agregue una lista de reproducción o una cuenta de un proveedor que tenga derecho a usar. Usted es responsable de lo que agregue.',
   'onboarding.understand': 'Entiendo',
-  'onboarding.consentTitle': '¿Usar el ID de este televisor para su copia de seguridad?',
-  'onboarding.consentBody': 'Lablo puede usar el ID de dispositivo de este televisor para encontrar y cifrar una copia de seguridad de sus fuentes y favoritos, para que se recuperen después de una actualización de la aplicación o un restablecimiento, y para crear su ID de licencia. El ID nunca sale de su televisor.',
-  'onboarding.backupNote': 'La copia de seguridad está activada de forma predeterminada y se cifra en su televisor antes de enviarse, así que no podemos leerla. Puede desactivarla, o excluir sus datos de acceso, en Configuración.',
-  'onboarding.consentNo': 'Si no lo permite, Configuración le mostrará un código de copia de seguridad para que lo anote.',
+  // [draft for counsel] Step 96y (`COUNSEL_PENDING`).
+  'onboarding.consentTitle': '¿Permitir que Lablo use el ID de este televisor?',
+  'onboarding.consentTrial': '{weeks, plural, =0 {Sirve para iniciar su prueba gratuita} one {Sirve para iniciar su prueba gratuita de # semana} many {Sirve para iniciar su prueba gratuita de # de semanas} other {Sirve para iniciar su prueba gratuita de # semanas}} y guardar una copia de seguridad cifrada de sus canales y favoritos.',
+  'onboarding.consentBackup': 'Sirve para guardar una copia de seguridad cifrada de sus canales y favoritos.',
+  'onboarding.consentId': 'El ID nunca sale de este televisor.',
 
-  'onboarding.consentTrial': 'Sin ese permiso, este televisor tampoco tendrá prueba gratuita donde Lablo requiere una licencia.',
 
-  'onboarding.telemetryNote': 'Lablo también envía informes anónimos de uso y de fallos, y algunos pasos de configuración, para mejorar la aplicación, nunca sus enlaces, datos de acceso ni nombres de canales. Puede desactivarlos en Configuración.',
-  'onboarding.privacyNote': 'La política de privacidad completa está en Configuración, en “Acerca de Lablo”.',
+  'onboarding.telemetryNote': 'Lablo también envía informes anónimos de uso y de fallos, y algunos pasos de configuración, nunca sus enlaces, datos de acceso ni nombres de canales. Puede desactivarlos en Configuración, donde también está la política de privacidad, en “Acerca de Lablo”.',
 
   'keyboard.title': 'Teclado',
   'keyboard.done': 'Listo',
@@ -132,6 +131,7 @@ export const ES: Readonly<Record<MessageKey, string>> = {
   'keyboard.phone': 'Teléfono',
   'onboarding.allow': 'Permitir',
   'onboarding.notNow': 'Ahora no',
+  'onboarding.notNowNoTrial': 'Ahora no (sin prueba gratuita)',
   'onboarding.sourceTitle': 'Agregue su fuente',
   'onboarding.sourceBody':
     'Su proveedor le envió un enlace de lista, o una dirección de servidor con un nombre de usuario y una contraseña, a menudo por correo electrónico o mensaje. Lablo no tiene canales propios.',
@@ -1139,7 +1139,17 @@ export const ES: Readonly<Record<MessageKey, string>> = {
   'licence.passOver': 'Su pase terminó.',
   'licence.unchecked': 'Hace demasiado tiempo que Lablo no puede verificar su licencia. Conecte el televisor a internet y luego elija Verificar ahora.',
 
-  'licence.noTrial': 'Este televisor no tiene prueba gratuita, ya que su ID no estaba permitido cuando se configuró Lablo.',
+  // [draft for counsel] Step 96y (`COUNSEL_PENDING`).
+  'licence.noTrial': 'Usted eligió no usar el ID de este televisor durante la configuración, así que no tiene prueba gratuita.',
+  'licence.allow': 'Permitir el ID de este televisor',
+  'licence.allowTitle': '¿Permitir que Lablo use el ID de este televisor?',
+  'licence.allowBody': 'Sirve para iniciar su prueba gratuita, si este televisor aún no ha tenido una, y guardar una copia de seguridad cifrada de sus canales y favoritos.',
+  'licence.allowId': 'El ID nunca sale de este televisor.',
+  'licence.allowYes': 'Permitir',
+  'licence.allowNo': 'Ahora no',
+  'licence.allowing': 'Iniciando su prueba gratuita…',
+  'licence.allowFailed': 'Lablo no pudo iniciar su prueba gratuita. Verifique la conexión a internet e inténtelo de nuevo.',
+  'licence.allowNoId': 'Este televisor no le dio un ID a Lablo, así que no hay prueba gratuita que iniciar.',
   'licence.blocked': 'Lablo ha bloqueado este televisor. Si cree que es un error, envíe un informe a soporte desde Configuración e incluya el ID de este televisor.',
   'settings.tvId': 'ID del televisor',
   'licence.tvIdLine': 'ID de este televisor: {id}',
@@ -1244,7 +1254,8 @@ export const ES: Readonly<Record<MessageKey, string>> = {
   'lock.over': 'Su prueba gratuita terminó. Compre una licencia para seguir viendo, o agregue este televisor a una licencia que ya tenga.',
 
   'lock.blockedTitle': 'Este televisor está bloqueado',
-  'lock.noTrial': 'Este televisor no tiene prueba gratuita, ya que su ID no estaba permitido cuando se configuró Lablo. Compre una licencia para ver, o agregue este televisor a una licencia que ya tenga.',
+  'lock.noTrial': 'Usted eligió no usar el ID de este televisor durante la configuración, así que no tiene prueba gratuita. Compre una licencia para ver, o agregue este televisor a una licencia que ya tenga.',
+  'lock.noTrialChange': 'Para iniciar una prueba gratuita, elija Permitir el ID de este televisor.',
   'lock.open': 'Configuración, Verificar la conexión, Ayuda y su copia de seguridad siguen disponibles.',
   'lock.buy': 'Comprar',
   'lock.have': 'Ya tengo una licencia',

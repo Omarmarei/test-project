@@ -342,7 +342,7 @@ describe('the lock card’s words', () => {
     // A TV with no free trial (step 78x1b): why, then Buy.
     expect(lockLine(en, 'no-trial')).toBe(ENGLISH['lock.noTrial']);
     expect(lockLine(ar, 'no-trial')).toBe(AR['lock.noTrial']);
-    expect(ENGLISH['lock.noTrial']).toBe("This TV has no free trial, as its ID wasn't allowed when Lablo was set up. Buy a licence to watch, or add this TV to a licence you have.");
+    expect(ENGLISH['lock.noTrial']).toBe("You chose not to use this TV's ID at setup, so it has no free trial. Buy a licence to watch, or add this TV to a licence you have.");
     // Known only from the last start's hint, before the worker answers: the reason it kept.
     expect(lockLine(en, null)).toBe(ENGLISH['lock.over']);
   });

@@ -20,13 +20,14 @@ import { goSettingsRow, toSettingsRow } from './settings-rows';
  * English and Arabic, against the e2e config server (a config whose rule locks every TV) and its
  * licence stand-in (503 until the test gives an answer).
  *
- * - **"Not now", then a locking rule:** the lock card from the first start (the check fails, the
- *   TV's own count has 0 days), its reason `no-trial` and its line, on Buy; every check says
- *   `"trial":false`. The server's `locked` keeps that line, and Settings › Licence says it too. A
- *   Home answer lifts the lock.
+ * - **"Not now", then a locking rule:** the consent says what it costs (step 96y, S5: the trial's
+ *   whole weeks, "Not now (no free trial)"); then the lock card from the first start (the check
+ *   fails, the TV's own count has 0 days), its reason `no-trial` and its lines, on Buy, with "Allow
+ *   this TV's ID" (step 96y, S6) next; every check says `"trial":false`. The server's `locked` keeps
+ *   that line, and Settings › Licence says it too. A Home answer lifts the lock.
  * - **"Allow"** (English): the trial's 12 days, and its check says nothing of a trial.
  *
- * `licence-no-trial-api.spec.ts` sends the flag to the real API.
+ * `licence-no-trial-api.spec.ts` sends the flag, and the ID allowed later, to the real API.
  */
 const SHOTS = path.resolve(import.meta.dirname, '../artifacts/screenshots');
 const DAY = 86_400_000;
@@ -76,7 +77,15 @@ for (const { locale, tag } of [
     const from = config.licence.requests.length;
 
     await test.step('onboarding with "Not now"; "Start watching" meets the card, on Buy, never a trial', async () => {
-      const onboarding = await fillXtream(remote, { host, username: U, password: P }, `locale=${locale}&api=${encodeURIComponent(config.origin)}`, 'not-now');
+      const onboarding = await fillXtream(remote, { host, username: U, password: P }, `locale=${locale}&api=${encodeURIComponent(config.origin)}`, 'not-now', async () => {
+        // 12 days are one whole week: the trial is never said longer than it is.
+        await expect(page.getByTestId('consent-use')).toHaveText(
+          tag === 'ar' ? 'يبدأ به لابلو فترتك التجريبية المجانية لمدة أسبوع واحد، ويحتفظ بنسخة احتياطية مشفّرة من قنواتك ومفضلتك.' : 'It starts your 1-week free trial and keeps an encrypted backup of your channels and favourites.',
+        );
+        await expect(page.getByTestId('action-0')).toHaveText(words['onboarding.allow']);
+        await expect(page.getByTestId('action-1')).toHaveText(words['onboarding.notNowNoTrial']);
+        await page.screenshot({ path: path.join(SHOTS, `licence-no-trial-consent-${tag}.png`) });
+      });
       await remote.press('OK');
       await expect(onboarding).toHaveAttribute('data-screen', 'done', { timeout: 20_000 });
       await toStartButton(remote, onboarding);
@@ -86,6 +95,8 @@ for (const { locale, tag } of [
       await expect(page.getByTestId('licence-lock')).toHaveAttribute('data-reason', 'no-trial');
       expect(await text(page, 'licence-lock-title')).toBe(words['licence.locked']);
       expect(await text(page, 'licence-lock-line')).toBe(words['lock.noTrial']);
+      expect(await text(page, 'licence-lock-allow')).toBe(words['lock.noTrialChange']);
+      await expect(page.locator('[data-testid=licence-lock] .licence__buttons .z-button')).toHaveText([words['lock.buy'], words['licence.allow'], words['lock.have'], words['licence.check'], words['settings.open']]);
       // No countdown was ever shown: the header's chip needs a trial.
       await expect(page.getByTestId('live-licence')).toHaveCount(0);
       // Its check went, and said it has no trial.
@@ -97,8 +108,7 @@ for (const { locale, tag } of [
     await test.step('the server says locked: the same line; Settings › Licence says it too', async () => {
       config.licence.next = { state: 'locked' };
       const before = checks(from).length;
-      await remote.go(next, 'licence-lock/actions/1');
-      await remote.go(next, 'licence-lock/actions/2');
+      for (let i = 1; i <= 3; i += 1) await remote.go(next, `licence-lock/actions/${i}`);
       await remote.press('OK');
       await expect(page.getByTestId('licence-lock')).toHaveAttribute('data-check', 'checked', { timeout: 15_000 });
       const answered = checks(from).slice(before);
@@ -106,20 +116,24 @@ for (const { locale, tag } of [
       expect(answered[0]!.body).toMatchObject({ trial: false });
       expect(await licence(page)).toMatchObject({ state: 'locked', reason: 'no-trial' });
       expect(await text(page, 'licence-lock-line')).toBe(words['lock.noTrial']);
-      await remote.go(next, 'licence-lock/actions/3');
+      await remote.go(next, 'licence-lock/actions/4');
       await remote.go('OK', 'settings/items/0');
       await toSettingsRow(remote, 'licence');
       await remote.go('OK', 'licence/actions/0');
       await expect(page.getByTestId('licence')).toHaveAttribute('data-reason', 'no-trial');
       expect(await text(page, 'licence-heading')).toBe(words['licence.locked']);
       expect(await text(page, 'licence-line')).toBe(words['licence.noTrial']);
+      // "Allow this TV's ID" after Buy (step 96y), and no "Make a Lablo code" beside it.
+      expect(await page.locator('.licence__buttons [data-testid]').evaluateAll((all) => all.slice(0, 2).map((one) => one.getAttribute('data-testid')))).toEqual(['licence-buy', 'licence-allow-open']);
+      await expect(page.getByTestId('licence-make')).toHaveCount(0);
+      await page.screenshot({ path: path.join(SHOTS, `licence-no-trial-page-${tag}.png`) });
       await goSettingsRow(remote, 'BACK', 'licence');
-      await remote.go('BACK', 'licence-lock/actions/3');
+      await remote.go('BACK', 'licence-lock/actions/4');
     });
 
     await test.step('a check that answers a Home: the card goes, the live list is back', async () => {
       config.licence.next = { state: 'licensed', licence: { kind: 'home' }, seats: 1 };
-      await remote.go(back, 'licence-lock/actions/2');
+      await remote.go(back, 'licence-lock/actions/3');
       await remote.press('OK');
       await expect.poll(() => focus(page), { timeout: 15_000 }).toMatch(/^live\//);
       expect((await licence(page))?.state).toBe('licensed');

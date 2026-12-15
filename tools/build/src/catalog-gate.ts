@@ -24,6 +24,16 @@ export const DRAFTED_CATALOGS: readonly string[] = [
   'apps/web/src/phone/catalog-es.ts',
 ];
 
+/** The words that wait for counsel (step 96y): `COUNSEL_PENDING`'s file, from the repo's root. */
+export const COUNSEL_FILE = 'apps/tv/src/i18n/counsel.ts';
+
+/** What stops a release in `source` (`COUNSEL_FILE`'s text): each key still listed; [] when the list is empty. */
+export function counselProblems(source: string): string[] {
+  const list = /export const COUNSEL_PENDING: readonly string\[\] = \[([^\]]*)\];/.exec(source);
+  if (list === null) return [`${COUNSEL_FILE} has no \`export const COUNSEL_PENDING: readonly string[] = […];\``];
+  return (list[1]!.match(/'[^']*'/g) ?? []).map((key) => `${key.slice(1, -1)} waits for counsel (COUNSEL_PENDING, ${COUNSEL_FILE}): the approved text takes it off the list (RELAY step 96y)`);
+}
+
 /** What stops a release in `source` (the catalog `file`'s text); [] when nothing does. */
 export function catalogReleaseProblems(file: string, source: string): string[] {
   const flag = /export const CATALOG_DRAFT\s*=\s*(true|false)\s*;/.exec(source);
@@ -32,9 +42,10 @@ export function catalogReleaseProblems(file: string, source: string): string[] {
   return [];
 }
 
-/** The check on the repo at `root`: every drafted catalog. */
+/** The check on the repo at `root`: every drafted catalog, then the words that wait for counsel. */
 export function checkCatalogRelease(root: string, files: readonly string[] = DRAFTED_CATALOGS): string[] {
   const problems: string[] = [];
   for (const file of files) problems.push(...catalogReleaseProblems(file, readFileSync(path.join(root, file), 'utf8')));
+  problems.push(...counselProblems(readFileSync(path.join(root, COUNSEL_FILE), 'utf8')));
   return problems;
 }

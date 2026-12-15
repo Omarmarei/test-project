@@ -121,8 +121,8 @@ test('"Not now": locked from the first start by its own count; its first check m
 
     await test.step('let through, "Check now": the real server makes its row with no trial and answers exempt; the card goes', async () => {
       await page.unroute(CHECK);
-      await remote.go('RIGHT', 'licence-lock/actions/1');
-      await remote.go('RIGHT', 'licence-lock/actions/2');
+      // Buy, "Allow this TV's ID" (step 96y), "I already have a licence", "Check now".
+      for (let i = 1; i <= 3; i += 1) await remote.go('RIGHT', `licence-lock/actions/${i}`);
       await remote.press('OK');
       await expect.poll(() => focus(page), { timeout: 30_000 }).toMatch(/^live\//);
       await settled(page.getByTestId('live'));

@@ -32,8 +32,18 @@ export const EN_LICENCE = {
   'licence.over': 'Your free trial has ended.',
   'licence.passOver': 'Your pass has ended.',
   'licence.unchecked': "Lablo couldn't check your licence for too long. Connect the TV to the internet, then choose Check now.",
-  // A TV with no free trial (RELAY step 78x1b: "Not now" to its ID). Counsel's draft (Lablo-docs/omar-checklist.md §3).
-  'licence.noTrial': "This TV has no free trial, as its ID wasn't allowed when Lablo was set up.",
+  // A TV with no free trial (RELAY step 78x1b: "Not now" to its ID; plain words in 96y, T5), and its ID allowed later
+  // (96y, S6). Counsel's drafts (`COUNSEL_PENDING` in ./counsel.ts, Lablo-docs/omar-checklist.md §3).
+  'licence.noTrial': "You chose not to use this TV's ID at setup, so it has no free trial.",
+  'licence.allow': "Allow this TV's ID",
+  'licence.allowTitle': "Allow Lablo to use this TV's ID?",
+  'licence.allowBody': "It starts your free trial, if this TV hasn't had one, and keeps an encrypted backup of your channels and favourites.",
+  'licence.allowId': 'The ID never leaves this TV.',
+  'licence.allowYes': 'Allow',
+  'licence.allowNo': 'Not now',
+  'licence.allowing': 'Starting your free trial…',
+  'licence.allowFailed': "Lablo couldn't start your free trial. Check the internet connection, then try again.",
+  'licence.allowNoId': "This TV didn't give Lablo an ID, so there is no free trial to start.",
   'licence.blocked': "Lablo has blocked this TV. If you think this is a mistake, send a report to support from Settings and include this TV's ID.",
   'licence.tvIdLine': "This TV's ID: {id}",
   'licence.exemptLine': 'Lablo needs no licence here for now.',
@@ -137,9 +147,10 @@ export const EN_LICENCE = {
   'licence.addTvJoinFailed': "The new TV couldn't join. Check its internet connection, then show a new link code on it.",
   // The lock card (RELAY step 72c).
   'lock.over': 'Your free trial has ended. Buy a licence to keep watching, or add this TV to a licence you have.',
-  // Step 78x1b, counsel's draft (Lablo-docs/omar-checklist.md §3).
   'lock.blockedTitle': 'This TV is blocked',
-  'lock.noTrial': "This TV has no free trial, as its ID wasn't allowed when Lablo was set up. Buy a licence to watch, or add this TV to a licence you have.",
+  // Steps 78x1b and 96y (T5), counsel's drafts; the second only with the card's "Allow this TV's ID".
+  'lock.noTrialChange': "To start a free trial, choose Allow this TV's ID.",
+  'lock.noTrial': "You chose not to use this TV's ID at setup, so it has no free trial. Buy a licence to watch, or add this TV to a licence you have.",
   'lock.open': 'Settings, Check the connection, Help and your backup stay open.',
   'lock.buy': 'Buy',
   'lock.have': 'I already have a licence',

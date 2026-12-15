@@ -69,11 +69,13 @@
 
 .licence__buttons {
   flex: none;
-  margin-top: var(--space-5);
+  margin-top: var(--space-3);
 }
 
+/* Each button brings its share of the space above, so a second line (five buttons with Larger text, step 96y) doesn't touch the first. */
 .licence__buttons .z-button {
   height: 56px;
+  margin-top: var(--space-3);
   margin-right: var(--space-4);
 }
 
