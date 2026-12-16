@@ -1,25 +1,22 @@
-# Lablo IPTV: relay leg 666 opening prompt (leg 665, 2026-12-16)
+# Lablo IPTV: relay leg 667 opening prompt (leg 666, 2026-12-16)
 Worktree `D:/Claude Code PlayGround/IPTV-relay-20261101-214120`, branch `relay/iptv-20261101-214120`.
 
 ## State
-- **PR #75 (98f2) is open and armed** at `e4ce8231` with 20 checks (19 listed, `gate` makes 20); the watcher merges it on green. The repo is public until then. Nothing had failed at 08:54Z.
-- **The branch has commits that are not pushed** (RELAY.md and this handover, docs only). Don't push them before #75 is merged, except together with a fix for it.
-- Lablo-docs is pushed and clean. No migration.
+- **PR #75 (98f2) is merged and live; 98f2, 98f and 98 are ticked**, the audit file says merged. No PR is open. The repo is private.
+- **Committed on the branch, not pushed, not in a PR:** 99b (`264c058f`, done), 99a's policy and its spec (`f8a13223`), and the plan and handover docs. The tree is clean. No migration.
+- Green on these commits: lint, typecheck, the unit suite (23,711), `build:tv`, `e2e/content-policy.spec.ts` (7). `tv-bundle` (14) was green under the policy before `blob:` left `media-src`; run it again.
 
 ## Next, in order
-1. **When #75's notice says merged:**
-   - bring the branch up to date with `origin/main`;
-   - live look: the phone page on lablo.net/r answers, `/v1/health` is all up, the repo is private again;
-   - `RELAY.md`, grep `PR #75`: tick 98f2, then 98f and 98;
-   - `Lablo-docs/security/audit-2026-12.md`: "merged" on F45 to F48 and in the table's 98f2 row; commit and push there.
-   - If it failed: read the failed job's log and fix that first.
-2. **Step 99** (`RELAY.md`, grep `\[ \] 99`): two small TV pieces, one PR. 99b is small; 99a (the content policy) is the larger one.
-3. **Then nothing is left that needs neither Omar nor a TV.** The plan's next item is the TV checks (41, 42, 66g, 67e, 69g, 79f, 80i, 81h, 96g5), "only when Omar says a TV is on". End that leg as needs-you with: the report (`Lablo-docs/security/report-2026-12.md`, Vercel's firewall steps first), its two questions, and whether the TV checks may start. The LG's address answered on the network on 2026-12-16 at 08:40Z; no check was run on it.
+1. **Finish 99a** (`RELAY.md`, grep `99a`: "Left, in order"). Its one PR ships 99a and 99b together.
+   - **The old engine:** `watchErrors` in `tools/engines/src/scenario.ts:416-445` gives console errors only when there were no exceptions, and ignores app logs. A refusal ("Refused to … Content Security Policy") must fail a walk. The header of `e2e/content-policy.spec.ts` already says the walks do: make it true. Look first at what Chromium 68 sends for one (`Console.messageAdded` with source `security`, or `Log.entryAdded`), and for one inside a Blob worker. Add one seed in `tools/engines/src/variants.ts:167-185` style: the page's policy made too tight for the app. Then `pnpm build:tv` and `pnpm verify:engines --self-test` in full (start Docker Desktop).
+   - On 68, probe AVPlay's bare `<object type="application/avplayer">` under `object-src 'self'` and `'none'`, as the spec does on today's Chromium.
+   - Mutants (the list is in the plan), docs (`docs/runbooks/tv-build.md` step 7, architecture.md, 75b in `RELAY.md`), the named e2e, the PR with `--min-checks 20`.
+2. **Then nothing is left that needs neither Omar nor a TV.** The plan's next items are TV checks (41, 42, 66g, 67e, 69g, 79f, 80i, 81h, 96g5, and the new 99c), "only when Omar says a TV is on". End that leg as needs-you with: the report (`Lablo-docs/security/report-2026-12.md`, Vercel's firewall steps first), its two questions, and whether the TV checks may start. **99c comes first among them, before any store package:** a wrong policy is a black screen. The LG answered on the network on 2026-12-16 at 08:40Z; no check was run on it.
 
-**This file, RELAY.md, commits, PR titles, test names, docs and comments say nothing about what the audit found:** say what the code now does. The rest goes into the audit file.
+**RELAY.md, this file, commits, PR titles, test names and docs say nothing about what the audit found:** say what the code now does.
 
 ## For Omar
-- **The security audit's report is ready:** `Lablo-docs/security/report-2026-12.md`, one page. It starts with Vercel's firewall steps (about 3 minutes), then Cloudflare's.
+- **The security audit is finished and everything it fixed is live on lablo.net** (the TV's part goes with the next TV package). Its report: `Lablo-docs/security/report-2026-12.md`, one page. It starts with Vercel's firewall steps (about 3 minutes), then Cloudflare's.
 - **Two questions in it** (also `omar-checklist.md` §2, first entry); nothing waits on them:
   1. Cloudflare Workers Paid, US$5 a month: (a) before the beta, with Neon (recommended), (b) at the first sale.
   2. Should the TV ask "Did your own TV show this code?" when a backup code is typed: (a) no, keep the warning (recommended), (b) yes.
@@ -33,7 +30,7 @@ Worktree `D:/Claude Code PlayGround/IPTV-relay-20261101-214120`, branch `relay/i
 - **For the native reviewers** (step 46, 84h): 96z's listing copy, the names «مصادر الدليل», "Sources du guide", "Fuentes de la guía", 98e1's words on the phone page (`mine.*`, `form.mine`, `sub.sent`), and 98f2's (`restore.own`, `backup.codeBody`, `remote.typeOn`, `remote.typePassword`).
 - His older items: `git show bf94c12b:HANDOVER.md`.
 
-## The riskiest changes in PR #75
-- A restore by a backup code no longer brings the family helpers: their owner links each phone again.
-- Wrong PINs count across a start: a TV closed during the minute's wait still waits when it opens.
-- A restored profile drops source and guide entries that don't read, and the next upload replaces the copy with that list.
+## The riskiest changes waiting for the PR
+- Both TV builds now refuse whatever the policy doesn't name. Proved in desktop Chromium only; Chromium 68 and the real TVs are still to do.
+- An LG build with a Paymentwall key gets a wider policy by itself, never tried against their real script.
+- On an Arabic TV the four code fields open on Latin letters.
