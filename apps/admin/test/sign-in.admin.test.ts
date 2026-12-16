@@ -182,7 +182,8 @@ describe('/login’s actions', () => {
         expect(await loginWithCode(deps, setCookie, input)).toStrictEqual({ ok: false, refused: 'wrong' });
       }
     }
-    expect(await count('AdminLock')).toBe(0);
+    const { rows } = await ownerQuery('SELECT "failuresInRow", "lockedAt" FROM "AdminLock"');
+    expect(rows).toStrictEqual([{ failuresInRow: 0, lockedAt: null }]);
     expect(jar).toStrictEqual([]);
   });
 

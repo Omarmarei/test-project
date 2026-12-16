@@ -77,7 +77,7 @@ The plan below was reviewed by `plan-reviewer` against the relay branch's code (
      - **Backup: TOTP.**
        - Its secret is encrypted with AES-GCM.
        - A code can't be used twice.
-       - 5 failures lock the panel until a passkey login, and ntfy alerts him.
+       - 5 failures lock the codes (the recovery codes too) until a passkey login, and ntfy alerts him. A try is counted before its code is looked at, so codes sent together share the same five (98e2).
      - **10 single-use recovery codes.**
      - **Setup:** the first factors are enrolled with a one-time setup token, which is then deleted. Adding a factor later needs an existing one.
   3. **Step-up:** every write and every code reveal needs a fresh passkey tap or TOTP code (within 5 minutes). That is Omar's "word" for the write.

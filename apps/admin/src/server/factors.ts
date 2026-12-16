@@ -120,12 +120,26 @@ export async function codesLocked(db: AdminDb): Promise<boolean> {
   return row?.lockedAt != null;
 }
 
-/** Counts a wrong code; the fifth in a row locks the codes and alerts Omar, once. */
-async function codeFailed(deps: FactorDeps): Promise<void> {
-  const row = await deps.db.adminLock.upsert({ where: { kind: CODE_LOCK }, create: { kind: CODE_LOCK, failuresInRow: 1 }, update: { failuresInRow: { increment: 1 } } });
-  if (row.failuresInRow < CODE_LOCK_AFTER) return;
+/** Locks the codes and alerts Omar, once. */
+async function lockCodes(deps: FactorDeps): Promise<void> {
   const locked = await deps.db.adminLock.updateMany({ where: { kind: CODE_LOCK, lockedAt: null }, data: { lockedAt: new Date(deps.now()) } });
   if (locked.count === 1) await deps.alert(LOCK_ALERT);
+}
+
+/**
+ * One try at a code, counted before the code is looked at, so tries sent together share the same
+ * five: a sixth since the last right code locks the codes and isn't checked. A right code ends the
+ * run; the fifth wrong one locks. Nothing is counted or checked while locked.
+ */
+async function tryCode(deps: FactorDeps, check: () => Promise<boolean>): Promise<CodeVerdict> {
+  if (await codesLocked(deps.db)) return 'locked';
+  const { failuresInRow: tries } = await deps.db.adminLock.upsert({ where: { kind: CODE_LOCK }, create: { kind: CODE_LOCK, failuresInRow: 1 }, update: { failuresInRow: { increment: 1 } } });
+  if (tries <= CODE_LOCK_AFTER && (await check())) {
+    await codesCleared(deps.db, false);
+    return 'ok';
+  }
+  if (tries >= CODE_LOCK_AFTER) await lockCodes(deps);
+  return tries > CODE_LOCK_AFTER ? 'locked' : 'wrong';
 }
 
 /** A right code ends the run of failures; a passkey sign-in also lifts the lock. */
@@ -160,25 +174,22 @@ export async function addTotp(deps: { readonly db: AdminTx; readonly totpKey: Ui
  * Checks a TOTP code against every enrolled app. A right code is used up (its step kept, so it
  * can't work twice); a wrong one counts towards the lock. Nothing is checked while locked.
  */
-export async function useTotp(deps: FactorDeps, code: string): Promise<CodeVerdict> {
-  if (await codesLocked(deps.db)) return 'locked';
-  const now = deps.now();
-  for (const app of await deps.db.adminTotp.findMany()) {
-    const secret = openSecret(deps.totpKey, app.sealedSecret, app.id);
-    if (secret === null) continue;
-    const step = matchTotp(secret, code, now, app.lastStep);
-    if (step === null) continue;
-    const used = await deps.db.adminTotp.updateMany({
-      where: { id: app.id, OR: [{ lastStep: null }, { lastStep: { lt: step } }] },
-      data: { lastStep: step, lastUsedAt: new Date(now) },
-    });
-    if (used.count === 1) {
-      await codesCleared(deps.db, false);
-      return 'ok';
+export function useTotp(deps: FactorDeps, code: string): Promise<CodeVerdict> {
+  return tryCode(deps, async () => {
+    const now = deps.now();
+    for (const app of await deps.db.adminTotp.findMany()) {
+      const secret = openSecret(deps.totpKey, app.sealedSecret, app.id);
+      if (secret === null) continue;
+      const step = matchTotp(secret, code, now, app.lastStep);
+      if (step === null) continue;
+      const used = await deps.db.adminTotp.updateMany({
+        where: { id: app.id, OR: [{ lastStep: null }, { lastStep: { lt: step } }] },
+        data: { lastStep: step, lastUsedAt: new Date(now) },
+      });
+      if (used.count === 1) return true;
     }
-  }
-  await codeFailed(deps);
-  return 'wrong';
+    return false;
+  });
 }
 
 // --- Recovery codes --------------------------------------------------------------------------
@@ -198,18 +209,13 @@ async function writeRecoveryCodes(tx: AdminTx, now: number): Promise<string[]> {
 }
 
 /** Uses a recovery code, once. A wrong or used code counts towards the lock. */
-export async function useRecoveryCode(deps: FactorDeps, typed: string): Promise<CodeVerdict> {
-  if (await codesLocked(deps.db)) return 'locked';
-  const codeHash = recoveryHash(typed);
-  if (codeHash !== null) {
+export function useRecoveryCode(deps: FactorDeps, typed: string): Promise<CodeVerdict> {
+  return tryCode(deps, async () => {
+    const codeHash = recoveryHash(typed);
+    if (codeHash === null) return false;
     const used = await deps.db.adminRecovery.updateMany({ where: { codeHash, usedAt: null }, data: { usedAt: new Date(deps.now()) } });
-    if (used.count === 1) {
-      await codesCleared(deps.db, false);
-      return 'ok';
-    }
-  }
-  await codeFailed(deps);
-  return 'wrong';
+    return used.count === 1;
+  });
 }
 
 // --- Signing in and stepping up with a code --------------------------------------------------
