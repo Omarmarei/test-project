@@ -14,7 +14,7 @@ Every build step is finished; what is left needs a real TV (RELAY leg 668, 2026-
 
 | | LG (`tv`, webOS 6, Chromium 79) | Samsung 32" (Tizen 5.5, Chromium 69) |
 |---|---|---|
-| Is it there? | `ares-device --system-info --device tv`. If not, look for a host with ports 9922 and 9991 open. | The PC must be on the TV's network. Then `http://<tv>:8001/api/v2/` answers, and its `developerIP` is this PC's address. |
+| Is it there? | `pnpm --filter @lablo/tools-device exec ares-device --system-info --device tv` (the `ares-*` commands are not on PATH). If not, look for a host with port 9922 open. | The PC must be on the TV's network. Then `http://<tv>:8001/api/v2/` answers, and its `developerIP` is this PC's address. |
 | Build (from `main`) | `pnpm build:tv --platform webos` | `TIZEN_SIGNING_PROFILE=lablo-dev pnpm build:tv --platform tizen`, with Tizen Studio's `tools` and `tools/ide/bin` on PATH. **Check the date of `dist/packages/Lablo.wgt`:** without the profile the build leaves the old one there. |
 | Install over the old app | `pnpm device install webos tv` | `pnpm device install tizen <serial>` |
 | Inspector | `pnpm tv inspect --webos tv`, left running (port 9998) | `pnpm tv setup <tv-ip>`, then `pnpm tv inspect` (prints the port) |
