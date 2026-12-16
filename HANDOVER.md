@@ -1,30 +1,32 @@
-# Lablo IPTV: relay leg 643 opening prompt (leg 642, 2026-12-16)
+# Lablo IPTV: relay leg 644 opening prompt (leg 643, 2026-12-16)
 Worktree `D:/Claude Code PlayGround/IPTV-relay-20261101-214120`, branch `relay/iptv-20261101-214120`.
 
 ## State
-- **98d1 is built** (`9582cbfe`): 38 mutants killed; lint, typecheck, the unit suite, both TV builds, the relay's tests, the touched e2e (67 web, 15 TV) green. The whole `test:web` ran green before the last small edits, and the files edited after it ran again alone.
-- **PR #61 is open and armed at `773ad0b8`** (`--min-checks 20 --private-after --deploy-status --health-url https://lablo.net/v1/health`). The repo is public until the watcher is done. Until it merges: later work stays uncommitted, nothing else is pushed. The handover commit after `773ad0b8` is local only.
-- Lablo-docs is pushed (`833afba`): the audit file and `omar-checklist.md` §2 are up to date.
+- **PR #61 (98d1) is merged** (`6dc23a99`) and deployed; `origin/main` is merged into the branch. No PR is open and the repo is private.
+- **98d1's live check: 4 of 5 parts pass** (health 200 with all three `up`; `/_next/image` 404; a cross-site post to `/v1/subscribe` 403; `GET /v1/pair/00000000` 404, asked on 2026-12-16 just after 02:08 Cairo). **Not done:** the website's Vercel log must hold no line `rate limiter: the shared one failed` from then on. There is no `vercel` command on the PATH.
+- **98d2 is half done** (`2f08bdfc`, local, not pushed): the code is built, the existing tests are updated. Before the commit: `pnpm test` 23,448 passed, typecheck and lint green. The whole `test:web` had one failure left, a fixture in `licence.web.test.ts`; that file passed alone after its fix, and the whole suite was not run again.
+- Lablo-docs is pushed (`6d96cd2`): the audit file holds 98d2's findings F9 to F13 with their runs.
 
-## When PR #61's notice arrives
-1. Merged: `git fetch`, merge `origin/main` into the branch, then 98d1's live check, which writes nothing:
-   - `https://lablo.net/v1/health` is 200 with all three `up`, and `/_next/image?url=%2Fx&w=64&q=75` is 404.
-   - An empty POST to `/v1/subscribe` with the header `Sec-Fetch-Site: cross-site` is 403.
-   - One `GET /v1/pair/00000000` (404), then the website's Vercel log: no line `rate limiter: the shared one failed`. Health alone doesn't prove this, because it only pings Upstash and the new script would fall back to memory without a word in the answer.
-   - Note the result under 98d1 in RELAY.md and in the audit file's table ("live").
-2. Failed: fix it first (the audit file says what each change is for), scan, flip public, push, arm again.
+## Next, in order
+1. The log line of the live check, then write "live" for 98d1 in the audit file's table and under 98d1 in RELAY.md.
+2. **98d2's rest:** the list is in RELAY.md under "98d2. What is stored" (new tests, a full day's timing, mutants, runbook, checklist). No test exists yet for the new rules.
+   - Read whole, they are short (all in `apps/web/src/server/`): `day-room.ts`, `sweep.ts`, `call-meter.ts`, `warn-once.ts`, `stored.ts`. Then `git show 2f08bdfc -- apps/web/src/server` for the rest.
+   - Test helpers to extend: `telemetry.web.test.ts:27-100` (`deps`, `room`, `post`), `backup.web.test.ts:40-122`, `diag.web.test.ts:60-126`, `licence-household.web.test.ts:97-125` (`create`, `join`, `call` takes an `ip`), `daily-pushes.web.test.ts:20-87`, `layered-rate-limiter.test.ts:1-45`.
+   - Two warnings name a runbook title that doesn't exist yet: `docs/runbooks/web.md`, "Near a plan's limit".
+3. Then the e2e specs the change touches, and 98d3 (the relay; the audit file's block "98d3"). Both can share one PR.
 
-## Next: 98d2 (RELAY.md, "Phase 28")
-1. Read `Lablo-docs/security/audit-2026-12.md`: the rules, the block "98d2", and the findings' format (F1 to F8 are 98d1's). Then only the map entries it names: `map-2026-12/web-relay.md` doubts 2 to 6 and `#### P21.`; `licence.md` doubts 2 and 9; `admin-ci.md` A3.
-2. Code to start from: `apps/web/src/server/telemetry.ts:35-101`, `daily-stats.ts:232-317`, `pair.ts` `sweepPairs`, `backup.ts:40-126`, `daily.ts:270-300`, and `mail-meter.ts` (the pattern for a warning pushed once, for item 6's alert).
-3. Run each doubt on the local stack before calling it a finding, then fix it with a test that fails without the fix. Build it uncommitted while #61's CI runs.
-4. Then 98d3 (the relay). 98d2 and 98d3 can share a PR.
+**This file, RELAY.md, commits, PR titles, test names and comments say nothing about what was found:** say what the code now does. Everything else goes into the audit file.
 
-**This file, RELAY.md, commits, PR titles, test names and comments say nothing about what was found:** the handover is copied into this repo too. Say what the code now does. Everything else goes into the audit file.
+## Choices this leg made, to check while testing
+- Past a day's bound, telemetry answers 429 until the next UTC day, since the TV keeps its events on a 429.
+- A pairing's row goes before its file; a file that won't go is left to the bucket's one-day rule for `pair/`. The privacy text's words on that file were not compared with this: look before the PR.
+- 30 new Lablo codes a day per address, where new TVs have 100: a shared mobile address might reach it. Raise it if that seems likely.
+- The call meter counts low on quiet days (an instance that ends loses up to 199 calls); it is there for floods.
 
 ## For Omar
-- **New, in `omar-checklist.md` §2:** one firewall rule in Vercel (about 3 minutes, the clicks are written there), and the database's plan (a or b).
+- **New, to put into `omar-checklist.md` §2:** Cloudflare's budget alert (the clicks are in the audit file, F13).
+- Waiting there already: the firewall rule in Vercel, and the database's plan (a or b).
 - **Asked in leg 637, unanswered:** keep the full mutation runs for every step, or only for licence, payment, sync, crypto and data code? His rule of 2026-12-03 (keep full) holds until he answers.
-- **For his lawyer** (`omar-checklist.md` §3, "The consent in plain words"): the texts and four questions. A TV release is refused until they are answered.
+- **For his lawyer** (`omar-checklist.md` §3): the consent texts and four questions. A TV release is refused until they are answered.
 - **For the native reviewers** (step 46, 84h): 96z's listing copy and the names «مصادر الدليل», "Sources du guide", "Fuentes de la guía".
 - His older items: `git show bf94c12b:HANDOVER.md`.
