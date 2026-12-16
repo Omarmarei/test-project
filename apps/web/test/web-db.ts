@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { createRequire } from 'node:module';
@@ -88,6 +89,14 @@ export const E2E_BOOK_DATABASE = 'lablo_e2e_book';
 
 /** The third server's port (playwright.web.config.ts). */
 export const E2E_BOOK_PORT = Number(process.env.LABLO_WEB_E2E_BOOK_PORT ?? 3103);
+
+/** Shows the whole site on the e2e's servers: a built one is "under construction" without it (`src/server/site-gate.ts`). */
+export const E2E_OPEN_ENV = { LABLO_SITE_OPEN: '1' } as const;
+
+/** The closed site's server (`pnpm e2e:web`, apps/web/e2e/site-closed.spec.ts) and its made-up preview key. */
+export const E2E_CLOSED_PORT = Number(process.env.LABLO_WEB_E2E_CLOSED_PORT ?? 3104);
+export const E2E_PREVIEW_KEY = 'a-made-up-preview-key';
+export const E2E_CLOSED_ENV = { LABLO_SITE_PREVIEW_HASH: createHash('sha256').update(E2E_PREVIEW_KEY).digest('hex') } as const;
 
 /**
  * The country the third server's config release locks (step 94f1): apps/web/e2e/global-setup.ts

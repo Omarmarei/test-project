@@ -109,6 +109,24 @@ each within 2 s (`HEALTH_TIMEOUT_MS`, all three at once). Anything down gives 50
 - **On a bigger Upstash plan,** raise `SHARED_ASKS_A_DAY` and `SHARED_ASKS_A_CALLER`
   (`layered-rate-limiter.ts`): they are set for the free plan's 500,000 commands a month.
 
+## Under construction: the public site's switch
+
+Until Omar says "publish" (2026-12-16), lablo.net shows "Lablo, under construction" at every page's
+address and says nothing about the app. The site goes on being built, merged and deployed behind it.
+
+- **The switch:** `SITE_PUBLISHED` in `apps/web/src/server/site-gate.ts`, read by `apps/web/src/proxy.ts`
+  before any page or picture. **To publish:** set it to true in a PR, on Omar's word only. No Vercel
+  setting opens the site.
+- **Open while it is closed:** `/v1/*` (the TV app, the stores, the cron job), but not the email sign-up
+  (`POST /v1/subscribe` answers 404); the stop links of mails already sent, with their token.
+- **The private preview:** `https://lablo.net/?preview=<key>` opens the whole site in that browser for 180
+  days, the phone pages behind a TV's QR codes too. The code holds only the key's hash; the link is in
+  Omar's private checklist. A new key is a new `PREVIEW_HASH`.
+- **A live check of a page after a merge** needs that link. `/v1/health` doesn't.
+- **On this machine:** `pnpm web:dev` shows the site. A built one (`next start`) is closed without
+  `LABLO_SITE_OPEN=1`, which the e2e's servers set; one more server (port 3104) stays closed for
+  `apps/web/e2e/site-closed.spec.ts`.
+
 ## No outbound network
 
 `eslint.config.js`'s `NO_OUTBOUND_RULES`, for every file in `apps/web` except its tests and e2e
