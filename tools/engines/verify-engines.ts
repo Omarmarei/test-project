@@ -99,7 +99,7 @@ import type { PlatformRun, TvPlatform } from './src/scenario';
 import { TV_PLATFORMS, evaluateRun, readProbe, runPlatform, waitForProbe } from './src/scenario';
 import { PRODUCTION_DOMAIN } from '../../tv-defines.config';
 import type { AppScreen, Variant } from './src/variants';
-import { APP_VARIANT, BACKUP_SEEDS, CSS_SEEDS, DEV_VARIANT, PAIR_SEEDS, SEEDS, WALK_SEEDS, mustPass, screenPlatforms, stageApp, stageCssSeed, stageDev, stageNoPolyfills, stageSeed, variantDist } from './src/variants';
+import { APP_VARIANT, BACKUP_SEEDS, CSS_SEEDS, DEV_VARIANT, PAIR_SEEDS, POLICY_SEEDS, SEEDS, WALK_SEEDS, mustPass, screenPlatforms, stageApp, stageCssSeed, stageDev, stageNoPolyfills, stagePolicySeed, stageSeed, variantDist } from './src/variants';
 import {
   VECTORS_DIR,
   VECTORS_RELAY_SEED,
@@ -612,6 +612,8 @@ async function runEngine(
       // Chromium 53 reported uncaught errors only through the (later deprecated) Console domain;
       // kept on 68 as a second channel.
       await client.send('Console.enable').catch(() => undefined);
+      // What the page's content policy refuses is reported only here (step 99a).
+      await client.send('Log.enable');
       for (const variant of variants) {
         for (const screen of variant.screens) {
           for (const platform of screenPlatforms(screen)) {
@@ -732,8 +734,9 @@ async function main(): Promise<void> {
     // Each seed on the build its screens are on (step 35b): the developer screens' on the test copy.
     variants.push(...SEEDS.map((seed) => stageSeed(variantDist(seed, distTv, distDev), VARIANTS_DIR, seed)));
     variants.push(...CSS_SEEDS.map((seed) => stageCssSeed(variantDist(seed, distTv, distDev), VARIANTS_DIR, seed)));
+    variants.push(...POLICY_SEEDS.map((seed) => stagePolicySeed(variantDist(seed, distTv, distDev), VARIANTS_DIR, seed)));
     variants.push(...WALK_SEEDS.map((seed) => stageSeed(variantDist(seed, distTv, distDev), VARIANTS_DIR, seed)));
-    variants.push(...PAIR_SEEDS.map((seed) => stageSeed(variantDist(seed, distTv, distDev), VARIANTS_DIR, seed)));
+    variants.push(...PAIR_SEEDS.map((seed) => stageCssSeed(variantDist(seed, distTv, distDev), VARIANTS_DIR, seed)));
     variants.push(...BACKUP_SEEDS.map((seed) => stageSeed(variantDist(seed, distTv, distDev), VARIANTS_DIR, seed)));
     stageLabSeed(labDir, VARIANTS_DIR);
     labTargets.push({ variant: LAB_SEED.id, dir: LAB_SEED.id, mustPass: false });

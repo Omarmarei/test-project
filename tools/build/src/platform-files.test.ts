@@ -1,6 +1,8 @@
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
+import type { PolicyOptions } from './content-policy';
+import { contentPolicy, contentPolicyTag, inlineScriptSource } from './content-policy';
 import { checkSyntax } from './syntax-gate';
 import {
   BOOT_ERROR_SCRIPT,
@@ -17,6 +19,7 @@ import {
   renderIndexHtml,
 } from './platform-files';
 
+const POLICY: PolicyOptions = { relayBase: 'https://relay.example', paymentwall: false };
 const ROOT = path.resolve(import.meta.dirname, '../../..');
 const read = (file: string): string => readFileSync(path.join(ROOT, file), 'utf8');
 /** The real config.xml as a build fills it: the Public Seller build, or the Partner build (`checkout`, step 76a2). */
@@ -24,7 +27,7 @@ const tizenConfig = (checkout = false, version = '0.1.0'): string => fillCheckou
 
 describe('index.html', () => {
   it('loads the classic-script bundle after the boot-error handler', () => {
-    const html = renderIndexHtml('webos');
+    const html = renderIndexHtml('webos', POLICY);
     expect(html).toContain('<script src="main.js"></script>');
     expect(html).not.toContain('type="module"');
     expect(html.indexOf('window.onerror')).toBeLessThan(html.indexOf('main.js'));
@@ -32,7 +35,28 @@ describe('index.html', () => {
   });
 
   it('adds Samsung webapis on Tizen only', () => {
-    expect(renderIndexHtml('tizen')).toContain('<script src="$WEBAPIS/webapis/webapis.js"></script>');
+    expect(renderIndexHtml('tizen', POLICY)).toContain('<script src="$WEBAPIS/webapis/webapis.js"></script>');
+  });
+
+  it('puts the content policy before everything the page loads (step 99a)', () => {
+    for (const platform of ['tizen', 'webos'] as const) {
+      const html = renderIndexHtml(platform, POLICY);
+      const tag = contentPolicyTag(contentPolicy(platform, BOOT_ERROR_SCRIPT, POLICY));
+      expect(html.split(tag)).toHaveLength(2);
+      expect(html.match(/http-equiv/g)).toHaveLength(1);
+      for (const loads of ['<link', '<script', '<body']) expect(html.indexOf(tag), loads).toBeLessThan(html.indexOf(loads));
+    }
+  });
+
+  it('its one inline script is the one the policy names (step 99a)', () => {
+    for (const platform of ['tizen', 'webos'] as const) {
+      const html = renderIndexHtml(platform, POLICY);
+      const inline = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)].map((m) => m[1]!);
+      expect(inline).toEqual([BOOT_ERROR_SCRIPT]);
+      expect(html).toContain(inlineScriptSource(inline[0]!));
+      // No style attribute and no handler attribute: the policy would refuse them.
+      expect(html).not.toMatch(/\sstyle=|\son[a-z]+=/);
+    }
   });
 
   it('keeps the inline boot-error script within ES2016', () => {

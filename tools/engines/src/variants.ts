@@ -25,6 +25,8 @@
  *   draws the moves, caught by the walk's check that the engine and the screen agree.
  * - a grid guide seed (step 23e): app.css without the cells' `left: var(--x)` (and its mirror,
  *   `right`), caught by the walk's grid geometry on every engine, in both languages.
+ * - a content policy seed (step 99a): the page's policy without what only the TV's own player
+ *   loads. The app works as before, and only the engine's log says what was refused.
  * Each variant must fail on every engine older than `minChrome` and pass on the rest, on each
  * of its screens. Each seeded variant must fail on at least one engine the harness runs
  * (`variants.test.ts`), or it would prove nothing.
@@ -134,20 +136,6 @@ export const WALK_SEEDS: readonly ScriptSeed[] = [
 ];
 
 /**
- * TV faults the pairing walk must catch on every engine (step 31c2b), plain ES5 as the walk seeds.
- * A mirrored QR code (an RTL stylesheet flipping it, say) still looks like one but doesn't scan.
- */
-export const PAIR_SEEDS: readonly ScriptSeed[] = [
-  {
-    id: 'seed-pair-qr-mirrored',
-    description: 'a style flips the pairing QR code left to right: it draws, but no phone can read it',
-    minChrome: Number.POSITIVE_INFINITY,
-    screens: ['pairing'],
-    code: "(function () { var style = document.createElement('style'); style.textContent = '.pair__qr { transform: scaleX(-1); }'; document.documentElement.appendChild(style); })();",
-  },
-];
-
-/**
  * The platforms a screen runs on: each TV build, but the wipe walk only on the simulated webOS
  * (step 32d1: the harness gives the webOS build its luna bridge; a Tizen build reads its DUID
  * through `webapis`, which no engine has), and the code walk only on Tizen (step 32d3d: with no
@@ -182,7 +170,7 @@ export const NO_POLYFILLS_VARIANT: Variant = {
   screens: ['hello'],
 };
 
-/** What a CSS seed did to app.css: the result, and how many rules or declarations it took out. */
+/** What a CSS seed did to app.css: the result, and how many rules or declarations it took out (or overrides with a rule of its own). */
 export interface CssEdit {
   readonly css: string;
   readonly removed: number;
@@ -276,6 +264,21 @@ export const CSS_SEEDS: readonly CssSeed[] = [
   },
 ];
 
+/**
+ * A TV fault the pairing walk must catch on every engine (step 31c2b): a mirrored QR code (an RTL
+ * stylesheet flipping it, say) still looks like one but doesn't scan. In app.css since step 99a:
+ * the page's content policy refuses a `<style>` added by a script, and the seed would fail for that.
+ */
+export const PAIR_SEEDS: readonly CssSeed[] = [
+  {
+    id: 'seed-pair-qr-mirrored',
+    description: 'a rule at the end of app.css flips the pairing QR code left to right: it draws, but no phone can read it',
+    minChrome: Number.POSITIVE_INFINITY,
+    screens: ['pairing'],
+    edit: (css) => ({ css: `${css}\n.pair__qr { transform: scaleX(-1); }\n`, removed: css.split(/\.pair__qr(?![\w-])/).length - 1 }),
+  },
+];
+
 /** The rules postcss-rtlcss makes of `.z-guide__cell { left: var(--x) }`, one per direction. */
 export const GUIDE_CELL_X: ReadonlyArray<readonly [selector: string, property: string]> = [
   ['[dir="ltr"] .z-guide__cell', 'left'],
@@ -301,8 +304,37 @@ export function dropGuideCellX(css: string): CssEdit {
 /** Applies a CSS seed to app.css; throws when it took nothing out (a renamed class or file). */
 export function seedCss(css: string, seed: CssSeed): string {
   const result = seed.edit(css);
-  if (result.removed === 0) throw new Error(`${seed.id}: nothing to take out of app.css (was a class or a file renamed?)`);
+  if (result.removed === 0) throw new Error(`${seed.id}: nothing to take out of app.css, or to override (was a class or a file renamed?)`);
   return result.css;
+}
+
+export interface PolicySeed extends Variant {
+  /** The text each page's policy loses, and what stands in its place. */
+  readonly tighten: Readonly<Record<TvPlatform, readonly [from: string, to: string]>>;
+}
+
+/**
+ * A content policy too tight for the app (tools/build's `contentPolicy`): AVPlay's picture refused
+ * on a Samsung, a stream over rtsp on the LG. Nothing in the engine's app needs either, so the hello
+ * run fails by the refusal alone (`PLAYER_LOADS`, `formatRefusal`): without reading the engine's log
+ * it would pass.
+ */
+export const POLICY_SEEDS: readonly PolicySeed[] = [
+  {
+    id: 'seed-policy-too-tight',
+    description: "the page's content policy refuses what only the TV's own player loads: AVPlay's `<object>` on a Samsung, an rtsp stream on the LG",
+    minChrome: Number.POSITIVE_INFINITY,
+    screens: ['hello'],
+    tighten: { tizen: ["object-src 'self'", "object-src 'none'"], webos: [' rtsp:', ''] },
+  },
+];
+
+/** Applies a policy seed to a built index.html; throws when the page's policy has nothing to tighten. */
+export function seedPolicy(html: string, seed: PolicySeed, platform: TvPlatform): string {
+  const [from, to] = seed.tighten[platform];
+  const out = html.replace(/<meta http-equiv="Content-Security-Policy"[^>]*>/, (tag) => tag.replace(from, to));
+  if (out === html) throw new Error(`${seed.id}: nothing to tighten in the ${platform} page's content policy (did tools/build/src/content-policy.ts change?)`);
+  return out;
 }
 
 export function seedBundle(mainJs: string, seed: Pick<ScriptSeed, 'code'>): string {
@@ -382,6 +414,18 @@ export function stageCssSeed(distTv: string, root: string, seed: CssSeed): Varia
   for (const platform of TV_PLATFORMS) {
     const css = path.join(target, platform, 'app.css');
     writeFileSync(css, seedCss(readFileSync(css, 'utf8'), seed));
+  }
+  return seed;
+}
+
+/** Copies the real builds to `<root>/<seed>` and tightens each page's content policy. */
+export function stagePolicySeed(distTv: string, root: string, seed: PolicySeed): Variant {
+  assertBuilt(distTv);
+  const target = path.join(root, seed.id);
+  copyPlatforms(distTv, target);
+  for (const platform of TV_PLATFORMS) {
+    const index = path.join(target, platform, 'index.html');
+    writeFileSync(index, seedPolicy(readFileSync(index, 'utf8'), seed, platform));
   }
   return seed;
 }

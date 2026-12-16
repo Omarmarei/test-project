@@ -3,6 +3,9 @@
  * appinfo.json) with the app version filled in, and checks that each bundle carries only
  * its own platform adapter.
  */
+import type { PolicyOptions } from './content-policy';
+import { contentPolicy, contentPolicyTag } from './content-policy';
+
 export type TvPlatform = 'tizen' | 'webos';
 
 export const TV_PLATFORMS: readonly TvPlatform[] = ['tizen', 'webos'];
@@ -20,8 +23,11 @@ export const BOOT_ERROR_SCRIPT = [
   '};',
 ].join('\n');
 
-/** The classic-script page for a TV build (the bundles are classic scripts, not ES modules). */
-export function renderIndexHtml(platform: TvPlatform): string {
+/**
+ * The classic-script page for a TV build (the bundles are classic scripts, not ES modules), under
+ * its content policy (step 99a), which comes before everything the page loads.
+ */
+export function renderIndexHtml(platform: TvPlatform, policy: PolicyOptions): string {
   // Samsung's Product API (model, firmware) is injected by the TV at this virtual path.
   const platformScripts = platform === 'tizen' ? ['<script src="$WEBAPIS/webapis/webapis.js"></script>'] : [];
   return [
@@ -30,6 +36,7 @@ export function renderIndexHtml(platform: TvPlatform): string {
     '<html lang="en" dir="ltr">',
     '<head>',
     '<meta charset="utf-8">',
+    contentPolicyTag(contentPolicy(platform, BOOT_ERROR_SCRIPT, policy)),
     '<title>Lablo</title>',
     '<link rel="stylesheet" href="app.css">',
     `<script>${BOOT_ERROR_SCRIPT}</script>`,

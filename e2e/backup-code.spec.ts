@@ -406,6 +406,10 @@ for (const { locale, words } of [
         await remote.press('OK');
         await expect(root).toHaveAttribute('data-editing', 'onboarding-code');
         await expect(keyboard).toBeVisible();
+        // The code is Latin letters and digits: the Latin page in every language, Arabic too (step 99b).
+        await expect(keyboard.locator('.z-kbd__key').first()).toHaveText('1');
+        await expect(keyboard.locator('.z-kbd__key', { hasText: /^q$/ })).toBeVisible();
+        await expect(keyboard.locator('.z-kbd__key', { hasText: /^ض$/ })).toHaveCount(0);
         await page.waitForTimeout(300);
         await shoot(page, `backup-code-own-${locale}-${size}-keyboard`);
         expect(await misfits(page), `${size}, keyboard`).toEqual([]);

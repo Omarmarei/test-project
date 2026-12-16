@@ -81,7 +81,7 @@ export type Consent = 'allow' | 'not-now';
  */
 export async function toSourceTypes(remote: RemoteDriver, query: string, consent: Consent = 'allow', atConsent?: () => Promise<void>): Promise<Locator> {
   const { page } = remote;
-  await page.goto(`/?${query}`);
+  await page.goto(`${remote.start}?${query}`);
   const onboarding = page.getByTestId('onboarding');
   await expect(onboarding).toHaveAttribute('data-ready', 'true');
   const ar = /locale=ar/.test(query);

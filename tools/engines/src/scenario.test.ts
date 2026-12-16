@@ -1,9 +1,10 @@
 import { parse } from 'acorn';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
+import type { CdpClient } from './cdp';
 import { configCheck } from './config';
 import type { DataCheck } from './fixture';
 import type { PageState, PlatformRun } from './scenario';
-import { KEY_STEPS, STATE_EXPRESSION, evaluateConfig, evaluateRun, fontsSettled, formatConsoleError, formatException, isSettled } from './scenario';
+import { KEY_STEPS, PLAYER_LOADS, STATE_EXPRESSION, evaluateConfig, evaluateRun, fontsSettled, formatConsoleError, formatException, formatRefusal, isSettled, watchErrors } from './scenario';
 
 const URL = 'file:///app/app/webos/index.html';
 const UA53 = 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/53.0.2785.0 Safari/537.36';
@@ -241,6 +242,76 @@ describe('exception formatting', () => {
     expect(formatConsoleError({ message: { source: 'network', level: 'error', text: 'net::ERR_FILE_NOT_FOUND' } })).toBeNull();
     expect(formatConsoleError({ message: { source: 'console-api', level: 'log', text: 'hello' } })).toBeNull();
     expect(formatConsoleError(null)).toBeNull();
+  });
+});
+
+/** What Chromium 68 sends for a refusal (RELAY step 99a, read from the real engine): a `Log` entry, never a `Console` message. */
+const refusal = (source: string, text: string, level = 'error'): unknown => ({ entry: { source, level, text, timestamp: 1797412742585.78, url: 'blob:file:///2651ac8d' } });
+const PAGE_REFUSAL = refusal('security', `Refused to load plugin data from '' because it violates the following Content Security Policy directive: "object-src 'none'".\n`);
+const WORKER_REFUSAL = refusal('worker', `Refused to connect to 'ws://192.0.2.1/' because it violates the following Content Security Policy directive: "connect-src http: https:".\n`);
+
+describe('a content policy refusal (step 99a)', () => {
+  it("is read from the page's log and from a worker's", () => {
+    expect(formatRefusal(PAGE_REFUSAL)).toBe(`content policy: Refused to load plugin data from '' because it violates the following Content Security Policy directive: "object-src 'none'".`);
+    expect(formatRefusal(WORKER_REFUSAL)).toBe(`content policy (in a worker): Refused to connect to 'ws://192.0.2.1/' because it violates the following Content Security Policy directive: "connect-src http: https:".`);
+  });
+
+  it('is not what else the engine logs', () => {
+    // Samsung's own script is only on a Samsung.
+    expect(formatRefusal(refusal('network', 'Failed to load resource: net::ERR_FILE_NOT_FOUND'))).toBeNull();
+    expect(formatRefusal(refusal('security', 'Mixed Content: the page was loaded over HTTPS'))).toBeNull();
+    // `fetch` logs a refusal a second time, without its directive.
+    expect(formatRefusal(refusal('javascript', "Refused to connect to 'data:text/plain,hi' because it violates the document's Content Security Policy."))).toBeNull();
+    expect(formatRefusal(null)).toBeNull();
+  });
+
+  const fakeClient = () => {
+    const listeners = new Map<string, Set<(params: unknown) => void>>();
+    const client = {
+      on: (event: string, listener: (params: unknown) => void) => void listeners.set(event, (listeners.get(event) ?? new Set()).add(listener)),
+      off: (event: string, listener: (params: unknown) => void) => void listeners.get(event)?.delete(listener),
+    };
+    return { client: client as unknown as CdpClient, emit: (event: string, params: unknown) => listeners.get(event)?.forEach((listener) => listener(params)) };
+  };
+
+  it('is an error of the page load beside an uncaught one, once each, and none after the watch stops', () => {
+    const { client, emit } = fakeClient();
+    const watch = watchErrors(client);
+    expect(watch.errors()).toEqual([]);
+    emit('Log.entryAdded', PAGE_REFUSAL);
+    emit('Log.entryAdded', PAGE_REFUSAL);
+    emit('Log.entryAdded', WORKER_REFUSAL);
+    expect(watch.errors()).toEqual([formatRefusal(PAGE_REFUSAL), formatRefusal(WORKER_REFUSAL)]);
+    emit('Runtime.exceptionThrown', { exceptionDetails: { text: 'Uncaught', exception: { description: 'Error: late' } } });
+    expect(watch.errors()).toEqual(['Error: late', formatRefusal(PAGE_REFUSAL), formatRefusal(WORKER_REFUSAL)]);
+    watch.stop();
+    emit('Log.entryAdded', refusal('security', 'another violates the following Content Security Policy directive: "img-src"'));
+    expect(watch.errors()).toHaveLength(3);
+  });
+
+  it('lets the walk go on: the app may work without what was refused, and the rest of the run says what broke', () => {
+    vi.useFakeTimers();
+    try {
+      const { client, emit } = fakeClient();
+      const watch = watchErrors(client);
+      emit('Log.entryAdded', PAGE_REFUSAL);
+      expect([watch.erroredOut(), watch.sawError()]).toEqual([false, false]);
+      vi.advanceTimersByTime(60_000);
+      expect([watch.erroredOut(), watch.sawError()]).toEqual([false, false]);
+      emit('Runtime.exceptionThrown', { exceptionDetails: { text: 'Uncaught' } });
+      expect([watch.erroredOut(), watch.sawError()]).toEqual([false, true]);
+      vi.advanceTimersByTime(60_000);
+      expect(watch.erroredOut()).toBe(true);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("is looked for where only a TV's own player loads: AVPlay's bare object, and a stream over rtsp on the LG", () => {
+    for (const code of Object.values(PLAYER_LOADS)) expect(() => parse(code, { ecmaVersion: 5, sourceType: 'script' })).not.toThrow();
+    expect(PLAYER_LOADS.tizen).toContain("setAttribute('type', 'application/avplayer')");
+    expect(PLAYER_LOADS.tizen).not.toMatch(/\bdata\b/);
+    expect(PLAYER_LOADS.webos).toContain("'rtsp://192.0.2.1/");
   });
 });
 

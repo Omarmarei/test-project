@@ -310,6 +310,33 @@ export function formatConsoleError(params: unknown): string | null {
   return `${text}${where}`;
 }
 
+/**
+ * `Log.entryAdded`: something the page's content policy refused (RELAY step 99a), by the page or by
+ * one of its Blob workers. Chromium 68 reports it nowhere else: not as an exception, and not in the
+ * `Console` domain. A refused `eval` that the code catches is not logged (zod tries one to see
+ * whether it may), and an uncaught one is an exception. `fetch` logs its refusal twice; the line
+ * that names the directive is the one kept.
+ */
+export function formatRefusal(params: unknown): string | null {
+  const entry = (params as { entry?: { source?: string; text?: string } } | null)?.entry;
+  const text = entry?.text ?? '';
+  if (!text.includes('violates the following Content Security Policy directive')) return null;
+  return `content policy${entry?.source === 'worker' ? ' (in a worker)' : ''}: ${text.split('\n')[0] ?? ''}`;
+}
+
+/**
+ * What only a TV's own player loads, so no walk here reaches it (RELAY step 99a): AVPlay's picture,
+ * an `<object>` with no address (platform-tizen's `createAvplayPlane`), and on the LG a stream over
+ * rtsp. The hello run adds it to the page, plain ES5; a content policy that refuses it on the old
+ * engine fails the run, as it would leave that TV's player black.
+ */
+export const PLAYER_LOADS: Readonly<Record<TvPlatform, string>> = {
+  tizen: "(function () { var plane = document.createElement('object'); plane.setAttribute('type', 'application/avplayer'); document.body.appendChild(plane); })()",
+  webos: "(function () { var video = document.createElement('video'); video.src = 'rtsp://192.0.2.1/live'; document.body.appendChild(video); })()",
+};
+/** How long the engine gets to log a refusal of one of them. */
+const REFUSAL_WAIT_MS = 500;
+
 /** Everything wrong with one run; empty means it passed. */
 export function evaluateRun(run: PlatformRun, engine: Pick<Engine, 'major'>, bootTimeoutMs: number): string[] {
   const boot = run.boot;
@@ -402,11 +429,15 @@ export async function pressKey(client: CdpClient, step: Pick<KeyStep, 'key' | 'k
 
 /** The uncaught errors of one page load, from both CDP channels. */
 export interface ErrorWatch {
-  /** Runtime exceptions, or (as Chromium 53 reported them) console errors. */
+  /**
+   * Runtime exceptions, or (as Chromium 53 reported them) console errors; then what the page's
+   * content policy refused (`formatRefusal`), once each.
+   */
   errors(): string[];
   /**
    * True once the page has had an error for longer than the grace period: an uncaught error
-   * in a promise chain can stall boot without touching #boot-error, so a wait ends early.
+   * in a promise chain can stall boot without touching #boot-error, so a wait ends early. A
+   * refusal isn't one: the app may work on without it, and the rest of the run says what broke.
    */
   erroredOut(): boolean;
   /** Has erroredOut() seen an error yet? */
@@ -417,6 +448,7 @@ export interface ErrorWatch {
 export function watchErrors(client: CdpClient): ErrorWatch {
   const exceptions: string[] = [];
   const consoleErrors: string[] = [];
+  const refusals = new Set<string>();
   let firstErrorAt: number | null = null;
   const collect = (params: unknown): void => {
     exceptions.push(formatException(params));
@@ -425,11 +457,16 @@ export function watchErrors(client: CdpClient): ErrorWatch {
     const error = formatConsoleError(params);
     if (error !== null) consoleErrors.push(error);
   };
+  const collectRefusal = (params: unknown): void => {
+    const refused = formatRefusal(params);
+    if (refused !== null) refusals.add(refused);
+  };
   client.on('Runtime.exceptionThrown', collect);
   client.on('Console.messageAdded', collectConsole);
+  client.on('Log.entryAdded', collectRefusal);
   return {
     // Engines that report exceptions both ways would list each one twice.
-    errors: () => (exceptions.length > 0 ? [...exceptions] : [...consoleErrors]),
+    errors: () => [...(exceptions.length > 0 ? exceptions : consoleErrors), ...refusals],
     erroredOut: () => {
       if (exceptions.length + consoleErrors.length === 0) return false;
       firstErrorAt ??= Date.now();
@@ -439,6 +476,7 @@ export function watchErrors(client: CdpClient): ErrorWatch {
     stop: () => {
       client.off('Runtime.exceptionThrown', collect);
       client.off('Console.messageAdded', collectConsole);
+      client.off('Log.entryAdded', collectRefusal);
     },
   };
 }
@@ -456,8 +494,8 @@ export interface RunOptions {
 
 /**
  * Loads `url` in the connected page and runs the boot, worker/IndexedDB, data-worker (when
- * `data` is given) and key checks. The caller enables the Page and Runtime domains once per
- * connection.
+ * `data` is given) and key checks, then adds what the platform's player loads (`PLAYER_LOADS`).
+ * The caller enables the Page, Runtime, Console and Log domains once per connection.
  */
 export async function runPlatform(
   client: CdpClient,
@@ -493,6 +531,9 @@ export async function runPlatform(
         });
         keyCount = after.state?.keyCount ?? null;
       }
+      const loaded = await client.send<{ exceptionDetails?: unknown }>('Runtime.evaluate', { expression: PLAYER_LOADS[platform] });
+      if (loaded.exceptionDetails !== undefined) throw new Error(`what the ${platform} player loads could not be added to the page: ${formatException(loaded)}`);
+      await delay(REFUSAL_WAIT_MS);
       // Late errors (e.g. from a worker reply) land in #boot-error too.
       const final = await readState(client);
       if (final !== null && final.bootError.trim() !== '') booted.state = final;
