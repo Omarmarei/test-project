@@ -743,6 +743,24 @@ describe('the time a room is awake (step 98d4)', () => {
     expect(tv.closedWith).toBeNull();
   });
 
+  it('goes on looking each 5 minutes after someone joins again', async () => {
+    const { room, phone } = await full();
+    await room.leave(phone);
+    room.now += MINUTE;
+    await room.connect('phone', K_PHONE);
+    expect(room.state.storage.alarm).toBe(T0 + MINUTE + USE_WATCH_MS);
+  });
+
+  it("keeps it with the last socket that leaves, so it counts though the room sleeps after", async () => {
+    const { room, tv, phone } = await full();
+    await room.leave(tv);
+    room.now += 3 * USE_AWAKE_MS;
+    await room.leave(phone);
+    room.now += IDLE;
+    await room.start().alarm();
+    expect(room.last).toEqual([BEFORE + 3]);
+  });
+
   it("ends at that alarm when its address's day is used up, and sets no other", async () => {
     const { room, tv, phone } = await full();
     room.spend = async () => false;
