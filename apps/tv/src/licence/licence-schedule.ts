@@ -189,7 +189,7 @@ export function runningClock(storage: CountStorage | null, perfNow: () => number
  * The run's request but the policy, the count and what was asked: the build's, the device ID after
  * "Allow", and `declined` after "Not now" (step 78x1b).
  */
-export type LicenceBuildRequest = Omit<LicenceRunRequest, 'policy' | 'counted' | 'household' | 'purchase' | 'voucher' | 'allow'>;
+export type LicenceBuildRequest = Omit<LicenceRunRequest, 'policy' | 'counted' | 'contact' | 'household' | 'purchase' | 'voucher' | 'allow'>;
 
 /** A create (step 73a): this TV's label in the household; with a typed `code`, a join (step 73b1). */
 export interface LicenceCreate {
@@ -222,6 +222,11 @@ export interface LicenceScheduleOptions {
   readonly request: (allow: boolean) => Promise<LicenceBuildRequest>;
   /** The config's licence policy for this TV: `undefined` until the config's cached copy is read, `null` with none. */
   readonly policy: ReadonlySignal<PolicyLicence | null | undefined>;
+  /**
+   * The config schedule's last answer (step 98b2): a `fresh` one is contact with our server, which
+   * the next run says (`LicenceRunRequest.contact`). Absent: none is told.
+   */
+  readonly config?: ReadonlySignal<ConfigResult | null>;
   /** Runs `run` once the next frame has painted (default: an animation frame, then a task). */
   readonly afterPaint?: (run: () => void) => void;
   /** Subscribes to the app's visibility (`Platform.onLifecycle`). */
@@ -347,6 +352,9 @@ export function createLicenceSchedule(options: LicenceScheduleOptions): LicenceS
   /** The TV's clock less the running time at the last look: a change of more than `LICENCE_JUMP_MS` is a jump. */
   let skew = now() - perfNow();
   const unsubscribers: (() => void)[] = [];
+  /** The last config answer looked at, and the `fresh` one no run has told the worker of yet (step 98b2). */
+  let looked: ConfigResult | null = null;
+  let reached: ConfigResult | null = null;
   /** `checkNow` calls waiting for the next run's answer. */
   let waiters: ((result: LicenceResult | null) => void)[] = [];
   /** What the next run was asked for (a create, step 73a; a purchase or a voucher, step 74a2), `null`: a check. */
@@ -384,6 +392,21 @@ export function createLicenceSchedule(options: LicenceScheduleOptions): LicenceS
     if (jumped() && ran) void run();
   };
 
+  /** Looks at the config's last answer: a `fresh` one is contact the next run tells. */
+  const look = (): void => {
+    const answer = options.config === undefined ? null : options.config.peek();
+    if (answer === looked) return;
+    looked = answer;
+    if (answer !== null && answer.status === 'fresh') reached = answer;
+  };
+
+  /** A contact not told yet may lift this lock (step 98b2): no rule locks the TV, and it is locked for want of one. */
+  const contactFrees = (): boolean => {
+    const policy = options.policy.peek();
+    const shown = view.peek();
+    return reached !== null && policy !== null && policy !== undefined && policy.lockFrom === null && shown !== null && shown.reason === 'unchecked';
+  };
+
   async function run(): Promise<void> {
     if (disposed) return;
     // Without the config's policy a run answers `exempt`, which lifts the lock: one asked for waits
@@ -403,6 +426,7 @@ export function createLicenceSchedule(options: LicenceScheduleOptions): LicenceS
     asked = null;
     const policy = options.policy.peek();
     ranWith = policyKey(policy);
+    const telling = reached;
     let next = LICENCE_RETRY_MS;
     let answer: LicenceResult | null = null;
     try {
@@ -416,6 +440,7 @@ export function createLicenceSchedule(options: LicenceScheduleOptions): LicenceS
         policy: policy === undefined ? null : policy,
         counted: running.counted(),
       };
+      if (telling !== null) request.contact = true;
       // "Not now" to the TV's ID (step 78x1b): no free trial, if the worker chooses its key now.
       if (build.declined === true) request.declined = true;
       // The TV's store country (step 94c4): the check sends it.
@@ -430,6 +455,8 @@ export function createLicenceSchedule(options: LicenceScheduleOptions): LicenceS
       const result = await engine.checkLicence(request, apply);
       apply(result);
       answer = result;
+      // (A config that came during the run is the next one's to tell.)
+      if (reached === telling) reached = null;
       next = result.failure === null ? LICENCE_CHECK_MS : LICENCE_RETRY_MS;
       const changesAt = result.status.changesAt;
       if (changesAt !== null) {
@@ -445,14 +472,15 @@ export function createLicenceSchedule(options: LicenceScheduleOptions): LicenceS
     for (const settle of answered) settle(disposed ? null : answer);
     if (disposed) return;
     schedule(next);
-    // A policy change or a `checkNow` came during the run: the next one now.
-    if (again || waiters.length > 0) void run();
+    // A policy change, a `checkNow` or a config that frees the TV came during the run: the next one now.
+    if (again || waiters.length > 0 || (answer !== null && contactFrees())) void run();
   }
 
-  /** Runs once the start has painted and the policy is known, the first time; later, when the policy changed. */
+  /** Runs once the start has painted and the policy is known, the first time; later, when the policy changed or a config came that frees the TV. */
   const maybeRun = (): void => {
+    look();
     if (disposed || !painted || options.policy.peek() === undefined) return;
-    if (!ran || again || policyKey(options.policy.peek()) !== ranWith) void run();
+    if (!ran || again || policyKey(options.policy.peek()) !== ranWith || (!busy && contactFrees())) void run();
   };
 
   return {
@@ -485,6 +513,7 @@ export function createLicenceSchedule(options: LicenceScheduleOptions): LicenceS
         maybeRun();
       });
       unsubscribers.push(options.policy.subscribe(() => maybeRun()));
+      if (options.config !== undefined) unsubscribers.push(options.config.subscribe(() => maybeRun()));
     },
     checkNow(ask?: LicenceAsk) {
       if (!started || disposed) return Promise.resolve(null);

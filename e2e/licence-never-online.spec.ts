@@ -26,7 +26,9 @@ import { installTvClock } from './tv-clock';
  * - **en and ar:** 42 days on the chip, day 42 a trial, day 43 the card (`unchecked`, on "Check
  *   now", what stays open), and after a restart the card at once. Then the server is reached with
  *   a config whose rule keeps the lock off: the card goes, and stays gone after a restart whose
- *   fetch fails again (the verified copy is kept).
+ *   fetch fails again (the verified copy is kept). That lasts the trial's 42 days from the last
+ *   contact (step 98b2), then the card comes again; the same config fetched again lifts it, though
+ *   the licence's check still fails, and the next start knows of it.
  * - **"Not now"** (English): the same 42 days, not the "no trial" lock: no rule reached the TV.
  * - **The first start and the clock** (step 98b1, English): first started with its clock 5 days
  *   ahead, then set right, the TV counts its 42 days from the right day, after a restart too; its
@@ -86,7 +88,7 @@ for (const { locale, tag } of [
 ] as const) {
   const words = tag === 'ar' ? AR : ENGLISH;
 
-  test(`never online: 42 days from the first start, then the card (unchecked); a config that keeps the lock off lifts it for good (${locale})`, async ({ page }) => {
+  test(`never online: 42 days from the first start, then the card (unchecked); a config that keeps the lock off lifts it for 42 days from each contact (${locale})`, async ({ page }) => {
     test.setTimeout(180_000);
     const errors = trackErrors(page);
     const remote = new RemoteDriver(page);
@@ -136,7 +138,7 @@ for (const { locale, tag } of [
 
     await test.step('the server reached, its config keeps the lock off: the card goes', async () => {
       const block = lockingLicence(TRIAL_DAYS, t0 - DAY);
-      config.serve(devSignedAnswer(doc({ licence: { ...block, rules: [{ id: 'e2e-off', match: {}, lock: false, from: t0 - DAY }] } })));
+      config.serve(devSignedAnswer(doc({ expiresAt: t0 + 180 * DAY, licence: { ...block, rules: [{ id: 'e2e-off', match: {}, lock: false, from: t0 - DAY }] } })));
       await page.unroute(CONFIG);
       await expect.poll(() => page.evaluate(() => window.__LABLO_TEST__?.refreshConfig().then((v) => v?.status ?? null) ?? null), { timeout: 15_000 }).toBe('fresh');
       await expect.poll(() => licence(page).then((v) => v?.state ?? null), { timeout: 20_000 }).toBe('exempt');
@@ -152,6 +154,29 @@ for (const { locale, tag } of [
       await expect.poll(() => licence(page).then((v) => v?.state ?? null), { timeout: 20_000 }).toBe('exempt');
       expect(await configStatus(page)).toBe('cached');
       await expect(page.getByTestId('licence-lock')).toHaveCount(0);
+    });
+
+    await test.step("no contact since day 43: free on day 84, the card after the trial's 42 days (step 98b2)", async () => {
+      await onDay(tv, t0, 84);
+      expect((await checkNow(page))?.state).toBe('exempt');
+      await expect(page.getByTestId('licence-lock')).toHaveCount(0);
+      await onDay(tv, t0, 86);
+      expect(await checkNow(page)).toMatchObject({ state: 'locked', reason: 'unchecked' });
+      await expect.poll(() => focus(page), { timeout: 15_000 }).toBe('licence-lock/actions/0');
+      expect(await text(page, 'licence-lock-title')).toBe(words['lock.offlineTitle']);
+    });
+
+    await test.step('the same config fetched again, the check still failing: the card goes; the next start, with no fetch, stays free', async () => {
+      await page.unroute(CONFIG);
+      await expect.poll(() => page.evaluate(() => window.__LABLO_TEST__?.refreshConfig().then((v) => v?.status ?? null) ?? null), { timeout: 15_000 }).toBe('fresh');
+      await expect.poll(() => licence(page).then((v) => v?.state ?? null), { timeout: 20_000 }).toBe('exempt');
+      await expect.poll(() => focus(page), { timeout: 15_000 }).toMatch(/^live\//);
+      await expect(page.getByTestId('licence-lock')).toHaveCount(0);
+      await page.route(CONFIG, (route) => route.abort());
+      await page.reload();
+      await settled(page.getByTestId('live'));
+      await expect.poll(() => licence(page).then((v) => v?.state ?? null), { timeout: 20_000 }).toBe('exempt');
+      expect(await configStatus(page)).toBe('cached');
     });
 
     expect(errors).toEqual([]);

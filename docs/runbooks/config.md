@@ -31,6 +31,8 @@ Both config files are committed, so git history is the audit trail. `pnpm test` 
 
 `from` is the day the lock comes on (epoch ms; the example is 2027-01-01 UTC): an LG first seen before it gets the whole trial from that day. To switch it off again, set `"lock": false` (ADR-016: an LG whose trial began reads `exempt` while no locking rule matches it, and the same trial counts on if the lock comes back).
 
+**With the lock off, a TV still needs us once every `trialDays`** (step 98b2): 42 days with neither a licence answer nor a config fetched from lablo.net, and it shows the card that says Lablo needs the internet. Its next config or check lifts it, so the switch-off above works even while the licence service is down.
+
 **The website's QR on the Buy screen** (RELAY step 78w4b1; ADR-016 §C): `licence.web`, a list of `{id, match, on}` beside `rules`. The first rule that matches a TV decides; none, or no list, means the Buy screen offers no QR. Switch it on for a store only once that store allows a licence bought elsewhere (the store tickets' Q3). For example, LGs in two countries on, the rest off:
 
 ```json

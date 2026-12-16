@@ -24,7 +24,9 @@
  *   On a TV that has its device ID's master already, it is the check.
  * - **The clock and the first start** (`licence-state.ts`): the floor grows by main's running-time
  *   count (`counted`) and takes a fresh token's `serverNow`; `licence.first` is the trusted time
- *   of the first run, moved to the day the TV's clock is set right (`firstStart`, step 98b1).
+ *   of the first run, moved to the day the TV's clock is set right (`firstStart`, step 98b1);
+ *   `licence.contact` is the last run that a config fetched from us came before (`contact`,
+ *   `lastContact`, step 98b2).
  * - **The cached state first** (`onCached`): the kept token, verified again against today's
  *   `tokenKeys` and this TV's `tvIdHash`.
  * - **The check:** `POST <base>/v1/licence/check` with exactly `{tvId, secret, platform,
@@ -101,7 +103,7 @@ import { getValue, transact } from './idb';
 import type { LicenceMasterRecord, LicenceSource } from './licence-master';
 import { LICENCE_MASTER_KEY, readKeptMaster } from './licence-master';
 import type { LicenceClock, LicenceStatus } from './licence-state';
-import { advanceClock, firstStart, licenceStatus, readLicenceClock, trustedNow } from './licence-state';
+import { advanceClock, firstStart, lastContact, licenceStatus, readLicenceClock, trustedNow } from './licence-state';
 import type { RpcContext } from './rpc';
 import { STORE } from './schema';
 import type { Clock } from './throttle';
@@ -116,6 +118,8 @@ export const LICENCE_TOKEN_KEY = 'licence.token';
 export const LICENCE_CLOCK_KEY = 'licence.clock';
 /** `kv`'s key for the TV's first start (a number; `firstStart`). */
 export const LICENCE_FIRST_KEY = 'licence.first';
+/** `kv`'s key for the last contact with our server but its licence answers (a number; `lastContact`). */
+export const LICENCE_CONTACT_KEY = 'licence.contact';
 // The household's `kv` record (step 73a) is household-record.ts's: the backup worker reads it too.
 export type { HouseholdRecord } from './household-record';
 export { LICENCE_HOUSEHOLD_KEY } from './household-record';
@@ -147,6 +151,8 @@ export interface LicenceRunRequest {
   policy: PolicyLicence | null;
   /** The app's running time this install has counted, in ms (main's count). */
   counted: number;
+  /** A config came from our server since the last run (step 98b2): contact, as a licence answer is. Absent is `false`. */
+  contact?: boolean;
   /**
    * A create (step 73a): the household made, or the kept one, and this TV seated in it under
    * `label` (the TV's brand and model; at most `SEAT_LABEL_MAX_BYTES` of UTF-8), in place of the check.
@@ -349,6 +355,7 @@ function checkRequest(request: LicenceRunRequest): void {
   if (request.allow !== undefined && typeof request.allow !== 'boolean') throw new TypeError("A licence run's `allow` is true or false");
   if (policy !== null && !isPolicy(policy)) throw new TypeError("A licence run's policy is the config's, or null");
   if (typeof counted !== 'number' || !isFinite(counted) || counted < 0) throw new TypeError("A licence run's count is a time in ms");
+  if (request.contact !== undefined && typeof request.contact !== 'boolean') throw new TypeError("A licence run's `contact` is true or false");
   if (household !== undefined && household !== null && (typeof household !== 'object' || !isLabel(household.label))) throw new TypeError("A create's label is text of 1 to 160 bytes");
   if (household !== undefined && household !== null && household.code !== undefined && !isHouseholdCode(household.code)) throw new TypeError("A join's code is a Lablo code as a TV makes it");
   const { purchase, voucher } = request;
@@ -450,9 +457,15 @@ function readToken(value: unknown, tokenKeys: readonly string[], keys: LicenceKe
   return doc.success && doc.data.tvIdHash === keys.tvIdHash ? doc.data : null;
 }
 
-/** The kept first start, or `null`. */
-function readFirst(value: unknown): number | null {
+/** A kept time (the first start, the last contact), or `null`. */
+function readTime(value: unknown): number | null {
   return typeof value === 'number' && isFinite(value) ? value : null;
+}
+
+/** What the state counts from but the token: the first start, and the last contact (step 98b2). */
+interface LicenceStarts {
+  readonly first: number;
+  readonly contact: number | null;
 }
 
 export class LicenceService {
@@ -502,9 +515,12 @@ export class LicenceService {
     try {
       const kept = readLicenceClock(await kvValue(db, LICENCE_CLOCK_KEY));
       let clock = advanceClock(kept, request.counted, null);
-      const keptFirst = readFirst(await kvValue(db, LICENCE_FIRST_KEY));
+      const keptFirst = readTime(await kvValue(db, LICENCE_FIRST_KEY));
       const tvNow = this.clock.now();
       const first = keptFirst !== null ? firstStart(keptFirst, tvNow) : trustedNow(clock, null, tvNow);
+      const keptContact = readTime(await kvValue(db, LICENCE_CONTACT_KEY));
+      const contact = lastContact(keptContact, request.contact === true, trustedNow(clock, first, tvNow), tvNow);
+      const starts: LicenceStarts = { first, contact };
       const policy = request.policy;
       const create = request.household !== undefined && request.household !== null;
       // A join (step 73b1): the typed code's household, kept only once its token is taken.
@@ -532,7 +548,7 @@ export class LicenceService {
           token = readToken(await kvValue(db, LICENCE_TOKEN_KEY), policy.tokenKeys, keys.keys);
           if (token !== null) source = 'cached';
         }
-        const cached = this.result(policy, token, first, clock, source, null, household, trial, tvId, seedNoTrial);
+        const cached = this.result(policy, token, starts, clock, source, null, household, trial, tvId, seedNoTrial);
         if (onCached) onCached(cached);
         // The device ID's identity (step 96y), kept only once its token is taken.
         let allowed: LicenceMasterRecord | null = null;
@@ -595,19 +611,19 @@ export class LicenceService {
           }
         }
       } else {
-        if (onCached) onCached(this.result(null, null, first, clock, source, null, household, trial, tvId, seedNoTrial));
+        if (onCached) onCached(this.result(null, null, starts, clock, source, null, household, trial, tvId, seedNoTrial));
         // No key could verify the token of a create, a purchase, a voucher or an allow.
         if (create || buying !== null || voucher !== null || request.allow === true) failure = 'refused';
       }
-      await this.keep(db, clock, first !== keptFirst ? first : null, fresh);
-      return this.result(policy, token, first, clock, source, failure, household, trial, tvId, seedNoTrial);
+      await this.keep(db, clock, first !== keptFirst ? first : null, contact !== keptContact ? contact : null, fresh);
+      return this.result(policy, token, starts, clock, source, failure, household, trial, tvId, seedNoTrial);
     } finally {
       db.close();
     }
   }
 
-  private result(policy: PolicyLicence | null, token: LicenceTokenDoc | null, first: number, clock: LicenceClock, source: LicenceTokenSource, failure: LicenceFailure | null, household: boolean, trial: boolean, tvId: string | null, seedNoTrial: boolean): LicenceResult {
-    const result: LicenceResult = { status: licenceStatus({ policy, token, first, now: trustedNow(clock, first, this.clock.now()), trial }), token: source, failure, household };
+  private result(policy: PolicyLicence | null, token: LicenceTokenDoc | null, starts: LicenceStarts, clock: LicenceClock, source: LicenceTokenSource, failure: LicenceFailure | null, household: boolean, trial: boolean, tvId: string | null, seedNoTrial: boolean): LicenceResult {
+    const result: LicenceResult = { status: licenceStatus({ policy, token, first: starts.first, contact: starts.contact, now: trustedNow(clock, starts.first, this.clock.now()), trial }), token: source, failure, household };
     if (tvId !== null) result.tvId = tvId;
     if (seedNoTrial && !household && mayAllow(policy, result.status)) result.canAllow = true;
     return result;
@@ -839,13 +855,14 @@ export class LicenceService {
     }
   }
 
-  /** Keeps the clock, the first start (when it is new or moved) and a fresh token: best effort, the next run tries again. */
-  private async keep(db: IDBDatabase, clock: LicenceClock, first: number | null, token: unknown): Promise<void> {
+  /** Keeps the clock, the first start and the last contact (each when it is new or moved) and a fresh token: best effort, the next run tries again. */
+  private async keep(db: IDBDatabase, clock: LicenceClock, first: number | null, contact: number | null, token: unknown): Promise<void> {
     try {
       await transact(db, STORE.kv, 'readwrite', (tx) => {
         const kv = tx.objectStore(STORE.kv);
         kv.put(clock, LICENCE_CLOCK_KEY);
         if (first !== null) kv.put(first, LICENCE_FIRST_KEY);
+        if (contact !== null) kv.put(contact, LICENCE_CONTACT_KEY);
         if (token !== null) kv.put(token, LICENCE_TOKEN_KEY);
       });
     } catch {

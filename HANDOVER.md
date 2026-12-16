@@ -1,30 +1,31 @@
-# Lablo IPTV: relay leg 659 opening prompt (leg 658, 2026-12-16)
+# Lablo IPTV: relay leg 660 opening prompt (leg 659, 2026-12-16)
 Worktree `D:/Claude Code PlayGround/IPTV-relay-20261101-214120`, branch `relay/iptv-20261101-214120`.
 
 ## State
-- **PR #69 (98e1) is merged and live** (`177390ea`); 98e1 is ticked.
-- **PR #70 (98e2) is open and armed** at `9cf76c0b` with `--min-checks 23` (it changes `ffmpeg-debs.yml`). The repo is public until the watcher merges it. `RELAY pr --run iptv-20261101-214120` shows it.
-- The tree is clean. The docs commit after `9cf76c0b` (this handover) is not pushed: until #70 is merged, push nothing.
+- **PR #70 (98e2) is merged and live** (`2af2f073`); its live look passed. Only vitest 4 is left of 98e2.
+- **PR #71 (98c3) is open and armed** at `82a4611b` with `--min-checks 19` (no TV build, so `engines` is skipped). The repo is public until the watcher merges it. `RELAY pr --run iptv-20261101-214120` shows it.
+- The tree is clean. The docs commit after `82a4611b` (this handover) is not pushed: until #71 is merged, push nothing and keep later work uncommitted.
 - Lablo-docs is pushed and clean. No migration and no hand-made deploy in this leg.
-- Vitest is still 3.2.7 in the branch; the try with 4.1.12 is the run folder's `98e2-vitest4.patch`, not applied.
+- Two patches wait in the run folder, not applied: `98b2-part.patch` (it applies on this branch) and `98e2-vitest4.patch`.
 
 ## Next, in order
-1. **When #70's notice comes.**
-   - Merged: merge `origin/main` into the branch. Live look: `/v1/health` all up, and the panel's deploy (`commits/<merge sha>/status`; joudy.lablo.net answers Cloudflare's login page). Write it under 98e2 in RELAY.md.
-   - Failed: read the failed job's log, fix, scan, flip public, push, arm again with the same flags (`--min-checks 23 --private-after --deploy-status --health-url https://lablo.net/v1/health`). If `pnpm audit:shipped` is what failed, npm has published a new hole: repo-guards.md, "Known holes".
-2. **98d2's last look, after 06:00 UTC** (08:00 Cairo): `SELECT counts FROM "JobRun" WHERE name = 'daily'` on production (read-only; `docs/runbooks/web.md`, "Near a plan's limit", says what `stored` means). Then tick 98d: 98d1 to 98d4 are ticked already.
-3. **98c3, a Samsung refund ends the licence by itself** (Omar, 2026-12-16; RELAY.md, under 98c). Read the audit file's F34, `apps/web/src/server/samsung-recheck.ts`, and how the panel's refund does it (`apps/admin/src/server/desk-writes.ts`, "refund"). The panel's red list and the runbooks (admin.md "The red list", web.md's daily job) change with it.
-4. **98b2, 42 days at most without lablo.net** (Omar, 2026-12-16: "max free is trial period"; RELAY.md, under 98b). Read the audit file's F26 first. A TV that never reached us keeps the trial's days as today; a TV once told that nothing locks here is locked the trial's days after its last contact, until it connects again. Use the config's trial days, not a fixed 42. Licence code: run the full mutation list.
-5. **98e2's rest, vitest 4.1.12** (RELAY.md, 98e2's "Left"): apply the patch, name Node's types in `packages/platform-webos/tsconfig.json`, run `test:relay` alone and read its one failure, then every suite, media included. A PR of its own. Then tick 98e2 and 98e.
-6. Then 98f1, 98f2, 98g.
-
-3 and 4 can share one PR, or each have its own if it grows.
+1. **When #71's notice comes.**
+   - Merged: merge `origin/main` into the branch. Live look: `/v1/health` all up, both Vercel deploys good (`commits/<merge sha>/status`), joudy.lablo.net answers Cloudflare's login. Write it under 98c3 in RELAY.md (it is ticked already).
+   - Failed: read the failed job's log, fix, scan, flip public, push, arm again: `--min-checks 19 --private-after --deploy-status --health-url https://lablo.net/v1/health`.
+2. **98d2's last look, after 07:00 UTC** (09:00 Cairo; the cron runs within the hour from 06:00): `SELECT counts FROM "JobRun" WHERE name = 'daily'` on production (read-only; `docs/runbooks/web.md`, "Near a plan's limit", says what `stored` means). Then tick 98d: 98d1 to 98d4 are ticked already.
+3. **98b2, finish it** (RELAY.md, under 98b: "Left, in order"). Read the audit file's F26 first, "Found in leg 659" above all: a config fetched in this run counts as contact, not only a licence answer. Then:
+   - `git apply` the patch: `notLocking` in `packages/data/src/licence-state.ts`, and its unit tests. Its one red test is the test's own mistake (`pass(30 * DAY)` is already `over` at `HOLDS - 1`).
+   - The contact's path: `packages/data/src/config-service.ts` lines 35–60 (`ConfigResult.status`), `apps/tv/src/licence/licence-schedule.ts` lines 268–293 and 385–420 (`policyKey`, `licencePolicyOf`, the run's request), `packages/data/src/licence-service.ts` lines 497–612 (`run`, `result`), `apps/tv/src/main.tsx` lines 290–311.
+   - e2e: `e2e/licence-never-online.spec.ts` lines 137–160, `e2e/licence-time.spec.ts` lines 396–445 (must pass unchanged).
+   - Licence code: the full mutation list.
+4. **98e2's rest, vitest 4.1.12** (RELAY.md, 98e2's "Left"): apply the patch, name Node's types in `packages/platform-webos/tsconfig.json`, run `test:relay` alone and read its one failure, then every suite, media included. A PR of its own. Then tick 98e2 and 98e.
+5. Then 98f1, 98f2, 98g.
 
 **This file, RELAY.md, commits, PR titles, test names and comments say nothing about what was found:** say what the code now does. Everything else goes into `Lablo-docs/security/audit-2026-12.md`.
 
 ## For Omar
-- **He answered four questions in leg 658's tab** (2026-12-16), all written into `omar-checklist.md` §2 and the plan: the time without lablo.net (98b2), Samsung refunds (98c3), changing a Lablo code (not built), the free plans (the firewall rule, and Neon Launch before strangers get the app: remind him before the beta).
-- **Vercel's firewall steps:** he wants them when all the work is finished. 98g's report starts with them; don't ask before.
+- **Nothing new to decide.** Samsung refunds now end the licence by themselves, as he asked; he still gets the push. If Samsung refunds one by mistake: make one code on `/batches` and send it to the buyer.
+- **Vercel's firewall steps:** he wants them when all the work is finished. 98g's report starts with them; don't ask before. The same report reminds him of Neon Launch before the beta.
 - **`omar-checklist.md` §2, still waiting:** Cloudflare's rule for the relay; the relay's plan, Free or Workers Paid (a or b); one look in the website's Vercel log; 78x1's question (a TV whose platform gives no ID).
 - **Before the sale opens:** LG's and the website's prices must be in the panel's price book; payments are measured against them.
 - **A test sale on lablo.net needs `PAYMENTWALL_TEST_UNTIL`** set to that day in Vercel, then a deploy (runbook web.md, the Paymentwall item). Nothing to do now.
@@ -33,5 +34,5 @@ Worktree `D:/Claude Code PlayGround/IPTV-relay-20261101-214120`, branch `relay/i
 - **For the native reviewers** (step 46, 84h): 96z's listing copy, the names «مصادر الدليل», "Sources du guide", "Fuentes de la guía", and 98e1's new words on the phone page (`mine.*`, `form.mine`, `sub.sent`).
 - His older items: `git show bf94c12b:HANDOVER.md`.
 
-## The riskiest changes in PR #70
-Packages raised below Prisma, Next, LG's tool and the linter; the panel's code sign-in counts a try before it looks at the code; CI can turn red by itself when npm publishes a new hole in what ships.
+## The riskiest changes in PR #71
+The daily job now ends a licence by itself when Samsung's list says the sale is cancelled (nothing is sold yet; each one leaves an issue row, so it can be undone); the panel's red list loses one kind; a payment's earlier `blocked` issue becomes `samsung_cancelled` when Samsung cancels it.

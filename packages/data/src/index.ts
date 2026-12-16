@@ -331,6 +331,7 @@ export { HOUSEHOLD_FIELD, LICENCE_HOUSEHOLD_KEY, isHouseholdCode, readHousehold 
 export {
   LICENCE_ANSWER_MAX_BYTES,
   LICENCE_CLOCK_KEY,
+  LICENCE_CONTACT_KEY,
   LICENCE_FIRST_KEY,
   LICENCE_MASTER_KEY,
   LICENCE_TIMEOUT_MS,
@@ -339,7 +340,7 @@ export {
   licenceHandlers,
 } from './licence-service';
 export type { LicenceClock, LicenceHeld, LicenceLockReason, LicenceStatus, LicenceStatusInput, LicenceViewState } from './licence-state';
-export { LICENCE_EPOCH_MS, advanceClock, firstStart, licenceStatus, readLicenceClock, trustedNow } from './licence-state';
+export { LICENCE_EPOCH_MS, advanceClock, firstStart, lastContact, licenceStatus, readLicenceClock, trustedNow } from './licence-state';
 
 // Telemetry (RELAY step 33b1): the telemetry worker's service.
 export type { DiagParts, DiagSendRequest, DiagSendResult, TelemetrySendRequest, TelemetrySendResult, TelemetryServiceOptions } from './telemetry-service';
