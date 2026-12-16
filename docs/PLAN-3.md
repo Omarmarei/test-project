@@ -51,7 +51,7 @@
 ### Calls made in planning
 | Call | Can it change later? |
 |---|---|
-| Package name `net.lablo.player` | **No**, fixed at the first upload |
+| Package name `net.lablo.player` (confirmed by the owner, 2026-12-16) | **No**, fixed at the first upload |
 | Both copies share the package name **and our own signing key**, given to Play at the first upload. Then one device has one trial across both copies (the licence's salt is platform plus app id), and they update over each other | **No**, fixed at the first upload |
 | Device ID = Android's app-specific ID, asked with the same consent as on the TVs | Yes |
 | AC3, E-AC3 and MP2 sound; no DTS | Yes |
