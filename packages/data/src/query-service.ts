@@ -615,10 +615,13 @@ export class QueryService {
     return false;
   }
 
-  /** For each URL, whether its host or one of the host's parents is on the cached config's blocklist. */
+  /**
+   * For each URL, whether its host or one of the host's parents is on the cached config's blocklist.
+   * One that is no text is not: it can't keep the others from being checked (step 98f2).
+   */
   async blocked(urls: readonly string[]): Promise<boolean[]> {
     const list = await this.readBlocklist();
-    return urls.map((url) => list.blocksUrl(url));
+    return urls.map((url) => typeof url === 'string' && list.blocksUrl(url));
   }
 
   /** Reads the blocklist again (the config worker kept a new copy); answers how many hashes it has. */

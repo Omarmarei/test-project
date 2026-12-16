@@ -97,7 +97,7 @@ import type { BackupAnswer } from './backup-api';
 import { BackupApi, readEnvelope } from './backup-api';
 import type { BackupSource, MasterRecord } from './backup-master';
 import { BACKUP_MASTER_KEY, readMasterRecord, secretCheck } from './backup-master';
-import { backupPlain, profileHash, readBackupPlain } from './backup-plain';
+import { backupPlain, profileHash, readBackupPlain, restoredDoc } from './backup-plain';
 import { backupDoc } from './logins';
 import type { ByteTransport } from './bytes';
 import type { HelperRecord } from './helper-record';
@@ -576,8 +576,9 @@ export class BackupService {
   }
 
   /**
-   * The backup under `keys`' lookup ID, opened and upgraded to this version (with the hash of the
-   * document as stored, and the Lablo code it carries, taken out of the profile), or why not.
+   * The backup under `keys`' lookup ID, opened, upgraded to this version and made ready to be the
+   * profile (`restoredDoc`), with the hash of the document as stored, and the Lablo code it
+   * carries, taken out of the profile; or why not.
    */
   private async fetch(
     api: BackupApi,
@@ -597,7 +598,7 @@ export class BackupService {
     // (Its version was read: the migrations, pure, can't fail on it.)
     const migrated = migrateProfile(helpers.doc);
     if (migrated.newer) return { state: 'newer' };
-    return { doc: migrated.doc, hash: profileHash(JSON.stringify(stored)), code: split.code, helpers: helpers.helpers };
+    return { doc: restoredDoc(migrated.doc), hash: profileHash(JSON.stringify(stored)), code: split.code, helpers: helpers.helpers };
   }
 
   /** The kept Lablo code (step 73a), or `null`. */

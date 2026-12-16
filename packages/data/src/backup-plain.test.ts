@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { gunzipSync as nodeGunzip, gzipSync as nodeGzip } from 'node:zlib';
 import { describe, expect, it } from 'vitest';
-import { BACKUP_PLAIN_MAX_BYTES, backupPlain, profileHash, readBackupPlain } from './backup-plain';
+import { BACKUP_PLAIN_MAX_BYTES, backupPlain, profileHash, readBackupPlain, restoredDoc } from './backup-plain';
 import { emptyProfile } from './profile';
 
 const DOC = {
@@ -100,6 +100,76 @@ describe('readBackupPlain', () => {
     expect(readBackupPlain(gz('{"v":1}'))).toEqual({ v: 1 });
     expect(readBackupPlain(gz('{"v":99,"x":true}'))).toEqual({ v: 99, x: true });
     expect(readBackupPlain(gz('{"v":9007199254740991}'))).toEqual({ v: 9007199254740991 });
+  });
+});
+
+describe('restoredDoc (step 98f2)', () => {
+  const LINK = { id: 's2', type: 'm3u', name: 'List', url: 'http://list.test/a.m3u', added: 2 };
+  const PANEL = DOC.sources[0]!;
+  /** Every kind of source the profile holds: with its login or link, without it, and a phone's file. */
+  const SOURCES = [PANEL, LINK, { id: 's3', type: 'm3u-file', name: 'Kitchen', added: 3 }, { id: 's4', type: 'xtream', name: 'P', account: null, base: '', added: 4 }, { id: 's5', type: 'm3u', name: 'L', url: null, origin: 'http://list.test', added: 5 }];
+  const GUIDES = [{ id: 's2', url: 'http://guide.test/x.xml', offsetMinutes: 60 }, { id: 'g2', url: null, origin: '' }];
+  const doc = (fields: Record<string, unknown>) => ({ ...emptyProfile(), ...fields });
+
+  it('gives back the very document when everything in it reads', () => {
+    const whole = doc({ sources: SOURCES, guides: GUIDES, favourites: [{ key: 'x:s1:live:7' }], later: { kept: true } });
+    expect(restoredDoc(whole)).toBe(whole);
+  });
+
+  it.each<[string, unknown]>([
+    ['nothing', null],
+    ['a number', 5],
+    ['text', 's7'],
+    ['a list', [LINK]],
+    ['no field', {}],
+    ['an id alone', { id: 's7' }],
+    ['no id', { ...LINK, id: undefined }],
+    ['an id that is empty', { ...LINK, id: '' }],
+    ['an id that is a number', { ...LINK, id: 7 }],
+    ['no type', { ...LINK, type: undefined }],
+    ['another type', { ...LINK, type: 'portal' }],
+    ['a link that is a number', { ...LINK, url: 5 }],
+    ['a link that is a list', { ...LINK, url: ['http://list.test/a.m3u'] }],
+    ['no link and no origin', { ...LINK, url: null }],
+    ['a link left out', { id: 's7', type: 'm3u', name: 'L', origin: 'http://list.test', added: 1 }],
+    ['no account', { id: 's7', type: 'xtream', name: 'P', base: 'http://panel.test', added: 1 }],
+    ['an account that is a number', { ...PANEL, account: 5 }],
+    ['an account with no server', { ...PANEL, account: { username: 'u', password: 'p' } }],
+    ['an account with no user name', { ...PANEL, account: { base: 'http://panel.test', password: 'p' } }],
+    ['an account whose password is a number', { ...PANEL, account: { base: 'http://panel.test', username: 'u', password: 5 } }],
+    ['a login left out, and no server', { ...PANEL, account: null }],
+  ])('leaves a source out that is %s, and keeps the others in their order', (_, broken) => {
+    const given = doc({ sources: [PANEL, broken, LINK], guides: GUIDES });
+    const before = JSON.stringify(given);
+    expect(restoredDoc(given)).toEqual(doc({ sources: [PANEL, LINK], guides: GUIDES }));
+    // Its fields stay in their places, and the document given stays as it was.
+    expect(Object.keys(restoredDoc(given))).toEqual(Object.keys(given));
+    expect(JSON.stringify(given)).toBe(before);
+  });
+
+  it.each<[string, unknown]>([
+    ['nothing', null],
+    ['text', 'http://guide.test/x.xml'],
+    ['no field', {}],
+    ['an id alone', { id: 'g7' }],
+    ['no id', { url: 'http://guide.test/x.xml' }],
+    ['a link that is a number', { id: 'g7', url: 5 }],
+    ['no link and no origin', { id: 'g7', url: null }],
+  ])('leaves a guide out that is %s, and keeps the others in their order', (_, broken) => {
+    expect(restoredDoc(doc({ sources: SOURCES, guides: [GUIDES[0], broken, GUIDES[1]] }))).toEqual(doc({ sources: SOURCES, guides: GUIDES }));
+  });
+
+  it('gives a field that is missing, or of another shape, what a new profile has there', () => {
+    const fresh = emptyProfile() as unknown as Record<string, unknown>;
+    const fields = Object.keys(fresh).filter((field) => field !== 'v');
+    expect(fields).toContain('player');
+    for (const field of fields) {
+      // (`{}` for a list, `[]` for a record.)
+      for (const odd of [undefined, null, 5, 'x', Array.isArray(fresh[field]) ? {} : []]) {
+        expect(restoredDoc(doc({ sources: SOURCES, guides: GUIDES, [field]: odd })), `${field} ${JSON.stringify(odd)}`).toEqual({ ...doc({ sources: SOURCES, guides: GUIDES }), [field]: fresh[field] });
+      }
+    }
+    expect(restoredDoc({ v: 10, later: 1 })).toEqual({ ...fresh, later: 1 });
   });
 });
 

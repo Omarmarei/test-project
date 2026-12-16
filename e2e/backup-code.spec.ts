@@ -2,13 +2,18 @@ import { mkdirSync } from 'node:fs';
 import path from 'node:path';
 import type { Locator, Page } from '@playwright/test';
 import { expect, test } from '@playwright/test';
+import { AR } from '../apps/tv/src/i18n/ar';
+import { EN_ONBOARDING } from '../apps/tv/src/i18n/en-onboarding';
+import { ES } from '../apps/tv/src/i18n/es';
+import { FR } from '../apps/tv/src/i18n/fr';
 import { stripIsolates } from '../packages/core/src/bidi';
 import { devSignedAnswer } from '../tools/engines/src/config';
 import type { ConfigServer } from './config-server';
 import { doc, startConfigServer } from './config-server';
-import { settled, startWatching, toSourceRow, trackErrors, typeInto } from './onboard';
+import { settled, startWatching, toSourceRow, toSourceTypes, trackErrors, typeInto } from './onboard';
 import { RemoteDriver } from './remote-driver';
 import { SETTINGS_FIRST, toSettingsRow } from './settings-rows';
+import { misfits } from './text-fit';
 
 /**
  * "Restore with a backup code" at the first start (RELAY step 32d3c), against the stand-in API on
@@ -25,7 +30,10 @@ import { SETTINGS_FIRST, toSettingsRow } from './settings-rows';
  * - English, on a TV that said "Allow" (step 98b1; `?device=`): another TV's code brings its
  *   sources, this TV's own answer stays, its first upload goes under its own ID, and the other
  *   TV's backup is left as it was.
- * Screenshots in English and Arabic go to artifacts/screenshots.
+ * - The four languages, with and without Larger text (step 98f2): whose code to type is said over
+ *   the field; with the app's own keyboard open, and with an answer under the field, every text is
+ *   in its box and on the screen, and the field isn't under the keyboard.
+ * Screenshots go to artifacts/screenshots.
  */
 const SHOTS = path.resolve(import.meta.dirname, '../artifacts/screenshots');
 const PLAYLIST = '#EXTM3U\n#EXTINF:-1 tvg-id="news" group-title="News",Family News\nhttp://127.0.0.1:9/live/1.ts\n#EXTINF:-1 tvg-id="films" group-title="Films",Film Night\nhttp://127.0.0.1:9/live/2.ts\n';
@@ -364,3 +372,54 @@ test('English: a TV that said "Allow" takes the sources from another TV\'s code,
   });
   expect(errors.filter((e) => e.indexOf('net::ERR_UNSAFE_PORT') === -1)).toEqual([]);
 });
+
+for (const { locale, words } of [
+  { locale: 'en-US', words: EN_ONBOARDING },
+  { locale: 'ar-SA', words: AR },
+  { locale: 'fr-CA', words: FR },
+  { locale: 'es-US', words: ES },
+] as const) {
+  test(`whose code to type is said, and the screen fits with the keyboard open and Larger text (${locale}, step 98f2)`, async ({ page }) => {
+    test.setTimeout(120_000);
+    const remote = new RemoteDriver(page);
+    await withServer(async (server) => {
+      const root = await toSourceTypes(remote, `api=${server.origin}&locale=${locale}&keyboard=own`, 'not-now');
+      await toSourceRow(remote, 'restore');
+      await remote.go('OK', 'restore-code/field/0');
+      const screen = page.getByTestId('restore-code');
+      await expect(page.getByTestId('restore-own')).toHaveText(words['restore.own']);
+      const keyboard = page.locator('.z-kbd');
+      /** No text out of its box, and the panel's own (the title to the button) on the screen's safe area. */
+      const fits = async (name: string): Promise<void> => {
+        await page.waitForTimeout(300);
+        await shoot(page, `backup-code-own-${locale}-${name}`);
+        expect(await misfits(page), name).toEqual([]);
+        for (const part of ['onboarding-title', 'restore-own', 'field-code', 'action-0']) {
+          const box = (await page.getByTestId(part).boundingBox())!;
+          expect(box.y, `${name}: ${part}`).toBeGreaterThanOrEqual(54);
+          expect(box.y + box.height, `${name}: ${part}`).toBeLessThanOrEqual(1080 - 54);
+        }
+      };
+      for (const size of ['normal', 'large'] as const) {
+        if (size === 'large') await page.evaluate(() => document.documentElement.setAttribute('data-large-text', 'on'));
+        await fits(size);
+        await remote.press('OK');
+        await expect(root).toHaveAttribute('data-editing', 'onboarding-code');
+        await expect(keyboard).toBeVisible();
+        await page.waitForTimeout(300);
+        await shoot(page, `backup-code-own-${locale}-${size}-keyboard`);
+        expect(await misfits(page), `${size}, keyboard`).toEqual([]);
+        await remote.go('BACK', 'restore-code/field/0');
+        await expect(keyboard).toHaveCount(0);
+      }
+      // With an answer under the field, the longest screen.
+      await remote.press('OK');
+      await page.keyboard.type(NO_BACKUP);
+      await remote.go('BACK', 'restore-code/field/0');
+      await remote.go('DOWN', 'restore-code/actions/0');
+      await remote.press('OK');
+      await expect(screen).toHaveAttribute('data-notice', 'none', { timeout: 20_000 });
+      await fits('large-none');
+    });
+  });
+}

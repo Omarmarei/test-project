@@ -627,13 +627,42 @@ describe('BackupService.restore', () => {
     expect(await s.service.restore(DEVICE)).toEqual({ state: 'restored', language: null, sources: 1 });
   });
 
-  it('restores an odd document: no answers and no source list answer no language and no sources', async () => {
+  it('restores an odd document: no answers and no source list answer no language and no sources, and the fields a profile needs are there (step 98f2)', async () => {
     for (const odd of [{ v: PROFILE_VERSION, favourites: [] }, { v: PROFILE_VERSION, onboarding: null, sources: 's1' }, { v: PROFILE_VERSION, onboarding: { disclaimerAt: 5 } }, { v: PROFILE_VERSION, onboarding: { language: 7 } }]) {
       const s = setup();
       await putBackup(s.api, DEVICE, backupPlain(JSON.stringify(odd)));
       expect(await s.service.restore(DEVICE)).toEqual({ state: 'restored', language: null, sources: 0 });
-      expect(await stored(s.factory)).toEqual(odd);
+      const { onboarding } = odd;
+      expect(await stored(s.factory)).toEqual({ ...emptyProfile(), ...(onboarding ? { onboarding } : {}) });
+      // So a source can be added to it.
+      expect(await updateProfile(await db(s.factory), (doc) => applyProfileEdit(doc, { kind: 'source', source: FILE }))).toBe(true);
+      expect(await stored(s.factory)).toMatchObject({ sources: [FILE] });
     }
+  });
+
+  it('keeps only the sources and guides that read, by each way back (step 98f2); the next upload sends the list as it is now', async () => {
+    const guide = { id: 's1', url: 'http://guide.test/x.xml' };
+    const odd = docWith([null, SOURCE, { ...SOURCE, id: 's7', account: 5 }, FILE], { guides: [guide, {}] });
+    const good = docWith([SOURCE, FILE], { guides: [guide] });
+    const answer = { state: 'restored', language: 'ar', sources: 2 };
+
+    const start = setup();
+    await putBackup(start.api, DEVICE, backupPlain(JSON.stringify(odd)));
+    expect(await start.service.restore(DEVICE)).toEqual(answer);
+    expect(await stored(start.factory)).toEqual(good);
+    expect(await start.service.upload(DEVICE)).toEqual({ state: 'sent' });
+    expect(held(start.api, DEVICE)).toEqual(good);
+
+    const settings = setup();
+    await putBackup(settings.api, DEVICE, backupPlain(JSON.stringify(odd)));
+    await save(settings.factory, docWith([{ ...SOURCE, name: 'New' }]));
+    expect(await settings.service.restoreHeld(DEVICE)).toEqual(answer);
+    expect(await stored(settings.factory)).toEqual(good);
+
+    const typed = setup();
+    await putBackup(typed.api, CODE, backupPlain(JSON.stringify(odd)));
+    expect(await typed.service.restoreCode({ platform: CODE.platform, appId: CODE.appId, base: BASE, code: CODE_SECRET })).toEqual(answer);
+    expect(await stored(typed.factory)).toEqual({ ...good, onboarding: { ...ANSWERS, consent: null } });
   });
 
   it('keeps a profile that is there: no key derived, no request', async () => {
