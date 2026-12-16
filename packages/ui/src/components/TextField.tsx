@@ -28,7 +28,8 @@ export interface TextFieldProps extends FocusableProps {
   readonly error?: string | null;
   /**
    * Links, logins and passwords read left to right in both languages (the default for `url` and
-   * `password`); a name is `auto`, so an Arabic name reads right to left.
+   * `password`); a name is `auto`, so an Arabic name reads right to left. A code says `ltr`, and the
+   * app's keyboard then opens on its Latin page in Arabic too (step 99b).
    */
   readonly dir?: 'ltr' | 'auto';
   /** The most characters the input takes (absent: any). */

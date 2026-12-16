@@ -144,6 +144,25 @@ describe('layouts (step 40e)', () => {
     expect(startLayout('text', 'en')).toBe('latin');
     expect(startLayout('url', 'ar')).toBe('latin');
     expect(startLayout('password', 'ar')).toBe('latin');
+    // A text field that is always left to right (a code) is Latin in Arabic too; a number keeps its digits (step 99b).
+    expect(startLayout('text', 'ar-SA', true)).toBe('latin');
+    expect(startLayout('text', 'ar-SA', false)).toBe('arabic');
+    expect(startLayout('tel', 'ar', true)).toBe('digits');
+  });
+
+  it("a code's field (dir=ltr) opens on the Latin page in Arabic, a name's (dir=auto) on the Arabic one (step 99b)", () => {
+    const opened = (dir: string | null) => {
+      const r = setup('text', 'ar-SA');
+      const input = Object.assign(new FakeInput('text'), { getAttribute: (name: string) => (name === 'dir' ? dir : null) });
+      r.keyboard.open({ input, platform, onEnd: () => undefined });
+      const grid = r.doc.body.children[r.doc.body.children.length - 1]!.children[1]!;
+      grid.children[1]!.children[0]!.click();
+      const bottom = grid.children[grid.children.length - 1]!.children.map((key) => key.textContent);
+      return { first: grid.children[0]!.children[0]!.textContent, value: input.value, arabicKey: bottom.includes('ع') };
+    };
+    // The Arabic page is still one press away.
+    expect(opened('ltr')).toEqual({ first: '1', value: 'q', arabicKey: true });
+    for (const dir of ['auto', null]) expect(opened(dir)).toEqual({ first: 'ض', value: 'ش', arabicKey: false });
   });
 
   it('only a name and a password may switch to Arabic', () => {

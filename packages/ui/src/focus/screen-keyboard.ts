@@ -39,7 +39,10 @@ export interface KeyboardInput {
   value: string;
   readonly maxLength: number;
   readonly type: string;
-  /** `data-kind` (`KIND_ATTRIBUTE`): a password shown as text keeps the password layout (step 96f2). */
+  /**
+   * `data-kind` (`KIND_ATTRIBUTE`): a password shown as text keeps the password layout (step 96f2);
+   * `dir`: a field that is always left to right holds a code, so it opens on the Latin page (99b).
+   */
   getAttribute?(name: string): string | null;
   dispatchEvent(event: Event): boolean;
   /** Finds the field around the input (`TextField`'s `.z-field`), to keep it above the panel. */
@@ -518,7 +521,7 @@ export function createScreenKeyboard(doc: Document): ScreenKeyboard {
       phone = phoneSource();
       kind = kindOf(next.input);
       masked = next.input.type === 'password';
-      layout = startLayout(kind, doc.documentElement.lang);
+      layout = startLayout(kind, doc.documentElement.lang, next.input.getAttribute?.('dir') === 'ltr');
       if (layout === 'arabic' && !offersArabic(kind)) layout = 'latin';
       shifted = false;
       row = 0;

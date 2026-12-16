@@ -119,11 +119,13 @@ export function hasCapitals(layout: LayoutName): boolean {
 
 /**
  * The layout a field opens on: digits for a number, else the page's script: Arabic where the UI is,
- * Latin for English, French and Spanish (their accents are a page away, step 84b).
+ * Latin for English, French and Spanish (their accents are a page away, step 84b). A text field
+ * that reads left to right in every language (`latin`: a backup code, a Lablo code, a voucher)
+ * holds Latin letters and digits, so it opens on the Latin page in Arabic too (step 99b).
  */
-export function startLayout(kind: KeyboardKind, uiLanguage: string): LayoutName {
+export function startLayout(kind: KeyboardKind, uiLanguage: string, latin: boolean = false): LayoutName {
   if (kind === 'tel') return 'digits';
-  if (kind === 'text' && uiLanguage.slice(0, 2) === 'ar') return 'arabic';
+  if (kind === 'text' && !latin && uiLanguage.slice(0, 2) === 'ar') return 'arabic';
   return 'latin';
 }
 
