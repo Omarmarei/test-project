@@ -4,7 +4,7 @@ import type { PolicyLicence } from './config-policy';
 import { neverOnlinePolicy } from './config-policy';
 import { licenceStatus90185ec4 } from './fixtures/licence-status-90185ec4';
 import type { LicenceStatus } from './licence-state';
-import { advanceClock, licenceStatus, readLicenceClock, trustedNow } from './licence-state';
+import { LICENCE_EPOCH_MS, advanceClock, firstStart, licenceStatus, readLicenceClock, trustedNow } from './licence-state';
 
 // RELAY step 72a (ADR-016 §E): the licence's state on the TV, and its clock.
 
@@ -262,9 +262,29 @@ describe('the clock', () => {
   });
 
   it("is the later of the TV's clock and the floor: a clock set back never goes before it", () => {
-    expect(trustedNow({ floor: 1_000, counted: 0 }, 900)).toBe(1_000);
-    expect(trustedNow({ floor: 1_000, counted: 0 }, 1_200)).toBe(1_200);
-    expect(trustedNow(null, 1_200)).toBe(1_200);
+    const floor = LICENCE_EPOCH_MS + 1_000;
+    // Whatever the first start was: a server's time needs none.
+    for (const first of [null, 0, LICENCE_EPOCH_MS + 50 * DAY]) {
+      expect(trustedNow({ floor, counted: 0 }, first, floor - 100)).toBe(floor);
+      expect(trustedNow({ floor, counted: 0 }, first, floor + 200)).toBe(floor + 200);
+    }
+  });
+
+  it("before any server's time (step 98b1), is never before the first start plus the running time", () => {
+    const first = LICENCE_EPOCH_MS + 10 * DAY;
+    const clock = { floor: 3 * DAY, counted: 3 * DAY };
+    expect(trustedNow(clock, first, first)).toBe(first + 3 * DAY);
+    expect(trustedNow(clock, first, first - 9 * DAY)).toBe(first + 3 * DAY);
+    expect(trustedNow(clock, first, first + 4 * DAY)).toBe(first + 4 * DAY);
+    // No first start yet: the TV's clock alone.
+    expect(trustedNow(clock, null, first)).toBe(first);
+    // The day itself is a server's time, the millisecond before it a running time.
+    expect(trustedNow({ floor: LICENCE_EPOCH_MS, counted: 0 }, 5, 7)).toBe(LICENCE_EPOCH_MS);
+    expect(trustedNow({ floor: LICENCE_EPOCH_MS - 1, counted: 0 }, 5, 7)).toBe(LICENCE_EPOCH_MS + 4);
+  });
+
+  it('starts at 1 December 2026: no right clock reads an earlier day (pinned)', () => {
+    expect(LICENCE_EPOCH_MS).toBe(Date.UTC(2026, 11, 1));
   });
 
   it('reads a kept clock, and nothing else', () => {
@@ -272,5 +292,33 @@ describe('the clock', () => {
     for (const bad of [undefined, null, 1, 'x', {}, { floor: 1 }, { counted: 1 }, { floor: -1, counted: 0 }, { floor: 1, counted: -1 }, { floor: NaN, counted: 0 }, { floor: 0, counted: Infinity }, { floor: '1', counted: 0 }]) {
       expect(readLicenceClock(bad), JSON.stringify(bad)).toBeNull();
     }
+  });
+});
+
+describe("the first start (step 98b1): the earliest day the TV's clock was right", () => {
+  const DAY_10 = LICENCE_EPOCH_MS + 10 * DAY;
+
+  it('stays while the clock reads the same day or a later one', () => {
+    expect(firstStart(DAY_10, DAY_10)).toBe(DAY_10);
+    expect(firstStart(DAY_10, DAY_10 + 400 * DAY)).toBe(DAY_10);
+    expect(firstStart(LICENCE_EPOCH_MS, DAY_10)).toBe(LICENCE_EPOCH_MS);
+  });
+
+  it('moves back to a clock that reads earlier: the count starts on the day the clock is set right', () => {
+    expect(firstStart(DAY_10 + 70 * 365 * DAY, DAY_10)).toBe(DAY_10);
+    expect(firstStart(DAY_10, DAY_10 - 1)).toBe(DAY_10 - 1);
+    expect(firstStart(DAY_10, LICENCE_EPOCH_MS)).toBe(LICENCE_EPOCH_MS);
+  });
+
+  it("never moves to a clock that isn't set yet", () => {
+    for (const unset of [0, 5 * DAY, LICENCE_EPOCH_MS - 1]) expect(firstStart(DAY_10, unset), String(unset)).toBe(DAY_10);
+  });
+
+  it('kept from a clock that was not set yet, is the first day a set clock reads', () => {
+    expect(firstStart(0, DAY_10)).toBe(DAY_10);
+    expect(firstStart(LICENCE_EPOCH_MS - 1, LICENCE_EPOCH_MS)).toBe(LICENCE_EPOCH_MS);
+    // Still not set: as it was.
+    expect(firstStart(5 * DAY, 9 * DAY)).toBe(5 * DAY);
+    expect(firstStart(5 * DAY, 2 * DAY)).toBe(5 * DAY);
   });
 });

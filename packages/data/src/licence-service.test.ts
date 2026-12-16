@@ -32,7 +32,8 @@ import type { Clock } from './throttle';
 // RELAY step 72a (ADR-016 §A and §E): the licence worker's service.
 
 const DAY = 86_400_000;
-const T0 = 30 * DAY;
+/** A real day: the clock tells a server's time from a running time by `LICENCE_EPOCH_MS` (step 98b1). */
+const T0 = Date.UTC(2027, 0, 10);
 const DEV = signKeyPairFromSeed(sha256(utf8(LICENCE_DEV_SEED_LABEL)));
 const OTHER = signKeyPairFromSeed(sha256(utf8('another licence key')));
 const KEY = toBase64Url(DEV.publicKey);
@@ -378,6 +379,61 @@ describe('LicenceService', () => {
     const result = await t.service.run(REQUEST);
     expect(result).toEqual({ status: { state: 'trial', ends: T0 + 42 * DAY, reason: null, seats: 0, now: T0 + 5 * DAY, changesAt: T0 + 42 * DAY }, token: 'none', failure: 'network', household: false, tvId: TV_ID });
     expect(await kv(t.factory, LICENCE_FIRST_KEY)).toBe(T0);
+  });
+
+  it('a first start with the clock ahead moves to the day the clock is set right, and is kept there (step 98b1)', async () => {
+    const t = setup({ respond: () => 'offline' });
+    t.time.set(T0 + 70 * 365 * DAY);
+    expect((await t.service.run(REQUEST)).status.ends).toBe(T0 + (70 * 365 + 42) * DAY);
+    t.time.set(T0);
+    const cached: LicenceResult[] = [];
+    const right = await t.service.run(REQUEST, (found) => cached.push(found));
+    expect(cached[0]!.status).toMatchObject({ state: 'trial', ends: T0 + 42 * DAY, now: T0 });
+    expect(right.status).toEqual({ state: 'trial', ends: T0 + 42 * DAY, reason: null, seats: 0, now: T0, changesAt: T0 + 42 * DAY });
+    expect(await kv(t.factory, LICENCE_FIRST_KEY)).toBe(T0);
+    // From then on that day stands: the trial ends 42 days after it.
+    t.time.set(T0 + 42 * DAY);
+    expect((await t.service.run(REQUEST)).status).toMatchObject({ state: 'locked', reason: 'unchecked', now: T0 + 42 * DAY });
+    expect(await kv(t.factory, LICENCE_FIRST_KEY)).toBe(T0);
+  });
+
+  it('a first start before the clock is set takes the first day it reads; a clock unset again for a moment moves nothing (step 98b1)', async () => {
+    const t = setup({ respond: () => 'offline' });
+    t.time.set(3 * DAY);
+    await t.service.run(REQUEST);
+    expect(await kv(t.factory, LICENCE_FIRST_KEY)).toBe(3 * DAY);
+    t.time.set(T0);
+    expect((await t.service.run(REQUEST)).status).toMatchObject({ state: 'trial', ends: T0 + 42 * DAY, now: T0 });
+    t.time.set(0);
+    expect((await t.service.run(REQUEST)).status).toMatchObject({ state: 'trial', ends: T0 + 42 * DAY, now: T0 });
+    expect(await kv(t.factory, LICENCE_FIRST_KEY)).toBe(T0);
+  });
+
+  it('before its first answer, counts time from the first start by the running time when the clock stands still (step 98b1)', async () => {
+    const t = setup({ respond: () => 'offline' });
+    await t.service.run({ ...REQUEST, counted: 1_000 });
+    const held = await t.service.run({ ...REQUEST, counted: 1_000 + 41 * DAY });
+    expect(held.status).toMatchObject({ state: 'trial', ends: T0 + 42 * DAY, now: T0 + 41 * DAY });
+    expect((await t.service.run({ ...REQUEST, counted: 1_000 + 42 * DAY })).status).toMatchObject({ state: 'locked', reason: 'unchecked', now: T0 + 42 * DAY });
+    // What is kept is the running time alone, until a server's time comes.
+    expect(await kv(t.factory, LICENCE_CLOCK_KEY)).toEqual({ floor: 42 * DAY, counted: 1_000 + 42 * DAY });
+  });
+
+  it('with a server’s time kept and no first start, takes the trusted time as the first start', async () => {
+    const t = setup({ respond: () => 'offline' });
+    await put(t.factory, LICENCE_CLOCK_KEY, { floor: T0 + 3 * DAY, counted: 0 });
+    expect((await t.service.run(REQUEST)).status.ends).toBe(T0 + 45 * DAY);
+    expect(await kv(t.factory, LICENCE_FIRST_KEY)).toBe(T0 + 3 * DAY);
+  });
+
+  it('takes the first answer’s time in place of its own count', async () => {
+    let online = false;
+    const t = setup({ respond: () => (online ? { body: answer({ serverNow: T0 + 2 * DAY, expiresAt: T0 + 9 * DAY }) } : 'offline') });
+    await t.service.run(REQUEST);
+    expect((await t.service.run({ ...REQUEST, counted: 5 * DAY })).status.now).toBe(T0 + 5 * DAY);
+    online = true;
+    expect((await t.service.run({ ...REQUEST, counted: 5 * DAY })).status.now).toBe(T0 + 2 * DAY);
+    expect(await kv(t.factory, LICENCE_CLOCK_KEY)).toEqual({ floor: T0 + 2 * DAY, counted: 5 * DAY });
   });
 
   it('sends no check when it can’t keep the licence key it chose (a new seed each run would be a new TV)', async () => {

@@ -66,6 +66,13 @@ export function checkProfile(): ProfileDoc {
   return doc;
 }
 
+/** The same from a TV that said "Not now" to its ID: the one that backs up under a code. */
+export function codeProfile(): ProfileDoc {
+  const doc = checkProfile();
+  doc.onboarding = { language: 'ar', disclaimerAt: 1, consent: false };
+  return doc;
+}
+
 /** The profile of a new install whose look-up failed (step 32d2a): its own source, in English. */
 export function otherProfile(): ProfileDoc {
   const doc = emptyProfile();
@@ -427,7 +434,7 @@ export async function checkBackup(vector: BackupCheckVector, factory: IDBFactory
       name: 'backup.codeUpload',
       run: async () => {
         await deleteDatabase(factory, name);
-        await saveDoc(checkProfile());
+        await saveDoc(codeProfile());
         const before = api.requests.length;
         const result = await service.upload(codeCall);
         sentCode = await read(BACKUP_CODE_KEY);
@@ -460,7 +467,7 @@ export async function checkBackup(vector: BackupCheckVector, factory: IDBFactory
         const again = await service.upload(codeCall);
         return (
           same('requests', asked(before), 'GET 200') +
-          same('profile', JSON.stringify(restored), sent) +
+          same('profile', JSON.stringify(restored), JSON.stringify(codeProfile())) +
           same('code', String(ownCode), kept) +
           same('then', again.state, 'same')
         );

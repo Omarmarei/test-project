@@ -55,9 +55,12 @@
  * or one with no source yet (onboarding's answers; `codeRestoreMayWrite`), else `kept` with nothing
  * derived. The code's master is derived in memory and the backup read as `restore` reads it, so a
  * mistyped code keeps nothing. Found, one transaction writes the profile over the sourceless one
- * (no snapshot: the answers come back with it), the code as this TV's own (`backup.code`), its
- * master, `backup.sent` (the next upload answers `same`), and clears every catalog and guide (a
- * load onboarding cancelled may have committed one under an id the backup's sources reuse).
+ * (no snapshot: the answers come back with it, but for this TV's own about its device ID, step
+ * 98b1), the code as this TV's own (`backup.code`), its master, `backup.sent` (the next upload
+ * answers `same`), and clears every catalog and guide (a load onboarding cancelled may have
+ * committed one under an id the backup's sources reuse). **A TV that said "Allow"** keeps its
+ * backup under its device ID, so it takes none of the three: the code and its backup stay the
+ * other TV's, and this TV's first upload looks under its own ID, as any first send does.
  *
  * **The Lablo code** (step 73a, ADR-016 §B): the household's code the licence worker keeps in `kv`
  * (`licence.household`) is sealed with the profile, as the document's `household` field
@@ -491,13 +494,15 @@ export class BackupService {
       const sent: SentRecord = { lookupId: keys.lookupId, token: keys.writeToken, hash: found.hash, old: [], sentAt: now };
       const written = await transact<boolean>(db, [STORE.profile, STORE.kv, ...RESTORE_CLEARS], 'readwrite', (tx, done) => {
         done(false);
-        putProfileFromCode(tx.objectStore(STORE.profile), found.doc, now, (put) => {
+        putProfileFromCode(tx.objectStore(STORE.profile), found.doc, now, (put, consent) => {
           if (!put) return;
           const kv = tx.objectStore(STORE.kv);
-          // The typed code becomes this TV's own: Settings shows it, and the next upload's master is this one.
-          kv.put(code, BACKUP_CODE_KEY);
-          kv.put(record, BACKUP_MASTER_KEY);
-          kv.put(sent, BACKUP_SENT_KEY);
+          if (consent !== true) {
+            // The typed code becomes this TV's own: Settings shows it, and the next upload's master is this one.
+            kv.put(code, BACKUP_CODE_KEY);
+            kv.put(record, BACKUP_MASTER_KEY);
+            kv.put(sent, BACKUP_SENT_KEY);
+          }
           keepRestoredCode(kv, found.code);
           keepRestoredHelpers(kv, found.helpers);
           // A catalog onboarding's loader committed under an id the profile never got goes too.

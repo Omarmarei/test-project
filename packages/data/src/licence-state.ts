@@ -27,7 +27,13 @@
  *
  * **The clock:** the later of the TV's clock and a floor that never takes the TV's own clock: the
  * largest `serverNow` seen, plus the app's running time counted since (main counts it). A clock
- * set back never goes before the floor, and a clock set wrong forward doesn't stay.
+ * set back never goes before the floor, and a clock set wrong forward doesn't stay. Before any
+ * `serverNow` the floor is the first start plus the running time (step 98b1).
+ *
+ * **The first start** (step 98b1) is the earliest day the TV's clock was right (`firstStart`): it
+ * moves back to a clock that reads earlier, so a TV first started with its clock ahead counts from
+ * the day the clock is set right. A clock that isn't set yet (before `LICENCE_EPOCH_MS`) moves it
+ * nowhere, and a first start kept from one is the first day a set clock reads.
  *
  * TV code (a worker bundle): no `split`, array destructuring or object spread.
  */
@@ -77,7 +83,7 @@ export interface LicenceStatusInput {
   policy: PolicyLicence | null;
   /** The cached or fresh token, verified against the policy's keys and this TV's `tvIdHash`. */
   token: LicenceTokenDoc | null;
-  /** The TV's first start (the trusted time of the licence worker's first run). */
+  /** The TV's first start (`firstStart`). */
   first: number;
   /** The trusted time. */
   now: number;
@@ -88,6 +94,13 @@ export interface LicenceStatusInput {
    */
   trial?: boolean;
 }
+
+/**
+ * 1 December 2026, the month Lablo's licences began: no right clock reads an earlier day. A TV's
+ * clock before it isn't set yet, and a kept floor below it holds running time alone, as no server
+ * has answered.
+ */
+export const LICENCE_EPOCH_MS = 1_796_083_200_000;
 
 /** What `kv` keeps of the clock: the floor, and main's running-time count when it was set. */
 export interface LicenceClock {
@@ -162,9 +175,18 @@ export function advanceClock(kept: LicenceClock | null, counted: number, serverN
   return { floor, counted };
 }
 
-/** The trusted time: the later of the TV's clock and the floor. */
-export function trustedNow(clock: LicenceClock | null, tvNow: number): number {
-  return clock !== null && clock.floor > tvNow ? clock.floor : tvNow;
+/** The first start after a run that reads `tvNow` (`kept`: the one before it); see the module's comment. */
+export function firstStart(kept: number, tvNow: number): number {
+  return tvNow >= LICENCE_EPOCH_MS && (kept < LICENCE_EPOCH_MS || tvNow < kept) ? tvNow : kept;
+}
+
+/**
+ * The trusted time: the later of the TV's clock and the floor, which counts from the first start
+ * before any server's time (`first` `null`: none yet, the TV's clock alone).
+ */
+export function trustedNow(clock: LicenceClock, first: number | null, tvNow: number): number {
+  const floor = clock.floor >= LICENCE_EPOCH_MS ? clock.floor : first === null ? tvNow : first + clock.floor;
+  return floor > tvNow ? floor : tvNow;
 }
 
 const isCount = (value: unknown): value is number => typeof value === 'number' && isFinite(value) && value >= 0;
