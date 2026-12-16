@@ -1,22 +1,24 @@
-# Lablo IPTV: relay leg 667 opening prompt (leg 666, 2026-12-16)
+# Lablo IPTV: relay leg 668 opening prompt (leg 667, 2026-12-16)
 Worktree `D:/Claude Code PlayGround/IPTV-relay-20261101-214120`, branch `relay/iptv-20261101-214120`.
 
 ## State
-- **PR #75 (98f2) is merged and live; 98f2, 98f and 98 are ticked**, the audit file says merged. No PR is open. The repo is private.
-- **Committed on the branch, not pushed, not in a PR:** 99b (`264c058f`, done), 99a's policy and its spec (`f8a13223`), and the plan and handover docs. The tree is clean. No migration.
-- Green on these commits: lint, typecheck, the unit suite (23,711), `build:tv`, `e2e/content-policy.spec.ts` (7). `tv-bundle` (14) was green under the policy before `blob:` left `media-src`; run it again.
+- **PR #76 (99a and 99b) is open and armed** at `a61b3a24` with 20 checks (every CI job runs). The watcher merges it on green and makes the repo private. It is public until then.
+- 99a is finished on the branch; its box is not ticked yet. The tree is clean. The commits after `a61b3a24` (this handover, the log row) are local only: **push nothing until the PR is merged.** No migration, no server change.
+- Green before the PR: lint, typecheck, 23,721 unit tests, `build:tv`, `verify:engines --self-test` (46 runs, 33 seeded failures caught), 62 e2e tests in the eight named specs, 52 mutants killed.
 
 ## Next, in order
-1. **Finish 99a** (`RELAY.md`, grep `99a`: "Left, in order"). Its one PR ships 99a and 99b together.
-   - **The old engine:** `watchErrors` in `tools/engines/src/scenario.ts:416-445` gives console errors only when there were no exceptions, and ignores app logs. A refusal ("Refused to … Content Security Policy") must fail a walk. The header of `e2e/content-policy.spec.ts` already says the walks do: make it true. Look first at what Chromium 68 sends for one (`Console.messageAdded` with source `security`, or `Log.entryAdded`), and for one inside a Blob worker. Add one seed in `tools/engines/src/variants.ts:167-185` style: the page's policy made too tight for the app. Then `pnpm build:tv` and `pnpm verify:engines --self-test` in full (start Docker Desktop).
-   - On 68, probe AVPlay's bare `<object type="application/avplayer">` under `object-src 'self'` and `'none'`, as the spec does on today's Chromium.
-   - Mutants (the list is in the plan), docs (`docs/runbooks/tv-build.md` step 7, architecture.md, 75b in `RELAY.md`), the named e2e, the PR with `--min-checks 20`.
-2. **Then nothing is left that needs neither Omar nor a TV.** The plan's next items are TV checks (41, 42, 66g, 67e, 69g, 79f, 80i, 81h, 96g5, and the new 99c), "only when Omar says a TV is on". End that leg as needs-you with: the report (`Lablo-docs/security/report-2026-12.md`, Vercel's firewall steps first), its two questions, and whether the TV checks may start. **99c comes first among them, before any store package:** a wrong policy is a black screen. The LG answered on the network on 2026-12-16 at 08:40Z; no check was run on it.
+1. **The PR's notice.**
+   - Merged: merge `origin/main` into the branch. The live check is small, because nothing on lablo.net changes: the watcher's health answer, and the repo private again (`gh repo view Omarmarei/test-project --json visibility`). Tick 99a in `RELAY.md` (grep `99a. \*\*A content policy`); 99 stays open for 99c. Tick the finished parents 68, 82, 83 and 95 too: every part of theirs is done (checked in leg 667). Log it, commit, push.
+   - Failed: the likeliest is the job `engines` (each walk now fails on a refusal; look for `content policy:` in its log) or `e2e/content-policy.spec.ts` by timing.
+2. **Then nothing is left that needs neither Omar nor a TV** (every open step was read in leg 667). End the leg as needs-you with:
+   - the report, `Lablo-docs/security/report-2026-12.md` (Vercel's firewall steps first, about 3 minutes);
+   - its two questions, below;
+   - whether the TV checks may start (the LG, the Samsung, or both on). **99c is first among them, before any store package:** a wrong policy is a black screen. Then 41, 42, 66g, 67e, 69g, 78j, 79f, 80i, 81h, 96g5. "Only when Omar says a TV is on."
 
 **RELAY.md, this file, commits, PR titles, test names and docs say nothing about what the audit found:** say what the code now does.
 
 ## For Omar
-- **The security audit is finished and everything it fixed is live on lablo.net** (the TV's part goes with the next TV package). Its report: `Lablo-docs/security/report-2026-12.md`, one page. It starts with Vercel's firewall steps (about 3 minutes), then Cloudflare's.
+- **The security audit is finished and everything it fixed is live on lablo.net** (the TV's part goes with the next TV package). Its report: `Lablo-docs/security/report-2026-12.md`, one page. It starts with Vercel's firewall steps, then Cloudflare's.
 - **Two questions in it** (also `omar-checklist.md` §2, first entry); nothing waits on them:
   1. Cloudflare Workers Paid, US$5 a month: (a) before the beta, with Neon (recommended), (b) at the first sale.
   2. Should the TV ask "Did your own TV show this code?" when a backup code is typed: (a) no, keep the warning (recommended), (b) yes.
@@ -30,7 +32,7 @@ Worktree `D:/Claude Code PlayGround/IPTV-relay-20261101-214120`, branch `relay/i
 - **For the native reviewers** (step 46, 84h): 96z's listing copy, the names «مصادر الدليل», "Sources du guide", "Fuentes de la guía", 98e1's words on the phone page (`mine.*`, `form.mine`, `sub.sent`), and 98f2's (`restore.own`, `backup.codeBody`, `remote.typeOn`, `remote.typePassword`).
 - His older items: `git show bf94c12b:HANDOVER.md`.
 
-## The riskiest changes waiting for the PR
-- Both TV builds now refuse whatever the policy doesn't name. Proved in desktop Chromium only; Chromium 68 and the real TVs are still to do.
-- An LG build with a Paymentwall key gets a wider policy by itself, never tried against their real script.
-- On an Arabic TV the four code fields open on Latin letters.
+## The three riskiest changes in PR #76
+- Both TV builds refuse whatever the policy doesn't name. Proved in desktop Chromium and Chromium 68; not on a real TV (99c).
+- An LG build with a Paymentwall key gets a wider policy by itself, never tried against their real script (75b).
+- Every walk of the old-engine harness has a new way to fail: a refusal.
