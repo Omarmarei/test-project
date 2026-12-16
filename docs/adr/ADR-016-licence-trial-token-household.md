@@ -371,7 +371,7 @@ secret     = b64url(HMAC-SHA256(licenceKey, "secret"))
 - **The server's state wins.** A merge or seat bug that locks a paying user has a support path: a voucher, the admin CLI (step 71d), a seat reset.
 - **A clock set back or a blocked server can't extend a trial** past its days of running time (§E: once the TV has had one answer its time is the server's; before that, its first start plus the running time, "Step 98b1"). A blocked server can keep a licensed TV licensed for at most the token's life plus `graceDays`.
 - **Refunds:**
-  - Samsung's go through a Samsung ticket (no refund API), and the admin CLI marks the licence refunded;
+  - Samsung's go through a Samsung ticket (no refund API), and the daily job, which finds the cancelled invoice, ends the licence *(amended in step 98c3: Omar, 2026-12-16; before, the desk did)*;
   - Paymentwall's arrive as type 2 pingbacks, a website order's included (it closes the order's code and refunds the licence the code gave, step 78w2);
   - either way the TV locks at its next check.
 - **The store tickets can change steps 72–76** (Lablo-docs/store/payments-questions.md). Until both stores answer, the config's rules keep the lock off.

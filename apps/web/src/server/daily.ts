@@ -23,8 +23,8 @@
  *    hold goes before its 90 days (step 98d2, `trimTelemetry`).
  * 3b. **Samsung's cancellations** (step 94f6c, samsung-recheck.ts): the invoices of the Samsung
  *    licences bought in the last 120 days read again (at most `samsung` licences a run, lists read
- *    only within `budgetMs`), each cancelled one kept as a `samsung_cancelled` issue for the panel,
- *    and one push when a run keeps any. A failure ends only the re-read (`blobSweep`).
+ *    only within `budgetMs`), each cancelled one's licence ended (step 98c3), and one push when a run
+ *    ends any. A failure ends only the re-read (`blobSweep`).
  * 4. **The daily totals** (step 94f2, `aggregateDays` in daily-stats.ts), after every deletion and
  *    within `statsMs`: the admin panel's counts per Cairo day.
  * 5. **The pushes to Omar's phone** (step 94f6b, daily-pushes.ts), after the totals they read and
@@ -291,8 +291,10 @@ async function dailyTasks(deps: DailyDeps, client: PrismaClient, start: number, 
   const syncSlots = await blobSweep(deps, start, limits, 'sync', () => sweepSync(blobs, start, limits.blobs));
   const pairs = await blobSweep(deps, start, limits, 'pairs', () => sweepPairs({ db: client, blobs: blobs.blobs }, start, limits.pairs));
   const stop = (): boolean => deps.now() - start >= limits.budgetMs;
-  const samsung = await blobSweep(deps, start, limits, 'Samsung', () => recheckSamsung({ db: client, samsung: deps.samsung, now: start, max: limits.samsung, stop }));
-  if (samsung !== null && samsung.cancelled > 0 && deps.alert !== undefined) await pushLine(deps.alert(), 'Samsung cancellations', cancelledText(samsung.cancelled));
+  const ended = async (count: number): Promise<void> => {
+    if (deps.alert !== undefined) await pushLine(deps.alert(), 'Samsung cancellations', cancelledText(count));
+  };
+  const samsung = await blobSweep(deps, start, limits, 'Samsung', () => recheckSamsung({ db: client, samsung: deps.samsung, now: start, max: limits.samsung, stop, ended }));
   // After every deletion (the privacy text promises them), with a deadline of its own.
   const stats = await aggregateDays(client, start, () => deps.now() - start >= limits.statsMs);
   const stored = await storedNow(client);

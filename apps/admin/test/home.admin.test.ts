@@ -114,11 +114,15 @@ async function seed(): Promise<void> {
   await owner.household.createMany({ data: HOUSEHOLDS.map((id) => ({ id, authHash: 'auth', createdAt: BEFORE })) });
   await owner.voucher.create({ data: { codeHash: VOUCHER, kind: 'one', maxUses: 1, uses: 1, createdAt: BEFORE } });
   let receipt = 0;
-  const licence = async (data: { readonly kind: string; readonly store: string; readonly createdAt: Date; readonly tvIdHash?: string; readonly householdId?: string; readonly refundedAt?: Date; readonly voucherHash?: string }): Promise<string> =>
-    (await owner.licence.create({ data: { ...data, receiptHash: key(`hl${(receipt += 1)}`, 'x') }, select: { id: true } })).id.toString();
+  const licence = async (data: { readonly kind: string; readonly store: string; readonly createdAt: Date; readonly tvIdHash?: string; readonly householdId?: string; readonly refundedAt?: Date; readonly voucherHash?: string; readonly receiptHash?: string }): Promise<string> =>
+    (await owner.licence.create({ data: { receiptHash: key(`hl${(receipt += 1)}`, 'x'), ...data }, select: { id: true } })).id.toString();
   ids = {
-    // Sales: Samsung's at 00:01 today (refunded on the desk this morning), Paymentwall's at 23:59 yesterday; a voucher's is no sale.
-    samsung: await licence({ kind: 'one', store: 'samsung', createdAt: TODAY_EARLY, tvIdHash: TV_T, refundedAt: utc(14, 8, 0) }),
+    // Sales: Samsung's at 00:01 today (first refused, then applied, and refunded on the desk this morning), Paymentwall's at 23:59 yesterday; a voucher's is no sale.
+    samsung: await licence({ kind: 'one', store: 'samsung', createdAt: TODAY_EARLY, tvIdHash: TV_T, refundedAt: utc(14, 8, 0), receiptHash: REFS[1]! }),
+    samsungBefore: await licence({ kind: 'home', store: 'samsung', createdAt: BEFORE, tvIdHash: TV_B, refundedAt: BEFORE }),
+    samsungKept: await licence({ kind: 'one', store: 'samsung', createdAt: BEFORE, tvIdHash: TV_T }),
+    // Cancelled at Samsung: the daily job ended it and kept its issue (step 98c3).
+    ended: await licence({ kind: 'one', store: 'samsung', createdAt: BEFORE, tvIdHash: TV_T, refundedAt: BEFORE, receiptHash: REFS[3]! }),
     paymentwall: await licence({ kind: 'one', store: 'paymentwall', createdAt: YESTERDAY_LATE, tvIdHash: TV_Y }),
     voucher: await licence({ kind: 'one', store: 'voucher', createdAt: TODAY_EARLY, tvIdHash: TV_B, voucherHash: VOUCHER }),
     // Upgrades: alone (a household's, a TV's own, one beside a refunded One) and not (beside a One).
@@ -255,8 +259,9 @@ describe('the red list', () => {
     expect(red(facts, 'red-paid-twice')).toStrictEqual([{ kind: 'red-paid-twice', subject: ids.twice, at: issueAt, link: null, note: `paymentwall ${REFS[0]!.slice(0, 8)}` }]);
     expect(red(facts, 'red-blocked')).toStrictEqual([{ kind: 'red-blocked', subject: ids.blocked, at: issueAt, link: `/household/${H_WITH}`, note: `samsung ${REFS[1]!.slice(0, 8)}` }]);
     expect(red(facts, 'red-under-floor')).toStrictEqual([{ kind: 'red-under-floor', subject: ids.floor, at: issueAt, link: `/tv/${TV_Y}`, note: `paymentwall ${REFS[2]!.slice(0, 8)}` }]);
-    expect(red(facts, 'red-samsung-cancelled')).toStrictEqual([{ kind: 'red-samsung-cancelled', subject: ids.cancelled, at: issueAt, link: `/tv/${TV_T}`, note: `samsung ${REFS[3]!.slice(0, 8)}` }]);
-    expect(red(facts, 'red-samsung-refund')).toStrictEqual([{ kind: 'red-samsung-refund', subject: ids.samsung, at: utc(14, 8, 0).getTime(), link: `/tv/${TV_T}`, note: 'one' }]);
+    // A sale Samsung cancelled ended by itself (step 98c3): neither its issue nor its licence is listed.
+    expect(Object.keys(facts.red)).toStrictEqual(['red-code-mail', 'red-paid-twice', 'red-samsung-refund', 'red-upgrade-alone', 'red-blocked', 'red-under-floor']);
+    expect(red(facts, 'red-samsung-refund')).toStrictEqual([{ kind: 'red-samsung-refund', subject: ids.samsung, at: utc(14, 8, 0).getTime(), link: `/tv/${TV_T}`, note: 'one' }, { kind: 'red-samsung-refund', subject: ids.samsungBefore, at: BEFORE.getTime(), link: `/tv/${TV_B}`, note: 'home' }]);
     // Newest first: the TV's own, then the household beside a refunded One, then the household's.
     expect(red(facts, 'red-upgrade-alone').map((item) => [item.subject, item.link])).toStrictEqual([
       [ids.tvAlone, `/tv/${TV_ALONE}`],

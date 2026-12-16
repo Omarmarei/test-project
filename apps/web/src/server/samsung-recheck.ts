@@ -2,14 +2,14 @@
  * The daily job's re-read of Samsung's invoices (RELAY step 94f6c; admin review line 14, leg 530).
  * Samsung tells nobody when it cancels (refunds) a sale, so each run reads again, through
  * `SamsungCheckout`, the household lists that hold the Samsung licences bought in the last
- * `SAMSUNG_RECHECK_MS`, and keeps each cancelled one as a `PaymentIssue` of kind
- * `samsung_cancelled`: the admin panel's home lists it to refund (step 94f3). Nothing else
- * changes: the licence stays until the panel refunds it.
+ * `SAMSUNG_RECHECK_MS`, and ends each cancelled one's licence, as a refund at Paymentwall does
+ * (step 98c3: Omar, 2026-12-16). In the same statement its payment is kept as a `PaymentIssue` of
+ * kind `samsung_cancelled`: the household's page shows it, the panel's home doesn't ask to cancel it
+ * at Samsung, and a licence given back afterwards (runbook web.md) isn't ended again.
  *
- * - **What it reads:** at most `max` licences a run, still unrefunded, with no issue kept for their
- *   payment yet (one issue a payment: `PaymentIssue`'s unique key), in an order that changes each
- *   Cairo day, so that past `max` licences every one is still read on some days. Their household's
- *   list is read once for all of them (`allInvoices`, every page), in the store country they were
+ * - **What it reads:** at most `max` licences a run, still unrefunded, not found cancelled before,
+ *   in an order that changes each Cairo day, so that past `max` licences every one is still read on
+ *   some days. Their household's list is read once for all of them (`allInvoices`, every page), in the store country they were
  *   bought in (`Licence.country`, Samsung's since step 98c2; an older row without one takes the
  *   country its TV last said, `Trial.storeCountry`). The licence keeps the invoice id's hash only,
  *   matched against each invoice's.
@@ -17,8 +17,8 @@
  *   counted as missing. No list is read after `stop()` says the run is out of time
  *   (counted as left), and with no licence to read Samsung isn't asked at all, not even for its
  *   setup.
- * - **A failure** (Samsung's, or its setup's) ends the re-read: the issues already kept stay, and
- *   the next run reads the rest.
+ * - **A failure** (Samsung's, or its setup's) ends the re-read: the licences already ended stay so
+ *   and are told (`ended`), and the next run reads the rest.
  */
 import type { PrismaClient } from '../generated/prisma/client';
 import { cairoDay } from './cairo-day';
@@ -28,14 +28,14 @@ import { storeRefHash } from './stores/products';
 /** How far back the licences are read again: 120 days, as long as a card payment can be disputed (step 98c2). */
 export const SAMSUNG_RECHECK_MS = 120 * 86_400_000;
 
-/** The issue's kind (the panel's `red-samsung-cancelled`). */
+/** The kind of the `PaymentIssue` kept for a sale Samsung cancelled. */
 export const SAMSUNG_CANCELLED = 'samsung_cancelled';
 
 /** What a run's re-read did (a type, not an interface: `JobRun.counts` takes it as JSON). */
 export type SamsungRecheck = {
   /** Licences whose invoice was read in their household's list. */
   readonly read: number;
-  /** Of those, the cancelled ones newly kept as issues. */
+  /** Of those, the cancelled ones whose licence this run ended. */
   readonly cancelled: number;
   /** Licences not read: no store country is known, or the list doesn't hold their invoice. */
   readonly missing: number;
@@ -52,31 +52,52 @@ export interface SamsungRecheckDeps {
   readonly max: number;
   /** True once no other list may be read. */
   readonly stop: () => boolean;
+  /** Told how many licences the run ended, when it ended any: also by a run a failure cuts short. */
+  readonly ended: (count: number) => Promise<void>;
 }
 
 interface Bought {
   readonly householdId: string;
   readonly receiptHash: string;
-  readonly tvIdHash: string | null;
   readonly country: string | null;
 }
 
-/** The push when a run keeps new cancellations: kinds and counts only. */
+/** The push when a run ends licences: kinds and counts only. */
 export function cancelledText(count: number): string {
-  return `Lablo payment issue: ${count} Samsung ${count === 1 ? 'sale' : 'sales'} cancelled at Samsung. Refund ${count === 1 ? 'it' : 'them'} from the panel's home.`;
+  return count === 1 ? 'Lablo: 1 sale refunded at Samsung. Its licence has ended.' : `Lablo: ${count} sales refunded at Samsung. Their licences have ended.`;
 }
 
-/** Reads the licences' invoices again and keeps the cancelled ones (see above). */
+/**
+ * Ends the licence of a payment Samsung cancelled, and keeps the payment as `samsung_cancelled`, in
+ * one statement. An issue kept for the payment before (a purchase first refused, then applied)
+ * becomes this one. Answers how many licences it ended: 0 for one refunded or erased since it was
+ * read, with nothing kept.
+ */
+async function endCancelled(client: PrismaClient, receiptHash: string, now: number): Promise<number> {
+  const at = new Date(now);
+  return client.$executeRaw`
+    WITH ended AS (
+      UPDATE "Licence" SET "refundedAt" = ${at}::timestamp(3)
+      WHERE "store" = 'samsung' AND "receiptHash" = ${receiptHash} AND "refundedAt" IS NULL
+      RETURNING "receiptHash", "householdId", "coveredTvIdHash"
+    )
+    INSERT INTO "PaymentIssue" ("kind", "store", "refHash", "householdId", "tvIdHash", "at")
+    SELECT ${SAMSUNG_CANCELLED}, 'samsung', "receiptHash", "householdId", "coveredTvIdHash", ${at}::timestamp(3) FROM ended
+    ON CONFLICT ("store", "refHash") DO UPDATE SET
+      "kind" = EXCLUDED."kind", "householdId" = EXCLUDED."householdId", "tvIdHash" = EXCLUDED."tvIdHash", "at" = EXCLUDED."at"`;
+}
+
+/** Reads the licences' invoices again and ends the cancelled ones' licences (see above). */
 export async function recheckSamsung(deps: SamsungRecheckDeps): Promise<SamsungRecheck> {
   const { db: client, now } = deps;
   const since = new Date(now - SAMSUNG_RECHECK_MS);
   const rows = await client.$queryRaw<Bought[]>`
-    SELECT l."householdId" AS "householdId", l."receiptHash" AS "receiptHash", l."coveredTvIdHash" AS "tvIdHash", COALESCE(l."country", t."storeCountry") AS "country"
+    SELECT l."householdId" AS "householdId", l."receiptHash" AS "receiptHash", COALESCE(l."country", t."storeCountry") AS "country"
     FROM "Licence" AS l
     LEFT JOIN "Trial" AS t ON t."tvIdHash" = l."coveredTvIdHash"
     WHERE l."store" = 'samsung' AND l."refundedAt" IS NULL AND l."householdId" IS NOT NULL
       AND l."createdAt" >= ${since}::timestamp(3)
-      AND NOT EXISTS (SELECT 1 FROM "PaymentIssue" AS i WHERE i."store" = 'samsung' AND i."refHash" = l."receiptHash")
+      AND NOT EXISTS (SELECT 1 FROM "PaymentIssue" AS i WHERE i."kind" = ${SAMSUNG_CANCELLED} AND i."store" = 'samsung' AND i."refHash" = l."receiptHash")
     ORDER BY md5(l."id"::text || ${cairoDay(now)}), l."id"
     LIMIT ${deps.max}`;
   let read = 0;
@@ -97,27 +118,26 @@ export async function recheckSamsung(deps: SamsungRecheckDeps): Promise<SamsungR
   }
   if (lists.size === 0) return { read, cancelled, missing, left };
   const samsung = deps.samsung();
-  for (const list of lists.values()) {
-    if (deps.stop()) {
-      left += list.rows.length;
-      continue;
-    }
-    const invoices = await samsung.allInvoices(list.householdId, list.country);
-    const byHash = new Map(invoices.map((invoice) => [storeRefHash(invoice.invoiceId), invoice]));
-    for (const row of list.rows) {
-      const invoice = byHash.get(row.receiptHash);
-      if (invoice === undefined) {
-        missing += 1;
+  try {
+    for (const list of lists.values()) {
+      if (deps.stop()) {
+        left += list.rows.length;
         continue;
       }
-      read += 1;
-      if (!invoice.cancelled) continue;
-      const made = await client.paymentIssue.createMany({
-        data: [{ kind: SAMSUNG_CANCELLED, store: 'samsung', refHash: row.receiptHash, householdId: row.householdId, tvIdHash: row.tvIdHash, at: new Date(now) }],
-        skipDuplicates: true,
-      });
-      cancelled += made.count;
+      const invoices = await samsung.allInvoices(list.householdId, list.country);
+      const byHash = new Map(invoices.map((invoice) => [storeRefHash(invoice.invoiceId), invoice]));
+      for (const row of list.rows) {
+        const invoice = byHash.get(row.receiptHash);
+        if (invoice === undefined) {
+          missing += 1;
+          continue;
+        }
+        read += 1;
+        if (invoice.cancelled) cancelled += await endCancelled(client, row.receiptHash, now);
+      }
     }
+  } finally {
+    if (cancelled > 0) await deps.ended(cancelled);
   }
   return { read, cancelled, missing, left };
 }

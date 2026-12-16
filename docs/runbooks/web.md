@@ -1760,27 +1760,40 @@ their 50 s, `DAILY_LIMITS.statsMs`), through the same topic:
   the state, and the run still ends well; the next run tries again.
 - **Tests:** unit `daily-pushes.test.ts`; Postgres `daily-pushes.web.test.ts`.
 
-### Samsung's cancellations (step 94f6c)
+### Samsung's cancellations (steps 94f6c and 98c3)
 
 Samsung tells nobody when it cancels (refunds) a sale, so the daily job reads the invoices again
 (`apps/web/src/server/samsung-recheck.ts`), after the sweeps and before the daily totals:
 
-- **Which:** the Samsung licences bought in the last 120 days, not refunded, with no `PaymentIssue`
-  for their payment yet; at most 200 a run (`DAILY_LIMITS.samsung`), in an order that changes each
+- **Which:** the Samsung licences bought in the last 120 days, not refunded, and not found cancelled
+  before; at most 200 a run (`DAILY_LIMITS.samsung`), in an order that changes each
   Cairo day, so past 200 every one is still read on some days. Each household's list is read once
   for all its licences (`allInvoices`: every page, `POST /openapi/invoice/list`), in the store
   country it was bought in (`Licence.country`, step 98c2; a licence without one takes the country
   its TV last sent, `Trial.storeCountry`). The licence keeps only the invoice id's hash, so one
   with neither country, or an invoice the list doesn't hold, counts as `missing` in the run's counts (`samsung: {read, cancelled, missing, left}`).
-- **A cancelled one** becomes a `PaymentIssue` of kind `samsung_cancelled` (store `samsung`, the
-  household and the TV that paid): the panel's home lists it under "Sales Samsung cancelled", to
-  refund there. The licence itself stays until that refund. A run that keeps any pushes one line:
-  "Lablo payment issue: 2 Samsung sales cancelled at Samsung. Refund them from the panel's home."
-  (counted apart from the 50 event pushes a day: one a run at most).
+- **A cancelled one ends its licence** (Omar, 2026-12-16), as a refund at LG or the website does:
+  `refundedAt` is set, and the TV locks at its next check. In the same statement the payment is kept
+  as a `PaymentIssue` of kind `samsung_cancelled` (store `samsung`, the household and the TV that
+  paid), which the household's and the TV's pages show. Nothing is left to press: the panel's home
+  doesn't list it. A run that ends any pushes one line: "Lablo: 2 sales refunded at Samsung. Their
+  licences have ended." (counted apart from the 50 event pushes a day: one a run at most; a run a
+  failure cuts short says what it ended first).
+- **Samsung marked a sale by mistake:** make one code of the same product in the panel (`/batches`,
+  one code, one use; a Home code for a refunded upgrade) and send it to the buyer, who redeems it on
+  their TV. For many at once, give the licences back with SQL, which needs Omar's word (show him the
+  count first). The job never ends a licence again once its payment has a `samsung_cancelled` issue:
+
+  ```sql
+  UPDATE "Licence" AS l SET "refundedAt" = NULL
+  FROM "PaymentIssue" AS i
+  WHERE i."kind" = 'samsung_cancelled' AND i."store" = 'samsung' AND i."at" >= '<the run, UTC>'
+    AND l."store" = 'samsung' AND l."receiptHash" = i."refHash" AND l."refundedAt" = i."at";
+  ```
 - **Limits:** no list is read past `budgetMs` (40 s; the rest count as `left`). Any failure
   (Samsung's answer, its timeout, Samsung's env unset while a licence waits) ends only the re-read:
-  "daily: the Samsung sweep failed (SAMSUNG_HTTP_500)", `samsung: null` in the counts, the issues
-  already kept stay and the next run reads the rest. With no licence to read Samsung is not asked.
+  "daily: the Samsung sweep failed (SAMSUNG_HTTP_500)", `samsung: null` in the counts, the licences
+  already ended stay so and the next run reads the rest. With no licence to read Samsung is not asked.
 - **Tests:** unit `samsung-dpi.test.ts` ("gives every invoice of every page"); Postgres
   `samsung-recheck.web.test.ts` (Samsung faked at its exact list address, any other request
   counted) and "Samsung's cancellations" in `daily.web.test.ts`.

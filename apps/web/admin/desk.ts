@@ -275,7 +275,7 @@ export interface DeskTvChecks {
 const TV_CHECK_FIELDS = { blockedAt: true, lastCheckAt: true, lastAppVersion: true, country: true, storeCountry: true, vpnSeenAt: true } as const;
 const NO_CHECKS: DeskTvChecks = { blockedAt: null, lastCheckAt: null, lastAppVersion: null, country: null, storeCountry: null, vpnSeenAt: null };
 
-/** A payment refused by a block or a freeze (step 94c3a): paid at its store, no licence written. */
+/** A payment refused (step 94c3a: paid at its store, no licence written), or cancelled at Samsung (step 98c3). */
 export interface DeskPaymentIssue {
   readonly id: bigint;
   readonly kind: string;
@@ -325,7 +325,7 @@ export interface DeskHousehold {
   /** Frozen (step 94c3a): every TV seated in it answers blocked. */
   readonly frozenAt: Date | null;
   readonly tvs: readonly DeskTv[];
-  /** Its payments and its TVs' own refused by a block or a freeze, oldest first (`paymentIssuesOf`). */
+  /** Its payments' issues and its TVs' own, oldest first (`paymentIssuesOf`). */
   readonly paymentIssues: readonly DeskPaymentIssue[];
   /** The household's licences and its TVs' own, oldest first. */
   readonly licences: readonly DeskLicence[];
