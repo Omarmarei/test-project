@@ -2,6 +2,7 @@ import { relayDoorName, toBase64Url } from '@lablo/crypto';
 import { RELAY_CLOSE, relayDoorNoticeSchema } from '@lablo/protocol/relay';
 import { describe, expect, it } from 'vitest';
 import { CLOSING, FakeSocket, FakeState, fakePair } from './fakes';
+import { LATE_FRAMES } from './closed';
 import { DoorCore, doorFetch, knockRequest, readDoorSit, readKnockDoor } from './door';
 import { DOOR_KNOCKERS, DOOR_KNOCKS, KNOCKER_KNOCKS } from './limits';
 
@@ -28,9 +29,9 @@ class TestDoor {
   readonly state = new FakeState();
   readonly core = new DoorCore(this.state, () => this.now);
 
-  sit(url: URL = sitUrl()): FakeSocket {
+  sit(): FakeSocket {
     const ws = new FakeSocket();
-    this.core.sit(ws, readDoorSit(url));
+    this.core.sit(ws);
     return ws;
   }
 
@@ -82,15 +83,6 @@ describe('a TV at its door (step 79b1)', () => {
     expect(d.state.getWebSockets('tv')).toEqual([tv]);
   });
 
-  it("closes a sit that doesn't read with 4400, and seats nothing", () => {
-    const d = new TestDoor();
-    const wrong = d.sit(sitUrl(DOOR, OTHER_KEY));
-    expect(wrong.closedWith).toBe(RELAY_CLOSE.badRequest);
-    expect(wrong.sent).toEqual([]);
-    expect(d.state.getWebSockets()).toEqual([]);
-    expect(d.core.knock(ROOM, ME)).toBe(404);
-  });
-
   it('replaces the socket before with 4001 when the owner sits again, and passes knocks to the new one only', () => {
     const d = new TestDoor();
     const first = d.sit();
@@ -116,6 +108,24 @@ describe('a TV at its door (step 79b1)', () => {
       expect(d.core.knock(ROOM, ME)).toBe(404);
       expect(tv.notices()).toEqual([{ t: 'door' }]);
     }
+  });
+
+  it('cuts off a socket it has closed that goes on sending: at its hundredth, or its first after the door slept (step 98d4)', () => {
+    const d = new TestDoor();
+    const tv = d.sit();
+    d.core.message(tv, 'hello');
+    for (let i = 0; i < LATE_FRAMES - 1; i++) d.core.message(tv, new ArrayBuffer(40));
+    expect([tv.closes.length, d.state.aborts]).toEqual([1, []]);
+    d.core.message(tv, 'again');
+    expect(d.state.aborts).toHaveLength(1);
+
+    const slept = new TestDoor();
+    const first = slept.sit();
+    const second = slept.sit();
+    const woken = new DoorCore(slept.state, () => slept.now);
+    woken.message(first, 'hello');
+    expect(slept.state.aborts).toHaveLength(1);
+    expect(second.closes).toEqual([]);
   });
 
   it("answers a socket's close with its own (local workerd ends the connection then), and is empty after", () => {
@@ -212,7 +222,7 @@ describe('a knock (step 79b1)', () => {
     expect(woken.knock(ROOM, who(9))).toBe(429);
     // And when the TV sits again at the door that woke for it.
     const again = new DoorCore(d.state, () => d.now);
-    again.sit(new FakeSocket(), readDoorSit(sitUrl()));
+    again.sit(new FakeSocket());
     const last = new DoorCore(d.state, () => d.now);
     expect(last.knock(ROOM, who(10))).toBe(429);
     d.now += 20_000;
@@ -275,8 +285,9 @@ describe("the door's requests (step 79b1)", () => {
     expect(response.headers.get('x-fake-socket')).toBe(String(made[0]!.id));
     expect(made[0]!.notices()).toEqual([{ t: 'door' }]);
     const wrong = await doorFetch(d.core, new Request(sitUrl(DOOR, OTHER_KEY).href, { headers: { Upgrade: 'websocket' } }), fakePair(made));
-    expect(wrong.headers.get('x-fake-socket')).toBe(String(made[1]!.id));
-    expect(made[1]!.closedWith).toBe(RELAY_CLOSE.badRequest);
+    // Refused with a status and no socket: the worker makes the one that carries the code (step 98d4).
+    expect([wrong.status, await wrong.text()]).toEqual([400, '']);
+    expect(made).toHaveLength(1);
     expect(made[0]!.closedWith).toBeNull();
   });
 });

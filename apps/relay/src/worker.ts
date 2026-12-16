@@ -54,7 +54,7 @@ export class Room implements DurableObject {
   constructor(ctx: DurableObjectState, env: Env) {
     this.core = new RoomCore(ctx, () => Date.now(), roomTimes(env), {
       spend: async (claim, units) => {
-        const { status } = await addressObject(env, claim.address).fetch(spendRequest(units));
+        const { status } = await addressObject(env, claim.address).fetch(spendRequest(claim.ticket, units));
         if (status !== 204 && status !== 409) throw new Error(`the address object answered ${status}`);
         return status === 204;
       },

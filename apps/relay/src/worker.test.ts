@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { AddressClaim } from './cap';
 import { FakeSocket, FakeState } from './fakes';
 import { OPEN_PATH } from './join';
-import { USE_REPORT, USE_SLICE, USE_SLICE_MS } from './use';
+import { USE_FRAMES, USE_REPORT } from './use';
 import type { Env } from './worker';
 import { Door, Room } from './worker';
 
@@ -70,41 +70,40 @@ describe("a room's way to its address's object (step 98d3)", () => {
     expect((await made.fetch(new Request(`https://room${OPEN_PATH}`, { method: 'POST', body: JSON.stringify(CLAIM) }))).status).toBe(200);
     const tv = new FakeSocket();
     state.acceptWebSocket(tv, ['tv']);
-    let slices = 0;
-    /** A frame of the TV in each of the next `times` slices of 10 s. */
-    async function awake(times: number): Promise<void> {
-      for (let i = 0; i < times; i++) {
-        vi.setSystemTime(T0 + ++slices * USE_SLICE_MS);
-        await made.webSocketMessage(tv as unknown as WebSocket, new Uint8Array(40).buffer);
+    let seconds = 0;
+    /** `units` units of the TV's frames: 20 in each of the next seconds. */
+    async function use(units: number): Promise<void> {
+      for (let i = 0; i < units; i++) {
+        vi.setSystemTime(T0 + ++seconds * 1000);
+        for (let f = 0; f < USE_FRAMES; f++) await made.webSocketMessage(tv as unknown as WebSocket, new Uint8Array(40).buffer);
       }
     }
-    return { made, tv, asked, awake };
+    return { made, tv, asked, use };
   }
 
   it("tells the object named by its claim what it used, and gives the rest back with its place's ticket", async () => {
     const r = await room(204);
-    await r.awake(USE_REPORT / USE_SLICE);
-    expect(r.asked).toEqual([[CLAIM.address, 'POST', '/spend', { units: USE_REPORT }]]);
-    await r.awake(3);
+    await r.use(USE_REPORT);
+    expect(r.asked).toEqual([[CLAIM.address, 'POST', '/spend', { ticket: CLAIM.ticket, units: USE_REPORT }]]);
+    await r.use(30);
     vi.setSystemTime(T0 + RELAY_ROOM_TTL_MS);
     await r.made.alarm();
-    expect(r.asked.slice(1)).toEqual([[CLAIM.address, 'POST', '/release', { ticket: CLAIM.ticket, units: 3 * USE_SLICE }]]);
+    expect(r.asked.slice(1)).toEqual([[CLAIM.address, 'POST', '/release', { ticket: CLAIM.ticket, units: 30 }]]);
   });
 
   it("ends at the object's 409: the day is used up", async () => {
     const r = await room(409);
-    await r.awake(USE_REPORT / USE_SLICE);
+    await r.use(USE_REPORT);
     expect(r.tv.closedWith).toBe(RELAY_CLOSE.ended);
     expect(r.asked).toHaveLength(2);
   });
 
   it('goes on at any other answer, and tells it again with the next hundred', async () => {
     const r = await room(500);
-    await r.awake(19);
+    await r.use(2 * USE_REPORT - 1);
     expect(r.asked).toHaveLength(1);
-    await r.awake(1);
-    // The 20th frame is a unit of its own.
-    expect(r.asked[1]).toEqual([CLAIM.address, 'POST', '/spend', { units: 2 * USE_REPORT + 1 }]);
+    await r.use(1);
+    expect(r.asked[1]).toEqual([CLAIM.address, 'POST', '/spend', { ticket: CLAIM.ticket, units: 2 * USE_REPORT }]);
     expect(r.tv.closedWith).toBeNull();
   });
 });
