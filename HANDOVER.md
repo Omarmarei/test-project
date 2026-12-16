@@ -1,25 +1,27 @@
-# Lablo IPTV: relay leg 668 opening prompt (leg 667, 2026-12-16)
+# Lablo IPTV: relay leg 669 opening prompt (leg 668, 2026-12-16)
 Worktree `D:/Claude Code PlayGround/IPTV-relay-20261101-214120`, branch `relay/iptv-20261101-214120`.
 
 ## State
-- **PR #76 (99a and 99b) is open and armed** at `a61b3a24` with 20 checks (every CI job runs). The watcher merges it on green and makes the repo private. It is public until then.
-- 99a is finished on the branch; its box is not ticked yet. The tree is clean. The commits after `a61b3a24` (this handover, the log row) are local only: **push nothing until the PR is merged.** No migration, no server change.
-- Green before the PR: lint, typecheck, 23,721 unit tests, `build:tv`, `verify:engines --self-test` (46 runs, 33 seeded failures caught), 62 e2e tests in the eight named specs, 52 mutants killed.
+- **PR #76 (99a and 99b) is open and armed** at `a61b3a24` with 20 checks. At 11:56 Cairo: 8 passed, 11 running, none failed. The watcher merges it on green and makes the repo private. It is public until then.
+- The tree is clean. The commits after `a61b3a24` are docs and local only: **push nothing until the PR is merged.** No migration, no server change.
+- Leg 668 (docs only): `docs/runbooks/tv-session.md` (the open TV checks in one order, 99c first), the finished parents 68, 82, 83, 94, 94a and 95 ticked, a fresh signed Samsung package in `dist/packages/Lablo.wgt` from the PR's code, and the question about the TVs in `omar-checklist.md` §2.
 
 ## Next, in order
-1. **The PR's notice.**
-   - Merged: merge `origin/main` into the branch. The live check is small, because nothing on lablo.net changes: the watcher's health answer, and the repo private again (`gh repo view Omarmarei/test-project --json visibility`). Tick 99a in `RELAY.md` (grep `99a. \*\*A content policy`); 99 stays open for 99c. Tick the finished parents 68, 82, 83 and 95 too: every part of theirs is done (checked in leg 667). Log it, commit, push.
-   - Failed: the likeliest is the job `engines` (each walk now fails on a refusal; look for `content policy:` in its log) or `e2e/content-policy.spec.ts` by timing.
-2. **Then nothing is left that needs neither Omar nor a TV** (every open step was read in leg 667). End the leg as needs-you with:
-   - the report, `Lablo-docs/security/report-2026-12.md` (Vercel's firewall steps first, about 3 minutes);
-   - its two questions, below;
-   - whether the TV checks may start (the LG, the Samsung, or both on). **99c is first among them, before any store package:** a wrong policy is a black screen. Then 41, 42, 66g, 67e, 69g, 78j, 79f, 80i, 81h, 96g5. "Only when Omar says a TV is on."
+1. **The PR's notice** (`RELAY pr --run iptv-20261101-214120` shows the state).
+   - Merged: merge `origin/main` into the branch. The live check is small, because nothing on lablo.net changes: the watcher's health answer, and the repo private again (`gh repo view Omarmarei/test-project --json visibility`). Tick 99a in `RELAY.md` (line 1438); 99 stays open for 99c. Log it, commit, push.
+   - Failed: the likeliest is `engines` (look for `content policy:` in its log) or `e2e/content-policy.spec.ts` by timing.
+   - Still pending: there is no other work to fill the time with, so don't look for some.
+2. **End the leg as needs-you.** Nothing is left that needs neither Omar nor a TV (checked in legs 667 and 668). Give him, in this order:
+   1. "May the relay use your TVs again?" (a) yes: "LG is on", "Samsung is on" or "both are on" (recommended); (b) not yet.
+   2. The report's two questions, below.
+   3. Vercel's firewall steps, about 3 minutes: part 1 of `Lablo-docs/security/report-2026-12.md`.
+3. **When he says a TV is on:** a fresh leg reads `docs/runbooks/tv-session.md` and starts with 99c.
 
 **RELAY.md, this file, commits, PR titles, test names and docs say nothing about what the audit found:** say what the code now does.
 
 ## For Omar
 - **The security audit is finished and everything it fixed is live on lablo.net** (the TV's part goes with the next TV package). Its report: `Lablo-docs/security/report-2026-12.md`, one page. It starts with Vercel's firewall steps, then Cloudflare's.
-- **Two questions in it** (also `omar-checklist.md` §2, first entry); nothing waits on them:
+- **Two questions in it** (also `omar-checklist.md` §2); nothing waits on them:
   1. Cloudflare Workers Paid, US$5 a month: (a) before the beta, with Neon (recommended), (b) at the first sale.
   2. Should the TV ask "Did your own TV show this code?" when a backup code is typed: (a) no, keep the warning (recommended), (b) yes.
 - **Before the beta:** remind him of Neon Launch (he said yes).
