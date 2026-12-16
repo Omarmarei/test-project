@@ -348,15 +348,18 @@ describe('POST /v1/telemetry', () => {
 describe('the trim', () => {
   const HOUR = 3_600_000;
 
-  /** The bytes the trim counts for the hours from `from` on (by hour as it does: a row's size differs by a few bytes in another shape of query). */
-  async function heldFrom(from: number): Promise<number> {
+  /**
+   * The bytes the trim counts for the newest `hours` hours. The query is the trim's own, word for word:
+   * Postgres gives a row 3 bytes fewer when its plan sorts the rows than when it hashes them, and a
+   * query of another shape may get the other plan.
+   */
+  async function heldIn(hours: number): Promise<number> {
     const got = await raw.query<{ bytes: string }>(
-      `SELECT sum(h.bytes)::bigint AS bytes FROM (
-         SELECT date_trunc('hour', e."receivedAt") AS hour, sum(pg_column_size(e.*) + $2::int) AS bytes FROM "TelemetryEvent" AS e GROUP BY 1
-       ) AS h WHERE h.hour >= $1::timestamp(3)`,
-      [new Date(from).toISOString(), TELEMETRY_ROW_BYTES],
+      `SELECT date_trunc('hour', e."receivedAt") + interval '1 hour' AS "end", sum(pg_column_size(e.*) + $1::int)::bigint AS "bytes"
+       FROM "TelemetryEvent" AS e GROUP BY 1 ORDER BY 1 DESC`,
+      [TELEMETRY_ROW_BYTES],
     );
-    return Number(got.rows[0]!.bytes);
+    return got.rows.slice(0, hours).reduce((sum, row) => sum + Number(row.bytes), 0);
   }
   const left = async (): Promise<[number, number][]> => {
     const got = await client.telemetryEvent.groupBy({ by: ['receivedAt'], _count: true, orderBy: { receivedAt: 'asc' } });
@@ -369,7 +372,7 @@ describe('the trim', () => {
     await seed(50, T0 + HOUR);
     expect(await trimTelemetry(deps())).toBe(0);
     // The size on disk is over it, what the rows hold is not.
-    expect(await trimTelemetry(deps(), await heldFrom(T0))).toBe(0);
+    expect(await trimTelemetry(deps(), await heldIn(2))).toBe(0);
     expect(await client.telemetryEvent.count()).toBe(100);
   });
 
@@ -379,10 +382,10 @@ describe('the trim', () => {
     await seed(20, T0 + HOUR);
     await seed(20, T0 + 2 * HOUR);
     // Room for the two newest hours exactly: the oldest goes, both of its moments.
-    expect(await trimTelemetry(deps(), await heldFrom(T0 + HOUR))).toBe(20);
+    expect(await trimTelemetry(deps(), await heldIn(2))).toBe(20);
     expect(await left()).toStrictEqual([[HOUR, 20], [2 * HOUR, 20]]);
     // A byte less than both need: the older of them goes whole.
-    expect(await trimTelemetry(deps(), (await heldFrom(T0 + HOUR)) - 1)).toBe(20);
+    expect(await trimTelemetry(deps(), (await heldIn(2)) - 1)).toBe(20);
     expect(await left()).toStrictEqual([[2 * HOUR, 20]]);
   });
 
@@ -390,9 +393,9 @@ describe('the trim', () => {
     await seed(10, T0);
     await seed(10, T0 + 1);
     await seed(10, T0 + HOUR);
-    expect(await trimTelemetry(deps(), await heldFrom(T0 + HOUR), 13)).toBe(13);
+    expect(await trimTelemetry(deps(), await heldIn(1), 13)).toBe(13);
     expect(await left()).toStrictEqual([[1, 7], [HOUR, 10]]);
-    expect(await trimTelemetry(deps(), await heldFrom(T0 + HOUR), 13)).toBe(7);
+    expect(await trimTelemetry(deps(), await heldIn(1), 13)).toBe(7);
     expect(await left()).toStrictEqual([[HOUR, 10]]);
   });
 });
