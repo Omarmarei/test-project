@@ -1472,3 +1472,4 @@ Decisions 1 and 2 apply from leg 481 on. Decision 3 applies once 95b is merged.
 | 653 | 2026-12-16 | 98b1 | done: PR #66 merged (`0c1e4e51`), lablo.net's health all up after the deploy | this row's commit |
 | 653 | 2026-12-16 | 98c1 | partial: built and checked, 39 mutants killed, docs written; its PR is open and armed, the merge and the live check are left | this row's commit |
 | 654 | 2026-12-16 | 98c2 | partial: the runs done against the local site, the code and its tests written and green, not committed (`98c2.patch`); mutants, docs and PR are left; one question for Omar. PR #67 was merging at the end | this row's commit |
+| 655 | 2026-12-16 | 98c1, 98c2 | 98c1 done: PR #67 live (health, `/buy/lost`, `/privacy`). 98c2 partial: 58 of 59 mutants killed (one changes nothing), four checks and two e2e tests added, the docs written, PR #68 open and armed; its merge and live check are left | `e1407429`, `dedf0a45` |
