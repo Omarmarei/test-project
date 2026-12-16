@@ -149,6 +149,7 @@ export const ES: Readonly<Record<MessageKey, string>> = {
 
   'restore.title': 'Restaurar con un código de copia de seguridad',
   'restore.body': 'Escriba el código que anotó en {backup}, dentro de {settings}. Tiene {n, number} letras y dígitos.',
+  'restore.own': 'Use solo el código de un televisor suyo. Cualquiera que conozca el código puede abrir lo que se guarde con él, también las fuentes que agregue más adelante.',
   'restore.field': 'Código de copia de seguridad',
   'restore.fieldHint': 'Mayúsculas o minúsculas, con o sin espacios',
   'restore.required': 'Escriba su código de copia de seguridad.',
@@ -635,7 +636,7 @@ export const ES: Readonly<Record<MessageKey, string>> = {
   'backup.turningOff': 'Desactivando…',
   'backup.turningOn': 'Activando y enviando…',
   'backup.codeTitle': 'Su código de copia de seguridad',
-  'backup.codeBody': 'Anótelo o tómele una foto. Si alguna vez se restablecen los datos de la aplicación en este televisor, lo necesitará para recuperar su copia de seguridad.',
+  'backup.codeBody': 'Anótelo o tómele una foto. Si alguna vez se restablecen los datos de la aplicación en este televisor, lo necesitará para recuperar su copia de seguridad. No se lo dé a nadie: abre su copia de seguridad.',
   'backup.heldTitle': 'Hay otra copia de seguridad de este televisor en el servidor',
   'backup.heldBody': 'Se hizo antes de que se restablecieran los datos de la aplicación en este televisor, así que puede contener fuentes y favoritos que ahora no están aquí. Restáurela para usarla en su lugar, o reemplácela con lo que hay ahora en este televisor.',
   'backup.restore': 'Restaurarla',

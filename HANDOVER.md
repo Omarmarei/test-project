@@ -1,24 +1,19 @@
-# Lablo IPTV: relay leg 662 opening prompt (leg 661, 2026-12-16)
+# Lablo IPTV: relay leg 665 opening prompt (leg 664, 2026-12-16)
 Worktree `D:/Claude Code PlayGround/IPTV-relay-20261101-214120`, branch `relay/iptv-20261101-214120`.
 
 ## State
-- **PR #73 (vitest 4) is merged** (`55359793`), the repo is private again, lablo.net's health is all up. **Vercel posted no deploy for that merge** (its check suite stayed `queued`, no commit status after 15 minutes). Production runs `455a073a`'s build; #73 changes nothing that ships.
-- **98d is ticked:** 98d2's last look passed.
-- **98f1 is built, green and pushed to the branch:** `a26a9c83` (code and tests) and `379600fd` (plan), on top of `origin/main`. Checked: lint, typecheck, the unit suite (23,643), `build:tv`. No PR is open.
-- The tree is clean. Lablo-docs is pushed and clean. No migration and no hand-made deploy in this leg.
+- **No PR is open.** The repo is private. The branch is pushed, the tree is clean. Lablo-docs is pushed and clean. No migration.
+- **98f2's code and tests are done** (`5e1d4dea`, `2177720e`, `44a1dd62`, `d4185432`, `f999c8e3`, `30c19149`). Green in leg 664: lint, typecheck, the unit suite (23,703), `build:tv`, every touched e2e spec (TV and web), 46 mutants. Nothing in the code changed after that run.
 
 ## Next, in order
-1. **Look at Vercel first:** `gh api repos/Omarmarei/test-project/commits/55359793/status` (use the full sha) and `.../check-suites`. If it is still `queued`, go on: 98f1's merge deploys both apps. If that merge gets no deploy either, end the leg as needs-you: there is no Vercel login on this PC, so Omar has to look at the project's Deployments page.
-2. **98f1, what is left** (RELAY.md line 1411 on, "Left, in order"):
-   - The mutation list, written before the run: `artifacts/mutate98f1.py` (copy the shape of `artifacts/mutate98e2.py`). The code: `packages/data/src/download-limits.ts`, `gunzip.ts` (`inSteps`), `gunzip-sync.ts`, `sync-run.ts` (`openSlot`, `sealDoc`), `ingest.ts` and `epg-ingest.ts` (grep `limits`), `epg-sources.ts` (`slice`); `packages/core/src/xmltv.ts` (`parseXmlAttributes`, `MAX_ID`, `MAX_TIME`, `MAX_ICON`), `text.ts` (`trimEndOf`), `m3u.ts` (`MAX_PLAYLIST_GUIDES`), `epg-match.ts` (`again`, `MAX_DECLARED`, `MAX_CHANNEL_NAMES`), `epg-guide.ts` (`ownProgramme`), `xtream.ts` (`MAX_CATEGORIES`). Leave out mutants that would loop for ever in `parseXmlAttributes`.
-   - `pnpm bench` on the guide and gzip cases, at `e2db11be` and now: the new reader and the 32 KB steps must not slow a 300 MB guide.
-   - The e2e specs that refresh sources and guides, and `pnpm test:media`.
-   - The docs: architecture.md §1.4 and §1.5, ADR-018 if it names a section's size.
-   - The PR: scan, flip public, create, arm with `--min-checks 20 --private-after --deploy-status --health-url https://lablo.net/v1/health`. A path-filtered run reports skipped jobs too.
-3. **When it is merged:** merge `origin/main`, look at both Vercel deploys and `/v1/health`, change "built, not merged" to "live" for F41 to F44 in the audit file, tick 98f1.
-4. Then 98f2 (`Lablo-docs/security/audit-2026-12.md` lines 139-140, and `map-2026-12/tv.md` doubts 8, 12 and 15), then 98g.
+1. **98f2, the docs:** `RELAY.md`, grep `\[ \] 98f2`, "Left, in order". What the code now does is in the three "Built in" lists there; places to edit:
+   - `docs/adr/ADR-017*` lines 268 to 272 (the backup) and 301 (the door);
+   - `docs/architecture.md`: the PIN in step 38's part, the typed code near line 3161, the helpers near 3814, and the backup's restore in §3.3 B (`restoredDoc`: what a restored document keeps);
+   - the test counts, where the docs give them.
+2. **98f2's PR:** secrets scan, flip public, `gh pr create`, arm with `--min-checks 20` (CLAUDE.md, "Definition of done" item 2). After the merge: the phone page on lablo.net/r answers, `/v1/health` is up; then tick 98f2 and put "merged" in the audit file's F45 to F48.
+3. **98g, the report** (`RELAY.md`, grep `\[ \] 98g`). Its material is `Lablo-docs/security/audit-2026-12.md`; three points for it are in F45's last line and in "Looked at and left (98f2)".
 
-**This file, RELAY.md, commits, PR titles, test names and comments say nothing about what was found:** say what the code now does. Everything else goes into `Lablo-docs/security/audit-2026-12.md`.
+**This file, RELAY.md, commits, PR titles, test names, docs and comments say nothing about what was found:** say what the code now does. Everything else goes into the audit file.
 
 ## For Omar
 - **Nothing new to decide.**
@@ -29,10 +24,12 @@ Worktree `D:/Claude Code PlayGround/IPTV-relay-20261101-214120`, branch `relay/i
 - **If Samsung refunds a sale by mistake:** make one code on `/batches` and send it to the buyer.
 - **Asked in leg 637, unanswered:** keep the full mutation runs for every step, or only for licence, payment, sync, crypto and data code? His rule of 2026-12-03 (keep full) holds until he answers.
 - **For his lawyer** (`omar-checklist.md` §3): the consent texts, four questions, and whether the privacy text should mention the relay's count of an address's use. A TV release is refused until they are answered.
-- **For the native reviewers** (step 46, 84h): 96z's listing copy, the names «مصادر الدليل», "Sources du guide", "Fuentes de la guía", and 98e1's new words on the phone page (`mine.*`, `form.mine`, `sub.sent`).
+- **For the native reviewers** (step 46, 84h): 96z's listing copy, the names «مصادر الدليل», "Sources du guide", "Fuentes de la guía", 98e1's words on the phone page (`mine.*`, `form.mine`, `sub.sent`), and 98f2's (`restore.own`, `backup.codeBody`, `remote.typeOn`, `remote.typePassword`).
+- **Seen on the way, not planned:** on an Arabic TV the backup code's field opens the app's keyboard on its Arabic page, though the code is Latin letters and digits (`startLayout` in `packages/ui/src/focus/keyboard-layouts.ts`). Small; a candidate for the next UI step.
 - His older items: `git show bf94c12b:HANDOVER.md`.
 
-## The riskiest changes in 98f1 (for the PR's three lines)
-- A download now ends by itself: 3 minutes of silence, 20 minutes of waiting in all, 512 MB, 1,000,000 items. A very slow line with a very large guide fails where it once finished.
-- A guide's tags are read by new code instead of a pattern (compared with the pattern on random texts and on every character).
-- A playlist's guides past the 20th are no longer read, and a synced section over 8 MB of JSON is neither opened nor sealed.
+## The riskiest changes in 98f2
+- A restore by a backup code no longer brings the family helpers: their owner links each phone again.
+- Wrong PINs count across a start: a TV closed during the minute's wait still waits when it opens.
+- A restored profile drops source and guide entries that don't read, and the next upload replaces the copy with that list.
+- The query worker is at 148.9 KB of its 150.

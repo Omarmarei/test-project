@@ -7,6 +7,7 @@ import type { ConfigServer } from './config-server';
 import { doc, startConfigServer } from './config-server';
 import { addM3uAndWatch, trackErrors } from './onboard';
 import { RemoteDriver } from './remote-driver';
+import { fromSettingsRow, goSettingsRow, openSettings, toSettingsRow } from './settings-rows';
 
 /**
  * The backup's look-up and upload in the app (RELAY step 32c2), against the stand-in API on the
@@ -16,6 +17,8 @@ import { RemoteDriver } from './remote-driver';
  * - the TV wiped (the `lablo` database deleted from the gallery page, which starts no data
  *   worker), the next start shows "Looking for your backup" (its `GET` held), then "Welcome back"
  *   in the profile's language, then the live screen fills, with no key pressed;
+ * - a copy whose lists hold entries that don't read (step 98f2): the ones that do come back, and
+ *   Settings › Sources and › Guides list them; the next upload sends the lists as they are now;
  * - "Skip" ends the look-up: onboarding, nothing kept;
  * - without `?device=` there is nothing to look for: onboarding at once, no request.
  * Screenshots in English and Arabic go to artifacts/screenshots.
@@ -87,6 +90,35 @@ function storedNames(page: Page): Promise<string[] | null> {
           req.onerror = () => reject(req.error);
         };
       }),
+  );
+}
+
+/** Puts `broken` around the profile's sources and guides, as a copy from elsewhere may hold them. */
+function breakLists(page: Page, broken: unknown[]): Promise<void> {
+  return page.evaluate(
+    (odd) =>
+      new Promise<void>((resolve, reject) => {
+        const open = indexedDB.open('lablo');
+        open.onerror = () => reject(open.error);
+        open.onsuccess = () => {
+          const db = open.result;
+          const tx = db.transaction('profile', 'readwrite');
+          const store = tx.objectStore('profile');
+          const req = store.get('current');
+          req.onsuccess = () => {
+            const record = req.result as { doc: { sources: unknown[]; guides: unknown[] } };
+            record.doc.sources = odd.concat(record.doc.sources, odd);
+            record.doc.guides = odd.concat({ id: 'g9', url: 'http://127.0.0.1:9/guide.xml' }, odd);
+            store.put(record);
+          };
+          tx.oncomplete = () => {
+            db.close();
+            resolve();
+          };
+          tx.onabort = () => reject(tx.error);
+        };
+      }),
+    broken,
   );
 }
 
@@ -165,6 +197,46 @@ for (const [language, tv] of [
     expect(errors.filter((e) => e.indexOf('net::ERR_UNSAFE_PORT') === -1)).toEqual([]);
   });
 }
+
+test('a copy whose lists hold entries that don’t read comes back with the ones that do, listed in Settings (step 98f2)', async ({ page }) => {
+  test.setTimeout(90_000);
+  const errors = trackErrors(page);
+  const remote = new RemoteDriver(page);
+  await withServer(async (server) => {
+    const query = `device=${DEVICE}&api=${server.origin}&locale=en-US`;
+    await addM3uAndWatch(remote, `${server.origin.replace(/^http:\/\//, '')}/list.m3u`, query);
+    await appIdle(page);
+    await breakLists(page, [null, {}, { id: 's8', type: 'm3u', name: 'Odd', url: 5, added: 1 }, { id: 's9', type: 'xtream', name: 'Odd', added: 1 }]);
+    expect(await page.evaluate(() => window.__LABLO_TEST__!.uploadBackup())).toBe('sent');
+
+    await wipe(page);
+    await page.goto(`/?${query}`);
+    await expect(page.getByTestId('backup-start')).toHaveAttribute('data-sources', '1', { timeout: 20_000 });
+    const live = page.getByTestId('live');
+    await expect(live).toHaveAttribute('data-status', 'ready', { timeout: 20_000 });
+    await expect(live).toContainText('Family News');
+
+    await openSettings(remote, 'RIGHT');
+    await toSettingsRow(remote, 'sources');
+    await remote.press('OK');
+    const sources = page.getByTestId('sources');
+    await expect(sources).toHaveAttribute('data-status', 'ready');
+    await expect(sources).toHaveAttribute('data-count', '1');
+    await remote.expectFocus('sources/sources/0');
+    await goSettingsRow(remote, 'BACK', 'sources');
+    await fromSettingsRow(remote, 'sources', 'guides');
+    await remote.press('OK');
+    const guides = page.getByTestId('guides');
+    await expect(guides).toHaveAttribute('data-status', 'ready');
+    await expect(guides).toHaveAttribute('data-count', '1');
+    await expect(page.getByTestId('guide-0-link')).toContainText('127.0.0.1:9/guide.xml');
+
+    await appIdle(page);
+    expect(await page.evaluate(() => window.__LABLO_TEST__!.uploadBackup())).toBe('sent');
+    expect(await page.evaluate(() => window.__LABLO_TEST__!.uploadBackup())).toBe('same');
+  });
+  expect(errors.filter((e) => e.indexOf('net::ERR_UNSAFE_PORT') === -1)).toEqual([]);
+});
 
 test('"Skip" ends the look-up: onboarding, nothing kept', async ({ page }) => {
   const errors = trackErrors(page);

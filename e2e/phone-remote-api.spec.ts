@@ -185,6 +185,26 @@ async function withFront(run: (front: ApiFront) => Promise<void>): Promise<void>
   }
 }
 
+/**
+ * The backup up to date, then `change`, then the app hidden as a TV hides it, where a change still to send goes at once
+ * (else a minute later, backup-schedule.ts): the profile is sent once more, so `change` asked for it (step 98f2).
+ */
+async function backedUpAfter(page: Page, front: ApiFront, change: () => Promise<void>): Promise<void> {
+  const hide = (hidden: boolean): Promise<void> =>
+    page.evaluate((value) => {
+      Object.defineProperty(document, 'hidden', { configurable: true, get: () => value });
+      document.dispatchEvent(new Event('visibilitychange'));
+    }, hidden);
+  const sends = (): number => front.received.filter((r) => r.method === 'PUT' && r.path.startsWith('/v1/backup/')).length;
+  expect(['sent', 'same']).toContain(await page.evaluate(() => window.__LABLO_TEST__!.uploadBackup()));
+  const before = sends();
+  expect(before).toBeGreaterThan(0);
+  await change();
+  await hide(true);
+  await expect.poll(sends, { timeout: 15_000 }).toBe(before + 1);
+  await hide(false);
+}
+
 /** The room opens the test answers itself, in turn (`null`: on to the relay). */
 type Held = { status: number; headers: Record<string, string> } | null;
 
@@ -1997,7 +2017,11 @@ test('the helper listener (step 79b3a): "Allow" opens the TV\'s door; a helper\'
         open.push(qr.relay);
         const asked = qr.relay.request({ k: 'trust', key: toBase64Url(mum.keys.publicKey), name: mum.name });
         await expectShown(page, 'phone-trust');
-        await remote.press('OK');
+        // (The backup takes the phone kept, step 98f2.)
+        await backedUpAfter(page, front, async () => {
+          await remote.press('OK');
+          await asked;
+        });
         const outcome = await asked;
         expect(outcome).toEqual({ ok: true, answer: { k: 'trusted', re: expect.any(Number), key: expect.stringMatching(/^[A-Za-z0-9_-]{43}$/), tv: 'tizen', door: expect.stringMatching(/^[A-Za-z0-9_-]{22}$/) } });
         ({ key: tvKey, door } = (outcome as { answer: { key: string; door: string } }).answer);
@@ -2032,11 +2056,14 @@ test('the helper listener (step 79b3a): "Allow" opens the TV\'s door; a helper\'
         await remote.go('OK', 'helpers/rows/0');
         await expect(helpers).toHaveAttribute('data-count', '1');
         await remote.go('OK', 'helper-remove/actions/0');
-        await remote.press('OK');
-        await expect(helpers).toHaveAttribute('data-count', '0');
-        await expect(settingsScreen).toHaveAttribute('data-pending', '0');
-        expect(await phone.next(10_000)).toEqual({ k: 'bye' });
-        await until('the TV out of the room', () => !phone.tvThere, 10_000);
+        // (And lets it go when it is removed.)
+        await backedUpAfter(page, front, async () => {
+          await remote.press('OK');
+          await expect(helpers).toHaveAttribute('data-count', '0');
+          await expect(settingsScreen).toHaveAttribute('data-pending', '0');
+          expect(await phone.next(10_000)).toEqual({ k: 'bye' });
+          await until('the TV out of the room', () => !phone.tvThere, 10_000);
+        });
         await knocks(helperPhone(tvKey), door, 404);
       });
     });

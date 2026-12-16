@@ -49,6 +49,8 @@ export const EN_ONBOARDING = {
   // translated. (Its field's hint, `restore.fieldHint`, stays in ./en.ts: Settings reads it too.)
   'restore.title': 'Restore with a backup code',
   'restore.body': 'Type the code you noted down from {backup} in {settings}. It has {n, number} letters and digits.',
+  // Whose code it is (step 98f2): under `restore.body`, before anything is typed.
+  'restore.own': 'Use only a code from a TV of your own. Anyone who knows the code can open what is backed up under it, the sources you add later too.',
   'restore.field': 'Backup code',
   'restore.required': 'Type your backup code.',
   'restore.length': 'A backup code has {n, number} letters and digits. Check that none is missing or extra.',

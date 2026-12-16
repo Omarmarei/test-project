@@ -206,10 +206,16 @@
   color: var(--accent);
 }
 
-/* One line kept when the hint is empty: the pad doesn't move as the TV's field comes and goes. */
+/* One line kept for the hint, two where the longest wraps (step 98f2): the pad doesn't move as the TV's field comes and goes. */
 .phone__type .phone__hint {
   min-height: 1.5em;
   line-height: 1.5;
+}
+
+@media (max-width: 399px) {
+  .phone__type .phone__hint {
+    min-height: 3em;
+  }
 }
 
 /* The connected card's tabs (RELAY step 78d): the pad and the box, or the search; side by side, the chosen one marked. */

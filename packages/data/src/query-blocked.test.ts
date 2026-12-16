@@ -68,6 +68,13 @@ describe('QueryService.blocked', () => {
     expect(await svc.blocked(URLS)).toEqual([true, true, false, false]);
   });
 
+  it('answers each address alone (step 98f2): one that is no text is not blocked, and the others are still checked', async () => {
+    const { svc, keep } = await setup();
+    await keep(record(['bad.example']));
+    const odd = [undefined, null, 5, {}, ['http://bad.example/']] as unknown as string[];
+    expect(await svc.blocked([URLS[0]!].concat(odd, URLS[1]!))).toEqual([true, false, false, false, false, false, true]);
+  });
+
   it('keeps the list it read until reloadConfig, which reads the new copy and gives its size', async () => {
     const { svc, keep, opens } = await setup();
     await keep(record(['bad.example']));

@@ -404,6 +404,17 @@ async function typeCode(page: Page, text: string): Promise<void> {
   await page.getByTestId('code-submit').click();
 }
 
+/** Where the pad starts at each width (step 98f2): the same whatever the line under the box says. */
+async function padTops(page: Page): Promise<number[]> {
+  const tops: number[] = [];
+  for (const width of [412, 390, 320]) {
+    await page.setViewportSize({ width, height: page.viewportSize()!.height });
+    tops.push((await page.getByTestId('pad').boundingBox())!.y);
+  }
+  await page.setViewportSize({ width: WIDTHS[0], height: page.viewportSize()!.height });
+  return tops;
+}
+
 /** The box (step 78c) on a taken phone, in `lang`: no field, the TV's search, a password, a refusal, the field gone. */
 async function boxFlow(page: Page, lang: Lang): Promise<void> {
   const words = CATALOGS[lang];
@@ -419,7 +430,7 @@ async function boxFlow(page: Page, lang: Lang): Promise<void> {
   await expect(typeInput(page)).toBeDisabled();
   await expect(page.getByTestId('type-hint')).toHaveText(words['remote.typeNone'] as string);
   await expect(typeInput(page)).toHaveAttribute('aria-describedby', 'type-hint');
-  const padY = (await page.getByTestId('pad').boundingBox())!.y;
+  const pads = await padTops(page);
   await expect(typeLabel(page)).toHaveText(words['remote.type'] as string);
   // The page's own word: the page's language.
   await expect(typeLabel(page)).not.toHaveAttribute('lang');
@@ -434,10 +445,10 @@ async function boxFlow(page: Page, lang: Lang): Promise<void> {
   await expect(typeInput(page)).toHaveValue(typed.slice(0, 2));
   await expect(typeLabel(page)).toHaveText(label);
   await expect(typeLabel(page)).toHaveAttribute('lang', tvLang);
-  await expect(page.getByTestId('type-hint')).toHaveText('');
-  await expect(typeInput(page)).not.toHaveAttribute('aria-describedby');
+  await expect(page.getByTestId('type-hint')).toHaveText(words['remote.typeOn'] as string);
+  await expect(typeInput(page)).toHaveAttribute('aria-describedby', 'type-hint');
   // The pad stays where it was when the field came.
-  expect((await page.getByTestId('pad').boundingBox())!.y).toBe(padY);
+  expect(await padTops(page)).toEqual(pads);
   await expect(typeInput(page)).toHaveAttribute('dir', 'auto');
   await expect(typeInput(page)).toHaveAttribute('type', 'text');
   if (lang !== 'ar') {
@@ -469,12 +480,13 @@ async function boxFlow(page: Page, lang: Lang): Promise<void> {
   await page.setViewportSize({ width: WIDTHS[0], height: page.viewportSize()!.height });
   await fits(page, `remote-type-${lang}`);
 
-  // A password: the box starts empty, says typing replaces it; Done with nothing typed keeps it.
+  // A password: the box starts empty, says to type all of it; Done with nothing typed keeps it.
   expect(tv.service.field({ f: 2, input: 'password', label: { en: 'Password', ar: 'كلمة المرور', fr: 'Mot de passe', es: 'Contraseña' }[tvLang], value: '', max: 64 })).toBe(true);
   await expect(typeInput(page)).toHaveAttribute('type', 'password');
   await expect(typeInput(page)).toHaveAttribute('dir', 'ltr');
   await expect(typeInput(page)).toHaveValue('');
   await expect(page.getByTestId('type-hint')).toHaveText(words['remote.typePassword'] as string);
+  expect(await padTops(page)).toEqual(pads);
   await page.getByTestId('type-done').click();
   await expect.poll(() => tv.texts.at(-1)).toEqual({ f: 2, text: null, done: true });
   await fits(page, `remote-type-password-${lang}`);

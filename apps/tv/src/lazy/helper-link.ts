@@ -166,15 +166,19 @@ export function createHelperLink(options: HelperLinkOptions): HelperLink {
 
 /**
  * Settings › "Family helpers"' engine (step 79b3a): the data engine's calls, each removal told to
- * the link, and the ids of the phones the link has connected now (step 79b3b: "Connected now").
+ * the link and to `removed` (step 98f2: the backup's upload, so the copy forgets the phone too),
+ * and the ids of the phones the link has connected now (step 79b3b: "Connected now").
  */
-export function linkedHelpers(engine: Pick<HelpersEngine, 'helpers' | 'forgetHelper'>, link: Pick<HelperLink, 'changed' | 'connected'>): HelpersEngine {
+export function linkedHelpers(engine: Pick<HelpersEngine, 'helpers' | 'forgetHelper'>, link: Pick<HelperLink, 'changed' | 'connected'>, removed: () => void): HelpersEngine {
   return {
     connected: computed(() => link.connected.value.map((helper) => helper.phone)),
     helpers: () => engine.helpers(),
     forgetHelper: (id) =>
       engine.forgetHelper(id).then((gone) => {
-        if (gone) link.changed();
+        if (gone) {
+          link.changed();
+          removed();
+        }
         return gone;
       }),
   };

@@ -79,6 +79,9 @@ export function RestoreCodeContent({ i18n, phase, text, problem, notice, progres
         {t('restore.title')}
       </h1>
       <p class="onboarding__text">{t('restore.body', { backup: t('settings.backup'), settings: t('settings.title'), n: BACKUP_CODE_LENGTH })}</p>
+      <p class="onboarding__text" data-testid="restore-own">
+        {t('restore.own')}
+      </p>
       <div class="onboarding__fields">
         <TextField
           id={CODE_FIELD}

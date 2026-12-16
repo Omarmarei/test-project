@@ -1048,8 +1048,11 @@ function showLive(into: Element, language: Language | null, resume: LastChannel 
     alerts,
     pin: { has: () => dataEngine().lockState().then((state) => state.pin), ask: (done) => parental.ask(done) },
     tv: platform.id === 'webos' ? 'webos' : 'tizen',
-    // A phone kept as a helper (step 79b3a): the TV listens for it.
-    trusted: () => helperLink.start(),
+    // A phone kept as a helper (step 79b3a): the TV listens for it, and the backup takes it (step 98f2).
+    trusted: () => {
+      helperLink.start();
+      backup.changed();
+    },
     // A phone taken (step 96i3): the `remote-used` mark (Home's "More" row, L6), and "Family helpers"' tip once the screen
     // it was taken on closed; none back on that page itself (`HELPERS_SCREEN`: its "Open Phone remote", step 96s).
     connected: () => {
@@ -1264,7 +1267,7 @@ function showLive(into: Element, language: Language | null, resume: LastChannel 
     // Settings › "Phone remote" (step 78a1): its screen in remote.js.
     remote: { open: () => remotePage.open() },
     // "Family helpers" (step 79a2): the phones kept as helpers, each call through a relay worker of its own; a removal reaches the listener (79b3a).
-    helpers: linkedHelpers(dataEngine(), helperLink),
+    helpers: linkedHelpers(dataEngine(), helperLink, () => backup.changed()),
     // Settings › "Who's watching?" (step 81c3): the row only with more than one viewer.
     viewers: switchViewer && { open: switchViewer },
     // Settings › "Viewers" (step 81d1).

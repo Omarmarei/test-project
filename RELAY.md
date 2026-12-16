@@ -1408,7 +1408,7 @@ Decisions 1 and 2 apply from leg 481 on. Decision 3 applies once 95b is merged.
       - **Checked in leg 660:** lint, typecheck, the unit suite (23,613), `test:web` (847), `test:admin` (256), `test:relay` (26, alone), `test:media` (45), `audit:shipped`; both TV builds are the same to the byte.
       - **PR #73 is merged** (2026-12-16, `55359793`), CI green. Health all up. Vercel posted no deploy for this merge (its check stayed `queued`): production runs `455a073a`'s build, and #73 changes nothing that ships. The next merge deploys both.
   - [ ] 98f. **The TV app and the phone.** Hostile playlists, guides, logos and provider answers; what a phone or a helper may do; the crypto's use (keys, nonces, replays); the config's signature and rollback; what the TV stores in the clear.
-    - [ ] 98f1. Lists, guides and servers.
+    - [x] 98f1. Lists, guides and servers.
       - **Built in leg 661** (`a26a9c83`; results in the audit file, F41 to F44 and "Looked at and left (98f1)"; runs in `Lablo-docs/security/runs/98f1-*`):
         - `packages/data/src/download-limits.ts`: each answer's longest silence (3 min), waiting (20 min) and size (512 MB, as it came and as unpacked), a source's items (1,000,000), and a cancel that ends the wait; used by `ingest.ts` and `epg-ingest.ts`;
         - `gunzip.ts` opens packed bytes 32 KB at a time; `gunzip-sync.ts` opens a backup or a synced section up to 8 MB, and `sealDoc` seals no larger one;
@@ -1417,8 +1417,22 @@ Decisions 1 and 2 apply from leg 481 on. Decision 3 applies once 95b is merged.
       - **Checked in leg 661:** lint, typecheck, the unit suite (23,643, 30 of them new), `build:tv` (ingest worker 132.7 KB of 150, epg worker 81.4).
       - **Checked in leg 662:** 104 mutants killed (`artifacts/mutate98f1.py`, each kill read; six tests added while the list was written, and one made to see the TV's own work); the unit suite (23,651), lint, typecheck, `test:media` (45), 67 e2e tests (refresh, guides, the guide, matches, mapping, offset, catch-up, sources, onboarding, sync, backup, a full store, both built bundles). Docs: architecture.md §1.4 and §1.5, ADR-018.
       - **Speed, before and after** (300 MB guide, this PC): every channel read 3.84 s and 3.71 to 3.74 s, a tenth of them 1.93 s and 1.84 s, the full guide refresh 6.06 s and 5.44 to 5.61 s; through the app's own unpacking 2.96 s and 2.39 s, with 327 MB and 268 MB of memory.
-      - **Left:** the PR's merge, its live look (both Vercel deploys, since #73 got none) and the tick.
-    - [ ] 98f2. The phone, helpers, the PIN and the crypto.
+      - **Merged and live 2026-12-16** (PR #74, `b90e32ba`), CI green. Both Vercel deploys good (so production also holds #73's), health all up, joudy.lablo.net answers Cloudflare's login. The TV's part goes with the app.
+    - [ ] 98f2. The phone, helpers, the PIN and the crypto. (Partial, legs 663 and 664: the code and its tests are done; results in the audit file, F45 to F48 and "Looked at and left (98f2)"; runs in `Lablo-docs/security/runs/98f2-*`.)
+      - **Built in leg 663** (`5e1d4dea`, `2177720e`, `44a1dd62`; not in a PR yet):
+        - `packages/data/src/pin-tries.ts`: the count of wrong PINs and the wait are kept in `kv` (`pin.tries`) across a start; used by `QueryService.checkPin` and `setPin`;
+        - a restore by a backup code leaves the family helpers out (`backup-service.ts`: `restoreCode`, and `restoreHeld` with no device ID); the typing screen (`restore.own`) and Settings' code (`backup.codeBody`) say whose code to use;
+        - a helper allowed or removed starts the backup's upload (`main.tsx`, `linkedHelpers`);
+        - the phone remote's typing box says when to type (`remote.typeOn`, `remote.typePassword`);
+        - `profile.ts`: a loop for a `reduce`, whose polyfill took 1 KB of each data worker (the query worker is at 148.9 KB of 150).
+      - **Checked in leg 663:** each data test red on the old code; lint, typecheck, the unit suite (23,671), `build:tv` (main.js 492.0 KB of 500 on Tizen).
+      - **Built in leg 664** (`d4185432`, `f999c8e3` and the commit after it; not in a PR yet):
+        - `backup-plain.ts`, `restoredDoc`: a restored document keeps the sources and guides that read, and a field a new profile has is there in its own shape; `QueryService.blocked` answers each address alone;
+        - the phone page keeps two lines under the typing box below 400 px, so the pad doesn't move (`phone.css`); the Arabic `remote.typeOn` and the French `remote.typePassword` are shorter;
+        - e2e: `backup` (a copy with entries that don't read, then Settings' two lists), `backup-code` (`restore-own` in the four languages, Larger text, the keyboard open), `parental` (wrong PINs and the wait across two reloads), `phone-remote-api` (a helper allowed, then removed, starts an upload), `remote-page-api` (the pad's place at 412, 390 and 320).
+      - **Checked in leg 664:** lint, typecheck, the unit suite (23,703), `build:tv` (main.js 492.0 KB of 500, the query worker 148.9 of 150); e2e by name, all green: `backup`, `backup-code`, `backup-settings`, `parental`, `parental-settings`, `parental-first-pin`, `text-fit` (20 walks), the 17 helper tests, `remote-page-api` (61). Mutants: 46, all killed (`Lablo-docs/security/runs/mutate98f2.*`); one more was a redundant check, taken out.
+      - **The docs, leg 665:** ADR-017 (the backup and the helpers, the door, the typing box's line), architecture.md (the count of wrong PINs, what a restored document keeps, the typed code), runbook web.md (the box).
+      - **Left:** the PR (`--min-checks 20`), its live look (the phone page on lablo.net/r), the tick.
   - [ ] 98g. **The fixes, proved, and a one-page report for Omar:** what was tried, what was found, what was fixed, what stays and why. A finding that needs his money, a vendor setting or a product decision is a question to him. **The report starts with Vercel's firewall steps** from `omar-checklist.md` §2 (Omar, 2026-12-16: he wants them once all the work is finished; don't ask before).
 
 ## Omar's parallel track (not relay steps; see PLAN.md section 7)
@@ -1514,4 +1528,6 @@ Decisions 1 and 2 apply from leg 481 on. Decision 3 applies once 95b is merged.
 | 659 | 2026-12-16 | 98e2, 98c3, 98b2 | 98e2's PR #70 merged (`2af2f073`), live look passed (vitest 4 is left). **98c3 done:** a sale refunded at Samsung ends its licence by itself; its PR is armed. 98b2 partial: the rule as a patch in the run folder, its design changed (a fetched config counts as contact) | this row's commit |
 | 660 | 2026-12-16 | 98c3, 98b2, 98e2 | 98c3's PR #71 merged (`d6d7362f`), live look passed. **98b2 done:** where nothing locks, a TV runs the trial's days from its last contact with us, a fetched config included; PR #72 merged (`455a073a`), 98b is ticked. **98e2 done:** vitest 4.1.12, its PR armed; 98e is ticked | this row's commit |
 | 661 | 2026-12-16 | 98e2, 98d, 98f1 | PR #73 merged (`55359793`), health all up, no Vercel deploy posted for it (nothing in it ships). 98d2's last look passed: 98d is ticked. **98f1 partial:** the limits and the one-pass readers are built with their tests, all green; the mutants, the bench, the docs and the PR are left | `a26a9c83` |
-| 662 | 2026-12-16 | 98f1 | **98f1 checked, its PR opened:** 104 mutants, the bench before and after, `test:media`, 67 e2e tests, the docs. Vercel's check of #73 is still `queued`. | `0558ea3a` |
+| 662 | 2026-12-16 | 98f1 | **98f1 checked, its PR #74 open and armed:** 104 mutants, the bench before and after, `test:media`, 67 e2e tests, the docs. Vercel's check of #73 is still `queued`. | `0558ea3a` |
+| 663 | 2026-12-16 | 98f1, 98f2 | **98f1 merged and live** (PR #74; both Vercel deploys good). **98f2 partial:** the PIN's count kept across a start, no helpers by a backup code, the backup follows a helper's change, two notes about whose code and whose TV; 179 odd profiles started in the app. Left: the source list's reader, e2e, mutants, docs, the PR. | `5e1d4dea`, `2177720e`, `44a1dd62` |
+| 664 | 2026-12-16 | 98f2 | **Partial:** the restored document's reader, the blocklist's answer per address, the phone page's steady pad; the e2e of everything built in 663; 46 mutants killed; lint, typecheck, 23,703 unit tests, `build:tv` green. Left: the docs and the PR | d4185432, f999c8e3 |
