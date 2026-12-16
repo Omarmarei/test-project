@@ -199,9 +199,12 @@ describe('a start', () => {
   it('refuses an unknown TV, another secret or another auth (401), and an unknown household (404); nothing written', async () => {
     const tv = newTv();
     const home = await code([tv]);
+    // The secret and the auth are stored ones, for their own TV and household.
+    const other = newTv();
+    const theirs = await code([other]);
     expect(await start(newTv(), home)).toStrictEqual(refused(401, 'unauthorized'));
-    expect(await start({ ...tv, secret: newTv().secret }, home)).toStrictEqual(refused(401, 'unauthorized'));
-    expect(await start(tv, { ...home, auth: newHome().auth })).toStrictEqual(refused(401, 'unauthorized'));
+    expect(await start({ ...tv, secret: other.secret }, home)).toStrictEqual(refused(401, 'unauthorized'));
+    expect(await start(tv, { ...home, auth: theirs.auth })).toStrictEqual(refused(401, 'unauthorized'));
     expect(await start(tv, newHome())).toStrictEqual(refused(404, 'not_found'));
     expect(await starts()).toStrictEqual([]);
   });

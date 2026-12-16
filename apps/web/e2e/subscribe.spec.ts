@@ -39,24 +39,29 @@ async function mailsTo(request: APIRequestContext, email: string): Promise<SentM
   return ((await answer.json()) as { mails: SentMail[] }).mails;
 }
 
+/** The one mail to `email`, once it is there: it goes after the sign-up's answer (step 98e1). */
+async function mailTo(request: APIRequestContext, email: string): Promise<SentMail> {
+  await expect.poll(async () => (await mailsTo(request, email)).length).toBe(1);
+  return (await mailsTo(request, email))[0]!;
+}
+
 /**
  * The confirmation mail's links, as paths: without `LABLO_SITE_ORIGIN` they are on the request's
  * origin, which `next start` names `localhost` while the tests browse `127.0.0.1` (same port).
  */
 async function linksOf(request: APIRequestContext, email: string, baseURL: string): Promise<{ confirm: string; stop: string; oneClick: string }> {
-  const [mail] = await mailsTo(request, email);
-  expect(mail).toBeDefined();
+  const mail = await mailTo(request, email);
   const path = (link: string | undefined): string => {
-    expect(link, mail!.text).toBeDefined();
+    expect(link, mail.text).toBeDefined();
     const url = new URL(link!);
     expect(url.protocol).toBe('http:');
     expect(url.port).toBe(new URL(baseURL).port);
     return `${url.pathname}${url.search}`;
   };
   return {
-    confirm: path(/^(\S+\/subscribe\/confirm\?\S+)$/m.exec(mail!.text)?.[1]),
-    stop: path(/^(\S+\/subscribe\/stop\?\S+)$/m.exec(mail!.text)?.[1]),
-    oneClick: path(/^<(\S+)>$/.exec(mail!.headers['List-Unsubscribe'] ?? '')?.[1]),
+    confirm: path(/^(\S+\/subscribe\/confirm\?\S+)$/m.exec(mail.text)?.[1]),
+    stop: path(/^(\S+\/subscribe\/stop\?\S+)$/m.exec(mail.text)?.[1]),
+    oneClick: path(/^<(\S+)>$/.exec(mail.headers['List-Unsubscribe'] ?? '')?.[1]),
   };
 }
 
@@ -86,7 +91,7 @@ async function sendForm(page: Page, email: string): Promise<void> {
 const subscribeCalls = (requests: string[]) => requests.filter((url) => new URL(url).pathname.startsWith('/v1/subscribe'));
 
 for (const lang of LANGS) {
-  test(`${lang}: sign up on /, the mail, confirm with the button (not on load), sign up again (no new mail), stop`, async ({ page, request, baseURL, requests }) => {
+  test(`${lang}: sign up on /, the mail, confirm with the button (not on load), sign up again (no new mail), stop`, async ({ page, request, baseURL, address, requests }) => {
     const email = newEmail(lang);
     await page.goto(`/?lang=${lang}`);
     await expect(page.getByTestId('home-subscribe').locator('h2')).toHaveText(t(lang, 'sub.title'));
@@ -96,11 +101,8 @@ for (const lang of LANGS) {
     await expect(note(page)).toHaveAttribute('class', 'home__note');
     await expect(page.getByTestId('home-subscribe-email')).toHaveAttribute('aria-describedby', 'home-subscribe-line home-subscribe-note');
     await fits(page, '[data-testid=home]', `subscribe-sent-${lang}`);
-    expect(await row(email)).toBe('unconfirmed');
-
-    const mails = await mailsTo(request, email);
-    expect(mails).toHaveLength(1);
     const links = await linksOf(request, email, baseURL!);
+    expect(await row(email)).toBe('unconfirmed');
     expect(links.confirm).toContain(`&lang=${lang}`);
     expect(links.stop).toContain(`&lang=${lang}`);
 
@@ -150,6 +152,10 @@ for (const lang of LANGS) {
     await page.goto(`/?lang=${lang}`);
     await sendForm(page, email.toUpperCase());
     await expect(note(page)).toHaveAttribute('data-note', 'sent');
+    // A later sign-up's mail is there: by then this one's work is done too.
+    const later = newEmail(`${lang}-later`);
+    await signUp(request, address, later, lang);
+    await mailTo(request, later);
     expect(await mailsTo(request, email)).toHaveLength(1);
 
     // The unsubscribe page deletes the row with its button.
@@ -177,8 +183,8 @@ for (const lang of LANGS) {
 test('the mail’s one-click unsubscribe (RFC 8058) deletes the address; its confirmation link is then no longer valid', async ({ page, request, baseURL, address }) => {
   const email = newEmail('oneclick');
   await signUp(request, address, email, 'en');
-  const [mail] = await mailsTo(request, email);
-  expect(mail!.headers['List-Unsubscribe-Post']).toBe('List-Unsubscribe=One-Click');
+  const mail = await mailTo(request, email);
+  expect(mail.headers['List-Unsubscribe-Post']).toBe('List-Unsubscribe=One-Click');
   const links = await linksOf(request, email, baseURL!);
   expect(await row(email)).toBe('unconfirmed');
   const answer = await request.post(links.oneClick, { form: { 'List-Unsubscribe': 'One-Click' }, headers: { 'x-forwarded-for': address } });

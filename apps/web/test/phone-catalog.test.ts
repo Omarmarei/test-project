@@ -328,22 +328,13 @@ describe('the phone page’s headers', () => {
       { key: 'X-Content-Type-Options', value: 'nosniff' },
     ],
   });
+  // Every path first (step 98e1), to its own origin only, whatever the build's R2: the last entry that matches a path decides.
   // The remote page `/r` (step 77d2) has its own policy, with the build's relay (remote-origin.test.ts).
-  // The buy page `/buy` (step 78w3) and the landing page `/` (step 83a) talk to their own origin only, whatever the build's R2.
   const headersWith = (csp: string) => [
+    headersOf('/:path*', phoneCsp(null)),
     ...['/p', '/terms', '/privacy'].map((source) => headersOf(source, csp)),
-    headersOf('/buy', phoneCsp(null)),
     headersOf('/r', relayCsp('ws://127.0.0.1:8790')),
     headersOf('/h', helperCsp('http://127.0.0.1:8790')),
-    headersOf('/', phoneCsp(null)),
-    // The email updates' link pages (step 83c2), as the landing page.
-    headersOf('/subscribe/confirm', phoneCsp(null)),
-    headersOf('/subscribe/stop', phoneCsp(null)),
-    // A buyer's stop page (step 87a2), as the landing page.
-    headersOf('/remind/stop', phoneCsp(null)),
-    // "Lost your code?"'s two pages (step 87e2), as the landing page.
-    headersOf('/buy/lost', phoneCsp(null)),
-    headersOf('/buy/lost/new', phoneCsp(null)),
   ];
 
   it('hold the page to its own origin, and to R2’s for the file’s PUT once the build knows the account', () => {
@@ -370,15 +361,9 @@ describe('the phone page’s headers', () => {
     }
   });
 
-  it('go on the phone page, the legal pages, the buy page and the landing page in a production build only', () => {
+  it('go on every path in a production build only, the phone page’s and the legal pages’ with the build’s R2 (step 98e1)', () => {
     expect(pageHeaders(true, {})).toEqual(headersWith(phoneCsp(null)));
     expect(pageHeaders(true, { R2_ACCOUNT_ID: ACCOUNT })).toEqual(headersWith(phoneCsp(R2_ORIGIN)));
-    // The buy page's and the landing page's policies name no R2 origin.
-    expect(JSON.stringify(pageHeaders(true, { R2_ACCOUNT_ID: ACCOUNT }).find((h) => h.source === '/buy'))).not.toContain(ACCOUNT);
-    expect(JSON.stringify(pageHeaders(true, { R2_ACCOUNT_ID: ACCOUNT }).find((h) => h.source === '/'))).not.toContain(ACCOUNT);
-    for (const source of ['/subscribe/confirm', '/subscribe/stop', '/remind/stop', '/buy/lost', '/buy/lost/new']) {
-      expect(JSON.stringify(pageHeaders(true, { R2_ACCOUNT_ID: ACCOUNT }).find((h) => h.source === source))).not.toContain(ACCOUNT);
-    }
     // `next dev` gets none, and reads nothing.
     expect(pageHeaders(false, { R2_ACCOUNT_ID: 'not an id', VERCEL: '1' })).toEqual([]);
   });

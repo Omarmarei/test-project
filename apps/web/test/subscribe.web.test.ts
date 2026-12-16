@@ -1,3 +1,4 @@
+import type * as NextServer from 'next/server';
 import pg from 'pg';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, inject, it, vi } from 'vitest';
 import * as devMailRouteModule from '../src/app/dev/mail/route';
@@ -13,7 +14,7 @@ import { createMailSetup, mailSetup, MemoryMailSender, OUTBOX_MAX, resetMailSetu
 import { MAIL_DAY_CAP } from '../src/server/mail-meter';
 import { MemoryRateLimiter } from '../src/server/rate-limit';
 import { resetServices } from '../src/server/services';
-import type { SubscribeDeps } from '../src/server/subscribe';
+import type { SignUpDeps, SubscribeDeps } from '../src/server/subscribe';
 import {
   CONFIRM_MAIL_WORDS,
   confirmTokenHash,
@@ -29,12 +30,15 @@ import {
   SUBSCRIBE_DAY_MAX,
   SUBSCRIBE_LIMITS,
   subscribeRequestSchema,
-  subscribeRoute,
 } from '../src/server/subscribe';
+
+/** The work left for after an answer, as `after()` holds it. */
+const held = vi.hoisted(() => [] as (() => Promise<void>)[]);
+vi.mock('next/server', async (load) => ({ ...(await load<typeof NextServer>()), after: (task: () => Promise<void>) => void held.push(task) }));
 
 /**
  * The email opt-in's API against a real Postgres (RELAY step 83c): a sign-up answered 202 whoever
- * it is, the confirmation mail and its token, the confirm and stop presses, the one-click POST,
+ * it is and before it looks the address up (step 98e1), the confirmation mail and its token, the confirm and stop presses, the one-click POST,
  * the limits, the 48-hour sweep, and the mail setup's refusals.
  */
 
@@ -65,6 +69,12 @@ function deps(changes: Partial<SubscribeDeps> = {}): SubscribeDeps {
   return { db: () => client, limiter, rateSecret: 'r'.repeat(32), mail: setup(), now: () => clock, random, ...changes };
 }
 
+const signUpDeps = (d: SubscribeDeps = deps()): SignUpDeps => ({ ...d, later: (task) => void held.push(task) });
+/** Runs what the answers left for after them, as `after()` does. */
+async function settle(): Promise<void> {
+  await Promise.all(held.splice(0).map((task) => task()));
+}
+
 function request(path: string, content: unknown, options: { readonly ip?: string; readonly type?: string; readonly headers?: Readonly<Record<string, string>> } = {}): Request {
   const headers = { 'x-forwarded-for': options.ip ?? '203.0.113.1', 'content-type': options.type ?? 'application/json', ...options.headers };
   const body = typeof content === 'string' ? content : JSON.stringify(content);
@@ -93,8 +103,12 @@ async function answer(response: Response | Promise<Response>): Promise<Answer> {
 const SAME_ORIGIN = { cors: null, cache: 'no-store', retryAfter: null };
 const ACCEPTED = { status: 202, body: {}, ...SAME_ORIGIN };
 
-const signUp = (email: string, lang = 'en', options: { readonly ip?: string } = {}, d: SubscribeDeps = deps()): Promise<Answer> =>
-  answer(postSubscribe(d, request('/v1/subscribe', { email, lang }, options)));
+/** A sign-up, its answer and then its work. */
+async function signUp(email: string, lang = 'en', options: { readonly ip?: string } = {}, d: SubscribeDeps = deps()): Promise<Answer> {
+  const answered = await answer(postSubscribe(signUpDeps(d), request('/v1/subscribe', { email, lang }, options)));
+  await settle();
+  return answered;
+}
 const confirm = (token: string, d: SubscribeDeps = deps(), ip?: string): Promise<Answer> =>
   answer(postConfirm(d, request(`/v1/subscribe/confirm?t=${encodeURIComponent(token)}`, '', { ip })));
 const stop = (token: string, d: SubscribeDeps = deps(), ip?: string): Promise<Answer> =>
@@ -135,6 +149,7 @@ afterAll(async () => {
 });
 
 beforeEach(async () => {
+  held.length = 0;
   await raw.query('DELETE FROM "Subscriber"');
   clock = T0;
   limiter = new MemoryRateLimiter({ now: () => clock });
@@ -300,9 +315,9 @@ describe('POST /v1/subscribe', () => {
   it('refuses a body that isn’t an address and a language: 400, 413 past its size', async () => {
     expect((await signUp('not an address')).status).toBe(400);
     expect((await signUp('viewer@example.com', 'de')).status).toBe(400);
-    expect((await answer(postSubscribe(deps(), request('/v1/subscribe', '{"email":')))).status).toBe(400);
+    expect((await answer(postSubscribe(signUpDeps(), request('/v1/subscribe', '{"email":')))).status).toBe(400);
     const big = { email: 'viewer@example.com', lang: 'en', pad: 'x'.repeat(SUBSCRIBE_BODY_MAX_BYTES) };
-    expect(await answer(postSubscribe(deps(), request('/v1/subscribe', big)))).toStrictEqual({ status: 413, body: { error: 'too_large' }, ...SAME_ORIGIN });
+    expect(await answer(postSubscribe(signUpDeps(), request('/v1/subscribe', big)))).toStrictEqual({ status: 413, body: { error: 'too_large' }, ...SAME_ORIGIN });
     expect(await rows()).toStrictEqual([]);
   });
 
@@ -340,12 +355,31 @@ describe('POST /v1/subscribe', () => {
     expect((await signUp('late@example.com', 'en', { ip: ip(251) })).status).toBe(202);
   });
 
+  it('answers before it looks an address up, the same for one on the list: nothing is read, written or mailed until the answer has gone (step 98e1)', async () => {
+    await signUp('on@example.com');
+    await confirm(tokenIn(linksOf(lastMail('on@example.com')).confirm));
+    const before = await rows();
+    const noDatabase = deps({
+      db: () => {
+        throw new Error('the database was asked before the answer');
+      },
+    });
+    for (const email of ['on@example.com', 'off@example.com']) {
+      expect(await answer(postSubscribe(signUpDeps(noDatabase), request('/v1/subscribe', { email, lang: 'en' })))).toStrictEqual(ACCEPTED);
+    }
+    expect(held).toHaveLength(2);
+    held.length = 0;
+    expect(await rows()).toStrictEqual(before);
+    expect([sender.sentTo('on@example.com').length, sender.sentTo('off@example.com').length]).toStrictEqual([1, 0]);
+  });
+
   it('takes a sign-up from our own pages only (step 98d1)', async () => {
     const body = { email: 'viewer@example.com', lang: 'en' };
-    const post = (headers: Record<string, string>): Promise<Answer> => answer(postSubscribe(deps(), request('/v1/subscribe', body, { headers })));
+    const post = (headers: Record<string, string>): Promise<Answer> => answer(postSubscribe(signUpDeps(), request('/v1/subscribe', body, { headers })));
     expect(await post({ 'sec-fetch-site': 'cross-site', 'content-type': 'text/plain' })).toStrictEqual({ status: 403, body: { error: 'other_site' }, ...SAME_ORIGIN });
-    expect(sender.sentTo('viewer@example.com')).toHaveLength(0);
+    expect(held).toHaveLength(0);
     expect((await post({ 'sec-fetch-site': 'same-origin' })).status).toBe(202);
+    expect(held).toHaveLength(1);
   });
 
   it('limits confirmation mails per address a day, still answering 202', async () => {
@@ -381,6 +415,29 @@ describe('POST /v1/subscribe', () => {
     expect(mails.length).toBeGreaterThanOrEqual(1);
     const [row] = await rows();
     expect(confirmTokenHash(tokenIn(linksOf(mails[0]!).confirm))).toBe(row!.confirmTokenHash);
+  });
+
+  it('leaves an address another call made or confirmed between its look and its write: no mail, and no failure in the log (step 98e1)', async () => {
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const email = 'viewer@example.com';
+    // The address's own limit is asked between the two.
+    const meanwhile = (work: () => Promise<unknown>): SubscribeDeps =>
+      deps({
+        limiter: {
+          limit: async (key, rule) => {
+            if (key.startsWith(`${SUBSCRIBE_LIMITS.mail.scope}:`)) await work();
+            return limiter.limit(key, rule);
+          },
+          ping: () => limiter.ping(),
+        },
+      });
+    expect(await signUp(email, 'en', {}, meanwhile(() => signUp(email)))).toStrictEqual(ACCEPTED);
+    expect(sender.sentTo(email)).toHaveLength(1);
+    const { confirm: link } = linksOf(lastMail(email));
+    expect(await signUp(email, 'en', {}, meanwhile(() => confirm(tokenIn(link))))).toStrictEqual(ACCEPTED);
+    expect(sender.sentTo(email)).toHaveLength(1);
+    expect((await rows()).map((row) => row.confirmedAt !== null)).toStrictEqual([true]);
+    expect(logged).not.toHaveBeenCalled();
   });
 });
 
@@ -487,6 +544,8 @@ describe('the routes', () => {
 
   it('sign up, confirm and stop through the process’s own setup, the mail readable at /dev/mail', async () => {
     expect((await answer(subscribeRouteModule.POST(request('/v1/subscribe', { email: 'Route@Example.com', lang: 'en' })))).status).toBe(202);
+    expect(held).toHaveLength(1);
+    await settle();
     const outbox = await answer(devMail(new Request('http://localhost:3100/dev/mail?to=ROUTE@example.com')));
     expect(outbox.status).toBe(200);
     const [mail] = (outbox.body as { mails: Mail[] }).mails;
@@ -516,15 +575,14 @@ describe('the routes', () => {
     expect(await rows()).toStrictEqual([]);
   });
 
-  it('answer 503 when the sender refuses, and log only the error’s kind', async () => {
+  it('answer 202 when the sender refuses, as for any address, and log only the error’s kind (step 98e1)', async () => {
     const logged: string[] = [];
     vi.spyOn(console, 'error').mockImplementation((...args: unknown[]) => {
       logged.push(args.map(String).join(' '));
     });
     const refusing: MailSender = { send: () => Promise.reject(Object.assign(new Error('viewer@example.com refused'), { code: 'MAIL_REFUSED' })) };
-    const result = await answer(subscribeRoute('sign-up', (d) => postSubscribe(d, request('/v1/subscribe', { email: 'viewer@example.com', lang: 'en' })), () => deps({ mail: setup({ sender: refusing }) })));
-    expect([result.status, result.body]).toStrictEqual([503, { error: 'unavailable' }]);
-    expect(logged).toStrictEqual(['subscribe: sign-up failed (MAIL_REFUSED)']);
+    expect(await signUp('viewer@example.com', 'en', {}, deps({ mail: setup({ sender: refusing }) }))).toStrictEqual(ACCEPTED);
+    expect(logged).toStrictEqual(['subscribe: the confirmation mail failed (MAIL_REFUSED)']);
   });
 });
 
@@ -582,10 +640,11 @@ describe('POST /dev/mail?to=&refuse= (step 87a2)', () => {
   it('makes the memory sender refuse one address’s mails with 1 and send them again with 0, answering what it does now', async () => {
     expect(await answer(devMailRefuse(post('?to=Viewer@Example.com&refuse=1'), {}, memory))).toStrictEqual({ status: 200, body: { refusing: true }, ...SAME_ORIGIN });
     expect([sender.refusing('viewer@example.com'), sender.refusing('other@example.com')]).toStrictEqual([true, false]);
-    // A sign-up while it refuses: the route's 503, as with a provider that is down; another address still signs up.
-    vi.spyOn(console, 'error').mockImplementation(() => undefined);
-    const refused = await answer(subscribeRoute('sign-up', (d) => postSubscribe(d, request('/v1/subscribe', { email: 'viewer@example.com', lang: 'en' })), () => deps()));
-    expect(refused.status).toBe(503);
+    // A sign-up while it refuses mails nothing, as with a provider that is down; another address still signs up.
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    await signUp('viewer@example.com');
+    expect(logged).toHaveBeenCalledTimes(1);
+    expect(sender.sentTo('viewer@example.com')).toHaveLength(0);
     vi.restoreAllMocks();
     expect((await signUp('other@example.com')).status).toBe(202);
     expect(sender.sentTo('other@example.com')).toHaveLength(1);
@@ -643,6 +702,25 @@ describe('POST /dev/mail?to=&refuse= (step 87a2)', () => {
 
 describe('GET /dev/mail', () => {
   const memory = (): MailSetup => setup();
+
+  it('answers this machine’s own names only, by the URL and the Host header, and so does the POST (step 98e1)', async () => {
+    const asked: string[] = [];
+    const counted = (): MailSetup => {
+      asked.push('setup');
+      return setup();
+    };
+    const to = '/dev/mail?to=viewer@example.com&refuse=1';
+    const at = (origin: string, host?: string, method = 'GET'): Request => new Request(`${origin}${to}`, { method, headers: host === undefined ? {} : { host } });
+    for (const [origin, host] of [['https://lablo.example', undefined], ['https://lablo.example', 'localhost:3100'], ['http://localhost:3100', 'lablo.example'], ['http://localhost.example:3100', undefined], ['http://192.168.1.10:3100', undefined], ['http://localhost:3100', '127.0.0.1.example']] as const) {
+      expect((await answer(devMail(at(origin, host), {}, counted))).status, `${origin} ${host}`).toBe(404);
+      expect((await answer(devMailRefuse(at(origin, host, 'POST'), {}, counted))).status, `${origin} ${host}`).toBe(404);
+    }
+    expect(asked).toStrictEqual([]);
+    expect(sender.refusing('viewer@example.com')).toBe(false);
+    for (const [origin, host] of [['http://localhost:3100', undefined], ['http://localhost:3100', '127.0.0.1:3100'], ['http://127.0.0.1:3100', 'localhost'], ['http://[::1]:3100', '[::1]:3100']] as const) {
+      expect((await answer(devMail(at(origin, host), {}, memory))).status, `${origin} ${host}`).toBe(200);
+    }
+  });
 
   it('answers 404 on Vercel, and wherever the sender isn’t the memory one', async () => {
     const get = new Request('http://localhost:3100/dev/mail?to=viewer@example.com');

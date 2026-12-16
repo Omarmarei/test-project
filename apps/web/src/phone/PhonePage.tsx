@@ -86,14 +86,15 @@ export function PhonePage({ initialLang, stores, api: givenApi }: PhonePageProps
     return pollProgress(polling, api, (result) => dispatch({ type: 'progressAnswer', code: polling, result }));
   }, [polling, api]);
 
-  // A new view takes the focus to its heading; a refused send, to its first problem.
+  // A new view takes the focus to its heading, the question's "No" too; a refused send, to its first problem.
   const heading = useRef<HTMLHeadingElement>(null);
-  const shown = useRef(view.kind);
+  const screen = view.kind === 'confirm' && view.no ? 'confirm-no' : view.kind;
+  const shown = useRef<string>(screen);
   useEffect(() => {
-    if (shown.current === view.kind) return;
-    shown.current = view.kind;
+    if (shown.current === screen) return;
+    shown.current = screen;
     heading.current?.focus();
-  }, [view.kind]);
+  }, [screen]);
   useEffect(() => {
     if (!state.showProblems) return;
     const key = firstProblem(state.type, state.values, state.problems);
@@ -140,6 +141,8 @@ function body(state: PageState, view: View, t: T, deps: Deps, heading: RefObject
           </p>
         </section>
       );
+    case 'confirm':
+      return <ConfirmView state={state} view={view} t={t} deps={deps} heading={heading} />;
     case 'code':
       return <CodeView state={state} view={view} t={t} deps={deps} heading={heading} />;
     case 'form':
@@ -168,6 +171,44 @@ interface ViewProps<V extends View['kind']> {
   readonly t: T;
   readonly deps: Deps;
   readonly heading: RefObject<HTMLHeadingElement | null>;
+}
+
+/**
+ * A QR link to a Lablo code (step 98e1): the code large, and whether this person's own TV shows it,
+ * before the page asks for anything. "No" says what a Lablo code gives away, and asks for nothing.
+ */
+function ConfirmView({ view, t, deps, heading }: ViewProps<'confirm'>): ReactNode {
+  const code = groupCode(view.target.code);
+  if (view.no) {
+    return (
+      <section className="phone__card" data-testid="confirm" data-answer="no">
+        <h1 ref={heading} tabIndex={-1} className="phone__title">
+          {t('mine.stopTitle')}
+        </h1>
+        <p role="status">{t('mine.stop')}</p>
+        <button type="button" className="phone__button" data-testid="confirm-other" onClick={() => deps.dispatch({ type: 'again', keep: true })}>
+          {t('form.otherCode')}
+        </button>
+      </section>
+    );
+  }
+  return (
+    <section className="phone__card" data-testid="confirm">
+      <h1 ref={heading} tabIndex={-1} className="phone__title">
+        {t('mine.title')}
+      </h1>
+      <p className="phone__showcode" dir="ltr" translate="no" data-testid="confirm-code">
+        {code}
+      </p>
+      <p>{t('mine.body')}</p>
+      <button type="button" className="phone__button" data-testid="confirm-yes" onClick={() => deps.dispatch({ type: 'confirm', mine: true })}>
+        {t('mine.yes')}
+      </button>
+      <button type="button" className="phone__act" data-testid="confirm-no" onClick={() => deps.dispatch({ type: 'confirm', mine: false })}>
+        {t('mine.no')}
+      </button>
+    </section>
+  );
 }
 
 function CodeView({ state, view, t, deps, heading }: ViewProps<'code'>): ReactNode {
@@ -316,6 +357,11 @@ function FormView({ state, view, t, deps, heading }: ViewProps<'form'>): ReactNo
       </button>
     </p>
   );
+  const onYourTv = (
+    <p className="phone__muted" data-testid="form-mine">
+      {t('form.mine')}
+    </p>
+  );
   // A link to a Lablo code (step 73b2a): the code alone, sealed for the TV showing the short code.
   if (view.target.purpose === 'link') {
     return (
@@ -324,6 +370,7 @@ function FormView({ state, view, t, deps, heading }: ViewProps<'form'>): ReactNo
           {t('link.title')}
         </h1>
         {forCode}
+        {onYourTv}
         <p className="phone__muted">{t('link.body')}</p>
         <form
           noValidate
@@ -350,6 +397,7 @@ function FormView({ state, view, t, deps, heading }: ViewProps<'form'>): ReactNo
         {t(check ? 'check.title' : 'form.title')}
       </h1>
       {forCode}
+      {onYourTv}
       <p className="phone__muted">{t(check ? 'check.body' : 'form.body')}</p>
       <form
         noValidate

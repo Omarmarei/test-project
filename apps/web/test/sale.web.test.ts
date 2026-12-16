@@ -675,6 +675,16 @@ describe('an order’s state (GET /v1/licence/order/<id>)', () => {
     expect(await stateOf(id)).toStrictEqual({ status: 200, body: { state: 'refunded' } });
   });
 
+  it('is the order’s own when others are there; an id nobody has is 404', async () => {
+    const [first, second] = [await made(), await made()];
+    expect(await send(fields(second.order, 'home', 'b98e1-1'))).toStrictEqual(OK);
+    expect([await stateOf(first.order), await stateOf(second.order)]).toStrictEqual([
+      { status: 200, body: { state: 'pending' } },
+      { status: 200, body: { state: 'paid' } },
+    ]);
+    expect(await stateOf(`o${'0'.repeat(32)}`)).toStrictEqual({ status: 404, body: { error: 'not_found' } });
+  });
+
   it('answers 404 for an unknown order, and for a malformed id without reading the database', async () => {
     expect(await stateOf(`o${'0'.repeat(32)}`)).toStrictEqual({ status: 404, body: { error: 'not_found' } });
     const noDb = (): never => {

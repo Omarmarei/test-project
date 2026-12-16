@@ -275,11 +275,12 @@ describe('send', () => {
   });
 
   it('seals a link’s Lablo code alone, as the TV made it, to the TV’s key, and never the form’s source (RELAY step 73b2a)', async () => {
-    const linkForm = reduce(reduce(initialState('ar'), { type: 'qr', target: { code: CODE, tvPk: KEY, purpose: 'link' } }), {
-      type: 'progressAnswer',
-      code: CODE,
-      result: { ok: true, value: { state: 'open', exp: 5 } },
-    });
+    const linkOpened = [
+      { type: 'qr', target: { code: CODE, tvPk: KEY, purpose: 'link' } },
+      { type: 'progressAnswer', code: CODE, result: { ok: true, value: { state: 'open', exp: 5 } } },
+      { type: 'confirm', mine: true },
+    ] as const satisfies readonly PageEvent[];
+    const linkForm = linkOpened.reduce<PageState>(reduce, initialState('ar'));
     const typed = [...filled, { type: 'field', key: 'lablo', value: '7abc defg hjkm npqr stvw xyz0 12' }] as const satisfies readonly PageEvent[];
     const { api, calls } = fakeApi({ send: { ok: true, value: { state: 'sent' } } });
     const d = driver(typed.reduce<PageState>(reduce, linkForm));

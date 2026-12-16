@@ -116,17 +116,21 @@ interface Proof {
 
 /**
  * Null for a TV the server knows (its secret), seated in the household the proof names, which has
- * that `auth`; else the refusal: 401, or 404 for a household the server doesn't know.
+ * that `auth`; else the refusal: 401, or 404 for a household the server doesn't know. A TV the
+ * panel blocked, or one of a household it froze, has proved all that and is refused too (403
+ * `blocked`, step 98e1), as the licence routes do (`refusalOf`, licence.ts): what the household
+ * keeps here stays, and the TV asks again, so an unblocked one syncs on.
  */
 async function refusedSeat(deps: SyncDeps, proof: Proof): Promise<Response | null> {
   const client = deps.db();
   // The schema took each as 32 bytes of base64url, so each has a hash.
-  const tv = await client.trial.findUnique({ where: { tvIdHash: tokenHash(proof.tvId)! }, select: { secretHash: true, seat: { select: { householdId: true } } } });
+  const tv = await client.trial.findUnique({ where: { tvIdHash: tokenHash(proof.tvId)! }, select: { secretHash: true, blockedAt: true, seat: { select: { householdId: true } } } });
   if (tv === null || !sameHash(tv.secretHash, tokenHash(proof.secret)!)) return apiError(401, 'unauthorized', TV_CORS);
-  const home = await client.household.findUnique({ where: { id: proof.householdId }, select: { authHash: true } });
+  const home = await client.household.findUnique({ where: { id: proof.householdId }, select: { authHash: true, frozenAt: true } });
   if (home === null) return apiError(404, 'not_found', TV_CORS);
   if (!sameHash(home.authHash, tokenHash(proof.auth)!)) return apiError(401, 'unauthorized', TV_CORS);
   if (tv.seat?.householdId !== proof.householdId) return apiError(401, 'unauthorized', TV_CORS);
+  if (tv.blockedAt !== null || home.frozenAt !== null) return apiError(403, 'blocked', TV_CORS);
   return null;
 }
 

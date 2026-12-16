@@ -259,8 +259,10 @@ describe('who may check as a TV', () => {
     const tv = newTv();
     await check(tv);
     const before = await trial(tv);
-    clock = T0 + 60_000;
+    // The other's secret is a stored one, for its own row.
     const other = newTv();
+    await check(other);
+    clock = T0 + 60_000;
     for (const secret of [other.secret, tv.tvId]) {
       expect(await check(tv, { secret })).toStrictEqual({ status: 401, body: { error: 'unauthorized' }, ...TV_ANSWER, type: 'application/json', retryAfter: null });
     }

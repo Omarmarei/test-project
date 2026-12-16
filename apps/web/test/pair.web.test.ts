@@ -374,6 +374,16 @@ describe('POST /v1/pair/:code/upload-url', () => {
     expect(blobs.keys()).toStrictEqual([pairBlobKey(tv.sid, second.key)]);
   });
 
+  it('answers 404 for a well-formed code nobody has, giving no session a file', async () => {
+    const tv = await newTv();
+    const none = `${tv.code.slice(0, -1)}${tv.code.endsWith('2') ? '3' : '2'}`;
+    expect(await upload({ ...tv, code: none }, 100)).toMatchObject({ status: 404, body: { error: 'not_found' }, cors: null });
+    expect((await row(tv.sid))!.fileId).toBeNull();
+    expect(blobs.keys()).toStrictEqual([]);
+    // The code is one the route takes: the session's own gets an address.
+    expect((await upload(tv, 100)).status).toBe(200);
+  });
+
   it('refuses after the payload (409), after the code ends or for no code (404), and a size out of range (400)', async () => {
     const tv = await newTv();
     for (const size of [15, 41943041, 1.5, '100', null]) expect([size, (await upload(tv, size)).status]).toStrictEqual([size, 400]);
@@ -608,6 +618,24 @@ describe('GET /v1/pair/s/:sid/file', () => {
     await poll(tv);
     expect((await fileUrl(tv)).status).toBe(404);
     expect((await answer(pairFileUrl(deps(), request('GET', `/v1/pair/s/${tv.sid}/file`), tv.sid))).status).toBe(401);
+  });
+
+  it('answers 401 and no address for another session’s token, each session having a file', async () => {
+    const tvs = [await newTv(), await newTv()] as const;
+    const keys: string[] = [];
+    for (const tv of tvs) {
+      const put = pairUploadResponseSchema.parse((await upload(tv, 24)).body);
+      await blobs.redeem('PUT', put.url, new Uint8Array(24).fill(5));
+      await send(tv);
+      await poll(tv);
+      keys.push(put.key);
+    }
+    const [mine, theirs] = tvs;
+    for (const [tv, other] of [[mine, theirs], [theirs, mine]] as const) {
+      expect(await fileUrl({ ...tv, pollToken: other.pollToken })).toMatchObject({ status: 401, body: { error: 'unauthorized' }, cors: '*' });
+    }
+    // With its own token each gets its own file.
+    expect([pairFileUrlResponseSchema.parse((await fileUrl(mine)).body).key, pairFileUrlResponseSchema.parse((await fileUrl(theirs)).body).key]).toStrictEqual(keys);
   });
 });
 

@@ -540,10 +540,18 @@ post and the progress poll.
   never reaches the server; the page reads it once and takes it out of the address bar), or a
   person opens `/p` and types the code (lower case, spaces, a dash, I/L for 1 and O for 0 are all
   fine). The QR path uses the key from the fragment; the typed path asks `GET /v1/pair/:code`.
+- **Is it this person's TV?** (step 98e1) A QR link to a Lablo code (`&p=link`) first shows the
+  code large and asks "Does your TV show this code?" (`state.ts` view `confirm`). "Yes" opens the
+  form; "No" says what a Lablo code gives away and offers another code only. Every form, the typed
+  path's too, has the line "Your TV should be showing this code now. If it isn't, don't send
+  anything." (`form.mine`).
 - **Language:** `?lang=en|ar`, else `Accept-Language`, else English; the link at the top switches in
   place and keeps what was typed. Its text is `src/phone/catalog.ts` (its own: `apps/web` can't
   import the TV's catalogs), in the TV's terms.
-- **Headers in a production build** (`next.config.ts` `pageHeaders`): `Content-Security-Policy`
+- **Headers in a production build** (`next.config.ts` `pageHeaders`): every path of the site has
+  them since step 98e1 (a page that isn't there and the API's answers too), by one entry for
+  `/:path*` that comes first; `/p`, `/terms`, `/privacy`, `/r` and `/h` follow with a policy of
+  their own, and Next sets a header to the last entry that matches. `Content-Security-Policy`
   (`connect-src 'self'`, plus R2's origin when the build has `R2_ACCOUNT_ID` (step 65b),
   `default-src 'self'`, `frame-ancestors 'none'` and the rest),
   `Referrer-Policy: no-referrer`, `X-Content-Type-Options: nosniff`. `next dev` gets none (its
@@ -925,7 +933,9 @@ wrappers. The wire is `@lablo/protocol/sync`, the caps `@lablo/protocol/sync-lim
 
 - **The proof:** `tvId`, `secret`, `householdId`, `auth`, as the seat list takes them. 401 for a TV
   the server doesn't know, another secret, another `auth`, or a TV with no seat in that household
-  (never seated, seated elsewhere, removed); 404 for a household it doesn't know.
+  (never seated, seated elsewhere, removed); 404 for a household it doesn't know. After all that,
+  403 `blocked` for a TV the panel blocked and for each TV of a frozen household (step 98e1). The
+  TV takes it as a failed try: it keeps what it has, and syncs on once it is unblocked.
 - **What the server holds:** a `SyncSlot` row per slot (the household, the slot's id, its
   revision, the blob's id, the envelope's size, the latest write's date) and the envelope in the
   blob store at `sync/<householdId>/<slot>/<blob>`. No TV, no section name: the server can't open
@@ -1676,8 +1686,10 @@ policy's "Emails about your purchase" and "How long we keep an email" say the sa
   production after step 34 to check it): `curl -H "Authorization: Bearer <CRON_SECRET>"
   https://<domain>/v1/cron/daily`. Its log names counts and error kinds only, never an address.
 - **Locally:** `pnpm web:dev` uses the memory sender; `GET /dev/mail?to=<address>` lists what
-  was sent there (404 on Vercel), and `POST /dev/mail?to=&refuse=1` makes the sender refuse that
-  address (the retry tests).
+  was sent there, and `POST /dev/mail?to=&refuse=1` makes the sender refuse that address (the
+  retry tests). Both answer 404 on Vercel and to any name but this machine's own (`localhost`,
+  `127.0.0.1`, `[::1]`, in the URL and in the `Host` header; step 98e1), so not from a phone on
+  the LAN.
 - **Support's side:** "Lost your code?" replaces most reissues; `pnpm licence forget-email`
   deletes an address ([licence.md](licence.md), "A buyer's email").
 - **Tests:** unit `buyer-code-mail`, `daily`, `lost-code`, `lost-pages`, `remind-pages`

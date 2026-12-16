@@ -41,6 +41,7 @@ export const EN = {
   'form.title': 'Add your source',
   'form.for': 'For the TV showing {code}',
   'form.otherCode': 'Use another code',
+  'form.mine': 'Your TV should be showing this code now. If it isn’t, don’t send anything.',
   'form.body': 'Use the details your provider gave you. Lablo comes with no sources of its own.',
   'form.type': 'Source type',
   'type.xtream': '{name} login',
@@ -82,6 +83,13 @@ export const EN = {
 
   'check.title': 'Confirm a source on your TV',
   'check.body': 'Your TV asks for the login of one of its sources before it sets a PIN. Type it as your provider gave it, or choose the playlist file you added to the TV.',
+
+  'mine.title': 'Does your TV show this code?',
+  'mine.body': 'Look at the TV you’re adding. Go on only if it shows this code right now.',
+  'mine.yes': 'Yes, my TV shows it',
+  'mine.no': 'No',
+  'mine.stopTitle': 'Then don’t go on',
+  'mine.stop': 'Someone may have sent you this link to get your Lablo code. Anyone who has your code can use your licence and see your sources. Only type it for a TV in front of you.',
 
   'link.title': 'Add your TV to your Lablo code',
   'link.body': 'Type the Lablo code from a TV that’s on it: there, open Settings › Licence › Show the Lablo code.',
@@ -537,7 +545,7 @@ export const EN = {
   'sub.email': 'Your email address',
   'sub.send': 'Sign up',
   'sub.sending': 'Signing up…',
-  'sub.sent': 'Check your inbox. Open the link in our mail within {hours} hours to start the updates.',
+  'sub.sent': 'Check your inbox. Open the link in our mail within {hours} hours to start the updates. No mail after a few minutes? Check your spam folder, then try again.',
   'sub.invalid': 'That isn’t an email address we can use. Check it and try again.',
   'sub.limited': 'Too many sign-ups from this network. Try again later.',
   'sub.unavailable': 'Signing up isn’t working right now. Try again later.',
@@ -614,6 +622,7 @@ export const AR: Readonly<Record<MessageKey, Message>> = {
   'form.title': 'أضف مصدرك',
   'form.for': 'إلى التلفاز الذي يعرض الرمز {code}',
   'form.otherCode': 'استخدام رمز آخر',
+  'form.mine': 'يجب أن يكون هذا الرمز ظاهرًا على تلفازك الآن. إن لم يكن كذلك، فلا ترسل شيئًا.',
   'form.body': 'استخدم البيانات التي أرسلها لك مزوّد الخدمة. لا يأتي لابلو بأي مصادر خاصة به.',
   'form.type': 'نوع المصدر',
   'type.xtream': 'تسجيل دخول {name}',
@@ -655,6 +664,13 @@ export const AR: Readonly<Record<MessageKey, Message>> = {
 
   'check.title': 'تأكيد مصدر على تلفازك',
   'check.body': 'يطلب تلفازك بيانات الدخول لأحد مصادره قبل تعيين رمز سري. اكتبها كما أعطاك إياها مزوّد الخدمة، أو اختر ملف قائمة التشغيل الذي أضفته إلى التلفاز.',
+
+  'mine.title': 'هل يعرض تلفازك هذا الرمز؟',
+  'mine.body': 'انظر إلى التلفاز الذي تضيفه. لا تتابع إلا إذا كان يعرض هذا الرمز الآن.',
+  'mine.yes': 'نعم، يعرضه تلفازي',
+  'mine.no': 'لا',
+  'mine.stopTitle': 'إذن لا تتابع',
+  'mine.stop': 'ربما أرسل إليك أحدهم هذا الرابط ليحصل على رمز لابلو الخاص بك. من لديه رمزك يستطيع استخدام ترخيصك ورؤية مصادرك. لا تكتبه إلا لتلفاز أمامك.',
 
   'link.title': 'أضِف تلفازك إلى رمز لابلو',
   'link.body': 'اكتب رمز لابلو من تلفاز مضاف إليه: افتح عليه الإعدادات › الترخيص › عرض رمز لابلو.',
@@ -1091,7 +1107,7 @@ export const AR: Readonly<Record<MessageKey, Message>> = {
   'sub.email': 'عنوان بريدك الإلكتروني',
   'sub.send': 'اشترك',
   'sub.sending': 'جارٍ الاشتراك…',
-  'sub.sent': 'تفقّد بريدك الوارد. افتح الرابط في رسالتنا خلال {hours} ساعة لتبدأ التحديثات.',
+  'sub.sent': 'تفقّد بريدك الوارد. افتح الرابط في رسالتنا خلال {hours} ساعة لتبدأ التحديثات. لم تصلك رسالة بعد بضع دقائق؟ تفقّد مجلد الرسائل غير المرغوب فيها، ثم حاول مرة أخرى.',
   'sub.invalid': 'هذا ليس عنوان بريد إلكتروني يمكننا استخدامه. تحقّق منه وحاول مرة أخرى.',
   'sub.limited': 'اشتراكات كثيرة من هذه الشبكة. حاول مرة أخرى لاحقًا.',
   'sub.unavailable': 'الاشتراك لا يعمل الآن. حاول مرة أخرى لاحقًا.',

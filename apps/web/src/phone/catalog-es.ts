@@ -33,6 +33,7 @@ export const ES: Readonly<Record<MessageKey, Message>> = {
   'form.title': 'Agregue su fuente',
   'form.for': 'Para el televisor que muestra {code}',
   'form.otherCode': 'Usar otro código',
+  'form.mine': 'Su televisor debería mostrar este código ahora. Si no es así, no envíe nada.',
   'form.body': 'Use los datos que le dio su proveedor. Lablo no incluye fuentes propias.',
   'form.type': 'Tipo de fuente',
   'type.xtream': 'Cuenta de {name}',
@@ -74,6 +75,13 @@ export const ES: Readonly<Record<MessageKey, Message>> = {
 
   'check.title': 'Confirme una fuente en su televisor',
   'check.body': 'Su televisor pide los datos de acceso de una de sus fuentes antes de crear un PIN. Escríbalos tal como se los dio su proveedor, o elija el archivo de lista que agregó al televisor.',
+
+  'mine.title': '¿Su televisor muestra este código?',
+  'mine.body': 'Mire el televisor que va a agregar. Continúe solo si muestra este código ahora mismo.',
+  'mine.yes': 'Sí, mi televisor lo muestra',
+  'mine.no': 'No',
+  'mine.stopTitle': 'Entonces no continúe',
+  'mine.stop': 'Es posible que alguien le haya enviado este enlace para obtener su código Lablo. Quien tenga su código puede usar su licencia y ver sus fuentes. Escríbalo solo para un televisor que tenga delante.',
 
   'link.title': 'Agregue su televisor a su código Lablo',
   'link.body': 'Escriba el código Lablo de un televisor que forme parte de él: allí, abra Configuración › Licencia › Mostrar el código Lablo.',
@@ -522,7 +530,7 @@ export const ES: Readonly<Record<MessageKey, Message>> = {
   'sub.email': 'Su correo electrónico',
   'sub.send': 'Suscribirse',
   'sub.sending': 'Suscribiendo…',
-  'sub.sent': 'Revise su bandeja de entrada. Abra el enlace de nuestro correo en un plazo de {hours} horas para empezar a recibir las novedades.',
+  'sub.sent': 'Revise su bandeja de entrada. Abra el enlace de nuestro correo en un plazo de {hours} horas para empezar a recibir las novedades. ¿No llega nada en unos minutos? Revise la carpeta de spam y vuelva a intentarlo.',
   'sub.invalid': 'No podemos usar esa dirección de correo. Verifíquela e inténtelo de nuevo.',
   'sub.limited': 'Demasiadas suscripciones desde esta red. Inténtelo de nuevo más tarde.',
   'sub.unavailable': 'Las suscripciones no funcionan en este momento. Inténtelo de nuevo más tarde.',
