@@ -625,7 +625,7 @@ export const ES: Readonly<Record<MessageKey, string>> = {
   'follows.line': '{channel} · {start} – {end}',
 
   'backup.title': 'Copia de seguridad',
-  'backup.intro': 'Copia cifrada de sus fuentes, favoritos, historial, ajustes y código Lablo, por si restablece la TV.',
+  'backup.intro': 'Copia cifrada de sus fuentes, favoritos, historial, ajustes y código Lablo, por si restablece el televisor.',
   'backup.switch': 'Copia de seguridad',
   'backup.sentAt': 'Última copia: {day}, {time}',
   'backup.notSent': 'Aún sin copia de seguridad',
