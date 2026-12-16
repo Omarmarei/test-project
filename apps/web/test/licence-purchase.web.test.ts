@@ -354,7 +354,7 @@ describe('a purchase at Samsung', () => {
     expect(await licences()).toStrictEqual([row(home.householdId, 'one', 'samsung', 'INV-2', tv)]);
   });
 
-  it('keeps the price Samsung’s list gives and the geo country of the TV’s request, not its body’s; none when unreadable; a fake purchase keeps only the country (step 94e4)', async () => {
+  it('keeps the price Samsung’s list gives (none when unreadable) and the store country whose list it was in (step 98c2); a fake purchase keeps only the request’s geo country (step 94e4)', async () => {
     const { tv, home } = await seatedHome();
     samsung.buy('INV-30', home.householdId, 'LABLO_HOME', { price: { amount: '99.99', currency: 'SAR' } });
     samsung.buy('INV-31', home.householdId, 'LABLO_ONE');
@@ -369,8 +369,8 @@ describe('a purchase at Samsung', () => {
     geo = 'US';
     expect(tokenDoc(await buy(tv, home, 'samsung', 'home', 'INV-30'))).toMatchObject({ state: 'licensed' });
     expect(await paidColumns()).toStrictEqual([
-      { receiptHash: storeRefHash('INV-30'), amount: '99.99', currency: 'SAR', usd: null, country: 'SA' },
-      { receiptHash: storeRefHash('INV-31'), amount: null, currency: null, usd: null, country: null },
+      { receiptHash: storeRefHash('INV-30'), amount: '99.99', currency: 'SAR', usd: null, country: 'AE' },
+      { receiptHash: storeRefHash('INV-31'), amount: null, currency: null, usd: null, country: 'AE' },
       { receiptHash: storeRefHash('r-30'), amount: null, currency: null, usd: null, country: 'KW' },
     ]);
   });
@@ -662,7 +662,7 @@ describe('the push of a Samsung sale (step 94f6a)', () => {
     return { d, events, tasks, drain };
   }
 
-  it('goes after the answer with the product, Samsung, the geo country and the price, once: a retry, a restore and the fake store push nothing', async () => {
+  it('goes after the answer with the product, Samsung, its store country and the price, once: a retry, a restore and the fake store push nothing', async () => {
     const { tv, home } = await seatedHome();
     const { d, events, tasks, drain } = pushing();
     samsung.buy('INV-P1', home.householdId, 'LABLO_HOME', { price: { amount: '99.99', currency: 'SAR' } });
@@ -672,7 +672,7 @@ describe('the push of a Samsung sale (step 94f6a)', () => {
     expect(events).toStrictEqual([]);
     expect(tokenDoc(await buy(tv, home, 'samsung', 'home', 'INV-P1', d))).toMatchObject({ state: 'licensed' });
     expect(tokenDoc(await buy(tv, home, 'fake', 'one', 'r-p1', d))).toMatchObject({ state: 'licensed' });
-    expect(await drain()).toStrictEqual([{ kind: 'sale', product: 'home', channel: 'samsung', country: 'SA', amount: '99.99', currency: 'SAR', usd: null }]);
+    expect(await drain()).toStrictEqual([{ kind: 'sale', product: 'home', channel: 'samsung', country: 'AE', amount: '99.99', currency: 'SAR', usd: null }]);
   });
 
   it('of a blocked TV is a payment issue’s push instead, once', async () => {

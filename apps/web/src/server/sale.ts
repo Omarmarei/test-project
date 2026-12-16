@@ -18,6 +18,8 @@
  *   redeem only on a TV in that country (`codeLock`; the order keeps it as `lockedTo`, and the
  *   redeem route refuses other TVs). **Egypt's price sells a code only so locked** (decision 20's
  *   Q7, step 90b4): `HOUSEHOLD_ONLY_COUNTRIES` without `lock: true` sell only to a TV's QR.
+ * - **A TV's QR sells at the TV's country's price** (step 98c2, `householdCountry`), whatever the
+ *   phone's address: the licence is the household's, so its TVs' country is where it is bought.
  * - **Same origin only:** our own page calls these routes, so they send no CORS header.
  * - **Rate limits** per caller address (through `rateKey`, never the address): orders (each makes a
  *   row) and state reads (the page polls).
@@ -39,7 +41,7 @@ import { db } from './db';
 import { errorKind } from './health';
 import type { BodySchema } from './http';
 import { apiError, callerKey, json, otherSiteRefused, readBody } from './http';
-import { newVoucherCode, refusalOf, upgradable, voucherHash } from './licence';
+import { householdCountry, newVoucherCode, refusalOf, upgradable, voucherHash } from './licence';
 import { LicenceSetupError } from './licence-setup';
 import type { MailSetup } from './mail';
 import { mailSetup } from './mail';
@@ -276,24 +278,32 @@ export function saleOffers(prices: SalePrices | null, country: string | null, ro
  */
 export type SaleModel = { readonly kind: 'off' } | { readonly kind: 'unavailable' } | { readonly kind: 'open'; readonly offers: SaleOffer[]; readonly lockedTo: string | null };
 
+/** What the buy page opened by a TV's QR (`/buy?h=`) reads of its household. */
+export interface QrHousehold {
+  /** Where its TVs are, whose price the page shows (`householdCountry`, step 98c2); null: not known, the default's. */
+  readonly country: string | null;
+  /** Whether it may buy the upgrade (`upgradable`, step 90c1). */
+  readonly upgrade: boolean;
+}
+
 /**
- * Whether the household a TV's QR names (`/buy?h=`) may buy the upgrade (`upgradable`, step 90c1):
- * false for an id that isn't one. A database failure is logged by its kind and offers no upgrade:
- * Home and One still sell, and the order route reads the household again.
+ * The household a TV's QR names, or null for an id that isn't one and for a database failure,
+ * which is logged by its kind. The page then shows the phone's country's offers without the
+ * upgrade, and the order route, which reads the household again, says what it costs.
  */
-export async function qrUpgradable(client: () => PrismaClient, household: string | null): Promise<boolean> {
-  if (household === null || !isHousehold(household)) return false;
+export async function qrHousehold(client: () => PrismaClient, household: string | null, now: () => number = Date.now): Promise<QrHousehold | null> {
+  if (household === null || !isHousehold(household)) return null;
   try {
-    return await upgradable(client(), household);
+    return { country: await householdCountry(client(), household, now()), upgrade: await upgradable(client(), household) };
   } catch (error) {
-    console.error(`sale: the buy page could not read the household's licences (${errorKind(error)})`);
-    return false;
+    console.error(`sale: the buy page could not read the household (${errorKind(error)})`);
+    return null;
   }
 }
 
 /**
  * Whether a buy page opened by a TV's QR may read its household (step 98d1): false past the caller's
- * limit, or without the services' setup. The page then offers no upgrade, as when the read fails.
+ * limit, or without the services' setup. The page is then the one of a failed read (`qrHousehold`).
  */
 export async function qrReadAllowed(headers: Headers, from: () => Pick<SaleDeps, 'limiter' | 'rateSecret'> = services): Promise<boolean> {
   try {
@@ -452,14 +462,17 @@ function isUniqueClash(error: unknown): boolean {
  * address. 503 while the mail setup fails (on Vercel until step 34), before anything is written.
  *
  * **For a TV's QR** (`household`, step 78w4a): `{amount, currency, widget}` (201), the widget's
- * `uid` the household (64 hex, the LG's form) and its success URL `/buy?h=<id>&paid=1`; 404 for a
+ * `uid` the household (64 hex, the LG's form) and its success URL `/buy?h=<id>&paid=1`, at the
+ * price of the household's TVs' country (`householdCountry`, step 98c2; not known: the default's),
+ * which the pingback measures the payment against too; 404 for a
  * household the server doesn't know, 409 for the upgrade (step 90c1) to a household that holds no
  * One or holds a Home (`upgradable`). No order and no code: the pingback's household branch (71c2)
  * gives the household the licence, which its TVs' next check reads. The only write is the price
  * and country on the household's payment start (step 94e4), for that licence.
  *
  * **What was charged** (step 94e4): an order keeps the offer's amount and currency (the ones the
- * widget signs) and the request's geo country (`requestCountry`); its pingback adds the dollars.
+ * widget signs) and the request's geo country (`requestCountry`); its pingback adds the dollars,
+ * measured against that country's price.
  */
 export async function createOrder(deps: SaleDeps, request: Request): Promise<Response> {
   const otherSite = otherSiteRefused(request);
@@ -470,15 +483,16 @@ export async function createOrder(deps: SaleDeps, request: Request): Promise<Res
   if (!body.ok) return body.response;
   const { product, lang, household, email, gift } = body.value;
   const prices = await deps.prices();
-  const country = requestCountry(request.headers);
+  if (prices === null) return apiError(404, 'not_found');
+  const now = deps.now();
+  const client = deps.db();
+  const country = household === null ? requestCountry(request.headers) : await householdCountry(client, household, now);
   // The upgrade is offered here only to ask its price; whether this household may buy it is read below.
   const offer = saleOffers(prices, country, household === null ? 'code' : 'household', product === 'upgrade').find((one) => one.product === product);
   if (offer === undefined) return apiError(404, 'not_found');
   const setup = deps.paymentwall();
   // Before any write: without a mail setup, an order given with an address is refused (503).
   const secret = email === null ? null : deps.mail().secret;
-  const now = deps.now();
-  const client = deps.db();
   if (household !== null) {
     // A TV's QR (step 78w4a): Paymentwall's `uid` is the household, as the LG's, so the pingback's
     // household branch gives it the licence. No order, no code: nothing is written here.
@@ -488,8 +502,8 @@ export async function createOrder(deps: SaleDeps, request: Request): Promise<Res
     if (await refusalOf(client, null, household)) return apiError(403, 'blocked');
     // Step 90c1: the upgrade only for a household holding a One and no Home.
     if (product === 'upgrade' && !(await upgradable(client, household))) return apiError(409, 'conflict');
-    // Step 94e4 (review line 8): the price this widget signs and the phone's country go on the TV's
-    // payment start (`startPayment`), which the pingback copies to the licence. No start: nothing.
+    // Step 94e4 (review line 8): the price this widget signs and its country go on the TV's payment
+    // start (`startPayment`), which the pingback copies to the licence. No start: nothing.
     await client.paymentStart.updateMany({ where: { householdId: household }, data: { ...(paidPrice(offer.amount, offer.currency) ?? NO_PRICE), country } });
     const widget = paymentwallWidgetUrl(setup, {
       uid: householdUid(household),

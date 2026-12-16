@@ -12,14 +12,14 @@ import * as stateRouteModule from '../src/app/v1/licence/order/[id]/route';
 import type { PrismaClient } from '../src/generated/prisma/client';
 import { createDb } from '../src/server/db';
 import type { LicenceDeps } from '../src/server/licence';
-import { checkLicence, createHousehold, joinHousehold, licenceRoute, paymentwallPingback, redeemLicence, voucherHash, voucherReceiptHash } from '../src/server/licence';
+import { checkLicence, createHousehold, joinHousehold, licenceRoute, PAYMENT_START_MS, paymentwallPingback, redeemLicence, voucherHash, voucherReceiptHash } from '../src/server/licence';
 import { LicenceSetupError } from '../src/server/licence-setup';
 import { MemoryRateLimiter } from '../src/server/rate-limit';
 import { resetServices } from '../src/server/services';
 import type { PriceBookDeps } from '../src/server/price-book';
 import { homeSaleOn, PRICE_BOOK_CACHE_MS, priceBook, resetPriceBook } from '../src/server/price-book';
 import type { SaleDeps, SalePrices } from '../src/server/sale';
-import { createOrder, ORDER_BODY_MAX_BYTES, ORDER_UNPAID_KEPT_MS, orderState, qrReadAllowed, qrUpgradable, SALE_LIMITS, resetSalePrices, saleModel, saleRoute, salePricesFrom } from '../src/server/sale';
+import { createOrder, ORDER_BODY_MAX_BYTES, ORDER_UNPAID_KEPT_MS, orderState, qrHousehold, qrReadAllowed, SALE_LIMITS, resetSalePrices, saleModel, saleRoute, salePricesFrom } from '../src/server/sale';
 import type { PaymentwallSetup } from '../src/server/stores/paymentwall';
 import { resetPaymentwallSetup, widgetSignature } from '../src/server/stores/paymentwall';
 import { storeRefHash } from '../src/server/stores/products';
@@ -158,6 +158,11 @@ async function tvState(tv: LicenceKeys): Promise<LicenceTokenDoc> {
   const token = licenceTokenResponseSchema.parse(await response.json());
   expect(verifyLicenceToken(token, [SIGNER.publicKey])).toBe(true);
   return licenceTokenDocSchema.parse(JSON.parse(token.doc));
+}
+
+/** A TV's check from `country`: where the server then knows it is (step 98c2: a QR sells at that country's price). */
+async function checkedIn(tv: LicenceKeys, country: string): Promise<void> {
+  expect((await checkLicence(licenceDeps(), tvPost('check', { tvId: tv.tvId, secret: tv.secret, ...APP }, country))).status).toBe(200);
 }
 
 const orderRow = (id: string) => client.webOrder.findUnique({ where: { id } });
@@ -376,11 +381,12 @@ describe('an order (POST /v1/licence/order)', () => {
 
 describe('a TV’s QR (POST /v1/licence/order with a household, step 78w4a)', () => {
   /** A household with one TV seated, as the TV's create run makes it before the QR shows. */
-  async function seatedHome(): Promise<{ tv: LicenceKeys; home: HouseholdKeys }> {
+  async function seatedHome(country: string | null = null): Promise<{ tv: LicenceKeys; home: HouseholdKeys }> {
     const tv = newTv();
     const home = householdKeys(new Uint8Array(randomBytes(32)));
     const response = await createHousehold(licenceDeps(), tvPost('household', { tvId: tv.tvId, secret: tv.secret, ...APP, householdId: home.householdId, auth: home.auth, label: sealSeatLabel('Living room', home.labelKey) }));
     expect(response.status).toBe(200);
+    if (country !== null) await checkedIn(tv, country);
     return { tv, home };
   }
   const written = async () => [await client.webOrder.count(), await client.voucher.count(), await client.licence.count()];
@@ -425,8 +431,40 @@ describe('a TV’s QR (POST /v1/licence/order with a household, step 78w4a)', ()
     expect(logged).toStrictEqual([]);
   });
 
-  it('prices by the buyer’s country and names the product in the page’s language, as an order', async () => {
-    const { home } = await seatedHome();
+  it('prices by the country its TVs are in, whatever the phone’s (step 98c2): the payment start’s, else the one of the TV that checked last, else the default', async () => {
+    const { tv, home } = await seatedHome();
+    const price = async (phone: string | null): Promise<string> => {
+      const answer = (await (await order({ product: 'home', lang: 'en', household: home.householdId }, phone)).json()) as { amount: string; currency: string };
+      return `${answer.amount} ${answer.currency}`;
+    };
+    const country = async (): Promise<string | null> => (await qrHousehold(() => client, home.householdId, () => clock))!.country;
+    // Not known: the default's, even for a phone in Saudi Arabia.
+    expect([await price('SA'), await country()]).toStrictEqual(['24.99 USD', null]);
+    await checkedIn(tv, 'SA');
+    expect([await price('AE'), await price(null), await country()]).toStrictEqual(['94.00 SAR', '94.00 SAR', 'SA']);
+    // A second TV, in the Emirates, checks later; then the first one again. A TV that never checked says nothing.
+    const other = await joined(home);
+    await joined(home);
+    clock += 1000;
+    await checkedIn(other, 'AE');
+    expect([await price('SA'), await country()]).toStrictEqual(['92.00 AED', 'AE']);
+    clock += 1000;
+    await checkedIn(tv, 'SA');
+    expect(await country()).toBe('SA');
+    // The TV about to pay says where it is, for as long as its start counts.
+    await client.paymentStart.create({ data: { householdId: home.householdId, tvIdHash: other.tvIdHash, createdAt: new Date(clock), country: 'AE' } });
+    expect([await price('SA'), await country()]).toStrictEqual(['92.00 AED', 'AE']);
+    clock += PAYMENT_START_MS - 1;
+    expect(await country()).toBe('AE');
+    clock += 1;
+    expect([await price('AE'), await country()]).toStrictEqual(['94.00 SAR', 'SA']);
+    // Another household's TVs count for nothing.
+    await seatedHome('AE');
+    expect(await country()).toBe('SA');
+  });
+
+  it('names the product in the page’s language, as an order', async () => {
+    const { home } = await seatedHome('SA');
     const response = await order({ product: 'one', lang: 'ar', household: home.householdId }, 'SA');
     expect(response.status).toBe(201);
     const answer = (await response.json()) as { amount: string; currency: string; widget: string };
@@ -437,8 +475,8 @@ describe('a TV’s QR (POST /v1/licence/order with a household, step 78w4a)', ()
     expect(params.get('success_url')).toBe(`https://lablo.example/buy?h=${home.householdId}&paid=1&lang=ar`);
   });
 
-  it('sells at Egypt’s price to a TV’s QR, and no code at all to Egypt (decision 20’s Q7, step 90b4)', async () => {
-    const { home } = await seatedHome();
+  it('sells at Egypt’s price to the QR of a TV in Egypt, and no code at all to Egypt (decision 20’s Q7, step 90b4)', async () => {
+    const { home } = await seatedHome('EG');
     const prices = (): SalePrices | null => salePricesFrom({ LABLO_WEB_PRICES: JSON.stringify({ '*': { currency: 'USD', one: '12.99', home: '24.99' }, EG: { currency: 'EGP', one: '299.00', home: '499.00' } }) });
     for (const product of ['one', 'home'] as const) {
       const response = await order({ product, lang: 'ar', household: home.householdId }, 'EG', saleDeps({ prices }));
@@ -447,6 +485,9 @@ describe('a TV’s QR (POST /v1/licence/order with a household, step 78w4a)', ()
       // An Egyptian code: none, neither at Egypt's price nor at the default's.
       expect((await order({ product, lang: 'ar' }, 'EG', saleDeps({ prices }))).status, product).toBe(404);
     }
+    // The QR of a TV elsewhere, read by a phone in Egypt: that TV's country's price (step 98c2).
+    const abroad = await order({ product: 'home', lang: 'en', household: (await seatedHome('US')).home.householdId }, 'EG', saleDeps({ prices }));
+    expect([abroad.status, await abroad.json()]).toMatchObject([201, { amount: '24.99', currency: 'USD' }]);
     // A Saudi buyer's code still sells, at the default's price.
     const saudi = await order({ product: 'one', lang: 'en' }, 'SA', saleDeps({ prices }));
     expect([saudi.status, await saudi.json()]).toMatchObject([201, { amount: '12.99', currency: 'USD' }]);
@@ -469,7 +510,7 @@ describe('a TV’s QR (POST /v1/licence/order with a household, step 78w4a)', ()
     const stranger = householdKeys(new Uint8Array(randomBytes(32))).householdId;
     expect((await order({ product: 'home', lang: 'en', household: stranger })).status).toBe(404);
     expect((await order({ product: 'home', lang: 'en', household: home.householdId }, null, saleDeps({ prices: () => null }))).status).toBe(404);
-    expect((await order({ product: 'one', lang: 'en', household: home.householdId }, 'AE')).status).toBe(404);
+    expect((await order({ product: 'one', lang: 'en', household: (await seatedHome('AE')).home.householdId })).status).toBe(404);
     for (const household of [`${home.householdId.slice(0, 42)}!`, `${home.householdId}A`, home.householdId.slice(1), Buffer.from(home.householdId, 'base64url').toString('hex')])
       expect((await order({ product: 'home', lang: 'en', household })).status, household).toBe(400);
     // No upgrade price (the default prices have none): 404, as any product with no price (step 90c1).
@@ -490,10 +531,10 @@ describe('a TV’s QR (POST /v1/licence/order with a household, step 78w4a)', ()
     expect((await upgrade()).status).toBe(409);
     await kept('one', 'own-one-90c1', { tvIdHash: tv.tvIdHash });
     expect((await upgrade()).status).toBe(409);
-    expect(await qrUpgradable(() => client, home.householdId)).toBe(false);
+    expect((await qrHousehold(() => client, home.householdId))?.upgrade).toBe(false);
     // The code's One: the upgrade's widget, at its price, named in the page's language.
     const one = await kept('one', 'code-one-90c1', { householdId: home.householdId });
-    expect(await qrUpgradable(() => client, home.householdId)).toBe(true);
+    expect((await qrHousehold(() => client, home.householdId))?.upgrade).toBe(true);
     const response = await upgrade(null, 'fr');
     expect(response.status).toBe(201);
     const answer = (await response.json()) as { amount: string; currency: string; widget: string };
@@ -506,7 +547,9 @@ describe('a TV’s QR (POST /v1/licence/order with a household, step 78w4a)', ()
       '12.00',
     ]);
     // No upgrade price in Canada: 404, as any product with none there.
-    expect((await upgrade('CA')).status).toBe(404);
+    const canada = (await seatedHome('CA')).home.householdId;
+    await kept('one', 'code-one-90c1-ca', { householdId: canada });
+    expect((await order({ product: 'upgrade', lang: 'en', household: canada }, null, saleDeps({ prices: UPGRADE_PRICES }))).status).toBe(404);
     // The One refunded: none to upgrade.
     await client.licence.update({ where: { id: one.id }, data: { refundedAt: new Date(clock) } });
     expect((await upgrade()).status).toBe(409);
@@ -514,7 +557,7 @@ describe('a TV’s QR (POST /v1/licence/order with a household, step 78w4a)', ()
     await kept('one', 'code-one-90c1-b', { householdId: home.householdId });
     await kept('upgrade', 'code-upgrade-90c1', { householdId: home.householdId });
     expect((await upgrade()).status).toBe(409);
-    expect(await qrUpgradable(() => client, home.householdId)).toBe(false);
+    expect((await qrHousehold(() => client, home.householdId))?.upgrade).toBe(false);
     // Only this test's own rows: no order, no voucher.
     expect([await client.webOrder.count(), await client.voucher.count()]).toStrictEqual([0, 0]);
     expect(logged).toStrictEqual([]);
@@ -523,14 +566,14 @@ describe('a TV’s QR (POST /v1/licence/order with a household, step 78w4a)', ()
   it('the buy page offers no upgrade for a missing or malformed household, nor when the database fails (logged by its kind only)', async () => {
     const { home } = await seatedHome();
     await client.licence.create({ data: { householdId: home.householdId, kind: 'one', store: 'paymentwall', receiptHash: 'code-one-90c1-page', createdAt: new Date(clock) } });
-    expect(await qrUpgradable(() => client, home.householdId)).toBe(true);
-    for (const household of [null, '', `${home.householdId}A`, Buffer.from(home.householdId, 'base64url').toString('hex')]) expect(await qrUpgradable(() => client, household), String(household)).toBe(false);
+    expect((await qrHousehold(() => client, home.householdId))?.upgrade).toBe(true);
+    for (const household of [null, '', `${home.householdId}A`, Buffer.from(home.householdId, 'base64url').toString('hex')]) expect(await qrHousehold(() => client, household), String(household)).toBeNull();
     expect(logged).toStrictEqual([]);
     const failing = (): PrismaClient => {
       throw Object.assign(new Error(`no database at postgres://user:${home.auth}@db`), { code: 'P1001' });
     };
-    expect(await qrUpgradable(failing, home.householdId)).toBe(false);
-    expect(logged).toStrictEqual(["error: sale: the buy page could not read the household's licences (P1001)"]);
+    expect(await qrHousehold(failing, home.householdId)).toBeNull();
+    expect(logged).toStrictEqual(["error: sale: the buy page could not read the household (P1001)"]);
   });
 
   /** A second TV joins the household a minute later (so it is the later-added seat). */
@@ -855,6 +898,28 @@ describe('Paymentwall’s pingback for an order', () => {
     }
   });
 
+  it('takes a payment of at least two-thirds of the price in the country of its order (step 98c2)', async () => {
+    await raw.query('DELETE FROM "PriceBook"');
+    try {
+      for (const [n, country, currency, amount, usd] of [[1, '*', 'USD', '24.99', '24.99'], [2, 'EG', 'EGP', '499.00', '10.00']] as const)
+        await client.priceBook.create({ data: { id: `p98c2${String(n).padStart(28, '0')}`, product: 'home', channel: 'web', country, currency, amount, usd, validFrom: new Date(T0 - 30 * DAY) } });
+      resetPriceBook();
+      const saudi = (await made({ product: 'home', lang: 'en' }, 'SA')).order;
+      expect((await send(fields(saudi, 'home', 'b98c2-a', '0', { REVENUE_PAYMENT: '16.65' }))).status).toBe(400);
+      expect(await orderRow(saudi)).toMatchObject({ refHash: null });
+      expect(await send(fields(saudi, 'home', 'b98c2-a', '0', { REVENUE_PAYMENT: '16.66' }))).toStrictEqual(OK);
+      const egypt = (await made({ product: 'home', lang: 'en' }, 'EG')).order;
+      expect((await send(fields(egypt, 'home', 'b98c2-b', '0', { REVENUE_PAYMENT: '6.65' }))).status).toBe(400);
+      expect(await send(fields(egypt, 'home', 'b98c2-b', '0', { REVENUE_PAYMENT: '6.66' }))).toStrictEqual(OK);
+      const unknown = (await made()).order;
+      expect((await send(fields(unknown, 'home', 'b98c2-c', '0', { REVENUE_PAYMENT: '10.00' }))).status).toBe(400);
+    } finally {
+      await raw.query('DELETE FROM "PriceBook"');
+      await raw.query('DELETE FROM "PaymentIssue" WHERE "kind" = \'under_floor\'');
+      resetPriceBook();
+    }
+  });
+
   it('a test pingback for a real order pays it, as a household’s does', async () => {
     const { order: id, code } = await made();
     expect(await send(fields(id, 'home','t1796288400', '0', { is_test: '1' }))).toStrictEqual(OK);
@@ -964,11 +1029,12 @@ describe('the price book’s rows (step 94e1)', () => {
     await raw.query('INSERT INTO "PriceCountry" ("country", "lock", "qrOnly") VALUES (\'EG\', false, true) ON CONFLICT ("country") DO UPDATE SET "lock" = false, "qrOnly" = true');
   }
 
-  async function seatedHome(): Promise<HouseholdKeys> {
+  async function seatedHome(country: string | null = null): Promise<HouseholdKeys> {
     const tv = newTv();
     const home = householdKeys(new Uint8Array(randomBytes(32)));
     const response = await createHousehold(licenceDeps(), tvPost('household', { tvId: tv.tvId, secret: tv.secret, ...APP, householdId: home.householdId, auth: home.auth, label: sealSeatLabel('Living room', home.labelKey) }));
     expect(response.status).toBe(200);
+    if (country !== null) await checkedIn(tv, country);
     return home;
   }
 
@@ -1028,7 +1094,7 @@ describe('the price book’s rows (step 94e1)', () => {
   });
 
   it('keeps Egypt QR-only from the migration’s row, with or without prices of its own, until the panel clears it', async () => {
-    const home = await seatedHome();
+    const home = await seatedHome('EG');
     await price('*', 'one', 'USD', '12.99');
     await price('*', 'home', 'USD', '24.99');
     // No Egyptian rows: the QR sells at the default's price, a code is refused (review line 1).
@@ -1124,7 +1190,7 @@ describe('what was charged (step 94e4, review line 8)', () => {
     expect(await client.voucher.count()).toBe(0);
   });
 
-  it('a TV’s QR writes the price it signs and the phone’s country on the household’s payment start, and nothing without one', async () => {
+  it('a TV’s QR writes the price it signs and its TV’s country on the household’s payment start, and nothing without one', async () => {
     const homes: HouseholdKeys[] = [];
     let tvHash = '';
     for (let n = 0; n < 2; n++) {
@@ -1136,14 +1202,11 @@ describe('what was charged (step 94e4, review line 8)', () => {
       if (n === 0) tvHash = tv.tvIdHash;
     }
     await client.paymentStart.create({ data: { householdId: homes[0]!.householdId, tvIdHash: tvHash, createdAt: new Date(T0), country: 'AE' } });
-    expect((await order({ product: 'one', lang: 'en', household: homes[0]!.householdId }, 'SA')).status).toBe(201);
+    expect((await order({ product: 'home', lang: 'en', household: homes[0]!.householdId }, 'SA')).status).toBe(201);
     expect((await order({ product: 'home', lang: 'en', household: homes[1]!.householdId }, 'SA')).status).toBe(201);
     expect(await client.paymentStart.findMany({ select: { householdId: true, tvIdHash: true, createdAt: true, amount: true, currency: true, country: true } })).toStrictEqual([
-      { householdId: homes[0]!.householdId, tvIdHash: tvHash, createdAt: new Date(T0), amount: '49.00', currency: 'SAR', country: 'SA' },
+      { householdId: homes[0]!.householdId, tvIdHash: tvHash, createdAt: new Date(T0), amount: '92.00', currency: 'AED', country: 'AE' },
     ]);
-    // The phone's country, even none.
-    expect((await order({ product: 'home', lang: 'en', household: homes[0]!.householdId })).status).toBe(201);
-    expect(await client.paymentStart.findUniqueOrThrow({ where: { householdId: homes[0]!.householdId }, select: { amount: true, currency: true, country: true } })).toStrictEqual({ amount: '24.99', currency: 'USD', country: null });
   });
 });
 

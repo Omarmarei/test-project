@@ -16,6 +16,9 @@
  *   from it at each call, so a scheduled row goes live at its `validFrom`. An order reads the book
  *   afresh (`fresh`): the cache may delay what a page shows, never what is charged. A failed read
  *   throws `PriceBookUnavailable` and is never cached; nothing falls back to the env after one.
+ * - **What a payment must reach** (step 98c2, `paymentFloorUsd`): its product's floor, and
+ *   two-thirds of the least US dollars its country may be paying for the product, from the `web`
+ *   and `lg` rows (`leastUsd`).
  */
 import type { LicenceProduct } from '@lablo/protocol';
 import { LICENCE_PRODUCTS } from '@lablo/protocol';
@@ -31,6 +34,13 @@ import { HOUSEHOLD_ONLY_COUNTRIES, SALE_PRICES_ENV, salePrices, salePricesFrom }
 /** How long one read of the book serves the pages of a process. */
 export const PRICE_BOOK_CACHE_MS = 60_000;
 
+/**
+ * How long a price that ended still counts as one a buyer may be paying, and a country's new price
+ * shares with the default's (step 98c2): LG's prices are set by hand in Paymentwall's area after
+ * the book's (a portal task), so the two differ for some days.
+ */
+export const PRICE_LAG_MS = 14 * 86_400_000;
+
 /** A `web` row of the book that had not ended when it was read. */
 export interface WebPriceRow {
   /** `*` or ISO-2. */
@@ -38,6 +48,19 @@ export interface WebPriceRow {
   readonly product: LicenceProduct;
   readonly currency: string;
   readonly amount: string;
+  /** Epoch milliseconds. */
+  readonly validFrom: number;
+  /** Epoch milliseconds; null: open. */
+  readonly validTo: number | null;
+}
+
+/** A `web` or `lg` row as a payment is measured against it (step 98c2): its US dollars, as a number. */
+export interface PayableRow {
+  readonly channel: 'web' | 'lg';
+  /** `*` or ISO-2. */
+  readonly country: string;
+  readonly product: LicenceProduct;
+  readonly usd: number;
   /** Epoch milliseconds. */
   readonly validFrom: number;
   /** Epoch milliseconds; null: open. */
@@ -57,6 +80,8 @@ export interface PriceBookRead {
   readonly inCharge: boolean;
   /** Its `web` rows that had not ended at the read. */
   readonly rows: readonly WebPriceRow[];
+  /** Its `web` and `lg` rows, the ones that ended less than `PRICE_LAG_MS` before the read too (step 98c2). */
+  readonly payable: readonly PayableRow[];
   readonly countries: readonly CountryFlags[];
   /** `PriceFloor`'s US dollar minimum per product, as numbers (step 94e2); a product without a row is absent. */
   readonly floors: Readonly<Partial<Record<LicenceProduct, number>>>;
@@ -75,19 +100,23 @@ const bookRefused = (why: string): LicenceSetupError => new LicenceSetupError(`t
 
 const isProduct = (value: string): value is LicenceProduct => (LICENCE_PRODUCTS as readonly string[]).includes(value);
 
-/** Reads the book's `web` rows not ended at `now`, whether it holds any `web` row, and the countries' rules. */
+/** Reads the book's `web` and `lg` rows that a page, an order or a payment may need at `now`, whether it holds any `web` row, and the countries' rules. */
 export async function readPriceBook(client: PrismaClient, now: number): Promise<PriceBookRead> {
   const rows = await client.priceBook.findMany({
-    where: { channel: 'web', OR: [{ validTo: null }, { validTo: { gt: new Date(now) } }] },
-    select: { country: true, product: true, currency: true, amount: true, validFrom: true, validTo: true },
+    where: { channel: { in: ['web', 'lg'] }, OR: [{ validTo: null }, { validTo: { gt: new Date(now - PRICE_LAG_MS) } }] },
+    select: { channel: true, country: true, product: true, currency: true, amount: true, usd: true, validFrom: true, validTo: true },
   });
   // Only ended rows left: the book is still in charge (the sale is then off, never the env's).
-  const inCharge = rows.length > 0 || (await client.priceBook.findFirst({ where: { channel: 'web' }, select: { id: true } })) !== null;
+  const inCharge = rows.some((row) => row.channel === 'web') || (await client.priceBook.findFirst({ where: { channel: 'web' }, select: { id: true } })) !== null;
   const countries = await client.priceCountry.findMany({ select: { country: true, lock: true, qrOnly: true } });
   const web: WebPriceRow[] = [];
-  for (const row of rows) {
-    if (!isProduct(row.product)) throw bookRefused('has a row of another product');
-    web.push({ country: row.country, product: row.product, currency: row.currency, amount: row.amount, validFrom: row.validFrom.getTime(), validTo: row.validTo?.getTime() ?? null });
+  const payable: PayableRow[] = [];
+  for (const { channel, country, product, currency, amount, usd, ...row } of rows) {
+    if (!isProduct(product)) throw bookRefused('has a row of another product');
+    const validFrom = row.validFrom.getTime();
+    const validTo = row.validTo?.getTime() ?? null;
+    payable.push({ channel: channel === 'lg' ? 'lg' : 'web', country, product, usd: Number(String(usd)), validFrom, validTo });
+    if (channel === 'web' && (validTo === null || validTo > now)) web.push({ country, product, currency, amount, validFrom, validTo });
   }
   const floors: Partial<Record<LicenceProduct, number>> = {};
   for (const floor of await client.priceFloor.findMany({ select: { product: true, usd: true } })) {
@@ -96,7 +125,7 @@ export async function readPriceBook(client: PrismaClient, now: number): Promise<
     if (!isProduct(floor.product) || !(usd > 0)) throw bookRefused('has a floor it refuses');
     floors[floor.product] = usd;
   }
-  return { inCharge, rows: web, countries, floors };
+  return { inCharge, rows: web, payable, countries, floors };
 }
 
 type EntryDraft = { currency: string; one?: string; home?: string; upgrade?: string };
@@ -215,14 +244,40 @@ export async function homeSaleOn(deps: PriceBookDeps = liveDeps): Promise<boolea
 }
 
 /**
- * The least a Paymentwall purchase of `product` may have paid, in US dollars (step 94e2, review
- * line 3): `PriceFloor`'s row from the kept read (a minute at most), else `PAYMENTWALL_FLOOR_USD`
- * while the table has no row for it. Throws `PriceBookUnavailable` when the book can't be read
+ * The least US dollars a buyer in `country` (null: not known) may be paying for `product` at `now`,
+ * null while the book prices it nowhere (step 98c2). A payment doesn't say whether it is the
+ * website's or LG's, so it is the lower of the two channels' prices. In each, the country's own
+ * rows count: live, scheduled, or ended less than `PRICE_LAG_MS` ago. The default's (`*`) count
+ * with them until a row of the country's own has been live for `PRICE_LAG_MS`.
+ */
+export function leastUsd(payable: readonly PayableRow[], product: LicenceProduct, country: string | null, now: number): number | null {
+  const prices: number[] = [];
+  for (const channel of ['web', 'lg'] as const) {
+    const rows = payable.filter((row) => row.channel === channel && row.product === product && (row.validTo === null || row.validTo > now - PRICE_LAG_MS));
+    const own = rows.filter((row) => row.country === country);
+    const settled = own.some((row) => row.validFrom <= now - PRICE_LAG_MS && (row.validTo === null || row.validTo > now));
+    for (const row of settled ? own : [...own, ...rows.filter((one) => one.country === '*')]) prices.push(row.usd);
+  }
+  return prices.length === 0 ? null : Math.min(...prices);
+}
+
+/**
+ * The least a Paymentwall purchase of `product` from `country` (null: not known, so the default's
+ * price) may have paid, in US dollars. The higher of two:
+ * - the product's floor (step 94e2, review line 3): `PriceFloor`'s row, else
+ *   `PAYMENTWALL_FLOOR_USD` while the table has no row for it;
+ * - two-thirds of the country's price (`leastUsd`, step 98c2), to the cent below: the room the
+ *   panel's floor rule leaves too, since a row's `usd` is typed once and its currency may fall.
+ *
+ * From the kept read (a minute at most). Throws `PriceBookUnavailable` when the book can't be read
  * (the pingback answers 503 and Paymentwall resends), never "no row".
  */
-export async function paymentFloorUsd(product: LicenceProduct, deps: Pick<PriceBookDeps, 'db' | 'now'> = liveDeps): Promise<number> {
+export async function paymentFloorUsd(product: LicenceProduct, country: string | null, deps: Pick<PriceBookDeps, 'db' | 'now'> = liveDeps): Promise<number> {
   const read = await bookRead(deps, false);
-  return read.floors[product] ?? PAYMENTWALL_FLOOR_USD[product];
+  const floor = read.floors[product] ?? PAYMENTWALL_FLOOR_USD[product];
+  const least = leastUsd(read.payable, product, country, deps.now());
+  // In cents: 24.99 * 200 is a hair off in binary, so it is rounded before its third is cut.
+  return least === null ? floor : Math.max(floor, Math.floor(Math.round(least * 200) / 3) / 100);
 }
 
 /** Forgets the process's kept read (tests). */

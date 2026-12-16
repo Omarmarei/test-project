@@ -1,8 +1,8 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { PrismaClient } from '../src/generated/prisma/client';
 import { LicenceSetupError } from '../src/server/licence-setup';
-import type { CountryFlags, PriceBookDeps, PriceBookRead, WebPriceRow } from '../src/server/price-book';
-import { bookPricesAt, homeSaleOn, paymentFloorUsd, PRICE_BOOK_CACHE_MS, priceBook, PriceBookUnavailable, priceRowsFromEnv, resetPriceBook } from '../src/server/price-book';
+import type { CountryFlags, PayableRow, PriceBookDeps, PriceBookRead, WebPriceRow } from '../src/server/price-book';
+import { bookPricesAt, homeSaleOn, leastUsd, paymentFloorUsd, PRICE_BOOK_CACHE_MS, PRICE_LAG_MS, priceBook, PriceBookUnavailable, priceRowsFromEnv, resetPriceBook } from '../src/server/price-book';
 import { PAYMENTWALL_FLOOR_USD } from '../src/server/stores/paymentwall';
 import type { SalePrices } from '../src/server/sale';
 import { codeLock, saleOffers, salePricesFrom } from '../src/server/sale';
@@ -18,7 +18,7 @@ const DAY = 86_400_000;
 
 const row = (country: string, product: WebPriceRow['product'], currency: string, amount: string, validFrom = T0 - DAY, validTo: number | null = null): WebPriceRow => ({ country, product, currency, amount, validFrom, validTo });
 const EGYPT: CountryFlags = { country: 'EG', lock: false, qrOnly: true };
-const book = (rows: WebPriceRow[], countries: CountryFlags[] = [EGYPT]): PriceBookRead => ({ inCharge: true, rows, countries, floors: {} });
+const book = (rows: WebPriceRow[], countries: CountryFlags[] = [EGYPT]): PriceBookRead => ({ inCharge: true, rows, payable: [], countries, floors: {} });
 const DEFAULT = [row('*', 'one', 'USD', '12.99'), row('*', 'home', 'USD', '24.99')];
 
 describe('the live prices at an instant', () => {
@@ -88,6 +88,8 @@ describe('the live prices at an instant', () => {
 
 interface Fake {
   rows: WebPriceRow[];
+  /** `lg` rows, and `web` ones with a dollar value of their own; `rows` above are all US$1.00. */
+  priced: PayableRow[];
   anyWeb: boolean;
   countries: CountryFlags[];
   reads: number;
@@ -102,7 +104,8 @@ function fakeDb(fake: Fake): PrismaClient {
       findMany: () => {
         fake.reads += 1;
         if (fake.fail !== null) return Promise.reject(fake.fail);
-        return Promise.resolve(fake.rows.map((one) => ({ ...one, validFrom: new Date(one.validFrom), validTo: one.validTo === null ? null : new Date(one.validTo) })));
+        const all = [...fake.rows.map((one) => ({ ...one, channel: 'web', usd: '1.00' })), ...fake.priced.map((one) => ({ ...one, currency: 'USD', amount: one.usd.toFixed(2), usd: { toString: () => one.usd.toFixed(2) } }))];
+        return Promise.resolve(all.map((one) => ({ ...one, validFrom: new Date(one.validFrom), validTo: one.validTo === null ? null : new Date(one.validTo) })));
       },
       findFirst: () => Promise.resolve(fake.anyWeb ? { id: 'p1' } : null),
     },
@@ -115,7 +118,7 @@ function fakeDb(fake: Fake): PrismaClient {
 const ENV_PRICES: SalePrices = salePricesFrom({ LABLO_WEB_PRICES: JSON.stringify({ '*': { currency: 'USD', one: '12.99' }, SA: { currency: 'SAR', one: '49.00' } }) })!;
 
 function setup(over: Partial<Fake> = {}, envSaleOn = true): { fake: Fake; deps: PriceBookDeps; clock: { now: number } } {
-  const fake: Fake = { rows: [], anyWeb: false, countries: [EGYPT], reads: 0, fail: null, floors: [], ...over };
+  const fake: Fake = { rows: [], priced: [], anyWeb: false, countries: [EGYPT], reads: 0, fail: null, floors: [], ...over };
   const clock = { now: T0 };
   const deps: PriceBookDeps = { db: () => fakeDb(fake), now: () => clock.now, envPrices: () => ENV_PRICES, envSaleOn: () => envSaleOn };
   return { fake, deps, clock };
@@ -208,26 +211,90 @@ describe('the Paymentwall floor (step 94e2)', () => {
 
   it('is PriceFloor’s row as a number, else PAYMENTWALL_FLOOR_USD’s, from the book’s kept read, whether or not the book is in charge', async () => {
     const { fake, deps, clock } = setup({ floors: [{ product: 'one', usd: decimal('10.00') }] });
-    expect(await paymentFloorUsd('one', deps)).toBe(10);
-    expect(await paymentFloorUsd('home', deps)).toBe(PAYMENTWALL_FLOOR_USD.home);
+    expect(await paymentFloorUsd('one', null, deps)).toBe(10);
+    expect(await paymentFloorUsd('home', null, deps)).toBe(PAYMENTWALL_FLOOR_USD.home);
     // Kept with the book: the page's read serves the pingback, and a change shows within the minute.
     expect(await priceBook({ deps })).toBe(ENV_PRICES);
     fake.floors = [{ product: 'one', usd: decimal('9.00') }];
-    expect(await paymentFloorUsd('one', deps)).toBe(10);
+    expect(await paymentFloorUsd('one', null, deps)).toBe(10);
     expect(fake.reads).toBe(1);
     clock.now = T0 + PRICE_BOOK_CACHE_MS;
-    expect(await paymentFloorUsd('one', deps)).toBe(9);
+    expect(await paymentFloorUsd('one', null, deps)).toBe(9);
     expect(fake.reads).toBe(2);
   });
 
   it('throws PriceBookUnavailable when the book can’t be read, never the old floor; a floor the table refuses is the book’s error', async () => {
     const { fake, deps } = setup({ fail: new Error('down') });
-    await expect(paymentFloorUsd('one', deps)).rejects.toThrow(PriceBookUnavailable);
+    await expect(paymentFloorUsd('one', null, deps)).rejects.toThrow(PriceBookUnavailable);
     fake.fail = null;
     fake.floors = [{ product: 'one', usd: decimal('0.00') }];
-    await expect(paymentFloorUsd('one', deps)).rejects.toThrow(LicenceSetupError);
+    await expect(paymentFloorUsd('one', null, deps)).rejects.toThrow(LicenceSetupError);
     fake.floors = [{ product: 'pass', usd: decimal('3.00') }];
-    await expect(paymentFloorUsd('one', deps)).rejects.toThrow(/^the price book has a floor it refuses$/);
+    await expect(paymentFloorUsd('one', null, deps)).rejects.toThrow(/^the price book has a floor it refuses$/);
+  });
+});
+
+describe('the least a payment may be in its country (step 98c2)', () => {
+  const OLD = T0 - PRICE_LAG_MS;
+  const paid = (channel: PayableRow['channel'], country: string, usd: number, validFrom = OLD, validTo: number | null = null, product: PayableRow['product'] = 'home'): PayableRow => ({ channel, country, product, usd, validFrom, validTo });
+  const least = (rows: PayableRow[], country: string | null): number | null => leastUsd(rows, 'home', country, T0);
+
+  it('is the country’s own price, else the default’s; a country that isn’t known has the default’s', () => {
+    const rows = [paid('lg', '*', 24.99), paid('lg', 'EG', 10), paid('lg', '*', 12.99, OLD, null, 'one')];
+    expect(least(rows, 'EG')).toBe(10);
+    expect(least(rows, 'SA')).toBe(24.99);
+    expect(least(rows, null)).toBe(24.99);
+    expect(leastUsd(rows, 'one', 'EG', T0)).toBe(12.99);
+    expect(leastUsd(rows, 'upgrade', 'EG', T0)).toBeNull();
+    expect(least([], 'EG')).toBeNull();
+  });
+
+  it('is the lower of the website’s and LG’s, each with its own default', () => {
+    // A country dearer than the default on the website and without a row at LG: LG sells at the default's.
+    const rows = [paid('web', '*', 24.99), paid('web', 'KW', 45), paid('lg', '*', 20)];
+    expect(least(rows, 'KW')).toBe(20);
+    expect(least([...rows, paid('lg', 'KW', 40)], 'KW')).toBe(40);
+    expect(least([...rows, paid('lg', 'KW', 50)], 'KW')).toBe(45);
+  });
+
+  it('counts a price that ended for PRICE_LAG_MS more, a scheduled one already, and the default’s until the country’s own has been live as long', () => {
+    expect(least([paid('lg', '*', 12, OLD, T0 - PRICE_LAG_MS + 1), paid('lg', '*', 24, T0 - PRICE_LAG_MS + 1)], 'SA')).toBe(12);
+    expect(least([paid('lg', '*', 12, OLD - 1, T0 - PRICE_LAG_MS), paid('lg', '*', 24, T0 - PRICE_LAG_MS)], 'SA')).toBe(24);
+    expect(least([paid('lg', '*', 24), paid('lg', '*', 12, T0 + DAY)], 'SA')).toBe(12);
+    // Kuwait's own, dearer: alone once live for that long, and only while live.
+    expect(least([paid('lg', '*', 24), paid('lg', 'KW', 40, OLD)], 'KW')).toBe(40);
+    expect(least([paid('lg', '*', 24), paid('lg', 'KW', 40, OLD + 1)], 'KW')).toBe(24);
+    expect(least([paid('lg', '*', 24), paid('lg', 'KW', 40, OLD, T0)], 'KW')).toBe(24);
+    expect(least([paid('lg', '*', 24), paid('lg', 'KW', 40, OLD, T0 + 1)], 'KW')).toBe(40);
+  });
+
+  it('makes the floor two-thirds of it, to the cent below, where that is above the product’s own floor', async () => {
+    const { fake, deps } = setup({ priced: [paid('lg', '*', 24.99), paid('lg', 'EG', 6), paid('web', 'EG', 30)] });
+    expect(await paymentFloorUsd('home', 'SA', deps)).toBe(16.66);
+    expect(await paymentFloorUsd('home', null, deps)).toBe(16.66);
+    // Egypt's two-thirds (US$4) are under the Home's own floor (US$5).
+    expect(await paymentFloorUsd('home', 'EG', deps)).toBe(PAYMENTWALL_FLOOR_USD.home);
+    // A product the book prices nowhere keeps its own.
+    expect(await paymentFloorUsd('one', 'SA', deps)).toBe(PAYMENTWALL_FLOOR_USD.one);
+    resetPriceBook();
+    fake.floors = [{ product: 'home', usd: { toString: () => '3.50' } }];
+    expect(await paymentFloorUsd('home', 'EG', deps)).toBe(4);
+    // A price in whole cents that binary holds a hair under: its two-thirds aren't cut a cent short.
+    for (const [usd, floor] of [[12.99, 8.66], [4.35, 2.9], [1.11, 0.74], [8.7, 5.8]] as const) {
+      resetPriceBook();
+      fake.floors = [{ product: 'home', usd: { toString: () => '0.30' } }];
+      fake.priced = [paid('lg', '*', usd)];
+      expect(await paymentFloorUsd('home', 'SA', deps), String(usd)).toBe(floor);
+    }
+  });
+
+  it('never puts an LG row, or a website’s that ended, among the prices the website sells at', async () => {
+    const { deps } = setup({ priced: [paid('lg', '*', 24.99), paid('web', '*', 20, OLD, T0 - 1)] });
+    // The ended website row keeps the book in charge: the sale is off, never the env's.
+    expect(await priceBook({ deps })).toBeNull();
+    resetPriceBook();
+    const lgOnly = setup({ priced: [paid('lg', '*', 24.99)] });
+    expect(await priceBook({ deps: lgOnly.deps })).toBe(ENV_PRICES);
   });
 });
 

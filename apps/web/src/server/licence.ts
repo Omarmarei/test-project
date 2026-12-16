@@ -1056,8 +1056,10 @@ export async function purchaseLicence(deps: LicenceDeps, request: Request): Prom
   }
   // ON CONFLICT DO NOTHING: a retry, or two at once, keep the one row; it tells whose it is. The
   // TV that bought it is the one a One covers (decision 20, Omar's Q1). No product sold ends.
-  // The purchase country is the geo country of the TV's request (step 94e4), not its body's.
-  const paid = { ...(price ?? NO_PRICE), country: requestCountry(request.headers) };
+  // The purchase country is Samsung's store country, whose list held the invoice (step 98c2): its
+  // price is that country's, and the daily re-read asks for the same list. Else the request's geo
+  // country (step 94e4).
+  const paid = { ...(price ?? NO_PRICE), country: samsung === null ? requestCountry(request.headers) : country };
   const made = await client.licence.createMany({ data: [{ householdId, kind: product, until: null, store, receiptHash, coveredTvIdHash: tv.tvIdHash, createdAt: new Date(now), ...paid }], skipDuplicates: true });
   const kept = await client.licence.findUnique({ where: { store_receiptHash: { store, receiptHash } }, select: { householdId: true } });
   if (kept?.householdId !== householdId) return apiError(409, 'conflict', TV_CORS);
@@ -1101,7 +1103,8 @@ export async function samsungList(deps: LicenceDeps, request: Request): Promise<
  * writes covers that TV. 204 with no body; 401 for an unknown TV or another auth, 404 for no
  * household, 409 for a TV not seated there, and for `product: 'upgrade'` on a household that
  * holds no One or holds a Home (`upgradable`, step 90c1). The purchase rate limit. Step 94e4: the
- * start keeps the TV request's geo country (LG's purchase country) and clears a QR's price.
+ * start keeps the TV request's geo country (the purchase country, and the QR's price's since
+ * step 98c2) and clears a QR's price.
  */
 export async function startPayment(deps: LicenceDeps, request: Request): Promise<Response> {
   const refused = await limited(deps, request, 'purchase');
@@ -1121,8 +1124,8 @@ export async function startPayment(deps: LicenceDeps, request: Request): Promise
   // Step 90c1: the upgrade starts only for a code holding a One and no Home; nothing written.
   if (body.value.product === 'upgrade' && !(await upgradable(client, householdId))) return apiError(409, 'conflict', TV_CORS);
   const at = new Date(deps.now());
-  // Step 94e4 (review line 8): the TV's geo country, LG's purchase country (a QR's order replaces
-  // it with the phone's); a start clears an earlier QR's price, as LG's form signs none.
+  // Step 94e4 (review line 8): the TV's geo country, where this purchase is made (a QR's order is
+  // priced by it, step 98c2); a start clears an earlier QR's price, as LG's form signs none.
   const country = requestCountry(request.headers);
   // One statement, so two starts at once leave one row: the later write's.
   await client.$executeRaw`
@@ -1144,6 +1147,24 @@ async function paymentStartAt(client: PrismaClient, householdId: string, now: nu
   const start = await client.paymentStart.findUnique({ where: { householdId }, select: { tvIdHash: true, createdAt: true, amount: true, currency: true, country: true } });
   if (start === null || now - start.createdAt.getTime() >= PAYMENT_START_MS) return null;
   return { tvIdHash: start.tvIdHash, price: paidPrice(start.amount, start.currency), country: start.country };
+}
+
+/** The country of the household's TV that checked last, of those whose country is known (`recordCheck`); null with none. */
+async function seatsCountry(client: PrismaClient, householdId: string): Promise<string | null> {
+  const rows = await client.$queryRaw<{ country: string }[]>`
+    SELECT t."country" AS "country" FROM "Seat" AS s JOIN "Trial" AS t ON t."tvIdHash" = s."tvIdHash"
+    WHERE s."householdId" = ${householdId} AND t."country" IS NOT NULL
+    ORDER BY t."lastCheckAt" DESC NULLS LAST, t."tvIdHash" LIMIT 1`;
+  return rows[0]?.country ?? null;
+}
+
+/**
+ * The country a household buys in (step 98c2): its TVs', never the phone's that opened its QR. Its
+ * payment start's (`startPayment`: the TV that is about to pay), else the one of its TV that
+ * checked last; null when neither is known, and then the default's price is its price.
+ */
+export async function householdCountry(client: PrismaClient, householdId: string, now: number): Promise<string | null> {
+  return (await paymentStartAt(client, householdId, now))?.country ?? (await seatsCountry(client, householdId));
 }
 
 /**
@@ -1185,14 +1206,15 @@ async function orderEvent(deps: LicenceDeps, kind: 'sale' | 'refund', orderId: s
 
 /**
  * The floor check of a Paymentwall purchase (type 0) before any write (step 94e2): null when it
- * paid at least `PriceFloor`'s minimum for `product` (`paymentFloorUsd`), else the refusal. A
- * failed read of the floor answers 503 (Paymentwall resends); a payment under it (or with no
- * plain amount) answers 400 as before and is kept as an `under_floor` issue, unless a test.
+ * paid at least `product`'s minimum in `country`, where it was bought (`paymentFloorUsd`, step
+ * 98c2), else the refusal. A failed read of the floor answers 503 (Paymentwall resends); a
+ * payment under it (or with no plain amount) answers 400 as before and is kept as an
+ * `under_floor` issue, unless a test.
  */
-async function floorRefusal(deps: LicenceDeps, params: ReadonlyMap<string, string>, product: LicenceProduct, householdId: string | null): Promise<Response | null> {
+async function floorRefusal(deps: LicenceDeps, params: ReadonlyMap<string, string>, product: LicenceProduct, country: string | null, householdId: string | null): Promise<Response | null> {
   let floor: number;
   try {
-    floor = await paymentFloorUsd(product, deps);
+    floor = await paymentFloorUsd(product, country, deps);
   } catch (error) {
     if (!(error instanceof PriceBookUnavailable) && !(error instanceof LicenceSetupError)) throw error;
     return pingbackRefused(503, 'unavailable', `floor: ${error.name}`);
@@ -1230,7 +1252,8 @@ function pingbackRefused(status: number, error: ApiError, why: string): Response
  *   75a1) the licence `goodsid` names, kept with `ref`'s hash (no end: no product ends since decision 20) and the TV
  *   of the household's payment start, if under `PAYMENT_START_MS` old (`startPayment`, step 90b1:
  *   the TV a One covers); a repeat `ref` writes nothing. **It must carry what was paid:** `REVENUE_PAYMENT` at or above the
- *   product's floor, otherwise 400 and nothing written (the price comes from the TV unsigned).
+ *   product's floor and two-thirds of its price in the household's country (`householdCountry`,
+ *   step 98c2), otherwise 400 and nothing written (the price comes from the TV unsigned).
  *   **Blocked** (step 94c3a, `refusalOf`: the household is frozen, or the payment start's TV is
  *   blocked): `OK`, no licence, and a `PaymentIssue` row for the admin panel.
  *   **What was paid** (step 94e4): the licence keeps `REVENUE_PAYMENT`'s dollars, its payment
@@ -1273,11 +1296,6 @@ export async function paymentwallPingback(deps: LicenceDeps, request: Request): 
     console.info(`licence: paymentwall test pingback changed nothing (${unknown})`);
     return pingbackOk();
   }
-  if (type === '0') {
-    const refusal = await floorRefusal(deps, query.params, product!, householdId);
-    if (refusal !== null) return refusal;
-  }
-
   const now = deps.now();
   const at = new Date(now);
   const receiptHash = storeRefHash(field('ref'));
@@ -1286,6 +1304,10 @@ export async function paymentwallPingback(deps: LicenceDeps, request: Request): 
   if (type === '0') {
     // The TV that started the payment is the one a One covers (decision 20, Omar's Q1).
     const start = await paymentStartAt(client, householdId, now);
+    // Where it was bought, as `householdCountry` says it, from this read of the start.
+    const country = start?.country ?? (await seatsCountry(client, householdId));
+    const refusal = await floorRefusal(deps, query.params, product!, country, householdId);
+    if (refusal !== null) return refusal;
     const coveredTvIdHash = start?.tvIdHash ?? null;
     // Step 94c3a: paid for a frozen household or from a blocked TV: answered as ever (no resends),
     // no licence, an issue for the admin panel. A refund (type 2) is still recorded below.
@@ -1295,10 +1317,9 @@ export async function paymentwallPingback(deps: LicenceDeps, request: Request): 
       return pingbackOk();
     }
     // Step 94e4 (review line 8): what was paid, as the pingback says it (else the price the QR
-    // signed), its US dollars, and the country of the request that set the price (the start's).
+    // signed), its US dollars, and the household's country.
     const price = pingbackPaidPrice(query.params) ?? start?.price ?? null;
     const usd = paidUsd(query.params.get('REVENUE_PAYMENT'));
-    const country = start?.country ?? null;
     // Step 94f2 (review line 5): a start that carries a price is the phone's QR order (LG's form
     // clears it), so the sale is the website's; else LG's. The amount can't tell them apart.
     const channel = start !== null && start.price !== null ? 'web' : 'lg';
@@ -1360,7 +1381,7 @@ export async function paymentwallPingback(deps: LicenceDeps, request: Request): 
  */
 async function orderPingback(deps: LicenceDeps, params: ReadonlyMap<string, string>, type: '0' | '2', product: LicenceProduct | null, orderId: string, origin: string): Promise<Response> {
   const client = deps.db();
-  const order = product === null ? null : await client.webOrder.findUnique({ where: { id: orderId }, select: { kind: true } });
+  const order = product === null ? null : await client.webOrder.findUnique({ where: { id: orderId }, select: { kind: true, country: true } });
   const unknown = product === null ? 'product' : order === null ? 'order' : order.kind !== product ? 'product' : null;
   if (unknown !== null) {
     if (params.get('is_test') !== '1') return pingbackRefused(404, 'not_found', unknown);
@@ -1368,7 +1389,7 @@ async function orderPingback(deps: LicenceDeps, params: ReadonlyMap<string, stri
     return pingbackOk();
   }
   if (type === '0') {
-    const refusal = await floorRefusal(deps, params, product!, null);
+    const refusal = await floorRefusal(deps, params, product!, order!.country, null);
     if (refusal !== null) return refusal;
   }
 
