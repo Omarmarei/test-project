@@ -66,7 +66,7 @@ envelope    = {v: 1, nonce, ct: secretbox(gzip(JSON(document)), nonce, key(s))}
   So a reader never meets a row whose blob is missing, and two pushes on the same `base` give one `stored` and one `conflict`.
 
   **Amended in step 80b2 (2026-12-05):** blobs are named by a random id the row keeps (`blob`), not by revision: two pushes on one `base` both wrote `<base + 1>`, so the loser overwrote the winner's blob and then deleted it. The row moves under the household row's lock, so the caps (below) hold whatever the timing of a household's pushes. Runbook web.md "Sync (step 80b2)".
-- **Limits:** an envelope at most 512 KB (the backup's `BACKUP_BODY_MAX_BYTES`), a push body at most 1 MB, a household's slots at most 2 MB together (413 past any of them). In a schema-free `@lablo/protocol/sync-limits`, as the backup's are, so the sync worker reads them without zod.
+- **Limits:** an envelope at most 512 KB (the backup's `BACKUP_BODY_MAX_BYTES`), a push body at most 1 MB, a household's slots at most 2 MB together (413 past any of them). A section's JSON is at most 8 MB (`SYNC_PLAIN_MAX_BYTES`, step 98f1): a TV seals no larger document, and one that would unpack past it is `unreadable`, known from its gzip trailer before anything is unpacked. In a schema-free `@lablo/protocol/sync-limits`, as the backup's are, so the sync worker reads them without zod.
 - **Rate limits per caller address** (through `rateKey`, never the address): 60 pulls and 60 pushes in 10 minutes. A TV pulls at most every 30 minutes (5 before step 97) and pushes at most once a minute (§G), so five TVs behind one address stay far below.
 - **Retention:** a household's slots with no push for 180 days are deleted at a later push (the backup's sweep and number).
 

@@ -1,7 +1,7 @@
 // What one download may cost the TV (download-limits.ts, RELAY step 98f1): the limits by themselves,
 // then in the catalog and the guide refresh, which hold the only refresh slot while they run.
 import { gzipSync } from 'node:zlib';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import type { ByteResponse, ByteTransport } from './bytes';
 import type { DownloadLimits } from './download-limits';
 import { DOWNLOAD_LIMITS, PIECE_BYTES, limitedBytes, limitedTransport } from './download-limits';
@@ -9,6 +9,7 @@ import { runEpgRefresh } from './epg-ingest';
 import { MaybeGunzip, STEP_BYTES } from './gunzip';
 import { openDatabase } from './idb';
 import { runIngest } from './ingest';
+import type { CancelToken } from './rpc';
 import { CancelSource, NEVER } from './rpc';
 import { freshFactory, ingest, item } from './test-support';
 
@@ -48,6 +49,15 @@ async function all(res: { read(): Promise<Uint8Array | null> }): Promise<number[
   return sizes;
 }
 
+describe('DOWNLOAD_LIMITS', () => {
+  it('leaves room for the largest list and guide the app is built for, and for a panel that builds its list first', () => {
+    expect(DOWNLOAD_LIMITS.items).toBeGreaterThan(200_000);
+    expect(DOWNLOAD_LIMITS.bytes).toBeGreaterThan(300 * 1024 * 1024);
+    expect(DOWNLOAD_LIMITS.silentMs).toBeGreaterThan(2 * 60_000);
+    expect(DOWNLOAD_LIMITS.waitMs).toBeGreaterThan(DOWNLOAD_LIMITS.silentMs);
+  });
+});
+
 describe('limitedTransport', () => {
   it('passes an answer within the limits through', async () => {
     const res = await limitedTransport(server((i) => Promise.resolve(i < 3 ? text('abc') : null)), limits({ bytes: 9 }), NEVER).get('http://h.test/');
@@ -76,11 +86,11 @@ describe('limitedTransport', () => {
     await expect(all(res)).rejects.toMatchObject({ code: 'network' });
     expect(slow.cancelled).toBe(1);
     // The TV's own work between the pieces takes longer than that, and costs nothing.
-    const quick = await limitedTransport(server((i) => Promise.resolve(i < 5 ? text('a') : null)), limits({ waitMs: 120 }), NEVER).get('http://h.test/');
+    const quick = await limitedTransport(server((i) => (i < 5 ? after(20, text('a')) : Promise.resolve(null))), limits({ waitMs: 600 }), NEVER).get('http://h.test/');
     let pieces = 0;
     for (let c = await quick.read(); c !== null; c = await quick.read()) {
       pieces += 1;
-      await after(40, undefined);
+      await after(200, undefined);
     }
     expect(pieces).toBe(5);
   });
@@ -98,6 +108,28 @@ describe('limitedTransport', () => {
     const asked = limitedTransport({ get: () => never() }, DOWNLOAD_LIMITS, cancel.token).get('http://h.test/');
     cancel.cancel();
     await expect(asked).rejects.toMatchObject({ name: 'CancelError' });
+  });
+
+  it('leaves no timer and no cancel listener behind, however many pieces came', async () => {
+    vi.useFakeTimers();
+    try {
+      let listening = 0;
+      const token: CancelToken = {
+        cancelled: false,
+        throwIfCancelled: () => undefined,
+        onCancel: () => {
+          listening += 1;
+          return () => {
+            listening -= 1;
+          };
+        },
+      };
+      const res = await limitedTransport(server((i) => Promise.resolve(i < 3 ? text('a') : null)), DOWNLOAD_LIMITS, token).get('http://h.test/');
+      expect(await all(res)).toEqual([1, 1, 1]);
+      expect([vi.getTimerCount(), listening]).toEqual([0, 0]);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
 
@@ -122,6 +154,19 @@ describe('limitedBytes and the steps of MaybeGunzip', () => {
     expect(out.map((c) => c.length)).toEqual([PIECE_BYTES, PIECE_BYTES, 5]);
     expect(Buffer.compare(Buffer.concat(out), Buffer.from(bytes))).toBe(0);
     await expect(limitedBytes(once(bytes), bytes.length - 1).read()).rejects.toMatchObject({ code: 'format' });
+  });
+
+  it('adds up what it reads, lets the answer go past its limit, and drops the rest with a cancel', async () => {
+    const s = server(() => Promise.resolve(text('abc')));
+    const summed = limitedBytes(await s.get('http://h.test/'), 8);
+    expect([(await summed.read())!.length, (await summed.read())!.length]).toEqual([3, 3]);
+    await expect(summed.read()).rejects.toMatchObject({ code: 'format' });
+    expect(s.cancelled).toBe(1);
+    const large = server(() => Promise.resolve(new Uint8Array(PIECE_BYTES + 1)));
+    const half = limitedBytes(await large.get('http://h.test/'), PIECE_BYTES * 4);
+    expect((await half.read())!.length).toBe(PIECE_BYTES);
+    half.cancel();
+    expect([large.cancelled, await half.read()]).toEqual([1, null]);
   });
 
   it.each(['fflate', 'native'] as const)('unpacks one large packed chunk a step at a time (%s)', async (mode) => {
@@ -181,5 +226,10 @@ describe('the refreshes within their limits', () => {
     const refresh = runIngest({ src: 's', source: { type: 'm3u', url: 'http://h.test/l' } }, { db, transport: { get: () => never() }, token: cancel.token });
     setTimeout(() => cancel.cancel(), 10);
     await expect(refresh).rejects.toMatchObject({ name: 'CancelError' });
+    await ingest(db, 's', [item('s', 'live', 1, 'A')]);
+    const stop = new CancelSource();
+    const guides = runEpgRefresh({ guides: [guide(0)], tier: 'low', languages: ['en'] }, { db, transport: { get: () => never() }, token: stop.token });
+    setTimeout(() => stop.cancel(), 10);
+    await expect(guides).rejects.toMatchObject({ name: 'CancelError' });
   });
 });
