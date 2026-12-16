@@ -67,7 +67,7 @@ export interface XmltvStats {
   programmes: number;
   /** Programmes skipped because `wantChannel` said no. */
   filtered: number;
-  /** Programmes without `channel` or `start`, channels without `id`. */
+  /** Programmes without `channel` or `start`, channels without `id` (or one past `MAX_ID`). */
   invalid: number;
   /** Channels after the first programme (an interleaved guide). */
   lateChannels: number;
@@ -99,6 +99,12 @@ const PROGRAMME_FIELDS: Record<string, number> = {
   'episode-num': F_EPISODE,
 };
 const MAX_NAMES = 8;
+/** Longest channel id read; an element with a longer one counts as one without an id. */
+const MAX_ID = 256;
+/** Longest `start` or `stop` read; a longer one counts as missing. */
+const MAX_TIME = 64;
+/** Longest icon address kept. */
+const MAX_ICON = 4096;
 /** Longest start tag searched for its closing `>` quote-aware; longer ones are broken. */
 const MAX_TAG = 4096;
 /** Most text carried over between chunks; beyond it, text is flushed or dropped. */
@@ -129,16 +135,59 @@ export function decodeXmlEntities(text: string): string {
   });
 }
 
-const ATTR = /([^\s=/>]+)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'>/]+))/g;
+/** What `\s` matches. */
+function isSpace(c: number): boolean {
+  if (c <= 32) return c === 32 || (c >= 9 && c <= 13);
+  if (c < 0xa0) return false;
+  return c === 0xa0 || c === 0x1680 || (c >= 0x2000 && c <= 0x200a) || c === 0x2028 || c === 0x2029 || c === 0x202f || c === 0x205f || c === 0x3000 || c === 0xfeff;
+}
 
-/** Attributes of a start tag (between its name and `>`), entity-decoded; first value wins. */
-function parseAttrs(text: string): Map<string, string> {
+const EQUALS = 61;
+const SLASH = 47;
+const GREATER = 62;
+const DOUBLE_QUOTE = 34;
+const SINGLE_QUOTE = 39;
+
+/**
+ * Attributes of a start tag (between its name and `>`), entity-decoded; first value wins. One
+ * pass over the text, whatever it holds: a guide's tag can be a million characters long. It reads
+ * what `/([^\s=/>]+)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'>/]+))/g` matches.
+ */
+export function parseXmlAttributes(text: string): Map<string, string> {
   const out = new Map<string, string>();
-  ATTR.lastIndex = 0;
-  let m: RegExpExecArray | null;
-  while ((m = ATTR.exec(text)) !== null) {
-    const name = m[1]!;
-    if (!out.has(name)) out.set(name, decodeXmlEntities(m[2] ?? m[3] ?? m[4] ?? ''));
+  const n = text.length;
+  let i = 0;
+  while (i < n) {
+    const from = i;
+    let c = 0;
+    while (i < n && !isSpace((c = text.charCodeAt(i))) && c !== EQUALS && c !== SLASH && c !== GREATER) i++;
+    if (i === from) {
+      i++;
+      continue;
+    }
+    const nameEnd = i;
+    while (i < n && isSpace(text.charCodeAt(i))) i++;
+    // A name with no `=` after it: the next name starts where this one's spaces end.
+    if (i >= n || text.charCodeAt(i) !== EQUALS) continue;
+    i++;
+    while (i < n && isSpace(text.charCodeAt(i))) i++;
+    if (i >= n) break;
+    const quote = text.charCodeAt(i);
+    let valueFrom = i;
+    let valueEnd: number;
+    if (quote === DOUBLE_QUOTE || quote === SINGLE_QUOTE) {
+      valueFrom = i + 1;
+      valueEnd = text.indexOf(quote === DOUBLE_QUOTE ? '"' : "'", valueFrom);
+      // Never closed: no value. The quote may start a name, as any character may.
+      if (valueEnd === -1) continue;
+      i = valueEnd + 1;
+    } else {
+      while (i < n && !isSpace((c = text.charCodeAt(i))) && c !== DOUBLE_QUOTE && c !== SINGLE_QUOTE && c !== GREATER && c !== SLASH) i++;
+      valueEnd = i;
+      if (valueEnd === valueFrom) continue;
+    }
+    const name = text.slice(from, nameEnd);
+    if (!out.has(name)) out.set(name, decodeXmlEntities(text.slice(valueFrom, valueEnd)));
   }
   return out;
 }
@@ -395,21 +444,21 @@ export class XmltvTokenizer {
       this.endElement(this.ctx === PROGRAMME ? 'programme' : 'channel', out);
     }
     if (this.ctx === NONE) {
-      if (name === 'programme') this.startProgramme(parseAttrs(s.slice(from, to)), selfClosing);
-      else if (name === 'channel') this.startChannel(parseAttrs(s.slice(from, to)));
+      if (name === 'programme') this.startProgramme(parseXmlAttributes(s.slice(from, to)), selfClosing);
+      else if (name === 'channel') this.startChannel(parseXmlAttributes(s.slice(from, to)));
       return;
     }
     if (this.field !== F_NONE) return;
     if (this.ctx === CHANNEL) {
-      if (name === 'display-name') this.capture(F_DISPLAY, name, parseAttrs(s.slice(from, to)), MAX_TEXT);
-      else if (name === 'icon' && this.icon === null) this.icon = nonEmpty(parseAttrs(s.slice(from, to)).get('src'));
+      if (name === 'display-name') this.capture(F_DISPLAY, name, parseXmlAttributes(s.slice(from, to)), MAX_TEXT);
+      else if (name === 'icon' && this.icon === null) this.icon = iconOf(parseXmlAttributes(s.slice(from, to)));
       return;
     }
     const field = PROGRAMME_FIELDS[name];
     if (field !== undefined) {
-      this.capture(field, name, parseAttrs(s.slice(from, to)), field === F_DESC ? this.descLimit : MAX_TEXT);
+      this.capture(field, name, parseXmlAttributes(s.slice(from, to)), field === F_DESC ? this.descLimit : MAX_TEXT);
     } else if (name === 'icon' && this.icon === null) {
-      this.icon = nonEmpty(parseAttrs(s.slice(from, to)).get('src'));
+      this.icon = iconOf(parseXmlAttributes(s.slice(from, to)));
     }
   }
 
@@ -417,7 +466,7 @@ export class XmltvTokenizer {
     this.sawProgramme = true;
     const channel = (attrs.get('channel') ?? '').trim();
     const start = (attrs.get('start') ?? '').trim();
-    if (channel.length === 0 || start.length === 0) {
+    if (channel.length === 0 || channel.length > MAX_ID || start.length === 0 || start.length > MAX_TIME) {
       this.stats.invalid++;
       this.skipping = !selfClosing;
       return;
@@ -430,7 +479,8 @@ export class XmltvTokenizer {
     this.ctx = PROGRAMME;
     this.id = channel;
     this.start = start;
-    this.stop = nonEmpty(attrs.get('stop'));
+    const stop = nonEmpty(attrs.get('stop'));
+    this.stop = stop !== null && stop.length > MAX_TIME ? null : stop;
     this.title = fresh();
     this.subTitle = fresh();
     this.desc = fresh();
@@ -443,7 +493,8 @@ export class XmltvTokenizer {
   private startChannel(attrs: Map<string, string>): void {
     if (this.sawProgramme) this.stats.lateChannels++;
     this.ctx = CHANNEL;
-    this.id = (attrs.get('id') ?? '').trim();
+    const id = (attrs.get('id') ?? '').trim();
+    this.id = id.length > MAX_ID ? '' : id;
     this.names = [];
     this.name = fresh();
     this.icon = null;
@@ -565,6 +616,12 @@ function ownCopy(s: string): string {
 
 function primaryLanguage(lang: string): string {
   return lang.trim().toLowerCase().split(/[-_]/)[0] ?? '';
+}
+
+/** An `<icon>`'s address; `null` without one, or when it is longer than `MAX_ICON`. */
+function iconOf(attrs: Map<string, string>): string | null {
+  const src = nonEmpty(attrs.get('src'));
+  return src === null || src.length > MAX_ICON ? null : src;
 }
 
 function nonEmpty(value: string | undefined): string | null {

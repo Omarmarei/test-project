@@ -23,7 +23,7 @@ export type { M3uKeyFields, ParsedContentKey, XtreamKeyKind } from './content-ke
 export { M3uKeyAllocator, isSourceId, m3uKeyHash, parseContentKey, xtreamKey } from './content-key';
 
 export type { M3uEntry, M3uHeader, M3uParserOptions, M3uStats } from './m3u';
-export { DEFAULT_MAX_LINE_LENGTH, MAX_ATTRIBUTES, M3uParser } from './m3u';
+export { DEFAULT_MAX_LINE_LENGTH, MAX_ATTRIBUTES, MAX_PLAYLIST_GUIDES, M3uParser } from './m3u';
 
 export type { M3uCatalogSummary } from './m3u-catalog';
 export { M3uCatalogParser, classifyStreamUrl, parseM3uCatalog } from './m3u-catalog';

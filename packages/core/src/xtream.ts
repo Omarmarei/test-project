@@ -28,6 +28,9 @@ import { XtreamError, isObj, positiveInt, readAll, xFlag, xId, xInt, xNumber, xT
 import type { XtreamEpgEntry } from './xtream-epg';
 import { xtreamShortEpg } from './xtream-epg';
 
+/** Categories read of one kind; a title in one past them counts as in an unknown category. */
+export const MAX_CATEGORIES = 20_000;
+
 // The plumbing and the short EPG have files of their own (RELAY step 9c): a bundle that only
 // asks for a channel's short EPG (the query worker) then leaves the list parser out.
 export type { TextResponse, TextTransport, XtreamErrorCode } from './xtream-base';
@@ -552,7 +555,7 @@ export class XtreamClient {
       for (const text of elements) {
         try {
           const c = decodeCategory(JSON.parse(text));
-          if (c !== null) out.push(c);
+          if (c !== null && out.length < MAX_CATEGORIES) out.push(c);
         } catch {
           // A broken element: skip it.
         }

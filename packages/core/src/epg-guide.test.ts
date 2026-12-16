@@ -277,6 +277,16 @@ describe('EpgGuideReader', () => {
     expect(all.reader.xmltvStats.filtered).toBe(0);
   });
 
+  it('gives a programme held for its channel every field it had', () => {
+    const wanted = EpgWantedSet.fromItems([live('Late Show')]);
+    const full = `<programme start="${xt(NOW)}" stop="${xt(NOW + HOUR)}" channel="late"><title>T</title><sub-title>S</sub-title><desc>D</desc><category>C</category><episode-num system="onscreen">E1</episode-num><icon src="http://i.test/p.png"/></programme>`;
+    const before = Object.values(read(tv(ch('late', 'Late Show'), full), { wanted }).buckets).flat();
+    const after = Object.values(read(tv(full, ch('late', 'Late Show')), { wanted }).buckets).flat();
+    expect(before).toHaveLength(1);
+    expect(before[0]).toMatchObject({ title: 'T', desc: 'D' });
+    expect(after).toEqual(before);
+  });
+
   it('hands out buckets every flushAt programmes, keeping the channel being read', () => {
     const items = ['a', 'b', 'c'].map((id) => live(id.toUpperCase(), { epgId: id }));
     const progs = (id: string): string[] => [0, 1, 2, 3].map((h) => pr(id, xt(NOW + h * HOUR), xt(NOW + (h + 1) * HOUR), `${id}${h}`));

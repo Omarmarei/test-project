@@ -15,6 +15,8 @@
  *    the phone (`m3u-file`, step 31d2a) has no link: its plain bytes come as `options.file`
  *    (opened frame by frame in the pair worker) and are read as a link's body, with no
  *    validators and no panel; a frame that doesn't open fails the refresh (`file`).
+ *    Each answer has its limits (download-limits.ts): how long it may keep the refresh waiting and
+ *    how much it may hold.
  * 3. Bytes are hashed (FNV-1a) as downloaded, gunzipped when they start with `1f 8b`, decoded
  *    as UTF-8 in stream mode and parsed by core's streaming parsers.
  * 4. Items go through a chunker and search-index builder per kind; chunks are written about 10
@@ -61,6 +63,8 @@ import { relinkChannelEdits, trackedRefs } from './channel-relink';
 import { channelEditsOf } from './channel-edits';
 import type { GunzipMode } from './gunzip';
 import { MaybeGunzip } from './gunzip';
+import type { DownloadLimits } from './download-limits';
+import { DOWNLOAD_LIMITS, limitedBytes, limitedTransport, tooLong } from './download-limits';
 import { IngestError, headerNumber, ingestError } from './ingest-errors';
 import { INGEST_VERSION } from './ingest-version';
 import type { FavouriteRef, ProfileDoc } from './profile';
@@ -175,6 +179,8 @@ export interface IngestOptions {
   onRoom?: () => void;
   /** The time limit of an M3U link's panel login (default `PANEL_LOGIN_MS`). */
   panelLoginMs?: number;
+  /** What each download may take (default `DOWNLOAD_LIMITS`). */
+  limits?: DownloadLimits;
   /** An `m3u-file` source's plain bytes (file-feed.ts: the pair worker opens its frames). */
   file?: ByteResponse;
 }
@@ -342,9 +348,11 @@ function everyFavourite(doc: ProfileDoc): FavouriteRef[] {
 }
 
 export async function runIngest(job: IngestJob, options: IngestOptions): Promise<IngestResult> {
-  const { db, transport } = options;
+  const { db } = options;
   const src = job.src;
   const token = options.token ?? NEVER;
+  const limits = options.limits ?? DOWNLOAD_LIMITS;
+  const transport = limitedTransport(options.transport, limits, token);
   const throttle = options.throttle ?? new Throttle();
   const now = options.now ?? (() => Date.now());
   const started = now();
@@ -390,7 +398,7 @@ export async function runIngest(job: IngestJob, options: IngestOptions): Promise
       options.gunzip,
     );
     unzips.push(unzip);
-    const text = decodeUtf8(unzip);
+    const text = decodeUtf8(limitedBytes(unzip, limits.bytes));
     current = text;
     return text;
   };
@@ -401,6 +409,7 @@ export async function runIngest(job: IngestJob, options: IngestOptions): Promise
       matcher.see(item);
       writer!.add(item, added?.[i] ?? null, adult?.[i] === true);
     });
+    if (writer!.items > limits.items) throw tooLong();
     await writer!.flush();
     await throttle.checkpoint(token);
     progress('download');

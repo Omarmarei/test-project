@@ -9,7 +9,8 @@
  * size before it seals.
  */
 import { sha256, toBase64Url, utf8 } from '@lablo/crypto';
-import { gunzipSync, gzipSync } from 'fflate';
+import { gzipSync } from 'fflate';
+import { gunzipText } from './gunzip-sync';
 import type { AnyProfile } from './profile';
 
 /** The most a restored plaintext may inflate to (a profile is tens of KB; the gzip's trailer is read first). */
@@ -34,17 +35,11 @@ export function profileHash(json: string): string {
  * JSON, or isn't an object with a whole version of 1 or more.
  */
 export function readBackupPlain(bytes: Uint8Array): AnyProfile | null {
-  const n = bytes.length;
-  // The trailer's last four bytes: the plain length, little-endian (mod 2^32). (Too short a stream
-  // reads as a small length here, and fflate refuses it.)
-  const size = (bytes[n - 4]! | (bytes[n - 3]! << 8) | (bytes[n - 2]! << 16) | (bytes[n - 1]! << 24)) >>> 0;
-  if (size > BACKUP_PLAIN_MAX_BYTES) return null;
+  const text = gunzipText(bytes, BACKUP_PLAIN_MAX_BYTES);
+  if (text === null) return null;
   let parsed: unknown;
   try {
-    // fflate sizes its output by the trailer: never more than the cap.
-    const plain = gunzipSync(bytes);
-    if (plain.length !== size) return null;
-    parsed = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(plain)) as unknown;
+    parsed = JSON.parse(text) as unknown;
   } catch {
     return null;
   }

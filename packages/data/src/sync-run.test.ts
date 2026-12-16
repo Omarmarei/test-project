@@ -18,7 +18,7 @@ import type { SyncIdMakers } from './sync-sources';
 import type { SectionStates } from './sync-state';
 import { NO_CHANGES, firstSyncDoc, stampSections } from './sync-state';
 import type { Remote, SectionRun } from './sync-run';
-import { SYNC_KEEP_MS, haveOf, localOf, mergeOne, openSlot, planRun, remoteOf, sealDoc, settle } from './sync-run';
+import { SYNC_KEEP_MS, SYNC_PLAIN_MAX_BYTES, haveOf, localOf, mergeOne, openSlot, planRun, remoteOf, sealDoc, settle } from './sync-run';
 import { SECTIONS, docOf, fav, profile, profileArb, sent } from './sync-test-support';
 
 const HK = new Uint8Array(32).fill(7);
@@ -157,6 +157,18 @@ describe('openSlot and sealDoc', () => {
   it('is `newer` for a higher format, whatever else it holds', () => {
     const sealed = sealSection(gzipSync(utf8(JSON.stringify({ v: 2, anything: true }))), KEY('fav'));
     expect(openSlot(sealed, KEY('fav'), 'fav', 3)).toBe('newer');
+  });
+
+  it('opens and seals a document up to SYNC_PLAIN_MAX_BYTES of JSON, and none past it', () => {
+    const filled = (bytes: number): SyncDoc => {
+      const base = { ...doc(3), items: { 'f:k': { t: 1, a: '' } } } as SyncDoc;
+      return { ...base, items: { 'f:k': { t: 1, a: 'x'.repeat(bytes - utf8(JSON.stringify(base)).length) } } } as SyncDoc;
+    };
+    const most = filled(SYNC_PLAIN_MAX_BYTES);
+    expect(openSlot(sealDoc(most, KEY('fav')) as SyncEnvelope, KEY('fav'), 'fav', 3)).toEqual(most);
+    const past = filled(SYNC_PLAIN_MAX_BYTES + 1);
+    expect(sealDoc(past, KEY('fav'))).toBeNull();
+    expect(openSlot(sealSection(gzipSync(utf8(JSON.stringify(past))), KEY('fav')), KEY('fav'), 'fav', 3)).toBe('unreadable');
   });
 
   it('seals nothing past the envelope cap', () => {

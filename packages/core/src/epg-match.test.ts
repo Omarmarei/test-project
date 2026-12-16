@@ -1,6 +1,7 @@
+import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import type { EpgOverride } from './epg-match';
-import { EpgMatcher, EpgWantedSet, combineEpgMatches, epgMethodRank, epgWantedChannel, xmltvIdStem } from './epg-match';
+import { EpgMatcher, MAX_CHANNEL_NAMES, MAX_DECLARED, EpgWantedSet, combineEpgMatches, epgMethodRank, epgWantedChannel, xmltvIdStem } from './epg-match';
 import type { CatalogItem } from './model';
 import { matchName, normalizeName } from './normalize';
 import type { XmltvChannel } from './xmltv';
@@ -217,5 +218,76 @@ describe('combineEpgMatches', () => {
     });
     expect(epgMethodRank('override')).toBeLessThan(epgMethodRank('id'));
     expect(epgMethodRank('xtream-id')).toBeLessThan(epgMethodRank('name'));
+  });
+});
+
+describe('a guide of any size and repetition', () => {
+  it('matches as the cascade says, however often a name or an id comes again', () => {
+    const word = fc.constantFrom('News', 'news', 'News HD', 'Sport', 'Sport HD', 'sport.ae');
+    const wantedArb = fc.array(fc.record({ name: word, epgId: fc.option(word, { nil: null }), xtream: fc.boolean() }), { minLength: 1, maxLength: 5 });
+    const guideArb = fc.array(fc.record({ id: word, names: fc.array(word, { maxLength: 3 }) }), { maxLength: 8 });
+    fc.assert(
+      fc.property(wantedArb, guideArb, (wants, guide) => {
+        const items = wants.map((w) => {
+          const item = liveItem(w.name, { epgId: w.epgId });
+          return w.xtream ? { ...item, key: item.key.replace('m:', 'x:') } : item;
+        });
+        const channels = guide.map((g) => channel(g.id, ...g.names));
+        const expected: Record<string, string> = {};
+        for (const item of items) {
+          // Every offer in document order: [rank, channel].
+          const offers: [number, string][] = [];
+          const idRank = item.key.startsWith('x:') ? 2 : 1;
+          for (const c of channels) {
+            if (item.epgId !== null && c.id.toLowerCase() === item.epgId.toLowerCase()) offers.push([idRank, c.id]);
+            for (const n of c.names) {
+              if (normalizeName(n) === item.normName) offers.push([3, c.id]);
+              if (matchName(n) === item.matchName) offers.push([4, c.id]);
+            }
+            const stem = xmltvIdStem(c.id);
+            if (stem !== null && matchName(stem) === item.matchName) offers.push([4, c.id]);
+          }
+          if (offers.length === 0) continue;
+          const rank = Math.min(...offers.map((o) => o[0]));
+          const best = offers.filter((o) => o[0] === rank);
+          expected[item.key] = `${best[0]![1]} ${['override', 'id', 'xtream-id', 'name', 'match-name'][rank]}${rank >= 3 && best.some((o) => o[1] !== best[0]![1]) ? ' ambiguous' : ''}`;
+        }
+        expect(byKey(matcherFor(items, channels))).toEqual(expected);
+      }),
+      { numRuns: 1_500 },
+    );
+  });
+
+  it('takes a guide whose channels all have the one name the playlist has', () => {
+    const items = Array.from({ length: 20_000 }, () => liveItem('Same', { epgId: 'same' }));
+    const matcher = new EpgMatcher('g1', EpgWantedSet.fromItems(items));
+    const from = performance.now();
+    for (let i = 0; i < 20_000; i++) matcher.addChannel(channel(`c${i}`, 'Same'));
+    expect(performance.now() - from).toBeLessThan(1_500);
+    expect(matcher.matches()).toHaveLength(20_000);
+    expect(matcher.matches()[19_999]).toMatchObject({ channel: 'c0', method: 'name', ambiguous: true });
+  });
+
+  it('keeps MAX_CHANNEL_NAMES names of a channel declared again and again', () => {
+    const matcher = matcherFor([liveItem('Late Name')], Array.from({ length: 30 }, (_, i) => channel('one', `n${i}`, `o${i}`)));
+    const [only] = matcher.declaredChannels();
+    expect(only!.names).toHaveLength(MAX_CHANNEL_NAMES);
+    expect(only!.names.slice(-2)).toEqual(['n7', 'o7']);
+    // A name past them still matches.
+    matcher.addChannel(channel('one', 'Late Name'));
+    expect(matcher.matches()).toHaveLength(1);
+  });
+
+  it('declares channels while they fit MAX_DECLARED, by their count and by their text', () => {
+    const bare = new EpgMatcher('g1', EpgWantedSet.fromItems([liveItem('Wanted', { epgId: 'wanted' })]));
+    const most = Math.floor(MAX_DECLARED / (128 + 6 + 6));
+    for (let i = 0; i < most + 10; i++) bare.addChannel(channel(String(100_000 + i)));
+    expect(bare.declaredChannels()).toHaveLength(most);
+    expect(bare.channelIndex(String(100_000 + most))).toBe(-1);
+    const heavy = new EpgMatcher('g1', EpgWantedSet.fromItems([]));
+    const icon = 'i'.repeat(4_000);
+    const name = 'n'.repeat(250);
+    for (let i = 0; i < 10_000; i++) heavy.addChannel({ type: 'channel', id: String(10_000 + i), name, names: [name], icon });
+    expect(heavy.declaredChannels()).toHaveLength(Math.floor(MAX_DECLARED / (128 + 5 + 250 + 250 + 4_000)));
   });
 });

@@ -2,6 +2,7 @@ import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import type { TextResponse, TextTransport, XtreamDecodeContext, XtreamListItem } from './xtream';
 import {
+  MAX_CATEGORIES,
   XtreamClient,
   XtreamError,
   XtreamListParser,
@@ -390,6 +391,14 @@ describe('XtreamClient', () => {
     const failure = new Error('disk full');
     await expect(new XtreamClient(account, t, 'src1').list('live', () => Promise.reject(failure))).rejects.toBe(failure);
     expect(t.cancelled).toBe(1);
+  });
+
+  it('reads MAX_CATEGORIES categories of a kind at most', async () => {
+    const body = `[${Array.from({ length: MAX_CATEGORIES + 5 }, (_, i) => `{"category_id":"${i}","category_name":"C${i}"}`).join(',')}]`;
+    const t = new FakeTransport(() => ({ status: 200, chunks: [body] }));
+    const list = await new XtreamClient(account, t, 'src1').categories('live');
+    expect(list).toHaveLength(MAX_CATEGORIES);
+    expect(list[MAX_CATEGORIES - 1]!.name).toBe(`C${MAX_CATEGORIES - 1}`);
   });
 
   it('fetches categories and details', async () => {

@@ -2,7 +2,7 @@ import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import { fixedZone, intlZone } from './timezone';
 import type { XmltvItem, XmltvOptions, XmltvProgramme, XmltvStats } from './xmltv';
-import { XmltvTokenizer, decodeXmlEntities, parseXmltv, parseXmltvTime, parseXmltvTimeGeneral, xmltvTimeHasZone } from './xmltv';
+import { XmltvTokenizer, decodeXmlEntities, parseXmltv, parseXmltvTime, parseXmlAttributes, parseXmltvTimeGeneral, xmltvTimeHasZone } from './xmltv';
 
 function tokenize(chunks: string[], options?: XmltvOptions): { items: XmltvItem[]; stats: XmltvStats } {
   const t = new XmltvTokenizer(options);
@@ -271,5 +271,62 @@ describe('XmltvTokenizer properties', () => {
       }),
       { numRuns: 1000 },
     );
+  });
+});
+
+describe('parseXmlAttributes', () => {
+  /** The same reading as a regex: exact, but its time grows with the square of a long run. */
+  const ATTR = /([^\s=/>]+)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'>/]+))/g;
+  const byRegex = (text: string): [string, string][] => {
+    const out = new Map<string, string>();
+    for (const m of text.matchAll(ATTR)) if (!out.has(m[1]!)) out.set(m[1]!, decodeXmlEntities(m[2] ?? m[3] ?? m[4] ?? ''));
+    return [...out];
+  };
+
+  it('reads quoted, unquoted and broken attributes as the pattern does', () => {
+    for (const text of [' id="a" lang = \'b\'', 'a=b/c=d', 'a="x"b="y"', 'a="x', 'a="x b=c', "a='x\" b=\"c", 'a==b', '= a=b', 'a b=c', 'a =', 'a="&amp;"', 'a=1 a=2', 'a=">"', 'a=b"c=d', '"a"="b"', 'a=/b=c', '']) expect([...parseXmlAttributes(text)], text).toEqual(byRegex(text));
+  });
+
+  it('agrees with the pattern on any text', () => {
+    const piece = fc.constantFrom('a', 'b', '=', '"', "'", ' ', '\t', '\n', '/', '>', '&amp;', String.fromCharCode(0xa0), String.fromCharCode(0x2003), String.fromCharCode(0xfeff), String.fromCharCode(0x0b), String.fromCharCode(0x1c), String.fromCharCode(0x3000), String.fromCharCode(0x2028));
+    fc.assert(
+      fc.property(fc.array(piece, { maxLength: 24 }), (pieces) => {
+        expect([...parseXmlAttributes(pieces.join(''))]).toEqual(byRegex(pieces.join('')));
+      }),
+      { numRuns: 3_000 },
+    );
+  });
+
+  it('takes as a space what the pattern takes as one, for every character', () => {
+    for (let c = 0; c < 0x10000; c++) {
+      const s = String.fromCharCode(c);
+      if (parseXmlAttributes(`a${s}=b`).has('a') !== /^\s$/.test(s) && s !== '=') throw new Error(`U+${c.toString(16)}`);
+    }
+  });
+
+  it('reads a tag of 500,000 characters at once', () => {
+    const from = performance.now();
+    const { stats } = tokenize([`<tv><channel ${'a'.repeat(250_000)}="${'b'.repeat(250_000)}></channel><channel id="x"/>${`<channel ${'a'.repeat(4_000)}/>`.repeat(250)}</tv>`]);
+    expect(stats.channels).toBe(1);
+    expect(performance.now() - from).toBeLessThan(1_500);
+  });
+});
+
+describe('attributes longer than any guide writes', () => {
+  const long = (n: number): string => 'x'.repeat(n);
+
+  it('counts an element with a longer id or start as invalid, and a longer stop or icon as missing', () => {
+    const { items, stats } = tokenize([
+      `<tv><channel id="${long(256)}"><icon src="${long(4_096)}"/></channel><channel id="${long(257)}"><icon src="i"/></channel><channel id="c"><icon src="${long(4_097)}"/></channel>`,
+      `<programme start="${long(64)}" channel="c" stop="${long(64)}"></programme><programme start="${long(65)}" channel="c"></programme><programme start="1" channel="${long(257)}"></programme>`,
+      `<programme start="2" channel="${long(256)}" stop="${long(65)}"><icon src="${long(4_097)}"/></programme></tv>`,
+    ]);
+    expect(stats.invalid).toBe(3);
+    expect(items.map((i) => (i.type === 'channel' ? ['channel', i.id.length, i.icon?.length ?? null] : ['programme', i.channel.length, i.start.length, i.stop?.length ?? null, i.icon]))).toEqual([
+      ['channel', 256, 4_096],
+      ['channel', 1, null],
+      ['programme', 1, 64, 64, null],
+      ['programme', 256, 1, null, null],
+    ]);
   });
 });

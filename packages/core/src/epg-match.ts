@@ -16,6 +16,10 @@
  * - **Several guides** (`combineEpgMatches`): the stronger method wins over guide priority (an
  *   exact id in the second guide beats a name match in the first); at the same level the guide
  *   listed first wins.
+ * - **Limits**, whatever the guide declares: its channels are kept while they fit `MAX_DECLARED`
+ *   (the rest aren't declared; a programme still finds its channel by id), a channel declared
+ *   again and again keeps `MAX_CHANNEL_NAMES` names, and a name or id many channels share is
+ *   offered only while an offer can still change a match (`again`).
  * - **Overrides** pin a playlist channel to one XMLTV channel of one guide (no other guide or
  *   method can match it), or to none.
  */
@@ -32,6 +36,17 @@ export const EPG_MATCH_METHODS: readonly EpgMatchMethod[] = ['override', 'id', '
 /** A method's position in `EPG_MATCH_METHODS`. */
 const RANK: Record<EpgMatchMethod, number> = { override: 0, id: 1, 'xtream-id': 2, name: 3, 'match-name': 4 };
 const NO_RANK = 255;
+
+/** Names kept for one XMLTV channel, over all its declarations. */
+export const MAX_CHANNEL_NAMES = 16;
+/**
+ * What the declared channels of one guide may take, in characters (ids, names and icons) plus
+ * `CHANNEL_COST` each: about 88,000 channels of an ordinary guide.
+ */
+export const MAX_DECLARED = 24 * 1024 * 1024;
+const CHANNEL_COST = 128;
+/** In `EpgMatcher.offered`: two channels offered it, so no other one can change a match. */
+const SETTLED = -1;
 
 /** Cascade position of a method (lower is stronger). */
 export function epgMethodRank(method: EpgMatchMethod): number {
@@ -226,6 +241,10 @@ export class EpgMatcher {
   /** Per XMLTV channel: how many playlist channels it feeds. */
   private readonly uses: number[] = [];
   private usedCount = 0;
+  /** What the declared channels take so far (`MAX_DECLARED`). */
+  private declaredCost = 0;
+  /** Per method and shared id or name: the XMLTV channel that offered it, or `SETTLED`. */
+  private readonly offered = new Map<string, number>();
 
   constructor(
     readonly epgSrc: string,
@@ -246,25 +265,55 @@ export class EpgMatcher {
     this.pinned = wanted.pinsInto(epgSrc);
   }
 
-  /** Matches a declared channel. A repeated id adds its names to the first declaration. */
+  /**
+   * Matches a declared channel. A repeated id adds its names to the first declaration. A channel
+   * past `MAX_DECLARED` isn't declared.
+   */
   addChannel(channel: XmltvChannel): void {
     let c = this.declaredIds.get(channel.id);
     if (c === undefined) {
+      let cost = CHANNEL_COST + channel.id.length + channel.name.length + (channel.icon === null ? 0 : channel.icon.length);
+      for (const n of channel.names) cost += n.length;
+      if (this.declaredCost + cost > MAX_DECLARED) return;
+      this.declaredCost += cost;
       c = this.declare(channel);
     } else {
       const known = this.list[c]!;
-      for (const n of channel.names) if (known.names.indexOf(n) === -1) known.names.push(ownString(n));
+      for (const n of channel.names) if (known.names.length < MAX_CHANNEL_NAMES && known.names.indexOf(n) === -1) known.names.push(ownString(n));
       if (known.icon === null && channel.icon !== null) known.icon = ownString(channel.icon);
     }
     const lower = channel.id.toLowerCase();
     for (const w of this.pinned.get(lower) ?? EMPTY) this.offer(w, c, 'override');
-    for (const w of this.wanted.withId(lower)) this.offer(w, c, this.wanted.channels[w]!.xtream ? 'xtream-id' : 'id');
+    const byId = this.wanted.withId(lower);
+    if (this.again(byId, 'id', lower, c)) for (const w of byId) this.offer(w, c, this.wanted.channels[w]!.xtream ? 'xtream-id' : 'id');
     for (const n of channel.names) {
-      for (const w of this.wanted.withName(normalizeName(n))) this.offer(w, c, 'name');
-      for (const w of this.wanted.withMatchName(matchName(n))) this.offer(w, c, 'match-name');
+      const name = normalizeName(n);
+      const byName = this.wanted.withName(name);
+      if (this.again(byName, 'name', name, c)) for (const w of byName) this.offer(w, c, 'name');
+      this.offerMatchName(matchName(n), c);
     }
     const stem = xmltvIdStem(channel.id);
-    if (stem !== null) for (const w of this.wanted.withMatchName(matchName(stem))) this.offer(w, c, 'match-name');
+    if (stem !== null) this.offerMatchName(matchName(stem), c);
+  }
+
+  private offerMatchName(name: string, c: number): void {
+    const wanted = this.wanted.withMatchName(name);
+    if (this.again(wanted, 'match-name', name, c)) for (const w of wanted) this.offer(w, c, 'match-name');
+  }
+
+  /**
+   * Whether XMLTV channel `c` offering `text` to the playlist channels `wanted` can change a match.
+   * The first one to offer it takes them, and a second, different one marks them `ambiguous`
+   * (`offer`); after those two nothing is left to change, so a guide whose channels all share one
+   * name with the whole playlist costs no more than two rounds.
+   */
+  private again(wanted: readonly number[], method: 'id' | 'name' | 'match-name', text: string, c: number): boolean {
+    if (wanted.length === 0) return false;
+    const key = `${method}:${text}`;
+    const first = this.offered.get(key);
+    if (first === SETTLED || first === c) return false;
+    this.offered.set(key, first === undefined ? c : SETTLED);
+    return true;
   }
 
   /**

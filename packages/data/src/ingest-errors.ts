@@ -15,8 +15,10 @@ import { isQuotaError } from './storage-room';
  * - `auth`: the login was refused (an Xtream panel's `auth: 0`, or HTTP 401/403).
  * - `expired`, `blocked`: an Xtream panel accepted the login but says the account is expired, or
  *   banned or disabled (`user_info.status`), and serves it nothing (step 13b).
- * - `http`: another status outside 2xx (`status` holds it). `network`: no answer, or a cut one.
- * - `format`: not a playlist or panel answer. `empty`: nothing usable in it.
+ * - `http`: another status outside 2xx (`status` holds it). `network`: no answer, a cut one, or one
+ *   too slow (download-limits.ts).
+ * - `format`: not a playlist or panel answer, or one past the size limits (download-limits.ts).
+ *   `empty`: nothing usable in it.
  * - `file`: the M3U file sent from the phone didn't open (a frame cut, changed or out of place, or
  *   bytes past its last frame), or no file came with the job (RELAY step 31d2a).
  * - `superseded`: another refresh of the same source took over.

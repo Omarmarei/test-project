@@ -8,6 +8,8 @@
  * but the provider (CLAUDE.md legal guardrails).
  */
 
+import { trimEndOf } from './text';
+
 export interface XtreamAccount {
   /** `scheme://host[:port][/path]`, no trailing slash: what `normalizeXtreamBase` returns. */
   base: string;
@@ -54,7 +56,7 @@ export function normalizeXtreamBase(input: string): string | null {
   // Credentials in the authority (`user:pass@host`) are not an Xtream login; reject them.
   if (authority.length === 0 || authority.indexOf('@') !== -1 || !/^[^:/]+(?::\d{1,5})?$/.test(authority)) return null;
   let path = slash === -1 ? '' : text.slice(slash);
-  path = path.replace(PANEL_PAGES, '').replace(/\/+$/, '');
+  path = trimEndOf(path.replace(PANEL_PAGES, ''), '/');
   return `${text.slice(0, authorityStart).toLowerCase()}${authority.toLowerCase()}${path}`;
 }
 
@@ -153,7 +155,7 @@ export function xtreamFromM3uUrl(url: string): XtreamAccount | null {
   const username = params.get('username');
   const password = params.get('password');
   if (username === undefined || password === undefined || username.length === 0 || password.length === 0) return null;
-  return { base: `${parts.origin}${parts.path.slice(0, page.index).replace(/\/+$/, '')}`, username, password };
+  return { base: `${parts.origin}${trimEndOf(parts.path.slice(0, page.index), '/')}`, username, password };
 }
 
 /**

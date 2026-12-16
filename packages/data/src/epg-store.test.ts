@@ -272,6 +272,9 @@ describe('which guides, and when', () => {
       { epgSrc: 'xt:xmltv', url: 'http://panel.test:8080/xmltv.php?username=u&password=p%20w', zone: { panel: 'xt' } },
     ]);
     expect(epgGuides([{ src: 'pl', type: 'm3u' }], [])).toEqual([]);
+    // A list stored before the parser's limit: its first 20 guides.
+    const many = epgGuides([{ src: 'pl', type: 'm3u' }], [meta('pl', { epgUrls: Array.from({ length: 30 }, (_, i) => `http://a.test/${i}.xml`) })]);
+    expect(many.map((g) => g.epgSrc)).toEqual(Array.from({ length: 20 }, (_, i) => `pl:tvg${i}`));
   });
 
   it('lists no guide without its link and no panel guide without its login (step 32d4a)', () => {

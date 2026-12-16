@@ -24,7 +24,7 @@
  */
 
 import type { XtreamAccount } from '@lablo/core';
-import { xtreamFromM3uUrl, xtreamXmltvUrl } from '@lablo/core';
+import { MAX_PLAYLIST_GUIDES, xtreamFromM3uUrl, xtreamXmltvUrl } from '@lablo/core';
 import type { SourceMeta } from './catalog-store';
 import type { EpgMeta } from './epg-store';
 
@@ -96,7 +96,8 @@ export function epgGuides(catalogs: readonly EpgCatalogSource[], sources: readon
     }
     let meta: SourceMeta | undefined;
     for (const s of sources) if (s.src === c.src) meta = s;
-    const named = meta && meta.epgUrls ? meta.epgUrls : [];
+    // (A list stored before the parser had its limit may name more.)
+    const named = meta && meta.epgUrls ? meta.epgUrls.slice(0, MAX_PLAYLIST_GUIDES) : [];
     // A panel's own guide (`xmltv.php` with a login) writes its times in the panel's zone.
     named.forEach((url, i) => add({ epgSrc: `${c.src}:tvg${i}`, url, zone: xtreamFromM3uUrl(url) === null ? { minutes: 0 } : { panel: c.src } }));
   }
