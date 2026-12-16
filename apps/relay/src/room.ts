@@ -35,7 +35,7 @@ import type { AddressClaim } from './cap';
 import { readClaim } from './cap';
 import { ClosedSockets } from './closed';
 import type { RoomUse } from './use';
-import { countUse, NO_USE, USE_AWAKE_MS, USE_JOIN, USE_OUTPUT, USE_REPORT, USE_WATCH_MS } from './use';
+import { countUse, NO_USE, USE_AWAKE_MS, USE_CUT, USE_CUT_MS, USE_JOIN, USE_OUTPUT, USE_REPORT, USE_WATCH, USE_WATCH_MS } from './use';
 
 /** What the room uses of a server-side WebSocket. */
 export interface RoomSocket {
@@ -146,6 +146,10 @@ export class RoomCore<S extends RoomSocket> {
   private output = 0;
   /** Since when its time awake is still to be counted; null while it isn't counted. */
   private awakeFrom: number | null = null;
+  /** The room's end, until its place is given back: the object starts again only after it. */
+  private ending: Promise<void> | null = null;
+  /** The object is about to start again. */
+  private cutting = false;
 
   constructor(
     private readonly state: RoomState<S>,
@@ -238,11 +242,14 @@ export class RoomCore<S extends RoomSocket> {
     await this.release(ws);
   }
 
-  /** The room's one alarm: the end of its time or of its idle minutes, or a look at a room that may be kept awake. */
+  /**
+   * The room's one alarm: the end of its time or of its idle minutes, a look at a room that may be kept
+   * awake, or the restart after the end of one.
+   */
   async alarm(): Promise<void> {
-    // A fired alarm is cleared by the runtime: with no room, there is nothing left to do.
     const record = await this.record();
-    if (record === undefined) return;
+    // A fired alarm is cleared by the runtime: with no room and no time that counts, there is nothing left to do.
+    if (record === undefined) return this.awakeFrom === null ? undefined : this.cut('the room has ended');
     if (this.over(record, this.now())) return this.end(record);
     this.keepUse(countUse(this.useNow(record), this.awakeUnits()));
     await this.state.storage.setAlarm(this.nextAlarm(record));
@@ -269,6 +276,7 @@ export class RoomCore<S extends RoomSocket> {
    */
   private async watch(now: number): Promise<void> {
     this.awakeFrom = now;
+    this.keepUse(countUse(this.useNow(), USE_WATCH));
     const record = await this.record();
     if (record !== undefined) await this.state.storage.setAlarm(this.nextAlarm(record));
   }
@@ -317,9 +325,19 @@ export class RoomCore<S extends RoomSocket> {
       this.keepUse(countUse(this.useNow(), 0, 1));
       return this.tell();
     }
+    await this.cut('a closed socket went on sending');
+  }
+
+  /**
+   * Ends the room if it lives, and starts the object again, which cuts its connections: once, and only
+   * when the room's end has given its place back, since a restart drops what is under way.
+   */
+  private async cut(reason: string): Promise<void> {
+    if (this.cutting) return;
+    this.cutting = true;
     const record = await this.record();
-    if (record !== undefined) await this.end(record);
-    this.state.abort('a closed socket went on sending');
+    await (record === undefined ? this.ending : this.end(record));
+    this.state.abort(reason);
   }
 
   /** Closes `ws` for what it sent, and tells the room at once (the runtime's close may come later). */
@@ -364,14 +382,9 @@ export class RoomCore<S extends RoomSocket> {
     return record?.use ?? NO_USE;
   }
 
-  /** Keeps `use`, and with each open socket when its units moved: at most 19 frames are forgotten in hibernation. */
+  /** Keeps `use`, and with each open socket: a room that sleeps after any frame forgets none. It costs no row. */
   private keepUse(use: RoomUse): void {
-    const before = this.use;
     this.use = use;
-    if (before === null || before.units !== use.units) this.attach(use);
-  }
-
-  private attach(use: RoomUse): void {
     for (const ws of this.live()) ws.serializeAttachment(use);
   }
 
@@ -409,14 +422,23 @@ export class RoomCore<S extends RoomSocket> {
   /**
    * Ends the room: every socket closed with `ended`, its record and alarm deleted, so its id is
    * dead; then its place goes back to its address. A release that fails is swallowed: the address
-   * object's alarm frees that place at the room's latest end.
+   * object's alarm frees that place at the room's latest end. While its time counts, a socket may never
+   * take its output and keep the object awake with no room in it: it starts again `USE_CUT_MS` on.
    */
-  private async end(record: RoomRecord): Promise<void> {
-    const { units } = countUse(this.useNow(record), this.awakeUnits());
+  private end(record: RoomRecord): Promise<void> {
+    this.ending = this.finish(record);
+    return this.ending;
+  }
+
+  private async finish(record: RoomRecord): Promise<void> {
+    const awake = this.awakeFrom !== null;
+    const { units } = countUse(this.useNow(record), this.awakeUnits() + (awake ? USE_CUT : 0));
     this.use = NO_USE;
     for (const ws of this.live()) this.letGo(ws, RELAY_CLOSE.ended, 'room ended');
     await this.state.storage.deleteAlarm();
     await this.state.storage.deleteAll();
+    // After `deleteAll`, which takes the alarm too.
+    if (awake) await this.state.storage.setAlarm(this.now() + USE_CUT_MS);
     try {
       await this.address.release(record.claim, units);
     } catch {

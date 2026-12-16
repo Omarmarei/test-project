@@ -311,6 +311,9 @@ describe('the relay under load and abuse (wrangler dev)', () => {
   });
 
   it('holds the per-address limits and the cap of live rooms under concurrent requests, counting IPv6 addresses by their /64', async () => {
+    // The local limiter counts by the wall clock's minute: all of this belongs in one (it takes 3 to 6 s).
+    const left = 60_000 - (Date.now() % 60_000);
+    if (left < 15_000) await sleep(left + 50);
     // A flood of 30 opens at once from one address: 10 pass the open limit, and of those the
     // address's object (step 78y3) gives places to exactly its cap; the other 22 are 429.
     const answers = await Promise.all(Array.from({ length: 30 }, () => fetch(`${base}/v1/rooms`, { method: 'POST', headers: { 'cf-connecting-ip': other(1) } })));

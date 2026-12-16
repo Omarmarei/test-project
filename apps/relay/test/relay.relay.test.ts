@@ -374,6 +374,28 @@ describe('the relay under wrangler dev', () => {
     }
   });
 
+  it("starts a room's object again 5 s after its end when its time counted, which cuts what stayed open, and leaves the others asleep (step 98d4)", async () => {
+    const AT = '192.0.2.124';
+    /** A room whose phone never answers the close; its TV sends it `frames` of 64 KiB. */
+    async function ending(frames: number): Promise<{ exp: number; tv: Client; phone: RudeClient }> {
+      const { room, exp } = await openRoom(AT);
+      const tv = join(room, 'tv', newId(), AT);
+      await tv.notice(1);
+      const phone = new RudeClient(`/v1/rooms/${room}/phone?key=${newId()}`, AT);
+      await tv.notice(2);
+      for (let i = 0; i < frames; i++) tv.ws.send(bytes(65536));
+      return { exp, tv, phone };
+    }
+    const [counted, quiet] = await Promise.all([ending(4), ending(3)]);
+    await sleep(Math.max(0, counted.exp + 3000 - Date.now()));
+    await Promise.all([counted.tv.closing(), quiet.tv.closing()]);
+    expect([counted.phone.cut, quiet.phone.cut]).toEqual([false, false]);
+    await until('the cut', () => counted.phone.cut);
+    await sleep(1000);
+    expect(quiet.phone.cut).toBe(false);
+    quiet.phone.leave();
+  }, 60000);
+
   it('closes a refused join with its code, and hears nothing sent after it: the relay goes on (step 98d4)', async () => {
     const AT = '192.0.2.123';
     const stranger = new RudeClient(`/v1/rooms/${newId()}/tv?key=${newId()}`, AT);

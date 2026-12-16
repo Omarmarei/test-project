@@ -1,35 +1,30 @@
-# Lablo IPTV: relay leg 649 opening prompt (leg 648, 2026-12-16)
+# Lablo IPTV: relay leg 650 opening prompt (leg 649, 2026-12-16)
 Worktree `D:/Claude Code PlayGround/IPTV-relay-20261101-214120`, branch `relay/iptv-20261101-214120`.
 
 ## State
-- **PR #63 (98d3) is merged** (`388659d6`); the website's deploy is healthy, the repo is private. No PR is open.
-- **98d4 is built and committed, not pushed:** `01248101` (the code and its tests), `94d39400` (the load run and the plan). Nothing is uncommitted. Lablo-docs is pushed and clean.
-- **Green in leg 648:** lint, typecheck, the unit suite (23,537), `test:relay` (25), `load:relay` (3), and a five-minute run on local workerd (`stall-room.mts` in the run folder: the room whose time counts ended by its alarm at a day of 100 units, the one that sleeps stayed open).
-- **The relay on relay.lablo.net still runs the code from before 98d3.** It is deployed once, after 98d4's merge.
+- **PR #64 (98d4) is merged** (`fc359706`); lablo.net's health answers 200, the repo is private. No PR is open. Its merge changed nothing on relay.lablo.net (deployed by hand).
+- **98d4's second part is committed, not pushed:** `79d169a9`, then this handover's commit. Nothing is uncommitted. What it does: RELAY.md line 1355 on; why: F20 to F22 in the audit file.
+- **Green with it:** lint, typecheck, the unit suite (23,542), `test:relay`, `load:relay`, 14 mutants (2 on workerd).
+- **relay.lablo.net still runs the version from 2026-12-09** (`c77467bc`, the one to roll back to). **Don't deploy it before the second PR is merged.**
+- Lablo-docs is pushed and clean.
 
 ## Next, in order
-1. **98d4's mutants:** the list is the run folder's `mutants-98d4.txt` (61, written before any run), the runner to copy is `mutants-98d3.py`. Three need a test first: 23 (exactly 256 KiB forwarded), 31 (a join while the time counts keeps the 5-minute look), 35 (a leave counts whole units of time).
-2. **98d4's docs.** They still describe 98d3's count (a 10 s slice is 10 units; 5.5 hours; a worst day of 25%):
-   - `docs/runbooks/relay.md`: lines 56-70 (the units), 118-130 (the table of limits), 150-170 (costs). Print them with `cut -c1-600`: the lines are long.
-   - `docs/adr/ADR-017-realtime-relay.md`, "Abuse and load".
-   - `docs/architecture.md`, from line 3778 (`countUse`, `RoomUse` without `slice`).
-   - The numbers: 20 frames 1 unit; a join 4; an open 8; 1.04 s awake 1, only past 256 KiB forwarded without a sleep. A day: 20,000 units, 400,000 frames. A room's own share: 200 units. An address's worst day: 35% of the free one. Source for the billing rule: Cloudflare's Durable Objects pricing page, read 2026-12-16.
-   - `Lablo-docs/omar-checklist.md` §2: the relay's plan question may quote the old numbers.
-3. **98d4's PR**, title by what the code does. `apps/relay` only, so most jobs skip; every job still reports (20 checks). Then arm it.
-4. **After its merge, the relay's deploy** (98d3 and 98d4): `wrangler deploy` from `apps/relay` (runbook relay.md lines 196 and 221-231; no word needed, no migration, the secret is set). Note the version id.
-5. **Its live check on relay.lablo.net**, with a small Node script: health; `POST /v1/rooms` (201), both seats joined, one binary frame of 40 bytes or more each way; a join to a random room id closes with 4404 and one with another key on a held seat with 4409; a TV at a door (`relayDoorName` of a random 16-byte key), 6 knocks from this PC: five 202, the sixth 429. One line in the runbook's "Checked on Cloudflare" (line 202). Then tick 98d3 and 98d4 in RELAY.md (lines 1350 and 1355), log them, and in the audit file set both rows in "The parts" to live and F14, F15 and F16 to F19 to fixed.
-6. **98d2's last look:** after 06:00 UTC, `stored` in `JobRun('daily').counts` on production (read-only). Tick 98d when 98d1 to 98d4 are done.
-7. Then 98b (trial resets), as the audit file orders it.
+1. **The second PR:** scan (`origin/relay/iptv-20261101-214120..HEAD`), push, flip public alone, `gh pr create` (the form of the run folder's `pr-98d4.md`), arm with `--min-checks 20 --private-after --deploy-status --health-url https://lablo.net/v1/health`.
+2. **The push starts an automatic security review in the session:** read its points against the code before the relay's deploy. It was right three times in leg 649.
+3. **After that merge, the relay's deploy** (98d3, 98d4): `pnpm --dir apps/relay exec wrangler deploy` (login and dry run checked in leg 649; no migration; no word needed). Note the version id.
+4. **Its live check:** `node "<run folder>/live-relay.mts" https://relay.lablo.net` (passed on local workerd; every line must say ok). "ended already, by the edge" after the text is fine too. Then one line in runbook relay.md "Checked on Cloudflare", tick 98d3 and 98d4 in RELAY.md, log them, and in `Lablo-docs/security/audit-2026-12.md` set both rows of "The parts" to live and F14 to F22 to fixed.
+5. **98d2's last look:** after 06:00 UTC, `stored` in `JobRun('daily').counts` on production (read-only). Tick 98d when 98d1 to 98d4 are done.
+6. **98b, trial resets:** the list is the audit file's "98b. Trials" (line 105 on), each doubt's detail in `map-2026-12/tv.md` from its "Doubts" (line 412) and `licence.md` doubts 2, 12 and 16. One leg for the runs, one for the fixes.
 
 **This file, RELAY.md, commits, PR titles, test names and comments say nothing about what was found:** say what the code now does. Everything else goes into the audit file.
 
 ## Gotchas of this leg
-- A room that is cut (`ctx.abort()`) may reach its other side as 1006 before the 4000: its retry gets 4404, which the clients take as the end already.
-- `mutants-98d4.txt` 21 changes no result (a shortcut): drop it if it survives.
-- Never grep `docs/architecture.md` for a common word: its lines are thousands of characters long.
+- `wrangler dev` may not start while the unit suite runs: run the relay's tests after it, not beside it.
+- `load:relay` failed once because its 75 joins crossed the clock's minute (the local limiter counts by it); the test now waits for the next minute.
+- `room.ts` `end` may run from three places at once (the alarm, a telling, a late frame): anything that restarts the object goes through `cut`.
 
 ## For Omar
-- **Waiting in `omar-checklist.md` §2:** Vercel's firewall rule for the website, and the same for the panel; Cloudflare's rule for the relay (with the clicks); the relay's plan, Free or Workers Paid (a or b); the database's plan (a or b); one look in the website's Vercel log.
+- **Waiting in `omar-checklist.md` §2:** Vercel's firewall rule for the website, and the same for the panel; Cloudflare's rule for the relay (with the clicks); the relay's plan, Free or Workers Paid (a or b; its numbers were corrected in leg 649: about 300 homes an hour each, not 25); the database's plan (a or b); one look in the website's Vercel log.
 - **Asked in leg 637, unanswered:** keep the full mutation runs for every step, or only for licence, payment, sync, crypto and data code? His rule of 2026-12-03 (keep full) holds until he answers.
 - **For his lawyer** (`omar-checklist.md` §3): the consent texts, four questions, and whether the privacy text should mention the relay's count of an address's use. A TV release is refused until they are answered.
 - **For the native reviewers** (step 46, 84h): 96z's listing copy and the names «مصادر الدليل», "Sources du guide", "Fuentes de la guía".

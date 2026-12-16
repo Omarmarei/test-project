@@ -1,12 +1,15 @@
 import { describe, expect, it } from 'vitest';
-import { countUse, dayUse, NO_USE, roomShare, USE_AWAKE_MS, USE_FRAMES, USE_JOIN, USE_OPEN, USE_OUTPUT, USE_PER_DAY, USE_REPORT, USE_WATCH_MS } from './use';
+import { countUse, dayUse, NO_USE, roomShare, USE_AWAKE_MS, USE_CUT, USE_CUT_MS, USE_FRAMES, USE_JOIN, USE_OPEN, USE_OUTPUT, USE_PER_DAY, USE_REPORT, USE_WATCH, USE_WATCH_MS } from './use';
 
 describe('the units of use (steps 98d3 and 98d4)', () => {
   it("pins each by value: a unit is a hundred-thousandth of Workers Free's day", () => {
-    expect({ USE_AWAKE_MS, USE_OUTPUT, USE_WATCH_MS, USE_FRAMES, USE_JOIN, USE_OPEN, USE_REPORT, USE_PER_DAY }).toEqual({
+    expect({ USE_AWAKE_MS, USE_OUTPUT, USE_WATCH_MS, USE_WATCH, USE_CUT_MS, USE_CUT, USE_FRAMES, USE_JOIN, USE_OPEN, USE_REPORT, USE_PER_DAY }).toEqual({
       USE_AWAKE_MS: 1_040,
       USE_OUTPUT: 262_144,
       USE_WATCH_MS: 300_000,
+      USE_WATCH: 2,
+      USE_CUT_MS: 5_000,
+      USE_CUT: 5,
       USE_FRAMES: 20,
       USE_JOIN: 4,
       USE_OPEN: 8,
@@ -15,6 +18,7 @@ describe('the units of use (steps 98d3 and 98d4)', () => {
     });
     // 13,000 GB-s of an object billed at 128 MB.
     expect(USE_AWAKE_MS).toBe((13_000 / 0.125 / 100_000) * 1000);
+    expect(USE_CUT).toBe(Math.ceil(USE_CUT_MS / USE_AWAKE_MS));
   });
 
   it("gives each room a hundredth of its address's day as its own (step 98d4)", () => {
