@@ -14,6 +14,7 @@ import type { LicenceEvents, LicencePurchase, LicenceResult, LicenceRunRequest, 
 import {
   LICENCE_ANSWER_MAX_BYTES,
   LICENCE_CLOCK_KEY,
+  LICENCE_CONTACT_KEY,
   LICENCE_FIRST_KEY,
   LICENCE_HOUSEHOLD_KEY,
   LICENCE_MASTER_KEY,
@@ -436,6 +437,77 @@ describe('LicenceService', () => {
     expect(await kv(t.factory, LICENCE_CLOCK_KEY)).toEqual({ floor: T0 + 2 * DAY, counted: 5 * DAY });
   });
 
+  describe('where no rule locks the TV, the last contact (step 98b2)', () => {
+    const OFF: LicenceRunRequest = { ...REQUEST, policy: { ...POLICY, lockFrom: null } };
+    const exempt = (now: number, until: number) => ({ state: 'exempt', ends: null, reason: null, seats: 0, now, changesAt: until });
+    const lockedAt = (now: number) => ({ state: 'locked', ends: null, reason: 'unchecked', seats: 0, now, changesAt: null });
+
+    it("a config since the last run counts, though the check fails: kept, it gives the trial's days from then; a run told of none keeps the one it has", async () => {
+      const t = setup({ respond: () => 'offline' });
+      expect((await t.service.run(OFF)).status).toEqual(exempt(T0, T0 + 42 * DAY));
+      expect(await kv(t.factory, LICENCE_CONTACT_KEY)).toBeUndefined();
+      t.time.set(T0 + 42 * DAY);
+      expect((await t.service.run({ ...OFF, contact: false })).status).toEqual(lockedAt(T0 + 42 * DAY));
+      expect(await kv(t.factory, LICENCE_CONTACT_KEY)).toBeUndefined();
+
+      t.time.set(T0 + 50 * DAY);
+      const cached: LicenceResult[] = [];
+      const freed = await t.service.run({ ...OFF, contact: true }, (found) => cached.push(found));
+      // Free before the check is sent.
+      expect(cached[0]!.status).toEqual(exempt(T0 + 50 * DAY, T0 + 92 * DAY));
+      expect(freed).toMatchObject({ status: exempt(T0 + 50 * DAY, T0 + 92 * DAY), failure: 'network' });
+      expect(await kv(t.factory, LICENCE_CONTACT_KEY)).toBe(T0 + 50 * DAY);
+
+      // Another start, told of none.
+      const next = setup({ factory: t.factory, respond: () => 'offline' });
+      next.time.set(T0 + 92 * DAY - 1);
+      expect((await next.service.run(OFF)).status).toEqual(exempt(T0 + 92 * DAY - 1, T0 + 92 * DAY));
+      next.time.set(T0 + 92 * DAY);
+      expect((await next.service.run(OFF)).status).toEqual(lockedAt(T0 + 92 * DAY));
+      expect(await kv(t.factory, LICENCE_CONTACT_KEY)).toBe(T0 + 50 * DAY);
+    });
+
+    it("the later of it and the token's answer counts", async () => {
+      let online = true;
+      const t = setup({ respond: () => (online ? { body: answer({ state: 'exempt', trialEnds: undefined }) } : 'offline') });
+      expect((await t.service.run(OFF)).status).toEqual(exempt(T0, T0 + 14 * DAY));
+      online = false;
+      t.time.set(T0 + 14 * DAY);
+      expect((await t.service.run(OFF)).status).toEqual(exempt(T0 + 14 * DAY, T0 + 42 * DAY));
+      expect((await t.service.run({ ...OFF, contact: true })).status).toEqual(exempt(T0 + 14 * DAY, T0 + 56 * DAY));
+    });
+
+    it('is kept without a licence policy too, and where a rule locks it gives nothing', async () => {
+      const t = setup({ respond: () => 'offline' });
+      await t.service.run({ ...REQUEST, policy: null, contact: true });
+      expect(await kv(t.factory, LICENCE_CONTACT_KEY)).toBe(T0);
+      t.time.set(T0 + 42 * DAY);
+      expect((await t.service.run({ ...REQUEST, contact: true })).status).toEqual(lockedAt(T0 + 42 * DAY));
+      expect(await kv(t.factory, LICENCE_CONTACT_KEY)).toBe(T0 + 42 * DAY);
+    });
+
+    it('is kept in the trusted time: the running time where the clock stands still', async () => {
+      const t = setup({ respond: () => 'offline' });
+      await t.service.run({ ...OFF, counted: 0 });
+      expect((await t.service.run({ ...OFF, counted: 30 * DAY, contact: true })).status).toEqual(exempt(T0 + 30 * DAY, T0 + 72 * DAY));
+      expect(await kv(t.factory, LICENCE_CONTACT_KEY)).toBe(T0 + 30 * DAY);
+    });
+
+    it('kept with the clock ahead, it moves to the day the clock is set right; an unset clock moves nothing', async () => {
+      const t = setup({ respond: () => 'offline' });
+      t.time.set(T0 + 170 * DAY);
+      await t.service.run({ ...OFF, contact: true });
+      t.time.set(0);
+      await t.service.run(OFF);
+      expect(await kv(t.factory, LICENCE_CONTACT_KEY)).toBe(T0 + 170 * DAY);
+      t.time.set(T0);
+      expect((await t.service.run(OFF)).status).toEqual(exempt(T0, T0 + 42 * DAY));
+      expect(await kv(t.factory, LICENCE_CONTACT_KEY)).toBe(T0);
+      t.time.set(T0 + 42 * DAY);
+      expect((await t.service.run(OFF)).status).toEqual(lockedAt(T0 + 42 * DAY));
+    });
+  });
+
   it('sends no check when it can’t keep the licence key it chose (a new seed each run would be a new TV)', async () => {
     const t = setup({ readOnly: true });
     expect(await t.service.run(REQUEST)).toEqual({ status: { state: 'trial', ends: T0 + 42 * DAY, reason: null, seats: 0, now: T0, changesAt: T0 + 42 * DAY }, token: 'none', failure: 'storage', household: false });
@@ -443,7 +515,7 @@ describe('LicenceService', () => {
   });
 
   it('keeps its names and limits: the kv keys, 10 s and 4 KB', () => {
-    expect([LICENCE_MASTER_KEY, LICENCE_TOKEN_KEY, LICENCE_CLOCK_KEY, LICENCE_FIRST_KEY, LICENCE_HOUSEHOLD_KEY]).toEqual(['licence.master', 'licence.token', 'licence.clock', 'licence.first', 'licence.household']);
+    expect([LICENCE_MASTER_KEY, LICENCE_TOKEN_KEY, LICENCE_CLOCK_KEY, LICENCE_FIRST_KEY, LICENCE_CONTACT_KEY, LICENCE_HOUSEHOLD_KEY]).toEqual(['licence.master', 'licence.token', 'licence.clock', 'licence.first', 'licence.contact', 'licence.household']);
     expect([LICENCE_TIMEOUT_MS, LICENCE_ANSWER_MAX_BYTES]).toEqual([10_000, 4096]);
   });
 
@@ -482,6 +554,9 @@ describe('LicenceService', () => {
       { secret: '' },
       { counted: -1 },
       { counted: NaN },
+      { contact: 'yes' },
+      { contact: null },
+      { contact: 1 },
       { policy: 'on' },
       // A create's label (step 73a): text of 1 to 160 UTF-8 bytes.
       { household: { label: '' } },

@@ -97,10 +97,11 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-function setup(options: { policy?: PolicyLicence | null | undefined; lifecycle?: boolean; request?: (allow: boolean) => Promise<LicenceBuildRequest>; hint?: HintStorage | null } = {}) {
+function setup(options: { policy?: PolicyLicence | null | undefined; lifecycle?: boolean; request?: (allow: boolean) => Promise<LicenceBuildRequest>; hint?: HintStorage | null; config?: ConfigResult | null } = {}) {
   const engine = new FakeEngine();
   const time = manualTimers(T0);
   const policy = signal<PolicyLicence | null | undefined>('policy' in options ? options.policy : POLICY);
+  const config = signal<ConfigResult | null>(options.config ?? null);
   let painted: (() => void) | null = null;
   let listener: ((event: LifecycleEvent) => void) | null = null;
   const counts = { counted: 0, kept: 0 };
@@ -114,6 +115,7 @@ function setup(options: { policy?: PolicyLicence | null | undefined; lifecycle?:
     engine,
     request: options.request ?? (() => Promise.resolve(BUILD)),
     policy,
+    config: 'config' in options ? config : undefined,
     afterPaint: (run) => {
       painted = run;
     },
@@ -136,6 +138,7 @@ function setup(options: { policy?: PolicyLicence | null | undefined; lifecycle?:
     engine,
     time,
     policy,
+    config,
     counts,
     schedule,
     paint: () => painted?.(),
@@ -328,6 +331,146 @@ describe('createLicenceSchedule', () => {
       await settle();
       expect(t.engine.runs.length, JSON.stringify(changed)).toBe(before + 2);
     }
+  });
+
+  describe('a config that came from our server is contact (step 98b2)', () => {
+    const OFF: PolicyLicence = { ...POLICY, lockFrom: null };
+    const answered = (status: ConfigResult['status'], failure: ConfigResult['failure'] = null): ConfigResult => ({ status, policy: noPolicy(), issuedAt: 1, expiresAt: 2, failure, stored: true });
+    const unchecked = (failure: LicenceResult['failure'] = 'network'): LicenceResult => result(status('locked', { reason: 'unchecked' }), 'none', failure);
+
+    it('is told by the next run alone, which no config asks for; the cached copy and a failed fetch are none', async () => {
+      const t = setup({ policy: OFF, config: null });
+      t.schedule.start();
+      t.config.value = answered('cached');
+      t.paint();
+      await settle();
+      expect(t.engine.runs.map((r) => r.request)).toEqual([{ ...BUILD, policy: OFF, counted: 0 }]);
+      t.engine.last.resolve(result(status('exempt')));
+      await settle();
+      t.config.value = answered('fresh');
+      t.config.value = answered('cached', 'network');
+      await settle();
+      expect(t.engine.runs).toHaveLength(1);
+      t.time.advance(LICENCE_CHECK_MS);
+      await settle();
+      expect(t.engine.runs).toHaveLength(2);
+      expect(t.engine.last.request).toEqual({ ...BUILD, policy: OFF, counted: 0, contact: true });
+      t.engine.last.resolve(result(status('exempt')));
+      await settle();
+      t.time.advance(LICENCE_CHECK_MS);
+      await settle();
+      expect(t.engine.runs).toHaveLength(3);
+      expect(t.engine.last.request).not.toHaveProperty('contact');
+    });
+
+    it('is told by the first run when it came before it', async () => {
+      const t = setup({ policy: OFF, config: answered('fresh') });
+      t.schedule.start();
+      t.paint();
+      await settle();
+      expect(t.engine.runs).toHaveLength(1);
+      expect(t.engine.last.request.contact).toBe(true);
+    });
+
+    it('runs at once where the TV is locked though no rule locks it, once for each config', async () => {
+      const t = setup({ policy: OFF, config: answered('cached') });
+      t.schedule.start();
+      t.paint();
+      await settle();
+      t.engine.last.resolve(unchecked());
+      await settle();
+      expect(t.engine.runs).toHaveLength(1);
+      t.config.value = answered('fresh');
+      await settle();
+      expect(t.engine.runs).toHaveLength(2);
+      expect(t.engine.last.request.contact).toBe(true);
+      // Still locked (a trial's token past its hold): no run after run.
+      t.engine.last.resolve(unchecked());
+      await settle();
+      expect(t.engine.runs).toHaveLength(2);
+      t.config.value = answered('cached', 'network');
+      await settle();
+      expect(t.engine.runs).toHaveLength(2);
+      t.config.value = answered('fresh');
+      await settle();
+      expect(t.engine.runs).toHaveLength(3);
+    });
+
+    it('waits for the next run where it can free nothing: a rule locks the TV, no policy, another lock, or no lock', async () => {
+      for (const [policy, shown] of [
+        [POLICY, unchecked()],
+        [null, unchecked()],
+        [OFF, result(status('locked', { reason: 'over' }))],
+        [OFF, result(status('locked', { reason: 'blocked' }))],
+        [OFF, result(status('exempt'), 'none', 'network')],
+      ] as const) {
+        const t = setup({ policy, config: answered('cached') });
+        t.schedule.start();
+        t.paint();
+        await settle();
+        t.engine.last.resolve(shown);
+        await settle();
+        t.config.value = answered('fresh');
+        await settle();
+        expect(t.engine.runs, JSON.stringify([policy, shown.status])).toHaveLength(1);
+      }
+    });
+
+    it('coming during a run, is the next one’s to tell: at once when that run leaves the TV locked, else when it is due', async () => {
+      const t = setup({ policy: OFF, config: answered('cached') });
+      t.schedule.start();
+      t.paint();
+      await settle();
+      t.engine.last.cached(unchecked(null));
+      t.config.value = answered('fresh');
+      await settle();
+      expect(t.engine.runs).toHaveLength(1);
+      t.engine.last.resolve(unchecked());
+      await settle();
+      expect(t.engine.runs).toHaveLength(2);
+      expect(t.engine.last.request.contact).toBe(true);
+      // One more during the run that tells the first: kept for the next, which waits.
+      t.config.value = answered('fresh');
+      t.engine.last.resolve(result(status('exempt'), 'none', 'network'));
+      await settle();
+      expect(t.engine.runs).toHaveLength(2);
+      t.time.advance(LICENCE_RETRY_MS);
+      await settle();
+      expect(t.engine.runs).toHaveLength(3);
+      expect(t.engine.last.request.contact).toBe(true);
+    });
+
+    it('a dead worker took none: the next run tells it, when it is due', async () => {
+      vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+      const t = setup({ policy: OFF, config: answered('cached') });
+      t.schedule.start();
+      t.paint();
+      await settle();
+      t.engine.last.resolve(unchecked());
+      await settle();
+      t.config.value = answered('fresh');
+      await settle();
+      t.engine.last.reject(new Error('gone'));
+      await settle();
+      expect(t.engine.runs).toHaveLength(2);
+      t.time.advance(LICENCE_RETRY_MS);
+      await settle();
+      expect(t.engine.runs).toHaveLength(3);
+      expect(t.engine.last.request.contact).toBe(true);
+    });
+
+    it('is not looked for after dispose', async () => {
+      const t = setup({ policy: OFF, config: answered('cached') });
+      t.schedule.start();
+      t.paint();
+      await settle();
+      t.engine.last.resolve(unchecked());
+      await settle();
+      t.schedule.dispose();
+      t.config.value = answered('fresh');
+      await settle();
+      expect(t.engine.runs).toHaveLength(1);
+    });
   });
 
   it("answers the website's QR switch from the policy (step 78w4b1): off before the config and without a policy; a change runs nothing", async () => {

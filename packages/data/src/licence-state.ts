@@ -8,12 +8,19 @@
  * - **A token** (verified, this TV's) decides until its `expiresAt` plus `graceDays`: a trial past
  *   its end and a pass past its `until` are `locked` (`over`); `locked` and `exempt` are the
  *   server's. Past that hold, the TV's own rule decides: `locked` (`unchecked`) where it locks,
- *   else `exempt`, except after a `trial` or `locked` token, which stays `locked` (`unchecked`)
- *   (step 78x3): the server matched the country the trial began in, the config the one it came
- *   through, so a config fetched through another country (a VPN) can't end the lock offline.
+ *   else `exempt` for a while (below), except after a `trial` or `locked` token, which stays
+ *   `locked` (`unchecked`) (step 78x3): the server matched the country the trial began in, the
+ *   config the one it came through, so a config fetched through another country (a VPN) can't end
+ *   the lock offline.
  * - **No token yet:** the TV's own rule. Where it locks, the trial counts from the TV's own first
  *   start (or a later lock-on day), then `locked` (`unchecked`). A TV with no trial (step 78x1a,
  *   `trial: false`) has 0 days: `locked` from that start, as the server answers it.
+ * - **Where no rule locks it and no token holds** (step 98b2; Omar, 2026-12-16: the most without
+ *   our server is the trial's days): `exempt` until the policy's `trialDays` after the last contact
+ *   with it, then `locked` (`unchecked`) until the next. The contact is the later of the kept
+ *   token's `serverNow` (the first start before any) and the last config fetched from it
+ *   (`lastContact`): while the licence service is down, a config that turns the lock off still
+ *   frees the TV. The same for a TV with no trial.
  * - **A TV with no trial** (step 78x1b) reads `no-trial` where the server's `locked` token or its
  *   own count locks it. A trial's or a pass's end (`over`) and a token past its hold (`unchecked`)
  *   read as for any TV.
@@ -85,6 +92,8 @@ export interface LicenceStatusInput {
   token: LicenceTokenDoc | null;
   /** The TV's first start (`firstStart`). */
   first: number;
+  /** When a config last came from our server (`lastContact`, step 98b2); `null` or absent: none known. */
+  contact?: number | null;
   /** The trusted time. */
   now: number;
   /**
@@ -145,6 +154,13 @@ function fromToken(token: LicenceTokenDoc, now: number, holds: number, refused: 
   return withCode(status('exempt', null, null, seats, now, holds), code);
 }
 
+/** Where no rule locks the TV (step 98b2): `exempt` for the trial's days after the last contact, `answered` or a later `contact`, then `locked`. */
+function notLocking(answered: number, contact: number | null | undefined, policy: PolicyLicence, seats: number, now: number): LicenceStatus {
+  const last = typeof contact === 'number' && contact > answered ? contact : answered;
+  const until = last + policy.trialDays * RULE_DAY_MS;
+  return now < until ? status('exempt', null, null, seats, now, until) : status('locked', null, 'unchecked', seats, now, null);
+}
+
 /** The licence's state for the app; see the module's comment. */
 export function licenceStatus(input: LicenceStatusInput): LicenceStatus {
   const { policy, token, now } = input;
@@ -155,10 +171,10 @@ export function licenceStatus(input: LicenceStatusInput): LicenceStatus {
     const holds = token.expiresAt + policy.graceDays * RULE_DAY_MS;
     if (now < holds) return fromToken(token, now, holds, noTrial ? 'no-trial' : 'over');
     // The server's lock (a `trial` or `locked` token) outlives a config whose country has it off (step 78x3).
-    if (policy.lockFrom === null && token.state !== 'trial' && token.state !== 'locked') return status('exempt', null, null, token.seats, now, null);
+    if (policy.lockFrom === null && token.state !== 'trial' && token.state !== 'locked') return notLocking(token.serverNow, input.contact, policy, token.seats, now);
     return status('locked', null, token.state === 'locked' && token.blocked === true ? 'blocked' : 'unchecked', token.seats, now, null);
   }
-  if (policy.lockFrom === null) return status('exempt', null, null, 0, now, null);
+  if (policy.lockFrom === null) return notLocking(input.first, input.contact, policy, 0, now);
   const ends = trialEndsAt(input.first, policy.lockFrom, noTrial ? 0 : policy.trialDays);
   if (now >= ends) return status('locked', null, noTrial ? 'no-trial' : 'unchecked', 0, now, null);
   return status('trial', ends, null, 0, now, ends);
@@ -178,6 +194,17 @@ export function advanceClock(kept: LicenceClock | null, counted: number, serverN
 /** The first start after a run that reads `tvNow` (`kept`: the one before it); see the module's comment. */
 export function firstStart(kept: number, tvNow: number): number {
   return tvNow >= LICENCE_EPOCH_MS && (kept < LICENCE_EPOCH_MS || tvNow < kept) ? tvNow : kept;
+}
+
+/**
+ * The last contact with our server but its licence answers (step 98b2), in the trusted time, after a
+ * run at `now` (trusted) that reads `tvNow`: that run's time when a config has come since the run
+ * before it (`reached`), else the `kept` one. One kept from a clock that was ahead moves back to
+ * `now`, as the first start does; a clock that isn't set yet moves it nowhere.
+ */
+export function lastContact(kept: number | null, reached: boolean, now: number, tvNow: number): number | null {
+  if (kept === null || kept <= now) return reached ? now : kept;
+  return tvNow >= LICENCE_EPOCH_MS ? now : kept;
 }
 
 /**

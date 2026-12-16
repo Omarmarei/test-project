@@ -307,6 +307,7 @@ const licence = createLicenceSchedule({
   request: (allow) =>
     Promise.all([consentCall(allow), platform.storeCountry === undefined ? null : platform.storeCountry()]).then(([{ consent, call }, storeCountry]) => ({ base: call.base, platform: __PLATFORM__, appVersion: __APP_VERSION__, appId: call.appId, secret: call.secret, declined: declinedOf(consent), storeCountry })),
   policy: computed(() => licencePolicyOf(config.last.value, neverOnline)),
+  config: config.last,
   lifecycle: (listener) => platform.onLifecycle(listener),
 });
 
