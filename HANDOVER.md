@@ -1,27 +1,27 @@
-# Lablo IPTV: relay leg 661 opening prompt (leg 660, 2026-12-16)
+# Lablo IPTV: relay leg 662 opening prompt (leg 661, 2026-12-16)
 Worktree `D:/Claude Code PlayGround/IPTV-relay-20261101-214120`, branch `relay/iptv-20261101-214120`.
 
 ## State
-- **PR #71 (98c3) and PR #72 (98b2) are merged and live** (`d6d7362f`, `455a073a`); both live looks passed. 98b and 98c are ticked.
-- **PR #73 (vitest 4.1.12, 98e2's rest) is open and armed** at `d4daa287` with `--min-checks 20` (a full run: `admin` and `relay` run too). The repo is public until the watcher merges it. `RELAY pr --run iptv-20261101-214120` shows it. 98e2 and 98e are ticked already.
-- The tree is clean. The docs commit after `d4daa287` (this handover) is not pushed: until #73 is merged, push nothing and keep later work uncommitted.
-- Lablo-docs is pushed and clean. No migration and no hand-made deploy in this leg. No patch waits in the run folder.
+- **PR #73 (vitest 4) is merged** (`55359793`), the repo is private again, lablo.net's health is all up. **Vercel posted no deploy for that merge** (its check suite stayed `queued`, no commit status after 15 minutes). Production runs `455a073a`'s build; #73 changes nothing that ships.
+- **98d is ticked:** 98d2's last look passed.
+- **98f1 is built and green, not pushed:** `a26a9c83` (code and tests) and `379600fd` (plan) sit on the branch on top of `origin/main`. Checked: lint, typecheck, the unit suite (23,643), `build:tv`. No PR is open, so pushing is free.
+- The tree is clean. Lablo-docs is pushed and clean. No migration and no hand-made deploy in this leg.
 
 ## Next, in order
-1. **When #73's notice comes.**
-   - Merged: merge `origin/main` into the branch (then `pnpm install --frozen-lockfile` if the lockfile moved). Live look: `/v1/health` all up, both Vercel deploys good (`commits/<merge sha>/status`). Write one line under 98e2 in RELAY.md.
-   - Failed: read the failed job's log. A suite that fails on vitest 4 only in CI: run that suite alone first (`test:relay` failed once here under load and passes alone, 26 of 26). Fix, scan, flip public, push, arm again: `--min-checks 20 --private-after --deploy-status --health-url https://lablo.net/v1/health`.
-2. **98d2's last look, after 07:00 UTC** (09:00 Cairo; the cron runs within the hour from 06:00): `SELECT counts FROM "JobRun" WHERE name = 'daily'` on production (read-only; `docs/runbooks/web.md`, "Near a plan's limit", says what `stored` means). Then tick 98d: 98d1 to 98d4 are ticked already.
-3. **98f1, lists, guides and servers** (RELAY.md line 1409). Not started; nothing was run. Read in `Lablo-docs/security/`:
-   - `audit-2026-12.md` lines 23–38 (the rules, the severities) and 136–137 (the work list);
-   - `map-2026-12/tv.md` lines 253–298 (T29 to T35) and the four doubts it names: lines 420, 421, 428, 429.
-   - Write the runs as tests in `Lablo-docs/security/runs/` (copy them into `packages/*/src` to run them, never commit them there); results go into the audit file as F41 and on. Then the fixes in one PR, with a full mutation list.
-4. Then 98f2 (same file, lines 139–140), then 98g.
+1. **Look at Vercel first:** `gh api repos/Omarmarei/test-project/commits/55359793/status` (use the full sha) and `.../check-suites`. If it is still `queued`, go on: 98f1's merge deploys both apps. If that merge gets no deploy either, end the leg as needs-you: there is no Vercel login on this PC, so Omar has to look at the project's Deployments page.
+2. **98f1, what is left** (RELAY.md line 1411 on, "Left, in order"):
+   - The mutation list, written before the run: `artifacts/mutate98f1.py` (copy the shape of `artifacts/mutate98e2.py`). The code: `packages/data/src/download-limits.ts`, `gunzip.ts` (`inSteps`), `gunzip-sync.ts`, `sync-run.ts` (`openSlot`, `sealDoc`), `ingest.ts` and `epg-ingest.ts` (grep `limits`), `epg-sources.ts` (`slice`); `packages/core/src/xmltv.ts` (`parseXmlAttributes`, `MAX_ID`, `MAX_TIME`, `MAX_ICON`), `text.ts` (`trimEndOf`), `m3u.ts` (`MAX_PLAYLIST_GUIDES`), `epg-match.ts` (`again`, `MAX_DECLARED`, `MAX_CHANNEL_NAMES`), `epg-guide.ts` (`ownProgramme`), `xtream.ts` (`MAX_CATEGORIES`). Leave out mutants that would loop for ever in `parseXmlAttributes`.
+   - `pnpm bench` on the guide and gzip cases, at `e2db11be` and now: the new reader and the 32 KB steps must not slow a 300 MB guide.
+   - The e2e specs that refresh sources and guides, and `pnpm test:media`.
+   - The docs: architecture.md §1.4 and §1.5, ADR-018 if it names a section's size.
+   - The PR: scan, flip public, create, arm with `--min-checks 20 --private-after --deploy-status --health-url https://lablo.net/v1/health`. A path-filtered run reports skipped jobs too.
+3. **When it is merged:** merge `origin/main`, look at both Vercel deploys and `/v1/health`, change "built, not merged" to "live" for F41 to F44 in the audit file, tick 98f1.
+4. Then 98f2 (`Lablo-docs/security/audit-2026-12.md` lines 139-140, and `map-2026-12/tv.md` doubts 8, 12 and 15), then 98g.
 
 **This file, RELAY.md, commits, PR titles, test names and comments say nothing about what was found:** say what the code now does. Everything else goes into `Lablo-docs/security/audit-2026-12.md`.
 
 ## For Omar
-- **Nothing new to decide.** What he asked for on 2026-12-16 ("max free is trial period") is in: where nothing locks, a TV runs 42 days from its last contact with lablo.net, then shows that Lablo needs the internet; one connection lifts it.
+- **Nothing new to decide.**
 - **Vercel's firewall steps:** he wants them when all the work is finished. 98g's report starts with them; don't ask before. The same report reminds him of Neon Launch before the beta.
 - **`omar-checklist.md` §2, still waiting:** Cloudflare's rule for the relay; the relay's plan, Free or Workers Paid (a or b); one look in the website's Vercel log; 78x1's question (a TV whose platform gives no ID).
 - **Before the sale opens:** LG's and the website's prices must be in the panel's price book; payments are measured against them.
@@ -32,6 +32,7 @@ Worktree `D:/Claude Code PlayGround/IPTV-relay-20261101-214120`, branch `relay/i
 - **For the native reviewers** (step 46, 84h): 96z's listing copy, the names «مصادر الدليل», "Sources du guide", "Fuentes de la guía", and 98e1's new words on the phone page (`mine.*`, `form.mine`, `sub.sent`).
 - His older items: `git show bf94c12b:HANDOVER.md`.
 
-## The riskiest changes that went in
-- **PR #72:** a TV where nothing locks can now show the lock card after 42 days with no contact; a fetched config can start one more licence check, at most once a fetch, and only while that card shows; the licence worker keeps one more record (`licence.contact`).
-- **PR #73:** the test runner's major version; `core`'s shipped code is now refused newer built-ins and Node's names at typecheck. Both TV builds are the same to the byte.
+## The riskiest changes in 98f1 (for the PR's three lines)
+- A download now ends by itself: 3 minutes of silence, 20 minutes of waiting in all, 512 MB, 1,000,000 items. A very slow line with a very large guide fails where it once finished.
+- A guide's tags are read by new code instead of a pattern (compared with the pattern on random texts and on every character).
+- A playlist's guides past the 20th are no longer read, and a synced section over 8 MB of JSON is neither opened nor sealed.
