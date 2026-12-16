@@ -2,8 +2,9 @@
  * The email opt-in (RELAY step 83c): Lablo's email updates, double opt-in, an unsubscribe link in
  * every mail.
  *
- * - `POST /v1/subscribe` `{ email, lang }` always answers 202, so it never tells who is on the
- *   list. An unconfirmed address gets a confirmation mail with a new token, and its 48 hours start
+ * - `POST /v1/subscribe` `{ email, lang }` always answers 202, before the address is looked up
+ *   (the work runs after the answer, `deps.later`, `after()` in the route: step 98e1), so neither
+ *   the answer nor its time tells who is on the list. An unconfirmed address gets a confirmation mail with a new token, and its 48 hours start
  *   again; a confirmed one gets nothing new. Limits: per caller address (429), and per email
  *   address, so nobody can mail-bomb someone through us (past it: 202 and no mail).
  * - `POST /v1/subscribe/confirm?t=<token>`: the confirmation page's button (83c's page; mail
@@ -191,6 +192,12 @@ export interface SubscribeDeps {
   readonly random: (bytes: number) => Uint8Array;
 }
 
+/** The sign-up's dependencies. */
+export interface SignUpDeps extends SubscribeDeps {
+  /** Runs work after the answer has gone: `after()` from `next/server` in the route; tests hold it. */
+  readonly later: (task: () => Promise<void>) => void;
+}
+
 /** Deletes at most `max` unconfirmed rows whose latest mail went `SUBSCRIBE_CONFIRM_MS` or more ago, the oldest first. How many went. */
 export async function sweepSubscribers(deps: Pick<SubscribeDeps, 'db'>, now: number, max: number = SUBSCRIBE_SWEEP_MAX): Promise<number> {
   const cutoff = new Date(now - SUBSCRIBE_CONFIRM_MS);
@@ -206,43 +213,54 @@ function isRace(error: unknown): boolean {
   return code === 'P2002' || code === 'P2025';
 }
 
-const accepted = (): Response => json({}, 202);
+/**
+ * A sign-up's work, after its answer (step 98e1): the sweep, then a confirmation mail when the
+ * address isn't confirmed yet. Never throws: a failure is logged by its kind, and the person can
+ * send the form again.
+ */
+export async function mailConfirmation(deps: SubscribeDeps, { email, lang }: SubscribeRequest, origin: string): Promise<void> {
+  try {
+    const now = deps.now();
+    await sweepSubscribers(deps, now);
+    const row = await deps.db().subscriber.findUnique({ where: { email } });
+    if (row !== null && row.confirmedAt !== null) return;
+    const { mail } = SUBSCRIBE_LIMITS;
+    if (!(await deps.limiter.limit(rateKey(mail.scope, email, deps.rateSecret), mail.rule)).ok) return;
+    const token = b64url(deps.random(32));
+    const data = { lang, confirmTokenHash: confirmTokenHash(token), createdAt: new Date(now) };
+    const id = row?.id ?? newSubscriberId(deps.random(16));
+    try {
+      if (row === null) await deps.db().subscriber.create({ data: { id, email, ...data } });
+      else await deps.db().subscriber.update({ where: { id, confirmedAt: null }, data });
+    } catch (error) {
+      // Another post made or confirmed this address meanwhile: that one stands.
+      if (isRace(error)) return;
+      throw error;
+    }
+    await deps.mail.sender.send(confirmMail(email, lang, subscriberLinks(origin, lang, token, stopToken(id, deps.mail.secret))));
+  } catch (error) {
+    console.error(`subscribe: the confirmation mail failed (${errorKind(error)})`);
+  }
+}
 
 /**
- * `POST /v1/subscribe`: 202 for any well-formed body; a confirmation mail when the address isn't
- * confirmed yet. 403 for another site's page; 429 past the caller's limit or the day's.
+ * `POST /v1/subscribe`: 202 for any well-formed body, before the address is looked up: what
+ * follows (`mailConfirmation`) changes neither the answer nor its time (step 98e1). 403 for
+ * another site's page; 429 past the caller's limit or the day's.
  */
-export async function postSubscribe(deps: SubscribeDeps, request: Request): Promise<Response> {
+export async function postSubscribe(deps: SignUpDeps, request: Request): Promise<Response> {
   const refused = otherSiteRefused(request);
   if (refused !== null) return refused;
-  const { post, all, mail } = SUBSCRIBE_LIMITS;
+  const { post, all } = SUBSCRIBE_LIMITS;
   const decision = await deps.limiter.limit(rateKey(post.scope, callerKey(request.headers), deps.rateSecret), post.rule);
   if (!decision.ok) return apiError(429, 'rate_limited', { 'retry-after': retryAfterSeconds(decision) });
   const body = await readBody(request, SUBSCRIBE_BODY_MAX_BYTES, subscribeRequestSchema);
   if (!body.ok) return body.response;
-  const { email, lang } = body.value;
-  // Before the address is looked up, so the answer at the day's end is the same for every address.
   const day = await deps.limiter.limit(all.scope, all.rule);
   if (!day.ok) return apiError(429, 'rate_limited', { 'retry-after': retryAfterSeconds(day) });
-  const now = deps.now();
-  await sweepSubscribers(deps, now);
-  const row = await deps.db().subscriber.findUnique({ where: { email } });
-  if (row !== null && row.confirmedAt !== null) return accepted();
-  if (!(await deps.limiter.limit(rateKey(mail.scope, email, deps.rateSecret), mail.rule)).ok) return accepted();
-  const token = b64url(deps.random(32));
-  const data = { lang, confirmTokenHash: confirmTokenHash(token), createdAt: new Date(now) };
-  const id = row?.id ?? newSubscriberId(deps.random(16));
-  try {
-    if (row === null) await deps.db().subscriber.create({ data: { id, email, ...data } });
-    else await deps.db().subscriber.update({ where: { id, confirmedAt: null }, data });
-  } catch (error) {
-    // Another post made or confirmed this address meanwhile: that one stands.
-    if (isRace(error)) return accepted();
-    throw error;
-  }
   const origin = deps.mail.origin ?? new URL(request.url).origin;
-  await deps.mail.sender.send(confirmMail(email, lang, subscriberLinks(origin, lang, token, stopToken(id, deps.mail.secret))));
-  return accepted();
+  deps.later(() => mailConfirmation(deps, body.value, origin));
+  return json({}, 202);
 }
 
 /** The `t` of a request's query, or an empty string. */

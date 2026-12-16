@@ -151,6 +151,15 @@
   text-transform: uppercase;
 }
 
+/* The code to compare with the TV's screen (step 98e1): large, its own line. */
+.phone .phone__showcode {
+  margin: 0.5rem 0 1rem;
+  font-size: 2rem;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  text-align: center;
+}
+
 .phone__input[aria-invalid='true'] {
   border-color: var(--danger);
 }

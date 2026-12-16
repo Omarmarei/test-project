@@ -321,9 +321,11 @@ describe('a purchase in the fake store', () => {
 
   it('is refused for an unknown household (404), another auth (401), another secret (401) and a body the protocol refuses (400)', async () => {
     const { tv, home } = await seatedHome();
+    // The auth and the secret are stored ones, for their own household and TV.
+    const other = await seatedHome();
     expect(await buy(tv, newHome(), 'fake', 'one', 'fake-8')).toStrictEqual(refusal(404, 'not_found'));
-    expect(await buy(tv, { ...home, auth: newHome().auth }, 'fake', 'one', 'fake-8')).toStrictEqual(refusal(401, 'unauthorized'));
-    expect(await buy({ ...tv, secret: newTv().secret }, home, 'fake', 'one', 'fake-8')).toStrictEqual(refusal(401, 'unauthorized'));
+    expect(await buy(tv, { ...home, auth: other.home.auth }, 'fake', 'one', 'fake-8')).toStrictEqual(refusal(401, 'unauthorized'));
+    expect(await buy({ ...tv, secret: other.tv.secret }, home, 'fake', 'one', 'fake-8')).toStrictEqual(refusal(401, 'unauthorized'));
     expect(await answer(purchaseLicence(deps(), request('purchase', { ...purchaseBody(tv, home, 'fake', 'one', 'fake-8'), country: 'ae' })))).toStrictEqual(refusal(400, 'bad_request'));
     expect(await answer(purchaseLicence(deps(), request('purchase', { ...purchaseBody(tv, home, 'paymentwall', 'one', 'fake-8') })))).toStrictEqual(refusal(400, 'bad_request'));
     // The products before decision 20 are sold no more.

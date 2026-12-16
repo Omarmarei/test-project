@@ -9,7 +9,8 @@
  * A code's purpose (RELAY step 38c4) comes with its target: for the PIN's check the form offers
  * the login, the link and (step 96e) the file again, and sends the source alone (`checkFor`), and
  * the progress words the TV's check. A link's (step 73b2a) asks only the Lablo code
- * (`values.lablo`, `checkLink`), kept with the other values.
+ * (`values.lablo`, `checkLink`), kept with the other values; opened from a QR link it first asks
+ * whether the person's own TV shows the code (`confirm`, step 98e1).
  */
 import type { PairProgressResponse, PairPurpose, PairStatus, PairTvKeyResponse, Platform } from '@lablo/protocol';
 import { PAIR_EPG_MAX } from '@lablo/protocol';
@@ -35,6 +36,8 @@ export type View =
   | { readonly kind: 'code'; readonly input: string; readonly busy: boolean; readonly error: CodeError | null; readonly retryAfterS: number }
   /** The QR path, reading the code's progress before showing anything. */
   | { readonly kind: 'checking'; readonly target: Target }
+  /** A QR link to a Lablo code (step 98e1): does this person's TV show the code? `no`: it doesn't, so nothing is asked for. */
+  | { readonly kind: 'confirm'; readonly target: Target; readonly no: boolean }
   | { readonly kind: 'form'; readonly target: Target; readonly busy: boolean; readonly error: SendError | null; readonly retryAfterS: number }
   /**
    * `sentType`: what this page sent for the code; `null` when the QR link found the code already
@@ -69,6 +72,8 @@ export type PageEvent =
   | { readonly type: 'codeSubmit' }
   | { readonly type: 'codeAnswer'; readonly code: string; readonly result: ApiResult<PairTvKeyResponse> }
   | { readonly type: 'qr'; readonly target: Target }
+  /** The answer to "Does your TV show this code?" (step 98e1). */
+  | { readonly type: 'confirm'; readonly mine: boolean }
   | { readonly type: 'progressAnswer'; readonly code: string; readonly result: ApiResult<PairProgressResponse> }
   | { readonly type: 'sourceType'; readonly sourceType: SourceType }
   | { readonly type: 'field'; readonly key: TextField; readonly value: string }
@@ -106,6 +111,11 @@ function progressView(code: string, progress: PairProgressResponse, sentType: So
 /** The form for `target`, with the type and the values as they were (a check's offers the file too, step 96e). */
 function formFor(state: PageState, target: Target): PageState {
   return { ...state, view: { kind: 'form', target, busy: false, error: null, retryAfterS: 0 } };
+}
+
+/** What a QR link with an open code leads to: the form; for a Lablo code, first whether the code is on this person's TV (step 98e1). */
+function openQr(state: PageState, target: Target): PageState {
+  return target.purpose === 'link' ? { ...state, view: { kind: 'confirm', target, no: false } } : formFor(state, target);
 }
 
 /** The purpose of the form on show (an add when none shows). */
@@ -154,10 +164,10 @@ export function reduce(state: PageState, event: PageEvent): PageState {
         // The code's progress decides; without an answer the form shows, and sending will tell.
         if (result.ok) {
           const next = progressView(event.code, result.value, null, view.target.purpose);
-          return next === null ? formFor(state, view.target) : { ...state, view: next };
+          return next === null ? openQr(state, view.target) : { ...state, view: next };
         }
         if (result.error === 'gone') return { ...state, view: { ...CODE_VIEW, error: 'ended' } };
-        return formFor(state, view.target);
+        return openQr(state, view.target);
       }
       if (view.kind === 'progress' && view.code === event.code) {
         if (result.ok) return { ...state, view: progressView(event.code, result.value, view.sentType, view.purpose) ?? view };
@@ -165,6 +175,10 @@ export function reduce(state: PageState, event: PageEvent): PageState {
       }
       return state;
     }
+
+    case 'confirm':
+      if (view.kind !== 'confirm' || view.no) return state;
+      return event.mine ? formFor(state, view.target) : { ...state, view: { ...view, no: true } };
 
     case 'sourceType':
       if (view.kind !== 'form' || view.busy) return state;

@@ -362,7 +362,9 @@ describe('a voucher', () => {
     const code = newCode();
     await voucher(code);
     await check(tv);
-    expect(await call(redeemLicence, 'redeem', { ...tvBody(tv), secret: newTv().secret, code })).toStrictEqual(refusal(401, 'unauthorized'));
+    const other = newTv();
+    await check(other);
+    expect(await call(redeemLicence, 'redeem', { ...tvBody(tv), secret: other.secret, code })).toStrictEqual(refusal(401, 'unauthorized'));
     for (const body of [{ ...tvBody(tv), code: code.toLowerCase() }, { ...tvBody(tv), code: `${code.slice(0, 4)}-${code.slice(4)}` }, { tvId: tv.tvId, secret: tv.secret, code }, 'not json']) {
       expect(await call(redeemLicence, 'redeem', body), JSON.stringify(body)).toStrictEqual(refusal(400, 'bad_request'));
     }
@@ -430,10 +432,13 @@ describe('a household', () => {
     const [one, two] = [newTv(), newTv()];
     const home = newHome();
     tokenDoc(await create(one, home));
-    const thief = { ...newHome(), householdId: home.householdId };
+    // The auth is a stored one, for its own household.
+    const theirs = newHome();
+    tokenDoc(await create(newTv(), theirs));
+    const thief = { ...theirs, householdId: home.householdId };
     expect(await create(two, thief)).toStrictEqual(refusal(401, 'unauthorized'));
     expect(await join(two, thief)).toStrictEqual(refusal(401, 'unauthorized'));
-    expect([await client.seat.count(), (await client.household.findFirst())!.authHash]).toStrictEqual([1, tokenHash(home.auth)]);
+    expect([await client.seat.count(), (await client.household.findUnique({ where: { id: home.householdId } }))!.authHash]).toStrictEqual([2, tokenHash(home.auth)]);
   });
 
   it('is joined only when it exists (404)', async () => {
@@ -516,8 +521,10 @@ describe('a household', () => {
   it('is refused for another secret (401), leaving the TV’s row', async () => {
     const tv = newTv();
     await check(tv);
+    const other = newTv();
+    await check(other);
     const home = newHome();
-    expect(await call(createHousehold, 'household', { ...tvBody(tv), secret: newTv().secret, ...homeBody(home), label: label(home) })).toStrictEqual(refusal(401, 'unauthorized'));
+    expect(await call(createHousehold, 'household', { ...tvBody(tv), secret: other.secret, ...homeBody(home), label: label(home) })).toStrictEqual(refusal(401, 'unauthorized'));
     expect([await client.household.count(), await client.seat.count()]).toStrictEqual([0, 0]);
   });
 });
@@ -620,12 +627,15 @@ describe('the seat list', () => {
     const home = newHome();
     const tv = newTv();
     tokenDoc(await create(tv, home));
+    // The secret and the auth are stored ones, for their own TV and household.
+    const [other, theirs] = [newTv(), newHome()];
+    tokenDoc(await create(other, theirs));
     expect(await seats(newTv(), home)).toStrictEqual(refusal(401, 'unauthorized'));
-    expect(await call(listSeats, 'seats', { tvId: tv.tvId, secret: newTv().secret, ...homeBody(home) })).toStrictEqual(refusal(401, 'unauthorized'));
-    expect(await seats(tv, { ...newHome(), householdId: home.householdId })).toStrictEqual(refusal(401, 'unauthorized'));
+    expect(await call(listSeats, 'seats', { tvId: tv.tvId, secret: other.secret, ...homeBody(home) })).toStrictEqual(refusal(401, 'unauthorized'));
+    expect(await seats(tv, { ...theirs, householdId: home.householdId })).toStrictEqual(refusal(401, 'unauthorized'));
     expect(await seats(tv, newHome())).toStrictEqual(refusal(404, 'not_found'));
     // No TV row is made by a list.
-    expect(await client.trial.count()).toBe(1);
+    expect(await client.trial.count()).toBe(2);
   });
 });
 
@@ -686,15 +696,19 @@ describe('a seat’s removal', () => {
     expect(await client.seat.count()).toBe(2);
   });
 
-  it('is refused to an unknown TV (401), another auth (401), and for an unknown household (404)', async () => {
+  it('is refused to an unknown TV or another secret (401), another auth (401), and for an unknown household (404)', async () => {
     const tv = newTv();
     const home = newHome();
     tokenDoc(await create(tv, home));
     const mine = (await seatRows())[0]!.id;
+    // The secret and the auth are stored ones, for their own TV and household.
+    const [other, theirs] = [newTv(), newHome()];
+    tokenDoc(await create(other, theirs));
     expect(await remove(newTv(), home, mine)).toStrictEqual(refusal(401, 'unauthorized'));
-    expect(await remove(tv, { ...newHome(), householdId: home.householdId }, mine)).toStrictEqual(refusal(401, 'unauthorized'));
+    expect(await remove({ ...tv, secret: other.secret }, home, mine)).toStrictEqual(refusal(401, 'unauthorized'));
+    expect(await remove(tv, { ...theirs, householdId: home.householdId }, mine)).toStrictEqual(refusal(401, 'unauthorized'));
     expect(await remove(tv, newHome(), mine)).toStrictEqual(refusal(404, 'not_found'));
-    expect(await client.seat.count()).toBe(1);
+    expect(await client.seat.count()).toBe(2);
   });
 });
 

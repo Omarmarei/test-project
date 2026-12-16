@@ -255,9 +255,10 @@ describe('the seat’s proof (ADR-018 §C)', () => {
     await refusedBoth(newTv(), newHome(), refusal(401, 'unauthorized'));
   });
 
-  it('refuses another secret for a known TV (401)', async () => {
-    const { home, tvs } = await seated();
-    await refusedBoth({ ...tvs[0]!, secret: newTv().secret }, home, refusal(401, 'unauthorized'));
+  it('refuses another secret for a known TV (401), another known TV’s too', async () => {
+    const { home, tvs } = await seated(2);
+    const other = (await seated()).tvs[0]!;
+    for (const { secret } of [newTv(), other, tvs[1]!]) await refusedBoth({ ...tvs[0]!, secret }, home, refusal(401, 'unauthorized'));
   });
 
   it('answers 404 for a household the server doesn’t know, to a known TV', async () => {
@@ -265,9 +266,10 @@ describe('the seat’s proof (ADR-018 §C)', () => {
     await refusedBoth(tvs[0]!, newHome(), refusal(404, 'not_found'));
   });
 
-  it('refuses another auth for the household (401)', async () => {
+  it('refuses another auth for the household (401), another household’s too', async () => {
     const { home, tvs } = await seated();
-    await refusedBoth(tvs[0]!, { ...home, auth: newHome().auth }, refusal(401, 'unauthorized'));
+    const other = (await seated()).home;
+    for (const { auth } of [newHome(), other]) await refusedBoth(tvs[0]!, { ...home, auth }, refusal(401, 'unauthorized'));
   });
 
   it('refuses a TV seated in another household, though it holds this one’s code (401)', async () => {
@@ -292,6 +294,30 @@ describe('the seat’s proof (ADR-018 §C)', () => {
     expect(await pull(removed, home)).toStrictEqual(refusal(401, 'unauthorized'));
     expect(await push(removed, home, { [slot]: { base: 1, envelope: sealed(home, 'fav', doc(2)) } })).toStrictEqual(refusal(401, 'unauthorized'));
     expect(pulled(await pull(kept, home)).slots[slot]).toMatchObject({ rev: 1 });
+  });
+
+  it('refuses a TV the panel blocked, and each TV of a household it froze (403), once they have proved who they are; what is kept stays, and they sync on when it ends (step 98e1)', async () => {
+    const { home, tvs } = await seated(2);
+    const [tv, other] = tvs as [LicenceKeys, LicenceKeys];
+    const slot = slotOf(home, 'fav');
+    const slots = (base: number): PushSlots => ({ [slot]: { base, envelope: sealed(home, 'fav', doc(base + 1)) } });
+    pushedOk(await push(tv, home, slots(0)));
+    const block = (blockedAt: Date | null) => client.trial.update({ where: { tvIdHash: tv.tvIdHash }, data: { blockedAt } });
+    const freeze = (frozenAt: Date | null) => client.household.update({ where: { id: home.householdId }, data: { frozenAt } });
+
+    await block(new Date(T0));
+    expect([await pull(tv, home), await push(tv, home, slots(1))]).toStrictEqual([refusal(403, 'blocked'), refusal(403, 'blocked')]);
+    expect(pulled(await pull(other, home)).slots[slot]).toMatchObject({ rev: 1 });
+    await block(null);
+
+    await freeze(new Date(T0));
+    for (const each of tvs) expect([await pull(each, home), await push(each, home, slots(1))]).toStrictEqual([refusal(403, 'blocked'), refusal(403, 'blocked')]);
+    // Without the proof the answer tells nothing of the freeze.
+    expect(await pull({ ...tv, secret: newTv().secret }, home)).toStrictEqual(refusal(401, 'unauthorized'));
+    expect(await pull(tv, { ...home, auth: newHome().auth })).toStrictEqual(refusal(401, 'unauthorized'));
+    await freeze(null);
+    expect(pulled(await pull(tv, home)).slots[slot]).toMatchObject({ rev: 1 });
+    pushedOk(await push(tv, home, slots(1)));
   });
 });
 
@@ -386,6 +412,20 @@ describe('POST /v1/sync/push', () => {
     expect(got.slots).toStrictEqual({ [fav]: { state: 'stored', rev: 2 }, [lineup]: { state: 'conflict', rev: 1 }, [watch]: { state: 'stored', rev: 1 } });
     expect(Object.fromEntries(Object.entries(await rows(home)).map(([slot, row]) => [slot, row.rev]))).toStrictEqual({ [fav]: 2, [lineup]: 1, [watch]: 1 });
     expect(blobs.size).toBe(3);
+  });
+
+  it('writes its own household’s slot only, where another has one of the same id (step 98e1)', async () => {
+    const a = await seated();
+    const b = await seated();
+    const slot = slotOf(a.home, 'fav');
+    const envelope = (n: number): SyncEnvelope => sealed(a.home, 'fav', doc(n));
+    pushedOk(await push(a.tvs[0]!, a.home, { [slot]: { base: 0, envelope: envelope(1) } }));
+    pushedOk(await push(b.tvs[0]!, b.home, { [slot]: { base: 0, envelope: envelope(2) } }));
+    const before = await client.syncSlot.findMany({ where: { householdId: a.home.householdId } });
+    pushedOk(await push(b.tvs[0]!, b.home, { [slot]: { base: 1, envelope: envelope(3) } }));
+    expect(await client.syncSlot.findMany({ where: { householdId: a.home.householdId } })).toStrictEqual(before);
+    expect(opened(a.home, 'fav', pulled(await pull(a.tvs[0]!, a.home)).slots[slot]!.envelope!)).toStrictEqual(doc(1));
+    expect(pulled(await pull(b.tvs[0]!, b.home)).slots[slot]).toMatchObject({ rev: 2 });
   });
 
   it('keeps no TV in the row: its six columns name none', async () => {

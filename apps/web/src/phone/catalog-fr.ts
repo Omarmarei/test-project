@@ -33,6 +33,7 @@ export const FR: Readonly<Record<MessageKey, Message>> = {
   'form.title': 'Ajoutez votre source',
   'form.for': 'Pour la télé qui affiche {code}',
   'form.otherCode': 'Utiliser un autre code',
+  'form.mine': 'Votre télé devrait afficher ce code en ce moment. Sinon, n’envoyez rien.',
   'form.body': 'Utilisez les renseignements que votre fournisseur vous a remis. Lablo ne fournit aucune source.',
   'form.type': 'Type de source',
   'type.xtream': 'Connexion {name}',
@@ -74,6 +75,13 @@ export const FR: Readonly<Record<MessageKey, Message>> = {
 
   'check.title': 'Confirmez une source sur votre télé',
   'check.body': 'Avant de définir un NIP, votre télé demande les identifiants de l’une de ses sources. Entrez-les tels que votre fournisseur vous les a remis, ou choisissez le fichier de liste que vous avez ajouté à la télé.',
+
+  'mine.title': 'Votre télé affiche-t-elle ce code?',
+  'mine.body': 'Regardez la télé que vous ajoutez. Continuez seulement si elle affiche ce code en ce moment.',
+  'mine.yes': 'Oui, ma télé l’affiche',
+  'mine.no': 'Non',
+  'mine.stopTitle': 'Alors, ne continuez pas',
+  'mine.stop': 'Quelqu’un vous a peut-être envoyé ce lien pour obtenir votre code Lablo. Toute personne qui a votre code peut utiliser votre licence et voir vos sources. Entrez-le seulement pour une télé qui est devant vous.',
 
   'link.title': 'Ajoutez votre télé à votre code Lablo',
   'link.body': 'Entrez le code Lablo d’une télé qui y est liée : sur celle-ci, ouvrez Paramètres › Licence › Afficher le code Lablo.',
@@ -522,7 +530,7 @@ export const FR: Readonly<Record<MessageKey, Message>> = {
   'sub.email': 'Votre adresse courriel',
   'sub.send': 'S’abonner',
   'sub.sending': 'Abonnement en cours…',
-  'sub.sent': 'Consultez votre boîte de réception. Ouvrez le lien de notre courriel dans les {hours} heures pour commencer à recevoir les nouvelles.',
+  'sub.sent': 'Consultez votre boîte de réception. Ouvrez le lien de notre courriel dans les {hours} heures pour commencer à recevoir les nouvelles. Aucun courriel après quelques minutes? Vérifiez vos pourriels, puis réessayez.',
   'sub.invalid': 'Nous ne pouvons pas utiliser cette adresse courriel. Vérifiez-la et réessayez.',
   'sub.limited': 'Trop d’abonnements depuis ce réseau. Réessayez plus tard.',
   'sub.unavailable': 'L’abonnement ne fonctionne pas pour le moment. Réessayez plus tard.',

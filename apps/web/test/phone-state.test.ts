@@ -396,12 +396,33 @@ describe('the link to a Lablo code (RELAY step 73b2a)', () => {
   const LINK: Target = { code: '7K3MQ9XD', tvPk: KEY, purpose: 'link' };
   const linkForm: View = { kind: 'form', target: LINK, busy: false, error: null, retryAfterS: 0 };
   const LABLO = '7ABC DEFG HJKM NPQR STVW XYZ0 12';
+  const MINE = { type: 'confirm', mine: true } as const satisfies PageEvent;
+
+  it('a QR link first asks whether this person’s TV shows the code: only "yes" leads to the field (step 98e1)', () => {
+    const checking = reduce(start, { type: 'qr', target: LINK });
+    const asked: View = { kind: 'confirm', target: LINK, no: false };
+    for (const result of [ok({ state: 'open', exp: 1 }), fail('network'), limited]) {
+      expect(reduce(checking, { type: 'progressAnswer', code: LINK.code, result }).view).toEqual(asked);
+    }
+    const asking = reduce(checking, { type: 'progressAnswer', code: LINK.code, result: fail('network') });
+    // Nothing can be typed or sent yet.
+    expect(reduce(asking, { type: 'field', key: 'lablo', value: LABLO })).toBe(asking);
+    expect(reduce(asking, { type: 'send' })).toBe(asking);
+    expect(reduce(asking, MINE).view).toEqual(linkForm);
+    // "No" stays a no: from there only another code.
+    const no = reduce(asking, { type: 'confirm', mine: false });
+    expect(no.view).toEqual({ kind: 'confirm', target: LINK, no: true });
+    expect(reduce(no, MINE)).toBe(no);
+    expect(reduce(no, { type: 'again', keep: true }).view).toEqual(CODE_VIEW);
+    // Nowhere else does the answer change anything.
+    for (const state of [start, checking, formState]) expect(reduce(state, MINE)).toBe(state);
+  });
 
   it('takes the purpose from the typed code’s key answer, or from the QR link', () => {
     const asking = run(start, { type: 'start' }, { type: 'codeInput', input: LINK.code }, { type: 'codeSubmit' });
     expect(reduce(asking, { type: 'codeAnswer', code: LINK.code, result: ok({ tvPk: KEY, exp: 5, purpose: 'link' }) }).view).toEqual(linkForm);
     const checking = reduce(start, { type: 'qr', target: LINK });
-    expect(reduce(checking, { type: 'progressAnswer', code: LINK.code, result: ok({ state: 'open', exp: 1 }) }).view).toEqual(linkForm);
+    expect(run(checking, { type: 'progressAnswer', code: LINK.code, result: ok({ state: 'open', exp: 1 }) }, MINE).view).toEqual(linkForm);
     expect(reduce(checking, { type: 'progressAnswer', code: LINK.code, result: ok({ state: 'received' }) }).view).toEqual({ kind: 'progress', code: LINK.code, state: 'received', sentType: null, purpose: 'link' });
   });
 
@@ -421,7 +442,7 @@ describe('the link to a Lablo code (RELAY step 73b2a)', () => {
   });
 
   it('follows the link to the TV’s answer; "again" keeps the typed code or empties it', () => {
-    const busy = run(start, { type: 'qr', target: LINK }, { type: 'progressAnswer', code: LINK.code, result: ok({ state: 'open', exp: 1 }) }, { type: 'field', key: 'lablo', value: LABLO }, { type: 'send' });
+    const busy = run(start, { type: 'qr', target: LINK }, { type: 'progressAnswer', code: LINK.code, result: ok({ state: 'open', exp: 1 }) }, MINE, { type: 'field', key: 'lablo', value: LABLO }, { type: 'send' });
     const sent = reduce(busy, { type: 'sendAnswer', code: LINK.code, result: ok({ state: 'sent' }) });
     expect(sent.view).toEqual({ kind: 'progress', code: LINK.code, state: 'sent', sentType: 'xtream', purpose: 'link' });
     const received = reduce(sent, { type: 'progressAnswer', code: LINK.code, result: ok({ state: 'received' }) });

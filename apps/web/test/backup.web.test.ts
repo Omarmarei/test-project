@@ -164,8 +164,10 @@ describe('PUT /v1/backup/:lookupId', () => {
     const envelope = sealed(tv);
     await put(tv, envelope);
     const before = await row(tv.lookupId);
-    clock = T0 + 60_000;
+    // The other's token is a stored one, for its own envelope.
     const other = newTv();
+    await put(other, sealed(other));
+    clock = T0 + 60_000;
     for (const token of [other.writeToken, undefined, '', tv.writeToken.slice(1), `${tv.writeToken}A`, `${tv.writeToken.slice(0, 42)}!`]) {
       const refused = await answer(putBackup(deps(), request('PUT', tv.lookupId, { token, body: sealed(other, 'another') }), tv.lookupId));
       expect(refused, String(token)).toStrictEqual({ status: 401, body: { error: 'unauthorized' }, ...TV_ANSWER, type: 'application/json', retryAfter: null });
@@ -288,12 +290,14 @@ describe('DELETE /v1/backup/:lookupId', () => {
     const tv = newTv();
     const envelope = sealed(tv);
     await put(tv, envelope);
-    for (const token of [newTv().writeToken, undefined, 'short']) {
+    const other = newTv();
+    await put(other, sealed(other));
+    for (const token of [other.writeToken, undefined, 'short']) {
       const refused = await answer(deleteBackup(deps(), request('DELETE', tv.lookupId, { token }), tv.lookupId));
       expect(refused, String(token)).toMatchObject({ status: 401, body: { error: 'unauthorized' }, ...TV_ANSWER });
     }
     expect((await get(tv)).body).toStrictEqual(envelope);
-    expect(await count()).toBe(1);
+    expect(await count()).toBe(2);
 
     // A malformed ID never reaches the database.
     expect(await answer(deleteBackup(deps({ db: noDb }), request('DELETE', 'x', { token: tv.writeToken }), 'x'))).toMatchObject({ status: 404, ...TV_ANSWER });

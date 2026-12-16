@@ -173,6 +173,24 @@ for (const lang of LANGS) {
   });
 }
 
+test('every path has the site’s headers: a page that isn’t there, the API’s answers, the manifest and a picture (step 98e1)', async ({ request }) => {
+  for (const [path, status] of [
+    ['/no-such-page', 404],
+    ['/no/such/page', 404],
+    ['/v1/health', 200],
+    ['/v1/no-such-route', 404],
+    ['/v1/pair/ZZZZZZZZ/status', 404],
+    ['/remote.webmanifest', 200],
+    ['/opengraph-image', 200],
+  ] as const) {
+    const answer = await request.get(path);
+    expect([path, answer.status()]).toEqual([path, status]);
+    expect([path, answer.headers()['content-security-policy']]).toEqual([path, phoneCsp(null)]);
+    expect([path, answer.headers()['referrer-policy']]).toEqual([path, 'no-referrer']);
+    expect([path, answer.headers()['x-content-type-options']]).toEqual([path, 'nosniff']);
+  }
+});
+
 test('the landing page: the faces load under its own policy, unchanged; the icons and the share image answer from the site', async ({ page, request }) => {
   const answer = await page.goto('/?lang=ar');
   expect(answer?.headers()['content-security-policy']).toBe(phoneCsp(null));

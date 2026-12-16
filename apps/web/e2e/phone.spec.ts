@@ -3,7 +3,7 @@ import type { Platform } from '@lablo/protocol';
 import { PAIR_STATUSES, pairStatusFits } from '@lablo/protocol';
 import { misfits } from '../../../e2e/text-fit';
 import { AR, EN, t } from '../src/phone/catalog';
-import { LANG_NAMES, otherLangs } from '../src/phone/lang';
+import { LANG_NAMES, LANGS, otherLangs } from '../src/phone/lang';
 import { E2E_STORE_ENV } from '../test/web-db';
 import type { Tv } from './support';
 import { alert, BUILT_CSP, endCode, expect, openQr, phone, plain, shot, test } from './support';
@@ -31,6 +31,7 @@ test('the QR link: an Xtream login, sealed for the TV, then each state of the pr
   expect(requests.some((url) => new URL(url).pathname === `/v1/pair/${set.code}`)).toBe(false);
   expect(requests.some((url) => url.includes(set.tvPk))).toBe(false);
   await expect(page.getByTestId('form-code')).toContainText(`${set.code.slice(0, 4)} ${set.code.slice(4)}`);
+  await expect(page.getByTestId('form-mine')).toHaveText(EN['form.mine']);
 
   await page.locator('#server').fill('  Example.COM:8080/ ');
   await page.locator('#username').fill(' user1 ');
@@ -498,10 +499,48 @@ test.describe('the link to a Lablo code (RELAY step 73b2a)', () => {
   /** A Lablo code as a TV makes one. */
   const LABLO = '7ABCDEFGHJKMNPQRSTVWXYZ012';
 
+  for (const lang of LANGS) {
+    test(`${lang}: the QR link first asks whether this person’s TV shows the code; "No" says why, and asks for nothing (step 98e1)`, async ({ page, tv, requests }) => {
+      const set = await tv('link');
+      await page.goto(set.qrPath.replace('/p#', `/p?lang=${lang}#`));
+      await expect(phone(page)).toHaveAttribute('data-view', 'confirm');
+      await expect(page.locator('h1')).toHaveText(t(lang, 'mine.title'));
+      await expect(page.locator('h1')).toBeFocused();
+      // The code as the TV shows it, read left to right in Arabic too.
+      await expect(page.getByTestId('confirm-code')).toHaveText(`${set.code.slice(0, 4)} ${set.code.slice(4)}`);
+      await expect(page.getByTestId('confirm-code')).toHaveCSS('direction', 'ltr');
+      await expect(page.getByText(t(lang, 'mine.body'))).toBeVisible();
+      await expect(page.getByTestId('confirm-yes')).toHaveText(t(lang, 'mine.yes'));
+      await expect(page.getByTestId('confirm-no')).toHaveText(t(lang, 'mine.no'));
+      await expect(phone(page).locator('input')).toHaveCount(0);
+      await pageFits(page, `phone-link-mine-${lang}`);
+
+      await page.getByTestId('confirm-no').click();
+      await expect(page.getByTestId('confirm')).toHaveAttribute('data-answer', 'no');
+      await expect(page.locator('h1')).toHaveText(t(lang, 'mine.stopTitle'));
+      await expect(page.locator('h1')).toBeFocused();
+      await expect(page.getByText(t(lang, 'mine.stop'))).toBeVisible();
+      await expect(phone(page).locator('input')).toHaveCount(0);
+      await expect(page.getByTestId('confirm-yes')).toHaveCount(0);
+      await pageFits(page, `phone-link-not-mine-${lang}`);
+      // Nothing went to the server but the look at the code's progress.
+      expect(requests.map((url) => new URL(url).pathname).filter((path) => path.startsWith('/v1/'))).toEqual([`/v1/pair/${set.code}/status`]);
+
+      // The only way on is another code, typed from a TV.
+      await page.getByTestId('confirm-other').click();
+      await expect(phone(page)).toHaveAttribute('data-view', 'code');
+      await expect(page.locator('#code')).toHaveValue('');
+    });
+  }
+
   test('the QR link: the Lablo code alone, sealed for the TV, then the join', async ({ page, tv, requests }) => {
     const set = await tv('link');
     await openQr(page, set);
+    await expect(phone(page)).toHaveAttribute('data-view', 'confirm');
+    await page.getByTestId('confirm-yes').click();
     await expect(phone(page)).toHaveAttribute('data-view', 'form');
+    await expect(page.locator('h1')).toBeFocused();
+    await expect(page.getByTestId('form-mine')).toHaveText(EN['form.mine']);
     expect(requests.some((url) => new URL(url).pathname === `/v1/pair/${set.code}`)).toBe(false);
     await expect(page.locator('section[data-purpose]')).toHaveAttribute('data-purpose', 'link');
     await expect(page.locator('h1')).toHaveText(EN['link.title']);
@@ -554,8 +593,9 @@ test.describe('the link to a Lablo code (RELAY step 73b2a)', () => {
       await page.locator('#code').fill(set.code);
       await page.locator('#code').press('Enter');
       await expect(phone(page)).toHaveAttribute('data-view', 'form');
-      // The typed path's purpose is the server's.
+      // The typed path's purpose is the server's; a typed code gets the line, not the question.
       await expect(page.locator('h1')).toHaveText(AR['link.title'] as string);
+      await expect(page.getByTestId('form-mine')).toHaveText(AR['form.mine'] as string);
       await page.locator('#lablo').fill(LABLO);
       await shot(page, 'phone-link-form-ar');
       await page.getByTestId('send').click();

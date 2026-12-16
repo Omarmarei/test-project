@@ -196,7 +196,7 @@ describe('the product list’s CheckValue', () => {
     expect(await ask(productsBody(stranger))).toStrictEqual(refusal(401, 'unauthorized'));
     expect(await everything()).toBe(before);
     const tv = await knownTv();
-    expect(await ask(productsBody({ ...tv, secret: newTv().secret }))).toStrictEqual(refusal(401, 'unauthorized'));
+    expect(await ask(productsBody({ ...tv, secret: (await knownTv()).secret }))).toStrictEqual(refusal(401, 'unauthorized'));
     expect(samsung.calls).toStrictEqual([]);
   });
 });
@@ -243,9 +243,11 @@ describe('the purchase list’s CheckValue', () => {
 
   it('is refused for an unknown household (404), another auth (401), another secret and an unknown TV (401)', async () => {
     const { tv, home } = await seatedHome();
+    // The auth and the secret are stored ones, for their own household and TV.
+    const other = await seatedHome();
     expect(await ask(purchasesBody(tv, newHome()))).toStrictEqual(refusal(404, 'not_found'));
-    expect(await ask(purchasesBody(tv, { ...home, auth: newHome().auth }))).toStrictEqual(refusal(401, 'unauthorized'));
-    expect(await ask(purchasesBody({ ...tv, secret: newTv().secret }, home))).toStrictEqual(refusal(401, 'unauthorized'));
+    expect(await ask(purchasesBody(tv, { ...home, auth: other.home.auth }))).toStrictEqual(refusal(401, 'unauthorized'));
+    expect(await ask(purchasesBody({ ...tv, secret: other.tv.secret }, home))).toStrictEqual(refusal(401, 'unauthorized'));
     const before = await everything();
     expect(await ask(purchasesBody(newTv(), home))).toStrictEqual(refusal(401, 'unauthorized'));
     expect(await everything()).toBe(before);
