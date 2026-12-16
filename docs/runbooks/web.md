@@ -224,6 +224,8 @@ couldn't see.
   asked once and kept until its end, polls and reports are counted in memory alone, and when a day's
   share of questions is used or Upstash fails, the limits go on in memory (a pairing code's guesses
   stay limited). What every caller shares (the day's email sign-ups) fails with Upstash instead: 503.
+  It tells the calls and the questions to `call-meter.ts` (step 98d2), which warns before a plan's
+  month is used ("Near a plan's limit").
 - **Every request** (`service-request.ts`): its origin checked before `fetch`, `redirect: 'error'`,
   `cache: 'no-store'`, a timeout. A failure is a `ServiceError` whose `code` (`R2_HTTP_503`,
   `UPSTASH_TIMEOUT`, …) is all the route's log shows: never a URL (a presigned one carries a
@@ -456,7 +458,11 @@ work is in `apps/web/src/server/pair.ts`; each route under `src/app/v1/pair/` is
   or the services; the log says only the operation and the error's kind).
 - **Kept:** hashes of the code and the token, the TV's public key, the sealed payload until the read,
   the category; the encrypted file in the blob store until the TV reports. Rows go an hour after
-  they were made (each `POST /v1/pair` sweeps them). Never a body in a log.
+  they were made: each `POST /v1/pair` takes the 20 oldest, the daily job 200 (two sweeps at once
+  take different rows), the row first and then its file, ten files at a time. A file that won't go
+  is left to the bucket's own rule, which deletes everything under `pair/` a day after its upload.
+  A failed sweep is one log line and never refuses the new code (step 98d2, `sweep.ts`). Never a
+  body in a log.
 - **Rate limits per address, per 10 minutes:** 20 new codes; 30 code guesses (the key, the upload,
   the payload together); 400 progress reads; 400 TV calls.
 - **CORS:** the TV's routes answer any origin and their `OPTIONS` preflight; the phone's don't.
@@ -889,9 +895,11 @@ is in `apps/web/src/server/backup.ts`; `src/app/v1/backup/[lookupId]/route.ts` i
   blob store, so a restore still answers while Postgres is down.
 - **The refusals:** 404 a lookup ID that isn't 32 bytes of base64url (and a get or delete of
   nothing); 401 no token, a malformed one or another's; 400 a body that is no envelope; 413 over
-  512 KB; 429 past 30 writes or 30 reads in 10 minutes from one address (`Retry-After`); 503 when
+  512 KB; 429 past 30 writes or 30 reads in 10 minutes from one address, or past 100 new backups a
+  day from one (a put for an ID with a backup doesn't count), with `Retry-After`; 503 when
   the database or the store fails (only the error's kind is logged).
 - **Retention:** each put sweeps at most 20 backups nobody updated for 180 days, the oldest first.
+  A failed sweep is one log line and never refuses the put.
 - **Every answer** carries `access-control-allow-origin: *` and `cache-control: no-store`; the
   preflight allows `content-type, x-write-token`.
 - **Tests:** `pnpm test:web` (`apps/web/test/backup.web.test.ts`, 27 tests against Postgres);
@@ -935,7 +943,8 @@ wrappers. The wire is `@lablo/protocol/sync`, the caps `@lablo/protocol/sync-lim
 - **Retention:** each push first sweeps at most 20 households with no push for 180 days, the longest
   idle first: under each household's lock its rows (if still idle), then their blobs. A TV back
   after that gets `conflict` with `rev` 0 and pushes on base 0. A blob that fails to go after its
-  row stays behind unread (ciphertext under a key the server never had).
+  row stays behind unread (ciphertext under a key the server never had). A failed sweep is one log
+  line and never refuses the push.
 - **Every answer** carries `access-control-allow-origin: *` and `cache-control: no-store`; the
   preflight allows `content-type`.
 - **Tests:** `pnpm test:web` (`apps/web/test/sync.web.test.ts`, 40 tests against Postgres: the
@@ -967,10 +976,18 @@ is in `apps/web/src/server/telemetry.ts`; `src/app/v1/telemetry/route.ts` is a t
   (`main.js:1:2345`, `worker:1:2`), `password=` and the like `[x]`, Xtream paths lose their login,
   e-mails `[email]`, IP addresses `[ip]`, hosts `[host]`.
 - **The refusals:** 400 a body that isn't JSON or a batch; 413 over 64 KB; 429 past 60 posts in 10
-  minutes from one address (`Retry-After`); 503 when the database fails (only the error's kind is
-  logged).
+  minutes from one address, or past what a day keeps (below), with `Retry-After`; 503 when the
+  database fails (only the error's kind is logged).
+- **What a UTC day keeps** (step 98d2, `day-room.ts`): 40,000 events or 20 MB of all callers, and
+  5,000 events or 2 MB of one address, whichever comes first (the bytes are the events' own fields
+  as JSON). Past it the answer is 429 until 00:00 UTC, and the TV keeps its events for later. Each
+  instance reads the day's total from the table at most once a minute and counts an address in
+  memory, so several instances can go a little past. A `capability` keeps its first 16 probes (the
+  app sends 4).
 - **Retention:** each post first sweeps at most 1,000 events received 90 days ago or more, the
-  oldest first.
+  oldest first. They go before their 90 days once the table holds more than 300 MB with its
+  indexes: the daily job deletes its oldest whole hours until the rest fit, at most 50,000 events
+  a run (`trimTelemetry`; `telemetryTrimmed` in its counts).
 - **Every answer** carries `access-control-allow-origin: *` and `cache-control: no-store`; the
   preflight allows `content-type`.
 - **Tests:** `pnpm test:web` (`apps/web/test/telemetry.web.test.ts`, 10 tests against Postgres);
@@ -1087,8 +1104,8 @@ Where a TV sends the report the user asks for in Settings ("Send a report to sup
 - **The code:** each of its 6 characters is one random byte's low 5 bits (30 bits). A code another
   report holds is made again, up to 5 tries, then 503.
 - **The refusals:** 400 a body that isn't JSON or a report; 413 over 32 KB; 429 past 5 reports an
-  hour from one address (`Retry-After`); 503 when the database fails or no free code was found
-  (only the error's kind is logged).
+  hour or 20 a day from one address, or 200 a day of all addresses (`Retry-After`); 503 when the
+  database fails or no free code was found (only the error's kind is logged).
 - **Retention:** each post first sweeps at most 1,000 reports received 30 days ago or more, the
   oldest first. Support needs a report only while its ticket is open.
 - **No route reads a report back,** so a guessed code shows nothing. Support reads it in the
@@ -1272,7 +1289,8 @@ wrapper.
     TV with the code, seated or not). A removed TV keeps its trial; the household its licences.
   - **Their refusals:** 400 a body the protocol refuses (and `browser` on Vercel), 413 over 2 KB,
     401, 404 (an unknown voucher, household or seat), 409, 429 past 10 redeems an hour, 30
-    creates, joins and removals in 10 minutes, or 60 lists in 10 minutes, from one address; 503.
+    creates, joins and removals in 10 minutes, 60 lists in 10 minutes, or 30 new Lablo codes a day
+    (step 98d2; a join, or a create for a code that is there, doesn't count), from one address; 503.
   - **Tests:** `apps/web/test/licence-household.web.test.ts` (42 against Postgres, with the
     no-plaintext search over the labels' text, the Lablo code, the household's key and `auth` and
     the voucher's code); the e2e's second test (a voucher, a household of two, a seat removed).
@@ -1597,7 +1615,7 @@ policy's "Emails about your purchase" and "How long we keep an email" say the sa
 | Route | Who calls it | Answer |
 |---|---|---|
 | `POST /v1/licence/order` with `email` (and `gift`) | the buy page's optional box | 201 as before; the order's `BuyerMail` row and the sealed code in the same statement |
-| `GET /v1/cron/daily` | Vercel's cron, 06:00 UTC (`apps/web/vercel.json`), `Authorization: Bearer <CRON_SECRET>` | 200 with the counts (`codeMails`, `mailsToday`, each sweep's, `reminderRows` among them; `env`: which of the "Vercel's environment" names are set, never a value, for the panel's `/settings`, step 94h5a), `no-store`; 401 another header; 503 no `CRON_SECRET` or the job failed |
+| `GET /v1/cron/daily` | Vercel's cron, 06:00 UTC (`apps/web/vercel.json`), `Authorization: Bearer <CRON_SECRET>` | 200 with the counts (`codeMails`, `mailsToday`, each sweep's, `reminderRows` among them; `stored`: the bytes of the database, its telemetry and the stored files; `env`: which of the "Vercel's environment" names are set, never a value, for the panel's `/settings`, step 94h5a), `no-store`; 401 another header; 503 no `CRON_SECRET` or the job failed |
 | `POST /v1/licence/lost` `{email, lang}` | `/buy/lost` | 202 `{}` before any lookup, whoever bought |
 | `POST /v1/licence/lost/new?t=` | `/buy/lost/new`'s button | 200 `{code, product}`; 409 used or refunded; 404 a dead link |
 | `POST /v1/buyer/stop?t=` | `/remind/stop`'s button, and a mail app's one-click POST (RFC 8058) | `{status: 'stopped'}`: every row of the address and its claimed reminders gone; 404 a bad signature |
@@ -1689,6 +1707,8 @@ One plain line to Omar's phone through the same ntfy topic as the mail warnings.
 `apps/web/src/server/daily-pushes.ts`, run by the daily job after the daily totals (only within
 their 50 s, `DAILY_LIMITS.statsMs`), through the same topic:
 
+- **What is stored** (step 98d2, `stored.ts`), when the database or the stored files pass 50% or
+  80% of their plan: "Near a plan's limit" below.
 - **The watch flags new since the last run**, in one push counted by kind: "Lablo watch: 2 new
   flags (refused-joins 1, failed-codes 1). Look at the panel's watch page." The flags are the
   panel's watch page's (`apps/web/admin/watch.ts`); one whose household is frozen or TV blocked
@@ -1699,9 +1719,9 @@ their 50 s, `DAILY_LIMITS.statsMs`), through the same topic:
   and their dollars; trials and how many of the week's new TVs have bought; crashes; active TVs now
   and the top version; the config's days left (or "expired N days ago"); the red-list items new that
   week (what the panel closed counts too: the site can't see the panel's database).
-- **What it remembers:** `JobRun('daily').state`, `{watch, digest}`: 16 hex characters of a hash of
-  each flag's kind and subject (never the subject) and the Sunday of the last digest pushed. A
-  second run on the same day pushes nothing again. A push that fails, or no push set up, is logged
+- **What it remembers:** `JobRun('daily').state`, `{watch, digest, stored}`: 16 hex characters of a
+  hash of each flag's kind and subject (never the subject), the Sunday of the last digest pushed,
+  and the share each store was at (0, 50 or 80). A second run on the same day pushes nothing again. A push that fails, or no push set up, is logged
   ("daily: the digest push failed (NTFY_…)", "daily: the watch was not pushed (…)") and not
   retried: the state moves on. A failure reading them logs "daily: the pushes failed (…)", leaves
   the state, and the run still ends well; the next run tries again.
@@ -1731,6 +1751,51 @@ Samsung tells nobody when it cancels (refunds) a sale, so the daily job reads th
 - **Tests:** unit `samsung-dpi.test.ts` ("gives every invoice of every page"); Postgres
   `samsung-recheck.web.test.ts` (Samsung faked at its exact list address, any other request
   counted) and "Samsung's cancellations" in `daily.web.test.ts`.
+
+## Near a plan's limit
+
+The pushes that come before a free plan ends (step 98d2), through the same topic as the mail
+warnings (`LABLO_ALERT_NTFY_URL`). Each comes once, over all instances, and the same words go to the
+log. Every number is a constant in the file named.
+
+| The push | It means | Past the limit |
+|---|---|---|
+| "Lablo site: 50,000 calls today (UTC). …", and again at 200,000 (`call-meter.ts`) | Vercel's free month is 1,000,000 function runs, so an even day has 33,000. The count is of the calls that ask for a limit, low on a quiet day (an instance adds 200 at a time). | Vercel stops the functions for up to 30 days; a paused site answers 503 `DEPLOYMENT_PAUSED` until Omar resumes it. |
+| "Lablo site: 50% of Upstash's 500,000 commands this month are used …", and again at 80% (`call-meter.ts`) | Counted as 3 commands a question, the most it can be, so the real number is lower. | The limits go on in each instance's memory. What every caller shares (the day's email sign-ups) answers 503. |
+| "Lablo storage …: the database (telemetry 280 MB): 520 MB, over 50% of the plan's 1.0 GB", and again at 80% (`stored.ts`, read by the daily job) | The whole database of Neon's free project. Telemetry is held at 300 MB, so anything above that is licences, pairings, reports and totals. | Neon takes no new row: no new TV, code or sale. |
+| "Lablo storage …: the backups and sync: 5.1 GB, over 50% of the plan's 10.0 GB", and again at 80% (`stored.ts`) | The backups and the sync slots by their rows. A phone's files are not in it (they live a day at most). | Nothing stops: R2 bills each GB a month. |
+
+A store that falls under its share and passes it again is pushed again. The mails have their own
+warnings ("A buyer's email"). Neon's compute hours are measured by nothing here: look at them in
+Neon's console, in the project's usage.
+
+**What to do:**
+
+1. **Is it growth or one caller?** The panel shows the new TVs (trials, `/sales`) and the active
+   ones (`/app-health`). If they grew with the number, it is growth: move that plan up before its month ends (Vercel Pro, Neon
+   Launch, Upstash pay-as-you-go). Omar decides, since each costs money.
+2. **Calls or commands with no growth:** Vercel › the website's project › Firewall shows the traffic
+   by address and path. One address: the same page's IP Blocking. Many addresses on one path: a
+   firewall rule on that path.
+3. **The database with no growth:** the daily job's counts name the telemetry's part (`stored` in
+   `SELECT counts FROM "JobRun" WHERE name = 'daily'`). For the rest, the tables by size:
+
+   ```sql
+   SELECT relname AS "table", pg_size_pretty(pg_total_relation_size(relid)) AS "size"
+   FROM pg_catalog.pg_statio_user_tables ORDER BY pg_total_relation_size(relid) DESC LIMIT 10;
+   ```
+
+   Deleting rows by hand is a production write: it needs Omar's word. The space of deleted rows is
+   used again, not given back, so the number doesn't fall at once.
+4. **The stored files with no growth:** how many backups a day:
+   `SELECT date_trunc('day', "createdAt") AS "day", count(*) AS "backups", sum("size") AS "bytes" FROM "Backup" GROUP BY 1 ORDER BY 1 DESC LIMIT 14`.
+
+**The daily job's numbers** (`DAILY_LIMITS` in `daily.ts`), a run: 200 code mails, none started after
+40 s; 1,000 rows a sweep; 50 backups, 50 idle households' sync slots and 200 pairings with their files;
+telemetry down to 300 MB; 200 Samsung licences; no day's totals started after 50 s. The route may run
+60 s. A day's totals keep the 200 largest keys of each telemetry metric (`STAT_KEYS_MAX`), and the
+sales are written first and apart, so a telemetry day that fails (`failed` in `stats`) is tried again
+by the next run and takes no sale with it.
 
 ## Switching mail provider (decision 17)
 

@@ -96,6 +96,9 @@ describe('DayRoom', () => {
     expect(await room.wait('b')).toBe(LEFT);
     clock.now = MIDNIGHT + DAY - 1;
     expect(await room.wait('a')).toBe(1);
+    // Read in the day's last moment: the new day doesn't wait a minute for its own.
+    expect(await room.wait('b')).toBe(1);
+    expect(table.reads.at(-1)).toBe('2026-12-16T00:00:00.000Z');
     table.held = { rows: 0, bytes: 0 };
     clock.now = MIDNIGHT + DAY;
     expect(await room.wait('a')).toBeNull();

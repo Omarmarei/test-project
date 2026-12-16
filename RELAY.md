@@ -1345,12 +1345,8 @@ Decisions 1 and 2 apply from leg 481 on. Decision 3 applies once 95b is merged.
     - [ ] 98d2. What is stored and what cleans it, and the alert before a plan's limit.
       - **Built in leg 643, with the existing tests updated and green:** what a day keeps of telemetry and reports (`day-room.ts`, `trimTelemetry`), a day's totals with at most 200 keys a metric and the sales in their own transaction, sweeps that take a bounded number of rows and never refuse the caller (`sweep.ts`), new backups and new Lablo codes counted per address and day, and the warnings before a plan's limit (`stored.ts`, `call-meter.ts`, `warn-once.ts`).
       - **Leg 644 wrote its tests**, one for each rule, all green (unit suite, web suite, lint, typecheck). The call meter's shared count now stops at its last warning, a caller's day counts UTF-8 bytes, and the trim's bound is one of the daily job's limits (`telemetryBytes`). A full day's totals (40,000 events with 16 probes each, every name its own) take 1.1 s on this PC, of the 20 s a day has.
-      - **Left, in order:**
-        1. The mutants: the list is written (100, every original text found once), not run yet: `mutants-98d2.py` in the relay's run folder.
-        2. The runbook: `docs/runbooks/web.md` gets "Near a plan's limit" (three warnings name that title) and the daily job's new numbers; `docs/architecture.md` §3.2 "Retention".
-        3. `omar-checklist.md` §2 in Lablo-docs: Cloudflare's budget alert (the clicks are in the audit file), and the log line of 98d1's live check.
-        4. The privacy text against what `sweepPairs` does with a file that won't go, then the e2e specs the change touches.
-    - [ ] 98d3. The relay.
+      - **Leg 645:** the 100 mutants run, all killed (one after its test was made to read the table in the day's last moment), the docs (runbook web.md "Near a plan's limit" and the daily job's numbers, architecture.md §3.2 "Retention"), and one look in Vercel's log added to `omar-checklist.md` §2. Cloudflare's budget alert was set already (US$10, 2026-12-09). The privacy text holds as it is: a pairing goes after an hour, a file 24 hours after its upload at the latest.
+    - [ ] 98d3. The relay: what an address may use in a day, a knock's own limit, and the TV's side of a knock. The design is in the audit file ("98d3. The relay", A to E), written in leg 645; nothing is built. It ends with the relay's own deploy (`wrangler deploy` from `apps/relay`) and, for Omar, the edge rules and the plan.
   - [ ] 98e. **Known attacks on the web and admin apps.** The OWASP Top 10 list: injection, XSS, CSRF, SSRF (our servers never fetch a user's URL), broken access control on every endpoint, sessions, headers and CSP, secrets in bundles and logs, dependencies with known holes.
     - [ ] 98e1. The website.
     - [ ] 98e2. The panel, CI and the dependencies.
