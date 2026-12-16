@@ -1,5 +1,6 @@
 import { signal } from '@preact/signals';
 import type { Focus } from '@lablo/ui';
+import type { Mock } from 'vitest';
 import { describe, expect, it, vi } from 'vitest';
 import type { AlertSpec } from '../alerts/alert-host';
 import { ALERT_PRIORITY } from '../alerts/alert-host';
@@ -15,7 +16,7 @@ const flush = async (): Promise<void> => {
 };
 
 function setup(allow = true, file: TipsFile | Error = openTips()) {
-  const budget: TipBudget & { [K in keyof TipBudget]: ReturnType<typeof vi.fn> } = {
+  const budget: TipBudget & { [K in keyof TipBudget]: Mock<TipBudget[K]> } = {
     offer: vi.fn(() => allow),
     claim: vi.fn(),
     painted: vi.fn(),
