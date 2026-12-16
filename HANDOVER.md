@@ -1,22 +1,19 @@
-# Lablo IPTV: relay leg 662 opening prompt (leg 661, 2026-12-16)
+# Lablo IPTV: relay leg 663 opening prompt (leg 662, 2026-12-16)
 Worktree `D:/Claude Code PlayGround/IPTV-relay-20261101-214120`, branch `relay/iptv-20261101-214120`.
 
 ## State
-- **PR #73 (vitest 4) is merged** (`55359793`), the repo is private again, lablo.net's health is all up. **Vercel posted no deploy for that merge** (its check suite stayed `queued`, no commit status after 15 minutes). Production runs `455a073a`'s build; #73 changes nothing that ships.
-- **98d is ticked:** 98d2's last look passed.
-- **98f1 is built, green and pushed to the branch:** `a26a9c83` (code and tests) and `379600fd` (plan), on top of `origin/main`. Checked: lint, typecheck, the unit suite (23,643), `build:tv`. No PR is open.
-- The tree is clean. Lablo-docs is pushed and clean. No migration and no hand-made deploy in this leg.
+- **PR #74 (98f1) is open and armed** at `d5844478` with `--min-checks 20` (19 checks listed, plus `gate` at the end: the right number). The repo is public until the watcher has merged it. Until then push nothing else and keep later work uncommitted.
+- 98f1 is finished apart from its merge and live look: 104 mutants killed, the bench before and after (a 300 MB guide takes no longer), `test:media`, 67 e2e tests, the unit suite (23,651), lint, typecheck, the docs.
+- This handover's commit is local only: it is not in the PR. The tree is clean. Lablo-docs is pushed and clean. No migration.
 
 ## Next, in order
-1. **Look at Vercel first:** `gh api repos/Omarmarei/test-project/commits/55359793/status` (use the full sha) and `.../check-suites`. If it is still `queued`, go on: 98f1's merge deploys both apps. If that merge gets no deploy either, end the leg as needs-you: there is no Vercel login on this PC, so Omar has to look at the project's Deployments page.
-2. **98f1, what is left** (RELAY.md line 1411 on, "Left, in order"):
-   - The mutation list, written before the run: `artifacts/mutate98f1.py` (copy the shape of `artifacts/mutate98e2.py`). The code: `packages/data/src/download-limits.ts`, `gunzip.ts` (`inSteps`), `gunzip-sync.ts`, `sync-run.ts` (`openSlot`, `sealDoc`), `ingest.ts` and `epg-ingest.ts` (grep `limits`), `epg-sources.ts` (`slice`); `packages/core/src/xmltv.ts` (`parseXmlAttributes`, `MAX_ID`, `MAX_TIME`, `MAX_ICON`), `text.ts` (`trimEndOf`), `m3u.ts` (`MAX_PLAYLIST_GUIDES`), `epg-match.ts` (`again`, `MAX_DECLARED`, `MAX_CHANNEL_NAMES`), `epg-guide.ts` (`ownProgramme`), `xtream.ts` (`MAX_CATEGORIES`). Leave out mutants that would loop for ever in `parseXmlAttributes`.
-   - `pnpm bench` on the guide and gzip cases, at `e2db11be` and now: the new reader and the 32 KB steps must not slow a 300 MB guide.
-   - The e2e specs that refresh sources and guides, and `pnpm test:media`.
-   - The docs: architecture.md §1.4 and §1.5, ADR-018 if it names a section's size.
-   - The PR: scan, flip public, create, arm with `--min-checks 20 --private-after --deploy-status --health-url https://lablo.net/v1/health`. A path-filtered run reports skipped jobs too.
-3. **When it is merged:** merge `origin/main`, look at both Vercel deploys and `/v1/health`, change "built, not merged" to "live" for F41 to F44 in the audit file, tick 98f1.
-4. Then 98f2 (`Lablo-docs/security/audit-2026-12.md` lines 139-140, and `map-2026-12/tv.md` doubts 8, 12 and 15), then 98g.
+1. **When "merged" arrives:** `git fetch`, merge `origin/main`, push.
+   - Look at both Vercel deploys for the merge commit (`gh api repos/Omarmarei/test-project/commits/<full sha>/status`) and at `/v1/health`. PR #73's merge never got a deploy: its Vercel check is still `queued`, and production runs `455a073a`'s build. **If #74's merge gets no deploy either, end the leg as needs-you:** there is no Vercel login on this PC, so Omar has to look at the project's Deployments page.
+   - In `Lablo-docs/security/audit-2026-12.md` change "built in 98f1 …, not merged" to "live" for F41 to F44 (lines about 393 to 415).
+   - Tick 98f1 in RELAY.md (line 1411) and add the progress row.
+2. **If "failed" arrives:** read the failed job's log, fix, scan, flip public (its own call), push, arm again and check the sha it prints.
+3. **98f2** (RELAY.md line 1421): `Lablo-docs/security/audit-2026-12.md`, "98f2" (line 139 on). It now names the files and line ranges to read for each point. Start with its points 2 and 3: they can be built without Omar.
+4. Then 98g, the report.
 
 **This file, RELAY.md, commits, PR titles, test names and comments say nothing about what was found:** say what the code now does. Everything else goes into `Lablo-docs/security/audit-2026-12.md`.
 
@@ -32,7 +29,7 @@ Worktree `D:/Claude Code PlayGround/IPTV-relay-20261101-214120`, branch `relay/i
 - **For the native reviewers** (step 46, 84h): 96z's listing copy, the names «مصادر الدليل», "Sources du guide", "Fuentes de la guía", and 98e1's new words on the phone page (`mine.*`, `form.mine`, `sub.sent`).
 - His older items: `git show bf94c12b:HANDOVER.md`.
 
-## The riskiest changes in 98f1 (for the PR's three lines)
+## The riskiest changes in 98f1 (PR #74)
 - A download now ends by itself: 3 minutes of silence, 20 minutes of waiting in all, 512 MB, 1,000,000 items. A very slow line with a very large guide fails where it once finished.
 - A guide's tags are read by new code instead of a pattern (compared with the pattern on random texts and on every character).
 - A playlist's guides past the 20th are no longer read, and a synced section over 8 MB of JSON is neither opened nor sealed.
