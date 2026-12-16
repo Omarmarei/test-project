@@ -1,24 +1,22 @@
-# Lablo IPTV: relay leg 663 opening prompt (leg 662, 2026-12-16)
+# Lablo IPTV: relay leg 664 opening prompt (leg 663, 2026-12-16)
 Worktree `D:/Claude Code PlayGround/IPTV-relay-20261101-214120`, branch `relay/iptv-20261101-214120`.
 
 ## State
-- **PR #74 (98f1) is open and armed** at `d5844478` with `--min-checks 20` (19 checks listed, plus `gate` at the end: the right number). The repo is public until the watcher has merged it. Until then push nothing else and keep later work uncommitted.
-- 98f1 is finished apart from its merge and live look: 104 mutants killed, the bench before and after (a 300 MB guide takes no longer), `test:media`, 67 e2e tests, the unit suite (23,651), lint, typecheck, the docs.
-- This handover's commit is local only: it is not in the PR. The tree is clean. Lablo-docs is pushed and clean. No migration.
+- **98f1 is merged and live** (PR #74, `b90e32ba`): both Vercel deploys good, so production also holds #73's merge; health all up. Ticked.
+- **No PR is open.** The repo is private. The branch is pushed, with `main` merged in. The tree is clean. Lablo-docs is pushed and clean. No migration.
+- **98f2 is half built** (`5e1d4dea`, `2177720e`, `44a1dd62`): lint, typecheck, the unit suite (23,671) and `build:tv` are green. No e2e test, no mutant and no docs for it yet.
 
 ## Next, in order
-1. **When "merged" arrives:** `git fetch`, merge `origin/main`, push.
-   - Look at both Vercel deploys for the merge commit (`gh api repos/Omarmarei/test-project/commits/<full sha>/status`) and at `/v1/health`. PR #73's merge never got a deploy: its Vercel check is still `queued`, and production runs `455a073a`'s build. **If #74's merge gets no deploy either, end the leg as needs-you:** there is no Vercel login on this PC, so Omar has to look at the project's Deployments page.
-   - In `Lablo-docs/security/audit-2026-12.md` change "built in 98f1 …, not merged" to "live" for F41 to F44 (lines about 393 to 415).
-   - Tick 98f1 in RELAY.md (line 1411) and add the progress row.
-2. **If "failed" arrives:** read the failed job's log, fix, scan, flip public (its own call), push, arm again and check the sha it prints.
-3. **98f2** (RELAY.md line 1421): `Lablo-docs/security/audit-2026-12.md`, "98f2" (line 139 on). It now names the files and line ranges to read for each point. Start with its points 2 and 3: they can be built without Omar.
-4. Then 98g, the report.
+1. **98f2, the rest:** `RELAY.md`, the step `98f2` (grep `\[ \] 98f2`), "Left, in order", points 1 to 5. What each is for is in `Lablo-docs/security/audit-2026-12.md`, `### F45` to the end (grep it; about 50 lines).
+   - Point 1 (the source list's reader): `packages/data/src/backup-service.ts`, the private `fetch` (grep `private async fetch(`), after `migrateProfile`; the shapes are `SourceRecord` in `packages/data/src/profile.ts:109-130`. Tests go beside "the family helpers in the backup" in `backup-service-sync.test.ts`. It also asks to look at what a blocklist that can't be read lets through: `packages/data/src/query-service.ts`, grep `cachedBlocklist`.
+   - Point 2: copy `Lablo-docs/security/runs/98f2-sources.spec.ts` into `e2e/` to see point 1 work in the app, then delete it again. Its last case (300,000 favourites) was still loading at 2.5 s and wasn't judged: look at it with a longer wait.
+   - One TV spec by name: `npx playwright test e2e/<file> --project=chromium --no-deps`.
+2. Then 98g, the report.
 
-**This file, RELAY.md, commits, PR titles, test names and comments say nothing about what was found:** say what the code now does. Everything else goes into `Lablo-docs/security/audit-2026-12.md`.
+**This file, RELAY.md, commits, PR titles, test names and comments say nothing about what was found:** say what the code now does. Everything else goes into the audit file.
 
 ## For Omar
-- **Nothing new to decide.**
+- **Nothing new to decide.** Three points for 98g's report are in the audit file (F45's last line, and "Looked at and left (98f2)").
 - **Vercel's firewall steps:** he wants them when all the work is finished. 98g's report starts with them; don't ask before. The same report reminds him of Neon Launch before the beta.
 - **`omar-checklist.md` §2, still waiting:** Cloudflare's rule for the relay; the relay's plan, Free or Workers Paid (a or b); one look in the website's Vercel log; 78x1's question (a TV whose platform gives no ID).
 - **Before the sale opens:** LG's and the website's prices must be in the panel's price book; payments are measured against them.
@@ -26,10 +24,10 @@ Worktree `D:/Claude Code PlayGround/IPTV-relay-20261101-214120`, branch `relay/i
 - **If Samsung refunds a sale by mistake:** make one code on `/batches` and send it to the buyer.
 - **Asked in leg 637, unanswered:** keep the full mutation runs for every step, or only for licence, payment, sync, crypto and data code? His rule of 2026-12-03 (keep full) holds until he answers.
 - **For his lawyer** (`omar-checklist.md` §3): the consent texts, four questions, and whether the privacy text should mention the relay's count of an address's use. A TV release is refused until they are answered.
-- **For the native reviewers** (step 46, 84h): 96z's listing copy, the names «مصادر الدليل», "Sources du guide", "Fuentes de la guía", and 98e1's new words on the phone page (`mine.*`, `form.mine`, `sub.sent`).
+- **For the native reviewers** (step 46, 84h): 96z's listing copy, the names «مصادر الدليل», "Sources du guide", "Fuentes de la guía", 98e1's words on the phone page (`mine.*`, `form.mine`, `sub.sent`), and 98f2's (`restore.own`, `backup.codeBody`, `remote.typeOn`, `remote.typePassword`).
 - His older items: `git show bf94c12b:HANDOVER.md`.
 
-## The riskiest changes in 98f1 (PR #74)
-- A download now ends by itself: 3 minutes of silence, 20 minutes of waiting in all, 512 MB, 1,000,000 items. A very slow line with a very large guide fails where it once finished.
-- A guide's tags are read by new code instead of a pattern (compared with the pattern on random texts and on every character).
-- A playlist's guides past the 20th are no longer read, and a synced section over 8 MB of JSON is neither opened nor sealed.
+## The riskiest changes in 98f2 so far
+- A restore by a backup code no longer brings the family helpers: their owner links each phone again.
+- Wrong PINs count across a start: a TV closed during the minute's wait still waits when it opens.
+- The query worker is at 148.9 KB of its 150.
