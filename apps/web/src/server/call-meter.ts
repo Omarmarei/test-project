@@ -6,13 +6,13 @@
  *
  * - **The count:** each instance counts in memory and adds `METER_STEP` at a time to a shared count
  *   (one entry in the shared limiter, the mail meter's way). An instance that ends loses what it had
- *   not added, so quiet days count low; a busy one, which is what matters here, doesn't.
+ *   not added, so quiet days count low; a busy one, which is what matters here, doesn't. The count
+ *   stops at the last warning, so its entry has a bound however many calls come.
  * - **The warnings,** each pushed once (warn-once.ts): a UTC day's calls at each of `CALLS_A_DAY_WARN`
  *   (an even share of the month is 33,000 a day), a month's commands at each of `COMMANDS_WARN_PERCENT`.
  * - **Never in a call's way:** nothing here throws, and a call in `METER_STEP` waits for the count.
  */
 import { errorKind } from './health';
-import { COUNT_CEILING } from './mail-meter';
 import type { AlertPush } from './ntfy-alert';
 import type { RateLimiter } from './rate-limit';
 import { WarnOnce } from './warn-once';
@@ -66,7 +66,7 @@ export class CallMeter {
     if (this.#calls < METER_STEP) return;
     this.#calls = 0;
     const day = new Date(this.#deps.now()).toISOString().slice(0, 10);
-    const calls = await this.#add(`calls:${day}`, DAY_WINDOW_MS);
+    const calls = await this.#add(`calls:${day}`, DAY_WINDOW_MS, CALLS_A_DAY_WARN[CALLS_A_DAY_WARN.length - 1]!);
     const passed = CALLS_A_DAY_WARN.filter((at) => calls >= at).pop();
     if (passed !== undefined) await this.#warnings.warn(`day-${passed}:${day}`, DAY_WINDOW_MS, callWarning.day(calls));
   }
@@ -77,16 +77,17 @@ export class CallMeter {
     if (this.#asks < METER_STEP) return;
     this.#asks = 0;
     const month = new Date(this.#deps.now()).toISOString().slice(0, 7);
-    const commands = (await this.#add(`asks:${month}`, MONTH_WINDOW_MS)) * COMMANDS_AN_ASK;
+    const commands = (await this.#add(`asks:${month}`, MONTH_WINDOW_MS, COMMANDS_A_MONTH / COMMANDS_AN_ASK)) * COMMANDS_AN_ASK;
     const passed = COMMANDS_WARN_PERCENT.filter((percent) => commands * 100 >= COMMANDS_A_MONTH * percent).pop();
     if (passed !== undefined) await this.#warnings.warn(`commands-${passed}:${month}`, MONTH_WINDOW_MS, callWarning.commands(passed));
   }
 
-  /** Adds `METER_STEP` under `key`: the shared count with it, or 0 when the limiter fails. */
-  async #add(key: string, windowMs: number): Promise<number> {
+  /** Adds `METER_STEP` under `key`: the shared count with it, which stops at `most` (rounded up to a step), or 0 when the limiter fails. */
+  async #add(key: string, windowMs: number, most: number): Promise<number> {
+    const limit = Math.ceil(most / METER_STEP);
     try {
-      const decision = await this.#deps.limiter.limit(key, { limit: COUNT_CEILING, windowMs, counted: 'shared' });
-      return decision.ok ? (COUNT_CEILING - decision.remaining) * METER_STEP : 0;
+      const decision = await this.#deps.limiter.limit(key, { limit, windowMs, counted: 'shared' });
+      return (decision.ok ? limit - decision.remaining : limit) * METER_STEP;
     } catch (error) {
       console.warn(`calls: the count failed (${errorKind(error)})`);
       return 0;

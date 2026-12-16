@@ -1,10 +1,10 @@
 import { randomBytes } from 'node:crypto';
 import pg from 'pg';
-import { afterAll, beforeAll, beforeEach, describe, expect, inject, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, inject, it, vi } from 'vitest';
 import type { PrismaClient } from '../src/generated/prisma/client';
 import { DAILY_JOB, DAILY_LIMITS, dailyJob } from '../src/server/daily';
 import { addDays, cairoDayStart } from '../src/server/cairo-day';
-import { aggregateDays, crashSignature, DAILY_METRICS, LIVE_METRICS, liveRows, STATS_BACK_DAYS, statsDays } from '../src/server/daily-stats';
+import { aggregateDays, crashSignature, DAILY_METRICS, LIVE_METRICS, liveRows, STAT_KEYS_MAX, STATS_BACK_DAYS, statsDays } from '../src/server/daily-stats';
 import { createDb } from '../src/server/db';
 import { jobStarted } from '../src/server/job-run';
 import { bundledConfig } from '../src/server/live-config';
@@ -203,7 +203,22 @@ beforeEach(async () => {
   await raw.query(`DELETE FROM "Trial" WHERE "firstSeen" >= '2030-12-01'`);
 });
 
+afterEach(() => vi.restoreAllMocks());
+
 const never = (): boolean => false;
+
+/** The client with one day's `metric` failing, as a database out of time would fail it. */
+function failingAt(day: string, metric: string): PrismaClient {
+  type Work = (tx: unknown) => Promise<unknown>;
+  const over = (target: object, name: string, value: unknown): object => new Proxy(target, { get: (of, key) => (key === name ? value : (Reflect.get(of, key) as unknown)) });
+  const transaction = (work: Work, options?: object): Promise<unknown> =>
+    client.$transaction((tx) => {
+      const write = (strings: TemplateStringsArray, ...values: unknown[]): Promise<number> =>
+        values[0] === day && values[1] === metric ? Promise.reject(Object.assign(new Error('out of time'), { code: 'P2028' })) : tx.$executeRaw(strings, ...values);
+      return work(over(tx, '$executeRaw', write));
+    }, options);
+  return over(client, '$transaction', transaction) as PrismaClient;
+}
 
 describe('a day’s totals (RELAY step 94f2)', () => {
   it('lists the metrics the CHECK allows, and refuses another', async () => {
@@ -374,6 +389,59 @@ describe('a day’s totals (RELAY step 94f2)', () => {
     expect(keys.length).toBeGreaterThan(20);
     const found = keys.filter((key) => ids.some((id) => key.includes(id)) || /192\.0\.2\.|https?:|@/.test(key));
     expect(found).toStrictEqual([]);
+  });
+
+  it('keeps a metric’s 200 largest counts a day where a TV’s own words make the key', async () => {
+    expect(STAT_KEYS_MAX).toBe(200);
+    const name = (i: number): string => `p${String(i).padStart(3, '0')}`;
+    const probes = (from: number, to: number): Record<string, boolean> => Object.fromEntries(Array.from({ length: to - from }, (_, i) => [name(from + i), true]));
+    const at = '2031-01-19T10:00:00Z';
+    await event('a', 'webos', '1.1.0', 'capability', { chromium: 68, probes: probes(0, 250) }, at);
+    await event('b', 'webos', '1.1.0', 'capability', { chromium: 68, probes: probes(240, 250) }, at);
+    for (let i = 0; i < 205; i++) {
+      await event(`i${i}`, 'tizen', `2.0.${i}`, 'crash', { where: 'main', stack: 'Error: one' }, at);
+      await trial('tizen', '2031-01-01T00:00:00Z', { lastCheckAt: new Date(NOW - DAY).toISOString(), version: `2.0.${i}` });
+    }
+    // The versions from 2.0.200 on twice, so they are among the largest.
+    for (let i = 200; i < 205; i++) {
+      await event(`j${i}`, 'tizen', `2.0.${i}`, 'crash', { where: 'main', stack: 'Error: one' }, at);
+      await trial('tizen', '2031-01-01T00:00:00Z', { lastCheckAt: new Date(NOW - DAY).toISOString(), version: `2.0.${i}` });
+    }
+    await aggregateDays(client, NOW, never);
+    const capability = await of('2031-01-19', 'capability');
+    expect(Object.keys(capability)).toHaveLength(200);
+    // Those of two TVs first, then by name.
+    for (const key of ['chromium=68', `${name(240)}=true`, `${name(249)}=true`]) expect(capability[key], key).toStrictEqual([2, null]);
+    expect([capability[`${name(0)}=true`], capability[`${name(188)}=true`], capability[`${name(189)}=true`], capability[`${name(239)}=true`]]).toStrictEqual([[1, null], [1, null], undefined, undefined]);
+    const signature = crashSignature('Error: one');
+    for (const [day, metric, keyOf] of [
+      ['2031-01-19', 'telemetry.tvs', (i: number) => `tizen|2.0.${i}`],
+      ['2031-01-19', 'crash', (i: number) => `2.0.${i}|main|${signature}`],
+      ['2031-01-20', 'tvs.active', (i: number) => `tizen|2.0.${i}`],
+    ] as const) {
+      const kept = await of(day, metric);
+      expect(Object.keys(kept), metric).toHaveLength(200);
+      for (let i = 200; i < 205; i++) expect(kept[keyOf(i)], `${metric} ${i}`).toStrictEqual([2, null]);
+    }
+    // The day's marker counts the rows kept.
+    expect((await of('2031-01-19', 'day.done'))['']![0]).toBe((await rows(`WHERE "day" = '2031-01-19' AND "metric" <> 'day.done'`)).length);
+  });
+
+  it('keeps a day’s sales when its telemetry fails, counts the day as failed, and writes it in a later run', async () => {
+    await seedDays();
+    const errors = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    expect(await aggregateDays(failingAt('2031-01-19', 'stall'), NOW, never)).toStrictEqual({ days: STATS_BACK_DAYS - 1, failed: 1, left: 0, snapshots: true });
+    expect(errors.mock.calls).toStrictEqual([["daily: a day's telemetry totals failed (P2028)"]]);
+    expect(await of('2031-01-19', 'trials')).toStrictEqual({ 'webos|SA': [1, null], 'tizen|AE': [1, null] });
+    expect(Object.keys(await of('2031-01-19', 'sales')).length).toBeGreaterThan(2);
+    // Nothing of its telemetry, and no marker; the other days are done.
+    for (const metric of ['telemetry.tvs', 'funnel', 'stall', 'day.done']) expect(await of('2031-01-19', metric), metric).toStrictEqual({});
+    expect(await of('2031-01-18', 'funnel')).toStrictEqual({ first_play: [1, null] });
+    expect((await rows(`WHERE "metric" = 'day.done'`)).map((row) => row.day)).toStrictEqual(['2031-01-13', '2031-01-14', '2031-01-15', '2031-01-16', '2031-01-17', '2031-01-18']);
+    // Four days on it is no fresh day any more: its missing marker brings it back.
+    expect(await aggregateDays(client, NOW + 4 * DAY, never)).toMatchObject({ failed: 0, left: 0 });
+    expect(await of('2031-01-19', 'stall')).toStrictEqual({ recovered: [2, null], lost: [1, null] });
+    expect(Object.keys(await of('2031-01-19', 'day.done'))).toHaveLength(1);
   });
 
   it('stops between days once its deadline passes, and counts the days left for the next run', async () => {

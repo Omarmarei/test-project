@@ -4,7 +4,8 @@
  */
 import { describe, expect, it } from 'vitest';
 import type { Digest } from '../src/server/daily-pushes';
-import { digestText, flagHash, lastWeek, pushStateOf, watchText } from '../src/server/daily-pushes';
+import { digestText, flagHash, lastWeek, pushStateOf, storedText, watchText } from '../src/server/daily-pushes';
+import { BLOBS_CAP, DATABASE_CAP, storedLevel } from '../src/server/stored';
 
 describe('the state', () => {
   it('keeps a flag as 16 hex characters of its kind and subject, never the subject', () => {
@@ -19,6 +20,8 @@ describe('the state', () => {
   it('reads a stored state, dropping what is not a hash or a day; anything else is an empty state', () => {
     const hash = flagHash('removals', 'x');
     expect(pushStateOf({ watch: [hash, 'not-a-hash', 7], digest: '2031-03-02' })).toStrictEqual({ watch: [hash], digest: '2031-03-02', stored: { database: 0, blobs: 0 } });
+    expect(pushStateOf({ stored: { database: 80, blobs: 50 } }).stored).toStrictEqual({ database: 80, blobs: 50 });
+    expect(pushStateOf({ stored: { database: '80', blobs: null } }).stored).toStrictEqual({ database: 0, blobs: 0 });
     expect(pushStateOf({ watch: 'x', digest: '2031-3-2' })).toStrictEqual({ watch: [], digest: null, stored: { database: 0, blobs: 0 } });
     for (const value of [null, undefined, [], 'state', 3]) expect(pushStateOf(value)).toStrictEqual({ watch: [], digest: null, stored: { database: 0, blobs: 0 } });
   });
@@ -73,6 +76,26 @@ describe('the words', () => {
     expect(lines[6]).toBe('Config: not known');
     expect(digestText({ ...DIGEST, configDaysLeft: 0 }).split('\n')[6]).toBe('Config: 0 days left');
     expect(digestText({ ...DIGEST, configDaysLeft: -3 }).split('\n')[6]).toBe('Config: expired 3 days ago');
+  });
+});
+
+describe('what is stored', () => {
+  it('is at a share from its very byte on: 50% and 80% of the plan', () => {
+    expect([DATABASE_CAP, BLOBS_CAP]).toStrictEqual([1e9, 1e10]);
+    expect([0, 499_999_999, 500_000_000, 799_999_999, 800_000_000, 2_000_000_000].map((bytes) => storedLevel(bytes, DATABASE_CAP))).toStrictEqual([0, 0, 50, 50, 80, 80]);
+  });
+
+  it('is said for each that passed a share it wasn’t at before, and not when it fell or stayed', () => {
+    const none = { database: 0, blobs: 0 };
+    const head = 'Lablo storage (runbook web.md, "Near a plan\'s limit"):';
+    const database = 'the database (telemetry 301 MB): 512 MB, over 50% of the plan\'s 1.0 GB';
+    const blobs = 'the backups and sync: 8.2 GB, over 80% of the plan\'s 10.0 GB';
+    const full = { database: 512_300_000, telemetry: 300_700_000, blobs: 8_200_000_000 };
+    expect(storedText(full, none)).toBe([head, database, blobs].join('\n'));
+    expect(storedText(full, { database: 50, blobs: 50 })).toBe([head, blobs].join('\n'));
+    expect(storedText(full, { database: 0, blobs: 80 })).toBe([head, database].join('\n'));
+    expect(storedText(full, { database: 80, blobs: 80 })).toBeNull();
+    expect(storedText({ database: 10_000_000, telemetry: 0, blobs: 0 }, none)).toBeNull();
   });
 });
 

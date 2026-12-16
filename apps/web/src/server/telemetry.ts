@@ -141,7 +141,7 @@ export async function postTelemetry(deps: TelemetryDeps, request: Request): Prom
     const receivedAt = new Date(now);
     const data = events.map((event) => ({ installId, kind: event.kind, platform, appVersion, data: eventData(event), at: new Date(event.at), receivedAt }));
     await deps.db().telemetryEvent.createMany({ data });
-    deps.room.add(caller, { rows: data.length, bytes: data.reduce((bytes, row) => bytes + JSON.stringify(row.data).length, 0) });
+    deps.room.add(caller, { rows: data.length, bytes: data.reduce((bytes, row) => bytes + Buffer.byteLength(JSON.stringify(row.data)), 0) });
   }
   return json({ state: 'stored', stored: events.length, dropped }, 200, TV_CORS);
 }

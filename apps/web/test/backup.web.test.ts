@@ -378,6 +378,19 @@ describe('the sweep', () => {
     expect(await sweepBackups(deps(), clock)).toBe(0);
   });
 
+  it('never refuses the put it runs in: the store’s failure is one log line', async () => {
+    const old = newTv();
+    await put(old);
+    clock = T0 + BACKUP_TTL_MS;
+    vi.spyOn(blobs, 'delete').mockRejectedValue(new TypeError('https://files.example/secret'));
+    const errors = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const tv = newTv();
+    expect((await put(tv)).status).toBe(200);
+    expect(errors.mock.calls).toStrictEqual([['backup: the sweep failed (TypeError)']]);
+    expect(await row(tv.lookupId)).toBeDefined();
+    expect(await row(old.lookupId)).toBeDefined();
+  });
+
   it('keeps the row of a backup whose blob would not go, and one updated while it ran', async () => {
     const stuck = newTv();
     const busy = newTv();
@@ -428,6 +441,28 @@ describe('the rate limits', () => {
     // The window passes.
     clock = T0 + 600_001;
     expect((await put(tv)).status).toBe(200);
+  });
+
+  it('refuse the 101st new backup from one address in a day; one that is there already goes ahead', async () => {
+    const ip = '198.51.100.7';
+    const tvs: BackupKeys[] = [];
+    for (let i = 0; i < 100; i++) {
+      // The write limit is 30 in 10 minutes.
+      clock = T0 + Math.floor(i / 25) * 600_001;
+      const tv = newTv();
+      tvs.push(tv);
+      expect((await put(tv, sealed(tv), { ip })).status, `put ${i}`).toBe(200);
+    }
+    clock = T0 + 3_600_000;
+    const late = newTv();
+    expect(await put(late, sealed(late), { ip })).toStrictEqual({ status: 429, body: { error: 'rate_limited' }, ...TV_ANSWER, type: 'application/json', retryAfter: String(23 * 3600) });
+    expect(await row(late.lookupId)).toBeUndefined();
+    expect(blobs.keys()).toHaveLength(100);
+    expect((await put(tvs[0]!, sealed(tvs[0]!), { ip })).status).toBe(200);
+    expect((await put(late, sealed(late), { ip: '198.51.100.8' })).status).toBe(200);
+    clock = T0 + DAY;
+    const next = newTv();
+    expect((await put(next, sealed(next), { ip })).status).toBe(200);
   });
 
   it('count a refused request before anything else is looked at', async () => {

@@ -70,7 +70,7 @@ import type { SamsungCheckout } from './stores/samsung-dpi';
 import { samsungCheckout } from './stores/samsung-dpi';
 import { sweepSubscribers } from './subscribe';
 import { sweepSync } from './sync';
-import { sweepTelemetry, trimTelemetry } from './telemetry';
+import { sweepTelemetry, TELEMETRY_KEEP_BYTES, trimTelemetry } from './telemetry';
 import { sweepBackups } from './backup';
 import type { BlobStore } from './blob-store';
 import { sweepPairs } from './pair';
@@ -101,11 +101,13 @@ export interface DailyLimits {
   readonly blobs: number;
   /** The old pairings one run deletes at most, with their files (step 98d2). */
   readonly pairs: number;
+  /** The bytes the telemetry table may hold after the run (step 98d2). */
+  readonly telemetryBytes: number;
   /** The Samsung licences whose invoices one run reads again at most (step 94f6c). */
   readonly samsung: number;
 }
 
-export const DAILY_LIMITS: DailyLimits = { mails: 200, budgetMs: 40_000, sweep: 1000, statsMs: 50_000, blobs: 50, pairs: 200, samsung: 200 };
+export const DAILY_LIMITS: DailyLimits = { mails: 200, budgetMs: 40_000, sweep: 1000, statsMs: 50_000, blobs: 50, pairs: 200, telemetryBytes: TELEMETRY_KEEP_BYTES, samsung: 200 };
 
 /** The daily job's name in `JobRun` (job-run.ts). */
 export { DAILY_JOB };
@@ -280,7 +282,7 @@ async function dailyTasks(deps: DailyDeps, client: PrismaClient, start: number, 
   const unpaidOrders = await sweepUnpaidOrders(client, start, limits.sweep);
   const subscribers = await sweepSubscribers(deps, start, limits.sweep);
   const telemetry = await sweepTelemetry(deps, start, limits.sweep);
-  const telemetryTrimmed = await trimTelemetry(deps);
+  const telemetryTrimmed = await trimTelemetry(deps, limits.telemetryBytes);
   const diag = await sweepDiag(deps, start, limits.sweep);
   const remoteCodes = await sweepRemoteCodes({ db: client }, start);
   const tvCountries = await sweepTvCountries(client, start, limits.sweep);

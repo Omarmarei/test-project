@@ -669,6 +669,15 @@ describe('the sweep', () => {
     expect(Object.keys(await rows(other.home))).toHaveLength(1);
   });
 
+  it('never refuses the push it runs in: the store’s failure is one log line', async () => {
+    await slotAt(T0);
+    vi.spyOn(blobs, 'delete').mockRejectedValue(new TypeError('https://files.example/secret'));
+    const errors = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const other = await slotAt(T0 + 200 * DAY);
+    expect(errors.mock.calls).toStrictEqual([['sync: the sweep failed (TypeError)']]);
+    expect(Object.keys(await rows(other.home))).toHaveLength(1);
+  });
+
   it('keeps a household that pushed while the sweep waited on its lock', async () => {
     const { home } = await slotAt(T0);
     const slot = slotOf(home, 'fav');

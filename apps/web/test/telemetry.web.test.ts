@@ -10,7 +10,24 @@ import { createDb } from '../src/server/db';
 import { MemoryRateLimiter, rateKey } from '../src/server/rate-limit';
 import { resetServices, services } from '../src/server/services';
 import type { TelemetryDeps } from '../src/server/telemetry';
-import { eventData, postTelemetry, sweepTelemetry, TELEMETRY_LIMIT, TELEMETRY_SWEEP_MAX, TELEMETRY_TTL_MS, telemetryRoom, telemetryRoute } from '../src/server/telemetry';
+import {
+  eventData,
+  postTelemetry,
+  PROBES_MAX,
+  sweepTelemetry,
+  TELEMETRY_DAY_ALL,
+  TELEMETRY_DAY_CALLER,
+  TELEMETRY_KEEP_BYTES,
+  TELEMETRY_LIMIT,
+  TELEMETRY_ROW_BYTES,
+  TELEMETRY_SWEEP_MAX,
+  TELEMETRY_TRIM_MAX,
+  TELEMETRY_TTL_MS,
+  telemetryHeld,
+  telemetryRoom,
+  telemetryRoute,
+  trimTelemetry,
+} from '../src/server/telemetry';
 
 /**
  * The telemetry API against a real Postgres (RELAY step 33a): a batch kept one row per event, the
@@ -79,6 +96,17 @@ async function rows(): Promise<Record<string, unknown>[]> {
 }
 
 const TV_ANSWER = { cors: '*', cache: 'no-store', retryAfter: null };
+/** The answer past a day's bound at T0 (09:00 UTC): until the next UTC day. */
+const DAY_FULL = { status: 429, body: { error: 'rate_limited' }, cors: '*', cache: 'no-store', retryAfter: String(15 * 3600) };
+
+/** `count` made-up events received at `at` (ms). */
+async function seed(count: number, at: number, stack = 'x'): Promise<void> {
+  await raw.query(
+    `INSERT INTO "TelemetryEvent" ("installId", "kind", "platform", "appVersion", "data", "at", "receivedAt")
+     SELECT 'seed', 'crash', 'webos', '1.2.3', jsonb_build_object('where', 'main', 'stack', $3::text), $2::timestamp(3), $2::timestamp(3) FROM generate_series(1, $1::int)`,
+    [count, new Date(at).toISOString(), stack],
+  );
+}
 
 beforeAll(async () => {
   client = createDb(url);
@@ -241,6 +269,63 @@ describe('POST /v1/telemetry', () => {
     ]);
   });
 
+  it('keeps 5,000 events or 2 MB of one caller a UTC day, then answers 429 until the next one, reading no body', async () => {
+    expect(TELEMETRY_DAY_CALLER).toStrictEqual({ rows: 5_000, bytes: 2_000_000 });
+    const keyOf = (ip: string): string => rateKey('telemetry', ip, 'r'.repeat(32));
+    room.add(keyOf('198.51.100.7'), { rows: 4_998, bytes: 0 });
+    expect((await post(batch([APP_START]), { ip: '198.51.100.7' })).status).toBe(200);
+    expect((await post(batch([PLAY]), { ip: '198.51.100.7' })).status).toBe(200);
+    const refused = request(batch([APP_START]), { ip: '198.51.100.7' });
+    expect(await answer(postTelemetry(deps(), refused))).toStrictEqual(DAY_FULL);
+    expect(refused.bodyUsed).toBe(false);
+    expect(await client.telemetryEvent.count()).toBe(2);
+    // By its bytes: what the events' fields take as JSON in UTF-8, not their characters.
+    const arabic = { ...CRASH, stack: '\u0639'.repeat(100) };
+    const bytes = new TextEncoder().encode(JSON.stringify(eventData(arabic as never))).length;
+    expect(bytes).toBeGreaterThan(200);
+    room.add(keyOf('198.51.100.8'), { rows: 0, bytes: 2_000_000 - bytes });
+    expect((await post(batch([arabic]), { ip: '198.51.100.8' })).status).toBe(200);
+    expect(await post(batch([arabic]), { ip: '198.51.100.8' })).toStrictEqual(DAY_FULL);
+    // Another caller goes ahead, and the same one on the next UTC day.
+    expect((await post(batch([APP_START]), { ip: '198.51.100.9' })).status).toBe(200);
+    clock = Date.UTC(2026, 10, 20);
+    expect((await post(batch([APP_START]), { ip: '198.51.100.7' })).status).toBe(200);
+  });
+
+  it('keeps 40,000 events or 20 MB of all callers a UTC day, by the table’s own count', async () => {
+    expect(TELEMETRY_DAY_ALL).toStrictEqual({ rows: 40_000, bytes: 20_000_000 });
+    // Yesterday's don't count, however many.
+    await seed(40_000, Date.UTC(2026, 10, 18, 23, 59, 59, 999));
+    await seed(39_999, Date.UTC(2026, 10, 19));
+    expect((await post(batch([APP_START]), { ip: '198.51.100.7' })).status).toBe(200);
+    expect(await post(batch([APP_START]), { ip: '198.51.100.8' })).toStrictEqual(DAY_FULL);
+    expect(await client.telemetryEvent.count()).toBe(80_000);
+    clock = Date.UTC(2026, 10, 20);
+    expect((await post(batch([APP_START]), { ip: '198.51.100.8' })).status).toBe(200);
+  });
+
+  it('counts the table’s events since a moment, and the bytes of their fields', async () => {
+    expect(await telemetryHeld(client, new Date(T0))).toStrictEqual({ rows: 0, bytes: 0 });
+    await seed(1, T0 - 1, 'y'.repeat(500));
+    await seed(3, T0, 'z'.repeat(1000));
+    const held = await telemetryHeld(client, new Date(T0));
+    expect(held.rows).toBe(3);
+    expect(held.bytes).toBeGreaterThan(3 * 1000);
+    expect(held.bytes).toBeLessThan(3 * 1100);
+  });
+
+  it('keeps the first 16 probes of a `capability`', async () => {
+    expect(PROBES_MAX).toBe(16);
+    const probes = Object.fromEntries(Array.from({ length: 40 }, (_, i) => [`probe${i}`, i % 2 === 0]));
+    const capability = { kind: 'capability', at: T0, model: 'OLED-T', firmware: '1.0', chromium: 68, probes };
+    expect((await post(batch([capability]))).body).toStrictEqual({ state: 'stored', stored: 1, dropped: 0 });
+    const [row] = await rows();
+    expect(row!.data).toMatchObject({ model: 'OLED-T', firmware: '1.0', chromium: 68 });
+    const kept = (row!.data as { probes: Record<string, boolean> }).probes;
+    expect(Object.keys(kept).sort()).toStrictEqual(Array.from({ length: 16 }, (_, i) => `probe${i}`).sort());
+    expect([kept.probe0, kept.probe15]).toStrictEqual([true, false]);
+  });
+
   it('keeps no address, URL, host or login in any row', async () => {
     const funnel = { ...FUNNEL, url: 'http://marker-user:marker-pass@panel.example.com:8080/get.php', host: 'panel.example.com', ip: '192.168.1.8' };
     await post(batch([APP_START, PLAY, CRASH, { ...APP_START, host: 'panel.example.com' }, funnel]), { ip: '203.0.113.77' });
@@ -250,6 +335,58 @@ describe('POST /v1/telemetry', () => {
     for (const needle of ['203.0.113.77', '192.168.1.8', 'panel.example', 'marker-user', 'marker-pass', 'http://', 'palm/applications']) {
       expect([needle, text.includes(needle)]).toStrictEqual([needle, false]);
     }
+  });
+});
+
+describe('the trim', () => {
+  const HOUR = 3_600_000;
+
+  /** The bytes the trim counts for the hours from `from` on (by hour as it does: a row's size differs by a few bytes in another shape of query). */
+  async function heldFrom(from: number): Promise<number> {
+    const got = await raw.query<{ bytes: string }>(
+      `SELECT sum(h.bytes)::bigint AS bytes FROM (
+         SELECT date_trunc('hour', e."receivedAt") AS hour, sum(pg_column_size(e.*) + $2::int) AS bytes FROM "TelemetryEvent" AS e GROUP BY 1
+       ) AS h WHERE h.hour >= $1::timestamp(3)`,
+      [new Date(from).toISOString(), TELEMETRY_ROW_BYTES],
+    );
+    return Number(got.rows[0]!.bytes);
+  }
+  const left = async (): Promise<[number, number][]> => {
+    const got = await client.telemetryEvent.groupBy({ by: ['receivedAt'], _count: true, orderBy: { receivedAt: 'asc' } });
+    return got.map((each) => [each.receivedAt.getTime() - T0, each._count]);
+  };
+
+  it('takes nothing while the newest events fit, however many there are', async () => {
+    expect([TELEMETRY_KEEP_BYTES, TELEMETRY_TRIM_MAX]).toStrictEqual([300_000_000, 50_000]);
+    await seed(50, T0);
+    await seed(50, T0 + HOUR);
+    expect(await trimTelemetry(deps())).toBe(0);
+    // The size on disk is over it, what the rows hold is not.
+    expect(await trimTelemetry(deps(), await heldFrom(T0))).toBe(0);
+    expect(await client.telemetryEvent.count()).toBe(100);
+  });
+
+  it('takes the oldest whole hours, until the rest fit', async () => {
+    await seed(10, T0);
+    await seed(10, T0 + HOUR - 1);
+    await seed(20, T0 + HOUR);
+    await seed(20, T0 + 2 * HOUR);
+    // Room for the two newest hours exactly: the oldest goes, both of its moments.
+    expect(await trimTelemetry(deps(), await heldFrom(T0 + HOUR))).toBe(20);
+    expect(await left()).toStrictEqual([[HOUR, 20], [2 * HOUR, 20]]);
+    // A byte less than both need: the older of them goes whole.
+    expect(await trimTelemetry(deps(), (await heldFrom(T0 + HOUR)) - 1)).toBe(20);
+    expect(await left()).toStrictEqual([[2 * HOUR, 20]]);
+  });
+
+  it('takes at most so many a run, the oldest first', async () => {
+    await seed(10, T0);
+    await seed(10, T0 + 1);
+    await seed(10, T0 + HOUR);
+    expect(await trimTelemetry(deps(), await heldFrom(T0 + HOUR), 13)).toBe(13);
+    expect(await left()).toStrictEqual([[1, 7], [HOUR, 10]]);
+    expect(await trimTelemetry(deps(), await heldFrom(T0 + HOUR), 13)).toBe(7);
+    expect(await left()).toStrictEqual([[HOUR, 10]]);
   });
 });
 
