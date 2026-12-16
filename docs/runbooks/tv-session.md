@@ -43,7 +43,7 @@ If something is refused: `tools/build/src/content-policy.ts` gets the missing pl
 | 78j | The phone remote: a press moves the focus in under 300 ms; typing into a TV field. |
 | 81h | The viewer picker, switching, and a viewer's own favourites. |
 
-**3. The LG's leftovers:** 69g (a movie's pause, "Resume now", the cards in Arabic). Then the licence pages on either TV (`Lablo-docs/omar-checklist.md` §6): the chip, the Buy screen and its QR, a reinstall that keeps the licence.
+**3. The LG's leftovers** (its half of 69g is done: leg 219). The store country, never asked because the LG was unreachable (94c1, 94c4): the luna call is in [results.md](../spikes/results.md), "The LG's store country". If it answers, `packages/platform-webos` gets `storeCountry`, as Tizen has it. Then the licence pages on either TV (`Lablo-docs/omar-checklist.md` §6): the chip, the Buy screen and its QR, a reinstall that keeps the licence.
 
 **4. Both TVs on at once: 80i.** Link them with a Lablo code, edit on each, and see the edit on the other. Both reach lablo.net by themselves now, so leg 390's port forwards are not needed. Both TVs need internet, and the PC needs to reach both.
 
