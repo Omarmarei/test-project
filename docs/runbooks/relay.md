@@ -41,10 +41,10 @@ A text frame closes the socket with 1003. A binary frame of 40 bytes to 64 KiB r
 | Route | Answer |
 |---|---|
 | `GET /v1/health` | 200 `{ok: true}` |
-| `POST /v1/rooms` | 201 `{room, exp}`; 429 (`Retry-After: 60`) over 10 a minute from an address, or at its 50 live rooms (step 78y3); 500 without the address key |
+| `POST /v1/rooms` | 201 `{room, exp}`; 429 (`Retry-After: 60`) over 10 a minute from an address, at its 50 live rooms (step 78y3) or past its day's use (step 98d3); 500 without the address key |
 | `GET /v1/rooms/<room>/<tv\|phone>?key=<seat key>` with `Upgrade: websocket` | 101. A refusal is a close code (ADR-017's table). Without the upgrade the answer is 426. |
 | `GET /v1/doors/<door>?key=<door key>` with `Upgrade: websocket` (step 79b1) | 101: a TV with family helpers sits at its door. 4400 when the name isn't the key's (crypto's `relayDoorName`), 4429 over the join limit, 4001 to the socket a new one replaces, 1003 to a socket that sends anything but the ping. Without the upgrade 426. |
-| `POST /v1/doors/<door>/knock` with the text body `{"room": <id>}` (step 79b1) | 202 when the TV's socket got the room; 404 with no TV at the door; 429 (`Retry-After: 60`) over the knocker's join limit or the door's own bucket; 400 for a body over 256 bytes, not UTF-8 or not a room. |
+| `POST /v1/doors/<door>/knock` with the text body `{"room": <id>}` (step 79b1) | 202 when the TV's socket got the room; 404 with no TV at the door; 429 (`Retry-After: 60`) over the knocker's join limit, its own bucket at that door (step 98d3) or the door's; 400 for a body over 256 bytes, not UTF-8 or not a room; 500 without the address key. |
 | anything else | 404 |
 
 Every HTTP answer has `Cache-Control: no-store` and `Access-Control-Allow-Origin: *` (no cookies, no credentials).
@@ -56,7 +56,18 @@ Every HTTP answer has `Cache-Control: no-store` and `Access-Control-Allow-Origin
 - **Per socket:** 100 frames, then 20 a second; 1 MiB, then 256 KiB a second (`apps/relay/src/limits.ts`).
 - **Per address:** 10 opens and 60 connections a minute. They are in `apps/relay/wrangler.json`'s `ratelimits`, with namespace ids `7701` and `7702`. Those ids must be unique in the Cloudflare account; step 34 checks them. An IPv6 address counts by its /64, and an IPv4-mapped one as its IPv4 address (`apps/relay/src/address.ts`, step 77e).
 - **Live rooms per address:** 50 at once (`ROOMS_PER_ADDRESS` in `apps/relay/src/limits.ts`, step 78y3), counted by the address's own Durable Object (`Address`, `src/cap.ts`). An open at the cap gets the open limit's answer: 429, `Retry-After: 60`. A room counts until it ends (its 12 h, or 10 min after its last socket left), then gives its place back.
-- **Doors (step 79b1):** one TV socket per door; a knock counts against the knocker's 60 connections a minute, and each door passes at most 10 knocks at once, then one every 5 s (`DOOR_KNOCKS` in `apps/relay/src/limits.ts`, in the door's memory). A door stores nothing and sets no alarm, so it isn't in the cap of live rooms: the helper's own room counts at the helper's address.
+- **Use per address** (step 98d3): 20,000 units a UTC day (`USE_PER_DAY` in `apps/relay/src/use.ts`), counted by the same object. A unit is a hundred-thousandth of Workers Free's day:
+
+  | What | Units |
+  |---|---|
+  | Each 10 s slice of the clock with a frame, a join or a leave in the room | 10 |
+  | 20 frames | 1 |
+  | A join, with the leave after it | 4 |
+  | An open, with the room's end | 8 |
+
+  So a day is 5.5 hours of one room in use without a pause. An open remote nobody touches uses nothing: the runtime answers its pings. A room tells its address each 100 units (`USE_REPORT`) and the rest at its end. Past the day's use the address's rooms end with 4000 at their next telling, and an open gets 429, `Retry-After: 60`, until 00:00 UTC. A helper's room counts at the helper's address. Raise `USE_PER_DAY` with the Paid plan.
+- **Doors (step 79b1):** one TV socket per door. A knock counts against the knocker's 60 connections a minute, and at each door against two buckets (step 98d3, `apps/relay/src/limits.ts`): 5 at once, then one every 20 s, for each address (`KNOCKER_KNOCKS`), inside 30 at once, then one a second, for all of them (`DOOR_KNOCKS`). A door tells the last 16 knockers apart by 8 characters of their keyed hash, and keeps the buckets with its TV's socket, so a door that slept goes on counting. A door stores nothing and sets no alarm, so it isn't in the cap of live rooms.
+- **A knocked room with no helper in it** (step 98d3): the TV leaves it 20 s after the knock (`RELAY_HELPER_HELLO_MS` in `packages/data/src/helper-listener.ts`), the time the phone itself waits. Its place, one of three, is free again.
 - **The heartbeat:** the text frame `ping`, answered `pong` by the runtime (`RELAY_PING`, `RELAY_PONG`; step 77e). Each client pings as a socket opens, then 30 s after each pong (`RELAY_PING_MS`); a pong missing 10 s after its ping (`RELAY_PONG_TIMEOUT_MS`) drops the socket, and the client reconnects as for a drop (step 78b2).
 
 ## What it never does
@@ -65,8 +76,8 @@ Every HTTP answer has `Cache-Control: no-store` and `Access-Control-Allow-Origin
 - **It never sees a session in the clear** (step 78i): `e2e/relay-no-plaintext.spec.ts` (runbook web.md, "The phone remote's 'no plaintext' run") searches every frame of a whole phone session, the relay's record in `wrangler dev`'s local observability (its `logs` and `spans`) and wrangler's log file for the session's secrets. `e2e/helper-no-plaintext.spec.ts` (step 79e2; web.md, "A helper's 'no plaintext' run") does the same for a family helper's whole life: kept, three connects on `/h` (the lineup, a setting, two adds) and its removal.
 - **It never makes an outbound request.** The no-outbound lint applies to `apps/relay/src`, proven by `test/lint-relay.test.ts`.
 - **It never keeps a seat key.** It keeps the key's sha256, and only while the room lives. A door's key it checks against the door's name at each connection and keeps nowhere.
-- **The test-only times and cap can only be lowered.** `LABLO_RELAY_TTL_MS`, `LABLO_RELAY_IDLE_MS` and `LABLO_RELAY_ROOM_CAP` are read only when they are below the defaults (test:relay's cap is 6, load:relay's 8). `wrangler.json` has no `vars`, which `src/config.test.ts` pins.
-- **It never names anything by an address.** Each address's object is named by the HMAC-SHA256 of the limits' key under the Worker secret `LABLO_RELAY_ADDRESS_KEY` (step 78y3). Without a key of 32 characters or more the relay opens no room (500), so a missing secret can't fall back to a hash an IPv4 address could be guessed back from. Every local `wrangler dev` passes the non-secret `lablo-local-relay-address-key-not-secret` by `--var` (`pnpm relay:dev`, test:relay, load:relay, e2e:web's relay, verify:engines' relay). The object keeps a random ticket per live room (not the room's id) and when its place runs out; the room keeps the object's name and its ticket until it ends.
+- **The test-only times, cap and day can only be lowered.** `LABLO_RELAY_TTL_MS`, `LABLO_RELAY_IDLE_MS`, `LABLO_RELAY_ROOM_CAP` and `LABLO_RELAY_DAY_USE` are read only when they are below the defaults (test:relay's cap is 6, load:relay's 8). test:relay starts a second relay for the day's use: 100 units, with production's times. `wrangler.json` has no `vars`, which `src/config.test.ts` pins.
+- **It never names anything by an address.** Each address's object is named by the HMAC-SHA256 of the limits' key under the Worker secret `LABLO_RELAY_ADDRESS_KEY` (step 78y3). Without a key of 32 characters or more the relay opens no room (500), so a missing secret can't fall back to a hash an IPv4 address could be guessed back from. Every local `wrangler dev` passes the non-secret `lablo-local-relay-address-key-not-secret` by `--var` (`pnpm relay:dev`, test:relay, load:relay, e2e:web's relay, verify:engines' relay). The object keeps a random ticket per live room (not the room's id), when its place runs out, and the day's use as one number; with no live room it is deleted when the UTC day ends (step 98d3). The room keeps the object's name and its ticket until it ends.
 
 ## Known behaviour (local workerd)
 
@@ -112,6 +123,9 @@ The test fails when the round trip's p99 reaches 2,500 ms. That bound catches a 
 | Taking a seat in someone's room (seeing the QR) | a seat belongs to the first key that took it → 4409 | test:relay, load run 2 |
 | Flooding frames | per socket, 100 frames then 20 a second, 1 MiB then 256 KiB a second → 4008; text → 1003; over 64 KiB → 1009 | load run 1, test:relay |
 | Rooms nobody joins | they end after 10 min (20 at once in the load run) | load run 3, test:relay |
+| Rooms kept busy all day | an address's use of the day: 20,000 units, then its rooms end (4000) and it opens none until 00:00 UTC (step 98d3) | `use.test.ts`, `cap.test.ts`, `room.test.ts`, test:relay's second relay |
+| Knocking on a TV's door again and again | 5 at once, then one every 20 s, for each address; 30, then one a second, for the door (step 98d3) → 429 | `door.test.ts`, test:relay |
+| A knock with no helper behind it | the TV leaves the room after 20 s (step 98d3) | `helper-listener.test.ts` |
 | Flooding pings | Cloudflare's runtime answers them; the room never sees them, and they "will not incur additional wall-clock time, and so they will not be charged" (DO pricing) | test:relay's heartbeat test |
 
 ### How far the per-address limits go
@@ -146,24 +160,26 @@ From Cloudflare's [Durable Objects pricing](https://developers.cloudflare.com/du
 |---|---|
 | A room kept awake for an hour | 450 GB-s ≈ $0.0056 |
 | A socket sending 20 frames a second for an hour | 3,600 requests ≈ $0.0005 |
-| One address at the limits, every room kept awake by a frame every few seconds | up to 600 rooms an hour, 7,200 after 12 h: about $40 an hour then, about $700 the first day |
+| One address at its day's use (step 98d3): 20,000 units, and at most 100 in each of its 50 rooms | 25,000 units: 3,250 GB-s, or 25,000 requests, or 25,000 rows written; about $0.07 a day for all three |
 
 The figures are our reading of the pricing page: we take an object as billed while a frame comes at least every ~10 s.
 
-**The Free plan won't do.** It allows "100,000 / day" Durable Object requests and "13,000 GB-s / day", and "If you exceed any one of the free tier limits, further operations of that type will fail with an error." One socket at 20 frames a second uses about 86,400 requests a day, so one abuser could stop the relay for everyone until midnight UTC. Step 34 needs the Paid plan ("a minimum charge of $5 USD per month for an account").
+**The Free plan is for the start only.** It allows "100,000 / day" Durable Object requests and "13,000 GB-s / day", and "If you exceed any one of the free tier limits, further operations of that type will fail with an error." The units of step 98d3 are parts of that day, and one address can use a quarter of it at most. Real users need the Paid plan ("a minimum charge of $5 USD per month for an account").
 
 **Decided by Omar on 2026-12-02** (RELAY decisions 12 and 13):
-1. **A strict cap on live rooms per address**, kept by a Durable Object per address (77e's option 1): **built in step 78y3**, 50 live rooms per address ("The numbers" above). One address's worst case falls to about $0.28 an hour (50 rooms awake). A carrier NAT sharing one address could meet the cap.
+1. **A strict cap on live rooms per address**, kept by a Durable Object per address (77e's option 1): **built in step 78y3**, 50 live rooms per address ("The numbers" above). With it one address's worst case was about $0.28 an hour (50 rooms awake); since step 98d3 its day's use bounds it (the table above). A carrier NAT sharing one address could meet the cap.
 
    **What the guard itself costs.** From the same [pricing page](https://developers.cloudflare.com/durable-objects/platform/pricing/), for SQLite-backed objects on the Paid plan: rows read "First 25 billion / month included + $0.001 / million rows", rows written "First 50 million / month included + $1.00 / million rows"; "Key-value methods like get(), put(), delete(), or list() store and query data in a hidden SQLite table and are billed as rows read and rows written"; "Each setAlarm() is billed as a single row written"; "Deletes are counted as rows written"; requests include "alarm invocations". Billing: "Storage billing for SQLite-backed Durable Objects will be enabled in January 2026, with a target date of January 7, 2026 (no earlier)" (the page still says "will", read 2026-12-04).
 
    | Per room | Requests | Rows read | Rows written |
    |---|---|---|---|
    | The claim (`/claim`: a `get`, a `put`, a `setAlarm`) | 1 | 1 | 2 |
-   | The release at its end (`/release`: a `get`, then a `put`, or `deleteAlarm` and `deleteAll` for the address's last room) | 1 | 1 | 1-2 |
+   | Each 100 units of use (`/spend`: a `get` and a `put`, step 98d3) | 1 | 1 | 1 |
+   | The release at its end (`/release`: a `get` and a `put`, and a `setAlarm` for the address's last room) | 1 | 1 | 1-2 |
+   | The day's end, for an address with no live room (its alarm: a `get`, `deleteAlarm` and `deleteAll`, step 98d3) | 1 | 1 | 1-2 |
    | A refused open (at the cap: a `get`, nothing written) | 1 | 1 | 0 |
 
-   So about 2 requests and 4 rows written per room: about **US$4.30 per million rooms** past the included 1 million requests and 50 million rows a month (2 × $0.15 + 4 × $1.00). The room's own writes (its record and alarm at the open and at each join and leave) were there before. A flood at the open limit's 10 a minute adds 14,400 refused opens a day per address: about US$0.002 a day. The address's alarm runs only for a release that was lost, or early, after the room at the earliest place has ended: one request each.
+   So about 2 requests and 4 rows written per room: about **US$4.30 per million rooms** past the included 1 million requests and 50 million rows a month (2 × $0.15 + 4 × $1.00). The room's own writes (its record and alarm at the open and at each join and leave) were there before. A flood at the open limit's 10 a minute adds 14,400 refused opens a day per address: about US$0.002 a day. The address's alarm runs for the day's end (step 98d3), for a release that was lost, or early, after the room at the earliest place has ended: one request each.
 2. **A Cloudflare spending limit of US$15 a month** above the Paid plan's included usage, set at step 34 beside the billing notifications. As relayed to leg 255, to be quoted from Cloudflare's own pages at step 34: the Workers limit blocks new invocations, doesn't include the US$5 subscription, and can stop every Worker on the account; the Durable Objects limit covers requests, duration and storage operations, not stored data. The relay is the account's only Worker (R2 and Vercel aren't Workers), so reaching the limit should stop only the relay; step 34 checks that.
 
 Not chosen: billing notifications and blocking by hand only; rooms of 3 h.
