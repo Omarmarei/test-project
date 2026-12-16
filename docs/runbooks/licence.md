@@ -93,8 +93,10 @@ database work); the routes the TVs call are in [web.md](web.md) "The licence rou
   TV in the household reads `locked` (or `trial` or `exempt`, by its rule) at its next check, every
   12 hours; a TV that stays offline keeps its token at most 7 days plus the config's `graceDays`.
   A licence refunded already keeps its first date.
-- **Samsung:** refunds come through a Samsung ticket (no API, no notice). Take the `InvoiceID` from
-  the ticket, then `pnpm licence refund --store samsung --ref <InvoiceID>`.
+- **Samsung:** refunds come through a Samsung ticket (no API, no notice). For a sale of the last 120
+  days the daily job finds it and ends the licence by itself (step 98c3; web.md, "Samsung's
+  cancellations"). By hand only for an older one, or to end it the same day: take the `InvoiceID`
+  from the ticket, then `pnpm licence refund --store samsung --ref <InvoiceID>`.
 - **Paymentwall:** refunds, chargebacks and fraud arrive as type 2 pingbacks and need nothing by
   hand. By hand only for a test pingback's licence, or a refund whose pingback never came:
   `pnpm licence refund --store paymentwall --ref <ref>`.
@@ -229,9 +231,10 @@ database work); the routes the TVs call are in [web.md](web.md) "The licence rou
 - **Dates** are UTC (`2026-12-01T09:00:00.000Z`). A licence's number is its row's `id`.
 
 ## What support does
-1. **"I want a refund" (Samsung):** Samsung's ticket decides it. Once Samsung has refunded:
-   `pnpm licence refund --store samsung --ref <InvoiceID>` (the dry run first), then `--yes` with
-   Omar's word. The TVs lock at their next check.
+1. **"I want a refund" (Samsung):** Samsung's ticket decides it. Once Samsung has refunded, the
+   daily job ends the licence by itself (a sale of the last 120 days), and the TVs lock at their next
+   check. An older one: `pnpm licence refund --store samsung --ref <InvoiceID>` (the dry run first),
+   then `--yes` with Omar's word.
 2. **"I lost my Lablo code":** any TV still in the household shows it in Settings (step 73a). If
    every TV is gone, the code can't be found again (the server never had it):
    1. find the purchase: `pnpm licence lookup --store <store> --ref <the receipt's reference>`

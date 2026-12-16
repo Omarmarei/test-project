@@ -704,7 +704,7 @@ describe('Samsung’s cancellations (step 94f6c)', () => {
     return () => dpi;
   }
 
-  it('keeps a cancelled sale for the panel and pushes it once; a Samsung failure ends only the re-read', async () => {
+  it('ends a cancelled sale’s licence and pushes it once (step 98c3); a Samsung failure ends only the re-read', async () => {
     await client.household.create({ data: { id: 'h-samsung', authHash: 'a' } });
     await client.trial.create({ data: { tvIdHash: 'tv-samsung', secretHash: 's', platform: 'tizen', storeCountry: 'AE' } });
     await client.licence.create({ data: { householdId: 'h-samsung', kind: 'one', store: 'samsung', receiptHash: storeRefHash('INV-D1'), coveredTvIdHash: 'tv-samsung', createdAt: new Date(clock - DAY) } });
@@ -712,15 +712,18 @@ describe('Samsung’s cancellations (step 94f6c)', () => {
     const pushed: string[] = [];
     const alert = { push: async (text: string) => void pushed.push(text) };
     const deps = { samsung: samsungAt(state), alert: () => alert };
-    const cancelledPushes = () => pushed.filter((text) => text.includes('Samsung sale'));
+    const cancelledPushes = () => pushed.filter((text) => text.includes('at Samsung'));
+    const refunds = async () => (await client.licence.findMany({ orderBy: { id: 'asc' }, select: { refundedAt: true } })).map((row) => row.refundedAt?.getTime() ?? null);
     expect(await run(deps)).toStrictEqual(counts({ samsung: { read: 1, cancelled: 0, missing: 0, left: 0 } }));
     expect(cancelledPushes()).toStrictEqual([]);
+    expect(await refunds()).toStrictEqual([null]);
     state.cancelled = true;
     expect(await run(deps)).toStrictEqual(counts({ samsung: { read: 1, cancelled: 1, missing: 0, left: 0 } }));
     expect(await client.paymentIssue.findMany({ select: { kind: true, store: true, refHash: true, householdId: true, tvIdHash: true } })).toStrictEqual([
       { kind: 'samsung_cancelled', store: 'samsung', refHash: storeRefHash('INV-D1'), householdId: 'h-samsung', tvIdHash: 'tv-samsung' },
     ]);
     expect(cancelledPushes()).toStrictEqual([cancelledText(1)]);
+    expect(await refunds()).toStrictEqual([clock]);
     // Kept once: the next run reads it no more and pushes nothing again.
     expect(await run(deps)).toStrictEqual(counts());
     expect(cancelledPushes()).toHaveLength(1);
@@ -732,10 +735,12 @@ describe('Samsung’s cancellations (step 94f6c)', () => {
     expect(await run(deps)).toStrictEqual(counts({ samsung: null }));
     expect(logged.filter((line) => line.includes('Samsung'))).toStrictEqual(['error: daily: the Samsung sweep failed (SAMSUNG_HTTP_500)']);
     expect(await client.dailyStat.count({ where: { metric: 'day.done' } })).toBeGreaterThan(0);
-    // With no push set up, a run that keeps one pushes nothing and still keeps it.
+    expect(await refunds()).toStrictEqual([clock, null]);
+    // With no push set up, a run that finds one pushes nothing and still ends its licence.
     state.status = 200;
     expect(await run({ samsung: deps.samsung })).toStrictEqual(counts({ samsung: { read: 1, cancelled: 1, missing: 0, left: 0 } }));
     expect(cancelledPushes()).toHaveLength(1);
+    expect(await refunds()).toStrictEqual([clock, clock]);
     expect(await client.paymentIssue.count()).toBe(2);
   });
 });

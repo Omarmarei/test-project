@@ -118,7 +118,7 @@ export function paidCells(paid: DeskPaid): [string, string] {
   return [WORDS.household.paid(paid.amount, paid.currency, paid.usd) ?? WORDS.desk.dash, paid.country ?? WORDS.desk.dash];
 }
 
-/** Payments refused by a block or a freeze (step 94c3a): paid at the store, no licence written. */
+/** Payments refused (step 94c3a: paid at the store, no licence written), or cancelled at Samsung (step 98c3: their licence ended). */
 export function PaymentIssueTable({ issues }: { readonly issues: readonly DeskPaymentIssue[] }) {
   const words = WORDS.household;
   if (issues.length === 0) return <p data-testid="payment-issues">{words.noIssues}</p>;

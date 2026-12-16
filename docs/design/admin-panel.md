@@ -108,7 +108,7 @@ The plan below was reviewed by `plan-reviewer` against the relay branch's code (
 - **Red list:**
   - failing code mails;
   - "order paid twice";
-  - Samsung refunds to apply;
+  - Samsung licences refunded on the desk, still to cancel in Samsung's portal (a sale Samsung cancelled ends by itself, step 98c3);
   - upgrades with no One;
   - unapplied Samsung payments from blocked TVs;
   - abuse flags.
