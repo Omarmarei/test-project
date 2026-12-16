@@ -50,7 +50,7 @@ export function readBackupPlain(bytes: Uint8Array): AnyProfile | null {
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
+  return typeof value === 'object' && value !== null;
 }
 
 /** Whether `value` has an id to be listed and removed by: text that isn't empty. */

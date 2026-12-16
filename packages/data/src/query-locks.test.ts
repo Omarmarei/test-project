@@ -503,7 +503,8 @@ describe('QueryService: the count of wrong PINs is kept across a start (step 98f
       await keep(record);
       q = make();
       await wrong(4);
-      expect(await q.checkPin(PIN), JSON.stringify(record)).toEqual({ result: 'ok', waitMs: 0 });
+      // The fifth begins the wait, no sooner and no later.
+      expect(await q.checkPin('0000'), JSON.stringify(record)).toEqual({ result: 'wait', waitMs: UNLOCK_WAIT_MS });
     }
   });
 
