@@ -147,7 +147,7 @@ UI steps also end with a short "press these keys" checklist that Omar can run in
     - **The relay builds it, and nothing of it goes live before he has seen it:** each of step 89's three PRs waits for his word after a preview. This is step 89's exception to "merge on green CI".
     - **No "Draft for counsel" on the website** (Omar, 2026-12-10, in leg 438's conversation: "Remove draft for counsel from website"). The footer and `/terms`, `/privacy` no longer draw `LEGAL_DRAFT_MARK`; the tests now pin its absence. `LEGAL_DRAFT` stays true (the text is still counsel's draft), the TV's "About Lablo" keeps its mark, and `build:tv --release` still refuses the draft. It ships with step 89's second PR (89e+89f), on his word like the rest.
 
-Not planned: faster zapping, multiview, USB recording, new platforms, B2B, DRM, white-label.
+Not planned: faster zapping, multiview, USB recording, new platforms other than Android (decision 22, Phase 29), B2B, DRM, white-label.
 
 ## Steps
 
@@ -1451,6 +1451,68 @@ Decisions 1 and 2 apply from leg 481 on. Decision 3 applies once 95b is merged.
     - **The LG's store country (left from 94c1 and 94c4):** the TV answers, so `platform-webos` has `storeCountry` (`smartServiceCountryCode2`, asked at each check). The server, its table and the privacy text took it already.
     - **Left:** the Samsung's half, and the LG again with Paymentwall's real screens (75b). The licence pages on a TV wait for the sale's rule in the production config: until then a TV is `exempt` and shows none of them.
 
+### Phase 29: Android: TVs, phones and tablets (decision 22)
+- **Decision 22 (Omar, 2026-12-16, a planning session on the main checkout, "Tableau app Android 9+ support"; his answers by AskUserQuestion, the plan approved there).** The plan is **[docs/PLAN-3.md](docs/PLAN-3.md): each part's detail and "Done when" are there, under the same number; read your part there before starting.**
+  1. One Android release (Android 9 and later) for TVs and boxes, phones and tablets together.
+  2. Payment inside the app through Google; a Lablo code from another device also unlocks it.
+  3. Google Play, plus the same app as a download on lablo.net.
+  4. A phone or tablet counts as a device like a TV: One = 1 device, Home = up to 5 of any kind.
+  5. Bought with Google, new phone, code lost: the licence moves to a new code, at most 3 times a year.
+  6. Very cheap boxes are not targeted: under 2 GB of memory isn't supported, tested or tuned for.
+- **Order (Omar, 2026-12-16 about 21:00, the same session): this phase starts once the legal run stops to ask him questions or finishes.** Then in the order below. Open `[needs TV]` steps keep their place for when a TV is on.
+- **One open PR in this repo at a time, across this run and the legal run** (PLAN-3 §5): before the flip to public, read `C:/Users/Omarm/.claude/relay/*/pr.json`.
+- **Nothing about legal risk, store takedowns or security findings here** (the repo is public while CI runs): those are in Lablo-docs, `research/09-android.md`.
+- [ ] 100. **Ground.** First, because it protects the Samsung and LG launch.
+  - [ ] 100a. The TVs accept platform names they don't know; `android` in the shared lists; then tag `tv-1.1-rc1`.
+  - [ ] 100b. "android" and "google" on the server and the panel (three CHECKs widened, before the merge).
+  - [ ] 100c. Android tools on D:, the shell and its proof on emulators, ADR-020.
+  - [ ] 100d. Three looks for the touch screens on a private page. `[waits for Omar: which look]`, default the first at 102e.
+- [ ] 101. **Lablo on Android TV.**
+  - [ ] 101a. The build.
+  - [ ] 101b. CI: `android` and `android-emulator`, before any Kotlin feature merges.
+  - [ ] 101c. The adapter: keys, Back, lifecycle, device facts, typing.
+  - [ ] 101d. The network route.
+  - [ ] 101e. The player: open, stop, errors.
+  - [ ] 101f. The player: tracks, subtitles, fit, preview, stats, radio.
+  - [ ] 101g. AC3, E-AC3 and MP2 sound.
+  - [ ] 101h. The whole emulator walk, API 28 and 36.
+  - [ ] 101i. Google's TV checklist, runbook android.md.
+  - [ ] 101j. `[needs device]` Omar's box.
+- [ ] 102. **The shared code made drivable by touch; no change on the TVs.**
+  - [ ] 102a. `createApp`, part 1: the wiring and the live screen's views.
+  - [ ] 102b. `createApp`, part 2: every other view and lazy `Screen`.
+  - [ ] 102c. Player commands.
+  - [ ] 102d. Windows that follow a scroll.
+  - [ ] 102e. The touch kit and the `touch` Playwright project.
+- [ ] 103. **The touch screens,** in the look Omar picked, four languages.
+  - [ ] 103a. Setup.
+  - [ ] 103b. Tabs and Live.
+  - [ ] 103c. Player, portrait.
+  - [ ] 103d. Player, landscape.
+  - [ ] 103e. Guide.
+  - [ ] 103f. Home, movies, series, details, resume.
+  - [ ] 103g. Search, favourites, who's watching, PIN, alerts, tips, the gate.
+  - [ ] 103h. Settings: sources, guides, player, appearance, language.
+  - [ ] 103i. Settings: lists, channel editing and matching, profiles, parental.
+  - [ ] 103j. Settings: backup, sync, helpers, reminders, prayer, help, About, checks, reports.
+  - [ ] 103k. Licence.
+  - [ ] 103l. Words.
+  - [ ] 103m. Phone shell, the phone's emulator walk, then `[needs device]` Omar's phone.
+- [ ] 104. **Paying on Android.**
+  - [ ] 104a. Room for phones behind one address.
+  - [ ] 104b. Server: talking to Google.
+  - [ ] 104c. Server: the purchase.
+  - [ ] 104d. Sales, refunds, panel.
+  - [ ] 104e. Server: moving a licence (a migration, before the merge).
+  - [ ] 104f. The app: buying.
+  - [ ] 104g. The app: moving.
+  - [ ] 104h. The two copies: Play and website.
+- [ ] 105. **Release.**
+  - [ ] 105a. lablo.net: the home page, the download page, the texts.
+  - [ ] 105b. The security pass on what is new.
+  - [ ] 105c. The store pack and `release:check`.
+  - [ ] 105d. `[needs Omar]` Play Console.
+
 ## Omar's parallel track (not relay steps; see PLAN.md section 7)
 - **Week 0–1:**
   - Decide the publishing company.
@@ -1554,3 +1616,4 @@ Decisions 1 and 2 apply from leg 481 on. Decision 3 applies once 95b is merged.
 | 669 | 2026-12-16 | 99 | **Stopped for Omar (needs-you):** may the relay use his TVs again, and the two questions of the audit's report. PR #76 armed and still in CI (`engines` and the policy's own spec passed). The LG package rebuilt from the PR's code, so both TVs' packages are current for 99c. Once the PR is merged: tick 99a | `1dd1f321` |
 | 669 | 2026-12-16 | 99, Omar's answers | **PR #76 merged, 99a ticked.** Omar in the leg's tab: "lg is on" (the LG's half of 99c is next); Workers Paid "after publishing to stores" (noted at 34 and 47); the backup code's screen keeps its warning, no extra question. The LG answers (`ares-device` through pnpm: tv-session.md corrected) | this commit |
 | 670 | 2026-12-16 | 99c (the LG) | **The content policy passes on the LG after a fix** (`file:` beside `'self'`: without it the app was a black screen there), with a spec that catches it on a desktop. **The LG's store country is read** (`storeCountry` in `platform-webos`). 13 mutants killed; `verify:engines --self-test` 46 runs as expected, 33 seeded failures caught. The fixed build is on Omar's LG. 99c stays open for the Samsung | this commit |
+| – | 2026-12-16 | 100 to 105, planned | **Phase 29 (Android) added: decision 22 and docs/PLAN-3.md,** from a planning session on the main checkout: five decisions, three research reports, two `plan-reviewer` passes (21 findings, all in). It starts once the legal run stops for Omar or ends; 100a first | this commit |
