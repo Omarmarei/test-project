@@ -725,7 +725,7 @@ Omar has **one LG TV and no Samsung TV** (2026-11-01). Testing relies on several
     - **LG half run in leg 200** (results.md "From the LG TV (2026-11-29)": place and size in en/ar and 4:3, moving fast, OK/Back with no reload; flashes by eye can't be seen from the PC); the Samsung half remains.
 
 ### Phase 14: the guide's features and the prayer pack
-- [ ] 68. **Reminders and Follow my team (#4).** 7 legs. PLAN-2 §6.7.
+- [x] 68. **Reminders and Follow my team (#4).** 7 legs. PLAN-2 §6.7. **Done:** every part below is (checked in leg 668).
   - **Refine first against:**
     - 62a's alert host and 62b's extras worker;
     - `packages/core/src/epg-guide.ts` (the bucket columns);
@@ -953,7 +953,7 @@ Omar has **one LG TV and no Samsung TV** (2026-11-01). Testing relies on several
   - [x] 81i. **"Set as kids" sets the first PIN with no login check** Done; details: [docs/relay-archive/step-81-finished-parts.md](docs/relay-archive/step-81-finished-parts.md).
 
 ### Phase 18: appearance, growth and languages
-- [ ] 82. **Themes and layouts (#10).** 6 legs. PLAN-2 §6.10.
+- [x] 82. **Themes and layouts (#10).** 6 legs. PLAN-2 §6.10. **Done:** every part below is (checked in leg 668).
   - **Refine first against:**
     - `packages/ui/src/styles/tokens.css:10-36`;
     - `packages/ui/src/design/tokens.ts:38-63`;
@@ -988,7 +988,7 @@ Omar has **one LG TV and no Samsung TV** (2026-11-01). Testing relies on several
   - [x] 82d. **A channel grid view** Done; details: [docs/relay-archive/step-82-finished-parts.md](docs/relay-archive/step-82-finished-parts.md).
   - [x] 82e. **Guide density.** Done; details: [docs/relay-archive/step-82-finished-parts.md](docs/relay-archive/step-82-finished-parts.md).
   - [x] 82f. **The engines run** Done; details: [docs/relay-archive/step-82-finished-parts.md](docs/relay-archive/step-82-finished-parts.md).
-- [ ] 83. **Growth links (#13, web).** 3 legs. PLAN-2 §6.13.
+- [x] 83. **Growth links (#13, web).** 3 legs. PLAN-2 §6.13. **Done:** every part below is (checked in leg 668).
   - **Refine first against:**
     - `apps/web/src/app/`;
     - `apps/web/src/phone/` (the success screen, the catalog);
@@ -1076,7 +1076,7 @@ Omar has **one LG TV and no Samsung TV** (2026-11-01). Testing relies on several
   3. Step 34 (it gains 87's mail provider, cron and live checks).
      - **Leg 419 (2026-12-09):** step 34 still waits for Omar's word that the accounts and keys are ready, so legs skip it. The work a leg can do alone meanwhile, in order: (a) step 42's mock fix ("Before the next soak": pace `FileMedia.liveTs` and `PlaceholderMedia`'s live loop from the clock, a unit test whose fake ticks come late; code only, no TV; one PR); (b) the LG's open parts of 41 and 42 while it answers (Omar 2026-12-08 22:25 above): holding LEFT, a large guide, then the 8 h soak on the fixed mock. When neither is left, or the LG doesn't answer after (a), end the leg as needs-you: step 34's accounts and keys (Lablo-docs/omar-checklist.md §1/§6), or pause the run.
      - **Leg 420 (2026-12-09):** (a) done (PR #418, `0dd14f4`). (b) waits: the LG didn't answer at 05:02 (no TV on the /24). The leg ended as needs-you with leg 419's question.
-  4. The TV checks: step 21's Samsung half, the LG's 2 h soak after 59, 41, 42, and each feature's `[needs TV]` sub-step not yet run. Only when Omar says a TV is on.
+  4. The TV checks: step 21's Samsung half, the LG's 2 h soak after 59, 41, 42, and each feature's `[needs TV]` sub-step not yet run. Only when Omar says a TV is on. **The order, the commands and what each TV still owes: [docs/runbooks/tv-session.md](docs/runbooks/tv-session.md)** (leg 668); 99c comes first.
   5. Step 46.
   6. Step 47.
 
@@ -1131,7 +1131,7 @@ Decisions 1 and 2 apply from leg 481 on. Decision 3 applies once 95b is merged.
 
 **Measured on 16 CI runs of 10-11 Dec:** a clean run takes 22.3 min from PR to `gate`; 5 of 14 green PRs needed a re-run (4 of them `e2e/text-fit.spec.ts` in shard 3), about 25 min each. `verify (e2e 3/3)` finishes last every time: the shards hold 143-146 tests each but 15, 27 and 44 minutes of test time, and all eight text-fit tests (about 3 min each) are in shard 3. `web` is next (19.9 min, `e2e:web` 249 tests on 2 workers, unsharded).
 
-- [ ] 95. **Faster CI and the rules above (one PR).**
+- [x] 95. **Faster CI and the rules above (one PR).** **Done:** every part below is (checked in leg 668).
   - [x] 95a. **CI shape** Done; details: [docs/relay-archive/step-95-finished-parts.md](docs/relay-archive/step-95-finished-parts.md).
   - [x] 95b. **Retry once in CI.** Done; details: [docs/relay-archive/step-95-finished-parts.md](docs/relay-archive/step-95-finished-parts.md).
   - [x] 95c. **Flake burn-down.** Done; details: [docs/relay-archive/step-95-finished-parts.md](docs/relay-archive/step-95-finished-parts.md).
@@ -1157,8 +1157,8 @@ Decisions 1 and 2 apply from leg 481 on. Decision 3 applies once 95b is merged.
   10. The address is `joudy.lablo.net`.
   - **Engineering defaults (Omar can overrule):** reports in Cairo time with the week starting Sunday, both changeable in the panel's settings.
   - **Every production migration still needs his word**, each time. Claude never operates the panel against production. **Superseded for migrations** (2026-12-11 and 2026-12-12, "Definition of done" item 3): a migration needs his word only when it is destructive.
-- [ ] 94. **The admin panel (decision 21; spec `docs/design/admin-panel.md`).** About 27-34 legs. Starts after the steps 93 waited for (90b4, 90b5, 90c1, 90c2, 90e, 88). Each group is its own PR and follows the spec's "Verification" (per group, and its required tests, each able to fail on today's code) and "Assumptions to check in the legs". The CLI stays until the panel covers every command.
-  - [ ] 94a. **Base and login** (5-6 legs): `apps/admin` (Next 16, own Vercel project), its boundary element (`test/lint-boundaries.test.ts`), the Access JWT check, the admin database, passkey + TOTP + recovery codes, sessions, step-up, audit, the `lablo_admin` role migration (NOLOGIN), CI's `admin` job added to `gate`, deploy. First check the spec's 94a assumptions (the lablo.net zone on Cloudflare; how roles are set up in production Neon). **Its code and tests can be built before Omar's setup; its deploy waits for his actions** (the Vercel project, DNS plus Cloudflare Access for `joudy.lablo.net`, the admin database, the `lablo_admin` password, enrolling his passkeys and TOTP): end that leg as needs-you then.
+- [x] 94. **The admin panel (decision 21; spec `docs/design/admin-panel.md`).** **Done:** every part below is (checked in leg 668). About 27-34 legs. Starts after the steps 93 waited for (90b4, 90b5, 90c1, 90c2, 90e, 88). Each group is its own PR and follows the spec's "Verification" (per group, and its required tests, each able to fail on today's code) and "Assumptions to check in the legs". The CLI stays until the panel covers every command.
+  - [x] 94a. **Base and login** (5-6 legs; done and live since leg 489): `apps/admin` (Next 16, own Vercel project), its boundary element (`test/lint-boundaries.test.ts`), the Access JWT check, the admin database, passkey + TOTP + recovery codes, sessions, step-up, audit, the `lablo_admin` role migration (NOLOGIN), CI's `admin` job added to `gate`, deploy. First check the spec's 94a assumptions (the lablo.net zone on Cloudflare; how roles are set up in production Neon). **Its code and tests can be built before Omar's setup; its deploy waits for his actions** (the Vercel project, DNS plus Cloudflare Access for `joudy.lablo.net`, the admin database, the `lablo_admin` password, enrolling his passkeys and TOTP): end that leg as needs-you then.
     - **The assumptions, checked (leg 479, 2026-12-11):**
       - **Cloudflare:** lablo.net's nameservers are Cloudflare's (`aragorn` and `vera.ns.cloudflare.com`). `joudy.lablo.net` doesn't resolve yet: the DNS record and the Access app are Omar's.
       - **Production Neon** (read only, `artifacts/479-tools/prod-roles.cjs`, gitignored): Postgres 17.12. The site logs in as `neondb_owner`, on both its direct and pooled URLs. That role has `CREATEROLE` and is a member of `neon_superuser`, which holds `pg_read_all_data` and `pg_write_all_data`. It owns all 17 tables. Database `neondb` grants CONNECT to PUBLIC. Roles: `cloud_admin`, `neon_service`, `neon_superuser`, `neondb_owner`, `token_roles`.
@@ -1544,3 +1544,4 @@ Decisions 1 and 2 apply from leg 481 on. Decision 3 applies once 95b is merged.
 | 665 | 2026-12-16 | 98f2, 98g | 98f2's docs; its PR #75 open and armed. **98g done:** the audit's saved runs tried again on the finished code, and the one-page report for Omar (private repo). Step 99 added: two small TV pieces | `e4ce8231` |
 | 666 | 2026-12-16 | 98, 99 | **98f2, 98f and 98 done:** PR #75 merged and live. **99b done. 99a partial:** the policy is in both builds, with its unit tests and e2e on the store builds. Left: the old engine's run, mutants, docs, the PR | `264c058f`, `f8a13223` |
 | 667 | 2026-12-16 | 99a | **99a finished, its PR #76 (with 99b) open and armed:** the walks on Chromium 68 fail on a refusal, `seed-policy-too-tight`, AVPlay's object probed on 68, 52 mutants killed, the docs. `verify:engines --self-test` 46 runs. Tick 99a once it is merged; then only TV checks and Omar's items are left | `7f5426b7`, `a61b3a24` |
+| 668 | 2026-12-16 | 99, TV checks | While PR #76's CI ran: the finished parents 68, 82, 83, 94 (94a) and 95 ticked. **The open TV checks in one order:** `docs/runbooks/tv-session.md`, 99c first, with a reader for what the policy refuses (`artifacts/668-tools/policy-log.mjs`, tried on the built page with and without a seeded refusal) and a fresh signed Samsung package (the one on disk was from 8 December). Omar is asked whether the relay may use his TVs again (`omar-checklist.md` §2) | this commit |
