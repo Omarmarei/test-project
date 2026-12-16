@@ -1459,7 +1459,7 @@ Decisions 1 and 2 apply from leg 481 on. Decision 3 applies once 95b is merged.
   4. A phone or tablet counts as a device like a TV: One = 1 device, Home = up to 5 of any kind.
   5. Bought with Google, new phone, code lost: the licence moves to a new code, at most 3 times a year.
   6. Very cheap boxes are not targeted: under 2 GB of memory isn't supported, tested or tuned for.
-- **Order (Omar, 2026-12-16 about 21:00, the same session): this phase starts once the legal run stops to ask him questions or finishes.** Then in the order below. Open `[needs TV]` steps keep their place for when a TV is on.
+- **On hold until Omar says "start Android"** (2026-12-16, the same session: "Don't start relay after legal stops, we might need to update the app according to legal fundings"; this replaces his earlier order to start when the legal run stops). The app's changes from the legal run come first. When he starts it: check docs/PLAN-3.md against what the legal run changed, then go in the order below. Open `[needs TV]` steps keep their place for when a TV is on.
 - **One open PR in this repo at a time, across this run and the legal run** (PLAN-3 §5): before the flip to public, read `C:/Users/Omarm/.claude/relay/*/pr.json`.
 - **Nothing about legal risk, store takedowns or security findings here** (the repo is public while CI runs): those are in Lablo-docs, `research/09-android.md`.
 - [ ] 100. **Ground.** First, because it protects the Samsung and LG launch.
