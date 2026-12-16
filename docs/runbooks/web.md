@@ -615,7 +615,8 @@ browser (`src/remote/`): the fragment, the seat key, the phone's relay client an
   its label, an input of its kind and "Done". Typing there fills the TV's field (its keyboard closes
   if it was open) one `text` at a time; Enter or "Done" sends `done`, and the TV's focus moves down.
   A password's box starts empty: what is typed replaces the password, and Done on an empty box keeps
-  it. With no field focused on the TV, the box is disabled and says "Select a text box on your TV".
+  it. With no field focused on the TV, the box is disabled and says "Select a text box on your TV";
+  with one, the line says to type only if the TV shows this box (step 98f2).
   Screenshots: `remote-type-*.png` (the page alone) and `phone-remote-<en|ar>-typed(-tv).png` (the
   phone beside the TV app).
 - **The search (step 78d; ADR-017 "A phone's search"):** the connected card has two tabs, "Remote"

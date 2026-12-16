@@ -1431,9 +1431,8 @@ Decisions 1 and 2 apply from leg 481 on. Decision 3 applies once 95b is merged.
         - the phone page keeps two lines under the typing box below 400 px, so the pad doesn't move (`phone.css`); the Arabic `remote.typeOn` and the French `remote.typePassword` are shorter;
         - e2e: `backup` (a copy with entries that don't read, then Settings' two lists), `backup-code` (`restore-own` in the four languages, Larger text, the keyboard open), `parental` (wrong PINs and the wait across two reloads), `phone-remote-api` (a helper allowed, then removed, starts an upload), `remote-page-api` (the pad's place at 412, 390 and 320).
       - **Checked in leg 664:** lint, typecheck, the unit suite (23,703), `build:tv` (main.js 492.0 KB of 500, the query worker 148.9 of 150); e2e by name, all green: `backup`, `backup-code`, `backup-settings`, `parental`, `parental-settings`, `parental-first-pin`, `text-fit` (20 walks), the 17 helper tests, `remote-page-api` (61). Mutants: 46, all killed (`Lablo-docs/security/runs/mutate98f2.*`); one more was a redundant check, taken out.
-      - **Left, in order:**
-        1. Docs: ADR-017 lines 268 to 272 (the backup) and 301 (the door), architecture.md (the PIN in step 38's part, the typed code near line 3161, the helpers near 3814, the restored document beside the backup's restore in §3.3 B), the test counts.
-        2. The PR (`--min-checks 20`), its live look (the phone page on lablo.net/r), the tick.
+      - **The docs, leg 665:** ADR-017 (the backup and the helpers, the door, the typing box's line), architecture.md (the count of wrong PINs, what a restored document keeps, the typed code), runbook web.md (the box).
+      - **Left:** the PR (`--min-checks 20`), its live look (the phone page on lablo.net/r), the tick.
   - [ ] 98g. **The fixes, proved, and a one-page report for Omar:** what was tried, what was found, what was fixed, what stays and why. A finding that needs his money, a vendor setting or a product decision is a question to him. **The report starts with Vercel's firewall steps** from `omar-checklist.md` §2 (Omar, 2026-12-16: he wants them once all the work is finished; don't ask before).
 
 ## Omar's parallel track (not relay steps; see PLAN.md section 7)
