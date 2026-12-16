@@ -3,7 +3,6 @@ import os from 'node:os';
 import path from 'node:path';
 import pg from 'pg';
 import { afterAll, afterEach, beforeAll, describe, expect, inject, it, vi } from 'vitest';
-import { GET } from '../src/app/v1/health/route';
 import { createDb } from '../src/server/db';
 import { resetServices } from '../src/server/services';
 import type { PrismaClient } from '../src/generated/prisma/client';
@@ -1004,7 +1003,10 @@ describe('GET /v1/health (the services are the memory fakes here)', () => {
   });
 
   async function get(): Promise<{ status: number; cache: string | null; body: unknown }> {
-    const response = await GET();
+    // A fresh route module each time: one reuses its answers for 10 s (the database's since step 98d1).
+    vi.resetModules();
+    const fresh = await import('../src/app/v1/health/route');
+    const response = await fresh.GET();
     return { status: response.status, cache: response.headers.get('cache-control'), body: await response.json() };
   }
 

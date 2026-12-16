@@ -4,6 +4,7 @@ import { R2BlobStore } from '../src/server/r2-blob-store';
 import { MemoryRateLimiter } from '../src/server/rate-limit';
 import { createServices, r2ConfigFrom, resetServices, upstashConfigFrom } from '../src/server/services';
 import { r2Origin } from '../src/server/r2-origin';
+import { LayeredRateLimiter } from '../src/server/layered-rate-limiter';
 import { UpstashRateLimiter } from '../src/server/upstash-rate-limiter';
 
 /**
@@ -119,13 +120,15 @@ describe('createServices', () => {
     expect(r2Only.limiter).toBeInstanceOf(MemoryRateLimiter);
     const upstashOnly = createServices(UPSTASH);
     expect(upstashOnly.blobs).toBeInstanceOf(MemoryBlobStore);
-    expect(upstashOnly.limiter).toBeInstanceOf(UpstashRateLimiter);
+    expect(upstashOnly.limiter).toBeInstanceOf(LayeredRateLimiter);
+    expect((upstashOnly.limiter as LayeredRateLimiter).shared).toBeInstanceOf(UpstashRateLimiter);
   });
 
   it('gives R2 and Upstash on Vercel when every name is set', async () => {
     const made = createServices({ VERCEL: '1', ...R2, ...UPSTASH, ...SECRET });
     expect(made.blobs).toBeInstanceOf(R2BlobStore);
-    expect(made.limiter).toBeInstanceOf(UpstashRateLimiter);
+    expect(made.limiter).toBeInstanceOf(LayeredRateLimiter);
+    expect((made.limiter as LayeredRateLimiter).shared).toBeInstanceOf(UpstashRateLimiter);
     expect(made.rateSecret).toBe(SECRET.LABLO_RATE_SECRET);
     // R2's own https URLs, which the phone page and the TV fetch.
     expect((await made.blobs.presignGet('pair/a/b', 60_000)).url.startsWith(`https://${ACCOUNT}.r2.cloudflarestorage.com/lablo-files/pair/a/b?X-Amz-`)).toBe(true);

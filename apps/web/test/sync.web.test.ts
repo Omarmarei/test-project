@@ -743,7 +743,7 @@ describe('the rate limits', () => {
 
   it('are 60 pulls and 60 pushes in 10 minutes per address', () => {
     expect(SYNC_LIMITS).toStrictEqual({
-      pull: { scope: 'sync-pull', rule: { limit: 60, windowMs: 600_000 } },
+      pull: { scope: 'sync-pull', rule: { limit: 60, windowMs: 600_000, counted: 'here' } },
       push: { scope: 'sync-push', rule: { limit: 60, windowMs: 600_000 } },
     });
   });

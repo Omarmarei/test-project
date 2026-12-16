@@ -24,7 +24,7 @@ import type { PrismaClient } from '../generated/prisma/client';
 import type { BlobStore } from './blob-store';
 import { db } from './db';
 import { errorKind } from './health';
-import { apiError, clientIp, json, readBody, TV_CORS } from './http';
+import { apiError, callerKey, json, readBody, TV_CORS } from './http';
 import type { RateLimiter, RateRule } from './rate-limit';
 import { rateKey, retryAfterSeconds } from './rate-limit';
 import { services } from './services';
@@ -70,7 +70,7 @@ function sameHash(a: string, b: string): boolean {
 /** Counts the request against the caller's limit: null to go ahead, else the 429 answer. */
 async function limited(deps: BackupDeps, request: Request, which: keyof typeof BACKUP_LIMITS): Promise<Response | null> {
   const { scope, rule } = BACKUP_LIMITS[which];
-  const decision = await deps.limiter.limit(rateKey(scope, clientIp(request.headers), deps.rateSecret), rule);
+  const decision = await deps.limiter.limit(rateKey(scope, callerKey(request.headers), deps.rateSecret), rule);
   return decision.ok ? null : apiError(429, 'rate_limited', { ...TV_CORS, 'retry-after': retryAfterSeconds(decision) });
 }
 

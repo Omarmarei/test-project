@@ -99,10 +99,15 @@ each within 2 s (`HEALTH_TIMEOUT_MS`, all three at once). Anything down gives 50
 - **The pings:** the memory fakes answer at once. R2: a signed GET of `health/ping`, a key nothing
   writes; a 200 or a 404 for the object is up, `NoSuchBucket` is `R2_NO_BUCKET`, a wrong or
   revoked key `R2_HTTP_403`. Upstash: `PING` answers `PONG`; a wrong token is `UPSTASH_HTTP_401`.
-- **The services' answer is reused for 10 s per instance** (`SERVICES_CHECK_REUSE_MS`; requests
-  during a check share it). The route is public, and each check costs an R2 read and an Upstash
-  command: this caps them at one each per instance every 10 s, however often it is asked. So a
-  service that comes back shows up within 10 s. The database is asked on every request, as before.
+- **Each answer is reused for 10 s per instance** (`SERVICES_CHECK_REUSE_MS`; requests during a
+  check share it). The route is public, and each check costs an R2 read, an Upstash command and a
+  query: this caps them at one each per instance every 10 s, however often it is asked (the
+  database's since step 98d1). So a part that comes back shows up within 10 s.
+- **`limiter: "down"` doesn't stop the API** (step 98d1): the limits are then counted in each
+  instance's memory (the log says `rate limiter: the shared one failed, counting here`), and only
+  the email sign-ups wait, with a 503. Look at Upstash's console: the month's commands, then the token.
+- **On a bigger Upstash plan,** raise `SHARED_ASKS_A_DAY` and `SHARED_ASKS_A_CALLER`
+  (`layered-rate-limiter.ts`): they are set for the free plan's 500,000 commands a month.
 
 ## No outbound network
 
@@ -212,10 +217,13 @@ couldn't see.
   the host. `X-Amz-Expires` is the ttl in whole seconds, and `expiresAt` the signing second plus
   that. 10 s per request.
 - **The Upstash limiter** (`upstash-rate-limiter.ts`): one `POST <origin>/` per decision, an
-  `EVAL` of a Lua script that keeps the memory limiter's sliding-window log in a sorted set, with
-  the caller's clock. 2 s per request. When Upstash fails, the route answers 503 (fail closed: a
-  pairing code's guesses stay limited). Unlike the fake, a key used with two rules keeps only the
+  `EVAL` of a Lua script that keeps the memory limiter's sliding-window log in a string, with
+  the caller's clock. 2 s per request. Unlike the fake, a key used with two rules keeps only the
   current rule's window; every scope has one rule.
+- **Each instance's own counts in front of it** (`layered-rate-limiter.ts`, step 98d1): a refusal is
+  asked once and kept until its end, polls and reports are counted in memory alone, and when a day's
+  share of questions is used or Upstash fails, the limits go on in memory (a pairing code's guesses
+  stay limited). What every caller shares (the day's email sign-ups) fails with Upstash instead: 503.
 - **Every request** (`service-request.ts`): its origin checked before `fetch`, `redirect: 'error'`,
   `cache: 'no-store'`, a timeout. A failure is a `ServiceError` whose `code` (`R2_HTTP_503`,
   `UPSTASH_TIMEOUT`, …) is all the route's log shows: never a URL (a presigned one carries a

@@ -1,5 +1,6 @@
 import { MemoryBlobStore } from '../../src/server/blob-store';
 import { R2BlobStore, type S3Endpoint } from '../../src/server/r2-blob-store';
+import { LayeredRateLimiter } from '../../src/server/layered-rate-limiter';
 import { MemoryRateLimiter } from '../../src/server/rate-limit';
 import { signHeaders } from '../../src/server/sigv4';
 import { UpstashRateLimiter, type UpstashEndpoint } from '../../src/server/upstash-rate-limiter';
@@ -64,6 +65,9 @@ function clocked(make: (now: () => number) => LimiterSubject['limiter']): Limite
 export const memoryLimiterSubject = (): LimiterSubject => clocked((now) => new MemoryRateLimiter({ now }));
 
 export const upstashLimiterSubject = (endpoint: UpstashEndpoint): LimiterSubject => clocked((now) => new UpstashRateLimiter(endpoint, { now }));
+
+/** What production asks: an instance's own counts in front of the shared ones (step 98d1). */
+export const layeredLimiterSubject = (endpoint: UpstashEndpoint): LimiterSubject => clocked((now) => new LayeredRateLimiter(new UpstashRateLimiter(endpoint, { now }), { now }));
 
 /**
  * Waits until the stand-ins answer (they start in a few seconds), then makes the S3 stand-in's

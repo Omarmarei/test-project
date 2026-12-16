@@ -19,7 +19,7 @@
  */
 import { concatBytes, toBase64Url } from '@lablo/crypto';
 import { RELAY_CLOSE, RELAY_KNOCK_MAX_BYTES, relayKnockSchema } from '@lablo/protocol/relay';
-import { rateKey } from './address';
+import { addressGroup } from '@lablo/protocol/address';
 import type { AddressClaim } from './cap';
 import { claimRequest, releaseRequest, TICKET_BYTES } from './cap';
 import { DOOR_PATH, KNOCK_PATH, knockRequest, readDoorSit, readKnockDoor } from './door';
@@ -59,7 +59,7 @@ function answer(status: number, body: unknown = null, headers: Record<string, st
 }
 
 function address(request: Request): string {
-  return rateKey(request.headers.get('cf-connecting-ip'));
+  return addressGroup(request.headers.get('cf-connecting-ip'));
 }
 
 /** Over the open limit or at the cap: the same answer, so a client needs one way to wait. */

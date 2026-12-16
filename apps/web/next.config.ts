@@ -113,6 +113,8 @@ export function pageHeaders(production: boolean, env: Env): Headers {
 /** The backend (RELAY step 29a, docs/runbooks/web.md) and its pages (step 31b). */
 const config: NextConfig = {
   poweredByHeader: false,
+  // No page uses next/image, so its route answers nothing (step 98d1).
+  images: { unoptimized: true },
   headers: async () => pageHeaders(process.env.NODE_ENV === 'production', process.env),
   // The relay the remote page connects to (step 77d2), inlined at build: the same value as its policy's.
   env: { LABLO_RELAY_ORIGIN: buildRelayOrigin(process.env) },

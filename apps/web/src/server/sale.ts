@@ -38,7 +38,7 @@ import { requestCountry } from './config';
 import { db } from './db';
 import { errorKind } from './health';
 import type { BodySchema } from './http';
-import { apiError, clientIp, json, readBody } from './http';
+import { apiError, callerKey, json, otherSiteRefused, readBody } from './http';
 import { newVoucherCode, refusalOf, upgradable, voucherHash } from './licence';
 import { LicenceSetupError } from './licence-setup';
 import type { MailSetup } from './mail';
@@ -90,11 +90,13 @@ export const ORDER_BODY_MAX_BYTES = 512;
 const ORDER_CREATE_ATTEMPTS = 3;
 
 /** Each route's rate limit per caller: its scope and rule. */
-export const SALE_LIMITS: Readonly<Record<'order' | 'state', { readonly scope: string; readonly rule: RateRule }>> = {
+export const SALE_LIMITS: Readonly<Record<'order' | 'state' | 'qr', { readonly scope: string; readonly rule: RateRule }>> = {
   /** New orders: each makes a row, kept up to 30 days. */
   order: { scope: 'sale-order', rule: { limit: 30, windowMs: 3_600_000 } },
   /** An order's state: the buy page polls it while the buyer pays. */
-  state: { scope: 'sale-state', rule: { limit: 120, windowMs: 600_000 } },
+  state: { scope: 'sale-state', rule: { limit: 120, windowMs: 600_000, counted: 'here' } },
+  /** The household read of a buy page opened by a TV's QR (step 98d1). */
+  qr: { scope: 'sale-qr', rule: { limit: 60, windowMs: 600_000, counted: 'here' } },
 };
 
 /** The languages the buy page and Paymentwall's widget are shown in: the site's four (French and Spanish since step 84e2). */
@@ -290,6 +292,21 @@ export async function qrUpgradable(client: () => PrismaClient, household: string
 }
 
 /**
+ * Whether a buy page opened by a TV's QR may read its household (step 98d1): false past the caller's
+ * limit, or without the services' setup. The page then offers no upgrade, as when the read fails.
+ */
+export async function qrReadAllowed(headers: Headers, from: () => Pick<SaleDeps, 'limiter' | 'rateSecret'> = services): Promise<boolean> {
+  try {
+    const { limiter, rateSecret } = from();
+    const { scope, rule } = SALE_LIMITS.qr;
+    return (await limiter.limit(rateKey(scope, callerKey(headers), rateSecret), rule)).ok;
+  } catch (error) {
+    console.error(`sale: the buy page's limit failed (${errorKind(error)})`);
+    return false;
+  }
+}
+
+/**
  * The buy page's model: `country`'s offers on `route` (possibly none), the upgrade among them for a
  * household that may buy it (`upgrade`, step 90c1). A refused `LABLO_WEB_PRICES` or price book,
  * or a book that can't be read (step 94e1), makes the page say "try later" and logs the error's
@@ -411,7 +428,7 @@ export interface SaleDeps {
 /** Counts the request against the caller's limit: null to go ahead, else the 429 answer. */
 async function limited(deps: SaleDeps, request: Request, which: keyof typeof SALE_LIMITS): Promise<Response | null> {
   const { scope, rule } = SALE_LIMITS[which];
-  const decision = await deps.limiter.limit(rateKey(scope, clientIp(request.headers), deps.rateSecret), rule);
+  const decision = await deps.limiter.limit(rateKey(scope, callerKey(request.headers), deps.rateSecret), rule);
   return decision.ok ? null : apiError(429, 'rate_limited', { 'retry-after': retryAfterSeconds(decision) });
 }
 
@@ -423,7 +440,7 @@ function isUniqueClash(error: unknown): boolean {
  * `POST /v1/licence/order`: `{product, lang}` in; `{order, code, amount, currency, widget}` out
  * (201), the widget URL signed for the buyer's country's price. 404 while the sale is off or the
  * product has no price there (a household-only country's code included, unless its entry locks
- * it: Q7, step 90e); 400 or 413 for a body refused; 429 past the limit; 503 (via
+ * it: Q7, step 90e); 403 for another site's page; 400 or 413 for a body refused; 429 past the limit; 503 (via
  * `saleRoute`) when the prices, Paymentwall's keys or the database fail. Nothing is written
  * before the prices and the keys hold.
  *
@@ -445,6 +462,8 @@ function isUniqueClash(error: unknown): boolean {
  * widget signs) and the request's geo country (`requestCountry`); its pingback adds the dollars.
  */
 export async function createOrder(deps: SaleDeps, request: Request): Promise<Response> {
+  const otherSite = otherSiteRefused(request);
+  if (otherSite !== null) return otherSite;
   const refusedHere = await limited(deps, request, 'order');
   if (refusedHere !== null) return refusedHere;
   const body = await readBody(request, ORDER_BODY_MAX_BYTES, orderRequestSchema);

@@ -23,7 +23,8 @@ import { requestCountry } from '../../server/config';
 import { mailOffered } from '../../server/mail';
 import { db } from '../../server/db';
 import { priceBook } from '../../server/price-book';
-import { qrUpgradable, saleModel } from '../../server/sale';
+import type { SaleModel } from '../../server/sale';
+import { qrReadAllowed, qrUpgradable, saleModel } from '../../server/sale';
 import { siteNotice } from '../../server/site-notice';
 import { SiteFooter } from '../../ui/SiteFooter';
 
@@ -46,9 +47,13 @@ export default async function Page(props: PageProps): Promise<ReactNode> {
   // A TV's QR (`?h=`) is the household route, whose prices a household-only country sells too (Q7,
   // step 90b4), and the upgrade to a household holding a One (step 90c1).
   const household = first(query.h);
-  const upgrade = household !== null && (await qrUpgradable(db, household));
+  const asked = await headers();
   // The price book's prices (step 94e1), from the process's read of the last minute; the order reads it afresh.
-  const model = await saleModel(() => priceBook(), requestCountry(await headers()), household === null ? 'code' : 'household', upgrade);
+  const modelFor = (upgrade: boolean): Promise<SaleModel> => saleModel(() => priceBook(), requestCountry(asked), household === null ? 'code' : 'household', upgrade);
+  const plain = await modelFor(false);
+  // The household is read only while the sale is open, and so many times per caller (step 98d1).
+  const upgrade = plain.kind === 'open' && household !== null && (await qrReadAllowed(asked)) && (await qrUpgradable(db, household));
+  const model = upgrade ? await modelFor(true) : plain;
   if (model.kind === 'off') notFound();
   // Step 90e: the country a code bought here is locked to, by its name in the page's language.
   const locked = model.kind === 'open' && model.lockedTo !== null ? countryName(lang, model.lockedTo) : null;

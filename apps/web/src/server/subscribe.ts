@@ -27,7 +27,7 @@ import { CONFIRM_TOKEN, STOP_TOKEN } from '../subscribe/flow';
 import { db } from './db';
 import { errorKind } from './health';
 import type { BodySchema } from './http';
-import { apiError, clientIp, json, readBody } from './http';
+import { apiError, callerKey, json, otherSiteRefused, readBody } from './http';
 import type { Mail, MailSetup } from './mail';
 import { mailSetup } from './mail';
 import { signedId, signedIdOf, SUBSCRIBER_STOP } from './mail-token';
@@ -44,9 +44,17 @@ export const SUBSCRIBE_BODY_MAX_BYTES = 1024;
 // What an address is lives with the pages since step 87b2 (the buy page checks one before ordering).
 export { EMAIL_MAX, normalEmail };
 
-export const SUBSCRIBE_LIMITS: Readonly<Record<'post' | 'mail' | 'token', { readonly scope: string; readonly rule: RateRule }>> = {
+/**
+ * The sign-ups of any 24 hours, whoever asks (step 98d1): the rest of the mail provider's day
+ * (`MAIL_DAY_CAP`) is for the mails of buyers.
+ */
+export const SUBSCRIBE_DAY_MAX = 40;
+
+export const SUBSCRIBE_LIMITS: Readonly<Record<'post' | 'all' | 'mail' | 'token', { readonly scope: string; readonly rule: RateRule }>> = {
   /** Sign-ups per caller address. */
-  post: { scope: 'subscribe', rule: { limit: 10, windowMs: 3_600_000 } },
+  post: { scope: 'subscribe', rule: { limit: 10, windowMs: 86_400_000 } },
+  /** Sign-ups of all callers: one key. Without the shared limiter no sign-up is taken (503). */
+  all: { scope: 'subscribe-all', rule: { limit: SUBSCRIBE_DAY_MAX, windowMs: 86_400_000, counted: 'shared' } },
   /** Confirmation mails per email address. */
   mail: { scope: 'subscribe-mail', rule: { limit: 3, windowMs: 86_400_000 } },
   /** Confirm and stop presses per caller address. */
@@ -200,14 +208,22 @@ function isRace(error: unknown): boolean {
 
 const accepted = (): Response => json({}, 202);
 
-/** `POST /v1/subscribe`: 202 for any well-formed body; a confirmation mail when the address isn't confirmed yet. */
+/**
+ * `POST /v1/subscribe`: 202 for any well-formed body; a confirmation mail when the address isn't
+ * confirmed yet. 403 for another site's page; 429 past the caller's limit or the day's.
+ */
 export async function postSubscribe(deps: SubscribeDeps, request: Request): Promise<Response> {
-  const { post, mail } = SUBSCRIBE_LIMITS;
-  const decision = await deps.limiter.limit(rateKey(post.scope, clientIp(request.headers), deps.rateSecret), post.rule);
+  const refused = otherSiteRefused(request);
+  if (refused !== null) return refused;
+  const { post, all, mail } = SUBSCRIBE_LIMITS;
+  const decision = await deps.limiter.limit(rateKey(post.scope, callerKey(request.headers), deps.rateSecret), post.rule);
   if (!decision.ok) return apiError(429, 'rate_limited', { 'retry-after': retryAfterSeconds(decision) });
   const body = await readBody(request, SUBSCRIBE_BODY_MAX_BYTES, subscribeRequestSchema);
   if (!body.ok) return body.response;
   const { email, lang } = body.value;
+  // Before the address is looked up, so the answer at the day's end is the same for every address.
+  const day = await deps.limiter.limit(all.scope, all.rule);
+  if (!day.ok) return apiError(429, 'rate_limited', { 'retry-after': retryAfterSeconds(day) });
   const now = deps.now();
   await sweepSubscribers(deps, now);
   const row = await deps.db().subscriber.findUnique({ where: { email } });
@@ -234,7 +250,7 @@ const tokenOf = (request: Request): string => new URL(request.url).searchParams.
 
 async function tokenLimit(deps: SubscribeDeps, request: Request): Promise<Response | null> {
   const { token } = SUBSCRIBE_LIMITS;
-  const decision = await deps.limiter.limit(rateKey(token.scope, clientIp(request.headers), deps.rateSecret), token.rule);
+  const decision = await deps.limiter.limit(rateKey(token.scope, callerKey(request.headers), deps.rateSecret), token.rule);
   return decision.ok ? null : apiError(429, 'rate_limited', { 'retry-after': retryAfterSeconds(decision) });
 }
 

@@ -53,7 +53,7 @@ import type { PairSession, PrismaClient } from '../generated/prisma/client';
 import type { BlobStore } from './blob-store';
 import { db } from './db';
 import { errorKind } from './health';
-import { apiError, bearerToken, clientIp, json, readBody, TV_CORS } from './http';
+import { apiError, bearerToken, callerKey, json, readBody, TV_CORS } from './http';
 import type { RateLimiter, RateRule } from './rate-limit';
 import { rateKey, retryAfterSeconds } from './rate-limit';
 import { services } from './services';
@@ -77,10 +77,10 @@ export const PAIR_LIMITS: Readonly<Record<'create' | 'code' | 'phone' | 'tv', { 
   create: { scope: 'pair-new', rule: { limit: 20, windowMs: WINDOW_MS } },
   /** Anything that names a code once: a typed code's key, the payload, the upload. Each is a guess. */
   code: { scope: 'pair-code', rule: { limit: 30, windowMs: WINDOW_MS } },
-  /** The phone's progress, every 2 s for 10 minutes at most. */
-  phone: { scope: 'pair-phone', rule: { limit: 400, windowMs: WINDOW_MS } },
-  /** The TV's poll every 2 s, its status and its file. */
-  tv: { scope: 'pair-tv', rule: { limit: 400, windowMs: WINDOW_MS } },
+  /** The phone's progress, every 2 s for 10 minutes at most. Each instance counts its own polls (step 98d1). */
+  phone: { scope: 'pair-phone', rule: { limit: 400, windowMs: WINDOW_MS, counted: 'here' } },
+  /** The TV's poll every 2 s, its status and its file. The same. */
+  tv: { scope: 'pair-tv', rule: { limit: 400, windowMs: WINDOW_MS, counted: 'here' } },
 };
 
 /** Crockford's base32 (no I, L, O, U): the code's alphabet. */
@@ -137,7 +137,7 @@ function isUniqueClash(error: unknown): boolean {
 /** Counts the request against the caller's limit: null to go ahead, else the 429 answer. */
 async function limited(deps: PairDeps, request: Request, which: keyof typeof PAIR_LIMITS, headers?: Readonly<Record<string, string>>): Promise<Response | null> {
   const { scope, rule } = PAIR_LIMITS[which];
-  const decision = await deps.limiter.limit(rateKey(scope, clientIp(request.headers), deps.rateSecret), rule);
+  const decision = await deps.limiter.limit(rateKey(scope, callerKey(request.headers), deps.rateSecret), rule);
   return decision.ok ? null : apiError(429, 'rate_limited', { ...headers, 'retry-after': retryAfterSeconds(decision) });
 }
 

@@ -55,7 +55,7 @@ import type { PrismaClient } from '../generated/prisma/client';
 import type { BlobStore } from './blob-store';
 import { db } from './db';
 import { errorKind } from './health';
-import { apiError, clientIp, json, readBody, TV_CORS } from './http';
+import { apiError, callerKey, json, readBody, TV_CORS } from './http';
 import type { RateLimiter, RateRule } from './rate-limit';
 import { rateKey, retryAfterSeconds } from './rate-limit';
 import { services } from './services';
@@ -69,7 +69,8 @@ export const SYNC_READ_TRIES = 3;
 
 /** Each route's rate limit per caller: a TV pulls every 5 minutes and pushes at most once a minute. */
 export const SYNC_LIMITS: Readonly<Record<'pull' | 'push', { readonly scope: string; readonly rule: RateRule }>> = {
-  pull: { scope: 'sync-pull', rule: { limit: SYNC_RATE_MAX, windowMs: SYNC_RATE_WINDOW_MS } },
+  /** Each instance counts its own pulls (step 98d1). */
+  pull: { scope: 'sync-pull', rule: { limit: SYNC_RATE_MAX, windowMs: SYNC_RATE_WINDOW_MS, counted: 'here' } },
   push: { scope: 'sync-push', rule: { limit: SYNC_RATE_MAX, windowMs: SYNC_RATE_WINDOW_MS } },
 };
 
@@ -101,7 +102,7 @@ function sameHash(a: string, b: string): boolean {
 /** Counts the request against the caller's limit: null to go ahead, else the 429 answer. */
 async function limited(deps: SyncDeps, request: Request, which: keyof typeof SYNC_LIMITS): Promise<Response | null> {
   const { scope, rule } = SYNC_LIMITS[which];
-  const decision = await deps.limiter.limit(rateKey(scope, clientIp(request.headers), deps.rateSecret), rule);
+  const decision = await deps.limiter.limit(rateKey(scope, callerKey(request.headers), deps.rateSecret), rule);
   return decision.ok ? null : apiError(429, 'rate_limited', { ...TV_CORS, 'retry-after': retryAfterSeconds(decision) });
 }
 

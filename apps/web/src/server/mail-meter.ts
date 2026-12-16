@@ -124,7 +124,7 @@ export class MailMeter implements QuotaWatch {
   /** One more mail under `key`, and the count with it; null when the limiter fails. */
   async #count(key: string, windowMs: number): Promise<number | null> {
     try {
-      const decision = await this.#deps.limiter().limit(key, { limit: COUNT_CEILING, windowMs });
+      const decision = await this.#deps.limiter().limit(key, { limit: COUNT_CEILING, windowMs, counted: 'shared' });
       return decision.ok ? COUNT_CEILING - decision.remaining : null;
     } catch (error) {
       console.warn(`mail: the count failed (${errorKind(error)})`);
@@ -137,7 +137,7 @@ export class MailMeter implements QuotaWatch {
     if (this.#warned.has(key)) return;
     this.#warned.add(key);
     try {
-      const decision = await this.#deps.limiter().limit(`mail-warned:${key}`, { limit: 1, windowMs });
+      const decision = await this.#deps.limiter().limit(`mail-warned:${key}`, { limit: 1, windowMs, counted: 'shared' });
       if (!decision.ok) return;
     } catch (error) {
       // The limiter is down: this process warns anyway, once (`#warned`).

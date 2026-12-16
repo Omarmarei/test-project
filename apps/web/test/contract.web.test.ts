@@ -4,7 +4,7 @@ import { ServiceError } from '../src/server/service-request';
 import { UpstashRateLimiter } from '../src/server/upstash-rate-limiter';
 import { blobStoreContract, type BlobSubject } from './contract/blob-store-contract';
 import { rateLimiterContract, type LimiterSubject } from './contract/rate-limiter-contract';
-import { readyStandIns, s3BlobSubject, STAND_IN_REDIS_REST, STAND_IN_S3, upstashLimiterSubject } from './contract/subjects';
+import { layeredLimiterSubject, readyStandIns, s3BlobSubject, STAND_IN_REDIS_REST, STAND_IN_S3, upstashLimiterSubject } from './contract/subjects';
 
 /**
  * The R2 store and the Upstash limiter against their stand-ins (RELAY step 65a): an S3 server
@@ -34,6 +34,23 @@ describe.skipIf(!on)(`the stand-ins${skipped}`, () => {
       subject = upstashLimiterSubject(STAND_IN_REDIS_REST);
     });
     rateLimiterContract(() => subject);
+  });
+
+  describe("an instance's own counts in front of it keep the contract (step 98d1)", () => {
+    let subject: LimiterSubject;
+    beforeAll(() => {
+      subject = layeredLimiterSubject(STAND_IN_REDIS_REST);
+    });
+    rateLimiterContract(() => subject);
+
+    it('gives two instances one count between them', async () => {
+      const [one, two] = [layeredLimiterSubject(STAND_IN_REDIS_REST).limiter, layeredLimiterSubject(STAND_IN_REDIS_REST).limiter];
+      const rule = { limit: 3, windowMs: 60_000 };
+      const key = `contract:${Date.now()}:two-instances`;
+      const decisions = [];
+      for (const limiter of [one, two, one, two, one]) decisions.push((await limiter.limit(key, rule)).ok);
+      expect(decisions).toStrictEqual([true, true, true, false, false]);
+    });
   });
 
   // What GET /v1/health tells apart (step 65b): a bucket that isn't there, a refused key or token.

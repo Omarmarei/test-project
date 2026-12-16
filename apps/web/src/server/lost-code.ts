@@ -37,7 +37,7 @@ import { LOCALES } from '../phone/lang';
 import type { BuyerLinks, BuyerMailDeps } from './buyer-mail';
 import { BUYER_MAIL_LIMITS, BUYER_UNUSED_KEPT_MS, buyerLinks, buyerStopToken, CODE_MAIL_WORDS, codeMail } from './buyer-mail';
 import { errorKind } from './health';
-import { apiError, clientIp, json, readBody } from './http';
+import { apiError, callerKey, json, otherSiteRefused, readBody } from './http';
 import { newVoucherCode } from './licence';
 import type { Mail } from './mail';
 import type { RateLimiter } from './rate-limit';
@@ -234,9 +234,12 @@ export async function mailLostCodes(deps: Pick<LostDeps, 'db' | 'limiter' | 'rat
   }
 }
 
+/** Another site's page is refused (403), then the caller past its limit (429); null to go ahead. */
 async function callerLimit(limiter: RateLimiter, request: Request, rateSecret: string, which: 'lost' | 'lostPress'): Promise<Response | null> {
+  const otherSite = otherSiteRefused(request);
+  if (otherSite !== null) return otherSite;
   const { scope, rule } = BUYER_MAIL_LIMITS[which];
-  const decision = await limiter.limit(rateKey(scope, clientIp(request.headers), rateSecret), rule);
+  const decision = await limiter.limit(rateKey(scope, callerKey(request.headers), rateSecret), rule);
   return decision.ok ? null : apiError(429, 'rate_limited', { 'retry-after': retryAfterSeconds(decision) });
 }
 
