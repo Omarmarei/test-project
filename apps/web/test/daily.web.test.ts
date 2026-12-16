@@ -129,6 +129,7 @@ function counts(changes: Partial<DailyCounts> = {}): DailyCounts {
     unpaidOrders: 0,
     subscribers: 0,
     telemetry: 0,
+    telemetryTrimmed: 0,
     diag: 0,
     remoteCodes: 0,
     tvCountries: 0,
@@ -138,6 +139,8 @@ function counts(changes: Partial<DailyCounts> = {}): DailyCounts {
     samsung: { read: 0, cancelled: 0, missing: 0, left: 0 },
     // The daily totals (step 94f2): how many days depends on the days earlier tests wrote; every day due is reached.
     stats: expect.objectContaining({ left: 0, snapshots: true }) as DailyCounts['stats'],
+    // The sizes depend on what other files' tests left (step 98d2).
+    stored: { database: expect.any(Number) as number, telemetry: expect.any(Number) as number, blobs: expect.any(Number) as number },
     env: envPresent({}),
     ...changes,
   };
@@ -628,19 +631,42 @@ describe('the routes’ own sweeps, so that a quiet site keeps nothing past its 
     expect(await run({}, limits)).toStrictEqual(counts());
   });
 
+  it('takes at most `pairs` pairings a run, the oldest first, and at most `telemetryBytes` of telemetry stay (step 98d2)', async () => {
+    expect([DAILY_LIMITS.pairs, DAILY_LIMITS.telemetryBytes]).toStrictEqual([200, 300_000_000]);
+    const made = (i: number) => clock - PAIR_ROW_TTL_MS - i;
+    await client.pairSession.createMany({
+      data: [0, 1, 2].map((i) => ({ id: `p-${i}`, codeHash: `code-${i}`, tvPk: 'pk', pollTokenHash: 'poll', createdAt: new Date(made(i)), expiresAt: new Date(made(i) + PAIR_CODE_TTL_MS) })),
+    });
+    const event = (hoursAgo: number) => ({ installId: 'i', kind: 'crash', platform: 'webos', appVersion: '1.1.0', data: { where: 'main', stack: 'x' }, at: new Date(clock), receivedAt: new Date(clock - hoursAgo * 3_600_000) });
+    await client.telemetryEvent.createMany({ data: [event(1), event(30), event(30)] });
+    expect(await run({}, { ...DAILY_LIMITS, pairs: 2 })).toStrictEqual(counts({ pairs: 2 }));
+    expect((await client.pairSession.findMany({ select: { id: true } })).map((row) => row.id)).toStrictEqual(['p-0']);
+    // Room for one event and no more: the older hour goes.
+    expect(await run({}, { ...DAILY_LIMITS, telemetryBytes: 400 })).toStrictEqual(counts({ pairs: 1, telemetryTrimmed: 2 }));
+    expect((await client.telemetryEvent.findMany({})).map((row) => row.receivedAt.getTime())).toStrictEqual([clock - 3_600_000]);
+  });
+
+  it('ends well when what is stored can’t be read: it is noted as not known (step 98d2)', async () => {
+    const read = (strings: TemplateStringsArray, ...values: unknown[]): Promise<unknown> =>
+      strings.join('').includes('pg_database_size') ? Promise.reject(Object.assign(new Error('no size'), { code: 'P2010' })) : client.$queryRaw(strings, ...values);
+    const blind = new Proxy(client, { get: (of, key) => (key === '$queryRaw' ? read : (Reflect.get(of, key) as unknown)) });
+    expect(await run({ db: () => blind })).toStrictEqual(counts({ stored: null }));
+    expect(logged).toStrictEqual(['error: daily: the stored sizes were not read (P2010)']);
+  });
+
   it('ends only a sweep whose blob store fails, and starts none past `budgetMs`; the totals still run (step 94f5)', async () => {
     await seedBlobRows();
     const down = vi.spyOn(store, 'delete').mockRejectedValue(Object.assign(new Error('the store is down at https://r2.example'), { code: 'R2_DOWN' }));
     expect(await run()).toStrictEqual(counts({ backups: null, syncSlots: null, pairs: null }));
     expect(logged).toStrictEqual(['error: daily: the backups sweep failed (R2_DOWN)', 'error: daily: the sync sweep failed (R2_DOWN)', 'error: daily: the pairs sweep failed (R2_DOWN)']);
-    // The backup and the pairing keep their rows for the next run; sync deletes its rows first (sweepSync).
-    expect([await client.backup.count(), await client.syncSlot.count(), await client.pairSession.count()]).toStrictEqual([2, 2, 2]);
+    // The backup keeps its row for the next run; sync and the pairings delete their rows first (sweepSync, sweepPairs).
+    expect([await client.backup.count(), await client.syncSlot.count(), await client.pairSession.count()]).toStrictEqual([2, 2, 1]);
     expect(await client.dailyStat.count({ where: { metric: 'day.done' } })).toBeGreaterThan(0);
     down.mockRestore();
     logged.length = 0;
     expect(await run({}, { ...DAILY_LIMITS, budgetMs: 0 })).toStrictEqual(counts({ backups: null, syncSlots: null, pairs: null, samsung: null }));
-    expect([await client.backup.count(), await client.pairSession.count()]).toStrictEqual([2, 2]);
-    expect(await run()).toStrictEqual(counts({ backups: 1, pairs: 1 }));
+    expect([await client.backup.count(), await client.pairSession.count()]).toStrictEqual([2, 1]);
+    expect(await run()).toStrictEqual(counts({ backups: 1 }));
   });
 
   it("deletes a TV's countries not seen for the privacy text's 365 days, even when the TV checks no more; keeps the TV and its newer countries (step 94c6)", async () => {

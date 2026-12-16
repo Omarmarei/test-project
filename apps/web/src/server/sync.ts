@@ -59,6 +59,7 @@ import { apiError, callerKey, json, readBody, TV_CORS } from './http';
 import type { RateLimiter, RateRule } from './rate-limit';
 import { rateKey, retryAfterSeconds } from './rate-limit';
 import { services } from './services';
+import { deleteBlobs, sweepOnTheWay } from './sweep';
 
 /** How long a household's slots live after its latest push (ADR-018 §D, the backup's number). */
 export const SYNC_TTL_MS = SYNC_KEEP_DAYS * 86_400_000;
@@ -196,7 +197,11 @@ export async function sweepSync(deps: Pick<SyncDeps, 'db' | 'blobs'>, now: numbe
       await tx.syncSlot.deleteMany({ where: { householdId } });
       return rows;
     });
-    for (const row of gone) await deps.blobs.delete(syncBlobKey(householdId, row.slot, row.blob));
+    const { error } = await deleteBlobs(
+      deps.blobs,
+      gone.map((row) => syncBlobKey(householdId, row.slot, row.blob)),
+    );
+    if (error !== null) throw error;
     swept += gone.length;
   }
   return swept;
@@ -314,7 +319,7 @@ export async function pushSync(deps: SyncDeps, request: Request): Promise<Respon
   if (seat !== null) return seat;
   const { householdId } = body.value;
   const now = deps.now();
-  await sweepSync(deps, now);
+  await sweepOnTheWay('sync', () => sweepSync(deps, now));
   const pushed: Pushed[] = Object.entries(body.value.slots).map(([slot, { base, envelope }]) => ({ slot, base, bytes: envelopeBytes(envelope) }));
   const client = deps.db();
   const floor = await floorOf(client, householdId);

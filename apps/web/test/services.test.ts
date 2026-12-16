@@ -1,6 +1,7 @@
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { MemoryBlobStore } from '../src/server/blob-store';
 import { R2BlobStore } from '../src/server/r2-blob-store';
+import { METER_STEP } from '../src/server/call-meter';
 import { MemoryRateLimiter } from '../src/server/rate-limit';
 import { createServices, r2ConfigFrom, resetServices, upstashConfigFrom } from '../src/server/services';
 import { r2Origin } from '../src/server/r2-origin';
@@ -122,6 +123,29 @@ describe('createServices', () => {
     expect(upstashOnly.blobs).toBeInstanceOf(MemoryBlobStore);
     expect(upstashOnly.limiter).toBeInstanceOf(LayeredRateLimiter);
     expect((upstashOnly.limiter as LayeredRateLimiter).shared).toBeInstanceOf(UpstashRateLimiter);
+  });
+
+  it('counts the calls at Upstash, and pushes the warning to the topic the env names (step 98d2)', async () => {
+    const sent: { readonly to: string; readonly body: string }[] = [];
+    vi.stubGlobal('fetch', (to: string | URL | Request, init?: RequestInit) => {
+      sent.push({ to: to instanceof Request ? to.url : String(to), body: typeof init?.body === 'string' ? init.body : '' });
+      // Upstash: let in, as the last one the count takes.
+      return Promise.resolve(Response.json({ result: [1, 0] }));
+    });
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    try {
+      const { limiter } = createServices({ ...UPSTASH, LABLO_ALERT_NTFY_URL: 'https://ntfy.sh/made-up-topic-0123456789abcdef' });
+      for (let i = 1; i < METER_STEP; i++) await limiter.limit('pair-tv:x', { limit: 1000, windowMs: 60_000, counted: 'here' });
+      expect(sent).toStrictEqual([]);
+      await limiter.limit('pair-tv:x', { limit: 1000, windowMs: 60_000, counted: 'here' });
+      expect(sent.map(({ to }) => to)).toStrictEqual([`${UPSTASH.UPSTASH_REDIS_REST_URL}/`, `${UPSTASH.UPSTASH_REDIS_REST_URL}/`, 'https://ntfy.sh/made-up-topic-0123456789abcdef']);
+      expect(sent[0]!.body).toMatch(/calls:\d{4}-\d{2}-\d{2}/);
+      expect(sent[1]!.body).toContain('calls-warned:day-200000:');
+      expect(sent[2]!.body).toContain('Lablo site: 200,000 calls today');
+    } finally {
+      vi.unstubAllGlobals();
+      vi.restoreAllMocks();
+    }
   });
 
   it('gives R2 and Upstash on Vercel when every name is set', async () => {

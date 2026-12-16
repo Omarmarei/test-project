@@ -1037,6 +1037,7 @@ describe('the rate limits', () => {
       // Step 71b2's routes (licence-household.web.test.ts).
       redeem: { scope: 'licence-redeem', rule: { limit: 10, windowMs: 3_600_000 } },
       household: { scope: 'licence-household', rule: { limit: 30, windowMs: 600_000 } },
+      code: { scope: 'licence-code-new', rule: { limit: 30, windowMs: 86_400_000 } },
       seats: { scope: 'licence-seats', rule: { limit: 60, windowMs: 600_000 } },
       // Step 71c1's purchase (licence-purchase.web.test.ts).
       purchase: { scope: 'licence-purchase', rule: { limit: 20, windowMs: 600_000 } },

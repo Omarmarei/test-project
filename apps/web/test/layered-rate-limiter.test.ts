@@ -140,6 +140,32 @@ describe('LayeredRateLimiter', () => {
     await expect(rate.limit('mail-sent:2026-12-16', all)).rejects.toThrow('UPSTASH_HTTP_429');
   });
 
+  it('tells its meter each call, whatever answers it, and each question the shared limiter answered', async () => {
+    const told: string[] = [];
+    const meter = { called: () => Promise.resolve(void told.push('called')), asked: () => Promise.resolve(void told.push('asked')) };
+    const { clock, behind, rate } = layered({ meter });
+    const one: RateRule = { limit: 1, windowMs: 3 * DAY };
+    const k = key('a', 'x');
+    await rate.limit(k, one);
+    await rate.limit(k, one);
+    expect(told).toStrictEqual(['called', 'asked', 'called', 'asked']);
+    // From its memory, and by its own count: a call each, no question.
+    await rate.limit(k, one);
+    await rate.limit(key('b', 'x'), { ...RULE, counted: 'here' });
+    expect(told.slice(4)).toStrictEqual(['called', 'called']);
+    // Down: the question that failed isn't counted, and nothing more is told until it is asked again.
+    behind.state.down = true;
+    await rate.limit(key('c', 'x'), RULE);
+    expect(told.slice(6)).toStrictEqual(['called']);
+    await rate.limit(key('c', 'x'), RULE);
+    await rate.limit(key('b', 'x'), { ...RULE, counted: 'here' });
+    expect(told.slice(7)).toStrictEqual([]);
+    behind.state.down = false;
+    clock.now += SHARED_RETRY_MS;
+    await rate.limit(key('c', 'x'), RULE);
+    expect(told.slice(7)).toStrictEqual(['called', 'asked']);
+  });
+
   it('refuses a rule that allows nothing before it asks or keeps anything', async () => {
     const { behind, rate } = layered();
     await expect(rate.limit('k', { limit: 0, windowMs: 1 })).rejects.toThrow(RangeError);

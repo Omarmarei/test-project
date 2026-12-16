@@ -1,3 +1,4 @@
+import { randomBytes } from 'node:crypto';
 import { DIAG_BODY_MAX_BYTES } from '@lablo/protocol';
 import pg from 'pg';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, inject, it, vi } from 'vitest';
@@ -5,7 +6,7 @@ import * as diagRouteModule from '../src/app/v1/diag/route';
 import type { PrismaClient } from '../src/generated/prisma/client';
 import { createDb } from '../src/server/db';
 import type { DiagDeps } from '../src/server/diag';
-import { DIAG_CODE_ATTEMPTS, DIAG_LIMIT, DIAG_SWEEP_MAX, DIAG_TTL_MS, diagRoute, newDiagCode, postDiag, reportData, sweepDiag } from '../src/server/diag';
+import { DIAG_ALL_LIMIT, DIAG_CODE_ATTEMPTS, DIAG_DAY_LIMIT, DIAG_LIMIT, DIAG_SWEEP_MAX, DIAG_TTL_MS, diagRoute, newDiagCode, postDiag, reportData, sweepDiag } from '../src/server/diag';
 import { CROCKFORD } from '../src/server/pair';
 import { MemoryRateLimiter, rateKey } from '../src/server/rate-limit';
 import { resetServices, services } from '../src/server/services';
@@ -239,6 +240,33 @@ describe('POST /v1/diag', () => {
     expect(refused.bodyUsed).toBe(false);
   });
 
+  it('limits each caller to 20 reports a day', async () => {
+    expect(DIAG_DAY_LIMIT).toStrictEqual({ scope: 'diag-day', rule: { limit: 20, windowMs: DAY } });
+    for (let i = 0; i < 20; i++) {
+      clock = T0 + Math.floor(i / 5) * 3_600_001;
+      expect((await post(body(), { ip: '198.51.100.7' })).status).toBe(201);
+    }
+    clock = T0 + 5 * 3_600_000;
+    const refused = request(body(), { ip: '198.51.100.7' });
+    expect(await answer(postDiag(deps(), refused))).toStrictEqual({ status: 429, body: { error: 'rate_limited' }, cors: '*', cache: 'no-store', retryAfter: String(19 * 3600) });
+    expect(refused.bodyUsed).toBe(false);
+    expect((await post(body(), { ip: '198.51.100.8' })).status).toBe(201);
+    clock = T0 + DAY;
+    expect((await post(body(), { ip: '198.51.100.7' })).status).toBe(201);
+  });
+
+  it('keeps 200 reports a day of all callers, counting only those it could read', async () => {
+    expect(DIAG_ALL_LIMIT).toStrictEqual({ scope: 'diag-all', rule: { limit: 200, windowMs: DAY } });
+    for (let i = 0; i < 5; i++) expect((await post('{not json', { ip: '198.51.100.250' })).status).toBe(400);
+    // Codes as the app makes them: this many of the test's own would meet.
+    const real = deps({ random: (length) => new Uint8Array(randomBytes(length)) });
+    for (let i = 0; i < 200; i++) expect((await post(body(), { ip: `198.51.100.${Math.floor(i / 5)}` }, real)).status).toBe(201);
+    expect(await post(body(), { ip: '198.51.100.251' })).toStrictEqual({ status: 429, body: { error: 'rate_limited' }, cors: '*', cache: 'no-store', retryAfter: '86400' });
+    expect(await client.diagReport.count()).toBe(200);
+    clock = T0 + DAY;
+    expect((await post(body(), { ip: '198.51.100.252' })).status).toBe(201);
+  });
+
   it('sweeps reports received 30 days ago or more, the oldest first and a bounded number a post', async () => {
     expect([DIAG_TTL_MS, DIAG_SWEEP_MAX]).toStrictEqual([30 * DAY, 1000]);
     const put = async (at: number, platform: string): Promise<void> => {
@@ -323,7 +351,7 @@ describe('the route', () => {
     expect(kept.map((r) => r.code)).toStrictEqual(codes);
     const at = (kept[0]!.createdAt as Date).getTime();
     expect([at >= started, at <= Date.now()]).toStrictEqual([true, true]);
-    expect(limits.mock.calls.map((c) => c[0])).toStrictEqual([rateKey('diag', '203.0.113.1', services().rateSecret), rateKey('diag', '203.0.113.1', services().rateSecret)]);
+    expect(limits.mock.calls.map((c) => c[0])).toStrictEqual([0, 1].flatMap(() => [rateKey('diag', '203.0.113.1', services().rateSecret), rateKey('diag-day', '203.0.113.1', services().rateSecret), 'diag-all']));
   });
 
   it('answers 503 when the database fails, logging only the error’s kind', async () => {

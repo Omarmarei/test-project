@@ -9,10 +9,12 @@ import type { PrismaClient } from '../src/generated/prisma/client';
 import { MemoryBlobStore } from '../src/server/blob-store';
 import type { DailyDeps, DailyLimits } from '../src/server/daily';
 import { DAILY_JOB, DAILY_LIMITS, dailyJob } from '../src/server/daily';
-import { flagHash, watchText } from '../src/server/daily-pushes';
+import { dailyPushes, flagHash, watchText } from '../src/server/daily-pushes';
 import { createDb } from '../src/server/db';
 import { bundledConfig } from '../src/server/live-config';
 import type { AlertPush } from '../src/server/ntfy-alert';
+import type { Stored } from '../src/server/stored';
+import { readStored } from '../src/server/stored';
 
 const url = inject('databaseUrl');
 let client: PrismaClient;
@@ -158,7 +160,7 @@ describe('the watch flags', () => {
     expect(pushed[0]).toBe(watchText(['refused-joins', 'failed-codes']));
     expect(pushed[0]).toBe("Lablo watch: 2 new flags (refused-joins 1, failed-codes 1). Look at the panel's watch page.");
     const kept = await state();
-    expect(kept).toStrictEqual({ watch: [flagHash('refused-joins', 'h94f6b-w1'), flagHash('refused-joins', 'h94f6b-w2'), flagHash('failed-codes', 't94f6b-w1')].sort(), digest: '2027-02-28' });
+    expect(kept).toStrictEqual({ watch: [flagHash('refused-joins', 'h94f6b-w1'), flagHash('refused-joins', 'h94f6b-w2'), flagHash('failed-codes', 't94f6b-w1')].sort(), digest: '2027-02-28', stored: { database: 0, blobs: 0 } });
     expect(JSON.stringify(kept)).not.toMatch(/94f6b/);
     expect(pushed.join('\n')).not.toMatch(/94f6b/);
     // The same flags the next day: nothing; a new one: only it.
@@ -180,6 +182,56 @@ describe('the watch flags', () => {
     clock = SUNDAY + 2 * DAY;
     await run();
     expect(pushed.slice(2)).toStrictEqual(["Lablo watch: 1 new flag (refused-joins 1). Look at the panel's watch page."]);
+  });
+});
+
+describe('what is stored (step 98d2)', () => {
+  const GB = 1_000_000_000;
+  const sizes = (database: number, blobs = 0): Stored => ({ database, telemetry: 0, blobs });
+  /** The pushes of a run that found `stored`, the week's digest left out. */
+  async function pushesAt(stored: Stored | null): Promise<string[]> {
+    const before = pushed.length;
+    await dailyPushes({ db: client, alert: fakePush, now: clock, configExpiresAt: null, stored });
+    return pushed.slice(before).filter((text) => !text.startsWith('Lablo week'));
+  }
+
+  it('is pushed once at each share, and again only after it fell below; a run that couldn’t read it changes nothing', async () => {
+    await run();
+    expect(await pushesAt(sizes(0.4 * GB))).toStrictEqual([]);
+    const half = await pushesAt(sizes(0.5 * GB));
+    expect(half).toHaveLength(1);
+    expect(half[0]).toContain('over 50% of');
+    expect(await state()).toMatchObject({ stored: { database: 50, blobs: 0 } });
+    expect(await pushesAt(sizes(0.6 * GB))).toStrictEqual([]);
+    expect(await pushesAt(null)).toStrictEqual([]);
+    expect(await state()).toMatchObject({ stored: { database: 50, blobs: 0 } });
+    expect((await pushesAt(sizes(0.9 * GB)))[0]).toContain('over 80% of');
+    expect(await pushesAt(sizes(0.6 * GB))).toStrictEqual([]);
+    // Back over 80% after it fell under it, and the files on their own.
+    expect(await pushesAt(sizes(0.9 * GB, 5 * GB))).toHaveLength(1);
+    expect(await pushesAt(sizes(0.9 * GB, 5 * GB))).toStrictEqual([]);
+    expect(await state()).toMatchObject({ stored: { database: 80, blobs: 50 } });
+  });
+
+  it('is read by the job itself: the database, its telemetry, and the files by their rows', async () => {
+    const row = (lookupId: string, size: number) => ({ lookupId, writeTokenHash: 'w', size, updatedAt: new Date(SUNDAY), createdAt: new Date(SUNDAY) });
+    await client.backup.deleteMany({});
+    await client.syncSlot.deleteMany({});
+    try {
+      await client.backup.createMany({ data: [row('b98d2-1', 2_000_000_000), row('b98d2-2', 2_000_000_000)] });
+      await client.household.create({ data: household('h98d2') });
+      await client.syncSlot.create({ data: { householdId: 'h98d2', slot: 's', rev: 1, blob: 'b', size: 1_500_000_000, updatedAt: new Date(SUNDAY) } });
+      const stored = await readStored(client);
+      expect(stored.blobs).toBe(5_500_000_000);
+      expect(stored.telemetry).toBeGreaterThan(0);
+      expect(stored.database).toBeGreaterThan(stored.telemetry);
+      await run();
+      expect(pushed[0]).toBe('Lablo storage (runbook web.md, "Near a plan\'s limit"):\nthe backups and sync: 5.5 GB, over 50% of the plan\'s 10.0 GB');
+      expect((await client.jobRun.findUniqueOrThrow({ where: { name: DAILY_JOB } })).counts).toMatchObject({ stored: { blobs: 5_500_000_000 } });
+    } finally {
+      await client.backup.deleteMany({});
+      await client.syncSlot.deleteMany({});
+    }
   });
 });
 

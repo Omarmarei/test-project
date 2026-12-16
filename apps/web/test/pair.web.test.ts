@@ -30,6 +30,7 @@ import {
   createPair,
   PAIR_CODE_TTL_MS,
   PAIR_ROW_TTL_MS,
+  PAIR_SWEEP_MAX,
   PAIR_URL_TTL_MS,
   pairBlobKey,
   pairFileUrl,
@@ -629,6 +630,56 @@ describe('the sweep', () => {
     expect(blobs.keys()).toStrictEqual([pairBlobKey(young.sid, youngPut.key)]);
     expect(await sweepPairs(deps(), T0 + 1 + PAIR_ROW_TTL_MS)).toBe(1);
     expect(blobs.keys()).toStrictEqual([]);
+  });
+
+  /** `count` pairings with a file, made a millisecond apart from T0 on: their rows alone, oldest first. */
+  async function oldPairs(count: number): Promise<{ id: string; key: string }[]> {
+    const made = Array.from({ length: count }, (_, i) => ({ id: `old-${String(i).padStart(3, '0')}`, fileId: `file-${i}` }));
+    await client.pairSession.createMany({
+      data: made.map(({ id, fileId }, i) => ({ id, fileId, codeHash: `hash-${id}`, tvPk: 'k', pollTokenHash: 'p', expiresAt: new Date(T0 + i + PAIR_CODE_TTL_MS) })),
+    });
+    return made.map(({ id, fileId }) => ({ id, key: pairBlobKey(id, fileId) }));
+  }
+  const oldLeft = async (): Promise<string[]> => (await client.pairSession.findMany({ where: { id: { startsWith: 'old-' } }, orderBy: { id: 'asc' } })).map((each) => each.id);
+
+  it('takes 20 rows a new pairing, the oldest first', async () => {
+    expect(PAIR_SWEEP_MAX).toBe(20);
+    const old = await oldPairs(23);
+    const deleted = vi.spyOn(blobs, 'delete');
+    clock = T0 + PAIR_ROW_TTL_MS + 100;
+    await newTv();
+    expect(await oldLeft()).toStrictEqual(old.slice(20).map(({ id }) => id));
+    expect(deleted.mock.calls.map(([key]) => key).sort()).toStrictEqual(old.slice(0, 20).map(({ key }) => key).sort());
+    await newTv();
+    expect(await oldLeft()).toStrictEqual([]);
+  });
+
+  it('takes other rows than a sweep under way, and never waits for it', async () => {
+    const old = await oldPairs(30);
+    clock = T0 + PAIR_ROW_TTL_MS + 100;
+    await raw.query('BEGIN');
+    try {
+      await raw.query(`SELECT "id" FROM "PairSession" WHERE "id" < 'old-020' FOR UPDATE`);
+      expect(await sweepPairs(deps(), clock)).toBe(10);
+      expect(await oldLeft()).toStrictEqual(old.slice(0, 20).map(({ id }) => id));
+    } finally {
+      await raw.query('ROLLBACK');
+    }
+    // Two pairings at once: each file is deleted once.
+    const deleted = vi.spyOn(blobs, 'delete');
+    await Promise.all([newTv(), newTv()]);
+    expect(await oldLeft()).toStrictEqual([]);
+    expect(deleted.mock.calls.map(([key]) => key).sort()).toStrictEqual(old.slice(0, 20).map(({ key }) => key).sort());
+  });
+
+  it('never refuses the pairing it runs in: the store’s failure is one log line, and its rows are gone', async () => {
+    await oldPairs(3);
+    vi.spyOn(blobs, 'delete').mockRejectedValue(new TypeError('https://files.example/secret'));
+    const errors = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    clock = T0 + PAIR_ROW_TTL_MS + 100;
+    await newTv();
+    expect(errors.mock.calls).toStrictEqual([['pair: the sweep failed (TypeError)']]);
+    expect(await oldLeft()).toStrictEqual([]);
   });
 });
 

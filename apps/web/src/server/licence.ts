@@ -164,16 +164,18 @@ export const LICENCE_BODY_MAX_BYTES = 2048;
 
 /**
  * The rate limits per caller address. A TV checks at its start and every 12 h, and many TVs may
- * share one address. New TVs are counted again, per day: each makes a row that is never deleted.
+ * share one address. New TVs are counted again, per day: each makes a row that is never deleted,
+ * and so are new Lablo codes (`code`, step 98d2), whose sync slots are kept beside them.
  * A voucher is 60 bits, so redeems are few; the household's writes (create, join, removal) share
  * one limit, and its seat list has its own. A purchase reads Samsung's list, so it has its own too;
  * so do Samsung's CheckValues (a shelf asks one, a restore one per page of its purchase list).
  */
-export const LICENCE_LIMITS: Readonly<Record<'check' | 'register' | 'redeem' | 'household' | 'seats' | 'purchase' | 'store', { readonly scope: string; readonly rule: RateRule }>> = {
+export const LICENCE_LIMITS: Readonly<Record<'check' | 'register' | 'redeem' | 'household' | 'code' | 'seats' | 'purchase' | 'store', { readonly scope: string; readonly rule: RateRule }>> = {
   check: { scope: 'licence-check', rule: { limit: 120, windowMs: 600_000 } },
   register: { scope: 'licence-register', rule: { limit: 100, windowMs: 86_400_000 } },
   redeem: { scope: 'licence-redeem', rule: { limit: 10, windowMs: 3_600_000 } },
   household: { scope: 'licence-household', rule: { limit: 30, windowMs: 600_000 } },
+  code: { scope: 'licence-code-new', rule: { limit: 30, windowMs: 86_400_000 } },
   seats: { scope: 'licence-seats', rule: { limit: 60, windowMs: 600_000 } },
   purchase: { scope: 'licence-purchase', rule: { limit: 20, windowMs: 600_000 } },
   store: { scope: 'licence-store', rule: { limit: 60, windowMs: 600_000 } },
@@ -846,6 +848,10 @@ async function seatIn(deps: LicenceDeps, request: Request, create: boolean): Pro
   const tv = await claimTv(deps, request, body.value, now, { householdId });
   if (tv === 'blocked') return blockedAnswer();
   if (tv instanceof Response) return tv;
+  if (create && (await deps.db().household.count({ where: { id: householdId } })) === 0) {
+    const tooMany = await limited(deps, request, 'code');
+    if (tooMany !== null) return tooMany;
+  }
   const authHash = tokenHash(auth)!;
   const outcome = await deps.db().$transaction(async (tx) => {
     const mine = await tx.seat.findUnique({ where: { tvIdHash: tv.tvIdHash }, select: { householdId: true } });

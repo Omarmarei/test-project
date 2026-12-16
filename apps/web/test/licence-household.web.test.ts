@@ -862,6 +862,33 @@ describe('the rate limits', () => {
     expect((await call(listSeats, 'seats', { tvId: tv.tvId, secret: tv.secret, ...homeBody(home) }, deps(), ip)).status).toBe(200);
   });
 
+  it('refuse the 31st new Lablo code from one address in a day; a join, and a code that is there already, go ahead', async () => {
+    const ip = '192.0.2.11';
+    expect(LICENCE_LIMITS.code).toStrictEqual({ scope: 'licence-code-new', rule: { limit: 30, windowMs: DAY } });
+    const make = (tv: LicenceKeys, home: HouseholdKeys, from = ip) => call(createHousehold, 'household', { ...tvBody(tv), ...homeBody(home), label: label(home) }, deps(), from);
+    const made: { tv: LicenceKeys; home: HouseholdKeys }[] = [];
+    for (let i = 0; i < 30; i++) {
+      // The household's writes are 30 in 10 minutes.
+      clock = T0 + Math.floor(i / 15) * 600_001;
+      const one = { tv: newTv(), home: newHome() };
+      made.push(one);
+      expect((await make(one.tv, one.home)).status).toBe(200);
+    }
+    clock = T0 + 3_600_000;
+    const late = { tv: newTv(), home: newHome() };
+    expect(await make(late.tv, late.home)).toMatchObject(limitedAnswer);
+    expect(await client.household.count({ where: { id: late.home.householdId } })).toBe(0);
+    expect((await make(made[0]!.tv, made[0]!.home)).status).toBe(200);
+    expect((await call(joinHousehold, 'seat', { ...tvBody(late.tv), ...homeBody(made[0]!.home), label: label(made[0]!.home) }, deps(), ip)).status).toBe(200);
+    // A join to a code that isn't there makes none: it gets its own answer.
+    const lost = newHome();
+    expect((await call(joinHousehold, 'seat', { ...tvBody(newTv()), ...homeBody(lost), label: label(lost) }, deps(), ip)).status).toBe(404);
+    // Another address, and the same one a day later.
+    expect((await make(newTv(), newHome(), '192.0.2.12')).status).toBe(200);
+    clock = T0 + DAY;
+    expect((await make(newTv(), newHome())).status).toBe(200);
+  });
+
   it('refuse the 61st seat list from one address in 10 minutes', async () => {
     const tv = newTv();
     const home = newHome();
