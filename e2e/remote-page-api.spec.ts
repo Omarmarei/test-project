@@ -434,8 +434,8 @@ async function boxFlow(page: Page, lang: Lang): Promise<void> {
   await expect(typeInput(page)).toHaveValue(typed.slice(0, 2));
   await expect(typeLabel(page)).toHaveText(label);
   await expect(typeLabel(page)).toHaveAttribute('lang', tvLang);
-  await expect(page.getByTestId('type-hint')).toHaveText('');
-  await expect(typeInput(page)).not.toHaveAttribute('aria-describedby');
+  await expect(page.getByTestId('type-hint')).toHaveText(words['remote.typeOn'] as string);
+  await expect(typeInput(page)).toHaveAttribute('aria-describedby', 'type-hint');
   // The pad stays where it was when the field came.
   expect((await page.getByTestId('pad').boundingBox())!.y).toBe(padY);
   await expect(typeInput(page)).toHaveAttribute('dir', 'auto');

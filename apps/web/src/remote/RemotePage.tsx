@@ -1396,9 +1396,10 @@ function TypeBox({
 }): ReactNode {
   const on = enabled && field !== null;
   const label = field === null || field.label === '' ? null : field.label;
-  // Under the row, not a placeholder (one is cut at a phone's width); its line kept when empty, so
-  // the pad stays under the thumb as the TV's focus moves.
-  const hint = field === null ? t('remote.typeNone') : field.input === 'password' ? t('remote.typePassword') : null;
+  // Under the row, not a placeholder (one is cut at a phone's width): always a line, so the pad
+  // stays under the thumb as the TV's focus moves. The label is the TV's word, so the line says
+  // when to trust it (step 98f2): only with the box on one's own TV.
+  const hint = t(field === null ? 'remote.typeNone' : field.input === 'password' ? 'remote.typePassword' : 'remote.typeOn');
   return (
     <form
       className="phone__type"
@@ -1421,7 +1422,7 @@ function TypeBox({
           value={typed}
           onChange={(event) => typing.type(event.target.value)}
           disabled={!on}
-          aria-describedby={hint === null ? undefined : 'type-hint'}
+          aria-describedby="type-hint"
           maxLength={field === null ? undefined : field.max}
           autoComplete="off"
           autoCapitalize="off"
