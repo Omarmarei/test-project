@@ -1380,6 +1380,19 @@ Decisions 1 and 2 apply from leg 481 on. Decision 3 applies once 95b is merged.
       - **The relay is deployed** (leg 651, version `a94718aa-cc56-4c79-b9f4-050476c35263`, with 98d3), and its live check passed, every line of the run folder's `live-relay.mts`. To roll back: the version of 2026-12-09, `c77467bc`.
   - [ ] 98e. **Known attacks on the web and admin apps.** The OWASP Top 10 list: injection, XSS, CSRF, SSRF (our servers never fetch a user's URL), broken access control on every endpoint, sessions, headers and CSP, secrets in bundles and logs, dependencies with known holes.
     - [ ] 98e1. The website.
+      - **Run and built in leg 656, green and not committed** (PR #68 was still open; a copy is the run folder's `98e1.patch`). Results in the audit file, F35 to F39:
+        - a QR link to a Lablo code first asks "Does your TV show this code?" (`state.ts` view `confirm`, `PhonePage.tsx` `ConfirmView`, the `mine.*` words x4); every form of `/p` says the TV should be showing the code (`form.mine`);
+        - sync answers a blocked TV and a frozen household 403 `blocked`, after the proof (`sync.ts` `refusedSeat`);
+        - `/dev/mail` answers this machine's own names only (`dev-mail.ts` `toThisMachine`);
+        - the email sign-up answers before it looks the address up, its work runs through `after()` (`subscribe.ts` `mailConfirmation`, `SignUpDeps`), and its note says what to do when no mail comes;
+        - every path gets the site's security headers (`next.config.ts` `pageHeaders`, `/:path*` first).
+      - **Passed:** the website's unit tests it touches (790), `sync.web` and `subscribe.web` (91), typecheck, lint of the touched files.
+      - **Left, in order:**
+        1. The tests and the second look under "98e1. The website, what is left" in the audit file (items 1 to 3).
+        2. The web e2e: `apps/web/e2e/phone.spec.ts` lines 501–530 and 551–580 (the link's QR now has the question first: check its words and the code in en and ar, a screenshot of each answer, "Yes", and one test of "No"; line 556's typed code goes straight to the form); `subscribe.spec.ts` lines 47, 101 and 180 (the mail comes after the answer: poll for it); a header check on a path that isn't there and on `/v1/health`, in `site.spec.ts` beside line 178.
+        3. `pnpm test`, `pnpm test:web`, then the mutants (list first), `pnpm build:web` and the e2e specs above plus `lost-code`, `remind`, `buy`, `home`, `legal`, `site`, and the TV's `remote-page-api` (it checks the headers of `/r` and `/h`).
+        4. The docs: runbook web.md (sync's answers, `/dev/mail`, the sign-up, the headers), architecture.md §3.3 A (the phone page's question), admin-panel.md "Freeze a household" (sync stops too).
+        5. Its PR, then the live check: the headers on a 404 and on `/v1/health`, `/dev/mail` 404, a QR link's question on `/p`.
     - [ ] 98e2. The panel, CI and the dependencies.
   - [ ] 98f. **The TV app and the phone.** Hostile playlists, guides, logos and provider answers; what a phone or a helper may do; the crypto's use (keys, nonces, replays); the config's signature and rollback; what the TV stores in the clear.
     - [ ] 98f1. Lists, guides and servers.
@@ -1473,3 +1486,4 @@ Decisions 1 and 2 apply from leg 481 on. Decision 3 applies once 95b is merged.
 | 653 | 2026-12-16 | 98c1 | partial: built and checked, 39 mutants killed, docs written; its PR is open and armed, the merge and the live check are left | this row's commit |
 | 654 | 2026-12-16 | 98c2 | partial: the runs done against the local site, the code and its tests written and green, not committed (`98c2.patch`); mutants, docs and PR are left; one question for Omar. PR #67 was merging at the end | this row's commit |
 | 655 | 2026-12-16 | 98c1, 98c2 | 98c1 done: PR #67 live (health, `/buy/lost`, `/privacy`). 98c2 partial: 58 of 59 mutants killed (one changes nothing), four checks and two e2e tests added, the docs written, PR #68 open and armed; its merge and live check are left | `e1407429`, `dedf0a45` |
+| 656 | 2026-12-16 | 98e1 | partial: the runs done against the local site, the code and most of its tests written and green, not committed (`98e1.patch`); four tests, the web e2e, mutants, docs and PR are left. PR #68 was still in CI at the end | this row's commit |
