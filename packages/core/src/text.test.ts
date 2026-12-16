@@ -1,6 +1,6 @@
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
-import { collapseSpace, cutText, decodeBase64Utf8 } from './text';
+import { collapseSpace, cutText, decodeBase64Utf8, trimEndOf } from './text';
 
 const b64 = (s: string): string => Buffer.from(s, 'utf8').toString('base64');
 
@@ -43,5 +43,21 @@ describe('cutText and collapseSpace', () => {
 
   it('collapses whitespace runs', () => {
     expect(collapseSpace(' a \n\t b  ')).toBe('a b');
+  });
+});
+
+describe('trimEndOf', () => {
+  it('drops every one of the character at the end, and nothing else', () => {
+    expect(trimEndOf('a==', '=')).toBe('a');
+    expect(trimEndOf('=a=b', '=')).toBe('=a=b');
+    expect(trimEndOf('===', '=')).toBe('');
+    expect(trimEndOf('', '=')).toBe('');
+    expect(trimEndOf('http://h/c//', '/')).toBe('http://h/c');
+  });
+
+  it('reads base64 of 130,000 padding characters at once', () => {
+    const from = performance.now();
+    expect(decodeBase64Utf8(`${'='.repeat(131_072)}a`)).toBeNull();
+    expect(performance.now() - from).toBeLessThan(1_000);
   });
 });

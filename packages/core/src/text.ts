@@ -10,6 +10,13 @@ export function cutText(value: string, max = MAX_TEXT): string {
   return text.slice(0, last >= 0xd800 && last <= 0xdbff ? max - 1 : max).trim();
 }
 
+/** `text` without the `c`s it ends with, in one pass (a regex such as `/=+$/` tries again at each `c`). */
+export function trimEndOf(text: string, c: string): string {
+  let end = text.length;
+  while (end > 0 && text.charAt(end - 1) === c) end--;
+  return end === text.length ? text : text.slice(0, end);
+}
+
 /** Collapses runs of whitespace (newlines included) to one space, and trims. */
 export function collapseSpace(value: string): string {
   return value.replace(/\s+/g, ' ').trim();
@@ -26,7 +33,7 @@ for (let i = 0; i < B64.length; i++) B64_INDEX[B64.charAt(i)] = i;
  * Pure: `atob` and `TextDecoder` are platform APIs, which `core` doesn't use.
  */
 export function decodeBase64Utf8(input: string): string | null {
-  const text = input.replace(/\s+/g, '').replace(/=+$/, '');
+  const text = trimEndOf(input.replace(/\s+/g, ''), '=');
   if (text.length % 4 === 1 || !/^[A-Za-z0-9+/]*$/.test(text)) return null;
   const bytes: number[] = [];
   let buffer = 0;

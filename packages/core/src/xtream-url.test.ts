@@ -148,3 +148,16 @@ describe('parseXtreamStreamUrl', () => {
     );
   });
 });
+
+describe('a panel link with many slashes', () => {
+  it('drops the ones before its page, and takes no longer for 32,000 of them', () => {
+    expect(xtreamFromM3uUrl('http://h.test/c///get.php?username=u&password=p')?.base).toBe('http://h.test/c');
+    expect(normalizeXtreamBase('http://h.test/c///')).toBe('http://h.test/c');
+    const from = performance.now();
+    for (let i = 0; i < 20; i++) {
+      expect(xtreamFromM3uUrl(`http://h.test${'/'.repeat(32_000)}x/xmltv.php?username=u&password=p`)?.base.length).toBe(13 + 32_000 + 1);
+      expect(normalizeXtreamBase(`http://h.test${'/'.repeat(32_000)}x`)?.length).toBe(13 + 32_000 + 1);
+    }
+    expect(performance.now() - from).toBeLessThan(1_500);
+  });
+});

@@ -1,7 +1,7 @@
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import type { M3uEntry, M3uParserOptions } from './m3u';
-import { M3uParser } from './m3u';
+import { MAX_ATTRIBUTES, MAX_PLAYLIST_GUIDES, M3uParser } from './m3u';
 
 const BOM = String.fromCharCode(0xfeff);
 
@@ -233,5 +233,26 @@ describe('M3uParser fuzz', () => {
       ),
       { numRuns: 1000 },
     );
+  });
+});
+
+describe('a playlist that names many guides', () => {
+  it('keeps the first ones, each once, over all its header lines', () => {
+    const lines: string[] = [];
+    for (let i = 0; i < 30; i++) lines.push(`#EXTM3U url-tvg="http://epg.test/${i}.xml,http://epg.test/0.xml" x-tvg-url="http://epg.test/x${i}.xml"`);
+    const { header } = parseChunks([`${lines.join('\n')}\n#EXTINF:-1,A\nhttp://h.test/1\n`]);
+    expect(header.epgUrls).toHaveLength(MAX_PLAYLIST_GUIDES);
+    expect(header.epgUrls.slice(0, 4)).toEqual(['http://epg.test/0.xml', 'http://epg.test/x0.xml', 'http://epg.test/1.xml', 'http://epg.test/x1.xml']);
+    expect(new Set(header.epgUrls).size).toBe(MAX_PLAYLIST_GUIDES);
+    expect(MAX_PLAYLIST_GUIDES).toBe(20);
+  });
+
+  it('keeps as many header attributes as one line may have', () => {
+    const lines: string[] = [];
+    for (let i = 0; i < 100; i++) lines.push(`#EXTM3U a${i}="${i}" b${i}="${i}"`);
+    const { header } = parseChunks([`${lines.join('\n')}\n`]);
+    expect(header.attrs.size).toBe(MAX_ATTRIBUTES);
+    expect(header.attrs.get('b31')).toBe('31');
+    expect(header.attrs.has('a32')).toBe(false);
   });
 });

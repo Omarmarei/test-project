@@ -10,7 +10,8 @@
  *    Its basis (the generations, the tier, the mappings and `EPG_INGEST_VERSION`) is stored with
  *    each guide: while it is the same, a guide whose server answers 304 or whose bytes hash the
  *    same is left as it is, and only its past days are pruned.
- * 3. Fetch, FNV-1a, gunzip and UTF-8 as the catalog ingest does, into core's `EpgGuideReader`.
+ * 3. Fetch, FNV-1a, gunzip and UTF-8 as the catalog ingest does, within the same limits
+ *    (download-limits.ts), into core's `EpgGuideReader`.
  *    Its buckets are written about 10 per transaction (fragments merged with the stored record),
  *    with the throttle's busy pause and low-tier duty cycle between batches.
  * 4. A guide cut short, or one that isn't XMLTV at all, fails (`format`); nothing is written then.
@@ -60,6 +61,8 @@ import type { GunzipMode } from './gunzip';
 import { MaybeGunzip } from './gunzip';
 import { onSuccess, transact } from './idb';
 import { readEpgOverrides } from './profile';
+import type { DownloadLimits } from './download-limits';
+import { DOWNLOAD_LIMITS, limitedBytes, limitedTransport } from './download-limits';
 import type { IngestErrorCode } from './ingest-errors';
 import { IngestError, headerNumber, ingestError } from './ingest-errors';
 import type { CancelToken } from './rpc';
@@ -147,6 +150,8 @@ export interface EpgIngestOptions {
   throttle?: Throttle;
   now?: () => number;
   gunzip?: GunzipMode;
+  /** What each guide's download may take (default `DOWNLOAD_LIMITS`). */
+  limits?: DownloadLimits;
   /** Programmes the reader holds before it hands buckets out (core's default: 20,000). */
   flushAt?: number;
   onProgress?: (progress: EpgProgress) => void;
@@ -268,10 +273,12 @@ export async function runEpgIngest(
   wanted: EpgWanted,
   options: EpgIngestOptions,
 ): Promise<EpgResult> {
-  const { db, transport } = options;
+  const { db } = options;
   const epgSrc = guide.epgSrc;
   const rank = job.rank ?? 0;
   const token = options.token ?? NEVER;
+  const limits = options.limits ?? DOWNLOAD_LIMITS;
+  const transport = limitedTransport(options.transport, limits, token);
   const throttle = options.throttle ?? new Throttle();
   const now = options.now ?? (() => Date.now());
   const started = now();
@@ -341,7 +348,7 @@ export async function runEpgIngest(
       tapBytes(res, (chunk) => hasher.update(chunk)),
       options.gunzip,
     );
-    const text = decodeUtf8(unzip);
+    const text = decodeUtf8(limitedBytes(unzip, limits.bytes));
     current = text;
     const nowMs = now();
     const reader = new EpgGuideReader({

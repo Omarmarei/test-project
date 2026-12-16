@@ -72,8 +72,13 @@ export interface M3uParserOptions {
 }
 
 export const DEFAULT_MAX_LINE_LENGTH = 32 * 1024;
-/** Attributes kept per `#EXTINF` line; the rest are ignored. */
+/** Attributes kept per `#EXTINF` line, and over all the header lines; the rest are ignored. */
 export const MAX_ATTRIBUTES = 64;
+/**
+ * Guides a playlist's header lines may name; the rest are ignored. Each one is a download of its
+ * own at every guide refresh, from whatever address the playlist wrote.
+ */
+export const MAX_PLAYLIST_GUIDES = 20;
 
 const EPG_URL_ATTRIBUTES = ['url-tvg', 'x-tvg-url', 'tvg-url'];
 const URL_LINE = /^[A-Za-z][A-Za-z0-9+.-]{0,15}:\/\//;
@@ -227,10 +232,11 @@ export class M3uParser {
     const attrs = new Map<string, string>();
     parseAttributes(body, 0, attrs, this.stats);
     attrs.forEach((value, key) => {
-      if (!this.header.attrs.has(key)) this.header.attrs.set(key, value);
+      if (!this.header.attrs.has(key) && this.header.attrs.size < MAX_ATTRIBUTES) this.header.attrs.set(key, value);
       if (EPG_URL_ATTRIBUTES.indexOf(key) === -1) return;
       for (const part of value.split(',')) {
         const url = part.trim();
+        if (this.header.epgUrls.length >= MAX_PLAYLIST_GUIDES) return;
         if (url.length > 0 && this.header.epgUrls.indexOf(url) === -1) this.header.epgUrls.push(url);
       }
     });

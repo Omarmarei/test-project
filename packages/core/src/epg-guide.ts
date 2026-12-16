@@ -29,7 +29,7 @@
 
 import type { DeviceTier } from './device';
 import type { EpgMatchStats, EpgWantedChannel, EpgWantedSet } from './epg-match';
-import { EPG_MATCH_METHODS, EpgMatcher } from './epg-match';
+import { EPG_MATCH_METHODS, EpgMatcher, ownString } from './epg-match';
 import type { ZoneOffset } from './timezone';
 import type { XmltvItem, XmltvProgramme, XmltvStats } from './xmltv';
 import { XmltvTokenizer, parseXmltvTime, xmltvTimeHasZone } from './xmltv';
@@ -402,6 +402,23 @@ export interface EpgSourceReport {
   xmltv: XmltvStats;
 }
 
+/** A copy of `p` that keeps no chunk of the guide alive (`ownString`): a programme held back until its channel comes. */
+function ownProgramme(p: XmltvProgramme): XmltvProgramme {
+  const own = (s: string | null): string | null => (s === null ? null : ownString(s));
+  return {
+    type: 'programme',
+    channel: ownString(p.channel),
+    start: ownString(p.start),
+    stop: own(p.stop),
+    title: ownString(p.title),
+    subTitle: own(p.subTitle),
+    desc: own(p.desc),
+    category: own(p.category),
+    episode: own(p.episode),
+    icon: own(p.icon),
+  };
+}
+
 /** Reads one guide: push decoded text, write the buckets each call returns, then `end()`. */
 export class EpgGuideReader {
   readonly matcher: EpgMatcher;
@@ -537,8 +554,8 @@ export class EpgGuideReader {
       this.programme(item, c, out);
     } else if (c < 0 && this.orphanCount < this.orphanCap) {
       const list = this.orphans.get(item.channel);
-      if (list === undefined) this.orphans.set(item.channel, [item]);
-      else list.push(item);
+      if (list === undefined) this.orphans.set(ownString(item.channel), [ownProgramme(item)]);
+      else list.push(ownProgramme(item));
       this.orphanCount++;
     } else {
       // Not reached: wantChannel let it through as used, or as an orphan with room left.

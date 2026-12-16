@@ -6,6 +6,11 @@
  * Decompression uses the engine's `DecompressionStream` where it exists (Chromium 80+), and
  * fflate's streaming `Gunzip` (pure JS, about 8 KB) on older engines. A body that ends before
  * the gzip stream does is an error, never a shorter catalog.
+ *
+ * Packed bytes go in `STEP_BYTES` at a time, and what each step gives is read before the next one
+ * goes in: gzip packs up to about a thousandfold, so one network chunk could otherwise unpack to
+ * hundreds of megabytes at once. How much a whole answer may unpack to is the reader's limit
+ * (download-limits.ts).
  */
 
 import { Gunzip } from 'fflate';
@@ -13,6 +18,9 @@ import type { ByteSource } from './bytes';
 import { NetworkError } from './bytes';
 
 export type GunzipMode = 'auto' | 'native' | 'fflate';
+
+/** The most packed bytes unpacked in one step (at most about 33 MB come out of it). */
+export const STEP_BYTES = 32 * 1024;
 
 /** The bytes are not valid gzip. */
 export class GzipError extends Error {
@@ -82,7 +90,8 @@ export class MaybeGunzip implements ByteSource {
     if (!this.gzipped) return replay;
     const native = this.mode === 'native' || (this.mode === 'auto' && hasNativeGunzip());
     this.engine = native ? 'native' : 'fflate';
-    return native ? nativeGunzip(replay) : fflateGunzip(replay);
+    const steps = inSteps(replay);
+    return native ? nativeGunzip(steps) : fflateGunzip(steps);
   }
 }
 
@@ -93,6 +102,19 @@ function replayHead(head: Uint8Array[], source: ByteSource, ended: boolean): Byt
       const next = head.shift();
       if (next) return next;
       return ended ? null : source.read();
+    },
+    cancel: () => source.cancel(),
+  };
+}
+
+/** `source`'s chunks, cut to `STEP_BYTES` each. */
+function inSteps(source: ByteSource): ByteSource {
+  let rest: Uint8Array | null = null;
+  return {
+    async read() {
+      const chunk = rest ?? (await source.read());
+      rest = chunk !== null && chunk.length > STEP_BYTES ? chunk.subarray(STEP_BYTES) : null;
+      return rest === null ? chunk : chunk!.subarray(0, STEP_BYTES);
     },
     cancel: () => source.cancel(),
   };

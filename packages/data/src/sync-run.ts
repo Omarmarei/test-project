@@ -14,7 +14,7 @@
  * - **The run's ids** (`planRun`): `syncIds` with the household's `sources` as pulled (else as last
  *   seen), so a source without its login matches the household's entry before its items are sent.
  * - **Opening a slot** (`openSlot`): an envelope that doesn't open with its section's key, isn't
- *   gzip and JSON, isn't a document of that section, or names another revision than its slot's is
+ *   gzip and JSON, unpacks past `SYNC_PLAIN_MAX_BYTES`, isn't a document of that section, or names another revision than its slot's is
  *   `unreadable`: it is merged as no document and written over at this TV's next push, on the
  *   slot's revision. A higher format (`v`) is `newer`: that section is neither applied nor pushed.
  * - **This TV's side** (`localOf`): with a base, the base and its changes, stamped again with the
@@ -47,7 +47,8 @@ import { openSection, sealSection, utf8 } from '@lablo/crypto';
 import type { SyncDoc, SyncItem, SyncRegister } from '@lablo/core/sync-merge';
 import { canonicalJson, clampStamps, mergeSection, pruneTombstones } from '@lablo/core/sync-merge';
 import { SYNC_CT_MAX_BYTES, SYNC_DOC_VERSION, SYNC_KEEP_DAYS } from '@lablo/protocol/sync-limits';
-import { gunzipSync, gzipSync } from 'fflate';
+import { gzipSync } from 'fflate';
+import { gunzipText } from './gunzip-sync';
 import type { ProfileDoc } from './profile';
 import type { PulledSlot } from './sync-api';
 import type { SyncIds } from './sync-refs';
@@ -62,6 +63,12 @@ import { NO_CHANGES, SYNC_STATE_SECTIONS, changedSections, firstSyncDoc, idsIn, 
 /** How long a tombstone is kept (ADR-018 §E): 180 days. */
 export const SYNC_KEEP_MS = SYNC_KEEP_DAYS * 86_400_000;
 
+/**
+ * The most a section's document may unpack to. Its envelope holds under 400 KB, and a document's
+ * JSON packs about tenfold.
+ */
+export const SYNC_PLAIN_MAX_BYTES = 8 * 1024 * 1024;
+
 /** A secretbox's tag. */
 const TAG_BYTES = 16;
 
@@ -71,10 +78,11 @@ export type OpenedSlot = SyncDoc | 'newer' | 'unreadable';
 /** The envelope pulled for `section` at revision `rev`, opened with the section's key (see the header). */
 export function openSlot(envelope: SyncEnvelope, key: Uint8Array, section: SectionName, rev: number): OpenedSlot {
   const plain = openSection(envelope, key);
-  if (plain === null) return 'unreadable';
+  const text = plain === null ? null : gunzipText(plain, SYNC_PLAIN_MAX_BYTES);
+  if (text === null) return 'unreadable';
   let parsed: unknown;
   try {
-    parsed = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(gunzipSync(plain))) as unknown;
+    parsed = JSON.parse(text) as unknown;
   } catch {
     return 'unreadable';
   }
@@ -87,9 +95,12 @@ export function openSlot(envelope: SyncEnvelope, key: Uint8Array, section: Secti
   return doc === null || doc.v !== SYNC_DOC_VERSION || doc.rev !== rev ? 'unreadable' : doc;
 }
 
-/** `doc` gzipped and sealed under its section's key, or `null` when its envelope would pass `SYNC_ENVELOPE_MAX_BYTES`. */
+/** `doc` gzipped and sealed under its section's key, or `null` when its envelope would pass `SYNC_ENVELOPE_MAX_BYTES` or its JSON `SYNC_PLAIN_MAX_BYTES`. */
 export function sealDoc(doc: SyncDoc, key: Uint8Array): SyncEnvelope | null {
-  const plain = gzipSync(utf8(JSON.stringify(doc)));
+  const json = utf8(JSON.stringify(doc));
+  // No TV would open it (`openSlot`).
+  if (json.length > SYNC_PLAIN_MAX_BYTES) return null;
+  const plain = gzipSync(json);
   return plain.length + TAG_BYTES > SYNC_CT_MAX_BYTES ? null : sealSection(plain, key);
 }
 

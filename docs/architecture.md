@@ -1311,14 +1311,27 @@ Profile schema changes go through versioned migrations with fixture tests. A mig
 1. **Trigger.** A refresh runs when a source is added, when the user asks, or at launch if the cache is stale (live after 12 h, VOD and series after 24 h; both values come from remote config). Startup always shows the cached generation immediately. Built in step 22a (§1.5 "Built in step 22a"): a source's lists come in one refresh, so a source is refreshed 12 h after its last check, at the start and while the app runs.
 2. **Spawn.** A fresh ingest worker starts for each refresh and is terminated when done, which frees its whole heap.
 3. **Fetch.** Use `fetch()` and read `response.body.getReader()` as a stream. Send ETag/If-Modified-Since where the server supports it, and compare an FNV-1a hash of the bytes with the previous generation; if unchanged, stop. Chromium 53 has no AbortController, so cancel with `reader.cancel()` or by aborting an XHR.
-4. **Decode.** `TextDecoder({stream:true})`, tolerant of BOM and CRLF. If the file starts with the gzip magic bytes `1f 8b`, decompress with `DecompressionStream` when available (Chromium 80+) or fflate's streaming `Gunzip` otherwise.
+   - **Each download has its limits** (built in step 98f1, `packages/data/src/download-limits.ts`, for a catalog and a guide): `DOWNLOAD_LIMITS` is the one place they are set.
+
+     | Limit | Value | Past it |
+     |---|---|---|
+     | Silence: the wait for the answer, and for each next piece | 3 minutes | `network` |
+     | Waiting: all the waits of one answer together | 20 minutes | `network` |
+     | Size of one answer, as it came and as unpacked | 512 MB | `format` |
+     | Items of one source, over all its lists | 1,000,000 | `format` |
+
+     - Only time spent waiting for the server counts: the busy pause, the low tier's duty cycle and a slow TV don't.
+     - The scale they leave room for: 200,000 items (about 150 MB of a panel's JSON) and a guide of 300 MB.
+     - A cancel ends a request still waiting for its answer, so the refresh slot is free at once.
+4. **Decode.** `TextDecoder({stream:true})`, tolerant of BOM and CRLF. If the file starts with the gzip magic bytes `1f 8b`, decompress with `DecompressionStream` when available (Chromium 80+) or fflate's streaming `Gunzip` otherwise. Since step 98f1 packed bytes go in 32 KB at a time (`STEP_BYTES`), and what comes out is decoded and parsed 64 KB at a time (`PIECE_BYTES`), so a small packed chunk never becomes one huge text.
 5. **Parse.**
    - **M3U:** a line-by-line state machine.
      - Reads `#EXTINF` attributes (`tvg-id`, `tvg-name`, `tvg-logo`, `group-title`, `tvg-chno`, `tvg-shift`, `catchup*`), plus `#EXTGRP` and `#EXTVLCOPT`.
      - User-Agent hints can't be applied, so they are recorded and shown in diagnostics.
-     - A header `url-tvg`/`x-tvg-url` automatically adds an EPG source.
+     - A header `url-tvg`/`x-tvg-url` automatically adds an EPG source: the first 20 a playlist names (`MAX_PLAYLIST_GUIDES`, step 98f1), and 64 header attributes are kept, as many as an `#EXTINF` line's.
      - Items are classified as live, movie or series from the Xtream path (`/movie/`, `/series/`) or the file extension. Anything unclear is treated as live.
    - **Xtream:** list endpoints go through a streaming JSON-array splitter. It tracks nesting depth and strings, yields the text of each top-level object, and runs `JSON.parse` on each one, so a 60 MB response never becomes one giant string. Parsing is tolerant: Xtream panels return numbers as strings and plenty of nulls. `get_series_info` and `get_vod_info` are fetched only when the user opens an item, and cached for 24 h. (Built for `get_vod_info` in step 26c, §1.2: in the query worker's memory, 100 movies; and for `get_series_info` in step 27b: 20 shows, since a show's answer holds all of its episodes.) `server_info.timezone` is stored because catch-up URLs need it.
+     - A panel's categories are read up to 20,000 a kind (`MAX_CATEGORIES`, step 98f1); a title in a later one counts as in an unknown category.
      - **Built in step 6** (`packages/core`): `XtreamClient` over an injected `TextTransport`, `XtreamListParser` on `JsonArraySplitter`, and `xtreamFromM3uUrl` for the M3U→Xtream upgrade (used by onboarding's loader since step 37a, §1.2 "Built in step 37a"). How the panel zone is worked out without full `Intl` support is [ADR-010](adr/ADR-010-catchup-time-zones.md).
 6. **Keys and normalization.**
    - **ContentKey:** `x:<src>:<kind>:<stream_id>` for Xtream, or `m:<src>:<hash(tvg-id || normName+group)>:<dup#>` for M3U. A key is never derived from the URL, because URLs contain credentials and change.
@@ -1606,7 +1619,7 @@ Profile schema changes go through versioned migrations with fixture tests. A mig
    - User-added XMLTV URLs, in priority order.
    - For unmatched channels, Xtream `get_short_epg` is used as a now/next fallback. It is called only after a channel has been focused for 600 ms, and cached for 30 minutes.
 2. **Wanted set.** Before ingest, build the set of tvg-ids, `epg_channel_id`s and matchNames from all live channels in all sources.
-3. **Tokenizer.** A purpose-built streaming XMLTV tokenizer, not DOMParser. It handles entities and CDATA, and when a programme has titles in several languages it prefers the UI language.
+3. **Tokenizer.** A purpose-built streaming XMLTV tokenizer, not DOMParser. It handles entities and CDATA, and when a programme has titles in several languages it prefers the UI language. A tag's attributes are read in one pass over the text (`parseXmlAttributes`, step 98f1). An element with an id over 256 characters counts as one without an id, a `start` over 64 makes its programme invalid, and a longer `stop` or an icon address over 4,096 counts as missing.
 4. **Matching cascade** (first hit wins):
    1. User override
    2. Exact id (case-insensitive)
@@ -1614,6 +1627,8 @@ Profile schema changes go through versioned migrations with fixture tests. A mig
    4. Normalized display name
    5. matchName with tags stripped
    6. No match
+
+   Since step 98f1 a guide's declared channels are kept while they fit `MAX_DECLARED` (24 million characters of ids, names and icons, about 88,000 ordinary channels), each with 16 names at most (`MAX_CHANNEL_NAMES`). An id or a name that many channels share is offered only while an offer can still change a match (`EpgMatcher.again`): two rounds at most, whatever the guide repeats.
 
    The method used is stored for each channel. Diagnostics shows the match rate per source and lists unmatched channels for manual mapping (built in step 24c: each guide's matches from its summary, and the live channels no guide matches once they are combined; §1.2, "Built in step 24c"). The manual mapping's data is step 24d (the mappings in the profile, every declared channel stored and searched; §1.2, "Built in step 24d"), its screens step 24e.
 5. **Filter.** Drop programmes for unmatched channels, which is usually over 90% of a big XMLTV file. Drop anything outside the window. Apply `tvg-shift`, and parse `YYYYMMDDhhmmss ±hhmm` to UTC minutes. Times without an offset use the source's time offset or the panel zone; in a DST zone the repeated hour is ambiguous, so repair it from per-channel ordering ([ADR-010](adr/ADR-010-catchup-time-zones.md)). The step-6 tokenizer (`XmltvTokenizer`) skips unwanted programmes by `wantChannel` before tokenizing them.
