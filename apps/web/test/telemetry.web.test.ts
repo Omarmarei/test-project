@@ -5,11 +5,12 @@ import pg from 'pg';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, inject, it, vi } from 'vitest';
 import * as telemetryRouteModule from '../src/app/v1/telemetry/route';
 import type { PrismaClient } from '../src/generated/prisma/client';
+import type { DayRoom } from '../src/server/day-room';
 import { createDb } from '../src/server/db';
 import { MemoryRateLimiter, rateKey } from '../src/server/rate-limit';
 import { resetServices, services } from '../src/server/services';
 import type { TelemetryDeps } from '../src/server/telemetry';
-import { eventData, postTelemetry, sweepTelemetry, TELEMETRY_LIMIT, TELEMETRY_SWEEP_MAX, TELEMETRY_TTL_MS, telemetryRoute } from '../src/server/telemetry';
+import { eventData, postTelemetry, sweepTelemetry, TELEMETRY_LIMIT, TELEMETRY_SWEEP_MAX, TELEMETRY_TTL_MS, telemetryRoom, telemetryRoute } from '../src/server/telemetry';
 
 /**
  * The telemetry API against a real Postgres (RELAY step 33a): a batch kept one row per event, the
@@ -26,8 +27,10 @@ const DAY = 86_400_000;
 let clock: number;
 let limiter: MemoryRateLimiter;
 
+let room: DayRoom;
+
 function deps(changes: Partial<TelemetryDeps> = {}): TelemetryDeps {
-  return { db: () => client, limiter, rateSecret: 'r'.repeat(32), now: () => clock, ...changes };
+  return { db: () => client, room, limiter, rateSecret: 'r'.repeat(32), now: () => clock, ...changes };
 }
 
 const INSTALL = toBase64Url(new Uint8Array(randomBytes(16)));
@@ -92,6 +95,7 @@ beforeEach(async () => {
   await raw.query('DELETE FROM "TelemetryEvent"');
   clock = T0;
   limiter = new MemoryRateLimiter({ now: () => clock });
+  room = telemetryRoom(() => client, () => clock);
 });
 
 afterEach(() => vi.restoreAllMocks());

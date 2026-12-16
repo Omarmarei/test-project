@@ -57,6 +57,7 @@ import { apiError, bearerToken, callerKey, json, readBody, TV_CORS } from './htt
 import type { RateLimiter, RateRule } from './rate-limit';
 import { rateKey, retryAfterSeconds } from './rate-limit';
 import { services } from './services';
+import { deleteBlobs, sweepOnTheWay } from './sweep';
 
 /** How long a code works: the TV shows a new one before then. */
 export const PAIR_CODE_TTL_MS = 600_000;
@@ -66,6 +67,8 @@ export const PAIR_ROW_TTL_MS = 3_600_000;
 export const PAIR_URL_TTL_MS = 600_000;
 /** The cap on every body but the payload's (`PAIR_BODY_MAX_BYTES`). */
 export const PAIR_SMALL_BODY_BYTES = 1024;
+/** How many old rows one new pairing sweeps: as many as a caller may make in 10 minutes. */
+export const PAIR_SWEEP_MAX = 20;
 /** How many codes `createPair` tries when one is taken. */
 export const PAIR_CREATE_ATTEMPTS = 3;
 
@@ -173,14 +176,25 @@ async function codeRefusal(deps: PairDeps, code: string, now: number, link = fal
   return row === null || (!sent(row) && row.expiresAt.getTime() <= now) ? apiError(404, 'not_found', headers) : apiError(409, 'conflict', headers);
 }
 
-/** Deletes the rows made `PAIR_ROW_TTL_MS` or more ago, and their blobs. How many went. */
-export async function sweepPairs(deps: Pick<PairDeps, 'db' | 'blobs'>, now: number): Promise<number> {
+/**
+ * Deletes at most `max` rows made `PAIR_ROW_TTL_MS` or more ago, the oldest first, then their files.
+ * How many rows went. Two sweeps at once take different rows, and each row is taken once: a file
+ * that wouldn't go stays for the bucket's own rule, which deletes everything under `pair/` a day
+ * after its upload (`deploy/r2-bucket.ts`), and the error is thrown.
+ */
+export async function sweepPairs(deps: Pick<PairDeps, 'db' | 'blobs'>, now: number, max: number = PAIR_SWEEP_MAX): Promise<number> {
   // A row's code ends PAIR_CODE_TTL_MS after it is made: the index on expiresAt finds them.
   const cutoff = new Date(now - (PAIR_ROW_TTL_MS - PAIR_CODE_TTL_MS));
-  const withFiles = await deps.db.pairSession.findMany({ where: { expiresAt: { lte: cutoff }, fileId: { not: null } }, select: { id: true, fileId: true } });
-  for (const row of withFiles) await deps.blobs.delete(pairBlobKey(row.id, row.fileId!));
-  const { count } = await deps.db.pairSession.deleteMany({ where: { expiresAt: { lte: cutoff } } });
-  return count;
+  const gone = await deps.db.$queryRaw<{ id: string; fileId: string | null }[]>`
+    DELETE FROM "PairSession" WHERE "id" IN (
+      SELECT "id" FROM "PairSession" WHERE "expiresAt" <= ${cutoff} ORDER BY "expiresAt", "id" LIMIT ${max} FOR UPDATE SKIP LOCKED
+    ) RETURNING "id", "fileId"`;
+  const { error } = await deleteBlobs(
+    deps.blobs,
+    gone.flatMap((row) => (row.fileId === null ? [] : [pairBlobKey(row.id, row.fileId)])),
+  );
+  if (error !== null) throw error;
+  return gone.length;
 }
 
 /** `POST /v1/pair`: the TV's key in; the session id, the code, the poll token and the code's end out. */
@@ -190,7 +204,7 @@ export async function createPair(deps: PairDeps, request: Request): Promise<Resp
   const body = await readBody(request, PAIR_SMALL_BODY_BYTES, pairCreateRequestSchema, TV_CORS);
   if (!body.ok) return body.response;
   const now = deps.now();
-  await sweepPairs(deps, now);
+  await sweepOnTheWay('pair', () => sweepPairs(deps, now));
   for (let attempt = 1; ; attempt++) {
     const sid = toBase64Url(deps.random(16));
     const code = newPairCode(deps.random(5));

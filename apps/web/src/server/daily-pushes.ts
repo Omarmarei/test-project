@@ -1,6 +1,6 @@
 /**
  * The daily job's pushes to Omar's phone (RELAY step 94f6b), through the same ntfy topic as the
- * sale pushes (`LABLO_ALERT_NTFY_URL`, ntfy-alert.ts). Both run after the daily totals, and both
+ * sale pushes (`LABLO_ALERT_NTFY_URL`, ntfy-alert.ts). They run after the daily totals, and
  * remember what they pushed in `JobRun('daily').state`, so a second run on the same day pushes
  * nothing again:
  *
@@ -12,6 +12,9 @@
  *   of the week after it (Sunday's, or the next one when Sunday's run was missed): sales by
  *   channel, refunds and their rate, trials and how many of them bought, crashes, active TVs and
  *   the top version, the config's days left and the red-list items new that week.
+ * - **What is stored** (step 98d2, stored.ts), first of the three: one push when the database or the
+ *   blob store passes 50% or 80% of what its plan holds, and again only after it fell below. The
+ *   state keeps the share each one was last seen at.
  *
  * The words name kinds and counts only: never a household, a TV, a code or an email. A push that
  * fails is logged by its error's kind and not retried; the state moves on either way.
@@ -28,6 +31,8 @@ import { addDays, cairoDay, cairoDayStart, weekOf } from './cairo-day';
 import { errorKind } from './health';
 import { DAILY_JOB } from './job-run';
 import type { AlertPush } from './ntfy-alert';
+import type { Stored } from './stored';
+import { BLOBS_CAP, DATABASE_CAP, storedLevel } from './stored';
 
 const DAY_MS = 86_400_000;
 
@@ -37,9 +42,13 @@ export type PushState = {
   readonly watch: readonly string[];
   /** The Sunday of the last week whose digest was pushed, or null. */
   readonly digest: string | null;
+  /** The share of its plan (`storedLevel`) the database and the blob store were last seen at. */
+  readonly stored: StoredLevels;
 };
+type StoredLevels = { readonly database: number; readonly blobs: number };
 
-const NO_STATE: PushState = { watch: [], digest: null };
+const NOTHING_STORED: StoredLevels = { database: 0, blobs: 0 };
+const NO_STATE: PushState = { watch: [], digest: null, stored: NOTHING_STORED };
 const HASH_TEXT = /^[0-9a-f]{16}$/;
 const DAY_TEXT = /^[0-9]{4}-[0-9]{2}-[0-9]{2}$/;
 
@@ -51,11 +60,25 @@ export function flagHash(kind: string, subject: string): string {
 /** The stored state, or an empty one when it is missing or not this shape. */
 export function pushStateOf(value: unknown): PushState {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) return NO_STATE;
-  const { watch, digest } = value as Record<string, unknown>;
+  const { watch, digest, stored } = value as Record<string, unknown>;
+  const { database, blobs } = (typeof stored === 'object' && stored !== null ? stored : {}) as Record<string, unknown>;
   return {
     watch: Array.isArray(watch) ? watch.filter((hash): hash is string => typeof hash === 'string' && HASH_TEXT.test(hash)) : [],
     digest: typeof digest === 'string' && DAY_TEXT.test(digest) ? digest : null,
+    stored: { database: typeof database === 'number' ? database : 0, blobs: typeof blobs === 'number' ? blobs : 0 },
   };
+}
+
+const sizeText = (bytes: number): string => (bytes >= 1e9 ? `${(bytes / 1e9).toFixed(1)} GB` : `${Math.round(bytes / 1e6)} MB`);
+
+/** The storage push: a line for each that passed a share it wasn't at before; null with none. */
+export function storedText(stored: Stored, before: StoredLevels): string | null {
+  const line = (what: string, bytes: number, cap: number, level: number, was: number): string[] => (level <= was ? [] : [`${what}: ${sizeText(bytes)}, over ${level}% of the plan's ${sizeText(cap)}`]);
+  const lines = [
+    ...line(`the database (telemetry ${sizeText(stored.telemetry)})`, stored.database, DATABASE_CAP, storedLevel(stored.database, DATABASE_CAP), before.database),
+    ...line('the backups and sync', stored.blobs, BLOBS_CAP, storedLevel(stored.blobs, BLOBS_CAP), before.blobs),
+  ];
+  return lines.length === 0 ? null : ['Lablo storage (runbook web.md, "Near a plan\'s limit"):', ...lines].join('\n');
 }
 
 /** The abuse push: the new flags counted by kind, in `WATCH_KINDS`' order. */
@@ -146,6 +169,8 @@ export interface DailyPushDeps {
   readonly now: number;
   /** The live config's expiry the run noted. */
   readonly configExpiresAt: number | null;
+  /** What is stored now; null when it couldn't be read (the state then stays). */
+  readonly stored: Stored | null;
 }
 
 /** What a run pushed: the new watch flags, and the week whose digest went (its Sunday) or null. */
@@ -169,6 +194,9 @@ export async function dailyPushes(deps: DailyPushDeps): Promise<DailyPushed> {
   const { db: client, now } = deps;
   const row = await client.jobRun.findUnique({ where: { name: DAILY_JOB }, select: { state: true } });
   const state = pushStateOf(row?.state);
+  const storage = deps.stored === null ? null : storedText(deps.stored, state.stored);
+  if (storage !== null) await pushLine(deps.alert, 'storage', storage);
+  const stored = deps.stored === null ? state.stored : { database: storedLevel(deps.stored.database, DATABASE_CAP), blobs: storedLevel(deps.stored.blobs, BLOBS_CAP) };
   const seen = new Set(state.watch);
   const flags = await watchFlags(client, now);
   const hashes = flags.map((flag) => flagHash(flag.kind, flag.subject));
@@ -180,7 +208,7 @@ export async function dailyPushes(deps: DailyPushDeps): Promise<DailyPushed> {
     await pushLine(deps.alert, 'digest', digestText(await readDigest(client, week, now, deps.configExpiresAt)));
     digest = week.from;
   }
-  const next: PushState = { watch: [...new Set(hashes)].sort(), digest: digest ?? state.digest };
+  const next: PushState = { watch: [...new Set(hashes)].sort(), digest: digest ?? state.digest, stored };
   await client.jobRun.update({ where: { name: DAILY_JOB }, data: { state: next } });
   return { watchNew: fresh.length, digest };
 }

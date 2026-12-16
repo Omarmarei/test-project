@@ -386,8 +386,13 @@ describe('the sweep', () => {
     clock = T0 + BACKUP_TTL_MS;
     const gone = vi.spyOn(blobs, 'delete').mockRejectedValueOnce(new Error('the store is down'));
     await expect(sweepBackups(deps(), clock)).rejects.toThrow('the store is down');
-    expect(await count()).toBe(2);
+    // The other's blob went, so its row did too.
+    expect(await count()).toBe(1);
+    expect(await row(stuck.lookupId)).toBeDefined();
     gone.mockRestore();
+    clock = T0;
+    await put(busy);
+    clock = T0 + BACKUP_TTL_MS;
 
     // `busy` is updated between the sweep's read and its delete: its row stays.
     vi.spyOn(blobs, 'delete').mockImplementation(async () => {
@@ -404,6 +409,7 @@ describe('the rate limits', () => {
     expect(BACKUP_LIMITS).toStrictEqual({
       read: { scope: 'backup-read', rule: { limit: 30, windowMs: 600_000 } },
       write: { scope: 'backup-write', rule: { limit: 30, windowMs: 600_000 } },
+      fresh: { scope: 'backup-new', rule: { limit: 100, windowMs: 86_400_000 } },
     });
     const tv = newTv();
     for (let i = 0; i < 29; i++) expect((await put(tv)).status, `put ${i}`).toBe(200);
@@ -440,7 +446,7 @@ describe('the rate limits', () => {
     await get(tv, { ip: '203.0.113.77' }, deps({ limiter: spy }));
     await del(tv, { ip: '203.0.113.77' }, deps({ limiter: spy }));
     const secret = 'r'.repeat(32);
-    expect(keys).toStrictEqual([rateKey('backup-write', '203.0.113.77', secret), rateKey('backup-read', '203.0.113.77', secret), rateKey('backup-write', '203.0.113.77', secret)]);
+    expect(keys).toStrictEqual([rateKey('backup-write', '203.0.113.77', secret), rateKey('backup-new', '203.0.113.77', secret), rateKey('backup-read', '203.0.113.77', secret), rateKey('backup-write', '203.0.113.77', secret)]);
     expect(keys.join()).not.toContain('203.0.113');
   });
 });
@@ -513,7 +519,7 @@ describe('the route', () => {
     // The process's own clock and rate secret.
     const at = ((await row(tv.lookupId))!.updatedAt as Date).getTime();
     expect([at >= started, at <= Date.now()]).toStrictEqual([true, true]);
-    expect(limits.mock.calls.map((c) => c[0])).toStrictEqual([rateKey('backup-write', '203.0.113.1', services().rateSecret)]);
+    expect(limits.mock.calls.map((c) => c[0])).toStrictEqual([rateKey('backup-write', '203.0.113.1', services().rateSecret), rateKey('backup-new', '203.0.113.1', services().rateSecret)]);
     const after = await held();
     // The search sees the row and the blob: it finds what they do hold.
     expect(after).toContain(tv.lookupId);

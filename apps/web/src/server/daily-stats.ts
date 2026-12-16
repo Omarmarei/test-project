@@ -30,14 +30,21 @@
  * **Which days a run writes** (review line 6): the last `STATS_FRESH_DAYS` complete days every run
  * (late pingbacks and refunds, and an erase inside them can lower a day's totals), and any day up to
  * `STATS_BACK_DAYS` back that has no `day.done`. An older day, or one in that window with its marker,
- * is final: an erase or a sweep never rewrites it. Each day in one transaction: its rows deleted,
- * then written again (a key that disappeared goes). Between days the run checks `stop`, and the
- * days it didn't reach are counted as left (the next run writes them).
+ * is final: an erase or a sweep never rewrites it. Each day in two transactions, its sales then its
+ * telemetry with the marker, each deleting its rows and writing them again (a key that disappeared
+ * goes): telemetry that can't be counted never takes the sales, the other days or the job's pushes
+ * with it (step 98d2). It is logged and counted as `failed`, and the day's missing marker brings it
+ * back in the next runs. Between days the run checks `stop`, and the days it didn't reach are
+ * counted as left (the next run writes them).
+ *
+ * **The rows stay for good, so a day has a bound of them:** of the keys a TV's own words make (a
+ * version, a probe's name, a crash) it keeps the `STAT_KEYS_MAX` counted most (`writeKeys`).
  */
 import { createHash } from 'node:crypto';
 import type { PrismaClient } from '../generated/prisma/client';
 import { Prisma } from '../generated/prisma/client';
 import { addDays, cairoDay, cairoDayStart } from './cairo-day';
+import { errorKind } from './health';
 
 /** The metrics `DailyStat` may hold (CHECK `DailyStat_metric` lists the same). */
 export const DAILY_METRICS = [
@@ -64,6 +71,9 @@ export type DailyMetric = (typeof DAILY_METRICS)[number];
 /** The metrics taken at the run time, for the run's own day only. */
 export const SNAPSHOT_METRICS = ['tvs.active', 'tvs.blocked', 'households.frozen'] as const satisfies readonly DailyMetric[];
 
+/** The keys one metric of one day keeps, the highest counts first, where a TV's own words make the key. */
+export const STAT_KEYS_MAX = 200;
+
 /** The complete days every run writes again: yesterday and the day before. */
 export const STATS_FRESH_DAYS = 2;
 
@@ -76,9 +86,10 @@ export const ACTIVE_TV_DAYS = 14;
 /** The crashes of one day read for their signatures, at most. */
 export const CRASHES_READ = 5000;
 
-/** What `aggregateDays` did: the days written, those left for the next run, whether the snapshots were taken (a type, so `JobRun.counts` takes it as JSON). */
+/** What `aggregateDays` did: the days written, those whose telemetry failed, those left for the next run, whether the snapshots were taken (a type, so `JobRun.counts` takes it as JSON). */
 export type StatsCounts = {
   readonly days: number;
+  readonly failed: number;
   readonly left: number;
   readonly snapshots: boolean;
 };
@@ -131,13 +142,18 @@ export function activeTvsSql(now: number): Prisma.Sql {
     FROM "Trial" WHERE "lastCheckAt" >= ${since}::timestamp(3) GROUP BY 1`;
 }
 
+/** Writes one metric of `day` from `select` (its `key` and `count`): the `STAT_KEYS_MAX` keys counted most. */
+function writeKeys(tx: Tx, day: string, metric: DailyMetric, select: Prisma.Sql): Promise<number> {
+  return tx.$executeRaw`
+    INSERT INTO "DailyStat" ("day", "metric", "key", "count")
+    SELECT ${day}::date, ${metric}::text, q.key, q.count FROM (${select}) AS q ORDER BY q.count DESC, q.key LIMIT ${STAT_KEYS_MAX}::int`;
+}
+
 /** The run's snapshots for `today`, replacing any taken earlier that day. */
 async function writeSnapshots(tx: Tx, today: string, now: number): Promise<void> {
   await lockStats(tx);
   await tx.$executeRaw`DELETE FROM "DailyStat" WHERE "day" = ${today}::date AND "metric" IN ('tvs.active', 'tvs.blocked', 'households.frozen')`;
-  await tx.$executeRaw`
-    INSERT INTO "DailyStat" ("day", "metric", "key", "count")
-    SELECT ${today}::date, 'tvs.active', q.key, q.count FROM (${activeTvsSql(now)}) AS q`;
+  await writeKeys(tx, today, 'tvs.active', activeTvsSql(now));
   await tx.$executeRaw`
     INSERT INTO "DailyStat" ("day", "metric", "key", "count")
     SELECT ${today}::date, 'tvs.blocked', "platform" AS key, count(*)::int FROM "Trial" WHERE "blockedAt" IS NOT NULL GROUP BY 3`;
@@ -228,52 +244,51 @@ export async function liveRows(client: Pick<PrismaClient, '$queryRaw'>, from: Da
   return rows;
 }
 
-/** Every metric of `day` (its instants `from` to `to`), written again; answers the rows written. */
-async function writeDay(tx: Tx, day: string, from: Date, to: Date): Promise<number> {
+/** The trials and the sales of `day` (its instants `from` to `to`), written again; answers the rows written. */
+async function writeSales(tx: Tx, day: string, from: Date, to: Date): Promise<number> {
   await lockStats(tx);
-  await tx.$executeRaw`DELETE FROM "DailyStat" WHERE "day" = ${day}::date AND "metric" NOT IN ('tvs.active', 'tvs.blocked', 'households.frozen')`;
+  await tx.$executeRaw`DELETE FROM "DailyStat" WHERE "day" = ${day}::date AND "metric" IN (${Prisma.join([...LIVE_METRICS])})`;
   let rows = 0;
   for (const metric of LIVE_METRICS) {
     rows += await tx.$executeRaw`
       INSERT INTO "DailyStat" ("day", "metric", "key", "count", "sum")
       SELECT ${day}::date, ${metric}::text, q.key, q.count, q.sum FROM (${liveMetricSql(metric, from, to)}) AS q`;
   }
+  return rows;
+}
 
-  // Telemetry, by the day the server received it.
-  rows += await tx.$executeRaw`
-    INSERT INTO "DailyStat" ("day", "metric", "key", "count")
-    SELECT ${day}::date, 'telemetry.tvs', "platform" || '|' || "appVersion" AS key, count(DISTINCT "installId")::int
-    FROM "TelemetryEvent" WHERE "receivedAt" >= ${from}::timestamp(3) AND "receivedAt" < ${to}::timestamp(3) GROUP BY 3`;
-  rows += await tx.$executeRaw`
-    INSERT INTO "DailyStat" ("day", "metric", "key", "count")
-    SELECT ${day}::date, 'funnel', coalesce("data"->>'step', '-') AS key, count(*)::int
-    FROM "TelemetryEvent" WHERE "kind" = 'funnel' AND "receivedAt" >= ${from}::timestamp(3) AND "receivedAt" < ${to}::timestamp(3) GROUP BY 3`;
-  rows += await tx.$executeRaw`
-    INSERT INTO "DailyStat" ("day", "metric", "key", "count")
-    SELECT ${day}::date, 'play', coalesce("data"->>'mode', '-') || '|' || coalesce("data"->>'engine', '-') || '|' || coalesce("data"->'error'->>'kind', 'ok') AS key, count(*)::int
-    FROM "TelemetryEvent" WHERE "kind" = 'play_result' AND "receivedAt" >= ${from}::timestamp(3) AND "receivedAt" < ${to}::timestamp(3) GROUP BY 3`;
-  rows += await tx.$executeRaw`
-    INSERT INTO "DailyStat" ("day", "metric", "key", "count")
-    SELECT ${day}::date, 'stall', (CASE WHEN "data"->>'recovered' = 'true' THEN 'recovered' ELSE 'lost' END) AS key, count(*)::int
-    FROM "TelemetryEvent" WHERE "kind" = 'stall' AND "receivedAt" >= ${from}::timestamp(3) AND "receivedAt" < ${to}::timestamp(3) GROUP BY 3`;
-  rows += await tx.$executeRaw`
-    INSERT INTO "DailyStat" ("day", "metric", "key", "count")
-    SELECT ${day}::date, 'capability', c.key, count(DISTINCT c."installId")::int FROM (
+/**
+ * The telemetry of `day`, by the instant the server received it, written again, then the day's
+ * marker with the count of its rows (`sales` of them from `writeSales`).
+ */
+async function writeTelemetry(tx: Tx, day: string, from: Date, to: Date, sales: number): Promise<void> {
+  await lockStats(tx);
+  await tx.$executeRaw`DELETE FROM "DailyStat" WHERE "day" = ${day}::date AND "metric" NOT IN (${Prisma.join([...LIVE_METRICS, ...SNAPSHOT_METRICS])})`;
+  const received = Prisma.sql`"receivedAt" >= ${from}::timestamp(3) AND "receivedAt" < ${to}::timestamp(3)`;
+  let rows = sales;
+  rows += await writeKeys(tx, day, 'telemetry.tvs', Prisma.sql`
+    SELECT "platform" || '|' || "appVersion" AS key, count(DISTINCT "installId")::int AS count FROM "TelemetryEvent" WHERE ${received} GROUP BY 1`);
+  rows += await writeKeys(tx, day, 'funnel', Prisma.sql`
+    SELECT coalesce("data"->>'step', '-') AS key, count(*)::int AS count FROM "TelemetryEvent" WHERE "kind" = 'funnel' AND ${received} GROUP BY 1`);
+  rows += await writeKeys(tx, day, 'play', Prisma.sql`
+    SELECT coalesce("data"->>'mode', '-') || '|' || coalesce("data"->>'engine', '-') || '|' || coalesce("data"->'error'->>'kind', 'ok') AS key, count(*)::int AS count
+    FROM "TelemetryEvent" WHERE "kind" = 'play_result' AND ${received} GROUP BY 1`);
+  rows += await writeKeys(tx, day, 'stall', Prisma.sql`
+    SELECT (CASE WHEN "data"->>'recovered' = 'true' THEN 'recovered' ELSE 'lost' END) AS key, count(*)::int AS count
+    FROM "TelemetryEvent" WHERE "kind" = 'stall' AND ${received} GROUP BY 1`);
+  rows += await writeKeys(tx, day, 'capability', Prisma.sql`
+    SELECT c.key, count(DISTINCT c."installId")::int AS count FROM (
       SELECT p.key || '=' || (p.value #>> '{}') AS key, e."installId"
       FROM "TelemetryEvent" AS e CROSS JOIN LATERAL jsonb_each(CASE WHEN jsonb_typeof(e."data"->'probes') = 'object' THEN e."data"->'probes' ELSE '{}'::jsonb END) AS p
-      WHERE e."kind" = 'capability' AND e."receivedAt" >= ${from}::timestamp(3) AND e."receivedAt" < ${to}::timestamp(3)
+      WHERE e."kind" = 'capability' AND ${received}
       UNION ALL
       SELECT 'chromium=' || coalesce(e."data"->>'chromium', '-') AS key, e."installId"
-      FROM "TelemetryEvent" AS e WHERE e."kind" = 'capability' AND e."receivedAt" >= ${from}::timestamp(3) AND e."receivedAt" < ${to}::timestamp(3)
-    ) AS c WHERE char_length(c.key) <= 120 GROUP BY c.key`;
-  rows += await tx.$executeRaw`
-    INSERT INTO "DailyStat" ("day", "metric", "key", "count")
-    SELECT ${day}::date, 'epg', coalesce("data"->>'rate', '-') AS key, count(*)::int
-    FROM "TelemetryEvent" WHERE "kind" = 'epg_match' AND "receivedAt" >= ${from}::timestamp(3) AND "receivedAt" < ${to}::timestamp(3) GROUP BY 3`;
+      FROM "TelemetryEvent" AS e WHERE e."kind" = 'capability' AND ${received}
+    ) AS c WHERE char_length(c.key) <= 120 GROUP BY c.key`);
+  rows += await writeKeys(tx, day, 'epg', Prisma.sql`
+    SELECT coalesce("data"->>'rate', '-') AS key, count(*)::int AS count FROM "TelemetryEvent" WHERE "kind" = 'epg_match' AND ${received} GROUP BY 1`);
   rows += await writeCrashes(tx, day, from, to);
-
   await tx.$executeRaw`INSERT INTO "DailyStat" ("day", "metric", "key", "count") VALUES (${day}::date, 'day.done', '', ${rows})`;
-  return rows;
 }
 
 /** The day's crashes by version, `where` and signature (the signature is made here, not in SQL). */
@@ -289,13 +304,14 @@ async function writeCrashes(tx: Tx, day: string, from: Date, to: Date): Promise<
   }
   if (counts.size === 0) return 0;
   const date = new Date(`${day}T00:00:00.000Z`);
-  const done = await tx.dailyStat.createMany({ data: [...counts].map(([key, count]) => ({ day: date, metric: 'crash', key, count })) });
+  const most = [...counts].sort(([a, n], [b, m]) => m - n || (a < b ? -1 : 1)).slice(0, STAT_KEYS_MAX);
+  const done = await tx.dailyStat.createMany({ data: most.map(([key, count]) => ({ day: date, metric: 'crash', key, count })) });
   return done.count;
 }
 
 /**
  * Writes the totals a run at `now` owes (the module's comment): the snapshots for today, then the
- * days newest first, each in its own transaction, until `stop()` says the run has no time left.
+ * days newest first, each in its own transactions, until `stop()` says the run has no time left.
  */
 export async function aggregateDays(client: PrismaClient, now: number, stop: () => boolean): Promise<StatsCounts> {
   const today = cairoDay(now);
@@ -303,15 +319,22 @@ export async function aggregateDays(client: PrismaClient, now: number, stop: () 
   const marked = await client.$queryRaw<{ day: string }[]>`
     SELECT to_char("day", 'YYYY-MM-DD') AS day FROM "DailyStat" WHERE "metric" = 'day.done' AND "day" >= ${oldest}::date AND "day" < ${today}::date`;
   const days = statsDays(now, new Set(marked.map((row) => row.day)));
-  if (stop()) return { days: 0, left: days.length, snapshots: false };
+  if (stop()) return { days: 0, failed: 0, left: days.length, snapshots: false };
   await client.$transaction((tx) => writeSnapshots(tx, today, now));
   let written = 0;
+  let failed = 0;
   for (const day of days) {
     if (stop()) break;
     const from = new Date(cairoDayStart(day));
     const to = new Date(cairoDayStart(addDays(day, 1)));
-    await client.$transaction((tx) => writeDay(tx, day, from, to), { timeout: 20_000 });
-    written += 1;
+    const sales = await client.$transaction((tx) => writeSales(tx, day, from, to), { timeout: 20_000 });
+    try {
+      await client.$transaction((tx) => writeTelemetry(tx, day, from, to, sales), { timeout: 20_000 });
+      written += 1;
+    } catch (error) {
+      console.error(`daily: a day's telemetry totals failed (${errorKind(error)})`);
+      failed += 1;
+    }
   }
-  return { days: written, left: days.length - written, snapshots: true };
+  return { days: written, failed, left: days.length - written - failed, snapshots: true };
 }

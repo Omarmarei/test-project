@@ -213,7 +213,7 @@ describe('a day’s totals (RELAY step 94f2)', () => {
 
   it('counts the trials on Cairo’s days, by platform and country: 21:59 UTC on 01-18 is 01-18, 22:01 UTC is 01-19', async () => {
     await seedDays();
-    expect(await aggregateDays(client, NOW, never)).toStrictEqual({ days: STATS_BACK_DAYS, left: 0, snapshots: true });
+    expect(await aggregateDays(client, NOW, never)).toStrictEqual({ days: STATS_BACK_DAYS, failed: 0, left: 0, snapshots: true });
     expect(await of('2031-01-18', 'trials')).toStrictEqual({ 'tizen|AE': [1, null] });
     expect(await of('2031-01-19', 'trials')).toStrictEqual({ 'tizen|AE': [1, null], 'webos|SA': [1, null] });
     expect(await of('2031-01-20', 'trials')).toStrictEqual({});
@@ -331,8 +331,8 @@ describe('a day’s totals (RELAY step 94f2)', () => {
     await raw.query('DELETE FROM "DailyStat"');
     const both = await Promise.all([aggregateDays(client, NOW, never), aggregateDays(client, NOW, never)]);
     expect(both).toStrictEqual([
-      { days: STATS_BACK_DAYS, left: 0, snapshots: true },
-      { days: STATS_BACK_DAYS, left: 0, snapshots: true },
+      { days: STATS_BACK_DAYS, failed: 0, left: 0, snapshots: true },
+      { days: STATS_BACK_DAYS, failed: 0, left: 0, snapshots: true },
     ]);
     expect(await rows()).toStrictEqual(once);
   });
@@ -379,9 +379,9 @@ describe('a day’s totals (RELAY step 94f2)', () => {
   it('stops between days once its deadline passes, and counts the days left for the next run', async () => {
     await seedDays();
     let calls = 0;
-    expect(await aggregateDays(client, NOW, () => (calls += 1) > 2)).toStrictEqual({ days: 1, left: STATS_BACK_DAYS - 1, snapshots: true });
+    expect(await aggregateDays(client, NOW, () => (calls += 1) > 2)).toStrictEqual({ days: 1, failed: 0, left: STATS_BACK_DAYS - 1, snapshots: true });
     expect((await rows(`WHERE "metric" = 'day.done'`)).map((row) => row.day)).toStrictEqual(['2031-01-19']);
-    expect(await aggregateDays(client, NOW, () => true)).toStrictEqual({ days: 0, left: STATS_BACK_DAYS, snapshots: false });
+    expect(await aggregateDays(client, NOW, () => true)).toStrictEqual({ days: 0, failed: 0, left: STATS_BACK_DAYS, snapshots: false });
   });
 });
 
@@ -417,12 +417,12 @@ describe('JobRun(daily) (RELAY step 94f2)', () => {
     const counts = await dailyJob({ db: () => client, mail: noMail, ...noted, now: () => (clock += 1000) }, 'https://lablo.example');
     const { rows: got } = await raw.query('SELECT "name", "startedAt", "finishedAt", "ok", "counts", "error" FROM "JobRun"');
     expect(got).toStrictEqual([{ name: DAILY_JOB, startedAt: new Date(NOW + 1000), finishedAt: new Date(clock), ok: true, counts: JSON.parse(JSON.stringify(counts)), error: null }]);
-    expect(counts.stats).toStrictEqual({ days: STATS_BACK_DAYS, left: 0, snapshots: true });
+    expect(counts.stats).toStrictEqual({ days: STATS_BACK_DAYS, failed: 0, left: 0, snapshots: true });
   });
 
   it('starts no day’s totals once the run is past `statsMs`: the days are left for the next run', async () => {
     const counts = await dailyJob({ db: () => client, mail: noMail, ...noted, now: () => NOW }, 'https://lablo.example', { ...DAILY_LIMITS, statsMs: 0 });
-    expect(counts.stats).toStrictEqual({ days: 0, left: STATS_BACK_DAYS, snapshots: false });
+    expect(counts.stats).toStrictEqual({ days: 0, failed: 0, left: STATS_BACK_DAYS, snapshots: false });
     expect(await rows()).toStrictEqual([]);
   });
 

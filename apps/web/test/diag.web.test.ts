@@ -323,7 +323,7 @@ describe('the route', () => {
     expect(kept.map((r) => r.code)).toStrictEqual(codes);
     const at = (kept[0]!.createdAt as Date).getTime();
     expect([at >= started, at <= Date.now()]).toStrictEqual([true, true]);
-    expect(limits.mock.calls.map((c) => c[0])).toStrictEqual([rateKey('diag', '203.0.113.1', services().rateSecret), rateKey('diag', '203.0.113.1', services().rateSecret)]);
+    expect(limits.mock.calls.map((c) => c[0])).toStrictEqual([0, 1].flatMap(() => [rateKey('diag', '203.0.113.1', services().rateSecret), rateKey('diag-day', '203.0.113.1', services().rateSecret), 'diag-all']));
   });
 
   it('answers 503 when the database fails, logging only the error’s kind', async () => {

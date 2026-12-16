@@ -18,9 +18,9 @@ describe('the state', () => {
 
   it('reads a stored state, dropping what is not a hash or a day; anything else is an empty state', () => {
     const hash = flagHash('removals', 'x');
-    expect(pushStateOf({ watch: [hash, 'not-a-hash', 7], digest: '2031-03-02' })).toStrictEqual({ watch: [hash], digest: '2031-03-02' });
-    expect(pushStateOf({ watch: 'x', digest: '2031-3-2' })).toStrictEqual({ watch: [], digest: null });
-    for (const value of [null, undefined, [], 'state', 3]) expect(pushStateOf(value)).toStrictEqual({ watch: [], digest: null });
+    expect(pushStateOf({ watch: [hash, 'not-a-hash', 7], digest: '2031-03-02' })).toStrictEqual({ watch: [hash], digest: '2031-03-02', stored: { database: 0, blobs: 0 } });
+    expect(pushStateOf({ watch: 'x', digest: '2031-3-2' })).toStrictEqual({ watch: [], digest: null, stored: { database: 0, blobs: 0 } });
+    for (const value of [null, undefined, [], 'state', 3]) expect(pushStateOf(value)).toStrictEqual({ watch: [], digest: null, stored: { database: 0, blobs: 0 } });
   });
 });
 

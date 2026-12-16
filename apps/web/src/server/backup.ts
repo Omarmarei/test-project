@@ -13,6 +13,8 @@
  *   needs that token. The row is written before the blob, so a caller with another token never
  *   changes the stored envelope.
  * - A backup nobody updated for `BACKUP_TTL_MS` goes at a later put (`sweepBackups`).
+ * - **New lookup IDs are counted per caller and day** (step 98d2), as new TVs are: each is an
+ *   envelope kept for 180 days.
  * - Every route is rate-limited per caller address, through `rateKey` (never the address), and
  *   answers any origin (the TV's page is `file://` or the platform's own scheme).
  */
@@ -28,6 +30,7 @@ import { apiError, callerKey, json, readBody, TV_CORS } from './http';
 import type { RateLimiter, RateRule } from './rate-limit';
 import { rateKey, retryAfterSeconds } from './rate-limit';
 import { services } from './services';
+import { deleteBlobs, sweepOnTheWay } from './sweep';
 
 /** How long a backup lives after its last update (architecture.md §3.2 "Retention"): 180 days. */
 export const BACKUP_TTL_MS = 180 * 86_400_000;
@@ -40,10 +43,12 @@ const WINDOW_MS = 600_000;
  * Each kind of call's rate limit per caller. A TV reads once, at a start with no profile, and
  * writes at most every 5 minutes; several TVs may share one address.
  */
-export const BACKUP_LIMITS: Readonly<Record<'read' | 'write', { readonly scope: string; readonly rule: RateRule }>> = {
+export const BACKUP_LIMITS: Readonly<Record<'read' | 'write' | 'fresh', { readonly scope: string; readonly rule: RateRule }>> = {
   read: { scope: 'backup-read', rule: { limit: 30, windowMs: WINDOW_MS } },
   /** Puts and deletes. */
   write: { scope: 'backup-write', rule: { limit: 30, windowMs: WINDOW_MS } },
+  /** Puts under a lookup ID nothing is stored for: as many as new TVs (`LICENCE_LIMITS.register`). */
+  fresh: { scope: 'backup-new', rule: { limit: 100, windowMs: 86_400_000 } },
 };
 
 export interface BackupDeps {
@@ -86,15 +91,21 @@ function writeHash(request: Request): string | null {
 
 /**
  * Deletes at most `max` backups last updated `BACKUP_TTL_MS` or more ago, the oldest first: each
- * blob, then the rows (a blob that fails to go leaves its row for the next sweep). How many went.
+ * blob, then the rows (a blob that fails to go leaves its row for the next sweep, and the error is
+ * thrown once the others' rows are gone). How many went.
  */
 export async function sweepBackups(deps: Pick<BackupDeps, 'db' | 'blobs'>, now: number, max: number = BACKUP_SWEEP_MAX): Promise<number> {
   const cutoff = new Date(now - BACKUP_TTL_MS);
   const old = await deps.db().backup.findMany({ where: { updatedAt: { lte: cutoff } }, orderBy: { updatedAt: 'asc' }, take: max, select: { lookupId: true } });
   if (old.length === 0) return 0;
-  for (const row of old) await deps.blobs.delete(backupBlobKey(row.lookupId));
+  const { gone, error } = await deleteBlobs(
+    deps.blobs,
+    old.map((row) => backupBlobKey(row.lookupId)),
+  );
   // Only while still old: a put since the read has made its row, and its blob, new again.
-  const { count } = await deps.db().backup.deleteMany({ where: { lookupId: { in: old.map((row) => row.lookupId) }, updatedAt: { lte: cutoff } } });
+  const lookupIds = old.map((row) => row.lookupId).filter((lookupId) => gone.includes(backupBlobKey(lookupId)));
+  const { count } = await deps.db().backup.deleteMany({ where: { lookupId: { in: lookupIds }, updatedAt: { lte: cutoff } } });
+  if (error !== null) throw error;
   return count;
 }
 
@@ -110,8 +121,12 @@ export async function putBackup(deps: BackupDeps, request: Request, lookupId: st
   // Only what the schema read.
   const envelope: BackupEnvelopeWire = { v: body.value.v, kdf: body.value.kdf, nonce: body.value.nonce, ct: body.value.ct };
   const bytes = utf8(JSON.stringify(envelope));
+  if ((await deps.db().backup.count({ where: { lookupId } })) === 0) {
+    const tooMany = await limited(deps, request, 'fresh');
+    if (tooMany !== null) return tooMany;
+  }
   const now = deps.now();
-  await sweepBackups(deps, now);
+  await sweepOnTheWay('backup', () => sweepBackups(deps, now));
   const at = new Date(now);
   // One statement: a new row claims the ID for this token; an existing one changes only for its own.
   const stored = await deps.db().$queryRaw<{ lookupId: string }[]>`

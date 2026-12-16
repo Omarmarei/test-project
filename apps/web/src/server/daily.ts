@@ -18,8 +18,9 @@
  *    subscribers, telemetry, diagnostics reports, remote codes, the TVs' countries since step
  *    94c6), so that a quiet site keeps no row past its time either. Since step 94f5 also the
  *    routes' sweeps with blobs (backups, idle households' sync slots and pairings, each row's blob
- *    first): at most `blobs` backups and households a run, started only within `budgetMs`, and a
- *    failure ends only that sweep (`blobSweep`).
+ *    first): at most `blobs` backups and households and `pairs` pairings a run, started only within
+ *    `budgetMs`, and a failure ends only that sweep (`blobSweep`). Telemetry past what its table may
+ *    hold goes before its 90 days (step 98d2, `trimTelemetry`).
  * 3b. **Samsung's cancellations** (step 94f6c, samsung-recheck.ts): the invoices of the Samsung
  *    licences bought in the last 30 days read again (at most `samsung` licences a run, lists read
  *    only within `budgetMs`), each cancelled one kept as a `samsung_cancelled` issue for the panel,
@@ -27,8 +28,8 @@
  * 4. **The daily totals** (step 94f2, `aggregateDays` in daily-stats.ts), after every deletion and
  *    within `statsMs`: the admin panel's counts per Cairo day.
  * 5. **The pushes to Omar's phone** (step 94f6b, daily-pushes.ts), after the totals they read and
- *    only within `statsMs`: the watch flags new since the last run, and the past week's digest
- *    once. A failure ends only them (logged); the next run tries what this one didn't push.
+ *    only within `statsMs`: what is stored, when it passes a share of its plan (step 98d2,
+ *    stored.ts), the watch flags new since the last run, and the past week's digest once. A failure ends only them (logged); the next run tries what this one didn't push.
  *
  * Each run also notes what the admin panel can't see for itself (step 94f3, review line 9): the
  * blob store's and the limiter's status, the mails Resend counted today against its caps (a UTC
@@ -69,12 +70,14 @@ import type { SamsungCheckout } from './stores/samsung-dpi';
 import { samsungCheckout } from './stores/samsung-dpi';
 import { sweepSubscribers } from './subscribe';
 import { sweepSync } from './sync';
-import { sweepTelemetry } from './telemetry';
+import { sweepTelemetry, trimTelemetry } from './telemetry';
 import { sweepBackups } from './backup';
 import type { BlobStore } from './blob-store';
 import { sweepPairs } from './pair';
 import type { DailyEnv } from './site-env';
 import { envPresent } from './site-env';
+import type { Stored } from './stored';
+import { readStored } from './stored';
 
 /** The route Vercel's cron calls (`vercel.json`'s `path`). */
 export const DAILY_PATH = '/v1/cron/daily';
@@ -96,11 +99,13 @@ export interface DailyLimits {
   readonly statsMs: number;
   /** The backups, and the idle households' sync slots, each blob sweep deletes at most (step 94f5): each row's blob is a call to the store. */
   readonly blobs: number;
+  /** The old pairings one run deletes at most, with their files (step 98d2). */
+  readonly pairs: number;
   /** The Samsung licences whose invoices one run reads again at most (step 94f6c). */
   readonly samsung: number;
 }
 
-export const DAILY_LIMITS: DailyLimits = { mails: 200, budgetMs: 40_000, sweep: 1000, statsMs: 50_000, blobs: 50, samsung: 200 };
+export const DAILY_LIMITS: DailyLimits = { mails: 200, budgetMs: 40_000, sweep: 1000, statsMs: 50_000, blobs: 50, pairs: 200, samsung: 200 };
 
 /** The daily job's name in `JobRun` (job-run.ts). */
 export { DAILY_JOB };
@@ -163,6 +168,8 @@ export interface DailyCounts {
   readonly unpaidOrders: number;
   readonly subscribers: number;
   readonly telemetry: number;
+  /** The events deleted before their 90 days, as the table held too much (step 98d2, `trimTelemetry`). */
+  readonly telemetryTrimmed: number;
   readonly diag: number;
   readonly remoteCodes: number;
   /** The TVs' countries not seen for the privacy text's days (step 94c6, `sweepTvCountries`). */
@@ -178,6 +185,8 @@ export interface DailyCounts {
   readonly samsung: SamsungRecheck | null;
   /** The daily totals (step 94f2, `aggregateDays`): the days written and left, and the snapshots. */
   readonly stats: StatsCounts;
+  /** The bytes stored after the run's deletions (step 98d2); null when they couldn't be read. */
+  readonly stored: Stored | null;
   /** The blob store's and the limiter's status at the run's start (step 94f3). */
   readonly services: DailyServices;
   readonly config: DailyConfig;
@@ -271,19 +280,21 @@ async function dailyTasks(deps: DailyDeps, client: PrismaClient, start: number, 
   const unpaidOrders = await sweepUnpaidOrders(client, start, limits.sweep);
   const subscribers = await sweepSubscribers(deps, start, limits.sweep);
   const telemetry = await sweepTelemetry(deps, start, limits.sweep);
+  const telemetryTrimmed = await trimTelemetry(deps);
   const diag = await sweepDiag(deps, start, limits.sweep);
   const remoteCodes = await sweepRemoteCodes({ db: client }, start);
   const tvCountries = await sweepTvCountries(client, start, limits.sweep);
   const blobs = { db: () => client, blobs: deps.blobs() };
   const backups = await blobSweep(deps, start, limits, 'backups', () => sweepBackups(blobs, start, limits.blobs));
   const syncSlots = await blobSweep(deps, start, limits, 'sync', () => sweepSync(blobs, start, limits.blobs));
-  const pairs = await blobSweep(deps, start, limits, 'pairs', () => sweepPairs({ db: client, blobs: blobs.blobs }, start));
+  const pairs = await blobSweep(deps, start, limits, 'pairs', () => sweepPairs({ db: client, blobs: blobs.blobs }, start, limits.pairs));
   const stop = (): boolean => deps.now() - start >= limits.budgetMs;
   const samsung = await blobSweep(deps, start, limits, 'Samsung', () => recheckSamsung({ db: client, samsung: deps.samsung, now: start, max: limits.samsung, stop }));
   if (samsung !== null && samsung.cancelled > 0 && deps.alert !== undefined) await pushLine(deps.alert(), 'Samsung cancellations', cancelledText(samsung.cancelled));
   // After every deletion (the privacy text promises them), with a deadline of its own.
   const stats = await aggregateDays(client, start, () => deps.now() - start >= limits.statsMs);
-  if (deps.alert !== undefined && deps.now() - start < limits.statsMs) await pushes(deps.alert, client, start, config);
+  const stored = await storedNow(client);
+  if (deps.alert !== undefined && deps.now() - start < limits.statsMs) await pushes(deps.alert, client, start, config, stored);
   return {
     codeMails,
     mail,
@@ -293,6 +304,7 @@ async function dailyTasks(deps: DailyDeps, client: PrismaClient, start: number, 
     unpaidOrders,
     subscribers,
     telemetry,
+    telemetryTrimmed,
     diag,
     remoteCodes,
     tvCountries,
@@ -301,16 +313,27 @@ async function dailyTasks(deps: DailyDeps, client: PrismaClient, start: number, 
     pairs,
     samsung,
     stats,
+    stored,
     services: servicesStatus,
     config: dailyConfig(config),
     env: envPresent(deps.env ?? process.env),
   };
 }
 
-/** The run's pushes (step 94f6b): a failure (the database's, or the push setup's) ends only them. */
-async function pushes(alert: () => AlertPush | string, client: PrismaClient, start: number, config: LiveConfig): Promise<void> {
+/** What is stored (step 98d2), or null with the error's kind logged: a size never ends the run. */
+async function storedNow(client: PrismaClient): Promise<Stored | null> {
   try {
-    await dailyPushes({ db: client, alert: alert(), now: start, configExpiresAt: config.doc.expiresAt });
+    return await readStored(client);
+  } catch (error) {
+    console.error(`daily: the stored sizes were not read (${errorKind(error)})`);
+    return null;
+  }
+}
+
+/** The run's pushes (step 94f6b): a failure (the database's, or the push setup's) ends only them. */
+async function pushes(alert: () => AlertPush | string, client: PrismaClient, start: number, config: LiveConfig, stored: Stored | null): Promise<void> {
+  try {
+    await dailyPushes({ db: client, alert: alert(), now: start, configExpiresAt: config.doc.expiresAt, stored });
   } catch (error) {
     console.error(`daily: the pushes failed (${errorKind(error)})`);
   }

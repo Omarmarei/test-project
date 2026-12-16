@@ -37,6 +37,10 @@ export const DIAG_CODE_CHARS = 6;
 
 /** The rate limit per caller: a person asks for a report. Several TVs may share one address. */
 export const DIAG_LIMIT: { readonly scope: string; readonly rule: RateRule } = { scope: 'diag', rule: { limit: 5, windowMs: 3_600_000 } };
+/** The same over a day. */
+export const DIAG_DAY_LIMIT: { readonly scope: string; readonly rule: RateRule } = { scope: 'diag-day', rule: { limit: 20, windowMs: 86_400_000 } };
+/** The reports a day of all callers, one key (step 98d2): kept 30 days, at most 32 KB each, they stay under 200 MB. */
+export const DIAG_ALL_LIMIT: { readonly scope: string; readonly rule: RateRule } = { scope: 'diag-all', rule: { limit: 200, windowMs: 86_400_000 } };
 
 export interface DiagDeps {
   readonly db: () => PrismaClient;
@@ -78,10 +82,14 @@ export async function sweepDiag(deps: Pick<DiagDeps, 'db'>, now: number, max: nu
 
 /** `POST /v1/diag`: the report kept under a new code, which the answer gives. */
 export async function postDiag(deps: DiagDeps, request: Request): Promise<Response> {
-  const decision = await deps.limiter.limit(rateKey(DIAG_LIMIT.scope, callerKey(request.headers), deps.rateSecret), DIAG_LIMIT.rule);
-  if (!decision.ok) return apiError(429, 'rate_limited', { ...TV_CORS, 'retry-after': retryAfterSeconds(decision) });
+  for (const { scope, rule } of [DIAG_LIMIT, DIAG_DAY_LIMIT]) {
+    const decision = await deps.limiter.limit(rateKey(scope, callerKey(request.headers), deps.rateSecret), rule);
+    if (!decision.ok) return apiError(429, 'rate_limited', { ...TV_CORS, 'retry-after': retryAfterSeconds(decision) });
+  }
   const body = await readBody(request, DIAG_BODY_MAX_BYTES, diagRequestSchema, TV_CORS);
   if (!body.ok) return body.response;
+  const all = await deps.limiter.limit(DIAG_ALL_LIMIT.scope, DIAG_ALL_LIMIT.rule);
+  if (!all.ok) return apiError(429, 'rate_limited', { ...TV_CORS, 'retry-after': retryAfterSeconds(all) });
   const { platform, appVersion, report } = body.value;
   const now = deps.now();
   await sweepDiag(deps, now);

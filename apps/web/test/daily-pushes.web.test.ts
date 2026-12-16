@@ -158,7 +158,7 @@ describe('the watch flags', () => {
     expect(pushed[0]).toBe(watchText(['refused-joins', 'failed-codes']));
     expect(pushed[0]).toBe("Lablo watch: 2 new flags (refused-joins 1, failed-codes 1). Look at the panel's watch page.");
     const kept = await state();
-    expect(kept).toStrictEqual({ watch: [flagHash('refused-joins', 'h94f6b-w1'), flagHash('refused-joins', 'h94f6b-w2'), flagHash('failed-codes', 't94f6b-w1')].sort(), digest: '2027-02-28' });
+    expect(kept).toStrictEqual({ watch: [flagHash('refused-joins', 'h94f6b-w1'), flagHash('refused-joins', 'h94f6b-w2'), flagHash('failed-codes', 't94f6b-w1')].sort(), digest: '2027-02-28', stored: { database: 0, blobs: 0 } });
     expect(JSON.stringify(kept)).not.toMatch(/94f6b/);
     expect(pushed.join('\n')).not.toMatch(/94f6b/);
     // The same flags the next day: nothing; a new one: only it.

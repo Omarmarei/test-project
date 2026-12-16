@@ -15,7 +15,9 @@
 import { randomBytes } from 'node:crypto';
 import type { BlobStore } from './blob-store';
 import { MemoryBlobStore } from './blob-store';
+import { CallMeter } from './call-meter';
 import { LayeredRateLimiter } from './layered-rate-limiter';
+import { alertFrom } from './ntfy-alert';
 import { R2_BUCKET, R2_KEY_PART, R2BlobStore, type S3Endpoint } from './r2-blob-store';
 import { r2Origin } from './r2-origin';
 import type { RateLimiter } from './rate-limit';
@@ -85,6 +87,11 @@ export function upstashConfigFrom(env: Env): UpstashEndpoint | null {
   return { url: origin, token: values.UPSTASH_REDIS_REST_TOKEN };
 }
 
+/** The layers in front of `shared`, with the meter that warns before a plan's limit (step 98d2). */
+function meteredLimiter(shared: RateLimiter, env: Env): RateLimiter {
+  return new LayeredRateLimiter(shared, { meter: new CallMeter({ limiter: shared, alert: alertFrom(env), now: Date.now }) });
+}
+
 /** The services for `env`: the real ones whose env is set, the fakes otherwise, and on Vercel only the real ones. */
 export function createServices(env: Env): Services {
   const r2 = r2ConfigFrom(env);
@@ -97,7 +104,7 @@ export function createServices(env: Env): Services {
     // The memory store's URLs are paths on this origin (`DEV_BLOB_PATH`, RELAY step 31d1): no address to set.
     blobs: r2 === null ? new MemoryBlobStore() : new R2BlobStore(r2),
     // Each instance's own counts stand in front of the shared ones (step 98d1).
-    limiter: upstash === null ? new MemoryRateLimiter() : new LayeredRateLimiter(new UpstashRateLimiter(upstash)),
+    limiter: upstash === null ? new MemoryRateLimiter() : meteredLimiter(new UpstashRateLimiter(upstash), env),
     rateSecret: rateSecretFrom(env),
   };
 }

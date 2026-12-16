@@ -13,7 +13,11 @@
  *
  * A rule counted `shared` (what may be spent in all, whoever asks) is refused from memory as any
  * other and otherwise always asks: its caller fails when the shared limiter does.
+ *
+ * Each call and each question is told to the meter (call-meter.ts, step 98d2), which warns before a
+ * plan's limit; never while the shared limiter is down.
  */
+import type { CallMeter } from './call-meter';
 import { errorKind } from './health';
 import { callerOf, checkRule, MemoryRateLimiter, type RateDecision, type RateLimiter, type RateRule } from './rate-limit';
 
@@ -35,6 +39,7 @@ export interface LayeredOptions {
   readonly now?: () => number;
   readonly asksADay?: number;
   readonly asksACaller?: number;
+  readonly meter?: Pick<CallMeter, 'called' | 'asked'>;
 }
 
 interface Refusal {
@@ -53,6 +58,7 @@ export class LayeredRateLimiter implements RateLimiter {
   private asked = 0;
   private readonly askedBy = new Map<string, number>();
   private downUntil = -Infinity;
+  private readonly meter: LayeredOptions['meter'];
 
   constructor(
     readonly shared: RateLimiter,
@@ -62,12 +68,14 @@ export class LayeredRateLimiter implements RateLimiter {
     this.asksADay = options.asksADay ?? SHARED_ASKS_A_DAY;
     this.asksACaller = options.asksACaller ?? SHARED_ASKS_A_CALLER;
     this.here = new MemoryRateLimiter({ now: this.now });
+    this.meter = options.meter;
   }
 
   async limit(key: string, rule: RateRule): Promise<RateDecision> {
     checkRule(rule);
-    if (rule.counted === 'here') return this.here.limit(key, rule);
     const now = this.now();
+    if (this.downUntil <= now) await this.meter?.called();
+    if (rule.counted === 'here') return this.here.limit(key, rule);
     const refusal = this.refusals.get(key);
     if (refusal !== undefined && refusal.until > now && refusal.limit === rule.limit && refusal.windowMs === rule.windowMs) {
       return { ok: false, retryAfterMs: refusal.until - now };
@@ -88,6 +96,7 @@ export class LayeredRateLimiter implements RateLimiter {
     } else {
       this.keep(key, { until: now + decision.retryAfterMs, limit: rule.limit, windowMs: rule.windowMs }, now);
     }
+    await this.meter?.asked();
     return decision;
   }
 

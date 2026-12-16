@@ -129,6 +129,7 @@ function counts(changes: Partial<DailyCounts> = {}): DailyCounts {
     unpaidOrders: 0,
     subscribers: 0,
     telemetry: 0,
+    telemetryTrimmed: 0,
     diag: 0,
     remoteCodes: 0,
     tvCountries: 0,
@@ -138,6 +139,8 @@ function counts(changes: Partial<DailyCounts> = {}): DailyCounts {
     samsung: { read: 0, cancelled: 0, missing: 0, left: 0 },
     // The daily totals (step 94f2): how many days depends on the days earlier tests wrote; every day due is reached.
     stats: expect.objectContaining({ left: 0, snapshots: true }) as DailyCounts['stats'],
+    // The sizes depend on what other files' tests left (step 98d2).
+    stored: { database: expect.any(Number) as number, telemetry: expect.any(Number) as number, blobs: expect.any(Number) as number },
     env: envPresent({}),
     ...changes,
   };
@@ -633,14 +636,14 @@ describe('the routes’ own sweeps, so that a quiet site keeps nothing past its 
     const down = vi.spyOn(store, 'delete').mockRejectedValue(Object.assign(new Error('the store is down at https://r2.example'), { code: 'R2_DOWN' }));
     expect(await run()).toStrictEqual(counts({ backups: null, syncSlots: null, pairs: null }));
     expect(logged).toStrictEqual(['error: daily: the backups sweep failed (R2_DOWN)', 'error: daily: the sync sweep failed (R2_DOWN)', 'error: daily: the pairs sweep failed (R2_DOWN)']);
-    // The backup and the pairing keep their rows for the next run; sync deletes its rows first (sweepSync).
-    expect([await client.backup.count(), await client.syncSlot.count(), await client.pairSession.count()]).toStrictEqual([2, 2, 2]);
+    // The backup keeps its row for the next run; sync and the pairings delete their rows first (sweepSync, sweepPairs).
+    expect([await client.backup.count(), await client.syncSlot.count(), await client.pairSession.count()]).toStrictEqual([2, 2, 1]);
     expect(await client.dailyStat.count({ where: { metric: 'day.done' } })).toBeGreaterThan(0);
     down.mockRestore();
     logged.length = 0;
     expect(await run({}, { ...DAILY_LIMITS, budgetMs: 0 })).toStrictEqual(counts({ backups: null, syncSlots: null, pairs: null, samsung: null }));
-    expect([await client.backup.count(), await client.pairSession.count()]).toStrictEqual([2, 2]);
-    expect(await run()).toStrictEqual(counts({ backups: 1, pairs: 1 }));
+    expect([await client.backup.count(), await client.pairSession.count()]).toStrictEqual([2, 1]);
+    expect(await run()).toStrictEqual(counts({ backups: 1 }));
   });
 
   it("deletes a TV's countries not seen for the privacy text's 365 days, even when the TV checks no more; keeps the TV and its newer countries (step 94c6)", async () => {
