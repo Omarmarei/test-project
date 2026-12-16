@@ -1336,6 +1336,9 @@ Decisions 1 and 2 apply from leg 481 on. Decision 3 applies once 95b is merged.
   - [x] 98a. **The map.** Every way in: each route of `apps/web`, `apps/relay` and `apps/admin`, each worker and stored record on the TV, the signed config, webhooks, mail, CI and its secrets. For each: who may call it, what limits it, what it costs. Split 98b-98g from it. **Done in leg 641:** `Lablo-docs/security/audit-2026-12.md` (the rules, the work list, the findings) and `map-2026-12/` (five files). Read the audit file first; then only the map entries your part names.
   - [ ] 98b. **Trial resets.** Reinstall, cleared storage, a changed or missing device ID, the TV's clock, a backup or sync restored onto another TV, a second profile, offline use, a replayed or edited licence answer, a changed country or platform, joining and leaving a household.
     - One leg for the runs, one for the fixes. Its list is under "98b" in the audit file.
+    - **The runs: done in leg 650.** Results and designs: F23 to F26 in the audit file, the runs in `Lablo-docs/security/runs/`.
+    - [ ] 98b1. The TV's first start and its clock (`licence-state.ts`, `licence-service.ts`), and which answers a typed backup code brings (`profile.ts`, `backup-service.ts`): F23, F24, F25. One PR.
+    - [ ] 98b2. How long a TV runs without an answer. [waits for Omar: `omar-checklist.md` §2, the two questions of leg 650] (F26).
   - [ ] 98c. **Fake and shared activation codes.** Guessing (codes, vouchers, typed pairing codes, TV IDs), forged or replayed tokens and webhooks (Paymentwall, Samsung Checkout), two redemptions at once, more TVs than the seats, a refunded or revoked code still working, codes made in the admin panel.
     - [ ] 98c1. Codes and seats.
     - [ ] 98c2. Prices and refunds.
@@ -1358,7 +1361,8 @@ Decisions 1 and 2 apply from leg 481 on. Decision 3 applies once 95b is merged.
       - **Leg 649:** 63 mutants killed, 3 of them on workerd, each read at its test (two tests added first: a join, and the last leave, while the time counts); the docs (runbook relay.md "The numbers", "What stops each abuse" and "What abuse could cost"; ADR-017 "Built in step 98d4"; architecture.md); lint, typecheck, the unit suite (23,539). The plan question's numbers in `omar-checklist.md` §2 corrected.
       - **PR #64 holds that.** A review of its code added a second, small PR before the relay's deploy (leg 649): every frame is kept with the room's sockets, the rows of the alarm that looks are counted (2 units), a room that ends while its time counts starts its object again 5 s later, and a restart comes once, after the room's place is given back (`room.ts` `cut`, `finish`, `keepUse`; `use.ts` `USE_WATCH`, `USE_CUT`). 3 unit tests and one on workerd new, 14 mutants, the docs in the same change.
       - **PR #64 is merged** (2026-12-16, `fc359706`). The second part is committed, checked with lint, typecheck, the unit suite (23,542), `test:relay` and `load:relay` (its limits test now keeps inside one minute of the clock, as the local limiter counts).
-      - **Left, in order:** the second PR; the relay's deploy (`wrangler deploy` from `apps/relay`) and its live check, for 98d3 too (the run folder's `live-relay.mts`).
+      - **The second part is PR #65** (opened and armed in leg 650).
+      - **Left, in order:** its merge; the relay's deploy (`wrangler deploy` from `apps/relay`) and its live check, for 98d3 too (the run folder's `live-relay.mts`).
   - [ ] 98e. **Known attacks on the web and admin apps.** The OWASP Top 10 list: injection, XSS, CSRF, SSRF (our servers never fetch a user's URL), broken access control on every endpoint, sessions, headers and CSP, secrets in bundles and logs, dependencies with known holes.
     - [ ] 98e1. The website.
     - [ ] 98e2. The panel, CI and the dependencies.
@@ -1446,3 +1450,4 @@ Decisions 1 and 2 apply from leg 481 on. Decision 3 applies once 95b is merged.
 | 648 | 2026-12-16 | 98d3 | partial: PR #63 merged, the website's deploy healthy; the relay's deploy waits for 98d4 | `388659d6` |
 | 648 | 2026-12-16 | 98d4 | partial: measured on local workerd, built with its tests, green and committed; mutants, load run, docs, PR and the relay's deploy are left | `01248101` |
 | 649 | 2026-12-16 | 98d4 | partial: 63 mutants killed, docs written, PR #64 merged; a second part (every frame kept, the look's rows, the restart after an end) committed and green; its PR, the relay's deploy and the live check are left | `fc359706`, this row's commit |
+| 650 | 2026-12-16 | 98d4, 98b | partial: 98d4's second part is PR #65, armed; 98b's runs done and its fixes designed (98b1), two questions for Omar (98b2); the relay's deploy waits for the merge | this row's commit |
