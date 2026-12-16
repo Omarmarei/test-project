@@ -9,11 +9,12 @@
  * - **What it reads:** at most `max` licences a run, still unrefunded, with no issue kept for their
  *   payment yet (one issue a payment: `PaymentIssue`'s unique key), in an order that changes each
  *   Cairo day, so that past `max` licences every one is still read on some days. Their household's
- *   list is read once for all of them (`allInvoices`, every page), in the store country their TV
- *   last said (`Trial.storeCountry`): the licence keeps neither the invoice id (only its hash,
- *   matched against each invoice's) nor Samsung's country.
- * - **What it doesn't:** a licence whose TV never said its store country, or whose invoice its list
- *   doesn't hold, is counted as missing. No list is read after `stop()` says the run is out of time
+ *   list is read once for all of them (`allInvoices`, every page), in the store country they were
+ *   bought in (`Licence.country`, Samsung's since step 98c2; an older row without one takes the
+ *   country its TV last said, `Trial.storeCountry`). The licence keeps the invoice id's hash only,
+ *   matched against each invoice's.
+ * - **What it doesn't:** a licence with no such country, or whose invoice its list doesn't hold, is
+ *   counted as missing. No list is read after `stop()` says the run is out of time
  *   (counted as left), and with no licence to read Samsung isn't asked at all, not even for its
  *   setup.
  * - **A failure** (Samsung's, or its setup's) ends the re-read: the issues already kept stay, and
@@ -24,8 +25,8 @@ import { cairoDay } from './cairo-day';
 import type { SamsungCheckout } from './stores/samsung-dpi';
 import { storeRefHash } from './stores/products';
 
-/** How far back the licences are read again: 30 days. */
-export const SAMSUNG_RECHECK_MS = 30 * 86_400_000;
+/** How far back the licences are read again: 120 days, as long as a card payment can be disputed (step 98c2). */
+export const SAMSUNG_RECHECK_MS = 120 * 86_400_000;
 
 /** The issue's kind (the panel's `red-samsung-cancelled`). */
 export const SAMSUNG_CANCELLED = 'samsung_cancelled';
@@ -36,7 +37,7 @@ export type SamsungRecheck = {
   readonly read: number;
   /** Of those, the cancelled ones newly kept as issues. */
   readonly cancelled: number;
-  /** Licences not read: their TV never said its store country, or the list doesn't hold their invoice. */
+  /** Licences not read: no store country is known, or the list doesn't hold their invoice. */
   readonly missing: number;
   /** Licences picked but not read: the run was out of time. */
   readonly left: number;
@@ -70,7 +71,7 @@ export async function recheckSamsung(deps: SamsungRecheckDeps): Promise<SamsungR
   const { db: client, now } = deps;
   const since = new Date(now - SAMSUNG_RECHECK_MS);
   const rows = await client.$queryRaw<Bought[]>`
-    SELECT l."householdId" AS "householdId", l."receiptHash" AS "receiptHash", l."coveredTvIdHash" AS "tvIdHash", t."storeCountry" AS "country"
+    SELECT l."householdId" AS "householdId", l."receiptHash" AS "receiptHash", l."coveredTvIdHash" AS "tvIdHash", COALESCE(l."country", t."storeCountry") AS "country"
     FROM "Licence" AS l
     LEFT JOIN "Trial" AS t ON t."tvIdHash" = l."coveredTvIdHash"
     WHERE l."store" = 'samsung' AND l."refundedAt" IS NULL AND l."householdId" IS NOT NULL

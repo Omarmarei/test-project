@@ -24,7 +24,7 @@ import { mailOffered } from '../../server/mail';
 import { db } from '../../server/db';
 import { priceBook } from '../../server/price-book';
 import type { SaleModel } from '../../server/sale';
-import { qrReadAllowed, qrUpgradable, saleModel } from '../../server/sale';
+import { qrHousehold, qrReadAllowed, saleModel } from '../../server/sale';
 import { siteNotice } from '../../server/site-notice';
 import { SiteFooter } from '../../ui/SiteFooter';
 
@@ -45,15 +45,16 @@ export default async function Page(props: PageProps): Promise<ReactNode> {
   const lang = await langOf(props);
   const query = await props.searchParams;
   // A TV's QR (`?h=`) is the household route, whose prices a household-only country sells too (Q7,
-  // step 90b4), and the upgrade to a household holding a One (step 90c1).
+  // step 90b4), at the price of the household's country (step 98c2), and the upgrade to a household
+  // holding a One (step 90c1).
   const household = first(query.h);
   const asked = await headers();
   // The price book's prices (step 94e1), from the process's read of the last minute; the order reads it afresh.
-  const modelFor = (upgrade: boolean): Promise<SaleModel> => saleModel(() => priceBook(), requestCountry(asked), household === null ? 'code' : 'household', upgrade);
-  const plain = await modelFor(false);
+  const modelFor = (country: string | null, upgrade: boolean): Promise<SaleModel> => saleModel(() => priceBook(), country, household === null ? 'code' : 'household', upgrade);
+  const plain = await modelFor(requestCountry(asked), false);
   // The household is read only while the sale is open, and so many times per caller (step 98d1).
-  const upgrade = plain.kind === 'open' && household !== null && (await qrReadAllowed(asked)) && (await qrUpgradable(db, household));
-  const model = upgrade ? await modelFor(true) : plain;
+  const tvs = plain.kind === 'open' && household !== null && (await qrReadAllowed(asked)) ? await qrHousehold(db, household) : null;
+  const model = tvs === null ? plain : await modelFor(tvs.country, tvs.upgrade);
   if (model.kind === 'off') notFound();
   // Step 90e: the country a code bought here is locked to, by its name in the page's language.
   const locked = model.kind === 'open' && model.lockedTo !== null ? countryName(lang, model.lockedTo) : null;

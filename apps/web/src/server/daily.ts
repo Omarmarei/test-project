@@ -22,7 +22,7 @@
  *    `budgetMs`, and a failure ends only that sweep (`blobSweep`). Telemetry past what its table may
  *    hold goes before its 90 days (step 98d2, `trimTelemetry`).
  * 3b. **Samsung's cancellations** (step 94f6c, samsung-recheck.ts): the invoices of the Samsung
- *    licences bought in the last 30 days read again (at most `samsung` licences a run, lists read
+ *    licences bought in the last 120 days read again (at most `samsung` licences a run, lists read
  *    only within `budgetMs`), each cancelled one kept as a `samsung_cancelled` issue for the panel,
  *    and one push when a run keeps any. A failure ends only the re-read (`blobSweep`).
  * 4. **The daily totals** (step 94f2, `aggregateDays` in daily-stats.ts), after every deletion and

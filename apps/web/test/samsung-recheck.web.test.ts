@@ -67,10 +67,10 @@ async function tv(storeCountry: string | null): Promise<string> {
 }
 
 /** A Samsung licence of `householdId` bought `ago` before NOW by `tvIdHash`, for the invoice `invoice`. */
-async function licence(householdId: string, tvIdHash: string, invoice: string, ago = DAY, extra: { store?: string; refundedAt?: Date } = {}): Promise<void> {
+async function licence(householdId: string, tvIdHash: string, invoice: string, ago = DAY, extra: { store?: string; refundedAt?: Date; country?: string } = {}): Promise<void> {
   const receiptHash = storeRefHash(invoice);
   made.refs.push(receiptHash);
-  await raw.query('INSERT INTO "Licence" ("householdId", "kind", "store", "receiptHash", "coveredTvIdHash", "createdAt", "refundedAt") VALUES ($1, $2, $3, $4, $5, $6, $7)', [
+  await raw.query('INSERT INTO "Licence" ("householdId", "kind", "store", "receiptHash", "coveredTvIdHash", "createdAt", "refundedAt", "country") VALUES ($1, $2, $3, $4, $5, $6, $7, $8)', [
     householdId,
     'one',
     extra.store ?? 'samsung',
@@ -79,6 +79,7 @@ async function licence(householdId: string, tvIdHash: string, invoice: string, a
     // UTC text: node-pg would write a Date in the PC's zone, which a `timestamp` column keeps as is.
     new Date(NOW - ago).toISOString(),
     extra.refundedAt?.toISOString() ?? null,
+    extra.country ?? null,
   ]);
 }
 
@@ -139,26 +140,38 @@ describe('the re-read of Samsung’s invoices (step 94f6c)', () => {
     expect(others).toStrictEqual([]);
   });
 
-  it('reads only the unrefunded Samsung licences of the last 30 days with no issue kept for their payment', async () => {
-    expect(SAMSUNG_RECHECK_MS).toBe(30 * DAY);
+  it('reads only the unrefunded Samsung licences of the last 120 days with no issue kept for their payment', async () => {
+    expect(SAMSUNG_RECHECK_MS).toBe(120 * DAY);
     const home = await household();
     const set = await tv('SA');
-    await licence(home, set, 'INV-30D', SAMSUNG_RECHECK_MS);
-    await licence(home, set, 'INV-31D', SAMSUNG_RECHECK_MS + 1);
+    await licence(home, set, 'INV-120D', SAMSUNG_RECHECK_MS);
+    await licence(home, set, 'INV-121D', SAMSUNG_RECHECK_MS + 1);
     await licence(home, set, 'INV-REFUNDED', DAY, { refundedAt: new Date(NOW - 1000) });
     await licence(home, set, 'INV-PW', DAY, { store: 'paymentwall' });
     await licence(home, set, 'INV-BLOCKED');
     await client.paymentIssue.create({ data: { kind: 'blocked', store: 'samsung', refHash: storeRefHash('INV-BLOCKED'), householdId: home } });
     lists.set(
       home,
-      ['INV-30D', 'INV-31D', 'INV-REFUNDED', 'INV-PW', 'INV-BLOCKED'].map((id) => ({ id, cancelled: true })),
+      ['INV-120D', 'INV-121D', 'INV-REFUNDED', 'INV-PW', 'INV-BLOCKED'].map((id) => ({ id, cancelled: true })),
     );
     expect(await recheckSamsung(deps())).toStrictEqual(result({ read: 1, cancelled: 1 }));
     const kept = ((await issues()) as { kind: string; refHash: string }[]).map((issue) => `${issue.kind} ${issue.refHash}`);
-    expect(kept.sort()).toStrictEqual([`blocked ${storeRefHash('INV-BLOCKED')}`, `${SAMSUNG_CANCELLED} ${storeRefHash('INV-30D')}`].sort());
+    expect(kept.sort()).toStrictEqual([`blocked ${storeRefHash('INV-BLOCKED')}`, `${SAMSUNG_CANCELLED} ${storeRefHash('INV-120D')}`].sort());
   });
 
-  it('counts as missing a licence whose TV never said its store country, or whose invoice its list lacks; with nothing to read it asks Samsung nothing', async () => {
+  it('asks for the list of the store country a licence was bought in, whatever its TV said since (step 98c2)', async () => {
+    const home = await household();
+    await licence(home, await tv('KW'), 'INV-S1', DAY, { country: 'SA' });
+    await licence(home, await tv(null), 'INV-S2', DAY, { country: 'SA' });
+    lists.set(home, [
+      { id: 'INV-S1', cancelled: true },
+      { id: 'INV-S2', cancelled: false },
+    ]);
+    expect(await recheckSamsung(deps())).toStrictEqual(result({ read: 2, cancelled: 1 }));
+    expect(asked).toStrictEqual([`${home} SA`]);
+  });
+
+  it('counts as missing a licence with no store country of its own whose TV never said its store country, or whose invoice its list lacks; with nothing to read it asks Samsung nothing', async () => {
     const home = await household();
     await licence(home, await tv(null), 'INV-NO-COUNTRY');
     expect(await recheckSamsung(deps({ samsung: noSamsung }))).toStrictEqual(result({ missing: 1 }));

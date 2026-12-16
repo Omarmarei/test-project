@@ -1,10 +1,10 @@
 import type { ReactElement } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-/** When `/buy` reads the household of a TV's QR (RELAY step 98d1). */
-const seen = vi.hoisted(() => ({ kind: 'open', reads: 0, allowed: true, upgrades: [] as boolean[] }));
+/** When `/buy` reads the household of a TV's QR (RELAY step 98d1), and whose price it then shows (step 98c2). */
+const seen = vi.hoisted(() => ({ kind: 'open', reads: 0, allowed: true, tvs: null as { country: string | null; upgrade: boolean } | null, shown: [] as string[] }));
 
-vi.mock('next/headers', () => ({ headers: () => Promise.resolve(new Headers({ 'x-forwarded-for': '203.0.113.1' })) }));
+vi.mock('next/headers', () => ({ headers: () => Promise.resolve(new Headers({ 'x-forwarded-for': '203.0.113.1', 'x-vercel-ip-country': 'EG' })) }));
 vi.mock('next/navigation', () => ({
   notFound: () => {
     throw new Error('NOT_FOUND');
@@ -14,10 +14,13 @@ vi.mock('../src/server/price-book', () => ({ priceBook: () => Promise.resolve(nu
 vi.mock('../src/server/site-notice', () => ({ siteNotice: () => Promise.resolve(null) }));
 vi.mock('../src/server/sale', () => ({
   qrReadAllowed: () => Promise.resolve(seen.allowed),
-  qrUpgradable: () => Promise.resolve(++seen.reads > 0),
-  saleModel: (_prices: unknown, _country: unknown, _route: unknown, upgrade: boolean) => {
-    seen.upgrades.push(upgrade);
-    return Promise.resolve({ kind: seen.kind, offers: [], lockedTo: null });
+  qrHousehold: () => {
+    seen.reads += 1;
+    return Promise.resolve(seen.tvs);
+  },
+  saleModel: (_prices: unknown, country: string | null, route: string, upgrade: boolean) => {
+    seen.shown.push(`${route} ${country ?? '*'}${upgrade ? ' upgrade' : ''}`);
+    return Promise.resolve({ kind: seen.kind, offers: [], lockedTo: null, shown: seen.shown.length });
   },
 }));
 
@@ -25,12 +28,23 @@ const { default: Page } = await import('../src/app/buy/page');
 const page = (query: Record<string, string>): Promise<ReactElement> => Page({ searchParams: Promise.resolve(query) }) as Promise<ReactElement>;
 const QR = { h: 'A'.repeat(43) };
 
-beforeEach(() => Object.assign(seen, { kind: 'open', reads: 0, allowed: true, upgrades: [] }));
+/** What the page shows: which of the models asked for, counted from 1. */
+const model = async (query: Record<string, string>): Promise<number> => ((await page(query)).props as { model: { shown: number } }).model.shown;
+
+beforeEach(() => Object.assign(seen, { kind: 'open', reads: 0, allowed: true, tvs: { country: 'US', upgrade: true }, shown: [] }));
 
 describe('the buy page and its database', () => {
-  it('reads the household for a QR while the sale is open, and shows its offers', async () => {
-    await page(QR);
-    expect([seen.reads, seen.upgrades]).toStrictEqual([1, [false, true]]);
+  it('reads the household for a QR while the sale is open, and shows its offers in its TVs’ country, not the phone’s', async () => {
+    expect(await model(QR)).toBe(2);
+    expect([seen.reads, seen.shown]).toStrictEqual([1, ['household EG', 'household US upgrade']]);
+    // A country that isn't known: the default's prices.
+    Object.assign(seen, { tvs: { country: null, upgrade: false }, shown: [] });
+    expect(await model(QR)).toBe(2);
+    expect(seen.shown).toStrictEqual(['household EG', 'household *']);
+    // A household that couldn't be read: the phone's.
+    Object.assign(seen, { tvs: null, shown: [] });
+    expect(await model(QR)).toBe(1);
+    expect(seen.shown).toStrictEqual(['household EG']);
   });
 
   it('reads nothing without a QR, past the caller’s limit, or while the sale is off or unavailable', async () => {
@@ -42,6 +56,6 @@ describe('the buy page and its database', () => {
     await page(QR);
     seen.kind = 'off';
     await expect(page(QR)).rejects.toThrow('NOT_FOUND');
-    expect([seen.reads, seen.upgrades]).toStrictEqual([0, [false, false, false, false]]);
+    expect([seen.reads, seen.shown]).toStrictEqual([0, ['code EG', 'household EG', 'household EG', 'household EG']]);
   });
 });

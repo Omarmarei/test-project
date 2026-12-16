@@ -693,9 +693,12 @@ async function tvJoins(request: APIRequestContext, address: string, home: Househ
   return tv;
 }
 
-/** The TV's payment start (step 90b1), as its "Buy on your phone" sends it before the QR shows: the One then paid covers this TV. */
-async function paymentStart(request: APIRequestContext, address: string, tv: LicenceKeys, home: HouseholdKeys): Promise<void> {
-  const started = await request.post('/v1/licence/payment', { headers: { 'x-forwarded-for': address, origin: 'null' }, data: { tvId: tv.tvId, secret: tv.secret, householdId: home.householdId, auth: home.auth } });
+/**
+ * The TV's payment start (step 90b1), as its "Buy on your phone" sends it before the QR shows: the
+ * One then paid covers this TV, and the QR sells at the price of `country`, where it is (step 98c2).
+ */
+async function paymentStart(request: APIRequestContext, address: string, tv: LicenceKeys, home: HouseholdKeys, country: string): Promise<void> {
+  const started = await request.post('/v1/licence/payment', { headers: { 'x-forwarded-for': address, origin: 'null', 'x-vercel-ip-country': country }, data: { tvId: tv.tvId, secret: tv.secret, householdId: home.householdId, auth: home.auth } });
   expect(started.status()).toBe(204);
 }
 
@@ -787,13 +790,13 @@ test('a TV’s QR in English: its household’s widget, nothing kept, the TV lic
   forgetStandIn(requests);
 });
 
-test('a TV’s QR in Arabic from Saudi Arabia: SAR prices, the One’s widget, the One covering the TV that showed the QR (not the code’s first TV), and the paid view; the page fits', async ({ page, request, address, requests }) => {
-  await page.context().setExtraHTTPHeaders({ 'x-forwarded-for': address, 'x-vercel-ip-country': 'SA' });
+test('a TV’s QR in Arabic, the TV in Saudi Arabia and the phone elsewhere: SAR prices (step 98c2), the One’s widget, the One covering the TV that showed the QR (not the code’s first TV), and the paid view; the page fits', async ({ page, request, address, requests }) => {
+  await page.context().setExtraHTTPHeaders({ 'x-forwarded-for': address, 'x-vercel-ip-country': 'US' });
   await standIn(page);
   // Two TVs on the code; the second, added later, shows the QR (its payment start, step 90b1).
   const { tv: first, householdId, home } = await tvOnCode(request, address);
   const shower = await tvJoins(request, address, home);
-  await paymentStart(request, address, shower, home);
+  await paymentStart(request, address, shower, home, 'SA');
   await page.goto(`/buy?h=${householdId}&lang=ar`);
   const root = buyRoot(page);
   await expect(root).toHaveAttribute('dir', 'rtl');
@@ -915,7 +918,7 @@ async function pricesAre(page: Page, one: string, home: string): Promise<void> {
   }
 }
 
-test('from Egypt (step 90e): codes at Egypt’s price, locked to Egypt and said so; a TV in Saudi Arabia is refused one and a TV in Egypt takes it; a default-price code works on a TV anywhere; a TV’s QR sells at Egypt’s price with no lock', async ({ page, request, address, requests }) => {
+test('from Egypt (step 90e): codes at Egypt’s price, locked to Egypt and said so; a TV in Saudi Arabia is refused one and a TV in Egypt takes it; a default-price code works on a TV anywhere; the QR of a TV in Egypt sells at Egypt’s price with no lock', async ({ page, request, address, requests }) => {
   await page.context().setExtraHTTPHeaders({ 'x-forwarded-for': address, 'x-vercel-ip-country': 'EG' });
   await standIn(page);
   // `/buy` alone is the code's route: Egypt's entry locks its codes (`lock: true`), so it sells them, and says where they work under the promise and under the gift tick, by the country's name in the page's language.
@@ -954,9 +957,15 @@ test('from Egypt (step 90e): codes at Egypt’s price, locked to Egypt and said 
   expect((await orderPingback(request, address, anywhere.order, 'LABLO_HOME', '0', refOf(anywhere.order))).status()).toBe(200);
   expect(await redeemed(page, address, anywhere.code, 'EG')).toMatchObject({ status: 200, doc: { state: 'licensed', licence: { kind: 'home' } } });
 
-  // A TV's QR (`?h=`) is the household's route: Egypt's prices, and no lock (it sells to that household, not a code).
+  // A TV's QR (`?h=`) is the household's route: the prices of the country its TV is in (step 98c2), and no lock (it sells to that household, not a code).
   await page.context().setExtraHTTPHeaders({ 'x-forwarded-for': address, 'x-vercel-ip-country': 'EG' });
-  const { householdId } = await tvOnCode(request, address);
+  const abroad = await tvOnCode(request, address);
+  await paymentStart(request, address, abroad.tv, abroad.home, 'US');
+  await page.goto(`/buy?h=${abroad.householdId}&lang=en`);
+  await pricesAre(page, '12.99', '24.99');
+  await page.context().setExtraHTTPHeaders({ 'x-forwarded-for': address, 'x-vercel-ip-country': 'US' });
+  const { tv, home, householdId } = await tvOnCode(request, address);
+  await paymentStart(request, address, tv, home, 'EG');
   await page.goto(`/buy?h=${householdId}&lang=en`);
   await expect(page.getByTestId('buy-title')).toHaveText(t('en', 'buy.tvTitle'));
   await pricesAre(page, '299.00', '499.00');
