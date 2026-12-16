@@ -1286,23 +1286,39 @@ export function codeRestoreMayWrite(stored: unknown): boolean {
   return typeof v === 'number' && v <= PROFILE_VERSION && !(Array.isArray(sources) && sources.length > 0);
 }
 
+/** The device-ID consent in `stored`, a document as it is: `null` for none, or one that is no answer. */
+function consentIn(stored: unknown): boolean | null {
+  const answers = (stored as { onboarding?: { consent?: unknown } | null } | undefined)?.onboarding;
+  const consent = answers?.consent;
+  return consent === true || consent === false ? consent : null;
+}
+
+/** `doc` with `consent` as its answer about the device ID, and its other answers as they are. */
+function withConsent(doc: AnyProfile, consent: boolean | null): AnyProfile {
+  const { onboarding } = doc as { onboarding?: OnboardingAnswers | null };
+  return { ...doc, onboarding: { ...(onboarding ?? noAnswers()), consent } } as AnyProfile;
+}
+
 /**
  * Puts `doc` as the current profile in a running transaction over the profile and kv stores where
  * `codeRestoreMayWrite` allows it (a typed backup code's restore, step 32d3b), with no snapshot:
- * onboarding's answers, all a sourceless profile holds, come back with the backup. `then` says
- * whether it was put.
+ * onboarding's answers, all a sourceless profile holds, come back with the backup, but for the
+ * device-ID consent (step 98b1). That one is about this TV's ID, so this TV's own stays, and a
+ * TV with none takes none from the backup. `then` says whether it was put, and this TV's consent.
  */
-export function putProfileFromCode(store: IDBObjectStore, doc: AnyProfile, now: number, then: (put: boolean) => void): void {
+export function putProfileFromCode(store: IDBObjectStore, doc: AnyProfile, now: number, then: (put: boolean, consent: boolean | null) => void): void {
   onSuccess(store.get(CURRENT), (value) => {
     const record = value as ProfileRecord | undefined;
     const old = record === undefined ? undefined : record.doc;
+    const consent = consentIn(old);
     if (!codeRestoreMayWrite(old)) {
-      then(false);
+      then(false, consent);
       return;
     }
-    stampProfileWrite(store.transaction, old, doc, now, RESTORE);
-    store.put({ id: CURRENT, savedAt: now, doc } satisfies ProfileRecord);
-    then(true);
+    const own = withConsent(doc, consent);
+    stampProfileWrite(store.transaction, old, own, now, RESTORE);
+    store.put({ id: CURRENT, savedAt: now, doc: own } satisfies ProfileRecord);
+    then(true, consent);
   });
 }
 

@@ -24,7 +24,7 @@
  *   On a TV that has its device ID's master already, it is the check.
  * - **The clock and the first start** (`licence-state.ts`): the floor grows by main's running-time
  *   count (`counted`) and takes a fresh token's `serverNow`; `licence.first` is the trusted time
- *   of the first run.
+ *   of the first run, moved to the day the TV's clock is set right (`firstStart`, step 98b1).
  * - **The cached state first** (`onCached`): the kept token, verified again against today's
  *   `tokenKeys` and this TV's `tvIdHash`.
  * - **The check:** `POST <base>/v1/licence/check` with exactly `{tvId, secret, platform,
@@ -101,7 +101,7 @@ import { getValue, transact } from './idb';
 import type { LicenceMasterRecord, LicenceSource } from './licence-master';
 import { LICENCE_MASTER_KEY, readKeptMaster } from './licence-master';
 import type { LicenceClock, LicenceStatus } from './licence-state';
-import { advanceClock, licenceStatus, readLicenceClock, trustedNow } from './licence-state';
+import { advanceClock, firstStart, licenceStatus, readLicenceClock, trustedNow } from './licence-state';
 import type { RpcContext } from './rpc';
 import { STORE } from './schema';
 import type { Clock } from './throttle';
@@ -114,7 +114,7 @@ export { LICENCE_MASTER_KEY } from './licence-master';
 export const LICENCE_TOKEN_KEY = 'licence.token';
 /** `kv`'s key for the clock (`LicenceClock`). */
 export const LICENCE_CLOCK_KEY = 'licence.clock';
-/** `kv`'s key for the TV's first start (a number: the trusted time of the first run). */
+/** `kv`'s key for the TV's first start (a number; `firstStart`). */
 export const LICENCE_FIRST_KEY = 'licence.first';
 // The household's `kv` record (step 73a) is household-record.ts's: the backup worker reads it too.
 export type { HouseholdRecord } from './household-record';
@@ -503,7 +503,8 @@ export class LicenceService {
       const kept = readLicenceClock(await kvValue(db, LICENCE_CLOCK_KEY));
       let clock = advanceClock(kept, request.counted, null);
       const keptFirst = readFirst(await kvValue(db, LICENCE_FIRST_KEY));
-      const first = keptFirst !== null ? keptFirst : trustedNow(clock, this.clock.now());
+      const tvNow = this.clock.now();
+      const first = keptFirst !== null ? firstStart(keptFirst, tvNow) : trustedNow(clock, null, tvNow);
       const policy = request.policy;
       const create = request.household !== undefined && request.household !== null;
       // A join (step 73b1): the typed code's household, kept only once its token is taken.
@@ -598,7 +599,7 @@ export class LicenceService {
         // No key could verify the token of a create, a purchase, a voucher or an allow.
         if (create || buying !== null || voucher !== null || request.allow === true) failure = 'refused';
       }
-      await this.keep(db, clock, keptFirst === null ? first : null, fresh);
+      await this.keep(db, clock, first !== keptFirst ? first : null, fresh);
       return this.result(policy, token, first, clock, source, failure, household, trial, tvId, seedNoTrial);
     } finally {
       db.close();
@@ -606,7 +607,7 @@ export class LicenceService {
   }
 
   private result(policy: PolicyLicence | null, token: LicenceTokenDoc | null, first: number, clock: LicenceClock, source: LicenceTokenSource, failure: LicenceFailure | null, household: boolean, trial: boolean, tvId: string | null, seedNoTrial: boolean): LicenceResult {
-    const result: LicenceResult = { status: licenceStatus({ policy, token, first, now: trustedNow(clock, this.clock.now()), trial }), token: source, failure, household };
+    const result: LicenceResult = { status: licenceStatus({ policy, token, first, now: trustedNow(clock, first, this.clock.now()), trial }), token: source, failure, household };
     if (tvId !== null) result.tvId = tvId;
     if (seedNoTrial && !household && mayAllow(policy, result.status)) result.canAllow = true;
     return result;
@@ -838,7 +839,7 @@ export class LicenceService {
     }
   }
 
-  /** Keeps the clock, the first start (when new) and a fresh token: best effort, the next run tries again. */
+  /** Keeps the clock, the first start (when it is new or moved) and a fresh token: best effort, the next run tries again. */
   private async keep(db: IDBDatabase, clock: LicenceClock, first: number | null, token: unknown): Promise<void> {
     try {
       await transact(db, STORE.kv, 'readwrite', (tx) => {

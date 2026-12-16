@@ -28,6 +28,9 @@ import { installTvClock } from './tv-clock';
  *   a config whose rule keeps the lock off: the card goes, and stays gone after a restart whose
  *   fetch fails again (the verified copy is kept).
  * - **"Not now"** (English): the same 42 days, not the "no trial" lock: no rule reached the TV.
+ * - **The first start and the clock** (step 98b1, English): first started with its clock 5 days
+ *   ahead, then set right, the TV counts its 42 days from the right day, after a restart too; its
+ *   clock held still while the app runs 43 days, the card comes by the running time.
  * - **Without the switch** (dev and test runs, English): never a config is `exempt`, as before.
  */
 const SHOTS = path.resolve(import.meta.dirname, '../artifacts/screenshots');
@@ -169,6 +172,46 @@ test('never online after "Not now": the same 42 days, not the no-trial lock (en-
   await settled(page.getByTestId('live'));
   await expect.poll(() => chipDays(page)).toBe(42);
   await expect(page.getByTestId('licence-lock')).toHaveCount(0);
+  expect(errors).toEqual([]);
+});
+
+test('the first start and the clock: 42 days from the day the clock is set right; the running time counts while the clock stands still (en-US)', async ({ page }) => {
+  test.setTimeout(150_000);
+  const errors = trackErrors(page);
+  const remote = new RemoteDriver(page);
+  const tv = await installTvClock(page);
+  await offline(page);
+  const live = await addXtreamAndWatch(remote, { host, username: U, password: P }, `locale=en-US&api=${encodeURIComponent(config.origin)}&never-online=1`);
+  await settled(live);
+  await expect.poll(() => licence(page).then((v) => v?.state ?? null), { timeout: 20_000 }).toBe('trial');
+  const ahead = (await licence(page))!.ends! - TRIAL_DAYS * DAY;
+
+  // Today is the clock ahead: the right day is 5 days before it.
+  const right = ahead - 5 * DAY;
+  await test.step('the clock set right: the 42 days start there, and stay there as it goes on', async () => {
+    await tv.set(right + HOUR);
+    const view = await checkNow(page);
+    expect(view?.state).toBe('trial');
+    // (Read by the licence worker's clock, at most a moment after the one set.)
+    expect(view!.ends! - (right + HOUR + TRIAL_DAYS * DAY)).toBeGreaterThanOrEqual(0);
+    expect(view!.ends! - (right + HOUR + TRIAL_DAYS * DAY)).toBeLessThan(60_000);
+    await expect.poll(() => chipDays(page)).toBe(42);
+
+    await tv.set(right + 10 * DAY);
+    expect((await checkNow(page))?.ends).toBe(view!.ends);
+    await expect.poll(() => chipDays(page)).toBe(33);
+    await page.reload();
+    await expect.poll(() => licence(page).then((v) => v?.ends ?? null), { timeout: 20_000 }).toBe(view!.ends);
+  });
+
+  await test.step('the app runs 43 days while the clock stands still: the card', async () => {
+    // (Twice: one jump takes at most 24 days, 32 bits of milliseconds.)
+    await page.clock.fastForward(22 * DAY);
+    await page.clock.fastForward(21 * DAY);
+    await tv.set(right + 10 * DAY);
+    expect(await checkNow(page)).toMatchObject({ state: 'locked', reason: 'unchecked' });
+    await expect.poll(() => focus(page), { timeout: 15_000 }).toBe('licence-lock/actions/0');
+  });
   expect(errors).toEqual([]);
 });
 

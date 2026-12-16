@@ -1378,8 +1378,11 @@ describe('BackupService.restoreCode: the backup code typed at a first start (ste
   const typed = (code = TYPED): BackupCodeRequest => ({ platform: CODE.platform, appId: CODE.appId, base: BASE, code });
   /** Another TV's code bytes: a wiped TV makes another code than the one typed. */
   const otherBytes = (): Uint8Array => Uint8Array.from({ length: 16 }, (_, i) => (i * 7 + 11) & 255);
-  /** The answers onboarding saves before a source is added. */
-  const ANSWERED = docWith([], { onboarding: { language: 'en', disclaimerAt: 9, consent: false } });
+  /** The answers onboarding saves before a source is added ("Not now" to the TV's ID, or `consent`). */
+  const answered = (consent: unknown) => docWith([], { onboarding: { language: 'en', disclaimerAt: 9, consent } });
+  const ANSWERED = answered(false);
+  /** `doc` as a TV that answered `consent` keeps it: the backup's, with its own answer about its ID. */
+  const keptBy = (consent: boolean | null, doc = DOC) => ({ ...doc, onboarding: { ...ANSWERS, consent } });
 
   /** A TV that sent `doc` under its backup code, then the same API seen from a wiped TV. */
   async function wipedCodeTv(doc: ProfileDoc = DOC, options: Options = {}) {
@@ -1397,7 +1400,8 @@ describe('BackupService.restoreCode: the backup code typed at a first start (ste
     const progress: number[] = [];
     expect(await s.service.restoreCode(typed(), (f) => progress.push(f))).toEqual({ state: 'restored', language: 'ar', sources: 2 });
     expect(progress).toEqual([0.5, 1]);
-    expect(await record(s.factory)).toEqual({ id: 'current', savedAt: NOW, doc: DOC });
+    // No answer about the TV's ID here yet: the backup's is another TV's (step 98b1).
+    expect(await record(s.factory)).toEqual({ id: 'current', savedAt: NOW, doc: keptBy(null) });
     expect(await kv(s.factory, BACKUP_CODE_KEY)).toBe(CODE_SECRET);
     expect(await kv(s.factory, BACKUP_MASTER_KEY)).toEqual(masterRecord(CODE));
     expect(await kv(s.factory, BACKUP_SENT_KEY)).toEqual(sent(CODE, DOC));
@@ -1405,11 +1409,95 @@ describe('BackupService.restoreCode: the backup code typed at a first start (ste
     expect(s.derived).toEqual([CODE_SECRET]);
     expect(s.counts()).toEqual({ opens: 1, closes: 1 });
 
-    // Settings shows the typed code, and the next upload uses its kept master: nothing to send.
+    // Settings shows the typed code, and the next upload uses its kept master, with no look first.
     expect(await s.service.status(CODE)).toEqual({ on: true, source: 'code', code: CODE_SECRET, sentAt: NOW, deleting: false });
+    expect(await s.service.upload(CODE)).toEqual({ state: 'sent' });
+    expect(lean(s.api).slice(3)).toEqual(['PUT code code 200']);
+    expect(s.derived).toHaveLength(1);
+  });
+
+  it('after "Not now" here and there, restores the document as it was sent: the next upload has nothing to send', async () => {
+    const notNow = docWith([SOURCE, FILE], { onboarding: { ...ANSWERS, consent: false } });
+    const s = await wipedCodeTv(notNow);
+    await save(s.factory, ANSWERED);
+    expect(await s.service.restoreCode(typed())).toEqual({ state: 'restored', language: 'ar', sources: 2 });
+    expect(await stored(s.factory)).toEqual(notNow);
     expect(await s.service.upload(CODE)).toEqual({ state: 'same' });
     expect(s.api.requests).toHaveLength(3);
-    expect(s.derived).toHaveLength(1);
+  });
+
+  describe("this TV's own answer about its ID stays, whatever the backup's says (step 98b1)", () => {
+    it.each([
+      ['"Allow"', ANSWERS],
+      ['no answer yet', { ...ANSWERS, consent: null }],
+      ['answers without one', { language: 'ar', disclaimerAt: 5 }],
+    ])('"Not now" here over %s there; the language and the disclaimer come back', async (_, onboarding) => {
+      const s = await wipedCodeTv(docWith([SOURCE, FILE], { onboarding }));
+      await save(s.factory, ANSWERED);
+      expect(await s.service.restoreCode(typed())).toEqual({ state: 'restored', language: 'ar', sources: 2 });
+      expect(await stored(s.factory)).toEqual({ ...docWith([SOURCE, FILE]), onboarding: { language: 'ar', disclaimerAt: 5, consent: false } });
+      // The code is this TV's own from now on.
+      expect(await kv(s.factory, BACKUP_CODE_KEY)).toBe(CODE_SECRET);
+      expect(await kv(s.factory, BACKUP_MASTER_KEY)).toEqual(masterRecord(CODE));
+    });
+
+    it.each([
+      ['no answers at all', undefined],
+      ['broken ones', null],
+    ])('"Not now" here over %s there', async (_, onboarding) => {
+      const s = await wipedCodeTv(docWith([SOURCE], { onboarding }));
+      await save(s.factory, ANSWERED);
+      expect(await s.service.restoreCode(typed())).toEqual({ state: 'restored', language: null, sources: 1 });
+      expect(await stored(s.factory)).toEqual({ ...docWith([SOURCE]), onboarding: { language: null, disclaimerAt: null, consent: false } });
+    });
+
+    it.each([
+      ['not asked yet', answered(null)],
+      ['an answer that is none', answered('yes')],
+      ['no answers', { ...answered(null), onboarding: undefined }],
+    ])('with %s here, the backup\'s answer is dropped', async (_, mine) => {
+      for (const consent of [true, false]) {
+        const s = await wipedCodeTv(keptBy(consent) as ProfileDoc);
+        await putRaw(s.factory, mine);
+        expect(await s.service.restoreCode(typed())).toMatchObject({ state: 'restored' });
+        expect(await stored(s.factory)).toEqual(keptBy(null));
+        expect(await kv(s.factory, BACKUP_CODE_KEY)).toBe(CODE_SECRET);
+      }
+    });
+
+    /** A TV that said "Allow", with a backup code's document ("Not now" there) restored on it. */
+    async function allowedTv() {
+      const s = await wipedCodeTv(keptBy(false) as ProfileDoc);
+      await save(s.factory, answered(true));
+      expect(await s.service.restoreCode(typed())).toEqual({ state: 'restored', language: 'ar', sources: 2 });
+      return { ...s, copy: s.api.blobs.get(keysOf(CODE).lookupId) };
+    }
+
+    it('"Allow" here over "Not now" there, and the code stays its own TV\'s: the next upload goes under this TV\'s ID and leaves the code\'s backup', async () => {
+      const s = await allowedTv();
+      expect(await stored(s.factory)).toEqual(DOC);
+      for (const key of [BACKUP_CODE_KEY, BACKUP_MASTER_KEY, BACKUP_SENT_KEY]) expect(await kv(s.factory, key), key).toBeUndefined();
+      expect(await s.service.status(DEVICE)).toEqual({ on: true, source: 'device', code: null, sentAt: null, deleting: false });
+
+      expect(await s.service.upload(DEVICE)).toEqual({ state: 'sent' });
+      expect(lean(s.api).slice(3)).toEqual(['GET device - 404', 'PUT device device 200']);
+      expect(held(s.api, DEVICE)).toEqual(DOC);
+      expect(await kv(s.factory, BACKUP_SENT_KEY)).toEqual(sent(DEVICE, DOC));
+      // Nor does the backup turned off here delete it.
+      expect(await s.service.setEnabled({ ...DEVICE, on: false })).toEqual({ state: 'off', deleted: true });
+      expect(lean(s.api).slice(5)).toEqual(['DELETE device device 200']);
+      expect(s.copy).toBeDefined();
+      expect(s.api.blobs.get(keysOf(CODE).lookupId)).toBe(s.copy);
+    });
+
+    it('a backup there already under this TV\'s ID is never written over: `held`, as Settings asks about', async () => {
+      const s = await allowedTv();
+      await putBackup(s.api, DEVICE, backupPlain(JSON.stringify(NEW_DOC)));
+      const there = s.api.blobs.get(keysOf(DEVICE).lookupId);
+      expect(await s.service.upload(DEVICE)).toEqual({ state: 'held' });
+      expect(s.api.blobs.get(keysOf(DEVICE).lookupId)).toBe(there);
+      expect(s.api.blobs.get(keysOf(CODE).lookupId)).toBe(s.copy);
+    });
   });
 
   it("restores over onboarding's sourceless profile with no snapshot, and clears every catalog and guide, keeping the config", async () => {
@@ -1419,7 +1507,7 @@ describe('BackupService.restoreCode: the backup code typed at a first start (ste
     await putKv(s.factory, 'config', { cached: true });
     const snaps = await listSnapshots(await db(s.factory));
     expect(await s.service.restoreCode(typed())).toEqual({ state: 'restored', language: 'ar', sources: 2 });
-    expect(await stored(s.factory)).toEqual(DOC);
+    expect(await stored(s.factory)).toEqual(keptBy(false));
     expect(await listSnapshots(await db(s.factory))).toEqual(snaps);
     expect(await catalogCounts(s.factory)).toEqual(EMPTY);
     expect(await kv(s.factory, 'config')).toEqual({ cached: true });
@@ -1565,7 +1653,7 @@ describe('BackupService.restoreCode: the backup code typed at a first start (ste
     client.on('progress', (f) => progress.push(f));
     expect(await client.call('restoreCode', typed())).toEqual({ state: 'restored', language: 'ar', sources: 2 });
     expect(progress).toEqual([0.33, 1]);
-    expect(await stored(factory)).toEqual(DOC);
+    expect(await stored(factory)).toEqual(keptBy(null));
     client.close();
   });
 });
@@ -1670,7 +1758,7 @@ describe('the Lablo code in the backup (step 73a)', () => {
     const typed = await wipedWithCode(CODE);
     expect(await typed.service.restoreCode({ platform: CODE.platform, appId: CODE.appId, base: BASE, code: CODE_SECRET })).toEqual({ state: 'restored', language: 'ar', sources: 2 });
     expect(await kv(typed.factory, LICENCE_HOUSEHOLD_KEY)).toEqual({ code: MINE });
-    expect(await stored(typed.factory)).toEqual(DOC);
+    expect(await stored(typed.factory)).toEqual({ ...DOC, onboarding: { ...ANSWERS, consent: null } });
   });
 
   it('a backup whose `household` isn’t a code: the profile restored without it, nothing kept', async () => {
@@ -1798,7 +1886,7 @@ describe('the family helpers in the backup (step 79a1)', () => {
     const typed = await wipedWithHelpers(CODE);
     expect(await typed.service.restoreCode({ platform: CODE.platform, appId: CODE.appId, base: BASE, code: CODE_SECRET })).toEqual({ state: 'restored', language: 'ar', sources: 2 });
     expect(await kv(typed.factory, HELPERS_KEY)).toEqual(MINE);
-    expect(await stored(typed.factory)).toEqual(DOC);
+    expect(await stored(typed.factory)).toEqual({ ...DOC, onboarding: { ...ANSWERS, consent: null } });
   });
 
   it('a backup whose `helpers` doesn’t read: the profile restored without it, nothing kept', async () => {

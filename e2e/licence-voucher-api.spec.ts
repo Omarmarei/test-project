@@ -27,7 +27,7 @@ import { SETTINGS_ROWS, openSettings, toSettingsRow, goSettingsRow } from './set
  * The real server's bundled config has no locking rule, so the lock here is the TV's own: the
  * front serves the TV a config whose rule locks every TV since 60 days ago (the trial 42 days, the dev licence key,
  * which the dev server signs with), the check route can't be reached (the page aborts it), and the
- * TV's kept first start (`licence.first`) moves 43 days back: the card says Lablo couldn't check.
+ * TV's kept clock (`licence.clock`) says the app ran 43 days: the card says Lablo couldn't check.
  * Then, as support does (docs/runbooks/licence.md): `pnpm licence voucher --kind home --yes`
  * (a beta tester's is a Home) on `lablo_e2e` makes a code, redeemed through
  * `POST /v1/licence/redeem` with the TV's own `tvId` and secret (from its kept `licence.master`:
@@ -160,12 +160,12 @@ for (const { locale, tag } of [
       const live = await addXtreamAndWatch(remote, { host, username: U, password: P }, `locale=${locale}&api=${encodeURIComponent(front.origin)}`);
       await settled(live);
 
-      await test.step('the TV counts its own trial; its first start 43 days back, the card says it couldn\'t check', async () => {
+      await test.step('the TV counts its own trial; 43 days of running time later, the card says it couldn\'t check', async () => {
         await expect.poll(() => licence(page).then((v) => v?.state ?? null), { timeout: 20_000 }).toBe('trial');
-        // (After a whole run: its first start is kept by then.)
+        // (After a whole run: its first start and its clock are kept by then.)
         expect((await checkNow(page))?.state).toBe('trial');
         expect(typeof (await kvValue(page, 'licence.first'))).toBe('number');
-        await putKv(page, 'licence.first', Date.now() - 43 * DAY);
+        await putKv(page, 'licence.clock', { floor: 43 * DAY, counted: 0 });
         expect(await checkNow(page)).toMatchObject({ state: 'locked', reason: 'unchecked' });
         // On "Check now", the offline card's first button (step 96k3).
         await expect.poll(() => focus(page), { timeout: 15_000 }).toBe('licence-lock/actions/0');

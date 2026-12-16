@@ -22,6 +22,9 @@ import { SETTINGS_FIRST, toSettingsRow } from './settings-rows';
  *   `same` (the master kept: no `GET`).
  * - Arabic: the screen right to left with the code left to right, the problem and the answer in
  *   Arabic, and Back while restoring cancels it, back on the field with nothing written.
+ * - English, on a TV that said "Allow" (step 98b1; `?device=`): another TV's code brings its
+ *   sources, this TV's own answer stays, its first upload goes under its own ID, and the other
+ *   TV's backup is left as it was.
  * Screenshots in English and Arabic go to artifacts/screenshots.
  */
 const SHOTS = path.resolve(import.meta.dirname, '../artifacts/screenshots');
@@ -95,15 +98,35 @@ function storedUrls(page: Page): Promise<string[] | null> {
   );
 }
 
-/** Onboarding from its first screen in `rtl`'s language with "Not now", to the source screen's first row. */
-async function toSources(remote: RemoteDriver, rtl: boolean): Promise<Locator> {
+/** The current profile's answer about the TV's ID. */
+function storedConsent(page: Page): Promise<unknown> {
+  return page.evaluate(
+    () =>
+      new Promise<unknown>((resolve, reject) => {
+        const open = indexedDB.open('lablo');
+        open.onerror = () => reject(open.error);
+        open.onsuccess = () => {
+          const db = open.result;
+          const read = db.transaction('profile').objectStore('profile').get('current');
+          read.onsuccess = () => {
+            db.close();
+            resolve((read.result as { doc: { onboarding: { consent: unknown } } }).doc.onboarding.consent);
+          };
+          read.onerror = () => reject(read.error);
+        };
+      }),
+  );
+}
+
+/** Onboarding from its first screen in `rtl`'s language with "Not now" (or "Allow"), to the source screen's first row. */
+async function toSources(remote: RemoteDriver, rtl: boolean, allow = false): Promise<Locator> {
   const onboarding = remote.page.getByTestId('onboarding');
   await expect(onboarding).toHaveAttribute('data-ready', 'true');
   await remote.expectFocus(rtl ? 'language/languages/1' : 'language/languages/0');
   await remote.go('OK', 'disclaimer/actions/0');
   await remote.go('OK', 'consent/actions/0');
   // "Not now": the other way along the row (the left in Arabic).
-  await remote.go(rtl ? 'LEFT' : 'RIGHT', 'consent/actions/1');
+  if (!allow) await remote.go(rtl ? 'LEFT' : 'RIGHT', 'consent/actions/1');
   await remote.go('OK', 'source/types/0');
   return onboarding;
 }
@@ -287,6 +310,57 @@ test('Arabic: the screen right to left with the code left to right; Back while r
     expect(await storedUrls(page)).toEqual([]);
     // Back again: the source screen on the row.
     await remote.go('BACK', 'source/types/3');
+  });
+  expect(errors.filter((e) => e.indexOf('net::ERR_UNSAFE_PORT') === -1)).toEqual([]);
+});
+
+test('English: a TV that said "Allow" takes the sources from another TV\'s code, and keeps its own answer and its own backup', async ({ page }) => {
+  test.setTimeout(150_000);
+  const errors = trackErrors(page);
+  const remote = new RemoteDriver(page);
+  await withServer(async (server) => {
+    const host = server.origin.replace(/^http:\/\//, '');
+    // The other TV: "Not now", a playlist, its backup under its code.
+    await page.goto(`/?api=${server.origin}&locale=en-US`);
+    const first = await toSources(remote, false);
+    await toSourceRow(remote, 'm3u');
+    await remote.go('OK', 'form/fields/0');
+    await typeInto(remote, first, 'playlist', `${host}/list.m3u`);
+    await remote.go('DOWN', 'form/fields/2');
+    await remote.go('DOWN', 'form/actions/0');
+    await startWatching(remote, first, 20_000);
+    await appIdle(page);
+    expect(await page.evaluate(() => window.__LABLO_TEST__!.uploadBackup())).toBe('sent');
+    await openBackup(remote);
+    const code = (await page.getByTestId('backup-code').getAttribute('data-code')) ?? '';
+    const theirs = [...server.backup.blobs];
+    expect(theirs).toHaveLength(1);
+
+    // This TV, with a device ID and "Allow".
+    await wipe(page);
+    await page.goto(`/?device=LGUDID-98B1&api=${server.origin}&locale=en-US`);
+    const onboarding = await toSources(remote, false, true);
+    for (let i = 1; i <= 3; i += 1) await remote.go('DOWN', `source/types/${i}`);
+    await remote.go('OK', 'restore-code/field/0');
+    await typeInto(remote, onboarding, 'code', code);
+    await remote.press('OK');
+    await expect(page.getByTestId('backup-start')).toHaveAttribute('data-screen', 'welcome', { timeout: 20_000 });
+    const live = page.getByTestId('live');
+    await expect(live).toHaveAttribute('data-status', 'ready', { timeout: 20_000 });
+    await expect(live).toContainText('Family News');
+    expect(await storedUrls(page)).toEqual([`${server.origin}/list.m3u`]);
+    expect(await storedConsent(page)).toBe(true);
+
+    // Its backup goes under its own ID, and the other TV's stays as it was.
+    await appIdle(page);
+    expect(['sent', 'same']).toContain(await page.evaluate(() => window.__LABLO_TEST__!.uploadBackup()));
+    expect(server.backup.blobs.size).toBe(2);
+    expect(server.backup.blobs.get(theirs[0]![0])).toBe(theirs[0]![1]);
+    expect(server.backup.requests.filter((r) => r.method === 'DELETE')).toEqual([]);
+    expect(server.backup.requests.filter((r) => r.method === 'PUT').map((r) => r.lookupId === theirs[0]![0])).toEqual([true, false]);
+    const backup = await openBackup(remote);
+    await expect(backup).toHaveAttribute('data-source', 'device');
+    await expect(page.getByTestId('backup-code')).toHaveCount(0);
   });
   expect(errors.filter((e) => e.indexOf('net::ERR_UNSAFE_PORT') === -1)).toEqual([]);
 });
