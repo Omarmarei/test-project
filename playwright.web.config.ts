@@ -1,5 +1,5 @@
 import { defineConfig, devices } from '@playwright/test';
-import { E2E_BOOK_DATABASE, E2E_BOOK_PORT, E2E_CRON_ENV, E2E_DATABASE, E2E_MAIL_ENV, E2E_PAYMENTWALL_ENV, E2E_SALE_ENV, E2E_SAMSUNG_ENV, E2E_SAMSUNG_PORT, E2E_STORE_ENV, serverUrl, withDatabase } from './apps/web/test/web-db';
+import { E2E_BOOK_DATABASE, E2E_BOOK_PORT, E2E_CLOSED_ENV, E2E_CLOSED_PORT, E2E_CRON_ENV, E2E_DATABASE, E2E_MAIL_ENV, E2E_OPEN_ENV, E2E_PAYMENTWALL_ENV, E2E_SALE_ENV, E2E_SAMSUNG_ENV, E2E_SAMSUNG_PORT, E2E_STORE_ENV, serverUrl, withDatabase } from './apps/web/test/web-db';
 import { REMOTE_RELAY_COMMAND, REMOTE_RELAY_LOG, REMOTE_RELAY_ORIGIN } from './e2e/remote-relay';
 import { NO_PRODUCTION_FLAGS } from './tv-defines.config';
 
@@ -74,7 +74,7 @@ export default defineConfig({
       // Paymentwall's made-up keys (step 71c2): the e2e signs a pingback with them. Samsung's stay unset (its purchase answers 503).
       // The website sale's made-up prices (step 78w2) switch its order route on. One store's made-up page (step 83a).
       // A made-up mail secret (step 87a2): the e2e signs a buyer's stop link with it.
-      env: { DATABASE_URL: withDatabase(serverUrl(), E2E_DATABASE), NEXT_TELEMETRY_DISABLED: '1', ...E2E_PAYMENTWALL_ENV, ...E2E_SALE_ENV, ...E2E_STORE_ENV, ...E2E_MAIL_ENV, ...E2E_CRON_ENV },
+      env: { DATABASE_URL: withDatabase(serverUrl(), E2E_DATABASE), NEXT_TELEMETRY_DISABLED: '1', ...E2E_OPEN_ENV, ...E2E_PAYMENTWALL_ENV, ...E2E_SALE_ENV, ...E2E_STORE_ENV, ...E2E_MAIL_ENV, ...E2E_CRON_ENV },
     },
     {
       // The same build with Samsung Checkout's made-up env (step 76a3), for e2e/licence-samsung-api.spec.ts only: the real
@@ -83,7 +83,7 @@ export default defineConfig({
       url: `http://127.0.0.1:${E2E_SAMSUNG_PORT}/p`,
       reuseExistingServer: false,
       timeout: 60_000,
-      env: { DATABASE_URL: withDatabase(serverUrl(), E2E_DATABASE), NEXT_TELEMETRY_DISABLED: '1', ...E2E_SAMSUNG_ENV },
+      env: { DATABASE_URL: withDatabase(serverUrl(), E2E_DATABASE), NEXT_TELEMETRY_DISABLED: '1', ...E2E_OPEN_ENV, ...E2E_SAMSUNG_ENV },
     },
     {
       // The price book's server (step 94e1), for apps/web/e2e/price-book.spec.ts only: its own database, so the book's rows
@@ -93,7 +93,16 @@ export default defineConfig({
       url: `http://127.0.0.1:${E2E_BOOK_PORT}/p`,
       reuseExistingServer: false,
       timeout: 60_000,
-      env: { DATABASE_URL: withDatabase(serverUrl(), E2E_BOOK_DATABASE), NEXT_TELEMETRY_DISABLED: '1', ...E2E_PAYMENTWALL_ENV, ...E2E_SALE_ENV },
+      env: { DATABASE_URL: withDatabase(serverUrl(), E2E_BOOK_DATABASE), NEXT_TELEMETRY_DISABLED: '1', ...E2E_OPEN_ENV, ...E2E_PAYMENTWALL_ENV, ...E2E_SALE_ENV },
+    },
+    {
+      // The public site as lablo.net shows it until it is published (site-gate.ts), for apps/web/e2e/site-closed.spec.ts only:
+      // no `LABLO_SITE_OPEN`, and the hash of a made-up preview key.
+      command: `pnpm --filter @lablo/web exec next start --port ${E2E_CLOSED_PORT} --hostname 127.0.0.1`,
+      url: `http://127.0.0.1:${E2E_CLOSED_PORT}/`,
+      reuseExistingServer: false,
+      timeout: 60_000,
+      env: { DATABASE_URL: withDatabase(serverUrl(), E2E_DATABASE), NEXT_TELEMETRY_DISABLED: '1', LABLO_SITE_OPEN: '', ...E2E_CLOSED_ENV, ...E2E_MAIL_ENV },
     },
     {
       command: `pnpm --filter @lablo/app-tv exec vite --port ${TV_PORT} --strictPort`,
