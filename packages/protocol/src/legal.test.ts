@@ -299,7 +299,7 @@ describe('the legal text (RELAY step 40d)', () => {
 
   it("says what a buyer's optional email is for and how long it is kept, with the server's numbers (decision 16, step 87h)", () => {
     // The pass reminders' days and the address kept after a pass's end went with decision 20's Q6 (steps 90b4, 90b5).
-    expect(BUYER_MAIL_FACTS).toEqual({ lostLinkMinutes: 60, codeRetryDays: 7, unusedKeptDays: 365 });
+    expect(BUYER_MAIL_FACTS).toEqual({ lostLinkHours: 24, codeRetryDays: 7, unusedKeptDays: 365 });
     expect(LEGAL_FACTS.buyerMail).toBe(BUYER_MAIL_FACTS);
     // (apps/web/test/legal-page.test.ts pins these to the web server's constants.)
     const n = (x: number): RegExp => new RegExp(`(^|\\D)${x}(\\D|$)`);
@@ -321,7 +321,7 @@ describe('the legal text (RELAY step 40d)', () => {
       // An address comes only with a website code now: the TV's QR page asks for none, and nothing waits for a confirmation.
       expect(kept, lang).not.toContain('QR');
       const howLong = sections[15]!.paragraphs.join(' ');
-      for (const x of [BUYER_MAIL_FACTS.codeRetryDays, BUYER_MAIL_FACTS.unusedKeptDays, BUYER_MAIL_FACTS.lostLinkMinutes]) expect(howLong, `${lang} ${x}`).toMatch(n(x));
+      for (const x of [BUYER_MAIL_FACTS.codeRetryDays, BUYER_MAIL_FACTS.unusedKeptDays, BUYER_MAIL_FACTS.lostLinkHours]) expect(howLong, `${lang} ${x}`).toMatch(n(x));
       expect(howLong, lang).not.toMatch(n(EMAIL_CONFIRM_HOURS));
       // "Your rights" says how to delete an address, and no longer that nothing readable is held.
       expect(sections[17]!.paragraphs[0], lang).toContain(LEGAL_CONTACT);
@@ -473,7 +473,7 @@ describe('the legal text (RELAY step 40d)', () => {
       licence: { oneTvs: 1, tvs: 7, removals: 8, removalDays: 29, trialDays: 31, refundDays: 37 },
       room: { hours: 41, idleMinutes: 43 },
       // Step 87h.
-      buyerMail: { lostLinkMinutes: 61, codeRetryDays: 67, unusedKeptDays: 71 },
+      buyerMail: { lostLinkHours: 61, codeRetryDays: 67, unusedKeptDays: 71 },
     };
     const has = (text: string, n: number | string): boolean => new RegExp(`(^|\\D)${n}(\\D|$)`).test(text);
     expect(WRITERS.map(([lang]) => lang)).toEqual(LANGS);
@@ -484,8 +484,9 @@ describe('the legal text (RELAY step 40d)', () => {
       const terms = text.docs.terms.sections.map((s) => s.paragraphs.join(' ')).join(' ');
       for (const n of [11, 13, 17, 19, 23, 41, 43, 47, 61, 67, 71]) expect(has(privacy, n), `${lang} privacy ${n}`).toBe(true);
       for (const n of [7, 8, 29, 31, 37]) expect(has(terms, n), `${lang} terms ${n}`).toBe(true);
+      // (Not the lost-code link's 24 hours: a file sent from the phone lasts 24 hours too. The 61 above is the link's.)
       const mail = BUYER_MAIL_FACTS;
-      for (const n of [RETENTION_DAYS.backup, RETENTION_DAYS.telemetry, RETENTION_DAYS.report, RETENTION_DAYS.sync, RETENTION_DAYS.country, EMAIL_CONFIRM_HOURS, RELAY_ROOM_LIMITS.hours, RELAY_ROOM_LIMITS.idleMinutes, mail.lostLinkMinutes, mail.codeRetryDays, mail.unusedKeptDays]) {
+      for (const n of [RETENTION_DAYS.backup, RETENTION_DAYS.telemetry, RETENTION_DAYS.report, RETENTION_DAYS.sync, RETENTION_DAYS.country, EMAIL_CONFIRM_HOURS, RELAY_ROOM_LIMITS.hours, RELAY_ROOM_LIMITS.idleMinutes, mail.codeRetryDays, mail.unusedKeptDays]) {
         expect(has(privacy, n), `${lang} privacy ${n}`).toBe(false);
       }
       for (const n of [LICENCE_TERMS.tvs, LICENCE_TERMS.removals, LICENCE_TERMS.removalDays, LICENCE_TERMS.trialDays, LICENCE_TERMS.refundDays]) {

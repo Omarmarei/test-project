@@ -556,7 +556,7 @@ export const ES: Readonly<Record<MessageKey, Message>> = {
   'lost.ask.meta': '¿Perdió su código? · Lablo',
   'lost.ask.line': 'Escriba la dirección de correo electrónico que dio al comprar un código en este sitio. Le escribiremos lo que sabemos de cada código comprado con ella y, para un código que ningún televisor haya usado todavía, un enlace para obtener uno nuevo en su lugar.',
   'lost.ask.send': 'Enviar',
-  'lost.ask.sent': 'Si se compró un código con esta dirección, le enviamos un correo electrónico. Su enlace para un código nuevo funciona durante {minutes} minutos. ¿No llegó nada en unos minutos? Revise su carpeta de correo no deseado y que esta sea la dirección que dio al comprar.',
+  'lost.ask.sent': 'Si se compró un código con esta dirección, le enviamos un correo electrónico. Su enlace para un código nuevo funciona durante {hours} horas. ¿No llegó nada en unos minutos? Revise su carpeta de correo no deseado y que esta sea la dirección que dio al comprar.',
   'lost.ask.write': '¿No dio una dirección, o cambió? Escríbanos con la referencia del recibo de Paymentwall:',
   'lost.new.meta': 'Obtener un código nuevo · Lablo',
   'lost.new.title': 'Obtener un código nuevo',

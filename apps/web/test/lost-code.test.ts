@@ -3,9 +3,9 @@ import { describe, expect, it } from 'vitest';
 import { groupVoucher } from '../src/buy/format';
 import { t } from '../src/phone/catalog';
 import { LANGS } from '../src/phone/lang';
-import { buyerLinks, CODE_MAIL_WORDS, codeMail } from '../src/server/buyer-mail';
+import { BUYER_MAIL_LIMITS, buyerLinks, CODE_MAIL_WORDS, codeMail } from '../src/server/buyer-mail';
 import type { LostItem } from '../src/server/lost-code';
-import { endDate, LOST_LINK_MINUTES, LOST_LINK_MS, LOST_ORDERS_MAX, LOST_TOKEN, LOST_WORDS, lostMail, lostTokenHash } from '../src/server/lost-code';
+import { endDate, LOST_LINK_HOURS, LOST_LINK_MS, LOST_ORDERS_MAX, LOST_TOKEN, LOST_WORDS, lostMail, lostTokenHash } from '../src/server/lost-code';
 
 /**
  * "Lost your code?"'s words and shape (decision 16, RELAY step 87e1): one plain-text mail in the
@@ -35,10 +35,14 @@ const ITEMS: readonly LostItem[] = [
 ];
 
 describe('the lost-code link', () => {
-  it('is good for 60 minutes, and a mail tells about 5 orders at most', () => {
-    expect(LOST_LINK_MINUTES).toBe(60);
-    expect(LOST_LINK_MS).toBe(3_600_000);
+  it('is good for 24 hours, and a mail tells about 5 orders at most', () => {
+    expect(LOST_LINK_HOURS).toBe(24);
+    expect(LOST_LINK_MS).toBe(86_400_000);
     expect(LOST_ORDERS_MAX).toBe(5);
+  });
+
+  it('is good for at least the window an address’s mails are counted in: while an ask mails nothing more, the newest link works (step 98c1)', () => {
+    expect(LOST_LINK_MS).toBeGreaterThanOrEqual(BUYER_MAIL_LIMITS.lostMail.rule.windowMs);
   });
 
   it('is 32 random bytes in base64url; the row keeps their SHA-256', () => {
@@ -65,7 +69,7 @@ describe('the lost-code mail', () => {
       'Someone asked for the Lablo codes bought with this address. This is what we found:',
       '',
       'One licence, bought on December 3, 2026:',
-      'No TV has used this code yet. To get a new code in its place (the old one then stops working), open this link within 60 minutes and press the button:',
+      'No TV has used this code yet. To get a new code in its place (the old one then stops working), open this link within 24 hours and press the button:',
       LINK,
       '',
       'Home licence, bought on December 2, 2026:',
@@ -93,7 +97,7 @@ describe('the lost-code mail', () => {
       const lines = mail.text.split('\n');
       expect(mail.subject).toBe(words.subject);
       expect(lines.filter((line) => line.includes('://'))).toStrictEqual([LINK, own.stop]);
-      expect(lines.indexOf(LINK)).toBe(lines.indexOf(words.unused.replace('{minutes}', '60')) + 1);
+      expect(lines.indexOf(LINK)).toBe(lines.indexOf(words.unused.replace('{hours}', '24')) + 1);
       expect(lines.indexOf(own.stop)).toBe(lines.indexOf(shared.stop) + 1);
       const bought = (product: 'one' | 'home', at: number): string => words.bought.replace('{product}', t(lang, product === 'one' ? 'buy.one' : 'buy.home')).replace('{date}', endDate(lang, at));
       expect(lines.indexOf(bought('one', PAID))).toBe(4);

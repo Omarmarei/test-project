@@ -58,6 +58,8 @@ const run = async (changes: Partial<DailyDeps> = {}, limits: DailyLimits = DAILY
 const state = async (): Promise<unknown> => (await client.jobRun.findUnique({ where: { name: DAILY_JOB } }))?.state ?? null;
 
 const household = (id: string, extra: object = {}) => ({ id, authHash: 'auth', createdAt: at('2026-12-01T00:00:00'), ...extra });
+/** A licence that counts: only its holder raises a household's or a TV's flag (step 98c1). */
+const held = (receiptHash: string, holder: { householdId: string } | { tvIdHash: string }) => ({ ...holder, kind: 'home', store: 'samsung', receiptHash, createdAt: at('2026-12-02T00:00:00') });
 const trial = (tvIdHash: string, extra: object = {}) => ({ tvIdHash, secretHash: 'secret', platform: 'tizen', firstSeen: at('2026-12-01T00:00:00'), ...extra });
 
 beforeAll(async () => {
@@ -153,6 +155,7 @@ describe('the watch flags', () => {
       ],
     });
     await client.trial.create({ data: trial('t94f6b-w1', { failedCodes: 5, failedTryAt: at('2027-03-06T10:00:00') }) });
+    await client.licence.createMany({ data: [held('r98c1-w1', { householdId: 'h94f6b-w1' }), held('r98c1-w2', { householdId: 'h94f6b-w2' }), held('r98c1-t1', { tvIdHash: 't94f6b-w1' })] });
   });
 
   it('pushes the flags not seen in the last run, counted by kind, once; the state keeps hashes, never a subject', async () => {
@@ -167,7 +170,9 @@ describe('the watch flags', () => {
     clock = SUNDAY + DAY;
     await run();
     expect(pushed).toHaveLength(2);
-    await client.household.create({ data: household('h94f6b-w3', { refusedJoins: 4, lastRefusedJoinAt: at('2027-03-07T10:00:00') }) });
+    // (One with no licence raises none.)
+    await client.household.createMany({ data: [household('h94f6b-w3', { refusedJoins: 4, lastRefusedJoinAt: at('2027-03-07T10:00:00') }), household('h94f6b-w4', { refusedJoins: 4, lastRefusedJoinAt: at('2027-03-07T10:00:00') })] });
+    await client.licence.create({ data: held('r98c1-w3', { householdId: 'h94f6b-w3' }) });
     clock = SUNDAY + 2 * DAY;
     await run();
     expect(pushed.slice(2)).toStrictEqual(["Lablo watch: 1 new flag (refused-joins 1). Look at the panel's watch page."]);
@@ -238,6 +243,7 @@ describe('what is stored (step 98d2)', () => {
 describe('a push that can’t go, or no pushes', () => {
   beforeEach(async () => {
     await client.household.create({ data: household('h94f6b-n1', { refusedJoins: 3, lastRefusedJoinAt: at('2027-03-06T10:00:00') }) });
+    await client.licence.create({ data: held('r98c1-n1', { householdId: 'h94f6b-n1' }) });
   });
 
   it('with no push set up logs each by the reason, and the state moves on: the next run pushes nothing again', async () => {

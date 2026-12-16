@@ -218,7 +218,7 @@ function privacy(k: LegalFacts): LegalDoc {
         paragraphs: [
           `حتى يُستخدم الرمز وتُرسل رسالته (نحاول مدة ${k.buyerMail.codeRetryDays} أيام). ومع رمز لم يستخدمه أي تلفاز: ${k.buyerMail.unusedKeptDays} يومًا على الأكثر بعد الدفع.`,
           'والاسترداد يحذف عنوان طلبه فورًا، ورابط الإيقاف في كل رسالة يحذف العنوان فورًا من كل ما نحتفظ به.',
-          `ورابط «هل فقدت رمزك؟» يعمل مرة واحدة خلال ${k.buyerMail.lostLinkMinutes} دقيقة.`,
+          `ورابط «هل فقدت رمزك؟» يعمل مرة واحدة خلال ${k.buyerMail.lostLinkHours} ساعة.`,
         ],
       },
       {

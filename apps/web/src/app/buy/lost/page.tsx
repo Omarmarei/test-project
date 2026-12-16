@@ -9,7 +9,7 @@
 import type { Metadata } from 'next';
 import type { ReactNode } from 'react';
 import { LEGAL_CONTACT } from '@lablo/protocol/legal';
-import { LOST_LINK_MINUTES } from '../../../lost/flow';
+import { LOST_LINK_HOURS } from '../../../lost/flow';
 import { LostPage } from '../../../lost/LostPage';
 import { t } from '../../../phone/catalog';
 import { mailOffered } from '../../../server/mail';
@@ -25,5 +25,5 @@ export async function generateMetadata(props: LinkPageProps): Promise<Metadata> 
 
 export default async function Page(props: LinkPageProps): Promise<ReactNode> {
   const lang = await langOf(props);
-  return <LostPage lang={lang} mail={mailOffered()} contact={LEGAL_CONTACT} minutes={LOST_LINK_MINUTES} footer={<SiteFooter lang={lang} testPrefix="lost-foot" />} notice={await siteNotice(lang)} />;
+  return <LostPage lang={lang} mail={mailOffered()} contact={LEGAL_CONTACT} hours={LOST_LINK_HOURS} footer={<SiteFooter lang={lang} testPrefix="lost-foot" />} notice={await siteNotice(lang)} />;
 }

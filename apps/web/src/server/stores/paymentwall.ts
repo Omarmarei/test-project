@@ -28,13 +28,34 @@
  * Env (step 34): `PAYMENTWALL_PROJECT_KEY` (the SDK's `key`, step 75a2) and
  * `PAYMENTWALL_SECRET_KEY`, both or none. They are read on the first pingback, so an unset or
  * malformed value answers 503 for the pingback only (the message names the variables) and the
- * checks go on.
+ * checks go on. `PAYMENTWALL_TEST_UNTIL` (step 98c1, optional): the last day a test purchase counts
+ * on Vercel (`testPaymentsOpen`).
  */
 import { createHash, timingSafeEqual } from 'node:crypto';
 import type { LicenceProduct } from '@lablo/protocol';
 import { LicenceSetupError, requiredEnv } from '../licence-setup';
 
 export const PAYMENTWALL_ENV = ['PAYMENTWALL_PROJECT_KEY', 'PAYMENTWALL_SECRET_KEY'] as const;
+
+/** Optional (step 98c1): the last day, `YYYY-MM-DD` in UTC, a test purchase counts on Vercel. */
+export const PAYMENTWALL_TEST_ENV = 'PAYMENTWALL_TEST_UNTIL';
+
+/** The furthest day ahead `PAYMENTWALL_TEST_UNTIL` may name; a later one counts as a mistake, so test purchases stay closed. */
+export const TEST_PAYMENTS_MAX_DAYS = 14;
+
+const DAY = /^\d{4}-\d{2}-\d{2}$/;
+const DAY_MS = 86_400_000;
+
+/**
+ * True while test purchases (`is_test=1`) count on Vercel: `until` (`PAYMENTWALL_TEST_UNTIL`) names
+ * today or a day at most `TEST_PAYMENTS_MAX_DAYS` ahead. Unset, over, too far ahead or not a day:
+ * false. So a test sale on the live site is opened for a day and closes by itself.
+ */
+export function testPaymentsOpen(until: string | undefined, now: number): boolean {
+  if (until === undefined || !DAY.test(until)) return false;
+  const left = Date.parse(`${until}T00:00:00Z`) + DAY_MS - now;
+  return left > 0 && left <= (TEST_PAYMENTS_MAX_DAYS + 1) * DAY_MS;
+}
 
 export interface PaymentwallSetup {
   /** The project key: the Smart TV SDK's `key` (step 75a2). */

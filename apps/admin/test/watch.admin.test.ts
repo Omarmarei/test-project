@@ -176,6 +176,9 @@ async function seed(): Promise<void> {
       seat(H_VPN, TV_V1, ago(50)),
       seat(H_VPN, TV_V2, ago(50)),
       seat(H_QUIET, TV_QUIET, ago(50)),
+      // The TVs that tried codes sit in a household with a licence, and hold none themselves.
+      seat(H_QUIET, TV_FAIL, ago(50)),
+      seat(H_QUIET, TV_FAIL_FEW, ago(50)),
     ],
   });
   await owner.tvCountry.createMany({
@@ -222,7 +225,21 @@ async function seed(): Promise<void> {
   // own, as each admin test file's are (desk 1-4, desk-writes 101-103, compliance 9401-9402): on a
   // fresh database the id sequence starts at 1 and would meet another file's rows.
   const licence = (id: bigint, receiptHash: string, holder: { householdId: string } | { tvIdHash: string }) => ({ id, ...holder, kind: 'home', store: 'voucher', receiptHash, voucherHash: CODE_USED, createdAt: ago(10) });
+  // Only who holds a licence that counts raises a flag (step 98c1): each household here holds one,
+  // the TVs that change country hold their own.
+  const bought = (id: bigint, receiptHash: string, holder: { householdId: string } | { tvIdHash: string }) => ({ id, ...holder, kind: 'home', store: 'samsung', receiptHash, createdAt: ago(55) });
   await owner.licence.createMany({ data: [licence(9501n, 'w-receipt-1', { householdId: H_REFUSED }), licence(9502n, 'w-receipt-2', { tvIdHash: TV_HOLDER })] });
+  await owner.licence.createMany({
+    data: [
+      bought(9503n, 'w-receipt-3', { householdId: H_REMOVE }),
+      bought(9504n, 'w-receipt-4', { householdId: H_CHANGE }),
+      bought(9505n, 'w-receipt-5', { householdId: H_COUNTRIES }),
+      bought(9506n, 'w-receipt-6', { householdId: H_VPN }),
+      bought(9507n, 'w-receipt-7', { householdId: H_QUIET }),
+      bought(9508n, 'w-receipt-8', { tvIdHash: TV_HOP }),
+      bought(9509n, 'w-receipt-9', { tvIdHash: TV_HOP_FEW }),
+    ],
+  });
 }
 
 beforeEach(async () => {
@@ -261,6 +278,30 @@ describe('the abuse watch’s flags', () => {
     // A closed batch is stopped already; its flag stays (the codes were redeemed).
     await owner.voucherBatch.update({ where: { id: BATCH_BURST }, data: { closedAt: ago(0) } });
     expect(mine(await watchFlags(reader, START)).at(-1)).toStrictEqual(flag('batch-burst', BATCH_BURST, 11, ago(1), true));
+  });
+
+  it('raises a household’s or a TV’s flag only while it holds a licence that counts: not refunded, not ended (step 98c1)', async () => {
+    const ours = { id: { gte: 9501n, lte: 9509n } };
+    const kinds = async () => mine(await watchFlags(reader, START)).map((one) => `${one.kind} ${one.subject}`);
+    const all = await kinds();
+    expect(all).toHaveLength(9);
+    const codesOnly = [`used-code ${CODE_USED}`, `batch-burst ${BATCH_BURST}`];
+    // Refunded: only the flags about codes are left.
+    expect((await owner.licence.updateMany({ where: ours, data: { refundedAt: ago(0) } })).count).toBe(9);
+    expect(await kinds()).toStrictEqual(codesOnly);
+    // Ended this very moment (a pass, the one kind with an end), then in a millisecond.
+    await owner.licence.updateMany({ where: ours, data: { refundedAt: null, kind: 'pass', until: new Date(START) } });
+    expect(await kinds()).toStrictEqual(codesOnly);
+    await owner.licence.updateMany({ where: ours, data: { until: new Date(START + 1) } });
+    expect(await kinds()).toStrictEqual(all);
+    // A TV's own licence counts with no household, and its household's only while it sits there.
+    await owner.seat.deleteMany({ where: { tvIdHash: TV_FAIL } });
+    expect(await kinds()).toStrictEqual(all.filter((one) => one !== `failed-codes ${TV_FAIL}`));
+    // The other way round: the TV that tried codes holds its own, the one that changed country sits in a household with one.
+    await owner.licence.update({ where: { id: 9508n }, data: { tvIdHash: TV_FAIL } });
+    expect(await kinds()).toStrictEqual(all.filter((one) => one !== `tv-countries ${TV_HOP}`));
+    await owner.seat.create({ data: seat(H_COUNTRIES, TV_HOP, ago(50)) });
+    expect(await kinds()).toStrictEqual(all);
   });
 
   it('drops a windowed flag once its evidence ages out of the window', async () => {

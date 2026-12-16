@@ -1337,13 +1337,19 @@ Decisions 1 and 2 apply from leg 481 on. Decision 3 applies once 95b is merged.
   - [ ] 98b. **Trial resets.** Reinstall, cleared storage, a changed or missing device ID, the TV's clock, a backup or sync restored onto another TV, a second profile, offline use, a replayed or edited licence answer, a changed country or platform, joining and leaving a household.
     - One leg for the runs, one for the fixes. Its list is under "98b" in the audit file.
     - **The runs: done in leg 650.** Results and designs: F23 to F26 in the audit file, the runs in `Lablo-docs/security/runs/`.
-    - [ ] 98b1. The TV's first start and its clock (`licence-state.ts`, `licence-service.ts`), and which answers a typed backup code brings (`profile.ts`, `backup-service.ts`): F23, F24, F25. One PR.
+    - [x] 98b1. The TV's first start and its clock (`licence-state.ts`, `licence-service.ts`), and which answers a typed backup code brings (`profile.ts`, `backup-service.ts`): F23, F24, F25. One PR.
       - **Built in leg 651:** the first start is the earliest day the TV's clock was right, and until a server's time is known the clock counts from it by the running time (`firstStart`, `trustedNow`, `LICENCE_EPOCH_MS`); a typed backup code's restore keeps this TV's own answer about its ID, and after "Allow" here it keeps no code, so the other TV's backup stays its own (`putProfileFromCode`, `restoreCode`).
       - **Checked in leg 651:** 21 mutants killed (`artifacts/mutate98b1.py`), each at its named test; lint, typecheck, the unit suite (23,564), `build:tv`; the touched e2e: `licence-never-online` and `backup-code` (one new test each), `licence-time`, `licence-lock`, `licence-no-trial`, `licence-reinstall`, `licence`, `backup`, `backup-settings`, `tips`, and `licence-voucher-api` on the real API. The docs: ADR-016 §E "Step 98b1", architecture.md.
-      - **Left:** its PR's merge (CI's `engines` runs the changed `backup.codeUpload` and `backup.restoreCode`). TV code only: nothing to check on lablo.net but its health.
+      - **Merged 2026-12-16** (PR #66, `0c1e4e51`; CI's `engines` ran the changed `backup.codeUpload` and `backup.restoreCode`). TV code only: lablo.net's health checked after the deploy, all up.
     - [ ] 98b2. How long a TV runs without an answer. [waits for Omar: `omar-checklist.md` §2, the two questions of leg 650] (F26).
   - [ ] 98c. **Fake and shared activation codes.** Guessing (codes, vouchers, typed pairing codes, TV IDs), forged or replayed tokens and webhooks (Paymentwall, Samsung Checkout), two redemptions at once, more TVs than the seats, a refunded or revoked code still working, codes made in the admin panel.
     - [ ] 98c1. Codes and seats.
+      - **Runs in leg 652** (results in the audit file: F27 to F30, "Looked at and left (98c1)"; the run file is `Lablo-docs/security/runs/98c1-codes.web.test.ts`). **Built in legs 652 and 653:**
+        - `PAYMENTWALL_TEST_UNTIL` (`paymentwall.ts` `testPaymentsOpen`, `licence.ts`, `site-env.ts`): the last day a test purchase counts on Vercel, at most 14 days ahead. Not set anywhere; runbook web.md's Paymentwall item says how to open a test sale for a day;
+        - a lost-code link works for 24 hours (`LOST_LINK_HOURS`), in the page, the mail, the privacy text x4 and the panel's retention page;
+        - the watch lists a household or a TV only while it holds a licence that counts (`apps/web/admin/watch.ts`).
+      - **Checked in leg 653:** 39 mutants killed (`artifacts/mutate98c1.py`), each at its named test; lint, typecheck, the unit suite, `test:web`, `test:admin`, `build:tv`; the web e2e `lost-code` and `legal`, the panel's walk. No migration.
+      - **Left:** its PR's merge, then the live check on lablo.net: health, `/buy/lost` answers, and `/privacy` says the link works "for 24 hours".
     - [ ] 98c2. Prices and refunds.
   - [ ] 98d. **Abusive use of our infrastructure.** Each public route's rate limit, per address and in all; body sizes; what one attacker can spend on Vercel, Neon, Upstash, R2, Resend and Cloudflare against each plan's limit; relay rooms and sockets held open; mail sent to strangers; backup and sync storage filled. What stops it, what it costs first, and an alert to Omar before a limit is reached.
     - **Taken first** (leg 641): lablo.net and the relay are public today, while no TV is locked and nothing is sold yet.
@@ -1456,3 +1462,6 @@ Decisions 1 and 2 apply from leg 481 on. Decision 3 applies once 95b is merged.
 | 650 | 2026-12-16 | 98d4, 98b | partial: 98d4's second part is PR #65, armed; 98b's runs done and its fixes designed (98b1), two questions for Omar (98b2); the relay's deploy waits for the merge | this row's commit |
 | 651 | 2026-12-16 | 98d3, 98d4 | done: PR #65 merged (`e52c92ee`), the relay deployed (`a94718aa`), its live check passed. 98d stays open for 98d2's last look (after 06:00 UTC) | this row's commit |
 | 651 | 2026-12-16 | 98b1 | partial: built, 21 mutants killed, the touched e2e green, docs written; its PR is open and armed, the merge is left | this row's commit |
+| 652 | 2026-12-16 | 98c1 | partial: the runs done against the local site, the code for three rules written, not tested and not committed (`98c1.patch`); one question for Omar (`omar-checklist.md` §2). PR #66 still on CI | this row's commit |
+| 653 | 2026-12-16 | 98b1 | done: PR #66 merged (`0c1e4e51`), lablo.net's health all up after the deploy | this row's commit |
+| 653 | 2026-12-16 | 98c1 | partial: built and checked, 39 mutants killed, docs written; its PR is open and armed, the merge and the live check are left | this row's commit |

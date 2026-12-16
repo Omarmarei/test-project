@@ -229,7 +229,7 @@ function privacy(k: LegalFacts): LegalDoc {
         paragraphs: [
           `Jusqu’à ce que le code soit utilisé et son courriel envoyé (nous essayons pendant ${k.buyerMail.codeRetryDays}${NB}jours). Avec un code qu’aucune télé n’a utilisé, au plus ${k.buyerMail.unusedKeptDays}${NB}jours après le paiement.`,
           'Un remboursement supprime aussitôt l’adresse de sa commande, et le lien d’arrêt de chaque courriel la supprime aussitôt partout où nous la conservons.',
-          `Un lien ${LOST} fonctionne une seule fois, pendant ${k.buyerMail.lostLinkMinutes}${NB}minutes.`,
+          `Un lien ${LOST} fonctionne une seule fois, pendant ${k.buyerMail.lostLinkHours}${NB}heures.`,
         ],
       },
       {

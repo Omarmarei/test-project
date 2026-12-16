@@ -56,7 +56,7 @@
 
 ### E. "Lost your code?"
 - `POST /v1/licence/lost {email, lang}` answers 202 before it looks anything up, so neither the answer nor its time tells who bought. One mail then tells about each of the newest paid, unrefunded orders with that address (at most 5):
-  - an unused code gets a one-time link `/buy/lost/new?t=` (32 random bytes, kept as their SHA-256, 60 minutes);
+  - an unused code gets a one-time link `/buy/lost/new?t=` (32 random bytes, kept as their SHA-256, 24 hours: as long as the window the 3 mails a day are counted in, so while an ask mails nothing more the newest link still works, step 98c1);
   - a used one gets the day a TV used it and where that TV shows the licence;
   - a closed one says it was replaced or refunded.
 - The page's button (`POST /v1/licence/lost/new?t=`, never on load: mail scanners open links) spends the link inside the reissue's transaction, so a double press makes one code. The old code is closed; the new one is shown once and mailed.

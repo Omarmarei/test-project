@@ -49,7 +49,7 @@ export default async function setup(project: TestProject): Promise<void> {
   const mainUrl = withDatabase(server, MAIN_TEST_DATABASE);
   const mainDeploy = webPrisma(['migrate', 'deploy'], mainUrl);
   if (mainDeploy.status !== 0) throw new Error(`prisma migrate deploy (apps/web) failed (${mainDeploy.status}):\n${mainDeploy.output}`);
-  // Some files seed licences with hand-picked ids (1-4, 101-103, 9401-9402, 9501-9502), which
+  // Some files seed licences with hand-picked ids (1-4, 101-103, 9401-9402, 9501-9509), which
   // leave the id sequence where it was: start the automatic ids far above them, so a later file's
   // `licence.create` never meets one, whatever order Vitest runs the files in (leg 538).
   const main = new pg.Client({ connectionString: mainUrl, connectionTimeoutMillis: 5000 });

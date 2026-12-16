@@ -218,7 +218,7 @@ function privacy(k: LegalFacts): LegalDoc {
         paragraphs: [
           `Until the code is in use and its mail has gone (we try for ${k.buyerMail.codeRetryDays} days). With a code no TV has used, at most ${k.buyerMail.unusedKeptDays} days after payment.`,
           'A refund deletes the address of its order at once, and the stop link in every mail deletes the address everywhere we keep it.',
-          `A "Lost your code?" link works once, for ${k.buyerMail.lostLinkMinutes} minutes.`,
+          `A "Lost your code?" link works once, for ${k.buyerMail.lostLinkHours} hours.`,
         ],
       },
       {

@@ -1119,6 +1119,7 @@ test('app health over a day picked, the retention proof, and the VAT export (ste
   await expect(page).toHaveURL(/\/retention$/);
   await expect(page.getByTestId('retention-rules').locator('tbody tr')).toHaveCount(11);
   await expect(page.getByTestId('retention-run')).toBeVisible();
+  await expect(page.getByTestId('retention-lost-links')).toContainText('for 24 hours');
   await expect(page.getByTestId('retention-subscribers')).toHaveAttribute('data-red', 'yes');
   await expect(page.getByTestId('retention-subscribers-past')).toHaveText('1');
   await expect(page.getByTestId('retention-subscribers')).toHaveCSS('color', 'rgb(179, 38, 30)');

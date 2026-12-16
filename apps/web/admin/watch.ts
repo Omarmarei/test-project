@@ -8,10 +8,15 @@
  * carries its evidence (the number its threshold is on), and the panel's `WatchClosed` keeps a
  * closed flag off the page until that number grows.
  *
+ * **A household's or a TV's flag is about a licence** (step 98c1): only a household that holds one
+ * that counts now (not refunded, not ended) is listed, and only a TV that holds one itself or sits
+ * in such a household. With no licence there is nothing to share, and no block or freeze to decide.
+ *
  * Read-only, as `lablo_admin` (SELECT on every main table). The thresholds are `WATCH_THRESHOLDS`,
  * shown on the page.
  */
 import type { PrismaClient } from '../src/generated/prisma/client';
+import { Prisma } from '../src/generated/prisma/client';
 import { SEAT_REMOVALS } from '../src/server/licence';
 
 /** The window the windowed flags count in (removals, seat changes, countries, VPN). */
@@ -93,6 +98,16 @@ interface Row {
   readonly stopped: boolean;
 }
 
+/** SQL: the household `id` holds a licence that counts at `at`. */
+const householdHolds = (id: Prisma.Sql, at: Date): Prisma.Sql => Prisma.sql`EXISTS (
+  SELECT 1 FROM "Licence" AS p WHERE p."householdId" = ${id} AND p."refundedAt" IS NULL AND (p."until" IS NULL OR p."until" > ${at}::timestamp(3)))`;
+
+/** SQL: the TV `id` holds a licence that counts at `at`, its own or its household's. */
+const tvHolds = (id: Prisma.Sql, at: Date): Prisma.Sql => Prisma.sql`EXISTS (
+  SELECT 1 FROM "Licence" AS p
+  WHERE (p."tvIdHash" = ${id} OR p."householdId" = (SELECT q."householdId" FROM "Seat" AS q WHERE q."tvIdHash" = ${id}))
+    AND p."refundedAt" IS NULL AND (p."until" IS NULL OR p."until" > ${at}::timestamp(3)))`;
+
 const flagsOf = (kind: WatchKind, rows: readonly Row[]): WatchFlag[] => rows.map((row) => ({ kind, subject: row.subject, evidence: row.evidence, latestAt: row.latestAt, stopped: row.stopped, holders: [] }));
 
 /**
@@ -101,6 +116,8 @@ const flagsOf = (kind: WatchKind, rows: readonly Row[]): WatchFlag[] => rows.map
  */
 export async function watchFlags(client: PrismaClient, now: number): Promise<WatchFlag[]> {
   const since = new Date(now - WATCH_WINDOW_MS);
+  const at = new Date(now);
+  const holds = { some: { refundedAt: null, OR: [{ until: null }, { until: { gt: at } }] } };
   const t = WATCH_THRESHOLDS;
   // The adapter sends a date as UTC text with no zone, so `::timestamp(3)` is that UTC time.
   const removals = await client.$queryRaw<Row[]>`
@@ -113,7 +130,7 @@ export async function watchFlags(client: PrismaClient, now: number): Promise<Wat
       FROM "Household" AS h
       WHERE cardinality(h."seatRemovals") > 0
     ) AS x
-    WHERE x."n" >= ${t.removals}::int
+    WHERE x."n" >= ${t.removals}::int AND ${householdHolds(Prisma.sql`x."id"`, at)}
     ORDER BY x."n" DESC, x."id" LIMIT ${WATCH_ROWS}::int`;
   const changes = await client.$queryRaw<Row[]>`
     SELECT x."id" AS "subject", x."n" AS "evidence", x."latest" AS "latestAt", x."frozen" AS "stopped"
@@ -125,10 +142,10 @@ export async function watchFlags(client: PrismaClient, now: number): Promise<Wat
         h."frozenAt" IS NOT NULL AS "frozen"
       FROM "Household" AS h
     ) AS x
-    WHERE x."n" >= ${t['seat-changes']}::int
+    WHERE x."n" >= ${t['seat-changes']}::int AND ${householdHolds(Prisma.sql`x."id"`, at)}
     ORDER BY x."n" DESC, x."id" LIMIT ${WATCH_ROWS}::int`;
   const refused = await client.household.findMany({
-    where: { refusedJoins: { gte: t['refused-joins'] } },
+    where: { refusedJoins: { gte: t['refused-joins'] }, licences: holds },
     orderBy: [{ refusedJoins: 'desc' }, { id: 'asc' }],
     take: WATCH_ROWS,
     select: { id: true, refusedJoins: true, lastRefusedJoinAt: true, frozenAt: true },
@@ -144,7 +161,7 @@ export async function watchFlags(client: PrismaClient, now: number): Promise<Wat
     FROM "Seat" AS s
     JOIN "TvCountry" AS c ON c."tvIdHash" = s."tvIdHash"
     JOIN "Household" AS h ON h."id" = s."householdId"
-    WHERE c."lastSeen" > ${since}::timestamp(3)
+    WHERE c."lastSeen" > ${since}::timestamp(3) AND ${householdHolds(Prisma.sql`s."householdId"`, at)}
     GROUP BY s."householdId"
     HAVING count(DISTINCT c."country") >= ${t['household-countries']}::int
     ORDER BY count(DISTINCT c."country") DESC, s."householdId" LIMIT ${WATCH_ROWS}::int`;
@@ -153,7 +170,7 @@ export async function watchFlags(client: PrismaClient, now: number): Promise<Wat
     FROM "Seat" AS s
     JOIN "Trial" AS t ON t."tvIdHash" = s."tvIdHash"
     JOIN "Household" AS h ON h."id" = s."householdId"
-    WHERE t."vpnSeenAt" > ${since}::timestamp(3)
+    WHERE t."vpnSeenAt" > ${since}::timestamp(3) AND ${householdHolds(Prisma.sql`s."householdId"`, at)}
     GROUP BY s."householdId"
     HAVING count(*) >= ${t['household-vpn']}::int
     ORDER BY count(*) DESC, s."householdId" LIMIT ${WATCH_ROWS}::int`;
@@ -161,12 +178,12 @@ export async function watchFlags(client: PrismaClient, now: number): Promise<Wat
     SELECT c."tvIdHash" AS "subject", count(*)::int AS "evidence", max(c."lastSeen") AS "latestAt", bool_or(t."blockedAt" IS NOT NULL) AS "stopped"
     FROM "TvCountry" AS c
     JOIN "Trial" AS t ON t."tvIdHash" = c."tvIdHash"
-    WHERE c."lastSeen" > ${since}::timestamp(3)
+    WHERE c."lastSeen" > ${since}::timestamp(3) AND ${tvHolds(Prisma.sql`c."tvIdHash"`, at)}
     GROUP BY c."tvIdHash"
     HAVING count(*) >= ${t['tv-countries']}::int
     ORDER BY count(*) DESC, c."tvIdHash" LIMIT ${WATCH_ROWS}::int`;
   const failed = await client.trial.findMany({
-    where: { failedCodes: { gte: t['failed-codes'] } },
+    where: { failedCodes: { gte: t['failed-codes'] }, OR: [{ licences: holds }, { seat: { household: { licences: holds } } }] },
     orderBy: [{ failedCodes: 'desc' }, { tvIdHash: 'asc' }],
     take: WATCH_ROWS,
     select: { tvIdHash: true, failedCodes: true, failedTryAt: true, blockedAt: true },

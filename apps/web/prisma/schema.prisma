@@ -637,7 +637,7 @@ model BuyerMail {
   mailTries        Int        @default(0)
   /// b64url(SHA-256) of the token in its latest "Lost your code?" link, until it is used.
   lostTokenHash    String?    @unique
-  /// When that link was mailed: it lasts 60 minutes.
+  /// When that link was mailed: it lasts 24 hours (`LOST_LINK_MS`).
   lostLinkAt       DateTime?
 
   @@unique([householdId, email])
