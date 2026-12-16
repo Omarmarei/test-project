@@ -125,8 +125,8 @@ const appFields = { platform: z.enum(LICENCE_PLATFORMS), appVersion, trial: z.op
  * `POST /v1/licence/check`, at the first paint and every 12 h: registers the TV the first time,
  * then answers its token. The country comes from the request's geo header, as for the config.
  * `storeCountry` (RELAY step 94c2) is the country the TV's own store says it is in (Samsung's
- * service country), two capital letters; the server keeps the latest, for the admin panel's VPN
- * sign. Optional: a build that doesn't send it, or an LG, still checks.
+ * service country, LG's "LG Services country"), two capital letters; the server keeps the latest,
+ * for the admin panel's VPN sign. Optional: a TV that gives none still checks.
  */
 export const licenceCheckRequestSchema = z.object({ ...tvFields, ...appFields, storeCountry: z.optional(country) });
 export type LicenceCheckRequest = z.infer<typeof licenceCheckRequestSchema>;

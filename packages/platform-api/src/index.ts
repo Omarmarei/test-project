@@ -378,9 +378,9 @@ export interface Platform {
   deviceSecret(): Promise<string | null>;
   /**
    * The country the TV's own store says it is in (RELAY step 94c4), sent with the licence check:
-   * Tizen's service country (`productinfo`, read once), two letters, upper case; `null` when the TV
-   * gives none. Never `DeviceInfo.country`. Absent on webOS (LG's `smartServiceCountryCode2` is
-   * untried on a TV: docs/spikes/results.md "The LG's store country") and in a desktop browser.
+   * Tizen's service country (`productinfo`, read once) or webOS's LG Services country (step 99c:
+   * `smartServiceCountryCode2`, asked each time), two letters, upper case; `null` when the TV gives
+   * none. Never `DeviceInfo.country`. Absent in a desktop browser.
    */
   storeCountry?(): Promise<string | null>;
   /**

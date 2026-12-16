@@ -325,7 +325,7 @@ export const POLICY_SEEDS: readonly PolicySeed[] = [
     description: "the page's content policy refuses what only the TV's own player loads: AVPlay's `<object>` on a Samsung, an rtsp stream on the LG",
     minChrome: Number.POSITIVE_INFINITY,
     screens: ['hello'],
-    tighten: { tizen: ["object-src 'self'", "object-src 'none'"], webos: [' rtsp:', ''] },
+    tighten: { tizen: ["object-src 'self' file:", "object-src 'none'"], webos: [' rtsp:', ''] },
   },
 ];
 

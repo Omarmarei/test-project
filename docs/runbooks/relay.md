@@ -231,10 +231,10 @@ The relay runs as the Worker `lablo-relay` on the custom domain `relay.lablo.net
 
 ## Step 34 (with Omar)
 
-**Done in leg 428 (2026-12-09), on Workers Free:** the route, the namespace ids (the account had no other Worker), `wrangler deploy` (version `03b43f12`), the secret, and the live checks ("Checked on Cloudflare" above). Decision 18 keeps Workers Free until the first paid sale; the Paid plan and its spending limit below come then. `LABLO_RELAY_ORIGIN` was already `https://relay.lablo.net` in Vercel.
+**Done in leg 428 (2026-12-09), on Workers Free:** the route, the namespace ids (the account had no other Worker), `wrangler deploy` (version `03b43f12`), the secret, and the live checks ("Checked on Cloudflare" above). Workers stays Free until a store has published the app (Omar, 2026-12-16; decision 18 said the first paid sale); the Paid plan and its spending limit below come then. `LABLO_RELAY_ORIGIN` was already `https://relay.lablo.net` in Vercel.
 
 These needed Omar's word:
-- a Cloudflare account on the **Workers Paid plan** (from the first paid sale, decision 18) (the Free plan's daily limits are one abuser's: "Abuse and load"), with billing notifications and the US$15 spending limit ("What abuse could cost");
+- a Cloudflare account on the **Workers Paid plan** (once a store has published the app) (the Free plan's daily limits are one abuser's: "Abuse and load"), with billing notifications and the US$15 spending limit ("What abuse could cost");
 - step 78y3's cost guard, merged before the first deploy, and its secret set before it: `wrangler secret put LABLO_RELAY_ADDRESS_KEY` from `apps/relay`, given 32 random bytes as base64 (`openssl rand -base64 32`), kept nowhere else. Without it every open answers 500. A new key only restarts the counts (each address's old object is never asked again; its rooms' releases still reach it);
 - a custom domain or route for the relay, in a zone with "Pseudo IPv4" off; `wrangler.json` gets the route and `"workers_dev": false` (done in leg 428: the custom domain `relay.lablo.net`; Omar turned "Pseudo IPv4" off on lablo.net on 2026-12-09);
 - checking the rate-limit namespace ids;

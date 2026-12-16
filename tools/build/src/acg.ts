@@ -14,7 +14,7 @@
 export const LUNA_ACG: Readonly<Record<string, string | null>> = {
   // deviceSecret (the LGUDID): S3, and the backup's device secret (step 32b).
   'luna://com.webos.service.sm/deviceid/getIDs': 'deviceinfo.query',
-  // screenReader (Audio Guidance on or off): S11.
+  // screenReader (Audio Guidance on or off): S11; storeCountry (the LG Services country): step 99c.
   'luna://com.webos.settingsservice/getSystemSettings': 'settings.query',
   // Not called yet: the webOS version (`sdkVersion`) the way webOSTV.js reads it.
   'luna://com.webos.service.tv.systemproperty/getSystemInfo': 'systemconfig.query',
@@ -30,7 +30,7 @@ export const LUNA_ACG: Readonly<Record<string, string | null>> = {
  * app's own manifest (platforms/webos/appinfo.json) declares `deviceinfo.query` since step 32b
  * (the backup reads the LGUDID after "Allow") and `settings.query` since step 69e2b (a prayer
  * alert's mute asks whether the screen reader is on; on LG the mute is the `<video>`'s, so the ask
- * isn't reached there today); the adapter's `speak` is in its bundle, but no app code calls it.
+ * isn't reached there today; the licence check's store country uses it since step 99c); the adapter's `speak` is in its bundle, but no app code calls it.
  */
 export const LAB_ACG: readonly string[] = ['deviceinfo.query', 'settings.query'];
 
@@ -41,6 +41,7 @@ export const LAB_ACG: readonly string[] = ['deviceinfo.query', 'settings.query']
 export const PLATFORM_LUNA_CALLS: Readonly<Record<string, string>> = {
   deviceSecret: 'luna://com.webos.service.sm/deviceid/getIDs',
   screenReader: 'luna://com.webos.settingsservice/getSystemSettings',
+  storeCountry: 'luna://com.webos.settingsservice/getSystemSettings',
   speak: 'luna://com.webos.service.tts/speak',
 };
 

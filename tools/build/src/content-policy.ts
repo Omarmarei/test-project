@@ -3,9 +3,9 @@
  * pictures and media from, as a `<meta http-equiv>` at the top of each build's index.html. What
  * the list doesn't name is refused (`default-src 'none'`).
  *
- * - **Scripts and styles:** the app's own files beside the page (`'self'`: any `file:` address on a
- *   `file://` page, so Samsung's `$WEBAPIS/webapis/webapis.js` too) and the boot-error script, by its
- *   hash. No other inline script, no `eval`, nothing from the network.
+ * - **Scripts and styles:** the app's own files beside the page (`OWN_FILES`, so Samsung's
+ *   `$WEBAPIS/webapis/webapis.js` too) and the boot-error script, by its hash. No other inline
+ *   script, no `eval`, nothing from the network.
  * - **Workers:** Blob URLs only (the build inlines them). A Blob worker takes the page's policy, so
  *   `connect-src` covers the data workers' requests.
  * - **Pictures, guides and streams:** any http or https address, because users' providers are
@@ -32,6 +32,14 @@ export interface PolicyOptions {
   readonly paymentwall: boolean;
 }
 
+/**
+ * The app's own files. `'self'` alone is a black screen on an LG: webOS gives each app an origin of
+ * its own (`file://com.lablo.iptv-webos`), which isn't where its files are (`file:///media/…`), so
+ * the TV refused main.js and app.css (RELAY step 99c, webOS 6). `file:` names them on any TV, and adds
+ * nothing where `'self'` works: on a plain `file://` page it already means any `file:` address.
+ */
+const OWN_FILES = ["'self'", 'file:'];
+
 /** Paymentwall's script, platform file and stylesheets (`PAYMENTWALL_ASSETS` in platform-webos). */
 const PAYMENTWALL_HOST = 'https://api.paymentwall.com';
 
@@ -51,15 +59,15 @@ export function contentPolicy(platform: TvPlatform, bootScript: string, { relayB
   const pays = platform === 'webos' && paymentwall;
   const directives: string[][] = [
     ['default-src', "'none'"],
-    ['script-src', "'self'", inlineScriptSource(bootScript), ...(pays ? [PAYMENTWALL_HOST, "'unsafe-eval'"] : [])],
+    ['script-src', ...OWN_FILES, inlineScriptSource(bootScript), ...(pays ? [PAYMENTWALL_HOST, "'unsafe-eval'"] : [])],
     ...(pays ? [['script-src-attr', "'unsafe-inline'"]] : []),
-    ['style-src', "'self'", ...(pays ? [PAYMENTWALL_HOST, "'unsafe-inline'"] : [])],
-    ['font-src', "'self'"],
+    ['style-src', ...OWN_FILES, ...(pays ? [PAYMENTWALL_HOST, "'unsafe-inline'"] : [])],
+    ['font-src', ...OWN_FILES],
     ['worker-src', 'blob:'],
     ['connect-src', 'http:', 'https:', socketOrigin(relayBase)],
     ['img-src', 'http:', 'https:', 'data:'],
     ['media-src', 'http:', 'https:', ...(platform === 'webos' ? ['rtsp:'] : [])],
-    ['object-src', platform === 'tizen' ? "'self'" : "'none'"],
+    ['object-src', ...(platform === 'tizen' ? OWN_FILES : ["'none'"])],
     ['base-uri', "'none'"],
     ['form-action', "'none'"],
   ];

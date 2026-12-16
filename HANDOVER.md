@@ -1,27 +1,33 @@
-# Lablo IPTV: relay leg 667 opening prompt (leg 666, 2026-12-16)
+# Lablo IPTV: relay leg 670 opening prompt (leg 669, 2026-12-16)
 Worktree `D:/Claude Code PlayGround/IPTV-relay-20261101-214120`, branch `relay/iptv-20261101-214120`.
 
+**Omar said "lg is on" at about 12:05 Cairo. Go to the TV first; it may go off at any time.**
+
 ## State
-- **PR #75 (98f2) is merged and live; 98f2, 98f and 98 are ticked**, the audit file says merged. No PR is open. The repo is private.
-- **Committed on the branch, not pushed, not in a PR:** 99b (`264c058f`, done), 99a's policy and its spec (`f8a13223`), and the plan and handover docs. The tree is clean. No migration.
-- Green on these commits: lint, typecheck, the unit suite (23,711), `build:tv`, `e2e/content-policy.spec.ts` (7). `tv-bundle` (14) was green under the policy before `blob:` left `media-src`; run it again.
+- PR #76 (99a, 99b) is merged (`8febf00e`), its deploy good, health 200, the repo private. 99a is ticked. No PR is open. The branch holds `main` and is pushed; the tree is clean.
+- **The LG answered at 12:07:** OLED55A1PVA, port 9922 open (both addresses are in the memory note on the LG); `com.lablo.iptv` installed, no lab. The mock isn't running.
+- **The package is ready, no build needed:** `dist/packages/com.lablo.iptv_1.1.0_all.ipk` (11:58) is from the same code as `main`. It is not on the TV yet.
 
 ## Next, in order
-1. **Finish 99a** (`RELAY.md`, grep `99a`: "Left, in order"). Its one PR ships 99a and 99b together.
-   - **The old engine:** `watchErrors` in `tools/engines/src/scenario.ts:416-445` gives console errors only when there were no exceptions, and ignores app logs. A refusal ("Refused to … Content Security Policy") must fail a walk. The header of `e2e/content-policy.spec.ts` already says the walks do: make it true. Look first at what Chromium 68 sends for one (`Console.messageAdded` with source `security`, or `Log.entryAdded`), and for one inside a Blob worker. Add one seed in `tools/engines/src/variants.ts:167-185` style: the page's policy made too tight for the app. Then `pnpm build:tv` and `pnpm verify:engines --self-test` in full (start Docker Desktop).
-   - On 68, probe AVPlay's bare `<object type="application/avplayer">` under `object-src 'self'` and `'none'`, as the spec does on today's Chromium.
-   - Mutants (the list is in the plan), docs (`docs/runbooks/tv-build.md` step 7, architecture.md, 75b in `RELAY.md`), the named e2e, the PR with `--min-checks 20`.
-2. **Then nothing is left that needs neither Omar nor a TV.** The plan's next items are TV checks (41, 42, 66g, 67e, 69g, 79f, 80i, 81h, 96g5, and the new 99c), "only when Omar says a TV is on". End that leg as needs-you with: the report (`Lablo-docs/security/report-2026-12.md`, Vercel's firewall steps first), its two questions, and whether the TV checks may start. **99c comes first among them, before any store package:** a wrong policy is a black screen. The LG answered on the network on 2026-12-16 at 08:40Z; no check was run on it.
+1. **99c on the LG.** Read `docs/runbooks/tv-session.md` (60 lines) and follow it: is it there, install over the old app, inspector, **mute**, then the five checks under "1. 99c". Pass: `refused: 0`. A row in `docs/spikes/results.md` (a new "From the LG TV (2026-12-16, leg 670)" section; the last LG one is lines 329–335), then a line under 99c in `RELAY.md` (line 1448). Don't tick 99c: the Samsung's half stays open.
+   - Refused something: the fix is in `tools/build/src/content-policy.ts` with its test and a seeded failure, then a PR as usual.
+2. **The LG's leftovers,** the runbook's part 3:
+   - the store country: `docs/spikes/results.md` lines 384–389 have the exact luna call. If it answers, adding it to `packages/platform-webos` is a small code step (Tizen's is `tizenServiceCountry`); if it is refused, write that down and close it;
+   - the licence pages: `Lablo-docs/omar-checklist.md` §6 (from line 437; take only the entries about a TV).
+3. **Step 42's 8 h soak on the LG** only if the TV stays on into the evening: `RELAY.md` line 562, results.md lines 329–335 (why the last one was lost), `artifacts/434-tools`.
+4. Then everything left needs the Samsung, both TVs at once, or Omar: end as needs-you. Ask him to say "Samsung is on" or "both are on" when they are.
 
 **RELAY.md, this file, commits, PR titles, test names and docs say nothing about what the audit found:** say what the code now does.
 
-## For Omar
-- **The security audit is finished and everything it fixed is live on lablo.net** (the TV's part goes with the next TV package). Its report: `Lablo-docs/security/report-2026-12.md`, one page. It starts with Vercel's firewall steps (about 3 minutes), then Cloudflare's.
-- **Two questions in it** (also `omar-checklist.md` §2, first entry); nothing waits on them:
-  1. Cloudflare Workers Paid, US$5 a month: (a) before the beta, with Neon (recommended), (b) at the first sale.
-  2. Should the TV ask "Did your own TV show this code?" when a backup code is typed: (a) no, keep the warning (recommended), (b) yes.
+## Omar's answers of 2026-12-16 (written into the plan and `omar-checklist.md` §2)
+- The relay may use his TVs again, whenever he says one is on.
+- Cloudflare Workers Paid: "after publishing to stores". Remind him when a store has published the app (RELAY step 47), not before.
+- The backup code's screen keeps its warning; no extra question.
+
+## For Omar, still open (nothing waits on these)
+- **Vercel's firewall rule, about 3 minutes:** part 1 of `Lablo-docs/security/report-2026-12.md`. He was asked on 2026-12-16 and hasn't said it is published. When he does, check that lablo.net and joudy.lablo.net still answer.
 - **Before the beta:** remind him of Neon Launch (he said yes).
-- **`omar-checklist.md` §2, still waiting:** one look in the website's Vercel log; 78x1's question (a TV whose platform gives no ID).
+- **`omar-checklist.md` §2:** Cloudflare's one rule; one look in the website's Vercel log; 78x1's question (a TV whose platform gives no ID).
 - **Before the sale opens:** LG's and the website's prices must be in the panel's price book; payments are measured against them.
 - **A test sale on lablo.net needs `PAYMENTWALL_TEST_UNTIL`** set to that day in Vercel, then a deploy (runbook web.md, the Paymentwall item).
 - **If Samsung refunds a sale by mistake:** make one code on `/batches` and send it to the buyer.
@@ -29,8 +35,3 @@ Worktree `D:/Claude Code PlayGround/IPTV-relay-20261101-214120`, branch `relay/i
 - **For his lawyer** (`omar-checklist.md` §3): the consent texts, four questions, and whether the privacy text should mention the relay's count of an address's use. A TV release is refused until they are answered.
 - **For the native reviewers** (step 46, 84h): 96z's listing copy, the names «مصادر الدليل», "Sources du guide", "Fuentes de la guía", 98e1's words on the phone page (`mine.*`, `form.mine`, `sub.sent`), and 98f2's (`restore.own`, `backup.codeBody`, `remote.typeOn`, `remote.typePassword`).
 - His older items: `git show bf94c12b:HANDOVER.md`.
-
-## The riskiest changes waiting for the PR
-- Both TV builds now refuse whatever the policy doesn't name. Proved in desktop Chromium only; Chromium 68 and the real TVs are still to do.
-- An LG build with a Paymentwall key gets a wider policy by itself, never tried against their real script.
-- On an Arabic TV the four code fields open on Latin letters.

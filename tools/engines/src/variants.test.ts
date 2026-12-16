@@ -440,7 +440,7 @@ describe('the wipe seed (step 32d1)', () => {
 
 describe('the content policy seed (step 99a)', () => {
   const page = (policy: string): string => `<head>\n<meta http-equiv="Content-Security-Policy" content="default-src 'none'; ${policy}; base-uri 'none'">\n</head>`;
-  const TIZEN = page("media-src http: https:; object-src 'self'");
+  const TIZEN = page("media-src http: https:; object-src 'self' file:");
   const WEBOS = page("media-src http: https: rtsp:; object-src 'none'");
   const [tooTight] = POLICY_SEEDS as readonly [(typeof POLICY_SEEDS)[number]];
 
@@ -458,7 +458,7 @@ describe('the content policy seed (step 99a)', () => {
     for (const platform of ['tizen', 'webos'] as const) {
       expect(() => seedPolicy('<!DOCTYPE html>', tooTight, platform)).toThrow(/seed-policy-too-tight: nothing to tighten/);
       // Outside the policy it is another thing that happens to read the same.
-      expect(() => seedPolicy("<p>object-src 'self'; media-src http: https: rtsp:</p>", tooTight, platform)).toThrow(/nothing to tighten/);
+      expect(() => seedPolicy("<p>object-src 'self' file:; media-src http: https: rtsp:</p>", tooTight, platform)).toThrow(/nothing to tighten/);
     }
   });
 

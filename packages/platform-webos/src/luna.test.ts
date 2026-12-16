@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { ServiceBridge } from './luna';
-import { DEVICE_ID_URI, LunaError, lgudidFrom, lunaRequest, readLgudid, webosSelectTrack } from './luna';
+import { DEVICE_ID_URI, LunaError, lgudidFrom, lunaRequest, readLgudid, readStoreCountry, storeCountryFrom, webosSelectTrack } from './luna';
 
 /** A bridge that answers `reply` (or nothing) after `delayMs`, and records its calls. */
 function fakeBridge(reply: string | null, delayMs = 0) {
@@ -99,6 +99,37 @@ describe('the LGUDID (deviceSecret on webOS)', () => {
   it('is null when the service fails or is missing', async () => {
     expect(await readLgudid(() => fakeBridge(JSON.stringify({ returnValue: false, errorText: 'Denied' })).bridge)).toBeNull();
     expect(await readLgudid(() => null)).toBeNull();
+  });
+});
+
+describe('the store country (storeCountry on webOS, RELAY step 99c)', () => {
+  // The answer of the LG OLED55A1PVA (webOS 6, 2026-12-16), whose broadcast `country` says TUN.
+  const REPLY = '{"subscribed":false,"category":"option","method":"getSystemSettings","settings":{"smartServiceCountryCode2":"EG"},"returnValue":true}';
+
+  it('asks the settings service for the LG Services country alone, and answers its two letters', async () => {
+    const fake = fakeBridge(REPLY);
+    expect(await readStoreCountry(() => fake.bridge)).toBe('EG');
+    expect(fake.calls).toEqual([{ uri: 'luna://com.webos.settingsservice/getSystemSettings', params: '{"category":"option","keys":["smartServiceCountryCode2"]}' }]);
+    expect(storeCountryFrom({ settings: { smartServiceCountryCode2: 'sa' } })).toBe('SA');
+  });
+
+  it.each([
+    ['no settings', {}],
+    ['settings that are not an object', { settings: 'EG' }],
+    ['null settings', { settings: null }],
+    ['only another country', { settings: { country: 'TUN', smartServiceCountryCode3: 'EGY' } }],
+    ['an empty value', { settings: { smartServiceCountryCode2: '' } }],
+    ['three letters', { settings: { smartServiceCountryCode2: 'EGY' } }],
+    ['digits', { settings: { smartServiceCountryCode2: '20' } }],
+    ['a value that is not text', { settings: { smartServiceCountryCode2: 20 } }],
+  ])('is null for %s', (_what, answer) => {
+    expect(storeCountryFrom(answer)).toBeNull();
+  });
+
+  it('is null, never a failed check, when the service refuses, says nothing or is missing', async () => {
+    expect(await readStoreCountry(() => fakeBridge('{"returnValue":false,"errorText":"Access denied"}').bridge)).toBeNull();
+    expect(await readStoreCountry(() => fakeBridge(null).bridge, 10)).toBeNull();
+    expect(await readStoreCountry(() => null)).toBeNull();
   });
 });
 

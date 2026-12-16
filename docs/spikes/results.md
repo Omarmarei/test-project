@@ -387,6 +387,39 @@ Relay leg 430, at Omar's word of 2026-12-10 ~04:30 Cairo ("Tv is on."): the LG's
 - Until it is tried, the LG sends no store country (the spec's signs 2 and 3 only); step 94c4 tries the call again when the LG answers.
 - **Step 94c4 (2026-12-12, leg 506): still unreachable** (this PC on 192.168.4.x again; 192.168.1.10:9922 closed). So 1.1 ships with `Platform.storeCountry` on Tizen only (`tizenServiceCountry`, read once); the webOS adapter has none and its check sends no `storeCountry`. Trying the call on the LG, and adding it to `platform-webos` if it answers, is a later TV check (omar-checklist has nothing to do here: Claude runs it when the PC is on the LG's network).
 
+- **Answered on 2026-12-16 (leg 670):** the LG gives it; the next section has the answers.
+
+## From the LG TV (2026-12-16, leg 670): the content policy, and the store country
+
+The OLED55A1PVA (webOS 6, `sdkVersion` 6.6.0, firmware 03.60.96, Chromium 79), the store build of 1.1.0 installed over the old one. Omar's own playlist was on it, so every play was short.
+
+- **The first build was a black screen.** With `'self'` alone for the app's own files, the TV refused `app.css` and `main.js`: webOS gives the app the origin `file://com.lablo.iptv-webos`, while its files are at `file:///media/developer/apps/usr/palm/applications/com.lablo.iptv/`. Desktop Chromium and Chromium 68 take `'self'` on a `file://` page as any `file:` address, so no test saw it. The policy now says `'self' file:` (`OWN_FILES` in `tools/build/src/content-policy.ts`), and `e2e/content-policy.spec.ts` starts both builds where `'self'` matches nothing.
+- **With the fix, `refused: 0`** (`artifacts/668-tools/policy-log.mjs`, the page and its workers) after this walk: the start, "Who's watching?", a live channel, zapping by the TV's remote, the list's preview, the guide, Settings, Appearance, About, the movies' posters, a film, Search and the phone remote.
+
+| Check | What the TV showed |
+|---|---|
+| The app starts, the list is there | Yes. The update kept the source, both profiles and the stored data |
+| A live channel | 1280x720, then 1920x1080 after a zap, the clock running, one audio track. Not listened to: the app was muted |
+| Channel logos | 9 of 9 on the screen drawn (turned on for the check, then back to Off) |
+| Posters | drawn, over http and https |
+| A film | a 1080p `.mkv` over http played. Another, 4 h 20 min long, stayed on "Connecting…" for about 15 s with nothing refused: that file or its server, not followed up |
+| The relay | "Phone remote" showed its code and waited for a phone |
+| Fonts | all four loaded |
+
+- **About shows the version and the TV ID, not the model.** The runbook said the model; corrected.
+- **"Send a report to support" sends at once** when its row is pressed: one report left this TV during the check.
+- **The store country answers.** `luna://com.webos.settingsservice/getSystemSettings`, category `option`, under `settings.query`:
+
+| Key | Answer |
+|---|---|
+| `smartServiceCountryCode2` | `EG` |
+| `smartServiceCountryCode3` | `EGY` |
+| `country` (the broadcast setting) | `TUN` |
+| `countryRegion`, and a key that doesn't exist | `Access denied` |
+
+- So `platform-webos` has `storeCountry` now, from the first key. A key the TV doesn't know fails the whole call, so it is asked alone.
+- **The licence pages could not be opened:** the production config has no licence rule until the sale opens, so this TV is `exempt` and Settings has no "Licence" row.
+
 ## Still to run (step 16, closed in step 60)
 
 Step 16 closed on 2026-11-28 (relay step 60, leg 173). Samsung starts at 2020 since [ADR-015](../adr/ADR-015-samsung-minimum-tizen55.md), so the 2018 set and the Remote Test Lab are no longer needed. Each row below is **run**, **moved** to the step that now owns it, or **not needed**.
