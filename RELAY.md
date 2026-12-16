@@ -1379,7 +1379,7 @@ Decisions 1 and 2 apply from leg 481 on. Decision 3 applies once 95b is merged.
       - **PR #65, the second part, is merged** (2026-12-16, `e52c92ee`); the website's deploy is healthy.
       - **The relay is deployed** (leg 651, version `a94718aa-cc56-4c79-b9f4-050476c35263`, with 98d3), and its live check passed, every line of the run folder's `live-relay.mts`. To roll back: the version of 2026-12-09, `c77467bc`.
   - [ ] 98e. **Known attacks on the web and admin apps.** The OWASP Top 10 list: injection, XSS, CSRF, SSRF (our servers never fetch a user's URL), broken access control on every endpoint, sessions, headers and CSP, secrets in bundles and logs, dependencies with known holes.
-    - [ ] 98e1. The website.
+    - [x] 98e1. The website. **Live since 2026-12-16** (PR #69, `177390ea`).
       - **Run and built in leg 656** (results in the audit file, F35 to F39):
         - a QR link to a Lablo code first asks "Does your TV show this code?" (`state.ts` view `confirm`, `PhonePage.tsx` `ConfirmView`, the `mine.*` words x4); every form of `/p` says the TV should be showing the code (`form.mine`);
         - sync answers a blocked TV and a frozen household 403 `blocked`, after the proof (`sync.ts` `refusedSeat`);
@@ -1387,7 +1387,7 @@ Decisions 1 and 2 apply from leg 481 on. Decision 3 applies once 95b is merged.
         - the email sign-up answers before it looks the address up, its work runs through `after()` (`subscribe.ts` `mailConfirmation`, `SignUpDeps`), and its note says what to do when no mail comes;
         - every path gets the site's security headers (`next.config.ts` `pageHeaders`, `/:path*` first).
       - **Checked in leg 657:** the tests three routes lacked, the proofs' tests with another stored TV's or household's real proof, `test/raw-html.test.ts` (no raw HTML and no code from text in the website, the panel, the TV app and the packages), and the focus on the heading after the question's "No". 61 of 62 mutants killed (`artifacts/mutate98e1.py`), four of them in the browser; the one left changes nothing (the sign-up's update itself needs an unconfirmed row), and one more was killed after a test of the sign-up's race was added. Lint, typecheck, the unit suite (23,585), `test:web` (845), `build:web`, and the web e2e: `phone`, `subscribe`, `site` (41), `lost-code`, `remind`, `buy`, `home`, `legal`, `remote-page-api` (118). The docs: runbook web.md, architecture.md §3.3 A and step 83c1, admin-panel.md.
-      - **Left:** its PR's merge, then the live check on lablo.net, read-only: the three headers on a page that isn't there and on `/v1/health`, `/dev/mail` 404, and the question on `/p` for a made-up link with `&p=link`.
+      - **Live check** (leg 658), on lablo.net: health all up; the policy, `no-referrer` and `nosniff` on a page that isn't there and on `/v1/health`; `/dev/mail` 404; and with a throwaway pairing `/p` asks its question, and "No" shows the explanation with no field.
     - [ ] 98e2. The panel, CI and the dependencies.
   - [ ] 98f. **The TV app and the phone.** Hostile playlists, guides, logos and provider answers; what a phone or a helper may do; the crypto's use (keys, nonces, replays); the config's signature and rollback; what the TV stores in the clear.
     - [ ] 98f1. Lists, guides and servers.
