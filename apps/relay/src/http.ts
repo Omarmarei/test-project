@@ -8,7 +8,9 @@
  *   the address key.
  * - `GET /v1/rooms/<room>/<seat>?key=<seat key>` with `Upgrade: websocket`: under the address's
  *   join limit and well-formed, handed to the room as it came; otherwise a socket closed with
- *   4429 or 4400 (a browser can't read a refused upgrade's status). Without the upgrade, 426.
+ *   4429 or 4400 (a browser can't read a refused upgrade's status). A room that refuses the join
+ *   answers a status, and the socket that carries its code is made here too (step 98d4): the room
+ *   holds none. Without the upgrade, 426.
  * - `GET /v1/doors/<door>?key=<door key>` with `Upgrade: websocket` (step 79b1, door.ts): a TV
  *   sitting at its door, as a join: the name must be the key's, else 4400.
  * - `POST /v1/doors/<door>/knock` with `{room}` as text (step 79b1): under the knocker's join
@@ -88,6 +90,14 @@ async function openRoom(request: Request, deps: RelayDeps): Promise<Response> {
   return answer(201, { room, exp });
 }
 
+/** An object's refusal of a join or a sit (room.ts, door.ts) as the close its client reads; its 101 as it is. */
+function seated(answered: Response, deps: RelayDeps): Response {
+  if (answered.status === 400) return deps.refuse(RELAY_CLOSE.badRequest, 'malformed');
+  if (answered.status === 404) return deps.refuse(RELAY_CLOSE.noRoom, 'no room');
+  if (answered.status === 409) return deps.refuse(RELAY_CLOSE.seatTaken, 'seat taken');
+  return answered;
+}
+
 /** A sit at a door (step 79b1): a join's rules, and the door's object checks the key again. */
 async function sitAtDoor(request: Request, url: URL, deps: RelayDeps): Promise<Response> {
   if (request.method !== 'GET') return answer(405, null, { Allow: 'GET' });
@@ -95,7 +105,7 @@ async function sitAtDoor(request: Request, url: URL, deps: RelayDeps): Promise<R
   if (!(await deps.joinLimit.limit({ key: address(request) })).success) return deps.refuse(RELAY_CLOSE.tooMany, 'too many');
   const sit = readDoorSit(url);
   if (sit === null) return deps.refuse(RELAY_CLOSE.badRequest, 'malformed');
-  return deps.doors(sit.door).fetch(request);
+  return seated(await deps.doors(sit.door).fetch(request), deps);
 }
 
 /** The body as UTF-8 text when it is `max` bytes at most and decodes; otherwise null. */
@@ -152,7 +162,7 @@ async function joinRoom(request: Request, url: URL, deps: RelayDeps): Promise<Re
   if (!(await deps.joinLimit.limit({ key: address(request) })).success) return deps.refuse(RELAY_CLOSE.tooMany, 'too many');
   const join = readJoin(url);
   if (join === null) return deps.refuse(RELAY_CLOSE.badRequest, 'malformed');
-  return deps.rooms(join.room).fetch(request);
+  return seated(await deps.rooms(join.room).fetch(request), deps);
 }
 
 export async function handle(request: Request, deps: RelayDeps): Promise<Response> {

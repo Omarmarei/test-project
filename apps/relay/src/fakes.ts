@@ -43,6 +43,7 @@ export class FakeSocket implements RoomSocket {
 
   /** The runtime takes 2,048 bytes at most; JSON is longer than its own form for what is kept here. */
   serializeAttachment(value: unknown): void {
+    if (this.readyState === CLOSED) throw new Error(`socket ${this.id}: nothing to keep it with`);
     if (JSON.stringify(value).length > 2048) throw new Error(`socket ${this.id}: the attachment is too big`);
     this.attachment = structuredClone(value);
     this.attached++;
@@ -97,6 +98,8 @@ export class FakeStorage implements RoomStorage {
 export class FakeState implements RoomState<FakeSocket> {
   readonly storage = new FakeStorage();
   private accepted: Array<{ ws: FakeSocket; tags: string[] }> = [];
+  /** Why the object started again, each time it did. */
+  readonly aborts: string[] = [];
 
   acceptWebSocket(ws: FakeSocket, tags: string[]): void {
     ws.accept();
@@ -111,6 +114,13 @@ export class FakeState implements RoomState<FakeSocket> {
     const found = this.accepted.find((a) => a.ws === ws);
     if (found === undefined) throw new Error(`socket ${ws.id} was never accepted`);
     return [...found.tags];
+  }
+
+  /** As in workerd: every connection is cut, and only the storage is left. */
+  abort(reason: string): void {
+    this.aborts.push(reason);
+    for (const { ws } of this.accepted) ws.readyState = CLOSED;
+    this.accepted = [];
   }
 
   /** The runtime has finished closing `ws`: it leaves the room's list. */

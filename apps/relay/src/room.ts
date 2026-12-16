@@ -9,15 +9,20 @@
  * - **Use** (step 98d3, use.ts): the room counts what it uses of the plan's day and tells its address
  *   each `USE_REPORT` units, then the rest at its end; an address past its day ends the room with
  *   `ended`, as its time does. The count is kept in each open socket's attachment, which outlives
- *   hibernation and writes no row, and in the record while the room is empty.
+ *   hibernation and writes no row, and in the record while the room is empty. Once it has forwarded
+ *   `USE_OUTPUT` bytes without a sleep, the time it is awake counts too (step 98d4).
  * - **Seats:** `tv` and `phone`, each held by the first seat key that takes it (its sha256 is
  *   kept) for the room's life. The same key connecting again replaces the old socket.
  * - **Frames:** binary, 40 bytes to 64 KiB, under each socket's buckets, forwarded to the other
  *   seat without being read. Text, or a frame outside those sizes or rates, closes the sender.
  * - **Notices:** the relay's own text frames, `{t: 'state', peer, exp}`.
  *
- * A refused socket is accepted, then closed with a code (`RELAY_CLOSE`): a browser can't read a
- * refused upgrade's status. Nothing here logs, and nothing here reads a frame's bytes.
+ * - **A refused join** gets a status, and no socket here: the worker makes one and closes it with
+ *   the code (http.ts, step 98d4), so the room holds nothing for it.
+ * - **A socket the room has closed** that goes on sending ends the room, and the object starts again
+ *   (closed.ts, step 98d4).
+ *
+ * Nothing here logs, and nothing here reads a frame's bytes.
  */
 import { fromBase64Url, sha256, toBase64Url } from '@lablo/crypto';
 import type { RelayNotice, RelaySeat } from '@lablo/protocol/relay';
@@ -28,8 +33,9 @@ import type { Bucket } from './limits';
 import { fullBucket, lowered, SOCKET_BYTES, SOCKET_FRAMES, take } from './limits';
 import type { AddressClaim } from './cap';
 import { readClaim } from './cap';
+import { ClosedSockets } from './closed';
 import type { RoomUse } from './use';
-import { countUse, NO_USE, USE_JOIN, USE_REPORT } from './use';
+import { countUse, NO_USE, USE_AWAKE_MS, USE_JOIN, USE_OUTPUT, USE_REPORT, USE_WATCH_MS } from './use';
 
 /** What the room uses of a server-side WebSocket. */
 export interface RoomSocket {
@@ -58,12 +64,17 @@ export interface RoomState<S extends RoomSocket> {
   acceptWebSocket(ws: S, tags: string[]): void;
   getWebSockets(tag?: string): S[];
   getTags(ws: S): string[];
+  /** Starts the object again, with nothing in memory: every connection to it is cut. */
+  abort(reason: string): void;
 }
 
 export interface RoomTimes {
   readonly ttlMs: number;
   readonly idleMs: number;
 }
+
+/** Why a join is refused, as the status the worker turns into the socket's close code: malformed, no such room, a held seat. */
+export type JoinRefusal = 400 | 404 | 409;
 
 /** A new socket pair: the server end for the room, and the 101 answer that carries the client end. */
 export interface SocketPair<S> {
@@ -106,12 +117,6 @@ function keyHash(key: string): string {
   return toBase64Url(sha256(fromBase64Url(key) ?? new Uint8Array(0)));
 }
 
-/** Accepts the socket only to close it with `code`: how a refusal reaches a browser. */
-function refuse(ws: RoomSocket, code: number, reason: string): void {
-  ws.accept();
-  ws.close(code, reason);
-}
-
 function notify(ws: RoomSocket, peer: boolean, exp: number): void {
   const notice: RelayNotice = { t: 'state', peer, exp };
   try {
@@ -132,11 +137,15 @@ export function roomTimes(env: { readonly LABLO_RELAY_TTL_MS?: string; readonly 
 export class RoomCore<S extends RoomSocket> {
   private readonly buckets = new Map<S, { readonly frames: Bucket; readonly bytes: Bucket }>();
   /** Sockets the room has let go of (closed by it, or reported closed), so it tells nobody twice. */
-  private readonly gone = new WeakSet<S>();
+  private readonly gone = new ClosedSockets<S>();
   /** The use its address hasn't heard of; null until this start of the object has read it. */
   private use: RoomUse | null = null;
   /** The units at which it tells its address next; `Infinity` while it is telling. */
   private tellAt = USE_REPORT;
+  /** The bytes forwarded since this start of the object: a room that sleeps has none waiting, and starts again. */
+  private output = 0;
+  /** Since when its time awake is still to be counted; null while it isn't counted. */
+  private awakeFrom: number | null = null;
 
   constructor(
     private readonly state: RoomState<S>,
@@ -155,36 +164,39 @@ export class RoomCore<S extends RoomSocket> {
     return record.exp;
   }
 
-  /** Seats `server` for `join`, or closes it with why not. */
-  async connect(server: S, join: Join | null): Promise<void> {
-    if (join === null) return refuse(server, RELAY_CLOSE.badRequest, 'malformed');
+  /** Seats a new socket for `join` and gives it back, or says why not with no socket made. */
+  async connect(join: Join | null, make: () => S): Promise<JoinRefusal | S> {
+    if (join === null) return 400;
     const record = await this.record();
-    if (record === undefined) return refuse(server, RELAY_CLOSE.noRoom, 'no room');
+    if (record === undefined) return 404;
     if (this.over(record, this.now())) {
       await this.end(record);
-      return refuse(server, RELAY_CLOSE.noRoom, 'no room');
+      return 404;
     }
     const hash = keyHash(join.key);
     const held = record.seats[join.seat];
-    if (held !== undefined && held !== hash) return refuse(server, RELAY_CLOSE.seatTaken, 'seat taken');
+    if (held !== undefined && held !== hash) return 409;
 
-    const use = countUse(this.useNow(record), this.now(), USE_JOIN);
+    const use = countUse(this.useNow(record), USE_JOIN + this.awakeUnits());
     for (const old of this.live(join.seat)) this.letGo(old, RELAY_CLOSE.replaced, 'replaced');
+    const server = make();
     this.state.acceptWebSocket(server, [join.seat]);
     this.keepUse(use);
     const next: RoomRecord = { ...record, idleFrom: null, seats: { ...record.seats, [join.seat]: hash }, use };
     await this.state.storage.put(RECORD, next);
-    await this.state.storage.setAlarm(this.deadline(next));
+    await this.state.storage.setAlarm(this.nextAlarm(next));
 
     const peers = this.live(otherSeat(join.seat));
     notify(server, peers.length > 0, next.exp);
     for (const peer of peers) notify(peer, true, next.exp);
     await this.tell();
+    return server;
   }
 
   /** A frame from `ws`: forwarded to the other seat as it came, or the sender is closed. */
   async message(ws: S, message: string | ArrayBuffer): Promise<void> {
-    if (this.gone.has(ws)) return;
+    // A socket with buckets is one this start of the object heard and hasn't closed.
+    if (!this.buckets.has(ws) && this.gone.has(ws)) return this.late(ws);
     if (typeof message === 'string') return this.drop(ws, RELAY_CLOSE.unsupported, 'text');
     const size = message.byteLength;
     if (size < RELAY_FRAME_MIN_BYTES) return this.drop(ws, RELAY_CLOSE.unsupported, 'too short');
@@ -201,11 +213,13 @@ export class RoomCore<S extends RoomSocket> {
     for (const peer of this.live(otherSeat(seat))) {
       try {
         peer.send(message);
+        this.output += size;
       } catch {
         // Closing already: its close event follows.
       }
     }
-    this.keepUse(countUse(this.useNow(), now, 0, 1));
+    this.keepUse(countUse(this.useNow(), this.awakeUnits(), 1));
+    if (this.awakeFrom === null && this.output >= USE_OUTPUT) await this.watch(now);
     await this.tell();
   }
 
@@ -224,13 +238,15 @@ export class RoomCore<S extends RoomSocket> {
     await this.release(ws);
   }
 
-  /** The room's one alarm: the end of its time or of its idle minutes. */
+  /** The room's one alarm: the end of its time or of its idle minutes, or a look at a room that may be kept awake. */
   async alarm(): Promise<void> {
     // A fired alarm is cleared by the runtime: with no room, there is nothing left to do.
     const record = await this.record();
     if (record === undefined) return;
     if (this.over(record, this.now())) return this.end(record);
-    await this.state.storage.setAlarm(this.deadline(record));
+    this.keepUse(countUse(this.useNow(record), this.awakeUnits()));
+    await this.state.storage.setAlarm(this.nextAlarm(record));
+    await this.tell();
   }
 
   private async record(): Promise<RoomRecord | undefined> {
@@ -239,6 +255,30 @@ export class RoomCore<S extends RoomSocket> {
 
   private deadline(record: RoomRecord): number {
     return record.idleFrom === null ? record.exp : Math.min(record.exp, record.idleFrom + this.times.idleMs);
+  }
+
+  /** The alarm's time: the room's deadline, or `USE_WATCH_MS` on while its time awake counts. */
+  private nextAlarm(record: RoomRecord): number {
+    const deadline = this.deadline(record);
+    return this.awakeFrom === null ? deadline : Math.min(deadline, this.now() + USE_WATCH_MS);
+  }
+
+  /**
+   * Counts the time awake from `now`: a socket may not have taken all of its output. Nothing says
+   * when it has, but the room sleeps then, and its next start counts no time.
+   */
+  private async watch(now: number): Promise<void> {
+    this.awakeFrom = now;
+    const record = await this.record();
+    if (record !== undefined) await this.state.storage.setAlarm(this.nextAlarm(record));
+  }
+
+  /** The units of the time awake since they were last counted; what is left of one waits for the next. */
+  private awakeUnits(): number {
+    if (this.awakeFrom === null) return 0;
+    const units = Math.max(0, Math.floor((this.now() - this.awakeFrom) / USE_AWAKE_MS));
+    this.awakeFrom += units * USE_AWAKE_MS;
+    return units;
   }
 
   /** Past its end, or idle too long (`idleFrom` is null whenever a socket is in the room). */
@@ -268,6 +308,20 @@ export class RoomCore<S extends RoomSocket> {
     }
   }
 
+  /**
+   * A frame on a socket the room has closed: counted, and when it isn't one that was on its way, the
+   * room ends and the object starts again, which cuts its connections (closed.ts).
+   */
+  private async late(ws: S): Promise<void> {
+    if (!this.gone.heard(ws)) {
+      this.keepUse(countUse(this.useNow(), 0, 1));
+      return this.tell();
+    }
+    const record = await this.record();
+    if (record !== undefined) await this.end(record);
+    this.state.abort('a closed socket went on sending');
+  }
+
   /** Closes `ws` for what it sent, and tells the room at once (the runtime's close may come later). */
   private async drop(ws: S, code: number, reason: string): Promise<void> {
     try {
@@ -281,20 +335,20 @@ export class RoomCore<S extends RoomSocket> {
   /** `ws` has left: the other seat hears it if the seat is empty now, and an empty room starts its idle clock. */
   private async release(ws: S): Promise<void> {
     if (this.gone.has(ws)) return;
-    // Read while `ws` still counts: it may be the only socket that keeps it.
+    // Read while `ws` still counts and keeps it: it may be the only socket that does.
     this.use = this.useNow(undefined, ws);
     this.gone.add(ws);
     this.buckets.delete(ws);
     const record = await this.record();
     if (record === undefined) return;
-    const use = countUse(this.use, this.now(), 0);
+    const use = countUse(this.use, this.awakeUnits());
     this.keepUse(use);
     const seat = this.seatOf(ws);
     if (seat !== null && this.live(seat).length === 0) for (const peer of this.live(otherSeat(seat))) notify(peer, false, record.exp);
     if (this.live().length > 0) return;
     const next: RoomRecord = { ...record, idleFrom: this.now(), use };
     await this.state.storage.put(RECORD, next);
-    await this.state.storage.setAlarm(this.deadline(next));
+    await this.state.storage.setAlarm(this.nextAlarm(next));
   }
 
   /**
@@ -310,7 +364,7 @@ export class RoomCore<S extends RoomSocket> {
     return record?.use ?? NO_USE;
   }
 
-  /** Keeps `use`, and with each open socket when its units moved (a new slice moves them too): at most 19 frames are forgotten in hibernation. */
+  /** Keeps `use`, and with each open socket when its units moved: at most 19 frames are forgotten in hibernation. */
   private keepUse(use: RoomUse): void {
     const before = this.use;
     this.use = use;
@@ -358,7 +412,7 @@ export class RoomCore<S extends RoomSocket> {
    * object's alarm frees that place at the room's latest end.
    */
   private async end(record: RoomRecord): Promise<void> {
-    const { units } = this.useNow(record);
+    const { units } = countUse(this.useNow(record), this.awakeUnits());
     this.use = NO_USE;
     for (const ws of this.live()) this.letGo(ws, RELAY_CLOSE.ended, 'room ended');
     await this.state.storage.deleteAlarm();
@@ -373,7 +427,8 @@ export class RoomCore<S extends RoomSocket> {
 
 /**
  * The room's requests, from the worker: `POST /open` with its claim (200 with its end, 409 when
- * opened before, 400 without a claim), and a join's upgrade, seated or refused on a new socket pair.
+ * opened before, 400 without a claim), and a join's upgrade: seated on a new socket pair, or the
+ * status that says why not.
  */
 export async function roomFetch<S extends RoomSocket>(core: RoomCore<S>, request: Request, pair: () => SocketPair<S>): Promise<Response> {
   const url = new URL(request.url);
@@ -383,7 +438,10 @@ export async function roomFetch<S extends RoomSocket>(core: RoomCore<S>, request
     const exp = await core.open(claim);
     return exp === null ? new Response(null, { status: 409 }) : Response.json({ exp });
   }
-  const made = pair();
-  await core.connect(made.server, readJoin(url));
-  return made.answer();
+  const made: Array<SocketPair<S>> = [];
+  const seated = await core.connect(readJoin(url), () => {
+    made.push(pair());
+    return made[0]!.server;
+  });
+  return typeof seated === 'number' ? new Response(null, { status: seated }) : made[0]!.answer();
 }

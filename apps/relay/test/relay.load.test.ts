@@ -10,7 +10,7 @@
  * 1. Load: 100 rooms of 20 households, each a TV and a phone; the phone sends 10 key frames a second,
  *    the TV acks each and sends a lineup page (4 frames of 16 KiB) every 2 s, for 10 s, and both
  *    send the heartbeat's ping every 2 s. Meanwhile flooders in rooms of their own break each socket
- *    limit. Every good frame must arrive exactly once, in order, byte for byte, in its own room;
+ *    limit, and one goes on past its close until its room ends (step 98d4). Every good frame must arrive exactly once, in order, byte for byte, in its own room;
  *    every ping gets its pong; no good socket may close.
  * 2. The per-address limits and the cap of live rooms (step 78y3, lowered to 8 here) under a
  *    flood of concurrent opens, and IPv6 addresses counted by their /64.
@@ -176,7 +176,7 @@ describe('the relay under load and abuse (wrangler dev)', () => {
 
     // The flooders' rooms, from one address: each socket limit broken once, by the phone.
     const abuser = other(0);
-    const floodKinds = ['frames', 'frames', 'frames', 'bytes', 'bytes', 'text', 'big'] as const;
+    const floodKinds = ['burst', 'burst', 'frames', 'bytes', 'bytes', 'text', 'big'] as const;
     const floods = [];
     for (const kind of floodKinds) {
       const { room } = await openRoom(abuser);
@@ -253,6 +253,7 @@ describe('the relay under load and abuse (wrangler dev)', () => {
 
     await sleep(FLOOD_AT_MS);
     for (const { kind, phone } of floods) {
+      if (kind === 'burst') for (let f = 0; f < 1.5 * RELAY_SOCKET_FRAMES.capacity; f++) phone.ws.send(fill(40));
       if (kind === 'frames') for (let f = 0; f < 3 * RELAY_SOCKET_FRAMES.capacity; f++) phone.ws.send(fill(40));
       if (kind === 'bytes') for (let f = 0; f < BYTES_FLOOD_FRAMES; f++) phone.ws.send(fill(65536));
       if (kind === 'text') phone.ws.send('hello');
@@ -276,14 +277,20 @@ describe('the relay under load and abuse (wrangler dev)', () => {
     expect(pings).toBeGreaterThanOrEqual(2 * ROOMS * (LOAD_MS / PING_EVERY_MS - 1));
     expect(keys).toBeGreaterThan(ROOMS * (LOAD_MS / KEY_EVERY_MS) * 0.8);
 
-    expect(floodCodes).toEqual(floodKinds.map((kind) => ({ frames: RELAY_CLOSE.tooFast, bytes: RELAY_CLOSE.tooFast, text: RELAY_CLOSE.unsupported, big: RELAY_CLOSE.tooBig })[kind]));
+    expect(floodCodes).toEqual(floodKinds.map((kind) => ({ burst: RELAY_CLOSE.tooFast, frames: RELAY_CLOSE.tooFast, bytes: RELAY_CLOSE.tooFast, text: RELAY_CLOSE.unsupported, big: RELAY_CLOSE.tooBig })[kind]));
     for (const { kind, tv } of floods) {
+      if (kind === 'frames') {
+        // Its phone went on for a hundred frames after the close: the room ended, its connections cut.
+        await until('the room cut', () => tv.closed !== null);
+        expect([RELAY_CLOSE.ended, 1006]).toContain(tv.closed!.code);
+        continue;
+      }
       // Alone, then the phone, then the phone gone.
       await tv.notice(3);
       expect(tv.notices[2]).toMatchObject({ peer: false });
-      if (kind === 'frames') {
+      if (kind === 'burst') {
         expect(tv.frames).toBeGreaterThanOrEqual(RELAY_SOCKET_FRAMES.capacity);
-        expect(tv.frames).toBeLessThan(3 * RELAY_SOCKET_FRAMES.capacity);
+        expect(tv.frames).toBeLessThan(1.5 * RELAY_SOCKET_FRAMES.capacity);
       }
       if (kind === 'bytes') {
         expect(tv.bytes).toBeGreaterThanOrEqual(RELAY_SOCKET_BYTES.capacity);

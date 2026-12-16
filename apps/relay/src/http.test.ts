@@ -264,6 +264,18 @@ describe('joining a room', () => {
     expect(h.refused).toEqual([]);
   });
 
+  it.each([
+    [400, RELAY_CLOSE.badRequest],
+    [404, RELAY_CLOSE.noRoom],
+    [409, RELAY_CLOSE.seatTaken],
+  ])("closes a socket of its own for the room's %i, with %i, and never passes that answer on (step 98d4)", async (status, code) => {
+    const h = harness(() => new Response(null, { status }), { door: () => new Response(null, { status }) });
+    const join = await handle(upgrade(`/v1/rooms/${ROOM}/tv?key=${KEY}`), h.deps);
+    const sit = await handle(upgrade(`/v1/doors/${DOOR}?key=${DOOR_KEY}`), h.deps);
+    expect([join, sit].map((r) => r.headers.get('x-refused'))).toEqual([String(code), String(code)]);
+    expect(h.refused.map((r) => r.code)).toEqual([code, code]);
+  });
+
   it('counts a join from an IPv6 address by its /64 (step 77e)', async () => {
     const h = harness(() => new Response(null, { status: 200 }));
     await handle(upgrade(`/v1/rooms/${ROOM}/phone?key=${KEY}`, { 'cf-connecting-ip': '2001:DB8:77:1:5:6:7:8' }), h.deps);
@@ -462,15 +474,16 @@ describe('the worker and its rooms, in one process', () => {
     await handle(upgrade(`/v1/rooms/${opened.room}/phone?key=pppppppppppppppppppppw`), deps);
     // A room nobody opened.
     await handle(upgrade(`/v1/rooms/${ROOM}/phone?key=pppppppppppppppppppppw`), deps);
-    const [tv, phone, stranger] = made;
-    expect(stranger!.closedWith).toBe(RELAY_CLOSE.noRoom);
+    expect(h.refused.map((r) => r.code)).toEqual([RELAY_CLOSE.noRoom]);
+    expect(made).toHaveLength(2);
+    const [tv, phone] = made;
     await rooms.get(opened.room)!.message(tv!, new Uint8Array(48).fill(5).buffer);
     expect(phone!.frames()).toEqual([new Uint8Array(48).fill(5)]);
     expect(phone!.notices()).toEqual([{ t: 'state', peer: true, exp: EXP }]);
   });
 
-  /** The front, its rooms and its address objects in one process: `cap` rooms and the real day's use. */
-  function whole(cap: number) {
+  /** The front, its rooms and its address objects in one process: `cap` rooms and `perDay` units an address. */
+  function whole(cap: number, perDay = USE_PER_DAY) {
     const clock = { now: T0 };
     const rooms = new Map<string, RoomCore<FakeSocket>>();
     const states = new Map<string, FakeState>();
@@ -478,7 +491,7 @@ describe('the worker and its rooms, in one process', () => {
     const made: FakeSocket[] = [];
     const addressOf = (name: string): AddressCore => {
       let core = addresses.get(name);
-      if (core === undefined) addresses.set(name, (core = new AddressCore(new FakeState().storage, () => clock.now, 12 * 60 * 60000, cap, USE_PER_DAY)));
+      if (core === undefined) addresses.set(name, (core = new AddressCore(new FakeState().storage, () => clock.now, 12 * 60 * 60000, cap, perDay)));
       return core;
     };
     const h = harness();
@@ -492,7 +505,7 @@ describe('the worker and its rooms, in one process', () => {
             const state = new FakeState();
             states.set(room, state);
             const address: RoomAddress = {
-              spend: async (claim, units) => (await addressFetch(addressOf(claim.address), spendRequest(units))).status === 204,
+              spend: async (claim, units) => (await addressFetch(addressOf(claim.address), spendRequest(claim.ticket, units))).status === 204,
               release: async (claim, units) => {
                 await addressFetch(addressOf(claim.address), releaseRequest(claim.ticket, units));
               },
@@ -520,20 +533,21 @@ describe('the worker and its rooms, in one process', () => {
   });
 
   it("ends an address's rooms once its day is used up, opens it none until the next UTC day, and leaves the others alone (step 98d3)", async () => {
-    const { clock, rooms, deps, made, post } = whole(50);
+    const perDay = 1000;
+    const { clock, rooms, deps, made, post } = whole(50, perDay);
     const { room } = relayOpenResponseSchema.parse(await (await handle(post(), deps)).json());
     await handle(upgrade(`/v1/rooms/${room}/tv?key=${KEY}`), deps);
     const tv = made[0]!;
-    // One frame in each 10 s slice: awake without a pause, 10 units each.
-    let slices = 0;
-    while (tv.closedWith === null && slices < 5000) {
-      clock.now += 10_000;
-      slices++;
-      await rooms.get(room)!.message(tv, new Uint8Array(40).buffer);
+    // At its socket's rate, 20 frames a second: a unit each.
+    let units = 0;
+    while (tv.closedWith === null && units < 2 * perDay) {
+      clock.now += 1000;
+      units++;
+      for (let i = 0; i < 20; i++) await rooms.get(room)!.message(tv, new Uint8Array(40).buffer);
     }
     expect(tv.closedWith).toBe(RELAY_CLOSE.ended);
-    expect(slices).toBeGreaterThan((USE_PER_DAY - USE_REPORT) / 10 - 10);
-    expect(slices).toBeLessThanOrEqual(USE_PER_DAY / 10);
+    expect(units).toBeGreaterThan(perDay - USE_REPORT - 20);
+    expect(units).toBeLessThanOrEqual(perDay);
     const refused = await handle(post(), deps);
     expect([refused.status, refused.headers.get('retry-after')]).toEqual([429, '60']);
     expect((await handle(post('203.0.113.10'), deps)).status).toBe(201);

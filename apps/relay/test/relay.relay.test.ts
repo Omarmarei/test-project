@@ -13,6 +13,7 @@
  * ping gets its close event at once (step 77e's test, which opens from an address of its own).
  */
 import { randomBytes } from 'node:crypto';
+import { connect, type Socket } from 'node:net';
 import { relayDoorName, toBase64Url } from '@lablo/crypto';
 import type { RelaySeat } from '@lablo/protocol/relay';
 import { RELAY_CLOSE, RELAY_PING, RELAY_PONG, relayDoorNoticeSchema, relayNoticeSchema, relayOpenResponseSchema } from '@lablo/protocol/relay';
@@ -91,6 +92,54 @@ class Client {
   async leave(): Promise<void> {
     this.ws.close(1000, 'bye');
     await this.closedWith();
+  }
+}
+
+/** A WebSocket client by hand: it hears the relay's close and leaves it unanswered, its connection open. */
+class RudeClient {
+  private readonly socket: Socket;
+  private received = Buffer.alloc(0);
+  /** The code of the close frame it got. */
+  code: number | null = null;
+  /** The connection itself has ended. */
+  cut = false;
+
+  constructor(path: string, address: string, at = base) {
+    const { host, hostname, port } = new URL(at);
+    this.socket = connect(Number(port), hostname, () => {
+      this.socket.write(
+        [`GET ${path} HTTP/1.1`, `Host: ${host}`, 'Upgrade: websocket', 'Connection: Upgrade', 'Sec-WebSocket-Version: 13', `Sec-WebSocket-Key: ${randomBytes(16).toString('base64')}`, `cf-connecting-ip: ${address}`, '', ''].join('\r\n'),
+      );
+    });
+    this.socket.on('data', (chunk: Buffer) => this.read(chunk));
+    this.socket.on('error', () => (this.cut = true));
+    this.socket.on('close', () => (this.cut = true));
+  }
+
+  /** One masked frame: 40 bytes of binary, or a text. */
+  send(text?: string): void {
+    if (this.cut) return;
+    const payload = text === undefined ? Buffer.alloc(40) : Buffer.from(text);
+    // Masked with zeros, so the bytes stay as they are.
+    this.socket.write(Buffer.concat([Buffer.from([text === undefined ? 0x82 : 0x81, 0x80 | payload.length, 0, 0, 0, 0]), payload]));
+  }
+
+  leave(): void {
+    this.socket.destroy();
+  }
+
+  /** Finds the close frame: the answer's headers end at a blank line, then come short frames. */
+  private read(chunk: Buffer): void {
+    this.received = Buffer.concat([this.received, chunk]);
+    let at = this.received.indexOf('\r\n\r\n');
+    if (at === -1) return;
+    at += 4;
+    while (at + 2 <= this.received.length) {
+      const length = this.received[at + 1]! & 0x7f;
+      if (at + 2 + length > this.received.length) return;
+      if ((this.received[at]! & 0x0f) === 8) this.code = this.received.readUInt16BE(at + 2);
+      at += 2 + length;
+    }
   }
 }
 
@@ -292,13 +341,49 @@ describe('the relay under wrangler dev', () => {
       await until('the seat or a close', () => tv.notices.length > 0 || tv.ws.readyState >= WebSocket.CLOSING);
     }
     await phone.closing();
-    // 100 units: the two seats' slices of 10 s and 4 a join, so never sooner than 15 joins.
-    expect(joins).toBeGreaterThanOrEqual(15);
-    expect(joins).toBeLessThan(25);
+    // 100 units, 4 a join: the phone's and 24 of the TV's, and one or two more before the phone hears of it.
+    expect(joins).toBeGreaterThanOrEqual(24);
+    expect(joins).toBeLessThan(28);
     expect(await join(room, 'tv', key, AT, dayBase).closedWith()).toBe(RELAY_CLOSE.noRoom);
     const refused = await fetch(`${dayBase}/v1/rooms`, { method: 'POST', headers: { 'cf-connecting-ip': AT } });
     expect([refused.status, refused.headers.get('retry-after')]).toEqual([429, '60']);
     await openRoom('192.0.2.121', dayBase);
+  });
+
+  it("cuts off a client that goes on sending after the room's close, and ends its room: at its hundredth frame, or its first once the room has slept (step 98d4)", async () => {
+    const AT = '192.0.2.122';
+    for (const slept of [false, true]) {
+      const { room } = await openRoom(AT, dayBase);
+      const tv = join(room, 'tv', newId(), AT, dayBase);
+      await tv.notice(1);
+      const phone = new RudeClient(`/v1/rooms/${room}/phone?key=${newId()}`, AT, dayBase);
+      await tv.notice(2);
+      phone.send('hello');
+      await until('the close', () => phone.code !== null);
+      expect(phone.code).toBe(RELAY_CLOSE.unsupported);
+      if (slept) await sleep(13_000);
+      else for (let i = 0; i < 99; i++) phone.send();
+      await sleep(500);
+      // The room is still there, and the close alone left the connection open.
+      expect([phone.cut, tv.ws.readyState]).toEqual([false, WebSocket.OPEN]);
+      phone.send();
+      await until('the cut', () => phone.cut);
+      await tv.closing();
+      expect(tv.frames).toEqual([]);
+      expect(await join(room, 'tv', newId(), AT, dayBase).closedWith()).toBe(RELAY_CLOSE.noRoom);
+    }
+  });
+
+  it('closes a refused join with its code, and hears nothing sent after it: the relay goes on (step 98d4)', async () => {
+    const AT = '192.0.2.123';
+    const stranger = new RudeClient(`/v1/rooms/${newId()}/tv?key=${newId()}`, AT);
+    await until('the close', () => stranger.code !== null);
+    expect(stranger.code).toBe(RELAY_CLOSE.noRoom);
+    for (let i = 0; i < 200; i++) stranger.send();
+    await sleep(500);
+    expect(stranger.cut).toBe(false);
+    stranger.leave();
+    expect((await fetch(`${base}/v1/health`)).status).toBe(200);
   });
 
   describe("a TV's door (step 79b1)", () => {

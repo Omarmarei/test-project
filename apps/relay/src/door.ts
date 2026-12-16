@@ -12,15 +12,18 @@
  *   there; 429 past the knocker's bucket (`KNOCKER_KNOCKS`, step 98d3: by the keyed hash of its
  *   address the worker gives) or the door's (`DOOR_KNOCKS`), spent only while a TV is there.
  * - **Nothing else:** whatever the TV sends but the heartbeat's ping (which the runtime answers
- *   itself) closes its socket with 1003. The door stores nothing and sets no alarm: its name
+ *   itself) closes its socket with 1003; one that goes on sending after a close is cut off, with
+ *   every other connection to the door (closed.ts, step 98d4). The door stores nothing and sets no alarm: its name
  *   proves its owner, and a held socket hibernates. Its buckets go with the TV's socket, as that
  *   socket's attachment, so a door that hibernated goes on counting.
  *
- * A refused socket is accepted, then closed with a code, as a room's is. Nothing here logs.
+ * A refused sit gets a status, and its socket from the worker, as a room's join does. Nothing here
+ * logs.
  */
 import { fromBase64Url, relayDoorName, toBase64Url } from '@lablo/crypto';
 import type { RelayDoorNotice } from '@lablo/protocol/relay';
 import { RELAY_CLOSE, relayId, relayKnockSchema } from '@lablo/protocol/relay';
+import { ClosedSockets } from './closed';
 import type { Bucket } from './limits';
 import { DOOR_KNOCKERS, DOOR_KNOCKS, fullBucket, KNOCKER_KNOCKS, take } from './limits';
 import type { RoomSocket, SocketPair } from './room';
@@ -29,6 +32,8 @@ import type { RoomSocket, SocketPair } from './room';
 export interface DoorState<S extends RoomSocket> {
   acceptWebSocket(ws: S, tags: string[]): void;
   getWebSockets(tag?: string): S[];
+  /** Starts the object again: every connection to it is cut. */
+  abort(reason: string): void;
 }
 
 /** A TV sitting at its door: the door's name, and the key it is made from. */
@@ -103,19 +108,15 @@ function notify(ws: RoomSocket, notice: RelayDoorNotice): boolean {
 export class DoorCore<S extends RoomSocket> {
   /** Null until this start of the object has read them. */
   private knocks: Knocks | null = null;
+  private readonly gone = new ClosedSockets<S>();
 
   constructor(
     private readonly state: DoorState<S>,
     private readonly now: () => number,
   ) {}
 
-  /** Seats `server` as the door's TV, replacing the socket before, or closes it with 4400. */
-  sit(server: S, sit: DoorSit | null): void {
-    if (sit === null) {
-      server.accept();
-      server.close(RELAY_CLOSE.badRequest, 'malformed');
-      return;
-    }
+  /** Seats `server` as the door's TV, replacing the socket before. */
+  sit(server: S): void {
     const before = this.live();
     const knocks = this.heard(before[0]);
     for (const old of before) this.letGo(old, RELAY_CLOSE.replaced, 'replaced');
@@ -137,9 +138,10 @@ export class DoorCore<S extends RoomSocket> {
     return notify(tv, { t: 'knock', room }) ? 202 : 404;
   }
 
-  /** Anything the TV sends, text or binary: the door takes nothing, so its socket is closed. */
+  /** Anything the TV sends, text or binary: the door takes nothing, so its socket is closed, then cut off if it goes on. */
   message(ws: S, _message: string | ArrayBuffer): void {
-    this.letGo(ws, RELAY_CLOSE.unsupported, 'unsupported');
+    if (!this.gone.has(ws)) this.letGo(ws, RELAY_CLOSE.unsupported, 'unsupported');
+    else if (this.gone.heard(ws)) this.state.abort('a closed socket went on sending');
   }
 
   /** The runtime says `ws` closed or failed: answered with a close of the door's own, as a room does. */
@@ -166,6 +168,7 @@ export class DoorCore<S extends RoomSocket> {
   }
 
   private letGo(ws: S, code: number, reason: string): void {
+    this.gone.add(ws);
     try {
       ws.close(code, reason);
     } catch {
@@ -176,7 +179,7 @@ export class DoorCore<S extends RoomSocket> {
 
 /**
  * The door's requests, from the worker: `POST /knock` with `{room, from}` (the door's status, 400
- * when it doesn't read), and a sit's upgrade, seated or refused on a new socket pair.
+ * when it doesn't read), and a sit's upgrade, seated on a new socket pair, or 400.
  */
 export async function doorFetch<S extends RoomSocket>(core: DoorCore<S>, request: Request, pair: () => SocketPair<S>): Promise<Response> {
   const url = new URL(request.url);
@@ -187,7 +190,8 @@ export async function doorFetch<S extends RoomSocket>(core: DoorCore<S>, request
     const from = readKnocker(body);
     return new Response(null, { status: knock.success && from !== null ? core.knock(knock.data.room, from) : 400 });
   }
+  if (readDoorSit(url) === null) return new Response(null, { status: 400 });
   const made = pair();
-  core.sit(made.server, readDoorSit(url));
+  core.sit(made.server);
   return made.answer();
 }

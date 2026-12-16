@@ -56,16 +56,21 @@ Every HTTP answer has `Cache-Control: no-store` and `Access-Control-Allow-Origin
 - **Per socket:** 100 frames, then 20 a second; 1 MiB, then 256 KiB a second (`apps/relay/src/limits.ts`).
 - **Per address:** 10 opens and 60 connections a minute. They are in `apps/relay/wrangler.json`'s `ratelimits`, with namespace ids `7701` and `7702`. Those ids must be unique in the Cloudflare account; step 34 checks them. An IPv6 address counts by its /64, and an IPv4-mapped one as its IPv4 address (`apps/relay/src/address.ts`, step 77e).
 - **Live rooms per address:** 50 at once (`ROOMS_PER_ADDRESS` in `apps/relay/src/limits.ts`, step 78y3), counted by the address's own Durable Object (`Address`, `src/cap.ts`). An open at the cap gets the open limit's answer: 429, `Retry-After: 60`. A room counts until it ends (its 12 h, or 10 min after its last socket left), then gives its place back.
-- **Use per address** (step 98d3): 20,000 units a UTC day (`USE_PER_DAY` in `apps/relay/src/use.ts`), counted by the same object. A unit is a hundred-thousandth of Workers Free's day:
+- **Use per address** (steps 98d3 and 98d4): 20,000 units a UTC day (`USE_PER_DAY` in `apps/relay/src/use.ts`), counted by the same object. A unit is a hundred-thousandth of Workers Free's day:
 
   | What | Units |
   |---|---|
-  | Each 10 s slice of the clock with a frame, a join or a leave in the room | 10 |
-  | 20 frames | 1 |
+  | 20 frames, from either side | 1 |
   | A join, with the leave after it | 4 |
   | An open, with the room's end | 8 |
+  | 1.04 s awake, only once the room has forwarded 256 KiB without a sleep | 1 |
 
-  So a day is 5.5 hours of one room in use without a pause. An open remote nobody touches uses nothing: the runtime answers its pings. A room tells its address each 100 units (`USE_REPORT`) and the rest at its end. Past the day's use the address's rooms end with 4000 at their next telling, and an open gets 429, `Retry-After: 60`, until 00:00 UTC. A helper's room counts at the helper's address. Raise `USE_PER_DAY` with the Paid plan.
+  - **So a day is 400,000 frames.** A key pressed every 2 s for an hour is about 300 units (2 or 3 frames a key: the key, its answer, at times the TV's news). An open remote nobody touches uses nothing: the runtime answers its pings.
+  - **Time awake** counts from the frame that brings the output to 256 KiB (`USE_OUTPUT`), until the room sleeps. An object that could sleep isn't billed ("What abuse could cost"), so only a room that may be unable to counts its time: a socket that hasn't taken its output keeps it awake. While it counts, the room's alarm looks every 5 minutes (`USE_WATCH_MS`), so it counts when nobody speaks too.
+  - **Telling:** a room tells its address each 100 units (`USE_REPORT`), and the rest at its end.
+  - **Past the day's use** an open gets 429, `Retry-After: 60`, until 00:00 UTC. A live room goes on until it has used its own share, a hundredth of the day (`roomShare`: 200 units, 4,000 frames), then ends with 4000 at its next telling. So one room's use doesn't end the others behind a shared address.
+  - A helper's room counts at the helper's address. Raise `USE_PER_DAY` with the Paid plan.
+- **A socket the relay has closed** (step 98d4): a close doesn't end the connection while the client's side keeps it open. So a room or a door remembers the sockets it closed (`apps/relay/src/closed.ts`), and each frame on one counts in the room's use and reaches nobody. Its 100th (`LATE_FRAMES`, a socket's burst), or its first after the object slept, ends the room and restarts the object, which cuts every connection to it. The other side may read that as 1006; its retry gets 4404, the room's end.
 - **Doors (step 79b1):** one TV socket per door. A knock counts against the knocker's 60 connections a minute, and at each door against two buckets (step 98d3, `apps/relay/src/limits.ts`): 5 at once, then one every 20 s, for each address (`KNOCKER_KNOCKS`), inside 30 at once, then one a second, for all of them (`DOOR_KNOCKS`). A door tells the last 16 knockers apart by 8 characters of their keyed hash, and keeps the buckets with its TV's socket, so a door that slept goes on counting. A door stores nothing and sets no alarm, so it isn't in the cap of live rooms.
 - **A knocked room with no helper in it** (step 98d3): the TV leaves it 20 s after the knock (`RELAY_HELPER_HELLO_MS` in `packages/data/src/helper-listener.ts`), the time the phone itself waits. Its place, one of three, is free again.
 - **The heartbeat:** the text frame `ping`, answered `pong` by the runtime (`RELAY_PING`, `RELAY_PONG`; step 77e). Each client pings as a socket opens, then 30 s after each pong (`RELAY_PING_MS`); a pong missing 10 s after its ping (`RELAY_PONG_TIMEOUT_MS`) drops the socket, and the client reconnects as for a drop (step 78b2).
@@ -123,7 +128,10 @@ The test fails when the round trip's p99 reaches 2,500 ms. That bound catches a 
 | Taking a seat in someone's room (seeing the QR) | a seat belongs to the first key that took it → 4409 | test:relay, load run 2 |
 | Flooding frames | per socket, 100 frames then 20 a second, 1 MiB then 256 KiB a second → 4008; text → 1003; over 64 KiB → 1009 | load run 1, test:relay |
 | Rooms nobody joins | they end after 10 min (20 at once in the load run) | load run 3, test:relay |
-| Rooms kept busy all day | an address's use of the day: 20,000 units, then its rooms end (4000) and it opens none until 00:00 UTC (step 98d3) | `use.test.ts`, `cap.test.ts`, `room.test.ts`, test:relay's second relay |
+| Going on after the relay's close | each frame counts; the 100th, or the first after the object slept, ends the room and cuts the connection (step 98d4) | `closed.test.ts`, `room.test.ts`, `door.test.ts`, test:relay, load run 1 |
+| Holding a refused connection open | the room or the door answers with a status; the Worker makes the socket and closes it, so the object holds none (step 98d4) | `room.test.ts`, `http.test.ts`, test:relay |
+| Not reading what the other side sends | past 256 KiB forwarded without a sleep, the room's time awake counts (step 98d4) | `room.test.ts` |
+| Rooms kept busy all day | an address's use of the day: 20,000 units, then it opens none until 00:00 UTC (step 98d3), and each of its rooms ends (4000) at its own hundredth of the day (step 98d4) | `use.test.ts`, `cap.test.ts`, `room.test.ts`, test:relay's second relay |
 | Knocking on a TV's door again and again | 5 at once, then one every 20 s, for each address; 30, then one a second, for the door (step 98d3) → 429 | `door.test.ts`, test:relay |
 | A knock with no helper behind it | the TV leaves the room after 20 s (step 98d3) | `helper-listener.test.ts` |
 | Flooding pings | Cloudflare's runtime answers them; the room never sees them, and they "will not incur additional wall-clock time, and so they will not be charged" (DO pricing) | test:relay's heartbeat test |
@@ -154,20 +162,20 @@ Cloudflare's WAF stops an address before the Worker runs:
 
 From Cloudflare's [Durable Objects pricing](https://developers.cloudflare.com/durable-objects/platform/pricing/), on the Workers Paid plan:
 - requests "1 million / month, + $0.15/million"; "a 20:1 ratio is applied to incoming WebSocket messages"; "There is no charge for outgoing WebSocket messages"
-- duration "400,000 GB-s / month, + $12.50/million GB-s", billed "as long as the Object is active and not eligible for hibernation", on the 128 MB each object is given.
+- duration "400,000 GB-s / month, + $12.50/million GB-s", billed "as long as the Object is active and not eligible for hibernation", on the 128 MB each object is given. "Durable Objects that are idle and eligible for hibernation are not billed for duration, even before the runtime has hibernated them" (read 2026-12-16).
 
 | Case | Cost |
 |---|---|
-| A room kept awake for an hour | 450 GB-s ≈ $0.0056 |
+| A room that can't sleep, for an hour | 450 GB-s ≈ $0.0056 |
 | A socket sending 20 frames a second for an hour | 3,600 requests ≈ $0.0005 |
-| One address at its day's use (step 98d3): 20,000 units, and at most 100 in each of its 50 rooms | 25,000 units: 3,250 GB-s, or 25,000 requests, or 25,000 rows written; about $0.07 a day for all three |
+| One address at its day's use (steps 98d3 and 98d4): 20,000 units, then each of its 50 rooms' own 200, and at most 100 each not told yet | 35,000 units: 4,550 GB-s, or 35,000 requests, or 35,000 rows written; at most $0.06 a day |
 
-The figures are our reading of the pricing page: we take an object as billed while a frame comes at least every ~10 s.
+**What keeps a room from its sleep** (measured on local workerd, step 98d4): a socket taken with `accept()` whose client never answers the close, and output a client hasn't taken (1 MiB kept it awake; with 512 KiB it slept). So the objects take sockets with `acceptWebSocket()` only, and count their time past 256 KiB.
 
-**The Free plan is for the start only.** It allows "100,000 / day" Durable Object requests and "13,000 GB-s / day", and "If you exceed any one of the free tier limits, further operations of that type will fail with an error." The units of step 98d3 are parts of that day, and one address can use a quarter of it at most. Real users need the Paid plan ("a minimum charge of $5 USD per month for an account").
+**The Free plan is for the start only.** It allows "100,000 / day" Durable Object requests and "13,000 GB-s / day", and "If you exceed any one of the free tier limits, further operations of that type will fail with an error." The units of step 98d3 are parts of that day, and one address can use 35% of it at most. Real users need the Paid plan ("a minimum charge of $5 USD per month for an account").
 
 **Decided by Omar on 2026-12-02** (RELAY decisions 12 and 13):
-1. **A strict cap on live rooms per address**, kept by a Durable Object per address (77e's option 1): **built in step 78y3**, 50 live rooms per address ("The numbers" above). With it one address's worst case was about $0.28 an hour (50 rooms awake); since step 98d3 its day's use bounds it (the table above). A carrier NAT sharing one address could meet the cap.
+1. **A strict cap on live rooms per address**, kept by a Durable Object per address (77e's option 1): **built in step 78y3**, 50 live rooms per address ("The numbers" above). With it one address's worst case was about $0.28 an hour (50 rooms that can't sleep); since step 98d3 its day's use bounds it (the table above). A carrier NAT sharing one address could meet the cap.
 
    **What the guard itself costs.** From the same [pricing page](https://developers.cloudflare.com/durable-objects/platform/pricing/), for SQLite-backed objects on the Paid plan: rows read "First 25 billion / month included + $0.001 / million rows", rows written "First 50 million / month included + $1.00 / million rows"; "Key-value methods like get(), put(), delete(), or list() store and query data in a hidden SQLite table and are billed as rows read and rows written"; "Each setAlarm() is billed as a single row written"; "Deletes are counted as rows written"; requests include "alarm invocations". Billing: "Storage billing for SQLite-backed Durable Objects will be enabled in January 2026, with a target date of January 7, 2026 (no earlier)" (the page still says "will", read 2026-12-04).
 
