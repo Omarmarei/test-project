@@ -1344,6 +1344,11 @@ Decisions 1 and 2 apply from leg 481 on. Decision 3 applies once 95b is merged.
     - [ ] 98b2. How long a TV runs without an answer. [waits for Omar: `omar-checklist.md` §2, the two questions of leg 650] (F26).
   - [ ] 98c. **Fake and shared activation codes.** Guessing (codes, vouchers, typed pairing codes, TV IDs), forged or replayed tokens and webhooks (Paymentwall, Samsung Checkout), two redemptions at once, more TVs than the seats, a refunded or revoked code still working, codes made in the admin panel.
     - [ ] 98c1. Codes and seats.
+      - **Leg 652, partial.** The runs are done and the results are in the audit file (F27 to F30, "Looked at and left (98c1)"); the run file is `Lablo-docs/security/runs/98c1-codes.web.test.ts`. **The code is written and not committed** (PR #66 was open; a copy is the run folder's `98c1.patch`), and no test or check has been run on it:
+        - `PAYMENTWALL_TEST_UNTIL` (`paymentwall.ts` `testPaymentsOpen`, `licence.ts`, `site-env.ts`): the last day a test purchase counts on Vercel, at most 14 days ahead;
+        - a lost-code link works for 24 hours (`LOST_LINK_HOURS`; `lost/`, `lost-code.ts`, the four catalogs, the four legal texts, `BUYER_MAIL_FACTS.lostLinkHours`);
+        - the watch's household and TV flags count only those holding a licence that counts (`apps/web/admin/watch.ts`).
+      - **Left, in order:** the existing tests moved to the new rules, a test for each rule, one for the widget's signed text beside `paymentwall.test.ts:322`, the mutants, the docs, its PR. The list with lines is in leg 652's handover.
     - [ ] 98c2. Prices and refunds.
   - [ ] 98d. **Abusive use of our infrastructure.** Each public route's rate limit, per address and in all; body sizes; what one attacker can spend on Vercel, Neon, Upstash, R2, Resend and Cloudflare against each plan's limit; relay rooms and sockets held open; mail sent to strangers; backup and sync storage filled. What stops it, what it costs first, and an alert to Omar before a limit is reached.
     - **Taken first** (leg 641): lablo.net and the relay are public today, while no TV is locked and nothing is sold yet.
@@ -1456,3 +1461,4 @@ Decisions 1 and 2 apply from leg 481 on. Decision 3 applies once 95b is merged.
 | 650 | 2026-12-16 | 98d4, 98b | partial: 98d4's second part is PR #65, armed; 98b's runs done and its fixes designed (98b1), two questions for Omar (98b2); the relay's deploy waits for the merge | this row's commit |
 | 651 | 2026-12-16 | 98d3, 98d4 | done: PR #65 merged (`e52c92ee`), the relay deployed (`a94718aa`), its live check passed. 98d stays open for 98d2's last look (after 06:00 UTC) | this row's commit |
 | 651 | 2026-12-16 | 98b1 | partial: built, 21 mutants killed, the touched e2e green, docs written; its PR is open and armed, the merge is left | this row's commit |
+| 652 | 2026-12-16 | 98c1 | partial: the runs done against the local site, the code for three rules written, not tested and not committed (`98c1.patch`); one question for Omar (`omar-checklist.md` §2). PR #66 still on CI | this row's commit |
