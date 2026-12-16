@@ -7,6 +7,8 @@ The repo is private, and public only while CI runs (Omar, 2026-11-27: CI minutes
 | The pre-push hook | `.githooks/pre-push`, on this PC | What a push's new commits add: see "The scan" below, plus the values of the local secrets file |
 | CI's `secrets` job | `.github/workflows/ci.yml` | The same scan on a pull request's own commits (no secrets file in CI) |
 | CI's `gate` job | `.github/workflows/ci.yml` | Fails when any job failed or was cancelled; the one check `main` requires |
+| `pnpm audit:shipped` | CI's lint part | A package with a known hole in what ships: see "Known holes" below |
+| Actions by commit | `.github`, `test/audit-shipped.test.ts` | Somebody else's action named by a tag, which its owner can move to other code |
 | `main`'s ruleset | GitHub: Settings → Rules | No deletion or force-push; changes only by pull request, merged with a merge commit, after `gate` passes |
 | Secret scanning and push protection | GitHub: Settings → Advanced Security | Known token formats at push time (enabled while public; GitHub Free scans public repos only) |
 | Pull requests by collaborators only; outside pull requests need approval to run CI; Issues and Wiki off | GitHub: Settings → General and Actions | Strangers' pull requests, issues and CI runs |
@@ -44,6 +46,20 @@ A value `main` already holds, in a file or a commit message, passes: it is no ne
 - **Unpushed commits:** fix the file, then `git commit --amend` (the last commit), or `git reset --soft <base>` and commit again (several). Never `--no-verify`.
 - **A value that is public on purpose** (a vendor's published IP range): add it to `.github/secrets-scan-allow.txt` with a comment saying why. An entry ending in `*` is a prefix.
 - **Already pushed to a branch** (the hook was off): don't force-push `main`. Mask the value in the next commit, and tell Omar if it was a real secret: it needs rotating.
+
+## Known holes
+
+`pnpm audit:shipped` (`.github/scripts/audit-shipped.mjs`, step 98e2) asks npm for its list of known holes and fails for one in a package the TV app, the website, the panel, the relay or a shared package depends on, whatever its severity. core-js counts too: the TV build puts its polyfills into the bundles. The tools, the tests and the mock provider don't count: they run on our own files. `pnpm audit` lists theirs.
+
+A new hole can turn a pull request red that has nothing to do with it. Then, in this order:
+
+1. Raise the package itself, when it is one of ours by name in a `package.json`.
+2. Otherwise raise it below its parent: a line in `overrides` in `pnpm-workspace.yaml`, for that major only (`semver@7: 7.8.6`), at the first version that closes it and at least two weeks old. Then `pnpm install`, lint, the tests and both builds (a new native binary may be blocked by Smart App Control).
+3. With no fixed version: read the hole. When our code can't reach it, add its advisory to `ALLOWED` in the script with the reason; when it can, take the package out.
+
+When npm can't be asked, the check warns and passes.
+
+**CI's actions** are named by commit with the version beside it (`actions/checkout@<40 characters> # v7.0.1`). To raise one: `gh api repos/actions/checkout/commits/v7 --jq .sha`, and change every use of it at once.
 
 ## The ruleset and the merge
 

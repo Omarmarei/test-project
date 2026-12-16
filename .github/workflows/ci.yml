@@ -52,7 +52,7 @@ jobs:
           echo "::error title=The repository is private::CI runs on pull requests only while the repository is public (CLAUDE.md, docs/runbooks/repo-guards.md). Make it public after the secrets scan, then re-run: gh run rerun ${{ github.run_id }} --failed"
           exit 1
 
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
 
@@ -142,14 +142,14 @@ jobs:
         run: echo "::notice title=${{ matrix.part }} skipped::This pull request changes nothing the TV e2e loads (step 78ci)."
 
       - if: env.PART_RUNS == 'true'
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       # Reads the pnpm version from "packageManager" in package.json.
       - if: env.PART_RUNS == 'true'
-        uses: pnpm/action-setup@v6
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
 
       - if: env.PART_RUNS == 'true'
-        uses: actions/setup-node@v7
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22
           cache: pnpm
@@ -162,6 +162,10 @@ jobs:
 
       - if: matrix.part == 'lint'
         run: pnpm typecheck
+
+      # No known hole in what ships (step 98e2; docs/runbooks/repo-guards.md, "Known holes").
+      - if: matrix.part == 'lint'
+        run: pnpm audit:shipped
 
       - if: matrix.part == 'unit'
         run: pnpm test
@@ -194,7 +198,7 @@ jobs:
       # each PR (CLAUDE.md "Before the PR").
       - name: Upload the TV builds
         if: failure() && env.PART_RUNS == 'true' && (matrix.part == 'e2e 1/4' || matrix.throttled)
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: tv-builds-${{ strategy.job-index }}
           path: |
@@ -205,7 +209,7 @@ jobs:
 
       - name: Upload the failed tests' results
         if: failure() && (matrix.e2e || matrix.throttled)
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: playwright-results-${{ strategy.job-index }}
           path: artifacts/playwright-results/
@@ -243,11 +247,11 @@ jobs:
         engine: [chrome68]
         run: [walks, seeds]
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - uses: pnpm/action-setup@v6
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
 
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22
           cache: pnpm
@@ -257,7 +261,7 @@ jobs:
       # The job's pinned Chromium snapshot (about 105 MB; the harness downloads only the engines it
       # runs); the key changes when an engine changes.
       - name: Cache the Chromium snapshot
-        uses: actions/cache@v6
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: .cache/engines
           key: engines-${{ matrix.engine }}-${{ hashFiles('tools/engines/src/engines.ts') }}
@@ -271,7 +275,7 @@ jobs:
       # engine drew them.
       - name: Upload the old-engine report and screenshots
         if: failure()
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: old-engines-report-${{ matrix.engine }}-${{ matrix.run }}
           path: |
@@ -332,11 +336,11 @@ jobs:
       # e2e:web's fourth server is the relay under `wrangler dev` (the remote page, step 77d2).
       WRANGLER_SEND_METRICS: 'false'
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - uses: pnpm/action-setup@v6
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
 
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22
           cache: pnpm
@@ -377,7 +381,7 @@ jobs:
       # job's note). The phone, pairing and remote screenshots are looked at locally before a PR.
       - name: Upload the failed tests' results
         if: failure()
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: playwright-web-results-${{ strategy.job-index }}
           path: artifacts/playwright-web-results/
@@ -399,11 +403,11 @@ jobs:
     env:
       WRANGLER_SEND_METRICS: 'false'
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - uses: pnpm/action-setup@v6
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
 
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22
           cache: pnpm
@@ -446,11 +450,11 @@ jobs:
       ADMIN_MIGRATE_URL: postgresql://lablo@127.0.0.1:54329/lablo_admin
       NEXT_TELEMETRY_DISABLED: '1'
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - uses: pnpm/action-setup@v6
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
 
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22
           cache: pnpm
@@ -469,7 +473,7 @@ jobs:
       # When it fails: only the failed tests' own results, kept 1 day (leg 479; see the verify job's note).
       - name: Upload the failed tests' results
         if: failure()
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: playwright-admin-results
           path: artifacts/playwright-admin-results/
@@ -486,11 +490,11 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - uses: pnpm/action-setup@v6
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
 
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22
           cache: pnpm
@@ -514,7 +518,7 @@ jobs:
       # request can't read another's caches, so each run used to encode all 28 files (99 s) and
       # leave a 186 MB copy no other pull request could use.
       - name: Restore the generated media
-        uses: actions/cache/restore@v6
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: .cache/media
           key: media-${{ hashFiles('apps/mock-provider/src/media-plan.ts', 'apps/mock-provider/src/media-gen.ts', 'apps/mock-provider/fixtures/catalog.yaml') }}
@@ -536,11 +540,11 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - uses: pnpm/action-setup@v6
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
 
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22
           cache: pnpm
@@ -571,7 +575,7 @@ jobs:
 
       - name: Upload the benchmark results
         if: always()
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: bench
           path: artifacts/bench.json
@@ -587,7 +591,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
 

@@ -34,3 +34,17 @@ overrides:
   # subset-font (tools/fonts) asks for ^1.6.1; 1.6.4 was 12 days old when the fonts tool was
   # added (2026-11-03) and new dependencies must be two weeks old. Lift it with the next font change.
   harfbuzzjs: 1.6.3
+  # Known holes closed below the packages that still ask for the older version (RELAY step 98e2);
+  # each is the first version with every fix of its major, and at least two weeks old. What ships
+  # is held to no known hole by `pnpm audit:shipped` (docs/runbooks/repo-guards.md, "Known holes").
+  # Lift a line once its parent asks for that version itself.
+  body-parser@2: 2.4.0
+  cross-spawn@7: 7.1.1
+  effect@3: 3.22.1
+  glob@13: 13.0.7
+  handlebars@4: 4.7.10
+  semver@6: 6.3.2
+  semver@7: 7.8.6
+  tar@7: 7.5.24
+  terser@5: 5.51.3
+  ws@8: 8.23.0

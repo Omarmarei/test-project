@@ -458,7 +458,7 @@ describe("the media job's ffmpeg (step 84ci)", () => {
     const main = jobIn(read('.github', 'workflows', 'ffmpeg-debs.yml'), 'media');
     expect(key(media)).toHaveLength(1);
     expect(key(main)).toEqual([key(media)[0], key(media)[0]]);
-    expect(media).toContain('uses: actions/cache/restore@v6');
+    expect(media).toContain('uses: actions/cache/restore@');
     expect(media).not.toMatch(/uses: actions\/cache(\/save)?@/);
     // On main only: a pull request that changes the workflow saves nothing.
     expect(main).toContain("if: steps.restore.outputs.cache-hit != 'true' && github.ref == 'refs/heads/main'");
