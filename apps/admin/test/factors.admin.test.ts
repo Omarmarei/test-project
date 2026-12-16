@@ -212,6 +212,7 @@ describe('the authenticator app and the code lock', () => {
     expect(alerts).toHaveLength(1);
     await codesCleared(db, false);
     expect(await codesLocked(db)).toBe(true);
+    expect(await useTotp(deps, hotp(secret, totpStep(START)))).toBe('locked');
     await codesCleared(db, true);
     expect(await useTotp(deps, hotp(secret, totpStep(START)))).toBe('ok');
     expect(await useRecoveryCode(deps, recovery ?? '')).toBe('ok');
@@ -225,6 +226,58 @@ describe('the authenticator app and the code lock', () => {
     for (let index = 0; index < CODE_LOCK_AFTER - 1; index += 1) await useTotp(deps, '000000');
     expect(await codesLocked(db)).toBe(false);
     expect(alerts).toStrictEqual([]);
+  });
+
+  it('codes sent together share the same five tries: the rest aren’t looked at, the right one among them included', async () => {
+    const secret = newTotpSecret();
+    await addTotp(deps, secret, 'phone', null, START);
+    const [recovery] = await replaceRecoveryCodes(db, START);
+    const right = hotp(secret, totpStep(START));
+    const wrong = right === '000000' ? '111111' : '000000';
+    const apps = await Promise.all([...Array.from({ length: 20 }, () => useTotp(deps, wrong)), useTotp(deps, right)]);
+    expect(apps.filter((verdict) => verdict === 'wrong')).toHaveLength(CODE_LOCK_AFTER);
+    expect(apps.filter((verdict) => verdict === 'locked')).toHaveLength(21 - CODE_LOCK_AFTER);
+    expect(await codesLocked(db)).toBe(true);
+    expect(alerts).toStrictEqual([LOCK_ALERT]);
+    // Neither was used up: both sign in once a passkey has lifted the lock.
+    await codesCleared(db, true);
+    const codes = await Promise.all([...Array.from({ length: 20 }, () => useRecoveryCode(deps, 'AAAA-AAAA-AAAA-AAAA')), useRecoveryCode(deps, recovery ?? '')]);
+    expect(codes.filter((verdict) => verdict === 'wrong')).toHaveLength(CODE_LOCK_AFTER);
+    expect(codes.at(-1)).toBe('locked');
+    await codesCleared(db, true);
+    expect(await useTotp(deps, right)).toBe('ok');
+    expect(await useRecoveryCode(deps, recovery ?? '')).toBe('ok');
+  });
+
+  it('one right code sent several times at once signs in once', async () => {
+    const secret = newTotpSecret();
+    await addTotp(deps, secret, 'phone', null, START);
+    const answers = await Promise.all(Array.from({ length: CODE_LOCK_AFTER }, () => useTotp(deps, hotp(secret, totpStep(START)))));
+    expect(answers.filter((verdict) => verdict === 'ok')).toHaveLength(1);
+  });
+
+  it('a right code doesn’t lift a lock that came while it was looked at', async () => {
+    const secret = newTotpSecret();
+    await addTotp(deps, secret, 'phone', null, START);
+    const apps = {
+      findMany: async () => {
+        await ownerQuery('UPDATE "AdminLock" SET "lockedAt" = now()');
+        return db.adminTotp.findMany();
+      },
+      updateMany: db.adminTotp.updateMany.bind(db.adminTotp),
+    };
+    const meanwhile = new Proxy(db, { get: (target, name) => (name === 'adminTotp' ? apps : Reflect.get(target, name)) as unknown });
+    expect(await useTotp({ ...deps, db: meanwhile }, hotp(secret, totpStep(START)))).toBe('ok');
+    expect(await codesLocked(db)).toBe(true);
+  });
+
+  it('a sixth try locks the codes even when the five before it never answered', async () => {
+    const secret = newTotpSecret();
+    await addTotp(deps, secret, 'phone', null, START);
+    await ownerQuery('INSERT INTO "AdminLock" ("kind", "failuresInRow") VALUES ($1, $2)', ['code', CODE_LOCK_AFTER]);
+    expect(await useTotp(deps, hotp(secret, totpStep(START)))).toBe('locked');
+    expect(await codesLocked(db)).toBe(true);
+    expect(alerts).toStrictEqual([LOCK_ALERT]);
   });
 });
 

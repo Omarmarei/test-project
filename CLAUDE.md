@@ -13,6 +13,7 @@ Lablo IPTV is a content-free IPTV player (M3U and Xtream only) for Samsung Tizen
 |---|---|
 | `pnpm install` | Install (pnpm 11, Node ≥ 22). Dependency build scripts must be allowed in `pnpm-workspace.yaml` → `allowBuilds`. |
 | `pnpm lint` | ESLint flat config, including the package-boundary and platform-global rules. Zero warnings allowed. Locally `pnpm lint:cached` is the same with ESLint's content cache (`.cache/eslint/`); CI runs `pnpm lint` uncached. |
+| `pnpm audit:shipped` | Fails for a known hole in a package that ships (CI's lint part). What to do then: [docs/runbooks/repo-guards.md](docs/runbooks/repo-guards.md), "Known holes". CI's actions are named by commit, never by tag. |
 | `pnpm typecheck` | Root `tsc` (configs, `test/`, `e2e/`) plus `tsc --noEmit` in every package via `pnpm -r`. |
 | `pnpm test` | Vitest, run once from the root (`vitest.config.ts` lists the test globs). |
 | `pnpm dev` | Vite desktop loop for `apps/tv` with the browser adapter (keyboard = remote). URL overrides: `?tier=low&locale=ar-SA&country=SA`. |
