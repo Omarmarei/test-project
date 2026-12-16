@@ -8,7 +8,7 @@ import { describe, expect, it } from 'vitest';
 import type { HelperRecord } from './helper-record';
 import { HELPERS_KEY } from './helper-record';
 import type { HelperListenerEvents, HelperListenerOptions } from './helper-listener';
-import { HelperListener, RELAY_HELPER_SESSIONS_MAX, helperListenerHandlers } from './helper-listener';
+import { HelperListener, RELAY_HELPER_HELLO_MS, RELAY_HELPER_SESSIONS_MAX, helperListenerHandlers } from './helper-listener';
 import { openDatabase, transact } from './idb';
 import { FakeSocket, FakeTimers } from './relay-test-support';
 import { RpcClient, serveRpc } from './rpc';
@@ -258,6 +258,52 @@ describe('a helper knocking (step 79b2b)', () => {
     door.knock(room('D'));
     door.knock(room('E'));
     expect(s.rooms().map((w) => w.url.split('/')[5])).toEqual([room('B'), room('C'), room('D')]);
+  });
+
+  it('leaves a knocked room with no helper taken in it after 20 s, and frees its place (step 98d3)', async () => {
+    expect(RELAY_HELPER_HELLO_MS).toBe(20_000);
+    const s = await listening();
+    const door = s.doors()[0]!;
+    for (const c of ['B', 'C', 'D']) door.knock(room(c));
+    for (const w of s.rooms()) {
+      w.open();
+      w.notice(true);
+    }
+    s.timers.advance(RELAY_HELPER_HELLO_MS - 1);
+    door.knock(room('E'));
+    expect(s.rooms()).toHaveLength(3);
+    s.timers.advance(1);
+    expect(s.rooms().map((w) => w.closes)).toEqual([[1000], [1000], [1000]]);
+    expect(s.events).toEqual([]);
+    await s.helper(room('E'), MUM);
+    expect(s.named('helper').map((h) => h.id)).toEqual([1]);
+  });
+
+  it('keeps a taken helper however long it stays quiet, and gives a new open in its room the same 20 s (step 98d3)', async () => {
+    const s = await listening();
+    const mum = await s.helper(room('B'), MUM);
+    s.timers.advance(10 * RELAY_HELPER_HELLO_MS);
+    expect(mum.socket.closes).toEqual([]);
+    expect(s.named('helperLeft')).toEqual([]);
+    mum.socket.frame(new HelperPhone(s.tv.publicKey, mum.socket, MUM).start.frame);
+    expect(s.named('helperLeft')).toEqual([{ id: 1 }]);
+    s.timers.advance(RELAY_HELPER_HELLO_MS - 1);
+    expect(mum.socket.closes).toEqual([]);
+    s.timers.advance(1);
+    expect(mum.socket.closes).toEqual([1000]);
+    expect(s.named('helperLeft')).toEqual([{ id: 1 }]);
+  });
+
+  it('leaves no timer behind when a room ends before its hello, or when it stops', async () => {
+    const s = await listening();
+    const before = s.timers.waits();
+    s.doors()[0]!.knock(room('D'));
+    expect(s.timers.waits()).not.toEqual(before);
+    s.rooms()[0]!.drop(RELAY_CLOSE.ended);
+    expect(s.timers.waits()).toEqual(before);
+    for (const c of ['B', 'C']) s.doors()[0]!.knock(room(c));
+    s.listener.stop();
+    expect(s.timers.waits()).toEqual([]);
   });
 
   it('passes a helper\'s requests to main and answers once; its trust is refused', async () => {

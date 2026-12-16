@@ -6,6 +6,10 @@
  * - **Opening:** `open(claim)` stores `{exp, idleFrom, seats, claim}` once; the room ends at `exp`,
  *   or after `idleMs` with no socket in it, then gives its place back to its address (`claim`,
  *   step 78y3's cost guard: cap.ts).
+ * - **Use** (step 98d3, use.ts): the room counts what it uses of the plan's day and tells its address
+ *   each `USE_REPORT` units, then the rest at its end; an address past its day ends the room with
+ *   `ended`, as its time does. The count is kept in each open socket's attachment, which outlives
+ *   hibernation and writes no row, and in the record while the room is empty.
  * - **Seats:** `tv` and `phone`, each held by the first seat key that takes it (its sha256 is
  *   kept) for the room's life. The same key connecting again replaces the old socket.
  * - **Frames:** binary, 40 bytes to 64 KiB, under each socket's buckets, forwarded to the other
@@ -24,6 +28,8 @@ import type { Bucket } from './limits';
 import { fullBucket, lowered, SOCKET_BYTES, SOCKET_FRAMES, take } from './limits';
 import type { AddressClaim } from './cap';
 import { readClaim } from './cap';
+import type { RoomUse } from './use';
+import { countUse, NO_USE, USE_JOIN, USE_REPORT } from './use';
 
 /** What the room uses of a server-side WebSocket. */
 export interface RoomSocket {
@@ -31,6 +37,10 @@ export interface RoomSocket {
   accept(): void;
   send(message: string | ArrayBuffer): void;
   close(code: number, reason: string): void;
+  /** A small value the runtime keeps with the socket through hibernation. */
+  serializeAttachment(value: unknown): void;
+  /** That value, or null. */
+  deserializeAttachment(): unknown;
 }
 
 /** What the room uses of its Durable Object's storage. */
@@ -70,10 +80,19 @@ interface RoomRecord {
   readonly seats: { readonly tv?: string; readonly phone?: string };
   /** Its place at its address (step 78y3), given back when it ends. */
   readonly claim: AddressClaim;
+  /** Its use as the last join or the last leave left it (step 98d3): what counts while no socket is in it. */
+  readonly use?: RoomUse;
 }
 
-/** Gives a room's place back to its address object (worker.ts; a fake in the tests). */
-export type ReleaseClaim = (claim: AddressClaim) => Promise<void>;
+/** A room's way to its address's object (worker.ts; a fake in the tests). */
+export interface RoomAddress {
+  /** Adds `units` of use to the address's day: false once the day is used up. */
+  spend(claim: AddressClaim, units: number): Promise<boolean>;
+  /** Gives the room's place back, with the use not told before. */
+  release(claim: AddressClaim, units: number): Promise<void>;
+}
+
+const NO_ADDRESS: RoomAddress = { spend: async () => true, release: async () => undefined };
 
 const RECORD = 'room';
 /** WebSocket's OPEN ready state. */
@@ -114,12 +133,16 @@ export class RoomCore<S extends RoomSocket> {
   private readonly buckets = new Map<S, { readonly frames: Bucket; readonly bytes: Bucket }>();
   /** Sockets the room has let go of (closed by it, or reported closed), so it tells nobody twice. */
   private readonly gone = new WeakSet<S>();
+  /** The use its address hasn't heard of; null until this start of the object has read it. */
+  private use: RoomUse | null = null;
+  /** The units at which it tells its address next; `Infinity` while it is telling. */
+  private tellAt = USE_REPORT;
 
   constructor(
     private readonly state: RoomState<S>,
     private readonly now: () => number,
     private readonly times: RoomTimes = { ttlMs: RELAY_ROOM_TTL_MS, idleMs: RELAY_ROOM_IDLE_MS },
-    private readonly giveBack: ReleaseClaim = async () => undefined,
+    private readonly address: RoomAddress = NO_ADDRESS,
   ) {}
 
   /** Opens the room with its place at its address: its end, or null when it was opened before. */
@@ -145,15 +168,18 @@ export class RoomCore<S extends RoomSocket> {
     const held = record.seats[join.seat];
     if (held !== undefined && held !== hash) return refuse(server, RELAY_CLOSE.seatTaken, 'seat taken');
 
+    const use = countUse(this.useNow(record), this.now(), USE_JOIN);
     for (const old of this.live(join.seat)) this.letGo(old, RELAY_CLOSE.replaced, 'replaced');
     this.state.acceptWebSocket(server, [join.seat]);
-    const next: RoomRecord = { ...record, idleFrom: null, seats: { ...record.seats, [join.seat]: hash } };
+    this.keepUse(use);
+    const next: RoomRecord = { ...record, idleFrom: null, seats: { ...record.seats, [join.seat]: hash }, use };
     await this.state.storage.put(RECORD, next);
     await this.state.storage.setAlarm(this.deadline(next));
 
     const peers = this.live(otherSeat(join.seat));
     notify(server, peers.length > 0, next.exp);
     for (const peer of peers) notify(peer, true, next.exp);
+    await this.tell();
   }
 
   /** A frame from `ws`: forwarded to the other seat as it came, or the sender is closed. */
@@ -179,6 +205,8 @@ export class RoomCore<S extends RoomSocket> {
         // Closing already: its close event follows.
       }
     }
+    this.keepUse(countUse(this.useNow(), now, 0, 1));
+    await this.tell();
   }
 
   /**
@@ -253,16 +281,75 @@ export class RoomCore<S extends RoomSocket> {
   /** `ws` has left: the other seat hears it if the seat is empty now, and an empty room starts its idle clock. */
   private async release(ws: S): Promise<void> {
     if (this.gone.has(ws)) return;
+    // Read while `ws` still counts: it may be the only socket that keeps it.
+    this.use = this.useNow(undefined, ws);
     this.gone.add(ws);
     this.buckets.delete(ws);
     const record = await this.record();
     if (record === undefined) return;
+    const use = countUse(this.use, this.now(), 0);
+    this.keepUse(use);
     const seat = this.seatOf(ws);
     if (seat !== null && this.live(seat).length === 0) for (const peer of this.live(otherSeat(seat))) notify(peer, false, record.exp);
     if (this.live().length > 0) return;
-    const next: RoomRecord = { ...record, idleFrom: this.now() };
+    const next: RoomRecord = { ...record, idleFrom: this.now(), use };
     await this.state.storage.put(RECORD, next);
     await this.state.storage.setAlarm(this.deadline(next));
+  }
+
+  /**
+   * The use its address hasn't heard of: as this start of the object counted it, else from a socket's
+   * attachment (`leaving`'s when no other is open), else from the record.
+   */
+  private useNow(record?: RoomRecord, leaving?: S): RoomUse {
+    if (this.use !== null) return this.use;
+    for (const ws of [...this.live(), ...(leaving === undefined ? [] : [leaving])]) {
+      const kept = ws.deserializeAttachment() as RoomUse | null;
+      if (kept !== null) return kept;
+    }
+    return record?.use ?? NO_USE;
+  }
+
+  /** Keeps `use`, and with each open socket when its units moved (a new slice moves them too): at most 19 frames are forgotten in hibernation. */
+  private keepUse(use: RoomUse): void {
+    const before = this.use;
+    this.use = use;
+    if (before === null || before.units !== use.units) this.attach(use);
+  }
+
+  private attach(use: RoomUse): void {
+    for (const ws of this.live()) ws.serializeAttachment(use);
+  }
+
+  private addUnits(units: number): void {
+    const use = this.useNow();
+    this.keepUse({ ...use, units: use.units + units });
+  }
+
+  /**
+   * Tells the address's object the use so far once it reached `tellAt`, one telling at a time; an
+   * address past its day ends the room. A telling that fails is added to the next one, `USE_REPORT`
+   * units on.
+   */
+  private async tell(): Promise<void> {
+    if (this.useNow().units < this.tellAt) return;
+    this.tellAt = Infinity;
+    const record = await this.record();
+    if (record === undefined) return;
+    const told = this.useNow().units;
+    // Off before it is told, so a room that ends meanwhile gives back only the rest.
+    this.addUnits(-told);
+    let left = true;
+    try {
+      left = await this.address.spend(record.claim, told);
+      this.tellAt = USE_REPORT;
+    } catch {
+      this.addUnits(told);
+      this.tellAt = this.useNow().units + USE_REPORT;
+    }
+    if (left) return;
+    const now = await this.record();
+    if (now !== undefined) await this.end(now);
   }
 
   /**
@@ -271,11 +358,13 @@ export class RoomCore<S extends RoomSocket> {
    * object's alarm frees that place at the room's latest end.
    */
   private async end(record: RoomRecord): Promise<void> {
+    const { units } = this.useNow(record);
+    this.use = NO_USE;
     for (const ws of this.live()) this.letGo(ws, RELAY_CLOSE.ended, 'room ended');
     await this.state.storage.deleteAlarm();
     await this.state.storage.deleteAll();
     try {
-      await this.giveBack(record.claim);
+      await this.address.release(record.claim, units);
     } catch {
       // Swept by the address object's alarm.
     }

@@ -12,7 +12,8 @@
  *   starts over.
  * - **A knock** joins that room's `tv` seat with a `RelayService` of its own (`join`): T is the
  *   TV's helper key pair, with a new seat key. At most `RELAY_HELPER_SESSIONS_MAX` rooms at once; a
- *   knock past that, or for a room joined already, is ignored (the phone sees no TV come).
+ *   knock past that, or for a room joined already, is ignored (the phone sees no TV come). A room
+ *   with no helper taken in it for `RELAY_HELPER_HELLO_MS` is left and its place freed (step 98d3).
  * - **A helper's hello** is taken at once when its proof checks and its key is on a fresh read of
  *   the record (`helper`, with the phone's id and name); otherwise it is refused and its room left.
  *   A check under way when `helpersChanged` comes reads the record again. A taken helper's requests
@@ -34,11 +35,13 @@ import type { HelperRecord } from './helper-record';
 import { HELPERS_KEY, readHelpers } from './helper-record';
 import { getValue } from './idb';
 import type { RelayAnswer, RelayEndReason, RelayEvents, RelayHelperPhone, RelayRequest, RelayServiceOptions } from './relay-service';
-import { RelayService, checkRelayBase, checkRelayLang } from './relay-service';
+import { REAL_RELAY_TIMERS, RelayService, checkRelayBase, checkRelayLang } from './relay-service';
 import { STORE } from './schema';
 
 /** The most helpers' rooms the TV joins at once (omar-checklist §2's "up to 3 helpers at once"). */
 export const RELAY_HELPER_SESSIONS_MAX = 3;
+/** How long a knocked room may hold a place with no helper taken in it: the phone's own wait after its knock (apps/web's `PHONE_KNOCK_WAIT_MS`). */
+export const RELAY_HELPER_HELLO_MS = 20000;
 
 /** What `listen` found: sitting at the door; no phone to listen for; the record unread; stopped (or started over) meanwhile. */
 export type HelperListenResult = 'listening' | 'none' | 'failed' | 'closed';
@@ -68,6 +71,8 @@ interface Slot {
   id: number;
   /** That session's phone id on this TV, or null. */
   phone: string | null;
+  /** The timer that leaves the room, while no helper is taken in it. */
+  wait: unknown;
 }
 
 function keysOf(record: HelperRecord): BoxKeyPair {
@@ -149,7 +154,10 @@ export class HelperListener {
     this.epoch++;
     const slots = this.slots;
     this.slots = [];
-    for (let i = 0; i < slots.length; i++) slots[i]!.service!.close();
+    for (let i = 0; i < slots.length; i++) {
+      this.unwait(slots[i]!);
+      slots[i]!.service!.close();
+    }
     if (this.door !== null) this.door.close();
     this.door = null;
     this.keys = null;
@@ -163,14 +171,30 @@ export class HelperListener {
   private knock(room: string): void {
     if (this.slots.length >= RELAY_HELPER_SESSIONS_MAX) return;
     for (let i = 0; i < this.slots.length; i++) if (this.slots[i]!.room === room) return;
-    const slot: Slot = { room, service: null, id: 0, phone: null };
+    const slot: Slot = { room, service: null, id: 0, phone: null, wait: null };
     slot.service = this.service((name, value) => this.roomEvent(slot, name, value));
     this.slots.push(slot);
+    this.await(slot);
     slot.service.join(this.base, room, this.keys!, this.lang, (key) => this.phoneOf(key));
+  }
+
+  /** Leaves `slot`'s room unless a helper is taken in it in time. */
+  private await(slot: Slot): void {
+    this.unwait(slot);
+    slot.wait = (this.options.timers ?? REAL_RELAY_TIMERS).set(() => {
+      slot.wait = null;
+      this.end(slot);
+    }, RELAY_HELPER_HELLO_MS);
+  }
+
+  private unwait(slot: Slot): void {
+    if (slot.wait !== null) (this.options.timers ?? REAL_RELAY_TIMERS).clear(slot.wait);
+    slot.wait = null;
   }
 
   private roomEvent(slot: Slot, name: keyof RelayEvents, value: unknown): void {
     if (name === 'helper') {
+      this.unwait(slot);
       const helper = value as RelayEvents['helper'];
       slot.id = ++this.ids;
       slot.phone = helper.id;
@@ -179,6 +203,8 @@ export class HelperListener {
       this.options.emit('helperRequest', { id: slot.id, body: (value as RelayEvents['request']).body });
     } else if (name === 'left') {
       this.left(slot);
+      // A new open in its room: its hello has the same time.
+      this.await(slot);
     } else if (name === 'ended') {
       this.drop(slot);
     }
@@ -207,6 +233,7 @@ export class HelperListener {
   }
 
   private drop(slot: Slot): void {
+    this.unwait(slot);
     const i = this.slots.indexOf(slot);
     if (i >= 0) this.slots.splice(i, 1);
   }

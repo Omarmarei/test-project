@@ -3,10 +3,12 @@ import { RELAY_CLOSE, relayOpenResponseSchema } from '@lablo/protocol/relay';
 import { describe, expect, it } from 'vitest';
 import type { FakeSocket } from './fakes';
 import { FakeState, fakePair } from './fakes';
-import { AddressCore, addressFetch, addressName, RELEASE_PATH, releaseRequest } from './cap';
+import { AddressCore, addressFetch, addressName, RELEASE_PATH, releaseRequest, spendRequest } from './cap';
 import type { Limiter, RelayDeps, RoomStub } from './http';
 import { handle } from './http';
 import { RoomCore, roomFetch } from './room';
+import type { RoomAddress } from './room';
+import { USE_PER_DAY, USE_REPORT } from './use';
 
 const T0 = 1795000000000;
 const EXP = T0 + 12 * 60 * 60000;
@@ -37,7 +39,8 @@ interface Harness {
   /** The body of each room's open. */
   opens: unknown[];
   /** Every request an address object was sent (step 78y3): its name, the path and the ticket. */
-  claims: Array<{ address: string; path: string; ticket: string }>;
+  /** `units`: a release's only. */
+  claims: Array<{ address: string; path: string; ticket: string; units?: number }>;
   /** The order of the requests: `claim`, `release` and `room`. */
   log: string[];
   refused: Array<{ code: number; reason: string }>;
@@ -86,8 +89,8 @@ function harness(answer: (request: Request) => Response | Promise<Response> = ()
   const addresses = (address: string): RoomStub => ({
     fetch: async (request: Request) => {
       const path = new URL(request.url).pathname;
-      const { ticket } = (await request.json()) as { ticket: string };
-      claims.push({ address, path, ticket });
+      const { ticket, units } = (await request.json()) as { ticket: string; units?: number };
+      claims.push({ address, path, ticket, units });
       log.push(path.slice(1));
       const tickets = held.get(address) ?? new Set<string>();
       held.set(address, tickets);
@@ -222,9 +225,9 @@ describe('opening a room', () => {
     const h = harness(() => new Response(null, { status: 409 }));
     expect((await handle(new Request(`${BASE}/v1/rooms`, { method: 'POST' }), h.deps)).status).toBe(500);
     const ticket = draw(2);
-    expect(h.claims.map((claim) => [claim.path, claim.ticket])).toEqual([
-      ['/claim', ticket],
-      ['/release', ticket],
+    expect(h.claims.map((claim) => [claim.path, claim.ticket, claim.units])).toEqual([
+      ['/claim', ticket, undefined],
+      ['/release', ticket, 0],
     ]);
     expect(h.log).toEqual(['claim', 'room', 'release']);
   });
@@ -359,9 +362,20 @@ describe('knocking on a door (step 79b1)', () => {
     const response = await handle(knock(JSON.stringify({ room: ROOM })), h.deps);
     expect(response.status).toBe(202);
     expectOpenHeaders(response);
-    expect(h.knocked).toEqual([{ door: DOOR, method: 'POST', url: 'https://door/knock', body: JSON.stringify({ room: ROOM }) }]);
+    expect(h.knocked).toEqual([{ door: DOOR, method: 'POST', url: 'https://door/knock', body: JSON.stringify({ room: ROOM, from: addressName(ADDRESS_KEY, '198.51.100.4') }) }]);
     expect(h.joinLimit.keys).toEqual(['198.51.100.4']);
     expect(h.sent).toEqual([]);
+  });
+
+  it("names the knocker by the keyed hash the cap uses, an IPv6 address by its /64, and passes no knock without the address key (step 98d3)", async () => {
+    const h = harness();
+    await handle(knock(JSON.stringify({ room: ROOM }), { 'cf-connecting-ip': '2001:db8:77:1::5' }), h.deps);
+    await handle(knock(JSON.stringify({ room: ROOM }), { 'cf-connecting-ip': '2001:db8:77:1:9::6' }), h.deps);
+    const named = h.knocked.map((k) => (JSON.parse(k.body!) as { from: string }).from);
+    expect(named).toEqual([addressName(ADDRESS_KEY, h.joinLimit.keys[0]!), addressName(ADDRESS_KEY, h.joinLimit.keys[0]!)]);
+    const keyless = harness(undefined, { key: null });
+    expect((await handle(knock(JSON.stringify({ room: ROOM })), keyless.deps)).status).toBe(500);
+    expect(keyless.knocked).toEqual([]);
   });
 
   it("answers the door's 404 (no TV there) and 429 (its bucket), the 429 with the open limit's Retry-After", async () => {
@@ -413,7 +427,7 @@ describe('knocking on a door (step 79b1)', () => {
     expect(body.length).toBe(256);
     const h = harness();
     expect((await handle(knock(body), h.deps)).status).toBe(202);
-    expect(h.knocked[0]!.body).toBe(JSON.stringify({ room: ROOM }));
+    expect(JSON.parse(h.knocked[0]!.body!)).toMatchObject({ room: ROOM });
   });
 });
 
@@ -455,14 +469,16 @@ describe('the worker and its rooms, in one process', () => {
     expect(phone!.notices()).toEqual([{ t: 'state', peer: true, exp: EXP }]);
   });
 
-  it("holds an address to its cap, and a room's end gives its place back (step 78y3)", async () => {
-    let now = T0;
+  /** The front, its rooms and its address objects in one process: `cap` rooms and the real day's use. */
+  function whole(cap: number) {
+    const clock = { now: T0 };
     const rooms = new Map<string, RoomCore<FakeSocket>>();
     const states = new Map<string, FakeState>();
     const addresses = new Map<string, AddressCore>();
+    const made: FakeSocket[] = [];
     const addressOf = (name: string): AddressCore => {
       let core = addresses.get(name);
-      if (core === undefined) addresses.set(name, (core = new AddressCore(new FakeState().storage, () => now, 12 * 60 * 60000, 1)));
+      if (core === undefined) addresses.set(name, (core = new AddressCore(new FakeState().storage, () => clock.now, 12 * 60 * 60000, cap, USE_PER_DAY)));
       return core;
     };
     const h = harness();
@@ -475,23 +491,53 @@ describe('the worker and its rooms, in one process', () => {
           if (core === undefined) {
             const state = new FakeState();
             states.set(room, state);
-            const release = async (claim: { address: string; ticket: string }): Promise<void> => {
-              await addressFetch(addressOf(claim.address), releaseRequest(claim.ticket));
+            const address: RoomAddress = {
+              spend: async (claim, units) => (await addressFetch(addressOf(claim.address), spendRequest(units))).status === 204,
+              release: async (claim, units) => {
+                await addressFetch(addressOf(claim.address), releaseRequest(claim.ticket, units));
+              },
             };
-            rooms.set(room, (core = new RoomCore(state, () => now, { ttlMs: 12 * 60 * 60000, idleMs: 600000 }, release)));
+            rooms.set(room, (core = new RoomCore(state, () => clock.now, { ttlMs: 12 * 60 * 60000, idleMs: 600000 }, address)));
           }
-          return roomFetch(core, request, fakePair([]));
+          return roomFetch(core, request, fakePair(made));
         },
       }),
     };
-    const post = (): Request => new Request(`${BASE}/v1/rooms`, { method: 'POST', headers: { 'cf-connecting-ip': '203.0.113.9' } });
+    const post = (address = '203.0.113.9'): Request => new Request(`${BASE}/v1/rooms`, { method: 'POST', headers: { 'cf-connecting-ip': address } });
+    return { clock, rooms, states, deps, made, post };
+  }
+
+  it("holds an address to its cap, and a room's end gives its place back (step 78y3)", async () => {
+    const { clock, rooms, states, deps, post } = whole(1);
     const first = relayOpenResponseSchema.parse(await (await handle(post(), deps)).json());
     expect((await handle(post(), deps)).status).toBe(429);
     // The room ends idle (nobody joined): its alarm ends it, and it tells its address.
-    now = T0 + 600000;
+    clock.now = T0 + 600000;
     states.get(first.room)!.storage.alarm = null;
     await rooms.get(first.room)!.alarm();
     expect(states.get(first.room)!.storage.data.size).toBe(0);
+    expect((await handle(post(), deps)).status).toBe(201);
+  });
+
+  it("ends an address's rooms once its day is used up, opens it none until the next UTC day, and leaves the others alone (step 98d3)", async () => {
+    const { clock, rooms, deps, made, post } = whole(50);
+    const { room } = relayOpenResponseSchema.parse(await (await handle(post(), deps)).json());
+    await handle(upgrade(`/v1/rooms/${room}/tv?key=${KEY}`), deps);
+    const tv = made[0]!;
+    // One frame in each 10 s slice: awake without a pause, 10 units each.
+    let slices = 0;
+    while (tv.closedWith === null && slices < 5000) {
+      clock.now += 10_000;
+      slices++;
+      await rooms.get(room)!.message(tv, new Uint8Array(40).buffer);
+    }
+    expect(tv.closedWith).toBe(RELAY_CLOSE.ended);
+    expect(slices).toBeGreaterThan((USE_PER_DAY - USE_REPORT) / 10 - 10);
+    expect(slices).toBeLessThanOrEqual(USE_PER_DAY / 10);
+    const refused = await handle(post(), deps);
+    expect([refused.status, refused.headers.get('retry-after')]).toEqual([429, '60']);
+    expect((await handle(post('203.0.113.10'), deps)).status).toBe(201);
+    clock.now = 1795046400000;
     expect((await handle(post(), deps)).status).toBe(201);
   });
 });

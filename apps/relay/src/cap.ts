@@ -1,26 +1,34 @@
 /**
  * The relay's cost guard (ADR-017 "Abuse and load", RELAY step 78y3): at most `ROOMS_PER_ADDRESS`
- * live rooms per address, counted by a Durable Object per address (`Address` in worker.ts). Its
- * logic runs over the room's narrow storage interface, so the unit tests run it with fakes.
+ * live rooms per address, and `USE_PER_DAY` units of use a UTC day (use.ts, step 98d3), counted by a
+ * Durable Object per address (`Address` in worker.ts). Its logic runs over the room's narrow storage
+ * interface, so the unit tests run it with fakes.
  *
  * - **Its name:** `addressName`, the HMAC-SHA256 of the limits' key (`rateKey`: IPv6 by its /64)
  *   under the Worker secret `LABLO_RELAY_ADDRESS_KEY`, never the address: an unkeyed hash of an
  *   IPv4 address could be guessed back. Without a key of 32 characters or more, no name: the
  *   relay opens no room.
  * - **What it keeps:** per live room, a random ticket (not the room's id) and when its place runs
- *   out (`until`: the claim's time plus the room's TTL), in one record; nothing once the address
- *   has no live room.
+ *   out (`until`: the claim's time plus the room's TTL), and the day's use as one number, in one
+ *   record; nothing once the address has no live room and the UTC day is over.
  * - **Its requests**, from the worker: `POST /claim {ticket}` before a room opens (200, or 409 at the
- *   cap, writing nothing), and `POST /release {ticket}` from the room when it ends (204).
+ *   cap or past the day's use, writing nothing); from the room, `POST /spend {units}` as it runs
+ *   (204, or 409 once the day's use is reached: the room ends) and `POST /release {ticket, units}`
+ *   when it ends (204).
  * - **Its alarm**, at the earliest `until`: drops the places past their end, in case a room's
- *   release was lost. A claim drops them too before counting.
+ *   release was lost. A claim drops them too before counting. With no live room, at the day's end:
+ *   nothing is left then.
  */
 import { hmacSha256, toBase64Url, utf8 } from '@lablo/crypto';
 import { lowered, ROOMS_PER_ADDRESS } from './limits';
 import type { RoomStorage } from './room';
+import { USE_OPEN } from './use';
 
 export const CLAIM_PATH = '/claim';
+export const SPEND_PATH = '/spend';
 export const RELEASE_PATH = '/release';
+/** A UTC day. */
+export const DAY_MS = 86_400_000;
 /** A ticket's random bytes. */
 export const TICKET_BYTES = 16;
 /** The shortest address key: 32 characters (step 34 sets 32 random bytes as base64). */
@@ -36,9 +44,19 @@ export interface AddressClaim {
   readonly ticket: string;
 }
 
-/** Each live room's ticket, with the time its place runs out. */
 interface AddressRecord {
+  /** Each live room's ticket, with the time its place runs out. */
   readonly rooms: Record<string, number>;
+  /** The UTC day `units` were used in, and how many (step 98d3). A record from before has neither. */
+  readonly day?: number;
+  readonly units?: number;
+}
+
+/** The record as it counts at one moment: the places still live, and that day's use. */
+interface AddressNow {
+  readonly rooms: Record<string, number>;
+  readonly day: number;
+  readonly units: number;
 }
 
 /** The cap, from `wrangler dev --var` in test:relay and load:relay: it can only be lowered. */
@@ -70,14 +88,26 @@ function readTicket(body: unknown): string | null {
   return typeof ticket === 'string' && TICKET.test(ticket) ? ticket : null;
 }
 
+/** A whole number of units, 0 or more, or null. */
+function readUnits(body: unknown): number | null {
+  if (!isRecord(body)) return null;
+  const { units } = body;
+  return typeof units === 'number' && Number.isSafeInteger(units) && units >= 0 ? units : null;
+}
+
 /** The worker's request for `ticket`'s place. */
 export function claimRequest(ticket: string): Request {
   return new Request(`https://address${CLAIM_PATH}`, { method: 'POST', body: JSON.stringify({ ticket }) });
 }
 
-/** The request that gives `ticket`'s place back. */
-export function releaseRequest(ticket: string): Request {
-  return new Request(`https://address${RELEASE_PATH}`, { method: 'POST', body: JSON.stringify({ ticket }) });
+/** The request that adds a live room's `units` to the day. */
+export function spendRequest(units: number): Request {
+  return new Request(`https://address${SPEND_PATH}`, { method: 'POST', body: JSON.stringify({ units }) });
+}
+
+/** The request that gives `ticket`'s place back, with the use not told before. */
+export function releaseRequest(ticket: string, units: number): Request {
+  return new Request(`https://address${RELEASE_PATH}`, { method: 'POST', body: JSON.stringify({ ticket, units }) });
 }
 
 /** The places still live at `now`. */
@@ -87,8 +117,10 @@ function live(rooms: Record<string, number>, now: number): Record<string, number
   return kept;
 }
 
-function earliest(rooms: Record<string, number>): number {
-  return Math.min(...Object.values(rooms));
+/** When the record next changes by itself: the earliest place's end, or with no room the day's. */
+function nextChange(at: AddressNow): number {
+  const ends = Object.values(at.rooms);
+  return ends.length > 0 ? Math.min(...ends) : (at.day + 1) * DAY_MS;
 }
 
 export class AddressCore {
@@ -97,57 +129,77 @@ export class AddressCore {
     private readonly now: () => number,
     private readonly ttlMs: number,
     private readonly cap: number,
+    private readonly perDay: number,
   ) {}
 
-  /** Takes a place for `ticket`: false at the cap, writing nothing then. */
+  /** Takes a place for `ticket`, whose open counts in the day's use: false at the cap or past the day's use, writing nothing then. */
   async claim(ticket: string): Promise<boolean> {
     const now = this.now();
-    const rooms = live(await this.rooms(), now);
-    if (Object.keys(rooms).length >= this.cap) return false;
-    rooms[ticket] = now + this.ttlMs;
-    await this.storage.put<AddressRecord>(RECORD, { rooms });
-    await this.storage.setAlarm(earliest(rooms));
+    const { rooms, day, units } = await this.read(now);
+    if (Object.keys(rooms).length >= this.cap || units >= this.perDay) return false;
+    const next: AddressNow = { rooms: { ...rooms, [ticket]: now + this.ttlMs }, day, units: units + USE_OPEN };
+    await this.storage.put<AddressRecord>(RECORD, next);
+    await this.storage.setAlarm(nextChange(next));
     return true;
   }
 
-  /** Gives `ticket`'s place back; an unknown ticket (released already, or swept) changes nothing. */
-  async release(ticket: string): Promise<void> {
-    const rooms = await this.rooms();
-    if (rooms[ticket] === undefined) return;
+  /** Adds a live room's `units` to the day: false once the day's use is reached. */
+  async spend(units: number): Promise<boolean> {
+    const at = await this.read(this.now());
+    const next: AddressNow = { ...at, units: at.units + units };
+    await this.storage.put<AddressRecord>(RECORD, next);
+    // With a live room its alarm is set already, at or before the earliest place.
+    if (Object.keys(next.rooms).length === 0) await this.storage.setAlarm(nextChange(next));
+    return next.units < this.perDay;
+  }
+
+  /** Gives `ticket`'s place back and adds its last `units`; an unknown ticket (released already, or swept) with none changes nothing. */
+  async release(ticket: string, units: number): Promise<void> {
+    const at = await this.read(this.now());
+    if (at.rooms[ticket] === undefined && units === 0) return;
+    const rooms = { ...at.rooms };
     delete rooms[ticket];
-    if (Object.keys(rooms).length === 0) return this.clear();
-    // The alarm stays: it is at or before the earliest place left.
-    await this.storage.put<AddressRecord>(RECORD, { rooms });
+    await this.keep({ ...at, rooms, units: at.units + units }, Object.keys(rooms).length === 0);
   }
 
-  /** The one alarm: drops the places past their end, then waits for the earliest left. */
+  /** The one alarm: drops the places past their end and a day that is over, then waits for what ends next. */
   async alarm(): Promise<void> {
-    const rooms = live(await this.rooms(), this.now());
-    if (Object.keys(rooms).length === 0) return this.clear();
-    await this.storage.put<AddressRecord>(RECORD, { rooms });
-    await this.storage.setAlarm(earliest(rooms));
+    await this.keep(await this.read(this.now()), true);
   }
 
-  private async rooms(): Promise<Record<string, number>> {
-    return (await this.storage.get<AddressRecord>(RECORD))?.rooms ?? {};
+  /** The record as it counts at `now`: a place past its end, or the use of a day before, counts no more. */
+  private async read(now: number): Promise<AddressNow> {
+    const record = await this.storage.get<AddressRecord>(RECORD);
+    const day = Math.floor(now / DAY_MS);
+    return { rooms: live(record?.rooms ?? {}, now), day, units: record?.day === day ? (record.units ?? 0) : 0 };
   }
 
-  /** No live room: nothing stored, no alarm. */
-  private async clear(): Promise<void> {
-    await this.storage.deleteAlarm();
-    await this.storage.deleteAll();
+  /** Stores `at`, its alarm moved when asked; with no live room and no use today, nothing is stored and no alarm set. */
+  private async keep(at: AddressNow, moveAlarm: boolean): Promise<void> {
+    if (Object.keys(at.rooms).length === 0 && at.units === 0) {
+      await this.storage.deleteAlarm();
+      await this.storage.deleteAll();
+      return;
+    }
+    await this.storage.put<AddressRecord>(RECORD, at);
+    if (moveAlarm) await this.storage.setAlarm(nextChange(at));
   }
 }
 
-/** The address object's requests: a claim (200 or 409) and a release (204). */
+/** The address object's requests: a claim (200 or 409), a room's use (204 or 409) and a release (204). */
 export async function addressFetch(core: AddressCore, request: Request): Promise<Response> {
   const path = new URL(request.url).pathname;
-  if (request.method !== 'POST' || (path !== CLAIM_PATH && path !== RELEASE_PATH)) return new Response(null, { status: 404 });
-  const ticket = readTicket(await request.json().catch(() => null));
-  if (ticket === null) return new Response(null, { status: 400 });
-  if (path === RELEASE_PATH) {
-    await core.release(ticket);
-    return new Response(null, { status: 204 });
+  if (request.method !== 'POST' || (path !== CLAIM_PATH && path !== SPEND_PATH && path !== RELEASE_PATH)) return new Response(null, { status: 404 });
+  const body: unknown = await request.json().catch(() => null);
+  const units = readUnits(body);
+  if (path === SPEND_PATH) {
+    if (units === null) return new Response(null, { status: 400 });
+    return new Response(null, { status: (await core.spend(units)) ? 204 : 409 });
   }
-  return new Response(null, { status: (await core.claim(ticket)) ? 200 : 409 });
+  const ticket = readTicket(body);
+  if (ticket === null) return new Response(null, { status: 400 });
+  if (path === CLAIM_PATH) return new Response(null, { status: (await core.claim(ticket)) ? 200 : 409 });
+  if (units === null) return new Response(null, { status: 400 });
+  await core.release(ticket, units);
+  return new Response(null, { status: 204 });
 }
