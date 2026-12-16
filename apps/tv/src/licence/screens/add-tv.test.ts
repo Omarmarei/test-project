@@ -603,7 +603,7 @@ describe('"Add a TV" as drawn', () => {
     const line = (cover: AddTvCover | null, i18n = en) => textOf(byTestId(AddTvScreenView({ i18n, phase: 'added', text: '', problem: null, notice: null, received: false, trouble: false, cover, field: idle, button: () => idle, edit: editing, onValue: () => undefined }), 'licence-add-tv-state'));
     expect(line('home')).toBe('Your Home licence covers it.');
     expect(line('one')).toBe('A One licence on your Lablo code covers it.');
-    expect(line('upgrade')).toBe('Your One licence still covers one TV. Upgrade to Home to watch on the new TV too.');
+    expect(line('upgrade')).toBe('Your One licence still covers one TV. Upgrade to Home to cover the new TV too.');
     expect(line(null)).toBe('The new TV is on your Lablo code now.');
     // Only "TV added" says it.
     expect(textOf(byTestId(draw({ phase: 'waiting', cover: 'home' }), 'licence-add-tv-state'))).toBe('Waiting for the new TV…');

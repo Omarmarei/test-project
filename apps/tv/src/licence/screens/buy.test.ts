@@ -841,7 +841,7 @@ describe('the Buy screen as drawn', () => {
     expect(byTestId(tree, 'licence-buy-elsewhere')).toHaveLength(0);
     const offers = byTestId(tree, 'licence-buy-offer-0').concat(byTestId(tree, 'licence-buy-offer-1'));
     expect(offers.map((o) => propsOf(o)['name'])).toEqual(['Home licence', 'One licence']);
-    expect(offers.map((o) => propsOf(o)['placeholder'])).toEqual(['All your TVs, up to 5.', 'This TV.']);
+    expect(offers.map((o) => propsOf(o)['placeholder'])).toEqual(['All your TVs, up to 5.', 'This TV. You can move it to another later.']);
     expect(pricesOf(tree).map((b) => b['label'])).toEqual(['AED 183.49', 'AED 73.49']);
     // The view draws the shelf in its own order (buy.ts puts Home first).
     const asListed = draw({ shelf: SHELF });
@@ -977,7 +977,7 @@ describe('the page’s thanks and its Buy button', () => {
     const tree = LicencePageView({ i18n: en, view: blocked, check: 'idle', clock: T0, button: () => idle, household: true, buy: true });
     expect(buttonsOf(tree).map(([id]) => id)).toEqual(['licence-check', 'licence-close']);
     expect(textOf(byTestId(tree, 'licence-line'))).toBe(en.t('licence.blocked'));
-    expect(textOf(byTestId(tree, 'licence-tv-id'))).toBe("This TV's ID: 7KQ-2MD-X9F");
+    expect(textOf(byTestId(tree, 'licence-tv-id'))).toBe("This TV's number: 7KQ-2MD-X9F");
     expect(byTestId(tree, 'licence-household-line')).toHaveLength(0);
     // Seated in a household: its code's buttons and line stay.
     const seated = LicencePageView({ i18n: en, view: { ...blocked, seats: 2, household: true }, check: 'idle', clock: T0, button: () => idle, household: true, buy: true });
@@ -1865,7 +1865,7 @@ describe('the upgrade (decision 20, RELAY step 90c2)', () => {
     const offers = [0, 1].map((i) => propsOf(byTestId(tree, 'licence-buy-offer-' + i)[0]));
     expect(offers.map((o) => [o['name'], o['placeholder']])).toEqual([
       ['Upgrade to Home', 'Your One licence (1 TV) becomes a Home licence (up to 5 TVs).'],
-      ['One licence', 'This TV.'],
+      ['One licence', 'This TV. You can move it to another later.'],
     ]);
     expect(pricesOf(tree).map((b) => b['label'])).toEqual(['AED 44.07', 'AED 73.49']);
     expect(textOf(byTestId(tree, 'licence-buy-notice'))).toBe("Your Lablo code has changed: it can't be upgraded to Home now.");

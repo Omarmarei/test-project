@@ -1,4 +1,4 @@
-# ADR-013: Logins on the TV are not encrypted at rest; everything that leaves the TV is
+# ADR-013: Logins on the TV are not encrypted at rest; what goes to our servers is
 
 - **Status:** Accepted. Omar chose this on 2026-11-19 (relay leg 115, RELAY step 32e, option A), over sealing every copy (B) and sealing the profile only (C).
 - **Date:** 2026-11-19 (relay step 32e)
@@ -16,13 +16,13 @@
 
 ## Decision
 - **Logins on the TV are stored unencrypted in the app's IndexedDB:** the profile, the recent channels and the catalog's stream URLs. There is no seal under `localKey`, and no profile version 10 for one.
-- **Everything that leaves the TV stays encrypted, and the logins never reach our servers in plain text:**
+- **What goes to our servers is encrypted, and the logins never reach them in plain text.** A login goes to its own provider as the provider's address allows, so without encryption over `http://`. To our servers:
   - the phone pairing is end to end (ADR-006 A; step 31e's "no plaintext" test);
   - the backup is sealed on the TV under `encKey` (ADR-006 B; step 32d1's "no plaintext" test), and "Include logins and links" off leaves the logins out of it (step 32d4);
   - ADR-005: our servers never touch provider URLs.
 - **They are never logged and never sent as telemetry.** CLAUDE.md's telemetry rule and step 33's URL and credential scrubber cover this.
 - **`localKey` stays in `backupKeys`, derived and unused.** The shared vectors and the old engines' checks pin it, and removing it would change them for nothing.
-- **How it is described:** never "encrypted on the TV". Say instead "encrypted end to end whenever they leave the TV; our servers never see them". The privacy policy and the store listing (written with counsel) say the same.
+- **How it is described:** never "encrypted on the TV". Say instead "what goes to our servers is encrypted, and our servers cannot read it; a login goes to its provider as the provider's address allows". The privacy policy and the store listing (written with counsel) say the same.
 
 ## Options not taken
 - **(B) Seal every copy:** the profile's logins and links, the recent channels' URLs, `epgUrls`, and every stored stream URL (Xtream items stored without the account and built at play time, M3U URLs sealed in their chunks), under a `localKey` from a master wrapped by the device ID. It would take 4 to 6 relay legs (the catalog's ingest version and every reader: the query worker, the player, catch-up, the EPG, the recents, the backup, the old-engine proofs), plus a device-ID read and a decrypt before the first play at every start; main.js has 25 KB left on Tizen. It would protect a copied database only on a TV that allowed the device ID, and only against someone who doesn't also have the TV.

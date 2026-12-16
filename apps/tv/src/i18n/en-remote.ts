@@ -14,7 +14,7 @@ export const EN_REMOTE = {
   'remote.what': 'Your phone becomes a remote and keyboard for this TV.',
   'remote.joining': 'Your phone is connecting…',
   'remote.reconnecting': "Can't reach the phone remote's service. Still trying…",
-  'remote.private': 'Only your phone and this TV can read what they send each other.',
+  'remote.private': 'What your phone and this TV send each other is encrypted between the two.',
   'remote.connected': 'Phone connected',
   'remote.connectedBody': 'Your phone stays connected after you close this screen.',
   'remote.away': "Your phone isn't connected right now. It comes back by itself.",
@@ -30,7 +30,7 @@ export const EN_REMOTE = {
   'remote.refuse': "Don't allow",
   // A taken phone asks to be kept as a helper (RELAY step 79a2): the alert's title and message; its buttons are "Allow" and "Don't allow".
   'remote.trustTitle': 'Keep {name} as a helper?',
-  'remote.trustBody': 'A helper can change your favourites, groups, channels and some settings from anywhere while Lablo is open, never parental control. Allow it only if the phone shows {sas}.',
+  'remote.trustBody': 'A helper can add a source and change your favourites, groups, channels and some settings from anywhere while Lablo is open, never parental control. Allow it only if the phone shows {sas}.',
   // The mark over every screen while a helper is connected (RELAY step 79b3b): a line per helper, so no plural forms.
   'remote.helperConnected': '{name} is connected',
   'remote.typeHere': 'Type on your phone',

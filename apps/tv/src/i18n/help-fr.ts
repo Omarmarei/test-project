@@ -77,7 +77,7 @@ export function frenchHelp(n: HelpNames): HelpTopicTexts {
       blocks: [
         p(`Ouvrez «${NB}${n.remote}${NB}» dans les Paramètres, ou appuyez sur Jaune dans la liste des chaînes. Balayez le code à l’écran avec l’appareil photo de votre téléphone.`),
         p('Votre téléphone devient alors une télécommande, et un clavier quand la télé demande du texte.'),
-        p('Un téléphone peut aussi demander à rester pour vous aider, depuis la même page. Si vous l’autorisez sur la télé, il peut modifier les favoris, les groupes, les chaînes et certains paramètres de n’importe où pendant que Lablo est ouvert, mais jamais le contrôle parental.'),
+        p('Un téléphone peut aussi demander à rester pour vous aider, depuis la même page. Si vous l’autorisez sur la télé, il peut ajouter une source et modifier les favoris, les groupes, les chaînes et certains paramètres de n’importe où pendant que Lablo est ouvert, mais jamais le contrôle parental.'),
         p(`«${NB}${n.phones}${NB}», dans les Paramètres, montre ces téléphones. Appuyez sur OK sur l’un d’eux pour le retirer.`),
       ],
     },
@@ -104,10 +104,10 @@ export function frenchHelp(n: HelpNames): HelpTopicTexts {
       title: 'Votre licence',
       hint: 'L’essai gratuit, One ou Home, et vos autres télés',
       blocks: [
-        p('L’essai gratuit donne accès à tout Lablo, et les jours restants s’affichent à l’écran. À la fin, Lablo se verrouille jusqu’à l’achat d’une licence. Vos sources, favoris et paramètres restent sur la télé.'),
+        p('L’essai gratuit donne accès à tout Lablo, et les jours restants s’affichent à l’écran. À la fin, Lablo se verrouille jusqu’à ce que la télé ait une licence. Vos sources, favoris et paramètres restent sur la télé.'),
         p('Une Licence One couvre une télé. Une Licence Home couvre toutes vos télés, jusqu’à 5. Vous payez une seule fois, et aucune des deux n’a de date de fin.'),
         p(`Pour ajouter une télé à une Licence Home, choisissez «${NB}J’ai déjà une licence${NB}» sur la nouvelle télé. Ensuite, sur une télé qui a la licence, ouvrez «${NB}${n.licence}${NB}» dans les Paramètres, choisissez «${NB}Ajouter une télé${NB}» et entrez le code de liaison qu’affiche la nouvelle télé.`),
-        p('Pour déplacer une licence vers une autre télé, retirez d’abord l’ancienne dans « Vos télés », sur la même page.'),
+        p('Pour déplacer une licence vers une autre télé, retirez d’abord l’ancienne dans « Vos télés », sur la même page. Une Licence One passe alors à la télé sans licence qui est sur votre code Lablo depuis le plus longtemps.'),
         p('Pour un remboursement, écrivez au soutien : l’adresse est dans « Joindre le soutien », dans l’Aide.'),
       ],
     },
@@ -136,7 +136,7 @@ export function frenchHelp(n: HelpNames): HelpTopicTexts {
       blocks: [
         p('Dites-nous ce qui se passe, sur quelle chaîne, et ce qu’affiche l’écran.'),
         { kind: 'mail', text: 'Écrivez-nous à' },
-        p(`Choisissez d’abord «${NB}${n.report}${NB}». Ce bouton envoie le modèle de votre télé, l’état de l’application et les erreurs récentes, jamais vos liens ni vos identifiants, et affiche un code de soutien. Donnez-nous ce code avec votre question.`),
+        p(`Choisissez d’abord «${NB}${n.report}${NB}». Ce bouton envoie le modèle et les réglages de votre télé, l’état de l’application, les lectures et les erreurs récentes, jamais vos liens ni vos identifiants, et affiche un code de soutien. Donnez-nous ce code avec votre question.`),
         { kind: 'code', text: 'Votre code de soutien', none: 'Aucun code pour l’instant.' },
       ],
     },

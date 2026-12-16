@@ -365,8 +365,8 @@ describe('the lock card’s words', () => {
     expect(lockLine(en, 'blocked')).toBe(ENGLISH['licence.blocked']);
     expect(lockLine(ar, 'blocked')).toBe(AR['licence.blocked']);
     expect(ENGLISH['lock.blockedTitle']).toBe('This TV is blocked');
-    expect(ENGLISH['licence.blocked']).toBe("Lablo has blocked this TV. If you think this is a mistake, send a report to support from Settings and include this TV's ID.");
-    expect(tvIdLine(en, '7KQ-2MD-X9F')).toBe("This TV's ID: 7KQ-2MD-X9F");
+    expect(ENGLISH['licence.blocked']).toBe("Lablo has blocked this TV. If you think this is a mistake, write to support with this TV's number: the address is in Help, in Settings.");
+    expect(tvIdLine(en, '7KQ-2MD-X9F')).toBe("This TV's number: 7KQ-2MD-X9F");
     expect(tvIdLine(en, undefined)).toBeNull();
     // The app isolates the ID: Arabic draws it left to right inside the sentence.
     const isolated = appI18n('ar-SA');
@@ -481,7 +481,7 @@ describe('the lock card as drawn', () => {
     expect(propsOf(byTestId(v, 'licence-lock')[0])['data-reason']).toBe('blocked');
     expect(textOf(byTestId(v, 'licence-lock-title'))).toBe('This TV is blocked');
     expect(textOf(byTestId(v, 'licence-lock-line'))).toBe(ENGLISH['licence.blocked']);
-    expect(textOf(byTestId(v, 'licence-lock-tv-id'))).toBe("This TV's ID: 7KQ-2MD-X9F");
+    expect(textOf(byTestId(v, 'licence-lock-tv-id'))).toBe("This TV's number: 7KQ-2MD-X9F");
     expect(byTestId(v, 'licence-lock-elsewhere')).toHaveLength(0);
     expect(byTestId(v, 'lock-buy')).toHaveLength(0);
     expect(byTestId(v, 'lock-have')).toHaveLength(0);

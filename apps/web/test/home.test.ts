@@ -172,7 +172,7 @@ describe('the landing page', () => {
       what: { heading: 'What Lablo is', text: legalDoc('en', 'terms').sections[0]!.paragraphs[0] },
       privacy: legalDoc('en', 'privacy').sections[0]!.paragraphs[0],
     });
-    expect(homeQuotes('en').privacy).toContain('stay on your TV');
+    expect(homeQuotes('en').privacy).toContain('are kept on your TV');
     expect(homeQuotes('ar').what.heading).toBe(legalDoc('ar', 'terms').sections[0]!.heading);
   });
 });

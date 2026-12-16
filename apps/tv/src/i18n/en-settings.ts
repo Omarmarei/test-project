@@ -64,7 +64,7 @@ export const EN_SETTINGS = {
 
   // Settings' backup page (RELAY step 32d2b).
   'backup.title': 'Backup',
-  'backup.intro': 'An encrypted copy of your sources, favourites and settings, to bring back after a reset.',
+  'backup.intro': 'An encrypted copy of your sources, favourites, history, settings and Lablo code, to bring back after a reset.',
   'backup.switch': 'Backup',
   'backup.sentAt': 'Last backed up {day}, {time}',
   'backup.notSent': 'Not backed up yet',
@@ -188,7 +188,7 @@ export const EN_SETTINGS = {
   'settings.guidesHint': 'Where the programmes in your channel list come from',
   'settings.sources': 'Sources',
   'settings.sourcesHint': 'Your playlists and logins, and when they were updated',
-  'settings.backupHint': 'An encrypted copy of your sources and settings, and its code',
+  'settings.backupHint': 'An encrypted copy of your data in Lablo, and its code',
   // The usage reports' switch (step 33b3): switched in place by OK; its value and the line under it.
   'settings.telemetry': 'Usage and crash reports',
   'settings.telemetryOn': 'On',
@@ -198,8 +198,8 @@ export const EN_SETTINGS = {
   'settings.telemetryFailed': "Couldn't change it. Try again.",
   // The diagnostics report (step 33d2): OK sends it; the line under it, then the support code beside its name.
   'settings.report': 'Send a report to support',
-  'settings.tvId': 'TV ID',
-  'settings.reportHint': "Your TV's model, the app's state and recent errors, never your links or logins",
+  'settings.tvId': 'TV number',
+  'settings.reportHint': "Your TV's model and settings, the app's state, recent plays and errors, never your links or logins",
   'settings.reportSending': 'Sending…',
   'settings.reportSent': 'Your support code: give it to support with your question',
   'settings.reportFailed': "Couldn't send it. Check your internet connection and try again.",
@@ -236,7 +236,7 @@ export const EN_SETTINGS = {
   'settings.viewersHint': 'Switch to another profile. Lablo starts again.',
   'settings.viewerListHint': 'Family members, and a kids profile',
   'helpers.intro': 'These phones can help with Lablo from anywhere while it is open. Press OK on one to remove it.',
-  'helpers.none': "No helpers yet. A relative's phone can change favourites and some settings for you from their home. Connect it with Phone remote, then ask to help from its page.",
+  'helpers.none': "No helpers yet. A relative's phone can add a source and change favourites and some settings for you from their home. Connect it with Phone remote, then ask to help from its page.",
   'helpers.openRemote': 'Open Phone remote',
   'helpers.added': 'Added {date}',
   // A phone connected as a helper now (RELAY step 79b3b): before the day on its row's line.
@@ -572,9 +572,9 @@ export const EN_SETTINGS = {
   'pinCheck.noneTitle': 'No login to check',
   'pinCheck.noneMessage': "None of your sources has a login Lablo can check. A file sent from your phone has none, and a source brought back without its login needs it again in Settings, under Sources.",
   // The same at "Who's watching?" (RELAY step 96u3), where Settings is out of reach.
-  'pinCheck.noneStart': "No source on this TV has a login Lablo can check. Try an adult profile first: it may open without the PIN. If it doesn't, remove Lablo from this TV and install it again.",
+  'pinCheck.noneStart': "No source on this TV has a login Lablo can check. Try an adult profile first: it may open without the PIN. If it doesn't, remove Lablo from this TV and install it again: what Lablo keeps on this TV is then deleted.",
   'pinCheck.fileTitle': 'Send your file again',
-  'pinCheck.fileMessage': "Your sources came as a file from your phone, so there's no login to type. So that only an adult can set a PIN, send the same file from your phone again. Lablo compares it with the one on this TV, and doesn't keep it or send it anywhere.",
+  'pinCheck.fileMessage': "Your sources came as a file from your phone, so there's no login to type. So that only an adult can set a PIN, send the same file from your phone again. Lablo compares it with the one on this TV. It comes encrypted through our server, which deletes it after about a day.",
   'pinCheck.fileSend': 'Send the file from your phone',
 } as const;
 

@@ -351,7 +351,7 @@ describe('the page’s zone follows the buttons', () => {
 
 describe('the household’s words and the code screen as drawn', () => {
   it('says what the code is for with no seat, that it isn’t kept here with a seat and none, and how making went', () => {
-    expect(householdLine(en, view(), 'idle')).toEqual({ text: 'A Lablo code links your TVs: a Home licence covers them and they share favourites. No account needed.', tone: null });
+    expect(householdLine(en, view(), 'idle')).toEqual({ text: 'A Lablo code links your TVs: a Home licence covers them, and they can share sources, favourites and settings. No account needed.', tone: null });
     expect(householdLine(en, view({ seats: 2 }), 'idle')).toEqual({ text: "This TV's Lablo code isn't kept on it. You'll find it on your other TVs, in Settings › Licence.", tone: null });
     expect(householdLine(en, view({ seats: 2, household: true }), 'idle')).toBeNull();
     expect(householdLine(en, null, 'idle')).toBeNull();
@@ -386,7 +386,7 @@ describe('the household’s words and the code screen as drawn', () => {
     ]);
     const add = LicencePageView({ i18n: en, view: view({ household: true }), check: 'idle', clock: T0, button: () => idle, household: true, making: 'idle' });
     expect(buttonsOf(add).map((b) => b[1])).toEqual(['Add this TV', 'I already have a licence', 'Check now', 'Close']);
-    expect(textOf(byTestId(tree, 'licence-household-line'))).toBe('A Lablo code links your TVs: a Home licence covers them and they share favourites. No account needed.');
+    expect(textOf(byTestId(tree, 'licence-household-line'))).toBe('A Lablo code links your TVs: a Home licence covers them, and they can share sources, favourites and settings. No account needed.');
     const making = LicencePageView({ i18n: en, view: view(), check: 'idle', clock: T0, button: () => idle, household: true, making: 'failed' });
     expect(propsOf(byTestId(making, 'licence-household-line')[0])['data-tone']).toBe('warn');
     expect(propsOf(byTestId(making, 'licence-household-line')[0])['role']).toBe('status');

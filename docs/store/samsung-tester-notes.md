@@ -4,7 +4,7 @@ Paste into the store's test-information field at submission. The values in angle
 
 ---
 
-**About this app.** Lablo is a player for the user's own IPTV playlist. It ships with no content. To test it you add a playlist; a permanent test account is provided below. The test content is ffmpeg test patterns and the Blender open movies (Big Buck Bunny, Sintel, Tears of Steel, Cosmos Laundromat), credited in the app's About page.
+**About this app.** Lablo is a player for the user's own IPTV playlist. It ships with no content. To test it you add a playlist; a permanent test account is provided below. The test content is ffmpeg test patterns and the Blender open movies (Big Buck Bunny, Sintel, Tears of Steel, Cosmos Laundromat), credited by the test server at `/attribution`.
 
 **Test account (Xtream login)**
 - Server: `<test server address>`

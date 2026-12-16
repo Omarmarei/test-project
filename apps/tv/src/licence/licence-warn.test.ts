@@ -73,7 +73,7 @@ describe('trialWarnWords (RELAY step 96h2)', () => {
     const en = appI18n('en-US', { isolate: false });
     expect(trialWarnWords(en, 6)).toEqual({
       title: 'Your free trial ends in 6 days',
-      message: 'When it ends, Lablo locks until you buy. Your sources and favourites stay.',
+      message: 'When it ends, Lablo locks until this TV has a licence. Your sources and favourites stay.',
       labels: ['Buy', 'Later'],
     });
     expect(trialWarnWords(en, 1).title).toBe('Your free trial ends within a day');

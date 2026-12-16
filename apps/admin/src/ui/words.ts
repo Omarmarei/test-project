@@ -284,7 +284,7 @@ export const WORDS = {
     phoneFile: 'A file sent from the phone: deleted with its pairing (above), and after 24 hours by the blob store’s own rule, which the panel can’t read.',
     lostLinks: (hours: number, live: number, dead: number): string =>
       `“Lost your code?” links work once, for ${hours} hours, checked when used. Working now: ${live}. Dead ones whose hash is kept until the next link or a reissue (they never work): ${dead}.`,
-    relay: 'The phone remote’s sessions: in the relay’s memory only, never stored.',
+    relay: 'The phone remote’s sessions: nothing sent is stored. The relay keeps, for each live room, when it ends and hashes of its keys, and for each address, as a keyed hash, its rooms and the day’s use.',
     paymentStarts: (rows: number, oldest: string): string =>
       `Payment starts (one a household: the price signed into its latest QR order or LG form, and its country): ${rows}${rows === 0 ? '' : `, the oldest ${oldest} old`}. Kept with the licence record, and erased with it.`,
   },
@@ -357,7 +357,7 @@ export const WORDS = {
   },
   desk: {
     heading: 'Find',
-    help: 'An order id, a support code, a voucher or website code, an email address, a TV ID, a household’s or TV’s hash, a store invoice or Paymentwall reference, or a Lablo code. A Lablo code is worked out here in the browser: only its household’s id is sent.',
+    help: 'An order id, a support code, a voucher or website code, an email address, a TV number, a household’s or TV’s hash, a store invoice or Paymentwall reference, or a Lablo code. A Lablo code is worked out here in the browser: only its household’s id is sent.',
     label: 'Search for',
     search: 'Search',
     deriving: 'Working out the household from the Lablo code…',
@@ -393,7 +393,7 @@ export const WORDS = {
     made: (at: string): string => `Made ${at}.`,
     tvsHeading: 'TVs',
     noTvs: 'No TVs.',
-    tvColumns: ['TV ID', 'Platform', 'Added', 'Last seen', 'First seen', 'Locked from', 'Lock country', 'No trial', 'Covered by', 'Blocked', 'Last check', 'App version', 'Country'],
+    tvColumns: ['TV number', 'Platform', 'Added', 'Last seen', 'First seen', 'Locked from', 'Lock country', 'No trial', 'Covered by', 'Blocked', 'Last check', 'App version', 'Country'],
     frozen: (at: string): string => `Frozen ${at}: every TV in it answers “blocked”, and no TV can join it.`,
     notFrozen: 'Not frozen.',
     freezeHeading: 'Freeze',
@@ -405,7 +405,7 @@ export const WORDS = {
     licenceColumns: ['Number', 'Kind', 'Store', 'Owner', 'Made', 'Until', 'Refunded', 'Paid with a code', 'Covers now', 'Price paid', 'Country'],
     // Step 94e4: what the columns hold, so a missing price isn't read as a free licence.
     paidNote:
-      'Price paid: what the store reported. Samsung’s is its list price before any promotion. An LG purchase shows only its US dollars until Paymentwall sends the currency; a code’s licence shows none (its order has it). Country: where the request that set the price came from.',
+      'Price paid: what the store reported. Samsung’s is its list price before any promotion. An LG purchase shows only its US dollars until Paymentwall sends the currency; a code’s licence shows none (its order has it). Country: the store’s for Samsung; otherwise where the request that set the price came from.',
     paid: (amount: string | null, currency: string | null, usd: string | null): string | null => {
       const parts = [amount === null || currency === null ? null : `${amount} ${currency}`, usd === null ? null : `US$${usd}`].filter((part) => part !== null);
       return parts.length === 0 ? null : parts.join(' · ');
@@ -457,7 +457,7 @@ export const WORDS = {
     heading: 'TV',
     inHousehold: 'This TV has a seat in a household:',
     noHousehold: 'This TV has no household.',
-    facts: ['TV ID', 'Platform', 'First seen', 'Locked from', 'Lock country', 'No trial', 'Covered by'],
+    facts: ['TV number', 'Platform', 'First seen', 'Locked from', 'Lock country', 'No trial', 'Covered by'],
     checksHeading: 'Its checks',
     checks: ['Blocked', 'Last check', 'App version', 'Country', 'Store country', 'VPN address seen'],
     householdFrozen: (at: string): string => `Its household was frozen ${at}: it answers “blocked” until the household is unfrozen.`,
@@ -536,7 +536,7 @@ export const WORDS = {
     trialShown: (days: number): string => `The trial is ${days === 1 ? '1 day' : `${days} days`}. It is set with the site’s licence terms, not here (a release with another trial would be skipped).`,
     graceShown: (days: number): string => `A TV may go ${days === 1 ? '1 day' : `${days} days`} without a licence check before it locks.`,
     lockHeading: 'The lock',
-    lockHelp: 'The first rule that matches a TV decides: on from a day, or off. A TV no rule matches has the lock off.',
+    lockHelp: 'The first rule that matches a TV decides: on from a day, or off. A TV no rule matches has the lock off, but it still locks after the trial’s days without reaching our server.',
     lockColumns: ['Rule', 'Lock', 'Which TVs', 'About', ''],
     lockOn: (from: string): string => `On from ${from}`,
     off: 'Off',

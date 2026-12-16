@@ -40,7 +40,7 @@ describe('the website’s offers in the TV’s words (step 90b4)', () => {
 
   it('keeps the One’s line the website’s own: a code covers the TV it is typed on, not "this TV"', () => {
     for (const lang of ['en', 'ar', 'fr', 'es'] as const) expect(t(lang, 'buy.oneLine'), lang).not.toBe(TV[lang]['licence.buyOneLine']);
-    expect(t('en', 'buy.oneLine')).toBe('One TV: the one you type the code on.');
-    expect(t('en', 'buy.tvOneLine')).toBe('This TV: the one that showed this QR code.');
+    expect(t('en', 'buy.oneLine')).toBe('One TV: the one you type the code on. You can move it to another later.');
+    expect(t('en', 'buy.tvOneLine')).toBe('This TV: the one that showed this QR code. You can move it to another later.');
   });
 });

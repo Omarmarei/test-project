@@ -175,7 +175,7 @@ export const EN = {
   'pair.waiting': 'Waiting for your phone…',
   'pair.trouble': "Can't reach Lablo's server. Still trying…",
   'pair.unreadable': "What your phone sent couldn't be read. Send it again with this new code.",
-  'pair.private': 'Your details are encrypted on your phone. Only this TV can read them.',
+  'pair.private': 'Your details are encrypted on your phone, for this TV only.',
   'pair.opening': 'Getting a code…',
   'pair.unavailable': "Couldn't get a code. Check your internet connection and try again.",
   'pair.rate': 'Too many codes were asked for. Try again in a few minutes.',
@@ -425,7 +425,7 @@ export const EN = {
   'licence.chipPass': '1-year pass: {n, plural, one {# day} other {# days}}',
   // The card before the trial ends (RELAY step 96h2, ux-pass T2): at 7, 3 and 1 day(s) left, on the alert host.
   'trialWarn.title': '{n, plural, one {Your free trial ends within a day} other {Your free trial ends in # days}}',
-  'trialWarn.body': 'When it ends, Lablo locks until you buy. Your sources and favourites stay.',
+  'trialWarn.body': 'When it ends, Lablo locks until this TV has a licence. Your sources and favourites stay.',
   'trialWarn.buy': 'Buy',
   'trialWarn.later': 'Later',
   'guides.title': 'Guide sources',

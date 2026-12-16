@@ -1,6 +1,6 @@
 # Lablo IPTV: project rules for Claude sessions
 
-Lablo IPTV is a content-free IPTV player (M3U and Xtream only) for Samsung Tizen and LG webOS TVs. v1 is free, launches in the GCC and North America, and ships Arabic (RTL) and English from day one.
+Lablo IPTV is a content-free IPTV player (M3U and Xtream only) for Samsung Tizen and LG webOS TVs. It is a paid app (a 42-day trial, then One or Home, paid once; only the first version was free), launches in the GCC and North America, and ships in Arabic (RTL), English, French and Spanish.
 
 - **Plan:** [docs/PLAN.md](docs/PLAN.md) (wins on any conflict). **Design:** [docs/architecture.md](docs/architecture.md). **Decisions:** [docs/adr/](docs/adr/). **Session checklist:** [RELAY.md](RELAY.md).
 - **Private docs:** the research (`research/`), Omar's checklist (`omar-checklist.md`) and the store payment tickets (`store/payments-questions.md`) are in the private repo `Omarmarei/Lablo-docs`, cloned at `D:/Claude Code PlayGround/Lablo-docs`. Edit and push them there (no CI); never copy them back here ([docs/runbooks/repo-guards.md](docs/runbooks/repo-guards.md)).
@@ -106,7 +106,7 @@ Deliberate change from architecture.md §1.1: `player` does **not** import `plat
 
 ## Legal guardrails (non-negotiable; see ADR-005 and ADR-007)
 
-- **Our servers never fetch provider URLs and never relay, proxy or transcode streams.** The backend handles only ciphertext, signed config, telemetry and diagnostics. No image proxy, no server-side EPG processing of user sources.
+- **Our servers never fetch provider URLs and never relay, proxy or transcode streams.** The backend handles only ciphertext, signed config, telemetry, diagnostics, licences and orders, and the email addresses and notices people choose to send. No image proxy, no server-side EPG processing of user sources.
 - **No bundled, default or suggested playlists**, no provider affiliations, no reseller panels. Store screenshots use only our own legal demo content.
 - **Stalker/MAG portals are dropped permanently.** Don't add them, don't stub them.
 - **No residential-proxy, bandwidth-monetization or similar SDKs**, ever.
