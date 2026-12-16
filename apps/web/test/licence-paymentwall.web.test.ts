@@ -338,8 +338,9 @@ describe('the price (REVENUE_PAYMENT, step 75a1)', () => {
     const { tv, home } = await seatedHome();
     await raw.query('DELETE FROM "PriceBook"');
     try {
-      for (const [n, country, currency, amount, usd] of [[1, '*', 'USD', '24.99', '24.99'], [2, 'EG', 'EGP', '499.00', '10.00']] as const)
-        await client.priceBook.create({ data: { id: `p98c2${String(n).padStart(28, '0')}`, product: 'home', channel: 'lg', country, currency, amount, usd, validFrom: new Date(T0 - 30 * DAY) } });
+      // Qatar's own price ended 13 days ago: LG's dashboard may still hold it.
+      for (const [n, country, currency, amount, usd, validTo] of [[1, '*', 'USD', '24.99', '24.99', null], [2, 'EG', 'EGP', '499.00', '10.00', null], [3, 'QA', 'USD', '9.00', '9.00', new Date(T0 - 13 * DAY)]] as const)
+        await client.priceBook.create({ data: { id: `p98c2${String(n).padStart(28, '0')}`, product: 'home', channel: 'lg', country, currency, amount, usd, validFrom: new Date(T0 - 30 * DAY), validTo } });
       resetPriceBook();
       let refs = 0;
       const pays = async (usd: string): Promise<number> => (await send(fields(home.householdId, 'home', `c${(refs += 1)}`, '0', { REVENUE_PAYMENT: usd }))).status;
@@ -350,11 +351,14 @@ describe('the price (REVENUE_PAYMENT, step 75a1)', () => {
       expect((await checkLicence(deps(), post('check', { ...body, ...APP }, { 'x-vercel-ip-country': 'EG' }))).status).toBe(200);
       expect([await pays('6.65'), await pays('6.66')]).toStrictEqual([400, 200]);
       expect((await client.licence.findFirstOrThrow({ orderBy: { id: 'desc' }, select: { country: true } })).country).toBe('EG');
+      // Its TV checked from Qatar since.
+      expect((await checkLicence(deps(), post('check', { ...body, ...APP }, { 'x-vercel-ip-country': 'QA' }))).status).toBe(200);
+      expect([await pays('5.99'), await pays('6.00')]).toStrictEqual([400, 200]);
       // The TV about to pay is in Saudi Arabia.
       expect((await startPayment(deps(), post('payment', { ...body, householdId: home.householdId, auth: home.auth }, { 'x-vercel-ip-country': 'SA' }))).status).toBe(204);
       expect([await pays('10.00'), await pays('16.66')]).toStrictEqual([400, 200]);
       // Each refusal is kept for the panel.
-      expect((await issueRows()).map((issue) => [issue.kind, issue.householdId])).toStrictEqual(Array(3).fill(['under_floor', home.householdId]));
+      expect((await issueRows()).map((issue) => [issue.kind, issue.householdId])).toStrictEqual(Array(4).fill(['under_floor', home.householdId]));
     } finally {
       await raw.query('DELETE FROM "PriceBook"');
       resetPriceBook();

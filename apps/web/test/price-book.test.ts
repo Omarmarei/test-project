@@ -261,6 +261,9 @@ describe('the least a payment may be in its country (step 98c2)', () => {
     expect(least([paid('lg', '*', 12, OLD, T0 - PRICE_LAG_MS + 1), paid('lg', '*', 24, T0 - PRICE_LAG_MS + 1)], 'SA')).toBe(12);
     expect(least([paid('lg', '*', 12, OLD - 1, T0 - PRICE_LAG_MS), paid('lg', '*', 24, T0 - PRICE_LAG_MS)], 'SA')).toBe(24);
     expect(least([paid('lg', '*', 24), paid('lg', '*', 12, T0 + DAY)], 'SA')).toBe(12);
+    // Egypt's own, cheaper: from the day it is written, with the default's beside it.
+    expect(least([paid('lg', '*', 24), paid('lg', 'EG', 10, OLD + 1)], 'EG')).toBe(10);
+    expect(least([paid('lg', '*', 24), paid('lg', 'EG', 10, T0 + DAY)], 'EG')).toBe(10);
     // Kuwait's own, dearer: alone once live for that long, and only while live.
     expect(least([paid('lg', '*', 24), paid('lg', 'KW', 40, OLD)], 'KW')).toBe(40);
     expect(least([paid('lg', '*', 24), paid('lg', 'KW', 40, OLD + 1)], 'KW')).toBe(24);
@@ -269,8 +272,10 @@ describe('the least a payment may be in its country (step 98c2)', () => {
   });
 
   it('makes the floor two-thirds of it, to the cent below, where that is above the product’s own floor', async () => {
-    const { fake, deps } = setup({ priced: [paid('lg', '*', 24.99), paid('lg', 'EG', 6), paid('web', 'EG', 30)] });
+    const { fake, deps } = setup({ priced: [paid('lg', '*', 24.99), paid('lg', 'EG', 6), paid('web', 'EG', 30), paid('web', 'KW', 45)] });
     expect(await paymentFloorUsd('home', 'SA', deps)).toBe(16.66);
+    // Dearer on the website only: LG still sells there at its default's price.
+    expect(await paymentFloorUsd('home', 'KW', deps)).toBe(16.66);
     expect(await paymentFloorUsd('home', null, deps)).toBe(16.66);
     // Egypt's two-thirds (US$4) are under the Home's own floor (US$5).
     expect(await paymentFloorUsd('home', 'EG', deps)).toBe(PAYMENTWALL_FLOOR_USD.home);
@@ -279,8 +284,8 @@ describe('the least a payment may be in its country (step 98c2)', () => {
     resetPriceBook();
     fake.floors = [{ product: 'home', usd: { toString: () => '3.50' } }];
     expect(await paymentFloorUsd('home', 'EG', deps)).toBe(4);
-    // A price in whole cents that binary holds a hair under: its two-thirds aren't cut a cent short.
-    for (const [usd, floor] of [[12.99, 8.66], [4.35, 2.9], [1.11, 0.74], [8.7, 5.8]] as const) {
+    // To the cent below where it isn't whole (10.00, 1.00); a price binary holds a hair under isn't cut a cent short.
+    for (const [usd, floor] of [[10, 6.66], [1, 0.66], [12.99, 8.66], [4.35, 2.9], [1.11, 0.74], [8.7, 5.8]] as const) {
       resetPriceBook();
       fake.floors = [{ product: 'home', usd: { toString: () => '0.30' } }];
       fake.priced = [paid('lg', '*', usd)];

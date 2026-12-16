@@ -204,8 +204,8 @@ The plan below was reviewed by `plan-reviewer` against the relay branch's code (
 - **Sales** by period, product, store and country; refund and chargeback rate (alarm above 6%); trial to purchase; orders and gifts; TVs per code.
 - **Purchase amounts and currencies stored:** website orders at order time, Paymentwall's `REVENUE_PAYMENT` (USD), Samsung's invoice price.
 - **Purchase country:**
-  - the geo country for website and Samsung;
-  - for LG, the paying TV's country through `PaymentStart`, because Paymentwall's notice names no country (`paymentwall.ts:106`).
+  - the geo country for the website, and the store's country for Samsung (step 98c2);
+  - for LG and a TV's QR, the paying TV's country through `PaymentStart`, because Paymentwall's notice names no country (`paymentwall.ts:106`).
 - **VAT export.**
 
 ### 8. App health (totals only)

@@ -161,7 +161,7 @@ async function tvState(tv: LicenceKeys): Promise<LicenceTokenDoc> {
 }
 
 /** A TV's check from `country`: where the server then knows it is (step 98c2: a QR sells at that country's price). */
-async function checkedIn(tv: LicenceKeys, country: string): Promise<void> {
+async function checkedIn(tv: LicenceKeys, country: string | null): Promise<void> {
   expect((await checkLicence(licenceDeps(), tvPost('check', { tvId: tv.tvId, secret: tv.secret, ...APP }, country))).status).toBe(200);
 }
 
@@ -442,14 +442,16 @@ describe('a TV’s QR (POST /v1/licence/order with a household, step 78w4a)', ()
     expect([await price('SA'), await country()]).toStrictEqual(['24.99 USD', null]);
     await checkedIn(tv, 'SA');
     expect([await price('AE'), await price(null), await country()]).toStrictEqual(['94.00 SAR', '94.00 SAR', 'SA']);
-    // A second TV, in the Emirates, checks later; then the first one again. A TV that never checked says nothing.
+    // A second TV, in the Emirates, checks later; then the first one again. A third whose country isn't known, the last to check, says nothing.
     const other = await joined(home);
-    await joined(home);
+    const third = await joined(home);
     clock += 1000;
     await checkedIn(other, 'AE');
     expect([await price('SA'), await country()]).toStrictEqual(['92.00 AED', 'AE']);
     clock += 1000;
     await checkedIn(tv, 'SA');
+    clock += 1000;
+    await checkedIn(third, null);
     expect(await country()).toBe('SA');
     // The TV about to pay says where it is, for as long as its start counts.
     await client.paymentStart.create({ data: { householdId: home.householdId, tvIdHash: other.tvIdHash, createdAt: new Date(clock), country: 'AE' } });
@@ -457,7 +459,8 @@ describe('a TV’s QR (POST /v1/licence/order with a household, step 78w4a)', ()
     clock += PAYMENT_START_MS - 1;
     expect(await country()).toBe('AE');
     clock += 1;
-    expect([await price('AE'), await country()]).toStrictEqual(['94.00 SAR', 'SA']);
+    // The page first: an order writes its country on the start.
+    expect([await country(), await price('AE')]).toStrictEqual(['SA', '94.00 SAR']);
     // Another household's TVs count for nothing.
     await seatedHome('AE');
     expect(await country()).toBe('SA');
@@ -509,7 +512,11 @@ describe('a TV’s QR (POST /v1/licence/order with a household, step 78w4a)', ()
     const { home } = await seatedHome();
     const stranger = householdKeys(new Uint8Array(randomBytes(32))).householdId;
     expect((await order({ product: 'home', lang: 'en', household: stranger })).status).toBe(404);
-    expect((await order({ product: 'home', lang: 'en', household: home.householdId }, null, saleDeps({ prices: () => null }))).status).toBe(404);
+    // While the sale is off, without a read of the database.
+    const unread = (): PrismaClient => {
+      throw new Error('the database was read');
+    };
+    expect((await order({ product: 'home', lang: 'en', household: home.householdId }, null, saleDeps({ prices: () => null, db: unread }))).status).toBe(404);
     expect((await order({ product: 'one', lang: 'en', household: (await seatedHome('AE')).home.householdId })).status).toBe(404);
     for (const household of [`${home.householdId.slice(0, 42)}!`, `${home.householdId}A`, home.householdId.slice(1), Buffer.from(home.householdId, 'base64url').toString('hex')])
       expect((await order({ product: 'home', lang: 'en', household })).status, household).toBe(400);

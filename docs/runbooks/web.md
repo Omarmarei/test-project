@@ -1389,12 +1389,21 @@ wrapper.
     the product's floor (step 94e2: the admin panel's `PriceFloor` row, read with the price book
     and kept a minute; while the table has no row for the product, `PAYMENTWALL_FLOOR_USD`: One
     US$3, Home US$5, upgrade US$2), because the Smart TV SDK sends the price from the TV unsigned.
+    **And two-thirds of the product's price in its country** (step 98c2, `paymentFloorUsd`; the
+    higher of the two counts): the price is the price book's, in US dollars, the lower of the
+    website's and LG's there (`leastUsd`: the country's own rows, else the default's; a price that
+    ended, and the default's beside a country's new one, count 14 days more, since LG's prices are
+    set by hand). The country is the household's (its payment start's, else the one of its TV that
+    checked last) or the website order's; not known: the default's price. With no `web` or `lg`
+    row for the product, only the product's floor holds: **put LG's and the website's prices in the
+    panel's book before the sale opens.**
     Missing, malformed or under it: 400, no licence, the log says `price`, and (not for an
     `is_test` pingback) a `PaymentIssue` of kind `under_floor` for the panel, once per `ref`. The
     floor unreadable (the database down): 503, nothing written, the log says `floor:
     PriceBookUnavailable`; Paymentwall resends. If the log shows `price` for real buyers, check the
     project's custom pingback parameters first; a real purchase refused so can be applied with
-    the admin CLI once checked in Paymentwall's dashboard. **Type 2** (a refund, a chargeback, fraud) marks it refunded: the
+    the admin CLI once checked in Paymentwall's dashboard (one case: Paymentwall took the buyer
+    for another country than our server did, and charged that country's price). **Type 2** (a refund, a chargeback, fraud) marks it refunded: the
     TVs lock at their next check. A refund that comes before its purchase writes the licence
     refunded, so the purchase then adds nothing. **Other types** answer `OK` and change nothing.
   - **A test pingback** (`is_test=1`, from the project's Test Pingback Tool or a test payment).
@@ -1512,10 +1521,15 @@ ADR-016 §F's and §G's "Built in step 78w2" and §F's "Built in step 78w3";
   leaves it out), and answers 409 for an upgrade to a household that may not have one (no One, a
   Home already, the One refunded). The page reads the household's licences; if the database
   fails there it offers Home and One, and logs `sale: the buy page could not read the
-  household's licences (<kind>)`.
+  household (<kind>)`.
+  **The QR's price is the one of the country its TVs are in** (step 98c2, `householdCountry`: the
+  payment start's, else the one of the TV that checked last), on the page and in the order,
+  whatever the phone's address. Not known: the default's price. Only when the page can't read the
+  household (a database failure, or past the caller's limit) does it show the phone's country's
+  prices; the order reads it again, and charges the TVs' country's.
   **Keep each price above the pingback's floor** (`REVENUE_PAYMENT` in US dollars: the panel's
-  `PriceFloor`, else One $3, Home $5, upgrade $2), or its payments are refused with 400 (`price`)
-  and kept as `under_floor` payment issues.
+  `PriceFloor`, else One $3, Home $5, upgrade $2; and two-thirds of the country's price), or its
+  payments are refused with 400 (`price`) and kept as `under_floor` payment issues.
 - **Codes locked to their country** (step 90e; `codeLock` in `sale.ts`): a country's entry may
   add `"lock": true` (only `true` or `false`; refused on `*`, which has no country to lock to).
   A code bought on `/buy` at that entry's price then redeems only on a TV in that country: the
@@ -1680,8 +1694,8 @@ One plain line to Omar's phone through the same ntfy topic as the mail warnings.
 
 - **What is pushed, once each:**
   - a sale: a website order paid (channel `web`), a Paymentwall licence (`web` when a payment
-    start priced it, else `lg`), a Samsung purchase (`samsung`, its country the TV request's geo
-    country);
+    start priced it, else `lg`), a Samsung purchase (`samsung`, its country the Samsung store's
+    that sold it, step 98c2);
   - a refund: Paymentwall's refund pingback (a licence or a website order) and a refund at the
     admin panel's desk (pushed by the panel, below);
   - a new payment issue (`PaymentIssue`: `blocked`, `under_floor`, `paid_twice`) with its store.
@@ -1739,13 +1753,13 @@ their 50 s, `DAILY_LIMITS.statsMs`), through the same topic:
 Samsung tells nobody when it cancels (refunds) a sale, so the daily job reads the invoices again
 (`apps/web/src/server/samsung-recheck.ts`), after the sweeps and before the daily totals:
 
-- **Which:** the Samsung licences bought in the last 30 days, not refunded, with no `PaymentIssue`
+- **Which:** the Samsung licences bought in the last 120 days, not refunded, with no `PaymentIssue`
   for their payment yet; at most 200 a run (`DAILY_LIMITS.samsung`), in an order that changes each
   Cairo day, so past 200 every one is still read on some days. Each household's list is read once
   for all its licences (`allInvoices`: every page, `POST /openapi/invoice/list`), in the store
-  country its TV last sent (`Trial.storeCountry`). The licence keeps only the invoice id's hash and
-  no store country, so a TV that never sent one, or an invoice the list doesn't hold, counts as
-  `missing` in the run's counts (`samsung: {read, cancelled, missing, left}`).
+  country it was bought in (`Licence.country`, step 98c2; a licence without one takes the country
+  its TV last sent, `Trial.storeCountry`). The licence keeps only the invoice id's hash, so one
+  with neither country, or an invoice the list doesn't hold, counts as `missing` in the run's counts (`samsung: {read, cancelled, missing, left}`).
 - **A cancelled one** becomes a `PaymentIssue` of kind `samsung_cancelled` (store `samsung`, the
   household and the TV that paid): the panel's home lists it under "Sales Samsung cancelled", to
   refund there. The licence itself stays until that refund. A run that keeps any pushes one line:
