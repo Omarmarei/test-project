@@ -43,7 +43,7 @@ export interface PrayerOfferFacts {
   readonly ramadan: boolean;
 }
 
-/** The tips' ids of the two offers (in the profile's `tipsShown` once shown, and in the usage report's `TIP_IDS`). */
+/** The tips' ids of the two offers (in the profile's `tipsShown` once shown; never in the usage report). */
 export type PrayerOfferId = 'prayer-offer' | 'prayer-ramadan';
 
 /**

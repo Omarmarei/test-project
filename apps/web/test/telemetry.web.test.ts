@@ -175,6 +175,13 @@ describe('POST /v1/telemetry', () => {
     expect(await rows()).toStrictEqual([{ installId: INSTALL, kind: 'tip', platform: 'webos', appVersion: '1.2.3', data: { id: 'whats-new', answer: 'ok' }, at: new Date(T0 - 2000), receivedAt: new Date(T0) }]);
   });
 
+  it('drops the prayer offer’s answer an older app still sends, and keeps the rest of its batch', async () => {
+    const offer = { kind: 'tip', at: T0 - 2000, id: 'prayer-offer', answer: 'show' };
+    const welcome = { kind: 'tip', at: T0 - 1000, id: 'welcome', answer: 'ok' };
+    expect(await post(batch([offer, welcome]))).toStrictEqual({ status: 200, body: { state: 'stored', stored: 1, dropped: 1 }, ...TV_ANSWER });
+    expect((await rows()).map((row) => row.data)).toStrictEqual([{ id: 'welcome', answer: 'ok' }]);
+  });
+
   it('scrubs a crash’s stack again before it keeps it', async () => {
     expect((await post(batch([CRASH]))).status).toBe(200);
     const [row] = await rows();

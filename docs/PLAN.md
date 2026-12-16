@@ -274,7 +274,7 @@ Samsung's web engine never gets upgraded after the TV ships, so each model year 
   - **Subtitle timing:** applies to external subtitles only.
 - **Later:**
   - **v1.1:** live preview window, reminders, layout customization, button remapping, speed test.
-  - **v1.2:** automatic logos, teletext subtitles, recording spike.
+  - **v1.2:** teletext subtitles, recording spike. (Automatic logos and posters aren't built: Lablo shows only the pictures a user's own source names.)
   - **v1.3:** cross-device sync + user profiles.
   - **v2:** other platforms (VIDAA, Android TV/Fire TV, Apple TV).
 - **Excluded:**

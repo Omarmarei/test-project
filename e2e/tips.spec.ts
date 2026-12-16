@@ -484,6 +484,9 @@ test(`the prayer offer (step 96j3): none on an American TV; a Saudi TV's next st
     await toSettingsRow(remote, 'prayer');
     await remote.press('OK');
     await expect(page.getByTestId('prayer-city')).toContainText('Riyadh');
+    // Its answer stays on the TV: the usage report names no tip.
+    await page.evaluate(() => window.__LABLO_TEST__!.sendTelemetry());
+    expect(tipEvents(0).filter((event) => String(event['id']).indexOf('prayer') === 0)).toEqual([]);
   });
 
   await test.step('the next start: no card', async () => {
