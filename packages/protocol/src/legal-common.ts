@@ -29,7 +29,7 @@ export const LEGAL_DRAFT = true;
 export const LEGAL_DRAFT_MARK: Readonly<Record<LegalLang, string>> = { en: 'Draft for counsel', ar: 'مسودة للمراجعة القانونية', fr: 'Ébauche pour révision juridique', es: 'Borrador para revisión legal' };
 
 /** The day this text was last written (ISO date), shown on the web pages. */
-export const LEGAL_UPDATED = '2026-12-13';
+export const LEGAL_UPDATED = '2026-12-16';
 
 /** Where to write about the terms, the privacy policy or an infringement notice (public on purpose). */
 export const LEGAL_CONTACT = 'info@lablo.net';
@@ -65,8 +65,8 @@ export const RELAY_ROOM_LIMITS = { hours: 12, idleMinutes: 10 } as const;
 
 /** A buyer's optional email, as the privacy text tells it (`BUYER_MAIL_FACTS`). */
 export interface BuyerMailFacts {
-  /** How long a "Lost your code?" link works, in minutes. */
-  readonly lostLinkMinutes: number;
+  /** How long a "Lost your code?" link works, in hours. */
+  readonly lostLinkHours: number;
   /** How long the code mail is tried after the payment, in days; then the code's sealed copy is erased unsent. */
   readonly codeRetryDays: number;
   /** How long an order's address is kept while no TV has used its code, in days after the payment. */
@@ -75,13 +75,13 @@ export interface BuyerMailFacts {
 
 /**
  * A buyer's optional email (decision 16, RELAY step 87h): how long an address is kept, the
- * lost-code link's minutes and the code mail's days of tries. Copies, since this module imports
- * nothing: apps/web/test/legal-page.test.ts pins them to the web server's `LOST_LINK_MINUTES`
+ * lost-code link's hours and the code mail's days of tries. Copies, since this module imports
+ * nothing: apps/web/test/legal-page.test.ts pins them to the web server's `LOST_LINK_HOURS`
  * (lost/flow.ts), `CODE_MAIL_RETRY_MS` and `BUYER_UNUSED_KEPT_MS` (buyer-mail.ts). The pass
  * reminders' days and the address kept after a pass's end went with them (decision 20's Q6, steps
  * 90b4 and 90b5): an address now comes only with a website code.
  */
-export const BUYER_MAIL_FACTS: BuyerMailFacts = { lostLinkMinutes: 60, codeRetryDays: 7, unusedKeptDays: 365 };
+export const BUYER_MAIL_FACTS: BuyerMailFacts = { lostLinkHours: 24, codeRetryDays: 7, unusedKeptDays: 365 };
 
 /** The facts the texts quote, which each language's text is written from (./legal-en.ts and the others). */
 export interface LegalFacts {

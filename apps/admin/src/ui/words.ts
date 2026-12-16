@@ -282,8 +282,8 @@ export const WORDS = {
     none: '-',
     notesHeading: 'Kept elsewhere, or checked when used',
     phoneFile: 'A file sent from the phone: deleted with its pairing (above), and after 24 hours by the blob store’s own rule, which the panel can’t read.',
-    lostLinks: (minutes: number, live: number, dead: number): string =>
-      `“Lost your code?” links work once, for ${minutes} minutes, checked when used. Working now: ${live}. Dead ones whose hash is kept until the next link or a reissue (they never work): ${dead}.`,
+    lostLinks: (hours: number, live: number, dead: number): string =>
+      `“Lost your code?” links work once, for ${hours} hours, checked when used. Working now: ${live}. Dead ones whose hash is kept until the next link or a reissue (they never work): ${dead}.`,
     relay: 'The phone remote’s sessions: in the relay’s memory only, never stored.',
     paymentStarts: (rows: number, oldest: string): string =>
       `Payment starts (one a household: the price signed into its latest QR order or LG form, and its country): ${rows}${rows === 0 ? '' : `, the oldest ${oldest} old`}. Kept with the licence record, and erased with it.`,
@@ -469,7 +469,7 @@ export const WORDS = {
   },
   watch: {
     heading: 'Abuse watch',
-    help: 'The honest app can’t go over a licence, so these are signs of a code shared or sold. Look at the evidence on the household’s or the TV’s page first. Close hides a flag until its number grows; Block, Freeze and Close each need a step-up from the last 5 minutes.',
+    help: 'The honest app can’t go over a licence, so these are signs of a code shared or sold. Only a household or a TV that holds a licence now is listed. Look at the evidence on its page first. Close hides a flag until its number grows; Block, Freeze and Close each need a step-up from the last 5 minutes.',
     thresholdsHeading: 'What raises a flag',
     thresholdColumns: ['Flag', 'At least'],
     closed: (n: number): string => (n === 1 ? '1 flag is closed (it comes back if its number grows).' : `${n} flags are closed (each comes back if its number grows).`),

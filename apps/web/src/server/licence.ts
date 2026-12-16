@@ -100,7 +100,7 @@ import { rateKey, retryAfterSeconds } from './rate-limit';
 import { isListedAddress } from './ranges';
 import { services } from './services';
 import type { PaymentwallSetup } from './stores/paymentwall';
-import { fromPaymentwall, paidAtLeast, PAYMENTWALL_PAID_PARAMS, paymentwallSetup, pingbackHouseholdId, pingbackOrderId, pingbackQuery, signedByPaymentwall } from './stores/paymentwall';
+import { fromPaymentwall, paidAtLeast, PAYMENTWALL_PAID_PARAMS, PAYMENTWALL_TEST_ENV, paymentwallSetup, pingbackHouseholdId, pingbackOrderId, pingbackQuery, signedByPaymentwall, testPaymentsOpen } from './stores/paymentwall';
 import type { PaidPrice } from './purchase-price';
 import { NO_PRICE, paidPrice, paidUsd } from './purchase-price';
 import { productOfStoreId, storeRefHash } from './stores/products';
@@ -195,6 +195,8 @@ export interface LicenceDeps {
   readonly samsung: () => SamsungCheckout;
   /** Paymentwall's keys for its pingback; throws a `LicenceSetupError` while its env is unset or malformed. */
   readonly paymentwall: () => PaymentwallSetup;
+  /** `PAYMENTWALL_TEST_UNTIL` (step 98c1): until when a test purchase counts in production; absent: never. */
+  readonly testUntil?: string | undefined;
   /** The mail setup for the code mail after a website order's payment (step 87b1); asked only once a row is claimed. */
   readonly mail?: () => MailSetup;
   /**
@@ -1239,6 +1241,8 @@ function pingbackRefused(status: number, error: ApiError, why: string): Response
  * - **Any other type** answers `OK` and changes nothing.
  * - **An unknown household or product:** 404 when live (Paymentwall resends, and its dashboard
  *   shows it); `OK` with nothing written for a test pingback (`is_test=1`).
+ * - **A test purchase in production** (`is_test=1`, type 0; step 98c1) counts only while
+ *   `PAYMENTWALL_TEST_UNTIL` says so (`testPaymentsOpen`); else `OK` with nothing written or read.
  *
  * No CORS header: only Paymentwall's server calls it.
  */
@@ -1252,6 +1256,10 @@ export async function paymentwallPingback(deps: LicenceDeps, request: Request): 
   const type = field('type');
   if (type !== '0' && type !== '2') {
     console.info(`licence: paymentwall type ${type} changed nothing`);
+    return pingbackOk();
+  }
+  if (type === '0' && query.params.get('is_test') === '1' && deps.production && !testPaymentsOpen(deps.testUntil, deps.now())) {
+    console.info('licence: paymentwall test pingback changed nothing (test purchases are closed)');
     return pingbackOk();
   }
   const product = productOfStoreId(field('goodsid'));
@@ -1430,7 +1438,7 @@ export async function licenceDeps(): Promise<LicenceDeps> {
   // `LABLO_ALERT_NTFY_URL` names a topic (unset in development and the tests: no `after()` then).
   const push = alertFrom(process.env);
   const alerts = typeof push === 'string' ? {} : { alerts: new PaymentAlerts({ limiter: () => limiter, alert: push, now: Date.now }) };
-  return { db, limiter, rateSecret, now: Date.now, signer, policy, production, samsung: () => samsungCheckout(), paymentwall: () => paymentwallSetup(), mail: () => mailSetup(), ...alerts };
+  return { db, limiter, rateSecret, now: Date.now, signer, policy, production, samsung: () => samsungCheckout(), paymentwall: () => paymentwallSetup(), testUntil: process.env[PAYMENTWALL_TEST_ENV], mail: () => mailSetup(), ...alerts };
 }
 
 /**

@@ -64,7 +64,7 @@ export default async function RetentionPage() {
       <h2>{words.notesHeading}</h2>
       <ul data-testid="retention-notes">
         <li>{words.phoneFile}</li>
-        <li data-testid="retention-lost-links">{words.lostLinks(Math.round(facts.lostLinks.limitMs / 60_000), facts.lostLinks.live, facts.lostLinks.dead)}</li>
+        <li data-testid="retention-lost-links">{words.lostLinks(Math.round(facts.lostLinks.limitMs / 3_600_000), facts.lostLinks.live, facts.lostLinks.dead)}</li>
         <li>{words.relay}</li>
         <li data-testid="retention-payment-starts">{words.paymentStarts(facts.paymentStarts.rows, age(facts.paymentStarts.oldestMs))}</li>
       </ul>

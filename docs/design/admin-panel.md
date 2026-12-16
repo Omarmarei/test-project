@@ -155,7 +155,7 @@ The plan below was reviewed by `plan-reviewer` against the relay branch's code (
   - The server refuses redeem, join, household create, payment start and purchase for a blocked TV before any write (finding 3).
   - A Samsung invoice paid on an old build and then refused lands on the red list for a refund.
 - **Freeze a household:** all its TVs get the same answer and the same refusals.
-- **Abuse watch.** The honest app can't go over a licence: a One covers 1 TV, Home 5 seats, and 5 removals per 30 days. So the panel watches for sharing and leaks:
+- **Abuse watch.** The honest app can't go over a licence: a One covers 1 TV, Home 5 seats, and 5 removals per 30 days. So the panel watches for sharing and leaks (a household's and a TV's flag only while it holds a licence that counts, its own or its household's, since step 98c1):
   - households at the removal cap, or whose TVs keep changing;
   - joins refused because the seats are full (`Household.refusedJoins`);
   - redeem tries on a code already used (`Voucher.failedTries`);

@@ -64,7 +64,8 @@ export const ERASE_EMAIL = 'erase-buyer@example.com';
 /**
  * The block, freeze and watch walk's rows (step 94c6): a TV with no seat that tried 6 codes in vain
  * and checked from 3 countries this month (two flags: failed codes, countries), and a household
- * whose joins were refused 4 times as full (a flag), with one seated TV.
+ * whose joins were refused 4 times as full (a flag), with one seated TV. Each holds a licence,
+ * without which it raises no flag (step 98c1).
  */
 export const WATCH_TV = `watchTvW${'F'.repeat(35)}`;
 export const WATCH_HOUSEHOLD = `watchHouse${'G'.repeat(33)}`;
@@ -140,6 +141,8 @@ async function seedWatch(client: Pg.Client, days: (count: number) => string): Pr
   await client.query(`INSERT INTO "Household" ("id", "authHash", "createdAt", "refusedJoins", "lastRefusedJoinAt") VALUES ($1, 'auth', $2, 4, $3)`, [WATCH_HOUSEHOLD, days(50), days(2)]);
   await client.query(`INSERT INTO "Trial" ("tvIdHash", "secretHash", "platform", "firstSeen") VALUES ($1, 'secret', 'webos', $2)`, [WATCH_SEATED_TV, days(50)]);
   await client.query(`INSERT INTO "Seat" ("id", "householdId", "tvIdHash", "labelNonce", "labelCt", "addedAt", "seenAt") VALUES ('watch-seat', $1, $2, 'n', 'c', $3, $4)`, [WATCH_HOUSEHOLD, WATCH_SEATED_TV, days(49), days(1)]);
+  await client.query(`INSERT INTO "Licence" ("tvIdHash", "kind", "store", "receiptHash", "createdAt") VALUES ($1, 'one', 'samsung', $2, $3)`, [WATCH_TV, sha('WATCH-INV-1'), days(24)]);
+  await client.query(`INSERT INTO "Licence" ("householdId", "kind", "store", "receiptHash", "createdAt") VALUES ($1, 'home', 'samsung', $2, $3)`, [WATCH_HOUSEHOLD, sha('WATCH-INV-2'), days(48)]);
 }
 
 /** The data request's and the erase's rows (step 94b4). */

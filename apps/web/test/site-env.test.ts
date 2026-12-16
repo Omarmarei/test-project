@@ -6,7 +6,7 @@ import { SALE_PRICES_ENV } from '../src/server/sale';
 import { R2_ENV, UPSTASH_ENV } from '../src/server/services';
 import { envPresent, SITE_ENV } from '../src/server/site-env';
 import { STORE_ENV } from '../src/server/store-pages';
-import { PAYMENTWALL_ENV } from '../src/server/stores/paymentwall';
+import { PAYMENTWALL_ENV, PAYMENTWALL_TEST_ENV } from '../src/server/stores/paymentwall';
 import { SAMSUNG_ENV } from '../src/server/stores/samsung-dpi';
 
 /** The names in the first column of docs/runbooks/web.md's "Vercel's environment" table, in order. */
@@ -27,7 +27,7 @@ describe('the site’s env names (step 94h5a)', () => {
   });
 
   it('hold every name the site’s modules list', () => {
-    const listed = [...R2_ENV, ...UPSTASH_ENV, 'LABLO_RATE_SECRET', LICENCE_KEY_ENV, ...SAMSUNG_ENV, ...PAYMENTWALL_ENV, SALE_PRICES_ENV, STORE_ENV.tizen, STORE_ENV.webos, ...MAIL_ENV, 'CRON_SECRET'];
+    const listed = [...R2_ENV, ...UPSTASH_ENV, 'LABLO_RATE_SECRET', LICENCE_KEY_ENV, ...SAMSUNG_ENV, ...PAYMENTWALL_ENV, PAYMENTWALL_TEST_ENV, SALE_PRICES_ENV, STORE_ENV.tizen, STORE_ENV.webos, ...MAIL_ENV, 'CRON_SECRET'];
     for (const name of listed) expect(SITE_ENV, name).toContain(name);
     expect(new Set(SITE_ENV).size).toBe(SITE_ENV.length);
   });

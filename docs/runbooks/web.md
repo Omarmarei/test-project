@@ -295,7 +295,10 @@ Vercel and a gitignored `apps/web/.env` by Omar himself, never into the repo or 
    keeps the local price beside `REVENUE_PAYMENT`'s dollars, without them only the dollars (a QR's
    purchase keeps the price its widget signed either way). For the sandbox, Evaluation Mode on (the Smart TV SDK's page). Then send one
    pingback from the project's Test Pingback Tool with a made-up `uid`: it answers `OK` and
-   writes nothing. **The TV's side** (step 75a2a): the same public project key goes into
+   writes nothing. **A test purchase on lablo.net gives a licence only while
+   `PAYMENTWALL_TEST_UNTIL` is set** (step 98c1; the table below): for a test sale there, set it to
+   the day, deploy, and remove it afterwards (it ends by itself at 00:00 UTC). Turn the project's
+   test mode off before the first real sale. **The TV's side** (step 75a2a): the same public project key goes into
    `tv-defines.config.ts`'s `PAYMENTWALL_PROJECT_KEY` (committed: the LG app sends it to
    Paymentwall's SDK) before the LG's store build; while it is `null` the LG has no store (the
    Buy screen says so and takes vouchers). The secret key never leaves Vercel.
@@ -331,6 +334,7 @@ they answer 503).
 | `SAMSUNG_DPI_KEY`, `SAMSUNG_APP_ID`, `SAMSUNG_DPI_ZONE` | the runtime (a Samsung purchase; Samsung's lists' CheckValues, step 76a1) | All three or none. Unset or malformed: a Samsung purchase and `/v1/licence/samsung` answer 503 and the log names the variables; every other route goes on. The app id and zone also go to the TV (step 76a1), so it buys where the server verifies. `SAMSUNG_DPI_ZONE` is `PRD` or `DEV`; `DEV` is refused where `VERCEL_ENV` is `production`. |
 | `LABLO_RELAY_ORIGIN` | **the build** (step 77d2) | The relay's https origin (no path, no trailing slash), from step 34's Cloudflare route. The build fails on Vercel without it: the remote page `/r` connects to it, and its `connect-src` names it. Changing it needs a new deploy. |
 | `PAYMENTWALL_PROJECT_KEY`, `PAYMENTWALL_SECRET_KEY` | the runtime (Paymentwall's pingback; the website's widget URL, step 78w2) | Both or none. Unset or malformed: the pingback and the website's orders answer 503 (Paymentwall resends a pingback every 30 minutes) and the log names the variables; every other route goes on. |
+| `PAYMENTWALL_TEST_UNTIL` | the runtime (Paymentwall's pingback, step 98c1) | Optional, and unset but for a test sale on the live site: the last day, `YYYY-MM-DD` in UTC, a **test** purchase (`is_test=1`) gives anything on Vercel; at most 14 days ahead. Unset, past, further ahead or not a day: a test purchase answers `OK`, writes nothing and logs `test purchases are closed`. Live purchases and refunds, and a test refund, don't read it. A change needs a new deploy. |
 | `LABLO_WEB_PRICES` | the runtime (the website sale, step 78w2) | **The fallback for one release (step 94e):** read only while the admin panel's price book has no website (`web`) row; from its first one the env is ignored, never merged (admin.md "Prices"; the panel's "Copy from LABLO_WEB_PRICES" moves its prices in). Remove it after the release that follows 94e. **Unset or empty, with no website price in the book: the website sale is off** (`POST /v1/licence/order` answers 404). Set: JSON prices by country, for example `{"*": {"currency": "USD", "one": "12.99", "home": "24.99"}, "SA": {"currency": "SAR", "one": "49.00", "home": "94.00"}}` ("The website sale"). The prices are Omar's (decision 20: One US$12.99, Home US$24.99; local prices his too). Malformed: the order route answers 503 and the log names the variable, never the value. Read once per process: a change needs a new deploy. |
 | `LABLO_STORE_TIZEN`, `LABLO_STORE_WEBOS` | the runtime (the landing page `/`, step 83a; the phone page's "Rate Lablo", step 83b) | Each store's https page for Lablo, set once that store lists the app (no store ID exists before). Unset, empty or anything but an `https:` URL with a host: that TV shows "Coming soon" with no link, never an error (`src/server/store-pages.ts`). Read per request. |
 | `LABLO_MAIL_SECRET` | the runtime (every mail: steps 83c1 and 87) | At least 32 characters. **Never rotate it:** it signs every stop link and confirm link already mailed, and seals the codes still waiting for their code mail; a new value breaks those links and makes those codes unreadable ([ADR-019](../adr/ADR-019-buyer-email.md), Consequences). Until this and `RESEND_API_KEY`, `LABLO_MAIL_FROM` and `LABLO_SITE_ORIGIN` are set, `mailSetup()` throws on Vercel and the log names the missing ones: the subscribe routes, every buyer-mail route and `/v1/licence/mail-link` answer 503, the buy page hides its email box and the TV's "Get reminders by email" says they aren't available. |
@@ -1393,11 +1397,14 @@ wrapper.
     the admin CLI once checked in Paymentwall's dashboard. **Type 2** (a refund, a chargeback, fraud) marks it refunded: the
     TVs lock at their next check. A refund that comes before its purchase writes the licence
     refunded, so the purchase then adds nothing. **Other types** answer `OK` and change nothing.
-  - **A test pingback** (`is_test=1`, from the project's Test Pingback Tool or a test payment)
-    for a real household gives a real licence (`pnpm licence refund --store paymentwall --ref <ref>`
-    refunds it); for an
+  - **A test pingback** (`is_test=1`, from the project's Test Pingback Tool or a test payment).
+    On Vercel a test purchase gives nothing unless `PAYMENTWALL_TEST_UNTIL` names a day that isn't
+    over (step 98c1): `OK`, nothing written, and the log says `test purchases are closed`. While it
+    does, and always off Vercel, one for a real household gives a real licence, and one for an order
+    pays it (`pnpm licence refund --store paymentwall --ref <ref>` refunds it); for an
     unknown household or product it answers `OK` and writes nothing. A live one for an unknown
-    household or product answers 404, so Paymentwall's dashboard shows it.
+    household or product answers 404, so Paymentwall's dashboard shows it. A test refund is always
+    taken.
   - **Its refusals** (no CORS header; only Paymentwall calls it): 400 a malformed query or another
     signature version; 413 over 4096 characters; 401 outside Paymentwall's range on Vercel, or a
     wrong signature; 404 as above; 503 when the env is unset or malformed, or the database fails.

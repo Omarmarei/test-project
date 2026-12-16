@@ -36,8 +36,8 @@ const NOTE: Readonly<Record<Exclude<SignupNote, 'none'>, MessageKey>> = {
 };
 
 /** The line under the button: empty before the first press; "sent" says how long the mail's link works. */
-export function lostNote(lang: Lang, note: SignupNote, minutes: number): string {
-  return note === 'none' ? '' : t(lang, NOTE[note], { minutes });
+export function lostNote(lang: Lang, note: SignupNote, hours: number): string {
+  return note === 'none' ? '' : t(lang, NOTE[note], { hours });
 }
 
 /** Whether the line under the button is a warning: an address to check, or try later. */
@@ -51,8 +51,8 @@ export interface LostPageProps {
   readonly mail: boolean;
   /** Support's address. */
   readonly contact: string;
-  /** How long the mail's link works (`LOST_LINK_MINUTES`). */
-  readonly minutes: number;
+  /** How long the mail's link works (`LOST_LINK_HOURS`). */
+  readonly hours: number;
   /** Tests may pass their own API; the page's own calls its origin. */
   readonly api?: LostApi;
   /** The site's footer, drawn by the server (step 89e): its legal titles stay out of the page's script. */
@@ -61,7 +61,7 @@ export interface LostPageProps {
   readonly notice?: NoticeShown | null;
 }
 
-export function LostPage({ lang, mail, contact, minutes, api: givenApi, footer, notice = null }: LostPageProps): ReactNode {
+export function LostPage({ lang, mail, contact, hours, api: givenApi, footer, notice = null }: LostPageProps): ReactNode {
   const api = useMemo(() => givenApi ?? createLostApi(), [givenApi]);
   const [ready, setReady] = useState(false);
   const [email, setEmail] = useState('');
@@ -137,7 +137,7 @@ export function LostPage({ lang, mail, contact, minutes, api: givenApi, footer, 
                 </button>
               </div>
               <p id="lost-note" className={`home__note${lostNoteWarns(note) ? ' home__note--warn' : ''}`} role="status" data-testid="lost-note">
-                {lostNote(lang, note, minutes)}
+                {lostNote(lang, note, hours)}
               </p>
             </form>
             {write('lost.ask.write')}

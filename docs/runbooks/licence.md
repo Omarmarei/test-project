@@ -119,7 +119,7 @@ database work); the routes the TVs call are in [web.md](web.md) "The licence rou
   it. The server keeps only the code's hash, so it can't show the code again: it replaces it.
 - **A buyer who gave an email does it alone** (decision 16, steps 87e1 and 87e2): the code mail
   holds the code, and "Lost your code?" (`/buy/lost`, linked from the buy page) mails a one-time
-  link, good for 60 minutes, whose page button makes the same reissue (below) and shows and mails
+  link, good for 24 hours, whose page button makes the same reissue (below) and shows and mails
   the new code. It works for 365 days after the payment, while the address is kept
   ([ADR-019](../adr/ADR-019-buyer-email.md) §E and §H). Support's reissue is for the rest: no
   address, the address deleted, or past those days.
@@ -292,6 +292,15 @@ database work); the routes the TVs call are in [web.md](web.md) "The licence rou
     would sell the country's price everywhere. A buyer who moved country, or bought for a TV
     abroad, gets a refund in Paymentwall's dashboard (its pingback closes the code) and buys at
     the default price.
+12. **"Somebody else has my Lablo code"** (step 98c1): a code can't be changed, and a TV that kept it
+    can join again after it is removed. Find the household in the admin panel and go through its TVs
+    with the owner (label, when added, last check).
+    - **A few TVs that aren't theirs:** Block each one on its page in the panel, then remove its
+      seat (`seat-remove`). A blocked TV can't join again.
+    - **Too many:** a voucher of the same kind, one use. The owner reinstalls the app on one of
+      their TVs, makes a new household there, redeems the voucher and adds the other TVs the same
+      way. Then refund the old licence (`--licence <number>`): the TVs left on the old code lock at
+      their next check.
 
 ## By hand (locally)
 1. `pnpm web:db`, then `pnpm web:dev`.

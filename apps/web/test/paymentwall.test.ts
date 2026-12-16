@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { afterEach, describe, expect, it } from 'vitest';
 import { LicenceSetupError, requiredEnv } from '../src/server/licence-setup';
 import {
@@ -17,9 +18,13 @@ import {
   pingbackSignature,
   signedByPaymentwall,
   resetPaymentwallSetup,
+  TEST_PAYMENTS_MAX_DAYS,
+  testPaymentsOpen,
   widgetSignature,
 } from '../src/server/stores/paymentwall';
 import type { WidgetOrder } from '../src/server/stores/paymentwall';
+import { productOfStoreId } from '../src/server/stores/products';
+import { normalEmail } from '../src/subscribe/email';
 
 /**
  * Paymentwall's pingback, the parts that need no database (RELAY step 71c2,
@@ -238,6 +243,32 @@ describe('the env', () => {
   });
 });
 
+describe('when a test purchase counts on Vercel (PAYMENTWALL_TEST_UNTIL, step 98c1)', () => {
+  const NINE = Date.UTC(2026, 11, 16, 9, 0, 0);
+
+  it('through the day it names, in UTC', () => {
+    expect(testPaymentsOpen('2026-12-16', NINE)).toBe(true);
+    expect(testPaymentsOpen('2026-12-16', Date.UTC(2026, 11, 17) - 1)).toBe(true);
+    expect(testPaymentsOpen('2026-12-16', Date.UTC(2026, 11, 17))).toBe(false);
+    expect(testPaymentsOpen('2026-12-15', NINE)).toBe(false);
+  });
+
+  it('for a day at most 14 ahead: a later one is a mistake, so nothing is open', () => {
+    expect(TEST_PAYMENTS_MAX_DAYS).toBe(14);
+    const day = (ahead: number): string => new Date(NINE + ahead * 86_400_000).toISOString().slice(0, 10);
+    expect(day(14)).toBe('2026-12-30');
+    for (const at of [Date.UTC(2026, 11, 16), NINE, Date.UTC(2026, 11, 17) - 1]) {
+      expect(testPaymentsOpen(day(14), at), String(at)).toBe(true);
+      expect(testPaymentsOpen(day(15), at), String(at)).toBe(false);
+    }
+    expect(testPaymentsOpen('2027-12-16', NINE)).toBe(false);
+  });
+
+  it('never while it is unset or not a day', () => {
+    for (const until of [undefined, '', '1', 'true', 'yes', '2026-12', '2026-12-16T23:59:59Z', ' 2026-12-16', '2026-12-16 ', '16-12-2026', '2026-13-16', '2026-12-32']) expect(testPaymentsOpen(until, NINE), String(until)).toBe(false);
+  });
+});
+
 describe('a store’s env (requiredEnv, both stores)', () => {
   const who = 'A store';
   it('gives the values when all are set', () => {
@@ -375,6 +406,36 @@ describe('the web widget’s URL (step 78w2)', () => {
     const without = paramsOf(paymentwallWidgetUrl(SETUP, ORDER));
     expect([...params.keys()].filter((name) => !without.has(name))).toStrictEqual(['email']);
     for (const email of [null, undefined]) expect(paramsOf(paymentwallWidgetUrl(SETUP, { ...ORDER, email }))).toStrictEqual(without);
+  });
+
+  // Step 98c1: a widget call and a pingback are signed alike with one secret, and a buyer chooses the address.
+  it('signs no text that could be a pingback’s, whatever address the buyer gives', () => {
+    /** The text under the signature, proved by the signature itself. */
+    const signedText = (order: WidgetOrder): string => {
+      const params = paramsOf(paymentwallWidgetUrl(SETUP, order));
+      const sign = params.get('sign');
+      params.delete('sign');
+      const text = [...params.keys()].sort().map((name) => `${name}=${params.get(name)!}`).join('');
+      expect(createHash('sha256').update(text + SECRET, 'utf8').digest('hex')).toBe(sign);
+      return text;
+    };
+    /** A product of ours named as a pingback names it. */
+    const namesProduct = (text: string): boolean => [...text.matchAll(/goodsid=/g)].some((found) => ['LABLO_ONE', 'LABLO_HOME', 'LABLO_HOME_UPGRADE'].some((id) => text.startsWith(id, found.index + found[0].length)));
+    for (const id of ['LABLO_ONE', 'LABLO_HOME', 'LABLO_HOME_UPGRADE']) expect(productOfStoreId(id), id).not.toBeNull();
+
+    const crafted = 'x=1goodsid=LABLO_HOMEref=b1sign_version=3type=2uid=u@example.com';
+    const taken = ['buyer@example.com', crafted, crafted.replace('x=1', ''), 'goodsid=LABLO_ONE@example.com'].map((address) => normalEmail(address));
+    for (const email of taken) {
+      expect(email).not.toBeNull();
+      const text = signedText({ ...ORDER, email });
+      // A pingback's names sort too, and what was paid comes before this first one: a purchase can't be read out of it.
+      expect(text.startsWith('ag_external_id=')).toBe(true);
+      expect(['ag_external_id', 'REVENUE_PAYMENT'].sort()[0]).toBe('REVENUE_PAYMENT');
+      // Nor a refund: the address is kept in lower case, and no product's id is.
+      expect(namesProduct(text), email!).toBe(false);
+    }
+    // The control: the same address as typed, in capitals, would name a product.
+    expect(namesProduct(signedText({ ...ORDER, email: crafted }))).toBe(true);
   });
 
   it('signs an Arabic name’s UTF-8, a One and another currency', () => {

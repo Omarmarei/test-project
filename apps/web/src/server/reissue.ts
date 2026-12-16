@@ -9,7 +9,7 @@
  * - **The code is replaced only while no TV used it:** its voucher is closed by a conditional
  *   UPDATE, so a redeem holding the row commits first and the close then finds it used.
  * - **A "Lost your code?" link is spent inside the same transaction** (`reissueLostCode`), by a
- *   conditional UPDATE on its hash and its 60 minutes, so a double press makes one code and a
+ *   conditional UPDATE on its hash and its 24 hours, so a double press makes one code and a
  *   link can't outlive the code it was mailed for.
  */
 import type { Prisma, PrismaClient } from '../generated/prisma/client';
@@ -68,7 +68,7 @@ export function findWebOrderById(client: PrismaClient, id: string): Promise<WebO
 
 /**
  * What a reissue did: `reissued`, or why it didn't (no such order; not paid; refunded; its code
- * used or closed, or the "Lost your code?" link spent or past its 60 minutes).
+ * used or closed, or the "Lost your code?" link spent or past its 24 hours).
  */
 export type ReissueOutcome = 'reissued' | 'none' | 'unpaid' | 'refunded' | 'used';
 

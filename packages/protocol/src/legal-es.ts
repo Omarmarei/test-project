@@ -220,7 +220,7 @@ function privacy(k: LegalFacts): LegalDoc {
         paragraphs: [
           `Hasta que el código esté en uso y su correo se haya enviado (lo intentamos durante ${k.buyerMail.codeRetryDays} días). Con un código que ningún televisor ha usado, como mucho ${k.buyerMail.unusedKeptDays} días después del pago.`,
           'Un reembolso elimina de inmediato la dirección de su pedido, y el enlace para dejar de recibir correos, que va en cada uno, la elimina de todo lo que guardamos.',
-          `Un enlace de “¿Perdió su código?” funciona una sola vez, durante ${k.buyerMail.lostLinkMinutes} minutos.`,
+          `Un enlace de “¿Perdió su código?” funciona una sola vez, durante ${k.buyerMail.lostLinkHours} horas.`,
         ],
       },
       {

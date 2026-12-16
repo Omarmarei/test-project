@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { LEGAL_CONTACT } from '@lablo/protocol/legal';
 import { EMAIL_INPUT_MAX } from '../src/home/SubscribeForm';
 import type { LostNewView } from '../src/lost/flow';
-import { firstLostNewView, LOST_LINK_MINUTES, LOST_TOKEN, lostPressShown, lostTokenFits } from '../src/lost/flow';
+import { firstLostNewView, LOST_LINK_HOURS, LOST_TOKEN, lostPressShown, lostTokenFits } from '../src/lost/flow';
 import type { MadeCode } from '../src/lost/LostNewPage';
 import { LostNewBody, LostNewPage, resultKey } from '../src/lost/LostNewPage';
 import { lostNote, lostNoteWarns, LostPage } from '../src/lost/LostPage';
@@ -33,8 +33,8 @@ describe('the lost-code link', () => {
   it('has the server’s own shape and life: the server takes both from the pages’ module', () => {
     expect(TOKEN).toHaveLength(43);
     expect(server.LOST_TOKEN).toBe(LOST_TOKEN);
-    expect(server.LOST_LINK_MINUTES).toBe(LOST_LINK_MINUTES);
-    expect(LOST_LINK_MINUTES).toBe(60);
+    expect(server.LOST_LINK_HOURS).toBe(LOST_LINK_HOURS);
+    expect(LOST_LINK_HOURS).toBe(24);
   });
 
   it('fits 43 base64url characters only', () => {
@@ -144,7 +144,7 @@ describe('the press', () => {
 const byId = (root: El, id: string): El | null => root.querySelector(testId(id));
 
 function drawAsk(lang: Lang, mail: boolean): El {
-  return parse(renderToStaticMarkup(createElement(LostPage, { lang, mail, contact: LEGAL_CONTACT, minutes: LOST_LINK_MINUTES }))).querySelector(testId('lost'))!;
+  return parse(renderToStaticMarkup(createElement(LostPage, { lang, mail, contact: LEGAL_CONTACT, hours: LOST_LINK_HOURS }))).querySelector(testId('lost'))!;
 }
 
 describe('the asking page', () => {
@@ -188,19 +188,19 @@ describe('the asking page', () => {
     });
   }
 
-  it('says the same "a mail is on its way, if…" whoever bought, with the link’s minutes; the sign-up’s words for the rest', () => {
+  it('says the same "a mail is on its way, if…" whoever bought, with the link’s hours; the sign-up’s words for the rest', () => {
     const NOTES: Readonly<Record<SignupNote, string>> = {
       none: '',
       sending: t('en', 'sub.pressing'),
-      sent: t('en', 'lost.ask.sent', { minutes: 60 }),
+      sent: t('en', 'lost.ask.sent', { hours: 24 }),
       invalid: t('en', 'sub.invalid'),
       limited: t('en', 'sub.pressLimited'),
       unavailable: t('en', 'sub.pressUnavailable'),
     };
-    for (const [note, text] of Object.entries(NOTES)) expect(lostNote('en', note as SignupNote, 60), note).toBe(text);
-    expect(lostNote('ar', 'sent', 60)).toBe(t('ar', 'lost.ask.sent', { minutes: 60 }));
-    expect(lostNote('en', 'sent', 45)).toContain('45');
-    expect(t('en', 'lost.ask.sent', { minutes: 60 })).toContain('60');
+    for (const [note, text] of Object.entries(NOTES)) expect(lostNote('en', note as SignupNote, 24), note).toBe(text);
+    expect(lostNote('ar', 'sent', 24)).toBe(t('ar', 'lost.ask.sent', { hours: 24 }));
+    expect(lostNote('en', 'sent', 45)).toMatch(/45\D{0,2} hours/);
+    for (const lang of LANGS) expect(t(lang, 'lost.ask.sent', { hours: 24 }), lang).toMatch(/(^|\D)24(\D|$)/);
     expect((Object.keys(NOTES) as SignupNote[]).filter(lostNoteWarns)).toEqual(['invalid', 'limited', 'unavailable']);
   });
 });

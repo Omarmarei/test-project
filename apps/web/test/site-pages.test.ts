@@ -58,7 +58,7 @@ const CASES: readonly Case[] = [
   {
     id: 'lost',
     switchId: 'lost-switch',
-    draw: (lang) => createElement(LostPage, { lang, mail: true, contact: LEGAL_CONTACT, minutes: 60, footer }),
+    draw: (lang) => createElement(LostPage, { lang, mail: true, contact: LEGAL_CONTACT, hours: 24, footer }),
     href: (other) => `/buy/lost?lang=${other}`,
   },
   {

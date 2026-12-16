@@ -6,8 +6,12 @@
  */
 import type { WebProduct } from '@lablo/protocol';
 
-/** How long a lost-code link is good after its mail. */
-export const LOST_LINK_MINUTES = 60;
+/**
+ * How long a lost-code link is good after its mail: as long as the window an address's mails are
+ * counted in (`BUYER_MAIL_LIMITS.lostMail`), so while an ask mails nothing more, the newest mail's
+ * link still works (step 98c1).
+ */
+export const LOST_LINK_HOURS = 24;
 /** A lost-code link's token: 32 random bytes in base64url. */
 export const LOST_TOKEN = /^[A-Za-z0-9_-]{43}$/;
 

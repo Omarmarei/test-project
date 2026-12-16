@@ -15,7 +15,7 @@
  *   - **closed with no licence:** replaced or refunded.
  *
  *   No such order: no mail. Limits: per caller address (429), and per email address (past it:
- *   no mail, and the links already mailed stay good).
+ *   no mail, and the newest mail's links stay good until the next may go).
  * - `POST /v1/licence/lost/new?t=`: the page's button (mail scanners open links, so opening one
  *   never makes a code). `reissueLostCode` spends the link under the order's lock, inside the
  *   reissue's transaction, so a double press makes one code: 200 `{ code, product }` (the page
@@ -30,7 +30,7 @@
 import { createHash, randomBytes } from 'node:crypto';
 import type { WebProduct } from '@lablo/protocol';
 import type { PrismaClient } from '../generated/prisma/client';
-import { LOST_LINK_MINUTES, LOST_TOKEN } from '../lost/flow';
+import { LOST_LINK_HOURS, LOST_TOKEN } from '../lost/flow';
 import { t } from '../phone/catalog';
 import type { Lang } from '../phone/lang';
 import { LOCALES } from '../phone/lang';
@@ -47,8 +47,8 @@ import type { SubscribeRequest } from './subscribe';
 import { SUBSCRIBE_BODY_MAX_BYTES, subscribeRequestSchema } from './subscribe';
 
 // The link's token shape and how long it works: the pages' module holds them (step 87e2), so the browser checks a link as this does.
-export { LOST_LINK_MINUTES, LOST_TOKEN };
-export const LOST_LINK_MS = LOST_LINK_MINUTES * 60_000;
+export { LOST_LINK_HOURS, LOST_TOKEN };
+export const LOST_LINK_MS = LOST_LINK_HOURS * 3_600_000;
 /** The most orders one mail tells about: the newest paid. */
 export const LOST_ORDERS_MAX = 5;
 
@@ -71,7 +71,7 @@ interface LostWords {
   readonly found: string;
   /** An order's first line: `{product}` and the day it was paid, `{date}`. */
   readonly bought: string;
-  /** No TV used its code: before the link; `{minutes}` is how long it is good. */
+  /** No TV used its code: before the link; `{hours}` is how long it is good. */
   readonly unused: string;
   /** A TV used its code on `{date}`; the TV's own words for where the licence shows. */
   readonly used: string;
@@ -92,7 +92,7 @@ export const LOST_WORDS: Readonly<Record<Lang, LostWords>> = {
     subject: 'Your Lablo codes',
     found: 'Someone asked for the Lablo codes bought with this address. This is what we found:',
     bought: '{product}, bought on {date}:',
-    unused: 'No TV has used this code yet. To get a new code in its place (the old one then stops working), open this link within {minutes} minutes and press the button:',
+    unused: 'No TV has used this code yet. To get a new code in its place (the old one then stops working), open this link within {hours} hours and press the button:',
     used: 'A TV used this code on {date}. The licence is on that TV: Settings › Licence.',
     closed: 'This code was replaced or refunded.',
     notYou: 'If you didn’t ask for this, ignore this mail: nothing changes.',
@@ -101,7 +101,7 @@ export const LOST_WORDS: Readonly<Record<Lang, LostWords>> = {
     subject: 'رموز لابلو الخاصة بك',
     found: 'طلب أحدهم رموز لابلو المشتراة بهذا العنوان. هذا ما وجدناه:',
     bought: '{product}، اشتُري في {date}:',
-    unused: 'لم يستخدم أي تلفاز هذا الرمز بعد. لتحصل على رمز جديد بدلًا منه (ويتوقف القديم عن العمل)، افتح هذا الرابط خلال {minutes} دقيقة واضغط الزر:',
+    unused: 'لم يستخدم أي تلفاز هذا الرمز بعد. لتحصل على رمز جديد بدلًا منه (ويتوقف القديم عن العمل)، افتح هذا الرابط خلال {hours} ساعة واضغط الزر:',
     used: 'استخدم تلفاز هذا الرمز في {date}. الترخيص على ذلك التلفاز: الإعدادات › الترخيص.',
     closed: 'استُبدل هذا الرمز أو استُرد ثمنه.',
     notYou: 'إن لم تطلب هذا، فتجاهل هذه الرسالة: لن يتغير شيء.',
@@ -111,7 +111,7 @@ export const LOST_WORDS: Readonly<Record<Lang, LostWords>> = {
     subject: 'Vos codes Lablo',
     found: `Quelqu’un a demandé les codes Lablo achetés avec cette adresse. Voici ce que nous avons trouvé${NB}:`,
     bought: `{product}, achat du {date}${NB}:`,
-    unused: `Aucune télé n’a encore utilisé ce code. Pour obtenir un nouveau code à sa place (l’ancien cessera de fonctionner), ouvrez ce lien dans les {minutes} minutes et appuyez sur le bouton${NB}:`,
+    unused: `Aucune télé n’a encore utilisé ce code. Pour obtenir un nouveau code à sa place (l’ancien cessera de fonctionner), ouvrez ce lien dans les {hours} heures et appuyez sur le bouton${NB}:`,
     used: `Une télé a utilisé ce code le {date}. La licence est sur cette télé${NB}: Paramètres › Licence.`,
     closed: 'Ce code a été remplacé ou remboursé.',
     notYou: `Si vous n’avez rien demandé, ignorez ce courriel${NB}: rien ne change.`,
@@ -120,7 +120,7 @@ export const LOST_WORDS: Readonly<Record<Lang, LostWords>> = {
     subject: 'Sus códigos de Lablo',
     found: 'Alguien pidió los códigos de Lablo comprados con esta dirección. Esto es lo que encontramos:',
     bought: '{product}, compra del {date}:',
-    unused: 'Ningún televisor ha usado este código todavía. Para obtener un código nuevo en su lugar (el anterior dejará de funcionar), abra este enlace dentro de {minutes} minutos y presione el botón:',
+    unused: 'Ningún televisor ha usado este código todavía. Para obtener un código nuevo en su lugar (el anterior dejará de funcionar), abra este enlace dentro de {hours} horas y presione el botón:',
     used: 'Un televisor usó este código el {date}. La licencia está en ese televisor: Configuración › Licencia.',
     closed: 'Este código fue reemplazado o reembolsado.',
     notYou: 'Si usted no pidió esto, ignore este correo electrónico: nada cambia.',
@@ -141,7 +141,7 @@ export function lostMail(to: string, lang: Lang, items: readonly LostItem[], lin
   const lines = [shared.hello, '', words.found, ''];
   for (const item of items) {
     lines.push(words.bought.replace('{product}', t(lang, `buy.${item.product}`)).replace('{date}', endDate(lang, item.paidAt)));
-    if (item.state === 'unused') lines.push(words.unused.replace('{minutes}', String(LOST_LINK_MINUTES)), item.link);
+    if (item.state === 'unused') lines.push(words.unused.replace('{hours}', String(LOST_LINK_HOURS)), item.link);
     else if (item.state === 'used') lines.push(words.used.replace('{date}', endDate(lang, item.usedAt)));
     else lines.push(words.closed);
     lines.push('');

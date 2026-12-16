@@ -387,6 +387,22 @@ describe('POST /v1/licence/lost', () => {
     expect(await linkFor()).toMatch(/^[A-Za-z0-9_-]{43}$/);
   });
 
+  it('never leaves a buyer without a link: 9 hours after the day’s third mail an ask mails nothing, and the third mail’s link still makes the code (step 98c1)', async () => {
+    const order = await paid();
+    await linkFor();
+    await linkFor();
+    const third = await linkFor();
+    clock += 9 * 3_600_000;
+    const mails = sender.sentTo(BUYER).length;
+    expect((await ask(BUYER)).status).toBe(202);
+    await settle();
+    expect(sender.sentTo(BUYER)).toHaveLength(mails);
+    const pressed = await press(third);
+    expect(pressed.status).toBe(200);
+    expect((await client.webOrder.findUnique({ where: { id: order.order } }))!.codeHash).toBe(voucherHash((pressed.body as { code: string }).code));
+    await settle();
+  });
+
   it('mails nothing when no order has the address, and logs a failed send by its kind only', async () => {
     expect(await mailLostCodes(lostDeps(), { email: BUYER, lang: 'en' }, ORIGIN)).toBe('none');
     await paid();
@@ -427,7 +443,7 @@ describe('POST /v1/licence/lost/new', () => {
     expect(await client.licence.findFirst({ where: { voucherHash: voucherHash(code) }, select: { kind: true, tvIdHash: true, coveredTvIdHash: true } })).toStrictEqual({ kind: 'one', tvIdHash: tv.tvIdHash, coveredTvIdHash: tv.tvIdHash });
   });
 
-  it('answers 404 for a malformed token, an unknown one, and one 60 minutes old', async () => {
+  it('answers 404 for a malformed token, an unknown one, and one 24 hours old', async () => {
     await paid();
     const token = await linkFor();
     for (const bad of ['', token.slice(1), `${token}A`, `${token.slice(1)}=`]) expect((await press(bad)).status, bad).toBe(404);

@@ -126,8 +126,8 @@ async function seedOrders(): Promise<void> {
   await owner.voucher.create({ data: { codeHash: VOUCHER, kind: 'one', maxUses: 1, uses: 1 } });
   await owner.licence.create({ data: { kind: 'one', store: 'voucher', tvIdHash: TV, voucherHash: VOUCHER, receiptHash: key('rtL', 'x'), createdAt: new Date(uo - 9 * DAY) } });
   // "Lost your code?": A's link works a millisecond more, B's has just stopped working.
-  await owner.buyerMail.update({ where: { id: 'rt-mA' }, data: { lostTokenHash: 'lost-a', lostLinkAt: new Date(NOW - HOUR + 1) } });
-  await owner.buyerMail.update({ where: { id: 'rt-mB' }, data: { lostTokenHash: 'lost-b', lostLinkAt: new Date(NOW - HOUR) } });
+  await owner.buyerMail.update({ where: { id: 'rt-mA' }, data: { lostTokenHash: 'lost-a', lostLinkAt: new Date(NOW - DAY + 1) } });
+  await owner.buyerMail.update({ where: { id: 'rt-mB' }, data: { lostTokenHash: 'lost-b', lostLinkAt: new Date(NOW - DAY) } });
 }
 
 describe('the retention proof (RELAY step 94f5)', () => {
@@ -177,14 +177,14 @@ describe('the retention proof (RELAY step 94f5)', () => {
     expect(facts.lines.find((line) => line.id === 'sync')!.where).toBe('SyncSlot.updatedAt (the household’s latest)');
     expect(facts.run).toStrictEqual({ startedAt: NOW - 4 * HOUR, finishedAt: NOW - 4 * HOUR + MINUTE, ok: true });
     expect([facts.at, facts.slackMs]).toStrictEqual([NOW, RETENTION_SLACK_MS]);
-    expect(facts.lostLinks).toStrictEqual({ limitMs: HOUR, live: 1, dead: 1 });
+    expect(facts.lostLinks).toStrictEqual({ limitMs: DAY, live: 1, dead: 1 });
     expect(facts.paymentStarts).toStrictEqual({ rows: 2, oldestMs: 3 * DAY });
   });
 
   it('reads an empty database and a job that never ran', async () => {
     const facts = await retentionFacts(reader, NOW);
     expect(facts.lines.map((line) => [line.id, line.rows, line.oldestMs, line.past, line.went])).toStrictEqual(RETENTION_IDS.map((id) => [id, 0, null, 0, null]));
-    expect([facts.run, facts.lostLinks, facts.paymentStarts]).toStrictEqual([null, { limitMs: HOUR, live: 0, dead: 0 }, { rows: 0, oldestMs: null }]);
+    expect([facts.run, facts.lostLinks, facts.paymentStarts]).toStrictEqual([null, { limitMs: DAY, live: 0, dead: 0 }, { rows: 0, oldestMs: null }]);
   });
 
   it('takes only a number from the run’s counts', () => {

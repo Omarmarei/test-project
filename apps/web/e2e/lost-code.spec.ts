@@ -99,7 +99,7 @@ for (const { lang, product, goodsid } of CASES) {
       await page.getByTestId('lost-email').fill(`e2e-nobody-${hex(6)}@example.com`);
       await page.getByTestId('lost-send').click();
       await expect(root).toHaveAttribute('data-note', 'sent');
-      const sent = t(lang, 'lost.ask.sent', { minutes: 60 });
+      const sent = t(lang, 'lost.ask.sent', { hours: 24 });
       await expect(page.getByTestId('lost-note')).toHaveText(sent);
       await page.getByTestId('lost-email').fill(email);
       await page.getByTestId('lost-send').click();

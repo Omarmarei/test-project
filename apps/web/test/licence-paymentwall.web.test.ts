@@ -10,7 +10,7 @@ import * as pingbackRouteModule from '../src/app/v1/licence/paymentwall/route';
 import type { PrismaClient } from '../src/generated/prisma/client';
 import { createDb } from '../src/server/db';
 import type { LicenceDeps } from '../src/server/licence';
-import { checkLicence, createHousehold, licenceRoute, PAYMENT_START_MS, paymentwallPingback, startPayment } from '../src/server/licence';
+import { checkLicence, createHousehold, licenceDeps, licenceRoute, PAYMENT_START_MS, paymentwallPingback, startPayment } from '../src/server/licence';
 import { LicenceSetupError, resetLicenceSetup } from '../src/server/licence-setup';
 import type { PaymentEvent } from '../src/server/payment-alerts';
 import { resetPriceBook } from '../src/server/price-book';
@@ -598,6 +598,77 @@ describe('an unknown household or product', () => {
   });
 });
 
+describe('a test purchase in production (step 98c1)', () => {
+  const CLOSED = 'info: licence: paymentwall test pingback changed nothing (test purchases are closed)';
+  /** The deps on Vercel, with `PAYMENTWALL_TEST_UNTIL` as given. */
+  const onVercel = (testUntil?: string, changes: Partial<LicenceDeps> = {}): LicenceDeps => deps({ production: true, testUntil, ...changes });
+  const test = (values: Record<string, string>): Record<string, string> => ({ ...values, is_test: '1' });
+
+  /** An unpaid website order, and its id: Paymentwall's `uid`. */
+  async function unpaidOrder(): Promise<string> {
+    const id = `o${randomBytes(16).toString('hex')}`;
+    await client.webOrder.create({ data: { id, kind: 'one', codeHash: randomBytes(32).toString('base64url'), createdAt: new Date(T0) } });
+    return id;
+  }
+  const orderOf = (id: string) => client.webOrder.findUniqueOrThrow({ where: { id }, select: { refHash: true, paidAt: true } });
+
+  beforeEach(async () => {
+    await raw.query('DELETE FROM "WebOrder"');
+  });
+  afterAll(async () => {
+    await raw.query('DELETE FROM "WebOrder"');
+  });
+
+  it('answers OK and gives nothing unless one was opened: no licence, no paid order, no code, nothing read', async () => {
+    const { tv, home } = await seatedHome();
+    const order = await unpaidOrder();
+    expect(await send(test(fields(home.householdId, 'home', 't98c1-1')), onVercel())).toStrictEqual(OK);
+    expect(await send(test(fields(order, 'one', 't98c1-2')), onVercel())).toStrictEqual(OK);
+    expect(await licences()).toStrictEqual([]);
+    expect(await orderOf(order)).toStrictEqual({ refHash: null, paidAt: null });
+    expect(await client.voucher.count()).toBe(0);
+    expect((await stateOf(tv)).state).not.toBe('licensed');
+    // Not even a read: a made-up household's answer is the same.
+    const noDb = (): never => {
+      throw new Error('the database was read');
+    };
+    expect(await send(test(fields(newHome().householdId, 'home', 't98c1-3')), onVercel(undefined, { db: noDb }))).toStrictEqual(OK);
+    expect(logged).toStrictEqual([CLOSED, CLOSED, CLOSED]);
+  });
+
+  it('counts through the day PAYMENTWALL_TEST_UNTIL names (UTC), and not a millisecond after it', async () => {
+    const { tv, home } = await seatedHome();
+    const order = await unpaidOrder();
+    const until = onVercel('2026-12-01');
+    clock = Date.UTC(2026, 11, 2);
+    expect(await send(test(fields(home.householdId, 'home', 't98c1-4')), until)).toStrictEqual(OK);
+    expect(await send(test(fields(order, 'one', 't98c1-5')), until)).toStrictEqual(OK);
+    expect(await licences()).toStrictEqual([]);
+    expect(await orderOf(order)).toStrictEqual({ refHash: null, paidAt: null });
+    expect(logged).toStrictEqual([CLOSED, CLOSED]);
+    clock -= 1;
+    expect(await send(test(fields(home.householdId, 'home', 't98c1-4')), until)).toStrictEqual(OK);
+    expect(await send(test(fields(order, 'one', 't98c1-5')), until)).toStrictEqual(OK);
+    expect(await licences()).toStrictEqual([row(home.householdId, 'home', 't98c1-4', clock)]);
+    expect(await orderOf(order)).toStrictEqual({ refHash: storeRefHash('t98c1-5'), paidAt: new Date(clock) });
+    expect(await client.voucher.count()).toBe(1);
+    expect(await stateOf(tv)).toMatchObject({ state: 'licensed', licence: { kind: 'home' } });
+    expect(logged).toStrictEqual([CLOSED, CLOSED]);
+  });
+
+  it('closed, still takes a live purchase, and a test refund of what a test bought while it was open', async () => {
+    const { home } = await seatedHome();
+    expect(await send(test(fields(home.householdId, 'home', 't98c1-6')), onVercel('2026-12-01'))).toStrictEqual(OK);
+    expect(await send(fields(home.householdId, 'one', 'b98c1-1'), onVercel())).toStrictEqual(OK);
+    // Only "1" makes it a test.
+    expect(await send({ ...fields(home.householdId, 'one', 'b98c1-2'), is_test: '0' }, onVercel())).toStrictEqual(OK);
+    clock += DAY;
+    expect(await send(test(fields(home.householdId, 'home', 't98c1-6', '2', { reason: '9' })), onVercel('2026-12-01'))).toStrictEqual(OK);
+    expect(await licences()).toStrictEqual([row(home.householdId, 'home', 't98c1-6', T0, T0 + DAY), row(home.householdId, 'one', 'b98c1-1'), row(home.householdId, 'one', 'b98c1-2')]);
+    expect(logged).toStrictEqual([]);
+  });
+});
+
 describe('the checks before the database', () => {
   const noDb = (): never => {
     throw new Error('the database was read');
@@ -690,6 +761,13 @@ describe('the route', () => {
   it('answers GET only', () => {
     expect(Object.keys(pingbackRouteModule).sort()).toStrictEqual(['GET', 'dynamic']);
     expect(pingbackRouteModule.dynamic).toBe('force-dynamic');
+  });
+
+  it('reads PAYMENTWALL_TEST_UNTIL for the pingback (step 98c1)', async () => {
+    delete process.env.PAYMENTWALL_TEST_UNTIL;
+    expect((await licenceDeps()).testUntil).toBeUndefined();
+    process.env.PAYMENTWALL_TEST_UNTIL = '2026-12-01';
+    expect((await licenceDeps()).testUntil).toBe('2026-12-01');
   });
 
   it('answers 503 without CORS while the env is unset, naming the variables', async () => {

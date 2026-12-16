@@ -7,7 +7,7 @@ import { LegalPage } from '../src/legal/LegalPage';
 import { legalLangOf } from '../src/legal/legal-lang';
 import { LANGS, otherLangs } from '../src/phone/lang';
 import { BUYER_UNUSED_KEPT_MS, CODE_MAIL_RETRY_MS } from '../src/server/buyer-mail';
-import { LOST_LINK_MINUTES, LOST_LINK_MS } from '../src/server/lost-code';
+import { LOST_LINK_HOURS, LOST_LINK_MS } from '../src/server/lost-code';
 import type { El } from './markup';
 import { parse, tag, testId } from './markup';
 
@@ -112,8 +112,8 @@ describe("the privacy text's numbers on a buyer's email (decision 16, RELAY step
     expect(BUYER_MAIL_FACTS.codeRetryDays * DAY).toBe(CODE_MAIL_RETRY_MS);
   });
 
-  it("quotes the lost-code link's minutes", () => {
-    expect(BUYER_MAIL_FACTS.lostLinkMinutes).toBe(LOST_LINK_MINUTES);
-    expect(BUYER_MAIL_FACTS.lostLinkMinutes * 60_000).toBe(LOST_LINK_MS);
+  it("quotes the lost-code link's hours", () => {
+    expect(BUYER_MAIL_FACTS.lostLinkHours).toBe(LOST_LINK_HOURS);
+    expect(BUYER_MAIL_FACTS.lostLinkHours * 3_600_000).toBe(LOST_LINK_MS);
   });
 });
