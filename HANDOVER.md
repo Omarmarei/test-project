@@ -4,7 +4,7 @@ Worktree `D:/Claude Code PlayGround/IPTV-relay-20261101-214120`, branch `relay/i
 ## State
 - **PR #73 (vitest 4) is merged** (`55359793`), the repo is private again, lablo.net's health is all up. **Vercel posted no deploy for that merge** (its check suite stayed `queued`, no commit status after 15 minutes). Production runs `455a073a`'s build; #73 changes nothing that ships.
 - **98d is ticked:** 98d2's last look passed.
-- **98f1 is built and green, not pushed:** `a26a9c83` (code and tests) and `379600fd` (plan) sit on the branch on top of `origin/main`. Checked: lint, typecheck, the unit suite (23,643), `build:tv`. No PR is open, so pushing is free.
+- **98f1 is built, green and pushed to the branch:** `a26a9c83` (code and tests) and `379600fd` (plan), on top of `origin/main`. Checked: lint, typecheck, the unit suite (23,643), `build:tv`. No PR is open.
 - The tree is clean. Lablo-docs is pushed and clean. No migration and no hand-made deploy in this leg.
 
 ## Next, in order
