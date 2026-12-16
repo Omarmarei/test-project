@@ -4140,6 +4140,14 @@ These are available: fetch with streams, TextDecoder, IntersectionObserver, IDB 
 - **Not done:** a CSS seed for the grid (the self-test would walk to the movies screen in six more runs; the engines job is at 17 of its 25 minutes); the details, playing and resume on the old engines (26c, 26d).
 - **Size:** main's own code 365.2 → 365.3 KB (Tizen) and 352.6 → 352.7 KB (webOS); app.css unchanged; 219 core-js modules on both.
 
+**Built in step 99a: the TV page's content policy** (`tools/build/src/content-policy.ts`; `e2e/content-policy.spec.ts`; runbook tv-build.md, "The content policy"):
+- **What:** a `<meta http-equiv="Content-Security-Policy">` above everything the built `index.html` loads, on both platforms. `default-src 'none'`, then the places the app needs: its own files, the boot-error script by its hash, Blob workers, any http(s) address for a provider's lists, pictures and streams, and the relay's one WebSocket. A Blob worker takes the page's policy.
+- **Why a tag and not a header:** the app is served from `file://`, where nothing sends headers. `frame-ancestors`, `report-uri` and `sandbox` don't work in a tag; the app needs none of them.
+- **Per platform:** `object-src 'self'` on Tizen, because AVPlay's `<object>` has no address and is checked as the page's own (the same answer on Chromium 68 and on today's: refused under `'none'`); `rtsp:` in `media-src` on webOS, so that the policy isn't what decides spike S4.
+- **Not narrowed on purpose:** `connect-src`, `img-src` and `media-src` take every http and https address, since a user's provider is anywhere. The policy limits what can run in the page, not whom the app may ask.
+- **Paymentwall** (step 75b): a webOS build with a project key widens its own policy (their host, `'unsafe-eval'`, inline styles and handlers), untried against their real script.
+- **The old engine:** `watchErrors` (`tools/engines/src/scenario.ts`) reads Chromium 68's `Log` domain, so every walk fails on a refusal; `seed-policy-too-tight` proves it.
+
 **Built in step 26q: the walk's guide across midnight** (`apps/tv/src/guide/guide-state.ts`'s `askedDays`; `tools/engines/src/docker.ts`'s `engineZone`, `verify-engines.ts --hour`; runbook old-engines.md, "The engine's zone"):
 - **What failed:** PR #66's engines job (2026-11-11, 21:15 UTC; the containers ran in UTC). On Chromium 53, 56 and 68, both bundles and both languages, "three programmes on" expected the cursor at 01:00 and saw 00:30 (the view from 23:00). The walk had passed on PR #65's run at another hour, and the guide's code hadn't changed.
 - **The cause was the app.** The guide asked only the days its two-hour view crosses. At 21:15 the view (21:00–23:00) stayed inside the day, so the next day wasn't read when the walk's three keys crossed midnight. The keys come without a rest between them, as a viewer's quick presses do.

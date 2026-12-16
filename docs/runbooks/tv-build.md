@@ -47,7 +47,7 @@ How `pnpm build:tv`, `pnpm dev` and `pnpm device` work, and the manual Tizen ste
 6. **Platform isolation.** The Tizen bundle must not contain webOS adapter code (`PalmSystem`, `webOSRelaunch`) and vice versa (`tvinputdevice`, `productinfo`); neither may contain the desktop adapter.
    - **webOS ACG (step 16a, [ADR-012](../adr/ADR-012-lg-minimum-webos5.md)):** every webOS manifest has `requiredACG` (the app `deviceinfo.query` since step 32b, for the backup's LGUDID, and `settings.query` since step 69e2b, for a prayer alert's screen reader ask; the lab `deviceinfo.query` and `settings.query`). The build fails when a webOS bundle has a `luna://` URI missing from `LUNA_ACG` (`tools/build/src/acg.ts`), when a manifest declares a group no known call needs, or when the lab misses the group of a call it carries. `acg.test.ts` fails when app or `ui` code calls a luna-backed `Platform` method (`deviceSecret`, `screenReader`) without its group in `platforms/webos/appinfo.json`.
    - **The rule:** a new luna call goes into `LUNA_ACG` with its group from [LG's ACG guide](https://webostv.developer.lge.com/develop/guides/acg-guide), and the group into the manifest of each app that calls it. webOS TV 27+ denies a call whose group is missing (errorCode -1) and the Seller Lounge refuses a manifest without the field. Services LG's ACG table doesn't list (`com.webos.service.tts/speak`, `com.webos.media/selectTrack`) are fallbacks only, never the primary route.
-7. **Stage** `dist/tv/<platform>/`: `index.html` (classic scripts; Tizen also loads `$WEBAPIS/webapis/webapis.js`), `main.js`, `settings.js` (step 35e: main.js loads it beside the page), `ar.js` (step 61d: the Arabic catalog, loaded before the first Arabic screen), `app.css`, `assets/` (fonts and their licence), the platform manifest with `{{version}}` replaced by `apps/tv/package.json` `version`, and the icons from `platforms/<platform>/`.
+7. **Stage** `dist/tv/<platform>/`: `index.html` (classic scripts under a content policy, step 99a, "The content policy" below; Tizen also loads `$WEBAPIS/webapis/webapis.js`), `main.js`, `settings.js` (step 35e: main.js loads it beside the page), `ar.js` (step 61d: the Arabic catalog, loaded before the first Arabic screen), `app.css`, `assets/` (fonts and their licence), the platform manifest with `{{version}}` replaced by `apps/tv/package.json` `version`, and the icons from `platforms/<platform>/`.
 8. **Package** into `dist/packages/`:
    - **webOS:** `ares-package --no-minify` from `@webos-tools/cli` (a devDependency; no global install). Output: `com.lablo.iptv_<version>_all.ipk`. `--no-minify` keeps the shipped bytes identical to the gated ones.
    - **Tizen:** only when the Tizen CLI is on PATH **and** `TIZEN_SIGNING_PROFILE` names a certificate profile. Otherwise the build prints why it skipped and still succeeds.
@@ -75,6 +75,27 @@ Omar's decision of 2026-11-21 ([ADR-014](../adr/ADR-014-settings-loaded-on-first
 - **Checked:** `tools/build` unit tests run the split bundles in a fake page (`test/script-page.ts`); `e2e/tv-bundle.spec.ts` opens Settings in the store build from `file://` with settings.js missing first (the failure, Back, "Try again" once it is back); `e2e/settings-loading.spec.ts` holds the file in `pnpm dev` (the quiet 300 ms, the spinner, Back); the old-engine walk opens Settings on Chromium 68 (on 53 and 56 too until step 61b; old-engines.md).
 - **Later screens:** steps 36, 38 and 40's screens go into settings.js (under `apps/tv/src/settings/`). A new lazy file needs its line in `APP_LAZY` (the file and the modules only it may hold) and the loader's shape rule (one file per `import()`, needing only main.js).
 - **ar.js** (step 61d, ADR-011's "Catalogs on demand", ADR-014's "Several lazy files"): the Arabic catalog, `import('./ar')` in `apps/tv/src/i18n/index.ts`. main.js 470.6 → 420.8 KB on Tizen, 456.9 → 407.0 KB on webOS; ar.js 50.9 KB. The `.ipk` holds it.
+
+## The content policy (step 99a)
+
+Each build's `index.html` starts with a `<meta http-equiv="Content-Security-Policy">`: the list of places the page may load from. **What the list doesn't name is refused**, in the page and in its Blob workers. The list and the reason for each entry are in `tools/build/src/content-policy.ts`; `renderIndexHtml` writes the tag above every script and stylesheet. The store build and the test copy have it; the lab and the vectors page, which never ship, don't.
+
+| What | From where |
+|---|---|
+| Scripts, styles, fonts | the app's own files beside the page; the boot-error script by its hash. No `eval`, no inline style |
+| Workers | Blob URLs |
+| Lists, guides, our API | any `http:` or `https:` address (a provider is anywhere, and many have no https); the relay's one WebSocket |
+| Pictures | `http:`, `https:`, and `data:` (a logo written into a playlist) |
+| Streams | `http:`, `https:`; `rtsp:` too on the LG |
+| `<object>` | Samsung: the page's own, which is how AVPlay's picture is checked. LG: none |
+
+- **Adding something to the app that loads from a new kind of place** (a script of a vendor's, a second WebSocket, `MediaSource`, an inline `<style>`) needs an entry in that file, or the TV refuses it with nothing on the screen. `content-policy.test.ts` pins the whole list, so a change there is a decision: write its reason in the module's comment and try it on both TVs.
+- **In dev it isn't there:** `pnpm dev` serves Vite's own page. A refusal shows first in the built bundles (`e2e/content-policy.spec.ts`, `pnpm verify:engines`).
+- **To see a refusal:** DevTools' console says "Refused to …" with the directive that refused it (`pnpm device inspect`; on Chromium 68 only the `Log` domain has it, the source `security`, or `worker` for a Blob worker's).
+- **Setting an element's style** from code (`el.style.left = …`, `el.style.cssText = …`) is allowed. A `style` attribute is not, in markup or by `setAttribute('style', …)`, and neither is a `<style>` a script adds.
+- **An LG build that sells through Paymentwall** (a project key in `tv-defines.config.ts`) gets a wider policy by itself: their host for scripts and styles, `'unsafe-eval'`, and inline styles and handler attributes. It was written from their script's text and has not met their real screens yet (step 75b).
+
+**Checked:** `content-policy.test.ts` and `platform-files.test.ts`; `e2e/content-policy.spec.ts` on both store builds from `file://` (16 tries, each refused by its own directive, but AVPlay's object on Tizen; a playlist added, a channel played, a backup stored and restored with nothing refused); every walk of `pnpm verify:engines` on Chromium 68, which fails on a refusal. On the real TVs: step 99c.
 
 ## The Lablo Lab build (step 15a)
 
