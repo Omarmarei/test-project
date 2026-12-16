@@ -1,4 +1,4 @@
-import { existsSync, readFileSync } from 'node:fs';
+import { cpSync, existsSync, readFileSync, writeFileSync } from 'node:fs';
 import type { Server } from 'node:http';
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
@@ -25,6 +25,7 @@ import { SETTINGS_FIRST, toSettingsRow } from './settings-rows';
  * - what the policy doesn't name is refused, each try by the directive that should refuse it, and
  *   nothing of it reaches the server: inline code, `eval`, a script, a stylesheet or a frame from
  *   the network, another WebSocket. A looser policy lets one of them through;
+ * - the app's own files load where the TV gives the app an origin of its own, as webOS does;
  * - a provider's picture is drawn, from plain http or written into the playlist;
  * - the app works under it with nothing refused: a playlist over http added, a channel that really
  *   plays, a backup stored and, on a new TV, brought back by its code, the playlist read again.
@@ -140,6 +141,33 @@ for (const platform of PLATFORMS) {
       expect(at, `${dist} has another policy, or none`).toBeGreaterThan(0);
       expect(at).toBeLessThan(html.search(/<(link|script|body)/));
     }
+  });
+
+  test(`the ${platform} page starts where the TV gives the app an origin of its own (step 99c)`, async ({ page }, testInfo) => {
+    // On webOS `'self'` is `file://com.lablo.iptv-webos`, and no file of the app is there: a policy
+    // with `'self'` alone refused main.js and app.css on the LG. A desktop gives no app an origin of
+    // its own, so a copy of the build has one written in `'self'`'s place that nothing matches.
+    const copy = testInfo.outputPath('own-origin');
+    cpSync(path.dirname(index(platform)), copy, { recursive: true });
+    const html = readFileSync(index(platform), 'utf8');
+    const elsewhere = html.replace(/<meta http-equiv="Content-Security-Policy"[^>]*>/, (tag) => tag.replaceAll("'self'", 'https://own-origin.invalid'));
+    expect(elsewhere).toContain("script-src https://own-origin.invalid");
+    expect(elsewhere).not.toContain("'self'");
+    writeFileSync(path.join(copy, 'index.html'), elsewhere);
+
+    const refusals = await watchRefusals(page);
+    await page.goto(pathToFileURL(path.join(copy, 'index.html')).href);
+    await expect.poll(refusals).toEqual([]);
+    await expect(page.getByTestId('onboarding')).toHaveAttribute('data-ready', 'true');
+    // The page's fonts, and a Samsung's picture: checked as the app's own files too.
+    const fonts = await page.evaluate(async (avplay) => {
+      if (avplay) document.body.appendChild(Object.assign(document.createElement('object'), { type: 'application/avplayer' }));
+      await Promise.all(Array.from(document.fonts, (font) => font.load()));
+      return Array.from(document.fonts, (font) => font.status);
+    }, platform === 'tizen');
+    expect(fonts.length).toBeGreaterThan(0);
+    expect(new Set(fonts)).toEqual(new Set(['loaded']));
+    expect(await refusals()).toEqual([]);
   });
 
   test(`the ${platform} page refuses what its policy doesn't name (step 99a)`, async ({ page }) => {

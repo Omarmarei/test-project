@@ -331,6 +331,32 @@ describe('createEngines (RELAY step 18)', () => {
   });
 });
 
+describe("the webOS platform's store country (RELAY step 99c)", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it('asks the TV again each time: its owner can change the LG Services country', async () => {
+    const given = ['EG', 'SA'];
+    vi.stubGlobal('window', {
+      PalmServiceBridge: class {
+        onservicecallback: ((message: string) => void) | null = null;
+        call(_uri: string, params: string): void {
+          const [key] = (JSON.parse(params) as { keys: [string] }).keys;
+          const answer = { returnValue: true, settings: { [key]: key === 'smartServiceCountryCode2' ? given.shift() : 'TUN' } };
+          setTimeout(() => this.onservicecallback?.(JSON.stringify(answer)), 0);
+        }
+      },
+    });
+    const platform = createWebosPlatform();
+    expect(await platform.storeCountry?.()).toBe('EG');
+    expect(await platform.storeCountry?.()).toBe('SA');
+  });
+
+  it('is null where there is no luna service', async () => {
+    vi.stubGlobal('window', {});
+    expect(await createWebosPlatform().storeCountry?.()).toBeNull();
+  });
+});
+
 describe("the webOS platform's store (RELAY step 75a2)", () => {
   it('is Paymentwall with a project key, and none without one', async () => {
     expect(createWebosPlatform().store).toBeUndefined();

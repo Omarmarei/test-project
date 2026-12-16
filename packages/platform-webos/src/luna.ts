@@ -131,6 +131,25 @@ export function readLgudid(bridge: BridgeFactory = palmServiceBridge, timeoutMs 
   return lunaRequest(DEVICE_ID_URI, '{"idType":["LGUDID"]}', { bridge, timeoutMs }).then(lgudidFrom, () => null);
 }
 
+export const STORE_COUNTRY_URI = 'luna://com.webos.settingsservice/getSystemSettings';
+
+/**
+ * The TV's "LG Services country", the one its store sells in, from a `getSystemSettings` answer
+ * (RELAY step 99c): two letters, upper case; `null` when it doesn't say. Never the setting
+ * `country`, the broadcast one: an LG in Egypt answered `EG` here and `TUN` there.
+ */
+export function storeCountryFrom(answer: Record<string, unknown>): string | null {
+  const settings = answer.settings as { smartServiceCountryCode2?: unknown } | null | undefined;
+  const given = settings === null || settings === undefined ? undefined : settings.smartServiceCountryCode2;
+  const code = typeof given === 'string' ? given.toUpperCase() : '';
+  return /^[A-Z]{2}$/.test(code) ? code : null;
+}
+
+/** The TV's store country, or `null` when the service is missing, refuses or has none. */
+export function readStoreCountry(bridge: BridgeFactory = palmServiceBridge, timeoutMs = 3000): Promise<string | null> {
+  return lunaRequest(STORE_COUNTRY_URI, '{"category":"option","keys":["smartServiceCountryCode2"]}', { bridge, timeoutMs }).then(storeCountryFrom, () => null);
+}
+
 export const SELECT_TRACK_URI = 'luna://com.webos.media/selectTrack';
 
 /**

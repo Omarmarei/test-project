@@ -16,13 +16,13 @@ import { DIGIT_INTENTS, nativeKeyboardAsked } from '@lablo/platform-api';
 import { Html5Engine, createStageVideo } from '@lablo/player';
 import { parsePalmDeviceInfo, webosVersionFacts } from './device';
 import { createPaymentwallStore, paymentwallPage } from './paymentwall';
-import { readLgudid, webosSelectTrack } from './luna';
+import { readLgudid, readStoreCountry, webosSelectTrack } from './luna';
 import { readAudioGuidance, webosSpeak } from './speech';
 
 export type { WebosDeviceInfo, WebosVersionFacts, WebosVersionSource } from './device';
 export { parsePalmDeviceInfo, webosChromiumVersion, webosMajorFromChromium, webosModelYear, webosVersionFacts } from './device';
 export type { BridgeFactory, ServiceBridge } from './luna';
-export { DEVICE_ID_URI, LunaError, SELECT_TRACK_URI, jsonText, lgudidFrom, lunaRequest, palmServiceBridge, readLgudid, webosSelectTrack } from './luna';
+export { DEVICE_ID_URI, LunaError, SELECT_TRACK_URI, STORE_COUNTRY_URI, jsonText, lgudidFrom, lunaRequest, palmServiceBridge, readLgudid, readStoreCountry, storeCountryFrom, webosSelectTrack } from './luna';
 export { AUDIO_GUIDANCE_URI, TTS_URI, audioGuidanceFrom, readAudioGuidance, webosSpeak } from './speech';
 export type { PaymentwallGateway, PaymentwallPage, PaymentwallProduct, PaymentwallStoreOptions } from './paymentwall';
 export { PAYMENTWALL_PRODUCT_IDS, PAYMENTWALL_SDK_URL, createPaymentwallStore, householdHex, paymentwallPage, paymentwallPrice } from './paymentwall';
@@ -165,6 +165,8 @@ export function createWebosPlatform(options: WebosPlatformOptions = {}): Platfor
     onSoftKeyboard: (listener: (visible: boolean) => void): (() => void) => watchKeyboardState(document, listener),
     rootBackPolicy: () => 'platform-back',
     deviceSecret: () => readLgudid(),
+    // Asked at every check (step 99c): the owner can change it in the TV's own settings.
+    storeCountry: () => readStoreCountry(),
     // No screensaver API for webOS apps: full-screen video keeps it away (LG's screensaver guide).
     setScreenSaver: (): Promise<PlatformCall> => Promise.resolve('unsupported'),
     screenReader: () => readAudioGuidance(),

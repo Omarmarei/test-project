@@ -19,15 +19,15 @@ Every build step is finished; what is left needs a real TV (RELAY leg 668, 2026-
 | Install over the old app | `pnpm device install webos tv` | `pnpm device install tizen <serial>` |
 | Inspector | `pnpm tv inspect --webos tv`, left running (port 9998) | `pnpm tv setup <tv-ip>`, then `pnpm tv inspect` (prints the port) |
 
-A store build takes its licence from lablo.net and shows the trial's chip. That is expected.
+A store build takes its licence from lablo.net. Until the sale opens, the production config has no licence rule: the TV is `exempt`, with no chip and no "Licence" row in Settings.
 
 ## The order
 
-**1. 99c, the content policy. Both TVs, before any store package.** A policy that is too tight is a black screen.
+**1. 99c, the content policy. Both TVs, before any store package.** A policy that is too tight is a black screen. **The LG passed on 2026-12-16** (leg 670), after one fix: its own files needed `file:` beside `'self'`. The Samsung is open.
 1. The app starts, and the list is there.
 2. A live channel shows its picture and sound: `pnpm tv eval` the player's state and position twice, 5 s apart. On the Samsung this is AVPlay's `<object>`.
-3. The channel logos show (`img.naturalWidth` above 0).
-4. About shows the TV's model. On the Samsung that proves `webapis.js` loaded.
+3. The channel logos show (`img.naturalWidth` above 0). They are off by default: Settings › Appearance › Channel logos, and back to what it was.
+4. On the Samsung, `webapis.js` loaded: `pnpm tv eval 'typeof webapis.productinfo'` says `object`. (About shows the version and the TV ID, not the model. Don't press "Send a report to support" to see the model: it sends at once.)
 5. Open Settings, the guide, and a film; then `node artifacts/668-tools/policy-log.mjs 9998` (on the Samsung: the printed port, then `/`). It prints the page's policy and everything it refused since the start, in the workers too. **Pass: `refused: 0`.**
 
 If something is refused: `tools/build/src/content-policy.ts` gets the missing place, with its reason, its test and a seeded failure.
@@ -43,7 +43,7 @@ If something is refused: `tools/build/src/content-policy.ts` gets the missing pl
 | 78j | The phone remote: a press moves the focus in under 300 ms; typing into a TV field. |
 | 81h | The viewer picker, switching, and a viewer's own favourites. |
 
-**3. The LG's leftovers** (its half of 69g is done: leg 219). The store country, never asked because the LG was unreachable (94c1, 94c4): the luna call is in [results.md](../spikes/results.md), "The LG's store country". If it answers, `packages/platform-webos` gets `storeCountry`, as Tizen has it. Then the licence pages on either TV (`Lablo-docs/omar-checklist.md` §6): the chip, the Buy screen and its QR, a reinstall that keeps the licence.
+**3. The licence pages, on either TV, once the sale's rule is in the production config** (`Lablo-docs/omar-checklist.md` §6): the chip, the Buy screen and its QR, a reinstall that keeps the licence. Before that the TV is `exempt` and shows none of them. The LG's other leftovers are done: 69g (leg 219) and the store country (leg 670).
 
 **4. Both TVs on at once: 80i.** Link them with a Lablo code, edit on each, and see the edit on the other. Both reach lablo.net by themselves now, so leg 390's port forwards are not needed. Both TVs need internet, and the PC needs to reach both.
 

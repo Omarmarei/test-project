@@ -142,7 +142,7 @@ The plan below was reviewed by `plan-reviewer` against the relay branch's code (
   1. **The TV's own store country differs from its connection's country.**
      - Samsung only at first: both adapters set `country` to null today (`platform-tizen/src/index.ts:116`, `platform-webos/src/index.ts:128`).
      - Samsung's store country is read from the TV for Checkout.
-     - LG: 94c checks whether a luna settings call can give the TV's region, through a new ACG group (memory `iptv-webos-acg`). Otherwise LG has signs 2 and 3 only.
+     - LG: the "LG Services country", by a luna settings call under `settings.query`, which the app already declares (tried on the LG on 2026-12-16; in `platform-webos` since step 99c). An LG on an older build sends none, and has signs 2 and 3 only.
   2. **A VPN or data-centre network:**
      - checked against a list of network ranges bundled with the server;
      - only the yes/no is kept, never the address;

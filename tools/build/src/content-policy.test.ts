@@ -16,23 +16,24 @@ describe('the TV page\'s content policy (step 99a)', () => {
   it('names exactly what each platform\'s page may load', () => {
     const shared = [
       "default-src 'none'",
-      `script-src 'self' 'sha256-${ALERT}'`,
-      "style-src 'self'",
-      "font-src 'self'",
+      // `file:` beside `'self'`: on an LG `'self'` is the app's own origin, not where its files are (step 99c).
+      `script-src 'self' file: 'sha256-${ALERT}'`,
+      "style-src 'self' file:",
+      "font-src 'self' file:",
       'worker-src blob:',
       'connect-src http: https: wss://relay.example',
       'img-src http: https: data:',
     ];
-    expect(policy('tizen')).toEqual([...shared, 'media-src http: https:', "object-src 'self'", "base-uri 'none'", "form-action 'none'"]);
+    expect(policy('tizen')).toEqual([...shared, 'media-src http: https:', "object-src 'self' file:", "base-uri 'none'", "form-action 'none'"]);
     expect(policy('webos')).toEqual([...shared, 'media-src http: https: rtsp:', "object-src 'none'", "base-uri 'none'", "form-action 'none'"]);
   });
 
   it('Paymentwall\'s screens widen the webOS page only, and only where the build sells through them', () => {
     const added = policy('webos', true).filter((directive) => !policy('webos').includes(directive));
     expect(added).toEqual([
-      `script-src 'self' 'sha256-${ALERT}' https://api.paymentwall.com 'unsafe-eval'`,
+      `script-src 'self' file: 'sha256-${ALERT}' https://api.paymentwall.com 'unsafe-eval'`,
       "script-src-attr 'unsafe-inline'",
-      "style-src 'self' https://api.paymentwall.com 'unsafe-inline'",
+      "style-src 'self' file: https://api.paymentwall.com 'unsafe-inline'",
     ]);
     expect(policy('webos', true)).toHaveLength(policy('webos').length + 1);
     // A Samsung never loads it, key or not.

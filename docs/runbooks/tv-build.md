@@ -82,20 +82,21 @@ Each build's `index.html` starts with a `<meta http-equiv="Content-Security-Poli
 
 | What | From where |
 |---|---|
-| Scripts, styles, fonts | the app's own files beside the page; the boot-error script by its hash. No `eval`, no inline style |
+| Scripts, styles, fonts | the app's own files beside the page (`'self' file:`); the boot-error script by its hash. No `eval`, no inline style |
 | Workers | Blob URLs |
 | Lists, guides, our API | any `http:` or `https:` address (a provider is anywhere, and many have no https); the relay's one WebSocket |
 | Pictures | `http:`, `https:`, and `data:` (a logo written into a playlist) |
 | Streams | `http:`, `https:`; `rtsp:` too on the LG |
-| `<object>` | Samsung: the page's own, which is how AVPlay's picture is checked. LG: none |
+| `<object>` | Samsung: the page's own (`'self' file:`), which is how AVPlay's picture is checked. LG: none |
 
 - **Adding something to the app that loads from a new kind of place** (a script of a vendor's, a second WebSocket, `MediaSource`, an inline `<style>`) needs an entry in that file, or the TV refuses it with nothing on the screen. `content-policy.test.ts` pins the whole list, so a change there is a decision: write its reason in the module's comment and try it on both TVs.
+- **`'self'` is not enough for the app's own files.** webOS gives each app an origin of its own (`file://com.lablo.iptv-webos`), and its files are elsewhere (`file:///media/…`): with `'self'` alone the LG refused main.js and app.css, a black screen (step 99c). `file:` beside it names them. A desktop takes `'self'` as any `file:` address there, so the spec swaps `'self'` for an address that matches nothing and starts both builds that way.
 - **In dev it isn't there:** `pnpm dev` serves Vite's own page. A refusal shows first in the built bundles (`e2e/content-policy.spec.ts`, `pnpm verify:engines`).
 - **To see a refusal:** DevTools' console says "Refused to …" with the directive that refused it (`pnpm device inspect`; on Chromium 68 only the `Log` domain has it, the source `security`, or `worker` for a Blob worker's).
 - **Setting an element's style** from code (`el.style.left = …`, `el.style.cssText = …`) is allowed. A `style` attribute is not, in markup or by `setAttribute('style', …)`, and neither is a `<style>` a script adds.
 - **An LG build that sells through Paymentwall** (a project key in `tv-defines.config.ts`) gets a wider policy by itself: their host for scripts and styles, `'unsafe-eval'`, and inline styles and handler attributes. It was written from their script's text and has not met their real screens yet (step 75b).
 
-**Checked:** `content-policy.test.ts` and `platform-files.test.ts`; `e2e/content-policy.spec.ts` on both store builds from `file://` (16 tries, each refused by its own directive, but AVPlay's object on Tizen; a playlist added, a channel played, a backup stored and restored with nothing refused); every walk of `pnpm verify:engines` on Chromium 68, which fails on a refusal. On the real TVs: step 99c.
+**Checked:** `content-policy.test.ts` and `platform-files.test.ts`; `e2e/content-policy.spec.ts` on both store builds from `file://` (16 tries, each refused by its own directive, but AVPlay's object on Tizen; a playlist added, a channel played, a backup stored and restored with nothing refused); every walk of `pnpm verify:engines` on Chromium 68, which fails on a refusal. On the LG (webOS 6) on 2026-12-16, nothing refused (results.md); the Samsung is step 99c's other half.
 
 ## The Lablo Lab build (step 15a)
 
