@@ -1415,12 +1415,9 @@ Decisions 1 and 2 apply from leg 481 on. Decision 3 applies once 95b is merged.
         - one-pass readers: `parseXmlAttributes` (`xmltv.ts`), `trimEndOf` (`text.ts`, used by `xtream-url.ts`);
         - 20 guides a playlist, 64 header attributes, 20,000 categories a kind; a guide's channels within `MAX_DECLARED`, 16 names each, ids, times and icons capped; `EpgMatcher.again` skips offers that change nothing; programmes held for a later channel are copies.
       - **Checked in leg 661:** lint, typecheck, the unit suite (23,643, 30 of them new), `build:tv` (ingest worker 132.7 KB of 150, epg worker 81.4).
-      - **Left, in order:**
-        1. The full mutation list (`artifacts/mutate98f1.py`), each kill read at its test.
-        2. `pnpm bench` on the guide and gzip cases, before (`e2db11be`) and after: the attribute reader and the 32 KB steps must not slow a 300 MB guide.
-        3. The e2e specs that refresh sources and guides (grep `e2e/` for `xmltv` and `guides`), and `pnpm test:media`.
-        4. The docs: architecture.md §1.4 and §1.5 (the limits), ADR-018 if it names the section's size.
-        5. The PR, armed as always; then its live look (both Vercel deploys, since #73 got none) and the tick.
+      - **Checked in leg 662:** 104 mutants killed (`artifacts/mutate98f1.py`, each kill read; six tests added while the list was written, and one made to see the TV's own work); the unit suite (23,651), lint, typecheck, `test:media` (45), 67 e2e tests (refresh, guides, the guide, matches, mapping, offset, catch-up, sources, onboarding, sync, backup, a full store, both built bundles). Docs: architecture.md §1.4 and §1.5, ADR-018.
+      - **Speed, before and after** (300 MB guide, this PC): every channel read 3.84 s and 3.71 to 3.74 s, a tenth of them 1.93 s and 1.84 s, the full guide refresh 6.06 s and 5.44 to 5.61 s; through the app's own unpacking 2.96 s and 2.39 s, with 327 MB and 268 MB of memory.
+      - **Left:** the PR's merge, its live look (both Vercel deploys, since #73 got none) and the tick.
     - [ ] 98f2. The phone, helpers, the PIN and the crypto.
   - [ ] 98g. **The fixes, proved, and a one-page report for Omar:** what was tried, what was found, what was fixed, what stays and why. A finding that needs his money, a vendor setting or a product decision is a question to him. **The report starts with Vercel's firewall steps** from `omar-checklist.md` §2 (Omar, 2026-12-16: he wants them once all the work is finished; don't ask before).
 
@@ -1517,3 +1514,4 @@ Decisions 1 and 2 apply from leg 481 on. Decision 3 applies once 95b is merged.
 | 659 | 2026-12-16 | 98e2, 98c3, 98b2 | 98e2's PR #70 merged (`2af2f073`), live look passed (vitest 4 is left). **98c3 done:** a sale refunded at Samsung ends its licence by itself; its PR is armed. 98b2 partial: the rule as a patch in the run folder, its design changed (a fetched config counts as contact) | this row's commit |
 | 660 | 2026-12-16 | 98c3, 98b2, 98e2 | 98c3's PR #71 merged (`d6d7362f`), live look passed. **98b2 done:** where nothing locks, a TV runs the trial's days from its last contact with us, a fetched config included; PR #72 merged (`455a073a`), 98b is ticked. **98e2 done:** vitest 4.1.12, its PR armed; 98e is ticked | this row's commit |
 | 661 | 2026-12-16 | 98e2, 98d, 98f1 | PR #73 merged (`55359793`), health all up, no Vercel deploy posted for it (nothing in it ships). 98d2's last look passed: 98d is ticked. **98f1 partial:** the limits and the one-pass readers are built with their tests, all green; the mutants, the bench, the docs and the PR are left | `a26a9c83` |
+| 662 | 2026-12-16 | 98f1 | **98f1 checked, its PR opened:** 104 mutants, the bench before and after, `test:media`, 67 e2e tests, the docs. Vercel's check of #73 is still `queued`. | `0558ea3a` |
