@@ -322,8 +322,9 @@ describe('the helper link (step 79b3a)', () => {
     ]);
   });
 
-  it("tells the link of Settings' removals that removed a phone (`linkedHelpers`), and passes the list through", async () => {
+  it("tells the link and the backup of Settings' removals that removed a phone (`linkedHelpers`), and passes the list through", async () => {
     let changes = 0;
+    let removed = 0;
     const forgotten: string[] = [];
     const engine = {
       helpers: () => Promise.resolve([{ id: 'p1', name: 'Sara', added: 1 }]),
@@ -332,20 +333,20 @@ describe('the helper link (step 79b3a)', () => {
         return id === 'bad' ? Promise.reject(new Error('no')) : Promise.resolve(id === 'p1');
       },
     };
-    const helpers = linkedHelpers(engine, { changed: () => changes++, connected: signal([]) });
+    const helpers = linkedHelpers(engine, { changed: () => changes++, connected: signal([]) }, () => removed++);
     expect(await helpers.helpers()).toEqual([{ id: 'p1', name: 'Sara', added: 1 }]);
     expect(await helpers.forgetHelper('p1')).toBe(true);
-    expect(changes).toBe(1);
+    expect([changes, removed]).toEqual([1, 1]);
     expect(await helpers.forgetHelper('p9')).toBe(false);
     await expect(helpers.forgetHelper('bad')).rejects.toThrow('no');
-    expect(changes).toBe(1);
+    expect([changes, removed]).toEqual([1, 1]);
     expect(forgotten).toEqual(['p1', 'p9', 'bad']);
   });
 
   it("gives Settings the connected phones' ids (step 79b3b), as the link's helpers come and go", async () => {
     const t = setup();
     const engine = { helpers: () => Promise.resolve([]), forgetHelper: () => Promise.resolve(false) };
-    const helpers = linkedHelpers(engine, t.link);
+    const helpers = linkedHelpers(engine, t.link, () => undefined);
     expect(helpers.connected.value).toEqual([]);
     t.link.start();
     const fake = t.made[0]!;

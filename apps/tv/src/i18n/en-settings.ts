@@ -75,7 +75,7 @@ export const EN_SETTINGS = {
   'backup.turningOff': 'Turning off…',
   'backup.turningOn': 'Turning on and sending…',
   'backup.codeTitle': 'Your backup code',
-  'backup.codeBody': "Note it down or take a photo of it. If this TV's app data is ever reset, you'll need it to get your backup back.",
+  'backup.codeBody': "Note it down or take a photo of it. If this TV's app data is ever reset, you'll need it to get your backup back. Don't give it to anyone: it opens your backup.",
   'backup.heldTitle': 'Another backup of this TV is on the server',
   'backup.heldBody':
     "It was made before this TV's app data was reset, so it may hold sources and favourites that aren't here now. Restore it to use it instead, or replace it with what's on this TV now.",

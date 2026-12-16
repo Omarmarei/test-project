@@ -143,6 +143,7 @@ export const FR: Readonly<Record<MessageKey, string>> = {
 
   'restore.title': 'Restaurer avec un code de sauvegarde',
   'restore.body': 'Entrez le code que vous avez noté sous {backup}, dans {settings}. Il compte {n, number} lettres et chiffres.',
+  'restore.own': "N'utilisez que le code d'une télé à vous. Toute personne qui connaît ce code peut ouvrir ce qui est sauvegardé avec lui, y compris les sources que vous ajouterez plus tard.",
   'restore.field': 'Code de sauvegarde',
   'restore.fieldHint': 'Majuscules ou minuscules, avec ou sans espaces',
   'restore.required': 'Entrez votre code de sauvegarde.',
@@ -597,7 +598,7 @@ export const FR: Readonly<Record<MessageKey, string>> = {
   'backup.turningOff': 'Désactivation…',
   'backup.turningOn': 'Activation et envoi…',
   'backup.codeTitle': 'Votre code de sauvegarde',
-  'backup.codeBody': "Notez-le ou prenez-le en photo. Si les données de l'application sur cette télé sont un jour réinitialisées, il vous faudra ce code pour récupérer votre sauvegarde.",
+  'backup.codeBody': "Notez-le ou prenez-le en photo. Si les données de l'application sur cette télé sont un jour réinitialisées, il vous faudra ce code pour récupérer votre sauvegarde. Ne le donnez à personne : il ouvre votre sauvegarde.",
   'backup.heldTitle': 'Une autre sauvegarde de cette télé est sur le serveur',
   'backup.heldBody': "Elle a été faite avant la réinitialisation des données de l'application sur cette télé; elle peut donc contenir des sources et des favoris qui n'y sont plus. Restaurez-la pour l'utiliser à la place, ou remplacez-la par le contenu actuel de cette télé.",
   'backup.restore': 'La restaurer',

@@ -73,8 +73,10 @@
  * record (`relay.helpers`: the TV's helper key pair and its trusted phones) is sealed whole as the
  * document's `helpers` field, after `household`, whatever the logins switch says (a helper key is
  * no provider's login). It counts in what tells one send from another. Each restore takes it out
- * before the profile is written, and keeps it only where the TV keeps no helpers of its own, so a
- * restored or replaced TV keeps its helpers and their phones reach it with the keys they hold.
+ * before the profile is written. A restore under the TV's own ID keeps it where the TV keeps no
+ * helpers of its own, so the same TV, wiped, keeps its helpers and their phones reach it with the
+ * keys they hold. A restore by a backup code doesn't (step 98f2): a phone may act on a TV only
+ * after somebody at that TV pressed "Allow", and a code can be typed on any TV.
  *
  * `kv` holds three things that can't be rebuilt from the providers: the backup code, the Lablo
  * code and the helpers.
@@ -457,7 +459,7 @@ export class BackupService {
           if (!put) return;
           tx.objectStore(STORE.kv).put(sent, BACKUP_SENT_KEY);
           keepRestoredCode(tx.objectStore(STORE.kv), found.code);
-          keepRestoredHelpers(tx.objectStore(STORE.kv), found.helpers);
+          if (request.secret !== null) keepRestoredHelpers(tx.objectStore(STORE.kv), found.helpers);
           // The replaced profile's catalogs and guides go with it (step 32d2b): source ids start
           // again at `s1` after a wipe, so its `s1` may be another server than the backup's.
           for (let i = 0; i < RESTORE_CLEARS.length; i++) tx.objectStore(RESTORE_CLEARS[i]!).clear();
@@ -503,8 +505,8 @@ export class BackupService {
             kv.put(record, BACKUP_MASTER_KEY);
             kv.put(sent, BACKUP_SENT_KEY);
           }
+          // (No helpers: a backup found by a code brings none, see the module's comment.)
           keepRestoredCode(kv, found.code);
-          keepRestoredHelpers(kv, found.helpers);
           // A catalog onboarding's loader committed under an id the profile never got goes too.
           for (let i = 0; i < RESTORE_CLEARS.length; i++) tx.objectStore(RESTORE_CLEARS[i]!).clear();
           done(true);

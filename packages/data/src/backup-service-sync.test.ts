@@ -1870,7 +1870,7 @@ describe('the family helpers in the backup (step 79a1)', () => {
     expect(held(api, DEVICE)).toEqual(sealed(DOC, MINE));
   });
 
-  it('a held restore and a typed backup code bring the helpers too, where the TV keeps none', async () => {
+  it('a held restore under the device ID brings the helpers too, where the TV keeps none', async () => {
     const api = backupStandIn();
     const before = setup({ api });
     await save(before.factory, DOC);
@@ -1882,11 +1882,31 @@ describe('the family helpers in the backup (step 79a1)', () => {
     expect(await after.service.restoreHeld(DEVICE)).toEqual({ state: 'restored', language: 'ar', sources: 2 });
     expect(await kv(after.factory, HELPERS_KEY)).toEqual(MINE);
     expect(await stored(after.factory)).toEqual(DOC);
+  });
 
+  it('a typed backup code brings no helper (step 98f2): the profile comes back, the phones are linked again, and the next upload takes them out of the copy', async () => {
     const typed = await wipedWithHelpers(CODE);
     expect(await typed.service.restoreCode({ platform: CODE.platform, appId: CODE.appId, base: BASE, code: CODE_SECRET })).toEqual({ state: 'restored', language: 'ar', sources: 2 });
-    expect(await kv(typed.factory, HELPERS_KEY)).toEqual(MINE);
-    expect(await stored(typed.factory)).toEqual({ ...DOC, onboarding: { ...ANSWERS, consent: null } });
+    const back = { ...DOC, onboarding: { ...ANSWERS, consent: null } };
+    expect(await kv(typed.factory, HELPERS_KEY)).toBeUndefined();
+    expect(await stored(typed.factory)).toEqual(back);
+    expect(await typed.service.upload(CODE)).toEqual({ state: 'sent' });
+    expect(held(typed.api, CODE)).toEqual(back);
+  });
+
+  it('nor does a held restore under a backup code; helpers the TV keeps stay its own', async () => {
+    for (const kept of [null, THEIRS]) {
+      const api = backupStandIn();
+      await putBackup(api, CODE, backupPlain(JSON.stringify(sealed(DOC, MINE))));
+      const s = setup({ api });
+      await save(s.factory, NEW_DOC);
+      await putKv(s.factory, BACKUP_CODE_KEY, CODE_SECRET);
+      if (kept !== null) await putKv(s.factory, HELPERS_KEY, kept);
+      expect(await s.service.upload(CODE)).toEqual({ state: 'held' });
+      expect(await s.service.restoreHeld(CODE)).toEqual({ state: 'restored', language: 'ar', sources: 2 });
+      expect(await stored(s.factory)).toEqual(DOC);
+      expect(await kv(s.factory, HELPERS_KEY)).toEqual(kept === null ? undefined : kept);
+    }
   });
 
   it('a backup whose `helpers` doesn’t read: the profile restored without it, nothing kept', async () => {
