@@ -2,12 +2,13 @@
 // session is locked nothing of a locked category or channel served by any read; the PIN's check,
 // its wait, the session's unlock and relock; the locks read at each reload and taken from each edit.
 
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { CatalogItem, ContentKind } from '@lablo/core';
 import { pinHash } from '@lablo/crypto';
 import type { ChannelChange } from './channel-changes';
-import { openDatabase, transact } from './idb';
+import { getValue, openDatabase, transact } from './idb';
 import type { LockRef, ParentalChange } from './parental';
+import { PIN_TRIES_KEY } from './pin-tries';
 import { emptyProfile, loadProfile, PROFILE_VERSION, saveProfile, storedProfileDoc } from './profile';
 import type { ItemRef } from './query-service';
 import { QueryService, UNLOCK_TRIES, UNLOCK_WAIT_MS } from './query-service';
@@ -421,6 +422,107 @@ describe('QueryService: the PIN checked without unlocking (step 38c)', () => {
     // Four more wrong ones: no wait yet (the count started again at the new PIN).
     for (let i = 1; i < UNLOCK_TRIES; i += 1) expect(await q.checkPin('0000')).toEqual({ result: 'wrong', waitMs: 0 });
     expect(await q.checkPin('1111')).toEqual({ result: 'ok', waitMs: 0 });
+  });
+});
+
+describe('QueryService: the count of wrong PINs is kept across a start (step 98f2)', () => {
+  const kept = (): Promise<unknown> => getValue(db, STORE.kv, PIN_TRIES_KEY);
+  const keep = (record: unknown): Promise<void> =>
+    transact(db, STORE.kv, 'readwrite', (tx) => {
+      tx.objectStore(STORE.kv).put(record, PIN_TRIES_KEY);
+    });
+  const wrong = async (times: number): Promise<void> => {
+    for (let i = 0; i < times; i += 1) expect(await q.checkPin('0000')).toEqual({ result: 'wrong', waitMs: 0 });
+  };
+  beforeEach(async () => {
+    expect(await q.setPin(PIN)).toBe(true);
+  });
+
+  it('counts on from the wrong PINs of the app before it, through unlock and checkPin alike', async () => {
+    await wrong(3);
+    expect(await kept()).toEqual({ tries: 3, until: 0 });
+    q = make();
+    await wrong(1);
+    q = make();
+    expect(await q.unlock('0000')).toEqual({ result: 'wait', waitMs: UNLOCK_WAIT_MS });
+    expect(await kept()).toEqual({ tries: 0, until: now + UNLOCK_WAIT_MS });
+  });
+
+  it('goes on waiting after a new start, the right PIN not checked either', async () => {
+    await wrong(4);
+    expect(await q.checkPin('0000')).toEqual({ result: 'wait', waitMs: UNLOCK_WAIT_MS });
+    now += 20_000;
+    q = make();
+    expect(await q.unlock(PIN)).toEqual({ result: 'wait', waitMs: UNLOCK_WAIT_MS - 20_000 });
+    now += UNLOCK_WAIT_MS - 20_000;
+    expect(await q.unlock(PIN)).toEqual({ result: 'ok', waitMs: 0 });
+  });
+
+  it('forgets the count with the right PIN, and with a new one', async () => {
+    await wrong(4);
+    expect(await q.checkPin(PIN)).toEqual({ result: 'ok', waitMs: 0 });
+    expect(await kept()).toBeUndefined();
+    q = make();
+    await wrong(4);
+    expect(await q.setPin('1111')).toBe(true);
+    expect(await kept()).toBeUndefined();
+    q = make();
+    await wrong(4);
+  });
+
+  it('writes nothing for a right PIN with no wrong one before it', async () => {
+    const writes = vi.spyOn(db, 'transaction');
+    expect(await q.unlock(PIN)).toEqual({ result: 'ok', waitMs: 0 });
+    expect(writes.mock.calls.filter((call) => call[1] === 'readwrite')).toEqual([]);
+  });
+
+  it('never waits longer than a whole wait, whatever the clock says now', async () => {
+    await wrong(4);
+    expect(await q.checkPin('0000')).toEqual({ result: 'wait', waitMs: UNLOCK_WAIT_MS });
+    // The TV starts with its clock not set yet: the wait is a minute from here.
+    now = 5_000;
+    q = make();
+    expect(await q.checkPin(PIN)).toEqual({ result: 'wait', waitMs: UNLOCK_WAIT_MS });
+    now += UNLOCK_WAIT_MS - 1;
+    expect(await q.checkPin(PIN)).toEqual({ result: 'wait', waitMs: 1 });
+    now += 1;
+    expect(await q.checkPin(PIN)).toEqual({ result: 'ok', waitMs: 0 });
+  });
+
+  it('does the same when the clock goes back while the app runs', async () => {
+    await wrong(4);
+    expect(await q.checkPin('0000')).toEqual({ result: 'wait', waitMs: UNLOCK_WAIT_MS });
+    now -= 500_000;
+    expect(await q.checkPin(PIN)).toEqual({ result: 'wait', waitMs: UNLOCK_WAIT_MS });
+    now += UNLOCK_WAIT_MS;
+    expect(await q.checkPin(PIN)).toEqual({ result: 'ok', waitMs: 0 });
+  });
+
+  it('reads a record of another shape as no wrong PIN', async () => {
+    for (const record of ['text', null, 4, [], {}, { tries: '4', until: 0 }, { tries: 4 }, { tries: -1, until: 0 }, { tries: 1.5, until: 0 }, { tries: UNLOCK_TRIES, until: 0 }, { tries: 4, until: Number.NaN }, { tries: 4, until: -1 }]) {
+      await keep(record);
+      q = make();
+      await wrong(4);
+      expect(await q.checkPin(PIN), JSON.stringify(record)).toEqual({ result: 'ok', waitMs: 0 });
+    }
+  });
+
+  it('counts in memory when the storage takes no write, and still opens with the right PIN', async () => {
+    const transaction = db.transaction.bind(db);
+    vi.spyOn(db, 'transaction').mockImplementation((stores, mode) => {
+      if (mode === 'readwrite') throw new DOMException('full', 'QuotaExceededError');
+      return transaction(stores, mode);
+    });
+    await wrong(4);
+    expect(await q.checkPin('0000')).toEqual({ result: 'wait', waitMs: UNLOCK_WAIT_MS });
+    now += UNLOCK_WAIT_MS;
+    expect(await q.unlock(PIN)).toEqual({ result: 'ok', waitMs: 0 });
+  });
+
+  it('checks one PIN at a time: of ten given together, four are wrong and the rest wait', async () => {
+    const answers = await Promise.all(Array.from({ length: 10 }, (_, i) => q.checkPin(i === 9 ? PIN : '0000')));
+    expect(answers.map((a) => a.result)).toEqual(['wrong', 'wrong', 'wrong', 'wrong', 'wait', 'wait', 'wait', 'wait', 'wait', 'wait']);
+    expect(await kept()).toEqual({ tries: 0, until: now + UNLOCK_WAIT_MS });
   });
 });
 

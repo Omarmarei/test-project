@@ -109,6 +109,7 @@ import {
 import { MAIN_VIEWER, VIEWER_KEY, allowNewLists, applyViewerChange, asViewer, asksAtStart, fromViewer, isViewerId, kidsAllowOf, viewersOf } from './viewers';
 import type { ParentalState } from './parental';
 import { isPin, parentalOf } from './parental';
+import { createPinTries } from './pin-tries';
 import type { KidsLocks, LoadedCategories } from './lock-view';
 import { LockView, kidsLocksOf } from './lock-view';
 import { pinHash, toBase64Url } from '@lablo/crypto';
@@ -525,9 +526,8 @@ export class QueryService {
   private parentalFrom = 0;
   /** Whether this session is unlocked (a new worker starts locked). */
   private unlocked = false;
-  /** Wrong PINs in a row, and until when `unlock` waits after too many. */
-  private wrongTries = 0;
-  private waitUntil = 0;
+  /** Wrong PINs in a row, and the wait after too many (kept across a start, step 98f2). */
+  private readonly tries = createPinTries(() => this.db(), UNLOCK_TRIES, UNLOCK_WAIT_MS);
   /** The loaded catalogs' categories, read at each load, for the locks. */
   private loadedCategories: LoadedCategories[] = [];
   /** What the locks make of them: built when first needed, dropped when the categories, the parental part, the changed channels or the session change. */
@@ -840,23 +840,22 @@ export class QueryService {
    * Whether `pin` is the PIN (step 38c: Settings' "Parental control", "Unlock channel"), checked
    * against the profile's PIN as stored now, the session left as it is. After `UNLOCK_TRIES`
    * wrong ones in a row (here and in `unlock` alike) it answers `wait` for `UNLOCK_WAIT_MS`
-   * without checking. With no PIN set, `no-pin`.
+   * without checking. With no PIN set, `no-pin`. The count and the wait go on after a new start
+   * (step 98f2): a wrong one is written before it is answered.
    */
   async checkPin(pin: string): Promise<UnlockAnswer> {
     await this.ensureLoaded();
-    const now = this.clock();
-    if (now < this.waitUntil) return { result: 'wait', waitMs: this.waitUntil - now };
+    const { tries } = this;
+    await tries.load();
     const held = (await readParental(await this.db())).pin;
+    // (From here to the count nothing waits: PINs given together are checked one after the other.)
+    const now = this.clock();
+    const waitMs = tries.left(now);
+    if (waitMs > 0) return { result: 'wait', waitMs };
     if (held === null) return { result: 'no-pin', waitMs: 0 };
     // (Anything but the PIN hashes to another value: no check of its form first.)
-    if (pinHash(held.salt, pin) !== held.hash) {
-      this.wrongTries += 1;
-      if (this.wrongTries < UNLOCK_TRIES) return { result: 'wrong', waitMs: 0 };
-      this.wrongTries = 0;
-      this.waitUntil = now + UNLOCK_WAIT_MS;
-      return { result: 'wait', waitMs: UNLOCK_WAIT_MS };
-    }
-    this.wrongTries = 0;
+    if (pinHash(held.salt, pin) !== held.hash) return (await tries.wrong(now)) ? { result: 'wait', waitMs: UNLOCK_WAIT_MS } : { result: 'wrong', waitMs: 0 };
+    await tries.clear();
     return { result: 'ok', waitMs: 0 };
   }
 
@@ -887,8 +886,8 @@ export class QueryService {
     const salt = toBase64Url((this.options.random ?? randomBytes)(16));
     const ok = await this.editProfile({ kind: 'parental', change: { op: 'pin', salt, hash: pinHash(salt, pin) } }, proven);
     if (ok) {
-      this.wrongTries = 0;
-      this.waitUntil = 0;
+      await this.tries.load();
+      await this.tries.clear();
     }
     return ok;
   }

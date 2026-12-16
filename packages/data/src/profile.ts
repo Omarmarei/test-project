@@ -1200,7 +1200,9 @@ function writeCurrent(store: IDBObjectStore, previous: ProfileRecord | undefined
   stampProfileWrite(store.transaction, previous === undefined ? undefined : previous.doc, doc, now);
   onSuccess(store.getAll(SNAPSHOTS()), (value) => {
     const snaps = value as ProfileSnapshot[];
-    const newest = snaps.reduce((m, s) => Math.max(m, s.savedAt), -Infinity);
+    // (A loop: `reduce` brings its core-js polyfill into every worker that reads a profile.)
+    let newest = -Infinity;
+    for (let i = 0; i < snaps.length; i++) newest = Math.max(newest, snaps[i]!.savedAt);
     if (previous && (reason === 'migration' || now - newest >= every)) {
       store.put({ id: snapshotSlot(snaps), savedAt: now, doc: previous.doc, reason } satisfies ProfileSnapshot);
     }
