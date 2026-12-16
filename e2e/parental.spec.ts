@@ -25,7 +25,8 @@ import { chooseAll } from './search-steps';
  * and shown: the pad over everything with the stream held, the PIN carries on; "Lock again";
  * Home's "Recent channels" without 109; unlocked again, hidden and shown, Back on the pad starts
  * the app again, locked, and the channel watched last (109) doesn't play. In en-XA: the rail's
- * entries and the pad show only our strings.
+ * entries and the pad show only our strings. Step 98f2: wrong PINs count across a new start, and so
+ * does the minute's wait the fifth begins.
  */
 const SHOTS = path.resolve(import.meta.dirname, '../artifacts/screenshots');
 const PIN = '2468';
@@ -222,6 +223,50 @@ for (const { locale, tag } of [
     expect(errors).toEqual([]);
   });
 }
+
+test('wrong PINs count on after the app starts again, and so does the wait: the right one waits too (step 98f2)', async ({ page }) => {
+  test.setTimeout(120_000);
+  const errors = trackErrors(page);
+  const remote = new RemoteDriver(page);
+  const live = await addXtreamAndWatch(remote, { host, username: U, password: P }, 'locale=en-US');
+  await settled(live);
+  const problem = page.getByTestId('pin-problem');
+  const boxes = page.getByTestId('pin-boxes');
+  /** "Locked groups", then the pad, as a start leaves it: nothing typed and nothing said yet. */
+  const openPad = async (): Promise<void> => {
+    await expect(live).toHaveAttribute('data-status', 'ready', { timeout: 20_000 });
+    await remote.expectFocus('live/channels/0');
+    await settled(live);
+    await toLastEntry(remote, false, GROUPS.length + 2);
+    await remote.go('OK', 'pin/pad/0');
+    expect(await pad(page)).toEqual({ purpose: 'rail', typed: '0', problem: '' });
+  };
+  await restartWith(page, { parental: pinFields(PIN) }, '/?locale=en-US');
+  await openPad();
+  for (let i = 0; i < 3; i += 1) {
+    // (The problem goes as a new PIN is typed, so each "wrong" is this one's answer.)
+    await remote.press('DIGIT_1', 'DIGIT_1', 'DIGIT_1');
+    await expect(boxes).toHaveAttribute('data-typed', '3');
+    await remote.press('DIGIT_1');
+    await expect(problem).toHaveAttribute('data-problem', 'wrong');
+  }
+
+  await page.reload();
+  await openPad();
+  await typePin(remote, '1111');
+  await expect(problem).toHaveAttribute('data-problem', 'wrong');
+  await typePin(remote, '1111');
+  await expect(problem).toHaveAttribute('data-problem', 'wait');
+  await expect(problem).toHaveText(EN['parental.wait']);
+
+  await page.reload();
+  await openPad();
+  await typePin(remote, PIN);
+  await expect(problem).toHaveAttribute('data-problem', 'wait');
+  await remote.go('BACK', `live/rail/${GROUPS.length + 1}`);
+  await expect.poll(() => chips(page)).toEqual([EN['category.all'], ...GROUPS, `locked ${EN['parental.lockedGroups']}`]);
+  expect(errors).toEqual([]);
+});
 
 test('shows only our strings, bracketed, on the rail’s entries and the pad, in the pseudo-locale (en-XA)', async ({ page }) => {
   test.setTimeout(120_000);

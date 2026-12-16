@@ -767,7 +767,7 @@ export const AR: Readonly<Record<MessageKey, Message>> = {
   'remote.soundRefused': 'لا يوجد صوت لتغييره. شغّل شيئًا على تلفازك أولًا.',
   'remote.type': 'اكتب على تلفازك',
   'remote.typeNone': 'اختر خانة نص على تلفازك',
-  'remote.typeOn': 'اكتب فقط إن كانت هذه الخانة ظاهرة على تلفازك',
+  'remote.typeOn': 'اكتب فقط إن ظهرت هذه الخانة على تلفازك',
   'remote.typePassword': 'اكتبها كاملة، وفقط إن كانت ظاهرة على تلفازك',
   'remote.typeDone': 'تم',
   'remote.typeRefused': 'لا يستطيع تلفازك استقبال الكتابة الآن. تحقّق ممّا يعرضه.',

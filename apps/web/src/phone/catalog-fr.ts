@@ -178,7 +178,7 @@ export const FR: Readonly<Record<MessageKey, Message>> = {
   'remote.type': 'Écrire sur votre télé',
   'remote.typeNone': 'Sélectionnez une zone de texte sur votre télé',
   'remote.typeOn': 'N’écrivez que si votre télé affiche cette zone',
-  'remote.typePassword': 'Écrivez-le en entier, si votre télé affiche cette zone',
+  'remote.typePassword': 'Écrivez-le en entier, si votre télé affiche la zone',
   'remote.typeDone': 'Terminé',
   'remote.typeRefused': 'Votre télé ne peut pas recevoir de texte pour le moment. Vérifiez ce qu’elle affiche.',
   'remote.tabPad': 'Touches',
