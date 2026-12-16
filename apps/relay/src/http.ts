@@ -2,16 +2,18 @@
  * The relay's front (ADR-017): what the worker does before a room's Durable Object.
  *
  * - `GET /v1/health`: 200 `{ok: true}`.
- * - `POST /v1/rooms`: under the address's open limit and its cap of live rooms (step 78y3: a place
- *   claimed from the address's object, cap.ts), a new random 16-byte id, its room opened with that
- *   claim, 201 `{room, exp}`; 429 over the limit or at the cap; 500 without the address key.
+ * - `POST /v1/rooms`: under the address's open limit, its cap of live rooms (step 78y3: a place
+ *   claimed from the address's object, cap.ts) and its day's use (step 98d3), a new random 16-byte
+ *   id, its room opened with that claim, 201 `{room, exp}`; 429 over any of the three; 500 without
+ *   the address key.
  * - `GET /v1/rooms/<room>/<seat>?key=<seat key>` with `Upgrade: websocket`: under the address's
  *   join limit and well-formed, handed to the room as it came; otherwise a socket closed with
  *   4429 or 4400 (a browser can't read a refused upgrade's status). Without the upgrade, 426.
  * - `GET /v1/doors/<door>?key=<door key>` with `Upgrade: websocket` (step 79b1, door.ts): a TV
  *   sitting at its door, as a join: the name must be the key's, else 4400.
  * - `POST /v1/doors/<door>/knock` with `{room}` as text (step 79b1): under the knocker's join
- *   limit (429), 256 bytes of UTF-8 JSON at most (400), passed to the door: its 202 or 404.
+ *   limit (429), 256 bytes of UTF-8 JSON at most (400), passed to the door with the knocker's keyed
+ *   hash (step 98d3: a limit of its own there): its 202, 404 or 429; 500 without the address key.
  *
  * The address is Cloudflare's `cf-connecting-ip`, used only as the limits' key: as it came for IPv4,
  * by its /64 for IPv6 (`address.ts`, step 77e); the cap's object is named by a keyed hash of that
@@ -62,7 +64,7 @@ function address(request: Request): string {
   return addressGroup(request.headers.get('cf-connecting-ip'));
 }
 
-/** Over the open limit or at the cap: the same answer, so a client needs one way to wait. */
+/** Over the open limit, at the cap or past the day's use: the same answer, so a client needs one way to wait. */
 function tooMany(): Response {
   return answer(429, null, { 'Retry-After': '60' });
 }
@@ -79,7 +81,7 @@ async function openRoom(request: Request, deps: RelayDeps): Promise<Response> {
   if (claimed.status !== 200) return answer(500);
   const opened = await deps.rooms(room).fetch(new Request(`https://room${OPEN_PATH}`, { method: 'POST', body: JSON.stringify(claim) }));
   if (opened.status !== 200) {
-    await deps.addresses(name).fetch(releaseRequest(claim.ticket));
+    await deps.addresses(name).fetch(releaseRequest(claim.ticket, 0));
     return answer(500);
   }
   const { exp } = (await opened.json()) as { exp: number };
@@ -131,12 +133,15 @@ function readJson(text: string): unknown {
 /** A knock (step 79b1): under the knocker's join limit, the room passed to the door's object. */
 async function knockOnDoor(request: Request, url: URL, deps: RelayDeps): Promise<Response> {
   if (request.method !== 'POST') return answer(405, null, { Allow: 'POST' });
-  if (!(await deps.joinLimit.limit({ key: address(request) })).success) return tooMany();
+  const key = address(request);
+  if (!(await deps.joinLimit.limit({ key })).success) return tooMany();
+  const from = deps.addressName(key);
+  if (from === null) return answer(500);
   const door = readKnockDoor(url);
   const text = await cappedText(request, RELAY_KNOCK_MAX_BYTES);
   const knock = text === null ? null : relayKnockSchema.safeParse(readJson(text));
   if (door === null || knock === null || !knock.success) return answer(400);
-  const status = (await deps.doors(door).fetch(knockRequest(knock.data.room))).status;
+  const status = (await deps.doors(door).fetch(knockRequest(knock.data.room, from))).status;
   if (status === 429) return tooMany();
   return status === 202 || status === 404 ? answer(status) : answer(500);
 }

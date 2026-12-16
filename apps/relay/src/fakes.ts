@@ -21,6 +21,9 @@ export class FakeSocket implements RoomSocket {
   readonly sent: Array<string | ArrayBuffer> = [];
   /** Every close call, in order (the room may answer a client's close after its own). */
   readonly closes: Array<{ code: number; reason: string }> = [];
+  /** What the room or the door keeps with this socket through hibernation, and how often it wrote it. */
+  attachment: unknown = null;
+  attached = 0;
 
   accept(): void {
     if (this.readyState !== CONNECTING) throw new Error(`socket ${this.id} accepted twice`);
@@ -36,6 +39,17 @@ export class FakeSocket implements RoomSocket {
   close(code: number, reason: string): void {
     this.closes.push({ code, reason });
     if (this.readyState !== CLOSED) this.readyState = CLOSING;
+  }
+
+  /** The runtime takes 2,048 bytes at most; JSON is longer than its own form for what is kept here. */
+  serializeAttachment(value: unknown): void {
+    if (JSON.stringify(value).length > 2048) throw new Error(`socket ${this.id}: the attachment is too big`);
+    this.attachment = structuredClone(value);
+    this.attached++;
+  }
+
+  deserializeAttachment(): unknown {
+    return structuredClone(this.attachment);
   }
 
   /** The first close code the room gave this socket, or null. */

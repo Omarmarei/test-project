@@ -21,11 +21,15 @@ export const SOCKET_BYTES: Rate = RELAY_SOCKET_BYTES;
 export const ROOMS_PER_ADDRESS = 50;
 
 /**
- * A door's knocks (step 79b1): 10 at once, then one every 5 s, whoever knocks. Each address's
- * knocks count against its join limit too. In the door's memory, as a socket's buckets are: a
- * door that hibernated starts full again, which costs nothing, as a knock wakes it.
+ * A door's knocks (steps 79b1 and 98d3): each address 5 at once, then one every 20 s, inside 30 at
+ * once, then one a second, for all of them together. So one knocker's knocks leave the others
+ * theirs. Each address's knocks count against its join limit too. Both take longer to refill than
+ * a door takes to hibernate, so the door keeps them with its TV's socket (door.ts).
  */
-export const DOOR_KNOCKS: Rate = { capacity: 10, perSecond: 0.2 };
+export const KNOCKER_KNOCKS: Rate = { capacity: 5, perSecond: 0.05 };
+export const DOOR_KNOCKS: Rate = { capacity: 30, perSecond: 1 };
+/** The knockers a door tells apart at once: the one it heard longest ago makes room for a new one. */
+export const DOOR_KNOCKERS = 16;
 
 /**
  * A `wrangler dev --var` that may only lower a number (test:relay's times and cap): a whole number

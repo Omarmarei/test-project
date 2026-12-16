@@ -20,6 +20,8 @@ import { describe, expect, inject, it } from 'vitest';
 import { TEST_IDLE_MS, TEST_ROOM_CAP, TEST_TTL_MS } from './global-setup.relay';
 
 const base = inject('relayUrl');
+/** The relay whose addresses have a short day (step 98d3). */
+const dayBase = inject('relayDayUrl');
 
 function newId(): string {
   return randomBytes(16).toString('base64url');
@@ -42,8 +44,8 @@ async function until(what: string, check: () => boolean, timeoutMs = 5000): Prom
 }
 
 /** Opens a room; from this machine's own address (its 10 opens a minute) unless `address` is given. */
-async function openRoom(address?: string): Promise<{ room: string; exp: number }> {
-  const response = await fetch(`${base}/v1/rooms`, { method: 'POST', headers: address === undefined ? {} : { 'cf-connecting-ip': address } });
+async function openRoom(address?: string, at = base): Promise<{ room: string; exp: number }> {
+  const response = await fetch(`${at}/v1/rooms`, { method: 'POST', headers: address === undefined ? {} : { 'cf-connecting-ip': address } });
   expect(response.status).toBe(201);
   return relayOpenResponseSchema.parse(await response.json());
 }
@@ -56,8 +58,8 @@ class Client {
   closed: { code: number; reason: string } | null = null;
 
   /** `address` plays another client's `cf-connecting-ip` (local workerd keys the limits on it). */
-  constructor(path: string, address?: string) {
-    this.ws = new WebSocket(`${base.replace(/^http/, 'ws')}${path}`, { headers: address === undefined ? {} : { 'cf-connecting-ip': address } });
+  constructor(path: string, address?: string, at = base) {
+    this.ws = new WebSocket(`${at.replace(/^http/, 'ws')}${path}`, { headers: address === undefined ? {} : { 'cf-connecting-ip': address } });
     this.ws.binaryType = 'arraybuffer';
     this.ws.onmessage = (event: MessageEvent) => {
       if (event.data === RELAY_PONG) this.pongs++;
@@ -92,8 +94,8 @@ class Client {
   }
 }
 
-function join(room: string, seat: RelaySeat, key: string, address?: string): Client {
-  return new Client(`/v1/rooms/${room}/${seat}?key=${key}`, address);
+function join(room: string, seat: RelaySeat, key: string, address?: string, at = base): Client {
+  return new Client(`/v1/rooms/${room}/${seat}?key=${key}`, address, at);
 }
 
 describe('the relay under wrangler dev', () => {
@@ -276,6 +278,29 @@ describe('the relay under wrangler dev', () => {
     expect(Date.now() - firstClaim).toBeLessThan(TEST_TTL_MS);
   });
 
+  it("ends an address's room once its day's use is reached, opens it no other, and leaves another address alone (step 98d3)", async () => {
+    const AT = '192.0.2.120';
+    const { room } = await openRoom(AT, dayBase);
+    const phone = join(room, 'phone', newId(), AT, dayBase);
+    await phone.notice(1);
+    // The TV's seat, taken again and again with its one key: each join is counted.
+    const key = newId();
+    let joins = 0;
+    while (phone.ws.readyState === WebSocket.OPEN && joins < 40) {
+      const tv = join(room, 'tv', key, AT, dayBase);
+      joins++;
+      await until('the seat or a close', () => tv.notices.length > 0 || tv.ws.readyState >= WebSocket.CLOSING);
+    }
+    await phone.closing();
+    // 100 units: the two seats' slices of 10 s and 4 a join, so never sooner than 15 joins.
+    expect(joins).toBeGreaterThanOrEqual(15);
+    expect(joins).toBeLessThan(25);
+    expect(await join(room, 'tv', key, AT, dayBase).closedWith()).toBe(RELAY_CLOSE.noRoom);
+    const refused = await fetch(`${dayBase}/v1/rooms`, { method: 'POST', headers: { 'cf-connecting-ip': AT } });
+    expect([refused.status, refused.headers.get('retry-after')]).toEqual([429, '60']);
+    await openRoom('192.0.2.121', dayBase);
+  });
+
   describe("a TV's door (step 79b1)", () => {
     // Addresses of their own: the TV's (its door and its join) and the helper phone's (its open, join and knocks).
     const TV_AT = '192.0.2.97';
@@ -290,8 +315,15 @@ describe('the relay under wrangler dev', () => {
       return new Client(`/v1/doors/${d.name}?key=${key}`, TV_AT);
     }
 
-    function knock(name: string, body: string): Promise<Response> {
-      return fetch(`${base}/v1/doors/${name}/knock`, { method: 'POST', body, headers: { 'Content-Type': 'text/plain;charset=UTF-8', 'cf-connecting-ip': PHONE_AT } });
+    function knock(name: string, body: string, address = PHONE_AT): Promise<Response> {
+      return fetch(`${base}/v1/doors/${name}/knock`, { method: 'POST', body, headers: { 'Content-Type': 'text/plain;charset=UTF-8', 'cf-connecting-ip': address } });
+    }
+
+    /** `times` knocks of `address`, each with a room of its own: their statuses. */
+    async function knocks(name: string, times: number, address = PHONE_AT): Promise<number[]> {
+      const statuses: number[] = [];
+      for (let i = 0; i < times; i++) statuses.push((await knock(name, JSON.stringify({ room: newId() }), address)).status);
+      return statuses;
     }
 
     it("seats the door's owner, passes a helper's knock, and the TV joins the helper's room: a frame crosses both ways", async () => {
@@ -335,22 +367,38 @@ describe('the relay under wrangler dev', () => {
       expect((await fetch(`${base}/v1/doors/${d.name}?key=${d.key}`)).status).toBe(426);
     });
 
-    it("replaces the TV's socket when it sits again, passes knocks to the new one, answers 429 past the door's bucket, and closes a socket that sends text with 1003", async () => {
+    it("replaces the TV's socket when it sits again, passes knocks to the new one, answers 429 past the knocker's bucket, and closes a socket that sends text with 1003", async () => {
       const d = door();
       const first = sit(d);
       await first.notice(1);
       const second = sit(d);
       expect(await second.notice(1)).toEqual({ t: 'door' });
       await first.closing();
-      const statuses: number[] = [];
-      for (let i = 0; i < 11; i++) statuses.push((await knock(d.name, JSON.stringify({ room: newId() }))).status);
-      expect(statuses).toEqual([...Array<number>(10).fill(202), 429]);
-      await until('ten knocks', () => second.notices.length === 11);
+      expect(await knocks(d.name, 6)).toEqual([202, 202, 202, 202, 202, 429]);
+      await until('five knocks', () => second.notices.length === 6);
       expect(first.notices).toEqual([{ t: 'door' }]);
       expect(first.closed?.code ?? RELAY_CLOSE.replaced).toBe(RELAY_CLOSE.replaced);
       second.ws.send('hello');
       expect(await second.closedWith()).toBe(RELAY_CLOSE.unsupported);
       expect((await knock(d.name, JSON.stringify({ room: newId() }))).status).toBe(404);
+    });
+
+    it("holds each knocker to its own knocks, for longer than the door takes to hibernate, with as many knockers as it tells apart (step 98d3)", async () => {
+      const d = door();
+      const tv = sit(d);
+      await tv.notice(1);
+      const at = (n: number): string => `192.0.2.${130 + n}`;
+      expect(await knocks(d.name, 6, at(0))).toEqual([202, 202, 202, 202, 202, 429]);
+      const started = Date.now();
+      for (let n = 1; n < 16; n++) expect(await knocks(d.name, 1, at(n)), at(n)).toEqual([202]);
+      // Quiet past the 10 s after which workerd puts the door to sleep, under the 20 s a knock takes to come back.
+      await sleep(12_000);
+      const again = await knocks(d.name, 1, at(0));
+      expect(Date.now() - started).toBeLessThan(19_000);
+      expect(again).toEqual([429]);
+      expect(await knocks(d.name, 1, at(1))).toEqual([202]);
+      expect(tv.closed).toBeNull();
+      await tv.leave();
     });
   });
 

@@ -1,11 +1,15 @@
 import { hmacSha256, toBase64Url, utf8 } from '@lablo/crypto';
 import { describe, expect, it } from 'vitest';
-import { AddressCore, addressFetch, addressName, CLAIM_PATH, readClaim, RELEASE_PATH, roomCap } from './cap';
+import { AddressCore, addressFetch, addressName, CLAIM_PATH, DAY_MS, readClaim, RELEASE_PATH, roomCap, SPEND_PATH, spendRequest } from './cap';
 import { FakeStorage } from './fakes';
 import { ROOMS_PER_ADDRESS } from './limits';
+import { USE_OPEN } from './use';
 
 const T0 = 1795000000000;
 const TTL = 8000;
+/** T0's UTC day, and its end. */
+const DAY = 20775;
+const DAY_END = 1795046400000;
 /** Tickets: 16 bytes of base64url each. */
 const tickets = Array.from({ length: 8 }, (_, i) => `${'abcdefgh'[i]!.repeat(21)}A`);
 const [A, B, C, D] = tickets as [string, string, string, string];
@@ -41,8 +45,13 @@ class TestAddress {
   readonly storage = new CountingStorage();
   readonly core: AddressCore;
 
-  constructor(cap = 3) {
-    this.core = new AddressCore(this.storage, () => this.now, TTL, cap);
+  constructor(cap = 3, perDay = 1000) {
+    this.core = new AddressCore(this.storage, () => this.now, TTL, cap, perDay);
+  }
+
+  /** What the record keeps: its places, and the units of its day. */
+  record(): unknown {
+    return this.storage.data.get('rooms');
   }
 
   /** The runtime fires the alarm: it clears it, then calls the handler. */
@@ -73,7 +82,7 @@ describe("an address's live rooms (step 78y3)", () => {
     address.now = T0 + 1000;
     await address.core.claim(B);
     expect(address.storage.writes).toEqual(['put rooms', `setAlarm ${TTL}`, 'put rooms', `setAlarm ${TTL}`]);
-    expect(address.storage.data.get('rooms')).toEqual({ rooms: { [A]: T0 + TTL, [B]: T0 + 1000 + TTL } });
+    expect(address.record()).toEqual({ rooms: { [A]: T0 + TTL, [B]: T0 + 1000 + TTL }, day: DAY, units: 2 * USE_OPEN });
   });
 
   it('frees a place when its room ends, and an unknown ticket changes nothing', async () => {
@@ -82,24 +91,32 @@ describe("an address's live rooms (step 78y3)", () => {
     await address.core.claim(B);
     expect(await address.core.claim(C)).toBe(false);
     address.storage.writes = [];
-    await address.core.release(D);
+    await address.core.release(D, 0);
     expect(address.storage.writes).toEqual([]);
-    await address.core.release(A);
+    await address.core.release(A, 0);
     expect(address.storage.writes).toEqual(['put rooms']);
-    expect(address.storage.data.get('rooms')).toEqual({ rooms: { [B]: T0 + TTL } });
+    expect(address.record()).toEqual({ rooms: { [B]: T0 + TTL }, day: DAY, units: 2 * USE_OPEN });
     expect(await address.core.claim(C)).toBe(true);
     // A ticket released twice frees one place, not two.
-    await address.core.release(A);
+    await address.core.release(A, 0);
     expect(await address.core.claim(D)).toBe(false);
   });
 
-  it('keeps nothing once the address has no live room: no record, no alarm', async () => {
+  it("keeps only the day's use once the address has no live room, and nothing once that UTC day is over", async () => {
     const address = new TestAddress();
     await address.core.claim(A);
     await address.core.claim(B);
-    await address.core.release(B);
+    await address.core.release(B, 0);
     address.storage.writes = [];
-    await address.core.release(A);
+    await address.core.release(A, 0);
+    expect(address.storage.writes).toEqual(['put rooms', `setAlarm ${DAY_END - T0}`]);
+    expect(address.record()).toEqual({ rooms: {}, day: DAY, units: 2 * USE_OPEN });
+    address.now = DAY_END - 1;
+    await address.fireAlarm();
+    expect([address.record(), address.storage.alarm]).toEqual([{ rooms: {}, day: DAY, units: 2 * USE_OPEN }, DAY_END]);
+    address.now = DAY_END;
+    address.storage.writes = [];
+    await address.fireAlarm();
     expect(address.storage.writes).toEqual(['deleteAlarm', 'deleteAll']);
     expect(address.stored()).toBe('[]');
     expect(address.storage.alarm).toBeNull();
@@ -114,7 +131,8 @@ describe("an address's live rooms (step 78y3)", () => {
     address.now = T0 + TTL;
     address.storage.writes = [];
     await address.fireAlarm();
-    expect(address.storage.data.get('rooms')).toEqual({ rooms: { [B]: T0 + 3000 + TTL } });
+    expect(address.record()).toMatchObject({ rooms: { [B]: T0 + 3000 + TTL } });
+    expect(Object.keys((address.record() as { rooms: object }).rooms)).toEqual([B]);
     expect(address.storage.alarm).toBe(T0 + 3000 + TTL);
     expect(await address.core.claim(C)).toBe(true);
     expect(await address.core.claim(D)).toBe(false);
@@ -125,22 +143,21 @@ describe("an address's live rooms (step 78y3)", () => {
     await address.core.claim(A);
     address.now = T0 + TTL - 1;
     await address.fireAlarm();
-    expect(address.storage.data.get('rooms')).toEqual({ rooms: { [A]: T0 + TTL } });
+    expect(address.record()).toMatchObject({ rooms: { [A]: T0 + TTL } });
     expect(await address.core.claim(B)).toBe(false);
     address.now = T0 + TTL;
     expect(await address.core.claim(B)).toBe(true);
   });
 
-  it('an alarm that finds every place past its end stores nothing and sets no alarm', async () => {
+  it("an alarm that finds every place past its end keeps none of them, and waits for the day's end", async () => {
     const address = new TestAddress();
     await address.core.claim(A);
     await address.core.claim(B);
     address.now = T0 + TTL + 5;
     address.storage.writes = [];
     await address.fireAlarm();
-    expect(address.storage.writes).toEqual(['deleteAlarm', 'deleteAll']);
-    expect(address.stored()).toBe('[]');
-    expect(address.storage.alarm).toBeNull();
+    expect(address.record()).toEqual({ rooms: {}, day: DAY, units: 2 * USE_OPEN });
+    expect(address.storage.alarm).toBe(DAY_END);
   });
 
   it('an alarm that comes early (its room released) keeps the live places and moves to the earliest left', async () => {
@@ -148,10 +165,10 @@ describe("an address's live rooms (step 78y3)", () => {
     await address.core.claim(A);
     address.now = T0 + 2000;
     await address.core.claim(B);
-    await address.core.release(A);
+    await address.core.release(A, 0);
     address.now = T0 + TTL;
     await address.fireAlarm();
-    expect(address.storage.data.get('rooms')).toEqual({ rooms: { [B]: T0 + 2000 + TTL } });
+    expect(address.record()).toEqual({ rooms: { [B]: T0 + 2000 + TTL }, day: DAY, units: 2 * USE_OPEN });
     expect(address.storage.alarm).toBe(T0 + 2000 + TTL);
   });
 
@@ -160,7 +177,7 @@ describe("an address's live rooms (step 78y3)", () => {
     await address.core.claim(A);
     address.now = T0 + TTL;
     expect(await address.core.claim(B)).toBe(true);
-    expect(address.storage.data.get('rooms')).toEqual({ rooms: { [B]: T0 + 2 * TTL } });
+    expect(address.record()).toEqual({ rooms: { [B]: T0 + 2 * TTL }, day: DAY, units: 2 * USE_OPEN });
     expect(address.storage.alarm).toBe(T0 + 2 * TTL);
   });
 
@@ -169,6 +186,77 @@ describe("an address's live rooms (step 78y3)", () => {
     await address.fireAlarm();
     expect(address.storage.writes).toEqual(['deleteAlarm', 'deleteAll']);
     expect(address.stored()).toBe('[]');
+  });
+});
+
+describe("an address's use in a UTC day (step 98d3)", () => {
+  it('counts each open and what its rooms tell it, and takes no new room once the day is used up, writing nothing then', async () => {
+    const address = new TestAddress(3, 100);
+    expect(await address.core.claim(A)).toBe(true);
+    expect(await address.core.spend(99 - USE_OPEN)).toBe(true);
+    expect(address.record()).toEqual({ rooms: { [A]: T0 + TTL }, day: DAY, units: 99 });
+    expect(await address.core.claim(B)).toBe(true);
+    expect(address.record()).toMatchObject({ units: 99 + USE_OPEN });
+    address.storage.writes = [];
+    expect(await address.core.claim(C)).toBe(false);
+    expect(address.storage.writes).toEqual([]);
+  });
+
+  it("tells a room the day is used up, and opens no other, from the day's last unit on", async () => {
+    const address = new TestAddress(3, 100);
+    await address.core.claim(A);
+    expect(await address.core.spend(99 - USE_OPEN)).toBe(true);
+    expect(await address.core.spend(1)).toBe(false);
+    expect(await address.core.spend(0)).toBe(false);
+    expect(await address.core.claim(B)).toBe(false);
+    expect(address.record()).toMatchObject({ units: 100 });
+  });
+
+  it('writes one row for a room\'s use while its place holds the alarm', async () => {
+    const address = new TestAddress();
+    await address.core.claim(A);
+    address.storage.writes = [];
+    await address.core.spend(40);
+    expect(address.storage.writes).toEqual(['put rooms']);
+    expect(address.storage.alarm).toBe(T0 + TTL);
+  });
+
+  it("adds a room's last use with its place given back, and a ticket it doesn't know gives only its use", async () => {
+    const address = new TestAddress();
+    await address.core.claim(A);
+    await address.core.claim(B);
+    await address.core.release(A, 30);
+    await address.core.release(D, 7);
+    expect(address.record()).toEqual({ rooms: { [B]: T0 + TTL }, day: DAY, units: 2 * USE_OPEN + 37 });
+  });
+
+  it("starts the next UTC day at none, whatever the day before came to, with the rooms' places kept", async () => {
+    const address = new TestAddress(3, 100);
+    address.now = DAY_END - 1;
+    await address.core.claim(A);
+    expect(await address.core.spend(500)).toBe(false);
+    expect(await address.core.claim(B)).toBe(false);
+    address.now = DAY_END;
+    expect(await address.core.claim(B)).toBe(true);
+    expect(address.record()).toEqual({ rooms: { [A]: DAY_END - 1 + TTL, [B]: DAY_END + TTL }, day: DAY + 1, units: USE_OPEN });
+    expect(await address.core.spend(10)).toBe(true);
+    expect(DAY_MS).toBe(86_400_000);
+  });
+
+  it("keeps the use a room tells it after its place ran out, until the day's end", async () => {
+    const address = new TestAddress();
+    await address.core.claim(A);
+    address.now = T0 + TTL;
+    expect(await address.core.spend(50)).toBe(true);
+    expect(address.record()).toEqual({ rooms: {}, day: DAY, units: USE_OPEN + 50 });
+    expect(address.storage.alarm).toBe(DAY_END);
+  });
+
+  it('reads a record from before the use was counted as none used', async () => {
+    const address = new TestAddress();
+    await address.storage.put('rooms', { rooms: { [A]: T0 + TTL } });
+    expect(await address.core.spend(5)).toBe(true);
+    expect(address.record()).toEqual({ rooms: { [A]: T0 + TTL }, day: DAY, units: 5 });
   });
 });
 
@@ -230,15 +318,27 @@ describe("the address object's requests", () => {
     const address = new TestAddress(1);
     expect((await addressFetch(address.core, post(CLAIM_PATH, { ticket: A }))).status).toBe(200);
     expect((await addressFetch(address.core, post(CLAIM_PATH, { ticket: B }))).status).toBe(409);
-    expect((await addressFetch(address.core, post(RELEASE_PATH, { ticket: A }))).status).toBe(204);
+    expect((await addressFetch(address.core, post(RELEASE_PATH, { ticket: A, units: 3 }))).status).toBe(204);
     expect((await addressFetch(address.core, post(CLAIM_PATH, { ticket: B }))).status).toBe(200);
-    expect([CLAIM_PATH, RELEASE_PATH]).toEqual(['/claim', '/release']);
+    expect(address.record()).toMatchObject({ units: 2 * USE_OPEN + 3 });
+    expect([CLAIM_PATH, SPEND_PATH, RELEASE_PATH]).toEqual(['/claim', '/spend', '/release']);
   });
 
-  it('answers 400 to a malformed ticket and 404 elsewhere, changing nothing', async () => {
+  it("adds a room's use (204), and says when the day is used up (409)", async () => {
+    const address = new TestAddress(1, 100);
+    expect((await addressFetch(address.core, spendRequest(60))).status).toBe(204);
+    expect((await addressFetch(address.core, spendRequest(40))).status).toBe(409);
+    expect(address.record()).toMatchObject({ units: 100 });
+  });
+
+  it('answers 400 to a malformed ticket or use and 404 elsewhere, changing nothing', async () => {
     const address = new TestAddress(1);
     expect((await addressFetch(address.core, post(CLAIM_PATH, { ticket: 'short' }))).status).toBe(400);
     expect((await addressFetch(address.core, post(RELEASE_PATH, 'not json'))).status).toBe(400);
+    for (const units of [undefined, null, '5', -1, 1.5, 1e300]) {
+      expect((await addressFetch(address.core, post(SPEND_PATH, { units }))).status, String(units)).toBe(400);
+      expect((await addressFetch(address.core, post(RELEASE_PATH, { ticket: A, units }))).status, String(units)).toBe(400);
+    }
     expect((await addressFetch(address.core, post('/other', { ticket: A }))).status).toBe(404);
     expect((await addressFetch(address.core, new Request(`https://address${CLAIM_PATH}`))).status).toBe(404);
     expect(address.stored()).toBe('[]');

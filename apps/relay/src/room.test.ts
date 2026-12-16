@@ -6,6 +6,7 @@ import { CLOSED, FakeSocket, FakeState, fakePair, OPEN } from './fakes';
 import type { AddressClaim } from './cap';
 import type { RoomTimes } from './room';
 import { RoomCore, roomFetch, roomTimes } from './room';
+import { USE_JOIN, USE_REPORT, USE_SLICE, USE_SLICE_MS } from './use';
 
 const T0 = 1795000000000;
 const MINUTE = 60000;
@@ -28,11 +29,31 @@ class TestRoom {
   /** Each place the room gave back, and whether its record was gone by then. */
   readonly released: Array<{ claim: AddressClaim; recordGone: boolean }> = [];
   releaseFails = false;
+  /** The use the room told its address as it ran, then with its place (step 98d3). */
+  readonly told: number[] = [];
+  readonly last: number[] = [];
+  /** How the address answers a room's use: the day isn't used up. */
+  spend: (units: number) => Promise<boolean> = async () => true;
+  private readonly times: RoomTimes | undefined;
 
   constructor(times?: RoomTimes) {
-    this.core = new RoomCore(this.state, () => this.now, times, async (claim) => {
-      this.released.push({ claim, recordGone: this.state.storage.data.size === 0 });
-      if (this.releaseFails) throw new Error('the address object is unreachable');
+    this.times = times;
+    this.core = this.start();
+  }
+
+  /** The object's start: its first, or its wake from hibernation with nothing in memory. */
+  start(): RoomCore<FakeSocket> {
+    return new RoomCore(this.state, () => this.now, this.times, {
+      spend: (claim, units) => {
+        expect(claim).toEqual(CLAIM);
+        this.told.push(units);
+        return this.spend(units);
+      },
+      release: async (claim, units) => {
+        this.released.push({ claim, recordGone: this.state.storage.data.size === 0 });
+        this.last.push(units);
+        if (this.releaseFails) throw new Error('the address object is unreachable');
+      },
     });
   }
 
@@ -472,6 +493,193 @@ describe("giving the room's place back to its address (step 78y3)", () => {
     expect(room.state.storage.data.size).toBe(0);
     expect(room.state.storage.alarm).toBeNull();
     expect(room.released).toHaveLength(1);
+  });
+});
+
+describe("the room's use of the day (step 98d3)", () => {
+  /** A frame in each of the next `slices` slices of 10 s. */
+  async function awake(room: TestRoom, ws: FakeSocket, slices: number, core = room.core): Promise<void> {
+    for (let i = 0; i < slices; i++) {
+      room.now += USE_SLICE_MS;
+      await core.message(ws, frame(40));
+    }
+  }
+
+  it('gives back with its place what it used: each join, each slice of 10 s with an event, each 20 frames', async () => {
+    const room = await opened();
+    const tv = await room.connect('tv', K_TV);
+    const phone = await room.connect('phone', K_PHONE);
+    // In the join's slice: 19 frames of both seats, then the 20th.
+    for (let i = 0; i < 19; i++) await room.core.message(i % 2 === 0 ? tv : phone, frame(40));
+    expect(tv.attachment).toMatchObject({ units: 2 * USE_JOIN + USE_SLICE });
+    await room.core.message(phone, frame(40));
+    expect(tv.attachment).toMatchObject({ units: 2 * USE_JOIN + USE_SLICE + 1 });
+    room.now += USE_SLICE_MS;
+    await room.core.message(phone, frame(40));
+    // The leaves are in a slice of their own.
+    room.now += USE_SLICE_MS;
+    await room.leave(tv);
+    await room.leave(phone);
+    room.now += IDLE;
+    await room.fireAlarm();
+    expect(room.last).toEqual([2 * USE_JOIN + 3 * USE_SLICE + 1]);
+    expect(room.told).toEqual([]);
+  });
+
+  it('uses nothing while its sockets are quiet, however long', async () => {
+    const room = await opened();
+    await room.connect('tv', K_TV);
+    await room.connect('phone', K_PHONE);
+    room.now = EXP;
+    await room.fireAlarm();
+    expect(room.last).toEqual([2 * USE_JOIN + USE_SLICE]);
+  });
+
+  it('gives back nothing for a room nobody joined: its open is counted at the claim', async () => {
+    const room = await opened();
+    room.now = T0 + IDLE;
+    await room.fireAlarm();
+    expect(room.last).toEqual([0]);
+  });
+
+  it(`tells its address each ${USE_REPORT} units, once, and goes on`, async () => {
+    const room = await opened();
+    const tv = await room.connect('tv', K_TV);
+    const first = USE_JOIN + USE_SLICE;
+    await awake(room, tv, 8);
+    expect(room.told).toEqual([]);
+    await awake(room, tv, 1);
+    expect(room.told).toEqual([first + 9 * USE_SLICE]);
+    await awake(room, tv, 9);
+    expect(room.told).toHaveLength(1);
+    await awake(room, tv, 1);
+    expect(room.told).toEqual([first + 9 * USE_SLICE, USE_REPORT]);
+    expect(tv.closedWith).toBeNull();
+    room.now = EXP;
+    await room.fireAlarm();
+    expect(room.last).toEqual([0]);
+  });
+
+  it('tells it after a join too, so joining again and again is counted', async () => {
+    const room = await opened();
+    for (let i = 0; i < 30; i++) await room.connect('tv', K_TV);
+    expect(room.told).toEqual([23 * USE_JOIN + USE_SLICE]);
+  });
+
+  it('ends when its address says the day is used up: every socket closed with 4000, the id dead, the place given back once', async () => {
+    const room = await opened();
+    const tv = await room.connect('tv', K_TV);
+    const phone = await room.connect('phone', K_PHONE);
+    room.spend = async () => false;
+    await awake(room, phone, 9);
+    expect([tv.closedWith, phone.closedWith]).toEqual([RELAY_CLOSE.ended, RELAY_CLOSE.ended]);
+    expect(room.released).toEqual([{ claim: CLAIM, recordGone: true }]);
+    expect(room.last).toEqual([0]);
+    expect(room.state.storage.alarm).toBeNull();
+    expect((await room.connect('tv', K_TV)).closedWith).toBe(RELAY_CLOSE.noRoom);
+    expect(room.released).toHaveLength(1);
+  });
+
+  it('goes on counting after it hibernated, by what its open sockets kept', async () => {
+    const room = await opened();
+    const tv = await room.connect('tv', K_TV);
+    const phone = await room.connect('phone', K_PHONE);
+    for (let i = 0; i < 9; i++) await awake(room, i % 2 === 0 ? tv : phone, 1, room.start());
+    expect(room.told).toEqual([2 * USE_JOIN + 10 * USE_SLICE]);
+    // And what one seat counted since, when only the other is left to keep it.
+    await awake(room, tv, 2, room.start());
+    tv.readyState = CLOSED;
+    await room.start().closed(tv);
+    room.state.forget(tv);
+    phone.readyState = CLOSED;
+    await room.start().closed(phone);
+    room.state.forget(phone);
+    room.now += IDLE;
+    await room.start().alarm();
+    expect(room.last).toEqual([2 * USE_SLICE]);
+  });
+
+  it('keeps its use with the last socket that leaves, and counts on from it when someone joins again', async () => {
+    const room = await opened();
+    const tv = await room.connect('tv', K_TV);
+    await awake(room, tv, 3);
+    const woken = room.start();
+    tv.readyState = CLOSED;
+    await woken.closed(tv);
+    room.state.forget(tv);
+    expect(room.state.storage.data.get('room')).toMatchObject({ use: { units: USE_JOIN + 4 * USE_SLICE } });
+    const again = new FakeSocket();
+    await room.start().connect(again, { room: ROOM, seat: 'tv', key: K_TV });
+    expect(again.attachment).toMatchObject({ units: 2 * USE_JOIN + 4 * USE_SLICE });
+  });
+
+  it("adds a telling that failed to the next, a hundred units on, not to every frame's", async () => {
+    const room = await opened();
+    const tv = await room.connect('tv', K_TV);
+    const first = USE_JOIN + 10 * USE_SLICE;
+    let fail = true;
+    room.spend = async () => {
+      if (fail) throw new Error('the address object is unreachable');
+      return true;
+    };
+    await awake(room, tv, 9);
+    expect(room.told).toEqual([first]);
+    await awake(room, tv, 9);
+    expect(room.told).toHaveLength(1);
+    fail = false;
+    await awake(room, tv, 1);
+    expect(room.told).toEqual([first, first + USE_REPORT]);
+    expect(tv.closedWith).toBeNull();
+    await awake(room, tv, 10);
+    // The 20th frame is a unit of its own.
+    expect(room.told).toEqual([first, first + USE_REPORT, USE_REPORT + 1]);
+  });
+
+  it('tells one at a time, forwards frames meanwhile, and a room that ends meanwhile gives back only the rest', async () => {
+    const room = await opened();
+    const tv = await room.connect('tv', K_TV);
+    const phone = await room.connect('phone', K_PHONE);
+    let answer: (left: boolean) => void = () => undefined;
+    room.spend = () => new Promise((resolve) => (answer = resolve));
+    await awake(room, tv, 8);
+    room.now += USE_SLICE_MS;
+    const telling = room.core.message(tv, frame(40));
+    await vi.waitFor(() => expect(room.told).toHaveLength(1));
+    // Past another hundred units while the first telling waits: no second one.
+    await awake(room, tv, 12);
+    expect(room.told).toHaveLength(1);
+    expect(phone.frames()).toHaveLength(21);
+    room.now = EXP;
+    await room.fireAlarm();
+    // Its 12 slices since, and the unit its 20th frame made.
+    expect(room.last).toEqual([12 * USE_SLICE + 1]);
+    answer(false);
+    await telling;
+    expect(room.released).toHaveLength(1);
+  });
+
+  it('reads a room opened before the use was counted as none used', async () => {
+    const room = await opened();
+    const tv = await room.connect('tv', K_TV);
+    const { use: _, ...before } = room.state.storage.data.get('room') as { use: unknown };
+    room.state.storage.data.set('room', before);
+    tv.attachment = null;
+    const woken = room.start();
+    room.now += USE_SLICE_MS;
+    await woken.message(tv, frame(40));
+    expect(tv.attachment).toMatchObject({ units: USE_SLICE });
+  });
+
+  it("writes to its sockets only when its units move, and no row for a frame", async () => {
+    const room = await opened();
+    const tv = await room.connect('tv', K_TV);
+    const stored = room.stored();
+    const before = tv.attached;
+    for (let i = 0; i < 19; i++) await room.core.message(tv, frame(40));
+    expect(tv.attached).toBe(before);
+    await room.core.message(tv, frame(40));
+    expect(tv.attached).toBe(before + 1);
+    expect(room.stored()).toBe(stored);
   });
 });
 

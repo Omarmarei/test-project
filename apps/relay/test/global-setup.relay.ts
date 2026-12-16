@@ -9,6 +9,8 @@ import { startRelay } from './relay-server';
 declare module 'vitest' {
   export interface ProvidedContext {
     relayUrl: string;
+    /** The second relay, whose addresses have `TEST_DAY_USE` units a day. */
+    relayDayUrl: string;
   }
 }
 
@@ -21,8 +23,24 @@ export const TEST_IDLE_MS = 3000;
  */
 export const TEST_ROOM_CAP = 6;
 
+/**
+ * An address's day on a relay of its own (step 98d3): what one room tells first, so its first
+ * telling uses the day up. The room's times there are production's.
+ */
+export const TEST_DAY_USE = 100;
+
 export default async function setup(project: TestProject): Promise<() => Promise<void>> {
   const relay = await startRelay({ LABLO_RELAY_TTL_MS: String(TEST_TTL_MS), LABLO_RELAY_IDLE_MS: String(TEST_IDLE_MS), LABLO_RELAY_ROOM_CAP: String(TEST_ROOM_CAP) });
-  project.provide('relayUrl', relay.url);
-  return relay.stop;
+  try {
+    const day = await startRelay({ LABLO_RELAY_DAY_USE: String(TEST_DAY_USE) });
+    project.provide('relayUrl', relay.url);
+    project.provide('relayDayUrl', day.url);
+    return async () => {
+      await day.stop();
+      await relay.stop();
+    };
+  } catch (error) {
+    await relay.stop();
+    throw error;
+  }
 }
