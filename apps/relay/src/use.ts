@@ -12,7 +12,8 @@
  *   touches uses nothing, and a key's few milliseconds are far under its frame's share. What can
  *   keep a room from its sleep is output a socket hasn't taken: past `USE_OUTPUT` bytes forwarded
  *   without a sleep, the room counts its time too (room.ts), by an alarm each `USE_WATCH_MS` when
- *   nobody speaks.
+ *   nobody speaks. That alarm's own rows are `USE_WATCH`. A room that ends then starts its object
+ *   again `USE_CUT_MS` later, which is `USE_CUT`: what was never taken would keep it awake.
  *
  * The room tells its address each `USE_REPORT` units, and the rest when it ends (room.ts). An
  * address has `USE_PER_DAY` units a UTC day (cap.ts): past it, no new room, and a room goes on only
@@ -30,6 +31,12 @@ export const USE_AWAKE_MS = 1_040;
 export const USE_OUTPUT = 256 * 1024;
 /** How long a room whose time counts may go on unheard before its alarm counts it. */
 export const USE_WATCH_MS = 5 * 60_000;
+/** The rows of the alarm moved to that look and back to the room's end, counted as the time starts to. */
+export const USE_WATCH = 2;
+/** How long a room that ends while its time counts leaves its sockets to hear it, before its object starts again. */
+export const USE_CUT_MS = 5_000;
+/** The units of those seconds awake, counted with the end. */
+export const USE_CUT = 5;
 /** The units a room holds before it tells its address: one request and one row for each hundred. */
 export const USE_REPORT = 100;
 /** An address's units a UTC day, a fifth of the free day: 400,000 frames. */

@@ -64,9 +64,13 @@ Every HTTP answer has `Cache-Control: no-store` and `Access-Control-Allow-Origin
   | A join, with the leave after it | 4 |
   | An open, with the room's end | 8 |
   | 1.04 s awake, only once the room has forwarded 256 KiB without a sleep | 1 |
+  | The alarm that looks at such a room, each time its time starts to count | 2 |
+  | The end of such a room, with the 5 s until its object starts again | 5 |
 
   - **So a day is 400,000 frames.** A key pressed every 2 s for an hour is about 300 units (2 or 3 frames a key: the key, its answer, at times the TV's news). An open remote nobody touches uses nothing: the runtime answers its pings.
   - **Time awake** counts from the frame that brings the output to 256 KiB (`USE_OUTPUT`), until the room sleeps. An object that could sleep isn't billed ("What abuse could cost"), so only a room that may be unable to counts its time: a socket that hasn't taken its output keeps it awake. While it counts, the room's alarm looks every 5 minutes (`USE_WATCH_MS`), so it counts when nobody speaks too.
+  - **The end of a room whose time counts:** its sockets get 4000, and 5 s later (`USE_CUT_MS`) its object starts again, which cuts what is still connected. A room that slept before its end needs none.
+  - **Every frame is kept with the room's sockets,** so one that sleeps between frames forgets none. It writes no row.
   - **Telling:** a room tells its address each 100 units (`USE_REPORT`), and the rest at its end.
   - **Past the day's use** an open gets 429, `Retry-After: 60`, until 00:00 UTC. A live room goes on until it has used its own share, a hundredth of the day (`roomShare`: 200 units, 4,000 frames), then ends with 4000 at its next telling. So one room's use doesn't end the others behind a shared address.
   - A helper's room counts at the helper's address. Raise `USE_PER_DAY` with the Paid plan.
@@ -172,7 +176,7 @@ From Cloudflare's [Durable Objects pricing](https://developers.cloudflare.com/du
 
 **What keeps a room from its sleep** (measured on local workerd, step 98d4): a socket taken with `accept()` whose client never answers the close, and output a client hasn't taken (1 MiB kept it awake; with 512 KiB it slept). So the objects take sockets with `acceptWebSocket()` only, and count their time past 256 KiB.
 
-**The Free plan is for the start only.** It allows "100,000 / day" Durable Object requests and "13,000 GB-s / day", and "If you exceed any one of the free tier limits, further operations of that type will fail with an error." The units of step 98d3 are parts of that day, and one address can use 35% of it at most. Real users need the Paid plan ("a minimum charge of $5 USD per month for an account").
+**The Free plan is for the start only.** It allows "100,000 / day" Durable Object requests and "13,000 GB-s / day", and "If you exceed any one of the free tier limits, further operations of that type will fail with an error." The units of step 98d3 are parts of that day, and one address can use about 35% of it. Real users need the Paid plan ("a minimum charge of $5 USD per month for an account").
 
 **Decided by Omar on 2026-12-02** (RELAY decisions 12 and 13):
 1. **A strict cap on live rooms per address**, kept by a Durable Object per address (77e's option 1): **built in step 78y3**, 50 live rooms per address ("The numbers" above). With it one address's worst case was about $0.28 an hour (50 rooms that can't sleep); since step 98d3 its day's use bounds it (the table above). A carrier NAT sharing one address could meet the cap.

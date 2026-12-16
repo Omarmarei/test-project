@@ -7,7 +7,7 @@ import type { AddressClaim } from './cap';
 import { LATE_FRAMES } from './closed';
 import type { JoinRefusal, RoomTimes } from './room';
 import { RoomCore, roomFetch, roomTimes } from './room';
-import { USE_AWAKE_MS, USE_FRAMES, USE_JOIN, USE_OUTPUT, USE_REPORT, USE_WATCH_MS } from './use';
+import { USE_AWAKE_MS, USE_CUT, USE_CUT_MS, USE_FRAMES, USE_JOIN, USE_OUTPUT, USE_REPORT, USE_WATCH, USE_WATCH_MS } from './use';
 
 const T0 = 1795000000000;
 const MINUTE = 60000;
@@ -32,6 +32,8 @@ class TestRoom {
   /** Each place the room gave back, and whether its record was gone by then. */
   readonly released: Array<{ claim: AddressClaim; recordGone: boolean }> = [];
   releaseFails = false;
+  /** How long the address takes to take a place back. */
+  releasing: Promise<void> = Promise.resolve();
   /** The use the room told its address as it ran, then with its place (step 98d3). */
   readonly told: number[] = [];
   readonly last: number[] = [];
@@ -55,6 +57,7 @@ class TestRoom {
       release: async (claim, units) => {
         this.released.push({ claim, recordGone: this.state.storage.data.size === 0 });
         this.last.push(units);
+        await this.releasing;
         if (this.releaseFails) throw new Error('the address object is unreachable');
       },
     });
@@ -516,7 +519,7 @@ describe("the room's use of the day (step 98d3)", () => {
     const tv = await room.connect('tv', K_TV);
     const phone = await room.connect('phone', K_PHONE);
     for (let i = 0; i < 19; i++) await room.core.message(i % 2 === 0 ? tv : phone, frame(40));
-    expect(tv.attachment).toEqual({ units: 2 * USE_JOIN, frames: 0 });
+    expect(tv.attachment).toEqual({ units: 2 * USE_JOIN, frames: 19 });
     await room.core.message(phone, frame(40));
     expect(tv.attachment).toEqual({ units: 2 * USE_JOIN + 1, frames: 0 });
     await room.leave(tv);
@@ -679,15 +682,16 @@ describe("the room's use of the day (step 98d3)", () => {
     expect(tv.attachment).toEqual({ units: 1, frames: 0 });
   });
 
-  it("writes to its sockets only when its units move, and no row for a frame", async () => {
+  it('keeps every frame with its sockets, so a room that sleeps between them forgets none, and writes no row for one', async () => {
     const room = await opened();
     const tv = await room.connect('tv', K_TV);
+    const phone = await room.connect('phone', K_PHONE);
     const stored = room.stored();
-    const before = tv.attached;
-    for (let i = 0; i < 19; i++) await room.core.message(tv, frame(40));
-    expect(tv.attached).toBe(before);
-    await room.core.message(tv, frame(40));
-    expect(tv.attached).toBe(before + 1);
+    for (let wake = 0; wake < 4; wake++) {
+      const core = room.start();
+      for (let i = 0; i < 15; i++) await core.message(phone, frame(40));
+    }
+    expect([tv.attachment, phone.attachment]).toEqual([{ units: 2 * USE_JOIN + 3, frames: 0 }, { units: 2 * USE_JOIN + 3, frames: 0 }]);
     expect(room.stored()).toBe(stored);
   });
 });
@@ -704,7 +708,8 @@ describe('the time a room is awake (step 98d4)', () => {
     return { room, tv, phone };
   }
 
-  const BEFORE = 2 * USE_JOIN;
+  /** Its units then: the joins, and the rows of the alarm that looks. */
+  const BEFORE = 2 * USE_JOIN + USE_WATCH;
 
   it('counts none until it has forwarded 256 KiB, then each 1.04 s from there, what is left of one waiting for the next', async () => {
     const room = await opened();
@@ -719,7 +724,7 @@ describe('the time a room is awake (step 98d4)', () => {
     expect(room.state.storage.alarm).toBe(room.now + USE_WATCH_MS);
     room.now += USE_AWAKE_MS - 1;
     await room.leave(phone);
-    expect(tv.attachment).toEqual({ units: BEFORE, frames: 0 });
+    expect(tv.attachment).toEqual({ units: BEFORE, frames: 5 });
     room.now += 1;
     await room.connect('phone', K_PHONE);
     expect(tv.attachment).toEqual({ units: BEFORE + USE_JOIN + 1, frames: 5 });
@@ -761,14 +766,39 @@ describe('the time a room is awake (step 98d4)', () => {
     expect(room.last).toEqual([BEFORE + 3]);
   });
 
-  it("ends at that alarm when its address's day is used up, and sets no other", async () => {
+  it("ends at that alarm when its address's day is used up, then starts the object again 5 s on, so nothing it held stays awake", async () => {
     const { room, tv, phone } = await full();
     room.spend = async () => false;
     room.now += USE_WATCH_MS;
     await room.fireAlarm();
     expect([tv.closedWith, phone.closedWith]).toEqual([RELAY_CLOSE.ended, RELAY_CLOSE.ended]);
-    expect(room.state.storage.alarm).toBeNull();
-    expect(room.released).toHaveLength(1);
+    expect(room.state.storage.data.size).toBe(0);
+    expect(room.state.storage.alarm).toBe(room.now + USE_CUT_MS);
+    expect([room.released.length, room.last, room.state.aborts]).toEqual([1, [USE_CUT], []]);
+    room.now += USE_CUT_MS;
+    await room.fireAlarm();
+    expect([room.released.length, room.state.aborts.length]).toEqual([1, 1]);
+  });
+
+  it('starts nothing again when it slept before its end, or since', async () => {
+    const before = await full();
+    before.room.now = EXP;
+    await before.room.start().alarm();
+    expect([before.room.released.length, before.room.state.storage.alarm]).toEqual([1, null]);
+    const since = await full();
+    since.room.now = EXP;
+    await since.room.fireAlarm();
+    await since.room.start().alarm();
+    expect([before.room.state.aborts, since.room.state.aborts]).toEqual([[], []]);
+  });
+
+  it("counts the rows of that alarm each time its time starts to count", async () => {
+    const { room, tv, phone } = await full();
+    for (let wake = 1; wake <= 3; wake++) {
+      const core = room.start();
+      for (let i = 0; i < 4; i++) await core.message(phone, frame(HALF));
+      expect(tv.attachment).toEqual({ units: BEFORE + wake * USE_WATCH, frames: 4 + 4 * wake });
+    }
   });
 
   it('counts none once it has slept: its alarm finds nothing to count, and waits for its end', async () => {
@@ -777,7 +807,7 @@ describe('the time a room is awake (step 98d4)', () => {
     room.state.storage.alarm = null;
     const woken = room.start();
     await woken.alarm();
-    expect(tv.attachment).toEqual({ units: BEFORE, frames: 0 });
+    expect(tv.attachment).toEqual({ units: BEFORE, frames: 4 });
     expect(room.state.storage.alarm).toBe(EXP);
     room.now += MINUTE;
     await woken.message(tv, frame(40));
@@ -815,14 +845,14 @@ describe('the time a room is awake (step 98d4)', () => {
     const { room } = await full();
     room.now = EXP;
     await room.fireAlarm();
-    expect(room.last).toEqual([BEFORE + Math.floor(TTL / USE_AWAKE_MS)]);
+    expect(room.last).toEqual([BEFORE + Math.floor(TTL / USE_AWAKE_MS) + USE_CUT]);
   });
 
   it('counts none for a clock that went back', async () => {
     const { room, tv } = await full();
     room.now -= MINUTE;
     await room.core.message(tv, frame(40));
-    expect(tv.attachment).toEqual({ units: BEFORE, frames: 0 });
+    expect(tv.attachment).toEqual({ units: BEFORE, frames: 5 });
   });
 });
 
@@ -840,7 +870,7 @@ describe('a closed socket that goes on sending (step 98d4)', () => {
   it('may send the frames that were on their way: they count, reach nobody, and the room goes on', async () => {
     const { room, tv, phone } = await closed();
     for (let i = 0; i < LATE_FRAMES - 1; i++) await room.core.message(phone, i % 2 === 0 ? frame(40) : 'x');
-    expect(tv.attachment).toEqual({ units: 2 * USE_JOIN + 4, frames: 0 });
+    expect(tv.attachment).toEqual({ units: 2 * USE_JOIN + 4, frames: 19 });
     expect(tv.frames()).toEqual([]);
     expect(phone.closes).toHaveLength(1);
     expect([tv.closedWith, room.state.aborts]).toEqual([null, []]);
@@ -870,6 +900,26 @@ describe('a closed socket that goes on sending (step 98d4)', () => {
     expect(room.last).toEqual([2 * USE_JOIN + 4]);
     expect(room.state.aborts).toHaveLength(1);
     expect(room.state.getWebSockets()).toEqual([]);
+  });
+
+  it('starts the object again once, and only when the place is given back, whatever comes meanwhile', async () => {
+    const settle = (): Promise<void> => new Promise((resolve) => setImmediate(resolve));
+    // The room ended by the hundredth frame, and one that was ending already when it came.
+    for (const ending of [false, true]) {
+      const { room, phone } = await closed();
+      for (let i = 0; i < LATE_FRAMES - 1; i++) await room.core.message(phone, frame(40));
+      let taken = (): void => undefined;
+      room.releasing = new Promise((resolve) => (taken = resolve));
+      room.now = ending ? EXP : room.now;
+      const under = [ending ? room.fireAlarm() : room.core.message(phone, frame(40))];
+      await settle();
+      for (let i = 0; i < 3; i++) under.push(room.core.message(phone, frame(40)));
+      await settle();
+      expect([room.released.length, room.state.aborts], String(ending)).toEqual([1, []]);
+      taken();
+      await Promise.all(under);
+      expect([room.released.length, room.state.aborts.length], String(ending)).toEqual([1, 1]);
+    }
   });
 
   it('ends it at the first once the room has slept: nothing is on its way for that long', async () => {
