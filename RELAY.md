@@ -1428,3 +1428,4 @@ Decisions 1 and 2 apply from leg 481 on. Decision 3 applies once 95b is merged.
 | 642 | 2026-12-16 | 98d1 | Built, 38 mutants killed, the touched e2e green (67 web, 15 TV), its own PR opened. Two items for Omar in the checklist: Vercel's firewall rule, the database's plan | `9582cbfe`, this leg's commits |
 | 643 | 2026-12-16 | 98d2 | partial: the code is built and the existing tests are green (web suite, unit suite, lint, typecheck); the new tests, mutants and docs are left. PR #61 (98d1) merged, its live check is next | this leg's commits |
 | 644 | 2026-12-16 | 98d2 | partial: a test for each rule, all green; a full day's totals timed (1.1 s); the mutant list written, not run; the docs are left | this leg's commits |
+| 645 | 2026-12-16 | 98d2 | partial: the 100 mutants killed, the docs written, PR #62 open and armed; its live check is left. 98d3 designed (audit file), not built | `6e4e3b2b`, `a65817d5` |
