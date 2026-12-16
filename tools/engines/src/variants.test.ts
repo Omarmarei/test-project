@@ -16,6 +16,7 @@ import {
   DEV_VARIANT,
   NO_POLYFILLS_VARIANT,
   PAIR_SEEDS,
+  POLICY_SEEDS,
   SEEDS,
   STORE_SCREENS,
   SYNTAX_SEED_SCREENS,
@@ -28,9 +29,11 @@ import {
   screenPlatforms,
   seedBundle,
   seedCss,
+  seedPolicy,
   stageApp,
   stageCssSeed,
   stageDev,
+  stagePolicySeed,
   stageSeed,
   variantDist,
 } from './variants';
@@ -181,7 +184,7 @@ describe('seeded variants', () => {
   });
 
   it('has every seeded variant fail on at least one engine the harness runs, or it proves nothing (step 61b)', () => {
-    const seeded: readonly Variant[] = [...SEEDS, ...CSS_SEEDS, ...WALK_SEEDS, ...PAIR_SEEDS, ...BACKUP_SEEDS, NO_POLYFILLS_VARIANT];
+    const seeded: readonly Variant[] = [...SEEDS, ...CSS_SEEDS, ...POLICY_SEEDS, ...WALK_SEEDS, ...PAIR_SEEDS, ...BACKUP_SEEDS, NO_POLYFILLS_VARIANT];
     const passingEverywhere = seeded.filter((variant) => ENGINES.every((engine) => mustPass(variant, engine.major))).map((variant) => variant.id);
     expect(passingEverywhere).toEqual([]);
     // The ES2018 seed (minChrome 60) was such a case: it passes on 68, the only engine left.
@@ -382,15 +385,15 @@ describe('the pairing seed (step 31c2b)', () => {
     const [seed] = PAIR_SEEDS;
     expect(seed!.screens).toEqual(['pairing']);
     expect([53, 56, 68, 140].map((major) => mustPass(seed!, major))).toEqual([false, false, false, false]);
-    expect(parses(seed!.code, 5)).toBe(true);
   });
 
-  it('adds one style that mirrors the QR code, after the stylesheet, so it wins', () => {
-    const appended: Array<{ textContent: string }> = [];
-    const style = { textContent: '' };
-    const document = { createElement: (tag: string) => (tag === 'style' ? style : null), documentElement: { appendChild: (node: { textContent: string }) => appended.push(node) } };
-    runInNewContext(PAIR_SEEDS[0]!.code, { document });
-    expect(appended).toEqual([{ textContent: '.pair__qr { transform: scaleX(-1); }' }]);
+  it('mirrors the QR code by a rule at the end of app.css, so it wins, and no script that the content policy would refuse (step 99a)', () => {
+    const css = '.pair__qr {\n  width: 400px;\n}\n\n.pair__code {\n  color: #fff;\n}\n';
+    expect(seedCss(css, PAIR_SEEDS[0]!)).toBe(`${css}\n.pair__qr { transform: scaleX(-1); }\n`);
+  });
+
+  it('fails the staging when no rule draws the QR code any more (a renamed class)', () => {
+    for (const css of ['.pair__code { color: #fff; }', '.pair__qr-box { width: 400px; }']) expect(() => seedCss(css, PAIR_SEEDS[0]!)).toThrow(/seed-pair-qr-mirrored: nothing to take out of app.css, or to override/);
   });
 });
 
@@ -432,6 +435,45 @@ describe('the wipe seed (step 32d1)', () => {
     const window: Record<string, unknown> = {};
     runInNewContext(BACKUP_SEEDS[0]!.code, { window, setTimeout });
     expect(window).toEqual({});
+  });
+});
+
+describe('the content policy seed (step 99a)', () => {
+  const page = (policy: string): string => `<head>\n<meta http-equiv="Content-Security-Policy" content="default-src 'none'; ${policy}; base-uri 'none'">\n</head>`;
+  const TIZEN = page("media-src http: https:; object-src 'self'");
+  const WEBOS = page("media-src http: https: rtsp:; object-src 'none'");
+  const [tooTight] = POLICY_SEEDS as readonly [(typeof POLICY_SEEDS)[number]];
+
+  it('runs on the hello screen, whose run loads what only a TV player does, and must fail on every engine', () => {
+    expect(POLICY_SEEDS.map((seed) => [seed.id, seed.screens])).toEqual([['seed-policy-too-tight', ['hello']]]);
+    expect([53, 56, 68, 140].map((major) => mustPass(tooTight, major))).toEqual([false, false, false, false]);
+  });
+
+  it("takes AVPlay's picture out of the Samsung's policy and rtsp out of the LG's, and nothing else", () => {
+    expect(seedPolicy(TIZEN, tooTight, 'tizen')).toBe(page("media-src http: https:; object-src 'none'"));
+    expect(seedPolicy(WEBOS, tooTight, 'webos')).toBe(page("media-src http: https:; object-src 'none'"));
+  });
+
+  it('fails the staging when the page has no such policy any more', () => {
+    for (const platform of ['tizen', 'webos'] as const) {
+      expect(() => seedPolicy('<!DOCTYPE html>', tooTight, platform)).toThrow(/seed-policy-too-tight: nothing to tighten/);
+      // Outside the policy it is another thing that happens to read the same.
+      expect(() => seedPolicy("<p>object-src 'self'; media-src http: https: rtsp:</p>", tooTight, platform)).toThrow(/nothing to tighten/);
+    }
+  });
+
+  it('stages copies of both pages and leaves the build alone', () => {
+    const dist = fakeDist(true);
+    writeFileSync(path.join(dist, 'tizen', 'index.html'), TIZEN);
+    writeFileSync(path.join(dist, 'webos', 'index.html'), WEBOS);
+    const root = mkdtempSync(path.join(tmpdir(), 'lablo-policy-'));
+    expect(stagePolicySeed(dist, root, tooTight)).toBe(tooTight);
+    for (const platform of ['tizen', 'webos'] as const) {
+      const original = platform === 'tizen' ? TIZEN : WEBOS;
+      expect(readFileSync(path.join(root, tooTight.id, platform, 'index.html'), 'utf8')).toBe(seedPolicy(original, tooTight, platform));
+      expect(readFileSync(path.join(root, tooTight.id, platform, 'main.js'), 'utf8')).toBe(`!function(){window.app="${platform}"}();`);
+      expect(readFileSync(path.join(dist, platform, 'index.html'), 'utf8')).toBe(original);
+    }
   });
 });
 

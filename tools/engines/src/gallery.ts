@@ -223,12 +223,13 @@ export const BIDI_LINES = {
  * 3. A name starting with a digit: not isolated, the digit splits off to the name's right;
  *    isolated, `1 Lablo` reads left to right as one unit.
  * The controls (not isolated) prove each line can tell the two apart on the engine.
- * Plain ES5 with ASCII-only source (`jsString`).
+ * The box's style goes through the style object, as the app's do: the page's content policy refuses
+ * a `style` attribute (step 99a). Plain ES5 with ASCII-only source (`jsString`).
  */
 export const BIDI_EXPRESSION = `(function () {
   var host = document.querySelector('.gallery') || document.body;
   var box = document.createElement('div');
-  box.setAttribute('style', 'position: absolute; left: 0; top: 0; visibility: hidden; white-space: nowrap; font-size: 32px;');
+  box.style.cssText = 'position: absolute; left: 0; top: 0; visibility: hidden; white-space: nowrap; font-size: 32px;';
   host.appendChild(box);
   function width(text) {
     var span = document.createElement('span');
