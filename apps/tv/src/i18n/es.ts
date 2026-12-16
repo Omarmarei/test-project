@@ -625,7 +625,7 @@ export const ES: Readonly<Record<MessageKey, string>> = {
   'follows.line': '{channel} · {start} – {end}',
 
   'backup.title': 'Copia de seguridad',
-  'backup.intro': 'Una copia cifrada de sus fuentes, favoritos, historial, configuración y código Lablo, para después de un restablecimiento.',
+  'backup.intro': 'Copia cifrada de sus fuentes, favoritos, historial, ajustes y código Lablo, por si restablece la TV.',
   'backup.switch': 'Copia de seguridad',
   'backup.sentAt': 'Última copia: {day}, {time}',
   'backup.notSent': 'Aún sin copia de seguridad',
@@ -755,7 +755,7 @@ export const ES: Readonly<Record<MessageKey, string>> = {
   'settings.telemetryFailed': 'No se pudo cambiar. Inténtelo de nuevo.',
 
   'settings.report': 'Enviar un informe a soporte',
-  'settings.reportHint': 'Modelo y ajustes de TV, estado de Lablo, reproducciones y errores recientes, sin enlaces ni credenciales',
+  'settings.reportHint': 'Modelo, ajustes, estado, reproducciones y errores, sin enlaces ni credenciales',
   'settings.reportSending': 'Enviando…',
   'settings.reportSent': 'Su código de soporte: compártalo con soporte junto con su pregunta',
   'settings.reportFailed': 'No se pudo enviar. Verifique su conexión a internet e inténtelo de nuevo.',

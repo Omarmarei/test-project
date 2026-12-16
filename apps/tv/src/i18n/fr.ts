@@ -587,7 +587,7 @@ export const FR: Readonly<Record<MessageKey, string>> = {
   'follows.line': '{channel} · {start} – {end}',
 
   'backup.title': 'Sauvegarde',
-  'backup.intro': 'Une copie chiffrée de vos sources, favoris, historique, paramètres et code Lablo, à récupérer après une réinitialisation.',
+  'backup.intro': 'Copie chiffrée de vos sources, favoris, historique, paramètres et code Lablo, en cas de réinitialisation.',
   'backup.switch': 'Sauvegarde',
   'backup.sentAt': 'Dernière sauvegarde : {day}, {time}',
   'backup.notSent': 'Aucune sauvegarde',
@@ -717,7 +717,7 @@ export const FR: Readonly<Record<MessageKey, string>> = {
 
   'settings.report': 'Envoyer un rapport au soutien',
 
-  'settings.reportHint': 'Modèle et réglages de la télé, état de Lablo, lectures et erreurs récentes, jamais vos liens ni identifiants',
+  'settings.reportHint': 'Modèle et réglages, état, lectures et erreurs récentes, sans liens ni identifiants',
   'settings.reportSending': 'Envoi…',
   'settings.reportSent': 'Votre code de soutien : donnez-le au soutien avec votre question',
   'settings.reportFailed': "Impossible de l'envoyer. Vérifiez votre connexion Internet et réessayez.",

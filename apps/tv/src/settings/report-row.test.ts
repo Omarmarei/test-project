@@ -40,7 +40,7 @@ const ar = appI18n('ar-SA');
 const focused: ItemBinding = { state: 'focused', onHover: () => undefined, onPress: () => undefined };
 const idle: ItemBinding = { state: 'idle', onHover: () => undefined, onPress: () => undefined };
 
-const HINT = "Your TV's model and settings, the app's state, recent plays and errors, never your links or logins";
+const HINT = "TV model and settings, app state, recent plays and errors, never links or logins";
 const SENT = 'Your support code: give it to support with your question';
 const FAILED = "Couldn't send it. Check your internet connection and try again.";
 

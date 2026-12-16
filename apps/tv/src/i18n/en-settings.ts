@@ -64,7 +64,7 @@ export const EN_SETTINGS = {
 
   // Settings' backup page (RELAY step 32d2b).
   'backup.title': 'Backup',
-  'backup.intro': 'An encrypted copy of your sources, favourites, history, settings and Lablo code, to bring back after a reset.',
+  'backup.intro': 'An encrypted copy of your sources, favourites, history, settings and Lablo code, for after a reset.',
   'backup.switch': 'Backup',
   'backup.sentAt': 'Last backed up {day}, {time}',
   'backup.notSent': 'Not backed up yet',
@@ -199,7 +199,7 @@ export const EN_SETTINGS = {
   // The diagnostics report (step 33d2): OK sends it; the line under it, then the support code beside its name.
   'settings.report': 'Send a report to support',
   'settings.tvId': 'TV number',
-  'settings.reportHint': "Your TV's model and settings, the app's state, recent plays and errors, never your links or logins",
+  'settings.reportHint': "TV model and settings, app state, recent plays and errors, never links or logins",
   'settings.reportSending': 'Sending…',
   'settings.reportSent': 'Your support code: give it to support with your question',
   'settings.reportFailed': "Couldn't send it. Check your internet connection and try again.",
