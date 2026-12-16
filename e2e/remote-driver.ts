@@ -20,7 +20,11 @@ import { INTENT_KEYS } from './remote-keys';
 export class RemoteDriver {
   readonly timings: PressTiming[] = [];
 
-  constructor(readonly page: Page) {}
+  /** `start`: the app's page, without its query (a built bundle's file:// address; the dev app's otherwise). */
+  constructor(
+    readonly page: Page,
+    readonly start: string = '/',
+  ) {}
 
   /** Presses each Intent in turn. */
   async press(...intents: Intent[]): Promise<void> {

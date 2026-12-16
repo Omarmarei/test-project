@@ -64,6 +64,7 @@ import { checkAcg } from './src/acg';
 import { DEFAULT_LAB_WRITE_MB, checkLabServer, labConfigScript, labManifest, lanAddress, renderLabIndexHtml } from './src/lab';
 import type { PackageResult } from './src/package';
 import { packageTizen, packageWebos } from './src/package';
+import type { PolicyOptions } from './src/content-policy';
 import type { TvPlatform } from './src/platform-files';
 import {
   BOOT_ERROR_SCRIPT,
@@ -95,6 +96,12 @@ const MANIFESTS = new Set(['config.xml', 'appinfo.json']);
  * for it to travel with the fonts).
  */
 const LICENCES: ReadonlyArray<readonly [string, string]> = [['packages/ui/assets/fonts/OFL.txt', `${ASSET_DIR}/fonts-OFL.txt`]];
+
+/** What each page's content policy depends on (step 99a): the relay's address, and whether the LG sells. */
+function pagePolicy(): PolicyOptions {
+  const { relayBase, paymentwallKey } = tvDefines('package');
+  return { relayBase, paymentwall: paymentwallKey !== null };
+}
 
 const rel = (file: string): string => path.relative(ROOT, file).split(path.sep).join('/');
 
@@ -145,7 +152,7 @@ function stage(
     writeFileSync(path.join(dir, 'index.html'), renderLabIndexHtml(platform, readFileSync(NATIVE_PROBE, 'utf8')));
     writeFileSync(path.join(dir, 'lab-config.js'), labConfigScript(options.lab));
   } else {
-    writeFileSync(path.join(dir, 'index.html'), renderIndexHtml(platform));
+    writeFileSync(path.join(dir, 'index.html'), renderIndexHtml(platform, pagePolicy()));
   }
   writeFileSync(path.join(dir, 'app.css'), css.css);
   for (const asset of css.assets) cpSync(asset.from, path.join(dir, asset.to));

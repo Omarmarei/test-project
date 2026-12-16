@@ -53,6 +53,7 @@ export const PARTS = {
       'e2e/config-blocklist-play.spec.ts',
       'e2e/config-gate.spec.ts',
       'e2e/config-modes.spec.ts',
+      'e2e/content-policy.spec.ts',
       'e2e/crypto-vectors.spec.ts',
       'e2e/extras.spec.ts',
       'e2e/groups.spec.ts',
