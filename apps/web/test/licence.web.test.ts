@@ -1060,6 +1060,8 @@ describe('the rate limits', () => {
       purchase: { scope: 'licence-purchase', rule: { limit: 20, windowMs: 600_000 } },
       // Step 76a1's Samsung CheckValues (licence-samsung.web.test.ts).
       store: { scope: 'licence-store', rule: { limit: 60, windowMs: 600_000 } },
+      // Asking for the money back (after-payment.web.test.ts).
+      refund: { scope: 'licence-refund', rule: { limit: 10, windowMs: 3_600_000 } },
     });
     const tv = newTv();
     for (let i = 0; i < 119; i++) expect((await check(tv)).status, `check ${i}`).toBe(200);

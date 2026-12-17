@@ -5,6 +5,7 @@ import { requirePageSession } from '../../../server/guarded';
 import { BuyerTable, DeskTable, LicenceTable, Mono, PaymentIssueTable, codeText, licenceText, yesNo } from '../../../ui/DeskParts';
 import { DeskWrite } from '../../../ui/DeskWrite';
 import { kilobytes, when } from '../../../ui/format';
+import { LicenceMove } from '../../../ui/LicenceMove';
 import { WORDS } from '../../../ui/words';
 
 /**
@@ -30,6 +31,15 @@ export default async function HouseholdPage({ params }: { readonly params: Promi
       <p>
         <a href="/">{WORDS.desk.back}</a>
       </p>
+
+      {desk.movedTo === null ? null : (
+        <p data-testid="household-moved">
+          {words.movedTo}{' '}
+          <a className="admin-mono" href={`/household/${desk.movedTo}`}>
+            {desk.movedTo}
+          </a>
+        </p>
+      )}
 
       <h2>{words.tvsHeading}</h2>
       {desk.tvs.length === 0 ? (
@@ -73,6 +83,13 @@ export default async function HouseholdPage({ params }: { readonly params: Promi
         .map((row) => (
           <DeskWrite key={String(row.id)} write="refund" target={{ by: 'licence', id: String(row.id) }} label={WORDS.deskWrite.refund(String(row.id))} testId={`refund-${String(row.id)}`} />
         ))}
+
+      {desk.licences.some((row) => row.refundedAt === null && row.householdId === desk.id) ? (
+        <>
+          <h2>{WORDS.move.heading}</h2>
+          <LicenceMove from={{ householdId: desk.id }} />
+        </>
+      ) : null}
 
       <h2>{words.removalsHeading}</h2>
       <p data-testid="removals">{words.removals(desk.removals.counted.length, desk.removals.kept)}</p>

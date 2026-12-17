@@ -6,6 +6,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, inject, it, vi } from
 import { createDb } from '../src/server/db';
 import { resetServices } from '../src/server/services';
 import type { PrismaClient } from '../src/generated/prisma/client';
+import { PAYMENT_ISSUES } from '../src/server/licence';
 import { forbiddenColumn, plainSecretColumn, prisma, TEST_DATABASE, WEB } from './web-db';
 
 /**
@@ -171,7 +172,9 @@ describe('the tables', () => {
     expect(columns('Trial')).toStrictEqual(['tvIdHash', 'secretHash', 'platform', 'firstSeen', 'lockFrom', 'lockCountry', 'noTrial', ...tvs].sort());
     // `seatRemovals` from step 78x4: the times of its last 30 days' removals. `syncFloor` from step 80e3: the revision its sync slots start above.
     // `frozenAt`, `refusedJoins` and `lastRefusedJoinAt` from step 94c1: the freeze and the full household's refused joins.
-    expect(columns('Household')).toStrictEqual(['id', 'authHash', 'createdAt', 'seatRemovals', 'syncFloor', 'frozenAt', 'refusedJoins', 'lastRefusedJoinAt'].sort());
+    // `movedTo`: the household its licences moved to when its code was replaced.
+    expect(columns('Household')).toStrictEqual(['id', 'authHash', 'createdAt', 'seatRemovals', 'syncFloor', 'frozenAt', 'refusedJoins', 'lastRefusedJoinAt', 'movedTo'].sort());
+    expect(columns('PaymentIssue')).toStrictEqual(['id', 'kind', 'store', 'refHash', 'householdId', 'tvIdHash', 'at', 'amount', 'currency'].sort());
     expect(columns('TvCountry')).toStrictEqual(['tvIdHash', 'country', 'firstSeen', 'lastSeen', 'checks'].sort());
     expect(columns('Seat')).toStrictEqual(['id', 'householdId', 'tvIdHash', 'labelNonce', 'labelCt', 'addedAt', 'seenAt'].sort());
     // `coveredTvIdHash` from step 90b1 (decision 20): the TV a One covers; `PaymentStart` names it where the payment can't.
@@ -284,6 +287,33 @@ describe('the tables', () => {
       expect(await refusal(row({ host: `${'a'.repeat(249)}.net`, rule: 'n'.repeat(40) }))).toStrictEqual({});
     } finally {
       await raw.query('DELETE FROM "Takedown"');
+    }
+  });
+
+  it('keep a payment’s issues apart by kind, with a price or none, and refuse a kind the panel doesn’t know and a household moved to itself', async () => {
+    const refusal = async (text: string, values: unknown[]): Promise<{ code?: string; constraint?: string }> => {
+      try {
+        await raw.query(text, values);
+      } catch (error) {
+        const { code, constraint } = error as { code?: string; constraint?: string };
+        return { code, constraint };
+      }
+      return {};
+    };
+    const ISSUE = 'INSERT INTO "PaymentIssue" ("kind", "store", "refHash", "amount", "currency") VALUES ($1, $2, $3, $4, $5)';
+    const check = (constraint: string) => ({ code: '23514', constraint });
+    try {
+      for (const kind of PAYMENT_ISSUES) expect(await refusal(ISSUE, [kind, 'paymentwall', 'ap-1', '49.99', 'SAR']), kind).toStrictEqual({});
+      expect(await refusal(ISSUE, ['refund_asked', 'paymentwall', 'ap-1', null, null])).toStrictEqual({ code: '23505', constraint: 'PaymentIssue_store_refHash_kind_key' });
+      expect(await refusal(ISSUE, ['refund_asked', 'samsung', 'ap-1', null, null])).toStrictEqual({});
+      for (const kind of ['', 'Blocked', 'upgrade_alone']) expect(await refusal(ISSUE, [kind, 'paymentwall', 'ap-2', null, null]), kind).toStrictEqual(check('PaymentIssue_kind'));
+      for (const price of [['49.99', null], [null, 'SAR'], ['49.9', 'SAR'], ['49.99', 'sar']]) expect(await refusal(ISSUE, ['blocked', 'paymentwall', 'ap-3', ...price]), String(price)).toStrictEqual(check('PaymentIssue_price'));
+      const HOME = 'INSERT INTO "Household" ("id", "authHash", "movedTo") VALUES ($1, $2, $3)';
+      expect(await refusal(HOME, ['ap-home', 'x', 'ap-home'])).toStrictEqual(check('Household_movedTo'));
+      expect(await refusal(HOME, ['ap-home', 'x', 'ap-other'])).toStrictEqual({});
+    } finally {
+      await raw.query(`DELETE FROM "PaymentIssue" WHERE "refHash" LIKE 'ap-%'`);
+      await raw.query(`DELETE FROM "Household" WHERE "id" = 'ap-home'`);
     }
   });
 

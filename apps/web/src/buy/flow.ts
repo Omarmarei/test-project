@@ -28,6 +28,8 @@ export type BuyView =
   | { readonly kind: 'storage' }
   /** Too many orders from this address. */
   | { readonly kind: 'limited' }
+  /** As many codes ordered from this address as a day allows. */
+  | { readonly kind: 'dayLimit' }
   /** The order couldn't be made (no sale of it here now, the server, the network). */
   | { readonly kind: 'failed' }
   /** Back from the widget: asking for the order's state. */
@@ -54,7 +56,10 @@ export interface BuyerMailChoice {
   readonly gift: boolean;
 }
 
-export type StartResult ={ readonly kind: 'leave'; readonly widget: string } | { readonly kind: 'storage' | 'limited' | 'failed' | 'tvLink' };
+export type StartResult ={ readonly kind: 'leave'; readonly widget: string } | { readonly kind: 'storage' | 'limited' | 'dayLimit' | 'failed' | 'tvLink' };
+
+/** A wait longer than this is the day's limit of codes, not the hour's of tries. */
+const LONG_WAIT_S = 3600;
 
 /**
  * The page's first view from its query: a TV's QR (`h`, step 78w4a) wins over an order; then the
@@ -88,7 +93,7 @@ export async function startTvOrder(api: BuyApi, product: LicenceProduct, lang: L
  */
 export async function startOrder(api: BuyApi, storage: StorageOf, product: WebProduct, lang: Lang, now: number, mail: BuyerMailChoice | null = null): Promise<StartResult> {
   const answer = await api.order(product, lang, mail ?? undefined);
-  if (!answer.ok) return { kind: answer.error === 'limited' ? 'limited' : 'failed' };
+  if (!answer.ok) return { kind: answer.error !== 'limited' ? 'failed' : answer.retryAfterS > LONG_WAIT_S ? 'dayLimit' : 'limited' };
   const { order, code, widget } = answer.value;
   const kept = { code, product, expires: now + KEPT_FOR_MS, ...(mail === null ? {} : { email: mail.email }) };
   return keepOrder(storage, order, kept) ? { kind: 'leave', widget } : { kind: 'storage' };

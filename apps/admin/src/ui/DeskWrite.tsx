@@ -30,6 +30,8 @@ import {
   forgetPreviewAction,
   freezeAction,
   freezePreviewAction,
+  licenceMoveAction,
+  licenceMovePreviewAction,
   portalDoneAction,
   portalDonePreviewAction,
   priceChangeAction,
@@ -79,6 +81,7 @@ const CALLS: Readonly<Record<WriteName, { readonly preview: Call<PreviewAnswer>;
   unblock: { preview: unblockPreviewAction, write: unblockAction },
   freeze: { preview: freezePreviewAction, write: freezeAction },
   unfreeze: { preview: unfreezePreviewAction, write: unfreezeAction },
+  move: { preview: licenceMovePreviewAction, write: licenceMoveAction },
   make: { preview: batchMakePreviewAction, write: batchMakeAction },
   batchClose: { preview: batchClosePreviewAction, write: batchCloseAction },
   reseal: { preview: resealPreviewAction, write: resealAction },
@@ -120,6 +123,9 @@ const REASONS: Readonly<Record<Exclude<DoAnswer, { readonly ok: true }>['reason'
   'floor-high': words.floorHigh,
   'no-lg': words.noLg,
   'no-rate': words.noRate,
+  'no-target': words.noTarget,
+  'no-licence': words.noLicence,
+  stopped: words.stopped,
 };
 
 /** A code as the site prints it: groups of four. */

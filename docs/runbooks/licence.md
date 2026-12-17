@@ -232,13 +232,66 @@ database work); the routes the TVs call are in [web.md](web.md) "The licence rou
   turns it into Home. A refunded upgrade has no such end.
 - **Dates** are UTC (`2026-12-01T09:00:00.000Z`). A licence's number is its row's `id`.
 
+## When a payment goes wrong
+
+Somebody opens the panel's home **every working day** (Sunday to Thursday) and empties its red list;
+each new issue also comes as a push. A payment that gave no licence and a double payment go back
+**without being asked for**, the same day where it can be.
+
+| On the list | What happened | What to do |
+|---|---|---|
+| Money asked back on a TV (`refund_asked`) | The buyer pressed "Ask for your money back" on the Licence page, in their country's days (`REFUND_RULES`). Nothing has ended yet | Order the refund within 2 working days in the store it was paid in (Samsung: a ticket; Paymentwall: its dashboard). Paymentwall's refund ends the licence by itself and takes the line off the list; for Samsung the daily job does, or refund the licence on the desk |
+| Upgrades with no One left | Its One was refunded, so the upgrade counts for nothing | Pay its price back too, then refund it here. The line has the amount when the store said it |
+| Payments for something we don't have (`unknown_order`) | Paid, but the household, the order (swept after 30 days) or the product isn't here. Paymentwall gets 404 and tells it again | Pay it back in Paymentwall |
+| Orders paid twice (`paid_twice`) | A second payment of one website order | Pay the second one back in Paymentwall |
+| Orders paid late (`paid_late`) | Paid over 7 days after the order, with no code left to mail: the buyer may never have seen it | Open the order's page, show the code and send it to the buyer, who is in Paymentwall's dashboard |
+| Payments not applied (`blocked`, `under_floor`) | A blocked TV or a frozen household; or too little paid | Apply it or pay it back |
+
+An issue leaves the list once its licence is refunded or Samsung took the payment back; Close takes off
+the rest, with a reason.
+
+## When a buyer wants the money back
+
+- **The days** are the country's of the purchase (`packages/protocol/src/refunds.ts`), never the TV's
+  today. The day of the purchase isn't counted.
+- **The TV offers it** only while they run and only on the TV that bought it (any TV of the code when the
+  payment named none): its token says `refund: {state: 'open', until}`. `POST /v1/licence/refund-request`
+  keeps one `refund_asked` issue a payment; the token then says `asked`.
+- **"Used" (Qatar)**: a website code is used once it was typed on a TV. A licence bought on a TV is used once
+  that TV played something after its trial was over (`usedFrom` in the token; only the TV knows, so it
+  stops offering it). Where we can't know, it counts as not used: somebody who writes to us and says so
+  is paid back.
+- **A fault is another matter:** the warranty of the law stands in every country, with no such days.
+
+## A lost TV, or a Lablo code that others know
+
+Our server never has a Lablo code: the household's number is made from it on the TV. So a new code is a
+new household, and support moves the licences to it. In this order:
+
+1. **On one TV, the buyer makes a new code** (Settings › Licence › "Make a new code"). The TV leaves the
+   old code and shows the new one.
+2. **The buyer gives us the new code and the proof of purchase** (the store's invoice). In the panel, open the
+   old household's page, or the page of a TV that held its licence without a code, and use "Move its
+   licences to a new Lablo code": type the new code (it stays in the browser), read the counts, write the
+   reason, Do it (a step-up, as every write).
+3. **The buyer types the new code once on each of the other TVs.**
+
+What the move does (`apps/web/admin/moving.ts`): every licence of the old household goes to the new one,
+the refunded ones too; its TVs lose their seats; its code joins no more (410 `replaced`), and its synced
+data can't be read with it. The old household keeps its row and points to the new one (`movedTo`), so a
+payment on its way lands in the new one, and a refund told later ends the right licence: Paymentwall's
+by the payment's reference, Samsung's by reading the old household's list too. Moving is refused while
+one of the two is frozen or blocked.
+
 ## What support does
 1. **"I want a refund" (Samsung):** Samsung's ticket decides it. Once Samsung has refunded, the
    daily job ends the licence by itself (a sale of the last 120 days), and the TVs lock at their next
    check. An older one: `pnpm licence refund --store samsung --ref <InvoiceID>` (the dry run first),
    then `--yes` with Omar's word.
 2. **"I lost my Lablo code":** any TV still in the household shows it in Settings (step 73a). If
-   every TV is gone, the code can't be found again (the server never had it):
+   every TV is gone, the code can't be found again (the server never had it). With the panel: find the
+   purchase by its receipt's reference, then "A lost TV, or a Lablo code that others know" above. With the
+   CLI alone:
    1. find the purchase: `pnpm licence lookup --store <store> --ref <the receipt's reference>`
       (for Paymentwall, which field of its receipt holds `ref` is step 75's first test purchase to
       check);

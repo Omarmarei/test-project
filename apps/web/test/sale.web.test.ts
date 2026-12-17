@@ -165,6 +165,16 @@ async function checkedIn(tv: LicenceKeys, country: string | null): Promise<void>
   expect((await checkLicence(licenceDeps(), tvPost('check', { tvId: tv.tvId, secret: tv.secret, ...APP }, country))).status).toBe(200);
 }
 
+/** A household with one TV, whose last check came from `country`. */
+async function seatedHome(country: string | null = 'US'): Promise<{ tv: LicenceKeys; home: HouseholdKeys }> {
+  const tv = newTv();
+  const home = householdKeys(new Uint8Array(randomBytes(32)));
+  const response = await createHousehold(licenceDeps(), tvPost('household', { tvId: tv.tvId, secret: tv.secret, ...APP, householdId: home.householdId, auth: home.auth, label: sealSeatLabel('Living room', home.labelKey) }));
+  expect(response.status).toBe(200);
+  if (country !== null) await checkedIn(tv, country);
+  return { tv, home };
+}
+
 const orderRow = (id: string) => client.webOrder.findUnique({ where: { id } });
 
 async function wipe(): Promise<void> {
@@ -344,12 +354,34 @@ describe('an order (POST /v1/licence/order)', () => {
   it('limits each address to 30 orders an hour', async () => {
     const address = '198.51.100.250';
     const once = () => saleRoute('order', (got) => createOrder(got, orderRequest({ product: 'one', lang: 'en' }, 'US', address)), () => saleDeps());
-    for (let i = 0; i < 30; i++) expect((await once()).status).toBe(201);
+    const home = (await seatedHome('US')).home.householdId;
+    const forTv = () => saleRoute('order', (got) => createOrder(got, orderRequest({ product: 'one', lang: 'en', household: home }, 'US', address)), () => saleDeps());
+    for (let i = 0; i < 30; i++) expect((await forTv()).status).toBe(201);
     const refused = await once();
     expect(refused.status).toBe(429);
     expect(Number(refused.headers.get('retry-after'))).toBeGreaterThan(0);
-    expect(await client.webOrder.count()).toBe(30);
+    expect(Number(refused.headers.get('retry-after'))).toBeLessThanOrEqual(3600);
+    expect(await client.webOrder.count()).toBe(0);
     clock += 3_600_000;
+    expect((await once()).status).toBe(201);
+  });
+
+  it('limits each address to 10 codes in a day, one a order, with nothing written past them; a TV’s QR isn’t counted', async () => {
+    const address = '198.51.100.251';
+    const ask = (body: unknown) => saleRoute('order', (got) => createOrder(got, orderRequest(body, 'US', address)), () => saleDeps());
+    const once = () => ask({ product: 'one', lang: 'en' });
+    for (let i = 0; i < 10; i++) expect((await once()).status, String(i)).toBe(201);
+    const refused = await once();
+    expect(refused.status).toBe(429);
+    // Longer than the hour's limit asks to wait: how the page tells the two apart (buy/flow.ts).
+    expect(Number(refused.headers.get('retry-after'))).toBeGreaterThan(3600);
+    expect(await client.webOrder.count()).toBe(10);
+    // An order is one code: no field asks for more.
+    for (const more of [{ count: 2 }, { quantity: 2 }]) expect((await ask({ product: 'one', lang: 'en', ...more })).status).toBe(400);
+    expect((await ask({ product: 'one', lang: 'en', household: (await seatedHome('US')).home.householdId })).status).toBe(201);
+    // Another address isn't counted with it, and the day ends.
+    expect((await order({ product: 'one', lang: 'en' }, 'US')).status).toBe(201);
+    clock += 86_400_000;
     expect((await once()).status).toBe(201);
   });
 
@@ -388,14 +420,6 @@ describe('an order (POST /v1/licence/order)', () => {
 
 describe('a TV’s QR (POST /v1/licence/order with a household, step 78w4a)', () => {
   /** A household with one TV seated, as the TV's create run makes it before the QR shows. */
-  async function seatedHome(country: string | null = 'US'): Promise<{ tv: LicenceKeys; home: HouseholdKeys }> {
-    const tv = newTv();
-    const home = householdKeys(new Uint8Array(randomBytes(32)));
-    const response = await createHousehold(licenceDeps(), tvPost('household', { tvId: tv.tvId, secret: tv.secret, ...APP, householdId: home.householdId, auth: home.auth, label: sealSeatLabel('Living room', home.labelKey) }));
-    expect(response.status).toBe(200);
-    if (country !== null) await checkedIn(tv, country);
-    return { tv, home };
-  }
   const written = async () => [await client.webOrder.count(), await client.voucher.count(), await client.licence.count()];
 
   it('answers the widget for the household, its uid the LG’s hex form, and writes nothing', async () => {

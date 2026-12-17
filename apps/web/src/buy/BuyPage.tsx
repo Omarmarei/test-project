@@ -187,6 +187,7 @@ export function BuyPage({ lang, model, order: givenOrder, household = null, nowh
         return tv === null || model.kind === 'unavailable' ? 'buy.title' : 'buy.tvTitle';
       case 'leaving':
       case 'limited':
+      case 'dayLimit':
       case 'failed':
       case 'confirming':
       case 'late':
@@ -382,11 +383,12 @@ export function BuyPage({ lang, model, order: givenOrder, household = null, nowh
           </>
         );
       case 'limited':
+      case 'dayLimit':
       case 'failed':
         return (
           <>
             <p className="site-page__p" role="alert">
-              {t(view.kind === 'limited' ? 'buy.limited' : 'buy.failed')}
+              {t(view.kind === 'limited' ? 'buy.limited' : view.kind === 'dayLimit' ? 'buy.dayLimit' : 'buy.failed')}
             </p>
             {again('buy.tryAgain', () => setView({ kind: 'offers' }), 'buy-retry')}
           </>

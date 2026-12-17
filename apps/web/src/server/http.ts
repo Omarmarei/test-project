@@ -21,6 +21,11 @@ export type ApiError =
   /** A page of another site asked a route of our own pages (step 98d1): a 403. */
   | 'other_site'
   | 'expired'
+  /** The household's licences moved to another one: its code was replaced (a 410). */
+  | 'replaced'
+  /** A refund asked for where the purchase's country gives none for a change of mind, or after its days (a 409). */
+  | 'none_here'
+  | 'too_late'
   | 'rate_limited'
   | 'unavailable';
 

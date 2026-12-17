@@ -182,6 +182,18 @@ const bookDown = (): PrismaClient =>
     get: (target, name) => (name === 'priceBook' ? { findMany: () => Promise.reject(Object.assign(new Error('connect ECONNREFUSED 10.0.0.1:5432'), { code: 'ECONNREFUSED' })) } : Reflect.get(target, name)),
   });
 
+/** The test database with the payment issues alone: anything else read of it throws. */
+const issuesOnly = (): LicenceDeps =>
+  deps({
+    db: () =>
+      new Proxy(client, {
+        get: (_target, name) => {
+          if (name !== 'paymentIssue') throw new Error(`the database was read (${String(name)})`);
+          return client.paymentIssue;
+        },
+      }),
+  });
+
 const issueRows = () => client.paymentIssue.findMany({ orderBy: { id: 'asc' }, select: { kind: true, store: true, refHash: true, householdId: true, tvIdHash: true } });
 
 beforeAll(async () => {
@@ -392,15 +404,10 @@ describe('the uid as hex (step 75a1)', () => {
     expect(logged).toStrictEqual([]);
   });
 
-  it('reads capitals, 63 or 65 characters as an unknown household (404), without the database', async () => {
+  it('reads capitals, 63 or 65 characters as an unknown household (404), without looking for one', async () => {
     const { home } = await seatedHome();
     const uid = hexOf(home.householdId);
-    const noDb = deps({
-      db: () => {
-        throw new Error('the database was read');
-      },
-    });
-    for (const other of [uid.toUpperCase(), uid.slice(1), `${uid}0`]) expect(await send(fields(other, 'home', 'b31'), noDb), other).toStrictEqual(refused(404, 'not_found'));
+    for (const other of [uid.toUpperCase(), uid.slice(1), `${uid}0`]) expect(await send(fields(other, 'home', 'b31'), issuesOnly()), other).toStrictEqual(refused(404, 'not_found'));
     expect(await licences()).toStrictEqual([]);
   });
 });
@@ -575,7 +582,7 @@ describe('other types', () => {
 });
 
 describe('an unknown household or product', () => {
-  it('answers 404 when live, logged by reason only, and writes nothing', async () => {
+  it('answers 404 when live, logged by reason only, and writes no licence', async () => {
     const { home } = await seatedHome();
     const stranger = newHome().householdId;
     for (const type of ['0', '2']) {
@@ -588,12 +595,8 @@ describe('an unknown household or product', () => {
     }
     // The product is read first: neither known reads as the product.
     expect(await send(fields(stranger, 'lablo_home', 'b9'))).toStrictEqual(refused(404, 'not_found'));
-    // Neither an unknown product nor a uid that can't be a household id needs the database.
-    const noDb = deps({
-      db: () => {
-        throw new Error('the database was read');
-      },
-    });
+    // Neither an unknown product nor a uid that can't be a household id looks for a household.
+    const noDb = issuesOnly();
     expect(await send(fields(home.householdId, 'LABLO_PASS', 'b9'), noDb)).toStrictEqual(refused(404, 'not_found'));
     // The ids of the products before decision 20 are no product of ours.
     for (const old of ['LABLO_PASS_1Y', 'LABLO_LIFETIME']) expect(await send(fields(home.householdId, old, 'b9', '0', { REVENUE_PAYMENT: '49.99' }), noDb), old).toStrictEqual(refused(404, 'not_found'));

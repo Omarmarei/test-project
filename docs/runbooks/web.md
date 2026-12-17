@@ -1310,6 +1310,7 @@ wrapper.
   | `POST /v1/licence/redeem` | `{tvId, secret, platform, appVersion, code}` | the token |
   | `POST /v1/licence/household` | `{tvId, secret, platform, appVersion, householdId, auth, label: {nonce, ct}}` | the token (the household made, the TV seated) |
   | `POST /v1/licence/seat` | the same | the token (the TV joins; at most 5) |
+  | `POST /v1/licence/refund-request` | `{tvId, secret, platform, appVersion}` | the token, whose `refund` says `asked`; 409 `none_here`, `too_late`, or `conflict` with no paid licence of this TV's ([licence.md](licence.md), "When a buyer wants the money back") |
   | `POST /v1/licence/seats` | `{tvId, secret, householdId, auth}` | `{seats: [{seat, label, addedAt, seenAt, self}]}` |
   | `POST /v1/licence/seat/remove` | the same, plus `seat` | the seats left |
 
@@ -1744,7 +1745,9 @@ One plain line to Omar's phone through the same ntfy topic as the mail warnings.
     that sold it, step 98c2);
   - a refund: Paymentwall's refund pingback (a licence or a website order) and a refund at the
     admin panel's desk (pushed by the panel, below);
-  - a new payment issue (`PaymentIssue`: `blocked`, `under_floor`, `paid_twice`) with its store.
+  - a new payment issue (`PaymentIssue`: `blocked`, `under_floor`, `paid_twice`, `unknown_order`,
+    `paid_late`, `refund_asked`) with its store, and `upgrade_alone` when Paymentwall's refund of a
+    One leaves a paid upgrade with none (the panel finds it from the licences; it is no row).
   - The words: "Lablo sale: home, web, SA, 99.99 SAR", "Lablo refund: one, lg, AE, US$12.99",
     "Lablo payment issue: paid_twice (paymentwall). Refund or apply it from the panel's home."
     Paymentwall's test pingbacks say "Lablo test sale". The product, channel, country and
@@ -1810,7 +1813,8 @@ Samsung tells nobody when it cancels (refunds) a sale, so the daily job reads th
   `refundedAt` is set, and the TV locks at its next check. In the same statement the payment is kept
   as a `PaymentIssue` of kind `samsung_cancelled` (store `samsung`, the household and the TV that
   paid), which the household's and the TV's pages show. Nothing is left to press: the panel's home
-  doesn't list it. A run that ends any pushes one line: "Lablo: 2 sales refunded at Samsung. Their
+  doesn't list it, nor an older issue of the same payment. A licence that moved to another household
+  and isn't in that one's list is looked for in those of the households that moved to it. A run that ends any pushes one line: "Lablo: 2 sales refunded at Samsung. Their
   licences have ended." (counted apart from the 50 event pushes a day: one a run at most; a run a
   failure cuts short says what it ended first).
 - **Samsung marked a sale by mistake:** make one code of the same product in the panel (`/batches`,

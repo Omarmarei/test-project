@@ -63,9 +63,11 @@ export {
   LICENCE_TOKEN_MAX_DAYS,
   licenceCheckRequestSchema,
   licenceRedeemRequestSchema,
+  licenceRefundRequestSchema,
   licenceSchema,
   licenceTokenDocSchema,
   licenceTokenResponseSchema,
+  tokenRefundSchema,
   paymentStartRequestSchema,
   purchaseRequestSchema,
   SAMSUNG_LIST_PAGES_MAX,
@@ -110,6 +112,8 @@ export type {
   SeatListResponse,
   SeatRemoveRefusal,
   SeatRemoveRequest,
+  LicenceRefundRequest,
+  TokenRefund,
   WebProduct,
 } from './licence';
 

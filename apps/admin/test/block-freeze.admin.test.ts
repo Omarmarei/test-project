@@ -2,7 +2,7 @@ import type { MainDb } from '@lablo/web/admin';
 import { createMainDb } from '@lablo/web/admin';
 import { PrismaPg } from '@prisma/adapter-pg';
 import pg from 'pg';
-import { afterAll, beforeAll, beforeEach, describe, expect, inject, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, inject, it, vi } from 'vitest';
 import * as actions from '../src/app/actions';
 import { PrismaClient } from '../src/generated/prisma/client';
 import type { AdminDb } from '../src/server/db';
@@ -233,6 +233,56 @@ describe('freeze a household (step 94c3b)', () => {
     expect(await actions.freezeAction({ target, counts: { households: 0, tvs: 2 }, reason: REASON })).toStrictEqual({ ok: false, reason: 'changed' });
     expect(await frozenAt()).toBeNull();
     await expectAudited('household.freeze', `household ${HOUSE}`, { households: 0, tvs: 2 }, 'refused', { changed: 'households', expected: 0, found: 1 });
+  });
+});
+
+describe('move the licences of a replaced Lablo code', () => {
+  const NEW_HOUSE = `r${'R'.repeat(42)}`;
+  const target = { householdId: HOUSE, to: NEW_HOUSE };
+  const counts = { licences: 2, seats: 2 };
+  const owners = async () => (await owner.licence.findMany({ where: { receiptHash: { in: ['mv-1', 'mv-2', 'mv-3'] } }, orderBy: { receiptHash: 'asc' }, select: { householdId: true, tvIdHash: true } })).map((row) => row.householdId ?? row.tvIdHash);
+  const licence = (receiptHash: string, of: { householdId: string } | { tvIdHash: string }) => owner.licence.create({ data: { kind: 'one', store: 'paymentwall', receiptHash, createdAt: ago(3), ...of } });
+
+  beforeEach(async () => {
+    await owner.household.create({ data: { id: NEW_HOUSE, authHash: 'auth', createdAt: ago(1) } });
+    await licence('mv-1', { householdId: HOUSE });
+    await licence('mv-2', { householdId: HOUSE });
+    await licence('mv-3', { tvIdHash: TV_3 });
+  });
+  afterEach(async () => {
+    await owner.licence.deleteMany({ where: { receiptHash: { in: ['mv-1', 'mv-2', 'mv-3'] } } });
+    await owner.household.deleteMany({ where: { id: NEW_HOUSE } });
+  });
+
+  it('the preview counts them and the TVs that leave; the write moves them as the panel’s role, audited', async () => {
+    expect(await actions.licenceMovePreviewAction({ target })).toStrictEqual({ ok: true, counts, alone: [] });
+    expect(await owners()).toStrictEqual([HOUSE, HOUSE, TV_3]);
+    expect(await actions.licenceMoveAction({ target, counts, reason: REASON })).toStrictEqual({ ok: true, counts, alone: [] });
+    expect(await owners()).toStrictEqual([NEW_HOUSE, NEW_HOUSE, TV_3]);
+    expect(await owner.seat.count({ where: { householdId: HOUSE } })).toBe(0);
+    expect((await owner.household.findUniqueOrThrow({ where: { id: HOUSE } })).movedTo).toBe(NEW_HOUSE);
+    await expectAudited('licence.move', `household ${HOUSE} to household ${NEW_HOUSE}`, counts, 'ok', { counts });
+    // Nothing is left to move.
+    expect(await actions.licenceMovePreviewAction({ target })).toStrictEqual({ ok: false, reason: 'no-licence' });
+  });
+
+  it('moves a TV’s own licence; refuses a stale count, a missing reason, an old step-up and odd targets, with nothing moved', async () => {
+    expect(await actions.licenceMoveAction({ target, counts: { licences: 1, seats: 2 }, reason: REASON })).toStrictEqual({ ok: false, reason: 'changed' });
+    expect(await actions.licenceMoveAction({ target, counts, reason: ' ' })).toStrictEqual({ ok: false, reason: 'no-reason' });
+    expect(await actions.licenceMovePreviewAction({ target: { householdId: HOUSE, to: 'Z'.repeat(43) } })).toStrictEqual({ ok: false, reason: 'no-target' });
+    expect(await actions.licenceMovePreviewAction({ target: { householdId: 'Z'.repeat(43), to: NEW_HOUSE } })).toStrictEqual({ ok: false, reason: 'not-found' });
+    for (const odd of [{ to: NEW_HOUSE }, { householdId: HOUSE }, { householdId: HOUSE, tvIdHash: TV_3, to: NEW_HOUSE }, { householdId: HOUSE, to: 'a code' }]) expect(await actions.licenceMovePreviewAction({ target: odd }), JSON.stringify(odd)).toStrictEqual({ ok: false, reason: 'bad-input' });
+    await owner.household.update({ where: { id: NEW_HOUSE }, data: { frozenAt: ago(1) } });
+    expect(await actions.licenceMovePreviewAction({ target })).toStrictEqual({ ok: false, reason: 'stopped' });
+    await owner.household.update({ where: { id: NEW_HOUSE }, data: { frozenAt: null } });
+    expect(await owners()).toStrictEqual([HOUSE, HOUSE, TV_3]);
+
+    const own = { target: { tvIdHash: TV_3, to: NEW_HOUSE }, counts: { licences: 1, seats: 0 }, reason: REASON };
+    expect(await actions.licenceMoveAction(own)).toStrictEqual({ ok: true, counts: own.counts, alone: [] });
+    expect(await owners()).toStrictEqual([HOUSE, HOUSE, NEW_HOUSE]);
+    clock += 5 * 60_000 + 1;
+    expect(await actions.licenceMoveAction({ target, counts, reason: REASON })).toStrictEqual({ ok: false, refused: 'stepup' });
+    expect(await owners()).toStrictEqual([HOUSE, HOUSE, NEW_HOUSE]);
   });
 });
 

@@ -108,6 +108,10 @@ export const unfreezePreviewAction = guardedAction('session', 'household.unfreez
 
 export const unfreezeAction = guardedAction('write', 'household.unfreeze', ({ deps, session }, input) => doWrite('unfreeze', deps, session, panelMainDb(), input));
 
+export const licenceMovePreviewAction = guardedAction('session', 'licence.move.preview', (_context, input) => previewWrite('move', panelMainDb(), input));
+
+export const licenceMoveAction = guardedAction('write', 'licence.move', ({ deps, session }, input) => doWrite('move', deps, session, panelMainDb(), input));
+
 // --- Voucher batches (step 94d2): make and close as the desk's writes; showing a code is a reveal --
 
 export const batchMakePreviewAction = guardedAction('session', 'batch.make.preview', ({ deps }, input) => previewWrite('make', panelMainDb(), input, deps.now));

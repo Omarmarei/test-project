@@ -17,7 +17,7 @@
 import { randomBytes } from 'node:crypto';
 import type { LicenceProduct } from '@lablo/protocol';
 import { LICENCE_PRODUCTS } from '@lablo/protocol';
-import type { BatchPlan, CountryFlags, DeskMailOutcome, EnvPriceDrafts, FloorFound, LicenceRef, MailSetup, MainDb, MainTx, PortalTaskFound, PriceChangeFound, PriceCopyFound, PriceEndFound, PricePlan, PriceRefusal, ReceiptStore, WebOrderFound } from '@lablo/web/admin';
+import type { BatchPlan, CountryFlags, MoveCounts, MoveFrom, MoveRefusal, DeskMailOutcome, EnvPriceDrafts, FloorFound, LicenceRef, MailSetup, MainDb, MainTx, PortalTaskFound, PriceChangeFound, PriceCopyFound, PriceEndFound, PricePlan, PriceRefusal, ReceiptStore, WebOrderFound } from '@lablo/web/admin';
 import {
   portalDoneIn,
   portalDoneScope,
@@ -62,6 +62,8 @@ import {
   findLicences,
   findWebOrderById,
   mailReplacedCode,
+  moveLicencesIn,
+  moveScope,
   newVoucherCode,
   RECEIPT_STORES,
   readVoucherCode,
@@ -101,9 +103,9 @@ export type Counts = Readonly<Record<string, number>>;
  * or household that is that way already (`already`, step 94c3b; also a batch closed already, 94d2);
  * a batch whose redeem-by day has ended (`past-date`, step 94d2); a key rotation with no seal keys
  * set (`no-keys`) or no current key the panel holds (`no-current`, step 94d3); a price or a floor
- * the book refuses (`PriceRefusal`, step 94e2).
+ * the book refuses (`PriceRefusal`, step 94e2); licences that can't move (`MoveRefusal`).
  */
-export type Refusal = 'refunded' | 'unpaid' | 'used' | 'no-buyer' | 'no-seal' | 'no-mail' | 'no-blobs' | 'frozen' | 'already' | 'past-date' | ResealRefusal | PriceRefusal;
+export type Refusal = 'refunded' | 'unpaid' | 'used' | 'no-buyer' | 'no-seal' | 'no-mail' | 'no-blobs' | 'frozen' | 'already' | 'past-date' | ResealRefusal | PriceRefusal | MoveRefusal;
 
 /**
  * A write's preview: its counts, the upgrades a refund would leave with no One beside them (licence
@@ -568,6 +570,34 @@ const freezeWrite = (frozen: boolean): WriteSpec<{ readonly householdId: string 
   run: inTx((tx, found, expected, now) => setHouseholdFrozenIn(tx, found.householdId, frozen, now, { households: expected.households ?? -1, tvs: expected.tvs ?? -1 })),
 });
 
+// --- Move licences to another household -----------------------------------------------------------------
+
+/**
+ * Moves every licence of a household, or of a TV with no Lablo code, to the household of a new code
+ * (`moveLicencesIn`): the old code joins no more, and its TVs lose their seats. `to` is the new
+ * household's number, which the page makes from the code in the browser.
+ */
+const MOVE: WriteSpec<{ readonly from: MoveFrom; readonly to: string }, { readonly from: MoveFrom; readonly to: string; readonly scope: MoveCounts | MoveRefusal }> = {
+  action: 'licence.move',
+  keys: ['licences', 'seats'],
+  parse: ({ householdId, tvIdHash, to }) => {
+    if (typeof to !== 'string' || !DESK_KEY.test(to) || (householdId === undefined) === (tvIdHash === undefined)) return null;
+    if (typeof householdId === 'string' && DESK_KEY.test(householdId)) return { from: { householdId }, to };
+    return typeof tvIdHash === 'string' && DESK_KEY.test(tvIdHash) ? { from: { tvIdHash }, to } : null;
+  },
+  resolve: async (db, { from, to }) => {
+    const scope = await moveScope(db, from, to);
+    return scope === null ? null : { from, to, scope };
+  },
+  refuse: (found) => (typeof found.scope === 'string' ? found.scope : null),
+  auditTarget: ({ from, to }) => `${'householdId' in from ? `household ${from.householdId}` : `tv ${from.tvIdHash}`} to household ${to}`,
+  count: (_db, { scope }) => {
+    if (typeof scope === 'string') throw new Error('a refused move reached its count');
+    return Promise.resolve(scope);
+  },
+  run: inTx((tx, found, expected) => moveLicencesIn(tx, found.from, found.to, { licences: expected.licences ?? -1, seats: expected.seats ?? -1 })),
+};
+
 // --- The price book (step 94e2) --------------------------------------------------------------------
 
 /** A price row's id as the book makes it (`newPriceId`), or a seeded one. */
@@ -757,6 +787,7 @@ export const DESK_WRITES = {
   unblock: blockWrite(false),
   freeze: freezeWrite(true),
   unfreeze: freezeWrite(false),
+  move: MOVE,
   make: MAKE,
   batchClose: BATCH_CLOSE,
   reseal: RESEAL,

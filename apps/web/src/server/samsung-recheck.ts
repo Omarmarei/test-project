@@ -12,7 +12,9 @@
  *   some days. Their household's list is read once for all of them (`allInvoices`, every page), in the store country they were
  *   bought in (`Licence.country`, Samsung's since step 98c2; an older row without one takes the
  *   country its TV last said, `Trial.storeCountry`). The licence keeps the invoice id's hash only,
- *   matched against each invoice's.
+ *   matched against each invoice's. Samsung lists an invoice under the household that bought it, so a
+ *   licence that moved (`Household.movedTo`) and isn't in its own household's list is looked for in
+ *   those of the households that moved to it.
  * - **What it doesn't:** a licence with no such country, or whose invoice its list doesn't hold, is
  *   counted as missing. No list is read after `stop()` says the run is out of time
  *   (counted as left), and with no licence to read Samsung isn't asked at all, not even for its
@@ -22,6 +24,7 @@
  */
 import type { PrismaClient } from '../generated/prisma/client';
 import { cairoDay } from './cairo-day';
+import type { PaymentIssueKind } from './licence';
 import type { SamsungCheckout } from './stores/samsung-dpi';
 import { storeRefHash } from './stores/products';
 
@@ -29,7 +32,10 @@ import { storeRefHash } from './stores/products';
 export const SAMSUNG_RECHECK_MS = 120 * 86_400_000;
 
 /** The kind of the `PaymentIssue` kept for a sale Samsung cancelled. */
-export const SAMSUNG_CANCELLED = 'samsung_cancelled';
+export const SAMSUNG_CANCELLED = 'samsung_cancelled' satisfies PaymentIssueKind;
+
+/** The households that moved to a licence's one whose lists are read for it at most. */
+export const MOVED_LISTS_MAX = 5;
 
 /** What a run's re-read did (a type, not an interface: `JobRun.counts` takes it as JSON). */
 export type SamsungRecheck = {
@@ -69,8 +75,8 @@ export function cancelledText(count: number): string {
 
 /**
  * Ends the licence of a payment Samsung cancelled, and keeps the payment as `samsung_cancelled`, in
- * one statement. An issue kept for the payment before (a purchase first refused, then applied)
- * becomes this one. Answers how many licences it ended: 0 for one refunded or erased since it was
+ * one statement. An issue kept for the payment before (first refused, or its money asked for) stays
+ * beside it, and leaves the panel's red list. Answers how many licences it ended: 0 for one refunded or erased since it was
  * read, with nothing kept.
  */
 async function endCancelled(client: PrismaClient, receiptHash: string, now: number): Promise<number> {
@@ -83,8 +89,8 @@ async function endCancelled(client: PrismaClient, receiptHash: string, now: numb
     )
     INSERT INTO "PaymentIssue" ("kind", "store", "refHash", "householdId", "tvIdHash", "at")
     SELECT ${SAMSUNG_CANCELLED}, 'samsung', "receiptHash", "householdId", "coveredTvIdHash", ${at}::timestamp(3) FROM ended
-    ON CONFLICT ("store", "refHash") DO UPDATE SET
-      "kind" = EXCLUDED."kind", "householdId" = EXCLUDED."householdId", "tvIdHash" = EXCLUDED."tvIdHash", "at" = EXCLUDED."at"`;
+    ON CONFLICT ("store", "refHash", "kind") DO UPDATE SET
+      "householdId" = EXCLUDED."householdId", "tvIdHash" = EXCLUDED."tvIdHash", "at" = EXCLUDED."at"`;
 }
 
 /** Reads the licences' invoices again and ends the cancelled ones' licences (see above). */
@@ -124,8 +130,12 @@ export async function recheckSamsung(deps: SamsungRecheckDeps): Promise<SamsungR
         left += list.rows.length;
         continue;
       }
-      const invoices = await samsung.allInvoices(list.householdId, list.country);
-      const byHash = new Map(invoices.map((invoice) => [storeRefHash(invoice.invoiceId), invoice]));
+      const byHash = new Map((await samsung.allInvoices(list.householdId, list.country)).map((invoice) => [storeRefHash(invoice.invoiceId), invoice]));
+      if (list.rows.some((row) => !byHash.has(row.receiptHash))) {
+        for (const { id } of await client.household.findMany({ where: { movedTo: list.householdId }, orderBy: { id: 'asc' }, take: MOVED_LISTS_MAX, select: { id: true } })) {
+          for (const invoice of await samsung.allInvoices(id, list.country)) byHash.set(storeRefHash(invoice.invoiceId), invoice);
+        }
+      }
       for (const row of list.rows) {
         const invoice = byHash.get(row.receiptHash);
         if (invoice === undefined) {
