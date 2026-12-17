@@ -196,8 +196,8 @@ async function expectStep(page: Page, step: number): Promise<Dots> {
 }
 
 /** From the language screen to the source types, "New here" and both choices left off. */
-async function toSource(remote: RemoteDriver): Promise<void> {
-  await fromLanguage(remote, false, 'not-now');
+async function toSource(remote: RemoteDriver, rtl = false): Promise<void> {
+  await fromLanguage(remote, rtl, 'not-now');
 }
 
 test.describe('onboarding by keys (pnpm dev, the start screen)', () => {
@@ -452,7 +452,7 @@ test.describe('onboarding by keys (pnpm dev, the start screen)', () => {
       const remote = new RemoteDriver(page);
       const root = await open(page, locale);
       const ar = language === 'ar';
-      await toSource(remote);
+      await toSource(remote, ar);
       await remote.press('DOWN', 'OK');
       await typeInto(page, root, 'server', host);
       await typeInto(page, root, 'username', U);
@@ -501,7 +501,7 @@ test.describe('onboarding by keys (pnpm dev, the start screen)', () => {
       const root = await open(page, locale);
       const ar = language === 'ar';
       // The M3U form, a link nothing answers on (port 9), and a name.
-      await toSource(remote);
+      await toSource(remote, ar);
       await remote.press('DOWN', 'DOWN', 'OK');
       await remote.expectFocus('form/fields/0');
       await typeInto(page, root, 'playlist', 'http://127.0.0.1:9/list.m3u');
@@ -528,7 +528,7 @@ test.describe('onboarding by keys (pnpm dev, the start screen)', () => {
       const root = await open(page, locale);
       const ar = language === 'ar';
       // The rows: the phone, Xtream, M3U (step 96f1).
-      await toSource(remote);
+      await toSource(remote, ar);
       await remote.press('DOWN', 'DOWN', 'OK');
       await remote.expectFocus('form/fields/0');
       await expect(page.locator('.z-field')).toHaveCount(3);

@@ -431,17 +431,17 @@ test.describe('an Arabic TV (RELAY step 61d)', () => {
         expect(settingsJs, file).not.toContain(line);
         expect(main, file).not.toContain(line);
       }
-      // So do the terms and the privacy policy (step 84e1): English en-settings.js's, Arabic ar.js's, French fr.js's and Spanish es.js's (84e3).
+      // The terms and the privacy policy are a file of their own for each language, read when somebody opens them: in none of the files above.
       const legals = [
-        ['en-settings.js', englishLegal],
-        ['ar.js', arabicLegal],
-        ['fr.js', frenchLegal],
-        ['es.js', spanishLegal],
+        ['legal-en.js', englishLegal],
+        ['legal-ar.js', arabicLegal],
+        ['legal-fr.js', frenchLegal],
+        ['legal-es.js', spanishLegal],
       ] as const;
       for (const [file, legal] of legals) {
         const line = legal(LEGAL_FACTS).docs.privacy.sections[0]!.paragraphs[0]!;
         expect(line.length, file).toBeGreaterThan(20);
-        for (const other of ['en-settings.js', 'ar.js', 'fr.js', 'es.js', 'settings.js', 'main.js']) expect(readFileSync(path.join(copy, other), 'utf8').includes(line), `${line} in ${other}`).toBe(other === file);
+        for (const other of [...legals.map(([name]) => name), 'en-settings.js', 'ar.js', 'fr.js', 'es.js', 'settings.js', 'main.js']) expect(readFileSync(path.join(copy, other), 'utf8').includes(line), `${line} in ${other}`).toBe(other === file);
       }
       const errors: string[] = [];
       page.on('pageerror', (error) => errors.push(`pageerror: ${error.message}`));
@@ -470,9 +470,9 @@ test.describe('an Arabic TV (RELAY step 61d)', () => {
       await expect(titles).toHaveText([CHOOSE.ar, CHOOSE.en, CHOOSE.fr, CHOOSE.es]);
       // Still a working screen: OK takes the TV's language, focused; its file fails again, so English.
       await page.keyboard.press('Enter');
-      await expect(root).toHaveAttribute('data-screen', 'used');
+      await expect(root).toHaveAttribute('data-screen', 'agree');
       await expect(root).toHaveAttribute('data-language', 'en');
-      await expect(page.getByTestId('onboarding-title')).toHaveText(EN_ONBOARDING['used.title']);
+      await expect(page.getByTestId('onboarding-title')).toHaveText(EN_ONBOARDING['agree.title']);
       await expect(page.locator('#boot-error')).toBeHidden();
       expect(errors).toEqual([]);
     });
