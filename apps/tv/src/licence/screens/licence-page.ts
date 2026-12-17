@@ -178,7 +178,7 @@ export function createLicencePage(options: LicencePageOptions): LicencePage {
   };
   const seats = host === undefined ? null : createSeats({ nav, licence, host, editor: options.editor ?? { open: () => false }, joined, lifecycle: options.lifecycle, now: options.now, timers: options.timers });
   // (A TV whose host doesn't sync has nothing to ask.)
-  const share: Share = host?.sync === undefined ? { ask: (then) => then?.(), resume: () => undefined } : createShare({ nav, page: LICENCE_SCREEN, answer: (yes) => seats!.turnSync(yes) });
+  const share: Share = host?.sync === undefined ? { ask: (then) => then?.(), resume: () => undefined } : createShare({ nav, page: LICENCE_SCREEN, answer: (yes) => seats!.turnSync(yes), off: () => host.notOffered?.peek() === true });
   // (`seats` is null exactly when `host` is undefined.)
   const link =
     seats === null || host!.pairing === undefined
@@ -315,6 +315,7 @@ export function createLicencePage(options: LicencePageOptions): LicencePage {
             // The TV about to pay at Paymentwall, which the One covers (step 90b1); the upgrade's
             // start, which the server may refuse (step 90c2).
             ...(host.paymentStart === undefined ? {} : { paymentStart: (product?: StoreProduct) => (product === undefined ? host.paymentStart!() : host.paymentStart!(product)) }),
+            ...(host.country === undefined ? {} : { country: host.country }),
           },
           store: options.store,
           editor: options.editor ?? { open: () => false },

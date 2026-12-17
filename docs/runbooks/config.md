@@ -39,7 +39,21 @@ Both config files are committed, so git history is the audit trail. `pnpm test` 
 "web": [{ "id": "lg-gcc", "match": { "platform": "webos", "countries": ["AE", "SA"] }, "on": true }, { "id": "rest", "match": {}, "on": false }]
 ```
 
-`verify` prints "The website's QR: 2 rules (1 that shows it)." (or "no rules, so no TV shows it"). `sign` refuses a `web` rule id used twice and a `web` rule after one that matches every TV, as for `rules`. The server doesn't read `web`: it sells wherever `LABLO_WEB_PRICES` is set (runbook web.md).
+`verify` prints "The website's QR: 2 rules (1 that shows it)." (or "no rules, so no TV shows it"). `sign` refuses a `web` rule id used twice and a `web` rule after one that matches every TV, as for `rules`. The server doesn't read `web`: it sells wherever a country has a price and Lablo is offered (runbook web.md).
+
+**Where Lablo is offered:** `offer`, the open countries as ISO 3166-1 codes (1 to 249, each once):
+
+```json
+"offer": { "countries": ["AE", "EG", "SA", "US"] }
+```
+
+No list, or a country not known, counts as offered (`offeredIn` in `packages/protocol/src/rules.ts`). In a country off the list:
+
+- **The server** (`not_offered`, 403) refuses a website order, a payment start, Samsung's product list and the first check of a TV it doesn't know. It never refuses what was paid before: the pingbacks, a redeem and a known TV's check don't read the list.
+- **A new TV** whose own store is there stops at setup after the language. The TV reads its store's country at each start and each licence check (`apps/tv/src/data/offered.ts`).
+- **A TV set up before** goes on playing, with its licence. It sends no usage report, backup or sync, and those three rows say why; a "no" to the backup still deletes our copy.
+
+`sign --key` refuses a config without `offer`, the committed one and an emergency block's included, and `release:check` names it. The committed `config.json` has none until the owner's list exists, so list the countries before the next production signature. Each of them also needs its own prices (admin.md, "Prices"). On the desktop, `pnpm dev` with `?store-country=SA` gives the TV's store country.
 
 **The dev rule lives in the tests, not here** (RELAY step 78w4b2b): the committed `config.json` has no `web` list, so it stays safe to sign with the production key at step 34. The e2e's own configs turn the QR on (`webEveryTv` in `tools/engines/src/licence-stand-in.ts`, signed with the dev key by the e2e config server and the API front). So the desktop app (`pnpm dev`) shows no "Buy on your phone"; to see it, run `pnpm exec playwright test e2e/licence-phone.spec.ts --headed --workers=1` (about 1 min), or the phone's side against the real API: `pnpm build:web`, then `pnpm exec playwright test -c playwright.web.config.ts --project=tv e2e/licence-phone-api.spec.ts --headed --workers=1`.
 
@@ -56,7 +70,8 @@ Both config files are committed, so git history is the audit trail. `pnpm test` 
 | `pnpm sign-config block <host>...` | Adds the hosts' hashes to `config.json`'s blocklist (sorted, no duplicates). |
 | `pnpm sign-config unblock <host>...` | Takes them out. |
 
-`sign` refuses a doc the schema (`configDocSchema` in `@lablo/protocol`) refuses, a field the
+`sign` refuses a doc the schema (`configDocSchema` in `@lablo/protocol`) refuses, a production
+doc without `offer` ("Where Lablo is offered" above), a field the
 schema doesn't know (a typo would otherwise be silently dropped), dates already in `config.json`,
 and a blocklist that isn't sorted and unique.
 

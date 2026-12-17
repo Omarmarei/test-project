@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { compareVersions, licenceRuleFor, matchesRule, RULE_DAY_MS, trialEndsAt, versionParts } from './rules';
+import { compareVersions, licenceRuleFor, matchesRule, offeredIn, RULE_DAY_MS, trialEndsAt, versionParts } from './rules';
 
 /**
  * The config's rule matching, shared by the TV and the server (RELAY step 70a, ADR-016): the kill
@@ -11,6 +11,17 @@ import { compareVersions, licenceRuleFor, matchesRule, RULE_DAY_MS, trialEndsAt,
 
 const TV = { platform: 'webos', version: '1.1.0', country: 'AE' };
 const T0 = Date.UTC(2027, 0, 10, 12, 0, 0);
+
+describe('offeredIn', () => {
+  it('is the list, and true without one or for a country nobody knows', () => {
+    const offer = { countries: ['US', 'EG'] };
+    expect(offeredIn(offer, 'EG')).toBe(true);
+    expect(offeredIn(offer, 'SA')).toBe(false);
+    expect(offeredIn(offer, 'eg')).toBe(false);
+    for (const nobody of [null, undefined]) expect(offeredIn(offer, nobody)).toBe(true);
+    for (const none of [null, undefined]) expect(offeredIn(none, 'SA')).toBe(true);
+  });
+});
 
 describe('the module', () => {
   it('imports nothing, so the TV reads it without zod (`@lablo/protocol/rules`)', () => {

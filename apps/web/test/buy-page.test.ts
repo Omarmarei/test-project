@@ -37,7 +37,7 @@ describe('the buy page and its database', () => {
   it('reads the household for a QR while the sale is open, and shows its offers in its TVs’ country, not the phone’s', async () => {
     expect(await model(QR)).toBe(2);
     expect([seen.reads, seen.shown]).toStrictEqual([1, ['household EG', 'household US upgrade']]);
-    // A country that isn't known: the default's prices.
+    // A country that isn't known: no price of its own.
     Object.assign(seen, { tvs: { country: null, upgrade: false }, shown: [] });
     expect(await model(QR)).toBe(2);
     expect(seen.shown).toStrictEqual(['household EG', 'household *']);
@@ -45,6 +45,26 @@ describe('the buy page and its database', () => {
     Object.assign(seen, { tvs: null, shown: [] });
     expect(await model(QR)).toBe(1);
     expect(seen.shown).toStrictEqual(['household EG']);
+  });
+
+  it('asks for a new QR where the household’s country isn’t known, and only there', async () => {
+    const nowhere = async (query: Record<string, string>): Promise<unknown> => ((await page(query)).props as { nowhere?: unknown }).nowhere;
+    expect([await nowhere(QR), await nowhere({})]).toStrictEqual([false, false]);
+    Object.assign(seen, { tvs: { country: null, upgrade: false } });
+    expect([await nowhere(QR), await nowhere({})]).toStrictEqual([true, false]);
+    // Not read (the caller's limit, a failed read): the phone's country's offers.
+    Object.assign(seen, { tvs: null });
+    expect(await nowhere(QR)).toBe(false);
+  });
+
+  it('shows the refund of the country whose prices it shows: the QR’s TVs’, else the phone’s', async () => {
+    const refund = async (query: Record<string, string>): Promise<unknown> => ((await page(query)).props as { refund?: unknown }).refund;
+    expect(await refund({})).toBe('EG');
+    expect(await refund(QR)).toBe('none');
+    Object.assign(seen, { tvs: { country: 'QA', upgrade: false } });
+    expect(await refund(QR)).toBe('QA');
+    Object.assign(seen, { tvs: { country: null, upgrade: false } });
+    expect(await refund(QR)).toBe('unknown');
   });
 
   it('reads nothing without a QR, past the caller’s limit, or while the sale is off or unavailable', async () => {

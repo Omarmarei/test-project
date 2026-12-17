@@ -54,9 +54,10 @@ function terms(k: LegalFacts): LegalDoc {
         ],
       },
       {
-        heading: 'El precio de un país en nuestro sitio web',
+        heading: 'Dónde se ofrece Lablo',
         paragraphs: [
-          'Donde nuestro sitio web vende al precio propio de un país, la página lo indica antes de que pague: un código comprado a ese precio solo funciona en televisores de ese país.',
+          'Lablo solo se ofrece en los países que hemos abierto. En otro país no se puede configurar un televisor nuevo y no se vende nada; uno configurado antes sigue sin copia de seguridad, sincronización ni informes de uso.',
+          'Nuestro sitio web vende al precio de su país, y un código comprado allí solo funciona en televisores de ese país.',
         ],
       },
       {
@@ -70,7 +71,9 @@ function terms(k: LegalFacts): LegalDoc {
       {
         heading: 'Reembolsos',
         paragraphs: [
-          `Puede pedir un reembolso dentro de los ${k.licence.refundDays} días posteriores a una compra: pídalo a la tienda donde compró o escriba a ${k.contact}. Una vez reembolsada una compra, su licencia deja de contar en sus televisores. Una mejora solo cuenta mientras cuente la licencia One que mejoró, así que reembolsar esa One también termina la mejora.`,
+          `Si cambia de opinión, el reembolso depende del país de la compra. Egipto: en ${k.refunds.EG.days} días, usada o no la licencia, el dinero en ${k.refunds.EG.moneyDays}. Catar: en ${k.refunds.QA.days} días, si la licencia no se ha usado. Arabia Saudita, para compras desde el 26 de mayo de 2027: en ${k.refunds.SA.days} días, usada o no, el dinero en ${k.refunds.SA.moneyDays}. En los demás países no ofrecemos ninguno.`,
+          'Si Lablo tiene un defecto, la garantía de la ley sigue vigente en todos los países.',
+          `Pídalo a la tienda donde compró o escriba a ${k.contact}. Una licencia reembolsada deja de contar en sus televisores, y reembolsar una One también termina su mejora.`,
         ],
       },
       {

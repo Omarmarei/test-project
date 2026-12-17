@@ -29,7 +29,7 @@ On 2026-11-28 Omar chose three things:
    - A countdown shows from day 1, so the lock is never a surprise.
    - After the lock, Settings, diagnostics, support and backup stay open, so users can still reach their data and get help.
 2. **The licence:**
-   - 5 TVs, transferable, refundable within 14 days.
+   - 5 TVs, transferable; what is refunded depends on the buyer's country (`REFUND_RULES`, `packages/protocol/src/refunds.ts`; 14 days for everybody until 2026-12-17).
    - Two one-time products, each priced per country in the store dashboards: a **1-year pass** and **lifetime**.
    - No auto-renew. When a pass runs out, the countdown shows again.
    - **Decision 20 (Omar, 2026-12-10; RELAY step 90) replaces the two products:** **One** covers 1 TV (the TV that bought it or typed its code; if it leaves the code, the earliest-added TV no licence covers takes it) and **Home** covers every TV on the code, up to 5. Both are paid once and never end; an upgrade from One to Home is sold on the TV. The 1-year pass is no longer sold and stays only as a support voucher (Q2); `lifetime` was renamed `home`. The terms say so since step 90b5.

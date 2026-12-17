@@ -1,5 +1,5 @@
 import type { ReadonlySignal } from '@preact/signals';
-import { batch, signal } from '@preact/signals';
+import { batch, computed, signal } from '@preact/signals';
 import type { LicencePaymentStartResult, LicencePurchase, LicenceResult } from '@lablo/data/client';
 import type { DeviceInfo, Store, StoreOffer, StoreProduct, StoreReceipt, StoreShelf } from '@lablo/platform-api';
 import { PAYMENTWALL_STORE } from '@lablo/platform-api';
@@ -57,11 +57,14 @@ import { createVoucher } from './voucher';
  *   `CONFIRM_EVERY_MS`, `CONFIRM_CHECKS` in all) until the licence the purchase gives shows
  *   (`paidArrived`), from these checks or any other; then `done` as above. After the checks, `late`:
  *   "Check again" runs one more. Close leaves; the wait goes on, and the screen opens on it.
+ * - **The payment start** (step 90b1), before Paymentwall's form or the QR: the server has to know
+ *   this TV, and may refuse. Anything but its yes stops there, with nothing paid, and the line says
+ *   why (`startNotice`): no answer, a country where Lablo isn't offered, or a failure.
  * - **"Buy on your phone"** (step 78w4b2a, where the config's `licence.web` holds at the opening and
  *   the host has the API's base): the create run as an offer's and the household's id, then the
  *   QR screen (phone.ts) over this one, which waits
  *   for the licence a payment on the website gives; its arrival is `done` as a purchase's. The
- *   create refused or failing, or no id: a line here.
+ *   create or the payment start refused or failing, or no id: a line here.
  *
  * One ask at a time: nothing more is sent while a purchase runs. licence.js code (a lazy file).
  */
@@ -76,9 +79,10 @@ export const LICENCE_BUY_SCREEN = 'licence-buy';
 export type BuyPhase = 'loading' | 'ready' | 'buying' | 'paying' | 'confirming' | 'late' | 'unconfirmed';
 /**
  * Why a purchase didn't happen: it failed; the create was refused (step 96k1, T10) for a full code
- * or for this TV on another one; or the code may no longer upgrade (step 90c2).
+ * or for this TV on another one; the code may no longer upgrade (step 90c2); our server didn't
+ * answer the payment start; or Lablo isn't offered in this country.
  */
-export type BuyNotice = 'failed' | 'full' | 'elsewhere' | 'changed';
+export type BuyNotice = 'failed' | 'full' | 'elsewhere' | 'changed' | 'no-answer' | 'not-offered';
 /** The screen's buttons. */
 export type BuyAction = 'phone' | 'see' | 'voucher' | 'retry' | 'again' | 'close';
 
@@ -91,6 +95,19 @@ export type BuyAction = 'phone' | 'see' | 'voucher' | 'retry' | 'again' | 'close
 export function createNotice(result: LicenceResult | null, held: LicenceView | null): BuyNotice {
   if (result === null || result.failure !== 'conflict') return 'failed';
   return held !== null && held.seats > 0 ? 'elsewhere' : 'full';
+}
+
+/**
+ * The line of a payment start that didn't work (`null`: it did), for what is being bought: the
+ * upgrade's `conflict` is the code that may no longer upgrade; no answer, or one our server gives
+ * when it can't (`rate`, `status`), is worth another try; the rest `failed`.
+ */
+export function startNotice(result: LicencePaymentStartResult, product: StoreProduct | undefined): BuyNotice | null {
+  if (result.ok) return null;
+  const why = result.failure;
+  if (why === 'not-offered') return why;
+  if (why === 'network' || why === 'timeout' || why === 'rate' || why === 'status') return 'no-answer';
+  return why === 'conflict' && product === 'upgrade' ? 'changed' : 'failed';
 }
 
 /** The checks after a purchase the store tells the server itself (step 75a2): at once, then every `CONFIRM_EVERY_MS`. */
@@ -215,10 +232,12 @@ export interface BuyHost {
   /**
    * Tells the server this TV is about to pay at Paymentwall (decision 20, step 90b1: the licence
    * worker's `paymentStart`), before its form opens or "Buy on your phone"'s QR shows, so the One
-   * paid covers this TV. None, or a failure: the purchase goes on all the same. `product`: the
-   * upgrade, when the form sells it (step 90c2), whose `conflict` stops it.
+   * paid covers this TV. Anything but its yes stops the purchase (`startNotice`). `product`: the
+   * upgrade, when the form sells it (step 90c2). None: the purchase goes on without it.
    */
   paymentStart?(product?: StoreProduct): Promise<LicencePaymentStartResult>;
+  /** The country the TV's own store is in (`null`: not known), for the refund's line where the shelf names none (LG's). */
+  readonly country?: ReadonlySignal<string | null>;
 }
 
 export interface BuyOptions {
@@ -247,6 +266,8 @@ export interface BuyScreen {
   /** The store's shelf (`null`: nothing for sale here, or still loading). */
   readonly shelf: ReadonlySignal<StoreShelf | null>;
   readonly notice: ReadonlySignal<BuyNotice | null>;
+  /** The country the buyer is in, as far as this TV knows: the shelf's, else the TV's store's (`null`: not known). */
+  readonly country: ReadonlySignal<string | null>;
   /** The store's own screens are in English only (Paymentwall's, step 75a2). */
   readonly english: boolean;
   /** "Buy on your phone" is offered at this opening (step 78w4b2a). */
@@ -461,24 +482,16 @@ export function createBuy(options: BuyOptions): BuyScreen {
   /**
    * This TV as the household's payment start (step 90b1), awaited before Paymentwall's form opens
    * or the QR shows, so the server has it before any payment; with the upgrade named when that is
-   * what the form sells (step 90c2). `false` only for the upgrade refused (`conflict`: the code may
-   * no longer upgrade). Any other failure, a throw or no host member changes nothing: the purchase
-   * goes on.
+   * what the form sells (step 90c2). Why the purchase must stop here (`null`: it goes on); a throw
+   * is its caller's.
    */
-  const startPayment = (product?: StoreProduct): Promise<boolean> =>
+  const startPayment = (product?: StoreProduct): Promise<BuyNotice | null> =>
     host.paymentStart === undefined
-      ? Promise.resolve(true)
-      : (product === undefined ? host.paymentStart() : host.paymentStart(product)).then(
-          (got) => {
-            if (got.ok) return true;
-            console.warn('The payment start failed', got.failure);
-            return product !== 'upgrade' || got.failure !== 'conflict';
-          },
-          (error: unknown) => {
-            console.warn('The payment start failed', error);
-            return true;
-          },
-        );
+      ? Promise.resolve(null)
+      : (product === undefined ? host.paymentStart() : host.paymentStart(product)).then((got) => {
+          if (!got.ok) console.warn('The payment start failed', got.failure);
+          return startNotice(got, product);
+        });
 
   /**
    * The upgrade refused at its start (step 90c2): its line, then a check, which brings the code's
@@ -521,8 +534,10 @@ export function createBuy(options: BuyOptions): BuyScreen {
         return;
       }
       if (store.id === PAYMENTWALL_STORE) {
-        if (!(await startPayment(offer.product === 'upgrade' ? 'upgrade' : undefined))) {
-          upgradeGone();
+        const refused = await startPayment(offer.product === 'upgrade' ? 'upgrade' : undefined);
+        if (refused !== null) {
+          if (refused === 'changed') upgradeGone();
+          else back(refused, index);
           return;
         }
         // Its own screens take the keys until they close.
@@ -610,7 +625,11 @@ export function createBuy(options: BuyOptions): BuyScreen {
       }
       const lang = pageLang(host.lang === undefined ? 'en' : host.lang());
       // (The phone picks the product: none named.)
-      await startPayment();
+      const refused = await startPayment();
+      if (refused !== null) {
+        phoneBack(refused, index);
+        return;
+      }
       phase.value = 'ready';
       show('actions', index);
       // A covered TV (step 90c2) waits for its code's holding to grow.
@@ -629,6 +648,7 @@ export function createBuy(options: BuyOptions): BuyScreen {
     phase,
     shelf,
     notice,
+    country: computed(() => shelf.value?.country ?? host.country?.value ?? null),
     english: store?.id === PAYMENTWALL_STORE,
     web,
     view: licence.view,

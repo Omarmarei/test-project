@@ -42,12 +42,13 @@ const ON_HINT = 'Under a random number, never your links, logins or channel name
 const OFF_HINT = 'Nothing is sent while they are off';
 const FAILED = "Couldn't change it. Try again.";
 
-function fakeSwitch(value: boolean | null, failed = false, busy = false): TelemetrySwitch {
+function fakeSwitch(value: boolean | null, failed = false, busy = false, notOffered = false): TelemetrySwitch {
   return {
     value: signal(value),
     busy: signal(busy),
     failed: signal(failed),
     pending: signal(0),
+    notOffered: signal(notOffered),
     read: () => undefined,
     press: () => undefined,
     dispose: () => undefined,
@@ -67,6 +68,13 @@ describe('the usage reports’ row’s words (RELAY step 33b3)', () => {
     expect(telemetryText(en.t, true, true)).toEqual({ value: 'On', hint: FAILED });
     expect(telemetryText(en.t, false, true)).toEqual({ value: 'Off', hint: FAILED });
     expect(telemetryText(en.t, null, true)).toEqual({ value: '', hint: FAILED });
+    // Where Lablo isn't offered: why nothing goes out, while they are on.
+    const why = "Lablo isn't offered in this TV's country yet, so nothing is sent.";
+    expect(telemetryText(en.t, true, false, true)).toEqual({ value: 'On', hint: why });
+    expect(telemetryText(en.t, false, false, true)).toEqual({ value: 'Off', hint: OFF_HINT });
+    expect(telemetryText(en.t, true, true, true)).toEqual({ value: 'On', hint: FAILED });
+    expect(JSON.stringify(TelemetryRow({ i18n: en, item: idle, telemetry: fakeSwitch(true, false, false, true) }))).toContain(why);
+    expect(JSON.stringify(TelemetryRow({ i18n: en, item: idle, telemetry: fakeSwitch(true) }))).not.toContain(why);
     // In Arabic, the value agrees with the reports (feminine).
     expect(telemetryText(ar.t, true, false)).toEqual({ value: 'مفعّلة', hint: 'برقم عشوائي، ولا تتضمن أبدًا روابطك أو بيانات دخولك أو أسماء قنواتك' });
     expect(telemetryText(ar.t, false, false)).toEqual({ value: 'متوقفة', hint: 'لا يُرسل شيء ما دامت متوقفة' });

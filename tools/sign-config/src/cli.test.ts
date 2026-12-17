@@ -29,6 +29,8 @@ const run = (args: string[], now = NOW): number => runSignConfig(args, env(now))
 const readJson = (file: string): unknown => JSON.parse(readFileSync(path.join(root, file), 'utf8'));
 const writeJson = (file: string, data: unknown): void => writeFileSync(path.join(root, file), `${JSON.stringify(data, null, 2)}\n`);
 const source = { v: 1, minVersion: {}, kill: [], blocklist: { salt: SALT, hashes: [] }, flags: {}, tunables: {} };
+/** `source` with the list of open countries, which a production signature needs. */
+const offered = { ...source, offer: { countries: ['EG', 'US'] } };
 
 function seedFile(byte: number): string {
   const file = path.join(outside, `seed-${byte}.txt`);
@@ -125,7 +127,7 @@ describe('sign and verify', () => {
     expect(run(['verify'])).toBe(0);
     expect(lines[3]).toBe("Licence: 2 rules (1 with the lock on), a 42-day trial, 14 days' grace offline, 1 token key.");
     expect(lines[4]).toBe("The website's QR: no rules, so no TV shows it.");
-    expect(lines).toHaveLength(5);
+    expect(lines).toHaveLength(6);
   });
 
   it("reports the website's QR rules (step 78w4b1)", () => {
@@ -150,6 +152,17 @@ describe('sign and verify', () => {
     expect(existsSync(path.join(root, CONFIG_FILES.signed))).toBe(false);
   });
 
+  it('says where Lablo is offered: a list’s size, or everywhere with none (a dev config)', () => {
+    expect(run(['sign', '--dev'])).toBe(0);
+    expect(run(['verify'])).toBe(0);
+    expect(lines).toContain('Offered in every country: the doc lists none.');
+    writeJson(CONFIG_FILES.source, { ...source, offer: { countries: ['EG'] } });
+    lines = [];
+    expect(run(['sign', '--dev'])).toBe(0);
+    expect(run(['verify'])).toBe(0);
+    expect(lines).toContain('Offered in 1 country.');
+  });
+
   it('signs for 180 days by default', () => {
     expect(run(['sign', '--dev'])).toBe(0);
     const signed = readJson(CONFIG_FILES.signed) as { doc: string };
@@ -164,11 +177,17 @@ describe('sign and verify', () => {
     lines = [];
     expect(run(['sign', '--dev'])).toBe(1);
     expect(lines).toStrictEqual(['error: production keys exist in config/keys.json: the live config must be signed with one of them']);
+    // A production config says where Lablo is offered.
     lines = [];
+    expect(run(['sign', '--key', seedFile(2)])).toBe(1);
+    expect(lines).toStrictEqual(['error: offer: a production config lists the countries where Lablo is offered; without the list it is offered everywhere']);
+    expect(existsSync(path.join(root, CONFIG_FILES.signed))).toBe(false);
+    writeJson(CONFIG_FILES.source, offered);
     expect(run(['sign', '--key', seedFile(2)])).toBe(0);
     lines = [];
     expect(run(['verify'])).toBe(0);
     expect(lines[0]).toContain('signed with the production key');
+    expect(lines).toContain('Offered in 2 countries.');
     const verified = verifyConfig(readJson(CONFIG_FILES.signed), readJson(CONFIG_FILES.source), parseKeys(readJson(CONFIG_FILES.keys)));
     expect(verified.signedBy).toBe('production');
   });
@@ -228,7 +247,7 @@ describe('sign and verify', () => {
 
 describe('sign --in: a draft from the panel (step 94g1)', () => {
   const PRODUCTION = publicKeyOf(new Uint8Array(32).fill(1));
-  const draft = { ...source, kill: [{ id: 'note', match: {}, mode: 'notice', message: { en: 'Hello', ar: 'مرحبا' } }] };
+  const draft = { ...offered, kill: [{ id: 'note', match: {}, mode: 'notice', message: { en: 'Hello', ar: 'مرحبا' } }] };
 
   function withProductionKey(): string {
     writeJson(CONFIG_FILES.keys, { production: [PRODUCTION], dev: devPublicKey() });

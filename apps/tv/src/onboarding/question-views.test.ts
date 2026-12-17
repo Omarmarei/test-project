@@ -9,7 +9,7 @@ import { ENGLISH } from '../i18n/english';
 import { ES } from '../i18n/es';
 import { FR } from '../i18n/fr';
 import type { LookNotice } from './look-back';
-import { ChoicesView, TrialView, UsedView } from './OnboardingApp';
+import { ChoicesView, ClosedView, TrialView, UsedView } from './OnboardingApp';
 
 // Setup's questions as drawn: each asks about one thing, says what is made of the TV's ID, and what a "no" costs.
 
@@ -51,6 +51,17 @@ describe('"Is Lablo new on this TV?" as drawn', () => {
     expect(lines[3]).toBe(lines[7]);
     expect(lines[0]).toBe('No backup was found for this TV. Choose "New here" to set it up.');
     expect(byId(draw('none', ar), 'used-notice')!.children).toBe(`لم يُعثر على نسخة احتياطية لهذا التلفاز. اختر «${ar.t('used.new')}» لإعداده.`);
+  });
+});
+
+describe('why setup stops where Lablo isn’t offered, as drawn', () => {
+  it('names the country as the reason, with the language’s button and "Exit", in each language', () => {
+    const drawn = walk(ClosedView({ i18n: en, item: () => ITEM }));
+    expect(drawn[0]!.title).toBe("Lablo isn't offered in this TV's country yet");
+    expect(byId(drawn, 'closed-body')!.children).toBe("The country comes from this TV's store. For now, Lablo can't be set up on this TV.");
+    expect([byId(drawn, 'action-0')!.label, byId(drawn, 'action-1')!.label]).toEqual(['Language', 'Exit']);
+    const arabic = walk(ClosedView({ i18n: ar, item: () => ITEM }));
+    expect([arabic[0]!.title, byId(arabic, 'action-0')!.label]).toEqual([AR['onboarding.closedTitle'], AR['onboarding.closedLanguage']]);
   });
 });
 

@@ -61,7 +61,7 @@
  */
 import { randomBytes, timingSafeEqual } from 'node:crypto';
 import { sha256, signLicenceToken, toBase64Url, tokenHash, utf8 } from '@lablo/crypto';
-import type { CodeLicence, Licence, LicencePolicy, LicenceProduct, LicenceTokenDoc, LicenceTokenResponse, RuleInput, Seat, SeatRemoveRefusal } from '@lablo/protocol';
+import type { CodeLicence, Licence, LicencePolicy, LicenceProduct, LicenceTokenDoc, LicenceTokenResponse, OfferedCountries, RuleInput, Seat, SeatRemoveRefusal } from '@lablo/protocol';
 import {
   bytes32,
   householdSeatRequestSchema,
@@ -69,6 +69,7 @@ import {
   licenceCheckRequestSchema,
   licenceRedeemRequestSchema,
   licenceRuleFor,
+  offeredIn,
   paymentStartRequestSchema,
   purchaseRequestSchema,
   RULE_DAY_MS,
@@ -110,7 +111,8 @@ import { samsungCheckout } from './stores/samsung-dpi';
 /**
  * How long a token holds (the protocol allows 31 days). The TV checks every 12 h, so a week rides
  * out an outage or a holiday. A TV with a licence keeps it at least 60 days (`LICENCE_OFFLINE_DAYS`):
- * a refund or a removed seat reaches one that stays offline after that.
+ * a refund or a removed seat reaches one that stays offline after that, unless it has the internet
+ * and only our server is out of reach.
  */
 export const LICENCE_TOKEN_LIFE_MS = 7 * RULE_DAY_MS;
 
@@ -189,6 +191,8 @@ export interface LicenceDeps {
   readonly signer: LicenceSigner;
   /** The signed config's licence policy; null when it has none. */
   readonly policy: LicencePolicy | null;
+  /** Where Lablo is offered (the same config's `offer`); undefined: everywhere. */
+  readonly offer?: OfferedCountries | undefined;
   /** On Vercel: the desktop dev app's `browser` platform and the `fake` store are refused with 400. */
   readonly production: boolean;
   /** Samsung Checkout for a purchase; throws a `LicenceSetupError` while its env is unset or malformed. */
@@ -656,7 +660,8 @@ async function recordCheck(client: PrismaClient, tvIdHash: string, request: Requ
 
 /**
  * `POST /v1/licence/check`: registers the TV at its first check, records the check
- * (`recordCheck`), then answers its token.
+ * (`recordCheck`), then answers its token. A TV we don't know yet, whose store says a country where
+ * Lablo isn't offered, gets a 403 (`not_offered`) and no row; one we know goes on as before.
  */
 export async function checkLicence(deps: LicenceDeps, request: Request): Promise<Response> {
   const refused = await limited(deps, request, 'check');
@@ -664,6 +669,7 @@ export async function checkLicence(deps: LicenceDeps, request: Request): Promise
   const body = await readAppBody(deps, request, licenceCheckRequestSchema);
   if (!body.ok) return body.response;
   const now = deps.now();
+  if (!offeredIn(deps.offer, body.value.storeCountry) && (await deps.db().trial.count({ where: { tvIdHash: tokenHash(body.value.tvId)! } })) === 0) return apiError(403, 'not_offered', TV_CORS);
   const tv = await claimTv(deps, request, body.value, now);
   if (tv instanceof Response) return tv;
   await recordCheck(deps.db(), tv.tvIdHash, request, body.value, now);
@@ -1073,7 +1079,9 @@ export async function purchaseLicence(deps: LicenceDeps, request: Request): Prom
  * `POST /v1/licence/samsung` (step 76a1): what the TV needs to read one of Samsung Checkout's lists
  * itself: the app id, the zone and the list's `CheckValue`. The product list's for the TV's country
  * to any TV the server knows; the household's purchase list's (its id as the `CustomID`, one page)
- * to a TV that proves the household. 503 while Samsung's env is unset (before the database), 401 for
+ * to a TV that proves the household. The product list is refused (403, `not_offered`) for a country
+ * where Lablo isn't offered: it is the one call before Samsung's own checkout. The purchases stay
+ * readable there, for what was paid before. 503 while Samsung's env is unset (before the database), 401 for
  * an unknown TV or another secret or auth, 404 for no household. Nothing is written or registered.
  */
 export async function samsungList(deps: LicenceDeps, request: Request): Promise<Response> {
@@ -1087,7 +1095,10 @@ export async function samsungList(deps: LicenceDeps, request: Request): Promise<
   const ask = body.value;
   // Step 94c3a: a blocked TV, or a frozen household (after its auth), gets no shelf, so it can't
   // start a purchase.
-  if (ask.list === 'products') return (await refusalOf(deps.db(), tvIdHash)) ? blockedAnswer() : json(samsung.productsKey(ask.country), 200, TV_CORS);
+  if (ask.list === 'products') {
+    if (await refusalOf(deps.db(), tvIdHash)) return blockedAnswer();
+    return offeredIn(deps.offer, ask.country) ? json(samsung.productsKey(ask.country), 200, TV_CORS) : apiError(403, 'not_offered', TV_CORS);
+  }
   const home = await deps.db().household.findUnique({ where: { id: ask.householdId }, select: { authHash: true } });
   if (home === null) return refusedBy('unknown');
   if (!sameHash(home.authHash, tokenHash(ask.auth)!)) return refusedBy('unauthorized');
@@ -1102,8 +1113,9 @@ export async function samsungList(deps: LicenceDeps, request: Request): Promise<
  * start's), which the pingback reads while it is under `PAYMENT_START_MS` old: the licence it
  * writes covers that TV. 204 with no body; 401 for an unknown TV or another auth, 404 for no
  * household, 409 for a TV not seated there, and for `product: 'upgrade'` on a household that
- * holds no One or holds a Home (`upgradable`, step 90c1). The purchase rate limit. Step 94e4: the
- * start keeps the TV request's geo country (the purchase country, and the QR's price's since
+ * holds no One or holds a Home (`upgradable`, step 90c1). 403 (`not_offered`), with nothing
+ * written, where Lablo isn't offered: by the country the request comes from, and by the one the
+ * TV's store last said. The purchase rate limit. Step 94e4: the start keeps the TV request's geo country (the purchase country, and the QR's price's since
  * step 98c2) and clears a QR's price.
  */
 export async function startPayment(deps: LicenceDeps, request: Request): Promise<Response> {
@@ -1127,6 +1139,8 @@ export async function startPayment(deps: LicenceDeps, request: Request): Promise
   // Step 94e4 (review line 8): the TV's geo country, where this purchase is made (a QR's order is
   // priced by it, step 98c2); a start clears an earlier QR's price, as LG's form signs none.
   const country = requestCountry(request.headers);
+  const store = await client.trial.findUnique({ where: { tvIdHash }, select: { storeCountry: true } });
+  if (!offeredIn(deps.offer, country) || !offeredIn(deps.offer, store?.storeCountry)) return apiError(403, 'not_offered', TV_CORS);
   // One statement, so two starts at once leave one row: the later write's.
   await client.$executeRaw`
     INSERT INTO "PaymentStart" ("householdId", "tvIdHash", "createdAt", "country") VALUES (${householdId}, ${tvIdHash}, ${at}::timestamp(3), ${country})
@@ -1161,7 +1175,7 @@ async function seatsCountry(client: PrismaClient, householdId: string): Promise<
 /**
  * The country a household buys in (step 98c2): its TVs', never the phone's that opened its QR. Its
  * payment start's (`startPayment`: the TV that is about to pay), else the one of its TV that
- * checked last; null when neither is known, and then the default's price is its price.
+ * checked last; null when neither is known, and then it has no price.
  */
 export async function householdCountry(client: PrismaClient, householdId: string, now: number): Promise<string | null> {
   return (await paymentStartAt(client, householdId, now))?.country ?? (await seatsCountry(client, householdId));
@@ -1454,12 +1468,12 @@ async function orderPingback(deps: LicenceDeps, params: ReadonlyMap<string, stri
 export async function licenceDeps(): Promise<LicenceDeps> {
   const { limiter, rateSecret } = services();
   const { signer, production } = licenceSetup();
-  const { policy } = await liveConfig();
+  const { policy, doc } = await liveConfig();
   // Step 94f6a: the routes that set `later` (`after()`) push their sales, refunds and issues, once
   // `LABLO_ALERT_NTFY_URL` names a topic (unset in development and the tests: no `after()` then).
   const push = alertFrom(process.env);
   const alerts = typeof push === 'string' ? {} : { alerts: new PaymentAlerts({ limiter: () => limiter, alert: push, now: Date.now }) };
-  return { db, limiter, rateSecret, now: Date.now, signer, policy, production, samsung: () => samsungCheckout(), paymentwall: () => paymentwallSetup(), testUntil: process.env[PAYMENTWALL_TEST_ENV], mail: () => mailSetup(), ...alerts };
+  return { db, limiter, rateSecret, now: Date.now, signer, policy, offer: doc.offer, production, samsung: () => samsungCheckout(), paymentwall: () => paymentwallSetup(), testUntil: process.env[PAYMENTWALL_TEST_ENV], mail: () => mailSetup(), ...alerts };
 }
 
 /**

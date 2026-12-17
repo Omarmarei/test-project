@@ -51,7 +51,7 @@ const SECRET = 'test-pingback-secret-87e1';
 const SETUP: PaymentwallSetup = { projectKey: 'test-project-key-87e1', secretKey: SECRET };
 const MAIL_SECRET = 'mail-secret-87e1-made-up-for-the-tests';
 const PAYMENTWALL = '216.127.71.40';
-const PRICES = salePricesFrom({ LABLO_WEB_PRICES: JSON.stringify({ '*': { currency: 'USD', one: '12.99', home: '24.99' } }) });
+const PRICES = salePricesFrom({ LABLO_WEB_PRICES: JSON.stringify({ US: { currency: 'USD', one: '12.99', home: '24.99' } }) });
 const BUYER = 'buyer@example.com';
 const OTHER = 'other@example.com';
 const ORIGIN = 'https://lablo.example';
@@ -70,7 +70,7 @@ function licenceDeps(): LicenceDeps {
 }
 
 function saleDeps(): SaleDeps {
-  return { db: () => client, limiter, rateSecret: 'r'.repeat(32), now: () => clock, random: (n) => new Uint8Array(randomBytes(n)), prices: () => PRICES, paymentwall: () => SETUP, mail: mailSetup };
+  return { db: () => client, limiter, rateSecret: 'r'.repeat(32), now: () => clock, random: (n) => new Uint8Array(randomBytes(n)), prices: () => PRICES, offer: () => Promise.resolve(undefined), paymentwall: () => SETUP, mail: mailSetup };
 }
 
 function lostDeps(): LostDeps {
@@ -93,7 +93,7 @@ interface Made {
 /** An order through the order route, given with `email` (none: no address). */
 async function made(product: 'one' | 'home' = 'one', email: string | null = BUYER, gift = false): Promise<Made> {
   const body = { product, lang: 'en', ...(email === null ? {} : { email }), ...(gift ? { gift: true } : {}) };
-  const request = new Request(`${ORIGIN}/v1/licence/order`, { method: 'POST', headers: { 'x-forwarded-for': caller(), 'content-type': 'application/json' }, body: JSON.stringify(body) });
+  const request = new Request(`${ORIGIN}/v1/licence/order`, { method: 'POST', headers: { 'x-forwarded-for': caller(), 'x-vercel-ip-country': 'US', 'content-type': 'application/json' }, body: JSON.stringify(body) });
   const response = await saleRoute('order', (got) => createOrder(got, request), () => saleDeps());
   expect(response.status).toBe(201);
   return (await response.json()) as Made;
@@ -125,7 +125,7 @@ async function paid(product: 'one' | 'home' = 'one', email: string = BUYER, gift
 
 const newTv = (): LicenceKeys => licenceKeys(new Uint8Array(randomBytes(32)));
 const tvPost = (path: string, body: unknown): Request =>
-  new Request(`${ORIGIN}/v1/licence/${path}`, { method: 'POST', headers: { 'x-forwarded-for': '203.0.113.7', 'content-type': 'application/json' }, body: JSON.stringify(body) });
+  new Request(`${ORIGIN}/v1/licence/${path}`, { method: 'POST', headers: { 'x-forwarded-for': '203.0.113.7', 'x-vercel-ip-country': 'US', 'content-type': 'application/json' }, body: JSON.stringify(body) });
 async function redeem(tv: LicenceKeys, code: string): Promise<number> {
   return (await redeemLicence(licenceDeps(), tvPost('redeem', { tvId: tv.tvId, secret: tv.secret, platform: 'webos', appVersion: '1.1.0', code }))).status;
 }

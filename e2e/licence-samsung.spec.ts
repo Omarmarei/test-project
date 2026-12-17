@@ -397,7 +397,9 @@ test('a code whose purchase list holds an applied One (Samsung sells it once per
     await expect(page.getByTestId('licence-buy-owned')).toBeVisible();
     expect(await text(page, 'licence-buy-owned')).toBe(ENGLISH['licence.oneOwned']);
     // (How to pay under the one offer: step 96k1, T9.)
-    expect(await testIds(page, '[data-testid=licence-buy] .licence__body > p[data-testid]')).toEqual(['licence-buy-owned', 'licence-buy-promise', 'licence-buy-how']);
+    expect(await testIds(page, '[data-testid=licence-buy] .licence__body > p[data-testid]')).toEqual(['licence-buy-owned', 'licence-buy-promise', 'licence-buy-refund', 'licence-buy-how']);
+    // (The refund of the Samsung store's country.)
+    expect(await text(page, 'licence-buy-refund')).toBe(ENGLISH['licence.refundNone']);
     expect(await testIds(page, '.licence__buttons [data-testid]')).toEqual(['licence-buy-voucher', 'licence-buy-close']);
     await page.screenshot({ path: path.join(SHOTS, 'licence-samsung-en-one-owned.png') });
     const record = await samsungRecord(page);

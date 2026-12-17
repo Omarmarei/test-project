@@ -17,7 +17,7 @@ import { errorText, failedLead, loadFraction, phaseText, refusalText, slowPhase,
 import type { LookBack, LookNotice } from './look-back';
 import { LOOKING_SCREEN, USED_BEFORE, USED_NEW, USED_SCREEN } from './look-back';
 import type { LoadState, Onboarding, SourceRow } from './onboarding-state';
-import { CHOICES_SCREEN, CHOICE_BACKUP, CHOICE_REPORTS, CHOICE_ROWS, DONE_SET_PIN, DONE_START, SETUP_STEPS, TRIAL_SCREEN, TRIAL_START, fieldDomId, setupStep, sourceRows, titleLanguages } from './onboarding-state';
+import { CHOICES_SCREEN, CHOICE_BACKUP, CHOICE_REPORTS, CHOICE_ROWS, CLOSED_EXIT, CLOSED_LANGUAGE, CLOSED_SCREEN, DONE_SET_PIN, DONE_START, SETUP_STEPS, TRIAL_SCREEN, TRIAL_START, fieldDomId, setupStep, sourceRows, titleLanguages } from './onboarding-state';
 import { RESTORE_CODE_SCREEN } from './restore-code';
 import { RestoreCodePage, restoreNoticeText } from './RestoreCodePage';
 import './onboarding.css';
@@ -146,6 +146,27 @@ export function LanguageView({ offered, tv, item }: { offered: readonly Language
 function LanguageScreen({ ob, tv }: { ob: Onboarding; tv: Language }) {
   const zone = useZone(ob.binding, ob.home, 'languages');
   return <LanguageView offered={ob.offered} tv={tv} item={(i) => zone.item(i)} />;
+}
+
+/** Why setup stops, as drawn, hook-free: Lablo isn't offered in this TV's country, the language's button and "Exit". */
+export function ClosedView({ i18n, item }: { i18n: AppI18n; item: (index: number) => ItemBinding }) {
+  const { t } = i18n;
+  return (
+    <Panel title={t('onboarding.closedTitle')}>
+      <p class="onboarding__text" data-testid="closed-body">
+        {t('onboarding.closedBody')}
+      </p>
+      <div class="onboarding__actions">
+        <Button label={t('onboarding.closedLanguage')} {...item(CLOSED_LANGUAGE)} testId="action-0" />
+        <Button label={t('exit.confirm')} {...item(CLOSED_EXIT)} testId="action-1" />
+      </div>
+    </Panel>
+  );
+}
+
+function ClosedScreen({ ob, i18n }: ScreenProps) {
+  const zone = useZone(ob.binding, ob.binding.nav.top, 'actions');
+  return <ClosedView i18n={i18n} item={(i) => zone.item(i)} />;
 }
 
 function DisclaimerScreen({ ob, i18n }: ScreenProps) {
@@ -539,6 +560,7 @@ function OnboardingScreen({ ob, i18n, tv, PairPage }: ScreenProps & { tv: Langua
     >
       {!ob.asking && <StepDots step={setupStep(under)} />}
       {under === 'language' && <LanguageScreen ob={ob} tv={tv} />}
+      {under === CLOSED_SCREEN && <ClosedScreen ob={ob} i18n={i18n} />}
       {under === 'disclaimer' && <DisclaimerScreen ob={ob} i18n={i18n} />}
       {under === USED_SCREEN && ob.lookBack !== null && <UsedScreen look={ob.lookBack} ob={ob} i18n={i18n} />}
       {under === LOOKING_SCREEN && ob.lookBack !== null && <LookingScreen look={ob.lookBack} ob={ob} i18n={i18n} />}

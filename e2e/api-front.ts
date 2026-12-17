@@ -8,8 +8,9 @@ import type { AddressInfo } from 'node:net';
  * its answer coming back as it is. So the TV meets the real pairing routes, their CORS headers and
  * their preflights; the front adds none of its own. It does two things more:
  * - it gives the API the test's own caller address (`x-forwarded-for`), so the per-address rate
- *   limits never meet across tests, and, once a test sets one (`setCountry`, step 90e), the
- *   caller's country as Vercel's geo header (`x-vercel-ip-country`): the TV's licence calls come
+ *   limits never meet across tests, and the caller's country in Vercel's geo header
+ *   (`x-vercel-ip-country`): the one a test sets (`setCountry`, step 90e), else the caller's own, else
+ *   the US: the TV's licence calls come
  *   from a worker, so the page's headers don't reach them;
  * - `GET /v1/config` goes on to the real route (the committed config: production-signed since step
  *   34, which the dev app trusts, listing only the production licence key) until the test
@@ -114,7 +115,8 @@ export async function startApiFront(options: FrontOptions): Promise<ApiFront> {
   const upstream = new URL(options.upstream);
   let answer: string | null = null;
   let held: HoldRule | null = null;
-  let country: string | null = null;
+  // (As behind Vercel, where every request has one: the website and Paymentwall sell by country.)
+  let country: string | null | undefined;
   let answered = 0;
   const forwarded: Forwarded[] = [];
   const received: Received[] = [];
@@ -122,7 +124,8 @@ export async function startApiFront(options: FrontOptions): Promise<ApiFront> {
   const pass = (request: IncomingMessage, response: ServerResponse): void => {
     const method = request.method ?? 'GET';
     const path = request.url ?? '/';
-    const headers = forwardHeaders(request.headers, options.address, country);
+    const headers = forwardHeaders(request.headers, options.address, country ?? null);
+    if (country === undefined && headers['x-vercel-ip-country'] === undefined) headers['x-vercel-ip-country'] = 'US';
     const outgoing = httpRequest(
       { hostname: upstream.hostname, port: upstream.port, method, path, headers, agent: false },
       (real) => {

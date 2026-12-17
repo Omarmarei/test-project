@@ -15,9 +15,11 @@
  * check (`tools/build/src/legal-gate.ts`, `pnpm build:tv --release`) refuses a build while it is
  * true, and a unit test ties the privacy text to the retention numbers below.
  *
- * Plain data: this module imports NOTHING (an e2e spec, the web app and the TV read it; zod stays
- * out of the TV's settings.js).
+ * Plain data: this module imports only ./refunds.ts, plain data too (an e2e spec, the web app and
+ * the TV read it; zod stays out of the TV's settings.js).
  */
+import type { RefundRule } from './refunds';
+import { REFUND_RULES } from './refunds';
 
 export type LegalLang = 'en' | 'ar' | 'fr' | 'es';
 export type LegalDocId = 'terms' | 'privacy';
@@ -54,13 +56,12 @@ export const REPORTS_TERMS = { idDays: 30 } as const;
  * The licence's numbers the terms quote (RELAY step 85a1): the TVs a One covers (decision 20; the
  * texts say "one TV" in words, so legal.test.ts asks for a rewording if it is ever more), the TVs
  * a Lablo code holds and a Home covers, the removals allowed in a window of days, the free trial's
- * days, the days a TV with a licence may be without the internet, and the refund's. Copies, since this module imports nothing: legal.test.ts pins `oneTvs`
+ * days, and the days a TV with a licence may be without the internet. Copies: legal.test.ts pins `oneTvs`
  * and `tvs` to ./licence.ts's `LICENCE_KINDS` and `tvs` to its `LICENCE_SEATS_MAX`,
  * `removals` and `removalDays` to its `SEAT_REMOVALS_MAX` and `SEAT_REMOVALS_DAYS`, `trialDays` to
- * the committed config's `licence.trialDays` (production's is step 34's) and `refundDays` to
- * PLAN-2 §2's "refundable within 14 days"; `offlineDays` to ./rules.ts's `LICENCE_OFFLINE_DAYS`.
+ * the committed config's `licence.trialDays` (production's is step 34's); `offlineDays` to ./rules.ts's `LICENCE_OFFLINE_DAYS`.
  */
-export const LICENCE_TERMS = { oneTvs: 1, tvs: 5, removals: 5, removalDays: 30, trialDays: 42, offlineDays: 60, refundDays: 14 } as const;
+export const LICENCE_TERMS = { oneTvs: 1, tvs: 5, removals: 5, removalDays: 30, trialDays: 42, offlineDays: 60 } as const;
 
 /**
  * The phone remote's relay rooms (step 85a1): a room ends this many hours after it opened, or after
@@ -96,12 +97,14 @@ export interface LegalFacts {
   readonly confirmHours: number;
   readonly reports: { readonly [K in keyof typeof REPORTS_TERMS]: number };
   readonly licence: { readonly [K in keyof typeof LICENCE_TERMS]: number };
+  /** What is paid back, by country. */
+  readonly refunds: { readonly [K in keyof typeof REFUND_RULES]: Pick<RefundRule, 'days' | 'moneyDays'> };
   readonly room: { readonly [K in keyof typeof RELAY_ROOM_LIMITS]: number };
   /** Since step 87h. */
   readonly buyerMail: BuyerMailFacts;
 }
 
-export const LEGAL_FACTS: LegalFacts = { contact: LEGAL_CONTACT, retention: RETENTION_DAYS, confirmHours: EMAIL_CONFIRM_HOURS, reports: REPORTS_TERMS, licence: LICENCE_TERMS, room: RELAY_ROOM_LIMITS, buyerMail: BUYER_MAIL_FACTS };
+export const LEGAL_FACTS: LegalFacts = { contact: LEGAL_CONTACT, retention: RETENTION_DAYS, confirmHours: EMAIL_CONFIRM_HOURS, reports: REPORTS_TERMS, licence: LICENCE_TERMS, refunds: REFUND_RULES, room: RELAY_ROOM_LIMITS, buyerMail: BUYER_MAIL_FACTS };
 
 export interface LegalSection {
   readonly heading: string;

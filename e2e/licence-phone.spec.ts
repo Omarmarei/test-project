@@ -33,6 +33,9 @@ import { answerShare } from './tv-answers';
  *   page. The licence paid on the
  *   phone (a Home): the QR screen goes by itself, the code the create made, then the page's
  *   licence with no end and thanks. Nothing posted to the purchase route.
+ * - **The payment start refused** (en): a country where Lablo isn't offered, then a server that can't
+ *   answer: no QR, the line says nothing was paid and why, no check follows; the server's yes
+ *   shows the QR.
  * - **The switch off** (a rule that says off; no rule at all is licence-buy.spec.ts's config):
  *   today's Buy screen, "I have a voucher" and Close.
  */
@@ -58,6 +61,7 @@ test.afterAll(async () => {
 test.afterEach(() => {
   config.licence.next = null;
   config.licence.household = null;
+  config.licence.payment = null;
   config.licence.households.clear();
   config.licence.tvLicences.clear();
   // (Tests in one worker share the stand-in: each reads its own requests.)
@@ -189,6 +193,41 @@ for (const { locale, tag } of [
     expect(errors).toEqual([]);
   });
 }
+
+test('the payment start refused: no QR, nothing paid, and why; the server\'s yes shows it (en-US)', async ({ page }) => {
+  test.setTimeout(180_000);
+  const errors = trackErrors(page);
+  const remote = new RemoteDriver(page);
+  serveWeb(true);
+  await onTrial(page, remote, 'en-US');
+  await openBuy(remote, 'RIGHT');
+  await remote.go('DOWN', 'licence-buy/actions/0');
+  config.licence.household = { state: 'trial', trialEnds: Date.now() + 40 * DAY };
+  config.licence.next = { state: 'trial', trialEnds: Date.now() + 40 * DAY };
+  const buy = page.getByTestId('licence-buy');
+  for (const [answer, notice, line] of [
+    [{ status: 403, error: 'not_offered' }, 'not-offered', ENGLISH['licence.buyNotOffered']],
+    [{ status: 503, error: 'down' }, 'no-answer', ENGLISH['licence.buyNoAnswer']],
+  ] as const) {
+    await test.step(`${answer.status}: ${notice}`, async () => {
+      config.licence.payment = answer;
+      await remote.press('OK');
+      await expect(buy).toHaveAttribute('data-notice', notice, { timeout: 30_000 });
+      await expect(buy).toHaveAttribute('data-phase', 'ready');
+      expect(await text(page, 'licence-buy-notice')).toBe(line);
+      await remote.expectFocus('licence-buy/actions/0');
+      await expect(page.getByTestId('licence-phone')).toHaveCount(0);
+      expect(await misfits(page)).toEqual([]);
+      await page.screenshot({ path: path.join(SHOTS, `licence-phone-en-${notice}.png`) });
+    });
+  }
+  config.licence.payment = null;
+  await remote.press('OK');
+  await expect.poll(() => focus(page), { timeout: 30_000 }).toBe('licence-phone/actions/0');
+  await expect(page.getByTestId('pair-qr')).toBeVisible();
+  // (The two refusals, as the browser logs them.)
+  expect(errors.filter((e) => !/status of (403|503)/.test(e))).toEqual([]);
+});
 
 test('the switch off: a rule that says off leaves today\'s Buy screen, "I have a voucher" and Close (en-US)', async ({ page }) => {
   test.setTimeout(120_000);

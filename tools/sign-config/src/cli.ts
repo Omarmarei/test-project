@@ -209,7 +209,8 @@ function sign(env: CliEnv, args: Args): void {
   const files = signFiles(env, args);
   const signed = signConfig(files.source, seed, env.now, days);
   // What verify checks against keys.json (the licence's token keys, step 70a), before anything is written.
-  verifyConfig(signed, files.source, keys);
+  const { doc } = verifyConfig(signed, files.source, keys);
+  if (!dev && doc.offer === undefined) throw new ConfigError(['offer: a production config lists the countries where Lablo is offered; without the list it is offered everywhere']);
   try {
     writeJsonAt(files.out, signed);
   } catch {
@@ -232,6 +233,7 @@ function verify(env: CliEnv): void {
   env.log(licenceLine(verified.doc));
   const web = webLine(verified.doc);
   if (web !== null) env.log(web);
+  env.log(verified.doc.offer === undefined ? 'Offered in every country: the doc lists none.' : `Offered in ${plural(verified.doc.offer.countries.length, 'country', 'countries')}.`);
 }
 
 const plural = (count: number, one: string, many: string): string => `${count} ${count === 1 ? one : many}`;

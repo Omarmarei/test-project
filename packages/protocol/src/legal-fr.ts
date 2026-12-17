@@ -63,9 +63,10 @@ function terms(k: LegalFacts): LegalDoc {
         ],
       },
       {
-        heading: 'Le prix d’un pays sur notre site Web',
+        heading: 'Où Lablo est offert',
         paragraphs: [
-          `Là où notre site Web vend au prix propre à un pays, la page le dit avant que vous payiez${NB}: un code acheté à ce prix ne fonctionne que sur les télés de ce pays.`,
+          'Lablo n’est offert que dans les pays que nous avons ouverts. Dans un autre pays, une nouvelle télé ne peut pas être configurée et rien n’est vendu; une télé configurée avant continue sans sauvegarde, synchronisation ni rapports d’utilisation.',
+          'Notre site Web vend au prix de votre pays, et un code acheté là ne fonctionne que sur les télés de ce pays.',
         ],
       },
       {
@@ -79,7 +80,9 @@ function terms(k: LegalFacts): LegalDoc {
       {
         heading: 'Remboursements',
         paragraphs: [
-          `Vous pouvez demander un remboursement dans les ${k.licence.refundDays}${NB}jours suivant un achat${NB}: adressez-vous à la boutique où vous l’avez fait, ou écrivez à ${k.contact}. Une fois un achat remboursé, sa licence ne compte plus sur vos télés. Une mise à niveau ne compte que tant que la licence One qu’elle a mise à niveau compte${NB}: rembourser cette One met aussi fin à la mise à niveau.`,
+          `Si vous changez d’avis, le remboursement dépend du pays de l’achat. Égypte${NB}: sous ${k.refunds.EG.days}${NB}jours, licence utilisée ou non, l’argent rendu sous ${k.refunds.EG.moneyDays}. Qatar${NB}: sous ${k.refunds.QA.days}${NB}jours, si la licence n’a pas été utilisée. Arabie saoudite, pour un achat dès le 26${NB}mai 2027${NB}: sous ${k.refunds.SA.days}${NB}jours, utilisée ou non, l’argent rendu sous ${k.refunds.SA.moneyDays}. Dans les autres pays, nous n’en offrons pas.`,
+          'Si Lablo a un défaut, la garantie de la loi s’applique dans tous les pays.',
+          `Adressez-vous à la boutique de l’achat ou écrivez à ${k.contact}. Une licence remboursée ne compte plus sur vos télés, et rembourser une One met aussi fin à sa mise à niveau.`,
         ],
       },
       {

@@ -41,7 +41,7 @@ export const E2E_PAYMENTWALL_ENV = { PAYMENTWALL_PROJECT_KEY: 'e2e-paymentwall-p
  */
 export const E2E_SALE_ENV = {
   LABLO_WEB_PRICES: JSON.stringify({
-    '*': { currency: 'USD', one: '12.99', home: '24.99', upgrade: '12.00' },
+    US: { currency: 'USD', one: '12.99', home: '24.99', upgrade: '12.00' },
     SA: { currency: 'SAR', one: '49.00', home: '94.00', upgrade: '45.00' },
     EG: { currency: 'EGP', one: '299.00', home: '499.00', upgrade: '200.00', lock: true },
   }),

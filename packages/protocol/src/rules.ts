@@ -18,6 +18,19 @@ export const LICENCE_OFFLINE_DAYS = 60;
 /** The days between two checks of a TV that no licence rule locks and that has nothing to ask. */
 export const LICENCE_QUIET_DAYS = 30;
 
+/** Where Lablo is offered, as the signed config lists it (`offer`): ISO 3166-1 alpha-2 codes. */
+export interface OfferedCountries {
+  readonly countries: readonly string[];
+}
+
+/**
+ * Whether Lablo is offered in `country`: true without a list (a config that has none), and for a
+ * country that isn't known (a TV whose store doesn't say, the desktop dev app).
+ */
+export function offeredIn(offer: OfferedCountries | null | undefined, country: string | null | undefined): boolean {
+  return offer === null || offer === undefined || country === null || country === undefined || offer.countries.indexOf(country) !== -1;
+}
+
 /** What a rule is matched against. */
 export interface RuleInput {
   /** `tizen`, `webos`, or the desktop dev app's `browser` (which matches only rules naming no platform). */

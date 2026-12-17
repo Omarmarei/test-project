@@ -25,6 +25,7 @@ import { createRestoreCode } from './restore-code';
  * the browser, the launcher on webOS).
  *
  *   language  (English / العربية: picking one switches the app to it)
+ *   closed    (after the language, where Lablo isn't offered in this TV's country: setup stops)
  *   used      ("New here" / "I used Lablo on this TV before", which looks for this TV's backup:
  *              `createLookBack`, and its `looking` screen)
  *   disclaimer (Lablo provides no content)
@@ -52,6 +53,11 @@ import { createRestoreCode } from './restore-code';
  * **A TV that has its source and not its answers** (`ask`: its profile came back from a backup, say)
  * is shown only the questions it misses, in order, the first as the root; the last one's answer
  * finishes onboarding.
+ *
+ * **Where Lablo isn't offered** (`closed`): a pick of the language shows why setup stops, with the
+ * language's button and "Exit". The TV's country or the config may come later: then setup goes back
+ * to that screen from wherever it is (each screen ends its own work, as on Back), unless the source
+ * is added. A TV asked only its missing questions isn't stopped.
  *
  * The config's `block-new-sources` (step 30c2b, `refusal`): "Add source" and "Try again" read it
  * first. Refused, the loading screen says so at once (`refused`, with the rule's message) and
@@ -196,6 +202,8 @@ export interface OnboardingOptions {
   readonly trial?: { readonly weeks: ReadonlySignal<number | null | undefined>; readonly unknown: number | null };
   /** The look-up behind "I used Lablo on this TV before". Without it that screen isn't shown. */
   readonly lookBack?: LookBackHost;
+  /** Lablo isn't offered in this TV's country (main's `notOffered`): setup stops after the language. Without it, never. */
+  readonly closed?: ReadonlySignal<boolean>;
   /** Only these questions, for a TV that has its source (`missingQuestions`; the terms aren't a screen of their own yet). */
   readonly ask?: readonly SetupQuestion[];
   /** Runs `run` after `ms` (default `setTimeout`), answering what stops it. */
@@ -204,6 +212,11 @@ export interface OnboardingOptions {
 
 /** The disclaimer waits this long at most for the config, to know whether a trial is at stake. */
 export const TRIAL_WAIT_MS = 2_000;
+
+/** Why setup stops, where Lablo isn't offered: its two buttons. */
+export const CLOSED_SCREEN = 'closed';
+export const CLOSED_LANGUAGE = 0;
+export const CLOSED_EXIT = 1;
 
 /** The trial's question: its two buttons. */
 export const TRIAL_SCREEN = 'trial';
@@ -229,7 +242,7 @@ export const SETUP_STEPS = 6;
  * failure, the phone's pairing screen and the backup code's all count as "source" (5).
  */
 export function setupStep(screen: string): number {
-  if (screen === 'language') return 1;
+  if (screen === 'language' || screen === CLOSED_SCREEN) return 1;
   if (screen === USED_SCREEN || screen === LOOKING_SCREEN) return 2;
   if (screen === 'disclaimer') return 3;
   if (screen === TRIAL_SCREEN || screen === CHOICES_SCREEN) return 4;
@@ -509,6 +522,28 @@ export function createOnboarding(options: OnboardingOptions): Onboarding {
     },
   };
 
+  const leave = (): void => {
+    exitRequested.value = true;
+    platform.exitApp();
+  };
+  const closedSpec: ScreenSpec = {
+    id: CLOSED_SCREEN,
+    zones: TWO,
+    onSelect: (focus) => {
+      if (focus.index === CLOSED_EXIT) leave();
+      else nav.pop();
+    },
+  };
+  /** Back to the language, then why setup stops. On the language's screen itself (or its exit dialog) the pick says it. */
+  const stopSetup = (): void => {
+    if (asking || root.peek() !== home || nav.top === home || nav.top.id === CLOSED_SCREEN || nav.top.id === 'exit') return;
+    textEditor.close();
+    // Each screen ends its own work on Back (a load, a phone's code, a look-up); some take two.
+    for (let left = 2 * nav.snapshot().depth; left > 0 && nav.top !== home; left--) nav.handle('BACK');
+    // (A restore that has just ended starts the app again: it keeps its screen.)
+    if (nav.top === home) nav.push(closedSpec);
+  };
+
   const lookBack = options.lookBack === undefined ? null : createLookBack(() => nav, options.lookBack, () => void nav.push(disclaimerSpec));
 
   const languageSpec: ScreenSpec = {
@@ -520,7 +555,7 @@ export function createOnboarding(options: OnboardingOptions): Onboarding {
       const go = (): void => {
         language.value = picked;
         answer({ language: picked });
-        nav.push(lookBack === null ? disclaimerSpec : lookBack.spec);
+        nav.push(options.closed?.peek() === true ? closedSpec : lookBack === null ? disclaimerSpec : lookBack.spec);
       };
       const catalogs = options.catalogs;
       if (catalogs === undefined || catalogs.has(picked)) {
@@ -540,20 +575,14 @@ export function createOnboarding(options: OnboardingOptions): Onboarding {
     root: !asking ? languageSpec : ask.indexOf('trialId') !== -1 ? trialSpec : choicesSpec,
     rootBack: platform.rootBackPolicy(),
     now: options.now,
-    exit: () => {
-      exitRequested.value = true;
-      platform.exitApp();
-    },
+    exit: leave,
     exitDialog: () => {
       nav.push({
         id: 'exit',
         zones: TWO,
         onSelect: (focus) => {
           // The browser can't close its tab, so the dialog closes either way.
-          if (focus.index === 1) {
-            exitRequested.value = true;
-            platform.exitApp();
-          }
+          if (focus.index === 1) leave();
           nav.pop();
         },
       });
@@ -575,6 +604,9 @@ export function createOnboarding(options: OnboardingOptions): Onboarding {
   const binding = bindFocus(nav);
   const home = nav.top;
   const root = signal<Screen>(home);
+  const unwatchClosed = options.closed?.subscribe((closed) => {
+    if (closed) stopSetup();
+  });
   if (home.id === CHOICES_SCREEN) home.remember(CHOICE_ROWS, CHOICE_REPORTS);
   if (language.value !== null && !asking) home.focus('languages', offered.indexOf(language.value));
 
@@ -615,6 +647,7 @@ export function createOnboarding(options: OnboardingOptions): Onboarding {
     },
     dispose(): void {
       disposed = true;
+      unwatchClosed?.();
       waiting?.stop();
       lookBack?.dispose();
       cancelLoad();

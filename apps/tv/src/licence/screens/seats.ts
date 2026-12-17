@@ -73,7 +73,7 @@ export type TvsAction = 'retry' | 'add' | 'close';
  * `none`), `gone` (the server no longer knows this TV in the household), `newer` (sections of a
  * newer format: "Update Lablo…"), or the last run's own state.
  */
-export type SyncLine = 'off' | 'syncing' | 'waiting' | 'gone' | 'newer' | 'synced' | 'too-large' | 'failed';
+export type SyncLine = 'off' | 'not-offered' | 'syncing' | 'waiting' | 'gone' | 'newer' | 'synced' | 'too-large' | 'failed';
 /** The sync row as drawn: its line and, for `synced`, the whole minutes since that answer came. */
 export interface SyncRow {
   readonly line: SyncLine;
@@ -167,9 +167,11 @@ export function tvsActions(state: TvsState, adds = false): TvsAction[] {
 /**
  * The sync row's line for the schedule's last answer (`null`: none since the app started) and the
  * switch just turned over (`wanted`, `null`: no run of the switch's waiting for its answer).
+ * `notOffered`: Lablo isn't offered in this TV's country, so a sync that is on sends nothing.
  */
-export function syncLine(last: SyncRunResult | null, wanted: boolean | null): SyncLine {
-  if (wanted === false) return 'off';
+export function syncLine(last: SyncRunResult | null, wanted: boolean | null, notOffered = false): SyncLine {
+  if (wanted === false || (wanted === null && last !== null && last.state === 'off')) return 'off';
+  if (notOffered) return 'not-offered';
   if (wanted === true) return 'syncing';
   if (last === null || last.state === 'none') return 'waiting';
   if (last.state === 'off' || last.state === 'gone') return last.state;
@@ -233,6 +235,7 @@ export function createSeats(options: SeatsOptions): Seats {
   const now = options.now ?? Date.now;
   const timers = options.timers ?? REAL_TIMERS;
   const syncs = signal(false);
+  const notOffered = (): boolean => host.notOffered?.value === true;
   /** The switch as last turned over, until its run's answer (`null`: the answer's own). */
   const wanted = signal<boolean | null>(null);
   /** Answers still to come before the switch's run's: the run in progress when it was turned. */
@@ -244,7 +247,7 @@ export function createSeats(options: SeatsOptions): Seats {
     else wanted.value = null;
   });
   const syncRow = computed<SyncRow | null>(() =>
-    sync === null || !syncs.value ? null : { line: syncLine(sync.last.value, wanted.value), minutes: syncMinutes(sync.at.value, clock.value) },
+    sync === null || !syncs.value ? null : { line: syncLine(sync.last.value, wanted.value, notOffered()), minutes: syncMinutes(sync.at.value, clock.value) },
   );
   const turnSync = (on: boolean): void => {
     if (sync === null) return;

@@ -12,7 +12,7 @@ import { freshFactory } from './test-support';
 
 describe('reachOf', () => {
   it('a token came: answered, as is an answer about what was asked', () => {
-    for (const failure of [null, 'conflict', 'unknown', 'used', 'country', 'expired', 'blocked'] as const) expect(reachOf(failure, null), String(failure)).toBe('answered');
+    for (const failure of [null, 'conflict', 'unknown', 'used', 'country', 'expired', 'blocked', 'not-offered'] as const) expect(reachOf(failure, null), String(failure)).toBe('answered');
   });
 
   it('an answer that is no token (an error, too many requests, a refusal, a bad signature, a long text): our server is down, the internet works', () => {
@@ -36,7 +36,7 @@ describe('reachOf', () => {
   });
 
   it('never says there is no internet without another server asked', () => {
-    const all: (LicenceFailure | null)[] = [null, 'network', 'timeout', 'status', 'rate', 'refused', 'conflict', 'unknown', 'used', 'country', 'expired', 'blocked', 'too-large', 'bad-token', 'storage'];
+    const all: (LicenceFailure | null)[] = [null, 'network', 'timeout', 'status', 'rate', 'refused', 'conflict', 'unknown', 'used', 'country', 'expired', 'blocked', 'not-offered', 'too-large', 'bad-token', 'storage'];
     for (const failure of all) expect(reachOf(failure, null), String(failure)).not.toBe('no-internet');
   });
 });

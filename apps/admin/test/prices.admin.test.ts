@@ -62,7 +62,7 @@ let clock = START;
 const SITE = { origin: 'https://joudy.lablo.example', rpID: 'joudy.lablo.example' };
 const REASON = 'Prices for the launch';
 /** A new price's form: the website's One at US$12.99 for every country, from now, open. */
-const FORM = { product: 'one', channel: 'web', country: '*', currency: 'USD', amount: '12.99', usd: '', from: '', to: '', note: '' };
+const FORM = { product: 'one', channel: 'web', country: 'US', currency: 'USD', amount: '12.99', usd: '', from: '', to: '', note: '' };
 type Form = Partial<typeof FORM>;
 
 beforeAll(async () => {
@@ -171,10 +171,10 @@ describe('a new price (step 94e2)', () => {
     const target = { ...FORM, note: 'launch' };
     expect(await actions.priceChangePreviewAction({ target })).toStrictEqual({ ok: true, counts: { closed: 0, added: 1, tasks: 0 }, alone: [], notes: { firstWeb: 1, opensSale: 1 } });
     expect(await actions.priceChangeAction({ target, counts: { closed: 0, added: 1, tasks: 0 }, reason: REASON })).toStrictEqual({ ok: true, counts: { closed: 0, added: 1, tasks: 0 }, alone: [] });
-    expect(await book()).toStrictEqual(['* one web 12.99 USD 12.99 2026-12-13T09:00→open']);
-    const id = await idOf('*', 'one', 'web');
+    expect(await book()).toStrictEqual(['US one web 12.99 USD 12.99 2026-12-13T09:00→open']);
+    const id = await idOf('US', 'one', 'web');
     const audit = await auditRows();
-    expect(audit.map((row) => `${row.action} ${row.outcome} ${row.target}`)).toStrictEqual([`price.change start price ${id} one web * 12.99 USD (US$12.99)`, `price.change ok price ${id} one web * 12.99 USD (US$12.99)`]);
+    expect(audit.map((row) => `${row.action} ${row.outcome} ${row.target}`)).toStrictEqual([`price.change start price ${id} one web US 12.99 USD (US$12.99)`, `price.change ok price ${id} one web US 12.99 USD (US$12.99)`]);
     expect(audit[1]).toMatchObject({ reason: REASON, sessionHash: secretHash(cookie), before: { counts: { closed: 0, added: 1, tasks: 0 } }, after: { counts: { closed: 0, added: 1, tasks: 0 } } });
     // A second website price warns of neither: the book is in charge and a website price is live.
     expect(await actions.priceChangePreviewAction({ target: { ...FORM, product: 'home', amount: '24.99' } })).toStrictEqual({ ok: true, counts: { closed: 0, added: 1, tasks: 0 }, alone: [], notes: {} });
@@ -190,10 +190,10 @@ describe('a new price (step 94e2)', () => {
     // A week's test at 9.99 from the day after: 14.99 closes at its start and comes back at its end.
     expect(await priced({ amount: '9.99', from: cairoField(2 * DAY), to: cairoField(9 * DAY), note: 'test' })).toStrictEqual({ ok: true, counts: { closed: 1, added: 2, tasks: 0 }, alone: [] });
     expect(await book()).toStrictEqual([
-      '* one web 12.99 USD 12.99 2026-12-13T09:00→2026-12-14T09:00',
-      '* one web 14.99 USD 14.99 2026-12-14T09:00→2026-12-15T09:00',
-      '* one web 9.99 USD 9.99 2026-12-15T09:00→2026-12-22T09:00',
-      '* one web 14.99 USD 14.99 2026-12-22T09:00→open',
+      'US one web 12.99 USD 12.99 2026-12-13T09:00→2026-12-14T09:00',
+      'US one web 14.99 USD 14.99 2026-12-14T09:00→2026-12-15T09:00',
+      'US one web 9.99 USD 9.99 2026-12-15T09:00→2026-12-22T09:00',
+      'US one web 14.99 USD 14.99 2026-12-22T09:00→open',
     ]);
     // A period that would hold the scheduled ones: cancel them first.
     expect(await priced({ amount: '11.99', from: cairoField(HOUR), to: cairoField(3 * DAY) })).toStrictEqual({ ok: false, reason: 'overlap' });
@@ -212,13 +212,13 @@ describe('a new price (step 94e2)', () => {
     await owner.priceBook.updateMany({ data: { validTo: new Date(START + HOUR) } });
     mark = BigInt((await adminOwner.query<{ id: string }>('SELECT max("id")::text AS id FROM "AdminAudit"')).rows[0]?.id ?? '0');
     expect(await actions.priceChangeAction({ target, counts: { closed: 1, added: 1, tasks: 0 }, reason: REASON })).toStrictEqual({ ok: false, reason: 'changed' });
-    expect(await book()).toStrictEqual(['* one web 12.99 USD 12.99 2026-12-13T09:00→2026-12-13T10:00']);
+    expect(await book()).toStrictEqual(['US one web 12.99 USD 12.99 2026-12-13T09:00→2026-12-13T10:00']);
     expect((await auditRows()).map((row) => `${row.action} ${row.outcome}`)).toStrictEqual(['price.change start', 'price.change refused']);
     expect((await auditRows())[1]?.after).toStrictEqual({ changed: 'closed', expected: 1, found: 0 });
   });
 
   it('refuses a form out of shape', async () => {
-    for (const change of [{ product: 'pass' }, { channel: 'roku' }, { country: 'sa' }, { country: 'SAU' }, { currency: 'usd' }, { amount: '12.9' }, { amount: '0.00' }, { amount: '1234567.00' }, { usd: '13.99' }, { currency: 'SAR', amount: '49.00', usd: '' }, { from: '2026-12-14 11:00' }, { to: 'soon' }, { note: 'n'.repeat(201) }]) {
+    for (const change of [{ product: 'pass' }, { channel: 'roku' }, { country: 'sa' }, { country: '*' }, { country: 'SAU' }, { currency: 'usd' }, { amount: '12.9' }, { amount: '0.00' }, { amount: '1234567.00' }, { usd: '13.99' }, { currency: 'SAR', amount: '49.00', usd: '' }, { from: '2026-12-14 11:00' }, { to: 'soon' }, { note: 'n'.repeat(201) }]) {
       expect(await actions.priceChangePreviewAction({ target: { ...FORM, ...change } }), JSON.stringify(change)).toStrictEqual({ ok: false, reason: 'bad-input' });
     }
     expect(await actions.priceChangePreviewAction({ target: { ...FORM, usd: '12.99', note: 'n'.repeat(200) } })).toMatchObject({ ok: true });
@@ -246,16 +246,16 @@ describe('end or cancel a price (step 94e2)', () => {
   it('ends a live price now and cancels a scheduled one, warns when the sale ends, then says it has ended', async () => {
     await priced();
     await priced({ amount: '14.99', from: cairoField(DAY) });
-    const scheduled = await idOf('*', 'one', 'web', START + DAY);
+    const scheduled = await idOf('US', 'one', 'web', START + DAY);
     expect(await actions.priceEndPreviewAction({ target: { id: scheduled } })).toStrictEqual({ ok: true, counts: { prices: 1 }, alone: [], notes: {} });
     expect(await actions.priceEndAction({ target: { id: scheduled }, counts: { prices: 1 }, reason: REASON })).toStrictEqual({ ok: true, counts: { prices: 1 }, alone: [] });
-    const first = await idOf('*', 'one', 'web');
+    const first = await idOf('US', 'one', 'web');
     // A minute later (the step-up holds 5 minutes): the live price ends now.
     clock += 60_000;
     expect(await actions.priceEndPreviewAction({ target: { id: first } })).toStrictEqual({ ok: true, counts: { prices: 1 }, alone: [], notes: { endsSale: 1 } });
     expect(await actions.priceEndAction({ target: { id: first }, counts: { prices: 1 }, reason: REASON })).toStrictEqual({ ok: true, counts: { prices: 1 }, alone: [] });
-    expect(await book()).toStrictEqual(['* one web 12.99 USD 12.99 2026-12-13T09:00→2026-12-13T09:01', '* one web 14.99 USD 14.99 2026-12-14T09:00→2026-12-14T09:00']);
-    expect((await auditRows()).filter((row) => row.action === 'price.end').map((row) => `${row.outcome} ${row.target}`)).toStrictEqual([`start price ${scheduled} one web *`, `ok price ${scheduled} one web *`, `start price ${first} one web *`, `ok price ${first} one web *`]);
+    expect(await book()).toStrictEqual(['US one web 12.99 USD 12.99 2026-12-13T09:00→2026-12-13T09:01', 'US one web 14.99 USD 14.99 2026-12-14T09:00→2026-12-14T09:00']);
+    expect((await auditRows()).filter((row) => row.action === 'price.end').map((row) => `${row.outcome} ${row.target}`)).toStrictEqual([`start price ${scheduled} one web US`, `ok price ${scheduled} one web US`, `start price ${first} one web US`, `ok price ${first} one web US`]);
     for (const id of [first, scheduled]) expect(await actions.priceEndPreviewAction({ target: { id } })).toStrictEqual({ ok: false, reason: 'already' });
     expect(await actions.priceEndPreviewAction({ target: { id: 'n'.repeat(22) } })).toStrictEqual({ ok: false, reason: 'not-found' });
     expect(await actions.priceEndPreviewAction({ target: { id: 'not an id' } })).toStrictEqual({ ok: false, reason: 'bad-input' });
@@ -331,7 +331,7 @@ describe('a country’s rules (step 94e2)', () => {
 });
 
 describe('copy from LABLO_WEB_PRICES (step 94e2)', () => {
-  const VALUE = JSON.stringify({ '*': { currency: 'USD', one: '12.99', home: '24.99' }, SA: { currency: 'SAR', one: '49.00', home: '94.00', lock: true }, EG: { currency: 'EGP', one: '299.00', home: '499.00' } });
+  const VALUE = JSON.stringify({ US: { currency: 'USD', one: '12.99', home: '24.99' }, SA: { currency: 'SAR', one: '49.00', home: '94.00', lock: true }, EG: { currency: 'EGP', one: '299.00', home: '499.00' } });
 
   it('copies the env’s prices live from now with their dollars and its countries’ rules, once', async () => {
     const target = { value: VALUE, rates: 'SAR=0.2667, EGP=0.0201' };
@@ -339,12 +339,12 @@ describe('copy from LABLO_WEB_PRICES (step 94e2)', () => {
     expect(await actions.priceCopyPreviewAction({ target })).toStrictEqual({ ok: true, counts: { prices: 6, countries: 2 }, alone: [], notes: { firstWeb: 1, opensSale: 1 } });
     expect(await actions.priceCopyAction({ target, counts: { prices: 6, countries: 2 }, reason: REASON })).toStrictEqual({ ok: true, counts: { prices: 6, countries: 2 }, alone: [] });
     expect(await book()).toStrictEqual([
-      '* home web 24.99 USD 24.99 2026-12-13T09:00→open',
-      '* one web 12.99 USD 12.99 2026-12-13T09:00→open',
       'EG home web 499.00 EGP 10.03 2026-12-13T09:00→open',
       'EG one web 299.00 EGP 6.01 2026-12-13T09:00→open',
       'SA home web 94.00 SAR 25.07 2026-12-13T09:00→open',
       'SA one web 49.00 SAR 13.07 2026-12-13T09:00→open',
+      'US home web 24.99 USD 24.99 2026-12-13T09:00→open',
+      'US one web 12.99 USD 12.99 2026-12-13T09:00→open',
     ]);
     expect((await owner.priceCountry.findMany({ orderBy: { country: 'asc' } })).map((row) => `${row.country} ${row.lock} ${row.qrOnly}`)).toStrictEqual(['EG false true', 'SA true false']);
     expect(await actions.priceCopyPreviewAction({ target })).toStrictEqual({ ok: false, reason: 'already' });
@@ -354,7 +354,7 @@ describe('copy from LABLO_WEB_PRICES (step 94e2)', () => {
     for (const target of [{ value: '{', rates: '' }, { value: '{}', rates: '' }, { value: VALUE, rates: 'SAR:0.27' }, { value: VALUE, rates: 'SAR=0' }, { value: 12, rates: '' }]) {
       expect(await actions.priceCopyPreviewAction({ target }), JSON.stringify(target)).toStrictEqual({ ok: false, reason: 'bad-input' });
     }
-    expect(await actions.priceCopyPreviewAction({ target: { value: JSON.stringify({ '*': { currency: 'USD', one: '4.00' } }), rates: '' } })).toStrictEqual({ ok: false, reason: 'under-floor' });
+    expect(await actions.priceCopyPreviewAction({ target: { value: JSON.stringify({ US: { currency: 'USD', one: '4.00' } }), rates: '' } })).toStrictEqual({ ok: false, reason: 'under-floor' });
     expect(await book()).toStrictEqual([]);
   });
 });
@@ -391,7 +391,7 @@ describe('the store portals (step 94e3)', () => {
     expect(await priced({ channel: 'samsung' })).toStrictEqual({ ok: true, counts: { closed: 0, added: 1, tasks: 1 }, alone: [] });
     // A week's Samsung test: its own row and the return to 12.99 after it, each set in the portal.
     expect(await priced({ channel: 'samsung', amount: '9.99', from: cairoField(DAY), to: cairoField(8 * DAY) })).toStrictEqual({ ok: true, counts: { closed: 1, added: 2, tasks: 2 }, alone: [] });
-    expect(await tasks()).toStrictEqual(['lg SA one 60.00 SAR open', 'samsung * one 12.99 USD open', 'samsung * one 9.99 USD open', 'samsung * one 12.99 USD open']);
+    expect(await tasks()).toStrictEqual(['lg SA one 60.00 SAR open', 'samsung US one 12.99 USD open', 'samsung US one 9.99 USD open', 'samsung US one 12.99 USD open']);
     // A do whose tasks count isn't the preview's writes nothing, and the audit says why.
     const target = { ...FORM, channel: 'lg', product: 'home', amount: '24.99' };
     expect(await actions.priceChangePreviewAction({ target })).toMatchObject({ ok: true, counts: { closed: 0, added: 1, tasks: 1 } });
@@ -414,14 +414,14 @@ describe('the store portals (step 94e3)', () => {
     clock += 60_000;
     expect(await actions.priceEndAction({ target: { id: await idOf('EG', 'one', 'lg') }, counts: { prices: 1 }, reason: REASON })).toMatchObject({ ok: true });
     const sa = await taskOf('lg', 'SA');
-    const samsung = await taskOf('samsung', '*', START + DAY);
+    const samsung = await taskOf('samsung', 'US', START + DAY);
     const list = async (): Promise<{ open: string[]; done: string[] }> => {
       const found = await portalTasks(panel, clock);
       const line = (task: PortalTaskListed): string => `${task.channel} ${task.country} ${task.price.amount} ${task.price.usd} ${task.doneAt?.getTime() ?? 'open'} ${task.nextChange ?? '-'}`;
       return { open: found.open.map(line), done: found.done.map(line) };
     };
     // Oldest start first: SA's LG price is live now, Samsung's from tomorrow.
-    expect(await list()).toStrictEqual({ open: ['lg SA 60.00 16.00 open -', 'samsung * 12.99 12.99 open -'], done: [] });
+    expect(await list()).toStrictEqual({ open: ['lg SA 60.00 16.00 open -', 'samsung US 12.99 12.99 open -'], done: [] });
     expect(await actions.portalDonePreviewAction({ target: { id: sa } })).toStrictEqual({ ok: true, counts: { tasks: 1 }, alone: [] });
     expect(await ticked(sa)).toStrictEqual({ ok: true, counts: { tasks: 1 }, alone: [] });
     expect(await ticked(sa)).toStrictEqual({ ok: false, reason: 'already' });
@@ -437,7 +437,7 @@ describe('the store portals (step 94e3)', () => {
     await expect(panel.$transaction((tx) => portalDoneIn(tx, stale, clock, 1))).rejects.toThrow(CountChanged);
     expect((await owner.portalTask.findUniqueOrThrow({ where: { id: samsung } })).doneAt?.getTime()).toBe(START + HOUR);
     // Ticked, latest first; a Samsung tick says when its price may change again (three months, in Cairo days).
-    expect(await list()).toStrictEqual({ open: [], done: [`samsung * 12.99 12.99 ${START + HOUR} 20270313`, `lg SA 60.00 16.00 ${START + 60_000} -`] });
+    expect(await list()).toStrictEqual({ open: [], done: [`samsung US 12.99 12.99 ${START + HOUR} 20270313`, `lg SA 60.00 16.00 ${START + 60_000} -`] });
     expect(await actions.portalDonePreviewAction({ target: { id: 'n'.repeat(22) } })).toStrictEqual({ ok: false, reason: 'not-found' });
     for (const target of [{ id: 'not an id' }, { id: 12 }, {}]) expect(await actions.portalDonePreviewAction({ target }), JSON.stringify(target)).toStrictEqual({ ok: false, reason: 'bad-input' });
   });
@@ -484,7 +484,7 @@ describe('every price write (step 94e2)', () => {
   it('without a fresh step-up is refused with a refused audit row and nothing written; the previews still answer', async () => {
     await priced();
     await priced({ channel: 'lg' });
-    const id = await idOf('*', 'one', 'web');
+    const id = await idOf('US', 'one', 'web');
     const task = (await owner.portalTask.findFirstOrThrow({ select: { id: true } })).id;
     mark = BigInt((await adminOwner.query<{ id: string }>('SELECT max("id")::text AS id FROM "AdminAudit"')).rows[0]?.id ?? '0');
     const before = await book();
@@ -511,11 +511,11 @@ describe('every price write (step 94e2)', () => {
 
   it('the panel’s role can’t delete a price, edit one but its end, or write a portal task’s price (42501)', async () => {
     await priced();
-    const id = await idOf('*', 'one', 'web');
+    const id = await idOf('US', 'one', 'web');
     await expect(panel.priceBook.deleteMany({ where: { id } })).rejects.toThrow(/permission denied/);
     await expect(panel.priceBook.updateMany({ where: { id }, data: { amount: '1.00' } })).rejects.toThrow(/permission denied/);
     await expect(panel.priceFloor.deleteMany({})).rejects.toThrow(/permission denied/);
     await expect(panel.portalTask.deleteMany({})).rejects.toThrow(/permission denied/);
-    expect(await book()).toStrictEqual(['* one web 12.99 USD 12.99 2026-12-13T09:00→open']);
+    expect(await book()).toStrictEqual(['US one web 12.99 USD 12.99 2026-12-13T09:00→open']);
   });
 });

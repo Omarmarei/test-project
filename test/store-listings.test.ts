@@ -43,10 +43,10 @@ const NBSP = String.fromCharCode(0xa0);
 
 /** Each listing's headings, its paid and sync paragraphs' bold titles, and its words after the numbers. */
 const LISTINGS = [
-  { file: 'listing-en.md', short: '## Short description', long: '## Long description', title: '**Six weeks to try it all.**', sync: '**Your TVs in sync.**', weeks: 'weeks', tvs: 'of your TVs', days: 'days' },
-  { file: 'listing-ar.md', short: '## وصف قصير', long: '## الوصف الكامل', title: '**ستة أسابيع لتجربة كل شيء.**', sync: '**أجهزتك متزامنة.**', weeks: 'أسابيع', tvs: 'من أجهزة التلفاز', days: 'يوماً' },
-  { file: 'listing-fr.md', short: '## Short description', long: '## Long description', title: '**Six semaines pour tout essayer.**', sync: '**Vos télés synchronisées.**', weeks: 'semaines', tvs: 'de vos télés', days: 'jours' },
-  { file: 'listing-es.md', short: '## Short description', long: '## Long description', title: '**Seis semanas para probarlo todo.**', sync: '**Sus televisores sincronizados.**', weeks: 'semanas', tvs: 'de sus televisores', days: 'días' },
+  { file: 'listing-en.md', short: '## Short description', long: '## Long description', title: '**Six weeks to try it all.**', sync: '**Your TVs in sync.**', weeks: 'weeks', tvs: 'of your TVs', refund: 'Refunds depend on your country: see the terms.' },
+  { file: 'listing-ar.md', short: '## وصف قصير', long: '## الوصف الكامل', title: '**ستة أسابيع لتجربة كل شيء.**', sync: '**أجهزتك متزامنة.**', weeks: 'أسابيع', tvs: 'من أجهزة التلفاز', refund: 'يعتمد استرداد المبلغ على بلدك: راجع الشروط.' },
+  { file: 'listing-fr.md', short: '## Short description', long: '## Long description', title: '**Six semaines pour tout essayer.**', sync: '**Vos télés synchronisées.**', weeks: 'semaines', tvs: 'de vos télés', refund: 'Le remboursement dépend de votre pays : voir les conditions.' },
+  { file: 'listing-es.md', short: '## Short description', long: '## Long description', title: '**Seis semanas para probarlo todo.**', sync: '**Sus televisores sincronizados.**', weeks: 'semanas', tvs: 'de sus televisores', refund: 'El reembolso depende de su país: vea los términos.' },
 ] as const;
 
 /** The short description's length, as each listing's heading gives it. */
@@ -183,7 +183,7 @@ describe('the store listings (step 85b)', () => {
         const paragraph = lines[0]!;
         expect(paragraph).toMatch(numberThen(LICENCE_TERMS.trialDays / 7, listing.weeks));
         expect(paragraph).toMatch(numberThen(LICENCE_TERMS.tvs, listing.tvs));
-        expect(paragraph).toMatch(numberThen(LICENCE_TERMS.refundDays, listing.days));
+        expect(paragraph).toContain(listing.refund);
       });
 
       it('tells the trial up front: the first paragraph ends with its weeks, said nowhere before (step 96z, K1)', () => {

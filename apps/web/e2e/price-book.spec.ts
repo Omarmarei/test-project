@@ -45,8 +45,8 @@ test('the price book in charge (step 94e1): scheduled rows alone switch the sale
   await book('DELETE FROM "PriceBook"');
   const from = Date.now() + LIVE_IN_MS;
   const rows = [
-    ['*', 'one', 'USD', '9.49', '9.49'],
-    ['*', 'home', 'USD', '18.49', '18.49'],
+    ['US', 'one', 'USD', '9.49', '9.49'],
+    ['US', 'home', 'USD', '18.49', '18.49'],
     ['SA', 'one', 'SAR', '35.00', '9.33'],
     ['SA', 'home', 'SAR', '69.00', '18.40'],
   ] as const;
@@ -98,7 +98,7 @@ test('the price book in charge (step 94e1): scheduled rows alone switch the sale
   expect([widget.get('ag_external_id'), widget.get('amount'), widget.get('currencyCode')]).toStrictEqual(['LABLO_HOME', '65.00', 'SAR']);
 
   // The home page's "with prices" state.
-  await page.context().setExtraHTTPHeaders({});
+  await page.context().setExtraHTTPHeaders({ 'x-vercel-ip-country': 'US' });
   await page.goto('/?lang=en');
   await expect(page.getByTestId('home-licence')).toHaveCount(1);
   await expect(page.getByTestId('home-buy')).toHaveAttribute('href', '/buy?lang=en');

@@ -21,7 +21,6 @@ import { LANGS } from '../phone/lang';
 export const HOME_PARAMS = {
   weeks: LICENCE_TERMS.trialDays / 7,
   tvs: LICENCE_TERMS.tvs,
-  days: LICENCE_TERMS.refundDays,
   langs: LANGS.length,
 } as const;
 

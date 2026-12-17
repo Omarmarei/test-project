@@ -273,7 +273,7 @@ test('a website order: its code is unknown until Paymentwall’s pingback pays i
     expect(verifyLicenceToken(token, [DEV_PUBLIC_KEY])).toBe(true);
     return licenceTokenDocSchema.parse(JSON.parse(token.doc));
   };
-  const redeem = async (keys = tv): Promise<number> => (await request.post('/v1/licence/redeem', { headers: from, data: { tvId: keys.tvId, secret: keys.secret, platform: 'webos', appVersion: '1.1.0', code: order.code } })).status();
+  const redeem = async (keys = tv): Promise<number> => (await request.post('/v1/licence/redeem', { headers: { ...from, 'x-vercel-ip-country': 'SA' }, data: { tvId: keys.tvId, secret: keys.secret, platform: 'webos', appVersion: '1.1.0', code: order.code } })).status();
   // Unpaid: the code is no voucher yet.
   expect(await redeem()).toBe(404);
 

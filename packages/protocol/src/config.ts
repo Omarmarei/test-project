@@ -132,6 +132,17 @@ export const licencePolicy = z.object({
 });
 export type LicencePolicy = z.infer<typeof licencePolicy>;
 
+/** The countries `offer` lists at most (ISO 3166-1 has 249). */
+export const OFFER_COUNTRIES_MAX = 250;
+
+/**
+ * Where Lablo is offered (`offeredIn`, ./rules.ts): the website and the stores sell only there, a
+ * new TV whose store says another country stops at setup, and one set up before sends no reports,
+ * backup or sync. Optional: without it every country is open (the development config). `pnpm
+ * sign-config` refuses a production config without one.
+ */
+export const offer = z.object({ countries: z.array(country).check(z.minLength(1), z.maxLength(OFFER_COUNTRIES_MAX)) });
+
 export const configDocSchema = z
   .object({
     v: z.literal(1),
@@ -149,6 +160,7 @@ export const configDocSchema = z
     testStream: z.optional(testStream),
     speedTest: z.optional(speedTest),
     licence: z.optional(licencePolicy),
+    offer: z.optional(offer),
   })
   .check(
     z.refine((doc) => doc.expiresAt > doc.issuedAt, { message: 'expiresAt must be after issuedAt', path: ['expiresAt'] }),

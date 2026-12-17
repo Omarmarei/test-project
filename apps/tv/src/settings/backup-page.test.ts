@@ -778,6 +778,16 @@ describe('the backup page’s words', () => {
     expect(loginsLine(ar.t, true, null)).toBe('في النسخة الاحتياطية وفيما تتشاركه أجهزة التلفاز لديك، مشفّرة.');
   });
 
+  it('where Lablo isn’t offered: both rows say why nothing is sent while it is on; off reads as ever', () => {
+    const why = "Lablo isn't offered in this TV's country yet, so nothing is sent.";
+    for (const last of [null, { state: 'none' }, { state: 'failed', failure: 'network' }] as const) expect(switchLine(en, status(), last, null, true)).toBe(why);
+    expect(switchLine(en, status({ on: false }), null, null, true)).toBe('No backup is sent while it is off.');
+    expect(switchLine(en, status({ on: false, deleting: true }), null, null, true)).toBe('The copy on the server is deleted as soon as Lablo can reach it.');
+    expect(switchLine(en, status(), null, 'off', true)).toBe('Turning off…');
+    expect([loginsLine(en.t, true, null, true), loginsLine(en.t, false, null, true)]).toEqual([why, why]);
+    expect(loginsLine(en.t, true, 'logins', true)).toBe('Sending the backup…');
+  });
+
   it('says what an action that didn’t work means', () => {
     const notices: BackupNotice[] = ['off-failed', 'on-failed', 'logins-failed', 'replace-failed', 'restore-failed', 'restore-newer', 'restore-other'];
     expect(notices.map((n) => noticeText(en.t, n))).toEqual([

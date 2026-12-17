@@ -1,4 +1,5 @@
 import type { RuleMatch } from '@lablo/protocol';
+import { offeredIn } from '@lablo/protocol';
 import type { LiveConfig, ReleaseHistory, TvGroup } from '@lablo/web/admin';
 import { bundledConfig, tvsBelow, tvsMatching } from '@lablo/web/admin';
 import type { ReactNode } from 'react';
@@ -25,6 +26,11 @@ function matchText(match: RuleMatch): string {
   return words.matchText(match.platform, match.versions?.min, match.versions?.max, countries);
 }
 
+/** Where a config says Lablo is offered. */
+function offerText(doc: Doc): string {
+  return doc.offer === undefined ? words.offerEverywhere : words.offerList(doc.offer.countries);
+}
+
 /** The facts of a config, the live one's or the draft's, as rows of a two-column table. */
 function factRows(doc: Doc): ReactNode[][] {
   const facts = words.facts;
@@ -37,6 +43,7 @@ function factRows(doc: Doc): ReactNode[][] {
     [facts.trial, licence === undefined ? words.noLicence : words.days(licence.trialDays)],
     [facts.grace, licence === undefined ? '—' : words.days(licence.graceDays)],
     [facts.lock, licence === undefined ? '—' : String(licence.rules.length)],
+    [facts.offer, offerText(doc)],
     [facts.web, licence === undefined ? '—' : String(licence.web?.length ?? 0)],
   ];
 }
@@ -125,6 +132,13 @@ function DraftSections({ id, revision, draft, groups, minDefaults }: { readonly 
         )}
       </section>
 
+      <section data-testid="control-offer">
+        <h3>{words.offerHeading}</h3>
+        <p>{words.offerHelp}</p>
+        <p data-testid="control-offer-list">{offerText(draft)}</p>
+        <ControlForm id={id} revision={revision} kind="offer" defaults={draft.offer === undefined ? undefined : { offerCountries: draft.offer.countries.join(' ') }} />
+      </section>
+
       <section data-testid="control-tuning">
         <h3>{words.tuningHeading}</h3>
         <DeskTable testId="control-tunables" columns={words.tuningColumns} rows={TUNABLE_NAMES.map((name) => [name, tunables[name] === undefined ? words.appDefault : String(tunables[name])])} />
@@ -186,7 +200,7 @@ export default async function ControlPage({ searchParams }: { readonly searchPar
   // The release tracker's "Set as minimum" (step 94h2) fills the forced-update form in.
   const minDefaults = minVersionDefaults(await searchParams);
   const view = await controlView(panelDeps().db, panelMainDb(), panelOnVercel(), now);
-  const { live, draft, history, groups } = view;
+  const { live, draft, history, groups, countries } = view;
   const facts = words.facts;
   const expiry = expiryWarning(live.doc.expiresAt, now);
   return (
@@ -211,6 +225,14 @@ export default async function ControlPage({ searchParams }: { readonly searchPar
         columns={words.liveColumns}
         rows={[[facts.source, words.source(live.releaseId)], [facts.issued, when(new Date(live.doc.issuedAt))], [facts.expires, when(new Date(live.doc.expiresAt))], ...factRows(live.doc)]}
       />
+
+      <h2>{words.countriesHeading}</h2>
+      <p>{words.countriesHelp}</p>
+      {countries.length === 0 ? (
+        <p>{words.none}</p>
+      ) : (
+        <DeskTable testId="control-countries" columns={words.countriesColumns} rows={countries.map(({ country, tvs }) => [country ?? words.countryUnknown, String(tvs), offeredIn(live.doc.offer, country) ? '' : words.notOffered])} />
+      )}
 
       <h2>{words.draftHeading}</h2>
       {draft === null ? (

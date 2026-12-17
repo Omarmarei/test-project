@@ -85,6 +85,8 @@ export { MAX_SEARCHES, searchesOf, withSearch } from './searches';
 // and config-constants.ts import no schema, so main gets none of the config worker's code.
 export type { ConfigPlatform, ConfigPolicy, PolicyMessage, PolicyRule } from './config-policy';
 export { KILL_STRENGTH, neverOnlinePolicy, noPolicy, policyStops } from './config-policy';
+// Where the config says Lablo is offered: main asks it of the TV's store country.
+export { offeredIn } from '@lablo/protocol/rules';
 export { CONFIG_REFRESH_MS, CONFIG_RETRY_MS, MAX_NOTICES, isRuleId } from './config-constants';
 export type { ConfigEvents, ConfigFailure, ConfigResult, ConfigRunRequest, ConfigStatus } from './config-service';
 

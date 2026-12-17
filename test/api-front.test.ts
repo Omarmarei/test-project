@@ -157,7 +157,7 @@ describe('startApiFront', () => {
     expect(made.forwarded).toEqual([{ method: 'POST', path: '/v1/pair?x=1&y=2', status: 201 }]);
   });
 
-  it('says the test’s country to the API once it sets one, and stops when it sets null (step 90e)', async () => {
+  it('says the US to the API until the test sets a country, and none when it sets null (step 90e)', async () => {
     const up = await upstream((_request, response) => json(response, 200, {}));
     const made = await front(up.origin);
     await call(made.origin, '/v1/licence/check');
@@ -167,7 +167,7 @@ describe('startApiFront', () => {
     await call(made.origin, '/v1/licence/redeem', { method: 'POST', body: '{}' });
     made.setCountry(null);
     await call(made.origin, '/v1/licence/check');
-    expect(up.seen.map((seen) => seen.headers['x-vercel-ip-country'] ?? null)).toEqual([null, 'SA', 'EG', null]);
+    expect(up.seen.map((seen) => seen.headers['x-vercel-ip-country'] ?? null)).toEqual(['US', 'SA', 'EG', null]);
   });
 
   it('passes a preflight and its answer through, and every status as it is', async () => {

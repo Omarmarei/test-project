@@ -10,6 +10,9 @@ import { LICENCE_LOCK_SCREEN } from '../licence-lock';
  * and a TV with no answer sends and reads nothing. "Share" and "Not now" are this TV's answer (the
  * sync worker keeps it, as Your TVs' "Keep this TV in sync" does); Back is "Not now".
  *
+ * Where Lablo isn't offered (`off`) nothing would be shared after a yes, so it isn't asked: Your
+ * TVs' "Keep this TV in sync" says why.
+ *
  * It shows over the Licence page or the lock card only. A join that ends while the user is
  * somewhere else asks at the page's next opening: no question comes up over a film.
  */
@@ -23,6 +26,8 @@ export interface ShareOptions {
   readonly page: string;
   /** Keeps this TV's answer, and syncs at once after a yes. */
   readonly answer: (yes: boolean) => void;
+  /** The sync sends nothing here, so there is nothing to ask. */
+  readonly off?: () => boolean;
 }
 
 export interface Share {
@@ -60,8 +65,8 @@ export function createShare(options: ShareOptions): Share {
 
   return {
     ask(then) {
-      waiting = true;
-      if (!show(then)) then?.();
+      waiting = options.off?.() !== true;
+      if (!waiting || !show(then)) then?.();
     },
     resume() {
       if (waiting) show();

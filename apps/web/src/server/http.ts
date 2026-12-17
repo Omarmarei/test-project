@@ -14,6 +14,8 @@ export type ApiError =
   | 'not_found'
   | 'conflict'
   | 'other_country'
+  /** Lablo isn't offered in the buyer's or the TV's country (the config's `offer`): a 403. */
+  | 'not_offered'
   /** The admin panel blocked the TV or froze the household (RELAY step 94c3a): a 403 with no more detail. */
   | 'blocked'
   /** A page of another site asked a route of our own pages (step 98d1): a 403. */

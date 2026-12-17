@@ -26,13 +26,14 @@ function rowClass(base: string, item: ItemBinding): string {
 /**
  * The line under the switch: what is running, else the session's last run when it didn't send
  * (a failure, too large), else when the copy on the server was last written; off, whether its
- * copy is still to delete.
+ * copy is still to delete. `notOffered`: why nothing goes out while it is on.
  */
-export function switchLine(i18n: AppI18n, info: BackupStatus, last: BackupUploadResult | null, busy: BackupBusy | null): string {
+export function switchLine(i18n: AppI18n, info: BackupStatus, last: BackupUploadResult | null, busy: BackupBusy | null, notOffered = false): string {
   const { t } = i18n;
   if (busy === 'off') return t('backup.turningOff');
   if (busy === 'on') return t('backup.turningOn');
   if (!info.on) return info.deleting ? t('backup.offDeleting') : t('backup.offNothing');
+  if (notOffered) return t('settings.notOffered');
   if (last !== null && last.state === 'failed') return t('backup.sendFailed');
   if (last !== null && last.state === 'too-large') return t('backup.tooLarge');
   if (info.sentAt === null) return t('backup.notSent');
@@ -40,9 +41,10 @@ export function switchLine(i18n: AppI18n, info: BackupStatus, last: BackupUpload
   return t('backup.sentAt', { day: i18n.date(at, 'day'), time: i18n.time(at) });
 }
 
-/** The line under the logins' row (step 32d4b): what runs, else where the logins and links are. */
-export function loginsLine(t: Translate, included: boolean, busy: BackupBusy | null): string {
+/** The line under the logins' row (step 32d4b): what runs, why a change doesn't reach the copy (`notOffered`), else where the logins and links are. */
+export function loginsLine(t: Translate, included: boolean, busy: BackupBusy | null, notOffered = false): string {
   if (busy === 'logins') return t('backup.loginsSending');
+  if (notOffered) return t('settings.notOffered');
   return included ? t('backup.loginsIn') : t('backup.loginsOut');
 }
 
@@ -133,7 +135,7 @@ export function BackupView({
               {steppedValue(info.on ? t('backup.on') : t('backup.off'), 'backup-value', busy === null ? switchEnds(info.on) : null, backupItem)}
             </div>
             <span class="settings__hint" data-testid="backup-line">
-              {switchLine(i18n, info, page.last.value, busy)}
+              {switchLine(i18n, info, page.last.value, busy, page.notOffered.value)}
             </span>
           </div>
           {logins !== null && switchRows(info, logins) > SWITCH_LOGINS && (
@@ -151,7 +153,7 @@ export function BackupView({
                 {steppedValue(logins ? t('backup.on') : t('backup.off'), 'backup-logins-value', busy === null ? switchEnds(logins) : null, loginsItem)}
               </div>
               <span class="settings__hint" data-testid="backup-logins-line">
-                {loginsLine(t, logins, busy)}
+                {loginsLine(t, logins, busy, page.notOffered.value)}
               </span>
             </div>
           )}

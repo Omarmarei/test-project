@@ -358,6 +358,21 @@ describe('what a check records (step 94c2)', () => {
     expect(await countries(tv)).toStrictEqual([seen('AE', T0, T0 + 12 * HOUR, 2)]);
   });
 
+  it('refuses a new TV whose store says a country where Lablo isn’t offered (403), making no row; one known before goes on', async () => {
+    const only = deps({ offer: { countries: ['US', 'EG'] } });
+    const stranger = newTv();
+    // (The store's country decides, not the request's.)
+    const refused = await answer(checkLicence(only, request(stranger, { storeCountry: 'SA', country: 'US' })));
+    expect([refused.status, refused.body, refused.cors]).toStrictEqual([403, { error: 'not_offered' }, '*']);
+    expect(await client.trial.count({ where: { tvIdHash: stranger.tvIdHash } })).toBe(0);
+    // A listed store country, or a TV whose store doesn't say, is taken wherever it asks from.
+    for (const storeCountry of ['EG', undefined]) expect((await answer(checkLicence(only, request(newTv(), { country: 'SA', ...(storeCountry === undefined ? {} : { storeCountry }) })))).status, String(storeCountry)).toBe(200);
+    // Known before the list: its checks go on.
+    const known = newTv();
+    expect((await answer(checkLicence(deps(), request(known, { storeCountry: 'SA' })))).status).toBe(200);
+    expect((await answer(checkLicence(only, request(known, { storeCountry: 'SA' })))).status).toBe(200);
+  });
+
   it('adds a row for another country and keeps the first; the TV’s country is the latest', async () => {
     const tv = newTv();
     const other = newTv();

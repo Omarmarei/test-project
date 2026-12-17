@@ -75,7 +75,7 @@ const flush = async (): Promise<void> => {
 
 const SENT = (sent: number, queued = 0): TelemetrySendResult => ({ state: 'sent', sent, queued });
 
-function setup(call: () => TelemetryCall = () => CALL) {
+function setup(call: () => TelemetryCall = () => CALL, closed?: () => boolean) {
   const engine = new FakeEngine();
   const clock = manualTimers(T0);
   let listener: ((event: LifecycleEvent) => void) | null = null;
@@ -85,6 +85,7 @@ function setup(call: () => TelemetryCall = () => CALL) {
   const telemetry = createTelemetry({
     engine,
     request: call,
+    closed,
     lifecycle: (l) => {
       subscriptions += 1;
       listener = l;
@@ -425,6 +426,31 @@ describe('the telemetry schedule', () => {
     v.telemetry.record(stall(1));
     v.lifecycle('hidden');
     expect(v.engine.runs).toHaveLength(0);
+  });
+
+  it('where nothing may go out (`closed`): a send asks no worker and drops its events; off still clears the queue', async () => {
+    let closed = true;
+    const t = setup(undefined, () => closed);
+    t.telemetry.load(true);
+    t.telemetry.start();
+    t.telemetry.record(stall(1));
+    t.clock.advance(TELEMETRY_FIRST_MS);
+    await flush();
+    t.telemetry.record(stall(2));
+    t.lifecycle('hidden');
+    await flush();
+    expect([t.engine.runs.length, t.clock.due(), t.warnings]).toEqual([0, [], []]);
+    // Open again: what was dropped stays dropped.
+    closed = false;
+    t.lifecycle('visible');
+    t.telemetry.record(stall(3));
+    t.clock.advance(TELEMETRY_GAP_MS);
+    expect(t.engine.last.request.events).toEqual([stall(3)]);
+    t.engine.last.resolve({ state: 'sent', sent: 1, queued: 0 });
+    await flush();
+    closed = true;
+    void t.telemetry.setOn(false);
+    expect([t.engine.runs.length, t.engine.last.request.events]).toEqual([2, []]);
   });
 
   it('a kids profile in use: nothing is recorded, held or sent, whatever came before it was known', async () => {

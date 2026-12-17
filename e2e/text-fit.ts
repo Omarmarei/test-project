@@ -227,3 +227,23 @@ export function misfits(page: Page, root = 'body'): Promise<Misfit[]> {
     { rootSelector: root, tolerance: TOLERANCE },
   );
 }
+
+/** `misfits` with the line `testId` saying each of `texts` in turn (another language's words, a longer variant), then its own again. */
+export async function misfitsSaying(page: Page, testId: string, texts: readonly string[]): Promise<Misfit[]> {
+  const found: Misfit[] = [];
+  // (The text node's own data, so the app's next draw still finds its node.)
+  const say = (text: string): Promise<string> =>
+    page.getByTestId(testId).evaluate((node, next) => {
+      const own = node.firstChild as Text;
+      const was = own.data;
+      own.data = next;
+      return was;
+    }, text);
+  const was = await say(texts[0]!);
+  for (const text of texts) {
+    await say(text);
+    found.push(...(await misfits(page)));
+  }
+  await say(was);
+  return found;
+}

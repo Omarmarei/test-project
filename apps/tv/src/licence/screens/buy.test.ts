@@ -11,6 +11,7 @@ import { FR } from '../../i18n/fr';
 import { LOADED } from '../../i18n/loaded';
 import type { LicenceAsk, LicenceView } from '../licence-schedule';
 import { BuyScreenView } from './BuyScreens';
+import type { BuyNotice } from './buy';
 import { CONFIRM_CHECKS, CONFIRM_EVERY_MS, HOME_FOCUS_TVS, LICENCE_BUY_SCREEN, OFFER_ORDER, buyActions, buyable, focusedOffer, homeFirst, paidArrived, paidFor, shelfFor, upgradeOffered } from './buy';
 import type { HouseholdHost } from './household';
 import { LICENCE_CODE_SCREEN } from './household';
@@ -106,7 +107,7 @@ const BASE = 'https://api.lablo.test';
  * `web` (step 78w4b2a): the licence's `web` switch with that value, and a host with the API's base
  * and the app's language (`base: false`: none).
  */
-function setup(options: { initial?: LicenceView | null; store?: Store | null; id?: boolean; shelf?: StoreShelf | null; restoring?: boolean; web?: boolean; base?: boolean | string; start?: boolean } = {}) {
+function setup(options: { initial?: LicenceView | null; store?: Store | null; id?: boolean; shelf?: StoreShelf | null; restoring?: boolean; web?: boolean; base?: boolean | string; start?: boolean; country?: string | null } = {}) {
   const nav = createNavigator({
     root: { id: 'live', zones: [{ kind: 'list', id: 'channels', axis: 'vertical', count: 3 }] },
     rootBack: 'exit-dialog',
@@ -129,6 +130,7 @@ function setup(options: { initial?: LicenceView | null; store?: Store | null; id
     // (Step 76a2: `restoring` holds its answers for the test; otherwise none.)
     restore: (customId: string) => (options.restoring === true ? pending(restores, [customId]) : Promise.resolve(kept())),
   };
+  const country = signal<string | null>(options.country ?? null);
   const host: HouseholdHost = {
     code: () => Promise.resolve(CODE),
     info: () => Promise.resolve({ platform: 'tizen', model: 'UA32T5300AUXEG' }),
@@ -137,6 +139,7 @@ function setup(options: { initial?: LicenceView | null; store?: Store | null; id
     seats: () => Promise.resolve({ ok: true, seats: [] }),
     remove: () => Promise.resolve({ ok: true, seats: [] }),
     ...(options.id === false ? {} : { id: () => pending(ids, []) }),
+    ...(options.country === undefined ? {} : { country }),
     ...(options.web === undefined || options.base === false ? {} : { base: typeof options.base === 'string' ? options.base : BASE, lang: () => lang.value }),
     // The payment start (step 90b1), held for the test; its product, when named (step 90c2), in its args.
     ...(options.start === true ? { paymentStart: (product?: StoreProduct) => pending(starts, product === undefined ? [] : [product]) } : {}),
@@ -180,7 +183,7 @@ function setup(options: { initial?: LicenceView | null; store?: Store | null; id
     asks.at(-1)!.resolve(create);
     await settle();
   };
-  return { nav, shown, asks, shelves, buys, ids, restores, starts, page, store, web, lang, openBuy, buyOffer };
+  return { nav, shown, asks, shelves, buys, ids, restores, starts, page, store, web, lang, country, openBuy, buyOffer };
 }
 
 describe('the Buy screen: ids, buttons, who offers it', () => {
@@ -836,7 +839,7 @@ describe('the Buy screen as drawn', () => {
   it('says the promise (paid once, no subscription, the refund), then each offer as the shelf lists it with the store’s price text, how to pay, then its buttons', () => {
     const tree = draw();
     expect(textOf(byTestId(tree, 'licence-buy-title'))).toBe('Buy a licence');
-    expect(textOf(byTestId(tree, 'licence-buy-promise'))).toBe('Pay once, no subscription. Refund within 14 days. The TV needs the internet at least once every 60 days.');
+    expect(textOf(byTestId(tree, 'licence-buy-promise'))).toBe('Pay once, no subscription. The TV needs the internet at least once every 60 days.');
     expect(textOf(byTestId(tree, 'licence-buy-how'))).toBe('Choose one to pay on this TV.');
     expect(byTestId(tree, 'licence-buy-elsewhere')).toHaveLength(0);
     const offers = byTestId(tree, 'licence-buy-offer-0').concat(byTestId(tree, 'licence-buy-offer-1'));
@@ -906,6 +909,22 @@ describe('the Buy screen as drawn', () => {
     ]);
     expect(textOf(byTestId(draw({ notice: 'failed' }), 'licence-buy-notice'))).toBe("The purchase didn't go through. Try again later.");
     expect(byTestId(draw(), 'licence-buy-notice')).toHaveLength(0);
+  });
+
+  it('a payment start with no yes: "You haven\'t paid anything" first, then why, in each language its own', () => {
+    const say = (notice: BuyNotice, i18n = en): string => textOf(byTestId(draw({ notice }, i18n), 'licence-buy-notice'));
+    expect(say('no-answer')).toBe("You haven't paid anything. Lablo's server didn't answer: try again in a few minutes.");
+    expect(say('not-offered')).toBe("You haven't paid anything. Lablo isn't offered in your country yet.");
+    expect([say('no-answer', ar), say('not-offered', ar)]).toEqual([AR['licence.buyNoAnswer'], AR['licence.buyNotOffered']]);
+    expect(buttonsOf(draw({ notice: 'not-offered' })).map(([id]) => id)).toEqual(['licence-buy-voucher', 'licence-buy-close']);
+  });
+
+  it('the refund’s line is the country’s it is given, with the prices still loading too', () => {
+    const line = (country: string | null | undefined, shelf: StoreShelf | null = SHOWN): string => textOf(byTestId(draw({ country, shelf }), 'licence-buy-refund'));
+    expect(line('EG')).toBe(en.t('licence.refundEgypt'));
+    expect(line('EG', null)).toBe(en.t('licence.refundEgypt'));
+    expect(line('US')).toBe(en.t('licence.refundNone'));
+    expect([line(null), line(undefined)]).toEqual([en.t('licence.refundUnknown'), en.t('licence.refundUnknown')]);
   });
 
   it('a create refused (step 96k1, T10): "You haven\'t paid anything" first, one cause, and for a full code "See the TVs" before the voucher', () => {
@@ -1078,6 +1097,23 @@ describe('the Buy screen: a store that tells the server itself (step 75a2)', () 
     expect(t.asks).toHaveLength(1);
   });
 
+  it('the buyer’s country: the shelf’s, else the TV’s own store’s as it becomes known (an LG’s shelf names none)', async () => {
+    const pw = pingbackStore();
+    const t = setup({ store: pw.store, country: null });
+    expect(t.page.buy!.country.value).toBeNull();
+    t.country.value = 'EG';
+    await t.openBuy('pending');
+    expect(t.page.buy!.country.value).toBe('EG');
+    pw.shelves[0]!.resolve(PW_SHELF);
+    await settle();
+    expect(t.page.buy!.country.value).toBe('EG');
+    const samsung = setup({ country: 'EG' });
+    await samsung.openBuy();
+    expect(samsung.page.buy!.country.value).toBe('AE');
+    // A host that doesn't say: not known.
+    expect(setup({ store: pw.store }).page.buy!.country.value).toBeNull();
+  });
+
   it('tells the server this TV is about to pay (step 90b1) after the id and before its screens open', async () => {
     const pw = pingbackStore();
     const t = setup({ store: pw.store, start: true });
@@ -1097,8 +1133,20 @@ describe('the Buy screen: a store that tells the server itself (step 75a2)', () 
     expect(t.starts).toHaveLength(1);
   });
 
-  it('opens its screens all the same when the start fails or throws', async () => {
-    for (const ending of ['failed', 'thrown'] as const) {
+  it('opens nothing unless the server said yes to the start: the line says why, nothing is paid, the focus back on the offer', async () => {
+    const cases: Array<[Exclude<LicencePaymentStartResult, { ok: true }>['failure'] | 'thrown', BuyNotice]> = [
+      ['network', 'no-answer'],
+      ['timeout', 'no-answer'],
+      ['rate', 'no-answer'],
+      ['status', 'no-answer'],
+      ['not-offered', 'not-offered'],
+      ['conflict', 'failed'],
+      ['unknown', 'failed'],
+      ['refused', 'failed'],
+      ['blocked', 'failed'],
+      ['thrown', 'failed'],
+    ];
+    for (const [ending, notice] of cases) {
       const pw = pingbackStore();
       const t = setup({ store: pw.store, start: true });
       await t.openBuy('pending');
@@ -1107,11 +1155,19 @@ describe('the Buy screen: a store that tells the server itself (step 75a2)', () 
       await t.buyOffer(1);
       t.ids[0]!.resolve(HOUSEHOLD_ID);
       await settle();
-      if (ending === 'failed') t.starts[0]!.resolve({ ok: false, failure: 'conflict' });
-      else t.starts[0]!.reject(new Error('worker gone'));
+      if (ending === 'thrown') t.starts[0]!.reject(new Error('worker gone'));
+      else t.starts[0]!.resolve({ ok: false, failure: ending });
+      await settle();
+      expect(pw.buys, ending).toHaveLength(0);
+      expect([t.page.buy!.phase.value, t.page.buy!.notice.value, focusOf(t.nav)], ending).toEqual(['ready', notice, 'licence-buy/offers/1']);
+      // OK again tries again, its line gone.
+      await t.buyOffer(1);
+      expect(t.page.buy!.notice.value, ending).toBeNull();
+      t.ids.at(-1)!.resolve(HOUSEHOLD_ID);
+      await settle();
+      t.starts[1]!.resolve({ ok: true });
       await settle();
       expect(pw.buys.map((b) => b.args), ending).toEqual([['one', HOUSEHOLD_ID]]);
-      expect(t.page.buy!.phase.value, ending).toBe('paying');
     }
   });
 
@@ -1421,8 +1477,8 @@ describe('the Buy screen: "Buy on your phone" (step 78w4b2a)', () => {
     expect(t.asks.map((a) => a.ask)).toEqual([{ label: 'Samsung UA32T5300AUXEG' }, undefined]);
   });
 
-  it('tells the server this TV is about to pay (step 90b1) after the id and before the QR shows; a failed or thrown start shows it all the same, its link unchanged', async () => {
-    for (const ending of ['ok', 'failed', 'thrown'] as const) {
+  it('tells the server this TV is about to pay (step 90b1) after the id and before the QR shows; a start without its yes shows no QR, and the line says why', async () => {
+    for (const [ending, notice] of [['ok', null], ['network', 'no-answer'], ['not-offered', 'not-offered'], ['conflict', 'failed'], ['thrown', 'failed']] as const) {
       const t = setup({ web: true, start: true });
       await t.openBuy();
       await phoneOk(t);
@@ -1431,12 +1487,18 @@ describe('the Buy screen: "Buy on your phone" (step 78w4b2a)', () => {
       await settle();
       expect([t.starts.length, t.nav.top.id], ending).toEqual([1, LICENCE_BUY_SCREEN]);
       if (ending === 'ok') t.starts[0]!.resolve({ ok: true });
-      else if (ending === 'failed') t.starts[0]!.resolve({ ok: false, failure: 'network' });
-      else t.starts[0]!.reject(new Error('worker gone'));
+      else if (ending === 'thrown') t.starts[0]!.reject(new Error('worker gone'));
+      else t.starts[0]!.resolve({ ok: false, failure: ending });
       await settle();
-      expect(t.nav.top.id, ending).toBe(LICENCE_PHONE_SCREEN);
-      expect(t.page.buy!.phone.code.value!.link, ending).toBe(LINK);
       expect(t.starts, ending).toHaveLength(1);
+      expect([t.page.buy!.phase.value, t.page.buy!.notice.value], ending).toEqual(['ready', notice]);
+      if (notice === null) {
+        expect(t.nav.top.id, ending).toBe(LICENCE_PHONE_SCREEN);
+        expect(t.page.buy!.phone.code.value!.link, ending).toBe(LINK);
+      } else {
+        expect(focusOf(t.nav), ending).toBe('licence-buy/actions/0');
+        expect(t.page.buy!.phone.code.value, ending).toBeNull();
+      }
     }
   });
 
@@ -1785,8 +1847,8 @@ describe('the upgrade (decision 20, RELAY step 90c2)', () => {
     expect(t.page.bought.value).toBe(false);
   });
 
-  it('Paymentwall: any other failure of the upgrade’s start opens the form all the same; a Home’s or a One’s start names no product, and its conflict opens it too', async () => {
-    for (const failure of ['network', 'refused', 'unknown'] as const) {
+  it('Paymentwall: any other failure of the upgrade’s start opens no form either, with its own line and no check; a Home’s or a One’s start names no product, and its conflict is a failure', async () => {
+    for (const [failure, notice] of [['network', 'no-answer'], ['not-offered', 'not-offered'], ['refused', 'failed'], ['unknown', 'failed']] as const) {
       const pw = pingbackStore();
       const t = setup({ store: pw.store, start: true, initial: ON_ONE });
       await t.openBuy('pending');
@@ -1797,7 +1859,7 @@ describe('the upgrade (decision 20, RELAY step 90c2)', () => {
       await settle();
       t.starts[0]!.resolve({ ok: false, failure });
       await settle();
-      expect([pw.buys.map((b) => b.args), t.page.buy!.notice.value], failure).toEqual([[['upgrade', HOUSEHOLD_ID]], null]);
+      expect([pw.buys.length, t.page.buy!.phase.value, t.page.buy!.notice.value, t.asks.length], failure).toEqual([0, 'ready', notice, 1]);
     }
     for (const index of [0, 1]) {
       const pw = pingbackStore();
@@ -1812,7 +1874,7 @@ describe('the upgrade (decision 20, RELAY step 90c2)', () => {
       expect(t.starts.map((start) => start.args)).toEqual([[]]);
       t.starts[0]!.resolve({ ok: false, failure: 'conflict' });
       await settle();
-      expect(pw.buys.map((b) => b.args)).toEqual([[index === 0 ? 'home' : 'one', HOUSEHOLD_ID]]);
+      expect([pw.buys.length, t.page.buy!.notice.value]).toEqual([0, 'failed']);
     }
   });
 

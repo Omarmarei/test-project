@@ -591,11 +591,11 @@ const amountIn = (value: unknown): string | null => (typeof value === 'string' &
 /** A Cairo time from a `datetime-local` field: empty is null (now, or open); `undefined` when malformed. */
 const cairoIn = (value: unknown): number | null | undefined => (value === '' || value === undefined || value === null ? null : typeof value === 'string' ? (cairoTime(value) ?? undefined) : undefined);
 
-/** A new price as the form sends it (every field as text); null when a field is wrong. A USD row's dollars are its amount (an empty dollars field takes it). */
+/** A new price as the form sends it (every field as text); null when a field is wrong (a country is two letters: there is no default price). A USD row's dollars are its amount (an empty dollars field takes it). */
 function pricePlanOf(target: Readonly<Record<string, unknown>>): PricePlan | null {
   const product = productIn(target.product);
   const channel = PRICE_CHANNELS.find((one) => one === target.channel);
-  const country = typeof target.country === 'string' && (target.country === '*' || /^[A-Z]{2}$/.test(target.country)) ? target.country : null;
+  const country = typeof target.country === 'string' && /^[A-Z]{2}$/.test(target.country) ? target.country : null;
   const currency = typeof target.currency === 'string' && /^[A-Z]{3}$/.test(target.currency) ? target.currency : null;
   const amount = amountIn(target.amount);
   const usd = currency !== 'USD' ? amountIn(target.usd) : target.usd === '' || target.usd === undefined || target.usd === amount ? amount : null;

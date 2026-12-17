@@ -7,6 +7,7 @@ import { englishLegal } from './legal-en';
 import { spanishLegal } from './legal-es';
 import { frenchLegal } from './legal-fr';
 import { LICENCE_KINDS, LICENCE_SEATS_MAX, SEAT_REMOVALS_DAYS, SEAT_REMOVALS_MAX } from './licence';
+import { REFUND_RULES } from './refunds';
 import { RELAY_ROOM_IDLE_MS, RELAY_ROOM_TTL_MS } from './relay';
 import { LICENCE_OFFLINE_DAYS } from './rules';
 import { SYNC_KEEP_DAYS } from './sync-limits';
@@ -193,25 +194,49 @@ describe('the legal text (RELAY step 40d)', () => {
     }
   });
 
-  it("quotes the licence's numbers from their constants: One's TV, 5 TVs, 5 removals in 30 days, the 42-day trial, the 60 days without the internet, the 14-day refund (step 85a1; One since 90b5)", () => {
-    expect(LICENCE_TERMS).toEqual({ oneTvs: LICENCE_KINDS.one.tvs, tvs: LICENCE_SEATS_MAX, removals: SEAT_REMOVALS_MAX, removalDays: SEAT_REMOVALS_DAYS, trialDays: 42, offlineDays: LICENCE_OFFLINE_DAYS, refundDays: 14 });
+  it("quotes the licence's numbers from their constants: One's TV, 5 TVs, 5 removals in 30 days, the 42-day trial, the 60 days without the internet (step 85a1; One since 90b5)", () => {
+    expect(LICENCE_TERMS).toEqual({ oneTvs: LICENCE_KINDS.one.tvs, tvs: LICENCE_SEATS_MAX, removals: SEAT_REMOVALS_MAX, removalDays: SEAT_REMOVALS_DAYS, trialDays: 42, offlineDays: LICENCE_OFFLINE_DAYS });
     expect(LICENCE_TERMS.tvs).toBe(LICENCE_KINDS.home.tvs);
     // Every text says a One covers "one TV" in words.
     expect(LICENCE_TERMS.oneTvs, 'reword the terms in four languages: a One covers more than one TV').toBe(1);
     // The trial's days are the config's (the committed one; production's comes with step 34).
     const config = JSON.parse(readFileSync(new URL('../../../config/config.json', import.meta.url), 'utf8')) as { licence: { trialDays: number } };
     expect(LICENCE_TERMS.trialDays).toBe(config.licence.trialDays);
-    // The refund's days are PLAN-2's decision.
-    expect(readFileSync(new URL('../../../docs/PLAN-2.md', import.meta.url), 'utf8')).toContain(`refundable within ${LICENCE_TERMS.refundDays} days`);
     expect(LEGAL_FACTS.licence).toBe(LICENCE_TERMS);
     const sectionOf = (lang: LegalLang, n: number): string => legalDoc(lang, 'terms').sections[n]!.paragraphs.join(' ');
     for (const lang of LANGS) {
-      // Each number in the section that says it, in every language: the trial's, the TVs', the refund's.
+      // Each number in the section that says it, in every language: the trial's, the TVs', the offline days.
       expect(sectionOf(lang, 2), lang).toMatch(new RegExp(`(^|\\D)${LICENCE_TERMS.trialDays}(\\D|$)`));
       for (const n of [LICENCE_TERMS.tvs, LICENCE_TERMS.removals, LICENCE_TERMS.removalDays]) expect(sectionOf(lang, 5), `${lang} ${n}`).toMatch(new RegExp(`(^|\\D)${n}(\\D|$)`));
-      expect(sectionOf(lang, 6), lang).toMatch(new RegExp(`(^|\\D)${LICENCE_TERMS.refundDays}(\\D|$)`));
-      expect(sectionOf(lang, 6), lang).toContain(LEGAL_CONTACT);
       expect(sectionOf(lang, 8), lang).toMatch(new RegExp(`(^|\\D)${LICENCE_TERMS.offlineDays}(\\D|$)`));
+    }
+  });
+
+  it('says each country its own refund, the fault apart, and where to ask, in every language', () => {
+    // The table's one first day, as each language writes it.
+    expect(Object.values(REFUND_RULES).map((rule) => rule.from)).toEqual([null, null, '2027-05-26']);
+    const SAID: Readonly<Record<LegalLang, { readonly names: readonly string[]; readonly from: string; readonly unused: string; readonly fault: string; readonly none: string }>> = {
+      en: { names: ['Egypt', 'Qatar', 'Saudi Arabia'], from: '26 May 2027', unused: 'if the licence has not been used', fault: 'the warranty of the law stands', none: 'In other countries we offer none' },
+      ar: { names: ['مصر', 'قطر', 'السعودية'], from: '26 مايو 2027', unused: 'إذا لم يُستخدم الترخيص', fault: 'يبقى ضمان القانون ساريًا', none: 'وفي البلدان الأخرى لا نقدّم استردادًا' },
+      fr: { names: ['Égypte', 'Qatar', 'Arabie saoudite'], from: '26\u00a0mai 2027', unused: 'si la licence n’a pas été utilisée', fault: 'la garantie de la loi s’applique', none: 'Dans les autres pays, nous n’en offrons pas' },
+      es: { names: ['Egipto', 'Catar', 'Arabia Saudita'], from: '26 de mayo de 2027', unused: 'si la licencia no se ha usado', fault: 'la garantía de la ley sigue vigente', none: 'En los demás países no ofrecemos ninguno' },
+    };
+    const { EG, QA, SA } = REFUND_RULES;
+    for (const lang of LANGS) {
+      const said = SAID[lang];
+      const section = legalDoc(lang, 'terms').sections[6]!;
+      const [rules, fault, ask] = section.paragraphs;
+      const [egypt, qatar, saudi] = said.names.map((name) => rules!.indexOf(name));
+      expect(Math.min(egypt!, qatar!, saudi!), lang).toBeGreaterThan(0);
+      const numbers = (text: string): string[] => text.match(/\d+/g) ?? [];
+      expect(numbers(rules!.slice(egypt, qatar)), `${lang} Egypt`).toEqual([String(EG.days), String(EG.moneyDays)]);
+      expect(numbers(rules!.slice(qatar, saudi)), `${lang} Qatar`).toEqual([String(QA.days)]);
+      expect(rules!.slice(qatar, saudi), lang).toContain(said.unused);
+      expect(rules!.slice(saudi), lang).toContain(said.from);
+      expect(numbers(rules!.slice(saudi).replace(said.from, '')), `${lang} Saudi Arabia`).toEqual([String(SA.days), String(SA.moneyDays)]);
+      expect(rules, lang).toContain(said.none);
+      expect(fault, lang).toContain(said.fault);
+      expect(ask, lang).toContain(LEGAL_CONTACT);
     }
   });
 
@@ -256,7 +281,7 @@ describe('the legal text (RELAY step 40d)', () => {
 
   it('says what a paid app must: one-time purchases with no renewal, the TVs on a Lablo code, the refund, and a licence record with no name or card (step 85a1; an email only if given since step 87h)', () => {
     const terms = allText('en', 'terms');
-    for (const phrase of ['one-time purchase', 'Nothing renews by itself', 'One, for one TV, or Home, for all the TVs on your Lablo code', 'A voucher from us gives what it says: One, Home, or the app for a time', 'One covers the TV that bought it or typed its code', 'the earliest-added TV that no licence covers takes it', 'The other TVs keep their own free trial', 'refunding that One ends the upgrade too', 'A licence belongs to a Lablo code', 'remove one and add the new TV with the code', 'keep it private', 'ask the store you bought from', 'its licence no longer counts', 'has no free trial', 'Settings, diagnostics, support and backup stay open']) expect(terms, phrase).toContain(phrase);
+    for (const phrase of ['one-time purchase', 'Nothing renews by itself', 'One, for one TV, or Home, for all the TVs on your Lablo code', 'A voucher from us gives what it says: One, Home, or the app for a time', 'One covers the TV that bought it or typed its code', 'the earliest-added TV that no licence covers takes it', 'The other TVs keep their own free trial', 'refunding a One also ends the upgrade bought for it', 'A licence belongs to a Lablo code', 'remove one and add the new TV with the code', 'keep it private', 'Ask the store you bought from', 'A refunded licence no longer counts', 'has no free trial', 'Settings, diagnostics, support and backup stay open']) expect(terms, phrase).toContain(phrase);
     const privacy = allText('en', 'privacy');
     for (const phrase of ['with no name or card, and an email only if you give one', 'cannot be linked to its backup or its device ID', 'we keep no name, card or postal address, and an email only if you give one', 'kept while Lablo runs the licence service', 'encrypted end to end', 'Our relay passes it on and keeps none of it', 'so we cannot read them', 'never sync', "to make the TV's licence ID"]) expect(privacy, phrase).toContain(phrase);
     // The app is no longer free of charge, in any language (the free trial aside).
@@ -266,9 +291,9 @@ describe('the legal text (RELAY step 40d)', () => {
     expect(warranty('fr')).not.toContain('gratuit');
     expect(warranty('es')).not.toContain('sin costo');
     // The same claims in French and Spanish.
-    for (const phrase of ['achat unique', 'Rien ne se renouvelle automatiquement', 'Une licence appartient à un code Lablo', 'gardez-le pour vous', 'sa licence ne compte plus']) expect(allText('fr', 'terms'), phrase).toContain(phrase);
+    for (const phrase of ['achat unique', 'Rien ne se renouvelle automatiquement', 'Une licence appartient à un code Lablo', 'gardez-le pour vous', 'Une licence remboursée ne compte plus']) expect(allText('fr', 'terms'), phrase).toContain(phrase);
     for (const phrase of ['sans nom ni carte, et un courriel seulement si vous en donnez un', 'chiffré de bout en bout', 'n’en conserve rien', 'nous ne conservons aucun nom, carte ni adresse postale']) expect(allText('fr', 'privacy'), phrase).toContain(phrase);
-    for (const phrase of ['compra única', 'Nada se renueva solo', 'Una licencia pertenece a un código Lablo', 'así que no lo comparta', 'su licencia deja de contar']) expect(allText('es', 'terms'), phrase).toContain(phrase);
+    for (const phrase of ['compra única', 'Nada se renueva solo', 'Una licencia pertenece a un código Lablo', 'así que no lo comparta', 'Una licencia reembolsada deja de contar']) expect(allText('es', 'terms'), phrase).toContain(phrase);
     for (const phrase of ['sin nombre ni tarjeta, y un correo solo si nos da uno', 'se cifra de extremo a extremo', 'no guarda nada', 'no guardamos ningún nombre, tarjeta ni dirección postal']) expect(allText('es', 'privacy'), phrase).toContain(phrase);
     for (const phrase of ['شراء لمرة واحدة', 'لا شيء يتجدد تلقائيًا', 'ينتمي الترخيص إلى رمز لابلو', 'فاحتفظ به لنفسك']) expect(allText('ar', 'terms'), phrase).toContain(phrase);
     for (const phrase of ['دون اسم أو بطاقة، ولا بريد إلكتروني إلا إن أعطيته', 'مشفّر من طرف إلى طرف', 'ولا يحفظ منه شيئًا']) expect(allText('ar', 'privacy'), phrase).toContain(phrase);
@@ -487,10 +512,10 @@ describe('the legal text (RELAY step 40d)', () => {
     expect(text.split('¡').length).toBe(text.split('!').length);
   });
 
-  it('imports nothing but its own parts: legal-common.ts nothing, each language only its types (step 84e1: the TV takes each with its language file; zod stays out)', () => {
+  it('imports nothing but its own parts: legal-common.ts the refund table, each language only its types (step 84e1: the TV takes each with its language file; zod stays out)', () => {
     const read = (file: string): string => readFileSync(new URL(file, import.meta.url), 'utf8');
     const imports = (source: string): string[] => source.split('\n').filter((line) => /^\s*(import|export)\s.*\sfrom\s/.test(line) || /require\(/.test(line));
-    expect(imports(read('./legal-common.ts'))).toEqual([]);
+    expect(imports(read('./legal-common.ts'))).toEqual(["import type { RefundRule } from './refunds';", "import { REFUND_RULES } from './refunds';"]);
     for (const lang of LANGS) expect(imports(read(`./legal-${lang}.ts`)), lang).toEqual(["import type { LegalChrome, LegalDoc, LegalFacts, LegalText } from './legal-common';"]);
     for (const line of imports(read('./legal.ts'))) expect(line).toMatch(/ from '\.\/legal-(common|en|ar|fr|es)';$/);
   });
@@ -503,7 +528,8 @@ describe('the legal text (RELAY step 40d)', () => {
       confirmHours: 23,
       reports: { idDays: 53 },
       // (`oneTvs` is in words in every text: the test above asks for a rewording if it changes.)
-      licence: { oneTvs: 1, tvs: 7, removals: 8, removalDays: 29, trialDays: 31, offlineDays: 73, refundDays: 37 },
+      licence: { oneTvs: 1, tvs: 7, removals: 8, removalDays: 29, trialDays: 31, offlineDays: 73 },
+      refunds: { EG: { days: 83, moneyDays: 89 }, QA: { days: 97, moneyDays: null }, SA: { days: 101, moneyDays: 103 } },
       room: { hours: 41, idleMinutes: 43 },
       // Step 87h.
       buyerMail: { lostLinkHours: 61, codeRetryDays: 67, unusedKeptDays: 71 },
@@ -516,13 +542,13 @@ describe('the legal text (RELAY step 40d)', () => {
       const privacy = text.docs.privacy.sections.map((s) => s.paragraphs.join(' ')).join(' ');
       const terms = text.docs.terms.sections.map((s) => s.paragraphs.join(' ')).join(' ');
       for (const n of [11, 13, 17, 19, 23, 41, 43, 47, 53, 61, 67, 71]) expect(has(privacy, n), `${lang} privacy ${n}`).toBe(true);
-      for (const n of [7, 8, 29, 31, 37, 73]) expect(has(terms, n), `${lang} terms ${n}`).toBe(true);
+      for (const n of [7, 8, 29, 31, 73, 83, 89, 97, 101, 103]) expect(has(terms, n), `${lang} terms ${n}`).toBe(true);
       // (Not the lost-code link's 24 hours: a file sent from the phone lasts 24 hours too. The 61 above is the link's.)
       const mail = BUYER_MAIL_FACTS;
       for (const n of [RETENTION_DAYS.backup, RETENTION_DAYS.telemetry, RETENTION_DAYS.report, RETENTION_DAYS.sync, RETENTION_DAYS.country, EMAIL_CONFIRM_HOURS, REPORTS_TERMS.idDays, RELAY_ROOM_LIMITS.hours, RELAY_ROOM_LIMITS.idleMinutes, mail.codeRetryDays, mail.unusedKeptDays]) {
         expect(has(privacy, n), `${lang} privacy ${n}`).toBe(false);
       }
-      for (const n of [LICENCE_TERMS.tvs, LICENCE_TERMS.removals, LICENCE_TERMS.removalDays, LICENCE_TERMS.trialDays, LICENCE_TERMS.offlineDays, LICENCE_TERMS.refundDays]) {
+      for (const n of [LICENCE_TERMS.tvs, LICENCE_TERMS.removals, LICENCE_TERMS.removalDays, LICENCE_TERMS.trialDays, LICENCE_TERMS.offlineDays, REFUND_RULES.EG.days]) {
         expect(has(terms, n), `${lang} terms ${n}`).toBe(false);
       }
       expect(terms, lang).toContain('legal@example.com');
@@ -532,6 +558,6 @@ describe('the legal text (RELAY step 40d)', () => {
       // legal.ts's are written from LEGAL_FACTS.
       expect(write(LEGAL_FACTS).docs).toEqual(LEGAL_DOCS[lang]);
     }
-    expect(LEGAL_FACTS).toEqual({ contact: LEGAL_CONTACT, retention: RETENTION_DAYS, confirmHours: EMAIL_CONFIRM_HOURS, reports: REPORTS_TERMS, licence: LICENCE_TERMS, room: RELAY_ROOM_LIMITS, buyerMail: BUYER_MAIL_FACTS });
+    expect(LEGAL_FACTS).toEqual({ contact: LEGAL_CONTACT, retention: RETENTION_DAYS, confirmHours: EMAIL_CONFIRM_HOURS, reports: REPORTS_TERMS, licence: LICENCE_TERMS, refunds: REFUND_RULES, room: RELAY_ROOM_LIMITS, buyerMail: BUYER_MAIL_FACTS });
   });
 });

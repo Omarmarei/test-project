@@ -70,6 +70,19 @@ describe('the code mail', () => {
     }
   }
 
+  it.each(LANGS)('in %s, says the refund of the country it was bought in, on the day it was paid; a new code in place of a lost one says none', (lang) => {
+    const at = Date.UTC(2026, 11, 17);
+    const lines = (bought: { country: string | null; at: number } | undefined, replaced = false): string[] => codeMail('buyer@example.com', lang, { code: CODE, product: 'one', gift: false, replaced, ...(bought === undefined ? {} : { bought }) }, links).text.split('\n');
+    const all = ['buy.refundEgypt', 'buy.refundQatar', 'buy.refundSaudiArabia', 'buy.refundNone', 'buy.refundUnknown'] as const;
+    const said = (text: string[]): string[] => all.filter((key) => text.includes(t(lang, key)));
+    expect(said(lines({ country: 'EG', at }))).toStrictEqual(['buy.refundEgypt']);
+    expect(said(lines({ country: 'QA', at }))).toStrictEqual(['buy.refundQatar']);
+    expect(said(lines({ country: 'SA', at }))).toStrictEqual(['buy.refundNone']);
+    expect(said(lines({ country: 'SA', at: Date.UTC(2027, 5, 1) }))).toStrictEqual(['buy.refundSaudiArabia']);
+    expect(said(lines({ country: null, at }))).toStrictEqual(['buy.refundUnknown']);
+    expect(said(lines(undefined, true))).toStrictEqual([]);
+  });
+
   it('says “courriel” in French and “correo electrónico” in Spanish, with French’s spaces', () => {
     const text = (lang: 'fr' | 'es'): string => codeMail('buyer@example.com', lang, { code: CODE, product: 'one', gift: true }, links).text;
     expect(text('fr')).toContain('courriel');

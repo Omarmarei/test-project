@@ -52,9 +52,10 @@ function terms(k: LegalFacts): LegalDoc {
         ],
       },
       {
-        heading: "A country's price on our website",
+        heading: 'Where Lablo is offered',
         paragraphs: [
-          "Where our website sells at a country's own price, the page says so before you pay: a code bought at that price works only on TVs in that country.",
+          'Lablo is offered only in the countries we have opened. In another country a new TV cannot be set up and nothing is sold; a TV set up before goes on without backup, sync or usage reports.',
+          'Our website sells at the price of your country, and a code bought there works only on TVs in that country.',
         ],
       },
       {
@@ -68,7 +69,9 @@ function terms(k: LegalFacts): LegalDoc {
       {
         heading: 'Refunds',
         paragraphs: [
-          `You can ask for a refund within ${k.licence.refundDays} days of a purchase: ask the store you bought from, or write to ${k.contact}. Once a purchase is refunded, its licence no longer counts on your TVs. An upgrade counts only while the One it upgraded does, so refunding that One ends the upgrade too.`,
+          `If you change your mind, the refund depends on the country you bought in. Egypt: within ${k.refunds.EG.days} days, used or not, the money back within ${k.refunds.EG.moneyDays}. Qatar: within ${k.refunds.QA.days} days, if the licence has not been used. Saudi Arabia, for a purchase from 26 May 2027: within ${k.refunds.SA.days} days, used or not, the money back within ${k.refunds.SA.moneyDays}. In other countries we offer none.`,
+          'If Lablo is faulty, the warranty of the law stands in every country.',
+          `Ask the store you bought from, or write to ${k.contact}. A refunded licence no longer counts on your TVs, and refunding a One also ends the upgrade bought for it.`,
         ],
       },
       {
