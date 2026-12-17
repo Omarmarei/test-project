@@ -86,6 +86,7 @@ function terms(k: LegalFacts): LegalDoc {
         paragraphs: [
           'La copia de seguridad, la sincronización entre sus televisores, la vinculación de un teléfono, el control por teléfono, los informes de uso y el informe a soporte son servicios opcionales. Podemos cambiarlos, limitarlos o suspenderlos.',
           'Para cumplir una orden judicial o un aviso válido, o para proteger Lablo, podemos a distancia desactivar una función, detener la reproducción o cerrar la aplicación, para todos o para algunos países, o bloquear la dirección de una fuente para todos.',
+          `Un televisor con licencia solo se bloquea tras ${k.licence.offlineDays} días sin internet, nunca por un fallo de nuestro servidor.`,
         ],
       },
       {

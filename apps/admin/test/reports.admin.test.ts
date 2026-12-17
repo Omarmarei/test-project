@@ -88,7 +88,7 @@ const licence = (data: {
   readonly usd?: string;
 }) => owner.licence.create({ data: { ...data, receiptHash: key(`rl${(receipt += 1)}`, 'x') } });
 const trial = (tvIdHash: string, firstSeen: Date, extra: object = {}) => ({ tvIdHash, secretHash: 'secret', platform: 'tizen', firstSeen, ...extra });
-/** A code's TV, seen yesterday (the list counts its household's TVs seen in 14 days). */
+/** A code's TV, seen yesterday (the list counts its household's TVs seen in 35 days). */
 const seat = (householdId: string, tvIdHash: string, addedAt: Date) => ({ id: `seat-${tvIdHash.slice(0, 8)}`, householdId, tvIdHash, labelNonce: 'n', labelCt: 'c', addedAt, seenAt: new Date(NOW - DAY) });
 
 /** The sales seeds: two days of totals as the job wrote them, a stale row it would replace, and the live rows of the 8th and the 9th. */
@@ -275,7 +275,7 @@ async function seedLicences(): Promise<void> {
   });
   await owner.household.createMany({ data: [{ id: H.home, authHash: 'a' }, { id: H.one, authHash: 'a' }, { id: H.frozen, authHash: 'a', frozenAt: recent }] });
   await owner.seat.createMany({
-    data: [seat(H.home, S.home1, old), seat(H.home, S.home2, recent), seat(H.one, S.oneFirst, old), seat(H.one, S.oneSecond, recent), { ...seat(H.frozen, S.frozen, recent), seenAt: new Date(NOW - 20 * DAY) }],
+    data: [seat(H.home, S.home1, old), seat(H.home, S.home2, recent), seat(H.one, S.oneFirst, old), seat(H.one, S.oneSecond, recent), { ...seat(H.frozen, S.frozen, recent), seenAt: new Date(NOW - 40 * DAY) }],
   });
   await licence({ kind: 'one', store: 'fake', createdAt: old, tvIdHash: S.blocked, country: 'AQ' });
   await licence({ kind: 'one', store: 'samsung', createdAt: old, tvIdHash: S.own, country: 'AQ' });
@@ -332,7 +332,7 @@ describe('the licences page (RELAY step 94f4)', () => {
     expect(totals.frozenHouseholds - less.frozenHouseholds).toBe(1);
   });
 
-  it('lists licences newest first with their household’s TVs seen in 14 days, filtered by store, kind, platform, country and state', async () => {
+  it('lists licences newest first with their household’s TVs seen in 35 days, filtered by store, kind, platform, country and state', async () => {
     await seedLicences();
     // A licence sold elsewhere: the country filter, given in lower case, leaves it out.
     await licence({ kind: 'one', store: 'fake', createdAt: new Date(NOW - DAY), tvIdHash: S.locked, country: 'SA' });
@@ -526,14 +526,14 @@ describe('app health (RELAY step 94f5)', () => {
     expect(facts.crashes.top.at(-1)).toMatchObject({ count: 2 });
   });
 
-  it('counts the active TVs now (a check within 14 days) by platform and version, every TV, with the job’s own SQL', async () => {
+  it('counts the active TVs now (a check within 35 days) by platform and version, every TV, with the job’s own SQL', async () => {
     const before = await appHealthFacts(reader, salesPeriodOf({}, NOW), NOW);
     const check = (days: number) => new Date(NOW - days * DAY);
     await owner.trial.createMany({
       data: [
         trial(S.own, check(100), { lastCheckAt: check(1), lastAppVersion: '7.7.1' }),
-        trial(S.trial, check(100), { lastCheckAt: check(13), lastAppVersion: '7.7.1' }),
-        trial(S.locked, check(100), { lastCheckAt: check(15), lastAppVersion: '7.7.1' }),
+        trial(S.trial, check(100), { lastCheckAt: check(34), lastAppVersion: '7.7.1' }),
+        trial(S.locked, check(100), { lastCheckAt: check(36), lastAppVersion: '7.7.1' }),
         trial(S.exempt, check(100), { platform: 'webos', lastCheckAt: check(1), lastAppVersion: '7.7.2' }),
         trial(S.noTrial, check(100), { lastCheckAt: check(1) }),
       ],

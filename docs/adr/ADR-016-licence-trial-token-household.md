@@ -161,7 +161,7 @@ secret     = b64url(HMAC-SHA256(licenceKey, "secret"))
   1. add the new public key to `tokenKeys` and sign the config;
   2. wait until TVs have it (the config refreshes every 6 h);
   3. sign with the new key;
-  4. drop the old key once the last token it signed has expired.
+  4. drop the old key 70 days later, never sooner: a TV with a licence keeps its last token at least 60 days without our server (§E).
 - **The dev licence key's seed** is SHA-256 of the public label `lablo.licence.dev-key.v1`, as for the config's dev key. Development and test servers sign with it.
 - **Built in step 71b1** (`apps/web/src/server/licence.ts`, `licence-setup.ts`; `POST /v1/licence/check`). Calls made there (reversible until step 34's production migration):
   - **The state's order:**
@@ -174,7 +174,7 @@ secret     = b64url(HMAC-SHA256(licenceKey, "secret"))
   - **The rule is today's:** the request's platform and version and the geo header's country, matched with `@lablo/protocol`'s `licenceRuleFor`, as the TV matches them. **Changed in step 78x3** (below): once the trial began, the country is the trial's own.
   - **A TV whose trial began, and that now matches no locking rule, is `exempt`.** The config must be able to switch the lock off for a store and country (Omar's decision 3), so today's rule decides and the trial that began does not. The lock-on date stays as written: when a lock is back, the same trial counts on, and one that ended is `locked`. Until step 78x3, a TV that moved to a country with the lock off (or reached the server through one) read `exempt` while it was there. **Changed in step 78x3** (decision 15, below): the country no longer frees a trial that began.
   - **The trial's end** is the stored lock-on date plus today's `trialDays` (0 days for a `noTrial` row: step 78x1a, §A). The date is written in one statement that keeps a date already there.
-  - **A token holds 7 days** (the protocol allows 31). A refund, or a seat removed, reaches a TV that stays offline after at most 7 days plus `graceDays`.
+  - **A token holds 7 days** (the protocol allows 31). A refund, or a seat removed, reaches a TV with a licence that stays offline after at most 60 days (§E, "A licence goes 60 days"); a trial's token holds 7 days plus `graceDays`.
   - **`seats`** is the household's seat count, never more than 5 in a token.
   - **The signing key** `LABLO_LICENCE_KEY` is the seed as 43 base64url characters; `pnpm sign-config keygen` makes one. A server on Vercel refuses an unset key, a malformed one and the dev key. Any server refuses a key the config's `tokenKeys` don't list, since every TV would drop its token. A refusal answers 503 on the licence routes only.
   - **Rate limits per caller address:** 120 checks in 10 minutes; 100 new TVs in a day, because a `Trial` row is kept for good.
@@ -195,7 +195,7 @@ secret     = b64url(HMAC-SHA256(licenceKey, "secret"))
   - The TV counts time as the later of its own clock and the largest `serverNow` it has seen, plus the running time it has counted since.
   - Before its first answer the TV counts from its own first start, plus that running time ("Step 98b1" below). Setting the clock back extends no trial past `trialDays` of running time, and blocking the server doesn't freeze the clock either.
 - **Before its first token** (offline from the first start, with the lock on for its rule), the TV counts the trial from its own first start ("Step 98b1" below: the day its clock was first right).
-- **Offline,** a token holds until `expiresAt`, and then `graceDays` more. After that the TV is locked until a check answers. The lock card says it couldn't check, and Settings and the rest stay open.
+- **Offline,** a token holds until `expiresAt`, and then `graceDays` more (a licence's at least 60 days, "A licence goes 60 days" below). After that the TV is locked until a check answers. The lock card says it couldn't check, and Settings and the rest stay open.
 - **Telemetry** never carries `tvId`, the secret, `householdId` or the household key. Step 72 adds the trial's, the lock's and the purchase's funnel steps.
 - **Built in step 72a** (`packages/data/src/licence-service.ts`, `licence-state.ts`, `licence.worker.ts`; `apps/tv/src/licence/licence-schedule.ts`; architecture.md "Built in step 72a"). Calls made there (reversible until step 34):
   - **The clock's floor** never takes the TV's own clock: the largest `serverNow` seen plus main's running-time count since (kept in `localStorage` every 5 minutes and when the app hides). A clock set wrong forward locks early only while it is wrong.
@@ -219,8 +219,13 @@ secret     = b64url(HMAC-SHA256(licenceKey, "secret"))
   - **The rule:** with the lock off for the TV and no token that holds, it is `exempt` until `trialDays` after its last contact with our server, then `locked` (`unchecked`: the card says Lablo needs the internet) until the next contact. A TV that said "Not now" has the same days.
   - **Contact** is a licence answer (the kept token's `serverNow`; the first start before any) or a verified config fetched from us, whichever is later. The config counts so that the switch-off (decision 3) works while the licence service is down: a TV past its days that fetches a config with the lock off is free at once, though its check fails.
   - **Where it is kept:** main says in the run's request that a config came since the last run (`contact`), and the worker keeps that run's trusted time in `kv` (`licence.contact`). One kept from a clock that was ahead moves back to the day the clock is set right, as the first start does.
-  - **What doesn't change:** a TV on a locking rule, a token while it holds, and a `trial`, `locked` or blocked token past its hold (step 78x3). A TV online has an answer every 12 hours, so it never comes near.
+  - **What doesn't change:** a TV on a locking rule, a token while it holds, and a `trial`, `locked` or blocked token past its hold (step 78x3). A TV online has an answer every 12 hours, or every 30 days where nothing locks it, so it never comes near.
   - **Its cost:** a TV kept off the internet, or in a place that blocks lablo.net, for `trialDays` shows the card even where nothing is sold. One connection lifts it.
+- **A licence goes 60 days without our server, and our outage locks nobody** (2026-12-17; architecture.md has the build).
+  - **The promise:** a TV with a licence needs the internet once in 60 days. The number is a floor: `graceDays` may make it longer, never shorter. If our server is down, however long, no TV with a licence locks.
+  - **How the TV knows:** past the 60 days a check that gets no answer asks other servers (the speed test file's, the TV's own sources') whether the internet works. Only "no" locks. With nobody to ask, it doesn't lock.
+  - **Its cost, accepted:** a TV that blocks our address and has the internet keeps a licence that was refunded later.
+  - **Checks with a reason:** a TV that no rule locks, with no Lablo code, checks once in 30 days instead of every 12 hours, so a block or a new rule's answer reaches it within 30 days (a new rule that locks it makes it check at once).
 - **"Buy on your phone", checked end to end in step 78w4b2b** (architecture.md "Built in step 78w4b2b"): with `web` on, the Buy screen's buttons are "Buy on your phone", "I have a voucher", Close; with a rule that says off, or none, today's two. Against the real API (`pnpm e2e:web`), the QR's link opened on a phone gives the household's offers in the TV's language, Paymentwall's signed type 0 for the household licenses it, and the TV's next check (one every 10 s) closes the QR screen by itself: the code its create made, then the thanks. Each showing runs the create run again (the same household: the route's answer for a household that exists). No purchase post from the TV; the code and the household key in no request.
 
 ### F. The routes (step 71b builds them; every body is JSON, every answer `{error}` on failure)

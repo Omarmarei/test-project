@@ -2,12 +2,15 @@ import type { VNode } from 'preact';
 import { signal } from '@preact/signals';
 import type { LicenceLockReason, LicenceResult } from '@lablo/data/client';
 import type { RootBackPolicy } from '@lablo/platform-api';
+import { LICENCE_OFFLINE_DAYS } from '@lablo/protocol/rules';
 import type { ItemBinding } from '@lablo/ui';
 import { createNavigator } from '@lablo/ui';
 import { describe, expect, it } from 'vitest';
 import { appI18n } from '../../i18n';
 import { AR } from '../../i18n/ar';
 import { ENGLISH } from '../../i18n/english';
+import { ES } from '../../i18n/es';
+import { FR } from '../../i18n/fr';
 import { LICENCE_LOCK_SCREEN } from '../licence-lock';
 import type { LicenceView } from '../licence-schedule';
 import { createLicenceCheck, createLicencePage } from './licence-page';
@@ -339,6 +342,12 @@ describe('the lock card’s words', () => {
     expect(lockLine(en, 'unchecked')).toBe(ENGLISH['licence.unchecked']);
     expect(lockLine(ar, 'over')).toBe(AR['lock.over']);
     expect(lockLine(ar, 'unchecked')).toBe(AR['licence.unchecked']);
+    // A licence past its 60 days without our server, on a TV with no internet; only `unchecked` has it.
+    expect(lockLine(en, 'unchecked', true)).toBe(ENGLISH['licence.overdue']);
+    expect(lockLine(ar, 'unchecked', true)).toBe(AR['licence.overdue']);
+    expect(lockLine(en, 'over', true)).toBe(ENGLISH['lock.over']);
+    const days = new RegExp(`(^|\\D)${LICENCE_OFFLINE_DAYS}(\\D|$)`);
+    for (const catalog of [ENGLISH, AR, FR, ES]) for (const key of ['licence.overdue', 'licence.buyPromise'] as const) expect(catalog[key], key).toMatch(days);
     // A TV with no free trial (step 78x1b): why, then Buy.
     expect(lockLine(en, 'no-trial')).toBe(ENGLISH['lock.noTrial']);
     expect(lockLine(ar, 'no-trial')).toBe(AR['lock.noTrial']);
@@ -471,6 +480,9 @@ describe('the lock card as drawn', () => {
     expect(textOf(byTestId(kids, 'licence-lock-title'))).toBe(AR['lock.offlineTitle']);
     expect(propsOf(byTestId(kids, 'lock-connection')[0])['label']).toBe(AR['lock.connection']);
     // No connection check to open: four buttons.
+    const paid = LockCardView({ i18n: en, reason: 'unchecked', overdue: true, check: 'idle', exit: false, button: () => idle, exitButton: () => idle, connection: true });
+    expect(textOf(byTestId(paid, 'licence-lock-line'))).toBe(ENGLISH['licence.overdue']);
+    expect(textOf(byTestId(paid, 'licence-lock-title'))).toBe('Lablo needs the internet');
     const plain = LockCardView({ i18n: en, reason: 'unchecked', check: 'idle', exit: false, button: () => idle, exitButton: () => idle });
     expect(byTestId(plain, 'lock-connection')).toHaveLength(0);
     expect(textOf(byTestId(plain, 'licence-lock-title'))).toBe('Lablo needs the internet');

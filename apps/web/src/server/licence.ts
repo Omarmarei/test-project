@@ -109,8 +109,8 @@ import { samsungCheckout } from './stores/samsung-dpi';
 
 /**
  * How long a token holds (the protocol allows 31 days). The TV checks every 12 h, so a week rides
- * out an outage or a holiday; a refund or a removed seat reaches a TV that stays offline after at
- * most this plus the config's `graceDays`.
+ * out an outage or a holiday. A TV with a licence keeps it at least 60 days (`LICENCE_OFFLINE_DAYS`):
+ * a refund or a removed seat reaches one that stays offline after that.
  */
 export const LICENCE_TOKEN_LIFE_MS = 7 * RULE_DAY_MS;
 
@@ -163,7 +163,7 @@ export function redeemByDay(end: Date): string {
 export const LICENCE_BODY_MAX_BYTES = 2048;
 
 /**
- * The rate limits per caller address. A TV checks at its start and every 12 h, and many TVs may
+ * The rate limits per caller address. A TV checks at its start and every 12 h (once in 30 days where nothing locks it), and many TVs may
  * share one address. New TVs are counted again, per day: each makes a row that is never deleted,
  * and so are new Lablo codes (`code`, step 98d2), whose sync slots are kept beside them.
  * A voucher is 60 bits, so redeems are few; the household's writes (create, join, removal) share

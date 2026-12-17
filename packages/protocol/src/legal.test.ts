@@ -8,6 +8,7 @@ import { spanishLegal } from './legal-es';
 import { frenchLegal } from './legal-fr';
 import { LICENCE_KINDS, LICENCE_SEATS_MAX, SEAT_REMOVALS_DAYS, SEAT_REMOVALS_MAX } from './licence';
 import { RELAY_ROOM_IDLE_MS, RELAY_ROOM_TTL_MS } from './relay';
+import { LICENCE_OFFLINE_DAYS } from './rules';
 import { SYNC_KEEP_DAYS } from './sync-limits';
 import { FUNNEL_STEPS, TELEMETRY_ID_DAYS } from './telemetry-buckets';
 
@@ -192,8 +193,8 @@ describe('the legal text (RELAY step 40d)', () => {
     }
   });
 
-  it("quotes the licence's numbers from their constants: One's TV, 5 TVs, 5 removals in 30 days, the 42-day trial, the 14-day refund (step 85a1; One since 90b5)", () => {
-    expect(LICENCE_TERMS).toEqual({ oneTvs: LICENCE_KINDS.one.tvs, tvs: LICENCE_SEATS_MAX, removals: SEAT_REMOVALS_MAX, removalDays: SEAT_REMOVALS_DAYS, trialDays: 42, refundDays: 14 });
+  it("quotes the licence's numbers from their constants: One's TV, 5 TVs, 5 removals in 30 days, the 42-day trial, the 60 days without the internet, the 14-day refund (step 85a1; One since 90b5)", () => {
+    expect(LICENCE_TERMS).toEqual({ oneTvs: LICENCE_KINDS.one.tvs, tvs: LICENCE_SEATS_MAX, removals: SEAT_REMOVALS_MAX, removalDays: SEAT_REMOVALS_DAYS, trialDays: 42, offlineDays: LICENCE_OFFLINE_DAYS, refundDays: 14 });
     expect(LICENCE_TERMS.tvs).toBe(LICENCE_KINDS.home.tvs);
     // Every text says a One covers "one TV" in words.
     expect(LICENCE_TERMS.oneTvs, 'reword the terms in four languages: a One covers more than one TV').toBe(1);
@@ -210,6 +211,7 @@ describe('the legal text (RELAY step 40d)', () => {
       for (const n of [LICENCE_TERMS.tvs, LICENCE_TERMS.removals, LICENCE_TERMS.removalDays]) expect(sectionOf(lang, 5), `${lang} ${n}`).toMatch(new RegExp(`(^|\\D)${n}(\\D|$)`));
       expect(sectionOf(lang, 6), lang).toMatch(new RegExp(`(^|\\D)${LICENCE_TERMS.refundDays}(\\D|$)`));
       expect(sectionOf(lang, 6), lang).toContain(LEGAL_CONTACT);
+      expect(sectionOf(lang, 8), lang).toMatch(new RegExp(`(^|\\D)${LICENCE_TERMS.offlineDays}(\\D|$)`));
     }
   });
 
@@ -501,7 +503,7 @@ describe('the legal text (RELAY step 40d)', () => {
       confirmHours: 23,
       reports: { idDays: 53 },
       // (`oneTvs` is in words in every text: the test above asks for a rewording if it changes.)
-      licence: { oneTvs: 1, tvs: 7, removals: 8, removalDays: 29, trialDays: 31, refundDays: 37 },
+      licence: { oneTvs: 1, tvs: 7, removals: 8, removalDays: 29, trialDays: 31, offlineDays: 73, refundDays: 37 },
       room: { hours: 41, idleMinutes: 43 },
       // Step 87h.
       buyerMail: { lostLinkHours: 61, codeRetryDays: 67, unusedKeptDays: 71 },
@@ -514,13 +516,13 @@ describe('the legal text (RELAY step 40d)', () => {
       const privacy = text.docs.privacy.sections.map((s) => s.paragraphs.join(' ')).join(' ');
       const terms = text.docs.terms.sections.map((s) => s.paragraphs.join(' ')).join(' ');
       for (const n of [11, 13, 17, 19, 23, 41, 43, 47, 53, 61, 67, 71]) expect(has(privacy, n), `${lang} privacy ${n}`).toBe(true);
-      for (const n of [7, 8, 29, 31, 37]) expect(has(terms, n), `${lang} terms ${n}`).toBe(true);
+      for (const n of [7, 8, 29, 31, 37, 73]) expect(has(terms, n), `${lang} terms ${n}`).toBe(true);
       // (Not the lost-code link's 24 hours: a file sent from the phone lasts 24 hours too. The 61 above is the link's.)
       const mail = BUYER_MAIL_FACTS;
       for (const n of [RETENTION_DAYS.backup, RETENTION_DAYS.telemetry, RETENTION_DAYS.report, RETENTION_DAYS.sync, RETENTION_DAYS.country, EMAIL_CONFIRM_HOURS, REPORTS_TERMS.idDays, RELAY_ROOM_LIMITS.hours, RELAY_ROOM_LIMITS.idleMinutes, mail.codeRetryDays, mail.unusedKeptDays]) {
         expect(has(privacy, n), `${lang} privacy ${n}`).toBe(false);
       }
-      for (const n of [LICENCE_TERMS.tvs, LICENCE_TERMS.removals, LICENCE_TERMS.removalDays, LICENCE_TERMS.trialDays, LICENCE_TERMS.refundDays]) {
+      for (const n of [LICENCE_TERMS.tvs, LICENCE_TERMS.removals, LICENCE_TERMS.removalDays, LICENCE_TERMS.trialDays, LICENCE_TERMS.offlineDays, LICENCE_TERMS.refundDays]) {
         expect(has(terms, n), `${lang} terms ${n}`).toBe(false);
       }
       expect(terms, lang).toContain('legal@example.com');

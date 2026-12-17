@@ -8,10 +8,17 @@
  * - **A token** (verified, this TV's) decides until its `expiresAt` plus `graceDays`: a trial past
  *   its end and a pass past its `until` are `locked` (`over`); `locked` and `exempt` are the
  *   server's. Past that hold, the TV's own rule decides: `locked` (`unchecked`) where it locks,
- *   else `exempt` for a while (below), except after a `trial` or `locked` token, which stays
+ *   else `exempt` for a while (below), except after a `licensed` token (next), and after a `trial`
+ *   or `locked` token, which stays
  *   `locked` (`unchecked`) (step 78x3): the server matched the country the trial began in, the
  *   config the one it came through, so a config fetched through another country (a VPN) can't end
  *   the lock offline.
+ * - **A licence** (a `licensed` token) holds at least `LICENCE_OFFLINE_DAYS` (60) after the last
+ *   answer or config from our server, whatever the rule says. After that it is `overdue`: `locked`
+ *   (`unchecked`) only while the run's `reach` says this TV has no internet. Our server down, or a
+ *   reach not worked out yet, locks nobody who has a licence.
+ * - **An `exempt` token where a rule now locks** holds the `LICENCE_QUIET_DAYS` (30) such a TV may
+ *   go without a check, and the grace: the check that the new rule brings comes before any lock.
  * - **No token yet:** the TV's own rule. Where it locks, the trial counts from the TV's own first
  *   start (or a later lock-on day), then `locked` (`unchecked`). A TV with no trial (step 78x1a,
  *   `trial: false`) has 0 days: `locked` from that start, as the server answers it.
@@ -45,7 +52,7 @@
  * TV code (a worker bundle): no `split`, array destructuring or object spread.
  */
 import type { CodeLicence, Licence, LicenceTokenDoc } from '@lablo/protocol/licence';
-import { RULE_DAY_MS, trialEndsAt } from '@lablo/protocol/rules';
+import { LICENCE_OFFLINE_DAYS, LICENCE_QUIET_DAYS, RULE_DAY_MS, trialEndsAt } from '@lablo/protocol/rules';
 import type { PolicyLicence } from './config-policy';
 
 /** What the app shows: the trial, a licence, the lock, or no lock for this TV. */
@@ -57,6 +64,12 @@ export type LicenceViewState = 'trial' | 'licensed' | 'locked' | 'exempt';
  * its own count, or the server blocked it (step 94c4: the panel's block or freeze).
  */
 export type LicenceLockReason = 'over' | 'unchecked' | 'no-trial' | 'blocked';
+
+/**
+ * What a failed licence check says of the TV's connection (./server-reach.ts): not known yet; our
+ * server answered; this TV has no internet; or the internet works and our server doesn't.
+ */
+export type ServerReach = 'checking' | 'answered' | 'no-internet' | 'us-down';
 
 export interface LicenceStatus {
   state: LicenceViewState;
@@ -81,6 +94,8 @@ export interface LicenceStatus {
    * covers another TV. Absent with no token, past its hold, or a code that holds nothing.
    */
   code?: CodeLicence;
+  /** A licence past its days without our server: `LicenceStatusInput.reach` decides whether it locks. Absent otherwise. */
+  overdue?: true;
 }
 
 /** The kinds of licence that cover a TV (protocol's token `licence`). */
@@ -102,6 +117,8 @@ export interface LicenceStatusInput {
    * day. Absent: a trial.
    */
   trial?: boolean;
+  /** What the last check reached, for a licence past its days without our server. Absent: `checking`. */
+  reach?: ServerReach | undefined;
 }
 
 /**
@@ -126,19 +143,24 @@ function earlier(a: number, b: number | null): number {
   return b !== null && b < a ? b : a;
 }
 
+/** The later of `a` and `b` (`b` may be `null` or absent: none). */
+function later(a: number, b: number | null | undefined): number {
+  return typeof b === 'number' && b > a ? b : a;
+}
+
 /** `found` with the code's holding (`code`, step 90b3) when there is one. */
 function withCode(found: LicenceStatus, code: CodeLicence | undefined): LicenceStatus {
   if (code !== undefined) found.code = code;
   return found;
 }
 
-/** The state from a token that still holds (`now` before `holds`); `refused`: a `locked` token's reason. */
-function fromToken(token: LicenceTokenDoc, now: number, holds: number, refused: LicenceLockReason): LicenceStatus {
+/** The state from a token that still holds (`now` before `holds`; `null`: a licence past its days, which a check alone changes); `refused`: a `locked` token's reason. */
+function fromToken(token: LicenceTokenDoc, now: number, holds: number | null, refused: LicenceLockReason): LicenceStatus {
   const seats = token.seats;
   const code = token.codeLicence;
   if (token.state === 'trial') {
     if (now >= token.trialEnds) return withCode(status('locked', null, 'over', seats, now, holds), code);
-    return withCode(status('trial', token.trialEnds, null, seats, now, earlier(holds, token.trialEnds)), code);
+    return withCode(status('trial', token.trialEnds, null, seats, now, earlier(token.trialEnds, holds)), code);
   }
   if (token.state === 'licensed') {
     const licence = token.licence;
@@ -146,7 +168,7 @@ function fromToken(token: LicenceTokenDoc, now: number, holds: number, refused: 
     // Only a pass ends (decision 20: a One and a Home are paid once).
     if (licence.kind !== 'pass') found = status('licensed', null, null, seats, now, holds);
     else if (now >= licence.until) return withCode(status('locked', null, 'over', seats, now, holds), code);
-    else found = status('licensed', licence.until, null, seats, now, earlier(holds, licence.until));
+    else found = status('licensed', licence.until, null, seats, now, earlier(licence.until, holds));
     found.kind = licence.kind;
     return withCode(found, code);
   }
@@ -154,10 +176,26 @@ function fromToken(token: LicenceTokenDoc, now: number, holds: number, refused: 
   return withCode(status('exempt', null, null, seats, now, holds), code);
 }
 
+/** When a token stops deciding; see the module's comment. */
+function holdOf(token: LicenceTokenDoc, policy: PolicyLicence, contact: number | null | undefined): number {
+  const holds = token.expiresAt + policy.graceDays * RULE_DAY_MS;
+  if (token.state === 'licensed') return later(holds, later(token.serverNow, contact) + LICENCE_OFFLINE_DAYS * RULE_DAY_MS);
+  if (token.state === 'exempt' && policy.lockFrom !== null) return later(holds, token.serverNow + (LICENCE_QUIET_DAYS + policy.graceDays) * RULE_DAY_MS);
+  return holds;
+}
+
+/** A licence past its days without our server: locked only where the TV has no internet. */
+function overdue(token: LicenceTokenDoc, now: number, reach: ServerReach | undefined): LicenceStatus {
+  let found = fromToken(token, now, null, 'over');
+  if (found.state !== 'licensed') return found;
+  if (reach === 'no-internet') found = status('locked', null, 'unchecked', token.seats, now, null);
+  found.overdue = true;
+  return found;
+}
+
 /** Where no rule locks the TV (step 98b2): `exempt` for the trial's days after the last contact, `answered` or a later `contact`, then `locked`. */
 function notLocking(answered: number, contact: number | null | undefined, policy: PolicyLicence, seats: number, now: number): LicenceStatus {
-  const last = typeof contact === 'number' && contact > answered ? contact : answered;
-  const until = last + policy.trialDays * RULE_DAY_MS;
+  const until = later(answered, contact) + policy.trialDays * RULE_DAY_MS;
   return now < until ? status('exempt', null, null, seats, now, until) : status('locked', null, 'unchecked', seats, now, null);
 }
 
@@ -168,8 +206,9 @@ export function licenceStatus(input: LicenceStatusInput): LicenceStatus {
   // A TV that never had a verified config counts the trial whatever it said (step 78x2).
   const noTrial = input.trial === false && policy.neverOnline !== true;
   if (token !== null) {
-    const holds = token.expiresAt + policy.graceDays * RULE_DAY_MS;
+    const holds = holdOf(token, policy, input.contact);
     if (now < holds) return fromToken(token, now, holds, noTrial ? 'no-trial' : 'over');
+    if (token.state === 'licensed') return overdue(token, now, input.reach);
     // The server's lock (a `trial` or `locked` token) outlives a config whose country has it off (step 78x3).
     if (policy.lockFrom === null && token.state !== 'trial' && token.state !== 'locked') return notLocking(token.serverNow, input.contact, policy, token.seats, now);
     return status('locked', null, token.state === 'locked' && token.blocked === true ? 'blocked' : 'unchecked', token.seats, now, null);

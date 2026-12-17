@@ -144,6 +144,8 @@ interface Options {
   respond?: () => FakeResponse | 'offline';
   /** Makes each opened database refuse read-write transactions. */
   readOnly?: boolean;
+  online?: () => boolean;
+  ask?: (root: string) => Promise<unknown>;
 }
 
 function setup(options: Options = {}) {
@@ -169,6 +171,8 @@ function setup(options: Options = {}) {
     },
     transport: net.transport,
     clock: time.clock,
+    online: options.online,
+    ask: options.ask ?? (() => Promise.reject(new Error('no other server may be asked here'))),
     derive: (secret, platform, appId) => {
       derived.push(`${secret}|${platform}|${appId}`);
       return Promise.resolve(fakeMaster(secret, platform, appId));
@@ -222,7 +226,7 @@ describe('LicenceService', () => {
   it('with no device ID and no "Not now" (the platform gave none): a random seed of its own, kept, and a check with exactly the four fields', async () => {
     const t = setup();
     const result = await t.service.run(REQUEST);
-    expect(result).toEqual({ status: trialAt(T0), token: 'fresh', failure: null, household: false, tvId: TV_ID });
+    expect(result).toEqual({ status: trialAt(T0), token: 'fresh', failure: null, household: false, tvId: TV_ID, reach: 'answered' });
     expect(t.randoms).toEqual([32]);
     expect(t.derived).toEqual([]);
     expect(await kv(t.factory, LICENCE_MASTER_KEY)).toEqual({ source: 'seed', master: toBase64Url(SEED) });
@@ -294,7 +298,7 @@ describe('LicenceService', () => {
       expect(t.sent).toEqual([]);
     });
     expect(cached).toEqual([{ status: trialAt(T0), token: 'cached', failure: null, household: false, tvId: TV_ID }]);
-    expect(result).toEqual({ status: { state: 'licensed', ends: null, reason: null, seats: 0, now: T0 + 1, changesAt: T0 + 14 * DAY, kind: 'one', code: { kind: 'one', ones: 2 } }, token: 'fresh', failure: null, household: false, tvId: TV_ID });
+    expect(result).toEqual({ status: { state: 'licensed', ends: null, reason: null, seats: 0, now: T0 + 1, changesAt: T0 + 1 + 60 * DAY, kind: 'one', code: { kind: 'one', ones: 2 } }, token: 'fresh', failure: null, household: false, tvId: TV_ID, reach: 'answered' });
   });
 
   it('on any failure keeps the cached token and says why', async () => {
@@ -319,7 +323,7 @@ describe('LicenceService', () => {
       const t = setup({ respond: () => response });
       await put(t.factory, LICENCE_MASTER_KEY, { source: 'seed', master: toBase64Url(SEED) });
       await put(t.factory, LICENCE_TOKEN_KEY, JSON.parse(answer()));
-      expect(await t.service.run(REQUEST), name).toEqual({ status: trialAt(T0), token: 'cached', failure, household: false, tvId: TV_ID });
+      expect(await t.service.run(REQUEST), name).toEqual({ status: trialAt(T0), token: 'cached', failure, household: false, tvId: TV_ID, reach: failure === 'network' ? 'checking' : 'us-down' });
       expect(await kv(t.factory, LICENCE_TOKEN_KEY), name).toEqual(JSON.parse(answer()));
     }
   });
@@ -335,7 +339,7 @@ describe('LicenceService', () => {
     await settle();
     expect(done).toBe(false);
     await t.time.advance(1);
-    expect(await run).toEqual({ status: { state: 'trial', ends: T0 + 42 * DAY, reason: null, seats: 0, now: T0 + LICENCE_TIMEOUT_MS, changesAt: T0 + 42 * DAY }, token: 'none', failure: 'timeout', household: false, tvId: TV_ID });
+    expect(await run).toEqual({ status: { state: 'trial', ends: T0 + 42 * DAY, reason: null, seats: 0, now: T0 + LICENCE_TIMEOUT_MS, changesAt: T0 + 42 * DAY }, token: 'none', failure: 'timeout', household: false, tvId: TV_ID, reach: 'checking' });
     wake();
     await settle();
     expect(t.cancelled()).toBe(1);
@@ -379,7 +383,7 @@ describe('LicenceService', () => {
     await t.service.run({ ...REQUEST, policy: null });
     t.time.set(T0 + 5 * DAY);
     const result = await t.service.run(REQUEST);
-    expect(result).toEqual({ status: { state: 'trial', ends: T0 + 42 * DAY, reason: null, seats: 0, now: T0 + 5 * DAY, changesAt: T0 + 42 * DAY }, token: 'none', failure: 'network', household: false, tvId: TV_ID });
+    expect(result).toEqual({ status: { state: 'trial', ends: T0 + 42 * DAY, reason: null, seats: 0, now: T0 + 5 * DAY, changesAt: T0 + 42 * DAY }, token: 'none', failure: 'network', household: false, tvId: TV_ID, reach: 'checking' });
     expect(await kv(t.factory, LICENCE_FIRST_KEY)).toBe(T0);
   });
 
@@ -436,6 +440,138 @@ describe('LicenceService', () => {
     online = true;
     expect((await t.service.run({ ...REQUEST, counted: 5 * DAY })).status.now).toBe(T0 + 2 * DAY);
     expect(await kv(t.factory, LICENCE_CLOCK_KEY)).toEqual({ floor: T0 + 2 * DAY, counted: 5 * DAY });
+  });
+
+  describe('what a failed check reached, and a licence past its days without our server', () => {
+    const HOME = { state: 'licensed', licence: { kind: 'home' }, trialEnds: undefined };
+    /** A TV with a licence checked at `T0` and one source, `days` later; `other`: whether its source's server answers (`null`: no source). */
+    const tv = async (days: number, respond: () => FakeResponse | 'offline', other: boolean | null, options: Pick<Options, 'online'> & { fields?: Record<string, unknown> } = {}) => {
+      const asked: string[] = [];
+      const t = setup({
+        respond,
+        online: options.online,
+        ask: (root) => {
+          asked.push(root);
+          return other === true ? Promise.resolve() : Promise.reject(new TypeError('Failed to fetch'));
+        },
+      });
+      await put(t.factory, LICENCE_MASTER_KEY, { source: 'seed', master: toBase64Url(SEED) });
+      await put(t.factory, LICENCE_TOKEN_KEY, JSON.parse(answer(options.fields ?? HOME)));
+      await put(t.factory, LICENCE_FIRST_KEY, T0);
+      if (other !== null) {
+        const db = await openDatabase(t.factory);
+        opened.push(db);
+        await transact(db, STORE.profile, 'readwrite', (tx) => {
+          tx.objectStore(STORE.profile).put({ id: 'current', doc: { sources: [{ id: 's1', type: 'm3u', name: 's', url: 'http://tv.example.org/l.m3u', added: 1 }] } });
+        });
+      }
+      t.time.set(T0 + days * DAY);
+      return { ...t, asked };
+    };
+    const said = (result: LicenceResult) => [result.status.state, result.status.overdue === true, result.reach, result.failure];
+
+    it('day 61, no answer from us nor from another server: locked; the cached state before it was not', async () => {
+      const t = await tv(61, () => 'offline', false);
+      const cached: LicenceResult[] = [];
+      const result = await t.service.run(REQUEST, (found) => cached.push(found));
+      expect(cached.map((one) => one.status.state)).toEqual(['licensed']);
+      expect(result).toEqual({
+        status: { state: 'locked', ends: null, reason: 'unchecked', seats: 0, now: T0 + 61 * DAY, changesAt: null, overdue: true },
+        token: 'cached',
+        failure: 'network',
+        household: false,
+        tvId: TV_ID,
+        reach: 'no-internet',
+      });
+      expect(t.asked).toEqual(['http://tv.example.org/']);
+      // Nothing of it is kept: the next run starts from the licence again.
+      expect(await kv(t.factory, LICENCE_TOKEN_KEY)).toEqual(JSON.parse(answer(HOME)));
+    });
+
+    it('day 61, another server answers: the licence goes on', async () => {
+      const t = await tv(61, () => 'offline', true);
+      expect(said(await t.service.run(REQUEST))).toEqual(['licensed', true, 'us-down', 'network']);
+    });
+
+    it('day 61, our server answers an error: the licence goes on, and no other server is asked', async () => {
+      for (const [status, failure] of [[500, 'status'], [403, 'status'], [401, 'refused'], [429, 'rate']] as const) {
+        const t = await tv(61, () => ({ status }), false);
+        expect(said(await t.service.run(REQUEST)), String(status)).toEqual(['licensed', true, 'us-down', failure]);
+        expect(t.asked, String(status)).toEqual([]);
+      }
+    });
+
+    it('day 61 with no server to ask: not known, so the licence goes on; the TV saying it is offline locks with no request', async () => {
+      const t = await tv(61, () => 'offline', null);
+      expect(said(await t.service.run(REQUEST))).toEqual(['licensed', true, 'checking', 'network']);
+      const off = await tv(61, () => 'offline', true, { online: () => false });
+      expect(said(await off.service.run(REQUEST))).toEqual(['locked', true, 'no-internet', 'network']);
+      expect(off.asked).toEqual([]);
+    });
+
+    it('day 59: no other server is asked; the answer says what the check reached', async () => {
+      const t = await tv(59, () => 'offline', false);
+      expect(said(await t.service.run(REQUEST))).toEqual(['licensed', false, 'checking', 'network']);
+      expect(t.asked).toEqual([]);
+      const down = await tv(59, () => ({ status: 503 }), false);
+      expect(said(await down.service.run(REQUEST))).toEqual(['licensed', false, 'us-down', 'status']);
+      const well = await tv(59, () => ({ body: answer({ ...HOME, serverNow: T0 + 59 * DAY, expiresAt: T0 + 66 * DAY }) }), false);
+      expect(said(await well.service.run(REQUEST))).toEqual(['licensed', false, 'answered', null]);
+    });
+
+    it('a trial past its hold is locked as before, and no other server is asked', async () => {
+      const t = await tv(20, () => 'offline', true, { fields: {} });
+      expect(said(await t.service.run(REQUEST))).toEqual(['locked', false, 'checking', 'network']);
+      expect(t.asked).toEqual([]);
+    });
+
+    it('something asked for (a voucher) says nothing of our server within the days; past them it is worked out too', async () => {
+      const early = await tv(59, () => ({ status: 503 }), false);
+      expect(await early.service.run({ ...REQUEST, voucher: 'ABCDEFGHJKMN' })).not.toHaveProperty('reach');
+      const late = await tv(61, () => 'offline', false);
+      expect(said(await late.service.run({ ...REQUEST, voucher: 'ABCDEFGHJKMN' }))).toEqual(['locked', true, 'no-internet', 'network']);
+    });
+  });
+
+  describe('a run nobody asked for (`quiet`) where nothing locks the TV', () => {
+    const FREE: LicenceRunRequest = { ...REQUEST, policy: { ...POLICY, lockFrom: null }, quiet: true };
+    const EXEMPT = { state: 'exempt', trialEnds: undefined };
+    /** A TV whose last check answered `fields` at `T0`, asked again `days` later. */
+    const later = async (days: number, fields: Record<string, unknown> = EXEMPT, request: LicenceRunRequest = FREE, code = false): Promise<{ sent: number; result: LicenceResult }> => {
+      const t = setup({ respond: () => ({ body: answer({ ...fields, serverNow: T0 + days * DAY, expiresAt: T0 + (days + 7) * DAY }) }) });
+      await put(t.factory, LICENCE_MASTER_KEY, { source: 'seed', master: toBase64Url(SEED) });
+      await put(t.factory, LICENCE_TOKEN_KEY, JSON.parse(answer(fields)));
+      await put(t.factory, LICENCE_FIRST_KEY, T0);
+      if (code) await put(t.factory, LICENCE_HOUSEHOLD_KEY, { code: CODES[0], key: toBase64Url(fakeHouseholdKey(CODES[0]!)) });
+      t.time.set(T0 + days * DAY);
+      return { result: await t.service.run(request), sent: t.sent.length };
+    };
+
+    it('sends nothing for 30 days after its last check; the kept token is the answer, with no failure', async () => {
+      for (const days of [0, 1, 13, 20, 29]) {
+        const { sent, result } = await later(days);
+        expect([sent, result.status.state, result.token, result.failure], String(days)).toEqual([0, 'exempt', 'cached', null]);
+      }
+      const { sent, result } = await later(30);
+      expect([sent, result.status.state, result.token]).toEqual([1, 'exempt', 'fresh']);
+    });
+
+    it('checks at once when asked, where a rule locks, on a Lablo code, and with any other token', async () => {
+      expect((await later(1, EXEMPT, { ...FREE, quiet: false })).sent, 'asked').toBe(1);
+      expect((await later(1, EXEMPT, { ...FREE, quiet: undefined })).sent, 'asked, unsaid').toBe(1);
+      expect((await later(1, EXEMPT, { ...FREE, policy: POLICY })).sent, 'a rule locks').toBe(1);
+      expect((await later(1, EXEMPT, { ...FREE, policy: { ...POLICY, lockFrom: T0 + 300 * DAY } })).sent, 'a rule locks later').toBe(1);
+      expect((await later(1, EXEMPT, FREE, true)).sent, 'on a code').toBe(1);
+      expect((await later(1, { state: 'licensed', licence: { kind: 'home' }, trialEnds: undefined })).sent, 'licensed').toBe(1);
+      expect((await later(1, {})).sent, 'a trial').toBe(1);
+      expect((await later(1, { state: 'locked', trialEnds: undefined, blocked: true })).sent, 'blocked').toBe(1);
+    });
+
+    it('checks when it has no token', async () => {
+      const t = setup();
+      await t.service.run(FREE);
+      expect(t.sent).toHaveLength(1);
+    });
   });
 
   describe('where no rule locks the TV, the last contact (step 98b2)', () => {
@@ -511,7 +647,7 @@ describe('LicenceService', () => {
 
   it('sends no check when it can’t keep the licence key it chose (a new seed each run would be a new TV)', async () => {
     const t = setup({ readOnly: true });
-    expect(await t.service.run(REQUEST)).toEqual({ status: { state: 'trial', ends: T0 + 42 * DAY, reason: null, seats: 0, now: T0, changesAt: T0 + 42 * DAY }, token: 'none', failure: 'storage', household: false });
+    expect(await t.service.run(REQUEST)).toEqual({ status: { state: 'trial', ends: T0 + 42 * DAY, reason: null, seats: 0, now: T0, changesAt: T0 + 42 * DAY }, token: 'none', failure: 'storage', household: false, reach: 'checking' });
     expect(t.sent).toEqual([]);
   });
 
@@ -555,6 +691,10 @@ describe('LicenceService', () => {
       { secret: '' },
       { counted: -1 },
       { counted: NaN },
+      { quiet: 1 },
+      { quiet: true, voucher: 'ABCDEFGHJKMN' },
+      { quiet: true, household: { label: 'TV' } },
+      { quiet: true, allow: true },
       { contact: 'yes' },
       { contact: null },
       { contact: 1 },
@@ -585,7 +725,7 @@ describe('LicenceService: no free trial after "Not now" (step 78x1a)', () => {
     const t = setup({ respond: lockedAnswer });
     const result = await t.service.run(DECLINED);
     // The server's `locked` says why on this TV: it has no free trial (step 78x1b).
-    expect(result).toEqual({ status: { state: 'locked', ends: null, reason: 'no-trial', seats: 0, now: T0, changesAt: T0 + 14 * DAY }, token: 'fresh', failure: null, household: false, tvId: TV_ID, canAllow: true });
+    expect(result).toEqual({ status: { state: 'locked', ends: null, reason: 'no-trial', seats: 0, now: T0, changesAt: T0 + 14 * DAY }, token: 'fresh', failure: null, household: false, tvId: TV_ID, canAllow: true, reach: 'answered' });
     expect(t.randoms).toEqual([32]);
     expect(await kv(t.factory, LICENCE_MASTER_KEY)).toEqual({ source: 'seed', master: toBase64Url(SEED), trial: false });
     expect(t.sent.map((s) => s.body)).toEqual([APP + '}']);
@@ -654,7 +794,7 @@ describe('LicenceService: no free trial after "Not now" (step 78x1a)', () => {
   it('offline before its first token, where its rule locks: locked from its first start, never a trial', async () => {
     const t = setup({ respond: () => 'offline' });
     const result = await t.service.run(DECLINED);
-    expect(result).toEqual({ status: { state: 'locked', ends: null, reason: 'no-trial', seats: 0, now: T0, changesAt: null }, token: 'none', failure: 'network', household: false, tvId: TV_ID, canAllow: true });
+    expect(result).toEqual({ status: { state: 'locked', ends: null, reason: 'no-trial', seats: 0, now: T0, changesAt: null }, token: 'none', failure: 'network', household: false, tvId: TV_ID, canAllow: true, reach: 'checking' });
     // The lock off for its rule: exempt, as any TV.
     expect((await t.service.run({ ...DECLINED, policy: { ...POLICY, lockFrom: null } })).status.state).toBe('exempt');
   });
@@ -1865,7 +2005,7 @@ describe('licenceHandlers', () => {
     client.on('cached', (r) => events.push(r));
     const result = await client.call('run', REQUEST);
     expect(events).toEqual([{ status: { state: 'trial', ends: T0 + 42 * DAY, reason: null, seats: 0, now: T0, changesAt: T0 + 42 * DAY }, token: 'none', failure: null, household: false, tvId: TV_ID }]);
-    expect(result).toEqual({ status: trialAt(T0), token: 'fresh', failure: null, household: false, tvId: TV_ID });
+    expect(result).toEqual({ status: trialAt(T0), token: 'fresh', failure: null, household: false, tvId: TV_ID, reach: 'answered' });
     // `code` (step 73a) and `householdId` (step 74a2): none kept here.
     expect(await client.call('code')).toBeNull();
     expect(await client.call('householdId')).toBeNull();

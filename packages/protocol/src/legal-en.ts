@@ -84,6 +84,7 @@ function terms(k: LegalFacts): LegalDoc {
         paragraphs: [
           'Backup, sync between your TVs, pairing a phone, the phone remote, usage reports and the support report are optional services. We may change, limit or stop them.',
           'To follow a court order or a valid notice, or to keep Lablo safe, we can switch off a feature, stop playback or close the app remotely, for everyone or for some countries, or block a source address for everyone.',
+          `A TV with a licence locks only after ${k.licence.offlineDays} days without the internet, never because our server is down.`,
         ],
       },
       {

@@ -146,10 +146,10 @@ beforeEach(async () => {
   await owner.trial.createMany({
     data: [
       trial(TVS[0]!, 'webos', '9.8.7', 'AQ', ago(1)),
-      // Exactly 14 days ago: still active.
-      trial(TVS[1]!, 'webos', '9.8.7', 'AQ', ago(14)),
-      // 15 days ago: no longer active.
-      trial(TVS[2]!, 'webos', '9.8.7', 'AQ', ago(15)),
+      // Exactly 35 days ago: still active.
+      trial(TVS[1]!, 'webos', '9.8.7', 'AQ', ago(35)),
+      // 36 days ago: no longer active.
+      trial(TVS[2]!, 'webos', '9.8.7', 'AQ', ago(36)),
       trial(TVS[3]!, 'tizen', '9.8.6', 'AQ', ago(2)),
       // Never sent its version.
       trial(TVS[4]!, 'tizen', null, 'AQ', ago(2)),

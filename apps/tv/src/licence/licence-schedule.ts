@@ -1,7 +1,7 @@
 import type { ReadonlySignal } from '@preact/signals';
 import { computed, signal } from '@preact/signals';
 import type { ConfigResult } from '@lablo/data';
-import type { LicenceLockReason, LicencePurchase, LicenceResult, LicenceRunRequest, LicenceStatus, LicenceViewState, PolicyLicence } from '@lablo/data/client';
+import type { LicenceLockReason, LicencePurchase, LicenceResult, LicenceRunRequest, LicenceStatus, LicenceViewState, PolicyLicence, ServerReach } from '@lablo/data/client';
 import { neverOnlinePolicy } from '@lablo/data/client';
 import type { LifecycleEvent } from '@lablo/platform-api';
 import { afterPaint } from '../data/after-paint';
@@ -22,6 +22,11 @@ import type { SchedulerTimers } from '../data/refresh-scheduler';
  *   run now, or right after the one in progress.
  * - **The cached state first:** the worker's `cached` event sets `view` before its check answers,
  *   so a locked TV is known locked at once.
+ * - **No check without a reason:** a run nobody asked for (no `checkNow`) says so (`quiet`), and the
+ *   worker sends nothing for one where no rule locks the TV, for 30 days after its last check.
+ * - **A licence past its days without our server** (`overdue`) locks only once its check has said
+ *   that the TV has no internet: the cached state shows no lock, none is kept for the next start,
+ *   and a TV it locked stays locked through the next checks, until one says otherwise.
  * - **The running-time count** (`RunningClock`): read for each run, and kept every 5 minutes and
  *   when the app hides. The worker's clock floor grows by it, so a clock set back while the server
  *   is blocked still runs out a token.
@@ -90,12 +95,16 @@ export interface LicenceView {
   readonly tvId?: string;
   /** "Allow this TV's ID" would start its trial (step 96y: `LicenceResult.canAllow`); absent: it wouldn't. */
   readonly canAllow?: boolean;
+  /** A licence past its days without our server (`LicenceStatus.overdue`): locked, the TV has no internet. */
+  readonly overdue?: boolean;
+  /** What the last check reached (`LicenceResult.reach`); absent: not said. */
+  readonly reach?: ServerReach;
 }
 
 /** An answer as main shows it at `at` (the TV's clock): its state, and its trusted time as `ahead`. */
 export function licenceViewOf(result: LicenceResult, at: number): LicenceView {
   const s = result.status;
-  return { state: s.state, ends: s.ends, reason: s.reason, seats: s.seats, household: result.household, ahead: s.now - at, kind: s.kind, code: s.code, tvId: result.tvId, canAllow: result.canAllow };
+  return { state: s.state, ends: s.ends, reason: s.reason, seats: s.seats, household: result.household, ahead: s.now - at, kind: s.kind, code: s.code, tvId: result.tvId, canAllow: result.canAllow, overdue: s.overdue, reach: result.reach };
 }
 
 /**
@@ -189,7 +198,7 @@ export function runningClock(storage: CountStorage | null, perfNow: () => number
  * The run's request but the policy, the count and what was asked: the build's, the device ID after
  * "Allow", and `declined` after "Not now" (step 78x1b).
  */
-export type LicenceBuildRequest = Omit<LicenceRunRequest, 'policy' | 'counted' | 'contact' | 'household' | 'purchase' | 'voucher' | 'allow'>;
+export type LicenceBuildRequest = Omit<LicenceRunRequest, 'policy' | 'counted' | 'contact' | 'quiet' | 'household' | 'purchase' | 'voucher' | 'allow'>;
 
 /** A create (step 73a): this TV's label in the household; with a typed `code`, a join (step 73b1). */
 export interface LicenceCreate {
@@ -364,7 +373,14 @@ export function createLicenceSchedule(options: LicenceScheduleOptions): LicenceS
     if (disposed) return;
     view.value = licenceViewOf(result, now());
     last.value = result;
-    keepLockHint(hints, lockReasonOf(view.peek(), null));
+    // (The next start asks again before it locks a licence past its days.)
+    keepLockHint(hints, result.status.overdue === true ? null : lockReasonOf(view.peek(), null));
+  };
+
+  /** The cached state, shown at once; a licence past its days that is locked stays so until the check's answer. */
+  const applyCached = (result: LicenceResult): void => {
+    const shown = view.peek();
+    if (result.status.overdue !== true || shown === null || shown.state !== 'locked') apply(result);
   };
 
   const schedule = (ms: number): void => {
@@ -400,11 +416,11 @@ export function createLicenceSchedule(options: LicenceScheduleOptions): LicenceS
     if (answer !== null && answer.status === 'fresh') reached = answer;
   };
 
-  /** A contact not told yet may lift this lock (step 98b2): no rule locks the TV, and it is locked for want of one. */
+  /** A contact not told yet may lift this lock (step 98b2): the TV is locked for want of one, and no rule locks it or it has a licence. */
   const contactFrees = (): boolean => {
     const policy = options.policy.peek();
     const shown = view.peek();
-    return reached !== null && policy !== null && policy !== undefined && policy.lockFrom === null && shown !== null && shown.reason === 'unchecked';
+    return reached !== null && policy !== null && policy !== undefined && shown !== null && shown.reason === 'unchecked' && (policy.lockFrom === null || shown.overdue === true);
   };
 
   async function run(): Promise<void> {
@@ -441,6 +457,7 @@ export function createLicenceSchedule(options: LicenceScheduleOptions): LicenceS
         counted: running.counted(),
       };
       if (telling !== null) request.contact = true;
+      if (ask === null && answered.length === 0) request.quiet = true;
       // "Not now" to the TV's ID (step 78x1b): no free trial, if the worker chooses its key now.
       if (build.declined === true) request.declined = true;
       // The TV's store country (step 94c4): the check sends it.
@@ -452,7 +469,7 @@ export function createLicenceSchedule(options: LicenceScheduleOptions): LicenceS
         else request.household = ask.code === undefined ? { label: ask.label } : { label: ask.label, code: ask.code };
       }
       running.keep();
-      const result = await engine.checkLicence(request, apply);
+      const result = await engine.checkLicence(request, applyCached);
       apply(result);
       answer = result;
       // (A config that came during the run is the next one's to tell.)

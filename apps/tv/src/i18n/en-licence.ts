@@ -32,6 +32,9 @@ export const EN_LICENCE = {
   'licence.over': 'Your free trial has ended.',
   'licence.passOver': 'Your pass has ended.',
   'licence.unchecked': "Lablo couldn't check your licence for too long. Connect the TV to the internet, then choose Check now.",
+  // A licence past its 60 days without our server (`LICENCE_OFFLINE_DAYS`): locked only while the TV has no internet; else the Licence page says so.
+  'licence.overdue': 'This TV has had no internet for more than 60 days. Connect it, then choose Check now: your licence is still yours.',
+  'licence.usDown': "Lablo's server isn't answering. There is nothing to do: your licence goes on.",
   // A TV with no free trial (RELAY step 78x1b: "Not now" to its ID; plain words in 96y, T5), and its ID allowed later
   // (96y, S6). Counsel's drafts (`COUNSEL_PENDING` in ./counsel.ts, Lablo-docs/omar-checklist.md §3).
   'licence.noTrial': "You chose not to use this TV's ID at setup, so it has no free trial.",
@@ -167,7 +170,7 @@ export const EN_LICENCE = {
   'licence.buy': 'Buy a licence',
   'licence.buyTitle': 'Buy a licence',
   // Decision 20 (RELAY step 90b3, Q4): the promise beside the prices, then Home and One, each with its line.
-  'licence.buyPromise': 'Pay once, no subscription. Refund within 14 days.',
+  'licence.buyPromise': 'Pay once, no subscription. Refund within 14 days. The TV needs the internet at least once every 60 days.',
   'licence.buyHow': 'Choose one to pay on this TV.',
   'licence.one': 'One licence',
   'licence.buyOneLine': 'This TV. You can move it to another later.',

@@ -13,7 +13,10 @@ import { shownAlert } from './alerts';
 import { addXtreamAndWatch, settled, trackErrors } from './onboard';
 import { appIdle, writeProfile } from './profile-edit';
 import { RemoteDriver } from './remote-driver';
+import { ENGLISH } from '../apps/tv/src/i18n/english';
+import { AR } from '../apps/tv/src/i18n/ar';
 import { SETTINGS_ROWS, openSettings, toSettingsRow, goSettingsRow } from './settings-rows';
+import { answerOnTv } from './tv-answers';
 import type { TvClock } from './tv-clock';
 import { installTvClock, setHidden } from './tv-clock';
 
@@ -43,6 +46,12 @@ import { installTvClock, setHidden } from './tv-clock';
  *   (the first view of a start only); a start on day 37 shows "6 days" (BACK: Later), a start the
  *   same day none; shown again on day 40, "3 days", whose Buy opens the Buy screen; a start on day
  *   42 that plays the last channel shows none over the player, then "within a day" once it closes.
+ * - **A licence, 60 days without our server:** day 59 and day 61 with our server answering errors,
+ *   licensed and no card (the Licence page says our server isn't answering); day 61 with nothing
+ *   answering, the card after the check, not kept for the next start; the internet back and our
+ *   server still down, "Check now" lifts it; our server back, the licence as before.
+ * - **Nothing locks the TV:** one check, none at the starts of the next 29 days, one on day 31, and
+ *   one at once when asked or when a rule locks it; a block waits for that check.
  * - **In Ramadan** (step 96h1, Makkah in the profile, 15 Ramadan at 14:00): 10 days left, Iftar's
  *   countdown keeps the header's slot; 3 days left, the chip in the accent takes it and the
  *   countdown goes from the header.
@@ -78,6 +87,7 @@ test.afterAll(async () => {
 });
 test.afterEach(() => {
   config.licence.next = null;
+  config.outage = null;
 });
 
 function focus(page: Page): Promise<string> {
@@ -337,6 +347,81 @@ for (const { locale, tag } of [
     expect(errors).toEqual([]);
   });
 
+  test(`a licence, 60 days without our server: our outage locks nothing, no internet does, and the internet lifts it (${locale})`, async ({ page }) => {
+    test.setTimeout(180_000);
+    const words = tag === 'ar' ? AR : ENGLISH;
+    const errors = trackErrors(page);
+    const remote = new RemoteDriver(page);
+    const tv = await installTvClock(page);
+    const t0 = Date.now();
+    // Another host on the internet: the signed config's speed test file.
+    const other = await startConfigServer('');
+    try {
+      // (Asked for its root only: the file is never there.)
+      config.serve(devSignedAnswer(doc({ licence: lockingLicence(TRIAL_DAYS, t0 - DAY), speedTest: { url: `${other.origin}/speed.bin`, bytes: 25_000_000 } })));
+      config.licence.next = { state: 'licensed', licence: { kind: 'home' }, at: t0 };
+      const live = await start(remote);
+      await settled(live);
+      const seen = () => licence(page).then((v) => (v === null ? null : [v.state, v.overdue === true, v.reach ?? null]));
+      await expect.poll(seen, { timeout: 20_000 }).toEqual(['licensed', false, 'answered']);
+
+      await test.step('day 59, our server answering errors: licensed', async () => {
+        config.outage = 'error';
+        await onDay(tv, t0, 59);
+        await page.reload();
+        await expect.poll(seen, { timeout: 20_000 }).toEqual(['licensed', false, 'us-down']);
+        await expect(page.getByTestId('licence-lock')).toHaveCount(0);
+      });
+
+      await test.step('day 62: past the 60 days and still licensed; the Licence page says why, and that nothing is to do', async () => {
+        await onDay(tv, t0, 62);
+        await page.reload();
+        await expect.poll(seen, { timeout: 20_000 }).toEqual(['licensed', true, 'us-down']);
+        await expect(page.getByTestId('licence-lock')).toHaveCount(0);
+        await expect.poll(() => focus(page)).toMatch(/^live\//);
+        await openSettings(remote, next);
+        await toSettingsRow(remote, 'licence');
+        await remote.press('OK');
+        await expect(page.getByTestId('licence')).toHaveAttribute('data-state', 'licensed');
+        expect(await text(page, 'licence-us-down')).toBe(words['licence.usDown']);
+        await page.screenshot({ path: path.join(SHOTS, `licence-time-${tag}-us-down.png`) });
+      });
+
+      await test.step('day 62, nothing on the internet answering: the card after the check, and nothing kept for the next start', async () => {
+        config.outage = 'gone';
+        other.outage = 'gone';
+        await page.reload();
+        await expect.poll(seen, { timeout: 20_000 }).toEqual(['locked', true, 'no-internet']);
+        await expect.poll(() => focus(page), { timeout: 15_000 }).toBe('licence-lock/actions/0');
+        expect(await text(page, 'licence-lock-title')).toBe(words['lock.offlineTitle']);
+        expect(await text(page, 'licence-lock-line')).toBe(words['licence.overdue']);
+        expect(await page.evaluate(() => localStorage.getItem('lablo.licence.locked'))).toBeNull();
+        await page.screenshot({ path: path.join(SHOTS, `licence-time-${tag}-overdue.png`) });
+        // "Check now" with nothing there still: the card stays.
+        await remote.press('OK');
+        await expect(page.getByTestId('licence-lock')).toHaveAttribute('data-check', 'failed', { timeout: 15_000 });
+        expect(await focus(page)).toBe('licence-lock/actions/0');
+      });
+
+      await test.step('the internet back, our server not: "Check now" lifts the card', async () => {
+        other.outage = null;
+        await remote.press('OK');
+        await expect.poll(() => focus(page), { timeout: 15_000 }).toMatch(/^live\//);
+        expect(await seen()).toEqual(['licensed', true, 'us-down']);
+      });
+
+      await test.step('our server back: the licence as before', async () => {
+        config.outage = null;
+        config.licence.next = { state: 'licensed', licence: { kind: 'home' }, at: tv.now() };
+        expect((await checkNow(page))?.state).toBe('licensed');
+        expect(await seen()).toEqual(['licensed', false, 'answered']);
+      });
+      expect(errors).toEqual([]);
+    } finally {
+      await other.close();
+    }
+  });
+
   test(`the clock set back: no days added, a token's hold ends on the worker's floor, and a run due while hidden still comes (${locale})`, async ({ page }) => {
     test.setTimeout(180_000);
     const errors = trackErrors(page);
@@ -439,6 +524,75 @@ for (const { locale, tag } of [
       expect((await checkNow(page))?.state).toBe('exempt');
       await expect.poll(() => focus(page), { timeout: 15_000 }).toMatch(/^live\//);
       await expect(page.getByTestId('live-licence')).toHaveCount(0);
+    });
+
+    expect(errors).toEqual([]);
+  });
+
+  test(`nothing locks the TV: it checks once in 30 days, or at once when asked or when a rule locks it (${locale})`, async ({ page }) => {
+    test.setTimeout(180_000);
+    const errors = trackErrors(page);
+    const remote = new RemoteDriver(page);
+    const tv = await installTvClock(page);
+    const t0 = Date.now();
+    config.serve(lockOffConfig(t0));
+    const exempt = () => ({ state: 'exempt' as const, at: tv.now() });
+    config.licence.next = exempt();
+    const asked = () => config.licence.requests.length;
+    const before = asked();
+    const live = await start(remote);
+    await settled(live);
+    // Its setup asked nothing of the trial, as no rule locks it: a TV that has answered checks.
+    expect(asked()).toBe(before);
+    await answerOnTv(page, ['trialId'], true);
+    await page.reload();
+    await expect.poll(asked, { timeout: 20_000 }).toBe(before + 1);
+    await expect.poll(() => licence(page).then((v) => v?.state ?? null)).toBe('exempt');
+
+    /** A start on `day`, its licence run done. */
+    const startOn = async (day: number): Promise<void> => {
+      await onDay(tv, t0, day);
+      config.licence.next = exempt();
+      await page.reload();
+      await expect.poll(() => licence(page).then((v) => v?.state ?? null), { timeout: 20_000 }).toBe('exempt');
+      await appIdle(page);
+    };
+
+    await test.step('the starts of days 2 and 30: no check', async () => {
+      await startOn(2);
+      await startOn(30);
+      expect(asked()).toBe(before + 1);
+    });
+
+    await test.step('asked for: a check at once', async () => {
+      expect((await checkNow(page))?.state).toBe('exempt');
+      expect(asked()).toBe(before + 2);
+    });
+
+    await test.step('31 days after that one: a check', async () => {
+      await startOn(59);
+      expect(asked()).toBe(before + 2);
+      await startOn(61);
+      expect(asked()).toBe(before + 3);
+    });
+
+    await test.step('a rule locks it: a check at once, 20 days after the last, with no card before its answer; a block comes with it', async () => {
+      await onDay(tv, t0, 81);
+      config.licence.next = { state: 'locked', blocked: true, at: tv.now() };
+      config.serve(lockingConfig(t0));
+      const reasons = await page.evaluate(async () => {
+        const found: (string | null)[] = [];
+        await window.__LABLO_TEST__?.refreshConfig();
+        for (let i = 0; i < 100; i++) {
+          const card = document.querySelector('[data-testid=licence-lock]');
+          const reason = card === null ? null : card.getAttribute('data-reason');
+          if (found[found.length - 1] !== reason) found.push(reason);
+          await new Promise((resolve) => setTimeout(resolve, 50));
+        }
+        return found;
+      });
+      expect(asked()).toBe(before + 4);
+      expect(reasons).toEqual([null, 'blocked']);
     });
 
     expect(errors).toEqual([]);

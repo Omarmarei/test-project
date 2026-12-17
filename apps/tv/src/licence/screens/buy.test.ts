@@ -836,7 +836,7 @@ describe('the Buy screen as drawn', () => {
   it('says the promise (paid once, no subscription, the refund), then each offer as the shelf lists it with the store’s price text, how to pay, then its buttons', () => {
     const tree = draw();
     expect(textOf(byTestId(tree, 'licence-buy-title'))).toBe('Buy a licence');
-    expect(textOf(byTestId(tree, 'licence-buy-promise'))).toBe('Pay once, no subscription. Refund within 14 days.');
+    expect(textOf(byTestId(tree, 'licence-buy-promise'))).toBe('Pay once, no subscription. Refund within 14 days. The TV needs the internet at least once every 60 days.');
     expect(textOf(byTestId(tree, 'licence-buy-how'))).toBe('Choose one to pay on this TV.');
     expect(byTestId(tree, 'licence-buy-elsewhere')).toHaveLength(0);
     const offers = byTestId(tree, 'licence-buy-offer-0').concat(byTestId(tree, 'licence-buy-offer-1'));

@@ -95,6 +95,7 @@ function terms(k: LegalFacts): LegalDoc {
         paragraphs: [
           'La sauvegarde, la synchronisation entre vos télés, le jumelage d’un téléphone, la télécommande par téléphone, les rapports d’utilisation et le rapport au soutien sont des services facultatifs. Nous pouvons les modifier, les limiter ou y mettre fin.',
           'Pour respecter une ordonnance d’un tribunal ou un avis valide, ou pour protéger Lablo, nous pouvons à distance désactiver une fonction, arrêter la lecture ou fermer l’application, pour tous ou pour certains pays, ou bloquer l’adresse d’une source pour tous.',
+          `Une télé sous licence ne se verrouille qu’après ${k.licence.offlineDays}${NB}jours sans Internet, jamais à cause de notre serveur.`,
         ],
       },
       {

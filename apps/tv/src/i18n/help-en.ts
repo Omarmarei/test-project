@@ -98,7 +98,7 @@ export function englishHelp(n: HelpNames): HelpTopicTexts {
       hint: 'The free trial, One or Home, and your other TVs',
       blocks: [
         p('The free trial has everything in Lablo, and the days left show on the screen. When it ends, Lablo locks until the TV has a licence. Your sources, favourites and settings stay on the TV.'),
-        p('A One licence covers one TV. A Home licence covers all your TVs, up to 5. You pay once, and neither has an end date.'),
+        p('A One licence covers one TV. A Home licence covers all your TVs, up to 5. You pay once, and neither has an end date. The TV needs the internet at least once every 60 days.'),
         p(`To add a TV to a Home licence, choose “I already have a licence” on the new TV. Then, on a TV that has the licence, open “${n.licence}” in Settings, choose “Add a TV” and type the link code the new TV shows.`),
         p('To move a licence to another TV, remove the old TV in “Your TVs” first, on the same page. A One then goes to the TV that has been on your Lablo code longest without a licence.'),
         p('For a refund, write to support: “Contact support” in Help has the address.'),

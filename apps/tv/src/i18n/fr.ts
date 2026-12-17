@@ -1124,6 +1124,8 @@ export const FR: Readonly<Record<MessageKey, string>> = {
   'licence.over': 'Votre essai gratuit a pris fin.',
   'licence.passOver': 'Votre passe a pris fin.',
   'licence.unchecked': "Lablo n'a pas pu vérifier votre licence depuis trop longtemps. Connectez la télé à Internet, puis choisissez Vérifier.",
+  'licence.overdue': "Cette télé n'a pas eu Internet depuis plus de 60 jours. Connectez-la, puis choisissez Vérifier : votre licence est toujours à vous.",
+  'licence.usDown': "Le serveur de Lablo ne répond pas. Vous n'avez rien à faire : votre licence continue.",
 
   // [draft for counsel] Step 96y (`COUNSEL_PENDING`).
   'licence.noTrial': "Vous avez choisi de ne pas utiliser l'ID de cette télé lors de la configuration. Elle n'a donc pas d'essai gratuit.",
@@ -1256,7 +1258,7 @@ export const FR: Readonly<Record<MessageKey, string>> = {
 
   'licence.buy': 'Acheter une licence',
   'licence.buyTitle': 'Acheter une licence',
-  'licence.buyPromise': 'Un seul paiement, sans abonnement. Remboursement sous 14 jours.',
+  'licence.buyPromise': "Un seul paiement, sans abonnement. Remboursement sous 14 jours. La télé a besoin d'Internet au moins une fois tous les 60 jours.",
   'licence.buyHow': 'Choisissez-en une pour payer sur cette télé.',
   'licence.one': 'Licence One',
   'licence.buyOneLine': 'Cette télé. Vous pourrez la transférer à une autre plus tard.',

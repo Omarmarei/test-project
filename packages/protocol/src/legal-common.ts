@@ -54,13 +54,13 @@ export const REPORTS_TERMS = { idDays: 30 } as const;
  * The licence's numbers the terms quote (RELAY step 85a1): the TVs a One covers (decision 20; the
  * texts say "one TV" in words, so legal.test.ts asks for a rewording if it is ever more), the TVs
  * a Lablo code holds and a Home covers, the removals allowed in a window of days, the free trial's
- * days and the refund's. Copies, since this module imports nothing: legal.test.ts pins `oneTvs`
+ * days, the days a TV with a licence may be without the internet, and the refund's. Copies, since this module imports nothing: legal.test.ts pins `oneTvs`
  * and `tvs` to ./licence.ts's `LICENCE_KINDS` and `tvs` to its `LICENCE_SEATS_MAX`,
  * `removals` and `removalDays` to its `SEAT_REMOVALS_MAX` and `SEAT_REMOVALS_DAYS`, `trialDays` to
  * the committed config's `licence.trialDays` (production's is step 34's) and `refundDays` to
- * PLAN-2 §2's "refundable within 14 days".
+ * PLAN-2 §2's "refundable within 14 days"; `offlineDays` to ./rules.ts's `LICENCE_OFFLINE_DAYS`.
  */
-export const LICENCE_TERMS = { oneTvs: 1, tvs: 5, removals: 5, removalDays: 30, trialDays: 42, refundDays: 14 } as const;
+export const LICENCE_TERMS = { oneTvs: 1, tvs: 5, removals: 5, removalDays: 30, trialDays: 42, offlineDays: 60, refundDays: 14 } as const;
 
 /**
  * The phone remote's relay rooms (step 85a1): a room ends this many hours after it opened, or after
