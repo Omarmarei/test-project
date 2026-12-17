@@ -164,7 +164,7 @@ describe('createLicenceSchedule', () => {
     t.counts.counted = 1234;
     t.policy.value = POLICY;
     await settle();
-    expect(t.engine.runs.map((r) => r.request)).toEqual([{ ...BUILD, policy: POLICY, counted: 1234 }]);
+    expect(t.engine.runs.map((r) => r.request)).toEqual([{ ...BUILD, policy: POLICY, counted: 1234, quiet: true }]);
     expect(t.counts.kept).toBe(1);
     // A second start does nothing.
     t.schedule.start();
@@ -344,7 +344,7 @@ describe('createLicenceSchedule', () => {
       t.config.value = answered('cached');
       t.paint();
       await settle();
-      expect(t.engine.runs.map((r) => r.request)).toEqual([{ ...BUILD, policy: OFF, counted: 0 }]);
+      expect(t.engine.runs.map((r) => r.request)).toEqual([{ ...BUILD, policy: OFF, counted: 0, quiet: true }]);
       t.engine.last.resolve(result(status('exempt')));
       await settle();
       t.config.value = answered('fresh');
@@ -354,7 +354,7 @@ describe('createLicenceSchedule', () => {
       t.time.advance(LICENCE_CHECK_MS);
       await settle();
       expect(t.engine.runs).toHaveLength(2);
-      expect(t.engine.last.request).toEqual({ ...BUILD, policy: OFF, counted: 0, contact: true });
+      expect(t.engine.last.request).toEqual({ ...BUILD, policy: OFF, counted: 0, contact: true, quiet: true });
       t.engine.last.resolve(result(status('exempt')));
       await settle();
       t.time.advance(LICENCE_CHECK_MS);
@@ -842,6 +842,129 @@ describe('createLicenceSchedule', () => {
     await checked;
   });
 
+  it('says which runs nobody asked for (`quiet`): the schedule’s own and a policy’s change, never a `checkNow`', async () => {
+    const t = setup();
+    t.schedule.start();
+    t.paint();
+    await settle();
+    expect(t.engine.last.request.quiet).toBe(true);
+    t.engine.last.resolve(result(status('exempt')));
+    await settle();
+    void t.schedule.checkNow();
+    await settle();
+    expect(t.engine.runs).toHaveLength(2);
+    expect(t.engine.last.request).not.toHaveProperty('quiet');
+    // A policy that changes during it, then the 12 hours.
+    t.policy.value = { ...POLICY, trialDays: 30 };
+    t.engine.last.resolve(result(status('exempt')));
+    await settle();
+    expect(t.engine.runs).toHaveLength(3);
+    expect(t.engine.last.request.quiet).toBe(true);
+    t.engine.last.resolve(result(status('exempt'), 'cached'));
+    await settle();
+    t.time.advance(LICENCE_CHECK_MS);
+    await settle();
+    expect(t.engine.runs).toHaveLength(4);
+    expect(t.engine.last.request.quiet).toBe(true);
+    // Asked while a run goes on: the next one is the asked one.
+    void t.schedule.checkNow({ voucher: '0123456789AB' });
+    t.engine.last.resolve(result(status('exempt')));
+    await settle();
+    expect(t.engine.last.request).toMatchObject({ voucher: '0123456789AB' });
+    expect(t.engine.last.request).not.toHaveProperty('quiet');
+  });
+
+  describe('a licence past its days without our server (`overdue`)', () => {
+    const OPEN = result(status('licensed', { kind: 'home', overdue: true }), 'cached');
+    /** The check's answer: what it reached decides. */
+    const answer = (reach: LicenceResult['reach'], failure: LicenceResult['failure'] = 'network'): LicenceResult => ({
+      ...result(reach === 'no-internet' ? status('locked', { reason: 'unchecked', overdue: true }) : status('licensed', { kind: 'home', overdue: true }), 'cached', failure),
+      reach,
+    });
+
+    it('no internet: no lock until the check says so, then the lock; the next start again shows none until then', async () => {
+      const storage = hintStorage();
+      const t = setup({ hint: storage });
+      t.schedule.start();
+      t.paint();
+      await settle();
+      t.engine.last.cached(OPEN);
+      expect(t.schedule.locked.value).toBeNull();
+      t.engine.last.resolve(answer('no-internet'));
+      await settle();
+      expect(t.schedule.locked.value).toBe('unchecked');
+      expect(t.schedule.view.value).toMatchObject({ state: 'locked', overdue: true, reach: 'no-internet' });
+      expect(storage.kept.has(LICENCE_LOCKED_KEY)).toBe(false);
+      expect(setup({ hint: storage }).schedule.locked.value).toBeNull();
+    });
+
+    it('a lock kept by an earlier start is taken away by the cached state, before the check answers', async () => {
+      const storage = hintStorage('unchecked');
+      const t = setup({ hint: storage });
+      expect(t.schedule.locked.value).toBe('unchecked');
+      t.schedule.start();
+      t.paint();
+      await settle();
+      t.engine.last.cached(OPEN);
+      expect(t.schedule.locked.value).toBeNull();
+      expect(storage.kept.has(LICENCE_LOCKED_KEY)).toBe(false);
+    });
+
+    it('our server down: no lock, and the view says so', async () => {
+      const t = setup();
+      t.schedule.start();
+      t.paint();
+      await settle();
+      t.engine.last.resolve(answer('us-down', 'status'));
+      await settle();
+      expect(t.schedule.locked.value).toBeNull();
+      expect(t.schedule.view.value).toMatchObject({ state: 'licensed', reach: 'us-down' });
+    });
+
+    it('locked, it stays locked while it checks again every 30 minutes; our server answering 503 opens it', async () => {
+      const t = setup();
+      t.schedule.start();
+      t.paint();
+      await settle();
+      t.engine.last.resolve(answer('no-internet'));
+      await settle();
+      const seen: (LicenceLockReason | null)[] = [];
+      t.schedule.locked.subscribe((reason) => seen.push(reason));
+      t.time.advance(LICENCE_RETRY_MS);
+      await settle();
+      expect(t.engine.runs).toHaveLength(2);
+      t.engine.last.cached(OPEN);
+      t.engine.last.resolve(answer('no-internet'));
+      await settle();
+      expect(seen).toEqual(['unchecked']);
+      // The internet is back, our server is not.
+      t.time.advance(LICENCE_RETRY_MS);
+      await settle();
+      t.engine.last.cached(OPEN);
+      expect(seen).toEqual(['unchecked']);
+      t.engine.last.resolve(answer('us-down', 'status'));
+      await settle();
+      expect(seen).toEqual(['unchecked', null]);
+    });
+
+    it('a config from our server opens it at once, whatever the rule: the next run tells of it', async () => {
+      const t = setup({ config: null });
+      t.schedule.start();
+      t.paint();
+      await settle();
+      t.engine.last.resolve(answer('no-internet'));
+      await settle();
+      expect(t.schedule.locked.value).toBe('unchecked');
+      expect(t.engine.runs).toHaveLength(1);
+      t.config.value = { status: 'fresh', policy: noPolicy(), issuedAt: 1, expiresAt: 2, failure: null, stored: true };
+      await settle();
+      expect(t.engine.runs).toHaveLength(2);
+      expect(t.engine.last.request.contact).toBe(true);
+      t.engine.last.cached(result(status('licensed', { kind: 'home' }), 'cached'));
+      expect(t.schedule.locked.value).toBeNull();
+    });
+  });
+
   it('is idle while no worker runs', async () => {
     const t = setup();
     expect(t.schedule.idle()).toBe(true);
@@ -862,9 +985,9 @@ describe('createLicenceSchedule', () => {
       await settle();
       return t.engine.last.request;
     };
-    expect(await asked({ ...BUILD, declined: true })).toEqual({ ...BUILD, declined: true, policy: POLICY, counted: 0 });
-    expect(await asked({ ...BUILD, declined: false })).toEqual({ ...BUILD, policy: POLICY, counted: 0 });
-    expect(await asked(BUILD)).toEqual({ ...BUILD, policy: POLICY, counted: 0 });
+    expect(await asked({ ...BUILD, declined: true })).toEqual({ ...BUILD, declined: true, policy: POLICY, counted: 0, quiet: true });
+    expect(await asked({ ...BUILD, declined: false })).toEqual({ ...BUILD, policy: POLICY, counted: 0, quiet: true });
+    expect(await asked(BUILD)).toEqual({ ...BUILD, policy: POLICY, counted: 0, quiet: true });
   });
 
   it('passes the TV’s store country on (step 94c4), and leaves it out when the platform gave none', async () => {
@@ -875,8 +998,8 @@ describe('createLicenceSchedule', () => {
       await settle();
       return t.engine.last.request;
     };
-    expect(await asked({ ...BUILD, storeCountry: 'SA' })).toEqual({ ...BUILD, storeCountry: 'SA', policy: POLICY, counted: 0 });
-    expect(await asked({ ...BUILD, storeCountry: null })).toEqual({ ...BUILD, policy: POLICY, counted: 0 });
+    expect(await asked({ ...BUILD, storeCountry: 'SA' })).toEqual({ ...BUILD, storeCountry: 'SA', policy: POLICY, counted: 0, quiet: true });
+    expect(await asked({ ...BUILD, storeCountry: null })).toEqual({ ...BUILD, policy: POLICY, counted: 0, quiet: true });
   });
 
   it('treats a request that can’t be made as a failed run', async () => {

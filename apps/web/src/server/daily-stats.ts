@@ -80,8 +80,8 @@ export const STATS_FRESH_DAYS = 2;
 /** How far back a run writes a day that has no `day.done`. */
 export const STATS_BACK_DAYS = 7;
 
-/** A TV is active while its latest licence check is this recent. */
-export const ACTIVE_TV_DAYS = 14;
+/** A TV is active while its latest licence check is this recent: one that needs no licence checks once in 30 days (`LICENCE_QUIET_DAYS`). */
+export const ACTIVE_TV_DAYS = 35;
 
 /** The crashes of one day read for their signatures, at most. */
 export const CRASHES_READ = 5000;

@@ -6,7 +6,9 @@ import type { ItemBinding } from '@lablo/ui';
 import { createNavigator } from '@lablo/ui';
 import { describe, expect, it } from 'vitest';
 import { appI18n } from '../../i18n';
+import { AR } from '../../i18n/ar';
 import type { LicenceView } from '../licence-schedule';
+import type { LicenceCheck } from './licence-page';
 import { LICENCE_ACTIONS, LICENCE_SCREEN, LICENCE_SEAT_LIMIT, createLicencePage } from './licence-page';
 import { LicencePageView, checkLine, licenceText } from './LicencePage';
 
@@ -218,9 +220,28 @@ describe('the Licence page’s words', () => {
       seats: null,
       elsewhere: null,
     });
+    // A licence on a TV with no internet for more than 60 days.
+    expect(licenceText(en, view('locked', { reason: 'unchecked', overdue: true }), T0).line).toBe('This TV has had no internet for more than 60 days. Connect it, then choose Check now: your licence is still yours.');
     // A TV with no free trial (step 78x1b).
     expect(licenceText(en, view('locked', { reason: 'no-trial' }), T0)).toEqual({ heading: 'Lablo is locked', line: "You chose not to use this TV's ID at setup, so it has no free trial.", seats: null, elsewhere: null });
     expect(licenceText(ar, view('locked', { reason: 'no-trial' }), T0).line).toBe('اخترت عدم استخدام معرّف هذا التلفاز عند الإعداد، فليست له فترة تجريبية مجانية.');
+  });
+
+  it('says that our server is down, in place of the failed check’s line, on a TV with a licence only; never with a lock', () => {
+    const page = (shown: LicenceView, check: LicenceCheck = 'idle') => LicencePageView({ i18n: en, view: shown, check, clock: T0, button: () => idle });
+    const words = "Lablo's server isn't answering. There is nothing to do: your licence goes on.";
+    const down = view('licensed', { kind: 'home', reach: 'us-down' });
+    for (const check of ['idle', 'failed'] as const) {
+      expect(textOf(byTestId(page(down, check), 'licence-us-down')), check).toBe(words);
+      expect(byTestId(page(down, check), 'licence-check-line'), check).toHaveLength(0);
+    }
+    expect(byTestId(page(down, 'checking'), 'licence-check-line')).toHaveLength(1);
+    const none = [view('licensed', { kind: 'home', reach: 'answered' }), view('licensed', { kind: 'home', reach: 'checking' }), view('licensed', { kind: 'home' }), view('locked', { reason: 'unchecked', overdue: true, reach: 'no-internet' }), view('locked', { reason: 'over', reach: 'us-down' }), view('trial', { ends: T0 + DAY, reach: 'us-down' }), view('exempt', { reach: 'us-down' })];
+    for (const shown of none) {
+      expect(byTestId(page(shown, 'failed'), 'licence-us-down'), JSON.stringify(shown)).toHaveLength(0);
+      expect(textOf(byTestId(page(shown, 'failed'), 'licence-check-line')), JSON.stringify(shown)).toBe("Lablo couldn't check it. Try again later.");
+    }
+    expect(textOf(byTestId(LicencePageView({ i18n: ar, view: down, check: 'idle', clock: T0, button: () => idle }), 'licence-us-down'))).toBe(AR['licence.usDown']);
   });
 
   it('says the lock is off here, or that it hasn’t checked yet', () => {

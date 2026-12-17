@@ -50,6 +50,9 @@ interface LabloLicenceView {
   readonly kind?: 'one' | 'home' | 'pass';
   /** What the TV's Lablo code holds (step 90b3). */
   readonly code?: { readonly kind: 'home' } | { readonly kind: 'one'; readonly ones: number } | { readonly kind: 'pass'; readonly until: number };
+  /** A licence past its 60 days without our server, and what the last check reached. */
+  readonly overdue?: boolean;
+  readonly reach?: 'checking' | 'answered' | 'no-internet' | 'us-down';
   /** The TV ID support asks for (step 94c4). */
   readonly tvId?: string;
 }

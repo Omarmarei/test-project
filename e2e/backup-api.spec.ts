@@ -317,7 +317,8 @@ for (const language of ['en', 'ar'] as const) {
       // committed config's block), so the TV is exempt. Each check carries exactly the four fields.
       // Since step 94c4 the answer names the TV's ID: its licence ID's hash, as the TV shows it.
       const licence = licenceKeys(master);
-      expect(await page.evaluate(() => window.__LABLO_TEST__!.checkLicence())).toEqual({ state: 'exempt', ends: null, reason: null, seats: 0, household: false, ahead: expect.any(Number), tvId: tvIdLabel(tokenHash(licence.tvId)!) });
+      // (`us-down`: the bundled config lists no dev licence key, so the dev server's token is dropped.)
+      expect(await page.evaluate(() => window.__LABLO_TEST__!.checkLicence())).toEqual({ state: 'exempt', ends: null, reason: null, seats: 0, household: false, ahead: expect.any(Number), reach: 'us-down', tvId: tvIdLabel(tokenHash(licence.tvId)!) });
       const checks = front.received.filter((r) => r.method === 'POST' && r.path === '/v1/licence/check');
       // The live screen's first run after the reload, and the one asked for.
       expect(checks.length).toBeGreaterThanOrEqual(2);

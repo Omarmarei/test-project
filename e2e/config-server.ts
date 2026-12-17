@@ -57,6 +57,8 @@ export interface ConfigServer {
   readonly diag: DiagStandIn;
   /** The licence's check on this origin (step 72b). */
   readonly licence: LicenceStandIn;
+  /** An outage of the whole origin: `error` answers every request 503, `gone` cuts each connection with no answer; `null` (the start): none. */
+  outage: 'error' | 'gone' | null;
   close(): Promise<void>;
 }
 
@@ -69,7 +71,18 @@ export async function startConfigServer(answer: string): Promise<ConfigServer> {
   const telemetry: TelemetryStandIn = { posts: [], statuses: [] };
   const diag: DiagStandIn = { posts: [], statuses: [] };
   const licence = new LicenceStandIn();
+  const out: Pick<ConfigServer, 'outage'> = { outage: null };
   const server: Server = createServer((request, response) => {
+    if (out.outage === 'gone') {
+      request.socket.destroy();
+      return;
+    }
+    if (out.outage === 'error') {
+      // (A preflight passes, so the TV meets the status and not a blocked request.)
+      response.writeHead(request.method === 'OPTIONS' ? 204 : 503, { 'access-control-allow-origin': '*', 'access-control-allow-methods': 'GET, POST, OPTIONS', 'access-control-allow-headers': 'content-type' });
+      response.end();
+      return;
+    }
     if (licencePath(request.url ?? '')) {
       answerLicence(licence, request, response);
       return;
@@ -143,6 +156,12 @@ export async function startConfigServer(answer: string): Promise<ConfigServer> {
     telemetry,
     diag,
     licence,
+    get outage() {
+      return out.outage;
+    },
+    set outage(next) {
+      out.outage = next;
+    },
     close: () => new Promise<void>((resolve) => server.close(() => resolve())),
   };
 }

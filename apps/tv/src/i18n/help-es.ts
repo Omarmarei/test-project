@@ -102,7 +102,7 @@ export function spanishHelp(n: HelpNames): HelpTopicTexts {
       hint: 'La prueba gratuita, One o Home, y sus otros televisores',
       blocks: [
         p('La prueba gratuita incluye todo Lablo, y los días que quedan aparecen en la pantalla. Cuando termina, Lablo se bloquea hasta que el televisor tenga una licencia. Sus fuentes, favoritos y configuración quedan en el televisor.'),
-        p('Una Licencia One cubre un televisor. Una Licencia Home cubre todos sus televisores, hasta 5. Se paga una sola vez, y ninguna tiene fecha de vencimiento.'),
+        p('Una Licencia One cubre un televisor. Una Licencia Home cubre todos sus televisores, hasta 5. Se paga una sola vez, y ninguna tiene fecha de vencimiento. El televisor necesita internet al menos una vez cada 60 días.'),
         p(`Para agregar un televisor a una Licencia Home, elija “Ya tengo una licencia” en el televisor nuevo. Luego, en un televisor que tenga la licencia, abra “${n.licence}” en Configuración, elija “Agregar un televisor” y escriba el código de vinculación que muestra el televisor nuevo.`),
         p('Para pasar una licencia a otro televisor, quite primero el anterior en “Sus televisores”, en la misma página. Una Licencia One pasa entonces al televisor sin licencia que lleva más tiempo en su código Lablo.'),
         p('Para un reembolso, escriba a soporte: “Contactar a soporte”, en la Ayuda, tiene la dirección.'),

@@ -1287,7 +1287,8 @@ wrapper.
   Keep the seed in the password manager and on paper, like the config keys.
 - **Rotating it** (ADR-016 §D): add the new public key to `tokenKeys` and sign the config; wait a
   day (TVs refresh the config every 6 h); change `LABLO_LICENCE_KEY` and redeploy; drop the old
-  key from `tokenKeys` 7 days later, once the last token it signed has expired.
+  key from `tokenKeys` 70 days later, never sooner: a TV with a licence keeps its last token 60 days
+  without our server (longer while we are down), and one whose key is gone counts for nothing.
 - **The refusals:** 400 a body the protocol refuses (the dev app's `browser` platform too, on
   Vercel); 413 over 2 KB; 401 another secret for a claimed `tvId`; 429 past 120 checks in 10
   minutes from one address, or past 100 new TVs in a day from one address (`Retry-After`; a TV

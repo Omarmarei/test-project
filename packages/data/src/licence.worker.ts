@@ -13,4 +13,4 @@ import { licenceHandlers } from './licence-service';
 import type { RpcPort } from './rpc';
 import { serveRpc } from './rpc';
 
-serveRpc(self as unknown as RpcPort, licenceHandlers({ openDb: () => openDatabase(indexedDB), transport: fetchTransport() }));
+serveRpc(self as unknown as RpcPort, licenceHandlers({ openDb: () => openDatabase(indexedDB), transport: fetchTransport(), online: () => navigator.onLine }));

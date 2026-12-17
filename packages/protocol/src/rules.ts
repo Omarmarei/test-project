@@ -12,6 +12,12 @@
 /** One day in milliseconds: the config counts the trial and the grace in days. */
 export const RULE_DAY_MS = 86400000;
 
+/** How long a licence holds on a TV that our server doesn't answer: after it, only a TV with no internet locks. */
+export const LICENCE_OFFLINE_DAYS = 60;
+
+/** The days between two checks of a TV that no licence rule locks and that has nothing to ask. */
+export const LICENCE_QUIET_DAYS = 30;
+
 /** What a rule is matched against. */
 export interface RuleInput {
   /** `tizen`, `webos`, or the desktop dev app's `browser` (which matches only rules naming no platform). */

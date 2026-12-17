@@ -63,14 +63,14 @@ function leftLine(i18n: AppI18n, view: LicenceView, clock: number, ends: number,
 }
 
 /**
- * Why it is locked: not checked for too long, no free trial on this TV (step 78x1b), else the
+ * Why it is locked: not checked for too long (a licence: no internet for more than 60 days), no free trial on this TV (step 78x1b), else the
  * trial ended (decision 20, step 90b3: a pass voucher runs past the trial, and a licence refunded
  * or moved leaves the TV its own trial, so a TV locked `over` is always past its trial).
  */
-function lockedLine(i18n: AppI18n, reason: LicenceView['reason']): string {
+function lockedLine(i18n: AppI18n, reason: LicenceView['reason'], overdue: boolean): string {
   if (reason === 'no-trial') return i18n.t('licence.noTrial');
   if (reason === 'blocked') return i18n.t('licence.blocked');
-  return reason === 'unchecked' ? i18n.t('licence.unchecked') : i18n.t('licence.over');
+  return reason === 'unchecked' ? i18n.t(overdue ? 'licence.overdue' : 'licence.unchecked') : i18n.t('licence.over');
 }
 
 /** The state in words at `clock` (the TV's: the days count on the trusted clock, as the chip's). */
@@ -86,7 +86,7 @@ export function licenceText(i18n: AppI18n, view: LicenceView | null, clock: numb
     const days = licenceDaysLeft(view, clock);
     return { heading: t('licence.pass'), line: days > PASS_NOTICE_DAYS ? t('licence.until', { date: i18n.date(new Date(view.ends), 'full') }) : leftLine(i18n, view, clock, view.ends, 'licence.passOver'), seats, elsewhere };
   }
-  if (view.state === 'locked') return { heading: t('licence.locked'), line: lockedLine(i18n, view.reason), seats, elsewhere };
+  if (view.state === 'locked') return { heading: t('licence.locked'), line: lockedLine(i18n, view.reason, view.overdue === true), seats, elsewhere };
   return { heading: t('licence.exempt'), line: t('licence.exemptLine'), seats, elsewhere };
 }
 
@@ -130,7 +130,9 @@ export function LicencePageView({
 }) {
   const { t } = i18n;
   const text = licenceText(i18n, view, clock);
-  const line = checkLine(i18n, check);
+  // A licence goes on while our server is down: that is the failed check's line.
+  const down = view !== null && view.state === 'licensed' && view.reach === 'us-down';
+  const line = down && check === 'failed' ? null : checkLine(i18n, check);
   // A blocked TV with no code has none of the code's buttons (step 94c4): no line about what one is for.
   const codeless = view !== null && view.reason === 'blocked' && view.seats === 0;
   const home = household && !codeless ? householdLine(i18n, view, making, adding) : null;
@@ -175,6 +177,11 @@ export function LicencePageView({
               {home.text}
             </p>
           ))}
+        {down && (
+          <p class="licence__p licence__check" role="status" data-testid="licence-us-down">
+            {t('licence.usDown')}
+          </p>
+        )}
         {line !== null && (
           <p class={check === 'failed' ? 'licence__p licence__check licence__check--warn' : 'licence__p licence__check'} role="status" data-testid="licence-check-line" data-tone={check === 'failed' ? 'warn' : 'info'}>
             {line}

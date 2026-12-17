@@ -91,7 +91,9 @@ database work); the routes the TVs call are in [web.md](web.md) "The licence rou
 ### Refunds
 - **What a refund does:** the licence's `refundedAt` is set to now, and it no longer counts. Each
   TV in the household reads `locked` (or `trial` or `exempt`, by its rule) at its next check, every
-  12 hours; a TV that stays offline keeps its token at most 7 days plus the config's `graceDays`.
+  12 hours; a TV that stays offline keeps a licence at most 60 days after its last check, or the config's
+  `graceDays` plus 7 when that is longer. Past that it locks only while it has no internet: one that
+  reaches the internet and not our server keeps it.
   A licence refunded already keeps its first date.
 - **Samsung:** refunds come through a Samsung ticket (no API, no notice). For a sale of the last 120
   days the daily job finds it and ends the licence by itself (step 98c3; web.md, "Samsung's

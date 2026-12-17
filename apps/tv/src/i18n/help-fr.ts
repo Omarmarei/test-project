@@ -105,7 +105,7 @@ export function frenchHelp(n: HelpNames): HelpTopicTexts {
       hint: 'L’essai gratuit, One ou Home, et vos autres télés',
       blocks: [
         p('L’essai gratuit donne accès à tout Lablo, et les jours restants s’affichent à l’écran. À la fin, Lablo se verrouille jusqu’à ce que la télé ait une licence. Vos sources, favoris et paramètres restent sur la télé.'),
-        p('Une Licence One couvre une télé. Une Licence Home couvre toutes vos télés, jusqu’à 5. Vous payez une seule fois, et aucune des deux n’a de date de fin.'),
+        p('Une Licence One couvre une télé. Une Licence Home couvre toutes vos télés, jusqu’à 5. Vous payez une seule fois, et aucune des deux n’a de date de fin. La télé a besoin d’Internet au moins une fois tous les 60 jours.'),
         p(`Pour ajouter une télé à une Licence Home, choisissez «${NB}J’ai déjà une licence${NB}» sur la nouvelle télé. Ensuite, sur une télé qui a la licence, ouvrez «${NB}${n.licence}${NB}» dans les Paramètres, choisissez «${NB}Ajouter une télé${NB}» et entrez le code de liaison qu’affiche la nouvelle télé.`),
         p('Pour déplacer une licence vers une autre télé, retirez d’abord l’ancienne dans « Vos télés », sur la même page. Une Licence One passe alors à la télé sans licence qui est sur votre code Lablo depuis le plus longtemps.'),
         p('Pour un remboursement, écrivez au soutien : l’adresse est dans « Joindre le soutien », dans l’Aide.'),

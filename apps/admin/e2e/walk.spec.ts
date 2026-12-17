@@ -1160,11 +1160,11 @@ test('the control room: a draft started, a lock rule saved with its TVs counted,
   const problems = await watched(page);
   await behindAccess(context);
   const words = WORDS.control;
-  // Two TVs that checked in today from a country no other step uses, and one that last checked 20 days ago.
+  // Two TVs that checked in today from a country no other step uses, and one that last checked 40 days ago.
   const tv = (n: number) => `walk-ctl${n}${'c'.repeat(34)}`;
   const day = (ago: number) => new Date(Date.now() - ago * 86_400_000).toISOString();
   await mainRows(
-    `INSERT INTO "Trial" ("tvIdHash", "secretHash", "platform", "firstSeen", "lastCheckAt", "lastAppVersion", "country") VALUES ('${tv(1)}', 's', 'webos', '${day(30)}', '${day(0)}', '0.0.97', 'BV'), ('${tv(2)}', 's', 'tizen', '${day(30)}', '${day(1)}', '0.0.97', 'BV'), ('${tv(3)}', 's', 'webos', '${day(30)}', '${day(20)}', '0.0.97', 'BV')
+    `INSERT INTO "Trial" ("tvIdHash", "secretHash", "platform", "firstSeen", "lastCheckAt", "lastAppVersion", "country") VALUES ('${tv(1)}', 's', 'webos', '${day(30)}', '${day(0)}', '0.0.97', 'BV'), ('${tv(2)}', 's', 'tizen', '${day(30)}', '${day(1)}', '0.0.97', 'BV'), ('${tv(3)}', 's', 'webos', '${day(30)}', '${day(40)}', '0.0.97', 'BV')
      ON CONFLICT ("tvIdHash") DO NOTHING RETURNING "tvIdHash"`,
   );
   await asOwner('DELETE FROM "ConfigDraft"');
@@ -1193,7 +1193,7 @@ test('the control room: a draft started, a lock rule saved with its TVs counted,
   await expect(rules.locator('tbody tr')).toHaveCount(1);
   await expect(rules).toContainText('bv-lock');
   await expect(rules).toContainText('in BV');
-  // The two TVs seen in the last 14 days, not the one seen 20 days ago.
+  // The two TVs seen in the last 35 days, not the one seen 40 days ago.
   await expect(rules).toContainText(words.about(2));
   await expect(page.getByTestId('control-draft-from')).toContainText('Changed once');
   await shot(page, info, '29-control');

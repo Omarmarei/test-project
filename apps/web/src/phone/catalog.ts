@@ -395,7 +395,7 @@ export const EN = {
   'buy.meta.description': 'Buy a Lablo licence for your TVs. You get a code to type on your TV.',
   'buy.title': 'Buy a licence',
   // The offers in the TV's words (RELAY step 90b4: its `licence.buyPromise`, `licence.one`, `licence.home`, `licence.buyHomeLine`).
-  'buy.promise': 'Pay once, no subscription. Refund within 14 days.',
+  'buy.promise': 'Pay once, no subscription. Refund within 14 days. The TV needs the internet at least once every 60 days.',
   'buy.one': 'One licence',
   'buy.oneLine': 'One TV: the one you type the code on. You can move it to another later.',
   'buy.home': 'Home licence',
@@ -968,7 +968,7 @@ export const AR: Readonly<Record<MessageKey, Message>> = {
   'buy.meta.title': 'لابلو: شراء ترخيص',
   'buy.meta.description': 'اشترِ ترخيص لابلو لأجهزة التلفاز لديك. ستحصل على رمز تكتبه على تلفازك.',
   'buy.title': 'شراء ترخيص',
-  'buy.promise': 'ادفع مرة واحدة، بلا اشتراك. استرداد المبلغ خلال 14 يومًا.',
+  'buy.promise': 'ادفع مرة واحدة، بلا اشتراك. استرداد المبلغ خلال 14 يومًا. يحتاج التلفاز إلى الإنترنت مرة واحدة على الأقل كل 60 يومًا.',
   'buy.one': 'ترخيص لتلفاز واحد',
   'buy.oneLine': 'تلفاز واحد: الذي تكتب عليه الرمز. يمكنك نقله إلى تلفاز آخر لاحقًا.',
   'buy.home': 'ترخيص لكل أجهزة التلفاز',

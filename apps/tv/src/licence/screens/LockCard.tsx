@@ -16,7 +16,8 @@ import './licence.css';
  * 81e2, `who`) has "Who's watching?" in place of Settings, and no "what stays open" line (all of
  * it is in Settings). An offline card (`unchecked`, step 96k3) is titled "Lablo needs the
  * internet", with "Check now" first (the teal one), "Check the connection" next and Buy last; its
- * failed check says the TV still can't reach the internet and where to find out why. "Allow this
+ * failed check says the TV still can't reach the internet and where to find out why; one whose
+ * licence is past its 60 days without our server (`overdue`) says so, and that it is kept. "Allow this
  * TV's ID" (step 96y) is after Buy while the TV may, with its line under the reason.
  */
 
@@ -24,10 +25,10 @@ import './licence.css';
  * Why it is locked, in words (`null`, known only from the last start's hint: the trial ended); a
  * TV with no free trial says so (step 78x1b).
  */
-export function lockLine(i18n: AppI18n, reason: LicenceLockReason | null): string {
+export function lockLine(i18n: AppI18n, reason: LicenceLockReason | null, overdue = false): string {
   if (reason === 'no-trial') return i18n.t('lock.noTrial');
   if (reason === 'blocked') return i18n.t('licence.blocked');
-  return reason === 'unchecked' ? i18n.t('licence.unchecked') : i18n.t('lock.over');
+  return reason === 'unchecked' ? i18n.t(overdue ? 'licence.overdue' : 'licence.unchecked') : i18n.t('lock.over');
 }
 
 /** "This TV's number: …" (step 94c4; the runtime isolates the ID), or null before the TV has its keys. */
@@ -74,8 +75,11 @@ export function LockCardView({
   elsewhere = null,
   upgrade = false,
   tvId,
+  overdue = false,
 }: {
   i18n: AppI18n;
+  /** A licence past its days without our server (`LicenceView.overdue`). */
+  overdue?: boolean | undefined;
   reason: LicenceLockReason | null;
   check: LicenceCheck;
   /** "Check the connection" can open (step 96k3): an offline card has the button. */
@@ -108,7 +112,7 @@ export function LockCardView({
       </header>
       <div class="licence__body">
         <p class="licence__p" data-testid="licence-lock-line">
-          {lockLine(i18n, reason)}
+          {lockLine(i18n, reason, overdue)}
         </p>
         {allow && reason === 'no-trial' && (
           <p class="licence__p" data-testid="licence-lock-allow">
@@ -180,7 +184,7 @@ export function LockScreen({ lock, i18n, binding, focus }: { lock: LockCard; i18
       data-pointer={String(focus.pointer)}
       data-dir={focus.dir}
     >
-      <LockCardView i18n={i18n} reason={lock.reason.value} check={lock.check.value} exit={exit} button={(i) => buttons.item(i)} exitButton={(i) => exitButtons!.item(i)} who={lock.who} connection={lock.connection} allow={lock.allow.value} elsewhere={lock.view === undefined ? null : elsewhereText(i18n, lock.view.value)} upgrade={lock.view !== undefined && upgradeOffered(lock.view.value)} tvId={lock.view?.value?.tvId} />
+      <LockCardView i18n={i18n} reason={lock.reason.value} check={lock.check.value} exit={exit} button={(i) => buttons.item(i)} exitButton={(i) => exitButtons!.item(i)} who={lock.who} connection={lock.connection} allow={lock.allow.value} elsewhere={lock.view === undefined ? null : elsewhereText(i18n, lock.view.value)} upgrade={lock.view !== undefined && upgradeOffered(lock.view.value)} tvId={lock.view?.value?.tvId} overdue={lock.view?.value?.overdue} />
     </main>
   );
 }

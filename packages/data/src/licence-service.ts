@@ -35,6 +35,12 @@
  *   `LICENCE_TIMEOUT_MS` for the whole answer and `LICENCE_ANSWER_MAX_BYTES`. A token is taken
  *   when its signature is good for a listed key, its doc is the protocol's, it is this TV's, and
  *   it is no older than the kept one; on any failure the kept token stays, and the answer says why.
+ * - **No check without a reason:** a run nobody asked for (`quiet`, the schedule's own) sends
+ *   nothing while no rule locks the TV, its kept token is `exempt` and under `LICENCE_QUIET_DAYS`
+ *   (30) old, and it is on no Lablo code: the kept token is its answer.
+ * - **What a failed check reached** (`reach`, ./server-reach.ts): our server's answer, or none. For
+ *   a licence past its days without our server (`overdue`, ./licence-state.ts) that got none,
+ *   other servers are asked (`otherHost`), and the state goes by what they say.
  * - **No licence policy** (no config yet, or none in it): `exempt`, with no check and no key
  *   chosen (nothing could verify a token).
  * - **The household** (step 73a, ADR-016 §B): a run with `household` makes the TV's household
@@ -91,7 +97,7 @@ import type { LicencePlatform, LicenceProduct, LicenceTokenDoc, PurchaseStore, S
 import { LICENCE_PLATFORMS, LICENCE_PRODUCTS, PURCHASE_STORES, SAMSUNG_LIST_PAGES_MAX, SEAT_LABEL_MAX_BYTES, licenceTokenDocSchema, licenceTokenResponseSchema, samsungListResponseSchema, seatListResponseSchema, seatRemoveRefusalSchema, storeRef, voucherCode } from '@lablo/protocol/licence';
 import type { PairStatus } from '@lablo/protocol/pairing';
 import { pairCode, pairProgressResponseSchema, pairTvKeyResponseSchema } from '@lablo/protocol/pairing';
-import { versionParts } from '@lablo/protocol/rules';
+import { LICENCE_QUIET_DAYS, RULE_DAY_MS, versionParts } from '@lablo/protocol/rules';
 import { tvIdLabel } from '@lablo/protocol/tv-id';
 import { BACKUP_MASTER_KEY, readMasterRecord, secretCheck } from './backup-master';
 import type { DeriveMaster } from './backup-service';
@@ -102,10 +108,11 @@ import { LICENCE_HOUSEHOLD_KEY, isHouseholdCode, readHousehold } from './househo
 import { getValue, onSuccess, transact } from './idb';
 import type { LicenceMasterRecord, LicenceSource } from './licence-master';
 import { LICENCE_MASTER_KEY, readKeptMaster } from './licence-master';
-import type { LicenceClock, LicenceStatus } from './licence-state';
+import type { LicenceClock, LicenceStatus, ServerReach } from './licence-state';
 import { advanceClock, firstStart, lastContact, licenceStatus, readLicenceClock, trustedNow } from './licence-state';
 import type { RpcContext } from './rpc';
 import { STORE } from './schema';
+import { askRoot, otherHost, reachOf, unanswered } from './server-reach';
 import type { Clock } from './throttle';
 import { REAL_CLOCK } from './throttle';
 import { forgetTvAnswer } from './tv-answers-store';
@@ -154,6 +161,8 @@ export interface LicenceRunRequest {
   counted: number;
   /** A config came from our server since the last run (step 98b2): contact, as a licence answer is. Absent is `false`. */
   contact?: boolean;
+  /** Nobody asked for this run: where nothing locks the TV it sends nothing for 30 days after its last check. Absent is `false`. */
+  quiet?: boolean;
   /**
    * A create (step 73a): the household made, or the kept one, and this TV seated in it under
    * `label` (the TV's brand and model; at most `SEAT_LABEL_MAX_BYTES` of UTF-8), in place of the check.
@@ -300,6 +309,8 @@ export interface LicenceResult {
   household: boolean;
   /** This TV's ID (`tvIdLabel`, step 94c4) for the Licence page, About and the blocked screen; absent before it has keys (no licence policy, or storage that failed). */
   tvId?: string;
+  /** What the check reached; absent: none was sent, or it was asked for something else. */
+  reach?: ServerReach;
   /** This TV said "Not now" to its device ID, and allowing it now would start (or find) its trial (step 96y); absent: it wouldn't. */
   canAllow?: true;
 }
@@ -315,6 +326,10 @@ export interface LicenceServiceOptions {
   transport: ByteTransport;
   /** The TV's clock and the time limit's (default the real one). */
   clock?: Clock;
+  /** The TV's online flag (default: on). */
+  online?: () => boolean;
+  /** Asks another server for its root (default `askRoot`). */
+  ask?: (root: string) => Promise<unknown>;
   /** The device ID's master (default `deriveBackupMaster`, scrypt). */
   derive?: DeriveMaster;
   /** Default `randomBytes` (the platform's CSPRNG). */
@@ -357,12 +372,14 @@ function checkRequest(request: LicenceRunRequest): void {
   if (policy !== null && !isPolicy(policy)) throw new TypeError("A licence run's policy is the config's, or null");
   if (typeof counted !== 'number' || !isFinite(counted) || counted < 0) throw new TypeError("A licence run's count is a time in ms");
   if (request.contact !== undefined && typeof request.contact !== 'boolean') throw new TypeError("A licence run's `contact` is true or false");
+  if (request.quiet !== undefined && typeof request.quiet !== 'boolean') throw new TypeError("A licence run's `quiet` is true or false");
   if (household !== undefined && household !== null && (typeof household !== 'object' || !isLabel(household.label))) throw new TypeError("A create's label is text of 1 to 160 bytes");
   if (household !== undefined && household !== null && household.code !== undefined && !isHouseholdCode(household.code)) throw new TypeError("A join's code is a Lablo code as a TV makes it");
   const { purchase, voucher } = request;
   const buying = purchase !== undefined && purchase !== null;
   const redeeming = voucher !== undefined && voucher !== null;
   if ((household !== undefined && household !== null ? 1 : 0) + (buying ? 1 : 0) + (redeeming ? 1 : 0) + (request.allow === true ? 1 : 0) > 1) throw new TypeError('A licence run is a check, a create, a purchase, a voucher or an allow: one at a time');
+  if (request.quiet === true && ((household !== undefined && household !== null) || buying || redeeming || request.allow === true)) throw new TypeError('A quiet licence run asks for nothing');
   if (buying && !isPurchase(purchase)) throw new TypeError("A purchase is the store's country, store, product and receipt");
   const store = request.storeCountry;
   if (store !== undefined && store !== null && (typeof store !== 'string' || !/^[A-Z]{2}$/.test(store))) throw new TypeError("A licence run's store country is two capital letters");
@@ -540,6 +557,8 @@ export class LicenceService {
       let tvId: string | null = null;
       // A seed with no trial: "Allow this TV's ID" may replace it (step 96y).
       let seedNoTrial = false;
+      // No check without a reason: the kept token is the answer.
+      let silent = false;
       if (policy !== null) {
         let keys = await this.keys(db, request);
         trial = keys !== null ? keys.trial : request.secret !== null || request.declined !== true;
@@ -550,6 +569,7 @@ export class LicenceService {
           if (token !== null) source = 'cached';
         }
         const cached = this.result(policy, token, starts, clock, source, null, household, trial, tvId, seedNoTrial);
+        silent = request.quiet === true && !household && policy.lockFrom === null && token !== null && token.state === 'exempt' && cached.status.now < token.serverNow + LICENCE_QUIET_DAYS * RULE_DAY_MS;
         if (onCached) onCached(cached);
         // The device ID's identity (step 96y), kept only once its token is taken.
         let allowed: LicenceMasterRecord | null = null;
@@ -565,7 +585,9 @@ export class LicenceService {
         if (made !== null && joining === null) household = true;
         // A purchase names the kept household (a restore's code gets its key derived and kept).
         const paying = keys !== null && buying !== null ? await this.named(db, null) : null;
-        if (keys === null || (create && made === null)) {
+        if (silent) {
+          // The kept token is the answer.
+        } else if (keys === null || (create && made === null)) {
           failure = 'storage';
         } else if (failure !== null) {
           // An allow this TV can't have (step 96y): nothing is sent.
@@ -617,14 +639,22 @@ export class LicenceService {
         if (create || buying !== null || voucher !== null || request.allow === true) failure = 'refused';
       }
       await this.keep(db, clock, first !== keptFirst ? first : null, contact !== keptContact ? contact : null, fresh);
-      return this.result(policy, token, starts, clock, source, failure, household, trial, tvId, seedNoTrial);
+      let result = this.result(policy, token, starts, clock, source, failure, household, trial, tvId, seedNoTrial);
+      const overdue = failure !== null && result.status.overdue === true;
+      // (A create, a purchase or a voucher may be refused on the TV itself, which says nothing of our server.)
+      if (overdue || (policy !== null && !silent && !create && buying === null && voucher === null && request.allow !== true)) {
+        const reach = reachOf(failure, overdue && unanswered(failure) ? await otherHost(db, request.base, { online: this.options.online ?? (() => true), ask: this.options.ask ?? askRoot, clock: this.clock }) : null);
+        if (overdue) result = this.result(policy, token, starts, clock, source, failure, household, trial, tvId, seedNoTrial, reach);
+        result.reach = reach;
+      }
+      return result;
     } finally {
       db.close();
     }
   }
 
-  private result(policy: PolicyLicence | null, token: LicenceTokenDoc | null, starts: LicenceStarts, clock: LicenceClock, source: LicenceTokenSource, failure: LicenceFailure | null, household: boolean, trial: boolean, tvId: string | null, seedNoTrial: boolean): LicenceResult {
-    const result: LicenceResult = { status: licenceStatus({ policy, token, first: starts.first, contact: starts.contact, now: trustedNow(clock, starts.first, this.clock.now()), trial }), token: source, failure, household };
+  private result(policy: PolicyLicence | null, token: LicenceTokenDoc | null, starts: LicenceStarts, clock: LicenceClock, source: LicenceTokenSource, failure: LicenceFailure | null, household: boolean, trial: boolean, tvId: string | null, seedNoTrial: boolean, reach?: ServerReach): LicenceResult {
+    const result: LicenceResult = { status: licenceStatus({ policy, token, first: starts.first, contact: starts.contact, now: trustedNow(clock, starts.first, this.clock.now()), trial, reach }), token: source, failure, household };
     if (tvId !== null) result.tvId = tvId;
     if (seedNoTrial && !household && mayAllow(policy, result.status)) result.canAllow = true;
     return result;

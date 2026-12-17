@@ -305,15 +305,15 @@ describe('a day’s totals (RELAY step 94f2)', () => {
     expect(done['2031-01-15']).toBe(0);
   });
 
-  it('takes the snapshots at the run, for the run’s own day only: active TVs (a check within 14 days), blocked TVs and frozen households', async () => {
+  it('takes the snapshots at the run, for the run’s own day only: active TVs (a check within 35 days), blocked TVs and frozen households', async () => {
     const before = async (): Promise<[number, number]> => [
       Number((await raw.query<{ n: string }>('SELECT count(*) AS n FROM "Trial" WHERE "blockedAt" IS NOT NULL AND "platform" = \'tizen\'')).rows[0]!.n),
       Number((await raw.query<{ n: string }>('SELECT count(*) AS n FROM "Household" WHERE "frozenAt" IS NOT NULL')).rows[0]!.n),
     ];
     const [blocked, frozen] = await before();
-    await trial('webos', '2031-01-01T00:00:00Z', { lastCheckAt: new Date(NOW - 13 * DAY).toISOString(), version: '1.1.0' });
+    await trial('webos', '2031-01-01T00:00:00Z', { lastCheckAt: new Date(NOW - 34 * DAY).toISOString(), version: '1.1.0' });
     await trial('webos', '2031-01-01T00:00:00Z', { lastCheckAt: new Date(NOW - 1000).toISOString(), version: '1.1.0' });
-    await trial('webos', '2031-01-01T00:00:00Z', { lastCheckAt: new Date(NOW - 15 * DAY).toISOString(), version: '1.0.0' });
+    await trial('webos', '2031-01-01T00:00:00Z', { lastCheckAt: new Date(NOW - 36 * DAY).toISOString(), version: '1.0.0' });
     await trial('tizen', '2031-01-01T00:00:00Z', { lastCheckAt: new Date(NOW - DAY).toISOString(), blocked: true });
     await household(true);
     await aggregateDays(client, NOW, never);
