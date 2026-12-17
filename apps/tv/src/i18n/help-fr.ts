@@ -77,7 +77,7 @@ export function frenchHelp(n: HelpNames): HelpTopicTexts {
       blocks: [
         p(`Ouvrez «${NB}${n.remote}${NB}» dans les Paramètres, ou appuyez sur Jaune dans la liste des chaînes. Balayez le code à l’écran avec l’appareil photo de votre téléphone.`),
         p('Votre téléphone devient alors une télécommande, et un clavier quand la télé demande du texte.'),
-        p('Un téléphone peut aussi demander à rester pour vous aider, depuis la même page. Si vous l’autorisez sur la télé, il peut ajouter une source et modifier les favoris, les groupes, les chaînes et certains paramètres de n’importe où pendant que Lablo est ouvert, mais jamais le contrôle parental.'),
+        p('Un téléphone peut aussi demander à rester pour vous aider, depuis la même page. Si vous l’autorisez sur la télé, il peut ajouter une source et modifier les favoris, les groupes, les chaînes et certains paramètres de n’importe où pendant que Lablo est ouvert, mais jamais le contrôle parental. La télé vous demande avant d’ajouter une source venue d’un de ces téléphones.'),
         p(`«${NB}${n.phones}${NB}», dans les Paramètres, montre ces téléphones. Appuyez sur OK sur l’un d’eux pour le retirer.`),
       ],
     },
@@ -108,7 +108,7 @@ export function frenchHelp(n: HelpNames): HelpTopicTexts {
         p('Une Licence One couvre une télé. Une Licence Home couvre toutes vos télés, jusqu’à 5. Vous payez une seule fois, et aucune des deux n’a de date de fin. La télé a besoin d’Internet au moins une fois tous les 60 jours.'),
         p(`Pour ajouter une télé à une Licence Home, choisissez «${NB}J’ai déjà une licence${NB}» sur la nouvelle télé. Ensuite, sur une télé qui a la licence, ouvrez «${NB}${n.licence}${NB}» dans les Paramètres, choisissez «${NB}Ajouter une télé${NB}» et entrez le code de liaison qu’affiche la nouvelle télé.`),
         p('Pour déplacer une licence vers une autre télé, retirez d’abord l’ancienne dans « Vos télés », sur la même page. Une Licence One passe alors à la télé sans licence qui est sur votre code Lablo depuis le plus longtemps.'),
-        p('Pour un remboursement, écrivez au soutien : l’adresse est dans « Joindre le soutien », dans l’Aide.'),
+        p(`Si vous changez d’avis, l’Égypte vous donne 14 jours pour demander un remboursement, le Qatar 3 si la licence n’a pas été utilisée, et l’Arabie saoudite 7 pour un achat fait à partir du 26 mai 2027. Pendant ces jours, «${NB}Demander un remboursement${NB}» se trouve dans «${NB}${n.licence}${NB}», dans les Paramètres, sur la télé qui l’a achetée. Pour le reste, écrivez au soutien${NB}: l’adresse est dans «${NB}Joindre le soutien${NB}», dans l’Aide.`),
       ],
     },
     keys: {

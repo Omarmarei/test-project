@@ -70,7 +70,7 @@ export function englishHelp(n: HelpNames): HelpTopicTexts {
       blocks: [
         p(`Open “${n.remote}” in Settings, or press Yellow on the channel list. Scan the code on the screen with your phone’s camera.`),
         p('Your phone then works as a remote, and as a keyboard where the TV asks for text.'),
-        p('A phone can also ask to stay as a helper, from the same page. If you allow it on the TV, it can add a source and change favourites, groups, channels and some settings from anywhere while Lablo is open, never parental control.'),
+        p('A phone can also ask to stay as a helper, from the same page. If you allow it on the TV, it can add a source and change favourites, groups, channels and some settings from anywhere while Lablo is open, never parental control. The TV asks before it adds a source from a helper.'),
         p(`“${n.phones}” in Settings lists the helpers. Press OK on one to remove it.`),
       ],
     },
@@ -101,7 +101,7 @@ export function englishHelp(n: HelpNames): HelpTopicTexts {
         p('A One licence covers one TV. A Home licence covers all your TVs, up to 5. You pay once, and neither has an end date. The TV needs the internet at least once every 60 days.'),
         p(`To add a TV to a Home licence, choose “I already have a licence” on the new TV. Then, on a TV that has the licence, open “${n.licence}” in Settings, choose “Add a TV” and type the link code the new TV shows.`),
         p('To move a licence to another TV, remove the old TV in “Your TVs” first, on the same page. A One then goes to the TV that has been on your Lablo code longest without a licence.'),
-        p('For a refund, write to support: “Contact support” in Help has the address.'),
+        p(`If you change your mind, Egypt gives you 14 days to ask for your money back, Qatar 3 if the licence wasn’t used, and Saudi Arabia 7 for a purchase from 26 May 2027. While they run, “${n.licence}” in Settings has “Ask for your money back”, on the TV that bought it. For anything else, write to support: “Contact support” in Help has the address.`),
       ],
     },
     keys: {

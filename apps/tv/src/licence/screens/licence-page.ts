@@ -15,6 +15,8 @@ import type { Seats } from './seats';
 import { createSeats } from './seats';
 import type { Share } from './share';
 import { createShare } from './share';
+import type { SureScreen } from './sure';
+import { createSure } from './sure';
 
 /**
  * Settings › "Licence" (RELAY step 72b), licence.js's page: the licence's state in words (the
@@ -37,13 +39,17 @@ import { createShare } from './share';
  * button the page opens on, and "Check now" just before "Close". Step 96y (S6) adds "Allow this
  * TV's ID" after it, on a TV that said "Not now" at setup (allow.ts).
  *
+ * "Make a new code" (a seat and a code kept) and "Ask for your money back" (while the licence's
+ * token says it may be asked for) ask first (sure.ts), after the parental PIN when one is set. A
+ * new code shows once it is made, and the page then says where it goes.
+ *
  * licence.js code (a lazy file): main-safe as the settings are.
  */
 
 export const LICENCE_SCREEN = 'licence';
 
 /** The page's buttons, in order (the household's when it has one: `licenceActions`). */
-export const LICENCE_ACTIONS = ['buy', 'allow', 'make', 'add', 'join', 'show', 'tvs', 'check', 'close'] as const;
+export const LICENCE_ACTIONS = ['buy', 'allow', 'make', 'add', 'join', 'show', 'tvs', 'renew', 'refund', 'check', 'close'] as const;
 export type LicenceAction = (typeof LICENCE_ACTIONS)[number];
 
 /** The TVs a licence holds (`LICENCE_SEATS_MAX` in `@lablo/protocol/licence`, which licence.js doesn't load: a test pins them equal). */
@@ -114,8 +120,8 @@ export function createLicenceCheck(licence: LicenceSource): LicenceChecker {
 
 /**
  * The page's buttons for `view`: "Buy a licence" first (with a Buy screen, step 74a3, when one
- * can be bought; step 96k2, T3: the page opens on it), the household's (with a host), "Check
- * now", "Close". A blocked TV (step 94c4) has no Buy (nor its voucher) and no make, add or join:
+ * can be bought; step 96k2, T3: the page opens on it), the household's (with a host), "Ask for
+ * your money back" while the view says it may be, "Check now", "Close". A blocked TV (step 94c4) has no Buy (nor its voucher) and no make, add or join:
  * the server refuses them all. "Allow this TV's ID" (`allow`, step 96y) while the TV may, with no
  * "Make a Lablo code" then: a code is for a licence, and a TV that keeps one can't allow its ID.
  */
@@ -129,6 +135,7 @@ export function licenceActions(view: LicenceView | null, household: boolean, buy
     const own = householdActions(view);
     for (let i = 0; i < own.length; i++) if (blocked ? own[i] === 'show' || own[i] === 'tvs' : !(allowing && own[i] === 'make')) actions.push(own[i]!);
   }
+  if (view !== null && view.refund !== undefined && view.refund.state === 'open') actions.push('refund');
   actions.push('check', 'close');
   return actions;
 }
@@ -153,6 +160,8 @@ export interface LicencePage {
   readonly link: LinkScreen | null;
   /** The Buy screen (step 74a3; `null` without a host that names the household). */
   readonly buy: BuyScreen | null;
+  /** "Make a new code" and "Ask for your money back" ask first (`null` without a host). */
+  readonly sure: SureScreen | null;
   /** A purchase or a voucher worked since the page opened: it thanks. */
   readonly bought: ReadonlySignal<boolean>;
   /** Opens the page on "Check now". */
@@ -256,7 +265,7 @@ export function createLicencePage(options: LicencePageOptions): LicencePage {
       .then(
         (result) => {
           if (result === null || result.failure !== null) {
-            making.value = result !== null && result.failure === 'conflict' ? 'conflict' : 'failed';
+            making.value = result !== null && (result.failure === 'conflict' || result.failure === 'replaced') ? result.failure : 'failed';
             return;
           }
           making.value = 'idle';
@@ -328,16 +337,37 @@ export function createLicencePage(options: LicencePageOptions): LicencePage {
   const actions = (): LicenceAction[] => licenceActions(licence.view.peek(), host !== undefined, buy !== null, options.allow !== undefined);
   const zone = (): ZoneSpec => ({ kind: 'list', id: 'actions', axis: 'horizontal', count: actions().length });
 
-  const show = (): void => {
-    if (host === undefined) return;
-    host.hasPin().then(
+  /** `then` after the parental PIN when one is set, at once when none is. */
+  const behindPin = (then: () => void): void => {
+    host?.hasPin().then(
       (pin) => {
-        if (pin) host.ask(() => showCode(() => undefined));
-        else showCode(() => undefined);
+        if (pin) host.ask(then);
+        else then();
       },
       (error: unknown) => console.warn('The PIN could not be read', error),
     );
   };
+  const show = (): void => behindPin(() => showCode(() => undefined));
+
+  const sure =
+    host === undefined
+      ? null
+      : createSure({
+          nav,
+          licence,
+          info: () => host.info(),
+          done: (act) => {
+            // (The money asked back: the view says so.)
+            if (act === 'refund') return;
+            making.value = 'renewed';
+            // On another code now: what it shares waits for this TV's yes (share.ts), once the code was seen.
+            showCode(
+              () => share.ask(),
+              null,
+              () => share.ask(),
+            );
+          },
+        });
 
   return {
     view: licence.view,
@@ -351,6 +381,7 @@ export function createLicencePage(options: LicencePageOptions): LicencePage {
     link,
     buy,
     bought,
+    sure,
     open() {
       // A check from an earlier opening still running shows as such; a finished one's line is gone.
       checker.opened();
@@ -376,6 +407,7 @@ export function createLicencePage(options: LicencePageOptions): LicencePage {
           else if (action === 'tvs') seats?.tvs.open(null);
           else if (action === 'buy') buy?.open();
           else if (action === 'allow') options.allow?.();
+          else if (action === 'renew' || action === 'refund') behindPin(() => sure?.open(action));
           else nav.pop();
         },
       });

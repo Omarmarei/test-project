@@ -83,7 +83,8 @@ export function linkPrimary(view: LinkView): LinkAction | null {
 /** The status a join's notice sends to the phone (`null`: it worked). */
 export function linkStatus(notice: JoinNotice | null): PairStatus {
   if (notice === null) return 'joined';
-  if (notice === 'unknown') return 'unknown_code';
+  // (A replaced code seats no TV: to the phone, none has it.)
+  if (notice === 'unknown' || notice === 'replaced') return 'unknown_code';
   if (notice === 'full') return 'full';
   if (notice === 'elsewhere') return 'elsewhere';
   return 'join_failed';

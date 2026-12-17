@@ -52,6 +52,7 @@ const BUY_NOTICES: Readonly<Record<BuyNotice, MessageKey>> = {
   failed: 'licence.buyFailed',
   // A create refused (step 96k1, T10): "You haven't paid anything", then the cause.
   full: 'licence.buyFull',
+  replaced: 'licence.replaced',
   elsewhere: 'licence.buyElsewhere',
   changed: 'licence.upgradeChanged',
   // The payment start didn't get its yes: nothing was paid.

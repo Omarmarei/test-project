@@ -60,6 +60,13 @@ export const RELAY_HELPER_NAME_MAX = 30;
  * phone waits longer for a `trust`'s answer (step 79a3).
  */
 export const RELAY_TRUST_ASK_MS = 120000;
+/**
+ * How long the TV's question about a helper's source waits for its answer (apps/tv's
+ * `HELPER_ADD_ASK_MS`, pinned to this by helper-add.test.ts, for the same reason). The helper is
+ * somewhere else and may have to call the person at the TV. The phone's wait for an `add` starts
+ * with it.
+ */
+export const RELAY_ADD_ASK_MS = 300000;
 /** The TV's platform in its `trusted` answer: the phone names the TV by it (step 79a1). */
 export const RELAY_TV_PLATFORMS = ['tizen', 'webos'] as const;
 export type RelayTvPlatform = (typeof RELAY_TV_PLATFORMS)[number];
@@ -137,8 +144,11 @@ export const RELAY_SUBTITLE_LANGS = ['ar', 'en', 'fr', 'es'] as const;
 export const RELAY_SUBTITLE_SIZES = ['s', 'm', 'l'] as const;
 export const RELAY_CAPTION_BACKGROUNDS = ['dark', 'none', 'solid'] as const;
 export const RELAY_CAPTION_COLORS = ['white', 'yellow', 'cyan', 'green'] as const;
-/** What became of a helper's added source (step 79d3): the pairing's add statuses (`PAIR_STATUSES`, `pairStatusFits`). */
-export const RELAY_ADD_STATUSES = ['ok', 'auth_failed', 'expired', 'unreachable', 'blocked'] as const;
+/**
+ * What became of a helper's added source (step 79d3): the pairing's add statuses (`PAIR_STATUSES`,
+ * `pairStatusFits`). `declined`: nobody at the TV said yes to it.
+ */
+export const RELAY_ADD_STATUSES = ['ok', 'auth_failed', 'expired', 'unreachable', 'blocked', 'declined'] as const;
 export type RelayAddStatus = (typeof RELAY_ADD_STATUSES)[number];
 /** The guide links an added source may bring: the pairing's `PAIR_EPG_MAX`. */
 export const RELAY_ADD_GUIDES_MAX = 4;
@@ -325,7 +335,7 @@ export const relayTvBodySchema = z.discriminatedUnion('k', [
   z.object({ k: z.literal('trusted'), re: requestNumber, key: bytes32, tv: z.enum(RELAY_TV_PLATFORMS), door: bytes16 }),
   /** A `prefs`'s answer (step 79d2): the six as they are after its change. */
   z.object({ k: z.literal('prefs'), re: requestNumber, ...prefs }),
-  /** An `add`'s answer, once the load ends (step 79d3): its status, and `pin` when locked groups came in and no PIN is set. */
+  /** An `add`'s answer, once the TV's question or the load ends (step 79d3): its status, and `pin` when locked groups came in and no PIN is set. */
   z.object({ k: z.literal('added'), re: requestNumber, status: z.enum(RELAY_ADD_STATUSES), pin: flag }),
   z.object({ k: z.literal('bye') }),
 ]);

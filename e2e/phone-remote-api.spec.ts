@@ -3035,8 +3035,10 @@ const ADD_HOLD_MS = 4000;
  * again, and Connect on `/h`. The third tab, "Add a source": an M3U link sent with nothing in it is
  * the pairing page's "required" problem, and nothing leaves the phone. A second mock's `get.php`
  * link (its API lists nothing, so the link stays a playlist: `PLAYLIST_ONLY_RULE`; its headers held
- * `ADD_HOLD_MS`) sent with a name: the tab says it is adding, "Add to TV" waits, and the TV stays on
- * its channel list with nothing on show but the helper's mark; then "Your TV has the new source" and,
+ * `ADD_HOLD_MS`) sent with a name: the tab says somebody at the TV has to choose Add, "Add to TV"
+ * waits, and the TV asks, naming the server, with nothing asked of that server yet. "Cancel" says so
+ * on the phone, the form kept. Sent again and "Add" pressed, the TV stays on its channel list with
+ * nothing on show but the helper's mark; then "Your TV has the new source" and,
  * the panel's 18+ group being locked with no PIN set, where the PIN is set (`pin`); the form
  * emptied, and the TV's rail has the link's own group. A wrong Xtream password says the
  * pairing's `auth_failed` words, the form kept. The TV's Sources then lists both, the profile keeping
@@ -3064,6 +3066,11 @@ for (const { locale, tag, n } of [
       now: () => Date.now(),
       catalog: addedCatalog(),
       scenario: parseScenario({ description: 'A playlist link, slow to answer', rules: [PLAYLIST_ONLY_RULE, { match: { path: '/get.php' }, faults: [{ type: 'slow-headers', delay_ms: ADD_HOLD_MS }] }] }, 'slow-playlist'),
+    });
+    let listAsked = 0;
+    second.addHook('onRequest', (_request, _reply, done) => {
+      listAsked += 1;
+      done();
     });
     const link = `${await listen(second)}/get.php?username=${U}&password=${P}&type=m3u_plus`;
 
@@ -3137,16 +3144,36 @@ for (const { locale, tag, n } of [
           await phoneFits(phone, `helper-add-${tag}-problem`, found);
         });
 
-        await test.step('the link and a name sent: "adding" on the phone while the TV shows nothing but the mark; then the new source and the PIN\'s place, the form emptied, its group on the rail', async () => {
+        await test.step('the link and a name sent: the TV asks before it opens anything; "Cancel" adds nothing, and the phone says so', async () => {
           await phone.getByTestId('add-playlist').fill(link);
           await phone.getByTestId('add-name').fill(listName);
           await send.click();
+          await expect(status).toHaveAttribute('data-end', 'adding');
+          await expectShown(page, 'helper-add');
+          const asked = await shownAlert(page);
+          expect(stripIsolates(asked.message)).toContain('127.0.0.1');
+          expect(stripIsolates(asked.message)).toContain(listName);
+          await page.screenshot({ path: `artifacts/screenshots/helper-add-${tag}-asked-tv.png`, animations: 'disabled' });
+          await phoneFits(phone, `helper-add-${tag}-asked`, found);
+          await remote.press('BACK');
+          await expect(status).toHaveAttribute('data-end', 'declined');
+          await expect(status).toHaveText(phoneSay(tag, 'done.declined'));
+          await expectShown(page, '');
+          await expect(phone.getByTestId('add-playlist')).toHaveValue(link);
+          expect(listAsked).toBe(0);
+          expect((await storedProfile(page))?.sources).toHaveLength(1);
+        });
+
+        await test.step('sent again, and "Add" on the TV: "adding" on the phone while the TV shows nothing but the mark; then the new source and the PIN\'s place, the form emptied, its group on the rail', async () => {
+          await send.click();
+          await expectShown(page, 'helper-add');
+          await remote.press('OK');
           await expect(status).toHaveAttribute('data-end', 'adding');
           await expect(status).toHaveText(phoneSay(tag, 'helper.add.adding'));
           await expect(send).toBeDisabled();
           await expect(phone.getByTestId('add-playlist')).toHaveAttribute('readonly', '');
           await expect(phone.getByTestId('add-type-xtream')).toBeDisabled();
-          // The TV adds in the background: its list keeps the focus, no alert or screen on top.
+          // After the yes the TV adds in the background: its list keeps the focus, no alert or screen on top.
           await expectShown(page, '');
           await remote.expectFocus('live/channels/0');
           expect(await mark()).toEqual(marked);
@@ -3174,6 +3201,8 @@ for (const { locale, tag, n } of [
           await phone.getByTestId('add-username').fill(U);
           await phone.getByTestId('add-password').fill('wrong-password');
           await send.click();
+          await expectShown(page, 'helper-add');
+          await remote.press('OK');
           await expect(status).toHaveAttribute('data-end', 'auth_failed', { timeout: 30_000 });
           await expect(status).toHaveText(phoneSay(tag, statusKey('auth_failed', 'xtream')));
           await expect(phone.getByTestId('add-username')).toHaveValue(U);

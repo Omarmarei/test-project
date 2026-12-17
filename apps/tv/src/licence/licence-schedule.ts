@@ -99,12 +99,14 @@ export interface LicenceView {
   readonly overdue?: boolean;
   /** What the last check reached (`LicenceResult.reach`); absent: not said. */
   readonly reach?: ServerReach;
+  /** The money back (`LicenceResult.refund`); absent: nothing to ask for. */
+  readonly refund?: LicenceResult['refund'];
 }
 
 /** An answer as main shows it at `at` (the TV's clock): its state, and its trusted time as `ahead`. */
 export function licenceViewOf(result: LicenceResult, at: number): LicenceView {
   const s = result.status;
-  return { state: s.state, ends: s.ends, reason: s.reason, seats: s.seats, household: result.household, ahead: s.now - at, kind: s.kind, code: s.code, tvId: result.tvId, canAllow: result.canAllow, overdue: s.overdue, reach: result.reach };
+  return { state: s.state, ends: s.ends, reason: s.reason, seats: s.seats, household: result.household, ahead: s.now - at, kind: s.kind, code: s.code, tvId: result.tvId, canAllow: result.canAllow, overdue: s.overdue, reach: result.reach, refund: result.refund };
 }
 
 /**
@@ -116,6 +118,15 @@ export function onesElsewhere(view: LicenceView | null): number {
   if (view === null || (view.state !== 'trial' && view.state !== 'locked')) return 0;
   const code = view.code;
   return code !== undefined && code.kind === 'one' ? code.ones : 0;
+}
+
+/**
+ * The `usedFrom` a play at `at` (the TV's clock) goes against: `view`'s licence may be paid back
+ * only while it wasn't used, and a play counts from then on; `null`: a play changes nothing.
+ */
+export function usesLicence(view: LicenceView | null, at: number): number | null {
+  const refund = view === null ? undefined : view.refund;
+  return refund !== undefined && refund.state === 'open' && refund.usedFrom !== undefined && at + view!.ahead >= refund.usedFrom ? refund.usedFrom : null;
 }
 
 /** The storage the lock's hint is kept in (`localStorage`; tests pass a fake). */
@@ -151,6 +162,8 @@ export function lockReasonOf(view: LicenceView | null, hint: LicenceLockReason |
 /** What the schedule needs from the data engine (a `DataEngine` fits; tests pass a fake). */
 export interface LicenceEngine {
   checkLicence(request: LicenceRunRequest, onCached?: (result: LicenceResult) => void): Promise<LicenceResult>;
+  /** Keeps that the licence whose `refund` names `usedFrom` was used. */
+  licenceUsed(usedFrom: number): Promise<void>;
 }
 
 /** The app's running time, counted across starts. */
@@ -198,11 +211,12 @@ export function runningClock(storage: CountStorage | null, perfNow: () => number
  * The run's request but the policy, the count and what was asked: the build's, the device ID after
  * "Allow", and `declined` after "Not now" (step 78x1b).
  */
-export type LicenceBuildRequest = Omit<LicenceRunRequest, 'policy' | 'counted' | 'contact' | 'quiet' | 'household' | 'purchase' | 'voucher' | 'allow'>;
+export type LicenceBuildRequest = Omit<LicenceRunRequest, 'policy' | 'counted' | 'contact' | 'quiet' | 'household' | 'purchase' | 'voucher' | 'allow' | 'refund'>;
 
-/** A create (step 73a): this TV's label in the household; with a typed `code`, a join (step 73b1). */
+/** A create (step 73a): this TV's label in the household; with a typed `code`, a join (step 73b1); `fresh`: a new code in the kept one's place. */
 export interface LicenceCreate {
   readonly label: string;
+  readonly fresh?: true;
   /** A Lablo code exactly as a TV makes it (`readBackupCode` reads the typed text). */
   readonly code?: string;
 }
@@ -222,8 +236,13 @@ export interface LicenceAllow {
   readonly allow: true;
 }
 
+/** The money asked back for a licence this TV bought. */
+export interface LicenceRefund {
+  readonly refund: true;
+}
+
 /** What a run asked for does in place of the check. */
-export type LicenceAsk = LicenceCreate | LicenceBuy | LicenceRedeem | LicenceAllow;
+export type LicenceAsk = LicenceCreate | LicenceBuy | LicenceRedeem | LicenceAllow | LicenceRefund;
 
 export interface LicenceScheduleOptions {
   readonly engine: LicenceEngine;
@@ -268,6 +287,8 @@ export interface LicenceSchedule {
    * 74a2), it posts that instead; with an allow (step 96y) it checks as the TV's device ID.
    */
   checkNow(ask?: LicenceAsk): Promise<LicenceResult | null>;
+  /** Something plays now: a licence that is paid back only while it isn't used is used (`usesLicence`), and its money back is offered no more. */
+  played(): void;
   /** No licence worker is running (none is in the database). */
   idle(): boolean;
   /** Stops the schedule (a run in progress finishes, its answer is dropped). */
@@ -466,6 +487,8 @@ export function createLicenceSchedule(options: LicenceScheduleOptions): LicenceS
         if ('purchase' in ask) request.purchase = ask.purchase;
         else if ('voucher' in ask) request.voucher = ask.voucher;
         else if ('allow' in ask) request.allow = true;
+        else if ('refund' in ask) request.refund = true;
+        else if (ask.fresh === true) request.household = { label: ask.label, fresh: true };
         else request.household = ask.code === undefined ? { label: ask.label } : { label: ask.label, code: ask.code };
       }
       running.keep();
@@ -539,6 +562,13 @@ export function createLicenceSchedule(options: LicenceScheduleOptions): LicenceS
         waiters.push(resolve);
         void run();
       });
+    },
+    played() {
+      const shown = view.peek();
+      const usedFrom = usesLicence(shown, now());
+      if (usedFrom === null) return;
+      view.value = { ...shown!, refund: undefined };
+      engine.licenceUsed(usedFrom).catch((error: unknown) => console.warn('The first use of the licence was not kept', error));
     },
     idle() {
       return !busy;

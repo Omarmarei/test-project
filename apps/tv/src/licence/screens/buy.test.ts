@@ -222,8 +222,8 @@ describe('the Buy screen: ids, buttons, who offers it', () => {
 
   it('puts "Buy a licence" first on the page when it is offered and the page has a Buy screen; "Check now" just before "Close" (step 96k2, T3)', () => {
     expect(licenceActions(view(), true, true)).toEqual(['buy', 'make', 'join', 'check', 'close']);
-    expect(licenceActions(view({ seats: 1, household: true }), true, true)).toEqual(['buy', 'show', 'tvs', 'check', 'close']);
-    expect(licenceActions(view({ state: 'licensed', ends: null, seats: 1, household: true }), true, true)).toEqual(['show', 'tvs', 'check', 'close']);
+    expect(licenceActions(view({ seats: 1, household: true }), true, true)).toEqual(['buy', 'show', 'tvs', 'renew', 'check', 'close']);
+    expect(licenceActions(view({ state: 'licensed', ends: null, seats: 1, household: true }), true, true)).toEqual(['show', 'tvs', 'renew', 'check', 'close']);
     expect(licenceActions(view(), true, false)).toEqual(['make', 'join', 'check', 'close']);
     expect(licenceActions(view(), true)).toEqual(['make', 'join', 'check', 'close']);
   });
@@ -244,15 +244,15 @@ describe('the Buy screen: ids, buttons, who offers it', () => {
     t.nav.top.focus('actions', 3);
     t.nav.handle('OK');
     expect(t.asks).toHaveLength(1);
-    // Its answer: a Home on a code (nothing to buy): show, tvs, check, close.
+    // Its answer: a Home on a code (nothing to buy): show, tvs, renew, check, close.
     t.shown.value = view({ state: 'licensed', ends: null, seats: 1, household: true });
     t.asks[0]!.resolve(answer(null));
     await settle();
-    expect([focusOf(t.nav), countOf(t.nav, 'actions')]).toEqual(['licence/actions/2', 4]);
+    expect([focusOf(t.nav), countOf(t.nav, 'actions')]).toEqual(['licence/actions/3', 5]);
     // Refunded since: locked, Buy first again; the focus still on "Check now".
     t.shown.value = view({ state: 'locked', ends: null, reason: 'over', seats: 1, household: true });
     await settle();
-    expect([focusOf(t.nav), countOf(t.nav, 'actions')]).toEqual(['licence/actions/3', 5]);
+    expect([focusOf(t.nav), countOf(t.nav, 'actions')]).toEqual(['licence/actions/4', 6]);
     t.nav.handle('OK');
     expect(t.asks).toHaveLength(2);
     // A button that goes (Buy, focused) leaves the focus where it was, on the next one.
@@ -1735,8 +1735,8 @@ describe('the upgrade (decision 20, RELAY step 90c2)', () => {
     expect([ON_HOME, passCode, view({ seats: 1, household: true }), view(), null].map(upgradeOffered)).toEqual([false, false, false, false, false]);
     // A covered TV may buy it, and only so: the page has its button.
     expect([buyable(COVERED), buyable(ON_HOME), buyable(view({ ...COVERED, code: { kind: 'pass', until: T0 + DAY } }))]).toEqual([true, false, false]);
-    expect(licenceActions(COVERED, true, true)).toEqual(['buy', 'show', 'tvs', 'check', 'close']);
-    expect(licenceActions(ON_HOME, true, true)).toEqual(['show', 'tvs', 'check', 'close']);
+    expect(licenceActions(COVERED, true, true)).toEqual(['buy', 'show', 'tvs', 'renew', 'check', 'close']);
+    expect(licenceActions(ON_HOME, true, true)).toEqual(['show', 'tvs', 'renew', 'check', 'close']);
     expect([paidFor(COVERED), paidFor(ON_HOME), paidFor(ON_ONE), paidFor(pass)]).toEqual([true, true, false, false]);
   });
 

@@ -1038,6 +1038,16 @@ export class DataEngine {
   }
 
   /**
+   * Keeps that this TV used the licence whose money could be asked back while it wasn't (`usedFrom`,
+   * `LicenceResult.refund`), in a licence worker of its own.
+   */
+  licenceUsed(usedFrom: number): Promise<void> {
+    const start = this.options.startLicenceWorker;
+    if (start === undefined) return Promise.reject(new Error('This data engine has no licence worker'));
+    return this.withWorker('licence', start, createLicenceClient, (client) => client.call('used', usedFrom));
+  }
+
+  /**
    * The kept Lablo code (step 73a), from a licence worker of its own: licence.js shows it, once
    * after it is made and then behind the PIN. `null`: none kept.
    */
