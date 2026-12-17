@@ -1185,8 +1185,9 @@ export async function purchaseLicence(deps: LicenceDeps, request: Request): Prom
   const receiptHash = storeRefHash(receipt);
   // Step 94c3a: paid, then refused. The invoice is real (verified), so it is kept as an issue for
   // the admin panel, not applied, and no licence is written.
-  if (tv === 'blocked') {
-    await paymentIssue(deps, 'blocked', store, receiptHash, { householdId, tvIdHash: tokenHash(body.value.tvId)!, price }, now);
+  // `claimTv` asked about the household the TV named; the one the licence would go to counts too.
+  if (tv === 'blocked' || (ownerId !== householdId && (await refusalOf(client, null, ownerId)))) {
+    await paymentIssue(deps, 'blocked', store, receiptHash, { householdId: ownerId, tvIdHash: tokenHash(body.value.tvId)!, price }, now);
     return blockedAnswer();
   }
   // ON CONFLICT DO NOTHING: a retry, or two at once, keep the one row; it tells whose it is. The
@@ -1543,9 +1544,12 @@ export async function paymentwallPingback(deps: LicenceDeps, request: Request): 
     }
   } else {
     // Its purchase never came (`refundKept` found no licence): written refunded, so the purchase
-    // arriving later adds nothing. Two refunds at once: the second finds the first's row.
-    await client.licence.createMany({ data: [{ householdId, kind: product, until: null, store: 'paymentwall', receiptHash, refundedAt: at, createdAt: at }], skipDuplicates: true });
-    alertLater(deps, () => Promise.resolve({ kind: 'refund', product, channel: null, country: null, amount: null, currency: null, usd: null, test: field('is_test') === '1' }));
+    // arriving later adds nothing. One that arrived since, or another refund, wrote the row first:
+    // then it is marked as any other.
+    const test = field('is_test') === '1';
+    const made = await client.licence.createMany({ data: [{ householdId, kind: product, until: null, store: 'paymentwall', receiptHash, refundedAt: at, createdAt: at }], skipDuplicates: true });
+    if (made.count === 0) await refundKept(deps, receiptHash, at, test);
+    else alertLater(deps, () => Promise.resolve({ kind: 'refund', product, channel: null, country: null, amount: null, currency: null, usd: null, test }));
   }
   return pingbackOk();
 }

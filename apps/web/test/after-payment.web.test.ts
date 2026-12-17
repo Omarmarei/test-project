@@ -99,7 +99,7 @@ async function seated(): Promise<{ tv: LicenceKeys; home: HouseholdKeys }> {
 }
 
 const PRODUCT_IDS = { one: 'LABLO_ONE', home: 'LABLO_HOME', upgrade: 'LABLO_HOME_UPGRADE', other: 'GOLD' } as const;
-async function pingback(uid: string, product: keyof typeof PRODUCT_IDS, ref: string, type: '0' | '2' = '0', extra: Record<string, string> = {}): Promise<number> {
+async function pingback(uid: string, product: keyof typeof PRODUCT_IDS, ref: string, type: '0' | '2' = '0', extra: Record<string, string> = {}, db: () => PrismaClient = () => client): Promise<number> {
   const values: Record<string, string> = { uid, goodsid: PRODUCT_IDS[product], slength: '', speriod: '', type, ref, sign_version: '3', ...(type === '0' ? { REVENUE_PAYMENT: '24.99' } : {}), ...extra };
   const base = Object.keys(values)
     .sort()
@@ -107,7 +107,7 @@ async function pingback(uid: string, product: keyof typeof PRODUCT_IDS, ref: str
     .join('');
   const query = new URLSearchParams({ ...values, sig: createHash('sha256').update(base + SECRET, 'utf8').digest('hex') }).toString();
   const request = new Request(`https://lablo.example/v1/licence/paymentwall?${query}`, { headers: { 'x-forwarded-for': PAYMENTWALL } });
-  return (await licenceRoute('paymentwall', (got) => paymentwallPingback(got, request), () => deps(), {})).status;
+  return (await licenceRoute('paymentwall', (got) => paymentwallPingback(got, request), () => deps({ db }), {})).status;
 }
 
 const issues = () => client.paymentIssue.findMany({ orderBy: { id: 'asc' }, select: { kind: true, store: true, refHash: true, householdId: true, tvIdHash: true, amount: true, currency: true } });
@@ -176,6 +176,34 @@ describe('a payment nobody got a licence for', () => {
     expect(await pingback(newHome().householdId, 'home', 'u5', '0', { is_test: '1' })).toBe(200);
     expect(await pingback(newHome().householdId, 'home', 'u6', '2')).toBe(404);
     expect(await issues()).toStrictEqual([]);
+  });
+});
+
+describe('a refund and its purchase told at once', () => {
+  it('ends the licence though the purchase was written after the refund looked for it', async () => {
+    const { home } = await seated();
+    let between = true;
+    // Just before the refund writes its own row, the purchase's pingback runs whole.
+    const racing = new Proxy(client, {
+      get: (target, name) => {
+        if (name !== 'licence') return Reflect.get(target, name) as unknown;
+        return new Proxy(target.licence, {
+          get: (licence, call) => {
+            if (call !== 'createMany' || !between) return Reflect.get(licence, call) as unknown;
+            return async (args: Parameters<typeof licence.createMany>[0]) => {
+              between = false;
+              expect(await pingback(home.householdId, 'one', 'race')).toBe(200);
+              return licence.createMany(args);
+            };
+          },
+        });
+      },
+    });
+    expect(await pingback(home.householdId, 'one', 'race', '2', {}, () => racing)).toBe(200);
+    expect(between).toBe(false);
+    expect(await refundedAt('paymentwall', 'race')).toStrictEqual(new Date(T0));
+    await settle();
+    expect(pushed.map((event) => event.kind).sort()).toStrictEqual(['refund', 'sale']);
   });
 });
 
@@ -405,6 +433,12 @@ describe('licences moved to another Lablo code', () => {
     await move({ householdId: old.householdId }, fresh.householdId);
     for (const receipt of ['INV-M7', 'INV-M8']) expect((await buy(tv, old, 'one', receipt, 'US')).status, receipt).toBe(200);
     expect(await client.licence.count({ where: { householdId: fresh.householdId } })).toBe(2);
+    // The new household frozen: no licence through the old code, in the store or at Paymentwall, and an issue for each.
+    await client.household.update({ where: { id: fresh.householdId }, data: { frozenAt: new Date(T0) } });
+    expect(await buy(tv, old, 'one', 'INV-M9', 'US')).toStrictEqual({ status: 403, error: 'blocked' });
+    expect(await pingback(old.householdId, 'one', 'm8')).toBe(200);
+    expect(await client.licence.count({ where: { householdId: fresh.householdId } })).toBe(2);
+    expect(await issues()).toMatchObject([{ kind: 'blocked', store: 'fake', refHash: storeRefHash('INV-M9'), householdId: fresh.householdId }, { kind: 'blocked', store: 'paymentwall', refHash: storeRefHash('m8'), householdId: fresh.householdId }]);
   });
 
   it('takes a TV’s own licence; after a second move the first code leads to the last household too', async () => {
