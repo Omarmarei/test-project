@@ -93,7 +93,7 @@ describe('"Your choices" as drawn', () => {
     expect(byId(one, 'choice-reports-value')!.children).toBe('Off');
     const other = draw(false, true);
     expect([byId(other, 'choice-backup-value')!.children, byId(other, 'choice-reports-value')!.children]).toEqual(['Off', 'On']);
-    expect(byId(off, 'choice-reports')!.hint).toBe('How Lablo runs and which parts are used, under a random number. Never your links, logins or channel names.');
+    expect(byId(off, 'choice-reports')!.hint).toBe('How Lablo runs and which parts are used, under a random number that changes every 30 days. Never your links, logins or channel names.');
     expect(says(off)).not.toMatch(/anonymous/i);
   });
 

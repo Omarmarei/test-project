@@ -130,7 +130,7 @@ export const ES: Readonly<Record<MessageKey, string>> = {
   'choices.backupHint': 'Sus fuentes, favoritos, historial y ajustes, por si restablece el televisor. Se encuentra de nuevo con un número creado a partir del ID de este televisor.',
   'choices.backupBefore': 'Si la deja desactivada, se elimina la copia que Lablo tiene de este televisor. Si la activa, se conserva y se encuentra con un número creado a partir del ID de este televisor.',
   'choices.reports': 'Enviar informes de uso y de fallos',
-  'choices.reportsHint': 'Cómo funciona Lablo y qué partes se usan, con un número aleatorio. Nunca sus enlaces, credenciales ni nombres de canales.',
+  'choices.reportsHint': 'Cómo funciona Lablo y qué partes se usan, con un número aleatorio que cambia cada 30 días. Nunca sus enlaces, credenciales ni nombres de canales.',
   'choices.on': 'Activado',
   'choices.off': 'Desactivado',
 
@@ -1395,6 +1395,7 @@ export const ES: Readonly<Record<MessageKey, string>> = {
   'viewers.makeKids': 'Cambiar a niños',
   'viewers.makeAdult': 'Cambiar a adulto',
 
+  'viewers.name': 'Apodo',
   'viewers.nameHint': 'Déjelo vacío para usar “{name}”',
 
   'viewers.colourTitle': 'Elija un color',

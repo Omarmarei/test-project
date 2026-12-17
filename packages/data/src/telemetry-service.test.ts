@@ -1,10 +1,11 @@
 import type { TelemetryEvent } from '@lablo/protocol';
 import { readTelemetryEvents, telemetryBatchSchema } from '@lablo/protocol';
-import { TELEMETRY_BODY_MAX_BYTES } from '@lablo/protocol/telemetry-buckets';
+import { TELEMETRY_BODY_MAX_BYTES, TELEMETRY_ID_DAYS } from '@lablo/protocol/telemetry-buckets';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { ByteRequest, ByteResponse, ByteTransport } from './bytes';
 import { NetworkError } from './bytes';
 import { getValue, openDatabase, transact } from './idb';
+import { LICENCE_EPOCH_MS } from './licence-state';
 import { emptyProfile, saveProfile } from './profile';
 import type { RpcPort } from './rpc';
 import { RpcClient, serveRpc } from './rpc';
@@ -14,6 +15,7 @@ import {
   FUNNEL_RETURN_MS,
   TELEMETRY_CAPABILITY_KEY,
   TELEMETRY_FUNNEL_KEY,
+  TELEMETRY_ID_AT_KEY,
   TELEMETRY_ID_BYTES,
   TELEMETRY_ID_KEY,
   TELEMETRY_QUEUE_KEY,
@@ -30,6 +32,7 @@ import {
 } from './telemetry-service';
 import type { Clock } from './throttle';
 import { freshFactory, giveAnswers, giveAnswersOnce } from './test-support';
+import { VIEWER_KEY, mainViewer } from './viewers';
 
 const opened: IDBDatabase[] = [];
 const ports: MessagePort[] = [];
@@ -167,6 +170,7 @@ const idText = (n: number): string => Buffer.from(idBytes(n)).toString('base64ur
 describe("telemetry's records in kv", () => {
   it('keep their keys and limits (pinned: a TV that changed them would lose its queue or make a new ID)', () => {
     expect(TELEMETRY_ID_KEY).toBe('telemetry.id');
+    expect(TELEMETRY_ID_AT_KEY).toBe('telemetry.idAt');
     expect(TELEMETRY_QUEUE_KEY).toBe('telemetry.queue');
     expect(TELEMETRY_CAPABILITY_KEY).toBe('telemetry.capability');
     expect(TELEMETRY_FUNNEL_KEY).toBe('telemetry.funnel');
@@ -174,6 +178,7 @@ describe("telemetry's records in kv", () => {
     expect(TELEMETRY_QUEUE_MAX).toBe(200);
     expect(TELEMETRY_TIMEOUT_MS).toBe(20_000);
     expect(TELEMETRY_ID_BYTES).toBe(16);
+    expect(TELEMETRY_ID_DAYS).toBe(30);
   });
 });
 
@@ -430,6 +435,7 @@ describe('the telemetry worker: send', () => {
     // A good one is kept.
     const t = setup();
     await putKv(t.factory, TELEMETRY_ID_KEY, idText(7));
+    await putKv(t.factory, TELEMETRY_ID_AT_KEY, 0);
     await t.send(request([start(1)]));
     expect(t.randoms).toEqual([]);
     expect(batchOf(t.api.posts[0]!).installId).toBe(idText(7));
@@ -443,7 +449,7 @@ describe('the telemetry worker: send', () => {
     await giveAnswers(t.factory, { reports: false });
     expect(await t.send(request([start(3)]))).toEqual({ state: 'off' });
     expect(t.api.posts).toHaveLength(1);
-    for (const key of [TELEMETRY_QUEUE_KEY, TELEMETRY_ID_KEY, TELEMETRY_CAPABILITY_KEY, TELEMETRY_FUNNEL_KEY]) expect(await kv(t.factory, key)).toBeUndefined();
+    for (const key of [TELEMETRY_QUEUE_KEY, TELEMETRY_ID_KEY, TELEMETRY_ID_AT_KEY, TELEMETRY_CAPABILITY_KEY, TELEMETRY_FUNNEL_KEY]) expect(await kv(t.factory, key)).toBeUndefined();
     expect(t.counts()).toEqual({ opens: 2, closes: 2 });
 
     // On again: a new ID, and the same capability is queued again.
@@ -541,6 +547,7 @@ describe('the telemetry worker: send', () => {
   it('samples the funnel per install like any kind: sampled out, nothing is queued, recorded or added', async () => {
     const t = setup({ now: () => 9 * DAY });
     await putKv(t.factory, TELEMETRY_ID_KEY, idText(3));
+    await putKv(t.factory, TELEMETRY_ID_AT_KEY, 0);
     await putKv(t.factory, TELEMETRY_FUNNEL_KEY, { install: DAY });
     expect(await t.send(request([funnel('first_play', 2)], { sampling: { funnel: 0 } }))).toEqual({ state: 'empty' });
     expect(await kv(t.factory, TELEMETRY_FUNNEL_KEY)).toEqual({ install: DAY });
@@ -558,9 +565,119 @@ describe('the telemetry worker: send', () => {
     }
     // A kept record's steps stand; an entry that is not a time is dropped.
     const t = setup({ now: () => 0 });
+    await putKv(t.factory, TELEMETRY_ID_KEY, idText(3));
+    await putKv(t.factory, TELEMETRY_ID_AT_KEY, 0);
     await putKv(t.factory, TELEMETRY_FUNNEL_KEY, { install: 1, first_play: 2, purchased: 'later' });
     expect(await t.send(request([funnel('install', 3), funnel('first_source', 4)]))).toEqual({ state: 'sent', sent: 1, queued: 0 });
     expect(await kv(t.factory, TELEMETRY_FUNNEL_KEY)).toEqual({ install: 1, first_play: 2, first_source: 4 });
+  });
+
+  describe('the install number changes every 30 days', () => {
+    const MONTH = TELEMETRY_ID_DAYS * DAY;
+
+    it('a number 30 days old is replaced: what waited under it is dropped, the steps are kept, and no return is measured across the change', async () => {
+      let now = 1000;
+      const t = setup({ now: () => now, answers: [500, 500] });
+      await t.send(request([start(1), capability(2), funnel('install', 1000)]));
+      expect(await kv(t.factory, TELEMETRY_ID_AT_KEY)).toBe(1000);
+      // A millisecond short: the same number, and its queue still waits.
+      now = 1000 + MONTH - 1;
+      // (The week's return was due long ago: this TV was off. It counts under the number that saw the install.)
+      expect(await t.send(request([start(3)]))).toMatchObject({ state: 'failed', queued: 5 });
+      expect(await kv(t.factory, TELEMETRY_ID_KEY)).toBe(idText(0));
+      // 30 days: a new number, sent with this send's own events only, the capability with it.
+      now = 1000 + MONTH;
+      expect(await t.send(request([start(4), capability(5), funnel('install', 6), funnel('first_play', 7)]))).toEqual({ state: 'sent', sent: 3, queued: 0 });
+      expect(batchOf(t.api.posts[2]!)).toMatchObject({ installId: idText(1), events: [start(4), capability(5), funnel('first_play', 7)] });
+      expect(await kv(t.factory, TELEMETRY_ID_KEY)).toBe(idText(1));
+      expect(await kv(t.factory, TELEMETRY_ID_AT_KEY)).toBe(now);
+      expect(await kv(t.factory, TELEMETRY_FUNNEL_KEY)).toMatchObject({ install: 1000, first_play: 7 });
+      // And again 30 days after that change, not before.
+      now += MONTH - 1;
+      await t.send(request([start(8)]));
+      expect(batchOf(t.api.posts[3]!).installId).toBe(idText(1));
+      now += 1;
+      await t.send(request([start(9)]));
+      expect(batchOf(t.api.posts[4]!).installId).toBe(idText(2));
+    });
+
+    it('sends no day-7 return once the number changed since the install', async () => {
+      let now = 25 * DAY;
+      const t = setup({ now: () => now });
+      await putKv(t.factory, TELEMETRY_ID_KEY, idText(5));
+      await putKv(t.factory, TELEMETRY_ID_AT_KEY, 0);
+      await t.send(request([funnel('install', now)]));
+      now = 30 * DAY;
+      await t.send(request([start(now)]));
+      expect(batchOf(t.api.posts[1]!)).toMatchObject({ installId: idText(0), events: [start(now)] });
+      now = 40 * DAY;
+      await t.send(request([start(now)]));
+      expect(batchOf(t.api.posts[2]!)).toMatchObject({ installId: idText(0), events: [start(now)] });
+    });
+
+    it('a number kept with no day, or with one that is not a time, is replaced at once', async () => {
+      for (const at of [undefined, null, 'soon', NaN, Infinity]) {
+        const t = setup({ now: () => 5000 });
+        await putKv(t.factory, TELEMETRY_ID_KEY, idText(7));
+        await putKv(t.factory, TELEMETRY_QUEUE_KEY, [start(1)]);
+        if (at !== undefined) await putKv(t.factory, TELEMETRY_ID_AT_KEY, at);
+        expect(await t.send(request([start(2)]))).toEqual({ state: 'sent', sent: 1, queued: 0 });
+        expect(batchOf(t.api.posts[0]!)).toMatchObject({ installId: idText(0), events: [start(2)] });
+        expect(await kv(t.factory, TELEMETRY_ID_AT_KEY)).toBe(5000);
+      }
+    });
+
+    it('a clock that went back keeps the number; one set right moves its day back with it', async () => {
+      const ahead = LICENCE_EPOCH_MS + 900 * DAY;
+      let now = ahead;
+      const t = setup({ now: () => now });
+      await t.send(request([start(1)]));
+      // A clock not set yet (a TV just plugged in) says nothing about the day.
+      now = DAY;
+      await t.send(request([start(2)]));
+      expect(batchOf(t.api.posts[1]!).installId).toBe(idText(0));
+      expect(await kv(t.factory, TELEMETRY_ID_AT_KEY)).toBe(ahead);
+      // Set right, years before: the same number, for 30 days from now.
+      now = LICENCE_EPOCH_MS + DAY;
+      await t.send(request([start(3)]));
+      expect(batchOf(t.api.posts[2]!).installId).toBe(idText(0));
+      expect(await kv(t.factory, TELEMETRY_ID_AT_KEY)).toBe(now);
+      now += MONTH;
+      await t.send(request([start(4)]));
+      expect(batchOf(t.api.posts[3]!).installId).toBe(idText(1));
+    });
+  });
+
+  describe('a kids profile in use', () => {
+    const kids = { viewers: [mainViewer(), { id: 'kid', name: 'Kid', colour: 2, kind: 'kids', data: {}, kids: { lists: [], groups: [] } }, { id: 'v2', name: 'Two', colour: 3, kind: 'adult', data: {} }] };
+
+    it('nothing is kept and nothing is posted; what waited is sent once a grown-up is back', async () => {
+      const t = setup({ answers: [500] });
+      await putProfile(t.factory, kids);
+      await t.send(request([start(1), funnel('install', 1)]));
+      const before = await Promise.all([TELEMETRY_QUEUE_KEY, TELEMETRY_ID_KEY, TELEMETRY_ID_AT_KEY, TELEMETRY_FUNNEL_KEY].map((key) => kv(t.factory, key)));
+      expect(before[0]).toEqual([start(1), funnel('install', 1)]);
+      await putKv(t.factory, VIEWER_KEY, 'kid');
+      expect(await t.send(request([start(2), crash(3, 'Error: x'), funnel('first_play', 4)]))).toEqual({ state: 'kids' });
+      expect(t.api.posts).toHaveLength(1);
+      expect(await Promise.all([TELEMETRY_QUEUE_KEY, TELEMETRY_ID_KEY, TELEMETRY_ID_AT_KEY, TELEMETRY_FUNNEL_KEY].map((key) => kv(t.factory, key)))).toEqual(before);
+      // Another grown-up's profile: the queue from before, and nothing of the child's.
+      await putKv(t.factory, VIEWER_KEY, 'v2');
+      expect(await t.send(request([start(5)]))).toEqual({ state: 'sent', sent: 3, queued: 0 });
+      expect(batchOf(t.api.posts[1]!).events).toEqual([start(1), funnel('install', 1), start(5)]);
+      expect(t.counts()).toEqual({ opens: 3, closes: 3 });
+    });
+
+    it('a viewer that is gone is the main one; the reports turned off still delete what waited', async () => {
+      const t = setup({ answers: [500] });
+      await putProfile(t.factory, kids);
+      await putKv(t.factory, VIEWER_KEY, 'gone');
+      expect(await t.send(request([start(1)]))).toMatchObject({ state: 'failed', queued: 1 });
+      await putKv(t.factory, VIEWER_KEY, 'kid');
+      await giveAnswers(t.factory, { reports: false });
+      expect(await t.send(request([]))).toEqual({ state: 'off' });
+      expect(await kv(t.factory, TELEMETRY_QUEUE_KEY)).toBeUndefined();
+    });
   });
 
   it('counts a stored queue that is not a list as none', async () => {

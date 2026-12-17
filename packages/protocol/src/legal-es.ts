@@ -155,14 +155,14 @@ function privacy(k: LegalFacts): LegalDoc {
       {
         heading: 'Informes de uso y de fallos',
         paragraphs: [
-          'Lablo puede enviar informes anónimos: la versión de la aplicación y el tipo de televisor, con qué frecuencia la reproducción empieza, se detiene o falla (en cifras aproximadas) y el tipo de error. Nunca contienen sus enlaces, credenciales ni nombres de canales, y usan un número de instalación aleatorio que cambia después de un borrado.',
-          `Están desactivados hasta que usted los active, al configurar Lablo o en Configuración, y puede desactivarlos en Configuración en cualquier momento. Los informes ya enviados se conservan ${k.retention.telemetry} días.`,
+          `Lablo puede enviar informes de uso y de errores: la versión de la aplicación y el tipo de televisor, con qué frecuencia la reproducción empieza, se detiene o falla (en cifras aproximadas) y el tipo de error. Nunca contienen sus enlaces, credenciales ni nombres de canales, y van con un número aleatorio que cambia cada ${k.reports.idDays} días y después de un borrado.`,
+          `Están desactivados hasta que usted los active, al configurar Lablo o en Configuración, y puede desactivarlos en Configuración en cualquier momento. No se anota ni se envía nada mientras se usa un perfil para niños. Los informes ya enviados se conservan ${k.retention.telemetry} días.`,
         ],
       },
       {
         heading: 'Pasos de configuración en los informes',
         paragraphs: [
-          'Con los informes activados, Lablo también anota algunos pasos, cada uno una vez por instalación y solo con el número de instalación aleatorio: el primer inicio, la primera fuente, la primera reproducción, una vuelta una semana después, el inicio de la prueba y el bloqueo cuando termina.',
+          'Con los informes activados, Lablo también anota algunos pasos, cada uno una sola vez y solo con ese mismo número aleatorio: el primer inicio, la primera fuente, la primera reproducción, una vuelta una semana después, el inicio de la prueba y el bloqueo cuando termina.',
           `Se conservan ${k.retention.telemetry} días como los demás informes y se detienen cuando desactiva los informes.`,
         ],
       },

@@ -9,6 +9,9 @@
 export const TELEMETRY_BODY_MAX_BYTES = 65536;
 export const TELEMETRY_BATCH_MAX = 200;
 
+/** How long a TV sends its reports under one random number, in days; then it makes a new one. */
+export const TELEMETRY_ID_DAYS = 30;
+
 export const TELEMETRY_KINDS = ['app_start', 'ingest_done', 'play_result', 'stall', 'epg_match', 'capability', 'crash', 'funnel', 'tip'] as const;
 export type TelemetryKind = (typeof TELEMETRY_KINDS)[number];
 

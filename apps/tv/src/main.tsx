@@ -2100,11 +2100,13 @@ function startWith(into: Element, profile: LoadedProfile | null, restored: boole
   const answers = answersOf(profile);
   const reports = saidYes(answers, 'reports');
   if (answers.trialId !== undefined) trialAnswered.value = true;
-  telemetry.load(reports);
+  // While a kids profile is in use nothing is recorded or sent, whatever the answer.
+  const child = profile?.kids === true;
+  telemetry.load(reports, child);
   // (A picked viewer's view keeps the TV's viewers: the header's "Who's watching?" and Settings' row, step 81c3.)
-  if (start.screen === 'home') showLive(into, start.language, restored ? null : start.resume, restored, toSources, toGuides, several, profile?.kids === true);
+  if (start.screen === 'home') showLive(into, start.language, restored ? null : start.resume, restored, toSources, toGuides, several, child);
   else showOnboarding(into, start.language, reports);
-  if (reports) recordStart();
+  if (reports && !child) recordStart();
   // The helper's mark (step 79b3b): "‹name› is connected" over every screen and the player, in its own root before the alerts' (under them and the gate).
   const markRoot = document.createElement('div');
   document.body.appendChild(markRoot);

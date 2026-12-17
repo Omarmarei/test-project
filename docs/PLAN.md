@@ -375,7 +375,7 @@ lablo/
    - **Without a device ID:** if the device ID is unavailable, a "Backup code" is shown in Settings instead.
 4. **Telemetry + crash reports + diagnostics support code.**
    - **Never collected:** URLs, hostnames, channel names, credentials or IPs.
-   - **Identity:** a random install ID.
+   - **Identity:** a random install ID, a new one every 30 days.
    - **Purpose:** how we learn which TV models misbehave.
 
 **Hosting estimate:** about €50–150/month at 10k active TVs (rough).

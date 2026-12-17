@@ -1049,7 +1049,7 @@ architecture.md §3.4 "Built in step 33b1" has the design; this is how to see it
   - `play_result` once per play (its first frame, or its give-up);
   - `stall` at the end of each "Reconnecting…".
 
-  Step 63a adds `funnel`, `{step}` alone, each step once per install ID: `install` (the first
+  Step 63a adds `funnel`, `{step}` alone, each step once per install: `install` (the first
   start), `first_source` (the first catalog read with items), `first_play` (the first play to its
   first frame) and `return_d7` (the first send 7 days or more after `install`, by the TV's clock).
   Step 72c adds the licence's: `trial_start` (the first time the licence reads a trial, so only
@@ -1067,13 +1067,15 @@ architecture.md §3.4 "Built in step 33b1" has the design; this is how to see it
   console, then `await window.__LABLO_TEST__.sendTelemetry()`: the batch holds
   `Uncaught Error: test [url]` with its frames.
 - **Where it waits:** the TV's IndexedDB, store `kv`: `telemetry.id` (the install ID),
+  `telemetry.idAt` (when it was made: after 30 days the next send makes a new one),
   `telemetry.queue` (at most 200 events not yet stored), `telemetry.capability` (the last one
-  queued), `telemetry.funnel` (each funnel step queued with this ID, and its time: step 63a). Without
-  this TV's yes (`tv.answers`' `reports`, same store) the next send deletes all four, and nothing is posted. To see the
+  queued), `telemetry.funnel` (each funnel step queued, and its time: step 63a). Without
+  this TV's yes (`tv.answers`' `reports`, same store) the next send deletes all five, and nothing is posted.
+  While a kids profile is in use, `sendTelemetry()` answers `{state: "kids"}` and changes none. To see the
   day-7 return in the dev app, set `telemetry.funnel`'s `install` 8 days back in the `kv` store,
   then `await window.__LABLO_TEST__.sendTelemetry()`: the batch holds `return_d7`, once.
 - **The switch (step 33b3):** Settings' row "Usage and crash reports", off until this TV turns it on: OK switches it in
-  place. Off keeps a no and sends once at once, so the four records above are gone
+  place. Off keeps a no and sends once at once, so the five records above are gone
   before the row takes OK again; on again makes a new install ID at the next send.
   Onboarding says nothing of them. To check it by hand in the dev app: switch it on, then off,
   then `await window.__LABLO_TEST__.sendTelemetry()` answers `{state: "off"}` and the `kv` store
@@ -1111,6 +1113,7 @@ ORDER BY array_position(ARRAY['install', 'first_source', 'first_play', 'return_d
 
 - It counts distinct install IDs, so a step sent twice (a post cut off mid-way) counts once.
 - A `return_d7` needs 7 days: the last week's installs can't have it yet.
+- An install ID lasts 30 days, so a step an install reaches later (a 42-day trial's lock) comes under another ID and isn't in its cohort. The panel's daily counts have it.
 - Rows live 90 days. A step the list doesn't name (step 72's) sorts last.
 
 ## Diagnostics reports (step 33d1)

@@ -8,6 +8,7 @@ import type { ConfigServer } from './config-server';
 import { DIAG_STAND_IN_CODE, doc, startConfigServer } from './config-server';
 import type { Consent } from './onboard';
 import { addM3uAndWatch, answerQuestions, settled, startWatching, toSourceRow, toSourceTypes, trackErrors, typeInto } from './onboard';
+import { restartWith } from './profile-edit';
 import { RemoteDriver } from './remote-driver';
 import { SETTINGS_FIRST, fromSettingsRow, settingsRow, toSettingsRow } from './settings-rows';
 import { answerOnTv, answersOnTv } from './tv-answers';
@@ -154,7 +155,7 @@ function telemetryKv(page: Page): Promise<Record<string, unknown>> {
           const found: Record<string, unknown> = {};
           const tx = db.transaction('kv');
           const store = tx.objectStore('kv');
-          for (const key of ['telemetry.id', 'telemetry.queue', 'telemetry.capability', 'telemetry.funnel']) {
+          for (const key of ['telemetry.id', 'telemetry.idAt', 'telemetry.queue', 'telemetry.capability', 'telemetry.funnel']) {
             const req = store.get(key);
             req.onsuccess = () => {
               if (req.result !== undefined) found[key] = req.result;
@@ -330,6 +331,83 @@ test('sends the day-7 return once, at a send 7 days or more after the recorded i
   expect(pageErrors(errors)).toEqual([]);
 });
 
+test('the random number is a new one after 30 days: what waited under the old one is never sent, and no setup step comes again', async ({ page }) => {
+  const errors = trackErrors(page);
+  await withServer({}, async (server) => {
+    await onboard(page, server);
+    expect(await sendNow(page)).toEqual({ state: 'sent', sent: 5, queued: 0 });
+    const first = serverRead(server.telemetry.posts[0]!);
+    const made = (await telemetryKv(page))['telemetry.idAt'] as number;
+    expect(Math.abs(Date.now() - made)).toBeLessThan(120_000);
+    // The next start's event waits under the number (the server is away).
+    await page.reload();
+    await expect(page.getByTestId('live')).toHaveAttribute('data-status', 'ready');
+    await toRail(page);
+    server.telemetry.statuses.push(500);
+    await expect.poll(async () => ((await sendNow(page)) as { state: string } | null)?.state).toBe('failed');
+    expect((await telemetryKv(page))['telemetry.queue']).toHaveLength(1);
+    // 30 days on (the number's day moved back), the app starts again.
+    await putKv(page, 'telemetry.idAt', made - 30 * 86_400_000);
+    await page.reload();
+    await expect(page.getByTestId('live')).toHaveAttribute('data-status', 'ready');
+    await toRail(page);
+    await expect.poll(async () => ((await sendNow(page)) as { state: string } | null)?.state).toBe('sent');
+    const batch = serverRead(server.telemetry.posts[server.telemetry.posts.length - 1]!);
+    expect(batch.installId).not.toBe(first.installId);
+    // This start's own event and what TV it is: not the one that waited, not `install` again.
+    expect(batch.events.map((e) => e.kind).sort()).toEqual(['app_start', 'capability']);
+    const kept = await telemetryKv(page);
+    expect(kept['telemetry.id']).toBe(batch.installId);
+    expect(Math.abs(Date.now() - (kept['telemetry.idAt'] as number))).toBeLessThan(120_000);
+    expectNothingOfTheSource(server);
+  });
+  expect(realErrors(errors)).toEqual([]);
+});
+
+test('a kids profile in use: nothing is recorded or sent; what waited goes once a grown-up is back', async ({ page }) => {
+  const errors = trackErrors(page);
+  const remote = new RemoteDriver(page);
+  const KIDS = [{ id: 'main', name: null, colour: 0, kind: 'adult' }, { id: 'kid', name: 'Kid', colour: 5, kind: 'kids', kids: { lists: [], groups: [] } }];
+  await withServer({}, async (server) => {
+    await onboard(page, server);
+    server.telemetry.statuses.push(500);
+    expect(await sendNow(page)).toMatchObject({ state: 'failed', queued: 5 });
+    const before = await telemetryKv(page);
+    const posts = server.telemetry.posts.length;
+
+    await test.step('the child is watching: a start, a crash and the app hidden send nothing, and change nothing', async () => {
+      await restartWith(page, { viewers: KIDS }, `/?api=${server.origin}&locale=en-US`);
+      await remote.expectFocus('who/viewers/0', 20_000);
+      await remote.go('RIGHT', 'who/viewers/1');
+      await remote.press('OK');
+      await expect(page.getByTestId('live')).toBeVisible({ timeout: 20_000 });
+      await page.evaluate(() => void setTimeout(() => { throw new Error('kids crash'); }));
+      await setHidden(page, true);
+      await setHidden(page, false);
+      expect(await sendNow(page)).toEqual({ state: 'kids' });
+      expect(server.telemetry.posts).toHaveLength(posts);
+      expect(await telemetryKv(page)).toEqual(before);
+      expect((await answersOnTv(page)).reports).toBe(true);
+    });
+
+    await test.step('a grown-up again: the five from before and this start, nothing of the child\'s', async () => {
+      await page.goto(`/?api=${server.origin}&locale=en-US`);
+      await expect.poll(() => remote.focusPath(), { timeout: 20_000 }).toMatch(/^who\/viewers\//);
+      if ((await remote.focusPath()) === 'who/viewers/1') await remote.go('LEFT', 'who/viewers/0');
+      await remote.press('OK');
+      await expect(page.getByTestId('live')).toHaveAttribute('data-status', 'ready', { timeout: 20_000 });
+      await toRail(page);
+      await expect.poll(async () => ((await sendNow(page)) as { state: string } | null)?.state).toBe('sent');
+      const batch = serverRead(server.telemetry.posts[server.telemetry.posts.length - 1]!);
+      expect(batch.installId).toBe(before['telemetry.id']);
+      expect(batch.events.slice(0, 5)).toEqual(before['telemetry.queue']);
+      expect(batch.events.slice(5).map((e) => e.kind)).toEqual(['app_start']);
+      expectNothingOfTheSource(server);
+    });
+  });
+  expect(realErrors(errors).filter((e) => e.indexOf('kids crash') === -1)).toEqual([]);
+});
+
 for (const locale of ['en-US', 'ar-SA'] as const) {
   test(`a TV that never said yes sends nothing: not from setup, not when it is left, not from the live screen (${locale})`, async ({ page }) => {
     const errors = trackErrors(page);
@@ -443,7 +521,7 @@ test('keeps the events through a refusal and sends them again; the switch off cl
     await toRail(page);
     server.telemetry.statuses.push(500);
     await expect.poll(async () => ((await sendNow(page)) as { state: string } | null)?.state).toBe('failed');
-    expect(Object.keys(await telemetryKv(page)).sort()).toEqual(['telemetry.capability', 'telemetry.funnel', 'telemetry.id', 'telemetry.queue']);
+    expect(Object.keys(await telemetryKv(page)).sort()).toEqual(['telemetry.capability', 'telemetry.funnel', 'telemetry.id', 'telemetry.idAt', 'telemetry.queue']);
     await answerOnTv(page, ['reports'], false);
     expect(await sendNow(page)).toEqual({ state: 'off' });
     expect(await telemetryKv(page)).toEqual({});
@@ -627,7 +705,7 @@ for (const [locale, language] of [
       server.telemetry.statuses.push(500);
       await expect.poll(async () => ((await sendNow(page)) as { state: string } | null)?.state).toBe('failed');
       const before = await telemetryKv(page);
-      expect(Object.keys(before).sort()).toEqual(['telemetry.capability', 'telemetry.funnel', 'telemetry.id', 'telemetry.queue']);
+      expect(Object.keys(before).sort()).toEqual(['telemetry.capability', 'telemetry.funnel', 'telemetry.id', 'telemetry.idAt', 'telemetry.queue']);
 
       // OK: off in place. The clearing send deletes the queue and the ID, and posts nothing.
       await toRow();
