@@ -36,7 +36,7 @@ describe("main's loader of onboarding.js (RELAY step 96a)", () => {
 
   it("gives onboarding's screens from the file, and adds their English words as it opens", async () => {
     LOADED.en = EN as Partial<typeof ENGLISH> as typeof ENGLISH;
-    expect(LOADED.en['onboarding.disclaimerTitle']).toBeUndefined();
+    expect(LOADED.en['agree.yes']).toBeUndefined();
     const file = await loadOnboarding();
     expect(file.createOnboarding).toBe(createOnboarding);
     expect(file.OnboardingApp).toBe(OnboardingApp);

@@ -18,6 +18,15 @@ export const POLICY_VERSION = '2026-12-16';
 /** The question about data kept abroad (ISO date), where it is asked (`ABROAD_COUNTRIES`). */
 export const ABROAD_VERSION = '2026-12-16';
 
+/**
+ * Every version that was published and that a TV says yes to, today's last: the server keeps a yes
+ * to one of these and leaves out any other. A new version is added; an old one is never taken out.
+ */
+export const AGREEMENT_VERSIONS: Readonly<Record<'terms' | 'abroad', readonly string[]>> = {
+  terms: ['2026-12-16'],
+  abroad: ['2026-12-16'],
+};
+
 /** Where a TV asks, before it sends anything of its own, whether its data may be kept in another country: ISO 3166-1 alpha-2. */
 export const ABROAD_COUNTRIES: readonly string[] = ['EG', 'OM'];
 

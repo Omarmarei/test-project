@@ -4,6 +4,7 @@ import type { Page } from '@playwright/test';
 import { expect, test } from '@playwright/test';
 import { deriveBackupMaster, licenceKeys, tokenHash } from '@lablo/crypto';
 import type { MockServer } from '../apps/mock-provider/src/server';
+import { TERMS_VERSION } from '@lablo/protocol/legal-version';
 import { P, U, listen, mock } from '../apps/mock-provider/test/helpers';
 import { ENGLISH } from '../apps/tv/src/i18n/english';
 import { E2E_DATABASE, WEB, serverUrl, withDatabase } from '../apps/web/test/web-db';
@@ -35,7 +36,8 @@ import { answerOnTv, answersOnTv } from './tv-answers';
  * - **"Not now", then "Allow this TV's ID" on the lock card** (step 96y, S6): a try that can't
  *   reach the server changes nothing. Then one check as the device ID makes that ID's row with a
  *   trial, the card goes, the profile says "Allow" and the backup is taken. After a reinstall the
- *   same ID is the same row, its first check's time unchanged: no fresh trial.
+ *   same ID is the same row, its first check's time unchanged: no fresh trial. The terms agreed to at
+ *   setup are a row of their own, the first one kept as it was.
  */
 
 /** The real API (`next start`), as playwright.web.config.ts starts it. */
@@ -71,6 +73,17 @@ async function fullRow(tvId: string): Promise<(TrialRow & { firstSeen: Date }) |
   try {
     const rows = (await client.query<TrialRow & { firstSeen: Date }>('SELECT "noTrial", "lockFrom", "firstSeen" FROM "Trial" WHERE "tvIdHash" = $1', [tokenHash(tvId)])).rows;
     return rows[0] ?? null;
+  } finally {
+    await client.end();
+  }
+}
+
+/** What the server keeps of the TV's "I agree", by the hash of the `tvId` its checks sent. */
+async function agreementRows(tvId: string): Promise<{ kind: string; version: string; lang: string; agreedAt: Date; receivedAt: Date }[]> {
+  const client = new pg.Client({ connectionString: withDatabase(serverUrl(), E2E_DATABASE) });
+  await client.connect();
+  try {
+    return (await client.query<{ kind: string; version: string; lang: string; agreedAt: Date; receivedAt: Date }>('SELECT "kind", "version", "lang", "agreedAt", "receivedAt" FROM "TermsAgreement" WHERE "tvIdHash" = $1', [tokenHash(tvId)])).rows;
   } finally {
     await client.end();
   }
@@ -201,6 +214,7 @@ test('"Not now", then "Allow this TV\'s ID" on the lock card: the ID\'s own row 
     front.serve(devSignedAnswer(doc({ licence: lockingLicence(42, Date.now() - DAY) })));
     await page.route(CHECK, (route) => route.abort());
     let first: Date | null = null;
+    let agreed: Awaited<ReturnType<typeof agreementRows>>[number] | null = null;
 
     await test.step('locked with no trial; the button after Buy asks first', async () => {
       await onboard(remote, front, 'not-now', device);
@@ -236,6 +250,11 @@ test('"Not now", then "Allow this TV\'s ID" on the lock card: the ID\'s own row 
       const row = await fullRow(tv.tvId);
       expect(row).toMatchObject({ noTrial: false, lockFrom: null });
       first = row!.firstSeen;
+      // The terms agreed to at setup came with the check, under this number.
+      expect(bodies[0]).toMatchObject({ agreed: { version: TERMS_VERSION, lang: 'en' } });
+      const said = await agreementRows(tv.tvId);
+      expect(said.map(({ kind, version, lang }) => ({ kind, version, lang }))).toEqual([{ kind: 'terms', version: TERMS_VERSION, lang: 'en' }]);
+      agreed = said[0]!;
       // The trial alone: the backup stays off until it is turned on itself, and then it is under the same ID.
       await expect.poll(() => answersOnTv(page)).toEqual({ trialId: true, backup: false, reports: false });
       expect(await page.evaluate(() => window.__LABLO_TEST__!.uploadBackup())).toBe('off');
@@ -256,6 +275,9 @@ test('"Not now", then "Allow this TV\'s ID" on the lock card: the ID\'s own row 
         expect(body).not.toHaveProperty('trial');
       }
       expect(await fullRow(tv.tvId)).toEqual({ noTrial: false, lockFrom: null, firstSeen: first });
+      // It agreed again in its new setup: the server keeps the first time as it was.
+      expect(checkBodies(front)[before]).toHaveProperty('agreed');
+      expect(await agreementRows(tv.tvId)).toEqual([agreed]);
     });
   });
   expect(errors).toEqual([]);

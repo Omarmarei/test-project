@@ -7,7 +7,7 @@ import { arabicKeys } from './legal-key-ar';
 import { englishKeys } from './legal-key-en';
 import { spanishKeys } from './legal-key-es';
 import { frenchKeys } from './legal-key-fr';
-import { ABROAD_COUNTRIES, ABROAD_VERSION, POLICY_VERSION, TERMS_NOTICE_DAYS, TERMS_VERSION } from './legal-version';
+import { ABROAD_COUNTRIES, ABROAD_VERSION, AGREEMENT_VERSIONS, POLICY_VERSION, TERMS_NOTICE_DAYS, TERMS_VERSION } from './legal-version';
 import { REFUND_RULES } from './refunds';
 
 const WRITERS: ReadonlyArray<readonly [string, LegalKeyTexts]> = [
@@ -102,6 +102,12 @@ describe('the versions', () => {
       expect(day).toMatch(/^\d{4}-\d{2}-\d{2}$/);
       expect(new Date(`${day}T00:00:00Z`).toISOString().slice(0, 10)).toBe(day);
     }
+    // The server keeps a yes to a listed version only: today's is the last of its list, each listed once.
+    expect(AGREEMENT_VERSIONS.terms.at(-1)).toBe(TERMS_VERSION);
+    expect(AGREEMENT_VERSIONS.abroad.at(-1)).toBe(ABROAD_VERSION);
+    for (const list of Object.values(AGREEMENT_VERSIONS)) expect([...new Set(list)].sort()).toEqual(list);
+    expect(AGREEMENT_VERSIONS.terms).toContain('2026-12-16');
+    expect(AGREEMENT_VERSIONS.abroad).toContain('2026-12-16');
     expect(TERMS_NOTICE_DAYS).toBe(30);
     expect(ABROAD_COUNTRIES).toEqual(['EG', 'OM']);
   });

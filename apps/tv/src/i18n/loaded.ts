@@ -1,4 +1,4 @@
-import type { LegalTexts } from '@lablo/protocol/legal-common';
+import type { LegalKeyTexts, LegalTexts } from '@lablo/protocol/legal-common';
 import type { HelpTexts } from '../settings/help-text';
 import type { MessageKey } from './en';
 import { EN } from './en';
@@ -36,9 +36,15 @@ export function addEnglish(words: Partial<AppCatalog>): void {
  */
 export const HELP: { en?: HelpTexts; ar?: HelpTexts; fr?: HelpTexts; es?: HelpTexts } = {};
 
+/** A language's legal file: its terms of use and privacy policy, and the ten key points. */
+export interface LegalFile {
+  readonly texts: LegalTexts;
+  readonly keys: LegalKeyTexts;
+}
+
 /**
- * Settings › "About Lablo"'s terms of use and privacy policy, per language (RELAY steps 84e1 and
- * 84e3), kept as `HELP` is: English with en-settings.js, the others with ar.js, fr.js and es.js.
- * `legalText` (settings/legal-text.ts) reads them; a type-only import brings their shape.
+ * The legal files in, per language: each a lazy file of its own (../legal/legal-files.ts), asked for
+ * when setup shows the agreement or Settings opens "About Lablo". `legalText` and `legalKeys`
+ * (../legal/legal-text.ts) read them; a type-only import brings their shape.
  */
-export const LEGAL: { en?: LegalTexts; ar?: LegalTexts; fr?: LegalTexts; es?: LegalTexts } = {};
+export const LEGAL: { en?: LegalFile; ar?: LegalFile; fr?: LegalFile; es?: LegalFile } = {};

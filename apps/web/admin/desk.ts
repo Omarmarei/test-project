@@ -465,6 +465,9 @@ export interface DeskAgreement {
   readonly storeCountry: string | null;
 }
 
+/** The most agreements a TV's page lists: one for each published version of two texts, so more than this is years away. */
+const AGREEMENTS_SHOWN = 50;
+
 export interface DeskTvAlone extends DeskTvChecks {
   readonly tvIdHash: string;
   readonly tvId: string;
@@ -498,7 +501,7 @@ export async function tvDesk(client: PrismaClient, tvIdHash: string, now: number
   if (trial === null) return null;
   const licences = await client.licence.findMany({ where: { householdId: null, tvIdHash }, orderBy: { id: 'asc' }, select: DESK_LICENCE_FIELDS });
   const countries = await client.tvCountry.findMany({ where: { tvIdHash }, orderBy: [{ lastSeen: 'desc' }, { country: 'asc' }], select: { country: true, firstSeen: true, lastSeen: true, checks: true } });
-  const agreements = await client.termsAgreement.findMany({ where: { tvIdHash }, orderBy: [{ receivedAt: 'desc' }, { kind: 'desc' }], select: { kind: true, version: true, lang: true, agreedAt: true, receivedAt: true, country: true, storeCountry: true } });
+  const agreements = await client.termsAgreement.findMany({ where: { tvIdHash }, orderBy: [{ receivedAt: 'desc' }, { kind: 'desc' }], take: AGREEMENTS_SHOWN, select: { kind: true, version: true, lang: true, agreedAt: true, receivedAt: true, country: true, storeCountry: true } });
   const paymentIssues = await client.paymentIssue.findMany({ where: { tvIdHash }, orderBy: { id: 'asc' }, select: PAYMENT_ISSUE_FIELDS });
   return {
     ...checksOf(trial),

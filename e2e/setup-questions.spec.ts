@@ -11,7 +11,7 @@ import { devSignedAnswer } from '../tools/engines/src/config';
 import { lockingLicence } from '../tools/engines/src/licence-stand-in';
 import type { ConfigServer } from './config-server';
 import { doc, startConfigServer } from './config-server';
-import { answerQuestions, lookForBackup, settled, startWatching, toSourceRow, trackErrors, typeInto, welcomeBack } from './onboard';
+import { agree, answerQuestions, lookForBackup, settled, startWatching, toSourceRow, trackErrors, typeInto, welcomeBack } from './onboard';
 import { appIdle, restartWith } from './profile-edit';
 import { RemoteDriver } from './remote-driver';
 import { misfits } from './text-fit';
@@ -20,7 +20,7 @@ import { answersOnTv } from './tv-answers';
 /**
  * Setup's questions by keys, in the app's four languages, on a TV that the config locks (so the free
  * trial is at stake) and that has an ID to give:
- * - a new TV: "New here", the disclaimer, the trial, "Your choices" with both rows off; Back from each
+ * - a new TV: the terms (agreement.spec.ts walks them), "New here", the trial, "Your choices" with both rows off; Back from each
  *   returns to the one before, and until the last answer the TV asks our servers for nothing but the
  *   config;
  * - the next start asks nothing again;
@@ -90,10 +90,11 @@ for (const { locale, tag, words, at, trial } of [
       const onboarding = page.getByTestId('onboarding');
       await expect(onboarding).toHaveAttribute('data-ready', 'true');
       await remote.expectFocus(`language/languages/${at}`);
-      await remote.go('OK', 'used/rows/0');
+      await remote.press('OK');
+      await agree(remote, rtl);
+      await remote.expectFocus('used/rows/0');
       expect(await title(page)).toBe(words['used.title']);
       await shoot(page, `used-${tag}`);
-      await remote.go('OK', 'disclaimer/actions/0');
       await remote.press('OK');
       await expect.poll(() => remote.focusPath(), { timeout: 10_000 }).toBe('trial/actions/0');
       expect(await title(page)).toBe(trial);
@@ -103,11 +104,12 @@ for (const { locale, tag, words, at, trial } of [
       await remote.go('OK', 'choices/actions/0');
       for (const row of ['choice-backup', 'choice-reports']) await expect(page.getByTestId(row)).toHaveAttribute('data-on', 'false');
       await remote.go('BACK', 'trial/actions/1');
-      await remote.go('BACK', 'disclaimer/actions/0');
       await remote.go('BACK', 'used/rows/0');
+      await remote.go('BACK', 'agree/actions/0');
       await remote.go('BACK', `language/languages/${at}`);
-      await remote.go('OK', 'used/rows/0');
-      await remote.go('OK', 'disclaimer/actions/0');
+      await remote.press('OK');
+      await agree(remote, rtl);
+      await remote.expectFocus('used/rows/0');
       await remote.press('OK');
       await expect.poll(() => remote.focusPath(), { timeout: 10_000 }).toMatch(/^trial\/actions\/[01]$/);
       if ((await remote.focusPath()) === 'trial/actions/1') await remote.go(rtl ? 'RIGHT' : 'LEFT', 'trial/actions/0');

@@ -11,7 +11,7 @@
  *   dev licence key (`LICENCE_DEV_SEED_LABEL`), which the e2e's config lists in `tokenKeys`
  *   (`lockingLicence`).
  * - Or a status (`{status}`), answered with `{error}`.
- * - A body that isn't exactly the check's four fields is 400; the TV's CORS: any origin, an
+ * - A body that isn't exactly the check's four fields, with or without its optional ones, is 400; the TV's CORS: any origin, an
  *   `OPTIONS` preflight for `content-type`.
  *
  * The test reads each request's body (`requests`): the no-plaintext check over the licence's.
@@ -239,6 +239,17 @@ function appKeysOf(parsed: unknown): string {
         .sort()
         .join(',')
     : '';
+}
+
+/**
+ * A check's: `appKeysOf`, without what only a check may bring (`licenceCheckRequestSchema`): the
+ * country of the TV's store, and what the TV agreed to (the test reads them in `requests`).
+ */
+function checkKeysOf(parsed: unknown): string {
+  return appKeysOf(parsed)
+    .split(',')
+    .filter((key) => key !== 'storeCountry' && key !== 'agreed' && key !== 'abroad')
+    .join(',');
 }
 
 export class LicenceStandIn {
@@ -510,7 +521,7 @@ export class LicenceStandIn {
 
   private handle(parsed: unknown): [number, string] {
     const request = licenceCheckRequestSchema.safeParse(parsed);
-    if (!request.success || appKeysOf(parsed) !== 'appVersion,platform,secret,tvId') return [400, '{"error":"invalid"}'];
+    if (!request.success || checkKeysOf(parsed) !== 'appVersion,platform,secret,tvId') return [400, '{"error":"invalid"}'];
     this.tvs.add(request.data.tvId);
     return this.token(request.data.tvId, this.forTv(request.data.tvId, this.next));
   }

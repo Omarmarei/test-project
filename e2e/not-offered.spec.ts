@@ -24,7 +24,7 @@ import { moveTo, openTvs, text, tvOn } from './two-tvs';
  * A TV in a country where Lablo isn't offered: the config's `offer` lists the open countries, and
  * `?store-country=` is the country the TV's own store names.
  *
- * - **Setup stops after the language** (en, ar, fr, es, and with Larger text): why, the language's
+ * - **Setup stops after the language**, before the terms (en, ar, fr, es, and with Larger text): why, the language's
  *   button and "Exit", and our servers are asked for nothing but the config. The same TV goes on
  *   once its country is on the list.
  * - **The list comes late**, while a playlist's link is being typed: setup goes back to that screen.
@@ -138,7 +138,7 @@ for (const { locale, tag, words, at } of [
       await expect(page.getByTestId('onboarding')).toHaveAttribute('data-ready', 'true');
       await configTaken(page);
       await remote.expectFocus(`language/languages/${at}`);
-      await remote.go('OK', 'used/rows/0');
+      await remote.go('OK', 'agree/points/0');
     });
     expect(errors).toEqual([]);
   });
@@ -209,7 +209,7 @@ for (const { country, offered, locale, large } of [
   { country: 'SA', offered: false, locale: 'en-US', large: true },
   { country: 'SA', offered: false, locale: 'ar-SA', large: false },
   { country: 'SA', offered: false, locale: 'ar-SA', large: true },
-  { country: 'EG', offered: true, locale: 'en-US', large: false },
+  { country: 'US', offered: true, locale: 'en-US', large: false },
 ] as const) {
   test(offered ? 'the same TV in an open country: all three are sent, and a Lablo code asks about sharing' : `a TV set up before, which said yes to everything: nothing is sent, the rows say why, a "no" still deletes the backup (${locale}, ${large ? 'Larger text' : 'normal text'})`, async ({ page }) => {
     test.setTimeout(180_000);

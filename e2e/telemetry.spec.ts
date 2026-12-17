@@ -7,7 +7,7 @@ import { devSignedAnswer } from '../tools/engines/src/config';
 import type { ConfigServer } from './config-server';
 import { DIAG_STAND_IN_CODE, doc, startConfigServer } from './config-server';
 import type { Consent } from './onboard';
-import { addM3uAndWatch, answerQuestions, settled, startWatching, toSourceRow, toSourceTypes, trackErrors, typeInto } from './onboard';
+import { addM3uAndWatch, agree, answerQuestions, settled, startWatching, toSourceRow, toSourceTypes, trackErrors, typeInto } from './onboard';
 import { restartWith } from './profile-edit';
 import { RemoteDriver } from './remote-driver';
 import { SETTINGS_FIRST, fromSettingsRow, settingsRow, toSettingsRow } from './settings-rows';
@@ -207,8 +207,9 @@ async function toChoices(page: Page, server: ConfigServer, locale: string): Prom
   await page.goto(`/?api=${server.origin}&locale=${locale}`);
   await expect(page.getByTestId('onboarding')).toHaveAttribute('data-ready', 'true');
   await remote.expectFocus(locale === 'ar-SA' ? 'language/languages/1' : 'language/languages/0');
-  await remote.go('OK', 'used/rows/0');
-  await remote.go('OK', 'disclaimer/actions/0');
+  await remote.press('OK');
+  await agree(remote, locale === 'ar-SA');
+  await remote.expectFocus('used/rows/0');
   await remote.go('OK', 'choices/actions/0');
   return remote;
 }

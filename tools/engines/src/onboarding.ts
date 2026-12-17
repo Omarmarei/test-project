@@ -6,8 +6,8 @@
  * 1. A fresh start: the app's database is deleted from a blank page of the same file:// origin
  *    (`BLANK_URL`), so no earlier run's source skips onboarding. The start waits for the
  *    profile from the query worker (a spinner, `data-ready="false"`); the walk times it.
- * 2. Language (English, or ArrowRight to العربية: `<html dir="rtl">` after it), "New here", the
- *    disclaimer, the free trial (a store build that never had a config counts its own, so it is
+ * 2. Language (English, or ArrowRight to العربية: `<html dir="rtl">` after it), the terms'
+ *    "I agree" (ArrowRight from their first key point, LEFT in Arabic), "New here", the free trial (a store build that never had a config counts its own, so it is
  *    always asked here; the buttons' row is mirrored in Arabic: LEFT goes to "Not now" there),
  *    "Your choices" (ArrowUp to the backup's row, OK turns it on; the reports stay off), source
  *    type (ArrowDown to the M3U link), the form.
@@ -477,8 +477,9 @@ export type StepId =
   | 'start'
   | 'pick-arabic'
   | 'language'
+  | 'to-agree'
+  | 'agree'
   | 'new-here'
-  | 'disclaimer'
   | 'trial-other'
   | 'trial-back'
   | 'trial'
@@ -602,14 +603,23 @@ export interface WalkStep {
   readonly wait: 'boot' | 'key' | 'load' | 'live';
 }
 
+/** The terms by keys, shared by every walk that passes them: from their first key point to "New here". */
+export function agreeSteps(language: WalkLanguage) {
+  const next = language === 'ar' ? KEY.left : KEY.right;
+  return [
+    { id: 'to-agree', label: `${next.key} to "I agree"`, keys: [next], expect: { screen: 'agree', zone: 'actions', index: 0 }, wait: 'key' },
+    { id: 'agree', label: 'OK on "I agree"', keys: [KEY.enter], expect: { screen: 'used', zone: 'rows', index: 0 }, wait: 'key' },
+  ] as const satisfies readonly WalkStep[];
+}
+
 /**
- * Setup's questions by keys, shared by every walk that passes them: from the disclaimer to the
+ * Setup's questions by keys, shared by every walk that passes them: from "New here" to the
  * source screen. The trial's comes first; "Your choices" opens with both rows off and "Continue"
  * focused. What was turned on is read from the stored answers (`ANSWERED`).
  */
 export const QUESTION_STEPS = {
-  // (The disclaimer waits a moment for the config, so this one gets a start's time.)
-  disclaimer: { id: 'disclaimer', label: 'OK on "I understand"', keys: [KEY.enter], expect: { screen: 'trial', zone: 'actions', index: 0 }, wait: 'boot' },
+  // ("New here" waits a moment for the config, so this one gets a start's time.)
+  newHere: { id: 'new-here', label: 'OK on "New here"', keys: [KEY.enter], expect: { screen: 'trial', zone: 'actions', index: 0 }, wait: 'boot' },
   trial: { id: 'trial', label: 'OK on "Start the trial"', keys: [KEY.enter], expect: { screen: 'choices', zone: 'actions', index: 0 }, wait: 'key' },
   backupOn: { id: 'backup-on', label: 'ArrowUp twice to the backup and OK', keys: [KEY.up, KEY.up, KEY.enter], expect: { screen: 'choices', zone: 'rows', index: 0 }, wait: 'key' },
   choices: { id: 'choices', label: 'ArrowDown twice to "Continue" and OK', keys: [KEY.down, KEY.down, KEY.enter], expect: { screen: 'source', zone: 'types', index: 0 }, wait: 'key' },
@@ -624,6 +634,7 @@ export function walkSteps(language: WalkLanguage, link: string, platform: TvPlat
   const ar = language === 'ar';
   const next = ar ? KEY.left : KEY.right;
   const back = ar ? KEY.right : KEY.left;
+  const [toAgree, agreed] = agreeSteps(language);
   /** The live screen in the language picked, on the first channel. */
   const onLive: Expectation = { screen: 'live', zone: 'channels', index: 0, language, dir: ar ? 'rtl' : 'ltr' };
   const steps: WalkStep[] = [
@@ -644,12 +655,13 @@ export function walkSteps(language: WalkLanguage, link: string, platform: TvPlat
       id: 'language',
       label: ar ? 'OK on العربية' : 'OK on English',
       keys: [KEY.enter],
-      expect: { screen: 'used', zone: 'rows', index: 0, language, dir: ar ? 'rtl' : 'ltr' },
-      layout: 'used',
+      expect: { screen: 'agree', zone: 'points', index: 0, language, dir: ar ? 'rtl' : 'ltr' },
+      layout: 'agree',
       wait: 'key',
     },
-    { id: 'new-here', label: 'OK on "New here"', keys: [KEY.enter], expect: { screen: 'disclaimer', zone: 'actions', index: 0 }, layout: 'disclaimer', wait: 'key' },
-    { ...QUESTION_STEPS.disclaimer, layout: 'trial' },
+    toAgree,
+    { ...agreed, layout: 'used' },
+    { ...QUESTION_STEPS.newHere, layout: 'trial' },
     { id: 'trial-other', label: `${next.key} to "Not now"`, keys: [next], expect: { screen: 'trial', index: 1 }, wait: 'key' },
     { id: 'trial-back', label: `${back.key} back to "Start the trial"`, keys: [back], expect: { screen: 'trial', index: 0 }, wait: 'key' },
     { ...QUESTION_STEPS.trial, layout: 'choices' },

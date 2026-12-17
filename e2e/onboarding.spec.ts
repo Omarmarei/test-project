@@ -10,13 +10,13 @@ import { ENGLISH } from '../apps/tv/src/i18n/english';
 import { stripIsolates } from '../packages/core/src/bidi';
 import { ARABIC_FACE, LATIN_FACE, renderedFontsUnder } from './fonts';
 import { ONBOARDING_LOAD, loadSeen, recordLoad } from './load-looks';
-import { fromLanguage, toStartButton } from './onboard';
+import { agree, fromLanguage, toStartButton } from './onboard';
 import { RemoteDriver } from './remote-driver';
 import { answersOnTv } from './tv-answers';
 
 /**
  * Onboarding (RELAY steps 13a and 13b), the start screen of the dev app, by keys only: the
- * language, "New here", the disclaimer, "Your choices", the source type, the form typed on the
+ * language, the terms (agreement.spec.ts walks them), "New here", "Your choices", the source type, the form typed on the
  * keyboard (OK opens a field, Enter ends it), then loading and done. The source loads from the
  * mock provider, in-process on a socket, through the app's data workers; its test logins come
  * from the mock's fixtures. A relaunch with a source stored skips onboarding. The `RemoteDriver`
@@ -242,20 +242,21 @@ test.describe('onboarding by keys (pnpm dev, the start screen)', () => {
       await remote.press('OK');
       await expect(page.locator('html')).toHaveAttribute('dir', dir);
       await expect(root).toHaveAttribute('data-language', language);
-      // "New here" or "I used Lablo on this TV before": each row says what it does.
-      await remote.expectFocus('used/rows/0');
+      // The terms in ten points, the first one focused; "I agree" beside them.
+      await remote.expectFocus('agree/points/0');
       await expectStep(page, 2);
       await expect(page.getByTestId('onboarding-mark')).toHaveCount(0);
+      await expect(page.getByTestId('onboarding-title')).toHaveText(ar ? AR['agree.title'] : 'The terms of use in ten points');
+      await expect(page.getByTestId('agree-point')).toHaveCount(10);
+      await checkScreen(page, `${locale}-agree`);
+      await agree(remote, ar);
+
+      // "New here" or "I used Lablo on this TV before": each row says what it does.
+      await remote.expectFocus('used/rows/0');
+      await expectStep(page, 3);
       await expect(page.getByTestId('onboarding-title')).toHaveText(ar ? AR['used.title'] : 'Is Lablo new on this TV?');
       await expect(page.getByTestId('used-before-hint')).toHaveText(ar ? AR['used.beforeHint'] : "Looks for this TV's backup. For this search only, Lablo makes a number from the TV's ID and sends that number, not the ID.");
       await checkScreen(page, `${locale}-used`);
-
-      await remote.press('OK');
-      await remote.expectFocus('disclaimer/actions/0');
-      await expectStep(page, 3);
-      await expect(page.getByTestId('onboarding-title')).toHaveText(ar ? 'لابلو مشغّل وسائط' : 'Lablo is a player');
-      await expect(root).toContainText(ar ? 'لا يقدّم لابلو أي قنوات' : 'Lablo provides no channels');
-      await checkScreen(page, `${locale}-disclaimer`);
 
       await remote.press('OK');
       // This start has no config, so no free trial is at stake: "Your choices" comes next (licence-no-trial.spec walks the trial's question).
@@ -410,7 +411,7 @@ test.describe('onboarding by keys (pnpm dev, the start screen)', () => {
       await checkScreen(page, `${locale}-done`);
       // Saved: the answers and the source (its login stays in IndexedDB; not printed here).
       const saved = await storedProfile(page);
-      expect(saved?.onboarding).toEqual({ language, disclaimerAt: expect.any(Number), consent: null });
+      expect(saved?.onboarding).toEqual({ language, disclaimerAt: null, consent: null });
       // What this TV allows is its own answer, never the profile's. (No trial was at stake, so none was asked about.)
       await expect.poll(() => answersOnTv(page)).toEqual({ backup: true, reports: false });
       // (Stored under the host: the titles only say "your source".)
@@ -616,13 +617,13 @@ test.describe('onboarding by keys (pnpm dev, the start screen)', () => {
   test('the language picked comes back after a relaunch before a source is added', async ({ page }) => {
     const remote = new RemoteDriver(page);
     const root = await open(page, 'en-US');
-    // Arabic, then "I understand"; the app is closed on "Your choices". (The pick waits for
+    // Arabic, then "I agree"; the app is closed on "Your choices". (The pick waits for
     // ar.js before the next screen, step 84a2: an OK while it loads picks Arabic again.)
-    await remote.press('RIGHT');
-    await remote.go('OK', 'used/rows/0');
-    await remote.go('OK', 'disclaimer/actions/0');
+    await remote.press('RIGHT', 'OK');
+    await agree(remote, true);
+    await remote.expectFocus('used/rows/0');
     await remote.go('OK', 'choices/actions/0');
-    await expect.poll(async () => (await storedProfile(page))?.onboarding).toEqual({ language: 'ar', disclaimerAt: expect.any(Number), consent: null });
+    await expect.poll(async () => (await storedProfile(page))?.onboarding).toEqual({ language: 'ar', disclaimerAt: null, consent: null });
     await page.reload();
     await expect(root).toHaveAttribute('data-ready', 'true');
     // Onboarding again (no source yet), in Arabic, with العربية focused.
@@ -633,7 +634,8 @@ test.describe('onboarding by keys (pnpm dev, the start screen)', () => {
     // Every title still offers itself: Arabic is the app's language now (its file loaded at the
     // start, step 84a2), English the TV's, so first; then the others in the screen's order.
     await expect(page.locator('[data-testid^="choose-"]')).toHaveText(['Choose your language', 'اختر لغتك', 'Choisissez votre langue', 'Elija su idioma']);
-    await remote.press('OK');
+    // The terms were agreed to: they aren't asked about again.
+    await remote.go('OK', 'used/rows/0');
     await expect(page.getByTestId('onboarding-title')).toHaveText(AR['used.title']);
   });
 
@@ -644,7 +646,7 @@ test.describe('onboarding by keys (pnpm dev, the start screen)', () => {
     await expect(page.locator('html')).toHaveAttribute('dir', 'rtl');
     await expect(page.locator('html')).toHaveAttribute('lang', 'ar-US');
     await expect(root).toHaveAttribute('data-language', 'ar');
-    await expect(page.getByTestId('onboarding-title')).toHaveText(AR['used.title']);
+    await expect(page.getByTestId('onboarding-title')).toHaveText(AR['agree.title']);
     await remote.press('BACK');
     await remote.expectFocus('language/languages/1');
     // Back on the language screen keeps Arabic until another language is picked.
@@ -653,7 +655,7 @@ test.describe('onboarding by keys (pnpm dev, the start screen)', () => {
     await remote.press('RIGHT', 'OK');
     await expect(page.locator('html')).toHaveAttribute('dir', 'ltr');
     await expect(page.locator('html')).toHaveAttribute('lang', 'en-US');
-    await expect(page.getByTestId('onboarding-title')).toHaveText('Is Lablo new on this TV?');
+    await expect(page.getByTestId('onboarding-title')).toHaveText('The terms of use in ten points');
   });
 
   test('Back goes one screen back, through every screen to the exit dialog', async ({ page }) => {
@@ -663,7 +665,7 @@ test.describe('onboarding by keys (pnpm dev, the start screen)', () => {
     await remote.press('DOWN', 'DOWN', 'OK');
     await remote.expectFocus('form/fields/0');
     await expect(page.locator('.z-field')).toHaveCount(3);
-    for (const path of ['source/types/2', 'choices/actions/0', 'disclaimer/actions/0', 'used/rows/0', 'language/languages/0', 'exit/actions/0']) {
+    for (const path of ['source/types/2', 'choices/actions/0', 'used/rows/0', 'agree/actions/0', 'language/languages/0', 'exit/actions/0']) {
       await remote.go('BACK', path);
     }
     await expect(page.getByTestId('exit-dialog')).toBeVisible();
@@ -718,6 +720,16 @@ test.describe('onboarding by keys (pnpm dev, the start screen)', () => {
     };
     await check('language');
     await shot(page, 'en-XA-language');
+    await remote.go('OK', 'agree/points/0');
+    await check('agree');
+    await shot(page, 'en-XA-agree');
+    // The whole text opens over it, its words marked too.
+    await remote.go('RIGHT', 'agree/actions/0');
+    await remote.go('DOWN', 'agree/actions/1');
+    await remote.go('OK', 'about-doc/actions/1');
+    await check('the terms');
+    await remote.go('BACK', 'agree/actions/1');
+    await remote.go('UP', 'agree/actions/0');
     await remote.go('OK', 'used/rows/0');
     await check('used');
     // This browser gives no ID: the notice under the rows.
@@ -727,8 +739,6 @@ test.describe('onboarding by keys (pnpm dev, the start screen)', () => {
     await remote.expectFocus('used/rows/0');
     await check('used-notice');
     await shot(page, 'en-XA-used');
-    await remote.go('OK', 'disclaimer/actions/0');
-    await check('disclaimer');
     await remote.go('OK', 'choices/actions/0');
     await check('choices');
     await shot(page, 'en-XA-choices');
@@ -750,9 +760,9 @@ test.describe('onboarding by keys (pnpm dev, the start screen)', () => {
     await shot(page, 'en-XA-restore-code');
     // The same check in English finds our strings, so it can fail.
     await open(page, 'en-US');
+    // (The terms were agreed to above: "New here" comes next.)
     await remote.go('OK', 'used/rows/0');
-    await remote.go('OK', 'disclaimer/actions/0');
-    expect(await untranslated(page)).toEqual(expect.arrayContaining(['Lablo is a player', 'I understand']));
+    expect(await untranslated(page)).toEqual(expect.arrayContaining(['Is Lablo new on this TV?']));
     await expect(root).toHaveAttribute('data-language', 'en');
   });
 });

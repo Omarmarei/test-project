@@ -350,7 +350,7 @@ describe('the walk seeds', () => {
     expect(window.__LABLO_TEST__.focusPath()).toBeNull();
     path = 'language/languages/0';
     expect(window.__LABLO_TEST__.focusPath()).toBe('language/languages/0');
-    path = 'disclaimer/actions/0';
+    path = 'agree/points/0';
     expect(window.__LABLO_TEST__.focusPath()).toBe('language/languages/0');
   });
 

@@ -28,7 +28,7 @@ import { SETTINGS_ROWS, SETTINGS_TRIAL, goSettingsRow, openSettings, shownSettin
  * - A pass (a voucher's) with 3 days left and 2 TVs: the page says so, and the header's chip says
  *   "1-year pass: 3 days" (`data-kind` "pass", `data-urgent`: its last week). A Home (no end): no chip, the meta line back. The lock off for this TV
  *   (`exempt`): no chip, and no "Licence" row at the next opening.
- * - Each check carries exactly the four fields (ADR-016 §A: no plaintext).
+ * - Each check carries exactly the four fields, and the terms agreed to until one is answered (ADR-016 §A: no plaintext).
  */
 const SHOTS = path.resolve(import.meta.dirname, '../artifacts/screenshots');
 const DAY = 86_400_000;
@@ -171,13 +171,15 @@ for (const { locale, tag } of [
       await expect(page.getByTestId('settings-licence')).toHaveCount(0);
     });
 
-    await test.step('each check carried exactly the TV\'s four fields', async () => {
+    await test.step('each check carried exactly the TV\'s four fields, with what it agreed to until one was answered', async () => {
       expect(config.licence.requests.length).toBeGreaterThanOrEqual(4);
       for (const request of config.licence.requests) {
         const body = request.body as Record<string, unknown>;
-        expect(Object.keys(body).sort()).toEqual(['appVersion', 'platform', 'secret', 'tvId']);
+        expect(Object.keys(body).filter((key) => key !== 'agreed').sort()).toEqual(['appVersion', 'platform', 'secret', 'tvId']);
         expect(body['platform']).toBe('browser');
       }
+      // (agreement.spec.ts reads what it says.)
+      expect(config.licence.requests.at(-1)!.body).not.toHaveProperty('agreed');
     });
 
     expect(errors).toEqual([]);

@@ -130,9 +130,9 @@ function setup(options: { pairing?: boolean; restore?: boolean; slotHeld?: boole
     for (let i = 0; i < 12; i++) await Promise.resolve();
   };
   const restore = () => ob.restoreCode!;
-  /** Language, disclaimer, "Continue", then the source screen's last row: the code's screen on its field. */
+  /** Language, the terms, "Continue", then the source screen's last row: the code's screen on its field. */
   const toScreen = (): void => {
-    press('OK', 'OK', 'OK');
+    press('OK', 'RIGHT', 'OK', 'OK');
     const rows = (ob.nav.top.zone('types') as { count: number }).count;
     for (let i = 1; i < rows; i++) press('DOWN');
     press('OK');
@@ -210,7 +210,7 @@ describe("the source screen's row", () => {
 
   it("is the last row, after the phone's and the types', and opens the code's screen on its field", () => {
     const s = setup({ pairing: true });
-    s.press('OK', 'OK', 'OK');
+    s.press('OK', 'RIGHT', 'OK', 'OK');
     expect(s.at()).toBe('source · types 0');
     expect((s.ob.nav.top.zone('types') as { count: number }).count).toBe(4);
     // The first row, with the focus, is the phone's.
@@ -229,7 +229,7 @@ describe("the source screen's row", () => {
 
   it('is the third row without a way to pair', () => {
     const s = setup();
-    s.press('OK', 'OK', 'OK');
+    s.press('OK', 'RIGHT', 'OK', 'OK');
     expect((s.ob.nav.top.zone('types') as { count: number }).count).toBe(3);
     s.press('DOWN', 'DOWN', 'OK');
     expect(s.at()).toBe(`${RESTORE_CODE_SCREEN} · field 0`);
@@ -238,7 +238,7 @@ describe("the source screen's row", () => {
   it("isn't there without the host, nor the screen", () => {
     const s = setup({ restore: false, pairing: true });
     expect(s.ob.restoreCode).toBeNull();
-    s.press('OK', 'OK', 'OK');
+    s.press('OK', 'RIGHT', 'OK', 'OK');
     expect((s.ob.nav.top.zone('types') as { count: number }).count).toBe(3);
     s.press('OK');
     expect(s.pairing.open).toHaveBeenCalledTimes(1);
@@ -728,7 +728,7 @@ describe('nothing resolves twice', () => {
 
   it('opens nothing once disposed', () => {
     const s = setup();
-    s.press('OK', 'OK', 'OK');
+    s.press('OK', 'RIGHT', 'OK', 'OK');
     s.restore().dispose();
     s.restore().open();
     expect(s.at()).toBe('source · types 0');

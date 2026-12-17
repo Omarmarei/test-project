@@ -310,6 +310,8 @@ export interface LazyCopy {
  * The backup code's typing, grouping and reading (step 96a): licence.js holds them; onboarding.js's
  * "Restore with a backup code" gets its own copies (a `from` may name an earlier copy's id; two
  * entries with one `as` share one copy), and settings.js's Backup page its own of the grouping.
+ * The legal documents' page and what it reads (apps/tv/src/legal/, protocol's legal-common.ts) and the QR
+ * encoder: settings.js and remote.js hold them; onboarding.js gets its own copies for the agreement.
  * The day's prayer times and core's maths (step 96a, imported as `@lablo/core/prayer-times`):
  * prayer.js holds them; settings.js's "Prayer times" page gets its own copies.
  */
@@ -323,6 +325,17 @@ export const LAZY_COPIES: readonly LazyCopy[] = [
   { module: 'apps/tv/src/backup/code-groups.ts', from: 'apps/tv/src/settings/BackupPage.tsx', as: 'code-groups.settings.ts' },
   { module: 'packages/crypto/src/backup-code.ts', from: 'apps/tv/src/onboarding/code-text.onboarding.ts', as: 'backup-code.onboarding.ts' },
   { module: 'packages/crypto/src/backup-code.ts', from: 'apps/tv/src/onboarding/RestoreCodePage.tsx', as: 'backup-code.onboarding.ts' },
+  { module: 'apps/tv/src/legal/doc-page.ts', from: 'apps/tv/src/onboarding/', as: 'doc-page.onboarding.ts' },
+  { module: 'apps/tv/src/legal/doc-page.ts', from: 'apps/tv/src/legal/DocPage.onboarding.tsx', as: 'doc-page.onboarding.ts' },
+  { module: 'apps/tv/src/legal/DocPage.tsx', from: 'apps/tv/src/onboarding/', as: 'DocPage.onboarding.tsx' },
+  { module: 'apps/tv/src/legal/legal-text.ts', from: 'apps/tv/src/onboarding/', as: 'legal-text.onboarding.ts' },
+  { module: 'apps/tv/src/legal/legal-text.ts', from: 'apps/tv/src/legal/doc-page.onboarding.ts', as: 'legal-text.onboarding.ts' },
+  { module: 'apps/tv/src/legal/legal-text.ts', from: 'apps/tv/src/legal/DocPage.onboarding.tsx', as: 'legal-text.onboarding.ts' },
+  { module: 'packages/protocol/src/legal-common.ts', from: 'apps/tv/src/onboarding/', as: 'legal-common.onboarding.ts' },
+  { module: 'packages/protocol/src/legal-common.ts', from: 'apps/tv/src/legal/legal-text.onboarding.ts', as: 'legal-common.onboarding.ts' },
+  { module: 'packages/protocol/src/legal-common.ts', from: 'apps/tv/src/legal/DocPage.onboarding.tsx', as: 'legal-common.onboarding.ts' },
+  { module: 'packages/protocol/src/refunds.ts', from: 'packages/protocol/src/legal-common.onboarding.ts', as: 'refunds.onboarding.ts' },
+  { module: 'packages/core/src/qr.ts', from: 'apps/tv/src/onboarding/', as: 'qr.onboarding.ts' },
   { module: 'apps/tv/src/prayer/day-times.ts', from: 'apps/tv/src/settings/prayer-page.ts', as: 'day-times.settings.ts' },
   { module: 'packages/core/src/prayer-times.ts', from: 'apps/tv/src/prayer/day-times.settings.ts', as: 'prayer-times.settings.ts' },
 ];

@@ -34,8 +34,10 @@ import { ConnectionPage, TestStreamPage } from './ConnectionPage';
 import { AppearancePage, PlayerAccessPage, PlayerSettingsPage } from './PlayerSettingsPage';
 import { PRAYER_CALC_SCREEN, PRAYER_REMOVE_SCREEN, PRAYER_SCREEN, PRAYER_TIME_SCREEN } from './prayer-page';
 import { PrayerCalcPage, PrayerTimePage, PrayerTimesPage } from './PrayerPage';
-import { ABOUT_DOC_SCREEN, ABOUT_INFO_SCREEN, ABOUT_SCREEN } from './about-page';
-import { AboutDocPage, AboutInfoPage, AboutListPage } from './AboutPage';
+import { ABOUT_INFO_SCREEN, ABOUT_SCREEN } from './about-page';
+import { DOC_SCREEN } from '../legal/doc-page';
+import { DocPage } from '../legal/DocPage';
+import { AboutInfoPage, AboutListPage } from './AboutPage';
 import { HELP_SCREEN, HELP_TOPIC_SCREEN } from './help-page';
 import { HelpListPage, HelpTopicPage } from './HelpPage';
 import { CHECK_SCREEN } from './pin-check';
@@ -993,7 +995,7 @@ export function SettingsScreen({ settings, i18n, binding, focus }: Props) {
       {focus.screen === HELP_TOPIC_SCREEN && <HelpTopicPage i18n={i18n} binding={binding} page={settings.help} />}
       {focus.screen === ABOUT_SCREEN && <AboutListPage i18n={i18n} binding={binding} page={settings.about} />}
       {focus.screen === ABOUT_INFO_SCREEN && <AboutInfoPage i18n={i18n} binding={binding} page={settings.about} />}
-      {focus.screen === ABOUT_DOC_SCREEN && <AboutDocPage i18n={i18n} binding={binding} page={settings.about} />}
+      {focus.screen === DOC_SCREEN && <DocPage i18n={i18n} binding={binding} docs={settings.about.docs} />}
       {settings.connection !== null && focus.screen === TEST_SCREEN && <TestStreamPage i18n={i18n} binding={binding} check={settings.connection} />}
     </main>
   );

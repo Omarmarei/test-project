@@ -6,7 +6,7 @@
  * this process (`pair-phone.ts`) takes the typed-code path with the fixture's playlist link.
  *
  * Each walk:
- * 1. the language, "New here", the disclaimer, the trial started, the backup turned on in "Your
+ * 1. the language, the terms' "I agree", "New here", the trial started, the backup turned on in "Your
  *    choices", then OK on the source screen's first row: the pair screen, its code shown (the
  *    pair worker started, the key pair made, the code asked for);
  * 2. the code checked: the text in two groups of four, the address to type, and the QR code
@@ -39,6 +39,7 @@ import {
   PROFILE_EXPRESSION,
   PROFILE_RESULT,
   QUESTION_STEPS,
+  agreeSteps,
   STALE_MARK,
   WALK_EXPRESSION,
   WALK_LANGUAGES,
@@ -105,7 +106,7 @@ export async function addPhoneSource(client: CdpClient, timeoutMs: number, shot?
   return null;
 }
 
-export type PairStepId = 'start' | 'pick-arabic' | 'language' | 'new-here' | 'disclaimer' | 'trial' | 'backup-on' | 'choices' | 'to-phone' | 'phone' | 'added';
+export type PairStepId = 'start' | 'pick-arabic' | 'language' | 'to-agree' | 'agree' | 'new-here' | 'trial' | 'backup-on' | 'choices' | 'to-phone' | 'phone' | 'added';
 
 export interface PairStep {
   readonly id: PairStepId;
@@ -129,11 +130,11 @@ export function pairSteps(language: WalkLanguage): PairStep[] {
       id: 'language',
       label: ar ? 'OK on العربية' : 'OK on English',
       keys: [KEY.enter],
-      expect: { screen: 'used', zone: 'rows', index: 0, language, dir: ar ? 'rtl' : 'ltr' },
+      expect: { screen: 'agree', zone: 'points', index: 0, language, dir: ar ? 'rtl' : 'ltr' },
       wait: 'key',
     },
-    { id: 'new-here', label: 'OK on "New here"', keys: [KEY.enter], expect: { screen: 'disclaimer', zone: 'actions', index: 0 }, wait: 'key' },
-    QUESTION_STEPS.disclaimer,
+    ...agreeSteps(language),
+    QUESTION_STEPS.newHere,
     QUESTION_STEPS.trial,
     QUESTION_STEPS.backupOn,
     QUESTION_STEPS.choices,

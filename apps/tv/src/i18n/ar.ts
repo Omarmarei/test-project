@@ -1,8 +1,7 @@
 import type { MessageKey } from './en';
 
-/** Settings › "Help" and "About Lablo"'s terms and privacy policy in Arabic ride this file too (RELAY step 84e1: ./help-ar.ts, @lablo/protocol's legal-ar.ts). */
+/** Settings › "Help" in Arabic rides this file too (RELAY step 84e1: ./help-ar.ts). */
 export { arabicHelp } from './help-ar';
-export { arabicLegal } from '@lablo/protocol/legal-ar';
 
 /**
  * The Arabic catalog (Modern Standard Arabic, for the GCC). Plurals give all six forms: zero,
@@ -140,10 +139,31 @@ export const AR: Readonly<Record<MessageKey, string>> = {
   'onboarding.closedTitle': 'لابلو غير متوفر في بلد هذا التلفاز بعد',
   'onboarding.closedBody': 'يأتي البلد من متجر هذا التلفاز. لا يمكن إعداد لابلو على هذا التلفاز في الوقت الحالي.',
   'onboarding.closedLanguage': 'اللغة',
-  'onboarding.disclaimerTitle': 'لابلو مشغّل وسائط',
-  'onboarding.disclaimerBody': 'لا يقدّم لابلو أي قنوات أو أفلام أو محتوى آخر، ولا يرتبط بأي مزوّد خدمة.',
-  'onboarding.disclaimerAdd': 'للمشاهدة، أضف قائمة تشغيل أو بيانات دخول من مزوّد يحق لك استخدام خدمته. أنت مسؤول عمّا تضيفه.',
-  'onboarding.understand': 'فهمت',
+  // The terms: the ten key points are the legal text's (@lablo/protocol's legal-key-*.ts).
+  'agree.title': 'شروط الاستخدام في عشر نقاط',
+  'agree.changedTitle': 'تغيّرت شروط الاستخدام',
+  'agree.declare': 'بالضغط على «{agree}» فإنك توافق على شروط الاستخدام. وتقرّ أيضًا بأنك بلغت سن الرشد حيث تعيش، أو بأن أحد والديك أو وليّك يوافق، وبأنك تعيش في بلد يتوفر فيه لابلو.',
+  'agree.yes': 'أوافق',
+  'agree.read': 'قراءة النص كاملًا',
+  'agree.old': 'الإبقاء على الشروط القديمة',
+  'agree.later': 'ليس الآن',
+  'agree.before': 'قراءة الشروط القديمة',
+  'agree.keepNote': 'لديك ترخيص، لذا يمكنك اختيار «{old}»: لا يُؤخذ منك شيء.',
+  'agree.laterNote': 'مع «{later}» تبقى الشروط القديمة سارية {days} يومًا أخرى. وبعدها يحتاج لابلو إلى موافقتك ليستمر.',
+  'agree.overNote': 'انتهت مدة الشروط القديمة، وهي {days} يومًا. يحتاج لابلو إلى موافقتك ليستمر.',
+  'agree.scan': 'لطباعة الشروط أو الاحتفاظ بها: {address}',
+  'abroad.title': 'هل يحتفظ لابلو ببياناتك خارج بلدك؟',
+  'abroad.body': 'يُحفظ ما يحتفظ به لابلو عن هذا التلفاز في ألمانيا والولايات المتحدة، لا في بلدك.',
+  'abroad.why': 'يحتاج لابلو إلى ذلك ليعمل. وتوضح سياسة الخصوصية ما يُحفظ ومدة حفظه.',
+  'abroad.yes': 'نعم، احتفظ بها هناك',
+  'abroad.no': 'لا',
+  'abroad.noTitle': 'من دون ذلك لا يمكن استخدام لابلو هنا',
+  'abroad.noBody': 'خوادم لابلو في هذين البلدين فقط. لم تُرسل إجاباتك. يمكنك الرجوع والموافقة، أو الخروج من لابلو.',
+  'abroad.back': 'رجوع',
+  'policy.title': 'تغيّرت سياسة الخصوصية',
+  'policy.body': 'يمكنك قراءتها الآن، أو في أي وقت من الإعدادات تحت «عن لابلو».',
+  'policy.ok': 'حسنًا',
+  'policy.read': 'قراءتها',
   // مسودة للمستشار القانوني (الخطوة 96y، `COUNSEL_PENDING`، Lablo-docs/omar-checklist.md §3).
   'used.title': 'هل لابلو جديد على هذا التلفاز؟',
   'used.new': 'أول مرة هنا',

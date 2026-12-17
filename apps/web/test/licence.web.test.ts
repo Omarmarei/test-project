@@ -8,6 +8,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, inject, i
 import { leaks } from '../../../e2e/no-plaintext';
 import * as checkRouteModule from '../src/app/v1/licence/check/route';
 import type { PrismaClient } from '../src/generated/prisma/client';
+import { recordAgreements } from '../src/server/agreements';
 import type { LicenceDeps } from '../src/server/licence';
 import {
   checkLicence,
@@ -245,8 +246,20 @@ describe('what a TV agreed to', () => {
     await state(tv, { country: 'AE', storeCountry: 'AE', agreed: { version: '2026-12-16', lang: 'en', at: T0 + 5 } });
     const first = { tvIdHash: tv.tvIdHash, kind: 'terms', version: '2026-12-16', lang: 'ar', agreedAt: new Date(T0 - 60_000), receivedAt: new Date(T0), country: 'SA', storeCountry: null };
     expect(await agreements(tv)).toStrictEqual([first]);
-    await state(tv, { agreed: { version: '2027-06-01', lang: 'en', at: clock } });
+    const later = { terms: ['2026-12-16', '2027-06-01'], abroad: ['2026-12-16'] };
+    await recordAgreements(client, tv.tvIdHash, { agreed: { version: '2027-06-01', lang: 'en', at: clock } }, null, clock, later);
     expect(await agreements(tv)).toStrictEqual([first, { ...first, version: '2027-06-01', lang: 'en', agreedAt: new Date(clock), receivedAt: new Date(clock), country: null }]);
+  });
+
+  it('is kept only for a version that was published: a made-up day is left out, and the check still answers', async () => {
+    const tv = newTv();
+    for (const version of ['2026-12-15', '2027-06-01', '9999-99-99']) {
+      expect((await state(tv, { country: 'SA', agreed: { ...AGREED, version }, abroad: { ...AGREED, version } })).state, version).toBe('exempt');
+    }
+    expect(await agreements(tv)).toStrictEqual([]);
+    // One made up beside one that is real: the real one is kept.
+    await state(tv, { country: 'SA', agreed: AGREED, abroad: { ...AGREED, version: '2027-06-01' } });
+    expect((await agreements(tv)).map(({ kind, version }) => `${kind} ${version}`)).toStrictEqual(['terms 2026-12-16']);
   });
 
   it('is nothing for a check without it, for a TV the server refuses, and for one whose proof is wrong', async () => {

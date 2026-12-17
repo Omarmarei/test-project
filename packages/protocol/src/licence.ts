@@ -87,14 +87,14 @@ export type PurchaseStore = (typeof PURCHASE_STORES)[number];
 export const LICENCE_STATES = ['trial', 'licensed', 'locked', 'exempt'] as const;
 export type LicenceState = (typeof LICENCE_STATES)[number];
 
+/** The languages a TV asks in (./legal-common.ts's `LegalLang`). */
+export const AGREEMENT_LANGS = ['en', 'ar', 'fr', 'es'] as const;
+
 /**
  * The platforms a licence request names (step 71b2): the TVs', and the desktop dev app's `browser`,
  * which matches only licence rules naming no platform. A production server refuses `browser`, as
  * it refuses the `fake` store. Telemetry and diagnostics keep `PLATFORMS` (the TVs only).
  */
-/** The languages a TV asks in (./legal-common.ts's `LegalLang`). */
-export const AGREEMENT_LANGS = ['en', 'ar', 'fr', 'es'] as const;
-
 export const LICENCE_PLATFORMS = ['tizen', 'webos', 'browser'] as const;
 export type LicencePlatform = (typeof LICENCE_PLATFORMS)[number];
 

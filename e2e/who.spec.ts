@@ -252,7 +252,7 @@ for (const { locale, tag } of [
     await test.step('viewers but no source: onboarding, nothing asked', async () => {
       await page.unrouteAll();
       await restartWith(page, { sources: [] }, `/?locale=${locale}`);
-      await expect.poll(() => remote.focusPath(), { timeout: 20_000 }).toMatch(/^(language|used|disclaimer|trial|choices|source)\//);
+      await expect.poll(() => remote.focusPath(), { timeout: 20_000 }).toMatch(/^(language|agree|used|trial|choices|source)\//);
       await expect(page.getByTestId('who')).toHaveCount(0);
     });
 

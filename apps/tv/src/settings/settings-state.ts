@@ -43,7 +43,9 @@ import { createReportRow } from './diag-report';
 import type { ConnectionCheck, ConnectionOptions } from './connection-check';
 import { CONNECTION_SCREEN, TEST_SCREEN, createConnectionCheck } from './connection-check';
 import type { AboutPage } from './about-page';
-import { ABOUT_DOC_SCREEN, ABOUT_INFO_SCREEN, ABOUT_SCREEN, createAboutPage } from './about-page';
+import { DOC_SCREEN } from '../legal/doc-page';
+import type { LegalLanguage } from '../legal/legal-text';
+import { ABOUT_INFO_SCREEN, ABOUT_SCREEN, createAboutPage } from './about-page';
 import type { HelpPage } from './help-page';
 import { HELP_SCREEN, HELP_TOPIC_SCREEN, createHelpPage } from './help-page';
 import type { TelemetrySwitch, TelemetrySwitchOptions } from './telemetry-switch';
@@ -101,7 +103,7 @@ export const SETTINGS_SCREENS: readonly string[] = [
   ADD_SCREEN,
   BACKUP_SCREEN,
   BACKUP_CONFIRM,
-].concat(GROUP_SCREENS, [CHANNELS_SCREEN], EDIT_SCREENS, REMINDER_SCREENS, FOLLOW_SCREENS, [PRAYER_SCREEN, PRAYER_TIME_SCREEN, PRAYER_CALC_SCREEN, PRAYER_REMOVE_SCREEN], PARENTAL_SCREENS, [PLAYER_SETTINGS_SCREEN, PLAYER_ACCESS_SCREEN, APPEARANCE_SCREEN, LANGUAGE_SCREEN, CONNECTION_SCREEN, TEST_SCREEN, HELP_SCREEN, HELP_TOPIC_SCREEN, ABOUT_SCREEN, ABOUT_INFO_SCREEN, ABOUT_DOC_SCREEN], HELPER_SCREENS);
+].concat(GROUP_SCREENS, [CHANNELS_SCREEN], EDIT_SCREENS, REMINDER_SCREENS, FOLLOW_SCREENS, [PRAYER_SCREEN, PRAYER_TIME_SCREEN, PRAYER_CALC_SCREEN, PRAYER_REMOVE_SCREEN], PARENTAL_SCREENS, [PLAYER_SETTINGS_SCREEN, PLAYER_ACCESS_SCREEN, APPEARANCE_SCREEN, LANGUAGE_SCREEN, CONNECTION_SCREEN, TEST_SCREEN, HELP_SCREEN, HELP_TOPIC_SCREEN, ABOUT_SCREEN, ABOUT_INFO_SCREEN, DOC_SCREEN], HELPER_SCREENS);
 
 /** "Licence" (step 72b): main's licence state, and its page (licence.js, main's host). */
 export interface LicenceRow {
@@ -135,6 +137,8 @@ export interface SettingsOptions extends Omit<GuidesOptions, 'openUnmatched' | '
   readonly telemetry?: TelemetrySwitchOptions;
   /** The app's version, shown on "About Lablo" (step 40d, main's `__APP_VERSION__`); without it the page shows none. */
   readonly version?: string;
+  /** The legal text of "About Lablo": loads it in the language on show, and which that is; without it (tests) English's is in. */
+  readonly legal?: { readonly load: () => Promise<unknown>; readonly language: () => LegalLanguage };
   /** The diagnostics report's send (step 33d2); without it there is no "Send a report to support" row. */
   readonly report?: ReportOptions;
   /** "Check the connection"'s online flag, last stream and servers' check (step 40a); without them there is no such row. */
@@ -280,6 +284,8 @@ export function createSettings(options: SettingsOptions): Settings {
   const licenceRow = options.licence;
   const about = createAboutPage({
     nav,
+    texts: options.legal?.load,
+    language: options.legal?.language,
     version: options.version,
     tvId: () => {
       const view = licenceRow === undefined ? null : licenceRow.view.value;

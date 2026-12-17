@@ -35,7 +35,7 @@ function sources(dir = SRC, found: Array<[string, string]> = []): Array<[string,
 }
 
 /** onboarding.js's sources (step 96a; tools/build/src/lazy-files.ts's `APP_LAZY`): the rest of apps/tv/src/onboarding/ is main's. */
-const ONBOARDING_FILES = ['onboarding/onboarding.ts', 'onboarding/onboarding-state.ts', 'onboarding/OnboardingApp.tsx', 'onboarding/look-back.ts', 'onboarding/restore-code.ts', 'onboarding/restore-run.ts', 'onboarding/RestoreCodePage.tsx'];
+const ONBOARDING_FILES = ['onboarding/onboarding.ts', 'onboarding/onboarding-state.ts', 'onboarding/OnboardingApp.tsx', 'onboarding/agree.ts', 'onboarding/AgreePage.tsx', 'onboarding/look-back.ts', 'onboarding/restore-code.ts', 'onboarding/restore-run.ts', 'onboarding/RestoreCodePage.tsx'];
 
 /**
  * tips.js's sources (step 96i2; `APP_LAZY`): the rest of apps/tv/src/tips/ (the start's budget) is main's. And
@@ -204,8 +204,8 @@ describe("onboarding.js's words (step 96a)", () => {
   const read = readers(Object.keys(ENGLISH));
 
   it("finds onboarding's screens, and the form's words that Settings shares", () => {
-    expect(read.get('onboarding.disclaimerTitle')).toEqual(['onboarding/OnboardingApp.tsx']);
-    expect(holder('onboarding/OnboardingApp.tsx')).toBe('onboarding.js');
+    expect(read.get('agree.yes')).toEqual(['onboarding/AgreePage.tsx']);
+    expect(holder('onboarding/AgreePage.tsx')).toBe('onboarding.js');
     // The form's hint: onboarding and Settings › Sources, so main's.
     expect(holder('onboarding/form.ts')).toBe('elsewhere');
     expect('onboarding.typeHint' in EN).toBe(true);
@@ -302,9 +302,9 @@ describe('addEnglish', () => {
     addEnglish(EN_SETTINGS);
     expect(before.t('appearance.theme')).toBe('Theme');
     // And onboarding.js's (step 96a).
-    expect(appI18n('en-US').t('onboarding.disclaimerTitle')).toBe('onboarding.disclaimerTitle');
+    expect(appI18n('en-US').t('agree.yes')).toBe('agree.yes');
     addEnglish(EN_ONBOARDING);
-    expect(before.t('onboarding.disclaimerTitle')).toBe('Lablo is a player');
+    expect(before.t('agree.yes')).toBe('I agree');
     // And tips.js's (step 96i2).
     expect(appI18n('en-US').t('tips.showMe')).toBe('tips.showMe');
     addEnglish(EN_TIPS);

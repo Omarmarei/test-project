@@ -16,7 +16,7 @@
  *    has no hook that shows the code, and must not grow one. Its lookup ID is derived here
  *    (`codeLookupId`), and a mistyped code's (`mistyped`: its last character changed, still a code);
  * 3. the wipe (the database deleted from the blank page), the same address: onboarding again;
- *    the language, "New here", the disclaimer, the trial, the backup on, ArrowDown three
+ *    the language, the terms, "New here", the trial, the backup on, ArrowDown three
  *    times to "Use a backup code", OK; the field's edit, the mistyped code typed as `char` key
  *    events (Chromium 53 has no `Input.insertText`), Enter, OK on "Restore": "No backup was
  *    found" (`GET 404`), the focus back on the field; the edit again, Backspace until the field is

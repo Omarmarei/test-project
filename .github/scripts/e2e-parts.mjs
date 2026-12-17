@@ -83,6 +83,7 @@ export const PARTS = {
     config: 'tv',
     files: [
       'e2e/about.spec.ts',
+      'e2e/agreement.spec.ts',
       'e2e/alerts.spec.ts',
       'e2e/config-blocklist.spec.ts',
       'e2e/config.spec.ts',
